@@ -49,7 +49,7 @@ pub(super) fn two_scope_spec_ok(s: *const CSiftAggSpec) -> bool {
             && !sr.affine
             && !sr.constant_groups
             && sr.lock_k == 0
-            && sr.nsets == 0
+            && sr.sets.count() == 0
             && sr.nfuncs == 0
             && sr.nbins <= 1
             && sr.nderive == 0
@@ -347,7 +347,7 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
         let lm = &*tp.lm;
         mm_set(&mut tp.measures, u32::from(lm.avg_slot));
         tp.list_need_mask |= 1u32 << u32::from(lm.avg_slot);
-        let outer_aggs = opt_slice(outer.agg, outer.naggs.max(0) as usize);
+        let outer_aggs = &*outer.calls;
         let inner_keys = &*inner.keys;
         let att_first = opt_slice(store.att_first, store.natts.max(0) as usize + 1);
         for (j, oa) in outer_aggs.iter().enumerate() {

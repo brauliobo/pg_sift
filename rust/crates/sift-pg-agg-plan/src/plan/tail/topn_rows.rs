@@ -118,7 +118,12 @@ fn rows_tests_ok(p: &CAggPlan) -> bool {
 fn rows_served(p: *const CAggPlan) -> Result<bool, SiftError> {
     unsafe {
         let ap = &*p;
-        let asks = rows_served_asks(ap.spec.naggs, ap.spec.nderive, !ap.spec.ext.is_null(), ap.spec.text_indexoid != 0);
+        let asks = rows_served_asks(
+            ap.spec.calls.count(),
+            ap.spec.nderive,
+            !ap.spec.ext.is_null(),
+            ap.spec.text_indexoid != 0,
+        );
         if !ap.spec.ext.is_null() {
             let x = &*ap.spec.ext;
             if x.unnest && (!x.row_tests || !rows_tests_ok(ap) || ap.spec.text_indexoid != 0) {
@@ -247,7 +252,6 @@ pub fn rows_compile_impl(p: *mut CAggPlan, k: u32) -> Result<bool, SiftError> {
     ap.spec.ext = ext.cast();
     ap.spec.jmembers = jmem;
     ap.freg = u2p(invoke::new_registry()?);
-    ap.cap_aggs = 0;
     ap.cap_funcs = 0;
     ap.why = AGG_REFUSE_NONE;
     ap.why_at = ptr::null_mut();

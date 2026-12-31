@@ -218,11 +218,11 @@ pub unsafe fn plain_batch_inner(
     unsafe {
         let (grp, st, bsel) = (&mut *g, &mut *set, &*bs);
         let spec = &*grp.spec;
-        let naggs = spec.naggs.max(0) as usize;
+        let naggs = spec.calls.len();
         let n_raw = bsel.n_raw;
         let nw = (n_raw as usize).div_ceil(64);
         for j in 0..naggs {
-            let (a_ptr, v_ptr, acc_ptr) = (spec.agg.add(j), opt_slice(argvec, naggs)[j], st.plain.add(j));
+            let (a_ptr, v_ptr, acc_ptr) = (spec.calls.as_ptr().add(j), opt_slice(argvec, naggs)[j], st.plain.add(j));
             let a = &*a_ptr;
             let mut cnt = 0u16;
             let mut mk = group_filter_take(g.cast(), a_ptr.cast(), bs, &mut cnt);

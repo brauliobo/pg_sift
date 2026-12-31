@@ -81,8 +81,8 @@ pub(crate) unsafe fn sets_fold_into_rs(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let arena_mark = (*g).tx.cap;
-        let naggs = (*(*g).spec).naggs as usize;
-        let aggs = opt_slice((*(*g).spec).agg, naggs);
+        let naggs = (&*(*g).spec).calls.len();
+        let aggs = &(&*(*g).spec).calls[..naggs];
         if (*from).nk == 0 {
             let (dsts, srcs) = (opt_slice_mut((*to).plain, naggs), opt_slice((*from).plain, naggs));
             for j in 0..naggs {
@@ -307,7 +307,7 @@ unsafe fn compact_gid_fold_rs(
     unsafe {
         let mut gid_by_row = [0u32; VEC_LEN];
         let mut uniq = [ptr::null_mut::<u64>(); VEC_LEN];
-        let naggs = ((*(*g).spec).naggs as usize).max(1);
+        let naggs = (&*(*g).spec).calls.len().max(1);
         let mut fb = vec![CCompactFoldFallback { agg_idx: 0, wo: 0, is_f64_sum: false, all_valid: false }; naggs];
         let n_fb = sift_rs_group_compact_gid_fold(
             &*c,
@@ -320,7 +320,7 @@ unsafe fn compact_gid_fold_rs(
         )?;
         for item in fb.iter().take(n_fb) {
             let j = item.agg_idx as usize;
-            let a = (*(*g).spec).agg.add(j);
+            let a = (*(*g).spec).calls.as_ptr().add(j);
             let v = *argvec.add(j);
             for k in 0..n as usize {
                 let r = (*g).sel[k];
@@ -400,14 +400,14 @@ pub unsafe fn sift_rs_group_compact_batch_run(
             }
             _ => {
                 let c = &*(*set).cmp;
-                let naggs = (*(*g).spec).naggs as usize;
+                let naggs = (&*(*g).spec).calls.len();
                 for k in 0..n as usize {
                     let r = (*g).sel[k];
                     for (j, &wo) in sift_pg_base::guard::opt_slice(c.word, naggs).iter().enumerate() {
                         if wo >= 0 {
                             compact_state_fold_rs(
                                 g,
-                                (*(*g).spec).agg.add(j),
+                                (*(*g).spec).calls.as_ptr().add(j),
                                 cslots[k].add(wo as usize),
                                 *argvec.add(j),
                                 r,
@@ -427,12 +427,12 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
     argvec: *const *mut CSiftVec,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let naggs = ((*(*g).spec).naggs as usize).max(1);
+        let naggs = (&*(*g).spec).calls.len().max(1);
         let mut fb = vec![CSliceFoldFallback { agg_idx: 0, kind: 0, fc: 0, vbits: ptr::null() }; naggs];
         let n_fb = sift_rs_group_gid_fold_slice(&*g, &mut *set, n, argvec, &mut fb)?;
         for item in fb.iter().take(n_fb) {
             let j = item.agg_idx as usize;
-            let a = (*(*g).spec).agg.add(j);
+            let a = (*(*g).spec).calls.as_ptr().add(j);
             let v = *argvec.add(j);
             let off = *(*g).off.add(j) as usize;
             if item.kind == 1 {
@@ -452,7 +452,7 @@ pub unsafe fn sift_rs_group_gid_fold_slice_run(
                     }
                 }
             } else {
-                let v2 = *argvec.add((*(*g).spec).naggs as usize + j);
+                let v2 = *argvec.add((&*(*g).spec).calls.len() + j);
                 for k in 0..n as usize {
                     let r = (*g).sel[k];
                     if group_row_takes_c(g, a, r) {
@@ -472,7 +472,7 @@ pub unsafe fn sift_rs_group_compact_any(
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let naggs = ((*(*g).spec).naggs as usize).max(1);
+        let naggs = (&*(*g).spec).calls.len().max(1);
         let mut acc = vec![Acc { n: 0, v0: 0, v1: 0, aux: 0 }; naggs];
         let (mut at, mut found) = (0u64, false);
         while !found {
@@ -512,7 +512,7 @@ pub unsafe fn sift_rs_group_compact_next(
                 }
                 let c = &mut *c;
                 if c.emit_acc.is_null() {
-                    let bytes = ((*(*g).spec).naggs as usize).max(1) * size_of::<Acc>();
+                    let bytes = (&*(*g).spec).calls.len().max(1) * size_of::<Acc>();
                     c.emit_acc = crate::common::pg_alloc_bytes((*g).cx, bytes, 8, false)?.cast();
                 }
                 group_compact_key_datums_rs(g, set, slot, values, isnull, AGG_KEYS_ALL)?;

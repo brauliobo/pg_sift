@@ -513,7 +513,7 @@ fn fill_cfg(
             est_groups: q.est_groups,
             topk_k: q.topk.k,
             has_spec: s.is_some(),
-            spec_naggs: s.map_or(0, |sp| sp.naggs),
+            spec_naggs: s.map_or(0, |sp| sp.calls.count()),
             key_slots: em.key_slot.as_ptr(),
             amap: em.amap.as_ptr(),
             agg_kinds: agg_kinds.as_ptr(),

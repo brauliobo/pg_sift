@@ -206,16 +206,9 @@ pub unsafe fn sift_rs_un_two_key_dim_input(
         false
     }
 }
-pub unsafe fn sift_rs_un_filter_dist_only_notnull(spec: *const CSiftAggSpec, fclause_1based: c_int) -> bool {
-    if spec.is_null() {
-        return false;
-    }
-    let aggs = unsafe {
-        let sp = &*spec;
-        opt_slice(sp.agg, sp.naggs.max(0) as usize)
-    };
-    let fcs: Vec<c_int> = aggs.iter().map(|a| a.fclause).collect();
-    let ks: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
+pub fn sift_rs_un_filter_dist_only_notnull(spec: &CSiftAggSpec, fclause_1based: c_int) -> bool {
+    let fcs: Vec<c_int> = spec.calls.iter().map(|a| a.fclause).collect();
+    let ks: Vec<u32> = spec.calls.iter().map(|a| a.kind).collect();
     filter_dist_only_notnull(fclause_1based, &fcs, &ks)
 }
 pub unsafe fn sift_rs_un_ext_elem_slots(x: *const CSiftAggExt) -> u64 {

@@ -217,7 +217,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
     out.patch_attno = oa.arg4.cast();
     out.nkeys = sp.keys.count();
     out.key_leaf = core::ptr::with_exposed_provenance::<c_int>(a2.value0 as usize);
-    out.naggs = sp.naggs;
+    out.naggs = sp.calls.count();
     out.agg_leaf = core::ptr::with_exposed_provenance::<c_int>(a2.value1 as usize);
     out.cd = a0.arg4.cast();
     out.reads_minmax = a1.oid1;

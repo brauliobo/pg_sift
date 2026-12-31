@@ -357,24 +357,24 @@ fn explain_grouping_res(
     es: *mut sift_abi::PgExplainState,
 ) -> Result<(), SiftError> {
     unsafe {
-        if spec.nsets == 0 {
+        if spec.sets.count() == 0 {
             if !keys.is_null() {
                 explain_list(es, "Group Key", keys, false)?;
             }
             return Ok(());
         }
         let (is_text, _, _, _) = explain_meta(es)?;
-        let nsets = spec.nsets.max(0) as usize;
+        let nsets = spec.sets.len();
         if is_text {
             let kstrs: Vec<String> =
                 sift_pg_base::pg::ast::list_iter_ptr::<c_char>(keys.cast()).map(|p| cstr_owned(p)).collect();
             let krefs: Vec<&str> = kstrs.iter().map(String::as_str).collect();
-            let masks = opt_slice(spec.set_mask, nsets);
+            let masks = &spec.sets[..nsets];
             let txt = format_grouping_sets_text(&krefs, masks);
             return explain_text(es, "Grouping Sets", &txt);
         }
         super::direct::explain_group(es.cast(), c"Grouping Sets".as_ptr(), false, false)?;
-        for &mask in opt_slice(spec.set_mask, nsets) {
+        for &mask in &spec.sets[..nsets] {
             let mut set = ptr::null_mut();
             for (j, key) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(keys.cast()).enumerate() {
                 if (mask & (1u32 << j)) != 0 {
@@ -448,8 +448,8 @@ pub unsafe extern "C" fn sift_agg_explain_sets(spec: *const CSiftAggSpec, es: *m
     unsafe {
         rs_void(|| {
             let (_, _, analyze, _) = explain_meta(es)?;
-            if analyze && sift_agg_spec_fold_set(spec.cast()) >= 0 {
-                let nsets = (&*spec).nsets;
+            if analyze && sift_agg_spec_fold_set(&*spec) >= 0 {
+                let nsets = (&*spec).sets.count();
                 explain_int(es, "Grouping Sets Derived From Finer Groups", None, i64::from(nsets - 1))?;
             }
             Ok(())
@@ -467,7 +467,7 @@ pub unsafe extern "C" fn sift_agg_explain_rows_counted(
             let oid0 = spec_part_oid(spec, 0);
             let tbl0 = spec_part_is_table(spec, 0);
             let mut names = Vec::new();
-            for agg in opt_slice(spec.agg, spec.naggs.max(0) as usize) {
+            for agg in &*spec.calls {
                 if agg.kind == SAGG_COUNT_ROWS {
                     if let Some(name) = explain_col_name(oid0, tbl0, &agg.arg, false)? {
                         names.push(name);

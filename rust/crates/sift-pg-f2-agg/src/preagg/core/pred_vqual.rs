@@ -175,8 +175,11 @@ unsafe fn vqual_compile_res(
             vq.always_true = true;
             return Ok(vq);
         }
-        let absent =
-            if sr.naggs == 0 && vq_len == 1 { pp_expr_vqual_absent_leaf(pg_list_nth(sr.vqual.cast(), 0))? } else { -1 };
+        let absent = if sr.calls.count() == 0 && vq_len == 1 {
+            pp_expr_vqual_absent_leaf(pg_list_nth(sr.vqual.cast(), 0))?
+        } else {
+            -1
+        };
         if absent >= 0 {
             let lf = offer_leaf_of(&*o, absent);
             vq.leaf = lf;
@@ -313,7 +316,7 @@ pub unsafe extern "C" fn sift_agg_preagg_map_vqual_bind(
             let mut ranges: *mut c_void = ptr::null_mut();
             let mut skipped = false;
             for clause in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sr.vqual.cast()) {
-                let logical = if sr.naggs == 0 { pp_expr_vqual_absent_leaf(clause)? } else { -1 };
+                let logical = if sr.calls.count() == 0 { pp_expr_vqual_absent_leaf(clause)? } else { -1 };
                 if pg_list_member_ptr(vqual_exact.cast(), clause) {
                     skipped = true;
                 } else if logical < 0 {

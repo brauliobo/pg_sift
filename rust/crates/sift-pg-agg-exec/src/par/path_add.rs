@@ -58,15 +58,15 @@ pub unsafe extern "C" fn sift_agg_par_distinct_why(sp: *const CSiftAggSpec) -> *
     unsafe {
         let (mut nd, mut ht) = (0u32, false);
         let sp = &*sp;
-        for j in 0..(sp.naggs as usize) {
-            let a = sp.agg.add(j);
+        for j in 0..sp.calls.len() {
+            let a = sp.calls.as_ptr().add(j);
             if is_distinct_kind((*a).kind) {
                 nd += 1;
             }
             ht |= agg_has_record_tail(&*a);
         }
         let max_d = sift_host_limit_get(c"par_dist".as_ptr(), u16::MAX as i64) as u32;
-        sift_rs_par_distinct_why(nd, ht, sp.keys.count(), sp.nsets, max_d)
+        sift_rs_par_distinct_why(nd, ht, sp.keys.count(), sp.sets.count(), max_d)
     }
 }
 unsafe fn stmt_ser_why(
@@ -338,7 +338,7 @@ pub unsafe extern "C" fn sift_agg_par_add_rows(
             {
                 return Ok(c"a condition, an output or the scan is not parallel safe".as_ptr());
             }
-            if sp.naggs > 0
+            if sp.calls.count() > 0
                 || sp.topk == SIFT_AGG_ROWS_ALL
                 || !sp.topk_count.is_null()
                 || sp.text_indexoid != 0
@@ -526,7 +526,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 }
             }
             let k = c_try(|| sift_agg_topk_of(parse.cast()))?;
-            if k > 0 && hv.is_null() && sp.nsets == 0 && sp.ntopk == 0 {
+            if k > 0 && hv.is_null() && sp.sets.count() == 0 && sp.ntopk == 0 {
                 sp.topk = k;
                 if !c_try(|| sift_agg_topk_items(parse.cast(), tlist.cast(), &raw mut sp))? {
                     sp.topk = 0;
@@ -557,8 +557,8 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             };
             pk.serial_ms = pk.scan_ms
                 + if groups >= COLD_GROUPS { pk.rows * cold_ns(root, rel.cast(), &raw const sp)? / 1e6 } else { 0.0 };
-            for j in 0..(sp.naggs as usize) {
-                let a = &*sp.agg.add(j);
+            for j in 0..sp.calls.len() {
+                let a = &sp.calls[j];
                 pk.values |= is_distinct_kind(a.kind);
                 if a.kind == SAGG_OSA {
                     let nd = key_dist(root, rel.cast(), &sp, &a.arg)?;
@@ -585,12 +585,12 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 force: sift_agg_par_min_rows == 0,
                 max_workers: max_w,
                 nkeys: sp.keys.count(),
-                nsets: sp.nsets,
+                nsets: sp.sets.count(),
                 _pad0: [0; 8],
                 est_rows: rel_rows,
                 granule_workers: gran_wb(root, rel.cast(), &raw const sp, sc)?,
                 est_groups: groups,
-                state_bytes: (size_of::<CSiftAggSlot64>() + (sp.naggs as usize) * size_of::<Acc>() + 16) as f64,
+                state_bytes: (size_of::<CSiftAggSlot64>() + sp.calls.len() * size_of::<Acc>() + 16) as f64,
                 hash_limit: get_hash_memory_limit() as f64,
                 cost_workers: Some(pick_workers_cb),
                 cost_arg: (&raw mut pk).cast(),
@@ -622,7 +622,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             let out_f = node_fields(18, out.cast_const().cast())?;
             let reltarget: *mut u8 = u64_p(out_f[0]);
             let mut cpaths = cp;
-            if sift_agg_spec_path_avgs(&raw const sp) > 0 {
+            if sift_agg_spec_path_avgs(&sp) > 0 {
                 let pgp = c_try(|| {
                     sift_agg_postgres_serial_path(root, rel.cast(), out.cast(), reltarget.cast(), hv.cast(), groups)
                 })?;
@@ -652,11 +652,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
             sift_plan_price(ga.cast(), ptot, ptot);
             c_try(|| add_path(out.cast(), ga.cast()))?;
             let sort_pk: *mut u8 = u64_p(rtf[5]);
-            if sp.topk > 0
-                && sp.topk_count.is_null()
-                && !sort_pk.is_null()
-                && sift_agg_spec_path_avgs(&raw const sp) == 0
-            {
+            if sp.topk > 0 && sp.topk_count.is_null() && !sort_pk.is_null() && sift_agg_spec_path_avgs(&sp) == 0 {
                 let ord = c_try(|| sift_plan_copy(cpath.cast()))?;
                 sift_plan_keys(ord.cast(), sort_pk.cast());
                 let mg = c_try(|| {

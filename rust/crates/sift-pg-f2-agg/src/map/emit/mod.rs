@@ -539,7 +539,7 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                         }
                     }
                 }
-                let na = (*mr.spec).naggs.max(0) as usize;
+                let na = (&*mr.spec).calls.len();
                 let (dm, mm, dsm, nb, nf) = map_read_spec_agg_masks(
                     opt_slice(mr.pb.meas, na),
                     opt_slice(mr.pb.dist_mode, na),

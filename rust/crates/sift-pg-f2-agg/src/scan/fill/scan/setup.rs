@@ -88,7 +88,7 @@ const fn reads_fact(c: &CSiftAggCol) -> bool {
 }
 #[inline]
 pub(crate) fn spec_distinct(spec: &CSiftAggSpec) -> bool {
-    unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }.iter().any(|a| a.kind == SAGG_COUNT_DISTINCT)
+    (&*spec.calls).iter().any(|a| a.kind == SAGG_COUNT_DISTINCT)
 }
 #[inline]
 unsafe fn sourceless(s: &CAggScan, c: &CSiftAggCol) -> Result<bool, SiftError> {
@@ -390,7 +390,7 @@ unsafe fn setup_spec(s: *mut CAggScan, first: *const c_int, headerless: bool) ->
                 }
             }
         }
-        let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
+        let aggs = &*spec.calls;
         for v in 0..nvec {
             let vc = sift_agg_vec_col(spec, v as c_int);
             if let Some(vcr) = vc.as_ref()
@@ -403,7 +403,7 @@ unsafe fn setup_spec(s: *mut CAggScan, first: *const c_int, headerless: bool) ->
                     sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_vec_fclause(spec, v as c_int)
                 };
                 let ak = aggs.get(v).map_or(0, |a| a.kind);
-                let dcap = vec_dict_cap(!x.is_null(), v as i32, fvec as i32, spec.naggs, ak);
+                let dcap = vec_dict_cap(!x.is_null(), v as i32, fvec as i32, spec.calls.count(), ak);
                 let col = col_for(s, first, *vcr, false, dcap, vec_takes_nan(spec, v as c_int), gate, headerless)?;
                 if let Some(slot) = argvec.get_mut(v) {
                     *slot = &raw mut (&mut *col).vec;

@@ -565,8 +565,8 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             return false;
         }
         let dv_data = f2_palloc_aligned(cur_cx, SIFT_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0, err);
-        let nvec = outer.vectors().max(1);
-        let naggs = outer.naggs;
+        let nvec = sift_pg_agg_exec::common::outer.vectors().max(1);
+        let naggs = outer.calls.count();
         let argvec = f2_palloc_in(ptr::null_mut(), nvec * 8, true, err);
         let acc = f2_palloc_in(ptr::null_mut(), SIFT_VEC_LEN * naggs.max(1) as usize * 32, false, err);
         let pcx = f2_mcxt_create(0, cur_cx, c"sift agg two preagg part", err);

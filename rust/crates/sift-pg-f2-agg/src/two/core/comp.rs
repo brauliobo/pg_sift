@@ -424,7 +424,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                     }
                 }
             }
-            let naggs = outer.naggs as usize;
+            let naggs = outer.calls.len();
             if has_enum && pb.comp_cube < 0 {
                 let pd = crate::common::or_err(
                     err,

@@ -252,10 +252,10 @@ pub(crate) unsafe fn spec_count_star_simple(spec_p: *const CSiftAggSpec, constan
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
     *constant_groups_out = s.constant_groups;
-    if s.keys.count() != 0 || s.naggs != 1 || !s.vqual.is_null() || !s.ext.is_null() {
+    if s.keys.count() != 0 || s.calls.count() != 1 || !s.vqual.is_null() || !s.ext.is_null() {
         return false;
     }
-    let a0 = unsafe { &*s.agg };
+    let a0 = &s.calls[0];
     a0.kind == SAGG_COUNT_STAR && a0.fclause == 0
 }
 #[cfg(feature = "host-pg")]
@@ -267,12 +267,12 @@ pub(crate) unsafe fn totals_spec_header(
 ) -> bool {
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    *naggs_out = s.naggs;
+    *naggs_out = s.calls.count();
     *constant_groups_out = s.constant_groups;
-    s.naggs > 0
+    s.calls.count() > 0
         && s.vqual.is_null()
         && s.keys.count() == 0
-        && s.nsets == 0
+        && s.sets.count() == 0
         && s.nbins == 0
         && s.nfilters == 0
         && s.nderive == 0
@@ -288,7 +288,7 @@ pub(crate) unsafe fn totals_spec_agg(
     out: &mut totals::CTotalsAggInfo,
 ) {
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-    let a = unsafe { &*(*spec_p.cast::<CSiftAggSpec>()).agg.add(j as usize) };
+    let a = unsafe { &(&*spec_p.cast::<CSiftAggSpec>()).calls[j as usize] };
     *out = totals::CTotalsAggInfo {
         kind: a.kind,
         fclause: a.fclause as u32,
@@ -306,10 +306,10 @@ pub(crate) unsafe fn colstat_spec_info(spec_p: *const CSiftAggSpec, out: &mut co
     use sift_abi::agg::SAGG_COUNT_STAR;
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
-    let plain = s.naggs > 0
+    let plain = s.calls.count() > 0
         && s.vqual.is_null()
         && s.keys.count() == 0
-        && s.nsets == 0
+        && s.sets.count() == 0
         && s.nbins == 0
         && s.nfilters == 0
         && s.nderive == 0
@@ -317,13 +317,13 @@ pub(crate) unsafe fn colstat_spec_info(spec_p: *const CSiftAggSpec, out: &mut co
         && s.ext.is_null()
         && !s.constant_groups;
     let mut count_only = true;
-    for a in unsafe { sift_pg_base::guard::opt_slice(s.agg, s.naggs.max(0) as usize) } {
+    for a in &*s.calls {
         if a.kind != SAGG_COUNT_STAR {
             count_only = false;
             break;
         }
     }
-    *out = colstat::CColstatSpecInfo { plain, naggs: s.naggs, count_only };
+    *out = colstat::CColstatSpecInfo { plain, naggs: s.calls.count(), count_only };
 }
 #[cfg(feature = "host-pg")]
 #[inline]
@@ -333,7 +333,7 @@ pub(crate) unsafe fn colstat_agg_info(
     out: &mut colstat::CColstatAggInfo,
 ) {
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
-    let a = unsafe { &*(*spec_p.cast::<CSiftAggSpec>()).agg.add(j as usize) };
+    let a = unsafe { &(&*spec_p.cast::<CSiftAggSpec>()).calls[j as usize] };
     *out = colstat::CColstatAggInfo {
         kind: a.kind,
         fclause: a.fclause as u32,
@@ -412,8 +412,8 @@ pub(crate) unsafe fn map_counts(spec_p: *const CSiftAggSpec, rows: u64, acc: *mu
         use sift_abi::agg::SAGG_COUNT_STAR;
         use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
         let s = &*spec_p.cast::<CSiftAggSpec>();
-        for j in 0..(s.naggs.max(0) as usize) {
-            if (*s.agg.add(j)).kind == SAGG_COUNT_STAR {
+        for j in 0..s.calls.len() {
+            if s.calls[j].kind == SAGG_COUNT_STAR {
                 (*acc.add(j)).n = rows as i64;
             }
         }
@@ -426,8 +426,8 @@ pub(crate) unsafe fn scope_scale_all(spec_p: *const CSiftAggSpec, acc_p: *mut Ac
         use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
         let s = &*spec_p.cast::<CSiftAggSpec>();
         let accs = acc_p.cast::<sift_abi::acc::Acc>();
-        for j in 0..(s.naggs.max(0) as usize) {
-            let a = s.agg.add(j);
+        for j in 0..s.calls.len() {
+            let a = s.calls.as_ptr().add(j);
             if (*a).kind == SAGG_COUNT_DISTINCT {
                 continue;
             }

@@ -226,7 +226,7 @@ unsafe fn build_pre_reduce_plan(host: &mut RsTwoFoldHost<'_>, nsel: usize, has_p
                 for j in 0..naggs {
                     let (mut is_gen, mut ext, mut ovf) = (false, false, false);
                     sift_f2pg_two_agg_par_meta(
-                        &*spec.agg.add(j),
+                        &spec.calls[j],
                         &mut is_gen,
                         &mut ext,
                         &mut ovf,
@@ -357,7 +357,7 @@ unsafe fn build_pre_reduce_plan(host: &mut RsTwoFoldHost<'_>, nsel: usize, has_p
             ldim_list,
             n_ldims,
             per_cell_period,
-            nsets: spec.nsets,
+            nsets: spec.sets.count(),
             key_words,
             agg_op,
             agg_nan,

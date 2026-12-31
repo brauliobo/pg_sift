@@ -297,7 +297,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
         let oa = leaf::preaggregate::Rel1064::new(4, o_m.cast()).query();
         let sc = &*oa.arg5.cast::<SiftColSchema>();
         let cols: *const SiftColDef = sc.cols;
-        let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        let aggs = &*sp.calls;
         let agg_leaves = opt_slice(agg_leaf, aggs.len());
         let mut parent = -1i32;
         for (j, ac) in aggs.iter().enumerate() {
@@ -351,7 +351,7 @@ pub(crate) unsafe fn sift_f2e_pg_pb_map_fold_view(
         *cd_out = core::ptr::with_exposed_provenance::<CSiftPreaggCubeDesc>(a1.value2 as usize);
         *map_dim_out = map_dim;
         *dict_out = if map_dim >= 0 { dict_base.add(map_dim as usize) } else { ptr::null() };
-        *naggs_out = (&*spec_p).naggs;
+        *naggs_out = (&*spec_p).calls.count();
     }
 }
 pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
     out: *mut Acc,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let naggs = (&*spec_p).naggs;
+        let naggs = (&*spec_p).calls.count();
         let kbytes = if key_len == 0 || key_bytes.is_null() {
             &[][..]
         } else {

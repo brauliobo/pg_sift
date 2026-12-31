@@ -397,7 +397,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
             || sr.affine
             || sr.tid_range
             || !sr.indexqual.is_null()
-            || (sr.naggs == 0 && sr.keys.count() == 0)
+            || (sr.calls.count() == 0 && sr.keys.count() == 0)
             || xr.ntests != 0
             || xr.elem.left
             || xr.elem.semi
@@ -454,8 +454,8 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
                 }
             }
         }
-        for j in 0..(sr.naggs.max(0) as usize) {
-            let a = &*sr.agg.add(j);
+        for j in 0..sr.calls.len() {
+            let a = &sr.calls[j];
             let eslot = if a.kind == SAGG_COUNT { lookup_elem_slot(&ext, &a.arg) } else { -1 };
             if a.nxcols == 0 && eslot >= 0 && a.arg.src == SAGG_SRC_DIM {
                 dims |= 1u64 << (eslot as u32);

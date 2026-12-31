@@ -177,7 +177,7 @@ pub unsafe fn sift_rs_group_dist_fused_init(g: *mut CSiftAggGroup) -> Result<(),
         let g = &mut *g;
         let spec = &*g.spec;
         let nd = g.ndist.max(0) as usize;
-        let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
+        let aggs = &*spec.calls;
         let daggs = opt_slice(g.dagg, nd);
         let (dfused_p, dfused_arm_p) = crate::group::dist_ops::alloc_i32_pair(nd.max(1))?;
         g.dfused = dfused_p;
@@ -266,7 +266,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         ensure_tiered_arrays(&mut *g, set)?;
-        let a = (*(*g).spec).agg.add(j as usize);
+        let a = (*(*g).spec).calls.as_ptr().add(j as usize);
         let v = &**argvec.add(j as usize);
         let slot = *(*g).dslot.add(j as usize) as u32;
         let nu = n as usize;
@@ -353,7 +353,7 @@ pub(crate) unsafe fn group_dist_flush_set(
             return Ok(());
         }
         let spec = &*(*g).spec;
-        let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
+        let aggs = &*spec.calls;
         let nd = (*g).ndist.max(0) as usize;
         let daggs = opt_slice((*g).dagg, nd);
         let dfused = opt_slice((*g).dfused, nd);
@@ -421,11 +421,11 @@ pub(crate) unsafe fn group_dist_tiered_finish(
             return Ok(());
         }
         let spec = &*(*g).spec;
-        let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
+        let aggs = &*spec.calls;
         let nd = (*g).ndist.max(0) as usize;
         let daggs = opt_slice((*g).dagg, nd);
         let dfused = opt_slice((*g).dfused, nd);
-        let offs = opt_slice((*g).off, spec.naggs.max(0) as usize);
+        let offs = opt_slice((*g).off, spec.calls.len());
         let (nk, phase) = ((*set).nk, (*set).dstate.phase);
         let tiers = opt_slice((*set).dstate.tier, nd);
         let has_gflat = !(*set).dstate.gflat.is_null();

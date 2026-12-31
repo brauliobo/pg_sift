@@ -387,10 +387,10 @@ pub unsafe extern "C" fn sift_agg_rows_totals_new(cx: *mut HostMemCtx, spec: *co
             totals.rows = false;
             totals.topk = 0;
             let spec = &*spec;
-            let naggs = spec.naggs;
+            let naggs = spec.calls.count();
             let desc = c_try(|| CreateTemplateTupleDesc(naggs))?;
             for j in 0..naggs {
-                let rty = (*spec.agg.add(j as usize)).restype;
+                let rty = spec.calls[j as usize].restype;
                 c_try(|| TupleDescInitEntry(desc, (j + 1) as i16, ptr::null(), rty, -1, 0))?;
             }
             c_try(|| sift_pwt_finalize(desc))?;
@@ -641,8 +641,8 @@ pub(super) unsafe fn new_fold(
                 let att = sp.keys[i].attno;
                 *f.keyvec.add(i) = f.vec.add((att - 1) as usize).cast();
             }
-            for j in 0..(sp.naggs.max(0) as usize) {
-                let a = &*sp.agg.add(j);
+            for j in 0..sp.calls.len() {
+                let a = &sp.calls[j];
                 if a.kind != SAGG_COUNT_STAR && a.kind != SAGG_GROUPING {
                     *f.argvec.add(j) = f.vec.add((a.arg.attno - 1) as usize).cast();
                 }

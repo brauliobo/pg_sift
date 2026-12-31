@@ -24,8 +24,8 @@ pub unsafe fn sift_agg_scope_spec_scalable(spec: *const CSiftAggSpec) -> bool {
             let Some(sp) = spec.as_ref() else {
                 return Ok(false);
             };
-            let n = sp.naggs.max(0) as usize;
-            let aggs = opt_slice(sp.agg, n);
+            let n = sp.calls.len();
+            let aggs = &sp.calls[..n];
             let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
             let is_f64: Vec<bool> = aggs.iter().map(|a| a.arg.typid == 700 || a.arg.typid == 701).collect();
             let exact = exact_float_guc()?;
@@ -186,7 +186,7 @@ pub unsafe extern "C" fn sift_agg_scope_fold(
                     let spec_ptr = crate::pg::node_ptr(gi[0]).cast::<CSiftAggSpec>();
                     let takes_cells = !crate::pg::node_ptr(gi[1]).is_null();
                     if let Some(sp) = spec_ptr.as_ref() {
-                        let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+                        let aggs = &*sp.calls;
                         let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
                         let is_f64: Vec<bool> = aggs.iter().map(|a| a.arg.typid == 700 || a.arg.typid == 701).collect();
                         let exact = exact_float_guc()?;

@@ -634,15 +634,12 @@ pub(super) unsafe fn compile_grouping(
             let func_ptr = &mut *func_ptr;
             func_ptr.nargs = nargs;
             func_ptr.key = keys;
-            let ai = sp.naggs as usize;
-            let call = sp.agg.add(ai);
-            *call = sift_pg_base::zero::FromZeros::new_zeroed();
-            let call = &mut *call;
+            let mut call: crate::abi::spec::CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
             call.kind = SAGG_GROUPING;
             call.arg.attno = sp.nfuncs;
             call.restype = INT4OID;
             sp.nfuncs += 1;
-            sp.naggs += 1;
+            sp.calls.push(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), call)?;
         }
         Ok(ok)
     }

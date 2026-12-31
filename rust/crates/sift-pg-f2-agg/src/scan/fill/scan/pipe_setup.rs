@@ -73,8 +73,8 @@ pub(crate) unsafe fn setup_derived(s: *mut CAggScan, first: *const c_int, header
                 *sr.keyvec.add(i) = ptr::addr_of_mut!((*sr.derived.add((drv - 1) as usize)).out_vec);
             }
         }
-        for j in 0..(spec.naggs.max(0) as usize) {
-            let drv = (*spec.agg.add(j)).arg.derive;
+        for j in 0..spec.calls.len() {
+            let drv = spec.calls[j].arg.derive;
             if drv > 0 {
                 *sr.argvec.add(j) = ptr::addr_of_mut!((*sr.derived.add((drv - 1) as usize)).out_vec);
             }

@@ -65,7 +65,7 @@ pub unsafe fn sift_rs_group_dist_dict_filter(
             let g = &*g_raw;
             (g, &mut *set_raw, &*g.spec)
         };
-        let fclause = (*spec.agg.add(j as usize)).fclause;
+        let fclause = spec.calls[j as usize].fclause;
         let fbits = if fclause > 0 && g.filters_active { sift_fmasks_bits(g.fmasks, fclause - 1) } else { ptr::null() };
         let v = &*(*argvec.add(j as usize));
         let kd = &*v.dict.cast::<CSiftKeyDict>();

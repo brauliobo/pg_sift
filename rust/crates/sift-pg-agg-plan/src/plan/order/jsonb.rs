@@ -124,7 +124,7 @@ impl OrderBridge {
                 return Ok(true);
             }
         }
-        for a in unsafe { guard::opt_slice(s.agg, s.naggs.max(0) as usize) } {
+        for a in &*s.calls {
             if a.arg.jleaf > 0 || a.arg2.jleaf > 0 || a.nxcols > 0 {
                 return Ok(true);
             }
@@ -151,7 +151,7 @@ impl JsonOrderHost for OrderBridge {
         let (xs, x) = unsafe { (plan.xseed.as_ref(), s.ext.as_ref()) };
         Ok(JsonOrderPlanMeta {
             nkeys: s.keys.len(),
-            naggs: s.naggs.max(0) as usize,
+            naggs: s.calls.len(),
             nderive: s.nderive.max(0) as usize,
             nfilters: s.nfilters.max(0) as usize,
             ntop_sort: s.ntopk.max(0) as usize,
@@ -188,7 +188,7 @@ impl JsonOrderHost for OrderBridge {
     }
     fn agg_read_info(&mut self, p: PgPtr, a: usize) -> Result<AggSpecReads, Self::Err> {
         let sp = &self.plan(p).spec;
-        let g = unsafe { guard::opt_slice(sp.agg, sp.naggs as usize)[a] };
+        let g = sp.calls[a];
         let nx = (g.nxcols.max(0) as usize).min(8);
         let mut r = AggSpecReads {
             fclause: g.fclause,

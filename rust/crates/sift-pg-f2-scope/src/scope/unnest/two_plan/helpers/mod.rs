@@ -40,7 +40,7 @@ pub(crate) unsafe fn two_outer_plan_meta(
     let spec = unsafe { &*plan.outer };
     *meta = COuterPlanMeta::default();
     meta.outer_nkeys = spec.keys.count();
-    meta.outer_naggs = spec.naggs;
+    meta.outer_naggs = spec.calls.count();
     meta.narms = plan.arms.len() as i32;
     meta.nout = plan.nout as i32;
     meta.strings = p.strings;
@@ -63,7 +63,7 @@ pub(crate) unsafe fn two_outer_plan_meta(
         meta.outer_key_type[k] = key_c.typid;
         meta.key_source[k] = p.key_source[k];
     }
-    for (j, a) in unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }.iter().enumerate() {
+    for (j, a) in (&*spec.calls).iter().enumerate() {
         meta.outer_agg_arg_attno[j] = a.arg.attno;
         meta.outer_agg_arg_type[j] = a.arg.typid;
         // SAGG_SUM / SAGG_AVG on float8 use SIFT_NAN_ACC8 = 0
@@ -443,7 +443,7 @@ pub(crate) unsafe fn two_outer_emit_table(
         let mut gidx = [0u16; VEC_LEN];
         let nvalues = values.len();
         let single_dist = p.distinct.count_ones() == 1;
-        let s_aggs = opt_slice(s.agg, s.naggs.max(0) as usize);
+        let s_aggs = &*s.calls;
         while m != 0 {
             let j = m.trailing_zeros() as usize;
             m &= m - 1;
@@ -547,7 +547,7 @@ pub(crate) unsafe fn two_par_plan_info(
     *out = CStreamParPlanInfo::default();
     out.narms = plan.arms.len() as i32;
     out.nkeys = spec.keys.count();
-    out.naggs = spec.naggs;
+    out.naggs = spec.calls.count();
     out.base_id = plan.base().id;
     out.nroots = plan.nroots as i32;
     out.nchildren = plan.nchildren as i32;
@@ -559,7 +559,7 @@ pub(crate) unsafe fn two_par_plan_info(
     out.hash_mem_bytes = hm_b;
     out.max_rows = unsafe { crate::c::sift_host_limit_get(c"float_sum_rows".as_ptr(), 137_438_953_472) };
     out.outer_aggs_ok = true;
-    for ag in unsafe { opt_slice(outer.agg, outer.naggs.max(0) as usize) } {
+    for ag in &*outer.calls {
         let k = ag.kind;
         if k != sift_abi::agg::SAGG_AVG
             && k != sift_abi::agg::SAGG_SUM
@@ -570,7 +570,7 @@ pub(crate) unsafe fn two_par_plan_info(
             out.outer_aggs_ok = false;
         }
     }
-    for (j, ag) in unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }.iter().enumerate() {
+    for (j, ag) in (&*spec.calls).iter().enumerate() {
         if ag.kind == sift_abi::agg::SAGG_AVG {
             out.averages |= 1u32 << j;
         }
@@ -654,7 +654,7 @@ pub(crate) unsafe fn two_par_eval_filters(
     unsafe {
         let (plan, bs) = (&*plan_raw, bs_raw);
         let spec = plan.base_spec();
-        let naggs = spec.naggs.max(0) as usize;
+        let naggs = spec.calls.len();
         let fvec_off = 2 * naggs;
         let keep_s = opt_slice_mut(keep_out, naggs * VEC_WORDS);
         for j in 0..naggs {

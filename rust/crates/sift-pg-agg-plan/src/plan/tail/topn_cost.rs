@@ -30,7 +30,6 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
-use sift_pg_base::guard;
 pub fn rows_sorted(
     root: *mut sift_abi::PgNode,
     out_rel: *mut sift_abi::PgNode,
@@ -362,7 +361,7 @@ pub fn rows_scan_target(
     for i in 0..sp.keys.len() {
         rows_target_add(rel, ix.cast(), sp.keys[i], unsafe { &mut *(&raw mut exprs).cast() })?;
     }
-    for &a in unsafe { guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
+    for &a in &*sp.calls {
         if agg_kind_reads_column(a.kind) {
             rows_target_add(rel, ix.cast(), a.arg, unsafe { &mut *(&raw mut exprs).cast() })?;
             rows_target_add(rel, ix.cast(), a.arg2, unsafe { &mut *(&raw mut exprs).cast() })?;

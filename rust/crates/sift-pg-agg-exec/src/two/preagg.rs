@@ -12,9 +12,7 @@ use crate::two::hash::{
     CTwoHash, sift_two_hash_close, sift_two_hash_left, sift_two_hash_spilled, sift_two_hash_unique_keys,
 };
 use crate::two::join_plan::{two_fold_hashed, two_fold_unmatched, two_pair_rollup_ok};
-use crate::two::plan_exports::{
-    CTwoArmRunDecision, sift_rs_two_build_arm_order, sift_rs_two_key_in_all_sets, sift_rs_two_select_arm_mode,
-};
+use crate::two::plan_exports::{CTwoArmRunDecision, sift_rs_two_build_arm_order, sift_rs_two_select_arm_mode};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{PgBitmapset, PgCustomScanState, PgExecutorState, PgList};
@@ -103,7 +101,7 @@ unsafe fn two_spine_unique_for_outer(st: &CTwoStateTail, hash: *mut CTwoHash) ->
             if key.derive != 0
                 || c_int::from(key.attno) < 1
                 || c_int::from(key.attno) > nin
-                || !{ sift_rs_two_key_in_all_sets(k, spec.set_mask, spec.nsets) }
+                || !sift_agg_two::exec_plan::key_in_all_sets(k, &spec.sets)
             {
                 continue;
             }

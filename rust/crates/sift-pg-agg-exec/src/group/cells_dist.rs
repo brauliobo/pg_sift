@@ -17,7 +17,7 @@ use sift_pg_base::guard::opt_slice;
 fn dist_cell_arms(g: &CSiftAggGroup, f: i32, aggs: &[i32], i: usize) -> u64 {
     // SAFETY: reads `dslot`, `dfused`, `dfused_arm` from `SiftAggGroup`.
     unsafe {
-        let naggs = (*g.spec).naggs.max(0) as usize;
+        let naggs = (&*g.spec).calls.len();
         let dslot = opt_slice(g.dslot, naggs);
         let ndist = g.ndist.max(0) as usize;
         let dfused = opt_slice(g.dfused, ndist);
@@ -46,7 +46,7 @@ pub(super) unsafe fn cells_dist_grouped(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g_ref = &*g;
-        let naggs = (*g_ref.spec).naggs.max(0) as usize;
+        let naggs = (&*g_ref.spec).calls.len();
         let dslot = opt_slice(g_ref.dslot, naggs);
         let dfused = opt_slice(g_ref.dfused, g_ref.ndist.max(0) as usize);
         let argvecs = opt_slice(argvec, naggs);
@@ -79,8 +79,8 @@ pub(super) unsafe fn cells_dist_plain(
     unsafe {
         let g_ref = &*g;
         let spec = &*g_ref.spec;
-        let naggs = spec.naggs.max(0) as usize;
-        let spec_aggs = opt_slice(spec.agg, naggs);
+        let naggs = spec.calls.len();
+        let spec_aggs = &spec.calls[..naggs];
         let argvecs = opt_slice(argvec, naggs);
         let tiers = group_dist_tiers(g_ref);
         let dslot = opt_slice(g_ref.dslot, naggs);

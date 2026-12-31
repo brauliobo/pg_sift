@@ -276,7 +276,7 @@ pub unsafe fn scan_ms_of(
                 ens += 80.0;
             }
         }
-        for a in opt_slice(sp_r.agg, sp_r.naggs.max(0) as usize) {
+        for a in &*sp_r.calls {
             let d = is_distinct_kind(a.kind);
             ns += col_ns(sp_r, &a.arg, if d { 4.0 } else { 80.0 }, if sp_r.keys.count() == 0 { 2.0 } else { 8.0 })
                 + if d { if sp_r.keys.count() == 0 { 12.0 } else { 8.0 } } else { 0.0 };
@@ -336,12 +336,12 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
         };
         if (x.ndims as usize) > SIFT_STAR_MAX_DIMS
             || sp_r.keys.len() > SIFT_AGG_MAX_KEYS
-            || (sp_r.naggs as usize) > SIFT_PAR_WORD_AGGS
+            || sp_r.calls.len() > SIFT_PAR_WORD_AGGS
         {
             return false;
         }
         let dis = sp_r.rows
-            || sp_r.nsets != 0
+            || sp_r.sets.count() != 0
             || sp_r.nfilters != 0
             || sp_r.lock_k != 0
             || sp_r.affine
@@ -373,7 +373,7 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
         let mut ak = [0u32; SIFT_PAR_WORD_AGGS];
         let mut at = [0u32; SIFT_PAR_WORD_AGGS];
         let mut ab = [false; SIFT_PAR_WORD_AGGS];
-        for (j, a) in opt_slice(sp_r.agg, sp_r.naggs.max(0) as usize).iter().enumerate() {
+        for (j, a) in sp_r.calls.iter().enumerate() {
             ak[j] = a.kind;
             at[j] = a.arg.typid;
             ab[j] = a.fclause != 0 || a.nxcols != 0 || (a.kind != sift_abi::agg::SAGG_COUNT_STAR && a.arg.derive > 0);
@@ -387,7 +387,7 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
             sift_par_pool_threads(),
             x.elem.r#fn,
             dis,
-            sp_r.naggs,
+            sp_r.calls.count(),
             sp_r.keys.count(),
             SIFT_PAR_WORD_AGGS as i32,
             max_keys,

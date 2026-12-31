@@ -102,9 +102,9 @@ pub unsafe fn sift_agg_group_bulk_begin(g_raw: *mut CSiftAggGroup, records: u64)
         (g, spec, set0_nk)
     };
     let nkeys = spec.keys.count();
-    let naggs = spec.naggs;
+    let naggs = spec.calls.count();
     if !g.bulk.is_null()
-        || spec.nsets != 0
+        || spec.sets.count() != 0
         || set0_nk != nkeys
         || nkeys == 0
         || spec.topk != 0

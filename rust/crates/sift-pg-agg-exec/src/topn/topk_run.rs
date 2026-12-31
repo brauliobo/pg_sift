@@ -78,7 +78,7 @@ impl Cand {
             } else {
                 let j = pos - nk;
                 if j >= 64 || self.aggs_done & (1u64 << j) == 0 {
-                    let pair = agg_datum(self.g, spec.agg.add(j), self.acc.add(j), (*self.set).mask)?;
+                    let pair = agg_datum(self.g, spec.calls.as_ptr().add(j), self.acc.add(j), (*self.set).mask)?;
                     (*self.values.add(pos), *self.isnull.add(pos)) = pair;
                     if j < 64 {
                         self.aggs_done |= 1u64 << j;
@@ -92,7 +92,7 @@ impl Cand {
         unsafe {
             self.keys(!self.keys_done)?;
             let spec = &*(*self.g).spec;
-            for j in 0..spec.naggs as usize {
+            for j in 0..spec.calls.len() {
                 self.value(spec.keys.len() + j)?;
             }
         }
@@ -158,7 +158,7 @@ impl GroupOffer {
         unsafe {
             if self.bar.set {
                 let i = r.count_agg as usize;
-                let count = acc_count(&*(*r.spec).agg.add(i), &*acc.add(i));
+                let count = acc_count(&(&*r.spec).calls[i], &*acc.add(i));
                 if count_loses_n(r, &self.bar, count) {
                     r.refused += 1;
                     return Ok(());
@@ -227,7 +227,7 @@ impl GroupOffer {
                     sift_r3_topk_tmp_release(r.tmp, &mut r.tmp_uses);
                 }
             } else if !set.cmp.is_null() {
-                let n = (*(*self.g).spec).naggs.max(1) as usize;
+                let n = (&*(*self.g).spec).calls.len().max(1);
                 let acc = allocate((*self.g).cx, n * size_of::<Acc>(), 8, false)?.cast();
                 let result = self.compact(r, acc);
                 sift_host_free(acc);
@@ -269,7 +269,7 @@ pub unsafe fn sift_rs_topk_run_new(
         let tk0 = spec_ref.topk_item[0];
         if ntopk > 0 && tk0.pos >= nkeys && (tk0.sortop == INT8_LT_OPERATOR || tk0.sortop == INT8_GT_OPERATOR) {
             let agg_idx = (tk0.pos - nkeys) as usize;
-            let kind = (*spec_ref.agg.add(agg_idx)).kind;
+            let kind = spec_ref.calls[agg_idx].kind;
             if kind == SAGG_COUNT_STAR || kind == SAGG_COUNT {
                 r.count_agg = agg_idx as i32;
                 r.count_desc = tk0.sortop == INT8_GT_OPERATOR;

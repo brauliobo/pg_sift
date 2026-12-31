@@ -587,7 +587,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
     use core::mem::size_of;
     use sift_abi::agg::{SAGG_V_RAW, SCMP_EQ};
     use sift_abi::pg::{JSONBOID, TEXTOID};
-    use sift_pg_agg_exec::abi::spec::{CSiftAggCall, CSiftAggExt, CSiftAggSpec, CSiftAggXElem};
+    use sift_pg_agg_exec::abi::spec::{CSiftAggExt, CSiftAggSpec, CSiftAggXElem};
     use sift_pg_agg_exec::expr_str::CSiftAggCol;
     use sift_pg_agg_plan::plan::abi::unnest::SAGG_V_TEXT;
     use sift_pg_agg_plan::plan::consts::SAGG_E_EACH_TEXT;
@@ -633,7 +633,6 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
             return ptr::null();
         };
         let val_jleaf = sk.value_leaf + 1;
-        let naggs = sr.naggs.max(0) as usize;
         let nfcols = (sr.nfcols.max(0) as usize).min(sr.fcol.len());
         let mut val_attno: c_int = 0;
         let mut ref_typids: Vec<u32> = Vec::new();
@@ -648,7 +647,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
             ref_typids.push(c.typid);
             true
         };
-        for a in opt_slice(sr.agg, naggs) {
+        for a in &*sr.calls {
             if !collect_ref(&a.arg) {
                 return ptr::null();
             }
@@ -718,21 +717,19 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         ns.ext = new_ext;
         ns.jmembers = ptr::null_mut();
 
-        if naggs > 0 {
-            let new_aggs = host_alloc_in(ptr::null_mut::<HostMemCtx>(), naggs * size_of::<CSiftAggCall>(), 8, false)
-                .cast::<CSiftAggCall>();
-            if new_aggs.is_null() {
-                return ptr::null();
-            }
-            sift_pg_base::guard::copy_opt(sr.agg, new_aggs, naggs);
-            for a in sift_pg_base::guard::opt_slice_mut(new_aggs, naggs) {
-                if col_is_single_key_val(&a.arg, val_jleaf, sk.jmember) {
-                    a.arg = elem_val_col(a.arg.typid);
-                }
-            }
-            ns.agg = new_aggs;
-        }
         let context = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
+        let Ok(new_calls) = context.alloc_slice(&sr.calls) else {
+            return ptr::null();
+        };
+        for a in &mut *new_calls {
+            if col_is_single_key_val(&a.arg, val_jleaf, sk.jmember) {
+                a.arg = elem_val_col(a.arg.typid);
+            }
+        }
+        let Ok(new_calls) = sift_pg_base::abi::counted::CountedArray::from_slice(new_calls) else {
+            return ptr::null();
+        };
+        ns.calls = new_calls;
         let Ok(new_keys) = context.alloc_slice(&sr.keys) else {
             return ptr::null();
         };

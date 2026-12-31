@@ -365,7 +365,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
     fn copy_reduced_group(&mut self, g: u32, n: u32) {
         unsafe {
             let outer = &*self.ctx.outer_spec;
-            let (nkeys, naggs) = (outer.keys.len(), outer.naggs.max(0) as usize);
+            let (nkeys, naggs) = (outer.keys.len(), outer.calls.len());
             let kv = opt_slice(self.red_valid, (g as usize) + 1).get(g as usize).copied().unwrap_or(0);
             for i in 0..nkeys {
                 if ((kv >> (i as u32)) & 1) != 0 {
@@ -472,7 +472,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             if result_to_status(self.err, put) != SiftStatus::Ok || err_failed(self.err) {
                 return;
             }
-            let naggs = (&*self.ctx.outer_spec).naggs as usize;
+            let naggs = (&*self.ctx.outer_spec).calls.len();
             let dst = self.ctx.acc.add((n as usize) * naggs);
             let ok = if f.acc.is_null() {
                 if self.cur_acc_cell != c {
@@ -719,7 +719,7 @@ impl<'a> RsTwoFoldHost<'a> {
         let has_spine = !ctx.sp.hash.is_null();
         let spine_depends_expand = ctx.sp.spine_depends_expand;
         let exact_float = sift_f2pg_two_exact_float();
-        let naggs = unsafe { (&*ctx.outer_spec).naggs.clamp(0, TWO_MAX_AGGS as i32) as usize };
+        let naggs = unsafe { (&*ctx.outer_spec).calls.count().clamp(0, TWO_MAX_AGGS as i32) as usize };
         let mut agg_descs = [EMPTY_AGG_DESC; TWO_MAX_AGGS];
         for (j, slot) in agg_descs.iter_mut().enumerate().take(naggs) {
             *slot = unsafe { two_agg_desc_at(ctx, Some(&ctx.pb), j) };
@@ -858,7 +858,7 @@ pub(crate) unsafe fn two_preagg_fold_dist(
         }
         let mut vtypes = [0u32; TWO_MAX_AGGS];
         let mut has_bins = [false; TWO_MAX_AGGS];
-        for (k, oa) in opt_slice((&*ctx.outer_spec).agg, na).iter().enumerate() {
+        for (k, oa) in (&*ctx.outer_spec).calls[..na].iter().enumerate() {
             vtypes[k] = if pb.dist_str[k] {
                 TWO_SVEC_STRVIEW
             } else if agg_class(oa.arg.typid) == TWO_SAGG_C_I32 {

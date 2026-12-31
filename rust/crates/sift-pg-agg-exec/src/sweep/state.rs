@@ -276,7 +276,7 @@ pub unsafe fn sift_rs_sweep_dist_agg(
     any_generic_key: bool,
 ) -> c_int {
     let spec = unsafe { &*spec_raw };
-    let ok = spec.nsets == 0
+    let ok = spec.sets.count() == 0
         && !has_ext
         && spec.nparts == 0
         && spec.topk == 0
@@ -294,9 +294,9 @@ pub unsafe fn sift_rs_sweep_dist_agg(
             return -1;
         }
     }
-    let naggs = spec.naggs as usize;
+    let naggs = spec.calls.len();
     let mut found = -1i32;
-    for (j, a) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, naggs) }.iter().enumerate() {
+    for (j, a) in (&spec.calls[..naggs]).iter().enumerate() {
         if a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0 && found < 0 {
             found = j as i32;
         } else {

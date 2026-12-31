@@ -65,7 +65,7 @@ pub(crate) unsafe fn used_dim_mask_rs(m: *const CMapPreagg, pb: *const CMapBind)
         for i in 0..(mr.dim_ctx.nreq.max(0) as usize).min(pbr.db.req.len()) {
             mark(pbr.db.req[i].dim);
         }
-        for j in 0..((*mr.spec).naggs.max(0) as usize) {
+        for j in 0..(&*mr.spec).calls.len() {
             let meas = *pbr.meas.add(j);
             if meas <= -2 && meas > MAP_DIST_ONLY {
                 mark(-2 - meas);
@@ -242,7 +242,7 @@ pub(crate) unsafe fn map_cd_filter_rs(
                     mark_leaf(&mut used, store, pbr.db.req[i].phys_leaf);
                 }
             }
-            for j in 0..((*mr.spec).naggs.max(0) as usize) {
+            for j in 0..(&*mr.spec).calls.len() {
                 if *pbr.dist_mode.add(j) == DIST_SRC_ZONE_CONST && *pbr.dist.add(j) >= 0 {
                     mark_leaf(&mut used, store, *pbr.dist.add(j));
                 }

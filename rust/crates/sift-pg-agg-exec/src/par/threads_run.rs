@@ -287,8 +287,8 @@ pub unsafe extern "C" fn sift_agg_par_begin(
                 return Ok(ptr::null_mut());
             }
             p.cx = cx.cast();
-            p.acc = if sp.naggs > 0 {
-                mcxt_alloc(cx.cast(), (sp.naggs as usize) * size_of::<CSiftAggAccIn>())?.cast()
+            p.acc = if sp.calls.count() > 0 {
+                mcxt_alloc(cx.cast(), sp.calls.len() * size_of::<CSiftAggAccIn>())?.cast()
             } else {
                 ptr::null_mut()
             };
@@ -447,7 +447,7 @@ unsafe fn grp_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParS
             if !sift_rs_par_grp_shape_core(sp, first, sh, &raw mut has_ovf) {
                 return Ok(false);
             }
-            let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+            let aggs = &*sp.calls;
             let mut ok = sp.topk > 0 && !sp.having && !has_ovf && sp.topk <= SIFT_PAR_GROUP_TOPK_MAX && sp.ntopk >= 1;
             if ok {
                 let met = i32::from(sp.topk_item[0].pos >= sp.keys.count());
@@ -456,7 +456,7 @@ unsafe fn grp_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParS
                 sh.gs.order = SIFT_PAR_GROUP_BY_KEY;
                 if ok && met != 0 {
                     let it = &sp.topk_item[0];
-                    if it.pos >= sp.keys.count() + sp.naggs {
+                    if it.pos >= sp.keys.count() + sp.calls.count() {
                         ok = false;
                     } else {
                         let a_idx = (it.pos - sp.keys.count()) as usize;
@@ -554,8 +554,8 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
             let mut key = [0i64; SIFT_AGG_MAX_KEYS];
             let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut nl = 0u64;
-            let naggs = sp.naggs.max(0) as usize;
-            let aggs = opt_slice(sp.agg, naggs);
+            let naggs = sp.calls.len();
+            let aggs = &sp.calls[..naggs];
             let accs = opt_slice_mut((*p).acc, naggs);
             if sh.nk == 1 && sh.gs.strs == 1 && !sh.gs.has_knulls {
                 let mut m = 0usize;
@@ -607,7 +607,7 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
                 sh.nk,
                 sh.gs.strs,
                 sh.gs.has_knulls,
-                sp.naggs,
+                sp.calls.count(),
                 &kinds[..naggs],
                 sh.gs.float_sums,
                 sh.gs.wide_sums,

@@ -40,7 +40,7 @@ use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 pub unsafe fn sift_agg_raw_elem_cols(spec: *const CSiftAggSpec, eev: *const sift_abi::handles::SiftAggElemEval) -> u64 {
     pg_call_ret(0, || unsafe {
         let init = elem_eval_cols_inner(eev.cast())?;
-        Ok(sift_rs_un_raw_elem_cols(spec, init))
+        Ok(sift_rs_un_raw_elem_cols(&*spec, init))
     })
 }
 pub unsafe fn col_dims(spec: &CSiftAggSpec, c: &CSiftAggCol, dims: &mut u64) -> Result<bool, SiftError> {
@@ -313,7 +313,7 @@ pub unsafe fn sift_agg_dist_notnull_elem(spec: *const CSiftAggSpec, fclause: c_i
     pg_call_ret(-1, || unsafe { dist_notnull_elem_inner(spec, fclause) })
 }
 unsafe fn filter_dist_only_notnull(spec: *const CSiftAggSpec, f: c_int) -> Result<bool, SiftError> {
-    unsafe { Ok(dist_notnull_elem_inner(spec, f + 1)? >= 0 && sift_rs_un_filter_dist_only_notnull(spec, f + 1)) }
+    unsafe { Ok(dist_notnull_elem_inner(spec, f + 1)? >= 0 && sift_rs_un_filter_dist_only_notnull(&*spec, f + 1)) }
 }
 fn attr_col_ok(c: &CSiftAggCol, allow_bool: bool) -> Result<bool, SiftError> {
     Ok(cells_attr_col_ok(

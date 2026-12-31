@@ -1,5 +1,4 @@
 use crate::abi::spec::CSiftAggSpec;
-use crate::common::opt_slice;
 use crate::consts::{FLOAT8OID, SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM};
 use crate::group::cmp::CSiftArena;
 use crate::host::{par_rows_array, par_serial, sift_rs_par_affine_holds};
@@ -179,7 +178,7 @@ pub unsafe fn sift_rs_par_grp_fill(
         if spec.affine && !sift_rs_par_affine_holds(spec.aff_lo, spec.aff_hi, o.key[0], kn, nact) {
             return par_serial(err, c"a first key out of the range of the keys elided".as_ptr());
         }
-        let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
+        let aggs = &*spec.calls;
         let nw = (ld.n as usize).div_ceil(64);
         let act_s = crate::guard::opt_slice(ld.active, nw);
         let mut m = 0usize;
@@ -318,7 +317,7 @@ pub unsafe fn sift_rs_par_dist_fill(
         if shape.dist_knulls {
             out.key[wd] = kn;
         }
-        let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
+        let aggs = &*spec.calls;
         let mut m = 0usize;
         for a in aggs {
             if a.kind == SAGG_COUNT {

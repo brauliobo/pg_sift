@@ -386,8 +386,7 @@ typedef struct AggPlan
 	List	   *part_leaves;
 	SiftAggSpec	spec;
 	int		   *key_bit;		/* the bit of the set masks each key of the statement is: its key of the scan, past them a constant of grouping sets (const_keys.c); -1 none */
-	int			cap_aggs;		/* the room of spec.agg and spec.func */
-	int			cap_funcs;
+	int			cap_funcs;		/* the room of spec.func */
 	List	   *scan_tlist;
 	struct HTAB *scan_lookup;
 	List	   *generated;

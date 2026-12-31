@@ -120,16 +120,16 @@ unsafe fn agg_gpu_agg_inner(
             keys_plain &= k.derive == 0 && k.jleaf == 0;
         }
         let mut aggs_plain = true;
-        for a in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) {
+        for a in &*sp.calls {
             aggs_plain &= a.nxcols == 0 && a.arg.derive == 0 && a.arg.jleaf == 0;
         }
         if !sift_rs_gpu_device_shape(
             sift_gpu_mode,
             sp.nderive,
             !sp.vqual.is_null(),
-            sp.nsets,
+            sp.sets.count(),
             sp.nfuncs,
-            sp.naggs,
+            sp.calls.count(),
             !sp.jsonqual.is_null(),
             keys_plain,
             aggs_plain,
@@ -162,8 +162,8 @@ unsafe fn agg_gpu_agg_inner(
         if has {
             g.q.r#where = &g.r#where;
         }
-        for j in 0..sp.naggs.max(0) as usize {
-            let fc = (*sp.agg.add(j)).fclause;
+        for j in 0..sp.calls.len() {
+            let fc = sp.calls[j].fclause;
             if fc == 0 {
                 continue;
             }
@@ -210,7 +210,7 @@ unsafe fn agg_gpu_agg_inner(
                 return Ok(ptr::null_mut());
             }
         }
-        for a in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) {
+        for a in &*sp.calls {
             if a.kind != 0 && a.kind != 10 {
                 if g.slot_of_attno(c_int::from(a.arg.attno)) < 0 {
                     return Ok(ptr::null_mut());
@@ -238,7 +238,7 @@ unsafe fn agg_gpu_agg_inner(
                 && sift_agg_vexpr::vexpr_plan::agg_class_of(sp.keys[it.pos as usize].typid) == SAGG_C_TEXT;
             *item = CGpuTopkItem {
                 pos: it.pos,
-                agg_kind: if agg >= 0 && agg < sp.naggs { (*sp.agg.add(agg as usize)).kind } else { 0 },
+                agg_kind: if agg >= 0 && agg < sp.calls.count() { sp.calls[agg as usize].kind } else { 0 },
                 key_is_text,
                 collid_valid_c,
                 ordering_ok,
@@ -253,7 +253,7 @@ unsafe fn agg_gpu_agg_inner(
             sp.topk,
             sp.ntopk,
             sp.keys.count(),
-            sp.naggs,
+            sp.calls.count(),
             items.as_ptr(),
             ntk as c_int,
             &mut tk,

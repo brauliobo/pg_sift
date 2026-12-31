@@ -10,7 +10,7 @@ fn col_ir(c: &CSiftAggCol) -> JsonbColIr {
 }
 pub unsafe fn jsonb_spec_type_clash(spec: &CSiftAggSpec, vatts: &[i32]) -> bool {
     let mut cols = Vec::new();
-    unsafe { visit_spec_base_cols(spec, |c| cols.push(col_ir(c))) };
+    visit_spec_base_cols(spec, |c| cols.push(col_ir(c)));
     for d in 0..spec.nderive.clamp(0, 64) as usize {
         cols.push(col_ir(&spec.derive[d].src));
     }

@@ -1,23 +1,20 @@
-use crate::guard::opt_slice;
 pub use crate::plan::consts::{SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use core::ffi::{c_char, c_int, c_void};
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-pub unsafe fn visit_spec_base_cols(s: &CSiftAggSpec, mut f: impl FnMut(&CSiftAggCol)) {
-    unsafe {
-        for c in &*s.keys {
-            f(c);
+pub fn visit_spec_base_cols(s: &CSiftAggSpec, mut f: impl FnMut(&CSiftAggCol)) {
+    for c in &*s.keys {
+        f(c);
+    }
+    for a in &*s.calls {
+        f(&a.arg);
+        f(&a.arg2);
+        for c in 0..a.nxcols.clamp(0, 7) as usize {
+            f(&a.xcol[c]);
         }
-        for a in opt_slice(s.agg, s.naggs.max(0) as usize) {
-            f(&a.arg);
-            f(&a.arg2);
-            for c in 0..a.nxcols.clamp(0, 7) as usize {
-                f(&a.xcol[c]);
-            }
-        }
-        for i in 0..s.nfcols.clamp(0, 128) as usize {
-            f(&s.fcol[i]);
-        }
+    }
+    for i in 0..s.nfcols.clamp(0, 128) as usize {
+        f(&s.fcol[i]);
     }
 }
 /// C-ABI mirror of `SiftAggElemRte` (`src/agg/expr/pg.h`).

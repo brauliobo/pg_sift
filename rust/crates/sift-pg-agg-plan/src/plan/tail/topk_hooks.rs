@@ -226,9 +226,9 @@ pub fn topk_paths_impl(
             let s: *mut CSiftAggSpec = host_spec::spec_unpack_impl(list_first(cpriv)?, ptr::null_mut())?.cast();
             let sp = &mut *s;
             let par_aware = ((p0[0] >> 16) & 1) != 0;
-            let (pavgs, hnum) = (sift_agg_spec_path_avgs(s), sift_agg_has_numeric_paths(s));
+            let (pavgs, hnum) = (sift_agg_spec_path_avgs(sp), sift_agg_has_numeric_paths(s));
             let mut top = ptr::null_mut::<sift_abi::PgNode>();
-            if sp.nsets == 0
+            if sp.sets.count() == 0
                 && sp.topk == 0
                 && sp.nord == 0
                 && sp.nparts == 0

@@ -253,7 +253,7 @@ unsafe fn fused_prepare_multi(
 ) -> Result<(*const CSiftAggCall, usize), sift_host::SiftError> {
     unsafe {
         ensure_fused_arrays(g, set)?;
-        Ok(((*(*g).spec).agg, fg.narms as usize))
+        Ok(((*(*g).spec).calls.as_ptr(), fg.narms as usize))
     }
 }
 pub unsafe fn sift_rs_group_dist_fused_plain_arms(
@@ -366,7 +366,7 @@ pub unsafe fn sift_rs_group_dist_fused_single(
         let slot = *(*g).dslot.add(j as usize) as usize;
         let f = *(*g).dfused.add(slot);
         let arm_bit = 1u64 << (*(*g).dfused_arm.add(slot) as u32);
-        let a = (*(*g).spec).agg.add(j as usize);
+        let a = (*(*g).spec).calls.as_ptr().add(j as usize);
         let v = &**argvec.add(j as usize);
         ensure_fused_arrays(g, set)?;
         let mut t = FusedTile::new();

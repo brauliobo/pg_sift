@@ -94,7 +94,7 @@ unsafe fn cube_sink(
             let preds = sift_f1_zone_tests_preds(tests, &mut n);
             row_preds = opt_slice(preds, n.max(0) as usize);
         }
-        let aggregates = opt_slice(spec.agg, spec.naggs.max(0) as usize).iter().map(|call| CubeAggregate {
+        let aggregates = spec.calls.iter().map(|call| CubeAggregate {
             kind: call.kind as c_int,
             src: call.arg.src as c_int,
             slot: call.arg.slot,
@@ -108,10 +108,10 @@ unsafe fn counted_element(spec: &CSiftAggSpec, ext: &CSiftAggExt) -> Result<*con
     unsafe {
         let test = &ext.test[0];
         let plain = spec.keys.count() == 0
-            && spec.naggs == 1
-            && (*spec.agg).kind == SAGG_COUNT_STAR
-            && (*spec.agg).fclause == 0
-            && spec.nsets == 0
+            && spec.calls.count() == 1
+            && spec.calls[0].kind == SAGG_COUNT_STAR
+            && spec.calls[0].fclause == 0
+            && spec.sets.count() == 0
             && spec.nfilters == 0
             && spec.nfuncs == 0
             && spec.text_queries.is_null()

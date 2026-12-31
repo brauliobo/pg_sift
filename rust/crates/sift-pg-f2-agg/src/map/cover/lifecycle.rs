@@ -64,8 +64,8 @@ pub unsafe fn sift_rs_map_preagg_begin(
                     is_list_lookup = true;
                 }
                 let mut common_mask = !0u32;
-                for s in 0..(sr.nsets.max(0) as usize) {
-                    common_mask &= *sr.set_mask.add(s);
+                for s in 0..sr.sets.len() {
+                    common_mask &= sr.sets[s];
                 }
                 let m =
                     host_alloc_in(ptr::null_mut::<HostMemCtx>(), size_of::<CMapPreagg>(), 8, true).cast::<CMapPreagg>();
@@ -102,8 +102,8 @@ pub unsafe fn sift_rs_map_preagg_begin(
                     mr.list_bind.cache_cx = crate::map::fold::sift_pg_map_chunk_cx(m.cast());
                     mr.list_bind.validation_mem = mr.validation_mem.as_mut_ptr().cast();
                 }
-                for j in 0..(sr.naggs.max(0) as usize) {
-                    if (*sr.agg.add(j)).kind == SAGG_COUNT_ROWS {
+                for j in 0..sr.calls.len() {
+                    if sr.calls[j].kind == SAGG_COUNT_ROWS {
                         mr.has_count_rows = true;
                     }
                 }
@@ -123,7 +123,8 @@ pub unsafe fn sift_rs_map_preagg_begin(
                     } else {
                         -1
                     };
-                    mr.dist_rpay[i] = if sr.nsets == 0 || ((common_mask >> i) & 1) != 0 { mr.rpay[i] } else { -1 };
+                    mr.dist_rpay[i] =
+                        if sr.sets.count() == 0 || ((common_mask >> i) & 1) != 0 { mr.rpay[i] } else { -1 };
                     if mr.rpay[i] >= 0 && mr.has_count_rows && sift_agg_key_generic(spec, k) {
                         crate::common::host_free_ptr(m);
                         return Ok(());
@@ -201,7 +202,7 @@ pub unsafe fn sift_rs_map_preagg_begin(
                     false,
                 );
                 mr.dv = crate::common::make_sift_vec(dv_data.cast(), ptr::null_mut(), 0, true, true, 0, ptr::null());
-                let naggs_alloc = (sr.naggs.max(1)) as usize;
+                let naggs_alloc = (sr.calls.count().max(1)) as usize;
                 mr.acc =
                     host_alloc_in(ptr::null_mut::<HostMemCtx>(), VEC_LEN * naggs_alloc * size_of::<Acc>(), 8, false)
                         .cast::<Acc>();

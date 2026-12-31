@@ -104,8 +104,8 @@ pub unsafe fn sift_rs_group_dist_init(g: *mut CSiftAggGroup) -> Result<(), sift_
     unsafe {
         let g_ref = &mut *g;
         let spec = &*g_ref.spec;
-        let naggs = spec.naggs.max(0) as usize;
-        let aggs = opt_slice(spec.agg, naggs);
+        let naggs = spec.calls.len();
+        let aggs = &spec.calls[..naggs];
         let (dslot_p, dagg_p) = crate::group::dist_ops::alloc_i32_pair(naggs.max(1))?;
         g_ref.dslot = dslot_p;
         g_ref.dagg = dagg_p;
@@ -338,8 +338,9 @@ pub unsafe fn group_dist_dict_only(g: *const CSiftAggGroup) -> bool {
         g.nsets == 1
             && (*g.set).nk == 0
             && g.nfilters == 0
-            && spec.naggs != 0
-            && opt_slice(spec.agg, spec.naggs.max(0) as usize)
+            && spec.calls.count() != 0
+            && spec
+                .calls
                 .iter()
                 .all(|a| a.kind == SAGG_COUNT_DISTINCT && a.nxcols == 0 && a.arg.derive == 0 && a.fclause == 0)
     }
@@ -354,8 +355,8 @@ pub unsafe fn sift_rs_group_dist_dict_part(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = &*(*g).spec;
-        let naggs = spec.naggs.max(0) as usize;
-        let aggs = opt_slice(spec.agg, naggs);
+        let naggs = spec.calls.len();
+        let aggs = &spec.calls[..naggs];
         let dslot = opt_slice((*g).dslot, naggs);
         for (j, a) in aggs.iter().enumerate() {
             if a.arg.attno == attno {
@@ -422,7 +423,7 @@ pub unsafe fn sift_rs_group_dist_plain(
 ) -> SiftStatus {
     unsafe {
         let g_r = &*g;
-        let a = &*(*g_r.spec).agg.add(j as usize);
+        let a = &(&*g_r.spec).calls[j as usize];
         let v = &**argvec.add(j as usize);
         let slot = *g_r.dslot.add(j as usize) as u32;
         let row_key = dist_by_row(a);

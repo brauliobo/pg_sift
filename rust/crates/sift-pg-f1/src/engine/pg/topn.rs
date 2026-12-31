@@ -156,7 +156,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_walk_rows(spec_p: *const CSiftAggSpec, s
     let spec = unsafe { &*spec_p };
     if spec.is_table
         || (spec.rows_unbounded && !spec.vqual.is_null())
-        || spec.naggs > 0
+        || spec.calls.count() > 0
         || spec.nderive > 0
         || !spec.ext.is_null()
         || spec.text_indexoid != 0

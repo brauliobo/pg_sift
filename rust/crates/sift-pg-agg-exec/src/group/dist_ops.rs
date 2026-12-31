@@ -123,7 +123,7 @@ pub unsafe fn sift_rs_group_dist_group_rows(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let a = (*(*g).spec).agg.add(j as usize);
+        let a = (*(*g).spec).calls.as_ptr().add(j as usize);
         let nxcols = (*a).nxcols;
         let v = &**argvec.add(j as usize);
         crate::common::status(

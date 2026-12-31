@@ -674,7 +674,7 @@ pub(super) unsafe fn append_live_row(
                 return Ok(false);
             }
         }
-        let naggs = (*pa.spec).naggs.max(0) as usize;
+        let naggs = (&*pa.spec).calls.len();
         for d in 0..(cd.ndistinct as usize) {
             if ((reads.dist >> (d as u32)) & 1) == 0 {
                 continue;

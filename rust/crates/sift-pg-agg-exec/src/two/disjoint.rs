@@ -153,7 +153,7 @@ pub unsafe fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -
         if t.narms <= 1 || spec.keys.count() == 0 {
             return Ok(ptr::null_mut());
         }
-        let common_mask = sift_rs_two_common_key_mask(t.spec);
+        let common_mask = sift_rs_two_common_key_mask(spec);
         if common_mask == 0 {
             return Ok(ptr::null_mut());
         }
@@ -326,7 +326,7 @@ pub unsafe fn two_find_per_gran_pair(
         }
         let x0 = pg_bms_next_member(non_disjoint, -1);
         let x1 = pg_bms_next_member(non_disjoint, x0);
-        let common_mask = sift_rs_two_common_key_mask(spec);
+        let common_mask = sift_rs_two_common_key_mask(sp);
         if common_mask == 0 || !{ exec_spine_keys_in_common(sp, inputs, dims, ndims, dim_kind, common_mask) }? {
             return Ok(false);
         }

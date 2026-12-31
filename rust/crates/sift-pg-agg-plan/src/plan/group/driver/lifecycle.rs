@@ -59,22 +59,21 @@ pub unsafe fn group_new_run(
         let g = na.g;
         let grp = &mut *g;
         let sp = &*grp.spec;
-        let naggs = sp.naggs.max(0) as usize;
+        let naggs = sp.calls.len();
         for (j, off) in sift_pg_base::guard::opt_slice_mut(grp.off, naggs).iter_mut().enumerate() {
             *off = (j * size_of::<Acc>()) as u32;
         }
         grp.stride = (naggs.max(1) * size_of::<Acc>()) as u32;
-        grp.fold = sift_agg_spec_fold_set(spec.cast());
-        for (j, call) in sift_pg_base::guard::opt_slice(sp.agg, naggs).iter().enumerate() {
-            grp.may_overflow |= group_call_may_overflow(sp.agg.add(j).cast());
+        grp.fold = sift_agg_spec_fold_set(sp);
+        for (j, call) in sp.calls[..naggs].iter().enumerate() {
+            grp.may_overflow |= group_call_may_overflow(sp.calls.as_ptr().add(j).cast());
             grp.merge_raises |= merge_may_raise(call.kind, call.arg.typid, exact_float());
         }
         let all = all_keys_mask(sp.keys.count());
         for s in 0..(grp.nsets.max(0) as usize) {
             let set_ptr = grp.set.add(s);
             let st = &mut *set_ptr;
-            let mask =
-                if sp.nsets == 0 { all } else { sift_pg_base::guard::opt_slice(sp.set_mask, sp.nsets as usize)[s] };
+            let mask = if sp.sets.count() == 0 { all } else { sp.sets[s] };
             st.owner = g;
             st.mask = mask;
             for i in 0..sp.keys.len() {
@@ -88,7 +87,7 @@ pub unsafe fn group_new_run(
             st.plain_row = !sp.constant_groups;
             let mut sa = CGrpArgs { g, set: set_ptr, ..CGrpArgs::default() };
             host_set_init_alloc(&mut sa)?;
-            if sp.nsets == 0 && grp.ndist == 0 && st.nk > 0 {
+            if sp.sets.count() == 0 && grp.ndist == 0 && st.nk > 0 {
                 st.ht.lock_at = sp.lock_k;
             }
         }
@@ -195,7 +194,7 @@ pub(crate) unsafe fn tables_next_inner(
         let grp = &mut *g;
         let spec = &*grp.spec;
         let nkeys = spec.keys.len();
-        let naggs = spec.naggs.max(0) as usize;
+        let naggs = spec.calls.len();
         loop {
             while grp.cur < grp.nsets {
                 let set_ptr = grp.set.add(grp.cur as usize);
@@ -264,7 +263,7 @@ pub(crate) unsafe fn tables_next_inner(
                 for j in 0..naggs {
                     sift_rs_group_agg_datum(
                         g.cast(),
-                        spec.agg.add(j).cast(),
+                        spec.calls.as_ptr().add(j).cast(),
                         acc_ptr.add(j).cast(),
                         mask,
                         values.add(nkeys + j),

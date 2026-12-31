@@ -1,4 +1,4 @@
-use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
+use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::CSiftAggSlot64;
 pub use crate::abi::vec::{SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM};
 pub use crate::consts::SIFT_HT_MIN_SLOTS;
@@ -15,7 +15,6 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_LEN;
 pub use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM, SVEC_DICT32, SVEC_STRVIEW};
-use sift_pg_base::guard::opt_slice;
 pub const SIFT_SPILL_LOCAL_CAP: u64 = 4096;
 pub use crate::consts::{
     MAX_ALLOC_SIZE, SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS, SIFT_REC_OWN, SIFT_TWOLEVEL_BUCKETS, SIFT_TWOLEVEL_THRESHOLD,
@@ -126,10 +125,6 @@ pub unsafe fn set_at(g: *const CSiftAggGroup, s: i32) -> *const CAggSet {
 #[inline]
 pub unsafe fn set_at_mut(g: *mut CSiftAggGroup, s: i32) -> *mut CAggSet {
     unsafe { (*g).set.add(s as usize) }
-}
-#[inline]
-pub(super) unsafe fn calls(spec: &CSiftAggSpec) -> &[CSiftAggCall] {
-    unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }
 }
 #[inline]
 pub fn key_typid(spec: &CSiftAggSpec, k: i32) -> u32 {

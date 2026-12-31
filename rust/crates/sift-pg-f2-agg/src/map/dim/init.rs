@@ -58,7 +58,7 @@ pub(crate) unsafe fn map_notnull_col_rs(sr: &CSiftAggSpec) -> c_int {
         if col < 0 || col >= x.elem.ncols || x.elem.col_leaf[col as usize] < 0 {
             return -1;
         }
-        for a in opt_slice(sr.agg, sr.naggs.max(0) as usize) {
+        for a in &*sr.calls {
             if a.kind == SAGG_COUNT_STAR {
                 continue;
             }

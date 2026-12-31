@@ -76,10 +76,10 @@ pub unsafe extern "C" fn sift_agg_spec_count_only(spec: *const CSiftAggSpec) -> 
         let Some(s) = spec.as_ref() else {
             return false;
         };
-        let naggs = s.naggs.max(0) as usize;
-        let calls = opt_slice(s.agg, naggs);
+        let naggs = s.calls.len();
+        let calls = &s.calls[..naggs];
         let pairs: Vec<(u32, i32)> = calls.iter().map(|c| (c.kind, c.fclause)).collect();
-        spec_count_only(s.keys.count(), s.nsets, s.nbins, s.nfilters, &pairs)
+        spec_count_only(s.keys.count(), s.sets.count(), s.nbins, s.nfilters, &pairs)
     }
 }
 pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) {
@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) 
             return;
         };
         let (spec, set0) = (&*grp.spec, &mut *grp.set);
-        let naggs = spec.naggs.max(0) as usize;
+        let naggs = spec.calls.len();
         let plain = opt_slice_mut(set0.plain, naggs);
         for acc in plain {
             acc.n += n as i64;

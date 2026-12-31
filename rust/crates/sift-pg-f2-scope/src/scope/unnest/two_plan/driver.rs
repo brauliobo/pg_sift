@@ -186,9 +186,9 @@ pub(crate) unsafe fn ts_finalize_cell(
     unsafe {
         let spec = (&*plan_raw).base_spec();
         let nkeys = spec.keys.len();
-        let naggs = spec.naggs.max(0) as usize;
+        let naggs = spec.calls.len();
         let spec_keys = &*spec.keys;
-        let spec_aggs = opt_slice(spec.agg, naggs);
+        let spec_aggs = &spec.calls[..naggs];
         let ckeys = opt_slice(cell_keys, nkeys);
         let cacc = opt_slice(cell_acc, naggs);
         if for_outer {
@@ -259,10 +259,10 @@ pub(crate) unsafe fn ts_serial_rows(
     unsafe {
         let (plan, bs) = (&*plan_raw, &*bs_raw);
         let spec = plan.base_spec();
-        let naggs = spec.naggs.max(0) as usize;
+        let naggs = spec.calls.len();
         let nkeys = spec.keys.len();
         let spec_keys = &*spec.keys;
-        let spec_aggs = opt_slice(spec.agg, naggs);
+        let spec_aggs = &spec.calls[..naggs];
         let keys_s = opt_slice(keys, nkeys);
         let args_s = opt_slice(args, naggs);
         let mut eval = [[0u64; VEC_WORDS]; STREAM_MAX_AGGS];

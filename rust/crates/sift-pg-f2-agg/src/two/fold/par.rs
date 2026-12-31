@@ -132,7 +132,7 @@ pub(crate) unsafe fn two_agg_desc_at(ctx: &CTwoPreaggCtx, pb: Option<&CTwoPartBi
         let pl = &*ctx.plan;
         let am = &pl.agg[j];
         let outer = &*ctx.outer_spec;
-        let oa = &opt_slice(outer.agg, outer.naggs.max(0) as usize)[j];
+        let oa = &outer.calls[j];
         TwoAggDesc {
             src: am.src as u8,
             outer_kind: oa.kind,
@@ -184,7 +184,7 @@ pub(super) unsafe fn two_try_meas_acc(
                 }
             }
             *acc = Acc::default();
-            let oa = outer.agg.add(j).cast::<u8>();
+            let oa = outer.calls.as_ptr().add(j).cast::<u8>();
             return sift_agg_preagg_try_meas_acc(oa.cast(), pm, acc);
         }
         let im = pmr.u.i;
@@ -204,7 +204,7 @@ pub(super) unsafe fn two_try_meas_acc(
             }
             _ => {
                 *acc = Acc::default();
-                let oa = outer.agg.add(j).cast::<u8>();
+                let oa = outer.calls.as_ptr().add(j).cast::<u8>();
                 sift_agg_preagg_try_meas_acc(oa.cast(), pm, acc)
             }
         }
@@ -352,7 +352,7 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
 }
 pub(crate) unsafe fn two_preagg_scale_accs(ctx: &CTwoPreaggCtx, acc: *mut Acc, mult: u64, err: *mut SiftErrBuf) {
     unsafe {
-        let na = (&*ctx.outer_spec).naggs.clamp(0, TWO_MAX_AGGS as i32) as usize;
+        let na = (&*ctx.outer_spec).calls.count().clamp(0, TWO_MAX_AGGS as i32) as usize;
         let mut descs = [core::mem::MaybeUninit::<TwoAggDesc>::uninit(); TWO_MAX_AGGS];
         let mut tvec = [core::mem::MaybeUninit::<TwoAcc>::uninit(); TWO_MAX_AGGS];
         let exact_float = sift_f2pg_two_exact_float();
@@ -624,7 +624,7 @@ fn worker_reduce_gran(batch: &TwoPreaggBatchBox, worker_idx: usize, f: &mut TwoF
         let ctx = &*batch.ctx;
         let outer = &*ctx.outer_spec;
         let nk = outer.keys.len();
-        let na = outer.naggs.max(0) as usize;
+        let na = outer.calls.len();
         let (ns, nc) = (f.nsel as usize, f.gran.ncells as usize);
         if ns == 0 || worker_idx >= batch.workers.len() {
             return;
@@ -682,7 +682,7 @@ fn worker_reduce_gran(batch: &TwoPreaggBatchBox, worker_idx: usize, f: &mut TwoF
 fn prep_gran(ctx: &CTwoPreaggCtx, exact_float: bool, f: &mut TwoFoldGran) {
     unsafe {
         let cd_ptr = &(&*f.bind.pp).cube[f.bind.cube as usize] as *const _ as *const CSiftPreaggCubeDesc;
-        let (cd, naggs) = (&*cd_ptr, (&*ctx.outer_spec).naggs as usize);
+        let (cd, naggs) = (&*cd_ptr, (&*ctx.outer_spec).calls.len());
         let o = CSiftF2GranOffer { g: f.g, gd: (&raw const f.gd).cast(), ..Default::default() };
         let mut off = 0u32;
         let mut descs_buf = [core::mem::MaybeUninit::<TwoAggDesc>::uninit(); TWO_MAX_AGGS];

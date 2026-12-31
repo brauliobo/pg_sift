@@ -223,7 +223,7 @@ pub(crate) unsafe fn preagg_begin_inner(
         par.vet = vet.cast();
         par.vis = vis;
         par.stats = stats;
-        par.agg_leaf = pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<c_int>(), false).cast();
+        par.agg_leaf = pg_alloc_cur(sr.calls.len().max(1) * size_of::<c_int>(), false).cast();
         for i in 0..sr.keys.len() {
             let k = &sr.keys[i];
             let ty = k.typid;
@@ -246,8 +246,8 @@ pub(crate) unsafe fn preagg_begin_inner(
             };
         }
         let mut dist = false;
-        for j in 0..(sr.naggs.max(0) as usize) {
-            let a = &*sr.agg.add(j);
+        for j in 0..sr.calls.len() {
+            let a = &sr.calls[j];
             *par.agg_leaf.add(j) = if a.kind == SAGG_COUNT_STAR || a.kind == SAGG_GROUPING {
                 -1
             } else if a.arg.jleaf > 0 {
@@ -487,8 +487,8 @@ pub(crate) unsafe fn bind_cube(
                 sk_kinds[k] = sk.kind as u8;
             }
         }
-        for j in 0..(sr.naggs.max(0) as usize) {
-            let a = &*sr.agg.add(j);
+        for j in 0..sr.calls.len() {
+            let a = &sr.calls[j];
             let out_ptr = pbr.agg.add(j);
             let bound = if !elements
                 && sift_agg_preagg_bind_cond_agg(pa.cast(), o, pb.cast(), j as c_int, out_ptr.cast())?

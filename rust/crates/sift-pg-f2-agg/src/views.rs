@@ -172,7 +172,7 @@ impl<'a> ParView<'a> {
         let (spec, vet, agg_leaves, quals, stored_quals) = unsafe {
             let spec = par.spec.as_ref();
             let vet = par.vet.cast_const().as_ref();
-            let naggs = spec.map_or(0, |s| s.naggs.max(0) as usize);
+            let naggs = spec.map_or(0, |s| s.calls.len());
             (
                 spec,
                 vet,

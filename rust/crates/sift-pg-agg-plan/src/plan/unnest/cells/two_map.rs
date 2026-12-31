@@ -45,7 +45,7 @@ unsafe fn two_map_agg(
     ext: Option<&mut CSiftTwoExtPlan>,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let oa = &crate::guard::opt_slice(outer.agg, outer.naggs as usize)[j];
+        let oa = &outer.calls[j];
         let am = &mut out.agg[j];
         if oa.nxcols != 0 || oa.fclause != 0 || oa.arg.derive != 0 {
             return Ok(false);
@@ -117,7 +117,7 @@ unsafe fn two_map_agg(
                 }
                 return Ok(false);
             }
-            let ia = &crate::guard::opt_slice(inner.agg, inner.naggs as usize)[idx as usize];
+            let ia = &inner.calls[idx as usize];
             if ia.fclause != 0 || ia.nxcols != 0 || ia.arg.derive != 0 {
                 return Ok(false);
             }
@@ -195,7 +195,7 @@ unsafe fn two_map_agg(
             if is_key {
                 return Ok(false);
             }
-            let ia = &crate::guard::opt_slice(inner.agg, inner.naggs as usize)[idx as usize];
+            let ia = &inner.calls[idx as usize];
             if ia.nxcols != 0 || ia.arg.derive != 0 {
                 return Ok(false);
             }
@@ -504,7 +504,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         }
         ext.base.inner_elem_dims = inner_elem_dims;
         let mut common_mask = !0u32;
-        for &mask in crate::guard::opt_slice(outer.set_mask, outer.nsets as usize) {
+        for &mask in &*outer.sets {
             common_mask &= mask;
         }
         let mut inner_cov = TwoCover { elem: inner_elem_dims, ..TwoCover::default() };
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
             }
             ext.base.key_ecol[i as usize] = key_ecol;
             outer_cov.add(&kcov);
-            if outer.nsets == 0 || ((common_mask >> (i as u32)) & 1) != 0 {
+            if outer.sets.count() == 0 || ((common_mask >> (i as u32)) & 1) != 0 {
                 common_outer_cov.add(&kcov);
             }
             if is_mon {
@@ -619,7 +619,7 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
                 ext.n_spine_keys += 1;
                 if okey >= 0 {
                     outer_cov.add(&kcov);
-                    if outer.nsets == 0 || ((common_mask >> (okey as u32)) & 1) != 0 {
+                    if outer.sets.count() == 0 || ((common_mask >> (okey as u32)) & 1) != 0 {
                         common_outer_cov.add(&kcov);
                     }
                 }
@@ -636,13 +636,13 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
             inner_month: inner_cov.month,
             common_month: common_outer_cov.month,
             multi_in_collapses: multi_collapses,
-            outer_nsets: outer.nsets,
+            outer_nsets: outer.sets.count(),
             lookup_group_pay: ext.lookup_group_pay.as_ptr(),
             outer_lookup_pay: outer_cov.lookup.as_ptr(),
         });
-        ext.base.naggs = outer.naggs;
+        ext.base.naggs = outer.calls.count();
         let mut base_copy = ext.base;
-        for (j, oa) in sift_pg_base::guard::opt_slice(outer.agg, outer.naggs.max(0) as usize).iter().enumerate() {
+        for (j, oa) in outer.calls.iter().enumerate() {
             let expr = if oa.kind != SAGG_COUNT_STAR && oa.kind != SAGG_GROUPING {
                 if oa.arg.attno < 1 || oa.arg.attno > olen {
                     return Ok(false);

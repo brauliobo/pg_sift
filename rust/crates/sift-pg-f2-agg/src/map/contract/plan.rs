@@ -660,9 +660,9 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
                     });
                     let dims = 1u64 | if has_val_fcol || val_in_group_key { 2u64 } else { 0u64 };
                     let fonly = if has_val_fcol && !val_in_group_key { 2u64 } else { 0u64 };
-                    let naggs = sr.naggs.max(0) as usize;
+                    let naggs = sr.calls.len();
                     let mut plan_aggs = Vec::with_capacity(naggs);
-                    for a in sift_pg_base::guard::opt_slice(sr.agg, naggs) {
+                    for a in &sr.calls[..naggs] {
                         let is_val_arg = a.arg.src == SAGG_SRC_ATTR
                             && a.arg.derive == 0
                             && !a.arg.jtype
@@ -728,9 +728,9 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
                 if schema.is_null() {
                     return Ok(());
                 }
-                let naggs = sr.naggs.max(0) as usize;
+                let naggs = sr.calls.len();
                 let mut plan_aggs = Vec::with_capacity(naggs);
-                for a in sift_pg_base::guard::opt_slice(sr.agg, naggs) {
+                for a in &sr.calls[..naggs] {
                     plan_aggs.push(PlanMapAgg {
                         kind: a.kind,
                         arg_src: a.arg.src,
@@ -832,10 +832,10 @@ pub(crate) unsafe fn map_enum_bind_dispatch_rs(
     unsafe {
         let mr = &*m;
         let spec = &*mr.spec;
-        let na = spec.naggs.max(0) as usize;
+        let na = spec.calls.len();
         let mut kinds = Vec::with_capacity(na);
         let mut fcl = Vec::with_capacity(na);
-        for a in sift_pg_base::guard::opt_slice(spec.agg, na) {
+        for a in &spec.calls[..na] {
             kinds.push(a.kind);
             fcl.push(a.fclause);
         }
@@ -849,7 +849,7 @@ pub(crate) unsafe fn map_enum_bind_dispatch_rs(
             nn_col: mr.nn_col,
             nn_meas,
             nfilters: spec.nfilters,
-            naggs: spec.naggs,
+            naggs: spec.calls.count(),
             elem_col_leaf: (*spec.ext).elem.col_leaf.as_ptr(),
             agg_kinds: kinds.as_ptr(),
             agg_fclause: fcl.as_ptr(),

@@ -142,30 +142,6 @@ pub unsafe fn sift_r3_tf_group_finish(group: *mut u8) -> Result<(), sift_host::S
         })
     }
 }
-pub unsafe fn sift_r3_tf_alloc_outer_spec(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    cx: *mut sift_abi::HostMemCtx,
-) -> Result<(*mut u8, *mut u8), sift_host::SiftError> {
-    unsafe {
-        super::direct::try_pg(|| {
-            let spec = &*spec.cast::<crate::abi::spec::CSiftAggSpec>();
-            let os = crate::abi::pg_sys::MemoryContextAlloc(
-                cx.cast(),
-                core::mem::size_of::<crate::abi::spec::CSiftAggSpec>(),
-            )
-            .cast::<crate::abi::spec::CSiftAggSpec>();
-            let naggs = spec.naggs.max(1) as usize;
-            let oa = crate::abi::pg_sys::MemoryContextAlloc(
-                cx.cast(),
-                naggs * core::mem::size_of::<crate::abi::spec::CSiftAggCall>(),
-            )
-            .cast::<crate::abi::spec::CSiftAggCall>();
-            sift_pg_base::guard::copy_opt(spec, os, 1);
-            sift_pg_base::guard::copy_opt(spec.agg, oa, naggs);
-            (os.cast(), oa.cast())
-        })
-    }
-}
 pub unsafe fn sift_r3_tf_exec_arm_next(arm: *mut u8) -> Result<*mut HostSlot, sift_host::SiftError> {
     unsafe { crate::leaf::rows_th::sift_r3_th_exec_proc_node(arm.cast()) }
 }

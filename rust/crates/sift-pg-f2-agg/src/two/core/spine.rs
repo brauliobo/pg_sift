@@ -512,7 +512,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                     call_eb(|eb| sift_f2agg_mcxt_create(ptr::null_mut(), c"sift two preagg spine batch".as_ptr(), eb))?;
             }
             if ext.filter_ecol >= 0 {
-                for j in 0..(outer.naggs as usize) {
+                for j in 0..outer.calls.len() {
                     if ext.agg_fclause[j] <= 0 {
                         continue;
                     }

@@ -28,7 +28,7 @@ fn unpack_orderable_spec(priv_list: u64) -> Result<*mut CSiftAggSpec, SiftError>
     let s: *mut CSiftAggSpec =
         host_spec::spec_unpack_impl(list_first(crate::pg::node_ptr(priv_list))?, ptr::null_mut())?.cast();
     let sp = unsafe { &*s };
-    let (pavgs, hnum) = unsafe { (sift_agg_spec_path_avgs(s), sift_agg_has_numeric_paths(s)) };
+    let (pavgs, hnum) = (sift_agg_spec_path_avgs(sp), unsafe { sift_agg_has_numeric_paths(s) });
     if sp.topk > 0 || sp.rows || sp.lock_k > 0 || sp.par_strategy != 0 || sp.keys.count() == 0 || pavgs > 0 || hnum {
         free_spec_pub(s)?;
         return Ok(ptr::null_mut());
@@ -131,6 +131,9 @@ fn make_ordered_copy(
     set::custom_private(top, priv_l.cast());
     Ok(top)
 }
+fn allocation<T>(items: &sift_pg_base::abi::counted::CountedArray<T>) -> *mut T {
+    if items.is_empty() { ptr::null_mut() } else { items.as_ptr().cast_mut() }
+}
 pub fn free_spec_pub(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
     if !s.is_null() {
         let sp = unsafe { &*s };
@@ -138,9 +141,9 @@ pub fn free_spec_pub(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
             sp.part_index.cast::<c_void>(),
             sp.part_attno.cast::<c_void>(),
             sp.part_is_table.cast::<c_void>(),
-            if sp.keys.is_empty() { ptr::null_mut() } else { sp.keys.as_ptr().cast_mut().cast::<c_void>() },
-            sp.agg.cast::<c_void>(),
-            sp.set_mask.cast::<c_void>(),
+            allocation(&sp.keys).cast(),
+            allocation(&sp.calls).cast(),
+            allocation(&sp.sets).cast(),
             sp.func,
             sp.out.cast::<c_void>(),
             sp.ext.cast::<c_void>(),

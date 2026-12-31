@@ -41,7 +41,7 @@ pub unsafe fn group_compact_acc(g_raw: *const CSiftAggGroup, set_raw: *const CAg
             let set = &*set_raw.cast::<CAggSet>();
             (&*set.cmp, &*g.spec)
         };
-        let (naggs, aggs) = (spec.naggs as usize, spec.agg);
+        let (naggs, aggs) = (spec.calls.len(), spec.calls.as_ptr());
         let count = cmp_count(c, slot) as i64;
         for j in 0..naggs {
             let dst = &mut *acc.add(j);

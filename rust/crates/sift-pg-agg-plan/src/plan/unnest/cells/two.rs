@@ -215,7 +215,7 @@ pub fn resolve_sub_var(
     if inner_var.i32s[1] <= inner.keys.count() {
         return Ok(Some((true, inner_var.i32s[1] - 1, sub_attno)));
     }
-    if inner_var.i32s[1] <= inner.keys.count() + inner.naggs {
+    if inner_var.i32s[1] <= inner.keys.count() + inner.calls.count() {
         return Ok(Some((false, inner_var.i32s[1] - 1 - inner.keys.count(), sub_attno)));
     }
     Ok(None)
@@ -283,7 +283,7 @@ unsafe fn two_bin_atom(
     if is_key {
         return Ok(false);
     }
-    let ia = unsafe { &crate::guard::opt_slice(inner.agg, inner.naggs as usize)[idx as usize] };
+    let ia = &inner.calls[idx as usize];
     if ia.fclause != 0
         || ia.nxcols != 0
         || ia.arg.derive != 0
@@ -355,7 +355,7 @@ pub unsafe fn two_bin_pred(
         if ia_idx < 0 {
             return Ok(false);
         }
-        bp.ecol = (crate::guard::opt_slice(inner.agg, inner.naggs as usize)[ia_idx as usize]).arg.slot;
+        bp.ecol = (inner.calls[ia_idx as usize]).arg.slot;
         if let Some(o) = inner_agg_out {
             *o = ia_idx;
         }
@@ -576,7 +576,7 @@ pub unsafe fn two_inner_ok(
             }
         }
         let jlen = list_len(x.jexpr.cast())?;
-        for a in crate::guard::opt_slice(inner.agg, inner.naggs as usize) {
+        for a in &*inner.calls {
             if bms_num_members(covered_jexprs.cast())? >= jlen {
                 break;
             }

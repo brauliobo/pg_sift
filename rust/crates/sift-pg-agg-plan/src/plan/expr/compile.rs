@@ -501,8 +501,8 @@ pub fn spec_serial_why(
             return Ok(WHY_CONST_GROUP.as_ptr());
         }
         let mut distinct = false;
-        for j in 0..(s.naggs.max(0) as usize) {
-            let kind = (*s.agg.add(j)).kind;
+        for j in 0..s.calls.len() {
+            let kind = s.calls[j].kind;
             if ast::kind_distinct(u64::from(kind))? != 0 {
                 distinct = true;
                 break;

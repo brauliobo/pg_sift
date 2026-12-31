@@ -120,7 +120,7 @@ pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
                 return false;
             }
         }
-        let aggs = spec.calls();
+        let aggs = &*spec.calls;
         for a in aggs {
             let arg_ok = open_scan_col_ok(a.arg.attno, a.arg.src, a.arg.jleaf, a.arg.derive, a.arg.typid);
             let arg2_ok = open_scan_col_ok(a.arg2.attno, a.arg2.src, a.arg2.jleaf, a.arg2.derive, a.arg2.typid);

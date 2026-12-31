@@ -18,25 +18,11 @@ const fn fold_agg_ok(call: &CSiftAggCall) -> bool {
         _ => false,
     }
 }
-pub unsafe fn sift_agg_spec_fold_set(spec_raw: *const CSiftAggSpec) -> c_int {
-    let (aggs, masks, nsets, topk) = unsafe {
-        let spec = &*spec_raw;
-        let aggs = if spec.naggs <= 0 || spec.agg.is_null() {
-            &[]
-        } else {
-            crate::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize)
-        };
-        let masks = if spec.nsets <= 0 || spec.set_mask.is_null() {
-            &[]
-        } else {
-            crate::guard::opt_slice(spec.set_mask, spec.nsets.max(0) as usize)
-        };
-        (aggs, masks, spec.nsets, spec.topk)
-    };
-    if nsets < 2 || topk > 0 || !aggs.iter().all(fold_agg_ok) {
+pub fn sift_agg_spec_fold_set(spec: &CSiftAggSpec) -> c_int {
+    if spec.sets.len() < 2 || spec.topk > 0 || !spec.calls.iter().all(fold_agg_ok) {
         return -1;
     }
-    find_covering_fold_set(masks).map_or(-1, |s| s as i32)
+    find_covering_fold_set(&spec.sets).map_or(-1, |s| s as i32)
 }
 pub unsafe fn sift_rs_group_sets_plan(g_raw: *const CSiftAggGroup, limit_out: *mut u64) -> bool {
     unsafe {

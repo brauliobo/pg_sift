@@ -207,7 +207,7 @@ unsafe fn build_two_path(
             fold_cells,
             fold_extra,
             (*t.spec).keys.count(),
-            (*t.spec).naggs,
+            (*t.spec).calls.count(),
             sorted,
             groups,
             cpu_operator_cost,

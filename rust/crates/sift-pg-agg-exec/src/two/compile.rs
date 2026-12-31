@@ -318,10 +318,8 @@ fn key_index_of(t: &CTwoPlan, sref: u32) -> Result<c_int, SiftError> {
 pub unsafe fn compile_sets(t: &mut CTwoPlan) -> Result<bool, SiftError> {
     unsafe {
         let sets = sift_pg_base::sys::pg_query_grouping_sets(sift_pg_base::sys::pg_planner_parse(t.root.cast()));
-        let nsets = list_len(sets.cast());
-        let raw = crate::common::pg_alloc_bytes(ptr::null_mut(), (nsets.max(1) as usize) * size_of::<u32>(), 0, false)?;
-        (*t.spec).set_mask = raw.cast::<u32>();
-        for set in crate::abi::pg_leaves::list_iter_ptr::<u8>(sets.cast()).take(nsets as usize) {
+        let mut masks = Vec::new();
+        for set in crate::abi::pg_leaves::list_iter_ptr::<u8>(sets.cast()) {
             let n = list_len(set.cast());
             let mut idxs = Vec::with_capacity(n.max(0) as usize);
             for sref in crate::abi::pg_leaves::list_iter_int(set.cast()) {
@@ -331,12 +329,11 @@ pub unsafe fn compile_sets(t: &mut CTwoPlan) -> Result<bool, SiftError> {
             if !{ sift_rs_two_build_set_mask(&idxs, &mut mask) } {
                 return refused(t, AGG_REFUSE_KEY, "a grouping set of the outer statement is not over its keys");
             }
-            {
-                let at = (*t.spec).nsets as usize;
-                *(*t.spec).set_mask.add(at) = mask;
-                (*t.spec).nsets += 1;
-            }
+            masks.push(mask);
         }
+        (*t.spec).sets = sift_pg_base::abi::counted::CountedArray::from_slice(
+            sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_slice(&masks)?,
+        )?;
         Ok(true)
     }
 }
@@ -452,6 +449,9 @@ unsafe fn compile_agg(t: &mut CTwoPlan, a: *mut c_void) -> Result<bool, SiftErro
                         eb,
                     )
                 })?;
+                if compiled {
+                    (*t.spec).calls.push(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), g)?;
+                }
                 return Ok(compiled);
             }
             if act == 3 {
@@ -459,11 +459,7 @@ unsafe fn compile_agg(t: &mut CTwoPlan, a: *mut c_void) -> Result<bool, SiftErro
                 g.dist_fuse_key = fuse_index;
             }
         }
-        {
-            let at = (*t.spec).naggs as usize;
-            *(*t.spec).agg.add(at) = g;
-            (*t.spec).naggs += 1;
-        }
+        (*t.spec).calls.push(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), g)?;
         Ok(true)
     }
 }
@@ -480,14 +476,9 @@ pub unsafe fn compile_aggs(t: &mut CTwoPlan, exprs: *mut sift_abi::PgList) -> Re
             }
         }
         let na = list_len(aggs.cast());
-        let agg_raw =
-            crate::common::pg_alloc_bytes(ptr::null_mut(), (na.max(1) as usize) * size_of::<CSiftAggCall>(), 0, true)?;
         let fn_sz = super::ops::SIFT_AGG_FUNC_SIZE;
         let func_raw = crate::common::pg_alloc_bytes(ptr::null_mut(), (na.max(1) as usize) * fn_sz, 0, true)?;
-        {
-            (*t.spec).agg = agg_raw.cast::<CSiftAggCall>();
-            (*t.spec).func = func_raw.cast();
-        }
+        (*t.spec).func = func_raw.cast();
         for (idx, n) in crate::abi::pg_leaves::list_iter_ptr::<u8>(aggs.cast()).take(na as usize).enumerate() {
             let idx = idx as i32;
             let mut in_tl = false;

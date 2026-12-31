@@ -185,7 +185,7 @@ unsafe fn gid_fold_slice_noscratch(
 ) -> usize {
     unsafe {
         let spec = &*g.spec;
-        let (naggs, aggs, offs) = (spec.naggs as usize, spec.agg, g.off);
+        let (naggs, aggs, offs) = (spec.calls.len(), spec.calls.as_ptr(), g.off);
         let gslots = &g.slots[..usize::from(n)];
         let mut n_fb = 0usize;
         for (j, a) in sift_pg_base::guard::opt_slice(aggs, naggs).iter().enumerate() {
@@ -223,7 +223,7 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
 ) -> Result<usize, SiftError> {
     unsafe {
         let spec = &*g.spec;
-        let (naggs, aggs, offs) = (spec.naggs as usize, spec.agg, g.off);
+        let (naggs, aggs, offs) = (spec.calls.len(), spec.calls.as_ptr(), g.off);
         let (gsel, gslots) = (g.sel.as_ptr(), &g.slots[..usize::from(n)]);
         let filters_active = g.filters_active;
         let fmasks = g.fmasks.cast_const();

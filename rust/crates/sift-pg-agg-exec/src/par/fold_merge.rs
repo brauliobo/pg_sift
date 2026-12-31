@@ -54,7 +54,7 @@ unsafe extern "C" fn par_lexport(loc: *mut c_void, sink: *const CSiftAggRecSink)
             let e_ptr = (*l_ptr).env;
             let g_ptr = (*l_ptr).g;
             let sink = &*sink;
-            let naggs = (*(*e_ptr).spec).naggs as usize;
+            let naggs = (&*(*e_ptr).spec).calls.len();
             let accs = naggs * size_of::<Acc>();
             let base = size_of::<CSiftAggRecHdr>() + accs;
             let put_fn = sift_pg_base::guard::require_cb(sink.put, "put")?;
@@ -289,7 +289,7 @@ unsafe fn merge_rec(l: &mut CParLocal, rec: *const u8) -> Result<bool, SiftError
             return Ok(false);
         }
         let accs = rec.add(size_of::<CSiftAggRecHdr>()).cast::<Acc>();
-        let kb = rec.add(size_of::<CSiftAggRecHdr>() + ((*(*l.env).spec).naggs as usize) * size_of::<Acc>());
+        let kb = rec.add(size_of::<CSiftAggRecHdr>() + (&*(*l.env).spec).calls.len() * size_of::<Acc>());
         let mut tail = kb.cast::<c_char>();
         if (h.flags & AGGREC_PLAIN) != 0 {
             combine_accs(l, set.plain, accs, tail)?;
@@ -353,7 +353,7 @@ impl MBatch {
         }
         unsafe {
             let set = &mut *(*l.g).set.add(self.si as usize);
-            let accs = ((*(*l.env).spec).naggs as usize) * size_of::<Acc>();
+            let accs = (&*(*l.env).spec).calls.len() * size_of::<Acc>();
             let n = self.n as u32;
             c_try(|| {
                 sift_ht_upsert_batch(
@@ -528,9 +528,8 @@ unsafe extern "C" fn par_ltake_sums(into: *mut c_void, from: *const c_void) {
             let f = &*from.cast::<CParLocal>();
             let (fg, tg, e) = (&*f.g, &*(*into.cast::<CParLocal>()).g, &*f.env);
             let ndist = fg.ndist.max(0) as usize;
-            let naggs = (*e.spec).naggs.max(0) as usize;
-            let (daggs, ops, aggs) =
-                (opt_slice(fg.dagg, ndist), opt_slice(e.op, naggs), opt_slice((*e.spec).agg, naggs));
+            let naggs = (&*e.spec).calls.len();
+            let (daggs, ops, aggs) = (opt_slice(fg.dagg, ndist), opt_slice(e.op, naggs), &(&*e.spec).calls[..naggs]);
             let (dsts, srcs) = (opt_slice_mut((*tg.set).plain, naggs), opt_slice((*fg.set).plain, naggs));
             for (k, &dagg) in daggs.iter().enumerate() {
                 if group_dist_valued(f.g, k as u32) {
@@ -577,7 +576,7 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
                 ptr::null_mut()
             };
             e.lean = sift_agg_par_dist_lean(sp);
-            e.op = mcxt_alloc(cx, (sp_r.naggs.max(1) as usize) * size_of::<u32>())?.cast();
+            e.op = mcxt_alloc(cx, sp_r.calls.len().max(1) * size_of::<u32>())?.cast();
             sift_rs_par_groups_est_split(
                 u64::from(sp_r.groups_est),
                 hdr_r.radix_nparts,
@@ -603,8 +602,8 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
                 hdr_r.mem_budget.slot_bytes as usize,
             );
             e.scan_mt.parent = &raw mut e.owner;
-            let naggs = sp_r.naggs.max(0) as usize;
-            let aggs = opt_slice(sp_r.agg, naggs);
+            let naggs = sp_r.calls.len();
+            let aggs = &sp_r.calls[..naggs];
             let ops = opt_slice_mut(e.op, naggs);
             for (j, a) in aggs.iter().enumerate() {
                 ops[j] = group_acc_op(a);

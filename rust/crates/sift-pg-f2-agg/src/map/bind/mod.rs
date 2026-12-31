@@ -116,8 +116,8 @@ pub(crate) unsafe fn bind_aggs_rs(
         let spec = &*mr.spec;
         let e = &(*spec.ext).elem;
         pbr.has_dist = false;
-        for j in 0..(spec.naggs.max(0) as usize) {
-            let a = &*spec.agg.add(j);
+        for j in 0..spec.calls.len() {
+            let a = &spec.calls[j];
             let c = if a.kind == SAGG_COUNT { stored::lookup_elem_slot(mr.list_ext, &a.arg) } else { -1 };
             let d = if c >= 0 { col_dim_rs(&*(m), &*o, &*cd, &*(pb), c) } else { -1 };
             *pbr.dist_mode.add(j) = DIST_SRC_NONE;
@@ -371,7 +371,7 @@ pub(crate) unsafe fn bind_bins_rs(
             return true;
         }
         let (mut where_mask, mut has_where) = (0x3Fu8, false);
-        let naggs = spec.naggs.max(0) as usize;
+        let naggs = spec.calls.len();
         if !mr.eev.is_null() && ((sift_agg_elem_eval_cols(mr.eev) >> (pbr.bcol as u32)) & 1) != 0 {
             if !crate::common::or_err(
                 err,
@@ -382,7 +382,7 @@ pub(crate) unsafe fn bind_bins_rs(
                 return false;
             }
             for j in 0..naggs {
-                let k = (*spec.agg.add(j)).kind;
+                let k = spec.calls[j].kind;
                 let mj = *pbr.meas.add(j);
                 if k != SAGG_COUNT_STAR
                     && k != SAGG_COUNT_ROWS
@@ -426,8 +426,8 @@ pub(crate) unsafe fn bind_bins_rs(
                 *slot = cmask;
             }
         }
-        let kinds: Vec<u32> = (0..naggs).map(|j| (*spec.agg.add(j)).kind).collect();
-        let fcls: Vec<i32> = (0..naggs).map(|j| (*spec.agg.add(j)).fclause).collect();
+        let kinds: Vec<u32> = (0..naggs).map(|j| spec.calls[j].kind).collect();
+        let fcls: Vec<i32> = (0..naggs).map(|j| spec.calls[j].fclause).collect();
         if !validate_bin_aggs(
             &kinds,
             &fcls,

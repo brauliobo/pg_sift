@@ -123,7 +123,7 @@ pub(crate) unsafe fn detect_single_key_map_spec(
     }
     unsafe {
         let sr = &*spec;
-        if sr.jmembers.is_null() || sr.naggs <= 0 || (!sr.ext.is_null() && (*sr.ext).unnest) {
+        if sr.jmembers.is_null() || sr.calls.count() <= 0 || (!sr.ext.is_null() && (*sr.ext).unnest) {
             return None;
         }
         let sch = &*schema;
@@ -154,7 +154,7 @@ pub(crate) unsafe fn detect_single_key_map_spec(
             raw_refs.push((parent, vl, c.jmember, kbytes));
             true
         };
-        for a in sift_pg_base::guard::opt_slice(sr.agg, sr.naggs as usize) {
+        for a in &*sr.calls {
             if !collect_col(&a.arg) {
                 return None;
             }
@@ -178,8 +178,8 @@ pub(crate) unsafe fn detect_single_key_map_spec(
             .iter()
             .map(|(p, vl, _, kb)| SingleKeyMapRef { parent_group_leaf: *p, value_leaf: *vl, member_key: kb.as_slice() })
             .collect();
-        let mut aggs = Vec::with_capacity(sr.naggs as usize);
-        for a in sift_pg_base::guard::opt_slice(sr.agg, sr.naggs as usize) {
+        let mut aggs = Vec::with_capacity(sr.calls.len());
+        for a in &*sr.calls {
             let uses_extracted_val = a.arg.src == SAGG_SRC_ATTR
                 && a.arg.derive == 0
                 && !a.arg.jtype

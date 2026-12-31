@@ -18,11 +18,11 @@ pub fn vec_of_gen_entry(r: &mut S1Io) -> Result<(), SiftError> {
 
         let s = &*u64_p::<CSiftAggSpec>(r.subject);
         let (v, mut hit) = (index as c_int, false);
-        for (j, c) in guard::opt_slice(s.agg, s.naggs.max(0) as usize).iter().enumerate() {
+        for (j, c) in s.calls.iter().enumerate() {
             if is_gen_call(c) {
                 let ji = j as c_int;
                 let xv = s.extra_vec(j) as c_int;
-                if v == ji || v == s.naggs + ji || (v >= xv && v < xv + c.nxcols) {
+                if v == ji || v == s.calls.count() + ji || (v >= xv && v < xv + c.nxcols) {
                     hit = true;
                     break;
                 }
@@ -36,8 +36,14 @@ pub fn gen_fits_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         let s = &*u64_p::<CSiftAggSpec>(r.subject);
         let lim = crate::host::s1_memory_settings()?;
-        r.out[0] =
-            u64::from(gen_fits(spec_has_gen(s), r.estimate, s.naggs, lim.1 as usize, lim.2 as usize, lim.0 as usize));
+        r.out[0] = u64::from(gen_fits(
+            spec_has_gen(s),
+            r.estimate,
+            s.calls.count(),
+            lim.1 as usize,
+            lim.2 as usize,
+            lim.0 as usize,
+        ));
     }
     Ok(())
 }
@@ -175,7 +181,7 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let res_cx = crate::host::s1_small_context(cx.cast(), void_ptr(c"sift agg generic results".as_ptr()))?;
         let agg_arr = crate::host::s1_context_zero(
             cx.cast(),
-            (spec.naggs.max(1) as usize * size_of::<*mut CAggGenAggHead>()) as u64,
+            (spec.calls.len().max(1) * size_of::<*mut CAggGenAggHead>()) as u64,
         )?;
         let ag = &mut *ag_u64.cast::<CAggGen>();
         ag.spec = spec_u64.cast();
@@ -187,8 +193,8 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
         ag.limit = limit;
         drop(_mcxt);
         let mut genref_it = list_iter_ptr::<u8>(spec.genref.cast());
-        for j in 0..(spec.naggs.max(0) as usize) {
-            if is_gen_call(&*spec.agg.add(j)) {
+        for j in 0..spec.calls.len() {
+            if is_gen_call(&spec.calls[j]) {
                 let aref = genref_it.next().map_or(0, |p| p_u64(p));
                 let ga = gen_agg_new(ag_u64.cast(), aref, j)?;
                 if (*ga.cast::<CAggGenAggHead>()).sorted {
@@ -203,7 +209,7 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
                 let _ =
                     crate::host::s1_init_attribute(desc, i as u64, void_ptr(c"a".as_ptr()), u64::from(INT4OID), -1)?;
             }
-            for &ga in guard::opt_slice(ag.agg, spec.naggs.max(0) as usize) {
+            for &ga in guard::opt_slice(ag.agg, spec.calls.len()) {
                 if !ga.is_null() {
                     let rargs = u64_p::<sift_abi::PgList>(native_ast::agg_args(((*ga).r#ref) as *const _));
                     for te_ptr in list_iter_ptr::<u8>(rargs.cast()) {
@@ -239,7 +245,7 @@ pub fn agg_gen_new_entry(r: &mut S1Io) -> Result<(), SiftError> {
 pub fn agg_gen_free_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         let ag = &mut *u64_p::<CAggGen>(r.subject);
-        let naggs = (*ag.spec).naggs;
+        let naggs = (*ag.spec).calls.count();
         for &ga in guard::opt_slice(ag.agg, naggs.max(0) as usize) {
             if !ga.is_null() {
                 end_inputs(ga.cast())?;
@@ -388,7 +394,7 @@ pub fn agg_gen_finish_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let (ag_u64, g) = (r.subject, u64_p::<u8>(r.input));
         let (ag, naggs) = {
             let ag = &*u64_p::<CAggGen>(ag_u64);
-            (ag, (*ag.spec).naggs)
+            (ag, (*ag.spec).calls.count())
         };
         let nsets = crate::host::s1_grouping_set_count(g.cast(), core::ptr::null_mut())? as usize;
         for j in 0..naggs {
@@ -496,7 +502,7 @@ pub fn agg_gen_hold_entry(r: &mut S1Io) -> Result<(), SiftError> {
             (ag, &*ag.spec)
         };
         let kb = sort_kb_of(spec)?;
-        for &ga in guard::opt_slice(ag.agg, spec.naggs.max(0) as usize) {
+        for &ga in guard::opt_slice(ag.agg, spec.calls.len()) {
             if !ga.is_null() && (*ga).sorted {
                 let ga_u64 = ga.cast::<c_void>();
                 let _ = crate::host::s1_osa_hold(ag_u64.cast(), ga_u64)?;
@@ -527,7 +533,7 @@ pub fn agg_gen_restart_entry(r: &mut S1Io) -> Result<(), SiftError> {
         gen_release(ag_u64.cast())?;
         let spec = &*spec_p;
         let kb = sort_kb_of(spec)?;
-        for &ga in guard::opt_slice(agg_p, spec.naggs.max(0) as usize) {
+        for &ga in guard::opt_slice(agg_p, spec.calls.len()) {
             if !ga.is_null() && (*ga).sorted {
                 let ga_u64 = ga.cast::<c_void>();
                 let _ = crate::host::s1_set_current_set(ga_u64, core::ptr::null_mut())?;

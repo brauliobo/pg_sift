@@ -283,7 +283,7 @@ pub unsafe fn sift_rs_group_bulk_settle(g: *mut CSiftAggGroup, err: &mut SiftErr
         let n = sift_rs_group_bulk_view(g.cast(), &mut keys, &mut nulls, &mut accs);
         let result = (|| {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
-            let (calls, naggs, nkeys) = (spec.agg, spec.naggs as usize, spec.keys.len());
+            let (calls, naggs, nkeys) = (spec.calls.as_ptr(), spec.calls.len(), spec.keys.len());
             for r in 0..n as usize {
                 let null_mask = *nulls.add(r);
                 let state = rec_state_rs(g, keys.add(r * nkeys), ptr::null(), null_mask)?;
@@ -327,9 +327,16 @@ pub unsafe fn sift_rs_group_bulk_next(
                 (int_datum(spec.keys[k].typid, *key.add(k)).map(|v| *values.add(k) = v))?;
             }
         }
-        for j in 0..spec.naggs as usize {
+        for j in 0..spec.calls.len() {
             let dst = spec.keys.len() + j;
-            (sift_rs_group_agg_datum(g, spec.agg.add(j), acc.add(j), set.mask, values.add(dst), isnull.add(dst)))?;
+            (sift_rs_group_agg_datum(
+                g,
+                spec.calls.as_ptr().add(j),
+                acc.add(j),
+                set.mask,
+                values.add(dst),
+                isnull.add(dst),
+            ))?;
         }
         *got_out = true;
         Ok(())
@@ -343,7 +350,7 @@ pub unsafe fn sift_rs_group_bulk_any(
     unsafe {
         let mut accs = ptr::null();
         let n = sift_rs_group_bulk_view(g.cast(), ptr::null_mut(), ptr::null_mut(), &mut accs);
-        let naggs = (*(*g).spec).naggs as usize;
+        let naggs = (&*(*g).spec).calls.len();
         let mask = (*(*g).set).mask;
         for r in 0..n as usize {
             let mut hit = false;
@@ -375,10 +382,10 @@ pub unsafe fn sift_rs_group_fold_rec(
         let spec = &*(*g).spec;
         let bulk_slot = sift_rs_group_bulk_alloc_slot(g.cast(), key, key_nulls);
         if !bulk_slot.is_null() {
-            for j in 0..spec.naggs as usize {
+            for j in 0..spec.calls.len() {
                 let mut inp = Acc { n: 0, v0: 0, v1: 0, aux: 0 };
-                sift_rs_group_acc_of_in(spec.agg.add(j).cast(), acc.add(j), &mut inp);
-                let st = sift_rs_group_merge_acc(g, spec.agg.add(j), bulk_slot.add(j), &raw const inp, err);
+                sift_rs_group_acc_of_in(spec.calls.as_ptr().add(j).cast(), acc.add(j), &mut inp);
+                let st = sift_rs_group_merge_acc(g, spec.calls.as_ptr().add(j), bulk_slot.add(j), &raw const inp, err);
                 if !st.is_ok() {
                     return st;
                 }
@@ -389,8 +396,8 @@ pub unsafe fn sift_rs_group_fold_rec(
             Ok(state) => state,
             Err(e) => return crate::guard::write_error(err, &e),
         };
-        for j in 0..spec.naggs as usize {
-            let a = spec.agg.add(j);
+        for j in 0..spec.calls.len() {
+            let a = spec.calls.as_ptr().add(j);
             let mut inp = Acc { n: 0, v0: 0, v1: 0, aux: 0 };
             sift_rs_group_acc_of_in(a.cast(), acc.add(j), &mut inp);
             let dst = state.add(*(*g).off.add(j) as usize);
@@ -445,8 +452,8 @@ pub unsafe fn sift_rs_group_raise_overflow(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = &*(*g).spec;
-        for j in 0..spec.naggs as usize {
-            let a = spec.agg.add(j);
+        for j in 0..spec.calls.len() {
+            let a = spec.calls.as_ptr().add(j);
             if group_call_may_overflow(a.cast()) {
                 agg_datum(g, a, acc.add(j), mask)?;
             }

@@ -150,7 +150,7 @@ pub fn exec_run_rows_init(a: &mut CExecArgs) -> Result<(), SiftError> {
         } else {
             spec.skip_rows = a.u64_a;
             crate::plan::node::snapshot::new_rows(st.cast())?;
-            initialize_rows(st.cast(), spec.naggs > 0, snap.parallel)?;
+            initialize_rows(st.cast(), spec.calls.count() > 0, snap.parallel)?;
         }
         Ok(())
     }
@@ -206,7 +206,7 @@ pub fn exec_run_rows_finish(a: &mut CExecArgs) -> Result<(), SiftError> {
         if !rf.group.is_null() {
             let spec = &*rf.spec.cast::<CSiftAggSpec>();
             let gcx = rf.context;
-            let naggs = spec.naggs.max(0) as usize;
+            let naggs = spec.calls.len();
             let totals = pg_alloc_cx(gcx.cast(), naggs * size_of::<usize>(), 8, false)?;
             let tnull = pg_alloc_cx(gcx.cast(), naggs * size_of::<bool>(), 1, false)?;
             sift_agg_group_finish(rf.group.cast());
@@ -415,7 +415,7 @@ pub fn exec_begin_star_and_tail(a: &mut CExecArgs) -> Result<(), SiftError> {
             crate::plan::node::snapshot::star_budget(st.cast(), snap.budget)?;
         }
         let path_avgs =
-            if snap.fallback.is_null() && snap.sources > 0 { sift_agg_spec_path_avgs(snap.spec.cast()) } else { 0 };
+            if snap.fallback.is_null() && snap.sources > 0 { sift_agg_spec_path_avgs(&*snap.spec.cast()) } else { 0 };
         ca::set_avgs(st.cast(), path_avgs)?;
         let n0 = crate::plan::node::snapshot::scan_node(st.cast())?;
         a.flag_a = !a.flag_a && (n0.outside_probe || spec.par_strategy != 0);

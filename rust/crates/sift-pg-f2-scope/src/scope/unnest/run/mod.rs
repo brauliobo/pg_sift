@@ -52,7 +52,7 @@ unsafe extern "C" {
     );
 }
 pub(super) fn elem_col_in_distinct(spec: &CSiftAggSpec, c: c_int) -> bool {
-    for a in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize) } {
+    for a in &*spec.calls {
         let is_dist = a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT || a.kind == 17 || a.kind == 18;
         if is_dist && a.arg.src == UN_SRC_ELEM && a.arg.slot == c {
             return true;

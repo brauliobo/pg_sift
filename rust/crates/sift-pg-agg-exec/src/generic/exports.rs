@@ -13,7 +13,7 @@ pub fn gen_mem_bytes_impl(ag_u64: *mut u8) -> Result<u64, SiftError> {
     unsafe {
         let (ag, naggs) = {
             let ag = &mut *ag_u64.cast::<CAggGen>();
-            let n = (*ag.spec).naggs;
+            let n = (*ag.spec).calls.count();
             (ag, n)
         };
         let res_cx = ag.res;
@@ -48,7 +48,7 @@ pub fn gen_can_spill_impl(ag_u64: *mut u8) -> Result<bool, SiftError> {
     unsafe {
         let (ag, naggs) = {
             let ag = &*ag_u64.cast::<CAggGen>();
-            (ag, (*ag.spec).naggs)
+            (ag, (*ag.spec).calls.count())
         };
         for &ga in guard::opt_slice(ag.agg, naggs.max(0) as usize) {
             if ga.is_null() {
@@ -167,7 +167,7 @@ pub fn gen_agg_new(gen_u64: *mut u8, aref: u64, j: usize) -> Result<*mut u8, Sif
             let vec_idx = if c == 0 {
                 j as i32
             } else if c == 1 {
-                spec.naggs + j as i32
+                spec.calls.count() + j as i32
             } else {
                 (spec.extra_vec(j) + c - 2) as i32
             };

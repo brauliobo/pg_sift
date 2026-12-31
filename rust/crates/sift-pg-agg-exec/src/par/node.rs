@@ -245,7 +245,7 @@ pub unsafe extern "C" fn sift_agg_par_shape_fill(
     lkb: usize,
 ) {
     unsafe {
-        let naggs = (*sp).naggs;
+        let naggs = (*sp).calls.count();
         *sh = CSiftAggParShape {
             strategy: st,
             nworkers: nw,
@@ -479,7 +479,7 @@ unsafe fn estimate_shape(
             f64::from(sp.groups_est),
             np,
             rn,
-            sp.naggs,
+            sp.calls.count(),
             sp.keys.count(),
             sift_agg_par_count_distinct(pn.spec.cast()),
             sift_agg_par_dist_lean(pn.spec),

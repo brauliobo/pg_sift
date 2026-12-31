@@ -226,20 +226,20 @@ unsafe extern "C" fn dist_emit(arg: *mut c_void, row: *const CSiftParDistinctRow
             key.as_mut_ptr(),
             opt_slice_mut(str_in.as_mut_ptr(), p.sh.nk.max(0) as usize),
         );
-        let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        let aggs = &*sp.calls;
         for (j, a) in aggs.iter().enumerate() {
             kinds[j] = a.kind;
         }
         sift_rs_par_unpack_dist_accs(
-            sp.naggs,
-            opt_slice(kinds.as_ptr(), sp.naggs.max(0) as usize),
+            sp.calls.count(),
+            opt_slice(kinds.as_ptr(), sp.calls.len()),
             row.rows,
             row.distinct,
             opt_slice(row.sum.as_ptr(), p.sh.nsum.max(0) as usize),
             p.sh.nsum,
             opt_slice(row.mm.as_ptr(), c_int::from(p.sh.ds.nmm).max(0) as usize),
             c_int::from(p.sh.ds.nmm),
-            opt_slice_mut(p.acc, sp.naggs.max(0) as usize),
+            opt_slice_mut(p.acc, sp.calls.len()),
         );
         sift_agg_group_fold_rec(p.g, key.as_ptr(), str_in.as_ptr(), nl, p.acc);
     }
@@ -265,7 +265,7 @@ unsafe fn dist_val(arg: *mut c_void, ks: *const u64, ks_s: CSiftStrRef, v: u64, 
             opt_slice_mut(str_in.as_mut_ptr(), p.sh.nk.max(0) as usize),
         );
         let mut sl = 0u32;
-        let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        let aggs = &*sp.calls;
         for (j, a) in aggs.iter().enumerate() {
             if a.kind == SAGG_COUNT_DISTINCT {
                 sl = *(*p.g).dslot.add(j) as u32;
@@ -309,8 +309,8 @@ unsafe fn rows_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CPar
         let max_keys = sift_host_limit_get(c"par_rows_keys".as_ptr(), SIFT_PAR_ROWS_MAX_KEYS as i64) as c_int;
         let max_k = sift_host_limit_get(c"par_rows_k".as_ptr(), SIFT_PAR_ROWS_K_MAX as i64) as u32;
         if !spec.rows
-            || spec.naggs != 0
-            || spec.nsets != 0
+            || spec.calls.count() != 0
+            || spec.sets.count() != 0
             || spec.nbins != 0
             || spec.nderive != 0
             || spec.nfcols != 0

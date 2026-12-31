@@ -1,5 +1,5 @@
 use super::api;
-use crate::guard::{call_host, opt_slice};
+use crate::guard::call_host;
 use crate::plan::abi::join::visit_spec_base_cols;
 use core::ffi::{CStr, c_int};
 use sift_abi::HostPlannerInfo;
@@ -273,7 +273,7 @@ impl FuseSafetyHost for PgFuseHost {
             }
             return Ok(out);
         }
-        unsafe { visit_spec_base_cols(s, |c| out.push(col_from_c(c))) };
+        visit_spec_base_cols(s, |c| out.push(col_from_c(c)));
         for k in 0..s.nderive.clamp(0, 64) as usize {
             let d = &s.derive[k];
             if d.kind == FS_SVD_PG_EXPR {
@@ -315,7 +315,7 @@ impl FuseSafetyHost for PgFuseHost {
     }
     fn spec_aggs(&mut self) -> Result<Vec<FuseAggIr>, SiftError> {
         let s = unsafe { &*self.spec };
-        let aggs = unsafe { opt_slice(s.agg, s.naggs.max(0) as usize) };
+        let aggs = &*s.calls;
         Ok(aggs.iter().map(agg_from_c).collect())
     }
     fn spec_elems(&mut self) -> Result<Vec<FuseElemIr>, SiftError> {

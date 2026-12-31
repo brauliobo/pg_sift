@@ -538,7 +538,6 @@ SiftStatus sift_two_pg_genref(bool *flag0, TwoPlan *arg0, Aggref *arg1, SiftAggC
 			} {
 				t->spec->genref = lappend(t->spec->genref, ref);
 				record_plan_function_dependency(t->root, a->aggfnoid);
-				t->spec->agg[t->spec->naggs++] = *g;
 			}
 		}
 	); }

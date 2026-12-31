@@ -238,9 +238,9 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
     unsafe {
         let res = (|| -> Result<bool, SiftError> {
             let agg_spec = &*spec.cast::<CSiftAggSpec>();
-            let nsets = agg_spec.nsets;
+            let nsets = agg_spec.sets.count();
             let common_mask = if nsets > 0 {
-                let masks = sift_pg_base::guard::opt_slice(agg_spec.set_mask, nsets as usize);
+                let masks = &agg_spec.sets[..nsets as usize];
                 common_grouping_key_mask(masks)
             } else {
                 !0u32

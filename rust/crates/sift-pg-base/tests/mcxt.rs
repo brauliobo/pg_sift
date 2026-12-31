@@ -358,14 +358,20 @@ fn counted_array_matches_c_and_leaves_copies_alone() {
             let shared = grown;
             grown.push(cx, 8).unwrap();
             assert_eq!((&*shared, &*grown), (&[7][..], &[7, 8][..]));
+            for value in 9..15 {
+                grown.push(cx, value).unwrap();
+            }
+            let full = grown;
             FAIL_ALLOC.set(true);
-            assert!(grown.push(cx, 9).is_err());
+            assert!(grown.push(cx, 15).is_err());
+            grown.push(cx, 15).unwrap();
+            assert_eq!((&*full, full.len()), (&[7, 8, 9, 10, 11, 12, 13, 14][..], 8));
         }
-        assert_eq!(&*grown, &[7, 8]);
+        assert_eq!(&*grown, &[7, 8, 9, 10, 11, 12, 13, 14, 15]);
         assert_eq!((size_of::<CountedArray<u16>>(), align_of::<CountedArray<u16>>()), (size_of::<CPair>(), 8));
         // SAFETY: both types hold an int and then a pointer.
         let pair = unsafe { &*ptr::from_ref(&grown).cast::<CPair>() };
-        assert_eq!((pair.count, pair.items), (2, grown.as_ptr()));
+        assert_eq!((pair.count, pair.items), (9, grown.as_ptr()));
     });
 }
 

@@ -154,7 +154,7 @@ pub unsafe fn sift_r3_dist_plain_row(
         sift_dkey_reset(&mut g.dkey);
         crate::guard::call_host(|__eb| {
             if row_key {
-                crate::common::status(dkey_append_row(g, (*g.spec).agg.add(j as usize), j, argvec, r), __eb)
+                crate::common::status(dkey_append_row(g, (*g.spec).calls.as_ptr().add(j as usize), j, argvec, r), __eb)
             } else {
                 crate::distinct::key::integer(
                     &mut *(&raw mut g.dkey),
@@ -240,7 +240,7 @@ pub unsafe fn sift_r3_dist_row_to_dist_pg(
     unsafe {
         let g = &mut *g;
         (group_dist_put_slot_prefix(g, set, &raw mut g.dkey, s))?;
-        (dkey_append_row(g, (*g.spec).agg.add(j as usize), j, argvec, r))?;
+        (dkey_append_row(g, (*g.spec).calls.as_ptr().add(j as usize), j, argvec, r))?;
         let dslot = *g.dslot.add(j as usize) as u32;
         call_dist_put(g, set, dslot, g.dkey.buf, g.dkey.len)
     }

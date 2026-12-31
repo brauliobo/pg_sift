@@ -292,7 +292,7 @@ pub(super) fn index_advice_rs(
         let heapoid = if is_index { rmeta.index_relid } else { base_oid };
         let ctx = group::deparse_context(heapoid as u64)?;
         let nkeys = sp.keys.count();
-        let naggs = sp.naggs;
+        let naggs = sp.calls.count();
         let fact_quals = sp.fact_quals;
         let mut keys = String::new();
         let mut measures = String::new();
@@ -332,7 +332,7 @@ pub(super) fn index_advice_rs(
                 push_item(&mut keys, &src);
             }
         }
-        for &agg in sift_pg_base::guard::opt_slice(sp.agg, naggs.max(0) as usize) {
+        for &agg in &sp.calls[..naggs.max(0) as usize] {
             let (fn_name, is_star, is_dist) = match agg.kind {
                 0 => ("count", true, false),
                 1 => ("count", false, false),

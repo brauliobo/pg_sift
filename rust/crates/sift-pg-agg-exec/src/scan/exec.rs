@@ -1,6 +1,6 @@
 use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::void_ptr;
-use crate::abi::spec::{CSiftAggCall, CSiftAggScanStats, CSiftAggSpec};
+use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::group::cube_approx::sift_agg_path_avg_needs_check;
 use crate::host::sift_agg_text_close;
@@ -11,7 +11,7 @@ use crate::scan::direct::{
 };
 use crate::unnest::leaf::sift_agg_two_dim_deferred;
 use crate::unnest::plan::{
-    sift_rs_exec_has_count_rows, sift_rs_exec_init_path_avg_probe, sift_rs_exec_path_avg_bounds_ok,
+    sift_rs_exec_has_count_rows, sift_rs_exec_path_avg_bounds_ok, sift_rs_exec_path_avg_probe,
     sift_rs_exec_rewrite_count_rows,
 };
 use crate::vexpr::ordered_set_scan::open_scan_run_inner;
@@ -19,8 +19,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftAggState;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::zero::FromZeros;
+use sift_pg_base::guard::opt_slice;
 unsafe extern "C" {
     fn sift_scan_pg_fallback(state: *mut SiftAggState) -> ();
     fn sift_scan_pg_detach(ps: *mut sift_pg_base::sys::pg::PlanState) -> ();
@@ -55,12 +54,10 @@ unsafe fn rewrite_count_rows_spec(
 ) -> Result<*mut CSiftAggSpec, SiftError> {
     unsafe {
         let copy = pg_alloc_in::<CSiftAggSpec>(cx, 1, 0, false)?;
-        let naggs = src.naggs.max(1) as usize;
-        let aggs = pg_alloc_in::<CSiftAggCall>(cx, naggs, 0, false)?;
+        let calls = sift_pg_base::pg::McxtRef::from_raw(cx).alloc_slice(&src.calls)?;
+        sift_rs_exec_rewrite_count_rows(calls);
         *copy = *src;
-        sift_pg_base::guard::copy_opt(src.agg, aggs, naggs);
-        sift_rs_exec_rewrite_count_rows(opt_slice_mut(aggs, (*copy).naggs.max(0) as usize), (*copy).naggs);
-        (*copy).agg = aggs;
+        (*copy).calls = sift_pg_base::abi::counted::CountedArray::from_slice(calls)?;
         Ok(copy)
     }
 }
@@ -87,7 +84,7 @@ unsafe fn agg_scan_source_inner(
         let scan_res: Result<(), SiftError> = (|| {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let mut eff_spec = src_spec;
-            let needs_rw = !cpu_rows.is_null() || (count_distinct && sift_rs_exec_has_count_rows(src_spec));
+            let needs_rw = !cpu_rows.is_null() || (count_distinct && sift_rs_exec_has_count_rows(&*src_spec));
             if needs_rw {
                 let copy = if count_distinct {
                     rewrite_count_rows_spec(&*(src_spec), cx.cast())?
@@ -128,7 +125,6 @@ unsafe fn exec_agg_path_avgs_ok_inner(st: *mut c_void, snap: *mut sift_abi::Host
             return Ok(!info.b1);
         }
         let nsources = info.i0 as i32;
-        let path_avgs = info.i1 as i32;
         let mut safe = true;
         for k in 0..nsources {
             if !safe {
@@ -139,8 +135,8 @@ unsafe fn exec_agg_path_avgs_ok_inner(st: *mut c_void, snap: *mut sift_abi::Host
             let src_spec = si.p0.cast::<CSiftAggSpec>();
             let sp = &*src_spec;
             let mut leaf_ids: Vec<c_int> = Vec::new();
-            for j in 0..(sp.naggs.max(0) as usize) {
-                let agg_ptr = sp.agg.add(j);
+            for j in 0..sp.calls.len() {
+                let agg_ptr = sp.calls.as_ptr().add(j);
                 if sift_agg_path_avg_needs_check(agg_ptr) {
                     leaf_ids.push((*agg_ptr).arg.jleaf - 1);
                 }
@@ -161,10 +157,10 @@ unsafe fn exec_agg_path_avgs_ok_inner(st: *mut c_void, snap: *mut sift_abi::Host
                 safe = false;
                 continue;
             }
-            let mut probe: CSiftAggSpec = FromZeros::new_zeroed();
-            let mut aggs = vec![<CSiftAggCall as FromZeros>::new_zeroed(); (2 * path_avgs.max(1)) as usize];
-            let n = sift_rs_exec_init_path_avg_probe(src_spec, &mut probe, aggs.as_mut_ptr());
-            let nu = n.max(0) as usize;
+            let (mut probe, calls) = sift_rs_exec_path_avg_probe(&*src_spec);
+            probe.calls = sift_pg_base::abi::counted::CountedArray::from_slice(&calls)?;
+            let n = probe.calls.count();
+            let nu = calls.len();
             let mut nulls = vec![false; nu.max(1)];
             let mut fvals = vec![0.0f64; nu.max(1)];
             let mut pa = SiftCoreBArgs {
@@ -219,7 +215,7 @@ pub unsafe extern "C" fn exec_agg_scan(st: *mut c_void, snap: *mut sift_abi::Hos
                 SiftCoreBArgs { p0: st, p1: snap.cast(), i0: i64::from(defer), b0: false, ..SiftCoreBArgs::default() };
             open_star(&mut p0)?;
             pass0 = p0.i0;
-            if p0.b0 && sift_rs_exec_has_count_rows(orig_spec) {
+            if p0.b0 && sift_rs_exec_has_count_rows(sp) {
                 eff_spec = rewrite_count_rows_spec(&*(orig_spec), gcx.cast())?;
             }
         }

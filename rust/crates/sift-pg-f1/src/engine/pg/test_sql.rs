@@ -294,11 +294,10 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             }
             spec.relid = relid;
             spec.is_table = is_table;
-            spec.naggs = 1;
-            spec.agg = agg_call_ptr;
             spec.ext = x_ptr;
             agg_call.kind = SAGG_COUNT_STAR;
             agg_call.restype = INT8OID;
+            spec.calls = sift_pg_base::abi::counted::CountedArray::from_slice(core::slice::from_ref(agg_call))?;
             let mut at = 0usize;
             if group_att > 0 {
                 key_cols[at].attno = group_att;

@@ -1,4 +1,4 @@
-use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
+use crate::abi::spec::CSiftAggSpec;
 use crate::group::abi::CSiftAggGroup;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -78,9 +78,9 @@ fn sift_r3_tf_f4_wide(d: usize) -> f64 {
     f64::from(f32::from_bits(d as u32))
 }
 use crate::leaf::{
-    eval_fold_expr, sift_r3_tf_alloc_outer_spec, sift_r3_tf_datum_copy, sift_r3_tf_exec_arm_next, sift_r3_tf_flush,
-    sift_r3_tf_group_finish, sift_r3_tf_merge_cells, sift_r3_tf_merge_dist, sift_r3_tf_put_strview,
-    sift_r3_tf_set_outer_tuple, sift_r3_tf_slot_getattr,
+    eval_fold_expr, sift_r3_tf_datum_copy, sift_r3_tf_exec_arm_next, sift_r3_tf_flush, sift_r3_tf_group_finish,
+    sift_r3_tf_merge_cells, sift_r3_tf_merge_dist, sift_r3_tf_put_strview, sift_r3_tf_set_outer_tuple,
+    sift_r3_tf_slot_getattr,
 };
 #[inline]
 unsafe fn rd<T: Copy>(base: *const u8, off: usize) -> T {
@@ -464,19 +464,23 @@ pub unsafe fn sift_rs_two_fold_outer_spec(
     out_spec: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (outer_spec, outer_aggs) = sift_r3_tf_alloc_outer_spec(spec, cx)?;
-        let naggs: i32 = (*outer_spec.cast::<CSiftAggSpec>()).naggs;
+        let (cx, spec) = (sift_pg_base::pg::McxtRef::from_raw(cx), &*spec.cast::<CSiftAggSpec>());
+        let calls = cx.alloc_slice(&spec.calls)?;
         let rewrite_dist_id: u64 = rd(plan.cast(), PLAN_REWRITE_DIST_ID);
         let plan_aggs = plan.cast::<u8>().add(PLAN_AGG);
-        for j in 0..naggs {
+        for (j, call) in calls.iter_mut().enumerate() {
             if ((rewrite_dist_id >> j) & 1) != 0 {
-                let src: i32 = rd(plan_aggs.add((j as usize) * SIZEOF_TWO_PLAN_AGG).cast(), 0);
+                let src: i32 = rd(plan_aggs.add(j * SIZEOF_TWO_PLAN_AGG).cast(), 0);
                 let kind = if src == STWO_AGG_FACT_COUNT_INT && !left_spine { SAGG_COUNT_STAR } else { SAGG_COUNT };
-                (*outer_aggs.cast::<CSiftAggCall>().add(j as usize)).kind = kind;
+                call.kind = kind;
             }
         }
-        (*outer_spec.cast::<CSiftAggSpec>()).agg = outer_aggs.cast();
-        *out_spec = outer_spec.cast();
+        *out_spec =
+            ptr::from_mut(cx.alloc(CSiftAggSpec {
+                calls: sift_pg_base::abi::counted::CountedArray::from_slice(calls)?,
+                ..*spec
+            })?)
+            .cast();
         Ok(())
     }
 }

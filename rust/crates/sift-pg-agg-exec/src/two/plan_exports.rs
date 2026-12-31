@@ -1,6 +1,6 @@
 use core::ffi::{CStr, c_char};
 use sift_agg_two::exec_plan::{
-    DisjointCell, build_preagg_arm_order, compute_dim_offsets, find_per_gran_pair, key_in_all_sets, pair_rollup_agg_ok,
+    DisjointCell, build_preagg_arm_order, compute_dim_offsets, find_per_gran_pair, pair_rollup_agg_ok,
     pair_rollup_meta_ok, select_preagg_arm_mode, solve_disjoint_arms, two_arm_stored_cells,
 };
 use sift_agg_two::plan_cost::{
@@ -286,9 +286,6 @@ pub fn sift_rs_two_select_arm_mode(
     let d =
         select_preagg_arm_mode(multi, is_disjoint, has_pair, pair_a0, pair_a1, arm_idx, has_fold, has_hash, run_preagg);
     *out = CTwoArmRunDecision { mode: d.mode, defer: d.defer, allow_bail: d.allow_bail, bail_no_cube: d.bail_no_cube };
-}
-pub unsafe fn sift_rs_two_key_in_all_sets(k: i32, set_masks: *const u32, nsets: i32) -> bool {
-    key_in_all_sets(k, unsafe { opt_slice(set_masks, nsets) })
 }
 pub fn sift_rs_two_pair_rollup_meta_ok(
     sub_ecol: i32,

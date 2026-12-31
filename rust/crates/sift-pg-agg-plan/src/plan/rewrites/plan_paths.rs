@@ -143,7 +143,7 @@ pub fn add_join_path_impl(
         let sg_raw = crate::plan::pb::price::sets_groups_rs(p.cast(), group_exprs.cast(), input_rows, false)?;
         let (g_ok, groups, held) = join_path_group_counts(sift_vec::cte_plan::plan::JoinPathGroupCountsArgs {
             nkeys: ap.spec.keys.count(),
-            nsets: ap.spec.nsets,
+            nsets: ap.spec.sets.count(),
             floor_groups: floor_g,
             sets_groups_est: sg_est,
             sets_groups_raw: sg_raw,

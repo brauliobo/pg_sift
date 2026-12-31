@@ -107,7 +107,7 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<
         }
         ap.spec.constant_groups = cg;
         let gsets_iter = sift_pg_base::pg::ast::list_iter_ptr::<PgList>(crate::pg::u64_const::<PgList>(q1[1]).cast());
-        ap.spec.set_mask = palloc(gsets_iter.len().max(1) * 4)?.cast();
+        let mut masks = Vec::with_capacity(gsets_iter.len());
         for set in gsets_iter {
             let mut mask = 0u32;
             for r in sift_pg_base::pg::ast::list_iter_int(set.cast()) {
@@ -117,9 +117,11 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<
                 }
                 mask |= 1u32 << k;
             }
-            *ap.spec.set_mask.add(ap.spec.nsets as usize) = mask;
-            ap.spec.nsets += 1;
+            masks.push(mask);
         }
+        ap.spec.sets = sift_pg_base::abi::counted::CountedArray::from_slice(
+            sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_slice(&masks)?,
+        )?;
         Ok(true)
     }
 }
@@ -196,7 +198,6 @@ pub fn compile_head_impl(
         ap.spec.ext = ext.cast();
         ap.spec.jmembers = jmem;
         ap.freg = u2p(invoke::new_registry()?);
-        ap.cap_aggs = 0;
         ap.cap_funcs = 0;
         ap.scan_tlist = ptr::null_mut();
         ap.gen_vars = ptr::null_mut();

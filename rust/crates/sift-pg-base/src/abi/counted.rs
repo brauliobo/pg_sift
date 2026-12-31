@@ -1,5 +1,5 @@
 #[cfg(feature = "host-pg")]
-use crate::pg::{McxtRef, PgVec};
+use crate::pg::McxtRef;
 use crate::zero::FromZeros;
 use core::ffi::c_int;
 use core::ops::Deref;
@@ -8,7 +8,7 @@ use sift_host::SiftError;
 
 /// An array in a struct that C also reads: `int n; T *items;`, with `n` at a multiple of eight bytes.
 ///
-/// Copies of the struct share the array, so there is no mutable access: [`push`](Self::push) makes a new array.
+/// Copies of the struct share the array, so there is no mutable access to the items.
 #[repr(C, align(8))]
 #[derive(Debug)]
 pub struct CountedArray<T> {
@@ -47,17 +47,23 @@ impl<T> CountedArray<T> {
 }
 
 #[cfg(feature = "host-pg")]
-impl<T: Copy> CountedArray<T> {
-    /// Replaces the array by a copy in `context` that ends with `value`.
+impl<T: Copy + FromZeros> CountedArray<T> {
+    /// Appends `value`. The array grows by doubling, so its length says how much room it has.
     ///
     /// # Safety
-    /// `context` must live for as long as `self` or a copy of it is read.
+    /// `self` must be empty or made by `push` alone, only one copy of it may be pushed to, and `context` must live for
+    /// as long as `self` or a copy of it is read. Copies keep the items they have.
     pub unsafe fn push(&mut self, context: McxtRef<'_>, value: T) -> Result<(), SiftError> {
-        let mut values = PgVec::with_capacity_in(context, self.len() + 1)?;
-        values.extend_from_slice(self)?;
-        values.push(value)?;
-        // SAFETY: the context keeps the leaked array for as long as the caller promises.
-        *self = unsafe { Self::from_slice(values.into_slice()?.leak()) }?;
+        let len = self.len();
+        let count = c_int::try_from(len + 1).map_err(|_| SiftError::invariant("array too long for its count"))?;
+        if len == 0 || len >= 8 && len.is_power_of_two() {
+            let grown = context.alloc_zeroed_slice(8.max(len * 2))?;
+            grown[..len].copy_from_slice(self);
+            self.items = grown.as_mut_ptr();
+        }
+        // SAFETY: by the length rule above the array has room for this item, and no copy counts it.
+        unsafe { self.items.cast_mut().add(len).write(value) };
+        self.count = count;
         Ok(())
     }
 }

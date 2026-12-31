@@ -377,7 +377,7 @@ pub(super) unsafe fn for_each_cell_row(
 }
 pub(super) unsafe fn build_dist_vtypes(mr: &CMapPreagg, naggs: usize) -> Vec<u32> {
     unsafe {
-        let aggs = opt_slice((*mr.spec).agg, naggs);
+        let aggs = &(&*mr.spec).calls[..naggs];
         opt_slice(mr.pb.dist_str, naggs)
             .iter()
             .zip(aggs.iter())
@@ -546,7 +546,7 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
         let mr = &mut *m;
         let gr = &*gran;
         let cdr = &*cd;
-        let naggs = (*mr.spec).naggs.max(0) as usize;
+        let naggs = (&*mr.spec).calls.len();
         let nc = pl.ncells as usize;
         let pl_cells = opt_slice(pl.cells, nc);
         let nb = if cdr.bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 };

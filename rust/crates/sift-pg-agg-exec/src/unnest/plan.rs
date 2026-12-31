@@ -274,43 +274,37 @@ pub unsafe fn sift_rs_un_late_pair_derive_on(
     }
 }
 /* ---- src/agg/unnest/plan.c bridges ---- */
-pub unsafe fn sift_rs_un_computes_only_months(spec: *const CSiftAggSpec) -> bool {
-    if spec.is_null() {
-        return false;
+pub fn sift_rs_un_computes_only_months(s: &CSiftAggSpec) -> bool {
+    let bins = &s.bin[..s.nbins.clamp(0, 32) as usize];
+    let keys = &*s.keys;
+    let derives = &s.derive[..s.nderive.clamp(0, 64) as usize];
+    for b in bins {
+        let kidx = b.key as usize;
+        if kidx >= keys.len() {
+            return false;
+        }
+        if b.status != SDB_OK
+            || b.origin != 0
+            || !matches!(b.stride_us, 86_400_000_000 | -1 | -2 | -3 | -4)
+            || !unnest_bin_type_ok(keys[kidx].typid)
+        {
+            return false;
+        }
     }
-    unsafe {
-        let s = &*spec;
-        let bins = &s.bin[..s.nbins.clamp(0, 32) as usize];
-        let keys = &*s.keys;
-        let derives = &s.derive[..s.nderive.clamp(0, 64) as usize];
-        for b in bins {
-            let kidx = b.key as usize;
-            if kidx >= keys.len() {
-                return false;
-            }
-            if b.status != SDB_OK
-                || b.origin != 0
-                || !matches!(b.stride_us, 86_400_000_000 | -1 | -2 | -3 | -4)
-                || !unnest_bin_type_ok(keys[kidx].typid)
-            {
-                return false;
-            }
+    for d in derives {
+        if d.kind != SVD_ARITH && d.kind != SVD_PG_EXPR {
+            return false;
         }
-        for d in derives {
-            if d.kind != SVD_ARITH && d.kind != SVD_PG_EXPR {
-                return false;
-            }
-        }
-        for k in keys {
-            if k.derive != 0 {
-                let di = (k.derive - 1) as usize;
-                if di >= derives.len() || derives[di].kind != SVD_PG_EXPR {
-                    return false;
-                }
-            }
-        }
-        true
     }
+    for k in keys {
+        if k.derive != 0 {
+            let di = (k.derive - 1) as usize;
+            if di >= derives.len() || derives[di].kind != SVD_PG_EXPR {
+                return false;
+            }
+        }
+    }
+    true
 }
 pub fn sift_rs_un_col_pred(pred_kind: u32, col: &CSiftAggCol, col_class: u32, exact_unnest_keys: bool) -> bool {
     let c = col;
@@ -517,7 +511,7 @@ pub unsafe fn sift_rs_un_cells_spec_header_ok(
             sp.affine,
             sp.tid_range,
             !sp.indexqual.is_null(),
-            sp.naggs,
+            sp.calls.count(),
             sp.keys.count(),
             has_ext,
             unnest,
@@ -541,73 +535,41 @@ pub unsafe fn sift_rs_un_cells_spec_header_ok(
     }
 }
 /* ---- src/agg/exec/scan.c bridges ---- */
-pub unsafe fn sift_rs_exec_has_count_rows(spec: *const CSiftAggSpec) -> bool {
-    if spec.is_null() {
-        return false;
-    }
-    unsafe {
-        let sp = &*spec;
-        let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
-        let kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
-        exec_has_count_rows(&kinds)
-    }
+pub fn sift_rs_exec_has_count_rows(spec: &CSiftAggSpec) -> bool {
+    let kinds: Vec<u32> = spec.calls.iter().map(|a| a.kind).collect();
+    exec_has_count_rows(&kinds)
 }
-pub fn sift_rs_exec_rewrite_count_rows(aggs: &mut [CSiftAggCall], naggs: c_int) {
-    let n = naggs.max(0) as usize;
-    if aggs.is_empty() || n == 0 {
-        return;
-    }
-    let slice = aggs;
-    let mut kinds: Vec<u32> = slice.iter().map(|a| a.kind).collect();
+pub fn sift_rs_exec_rewrite_count_rows(aggs: &mut [CSiftAggCall]) {
+    let mut kinds: Vec<u32> = aggs.iter().map(|a| a.kind).collect();
     exec_rewrite_count_rows(&mut kinds);
-    for (a, k) in slice.iter_mut().zip(kinds) {
+    for (a, k) in aggs.iter_mut().zip(kinds) {
         a.kind = k;
     }
 }
-pub unsafe fn sift_rs_exec_init_path_avg_probe(
-    src: *const CSiftAggSpec,
-    probe_out: *mut CSiftAggSpec,
-    aggs_out: *mut CSiftAggCall,
-) -> c_int {
-    if src.is_null() || probe_out.is_null() || aggs_out.is_null() {
-        return 0;
-    }
-    unsafe {
-        let sp = &*src;
-        let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
-        let mut n = 0usize;
-        for a in aggs {
-            if exec_path_avg_needs_check(a.arg.jleaf, a.arg.typid, a.kind) {
-                let mut base = *a;
-                base.restype = FLOAT8OID;
-                base.nxcols = 0;
-                base.kind = SAGG_MIN;
-                *aggs_out.add(n) = base;
-                n += 1;
-                base.kind = SAGG_MAX;
-                *aggs_out.add(n) = base;
-                n += 1;
-            }
+/// The scan that finds the bounds of the path averages: a minimum and a maximum of each, which the caller puts in it.
+pub fn sift_rs_exec_path_avg_probe(spec: &CSiftAggSpec) -> (CSiftAggSpec, Vec<CSiftAggCall>) {
+    let mut calls = Vec::new();
+    for a in &*spec.calls {
+        if exec_path_avg_needs_check(a.arg.jleaf, a.arg.typid, a.kind) {
+            let base = CSiftAggCall { restype: FLOAT8OID, nxcols: 0, ..*a };
+            calls.push(CSiftAggCall { kind: SAGG_MIN, ..base });
+            calls.push(CSiftAggCall { kind: SAGG_MAX, ..base });
         }
-        let mut p = *sp;
-        p.agg = aggs_out;
-        p.naggs = n as i32;
-        p.keys = Default::default();
-        p.nbins = 0;
-        p.nsets = 0;
-        p.ntopk = 0;
-        p.nord = 0;
-        p.topk = 0;
-        p.lock_k = 0;
-        p.par_strategy = 0;
-        p.par_workers = 0;
-        p.constant_groups = false;
-        p.affine = false;
-        p.nfuncs = 0;
-        p.genref = core::ptr::null_mut();
-        *probe_out = p;
-        n as i32
     }
+    let mut p = CSiftAggSpec { keys: Default::default(), calls: Default::default(), ..*spec };
+    p.nbins = 0;
+    p.sets = sift_pg_base::abi::counted::CountedArray::default();
+    p.ntopk = 0;
+    p.nord = 0;
+    p.topk = 0;
+    p.lock_k = 0;
+    p.par_strategy = 0;
+    p.par_workers = 0;
+    p.constant_groups = false;
+    p.affine = false;
+    p.nfuncs = 0;
+    p.genref = core::ptr::null_mut();
+    (p, calls)
 }
 pub fn sift_rs_exec_path_avg_bounds_ok(n: c_int, nulls: &[bool], vals: &[f64]) -> bool {
     let _len = n.max(0) as usize;

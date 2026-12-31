@@ -28,7 +28,7 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
     unsafe {
         let spec = &*g.spec;
         let n = cslots.len() as u16;
-        let (naggs, aggs) = (spec.naggs as usize, opt_slice(spec.agg, spec.naggs as usize));
+        let (naggs, aggs) = (spec.calls.len(), &*spec.calls);
         let words_s = opt_slice(c.word, naggs);
         let argvecs = opt_slice(argvec, naggs);
         let gsel = g.sel.as_ptr();

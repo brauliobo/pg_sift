@@ -269,7 +269,7 @@ unsafe fn two_preagg_try_cube(
         };
         let mut queued = false;
         let plan = &*ctx.plan;
-        let outer_agg = (&*ctx.outer_spec).agg;
+        let outer_agg = (&*ctx.outer_spec).calls.as_ptr();
         let run_res = (|| -> Result<bool, SiftError> {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx);
             let mut gran = CPreaggGran::default();

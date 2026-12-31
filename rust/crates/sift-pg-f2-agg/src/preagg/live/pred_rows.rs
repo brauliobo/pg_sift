@@ -203,7 +203,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
             return Ok(SLUG_ROW_LIMIT.as_ptr().cast());
         }
         let mut reads = par.pb.reads;
-        for j in 0..((*par.spec).naggs.max(0) as usize) {
+        for j in 0..(&*par.spec).calls.len() {
             if (*par.pb.agg.add(j)).src == ASRC_HLL {
                 reads.sketches = true;
             }

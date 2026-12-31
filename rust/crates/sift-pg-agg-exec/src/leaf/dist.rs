@@ -132,9 +132,9 @@ pub unsafe fn dkey_append_row(
         dkey_append_vec(&raw mut g.dkey, *argvec.add(j as usize), r)?;
         let nx = (*a).nxcols;
         if nx > 0 {
-            let mut base = 2 * (*g.spec).naggs;
+            let mut base = 2 * (*g.spec).calls.count();
             for ii in 0..j as usize {
-                base += (*(*g.spec).agg.add(ii)).nxcols;
+                base += (&*g.spec).calls[ii].nxcols;
             }
             for c in 0..nx {
                 dkey_append_vec(&raw mut g.dkey, *argvec.add((base + c) as usize), r)?;
@@ -325,7 +325,7 @@ unsafe fn try_value_visit_one(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let agg_idx = *(*g).dagg.add(slot as usize) as usize;
-        let a = (*(*g).spec).agg.add(agg_idx);
+        let a = (*(*g).spec).calls.as_ptr().add(agg_idx);
         let (acc, valp) = if (*set).nk == 0 {
             ((*set).plain.add(agg_idx), k)
         } else {

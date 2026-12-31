@@ -402,14 +402,14 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
         || spec.par_strategy != 0
         || spec.rows
         || spec.topk != 0
-        || spec.nsets != 0
+        || spec.sets.count() != 0
         || spec.nfuncs != 0
         || spec.affine
         || !spec.scope_weights.is_null()
         || spec.tid_range
         || spec.text_indexoid != 0
-        || spec.naggs < 1
-        || spec.naggs > STREAM_MAX_AGGS as c_int
+        || spec.calls.count() < 1
+        || spec.calls.count() > STREAM_MAX_AGGS as c_int
         || !x.test_inits.is_null()
         || unsafe { t_pg_node_pred(x.stream_arrays.cast(), ptr::null(), 3) }
         || !unsafe { t_pg_node_pred(x.stream_arrays.cast(), ptr::null(), 1) }
@@ -449,7 +449,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
             return false;
         }
     }
-    for ag in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) } {
+    for ag in &*spec.calls {
         let ok = ag.kind == sift_abi::agg::SAGG_COUNT
             || ag.kind == sift_abi::agg::SAGG_COUNT_STAR
             || (ag.kind == sift_abi::agg::SAGG_AVG && ag.arg.typid == UN_OID_FLOAT8 && ag.restype == UN_OID_FLOAT8);
@@ -638,7 +638,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
             } else if ni.kind == UN_NODE_VAR
                 && ni.i1 == UN_INDEX_VAR
                 && ni.i2 > 0
-                && ni.i2 <= spec.keys.count() + spec.naggs
+                && ni.i2 <= spec.keys.count() + spec.calls.count()
             {
                 arm.out[i] = StreamOutput { slot: ni.i2 - 1, constant: ptr::null() };
             } else {
@@ -650,7 +650,7 @@ pub(crate) unsafe fn two_stream_arm_inner(
             return Ok(());
         }
         let id = &spec.keys[arm.id as usize];
-        for ag in opt_slice(spec.agg, spec.naggs as usize) {
+        for ag in &*spec.calls {
             if ag.kind == sift_abi::agg::SAGG_COUNT && !agg_col_same(&ag.arg, id) {
                 return Ok(());
             }
@@ -699,7 +699,7 @@ pub(crate) fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {
                 s.heap == b.heap && s.index == b.index && same_spec_rows(p, bp) && s_star == b_star && route_eq;
             let arm_id_col = &p.keys[plan.arms[a].id as usize];
             if !same_src
-                || p.naggs != bp.naggs
+                || p.calls.count() != bp.calls.count()
                 || p.nfcols != bp.nfcols
                 || (&*p.ext).ndims > bp_ext.ndims
                 || !agg_col_same(arm_id_col, base_id_col)
@@ -749,7 +749,7 @@ pub unsafe extern "C" fn sift_rs_two_stream_specs(
                     && ((*r).summary_oid != (*br).summary_oid
                         || (*r).ord != (*br).ord
                         || !t_pg_node_pred((*r).keys.cast(), (*br).keys.cast(), 0)))
-                || p.naggs != bs.naggs
+                || p.calls.count() != bs.calls.count()
                 || p.nfcols != bs.nfcols
                 || (*p.ext).ndims > (*bs.ext).ndims
             {

@@ -58,9 +58,9 @@ pub unsafe extern "C" fn group_acc_may_overflow(
 ) -> bool {
     unsafe {
         let spec = &*(*g_raw.cast::<CSiftAggGroup>()).spec;
-        let naggs = spec.naggs as usize;
+        let naggs = spec.calls.len();
         for j in 0..naggs {
-            if state_may_overflow(&*spec.agg.add(j), &*acc.add(j)) {
+            if state_may_overflow(&spec.calls[j], &*acc.add(j)) {
                 return true;
             }
         }

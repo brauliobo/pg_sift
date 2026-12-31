@@ -6,7 +6,6 @@ use crate::abi::consts::{
 };
 use crate::abi::counted::CountedArray;
 use crate::abi::sift_types::CSiftPartSpec;
-use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::agg::{
     MAX_ELEMENT_COLUMNS as SIFT_AGG_XELEM_COLS, MAX_GROUP_KEYS as SIFT_AGG_MAX_KEYS,
@@ -366,10 +365,8 @@ pub struct CSiftAggSpec {
     pub parts_none: bool,
     pub part_finish: bool,
     pub keys: CountedArray<CSiftAggCol>,
-    pub naggs: c_int,
-    pub agg: *mut CSiftAggCall,
-    pub nsets: c_int,
-    pub set_mask: *mut u32,
+    pub calls: CountedArray<CSiftAggCall>,
+    pub sets: CountedArray<u32>,
     pub nfuncs: c_int,
     pub func: *mut c_void,
     pub fact_quals: *mut c_void,
@@ -443,36 +440,20 @@ pub struct CSiftAggSpec {
 }
 /// The argument vectors of a spec: `arg` of each aggregate, `arg2` of each, their extra columns, then the filter columns.
 impl<Key, Col> CSiftAggSpec<Key, Col> {
-    /// # Safety
-    /// `agg` points to `naggs` calls.
-    #[inline]
-    pub unsafe fn calls(&self) -> &[CSiftAggCall<Col>] {
-        unsafe { opt_slice(self.agg, self.naggs.max(0) as usize) }
-    }
     /// Vector of the first extra column of aggregate `j`.
-    ///
-    /// # Safety
-    /// As for `calls`.
     #[inline]
-    pub unsafe fn extra_vec(&self, j: usize) -> usize {
-        let calls = unsafe { self.calls() };
-        2 * calls.len() + calls[..j].iter().map(|call| call.nxcols.max(0) as usize).sum::<usize>()
+    pub fn extra_vec(&self, j: usize) -> usize {
+        2 * self.calls.len() + self.calls[..j].iter().map(|call| call.nxcols.max(0) as usize).sum::<usize>()
     }
     /// Vector of the first filter column.
-    ///
-    /// # Safety
-    /// As for `calls`.
     #[inline]
-    pub unsafe fn filter_vec(&self) -> usize {
-        unsafe { self.extra_vec(self.naggs.max(0) as usize) }
+    pub fn filter_vec(&self) -> usize {
+        self.extra_vec(self.calls.len())
     }
     /// Number of argument vectors.
-    ///
-    /// # Safety
-    /// As for `calls`.
     #[inline]
-    pub unsafe fn vectors(&self) -> usize {
-        unsafe { self.filter_vec() + self.nfcols.max(0) as usize }
+    pub fn vectors(&self) -> usize {
+        self.filter_vec() + self.nfcols.max(0) as usize
     }
 }
 

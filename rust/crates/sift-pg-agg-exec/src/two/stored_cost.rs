@@ -36,10 +36,8 @@ fn two_gen_can_spill(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
         if spec.keys.count() == 0 {
             return Ok(false);
         }
-        for s in 0..(spec.nsets as usize) {
-            if *spec.set_mask.add(s) == 0 {
-                return Ok(false);
-            }
+        if spec.sets.contains(&0) {
+            return Ok(false);
         }
         for a in list_iter_ptr::<u8>(spec.genref.cast()) {
             let af = node_fields(14, a)?;
@@ -98,28 +96,25 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
         if two_gen_can_spill(&*(spec))? {
             return Ok(true);
         }
-        let keyed_sets = if (*spec).nsets == 0 {
+        let sets = (*spec).sets;
+        let keyed_sets = if sets.is_empty() {
             i32::from((*spec).keys.count() > 0)
         } else {
-            let mut ks = 0i32;
-            for s in 0..((*spec).nsets as usize) {
-                ks += i32::from(*(*spec).set_mask.add(s) != 0);
-            }
-            ks
+            sets.iter().filter(|&&mask| mask != 0).count() as i32
         };
         let mut has_gen_key = false;
         for i in 0..(&*spec).keys.len() {
             has_gen_key |= sift_agg_key_generic(spec, (*spec).keys.as_ptr().add(i));
         }
         let mut has_dist = false;
-        for j in 0..((*spec).naggs as usize) {
-            has_dist |= is_distinct_kind((*(*spec).agg.add(j)).kind);
+        for j in 0..(&*spec).calls.len() {
+            has_dist |= is_distinct_kind((&*spec).calls[j].kind);
         }
         let avail = sift_agg_two::plan::two_gen_avail_mem(get_hash_memory_limit() as u64, work_mem, has_dist);
         let ngen = list_len((*spec).genref.cast());
         if keyed_sets == 0 {
-            return Ok(sift_agg_two::plan::two_gen_unkeyed_fits(ngen, (*spec).nsets, avail)
-                && c_try(|| sift_agg_gen_fits(spec.cast(), f64::from((*spec).nsets.max(1))))?);
+            return Ok(sift_agg_two::plan::two_gen_unkeyed_fits(ngen, (*spec).sets.count(), avail)
+                && c_try(|| sift_agg_gen_fits(spec.cast(), f64::from((*spec).sets.count().max(1))))?);
         }
         if !has_gen_key {
             let est = c_try(|| {
@@ -130,7 +125,7 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
                     ptr::null_mut(),
                     ptr::null_mut(),
                 )
-            })? * f64::from((*spec).nsets.max(1));
+            })? * f64::from((*spec).sets.count().max(1));
             return c_try(|| sift_agg_gen_fits(spec.cast(), groups.max(est)));
         }
         let mut keys =
@@ -150,7 +145,7 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
         }
         Ok(sift_rs_two_gen_fits_generic(
             keyed_sets,
-            (*spec).naggs,
+            (*spec).calls.count(),
             ngen,
             cells,
             groups,

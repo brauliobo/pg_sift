@@ -351,11 +351,11 @@ pub(crate) unsafe fn count_only_impl(a: &SiftSrcFoldArgsC, scan: *const SiftF1Sc
             || spec.keys.count() != 0
             || spec.constant_groups
             || spec.vqual_prune_n != list_len(spec.vqual.cast())
-            || spec.naggs != 1
+            || spec.calls.count() != 1
         {
             return false;
         }
-        let a0 = &*spec.agg;
+        let a0 = &spec.calls[0];
         if a0.kind != SAGG_COUNT_STAR || a0.fclause != 0 {
             return false;
         }

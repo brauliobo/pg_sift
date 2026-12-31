@@ -30,12 +30,11 @@ pub unsafe fn derive_pack_rs(s: *const CSiftAggSpec) -> Result<Vec<i32>, SiftErr
         }
         let sp = &*s;
         let nderive = usize::try_from(sp.nderive).unwrap_or(0).min(sp.derive.len());
-        let naggs = usize::try_from(sp.naggs).unwrap_or(0);
         let nfcols = usize::try_from(sp.nfcols).unwrap_or(0).min(sp.fcol.len());
         let ntopk = usize::try_from(sp.ntopk).unwrap_or(0).min(sp.topk_item.len());
         let nout = usize::try_from(sp.nout).unwrap_or(0);
         let nord = usize::try_from(sp.nord).unwrap_or(0).min(sp.ord.len());
-        let (keys, aggs, outs_c) = (&*sp.keys, opt_slice(sp.agg, naggs), opt_slice(sp.out, nout));
+        let (keys, aggs, outs_c) = (&*sp.keys, &*sp.calls, opt_slice(sp.out, nout));
         let mut dps = DerivePackSpec {
             affine: i32::from(sp.affine),
             aff_type: sp.aff_type,
@@ -81,9 +80,8 @@ pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<()
             return Ok(());
         }
         let sp = &mut *s;
-        let naggs = usize::try_from(sp.naggs).unwrap_or(0);
         let nfcols = usize::try_from(sp.nfcols).unwrap_or(0).min(sp.fcol.len());
-        let dps = decode_derive_spec(slice, 0, sp.keys.len(), naggs, nfcols);
+        let dps = decode_derive_spec(slice, 0, sp.keys.len(), sp.calls.len(), nfcols);
         let nd = dps.derives.len().min(sp.derive.len());
         sp.nderive = nd as i32;
         for (i, d) in dps.derives.iter().take(nd).enumerate() {
@@ -106,10 +104,11 @@ pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<()
             k.derive = v;
         }
         sp.keys = sift_pg_base::abi::counted::CountedArray::from_slice(keys)?;
-        let aggs = opt_slice_mut(sp.agg, naggs);
-        for (a, &v) in aggs.iter_mut().zip(dps.agg_derives.iter()) {
+        let calls = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_slice(&sp.calls)?;
+        for (a, &v) in calls.iter_mut().zip(dps.agg_derives.iter()) {
             a.arg.derive = v;
         }
+        sp.calls = sift_pg_base::abi::counted::CountedArray::from_slice(calls)?;
         for (f, &v) in sp.fcol[..nfcols].iter_mut().zip(dps.fcol_derives.iter()) {
             f.derive = v;
         }

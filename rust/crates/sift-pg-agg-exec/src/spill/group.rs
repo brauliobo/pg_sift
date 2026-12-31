@@ -260,7 +260,7 @@ pub(crate) unsafe fn group_keys_take(
 }
 unsafe fn same_text(g: &CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
     unsafe {
-        let calls_s = calls(&*g.spec);
+        let calls_s = &*(*g.spec).calls;
         let offs = opt_slice(g.off, calls_s.len());
         let a = ptr::read_unaligned(ext.add(offs[j as usize] as usize).cast::<SiftTextSlot>());
         for (i, call) in calls_s[..j as usize].iter().enumerate() {
@@ -279,7 +279,7 @@ unsafe fn same_text(g: &CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
 }
 unsafe fn record_text(g: &CSiftAggGroup, states: *const u8, mut base: *const c_char, i: i32) -> *const c_char {
     unsafe {
-        let calls_s = calls(&*g.spec);
+        let calls_s = &*(*g.spec).calls;
         let offs = opt_slice(g.off, calls_s.len());
         for (j, call) in calls_s[..i as usize].iter().enumerate() {
             let t = ptr::read_unaligned(states.add(offs[j] as usize).cast::<SiftTextSlot>());
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn sift_rs_group_own_flush(
             let owner_r = &*owner;
             let (spec, stride) = (&*owner_r.spec, owner_r.stride);
             let agen = owner_r.r#gen;
-            let calls_s = calls(spec);
+            let calls_s = &*spec.calls;
             let offs = opt_slice(owner_r.off, calls_s.len());
             let mut out_hb = core::mem::MaybeUninit::<CSiftHugeBytes>::uninit();
             let out_ptr = out_hb.as_mut_ptr();
@@ -394,7 +394,7 @@ pub unsafe extern "C" fn sift_rs_group_own_merge(
             let owner = (*set).owner;
             let owner_r = &*owner;
             let (stride, agen) = (owner_r.stride, owner_r.r#gen);
-            let calls_s = calls(&*owner_r.spec);
+            let calls_s = &*(*owner_r.spec).calls;
             let offs = opt_slice(owner_r.off, calls_s.len());
             let nulls = u64::from_ne_bytes(opt_slice(rec.add(16), 8).try_into().unwrap_or([0; 8]));
             let merge = &mut *m;
@@ -460,7 +460,7 @@ pub(crate) unsafe fn recycle_sets(g: *mut CSiftAggGroup) -> Result<(), sift_host
                 msg: "a state was recycled before its grouping sets were summed".into(),
             }));
         }
-        let naggs = (*g_r.spec).naggs;
+        let naggs = (*g_r.spec).calls.count();
         for set in opt_slice_mut(g_r.set, g_r.nsets.max(0) as usize) {
             crate::group::compact_emit::group_compact_free(ptr::from_mut(set).cast());
             if set.nk == 0 {

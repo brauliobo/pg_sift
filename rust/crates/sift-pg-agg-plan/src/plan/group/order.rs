@@ -272,7 +272,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
                 has_index,
                 has_ext: !sp.ext.is_null(),
                 has_text_index: sp.text_indexoid != 0,
-                nsets: sp.nsets,
+                nsets: sp.sets.count(),
                 first_pos: first.pos,
                 nkeys: sp.keys.count(),
                 has_first_expr: !first_expr.is_null(),

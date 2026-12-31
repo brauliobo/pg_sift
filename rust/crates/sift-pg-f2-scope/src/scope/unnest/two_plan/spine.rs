@@ -392,8 +392,8 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
         let spec = &*plan.outer;
         let base = plan.base_spec();
         if spec.keys.count() == 0
-            || spec.nsets != 0
-            || spec.naggs > STREAM_OUTER_AGGS as c_int
+            || spec.sets.count() != 0
+            || spec.calls.count() > STREAM_OUTER_AGGS as c_int
             || spec.nfilters != 0
             || !sift_rs_two_fold_empty(fold.cast())
         {
@@ -516,7 +516,7 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
                 return Ok(());
             }
         }
-        for (j, a) in sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize).iter().enumerate() {
+        for (j, a) in spec.calls.iter().enumerate() {
             let bit = 1u32 << j;
             if a.kind == sift_abi::agg::SAGG_COUNT_STAR {
                 out.counts |= bit;
@@ -553,8 +553,8 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
                 return Ok(());
             }
         }
-        for j in 0..(base.naggs as usize) {
-            if (*base.agg.add(j)).kind == sift_abi::agg::SAGG_AVG {
+        for j in 0..base.calls.len() {
+            if base.calls[j].kind == sift_abi::agg::SAGG_AVG {
                 out.averages |= 1u32 << j;
             }
         }

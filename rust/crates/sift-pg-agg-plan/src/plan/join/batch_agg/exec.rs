@@ -255,7 +255,7 @@ fn bagg_run(st: &mut BaggState) -> Result<(), SiftError> {
                 st.keyvec[k] = eval_batch_col(st, false, k)?;
             }
             for j in 0..st.naggs {
-                let kind = crate::guard::opt_slice(st.spec.agg, st.naggs)[j].kind;
+                let kind = st.spec.calls[j].kind;
                 st.argvec[j] = if kind == SAGG_COUNT_STAR { ptr::null_mut() } else { eval_batch_col(st, true, j)? };
                 st.argvec[st.naggs + j] = ptr::null_mut();
             }
@@ -354,11 +354,8 @@ pub fn bagg_cscan_exec(
             st.naggs = naggs;
             pipe_batch_init(&mut st.in_batch, qcx.cast(), rdesc)?;
             batch_puller_init(&mut st.puller, a.cast(), child, qcx.cast())?;
-            st.spec.naggs = naggs as c_int;
             st.spec.groups_est = groups_est;
             let executor = unsafe { sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()) };
-            st.spec.agg =
-                join_host::context_zero(ptr::null_mut(), (naggs.max(1) * size_of::<CSiftAggCall>()) as u64)?.cast();
             for (k, item) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(keys_in.cast()) }
                 .take(nkeys)
                 .enumerate()
@@ -397,17 +394,20 @@ pub fn bagg_cscan_exec(
                 let (scale, attno) =
                     setup_col(st, true, j, qcx.cast(), kind, atyp, dres, arg.cast(), filt.cast(), is_gen)?;
                 unsafe {
-                    crate::guard::opt_slice_mut(st.spec.agg, naggs)[j] = CSiftAggCall {
-                        kind,
-                        arg: CSiftAggCol {
-                            attno: i32::from(attno),
-                            typid: atyp,
-                            scale: i32::from(scale),
+                    st.spec.calls.push(
+                        executor,
+                        CSiftAggCall {
+                            kind,
+                            arg: CSiftAggCol {
+                                attno: i32::from(attno),
+                                typid: atyp,
+                                scale: i32::from(scale),
+                                ..FromZeros::new_zeroed()
+                            },
+                            restype: rtyp,
                             ..FromZeros::new_zeroed()
                         },
-                        restype: rtyp,
-                        ..FromZeros::new_zeroed()
-                    };
+                    )?;
                 }
                 if is_gen {
                     st.spec.genref = p_u64(list_append(u64_p(st.spec.genref), u64_p(list_nth(item.cast(), 4)?))?);

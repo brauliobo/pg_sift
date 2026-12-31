@@ -60,7 +60,7 @@ pub unsafe fn sift_par_word_shape(
         let eligible = !sp.is_table
             && sp.nparts == 0
             && !sp.rows
-            && sp.nsets == 0
+            && sp.sets.count() == 0
             && sp.nbins == 0
             && sp.nderive == 0
             && sp.nfilters == 0
@@ -73,7 +73,7 @@ pub unsafe fn sift_par_word_shape(
         if !eligible {
             return false;
         }
-        let (naggs, nkeys) = (sp.naggs, sp.keys.count());
+        let (naggs, nkeys) = (sp.calls.count(), sp.keys.count());
         let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
         if !(1..=(SIFT_PAR_WORD_AGGS as i32)).contains(&naggs) || nkeys > max_keys {
             return false;
@@ -95,7 +95,7 @@ pub unsafe fn sift_par_word_shape(
         sh.gs.strs = strs;
         let max_sum = sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
         let mut nsum = 0i32;
-        for (j, a) in sift_pg_base::guard::opt_slice(sp.agg, naggs.max(0) as usize).iter().enumerate() {
+        for (j, a) in sp.calls[..naggs.max(0) as usize].iter().enumerate() {
             sh.n_slot[j] = -1;
             sh.v_slot[j] = -1;
             if a.fclause != 0 || a.nxcols != 0 {

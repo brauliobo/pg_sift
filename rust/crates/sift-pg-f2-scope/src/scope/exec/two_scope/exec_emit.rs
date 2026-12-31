@@ -158,6 +158,7 @@ fn vec_type_of(typid: Oid) -> u32 {
     }
 }
 
+
 #[inline]
 fn put_int_vec(v: &mut CSiftVec, val: i64) {
     unsafe {
@@ -387,7 +388,7 @@ unsafe fn emit_one_target(
             )
         } else {
             let mut r = Ok(());
-            for j in 0..(outer.naggs.max(0) as usize) {
+            for j in 0..outer.calls.len() {
                 if !tp.aplan[j].is_dist_ent {
                     continue;
                 }
@@ -400,7 +401,7 @@ unsafe fn emit_one_target(
                 for w in 0..nwords {
                     dbs.mask[w] = if w + 1 < nwords || (bn & 63) == 0 { !0u64 } else { (1u64 << (bn & 63)) - 1 };
                 }
-                let arg_typid = (*outer.agg.add(j)).arg.typid;
+                let arg_typid = outer.calls[j].arg.typid;
                 dv.r#type = if agg_class_of_oid(arg_typid) == SAGG_C_I32 { SVEC_I32 } else { SVEC_I64 };
                 argvec[j] = dv as *mut CSiftVec;
                 for i in 0..nkeys {
@@ -450,12 +451,12 @@ pub unsafe fn two_scope_emit_groups(
         tp.stage.rewind()?;
         let (outer, ext) = (&*tp.outer_spec, &*tp.ext);
         let nkeys = outer.keys.len();
-        let naggs = outer.naggs.max(0) as usize;
+        let naggs = outer.calls.len();
         let mut acc_plans = Vec::with_capacity(naggs);
         for j in 0..naggs {
             acc_plans.push(TwoScopeAccPlanC {
                 agg_src: ext.base.agg[j].src,
-                agg_kind: (*outer.agg.add(j)).kind,
+                agg_kind: outer.calls[j].kind,
                 bin_mask: tp.aplan[j].bin_mask,
                 enum_idx: tp.aplan[j].enum_idx,
             });

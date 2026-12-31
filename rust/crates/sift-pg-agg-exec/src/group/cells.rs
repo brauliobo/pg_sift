@@ -95,7 +95,7 @@ pub(super) unsafe fn dist_nan(
     // SAFETY: reads `spec->agg[agg]`, `v->nan`, and folds NaN rows through safe trampoline.
     unsafe {
         let g_ref = &*g;
-        let a = (*g_ref.spec).agg.add(agg as usize);
+        let a = (*g_ref.spec).calls.as_ptr().add(agg as usize);
         let vref = &*v;
         if vref.nan.is_null() || (take.is_null() && group_dist_tiers(g_ref) && call_fusable(&*a)) {
             return Ok(());
@@ -246,7 +246,7 @@ unsafe fn cells_merge_chunk(
         }
         let g_ref = &*g;
         let spec = &*g_ref.spec;
-        let naggs = spec.naggs as usize;
+        let naggs = spec.calls.len();
         let disjoint = g_ref.dist_count_pieces;
         let loc = ExtLoc::resolve(&*set);
         let sel = &g_ref.sel[..count_us];
@@ -285,7 +285,7 @@ unsafe fn cells_merge_chunk(
             };
         }
 
-        let aggs = opt_slice(spec.agg, naggs);
+        let aggs = &spec.calls[..naggs];
         let modes = opt_slice(agg_mode, naggs);
         let offs = opt_slice(g_ref.off, naggs);
         for (j, call) in aggs.iter().enumerate() {
@@ -675,7 +675,7 @@ pub unsafe fn sift_rs_cells_dist_update(
         let argvec = if !argvec_in.is_null() {
             argvec_in
         } else {
-            let spec_naggs = (*(*g).spec).naggs.max(1) as usize;
+            let spec_naggs = (&*(*g).spec).calls.len().max(1);
             let buf = alloc_pg_bytes(ptr::null_mut(), spec_naggs * size_of::<*mut CSiftVec>(), 8, true, err)
                 .cast::<*mut CSiftVec>();
             if buf.is_null() {

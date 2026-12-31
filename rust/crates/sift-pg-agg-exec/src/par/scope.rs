@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool
                     return Ok(false);
                 }
             }
-            for a in opt_slice(s.agg, s.naggs.max(0) as usize) {
+            for a in &*s.calls {
                 if !sift_rs_par_scope_mergeable(a.kind, crate::common::agg_class_of_oid(a.arg.typid), agg_exact_float())
                 {
                     return Ok(false);

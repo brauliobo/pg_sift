@@ -328,14 +328,14 @@ fn agg_item_reads_input(kind: u32, nxcols: c_int) -> bool {
 /// Whether NaN may stand in argument vector `v` for a value that `v` cannot hold.
 ///
 /// # Safety
-/// `spec.agg` points to `spec.naggs` calls.
+/// The pointers in `spec` are valid.
 pub unsafe fn vec_takes_nan(spec: &CSiftAggSpec, v: i32) -> bool {
     let Ok(at) = usize::try_from(v) else {
         return false;
     };
     let (calls, filters, of_general) = unsafe {
         let general = crate::generic::exports::sift_agg_vec_of_gen(core::ptr::from_ref(spec).cast(), v);
-        (spec.calls(), spec.filter_vec()..spec.vectors(), general)
+        (&*spec.calls, spec.filter_vec()..spec.vectors(), general)
     };
     if filters.contains(&at) {
         let filter = &spec.fcol[at - filters.start];

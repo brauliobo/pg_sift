@@ -63,7 +63,7 @@ pub(crate) unsafe fn sift_agg_map_dist_gran_ok(
             gran.cast(),
             cells,
             ncells,
-            (*mr.spec).naggs,
+            (*mr.spec).calls.count(),
             mr.pb.dist_mode,
             mr.pb.dist,
             mr.pb.dist_str,
@@ -223,14 +223,14 @@ unsafe fn cell_acc_impl(
             ar.n = if ((gr.dim_null_mask >> dim) & 1) != 0 { 0 } else { n as i64 };
         } else if whole {
             let pm = pag_measure(grp, meas);
-            let a = spec.agg.add(j).cast::<u8>();
+            let a = spec.calls.as_ptr().add(j).cast::<u8>();
             if !crate::preagg::cells::sift_agg_preagg_try_meas_acc(a.cast(), pm, out) {
                 crate::common::or_err(err, sift_pg_map_float_overflow(), ());
                 return;
             }
         }
         if mr.scope_mult > 1 && meas != MAP_ROWS_COUNT {
-            let call = spec.agg.add(j).cast::<u8>();
+            let call = spec.calls.as_ptr().add(j).cast::<u8>();
             let _ = sift_agg_scope_scale_acc(call.cast(), out, mr.scope_mult);
         }
         let _ = cd;
@@ -273,7 +273,7 @@ unsafe fn push_bins_impl(
     unsafe {
         let bins = &*pag_measure(grp, c_int::from((*cd).nmeasures)).cast::<[u32; 5]>();
         let (mut left, mut whole) = ((*grp).row_count, true);
-        let naggs = (*(*m).spec).naggs.max(0) as usize;
+        let naggs = (&*(*m).spec).calls.len();
         let acc = (*m).acc;
         for b in 0..=SIFT_PAG_NBINS {
             let cnt = if b < SIFT_PAG_NBINS { u64::from(bins[b]) } else { left };
@@ -316,7 +316,7 @@ unsafe fn fold_cell_count_only(
         return n;
     }
     unsafe {
-        let naggs = (*(*m).spec).naggs.max(0) as usize;
+        let naggs = (&*(*m).spec).calls.len();
         let acc = (*m).acc;
         crate::map_helpers::map_cell_dims_rs(m, grp, n, err);
         if err_failed(err) {
@@ -390,8 +390,8 @@ pub(crate) unsafe fn fold_cell_one_impl(
         let gr = &*grp;
         let map = &*m;
         let spec = &*map.spec;
-        let naggs = spec.naggs.max(0) as usize;
-        let aggs = opt_slice(spec.agg, naggs);
+        let naggs = spec.calls.len();
+        let aggs = &spec.calls[..naggs];
         let use_mc = map.use_month_cells;
         let mrows = opt_slice(map.match_rows, if use_mc { cmatch as usize } else { 0 });
         let pb_bcol = map.pb.bcol;

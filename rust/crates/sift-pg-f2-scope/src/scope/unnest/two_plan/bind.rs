@@ -428,8 +428,8 @@ unsafe fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> 
             arm.key[k] = j as c_int;
             arm.key_mask |= 1u32 << j;
         }
-        let bspec_aggs = opt_slice(bspec.agg, bspec.naggs.max(0) as usize);
-        for (aa, ba) in opt_slice(spec.agg, spec.naggs as usize).iter().zip(bspec_aggs) {
+        let bspec_aggs = &*bspec.calls;
+        for (aa, ba) in spec.calls.iter().zip(bspec_aggs) {
             if aa.kind != ba.kind
                 || aa.restype != ba.restype
                 || aa.fclause != ba.fclause
@@ -519,7 +519,7 @@ pub(crate) unsafe fn two_stream_bind_inner(
             }
         }
         let base = &*(&*plan.arms[bi].state).spec;
-        for (a, ag) in opt_slice(base.agg, base.naggs.max(0) as usize).iter().enumerate() {
+        for (a, ag) in base.calls.iter().enumerate() {
             let fc = ag.fclause;
             if fc > 0 {
                 let fl = sift_r3_pg_list_nth(base.filter.cast(), fc - 1);

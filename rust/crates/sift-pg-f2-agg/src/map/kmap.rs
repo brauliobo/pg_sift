@@ -80,7 +80,7 @@ pub(crate) unsafe fn sift_agg_map_ldim_distinct_ok(m: *const CMapPreagg) -> bool
             return false;
         }
         let mut common_mask = !0u32;
-        let set_masks = opt_slice(spec.set_mask, spec.nsets.max(0) as usize);
+        let set_masks = &*spec.sets;
         for &sm in set_masks {
             common_mask &= sm;
         }
@@ -88,7 +88,7 @@ pub(crate) unsafe fn sift_agg_map_ldim_distinct_ok(m: *const CMapPreagg) -> bool
         let mut np = 0usize;
         let keys = &*spec.keys;
         for (i, k) in keys.iter().enumerate() {
-            if spec.nsets > 0 && ((common_mask >> i) & 1) == 0 {
+            if spec.sets.count() > 0 && ((common_mask >> i) & 1) == 0 {
                 continue;
             }
             if k.derive != 0 || k.src != SAGG_SRC_DIM || k.dim != dc.ldim {
@@ -322,13 +322,13 @@ fn collect_kmap_keys(mr: &CMapPreagg, kidx: &mut [usize; SIFT_AGG_MAX_KEYS]) -> 
     unsafe {
         let spec = &*mr.spec;
         let mut common_mask = !0u32;
-        for &sm in opt_slice(spec.set_mask, spec.nsets.max(0) as usize) {
+        for &sm in &*spec.sets {
             common_mask &= sm;
         }
         let mut nk = 0usize;
         let keys = &*spec.keys;
         for (i, k) in keys.iter().enumerate() {
-            if spec.nsets > 0 && ((common_mask >> i) & 1) == 0 {
+            if spec.sets.count() > 0 && ((common_mask >> i) & 1) == 0 {
                 continue;
             }
             if kmap_col_depends(mr, k) {

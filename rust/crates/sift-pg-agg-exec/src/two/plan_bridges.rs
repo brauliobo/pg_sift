@@ -33,15 +33,8 @@ pub fn sift_rs_two_gen_fits_generic(
         .collect();
     two_gen_fits_generic_keys(keyed_sets, naggs, ngenref, cells, groups, avail, &metas)
 }
-pub unsafe fn sift_rs_two_common_key_mask(spec: *const CSiftAggSpec) -> u32 {
-    if spec.is_null() {
-        return 0;
-    }
-    let (nkeys, masks) = unsafe {
-        let sp = &*spec;
-        (sp.keys.count(), opt_slice(sp.set_mask, sp.nsets.max(0) as usize))
-    };
-    two_common_key_mask(nkeys, masks)
+pub fn sift_rs_two_common_key_mask(spec: &CSiftAggSpec) -> u32 {
+    two_common_key_mask(spec.keys.count(), &spec.sets)
 }
 pub unsafe fn sift_rs_two_memo_find(memo: *const CTwoSummaryMemo, sum_oid: u32) -> c_int {
     if memo.is_null() || sum_oid == 0 {
@@ -281,7 +274,7 @@ pub unsafe fn sift_rs_two_inner_header_ok(
         sp.nbins,
         sp.nfuncs,
         sp.nderive,
-        sp.nsets,
+        sp.sets.count(),
         !sp.text_queries.is_null(),
         !sp.jsonqual.is_null(),
         !sp.vqual.is_null(),
@@ -324,13 +317,13 @@ pub unsafe fn sift_rs_two_plan_header_ok(
     let (o, i) = unsafe { (&*outer, &*inner) };
     two_plan_header_ok(
         allow_ext,
-        o.naggs,
+        o.calls.count(),
         o.keys.count(),
         i.keys.count(),
         o.nfilters,
         o.nbins,
         o.nfuncs,
-        o.nsets,
+        o.sets.count(),
         o.nderive,
         o.constant_groups,
         o.lock_k as i32,

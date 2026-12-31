@@ -171,7 +171,7 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<b
         }
         let (mut attno, mut vartype, mut ok) = (0i32, 0u32, true);
         for clause in crate::plan::unnest::host::list_ptrs(spec.vqual.cast()).take(vlen.max(0) as usize) {
-            if spec.naggs == 0 && vqual_absent_leaf_inner(clause.cast())? >= 0 {
+            if spec.calls.count() == 0 && vqual_absent_leaf_inner(clause.cast())? >= 0 {
                 continue;
             }
             if !spec.is_table && vqual_param_array_ok(clause.cast())? {
@@ -257,8 +257,8 @@ unsafe fn spec_ok(
         if !spec.vqual.is_null() && !cells_vqual_ok_inner(&*spec_ptr, sift_agg_cells_range_dim(x))? {
             return Ok(false);
         }
-        for j in 0..spec.naggs as usize {
-            if !sift_agg_cells_agg_ok(spec_ptr, spec.agg.add(j), allow_month) {
+        for j in 0..spec.calls.len() {
+            if !sift_agg_cells_agg_ok(spec_ptr, spec.calls.as_ptr().add(j), allow_month) {
                 return Ok(false);
             }
         }

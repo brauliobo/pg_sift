@@ -70,21 +70,19 @@ fn key_has_bin(spec: &CSiftAggSpec, key_idx: c_int) -> bool {
     spec.bin[..nb].iter().any(|b| b.key == key_idx)
 }
 fn spec_reads_score(spec: &CSiftAggSpec) -> bool {
-    unsafe {
-        if !spec.keys.is_empty() {
-            let keys = &*spec.keys;
-            if keys.iter().any(|k| k.attno == SIFT_AGG_SCORE_ATTNO) {
-                return true;
-            }
+    if !spec.keys.is_empty() {
+        let keys = &*spec.keys;
+        if keys.iter().any(|k| k.attno == SIFT_AGG_SCORE_ATTNO) {
+            return true;
         }
-        if spec.naggs > 0 && !spec.agg.is_null() {
-            let aggs = crate::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize);
-            if aggs.iter().any(|a| kind_reads_column(a.kind) && a.arg.attno == SIFT_AGG_SCORE_ATTNO) {
-                return true;
-            }
-        }
-        false
     }
+    if !spec.calls.is_empty() {
+        let aggs = &*spec.calls;
+        if aggs.iter().any(|a| kind_reads_column(a.kind) && a.arg.attno == SIFT_AGG_SCORE_ATTNO) {
+            return true;
+        }
+    }
+    false
 }
 pub unsafe extern "C" fn sift_agg_linear_fits(lin: *const CSiftAggLinear, lo: i64, hi: i64) -> bool {
     let Some(l) = (unsafe { lin.as_ref() }) else {
@@ -118,10 +116,10 @@ pub unsafe extern "C" fn sift_agg_has_numeric_paths(spec: *const CSiftAggSpec) -
         if !sp.exact_numeric_paths.is_null() {
             return true;
         }
-        if sp.naggs <= 0 || sp.agg.is_null() {
+        if sp.calls.is_empty() {
             return false;
         }
-        let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        let aggs = &*sp.calls;
         aggs.iter().any(|a| a.arg.typid == NUMERICOID && a.arg.jleaf > 0)
     }
 }
@@ -131,18 +129,9 @@ pub unsafe extern "C" fn sift_agg_path_avg_needs_check(a: *const CSiftAggCall) -
     };
     call.arg.jleaf > 0 && call.arg.typid == FLOAT8OID && agg_kind_base(call.kind) == SAGG_AVG
 }
-pub unsafe fn sift_agg_spec_path_avgs(spec: *const CSiftAggSpec) -> c_int {
-    unsafe {
-        let Some(sp) = spec.as_ref() else {
-            return 0;
-        };
-        if sp.naggs <= 0 || sp.agg.is_null() {
-            return 0;
-        }
-        let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
-        aggs.iter().filter(|a| a.arg.jleaf > 0 && a.arg.typid == FLOAT8OID && agg_kind_base(a.kind) == SAGG_AVG).count()
-            as i32
-    }
+pub fn sift_agg_spec_path_avgs(spec: &CSiftAggSpec) -> c_int {
+    let path_avg = |a: &&CSiftAggCall| a.arg.jleaf > 0 && a.arg.typid == FLOAT8OID && agg_kind_base(a.kind) == SAGG_AVG;
+    spec.calls.iter().filter(path_avg).count() as i32
 }
 unsafe fn agg_cubeable(spec: *const CSiftAggSpec, a: &CSiftAggCall, sketches: bool, paths: bool) -> bool {
     unsafe {
@@ -196,8 +185,8 @@ pub unsafe fn agg_preagg_star_ok_inner(spec: *const CSiftAggSpec) -> bool {
         {
             return false;
         }
-        if sp.naggs > 0 && !sp.agg.is_null() {
-            let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        if !sp.calls.is_empty() {
+            let aggs = &*sp.calls;
             for a in aggs {
                 if a.kind == SAGG_COUNT_DISTINCT && !agg_cubeable(spec, a, false, false) {
                     return false;
@@ -278,7 +267,7 @@ unsafe fn spec_cube_aggs(
 ) -> bool {
     unsafe {
         let sp = &*spec;
-        if ((sp.nsets != 0 || sp.nfuncs != 0) && !sets)
+        if ((sp.sets.count() != 0 || sp.nfuncs != 0) && !sets)
             || (!sp.ext.is_null() && (!sets || !agg_preagg_star_ok_inner(spec)))
             || (!sp.text_queries.is_null() && (!allow_text_covered || spec_reads_score(sp)))
             || !sp.jsonqual.is_null()
@@ -289,8 +278,8 @@ unsafe fn spec_cube_aggs(
         {
             return false;
         }
-        if sp.naggs > 0 && !sp.agg.is_null() {
-            let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
+        if !sp.calls.is_empty() {
+            let aggs = &*sp.calls;
             for a in aggs {
                 if !agg_cubeable(spec, a, sketches, paths) {
                     return false;
@@ -305,7 +294,7 @@ pub unsafe fn sift_agg_spec_cube_aggs(spec: *const CSiftAggSpec, sketches: bool)
         let Some(sp) = spec.as_ref() else {
             return false;
         };
-        sp.naggs != 0 && spec_cube_aggs(spec, sketches, false, false, false)
+        sp.calls.count() != 0 && spec_cube_aggs(spec, sketches, false, false, false)
     }
 }
 pub unsafe fn agg_spec_cubeable_inner(spec: *const CSiftAggSpec, sketches: bool, paths: bool, sets: bool) -> bool {
@@ -313,7 +302,7 @@ pub unsafe fn agg_spec_cubeable_inner(spec: *const CSiftAggSpec, sketches: bool,
         let Some(sp) = spec.as_ref() else {
             return false;
         };
-        if sp.naggs == 0 && (!sets || sp.keys.count() == 0) {
+        if sp.calls.count() == 0 && (!sets || sp.keys.count() == 0) {
             return false;
         }
         for i in 0..sp.keys.count() {

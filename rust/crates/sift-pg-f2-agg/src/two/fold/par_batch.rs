@@ -28,7 +28,6 @@ use sift_f2_agg::two_preagg::par_reduce::{can_worker_reduce_keys, two_preagg_gra
 use sift_f2_agg::two_preagg::worker_pool::TwoParWorkerState;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::fold_error;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
@@ -36,10 +35,10 @@ fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
         let spec = &*ctx.outer_spec;
         if ctx.range_dim >= 0
             || !ctx.sp.hash.is_null()
-            || spec.nsets > 1
+            || spec.sets.count() > 1
             || ctx.sp.lookup_expand != 0
             || spec.keys.count() >= 32
-            || (spec.naggs as usize) > TWO_MAX_AGGS
+            || spec.calls.len() > TWO_MAX_AGGS
         {
             return false;
         }
@@ -57,7 +56,7 @@ fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
         if !can_worker_reduce_keys(&ktypes[..nk], &colls[..nk], TWO_PG_DEFAULT_COLL, TWO_PG_C_COLL) {
             return false;
         }
-        for agg in opt_slice(spec.agg, spec.naggs.max(0) as usize) {
+        for agg in &*spec.calls {
             let (mut is_gen, mut ext, mut ovf, mut op) = (false, false, false, 0u8);
             let mut nan = 0u8;
             sift_f2pg_two_agg_par_meta(agg, &mut is_gen, &mut ext, &mut ovf, &mut op, &mut nan);
@@ -78,10 +77,10 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
             let exact_float = sift_f2pg_two_exact_float();
             let mut threads = (crate::host().sift_par_pool_threads)();
             let outer = &*cr.outer_spec;
-            let naggs = outer.naggs.clamp(0, TWO_MAX_AGGS as c_int) as usize;
+            let naggs = outer.calls.count().clamp(0, TWO_MAX_AGGS as c_int) as usize;
             let mut agg_op = [0u8; TWO_MAX_AGGS];
             let mut agg_nan = [0u8; TWO_MAX_AGGS];
-            for (j, agg) in opt_slice(outer.agg, naggs).iter().enumerate() {
+            for (j, agg) in outer.calls[..naggs].iter().enumerate() {
                 let (mut is_gen, mut ext, mut ovf) = (false, false, false);
                 sift_f2pg_two_agg_par_meta(agg, &mut is_gen, &mut ext, &mut ovf, &mut agg_op[j], &mut agg_nan[j]);
                 if exact_float && ovf {
@@ -484,7 +483,7 @@ pub(crate) unsafe fn two_preagg_batch_add(
         let nmonth = u64::from(gran.ncells) * u64::from(f.month_stride);
         two_preagg_shared_attach_dims(ctx, &mut f, cd, read_rel.cast(), read_gen, read_slot);
         let nkeys = u64::from(gran.ncells) * (f.nkeys as u64);
-        let nacc = u64::from(gran.ncells) * ((&*ctx.outer_spec).naggs as u64);
+        let nacc = u64::from(gran.ncells) * ((&*ctx.outer_spec).calls.count() as u64);
         let nsets = if !f.dist_bytes.is_null() { u64::from(gran.ncells) * (f.nsets as u64) } else { 0 };
         let bytes = two_preagg_gran_bytes(
             span,

@@ -53,7 +53,7 @@ pub(crate) unsafe fn native_group_mem_check(g: *mut CSiftAggGroup, exact: bool) 
 pub unsafe fn group_spill_own(g: *mut c_void) {
     unsafe {
         let g = &mut *g.cast::<CSiftAggGroup>();
-        let values = !g.gkeys.is_null() || !g.r#gen.is_null() || calls(&*g.spec).iter().any(is_text_slot);
+        let values = !g.gkeys.is_null() || !g.r#gen.is_null() || (*g.spec).calls.iter().any(is_text_slot);
         if !values || (!g.r#gen.is_null() && !states_spill_impl(g)) {
             return;
         }
@@ -140,7 +140,7 @@ pub(crate) unsafe fn release_set_text(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g_r = &mut *g;
-        let calls = calls(&*g_r.spec);
+        let calls = &*(*g_r.spec).calls;
         let offsets = opt_slice(g_r.off, calls.len());
         let slots = (*ht).slots;
         let tx = (&raw mut g_r.tx).cast();
@@ -422,7 +422,7 @@ pub unsafe fn sift_rs_group_wide_row_bytes(
             }
         }
         if g.own_recs {
-            for (j, call) in calls(&*g.spec).iter().enumerate() {
+            for (j, call) in (*g.spec).calls.iter().enumerate() {
                 if is_text_slot(call) || is_gen_call(call) {
                     bytes += vec_row_bytes((*argvec.add(j)).cast(), r)?;
                 }

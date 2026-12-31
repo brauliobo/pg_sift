@@ -110,14 +110,14 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(g: *mut crate::group::abi::CSiftAggGrou
             let g = &mut *g;
             let sp = &*g.spec;
             let tmp = AllocSetContextCreateInternal(g.cx, c"sift agg text winners".as_ptr(), 0, 1024, 8192);
-            let nkeep = (g.nsets * sp.naggs).max(1) as usize;
+            let nkeep = (g.nsets * sp.calls.count()).max(1) as usize;
             let keep = crate::abi::pg_sys::MemoryContextAllocZero(tmp, nkeep * core::mem::size_of::<*mut u8>())
                 .cast::<*mut u8>();
             for (s, set) in sift_pg_base::guard::opt_slice(g.set, g.nsets.max(0) as usize).iter().enumerate() {
                 if set.nk != 0 {
                     continue;
                 }
-                for (j, ag) in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize).iter().enumerate() {
+                for (j, ag) in sp.calls.iter().enumerate() {
                     let is_mm = matches!(ag.kind, SAGG_MIN | SAGG_MAX | SAGG_MIN_DISTINCT | SAGG_MAX_DISTINCT);
                     let is_txt = matches!(ag.arg.typid, TEXTOID | VARCHAROID | BPCHAROID);
                     if !is_mm || !is_txt {
@@ -133,7 +133,7 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(g: *mut crate::group::abi::CSiftAggGrou
                             dst,
                             len,
                         );
-                        *keep.add(s * (sp.naggs as usize) + j) = dst;
+                        *keep.add(s * sp.calls.len() + j) = dst;
                     }
                 }
             }
@@ -142,8 +142,8 @@ pub(crate) unsafe fn sift_r3_sp_tx_reset(g: *mut crate::group::abi::CSiftAggGrou
                 if set.nk != 0 {
                     continue;
                 }
-                for j in 0..(sp.naggs as usize) {
-                    let p = *keep.add(s * (sp.naggs as usize) + j);
+                for j in 0..sp.calls.len() {
+                    let p = *keep.add(s * sp.calls.len() + j);
                     if !p.is_null() {
                         let acc = &mut *set.plain.add(j);
                         let len = acc.v1 as u32;

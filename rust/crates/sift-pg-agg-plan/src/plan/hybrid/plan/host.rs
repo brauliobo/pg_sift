@@ -519,7 +519,7 @@ impl HybPlanHost for S1HybPlanHost {
             score_outside: sc_out,
             or_cols_ok: or_ok,
             nkeys: sp.keys.count(),
-            nsets: sp.nsets,
+            nsets: sp.sets.count(),
         })
     }
     fn agg_cost_inputs(

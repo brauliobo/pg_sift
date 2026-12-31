@@ -113,31 +113,26 @@ pub fn add_scan_var(p: *mut CAggPlan, e: *mut sift_abi::PgNode) -> Result<(), Si
     Ok(())
 }
 
-fn spec_room(p: *mut CAggPlan, func: bool) -> Result<(), SiftError> {
-    // SAFETY: `p` is valid.
-    let ap = unsafe { &mut *p };
-    let (cap, n) = if func { (&mut ap.cap_funcs, ap.spec.nfuncs) } else { (&mut ap.cap_aggs, ap.spec.naggs) };
-    if n < *cap {
-        return Ok(());
-    }
-    *cap = (*cap * 2).max(8);
-    if func {
-        let bytes = (*cap as usize) * core::mem::size_of::<CSiftAggFunc>();
+fn push_func(ap: &mut CAggPlan, func: CSiftAggFunc) -> Result<(), SiftError> {
+    let at = ap.spec.nfuncs;
+    if at >= ap.cap_funcs {
+        ap.cap_funcs = (ap.cap_funcs * 2).max(8);
+        let bytes = (ap.cap_funcs as usize) * core::mem::size_of::<CSiftAggFunc>();
         ap.spec.func = if ap.spec.func.is_null() {
             palloc(bytes)?.cast()
         } else {
             (crate::plan::host::pg::resize(ap.spec.func.cast(), bytes as u64)?).cast()
         };
-    } else {
-        let bytes = (*cap as usize) * core::mem::size_of::<CSiftAggCall>();
-        ap.spec.agg = (if ap.spec.agg.is_null() {
-            palloc(bytes)?
-        } else {
-            crate::plan::host::pg::resize(ap.spec.agg.cast(), bytes as u64)?
-        })
-        .cast();
     }
+    // SAFETY: `spec.func` has room for `cap_funcs` items.
+    unsafe { ap.spec.func.cast::<CSiftAggFunc>().add(at as usize).write(func) };
+    ap.spec.nfuncs += 1;
     Ok(())
+}
+
+fn push_call(ap: &mut CAggPlan, call: CSiftAggCall) -> Result<(), SiftError> {
+    // SAFETY: the calls of a plan are made here alone, in the context of the planner, which outlives the plan.
+    unsafe { ap.spec.calls.push(sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()), call) }
 }
 
 fn compile_distinct_row(p: *mut CAggPlan, row: *mut sift_abi::PgNode, g: &mut CSiftAggCall) -> Result<bool, SiftError> {
@@ -366,13 +361,8 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
                 snap.restore(unsafe { &mut *p })?;
                 return Ok(false);
             }
-            spec_room(p, false)?;
-            // SAFETY: `spec.agg` has room.
-            unsafe {
-                let ap = &mut *p;
-                *ap.spec.agg.add(ap.spec.naggs as usize) = g;
-                ap.spec.naggs += 1;
-            }
+            // SAFETY: `p` is valid.
+            push_call(unsafe { &mut *p }, g)?;
             return Ok(true);
         }
     }
@@ -468,13 +458,8 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
             g.arg.scale = SIFT_AGG_SCALE_DATUM;
         }
     }
-    spec_room(p, false)?;
-    // SAFETY: `spec.agg` has room.
-    unsafe {
-        let ap = &mut *p;
-        *ap.spec.agg.add(ap.spec.naggs as usize) = g;
-        ap.spec.naggs += 1;
-    }
+    // SAFETY: `p` is valid.
+    push_call(unsafe { &mut *p }, g)?;
     Ok(true)
 }
 
@@ -521,14 +506,12 @@ fn compile_agg_gen(p: *mut CAggPlan, a: *mut sift_abi::PgNode) -> Result<bool, S
             None => return Ok(false),
         }
     }
-    spec_room(p, false)?;
-    // SAFETY: `p` is valid and `spec.agg` has room.
+    // SAFETY: `p` is valid.
     unsafe {
         let ap = &mut *p;
         ap.spec.genref = leaf::p_lappend(ap.spec.genref.cast(), ref_p.cast())?.cast();
         ap.spec.gen_written = leaf::p_lappend(ap.spec.gen_written.cast(), a)?.cast();
-        *ap.spec.agg.add(ap.spec.naggs as usize) = g;
-        ap.spec.naggs += 1;
+        push_call(ap, g)?;
     }
     Ok(true)
 }
@@ -560,21 +543,14 @@ fn compile_grouping(p: *mut CAggPlan, gf: *mut sift_abi::PgNode) -> Result<bool,
         }
         f.key[i] = k;
     }
-    spec_room(p, true)?;
-    spec_room(p, false)?;
-    // SAFETY: `spec.func` and `spec.agg` have room.
-    unsafe {
-        let ap = &mut *p;
-        let fi = ap.spec.nfuncs;
-        *ap.spec.func.cast::<CSiftAggFunc>().add(fi as usize) = f;
-        ap.spec.nfuncs += 1;
-        let mut call: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
-        call.kind = SAGG_GROUPING;
-        call.arg.attno = fi;
-        call.restype = INT4OID;
-        *ap.spec.agg.add(ap.spec.naggs as usize) = call;
-        ap.spec.naggs += 1;
-    }
+    // SAFETY: `p` is valid.
+    let ap = unsafe { &mut *p };
+    let mut call: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
+    call.kind = SAGG_GROUPING;
+    call.arg.attno = ap.spec.nfuncs;
+    call.restype = INT4OID;
+    push_func(ap, f)?;
+    push_call(ap, call)?;
     Ok(true)
 }
 

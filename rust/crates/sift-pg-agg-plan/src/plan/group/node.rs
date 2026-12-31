@@ -39,14 +39,8 @@ pub unsafe extern "C" fn sift_ca_shape_merge(
             let g = (&*sh).ctx as *mut CSiftAggGroup;
             let group = &*g;
             let spec = &*group.spec;
-            let naggs = spec.naggs.max(0) as usize;
-            for j in 0..naggs {
-                group_merge_acc_run(
-                    g,
-                    spec.agg.add(j).cast_const(),
-                    dst_ext.cast::<Acc>().add(j),
-                    src_ext.cast::<Acc>().add(j),
-                )?;
+            for (j, call) in spec.calls.iter().enumerate() {
+                group_merge_acc_run(g, call, dst_ext.cast::<Acc>().add(j), src_ext.cast::<Acc>().add(j))?;
             }
             Ok(())
         });
@@ -231,9 +225,9 @@ pub fn host_new_group(a: &mut CGrpArgs) -> Result<(), SiftError> {
             g.dist_off = SIFT_HT_NO_EXT;
             crate::plan::node::direct::group_init_extras(ng.cast())?;
             let spec = &*spec;
-            let naggs = spec.naggs.max(1) as usize;
+            let naggs = spec.calls.len().max(1);
             g.off = pg_alloc_cx(ptr::null_mut(), naggs * size_of::<u32>(), 4, false)?.cast();
-            g.nsets = spec.nsets.max(1);
+            g.nsets = spec.sets.count().max(1);
             g.set =
                 pg_alloc_cx(ptr::null_mut(), (g.nsets as usize) * size_of::<CAggSet>(), align_of::<CAggSet>(), true)?
                     .cast();
@@ -307,7 +301,7 @@ pub fn host_new_tail(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
         let g_ptr = a.g;
         let spec = &*a.ptr_a.cast::<CSiftAggSpec>();
-        let calls = crate::guard::opt_slice(spec.agg, spec.naggs.max(0) as usize);
+        let calls = &*spec.calls;
         let has_gen = calls.iter().any(|call| matches!(call.kind, 16 | 17));
         if has_gen {
             crate::plan::node::direct::group_init_gen(g_ptr.cast(), a.ptr_a.cast())?;
@@ -327,7 +321,7 @@ pub fn host_gen_plain(a: &mut CGrpArgs) -> Result<(), SiftError> {
         let group = &*g_ptr;
         let generator = &*group.r#gen.cast::<CAggGen>();
         let spec = &*generator.spec;
-        let calls = crate::guard::opt_slice(generator.agg, spec.naggs as usize);
+        let calls = crate::guard::opt_slice(generator.agg, spec.calls.len());
         let ga = calls[a.i32_a as usize];
         let call = &*ga;
         if call.hll_vec {
@@ -348,7 +342,7 @@ pub fn host_gen_combine(a: &mut CGrpArgs) -> Result<(), SiftError> {
         let g_ptr = a.g;
         let group = &*g_ptr;
         let spec = &*group.spec;
-        let idx = a.ptr_a.cast::<CSiftAggCall>().offset_from(spec.agg) as i32;
+        let idx = a.ptr_a.cast::<CSiftAggCall>().offset_from(spec.calls.as_ptr()) as i32;
         crate::plan::node::direct::group_gen_combine(g_ptr.cast(), idx, a.ptr_b.cast(), a.ptr_c.cast())
     }
 }

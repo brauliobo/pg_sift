@@ -278,7 +278,7 @@ pub(super) unsafe fn sift_two_labels(t: *const CTwoPlan) -> Result<*mut sift_abi
         let mut al: *mut u8 = ptr::null_mut();
         let t = &*t;
         let nk = (&*t.spec).keys.len();
-        let na = (*t.spec).naggs as usize;
+        let na = (&*t.spec).calls.len();
         for te in list_iter_ptr::<u8>(t.scan_tlist.cast()).skip(nk).take(na) {
             let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);
             let lbl = agg_label(t, expr)?;

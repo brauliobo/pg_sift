@@ -476,10 +476,10 @@ fn pt_ext_dispatch(
                 1 => {
                     let sp = &*a.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>();
                     let mut dist = false;
-                    for i in 0..sp.naggs as usize {
-                        dist |= agg_kind_distinct((*sp.agg.add(i)).kind);
+                    for i in 0..sp.calls.len() {
+                        dist |= agg_kind_distinct(sp.calls[i].kind);
                     }
-                    out[0] = u64::from(dist && sp.nsets == 0 && sp.topk == 0 && sp.ext.is_null());
+                    out[0] = u64::from(dist && sp.sets.count() == 0 && sp.topk == 0 && sp.ext.is_null());
                 }
                 2 => {
                     let p5 = nodes::partition_key(a, (b) as usize as u64);

@@ -9,7 +9,6 @@ use crate::plan::node::{ca, snapshot};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_agg_abi::core_expr_str;
-use sift_pg_base::guard;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
@@ -483,7 +482,7 @@ pub unsafe extern "C" fn sift_agg_numeric_paths(spec_ptr: *const CSiftAggSpec) -
             let leaf = i_item;
             paths = pg_bms_add(paths, leaf)?.cast();
         }
-        for a in unsafe { guard::opt_slice(spec.agg, spec.naggs.max(0) as usize) } {
+        for a in &*spec.calls {
             if a.arg.typid == NUMERICOID && a.arg.jleaf > 0 {
                 paths = pg_bms_add(paths, i32::from(a.arg.jleaf - 1))?.cast();
             }

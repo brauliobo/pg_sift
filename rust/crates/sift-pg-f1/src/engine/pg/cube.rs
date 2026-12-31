@@ -143,11 +143,11 @@ unsafe fn cube_extract_body(
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let body_res = (|| -> Result<bool, SiftError> {
-            let na = spec.naggs.max(1) as usize;
+            let na = spec.calls.len().max(1);
             let aggs = (palloc_cur(na * size_of::<CubeAggFlatC>(), true)?).cast::<CubeAggFlatC>();
             let agg_text = (palloc_cur(na * size_of::<bool>(), true)?).cast::<bool>();
             let lins = palloc_cur(na * 64, true)?;
-            for (j, ac) in (opt_slice(spec.agg, spec.naggs.max(0) as usize)).iter().enumerate() {
+            for (j, ac) in (&*spec.calls).iter().enumerate() {
                 let l = if ac.kind == SAGG_COUNT_STAR { ptr::null() } else { sift_f1_att_leaf(lay, ac.arg.attno) };
                 let cls = sift_agg_class(ac.arg.typid) as u32;
                 let (lin_p, dst) = (lins.add(j * 64).cast::<c_void>(), &mut *aggs.add(j));
@@ -244,7 +244,7 @@ unsafe fn cube_extract_body(
                     return Ok(false);
                 }
             }
-            out.naggs = spec.naggs;
+            out.naggs = spec.calls.count();
             out.aggs = aggs;
             out.agg_text = agg_text;
             out.preds = preds;

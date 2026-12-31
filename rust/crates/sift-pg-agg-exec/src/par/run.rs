@@ -2,7 +2,7 @@ use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::par::SIFT_AGG_IXPR_VATT;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
 use crate::c::sift_host_limit_get;
-use crate::common::{agg_class_of_oid, opt_slice};
+use crate::common::agg_class_of_oid;
 use crate::consts::SVD_CASE_STR;
 use crate::consts::{
     FLOAT8OID, INT2OID, INT4OID, INT8OID, SAGG_AVG, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_TEXT, SAGG_COUNT,
@@ -278,7 +278,12 @@ pub unsafe fn par_fill_sum_pair(
 /* ---- 2. Group shape & fill (`threads_pg.c`) ---- */
 #[inline]
 fn par_spec_base_ok(spec: &CSiftAggSpec) -> bool {
-    !spec.rows && spec.nsets == 0 && spec.nbins == 0 && spec.nfcols == 0 && spec.nfilters == 0 && spec.lock_k == 0
+    !spec.rows
+        && spec.sets.count() == 0
+        && spec.nbins == 0
+        && spec.nfcols == 0
+        && spec.nfilters == 0
+        && spec.lock_k == 0
 }
 #[inline]
 unsafe fn add_plain_sum_src(sh: &mut CParShape, first: *const c_int, arg: &CSiftAggCol, slot_idx: usize) -> bool {
@@ -302,7 +307,7 @@ pub unsafe fn sift_rs_par_grp_shape_core(
 ) -> bool {
     unsafe {
         let (spec, sh) = (&*sp, &mut *sh);
-        if !par_spec_base_ok(spec) || spec.naggs < 1 || spec.keys.count() < 1 || !par_keys_of(sp, first, sh) {
+        if !par_spec_base_ok(spec) || spec.calls.count() < 1 || spec.keys.count() < 1 || !par_keys_of(sp, first, sh) {
             return false;
         }
         let (mut has_int, mut has_ovf) = (false, false);
@@ -314,7 +319,7 @@ pub unsafe fn sift_rs_par_grp_shape_core(
         sh.gs.nk = (if has_int { sh.nk + 1 } else { sh.nk }) as u8;
         sh.gs.str_nulls_last = true;
         let max_sums = sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
-        let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
+        let aggs = &*spec.calls;
         let exact_f = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);
         for a in aggs {
             let w = grp_agg_words(a.kind, a.arg.typid, a.fclause != 0, a.nxcols, a.arg.derive != 0, exact_f);
@@ -383,7 +388,7 @@ pub unsafe fn sift_rs_par_dist_shape(sp: *const CSiftAggSpec, first: *const c_in
             return false;
         }
         let max_sums = sift_host_limit_get(c"par_group_sums".as_ptr(), SIFT_PAR_GROUP_MAX_SUM as i64) as i32;
-        let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
+        let aggs = &*spec.calls;
         let mut nd = 0;
         for a in aggs {
             if a.fclause != 0 || a.nxcols != 0 {

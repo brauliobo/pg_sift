@@ -95,8 +95,8 @@ pub(crate) unsafe fn preagg_matches_inner(
             let dr = &*def;
             let offer = CSiftF2GranOffer { rel: base.cast(), schema: stv.schema, preds, npreds, ..Default::default() };
             let mut pb: CPartBind = sift_pg_base::zero::FromZeros::new_zeroed();
-            pb.agg = pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<CPaAggBind>(), true).cast();
-            pb.agg_cell_mode = pg_alloc_cur(sr.naggs.max(1) as usize, false);
+            pb.agg = pg_alloc_cur(sr.calls.len().max(1) * size_of::<CPaAggBind>(), true).cast();
+            pb.agg_cell_mode = pg_alloc_cur(sr.calls.len().max(1), false);
             pb.first = stv.att_first;
             pb.pred_dim = pg_alloc_cur((npreds.max(1) as usize) * size_of::<c_int>(), false).cast();
             pb.fcol_dim = pg_alloc_cur((sr.nfcols.max(1) as usize) * size_of::<c_int>(), false).cast();
@@ -224,9 +224,9 @@ pub(crate) unsafe fn preagg_bind_part_inner(
             pb.bound = true;
             pb.derived = !record.is_null();
             let allow_residual = record.is_null() || par.stored.granularity == SIFT_PREAGG_GRANULE;
-            pb.agg = pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<CPaAggBind>(), true).cast();
-            pb.agg_cell_mode = pg_alloc_cur(sr.naggs.max(1) as usize, false);
-            pb.dist_dict = pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<CSiftKeyDict>(), true).cast();
+            pb.agg = pg_alloc_cur(sr.calls.len().max(1) * size_of::<CPaAggBind>(), true).cast();
+            pb.agg_cell_mode = pg_alloc_cur(sr.calls.len().max(1), false);
+            pb.dist_dict = pg_alloc_cur(sr.calls.len().max(1) * size_of::<CSiftKeyDict>(), true).cast();
             pb.pred_dim = pg_alloc_cur((or.npreds.max(1) as usize) * size_of::<c_int>(), false).cast();
             pb.quals = if !record.is_null() { par.stored_quals } else { par.quals };
             pb.nquals = if !record.is_null() { par.stored_nquals } else { par.nquals };
@@ -348,7 +348,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
                         0
                     };
                     pb_mut.usable = sift_agg_preagg_dim_dicts(&dict, cd, pb_mut.dict.as_mut_ptr(), ptr::null())?;
-                    for j in 0..(sr.naggs.max(0) as usize) {
+                    for j in 0..sr.calls.len() {
                         if !pb_mut.usable {
                             break;
                         }
@@ -607,7 +607,7 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(arg: *mut c_void, o: *const
             }
             let mut has_dict = false;
             if nexcl > 0 && pb.has_dist && !pb.agg.is_null() {
-                for j in 0..(sr.naggs.max(0) as usize) {
+                for j in 0..sr.calls.len() {
                     let ab = &*pb.agg.add(j);
                     if ab.src == ASRC_DIST && preagg_dict_dim(ab.dist_kind) {
                         has_dict = true;

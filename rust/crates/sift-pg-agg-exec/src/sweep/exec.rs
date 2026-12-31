@@ -83,8 +83,8 @@ unsafe fn rec_absorb_table(
     unsafe {
         let (ht_r, is_r) = (&*ht, &mut *is);
         let cap = ht_r.capacity as usize;
-        let naggs = (*(*into).spec).naggs.max(0) as usize;
-        let aggs = opt_slice((*(*into).spec).agg, naggs);
+        let naggs = (&*(*into).spec).calls.len();
+        let aggs = &(&*(*into).spec).calls[..naggs];
         let ctrls = opt_slice(ht_r.ctrl, cap);
         let slots = opt_slice(ht_r.slots, cap);
         for i in 0..cap {
@@ -124,8 +124,8 @@ unsafe fn compact_absorb_local(into: *mut CAggSet, from: *const CAggSet) -> Resu
     unsafe {
         let (into_r, from_r) = (&mut *into, &*from);
         let (g, c) = (into_r.owner, &*from_r.cmp);
-        let naggs = (*(*g).spec).naggs.max(0) as usize;
-        let aggs = opt_slice((*(*g).spec).agg, naggs);
+        let naggs = (&*(*g).spec).calls.len();
+        let aggs = &(&*(*g).spec).calls[..naggs];
         let acc = mcxt_alloc(mcxt_cur(), naggs.max(1) * size_of::<Acc>())?.cast::<Acc>();
         let mut at = 0u64;
         loop {
@@ -153,8 +153,8 @@ unsafe fn agg_group_absorb_local(into: *mut CSiftAggGroup, from: *mut CSiftAggGr
         (*into).dist_done = true;
         let res = (|| -> Result<(), SiftError> {
             if (*fs_ptr).nk == 0 {
-                let naggs = (*(*into).spec).naggs.max(0) as usize;
-                let aggs = opt_slice((*(*into).spec).agg, naggs);
+                let naggs = (&*(*into).spec).calls.len();
+                let aggs = &(&*(*into).spec).calls[..naggs];
                 let dst = opt_slice_mut((*is_ptr).plain, naggs);
                 let src = opt_slice((*fs_ptr).plain, naggs);
                 for j in 0..naggs {
@@ -470,7 +470,7 @@ pub unsafe fn sift_agg_dist_sweep(
                 || f64::from(sp.groups_est) * SWEEP_GROUP_BYTES > lim
                 || !sift_agg_sweep_lead_col(
                     spec.cast(),
-                    (&raw const (*sp.agg.add(j as usize)).arg).cast(),
+                    (&raw const (sp.calls[j as usize]).arg).cast(),
                     -1,
                     &raw mut lead,
                 )

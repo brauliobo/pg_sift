@@ -209,7 +209,7 @@ fn rows_out_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_i32: &[i32]
                 };
                 let snode = throwing::make_string(desc)?;
                 ap.spec.agg_desc = lappend(ap.spec.agg_desc.cast(), snode)?.cast();
-                let at = ap.spec.naggs - 1;
+                let at = ap.spec.calls.count() - 1;
                 out[0] = u64::from(push_out(p, CSiftAggRowOut { from: SAGG_OUT_TOTAL, at }, c)?);
             }
             3 => {

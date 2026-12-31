@@ -123,8 +123,8 @@ pub unsafe fn exec_project_row_out(
                 vals[i] = crate::hooks::sift_agg_rows_key(rows, o.at, &mut nulls[i]);
             } else {
                 let at = o.at.max(0) as usize;
-                vals[i] = opt_slice(totals, sp.naggs as usize)[at];
-                nulls[i] = opt_slice(totals_null, sp.naggs as usize)[at];
+                vals[i] = opt_slice(totals, sp.calls.len())[at];
+                nulls[i] = opt_slice(totals_null, sp.calls.len())[at];
             }
         }
     }

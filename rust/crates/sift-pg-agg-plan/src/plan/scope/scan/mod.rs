@@ -349,7 +349,7 @@ pub fn scan_fold_scaled(
             )?[0],
         );
         let spec = &*sp_ptr.cast::<CSiftAggSpec>();
-        let naggs = spec.naggs.max(0) as usize;
+        let naggs = spec.calls.len();
         let exact_fl = (guc_snapshot()?.0 & 16) != 0;
         let total_cells = (usize::from(last_row) + 1) * naggs;
         let mut cells: Vec<Acc> = vec![FromZeros::new_zeroed(); total_cells.max(1)];
@@ -365,7 +365,7 @@ pub fn scan_fold_scaled(
                 let row_base = usize::from(r) * naggs;
                 let w_extra = weight[usize::from(r)] - 1;
                 for j in 0..naggs {
-                    let agg_ptr = spec.agg.add(j);
+                    let agg_ptr = spec.calls.as_ptr().add(j);
                     let agg = &*agg_ptr;
                     let is_f64 = nodes::type_class(u64::from(agg.arg.typid))?[0] == 3;
                     if scan_weight_mode(agg.kind, is_f64, exact_fl) as u8 == 1 {

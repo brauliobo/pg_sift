@@ -81,13 +81,10 @@ fn stored_equiv(
     match_frac: f64,
     row_elems: f64,
 ) -> f64 {
-    unsafe {
-        let row_work = sift_preagg_elem_raw_budget(1, match_frac, row_elems);
-        let has_dist = (0..(spec.naggs.max(0) as usize))
-            .any(|j| matches!((*spec.agg.add(j)).kind, SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT));
-        let per_cell = sift_preagg_elem_cube_per_cell(cube, has_dist);
-        stored_equiv_rows_calc(cells, bytes, uncovered, boundary, per_cell, row_work, BLCKSZ as f64)
-    }
+    let row_work = sift_preagg_elem_raw_budget(1, match_frac, row_elems);
+    let has_dist = (0..spec.calls.len()).any(|j| matches!(spec.calls[j].kind, SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT));
+    let per_cell = sift_preagg_elem_cube_per_cell(cube, has_dist);
+    stored_equiv_rows_calc(cells, bytes, uncovered, boundary, per_cell, row_work, BLCKSZ as f64)
 }
 #[inline]
 fn cm_row_elems(cm: &SiftPreaggCubeMeta) -> f64 {
@@ -645,7 +642,7 @@ pub(crate) unsafe fn derived_map_preagg_cost_inner(
             let row_elems = if meta_re > 0.0 { meta_re } else { SIFT_PREAGG_RAW_ROW_ELEMS };
             let raw_row_elems = if has_resid { row_elems.min(1.0) } else { row_elems };
             let resid_io_blowup = has_resid && ms.raw_scan_pages > 0.0 && summary_pages > ms.raw_scan_pages + 1.0;
-            let has_dist = (0..(spec.naggs.max(0) as usize)).any(|j| (*spec.agg.add(j)).kind == SAGG_COUNT_DISTINCT);
+            let has_dist = (0..spec.calls.len()).any(|j| spec.calls[j].kind == SAGG_COUNT_DISTINCT);
             let per_cell = sift_preagg_elem_cube_per_cell(cube, has_dist);
             let raw_budget = sift_preagg_elem_raw_budget(ms.matched_rows as u64, ms.match_frac, raw_row_elems);
             let cell_work = if !can_prune_key2 && spec.key_share > 0.0 && spec.key_share < 1.0 {

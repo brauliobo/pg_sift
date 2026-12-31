@@ -1,7 +1,7 @@
 use crate::abi::spec::{CSiftAggSpec, SIFT_STAR_MAX_DIMS};
 use crate::abi::vec::{CSiftBatchSel, SVEC_I64};
 use crate::c::sift_host_limit_get;
-use crate::common::{agg_class_of_oid, opt_slice};
+use crate::common::agg_class_of_oid;
 use crate::consts::{
     INT2OID, INT4OID, SAGG_AVG, SAGG_C_I32, SAGG_C_I64, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_SUM, SIFT_PAR_WORD_AGGS,
     SIFT_TS_LEAVES_MAX,
@@ -207,7 +207,7 @@ pub unsafe fn sift_rs_par_ts_shape(
             || s.nparts != 0
             || !s.ext.is_null()
             || s.rows
-            || s.nsets != 0
+            || s.sets.count() != 0
             || s.nbins < 1
             || s.nderive != 0
             || s.nfcols != 0
@@ -217,8 +217,8 @@ pub unsafe fn sift_rs_par_ts_shape(
             || !s.jsonqual.is_null()
             || !s.vqual.is_null()
             || s.text_indexoid != 0
-            || s.naggs < 1
-            || s.naggs > SIFT_PAR_WORD_AGGS as i32
+            || s.calls.count() < 1
+            || s.calls.count() > SIFT_PAR_WORD_AGGS as i32
             || s.topk != 0
             || s.keys.count() < 1
             || s.keys.count() > max_keys
@@ -254,7 +254,7 @@ pub unsafe fn sift_rs_par_ts_shape(
                 stride_status: b.status,
             };
         }
-        let aggs = opt_slice(s.agg, s.naggs.max(0) as usize);
+        let aggs = &*s.calls;
         for a in aggs {
             if a.fclause != 0 || a.nxcols != 0 {
                 return false;

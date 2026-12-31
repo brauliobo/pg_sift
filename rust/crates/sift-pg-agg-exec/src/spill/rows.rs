@@ -298,7 +298,7 @@ pub unsafe fn group_rows_cheaper(g: *const CSiftAggGroup) -> bool {
             && g_r.fold < 0
             && (*set_at(g, 0)).tlht.is_null();
         let (mut row_order, spec) = (false, &*g_r.spec);
-        for call in opt_slice(spec.agg, spec.naggs.max(0) as usize) {
+        for call in &*spec.calls {
             if !slots {
                 break;
             }

@@ -656,7 +656,7 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
             return true;
         }
         let cdr = &*cd;
-        let naggs = (*mr.spec).naggs.max(0) as usize;
+        let naggs = (&*mr.spec).calls.len();
         let nb = if cdr.bin_meas != 0 { SIFT_PAG_NBINS + 1 } else { 1 };
         let vtypes = build_dist_vtypes(mr, naggs);
         let nn_meas_by_agg = opt_slice(mr.pb.dist_nn_meas, naggs);

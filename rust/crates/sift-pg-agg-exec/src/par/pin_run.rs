@@ -363,10 +363,10 @@ pub unsafe fn sift_agg_pin_fold_row(
     unsafe {
         pwt_pg_entry(|| {
             let (sp, row) = (&*spec, &*row);
-            let naggs = sp.naggs.max(0) as usize;
+            let naggs = sp.calls.len();
             let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut kinds = [0u32; SIFT_PAR_WORD_AGGS];
-            for (j, a) in opt_slice(sp.agg, naggs).iter().enumerate() {
+            for (j, a) in sp.calls[..naggs].iter().enumerate() {
                 kinds[j] = a.kind;
             }
             let (n_slots, v_slots, nsum) = if sh.is_null() {

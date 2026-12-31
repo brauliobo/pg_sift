@@ -121,8 +121,8 @@ pub(crate) unsafe fn map_preopen_budget_rejects_rs(
                     {
                         return Ok(());
                     }
-                    let naggs = (*mr.spec).naggs.max(0) as usize;
-                    let has_dist = (0..naggs).any(|j| (*(*mr.spec).agg.add(j)).kind == SAGG_COUNT_DISTINCT);
+                    let naggs = (&*mr.spec).calls.len();
+                    let has_dist = (0..naggs).any(|j| (&*mr.spec).calls[j].kind == SAGG_COUNT_DISTINCT);
                     let base_rows = or.nrows();
                     let vpb = if !mr.pb.eb.vq.is_null() { ptr::addr_of!(mr.pb) } else { ptr::null() };
                     let (time_frac, time_covers_gran) = map_time_frac_impl(m, vpb, or, true, err);

@@ -65,7 +65,7 @@ pub fn agg_has_record_tail(a: &CSiftAggCall) -> bool {
 }
 #[inline]
 pub fn scan_group_bytes(sp: &CSiftAggSpec) -> u64 {
-    (2 * (size_of::<CSiftAggSlot64>() + 1) + (sp.naggs.max(1) as usize) * size_of::<Acc>()) as u64
+    (2 * (size_of::<CSiftAggSlot64>() + 1) + sp.calls.len().max(1) * size_of::<Acc>()) as u64
 }
 #[derive(Debug)]
 pub struct TailCur {
@@ -89,8 +89,8 @@ pub unsafe fn tail_build(
         let sp = &*(*l.env).spec;
         let g = &*l.g;
         let buf_r = &mut l.tail;
-        let naggs = sp.naggs;
-        let aggs = opt_slice(sp.agg, naggs.max(0) as usize);
+        let naggs = sp.calls.count();
+        let aggs = &sp.calls[..naggs.max(0) as usize];
         out_acc.fill(Acc::default());
         if tc.first {
             for k in 0..(naggs as usize) {
@@ -175,9 +175,9 @@ pub unsafe fn combine_accs(
         let e = &*l.env;
         let sp = &*e.spec;
         let g = l.g;
-        let naggs = sp.naggs.max(0) as usize;
+        let naggs = sp.calls.len();
         let (aggs, ops, dsts, srcs) =
-            (opt_slice(sp.agg, naggs), opt_slice(e.op, naggs), opt_slice_mut(dst, naggs), opt_slice(src, naggs));
+            (&sp.calls[..naggs], opt_slice(e.op, naggs), opt_slice_mut(dst, naggs), opt_slice(src, naggs));
         for j in 0..naggs {
             let (a, dj, sj) = (&aggs[j], &mut dsts[j], &srcs[j]);
             if group_is_gen(a) {

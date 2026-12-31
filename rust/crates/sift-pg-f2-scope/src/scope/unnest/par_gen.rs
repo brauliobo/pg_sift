@@ -85,15 +85,15 @@ pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -
     if sp.is_table
         || sp.nparts != 0
         || sp.rows
-        || sp.nsets != 0
+        || sp.sets.count() != 0
         || sp.nfilters != 0
         || sp.lock_k != 0
         || sp.affine
         || !sp.jsonqual.is_null()
         || sp.text_indexoid != 0
-        || sp.naggs < 0
-        || (sp.naggs == 0 && sp.keys.count() == 0)
-        || sp.naggs > SIFT_PAR_WORD_AGGS as c_int
+        || sp.calls.count() < 0
+        || (sp.calls.count() == 0 && sp.keys.count() == 0)
+        || sp.calls.count() > SIFT_PAR_WORD_AGGS as c_int
         || sp.topk != 0
         || sp.keys.count() > max_keys
         || x.series.lo > 0
@@ -111,7 +111,7 @@ pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -
     let mut plan = UnParPlan {
         nk: sp.keys.len(),
         nsum: 0,
-        naggs: sp.naggs as usize,
+        naggs: sp.calls.len(),
         strs_mask: 0,
         key: [CUnParSrc::default(); SIFT_PAR_GROUP_MAX_KEYS],
         agg: [CUnParAgg::default(); SIFT_PAR_WORD_AGGS],
@@ -190,8 +190,8 @@ pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -
     let (mut wm, mut hm, mut exact_f) = (0, 0, false);
     u_pg_globals(&mut wm, &mut hm, &mut exact_f);
     let max_sums = unsafe { crate::c::sift_host_limit_get(c"par_group_sums".as_ptr(), GROUP_SUM_SLOTS as i64) } as i32;
-    let arg_slots = unsafe { opt_slice(p.arg_slot, sp.naggs as usize) };
-    for (j, a) in unsafe { opt_slice(sp.agg, sp.naggs as usize) }.iter().enumerate() {
+    let arg_slots = unsafe { opt_slice(p.arg_slot, sp.calls.len()) };
+    for (j, a) in (&*sp.calls).iter().enumerate() {
         sh.n_slot[j] = -1;
         sh.v_slot[j] = -1;
         if a.fclause != 0 || a.nxcols != 0 {

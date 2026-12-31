@@ -100,7 +100,12 @@ pub(crate) fn unnest_floor_groups_impl(p: &CAggPlan, input_rows: f64) -> Result<
         let per_row = if !p.xseed.is_null() && !p.elem_rel.is_null() { elems_per_row(p)? } else { -1.0 };
         let rel_rows = crate::plan::unnest::host::rel_paths(p.rel.cast())?.f64s[0];
         let scan = rel_rows * per_row;
-        if v.is_null() || per_row < 0.0 || p.spec.nsets > 0 || input_rows > UNNEST_FLOOR_ROWS || scan <= input_rows {
+        if v.is_null()
+            || per_row < 0.0
+            || p.spec.sets.count() > 0
+            || input_rows > UNNEST_FLOOR_ROWS
+            || scan <= input_rows
+        {
             return Ok(-1.0);
         }
         let ix_oid = if !p.index.is_null() {
@@ -192,7 +197,7 @@ pub unsafe fn unnest_pairs_cost_inner(
         let mut heavy = 0i32;
         let mut fused_cols = 0i32;
         if spec.keys.count() > 0 {
-            let aggs = crate::guard::opt_slice(spec.agg, spec.naggs as usize);
+            let aggs = &*spec.calls;
             for (j, a) in aggs.iter().enumerate() {
                 if distinct_fusable(a) {
                     let mut same = 0i32;

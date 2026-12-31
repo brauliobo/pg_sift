@@ -1,5 +1,4 @@
 use super::{PipeBridge, SAGG_ARG_MAX, SAGG_ARG_MIN, agg_is_gen, agg_kind_reads_col, stop_dim_of};
-use crate::guard::opt_slice;
 use crate::plan::abi::star::SIFT_STAR_MAX_KEYS;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -39,8 +38,8 @@ pub unsafe extern "C" fn sift_agg_vec_col(spec: *const CSiftAggSpec, v: c_int) -
         if v < 0 {
             return ptr::null();
         }
-        let naggs = sp.naggs.max(0) as usize;
-        let aggs = opt_slice(sp.agg, naggs);
+        let naggs = sp.calls.len();
+        let aggs = &sp.calls[..naggs];
         let vi = v as usize;
         if vi < naggs {
             let a = &aggs[vi];
@@ -58,7 +57,7 @@ pub unsafe extern "C" fn sift_agg_vec_col(spec: *const CSiftAggSpec, v: c_int) -
                 ptr::null()
             };
         }
-        let mut cur = 2 * sp.naggs;
+        let mut cur = 2 * sp.calls.count();
         for a in aggs {
             if v >= cur && v < cur + a.nxcols {
                 let c = (v - cur) as usize;
@@ -78,8 +77,8 @@ pub unsafe extern "C" fn sift_agg_vec_fclause(spec: *const CSiftAggSpec, v: c_in
         if v < 0 {
             return 0;
         }
-        let naggs = sp.naggs.max(0) as usize;
-        let aggs = opt_slice(sp.agg, naggs);
+        let naggs = sp.calls.len();
+        let aggs = &sp.calls[..naggs];
         let vi = v as usize;
         if vi < naggs {
             return aggs[vi].fclause;
@@ -87,7 +86,7 @@ pub unsafe extern "C" fn sift_agg_vec_fclause(spec: *const CSiftAggSpec, v: c_in
         if vi < 2 * naggs {
             return aggs[vi - naggs].fclause;
         }
-        let mut cur = 2 * sp.naggs;
+        let mut cur = 2 * sp.calls.count();
         for a in aggs {
             if v >= cur && v < cur + a.nxcols {
                 return a.fclause;

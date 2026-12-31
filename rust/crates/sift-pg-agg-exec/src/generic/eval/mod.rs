@@ -99,8 +99,8 @@ fn is_gen_call(a: &CSiftAggCall) -> bool {
     a.kind == SAGG_GEN_PG || a.kind == SAGG_OSA
 }
 fn spec_has_gen(spec: &CSiftAggSpec) -> bool {
-    for j in 0..(spec.naggs.max(0) as usize) {
-        if is_gen_call(unsafe { &*spec.agg.add(j) }) {
+    for j in 0..spec.calls.len() {
+        if is_gen_call(&spec.calls[j]) {
             return true;
         }
     }
@@ -381,7 +381,7 @@ fn gen_release(ag: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let (ag, naggs) = {
             let ag = &mut *ag.cast::<CAggGen>();
-            let n = (*ag.spec).naggs;
+            let n = (*ag.spec).calls.count();
             (ag, n)
         };
         ag.mem_checks = 0;

@@ -39,31 +39,10 @@ pub unsafe fn sift_agg_cells_agg_ok(spec: *const CSiftAggSpec, a: *const CSiftAg
         )
     }
 }
-pub unsafe fn sift_rs_un_raw_elem_cols(spec: *const CSiftAggSpec, init_mask: u64) -> u64 {
-    unsafe {
-        if spec.is_null() {
-            return init_mask;
-        }
-        let (sp, mut mask) = (&*spec, init_mask);
-        if !sp.agg.is_null() && sp.naggs > 0 {
-            let aggs = crate::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize);
-            for a in aggs {
-                let c = &a.arg;
-                if c.src == SAGG_SRC_ELEM && c.slot >= 0 && (c.slot as usize) < SIFT_AGG_XELEM_COLS {
-                    mask |= 1u64 << (c.slot as u32);
-                }
-            }
-        }
-        if !sp.keys.is_empty() {
-            let keys = &*sp.keys;
-            for k in keys {
-                if k.derive == 0 && k.src == SAGG_SRC_ELEM && k.slot >= 0 && (k.slot as usize) < 64 {
-                    mask |= 1u64 << (k.slot as u32);
-                }
-            }
-        }
-        mask
-    }
+pub fn sift_rs_un_raw_elem_cols(spec: &CSiftAggSpec, init_mask: u64) -> u64 {
+    let args = spec.calls.iter().map(|call| &call.arg).filter(|c| (c.slot as usize) < SIFT_AGG_XELEM_COLS);
+    let keys = spec.keys.iter().filter(|k| k.derive == 0 && (k.slot as usize) < 64);
+    args.chain(keys).filter(|c| c.src == SAGG_SRC_ELEM && c.slot >= 0).fold(init_mask, |mask, c| mask | 1u64 << c.slot)
 }
 pub unsafe fn sift_agg_cells_range_dim(x: *const CSiftAggExt) -> c_int {
     if x.is_null() {

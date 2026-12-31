@@ -417,8 +417,8 @@ const _: () = {
     assert!(offset_of!(CMapAggPipe, key_slot) == 2336);
     use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
     assert!(offset_of!(CSiftAggSpec, keys) == 104);
-    assert!(offset_of!(CSiftAggSpec, nsets) == 136);
-    assert!(offset_of!(CSiftAggSpec, set_mask) == 144);
+    assert!(offset_of!(CSiftAggSpec, calls) == 120);
+    assert!(offset_of!(CSiftAggSpec, sets) == 136);
     assert!(offset_of!(CSiftAggSpec, vqual) == 6888);
     assert!(offset_of!(CSiftAggSpec, vqual_prune_n) == 6896);
     assert!(offset_of!(CSiftAggSpec, nderive) == 6936);

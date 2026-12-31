@@ -139,11 +139,17 @@ fn key_plan(spec: &CSiftAggSpec, set: &CAggSet, c: &mut CSiftCompact) -> bool {
 }
 unsafe fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, c: &mut CSiftCompact) -> bool {
     let spec = unsafe { &*g.spec };
-    if spec.nsets != 0 || g.nfilters != 0 || g.ndist > 0 || set.nk == 0 || set.ht.lock_at != 0 || !g.gkeys.is_null() {
+    if spec.sets.count() != 0
+        || g.nfilters != 0
+        || g.ndist > 0
+        || set.nk == 0
+        || set.ht.lock_at != 0
+        || !g.gkeys.is_null()
+    {
         return false;
     }
-    let naggs = spec.naggs as usize;
-    for a in unsafe { opt_slice(spec.agg, naggs) } {
+    let naggs = spec.calls.len();
+    for a in &spec.calls[..naggs] {
         let words = state_words(a);
         if words < 0 {
             return false;
@@ -192,11 +198,11 @@ unsafe fn compact_new(g: &CSiftAggGroup, set: &CAggSet) -> Result<*mut CSiftComp
         unsafe { sift_host_free(c_ptr) };
         return Ok(ptr::null_mut());
     }
-    let naggs = spec.naggs as usize;
+    let naggs = spec.calls.len();
     c.word = unsafe { pg_alloc_bytes(cx, naggs.max(1), 8, false)? }.cast::<i8>();
     let mut w = c.sum0;
     for j in 0..naggs {
-        let words = state_words(unsafe { &*spec.agg.add(j) });
+        let words = state_words(&spec.calls[j]);
         unsafe { *c.word.add(j) = if words > 0 { w as i8 } else { -1 } };
         w += words;
     }

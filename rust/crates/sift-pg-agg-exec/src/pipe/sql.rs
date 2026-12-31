@@ -455,7 +455,7 @@ pub unsafe fn sift_agg_agg_sketch(spec: *const CSiftAggSpec, a: *const CSiftAggC
         }
         let sp = &*spec;
         let mut at = 0usize;
-        let mut cur = sp.agg;
+        let mut cur = sp.calls.as_ptr();
         while (cur as usize) < (a as usize) {
             let k = (*cur).kind;
             if k == SAGG_GEN_PG || k == SAGG_OSA {

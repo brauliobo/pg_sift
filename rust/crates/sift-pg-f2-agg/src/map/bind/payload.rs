@@ -94,7 +94,7 @@ unsafe fn bind_cubes_rs(
         let mut best = f64::MAX;
         let mut schema_ok = false;
         let ncubes = usize::from(cr.ncubes).min(48);
-        let naggs = mr_spec.naggs.max(1) as usize;
+        let naggs = mr_spec.calls.len().max(1);
         let npred_alloc = u.ps.npred.max(1) as usize;
         for k in 0..ncubes {
             let cd = ptr::addr_of!(cr.cube[k]);
@@ -213,8 +213,10 @@ unsafe fn bind_cubes_rs(
                     ok
                 };
                 if inj_ok {
-                    let df =
-                        sift_agg_preagg_dist_score(opt_slice(try_pb.dist_mode, mr_spec.naggs as usize), mr_spec.naggs);
+                    let df = sift_agg_preagg_dist_score(
+                        opt_slice(try_pb.dist_mode, mr_spec.calls.len()),
+                        mr_spec.calls.count(),
+                    );
                     let cost = base_cost + map_fallback_work(0, false, df, part_rows);
                     if cand_miss > best_miss || (cand_miss == best_miss && cost >= best) {
                         continue;
@@ -433,7 +435,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             mr.pb.stored_idx = stored_idx;
             mr.pb.key_dim = -1;
             mr.pb.pbind = mr.part_preds;
-            let naggs = (*mr.spec).naggs.max(1) as usize;
+            let naggs = (&*mr.spec).calls.len().max(1);
             mr.pb.dist_zones =
                 host_alloc_in(ptr::null_mut::<HostMemCtx>(), naggs * 8, 8, true).cast::<*const SiftZone>();
             mr.pb.dist_zones_done = host_alloc_in(ptr::null_mut::<HostMemCtx>(), naggs, 1, true).cast::<bool>();

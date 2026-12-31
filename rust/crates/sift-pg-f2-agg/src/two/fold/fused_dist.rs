@@ -181,7 +181,7 @@ pub(super) unsafe fn build_fused_dist_groups(
             let is_str = ctx.pb.dist_str[j];
             let vtype = if is_str {
                 TWO_SVEC_STRVIEW
-            } else if agg_class((*(*ctx.outer_spec).agg.add(j)).arg.typid) == TWO_SAGG_C_I32 {
+            } else if agg_class((&*ctx.outer_spec).calls[j].arg.typid) == TWO_SAGG_C_I32 {
                 TWO_SVEC_I32
             } else {
                 TWO_SVEC_I64
