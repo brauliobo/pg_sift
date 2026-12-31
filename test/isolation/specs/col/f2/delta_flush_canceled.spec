@@ -16,7 +16,7 @@ setup { SET sift.test_create_format1 = off; SET sift.async_maintenance = off; SE
 step begin { BEGIN; }
 step change_heap { UPDATE fch SET v = v + 1 WHERE id IN (5, 6, 7); }
 step change_table { UPDATE fct SET v = v + 1 WHERE id IN (5, 6, 7); }
-step savepoint { SAVEPOINT a; SET LOCAL lock_timeout = '10ms'; }
+step savepoint { SAVEPOINT a; }
 step read_heap { SELECT count(*) FROM fch WHERE id > 0; }
 step read_table { SELECT count(*) FROM fct; }
 step back { ROLLBACK TO a; }
@@ -28,7 +28,8 @@ step result_table { SELECT id, v FROM fct WHERE id BETWEEN 4 AND 8 ORDER BY id; 
 
 session holder
 step hold { SELECT pg_advisory_lock(7300 + sift._test_phase('SIFT_F2_GATE_COL_DELTA_RUN')); }
+step cancel { SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name LIKE '%/writer'; }
 step free { SELECT pg_advisory_unlock_all(); }
 
-permutation begin change_heap hold savepoint read_heap back free more_heap commit result_heap
-permutation begin change_table hold savepoint read_table back free more_table commit result_table
+permutation begin change_heap hold savepoint read_heap cancel back free more_heap commit result_heap
+permutation begin change_table hold savepoint read_table cancel back free more_table commit result_table

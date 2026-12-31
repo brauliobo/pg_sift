@@ -1,6 +1,6 @@
 Parsed test spec with 2 sessions
 
-starting permutation: begin change_heap hold savepoint read_heap back free more_heap commit result_heap
+starting permutation: begin change_heap hold savepoint read_heap cancel back free more_heap commit result_heap
 step begin: BEGIN;
 step change_heap: UPDATE fch SET v = v + 1 WHERE id IN (5, 6, 7);
 step hold: SELECT pg_advisory_lock(7300 + sift._test_phase('SIFT_F2_GATE_COL_DELTA_RUN'));
@@ -9,10 +9,16 @@ pg_advisory_lock
                 
 (1 row)
 
-step savepoint: SAVEPOINT a; SET LOCAL lock_timeout = '10ms';
+step savepoint: SAVEPOINT a;
 step read_heap: SELECT count(*) FROM fch WHERE id > 0; <waiting ...>
+step cancel: SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name LIKE '%/writer';
+pg_cancel_backend
+-----------------
+t                
+(1 row)
+
 step read_heap: <... completed>
-ERROR:  canceling statement due to lock timeout
+ERROR:  canceling statement due to user request
 step back: ROLLBACK TO a;
 step free: SELECT pg_advisory_unlock_all();
 pg_advisory_unlock_all
@@ -33,7 +39,7 @@ id| v
 (5 rows)
 
 
-starting permutation: begin change_table hold savepoint read_table back free more_table commit result_table
+starting permutation: begin change_table hold savepoint read_table cancel back free more_table commit result_table
 step begin: BEGIN;
 step change_table: UPDATE fct SET v = v + 1 WHERE id IN (5, 6, 7);
 step hold: SELECT pg_advisory_lock(7300 + sift._test_phase('SIFT_F2_GATE_COL_DELTA_RUN'));
@@ -42,10 +48,16 @@ pg_advisory_lock
                 
 (1 row)
 
-step savepoint: SAVEPOINT a; SET LOCAL lock_timeout = '10ms';
+step savepoint: SAVEPOINT a;
 step read_table: SELECT count(*) FROM fct; <waiting ...>
+step cancel: SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name LIKE '%/writer';
+pg_cancel_backend
+-----------------
+t                
+(1 row)
+
 step read_table: <... completed>
-ERROR:  canceling statement due to lock timeout
+ERROR:  canceling statement due to user request
 step back: ROLLBACK TO a;
 step free: SELECT pg_advisory_unlock_all();
 pg_advisory_unlock_all
