@@ -1,0 +1,47 @@
+Parsed test spec with 3 sessions
+
+starting permutation: first promote lock gated flush again fresh rows unlock again rows
+step first: INSERT INTO items VALUES (1000, 'first');
+step promote: SELECT sift._test_f2_l0_hot_promote('items_k_idx', true);
+_test_f2_l0_hot_promote
+-----------------------
+t                      
+(1 row)
+
+step lock: SELECT pg_advisory_lock(7000 + sift._test_phase('SIFT_F2_GATE_HOT_FLUSH'));
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step gated: SET sift.test_phase_gate = 7000;
+step flush: SELECT sift._test_f2_slab_flush('items_k_idx', 1, NULL); <waiting ...>
+step again: INSERT INTO items VALUES (15, 'again');
+ERROR:  duplicate key value violates unique constraint "items_k_idx"
+step fresh: INSERT INTO items VALUES (1001, 'fresh');
+step rows: SELECT count(*), count(DISTINCT k) FROM items;
+count|count
+-----+-----
+  302|  302
+(1 row)
+
+step unlock: SELECT pg_advisory_unlock(7000 + sift._test_phase('SIFT_F2_GATE_HOT_FLUSH'));
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step flush: <... completed>
+_test_f2_slab_flush
+-------------------
+t                  
+(1 row)
+
+step again: INSERT INTO items VALUES (15, 'again');
+ERROR:  duplicate key value violates unique constraint "items_k_idx"
+step rows: SELECT count(*), count(DISTINCT k) FROM items;
+count|count
+-----+-----
+  302|  302
+(1 row)
+

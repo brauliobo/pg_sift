@@ -537,14 +537,14 @@ fn filter_refresh(
         f.dir_gen = dir.dir_gen;
         f.stamped = true;
     }
-    if dir.draining_slab_blk != INVALID_BLOCK_NUMBER {
-        refresh_draining(f, index, heap, dir.draining_slab_blk, key_fp, arg)?;
-    }
     for i in 0..dir.nshards as usize {
         if f.full {
             break;
         }
         refresh_shard(f, (false, i), index, heap, dir.slab_tail[i], i == 0 && check_promoted_miss, key_fp, arg)?;
+    }
+    if dir.draining_slab_blk != INVALID_BLOCK_NUMBER {
+        refresh_draining(f, index, heap, dir.draining_slab_blk, key_fp, arg)?;
     }
     Ok(())
 }
