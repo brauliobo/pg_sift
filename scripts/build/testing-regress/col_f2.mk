@@ -354,6 +354,7 @@ TESTING_REGRESS += col/f2/scope_list_cube_overall_month_subnull
 TESTING_REGRESS += col/f2/scope_list_cube_periods_lookup_twoscope
 TESTING_REGRESS += col/f2/scope_list_cube_range_read_buffers
 TESTING_REGRESS += col/f2/scope_list_cube_scale_and_opt_lookup
+TESTING_REGRESS += col/f2/scope_list_cube_subplan_cost_vs_preagg
 TESTING_REGRESS += col/f2/scope_list_cube_twolevel_full_unlock
 TESTING_REGRESS += col/f2/scope_live
 TESTING_REGRESS += col/f2/scope_live_zero_blackout

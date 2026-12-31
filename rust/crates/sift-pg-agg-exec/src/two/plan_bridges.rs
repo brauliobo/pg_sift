@@ -8,9 +8,9 @@ use crate::unnest::plan::sift_agg_elem_int_bits;
 use core::ffi::{CStr, c_char, c_int, c_void};
 pub use sift_agg_exec::two_plan_bridges_wire_types::{CTwoGenKeyMeta, CTwoSummaryMemo};
 use sift_agg_two::plan::{
-    TwoGenKeyMeta, star_keeps_fact, two_arm_scope_cost, two_bin_op_of_name, two_common_key_mask, two_covers_all,
-    two_explain_has_nonzero, two_ext_preserves_any_dim, two_gen_fits_generic_keys, two_guard_blocks_dim,
-    two_inner_spec_header_ok, two_map_inner_elem_agg, two_mapping_entity_dim, two_plan_header_ok,
+    TwoGenKeyMeta, star_keeps_fact, two_bin_op_of_name, two_common_key_mask, two_covers_all, two_explain_has_nonzero,
+    two_ext_preserves_any_dim, two_gen_fits_generic_keys, two_guard_blocks_dim, two_inner_spec_header_ok,
+    two_map_inner_elem_agg, two_mapping_entity_dim, two_plan_header_ok,
 };
 type DimCompatCb = unsafe fn(*mut c_void, c_int, c_int) -> bool;
 pub fn sift_rs_two_gen_fits_generic(
@@ -68,17 +68,6 @@ pub unsafe fn sift_rs_two_memo_put(memo: *mut CTwoSummaryMemo, sum_oid: u32, sto
         m.read_cost[i] = read_cost;
         m.n += 1;
     }
-}
-pub unsafe fn sift_rs_two_arm_scope_cost(
-    arm_rows: f64,
-    stored: f64,
-    read_cost: f64,
-    stream_cost: f64,
-    fold_cells_out: &mut f64,
-) -> f64 {
-    let (fc, cost) = two_arm_scope_cost(arm_rows, stored, read_cost, stream_cost);
-    unsafe { sift_pg_base::guard::write_opt(fold_cells_out, fc) };
-    cost
 }
 pub fn sift_rs_two_accum_arm_stats(ex: &mut CSiftAggExplainStats, st: &CSiftAggScanStats) {
     let (e, s) = (&mut *ex, &*st);

@@ -182,6 +182,29 @@ pub(super) unsafe fn dimension_info(
 pub(super) unsafe fn path_costs(path: *const sift_abi::PgNode) -> (f64, f64) {
     unsafe { (path_rows_get(path), path_total_get(path)) }
 }
+pub(super) unsafe fn arm_children_cost(cp: core::ptr::NonNull<c_void>, ispec: &CSiftAggSpec) -> Result<f64, SiftError> {
+    unsafe {
+        let ext = ispec.ext;
+        if ext.is_null() || (*ext).ndims <= 0 {
+            return Ok(0.0);
+        }
+        let cpaths: *const sift_abi::PgList =
+            crate::abi::pg_leaves::u64_p(crate::abi::pg_leaves::node_fields(16, cp.as_ptr().cast_const().cast())?[4]);
+        if cpaths.is_null() {
+            return Ok(0.0);
+        }
+        let lim = ((*ext).ndims as usize).min(crate::abi::pg_leaves::list_len(cpaths) as usize);
+        let dead_dim = i32::from(ispec.derived_dead_left_dim1) - 1;
+        let mut total = 0.0f64;
+        for (d, child) in crate::abi::pg_leaves::list_iter_ptr::<u8>(cpaths.cast()).take(lim).enumerate() {
+            if d as i32 == dead_dim || child.is_null() {
+                continue;
+            }
+            total += path_total_get(child.cast());
+        }
+        Ok(total)
+    }
+}
 pub(super) unsafe fn subquery_path(
     root: *mut sift_abi::HostPlannerInfo,
     relation: *mut sift_abi::HostRelOptInfo,

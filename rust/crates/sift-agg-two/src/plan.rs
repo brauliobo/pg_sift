@@ -126,9 +126,15 @@ pub fn two_arm_stored_blend(stored: f64, stored_read_cost: f64, stream_cost: f64
 
 /// Computes scope arm `(fold_cells, total_cost)`.
 #[inline]
-pub fn two_arm_scope_cost(arm_rows: f64, stored: f64, read_cost: f64, stream_cost: f64) -> (f64, f64) {
+pub fn two_arm_scope_cost(
+    arm_rows: f64,
+    stored: f64,
+    read_cost: f64,
+    stream_cost: f64,
+    children_cost: f64,
+) -> (f64, f64) {
     let fold_cells = stored + arm_rows * (1.0 - stored);
-    let cost = two_arm_stored_blend(stored, read_cost, stream_cost, 0.0);
+    let cost = two_arm_stored_blend(stored, read_cost, stream_cost, children_cost);
     (fold_cells, cost)
 }
 

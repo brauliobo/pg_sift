@@ -43,9 +43,12 @@ fn masks_costs_and_bin_ops() {
     assert!(two_const_bitwise_ok(25, true));
 
     assert_eq!(two_arm_stored_blend(0.5, 10.0, 20.0, 4.0), 17.0);
-    let (fc, cost) = two_arm_scope_cost(100.0, 0.75, 4.0, 40.0);
+    let (fc, cost) = two_arm_scope_cost(100.0, 0.75, 4.0, 40.0, 0.0);
     assert!((fc - 25.75).abs() < 1e-9);
     assert!((cost - 13.0).abs() < 1e-9);
+    let (fc2, cost2) = two_arm_scope_cost(100.0, 1.0, 4.0, 40.0, 34.0);
+    assert!((fc2 - 1.0).abs() < 1e-9);
+    assert!((cost2 - 38.0).abs() < 1e-9);
     assert_eq!(two_arm_stored_fallback_cost(100.0, 10.0, 1.0, 1.0), 90.0);
     assert_eq!(two_arm_raw_cost(100.0, 10.0, 1.0), 95.0);
 

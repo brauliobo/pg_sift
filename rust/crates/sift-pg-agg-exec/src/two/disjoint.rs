@@ -9,8 +9,8 @@ use crate::two::abi::{
     pg_equal, pg_expr_type_info, pg_lappend_int, pg_strip_nulling, pg_strip_relabel,
 };
 use crate::two::plan_bridges::{
-    CTwoSummaryMemo, sift_rs_two_arm_scope_cost, sift_rs_two_arm_summary_oid, sift_rs_two_common_key_mask,
-    sift_rs_two_memo_find, sift_rs_two_memo_put,
+    CTwoSummaryMemo, sift_rs_two_arm_summary_oid, sift_rs_two_common_key_mask, sift_rs_two_memo_find,
+    sift_rs_two_memo_put,
 };
 use crate::two::plan_exports::{
     CTwoDisjointCell, sift_rs_two_arm_stored_cells, sift_rs_two_find_per_gran_pair, sift_rs_two_solve_disjoint_arms,
@@ -419,6 +419,14 @@ pub unsafe fn two_arm_cost(
         *fold_cells = arm_rows;
         let mut sum_oid_val = 0u32;
         let mut sum_read_val = 0.0f64;
+        let children_cost = if matches!(read, TWO_ARM_SCOPE | TWO_ARM_STORED) {
+            match (ptr::NonNull::new(cp.cast_mut()), ispec.as_ref()) {
+                (Some(cp_nn), Some(sp)) => super::ops::arm_children_cost(cp_nn, sp)?,
+                _ => 0.0,
+            }
+        } else {
+            0.0
+        };
         let cost = if read == TWO_ARM_PG {
             arm_total
         } else if read == TWO_ARM_SCOPE {
@@ -447,7 +455,10 @@ pub unsafe fn two_arm_cost(
 
                 sift_rs_two_memo_put(memo, sum_oid, stored, c);
             }
-            sift_rs_two_arm_scope_cost(arm_rows, stored, read_cost, cp_total, fold_cells)
+            let (fc, cost) =
+                sift_agg_two::plan::two_arm_scope_cost(arm_rows, stored, read_cost, cp_total, children_cost);
+            *fold_cells = fc;
+            cost
         } else if read == TWO_ARM_STORED {
             let (stored_fraction, granule_rows) = super::ops::stored_share(&*ispec)?;
             let stored = stored_fraction;
@@ -468,7 +479,12 @@ pub unsafe fn two_arm_cost(
                     if let Some(r) = summary_read_out {
                         *r = sum_read_val;
                     }
-                    return Ok(sift_agg_two::plan::two_arm_stored_blend(stored, read_cost / stored, cp_total, 0.0));
+                    return Ok(sift_agg_two::plan::two_arm_stored_blend(
+                        stored,
+                        read_cost / stored,
+                        cp_total,
+                        children_cost,
+                    ));
                 }
             }
             sift_agg_two::plan::two_arm_stored_fallback_cost(cp_total, cp_rows, cpu_tuple_cost, stored)
