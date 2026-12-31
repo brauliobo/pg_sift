@@ -13,8 +13,6 @@ use sift_vec::sel_iter::copy_active_mask;
 use crate::abi::spec::{CSiftAggExt, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec};
 #[cfg(feature = "host-pg")]
 use crate::shared::plan::abi_star::CSiftStarDim;
-#[cfg(feature = "host-pg")]
-use sift_vec::VEC_WORDS;
 
 /// Borrowed view over a granule string dictionary (`CSiftGranuleDict`).
 #[derive(Copy, Clone, Debug)]
@@ -347,38 +345,13 @@ impl<'a> VecViewMut<'a> {
     }
 
     #[inline]
-    pub fn f64s_mut(&mut self) -> &mut [f64] {
-        self.slice_mut::<f64>()
-    }
-
-    #[inline]
-    pub fn f32s_mut(&mut self) -> &mut [f32] {
-        self.slice_mut::<f32>()
-    }
-
-    #[inline]
     pub fn u64s_mut(&mut self) -> &mut [u64] {
         self.slice_mut::<u64>()
     }
 
     #[inline]
-    pub fn u32s_mut(&mut self) -> &mut [u32] {
-        self.slice_mut::<u32>()
-    }
-
-    #[inline]
-    pub fn u8s_mut(&mut self) -> &mut [u8] {
-        self.slice_mut::<u8>()
-    }
-
-    #[inline]
     pub fn i128s_mut(&mut self) -> &mut [i128] {
         self.slice_mut::<i128>()
-    }
-
-    #[inline]
-    pub fn strviews_mut(&mut self) -> &mut [CSiftStrView] {
-        self.slice_mut::<CSiftStrView>()
     }
 
     #[inline]
@@ -569,10 +542,5 @@ impl<'a> PipeView<'a> {
     #[inline]
     pub fn dim(&self, d: usize) -> Option<&'a CSiftStarDim> {
         self.raw.dim.get(d).and_then(|&p| unsafe { p.as_ref() })
-    }
-
-    #[inline]
-    pub const fn batch_words() -> usize {
-        VEC_WORDS
     }
 }

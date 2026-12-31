@@ -18,7 +18,7 @@ use sift_abi::agg::{SAGG_MAX, SAGG_MIN};
 use sift_abi::pg::{FLOAT8OID, TEXTOID};
 use sift_agg_exec::unnest::emit::unnest_slot_holds;
 use sift_agg_exec::unnest::plan_exec::{
-    cells_f2_input_ok, cells_spec_header_ok, cells_vqual_array_oid_ok, exec_has_count_rows, exec_path_avg_bounds_ok,
+    cells_spec_header_ok, cells_vqual_array_oid_ok, exec_has_count_rows, exec_path_avg_bounds_ok,
     exec_path_avg_needs_check, exec_rewrite_count_rows, unnest_bin_type_ok, unnest_col_pred, unnest_fn_late,
     unnest_match_type, unnest_native_map_cost, unnest_pairs_cost, unnest_reread_cost,
 };
@@ -411,32 +411,6 @@ pub fn sift_rs_un_native_map_cost(
 /* ---- src/agg/unnest/cells.c bridges ---- */
 pub fn sift_rs_un_cells_vqual_oid_ok(vartype: u32, elem_type: u32) -> bool {
     cells_vqual_array_oid_ok(vartype, elem_type, agg_class_of_oid(vartype), agg_class_of_oid(elem_type))
-}
-pub unsafe fn sift_rs_un_cells_f2_input_ok(
-    rc: *const CSiftAggCol,
-    ldim: c_int,
-    kdim: c_int,
-    base_typid: u32,
-    max_pay: c_int,
-    attr_input_ok: bool,
-    dims_io: &mut u64,
-) -> bool {
-    if rc.is_null() {
-        return false;
-    }
-    let (c, dims_opt) = unsafe { (&*rc, Some(&mut *dims_io)) };
-    cells_f2_input_ok(
-        c.src,
-        c.derive,
-        c.dim as i16,
-        c.slot as i16,
-        base_typid,
-        ldim,
-        kdim,
-        max_pay as i16,
-        attr_input_ok,
-        dims_opt,
-    )
 }
 pub unsafe fn sift_rs_un_cells_spec_header_ok(
     spec: *const CSiftAggSpec,

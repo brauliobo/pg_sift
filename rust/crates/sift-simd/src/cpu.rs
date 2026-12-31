@@ -61,22 +61,6 @@ impl SimdMode {
     }
 }
 
-/// Returns the architecture-appropriate name for a `SIFT_SIMD_*` level.
-pub const fn simd_level_name(level: u32) -> &'static str {
-    #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-    {
-        if level >= SIFT_SIMD_NEON { "neon" } else { "scalar" }
-    }
-    #[cfg(not(all(target_arch = "aarch64", target_feature = "neon")))]
-    {
-        match level {
-            0 => "scalar",
-            1 => "avx2",
-            _ => "avx512",
-        }
-    }
-}
-
 /// Returns `true` for AMD Family `0x17` (Zen 1 / Zen 2), where `PDEP`/`PEXT`
 /// are microcoded (~250 cycles) and `SIFT_CPU_BMI2_FAST` must be cleared.
 #[inline]

@@ -77,19 +77,6 @@ pub unsafe fn par_plain_col(c: *const CSiftAggCol) -> bool {
     let col = unsafe { &*c };
     is_par_plain_col(col.src, col.derive, col.jleaf, col.scale, col.attno, SIFT_AGG_IXPR_VATT as i32, col.typid)
 }
-pub unsafe fn par_src_of(
-    sh: *mut CParShape,
-    sp: &CSiftAggSpec,
-    first: *const c_int,
-    c: *const CSiftAggCol,
-    s: *mut CParSrc,
-) -> bool {
-    unsafe {
-        let (source, valid) = plan_source(&mut *sh, sp, first, &*c);
-        s.write(source);
-        valid
-    }
-}
 unsafe fn plan_source(
     sh: &mut CParShape,
     spec: &CSiftAggSpec,

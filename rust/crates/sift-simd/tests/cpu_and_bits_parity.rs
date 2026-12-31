@@ -3,7 +3,7 @@ use sift_abi::{
     SIFT_SIMD_SCALAR, SiftRsCpu,
 };
 use sift_simd::bits;
-use sift_simd::cpu::{self, CpuState, SimdMode, detect_cpu, is_amd_slow_pdep, rebind, rebind_mode, simd_level_name};
+use sift_simd::cpu::{self, CpuState, SimdMode, detect_cpu, is_amd_slow_pdep, rebind, rebind_mode};
 use sift_simd::{popcount_slice, popcount_u64};
 use std::sync::Mutex;
 
@@ -64,7 +64,6 @@ fn cpu_mode_parsing_and_amd_slow_pdep() {
 
     assert_eq!(SimdMode::Scalar.as_str(), "scalar");
     assert_eq!(SimdMode::Sse42.as_str(), "sse42");
-    assert_eq!(simd_level_name(SIFT_SIMD_SCALAR), "scalar");
 
     // AMD Zen 1 / Zen 2: AuthenticAMD, base family 0xF, ext family 0x08 => 0x17
     const AMD_EBX: u32 = 0x6874_7541;

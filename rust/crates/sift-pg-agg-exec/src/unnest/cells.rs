@@ -3,11 +3,10 @@ use crate::abi::spec::{
     CSiftAggCall, CSiftAggExt, CSiftAggSpec, CSiftAggXDim, SIFT_AGG_XELEM_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
 use crate::common::agg_class_of_oid;
-use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use core::ffi::c_int;
 use sift_agg_exec::unnest::plan::{
-    CellsDimMeta, SAGG_J_RANGE_SMALL, SAGG_SRC_ELEM, cells_agg_ok, cells_attr_col_ok, cells_filter_dims_f2_ok,
-    cells_filter_dims_ok, leaf_stored_type, two_fact_probe_ok,
+    CellsDimMeta, SAGG_J_RANGE_SMALL, SAGG_SRC_ELEM, cells_agg_ok, cells_filter_dims_f2_ok, cells_filter_dims_ok,
+    leaf_stored_type, two_fact_probe_ok,
 };
 pub fn sift_rs_un_leaf_type(kind: u32, lane: c_int, flags: u32, store: u32, col_type: u32) -> u32 {
     leaf_stored_type(kind, lane, flags, store, col_type)
@@ -129,27 +128,6 @@ pub unsafe fn sift_rs_un_filter_dims_f2(
         *kdim_out = kd;
         true
     }
-}
-pub unsafe fn sift_rs_un_attr_col_ok(k: *const CSiftAggCol, is_native: bool, allow_bool: bool) -> bool {
-    if k.is_null() {
-        return false;
-    }
-    let c = unsafe { &*k };
-    cells_attr_col_ok(
-        c.src,
-        c.derive,
-        c.attno,
-        c.scale,
-        c.jleaf,
-        c.jtype,
-        c.jsonb_cast,
-        c.jmember,
-        c.jint,
-        c.typid,
-        agg_class_of_oid(c.typid),
-        is_native,
-        allow_bool,
-    )
 }
 pub unsafe fn sift_agg_two_fact_probe(xd: *const CSiftAggXDim, repeated: bool) -> bool {
     if xd.is_null() {

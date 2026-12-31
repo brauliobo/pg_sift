@@ -17,7 +17,7 @@ use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_agg_exec::agg_tail::{
     array_elem_type_ok, cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull, is_plain_date_col,
     par_groups_est_split, rdim_iv_pay_ok, recfn_col_vec_type, recfn_value_cast_fn, test_dim_rcol_attr_ok,
-    topn_partition_payload, topn_tournament_rows, two_key_input_dim_ok,
+    topn_partition_payload, topn_tournament_rows,
 };
 pub use sift_pg_base::abi::consts::SVD_PG_EXPR;
 use sift_pg_base::abi::consts::{SAGG_SRC_ELEM, SIFT_STAR_MAX_PAY};
@@ -187,23 +187,6 @@ pub unsafe fn sift_rs_un_rdim_iv_pay(x: *const CSiftAggExt, rdim: c_int, attno: 
         } else {
             -1
         }
-    }
-}
-pub unsafe fn sift_rs_un_two_key_dim_input(
-    col: *const CSiftAggCol,
-    lookup_dims: u32,
-    key_lookup_dims: *mut u32,
-) -> bool {
-    if col.is_null() || key_lookup_dims.is_null() {
-        return false;
-    }
-    unsafe {
-        let c = &*col;
-        if two_key_input_dim_ok(c.derive, c.src, c.dim, lookup_dims, c.slot, SIFT_STAR_MAX_PAY as i32) {
-            *key_lookup_dims |= 1u32 << (c.dim as u32);
-            return true;
-        }
-        false
     }
 }
 pub fn sift_rs_un_filter_dist_only_notnull(spec: &CSiftAggSpec, fclause_1based: c_int) -> bool {
