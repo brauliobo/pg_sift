@@ -194,26 +194,16 @@ fn fill_attr_rs(g: &mut GscanState, pos: u32, a: usize) -> Result<(u64, bool), S
                 let (off0, off1) = (voff_sl[eat], voff_sl[eat + 1]);
                 let row = opt_slice(vbytes.add(off0 as usize), off1.saturating_sub(off0) as usize);
                 if let Some(image) = find_exception(row, a as c_int) {
-                    let d = crate::dml::datum_io::image_datum_rs(
-                        ai.byval != 0,
-                        ai.length as i16,
-                        image.as_ptr(),
-                        image.len() as u32,
-                    )?;
+                    let d = crate::dml::datum_io::image_datum_rs(ai.byval != 0, ai.length as i16, image)?;
                     return Ok((d, false));
                 }
             }
             return Ok((0, true));
         }
         let cols_p: *const u8 = rd_at(g.sources[g.cur].schema, col_off::SCHEMA_COLS);
-        let def_p = cols_p.add(leaf_u * col_off::DEF_SIZE);
-        let d = crate::dml::datum_io::value_out_rs(
-            g.desc,
-            a as c_int,
-            def_p.cast(),
-            (&raw const g.vec[leaf_u]).cast(),
-            at,
-        )?;
+        let def = &*cols_p.add(leaf_u * col_off::DEF_SIZE).cast();
+        let vec = &*(&raw const g.vec[leaf_u]).cast();
+        let d = crate::dml::datum_io::value_out_rs(g.desc, a as c_int, def, vec, at)?;
         Ok((d, false))
     }
 }

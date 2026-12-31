@@ -1,4 +1,3 @@
-use crate::guard::opt_slice_mut;
 use crate::xact;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -66,17 +65,12 @@ pub(crate) fn sift_rs_f1_load_reg_put(relid: u32, load_ptr: *mut c_void, subid: 
 pub(crate) fn sift_rs_f1_load_reg_del(relid: u32) {
     F1_LOADS.with(|r| r.borrow_mut().remove(relid));
 }
-pub(crate) unsafe fn sift_rs_f1_load_reg_snap(by_sub: bool, subid: u32, dst: *mut *mut c_void, cap: c_int) -> c_int {
-    let list = F1_LOADS.with(|r| {
+pub(crate) fn sift_rs_f1_load_reg_snap(by_sub: bool, subid: u32) -> Vec<*mut c_void> {
+    F1_LOADS.with(|r| {
         let reg = r.borrow();
-        if by_sub { reg.snapshot_subxact(subid) } else { reg.snapshot_all() }
-    });
-    let n = list.len().min(cap.max(0) as usize);
-    let out = unsafe { opt_slice_mut(dst, n) };
-    for (d, p) in out.iter_mut().zip(&list[..n]) {
-        *d = (*p as *mut u8).cast();
-    }
-    n as i32
+        let list = if by_sub { reg.snapshot_subxact(subid) } else { reg.snapshot_all() };
+        list.into_iter().map(|p| (p as *mut u8).cast()).collect()
+    })
 }
 pub(crate) fn sift_rs_f1_load_row_tid(first_vb: u64, unit_idx: u32, row_idx: u32, vb_out: &mut u32, off_out: &mut u16) {
     let (vb, off) = load_row_tid(first_vb, unit_idx, row_idx);

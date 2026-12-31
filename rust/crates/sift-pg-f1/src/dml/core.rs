@@ -99,11 +99,6 @@ pub(crate) fn st_opts(st: *const HostTableState) -> *const crate::table::am::opt
     unsafe { F1TblRel::from_host(st) }.opts.get()
 }
 #[inline]
-pub(crate) fn dir_backpressure_rs(st: *const HostTableState) -> bool {
-    // SAFETY: caller passes a live `F1TblRel`.
-    unsafe { F1TblRel::from_host(st) }.dir_backpressure()
-}
-#[inline]
 pub(crate) fn dir_pressure_rs(st: *const HostTableState) -> bool {
     // SAFETY: caller passes a live `F1TblRel`.
     unsafe { F1TblRel::from_host(st) }.dir_pressure()

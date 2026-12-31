@@ -130,7 +130,6 @@ pub(crate) mod col_off {
     pub const VEC_OVF: usize = 64;
     pub const UNIT_NROWS: usize = 12;
     pub const SCHEMA_NCOLS: usize = 0;
-    pub const SCHEMA_KINDS: usize = 10;
     pub const SCHEMA_COLS: usize = 16;
     pub const SCHEMA_HASH: usize = 40;
     pub const DEF_SIZE: usize = 40;

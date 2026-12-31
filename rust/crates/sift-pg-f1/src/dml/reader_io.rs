@@ -13,9 +13,10 @@ use crate::dml::leaf::{CSiftTblSeg, SIFT_COL_MAX_COLS, SIFT_SB_PAGES, SIFT_SRC_C
 use crate::dml::open_table::F1Table;
 use crate::dml::reader_exec::{SiftF1TblRs, TblPartRs};
 use crate::dml::scan::exec::filter_page_vers_rs;
-use crate::dml::seg_layout::{layout_of_rs, pagg_spec_rs};
+use crate::dml::seg_layout::{layout_of_rs, pagg_spec};
 use crate::dml::versions::SegmentVersions;
 use crate::pagg::reader_preagg::sift_src_preagg_spec;
+use crate::pagg::types::SiftCPaggSpecC;
 use crate::scan::unit::seg::sift_col_unit_stored;
 use crate::store::pages::f1_pages;
 use crate::store_run::sel::{sift_src_vtype_size, sift_srcsel_rows_left};
@@ -108,7 +109,14 @@ fn rdr_wide_read_rs(
                 continue;
             }
             let d = if let Some(vr) = v {
-                crate::dml::datum_io::value_out_rs(desc.cast(), attno, def_p, ptr::from_ref(vr).cast(), i as u32)?
+                // SAFETY: `def_p` and `vr` are live `SiftColDef` and `SiftColVecC` pointers.
+                crate::dml::datum_io::value_out_rs(
+                    desc.cast(),
+                    attno,
+                    unsafe { &*def_p.cast() },
+                    unsafe { &*ptr::from_ref(vr).cast() },
+                    i as u32,
+                )?
             } else {
                 dflt
             };
@@ -566,10 +574,10 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut sift_abi::HostRel, 
             let st = tbl_rel_impl(rel)?;
             let l = layout_of_rs(rel, st.cast())?;
             let schema = (&*l).schema;
-            let mut sp = vec![0u8; 3512];
-            pagg_spec_rs(rel, schema.cast(), sp.as_mut_ptr().cast())?;
-            sift_ktab_spec(schema.cast(), sp.as_mut_ptr().cast());
-            sift_src_preagg_spec(sp.as_ptr().cast(), pa.cast());
+            let mut sp = <SiftCPaggSpecC as sift_pg_base::zero::FromZeros>::new_zeroed();
+            pagg_spec(&*rel, &*schema.cast(), &mut sp)?;
+            sift_ktab_spec(schema.cast(), (&raw mut sp).cast());
+            sift_src_preagg_spec((&raw const sp).cast(), pa.cast());
             Ok(())
         });
     }

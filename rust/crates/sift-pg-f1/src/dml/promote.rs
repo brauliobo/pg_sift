@@ -1,13 +1,12 @@
 //! Turns sealed write buffers into column segments.
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::dml::bulk::seg_page_rs;
-use crate::dml::c_prims::{rd_at, rel_off};
-use crate::dml::core::{dir_pressure_rs, load_wbuf_rs, refresh_rs};
+use crate::dml::core::{load_wbuf_rs, refresh};
+use crate::dml::core_orch::F1TblRel;
 use crate::dml::leaf::{
     BLCKSZ, CSiftTblSeg, SIFT_SB_PAGES, SIFT_SEG_WBUF_SEALED, SIFT_TBL_SEG_WBUF, SIFT_TBL_VBLOCKS_SB, tid_key,
 };
 use crate::dml::seal::{RowSource, SealSpec, Sealer};
-use crate::dml::seg_maint::dir_segs;
 use crate::host::sift_mem_budget_bytes;
 use crate::lane::ops::f1lt_flag_chains_rs;
 use crate::store::ops::CSiftDirChange;
@@ -33,7 +32,7 @@ struct Horizon {
 }
 struct SealedBuffer<'a> {
     rel: *mut HostRel,
-    st: *mut HostTableState,
+    st: &'a F1TblRel,
     pages: PgPages<'a>,
     entry: &'a CSiftSegEntry,
     seg: CSiftTblSeg,
@@ -48,9 +47,10 @@ pub(crate) unsafe fn promote_sealed(
     oldest: u32,
     vacuum: bool,
 ) -> Result<i32, SiftError> {
-    let horizon = Horizon { oldest, vacuum, pressure: dir_pressure_rs(st) };
-    // SAFETY: the caller keeps `rel` open, and the entries are copied before anything refreshes the directory.
-    let segs = unsafe { dir_segs(st) }.to_vec();
+    // SAFETY: the caller keeps `rel` open, with `st` as its state.
+    let st = unsafe { F1TblRel::from_host(st) };
+    let horizon = Horizon { oldest, vacuum, pressure: st.dir_pressure() };
+    let segs = st.dir_segs_copy();
     let mut promoted = 0;
     for entry in &segs {
         if entry.kind != SIFT_SEG_WBUF_SEALED || u32::from(entry.flags) & SIFT_TBL_SEG_WBUF as u32 == 0 {
@@ -73,7 +73,7 @@ pub(crate) unsafe fn promote_sealed(
         }
     }
     if promoted > 0 {
-        refresh_rs(rel, st)?;
+        refresh(rel, st)?;
     }
     Ok(promoted)
 }
@@ -107,7 +107,7 @@ impl SealedBuffer<'_> {
             budget: sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2),
         };
         // SAFETY: the caller keeps the promises.
-        let mut out = unsafe { Sealer::new(self.rel, self.st, spec) }?;
+        let mut out = unsafe { Sealer::new(self.rel, self.st.as_host(), spec) }?;
         let (mut memo, mut cur_sb, mut copy) = (F1FateMemo::default(), None, [0u8; BLCKSZ]);
         for p in 0..self.seg.npages {
             if !seg_page_rs(&self.pages, &mut self.seg, p, &mut copy)? {
@@ -144,8 +144,7 @@ impl SealedBuffer<'_> {
                 arg: (&raw mut switch).cast(),
                 release: old.extents.cast_const().cast(),
                 nrelease: old.count,
-                // SAFETY: the caller keeps the state alive.
-                immediate: unsafe { rd_at(self.st, rel_off::FRESH) },
+                immediate: self.st.fresh.get(),
                 nadd: 1,
                 ..CSiftDirChange::default()
             },

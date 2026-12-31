@@ -78,9 +78,8 @@ fn fetch_drop_scan_rs(st: *mut sift_abi::HostTableState, g: *mut GscanState) -> 
 fn fetch_fit_rs(st: *mut sift_abi::HostTableState, begin: bool) -> Result<c_int, SiftError> {
     unsafe {
         loop {
-            let mut slots = [ptr::null_mut::<c_void>(); SIFT_TBL_FETCH_SCANS];
+            let slots = sift_rs_f1_fcache_slots(st);
             let mut bytes = [u64::MAX; SIFT_TBL_FETCH_SCANS];
-            sift_rs_f1_fcache_slots(st, slots.as_mut_ptr());
             for i in 0..SIFT_TBL_FETCH_SCANS {
                 if !slots[i].is_null() {
                     let gs = &*slots[i].cast::<GscanState>();
@@ -92,7 +91,7 @@ fn fetch_fit_rs(st: *mut sift_abi::HostTableState, begin: bool) -> Result<c_int,
                 }
             }
             let budget = sift_cache_scan_bytes() as u64;
-            let res = sift_rs_f1_fcache_pick(st, bytes.as_ptr(), budget, begin);
+            let res = sift_rs_f1_fcache_pick(st, &bytes, budget, begin);
             if res >= 0 {
                 return Ok(res);
             }
@@ -109,15 +108,13 @@ fn fetch_scan_rs(
     sb: u32,
 ) -> Result<*mut GscanState, SiftError> {
     unsafe {
-        sift_rs_f1_fcache_sweep_dropped(st, false, Some(fetch_can_free), Some(fetch_free_ctx));
+        sift_rs_f1_fcache_sweep_dropped(st, false, |p| fetch_can_free(p), |p| fetch_free_ctx(p));
         let dir: *const c_void = rd_at(st, rel_off::DIR);
         let dir_ver: u32 = rd_at(dir, dir_off::VERSION);
         let tx_xmin = TransactionXmin;
-        let valid = sift_rs_f1_fcache_valid(st, dir_ver, tx_xmin, Some(fetch_live_dir_ver), rel);
+        let valid = sift_rs_f1_fcache_valid(st, dir_ver, tx_xmin, || fetch_live_dir_ver(rel));
         if !valid {
-            let mut old = [ptr::null_mut::<c_void>(); SIFT_TBL_FETCH_SCANS];
-            let n = sift_rs_f1_fcache_drain_all(st, old.as_mut_ptr(), SIFT_TBL_FETCH_SCANS as i32) as usize;
-            for &g in &old[..n] {
+            for g in sift_rs_f1_fcache_drain_all(st) {
                 fetch_drop_scan_rs(st, g.cast())?;
             }
         }
@@ -142,7 +139,14 @@ fn fetch_scan_rs(
     }
 }
 pub(crate) fn fetch_trim_rs(st: *mut sift_abi::HostTableState) -> Result<(), SiftError> {
-    unsafe { sift_rs_f1_fcache_sweep_dropped(st, true, Some(fetch_can_free), Some(fetch_free_ctx)) };
+    sift_rs_f1_fcache_sweep_dropped(
+        st,
+        true,
+        // SAFETY: dropped cache entries are live `GscanState` pointers.
+        |p| unsafe { fetch_can_free(p) },
+        // SAFETY: dropped cache entries are freed once when unreferenced.
+        |p| unsafe { fetch_free_ctx(p) },
+    );
     let _ = fetch_fit_rs(st, false)?;
     Ok(())
 }

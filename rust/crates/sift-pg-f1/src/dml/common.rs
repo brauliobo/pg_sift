@@ -1,6 +1,6 @@
 use crate::c::sift_host_alloc;
 #[cfg(feature = "host-pg")]
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 #[cfg(feature = "host-pg")]
 use sift_abi::HostRel;
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -20,16 +20,6 @@ pub(crate) fn active_lock_reload(
     let _ = crate::table::f2::pg::lock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK)?;
     st.reload_dir(rel);
     Ok(())
-}
-#[cfg(feature = "host-pg")]
-pub(crate) fn active_lock_reload_dir(
-    rel: *mut HostRel,
-    st: *mut sift_abi::HostTableState,
-) -> Result<*const c_void, sift_host::SiftError> {
-    // SAFETY: caller passes the live table state of `rel`.
-    let st = unsafe { crate::dml::core_orch::F1TblRel::from_host(st) };
-    active_lock_reload(rel, st)?;
-    Ok(st.dir.get().cast())
 }
 #[cfg(feature = "host-pg")]
 pub(crate) fn active_unlock(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {

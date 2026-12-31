@@ -6,8 +6,9 @@ use crate::dml::core_fetch::rec_tuple;
 use crate::dml::datum_io::row_in_rs;
 use crate::dml::heap_tuple::TupleRef;
 use crate::dml::leaf::CSiftTblLayout;
-use crate::dml::seg_layout::{layout_of_rs, layout_policy_rs, pagg_spec_rs, tbl_col_format_rs};
+use crate::dml::seg_layout::{layout_of_rs, layout_policy_rs, pagg_spec, tbl_col_format_rs};
 use crate::dml::stor_direct::{cbatch_reset, colw_add, colw_begin, colw_finish, colw_set_preagg};
+use crate::pagg::types::SiftCPaggSpecC;
 use crate::seg_write::ColSegWriter;
 use crate::seg_write::types::sift_colw_full;
 use crate::store::entry::sift_store_new_gen;
@@ -20,8 +21,8 @@ use sift_abi::{HostMemCtx, HostRel, HostTableState, HostWriteTarget, PgTupleDesc
 use sift_host::SiftError;
 use sift_pg_base::pg::pages::PgPages;
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
+use sift_pg_base::zero::FromZeros;
 use sift_table_f1::wbuf::PageRec;
-const PREAGG_SPEC_WORDS: usize = 3512 / 8;
 /// The transaction and the command that wrote a row.
 pub(crate) type RowVersion = (u32, u32);
 /// Where the values of a row come from.
@@ -103,7 +104,8 @@ impl RowShredder {
             RowSource::Values(row) => row,
             _ => RowDatums { values: &self.values, nulls: &self.nulls },
         };
-        each(&mut row_in_rs(self.layout, self.desc, tid, row.values, row.nulls)?)
+        // SAFETY: `self.layout` stays live for the lifetime of this `RowShredder`.
+        each(&mut row_in_rs(unsafe { &*self.layout }, self.desc, tid, row.values, row.nulls)?)
     }
 }
 /// What a [`Sealer`] writes.
@@ -184,12 +186,10 @@ impl Sealer {
         })
     }
     /// Goes on with the same relation, opened again.
-    ///
-    /// # Safety
-    /// As for [`Self::new`].
-    pub(crate) unsafe fn reopened(&mut self, rel: *mut HostRel) {
-        self.rel = rel;
-        self.rows.desc = crate::table::f2::leaf_fast::relation_desc(rel).cast();
+    pub(crate) fn reopened(&mut self, rel: &HostRel) {
+        let rel_ptr = ptr::from_ref(rel).cast_mut();
+        self.rel = rel_ptr;
+        self.rows.desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr).cast();
     }
     pub(crate) const fn layout(&self) -> *const CSiftTblLayout {
         self.layout
@@ -249,9 +249,10 @@ impl Sealer {
         let format = i64::from(tbl_col_format_rs(self.spec.vers));
         let budget = self.spec.budget;
         let writer = colw_begin(format, target, schema.cast(), self.policy, self.cx, generation, budget)?;
-        let mut spec = vec![0u64; PREAGG_SPEC_WORDS];
-        pagg_spec_rs(self.rel, schema.cast(), spec.as_mut_ptr().cast())?;
-        colw_set_preagg(writer, spec.as_ptr().cast())?;
+        let mut spec = SiftCPaggSpecC::new_zeroed();
+        // SAFETY: `self.rel` is open and `schema` belongs to `self.layout`.
+        pagg_spec(unsafe { &*self.rel }, unsafe { &*schema.cast() }, &mut spec)?;
+        colw_set_preagg(writer, (&raw const spec).cast())?;
         Ok(SegmentWriter { target, writer })
     }
     /// Writes what is pending and completes the open segment, when there is one.
