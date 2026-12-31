@@ -110,7 +110,7 @@ fn ensure_spill_bucket(st: &mut CF2Stage, bucket_id: usize) -> Result<*mut sift_
             };
             drop(_mcxt);
             *slot = res?;
-            sift_r3_st_stats_add_spill(st, 0, 1, 0, false);
+            sift_r3_st_stats_add_spill(st, 0, 1, 0, false)?;
         }
         Ok(*slot)
     }
@@ -140,10 +140,10 @@ unsafe fn write_to_spill(st: &mut CF2Stage, mut s: CStageSlice, data: *const u8)
         wres?;
         head.spilled += 1;
         let total_b = (len + core::mem::size_of::<CStagePosition>() + core::mem::size_of::<CStageSlice>()) as u64;
-        sift_r3_st_stats_add_spill(st, total_b, 0, 1, false);
+        sift_r3_st_stats_add_spill(st, total_b, 0, 1, false)?;
         st.spilled_slices += 1;
         sift_r3_st_progress_build_mem(st.pool_used, st.budget, st.spilled_slices);
-        sift_r3_st_stats_add(STAT_VAL_TEMP_BYTES, s.key_comp_len as u64);
+        sift_r3_st_stats_add(STAT_VAL_TEMP_BYTES, s.key_comp_len as u64)?;
         Ok(())
     }
 }
@@ -205,7 +205,7 @@ fn evict_largest_partition(st: &mut CF2Stage, need: usize) -> Result<bool, SiftE
         let Some(vp) = victim_idx else {
             return Ok(false);
         };
-        sift_r3_st_stats_add(STAT_EVICTIONS, 1);
+        sift_r3_st_stats_add(STAT_EVICTIONS, 1)?;
         let mut freed = 0usize;
         while (*st.heads.add(vp)).resident > 0 && freed < need {
             let ram = (*st.heads.add(vp)).ram;
@@ -457,7 +457,7 @@ pub(crate) fn stage_next_impl(st: &CF2Stage, it: &mut CStageSliceIter) -> Result
         sift_pg_base::c::buffile_read_exact(it.file, (&raw mut it.slice).cast(), core::mem::size_of::<CStageSlice>())?;
         it.head.spilled -= 1;
         if it.head.spilled == 0 && st.parallel {
-            sift_r3_st_buffile_close_slot(&mut it.file, false);
+            sift_r3_st_buffile_close_slot(&mut it.file, false)?;
         }
         Ok(&it.slice as *const CStageSlice)
     }
@@ -514,7 +514,7 @@ pub(crate) unsafe fn stage_claim_order_impl(st: &CF2Stage, order: *mut u32, rem:
 pub(crate) fn stage_drop_bucket_impl(st: &mut CF2Stage, bucket_id: c_int) -> Result<(), SiftError> {
     unsafe {
         if !st.parallel {
-            sift_r3_st_buffile_close_slot(st.spill_buckets.add(bucket_id as usize), false);
+            sift_r3_st_buffile_close_slot(st.spill_buckets.add(bucket_id as usize), false)?;
             return Ok(());
         }
         for w in 0..st.nparticipants {

@@ -150,8 +150,8 @@ sift_stage_note_sub_scan(void)
 }
 
 /* The shared table of slabs that several writers fill, or NULL without shared memory. */
-SiftL0Table *
-sift_l0_hot_table(void)
+static SiftL0Table *
+bl_attach_hot_table(void)
 {
 	if (!bl_hot_table) {
 		void	   *raw = sift_dsm_try(TABLE_NAME, sizeof(SiftL0Table) + PG_CACHE_LINE_SIZE, bl_table_init);
@@ -164,9 +164,10 @@ sift_l0_hot_table(void)
 	}
 	return bl_hot_table;
 }
+SiftStatus sift_l0_hot_table(SiftL0Table **out, SiftErrBuf *err) { SIFT_REPORT(*out = bl_attach_hot_table()); }
 
 /* How busy the writers of a partition are. */
-SiftCombQueue *sift_l0_part_queue(Relation rel, uint64 part_id) { return &sift_part_stripes()[sift_part_shard_stripe(&rel->rd_locator, part_id, 0)]; }
+SiftStatus sift_l0_part_queue(Relation rel, uint64 part_id, SiftCombQueue **out, SiftErrBuf *err) { SIFT_REPORT(*out = &sift_part_stripes()[sift_part_shard_stripe(&rel->rd_locator, part_id, 0)]); }
 
 /* Whether a test wants the step `tag` to fail. */
 bool
@@ -180,23 +181,30 @@ sift_test_dsm_fails(const char *tag)
 }
 
 /* ---- Typed infallible build helpers ---- */
-Oid sift_bl_set_col_building(Oid oid) { Oid prev = sift_col_building; sift_col_building = oid; return prev; }
-void sift_bl_worker_abort_set(SiftF2Build *bs) {
+Oid sift_bl_set_col_building(Oid oid) {
+	Oid			prev = sift_col_building;
+
+	sift_col_building = oid;
+	return prev;
+}
+static void bl_set_worker_abort(SiftF2Build *bs) {
 	if (bs)
 		sift_shm_register_before_exit(bl_worker_abort, 0);
 	bl_active_worker_build = bs;
 }
-Size sift_bl_tuplesort_est(int np) { return tuplesort_estimate_shared(np); }
+SiftStatus sift_bl_worker_abort_set(SiftF2Build *bs, SiftErrBuf *err) { SIFT_REPORT(bl_set_worker_abort(bs)); }
+SiftStatus sift_bl_tuplesort_est(int np, Size *out, SiftErrBuf *err) { SIFT_REPORT(*out = tuplesort_estimate_shared(np)); }
 Size sift_bl_dsa_min_size(void) { return dsa_minimum_size(); }
 int sift_bl_max_safe_fds(void) { return max_safe_fds; }
 void sift_bl_spin_init(void *lock) { SpinLockInit((slock_t *) lock); }
 void sift_bl_spin_acquire(void *lock) { SpinLockAcquire((slock_t *) lock); }
 void sift_bl_spin_release(void *lock) { SpinLockRelease((slock_t *) lock); }
-void sift_bl_buffile_close_slot(void **slot, bool unwind) {
+static void bl_close_slot(void **slot, bool unwind) {
 	BufFile *volatile f = (BufFile *) *slot;
 	unwind ? sift_buffile_close_unwind(&f) : sift_buffile_close(&f);
 	*slot = (void *) f;
 }
+SiftStatus sift_bl_buffile_close_slot(void **slot, bool unwind, SiftErrBuf *err) { SIFT_REPORT(bl_close_slot(slot, unwind)); }
 void sift_bl_phase_visit(int32 w) {
 	if (w >= 0 && w <= 8)
 		sift_phase_visit(w == 0	  ? sift_resource_id(col_build_stage, part_weights_visits, count)
@@ -209,7 +217,7 @@ void sift_bl_phase_visit(int32 w) {
 						 : w == 7 ? sift_resource_id(col_build_stage, f2_build_stage_begin_visits, count)
 								  : sift_resource_id(col_build_stage, f2_stage_begin_visits, count));
 }
-uint64 sift_bl_val_heap_blocks(Relation heap) {
+static uint64 bl_heap_blocks(Relation heap) {
 #ifdef SIFT_TESTING
 	return pgstat_should_count_relation(heap) ? heap->pgstat_info->counts.blocks_fetched : 0;
 #else
@@ -217,10 +225,11 @@ uint64 sift_bl_val_heap_blocks(Relation heap) {
 	return 0;
 #endif
 }
-void sift_bl_file_close(int fd) { FileClose((File) fd); }
-void sift_bl_table_endscan(void *scan) { table_endscan((TableScanDesc) scan); }
+SiftStatus sift_bl_val_heap_blocks(Relation heap, uint64 *out, SiftErrBuf *err) { SIFT_REPORT(*out = bl_heap_blocks(heap)); }
+SiftStatus sift_bl_file_close(int fd, SiftErrBuf *err) { SIFT_REPORT(FileClose((File) fd)); }
+SiftStatus sift_bl_table_endscan(void *scan, SiftErrBuf *err) { SIFT_REPORT(table_endscan((TableScanDesc) scan)); }
 Size sift_bl_debug_query_len(void) { return debug_query_string ? strlen(debug_query_string) + 1 : 0; }
-void sift_bl_val_ins_end(void *ins_p, IndexInfo *info) {
+static void bl_end_insert(void *ins_p, IndexInfo *info) {
 	BlValInsert *ins = (BlValInsert *) ins_p;
 	ExecDropSingleTupleTableSlot(ins->slot);
 	FreeExecutorState(ins->estate);
@@ -229,7 +238,8 @@ void sift_bl_val_ins_end(void *ins_p, IndexInfo *info) {
 	pfree(ins);
 	sift_progress_build_end();
 }
-void sift_bl_log_debug1(const char *msg) { elog(DEBUG1, "%s", msg); }
+SiftStatus sift_bl_val_ins_end(void *ins, IndexInfo *info, SiftErrBuf *err) { SIFT_REPORT(bl_end_insert(ins, info)); }
+SiftStatus sift_bl_log_debug1(const char *msg, SiftErrBuf *err) { SIFT_REPORT(elog(DEBUG1, "%s", msg)); }
 void sift_bl_stats_monotonic(void) {
 #ifdef SIFT_TESTING
 	sift_f2_build_stats_monotonic();
@@ -239,7 +249,10 @@ void sift_bl_stats_set(const struct SiftF2StageStats *stats, int32 ranges, int32
 #ifdef SIFT_TESTING
 	sift_f2_build_set_stats(stats, ranges, parts_written, workers);
 #else
-	(void) stats; (void) ranges; (void) parts_written; (void) workers;
+	(void) stats;
+	(void) ranges;
+	(void) parts_written;
+	(void) workers;
 #endif
 }
 void sift_bl_stats_on_error(void) {
@@ -276,25 +289,34 @@ void sift_bl_stage_stats_set_cur(struct SiftF2StageStats *stats) {
 	(void) stats;
 #endif
 }
-void sift_bl_stage_stats_add(int32 field_id, uint64 count) {
+static void bl_count_stage(int32 field_id, uint64 count) {
 #ifdef SIFT_TESTING
 	if (field_id == 8)
 		SIFT_STAGE_COUNT(chunks_encoded);
 	else if (field_id == 9)
 		SIFT_STAGE_COUNT(stream_parts_written);
 	else if (sift_f2_stage_stats_cur) {
-		if (field_id == 1) SIFT_STAGE_ADD(buf_file_seeks, count);
-		else if (field_id == 2) SIFT_STAGE_ADD(chunks_decoded, count);
-		else if (field_id == 3) SIFT_STAGE_ADD(evictions, count);
-		else if (field_id == 4) SIFT_STAGE_ADD(reduce_passes, count);
-		else if (field_id == 5) SIFT_STAGE_ADD(validation_payload_bytes_decoded, count);
-		else if (field_id == 6) SIFT_STAGE_ADD(validation_temp_bytes, count);
-		else if (field_id == 7) SIFT_STAGE_ADD(write_payload_rows, count);
+		if (field_id == 1)
+			SIFT_STAGE_ADD(buf_file_seeks, count);
+		else if (field_id == 2)
+			SIFT_STAGE_ADD(chunks_decoded, count);
+		else if (field_id == 3)
+			SIFT_STAGE_ADD(evictions, count);
+		else if (field_id == 4)
+			SIFT_STAGE_ADD(reduce_passes, count);
+		else if (field_id == 5)
+			SIFT_STAGE_ADD(validation_payload_bytes_decoded, count);
+		else if (field_id == 6)
+			SIFT_STAGE_ADD(validation_temp_bytes, count);
+		else if (field_id == 7)
+			SIFT_STAGE_ADD(write_payload_rows, count);
 	}
 #else
-	(void) field_id; (void) count;
+	(void) field_id;
+	(void) count;
 #endif
 }
+SiftStatus sift_bl_stage_stats_add(int32 field_id, uint64 count, SiftErrBuf *err) { SIFT_REPORT(bl_count_stage(field_id, count)); }
 bool sift_bl_stage_in_validation(void) {
 #ifdef SIFT_TESTING
 	return sift_f2_stage_in_validation;

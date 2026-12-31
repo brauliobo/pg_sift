@@ -133,12 +133,12 @@ postgres/buf/page/pin.c	allocate*4 loop*3	sift_f2s3_pin_win_take_check_try
 postgres/buf/page/pin.c	loop*2	f2r_read_scope_map sift_f2s3_pin_win_drain_batch_try
 postgres/buf/page/pin.c	loop*2 read write	f2r_seal_init
 postgres/buf/page/pin.c	read	f2r_test_init_hash f2r_try_meta_lock lock_meta
-postgres/buf/wal/journal.c	allocate*3	sift_href_open
+postgres/buf/wal/journal.c	allocate*3	href_open
 postgres/buf/wal/journal.c	allocate*3 loop*2	sift_jrnl_edges
-postgres/buf/wal/journal.c	loop	jrnl_find_indkey sift_f2s3_jrnl_visit sift_href_project sift_jrnl_explicit
+postgres/buf/wal/journal.c	loop	href_project jrnl_find_indkey sift_f2s3_jrnl_visit sift_jrnl_explicit
 postgres/buf/wal/journal.c	loop read	href_hold_block
 postgres/buf/wal/journal.c	loop*3	sift_f2s3_jrnl_hear_check_try
-postgres/buf/wal/journal.c	write*2	sift_l0_log_append
+postgres/buf/wal/journal.c	write*2	bl_log_l0_append
 postgres/buf/page/write.c		sift_f2_pg_xform_visit
 postgres/buf/page/write.c	allocate loop*2 read*2	f2e_probe_next
 postgres/buf/page/write.c	allocate*2	f2e_vac_hash sift_f2s3_hp_begin_try

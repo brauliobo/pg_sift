@@ -261,7 +261,7 @@ unsafe fn stage_merge_batch(
                     &mut (*reduced_out).offset,
                     &mut hdr_written,
                 )?;
-                sift_r3_st_stats_add_spill(st, hdr_written as u64, 0, 0, true);
+                sift_r3_st_stats_add_spill(st, hdr_written as u64, 0, 0, true)?;
                 dst_rb = bs_rowbuf_new(spec)?;
             }
             open_batch_cursors(
@@ -296,7 +296,7 @@ unsafe fn stage_merge_batch(
                 }
                 sift_pg_base::pg::check_interrupts()?;
                 if es.is_some() {
-                    sift_r3_st_stats_add(STAT_WRITE_PAYLOAD_ROWS, 1);
+                    sift_r3_st_stats_add(STAT_WRITE_PAYLOAD_ROWS, 1)?;
                 }
                 if !unique.is_null() {
                     sift_r3_st_unique_order_visit_try(unique, top)?;
@@ -325,7 +325,7 @@ unsafe fn stage_merge_batch(
                     {
                         let (freed, mut cw) = ((*dst_rb).mem_bytes as usize, 0usize);
                         sift_r3_stage_stream_chunk(&*dst_rb, dels, ndels, &*reduce_out, &mut cw)?;
-                        sift_r3_st_stats_add_spill(st, cw as u64, 0, 0, true);
+                        sift_r3_st_stats_add_spill(st, cw as u64, 0, 0, true)?;
                         build_rowbuf_reset_impl(&mut *dst_rb);
                         if freed > (*dst_rb).mem_bytes as usize {
                             sift_r3_p1_mem_release_os(freed - (*dst_rb).mem_bytes as usize);
@@ -350,7 +350,7 @@ unsafe fn stage_merge_batch(
                 let (mut cw, mut ew) = (0usize, 0usize);
                 sift_r3_stage_stream_chunk(&*dst_rb, dels, ndels, &*reduce_out, &mut cw)?;
                 sift_r3_stage_stream_end(&*reduce_out, &mut ew)?;
-                sift_r3_st_stats_add_spill(st, (cw + ew) as u64, 0, 1, true);
+                sift_r3_st_stats_add_spill(st, (cw + ew) as u64, 0, 1, true)?;
                 let (out_fileno, out_offset) = ((*reduced_out).fileno, (*reduced_out).offset);
                 *reduced_out = CStageSlice {
                     part_idx: (*batch).part_idx,
@@ -421,9 +421,9 @@ fn reduce_append(st: &mut CF2Stage, rd: &mut CStageReduce, rslot: usize) -> Resu
             let file = super::stage::create_temp_file();
             drop(_mcxt);
             rd.files[rslot] = file?.cast();
-            sift_r3_st_stats_add_spill(st, 0, 1, 0, true);
+            sift_r3_st_stats_add_spill(st, 0, 1, 0, true)?;
         }
-        sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1);
+        sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1)?;
         super::stage_cursor::buffile_seek_checked(
             rd.files[rslot],
             rd.end_fileno[rslot],

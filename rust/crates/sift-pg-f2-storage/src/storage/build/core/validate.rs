@@ -200,7 +200,7 @@ unsafe fn scan_candidates(
         sift_r3_par_spin_acquire(&mut (*plan_ptr).lock);
         (*plan_ptr).completed += completed;
         sift_r3_par_spin_release(&mut (*plan_ptr).lock);
-        sift_r3_val_scan_ctx_end(&*slot, moves, scan.cast::<sift_abi::HostIndexScan>().as_ref());
+        sift_r3_val_scan_ctx_end(&*slot, moves, scan.cast::<sift_abi::HostIndexScan>().as_ref())?;
         total.fetch_add(scanned, Ordering::SeqCst);
         res
     }
@@ -348,12 +348,12 @@ pub unsafe fn sift_r3_f2_validate_worker(seg: *mut c_void, toc: *mut c_void) -> 
         sift_r3_par_worker_begin_try(&mut w, toc)?;
         let sh_ptr = w.shared.cast::<CValidationShared>();
         let handle = sift_r3_val_worker_mq_attach_try(w.parts, sift_r3_par_worker_number(), seg)?;
-        let blocks = sift_r3_val_heap_blocks(w.heap);
+        let blocks = sift_r3_val_heap_blocks(w.heap)?;
         let plan = sh_ptr.byte_add((*sh_ptr).plan_offset).cast::<CValidationPlan>();
         let build_raw = sh_ptr.cast::<u8>().add(core::mem::size_of::<CValidationShared>());
         let build_snap = sift_r3_val_restore_snap_try(build_raw)?;
         let sres = scan_candidates(w.heap, w.index, w.snapshot, plan, build_snap, 1, handle, -1, &(*sh_ptr).scanned);
-        let after = sift_r3_val_heap_blocks(w.heap);
+        let after = sift_r3_val_heap_blocks(w.heap)?;
         (*sh_ptr).blocks.fetch_add(after.saturating_sub(blocks), Ordering::SeqCst);
         sift_r3_val_mq_detach(handle);
         sift_r3_par_worker_end(&mut w);
@@ -392,7 +392,7 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
             let reference = sift_r3_val_est_snap_space(snapshot);
             let mut spill: c_int = -1;
             let plan_ptr = plan_validation(heap, &mut spill)?;
-            let blocks_before = sift_r3_val_heap_blocks(heap);
+            let blocks_before = sift_r3_val_heap_blocks(heap)?;
             sift_r3_val_progress_start_try(&*index, (*plan_ptr).selected)?;
             let ins = sift_r3_val_ins_begin_try(&*heap, &*index, info.cast(), state)?;
             let mut workers =
@@ -404,10 +404,10 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
             }
             if reserved > budget {
                 if spill >= 0 {
-                    sift_r3_val_file_close(spill);
+                    sift_r3_val_file_close(spill)?;
                 }
                 scope_free(plan_ptr);
-                sift_r3_val_ins_end(ins, info.cast());
+                sift_r3_val_ins_end(ins, info.cast())?;
                 return Err(SiftError::limit(
                     "sift: concurrent validation snapshots exceed the maintenance budget".to_owned(),
                     "Increase maintenance_work_mem for this build.",
@@ -452,12 +452,12 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
                 wal_before.as_ptr(),
                 spill,
                 &*state,
-            );
+            )?;
             if spill >= 0 {
-                sift_r3_val_file_close(spill);
+                sift_r3_val_file_close(spill)?;
             }
             scope_free(plan_ptr);
-            sift_r3_val_ins_end(ins, info.cast());
+            sift_r3_val_ins_end(ins, info.cast())?;
             *out_blocks = worker_blocks;
             Ok(())
         })

@@ -137,7 +137,7 @@ pub(crate) fn flush_dir<'r>(
 
 /// Tells who waits for it that the slab of a partition became `part`.
 pub(crate) fn after_part(rel: &HostRel, part_id: u64, part: Option<&CPartDesc>) -> Result<(), SiftError> {
-    cool_part(rel, part_id);
+    cool_part(rel, part_id)?;
     let Some(part) = part else {
         return Ok(());
     };

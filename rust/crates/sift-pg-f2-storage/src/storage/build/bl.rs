@@ -67,21 +67,13 @@ impl BuildIndex {
 unsafe extern "C" {
     pub fn sift_f2_progress_row(t: *mut crate::f2::manifest::prog_vm_rt::CSiftF2RowTicker);
     pub fn sift_bl_set_col_building(oid: u32) -> u32;
-    pub fn sift_bl_worker_abort_set(bs: *mut HostF2Build);
-    pub fn sift_bl_tuplesort_est(np: c_int) -> usize;
     pub fn sift_bl_dsa_min_size() -> usize;
     pub fn sift_bl_max_safe_fds() -> c_int;
     pub fn sift_bl_spin_init(lock: *mut u8);
     pub fn sift_bl_spin_acquire(lock: *mut u8);
     pub fn sift_bl_spin_release(lock: *mut u8);
-    pub fn sift_bl_buffile_close_slot(slot: *mut *mut HostBufFile, unwind: bool);
     pub fn sift_bl_phase_visit(which: i32);
-    pub fn sift_bl_val_heap_blocks(heap: *mut HostRel) -> u64;
-    pub fn sift_bl_file_close(fd: c_int);
-    pub fn sift_bl_table_endscan(scan: *mut c_void);
     pub fn sift_bl_debug_query_len() -> usize;
-    pub fn sift_bl_val_ins_end(ins: *mut c_void, info: *mut PgIndexInfo);
-    pub fn sift_bl_log_debug1(msg: *const c_char);
     pub fn sift_bl_stats_monotonic();
     pub fn sift_bl_stats_set(
         stats: *const sift_abi::handles::SiftAggScanStats,
@@ -94,11 +86,18 @@ unsafe extern "C" {
     pub fn sift_bl_par_merge_worker_batches(val: c_int);
     pub fn sift_bl_par_set_col_workers(n: c_int);
     pub fn sift_bl_stage_stats_set_cur(stats: *mut sift_abi::handles::SiftAggScanStats);
-    pub fn sift_bl_stage_stats_add(field_id: i32, count: u64);
     pub fn sift_bl_stage_in_validation() -> bool;
-    pub fn sift_pg_tranche_register(tranche: c_int, name: *const c_char);
 }
 sift_pg_base::pg_status! {
+    pub fn sift_bl_worker_abort_set(bs: *mut HostF2Build);
+    pub fn sift_bl_tuplesort_est(np: c_int, out: *mut usize);
+    pub fn sift_bl_buffile_close_slot(slot: *mut *mut HostBufFile, unwind: bool);
+    pub fn sift_bl_val_heap_blocks(heap: *mut HostRel, out: *mut u64);
+    pub fn sift_bl_file_close(fd: c_int);
+    pub fn sift_bl_table_endscan(scan: *mut c_void);
+    pub fn sift_bl_val_ins_end(ins: *mut c_void, info: *mut PgIndexInfo);
+    pub fn sift_bl_log_debug1(msg: *const c_char);
+    pub fn sift_bl_stage_stats_add(field_id: i32, count: u64);
     pub fn sift_pg_f2_bl_op1(r: *mut BuildIndex);
     pub fn sift_pg_f2_bl_op2(r: *mut BuildIndex);
     pub fn sift_pg_f2_bl_op3(r: *mut BuildIndex);

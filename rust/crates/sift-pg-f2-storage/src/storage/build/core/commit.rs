@@ -234,7 +234,7 @@ pub fn sift_r3_f2_build_stage_end(bs: &HostF2Build) -> Result<(), SiftError> {
         let b = CBuildPtr(bs.as_ptr().cast());
         let st = *b.stage();
         *b.stage() = ptr::null_mut();
-        crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_close(st.cast(), false);
+        crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_close(st.cast(), false)?;
         Ok(())
     }
 }
@@ -287,7 +287,7 @@ pub unsafe fn sift_r3_f2_build_record_part(
         out.nparts += 1;
         fence(Ordering::Release);
         out.has_part = true;
-        sift_r3_bs_count_stream_part();
+        sift_r3_bs_count_stream_part()?;
         *b.parts_written() += 1;
         Ok(())
     }
@@ -369,7 +369,7 @@ pub fn sift_r3_f2_build_drop(bs: &HostF2Build, unwind: bool) -> Result<(), SiftE
         if !fz.is_null() {
             sift_r3_bs_fuse_end_try(fz, unwind)?;
         }
-        crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_close(st.cast(), unwind);
+        crate::f2::storage::build::core::stage::exports::sift_r3_f2_stage_close(st.cast(), unwind)?;
         Ok(())
     }
 }

@@ -102,7 +102,7 @@ fn cursor_seek(cur: &mut CStageSliceCursor) -> Result<(), SiftError> {
         if cur.owns_file {
             return Ok(());
         }
-        sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1);
+        sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1)?;
         buffile_seek_checked(cur.spill_file, cur.next_fileno, cur.next_offset, "sift: staged build spill seek failed")
     }
 }

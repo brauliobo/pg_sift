@@ -37,8 +37,8 @@ pub unsafe fn sift_r3_bs_alloc_grow_try(cap: usize, need: usize) -> Result<usize
     unsafe { r.build_result()? };
     Ok(r.value as usize)
 }
-pub unsafe fn sift_r3_bs_count_stream_part() {
-    unsafe { sift_bl_stage_stats_add(9, 1) };
+pub unsafe fn sift_r3_bs_count_stream_part() -> Result<(), SiftError> {
+    crate::guard::call_host(|err| unsafe { sift_bl_stage_stats_add(9, 1, err) })
 }
 pub unsafe fn sift_r3_bs_fuse_can_begin_try(index: &HostRel) -> Result<bool, SiftError> {
     let mut r = BuildIndex::new(5, 0, index.as_ptr());
@@ -272,8 +272,8 @@ pub unsafe fn sift_r3_p1_cdict_disown(cb: *mut c_void, cdict: *mut sift_abi::han
         }
     }
 }
-pub unsafe fn sift_r3_stage_count_chunk() {
-    unsafe { sift_bl_stage_stats_add(8, 1) };
+pub unsafe fn sift_r3_stage_count_chunk() -> Result<(), SiftError> {
+    crate::guard::call_host(|err| unsafe { sift_bl_stage_stats_add(8, 1, err) })
 }
 pub unsafe fn sift_r3_stage_buffile_tell(out: &sift_abi::HostBufFile) -> Result<(c_int, i64), SiftError> {
     let mut r = PartitionTier { partition: ptr::null_mut(), ..PartitionTier::new(11, 0, out.as_ptr()) };

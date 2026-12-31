@@ -307,10 +307,10 @@ pub(crate) fn wide_write_impl(
             if !bw.is_null() {
                 sift_r3_pf_bulk_abort(bw, run, holdoff);
             }
-            crate::f2::storage::build::core::stage_abi::sift_r3_st_buffile_close_slot(&mut spool.file, true);
+            crate::f2::storage::build::core::stage_abi::sift_r3_st_buffile_close_slot(&mut spool.file, true)?;
             return Err(e);
         }
-        crate::f2::storage::build::core::stage_abi::sift_r3_st_buffile_close_slot(&mut spool.file, false);
+        crate::f2::storage::build::core::stage_abi::sift_r3_st_buffile_close_slot(&mut spool.file, false)?;
         let _ = sift_r3_mcxt_current();
         res
     }

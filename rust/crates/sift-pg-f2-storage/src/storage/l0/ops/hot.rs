@@ -61,7 +61,10 @@ pub(crate) fn settle(rel: &HostRel, entry: &SiftPartitionEntry, refs: bool, busy
         let page = SlabPage::read(rel, part_id as u32, tail.l0_head)?;
         dir = page.header.is_dir().then(|| page.directory()).transpose()?;
     }
-    let stays_cold = dir.map_or_else(|| !part_is_hot(rel, part_id, busy), |dir| dir.is_heapref() != refs);
+    let stays_cold = match dir {
+        Some(dir) => dir.is_heapref() != refs,
+        None => !part_is_hot(rel, part_id, busy)?,
+    };
     if stays_cold {
         return Ok(Sharing::Cold);
     }

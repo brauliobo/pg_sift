@@ -402,7 +402,7 @@ pub unsafe fn cdf_subxact_rs(
 }
 pub unsafe fn cdf_finish_rs(txn: *mut crate::types::CTxnStage) -> Result<(), SiftError> {
     unsafe {
-        let host = crate::leaf::cd_txn_stage_get_host(txn.cast());
+        let host = crate::leaf::cd_txn_stage_get_host(&*txn);
         sift_col_delta_stage_free(host.cast());
         crate::leaf::cd_txn_stage_set_host(&mut *txn, ptr::null_mut(), None, None, true);
     }

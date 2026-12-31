@@ -24,14 +24,19 @@ unsafe fn scan_count(heap: *const sift_abi::HostRel) -> u64 {
     if stats.is_null() { 0 } else { unsafe { rd_at(stats, pg_layout().stat_scans) } }
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn report_validation(heap: *mut sift_abi::HostRel, build: *const BuildSnapshotRs, workers: u64) {
+pub(crate) unsafe fn report_validation(
+    heap: *mut sift_abi::HostRel,
+    build: *const BuildSnapshotRs,
+    workers: u64,
+) -> Result<(), SiftError> {
     unsafe {
         let b = &*build;
-        let blocks = workers + crate::host::sift_f2_validation_heap_blocks(heap) - b.blocks;
+        let blocks = workers + crate::host::sift_f2_validation_heap_blocks(heap)? - b.blocks;
         let scans = scan_count(heap.cast()) - b.scans;
         let msg = format!("sift validation counters: blocks={blocks} leader_scans={scans}\0");
         crate::common::sift_tbl_f2_pg_log(14, msg.as_ptr().cast());
     }
+    Ok(())
 }
 pub fn fast_q_ext(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Option<u64> {
     unsafe {

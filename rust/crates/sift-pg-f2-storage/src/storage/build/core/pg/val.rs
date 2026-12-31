@@ -12,7 +12,6 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
-use std::ffi::CString;
 
 /* ---- `build_ffi/validate.rs` hooks ---- */
 pub unsafe fn sift_r3_val_concurrent_scan_try(
@@ -36,8 +35,10 @@ pub unsafe fn sift_r3_val_capture_try(
     unsafe { r.validate_result()? };
     Ok(r.info.cast())
 }
-pub unsafe fn sift_r3_val_heap_blocks(heap: *mut HostRel) -> u64 {
-    unsafe { sift_bl_val_heap_blocks(heap) }
+pub unsafe fn sift_r3_val_heap_blocks(heap: *mut HostRel) -> Result<u64, SiftError> {
+    let mut blocks = 0;
+    crate::guard::call_host(|err| unsafe { sift_bl_val_heap_blocks(heap, &mut blocks, err) })?;
+    Ok(blocks)
 }
 pub unsafe fn sift_r3_val_cv_init(cv: *mut u8) {
     unsafe { sift_pg_sys::pg::ConditionVariableInit(cv.cast()) };
@@ -61,8 +62,8 @@ pub unsafe fn sift_r3_val_file_read_try(fd: c_int, buf: *mut u8, bytes: usize, o
     let mut r = BuildIndex { result_code: fd, value: bytes as u64, position: off, ..BuildIndex::new(1, 2, buf) };
     unsafe { r.validate_result() }
 }
-pub unsafe fn sift_r3_val_file_close(fd: c_int) {
-    unsafe { sift_bl_file_close(fd) };
+pub unsafe fn sift_r3_val_file_close(fd: c_int) -> Result<(), SiftError> {
+    crate::guard::call_host(|err| unsafe { sift_bl_file_close(fd, err) })
 }
 pub unsafe fn sift_r3_val_fill_vm_window_try(
     heap: &HostRel,
@@ -110,16 +111,17 @@ pub unsafe fn sift_r3_val_scan_ctx_end(
     slot: &sift_abi::HostSlot,
     moves: *mut c_void,
     scan: Option<&sift_abi::HostIndexScan>,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         if !moves.is_null() {
             crate::f2::storage::col_delta::validate::sift_cdi_validation_end(moves.cast());
         }
         sift_pg_sys::pg::ExecDropSingleTupleTableSlot(slot.as_ptr().cast());
         if let Some(scan) = scan {
-            sift_bl_table_endscan(scan.as_ptr().cast());
+            crate::guard::call_host(|err| sift_bl_table_endscan(scan.as_ptr().cast(), err))?;
         }
     }
+    Ok(())
 }
 pub unsafe fn sift_r3_val_scan_tidrange_try(
     heap: &HostRel,
@@ -328,8 +330,8 @@ pub unsafe fn sift_r3_val_ins_begin_try(
     unsafe { r.validate_result()? };
     Ok(r.slot.cast())
 }
-pub unsafe fn sift_r3_val_ins_end(ins: *mut c_void, info: *mut sift_abi::PgIndexInfo) {
-    unsafe { sift_bl_val_ins_end(ins, info) };
+pub unsafe fn sift_r3_val_ins_end(ins: *mut c_void, info: *mut sift_abi::PgIndexInfo) -> Result<(), SiftError> {
+    crate::guard::call_host(|err| unsafe { sift_bl_val_ins_end(ins, info, err) })
 }
 pub unsafe fn sift_r3_val_progress_start_try(index: &HostRel, selected: u32) -> Result<(), SiftError> {
     let mut r = BuildIndex { oid: selected, ..BuildIndex::new(4, 5, index.as_ptr()) };
@@ -357,25 +359,24 @@ pub unsafe fn sift_r3_val_log_done(
     wal_before: *const u8,
     spill: c_int,
     state_ptr: *const CValidateIndexState,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let (plan, state) = (&*plan_ptr, &*state_ptr);
         let mut cur_buf = [0u8; 256];
         let mut cur_wal = [0u8; 64];
         sift_r3_val_snapshot_usage(cur_buf.as_mut_ptr(), cur_wal.as_mut_ptr());
         let log_s = |s: String| {
-            if let Ok(cs) = CString::new(s) {
-                sift_bl_log_debug1(cs.as_ptr());
-            }
+            let line = sift_pg_base::cstr::cstring_lossy(s);
+            crate::guard::call_host(|err| sift_bl_log_debug1(line.as_ptr(), err))
         };
         #[cfg(feature = "testing")]
         {
-            let hb = sift_r3_val_heap_blocks(heap.as_ptr());
+            let hb = sift_r3_val_heap_blocks(heap.as_ptr())?;
             log_s(format!(
                 "sift validation candidates: main_fork_blks={} blocks_selected={}",
                 worker_blocks.wrapping_add(hb).wrapping_sub(blocks_before),
                 plan.selected
-            ));
+            ))?;
         }
         let _ = (heap.as_ptr(), blocks_before, worker_blocks);
         log_s(format!(
@@ -390,7 +391,7 @@ pub unsafe fn sift_r3_val_log_done(
             plan.selected,
             reserved,
             budget
-        ));
+        ))?;
         let bi = |p: *const u8, idx: usize| p.cast::<i64>().add(idx).read_unaligned();
         let wal_bytes_off = 16usize; // pgWalUsage.wal_bytes (after wal_records u64, wal_fpi u64)
         let cur_w = cur_wal.as_ptr().add(wal_bytes_off).cast::<u64>().read_unaligned();
@@ -403,10 +404,11 @@ pub unsafe fn sift_r3_val_log_done(
             bi(cur_buf.as_ptr(), 3) - bi(buf_before, 3),
             cur_w.wrapping_sub(bef_w),
             if spill >= 0 { (plan.nwords as usize) * 8 } else { 0 }
-        ));
+        ))?;
         log_s(format!(
             "sift concurrent validation: {} parallel workers, {:.0} heap tuples, {:.0} missing inserted",
             workers, state.htups, state.tups_inserted
-        ));
+        ))?;
     }
+    Ok(())
 }

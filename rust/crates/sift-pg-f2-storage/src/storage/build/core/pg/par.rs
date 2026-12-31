@@ -6,7 +6,7 @@ use crate::f2::storage::build::bl::{
     sift_bl_par_add_worker_batches, sift_bl_par_merge_worker_batches, sift_bl_par_set_col_workers,
     sift_bl_set_col_building, sift_bl_spin_acquire, sift_bl_spin_init, sift_bl_spin_release,
     sift_bl_stage_in_validation, sift_bl_stage_stats_add, sift_bl_stage_stats_set_cur, sift_bl_tuplesort_est,
-    sift_bl_worker_abort_set, sift_pg_tranche_register,
+    sift_bl_worker_abort_set,
 };
 use crate::f2::storage::build::core::par::{CParLeader, CParMember, CParWorker};
 use crate::f2::storage::build::core::stage_abi::CF2Stage;
@@ -18,6 +18,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostBufFile, HostRel, HostSnap, PgDsaArea};
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::externs::sift_pg_tranche_register;
 /* ---- `build_ffi/par/mod.rs` hooks ---- */
 pub unsafe fn sift_r3_par_workers_info_try(
     heap: &HostRel,
@@ -58,8 +59,10 @@ pub unsafe fn sift_r3_par_merge_worker_batches(sh_val: c_int) {
 pub unsafe fn sift_r3_par_set_col_workers(n: c_int) {
     unsafe { sift_bl_par_set_col_workers(n) };
 }
-pub unsafe fn sift_r3_par_tuplesort_est(np: c_int) -> usize {
-    unsafe { sift_bl_tuplesort_est(np) }
+pub unsafe fn sift_r3_par_tuplesort_est(np: c_int) -> Result<usize, SiftError> {
+    let mut size = 0;
+    crate::guard::call_host(|err| unsafe { sift_bl_tuplesort_est(np, &mut size, err) })?;
+    Ok(size)
 }
 pub unsafe fn sift_r3_par_scan_est_try(heap: &HostRel, snap: *mut HostSnap) -> Result<usize, SiftError> {
     let mut r = BuildIndex { index: snap.cast(), ..BuildIndex::new(0, 1, heap.as_ptr()) };
@@ -281,11 +284,11 @@ pub unsafe fn sift_r3_par_worker_leave_globals(outer_b: u32, outer_bulk: u32) {
         let _ = sift_bl_set_col_building(outer_b);
     }
 }
-pub unsafe fn sift_r3_par_worker_register_abort(bs: &sift_abi::HostF2Build) {
-    unsafe { sift_bl_worker_abort_set(bs.as_ptr()) };
+pub unsafe fn sift_r3_par_worker_register_abort(bs: &sift_abi::HostF2Build) -> Result<(), SiftError> {
+    crate::guard::call_host(|err| unsafe { sift_bl_worker_abort_set(bs.as_ptr(), err) })
 }
-pub unsafe fn sift_r3_par_worker_clear_abort() {
-    unsafe { sift_bl_worker_abort_set(core::ptr::null_mut()) };
+pub unsafe fn sift_r3_par_worker_clear_abort() -> Result<(), SiftError> {
+    crate::guard::call_host(|err| unsafe { sift_bl_worker_abort_set(core::ptr::null_mut(), err) })
 }
 /* ---- `build_ffi/stage_abi.rs` hooks ---- */
 pub unsafe fn sift_r3_st_max_safe_fds() -> c_int {
@@ -337,8 +340,8 @@ pub unsafe fn sift_r3_st_buffile_export_close_try(bf: &HostBufFile) -> Result<()
 pub unsafe fn sift_r3_st_buffile_close_try(bf: &HostBufFile) -> Result<(), SiftError> {
     unsafe { BuildIndex::new(5, 4, bf.as_ptr()).parallel_result() }
 }
-pub unsafe fn sift_r3_st_buffile_close_slot(slot: *mut *mut HostBufFile, unwind: bool) {
-    unsafe { sift_bl_buffile_close_slot(slot, unwind) };
+pub unsafe fn sift_r3_st_buffile_close_slot(slot: *mut *mut HostBufFile, unwind: bool) -> Result<(), SiftError> {
+    crate::guard::call_host(|err| unsafe { sift_bl_buffile_close_slot(slot, unwind, err) })
 }
 pub unsafe fn sift_r3_st_buffile_read_try(
     bf: &HostBufFile,
@@ -384,7 +387,13 @@ pub unsafe fn sift_r3_st_stats_add_pool(st: *const CF2Stage, delta: i64) {
     #[cfg(not(feature = "testing"))]
     let _ = (st, delta);
 }
-pub unsafe fn sift_r3_st_stats_add_spill(st: *const CF2Stage, bytes: u64, files: u64, slices: u64, check_val: bool) {
+pub unsafe fn sift_r3_st_stats_add_spill(
+    st: *const CF2Stage,
+    bytes: u64,
+    files: u64,
+    slices: u64,
+    check_val: bool,
+) -> Result<(), SiftError> {
     #[cfg(feature = "testing")]
     {
         let stats = unsafe { (*st).stats };
@@ -401,14 +410,15 @@ pub unsafe fn sift_r3_st_stats_add_spill(st: *const CF2Stage, bytes: u64, files:
             }
         }
         if check_val && unsafe { sift_r3_st_in_validation() } {
-            unsafe { sift_r3_st_stats_add(6, bytes) };
+            unsafe { sift_r3_st_stats_add(6, bytes)? };
         }
     }
     #[cfg(not(feature = "testing"))]
     let _ = (st, bytes, files, slices, check_val);
+    Ok(())
 }
-pub unsafe fn sift_r3_st_stats_add(field_id: c_int, count: u64) {
-    unsafe { sift_bl_stage_stats_add(field_id, count) };
+pub unsafe fn sift_r3_st_stats_add(field_id: c_int, count: u64) -> Result<(), SiftError> {
+    crate::guard::call_host(|err| unsafe { sift_bl_stage_stats_add(field_id, count, err) })
 }
 pub unsafe fn sift_r3_st_stats_first_claim(st: *const CF2Stage, part: u64) {
     #[cfg(feature = "testing")]

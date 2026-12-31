@@ -470,7 +470,6 @@ pub unsafe fn cdi_plan_try(
                 chain_pages = u32::from(sift_manifest_read_col_delta(&*rel, ptr::from_ref(&loc.entry).cast()).npages);
             }
         }
-        let _ = cd_txn_stage_get_host(ts.cast());
         plan.reason = sift_rs_cdi_admit_plan(CdiAdmitPlanInput {
             live_attrs: live,
             row_in_part,
@@ -528,7 +527,7 @@ pub unsafe fn cdi_stage_plan_try(
         if n == 0 {
             return Err(SiftError::invariant("an admitted column delta does not fit a record"));
         }
-        let stg = cd_txn_stage_get_host(ts.cast());
+        let stg = cd_txn_stage_get_host(&*ts.cast::<crate::types::CTxnStage>());
         if !stg.is_null() {
             let bytes = (*stg.cast::<CStagePrefix>()).bytes;
             if bytes + u64::from(n) >= SIFT_COL_DELTA_TBL_STAGE_BYTES {

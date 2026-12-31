@@ -292,7 +292,7 @@ fn encode_chunk(
     raw: &mut Vec<u8>,
     comp_tmp: &mut Vec<u8>,
     payloads: &mut Vec<u8>,
-) -> CStageChunkHdr {
+) -> Result<CStageChunkHdr, SiftError> {
     unsafe {
         let nrows_total = match perm {
             Some(p) => p[lo..hi].iter().map(|&r| r as usize + 1).max().unwrap_or(0).max(rb.n.max(0) as usize),
@@ -300,7 +300,7 @@ fn encode_chunk(
         };
         let nrows = (hi - lo) as u32;
         let start = payloads.len();
-        sift_r3_stage_count_chunk();
+        sift_r3_stage_count_chunk()?;
         raw.clear();
         let (tids_i64, xmins, cmins) = (
             raw_slice(rb.tid.cast::<i64>(), nrows_total),
@@ -365,7 +365,7 @@ fn encode_chunk(
         if hdr.alg == SIFT_CC_ALG_NONE {
             payloads.extend_from_slice(raw);
         }
-        hdr
+        Ok(hdr)
     }
 }
 fn append_slice_perm_impl(
@@ -400,7 +400,7 @@ fn append_slice_perm_impl(
         }
         d_at += dels_all[d_at..].iter().take_while(|d| d.row_idx < (c_hi - lo) as u32).count();
         let hdr =
-            encode_chunk(rb, perm, c_lo, c_hi, lo, &dels_all[d_start..d_at], &mut raw, &mut comp_tmp, &mut payloads);
+            encode_chunk(rb, perm, c_lo, c_hi, lo, &dels_all[d_start..d_at], &mut raw, &mut comp_tmp, &mut payloads)?;
         raw_len += hdr.raw_len as usize;
         hdrs.push(hdr);
         c_lo = c_hi;

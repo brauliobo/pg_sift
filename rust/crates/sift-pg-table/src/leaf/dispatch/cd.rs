@@ -229,8 +229,8 @@ pub unsafe fn cd_partmap_meta(pm: *const u8) -> CdPartMapMeta {
 }
 
 #[inline]
-pub unsafe fn cd_txn_stage_get_host(ts: *mut u8) -> *mut u8 {
-    unsafe { (*ts.cast::<crate::types::CTxnStage>()).host_stage.cast() }
+pub fn cd_txn_stage_get_host(ts: &crate::types::CTxnStage) -> *mut u8 {
+    ts.host_stage
 }
 
 #[inline]

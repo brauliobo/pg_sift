@@ -300,7 +300,7 @@ unsafe fn compute_layout(
             if staged { core::mem::size_of::<CStageWorkerSlot>() } else { core::mem::size_of::<CBuildHand>() };
         let parts_size = slot_sz * ((nworkers + 1) as usize);
         let usort = sift_r3_bs_needs_unique_sort_try(leader)?;
-        let sort_bytes = if usort { sift_r3_par_tuplesort_est(nworkers + 1) } else { 0 };
+        let sort_bytes = if usort { sift_r3_par_tuplesort_est(nworkers + 1)? } else { 0 };
         let pscan_est = sift_r3_par_scan_est_try(&*b.heap().cast::<sift_abi::HostRel>(), snapshot)?;
         let scan_end = bufferalign(bufferalign(core::mem::size_of::<CF2BuildShared>()) + pscan_est);
         let range_offset = maxalign(scan_end + sort_bytes);

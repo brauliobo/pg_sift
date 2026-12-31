@@ -1,3 +1,4 @@
+use crate::guard::call_host;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -17,7 +18,7 @@ use crate::f2::storage::l0::ops::pg::calls::{L0Event, L0Gate, gate, note, note_f
 use crate::f2::storage::l0::ops::{CXlL0Append, SIFT_STAGE_HEAP_REFS, SIFT_STAGE_HEAP_VALUES, SIFT_STAGE_VALUES};
 use crate::f2::storage::root::rel::meta::maybe_upgrade_24;
 
-unsafe extern "C" {
+sift_pg_base::pg_status! {
     fn sift_l0_log_append(
         rel: *mut HostRel,
         buf: c_int,
@@ -34,7 +35,7 @@ unsafe extern "C" {
 /// The buffer is locked exclusively, and `rec` and `batch` were checked against its page.
 pub unsafe fn log_append(rel: &HostRel, buf: c_int, rec: &CXlL0Append, batch: &[u8]) -> Result<(), SiftError> {
     // SAFETY: as the caller promises.
-    Ok(guard(|| unsafe {
+    call_host(|err| unsafe {
         sift_l0_log_append(
             rel.as_ptr(),
             buf,
@@ -43,8 +44,9 @@ pub unsafe fn log_append(rel: &HostRel, buf: c_int, rec: &CXlL0Append, batch: &[
             rec.is_new != 0,
             batch.as_ptr().cast(),
             batch.len() as u32,
-        );
-    })?)
+            err,
+        )
+    })
 }
 /// What a transaction keeps of the rows of an index: their values, or references to rows of a heap table.
 pub fn stage_row_source(rel: &HostRel) -> Result<c_int, SiftError> {

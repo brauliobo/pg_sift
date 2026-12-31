@@ -97,7 +97,7 @@ pub unsafe fn sift_r3_stage_stream_chunk(
         return Ok(());
     }
     let (mut raw, mut comp_tmp, mut payload) = (Vec::new(), Vec::new(), Vec::new());
-    let hdr = encode_chunk(rb_ref, None, 0, rb_ref.n.max(0) as usize, 0, del_s, &mut raw, &mut comp_tmp, &mut payload);
+    let hdr = encode_chunk(rb_ref, None, 0, rb_ref.n.max(0) as usize, 0, del_s, &mut raw, &mut comp_tmp, &mut payload)?;
     let hsz = core::mem::size_of::<CStageChunkHdr>();
     buffile_write_raw(out, (&raw const hdr).cast(), hsz)?;
     buffile_write_raw(out, payload.as_ptr(), payload.len())?;

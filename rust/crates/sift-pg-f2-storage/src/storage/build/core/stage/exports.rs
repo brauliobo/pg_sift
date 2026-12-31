@@ -132,7 +132,10 @@ pub unsafe fn sift_r3_stage_spill_bucket_name(buf: *mut c_char, len: usize, buck
 pub unsafe fn sift_r3_f2_stage_claim_order(st: &CF2Stage, order: *mut u32, rem: *mut u32) {
     unsafe { stage_claim_order_impl(st, order, rem) }
 }
-pub unsafe fn sift_r3_f2_stage_plan_claims(st: *const CF2Stage, claims: *mut CStageClaims) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_f2_stage_plan_claims(
+    st: *const CF2Stage,
+    claims: *mut CStageClaims,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &*st;
         let cl = &mut *claims;
@@ -167,7 +170,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
         let st = &mut *st_ptr;
         let rb = &*rb_ptr;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
-        let res = (|| -> Result<(), SiftError> {
+        let res = (|| -> Result<(), sift_host::SiftError> {
             if rb.n == 0 {
                 return Ok(());
             }
@@ -191,7 +194,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
             if nended > 0 {
                 sift_r3_stage_del_hash_build(ended, nended, &mut dh)?;
             }
-            let flush_res = (|| -> Result<(), SiftError> {
+            let flush_res = (|| -> Result<(), sift_host::SiftError> {
                 let mut cur_lo = 0;
                 for p in 0..st.nparts {
                     if cur_lo >= rb.n {
@@ -231,7 +234,7 @@ pub unsafe fn sift_r3_f2_stage_flush_work(
         res
     }
 }
-pub unsafe fn sift_r3_f2_stage_scan_done(st_ptr: *mut CF2Stage) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_f2_stage_scan_done(st_ptr: *mut CF2Stage) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::storage::build::core::stage_abi::sift_r3_st_phase_visit(2);
         let st = &mut *st_ptr;
@@ -302,20 +305,20 @@ pub unsafe fn sift_r3_f2_stage_dsa(st: *const CF2Stage) -> *mut sift_abi::PgDsaA
 pub unsafe fn sift_r3_f2_stage_p1_summary(st: *const CF2Stage) -> *mut c_void {
     unsafe { (*st).p1 }
 }
-pub unsafe fn sift_r3_f2_stage_close(st_ptr: *mut CF2Stage, unwind: bool) {
+pub unsafe fn sift_r3_f2_stage_close(st_ptr: *mut CF2Stage, unwind: bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         if st_ptr.is_null() {
-            return;
+            return Ok(());
         }
         let st = &mut *st_ptr;
         sift_r3_st_stats_set_cur(ptr::null_mut());
         if !st.spill_buckets.is_null() {
             for b in 0..st.nbuckets as usize {
-                sift_r3_st_buffile_close_slot(st.spill_buckets.add(b), unwind);
+                sift_r3_st_buffile_close_slot(st.spill_buckets.add(b), unwind)?;
             }
         }
         for r in 0..2 {
-            sift_r3_st_buffile_close_slot(&mut st.reduce.files[r], unwind);
+            sift_r3_st_buffile_close_slot(&mut st.reduce.files[r], unwind)?;
         }
         if !st.p1.is_null() {
             sift_r3_st_p1_free(st.p1);
@@ -330,6 +333,7 @@ pub unsafe fn sift_r3_f2_stage_close(st_ptr: *mut CF2Stage, unwind: bool) {
         pg_mcxt_delete(cx);
         sift_r3_p1_mem_release_os(freed);
     }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_stage_next(p_0: *const CF2Stage, p_1: *mut CStageSliceIter) -> *const CStageSlice {
     unsafe {

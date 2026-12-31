@@ -184,7 +184,7 @@ pub fn val_run_scan_leaf(
     }
     #[cfg(feature = "testing")]
     unsafe {
-        crate::f2::tuple::report_validation(heap, handle.cast(), wb)
+        crate::f2::tuple::report_validation(heap, handle.cast(), wb)?
     };
     crate::f2::tuple::delete_build(handle.cast())?;
     Ok(())

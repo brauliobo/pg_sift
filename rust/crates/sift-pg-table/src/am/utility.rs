@@ -273,7 +273,7 @@ pub unsafe extern "C" fn sift_concurrent_validation_start(
                 return Ok(false);
             }
             #[cfg(feature = "testing")]
-            let blks = crate::host::sift_f2_validation_heap_blocks(heap) as i64;
+            let blks = crate::host::sift_f2_validation_heap_blocks(heap)? as i64;
             #[cfg(not(feature = "testing"))]
             let blks = 0i64;
             let _ = tbl_q(Q_UTIL_VAL_NOTE, heap.cast(), handle.cast(), blks);

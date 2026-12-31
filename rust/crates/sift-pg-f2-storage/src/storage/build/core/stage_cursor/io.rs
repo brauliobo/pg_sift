@@ -163,9 +163,9 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
         }
         cursor_set_key_prefix(cur);
         if sift_r3_st_in_validation() && !(*cur.slice.cast::<CStageSlice>()).keys_only {
-            sift_r3_st_stats_add(STAT_VAL_PAYLOAD_DECODED, hdr.raw_len as u64);
+            sift_r3_st_stats_add(STAT_VAL_PAYLOAD_DECODED, hdr.raw_len as u64)?;
         }
-        sift_r3_st_stats_add(STAT_CHUNKS_DECODED, 1);
+        sift_r3_st_stats_add(STAT_CHUNKS_DECODED, 1)?;
         Ok(true)
     }
 }
@@ -218,7 +218,7 @@ pub(crate) unsafe fn stage_cursor_open_impl(
                 cur.mem_off += hbytes;
             }
         } else {
-            sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1);
+            sift_r3_st_stats_add(STAT_BUF_FILE_SEEKS, 1)?;
             sift_pg_base::host_result!(sift_host_buffile_seek(spill_file, sl.fileno, sl.offset, 0))?;
             if !owns_file {
                 (cur.next_fileno, cur.next_offset) = sift_r3_stage_buffile_tell(&*spill_file)?;

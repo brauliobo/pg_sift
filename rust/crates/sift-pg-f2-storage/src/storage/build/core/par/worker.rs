@@ -6,7 +6,7 @@ pub(super) unsafe fn check_unique(
     leader: *mut sift_abi::HostF2Build,
     sort: &mut CSortCoordinateData,
     nparticipants: c_int,
-) -> Result<(), SiftError> {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if sort.sharedsort.is_null() {
             return Ok(());
@@ -94,7 +94,7 @@ pub unsafe fn sift_r3_f2_build_par(
         let mut dsa: *mut sift_abi::PgDsaArea = ptr::null_mut();
         let mut live = false;
         let mut entered = true;
-        let body = (|| -> Result<(), SiftError> {
+        let body = (|| -> Result<(), sift_host::SiftError> {
             let lay = compute_layout(staged, leader, (*ldr).snapshot, nworkers)?;
             let drv = b.derived_ptr().cast::<u8>();
             let drv_snap = *drv.add(8).cast::<*mut c_void>();
@@ -232,7 +232,10 @@ unsafe fn stage_check_unique_step(sh: &mut CF2BuildShared, bs: &sift_abi::HostF2
         Ok(uchecked)
     }
 }
-unsafe fn stage_merge_and_note_tiny(sh: &mut CF2BuildShared, bs: &sift_abi::HostF2Build) -> Result<(), SiftError> {
+unsafe fn stage_merge_and_note_tiny(
+    sh: &mut CF2BuildShared,
+    bs: &sift_abi::HostF2Build,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_r3_f2_build_stage_merge(bs, (&raw mut sh.claims).cast())?;
         if sift_r3_f2_build_tiny(bs.as_ptr()) {
@@ -266,11 +269,11 @@ pub(super) unsafe fn worker_end(
     outer_b: u32,
     outer_bulk: u32,
     unwind: bool,
-) {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_r3_par_cv_cancel_sleep();
         sift_r3_par_barrier_leave(phase);
-        sift_r3_par_worker_clear_abort();
+        sift_r3_par_worker_clear_abort()?;
         let _ = sift_r3_f2_build_drop(&*bs, unwind);
         if !dsa.is_null() {
             sift_r3_par_dsa_detach(dsa);
@@ -279,6 +282,7 @@ pub(super) unsafe fn worker_end(
         sift_r3_par_worker_leave_globals(outer_b, outer_bulk);
         sift_r3_par_worker_end(w);
     }
+    Ok(())
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2_build_worker(p_0: *mut sift_abi::handles::DsmSegment, p_1: *mut c_void) {
@@ -295,7 +299,7 @@ pub unsafe fn sift_r3_f2_build_worker(seg: *mut c_void, toc: *mut c_void) -> Res
         let (mut outer_b, mut outer_bulk) = (0u32, 0u32);
         sift_r3_par_worker_enter_globals(&*w.index, sh.file_private, &mut outer_b, &mut outer_bulk);
         let bs = sift_r3_f2_build_begin(w.heap, w.index, sh.nparticipants)?;
-        sift_r3_par_worker_register_abort(&*bs);
+        sift_r3_par_worker_register_abort(&*bs)?;
         if w.restored {
             let drv = CBuildPtr(bs.cast()).derived_ptr().cast::<u8>().cast_mut();
             *drv.add(8).cast::<*mut c_void>() = w.snapshot.cast();
@@ -308,7 +312,7 @@ pub unsafe fn sift_r3_f2_build_worker(seg: *mut c_void, toc: *mut c_void) -> Res
         let mut sort =
             CSortCoordinateData { is_worker: true, _pad: [0; 3], n_participants: -1, sharedsort: ptr::null_mut() };
         let (mut dsa, mut phase) = (ptr::null_mut(), EMPTY_MEMBER);
-        let body = (|| -> Result<(), SiftError> {
+        let body = (|| -> Result<(), sift_host::SiftError> {
             if ranged {
                 let splits = sh_ptr.byte_add(sh.range_offset).cast::<CBuildRange>();
                 sift_r3_f2_build_use_ranges(&*bs, splits, sh.range_count);
@@ -364,10 +368,10 @@ pub unsafe fn sift_r3_f2_build_worker(seg: *mut c_void, toc: *mut c_void) -> Res
             Ok(())
         })();
         if let Err(e) = body {
-            worker_end(&mut w, &mut phase, bs, dsa, outer_b, outer_bulk, true);
+            worker_end(&mut w, &mut phase, bs, dsa, outer_b, outer_bulk, true)?;
             return Err(e);
         }
-        worker_end(&mut w, &mut phase, bs, dsa, outer_b, outer_bulk, false);
+        worker_end(&mut w, &mut phase, bs, dsa, outer_b, outer_bulk, false)?;
         Ok(())
     }
 }

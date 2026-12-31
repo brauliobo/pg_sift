@@ -111,7 +111,7 @@ c_unsafe fn sift_f2_time_window(
     npreds: c_int,
     w: *mut CF2TimeWin,
 ) -> bool;
-rs_unsafe fn sift_f2_validation_heap_blocks(heap: *mut HostRel) -> u64;
+rs_unsafe fn sift_f2_validation_heap_blocks(heap: *mut HostRel) -> Result<u64, sift_host::SiftError>;
 rs_unsafe fn sift_f2d_pdel_idx_has(px: *const c_void, tid: u64) -> bool;
 rs_safe fn sift_f2d_read_next_fxid() -> u64;
 rs_unsafe fn sift_granule_state_digest_col_patch(

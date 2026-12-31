@@ -3,8 +3,8 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta_helpers::xid_fxid_at;
 use sift_f2_manifest::{BoundBytes, SiftPartitionEntry};
 use sift_host::SiftError;
@@ -14,6 +14,7 @@ use sift_pg_sys::pg;
 use crate::abi::consts::SIFT_MK_SLAB_FLUSH;
 use crate::f2::manifest::mf::io::sift_route_stats;
 use crate::f2::storage::l0::ops::{SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK};
+use crate::guard::call_host;
 
 /// What a writer or a flush of the row buffer counts, for tests to read; `SiftL0Event` in C.
 #[repr(i32)]
@@ -37,19 +38,22 @@ pub enum L0Gate {
     HotSeal = 67,
 }
 
+sift_pg_base::pg_status! {
+    fn sift_l0_hot_table(out: &mut *mut c_void);
+    fn sift_l0_part_queue(rel: *mut HostRel, part_id: u64, out: &mut *mut PartQueue);
+    #[cfg(feature = "testing")]
+    fn sift_test_shard_wait(rel: *mut HostRel, part_id: u64, shard: u32, second: bool);
+    #[cfg(feature = "testing")]
+    fn sift_test_hot_exit(part_id: u64);
+}
+
 unsafe extern "C" {
     safe fn sift_l0_note(event: c_int);
     safe fn sift_l0_phase_visit(group: c_int, which: c_int);
     safe fn sift_l0_my_shard() -> u32;
     safe fn sift_stage_note_flush();
     safe fn sift_stage_note_sub_scan();
-    fn sift_l0_hot_table() -> *mut c_void;
-    fn sift_l0_part_queue(rel: *mut HostRel, part_id: u64) -> *mut PartQueue;
     fn sift_test_dsm_fails(tag: *const c_char) -> bool;
-    #[cfg(feature = "testing")]
-    fn sift_test_shard_wait(rel: *mut HostRel, part_id: u64, shard: u32, second: bool);
-    #[cfg(feature = "testing")]
-    fn sift_test_hot_exit(part_id: u64);
 }
 
 pub fn note(event: L0Event) {
@@ -99,13 +103,13 @@ pub fn test_rotation() -> Result<(), SiftError> {
 #[cfg(feature = "testing")]
 pub fn wait_for_gathering(rel: &HostRel, part_id: u32, shard: u16, second: bool) -> Result<(), SiftError> {
     // SAFETY: the relation is open.
-    Ok(guard(|| unsafe { sift_test_shard_wait(rel.as_ptr(), part_id.into(), shard.into(), second) })?)
+    call_host(|err| unsafe { sift_test_shard_wait(rel.as_ptr(), part_id.into(), shard.into(), second, err) })
 }
 /// Ends the backend, which holds the slab of a partition.
 #[cfg(feature = "testing")]
 pub fn exit_holding_slab(part_id: u64) -> Result<(), SiftError> {
     // SAFETY: raises on the backend thread.
-    Ok(guard(|| unsafe { sift_test_hot_exit(part_id) })?)
+    call_host(|err| unsafe { sift_test_hot_exit(part_id, err) })
 }
 
 /// Adds to the count of deletes written, which tests read.
@@ -228,7 +232,9 @@ pub fn queue_derived(rel: &HostRel, change: BaseChange, runs: &[(u32, usize)]) -
 /// The shared table of slabs that several writers fill, or null without shared memory.
 pub fn hot_table() -> Result<*mut c_void, SiftError> {
     // SAFETY: attaches to the table once, on the backend thread.
-    Ok(guard(|| unsafe { sift_l0_hot_table() })?)
+    let mut table = ptr::null_mut();
+    call_host(|err| unsafe { sift_l0_hot_table(&mut table, err) })?;
+    Ok(table)
 }
 /// The shard that this backend writes to.
 pub fn my_shard() -> u32 {
@@ -251,9 +257,11 @@ pub struct PartQueue {
 }
 
 impl PartQueue {
-    fn of(rel: &HostRel, part_id: u64) -> &'static Self {
+    fn of(rel: &HostRel, part_id: u64) -> Result<&'static Self, SiftError> {
+        let mut queue = ptr::null_mut();
+        call_host(|err| unsafe { sift_l0_part_queue(rel.as_ptr(), part_id, &mut queue, err) })?;
         // SAFETY: the queues are in shared memory for as long as the server runs.
-        unsafe { &*sift_l0_part_queue(rel.as_ptr(), part_id) }
+        Ok(unsafe { &*queue })
     }
     fn is_streak(&self) -> bool {
         self.streak.load(Ordering::Relaxed) >= SIFT_COMB_HOT_STREAK
@@ -278,12 +286,13 @@ impl PartQueue {
     }
 }
 /// Counts whether the partition was busy, and says whether its writers share a slab.
-pub fn part_is_hot(rel: &HostRel, part_id: u64, busy: bool) -> bool {
-    let queue = PartQueue::of(rel, part_id);
+pub fn part_is_hot(rel: &HostRel, part_id: u64, busy: bool) -> Result<bool, SiftError> {
+    let queue = PartQueue::of(rel, part_id)?;
     queue.note(busy);
-    queue.is_hot()
+    Ok(queue.is_hot())
 }
 /// Brings the partition closer to one writer after a flush.
-pub fn cool_part(rel: &HostRel, part_id: u64) {
-    PartQueue::of(rel, part_id).cool();
+pub fn cool_part(rel: &HostRel, part_id: u64) -> Result<(), SiftError> {
+    PartQueue::of(rel, part_id)?.cool();
+    Ok(())
 }

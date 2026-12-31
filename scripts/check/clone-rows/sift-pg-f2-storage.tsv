@@ -11,6 +11,7 @@
 13	block	vstr_make
 12	block	wide_write_impl
 12	block	zstd_probe
+1	const	BATCH_XMIN_OFF
 1	const	CC_ALG_ZSTD
 1	const	CC_STRS_HDR_WORD
 1	const	CD_ATT_TID_REMAP
@@ -115,18 +116,13 @@
 1	const	SIFT_KJ_VERSION_V2
 1	const	SIFT_KJ_VER_MASK
 1	const	SIFT_KK_FLOAT4
-1	const	SIFT_L0_DIR_HEAPREF
 1	const	SIFT_L0_FLUSH_ASYNC
 1	const	SIFT_L0_FLUSH_NONE
 1	const	SIFT_L0_FLUSH_NOW
 1	const	SIFT_L0_FLUSH_RUNNING
 1	const	SIFT_L0_GC_MAX_BYTES
-1	const	SIFT_L0_GC_MAX_SHARDS
 1	const	SIFT_L0_HEAPREF_HARD_PAGES
 1	const	SIFT_L0_HEAPREF_MAX_PAGES
-1	const	SIFT_L0_HOT
-1	const	SIFT_L0_HOT_SLOTS
-1	const	SIFT_L0_PAGE_DATA_OFFSET
 1	const	SIFT_L0_SLAB_ADAPT_MAX_PAGES
 1	const	SIFT_L0_SLAB_REV
 1	const	SIFT_L0_SLAB_WATCHDOG_PAGES
@@ -219,7 +215,6 @@
 1	const	SIFT_XLOG_PD_APPEND
 1	const	SIFT_XLOG_VM_SET
 1	const	SIFT_XL_PART_TAIL_LEGACY_SIZE
-1	const	SIZEOF_L0_SLAB_HDR
 1	const	TID_VISIT_BATCH_GRANULES
 1	const	VM_BLOCKS_PER_BYTE
 1	const	VM_VISIBLE_BITS
@@ -251,7 +246,6 @@
 5	fn	choices_l0_has
 11	fn	chunk_cc_open_impl
 4	fn	chunk_row_valid
-6	fn	claim_held
 9	fn	col_def_shape_lane
 5	fn	col_f8_key
 9	fn	col_op_of
@@ -267,7 +261,7 @@
 11	fn	default
 13	fn	default
 22	fn	default
-106	fn	del_bulk_locked
+103	fn	del_bulk_locked
 3	fn	desc_u32
 10	fn	dict_intern
 12	fn	dirty_next
@@ -302,11 +296,11 @@
 9	fn	has_top_key
 5	fn	hash_locator
 11	fn	hist_below
-7	fn	hot_flush_commit_clear
 8	fn	indexes
 4	fn	int_may_match
 6	fn	join_children
 3	fn	journal_attr_bit
+7	fn	key_hash
 11	fn	l0
 5	fn	l0_describe
 8	fn	leaf_type
@@ -322,7 +316,6 @@
 7	fn	ndv_add_hash
 13	fn	ndv_estimate
 1	fn	new
-10	fn	new
 11	fn	next_run
 7	fn	note_min
 9	fn	numeric
@@ -337,7 +330,6 @@
 8	fn	part_buf_reserve_cur
 9	fn	part_pd_head
 1	fn	partentry_disk_tail_blk
-14	fn	pd_append
 7	fn	pdel_may_hit
 6	fn	pg_list_nth
 6	fn	pg_list_nth_int
@@ -351,6 +343,7 @@
 12	fn	prefetch_offered
 11	fn	probe_tid
 5	fn	push_free_run_step
+3	fn	put_dels
 9	fn	quals
 9	fn	queue_refresh_inner
 3	fn	range_width_u32
@@ -374,15 +367,12 @@
 3	fn	root_mut
 14	fn	route_view_fields_of
 13	fn	rowbuf_cell_impl
-10	fn	rs_flush_publish
-14	fn	rs_href_done
 9	fn	rust_dir_to_c
 3	fn	rust_out_to_c
 11	fn	rust_src_to_c
 17	fn	scan_seed_filter
 18	fn	scan_skip_probe_kind
 3	fn	sfbs_blk_cache_evict_all_cb
-5	fn	sift_blk_covered
 9	fn	sift_bulk_abort
 17	fn	sift_cdi_part_patches
 14	fn	sift_cdi_remap_is_current
@@ -467,12 +457,10 @@
 9	fn	sift_heap_probe_ended
 4	fn	sift_hyb_epochs_find
 19	fn	sift_key_marks_add_sub
-7	fn	sift_l0_hot_find
-7	fn	sift_l0_hot_test_holders
-13	fn	sift_l0_lock_range
-13	fn	sift_l0_slab_flush_at
+12	fn	sift_l0_slab_flush_at
 8	fn	sift_l0_slab_rows
 12	fn	sift_manifest_read_tier
+3	fn	sift_mf_pg_part_lock_held
 8	fn	sift_mf_pg_publish_lock_try
 8	fn	sift_mstats_joint_ndv
 10	fn	sift_page_expect
@@ -490,7 +478,7 @@
 14	fn	sift_proj_read_open
 10	fn	sift_r3_bld_f2_key_of_try
 4	fn	sift_r3_bs_bulk_extend_try
-5	fn	sift_r3_bs_dsa_alloc_try
+4	fn	sift_r3_bs_dsa_alloc_try
 4	fn	sift_r3_bs_fuse_end_try
 14	fn	sift_r3_cd_for_gen_try
 11	fn	sift_r3_cd_keep_try
@@ -509,60 +497,38 @@
 6	fn	sift_r3_dv_ops_committed
 11	fn	sift_r3_dv_visible_rows
 4	fn	sift_r3_f2_build_stage_end
-4	fn	sift_r3_gb_lru_hold
 13	fn	sift_r3_granule_filter_compressed_live
 6	fn	sift_r3_kll_sql_can_sketch
 8	fn	sift_r3_kll_sql_heap_qualname
-4	fn	sift_r3_l0_hot_test_fatal_try
-4	fn	sift_r3_l0_lock_busy
-4	fn	sift_r3_l0_note_slab_flush
-7	fn	sift_r3_l0_spool_write_top_try
-3	fn	sift_r3_l0h_io_rdunlock
-14	fn	sift_r3_l0h_spare_release_try
-4	fn	sift_r3_p1_cdict_disown
 8	fn	sift_r3_pa_spool_read_try
 8	fn	sift_r3_pa_spool_write_try
 4	fn	sift_r3_par_barrier_await_try
 10	fn	sift_r3_par_beginscan_parallel_try
-3	fn	sift_r3_par_bulk_file_private
 4	fn	sift_r3_par_fileset_attach_try
 4	fn	sift_r3_par_fileset_init_try
 8	fn	sift_r3_par_fuse_par_worker_try
 14	fn	sift_r3_par_launch_try
-2	fn	sift_r3_par_pcxt_nworkers
 4	fn	sift_r3_par_tuplesort_attach_try
 4	fn	sift_r3_par_tuplesort_init_try
 4	fn	sift_r3_par_worker_begin_try
-4	fn	sift_r3_par_worker_leave_globals
 14	fn	sift_r3_part_read_section_bytes
 11	fn	sift_r3_pdel_idx_chain
 10	fn	sift_r3_pf_buffile_write_try
 4	fn	sift_r3_pf_bulk_run_write_try
-8	fn	sift_r3_pf_preagg_cell_counts_try
 8	fn	sift_r3_pf_write_moved_hdr_page_try
 9	fn	sift_r3_pin_cache_evict_one
 16	fn	sift_r3_put_cc_ints
 3	fn	sift_r3_raise_disk_full_try
 13	fn	sift_r3_raw_gran_read_try
 22	fn	sift_r3_rowbuf_copy_row
-11	fn	sift_r3_sf_manifest_commit_add_try
-4	fn	sift_r3_sf_note_stage_flush
-4	fn	sift_r3_sf_split_lock_try
 7	fn	sift_r3_st_buffile_create_fileset_try
 5	fn	sift_r3_st_buffile_delete_fileset_try
 4	fn	sift_r3_st_dsa_alloc0_try
-10	fn	sift_r3_st_dsa_alloc_no_oom_try
 4	fn	sift_r3_st_sb_enlarge_try
-4	fn	sift_r3_st_stats_add
-8	fn	sift_r3_stg_host_holds_in
-4	fn	sift_r3_stg_update_pool_set_budget
 11	fn	sift_r3_val_cands_insert_end_try
-5	fn	sift_r3_val_est_snap_space
 4	fn	sift_r3_val_file_read_try
-4	fn	sift_r3_val_ins_end
 4	fn	sift_r3_val_launch_workers_try
 6	fn	sift_r3_val_scan_ctx_begin_try
-4	fn	sift_r3_val_snapshot_usage
 4	fn	sift_r3_wide_note_disk
 3	fn	sift_rs_cc_max
 12	fn	sift_rs_col_delta_build_part_map
@@ -603,19 +569,19 @@
 6	fn	sift_transform_root_free
 3	fn	sift_vis_part_inserts_settled
 4	fn	slab_error
-9	fn	slab_format
 2	fn	slab_put
-7	fn	slab_seal
 4	fn	slice_prefix_len
 11	fn	slot_to_rs
 4	fn	spec_int_keys
 4	fn	spec_int_keys
 8	fn	spec_int_keys
+2	fn	stages_at_sub
 3	fn	stor_mcxt_alloc_zero
 5	fn	strs_borrow_raw
 6	fn	table_mut
 10	fn	tail_blocks_from
 5	fn	tail_coarse
+2	fn	take
 6	fn	take
 8	fn	take_run
 8	fn	tier_from_c
@@ -645,8 +611,6 @@
 1	sql	Set hot_standby_feedback = on, or keep sift.standby_conflict
 5	struct	AnchorMemo
 30	struct	BuildIndex
-20	struct	BuildMetadata
-19	struct	BuildRuntime
 6	struct	CCandidateRows
 10	struct	CCdAnchor
 6	struct	CClusterGate
@@ -870,7 +834,6 @@
 11	struct	SiftTierPartSrcC
 5	struct	SiftTierSrcC
 10	struct	SiftTtlPlanC
-26	struct	StageRows
 20	struct	StorageAccess
 28	struct	StorageMetadata
 25	struct	StoreLayout
@@ -883,6 +846,7 @@
 1	text	A link names the invalid block number %.
 1	text	A link names the invalid block number %.
 1	text	A lookup preaggregate part has no list header.
+1	text	A page needs an exclusive lock to change.
 1	text	A read of % bytes at % is past the % bytes of section 0x%.
 1	text	A read of % bytes at % is past the % bytes of section 0x%.
 1	text	A read of % bytes at % is past the % bytes of section 0x%.
@@ -1010,7 +974,6 @@
 1	text	a name lies past the high-water mark
 1	text	a page is not what its reference says
 1	text	a page is not what its reference says
-1	text	a page of the references was formatted that its writer did n
 1	text	a page reference lies past the end of the file
 1	text	a page reference lies past the end of the file
 1	text	a page reference lies past the end of the file

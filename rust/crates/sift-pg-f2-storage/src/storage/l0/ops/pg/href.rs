@@ -9,15 +9,16 @@ use crate::f2::storage::l0::ops::pg::calls::{has_snapshot, needs_snapshot, pop_s
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{StorageAccess, StorageMetadata};
+use crate::guard::call_host;
 use crate::host::{
     CXidCache, CXidHorizonCache, input_ptr, sift_xid_cache_init, sift_xid_cache_status, sift_xid_horizon_init,
     sift_xid_horizon_status,
 };
 use core::ptr;
-use sift_abi::{HostRel, HostSnap};
+use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_host::SiftError;
-use sift_pg_base::pg::{RelFields as _, check_interrupts, guard};
+use sift_pg_base::pg::{RelFields as _, check_interrupts};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_sys::pg;
@@ -29,7 +30,7 @@ struct HeapCursor {
     _private: core::cell::UnsafeCell<[u8; 0]>,
 }
 
-unsafe extern "C" {
+sift_pg_base::pg_status! {
     fn sift_href_open(
         index: *mut HostRel,
         snap: *mut HostSnap,
@@ -39,10 +40,17 @@ unsafe extern "C" {
         nblks: u32,
         values: &mut *mut pg::Datum,
         isnull: &mut *mut bool,
-    ) -> *mut HeapCursor;
+        out: &mut *mut HeapCursor,
+    );
     fn sift_href_close(cur: *mut HeapCursor);
-    fn sift_href_fetch(cur: *mut HeapCursor, tid: *const CItemPointerData, frozen: &mut bool, cmin: &mut u32) -> bool;
-    fn sift_href_fetch_own(cur: *mut HeapCursor, tid: *const CItemPointerData) -> bool;
+    fn sift_href_fetch(
+        cur: *mut HeapCursor,
+        tid: *const CItemPointerData,
+        frozen: &mut bool,
+        cmin: &mut u32,
+        out: &mut bool,
+    );
+    fn sift_href_fetch_own(cur: *mut HeapCursor, tid: *const CItemPointerData, out: &mut bool);
     fn sift_href_project(cur: *mut HeapCursor);
     fn sift_href_reset(cur: *mut HeapCursor);
 }
@@ -81,7 +89,7 @@ struct HeapRowProjector {
 impl Drop for HeapRowProjector {
     fn drop(&mut self) {
         // SAFETY: the cursor is open until here.
-        let _ = guard(|| unsafe { sift_href_close(self.cur) });
+        let _ = call_host(|err| unsafe { sift_href_close(self.cur, err) });
     }
 }
 
@@ -90,14 +98,17 @@ impl HeapRowProjector {
     fn fetch(&mut self, tid: &CItemPointerData) -> Result<Option<HeapRow>, SiftError> {
         let mut row = HeapRow { is_frozen: false, cmin: 0 };
         // SAFETY: the cursor is open.
-        let found = guard(|| unsafe { sift_href_fetch(self.cur, tid, &mut row.is_frozen, &mut row.cmin) })?;
+        let mut found = false;
+        call_host(|err| unsafe { sift_href_fetch(self.cur, tid, &mut row.is_frozen, &mut row.cmin, &mut found, err) })?;
         Ok(found.then_some(row))
     }
 
     /// Goes to the row at `tid`, and says whether the running transaction wrote it.
     fn fetch_own(&mut self, tid: &CItemPointerData) -> Result<bool, SiftError> {
         // SAFETY: the cursor is open.
-        Ok(guard(|| unsafe { sift_href_fetch_own(self.cur, tid) })?)
+        let mut own = false;
+        call_host(|err| unsafe { sift_href_fetch_own(self.cur, tid, &mut own, err) })?;
+        Ok(own)
     }
 
     /// Projects the row at `tid`, which was fetched last, and hands it to `take`. `staged` rows have a key already.
@@ -108,7 +119,7 @@ impl HeapRowProjector {
         take: impl FnOnce(&Self) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
         unsafe {
-            guard(|| sift_href_project(self.cur))?;
+            call_host(|err| sift_href_project(self.cur, err))?;
             self.cells.fill(CSiftCell::default());
             self.elem.fill(ptr::null_mut());
             self.key = [0; size_of::<RowKey>()];
@@ -129,7 +140,7 @@ impl HeapRowProjector {
             build.build_result()?;
             let taken = take(self);
             crate::f2::storage::build::du::reset_mcxt(self.rowcxt);
-            guard(|| sift_href_reset(self.cur))?;
+            call_host(|err| sift_href_reset(self.cur, err))?;
             taken
         }
     }
@@ -171,7 +182,8 @@ unsafe fn open_cursor(
         let nblks = blocks.len() as u32;
         let blks = if blocks.is_empty() { ptr::null_mut() } else { blocks.as_mut_ptr() };
         let (mut values, mut isnull) = (ptr::null_mut(), ptr::null_mut());
-        let cur = guard(|| sift_href_open(index, snap, any, want, blks, nblks, &mut values, &mut isnull))?;
+        let mut cur = ptr::null_mut();
+        call_host(|err| sift_href_open(index, snap, any, want, blks, nblks, &mut values, &mut isnull, &mut cur, err))?;
         Ok(HeapRowProjector {
             index,
             cur,
