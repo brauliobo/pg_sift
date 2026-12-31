@@ -218,6 +218,22 @@ class Merge(TmpDb):
         self.assertEqual(segs(db), 1)
         self.assertEqual(answers(db), want)
 
+    def test_merge_before_a_flush_drops_what_the_transaction_deleted(self):
+        db = connect(self.path)
+        db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none, chunk=4096)')
+        db.execute("INSERT INTO t(t, rank) VALUES ('automerge', 0)")
+        most = 1023
+        for i in range(1, most + 1):
+            db.execute('INSERT INTO t(rowid, body) VALUES (?, ?)', (i, 'common w%d' % i))
+        self.assertEqual(segs(db), most)
+        db.execute('BEGIN')
+        db.execute('DELETE FROM t WHERE rowid % 2 = 1')
+        db.execute("INSERT INTO t(rowid, body) VALUES (5000, 'common')")
+        db.execute('COMMIT')
+        self.assertLess(segs(db), most)
+        self.assertEqual(ids(db, 'common'), list(range(2, most + 1, 2)) + [5000])
+        db.execute("INSERT INTO t(t, rank) VALUES ('integrity-check', 1)")
+
     def test_killed_merge_leaves_old_segments(self):
         db = connect(self.path)
         db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none, chunk=4096)')

@@ -25,6 +25,8 @@ sq_merge(SqStore *st, const uint64 *gens, int n)
 	SiftRun   **runs = palloc(n * sizeof(SiftRun *));
 	int			nruns = 0;
 
+	/* a retired segment leaves no edited page behind */
+	sq_store_flush_pages(st);
 	for (int g = 0; g < n; g++)
 	{
 		SiftSegment *seg;
