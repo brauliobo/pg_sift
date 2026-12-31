@@ -104,10 +104,7 @@ fn bm25_leaf_estimates_and_pg_caches() {
 #[test]
 fn table_f2_vm_fractions_and_col_ioss() {
     let (mut av, mut af, mut frac) = (0u32, 0u32, 0.0f64);
-    // SAFETY: valid output pointers.
-    unsafe {
-        sift_rs_vm_fractions(100, 200, 100, 50, &mut av, &mut af, &mut frac);
-    }
+    sift_rs_vm_fractions(100, 200, 100, 50, &mut av, &mut af, &mut frac);
     assert_eq!(av, 50);
     assert_eq!(af, 25);
     assert!((frac - 0.5).abs() < 1e-9);

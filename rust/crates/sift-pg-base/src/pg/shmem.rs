@@ -3,7 +3,9 @@ use core::ffi::c_int;
 use core::marker::PhantomData;
 use core::ops::{Deref, DerefMut};
 
-use sift_pg_sys::pg::{LWLock, LWLockAcquire, LWLockConditionalAcquire, LWLockInitialize, LWLockMode, LWLockRelease};
+use sift_pg_sys::pg::{
+    LWLock, LWLockAcquire, LWLockConditionalAcquire, LWLockInitialize, LWLockMode, LWLockRelease, slock_t,
+};
 
 crate::pg_backend_local! {
     static HELD: Cell<u32> = const { Cell::new(0) };
@@ -153,6 +155,75 @@ impl<T> Deref for ShmReadGuard<'_, T> {
     fn deref(&self) -> &T {
         // SAFETY: the lock is held at least shared until this guard is dropped.
         unsafe { &*self.value.get() }
+    }
+}
+
+/// A value in shared memory protected by a PostgreSQL spinlock (`slock_t`). Only a guard gives access.
+#[repr(C)]
+pub struct SpinLock<T> {
+    lock: UnsafeCell<slock_t>,
+    value: UnsafeCell<T>,
+}
+
+impl<T> core::fmt::Debug for SpinLock<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("SpinLock")
+    }
+}
+
+impl<T> SpinLock<T> {
+    /// Makes the spinlock ready to use and lets `fill` change the value.
+    ///
+    /// # Safety
+    /// `at` must point to writable memory that no other process uses yet and that holds a valid `T`.
+    pub unsafe fn init(at: *mut Self, fill: impl FnOnce(&mut T)) {
+        // SAFETY: the caller passes memory of its own.
+        unsafe {
+            crate::pg::externs::sift_cf2_rt_spin_init((&raw mut (*at).lock).cast());
+            fill(&mut *(*at).value.get());
+        }
+    }
+
+    /// Spins until this process holds the lock.
+    #[inline]
+    pub fn lock(&self) -> SpinGuard<'_, T> {
+        // SAFETY: `self` was initialized with `SpinLock::init`.
+        unsafe { crate::pg::externs::sift_shm_host_spin_lock(self.lock.get().cast()) };
+        SpinGuard { lock: &self.lock, value: &self.value, _no_send: PhantomData }
+    }
+}
+
+/// The value of a [`SpinLock`] while this process holds it.
+#[derive(Debug)]
+pub struct SpinGuard<'a, T> {
+    lock: &'a UnsafeCell<slock_t>,
+    value: &'a UnsafeCell<T>,
+    _no_send: PhantomData<*mut ()>,
+}
+
+impl<T> Drop for SpinGuard<'_, T> {
+    #[inline]
+    fn drop(&mut self) {
+        // SAFETY: this guard was created by `SpinLock::lock`, which acquired the spinlock.
+        unsafe { crate::pg::externs::sift_shm_host_spin_unlock(self.lock.get().cast()) };
+    }
+}
+
+impl<T> Deref for SpinGuard<'_, T> {
+    type Target = T;
+
+    #[inline]
+    fn deref(&self) -> &T {
+        // SAFETY: the spinlock is held until this guard is dropped.
+        unsafe { &*self.value.get() }
+    }
+}
+
+impl<T> DerefMut for SpinGuard<'_, T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: the spinlock is held exclusively until this guard is dropped.
+        unsafe { &mut *self.value.get() }
     }
 }
 

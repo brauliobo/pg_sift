@@ -1,26 +1,21 @@
 use crate::crt::host::cb_sql::comb_lead_exit_cb;
-use crate::crt::host::leaf::queries;
 use crate::crt::host::{pg, sift_r3_host_now_us, sift_r3_host_recovery_in_progress};
 use crate::crt::host::{pg_syms, shm_budget};
 use crate::shm::combiner::{CCombArena, CCombHdr, CCombOps, CombQueue, sift_rs_comb_submit};
-use crate::shm::manifest_epoch::{
-    CBackendReaderView, CStructEpochStats, sift_rs_struct_epoch_advance, sift_rs_struct_epoch_clear,
-    sift_rs_struct_epoch_enter, sift_rs_struct_epoch_floor, sift_rs_struct_epoch_leave,
-};
+use crate::shm::manifest_epoch::{CStructEpochStats, epoch_table, mapped_epoch_table, touch_xact};
 use core::ffi::{c_int, c_void};
 use core::mem;
 use core::ptr;
-use core::sync::atomic::AtomicU64;
 use sift_abi::{HostRel, PgErrorData};
 use sift_f2_tier::fc_shm::TierQuota;
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_shm::RelFileLocator;
 super::host_fns! { unsafe
     pub fn sift_shm_host_lwlock_try(lock: *mut u8) -> bool => super::pg_syms::LWLockConditionalAcquire(lock.cast(), 0);
     pub fn sift_shm_host_dsa_detach(area: *mut sift_abi::PgDsaArea) => { super::pg_syms::dsa_detach(area.cast()); };
     pub fn sift_shm_host_mcxt_delete(cx: *mut sift_abi::HostMemCtx) => { super::pg_syms::MemoryContextDelete(cx); };
-    pub(crate) fn sift_shm_host_epoch_reader_view(epochs_raw: *mut u8, idx: i32, out: *mut CBackendReaderView) => { queries::shm_epoch_view(epochs_raw, out.cast(), i64::from(idx)); };
 }
 super::host_fns! {
     pub(crate) fn sift_shm_host_my_procno() -> i32 => unsafe { sift_pg_sys::pg::MyProcNumber };
@@ -49,100 +44,62 @@ pub unsafe extern "C" fn sift_shm_manifest_test_postwal_fault() {
     unsafe { pg_global::result(|| pg::sift_crt_pg_postwal_fault()) };
 }
 
-#[repr(C)]
-pub(crate) struct CEpochInfo {
-    pub(crate) tbl: *mut c_void,
-    pub(crate) mine_idx: i32,
-    pub(crate) max_backends: i32,
-    pub(crate) clock: *const AtomicU64,
-    pub(crate) stats: *mut CStructEpochStats,
-}
-#[inline]
-fn epoch_info() -> CEpochInfo {
-    let mut info =
-        CEpochInfo { tbl: ptr::null_mut(), mine_idx: -1, max_backends: 0, clock: ptr::null(), stats: ptr::null_mut() };
-    unsafe { queries::shm_epoch_info((&raw mut info).cast()) };
-    info
-}
-#[inline]
-fn mine_epoch_view(info: &CEpochInfo) -> CBackendReaderView {
-    let mut v = CBackendReaderView {
-        lock: ptr::null_mut(),
-        count: ptr::null_mut(),
-        used: ptr::null_mut(),
-        wide: ptr::null_mut(),
-        wide_epoch: ptr::null_mut(),
-        slots: ptr::null_mut(),
-    };
-    unsafe { sift_shm_host_epoch_reader_view(info.tbl.cast(), info.mine_idx, &mut v) };
-    v
-}
-pub(crate) fn sift_crt_struct_epoch_clear() {
-    let info = epoch_info();
-    if !info.tbl.is_null() && info.mine_idx >= 0 {
-        let v = mine_epoch_view(&info);
-        unsafe { sift_rs_struct_epoch_clear(&v) };
-    }
-}
 pub fn sift_struct_epoch_attach() -> Result<bool, SiftError> {
-    queries::shm_epoch_attach()
+    Ok(epoch_table()?.is_some())
 }
+
 #[inline]
 unsafe fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
-    let mut loc = RelFileLocator { spc_oid: 0, db_oid: 0, rel_number: 0 };
-    unsafe { queries::shm_epoch_rel_loc(rel.cast(), (&raw mut loc).cast()) };
-    loc
+    // SAFETY: caller passes an open relation.
+    let loc = unsafe { (&*rel).locator() };
+    RelFileLocator { spc_oid: loc.spc_oid, db_oid: loc.db_oid, rel_number: loc.rel_number }
 }
+
 pub unsafe extern "C" fn sift_struct_epoch_enter(rel: *mut HostRel) -> bool {
     let attach = |attached: &mut bool| {
         *attached = sift_struct_epoch_attach()?;
         Ok(())
     };
+    // SAFETY: called on the backend thread with an open `rel`.
     unsafe {
         if sift_r3_host_recovery_in_progress() || !pg_global::result_out(false, attach) {
             return false;
         }
-        let info = epoch_info();
-        if info.tbl.is_null() || info.mine_idx < 0 {
+        let Some(table) = mapped_epoch_table() else {
             return false;
-        }
-        let v = mine_epoch_view(&info);
-        let loc = rel_locator(rel);
-        let mut touch = false;
-        let ok = sift_rs_struct_epoch_enter(&v, info.clock, info.stats, &loc, &mut touch);
+        };
+        let stats = &mut *pg::sift_crt_pg_epoch_stats().cast::<CStructEpochStats>();
+        let Some(touch) = table.enter(rel_locator(rel), stats) else {
+            return false;
+        };
         if touch {
-            queries::shm_epoch_xact_touch();
+            touch_xact();
         }
-        ok
+        true
     }
 }
+
 pub(crate) unsafe fn sift_crt_struct_epoch_leave_loc(loc: *const RelFileLocator) {
-    unsafe {
-        let info = epoch_info();
-        let v = mine_epoch_view(&info);
-        if !(sift_rs_struct_epoch_leave(&v, loc)) {
-            pg_global::result(|| Err(SiftError::invariant("structural read ends on a registered file")));
-        }
+    // SAFETY: caller passes a live locator.
+    let ok = mapped_epoch_table().is_some_and(|table| table.leave(unsafe { *loc }));
+    if !ok {
+        unsafe { pg_global::result(|| Err(SiftError::invariant("structural read ends on a registered file"))) };
     }
 }
+
 pub(crate) unsafe extern "C" fn sift_crt_struct_epoch_release_hold(loc: *const RelFileLocator) {
-    unsafe {
-        let info = epoch_info();
-        if info.tbl.is_null() || info.mine_idx < 0 {
-            return;
-        }
-        let v = mine_epoch_view(&info);
-        if (*v.count).load(core::sync::atomic::Ordering::Relaxed) != 0 {
-            sift_crt_struct_epoch_leave_loc(loc);
-        }
+    if mapped_epoch_table().is_some_and(|table| table.active_count() != 0) {
+        // SAFETY: caller passes a live locator.
+        unsafe { sift_crt_struct_epoch_leave_loc(loc) };
     }
 }
+
 pub unsafe extern "C" fn sift_struct_epoch_leave(rel: *mut HostRel) {
-    unsafe {
-        let loc = rel_locator(rel);
-        sift_crt_struct_epoch_leave_loc(&loc);
-    }
+    // SAFETY: caller passes an open relation.
+    let loc = unsafe { rel_locator(rel) };
+    unsafe { sift_crt_struct_epoch_leave_loc(&loc) };
 }
+
 pub unsafe extern "C" fn sift_struct_epoch_hold(rel: *mut HostRel, owner: *mut sift_abi::HostMemCtx) -> bool {
     unsafe {
         pg_result_out(rel, false, |out| {
@@ -151,31 +108,32 @@ pub unsafe extern "C" fn sift_struct_epoch_hold(rel: *mut HostRel, owner: *mut s
         })
     }
 }
+
 pub unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64 {
-    let info = epoch_info();
-    unsafe { sift_rs_struct_epoch_advance(&*info.clock, persisted) }
+    mapped_epoch_table().map_or_else(|| persisted.wrapping_add(1), |table| table.advance(persisted))
 }
+
 pub unsafe fn sift_struct_epoch_floor(rel: *mut HostRel) -> u64 {
+    let Some(table) = mapped_epoch_table() else {
+        return 0;
+    };
+    // SAFETY: called on the backend thread with an open `rel`.
     unsafe {
-        let info = epoch_info();
-        let loc = rel_locator(rel);
-        sift_rs_struct_epoch_floor(info.tbl, info.max_backends, &loc, info.stats)
+        let stats = &mut *pg::sift_crt_pg_epoch_stats().cast::<CStructEpochStats>();
+        table.floor(rel_locator(rel), stats)
     }
 }
+
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_crt_test_f2_epoch_leave(relid: u32) -> Result<(), SiftError> {
     unsafe { crate::crt::host::leaf::actions::shm_test_epoch_leave(u64::from(relid)) }
 }
+
 #[cfg(feature = "testing")]
 pub(crate) unsafe fn sift_crt_test_f2_epoch_stats(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, SiftError> {
-    let info = epoch_info();
-    let active = if info.mine_idx >= 0 {
-        let view = mine_epoch_view(&info);
-        unsafe { (*view.count).load(core::sync::atomic::Ordering::Relaxed) }
-    } else {
-        0
-    };
-    let s = unsafe { &*info.stats };
+    let active = mapped_epoch_table().map_or(0, |table| table.active_count());
+    // SAFETY: process-local C stats struct on the backend thread.
+    let s = unsafe { &*pg::sift_crt_pg_epoch_stats().cast::<CStructEpochStats>() };
     let mut vals = [
         u64::from(active),
         s.registrations,

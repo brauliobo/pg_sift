@@ -1,40 +1,21 @@
 use crate::abi::sift_types::CAdmitLedger;
-use crate::crt::dispatch::{sift_xact_callback, sift_xact_touch};
 use crate::crt::host::pg;
-use crate::crt::host::shm_budget;
-use crate::csys::dsmreg_entry::{dsm_try, sift_dsm_try_warm};
-use crate::shm::manifest_epoch::CBackendReaderView;
+use crate::csys::dsmreg_entry::sift_dsm_try_warm;
 use core::cell::Cell;
-use core::ffi::{c_int, c_void};
-use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+use core::ffi::c_void;
 use core::{mem, ptr};
-use sift_abi::ffi::CRelFileLocator;
-use sift_host::SiftError;
-use sift_pg_sys::pg::MyProcNumber;
+
 #[inline]
 pub(crate) fn type_align(align: usize, ptr: *mut u8) -> *mut u8 {
     let a = align.max(1);
     (((ptr as usize) + (a - 1)) & !(a - 1)) as *mut u8
 }
-#[repr(C, align(128))]
-struct CBackendReaders {
-    lock: u8,
-    _pad: [u8; 3],
-    count: AtomicU32,
-    used: u32,
-    wide: u32,
-    wide_epoch: u64,
-    slots: [crate::shm::manifest_epoch::CStructReader; 8],
-}
-#[repr(C, align(128))]
-struct CStructEpochs {
-    clock: AtomicU64,
-}
-static EPOCH_LISTENER_ID: AtomicI32 = AtomicI32::new(-1);
+
 struct ShmSlot<T> {
     ptr: Cell<*mut T>,
     tried: Cell<bool>,
 }
+
 impl<T> ShmSlot<T> {
     const fn new() -> Self {
         Self { ptr: Cell::new(ptr::null_mut()), tried: Cell::new(false) }
@@ -51,35 +32,16 @@ impl<T> ShmSlot<T> {
         self.ptr.get()
     }
 }
+
 pub(super) unsafe extern "C" fn zero_init<T, const ALIGN: usize>(ptr: *mut c_void, _arg: *mut c_void) {
     // SAFETY: the new shared memory has room for a `T` after the first aligned address.
     unsafe { sift_pg_base::zero::zero_slice(type_align(ALIGN, ptr.cast()).cast::<T>(), 1) };
 }
+
 sift_pg_base::pg_backend_local! {
-    static EPOCHS_TBL: ShmSlot<u8> = const { ShmSlot::new() };
     static ADMIT_LEDGER: ShmSlot<CAdmitLedger> = const { ShmSlot::new() };
 }
-unsafe extern "C" fn epochs_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe {
-        let base = type_align(128, ptr.cast());
-        (*base.cast::<CStructEpochs>()).clock.store(1, Ordering::Relaxed);
-        let max_be = pg::sift_crt_pg_max_backends() as usize;
-        let readers = base.cast::<u8>().add(mem::size_of::<CStructEpochs>());
-        for i in 0..max_be {
-            let r = readers.add(i * mem::size_of::<CBackendReaders>()).cast::<CBackendReaders>();
-            sift_pg_base::zero::zero_slice(r, 1);
-            pg::sift_crt_pg_spin_init((&raw mut (&mut *r).lock).cast());
-        }
-    }
-}
-unsafe extern "C" fn epoch_exit_cb(_code: c_int, _arg: usize) {
-    crate::crt::host::shm::sift_crt_struct_epoch_clear();
-}
-unsafe extern "C" fn epoch_xact_cb(ev: c_int, _arg: *mut c_void) {
-    if matches!(ev, 0 | 1 | 2 | 3) {
-        crate::crt::host::shm::sift_crt_struct_epoch_clear();
-    }
-}
+
 pub(crate) fn relid_relam(relid: u32) -> u32 {
     let mut o = [0u64; 5];
     unsafe {
@@ -92,6 +54,7 @@ pub(crate) fn relid_relam(relid: u32) -> u32 {
         am
     }
 }
+
 /// The ledger of admitted memory. Without `attach` null when this backend has not attached it yet.
 pub(crate) fn shm_ledger_get(attach: bool) -> *mut u8 {
     ADMIT_LEDGER
@@ -110,68 +73,4 @@ pub(crate) fn shm_ledger_get(attach: bool) -> *mut u8 {
             })
         })
         .cast()
-}
-/// Maps the table of the readers of each backend. False when the server has no room for it.
-pub(crate) fn shm_epoch_attach() -> Result<bool, SiftError> {
-    EPOCHS_TBL.with(|table| {
-        if !table.tried.replace(true) {
-            // SAFETY: `epochs_init` makes the table for this number of backends, and the callbacks live as long
-            // as the process.
-            unsafe {
-                let readers = pg::sift_crt_pg_max_backends() as usize * mem::size_of::<CBackendReaders>();
-                let bytes = mem::size_of::<CStructEpochs>() + readers + 128;
-                let raw = dsm_try(c"sift_struct_epoch_2", bytes, epochs_init)?;
-                if raw.is_null() {
-                    return Ok(false);
-                }
-                shm_budget::before_exit(epoch_exit_cb, 0)?;
-                let id = sift_xact_callback(Some(epoch_xact_cb), ptr::null_mut());
-                EPOCH_LISTENER_ID.store(id, Ordering::Relaxed);
-                table.ptr.set(type_align(128, raw.cast()));
-            }
-        }
-        Ok(!table.get().is_null())
-    })
-}
-pub(crate) unsafe fn shm_epoch_info(p0: *mut u8) -> u64 {
-    unsafe {
-        let out = &mut *p0.cast::<crate::crt::host::shm::CEpochInfo>();
-        let tbl = EPOCHS_TBL.with(ShmSlot::get);
-        let max_be = pg::sift_crt_pg_max_backends() as i32;
-        out.tbl = tbl.cast();
-        out.mine_idx = if !tbl.is_null() && MyProcNumber >= 0 && MyProcNumber < max_be { MyProcNumber } else { -1 };
-        out.max_backends = max_be;
-        out.clock = if tbl.is_null() { ptr::null() } else { &raw const (*tbl.cast::<CStructEpochs>()).clock };
-        out.stats = pg::sift_crt_pg_epoch_stats().cast();
-        0
-    }
-}
-pub(crate) unsafe fn shm_epoch_view(p0: *mut u8, p1: *mut u8, i0: i64) -> u64 {
-    unsafe {
-        let readers = p0.add(mem::size_of::<CStructEpochs>());
-        let r = &mut *readers.add((i0 as usize) * mem::size_of::<CBackendReaders>()).cast::<CBackendReaders>();
-        let out = &mut *p1.cast::<CBackendReaderView>();
-        out.lock = (&raw mut r.lock).cast();
-        out.count = &raw mut r.count;
-        out.used = &raw mut r.used;
-        out.wide = &raw mut r.wide;
-        out.wide_epoch = &raw mut r.wide_epoch;
-        out.slots = r.slots.as_mut_ptr();
-        0
-    }
-}
-pub(crate) fn shm_epoch_xact_touch() -> u64 {
-    sift_xact_touch();
-    0
-}
-pub(crate) unsafe fn shm_epoch_rel_loc(p0: *const u8, p1: *mut u8) -> u64 {
-    unsafe {
-        let mut o = [0u32; 5];
-        pg::sift_crt_pg_locator(p0.cast(), o.as_mut_ptr().cast());
-        let out = &mut *p1.cast::<CRelFileLocator>();
-        out.spc_oid = o[1];
-        out.db_oid = o[2];
-        out.rel_number = o[3];
-        0
-    }
 }
