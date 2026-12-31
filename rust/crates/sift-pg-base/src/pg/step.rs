@@ -14,9 +14,12 @@ pub(super) use linux::instructions;
 #[cfg(all(target_os = "linux", target_arch = "x86_64", not(debug_assertions)))]
 mod linux {
     use core::{
+        cell::Cell,
         ffi::{c_int, c_long},
         hint::black_box,
     };
+
+    use crate::pg::externs::kill;
 
     unsafe extern "C" {
         fn fork() -> c_int;
@@ -27,10 +30,9 @@ mod linux {
     }
 
     const TRACE_ME: c_long = 0;
-    const CONTINUE: c_long = 7;
     const SINGLE_STEP: c_long = 9;
     const TRAP: c_int = 5;
-    const KILL: c_long = 9;
+    const KILL: c_int = 9;
     const STOP: c_int = 19;
 
     pub(in crate::pg) fn instructions<T>(body: impl Fn() -> T) -> Option<i64> {
@@ -47,25 +49,30 @@ mod linux {
                 }
                 _exit(0);
             }
+            let ended = Cell::new(child <= 0);
             let stopped_by = || {
                 let mut status = 0;
-                (waitpid(child, &raw mut status, 0) == child && status & 0xff == 0x7f).then_some(status >> 8)
+                let changed = waitpid(child, &raw mut status, 0) == child;
+                let stopped = changed && status & 0xff == 0x7f;
+                ended.set(changed && !stopped);
+                stopped.then_some(status >> 8)
             };
-            let resume = |request: c_long, signal: c_long| {
-                ptrace(request, child, 0 as c_long, signal);
+            let step = || {
+                ptrace(SINGLE_STEP, child, 0 as c_long, 0 as c_long);
                 stopped_by()
             };
             let mut steps = 0;
             let mut stop = (child > 0).then(stopped_by).flatten();
             let started = stop == Some(STOP);
             while started && {
-                stop = resume(SINGLE_STEP, 0);
+                stop = step();
                 stop == Some(TRAP)
             } {
                 steps += 1;
             }
-            if stop.is_some() {
-                resume(CONTINUE, KILL);
+            if !ended.get() {
+                kill(child, KILL);
+                while stopped_by().is_some() {}
             }
             (started && stop == Some(STOP)).then_some(steps)
         }
