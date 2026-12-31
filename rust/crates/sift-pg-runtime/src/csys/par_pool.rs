@@ -1,4 +1,5 @@
 pub use crate::abi::consts::SIFT_PAR_MAX_THREADS;
+use crate::c::sift_host_limit_get;
 pub(crate) use crate::crt::host::par::{
     sift_par_host_aux_workers, sift_par_host_check_interrupts, sift_par_host_colz_fini, sift_par_host_colz_init,
     sift_par_host_lease_clear, sift_par_host_lease_get, sift_par_host_max_parallel_workers,
@@ -146,6 +147,7 @@ fn lease_take(want: i32) -> (i32, i32) {
         let l = lease_get();
         let procno = sift_par_host_my_procno();
         let mpw = sift_par_host_max_parallel_workers();
+        let want = want.min(sift_host_limit_get(c"pool_helpers".as_ptr(), SIFT_PAR_MAX_THREADS as i64 - 1) as i32);
         let sh = ((procno as u32) & ((PAR_LEASE_SHARDS as u32) - 1)) as usize;
         if l.is_null() || mpw <= 0 || want <= 0 {
             return (0, sh as i32);

@@ -1,2 +1,3 @@
-3543
+3546
 +1	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
++3	bug fix: test limit for queries that find no free helper thread

@@ -368,6 +368,9 @@
 	  "rows in one in-memory block sort run, also bounded by the sort budget", "write the run and start another", "work_mem", 1) \
 	X(bsort_bytes, "-", "rust/crates/sift-pg-agg-plan/src/plan/group/order.rs", 268435455, "bytes", \
 	  "memory for ordering the groups of a scan, at most work_mem", "merge sorted runs on temporary storage", "work_mem", 1) \
+	X(pool_helpers, "-", "rust/crates/sift-pg-runtime/src/csys/par_pool.rs", 255, "threads", \
+	  "helper threads one job of a session takes; the thread of the session works too", \
+	  "the job runs with fewer helpers, or on the thread of the session alone (the rows are the same)", "max_parallel_workers", 1) \
 	X(par_dist, "SIFT_PAR_MAX_DIST", "agg/gen/gen.h", PG_UINT16_MAX, "aggregates", \
 	  "count(DISTINCT), sum(DISTINCT) and avg(DISTINCT) aggregates of one scan a parallel plan runs", \
 	  "the scan runs without parallel workers", "-", 1) \

@@ -250,6 +250,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox) -> Result<(), SiftError> {
             batch.nworkers_prepared = nw;
             let raw = core::ptr::from_mut(batch).cast();
             (crate::host().sift_par_pool_start)(nw, batch_worker, batch_stop, raw);
+            batch_worker(0, raw);
             sift_f2pg_two_par_pool_wait()?;
             let ctx = &mut *batch.ctx;
             for w in batch.workers.iter().take(nwu) {

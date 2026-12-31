@@ -182,6 +182,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | background maintenance workers the scheduler runs at one time | `256 workers` | a larger sift.max_maint_workers runs this many | `sift.max_maint_workers` | `core/maint/ffi.h` `SIFT_MAINT_MAX_WORKERS` |
 | completed manual and background maintenance runs kept in the shared-memory audit ring (sift.maint_history) | `256 runs` | the oldest run is overwritten | — | `core/ffi.h` `SIFT_MAINT_HISTORY_SLOTS` |
 | memory for ordering the groups of a scan, at most work_mem | `268,435,455 (~256 MiB) bytes` | merge sorted runs on temporary storage | `work_mem` | `rust/crates/sift-pg-agg-plan/src/plan/group/order.rs` |
+| helper threads one job of a session takes; the thread of the session works too | `255 threads` | the job runs with fewer helpers, or on the thread of the session alone (the rows are the same) | `max_parallel_workers` | `rust/crates/sift-pg-runtime/src/csys/par_pool.rs` |
 | retired extents per manifest release batch | `508 extents` | stage detached queue pages before publication | — | `core/f2/meta.h` `SIFT_FSM_PAGE_CAP` |
 | slabs of the free-space map root | `198 slabs` | further slabs go in the chain | — | `core/f2/meta.h` `SIFT_FSM_ROOT_SLABS` |
 | slabs of each free-space map chain page | `203 slabs` | a further slab needs a chain page | — | `core/f2/meta.h` `SIFT_FSM_CHAIN_SLABS` |

@@ -92,16 +92,24 @@ SELECT pg_temp.check_rollup(replace(replace(:'rollup', ' + p.iv', ''), ' + iv', 
 check_rollup
 ok
 (1 row)
-SELECT pg_temp.check_rollup($q$
+SELECT $q$
 SELECT month, kind, count(*), round(avg(score)::numeric, 6)
 FROM (SELECT f.id, f.token, date_trunc('month', f.event_date)::date AS month, e.kind, avg(e.score) AS score
       FROM events f CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS e(kind text, score float8)
       GROUP BY f.id, f.token, date_trunc('month', f.event_date)::date, e.kind) s
 GROUP BY month, kind
-$q$);
+$q$ AS by_kind \gset
+SELECT pg_temp.check_rollup(:'by_kind');
 check_rollup
 ok
 (1 row)
+-- other sessions hold every helper thread
+SET sift.test_limits = 'f2_granule_rows=256,pool_helpers=0';
+SELECT pg_temp.check_rollup(:'by_kind');
+check_rollup
+ok
+(1 row)
+SET sift.test_limits = 'f2_granule_rows=256';
 DROP TABLE events;
 CREATE TABLE t_entities (id bigint PRIMARY KEY, a text, b text);
 CREATE TABLE t_group_members (entity_id bigint, group_id int);
