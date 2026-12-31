@@ -122,8 +122,8 @@ SiftStatus f2e_verify(Relation rel, bool heap, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		check_partitions(rel);
 		check_tier(rel);
 		check_blocks(rel);
-		ereport(NOTICE, (errmsg("sift_col index \"%s\": %s", RelationGetRelationName(rel),
-								sift_f2_check_keys(rel))));
+		const char *keys = sift_f2_check_keys(rel);
+		ereport(NOTICE, (errmsg("sift_col index \"%s\": %s", RelationGetRelationName(rel), keys)));
 		check_journal(rel);
 		if (heap)
 			check_heap(rel);

@@ -816,8 +816,6 @@ SiftStatus sift_cm_names_sample(void *p0, void *p1, void *p2, void *sift_rs_sugg
 	MemoryContext tree_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift suggest paths"), doc_cx = AllocSetContextCreate(CurrentMemoryContext, "sift suggest document", ALLOCSET_SMALL_SIZES);
 	SiftMemTracker mt;
 	sift_mem_init_sub(&mt, "col_suggest", tree_cx, false, sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1));
-	PG_TRY();
-	{
 	if (sample) {
 	TupleTableSlot *slot = MakeSingleTupleTableSlot(RelationGetDescr(rel), &TTSOpsHeapTuple);
 	int quota = (count + Max(sample->nranges, 1) - 1) / Max(sample->nranges, 1), range = -1, got = 0;
@@ -840,12 +838,7 @@ SiftStatus sift_cm_names_sample(void *p0, void *p1, void *p2, void *sift_rs_sugg
 	}
 	ExecDropSingleTupleTableSlot(slot);
 	}
-	}
-	PG_FINALLY();
-	{
-	MemoryContextDelete(doc_cx), MemoryContextDelete(tree_cx);
-	}
-	PG_END_TRY());
+	MemoryContextDelete(doc_cx), MemoryContextDelete(tree_cx));
 }
 static Datum cm_sql(int32 id, FunctionCallInfo fcinfo) {
 	Datum out = 0;

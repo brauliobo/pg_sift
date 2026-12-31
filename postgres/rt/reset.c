@@ -17,7 +17,6 @@ static void release_on_reset(void *arg) {
 #include "postgres/guard.h"
 #include "access/xact.h"
 #include "miscadmin.h"
-#include "storage/ipc.h"
 
 /* Takes the error in err, and keeps it for the next guard when live. */
 extern void sift_rs_release_failed(SiftStatus st, const SiftErrBuf *err, bool live);
@@ -28,57 +27,20 @@ static void warn_of_release(const SiftErrBuf *err) {
 					  errdetail("%s", e != NULL ? e->message : err->msg)));
 }
 
-static void take_error(void *arg) {
-	sift_pg_capture_error(arg);
-}
-
-/* An error can be on its way to a handler that raises it again, and catching another one would lose it. The context of errors
-   is also in use after a notice: then there is no error to take, and the failed attempt empties the context. */
-static bool take_pending_error(SiftErrBuf *pending) {
-	if (MemoryContextIsEmpty(ErrorContext) || proc_exit_inprogress)
-		return false;
-	return sift_guard(take_error, pending, NULL) == SIFT_STATUS_OK;
-}
-
-static void put_back(const SiftErrBuf *pending) {
-	ErrorData  *report = pending->report;
-	MemoryContext const entered = CurrentMemoryContext;
-	uint32 const held = InterruptHoldoffCount;
-	uint32 const cancel_held = QueryCancelHoldoffCount;
-	PG_TRY();
-	{
-		sift_pg_raise_status(NULL, (SiftStatus) pending->status, pending);
-	}
-	PG_CATCH();
-	{
-		MemoryContextSwitchTo(entered);
-		InterruptHoldoffCount = held;
-		QueryCancelHoldoffCount = cancel_held;
-	}
-	PG_END_TRY();
-	if (report != NULL)
-		MemoryContextDelete(report->assoc_context);
-}
-
 static void release_on_reset(void *arg) {
 	const ResetCall *call = arg;
 	/* the context that is being reset cannot own the report */
 	SiftFfiFrame frame = {.prev = sift_ffi_top, .caller_cx = sift_pg_backend_context()};
-	SiftErrBuf	pending;
 	SiftErrBuf	err;
 	SiftStatus	st;
-	bool		taken;
 	HOLD_INTERRUPTS();
 	sift_ffi_top = &frame;
-	taken = take_pending_error(&pending);
 	st = sift_guard(call->release, call->arg, &err);
 	sift_ffi_top = frame.prev;
 	if (st != SIFT_STATUS_OK) {
 		warn_of_release(&err);
 		sift_rs_release_failed(st, &err, IsTransactionState());
 	}
-	if (taken)
-		put_back(&pending);
 	RESUME_INTERRUPTS();
 }
 #endif

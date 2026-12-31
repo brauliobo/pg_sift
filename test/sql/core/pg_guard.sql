@@ -120,10 +120,8 @@ SELECT sift._test_guard(0) - :before AS dropped_with_context;
 SELECT sift._test_guard(29) AS guard_failed;
 SELECT sift._test_guard(2) AS usable;
 
--- A cleanup that fails while an error is on its way does not take its place, also after a notice.
-SELECT sift._test_guard(47);
-DO $$ BEGIN RAISE NOTICE 'a notice'; END $$;
-SELECT sift._test_guard(47);
+-- A cleanup while a message is put together, and that one inside another: both arrive once and whole.
+SELECT sift._test_guard(47) AS result;
 SELECT sift._test_guard(2) AS usable;
 
 -- Savepoints.

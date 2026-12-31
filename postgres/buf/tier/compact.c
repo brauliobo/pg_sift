@@ -74,10 +74,10 @@ static uint64 tail_reclaimable_blocks(Relation rel, BlockNumber hw, BlockNumber 
 	PG_FINALLY();
 	{
 		sift_horizon_vacuum_read_end(rel);
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(cx);
 	}
 	PG_END_TRY();
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
 	return suffix;
 }
 int sift_f2v_tail_tier(Relation rel) {
