@@ -12,7 +12,6 @@ use sift_pg_agg_exec::unnest::leaf::CSiftColSchema;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::guard;
-use sift_pg_base::zero::FromZeros;
 use sift_pg_col::am::index_options::CSiftColRel;
 use sift_pg_sys::pg::{Node, String as PgString};
 
@@ -93,15 +92,16 @@ impl<'p> ScopePlan<'p> {
             None if self.index.is_some() => rel.colrel = self.index_schema()?.cast(),
             None => return Ok(None),
         }
-        let (rel, mut column, mut keys) = ((&raw const rel).cast(), FromZeros::new_zeroed(), ptr::null_mut());
-        let mut found = eval::bind_json_column(6, rel, expr, &raw mut column)?;
-        if !found && maps {
-            (found, keys) = eval::json_map_member(rel, expr, &raw mut column)?;
-        }
-        if !found {
-            return Ok(None);
-        }
-        let columns = columns_of(rel_leaves_schema(rel as usize as u64)?);
+        let rel: *const sift_abi::PgNode = (&raw const rel).cast();
+        let (column, keys) = match eval::bind_json_column(6, rel, expr)? {
+            Some(column) => (column, ptr::null_mut()),
+            None if maps => match eval::json_map_member(rel, expr)? {
+                Some(pair) => pair,
+                None => return Ok(None),
+            },
+            None => return Ok(None),
+        };
+        let columns = columns_of(rel_leaves_schema(rel)?);
         let Some(stored) = columns.get(column.jleaf as usize - 1) else {
             return Err(SiftError::invariant("a document has no such column"));
         };

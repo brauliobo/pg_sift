@@ -21,7 +21,7 @@ use crate::plan::scope::pg_leaf::{
     PG_LOCK_NO_LOCK, bms_add, bms_count, bms_free, bms_intersect, bms_is_member, bms_singleton_member, collect_rtis,
     copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll, extract_plain_var_op2, lappend, list_first, list_len,
     list_make1, list_member, list_member_oid, list_nth, list_nth_int, pg_alloc_typed, raw, rel_at, rte_fetch,
-    scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
+    strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int, c_void};

@@ -1,4 +1,3 @@
-use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::plan::abi::star::{

@@ -7,8 +7,8 @@ use crate::plan::ir::extract_grain::sift_agg_compile_fact_source;
 use crate::plan::pb::core::group_exprs_of_rs;
 use crate::plan::rewrites::partition::table_attnos;
 use crate::plan::scope::pg_leaf::pg_alloc_typed;
-use crate::plan::unnest::exists::plan::{sift_agg_unnest_exists_seed, unnest_exists_compile_inner};
-use crate::plan::unnest::plan::sift_agg_unnest_match_type;
+use crate::plan::unnest::exists::plan::{unnest_exists_compile_inner, unnest_exists_seed_inner};
+use crate::plan::unnest::plan::unnest_match_type_impl;
 use core::ptr;
 use sift_abi::{PgGroupPathExtra, PgNode};
 use sift_host::SiftError;
@@ -39,7 +39,7 @@ pub fn compile_facts(
         let irel = plan.irel;
         let mut found = guard(|| sift_agg_compile_fact_source(facts.cast(), extra.cast(), irel.cast()))?;
         let member_type = inspect::relation_attr(irel.cast(), i64::from(plan.spec.member_col)).ty as u32;
-        if !found && !plan.spec.by_key && guard(|| sift_agg_unnest_match_type(member_type))? {
+        if !found && !plan.spec.by_key && unnest_match_type_impl(member_type)? {
             start();
             let bound = if plan.index.is_some() {
                 cols_api::plan_index_rs(facts.cast(), irel.cast())?;
@@ -50,7 +50,7 @@ pub fn compile_facts(
             let documents = (*facts).ops.cast::<CSiftStoreOps>().as_ref().and_then(|ops| ops.jsonb.as_ref());
             found = bound
                 && documents.is_some_and(|documents| documents.unnest_run.is_some())
-                && guard(|| sift_agg_unnest_exists_seed(facts, extra.cast()))?
+                && unnest_exists_seed_inner(&mut *facts, extra.cast())?
                 && (*(*facts).spec.ext).test_inits.is_null()
                 && {
                     let groups = group_exprs_of_rs(plan.root.as_ptr().cast())?;

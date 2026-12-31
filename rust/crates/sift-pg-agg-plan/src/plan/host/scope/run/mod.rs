@@ -120,9 +120,6 @@ use crate::hooks::{
     store_table_col_exact,
 };
 use crate::pg::externs::get_opclass_family;
-use crate::plan::expr::lower::sift_agg_vec_type;
-use crate::plan::ir::extract_grain::sift_agg_compile_fact_source;
-use crate::plan::pb::exports::sift_agg_group_exprs_of;
 use crate::plan::qual::exports::sift_agg_rel_leaves;
 use crate::plan::qual::granule_bounds::sift_agg_param_value;
 use crate::plan::rewrites::offset_sums::sift_agg_derive_of;

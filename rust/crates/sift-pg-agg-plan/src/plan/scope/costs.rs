@@ -7,7 +7,8 @@ use crate::plan::host::snapshot;
 use crate::plan::pb::core::sift_agg_cold_share;
 use crate::plan::pb::cost::group_spill_cost_rs;
 use crate::plan::pb::cost_scan::aggs_row_cost_rs;
-use crate::plan::pb::price::{index_view, parts_open_cost_rs, stats_parts};
+use crate::plan::pb::exports::card::sift_agg_index_parts;
+use crate::plan::pb::price::parts_open_cost_rs;
 use crate::plan::pb::price_bytes::scan_price_rs;
 use core::ptr;
 use sift_host::SiftError;
@@ -36,7 +37,8 @@ impl ScopePlan<'_> {
         if let Some(index) = self.leaf_index {
             let index = index.as_ptr().cast();
             (open, scan) = scan_price_rs(root, rel, index, 0, self.scan_spec.vqual.cast())?;
-            parts = stats_parts(index_view(index)?);
+            // SAFETY: `index` is a live `IndexOptInfo` from the planner.
+            parts = unsafe { sift_agg_index_parts(index) }?;
         } else {
             let table = self.spec.relid;
             // SAFETY: the nodes are live, and the two prices are locals.
@@ -62,8 +64,7 @@ impl ScopePlan<'_> {
 
     /// Whether a worker can run the scan.
     pub fn scan_moves(&self) -> Result<bool, SiftError> {
-        let spec = ptr::from_ref(&self.scan_spec);
-        Ok(self.scan_spec.ext.is_null() && spec_serial_why(self.root.as_ptr().cast(), spec.cast())?.is_null())
+        Ok(self.scan_spec.ext.is_null() && spec_serial_why(self.root.as_ptr().cast(), &self.scan_spec)?.is_null())
     }
 
     /// Whether the plan can run in parallel, and with how many workers of its own.

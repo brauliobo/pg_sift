@@ -4,7 +4,7 @@ use sift_pg_base::pg::executor::Explain;
 use sift_pg_base::pg::exprs;
 use sift_pg_sys::Node;
 use sift_pg_sys::pg::{
-    Append, CustomScan, MergeAppend, NodeTag, Plan, PlannedStmt, RTEKind, RangeTblEntry, Scan, SubqueryScan,
+    Append, CustomScan, MergeAppend, Plan, PlannedStmt, RTEKind, RangeTblEntry, Scan, SubqueryScan,
 };
 #[cfg(feature = "host-pg")]
 pub mod plan;
@@ -485,14 +485,14 @@ fn plan_extra_children<'a>(plan: PgRef<'a, Plan>) -> Result<Vec<PgRef<'a, Plan>>
     if let Some(ma) = node.cast::<MergeAppend>() {
         return Ok(ma.mergeplans().of::<Plan>().collect());
     }
-    if matches!(node.tag(), NodeTag::T_BitmapAnd | NodeTag::T_BitmapOr) {
-        let kids = nodes::plan_lefttree_fields(plan.as_ptr().cast())?.2;
-        // SAFETY: `plan_lefttree_fields` returns the `bitmapplans` list of `plan`.
-        let list = unsafe { sift_pg_base::pg::borrow::PgListRef::<Node>::from_raw(u2p(kids)) };
-        return Ok(list.of::<Plan>().collect());
-    }
     if let Some(sq) = node.cast::<SubqueryScan>() {
         return Ok(sq.subplan().into_iter().collect());
+    }
+    let kids = nodes::plan_lefttree_fields(plan.as_ptr().cast())?.2;
+    if kids != 0 {
+        // SAFETY: `plan_lefttree_fields` returns the `bitmapplans` list for BitmapAnd/BitmapOr.
+        let list = unsafe { sift_pg_base::pg::borrow::PgListRef::<Node>::from_raw(u2p(kids)) };
+        return Ok(list.of::<Plan>().collect());
     }
     Ok(Vec::new())
 }

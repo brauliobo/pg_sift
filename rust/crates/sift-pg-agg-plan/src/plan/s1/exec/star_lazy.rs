@@ -2,7 +2,7 @@ use super::*;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::exec::leaf::lazy;
 use crate::plan::host::inlines::pack;
-use crate::plan::host::{invoke, operations, pg};
+use crate::plan::host::{operations, pg};
 pub fn starlazy_col_to_key_fields(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 

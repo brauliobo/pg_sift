@@ -83,7 +83,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
         return Ok(());
     }
     if pass == 0 {
-        sh = star_shape(x, d, budget)?;
+        let sh = crate::plan::scope::scan_shell::star_shape(x, d, budget)?;
         r.dc[d] = star_leaves::dimcache_try(
             r.ps[d].cast(),
             (&raw const x.dim[d]).cast(),
@@ -102,7 +102,7 @@ pub fn star_build_dim(r: &mut CSiftAggStarRun, d: usize, pass: u32) -> Result<()
     let mut share: *mut CSiftAggSharedDim = core::ptr::null_mut();
     let mut hit = false;
     if pass == 0 && (gm_any & (1u32 << d)) == 0 {
-        sh = star_shape(x, d, budget)?;
+        let sh = crate::plan::scope::scan_shell::star_shape(x, d, budget)?;
         if let Some(ps) = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(r.ps[d].cast()) } {
             share = sift_agg_shared_dim_open(ps, &x.dim[d], &sh, &mut r.dim[d], &mut hit)?;
         }
