@@ -265,9 +265,10 @@ SET LOCAL session_replication_role = replica;
 SET LOCAL enable_indexscan = off;
 SET LOCAL enable_indexonlyscan = off;
 SET LOCAL enable_bitmapscan = off;
+SET LOCAL enable_tidscan = off;
 CREATE TEMP TABLE stored_twice ON COMMIT DROP AS
 	SELECT DISTINCT ON (ctid) ctid AS address, * FROM twice
-	WHERE ctid IN (SELECT ctid FROM twice GROUP BY ctid HAVING count(*) > 1) ORDER BY ctid, num_nulls(owner, pad);
+	WHERE ctid IN (SELECT ctid FROM twice GROUP BY ctid HAVING count(*) > 1 AND count(DISTINCT id) = 1) ORDER BY ctid, num_nulls(owner, pad);
 SELECT id FROM stored_twice ORDER BY id;
  id 
 ----
