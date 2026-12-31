@@ -3,9 +3,7 @@ use super::summary_read::ListScan;
 use super::summary_read::{LcEmitDims, build_lc_filters, lc_check_month_buckets, lc_emit_group};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::core::bucket_ok;
-use crate::scope::exec::run::pg::{
-    cstring_to_text, datum_copy, eq2_coll, eval_expr, hash1_coll, pg_mcxt_create, reset_expression_context, two_slot_op,
-};
+use crate::scope::exec::run::pg::{cstring_to_text, pg_mcxt_create};
 use crate::shared::{CScopeSpec, SCOPE_LAYOUT_LC_STR};
 use sift_f2_agg::scope::exec::{
     FoldCellsArgs, FoldPfCellsArgs, LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER,
@@ -684,30 +682,12 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
             mapper.map_raw(
                 raw_val,
                 |rv| {
-                    let (dd, grp) = derived()?;
-                    two_slot_op(&mut *dd.slot.cast(), -1, 0, 0)?;
-                    for &inp in crate::guard::opt_slice(dd.inputs, dd.ninputs.max(0) as usize) {
-                        let (val, n) = raw_dim_to_datum(env.dim_kind, rv, inp.in_type, env.dim_dict, &mut to_text)?;
-                        if !n {
-                            two_slot_op(&mut *dd.slot.cast(), inp.dim, 0, val as i64)?;
-                        }
-                    }
-                    two_slot_op(&mut *dd.slot.cast(), 0, 1, 0)?;
-                    let (mut res, isnull) = eval_expr(&mut *dd.state, &mut *dd.ectx)?;
-                    if !isnull && !grp.typbyval {
-                        res = datum_copy(res, false, grp.typlen)?.0;
-                    }
-                    reset_expression_context(dd.ectx.cast());
-                    Ok((res, isnull))
+                    derived()?.evaluate(|inp| {
+                        raw_dim_to_datum(env.dim_kind, rv, inp.in_type, env.dim_dict, &mut to_text).map(Some)
+                    })
                 },
-                |d| {
-                    let (_, grp) = derived()?;
-                    hash1_coll(&mut *grp.hash, grp.coll, d)
-                },
-                |a, b| {
-                    let (_, grp) = derived()?;
-                    eq2_coll(&mut *grp.eq, grp.coll, a, b)
-                },
+                |d| derived()?.group.hash_value(d),
+                |a, b| derived()?.group.equal(a, b),
             )
         };
         if env.base.setup.need_elem {

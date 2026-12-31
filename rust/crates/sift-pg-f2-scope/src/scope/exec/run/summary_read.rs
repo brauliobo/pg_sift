@@ -87,7 +87,8 @@ pub(super) unsafe fn lc_emit_group(
         let sp = &*st.spec;
         let spec_v = SpecView::new(sp);
         let aggs_sl = spec_v.aggs();
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
+        let row_cx = st.row_cx;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
         let res = (|| -> Result<(), SiftError> {
             let ncols = sp.ncols.max(0) as usize;
             let mut v = vec![0usize; ncols.max(1)];
@@ -164,7 +165,7 @@ pub(super) unsafe fn lc_emit_group(
             dim_push_row(st_ref, &mut v, &mut n)
         })();
         drop(_mcxt);
-        pg_mcxt_reset(st.row_cx);
+        pg_mcxt_reset(row_cx);
         res
     }
 }
@@ -193,7 +194,7 @@ pub(super) unsafe fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[
 }
 pub(super) struct ListScan<'a> {
     pub sp: &'a crate::shared::CScopeSpec,
-    pub derived: Option<(&'a super::abi::CSiftScopeDerivedDim, &'a super::abi::CSiftScopeDimGroupExec)>,
+    pub derived: Option<super::execution::DerivedDim<'a>>,
     pub merging: bool,
     pub time_grain: u32,
     pub keys_read: u64,
@@ -217,7 +218,7 @@ pub unsafe fn list_cube_run(
 ) -> Result<bool, SiftError> {
     let tail = unsafe { state_tail(st_ref) };
     let derived = if matches!(SpecView::new(sp).dim_groups(), [dg] if dg.join == -2) {
-        unsafe { tail.dim_ext.derived.as_ref().zip(tail.dim_ext.groups.as_ref()) }
+        unsafe { super::execution::DerivedDim::at(&tail.dim_ext, 0) }
     } else {
         None
     };

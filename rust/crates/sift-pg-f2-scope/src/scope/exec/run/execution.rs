@@ -1,3 +1,5 @@
+use super::abi::{CSiftScopeDerivedDim, CSiftScopeDerivedInput, CSiftScopeDimGroupExec};
+use super::pg::{eval_expr, reset_expression_context, two_slot_op};
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::dimension_filter::{DimGroupMeta, PkTableView};
 use crate::f2::scope::exec::lookup_prep::LookupState;
@@ -104,16 +106,9 @@ pub(crate) unsafe fn pg_scope_dim_group_meta(
         let dg = &spec.dim_groups()[s as usize];
         let is_dict = sc_p.meta().dim_desc[dg.dim as usize].kind == 1;
         let left_join = dg.join >= 0 && spec.dim_joins()[dg.join as usize].left;
-        let (null_val, null_isnull) = if let Some(ex) = ext {
-            if !ex.groups.is_null() {
-                let g = &*ex.groups.add(s as usize);
-                (g.null_val, g.null_isnull)
-            } else {
-                (0, true)
-            }
-        } else {
-            (0, true)
-        };
+        let (null_val, null_isnull) = dimension_groups(ext, spec.dim_groups().len())
+            .get(s as usize)
+            .map_or((0, true), |g| (g.null_val, g.null_isnull));
         DimGroupMeta { dim: dg.dim, join: dg.join, attr: dg.attr, left_join, is_dict, null_val, null_isnull }
     }
 }
@@ -130,19 +125,55 @@ pub(crate) unsafe fn pg_scope_dim_group_datum(
     }
 }
 
-pub(crate) unsafe fn pg_scope_ext_group_hash(ext: &CSiftScopeDimExt, s: i32, val: Datum) -> Result<u32, SiftError> {
-    let g = unsafe { &*(ext).groups.add(s as usize) };
-    unsafe { hash1_coll(&mut *g.hash, g.coll, val) }
+pub(crate) unsafe fn dimension_groups(ext: Option<&CSiftScopeDimExt>, n: usize) -> &[CSiftScopeDimGroupExec] {
+    ext.map_or(&[], |ex| unsafe { opt_slice(ex.groups, n) })
 }
 
-pub(crate) unsafe fn pg_scope_ext_group_eq(
-    ext: &CSiftScopeDimExt,
-    s: i32,
-    a: Datum,
-    b: Datum,
-) -> Result<bool, SiftError> {
-    let g = unsafe { &*(ext).groups.add(s as usize) };
-    unsafe { eq2_coll(&mut *g.eq, g.coll, a, b) }
+impl CSiftScopeDimGroupExec {
+    pub(crate) unsafe fn hash_value(&self, value: Datum) -> Result<u32, SiftError> {
+        unsafe { hash1_coll(&mut *self.hash, self.coll, value) }
+    }
+
+    pub(crate) unsafe fn equal(&self, a: Datum, b: Datum) -> Result<bool, SiftError> {
+        unsafe { eq2_coll(&mut *self.eq, self.coll, a, b) }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct DerivedDim<'a> {
+    expr: &'a CSiftScopeDerivedDim,
+    pub group: &'a CSiftScopeDimGroupExec,
+}
+
+impl<'a> DerivedDim<'a> {
+    pub(super) unsafe fn at(ext: &'a CSiftScopeDimExt, index: usize) -> Option<Self> {
+        let group = unsafe { dimension_groups(Some(ext), index + 1) }.get(index)?;
+        let expr = unsafe { opt_slice(ext.derived, index + 1) }.get(index)?;
+        Some(Self { expr, group })
+    }
+
+    pub(super) fn evaluate(
+        self,
+        mut input: impl FnMut(&CSiftScopeDerivedInput) -> Result<Option<(Datum, bool)>, SiftError>,
+    ) -> Result<(Datum, bool), SiftError> {
+        let dd = self.expr;
+        let slot = unsafe { dd.slot.as_mut() }.ok_or_else(|| SiftError::invariant("missing dimension slot"))?;
+        let inputs = unsafe { opt_slice(dd.inputs, dd.ninputs.max(0) as usize) };
+        unsafe { two_slot_op(slot, -1, 0, 0)? };
+        for inp in inputs {
+            let Some((value, null)) = input(inp)? else { return Ok((0, true)) };
+            if !null {
+                unsafe { two_slot_op(slot, inp.dim, 0, value as i64)? };
+            }
+        }
+        unsafe { two_slot_op(slot, 0, 1, 0)? };
+        let (mut result, null) = unsafe { eval_expr(&mut *dd.state, &*dd.ectx)? };
+        if !null && !self.group.typbyval {
+            result = unsafe { datum_copy(result, false, self.group.typlen)?.0 };
+        }
+        unsafe { reset_expression_context(dd.ectx.cast()) };
+        Ok((result, null))
+    }
 }
 
 pub unsafe fn eval_derived_dim(
@@ -153,32 +184,17 @@ pub unsafe fn eval_derived_dim(
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
     inexact: &mut bool,
 ) -> Result<(Datum, bool), SiftError> {
-    let dd = unsafe { &*ext.derived.add(slot) };
+    let dim = unsafe { DerivedDim::at(ext, slot) }.ok_or_else(|| SiftError::invariant("missing derived dimension"))?;
     let m = sc.meta();
-    let n = dd.ninputs.max(0) as usize;
-    unsafe { crate::scope::exec::run::pg::two_slot_op(&mut *dd.slot.cast(), -1, 0, 0)? };
-    for &inp in unsafe { opt_slice(dd.inputs, n) } {
+    dim.evaluate(|inp| {
         let d = inp.dim as usize;
         let dv = keys[dim_slot[d] as usize];
         if u32::from(m.dim_desc[d].kind) == 1 && dv == sift_f2_agg::scope::merge_lookup::SIFT_SCOPE_DIM_DICT_UNSEEN {
             *inexact = true;
-            return Ok((0, true));
+            return Ok(None);
         }
-        let (val, isnull) = unsafe { dim_input_datum(sc, inp.dim, inp.in_type, dv)? };
-        if !isnull {
-            unsafe { crate::scope::exec::run::pg::two_slot_op(&mut *dd.slot.cast(), inp.dim, 0, val as i64)? };
-        }
-    }
-    unsafe { crate::scope::exec::run::pg::two_slot_op(&mut *dd.slot.cast(), 0, 1, 0)? };
-    let (mut res, isnull) = unsafe { crate::scope::exec::run::pg::eval_expr(&mut *dd.state, &mut *dd.ectx)? };
-    let grp = unsafe { &*ext.groups.add(slot) };
-    if !isnull && !grp.typbyval {
-        res = unsafe { datum_copy(res, false, grp.typlen)?.0 };
-    }
-    unsafe {
-        crate::scope::exec::run::pg::reset_expression_context(dd.ectx.cast());
-    }
-    Ok((res, isnull))
+        unsafe { dim_input_datum(sc, inp.dim, inp.in_type, dv) }.map(Some)
+    })
 }
 
 #[inline]

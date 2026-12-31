@@ -46,12 +46,13 @@ pub(super) fn hash_group_datums(
     idx_bias: u64,
 ) -> Result<u32, sift_host::SiftError> {
     let mut hash = 0u32;
+    let groups = unsafe { dimension_groups(ext, ngroup_key_dims) };
     for i in 0..ngroup_key_dims {
         let h = if nulls[i] {
             0x9e37_79b9u32
         } else {
-            let ext_ref = ext.ok_or_else(|| sift_host::SiftError::invalid("missing dim ext"))?;
-            unsafe { pg_scope_ext_group_hash(ext_ref, i as i32, vals[i]) }?
+            let group = groups.get(i).ok_or_else(|| sift_host::SiftError::invalid("missing dim ext"))?;
+            unsafe { group.hash_value(vals[i]) }?
         };
         hash = mix_hash_component(hash, h, (i as u64 + idx_bias).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     }
@@ -65,13 +66,14 @@ pub(super) fn group_datums_eq(
     b_vals: &[Datum],
     b_nulls: &[bool],
 ) -> Result<bool, sift_host::SiftError> {
+    let groups = unsafe { dimension_groups(ext, ngroup_key_dims) };
     for i in 0..ngroup_key_dims {
         if a_nulls[i] != b_nulls[i] {
             return Ok(false);
         }
         if !b_nulls[i] {
-            let ext_ref = ext.ok_or_else(|| sift_host::SiftError::invalid("missing dim ext"))?;
-            if !unsafe { pg_scope_ext_group_eq(ext_ref, i as i32, a_vals[i], b_vals[i]) }? {
+            let group = groups.get(i).ok_or_else(|| sift_host::SiftError::invalid("missing dim ext"))?;
+            if !unsafe { group.equal(a_vals[i], b_vals[i]) }? {
                 return Ok(false);
             }
         }

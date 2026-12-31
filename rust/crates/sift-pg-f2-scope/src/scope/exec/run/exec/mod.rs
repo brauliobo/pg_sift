@@ -95,6 +95,18 @@ pub unsafe fn emit_zero_row(
     }
 }
 
+unsafe fn current_key_group<'a>(ext: Option<&'a CSiftScopeDimExt>, sp: &CScopeSpec) -> Option<super::core::KrRow<'a>> {
+    let ex = ext?;
+    let count = sp.nkey_rel_groups.max(0) as usize;
+    if count == 0 || ex.cur_kr_vals.is_null() {
+        return None;
+    }
+    Some(super::core::KrRow {
+        vals: unsafe { opt_slice(ex.cur_kr_vals, count) },
+        nulls: unsafe { opt_slice(ex.cur_kr_nulls, count) },
+    })
+}
+
 unsafe fn emit_dim_bucket_row(
     st_ref: &mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
@@ -117,7 +129,7 @@ unsafe fn emit_dim_bucket_row(
         let cols = spec.cols();
         let sp_aggs = spec.aggs();
         let sp_dgroups = spec.dim_groups();
-        let nkr = sp.nkey_rel_groups.max(0) as usize;
+        let key_group = current_key_group(ext, sp);
         let mut v = vec![0usize; cols.len().max(1)];
         let mut n = vec![false; cols.len().max(1)];
         for (i, &c) in cols.iter().enumerate() {
@@ -144,11 +156,9 @@ unsafe fn emit_dim_bucket_row(
                     v[i] = ov[didx];
                 }
             } else if let Some((SCOPE_COL_KEY_REL_GROUP, kridx)) = scope_col_decode(c) {
-                if let Some(ex) = ext {
-                    if !ex.cur_kr_vals.is_null() {
-                        n[i] = opt_slice(ex.cur_kr_nulls, nkr)[kridx];
-                        v[i] = opt_slice(ex.cur_kr_vals, nkr)[kridx];
-                    }
+                if let Some(row) = &key_group {
+                    n[i] = row.nulls[kridx];
+                    v[i] = row.vals[kridx];
                 }
             } else if matches!(scope_col_decode(c), Some((SCOPE_COL_PERIOD, _))) {
                 n[i] = false;
@@ -229,7 +239,7 @@ pub unsafe fn emit_lookup_bucket(
         let lists = spec.lists();
         let cols = spec.cols();
         let sp_aggs = spec.aggs();
-        let nkr = sp.nkey_rel_groups.max(0) as usize;
+        let key_group = current_key_group(ext, sp);
         let mut v = vec![0usize; cols.len().max(1)];
         let mut n = vec![false; cols.len().max(1)];
         for (i, &c) in cols.iter().enumerate() {
@@ -270,11 +280,9 @@ pub unsafe fn emit_lookup_bucket(
                         v[i] = mv;
                     }
                     SCOPE_COL_KEY_REL_GROUP => {
-                        if let Some(ex) = ext {
-                            if !ex.cur_kr_vals.is_null() {
-                                n[i] = opt_slice(ex.cur_kr_nulls, nkr)[idx];
-                                v[i] = opt_slice(ex.cur_kr_vals, nkr)[idx];
-                            }
+                        if let Some(row) = &key_group {
+                            n[i] = row.nulls[idx];
+                            v[i] = row.vals[idx];
                         }
                     }
                     _ => {}
