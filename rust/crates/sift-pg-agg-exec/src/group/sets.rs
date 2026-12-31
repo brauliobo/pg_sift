@@ -24,33 +24,22 @@ pub fn sift_agg_spec_fold_set(spec: &CSiftAggSpec) -> c_int {
     }
     find_covering_fold_set(&spec.sets).map_or(-1, |s| s as i32)
 }
-pub unsafe fn sift_rs_group_sets_plan(g_raw: *const CSiftAggGroup, limit_out: *mut u64) -> bool {
-    unsafe {
-        let (g, fine) = {
-            let g = &*g_raw;
-            (g, &*g.set_ptr(g.fold as usize))
-        };
-        let (nsets, fine_ht) = (g.nsets() as u64, &fine.ht);
-        let (budget, tx_cap, stride) = (g.budget, g.tx.cap, u64::from(g.stride));
-        let use_parts = g.dist_put.is_none()
-            && (!fine.spill.is_null()
-                || (!g.fold_off && fine.nk > 0 && fine_ht.count() > 0 && (*fine_ht).bytes() + tx_cap > budget / nsets));
-        if use_parts {
-            let min_table =
-                2 * u64::from(SIFT_HT_MIN_SLOTS) * (core::mem::size_of::<CSiftAggSlot64>() as u64 + 1 + stride);
-            let div = if g.own_recs { 1 } else { nsets - 1 };
-            let limit = min_table.max(budget / 4 / div);
-            *limit_out = limit;
-        }
-        use_parts
+pub fn sift_rs_group_sets_plan(g: &CSiftAggGroup, limit_out: &mut u64) -> bool {
+    let fine = &g.sets()[g.fold as usize];
+    let (nsets, fine_ht) = (g.nsets() as u64, &fine.ht);
+    let (budget, tx_cap, stride) = (g.budget, g.tx.cap, u64::from(g.stride));
+    let use_parts = g.dist_put.is_none()
+        && (!fine.spill.is_null()
+            || (!g.fold_off && fine.nk > 0 && fine_ht.count() > 0 && fine_ht.bytes() + tx_cap > budget / nsets));
+    if use_parts {
+        let min_table = 2 * u64::from(SIFT_HT_MIN_SLOTS) * (core::mem::size_of::<CSiftAggSlot64>() as u64 + 1 + stride);
+        let div = if g.own_recs { 1 } else { nsets - 1 };
+        *limit_out = min_table.max(budget / 4 / div);
     }
+    use_parts
 }
-pub unsafe fn sift_rs_group_sets_parent(g_raw: *const CSiftAggGroup, t: c_int, done: *const bool) -> c_int {
-    let (sets, done_s) = unsafe {
-        let g = &*g_raw;
-        let nsets = g.nsets() as usize;
-        (g.sets(), crate::guard::opt_slice(done, nsets))
-    };
+pub fn sift_rs_group_sets_parent(g: &CSiftAggGroup, t: c_int, done_s: &[bool]) -> c_int {
+    let sets = g.sets();
     let t_mask = sets[t as usize].mask;
     let nsets = sets.len();
     let mut masks = [0u32; 64];
@@ -68,12 +57,6 @@ pub unsafe fn sift_rs_group_sets_parent(g_raw: *const CSiftAggGroup, t: c_int, d
     };
     best.map_or(-1, |idx| idx as i32)
 }
-pub unsafe fn sift_rs_group_sets_pos(from_raw: *const CAggSet, to_raw: *const CAggSet, pos_out: *mut c_int) {
-    let (from, to, out) = unsafe {
-        let from = &*from_raw;
-        let to = &*to_raw;
-        let out = crate::guard::opt_slice_mut(pos_out, to.nk.max(0) as usize);
-        (from, to, out)
-    };
+pub fn sift_rs_group_sets_pos(from: &CAggSet, to: &CAggSet, out: &mut [c_int]) {
     map_set_key_positions(&from.kidx[..from.nk as usize], &to.kidx[..to.nk as usize], out);
 }

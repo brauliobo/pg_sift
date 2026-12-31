@@ -297,9 +297,10 @@ unsafe fn two_add_group_stats(g: *const c_void, ex: &mut CSiftAggExplainStats, s
     let (mut puts, mut bytes) = (0u64, 0u64);
     unsafe {
         sift_agg_group_spill_stats(g.cast(), &mut puts, &mut bytes);
-        let parts = sift_agg_group_spill_parts(g.cast());
-        let peak = sift_agg_group_bytes(g.cast());
-        let budget = sift_agg_group_budget(g.cast());
+        let g_r = &*g.cast::<crate::group::abi::CSiftAggGroup>();
+        let parts = sift_agg_group_spill_parts(g_r);
+        let peak = sift_agg_group_bytes(g_r);
+        let budget = sift_agg_group_budget(g_r);
         sift_rs_two_add_group_stats(ex, puts, bytes, parts, peak, budget, sum_peak);
     }
 }

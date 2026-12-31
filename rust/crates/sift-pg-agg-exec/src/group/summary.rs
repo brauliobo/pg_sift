@@ -18,10 +18,10 @@ fn set_bytes(set: &CAggSet) -> u64 {
     let tlht: *const CSiftTwoLevelHT = set.tlht.cast::<CSiftTwoLevelHT>();
     if !tlht.is_null() { unsafe { sift_tlht_bytes(tlht) } } else { set.ht.bytes() }
 }
-pub unsafe fn sift_agg_group_bytes(g_raw: *const CSiftAggGroup) -> u64 {
+pub unsafe fn sift_agg_group_bytes(g: &CSiftAggGroup) -> u64 {
     unsafe {
-        let g = &*g_raw.cast::<CSiftAggGroup>();
-        let mut bytes = group_bulk_bytes(g_raw.cast()) + group_dist_bytes(&*g_raw);
+        let g_raw = ptr::from_ref(g);
+        let mut bytes = group_bulk_bytes(g_raw.cast()) + group_dist_bytes(g);
         for set in g.sets() {
             if set.nk > 0 {
                 bytes += set_bytes(set) + group_compact_bytes(ptr::from_ref(set).cast());
@@ -30,9 +30,8 @@ pub unsafe fn sift_agg_group_bytes(g_raw: *const CSiftAggGroup) -> u64 {
         g.peak_bytes.max(bytes)
     }
 }
-pub unsafe fn sift_agg_group_budget(g_raw: *const CSiftAggGroup) -> u64 {
-    let b = unsafe { (*g_raw.cast::<CSiftAggGroup>()).budget };
-    if b == u64::MAX { 0 } else { b }
+pub const fn sift_agg_group_budget(g: &CSiftAggGroup) -> u64 {
+    if g.budget == u64::MAX { 0 } else { g.budget }
 }
 pub unsafe fn sift_agg_group_set_budget(g_raw: *mut CSiftAggGroup, exec_budget: *mut CSiftAggBudget) {
     unsafe {
@@ -105,9 +104,8 @@ pub unsafe fn sift_agg_group_spill_stats(g_raw: *const CSiftAggGroup, puts: *mut
         group_rows_stats(&*g_raw, &mut *puts, &mut *bytes);
     }
 }
-pub unsafe fn sift_agg_group_spill_parts(g_raw: *const CSiftAggGroup) -> u64 {
+pub unsafe fn sift_agg_group_spill_parts(g: &CSiftAggGroup) -> u64 {
     unsafe {
-        let g = &*g_raw.cast::<CSiftAggGroup>();
         let mut parts = g.dist_spill_parts;
         for set in g.sets() {
             let dist = set.dstate.dist.cast_const();
@@ -136,14 +134,11 @@ pub unsafe fn sift_agg_group_mode(g_raw: *const CSiftAggGroup) -> *const c_char 
     }
 }
 pub unsafe fn sift_rs_group_tlht_next_slot(
-    set_raw: *mut CAggSet,
-    bht_out: *mut *const CSiftSaltedHT,
-    slot_out: *mut *const CSiftAggSlot64,
+    set: &mut CAggSet,
+    bht_out: &mut *const CSiftSaltedHT,
+    slot_out: &mut *const CSiftAggSlot64,
 ) -> bool {
     unsafe {
-        let Some(set) = set_raw.as_mut() else {
-            return false;
-        };
         let Some(tlht) = set.tlht.cast::<CSiftTwoLevelHT>().as_ref() else {
             return false;
         };

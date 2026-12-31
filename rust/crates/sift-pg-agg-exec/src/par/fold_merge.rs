@@ -490,7 +490,7 @@ unsafe extern "C" fn par_ldcnt(loc: *const c_void, sl: u32) -> u64 {
             if !l.dist.is_null() {
                 c_try(|| sift_agg_par_dist_count(l.dist.cast(), sl))
             } else {
-                group_dist_count(l.g, sl)
+                group_dist_count(&*l.g, sl)
             }
         })
     }

@@ -88,7 +88,7 @@ pub(crate) unsafe fn sets_fold_into_rs(
             return Ok(());
         }
         let mut pos = [0i32; SIFT_AGG_MAX_KEYS];
-        sift_rs_group_sets_pos(from.cast(), to.cast(), pos.as_mut_ptr());
+        sift_rs_group_sets_pos(&*from, &*to, &mut pos[..(*to).nk.max(0) as usize]);
         let h = &*ht;
         let to_nk = (*to).nk;
         let mut n = 0u32;
@@ -147,7 +147,7 @@ pub(crate) unsafe fn group_sets_settle_rs(g: &mut CSiftAggGroup) -> Result<(), s
             let fine = g.set_ptr(fold);
             let nsets = g.nsets() as usize;
             let mut limit = u64::MAX;
-            if !sift_rs_group_sets_plan(core::ptr::from_mut(g).cast(), &mut limit) {
+            if !sift_rs_group_sets_plan(g, &mut limit) {
                 let mut done = vec![false; nsets];
                 done[fold] = true;
                 for nk in (0..=(*fine).nk).rev() {
@@ -156,7 +156,7 @@ pub(crate) unsafe fn group_sets_settle_rs(g: &mut CSiftAggGroup) -> Result<(), s
                         if done[t] || (*to).nk != nk {
                             continue;
                         }
-                        let parent = sift_rs_group_sets_parent(core::ptr::from_mut(g).cast(), t as i32, done.as_ptr());
+                        let parent = sift_rs_group_sets_parent(g, t as i32, &done[..nsets]);
                         if parent < 0 {
                             return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Invariant {
                                 msg: "grouping set has no summed parent set".into(),
@@ -232,7 +232,7 @@ pub(crate) unsafe fn native_group_compact_flush(
             for slot in c.table.groups() {
                 let ht_slot = compact_upsert(g, set, c, slot)?;
                 compact_states(c, calls, slot, opt_slice_mut((*set).ht.state_ptr(ht_slot).cast(), calls.len()));
-                if spill && sift_agg_group_bytes(core::ptr::from_mut(g).cast()) >= spill_at {
+                if spill && sift_agg_group_bytes(g) >= spill_at {
                     crate::spill::group_ops::native_group_spill_sets(g)?;
                 }
             }
@@ -333,9 +333,9 @@ pub unsafe fn group_compact_key_datums_rs(
     want: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let (g_r, set_r) = (&*g, &*set);
+        let set_r = &*set;
         let Some(c) = set_r.compact() else { return Ok(()) };
-        let keys = &*(*g_r.spec).keys;
+        let keys = &*(*g.spec).keys;
         for (i, &ki) in set_r.kidx[..set_r.nk as usize].iter().enumerate() {
             let k = ki as usize;
             if ((want >> k) & 1) == 0 {
@@ -352,7 +352,7 @@ pub unsafe fn group_compact_key_datums_rs(
                 Some(value) => int_datum(keys[k].typid, value)?,
             };
         }
-        crate::leaf::resolve_genkeys_if_any(g_r.gkeys, values, isnull, want)
+        crate::leaf::resolve_genkeys_if_any(g.gkeys, values, isnull, want)
     }
 }
 pub(crate) unsafe fn sift_rs_group_compact_flush(
@@ -370,7 +370,7 @@ pub unsafe fn sift_rs_group_compact_batch_run(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut slots = [0; VEC_LEN];
-        let (n, action) = sift_rs_group_compact_batch(core::ptr::from_mut(g).cast(), set.cast(), bs, keyvec, &mut slots)?;
+        let (n, action) = sift_rs_group_compact_batch(g, set, bs, keyvec, &mut slots)?;
         match action {
             0 => Ok(false),
             1 => Ok(true),
@@ -491,11 +491,11 @@ pub unsafe fn sift_rs_group_compact_next(
                 if c.emitted.is_empty() && !c.emitted.reset(calls.len().max(1), Acc::default()) {
                     return Err(sift_host::SiftError::oom("out of memory for the states of a group", ""));
                 }
-                group_compact_key_datums_rs(g, set, slot, values, isnull, AGG_KEYS_ALL)?;
                 let mut emitted = core::mem::replace(&mut c.emitted, TableBuf::new_zeroed());
                 compact_states(c, calls, slot, &mut emitted);
                 c.emitted = emitted;
                 *acc_out = c.emitted.as_ptr();
+                group_compact_key_datums_rs(g, set, slot, values, isnull, AGG_KEYS_ALL)?;
                 Ok(())
             })(),
             err,

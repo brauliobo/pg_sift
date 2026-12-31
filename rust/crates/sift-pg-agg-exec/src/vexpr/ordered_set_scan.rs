@@ -298,11 +298,12 @@ pub unsafe extern "C" fn exec_agg_explain(
         }
         let mut ex: CSiftAggExplainStats = FromZeros::new_zeroed();
         if !s.group.is_null() {
+            let g_r = &*s.group.cast::<crate::group::abi::CSiftAggGroup>();
             ex.group_mode = sift_agg_group_mode(s.group.cast());
-            ex.peak_mem_bytes = sift_agg_group_bytes(s.group.cast());
-            ex.budget_mem_bytes = sift_agg_group_budget(s.group.cast());
+            ex.peak_mem_bytes = sift_agg_group_bytes(g_r);
+            ex.budget_mem_bytes = sift_agg_group_budget(g_r);
             sift_agg_group_spill_stats(s.group.cast(), &mut ex.spill_count, &mut ex.spill_bytes);
-            ex.spill_partitions = sift_agg_group_spill_parts(s.group.cast());
+            ex.spill_partitions = sift_agg_group_spill_parts(g_r);
         }
         c_try(|| sift_explain_group_stats(node.cast(), es, ex.spill_count))?;
         explain_preagg_inner(&*s.spec, &*s.stats, es, s.analyze)?;

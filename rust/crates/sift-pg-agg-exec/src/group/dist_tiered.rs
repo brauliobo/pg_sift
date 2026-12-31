@@ -50,10 +50,9 @@ fn fused_same_target(a: &CSiftAggCall, b: &CSiftAggCall) -> bool {
     false
 }
 #[inline]
-pub unsafe fn avail_dist_budget(g: *const CSiftAggGroup, self_bytes: u64) -> u64 {
+pub unsafe fn avail_dist_budget(g_ref: &CSiftAggGroup, self_bytes: u64) -> u64 {
     unsafe {
-        let g_ref = &*g;
-        let live = group_dist_live_bytes(&*g);
+        let live = group_dist_live_bytes(g_ref);
         let other = live.saturating_sub(self_bytes);
         let local = g_ref.dist_budget.saturating_sub(other);
         let eb = g_ref.exec_budget;
@@ -69,24 +68,20 @@ pub unsafe fn avail_dist_budget(g: *const CSiftAggGroup, self_bytes: u64) -> u64
     }
 }
 #[inline]
-pub unsafe fn fused_moved(set: *const CAggSet, f: i32) -> bool {
-    unsafe {
-        let ds = &(*set).dstate;
-        if ds.phase != DIST_PHASE_FAST {
-            return true;
-        }
-        !ds.fused_moved.is_null() && *ds.fused_moved.add(f as usize)
+pub unsafe fn fused_moved(set: &CAggSet, f: i32) -> bool {
+    let ds = &set.dstate;
+    if ds.phase != DIST_PHASE_FAST {
+        return true;
     }
+    !ds.fused_moved.is_null() && unsafe { *ds.fused_moved.add(f as usize) }
 }
 #[inline]
-pub unsafe fn group_dist_fast(set: *const CAggSet, k: u32) -> bool {
-    unsafe {
-        let ds = &(*set).dstate;
-        if ds.phase != DIST_PHASE_FAST {
-            return false;
-        }
-        ds.tier.is_null() || *ds.tier.add(k as usize) != DIST_TIER_MOVED
+pub unsafe fn group_dist_fast(set: &CAggSet, k: u32) -> bool {
+    let ds = &set.dstate;
+    if ds.phase != DIST_PHASE_FAST {
+        return false;
     }
+    ds.tier.is_null() || unsafe { *ds.tier.add(k as usize) != DIST_TIER_MOVED }
 }
 #[inline]
 pub unsafe fn ensure_fused_arrays(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Result<(), sift_host::SiftError> {
@@ -258,7 +253,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
         let v = &**argvec.add(j as usize);
         let slot = *(*g).dslot.add(j as usize) as u32;
         let nu = n as usize;
-        if !group_dist_fast(set, slot) {
+        if !group_dist_fast(&*set, slot) {
             return fallback_rows_to_dist(g, set, j, a, v, argvec, nu, 0);
         }
         *(*set).dstate.tier.add(slot as usize) = DIST_TIER_ACTIVE;
@@ -267,7 +262,7 @@ pub unsafe fn sift_rs_group_dist_tiered_rows(
         let gf_p = *gflat_arr.add(slot as usize);
         let self_bytes = (if !ts_p.is_null() { sift_tiered_bytes(ts_p) } else { 0 })
             + (if !gf_p.is_null() { sift_du64g_bytes(gf_p) } else { 0 });
-        let avail = avail_dist_budget(g, self_bytes);
+        let avail = avail_dist_budget(&*g, self_bytes);
         let ht: *const CSiftSaltedHT = &raw const (*set).ht;
         let agg_off = *(*g).off.add(j as usize) as usize;
         let cx = (*g).cx;
@@ -322,7 +317,7 @@ unsafe fn fallback_rows_to_dist(
         for k in start_k..nu {
             let sl_k = (*g).slots[k];
             if !row_takes_value(g, set, a, v, k, j as usize) {
-                if crate::group::dist_ops::group_dist_groups_in_pairs(g, set) {
+                if crate::group::dist_ops::group_dist_groups_in_pairs(&*g, &*set) {
                     sift_r3_dt_note_group(g, set, sl_k)?;
                 }
                 continue;
@@ -386,7 +381,7 @@ pub(crate) unsafe fn group_dist_gflat_emit(
             return Ok(());
         }
         let gf = *gflat.add(k as usize);
-        let avail = avail_dist_budget(g, sift_du64g_bytes(gf));
+        let avail = avail_dist_budget(&*g, sift_du64g_bytes(gf));
         crate::leaf::dist_tiered::dt_gflat_emit(&mut *g, set, k, by_gid_io, avail)?;
         group_dist_note_peak(g.cast());
         sift_du64g_free(gf);
@@ -464,13 +459,13 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                 if fd.is_null() {
                     continue;
                 }
-                if fused_moved(set, f as i32) {
+                if fused_moved(&*set, f as i32) {
                     fail = Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Invariant {
                         msg: "count distinct: a fused set whose pairs moved holds pairs".into(),
                     }));
                     break 'done;
                 }
-                let avail = avail_dist_budget(g, sift_fused_bytes(fd.cast()));
+                let avail = avail_dist_budget(&*g, sift_fused_bytes(fd.cast()));
                 if let Err(e) =
                     crate::leaf::dist_tiered::dt_fused_finish_one(&mut *g, set, f as i32, &mut by_gid, avail)
                 {
@@ -490,7 +485,7 @@ pub(crate) unsafe fn group_dist_tiered_finish(
                 if fs.is_null() {
                     continue;
                 }
-                let avail = avail_dist_budget(g, 0);
+                let avail = avail_dist_budget(&*g, 0);
                 if let Err(e) =
                     crate::leaf::dist_tiered::dt_fused_spill_finish(&mut *g, set, f as i32, fs.cast(), avail)
                 {
@@ -512,9 +507,8 @@ pub(crate) unsafe fn group_dist_tiered_finish(
         fail
     }
 }
-pub unsafe fn group_dist_tiered_free_set(set: *mut CAggSet) {
+pub unsafe fn group_dist_tiered_free_set(set: &mut CAggSet) {
     unsafe {
-        let set = &mut *set;
         let owner = &*set.owner;
         let (nd, nf) = (owner.ndist() as usize, owner.nfused() as usize);
         let ds = &mut set.dstate;
@@ -535,9 +529,8 @@ pub unsafe fn group_dist_tiered_free_set(set: *mut CAggSet) {
         ds.fused_moved = ptr::null_mut();
     }
 }
-pub unsafe fn group_dist_gflat_free(set: *mut CAggSet) {
+pub unsafe fn group_dist_gflat_free(set: &mut CAggSet) {
     unsafe {
-        let set = &mut *set;
         let nd = (*set.owner).ndist() as usize;
         let ds = &mut set.dstate;
         if !ds.gflat.is_null() {
@@ -550,11 +543,10 @@ pub unsafe fn group_dist_gflat_free(set: *mut CAggSet) {
         ds.tier = ptr::null_mut();
     }
 }
-pub unsafe fn group_dist_tiered_live_bytes(g: *const CSiftAggGroup, set: *const CAggSet) -> u64 {
+pub unsafe fn group_dist_tiered_live_bytes(g: &CSiftAggGroup, set: &CAggSet) -> u64 {
     unsafe {
-        let g = &*g;
         let (nd, nf) = (g.ndist() as usize, g.nfused() as usize);
-        let ds = &(*set).dstate;
+        let ds = &set.dstate;
         crate::group::dist_ops::sum_ptr_table_bytes(ds.tiered.cast(), nd, sift_tiered_bytes) + {
             unsafe fn fused_bytes_void(p: *const c_void) -> u64 {
                 unsafe { sift_fused_bytes(p.cast()) }

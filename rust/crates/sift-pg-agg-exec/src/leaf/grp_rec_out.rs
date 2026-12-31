@@ -264,7 +264,7 @@ pub unsafe fn sift_rs_group_tlht_next(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut bht, mut s) = (ptr::null(), ptr::null());
-        if !sift_rs_group_tlht_next_slot(set.cast(), &mut bht, &mut s) {
+        if !sift_rs_group_tlht_next_slot(&mut *set, &mut bht, &mut s) {
             *acc_out = ptr::null();
             return Ok(());
         }

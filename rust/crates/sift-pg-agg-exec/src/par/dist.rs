@@ -465,7 +465,7 @@ pub unsafe fn sift_agg_par_dist_count(d: *mut CSiftAggParDist, sl: u32) -> u64 {
             if set.nk == 0 && !set.dstate.flat.is_null() && !(*set.dstate.flat.add(sl as usize)).is_null() {
                 return Ok(sift_du64_count((*set.dstate.flat.add(sl as usize)).cast()));
             }
-            group_dist_count(g_ptr, sl)
+            group_dist_count(&*g_ptr, sl)
         })
     }
 }

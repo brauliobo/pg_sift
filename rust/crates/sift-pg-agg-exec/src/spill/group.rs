@@ -57,7 +57,7 @@ pub unsafe fn sift_rs_group_dist_live_bytes(g: &CSiftAggGroup) -> u64 {
                     bytes += sift_dictseen_bytes(d.seen);
                 }
             }
-            bytes += group_dist_tiered_live_bytes(g, set);
+            bytes += group_dist_tiered_live_bytes(&*g, set);
         }
         bytes
     }
@@ -468,9 +468,8 @@ pub(crate) unsafe fn recycle_sets(g: &mut CSiftAggGroup) -> Result<(), sift_host
             set.gid_skip = 0;
         }
         g.fold_off = false;
-        let gp = ptr::from_mut(g);
-        crate::group::dist_ops::group_dist_recycle(gp);
-        crate::group::rec::group_bulk_free(gp.cast());
+        crate::group::dist_ops::group_dist_recycle(g);
+        crate::group::rec::group_bulk_free(ptr::from_mut(g).cast());
         Ok(())
     }
 }

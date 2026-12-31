@@ -236,7 +236,7 @@ pub(crate) unsafe fn dt_tiered_drain_slot(
             if !(*set).dstate.tiered.is_null() { *(*set).dstate.tiered.add(slot as usize) } else { ptr::null_mut() };
         let j = g.daggs()[slot as usize] as usize;
         sift_dkey_init(&raw mut k, g.cx);
-        let groups_in_pairs = crate::group::dist_ops::group_dist_groups_in_pairs(g, set);
+        let groups_in_pairs = crate::group::dist_ops::group_dist_groups_in_pairs(g, &*set);
         if !(*set).dstate.tier.is_null() && *(*set).dstate.tier.add(slot as usize) == DIST_TIER_ACTIVE {
             let mut ctx = DrainCtx {
                 g,

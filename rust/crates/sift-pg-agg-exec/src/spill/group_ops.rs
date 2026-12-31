@@ -175,7 +175,7 @@ pub(crate) unsafe fn native_group_spill_set(
         }
         crate::group::dist_ops::group_dist_enter_spill(gp, set)?;
         let ht: *mut CSiftSaltedHT = &raw mut (*set).ht;
-        if !group_dist_groups_in_pairs(gp, set) {
+        if !group_dist_groups_in_pairs(&*g, &*set) {
             if (*set).spill.is_null() {
                 crate::leaf::spill_stream::sift_r3_sp_gspill_ensure(g, set, io_bgt)?;
             }

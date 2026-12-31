@@ -53,14 +53,14 @@ unsafe fn fused_try_add_batch(
     n: u32,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        if fused_moved(set, f) {
+        if fused_moved(&*set, f) {
             return Ok(0);
         }
         let ds = &(*set).dstate;
         let fd_slot = ds.fused.add(f as usize);
         let moved = ds.fused_moved.add(f as usize);
         let self_bytes = if !(*fd_slot).is_null() { sift_fused_bytes((*fd_slot).cast()) } else { 0 };
-        let avail = avail_dist_budget(g, self_bytes);
+        let avail = avail_dist_budget(&*g, self_bytes);
         if (*fd_slot).is_null() {
             if avail < 4096 {
                 *moved = true;
@@ -205,7 +205,7 @@ unsafe fn fused_emit_or_push(
     row_tag: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if fused_moved(set, f) {
+        if fused_moved(&*set, f) {
             sift_r3_dt_fused_emit_mask_to_dist(&mut *g, set, f, slot, val, mask)
         } else {
             fused_tile_push(g, set, f, t, ext_idx, val, mask, row_tag)
@@ -405,7 +405,7 @@ pub(crate) unsafe fn group_dist_fused_merge_batch(
         crate::group::dist_tiered::try_ensure_fused_arrays(g, set)?;
         let done = fused_try_add_batch(g, set, f, gids, vals, masks, n)?;
         if done < n {
-            let avail = avail_dist_budget(g, 0);
+            let avail = avail_dist_budget(&*g, 0);
             let mut fs = ptr::null_mut();
             crate::leaf::dist_tiered::dt_fused_spill_of(&*g, set, f, avail, &mut fs)?;
             let grouped = (*set).nk > 0;

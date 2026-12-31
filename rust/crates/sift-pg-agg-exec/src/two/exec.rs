@@ -35,9 +35,10 @@ pub unsafe fn sift_two_note_inner_group(st_ptr: *mut PgCustomScanState, g: *cons
         sift_agg_group_spill_stats(g.cast(), &mut puts, &mut bytes);
         st.inner_spill_count += puts;
         st.inner_spill_bytes += bytes;
-        st.inner_spill_parts += sift_agg_group_spill_parts(g.cast());
-        st.inner_peak_bytes = st.inner_peak_bytes.max(sift_agg_group_bytes(g.cast()));
-        st.inner_budget_bytes = st.inner_budget_bytes.max(sift_agg_group_budget(g.cast()));
+        let g_r = &*g.cast::<crate::group::abi::CSiftAggGroup>();
+        st.inner_spill_parts += sift_agg_group_spill_parts(g_r);
+        st.inner_peak_bytes = st.inner_peak_bytes.max(sift_agg_group_bytes(g_r));
+        st.inner_budget_bytes = st.inner_budget_bytes.max(sift_agg_group_budget(g_r));
     }
 }
 pub unsafe fn sift_two_drop_fold(st_ptr: *mut PgCustomScanState) -> *mut TwoFold {
