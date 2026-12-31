@@ -68,7 +68,7 @@ The text after `MATCH` is SiftQL. Words are `AND`ed; operators are case sensitiv
 
 | syntax | meaning |
 |---|---|
-| `a b`, `a AND b`, `a OR b`, `NOT a` | boolean; precedence `NOT` > `AND` > `OR`, parentheses group; a `NOT` needs a positive term in its group |
+| `a b`, `a AND b`, `a OR b`, `NOT a` | boolean; precedence `NOT` > `AND` > `OR`, parentheses group, at most 32 levels deep; a `NOT` needs a positive term in its group |
 | `"quick brown"` | phrase (word positions are indexed unless the table has `positions=0`) |
 | `pre*`, `te?t` | prefix and wildcard (`?` one character) |
 | `/regex/` | regular expression over the indexed terms (PostgreSQL's advanced syntax, ASCII case and character classes) |

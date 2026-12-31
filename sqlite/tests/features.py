@@ -639,6 +639,35 @@ class Commands(TmpDb):
 
 
 @unittest.skipUnless(shutil.which('sqlite3'), 'no sqlite3 shell')
+class Nesting(TmpDb):
+    def test_a_thread_with_a_small_stack_survives_any_query(self):
+        code = """if True:
+            import sqlite3, sys, threading
+            def searches():
+                db = sqlite3.connect(':memory:')
+                db.enable_load_extension(True)
+                db.load_extension(sys.argv[1])
+                db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none)')
+                db.execute("INSERT INTO t(rowid, body) VALUES (1, 'a b')")
+                for depth in (32, 33, 1024):
+                    for start in ('(a OR b NOT ', '(a OR ', '('):
+                        query = start * depth + 'a' + ')' * depth
+                        for sql in ('SELECT count(*) FROM t WHERE t MATCH ?', 'SELECT rowid FROM t WHERE t MATCH ? ORDER BY rank', "SELECT sift_count('t', ?)"):
+                            try:
+                                db.execute(sql, (query,)).fetchall()
+                                print(depth, 'runs')
+                            except sqlite3.Error as e:
+                                print(depth, 'nesting deeper than 32' in str(e))
+            threading.stack_size(512 * 1024)
+            thread = threading.Thread(target=searches)
+            thread.start()
+            thread.join()
+        """
+        r = subprocess.run([sys.executable, '-I', '-c', code, EXT], capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stderr), (0, ''))
+        self.assertEqual(r.stdout.split('\n')[:-1], ['32 runs'] * 9 + ['33 True'] * 9 + ['1024 True'] * 9)
+
+
 class Loading(TmpDb):
     def test_shell_load(self):
         r = subprocess.run(['sqlite3', ':memory:', f'.load {EXT}', 'SELECT sift_version();'], capture_output=True, text=True)

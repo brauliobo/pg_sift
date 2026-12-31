@@ -380,11 +380,13 @@ sift_host_stringinfo_len(const void *si)
 	return si != NULL ? ((const StringInfoData *) si)->len : 0;
 }
 
+/* A level of nesting in a query takes up to 6 kB of stack, and the thread of an application may have 512 kB or, in MariaDB, 292 kB */
+#define QUERY_DEPTH		32
+
 int64_t
 sift_host_limit_get(const char *name, int64_t def)
 {
-	(void) name;
-	return def;
+	return strcmp(name, "query_depth") == 0 ? QUERY_DEPTH : def;
 }
 
 /* -------------------------------------------------------------------------
