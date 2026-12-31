@@ -13,7 +13,7 @@
 11	block	series_ts_safe
 10	block	sift_rs_vx_cmp_str_byte
 12	block	validate_member_2hop_rel
-1	const	BOOL_IS_NOT_TRUE
+1	const	BT_EQ
 1	const	BT_EQ_STRAT
 1	const	BT_GE_STRAT
 1	const	BT_GE_STRATEGY
@@ -37,8 +37,6 @@
 1	const	FIRST_LOW_INVALID_ATTNO
 1	const	FRAMEOPTION_ROWS
 1	const	F_CARDINALITY
-1	const	F_COUNT_ANY
-1	const	F_COUNT_STAR
 1	const	F_FLOAT48MUL
 1	const	F_FLOAT4MUL
 1	const	F_FLOAT84MUL
@@ -46,6 +44,7 @@
 1	const	F_FLOAT8MI
 1	const	F_FLOAT8PL
 1	const	F_GEN_SERIES_I4_2
+1	const	F_GEN_SERIES_I4_3
 1	const	F_GEN_SERIES_I8_2
 1	const	F_GEN_SERIES_I8_3
 1	const	F_INT4_NUMERIC
@@ -340,10 +339,13 @@
 6	fn	jb_lit
 8	fn	jexpr_build_obj_rcol
 11	fn	jo_jtype
+4	fn	join_empty_reads_dims
 3	fn	join_exec
 3	fn	join_exec
 11	fn	join_keys
 8	fn	join_order
+3	fn	join_rows_quiet
+3	fn	join_seed_dims
 9	fn	json_cast_error
 10	fn	json_measure_leaf
 6	fn	json_path_leaf
@@ -549,6 +551,7 @@
 10	fn	sift_agg_having_filter_push
 5	fn	sift_agg_index_addr_frac
 6	fn	sift_agg_invert_parents
+13	fn	sift_agg_join_paths
 9	fn	sift_agg_live_leaves
 5	fn	sift_agg_mark_join_unnest
 17	fn	sift_agg_month_expr_derive

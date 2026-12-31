@@ -1,10 +1,11 @@
 use crate::c::sift_host_free;
 use crate::guard::{opt_slice, opt_slice_mut};
+use crate::scope::store::common::CScopeNewPart;
 use crate::scope::store::lineage::remap::{
     CScopeGenerationRunV3, CSiftHandoffRemap, CSiftLineageGranMap, CSiftScopeGenSwap,
 };
 use crate::scope::store::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLog};
-use crate::scope::store::refresh::budget::{CSiftF2PartDiff, CSiftScopeNewPart};
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::state::{CScopePartitionV3, CSiftScopePartMapEntry, alloc_copy_host as copy_to_host};
 use crate::scope::store::{CSiftScopeSection, host_palloc};
 use core::ffi::c_void;
@@ -62,7 +63,7 @@ pub struct CLineageHandoffOut {
     pub affected_count: u32,
     pub runs_read: u32,
     pub v3_part_dir_len: u32,
-    pub extra_added: *mut CSiftScopeNewPart,
+    pub extra_added: *mut CScopeNewPart,
     pub extra_added_bytes: *mut u64,
     pub rem_retired: *mut u64,
     pub gen_swaps: *mut CSiftScopeGenSwap,
@@ -165,7 +166,7 @@ unsafe fn build_event_inputs(
 fn materialize_extra_parts(
     diff: &CSiftF2PartDiff,
     indices: &[usize],
-) -> Result<(*mut CSiftScopeNewPart, *mut u64), SiftError> {
+) -> Result<(*mut CScopeNewPart, *mut u64), SiftError> {
     unsafe {
         if indices.is_empty() {
             return Ok((ptr::null_mut(), ptr::null_mut()));

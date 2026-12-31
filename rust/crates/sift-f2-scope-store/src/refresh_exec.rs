@@ -72,8 +72,6 @@ pub const SIFT_SCOPE_REFRESH_MORE: i32 = 2;
 pub const SIFT_SCOPE_REFRESH_DEFERRED: i32 = 3;
 pub const SIFT_SCOPE_REFRESH_FRONTIER: i32 = 4;
 
-pub const SIFT_SCOPE_FRESH: i32 = 0;
-
 /// Bitmask of `SIFT_SMETA_*` flags preserved across incremental refresh writes
 /// (`refresh_write_budgeted` in `src/col/f2/scope/refresh.c`).
 pub(crate) const REFRESH_PRESERVE_FLAGS_MASK: u32 = (1u32 << 3)
@@ -150,35 +148,6 @@ pub const fn refresh_can_defer_rebuild(
     !has_sibling && !partial && (separate_summaries || par_defer_ok)
 }
 
-/// Evaluates whether an existing summary is schema-compatible with `cfg`
-/// (`refresh_incremental` in `refresh.c`).
-#[inline]
-pub const fn refresh_schema_compatible(
-    schema_hash_eq: bool,
-    base_bins_ok: bool,
-    maps_ok: bool,
-    lists_ok: bool,
-    stored_measures: u16,
-    cfg_nmeas: u16,
-    map_cuts_ok: bool,
-    lists_buckets_ok: bool,
-    old_has_dsets: bool,
-    cfg_ndsets: u8,
-    old_dset_filter: i32,
-    cfg_dset_filter: i32,
-) -> bool {
-    let want_filter = if cfg_ndsets >= 2 { cfg_dset_filter } else { -1 };
-    schema_hash_eq
-        && base_bins_ok
-        && maps_ok
-        && lists_ok
-        && stored_measures == cfg_nmeas
-        && map_cuts_ok
-        && lists_buckets_ok
-        && (old_has_dsets == (cfg_ndsets > 0))
-        && old_dset_filter == want_filter
-}
-
 /// Computes estimated full-rebuild step count from partition byte totals and step `cap`.
 #[inline]
 pub fn compute_rebuild_steps(entry_bytes: &[u64], cap: u64) -> u64 {
@@ -194,28 +163,6 @@ pub fn compute_rebuild_steps(entry_bytes: &[u64], cap: u64) -> u64 {
 pub fn stamps_differ(fresh: &[[u8; 16]], old: &[[u8; 16]], nj: usize) -> bool {
     let n = nj.min(fresh.len()).min(old.len());
     (0..n).any(|j| fresh[j] != old[j])
-}
-
-/// Decides whether incremental refresh can skip rewriting because live overlays
-/// still cover the changes (`refresh_incremental` in `refresh.c`).
-/// `mode`: 0 = DUE, 1 = FORCED, 2 = MERGED.
-#[inline]
-pub const fn refresh_overlay_skippable(
-    composed: bool,
-    can_restamp: bool,
-    ranged: bool,
-    mode: i32,
-    nretired: u32,
-    has_folded: bool,
-    due_tier: i32,
-) -> bool {
-    !composed
-        && !can_restamp
-        && !ranged
-        && mode != 1
-        && !(mode == 2 && nretired > 0)
-        && !has_folded
-        && due_tier == SIFT_SCOPE_FRESH
 }
 
 /// Classifies the final return status of `sift_scope_storage_refresh` (`refresh.c`).

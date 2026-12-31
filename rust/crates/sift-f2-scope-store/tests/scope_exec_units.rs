@@ -29,7 +29,7 @@ use sift_f2_scope_store::hooks_exec2::{
     AbsorbedCellRec, CowExtentRef, V3ManifestItem, V3PartDirItem, absorb_fresh_dead_rows, build_obj_from_meta_flat,
     classify_readiness_retired, cow_select_unretained_extents, cow_validate_root_hdr, diff_absorbed_cells,
     is_plain_measure_leaf, match_granule_member_batch, pair_pages_index_layout, pair_share_scan_stats,
-    plan_v3_partition_scan, sort_dedup_member_keys, verify_absorbed_subset,
+    plan_v3_partition_scan, sort_dedup, verify_absorbed_subset,
 };
 use sift_f2_scope_store::over_exec::{
     collect_unique_sorted_nonnull_i64, match_cached_slab_tids, probe_members_against_keys, rowset_next_cap,
@@ -259,7 +259,7 @@ fn test_absorb_cow_v3_scan_pairs_and_readiness() {
     assert_eq!(sp.read_batches, vec![(200, 3)]);
 
     let mut pairs = [(2, 10), (1, 5), (2, 10), (1, 3)];
-    assert_eq!(sort_dedup_member_keys(&mut pairs), 3);
+    assert_eq!(sort_dedup(&mut pairs), 3);
     assert_eq!(&pairs[..3], &[(1, 3), (1, 5), (2, 10)]);
 
     let flat = build_obj_from_meta_flat(&[1, 2], &[0, 1, 2], &[0, 1], &[100, 200], &[1], &[(1, 999)]);

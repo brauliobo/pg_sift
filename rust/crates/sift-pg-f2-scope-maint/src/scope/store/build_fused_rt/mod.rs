@@ -1,8 +1,5 @@
 use super::absorb_rt::sift_pg_f2_store_open;
 use super::build_rt::{sift_f2s_decide, sift_f2s_spec_init, use_l1_meas_only};
-use super::fuse_refresh::{
-    sift_rs_f2b_fuse_flush_order, sift_rs_f2b_fuse_plan_dim_pack, sift_rs_f2b_fuse_plan_header_layout,
-};
 use super::ops_api::sift_f2s_mem_open;
 use super::pair_pages_rt::{sift_f2s_pair_attach, sift_f2s_pair_share};
 use super::pairs_probe::sift_f2s_pair_bytes;
@@ -31,7 +28,7 @@ use core::ptr;
 use sift_abi::handles::{FileSet, ParallelContext};
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
+use sift_f2_scope_store::fuse_plan::{compute_flush_order, fuse_header_layout, plan_dim_pack_layout};
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 mod fused_build_finish;
@@ -166,28 +163,22 @@ unsafe fn fuse_begin_inner(
         }
         let mut pbytes = [0usize; SIFT_SCOPE_MAX];
         let mut poffs = [0usize; SIFT_SCOPE_MAX];
-        let (mut lens_off, mut size) = (0usize, 0usize);
         for i in 0..n {
             pbytes[i] = sift_f2s_pair_bytes(pms[i].cast());
         }
-        if !sift_rs_f2b_fuse_plan_header_layout(
-            size_of::<CFuseHdr>(),
-            size_of::<CFuseScope>(),
-            n,
-            max_p as usize,
-            opt_slice(pbytes.as_ptr(), n),
-            MAX_ALLOC_HUGE,
-            poffs.as_mut_ptr(),
-            &mut lens_off,
-            &mut size,
-        ) {
+        let (hdr, scope) = (size_of::<CFuseHdr>(), size_of::<CFuseScope>());
+        let Some((offs, lens_off, size)) =
+            fuse_header_layout(hdr, scope, n, max_p as usize, &pbytes[..n], MAX_ALLOC_HUGE)
+        else {
             for &pm in &pms[..n] {
                 spm_free(pm);
             }
             with_refreshes(|r| r.fused_declined += 1);
             sift_pg_w5b_unregister_snapshot(snap);
             return Ok(ptr::null_mut());
-        }
+        };
+        poffs[..n].copy_from_slice(&offs);
+        drop(offs);
         let mut h_raw = ptr::null_mut();
         sift_pg_w6b_alloc_huge(size, true, &mut h_raw)?;
         let h = h_raw.cast::<CFuseHdr>();
@@ -372,47 +363,31 @@ unsafe fn fuse_decide_inner(
         let packed = if n > 0 {
             let mut ndicts = [0u32; SIFT_SCOPE_MAX];
             let mut pbytes = [0usize; SIFT_SCOPE_MAX];
-            let mut loffs = [0usize; SIFT_SCOPE_MAX];
-            let mut doffs = [0usize; SIFT_SCOPE_MAX];
-            let mut total = fz.size;
             for i in 0..n as usize {
                 ndicts[i] = plans[i].ndict;
                 pbytes[i] = if plans[i].ndict > 0 { dim_plan_bytes(&plans[i]) } else { 0 };
             }
-            if !sift_rs_f2b_fuse_plan_dim_pack(
-                fz.size,
-                n as u32,
-                opt_slice(ndicts.as_ptr(), (n as u32) as usize),
-                opt_slice(pbytes.as_ptr(), (n as u32) as usize),
-                MAX_ALLOC_HUGE,
-                loffs.as_mut_ptr(),
-                doffs.as_mut_ptr(),
-                &mut total,
-            ) {
-                false
-            } else {
-                if total != fz.size {
-                    let mut nh = ptr::null_mut();
-                    sift_pg_w6b_repalloc_huge(fz.h.cast(), total, &mut nh)?;
-                    fz.h = nh.cast();
-                    for i in 0..n as usize {
-                        let fs = &mut *fuse_scope_ptr(fz.h, i as i32);
-                        fs.dict_n = plans[i].ndict;
-                        if plans[i].ndict == 0 {
-                            continue;
-                        }
-                        fs.dict_lens_off = loffs[i];
-                        fs.dict_data_off = doffs[i];
-                        sift_f2s_dim_plan_pack(
-                            (&raw const plans[i]).cast(),
-                            fz.h.byte_add(loffs[i]).cast(),
-                            fz.h.byte_add(doffs[i]).cast(),
-                        );
+            let layout = plan_dim_pack_layout(fz.size, &ndicts[..n as usize], &pbytes[..n as usize], MAX_ALLOC_HUGE);
+            if let Some((total, offs)) = &layout
+                && *total != fz.size
+            {
+                let mut nh = ptr::null_mut();
+                sift_pg_w6b_repalloc_huge(fz.h.cast(), *total, &mut nh)?;
+                fz.h = nh.cast();
+                for (i, (plan, &(lens_off, data_off))) in plans.iter().zip(offs).enumerate() {
+                    let fs = &mut *fuse_scope_ptr(fz.h, i as i32);
+                    fs.dict_n = plan.ndict;
+                    if plan.ndict == 0 {
+                        continue;
                     }
-                    fz.size = total;
+                    fs.dict_lens_off = lens_off;
+                    fs.dict_data_off = data_off;
+                    let (lens, data) = (fz.h.byte_add(lens_off).cast(), fz.h.byte_add(data_off).cast());
+                    sift_f2s_dim_plan_pack((&raw const *plan).cast(), lens, data);
                 }
-                true
+                fz.size = *total;
             }
+            layout.is_some()
         } else {
             false
         };
@@ -574,13 +549,8 @@ pub(super) unsafe fn worker_builders_init(fz: &mut CF2ScopeFuse, store: *mut CF2
             sift_scope_build_ring_order(wb.b.cast(), wb.ring_order.as_mut_ptr().cast());
             sift_f2s_dims_seed(wb.b.cast(), (&raw const wb.dim_plan).cast());
         }
-        {
-            sift_rs_f2b_fuse_flush_order(
-                opt_slice(scope_nkeys.as_ptr(), (nscopes as u32) as usize),
-                nscopes as u32,
-                fz.flush_order,
-            );
-            drop(old);
-        }
+        let order = compute_flush_order(&scope_nkeys[..nscopes as usize]);
+        sift_pg_base::guard::opt_slice_mut(fz.flush_order, order.len()).copy_from_slice(&order);
+        drop(old);
     }
 }

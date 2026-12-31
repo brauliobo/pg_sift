@@ -1,6 +1,5 @@
 15	block	resolve_container_reset
 1	const	ALLOCSET_SMALL_MINSIZE
-1	const	BT_EQ
 1	const	CIDROID
 1	const	EXTENT_TARGET
 1	const	FG_IDLE_US
@@ -41,7 +40,6 @@
 1	const	WORKER_REFUSED_PTR
 1	const	WORKER_SLOTS_PTR
 4	fn	alloc_in_cx_or_raise
-10	fn	bt_commute
 9	fn	cancel_lead
 6	fn	cat_lookup_func
 6	fn	cat_lookup_oid
@@ -70,9 +68,6 @@
 4	fn	insert
 3	fn	is_mvcc_snap
 6	fn	job_prepare
-4	fn	join_empty_reads_dims
-3	fn	join_rows_quiet
-3	fn	join_seed_dims
 1	fn	keep_datum_result
 6	fn	leaf_find
 9	fn	load_loc_relaxed
@@ -92,9 +87,6 @@
 6	fn	sel_andnot_into
 9	fn	set_active_participant_state
 9	fn	shm_lease_fill_exit
-13	fn	sift_agg_join_paths
-3	fn	sift_agg_join_subquery_blocking
-3	fn	sift_agg_join_whole_input_block
 5	fn	sift_cat_delete
 5	fn	sift_cat_insert
 5	fn	sift_cat_update

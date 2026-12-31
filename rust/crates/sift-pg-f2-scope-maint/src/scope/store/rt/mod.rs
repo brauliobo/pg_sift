@@ -49,7 +49,7 @@ pub(crate) use crate::scope::store::pg::{
 };
 use crate::scope::store::pg_leaf::{sift_pg_derived_append, sift_pg_stringinfo_init};
 use crate::shared::SiftPartDesc;
-use core::ffi::{c_char, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::sync::atomic::{AtomicU64, Ordering, fence};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -129,12 +129,14 @@ pub(crate) fn sift_pg_w6b_maint_stage(phase: i32, s: i32, n: i32) {
     sift_maint_stage(phase, s as u64, n as u64);
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_scope_note(mode: *const c_char, built: bool) {
-    unsafe { record_scope_build(u64::from(built), mode) };
+pub(crate) fn sift_pg_w6b_scope_note(mode: &CStr, built: bool) {
+    // SAFETY: a string, read during the call.
+    unsafe { record_scope_build(u64::from(built), mode.as_ptr()) };
 }
 #[inline]
-pub(crate) unsafe fn sift_pg_w6b_note_fallback_reason(reason: *const c_char) {
-    unsafe { record_fallback_reason(reason) };
+pub(crate) fn sift_pg_w6b_note_fallback_reason(reason: &CStr) {
+    // SAFETY: a string, read during the call.
+    unsafe { record_fallback_reason(reason.as_ptr()) };
 }
 #[inline]
 pub(crate) fn sift_pg_w6b_note_dirty(nkeys: u32, nmembers: u32) {

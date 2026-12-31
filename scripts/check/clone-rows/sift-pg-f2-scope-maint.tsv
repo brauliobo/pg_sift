@@ -13,7 +13,6 @@
 14	block	sift_rs_f2b_lz4_pack
 13	block	sift_scope_absorbed_set_cells
 22	block	slc_scan_grp
-12	block	sort_dedup_u64_in_place
 11	block	stitch_roots_and_topk
 8	block	sub_day_table
 1	const	C_COLD_DERIVED
@@ -162,6 +161,7 @@
 7	fn	fmix64
 3	fn	fmt
 14	fn	fold_raw_for_merge
+2	fn	folded
 20	fn	footer_read
 14	fn	from
 10	fn	from_days
@@ -227,6 +227,8 @@
 31	fn	reader_sub_read
 2	fn	rec_bins_mut
 4	fn	record_granule_span
+10	fn	refresh_merged
+10	fn	refresh_stale_for_test
 4	fn	return_i64_row_rs
 4	fn	rollups
 4	fn	rollups
@@ -291,7 +293,6 @@
 12	fn	sift_f2s_absorb
 13	fn	sift_f2s_build_pairs
 12	fn	sift_f2s_commit_scopes
-14	fn	sift_f2s_commit_scopes_cas
 7	fn	sift_f2s_cursor_find
 10	fn	sift_f2s_cursor_part
 11	fn	sift_f2s_derived_readiness
@@ -304,7 +305,7 @@
 13	fn	sift_f2s_gone_cache_has
 15	fn	sift_f2s_gone_cube
 8	fn	sift_f2s_gran_counted
-16	fn	sift_f2s_input_slice_budget
+17	fn	sift_f2s_input_slice_budget
 12	fn	sift_f2s_key_map
 7	fn	sift_f2s_keys_mask
 12	fn	sift_f2s_lazy_slot_load
@@ -332,7 +333,6 @@
 8	fn	sift_f2s_predicate_slab
 12	fn	sift_f2s_px_may_hit
 10	fn	sift_f2s_readiness_memo
-8	fn	sift_f2s_refresh_pair_cap
 11	fn	sift_f2s_replacements
 7	fn	sift_f2s_reserve_publication
 14	fn	sift_f2s_scan
@@ -455,7 +455,7 @@
 11	fn	sift_spm_patched
 8	fn	slab_owns_any_cb
 8	fn	slice_at
-12	fn	sort_dedup_i64_raw
+10	fn	sort_dedup_i64_raw
 7	fn	sort_entity_leaf
 6	fn	span_meets
 2	fn	span_month_local
@@ -523,7 +523,6 @@
 5	struct	CSiftEntRoutePartTriple
 6	struct	CSiftEntRoutePartsHdr
 5	struct	CSiftF2MemberRow
-22	struct	CSiftF2PartDiff
 7	struct	CSiftF2ScopeAdded
 9	struct	CSiftF2ScopeCell
 27	struct	CSiftF2ScopeLayout
@@ -539,10 +538,8 @@
 11	struct	CSiftScopeListCubeGroup
 8	struct	CSiftScopeMergeSrc
 9	struct	CSiftScopeMultiKeyList
-8	struct	CSiftScopeNewPart
 5	struct	CSiftScopeNewest
 5	struct	CSiftScopeOwners
-6	struct	CSiftScopePoolBudget
 12	struct	CSiftScopeQueryNeeds
 6	struct	CSiftScopeReadMask
 5	struct	CSiftScopeRowHits

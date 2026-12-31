@@ -82,7 +82,6 @@ SIFT_PACK_MAX_KEYS	keys (12) of a group set a Sift Aggregate scan packs into one
 SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS	members whose pairs the journals may name as changed since the summary of a scope, for the keys of a read (col/f2/cube/overlay.h, col/f2/scope/cur.c): past it the scope is not opened and the statement does not use the summary
 SIFT_SCOPE_TOPK_CAP	fixed wire capacity of a scope ring; a scope can choose to retain fewer entries
 SIFT_SCOPE_DUE_PAIR_EDITS	threshold in changed members for requesting a scope refresh (col/f2/cube/overlay.h)
-SIFT_SCOPE_DUE_MAX_ROWS	absolute cap on the added rows that can wait for a scope refresh (col/f2/scope/refresh_policy.h)
 CMP_MAX_WORDS	words (32) of a compact group slot in a serial Sift Aggregate scan (agg/group/cmp.h, agg/group/compact.c): a set that needs more uses the normal group table
 SIFT_CDDIR_MAX_ENTRIES	the entries of one page of the directory of a column delta chain (table/f2/col_delta/dir.h): a StaticAssert holds it to the page; a chain with more pages has the next directory page, no count is refused
 SIFT_MAX_BM25_FIELDS	the capacity (16) of the field length arrays of a segment (bm25/segment/segment.h), at least the fields an index may have (SIFT_MAX_FIELDS, 14, a limit of the registry): a layout bound, no count is refused

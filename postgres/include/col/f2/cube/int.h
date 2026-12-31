@@ -170,13 +170,6 @@ typedef struct SiftHandoffReader
 } SiftHandoffReader;
 extern void sift_handoff_write(void *arg, const void *bytes, uint64 len);
 extern void sift_handoff_read(void *arg, uint64 off, uint64 len, void *dst);
-#define SIFT_SCOPE_DUE_MAX_ROWS		2000000U
-typedef enum SiftScopeDue
-{
-	SIFT_SCOPE_FRESH,
-	SIFT_SCOPE_DUE,
-	SIFT_SCOPE_URGENT
-} SiftScopeDue;
 typedef struct SiftScopeReconcileCost
 {
 	uint64		changed_members;

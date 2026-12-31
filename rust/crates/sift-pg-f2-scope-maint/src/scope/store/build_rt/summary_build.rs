@@ -1,5 +1,6 @@
 use super::*;
 use crate::f2::scope::store::common::mcxt_create_switch;
+use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
 use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "testing")]
 use sift_pg_sys::pg::GetMemoryChunkSpace;
@@ -108,18 +109,15 @@ pub(super) unsafe fn build_summary_parts(
         if sift_pg_w6a_maint_step_lock_waiter() {
             return FromZeros::new_zeroed();
         }
-        let mut rbudget: CScopeRefreshBudget = FromZeros::new_zeroed();
         let mut output = SiftScopeWriteC {
             append: (sift_f2s_obj_append as *const u8).cast(),
             arg: out.as_mut_ptr().cast(),
             borrow: (copy_handoff as *const u8).cast(),
             ..Default::default()
         };
-        {
-            let cur = sift_host_current_mcxt();
-            sift_f2s_refresh_budget_init((&raw mut rbudget).cast(), cur, spec.mem_budget, (&raw mut spec).cast());
-            sift_f2s_refresh_budget_attach((&raw mut rbudget).cast(), out.as_mut_ptr().cast());
-        }
+        let mut budget = CSiftScopeRefreshBudget::new(sift_host_current_mcxt(), spec.mem_budget);
+        budget.bind(&mut spec);
+        budget.attach(out.as_mut_ptr().cast());
         spec.output = &mut output;
         let parallel =
             !par.is_null() && sift_f2s_par_build(par, cfg, i32::from(excl_leaf), &spec, &dim_plan, ptr::null_mut());
@@ -128,10 +126,10 @@ pub(super) unsafe fn build_summary_parts(
             return FromZeros::new_zeroed();
         }
         if parallel {
-            sift_pg_w6b_scope_note(c"parallel".as_ptr(), false);
+            sift_pg_w6b_scope_note(c"parallel", false);
         } else {
             build_serial(scan, i32::from(excl_leaf), &spec, &dim_plan);
-            sift_pg_w6b_scope_note(c"build".as_ptr(), true);
+            sift_pg_w6b_scope_note(c"build", true);
         }
         if sift_pg_w6a_maint_step_lock_waiter() {
             sift_f2s_obj_close(out.as_mut_ptr().cast());

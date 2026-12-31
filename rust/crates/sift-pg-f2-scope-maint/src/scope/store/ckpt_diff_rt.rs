@@ -20,9 +20,7 @@ use crate::f2::cube::pairmap::{
 use crate::f2::cube::route_api::sift_scope_member_keys_exact;
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::refresh::budget::{
-    CSiftScopeRefreshBudget, sift_f2s_refresh_member_cap, sift_f2s_refresh_pair_cap,
-};
+use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
 use crate::scope::store::types::sift_pg_scope_am_owner;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -52,6 +50,10 @@ const _: () = {
     assert!(size_of::<CCkptDiff>() == 72);
     assert!(size_of::<CConnKeys>() == 40);
 };
+#[cfg(feature = "testing")]
+#[unsafe(no_mangle)]
+pub static sift_test_scope_no_checkpoint_diff: core::sync::atomic::AtomicBool =
+    core::sync::atomic::AtomicBool::new(false);
 pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_free(d_ptr: *mut CCkptDiff) {
     let d = unsafe { &mut *d_ptr };
     unsafe {
@@ -120,9 +122,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
         out.limit = lim.max(1);
         *ok_out = false;
         #[cfg(feature = "testing")]
-        if crate::scope::store::refresh::parts::sift_test_scope_no_checkpoint_diff
-            .load(core::sync::atomic::Ordering::Relaxed)
-        {
+        if sift_test_scope_no_checkpoint_diff.load(core::sync::atomic::Ordering::Relaxed) {
             return Ok(());
         }
         let old = &*old_ptr.cast::<SiftScopeMetaC>();
@@ -240,8 +240,8 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_pairs_run(
         let mut ed: *mut SiftScopePairMapC = ptr::null_mut();
         let mut tk = 0u32;
         if d.n > 0 {
-            let lim = d.n.min(sift_f2s_refresh_member_cap(rb));
-            let pcap = sift_f2s_refresh_pair_cap(rb);
+            let lim = d.n.min((*rb).member_cap());
+            let pcap = (*rb).pair_cap();
             let mut fl: Vec<SiftScopeMemberKeyC> = Vec::new();
             for idx in 0..lim {
                 let rs = sift_pg_base::pg::check_interrupts();

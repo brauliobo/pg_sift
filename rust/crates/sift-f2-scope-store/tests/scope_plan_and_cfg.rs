@@ -14,10 +14,9 @@ use sift_f2_scope_store::fuse_plan::{
     fuse_part_align, fuse_spec_holds, plan_dim_pack_layout, verify_fuse_parts_covered,
 };
 use sift_f2_scope_store::refresh_exec::{
-    RefreshObjMode, SIFT_SCOPE_FRESH, SIFT_SCOPE_REFRESH_DEFERRED, SIFT_SCOPE_REFRESH_FRONTIER,
-    SIFT_SCOPE_REFRESH_MORE, SIFT_SCOPE_REFRESH_READY, SIFT_SCOPE_REFRESH_REBUILD, classify_storage_refresh_result,
-    compute_rebuild_steps, plan_refresh_object, refresh_can_defer_rebuild, refresh_delta_journal_ok,
-    refresh_overlay_skippable, refresh_preserve_flags, refresh_schema_compatible, stamps_differ,
+    RefreshObjMode, SIFT_SCOPE_REFRESH_DEFERRED, SIFT_SCOPE_REFRESH_FRONTIER, SIFT_SCOPE_REFRESH_MORE,
+    SIFT_SCOPE_REFRESH_READY, SIFT_SCOPE_REFRESH_REBUILD, classify_storage_refresh_result, compute_rebuild_steps,
+    plan_refresh_object, refresh_can_defer_rebuild, refresh_delta_journal_ok, refresh_preserve_flags, stamps_differ,
 };
 use sift_f2_scope_store::scope_journal::{
     PendingJournalState, is_managed_journal_comment, journal_worker_range_start, order_and_group_journals_by_heap,
@@ -90,8 +89,6 @@ fn refresh_policies_and_classification() {
     assert!(refresh_can_defer_rebuild(false, false, true, false));
     assert!(!refresh_can_defer_rebuild(true, false, true, true));
 
-    assert!(refresh_schema_compatible(true, true, true, true, 4, 4, true, true, true, 2, 1, 1));
-    assert!(!refresh_schema_compatible(true, true, true, true, 4, 4, true, true, true, 1, 1, 1));
     assert_eq!(compute_rebuild_steps(&[100, 150], 100), 3);
     assert_eq!(compute_rebuild_steps(&[], 100), 1);
     assert_eq!(compute_rebuild_steps(&[500], 0), 1);
@@ -102,10 +99,6 @@ fn refresh_policies_and_classification() {
     b[1][0] = 9;
     assert!(stamps_differ(&a, &b, 2));
     assert!(!stamps_differ(&a, &b, 1));
-
-    assert!(refresh_overlay_skippable(false, false, false, 0, 0, false, SIFT_SCOPE_FRESH));
-    assert!(!refresh_overlay_skippable(false, false, false, 1, 0, false, SIFT_SCOPE_FRESH));
-    assert!(!refresh_overlay_skippable(false, false, false, 2, 1, false, SIFT_SCOPE_FRESH));
 
     assert_eq!(classify_storage_refresh_result(true, true, true, false, false), SIFT_SCOPE_REFRESH_DEFERRED);
     assert_eq!(classify_storage_refresh_result(false, false, true, false, false), SIFT_SCOPE_REFRESH_REBUILD);

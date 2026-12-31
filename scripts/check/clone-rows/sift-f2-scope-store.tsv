@@ -59,7 +59,6 @@
 1	const	SIFT_SCOPE_DIM_DICT_UNSEEN
 1	const	SIFT_SCOPE_DIM_EXT_MAX_KEYS
 1	const	SIFT_SCOPE_DIM_NULL
-1	const	SIFT_SCOPE_FRESH
 1	const	SIFT_SCOPE_IDX_WIN_LEN
 1	const	SIFT_SCOPE_IDX_WIN_SLOTS
 1	const	SIFT_SCOPE_MAP_KEY_BYTES
@@ -101,6 +100,7 @@
 6	fn	lookup
 50	fn	plan_handoff_v3_runs
 4	fn	remove
+10	fn	sort_dedup
 11	fn	union
 7	struct	AbsorbedCellRec
 5	struct	CHandoffLen

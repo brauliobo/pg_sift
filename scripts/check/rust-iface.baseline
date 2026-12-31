@@ -37,7 +37,7 @@ sift-f2-part many_args 9
 sift-f2-part out_param 8
 sift-f2-preagg many_args 32
 sift-f2-preagg out_param 53
-sift-f2-scope-store many_args 33
+sift-f2-scope-store many_args 32
 sift-f2-scope-store out_param 17
 sift-f2-tier many_args 2
 sift-f2-wire many_args 1
@@ -100,9 +100,9 @@ sift-pg-f2-scope many_args 136
 sift-pg-f2-scope out_param 139
 sift-pg-f2-scope raw_ptr 733
 sift-pg-f2-scope-maint extern_c 601
-sift-pg-f2-scope-maint many_args 565
-sift-pg-f2-scope-maint out_param 1726
-sift-pg-f2-scope-maint raw_ptr 5461
+sift-pg-f2-scope-maint many_args 561
+sift-pg-f2-scope-maint out_param 1719
+sift-pg-f2-scope-maint raw_ptr 5441
 sift-pg-f2-storage extern_c 954
 sift-pg-f2-storage many_args 582
 sift-pg-f2-storage out_param 1452

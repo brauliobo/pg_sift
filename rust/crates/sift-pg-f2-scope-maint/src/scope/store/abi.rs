@@ -141,19 +141,11 @@ pub struct CF2sShapes {
     pub direct: Option<unsafe extern "C" fn(*mut c_void, i32) -> bool>,
     pub shape: Option<unsafe extern "C" fn(*mut c_void, i32, *mut CScopeLeafShape)>,
 }
+/// C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
+pub use crate::f2::scope::store::handoff_exec_rt::CScopeHandoffPlan;
 pub use crate::shared::CExtVec;
 /// C ABI mirror of `SiftPartMove` (40 bytes).
 pub use crate::shared::CPartMove;
-/// C ABI mirror of `SiftScopeRefreshBudget` (72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CScopeRefreshBudget {
-    pub _head: [u8; 40],
-    pub pool_budget: SiftScopePoolBudgetC,
-}
-sift_pg_base::from_zeros!(CScopeRefreshBudget);
-/// C ABI mirror of `SiftScopeHandoffPlan` (4584 bytes).
-pub use crate::f2::scope::store::handoff_exec_rt::CScopeHandoffPlan;
 /// C ABI mirror of `SiftScopeBuildSpec` (2688 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -225,31 +217,6 @@ pub struct CScopeBuildSpec {
     pub source: *const c_void,
 }
 sift_pg_base::from_zeros!(CScopeBuildSpec);
-/// C ABI mirror of `SiftF2PartDiff` (112 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CF2PartDiff {
-    pub retired: *mut u64,
-    pub nretired: u32,
-    pub nbridged: u32,
-    pub added: *mut c_void,
-    pub added_bytes: *mut u64,
-    pub nadded: u32,
-    pub min_added: u32,
-    pub nkept: u32,
-    pub _pad0: u32,
-    pub added_rows: u64,
-    pub bridged_rows: u64,
-    pub kept_rows: u64,
-    pub unmerged_rows: u64,
-    pub absorbable_rows: u64,
-    pub absorbing: *mut u64,
-    pub nabsorbing: u32,
-    pub delta_partitions: u32,
-    pub partial: bool,
-    pub no_v3_skip: bool,
-    pub _pad1: [u8; 6],
-}
 /// C ABI mirror of `SiftScopeInput` (4056 bytes).
 pub use crate::f2::scope::store::types::CScopeInput;
 pub use sift_pg_f2_storage::host::CScopeDimPlan;
@@ -357,7 +324,6 @@ const _: () = {
     assert!(size_of::<CF2sShapes>() == 24);
     assert!(size_of::<CExtVec>() == 16);
     assert!(size_of::<CPartMove>() == 40);
-    assert!(size_of::<CScopeRefreshBudget>() == 72);
     assert!(size_of::<CScopeHandoffPlan>() == 4584);
     assert!(size_of::<CScopeBuildSpec>() == 2688);
     assert!(offset_of!(CScopeBuildSpec, map_meas) == 2120);
@@ -367,7 +333,6 @@ const _: () = {
     assert!(offset_of!(CScopeBuildSpec, output) == 2520);
     assert!(offset_of!(CScopeBuildSpec, absorbed) == 2640);
     assert!(offset_of!(CScopeBuildSpec, source) == 2680);
-    assert!(size_of::<CF2PartDiff>() == 112);
     assert!(size_of::<CScopeInput>() == 4056);
     assert!(size_of::<CScopeDimPlan>() == 32);
     assert!(size_of::<CHandoffLen>() == 24);

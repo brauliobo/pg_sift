@@ -4,12 +4,11 @@ use super::pairs_probe::{
     sift_rs_f2b_fuse_srcs_close, sift_rs_f2b_fuse_srcs_open,
 };
 use super::pg_leaf::{debug1_str, enter_temp_mcxt, sift_host_pg_mcxt_delete, sift_pg_invariant_fail};
-use super::spill_handoff::{
-    CSiftScopePoolBudget, sift_rs_f2b_lz4r_close, sift_rs_f2b_lz4r_open, sift_rs_f2b_lz4r_read,
-};
+use super::spill_handoff::{sift_rs_f2b_lz4r_close, sift_rs_f2b_lz4r_open, sift_rs_f2b_lz4r_read};
 use crate::abi::consts::INVALID_DSA_POINTER;
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_SCOPE_PAR_MERGE_MAX_SRC;
+use crate::f2::cube::abi::SiftScopePoolBudgetC;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC, SiftScopeSectionC};
 use crate::f2::cube::build_run::sift_rs_f2a_scope_inline_pool_cap;
 use crate::f2::cube::object::{sift_rs_f2a_scope_meta_close, sift_rs_f2a_scope_meta_open_range};
@@ -261,11 +260,7 @@ unsafe fn fuse_run_scopes(
             };
         }
         if status.is_ok() {
-            let mut pb = CSiftScopePoolBudget {
-                limit: h.mem_budget,
-                live_cx: scx,
-                ..sift_pg_base::zero::FromZeros::new_zeroed()
-            };
+            let mut pb = SiftScopePoolBudgetC { limit: h.mem_budget, live_cx: scx, ..Default::default() };
             spec.map_meas = &raw const fs.maps;
             spec.list_meas = ptr::null();
             spec.mem_budget = h.mem_budget;

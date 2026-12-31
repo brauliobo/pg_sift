@@ -1,14 +1,13 @@
-use super::ops_api::sift_f2s_refresh_budget_attach;
 use super::pack_open::CSiftManifestScopeRef;
 use super::pg_leaf::sift_host_current_mcxt;
 #[cfg(feature = "testing")]
 use super::pg_leaf::sift_pg_debug1;
 use super::prebuilt_lineage::{CSiftLineageEvent, CSiftLineageLog, sift_f2s_lineage_free};
 use super::scan_storage::CSiftScopeStorage;
-use super::spill_handoff::CSiftScopePoolBudget;
 use super::state::{CScopePartitionV3, CSiftScopePartMapEntry};
 use super::storage_api::{sift_f2s_publish_borrowed_object, sift_f2s_reserve_publication};
 use crate::f2::consts::SIFT_SCOPE_POOL_INLINE;
+use crate::f2::cube::abi::SiftScopePoolBudgetC;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePoolC, SiftScopeSectionC, StringInfoDataC};
 use crate::f2::cube::absorbed::sift_rs_f2a_scope_absorbed_read;
 use crate::f2::cube::native_v3::{sift_rs_f2a_v3_part_dir_find_at, sift_v3_part_dir_crc};
@@ -18,6 +17,7 @@ use crate::f2::cube::pool::{
 use crate::f2::cube::route_api::object::sift_scope_meta_open_range;
 use crate::f2::scope::common::SIFT_SMETA_NATIVE_V3;
 use crate::scope::store::Phase;
+use crate::scope::store::common::CScopeNewPart;
 use crate::scope::store::cow::root::sift_f2s_obj_limit;
 use crate::scope::store::lineage::api::{
     sift_f2s_handoff_build_object, sift_f2s_handoff_rewrite_ent_route, sift_f2s_handoff_rewrite_mpost,
@@ -30,9 +30,7 @@ use crate::scope::store::lineage::remap::{
     CScopeGenerationRunV3, CSiftHandoffRemap, CSiftLineageGranMap, CSiftScopeGenSwap, sift_f2s_lineage_map_holds,
 };
 use crate::scope::store::pg::sift_pg_w4_v3_remap_run;
-use crate::scope::store::refresh::budget::{
-    CSiftF2PartDiff, CSiftScopeNewPart, CSiftScopeRefreshBudget, sift_f2s_refresh_budget_prepare,
-};
+use crate::scope::store::refresh::budget::{CSiftF2PartDiff, CSiftScopeRefreshBudget};
 use crate::scope::store::types::CScopeWrite;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
@@ -54,7 +52,7 @@ pub struct CScopeHandoffPlan {
     pub nextra_added: u32,
     pub min_extra_added: u32,
     pub _pad1: u32,
-    pub extra_added: *mut CSiftScopeNewPart,
+    pub extra_added: *mut CScopeNewPart,
     pub extra_added_bytes: *mut u64,
     pub rem_retired: *mut u64,
     pub nrem_retired: u32,
@@ -76,7 +74,7 @@ pub struct CScopeHandoffPlan {
     pub has_remap_pool: bool,
     pub has_remapped_meta: bool,
     pub _pad6: [u8; 6],
-    pub pool_budget: *mut CSiftScopePoolBudget,
+    pub pool_budget: *mut SiftScopePoolBudgetC,
 }
 sift_pg_base::from_zeros!(CScopeHandoffPlan);
 use crate::f2::scope::store::types::CScopeObjectOutput;
@@ -176,7 +174,7 @@ unsafe fn handoff_pool_open(
     pool: *mut SiftScopePoolC,
     has_pool: &mut bool,
     limit: u64,
-    pb: *mut CSiftScopePoolBudget,
+    pb: *mut SiftScopePoolBudgetC,
 ) -> CScopeWrite {
     unsafe {
         let mcxt = sift_host_current_mcxt();
@@ -390,7 +388,7 @@ pub(crate) unsafe fn sift_f2s_lineage_apply_meta(
 unsafe fn rewrite_handoff_section(
     pool: *mut SiftScopePoolC,
     has_pool: &mut bool,
-    pb: *mut CSiftScopePoolBudget,
+    pb: *mut SiftScopePoolBudgetC,
     f: impl FnOnce(*mut crate::cube::abi::SiftScopeWriteC),
 ) -> SiftScopeSectionC {
     unsafe {
@@ -453,14 +451,12 @@ pub(crate) unsafe fn sift_f2s_lineage_try_handoff(
             sift_f2s_lineage_plan_free(&mut plan);
             return true;
         }
-        let mut rbudget = CSiftScopeRefreshBudget::default();
         let mut out: CScopeObjectOutput = FromZeros::new_zeroed();
         let mut new_hdr = SiftScopeMetaHeaderC::default();
         let (mut need_rewrite, old) = (false, &*old_ptr);
         {
-            let mcxt = sift_host_current_mcxt();
-            sift_f2s_refresh_budget_prepare(&mut rbudget, mcxt, sift_pg_w4_maint_mem_budget());
-            sift_f2s_refresh_budget_attach(&mut rbudget, (&raw mut out).cast());
+            let mut budget = CSiftScopeRefreshBudget::new(sift_host_current_mcxt(), sift_pg_w4_maint_mem_budget());
+            budget.attach(&raw mut out);
             out.pool.borrow_source = old.chunk_reader;
             let mut sw: CScopeWrite = FromZeros::new_zeroed();
             sw.append = Some(sift_scpool_write_cb);

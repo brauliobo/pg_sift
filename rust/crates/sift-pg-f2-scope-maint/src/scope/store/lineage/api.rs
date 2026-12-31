@@ -1,4 +1,5 @@
 use crate::scope::store::CSiftScopeSection;
+use crate::scope::store::ckpt_diff_rt::{sift_f2b_hook_checkpoint_diff_pairs_run, sift_f2b_hook_checkpoint_diff_run};
 use crate::scope::store::dims::p1::{
     CSiftDimCand, CSiftScopeDimPlan, sift_rs_f2b_dim_plan_read_fs, sift_rs_f2b_dim_plan_unpack,
     sift_rs_f2b_dim_plan_write_fs, sift_rs_f2b_dims_finalize, sift_rs_f2b_dims_from_p1, sift_rs_f2b_dims_hold,
@@ -17,10 +18,7 @@ use crate::scope::store::prebuilt_lineage::{
     sift_rs_f2b_scope_dependents, sift_rs_f2b_validate_one,
 };
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
-use crate::scope::store::refresh::parts::{
-    sift_rs_f2b_checkpoint_diff, sift_rs_f2b_checkpoint_diff_pairs, sift_rs_f2b_lazy_slot_load,
-    sift_rs_f2b_refresh_parts,
-};
+use crate::scope::store::v3_rt::{sift_f2b_hook_lazy_slot_load_run, sift_f2b_hook_refresh_parts_run};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -361,7 +359,7 @@ pub(crate) unsafe fn sift_f2s_lazy_slot_load(
     let mut ret_val = ptr::null_mut();
     unsafe {
         let rel = crate::scope::store::parts_rel(p.cast());
-        crate::pg_try_fn(rel.cast(), || sift_rs_f2b_lazy_slot_load(p, gidx, g, &mut ret_val));
+        crate::pg_try_fn(rel.cast(), || sift_f2b_hook_lazy_slot_load_run(p, gidx, g, &mut ret_val));
     }
     ret_val
 }
@@ -378,7 +376,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff(
     let mut ret_val = false;
     unsafe {
         crate::pg_try_fn(owner.cast(), || {
-            sift_rs_f2b_checkpoint_diff(
+            sift_f2b_hook_checkpoint_diff_run(
                 heap.cast(),
                 owner.cast(),
                 cfg.cast(),
@@ -411,7 +409,7 @@ pub(crate) unsafe fn sift_f2s_checkpoint_diff_pairs(
     let mut ret_val = false;
     unsafe {
         let rel = crate::scope::store::storage_summaries(storage.cast());
-        let res = sift_rs_f2b_checkpoint_diff_pairs(
+        let res = sift_f2b_hook_checkpoint_diff_pairs_run(
             storage.cast(),
             heap.cast(),
             store,
@@ -445,7 +443,7 @@ pub(crate) unsafe fn sift_f2s_refresh_parts(
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_try_fn(rel, || {
-            sift_rs_f2b_refresh_parts(heap.cast(), rel, store, cfg, snap, pm, mr, old, diff, &mut ret_val)
+            sift_f2b_hook_refresh_parts_run(heap.cast(), rel, store, cfg, snap, pm, mr, old, diff, &mut ret_val)
         });
     }
     ret_val

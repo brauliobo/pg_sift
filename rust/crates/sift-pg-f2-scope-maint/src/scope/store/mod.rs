@@ -28,7 +28,6 @@ pub mod dv_rt;
 pub mod ent_batch;
 pub mod ent_cb_rt;
 pub mod ent_rt;
-pub mod fuse_refresh;
 pub mod fuse_rt;
 pub mod handoff_exec_rt;
 pub mod handoff_rt;

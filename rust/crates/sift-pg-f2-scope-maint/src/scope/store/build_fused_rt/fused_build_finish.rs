@@ -2,9 +2,6 @@ use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::build_rt::{sift_f2s_decide, sift_f2s_parts_rows, sift_f2s_spec_init, use_l1_meas_only};
 use super::super::ent_cb_rt::sift_f2s_source;
 use super::super::ent_rt::{sift_f2s_leaf_direct, sift_f2s_leaf_shape, sift_f2s_parts_add, sift_f2s_parts_new};
-use super::super::fuse_refresh::{
-    F2bFuseSpecHoldC, sift_rs_f2b_fuse_can_use_phase3, sift_rs_f2b_fuse_parts_covered, sift_rs_f2b_fuse_spec_holds,
-};
 use super::super::pack_open::CSiftManifestScopeRef;
 use super::super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
 use super::super::slot_meta_rt::{sift_f2s_parts_in_manifest, sift_f2s_parts_of_manifest};
@@ -37,6 +34,9 @@ use crate::shared::SiftPartDesc;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_f2_scope_store::fuse_plan::{
+    FuseSpecHoldCheck, fuse_can_use_phase3_shards, fuse_spec_holds, verify_fuse_parts_covered,
+};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
@@ -165,14 +165,13 @@ fn parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result
         let pn = p.n.max(0) as usize;
         let mut mg = vec![0u64; pn.max(1)];
         let mut mn = vec![0u32; pn.max(1)];
-        let mut sg = vec![0u64; pn.max(1)];
-        let mut sn = vec![0u32; pn.max(1)];
+        let mut seen = Vec::with_capacity(pn);
         let slots = p.s;
         for i in 0..pn {
             mg[i] = (*slots.add(i)).part_gen;
             mn[i] = (*slots.add(i)).ng;
         }
-        let (mut nseen, mut ok) = (0usize, true);
+        let mut ok = true;
         for who in 0..np {
             if !ok {
                 break;
@@ -205,7 +204,7 @@ fn parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result
                 ok = false;
             } else {
                 meta_open = true;
-                if m.hdr.nparts as usize > pn.saturating_sub(nseen) {
+                if m.hdr.nparts as usize > pn.saturating_sub(seen.len()) {
                     ok = false;
                 }
                 for j in 0..m.hdr.nparts {
@@ -214,9 +213,7 @@ fn parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result
                     }
                     let mut pe = SiftScopePartMapEntryC::default();
                     let e = &*scope_part_at(&m, j, &mut pe);
-                    sg[nseen] = e.part_gen;
-                    sn[nseen] = e.ngranules;
-                    nseen += 1;
+                    seen.push((e.part_gen, e.ngranules));
                 }
             }
             if meta_open {
@@ -227,15 +224,7 @@ fn parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result
                 sift_pg_w6b_buffile_close(&mut f, false);
             }
         }
-        Ok(ok
-            && sift_rs_f2b_fuse_parts_covered(
-                opt_slice(mg.as_ptr(), (pn as u32) as usize),
-                opt_slice(mn.as_ptr(), (pn as u32) as usize),
-                pn as u32,
-                opt_slice(sg.as_ptr(), (nseen as u32) as usize),
-                opt_slice(sn.as_ptr(), (nseen as u32) as usize),
-                nseen as u32,
-            ))
+        Ok(ok && verify_fuse_parts_covered(&mg[..pn], &mn[..pn], &seen))
     }
 }
 pub(super) fn parts_covered(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> bool {
@@ -299,7 +288,7 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
         if use_l1_meas_only(fz.index, &fs.spec.shape) {
             spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
         }
-        let chk = F2bFuseSpecHoldC {
+        let chk = FuseSpecHoldCheck {
             excl,
             fs_excl: fs.excl_leaf as i16,
             spec_flags: spec.flags,
@@ -313,11 +302,10 @@ pub(crate) unsafe fn sift_f2s_fuse_holds(
             spec_extra_leaf: spec.extra_leaf,
             fs_extra_leaf: fs.spec.extra_leaf,
             dims_hold: sift_f2s_dims_hold(p_ptr.cast(), (&raw const cfg).cast(), (&raw const fs.spec).cast()),
-            pad: [0; 7],
             parts_rows: sift_f2s_parts_rows(p_ptr),
             fs_nrows: fs.spec.nrows,
         };
-        if !sift_rs_f2b_fuse_spec_holds(&chk) {
+        if !fuse_spec_holds(&chk) {
             return false;
         }
         parts_covered(fz, s, p)
@@ -497,24 +485,25 @@ unsafe fn fuse_finish_inner(fz_ptr: *mut CF2ScopeFuse, flags: u8) -> Result<u32,
             job.src = srcs.src;
             job.nsrc = srcs.nsrc as u32;
             job.peak_bytes = &mut peak;
-            let dsa_parts = if !fz.dsa.is_null() && (*fz.h).merge_parts_dp != 0 {
-                sift_pg_w6b_dsa_get_address(fz.dsa.cast(), (*fz.h).merge_parts_dp).cast::<u8>()
+            let (h, len) = (&*fz.h, pn * size_of::<SiftScopePartMapEntryC>());
+            let planned = !fz.dsa.is_null() && h.merge_parts_dp != 0 && h.merge_nparts == pn as u32;
+            let planned_parts = if planned {
+                opt_slice(sift_pg_w6b_dsa_get_address(fz.dsa.cast(), h.merge_parts_dp).cast::<u8>(), len)
             } else {
-                ptr::null()
+                &[]
             };
-            if sift_rs_f2b_fuse_can_use_phase3(
+            if fuse_can_use_phase3_shards(
                 !fz.sfs.is_null(),
                 !fz.dsa.is_null(),
-                (*fz.h).phase3_ready,
+                h.phase3_ready,
                 fs.merge_active,
-                (*fz.h).merge_parts_dp != 0,
-                (*fz.h).merge_nparts,
+                planned,
+                h.merge_nparts,
                 pn as u32,
                 srcs.nsrc,
                 fs.merge_plan.nsrc,
-                parts.as_ptr().cast(),
-                dsa_parts,
-                pn * size_of::<SiftScopePartMapEntryC>(),
+                opt_slice(parts.as_ptr().cast(), len),
+                planned_parts,
             ) {
                 let pfx = sift_pg_base::cstr::cstring_lossy(format!("fmshard.{}", fs.ord));
                 sift_scope_par_merge_finish(&mut job, &mut fs.merge_plan, fz.sfs.cast(), pfx.as_ptr(), ptr::null_mut());

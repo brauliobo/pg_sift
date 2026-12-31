@@ -192,13 +192,12 @@ pub unsafe extern "C" fn sift_rs_f2b_am_build(
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(slice_cx);
                 let sliced = sift_f2s_input_slice_budget(
                     base.rel,
-                    saved_state,
+                    saved_state.cast(),
                     (&raw const parts).cast(),
                     avail,
                     &mut partial_build,
                     &mut total_parts,
-                )
-                .cast::<CScopeInput>();
+                );
                 drop(_mcxt);
                 if !sliced.is_null() {
                     slice_nparts = (*sliced).nparts;

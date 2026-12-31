@@ -1,4 +1,5 @@
 use crate::c::sift_host_buffile_close;
+use crate::f2::cube::abi::SiftScopePoolBudgetC;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -13,15 +14,6 @@ pub struct CSiftHandoffLen {
     pub disk_len: u64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftScopePoolBudget {
-    pub used: u64,
-    pub peak: u64,
-    pub limit: u64,
-    pub live_cx: *mut HostMemCtx,
-}
-sift_pg_base::from_zeros!(CSiftScopePoolBudget);
-#[repr(C)]
 #[derive(Debug)]
 pub struct CSiftHandoffWriter {
     pub shm: *mut u8,
@@ -33,7 +25,7 @@ pub struct CSiftHandoffWriter {
     pub mcxt: *mut HostMemCtx,
     pub file: *mut HostBufFile,
     pub lz4: [u8; 1376],
-    pub budget: *mut CSiftScopePoolBudget,
+    pub budget: *mut SiftScopePoolBudgetC,
     pub budget_held: u64,
 }
 #[repr(C)]
@@ -47,7 +39,6 @@ pub struct CSiftHandoffReader {
 }
 const _: () = {
     assert!(size_of::<CSiftHandoffLen>() == 24);
-    assert!(size_of::<CSiftScopePoolBudget>() == 32);
     assert!(size_of::<CSiftHandoffWriter>() == 1456);
     #[cfg(feature = "testing")]
     assert!(size_of::<CSiftHandoffReader>() == 1456);
@@ -92,7 +83,7 @@ pub(crate) unsafe fn sift_handoff_writer_init(
         w.mcxt = mcxt;
     }
 }
-pub(crate) unsafe fn sift_handoff_writer_set_budget(w_ptr: *mut CSiftHandoffWriter, budget: *mut CSiftScopePoolBudget) {
+pub(crate) unsafe fn sift_handoff_writer_set_budget(w_ptr: *mut CSiftHandoffWriter, budget: *mut SiftScopePoolBudgetC) {
     unsafe {
         let w = &mut *w_ptr;
         if !w.budget.is_null() && w.budget_held > 0 {

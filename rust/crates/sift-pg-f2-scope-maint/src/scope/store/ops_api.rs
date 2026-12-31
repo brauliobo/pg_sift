@@ -11,10 +11,12 @@ use super::mem_replace::{
 };
 use crate::scope::store::list::cube::{sift_rs_f2b_list_cube_attach, sift_rs_f2b_list_cube_layout};
 use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::refresh::budget::{
-    CSiftF2PartDiff, CSiftScopeRefreshBudget, sift_rs_f2b_diff_parts_with_mode, sift_rs_f2b_input_slice_budget,
-    sift_rs_f2b_part_shape, sift_rs_f2b_refresh_budget_attach, sift_rs_f2b_request_refresh,
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::refresh::rt::{
+    sift_f2b_hook_diff_parts_run, sift_f2b_hook_input_slice_budget_run, sift_f2b_hook_part_shape_run,
+    sift_f2b_hook_request_refresh_run,
 };
+use crate::scope::store::types::{CManifestRead, CScopeInput};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -26,7 +28,7 @@ pub(crate) unsafe fn sift_f2s_part_shape(
     nrows: *mut u64,
 ) {
     unsafe {
-        crate::pg_try_fn(rel, || sift_rs_f2b_part_shape(rel, d.cast(), part_id, ngranules, nrows));
+        crate::pg_try_fn(rel, || sift_f2b_hook_part_shape_run(rel, d.cast(), part_id, ngranules, nrows));
     }
 }
 pub(crate) unsafe fn sift_f2s_diff_parts_with_mode(
@@ -37,34 +39,35 @@ pub(crate) unsafe fn sift_f2s_diff_parts_with_mode(
     d: *mut CSiftF2PartDiff,
 ) {
     unsafe {
-        crate::pg_try_fn(rel, || sift_rs_f2b_diff_parts_with_mode(rel, old, mr.cast(), allow_v3_skip, d));
-    }
-}
-pub(crate) unsafe fn sift_f2s_refresh_budget_attach(rb: *mut CSiftScopeRefreshBudget, obj: *mut c_void) {
-    unsafe {
-        pg_global::result(|| sift_rs_f2b_refresh_budget_attach(rb, obj));
+        crate::pg_try_fn(rel, || sift_f2b_hook_diff_parts_run(rel, old, mr.cast(), allow_v3_skip, d));
     }
 }
 pub(crate) unsafe fn sift_f2s_input_slice_budget(
     rel: *mut sift_abi::HostRel,
-    full: *const c_void,
-    mr: *const c_void,
+    full: *const CScopeInput,
+    mr: *const CManifestRead,
     cap: u64,
     partial_out: &mut bool,
     total_out: &mut u32,
-) -> *mut c_void {
-    let mut ret_val = ptr::null_mut();
+) -> *mut CScopeInput {
+    let mut slice = ptr::null_mut();
     unsafe {
         crate::pg_result(rel, || {
-            sift_rs_f2b_input_slice_budget(rel, full, mr, cap, partial_out, total_out, &mut ret_val)
+            slice = sift_f2b_hook_input_slice_budget_run(rel, full, mr, cap, partial_out, total_out)?;
+            Ok(())
         });
     }
-    ret_val
+    slice
 }
 pub unsafe extern "C" fn sift_f2_scope_request_refresh(rel: *mut sift_abi::HostRel) -> bool {
-    let mut ret_val = false;
-    unsafe { crate::pg_try_fn(rel, || sift_rs_f2b_request_refresh(rel, &mut ret_val)) };
-    ret_val
+    let mut asked = false;
+    unsafe {
+        crate::pg_result(rel, || {
+            asked = sift_f2b_hook_request_refresh_run(rel)?;
+            Ok(())
+        });
+    }
+    asked
 }
 pub(crate) unsafe fn sift_f2s_mem_open(
     heap: *mut sift_abi::HostRel,

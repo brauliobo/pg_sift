@@ -33,19 +33,6 @@ sift_scope_sub_key(const ScopeChunkReader *r, uint64 off, uint64 len, uint32 str
 	return key;
 }
 
-static inline SiftScopeDue
-sift_scope_refresh_tier(uint32 retired, uint32 bridged, uint32 pair_edits,
-						uint64 added, uint64 kept, uint64 overlay_rows)
-{
-	if (retired > bridged || pair_edits > SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS ||
-		(added > 0 && added >= (overlay_rows * 4 + 4) / 5))
-		return SIFT_SCOPE_URGENT;
-	if (pair_edits >= SIFT_SCOPE_DUE_PAIR_EDITS || retired > 1 ||
-		(added > 0 && added >= Min(SIFT_SCOPE_DUE_MAX_ROWS, (kept + added + 49) / 50)))
-		return SIFT_SCOPE_DUE;
-	return SIFT_SCOPE_FRESH;
-}
-
 static inline bool
 sift_scope_rebuild_cost(uint64 dirty_granules, uint64 live_granules, uint32 dirty_chunks, uint32 chunks)
 {
@@ -79,12 +66,6 @@ main(void)
 	new_key = sift_scope_sub_key(&second, 128, 513, 3, 2);
 	SIFT_CHECK(new_key.chunk_gen == 18 && new_key.stream_id == 3);
 	pfree(dir);
-	SIFT_CHECK(sift_scope_refresh_tier(0, 0, 1, 0, 100000000, 4000000) == SIFT_SCOPE_FRESH);
-	SIFT_CHECK(sift_scope_refresh_tier(1, 1, 1023, 0, 80000000, 4000000) == SIFT_SCOPE_FRESH);
-	SIFT_CHECK(sift_scope_refresh_tier(0, 0, 1024, 0, 100000000, 4000000) == SIFT_SCOPE_DUE);
-	SIFT_CHECK(sift_scope_refresh_tier(0, 0, 2048, 0, 100000000, 4000000) == SIFT_SCOPE_DUE);
-	SIFT_CHECK(sift_scope_refresh_tier(0, 0, 2049, 0, 100000000, 4000000) == SIFT_SCOPE_URGENT);
-	SIFT_CHECK(sift_scope_refresh_tier(1, 0, 0, 0, 100000000, 4000000) == SIFT_SCOPE_URGENT);
 	SIFT_CHECK(!sift_scope_rebuild_cost(151, 200, 1, 16));
 	SIFT_CHECK(!sift_scope_rebuild_cost(150, 200, 12, 16));
 	SIFT_CHECK(sift_scope_rebuild_cost(151, 200, 12, 16));

@@ -37,7 +37,8 @@ use super::hooks_exec2::sift_rs_f2b_absorb_fresh_rows;
 use super::structs::{CScopeDv, CScopeDvGran, CScopeParts, CScopeSlot};
 use crate::scope::store::delta::rt::sift_pg_mcxt_of;
 use crate::scope::store::over::core::CSiftMeasMask;
-use crate::scope::store::refresh::budget::{CSiftF2PartDiff, sift_rs_f2b_diff_parts_with_mode};
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::refresh::rt::sift_f2b_hook_diff_parts_run;
 use crate::scope::store::types::sift_pg_scan_source;
 
 use crate::f2::consts::SIFT_SMETA_L2_ONLY;
@@ -81,7 +82,7 @@ pub(crate) unsafe fn sift_f2s_diff_parts(
     unsafe {
         *d = sift_pg_base::zero::FromZeros::new_zeroed();
         Phase::DiffParts.visit();
-        crate::pg_try_fn(rel, || sift_rs_f2b_diff_parts_with_mode(rel, o, mr.cast(), true, d));
+        crate::pg_try_fn(rel, || sift_f2b_hook_diff_parts_run(rel, o, mr.cast(), true, d));
     }
 }
 

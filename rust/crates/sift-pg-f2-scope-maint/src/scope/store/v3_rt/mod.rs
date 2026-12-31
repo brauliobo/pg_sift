@@ -59,7 +59,6 @@ pub(crate) struct CReconcileCost {
     pub can_resume: bool,
     pub _pad: [u8; 7],
 }
-pub(super) use crate::f2::scope::store::common::CScopeNewPart;
 const _: () = {
     assert!(size_of::<CV3DiffPlan>() == 64);
     assert!(size_of::<CV3RunIndex>() == 48);

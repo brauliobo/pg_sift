@@ -100,7 +100,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             if !diff_ptr.is_null() {
                 let df = &*diff_ptr;
                 for i in 0..(df.nadded as usize) {
-                    fp.push((*df.added.cast::<CScopeNewPart>().add(i)).part_id);
+                    fp.push((*df.added.add(i)).part_id);
                 }
                 let absorbing_s = sift_pg_base::guard::opt_slice(df.absorbing, df.nabsorbing as usize);
                 for i in 0..(df.nabsorbing as usize) {
@@ -135,7 +135,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
             anext.resize(nadded as usize, u32::MAX);
             sift_pg_gen_map_init(&mut ahead, nadded.max(1))?;
             for i in 0..(nadded as usize) {
-                let np = *df.added.cast::<CScopeNewPart>().add(i);
+                let np = *df.added.add(i);
                 if nxt > u64::from(u32::MAX) - u64::from(np.ngranules) {
                     return sift_pg_limit_exceeded_err(
                         c"scope summary granule index exceeds limit".as_ptr(),
@@ -146,7 +146,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 nxt += u64::from(np.ngranules);
             }
             for i in (0..(nadded as usize)).rev() {
-                let pg = (*df.added.cast::<CScopeNewPart>().add(i)).part_gen;
+                let pg = (*df.added.add(i)).part_gen;
                 let mut pv = 0u32;
                 anext[i] = if sift_pg_gen_map_find((&raw const ahead).cast(), pg, &mut pv) { pv } else { u32::MAX };
                 sift_pg_gen_map_put(&mut ahead, pg, i as u32);
@@ -218,7 +218,7 @@ pub(super) unsafe fn refresh_parts_in_cx(
                 if has_add && sift_pg_gen_map_find((&raw const ahead).cast(), pd.part_gen, &mut at) {
                     let (df, mut i) = (&*diff_ptr, at);
                     while i != u32::MAX {
-                        let ad = *df.added.cast::<CScopeNewPart>().add(i as usize);
+                        let ad = *df.added.add(i as usize);
                         let mut sl_ptr = ptr::null_mut();
                         sift_pg_scan_parts_add(
                             p_ptr,

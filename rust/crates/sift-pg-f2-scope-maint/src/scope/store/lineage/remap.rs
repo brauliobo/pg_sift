@@ -1,7 +1,8 @@
 use crate::f2::consts::SIFT_LINEAGE_F_FOLDED_DELTA;
 use crate::f2::scope::common::{SIFT_LINEAGE_F_GRANULE_MAP, SIFT_LINEAGE_F_PURE};
+use crate::scope::store::common::CScopeNewPart;
 use crate::scope::store::host_palloc;
-use crate::scope::store::refresh::budget::{CSiftF2PartDiff, CSiftScopeNewPart};
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -28,7 +29,7 @@ pub struct CSiftScopeGenSwap {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftHandoffExtra {
-    pub parts: *mut CSiftScopeNewPart,
+    pub parts: *mut CScopeNewPart,
     pub bytes: *mut u64,
     pub n: u32,
     pub min_added: u32,
@@ -64,21 +65,21 @@ struct EvGm {
     gm: CSiftLineageGranMap,
 }
 fn push_gap_part(
-    np: CSiftScopeNewPart,
+    np: CScopeNewPart,
     nb: u64,
     phys_first: u32,
     gap: u32,
     want_bytes: bool,
-    mand_parts: &mut Vec<CSiftScopeNewPart>,
+    mand_parts: &mut Vec<CScopeNewPart>,
     mand_bytes: &mut Vec<u64>,
 ) {
-    mand_parts.push(CSiftScopeNewPart {
+    mand_parts.push(CScopeNewPart {
         part_gen: np.part_gen,
         ngranules: gap,
-        pad0: 0,
+        _pad0: 0,
         part_id: np.part_id,
         phys_first,
-        pad1: 0,
+        _pad1: 0,
     });
     if want_bytes {
         let gb = (BLCKSZ as u64).max(nb.saturating_mul(u64::from(gap)).div_ceil(u64::from(np.ngranules)));
@@ -344,9 +345,9 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         let d = &*diff;
         let want_bytes = !d.added_bytes.is_null();
         sift_host::sort::sort_unstable_by_key(&mut cov[..], |&(pg, pf, _)| (pg, pf));
-        let mut mand_parts: Vec<CSiftScopeNewPart> = Vec::new();
+        let mut mand_parts: Vec<CScopeNewPart> = Vec::new();
         let mut mand_bytes: Vec<u64> = Vec::new();
-        let mut opt_parts: Vec<CSiftScopeNewPart> = Vec::new();
+        let mut opt_parts: Vec<CScopeNewPart> = Vec::new();
         let mut opt_bytes: Vec<u64> = Vec::new();
         let mut nprod = 0u32;
         for (i, &np) in sift_pg_base::guard::opt_slice(d.added, d.nadded as usize).iter().enumerate() {

@@ -13,7 +13,8 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_col_meta_manifest_version, sift_pg_cur_delta_and_bloom, sift_pg_cur_lineage_handoff_extra,
     sift_pg_cur_lock_and_edits, sift_pg_dv_refresh_dirty, sift_pg_plan_ensure_inputs, sift_pg_scope_dirty_fast,
 };
-use crate::scope::store::refresh::budget::{CSiftF2PartDiff, sift_rs_f2b_diff_parts_with_mode};
+use crate::scope::store::refresh::budget::CSiftF2PartDiff;
+use crate::scope::store::refresh::rt::sift_f2b_hook_diff_parts_run;
 use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -87,13 +88,7 @@ unsafe fn plan_base_impact(
         let mr =
             ManifestReadC { entries: plan.partitions, n: plan.npartitions, pad: 0, version: plan.manifest_version };
         let mut diff = CSiftF2PartDiff::default();
-        sift_rs_f2b_diff_parts_with_mode(
-            base.cast(),
-            core::ptr::from_ref(meta),
-            (&raw const mr).cast(),
-            true,
-            &mut diff,
-        )?;
+        sift_f2b_hook_diff_parts_run(base.cast(), core::ptr::from_ref(meta), (&raw const mr).cast(), true, &mut diff)?;
         let (mut have_handoff, mut extra_gens, mut nextra) = (false, ptr::null_mut(), 0u32);
         if diff.nretired > 0 {
             let st = sift_pg_cur_lineage_handoff_extra(

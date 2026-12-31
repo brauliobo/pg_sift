@@ -1,8 +1,9 @@
 //! The configuration a stored summary was built with and the layout the planner sees of it.
 use super::super::cfg::api::{sift_f2s_cfg, sift_f2s_cfg_options};
 use super::super::cfg::maps::{
-    sift_f2s_bind_maps, sift_f2s_kept, sift_f2s_key_order_leaf, sift_f2s_map_reads, sift_f2s_maps_possible,
-    sift_f2s_measure_leaf, sift_f2s_nscopes, sift_f2s_plain_leaf, sift_f2s_ring_kind, sift_f2s_supported,
+    sift_f2s_bind_maps, sift_f2s_kept, sift_f2s_key_order_leaf, sift_f2s_map_cuts_match, sift_f2s_map_reads,
+    sift_f2s_maps_of, sift_f2s_maps_possible, sift_f2s_measure_leaf, sift_f2s_nscopes, sift_f2s_plain_leaf,
+    sift_f2s_ring_kind, sift_f2s_supported,
 };
 use super::super::cfg::structs::{
     CF2Store, CScopeCfgFull, CScopeMapMeasures, CScopeOptions, sift_pg_scope_spec_at, sift_pg_store_is_table,
@@ -12,7 +13,7 @@ use super::super::dims::rt::sift_f2s_dim_reads;
 use super::super::io_api::sift_scope_plan_synopsis_fill_layout;
 use super::super::lineage::api::sift_f2s_dims_layout;
 use super::super::list::meas_exec::CSiftScopeListMeasures;
-use super::super::list::meas_rt::sift_f2s_list_reads;
+use super::super::list::meas_rt::{sift_f2s_list_reads, sift_f2s_lists_buckets_match, sift_f2s_lists_of};
 use super::super::ops_api::sift_f2s_list_cube_layout;
 use super::super::pack_open::sift_f2_scope_ref;
 use super::super::pg::{
@@ -31,6 +32,7 @@ use crate::f2::cube::abi::{
     SiftScopeBaseBinsC, SiftScopeCubeAccC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeNeedMaskC, SiftScopeShapeC,
 };
 use crate::f2::cube::cube::sift_scube_free;
+use crate::f2::cube::object::sift_scope_dset_filter_meas;
 use crate::f2::cube::route_api::object::sift_scope_meta_close;
 use crate::f2::scope::common::{
     SIFT_SCOPE_NO_MONTH, SIFT_SDIM_ARR_FLAGS, SIFT_SMETA_DSETS, SIFT_SMETA_MULTI_TOPK, SIFT_SMETA_OPEN_LAZY_TOPK,
@@ -210,6 +212,37 @@ pub(crate) fn sift_f2s_base_bins_match(base: &CScopeCfgFull, meta: &SiftScopeMet
     };
     let mask = MeasMask { w: bins.bin_meas.w };
     base_bins_match(true, mask, &bins.bin_cut, base_mask, &base.bin_cut, n)
+}
+/// Whether the summary holds the bins and cuts of the measures that `declared` asks for.
+///
+/// # Safety
+/// `store` is open and `declared` is a configuration of it.
+pub(crate) unsafe fn cuts_as_declared(declared: &CScopeCfgFull, store: &CF2Store, summary: &SiftScopeMetaC) -> bool {
+    // SAFETY: by contract; the measures are those of the borrowed summary.
+    unsafe {
+        sift_f2s_base_bins_match(declared, summary)
+            && sift_f2s_map_cuts_match(ptr::from_ref(declared).cast(), (&raw const summary.map_meas).cast())
+            && sift_f2s_lists_buckets_match(store, declared, summary)
+    }
+}
+/// Completes `cfg`, as declared, with the maps and lists the summary stores; `false` when the summary was built
+/// with another layout. The measures bound decide the dataset filter, so it is compared last.
+///
+/// # Safety
+/// As for [`cuts_as_declared`]; `cfg` is not used after `summary` is closed.
+pub(crate) unsafe fn bind_summary(cfg: &mut CScopeCfgFull, store: &CF2Store, summary: &SiftScopeMetaC) -> bool {
+    // SAFETY: by contract.
+    unsafe {
+        let bound = summary.hdr.schema_hash == u64::from((*store.schema).hash)
+            && cuts_as_declared(cfg, store, summary)
+            && sift_f2s_maps_of(ptr::from_mut(cfg).cast(), ptr::from_ref(store).cast(), ptr::from_ref(summary).cast())
+            && sift_f2s_lists_of(cfg, store, summary);
+        let filter = if cfg.shape.ndsets >= 2 { cfg.dset_filter_meas } else { -1 };
+        bound
+            && sift_f2s_stored_measures(cfg, summary) == cfg.shape.nmeas
+            && (summary.hdr.flags & SIFT_SMETA_DSETS != 0) == (cfg.shape.ndsets > 0)
+            && sift_scope_dset_filter_meas(summary) == filter
+    }
 }
 pub unsafe extern "C" fn sift_f2_nscopes(rel: *mut HostRel) -> i32 {
     unsafe { sift_f2s_nscopes(open_store(rel).cast()) }
