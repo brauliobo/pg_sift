@@ -5,13 +5,12 @@ mod no_server;
 
 use core::ptr;
 use sift_f2_manifest::wire::SiftColMetaPageData;
-use sift_f2_scope_store::store_syn_rt_records::SIFT_F25_SCOPE_SYNOPSIS;
 use sift_f2_wire::synopses::{
     SIFT_SCOPE_SYNOPSIS_MAGIC, SIFT_SCOPE_SYNOPSIS_VERSION, SiftScopePlanSynopsis, SiftScopePlanSynopsisHdr,
     SiftScopePlanSynopsisKey,
 };
 use sift_pg_base::zero::FromZeros;
-use sift_pg_f2_scope_maint::scope::store::plan_synopsis::{CScopePlanSynopsis, sift_scope_plan_synopsis_decode};
+use sift_pg_f2_scope::scope::store::plan_synopsis::{CScopePlanSynopsis, sift_scope_plan_synopsis_decode};
 
 #[test]
 fn scope_plan_synopsis_decodes_keys_from_four_byte_offset_tail() {
@@ -43,7 +42,7 @@ fn scope_plan_synopsis_decodes_keys_from_four_byte_offset_tail() {
     assert_eq!((tail.as_ptr() as usize) % 8, 4);
 
     let mut meta = SiftColMetaPageData::default();
-    meta.common.compat_flags = SIFT_F25_SCOPE_SYNOPSIS;
+    meta.common.compat_flags = 1u64 << 61; // SIFT_F25_SCOPE_SYNOPSIS
     meta.derived_link_gen = 7;
     meta.derived_link_blk = 19;
     meta.nderived_links = 3;

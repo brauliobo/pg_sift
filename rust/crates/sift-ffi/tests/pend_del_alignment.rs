@@ -1,5 +1,8 @@
 #![cfg(feature = "host-pg")]
 
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+
 use sift_abi::bytes::{put_u16_at, put_u32_at, put_u64_at};
 use sift_abi::pg::BLCKSZ;
 use sift_pg_f2_storage::storage::abi::base::CPendDelRec;
