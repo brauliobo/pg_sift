@@ -25,6 +25,9 @@ use sift_abi::agg::{SAGG_C_TEXT, SVEC_I64};
 use sift_abi::pg::INT8OID;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_col::f2::gpu_plan::GpuPlanPriv;
+#[cfg(feature = "testing")]
+const SIFT_F2_GATE_DEVICE_READ: c_int = 147;
 unsafe fn gpu_format(q: &mut CSiftGpuQueryFull, is_table: bool) -> Result<bool, SiftError> {
     let mut supported = false;
     crate::guard::call_host(|eb| unsafe {
@@ -66,14 +69,15 @@ unsafe fn covered_rows(gpu: &mut CSiftAggGpu, cx: *mut HostMemCtx) -> Result<(),
     unsafe {
         let (p, retry) = ((*gpu.run).plan.cast::<CSiftGpuPlan>(), (*gpu.run).retry);
         gpu.skip = covered_gens(p, cx, &mut gpu.nskip)?;
-        if retry.is_null() {
-            return Ok(());
-        }
         let ngran = (*p).ngran;
         let mut raw = Vec::with_capacity(ngran as usize);
         for i in 0..ngran {
             let (gen_id, granule) = granule_location(p, i)?;
-            raw.push(CGpuRawGranule { gen_id, granule, mask: *retry.add(i as usize) });
+            raw.push(CGpuRawGranule {
+                gen_id,
+                granule,
+                mask: if retry.is_null() { ptr::null() } else { *retry.add(i as usize) },
+            });
         }
         let filter = pg_alloc_cx(cx, size_of::<CSiftScanRowMask>(), false)?.cast::<CSiftScanRowMask>();
         let handle = sift_rs_gpu_build_cpu_rows(raw.as_ptr(), ngran, gpu.skip, &mut gpu.nskip);
@@ -84,7 +88,11 @@ unsafe fn covered_rows(gpu: &mut CSiftAggGpu, cx: *mut HostMemCtx) -> Result<(),
             return Err(e);
         }
         {
-            *filter = CSiftScanRowMask { rows: sift_rs_gpu_cpu_rows_cb, arg: handle.cast_const() };
+            *filter = CSiftScanRowMask {
+                rows: sift_rs_gpu_cpu_rows_cb,
+                arg: handle.cast_const(),
+                plan: (*(*p).priv_.cast::<GpuPlanPriv>()).view,
+            };
         }
         gpu.cpu_rows = filter.cast();
         Ok(())
@@ -249,6 +257,8 @@ unsafe fn agg_gpu_agg_inner(
         let groups = gpu_agg_run(&g.q, gcx, desc, &mut gr.run)?;
         if !groups.is_null() {
             covered_rows(gr, gcx)?;
+            #[cfg(feature = "testing")]
+            crate::abi::pg_leaves::c_try(|| sift_pg_base::pg::externs::sift_test_phase_wait(SIFT_F2_GATE_DEVICE_READ))?;
         }
         Ok(groups)
     }

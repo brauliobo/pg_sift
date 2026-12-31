@@ -357,6 +357,7 @@ pub struct SiftR3GpuPlanBeginWalkArgs {
     pub plan_cx: *mut HostMemCtx,
     pub vet: bool,
     pub walk_out: *mut *mut c_void,
+    pub view_out: *mut *const sift_abi::handles::SiftPlanSnapshot,
     pub manifest_out: *mut u64,
     pub npartitions_out: *mut c_int,
     pub xmin_out: *mut u64,
@@ -369,6 +370,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
         plan_cx,
         vet,
         walk_out,
+        view_out,
         manifest_out,
         npartitions_out,
         xmin_out,
@@ -431,6 +433,7 @@ pub unsafe fn sift_r3_gpu_plan_begin_walk(
             {
                 (*w).att_bloom = bloom;
                 *walk_out = w.cast();
+                *view_out = view.cast();
                 *manifest_out = ver;
                 *npartitions_out = plan_npartitions(view);
                 *xmin_out = crate::f2::storage::part::vis::sift_vis_snap_xmin(snap);

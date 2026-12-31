@@ -73,10 +73,6 @@ pub unsafe extern "C" fn sift_gpu_f2_dict(p: *const CSiftGpuPlan, i: u32, slot: 
         pv.parts[i as usize].dict[slot as usize]
     }
 }
-pub unsafe extern "C" fn sift_gpu_f2_covers(p: *const CSiftGpuPlan, part_gen: u64) -> bool {
-    let pv = unsafe { plan_private(&*p) };
-    pv.gens.binary_search(&part_gen).is_ok()
-}
 pub unsafe fn sift_r3_gpu_plan_cx_delete(cx: *mut HostMemCtx) {
     unsafe { crate::host::f2_store::pg_mcxt_delete(cx) };
 }
@@ -262,7 +258,6 @@ pub unsafe extern "C" fn sift_gpu_f2_free(p: *mut CSiftGpuPlan) {
         pv.parts.clear();
         pv.part_of.clear();
         pv.local.clear();
-        pv.gens.clear();
         plan.gran = ptr::null_mut();
         plan.chunk = ptr::null_mut();
         plan.est_chunk = ptr::null_mut();

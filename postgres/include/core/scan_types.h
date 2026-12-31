@@ -145,6 +145,7 @@ typedef struct SiftScanRowMask
 {
 	const uint64 *(*rows) (const void *arg, uint64 generation, uint32 granule);
 	const void *arg;
+	const struct SiftPlanSnapshot *plan;	/* the list of parts the generations are of: the scan reads the same one */
 } SiftScanRowMask;
 struct MaintainResult;
 struct SiftCheck;

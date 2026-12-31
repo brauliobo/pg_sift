@@ -26,6 +26,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_exec::abi::win_topn::CSiftScopeWeights;
 use sift_pg_agg_exec::compat::execution_kernels::topn_rows::sift_agg_rows_bound;
+use sift_pg_agg_exec::gpu::scan_api::CSiftScanRowMask;
 use sift_pg_agg_plan::plan::consts::SIFT_AGG_SCORE_ATTNO;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
 use sift_pg_f2_scope::scope::unnest::run::abi::CScanKeyData;
@@ -365,6 +366,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_scan_table_run(
                 skip_gens: skip,
                 nskip_gens: nskip,
                 row_mask: spec.cpu_rows,
+                plan: spec.cpu_rows.cast::<CSiftScanRowMask>().as_ref().map_or(ptr::null(), |left| left.plan.cast()),
                 router: agg_scan.router,
                 grans: &raw mut agg_scan.grans,
                 tid_range,

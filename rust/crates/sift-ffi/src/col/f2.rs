@@ -517,7 +517,7 @@ pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_co
     #[cfg(feature = "host-pg")]
     sift_r3_gpu_part_spans: crate::f2::storage::root::stor::gpu::sift_r3_gpu_part_spans,
     #[cfg(feature = "host-pg")]
-    sift_r3_gpu_plan_begin_walk: |q_raw, mcxt, plan_cx, vet, walk_out, manifest_out, npartitions_out, xmin_out, err| unsafe {
+    sift_r3_gpu_plan_begin_walk: |q_raw, mcxt, plan_cx, vet, walk_out, view_out, manifest_out, parts, xmin_out, err| unsafe {
         crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_begin_walk(
             crate::f2::storage::root::stor::gpu::SiftR3GpuPlanBeginWalkArgs {
                 q_raw,
@@ -525,8 +525,9 @@ pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_co
                 plan_cx,
                 vet,
                 walk_out,
+                view_out,
                 manifest_out,
-                npartitions_out,
+                npartitions_out: parts,
                 xmin_out,
                 err,
             },

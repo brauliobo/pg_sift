@@ -25,6 +25,7 @@ use sift_f2_agg::scan::plan::{SC_CUBES, SC_PAR, SC_PIN, SC_PREAGG, SC_STAT, agg_
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
+use sift_pg_agg_exec::gpu::scan_api::CSiftScanRowMask;
 use sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights;
 use sift_pg_agg_plan::plan::group::driver::sift_agg_spec_count_only;
 use sift_pg_base::pg::error::pg_try;
@@ -96,11 +97,12 @@ unsafe fn scan_pass(
         let spec = &*sr.spec;
         if !plan.is_null() {
             sift_f2_scan_set_plan(scan.cast(), plan.cast());
+        } else if let Some(left) = spec.cpu_rows.cast::<CSiftScanRowMask>().as_ref() {
+            sift_f2_scan_set_plan(scan.cast(), left.plan.cast());
         } else if spec.derived_preagg != 0
             && bridge.is_null()
             && (sr.star.is_null() || agg_preagg_star_ok_flag(sr.spec)?)
             && sr.scope_member.is_null()
-            && spec.cpu_rows.is_null()
             && !spec.tid_range
         {
             let mut cover = sr.preagg;

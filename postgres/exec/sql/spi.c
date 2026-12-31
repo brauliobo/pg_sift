@@ -39,8 +39,6 @@
 #include "agg/star/ffi.h"
 #include "agg/two/ffi.h"
 #include "agg/vk/vk.h"
-#ifdef SIFT_VULKAN
-#endif
 #include "col/ffi.h"
 #include "core/ffi.h"
 #include "col/hll.h"

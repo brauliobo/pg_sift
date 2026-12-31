@@ -15,5 +15,4 @@ pub struct CSiftGpuOps {
     pub part: unsafe extern "C" fn(*const CSiftGpuPlan, u32, *mut u32, *mut u32),
     pub dict: unsafe extern "C" fn(*const CSiftGpuPlan, u32, c_int) -> CSiftGpuDictView,
     pub locate: unsafe extern "C" fn(*const CSiftGpuPlan, u32, *mut u32, *mut u64, *mut u32),
-    pub covers: unsafe extern "C" fn(*const CSiftGpuPlan, u64) -> bool,
 }

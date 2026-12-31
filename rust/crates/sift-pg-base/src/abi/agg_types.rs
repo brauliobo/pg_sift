@@ -42,6 +42,7 @@ pub const SIFT_GPU_ZONE_TESTS: usize = 8;
 pub struct CSiftScanRowMask {
     pub rows: unsafe extern "C" fn(*const c_void, u64, u32) -> *const u64,
     pub arg: *const c_void,
+    pub plan: *const sift_abi::handles::SiftPlanSnapshot,
 }
 
 /// C-ABI mirror of `SiftStoreSchema` (`src/core/store/ops.h`, 64 bytes).

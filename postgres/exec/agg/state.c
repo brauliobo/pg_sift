@@ -70,8 +70,6 @@
 
 /* host_pg/agg_exec_pg_core.c - PG C-API leaf primitives & CustomScan trampolines. */
 /* check-memory: allow-allocs statement-scoped leaf primitives only */
-#ifdef SIFT_VULKAN
-#endif
 #include "col/hll.h"
 #include "core/runtime.h"
 #include "core/pg.h"

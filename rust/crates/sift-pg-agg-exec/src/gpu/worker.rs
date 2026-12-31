@@ -7,6 +7,7 @@ use crate::gpu::wire::{
     CSiftGpuShm, CSiftGpuSlot, CSiftGpuWireChunk, CSiftGpuWireGran, CSiftGpuWireJob, CSiftVkCaps, CSiftVkChunk,
     CSiftVkGranule, CSiftVkJob, CSiftVkResult, sift_gpu_wire_pack_slice,
 };
+use crate::gpu::worker_api::{stage_ptr, write_cstr};
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
@@ -25,23 +26,6 @@ const SIFT_GPU_W_STOPPED: u32 = 0;
 const SIFT_GPU_W_STARTING: u32 = 1;
 const SIFT_GPU_W_STOPPING: u32 = 4;
 use crate::consts::{SIFT_VK_FAIL, SIFT_VK_LOST, SIFT_VK_NEED_BYTES, SIFT_VK_PROG_ERROR};
-#[inline]
-unsafe fn write_cstr_buf(dst: *mut c_char, cap: usize, msg: &[u8]) {
-    if dst.is_null() || cap == 0 {
-        return;
-    }
-    let n = msg.len().min(cap - 1);
-    unsafe {
-        sift_pg_base::guard::copy_opt(msg.as_ptr().cast::<c_char>(), dst, n);
-        *dst.add(n) = 0;
-    }
-}
-#[inline]
-unsafe fn stage_ptr_for(shm: *mut CSiftGpuShm, slot_idx: c_int) -> *mut c_char {
-    let hdr_aligned = (size_of::<CSiftGpuShm>() + 63) & !63;
-    let off = hdr_aligned + (slot_idx as usize) * SIFT_GPU_STAGE_BYTES;
-    unsafe { shm.cast::<c_char>().add(off) }
-}
 pub unsafe fn sift_rs_gpu_shm_init(shm: *mut CSiftGpuShm) {
     if shm.is_null() {
         return;
@@ -208,7 +192,7 @@ pub unsafe fn sift_rs_gpu_worker_exit_cleanup(
                     continue;
                 }
                 (*s).status = SIFT_VK_LOST;
-                write_cstr_buf((*s).error.as_mut_ptr(), (*s).error.len(), b"the GPU worker ended");
+                write_cstr((*s).error.as_mut_ptr(), (*s).error.len(), b"the GPU worker ended");
                 let _ = sift_gpu_slot_move(s, g, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING);
                 let _ = sift_gpu_slot_move(s, g, SIFT_GPU_S_PAGE, SIFT_GPU_S_RUNNING);
                 sift_gpu_slot_finish(s, g, SIFT_GPU_S_RUNNING);
@@ -323,7 +307,7 @@ pub unsafe fn sift_rs_gpu_worker_write_result(
             }
         } else if status != SIFT_VK_PROG_ERROR && status != SIFT_VK_NEED_BYTES && !vk_err.is_null() {
             let bytes = CStr::from_ptr(vk_err).to_bytes();
-            write_cstr_buf((*s).error.as_mut_ptr(), (*s).error.len(), bytes);
+            write_cstr((*s).error.as_mut_ptr(), (*s).error.len(), bytes);
         }
     }
     Ok(())
@@ -389,7 +373,7 @@ pub unsafe fn sift_rs_gpu_fill_request(
         (*s).cache_mb = cache_mb;
         (*s).software = software;
         let bytes = if device.is_null() { &[][..] } else { CStr::from_ptr(device).to_bytes() };
-        write_cstr_buf((*s).device.as_mut_ptr(), (*s).device.len(), bytes);
+        write_cstr((*s).device.as_mut_ptr(), (*s).device.len(), bytes);
     }
 }
 pub unsafe fn sift_rs_gpu_submit(
@@ -413,7 +397,7 @@ pub unsafe fn sift_rs_gpu_submit(
             *ok_out = true;
             return Ok(());
         }
-        write_cstr_buf(err_buf, err_cap, b"the GPU worker is gone");
+        write_cstr(err_buf, err_cap, b"the GPU worker is gone");
         sift_gpu_slot_abandon(shm, s, gen_id);
         *ok_out = false;
     }
@@ -433,7 +417,7 @@ pub unsafe fn sift_rs_gpu_submit_paged(
     }
     unsafe {
         let s = ptr::addr_of_mut!((*shm).slot[slot_idx as usize]);
-        let stage = stage_ptr_for(shm, slot_idx);
+        let stage = stage_ptr(shm, slot_idx);
         let (total, stage_cap) = ((*s).job.wire_bytes, SIFT_GPU_STAGE_BYTES as u64);
         let mut off = stage_page_len(0, total, 0, stage_cap);
         sift_gpu_wire_pack_slice(stage.cast::<u8>(), 0, off, ptr::addr_of!((*s).job), job);
@@ -443,7 +427,7 @@ pub unsafe fn sift_rs_gpu_submit_paged(
             let mut st_out = 0u32;
             sift_rs_gpu_slot_wait(shm, s, gen_id, &mut st_out)?;
             if st_out == SIFT_GPU_S_FREE {
-                write_cstr_buf(err_buf, err_cap, b"the GPU worker is gone");
+                write_cstr(err_buf, err_cap, b"the GPU worker is gone");
                 *ok_out = false;
                 return Ok(());
             }
@@ -452,7 +436,7 @@ pub unsafe fn sift_rs_gpu_submit_paged(
                 return Ok(());
             }
             if off >= total {
-                write_cstr_buf(err_buf, err_cap, b"the GPU worker asked for a page past the end of the job");
+                write_cstr(err_buf, err_cap, b"the GPU worker asked for a page past the end of the job");
                 *ok_out = false;
                 return Ok(());
             }
@@ -460,7 +444,7 @@ pub unsafe fn sift_rs_gpu_submit_paged(
             sift_gpu_wire_pack_slice(stage.cast::<u8>(), off, off + n, ptr::addr_of!((*s).job), job);
             off += n;
             if !sift_gpu_slot_move(s, gen_id, SIFT_GPU_S_REQ_PAGE, SIFT_GPU_S_RUNNING) {
-                write_cstr_buf(err_buf, err_cap, b"the GPU worker dropped the job while it was paged");
+                write_cstr(err_buf, err_cap, b"the GPU worker dropped the job while it was paged");
                 *ok_out = false;
                 return Ok(());
             }
@@ -487,6 +471,6 @@ pub unsafe fn sift_rs_gpu_slot_fail_wire_limit(s: *mut CSiftGpuSlot) {
     }
     unsafe {
         (*s).status = SIFT_VK_FAIL;
-        write_cstr_buf((*s).error.as_mut_ptr(), (*s).error.len(), b"the job exceeds the wire transfer limit");
+        write_cstr((*s).error.as_mut_ptr(), (*s).error.len(), b"the job exceeds the wire transfer limit");
     }
 }

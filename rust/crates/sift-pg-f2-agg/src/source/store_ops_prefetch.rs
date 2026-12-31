@@ -15,8 +15,8 @@ use sift_f2_agg::scan::PrefetchSpans;
 use sift_host::SiftError;
 pub use sift_pg_agg_exec::shared::f2::prefetch::CSiftGpuOps;
 use sift_pg_col::f2::gpu_plan_ops::{
-    sift_gpu_f2_covers, sift_gpu_f2_dict, sift_gpu_f2_free, sift_gpu_f2_keys, sift_gpu_f2_locate, sift_gpu_f2_part,
-    sift_gpu_f2_tab_key, sift_gpu_f2_unload,
+    sift_gpu_f2_dict, sift_gpu_f2_free, sift_gpu_f2_keys, sift_gpu_f2_locate, sift_gpu_f2_part, sift_gpu_f2_tab_key,
+    sift_gpu_f2_unload,
 };
 use sift_pg_f2_scope::shared::CSiftStoreQuals;
 use sift_pg_f2_storage::storage::store::types_scan::{CSiftPartRead, CSiftStorePart};
@@ -146,7 +146,6 @@ pub static sift_f2_gpu_ops: CSiftGpuOps = CSiftGpuOps {
     part: sift_gpu_f2_part,
     dict: sift_gpu_f2_dict,
     locate: sift_gpu_f2_locate,
-    covers: sift_gpu_f2_covers,
 };
 #[unsafe(no_mangle)]
 pub static sift_f2_zone_ops: F2ZoneOps = F2ZoneOps {

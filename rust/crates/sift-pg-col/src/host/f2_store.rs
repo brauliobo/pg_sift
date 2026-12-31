@@ -164,6 +164,7 @@ host_group! { f2_store: F2StoreHost {
         plan_cx: *mut HostMemCtx,
         vet: bool,
         walk_out: *mut *mut c_void,
+        view_out: *mut *const sift_abi::handles::SiftPlanSnapshot,
         manifest_out: *mut u64,
         npartitions_out: *mut i32,
         xmin_out: *mut u64);

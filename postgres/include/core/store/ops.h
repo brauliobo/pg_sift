@@ -320,7 +320,6 @@ typedef struct SiftGpuOps
 	void		(*part) (const struct SiftGpuPlan *p, uint32 i, uint32 *g0, uint32 *g1);
 	SiftGpuDictView (*dict) (const struct SiftGpuPlan *p, uint32 i, int slot);
 	void		(*locate) (const struct SiftGpuPlan *p, uint32 i, uint32 *part_id, uint64 *part_gen, uint32 *granule);
-	bool		(*covers) (const struct SiftGpuPlan *p, uint64 part_gen);
 } SiftGpuOps;
 typedef struct SiftZoneOps
 {

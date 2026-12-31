@@ -176,7 +176,7 @@ pub struct GpuPlanPriv {
     pub parts: Vec<PlanPart>,
     pub part_of: Vec<u32>,
     pub local: Vec<u32>,
-    pub gens: Vec<u64>,
+    pub view: *const sift_abi::handles::SiftPlanSnapshot,
     pub manifest: u64,
     pub col_mask: [u64; 4],
     pub sig: u64,
@@ -388,7 +388,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
             parts: Vec::new(),
             part_of: Vec::new(),
             local: Vec::new(),
-            gens: Vec::new(),
+            view: ptr::null(),
             manifest: 0,
             col_mask: [0; 4],
             sig: 0,
@@ -446,6 +446,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
                     plan_cx,
                     vet,
                     &mut walk,
+                    &mut pv.view,
                     &mut manifest_ver,
                     &mut npartitions,
                     &mut xmin,
@@ -569,11 +570,8 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         p.est_chunk = alloc_in(plan_cx, alloc_ng * core::mem::size_of::<u32>(), true)?.cast();
         pv.part_of = vec![0u32; alloc_ng];
         pv.local = vec![0u32; alloc_ng];
-        pv.gens = Vec::with_capacity(pv.parts.len());
         let mut seen = [false; SIFT_VK_MAXCOLS];
         for pi in 0..pv.parts.len() {
-            let part_gen = pv.parts[pi].part_gen;
-            pv.gens.push(part_gen);
             pv.parts[pi].g0 = p.ngran;
             let ng = pv.parts[pi].ng;
             if !kp_possible {
@@ -650,7 +648,6 @@ pub unsafe fn sift_rs_gpu_f2_plan(
             }
             pv.parts[pi].nsel = p.ngran - pv.parts[pi].g0;
         }
-        pv.gens.sort_unstable();
         for c in 0..ncols {
             if !dict_leaf_ok(qv.kinds[c], qv.hints[c]) {
                 continue;
