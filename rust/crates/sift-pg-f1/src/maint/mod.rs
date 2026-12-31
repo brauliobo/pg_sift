@@ -64,9 +64,9 @@ pub(crate) fn sift_rs_maint_part_kb_for(
     }
     kb
 }
-pub(crate) unsafe fn sift_rs_maint_is_partition(e: *const SiftSegEntry) -> bool {
+pub(crate) fn sift_rs_maint_is_partition(e: &SiftSegEntry) -> bool {
     let kb = MAINT_PART_KB.load(Ordering::Relaxed);
-    kb > 0 && unsafe { (*e).bytes } >= (kb as u64) * 512
+    kb > 0 && e.bytes >= (kb as u64) * 512
 }
 pub fn sift_rs_maint_overlay_rows(seg: &[SiftSegEntry], _n: c_int, skip: &[SiftSegEntry], _nskip: c_int) -> u64 {
     let segs = seg;

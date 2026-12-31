@@ -95,9 +95,7 @@ pub(crate) unsafe fn sift_rs_maint_out_full(
 }
 #[inline]
 fn is_ov(e: &SiftSegEntry) -> bool {
-    e.kind == SIFT_SEG_IMMUTABLE
-        && (e.flags & (SIFT_SEG_SCOPE | SIFT_SEG_UNIT)) == 0
-        && !unsafe { sift_rs_maint_is_partition(e) }
+    e.kind == SIFT_SEG_IMMUTABLE && (e.flags & (SIFT_SEG_SCOPE | SIFT_SEG_UNIT)) == 0 && !sift_rs_maint_is_partition(e)
 }
 pub(crate) unsafe fn sift_rs_maint_pick_ov_runs(
     ents: *const SiftSegEntry,

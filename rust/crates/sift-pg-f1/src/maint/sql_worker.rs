@@ -68,7 +68,7 @@ fn maintenance_blockers(status: &worker::IndexStatus<'_>) -> Result<usize, SiftE
     Ok(array as usize)
 }
 pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<usize, SiftError> {
-    let call = unsafe { IndexCall::new(fcinfo) };
+    let call = IndexCall::new(unsafe { &*fcinfo });
     let relid = call.index_id();
     match which {
         0 => {

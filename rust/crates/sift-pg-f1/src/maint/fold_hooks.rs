@@ -71,8 +71,11 @@ pub(crate) use crate::common::xid_precedes;
 /// # Safety
 /// `arg` is the argument that a pass of `Fold` gives to its callbacks.
 pub(crate) unsafe fn fold_dead_cb_rs(tid: &CItemPointerData, arg: *mut c_void) -> bool {
-    let dead = unsafe { &*arg.cast::<DeadKeys>() };
-    unsafe { opt_slice(dead.keys, dead.n) }.binary_search(&crate::common::tid_to_key(tid)).is_ok()
+    let dead = unsafe {
+        let dead = &*arg.cast::<DeadKeys>();
+        opt_slice(dead.keys, dead.n)
+    };
+    dead.binary_search(&crate::common::tid_to_key(tid)).is_ok()
 }
 fn oldest_visible_xid() -> Result<u32, SiftError> {
     Ok(pg::run(|eb| unsafe { pg::raw::get_oldest_non_removable_transaction_id(eb) })? as u32)
@@ -150,13 +153,15 @@ impl Fold {
     /// Ends the reading of marks. `newest` is the newest transaction whose rows go, 0 for none.
     pub(super) fn end_walk(&mut self, newest: u32) -> Result<(), SiftError> {
         self.walk = None;
-        if self.buf != 0 {
-            let _ = pg::run(|eb| unsafe { pg::raw::maint_release_buffer(self.buf, eb) });
-            self.buf = 0;
-        }
-        unsafe { sift_cpg_table_close(self.heap, ACCESS_SHARE_LOCK) };
-        if newest != 0 {
-            pg::run(|eb| unsafe { pg::raw::wal_snapshot_conflict(self.index.cast(), u64::from(newest), eb) })?;
+        unsafe {
+            if self.buf != 0 {
+                let _ = pg::run(|eb| pg::raw::maint_release_buffer(self.buf, eb));
+                self.buf = 0;
+            }
+            sift_cpg_table_close(self.heap, ACCESS_SHARE_LOCK);
+            if newest != 0 {
+                pg::run(|eb| pg::raw::wal_snapshot_conflict(self.index.cast(), u64::from(newest), eb))?;
+            }
         }
         Ok(())
     }
@@ -347,9 +352,9 @@ pub unsafe extern "C" fn sift_col_dv_settle_end(st: *mut DvSettleC) {
     }
 }
 pub unsafe extern "C" fn sift_col_dv_settled(st: *mut DvSettleC, slots: *const SiftTombC, n: u32) -> bool {
-    let settle = unsafe { &mut *st };
+    let (settle, slots) = unsafe { (&mut *st, opt_slice(slots.cast(), n as usize)) };
     let index = settle.index;
-    settle.decode(unsafe { opt_slice(slots.cast(), n as usize) });
+    settle.decode(slots);
     let (segments, rec) = settle.parts();
     aborted(rec.xid)
         || !unsafe {
@@ -365,9 +370,9 @@ pub unsafe extern "C" fn sift_col_dv_record_keys(
     n: u32,
     keys: *mut *mut u64,
 ) -> u32 {
-    let settle = unsafe { &mut *st };
+    let (settle, slots) = unsafe { (&mut *st, opt_slice(slots.cast(), n as usize)) };
     let index = settle.index;
-    settle.decode(unsafe { opt_slice(slots.cast(), n as usize) });
+    settle.decode(slots);
     let (segments, rec) = settle.parts();
     let count = rec.desc.count as usize;
     unsafe {

@@ -105,9 +105,7 @@ fn buf_share_due(index: *mut HostRel, segs: *const SiftSegEntry, nsegs: c_int, r
     Ok(buf > 0 && (buf as f64) * 100.0 > pct * ((rows + buf) as f64))
 }
 fn is_ov_entry(e: &SiftSegEntry) -> bool {
-    e.kind == SIFT_SEG_IMMUTABLE
-        && (e.flags & (SIFT_SEG_SCOPE | SIFT_SEG_UNIT)) == 0
-        && !unsafe { sift_rs_maint_is_partition(e) }
+    e.kind == SIFT_SEG_IMMUTABLE && (e.flags & (SIFT_SEG_SCOPE | SIFT_SEG_UNIT)) == 0 && !sift_rs_maint_is_partition(e)
 }
 fn clean_apart(
     index: *mut HostRel,

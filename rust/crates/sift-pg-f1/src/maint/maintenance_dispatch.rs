@@ -118,11 +118,14 @@ pub(crate) unsafe fn adopt_commit(
         host_result!(ma.apply(index))
     }
 }
+fn xid_state(xid: u32) -> c_int {
+    unsafe { sift_cpg_xid_state(xid) }
+}
 pub(super) fn committed(xid: u32) -> bool {
-    unsafe { sift_cpg_xid_state(xid) == SIFT_XID_COMMITTED as i32 }
+    xid_state(xid) == SIFT_XID_COMMITTED as i32
 }
 pub(super) fn aborted(xid: u32) -> bool {
-    xid >= 3 && unsafe { sift_cpg_xid_state(xid) } == SIFT_XID_ABORTED as i32
+    xid >= 3 && xid_state(xid) == SIFT_XID_ABORTED as i32
 }
 impl DvWalkState {
     unsafe fn open(index: *mut HostRel, log: *mut HostF1Log, hz: u32) -> Result<Self, SiftError> {

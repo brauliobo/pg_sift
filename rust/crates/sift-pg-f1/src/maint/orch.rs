@@ -242,10 +242,12 @@ pub(super) unsafe fn clean_apart(
     let spans: Result<Vec<SbSpansC>, SiftError> = sel
         .iter()
         .map(|e| {
-            let seg = unsafe { cseg_open_impl(index, e, scx) }?;
-            open.push(seg);
             let mut spans = SbSpansC { n: 0, _pad0: 0, r: ptr::null(), by_tid: false, _pad1: [0; 7] };
-            unsafe { sift_cpg_mrg_spans_cb(seg, &mut spans) };
+            unsafe {
+                let seg = cseg_open_impl(index, e, scx)?;
+                open.push(seg);
+                sift_cpg_mrg_spans_cb(seg, &mut spans);
+            }
             Ok(spans)
         })
         .collect();
@@ -269,7 +271,7 @@ pub(super) unsafe fn adoptable_partitions(
         if e.kind != SIFT_SEG_IMMUTABLE
             || e.flags & SIFT_SEG_SCOPE != 0
             || e.flags & SIFT_SEG_BYKEY == 0
-            || !unsafe { sift_rs_maint_is_partition(e) }
+            || !sift_rs_maint_is_partition(e)
         {
             continue;
         }
@@ -344,7 +346,7 @@ pub(crate) unsafe fn sift_rs_maint_view_match_parts(
 }
 /// Moves the entries that are not partitions to the front and returns their number.
 pub(super) fn keep_overlays(segs: &mut [SiftSegEntry]) -> usize {
-    retain_prefix(segs, |e| e.kind != SIFT_SEG_IMMUTABLE || !unsafe { sift_rs_maint_is_partition(e) })
+    retain_prefix(segs, |e| e.kind != SIFT_SEG_IMMUTABLE || !sift_rs_maint_is_partition(e))
 }
 pub(crate) unsafe fn sift_rs_maint_merge_filter_snap(
     segs: *mut SiftSegEntry,
@@ -416,9 +418,15 @@ pub(super) struct RewriteTally {
 pub(super) unsafe fn rewrite_tally(view: &RewriteViewC, by_partition: bool) -> Result<RewriteTally, SiftError> {
     let mut tally = RewriteTally::default();
     let n = view.n.max(0) as usize;
-    let (entries, segs) = unsafe { (opt_slice(view.imm, n), opt_slice(view.seg, n)) };
-    let (stale, over, key_over) =
-        unsafe { (opt_slice(view.stale, n), opt_slice(view.over, n), opt_slice(view.kover, n)) };
+    let (entries, segs, stale, over, key_over) = unsafe {
+        (
+            opt_slice(view.imm, n),
+            opt_slice(view.seg, n),
+            opt_slice(view.stale, n),
+            opt_slice(view.over, n),
+            opt_slice(view.kover, n),
+        )
+    };
     for (i, (e, &seg)) in entries.iter().zip(segs).enumerate() {
         tally.rows += e.ndocs;
         if e.flags & SIFT_SEG_UNIT == 0 {
@@ -430,8 +438,7 @@ pub(super) unsafe fn rewrite_tally(view: &RewriteViewC, by_partition: bool) -> R
                 unsafe { sift_rs_cseg_net_uncovered(seg, &mut uncovered) }?;
                 tally.dirty += u64::from(uncovered);
             }
-            let in_place =
-                if by_partition { unsafe { sift_rs_maint_is_partition(e) } } else { !over[i] && !key_over[i] };
+            let in_place = if by_partition { sift_rs_maint_is_partition(e) } else { !over[i] && !key_over[i] };
             if !in_place {
                 tally.over_listed += units;
             }

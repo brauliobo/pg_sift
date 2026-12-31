@@ -62,7 +62,7 @@ pub(crate) unsafe fn sift_rs_col_view_key_overlap(
         }
         let (keys, over, key_over) =
             (key_ranges(lo, hi, n), crate::guard::opt_slice_mut(over, n), crate::guard::opt_slice_mut(key_over, n));
-        let partition: Vec<bool> = (0..n).map(|i| sift_rs_maint_is_partition(imm.add(i))).collect();
+        let partition: Vec<bool> = (0..n).map(|i| sift_rs_maint_is_partition(&*imm.add(i))).collect();
         mark_key_overlap(&keys, &partition, after_build, over, key_over) as i32
     }
 }
