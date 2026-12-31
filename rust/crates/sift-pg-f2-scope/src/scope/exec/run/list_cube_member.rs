@@ -1,4 +1,5 @@
 use super::abi::SpecView;
+use super::list_cube_dim::{EmptyLcCtx, emit_empty_lc_if_needed};
 use super::summary_read::{SCOPE_COL_LC_STR, build_lc_filters, lc_check_month_buckets};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, int_key_of, scope_key_datum};
@@ -8,7 +9,6 @@ use crate::scope::exec::run::pg::{
     pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, slot_col, state_tail, type_ops,
 };
 use crate::scope::leaf::call_host_init;
-use crate::shared::SCOPE_LAYOUT_LC_STR;
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
@@ -565,7 +565,7 @@ pub fn list_cube_member_run(
                 out_res
             };
 
-            let mut any_emitted = false;
+            let mut seen_buckets: Vec<i32> = Vec::new();
             if !w.empty {
                 for dg in &member_groups {
                     if dg.members.is_empty() {
@@ -605,23 +605,20 @@ pub fn list_cube_member_run(
                     for (i, gk) in tab.keys.iter().enumerate() {
                         let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);
                         emit_row(gk, &tab.aggs[i * stride..(i + 1) * stride], dm, false, &dg.vals, &dg.nulls)?;
-                        any_emitted = true;
+                        seen_buckets.push(gk.bucket);
                     }
                 }
             }
-            if !any_emitted
-                && !sp.by_key
-                && !sp.by_month
-                && (sp.lc_ngroup_strs == 0 || arm_plans.iter().any(|a| a.amask == 0))
-                && !sp.grouped_const
-            {
-                let gk = LcGroupKeyC { scope_key: 0, bucket: 0, str_id: [-1; SCOPE_LAYOUT_LC_STR] };
-                let zeros = vec![LcAggAccC::default(); stride];
-                let evals = vec![0usize; ndim_cols];
-                let enulls = vec![true; ndim_cols];
-                emit_row(&gk, &zeros, 0, true, &evals, &enulls)?;
-            }
-            Ok(true)
+            let evals = vec![0usize; ndim_cols];
+            let enulls = vec![true; ndim_cols];
+            let ok = emit_empty_lc_if_needed(
+                &EmptyLcCtx { sp, w, has_overall: arm_plans.iter().any(|a| a.amask == 0), stride },
+                &seen_buckets,
+                |b| bucket_ok(sp, st.time_grain, b),
+                |gk, zeros| emit_row(gk, zeros, 0, true, &evals, &enulls),
+            )?;
+            st.inexact |= !ok;
+            Ok(ok)
         })();
         drop(_mcxt);
         pg_mcxt_delete(work_cx);

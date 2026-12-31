@@ -1,8 +1,8 @@
 use super::abi::{SIFT_SMETA_DUAL_EXCL, ScopeViewBorrowed, SpecView, to_f2b_span};
 use super::dim_fetch::read_cube;
 use super::list_cube_dim::{
-    LcRunSetup, build_lc_arm_plans, emit_empty_lc_if_needed, fold_elem_arms, fold_pf_arms, list_cube_dim_run,
-    next_lc_scope_key, prepare_lc_run,
+    EmptyLcCtx, LcRunSetup, build_lc_arm_plans, emit_empty_lc_if_needed, fold_elem_arms, fold_pf_arms,
+    list_cube_dim_run, next_lc_scope_key, prepare_lc_run,
 };
 use super::time_member::read_member;
 use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
@@ -310,17 +310,20 @@ pub unsafe fn list_cube_run(
                 }
             }
             let stride = naggs.max(1);
-            if !tab.keys.is_empty() {
-                for (i, gk) in tab.keys.iter().enumerate() {
-                    let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);
-                    lc_emit_group(st_ptr, gk, &tab.aggs[i * stride..(i + 1) * stride], dm, false, &dict, None)?;
-                }
-            } else {
-                emit_empty_lc_if_needed(sp, &arms, stride, |gk, zeros| {
-                    lc_emit_group(st_ptr, gk, zeros, 0, true, &dict, None)
-                })?;
+            let mut seen_buckets = Vec::with_capacity(tab.keys.len());
+            for (i, gk) in tab.keys.iter().enumerate() {
+                let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);
+                lc_emit_group(st_ptr, gk, &tab.aggs[i * stride..(i + 1) * stride], dm, false, &dict, None)?;
+                seen_buckets.push(gk.bucket);
             }
-            Ok(true)
+            let ok = emit_empty_lc_if_needed(
+                &EmptyLcCtx { sp, w, has_overall: arms.iter().any(|&(_, m, _)| m == 0), stride },
+                &seen_buckets,
+                |b| bucket_ok(sp, st.time_grain, b),
+                |gk, zeros| lc_emit_group(st_ptr, gk, zeros, 0, true, &dict, None),
+            )?;
+            st.inexact |= !ok;
+            Ok(ok)
         })();
         drop(_mcxt);
         pg_mcxt_delete(work_cx);

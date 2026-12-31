@@ -49,22 +49,44 @@ pub(super) fn next_lc_scope_key<S: SlcRangeSource>(
     if bound { Some(keys[ki]) } else { reader.key_entry(ki as u32).ok().map(|ke| ke.scope_key) }
 }
 
+pub(super) struct EmptyLcCtx<'a> {
+    pub(super) sp: &'a CScopeSpec,
+    pub(super) w: &'a ScopeMonthWindowC,
+    pub(super) has_overall: bool,
+    pub(super) stride: usize,
+}
+
 pub(super) fn emit_empty_lc_if_needed(
-    sp: &CScopeSpec,
-    arms: &[(u8, u8, u8)],
-    stride: usize,
+    ctx: &EmptyLcCtx<'_>,
+    seen_buckets: &[i32],
+    mut check_bucket: impl FnMut(i32) -> Result<bool, SiftError>,
     mut emit: impl FnMut(&LcGroupKeyC, &[LcAggAccC]) -> Result<(), SiftError>,
-) -> Result<(), SiftError> {
-    if !sp.by_key
-        && !sp.by_month
-        && (sp.lc_ngroup_strs == 0 || arms.iter().any(|&(_, m, _)| m == 0))
-        && !sp.grouped_const
-    {
-        let gk = LcGroupKeyC { scope_key: 0, bucket: 0, str_id: [-1; SCOPE_LAYOUT_LC_STR] };
-        let zeros = vec![LcAggAccC::default(); stride];
-        emit(&gk, &zeros)?;
+) -> Result<bool, SiftError> {
+    if ctx.sp.by_key || ctx.sp.grouped_const || (ctx.sp.lc_ngroup_strs > 0 && !ctx.has_overall) {
+        return Ok(true);
     }
-    Ok(())
+    if !ctx.sp.by_month {
+        if seen_buckets.is_empty() {
+            let gk = LcGroupKeyC { scope_key: 0, bucket: 0, str_id: [-1; SCOPE_LAYOUT_LC_STR] };
+            let zeros = vec![LcAggAccC::default(); ctx.stride];
+            emit(&gk, &zeros)?;
+        }
+        return Ok(true);
+    }
+    if ctx.w.ranged && !ctx.w.empty {
+        let zeros = vec![LcAggAccC::default(); ctx.stride];
+        for m in ctx.w.first..=ctx.w.last {
+            if seen_buckets.contains(&m) {
+                continue;
+            }
+            if !check_bucket(m)? {
+                return Ok(false);
+            }
+            let gk = LcGroupKeyC { scope_key: 0, bucket: m, str_id: [-1; SCOPE_LAYOUT_LC_STR] };
+            emit(&gk, &zeros)?;
+        }
+    }
+    Ok(true)
 }
 
 #[inline]
@@ -697,12 +719,11 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
                     return Ok(false);
                 }
             }
-            let mut emitted_any = false;
+            let mut seen_buckets: Vec<i32> = Vec::new();
             for (eval_id, tab) in tables.iter().enumerate() {
                 if tab.keys.is_empty() {
                     continue;
                 }
-                emitted_any = true;
                 let dim_out = mapper.emit_datum(eval_id, &mut to_text)?;
                 for (i, gk) in tab.keys.iter().enumerate() {
                     let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);
@@ -715,14 +736,17 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
                         &dict,
                         Some(dim_out),
                     )?;
+                    seen_buckets.push(gk.bucket);
                 }
             }
-            if !emitted_any {
-                emit_empty_lc_if_needed(sp, &arms, stride, |gk, zeros| {
-                    lc_emit_group(st_ptr, gk, zeros, 0, true, &dict, Some((0, true)))
-                })?;
-            }
-            Ok(true)
+            let ok = emit_empty_lc_if_needed(
+                &EmptyLcCtx { sp, w, has_overall: arms.iter().any(|&(_, m, _)| m == 0), stride },
+                &seen_buckets,
+                |b| bucket_ok(sp, st.time_grain, b),
+                |gk, zeros| lc_emit_group(st_ptr, gk, zeros, 0, true, &dict, Some((0, true))),
+            )?;
+            st.inexact |= !ok;
+            Ok(ok)
         })();
         drop(_mcxt);
         pg_mcxt_delete(work_cx);

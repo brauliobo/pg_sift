@@ -343,6 +343,7 @@ TESTING_REGRESS += col/f2/scope_journal_netzero_trim
 TESTING_REGRESS += col/f2/scope_key_rows_relink
 TESTING_REGRESS += col/f2/scope_l1_compaction_refresh
 TESTING_REGRESS += col/f2/scope_layerb_query_matrix
+TESTING_REGRESS += col/f2/scope_list_cube_by_month_all_dates
 TESTING_REGRESS += col/f2/scope_list_cube_cost_vs_preagg
 TESTING_REGRESS += col/f2/scope_list_cube_dayblock_twolevel
 TESTING_REGRESS += col/f2/scope_list_cube_fact_dims
