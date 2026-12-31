@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_cc_open_rows_a(
         chunk.lazy_blob = blob;
         chunk.lazy_len = len;
         chunk.lazy_nrows = nrows;
-        let is_valid = in_worker(err, || RsCcHandle::open(blob, len, verify, Some(nrows)).map(drop));
+        let is_valid = in_worker(&mut *err, || RsCcHandle::open(blob, len, verify, Some(nrows)).map(drop));
         if is_valid {
             *cc = c.cast();
         }
@@ -52,7 +52,7 @@ pub unsafe extern "C" fn sift_cc_decode_a(
     dst: *mut i64,
 ) -> bool {
     unsafe {
-        in_worker_arena(a, err, || {
+        in_worker_arena(&mut *a, &mut *err, || {
             let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
             let h = &*opened;
             sift_rs_cc_decode(ptr::from_ref(h).cast(), dst)
@@ -67,7 +67,7 @@ pub unsafe extern "C" fn sift_cc_decode_head_a(
     dst: *mut i64,
 ) -> bool {
     unsafe {
-        in_worker_arena(a, err, || {
+        in_worker_arena(&mut *a, &mut *err, || {
             let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
             let h = &*opened;
             h.decode_head(w, dst)
@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_cc_decode_u32_a(
     dst: *mut u32,
 ) -> bool {
     unsafe {
-        in_worker_arena(a, err, || {
+        in_worker_arena(&mut *a, &mut *err, || {
             let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
             let h = &*opened;
             h.decode_u32(dst)
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn sift_cc_decode_f8_a(
     dst: *mut f64,
 ) -> bool {
     unsafe {
-        in_worker_arena(a, err, || {
+        in_worker_arena(&mut *a, &mut *err, || {
             let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
             let h = &*opened;
             h.decode_f8(dst)
@@ -111,7 +111,7 @@ pub unsafe extern "C" fn sift_cc_decode_sel_a(
     dst: *mut i64,
 ) -> bool {
     unsafe {
-        in_worker_arena(a, err, || {
+        in_worker_arena(&mut *a, &mut *err, || {
             let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
             let h = &*opened;
             sift_rs_cc_decode_sel(ptr::from_ref(h).cast(), idx, m, dst)
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn sift_cc_get_a(
     key: *mut i64,
 ) -> bool {
     unsafe {
-        in_worker_arena(a, err, || {
+        in_worker_arena(&mut *a, &mut *err, || {
             let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
             let h = &*opened;
             sift_pg_base::guard::write_opt(key, h.chunk.get(row)?);
@@ -142,7 +142,7 @@ pub unsafe extern "C" fn sift_cc_decode_off32_a(
     fits: *mut bool,
 ) -> bool {
     unsafe {
-        in_worker_arena(a, err, || {
+        in_worker_arena(&mut *a, &mut *err, || {
             let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
             let h = &*opened;
             sift_pg_base::guard::write_opt(fits, h.decode_off32(dst)?);
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_cc_filter_a(
     bits: *mut u64,
 ) -> bool {
     unsafe {
-        in_worker_arena(a, err, || {
+        in_worker_arena(&mut *a, &mut *err, || {
             let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
             let h = &*opened;
             sift_rs_cc_filter_live(ptr::from_ref(h).cast(), lo, hi, ptr::null(), bits)
@@ -175,7 +175,7 @@ pub unsafe extern "C" fn sift_cc_filter_member_a(
     bits: *mut u64,
 ) -> bool {
     unsafe {
-        in_worker_arena(a, err, || {
+        in_worker_arena(&mut *a, &mut *err, || {
             let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
             let h = &*opened;
             sift_rs_cc_filter_member_live(ptr::from_ref(h).cast(), member, nmember, ptr::null(), bits)
@@ -191,7 +191,7 @@ pub unsafe extern "C" fn sift_cc_sum_a(
     count: *mut u64,
 ) -> bool {
     unsafe {
-        in_worker_arena(a, err, || {
+        in_worker_arena(&mut *a, &mut *err, || {
             let opened = decoder(c.cast::<CSiftCc>().as_ref())?;
             let h = &*opened;
             let (n, total) = h.sum(bits)?;
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
 ) -> bool {
     unsafe {
         let mut total = 0u32;
-        if !in_worker(err, || sift_rs_cc_strs_bytes(blob, len, n, &mut total)) {
+        if !in_worker(&mut *err, || sift_rs_cc_strs_bytes(blob, len, n, &mut total)) {
             return false;
         }
         let (obytes, bcap) = strs_room(total, n, min_n, min_bytes);
@@ -231,7 +231,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
         }
         let o = op.cast::<u32>();
         let b = bp.cast::<c_char>();
-        if !in_worker(err, || sift_rs_cc_decode_strs_into(blob, len, n, ddict, o, b, bcap)) {
+        if !in_worker(&mut *err, || sift_rs_cc_decode_strs_into(blob, len, n, ddict, o, b, bcap)) {
             return false;
         }
         *off = o;
@@ -247,7 +247,7 @@ pub unsafe extern "C" fn sift_cc_decode_bits_a(
     nbits: u32,
     words: *mut u64,
 ) -> bool {
-    unsafe { in_worker_arena(a, err, || sift_rs_cc_decode_bits(blob, len, nbits, words)) }
+    unsafe { in_worker_arena(&mut *a, &mut *err, || sift_rs_cc_decode_bits(blob, len, nbits, words)) }
 }
 unsafe fn shred_spec_parse_common(text: *const c_char, one_level: bool) -> *mut CSiftShredSpec {
     unsafe {

@@ -4,13 +4,31 @@ pub(super) use crate::crt::host::cache_prog::{
 use core::ffi::c_void;
 #[cfg(feature = "testing")]
 use core::mem;
+use core::ptr::NonNull;
 #[cfg(feature = "testing")]
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::HostMemCtx;
 pub use sift_col_am::dictcache::{AskEnt, DictCacheState, DictKey, RelLoc};
+use sift_pg_base::pg::McxtRef;
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+#[derive(Clone, Copy)]
+pub(super) struct CachedObj(NonNull<c_void>);
+impl CachedObj {
+    #[inline]
+    pub(super) fn from_raw(ptr: *mut c_void) -> Option<Self> {
+        NonNull::new(ptr).map(Self)
+    }
+    #[inline]
+    pub(super) fn as_ptr(self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+    #[inline]
+    fn addr(self) -> usize {
+        self.0.as_ptr() as usize
+    }
+}
 #[cfg(feature = "testing")]
 #[repr(C)]
 #[derive(Debug)]
@@ -132,12 +150,13 @@ pub(super) fn ensure_init() -> *mut HostMemCtx {
     cache().cache_cx = cx as usize;
     cx
 }
-pub(super) fn find_and_pin(key: &DictKey, mcxt: *mut HostMemCtx) -> Option<*mut c_void> {
+pub(super) fn find_and_pin(key: &DictKey, mcxt: Option<McxtRef<'_>>) -> Option<CachedObj> {
     let found = cache().pin_lookup(key, || sift_cache_tick());
     unsafe { sift_flip7_dc_note_hit(found.is_some()) };
     let (id, obj) = found?;
-    unsafe { sift_flip7_dc_pin_register(mcxt, id, on_unpin) };
-    Some(obj as *mut c_void)
+    let mcxt_ptr = mcxt.map_or(core::ptr::null_mut(), |m| m.as_ptr());
+    unsafe { sift_flip7_dc_pin_register(mcxt_ptr, id, on_unpin) };
+    CachedObj::from_raw(obj as *mut c_void)
 }
 /// Drops the entry of `key`. False when it is in use.
 pub(super) fn vacate_key(key: &DictKey) -> bool {
@@ -152,30 +171,31 @@ pub(super) fn vacate_key(key: &DictKey) -> bool {
     delete_context(cx);
     true
 }
-/// Keeps `obj` with its context, pinned in `mcxt` unless that is null. None when the budget has no room for it;
+/// Keeps `obj` with its context, pinned in `mcxt` unless that is none. None when the budget has no room for it;
 /// the context then belongs to `mcxt`, or to the current one.
 pub(super) fn insert_entry(
     key: DictKey,
-    cx: *mut HostMemCtx,
-    obj: *mut c_void,
+    cx: McxtRef<'_>,
+    obj: CachedObj,
     size: usize,
-    mcxt: *mut HostMemCtx,
+    mcxt: Option<McxtRef<'_>>,
 ) -> Option<u64> {
     let cache_cx = ensure_init();
     if cache_cx.is_null() {
         return None;
     }
+    let cx_ptr = cx.as_ptr();
     let tick = sift_cache_tick();
-    let id = cache().insert_pinned(key, cx as usize, obj as usize, size, tick);
+    let id = cache().insert_pinned(key, cx_ptr as usize, obj.addr(), size, tick);
     unsafe {
-        sift_cache_adopt_in(cx, cache_cx);
+        sift_cache_adopt_in(cx_ptr, cache_cx);
         if !sift_cache_commit() {
             cache().unlink_and_drop_id(id);
-            sift_cache_adopt_in(cx, if mcxt.is_null() { sift_flip7_dc_cur_mcxt() } else { mcxt });
+            sift_cache_adopt_in(cx_ptr, mcxt.map_or_else(|| sift_flip7_dc_cur_mcxt(), |m| m.as_ptr()));
             return None;
         }
-        if !mcxt.is_null() {
-            sift_flip7_dc_pin_register(mcxt, id, on_unpin);
+        if let Some(m) = mcxt {
+            sift_flip7_dc_pin_register(m.as_ptr(), id, on_unpin);
             return Some(id);
         }
     }

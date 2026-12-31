@@ -74,21 +74,18 @@ fn errbuf_hint_cstr(eb: &SiftErrBuf) -> &CStr {
     if eb.hint[0] != 0 { CStr::from_bytes_until_nul(&eb.hint).unwrap_or(CC_UPGRADE_HINT) } else { CC_UPGRADE_HINT }
 }
 #[inline]
-pub(crate) unsafe fn fill_worker_err(dst: *mut CShmErr, st: SiftStatus, eb: &SiftErrBuf) {
-    unsafe {
-        sift_pg_base::zero::zero_slice(dst, 1);
-        let out = &mut *dst;
-        let (code, use_hint) = match st {
-            SiftStatus::ErrUnsupported => (SIFT_ERR_UNSUPPORTED, true),
-            SiftStatus::ErrLimit => (SIFT_ERR_LIMIT, true),
-            SiftStatus::ErrInvalidParam => (SIFT_ERR_INVALID_PARAM, false),
-            SiftStatus::ErrRange => (SIFT_ERR_RANGE, false),
-            _ => (SIFT_ERR_CORRUPT, false),
-        };
-        out.code = code;
-        out.hint = if use_hint { CC_UPGRADE_HINT.as_ptr() } else { ptr::null() };
-        copy_cbytes(&mut out.msg, errbuf_msg_bytes(eb));
-    }
+pub(crate) fn fill_worker_err(dst: &mut CShmErr, st: SiftStatus, eb: &SiftErrBuf) {
+    *dst = CShmErr { code: 0, arg0: 0, arg1: 0, msg: [0; 96], hint: ptr::null() };
+    let (code, use_hint) = match st {
+        SiftStatus::ErrUnsupported => (SIFT_ERR_UNSUPPORTED, true),
+        SiftStatus::ErrLimit => (SIFT_ERR_LIMIT, true),
+        SiftStatus::ErrInvalidParam => (SIFT_ERR_INVALID_PARAM, false),
+        SiftStatus::ErrRange => (SIFT_ERR_RANGE, false),
+        _ => (SIFT_ERR_CORRUPT, false),
+    };
+    dst.code = code;
+    dst.hint = if use_hint { CC_UPGRADE_HINT.as_ptr() } else { ptr::null() };
+    copy_cbytes(&mut dst.msg, errbuf_msg_bytes(eb));
 }
 #[cold]
 #[inline(never)]
@@ -96,7 +93,7 @@ unsafe fn cc_raise(st: SiftStatus, eb: &SiftErrBuf) -> ! {
     unsafe {
         let sc = sift_util_scope_get();
         if !sc.is_null() {
-            fill_worker_err((&*sc).err, st, eb);
+            fill_worker_err(&mut *(&*sc).err, st, eb);
             sift_util_scope_longjmp(sc);
         }
         let mut out = SiftErrBuf::default();
@@ -156,37 +153,27 @@ unsafe fn property<T: Default>(c: *const SiftCc, read: impl FnOnce(&RsCcHandle) 
     }
 }
 /// Runs `body` in a worker, which cannot raise. False when it failed, with the error in `err`.
-///
-/// # Safety
-/// `err` is writable.
-pub(crate) unsafe fn in_worker(err: *mut CShmErr, body: impl FnOnce() -> Result<(), SiftError>) -> bool {
-    unsafe {
-        sift_pg_base::zero::zero_slice(err, 1);
-        let mut eb = SiftErrBuf::default();
-        let status = crate::guard::run_ffi(&mut eb, body);
-        if !status.is_ok() {
-            fill_worker_err(err, status, &eb);
-        }
-        status.is_ok()
+pub(crate) fn in_worker(err: &mut CShmErr, body: impl FnOnce() -> Result<(), SiftError>) -> bool {
+    *err = CShmErr { code: 0, arg0: 0, arg1: 0, msg: [0; 96], hint: ptr::null() };
+    let mut eb = SiftErrBuf::default();
+    let status = unsafe { crate::guard::run_ffi(&mut eb, body) };
+    if !status.is_ok() {
+        fill_worker_err(err, status, &eb);
     }
+    status.is_ok()
 }
 /// As [`in_worker`]. What `body` takes from the arena is given back.
-///
-/// # Safety
-/// As [`in_worker`]; `a` is the arena of the worker.
-pub(crate) unsafe fn in_worker_arena(
-    a: *mut CShmArena,
-    err: *mut CShmErr,
+pub(crate) fn in_worker_arena(
+    a: &mut CShmArena,
+    err: &mut CShmErr,
     body: impl FnOnce() -> Result<(), SiftError>,
 ) -> bool {
-    unsafe {
-        let mark = (*a).used;
-        let done = in_worker(err, body);
-        if done {
-            (*a).used = mark;
-        }
-        done
+    let mark = a.used;
+    let done = in_worker(err, body);
+    if done {
+        a.used = mark;
     }
+    done
 }
 #[inline]
 unsafe fn alloc_in_cx_or_raise(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> *mut u8 {
