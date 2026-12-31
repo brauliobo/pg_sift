@@ -33,6 +33,7 @@ use crate::root::pg_callbacks::{
     rel_meta_info, repalloc, table_close, table_open,
 };
 use crate::root::rowkey::sift_col_track_on;
+use crate::scope::fill::ScopeFillState;
 use crate::scope::fill::{
     sift_rs_scope_fill_begin, sift_rs_scope_fill_members, sift_scope_cut, sift_scope_fill_fk_leaf, sift_scope_fill_hook,
 };
@@ -98,16 +99,22 @@ pub(crate) fn colb_write_run(b: &mut ColBuild, last: bool) -> Result<(), SiftErr
 unsafe fn colb_scope_feed(b: &mut ColBuild, src: *const SiftColBatchC) -> Result<(), SiftError> {
     unsafe {
         for s in 0..b.scopes.len() {
-            let fk_leaf = sift_scope_fill_fk_leaf(b.sfill, s as i32) as usize;
+            let fk_leaf = sift_scope_fill_fk_leaf(ScopeFillState::borrow(&*b.sfill), s as i32) as usize;
             let mut members = ptr::null();
             let mut eb = SiftErrBuf::default();
-            let st1 = sift_rs_scope_fill_members(b.sfill, s as i32, src, &mut members, &mut eb);
+            let st1 = sift_rs_scope_fill_members(
+                ScopeFillState::borrow_mut(&mut *b.sfill),
+                s as i32,
+                &*src,
+                &mut members,
+                &mut eb,
+            );
             check_host_st(st1, &eb)?;
             let (nulls, nrows) = ((*(*src).col.add(fk_leaf)).nulls, (*src).nrows);
             let mut n = 0u32;
             let st2 = crate::guard::run_ffi(&mut eb, || {
                 sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
-                    f: b.sfill,
+                    st: ScopeFillState::borrow_mut(&mut *b.sfill),
                     scope: s as i32,
                     fk: members,
                     nulls,
@@ -444,10 +451,8 @@ pub(crate) unsafe fn colb_begin(
         if nscope > 0 {
             b.nscope = b.r.nscope;
             b.metagen = true;
-            let mut eb = SiftErrBuf::default();
-            let st = crate::guard::run_ffi(&mut eb, || sift_rs_scope_fill_begin(b.index, b.cxt, b.share, &mut b.sfill));
-            check_host_st(st, &eb)?;
-            b.fill = sift_scope_fill_hook(b.sfill, b.fill, b.r.nconn).cast();
+            b.sfill = sift_rs_scope_fill_begin(b.index, b.cxt, b.share)?;
+            b.fill = sift_scope_fill_hook(&mut *b.sfill, b.fill, b.r.nconn).cast();
             for s in 0..b.nscope {
                 let mut sb = colb_alloc(index, b.wt, b.budget, ptr::null_mut(), 0, false, 1, s, b.nscope)?;
                 sb.fill = b.fill;

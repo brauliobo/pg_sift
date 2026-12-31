@@ -25,6 +25,7 @@ use crate::root::pg_callbacks::{
     cur_mcxt, dir_read_snap, mcxt_allocated, mcxt_create, mcxt_delete, mcxt_reset, opt_str, palloc_cur, pfree,
     pg_error, repalloc,
 };
+use crate::scope::fill::ScopeFillState;
 use crate::scope::fill::sift_rs_scope_fill_member;
 use crate::scope::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
 use crate::seg_write::begin::sift_rs_colw_begin;
@@ -462,12 +463,18 @@ pub(super) unsafe fn sample_cb_impl(
                 let mut n = 0u32;
                 let mut eb = SiftErrBuf::default();
                 let st1 = crate::guard::run_ffi(&mut eb, || {
-                    sift_rs_scope_fill_member(b.sfill, k.scope, k.typid, *values.add((k.att - 1) as usize), &mut m)
+                    sift_rs_scope_fill_member(
+                        ScopeFillState::borrow(&*b.sfill),
+                        k.scope,
+                        k.typid,
+                        *values.add((k.att - 1) as usize),
+                        &mut m,
+                    )
                 });
                 let st2 = if st1 == SiftStatus::Ok {
                     crate::guard::run_ffi(&mut eb, || {
                         sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
-                            f: b.sfill,
+                            st: ScopeFillState::borrow_mut(&mut *b.sfill),
                             scope: k.scope,
                             fk: &m,
                             nulls: ptr::null(),

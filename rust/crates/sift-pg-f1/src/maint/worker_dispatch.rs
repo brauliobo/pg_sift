@@ -26,6 +26,7 @@ use crate::maint::sql_worker::PromotePrepC;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::root::am::sift_col_format_minor;
 use crate::scope::SiftScopeStampsC;
+use crate::scope::fill::ScopeFillState;
 use crate::scope::fill::sift_scope_fill_stamps;
 use crate::scope::floor_sample::sift_rs_scope_floor_lower;
 use crate::seg::core_exports::sift_rs_col_dir_read;
@@ -410,7 +411,7 @@ pub(super) unsafe fn finish_write(state: *mut PromoteState, fmt: c_int, index_ro
             for i in 1..(ps.nneu as usize) {
                 ps.neu[i].flags |= ps.neu[0].flags & B2_SEG_ROOTS;
             }
-            sift_scope_fill_stamps(ps.sf.cast(), &mut ps.stamps);
+            sift_scope_fill_stamps(ScopeFillState::borrow(&*ps.sf.cast()), &mut ps.stamps);
         }
         crate::conn::pg::dispatch::sift_conn_fill_end(ps.fill.cast());
         if ps.track {

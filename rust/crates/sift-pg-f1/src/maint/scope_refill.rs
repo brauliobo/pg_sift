@@ -30,6 +30,7 @@ use crate::pagg::build::sift_cpagg_spec_keep;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::root::am::sift_col_format_minor;
+use crate::scope::fill::ScopeFillState;
 use crate::scope::fill::{sift_rs_scope_fill_members, sift_scope_fill_fk_leaf};
 use crate::scope::fill_expand::sift_rs_scope_fill_expand;
 use crate::seg_write::finish::sift_rs_colw_finish;
@@ -119,7 +120,13 @@ pub unsafe fn sift_rs_maint_scope_run_batch(
         let r = unsafe { &mut *run_p.cast::<ScopeRunRs>() };
         for s in 0..(r.info.nscope.max(0) as usize) {
             let m = host_out(ptr::null(), |output, err| unsafe {
-                sift_rs_scope_fill_members(r.sf.cast(), s as c_int, b, output, err)
+                sift_rs_scope_fill_members(
+                    ScopeFillState::borrow_mut(&mut *r.sf.cast()),
+                    s as c_int,
+                    &*b,
+                    &mut *output,
+                    err,
+                )
             })?;
             r.members[s] = m;
         }
@@ -138,13 +145,13 @@ pub unsafe fn sift_rs_maint_scope_run_add(
         let _f = || {
             let r = &mut *run_p.cast::<ScopeRunRs>();
             for s in 0..(r.info.nscope.max(0) as usize) {
-                let fkl = sift_scope_fill_fk_leaf(r.sf.cast(), s as c_int) as usize;
+                let fkl = sift_scope_fill_fk_leaf(ScopeFillState::borrow(&*r.sf.cast()), s as c_int) as usize;
                 let fk = &*(*b).col.add(fkl);
                 let nulls = if fk.nulls.is_null() { ptr::null() } else { fk.nulls.add((from / 64) as usize) };
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.slice);
                 let mut n = 0u32;
                 let er = sift_rs_scope_fill_expand(crate::scope::fill_expand::SiftRsScopeFillExpandArgs {
-                    f: r.sf.cast(),
+                    st: ScopeFillState::borrow_mut(&mut *r.sf.cast()),
                     scope: s as c_int,
                     fk: r.members[s].add(from as usize),
                     nulls,
@@ -276,7 +283,7 @@ unsafe fn sr_members_tramp(
     out: *mut *const i64,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { sift_rs_scope_fill_members(sf.cast(), s, b, out, &mut *eb) }
+    unsafe { sift_rs_scope_fill_members(ScopeFillState::borrow_mut(&mut *sf.cast()), s, &*b, &mut *out, &mut *eb) }
 }
 pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool, SiftError> {
     unsafe {
@@ -318,7 +325,7 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                 let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
                 let ncut = crate::scope::fill::sift_scope_cut(info.r.cast_mut(), s as i32, cut.as_mut_ptr());
                 sift_rs_colsort_begin(info.schema, cut.as_ptr(), ncut, skb / (ns as c_int), &mut sorters[s])?;
-                fk_l[s] = sift_scope_fill_fk_leaf(sf.cast(), s as c_int);
+                fk_l[s] = sift_scope_fill_fk_leaf(ScopeFillState::borrow(&*sf.cast()), s as c_int);
             }
             let run_pass =
                 |is_sample: bool, counts: &mut [u64; SIFT_SCOPE_MAX], sampled_p: *mut u64| -> Result<(), SiftError> {

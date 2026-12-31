@@ -2,16 +2,16 @@ use crate::c::sift_host_limit_get;
 use crate::common::regrow_huge_in;
 use crate::scope::SiftScopePairC;
 use crate::scope::fill::{
-    ScopeFillState, SiftScopeFillHeadC, pairs_distinct, run_answer, run_trim, sift_r3_scope_probe_close_run,
-    sift_r3_scope_probe_open_run, sift_r3_scope_refuse_entries,
+    ScopeFillState, pairs_distinct, run_answer, run_trim, sift_r3_scope_probe_close_run, sift_r3_scope_probe_open_run,
+    sift_r3_scope_refuse_entries,
 };
 use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[derive(Debug)]
-pub struct SiftRsScopeFillExpandArgs {
-    pub f: *mut SiftScopeFillHeadC,
+pub struct SiftRsScopeFillExpandArgs<'a> {
+    pub st: &'a mut ScopeFillState,
     pub scope: c_int,
     pub fk: *const i64,
     pub nulls: *const u64,
@@ -138,11 +138,10 @@ pub(super) fn expand_scope_count(
     Ok(n)
 }
 pub unsafe fn sift_rs_scope_fill_expand(
-    SiftRsScopeFillExpandArgs { f, scope, fk, nulls, nrows, row_out, key_out, cap_io, out_n }: SiftRsScopeFillExpandArgs,
+    SiftRsScopeFillExpandArgs { st, scope, fk, nulls, nrows, row_out, key_out, cap_io, out_n }: SiftRsScopeFillExpandArgs<'_>,
 ) -> Result<(), SiftError> {
     // SAFETY: caller passes a live `SiftScopeFillHeadC`, `nrows` keys (and optional null bitmap), and valid out params.
     unsafe {
-        let st = &mut *(*f).state.cast::<ScopeFillState>();
         let nr = nrows as usize;
         let fk_sl = opt_slice(fk, nr);
         let null_sl = (!nulls.is_null()).then(|| opt_slice(nulls, nr.div_ceil(64)));

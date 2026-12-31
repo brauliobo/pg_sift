@@ -22,6 +22,7 @@ use crate::pagg::build::sift_cpagg_spec_keep;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::root::verify_orch::SiftDirPartC;
+use crate::scope::fill::ScopeFillState;
 use crate::scope::fill::sift_scope_cut;
 use crate::scope::fill_expand::{SiftRsScopeFillExpandArgs, sift_rs_scope_fill_expand};
 use crate::seg::core::cseg_open_impl;
@@ -659,7 +660,7 @@ pub(crate) unsafe fn sift_rs_maint_scope_refill_pass(
                             let mut nn = 0u32;
                             let ex = {
                                 sift_rs_scope_fill_expand(SiftRsScopeFillExpandArgs {
-                                    f: sf.cast(),
+                                    st: ScopeFillState::borrow_mut(&mut *sf.cast()),
                                     scope: s as i32,
                                     fk: members[s].add(fr as usize),
                                     nulls: nulls_p,

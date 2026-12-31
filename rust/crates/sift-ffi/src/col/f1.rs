@@ -259,7 +259,7 @@ pub(super) const COL_F1: sift_pg_col::host::f1::F1Host = sift_pg_col::host::f1::
     sift_rs_scope_fill_expand: |f, scope, fk, nulls, nrows, row_out, key_out, cap_io, out_n| unsafe {
         crate::f1::scope::fill_expand::sift_rs_scope_fill_expand(
             crate::f1::scope::fill_expand::SiftRsScopeFillExpandArgs {
-                f,
+                st: crate::f1::scope::fill::ScopeFillState::borrow_mut(&mut *f),
                 scope,
                 fk,
                 nulls,

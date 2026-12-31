@@ -17,6 +17,7 @@ use crate::maint::orch::sift_rs_maint_keycut_spans;
 use crate::maint::pick::SbSpansC;
 use crate::maint::pick_orch::RewriteViewC;
 use crate::scope::SiftScopeStampsC;
+use crate::scope::fill::ScopeFillState;
 use crate::scope::fill::{
     sift_rs_scope_fill_begin, sift_rs_scope_fill_carry, sift_scope_fill_hook, sift_scope_fill_stamps,
 };
@@ -40,11 +41,10 @@ pub(crate) unsafe fn maint_scope_fill_begin_rs(
 ) -> Result<(*mut c_void, *mut c_void), SiftError> {
     unsafe {
         let conn = conn_fill_begin_rs(index, cx, rows)?;
-        let mut sf = ptr::null_mut();
-        sift_rs_scope_fill_begin(index, cx, rows, &mut sf)?;
+        let sf = sift_rs_scope_fill_begin(index, cx, rows)?;
         let fill = if !sf.is_null() {
             let rc = pg::run(|eb| pg::raw::private_relation(index.cast(), true, cx.cast(), eb))?;
-            sift_scope_fill_hook(sf, conn.cast(), rc.9 as i32).cast()
+            sift_scope_fill_hook(&mut *sf, conn.cast(), rc.9 as i32).cast()
         } else {
             conn.cast()
         };
@@ -289,7 +289,7 @@ pub(crate) unsafe fn update_scope(
 ) -> Result<(), SiftError> {
     unsafe {
         let mut stamps = SiftScopeStampsC::default();
-        sift_scope_fill_stamps(sf.cast(), &mut stamps);
+        sift_scope_fill_stamps(ScopeFillState::borrow(&*sf.cast()), &mut stamps);
         sift_conn_fill_end(fill.cast());
         let ic = pg::run(|eb| pg::raw::maint_inputs_read(index.cast(), scopes.cast(), i64::from(nscopes), eb))?;
         let mut rf = RefillArg { old: ic.1.cast(), nold: nscopes, neu, nneu, ents, nents, mine: &stamps };
@@ -311,7 +311,7 @@ pub(crate) unsafe fn begin_connection(
         let mut fill: *mut c_void = conn_fill_begin_rs(index, cx, rows)?.cast();
         if scoped {
             let sf = host_out(ptr::null_mut(), |o, eb| sift_rs_scope_fill_carry(index, cx, carry.cast(), o, eb))?;
-            fill = sift_scope_fill_hook(sf, fill.cast(), nconn).cast();
+            fill = sift_scope_fill_hook(&mut *sf, fill.cast(), nconn).cast();
         }
         Ok(fill)
     }
