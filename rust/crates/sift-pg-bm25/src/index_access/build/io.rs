@@ -14,7 +14,6 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_host::SiftError;
-use sift_pg_base::pg::guard;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct KeyRow {
@@ -303,5 +302,5 @@ pub(crate) fn hold_at_unique_gate(gate: UniqueGate) -> Result<(), SiftError> {
             InterruptHoldoffCount -= u32::from(is_leader);
         }
     };
-    Ok(guard(wait)?)
+    Ok(sift_pg_base::pg::guard(wait)?)
 }

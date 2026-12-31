@@ -3,11 +3,11 @@ use crate::bm25::{
     sift_progress_build_phase, sift_progress_build_rows, sift_progress_checkpoint,
 };
 #[cfg(feature = "testing")]
-use crate::consts::PROGRESS_DOCS;
+use crate::{consts::PROGRESS_DOCS, host::unwrap_or_raise, index_access::safe_requests::hold_build};
 use crate::consts::{PHASE_MERGE, PHASE_WRITE};
-use crate::host::{rs_register_drop, unwrap_or_raise};
+use crate::host::rs_register_drop;
 use crate::index_access::requests::Request;
-use crate::index_access::safe_requests::{hold_build, index_info, notice, unique_error};
+use crate::index_access::safe_requests::{index_info, notice, unique_error};
 use crate::index_access::shared_build::BuildShare;
 use crate::index_access::{guarded_call, requests};
 use crate::planner_maintenance::pg_syms::{
