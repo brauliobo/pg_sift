@@ -109,6 +109,7 @@ fn kind_from_c(kind: i32) -> Result<CcKind, SiftError> {
         .and_then(CcKind::from_u8)
         .ok_or_else(|| SiftError::invalid(format!("invalid column chunk kind {kind}")))
 }
+#[cfg(feature = "host-pg")]
 pub(crate) unsafe fn export_vec_buf(buf: Vec<u8>, out_ptr: *mut *mut u8, out_len: *mut usize, out_cap: *mut usize) {
     unsafe { crate::guard::export_vec_parts(buf, out_ptr, out_len, out_cap) };
 }
