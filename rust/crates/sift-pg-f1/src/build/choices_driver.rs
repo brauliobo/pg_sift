@@ -112,16 +112,14 @@ unsafe extern "C" fn caps_add_cb(ctx: *mut c_void, id: *const c_char, val: *cons
     let _ = d.add(id_c, val_c, None);
 }
 fn derive_all(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: Option<&HostRel>,
+    index: &HostRel,
     kinds: c_int,
 ) -> Result<(Vec<FoundItem>, c_int, *const c_char), SiftError> {
     unsafe {
-        let index_ref = &*index;
-        let heap_opt = heap.as_ref();
-        let (mcxt, rows_ptr, nrows, defs_cols, defs_ncols) = choices_par::read_choices_init(index_ref)?;
+        let (mcxt, rows_ptr, nrows, defs_cols, defs_ncols) = choices_par::read_choices_init(index)?;
         let mut d = DeriveState {
-            index,
+            index: index.as_ptr(),
             kinds,
             mcxt,
             rows_ptr,
@@ -136,9 +134,9 @@ fn derive_all(
         let ko = d.opt_str(0);
         if let Some(aa) = after_auto(ko) {
             let aas = cstr_opt(aa);
-            let scs = if !heap.is_null() {
+            let scs = if let Some(heap) = heap {
                 let mut out = ptr::null();
-                crate::keycols::sift_rs_col_scope_key(heap, index, false, &mut out)?;
+                crate::keycols::sift_rs_col_scope_key(heap.as_ptr(), index.as_ptr(), false, &mut out)?;
                 cstr_opt(out)
             } else {
                 ""
@@ -151,8 +149,8 @@ fn derive_all(
                 d.add(c"key-order", to_cstring(kos), None)?;
             }
         }
-        d.add_nonempty(c"array-lengths", choices_par::array_lengths_names(index_ref)?)?;
-        if let Some(paths) = choices_par::auto_paths_opt(index_ref)? {
+        d.add_nonempty(c"array-lengths", choices_par::array_lengths_names(index)?)?;
+        if let Some(paths) = choices_par::auto_paths_opt(index)? {
             let (mut js_need, mut ar_need) = (0usize, 0usize);
             sift_rs_ch_split_paths(paths, ptr::null_mut(), 0, &mut js_need, ptr::null_mut(), 0, &mut ar_need);
             let mut js = vec![0u8; js_need.max(1)];
@@ -174,7 +172,7 @@ fn derive_all(
                 d.add(id, to_cstring(cstr_opt(a)), None)?;
             }
         }
-        let (pt_p, list, rk, pt_auto, pt_kc) = choices_par::point_tid_options(index_ref);
+        let (pt_p, list, rk, pt_auto, pt_kc) = choices_par::point_tid_options(index);
         let pt_opt = cstr_opt(pt_p);
         if !pt_opt.is_empty() && pt_opt != "off" {
             let need = sift_rs_ch_filter_point_tid(list, rk, ptr::null_mut(), 0);
@@ -198,7 +196,7 @@ fn derive_all(
                 }
             }
         }
-        let (oa_p, gl, al, ga, explicit_layout) = choices_par::order_array_options(index_ref)?;
+        let (oa_p, gl, al, ga, explicit_layout) = choices_par::order_array_options(index)?;
         let oa_opt = cstr_opt(oa_p);
         if (!oa_opt.is_empty() || al) && oa_opt != "off" {
             let ls = d.stats()?;
@@ -206,8 +204,8 @@ fn derive_all(
             let mut minor: c_int = 0;
             if sift_rs_ch_derive_order_arrays(
                 d.mcxt,
-                index,
-                heap,
+                index.as_ptr(),
+                heap.map_or(ptr::null_mut(), HostRel::as_ptr),
                 d.defs_cols,
                 d.defs_ncols,
                 ls,
@@ -230,7 +228,7 @@ fn derive_all(
                 let mut lminor: c_int = 0;
                 if sift_rs_ch_derive_order_layout(
                     d.mcxt,
-                    index,
+                    index.as_ptr(),
                     d.defs_cols,
                     d.defs_ncols,
                     ls,
@@ -252,7 +250,7 @@ fn derive_all(
                 }
             }
         }
-        let (rk_p, rk_on, rk_ctid, rk_inc, rk_why) = choices_par::row_key_choice(heap_opt, index_ref)?;
+        let (rk_p, rk_on, rk_ctid, rk_inc, rk_why) = choices_par::row_key_choice(heap, index)?;
         let rk_s = cstr_opt(rk_p);
         if rk_on {
             d.add(
@@ -270,8 +268,8 @@ fn derive_all(
         } else if !rk_why.is_null() {
             d.add(c"sift-col-index-does-not-track-changes", to_cstring(cstr_opt(rk_why)), None)?;
         }
-        if !heap.is_null() {
-            let note = crate::root::cluster::col_key_cut_note_impl(index)?;
+        if heap.is_some() {
+            let note = crate::root::cluster::col_key_cut_note_impl(index.as_ptr())?;
             if !note.is_null() {
                 d.add(c"key-cut-advised", to_cstring(cstr_opt(note)), None)?;
             }
@@ -286,9 +284,9 @@ fn derive_all(
                 d.add(c"wildcard-keys-overflow", to_cstring(cstr_opt(val)), None)?;
             }
         }
-        if let Some(heap_ref) = heap_opt {
-            d.add_nonempty(c"foreign-key-not-indexed", choices_par::unindexed_fk_names(heap_ref, index_ref)?)?;
-            let names = choices_par::indexed_att_names(heap_ref, index_ref)?;
+        if let Some(heap_ref) = heap {
+            d.add_nonempty(c"foreign-key-not-indexed", choices_par::unindexed_fk_names(heap_ref, index)?)?;
+            let names = choices_par::indexed_att_names(heap_ref, index)?;
             let mut cols = String::new();
             for nm_p in names {
                 if !nm_p.is_null() && sift_rs_col_volatile_name(nm_p) {
@@ -304,12 +302,12 @@ fn derive_all(
         }
         if (d.kinds & SIFT_CHOICE_CAP) != 0 {
             choices_par::run_col_caps(
-                index_ref,
+                index,
                 (caps_add_cb as *const ()).cast::<core::ffi::c_void>().cast_mut(),
                 ptr::from_mut(&mut d).cast(),
             )?;
         }
-        let (has_scope, coded, two) = choices_par::scope_minor_flags(index_ref)?;
+        let (has_scope, coded, two) = choices_par::scope_minor_flags(index)?;
         if has_scope {
             let m = if coded {
                 i32::from(SIFT_COL_FORMAT_SCOPEKEY)
@@ -323,22 +321,16 @@ fn derive_all(
         Ok((d.out, d.minor, d.minor_choice))
     }
 }
-pub(crate) fn choices_say_impl(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    kinds: c_int,
-    build: bool,
-) -> Result<(), SiftError> {
+pub(crate) fn choices_say_impl(heap: Option<&HostRel>, index: &HostRel, kinds: c_int) -> Result<(), SiftError> {
     unsafe {
-        let (index_ref, heap_ref) = (&*index, &*heap);
         let (found, minor, minor_choice) = derive_all(heap, index, kinds)?;
-        if build {
-            choices_par::say_same_layout(heap_ref, index_ref)?;
+        if let Some(heap) = heap {
+            choices_par::say_same_layout(heap, index)?;
         }
         if found.is_empty() {
             return Ok(());
         }
-        let (name, has_scope, cur_minor) = choices_par::scope_layout_info(index_ref)?;
+        let (name, has_scope, cur_minor) = choices_par::scope_layout_info(index)?;
         let mut kbits = Vec::with_capacity(found.len());
         let mut chs = Vec::with_capacity(found.len());
         let mut vals = Vec::with_capacity(found.len());
@@ -378,7 +370,7 @@ pub(crate) fn choices_say_impl(
             );
             let lib = if minor > 0 { sift_rs_bld_minor_lib(minor) } else { ptr::null() };
             choices_par::say_final_layout(
-                index_ref,
+                index,
                 cstr_opt(name),
                 cstr_opt(head.as_ptr().cast()),
                 cstr_opt(detail.as_ptr().cast()),
@@ -388,7 +380,7 @@ pub(crate) fn choices_say_impl(
                 cur_minor,
                 SIFT_COL_FORMAT_MINOR,
                 i32::from(SIFT_COL_FORMAT_SCOPE),
-                build && has_scope,
+                heap.is_some() && has_scope,
                 (kinds & SIFT_CHOICE_AUTO) != 0,
             )?;
         }
@@ -399,7 +391,7 @@ pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftEr
     let fc = unsafe { &*fcinfo };
     let (index, heap, qname) = choices_par::open_choices_srf(fc)?;
     let res = (|| -> Result<(), SiftError> {
-        let (found, _, _) = derive_all(heap, index, SIFT_CHOICE_ALL)?;
+        let (found, _, _) = unsafe { derive_all(Some(&*heap), &*index, SIFT_CHOICE_ALL)? };
         for f in &found {
             unsafe {
                 choices_par::write_choice_row(

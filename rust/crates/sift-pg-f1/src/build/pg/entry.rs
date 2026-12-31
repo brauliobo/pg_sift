@@ -160,7 +160,7 @@ impl F1IndexBuild {
         if self.chosen {
             unsafe { sift_rs_col_auto_keys_report(index) }?;
         }
-        sift_rs_col_choices_say(heap, index, choices, true)?;
+        unsafe { sift_rs_col_choices_say(Some(&*heap), &*index, choices)? };
         #[cfg(feature = "testing")]
         {
             let rh = unsafe { pg::get_heapam_table_am_routine(heap) };

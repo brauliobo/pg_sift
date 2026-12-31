@@ -85,6 +85,7 @@
 3	fn	sift_cseg_dict_heavy
 2	fn	sift_cseg_dict_nokeep
 4	fn	sift_cseg_dict_spent
+12	fn	sift_cseg_sets_keep
 11	fn	sift_depend
 15	fn	sift_depend_expr
 15	fn	sift_dsm_entry

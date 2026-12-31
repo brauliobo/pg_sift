@@ -461,10 +461,9 @@ pub(crate) fn explain_options_srf(
     Ok((rsrf.p1, rm.p1.cast(), rm.i32s_3, rarg.b0, slug))
 }
 
-/// Public C entrypoint `sift_col_choices_say`.
-pub unsafe fn sift_col_choices_say(heap: *mut HostRel, index: *mut HostRel, kinds: c_int, build: bool) {
+pub(crate) unsafe fn sift_col_choices_say(index: &HostRel) {
     unsafe {
-        pg_global::result(|| sift_rs_col_choices_say(heap, index, kinds, build));
+        pg_global::result(|| sift_rs_col_choices_say(None, index, crate::build::SIFT_CHOICE_CAP));
     }
 }
 

@@ -10,7 +10,7 @@ sift-pg-base	156
 sift-pg-bm25	1248
 sift-pg-col	541
 sift-pg-core	72
-sift-pg-f1	1726
+sift-pg-f1	1704
 sift-pg-f2-agg	1805
 sift-pg-f2-scope	319
 sift-pg-f2-scope-maint	2434

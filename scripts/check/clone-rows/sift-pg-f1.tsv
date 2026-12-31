@@ -105,7 +105,6 @@
 4	fn	colp_gate_await
 4	fn	colp_gate_open
 4	fn	compare_texts
-2	fn	conn_rel_info
 2	fn	conn_slot_word_rs
 6	fn	contains_bytes
 4	fn	cpoint_pk_tid
@@ -130,6 +129,7 @@
 2	fn	doc_type
 1	fn	drop
 2	fn	entry_key
+7	fn	explain_connection
 5	fn	f1c_err_format_newer_rs
 7	fn	f1s_run_shift_step_rs
 8	fn	f1s_run_shrink_step_rs
@@ -149,7 +149,7 @@
 7	fn	hash_u32
 5	fn	hear_find_and_plan
 6	fn	hyb_vtype
-8	fn	index_attno_in_impl
+8	fn	indexed_att_names
 2	fn	int_key_type
 1	fn	ip_to_key
 2	fn	ip_to_key
@@ -181,7 +181,6 @@
 12	fn	peek_rollup
 14	fn	pend_find
 2	fn	point_keys
-9	fn	put_fill_srf_row
 7	fn	raise_damage_index
 7	fn	raise_ereport
 15	fn	rc_offer_c_tramp
@@ -199,7 +198,7 @@
 9	fn	root_cap
 3	fn	row_hash
 8	fn	row_list_len
-3	fn	run_col_caps
+4	fn	run_col_caps
 3	fn	run_head_count
 6	fn	rv_from_c
 3	fn	seg_is_keyed
@@ -210,7 +209,6 @@
 12	fn	seg_set_xstamp_entry
 2	fn	seg_unmap
 3	fn	seg_xstamp_of
-6	fn	segment_groups
 2	fn	segs
 2	fn	segw_blob_mem
 3	fn	segw_put8
@@ -238,15 +236,14 @@
 9	fn	sift_cpagg_check
 5	fn	sift_cpagg_rollup_syntax
 5	fn	sift_cpg_ch_leaf_name
-9	fn	sift_cpg_f1_agg_merge_cells
-8	fn	sift_cpg_f1rd_seg_hist
-8	fn	sift_cpg_f1rd_unit_agg
-6	fn	sift_cpg_f1rd_unit_except
-12	fn	sift_cpg_f1rd_unit_hist
-5	fn	sift_cpg_f1rd_unit_hll
-6	fn	sift_cpg_f1rd_unit_keeps_except
-8	fn	sift_cpg_f1rd_unit_presence
-12	fn	sift_cpg_f1rd_unit_rollup
+4	fn	sift_cpg_f1_agg_merge_dist
+2	fn	sift_cpg_f1rd_seg_hist
+5	fn	sift_cpg_f1rd_unit_agg
+2	fn	sift_cpg_f1rd_unit_except
+8	fn	sift_cpg_f1rd_unit_hist
+2	fn	sift_cpg_f1rd_unit_keeps_except
+5	fn	sift_cpg_f1rd_unit_presence
+5	fn	sift_cpg_f1rd_unit_rollup
 5	fn	sift_cpg_un_cube_has_rollup
 3	fn	sift_cseg_unit_head_span
 10	fn	sift_cwbuf_append
