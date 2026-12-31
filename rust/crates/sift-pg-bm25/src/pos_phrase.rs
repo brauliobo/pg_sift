@@ -3,7 +3,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_bm25::posting::phrase::pos_next_record;
 use sift_bm25::posting::posblk_stream::{
-    PosStreamBits, PosblkStreamPlan, posblk_stream_plan, posblk_stream_put_gap, posblk_stream_write_preamble,
+    PosStreamBits, PosblkStreamPlan, posblk_stream_put_gap, posblk_stream_write_preamble,
 };
 pub unsafe fn sift_rs_pos_next(p: *const u8, end: *const u8, n_out: &mut u32, last_out: &mut u32) -> *const u8 {
     unsafe {
@@ -58,29 +58,6 @@ pub unsafe fn sift_rs_posctx_rank(
         let full_bytes = pop(m, off_u >> 3) as u32;
         let rem_bits = swar_pc64(u64::from(*m.add(off_u >> 3) & ((1u8 << (off_u & 7)) - 1)));
         base + *wrank_io + full_bytes + rem_bits
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_posblk_stream_plan(
-    fs: &[u32],
-    cs: &[u32],
-    ngaps: u32,
-    sum: u64,
-    raw_len: usize,
-    header_out: *mut u8,
-    width_out: &mut u32,
-    multi_out: &mut u32,
-    kr_out: &mut c_int,
-) -> bool {
-    unsafe {
-        let Some(plan) = posblk_stream_plan(fs, cs, ngaps, sum, raw_len) else {
-            return false;
-        };
-        sift_pg_base::guard::write_opt(header_out, plan.header);
-        *width_out = plan.width;
-        *multi_out = plan.multi;
-        *kr_out = plan.kr as i32;
-        true
     }
 }
 pub fn sift_rs_posblk_bits_new() -> *mut PosStreamBits {

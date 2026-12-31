@@ -12,8 +12,8 @@ mod reader;
 pub mod segs_api;
 pub(super) use crate::consts::{MAX_MERGE_FANIN, SIFT_ATTR_MAXCOLS, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
 pub use cuts_shrink::{
-    sift_rs_r3_dump_docs, sift_rs_r3_dump_postings, sift_rs_r3_dump_term, sift_rs_r3_runs_cuts,
-    sift_rs_r3_runs_seek_range, sift_rs_r3_runs_shrink,
+    sift_rs_r3_dump_postings, sift_rs_r3_dump_term, sift_rs_r3_runs_cuts, sift_rs_r3_runs_seek_range,
+    sift_rs_r3_runs_shrink,
 };
 pub(crate) use io::{batch_pos_limit, io_put_rs};
 #[cfg(feature = "host-pg")]

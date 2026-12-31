@@ -6,7 +6,7 @@ use crate::host::{
 };
 use crate::pos_phrase::{
     sift_rs_posblk_bits_free, sift_rs_posblk_bits_gap, sift_rs_posblk_bits_new, sift_rs_posblk_bits_preamble,
-    sift_rs_posblk_bits_take, sift_rs_posblk_stream_plan,
+    sift_rs_posblk_bits_take,
 };
 use crate::posblk::{sift_rs_posblk_encode, sift_rs_posblk_record_vec, sift_rs_vec_u8_free};
 #[cfg(all(feature = "host-pg", feature = "testing"))]
@@ -15,7 +15,7 @@ use crate::{SIFT_POS_EVERY, SiftPosBlk, SiftPosBuf, SiftPosBytes};
 use core::ptr;
 use sift_abi::HostBufFile;
 use sift_abi::pg::BLCKSZ;
-use sift_bm25::posting::posblk_stream::PosStreamBits;
+use sift_bm25::posting::posblk_stream::{PosStreamBits, PosblkStreamPlan, posblk_stream_plan};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SEEK_SET;
 use sift_pg_base::guard::opt_slice;
@@ -210,18 +210,8 @@ pub(crate) unsafe fn posblk_stream(
                 }
             }
         }
-        let (mut header, mut width, mut multi, mut kr) = (0u8, 0u32, 0u32, 0i32);
-        if !sift_rs_posblk_stream_plan(
-            &first[..k as usize],
-            &count[..k as usize],
-            ngaps,
-            sum,
-            len,
-            &mut header,
-            &mut width,
-            &mut multi,
-            &mut kr,
-        ) {
+        let plan = posblk_stream_plan(&first[..k as usize], &count[..k as usize], ngaps, sum, len);
+        let Some(PosblkStreamPlan { header, width, multi, kr, .. }) = plan else {
             call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))?;
             let raw_hdr = BLK_RAW;
             spool_write(dst.cast(), (&raw const raw_hdr).cast(), 1)?;
@@ -235,7 +225,8 @@ pub(crate) unsafe fn posblk_stream(
                 left -= take;
             }
             return Ok(len + 1);
-        }
+        };
+        let kr = kr as i32;
         spool_write(dst.cast(), (&raw const header).cast(), 1)?;
         let w = sift_rs_posblk_bits_new();
         sift_rs_posblk_bits_preamble(

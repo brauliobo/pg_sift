@@ -203,7 +203,7 @@ pub unsafe fn sift_rs_post_attach_parse(
         0
     }
 }
-fn decode_list_restarts(raw: &[u8], count: usize) -> Vec<SiftListRestart> {
+pub(crate) fn decode_list_restarts(raw: &[u8], count: usize) -> Vec<SiftListRestart> {
     let mut out = Vec::with_capacity(count);
     for i in 0..count {
         let b = &raw[i * 24..(i + 1) * 24];
@@ -261,54 +261,6 @@ pub(crate) unsafe fn sift_rs_tf_check_bounds(
     let l1_bytes = ((pos.rank as usize) + (n as usize)).div_ceil(8);
     let (l1_s, nib_s) = unsafe { (opt_slice(l1, l1_bytes), opt_slice(nib, (nnib as usize).div_ceil(2))) };
     sift_bm25::posting::tf::tf_check_bounds(l1_s, nib_s, nnib, elen, pos, n)
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
-    base: u32,
-    n: u32,
-    blk_rank: u32,
-    gs: *const SiftGroupScore,
-    gidx: u32,
-    tf_ckpts: &[SiftTfCkpt],
-    l1: *const u8,
-    nib: *const u8,
-    nnib: u32,
-    pos_out: &mut sift_bm25::posting::tf::CTfPos,
-) -> bool {
-    let l1_bytes = ((base as usize) + (blk_rank as usize)).div_ceil(8);
-    let (gs_ref, cks, l1_s, nib_s) =
-        unsafe { (&*gs, tf_ckpts, opt_slice(l1, l1_bytes), opt_slice(nib, (nnib as usize).div_ceil(2))) };
-    match sift_bm25::posting::tf::grouped_block_tf_seek(base, n, blk_rank, gs_ref, gidx, cks, l1_s, nib_s, nnib) {
-        Ok(p) => {
-            *pos_out = p;
-            true
-        }
-        Err(_) => false,
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn sift_rs_list_restart_seek(
-    list_restarts: &[u8],
-    nlist_restart: u32,
-    tkey: u64,
-    cur_i: u32,
-    codec_len: u64,
-    codec_off_out: &mut u64,
-    prev_key_out: &mut u64,
-    rr_out: &mut u32,
-) -> c_int {
-    let raw = list_restarts;
-    let restarts = decode_list_restarts(raw, nlist_restart as usize);
-    match sift_bm25::posting::tf::list_restart_seek_plan(&restarts, tkey, cur_i, codec_len) {
-        Ok(Some((off, prev, rr))) => {
-            *codec_off_out = off;
-            *prev_key_out = prev;
-            *rr_out = rr;
-            1
-        }
-        Ok(None) => 0,
-        Err(rc) => rc,
-    }
 }
 pub(crate) unsafe fn sift_rs_post_expand_bounds(
     bounds: *mut sift_bm25::posting::tf::CGroupBounds,

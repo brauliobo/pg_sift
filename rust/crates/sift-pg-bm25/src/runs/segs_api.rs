@@ -6,15 +6,16 @@ use crate::host::{
 use crate::livestream::{
     sift_seg_cursor_close, sift_seg_cursor_nfields, sift_seg_input_bytes, sift_seg_sb_bytes, sift_seg_term_bytes,
 };
+use crate::runs::cuts_shrink::put_encoded_to_io;
 use crate::runs::entry::{
     merge_reader_bytes, merge_writer_bytes, run_new, run_open_write, runs_run_note_term, runs_segw_begin,
     sift_merge_term_bytes,
 };
 use crate::runs::io::io_varint_rs;
 use crate::runs::{
-    CMergeOut, CRunIO, CRunReader, CSiftRun, CSiftTermCut, IO_BUF, MAX_MERGE_FANIN, sift_rs_r3_dump_docs,
-    sift_rs_r3_dump_postings, sift_rs_r3_dump_term, sift_rs_r3_io_flush, sift_rs_r3_runs_merge_docs,
-    sift_rs_r3_runs_merge_terms, sift_rs_r3_runs_reader_next_term,
+    CMergeOut, CRunIO, CRunReader, CSiftRun, CSiftTermCut, IO_BUF, MAX_MERGE_FANIN, sift_rs_r3_dump_postings,
+    sift_rs_r3_dump_term, sift_rs_r3_io_flush, sift_rs_r3_runs_merge_docs, sift_rs_r3_runs_merge_terms,
+    sift_rs_r3_runs_reader_next_term,
 };
 use crate::seg_abi::{
     CSiftScoreRef, CSiftSegSink, CSiftSegment, SIFT_SB_PAGES, SIFT_SEC_POSTINGS, SIFT_SEG_POSITIONS, SIFT_TERM_POS,
@@ -28,6 +29,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
+use sift_bm25::runs::encode_dump_docs;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
@@ -288,15 +290,11 @@ struct DumpState {
 unsafe extern "C" fn dump_docs_cb(arg: *mut c_void, keys: *const u64, dl: *const u16, fdl: *const u16, n: c_int) {
     unsafe {
         let ds = &mut *arg.cast::<DumpState>();
-        unwrap_or_raise(sift_rs_r3_dump_docs(
-            &raw mut ds.io,
-            &raw mut ds.prev,
-            opt_slice(keys, n.max(0) as usize),
-            opt_slice(dl, n.max(0) as usize),
-            opt_slice(fdl, (n.max(0) as usize) * (ds.nf.max(0) as usize)),
-            ds.nf,
-            n,
-        ));
+        let (count, fields) = (n.max(0) as usize, ds.nf.max(0) as usize);
+        let (keys, lengths) = (opt_slice(keys, count), opt_slice(dl, count));
+        let mut buf = Vec::with_capacity(count * (12 + fields * 3));
+        encode_dump_docs(&mut ds.prev, keys, lengths, opt_slice(fdl, count * fields), fields, &mut buf);
+        unwrap_or_raise(put_encoded_to_io(&raw mut ds.io, &buf));
         ds.ndocs -= n as u64;
     }
 }

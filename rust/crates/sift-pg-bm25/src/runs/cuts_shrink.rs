@@ -5,8 +5,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::{check_interrupts_err, spool_write};
 use core::ffi::{c_int, c_void};
 use sift_bm25::runs::{
-    SampleHead, SampleStreamHost, compute_runs_cuts, encode_dump_docs, encode_dump_postings, encode_dump_term,
-    plan_shrink_runs,
+    SampleHead, SampleStreamHost, compute_runs_cuts, encode_dump_postings, encode_dump_term, plan_shrink_runs,
 };
 use sift_host::SiftError;
 pub unsafe fn sift_rs_r3_runs_shrink(
@@ -144,27 +143,11 @@ pub unsafe fn sift_rs_r3_runs_seek_range(
         Ok(())
     }
 }
-fn put_encoded_to_io(io: *mut CRunIO, bytes: &[u8]) -> Result<(), SiftError> {
+pub(super) fn put_encoded_to_io(io: *mut CRunIO, bytes: &[u8]) -> Result<(), SiftError> {
     if bytes.is_empty() {
         return Ok(());
     }
     unsafe { io_put_rs(&mut *io, bytes.as_ptr(), bytes.len()) }
-}
-pub unsafe fn sift_rs_r3_dump_docs(
-    io: *mut CRunIO,
-    prev_io: *mut u64,
-    keys: &[u64],
-    dl: &[u16],
-    fdl: &[u16],
-    nf: c_int,
-    n: c_int,
-) -> Result<(), SiftError> {
-    let count = n.max(0) as usize;
-    let fields = nf.max(0) as usize;
-    let prev = unsafe { &mut *prev_io };
-    let mut buf = Vec::with_capacity(count * (12 + fields * 3));
-    encode_dump_docs(prev, keys, dl, fdl, fields, &mut buf);
-    put_encoded_to_io(io, &buf)
 }
 pub fn sift_rs_r3_dump_term(io: *mut CRunIO, term: &[u8], df: u64, haspos: bool) -> Result<(), SiftError> {
     let mut buf = Vec::with_capacity(term.len() + 24);

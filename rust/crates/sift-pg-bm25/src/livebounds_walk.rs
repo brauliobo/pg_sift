@@ -1,9 +1,8 @@
 use super::SiftTermInfo;
-use crate::guard::opt_slice;
 use core::ffi::c_int;
 use sift_bm25::walk_verify::{
     CDfClassStats, CLive2BoundEntry, CPartStats, account_df_class, df_class, doc_rank, sb_dirty_blocks,
-    verify_live2_bounds, verify_live2_page, walk_account_term, walk_check_dl_row, walk_check_tids, walk_term_prefix,
+    verify_live2_bounds, walk_account_term, walk_check_tids,
 };
 pub type SiftLive2BoundEntry = CLive2BoundEntry;
 pub type SiftPartStats = CPartStats;
@@ -78,48 +77,6 @@ pub fn sift_rs_verify_live2_bounds(
     }
     bad
 }
-pub unsafe fn sift_rs_walk_check_dl_row(
-    om: *const u64,
-    row: &[u16],
-
-    verify: bool,
-    ndocs_io: *mut u64,
-    sum_io: &mut u64,
-    bad_off_out: &mut c_int,
-    bad_dl_out: &mut u16,
-) -> bool {
-    unsafe {
-        let (om_ref, rs, nd, sm) = (&*(om.cast::<[u64; 8]>()), row, &mut *ndocs_io, &mut *sum_io);
-        match walk_check_dl_row(om_ref, rs, verify, nd, sm) {
-            Ok(()) => true,
-            Err((o, dl)) => {
-                *bad_off_out = o as i32;
-                *bad_dl_out = dl;
-                false
-            }
-        }
-    }
-}
-pub unsafe fn sift_rs_verify_live2_page(
-    om: *const u64,
-    live_bytes: &[u8],
-
-    dl: &[u16],
-    sbdead_io: &mut u64,
-    dead_dl_io: &mut u64,
-    bad_wd_out: &mut c_int,
-) -> bool {
-    unsafe {
-        let (om_ref, lb, dls, sd, ddl) = (&*(om.cast::<[u64; 8]>()), live_bytes, dl, &mut *sbdead_io, &mut *dead_dl_io);
-        match verify_live2_page(om_ref, lb, dls, sd, ddl) {
-            Ok(()) => true,
-            Err(wd) => {
-                *bad_wd_out = wd as i32;
-                false
-            }
-        }
-    }
-}
 pub unsafe fn sift_rs_sb_dirty_blocks(
     has_row: *const bool,
     maskidx: *const u8,
@@ -132,26 +89,6 @@ pub unsafe fn sift_rs_sb_dirty_blocks(
     let (hr, mi, om, ro) =
         unsafe { (&*(has_row.cast::<[bool; 256]>()), &*(maskidx.cast::<[u8; 256]>()), om_all, rows_off) };
     sb_dirty_blocks(hr, mi, om, ro, rows_w)
-}
-pub unsafe fn sift_rs_walk_term_prefix(
-    prev: *const u8,
-    prevlen: c_int,
-    term: &[u8],
-
-    verify: bool,
-    block_start: bool,
-    shared_out: &mut c_int,
-) -> bool {
-    unsafe {
-        let (p_opt, t_slice) = (if prevlen >= 0 { Some(opt_slice(prev, prevlen.max(0) as usize)) } else { None }, term);
-        match walk_term_prefix(p_opt, t_slice, verify, block_start) {
-            Some(sh) => {
-                *shared_out = sh as i32;
-                true
-            }
-            None => false,
-        }
-    }
 }
 pub fn sift_rs_walk_check_tids(tids: &[u64], gid: u32, n_before: u32, prev: u64, bad_idx_out: &mut u32) -> c_int {
     let ts = tids;

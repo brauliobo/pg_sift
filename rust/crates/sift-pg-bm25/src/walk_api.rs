@@ -9,7 +9,7 @@ use crate::host::{
 };
 use crate::livebounds_walk::{
     SiftDfClassStats, SiftPartStats, SiftRsWalkAccountTermArgs, sift_rs_df_class, sift_rs_walk_account_df_class,
-    sift_rs_walk_account_term, sift_rs_walk_check_dl_row, sift_rs_walk_check_tids, sift_rs_walk_term_prefix,
+    sift_rs_walk_account_term, sift_rs_walk_check_tids,
 };
 use crate::livestream::{sift_rs_r3_doccache_init, sift_rs_r3_sbdocs_get, sift_rs_r3_sbdocs_raw};
 use crate::pos_api::{
@@ -26,7 +26,6 @@ use crate::seg_abi::{
     SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED,
 };
 use crate::segment::{docmap_rs, expand_row_rs, index_sb_rs, load_sb_rs, seg_docs_next_rs, seg_nfields_rs};
-use crate::walk_post::{sift_rs_walk_finalize_parts, sift_rs_walk_verify_group_bounds};
 use crate::walk_verify_api::{verify_dead2, verify_live, verify_live2};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -34,6 +33,7 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_bm25::posting::tf::CGroupBounds;
+use sift_bm25::walk_verify::{verify_group_bounds, walk_check_dl_row, walk_finalize_parts, walk_term_prefix};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
@@ -153,20 +153,11 @@ fn walk_docs(w: &mut Walk) {
                 let has_row = !ix.rows[p].is_null();
                 let row = if has_row { dl_row_of(dm, p as i32) } else { ptr::null() };
                 if !row.is_null() {
-                    let mut bad_off: c_int = 0;
-                    let mut bad_dl = 0u16;
                     let rb = sift_bm25::segment::dl_row_bytes(dm.dlcode, rowlen as usize) as u64;
                     st.parts.docmap_dl += rb;
                     st.parts.docmap_presence -= rb;
-                    if !sift_rs_walk_check_dl_row(
-                        om,
-                        opt_slice(row, c_int::from(rowlen).max(0) as usize),
-                        w.verify,
-                        &raw mut w.ndocs,
-                        &mut sum,
-                        &mut bad_off,
-                        &mut bad_dl,
-                    ) {
+                    let (offsets, row) = (&*om.cast(), opt_slice(row, usize::from(rowlen)));
+                    if let Err((bad_off, bad_dl)) = walk_check_dl_row(offsets, row, w.verify, &mut w.ndocs, &mut sum) {
                         walk_corrupt_fmt(seg, format_args!("Absent slot ({blk},{}) has dl {bad_dl}.", bad_off + 1));
                     }
                 }
@@ -232,20 +223,14 @@ unsafe fn walk_term(w: &mut Walk, tbytes: &[u8], info_ref: &SiftTermInfo) -> Res
         let seg = w.seg;
         let seg_fmt = (&*seg).fmt;
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(w.tcxt);
-        let mut shared: c_int = 0;
         let tstr = core::str::from_utf8(tbytes).unwrap_or("");
-        if !sift_rs_walk_term_prefix(
-            w.prev.as_ptr(),
-            w.prevlen,
-            tbytes,
-            w.verify,
-            (&*w.st).nterms % SIFT_DICT_BLOCK == 0,
-            &mut shared,
-        ) {
+        let block_start = (&*w.st).nterms % SIFT_DICT_BLOCK == 0;
+        let prev = usize::try_from(w.prevlen).ok().map(|len| &w.prev[..len]);
+        let Some(shared) = walk_term_prefix(prev, tbytes, w.verify, block_start) else {
             let pbytes = opt_slice(w.prev.as_ptr(), w.prevlen.max(0) as usize);
             let pstr = core::str::from_utf8(pbytes).unwrap_or("");
             walk_corrupt_fmt(seg, format_args!("Dictionary term \"{tstr}\" follows \"{pstr}\"."));
-        }
+        };
         sift_pg_base::guard::copy_opt(term.cast::<u8>(), w.prev.as_mut_ptr(), len.max(0) as usize);
         w.prevlen = len;
         if u64::from(info_ref.df) > w.ndocs {
@@ -287,7 +272,7 @@ unsafe fn walk_term(w: &mut Walk, tbytes: &[u8], info_ref: &SiftTermInfo) -> Res
             ps: &mut (&mut *w.st).parts,
             packed: seg_fmt >= SIFT_SEGFMT_PACKED,
             fmt64: seg_fmt >= SIFT_SEGFMT_F21,
-            shared,
+            shared: shared as c_int,
             len,
             info: info_ref,
             ng,
@@ -377,22 +362,17 @@ unsafe fn walk_term(w: &mut Walk, tbytes: &[u8], info_ref: &SiftTermInfo) -> Res
                 }
             }
             if w.verify {
-                let (mut b_idx, mut b_ub) = (0u32, 0u8);
-                if !sift_rs_walk_verify_group_bounds(
+                if let Err((bi_u, b_ub)) = verify_group_bounds(
                     w.ref_s.k1,
                     w.ref_s.b,
                     avgdl,
-                    w.tids,
-                    w.gtf,
-                    bdl,
-                    k,
+                    opt_slice(w.tids, k as usize),
+                    opt_slice(w.gtf, k as usize),
+                    opt_slice(bdl, k as usize),
                     info_ref.max_bound,
                     bound.bound,
-                    bound.blk_bound.as_ptr(),
-                    &mut b_idx,
-                    &mut b_ub,
+                    &bound.blk_bound,
                 ) {
-                    let bi_u = b_idx as usize;
                     let bt = tids_sl[bi_u];
                     let bslot = (((bt >> 16) as usize) & (SIFT_SB_PAGES - 1)) >> SIFT_BLK_SHIFT;
                     walk_corrupt_fmt(
@@ -517,8 +497,8 @@ pub unsafe extern "C" fn sift_seg_walk(
             walk_corrupt_fmt(seg, format_args!("Dictionary holds {} terms, the header {}.", st_ref.nterms, hdr.nterms));
         }
         let dm = &*unwrap_or_raise(docmap_rs(&mut *seg));
-        sift_rs_walk_finalize_parts(
-            &raw mut st_ref.parts,
+        walk_finalize_parts(
+            &mut st_ref.parts,
             s[SIFT_SEC_DOCMAP].off,
             s[SIFT_SEC_DOCMAP].len,
             dm.dir_off,
