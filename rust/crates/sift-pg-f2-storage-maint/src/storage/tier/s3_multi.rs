@@ -1,15 +1,15 @@
 use crate::c::sift_host_free;
+use crate::c::sift_host_limit_get;
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
-use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo};
+use crate::f2::storage::tier::io::CTierObjInfo;
 use crate::f2::storage::tier::s3::{CCurlReq, CS3Be, http_fail, s3_request};
-use crate::f2::storage::tier::s3_api::sift_r3_s3_part_min;
-use crate::f2::storage::tier::upload::cstr_str;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_f2_tier::crypto::{EMPTY_SHA256_HEX, SHA256_LEN, Sha256, crc32c_extend, sha256_hex};
+use sift_f2_tier::crypto::{EMPTY_SHA256_HEX, Sha256, crc32c_extend, sha256_hex};
 use sift_f2_tier::s3::{parse_complete_etag_xml, parse_upload_id_xml};
 use sift_f2_tier::sigv4::uri_encode;
 use sift_host::SiftError;
+use sift_pg_base::guard::cstr_or_empty;
 const S3_MAX_PARTS: u64 = 10_000;
 use crate::f2::storage::abi::S3_PART_MIN;
 #[repr(C)]
@@ -23,7 +23,8 @@ unsafe extern "C" fn read_buffer(arg: *mut c_void, off: u64, n: u64, dst: *mut u
         sift_pg_base::guard::copy_opt(arg.cast::<u8>().add(off as usize), dst.cast::<u8>(), n as usize);
     }
 }
-use crate::f2::storage::tier::policy::op_dispatch::{sift_r3_tier_src_len, sift_r3_tier_src_read_try};
+use crate::f2::storage::tier::policy::op_dispatch::CTierSrc;
+use crate::f2::storage::tier::store::Uploaded;
 fn multipart_abort(b: &mut CS3Be, key: &str, query: &str) {
     let mut r = CCurlReq { cleanup: true, ..CCurlReq::default() };
     let mut ignored = SiftTierErrC::default();
@@ -35,7 +36,7 @@ fn multipart_complete(
     query: &str,
     parts_xml: &mut String,
     info: &mut CTierObjInfo,
-    tier_err: *mut SiftTierErrC,
+    tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, SiftError> {
     parts_xml.push_str("</CompleteMultipartUpload>");
     let xml_b = parts_xml.as_bytes();
@@ -44,7 +45,8 @@ fn multipart_complete(
     let mut body_ptr = ptr::null_mut();
     let mut r = CCurlReq { upload: (&raw const src).cast(), grow: &mut body_ptr, ..CCurlReq::default() };
     let mut rc = s3_request(b, "POST", Some(key), query, 0, 0, &hex, &mut r, tier_err)?;
-    let body_s = if body_ptr.is_null() { "" } else { cstr_str(body_ptr) };
+    // SAFETY: the request leaves the body null or a string that ends with a zero byte, and it is freed below.
+    let body_s = unsafe { cstr_or_empty(body_ptr) };
     if rc == SIFT_TIER_OK {
         if r.status / 100 != 2 {
             rc = http_fail(&r, tier_err, "completion of the multipart upload", key);
@@ -65,99 +67,96 @@ fn multipart_complete(
     Ok(rc)
 }
 
-pub(crate) unsafe fn sift_rs_s3_multipart(
-    be: *mut CTierBackend,
-    key: *const c_char,
-    src: *const u8,
-    crc_out: *mut u32,
-    sha_out: *mut u8,
-    info: *mut CTierObjInfo,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (b, info_ref) = (&mut *be.cast::<CS3Be>(), &mut *info);
-        let ks = cstr_str(key);
-        let empty = BufTierSrc { len: 0, read: read_buffer, arg: ptr::null_mut() };
-        let mut body_ptr: *mut c_char = ptr::null_mut();
-        let mut init = CCurlReq { upload: (&raw const empty).cast(), grow: &mut body_ptr, ..CCurlReq::default() };
-        let mut rc = s3_request(b, "POST", Some(ks), "uploads=", 0, 0, EMPTY_SHA256_HEX, &mut init, tier_err)?;
-        let upload_id = if rc == SIFT_TIER_OK {
-            let body_s = if body_ptr.is_null() { "" } else { cstr_str(body_ptr) };
-            if init.status / 100 != 2 {
-                rc = http_fail(&init, tier_err, "initialization of the multipart upload", ks);
-                None
-            } else if let Some(id) = parse_upload_id_xml(body_s) {
-                Some(id)
-            } else {
-                rc = http_fail(&init, tier_err, "initialization of the multipart upload", ks);
-                None
-            }
-        } else {
-            None
-        };
-        sift_pg_base::guard::free_opt(body_ptr);
-        let Some(uid) = upload_id else {
-            rc_out.write(rc);
-            return Ok(());
-        };
-        let query = format!("uploadId={}", uri_encode(&uid, false));
-        let (total_len, part_min) = (sift_r3_tier_src_len(src.cast()), sift_r3_s3_part_min().max(1));
-        let part_size = part_min.max(total_len.saturating_add(S3_MAX_PARTS - 1) / S3_MAX_PARTS);
-        let _ = S3_PART_MIN;
-        let mut buf = vec![0u8; part_size.min(total_len.max(1)) as usize];
-        let mut parts_xml = String::from("<CompleteMultipartUpload>");
-        let mut hasher = Sha256::new();
-        let mut crc = 0u32;
-        let res = (|| -> Result<c_int, SiftError> {
-            let mut cur_rc = SIFT_TIER_OK;
-            for (idx, off) in (0..total_len).step_by(part_size as usize).enumerate() {
-                let part_no = idx as u32 + 1;
-                let piece_len = part_size.min(total_len - off);
-                sift_r3_tier_src_read_try(src.cast(), off, piece_len, buf.as_mut_ptr().cast())?;
-                let slice_b = &buf[..(piece_len as usize)];
-                crc = crc32c_extend(crc, slice_b);
-                hasher.update(slice_b);
-                let hex = sha256_hex(slice_b);
-                let piece = BufTierSrc { len: piece_len, read: read_buffer, arg: buf.as_mut_ptr().cast() };
-                let mut put = CCurlReq { upload: (&raw const piece).cast(), ..CCurlReq::default() };
-                let pq = format!("partNumber={part_no}&{query}");
-                cur_rc = s3_request(b, "PUT", Some(ks), &pq, 0, 0, &hex, &mut put, tier_err)?;
-                let etag_s = cstr_str(put.etag.as_ptr());
-                if cur_rc == SIFT_TIER_OK
-                    && (put.status / 100 != 2
-                        || etag_s.is_empty()
-                        || !etag_s.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-'))
-                {
-                    cur_rc = http_fail(&put, tier_err, "the multipart PUT", ks);
-                }
-                if cur_rc != SIFT_TIER_OK {
-                    break;
-                }
-                parts_xml
-                    .push_str(&format!("<Part><PartNumber>{part_no}</PartNumber><ETag>\"{etag_s}\"</ETag></Part>"));
-            }
-            let sha = hasher.finalize();
-            crc_out.write(crc);
-            sift_pg_base::guard::opt_slice_mut(sha_out, SHA256_LEN).copy_from_slice(&sha);
-            if cur_rc == SIFT_TIER_OK {
-                cur_rc = multipart_complete(b, ks, &query, &mut parts_xml, info_ref, tier_err)?;
-            }
-            Ok(cur_rc)
-        })();
-        match res {
-            Ok(final_rc) => {
-                if final_rc == SIFT_TIER_OK {
-                    info_ref.len = total_len;
+fn sift_r3_s3_part_min() -> u64 {
+    unsafe { sift_host_limit_get(c"s3_part_min".as_ptr(), S3_PART_MIN as i64) as u64 }
+}
+impl CS3Be {
+    /// # Safety
+    /// `src.read` reads every range below `src.len` with `src.arg`.
+    pub(crate) unsafe fn put_parts(
+        &mut self,
+        key: &str,
+        src: &CTierSrc,
+        tier_err: &mut SiftTierErrC,
+    ) -> Result<Uploaded, SiftError> {
+        unsafe {
+            let mut up = Uploaded::default();
+            let empty = BufTierSrc { len: 0, read: read_buffer, arg: ptr::null_mut() };
+            let mut body_ptr: *mut c_char = ptr::null_mut();
+            let mut init = CCurlReq { upload: (&raw const empty).cast(), grow: &mut body_ptr, ..CCurlReq::default() };
+            let mut rc = s3_request(self, "POST", Some(key), "uploads=", 0, 0, EMPTY_SHA256_HEX, &mut init, tier_err)?;
+            let upload_id = if rc == SIFT_TIER_OK {
+                let body_s = cstr_or_empty(body_ptr);
+                if init.status / 100 != 2 {
+                    rc = http_fail(&init, tier_err, "initialization of the multipart upload", key);
+                    None
+                } else if let Some(id) = parse_upload_id_xml(body_s) {
+                    Some(id)
                 } else {
-                    multipart_abort(b, ks, &query);
+                    rc = http_fail(&init, tier_err, "initialization of the multipart upload", key);
+                    None
                 }
-                rc_out.write(final_rc);
-                Ok(())
-            }
-            Err(e) => {
-                multipart_abort(b, ks, &query);
-                Err(e)
+            } else {
+                None
+            };
+            sift_pg_base::guard::free_opt(body_ptr);
+            let Some(uid) = upload_id else {
+                return Ok(Uploaded { rc, ..up });
+            };
+            let query = format!("uploadId={}", uri_encode(&uid, false));
+            let (total_len, part_min) = (src.len, sift_r3_s3_part_min().max(1));
+            let part_size = part_min.max(total_len.saturating_add(S3_MAX_PARTS - 1) / S3_MAX_PARTS);
+            let mut buf = vec![0u8; part_size.min(total_len.max(1)) as usize];
+            let mut parts_xml = String::from("<CompleteMultipartUpload>");
+            let mut hasher = Sha256::new();
+            let mut crc = 0u32;
+            let res = (|| -> Result<c_int, SiftError> {
+                let mut cur_rc = SIFT_TIER_OK;
+                for (idx, off) in (0..total_len).step_by(part_size as usize).enumerate() {
+                    let part_no = idx as u32 + 1;
+                    let piece_len = part_size.min(total_len - off);
+                    src.fill(off, &mut buf[..piece_len as usize])?;
+                    let slice_b = &buf[..(piece_len as usize)];
+                    crc = crc32c_extend(crc, slice_b);
+                    hasher.update(slice_b);
+                    let hex = sha256_hex(slice_b);
+                    let piece = BufTierSrc { len: piece_len, read: read_buffer, arg: buf.as_mut_ptr().cast() };
+                    let mut put = CCurlReq { upload: (&raw const piece).cast(), ..CCurlReq::default() };
+                    let pq = format!("partNumber={part_no}&{query}");
+                    cur_rc = s3_request(self, "PUT", Some(key), &pq, 0, 0, &hex, &mut put, tier_err)?;
+                    let etag_s = cstr_or_empty(put.etag.as_ptr());
+                    if cur_rc == SIFT_TIER_OK
+                        && (put.status / 100 != 2
+                            || etag_s.is_empty()
+                            || !etag_s.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-'))
+                    {
+                        cur_rc = http_fail(&put, tier_err, "the multipart PUT", key);
+                    }
+                    if cur_rc != SIFT_TIER_OK {
+                        break;
+                    }
+                    parts_xml
+                        .push_str(&format!("<Part><PartNumber>{part_no}</PartNumber><ETag>\"{etag_s}\"</ETag></Part>"));
+                }
+                (up.crc, up.sha) = (crc, hasher.finalize());
+                if cur_rc == SIFT_TIER_OK {
+                    cur_rc = multipart_complete(self, key, &query, &mut parts_xml, &mut up.info, tier_err)?;
+                }
+                Ok(cur_rc)
+            })();
+            match res {
+                Ok(final_rc) => {
+                    if final_rc == SIFT_TIER_OK {
+                        up.info.len = total_len;
+                    } else {
+                        multipart_abort(self, key, &query);
+                    }
+                    Ok(Uploaded { rc: final_rc, ..up })
+                }
+                Err(e) => {
+                    multipart_abort(self, key, &query);
+                    Err(e)
+                }
             }
         }
     }

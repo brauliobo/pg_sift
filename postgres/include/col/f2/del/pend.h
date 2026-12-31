@@ -608,7 +608,7 @@ typedef struct SiftScopeEntity
 	bool		(*any_dirty) (void *arg);
 	bool		meta_excl_covered;
 } SiftScopeEntity;
-#define sift_tstride_write ((void (*)(StringInfo out, uint32 ngranules, const uint32 *nstrides, const SiftTimeStride *const *strides)) sift_vtbl_f2_storage_host_pg[375])
+#define sift_tstride_write ((void (*)(StringInfo out, uint32 ngranules, const uint32 *nstrides, const SiftTimeStride *const *strides)) sift_vtbl_f2_storage_host_pg[369])
 #define sift_tstride_read ((bool (*)(const char *p, uint64 len, uint32 gidx, SiftTimeStride *out, uint32 *n)) sift_vtbl_f2_storage_host[14])
 typedef struct SiftScopeQueryNeeds
 {

@@ -16,6 +16,7 @@ pub struct CacheStats {
     pub resident_bytes: u64,
     pub resident_chunks: u64,
     pub coalesced_batches: u64,
+    pub shared_hits: u64,
 }
 
 /// One byte range request into a cached object (`SiftTierReadReq`).

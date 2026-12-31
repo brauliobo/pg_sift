@@ -3,9 +3,9 @@ pub use crate::f2::consts::{SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER
 use crate::f2::storage::common::host_palloc_slice;
 use core::ffi::c_char;
 use core::ptr;
-use sift_f2_tier::TierStatus;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{PrefetchPlan, RawRange};
+use sift_f2_tier::{TierError, TierStatus};
 pub use sift_f2_wire::tier_core_wire_types::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NO_CURL, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_E_URI,
     SiftTierPlanRangeC, SiftTierRawRangeC,
@@ -35,13 +35,25 @@ pub fn map_tier_status(st: TierStatus) -> i32 {
         TierStatus::TooLarge => SIFT_TIER_E_TOO_LARGE,
     }
 }
-pub unsafe fn write_tier_err(err: *mut SiftTierErrC, code: i32, msg: &str) -> i32 {
-    if !err.is_null() {
-        let mut result = SiftTierErrC { code, msg: [0; 224] };
-        for (dst, byte) in result.msg.iter_mut().zip(msg.bytes().take(223)) {
-            *dst = byte as c_char;
-        }
-        unsafe { err.write(result) };
+pub fn tier_error(code: i32, err: &SiftTierErrC) -> TierError {
+    let status = match code {
+        SIFT_TIER_E_ARG => TierStatus::Arg,
+        SIFT_TIER_E_URI => TierStatus::Uri,
+        SIFT_TIER_E_NO_CURL => TierStatus::NoCurl,
+        SIFT_TIER_E_NO_CRED => TierStatus::NoCred,
+        SIFT_TIER_E_NOT_FOUND => TierStatus::NotFound,
+        SIFT_TIER_E_CORRUPT => TierStatus::Corrupt,
+        SIFT_TIER_E_MISMATCH => TierStatus::Mismatch,
+        SIFT_TIER_E_TOO_LARGE => TierStatus::TooLarge,
+        _ => TierStatus::Io,
+    };
+    let msg: Vec<u8> = err.msg.iter().map(|&c| c as u8).take_while(|&b| b != 0).collect();
+    TierError::new(status, String::from_utf8_lossy(&msg))
+}
+pub fn write_tier_err(err: &mut SiftTierErrC, code: i32, msg: &str) -> i32 {
+    *err = SiftTierErrC { code, ..Default::default() };
+    for (dst, byte) in err.msg.iter_mut().zip(msg.bytes().take(223)) {
+        *dst = byte as c_char;
     }
     code
 }

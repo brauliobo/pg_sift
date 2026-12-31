@@ -13,6 +13,7 @@ use core::mem;
 use core::ptr;
 use core::sync::atomic::AtomicU64;
 use sift_abi::{HostRel, PgErrorData};
+use sift_f2_tier::fc_shm::TierQuota;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 use sift_shm::RelFileLocator;
@@ -218,17 +219,11 @@ struct CFcShmViewOut {
     shard_bytes: [*mut c_void; 32],
     shard_slots: [*mut c_void; 32],
 }
-#[repr(C)]
-struct CTierQuotaHost {
-    lock: u8,
-    _pad: [u8; 7],
-    slots: [u64; 32 * 3],
-}
 static FC_TRANCHE_ID: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 sift_pg_base::pg_backend_local! {
     static FC_SHM_HOST: core::cell::Cell<*mut CFcShmHost> = const { core::cell::Cell::new(ptr::null_mut()) };
     static FC_SHM_FAILED: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
-    static TIER_QUOTA_HOST: core::cell::Cell<*mut CTierQuotaHost> = const { core::cell::Cell::new(ptr::null_mut()) };
+    static TIER_QUOTA_HOST: core::cell::Cell<*mut TierQuota> = const { core::cell::Cell::new(ptr::null_mut()) };
 }
 unsafe extern "C" fn fc_shm_host_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
@@ -245,7 +240,7 @@ unsafe extern "C" fn fc_shm_host_init(ptr: *mut c_void, _arg: *mut c_void) {
 }
 unsafe extern "C" fn tier_quota_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
-        let q = &mut *ptr.cast::<CTierQuotaHost>();
+        let q = &mut *ptr.cast::<TierQuota>();
         sift_pg_base::zero::zero_slice(q, 1);
         pg::sift_crt_pg_spin_init((&raw mut q.lock).cast());
     }
@@ -285,25 +280,16 @@ pub unsafe fn sift_fc_shm_host_get(out_raw: *mut u8) -> bool {
         true
     }
 }
-pub unsafe fn sift_tier_quota_dsm_get(lock_out: *mut *mut u8, slots_out: *mut *mut u8) -> bool {
-    unsafe {
-        let mut qt = TIER_QUOTA_HOST.with(core::cell::Cell::get);
-        if qt.is_null() {
-            qt = pg_syms::sift_dsm_try(
-                c"sift_tier_quota_1".as_ptr(),
-                mem::size_of::<CTierQuotaHost>(),
-                tier_quota_dsm_init,
-            )
-            .cast();
-            if qt.is_null() {
-                return false;
-            }
-            TIER_QUOTA_HOST.with(|c| c.set(qt));
-        }
-        *lock_out = (&raw mut (*qt).lock).cast();
-        *slots_out = (*qt).slots.as_mut_ptr().cast();
-        true
+/// The quotas of the tier caches, or null when shared memory has no room for them.
+pub fn sift_tier_quota() -> *mut TierQuota {
+    let mut quota = TIER_QUOTA_HOST.with(core::cell::Cell::get);
+    if quota.is_null() {
+        let (name, bytes) = (c"sift_tier_quota_1".as_ptr(), mem::size_of::<TierQuota>());
+        // SAFETY: the name ends with a zero byte, and the function fills in a block of this size.
+        quota = unsafe { pg_syms::sift_dsm_try(name, bytes, tier_quota_dsm_init) }.cast();
+        TIER_QUOTA_HOST.with(|c| c.set(quota));
     }
+    quota
 }
 #[inline]
 pub(crate) unsafe fn sift_shm_host_dhash_ctrl_view(ctrl: *mut u8, out: *mut CDHashCtrlView) {

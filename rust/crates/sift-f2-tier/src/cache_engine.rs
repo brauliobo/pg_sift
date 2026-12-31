@@ -1,17 +1,17 @@
 //! Safe Rust state machine and algorithms for the bounded local chunk cache
 //! (`src/col/f2/tier/{cache.c, cache_io.c}`).
 //!
-//! Owns the O(1) chunk map + intrusive-index LRU list, the 64-slot open-FD LRU
-//! table, shard adoption sorting, range-read coalescing, prime planning, and
+//! Owns the O(1) chunk map + intrusive-index LRU list, shard adoption sorting, range-read coalescing, prime planning, and
 //! slot-generation fingerprinting without any unsafe code.
 
 use std::collections::HashMap;
 
 use crate::cache::{CacheStats, chunk_bytes_of};
 use crate::crypto::fmix64;
+use crate::fc_shm::FcLoc;
 use crate::wire::SIFT_TIER_MAX_RUN_BYTES;
 
-pub const CACHE_FDS: usize = 64;
+pub(crate) const CACHE_FDS: usize = 64;
 pub(crate) const COALESCE_GAP_CHUNKS: u64 = 1;
 pub(crate) const FETCH_BATCH_MAX: usize = 16;
 pub const CHUNK_TRAILER_LEN: u64 = 8;
@@ -34,6 +34,18 @@ pub struct CacheEntry {
     pub fresh: bool,
 }
 
+impl CacheEntry {
+    pub(crate) fn loc(&self) -> FcLoc {
+        FcLoc { bytes: self.bytes, seg_id: self.seg_id, seg_off: self.seg_off, payload_crc: self.payload_crc }
+    }
+
+    pub(crate) fn set_loc(&mut self, loc: FcLoc) {
+        self.seg_id = loc.seg_id;
+        self.seg_off = loc.seg_off;
+        self.payload_crc = loc.payload_crc;
+    }
+}
+
 #[derive(Copy, Clone, Debug)]
 struct LruNode {
     entry: CacheEntry,
@@ -51,18 +63,10 @@ pub struct FoundChunk {
     pub mtime_ns: i64,
 }
 
-/// One open file-descriptor slot in the 64-slot FD LRU cache (`ChunkFd`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct FdSlot {
-    pub key: Option<ChunkKey>,
-    pub fd: i32,
-    pub used: u64,
-}
-
 /// Planned contiguous range GET for coalesced batch reads.
 pub use sift_abi::ffi::CSiftSectionRef as BatchGetRange;
 
-/// Validates `sift_tier_cache_open_ext` arguments.
+/// Validates what a cache is opened with.
 pub fn validate_cache_open_args(dir_len: usize, budget_bytes: u64, chunk_bytes: u32) -> Result<(), &'static str> {
     if chunk_bytes < 4096
         || !chunk_bytes.is_multiple_of(4096)
@@ -77,7 +81,7 @@ pub fn validate_cache_open_args(dir_len: usize, budget_bytes: u64, chunk_bytes: 
     Ok(())
 }
 
-/// Pure-Rust bounded local chunk cache index, LRU, and FD slot table.
+/// Pure-Rust bounded local chunk cache index and LRU.
 #[derive(Clone, Debug)]
 pub struct TierCacheEngine {
     entries: HashMap<ChunkKey, usize>,
@@ -91,10 +95,7 @@ pub struct TierCacheEngine {
     pub local_gen: u64,
     pub chunk_gen_seq: u64,
     pub store_errors: u64,
-    pub shared_hits: u64,
     pub shard_cursor: u8,
-    fd_clock: u64,
-    fds: [FdSlot; CACHE_FDS],
     pub stats: CacheStats,
 }
 
@@ -112,10 +113,7 @@ impl TierCacheEngine {
             local_gen: 1,
             chunk_gen_seq: 0,
             store_errors: 0,
-            shared_hits: 0,
             shard_cursor: 0,
-            fd_clock: 0,
-            fds: [FdSlot::default(); CACHE_FDS],
             stats: CacheStats::default(),
         }
     }
@@ -229,19 +227,17 @@ impl TierCacheEngine {
         let _ = self.insert_node(key, bytes, true);
     }
 
-    /// Removes `key` from the index, LRU, and FD table, returning the removed
-    /// entry and any open file descriptor that the caller must close.
-    pub fn remove(&mut self, key: ChunkKey) -> Option<(CacheEntry, Option<i32>)> {
+    /// Removes `key` from the index and the LRU list.
+    pub fn remove(&mut self, key: ChunkKey) -> Option<CacheEntry> {
         let idx = self.entries.remove(&key)?;
         self.unlink_node(idx);
         let entry = self.nodes[idx].entry;
         self.free_nodes.push(idx);
-        let fd = self.take_fd_for(key);
         self.local_gen = self.local_gen.wrapping_add(1);
         self.stats.resident_bytes =
             self.stats.resident_bytes.saturating_sub(u64::from(entry.bytes) + CHUNK_TRAILER_LEN);
         self.stats.resident_chunks = self.stats.resident_chunks.saturating_sub(1);
-        Some((entry, fd))
+        Some(entry)
     }
 
     /// Returns the least-recently-used chunk key, if any.
@@ -261,9 +257,8 @@ impl TierCacheEngine {
         out
     }
 
-    /// Clears the in-memory index and returns all open FDs to close.
-    pub fn forget_index(&mut self) -> Vec<i32> {
-        let fds = self.drain_fds();
+    /// Clears the in-memory index.
+    pub fn forget_index(&mut self) {
         self.entries.clear();
         self.nodes.clear();
         self.free_nodes.clear();
@@ -271,7 +266,6 @@ impl TierCacheEngine {
         self.lru = None;
         self.stats.resident_bytes = 0;
         self.stats.resident_chunks = 0;
-        fds
     }
 
     /// Returns resident chunk keys covering `[off, off + len)`.
@@ -330,66 +324,6 @@ impl TierCacheEngine {
         cur
     }
 
-    // ---- 64-slot open-FD LRU table ----
-
-    pub fn find_fd(&self, key: ChunkKey) -> Option<(usize, i32)> {
-        for (i, slot) in self.fds.iter().enumerate() {
-            if slot.key == Some(key) {
-                return Some((i, slot.fd));
-            }
-        }
-        None
-    }
-
-    pub fn touch_fd(&mut self, slot_idx: usize) {
-        self.fd_clock = self.fd_clock.wrapping_add(1);
-        self.fds[slot_idx].used = self.fd_clock;
-    }
-
-    pub fn pick_oldest_fd_slot(&mut self) -> (usize, Option<i32>) {
-        let mut oldest = 0usize;
-        for i in 1..CACHE_FDS {
-            if self.fds[i].used < self.fds[oldest].used {
-                oldest = i;
-            }
-        }
-        let evicted = if self.fds[oldest].key.is_some() {
-            let fd = self.fds[oldest].fd;
-            self.fds[oldest] = FdSlot::default();
-            Some(fd)
-        } else {
-            None
-        };
-        (oldest, evicted)
-    }
-
-    pub fn install_fd(&mut self, slot_idx: usize, key: ChunkKey, fd: i32) {
-        self.fd_clock = self.fd_clock.wrapping_add(1);
-        self.fds[slot_idx] = FdSlot { key: Some(key), fd, used: self.fd_clock };
-    }
-
-    pub(crate) fn take_fd_for(&mut self, key: ChunkKey) -> Option<i32> {
-        for slot in &mut self.fds {
-            if slot.key == Some(key) {
-                let fd = slot.fd;
-                *slot = FdSlot::default();
-                return Some(fd);
-            }
-        }
-        None
-    }
-
-    pub fn drain_fds(&mut self) -> Vec<i32> {
-        let mut out = Vec::new();
-        for slot in &mut self.fds {
-            if slot.key.is_some() {
-                out.push(slot.fd);
-                *slot = FdSlot::default();
-            }
-        }
-        out
-    }
-
     /// Sorts discovered chunk files oldest-mtime first and adopts them newest-to-oldest
     /// at the LRU tail so the oldest chunks end up closest to the LRU eviction head.
     pub fn adopt_found_chunks(&mut self, found: &mut [FoundChunk]) {
@@ -445,21 +379,6 @@ pub fn try_append_batch_get(
         gets.push(BatchGetRange { off, len: u64::from(len) });
     }
     Some(add)
-}
-
-/// Staged chunks buffered in memory until remote checksum verification succeeds.
-#[derive(Clone, Debug, Default)]
-pub struct StagedChunks {
-    pub chunks: Vec<(u32, Vec<u8>)>,
-}
-
-impl StagedChunks {
-    pub fn push(&mut self, idx: u32, piece: &[u8]) {
-        if self.chunks.iter().any(|(i, _)| *i == idx) {
-            return;
-        }
-        self.chunks.push((idx, piece.to_vec()));
-    }
 }
 
 /// Computes the chunk index and byte length to prime for one `TierPartRef`.

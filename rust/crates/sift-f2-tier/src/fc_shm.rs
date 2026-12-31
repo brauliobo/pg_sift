@@ -5,7 +5,7 @@ use crate::cache::{fc_key_hash, fc_shard_and_home};
 use crate::s3::{parse_content_range_full, retryable_http_status};
 use crate::wire::RemoteRange;
 
-pub(crate) const FC_SHARDS: usize = 32;
+pub const FC_SHARDS: usize = 32;
 pub const FC_DIR_COUNT: usize = 32;
 pub const FC_DIR_CAP: usize = 480;
 pub(crate) const FC_TRAILER_LEN: u64 = 8;
@@ -24,7 +24,8 @@ pub struct FcLoc {
     pub payload_crc: u32,
 }
 
-/// Safe Rust mirror of `FcSlot` (excluding PG atomic wrapper; caller holds shard `LWLock`).
+/// One chunk in shared memory, guarded by the lock of its shard.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct FcSlotState {
     pub dir_hash: u64,
@@ -41,7 +42,8 @@ pub struct FcSlotState {
     pub dir_id: u8,
 }
 
-/// Safe Rust mirror of `FcDirEntry`.
+/// One cache directory in shared memory, guarded by the lock of the directories.
+#[repr(C)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FcDirState {
     pub dir_hash: u64,
@@ -53,6 +55,8 @@ pub struct FcDirState {
     pub recover_owner_pid: i32,
     pub path: [u8; FC_DIR_CAP],
 }
+
+const _: () = assert!(size_of::<FcSlotState>() == 64 && size_of::<FcDirState>() == 512);
 
 impl Default for FcDirState {
     fn default() -> Self {
@@ -69,6 +73,27 @@ impl Default for FcDirState {
     }
 }
 
+pub const QUOTA_SLOTS: usize = 32;
+
+/// The bytes that the backends hold in one cache directory.
+#[derive(Debug)]
+#[repr(C)]
+pub struct QuotaSlot {
+    pub dir_hash: u64,
+    pub bytes: u64,
+    pub counted: bool,
+}
+
+/// The quotas of all cache directories in shared memory; `lock` is a spinlock of the server.
+#[derive(Debug)]
+#[repr(C)]
+pub struct TierQuota {
+    pub lock: u8,
+    pub slots: [QuotaSlot; QUOTA_SLOTS],
+}
+
+const _: () = assert!(size_of::<TierQuota>() == 8 + 24 * QUOTA_SLOTS);
+
 /// Evicted victim returned to the caller for unlinking.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct FcEvictOut {
@@ -80,7 +105,7 @@ pub struct FcEvictOut {
     pub seg_id: u32,
 }
 
-pub(crate) fn fc_dir_find(dirs: &[FcDirState], dir_hash: u64) -> Option<usize> {
+pub fn fc_dir_find(dirs: &[FcDirState], dir_hash: u64) -> Option<usize> {
     dirs.iter().position(|d| d.in_use && d.dir_hash == dir_hash)
 }
 
@@ -101,39 +126,28 @@ pub fn fc_dir_register(dirs: &mut [FcDirState], dir_hash: u64, path: &[u8]) -> O
     None
 }
 
-pub fn fc_dir_ready_op(dirs: &mut [FcDirState], dir_hash: u64, publish: bool) -> bool {
-    let Some(id) = fc_dir_find(dirs, dir_hash) else {
-        return false;
-    };
-    if publish {
-        dirs[id].ready = true;
-        dirs[id].recover_owner_pid = 0;
-    }
-    dirs[id].ready
+pub fn fc_dir_ready(dirs: &[FcDirState], dir_hash: u64) -> bool {
+    fc_dir_find(dirs, dir_hash).is_some_and(|id| dirs[id].ready)
 }
 
-pub fn fc_dir_recover_begin_op(
+/// The last recovered segment, when the caller is the one to recover the directory.
+pub fn fc_dir_recover_begin(
     dirs: &mut [FcDirState],
     dir_hash: u64,
     my_pid: i32,
-    mut pid_is_dead: impl FnMut(i32) -> bool,
-) -> (bool, u32) {
-    let Some(id) = fc_dir_find(dirs, dir_hash) else {
-        return (false, 0);
-    };
+    pid_is_dead: impl FnOnce(i32) -> bool,
+) -> Option<u32> {
+    let id = fc_dir_find(dirs, dir_hash)?;
     let d = &mut dirs[id];
-    if d.ready {
-        return (false, 0);
+    let owner = d.recover_owner_pid;
+    if d.ready || (owner != 0 && owner != my_pid && !pid_is_dead(owner)) {
+        return None;
     }
-    if d.recover_owner_pid == 0 || d.recover_owner_pid == my_pid || pid_is_dead(d.recover_owner_pid) {
-        d.recover_owner_pid = my_pid;
-        (true, d.recovered_seg_id)
-    } else {
-        (false, 0)
-    }
+    d.recover_owner_pid = my_pid;
+    Some(d.recovered_seg_id)
 }
 
-pub fn fc_dir_recover_advance_op(dirs: &mut [FcDirState], dir_hash: u64, seg_id: u32, next_seg_id: u32) {
+pub fn fc_dir_recover_advance(dirs: &mut [FcDirState], dir_hash: u64, seg_id: u32, next_seg_id: u32) {
     if let Some(id) = fc_dir_find(dirs, dir_hash) {
         let d = &mut dirs[id];
         if seg_id > d.recovered_seg_id {
@@ -145,7 +159,7 @@ pub fn fc_dir_recover_advance_op(dirs: &mut [FcDirState], dir_hash: u64, seg_id:
     }
 }
 
-pub fn fc_dir_recover_end_op(dirs: &mut [FcDirState], dir_hash: u64, my_pid: i32, finished: bool) {
+pub fn fc_dir_recover_end(dirs: &mut [FcDirState], dir_hash: u64, my_pid: i32, finished: bool) {
     if let Some(id) = fc_dir_find(dirs, dir_hash) {
         let d = &mut dirs[id];
         if d.recover_owner_pid == my_pid {
@@ -157,29 +171,23 @@ pub fn fc_dir_recover_end_op(dirs: &mut [FcDirState], dir_hash: u64, my_pid: i32
     }
 }
 
-pub fn fc_dir_seg_op(dirs: &mut [FcDirState], dir_hash: u64, op: i32, seg_id: u32, next_seg_id: u32) -> u32 {
-    let Some(id) = fc_dir_find(dirs, dir_hash) else {
-        return if op == 2 { 1 } else { 0 };
-    };
-    let d = &mut dirs[id];
-    match op {
-        0 => d.active_seg_id,
-        1 => {
-            d.active_seg_id = seg_id;
-            if next_seg_id > d.next_seg_id {
-                d.next_seg_id = next_seg_id;
-            }
-            seg_id
-        }
-        _ => {
-            if d.next_seg_id == 0 {
-                d.next_seg_id = 1;
-            }
-            let out = d.next_seg_id;
-            d.next_seg_id = d.next_seg_id.wrapping_add(1);
-            out
-        }
+pub fn fc_dir_active_seg(dirs: &[FcDirState], dir_hash: u64) -> u32 {
+    fc_dir_find(dirs, dir_hash).map_or(0, |id| dirs[id].active_seg_id)
+}
+
+pub fn fc_dir_set_active_seg(dirs: &mut [FcDirState], dir_hash: u64, seg_id: u32, next_seg_id: u32) {
+    if let Some(id) = fc_dir_find(dirs, dir_hash) {
+        let d = &mut dirs[id];
+        d.active_seg_id = seg_id;
+        d.next_seg_id = d.next_seg_id.max(next_seg_id);
     }
+}
+
+pub fn fc_dir_next_seg(dirs: &mut [FcDirState], dir_hash: u64) -> u32 {
+    let Some(id) = fc_dir_find(dirs, dir_hash) else { return 1 };
+    let next = dirs[id].next_seg_id.max(1);
+    dirs[id].next_seg_id = next.wrapping_add(1);
+    next
 }
 
 fn shard_find(

@@ -6,9 +6,7 @@ use crate::f2::storage::tier::obj::{
 use core::ffi::c_void;
 use core::ptr;
 use sift_f2_tier::TierError;
-use sift_f2_tier::obj::{
-    ParsedV2IdxBlock, parse_base_tail, parse_header, parse_v2_idx_block, parse_v2_root, ranges_cover,
-};
+use sift_f2_tier::obj::{ParsedV2IdxBlock, parse_base_tail, parse_header, parse_v2_idx_block, parse_v2_root};
 use sift_f2_tier::wire::{RemoteFooter, RemotePartHeader, RemoteRange};
 
 fn copy_items<T: Copy>(items: &[T]) -> Result<*mut T, TierError> {
@@ -22,7 +20,7 @@ fn copy_items<T: Copy>(items: &[T]) -> Result<*mut T, TierError> {
 pub unsafe fn sift_tier_obj_parse_header(
     buf: *const u8,
     hdr: *mut SiftRemotePartHeaderC,
-    err: *mut SiftTierErrC,
+    err: &mut SiftTierErrC,
 ) -> i32 {
     unsafe {
         if buf.is_null() || hdr.is_null() {
@@ -43,7 +41,7 @@ pub unsafe fn sift_tier_obj_parse_tail(
     hdr: &SiftRemotePartHeaderC,
     tail: *const c_void,
     ranges: *mut *mut SiftRemoteRangeC,
-    err: *mut SiftTierErrC,
+    err: &mut SiftTierErrC,
 ) -> i32 {
     unsafe {
         if tail.is_null() || ranges.is_null() {
@@ -71,7 +69,7 @@ pub unsafe fn sift_tier_obj_parse_v2_root(
     rmeta: *mut SiftRemoteRootMetaC,
     inline_ranges: *mut *mut SiftRemoteRangeC,
     root_entries: *mut *mut SiftRemoteIdxEntryC,
-    err: *mut SiftTierErrC,
+    err: &mut SiftTierErrC,
 ) -> i32 {
     unsafe {
         sift_pg_base::guard::write_opt(image, ptr::null_mut());
@@ -124,7 +122,7 @@ pub unsafe fn sift_tier_obj_parse_v2_idx_block(
     stream_len: u64,
     nentries: *mut u32,
     items_out: &mut *mut c_void,
-    err: *mut SiftTierErrC,
+    err: &mut SiftTierErrC,
 ) -> i32 {
     unsafe {
         sift_pg_base::guard::write_opt(nentries, 0);
@@ -142,13 +140,4 @@ pub unsafe fn sift_tier_obj_parse_v2_idx_block(
             Err(e) => write_tier_err(err, map_tier_status(e.status), &e.msg),
         }
     }
-}
-pub fn sift_tier_ranges_cover(ranges: &[SiftRemoteRangeC], n: u32, off: u64, len: u64, first: &mut u32) -> u32 {
-    if n == 0 || ranges.is_empty() {
-        *first = 0;
-        return 0;
-    }
-    let (start, count) = ranges_cover(ranges, off, len);
-    *first = start as u32;
-    count as u32
 }

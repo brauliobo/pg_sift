@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<391> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<385> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const (),
     crate::storage::build::scan::load_rest as *const (),
     crate::manifest::rt::io_meta::sift_blk_pin as *const (),
@@ -348,12 +348,7 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<391> = sift_pg_ba
     crate::storage::part::tid::sift_tid_hash_build_end as *const (),
     crate::storage::tier::policy::sift_tier_backend as *const (),
     crate::storage::tier::policy::sift_tier_cache as *const (),
-    crate::storage::tier::cache_api::sift_tier_cache_close as *const (),
-    crate::storage::tier::cache_api::sift_tier_cache_open_ext as *const (),
-    crate::storage::tier::cache_api::sift_tier_cache_prime as *const (),
-    crate::storage::tier::cache_api::sift_tier_cache_read_batch_staged as *const (),
-    crate::storage::tier::cache_api::sift_tier_cache_read_staged as *const (),
-    crate::storage::tier::cache_api::sift_tier_cache_stats as *const (),
+    crate::storage::tier::cache::sift_tier_cache_prime as *const (),
     crate::storage::tier::remote_api::sift_tier_check_object as *const (),
     crate::storage::tier::build_anchor::sift_tier_check_remote as *const (),
     crate::storage::tier::policy::sift_tier_cutoff as *const (),
@@ -364,7 +359,6 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<391> = sift_pg_ba
     crate::storage::tier::prefetch::sift_tier_pf_enqueue as *const (),
     crate::storage::tier::prefetch::sift_tier_pf_open as *const (),
     crate::storage::tier::policy::sift_tier_policy_by_id as *const (),
-    crate::storage::tier::cache_api::sift_tier_quota_recalibrate as *const (),
     crate::storage::tier::policy::sift_tier_raise as *const (),
     crate::storage::tier::policy::sift_tier_ref_find as *const (),
     crate::storage::tier::policy::sift_tier_refs as *const (),

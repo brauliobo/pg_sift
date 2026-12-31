@@ -958,7 +958,7 @@ st_op_part_tier(uint32 op, PartitionTier *r) {
 					if (tst != SIFT_TIER_OK)
 						sift_tier_raise(tst, &terr, r->mode == 2 ? "cannot read ranges of a part in object storage" : "cannot read a part in object storage");
 				}
-				else if (via.be->ops->get_batch) {
+				else {
 					char		names[SIFT_TIER_FETCH_BATCH][160];
 					const char *keys[SIFT_TIER_FETCH_BATCH];
 					SiftTierStatus tst;

@@ -59,9 +59,7 @@ pub(super) const CRT_HOST: CrtHost = CrtHost {
     sift_struct_epoch_enter: crate::sys::crt::host::shm::sift_struct_epoch_enter,
     sift_struct_epoch_floor: crate::sys::crt::host::shm::sift_struct_epoch_floor,
     sift_struct_epoch_leave: crate::sys::crt::host::shm::sift_struct_epoch_leave,
-    sift_tier_quota_dsm_get: |a0, a1| unsafe {
-        crate::sys::crt::host::shm::sift_tier_quota_dsm_get(a0.cast(), a1.cast())
-    },
+    sift_tier_quota: crate::sys::crt::host::shm::sift_tier_quota,
     sift_try_index_open_nowait: crate::sys::crt::host::sql_inspect::sift_try_index_open_nowait,
     sift_par_end: crate::sys::crt::host::worker_par::sift_par_end,
     sift_par_enter: crate::sys::crt::host::worker_par::sift_par_enter,

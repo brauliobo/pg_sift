@@ -7,6 +7,7 @@ use super::{store_from_oid_impl, store_open_impl};
 use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule::CExcReader;
 use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Store, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
+use crate::f2::storage::common::opt_cstr_str;
 use crate::storage::store::pg::{pg_part_open_desc, pg_pin_exc, pg_pin_open, pg_pin_release, pg_pin_zones};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
@@ -25,10 +26,6 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static JPATH_LOCAL: RefCell<JpathLocalCache> = RefCell::new(JpathLocalCache::new());
-}
-#[inline]
-pub fn cstr_str<'a>(p: *const c_char) -> &'a str {
-    unsafe { crate::f2::storage::common::opt_cstr_str(p) }
 }
 use super::jsonb_key::{
     extract_bms, jpath_key_bytes, jpath_make_key, jpath_shm_lookup, jpath_shm_store, plan_unhydrated_tail_hash,
@@ -62,11 +59,11 @@ fn resolve_jsonb_leaf(
                 kind: d.kind,
                 store: d.store,
                 col_type: d.r#type,
-                name: cstr_str(d.name),
-                path: cstr_str(d.path),
+                name: opt_cstr_str(d.name),
+                path: opt_cstr_str(d.path),
             })
             .collect();
-        let kstrs: Vec<&str> = kptrs[..nkeys].iter().map(|&p| cstr_str(p)).collect();
+        let kstrs: Vec<&str> = kptrs[..nkeys].iter().map(|&p| opt_cstr_str(p)).collect();
         let first_opt = (first >= 0).then_some(first as usize);
         let res = match mode {
             0 => find_jsonb_leaf_at(&metas, first_opt, att, &kstrs, "", true).map_or(-1, |i| i as c_int),

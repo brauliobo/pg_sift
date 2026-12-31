@@ -1,23 +1,21 @@
 use crate::c::sift_host_interrupt_pending;
-use crate::f2::storage::abi::{KEY_SLOT_LEN, LISTING_CAP};
-use crate::f2::storage::common::pg_alloc_cur;
+use crate::f2::storage::abi::LISTING_CAP;
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_IO, SIFT_TIER_E_URI, SIFT_TIER_OK, SiftTierErrC, map_tier_status, write_tier_err,
 };
-use crate::f2::storage::tier::io::{CTierBackend, CTierListing, CTierOpen, CTierRangeGet, sift_tier_list_close};
+use crate::f2::storage::tier::io::{CTierBackend, CTierOpen, ListCursor, Listing};
 use crate::f2::storage::tier::prefetch::CTierAsyncDone;
 use crate::f2::storage::tier::s3::{
     CCurlReq, CS3Be, GetenvFn, PreparedReq, env_value, http_fail, load_credentials_into, parse_endpoint,
-    reload_credentials, s3_get_impl, s3_prepare, s3_request, validate_range_response,
+    reload_credentials, s3_prepare, s3_request, validate_range_response,
 };
-use crate::f2::storage::tier::s3_api::sift_r3_s3_ops;
-use crate::f2::storage::tier::upload::cstr_str;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
 use sift_f2_tier::s3::{parse_list_v2_xml, retryable_http_status};
 use sift_f2_tier::sigv4::uri_encode;
 use sift_f2_tier::wire::key_ok;
+use sift_pg_base::guard::cstr_or_empty;
 struct S3AsyncReq {
     curl_req: CCurlReq,
     _prep: PreparedReq,
@@ -25,112 +23,88 @@ struct S3AsyncReq {
     user_ud: *mut c_void,
     key: String,
     off: u64,
-    len: u64,
-    dst: *mut u8,
+    dst: *mut [u8],
 }
 use crate::f2::storage::tier::curl_policy::{sift_curl_close, sift_curl_open};
 use crate::f2::storage::tier::remote_api::{
     sift_curl_multi_cancel, sift_curl_multi_pop, sift_curl_multi_step, sift_curl_multi_submit,
 };
-pub(crate) unsafe fn sift_rs_s3_list(
-    be: *mut CTierBackend,
-    prefix: *const c_char,
-    page: *mut CTierListing,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (b, pg) = (&mut *be.cast::<CS3Be>(), &mut *page);
-        let pref_s = cstr_str(prefix);
-        pg.n = 0;
-        let full = if b.prefix.is_empty() { pref_s.to_owned() } else { format!("{}/{pref_s}", b.prefix) };
+impl CS3Be {
+    pub(crate) fn list(
+        &mut self,
+        prefix: &str,
+        page: &mut Listing,
+        err: &mut SiftTierErrC,
+    ) -> Result<c_int, sift_host::SiftError> {
+        page.keys.clear();
+        let full = if self.prefix.is_empty() { prefix.to_owned() } else { format!("{}/{prefix}", self.prefix) };
         let enc = uri_encode(&full, false);
-        let token = if !pg.cursor.is_null() { Some(uri_encode(cstr_str(pg.cursor.cast()), false)) } else { None };
-        let query = match token {
-            Some(ref t) => {
-                format!("continuation-token={t}&list-type=2&max-keys={LISTING_CAP}&prefix={enc}")
-            }
-            None => format!("list-type=2&max-keys={LISTING_CAP}&prefix={enc}"),
+        let token = match core::mem::take(&mut page.cursor) {
+            ListCursor::Token(t) => format!("continuation-token={}&", uri_encode(&t, false)),
+            _ => String::new(),
         };
-        sift_tier_list_close(be, page);
+        let query = format!("{token}list-type=2&max-keys={LISTING_CAP}&prefix={enc}");
         let mut body_ptr = ptr::null_mut();
         let mut r = CCurlReq { grow: &mut body_ptr, ..CCurlReq::default() };
-        let mut rc = s3_request(b, "GET", None, &query, 0, 0, EMPTY_SHA256_HEX, &mut r, tier_err)?;
+        let mut rc = s3_request(self, "GET", None, &query, 0, 0, EMPTY_SHA256_HEX, &mut r, err)?;
+        // SAFETY: the request left null or a NUL-terminated body that it allocated for us.
+        let body = unsafe {
+            let body = sift_pg_base::guard::cstr_or_empty(body_ptr).to_owned();
+            sift_pg_base::guard::free_opt(body_ptr);
+            body
+        };
         if rc == SIFT_TIER_OK && r.status != 200 {
-            rc = http_fail(&r, tier_err, "the listing", pref_s);
+            rc = http_fail(&r, err, "the listing", prefix);
         }
-        let body_s = if body_ptr.is_null() { "" } else { cstr_str(body_ptr) };
-        if rc == SIFT_TIER_OK {
-            match parse_list_v2_xml(body_s, &b.prefix, pref_s) {
-                Ok(parsed) => {
-                    if let Some(next_tok) = parsed.next_cursor {
-                        let bytes = next_tok.as_bytes();
-                        let dst = pg_alloc_cur(bytes.len() + 1, false)?;
-                        sift_pg_base::guard::write_cstr(dst, bytes);
-                        pg.cursor = dst.cast();
-                    }
-                    for rel_k in &parsed.keys {
-                        if (pg.n as usize) == LISTING_CAP {
-                            rc = write_tier_err(
-                                tier_err,
-                                SIFT_TIER_E_IO,
-                                &format!("the listing of {pref_s} exceeds its page size"),
-                            );
-                            break;
-                        }
-                        let slot = &mut pg.keys[pg.n as usize];
-                        slot.fill(0);
-                        let kb = rel_k.as_bytes();
-                        let n = kb.len().min(KEY_SLOT_LEN - 1);
-                        for (d, &ch) in slot[..n].iter_mut().zip(&kb[..n]) {
-                            *d = ch as c_char;
-                        }
-                        pg.n += 1;
-                    }
-                }
-                Err(e) => {
-                    rc = write_tier_err(tier_err, map_tier_status(e.status), &e.msg);
-                }
-            }
+        if rc != SIFT_TIER_OK {
+            return Ok(rc);
         }
-        sift_pg_base::guard::free_opt(body_ptr);
-        rc_out.write(rc);
-        Ok(())
+        let mut parsed = match parse_list_v2_xml(&body, &self.prefix, prefix) {
+            Ok(parsed) => parsed,
+            Err(e) => return Ok(write_tier_err(err, map_tier_status(e.status), &e.msg)),
+        };
+        if let Some(next) = parsed.next_cursor {
+            page.cursor = ListCursor::Token(next);
+        }
+        if parsed.keys.len() > LISTING_CAP {
+            parsed.keys.truncate(LISTING_CAP);
+            rc = write_tier_err(err, SIFT_TIER_E_IO, &format!("the listing of {prefix} exceeds its page size"));
+        }
+        page.keys = parsed.keys;
+        Ok(rc)
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_s3_async_submit(
+pub(crate) unsafe fn sift_r3_s3_async_submit(
     be: *mut CTierBackend,
     owner: *mut c_void,
-    get: *const CTierRangeGet,
+    ks: &str,
+    off: u64,
+    dst: *mut [u8],
     ud: *mut c_void,
     out: *mut *mut c_void,
-    err: *mut SiftTierErrC,
+    err: &mut SiftTierErrC,
 ) -> c_int {
     unsafe {
-        let (b, g) = {
-            out.write(ptr::null_mut());
-            (&*be.cast::<CS3Be>(), &*get)
-        };
-        let ks = cstr_str(g.key);
+        out.write(ptr::null_mut());
+        let (b, len) = (&*be.cast::<CS3Be>(), dst.len() as u64);
         if !key_ok(ks) {
             return write_tier_err(err, SIFT_TIER_E_ARG, &format!("{ks} is not an object name"));
         }
-        if g.len == 0 {
+        if len == 0 {
             return write_tier_err(err, SIFT_TIER_E_ARG, &format!("an empty range of {ks}"));
         }
-        let prep = match s3_prepare(b, "GET", Some(ks), "", g.off, g.len, EMPTY_SHA256_HEX, err) {
+        let prep = match s3_prepare(b, "GET", Some(ks), "", off, len, EMPTY_SHA256_HEX, err) {
             Ok(p) => p,
             Err(rc) => return rc,
         };
         let mut boxed = Box::new(S3AsyncReq {
-            curl_req: CCurlReq { dst: g.dst.cast::<c_char>(), dst_cap: g.len, ..CCurlReq::default() },
+            curl_req: CCurlReq { dst: dst.cast::<c_char>(), dst_cap: len, ..CCurlReq::default() },
             _prep: prep,
             xfer: ptr::null_mut(),
             user_ud: ud,
             key: ks.to_owned(),
-            off: g.off,
-            len: g.len,
-            dst: g.dst,
+            off,
+            dst,
         });
         boxed._prep.apply_to(&mut boxed.curl_req);
         let raw = Box::into_raw(boxed);
@@ -147,12 +121,12 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_submit(
         SIFT_TIER_OK
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_s3_async_step(
+pub(crate) unsafe fn sift_r3_s3_async_step(
     be: *mut CTierBackend,
     owner: *mut c_void,
     wait_ms: c_int,
     inflight: *mut c_int,
-    err: *mut SiftTierErrC,
+    err: &mut SiftTierErrC,
 ) -> c_int {
     unsafe {
         let b = &*be.cast::<CS3Be>();
@@ -162,40 +136,34 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_step(
 pub(crate) unsafe fn sift_rs_s3_async_pop(
     be: *mut CTierBackend,
     owner: *mut c_void,
-    done: *mut CTierAsyncDone,
-    popped_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<Option<CTierAsyncDone>, sift_host::SiftError> {
     unsafe {
         let b = &mut *be.cast::<CS3Be>();
         let mut terr = SiftTierErrC::default();
         let Some((_creq, ud, mut st_tier)) = sift_curl_multi_pop(b.curl, owner, &mut terr) else {
-            popped_out.write(false);
-            return Ok(());
+            return Ok(None);
         };
         let Some(req) = sift_pg_base::guard::take_raw_box(ud.cast::<S3AsyncReq>()) else {
-            popped_out.write(false);
-            return Ok(());
+            return Ok(None);
         };
         if st_tier == SIFT_TIER_OK {
-            st_tier = validate_range_response(&req.curl_req, &req.key, req.off, req.len, &mut terr);
+            st_tier = validate_range_response(&req.curl_req, &req.key, req.off, req.dst.len() as u64, &mut terr);
             let code = req.curl_req.status as u16;
             if st_tier != SIFT_TIER_OK
                 && (retryable_http_status(code)
                     || ((req.curl_req.status == 400 || req.curl_req.status == 403) && reload_credentials(b)))
             {
                 terr = SiftTierErrC::default();
-                st_tier = s3_get_impl(b, &req.key, req.off, req.len, req.dst, &mut terr)?;
+                st_tier = b.get(&req.key, req.off, &mut *req.dst, &mut terr)?;
             }
         } else if !sift_host_interrupt_pending() {
             terr = SiftTierErrC::default();
-            st_tier = s3_get_impl(b, &req.key, req.off, req.len, req.dst, &mut terr)?;
+            st_tier = b.get(&req.key, req.off, &mut *req.dst, &mut terr)?;
         }
-        done.write(CTierAsyncDone { ud: req.user_ud, status: st_tier, err: terr });
-        popped_out.write(true);
-        Ok(())
+        Ok(Some(CTierAsyncDone { ud: req.user_ud, status: st_tier, err: terr }))
     }
 }
-pub(crate) unsafe extern "C" fn sift_r3_s3_async_cancel(be: *mut CTierBackend, req: *mut c_void) {
+pub(crate) unsafe fn sift_r3_s3_async_cancel(be: *mut CTierBackend, req: *mut c_void) {
     sift_pg_base::ffi_catch_or!((), unsafe {
         if req.is_null() {
             return;
@@ -207,7 +175,7 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_cancel(be: *mut CTierBackend, r
         sift_curl_multi_cancel(b.curl, r.xfer.cast());
     });
 }
-pub(crate) unsafe extern "C" fn sift_r3_s3_close(be: *mut CTierBackend) {
+pub(crate) unsafe fn sift_r3_s3_close(be: *mut CTierBackend) {
     sift_pg_base::ffi_catch_or!((), unsafe {
         let Some(mut b) = sift_pg_base::guard::take_raw_box(be.cast::<CS3Be>()) else {
             return;
@@ -222,17 +190,17 @@ pub(crate) unsafe fn sift_tier_s3_open(
     r2: bool,
     bucket: *const c_char,
     prefix: *const c_char,
-    err: *mut SiftTierErrC,
+    err: &mut SiftTierErrC,
 ) -> *mut CTierBackend {
     unsafe {
-        let bucket_s = cstr_str(bucket).to_owned();
-        let prefix_s = cstr_str(prefix).to_owned();
+        let bucket_s = cstr_or_empty(bucket).to_owned();
+        let prefix_s = cstr_or_empty(prefix).to_owned();
         let Ok(curl) = sift_curl_open(open.curl_soname, err) else {
             return ptr::null_mut();
         };
         let getenv_fn: Option<GetenvFn> = open.getenv_fn;
         let region_env = env_value(getenv_fn, "AWS_REGION").or_else(|| env_value(getenv_fn, "AWS_DEFAULT_REGION"));
-        let ep_s = cstr_str(open.endpoint);
+        let ep_s = cstr_or_empty(open.endpoint);
         let (scheme, host, path_style) = if !ep_s.is_empty() {
             let Some((sc, ho)) = parse_endpoint(ep_s) else {
                 {
@@ -277,7 +245,7 @@ pub(crate) unsafe fn sift_tier_s3_open(
             return ptr::null_mut();
         };
         let boxed = Box::new(CS3Be {
-            base: CTierBackend { ops: sift_r3_s3_ops().cast(), is_local: false, _pad: [0; 7] },
+            base: CTierBackend { is_local: false },
             curl,
             getenv_fn,
             path_style,

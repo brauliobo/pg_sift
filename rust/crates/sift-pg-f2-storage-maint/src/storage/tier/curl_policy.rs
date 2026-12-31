@@ -97,7 +97,7 @@ use crate::abi::externs::{dlclose, dlopen};
 pub(crate) fn sift_curl_c_wait_nap(ms: c_long) {
     unsafe { sift_wait(0, ms) }
 }
-pub(crate) unsafe fn sift_curl_open(soname: *const c_char, err: *mut SiftTierErrC) -> Result<*mut CSiftCurl, c_int> {
+pub(crate) unsafe fn sift_curl_open(soname: *const c_char, err: &mut SiftTierErrC) -> Result<*mut CSiftCurl, c_int> {
     unsafe {
         use crate::f2::storage::tier::core::SIFT_TIER_E_NO_CURL;
         const DEFAULT_LIB: &CStr = if cfg!(target_os = "macos") { c"libcurl.4.dylib" } else { c"libcurl.so.4" };
@@ -324,7 +324,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
     owner: *mut c_void,
     r: *mut CSiftCurlReq,
     ud: *mut c_void,
-    tier_err: *mut SiftTierErrC,
+    tier_err: &mut SiftTierErrC,
 ) -> Result<(c_int, *mut c_void), sift_host::SiftError> {
     unsafe {
         req_reset_reply(&mut *r);
@@ -377,7 +377,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_step(
     owner: *mut c_void,
     wait_ms: c_int,
     owner_inflight: *mut c_int,
-    tier_err: *mut SiftTierErrC,
+    tier_err: &mut SiftTierErrC,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let (cr, st) = (&*c, curl_st(&*c));
@@ -415,7 +415,7 @@ pub(crate) struct CurlPop {
 pub(crate) unsafe fn sift_rs_curl_multi_pop(
     c: *mut CSiftCurl,
     owner: *mut c_void,
-    tier_err: *mut SiftTierErrC,
+    tier_err: &mut SiftTierErrC,
 ) -> Result<Option<CurlPop>, sift_host::SiftError> {
     unsafe {
         let (cr, st) = (&*c, curl_st(&*c));
@@ -483,7 +483,7 @@ unsafe fn drain_completed_xfers(
     xfers: &mut [*mut c_void],
     held: &mut *mut sift_abi::PgErrorData,
 ) {
-    while let Ok(Some(pop)) = unsafe { sift_rs_curl_multi_pop(c, owner, ptr::null_mut()) } {
+    while let Ok(Some(pop)) = unsafe { sift_rs_curl_multi_pop(c, owner, &mut SiftTierErrC::default()) } {
         if !pop.held.is_null() {
             *held = pop.held;
             break;
@@ -498,7 +498,7 @@ pub(crate) unsafe fn sift_rs_curl_perform_batch(
     c: *mut CSiftCurl,
     requests: *mut CSiftCurlReq,
     n: c_int,
-    tier_err: *mut SiftTierErrC,
+    tier_err: &mut SiftTierErrC,
 ) -> Result<(c_int, *mut sift_abi::PgErrorData), sift_host::SiftError> {
     unsafe {
         let count = n.max(0) as usize;
@@ -557,7 +557,7 @@ pub(crate) struct CurlOnce {
 pub(crate) unsafe fn sift_rs_curl_perform_once(
     c: *mut CSiftCurl,
     r: *mut CSiftCurlReq,
-    tier_err: *mut SiftTierErrC,
+    tier_err: &mut SiftTierErrC,
 ) -> Result<CurlOnce, sift_host::SiftError> {
     unsafe {
         let (cr, req) = (&*c, &mut *r);

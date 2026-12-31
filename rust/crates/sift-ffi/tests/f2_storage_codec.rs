@@ -64,9 +64,7 @@ use sift_pg_f2_storage::storage::tier::obj::{
     SiftRemotePartHeaderC, SiftRemoteRangeC, SiftTierObjC, SiftTierPartSrcC, sift_tier_obj_build, sift_tier_obj_digest,
     sift_tier_obj_free, sift_tier_object_key_ver,
 };
-use sift_pg_f2_storage::storage::tier::obj_parse::{
-    sift_tier_obj_parse_header, sift_tier_obj_parse_tail, sift_tier_ranges_cover,
-};
+use sift_pg_f2_storage::storage::tier::obj_parse::{sift_tier_obj_parse_header, sift_tier_obj_parse_tail};
 
 #[unsafe(no_mangle)]
 extern "C" fn sift_host_interrupt_pending() -> bool {
@@ -426,9 +424,10 @@ fn tier_obj_ttl_and_cube_helpers() {
         assert_eq!(sift_tier_obj_parse_header(hdr_bytes.as_ptr().cast(), &mut parsed_hdr, &mut err), 0);
         let mut parsed_ranges: *mut SiftRemoteRangeC = ptr::null_mut();
         assert_eq!(sift_tier_obj_parse_tail(&parsed_hdr, obj.tail.cast(), &mut parsed_ranges, &mut err), 0);
-        let mut first_r = 0u32;
-        assert_eq!(sift_tier_ranges_cover(opt_slice(parsed_ranges, 2), 2, 100, 40, &mut first_r), 2);
-        assert_eq!(first_r, 0);
+        assert_eq!(
+            opt_slice(parsed_ranges, 2).iter().map(|r| (r.off, r.len)).collect::<Vec<_>>(),
+            [(0, 128), (128, 128)]
+        );
         sift_host_free(parsed_ranges.cast());
         sift_tier_obj_free(&mut obj);
 

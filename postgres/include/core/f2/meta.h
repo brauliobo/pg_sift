@@ -223,7 +223,7 @@ StaticAssertDecl(offsetof(SiftTierDirPageData, refs) == 32, "SiftTierDirPageData
 StaticAssertDecl(offsetof(SiftTierDirPageData, crc32c) == SIFT_PAGE_CRC_OFF, "the checksum of the page sits where the metadata pages have it");
 #define SIFT_TIERDIR_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftTierDirPageData, refs)) / sizeof(SiftTierPartRef))
 StaticAssertDecl(SIFT_TIERDIR_CAP == 84, "a directory page holds 84 refs");
-#define sift_tier_grace_us ((int64 (*)(void)) sift_vtbl_f2_storage_host_pg[356])
+#define sift_tier_grace_us ((int64 (*)(void)) sift_vtbl_f2_storage_host_pg[351])
 typedef enum SiftIoMode
 {
 	SIFT_IOS_FULL_SEQ,			/* the whole byte range of a part or section: sequential, a ring of its own when it is long */

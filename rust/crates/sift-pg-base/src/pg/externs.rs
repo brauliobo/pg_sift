@@ -1,3 +1,4 @@
+pub use super::shmem::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
 pub use crate::abi::externs::{MemoryContextDelete, sift_host_alloc_huge, sift_host_current_mcxt};
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 use crate::abi::pg_types::CMallinfo2;
@@ -186,8 +187,6 @@ unsafe extern "C" {
     pub fn sift_r3_host_mcxt_chunk_ctx(ptr: *mut u8) -> *mut HostMemCtx;
     pub fn sift_r3_host_read_next_fxid() -> u64;
     pub fn sift_r3_host_recovery_in_progress() -> bool;
-    pub fn sift_shm_host_lwlock_acq(lock: *mut LWLock, exclusive: bool);
-    pub fn sift_shm_host_lwlock_rel(lock: *mut LWLock);
     pub fn sift_shm_host_spin_lock(lock: *mut u8);
     pub fn sift_shm_host_spin_unlock(lock: *mut u8);
     pub fn sift_shm_host_dsa_addr(area: *mut PgDsaArea, dp: u64) -> *mut u8;

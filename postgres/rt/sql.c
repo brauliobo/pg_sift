@@ -117,8 +117,6 @@ R3_G0(char *sift_r3_test_limits_val);
 #define CRT_READ(proto) extern proto; proto {
 #define CRT_QUERY(proto, ...) extern proto; proto { __VA_ARGS__ }
 #define CRT_ACTION(proto, ...) CRT_BEGIN(proto) __VA_ARGS__ CRT_END
-CRT_QUERY(void sift_shm_host_lwlock_acq(void *l, bool ex), LWLockAcquire((LWLock *) l, ex ? LW_EXCLUSIVE : LW_SHARED);)
-CRT_QUERY(void sift_shm_host_lwlock_rel(void *l), LWLockRelease((LWLock *) l);)
 CRT_QUERY(void sift_shm_host_spin_lock(void *l), SpinLockAcquire((slock_t *) l);)
 CRT_QUERY(void sift_shm_host_spin_unlock(void *l), SpinLockRelease((slock_t *) l);)
 CRT_QUERY(void *sift_shm_host_dsa_addr(void *a, uint64 dp), return dsa_get_address((dsa_area *) a, (dsa_pointer) dp);)

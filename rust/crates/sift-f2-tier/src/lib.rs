@@ -8,8 +8,8 @@
 //!   incremental Castagnoli CRC32C, and AWS Signature Version 4 signer.
 //! - Abstract `ObjectStore` transport trait with `InMemoryObjectStore`,
 //!   `LocalDirObjectStore` (`file://`), and `S3RequestBuilder` / `S3ObjectStore`.
-//! - Bounded local `FileCache` (sharded `.chk` files with LRU eviction) and
-//!   crash-safe persistent `NvmeSegCache` (`SNVM`/`SNVF` multi-64 KiB segments).
+//! - Bounded local `chunk_cache`: sharded `.chk` files with LRU eviction, or
+//!   crash-safe persistent segments (`SNVM`/`SNVF`, multiples of 64 KiB).
 //! - Ranged `PrefetchPlan` coalescer, `TierPolicy` / `TtlPolicy` classification,
 //!   and `TierMaint` tier-out, rehydrate, and 2-phase safe orphan sweep.
 
@@ -19,6 +19,7 @@ use sift_host::SiftError;
 
 pub mod cache;
 pub mod cache_engine;
+pub mod chunk_cache;
 pub mod compact_vac_run_wire_types;
 pub mod crypto;
 pub mod curl_state;
@@ -40,11 +41,9 @@ pub mod test_sql_host_wire_types;
 pub mod test_sql_pull_prune_records;
 pub mod test_sql_stats_records;
 pub mod tier_curl_cb_records;
-pub mod tier_fc_shm_wire_types;
 pub mod tier_prefetch_records;
 pub mod tier_prefetch_wire_types;
 pub mod tier_sweep_wire_types;
-pub mod tier_upload_abi_types;
 pub mod wire;
 pub mod writer;
 
@@ -55,8 +54,8 @@ pub use cache::{
 pub use crypto::{EMPTY_SHA256_HEX, SHA256_LEN, Sha256, crc32c_extend, fmix64, fnv1a_dir_hash, hex_encode, sha256_hex};
 pub use maint::{SweepGate, is_disposable_artifact, mark_is_due, parse_orphan_marker};
 pub use nvmeseg::{
-    CHUNK_MAGIC, ChunkTrailer, NVME_SEG_MAGIC, NVME_SEG_MAX_ENTRIES, NVME_SEG_VERSION, NvmeSegCache, NvmeSegEntry,
-    NvmeSegFooter, NvmeSegHeader, parse_tmp_pid,
+    CHUNK_MAGIC, ChunkTrailer, NVME_SEG_MAGIC, NVME_SEG_MAX_ENTRIES, NVME_SEG_VERSION, NvmeSegEntry, NvmeSegFooter,
+    NvmeSegHeader, parse_tmp_pid,
 };
 pub use obj::{
     ParsedV2IdxBlock, parse_base_tail, parse_header, parse_v2_idx_block, parse_v2_root, ranges_cover, v2_index_plan,

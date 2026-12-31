@@ -81,7 +81,7 @@ rs_safe fn sift_struct_epoch_attach() -> Result<bool, sift_host::SiftError>;
 c_unsafe fn sift_struct_epoch_enter(rel: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_struct_epoch_floor(rel: *mut sift_abi::HostRel) -> u64;
 c_unsafe fn sift_struct_epoch_leave(rel: *mut sift_abi::HostRel);
-rs_unsafe fn sift_tier_quota_dsm_get(lock_out: *mut *mut c_void, slots_out: *mut *mut c_void) -> bool;
+rs_safe fn sift_tier_quota() -> *mut sift_f2_tier::fc_shm::TierQuota;
 c_unsafe fn sift_try_index_open_nowait(relid: u32, lock: c_int, busy: *mut bool) -> *mut sift_abi::HostRel;
 c_unsafe fn sift_par_end(ldr: *mut sift_abi::HostParallelLeader);
 c_unsafe fn sift_par_enter(concurrent: bool) -> *mut sift_abi::HostParallelLeader;

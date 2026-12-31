@@ -1,15 +1,16 @@
 use crate::f2::storage::abi::OFF_PART_HDR_NGRANULES;
 use crate::f2::storage::abi::base::{CGranuleDesc, SEC_GRANULES, sift_f2d_part_section};
 use crate::f2::storage::abi::consts::OFF_PART_REMOTE;
-use crate::f2::storage::tier::cache_api::{sift_tier_cache_has_range, sift_tier_cache_slot_gen};
+use crate::f2::storage::tier::cache::TierCache;
 use crate::f2::storage::tier::core::{SIFT_TIER_E_CORRUPT, SIFT_TIER_OK, SiftTierErrC, write_tier_err};
-use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
-use crate::f2::storage::tier::obj_parse::sift_tier_ranges_cover;
+use crate::f2::storage::tier::io::CTierBackend;
+use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftTierRemote;
 use sift_f2_tier::crypto::crc32c_extend;
+use sift_f2_tier::obj::ranges_cover;
 use sift_f2_tier::prefetch::{
     PrefetchConfig, PrefetchPlan, RawRange, SIFT_TIER_PF_MAX_CONCURRENT, SIFT_TIER_PF_MAX_OUTSTANDING,
     SIFT_TIER_PF_WINDOW_GRANULES,
@@ -21,15 +22,17 @@ use sift_f2_tier::tier_prefetch_records::{
 };
 use sift_f2_tier::wire::{RemotePartHeader, SIFT_TIER_OBJ_V2};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::frame::global as pg_global;
 /// C-ABI mirror of `SiftTierVia` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CTierVia {
     pub be: *mut CTierBackend,
-    pub cache: *mut c_void,
+    pub cache: *mut TierCache,
 }
 const _: () = assert!(size_of::<CTierVia>() == 16);
-pub use sift_f2_tier::tier_prefetch_wire_types::{CRemoteRange, CTierRawRange};
+pub use sift_f2_tier::tier_prefetch_wire_types::CTierRawRange;
+pub use sift_f2_tier::wire::RemoteRange;
 /// C-ABI mirror of `SiftTierAsyncDone` (240 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -39,32 +42,10 @@ pub struct CTierAsyncDone {
     pub err: SiftTierErrC,
 }
 const _: () = assert!(size_of::<CTierAsyncDone>() == 240);
-type AsyncSubmitFn = unsafe extern "C" fn(
-    be: *mut CTierBackend,
-    owner: *mut c_void,
-    get: *const CTierRangeGet,
-    ud: *mut c_void,
-    out: *mut *mut c_void,
-    err: *mut SiftTierErrC,
-) -> c_int;
-type AsyncStepFn = unsafe extern "C" fn(
-    be: *mut CTierBackend,
-    owner: *mut c_void,
-    wait_ms: c_int,
-    inflight: *mut c_int,
-    err: *mut SiftTierErrC,
-) -> c_int;
-type AsyncPopFn = unsafe extern "C" fn(be: *mut CTierBackend, owner: *mut c_void, done: *mut CTierAsyncDone) -> bool;
-type AsyncCancelFn = unsafe extern "C" fn(be: *mut CTierBackend, req: *mut c_void);
-#[repr(C)]
-struct CTierBackendOpsPartial {
-    _head: [*const c_void; 8],
-    async_submit: Option<AsyncSubmitFn>,
-    async_step: Option<AsyncStepFn>,
-    async_pop: Option<AsyncPopFn>,
-    async_cancel: Option<AsyncCancelFn>,
-}
 use crate::f2::storage::tier::policy::op_dispatch::{sift_r3_tier_host_pf_open_try, sift_r3_tier_pf_register_cb};
+use crate::f2::storage::tier::s3_open::{
+    sift_r3_s3_async_cancel, sift_r3_s3_async_step, sift_r3_s3_async_submit, sift_rs_s3_async_pop,
+};
 #[derive(Debug)]
 struct PfSlot {
     active: bool,
@@ -127,8 +108,8 @@ unsafe fn remote_stream_len(r: *const c_void) -> u64 {
     unsafe { r.byte_add(OFF_REMOTE_HDR + OFF_HDR_STREAM_LEN).cast::<u64>().read() }
 }
 #[inline]
-unsafe fn remote_ranges(r: *const c_void) -> *const CRemoteRange {
-    unsafe { r.byte_add(OFF_REMOTE_RANGES).cast::<*const CRemoteRange>().read() }
+unsafe fn remote_ranges(r: *const c_void) -> *const RemoteRange {
+    unsafe { r.byte_add(OFF_REMOTE_RANGES).cast::<*const RemoteRange>().read() }
 }
 #[inline]
 unsafe fn remote_key_ptr(r: *const c_void) -> *const c_char {
@@ -163,14 +144,14 @@ impl RustTierPrefetch {
             if self.queue[self.qhead..].iter().any(|q| q.stream_off <= off && q.stream_off + q.len >= end) {
                 return true;
             }
-            if !self.via.cache.is_null() {
-                let base = remote_stream_base(self.remote);
-                if sift_tier_cache_has_range(self.via.cache.cast(), remote_ref_ptr(self.remote).cast(), base + off, len)
-                {
-                    return true;
-                }
-            }
-            false
+            let base = remote_stream_base(self.remote);
+            let obj = (*remote_ref_ptr(self.remote).cast::<SiftTierPartRefC>()).object();
+            self.via.cache.as_mut().is_some_and(|c| {
+                pg_global::result_out(false, |has| {
+                    *has = c.has_range(obj, base + off, len)?;
+                    Ok(())
+                })
+            })
         }
     }
     fn record_err(&mut self, off: u64, len: u64, st: c_int, err: &SiftTierErrC) {
@@ -182,19 +163,10 @@ impl RustTierPrefetch {
             self.err_detail = *err;
         }
     }
-    fn ops(&self) -> &CTierBackendOpsPartial {
-        unsafe {
-            let be = &*self.via.be;
-            &*be.ops.cast::<CTierBackendOpsPartial>()
-        }
-    }
     fn dispatch(&mut self, owner_ptr: *mut c_void) {
         unsafe {
-            let Some(submit_fn) = self.ops().async_submit else {
-                return;
-            };
             let base = remote_stream_base(self.remote);
-            let key_ptr = remote_key_ptr(self.remote);
+            let key = sift_pg_base::guard::cstr_or_empty(remote_key_ptr(self.remote));
             while self.qhead < self.queue.len() && self.ninflight < SIFT_TIER_PF_MAX_CONCURRENT {
                 let q = &self.queue[self.qhead];
                 if self.inflight_bytes + q.len > SIFT_TIER_PF_MAX_OUTSTANDING {
@@ -213,12 +185,20 @@ impl RustTierPrefetch {
                 slot.len = q_len;
                 slot.first_range = q_first;
                 slot.last_range = q_last;
-                let get =
-                    CTierRangeGet { key: key_ptr, off: base + q_off, len: q_len, dst: slot.buf.as_mut_ptr().cast() };
+                let dst: *mut [u8] = &raw mut slot.buf[..];
                 let mut req = ptr::null_mut();
                 let mut err = SiftTierErrC::default();
                 let ud = (slot_idx + 1) as *mut u8;
-                let st = submit_fn(self.via.be, owner_ptr, &get, ud.cast(), &mut req, &mut err);
+                let st = sift_r3_s3_async_submit(
+                    self.via.be,
+                    owner_ptr,
+                    key,
+                    base + q_off,
+                    dst,
+                    ud.cast(),
+                    &mut req,
+                    &mut err,
+                );
                 if st != SIFT_TIER_OK {
                     slot.buf.clear();
                     slot.req = ptr::null_mut();
@@ -283,14 +263,13 @@ impl RustTierPrefetch {
             if !vgen.is_null() {
                 let vgen_s = opt_slice_mut(vgen, nranges as usize);
                 let base = remote_stream_base(self.remote);
-                let rref = remote_ref_ptr(self.remote);
+                let obj = (*remote_ref_ptr(self.remote).cast::<SiftTierPartRefC>()).object();
                 for (j, g) in
                     ranges.iter().enumerate().skip(first_r as usize).take((last_r.saturating_sub(first_r) + 1) as usize)
                 {
                     let g_len = u64::from(g.len);
                     if g.off >= s_off && g.off + g_len <= s_off + s_len {
-                        let sg = sift_tier_cache_slot_gen(self.via.cache.cast(), rref.cast(), base + g.off, g_len);
-                        vgen_s[j] = sg;
+                        vgen_s[j] = self.via.cache.as_ref().map_or(0, |c| c.slot_gen(obj, base + g.off, g_len));
                     }
                 }
             }
@@ -300,22 +279,16 @@ impl RustTierPrefetch {
     }
     fn poll(&mut self, owner_ptr: *mut c_void, wait_ms: c_int) {
         unsafe {
-            let step_fn = self.ops().async_step;
-            let pop_fn = self.ops().async_pop;
-            if self.ninflight > 0
-                && let Some(step) = step_fn
-            {
-                let mut inflight: c_int = 0;
-                let mut err = SiftTierErrC::default();
-                let _ = step(self.via.be, owner_ptr, wait_ms, &mut inflight, &mut err);
+            if self.ninflight > 0 {
+                let (mut inflight, mut err): (c_int, _) = (0, SiftTierErrC::default());
+                let _ = sift_r3_s3_async_step(self.via.be, owner_ptr, wait_ms, &mut inflight, &mut err);
             }
-            if let Some(pop) = pop_fn {
-                let mut done =
-                    CTierAsyncDone { ud: ptr::null_mut(), status: SIFT_TIER_OK, err: SiftTierErrC::default() };
-                while pop(self.via.be, owner_ptr, &mut done) {
-                    let slot_idx = (done.ud as usize).wrapping_sub(1);
-                    self.verify_and_publish(slot_idx, done.status, &done.err);
-                }
+            while let Some(done) = pg_global::result_out(None, |done| {
+                *done = sift_rs_s3_async_pop(self.via.be, owner_ptr)?;
+                Ok(())
+            }) {
+                let slot_idx = (done.ud as usize).wrapping_sub(1);
+                self.verify_and_publish(slot_idx, done.status, &done.err);
             }
             self.dispatch(owner_ptr);
         }
@@ -334,9 +307,7 @@ pub unsafe extern "C" fn sift_tier_pf_open(via: *const CTierVia, r: *mut SiftTie
         if v.be.is_null() {
             return ptr::null_mut();
         }
-        let be = &*v.be;
-        let ops = &*be.ops.cast::<CTierBackendOpsPartial>();
-        if ops.async_submit.is_none() {
+        if (*v.be).is_local {
             return ptr::null_mut();
         }
         let (existing_pf, idx_levels, ranges) = (
@@ -379,12 +350,9 @@ pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
                 slot.write(ptr::null_mut());
             }
         }
-        let cancel_fn = state.ops().async_cancel;
         for s in &mut state.slots {
             if s.active && !s.req.is_null() {
-                if let Some(cancel) = cancel_fn {
-                    cancel(state.via.be, s.req);
-                }
+                sift_r3_s3_async_cancel(state.via.be, s.req);
                 s.active = false;
                 s.req = ptr::null_mut();
             }
@@ -411,15 +379,8 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(pf: *mut RustTierPrefetch, raw: *c
             if item.len == 0 || item.off.saturating_add(item.len) > stream_len {
                 continue;
             }
-            let mut first = 0u32;
-            let nr = sift_tier_ranges_cover(
-                opt_slice(ranges_ptr.cast(), nranges as usize),
-                nranges,
-                item.off,
-                item.len,
-                &mut first,
-            );
-            for g in &ranges[(first as usize)..((first + nr) as usize)] {
+            let (first, n) = ranges_cover(ranges, item.off, item.len);
+            for g in &ranges[first..first + n] {
                 if !state.range_covered(g.off, u64::from(g.len)) {
                     desired.push(RawRange { off: g.off, len: u64::from(g.len) });
                 }
@@ -433,22 +394,15 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(pf: *mut RustTierPrefetch, raw: *c
             if state.range_covered(pl.off, pl.len) {
                 continue;
             }
-            let mut first = 0u32;
-            let nr = sift_tier_ranges_cover(
-                opt_slice(ranges_ptr.cast(), nranges as usize),
-                nranges,
-                pl.off,
-                pl.len,
-                &mut first,
-            );
-            if nr == 0 {
+            let (first, n) = ranges_cover(ranges, pl.off, pl.len);
+            if n == 0 {
                 continue;
             }
             state.queue.push(PfQueued {
                 stream_off: pl.off,
                 len: pl.len,
-                first_range: first,
-                last_range: first + nr - 1,
+                first_range: first as u32,
+                last_range: (first + n - 1) as u32,
             });
         }
         state.dispatch(owner);
@@ -466,61 +420,47 @@ pub unsafe extern "C" fn sift_tier_pf_advance(pf: *mut RustTierPrefetch, cursor_
     }
     state.poll(owner, 0);
 }
+/// Reads from what is prefetched; `None` when some of it is neither there nor on its way.
+///
+/// # Safety
+/// `pf` is null or an open prefetcher whose part, store and cache are open, and nothing else uses them during the call.
 pub(crate) unsafe fn sift_rs_tier_pf_read(
     pf: *mut RustTierPrefetch,
     off: u64,
-    len: u64,
-    dst: *mut u8,
-    handled: *mut bool,
-    tier_err: *mut SiftTierErrC,
-    rc_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        handled.write(false);
-        rc_out.write(SIFT_TIER_OK);
-        if pf.is_null() || len == 0 {
-            return Ok(());
-        }
-        let owner = pf.cast();
-        let state = &mut *pf;
-        let dst_s = opt_slice_mut(dst, len as usize);
-        state.poll(owner, 0);
-        let (mut at, end) = (off, off + len);
-        loop {
-            if at >= end {
-                break;
-            }
-            if let Some(b) =
-                state.ready.iter().find(|b| b.stream_off <= at && at < b.stream_off + (b.data.len() as u64))
-            {
-                let take = (end - at).min(b.stream_off + (b.data.len() as u64) - at);
-                let src_off = (at - b.stream_off) as usize;
-                let dst_off = (at - off) as usize;
-                let take_n = take as usize;
-                if dst_s.len() >= dst_off + take_n {
-                    dst_s[dst_off..dst_off + take_n].copy_from_slice(&b.data[src_off..src_off + take_n]);
-                }
-                at += take;
-                continue;
-            }
-            if state.has_err && state.err_off < end && state.err_off + state.err_len > at {
-                handled.write(true);
-                if !tier_err.is_null() {
-                    tier_err.write(state.err_detail);
-                }
-                rc_out.write(state.err_status);
-                return Ok(());
-            }
-            if !state.pending_covers(at) {
-                return Ok(());
-            }
-            sift_pg_base::pg::check_interrupts()?;
-            state.dispatch(owner);
-            state.poll(owner, 50);
-        }
-        handled.write(true);
-        Ok(())
+    dst: &mut [u8],
+    tier_err: &mut SiftTierErrC,
+) -> Result<Option<c_int>, sift_host::SiftError> {
+    // SAFETY: the caller promises an open prefetcher.
+    let Some(state) = (unsafe { pf.as_mut() }) else { return Ok(None) };
+    if dst.is_empty() {
+        return Ok(None);
     }
+    let owner = pf.cast();
+    state.poll(owner, 0);
+    let (mut done, end) = (0usize, off + dst.len() as u64);
+    while !dst[done..].is_empty() {
+        let at = off + done as u64;
+        let ready = state.ready.iter().find(|b| b.stream_off <= at && at < b.stream_off + b.data.len() as u64);
+        if let Some(b) = ready {
+            let data = &b.data[(at - b.stream_off) as usize..];
+            let out = &mut dst[done..];
+            let take = data.len().min(out.len());
+            out[..take].copy_from_slice(&data[..take]);
+            done += take;
+            continue;
+        }
+        if state.has_err && state.err_off < end && state.err_off + state.err_len > at {
+            *tier_err = state.err_detail;
+            return Ok(Some(state.err_status));
+        }
+        if !state.pending_covers(at) {
+            return Ok(None);
+        }
+        sift_pg_base::pg::check_interrupts()?;
+        state.dispatch(owner);
+        state.poll(owner, 50);
+    }
+    Ok(Some(SIFT_TIER_OK))
 }
 
 pub(crate) unsafe fn sift_rs_tier_pf_table_step(

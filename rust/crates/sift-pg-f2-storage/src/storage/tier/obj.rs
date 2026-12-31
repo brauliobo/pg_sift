@@ -3,6 +3,7 @@ use crate::f2::storage::tier::core::{SIFT_TIER_E_ARG, SIFT_TIER_OK, SiftTierErrC
 use core::ffi::{c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
+use sift_f2_tier::chunk_cache::ObjectId;
 use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend};
 pub use sift_f2_tier::wire::{
     RemoteIdxEntry as SiftRemoteIdxEntryC, RemotePartHeader as SiftRemotePartHeaderC, RemoteRange as SiftRemoteRangeC,
@@ -33,6 +34,9 @@ pub struct SiftTierPartRefC {
 }
 sift_pg_base::from_zeros!(SiftTierPartRefC);
 impl SiftTierPartRefC {
+    pub fn object(&self) -> ObjectId {
+        ObjectId { hash: self.obj_hash, byte_len: self.byte_len }
+    }
     pub fn to_wire(self) -> TierPartRef {
         let tail = if (self.flags & SIFT_TIER_OBJ_V2) != 0 {
             let v2 = TierRefV2 {
@@ -216,7 +220,7 @@ unsafe extern "C" fn obj_read(arg: *mut c_void, mut off: u64, n: u64, dst: *mut 
         }
     }
 }
-unsafe fn build_object(obj: *mut SiftTierObjC, part: *const SiftTierPartSrcC, v2: bool, err: *mut SiftTierErrC) -> i32 {
+unsafe fn build_object(obj: *mut SiftTierObjC, part: *const SiftTierPartSrcC, v2: bool, err: &mut SiftTierErrC) -> i32 {
     unsafe {
         if obj.is_null() || part.is_null() {
             return write_tier_err(err, SIFT_TIER_E_ARG, "null tier object or part");
@@ -268,7 +272,7 @@ unsafe fn build_object(obj: *mut SiftTierObjC, part: *const SiftTierPartSrcC, v2
 pub unsafe fn sift_tier_obj_build(
     obj: *mut SiftTierObjC,
     part: *const SiftTierPartSrcC,
-    err: *mut SiftTierErrC,
+    err: &mut SiftTierErrC,
 ) -> i32 {
     unsafe { build_object(obj, part, false, err) }
 }
@@ -276,7 +280,7 @@ pub unsafe fn sift_tier_obj_build(
 pub unsafe fn sift_tier_obj_build_v2(
     obj: *mut SiftTierObjC,
     part: *const SiftTierPartSrcC,
-    err: *mut SiftTierErrC,
+    err: &mut SiftTierErrC,
 ) -> i32 {
     unsafe { build_object(obj, part, true, err) }
 }

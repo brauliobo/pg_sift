@@ -4,7 +4,6 @@ use sift_f2_compact::vacuum::{
     VacCompactReqClass, vac_classify_compact_request, vac_defer_l2_tiered, vac_fsm_reusable_total, vac_index_fold_due,
     vac_rewrite_output_budget,
 };
-use sift_f2_tier::cache::{fc_key_hash, fc_shard_and_home};
 use sift_f2_tier::policy::validate_tier_cache_dir;
 /* ---- Tier curl / cache shims ---- */
 /* ---- Vacuum plan / seal / run shims ---- */
@@ -66,30 +65,6 @@ pub unsafe extern "C" fn sift_rs_tier_validate_cache_dir_raw(
             Err(_) => c"sift.tier_cache_dir must be empty or an absolute path shorter than 400 bytes.".as_ptr(),
         }
     }
-}
-pub unsafe fn sift_rs_fc_key_route(
-    dir_hash: u64,
-    hi: u64,
-    lo: u64,
-    idx: u32,
-    hash_out: *mut u64,
-    shard_out: *mut u32,
-    home_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let h = fc_key_hash(dir_hash, hi, lo, idx);
-    let (sh, home) = fc_shard_and_home(h);
-    unsafe {
-        if !hash_out.is_null() {
-            hash_out.write(h);
-        }
-        if !shard_out.is_null() {
-            shard_out.write(sh);
-        }
-        if !home_out.is_null() {
-            home_out.write(home);
-        }
-    }
-    Ok(())
 }
 
 pub(crate) unsafe fn sift_rs_vac_classify_compact_req(

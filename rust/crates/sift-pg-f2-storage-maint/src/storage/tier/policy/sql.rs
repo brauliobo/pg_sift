@@ -2,7 +2,6 @@ use crate::abi::consts::ACL_MAINTAIN;
 use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::f2::storage::col_delta::{run_pg, run_pg_out};
 use crate::f2::storage::common::pg_alloc_cur;
-use crate::f2::storage::tier::cache_api::{sift_tier_cache_forget, sift_tier_cache_stats};
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC, SiftTierRawRangeC, sift_tier_plan_ranges};
 use crate::f2::storage::tier::io::{CTierOpen, sift_rs_tier_open, sift_tier_uri_check};
 use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_ref_key};
@@ -21,6 +20,7 @@ use crate::f2::storage::tier::step_run::tier_reclaim_impl;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CByteRange;
+use sift_f2_tier::cache::CacheStats;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
@@ -464,9 +464,9 @@ pub unsafe extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
             let refs = crate::guard::opt_slice(refs_p, n.max(0) as usize);
             let mut policy = CSiftTierPolicy::default();
             tier_policy_by_id_impl(g.rel, refs[0].policy_id, &mut policy)?;
-            let cache = sift_tier_cache(&policy);
+            let cache = &mut *sift_tier_cache(&policy);
             for r in refs {
-                sift_tier_cache_forget(cache.cast(), r, 0, r.byte_len);
+                cache.forget(r.object(), 0, r.byte_len);
             }
             Ok(i64::from(n))
         })
@@ -490,8 +490,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) 
             if sift_tier_remote_open(&via, key.as_ptr(), r0, &mut remote, &mut err) != SIFT_TIER_OK {
                 tier_raise_err(err.code, &err, "cannot open the remote part")?;
             }
-            let stats = &*sift_tier_cache_stats(via.cache.cast());
-            let (hits, misses, shared_hits) = (stats.hits, stats.misses, stats.shared_hits);
+            let CacheStats { hits, misses, shared_hits, .. } = *(*via.cache).stats();
             let rem = &*remote;
             if rem.hdr.nranges == 0 {
                 sift_tier_remote_close(remote);
@@ -512,7 +511,7 @@ pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) 
             if bytes[0] != bytes[1] || bytes[1] != bytes[2] {
                 return Err(SiftError::invariant("sift: overlapping reads disagree"));
             }
-            let st_now = &*sift_tier_cache_stats(via.cache.cast());
+            let st_now = (*via.cache).stats();
             if want_shared {
                 let v = if st_now.shared_hits > shared_hits {
                     st_now.shared_hits - shared_hits

@@ -15,9 +15,10 @@ use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
 use crate::f2::storage::tier::io::CTierBackend;
 use crate::f2::storage::tier::obj::{SiftTierPartRefC, sift_tier_object_key_ver};
 use crate::f2::storage::tier::policy::{CSiftTierPolicy, CTierPgOp, PG_DEBUG1, PG_WARNING, pg_ereport, tier_op};
-use crate::f2::storage::tier::prefetch::CRemoteRange;
-use crate::f2::storage::tier::remote_api::sift_tier_upload_opts;
+use crate::f2::storage::tier::prefetch::RemoteRange;
+use crate::f2::storage::tier::store::Store;
 use crate::f2::storage::tier::sweep::sift_tier_part_eligible;
+use crate::f2::storage::tier::upload::sift_rs_tier_upload_opts;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -43,7 +44,7 @@ struct CTierPartSrc {
     stream_len: u64,
     read_stream: *const c_void,
     arg: *mut c_void,
-    ranges: *const CRemoteRange,
+    ranges: *const RemoteRange,
     nranges: u32,
     _pad2: u32,
 }
@@ -509,9 +510,9 @@ fn move_part(
         let sec_sl = crate::guard::opt_slice(part.secdir, usize::from(part.hdr.nsec));
         let specs: Vec<SecRangeSpec> =
             sec_sl.iter().map(|sc| SecRangeSpec { tag: sc.tag, flags: sc.flags, off: sc.off, len: sc.len }).collect();
-        let ranges: Vec<CRemoteRange> = build_object_ranges(&specs)
+        let ranges: Vec<RemoteRange> = build_object_ranges(&specs)
             .into_iter()
-            .map(|r| CRemoteRange { off: r.off, len: r.len, crc32c: r.crc32c, granule: r.granule, col: r.col })
+            .map(|r| RemoteRange { off: r.off, len: r.len, crc32c: r.crc32c, granule: r.granule, col: r.col })
             .collect();
         let mut cb_info = CTierPgOp::default();
         crate::f2::storage::tier::policy::sift_tier_pg_info(8, &mut cb_info);
@@ -544,16 +545,17 @@ fn move_part(
             use_v2,
         );
         let mut err = SiftTierErrC::default();
-        let st = sift_tier_upload_opts(
-            t.be,
-            key.as_ptr(),
+        let mut store = Store::open(t.be)?;
+        let st = sift_rs_tier_upload_opts(
+            &mut store,
+            sift_pg_base::guard::cstr_or_empty(key.as_ptr()),
             (&raw const src).cast(),
             t.pol.policy_id,
             current_ts(),
             use_v2,
             rref,
             &mut err,
-        );
+        )?;
         if st != SIFT_TIER_OK {
             warn_store("cannot move a part to object storage", &err);
             return Ok(TierMove::StoreFailed);

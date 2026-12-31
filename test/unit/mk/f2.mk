@@ -2,7 +2,7 @@
 # do not run link as stubs that trap (AUTOSTUB), so that a test that reaches one fails. col/f2/preagg_join links its source.
 XFLAGS_BASE = -D_GNU_SOURCE -DSIFT_TESTING -Wno-unused-function
 
-F2_TESTS = core/xid_cache col/f2/tier_cache col/f2/tier_curl col/f2/tier_policy table/f2/col_delta_merge table/f2/lock/mx_lowered col/f2/vis_snapshots table/f2/col_delta_cap table/f2/vac_order_scale col/f2/compact/epoch col/f2/compact/hybrid_class col/f2/pred_in_hash col/f2/proj/overlay col/f2/proj/scan_rowbuf_cx col/f2/part/idx col/f2/tier_coalesce col/f2/delta_move_decode
+F2_TESTS = core/xid_cache col/f2/tier_curl col/f2/tier_policy table/f2/col_delta_merge table/f2/lock/mx_lowered col/f2/vis_snapshots table/f2/col_delta_cap table/f2/vac_order_scale col/f2/compact/epoch col/f2/compact/hybrid_class col/f2/pred_in_hash col/f2/proj/overlay col/f2/proj/scan_rowbuf_cx col/f2/part/idx col/f2/delta_move_decode
 
 F2_TESTS += col/f2/build/stream_row_elems col/f2/build/stage_claims col/f2/build_summary
 F2_TESTS += col/f2/preagg/wire_compat col/f2/preagg/family_meta_compat col/f2/preagg/v2_soa_fact col/f2/preagg/derived_repack col/f2/preagg/elem_priority
@@ -23,8 +23,6 @@ LIB_core/xid_cache = postgres/rt/session.c postgres/rt/sql.c
 LIB_col/f2/prefetch_plan =
 LIB_col/f2/vis_snapshots = postgres/buf/wal/xlog.c postgres/buf/tier/gbuf.c postgres/rt/session.c postgres/rt/sql.c
 $(foreach t,$(F2_TESTS),$(eval XFLAGS_$(t) = $(XFLAGS_BASE)))
-XFLAGS_col/f2/tier_cache += -Wno-format-truncation
-XFLAGS_col/f2/tier_coalesce += -Wno-format-truncation
 XFLAGS_col/f2/tier_policy += -Wno-format-truncation
 SCOPE_CUBE_BASE = $(F2_CUBE_READ)
 
@@ -47,8 +45,6 @@ TESTS += agg/cost/card_int_range
 AUTOSTUB += agg/cost/card_int_range
 LIB_agg/cost/card_int_range = postgres/rt/session.c postgres/rt/sql.c postgres/ast/walk.c postgres/plan/cost/stats.c postgres/plan/path/cte.c postgres/plan/path/hybrid.c postgres/plan/join/semi.c
 
-LIB_col/f2/tier_cache = col/f2/tier/cache.c col/f2/tier/cache_io.c postgres/buf/tier/compact.c col/f2/tier/filecache.c postgres/rt/session.c postgres/rt/sql.c $(CACHEBUDGET_LIB)
-LIB_col/f2/tier_coalesce = $(LIB_col/f2/tier_cache)
 LIB_col/f2/tier_curl = postgres/buf/tier/compact.c postgres/buf/page/write.c postgres/rt/session.c postgres/rt/sql.c
 LIB_col/f2/tier_policy = $(CACHEBUDGET_LIB) postgres/rt/session.c postgres/rt/sql.c
 $(B)/lib/host_pg/shm_dsmreg_pg.o: CFLAGS += -I$(B)/gen

@@ -665,10 +665,10 @@ struct SiftDerivedLedger;
 struct SiftLineageLog;
 struct SiftU64Set;
 struct SiftColMetaPageData;
-#define sift_transform_find_lineage_ref ((bool (*)(Relation rel, const struct SiftColMetaPageData *meta, SiftManifestScopeRef *out)) sift_vtbl_f2_storage_host_pg[371])
+#define sift_transform_find_lineage_ref ((bool (*)(Relation rel, const struct SiftColMetaPageData *meta, SiftManifestScopeRef *out)) sift_vtbl_f2_storage_host_pg[365])
 extern bool sift_transform_read_root(Relation rel, SiftTransformRootView *out);
 extern void sift_transform_root_free(SiftTransformRootView *v);
-#define sift_transform_move_event ((bool (*)(Relation rel, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto)) sift_vtbl_f2_storage_host_pg[372])
+#define sift_transform_move_event ((bool (*)(Relation rel, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto)) sift_vtbl_f2_storage_host_pg[366])
 struct SiftPartCodecs;
 struct SiftTransformColDigest;
 typedef struct SiftHybClassItem

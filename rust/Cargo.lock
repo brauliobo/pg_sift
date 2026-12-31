@@ -797,6 +797,7 @@ dependencies = [
  "sift-cost",
  "sift-f1-store",
  "sift-f2-fsm",
+ "sift-f2-tier",
  "sift-host",
  "sift-maint",
  "sift-page",

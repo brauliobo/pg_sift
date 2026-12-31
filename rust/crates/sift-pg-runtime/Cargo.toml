@@ -21,6 +21,7 @@ have-lz4 = ["sift-pg-sys/have-lz4", "sift-pg-base/have-lz4", "sift-pg-core/have-
 have-zstd = ["sift-pg-sys/have-zstd", "sift-pg-base/have-zstd", "sift-pg-core/have-zstd", "sift-pg-bm25/have-zstd", "sift-pg-col/have-zstd", "sift-pg-table/have-zstd", "sift-pg-f2-storage/have-zstd", "sift-pg-f2-scope?/have-zstd", "sift-pg-agg-exec/have-zstd", "sift-pg-agg-abi?/have-zstd", "sift-pg-agg-plan?/have-zstd", "sift-pg-agg-plan-cold?/have-zstd", "sift-pg-f1?/have-zstd"]
 
 [dependencies]
+sift-f2-tier.workspace = true
 sift-pg-agg-plan = { workspace = true, optional = true }
 sift-pg-agg-plan-cold = { workspace = true, optional = true }
 sift-pg-agg-abi = { workspace = true, optional = true }

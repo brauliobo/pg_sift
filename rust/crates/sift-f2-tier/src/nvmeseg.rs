@@ -1,11 +1,9 @@
-//! Persistent local NVMe multi-64 KiB segment cache (`SNVM`/`SNVF`) with
-//! CRC32C-protected segment indexes, bounded byte budget, LRU segment eviction,
-//! and crash-safe restart recovery matching `src/col/f2/tier/nvmeseg.{h,c}`.
+//! The format of the persistent segments of the local cache (`SNVM`/`SNVF`):
+//! multiples of 64 KiB with CRC32C-protected indexes.
 
-use std::collections::{BTreeMap, HashMap};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::crypto::crc32c_extend;
 use crate::{TierError, TierResult, le};
@@ -239,242 +237,75 @@ impl NvmeSegFooter {
     }
 }
 
-/// Location of a chunk inside a persistent NVMe segment (`SiftFcLoc`).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub(crate) struct NvmeChunkLoc {
-    pub bytes: u32,
-    pub seg_id: u32,
-    pub seg_off: u32,
-    pub payload_crc: u32,
+pub fn seg_target_bytes(budget: u64) -> u32 {
+    let raw = budget / 64;
+    let clamped = raw.clamp(u64::from(NVME_SEG_MIN_BYTES), u64::from(NVME_SEG_MAX_BYTES)) as u32;
+    (clamped / NVME_SEG_UNIT) * NVME_SEG_UNIT
 }
 
-/// Hit/miss/eviction/recovery telemetry for `NvmeSegCache`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct NvmeSegStats {
-    pub hits: u64,
-    pub misses: u64,
-    pub stores: u64,
-    pub evictions: u64,
-    pub recovered_segments: u64,
-    pub recovered_chunks: u64,
-    pub corrupt_segments_unlinked: u64,
-    pub resident_bytes: u64,
-    pub resident_chunks: u64,
+pub fn parse_seg_name(name: &str) -> Option<u32> {
+    let body = name.strip_prefix("seg-")?.strip_suffix(".nvme")?;
+    if body.len() != 8 {
+        return None;
+    }
+    let id = u32::from_str_radix(body, 16).ok()?;
+    (id > 0).then_some(id)
 }
 
-type ChunkKey = (u64, u64, u32);
-
-#[derive(Clone, Debug)]
-struct SegMeta {
-    file_bytes: u64,
-    last_used: u64,
-    keys: Vec<ChunkKey>,
-}
-
-/// Crash-safe persistent multi-64 KiB NVMe segment cache with LRU segment eviction.
-#[derive(Debug)]
-pub struct NvmeSegCache {
-    dir: PathBuf,
-    budget_bytes: u64,
-
-    active_seg: u32,
-    next_seg: u32,
-    clock: u64,
-    chunks: HashMap<ChunkKey, NvmeChunkLoc>,
-    segments: BTreeMap<u32, SegMeta>,
-    stats: NvmeSegStats,
-}
-
-impl NvmeSegCache {
-    /// Opens or recovers a persistent NVMe segment cache in `dir`.
-    pub fn open(dir: impl AsRef<Path>, budget_bytes: u64) -> TierResult<Self> {
-        if budget_bytes < u64::from(NVME_SEG_UNIT) {
-            return Err(TierError::arg("NVMe segment cache budget must be at least 64 KiB"));
-        }
-        let dir_path = dir.as_ref().to_path_buf();
-        fs::create_dir_all(&dir_path)?;
-        let mut cache = Self {
-            dir: dir_path,
-            budget_bytes,
-
-            active_seg: 0,
-            next_seg: 1,
-            clock: 0,
-            chunks: HashMap::new(),
-            segments: BTreeMap::new(),
-            stats: NvmeSegStats::default(),
-        };
-        cache.recover()?;
-        Ok(cache)
+pub fn load_seg_index(path: &Path, expect_seg_id: u32) -> Option<(NvmeSegHeader, Vec<NvmeSegEntry>)> {
+    let mut file = File::open(path).ok()?;
+    let file_len = file.metadata().ok()?.len();
+    if file_len < (NvmeSegHeader::WIRE_SIZE + NvmeSegFooter::WIRE_SIZE) as u64 {
+        return None;
     }
-
-    pub fn default_target_bytes(budget: u64) -> u32 {
-        let raw = budget / 64;
-        let clamped = raw.clamp(u64::from(NVME_SEG_MIN_BYTES), u64::from(NVME_SEG_MAX_BYTES)) as u32;
-        (clamped / NVME_SEG_UNIT) * NVME_SEG_UNIT
+    let mut hdr_buf = [0u8; NvmeSegHeader::WIRE_SIZE];
+    file.read_exact(&mut hdr_buf).ok()?;
+    let hdr = NvmeSegHeader::decode(&hdr_buf).ok()?;
+    if hdr.magic != NVME_SEG_MAGIC
+        || hdr.version != NVME_SEG_VERSION
+        || usize::from(hdr.hdr_size) != NvmeSegHeader::WIRE_SIZE
+        || hdr.seg_id != expect_seg_id
+        || hdr.hdr_crc32c != hdr.compute_crc()
+    {
+        return None;
     }
-
-    pub fn seg_path(&self, seg_id: u32) -> PathBuf {
-        self.dir.join(format!("seg-{seg_id:08x}.nvme"))
+    if hdr.data_end < NvmeSegHeader::WIRE_SIZE as u64
+        || hdr.index_off != hdr.data_end
+        || hdr.index_count > NVME_SEG_MAX_ENTRIES
+    {
+        return None;
     }
-
-    pub fn stats(&self) -> NvmeSegStats {
-        self.stats
+    let idx_bytes = hdr.index_count as usize * NvmeSegEntry::WIRE_SIZE;
+    let needed = hdr.index_off.checked_add(idx_bytes as u64)?.checked_add(NvmeSegFooter::WIRE_SIZE as u64)?;
+    if file_len < needed {
+        return None;
     }
-
-    pub fn contains(&self, hi: u64, lo: u64, idx: u32) -> bool {
-        self.chunks.contains_key(&(hi, lo, idx))
+    file.seek(SeekFrom::Start(hdr.index_off + idx_bytes as u64)).ok()?;
+    let mut ftr_buf = [0u8; NvmeSegFooter::WIRE_SIZE];
+    file.read_exact(&mut ftr_buf).ok()?;
+    let ftr = NvmeSegFooter::decode(&ftr_buf).ok()?;
+    if ftr.magic != NVME_FTR_MAGIC
+        || ftr.seg_id != hdr.seg_id
+        || ftr.index_off != hdr.index_off
+        || ftr.index_count != hdr.index_count
+        || ftr.index_crc32c != hdr.index_crc32c
+        || ftr.footer_crc32c != ftr.compute_crc()
+    {
+        return None;
     }
-
-    pub fn parse_seg_name(name: &str) -> Option<u32> {
-        let body = name.strip_prefix("seg-")?.strip_suffix(".nvme")?;
-        if body.len() != 8 {
+    let mut entries = Vec::with_capacity(hdr.index_count as usize);
+    if idx_bytes > 0 {
+        let mut raw = vec![0u8; idx_bytes];
+        file.seek(SeekFrom::Start(hdr.index_off)).ok()?;
+        file.read_exact(&mut raw).ok()?;
+        if crc32c_extend(0, &raw) != hdr.index_crc32c {
             return None;
         }
-        let id = u32::from_str_radix(body, 16).ok()?;
-        (id > 0).then_some(id)
-    }
-
-    pub fn load_seg_index(path: &Path, expect_seg_id: u32) -> Option<(NvmeSegHeader, Vec<NvmeSegEntry>, u64)> {
-        let mut file = File::open(path).ok()?;
-        let file_len = file.metadata().ok()?.len();
-        if file_len < (NvmeSegHeader::WIRE_SIZE + NvmeSegFooter::WIRE_SIZE) as u64 {
-            return None;
-        }
-        let mut hdr_buf = [0u8; NvmeSegHeader::WIRE_SIZE];
-        file.read_exact(&mut hdr_buf).ok()?;
-        let hdr = NvmeSegHeader::decode(&hdr_buf).ok()?;
-        if hdr.magic != NVME_SEG_MAGIC
-            || hdr.version != NVME_SEG_VERSION
-            || usize::from(hdr.hdr_size) != NvmeSegHeader::WIRE_SIZE
-            || hdr.seg_id != expect_seg_id
-            || hdr.hdr_crc32c != hdr.compute_crc()
-        {
-            return None;
-        }
-        if hdr.data_end < NvmeSegHeader::WIRE_SIZE as u64
-            || hdr.index_off != hdr.data_end
-            || hdr.index_count > NVME_SEG_MAX_ENTRIES
-        {
-            return None;
-        }
-        let idx_bytes = hdr.index_count as usize * NvmeSegEntry::WIRE_SIZE;
-        let needed = hdr.index_off.checked_add(idx_bytes as u64)?.checked_add(NvmeSegFooter::WIRE_SIZE as u64)?;
-        if file_len < needed {
-            return None;
-        }
-        file.seek(SeekFrom::Start(hdr.index_off + idx_bytes as u64)).ok()?;
-        let mut ftr_buf = [0u8; NvmeSegFooter::WIRE_SIZE];
-        file.read_exact(&mut ftr_buf).ok()?;
-        let ftr = NvmeSegFooter::decode(&ftr_buf).ok()?;
-        if ftr.magic != NVME_FTR_MAGIC
-            || ftr.seg_id != hdr.seg_id
-            || ftr.index_off != hdr.index_off
-            || ftr.index_count != hdr.index_count
-            || ftr.index_crc32c != hdr.index_crc32c
-            || ftr.footer_crc32c != ftr.compute_crc()
-        {
-            return None;
-        }
-        let mut entries = Vec::with_capacity(hdr.index_count as usize);
-        if idx_bytes > 0 {
-            let mut raw = vec![0u8; idx_bytes];
-            file.seek(SeekFrom::Start(hdr.index_off)).ok()?;
-            file.read_exact(&mut raw).ok()?;
-            if crc32c_extend(0, &raw) != hdr.index_crc32c {
-                return None;
-            }
-            for chunk in raw.chunks_exact(NvmeSegEntry::WIRE_SIZE) {
-                entries.push(NvmeSegEntry::decode(chunk));
-            }
-        }
-        Some((hdr, entries, file_len))
-    }
-
-    /// Crash-safe recovery scanning existing `seg-*.nvme` files.
-    fn recover(&mut self) -> TierResult<()> {
-        let mut seg_ids = Vec::new();
-        for entry in fs::read_dir(&self.dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                continue;
-            };
-            if name.contains(".tmp.") {
-                let _ = fs::remove_file(&path);
-                continue;
-            }
-            if let Some(id) = Self::parse_seg_name(&name)
-                && entry.file_type()?.is_file()
-            {
-                seg_ids.push(id);
-            }
-        }
-        seg_ids.sort_unstable();
-        let mut max_seg = 0u32;
-        for seg_id in seg_ids {
-            max_seg = max_seg.max(seg_id);
-            let path = self.seg_path(seg_id);
-            let Some((_hdr, entries, file_bytes)) = Self::load_seg_index(&path, seg_id) else {
-                let _ = fs::remove_file(&path);
-                self.stats.corrupt_segments_unlinked += 1;
-                continue;
-            };
-            self.clock += 1;
-            let mut keys = Vec::with_capacity(entries.len());
-            for e in entries {
-                let k = (e.hash_hi, e.hash_lo, e.idx);
-                self.chunks
-                    .insert(k, NvmeChunkLoc { bytes: e.bytes, seg_id, seg_off: e.off, payload_crc: e.payload_crc32c });
-                keys.push(k);
-                self.stats.recovered_chunks += 1;
-            }
-            self.segments.insert(seg_id, SegMeta { file_bytes, last_used: self.clock, keys });
-            self.stats.recovered_segments += 1;
-        }
-        self.next_seg = max_seg + 1;
-        self.recompute_resident();
-        self.evict_for_budget(0);
-        Ok(())
-    }
-
-    fn recompute_resident(&mut self) {
-        self.stats.resident_bytes = self.segments.values().map(|s| s.file_bytes).sum();
-        self.stats.resident_chunks = self.chunks.len() as u64;
-    }
-
-    fn evict_for_budget(&mut self, keep_seg_id: u32) {
-        while self.stats.resident_bytes > self.budget_bytes {
-            let victim = self
-                .segments
-                .iter()
-                .filter(|&(&id, _)| id != keep_seg_id)
-                .min_by_key(|&(&id, meta)| (meta.last_used, id))
-                .map(|(&id, _)| id);
-            let Some(vic_id) = victim else {
-                break;
-            };
-            self.drop_segment(vic_id);
-            self.stats.evictions += 1;
+        for chunk in raw.chunks_exact(NvmeSegEntry::WIRE_SIZE) {
+            entries.push(NvmeSegEntry::decode(chunk));
         }
     }
-
-    fn drop_segment(&mut self, seg_id: u32) {
-        if let Some(meta) = self.segments.remove(&seg_id) {
-            for k in meta.keys {
-                if let Some(loc) = self.chunks.get(&k)
-                    && loc.seg_id == seg_id
-                {
-                    self.chunks.remove(&k);
-                }
-            }
-            let _ = fs::remove_file(self.seg_path(seg_id));
-            if self.active_seg == seg_id {
-                self.active_seg = 0;
-            }
-            self.recompute_resident();
-        }
-    }
+    Some((hdr, entries))
 }
 
 /// Encodes `entries` into wire bytes and returns `(raw_bytes, crc32c)`.

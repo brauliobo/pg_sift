@@ -3,6 +3,7 @@ pub mod sql;
 use crate::c::sift_host_free;
 use crate::f2::storage::col_delta::{McxtRestoreGuard, run_pg, run_pg_out};
 use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_reset};
+use crate::f2::storage::tier::cache::{TierCache, open_cache, settle};
 use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NO_CRED, SIFT_TIER_E_NO_CURL,
     SIFT_TIER_E_NOT_FOUND, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_E_URI, SiftTierErrC,
@@ -17,17 +18,21 @@ use core::mem::size_of;
 use core::ptr;
 pub(crate) use op_dispatch::dispatch_tier_op as tier_op;
 use sift_abi::HostRel;
+use sift_abi::handles::SiftRsOwned;
 use sift_f2_tier::curl_state::{PolicySignature, TierPolicySession};
 use sift_host::SiftError;
+use sift_pg_base::pg::externs::sift_rs_owned_drop;
+use sift_pg_base::pg::mcxt::pg_own_box;
 pub use sift_pg_f2_storage::storage::tier::policy::*;
 use std::ffi::CString;
-#[repr(C)]
+const SIFT_TIER_CACHE_CHUNK: u32 = 65536;
 struct Opened {
     policy_id: u32,
     loaded: bool,
     policy: CSiftTierPolicy,
     backend: *mut CTierBackend,
-    cache: *mut c_void,
+    cache: *mut TierCache,
+    cache_slot: *mut SiftRsOwned,
     cx: *mut sift_abi::HostMemCtx,
 }
 sift_pg_base::pg_backend_local! {
@@ -56,9 +61,8 @@ fn opened_close(o: *mut Opened) {
         }
         let or = &mut *o;
         if !or.cache.is_null() {
-            let mut op = CTierPgOp { p0: or.cache, ..Default::default() };
-            let _ = tier_op(30, &mut op);
-            or.cache = ptr::null_mut();
+            sift_rs_owned_drop(or.cache_slot);
+            (or.cache, or.cache_slot) = (ptr::null_mut(), ptr::null_mut());
         }
         if !or.backend.is_null() {
             sift_tier_close(or.backend);
@@ -239,7 +243,7 @@ pub unsafe extern "C" fn sift_tier_policy_by_id(rel: *mut HostRel, policy_id: u3
 }
 pub(crate) unsafe fn tier_backend_try_impl(
     pr: &CSiftTierPolicy,
-    err: *mut SiftTierErrC,
+    err: &mut SiftTierErrC,
 ) -> Result<*mut CTierBackend, SiftError> {
     unsafe {
         let o = opened_for(pr.policy_id)?;
@@ -303,8 +307,8 @@ pub unsafe extern "C" fn sift_tier_backend(p: *const CSiftTierPolicy) -> *mut CT
 }
 pub(crate) unsafe fn tier_cache_try_impl(
     p: *const CSiftTierPolicy,
-    err: *mut SiftTierErrC,
-) -> Result<*mut c_void, SiftError> {
+    err: &mut SiftTierErrC,
+) -> Result<*mut TierCache, SiftError> {
     unsafe {
         let pr = &*p;
         let o = opened_for(pr.policy_id)?;
@@ -332,22 +336,18 @@ pub(crate) unsafe fn tier_cache_try_impl(
                 tier_op(7, &mut mop)?;
                 d
             };
-            let dir_c = CString::new(dir).unwrap_or_default();
-            let _mg = McxtRestoreGuard::switch_to(or.cx);
-            let mut oop = CTierPgOp {
-                s0: dir_c.as_ptr(),
-                u0: u64::from(pr.cache_mb) << 20,
-                b0: persistent,
-                p1: err.cast(),
-                ..Default::default()
-            };
-            tier_op(29, &mut oop)?;
-            or.cache = oop.p0;
+            let mut opened = None;
+            let budget = u64::from(pr.cache_mb) << 20;
+            let done = open_cache(&dir, budget, SIFT_TIER_CACHE_CHUNK, persistent).map(|c| opened = Some(c));
+            settle(done, err)?;
+            if let Some(cache) = opened {
+                (or.cache, or.cache_slot) = pg_own_box(or.cx, cache)?;
+            }
         }
         Ok(or.cache)
     }
 }
-pub unsafe extern "C" fn sift_tier_cache(p: *const CSiftTierPolicy) -> *mut c_void {
+pub unsafe extern "C" fn sift_tier_cache(p: *const CSiftTierPolicy) -> *mut TierCache {
     run_pg_out(ptr::null_mut(), ptr::null_mut(), || {
         open_or_raise(|err| unsafe { tier_cache_try_impl(p, err) }, "cannot open the local cache of the tier policy")
     })

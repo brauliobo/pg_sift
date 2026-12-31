@@ -1,6 +1,6 @@
 use sift_f2_tier::cache_engine::{
-    CHUNK_TRAILER_LEN, FoundChunk, StagedChunks, TierCacheEngine, copy_slice_into, prime_target_chunk,
-    try_append_batch_get, validate_cache_open_args,
+    CHUNK_TRAILER_LEN, FoundChunk, TierCacheEngine, copy_slice_into, prime_target_chunk, try_append_batch_get,
+    validate_cache_open_args,
 };
 use sift_f2_tier::curl_state::{
     CurlMultiState, EASY_POOL_CAP, PolicySignature, SC_COULDNT_CONNECT, SC_OK, TierPolicySession,
@@ -12,7 +12,7 @@ use sift_f2_tier::fc_shm::{
 };
 
 #[test]
-fn cache_engine_lru_fds_staging_batch_and_prime() {
+fn cache_engine_lru_batch_and_prime() {
     assert!(validate_cache_open_args(10, 4096, 4096).is_ok());
     assert!(validate_cache_open_args(10, 4095, 4096).is_err());
     assert!(validate_cache_open_args(10, 8192, 4097).is_err());
@@ -32,13 +32,7 @@ fn cache_engine_lru_fds_staging_batch_and_prime() {
     assert_eq!(eng.slot_gen(1, 2, 8192, 0, 0), 0);
     assert_eq!(eng.slot_gen(1, 2, 8192, 8000, 1000), 0);
 
-    let (slot, ev) = eng.pick_oldest_fd_slot();
-    assert!(ev.is_none());
-    eng.install_fd(slot, (1, 2, 0), 42);
-    assert_eq!(eng.find_fd((1, 2, 0)), Some((slot, 42)));
-    let (removed, fd) = eng.remove((1, 2, 0)).unwrap();
-    assert_eq!(removed.bytes, 4096);
-    assert_eq!(fd, Some(42));
+    assert_eq!(eng.remove((1, 2, 0)).unwrap().bytes, 4096);
     assert_eq!(eng.slot_gen(1, 2, 8192, 0, 8192), 0);
 
     let mut found = vec![
@@ -66,12 +60,6 @@ fn cache_engine_lru_fds_staging_batch_and_prime() {
     assert_eq!(prime_target_chunk(4096, false, 0, 0, 1000), Some((0, 1000)));
     assert_eq!(prime_target_chunk(4096, true, 4000, 200, 8192), None);
     assert_eq!(prime_target_chunk(4096, true, 4096, 200, 8192), Some((1, 4096)));
-
-    let mut st = StagedChunks::default();
-    st.push(3, b"abc");
-    st.push(3, b"def");
-    assert_eq!(st.chunks.len(), 1);
-    assert_eq!(st.chunks[0].1, b"abc");
 }
 
 #[test]

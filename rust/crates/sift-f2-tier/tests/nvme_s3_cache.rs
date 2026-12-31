@@ -2,18 +2,18 @@
 //! and cache chunk helpers.
 
 use sift_f2_tier::nvmeseg::{
-    NVME_SEG_MAGIC, NVME_SEG_MIN_BYTES, NVME_SEG_UNIT, NVME_SEG_VERSION, NvmeSegCache, NvmeSegEntry, NvmeSegHeader,
-    encode_entries, parse_tmp_pid,
+    NVME_SEG_MAGIC, NVME_SEG_MIN_BYTES, NVME_SEG_UNIT, NVME_SEG_VERSION, NvmeSegEntry, NvmeSegHeader, encode_entries,
+    parse_seg_name, parse_tmp_pid, seg_target_bytes,
 };
 use sift_f2_tier::s3::{S3Config, S3RangeResponse, S3RequestBuilder, parse_content_range_full};
 
 #[test]
 fn nvme_segment_helpers_and_finalize() {
-    assert_eq!(NvmeSegCache::default_target_bytes(0), NVME_SEG_MIN_BYTES);
-    assert_eq!(NvmeSegCache::default_target_bytes(64 * 1024 * 1024) % NVME_SEG_UNIT, 0);
-    assert_eq!(NvmeSegCache::parse_seg_name("seg-0000000a.nvme"), Some(10));
-    assert_eq!(NvmeSegCache::parse_seg_name("seg-00000000.nvme"), None);
-    assert_eq!(NvmeSegCache::parse_seg_name("seg-123.nvme"), None);
+    assert_eq!(seg_target_bytes(0), NVME_SEG_MIN_BYTES);
+    assert_eq!(seg_target_bytes(64 * 1024 * 1024) % NVME_SEG_UNIT, 0);
+    assert_eq!(parse_seg_name("seg-0000000a.nvme"), Some(10));
+    assert_eq!(parse_seg_name("seg-00000000.nvme"), None);
+    assert_eq!(parse_seg_name("seg-123.nvme"), None);
     assert_eq!(parse_tmp_pid("seg-00000001.nvme.tmp.12345"), Some(12345));
     assert_eq!(parse_tmp_pid("seg-00000001.nvme"), None);
 

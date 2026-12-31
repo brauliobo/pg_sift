@@ -1,22 +1,24 @@
 use crate::c::sift_host_free;
+use crate::f2::storage::abi::sift_f2st_phase_visit;
 use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::f2::storage::col_delta::{check_interrupts, run_pg};
 use crate::f2::storage::meta::ttl::sift_ttl_due_deletes;
 use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::f2::storage::tier::core::{SIFT_TIER_OK, SiftTierErrC};
-use crate::f2::storage::tier::io::CTierListing;
+use crate::f2::storage::tier::io::Listing;
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use crate::f2::storage::tier::policy::{
     CSiftTierPolicy, CSiftTtlPolicy, CTierPgOp, PG_LOG, PG_WARNING, pg_ereport, policy_row_by_relid, sift_tier_backend,
     sift_tier_cutoff, sift_tier_time_slot, tier_backend_try_impl, tier_cache_try_impl, tier_op, tier_raise_err,
     tier_refs_impl,
 };
-use crate::f2::storage::tier::remote_api::{sift_tier_mark_exists, sift_tier_sweep_key};
 use crate::f2::storage::tier::step::{
     SIFT_PARTENTRY_HAS_TIME0, SIFT_PARTENTRY_HAS_TIME1, Step, TierManifestWalk, TierOutRunner, TierPartLockGuard,
     TierRun, TtlRunner, crash_or_gate, current_ts, my_db_oid, unlock_op, warn_store,
 };
+use crate::f2::storage::tier::store::Store;
 use crate::f2::storage::tier::sweep::{CTierSweepGate, CTierSweepTally, sift_tier_named};
+use crate::f2::storage::tier::sweep::{sift_rs_tier_mark_exists, sift_rs_tier_sweep_key};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::USECS_PER_SEC;
@@ -25,7 +27,6 @@ use sift_f2_tier::step::{SweepEnd, SweepListing, sweep_listing, tier_out, ttl_st
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-use std::ffi::CString;
 fn tier_readers_active(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     let mut op = CTierPgOp { rel, ..Default::default() };
     tier_op(10, &mut op)?;
@@ -75,46 +76,38 @@ struct SweepRunner<'a> {
     tally: &'a mut CTierSweepTally,
     err: &'a mut SiftTierErrC,
     st: c_int,
-    page: Box<CTierListing>,
-    probe: Box<CTierListing>,
+    page: Listing,
+    probe: Listing,
     refs: *const SiftTierPartRefC,
     nrefs: c_int,
-    prefix: CString,
+    prefix: String,
+    store: Store<'a>,
 }
 impl SweepListing for SweepRunner<'_> {
     fn page(&mut self) -> Result<Option<usize>, SiftError> {
         check_interrupts()?;
         crash_or_gate(4);
-        let rc = unsafe {
-            crate::f2::storage::tier::sweep::sift_r3_be_list_try(
-                self.t.be,
-                self.prefix.as_ptr(),
-                &mut *self.page,
-                self.err,
-            )?
-        };
+        let rc = self.store.list(&self.prefix, &mut self.page, self.err)?;
         self.st = rc;
         if rc != SIFT_TIER_OK {
             return Ok(None);
         }
         self.refs = unsafe { tier_refs_impl(self.s.rel, &mut self.nrefs)? };
-        Ok(Some(self.page.n.max(0) as usize))
+        Ok(Some(self.page.keys.len()))
     }
     fn named(&mut self, key: usize) -> Result<bool, SiftError> {
         check_interrupts()?;
-        Ok(unsafe { sift_tier_named(self.t.pol.scope_id, self.page.keys[key].as_ptr(), self.refs, self.nrefs) })
+        Ok(unsafe { sift_tier_named(self.t.pol.scope_id, &self.page.keys[key], self.refs, self.nrefs) })
     }
     fn marked(&mut self, key: usize) -> Result<Option<bool>, SiftError> {
-        self.st = unsafe {
-            sift_tier_mark_exists(
-                self.t.be,
-                self.t.pol.scope_id,
-                self.page.keys[key].as_ptr(),
-                &mut *self.probe,
-                self.err,
-            )
-        };
-        Ok((self.st == SIFT_TIER_OK).then_some(self.probe.n != 0))
+        // SAFETY: both only count.
+        unsafe {
+            sift_f2st_phase_visit(7);
+            crate::f2::storage::tier::policy::sift_tier_phase_visit(7);
+        }
+        let scope = self.t.pol.scope_id;
+        self.st = sift_rs_tier_mark_exists(&mut self.store, scope, &self.page.keys[key], &mut self.probe, self.err)?;
+        Ok((self.st == SIFT_TIER_OK).then_some(!self.probe.keys.is_empty()))
     }
     fn try_lock(&mut self) -> Result<bool, SiftError> {
         let mut op = CTierPgOp { rel: self.s.rel, n0: 2, ..Default::default() };
@@ -134,17 +127,18 @@ impl SweepListing for SweepRunner<'_> {
             readers_active: tier_readers_active(self.s.rel)?,
             _pad: [0; 7],
         };
+        let key = &self.page.keys[key];
         self.st = unsafe {
-            sift_tier_sweep_key(
-                self.t.be,
+            sift_rs_tier_sweep_key(
+                &mut self.store,
                 self.t.pol.scope_id,
-                self.page.keys[key].as_ptr(),
+                key,
                 self.refs,
                 self.nrefs,
                 &gate,
-                &mut *self.tally,
+                self.tally,
                 self.err,
-            )
+            )?
         };
         Ok(self.st == SIFT_TIER_OK)
     }
@@ -153,7 +147,7 @@ impl SweepListing for SweepRunner<'_> {
         Ok(())
     }
     fn has_more(&mut self) -> Result<bool, SiftError> {
-        Ok(!self.page.cursor.is_null())
+        Ok(self.page.has_more())
     }
 }
 fn sweep_store(s: &Step, t: &TierRun, tally: &mut CTierSweepTally, err: &mut SiftTierErrC) -> Result<c_int, SiftError> {
@@ -166,17 +160,15 @@ fn sweep_store(s: &Step, t: &TierRun, tally: &mut CTierSweepTally, err: &mut Sif
             tally,
             err,
             st: SIFT_TIER_OK,
-            page: Box::new(FromZeros::new_zeroed()),
-            probe: Box::new(FromZeros::new_zeroed()),
+            page: Listing::default(),
+            probe: Listing::default(),
             refs: ptr::null(),
             nrefs: 0,
-            prefix: CString::new(format!("r{:016x}/", t.pol.scope_id)).unwrap_or_default(),
+            prefix: format!("r{:016x}/", t.pol.scope_id),
+            store: Store::open(t.be)?,
         };
         let end = sweep_listing(&mut runner)?;
         runner.tally.busy = end == SweepEnd::Busy;
-        let mut cop =
-            CTierPgOp { p0: t.be.cast(), p1: (&mut *runner.page as *mut CTierListing).cast(), ..Default::default() };
-        let _ = tier_op(28, &mut cop);
         Ok(runner.st)
     }
 }

@@ -234,7 +234,6 @@ rust/crates/sift-pg-f2-agg/src/proj/qual_store.rs	1
 rust/crates/sift-pg-f2-agg/src/source/plan_injective.rs	1
 rust/crates/sift-pg-f2-scope-maint/src/scope/store/members_scan_rt.rs	2
 rust/crates/sift-pg-f2-storage-maint/src/storage/test_sql/alloc.rs	1
-rust/crates/sift-pg-f2-storage-maint/src/storage/tier/cache_io.rs	1
 rust/crates/sift-pg-f2-storage-maint/src/storage/tier/curl_policy.rs	1
 rust/crates/sift-pg-f2-storage/src/manifest/col_delta/mod.rs	1
 rust/crates/sift-pg-f2-storage/src/manifest/col_delta_batch.rs	1

@@ -60,26 +60,20 @@ pub mod storage {
     pub mod tier {
         pub use sift_pg_f2_storage::storage::tier::{build_anchor, core, misc, obj, obj_parse, page, vac};
         pub mod cache;
-        pub mod cache_api;
-        pub mod cache_batch;
-        pub mod cache_io;
         pub mod curl_cb;
         pub mod curl_policy;
-        pub mod fc_api;
-        pub mod fc_shm;
         pub mod io;
-        pub mod nvmeseg;
         pub mod policy;
         pub mod prefetch;
         pub mod remote;
         pub mod remote_api;
         pub mod remote_batch;
         pub mod s3;
-        pub mod s3_api;
         pub mod s3_multi;
         pub mod s3_open;
         pub mod step;
         pub mod step_run;
+        pub mod store;
         pub mod sweep;
         pub mod upload;
     }
