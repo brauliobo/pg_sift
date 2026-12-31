@@ -30,10 +30,7 @@ use sift_pg_agg_plan::plan::group::du64_grouped::{
     sift_rs_du64g_add, sift_rs_du64g_add_batch, sift_rs_du64g_bytes, sift_rs_du64g_create, sift_rs_du64g_drop,
     sift_rs_du64g_groups_next, sift_rs_du64g_groups_prepare, sift_rs_du64g_pairs_next, sift_rs_du64g_pairs_prepare,
 };
-use sift_pg_agg_plan::plan::group::rawkey::{
-    sift_rs_rawkeys_bytes, sift_rs_rawkeys_code, sift_rs_rawkeys_drop, sift_rs_rawkeys_new, sift_rs_rawkeys_presize,
-    sift_rs_rawkeys_reset,
-};
+use sift_pg_agg_plan::plan::group::rawkey::raw_key_code;
 use sift_pg_agg_plan::plan::order::tdigest::{
     SiftTDigest, sift_tdigest_add, sift_tdigest_add_batch_f64, sift_tdigest_count, sift_tdigest_decode,
     sift_tdigest_disc, sift_tdigest_encode, sift_tdigest_encoded_size, sift_tdigest_free, sift_tdigest_init,
@@ -53,6 +50,7 @@ use sift_pg_agg_plan::plan::qual::adaptive::{
     SiftAdaptiveFilter, SiftConjunctInit, sift_afilt_dense, sift_afilt_granule_done, sift_afilt_init, sift_afilt_order,
     sift_afilt_record, sift_afilt_sample_cpu, sift_afilt_skipped, sift_cost_class_ns,
 };
+use sift_plan_ir::rawkey::RawKeysCore;
 
 // ============================================================================
 // Minimal C-host stubs for testing sift-ffi without PostgreSQL/SQLite
@@ -337,7 +335,7 @@ fn test_calendar_ffi() {
 }
 
 #[test]
-fn test_distinct_u64_du64g_tiered_and_rawkey_ffi() {
+fn test_distinct_u64_du64g_tiered_ffi() {
     // SAFETY: all pointers reference valid stack/owned buffers for this test call.
     unsafe {
         // Pure slice helpers
@@ -413,25 +411,21 @@ fn test_distinct_u64_du64g_tiered_and_rawkey_ffi() {
         sift_tiered_finalize(&mut acc);
         assert_eq!(acc.v0, 0);
         sift_rs_tiered_drop(ts.cast());
-
-        // RawKeys
-        let rk = sift_rs_rawkeys_new();
-        sift_rs_rawkeys_presize(rk, 128);
-        let mut c1: *mut u32 = ptr::null_mut();
-        let mut c2: *mut u32 = ptr::null_mut();
-        assert_eq!(sift_rs_rawkeys_code(rk, b"short".as_ptr().cast(), 5, &mut c1, &mut eb), SiftStatus::Ok);
-        *c1 = 42;
-        assert_eq!(sift_rs_rawkeys_code(rk, b"short".as_ptr().cast(), 5, &mut c2, &mut eb), SiftStatus::Ok);
-        assert_eq!(*c2, 42);
-        assert_eq!(
-            sift_rs_rawkeys_code(rk, b"a_longer_key_in_arena".as_ptr().cast(), 21, &mut c1, &mut eb),
-            SiftStatus::Ok
-        );
-        *c1 = 99;
-        assert!(sift_rs_rawkeys_bytes(rk) > 0);
-        sift_rs_rawkeys_reset(rk);
-        sift_rs_rawkeys_drop(rk.cast());
     }
+}
+
+#[test]
+fn raw_keys_keep_codes_until_reset() -> Result<(), sift_host::SiftError> {
+    let mut keys = RawKeysCore::new();
+    keys.presize(128);
+    *raw_key_code(&mut keys, b"short")? = 42;
+    *raw_key_code(&mut keys, b"a_longer_key_in_arena")? = 99;
+    assert_eq!(*raw_key_code(&mut keys, b"short")?, 42);
+    assert_eq!(*raw_key_code(&mut keys, b"a_longer_key_in_arena")?, 99);
+    assert!(keys.memory_bytes() > 0);
+    keys.reset();
+    assert_eq!(*raw_key_code(&mut keys, b"short")?, 0);
+    Ok(())
 }
 
 #[cfg(feature = "host-pg")]

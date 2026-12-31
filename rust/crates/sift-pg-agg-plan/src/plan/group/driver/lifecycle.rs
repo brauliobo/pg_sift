@@ -1,5 +1,5 @@
 use super::batch::{pack_plan_set, presize_set_inner};
-use super::{CGrpArgs, exact_float};
+use super::exact_float;
 use crate::c::sift_host_free;
 use crate::guard::{call_host, opt_slice_mut};
 use crate::hooks::{
@@ -15,10 +15,10 @@ use crate::hooks::{
     sift_rs_group_rows_drain, sift_rs_group_rows_free, sift_rs_group_rows_held_next, sift_rs_group_rows_hold,
     sift_rs_group_rows_replay,
 };
-use crate::plan::group::node::{
-    held_any, host_finish_cparts, host_free_host, host_hash_mem_limit, host_new_group, host_new_tail,
-    host_raise_overflow,
-};
+use crate::plan::consts::{SIFT_AMEM_DIST_ID, SIFT_AMEM_GROUP_ID};
+use crate::plan::group::genkeys::{genkeys_free_res, genkeys_new_res, genkeys_presize_res, sift_agg_genkeys_spec};
+use crate::plan::node::{ca, direct, pg_alloc_cx, pg_gucs};
+use crate::plan::spill::ht::{gspill_free_res, gspill_iter_begin_res, gspill_iter_end_res, gspill_iter_next_res};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -27,8 +27,11 @@ use sift_agg_vexpr::group::{all_keys_mask, is_text_oid, merge_may_raise};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
+use sift_pg_agg_abi::group::CAggSet;
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_agg_abi::vector::{CSiftSaltedHT, CSiftTwoLevelHT};
+use sift_pg_agg_exec::abi::vec::SIFT_HT_NO_EXT;
+use sift_pg_agg_exec::common::budget_update;
 use sift_pg_agg_exec::leaf::grp_compact::sift_rs_group_compact_next;
 use sift_pg_agg_exec::leaf::grp_rec_out::{
     sift_rs_group_agg_datum, sift_rs_group_bulk_next, sift_rs_group_key_datums, sift_rs_group_tlht_next,
@@ -43,21 +46,30 @@ pub unsafe fn group_new_run(
 ) -> Result<*mut CSiftAggGroup, SiftError> {
     unsafe {
         if use_default_budget {
-            let mut ba = CGrpArgs::default();
-            host_hash_mem_limit(&mut ba)?;
-            budget = ba.u64_a;
+            budget = pg_gucs()?.value2;
         }
-        let mut na = CGrpArgs {
-            ptr_a: spec as *mut _,
-            ptr_b: cx.cast(),
-            ptr_c: desc.cast(),
-            u64_a: budget,
-            ..CGrpArgs::default()
-        };
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        host_new_group(&mut na)?;
-        let g = na.g;
+        let g = pg_alloc_cx(cx.cast(), size_of::<CSiftAggGroup>(), align_of::<CSiftAggGroup>(), true)?
+            .cast::<CSiftAggGroup>();
+        let gk = genkeys_new_res(cx, spec, false)?;
         let grp = &mut *g;
+        grp.gkeys = gk.cast();
+        grp.spec = if gk.is_null() { spec } else { sift_agg_genkeys_spec(gk) };
+        grp.cx = cx;
+        grp.desc = desc.cast();
+        grp.budget = budget;
+        direct::budget_reset((&raw mut grp.local_budget).cast(), budget);
+        grp.exec_budget = &raw mut grp.local_budget;
+        grp.tx.cx = cx;
+        grp.dist_off = SIFT_HT_NO_EXT;
+        direct::group_init_extras(g.cast())?;
+        let original = &*spec;
+        let grp = &mut *g;
+        let bytes = original.calls.len().max(1) * size_of::<u32>();
+        grp.off = pg_alloc_cx(ptr::null_mut(), bytes, 4, false)?.cast();
+        let nsets = original.sets.count().max(1);
+        let bytes = nsets as usize * size_of::<CAggSet>();
+        grp.own_sets(pg_alloc_cx(ptr::null_mut(), bytes, align_of::<CAggSet>(), true)?.cast(), nsets);
         let sp = &*grp.spec;
         let naggs = sp.calls.len();
         for (j, off) in sift_pg_base::guard::opt_slice_mut(grp.off, naggs).iter_mut().enumerate() {
@@ -85,15 +97,22 @@ pub unsafe fn group_new_run(
             st.packed = pack_plan_set(sp, st);
             st.wide = !st.packed && (st.nk > 1 || (st.nk == 1 && is_text_oid(sp.keys[st.kidx[0] as usize].typid)));
             st.plain_row = !sp.constant_groups;
-            crate::plan::node::ca::shape(&*g.cast(), &*set_ptr.cast())?;
+            ca::shape(&*g.cast(), &*set_ptr.cast())?;
+            let st = &mut *set_ptr;
             if sp.sets.count() == 0 && grp.ndist() == 0 && st.nk > 0 {
                 st.ht.set_lock_at(sp.lock_k);
             }
         }
-        let mut fin = CGrpArgs { g, ptr_a: spec as *mut _, ..CGrpArgs::default() };
-        host_new_tail(&mut fin)?;
-        sift_rs_group_spill_own(grp);
-        sift_rs_group_mem_begin(grp)?;
+        if original.calls.iter().any(|call| matches!(call.kind, 16 | 17)) {
+            direct::group_init_gen(g.cast(), spec.cast_mut().cast())?;
+        }
+        if !gk.is_null() {
+            let rem = budget.saturating_sub((*g).dist_budget);
+            genkeys_presize_res(gk, u64::from(sp.groups_est), rem);
+        }
+        sift_rs_group_spill_own(&mut *g);
+        sift_rs_group_mem_begin(&mut *g)?;
+        let grp = &*g;
         for s in 0..(grp.nsets().max(0) as usize) {
             let set_ptr = grp.set_ptr(s);
             if !group_compact_eligible(g.cast(), set_ptr.cast()) {
@@ -105,39 +124,52 @@ pub unsafe fn group_new_run(
 }
 pub unsafe fn group_finish_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
+        sift_rs_group_rows_drain(&mut *g)?;
+        host_result!(sift_rs_group_dist_finish(g))?;
+        direct::group_finish(g.cast(), false)?;
+        sift_rs_group_spill_if_over(&mut *g)?;
+        sift_rs_group_mem_check(&mut *g, true)?;
+        if !(*g).r#gen.is_null() {
+            direct::group_finish(g.cast(), true)?;
+            sift_rs_group_mem_check(&mut *g, true)?;
+        }
         let grp = &mut *g;
-        let _old_cx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(grp.cx);
-        let res = (|| -> Result<(), SiftError> {
-            sift_rs_group_rows_drain(grp)?;
-            host_result!(sift_rs_group_dist_finish(g))?;
-            let mut fa = CGrpArgs { g, flag_a: false, ..CGrpArgs::default() };
-            host_finish_cparts(&mut fa)?;
-            sift_rs_group_spill_if_over(grp)?;
-            sift_rs_group_mem_check(grp, true)?;
-            if !grp.r#gen.is_null() {
-                let mut ga = CGrpArgs { g, flag_a: true, ..CGrpArgs::default() };
-                host_finish_cparts(&mut ga)?;
-                sift_rs_group_mem_check(grp, true)?;
+        grp.cur = 0;
+        for st in grp.sets_mut() {
+            st.emit_at = 0;
+            st.tlht_bucket = 0;
+            st.emitted = false;
+        }
+        if grp.spilled {
+            sift_rs_group_spill_all(&mut *g)?;
+        }
+        let grp = &*g;
+        if grp.may_overflow {
+            let _ = held_any(grp, true)?;
+        }
+        if grp.spill_overflow || grp.merge_raises {
+            for s in 0..(grp.nsets().max(0) as usize) {
+                let sp = grp.sets()[s].spill;
+                if sp.is_null() {
+                    continue;
+                }
+                let it = gspill_iter_begin_res(&mut *sp.cast(), grp.budget / 4 * 3, false)?;
+                loop {
+                    let ht = gspill_iter_next_res(&mut *it)?;
+                    if ht.is_null() {
+                        break;
+                    }
+                    ca::overflow(true, false, &*g.cast(), Some(&*grp.set_ptr(s).cast()), Some(&*ht))?;
+                }
+                gspill_iter_end_res(it);
             }
-            grp.cur = 0;
-            for st in grp.sets_mut() {
-                st.emit_at = 0;
-                st.tlht_bucket = 0;
-                st.emitted = false;
-            }
-            if grp.spilled {
-                sift_rs_group_spill_all(grp)?;
-            }
-            let mut ra = CGrpArgs { g, ..CGrpArgs::default() };
-            host_raise_overflow(&mut ra)?;
-            group_note_peak(g.cast());
-            if grp.spilled {
-                sift_rs_group_spill_open(grp)?;
-            }
-            Ok(())
-        })();
-        drop(_old_cx_mcxt);
-        res
+        }
+        group_note_peak(g.cast());
+        if (*g).spilled {
+            sift_rs_group_spill_open(&mut *g)?;
+        }
+        Ok(())
     }
 }
 pub unsafe fn group_may_overflow_run(g: *const CSiftAggGroup) -> Result<bool, SiftError> {
@@ -154,6 +186,15 @@ pub unsafe fn group_may_overflow_run(g: *const CSiftAggGroup) -> Result<bool, Si
         return Ok(true);
     }
     held_any(grp, false)
+}
+fn held_any(gr: &CSiftAggGroup, raise: bool) -> Result<bool, SiftError> {
+    let g = unsafe { &*ptr::from_ref(gr).cast() };
+    for s in 0..(gr.nsets().max(0) as usize) {
+        if ca::overflow(raise, false, g, Some(unsafe { &*gr.set_ptr(s).cast() }), None)? {
+            return Ok(true);
+        }
+    }
+    ca::overflow(raise, true, g, None, None)
 }
 #[inline]
 pub(crate) unsafe fn tables_next_inner(
@@ -257,14 +298,15 @@ pub unsafe fn group_next_run(g: *mut CSiftAggGroup, values: *mut usize, isnull: 
 }
 pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
     unsafe {
-        let grp = &mut *g;
-        sift_rs_group_rows_free(grp)?;
+        sift_rs_group_rows_free(&mut *g)?;
+        let grp = &*g;
         for s in 0..(grp.nsets().max(0) as usize) {
             group_compact_free(grp.set_ptr(s).cast());
         }
         group_dist_free(g);
         group_filter_free(g.cast());
         group_bulk_free(g.cast());
+        let grp = &mut *g;
         if !grp.wb.buf.is_null() {
             sift_wide_batch_free(&mut grp.wb);
         }
@@ -278,8 +320,23 @@ pub unsafe fn group_free_run(g: *mut CSiftAggGroup) -> Result<(), SiftError> {
         if !grp.tx.chunks.is_null() {
             sift_r3_mcxt_delete(grp.tx.chunks);
         }
-        let mut ha2 = CGrpArgs { g, ..CGrpArgs::default() };
-        host_free_host(&mut ha2)?;
+        if !grp.r#gen.is_null() {
+            direct::group_gen_cleanup(g.cast(), true)?;
+        }
+        let grp = &mut *g;
+        for set in grp.sets() {
+            if !set.spill.is_null() {
+                if !set.it.is_null() {
+                    gspill_iter_end_res(set.it.cast());
+                }
+                gspill_free_res(set.spill.cast());
+            }
+        }
+        if !grp.gkeys.is_null() {
+            genkeys_free_res(grp.gkeys.cast());
+        }
+        budget_update(grp.exec_budget.cast(), SIFT_AMEM_GROUP_ID as usize, &mut grp.tracked_group, 0);
+        budget_update(grp.exec_budget.cast(), SIFT_AMEM_DIST_ID as usize, &mut grp.tracked_dist, 0);
         sift_mem_end((&raw mut grp.mt).cast());
         Ok(())
     }

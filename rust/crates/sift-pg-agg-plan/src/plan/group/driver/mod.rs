@@ -8,8 +8,10 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::sift_rs_group_ext_merge;
 use crate::plan::group::driver::batch::update_slice_inner;
 use crate::plan::group::driver::fold::fold_row_inner;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use crate::plan::group::genkeys::genkeys_slice_res;
+use crate::plan::node::datum::CSiftBatchIter;
+use crate::plan::node::{ca, direct, hbytes_put};
+use core::ffi::{c_char, c_int};
 use sift_abi::acc::{Acc, FoldErr};
 use sift_abi::float::NanRule;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
@@ -19,56 +21,17 @@ use sift_agg_vexpr::group::{
     spec_count_only, wide_slice_cap,
 };
 use sift_host::SiftError;
+use sift_pg_agg_abi::acc::CSiftHugeBytes;
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, SiftAggDistPutFn};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 pub use sift_pg_agg_exec::consts::SIFT_PACK_MAX_KEYS;
 use sift_simd::agg::hash1;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CGrpArgs {
-    pub g: *mut CSiftAggGroup,
-    pub set: *mut CAggSet,
-    pub ptr_a: *mut c_void,
-    pub ptr_b: *mut c_void,
-    pub ptr_c: *mut c_void,
-    pub ptr_d: *mut c_void,
-    pub u64_a: u64,
-    pub u64_b: u64,
-    pub u32_a: u32,
-    pub u32_b: u32,
-    pub i32_a: c_int,
-    pub flag_a: bool,
-    pub flag_b: bool,
-}
-impl Default for CGrpArgs {
-    fn default() -> Self {
-        Self {
-            g: ptr::null_mut(),
-            set: ptr::null_mut(),
-            ptr_a: ptr::null_mut(),
-            ptr_b: ptr::null_mut(),
-            ptr_c: ptr::null_mut(),
-            ptr_d: ptr::null_mut(),
-            u64_a: 0,
-            u64_b: 0,
-            u32_a: 0,
-            u32_b: 0,
-            i32_a: 0,
-            flag_a: false,
-            flag_b: false,
-        }
-    }
-}
-use crate::plan::group::node::{
-    host_float_overflow, host_gen_combine, host_hbytes_put_str, host_scan_sink, host_update_genkeys_loop,
-    host_wide_overflow,
-};
 #[inline]
 pub fn raise_fold_err(e: FoldErr) -> Result<(), SiftError> {
     match e {
-        FoldErr::FloatOverflow => host_float_overflow(),
-        FoldErr::WideOverflow => host_wide_overflow(),
+        FoldErr::FloatOverflow => direct::overflow_error(false),
+        FoldErr::WideOverflow => direct::overflow_error(true),
     }
 }
 pub unsafe extern "C" fn sift_agg_spec_count_only(spec: *const CSiftAggSpec) -> bool {
@@ -120,9 +83,11 @@ pub unsafe fn group_group_hash(set: *const CAggSet, key: *const sift_abi::PgNode
         hash1(x as u64)
     }
 }
-pub unsafe fn group_append_key_str_run(g: *mut CSiftAggGroup, p: *const c_char, len: u32) -> Result<(), SiftError> {
-    let mut ha = CGrpArgs { g, ptr_a: p as *mut _, u32_a: len, ..CGrpArgs::default() };
-    host_hbytes_put_str(&mut ha)
+unsafe fn append_key_str(buf: &mut CSiftHugeBytes, bytes: &[u8]) -> Result<(), SiftError> {
+    let len = bytes.len() as u32;
+    let buf = core::ptr::from_mut(buf).cast();
+    hbytes_put(buf, (&raw const len).cast(), 4)?;
+    hbytes_put(buf, bytes.as_ptr().cast(), len)
 }
 pub unsafe fn group_update_set_run(
     g: *mut CSiftAggGroup,
@@ -137,19 +102,18 @@ pub unsafe fn group_update_set_run(
             return Ok(());
         }
         if grp.gkeys.is_null() || bsel.n_active == 1 {
-            return group_update_slice_run(g, only, bs, keyvec, argvec);
+            return update_slice_inner(g, only, bs, keyvec.cast(), argvec.cast());
         }
         let cap = wide_slice_cap(grp.budget, grp.dist_budget, PG_MAX_ALLOC_SIZE as u64);
-        let mut ha = CGrpArgs {
-            g,
-            ptr_a: bs as *mut _,
-            ptr_b: keyvec as *mut _,
-            ptr_c: argvec as *mut _,
-            u64_a: cap,
-            i32_a: only,
-            ..CGrpArgs::default()
-        };
-        host_update_genkeys_loop(&mut ha)
+        let mut it =
+            CSiftBatchIter { bs, i: 0, word: 0, bits: if bsel.has_sel || bsel.all_active { 0 } else { bsel.mask[0] } };
+        let mut slice =
+            CSiftBatchSel { mask: [0; 32], sel: [0; 2056], n_raw: 0, n_active: 0, all_active: false, has_sel: false };
+        let gk = grp.gkeys.cast();
+        while genkeys_slice_res(gk, bs, keyvec, cap, &mut it, &mut slice)? {
+            update_slice_inner(g, only, &slice, keyvec.cast(), argvec.cast())?;
+        }
+        Ok(())
     }
 }
 pub unsafe fn group_merge_acc_run(
@@ -174,8 +138,8 @@ pub unsafe fn group_merge_acc_run(
             _ => {}
         }
         if is_gen_kind(call.kind) {
-            let mut ha = CGrpArgs { g, ptr_a: a as *mut _, ptr_b: d.cast(), ptr_c: s as *mut _, ..CGrpArgs::default() };
-            return host_gen_combine(&mut ha);
+            let idx = a.offset_from((&*(*g).spec).calls.as_ptr()) as i32;
+            return direct::group_gen_combine(g.cast(), idx, d.cast(), s.cast_mut().cast());
         }
         if is_ext_call(call.kind, call.arg.typid) {
             return sift_pg_base::host_result!(sift_rs_group_ext_merge(g.cast(), a.cast(), d, s));
@@ -198,8 +162,11 @@ pub unsafe fn group_scan_sink_run(
             set.cmp_off = true;
         }
         grp.dist_budget = 0;
-        let mut ha = CGrpArgs { g, ..CGrpArgs::default() };
-        host_scan_sink(&mut ha)
+        ca::phase(0)?;
+        if !(*g).r#gen.is_null() {
+            direct::group_gen_cleanup(g.cast(), false)?;
+        }
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_group_fold_row(
@@ -212,7 +179,7 @@ pub unsafe fn sift_rs_group_fold_row(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || group_fold_row_run(g, a, acc, v, v2, r);
+        let _f = || fold_row_inner(g, a, acc, v, v2, r);
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
@@ -223,7 +190,7 @@ pub unsafe fn sift_rs_group_append_key_str(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || group_append_key_str_run(g, p, len);
+        let _f = || append_key_str(&mut (*g).kbuf, opt_slice(p.cast(), len as usize));
         sift_pg_base::guard::run_ffi(err, _f)
     }
 }
@@ -258,23 +225,4 @@ pub fn exact_float() -> bool {
 pub fn nan_rule(op_idx: usize) -> NanRule {
     let next = &sift_pg_agg_abi::sys::root_nan_fold::sift_nan_next[op_idx & 3];
     NanRule(next.load(core::sync::atomic::Ordering::Relaxed))
-}
-pub unsafe fn group_fold_row_run(
-    g: *mut CSiftAggGroup,
-    a: *const CSiftAggCall,
-    acc: *mut Acc,
-    v: *const CSiftVec,
-    v2: *const CSiftVec,
-    r: u16,
-) -> Result<(), SiftError> {
-    unsafe { fold_row_inner(g, a, acc, v, v2, r) }
-}
-pub unsafe fn group_update_slice_run(
-    g: *mut CSiftAggGroup,
-    only: c_int,
-    bs: *const CSiftBatchSel,
-    keyvec: *const *const CSiftVec,
-    argvec: *const *const CSiftVec,
-) -> Result<(), SiftError> {
-    unsafe { update_slice_inner(g, only, bs, keyvec.cast::<*mut CSiftVec>(), argvec.cast::<*mut CSiftVec>()) }
 }
