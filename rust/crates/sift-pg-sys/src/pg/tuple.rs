@@ -53,6 +53,9 @@ pub unsafe fn GETSTRUCT<T>(tuple: *const HeapTupleData) -> *mut T {
     unsafe { (*tuple).t_data.byte_add(usize::from((*(*tuple).t_data).t_hoff)).cast() }
 }
 
+/// The position of a versioned datum, which came with a minor release: postgres/shim.c compares it where the headers have it.
+pub const VersionedDatumOffsetNumber: OffsetNumber = 0xfffc;
+
 unsafe extern "C-unwind" {
     fn sift_shim_datum_check(tuple: *mut HeapTupleHeaderData, descriptor: TupleDesc);
 }
@@ -64,7 +67,7 @@ pub unsafe fn heap_getattr(tuple: HeapTuple, attribute: c_int, descriptor: Tuple
     // SAFETY: the caller passes a tuple and its descriptor.
     unsafe {
         let header = &*(*tuple).t_data;
-        if header.t_ctid.ip_posid == super::VersionedDatumOffsetNumber as OffsetNumber {
+        if header.t_ctid.ip_posid == VersionedDatumOffsetNumber {
             sift_shim_datum_check((*tuple).t_data, descriptor);
         }
         if attribute <= 0 {

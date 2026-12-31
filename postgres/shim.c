@@ -18,6 +18,7 @@
 void sift_shim_datum_check(HeapTupleHeader tuple, TupleDesc desc)
 {
 #ifdef VersionedDatumOffsetNumber
+	VALUE(VersionedDatumOffsetNumber, 0xfffc)
 	if (HeapTupleHeaderIsVersionedDatum(tuple))
 		heap_datum_check(tuple, desc);
 #endif

@@ -4,6 +4,9 @@ use super::Datum;
 pub type slock_t = u8;
 #[cfg(not(any(target_arch = "x86_64", target_arch = "x86")))]
 pub type slock_t = i32;
+pub type pid_t = i32;
+pub type off_t = i64;
+pub type sig_atomic_t = i32;
 #[repr(C)]
 pub struct sigjmp_buf {
     _size_of_the_platform: [u8; 0],
@@ -13,9 +16,102 @@ macro_rules! layout {
         const _: () = assert!(size_of::<$ty>() == $size && align_of::<$ty>() == $align $(&& core::mem::offset_of!($ty, $field) == $at)*);
     };
 }
+macro_rules! opaque {
+    ($($ty:ident),*) => { $(#[repr(C)] pub struct $ty { _private: [u8; 0] })* };
+}
 macro_rules! nodes {
     ($($node:ident $tag:ident),*) => { $(unsafe impl super::TaggedNode for $node { const TAG: NodeTag = NodeTag::$tag; })* };
 }
+opaque!(
+    A_Const,
+    AttrMap,
+    CTECycleClause,
+    CTESearchClause,
+    ClusterStmt,
+    DIR,
+    DecodedXLogRecord,
+    DomainConstraintCache,
+    EPQState,
+    EquivalenceMember,
+    ErrorSaveContext,
+    ExecRowMark,
+    ExpandedObjectHeader,
+    ExplainWorkersState,
+    ExprContext_CB,
+    ExprEvalStep,
+    FdwRoutine,
+    FormData_pg_index,
+    GenericCosts,
+    GenericXLogState,
+    HASHCTL,
+    HASH_SEQ_STATUS,
+    IndexArrayKeyInfo,
+    JitContext,
+    JitInstrumentation,
+    JsonBehavior,
+    JsonFormat,
+    JsonReturning,
+    JsonbPair,
+    JunkFilter,
+    Latch,
+    LockInstanceData,
+    MemoryContextData,
+    OnConflictExpr,
+    PGPROC,
+    ParallelIndexScanDescData,
+    ParallelWorkerInfo,
+    ParamExecData,
+    ParseState,
+    PartitionBoundInfoData,
+    PartitionDescData,
+    PartitionDirectoryData,
+    PartitionKeyData,
+    PgBackendStatus,
+    PgStat_StatTabEntry,
+    PgStat_TableStatus,
+    PortalData,
+    ProjectionInfo,
+    ProjectionPath,
+    PublicationDesc,
+    RTEPermissionInfo,
+    RangeType,
+    RawStmt,
+    ReorderBuffer,
+    ReorderBufferChange,
+    ReorderBufferTXN,
+    ReplicationSlot,
+    ResultRelInfo,
+    RowSecurityDesc,
+    RuleLock,
+    SharedFileSet,
+    SharedInvalidationMessage,
+    SharedJitInstrumentation,
+    Sharedsort,
+    SnapBuild,
+    TBMIterateResult,
+    TM_FailureData,
+    TM_IndexDeleteOp,
+    TU_UpdateIndexes,
+    TidStore,
+    TriggerDesc,
+    TsmRoutine,
+    TupleConstr,
+    TypeCacheEnumData,
+    UniquePath,
+    WorkerInstrumentation,
+    _MdfdVec,
+    config_generic,
+    dirent,
+    dsa_area,
+    dsm_segment,
+    pg_regex_t,
+    pg_regmatch_t,
+    pg_tz,
+    relopt_parse_elt,
+    rm_detail_t,
+    shm_mq_handle,
+    shm_toc
+);
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct __BindgenBitfieldUnit<Storage> {
@@ -211,11 +307,7 @@ where
         }
     }
 }
-#[doc = " Const-generic methods for efficient bitfield access when offset and width"]
-#[doc = " are known at compile time."]
 impl<const N: usize> __BindgenBitfieldUnit<[u8; N]> {
-    #[doc = " Get a field using const generics for compile-time optimization."]
-    #[doc = " Uses native word size operations when the field fits in usize."]
     #[inline]
     pub const fn get_const<const BIT_OFFSET: usize, const BIT_WIDTH: u8>(&self) -> u64 {
         debug_assert!(BIT_WIDTH <= 64);
@@ -275,8 +367,6 @@ impl<const N: usize> __BindgenBitfieldUnit<[u8; N]> {
             val
         }
     }
-    #[doc = " Set a field using const generics for compile-time optimization."]
-    #[doc = " Uses native word size operations when the field fits in usize."]
     #[inline]
     pub fn set_const<const BIT_OFFSET: usize, const BIT_WIDTH: u8>(&mut self, val: u64) {
         debug_assert!(BIT_WIDTH <= 64);
@@ -344,8 +434,6 @@ impl<const N: usize> __BindgenBitfieldUnit<[u8; N]> {
             }
         }
     }
-    #[doc = " Raw pointer get using const generics for compile-time optimization."]
-    #[doc = " Uses native word size operations when the field fits in usize."]
     #[inline]
     pub const unsafe fn raw_get_const<const BIT_OFFSET: usize, const BIT_WIDTH: u8>(this: *const Self) -> u64 {
         debug_assert!(BIT_WIDTH <= 64);
@@ -410,8 +498,6 @@ impl<const N: usize> __BindgenBitfieldUnit<[u8; N]> {
             val
         }
     }
-    #[doc = " Raw pointer set using const generics for compile-time optimization."]
-    #[doc = " Uses native word size operations when the field fits in usize."]
     #[inline]
     pub unsafe fn raw_set_const<const BIT_OFFSET: usize, const BIT_WIDTH: u8>(this: *mut Self, val: u64) {
         debug_assert!(BIT_WIDTH <= 64);
@@ -483,14 +569,6 @@ impl<const N: usize> __BindgenBitfieldUnit<[u8; N]> {
         }
     }
 }
-#[derive(PartialEq, Eq, Copy, Clone, Debug, Hash)]
-#[repr(C, align(8))]
-pub struct __BindgenOpaqueArray8<T>(pub T);
-impl<T: Copy + Default, const N: usize> Default for __BindgenOpaqueArray8<[T; N]> {
-    fn default() -> Self {
-        Self([<T as Default>::default(); N])
-    }
-}
 #[repr(C)]
 #[derive(Default)]
 pub struct __IncompleteArrayField<T>(::core::marker::PhantomData<T>, [T; 0]);
@@ -521,66 +599,7 @@ impl<T> ::core::fmt::Debug for __IncompleteArrayField<T> {
         fmt.write_str("__IncompleteArrayField")
     }
 }
-#[repr(C)]
-pub struct __BindgenUnionField<T>(::core::marker::PhantomData<T>);
-impl<T> __BindgenUnionField<T> {
-    #[inline]
-    pub const fn new() -> Self {
-        __BindgenUnionField(::core::marker::PhantomData)
-    }
-    #[inline]
-    pub const unsafe fn as_ref(&self) -> &T {
-        unsafe { ::core::mem::transmute(self) }
-    }
-    #[inline]
-    pub const unsafe fn as_mut(&mut self) -> &mut T {
-        unsafe { ::core::mem::transmute(self) }
-    }
-}
-impl<T> ::core::default::Default for __BindgenUnionField<T> {
-    #[inline]
-    fn default() -> Self {
-        Self::new()
-    }
-}
-impl<T> ::core::clone::Clone for __BindgenUnionField<T> {
-    #[inline]
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-impl<T> ::core::marker::Copy for __BindgenUnionField<T> {}
-impl<T> ::core::fmt::Debug for __BindgenUnionField<T> {
-    fn fmt(&self, fmt: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        fmt.write_str("__BindgenUnionField")
-    }
-}
-impl<T> ::core::hash::Hash for __BindgenUnionField<T> {
-    fn hash<H: ::core::hash::Hasher>(&self, _state: &mut H) {}
-}
-impl<T> ::core::cmp::PartialEq for __BindgenUnionField<T> {
-    fn eq(&self, _other: &__BindgenUnionField<T>) -> bool {
-        true
-    }
-}
-impl<T> ::core::cmp::Eq for __BindgenUnionField<T> {}
 pub type Oid = ::core::ffi::c_uint;
-pub type __ino_t = ::core::ffi::c_ulong;
-pub type __off_t = ::core::ffi::c_long;
-pub type __pid_t = ::core::ffi::c_int;
-pub type __socklen_t = ::core::ffi::c_uint;
-pub type __sig_atomic_t = ::core::ffi::c_int;
-pub type off_t = __off_t;
-#[repr(C)]
-#[repr(align(8))]
-#[derive(Debug, Copy, Clone)]
-pub struct __locale_struct {
-    pub _bindgen_opaque_blob: __BindgenOpaqueArray8<[u8; 232usize]>,
-}
-pub type __locale_t = *mut __locale_struct;
-pub type locale_t = __locale_t;
-pub type pid_t = __pid_t;
-pub type error_t = ::core::ffi::c_int;
 pub type Pointer = *mut ::core::ffi::c_char;
 pub type int8 = ::core::ffi::c_schar;
 pub type int16 = ::core::ffi::c_short;
@@ -599,7 +618,6 @@ pub type float8 = f64;
 pub type regproc = Oid;
 pub type RegProcedure = regproc;
 pub type TransactionId = uint32;
-pub type LocalTransactionId = uint32;
 pub type SubTransactionId = uint32;
 pub type MultiXactId = TransactionId;
 pub type CommandId = uint32;
@@ -612,41 +630,12 @@ pub struct varlena {
 pub type bytea = varlena;
 pub type text = varlena;
 #[repr(C)]
-#[derive(Debug)]
-pub struct int2vector {
-    pub vl_len_: int32,
-    pub ndim: ::core::ffi::c_int,
-    pub dataoffset: int32,
-    pub elemtype: Oid,
-    pub dim1: ::core::ffi::c_int,
-    pub lbound1: ::core::ffi::c_int,
-    pub values: __IncompleteArrayField<int16>,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct oidvector {
-    pub vl_len_: int32,
-    pub ndim: ::core::ffi::c_int,
-    pub dataoffset: int32,
-    pub elemtype: Oid,
-    pub dim1: ::core::ffi::c_int,
-    pub lbound1: ::core::ffi::c_int,
-    pub values: __IncompleteArrayField<Oid>,
-}
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct nameData {
     pub data: [::core::ffi::c_char; 64usize],
 }
 pub type NameData = nameData;
 pub type Name = *mut NameData;
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union PGAlignedBlock {
-    pub data: [::core::ffi::c_char; 8192usize],
-    pub force_align_d: f64,
-    pub force_align_i64: int64,
-}
 #[repr(C)]
 #[repr(align(4096))]
 #[derive(Copy, Clone)]
@@ -729,7 +718,6 @@ pub struct NullableDatum {
 }
 impl ScanDirection {
     pub const BackwardScanDirection: ScanDirection = ScanDirection(-1);
-    pub const NoMovementScanDirection: ScanDirection = ScanDirection(0);
     pub const ForwardScanDirection: ScanDirection = ScanDirection(1);
 }
 #[repr(transparent)]
@@ -763,11 +751,6 @@ pub struct FunctionCallInfoBaseData {
     pub isnull: bool,
     pub nargs: ::core::ffi::c_short,
     pub args: __IncompleteArrayField<NullableDatum>,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct Pg_finfo_record {
-    pub api_version: ::core::ffi::c_int,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -937,18 +920,6 @@ pub struct pg_atomic_uint64 {
     pub value: uint64,
 }
 pub type dsm_handle = uint32;
-#[repr(C)]
-#[derive(Debug)]
-pub struct dsm_segment {
-    _unused: [u8; 0],
-}
-pub type on_dsm_detach_callback =
-    ::core::option::Option<unsafe extern "C-unwind" fn(arg1: *mut dsm_segment, arg: Datum)>;
-#[repr(C)]
-#[derive(Debug)]
-pub struct dsa_area {
-    _unused: [u8; 0],
-}
 pub type dsa_pointer = uint64;
 pub type dsa_handle = dsm_handle;
 #[repr(C)]
@@ -956,36 +927,7 @@ pub type dsa_handle = dsm_handle;
 pub struct TIDBitmap {
     _unused: [u8; 0],
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct TBMIterator {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct TBMSharedIterator {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct TBMIterateResult {
-    pub blockno: BlockNumber,
-    pub ntuples: ::core::ffi::c_int,
-    pub recheck: bool,
-    pub offsets: __IncompleteArrayField<OffsetNumber>,
-}
-pub type LOCKMASK = ::core::ffi::c_int;
 pub type LOCKMODE = ::core::ffi::c_int;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct iovec {
-    pub iov_base: *mut ::core::ffi::c_void,
-    pub iov_len: usize,
-}
-pub type XLogRecPtr = uint64;
-pub type XLogSegNo = uint64;
-pub type TimeLineID = uint32;
-pub type RepOriginId = uint16;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct FormData_pg_attribute {
@@ -1011,14 +953,12 @@ pub struct FormData_pg_attribute {
     pub attinhcount: int16,
     pub attcollation: Oid,
 }
-pub type Form_pg_attribute = *mut FormData_pg_attribute;
 impl NodeTag {
     pub const T_Invalid: NodeTag = NodeTag(0);
     pub const T_List: NodeTag = NodeTag(1);
     pub const T_Alias: NodeTag = NodeTag(2);
     pub const T_RangeVar: NodeTag = NodeTag(3);
     pub const T_TableFunc: NodeTag = NodeTag(4);
-    pub const T_IntoClause: NodeTag = NodeTag(5);
     pub const T_Var: NodeTag = NodeTag(6);
     pub const T_Const: NodeTag = NodeTag(7);
     pub const T_Param: NodeTag = NodeTag(8);
@@ -1026,10 +966,8 @@ impl NodeTag {
     pub const T_GroupingFunc: NodeTag = NodeTag(10);
     pub const T_WindowFunc: NodeTag = NodeTag(11);
     pub const T_WindowFuncRunCondition: NodeTag = NodeTag(12);
-    pub const T_MergeSupportFunc: NodeTag = NodeTag(13);
     pub const T_SubscriptingRef: NodeTag = NodeTag(14);
     pub const T_FuncExpr: NodeTag = NodeTag(15);
-    pub const T_NamedArgExpr: NodeTag = NodeTag(16);
     pub const T_OpExpr: NodeTag = NodeTag(17);
     pub const T_DistinctExpr: NodeTag = NodeTag(18);
     pub const T_NullIfExpr: NodeTag = NodeTag(19);
@@ -1038,316 +976,71 @@ impl NodeTag {
     pub const T_SubLink: NodeTag = NodeTag(22);
     pub const T_SubPlan: NodeTag = NodeTag(23);
     pub const T_AlternativeSubPlan: NodeTag = NodeTag(24);
-    pub const T_FieldSelect: NodeTag = NodeTag(25);
-    pub const T_FieldStore: NodeTag = NodeTag(26);
     pub const T_RelabelType: NodeTag = NodeTag(27);
     pub const T_CoerceViaIO: NodeTag = NodeTag(28);
-    pub const T_ArrayCoerceExpr: NodeTag = NodeTag(29);
-    pub const T_ConvertRowtypeExpr: NodeTag = NodeTag(30);
-    pub const T_CollateExpr: NodeTag = NodeTag(31);
     pub const T_CaseExpr: NodeTag = NodeTag(32);
     pub const T_CaseWhen: NodeTag = NodeTag(33);
-    pub const T_CaseTestExpr: NodeTag = NodeTag(34);
     pub const T_ArrayExpr: NodeTag = NodeTag(35);
     pub const T_RowExpr: NodeTag = NodeTag(36);
     pub const T_RowCompareExpr: NodeTag = NodeTag(37);
     pub const T_CoalesceExpr: NodeTag = NodeTag(38);
     pub const T_MinMaxExpr: NodeTag = NodeTag(39);
     pub const T_SQLValueFunction: NodeTag = NodeTag(40);
-    pub const T_XmlExpr: NodeTag = NodeTag(41);
-    pub const T_JsonFormat: NodeTag = NodeTag(42);
-    pub const T_JsonReturning: NodeTag = NodeTag(43);
-    pub const T_JsonValueExpr: NodeTag = NodeTag(44);
-    pub const T_JsonConstructorExpr: NodeTag = NodeTag(45);
-    pub const T_JsonIsPredicate: NodeTag = NodeTag(46);
-    pub const T_JsonBehavior: NodeTag = NodeTag(47);
     pub const T_JsonExpr: NodeTag = NodeTag(48);
-    pub const T_JsonTablePath: NodeTag = NodeTag(49);
-    pub const T_JsonTablePathScan: NodeTag = NodeTag(50);
-    pub const T_JsonTableSiblingJoin: NodeTag = NodeTag(51);
     pub const T_NullTest: NodeTag = NodeTag(52);
     pub const T_BooleanTest: NodeTag = NodeTag(53);
-    pub const T_MergeAction: NodeTag = NodeTag(54);
     pub const T_CoerceToDomain: NodeTag = NodeTag(55);
-    pub const T_CoerceToDomainValue: NodeTag = NodeTag(56);
-    pub const T_SetToDefault: NodeTag = NodeTag(57);
-    pub const T_CurrentOfExpr: NodeTag = NodeTag(58);
-    pub const T_NextValueExpr: NodeTag = NodeTag(59);
-    pub const T_InferenceElem: NodeTag = NodeTag(60);
     pub const T_TargetEntry: NodeTag = NodeTag(61);
     pub const T_RangeTblRef: NodeTag = NodeTag(62);
     pub const T_JoinExpr: NodeTag = NodeTag(63);
     pub const T_FromExpr: NodeTag = NodeTag(64);
-    pub const T_OnConflictExpr: NodeTag = NodeTag(65);
     pub const T_Query: NodeTag = NodeTag(66);
     pub const T_TypeName: NodeTag = NodeTag(67);
-    pub const T_ColumnRef: NodeTag = NodeTag(68);
-    pub const T_ParamRef: NodeTag = NodeTag(69);
-    pub const T_A_Expr: NodeTag = NodeTag(70);
-    pub const T_A_Const: NodeTag = NodeTag(71);
-    pub const T_TypeCast: NodeTag = NodeTag(72);
-    pub const T_CollateClause: NodeTag = NodeTag(73);
-    pub const T_RoleSpec: NodeTag = NodeTag(74);
-    pub const T_FuncCall: NodeTag = NodeTag(75);
-    pub const T_A_Star: NodeTag = NodeTag(76);
-    pub const T_A_Indices: NodeTag = NodeTag(77);
-    pub const T_A_Indirection: NodeTag = NodeTag(78);
-    pub const T_A_ArrayExpr: NodeTag = NodeTag(79);
-    pub const T_ResTarget: NodeTag = NodeTag(80);
-    pub const T_MultiAssignRef: NodeTag = NodeTag(81);
-    pub const T_SortBy: NodeTag = NodeTag(82);
-    pub const T_WindowDef: NodeTag = NodeTag(83);
-    pub const T_RangeSubselect: NodeTag = NodeTag(84);
-    pub const T_RangeFunction: NodeTag = NodeTag(85);
-    pub const T_RangeTableFunc: NodeTag = NodeTag(86);
-    pub const T_RangeTableFuncCol: NodeTag = NodeTag(87);
-    pub const T_RangeTableSample: NodeTag = NodeTag(88);
-    pub const T_ColumnDef: NodeTag = NodeTag(89);
-    pub const T_TableLikeClause: NodeTag = NodeTag(90);
-    pub const T_IndexElem: NodeTag = NodeTag(91);
     pub const T_DefElem: NodeTag = NodeTag(92);
-    pub const T_LockingClause: NodeTag = NodeTag(93);
-    pub const T_XmlSerialize: NodeTag = NodeTag(94);
-    pub const T_PartitionElem: NodeTag = NodeTag(95);
-    pub const T_PartitionSpec: NodeTag = NodeTag(96);
-    pub const T_PartitionBoundSpec: NodeTag = NodeTag(97);
-    pub const T_PartitionRangeDatum: NodeTag = NodeTag(98);
-    pub const T_SinglePartitionSpec: NodeTag = NodeTag(99);
-    pub const T_PartitionCmd: NodeTag = NodeTag(100);
     pub const T_RangeTblEntry: NodeTag = NodeTag(101);
-    pub const T_RTEPermissionInfo: NodeTag = NodeTag(102);
     pub const T_RangeTblFunction: NodeTag = NodeTag(103);
     pub const T_TableSampleClause: NodeTag = NodeTag(104);
-    pub const T_WithCheckOption: NodeTag = NodeTag(105);
     pub const T_SortGroupClause: NodeTag = NodeTag(106);
-    pub const T_GroupingSet: NodeTag = NodeTag(107);
     pub const T_WindowClause: NodeTag = NodeTag(108);
-    pub const T_RowMarkClause: NodeTag = NodeTag(109);
-    pub const T_WithClause: NodeTag = NodeTag(110);
-    pub const T_InferClause: NodeTag = NodeTag(111);
-    pub const T_OnConflictClause: NodeTag = NodeTag(112);
-    pub const T_CTESearchClause: NodeTag = NodeTag(113);
-    pub const T_CTECycleClause: NodeTag = NodeTag(114);
     pub const T_CommonTableExpr: NodeTag = NodeTag(115);
-    pub const T_MergeWhenClause: NodeTag = NodeTag(116);
-    pub const T_TriggerTransition: NodeTag = NodeTag(117);
-    pub const T_JsonOutput: NodeTag = NodeTag(118);
-    pub const T_JsonArgument: NodeTag = NodeTag(119);
-    pub const T_JsonFuncExpr: NodeTag = NodeTag(120);
-    pub const T_JsonTablePathSpec: NodeTag = NodeTag(121);
-    pub const T_JsonTable: NodeTag = NodeTag(122);
-    pub const T_JsonTableColumn: NodeTag = NodeTag(123);
-    pub const T_JsonKeyValue: NodeTag = NodeTag(124);
-    pub const T_JsonParseExpr: NodeTag = NodeTag(125);
-    pub const T_JsonScalarExpr: NodeTag = NodeTag(126);
-    pub const T_JsonSerializeExpr: NodeTag = NodeTag(127);
-    pub const T_JsonObjectConstructor: NodeTag = NodeTag(128);
-    pub const T_JsonArrayConstructor: NodeTag = NodeTag(129);
-    pub const T_JsonArrayQueryConstructor: NodeTag = NodeTag(130);
-    pub const T_JsonAggConstructor: NodeTag = NodeTag(131);
-    pub const T_JsonObjectAgg: NodeTag = NodeTag(132);
-    pub const T_JsonArrayAgg: NodeTag = NodeTag(133);
-    pub const T_RawStmt: NodeTag = NodeTag(134);
-    pub const T_InsertStmt: NodeTag = NodeTag(135);
-    pub const T_DeleteStmt: NodeTag = NodeTag(136);
-    pub const T_UpdateStmt: NodeTag = NodeTag(137);
-    pub const T_MergeStmt: NodeTag = NodeTag(138);
-    pub const T_SelectStmt: NodeTag = NodeTag(139);
     pub const T_SetOperationStmt: NodeTag = NodeTag(140);
-    pub const T_ReturnStmt: NodeTag = NodeTag(141);
-    pub const T_PLAssignStmt: NodeTag = NodeTag(142);
-    pub const T_CreateSchemaStmt: NodeTag = NodeTag(143);
     pub const T_AlterTableStmt: NodeTag = NodeTag(144);
-    pub const T_ReplicaIdentityStmt: NodeTag = NodeTag(145);
-    pub const T_AlterTableCmd: NodeTag = NodeTag(146);
-    pub const T_AlterCollationStmt: NodeTag = NodeTag(147);
-    pub const T_AlterDomainStmt: NodeTag = NodeTag(148);
-    pub const T_GrantStmt: NodeTag = NodeTag(149);
-    pub const T_ObjectWithArgs: NodeTag = NodeTag(150);
-    pub const T_AccessPriv: NodeTag = NodeTag(151);
-    pub const T_GrantRoleStmt: NodeTag = NodeTag(152);
-    pub const T_AlterDefaultPrivilegesStmt: NodeTag = NodeTag(153);
-    pub const T_CopyStmt: NodeTag = NodeTag(154);
-    pub const T_VariableSetStmt: NodeTag = NodeTag(155);
-    pub const T_VariableShowStmt: NodeTag = NodeTag(156);
-    pub const T_CreateStmt: NodeTag = NodeTag(157);
-    pub const T_Constraint: NodeTag = NodeTag(158);
-    pub const T_CreateTableSpaceStmt: NodeTag = NodeTag(159);
-    pub const T_DropTableSpaceStmt: NodeTag = NodeTag(160);
-    pub const T_AlterTableSpaceOptionsStmt: NodeTag = NodeTag(161);
-    pub const T_AlterTableMoveAllStmt: NodeTag = NodeTag(162);
-    pub const T_CreateExtensionStmt: NodeTag = NodeTag(163);
-    pub const T_AlterExtensionStmt: NodeTag = NodeTag(164);
-    pub const T_AlterExtensionContentsStmt: NodeTag = NodeTag(165);
-    pub const T_CreateFdwStmt: NodeTag = NodeTag(166);
-    pub const T_AlterFdwStmt: NodeTag = NodeTag(167);
-    pub const T_CreateForeignServerStmt: NodeTag = NodeTag(168);
-    pub const T_AlterForeignServerStmt: NodeTag = NodeTag(169);
-    pub const T_CreateForeignTableStmt: NodeTag = NodeTag(170);
-    pub const T_CreateUserMappingStmt: NodeTag = NodeTag(171);
-    pub const T_AlterUserMappingStmt: NodeTag = NodeTag(172);
-    pub const T_DropUserMappingStmt: NodeTag = NodeTag(173);
-    pub const T_ImportForeignSchemaStmt: NodeTag = NodeTag(174);
-    pub const T_CreatePolicyStmt: NodeTag = NodeTag(175);
-    pub const T_AlterPolicyStmt: NodeTag = NodeTag(176);
-    pub const T_CreateAmStmt: NodeTag = NodeTag(177);
     pub const T_CreateTrigStmt: NodeTag = NodeTag(178);
-    pub const T_CreateEventTrigStmt: NodeTag = NodeTag(179);
-    pub const T_AlterEventTrigStmt: NodeTag = NodeTag(180);
-    pub const T_CreatePLangStmt: NodeTag = NodeTag(181);
-    pub const T_CreateRoleStmt: NodeTag = NodeTag(182);
-    pub const T_AlterRoleStmt: NodeTag = NodeTag(183);
-    pub const T_AlterRoleSetStmt: NodeTag = NodeTag(184);
-    pub const T_DropRoleStmt: NodeTag = NodeTag(185);
-    pub const T_CreateSeqStmt: NodeTag = NodeTag(186);
-    pub const T_AlterSeqStmt: NodeTag = NodeTag(187);
-    pub const T_DefineStmt: NodeTag = NodeTag(188);
-    pub const T_CreateDomainStmt: NodeTag = NodeTag(189);
-    pub const T_CreateOpClassStmt: NodeTag = NodeTag(190);
-    pub const T_CreateOpClassItem: NodeTag = NodeTag(191);
-    pub const T_CreateOpFamilyStmt: NodeTag = NodeTag(192);
-    pub const T_AlterOpFamilyStmt: NodeTag = NodeTag(193);
     pub const T_DropStmt: NodeTag = NodeTag(194);
-    pub const T_TruncateStmt: NodeTag = NodeTag(195);
-    pub const T_CommentStmt: NodeTag = NodeTag(196);
-    pub const T_SecLabelStmt: NodeTag = NodeTag(197);
-    pub const T_DeclareCursorStmt: NodeTag = NodeTag(198);
-    pub const T_ClosePortalStmt: NodeTag = NodeTag(199);
-    pub const T_FetchStmt: NodeTag = NodeTag(200);
     pub const T_IndexStmt: NodeTag = NodeTag(201);
-    pub const T_CreateStatsStmt: NodeTag = NodeTag(202);
-    pub const T_StatsElem: NodeTag = NodeTag(203);
-    pub const T_AlterStatsStmt: NodeTag = NodeTag(204);
-    pub const T_CreateFunctionStmt: NodeTag = NodeTag(205);
-    pub const T_FunctionParameter: NodeTag = NodeTag(206);
-    pub const T_AlterFunctionStmt: NodeTag = NodeTag(207);
-    pub const T_DoStmt: NodeTag = NodeTag(208);
-    pub const T_InlineCodeBlock: NodeTag = NodeTag(209);
-    pub const T_CallStmt: NodeTag = NodeTag(210);
-    pub const T_CallContext: NodeTag = NodeTag(211);
-    pub const T_RenameStmt: NodeTag = NodeTag(212);
-    pub const T_AlterObjectDependsStmt: NodeTag = NodeTag(213);
-    pub const T_AlterObjectSchemaStmt: NodeTag = NodeTag(214);
-    pub const T_AlterOwnerStmt: NodeTag = NodeTag(215);
-    pub const T_AlterOperatorStmt: NodeTag = NodeTag(216);
-    pub const T_AlterTypeStmt: NodeTag = NodeTag(217);
-    pub const T_RuleStmt: NodeTag = NodeTag(218);
-    pub const T_NotifyStmt: NodeTag = NodeTag(219);
-    pub const T_ListenStmt: NodeTag = NodeTag(220);
-    pub const T_UnlistenStmt: NodeTag = NodeTag(221);
-    pub const T_TransactionStmt: NodeTag = NodeTag(222);
-    pub const T_CompositeTypeStmt: NodeTag = NodeTag(223);
-    pub const T_CreateEnumStmt: NodeTag = NodeTag(224);
-    pub const T_CreateRangeStmt: NodeTag = NodeTag(225);
-    pub const T_AlterEnumStmt: NodeTag = NodeTag(226);
-    pub const T_ViewStmt: NodeTag = NodeTag(227);
-    pub const T_LoadStmt: NodeTag = NodeTag(228);
-    pub const T_CreatedbStmt: NodeTag = NodeTag(229);
-    pub const T_AlterDatabaseStmt: NodeTag = NodeTag(230);
-    pub const T_AlterDatabaseRefreshCollStmt: NodeTag = NodeTag(231);
-    pub const T_AlterDatabaseSetStmt: NodeTag = NodeTag(232);
-    pub const T_DropdbStmt: NodeTag = NodeTag(233);
-    pub const T_AlterSystemStmt: NodeTag = NodeTag(234);
-    pub const T_ClusterStmt: NodeTag = NodeTag(235);
-    pub const T_VacuumStmt: NodeTag = NodeTag(236);
-    pub const T_VacuumRelation: NodeTag = NodeTag(237);
-    pub const T_ExplainStmt: NodeTag = NodeTag(238);
-    pub const T_CreateTableAsStmt: NodeTag = NodeTag(239);
-    pub const T_RefreshMatViewStmt: NodeTag = NodeTag(240);
-    pub const T_CheckPointStmt: NodeTag = NodeTag(241);
-    pub const T_DiscardStmt: NodeTag = NodeTag(242);
-    pub const T_LockStmt: NodeTag = NodeTag(243);
-    pub const T_ConstraintsSetStmt: NodeTag = NodeTag(244);
     pub const T_ReindexStmt: NodeTag = NodeTag(245);
-    pub const T_CreateConversionStmt: NodeTag = NodeTag(246);
-    pub const T_CreateCastStmt: NodeTag = NodeTag(247);
-    pub const T_CreateTransformStmt: NodeTag = NodeTag(248);
-    pub const T_PrepareStmt: NodeTag = NodeTag(249);
-    pub const T_ExecuteStmt: NodeTag = NodeTag(250);
-    pub const T_DeallocateStmt: NodeTag = NodeTag(251);
-    pub const T_DropOwnedStmt: NodeTag = NodeTag(252);
-    pub const T_ReassignOwnedStmt: NodeTag = NodeTag(253);
-    pub const T_AlterTSDictionaryStmt: NodeTag = NodeTag(254);
-    pub const T_AlterTSConfigurationStmt: NodeTag = NodeTag(255);
-    pub const T_PublicationTable: NodeTag = NodeTag(256);
-    pub const T_PublicationObjSpec: NodeTag = NodeTag(257);
-    pub const T_CreatePublicationStmt: NodeTag = NodeTag(258);
-    pub const T_AlterPublicationStmt: NodeTag = NodeTag(259);
-    pub const T_CreateSubscriptionStmt: NodeTag = NodeTag(260);
-    pub const T_AlterSubscriptionStmt: NodeTag = NodeTag(261);
-    pub const T_DropSubscriptionStmt: NodeTag = NodeTag(262);
     pub const T_PlannerGlobal: NodeTag = NodeTag(263);
     pub const T_PlannerInfo: NodeTag = NodeTag(264);
     pub const T_RelOptInfo: NodeTag = NodeTag(265);
     pub const T_IndexOptInfo: NodeTag = NodeTag(266);
-    pub const T_ForeignKeyOptInfo: NodeTag = NodeTag(267);
-    pub const T_StatisticExtInfo: NodeTag = NodeTag(268);
     pub const T_JoinDomain: NodeTag = NodeTag(269);
     pub const T_EquivalenceClass: NodeTag = NodeTag(270);
-    pub const T_EquivalenceMember: NodeTag = NodeTag(271);
     pub const T_PathKey: NodeTag = NodeTag(272);
-    pub const T_GroupByOrdering: NodeTag = NodeTag(273);
     pub const T_PathTarget: NodeTag = NodeTag(274);
     pub const T_ParamPathInfo: NodeTag = NodeTag(275);
     pub const T_Path: NodeTag = NodeTag(276);
     pub const T_IndexPath: NodeTag = NodeTag(277);
-    pub const T_IndexClause: NodeTag = NodeTag(278);
     pub const T_BitmapHeapPath: NodeTag = NodeTag(279);
-    pub const T_BitmapAndPath: NodeTag = NodeTag(280);
-    pub const T_BitmapOrPath: NodeTag = NodeTag(281);
-    pub const T_TidPath: NodeTag = NodeTag(282);
-    pub const T_TidRangePath: NodeTag = NodeTag(283);
     pub const T_SubqueryScanPath: NodeTag = NodeTag(284);
-    pub const T_ForeignPath: NodeTag = NodeTag(285);
     pub const T_CustomPath: NodeTag = NodeTag(286);
-    pub const T_AppendPath: NodeTag = NodeTag(287);
-    pub const T_MergeAppendPath: NodeTag = NodeTag(288);
-    pub const T_GroupResultPath: NodeTag = NodeTag(289);
-    pub const T_MaterialPath: NodeTag = NodeTag(290);
-    pub const T_MemoizePath: NodeTag = NodeTag(291);
-    pub const T_UniquePath: NodeTag = NodeTag(292);
     pub const T_GatherPath: NodeTag = NodeTag(293);
     pub const T_GatherMergePath: NodeTag = NodeTag(294);
     pub const T_NestPath: NodeTag = NodeTag(295);
     pub const T_MergePath: NodeTag = NodeTag(296);
     pub const T_HashPath: NodeTag = NodeTag(297);
-    pub const T_ProjectionPath: NodeTag = NodeTag(298);
-    pub const T_ProjectSetPath: NodeTag = NodeTag(299);
     pub const T_SortPath: NodeTag = NodeTag(300);
-    pub const T_IncrementalSortPath: NodeTag = NodeTag(301);
-    pub const T_GroupPath: NodeTag = NodeTag(302);
-    pub const T_UpperUniquePath: NodeTag = NodeTag(303);
-    pub const T_AggPath: NodeTag = NodeTag(304);
-    pub const T_GroupingSetData: NodeTag = NodeTag(305);
-    pub const T_RollupData: NodeTag = NodeTag(306);
     pub const T_GroupingSetsPath: NodeTag = NodeTag(307);
-    pub const T_MinMaxAggPath: NodeTag = NodeTag(308);
-    pub const T_WindowAggPath: NodeTag = NodeTag(309);
-    pub const T_SetOpPath: NodeTag = NodeTag(310);
-    pub const T_RecursiveUnionPath: NodeTag = NodeTag(311);
-    pub const T_LockRowsPath: NodeTag = NodeTag(312);
-    pub const T_ModifyTablePath: NodeTag = NodeTag(313);
     pub const T_LimitPath: NodeTag = NodeTag(314);
     pub const T_RestrictInfo: NodeTag = NodeTag(315);
     pub const T_PlaceHolderVar: NodeTag = NodeTag(316);
     pub const T_SpecialJoinInfo: NodeTag = NodeTag(317);
-    pub const T_OuterJoinClauseInfo: NodeTag = NodeTag(318);
     pub const T_AppendRelInfo: NodeTag = NodeTag(319);
-    pub const T_RowIdentityVarInfo: NodeTag = NodeTag(320);
     pub const T_PlaceHolderInfo: NodeTag = NodeTag(321);
-    pub const T_MinMaxAggInfo: NodeTag = NodeTag(322);
-    pub const T_PlannerParamItem: NodeTag = NodeTag(323);
-    pub const T_AggInfo: NodeTag = NodeTag(324);
-    pub const T_AggTransInfo: NodeTag = NodeTag(325);
     pub const T_PlannedStmt: NodeTag = NodeTag(326);
     pub const T_Result: NodeTag = NodeTag(327);
-    pub const T_ProjectSet: NodeTag = NodeTag(328);
     pub const T_ModifyTable: NodeTag = NodeTag(329);
     pub const T_Append: NodeTag = NodeTag(330);
     pub const T_MergeAppend: NodeTag = NodeTag(331);
-    pub const T_RecursiveUnion: NodeTag = NodeTag(332);
-    pub const T_BitmapAnd: NodeTag = NodeTag(333);
-    pub const T_BitmapOr: NodeTag = NodeTag(334);
     pub const T_SeqScan: NodeTag = NodeTag(335);
     pub const T_SampleScan: NodeTag = NodeTag(336);
     pub const T_IndexScan: NodeTag = NodeTag(337);
@@ -1355,139 +1048,46 @@ impl NodeTag {
     pub const T_BitmapIndexScan: NodeTag = NodeTag(339);
     pub const T_BitmapHeapScan: NodeTag = NodeTag(340);
     pub const T_TidScan: NodeTag = NodeTag(341);
-    pub const T_TidRangeScan: NodeTag = NodeTag(342);
     pub const T_SubqueryScan: NodeTag = NodeTag(343);
     pub const T_FunctionScan: NodeTag = NodeTag(344);
     pub const T_ValuesScan: NodeTag = NodeTag(345);
     pub const T_TableFuncScan: NodeTag = NodeTag(346);
     pub const T_CteScan: NodeTag = NodeTag(347);
-    pub const T_NamedTuplestoreScan: NodeTag = NodeTag(348);
-    pub const T_WorkTableScan: NodeTag = NodeTag(349);
-    pub const T_ForeignScan: NodeTag = NodeTag(350);
     pub const T_CustomScan: NodeTag = NodeTag(351);
     pub const T_NestLoop: NodeTag = NodeTag(352);
     pub const T_NestLoopParam: NodeTag = NodeTag(353);
     pub const T_MergeJoin: NodeTag = NodeTag(354);
     pub const T_HashJoin: NodeTag = NodeTag(355);
-    pub const T_Material: NodeTag = NodeTag(356);
-    pub const T_Memoize: NodeTag = NodeTag(357);
     pub const T_Sort: NodeTag = NodeTag(358);
-    pub const T_IncrementalSort: NodeTag = NodeTag(359);
     pub const T_Group: NodeTag = NodeTag(360);
     pub const T_Agg: NodeTag = NodeTag(361);
-    pub const T_WindowAgg: NodeTag = NodeTag(362);
     pub const T_Unique: NodeTag = NodeTag(363);
     pub const T_Gather: NodeTag = NodeTag(364);
-    pub const T_GatherMerge: NodeTag = NodeTag(365);
     pub const T_Hash: NodeTag = NodeTag(366);
     pub const T_SetOp: NodeTag = NodeTag(367);
-    pub const T_LockRows: NodeTag = NodeTag(368);
     pub const T_Limit: NodeTag = NodeTag(369);
-    pub const T_PlanRowMark: NodeTag = NodeTag(370);
     pub const T_PartitionPruneInfo: NodeTag = NodeTag(371);
-    pub const T_PartitionedRelPruneInfo: NodeTag = NodeTag(372);
-    pub const T_PartitionPruneStepOp: NodeTag = NodeTag(373);
-    pub const T_PartitionPruneStepCombine: NodeTag = NodeTag(374);
-    pub const T_PlanInvalItem: NodeTag = NodeTag(375);
     pub const T_ExprState: NodeTag = NodeTag(376);
     pub const T_IndexInfo: NodeTag = NodeTag(377);
     pub const T_ExprContext: NodeTag = NodeTag(378);
     pub const T_ReturnSetInfo: NodeTag = NodeTag(379);
-    pub const T_ProjectionInfo: NodeTag = NodeTag(380);
-    pub const T_JunkFilter: NodeTag = NodeTag(381);
-    pub const T_OnConflictSetState: NodeTag = NodeTag(382);
-    pub const T_MergeActionState: NodeTag = NodeTag(383);
-    pub const T_ResultRelInfo: NodeTag = NodeTag(384);
     pub const T_EState: NodeTag = NodeTag(385);
-    pub const T_WindowFuncExprState: NodeTag = NodeTag(386);
-    pub const T_SetExprState: NodeTag = NodeTag(387);
-    pub const T_SubPlanState: NodeTag = NodeTag(388);
-    pub const T_DomainConstraintState: NodeTag = NodeTag(389);
-    pub const T_ResultState: NodeTag = NodeTag(390);
-    pub const T_ProjectSetState: NodeTag = NodeTag(391);
-    pub const T_ModifyTableState: NodeTag = NodeTag(392);
-    pub const T_AppendState: NodeTag = NodeTag(393);
-    pub const T_MergeAppendState: NodeTag = NodeTag(394);
-    pub const T_RecursiveUnionState: NodeTag = NodeTag(395);
-    pub const T_BitmapAndState: NodeTag = NodeTag(396);
-    pub const T_BitmapOrState: NodeTag = NodeTag(397);
     pub const T_ScanState: NodeTag = NodeTag(398);
-    pub const T_SeqScanState: NodeTag = NodeTag(399);
     pub const T_SampleScanState: NodeTag = NodeTag(400);
-    pub const T_IndexScanState: NodeTag = NodeTag(401);
-    pub const T_IndexOnlyScanState: NodeTag = NodeTag(402);
-    pub const T_BitmapIndexScanState: NodeTag = NodeTag(403);
-    pub const T_BitmapHeapScanState: NodeTag = NodeTag(404);
-    pub const T_TidScanState: NodeTag = NodeTag(405);
-    pub const T_TidRangeScanState: NodeTag = NodeTag(406);
     pub const T_SubqueryScanState: NodeTag = NodeTag(407);
-    pub const T_FunctionScanState: NodeTag = NodeTag(408);
-    pub const T_ValuesScanState: NodeTag = NodeTag(409);
-    pub const T_TableFuncScanState: NodeTag = NodeTag(410);
-    pub const T_CteScanState: NodeTag = NodeTag(411);
-    pub const T_NamedTuplestoreScanState: NodeTag = NodeTag(412);
-    pub const T_WorkTableScanState: NodeTag = NodeTag(413);
-    pub const T_ForeignScanState: NodeTag = NodeTag(414);
     pub const T_CustomScanState: NodeTag = NodeTag(415);
-    pub const T_JoinState: NodeTag = NodeTag(416);
-    pub const T_NestLoopState: NodeTag = NodeTag(417);
-    pub const T_MergeJoinState: NodeTag = NodeTag(418);
-    pub const T_HashJoinState: NodeTag = NodeTag(419);
-    pub const T_MaterialState: NodeTag = NodeTag(420);
-    pub const T_MemoizeState: NodeTag = NodeTag(421);
-    pub const T_SortState: NodeTag = NodeTag(422);
-    pub const T_IncrementalSortState: NodeTag = NodeTag(423);
-    pub const T_GroupState: NodeTag = NodeTag(424);
-    pub const T_AggState: NodeTag = NodeTag(425);
-    pub const T_WindowAggState: NodeTag = NodeTag(426);
-    pub const T_UniqueState: NodeTag = NodeTag(427);
-    pub const T_GatherState: NodeTag = NodeTag(428);
-    pub const T_GatherMergeState: NodeTag = NodeTag(429);
-    pub const T_HashState: NodeTag = NodeTag(430);
-    pub const T_SetOpState: NodeTag = NodeTag(431);
-    pub const T_LockRowsState: NodeTag = NodeTag(432);
-    pub const T_LimitState: NodeTag = NodeTag(433);
     pub const T_IndexAmRoutine: NodeTag = NodeTag(434);
     pub const T_TableAmRoutine: NodeTag = NodeTag(435);
-    pub const T_TsmRoutine: NodeTag = NodeTag(436);
-    pub const T_EventTriggerData: NodeTag = NodeTag(437);
-    pub const T_TriggerData: NodeTag = NodeTag(438);
     pub const T_TupleTableSlot: NodeTag = NodeTag(439);
-    pub const T_FdwRoutine: NodeTag = NodeTag(440);
     pub const T_Bitmapset: NodeTag = NodeTag(441);
-    pub const T_ExtensibleNode: NodeTag = NodeTag(442);
-    pub const T_ErrorSaveContext: NodeTag = NodeTag(443);
-    pub const T_IdentifySystemCmd: NodeTag = NodeTag(444);
-    pub const T_BaseBackupCmd: NodeTag = NodeTag(445);
-    pub const T_CreateReplicationSlotCmd: NodeTag = NodeTag(446);
-    pub const T_DropReplicationSlotCmd: NodeTag = NodeTag(447);
-    pub const T_AlterReplicationSlotCmd: NodeTag = NodeTag(448);
-    pub const T_StartReplicationCmd: NodeTag = NodeTag(449);
-    pub const T_ReadReplicationSlotCmd: NodeTag = NodeTag(450);
-    pub const T_TimeLineHistoryCmd: NodeTag = NodeTag(451);
-    pub const T_UploadManifestCmd: NodeTag = NodeTag(452);
-    pub const T_SupportRequestSimplify: NodeTag = NodeTag(453);
-    pub const T_SupportRequestSelectivity: NodeTag = NodeTag(454);
-    pub const T_SupportRequestCost: NodeTag = NodeTag(455);
-    pub const T_SupportRequestRows: NodeTag = NodeTag(456);
-    pub const T_SupportRequestIndexCondition: NodeTag = NodeTag(457);
-    pub const T_SupportRequestWFuncMonotonic: NodeTag = NodeTag(458);
-    pub const T_SupportRequestOptimizeWindowClause: NodeTag = NodeTag(459);
     pub const T_Integer: NodeTag = NodeTag(460);
     pub const T_Float: NodeTag = NodeTag(461);
     pub const T_Boolean: NodeTag = NodeTag(462);
     pub const T_String: NodeTag = NodeTag(463);
     pub const T_BitString: NodeTag = NodeTag(464);
-    pub const T_ForeignKeyCacheInfo: NodeTag = NodeTag(465);
     pub const T_IntList: NodeTag = NodeTag(466);
     pub const T_OidList: NodeTag = NodeTag(467);
-    pub const T_XidList: NodeTag = NodeTag(468);
-    pub const T_AllocSetContext: NodeTag = NodeTag(469);
-    pub const T_GenerationContext: NodeTag = NodeTag(470);
-    pub const T_SlabContext: NodeTag = NodeTag(471);
-    pub const T_BumpContext: NodeTag = NodeTag(472);
     pub const T_TIDBitmap: NodeTag = NodeTag(473);
-    pub const T_WindowObjectData: NodeTag = NodeTag(474);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -1504,12 +1104,7 @@ pub type Cardinality = f64;
 impl CmdType {
     pub const CMD_UNKNOWN: CmdType = CmdType(0);
     pub const CMD_SELECT: CmdType = CmdType(1);
-    pub const CMD_UPDATE: CmdType = CmdType(2);
-    pub const CMD_INSERT: CmdType = CmdType(3);
-    pub const CMD_DELETE: CmdType = CmdType(4);
-    pub const CMD_MERGE: CmdType = CmdType(5);
     pub const CMD_UTILITY: CmdType = CmdType(6);
-    pub const CMD_NOTHING: CmdType = CmdType(7);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -1521,9 +1116,6 @@ impl JoinType {
     pub const JOIN_RIGHT: JoinType = JoinType(3);
     pub const JOIN_SEMI: JoinType = JoinType(4);
     pub const JOIN_ANTI: JoinType = JoinType(5);
-    pub const JOIN_RIGHT_ANTI: JoinType = JoinType(6);
-    pub const JOIN_UNIQUE_OUTER: JoinType = JoinType(7);
-    pub const JOIN_UNIQUE_INNER: JoinType = JoinType(8);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -1532,40 +1124,25 @@ impl AggStrategy {
     pub const AGG_PLAIN: AggStrategy = AggStrategy(0);
     pub const AGG_SORTED: AggStrategy = AggStrategy(1);
     pub const AGG_HASHED: AggStrategy = AggStrategy(2);
-    pub const AGG_MIXED: AggStrategy = AggStrategy(3);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct AggStrategy(pub ::core::ffi::c_uint);
 impl AggSplit {
-    pub const AGGSPLIT_SIMPLE: AggSplit = AggSplit(0);
     pub const AGGSPLIT_INITIAL_SERIAL: AggSplit = AggSplit(6);
-    pub const AGGSPLIT_FINAL_DESERIAL: AggSplit = AggSplit(9);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct AggSplit(pub ::core::ffi::c_uint);
-impl SetOpCmd {
-    pub const SETOPCMD_INTERSECT: SetOpCmd = SetOpCmd(0);
-    pub const SETOPCMD_INTERSECT_ALL: SetOpCmd = SetOpCmd(1);
-    pub const SETOPCMD_EXCEPT: SetOpCmd = SetOpCmd(2);
-    pub const SETOPCMD_EXCEPT_ALL: SetOpCmd = SetOpCmd(3);
-}
+impl SetOpCmd {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct SetOpCmd(pub ::core::ffi::c_uint);
-impl SetOpStrategy {
-    pub const SETOP_SORTED: SetOpStrategy = SetOpStrategy(0);
-    pub const SETOP_HASHED: SetOpStrategy = SetOpStrategy(1);
-}
+impl SetOpStrategy {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct SetOpStrategy(pub ::core::ffi::c_uint);
-impl OnConflictAction {
-    pub const ONCONFLICT_NONE: OnConflictAction = OnConflictAction(0);
-    pub const ONCONFLICT_NOTHING: OnConflictAction = OnConflictAction(1);
-    pub const ONCONFLICT_UPDATE: OnConflictAction = OnConflictAction(2);
-}
+impl OnConflictAction {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct OnConflictAction(pub ::core::ffi::c_uint);
@@ -1592,33 +1169,6 @@ pub struct List {
     pub elements: *mut ListCell,
     pub initial_elements: __IncompleteArrayField<ListCell>,
 }
-pub type list_sort_comparator =
-    ::core::option::Option<unsafe extern "C-unwind" fn(a: *const ListCell, b: *const ListCell) -> ::core::ffi::c_int>;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AttrDefault {
-    pub adnum: AttrNumber,
-    pub adbin: *mut ::core::ffi::c_char,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ConstrCheck {
-    pub ccname: *mut ::core::ffi::c_char,
-    pub ccbin: *mut ::core::ffi::c_char,
-    pub ccvalid: bool,
-    pub ccnoinherit: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TupleConstr {
-    pub defval: *mut AttrDefault,
-    pub check: *mut ConstrCheck,
-    pub missing: *mut AttrMissing,
-    pub num_defval: uint16,
-    pub num_check: uint16,
-    pub has_not_null: bool,
-    pub has_generated_stored: bool,
-}
 #[repr(C)]
 #[derive(Debug)]
 pub struct TupleDescData {
@@ -1632,10 +1182,7 @@ pub struct TupleDescData {
 pub type TupleDesc = *mut TupleDescData;
 pub type RelFileNumber = Oid;
 impl ForkNumber {
-    pub const InvalidForkNumber: ForkNumber = ForkNumber(-1);
     pub const MAIN_FORKNUM: ForkNumber = ForkNumber(0);
-    pub const FSM_FORKNUM: ForkNumber = ForkNumber(1);
-    pub const VISIBILITYMAP_FORKNUM: ForkNumber = ForkNumber(2);
     pub const INIT_FORKNUM: ForkNumber = ForkNumber(3);
 }
 #[repr(transparent)]
@@ -1649,17 +1196,7 @@ pub struct Bitmapset {
     pub nwords: ::core::ffi::c_int,
     pub words: __IncompleteArrayField<bitmapword>,
 }
-impl BMS_Comparison {
-    pub const BMS_EQUAL: BMS_Comparison = BMS_Comparison(0);
-    pub const BMS_SUBSET1: BMS_Comparison = BMS_Comparison(1);
-    pub const BMS_SUBSET2: BMS_Comparison = BMS_Comparison(2);
-    pub const BMS_DIFFERENT: BMS_Comparison = BMS_Comparison(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct BMS_Comparison(pub ::core::ffi::c_uint);
 impl BMS_Membership {
-    pub const BMS_EMPTY_SET: BMS_Membership = BMS_Membership(0);
     pub const BMS_SINGLETON: BMS_Membership = BMS_Membership(1);
     pub const BMS_MULTIPLE: BMS_Membership = BMS_Membership(2);
 }
@@ -1667,13 +1204,8 @@ impl BMS_Membership {
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct BMS_Membership(pub ::core::ffi::c_uint);
 pub type Relation = *mut RelationData;
-pub type RelationPtr = *mut Relation;
 impl IndexAttrBitmapKind {
-    pub const INDEX_ATTR_BITMAP_KEY: IndexAttrBitmapKind = IndexAttrBitmapKind(0);
-    pub const INDEX_ATTR_BITMAP_PRIMARY_KEY: IndexAttrBitmapKind = IndexAttrBitmapKind(1);
     pub const INDEX_ATTR_BITMAP_IDENTITY_KEY: IndexAttrBitmapKind = IndexAttrBitmapKind(2);
-    pub const INDEX_ATTR_BITMAP_HOT_BLOCKING: IndexAttrBitmapKind = IndexAttrBitmapKind(3);
-    pub const INDEX_ATTR_BITMAP_SUMMARIZED: IndexAttrBitmapKind = IndexAttrBitmapKind(4);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -1689,6 +1221,10 @@ pub struct HeapTupleData {
     pub t_data: HeapTupleHeader,
 }
 pub type HeapTuple = *mut HeapTupleData;
+pub type XLogRecPtr = uint64;
+pub type XLogSegNo = uint64;
+pub type TimeLineID = uint32;
+pub type RepOriginId = uint16;
 pub type Timestamp = int64;
 pub type TimestampTz = int64;
 pub type TimeOffset = int64;
@@ -1707,20 +1243,6 @@ pub struct pairingheap_node {
     pub next_sibling: *mut pairingheap_node,
     pub prev_or_parent: *mut pairingheap_node,
 }
-pub type pairingheap_comparator = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        a: *const pairingheap_node,
-        b: *const pairingheap_node,
-        arg: *mut ::core::ffi::c_void,
-    ) -> ::core::ffi::c_int,
->;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct pairingheap {
-    pub ph_compare: pairingheap_comparator,
-    pub ph_arg: *mut ::core::ffi::c_void,
-    pub ph_root: *mut pairingheap_node,
-}
 pub type Buffer = ::core::ffi::c_int;
 #[repr(C)]
 #[derive(Debug)]
@@ -1732,9 +1254,7 @@ impl SnapshotType {
     pub const SNAPSHOT_MVCC: SnapshotType = SnapshotType(0);
     pub const SNAPSHOT_SELF: SnapshotType = SnapshotType(1);
     pub const SNAPSHOT_ANY: SnapshotType = SnapshotType(2);
-    pub const SNAPSHOT_TOAST: SnapshotType = SnapshotType(3);
     pub const SNAPSHOT_DIRTY: SnapshotType = SnapshotType(4);
-    pub const SNAPSHOT_HISTORIC_MVCC: SnapshotType = SnapshotType(5);
     pub const SNAPSHOT_NON_VACUUMABLE: SnapshotType = SnapshotType(6);
 }
 #[repr(transparent)]
@@ -1797,7 +1317,6 @@ pub type IndexBulkDeleteCallback =
     ::core::option::Option<unsafe extern "C-unwind" fn(itemptr: ItemPointer, state: *mut ::core::ffi::c_void) -> bool>;
 pub type IndexScanDesc = *mut IndexScanDescData;
 pub type SysScanDesc = *mut SysScanDescData;
-pub type ParallelIndexScanDesc = *mut ParallelIndexScanDescData;
 impl IndexUniqueCheck {
     pub const UNIQUE_CHECK_NO: IndexUniqueCheck = IndexUniqueCheck(0);
     pub const UNIQUE_CHECK_YES: IndexUniqueCheck = IndexUniqueCheck(1);
@@ -1807,27 +1326,7 @@ impl IndexUniqueCheck {
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct IndexUniqueCheck(pub ::core::ffi::c_uint);
-impl IndexAMProperty {
-    pub const AMPROP_UNKNOWN: IndexAMProperty = IndexAMProperty(0);
-    pub const AMPROP_ASC: IndexAMProperty = IndexAMProperty(1);
-    pub const AMPROP_DESC: IndexAMProperty = IndexAMProperty(2);
-    pub const AMPROP_NULLS_FIRST: IndexAMProperty = IndexAMProperty(3);
-    pub const AMPROP_NULLS_LAST: IndexAMProperty = IndexAMProperty(4);
-    pub const AMPROP_ORDERABLE: IndexAMProperty = IndexAMProperty(5);
-    pub const AMPROP_DISTANCE_ORDERABLE: IndexAMProperty = IndexAMProperty(6);
-    pub const AMPROP_RETURNABLE: IndexAMProperty = IndexAMProperty(7);
-    pub const AMPROP_SEARCH_ARRAY: IndexAMProperty = IndexAMProperty(8);
-    pub const AMPROP_SEARCH_NULLS: IndexAMProperty = IndexAMProperty(9);
-    pub const AMPROP_CLUSTERABLE: IndexAMProperty = IndexAMProperty(10);
-    pub const AMPROP_INDEX_SCAN: IndexAMProperty = IndexAMProperty(11);
-    pub const AMPROP_BITMAP_SCAN: IndexAMProperty = IndexAMProperty(12);
-    pub const AMPROP_BACKWARD_SCAN: IndexAMProperty = IndexAMProperty(13);
-    pub const AMPROP_CAN_ORDER: IndexAMProperty = IndexAMProperty(14);
-    pub const AMPROP_CAN_UNIQUE: IndexAMProperty = IndexAMProperty(15);
-    pub const AMPROP_CAN_MULTI_COL: IndexAMProperty = IndexAMProperty(16);
-    pub const AMPROP_CAN_EXCLUDE: IndexAMProperty = IndexAMProperty(17);
-    pub const AMPROP_CAN_INCLUDE: IndexAMProperty = IndexAMProperty(18);
-}
+impl IndexAMProperty {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct IndexAMProperty(pub ::core::ffi::c_uint);
@@ -1977,13 +1476,6 @@ pub struct IndexAmRoutine {
     pub aminitparallelscan: aminitparallelscan_function,
     pub amparallelrescan: amparallelrescan_function,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AttrMap {
-    pub attnums: *mut AttrNumber,
-    pub maplen: ::core::ffi::c_int,
-}
-pub type socklen_t = __socklen_t;
 pub type Item = Pointer;
 pub type Page = Pointer;
 pub type LocationIndex = uint16;
@@ -2006,7 +1498,6 @@ pub struct PageHeaderData {
     pub pd_prune_xid: TransactionId,
     pub pd_linp: __IncompleteArrayField<ItemIdData>,
 }
-pub type PageHeader = *mut PageHeaderData;
 pub type ProcNumber = ::core::ffi::c_int;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -2027,55 +1518,15 @@ pub struct FullTransactionId {
     pub value: uint64,
 }
 #[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TransamVariablesData {
-    pub nextOid: Oid,
-    pub oidCount: uint32,
-    pub nextXid: FullTransactionId,
-    pub oldestXid: TransactionId,
-    pub xidVacLimit: TransactionId,
-    pub xidWarnLimit: TransactionId,
-    pub xidStopLimit: TransactionId,
-    pub xidWrapLimit: TransactionId,
-    pub oldestXidDB: Oid,
-    pub oldestCommitTsXid: TransactionId,
-    pub newestCommitTsXid: TransactionId,
-    pub latestCompletedXid: FullTransactionId,
-    pub xactCompletionCount: uint64,
-    pub oldestClogXid: TransactionId,
-}
-#[repr(C)]
 #[derive(Debug)]
 pub struct ResourceOwnerData {
     _unused: [u8; 0],
 }
 pub type ResourceOwner = *mut ResourceOwnerData;
-impl ResourceReleasePhase {
-    pub const RESOURCE_RELEASE_BEFORE_LOCKS: ResourceReleasePhase = ResourceReleasePhase(1);
-    pub const RESOURCE_RELEASE_LOCKS: ResourceReleasePhase = ResourceReleasePhase(2);
-    pub const RESOURCE_RELEASE_AFTER_LOCKS: ResourceReleasePhase = ResourceReleasePhase(3);
-}
+impl ResourceReleasePhase {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ResourceReleasePhase(pub ::core::ffi::c_uint);
-pub type ResourceReleasePriority = uint32;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ResourceOwnerDesc {
-    pub name: *const ::core::ffi::c_char,
-    pub release_phase: ResourceReleasePhase,
-    pub release_priority: ResourceReleasePriority,
-    pub ReleaseResource: ::core::option::Option<unsafe extern "C-unwind" fn(res: Datum)>,
-    pub DebugPrint: ::core::option::Option<unsafe extern "C-unwind" fn(res: Datum) -> *mut ::core::ffi::c_char>,
-}
-pub type ResourceReleaseCallback = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        phase: ResourceReleasePhase,
-        isCommit: bool,
-        isTopLevel: bool,
-        arg: *mut ::core::ffi::c_void,
-    ),
->;
 #[repr(C)]
 #[derive(Debug)]
 pub struct HTAB {
@@ -2083,20 +1534,13 @@ pub struct HTAB {
 }
 pub type Block = *mut ::core::ffi::c_void;
 impl BufferAccessStrategyType {
-    pub const BAS_NORMAL: BufferAccessStrategyType = BufferAccessStrategyType(0);
     pub const BAS_BULKREAD: BufferAccessStrategyType = BufferAccessStrategyType(1);
-    pub const BAS_BULKWRITE: BufferAccessStrategyType = BufferAccessStrategyType(2);
-    pub const BAS_VACUUM: BufferAccessStrategyType = BufferAccessStrategyType(3);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct BufferAccessStrategyType(pub ::core::ffi::c_uint);
 impl ReadBufferMode {
     pub const RBM_NORMAL: ReadBufferMode = ReadBufferMode(0);
-    pub const RBM_ZERO_AND_LOCK: ReadBufferMode = ReadBufferMode(1);
-    pub const RBM_ZERO_AND_CLEANUP_LOCK: ReadBufferMode = ReadBufferMode(2);
-    pub const RBM_ZERO_ON_ERROR: ReadBufferMode = ReadBufferMode(3);
-    pub const RBM_NORMAL_NO_LOG: ReadBufferMode = ReadBufferMode(4);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -2106,27 +1550,6 @@ pub struct ReadBufferMode(pub ::core::ffi::c_uint);
 pub struct PrefetchBufferResult {
     pub recent_buffer: Buffer,
     pub initiated_io: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct BufferManagerRelation {
-    pub rel: Relation,
-    pub smgr: *mut SMgrRelationData,
-    pub relpersistence: ::core::ffi::c_char,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ReadBuffersOperation {
-    pub rel: Relation,
-    pub smgr: *mut SMgrRelationData,
-    pub smgr_persistence: ::core::ffi::c_char,
-    pub forknum: ForkNumber,
-    pub strategy: BufferAccessStrategy,
-    pub buffers: *mut Buffer,
-    pub blocknum: BlockNumber,
-    pub flags: ::core::ffi::c_int,
-    pub nblocks: int16,
-    pub io_buffers_len: int16,
 }
 pub type pg_time_t = int64;
 #[repr(C)]
@@ -2144,61 +1567,8 @@ pub struct pg_tm {
     pub tm_gmtoff: ::core::ffi::c_long,
     pub tm_zone: *const ::core::ffi::c_char,
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct pg_tz {
-    _unused: [u8; 0],
-}
-impl WalLevel {
-    pub const WAL_LEVEL_MINIMAL: WalLevel = WalLevel(0);
-    pub const WAL_LEVEL_REPLICA: WalLevel = WalLevel(1);
-    pub const WAL_LEVEL_LOGICAL: WalLevel = WalLevel(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct WalLevel(pub ::core::ffi::c_uint);
 pub type RmgrId = uint8;
 pub type pg_crc32c = uint32;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct XLogRecord {
-    pub xl_tot_len: uint32,
-    pub xl_xid: TransactionId,
-    pub xl_prev: XLogRecPtr,
-    pub xl_info: uint8,
-    pub xl_rmid: RmgrId,
-    pub xl_crc: pg_crc32c,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct XLogRecordBlockHeader {
-    pub id: uint8,
-    pub fork_flags: uint8,
-    pub data_length: uint16,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct XLogRecordBlockImageHeader {
-    pub length: uint16,
-    pub hole_offset: uint16,
-    pub bimg_info: uint8,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct XLogRecordBlockCompressHeader {
-    pub hole_length: uint16,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct XLogRecordDataHeaderShort {
-    pub id: uint8,
-    pub data_length: uint8,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct XLogRecordDataHeaderLong {
-    pub id: uint8,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct WALOpenSegment {
@@ -2231,43 +1601,6 @@ pub struct XLogReaderRoutine {
     pub page_read: XLogPageReadCB,
     pub segment_open: WALSegmentOpenCB,
     pub segment_close: WALSegmentCloseCB,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct DecodedBkpBlock {
-    pub in_use: bool,
-    pub rlocator: RelFileLocator,
-    pub forknum: ForkNumber,
-    pub blkno: BlockNumber,
-    pub prefetch_buffer: Buffer,
-    pub flags: uint8,
-    pub has_image: bool,
-    pub apply_image: bool,
-    pub bkp_image: *mut ::core::ffi::c_char,
-    pub hole_offset: uint16,
-    pub hole_length: uint16,
-    pub bimg_len: uint16,
-    pub bimg_info: uint8,
-    pub has_data: bool,
-    pub data: *mut ::core::ffi::c_char,
-    pub data_len: uint16,
-    pub data_bufsz: uint16,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct DecodedXLogRecord {
-    pub size: usize,
-    pub oversized: bool,
-    pub next: *mut DecodedXLogRecord,
-    pub lsn: XLogRecPtr,
-    pub next_lsn: XLogRecPtr,
-    pub header: XLogRecord,
-    pub record_origin: RepOriginId,
-    pub toplevel_xid: TransactionId,
-    pub main_data: *mut ::core::ffi::c_char,
-    pub main_data_len: uint32,
-    pub max_block_id: ::core::ffi::c_int,
-    pub blocks: __IncompleteArrayField<DecodedBkpBlock>,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -2308,14 +1641,6 @@ pub struct XLogReaderState {
     pub errormsg_deferred: bool,
     pub nonblocking: bool,
 }
-impl XLogPageReadResult {
-    pub const XLREAD_SUCCESS: XLogPageReadResult = XLogPageReadResult(0);
-    pub const XLREAD_FAIL: XLogPageReadResult = XLogPageReadResult(-1);
-    pub const XLREAD_WOULDBLOCK: XLogPageReadResult = XLogPageReadResult(-2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct XLogPageReadResult(pub ::core::ffi::c_int);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct FormData_pg_class {
@@ -2351,59 +1676,16 @@ pub struct FormData_pg_class {
     pub relminmxid: TransactionId,
 }
 pub type Form_pg_class = *mut FormData_pg_class;
-#[repr(C)]
-#[derive(Debug)]
-pub struct FormData_pg_index {
-    pub indexrelid: Oid,
-    pub indrelid: Oid,
-    pub indnatts: int16,
-    pub indnkeyatts: int16,
-    pub indisunique: bool,
-    pub indnullsnotdistinct: bool,
-    pub indisprimary: bool,
-    pub indisexclusion: bool,
-    pub indimmediate: bool,
-    pub indisclustered: bool,
-    pub indisvalid: bool,
-    pub indcheckxmin: bool,
-    pub indisready: bool,
-    pub indislive: bool,
-    pub indisreplident: bool,
-    pub indkey: int2vector,
-}
 pub type Form_pg_index = *mut FormData_pg_index;
-impl LockClauseStrength {
-    pub const LCS_NONE: LockClauseStrength = LockClauseStrength(0);
-    pub const LCS_FORKEYSHARE: LockClauseStrength = LockClauseStrength(1);
-    pub const LCS_FORSHARE: LockClauseStrength = LockClauseStrength(2);
-    pub const LCS_FORNOKEYUPDATE: LockClauseStrength = LockClauseStrength(3);
-    pub const LCS_FORUPDATE: LockClauseStrength = LockClauseStrength(4);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct LockClauseStrength(pub ::core::ffi::c_uint);
-impl LockWaitPolicy {
-    pub const LockWaitBlock: LockWaitPolicy = LockWaitPolicy(0);
-    pub const LockWaitSkip: LockWaitPolicy = LockWaitPolicy(1);
-    pub const LockWaitError: LockWaitPolicy = LockWaitPolicy(2);
-}
+impl LockWaitPolicy {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct LockWaitPolicy(pub ::core::ffi::c_uint);
-impl LockTupleMode {
-    pub const LockTupleKeyShare: LockTupleMode = LockTupleMode(0);
-    pub const LockTupleShare: LockTupleMode = LockTupleMode(1);
-    pub const LockTupleNoKeyExclusive: LockTupleMode = LockTupleMode(2);
-    pub const LockTupleExclusive: LockTupleMode = LockTupleMode(3);
-}
+impl LockTupleMode {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct LockTupleMode(pub ::core::ffi::c_uint);
-impl OverridingKind {
-    pub const OVERRIDING_NOT_SET: OverridingKind = OverridingKind(0);
-    pub const OVERRIDING_USER_VALUE: OverridingKind = OverridingKind(1);
-    pub const OVERRIDING_SYSTEM_VALUE: OverridingKind = OverridingKind(2);
-}
+impl OverridingKind {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct OverridingKind(pub ::core::ffi::c_uint);
@@ -2414,15 +1696,6 @@ pub struct Alias {
     pub aliasname: *mut ::core::ffi::c_char,
     pub colnames: *mut List,
 }
-impl OnCommitAction {
-    pub const ONCOMMIT_NOOP: OnCommitAction = OnCommitAction(0);
-    pub const ONCOMMIT_PRESERVE_ROWS: OnCommitAction = OnCommitAction(1);
-    pub const ONCOMMIT_DELETE_ROWS: OnCommitAction = OnCommitAction(2);
-    pub const ONCOMMIT_DROP: OnCommitAction = OnCommitAction(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct OnCommitAction(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct RangeVar {
@@ -2435,10 +1708,7 @@ pub struct RangeVar {
     pub alias: *mut Alias,
     pub location: ParseLoc,
 }
-impl TableFuncType {
-    pub const TFT_XMLTABLE: TableFuncType = TableFuncType(0);
-    pub const TFT_JSON_TABLE: TableFuncType = TableFuncType(1);
-}
+impl TableFuncType {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct TableFuncType(pub ::core::ffi::c_uint);
@@ -2463,19 +1733,6 @@ pub struct TableFunc {
     pub plan: *mut Node,
     pub ordinalitycol: ::core::ffi::c_int,
     pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct IntoClause {
-    pub type_: NodeTag,
-    pub rel: *mut RangeVar,
-    pub colNames: *mut List,
-    pub accessMethod: *mut ::core::ffi::c_char,
-    pub options: *mut List,
-    pub onCommit: OnCommitAction,
-    pub tableSpaceName: *mut ::core::ffi::c_char,
-    pub viewQuery: *mut Node,
-    pub skipData: bool,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -2514,7 +1771,6 @@ impl ParamKind {
     pub const PARAM_EXTERN: ParamKind = ParamKind(0);
     pub const PARAM_EXEC: ParamKind = ParamKind(1);
     pub const PARAM_SUBLINK: ParamKind = ParamKind(2);
-    pub const PARAM_MULTIEXPR: ParamKind = ParamKind(3);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -2604,15 +1860,6 @@ pub struct SubscriptingRef {
     pub refexpr: *mut Expr,
     pub refassgnexpr: *mut Expr,
 }
-impl CoercionContext {
-    pub const COERCION_IMPLICIT: CoercionContext = CoercionContext(0);
-    pub const COERCION_ASSIGNMENT: CoercionContext = CoercionContext(1);
-    pub const COERCION_PLPGSQL: CoercionContext = CoercionContext(2);
-    pub const COERCION_EXPLICIT: CoercionContext = CoercionContext(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct CoercionContext(pub ::core::ffi::c_uint);
 impl CoercionForm {
     pub const COERCE_EXPLICIT_CALL: CoercionForm = CoercionForm(0);
     pub const COERCE_EXPLICIT_CAST: CoercionForm = CoercionForm(1);
@@ -2634,15 +1881,6 @@ pub struct FuncExpr {
     pub funccollid: Oid,
     pub inputcollid: Oid,
     pub args: *mut List,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct NamedArgExpr {
-    pub xpr: Expr,
-    pub arg: *mut Expr,
-    pub name: *mut ::core::ffi::c_char,
-    pub argnumber: ::core::ffi::c_int,
     pub location: ParseLoc,
 }
 #[repr(C)]
@@ -2691,7 +1929,6 @@ pub struct BoolExpr {
 }
 impl SubLinkType {
     pub const EXISTS_SUBLINK: SubLinkType = SubLinkType(0);
-    pub const ALL_SUBLINK: SubLinkType = SubLinkType(1);
     pub const ANY_SUBLINK: SubLinkType = SubLinkType(2);
     pub const ROWCOMPARE_SUBLINK: SubLinkType = SubLinkType(3);
     pub const EXPR_SUBLINK: SubLinkType = SubLinkType(4);
@@ -2742,16 +1979,6 @@ pub struct AlternativeSubPlan {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct FieldSelect {
-    pub xpr: Expr,
-    pub arg: *mut Expr,
-    pub fieldnum: AttrNumber,
-    pub resulttype: Oid,
-    pub resulttypmod: int32,
-    pub resultcollid: Oid,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct RelabelType {
     pub xpr: Expr,
     pub arg: *mut Expr,
@@ -2769,35 +1996,6 @@ pub struct CoerceViaIO {
     pub resulttype: Oid,
     pub resultcollid: Oid,
     pub coerceformat: CoercionForm,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ArrayCoerceExpr {
-    pub xpr: Expr,
-    pub arg: *mut Expr,
-    pub elemexpr: *mut Expr,
-    pub resulttype: Oid,
-    pub resulttypmod: int32,
-    pub resultcollid: Oid,
-    pub coerceformat: CoercionForm,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ConvertRowtypeExpr {
-    pub xpr: Expr,
-    pub arg: *mut Expr,
-    pub resulttype: Oid,
-    pub convertformat: CoercionForm,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CollateExpr {
-    pub xpr: Expr,
-    pub arg: *mut Expr,
-    pub collOid: Oid,
     pub location: ParseLoc,
 }
 #[repr(C)]
@@ -2821,14 +2019,6 @@ pub struct CaseWhen {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct CaseTestExpr {
-    pub xpr: Expr,
-    pub typeId: Oid,
-    pub typeMod: int32,
-    pub collation: Oid,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct ArrayExpr {
     pub xpr: Expr,
     pub array_typeid: Oid,
@@ -2848,14 +2038,7 @@ pub struct RowExpr {
     pub colnames: *mut List,
     pub location: ParseLoc,
 }
-impl RowCompareType {
-    pub const ROWCOMPARE_LT: RowCompareType = RowCompareType(1);
-    pub const ROWCOMPARE_LE: RowCompareType = RowCompareType(2);
-    pub const ROWCOMPARE_EQ: RowCompareType = RowCompareType(3);
-    pub const ROWCOMPARE_GE: RowCompareType = RowCompareType(4);
-    pub const ROWCOMPARE_GT: RowCompareType = RowCompareType(5);
-    pub const ROWCOMPARE_NE: RowCompareType = RowCompareType(6);
-}
+impl RowCompareType {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct RowCompareType(pub ::core::ffi::c_uint);
@@ -2879,10 +2062,7 @@ pub struct CoalesceExpr {
     pub args: *mut List,
     pub location: ParseLoc,
 }
-impl MinMaxOp {
-    pub const IS_GREATEST: MinMaxOp = MinMaxOp(0);
-    pub const IS_LEAST: MinMaxOp = MinMaxOp(1);
-}
+impl MinMaxOp {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct MinMaxOp(pub ::core::ffi::c_uint);
@@ -2897,23 +2077,7 @@ pub struct MinMaxExpr {
     pub args: *mut List,
     pub location: ParseLoc,
 }
-impl SQLValueFunctionOp {
-    pub const SVFOP_CURRENT_DATE: SQLValueFunctionOp = SQLValueFunctionOp(0);
-    pub const SVFOP_CURRENT_TIME: SQLValueFunctionOp = SQLValueFunctionOp(1);
-    pub const SVFOP_CURRENT_TIME_N: SQLValueFunctionOp = SQLValueFunctionOp(2);
-    pub const SVFOP_CURRENT_TIMESTAMP: SQLValueFunctionOp = SQLValueFunctionOp(3);
-    pub const SVFOP_CURRENT_TIMESTAMP_N: SQLValueFunctionOp = SQLValueFunctionOp(4);
-    pub const SVFOP_LOCALTIME: SQLValueFunctionOp = SQLValueFunctionOp(5);
-    pub const SVFOP_LOCALTIME_N: SQLValueFunctionOp = SQLValueFunctionOp(6);
-    pub const SVFOP_LOCALTIMESTAMP: SQLValueFunctionOp = SQLValueFunctionOp(7);
-    pub const SVFOP_LOCALTIMESTAMP_N: SQLValueFunctionOp = SQLValueFunctionOp(8);
-    pub const SVFOP_CURRENT_ROLE: SQLValueFunctionOp = SQLValueFunctionOp(9);
-    pub const SVFOP_CURRENT_USER: SQLValueFunctionOp = SQLValueFunctionOp(10);
-    pub const SVFOP_USER: SQLValueFunctionOp = SQLValueFunctionOp(11);
-    pub const SVFOP_SESSION_USER: SQLValueFunctionOp = SQLValueFunctionOp(12);
-    pub const SVFOP_CURRENT_CATALOG: SQLValueFunctionOp = SQLValueFunctionOp(13);
-    pub const SVFOP_CURRENT_SCHEMA: SQLValueFunctionOp = SQLValueFunctionOp(14);
-}
+impl SQLValueFunctionOp {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct SQLValueFunctionOp(pub ::core::ffi::c_uint);
@@ -2926,96 +2090,11 @@ pub struct SQLValueFunction {
     pub typmod: int32,
     pub location: ParseLoc,
 }
-impl JsonEncoding {
-    pub const JS_ENC_DEFAULT: JsonEncoding = JsonEncoding(0);
-    pub const JS_ENC_UTF8: JsonEncoding = JsonEncoding(1);
-    pub const JS_ENC_UTF16: JsonEncoding = JsonEncoding(2);
-    pub const JS_ENC_UTF32: JsonEncoding = JsonEncoding(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct JsonEncoding(pub ::core::ffi::c_uint);
-impl JsonFormatType {
-    pub const JS_FORMAT_DEFAULT: JsonFormatType = JsonFormatType(0);
-    pub const JS_FORMAT_JSON: JsonFormatType = JsonFormatType(1);
-    pub const JS_FORMAT_JSONB: JsonFormatType = JsonFormatType(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct JsonFormatType(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JsonFormat {
-    pub type_: NodeTag,
-    pub format_type: JsonFormatType,
-    pub encoding: JsonEncoding,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JsonReturning {
-    pub type_: NodeTag,
-    pub format: *mut JsonFormat,
-    pub typid: Oid,
-    pub typmod: int32,
-}
-impl JsonValueType {
-    pub const JS_TYPE_ANY: JsonValueType = JsonValueType(0);
-    pub const JS_TYPE_OBJECT: JsonValueType = JsonValueType(1);
-    pub const JS_TYPE_ARRAY: JsonValueType = JsonValueType(2);
-    pub const JS_TYPE_SCALAR: JsonValueType = JsonValueType(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct JsonValueType(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JsonIsPredicate {
-    pub type_: NodeTag,
-    pub expr: *mut Node,
-    pub format: *mut JsonFormat,
-    pub item_type: JsonValueType,
-    pub unique_keys: bool,
-    pub location: ParseLoc,
-}
-impl JsonWrapper {
-    pub const JSW_UNSPEC: JsonWrapper = JsonWrapper(0);
-    pub const JSW_NONE: JsonWrapper = JsonWrapper(1);
-    pub const JSW_CONDITIONAL: JsonWrapper = JsonWrapper(2);
-    pub const JSW_UNCONDITIONAL: JsonWrapper = JsonWrapper(3);
-}
+impl JsonWrapper {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct JsonWrapper(pub ::core::ffi::c_uint);
-impl JsonBehaviorType {
-    pub const JSON_BEHAVIOR_NULL: JsonBehaviorType = JsonBehaviorType(0);
-    pub const JSON_BEHAVIOR_ERROR: JsonBehaviorType = JsonBehaviorType(1);
-    pub const JSON_BEHAVIOR_EMPTY: JsonBehaviorType = JsonBehaviorType(2);
-    pub const JSON_BEHAVIOR_TRUE: JsonBehaviorType = JsonBehaviorType(3);
-    pub const JSON_BEHAVIOR_FALSE: JsonBehaviorType = JsonBehaviorType(4);
-    pub const JSON_BEHAVIOR_UNKNOWN: JsonBehaviorType = JsonBehaviorType(5);
-    pub const JSON_BEHAVIOR_EMPTY_ARRAY: JsonBehaviorType = JsonBehaviorType(6);
-    pub const JSON_BEHAVIOR_EMPTY_OBJECT: JsonBehaviorType = JsonBehaviorType(7);
-    pub const JSON_BEHAVIOR_DEFAULT: JsonBehaviorType = JsonBehaviorType(8);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct JsonBehaviorType(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JsonBehavior {
-    pub type_: NodeTag,
-    pub btype: JsonBehaviorType,
-    pub expr: *mut Node,
-    pub coerce: bool,
-    pub location: ParseLoc,
-}
-impl JsonExprOp {
-    pub const JSON_EXISTS_OP: JsonExprOp = JsonExprOp(0);
-    pub const JSON_QUERY_OP: JsonExprOp = JsonExprOp(1);
-    pub const JSON_VALUE_OP: JsonExprOp = JsonExprOp(2);
-    pub const JSON_TABLE_OP: JsonExprOp = JsonExprOp(3);
-}
+impl JsonExprOp {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct JsonExprOp(pub ::core::ffi::c_uint);
@@ -3075,25 +2154,6 @@ pub struct BooleanTest {
     pub booltesttype: BoolTestType,
     pub location: ParseLoc,
 }
-impl MergeMatchKind {
-    pub const MERGE_WHEN_MATCHED: MergeMatchKind = MergeMatchKind(0);
-    pub const MERGE_WHEN_NOT_MATCHED_BY_SOURCE: MergeMatchKind = MergeMatchKind(1);
-    pub const MERGE_WHEN_NOT_MATCHED_BY_TARGET: MergeMatchKind = MergeMatchKind(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct MergeMatchKind(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct MergeAction {
-    pub type_: NodeTag,
-    pub matchKind: MergeMatchKind,
-    pub commandType: CmdType,
-    pub override_: OverridingKind,
-    pub qual: *mut Node,
-    pub targetList: *mut List,
-    pub updateColnos: *mut List,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct CoerceToDomain {
@@ -3104,21 +2164,6 @@ pub struct CoerceToDomain {
     pub resultcollid: Oid,
     pub coercionformat: CoercionForm,
     pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CurrentOfExpr {
-    pub xpr: Expr,
-    pub cvarno: Index,
-    pub cursor_name: *mut ::core::ffi::c_char,
-    pub cursor_param: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct NextValueExpr {
-    pub xpr: Expr,
-    pub seqid: Oid,
-    pub typeId: Oid,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -3161,19 +2206,6 @@ pub struct FromExpr {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct OnConflictExpr {
-    pub type_: NodeTag,
-    pub action: OnConflictAction,
-    pub arbiterElems: *mut List,
-    pub arbiterWhere: *mut Node,
-    pub constraint: Oid,
-    pub onConflictSet: *mut List,
-    pub onConflictWhere: *mut Node,
-    pub exclRelIndex: ::core::ffi::c_int,
-    pub exclRelTlist: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct Integer {
     pub type_: NodeTag,
     pub ival: ::core::ffi::c_int,
@@ -3202,47 +2234,15 @@ pub struct BitString {
     pub type_: NodeTag,
     pub bsval: *mut ::core::ffi::c_char,
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct PartitionBoundInfoData {
-    _unused: [u8; 0],
-}
-pub type PartitionBoundInfo = *mut PartitionBoundInfoData;
 pub type PartitionKey = *mut PartitionKeyData;
 pub type PartitionDesc = *mut PartitionDescData;
-#[repr(C)]
-#[derive(Debug)]
-pub struct PartitionDirectoryData {
-    _unused: [u8; 0],
-}
 pub type PartitionDirectory = *mut PartitionDirectoryData;
 impl QuerySource {
     pub const QSRC_ORIGINAL: QuerySource = QuerySource(0);
-    pub const QSRC_PARSER: QuerySource = QuerySource(1);
-    pub const QSRC_INSTEAD_RULE: QuerySource = QuerySource(2);
-    pub const QSRC_QUAL_INSTEAD_RULE: QuerySource = QuerySource(3);
-    pub const QSRC_NON_INSTEAD_RULE: QuerySource = QuerySource(4);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct QuerySource(pub ::core::ffi::c_uint);
-impl SortByDir {
-    pub const SORTBY_DEFAULT: SortByDir = SortByDir(0);
-    pub const SORTBY_ASC: SortByDir = SortByDir(1);
-    pub const SORTBY_DESC: SortByDir = SortByDir(2);
-    pub const SORTBY_USING: SortByDir = SortByDir(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct SortByDir(pub ::core::ffi::c_uint);
-impl SortByNulls {
-    pub const SORTBY_NULLS_DEFAULT: SortByNulls = SortByNulls(0);
-    pub const SORTBY_NULLS_FIRST: SortByNulls = SortByNulls(1);
-    pub const SORTBY_NULLS_LAST: SortByNulls = SortByNulls(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct SortByNulls(pub ::core::ffi::c_uint);
 pub type AclMode = uint64;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -3305,184 +2305,7 @@ pub struct TypeName {
     pub arrayBounds: *mut List,
     pub location: ParseLoc,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ColumnRef {
-    pub type_: NodeTag,
-    pub fields: *mut List,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ParamRef {
-    pub type_: NodeTag,
-    pub number: ::core::ffi::c_int,
-    pub location: ParseLoc,
-}
-impl A_Expr_Kind {
-    pub const AEXPR_OP: A_Expr_Kind = A_Expr_Kind(0);
-    pub const AEXPR_OP_ANY: A_Expr_Kind = A_Expr_Kind(1);
-    pub const AEXPR_OP_ALL: A_Expr_Kind = A_Expr_Kind(2);
-    pub const AEXPR_DISTINCT: A_Expr_Kind = A_Expr_Kind(3);
-    pub const AEXPR_NOT_DISTINCT: A_Expr_Kind = A_Expr_Kind(4);
-    pub const AEXPR_NULLIF: A_Expr_Kind = A_Expr_Kind(5);
-    pub const AEXPR_IN: A_Expr_Kind = A_Expr_Kind(6);
-    pub const AEXPR_LIKE: A_Expr_Kind = A_Expr_Kind(7);
-    pub const AEXPR_ILIKE: A_Expr_Kind = A_Expr_Kind(8);
-    pub const AEXPR_SIMILAR: A_Expr_Kind = A_Expr_Kind(9);
-    pub const AEXPR_BETWEEN: A_Expr_Kind = A_Expr_Kind(10);
-    pub const AEXPR_NOT_BETWEEN: A_Expr_Kind = A_Expr_Kind(11);
-    pub const AEXPR_BETWEEN_SYM: A_Expr_Kind = A_Expr_Kind(12);
-    pub const AEXPR_NOT_BETWEEN_SYM: A_Expr_Kind = A_Expr_Kind(13);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct A_Expr_Kind(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct A_Expr {
-    pub type_: NodeTag,
-    pub kind: A_Expr_Kind,
-    pub name: *mut List,
-    pub lexpr: *mut Node,
-    pub rexpr: *mut Node,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union ValUnion {
-    pub node: Node,
-    pub ival: Integer,
-    pub fval: Float,
-    pub boolval: Boolean,
-    pub sval: String,
-    pub bsval: BitString,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct A_Const {
-    pub type_: NodeTag,
-    pub val: ValUnion,
-    pub isnull: bool,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CollateClause {
-    pub type_: NodeTag,
-    pub arg: *mut Node,
-    pub collname: *mut List,
-    pub location: ParseLoc,
-}
-impl RoleSpecType {
-    pub const ROLESPEC_CSTRING: RoleSpecType = RoleSpecType(0);
-    pub const ROLESPEC_CURRENT_ROLE: RoleSpecType = RoleSpecType(1);
-    pub const ROLESPEC_CURRENT_USER: RoleSpecType = RoleSpecType(2);
-    pub const ROLESPEC_SESSION_USER: RoleSpecType = RoleSpecType(3);
-    pub const ROLESPEC_PUBLIC: RoleSpecType = RoleSpecType(4);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct RoleSpecType(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct RoleSpec {
-    pub type_: NodeTag,
-    pub roletype: RoleSpecType,
-    pub rolename: *mut ::core::ffi::c_char,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FuncCall {
-    pub type_: NodeTag,
-    pub funcname: *mut List,
-    pub args: *mut List,
-    pub agg_order: *mut List,
-    pub agg_filter: *mut Node,
-    pub over: *mut WindowDef,
-    pub agg_within_group: bool,
-    pub agg_star: bool,
-    pub agg_distinct: bool,
-    pub func_variadic: bool,
-    pub funcformat: CoercionForm,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ResTarget {
-    pub type_: NodeTag,
-    pub name: *mut ::core::ffi::c_char,
-    pub indirection: *mut List,
-    pub val: *mut Node,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SortBy {
-    pub type_: NodeTag,
-    pub node: *mut Node,
-    pub sortby_dir: SortByDir,
-    pub sortby_nulls: SortByNulls,
-    pub useOp: *mut List,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct WindowDef {
-    pub type_: NodeTag,
-    pub name: *mut ::core::ffi::c_char,
-    pub refname: *mut ::core::ffi::c_char,
-    pub partitionClause: *mut List,
-    pub orderClause: *mut List,
-    pub frameOptions: ::core::ffi::c_int,
-    pub startOffset: *mut Node,
-    pub endOffset: *mut Node,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ColumnDef {
-    pub type_: NodeTag,
-    pub colname: *mut ::core::ffi::c_char,
-    pub typeName: *mut TypeName,
-    pub compression: *mut ::core::ffi::c_char,
-    pub inhcount: ::core::ffi::c_int,
-    pub is_local: bool,
-    pub is_not_null: bool,
-    pub is_from_type: bool,
-    pub storage: ::core::ffi::c_char,
-    pub storage_name: *mut ::core::ffi::c_char,
-    pub raw_default: *mut Node,
-    pub cooked_default: *mut Node,
-    pub identity: ::core::ffi::c_char,
-    pub identitySequence: *mut RangeVar,
-    pub generated: ::core::ffi::c_char,
-    pub collClause: *mut CollateClause,
-    pub collOid: Oid,
-    pub constraints: *mut List,
-    pub fdwoptions: *mut List,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct IndexElem {
-    pub type_: NodeTag,
-    pub name: *mut ::core::ffi::c_char,
-    pub expr: *mut Node,
-    pub indexcolname: *mut ::core::ffi::c_char,
-    pub collation: *mut List,
-    pub opclass: *mut List,
-    pub opclassopts: *mut List,
-    pub ordering: SortByDir,
-    pub nulls_ordering: SortByNulls,
-}
-impl DefElemAction {
-    pub const DEFELEM_UNSPEC: DefElemAction = DefElemAction(0);
-    pub const DEFELEM_SET: DefElemAction = DefElemAction(1);
-    pub const DEFELEM_ADD: DefElemAction = DefElemAction(2);
-    pub const DEFELEM_DROP: DefElemAction = DefElemAction(3);
-}
+impl DefElemAction {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct DefElemAction(pub ::core::ffi::c_uint);
@@ -3496,43 +2319,6 @@ pub struct DefElem {
     pub defaction: DefElemAction,
     pub location: ParseLoc,
 }
-impl PartitionStrategy {
-    pub const PARTITION_STRATEGY_LIST: PartitionStrategy = PartitionStrategy(108);
-    pub const PARTITION_STRATEGY_RANGE: PartitionStrategy = PartitionStrategy(114);
-    pub const PARTITION_STRATEGY_HASH: PartitionStrategy = PartitionStrategy(104);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct PartitionStrategy(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PartitionSpec {
-    pub type_: NodeTag,
-    pub strategy: PartitionStrategy,
-    pub partParams: *mut List,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PartitionBoundSpec {
-    pub type_: NodeTag,
-    pub strategy: ::core::ffi::c_char,
-    pub is_default: bool,
-    pub modulus: ::core::ffi::c_int,
-    pub remainder: ::core::ffi::c_int,
-    pub listdatums: *mut List,
-    pub lowerdatums: *mut List,
-    pub upperdatums: *mut List,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PartitionCmd {
-    pub type_: NodeTag,
-    pub name: *mut RangeVar,
-    pub bound: *mut PartitionBoundSpec,
-    pub concurrent: bool,
-}
 impl RTEKind {
     pub const RTE_RELATION: RTEKind = RTEKind(0);
     pub const RTE_SUBQUERY: RTEKind = RTEKind(1);
@@ -3541,7 +2327,6 @@ impl RTEKind {
     pub const RTE_TABLEFUNC: RTEKind = RTEKind(4);
     pub const RTE_VALUES: RTEKind = RTEKind(5);
     pub const RTE_CTE: RTEKind = RTEKind(6);
-    pub const RTE_NAMEDTUPLESTORE: RTEKind = RTEKind(7);
     pub const RTE_RESULT: RTEKind = RTEKind(8);
 }
 #[repr(transparent)]
@@ -3586,18 +2371,6 @@ pub struct RangeTblEntry {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct RTEPermissionInfo {
-    pub type_: NodeTag,
-    pub relid: Oid,
-    pub inh: bool,
-    pub requiredPerms: AclMode,
-    pub checkAsUser: Oid,
-    pub selectedCols: *mut Bitmapset,
-    pub insertedCols: *mut Bitmapset,
-    pub updatedCols: *mut Bitmapset,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct RangeTblFunction {
     pub type_: NodeTag,
     pub funcexpr: *mut Node,
@@ -3626,24 +2399,6 @@ pub struct SortGroupClause {
     pub nulls_first: bool,
     pub hashable: bool,
 }
-impl GroupingSetKind {
-    pub const GROUPING_SET_EMPTY: GroupingSetKind = GroupingSetKind(0);
-    pub const GROUPING_SET_SIMPLE: GroupingSetKind = GroupingSetKind(1);
-    pub const GROUPING_SET_ROLLUP: GroupingSetKind = GroupingSetKind(2);
-    pub const GROUPING_SET_CUBE: GroupingSetKind = GroupingSetKind(3);
-    pub const GROUPING_SET_SETS: GroupingSetKind = GroupingSetKind(4);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct GroupingSetKind(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct GroupingSet {
-    pub type_: NodeTag,
-    pub kind: GroupingSetKind,
-    pub content: *mut List,
-    pub location: ParseLoc,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct WindowClause {
@@ -3663,46 +2418,12 @@ pub struct WindowClause {
     pub winref: Index,
     pub copiedOrder: bool,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct WithClause {
-    pub type_: NodeTag,
-    pub ctes: *mut List,
-    pub recursive: bool,
-    pub location: ParseLoc,
-}
 impl CTEMaterialize {
-    pub const CTEMaterializeDefault: CTEMaterialize = CTEMaterialize(0);
     pub const CTEMaterializeAlways: CTEMaterialize = CTEMaterialize(1);
-    pub const CTEMaterializeNever: CTEMaterialize = CTEMaterialize(2);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct CTEMaterialize(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CTESearchClause {
-    pub type_: NodeTag,
-    pub search_col_list: *mut List,
-    pub search_breadth_first: bool,
-    pub search_seq_column: *mut ::core::ffi::c_char,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CTECycleClause {
-    pub type_: NodeTag,
-    pub cycle_col_list: *mut List,
-    pub cycle_mark_column: *mut ::core::ffi::c_char,
-    pub cycle_mark_value: *mut Node,
-    pub cycle_mark_default: *mut Node,
-    pub cycle_path_column: *mut ::core::ffi::c_char,
-    pub location: ParseLoc,
-    pub cycle_mark_type: Oid,
-    pub cycle_mark_typmod: ::core::ffi::c_int,
-    pub cycle_mark_collation: Oid,
-    pub cycle_mark_neop: Oid,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct CommonTableExpr {
@@ -3721,56 +2442,10 @@ pub struct CommonTableExpr {
     pub ctecoltypmods: *mut List,
     pub ctecolcollations: *mut List,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TriggerTransition {
-    pub type_: NodeTag,
-    pub name: *mut ::core::ffi::c_char,
-    pub isNew: bool,
-    pub isTable: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct RawStmt {
-    pub type_: NodeTag,
-    pub stmt: *mut Node,
-    pub stmt_location: ParseLoc,
-    pub stmt_len: ParseLoc,
-}
-impl SetOperation {
-    pub const SETOP_NONE: SetOperation = SetOperation(0);
-    pub const SETOP_UNION: SetOperation = SetOperation(1);
-    pub const SETOP_INTERSECT: SetOperation = SetOperation(2);
-    pub const SETOP_EXCEPT: SetOperation = SetOperation(3);
-}
+impl SetOperation {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct SetOperation(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SelectStmt {
-    pub type_: NodeTag,
-    pub distinctClause: *mut List,
-    pub intoClause: *mut IntoClause,
-    pub targetList: *mut List,
-    pub fromClause: *mut List,
-    pub whereClause: *mut Node,
-    pub groupClause: *mut List,
-    pub groupDistinct: bool,
-    pub havingClause: *mut Node,
-    pub windowClause: *mut List,
-    pub valuesLists: *mut List,
-    pub sortClause: *mut List,
-    pub limitOffset: *mut Node,
-    pub limitCount: *mut Node,
-    pub limitOption: LimitOption,
-    pub lockingClause: *mut List,
-    pub withClause: *mut WithClause,
-    pub op: SetOperation,
-    pub all: bool,
-    pub larg: *mut SelectStmt,
-    pub rarg: *mut SelectStmt,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct SetOperationStmt {
@@ -3784,67 +2459,11 @@ pub struct SetOperationStmt {
     pub colCollations: *mut List,
     pub groupClauses: *mut List,
 }
-impl ObjectType {
-    pub const OBJECT_ACCESS_METHOD: ObjectType = ObjectType(0);
-    pub const OBJECT_AGGREGATE: ObjectType = ObjectType(1);
-    pub const OBJECT_AMOP: ObjectType = ObjectType(2);
-    pub const OBJECT_AMPROC: ObjectType = ObjectType(3);
-    pub const OBJECT_ATTRIBUTE: ObjectType = ObjectType(4);
-    pub const OBJECT_CAST: ObjectType = ObjectType(5);
-    pub const OBJECT_COLUMN: ObjectType = ObjectType(6);
-    pub const OBJECT_COLLATION: ObjectType = ObjectType(7);
-    pub const OBJECT_CONVERSION: ObjectType = ObjectType(8);
-    pub const OBJECT_DATABASE: ObjectType = ObjectType(9);
-    pub const OBJECT_DEFAULT: ObjectType = ObjectType(10);
-    pub const OBJECT_DEFACL: ObjectType = ObjectType(11);
-    pub const OBJECT_DOMAIN: ObjectType = ObjectType(12);
-    pub const OBJECT_DOMCONSTRAINT: ObjectType = ObjectType(13);
-    pub const OBJECT_EVENT_TRIGGER: ObjectType = ObjectType(14);
-    pub const OBJECT_EXTENSION: ObjectType = ObjectType(15);
-    pub const OBJECT_FDW: ObjectType = ObjectType(16);
-    pub const OBJECT_FOREIGN_SERVER: ObjectType = ObjectType(17);
-    pub const OBJECT_FOREIGN_TABLE: ObjectType = ObjectType(18);
-    pub const OBJECT_FUNCTION: ObjectType = ObjectType(19);
-    pub const OBJECT_INDEX: ObjectType = ObjectType(20);
-    pub const OBJECT_LANGUAGE: ObjectType = ObjectType(21);
-    pub const OBJECT_LARGEOBJECT: ObjectType = ObjectType(22);
-    pub const OBJECT_MATVIEW: ObjectType = ObjectType(23);
-    pub const OBJECT_OPCLASS: ObjectType = ObjectType(24);
-    pub const OBJECT_OPERATOR: ObjectType = ObjectType(25);
-    pub const OBJECT_OPFAMILY: ObjectType = ObjectType(26);
-    pub const OBJECT_PARAMETER_ACL: ObjectType = ObjectType(27);
-    pub const OBJECT_POLICY: ObjectType = ObjectType(28);
-    pub const OBJECT_PROCEDURE: ObjectType = ObjectType(29);
-    pub const OBJECT_PUBLICATION: ObjectType = ObjectType(30);
-    pub const OBJECT_PUBLICATION_NAMESPACE: ObjectType = ObjectType(31);
-    pub const OBJECT_PUBLICATION_REL: ObjectType = ObjectType(32);
-    pub const OBJECT_ROLE: ObjectType = ObjectType(33);
-    pub const OBJECT_ROUTINE: ObjectType = ObjectType(34);
-    pub const OBJECT_RULE: ObjectType = ObjectType(35);
-    pub const OBJECT_SCHEMA: ObjectType = ObjectType(36);
-    pub const OBJECT_SEQUENCE: ObjectType = ObjectType(37);
-    pub const OBJECT_SUBSCRIPTION: ObjectType = ObjectType(38);
-    pub const OBJECT_STATISTIC_EXT: ObjectType = ObjectType(39);
-    pub const OBJECT_TABCONSTRAINT: ObjectType = ObjectType(40);
-    pub const OBJECT_TABLE: ObjectType = ObjectType(41);
-    pub const OBJECT_TABLESPACE: ObjectType = ObjectType(42);
-    pub const OBJECT_TRANSFORM: ObjectType = ObjectType(43);
-    pub const OBJECT_TRIGGER: ObjectType = ObjectType(44);
-    pub const OBJECT_TSCONFIGURATION: ObjectType = ObjectType(45);
-    pub const OBJECT_TSDICTIONARY: ObjectType = ObjectType(46);
-    pub const OBJECT_TSPARSER: ObjectType = ObjectType(47);
-    pub const OBJECT_TSTEMPLATE: ObjectType = ObjectType(48);
-    pub const OBJECT_TYPE: ObjectType = ObjectType(49);
-    pub const OBJECT_USER_MAPPING: ObjectType = ObjectType(50);
-    pub const OBJECT_VIEW: ObjectType = ObjectType(51);
-}
+impl ObjectType {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ObjectType(pub ::core::ffi::c_uint);
-impl DropBehavior {
-    pub const DROP_RESTRICT: DropBehavior = DropBehavior(0);
-    pub const DROP_CASCADE: DropBehavior = DropBehavior(1);
-}
+impl DropBehavior {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct DropBehavior(pub ::core::ffi::c_uint);
@@ -3856,121 +2475,6 @@ pub struct AlterTableStmt {
     pub cmds: *mut List,
     pub objtype: ObjectType,
     pub missing_ok: bool,
-}
-impl AlterTableType {
-    pub const AT_AddColumn: AlterTableType = AlterTableType(0);
-    pub const AT_AddColumnToView: AlterTableType = AlterTableType(1);
-    pub const AT_ColumnDefault: AlterTableType = AlterTableType(2);
-    pub const AT_CookedColumnDefault: AlterTableType = AlterTableType(3);
-    pub const AT_DropNotNull: AlterTableType = AlterTableType(4);
-    pub const AT_SetNotNull: AlterTableType = AlterTableType(5);
-    pub const AT_SetExpression: AlterTableType = AlterTableType(6);
-    pub const AT_DropExpression: AlterTableType = AlterTableType(7);
-    pub const AT_CheckNotNull: AlterTableType = AlterTableType(8);
-    pub const AT_SetStatistics: AlterTableType = AlterTableType(9);
-    pub const AT_SetOptions: AlterTableType = AlterTableType(10);
-    pub const AT_ResetOptions: AlterTableType = AlterTableType(11);
-    pub const AT_SetStorage: AlterTableType = AlterTableType(12);
-    pub const AT_SetCompression: AlterTableType = AlterTableType(13);
-    pub const AT_DropColumn: AlterTableType = AlterTableType(14);
-    pub const AT_AddIndex: AlterTableType = AlterTableType(15);
-    pub const AT_ReAddIndex: AlterTableType = AlterTableType(16);
-    pub const AT_AddConstraint: AlterTableType = AlterTableType(17);
-    pub const AT_ReAddConstraint: AlterTableType = AlterTableType(18);
-    pub const AT_ReAddDomainConstraint: AlterTableType = AlterTableType(19);
-    pub const AT_AlterConstraint: AlterTableType = AlterTableType(20);
-    pub const AT_ValidateConstraint: AlterTableType = AlterTableType(21);
-    pub const AT_AddIndexConstraint: AlterTableType = AlterTableType(22);
-    pub const AT_DropConstraint: AlterTableType = AlterTableType(23);
-    pub const AT_ReAddComment: AlterTableType = AlterTableType(24);
-    pub const AT_AlterColumnType: AlterTableType = AlterTableType(25);
-    pub const AT_AlterColumnGenericOptions: AlterTableType = AlterTableType(26);
-    pub const AT_ChangeOwner: AlterTableType = AlterTableType(27);
-    pub const AT_ClusterOn: AlterTableType = AlterTableType(28);
-    pub const AT_DropCluster: AlterTableType = AlterTableType(29);
-    pub const AT_SetLogged: AlterTableType = AlterTableType(30);
-    pub const AT_SetUnLogged: AlterTableType = AlterTableType(31);
-    pub const AT_DropOids: AlterTableType = AlterTableType(32);
-    pub const AT_SetAccessMethod: AlterTableType = AlterTableType(33);
-    pub const AT_SetTableSpace: AlterTableType = AlterTableType(34);
-    pub const AT_SetRelOptions: AlterTableType = AlterTableType(35);
-    pub const AT_ResetRelOptions: AlterTableType = AlterTableType(36);
-    pub const AT_ReplaceRelOptions: AlterTableType = AlterTableType(37);
-    pub const AT_EnableTrig: AlterTableType = AlterTableType(38);
-    pub const AT_EnableAlwaysTrig: AlterTableType = AlterTableType(39);
-    pub const AT_EnableReplicaTrig: AlterTableType = AlterTableType(40);
-    pub const AT_DisableTrig: AlterTableType = AlterTableType(41);
-    pub const AT_EnableTrigAll: AlterTableType = AlterTableType(42);
-    pub const AT_DisableTrigAll: AlterTableType = AlterTableType(43);
-    pub const AT_EnableTrigUser: AlterTableType = AlterTableType(44);
-    pub const AT_DisableTrigUser: AlterTableType = AlterTableType(45);
-    pub const AT_EnableRule: AlterTableType = AlterTableType(46);
-    pub const AT_EnableAlwaysRule: AlterTableType = AlterTableType(47);
-    pub const AT_EnableReplicaRule: AlterTableType = AlterTableType(48);
-    pub const AT_DisableRule: AlterTableType = AlterTableType(49);
-    pub const AT_AddInherit: AlterTableType = AlterTableType(50);
-    pub const AT_DropInherit: AlterTableType = AlterTableType(51);
-    pub const AT_AddOf: AlterTableType = AlterTableType(52);
-    pub const AT_DropOf: AlterTableType = AlterTableType(53);
-    pub const AT_ReplicaIdentity: AlterTableType = AlterTableType(54);
-    pub const AT_EnableRowSecurity: AlterTableType = AlterTableType(55);
-    pub const AT_DisableRowSecurity: AlterTableType = AlterTableType(56);
-    pub const AT_ForceRowSecurity: AlterTableType = AlterTableType(57);
-    pub const AT_NoForceRowSecurity: AlterTableType = AlterTableType(58);
-    pub const AT_GenericOptions: AlterTableType = AlterTableType(59);
-    pub const AT_AttachPartition: AlterTableType = AlterTableType(60);
-    pub const AT_DetachPartition: AlterTableType = AlterTableType(61);
-    pub const AT_DetachPartitionFinalize: AlterTableType = AlterTableType(62);
-    pub const AT_AddIdentity: AlterTableType = AlterTableType(63);
-    pub const AT_SetIdentity: AlterTableType = AlterTableType(64);
-    pub const AT_DropIdentity: AlterTableType = AlterTableType(65);
-    pub const AT_ReAddStatistics: AlterTableType = AlterTableType(66);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct AlterTableType(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AlterTableCmd {
-    pub type_: NodeTag,
-    pub subtype: AlterTableType,
-    pub name: *mut ::core::ffi::c_char,
-    pub num: int16,
-    pub newowner: *mut RoleSpec,
-    pub def: *mut Node,
-    pub behavior: DropBehavior,
-    pub missing_ok: bool,
-    pub recurse: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CopyStmt {
-    pub type_: NodeTag,
-    pub relation: *mut RangeVar,
-    pub query: *mut Node,
-    pub attlist: *mut List,
-    pub is_from: bool,
-    pub is_program: bool,
-    pub filename: *mut ::core::ffi::c_char,
-    pub options: *mut List,
-    pub whereClause: *mut Node,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CreateStmt {
-    pub type_: NodeTag,
-    pub relation: *mut RangeVar,
-    pub tableElts: *mut List,
-    pub inhRelations: *mut List,
-    pub partbound: *mut PartitionBoundSpec,
-    pub partspec: *mut PartitionSpec,
-    pub ofTypename: *mut TypeName,
-    pub constraints: *mut List,
-    pub options: *mut List,
-    pub oncommit: OnCommitAction,
-    pub tablespacename: *mut ::core::ffi::c_char,
-    pub accessMethod: *mut ::core::ffi::c_char,
-    pub if_not_exists: bool,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -4031,115 +2535,7 @@ pub struct IndexStmt {
     pub if_not_exists: bool,
     pub reset_default_tblspc: bool,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct RenameStmt {
-    pub type_: NodeTag,
-    pub renameType: ObjectType,
-    pub relationType: ObjectType,
-    pub relation: *mut RangeVar,
-    pub object: *mut Node,
-    pub subname: *mut ::core::ffi::c_char,
-    pub newname: *mut ::core::ffi::c_char,
-    pub behavior: DropBehavior,
-    pub missing_ok: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AlterObjectSchemaStmt {
-    pub type_: NodeTag,
-    pub objectType: ObjectType,
-    pub relation: *mut RangeVar,
-    pub object: *mut Node,
-    pub newschema: *mut ::core::ffi::c_char,
-    pub missing_ok: bool,
-}
-impl TransactionStmtKind {
-    pub const TRANS_STMT_BEGIN: TransactionStmtKind = TransactionStmtKind(0);
-    pub const TRANS_STMT_START: TransactionStmtKind = TransactionStmtKind(1);
-    pub const TRANS_STMT_COMMIT: TransactionStmtKind = TransactionStmtKind(2);
-    pub const TRANS_STMT_ROLLBACK: TransactionStmtKind = TransactionStmtKind(3);
-    pub const TRANS_STMT_SAVEPOINT: TransactionStmtKind = TransactionStmtKind(4);
-    pub const TRANS_STMT_RELEASE: TransactionStmtKind = TransactionStmtKind(5);
-    pub const TRANS_STMT_ROLLBACK_TO: TransactionStmtKind = TransactionStmtKind(6);
-    pub const TRANS_STMT_PREPARE: TransactionStmtKind = TransactionStmtKind(7);
-    pub const TRANS_STMT_COMMIT_PREPARED: TransactionStmtKind = TransactionStmtKind(8);
-    pub const TRANS_STMT_ROLLBACK_PREPARED: TransactionStmtKind = TransactionStmtKind(9);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct TransactionStmtKind(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TransactionStmt {
-    pub type_: NodeTag,
-    pub kind: TransactionStmtKind,
-    pub options: *mut List,
-    pub savepoint_name: *mut ::core::ffi::c_char,
-    pub gid: *mut ::core::ffi::c_char,
-    pub chain: bool,
-    pub location: ParseLoc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CreatedbStmt {
-    pub type_: NodeTag,
-    pub dbname: *mut ::core::ffi::c_char,
-    pub options: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AlterDatabaseStmt {
-    pub type_: NodeTag,
-    pub dbname: *mut ::core::ffi::c_char,
-    pub options: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct DropdbStmt {
-    pub type_: NodeTag,
-    pub dbname: *mut ::core::ffi::c_char,
-    pub missing_ok: bool,
-    pub options: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ClusterStmt {
-    pub type_: NodeTag,
-    pub relation: *mut RangeVar,
-    pub indexname: *mut ::core::ffi::c_char,
-    pub params: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct VacuumStmt {
-    pub type_: NodeTag,
-    pub options: *mut List,
-    pub rels: *mut List,
-    pub is_vacuumcmd: bool,
-}
-impl DiscardMode {
-    pub const DISCARD_ALL: DiscardMode = DiscardMode(0);
-    pub const DISCARD_PLANS: DiscardMode = DiscardMode(1);
-    pub const DISCARD_SEQUENCES: DiscardMode = DiscardMode(2);
-    pub const DISCARD_TEMP: DiscardMode = DiscardMode(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct DiscardMode(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct DiscardStmt {
-    pub type_: NodeTag,
-    pub target: DiscardMode,
-}
-impl ReindexObjectType {
-    pub const REINDEX_OBJECT_INDEX: ReindexObjectType = ReindexObjectType(0);
-    pub const REINDEX_OBJECT_TABLE: ReindexObjectType = ReindexObjectType(1);
-    pub const REINDEX_OBJECT_SCHEMA: ReindexObjectType = ReindexObjectType(2);
-    pub const REINDEX_OBJECT_SYSTEM: ReindexObjectType = ReindexObjectType(3);
-    pub const REINDEX_OBJECT_DATABASE: ReindexObjectType = ReindexObjectType(4);
-}
+impl ReindexObjectType {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ReindexObjectType(pub ::core::ffi::c_uint);
@@ -4154,50 +2550,10 @@ pub struct ReindexStmt {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct ExecuteStmt {
-    pub type_: NodeTag,
-    pub name: *mut ::core::ffi::c_char,
-    pub params: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct ObjectAddress {
     pub classId: Oid,
     pub objectId: Oid,
     pub objectSubId: int32,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PublicationActions {
-    pub pubinsert: bool,
-    pub pubupdate: bool,
-    pub pubdelete: bool,
-    pub pubtruncate: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PublicationDesc {
-    pub pubactions: PublicationActions,
-    pub rf_valid_for_update: bool,
-    pub rf_valid_for_delete: bool,
-    pub cols_valid_for_update: bool,
-    pub cols_valid_for_delete: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct RewriteRule {
-    pub ruleId: Oid,
-    pub event: CmdType,
-    pub qual: *mut Node,
-    pub actions: *mut List,
-    pub enabled: ::core::ffi::c_char,
-    pub isInstead: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct RuleLock {
-    pub numLocks: ::core::ffi::c_int,
-    pub rules: *mut *mut RewriteRule,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -4209,30 +2565,6 @@ pub struct dlist_node {
 #[derive(Debug, Copy, Clone)]
 pub struct dlist_head {
     pub head: dlist_node,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct dlist_iter {
-    pub cur: *mut dlist_node,
-    pub end: *mut dlist_node,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct dlist_mutable_iter {
-    pub cur: *mut dlist_node,
-    pub next: *mut dlist_node,
-    pub end: *mut dlist_node,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct dclist_head {
-    pub dlist: dlist_head,
-    pub count: uint32,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct slist_node {
-    pub next: *mut slist_node,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -4269,33 +2601,6 @@ pub struct Trigger {
     pub tgqual: *mut ::core::ffi::c_char,
     pub tgoldtable: *mut ::core::ffi::c_char,
     pub tgnewtable: *mut ::core::ffi::c_char,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TriggerDesc {
-    pub triggers: *mut Trigger,
-    pub numtriggers: ::core::ffi::c_int,
-    pub trig_insert_before_row: bool,
-    pub trig_insert_after_row: bool,
-    pub trig_insert_instead_row: bool,
-    pub trig_insert_before_statement: bool,
-    pub trig_insert_after_statement: bool,
-    pub trig_update_before_row: bool,
-    pub trig_update_after_row: bool,
-    pub trig_update_instead_row: bool,
-    pub trig_update_before_statement: bool,
-    pub trig_update_after_statement: bool,
-    pub trig_delete_before_row: bool,
-    pub trig_delete_after_row: bool,
-    pub trig_delete_instead_row: bool,
-    pub trig_delete_before_statement: bool,
-    pub trig_delete_after_statement: bool,
-    pub trig_truncate_before_statement: bool,
-    pub trig_truncate_after_statement: bool,
-    pub trig_insert_new_table: bool,
-    pub trig_update_old_table: bool,
-    pub trig_update_new_table: bool,
-    pub trig_delete_old_table: bool,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -4383,61 +2688,19 @@ pub struct RelationData {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct ForeignKeyCacheInfo {
-    pub type_: NodeTag,
-    pub conoid: Oid,
-    pub conrelid: Oid,
-    pub confrelid: Oid,
-    pub nkeys: ::core::ffi::c_int,
-    pub conkey: [AttrNumber; 32usize],
-    pub confkey: [AttrNumber; 32usize],
-    pub conpfeqop: [Oid; 32usize],
+pub struct IndexTupleData {
+    pub t_tid: ItemPointerData,
+    pub t_info: ::core::ffi::c_ushort,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AutoVacOpts {
-    pub enabled: bool,
-    pub vacuum_threshold: ::core::ffi::c_int,
-    pub vacuum_ins_threshold: ::core::ffi::c_int,
-    pub analyze_threshold: ::core::ffi::c_int,
-    pub vacuum_cost_limit: ::core::ffi::c_int,
-    pub freeze_min_age: ::core::ffi::c_int,
-    pub freeze_max_age: ::core::ffi::c_int,
-    pub freeze_table_age: ::core::ffi::c_int,
-    pub multixact_freeze_min_age: ::core::ffi::c_int,
-    pub multixact_freeze_max_age: ::core::ffi::c_int,
-    pub multixact_freeze_table_age: ::core::ffi::c_int,
-    pub log_min_duration: ::core::ffi::c_int,
-    pub vacuum_cost_delay: float8,
-    pub vacuum_scale_factor: float8,
-    pub vacuum_ins_scale_factor: float8,
-    pub analyze_scale_factor: float8,
-}
-impl StdRdOptIndexCleanup {
-    pub const STDRD_OPTION_VACUUM_INDEX_CLEANUP_AUTO: StdRdOptIndexCleanup = StdRdOptIndexCleanup(0);
-    pub const STDRD_OPTION_VACUUM_INDEX_CLEANUP_OFF: StdRdOptIndexCleanup = StdRdOptIndexCleanup(1);
-    pub const STDRD_OPTION_VACUUM_INDEX_CLEANUP_ON: StdRdOptIndexCleanup = StdRdOptIndexCleanup(2);
+pub type IndexTuple = *mut IndexTupleData;
+impl HASHACTION {
+    pub const HASH_FIND: HASHACTION = HASHACTION(0);
+    pub const HASH_ENTER: HASHACTION = HASHACTION(1);
+    pub const HASH_REMOVE: HASHACTION = HASHACTION(2);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct StdRdOptIndexCleanup(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct StdRdOptions {
-    pub vl_len_: int32,
-    pub fillfactor: ::core::ffi::c_int,
-    pub toast_tuple_target: ::core::ffi::c_int,
-    pub autovacuum: AutoVacOpts,
-    pub user_catalog_table: bool,
-    pub parallel_workers: ::core::ffi::c_int,
-    pub vacuum_index_cleanup: StdRdOptIndexCleanup,
-    pub vacuum_truncate: bool,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct GenericXLogState {
-    _unused: [u8; 0],
-}
+pub struct HASHACTION(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct varatt_external {
@@ -4466,22 +2729,9 @@ impl vartag_external {
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct vartag_external(pub ::core::ffi::c_uint);
 #[repr(C)]
-pub struct varattrib_4b {
-    pub va_4byte: __BindgenUnionField<varattrib_4b__bindgen_ty_1>,
-    pub va_compressed: __BindgenUnionField<varattrib_4b__bindgen_ty_2>,
-    pub bindgen_union_field: [u32; 2usize],
-}
-#[repr(C)]
 #[derive(Debug)]
 pub struct varattrib_4b__bindgen_ty_1 {
     pub va_header: uint32,
-    pub va_data: __IncompleteArrayField<::core::ffi::c_char>,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct varattrib_4b__bindgen_ty_2 {
-    pub va_header: uint32,
-    pub va_tcinfo: uint32,
     pub va_data: __IncompleteArrayField<::core::ffi::c_char>,
 }
 #[repr(C)]
@@ -4496,73 +2746,6 @@ pub struct varattrib_1b_e {
     pub va_header: uint8,
     pub va_tag: uint8,
     pub va_data: __IncompleteArrayField<::core::ffi::c_char>,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct IndexTupleData {
-    pub t_tid: ItemPointerData,
-    pub t_info: ::core::ffi::c_ushort,
-}
-pub type IndexTuple = *mut IndexTupleData;
-pub type HashValueFunc =
-    ::core::option::Option<unsafe extern "C-unwind" fn(key: *const ::core::ffi::c_void, keysize: Size) -> uint32>;
-pub type HashCompareFunc = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        key1: *const ::core::ffi::c_void,
-        key2: *const ::core::ffi::c_void,
-        keysize: Size,
-    ) -> ::core::ffi::c_int,
->;
-pub type HashCopyFunc = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        dest: *mut ::core::ffi::c_void,
-        src: *const ::core::ffi::c_void,
-        keysize: Size,
-    ) -> *mut ::core::ffi::c_void,
->;
-pub type HashAllocFunc = ::core::option::Option<unsafe extern "C-unwind" fn(request: Size) -> *mut ::core::ffi::c_void>;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct HASHELEMENT {
-    pub link: *mut HASHELEMENT,
-    pub hashvalue: uint32,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct HASHHDR {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct HASHCTL {
-    pub num_partitions: ::core::ffi::c_long,
-    pub ssize: ::core::ffi::c_long,
-    pub dsize: ::core::ffi::c_long,
-    pub max_dsize: ::core::ffi::c_long,
-    pub keysize: Size,
-    pub entrysize: Size,
-    pub hash: HashValueFunc,
-    pub match_: HashCompareFunc,
-    pub keycopy: HashCopyFunc,
-    pub alloc: HashAllocFunc,
-    pub hcxt: MemoryContext,
-    pub hctl: *mut HASHHDR,
-}
-impl HASHACTION {
-    pub const HASH_FIND: HASHACTION = HASHACTION(0);
-    pub const HASH_ENTER: HASHACTION = HASHACTION(1);
-    pub const HASH_REMOVE: HASHACTION = HASHACTION(2);
-    pub const HASH_ENTER_NULL: HASHACTION = HASHACTION(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct HASHACTION(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct HASH_SEQ_STATUS {
-    pub hashp: *mut HTAB,
-    pub curBucket: uint32,
-    pub curEntry: *mut HASHELEMENT,
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -4633,13 +2816,6 @@ pub struct ParallelTableScanDescData {
 pub type ParallelTableScanDesc = *mut ParallelTableScanDescData;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct ParallelBlockTableScanWorkerData {
-    pub phsw_nallocated: uint64,
-    pub phsw_chunk_remaining: uint32,
-    pub phsw_chunk_size: uint32,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct IndexFetchTableData {
     pub rel: Relation,
 }
@@ -4673,14 +2849,6 @@ pub struct IndexScanDescData {
     pub parallel_scan: *mut ParallelIndexScanDescData,
 }
 #[repr(C)]
-#[derive(Debug)]
-pub struct ParallelIndexScanDescData {
-    pub ps_relid: Oid,
-    pub ps_indexid: Oid,
-    pub ps_offset: Size,
-    pub ps_snapshot_data: __IncompleteArrayField<::core::ffi::c_char>,
-}
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct SysScanDescData {
     pub heap_rel: Relation,
@@ -4690,59 +2858,12 @@ pub struct SysScanDescData {
     pub snapshot: *mut SnapshotData,
     pub slot: *mut TupleTableSlot,
 }
-pub type sig_atomic_t = __sig_atomic_t;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SharedInvalCatcacheMsg {
-    pub id: int8,
-    pub dbId: Oid,
-    pub hashValue: uint32,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SharedInvalCatalogMsg {
-    pub id: int8,
-    pub dbId: Oid,
-    pub catId: Oid,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct SharedInvalRelcacheMsg {
     pub id: int8,
     pub dbId: Oid,
     pub relId: Oid,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SharedInvalSmgrMsg {
-    pub id: int8,
-    pub backend_hi: int8,
-    pub backend_lo: uint16,
-    pub rlocator: RelFileLocator,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SharedInvalRelmapMsg {
-    pub id: int8,
-    pub dbId: Oid,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SharedInvalSnapshotMsg {
-    pub id: int8,
-    pub dbId: Oid,
-    pub relId: Oid,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union SharedInvalidationMessage {
-    pub id: int8,
-    pub cc: SharedInvalCatcacheMsg,
-    pub cat: SharedInvalCatalogMsg,
-    pub rc: SharedInvalRelcacheMsg,
-    pub sm: SharedInvalSmgrMsg,
-    pub rm: SharedInvalRelmapMsg,
-    pub sn: SharedInvalSnapshotMsg,
 }
 impl XactEvent {
     pub const XACT_EVENT_COMMIT: XactEvent = XactEvent(0);
@@ -4763,7 +2884,6 @@ impl SubXactEvent {
     pub const SUBXACT_EVENT_START_SUB: SubXactEvent = SubXactEvent(0);
     pub const SUBXACT_EVENT_COMMIT_SUB: SubXactEvent = SubXactEvent(1);
     pub const SUBXACT_EVENT_ABORT_SUB: SubXactEvent = SubXactEvent(2);
-    pub const SUBXACT_EVENT_PRE_COMMIT_SUB: SubXactEvent = SubXactEvent(3);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -4814,37 +2934,10 @@ pub struct TupleTableSlotOps {
         ::core::option::Option<unsafe extern "C-unwind" fn(slot: *mut TupleTableSlot) -> MinimalTuple>,
 }
 #[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct VirtualTupleTableSlot {
-    pub base: TupleTableSlot,
-    pub data: *mut ::core::ffi::c_char,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct HeapTupleTableSlot {
-    pub base: TupleTableSlot,
-    pub tuple: HeapTuple,
-    pub off: uint32,
-    pub tupdata: HeapTupleData,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct BufferHeapTupleTableSlot {
-    pub base: HeapTupleTableSlot,
-    pub buffer: Buffer,
-}
-#[repr(C)]
 #[derive(Debug)]
 pub struct ReadStream {
     _unused: [u8; 0],
 }
-pub type ReadStreamBlockNumberCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        stream: *mut ReadStream,
-        callback_private_data: *mut ::core::ffi::c_void,
-        per_buffer_data: *mut ::core::ffi::c_void,
-    ) -> BlockNumber,
->;
 #[repr(C)]
 #[derive(Debug)]
 pub struct BulkInsertStateData {
@@ -4852,73 +2945,20 @@ pub struct BulkInsertStateData {
 }
 impl ScanOptions {
     pub const SO_TYPE_SEQSCAN: ScanOptions = ScanOptions(1);
-    pub const SO_TYPE_BITMAPSCAN: ScanOptions = ScanOptions(2);
-    pub const SO_TYPE_SAMPLESCAN: ScanOptions = ScanOptions(4);
-    pub const SO_TYPE_TIDSCAN: ScanOptions = ScanOptions(8);
     pub const SO_TYPE_TIDRANGESCAN: ScanOptions = ScanOptions(16);
     pub const SO_TYPE_ANALYZE: ScanOptions = ScanOptions(32);
     pub const SO_ALLOW_STRAT: ScanOptions = ScanOptions(64);
     pub const SO_ALLOW_SYNC: ScanOptions = ScanOptions(128);
     pub const SO_ALLOW_PAGEMODE: ScanOptions = ScanOptions(256);
     pub const SO_TEMP_SNAPSHOT: ScanOptions = ScanOptions(512);
-    pub const SO_NEED_TUPLES: ScanOptions = ScanOptions(1024);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ScanOptions(pub ::core::ffi::c_uint);
-impl TM_Result {
-    pub const TM_Ok: TM_Result = TM_Result(0);
-    pub const TM_Invisible: TM_Result = TM_Result(1);
-    pub const TM_SelfModified: TM_Result = TM_Result(2);
-    pub const TM_Updated: TM_Result = TM_Result(3);
-    pub const TM_Deleted: TM_Result = TM_Result(4);
-    pub const TM_BeingModified: TM_Result = TM_Result(5);
-    pub const TM_WouldBlock: TM_Result = TM_Result(6);
-}
+impl TM_Result {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct TM_Result(pub ::core::ffi::c_uint);
-impl TU_UpdateIndexes {
-    pub const TU_None: TU_UpdateIndexes = TU_UpdateIndexes(0);
-    pub const TU_All: TU_UpdateIndexes = TU_UpdateIndexes(1);
-    pub const TU_Summarizing: TU_UpdateIndexes = TU_UpdateIndexes(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct TU_UpdateIndexes(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TM_FailureData {
-    pub ctid: ItemPointerData,
-    pub xmax: TransactionId,
-    pub cmax: CommandId,
-    pub traversed: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TM_IndexDelete {
-    pub tid: ItemPointerData,
-    pub id: int16,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TM_IndexStatus {
-    pub idxoffnum: OffsetNumber,
-    pub knowndeletable: bool,
-    pub promising: bool,
-    pub freespace: int16,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TM_IndexDeleteOp {
-    pub irel: Relation,
-    pub iblknum: BlockNumber,
-    pub bottomup: bool,
-    pub bottomupfreespace: ::core::ffi::c_int,
-    pub ndeltids: ::core::ffi::c_int,
-    pub deltids: *mut TM_IndexDelete,
-    pub status: *mut TM_IndexStatus,
-}
 pub type IndexBuildCallback = ::core::option::Option<
     unsafe extern "C-unwind" fn(
         index: Relation,
@@ -5182,64 +3222,17 @@ pub struct TableAmRoutine {
     >,
 }
 #[repr(C)]
-#[derive(Debug)]
-pub struct shm_toc {
-    _unused: [u8; 0],
-}
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct shm_toc_estimator {
     pub space_for_chunks: Size,
     pub number_of_keys: Size,
 }
-pub type BulkInsertState = *mut BulkInsertStateData;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct HeapScanDescData {
-    pub rs_base: TableScanDescData,
-    pub rs_nblocks: BlockNumber,
-    pub rs_startblock: BlockNumber,
-    pub rs_numblocks: BlockNumber,
-    pub rs_inited: bool,
-    pub rs_coffset: OffsetNumber,
-    pub rs_cblock: BlockNumber,
-    pub rs_cbuf: Buffer,
-    pub rs_strategy: BufferAccessStrategy,
-    pub rs_ctup: HeapTupleData,
-    pub rs_read_stream: *mut ReadStream,
-    pub rs_dir: ScanDirection,
-    pub rs_prefetch_block: BlockNumber,
-    pub rs_parallelworkerdata: *mut ParallelBlockTableScanWorkerData,
-    pub rs_vmbuffer: Buffer,
-    pub rs_empty_tuples_pending: ::core::ffi::c_int,
-    pub rs_cindex: ::core::ffi::c_int,
-    pub rs_ntuples: ::core::ffi::c_int,
-    pub rs_vistuples: [OffsetNumber; 291usize],
-}
-pub type HeapScanDesc = *mut HeapScanDescData;
-impl HTSV_Result {
-    pub const HEAPTUPLE_DEAD: HTSV_Result = HTSV_Result(0);
-    pub const HEAPTUPLE_LIVE: HTSV_Result = HTSV_Result(1);
-    pub const HEAPTUPLE_RECENTLY_DEAD: HTSV_Result = HTSV_Result(2);
-    pub const HEAPTUPLE_INSERT_IN_PROGRESS: HTSV_Result = HTSV_Result(3);
-    pub const HEAPTUPLE_DELETE_IN_PROGRESS: HTSV_Result = HTSV_Result(4);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct HTSV_Result(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug)]
 pub struct GlobalVisState {
     _unused: [u8; 0],
 }
-impl MultiXactStatus {
-    pub const MultiXactStatusForKeyShare: MultiXactStatus = MultiXactStatus(0);
-    pub const MultiXactStatusForShare: MultiXactStatus = MultiXactStatus(1);
-    pub const MultiXactStatusForNoKeyUpdate: MultiXactStatus = MultiXactStatus(2);
-    pub const MultiXactStatusForUpdate: MultiXactStatus = MultiXactStatus(3);
-    pub const MultiXactStatusNoKeyUpdate: MultiXactStatus = MultiXactStatus(4);
-    pub const MultiXactStatusUpdate: MultiXactStatus = MultiXactStatus(5);
-}
+impl MultiXactStatus {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct MultiXactStatus(pub ::core::ffi::c_uint);
@@ -5249,35 +3242,11 @@ pub struct MultiXactMember {
     pub xid: TransactionId,
     pub status: MultiXactStatus,
 }
-pub type BTCycleId = uint16;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct BTPageOpaqueData {
-    pub btpo_prev: BlockNumber,
-    pub btpo_next: BlockNumber,
-    pub btpo_level: uint32,
-    pub btpo_flags: uint16,
-    pub btpo_cycleid: BTCycleId,
-}
-pub type BTPageOpaque = *mut BTPageOpaqueData;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct xl_btree_reuse_page {
-    pub locator: RelFileLocator,
-    pub block: BlockNumber,
-    pub snapshotConflictHorizon: FullTransactionId,
-    pub isCatalogRel: bool,
-}
-impl BgWorkerStartTime {
-    pub const BgWorkerStart_PostmasterStart: BgWorkerStartTime = BgWorkerStartTime(0);
-    pub const BgWorkerStart_ConsistentState: BgWorkerStartTime = BgWorkerStartTime(1);
-    pub const BgWorkerStart_RecoveryFinished: BgWorkerStartTime = BgWorkerStartTime(2);
-}
+impl BgWorkerStartTime {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct BgWorkerStartTime(pub ::core::ffi::c_uint);
 #[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct BackgroundWorker {
     pub bgw_name: [::core::ffi::c_char; 96usize],
     pub bgw_type: [::core::ffi::c_char; 96usize],
@@ -5290,12 +3259,7 @@ pub struct BackgroundWorker {
     pub bgw_extra: [::core::ffi::c_char; 128usize],
     pub bgw_notify_pid: pid_t,
 }
-impl BgwHandleStatus {
-    pub const BGWH_STARTED: BgwHandleStatus = BgwHandleStatus(0);
-    pub const BGWH_NOT_YET_STARTED: BgwHandleStatus = BgwHandleStatus(1);
-    pub const BGWH_STOPPED: BgwHandleStatus = BgwHandleStatus(2);
-    pub const BGWH_POSTMASTER_DIED: BgwHandleStatus = BgwHandleStatus(3);
-}
+impl BgwHandleStatus {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct BgwHandleStatus(pub ::core::ffi::c_uint);
@@ -5304,40 +3268,12 @@ pub struct BgwHandleStatus(pub ::core::ffi::c_uint);
 pub struct BackgroundWorkerHandle {
     _unused: [u8; 0],
 }
-pub type XidStatus = ::core::ffi::c_int;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct Latch {
-    pub is_set: sig_atomic_t,
-    pub maybe_sleeping: sig_atomic_t,
-    pub is_shared: bool,
-    pub owner_pid: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct WaitEventSet {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct proclist_node {
-    pub next: ProcNumber,
-    pub prev: ProcNumber,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct proclist_head {
     pub head: ProcNumber,
     pub tail: ProcNumber,
 }
-impl LWLockWaitState {
-    pub const LW_WS_NOT_WAITING: LWLockWaitState = LWLockWaitState(0);
-    pub const LW_WS_WAITING: LWLockWaitState = LWLockWaitState(1);
-    pub const LW_WS_PENDING_WAKEUP: LWLockWaitState = LWLockWaitState(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct LWLockWaitState(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct LWLock {
@@ -5354,44 +3290,10 @@ pub union LWLockPadded {
 impl LWLockMode {
     pub const LW_EXCLUSIVE: LWLockMode = LWLockMode(0);
     pub const LW_SHARED: LWLockMode = LWLockMode(1);
-    pub const LW_WAIT_UNTIL_FREE: LWLockMode = LWLockMode(2);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct LWLockMode(pub ::core::ffi::c_uint);
-pub type LWLockId = *mut LWLock;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct VirtualTransactionId {
-    pub procNumber: ProcNumber,
-    pub localTransactionId: LocalTransactionId,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct LockMethodData {
-    pub numLockModes: ::core::ffi::c_int,
-    pub conflictTab: *const LOCKMASK,
-    pub lockModeNames: *const *const ::core::ffi::c_char,
-    pub trace_flag: *const bool,
-}
-pub type LockMethod = *const LockMethodData;
-impl LockTagType {
-    pub const LOCKTAG_RELATION: LockTagType = LockTagType(0);
-    pub const LOCKTAG_RELATION_EXTEND: LockTagType = LockTagType(1);
-    pub const LOCKTAG_DATABASE_FROZEN_IDS: LockTagType = LockTagType(2);
-    pub const LOCKTAG_PAGE: LockTagType = LockTagType(3);
-    pub const LOCKTAG_TUPLE: LockTagType = LockTagType(4);
-    pub const LOCKTAG_TRANSACTION: LockTagType = LockTagType(5);
-    pub const LOCKTAG_VIRTUALTRANSACTION: LockTagType = LockTagType(6);
-    pub const LOCKTAG_SPECULATIVE_TOKEN: LockTagType = LockTagType(7);
-    pub const LOCKTAG_OBJECT: LockTagType = LockTagType(8);
-    pub const LOCKTAG_USERLOCK: LockTagType = LockTagType(9);
-    pub const LOCKTAG_ADVISORY: LockTagType = LockTagType(10);
-    pub const LOCKTAG_APPLY_TRANSACTION: LockTagType = LockTagType(11);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct LockTagType(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct LOCKTAG {
@@ -5404,214 +3306,19 @@ pub struct LOCKTAG {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct LOCK {
-    pub tag: LOCKTAG,
-    pub grantMask: LOCKMASK,
-    pub waitMask: LOCKMASK,
-    pub procLocks: dlist_head,
-    pub waitProcs: dclist_head,
-    pub requested: [::core::ffi::c_int; 10usize],
-    pub nRequested: ::core::ffi::c_int,
-    pub granted: [::core::ffi::c_int; 10usize],
-    pub nGranted: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PROCLOCKTAG {
-    pub myLock: *mut LOCK,
-    pub myProc: *mut PGPROC,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PROCLOCK {
-    pub tag: PROCLOCKTAG,
-    pub groupLeader: *mut PGPROC,
-    pub holdMask: LOCKMASK,
-    pub releaseMask: LOCKMASK,
-    pub lockLink: dlist_node,
-    pub procLink: dlist_node,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct LOCALLOCKTAG {
-    pub lock: LOCKTAG,
-    pub mode: LOCKMODE,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct LOCALLOCKOWNER {
-    pub owner: *mut ResourceOwnerData,
-    pub nLocks: int64,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct LOCALLOCK {
-    pub tag: LOCALLOCKTAG,
-    pub hashcode: uint32,
-    pub lock: *mut LOCK,
-    pub proclock: *mut PROCLOCK,
-    pub nLocks: int64,
-    pub numLockOwners: ::core::ffi::c_int,
-    pub maxLockOwners: ::core::ffi::c_int,
-    pub lockOwners: *mut LOCALLOCKOWNER,
-    pub holdsStrongLockCount: bool,
-    pub lockCleared: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct LockInstanceData {
-    pub locktag: LOCKTAG,
-    pub holdMask: LOCKMASK,
-    pub waitLockMode: LOCKMODE,
-    pub vxid: VirtualTransactionId,
-    pub waitStart: TimestampTz,
-    pub pid: ::core::ffi::c_int,
-    pub leaderPid: ::core::ffi::c_int,
-    pub fastpath: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct LockData {
     pub nelements: ::core::ffi::c_int,
     pub locks: *mut LockInstanceData,
-}
-impl LockAcquireResult {
-    pub const LOCKACQUIRE_NOT_AVAIL: LockAcquireResult = LockAcquireResult(0);
-    pub const LOCKACQUIRE_OK: LockAcquireResult = LockAcquireResult(1);
-    pub const LOCKACQUIRE_ALREADY_HELD: LockAcquireResult = LockAcquireResult(2);
-    pub const LOCKACQUIRE_ALREADY_CLEAR: LockAcquireResult = LockAcquireResult(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct LockAcquireResult(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug)]
-pub struct PGSemaphoreData {
-    _unused: [u8; 0],
-}
-pub type PGSemaphore = *mut PGSemaphoreData;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct XidCacheStatus {
-    pub count: uint8,
-    pub overflowed: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct XidCache {
-    pub xids: [TransactionId; 64usize],
-}
-impl ProcWaitStatus {
-    pub const PROC_WAIT_STATUS_OK: ProcWaitStatus = ProcWaitStatus(0);
-    pub const PROC_WAIT_STATUS_WAITING: ProcWaitStatus = ProcWaitStatus(1);
-    pub const PROC_WAIT_STATUS_ERROR: ProcWaitStatus = ProcWaitStatus(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct ProcWaitStatus(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PGPROC {
-    pub links: dlist_node,
-    pub procgloballist: *mut dlist_head,
-    pub sem: PGSemaphore,
-    pub waitStatus: ProcWaitStatus,
-    pub procLatch: Latch,
-    pub xid: TransactionId,
-    pub xmin: TransactionId,
-    pub pid: ::core::ffi::c_int,
-    pub pgxactoff: ::core::ffi::c_int,
-    pub vxid: PGPROC__bindgen_ty_1,
-    pub databaseId: Oid,
-    pub roleId: Oid,
-    pub tempNamespaceId: Oid,
-    pub isBackgroundWorker: bool,
-    pub recoveryConflictPending: bool,
-    pub lwWaiting: uint8,
-    pub lwWaitMode: uint8,
-    pub lwWaitLink: proclist_node,
-    pub cvWaitLink: proclist_node,
-    pub waitLock: *mut LOCK,
-    pub waitProcLock: *mut PROCLOCK,
-    pub waitLockMode: LOCKMODE,
-    pub heldLocks: LOCKMASK,
-    pub waitStart: pg_atomic_uint64,
-    pub delayChkptFlags: ::core::ffi::c_int,
-    pub statusFlags: uint8,
-    pub waitLSN: XLogRecPtr,
-    pub syncRepState: ::core::ffi::c_int,
-    pub syncRepLinks: dlist_node,
-    pub myProcLocks: [dlist_head; 16usize],
-    pub subxidStatus: XidCacheStatus,
-    pub subxids: XidCache,
-    pub procArrayGroupMember: bool,
-    pub procArrayGroupNext: pg_atomic_uint32,
-    pub procArrayGroupMemberXid: TransactionId,
-    pub wait_event_info: uint32,
-    pub clogGroupMember: bool,
-    pub clogGroupNext: pg_atomic_uint32,
-    pub clogGroupMemberXid: TransactionId,
-    pub clogGroupMemberXidStatus: XidStatus,
-    pub clogGroupMemberPage: int64,
-    pub clogGroupMemberLsn: XLogRecPtr,
-    pub fpInfoLock: LWLock,
-    pub fpLockBits: uint64,
-    pub fpRelId: [Oid; 16usize],
-    pub fpVXIDLock: bool,
-    pub fpLocalTransactionId: LocalTransactionId,
-    pub lockGroupLeader: *mut PGPROC,
-    pub lockGroupMembers: dlist_head,
-    pub lockGroupLink: dlist_node,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PGPROC__bindgen_ty_1 {
-    pub procNumber: ProcNumber,
-    pub lxid: LocalTransactionId,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PROC_HDR {
-    pub allProcs: *mut PGPROC,
-    pub xids: *mut TransactionId,
-    pub subxidStates: *mut XidCacheStatus,
-    pub statusFlags: *mut uint8,
-    pub allProcCount: uint32,
-    pub freeProcs: dlist_head,
-    pub autovacFreeProcs: dlist_head,
-    pub bgworkerFreeProcs: dlist_head,
-    pub walsenderFreeProcs: dlist_head,
-    pub procArrayGroupFirst: pg_atomic_uint32,
-    pub clogGroupFirst: pg_atomic_uint32,
-    pub walwriterLatch: *mut Latch,
-    pub checkpointerLatch: *mut Latch,
-    pub spins_per_delay: ::core::ffi::c_int,
-    pub startupBufferPinWaitBufId: ::core::ffi::c_int,
 }
 #[repr(C)]
 #[derive(Debug)]
 pub struct shm_mq {
     _unused: [u8; 0],
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct shm_mq_handle {
-    _unused: [u8; 0],
-}
-impl shm_mq_result {
-    pub const SHM_MQ_SUCCESS: shm_mq_result = shm_mq_result(0);
-    pub const SHM_MQ_WOULD_BLOCK: shm_mq_result = shm_mq_result(1);
-    pub const SHM_MQ_DETACHED: shm_mq_result = shm_mq_result(2);
-}
+impl shm_mq_result {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct shm_mq_result(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ParallelWorkerInfo {
-    pub bgwhandle: *mut BackgroundWorkerHandle,
-    pub error_mqh: *mut shm_mq_handle,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ParallelContext {
@@ -5631,70 +3338,10 @@ pub struct ParallelContext {
     pub nknown_attached_workers: ::core::ffi::c_int,
     pub known_attached_workers: *mut bool,
 }
-impl relopt_type {
-    pub const RELOPT_TYPE_BOOL: relopt_type = relopt_type(0);
-    pub const RELOPT_TYPE_INT: relopt_type = relopt_type(1);
-    pub const RELOPT_TYPE_REAL: relopt_type = relopt_type(2);
-    pub const RELOPT_TYPE_ENUM: relopt_type = relopt_type(3);
-    pub const RELOPT_TYPE_STRING: relopt_type = relopt_type(4);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct relopt_type(pub ::core::ffi::c_uint);
-impl relopt_kind {
-    pub const RELOPT_KIND_LOCAL: relopt_kind = relopt_kind(0);
-    pub const RELOPT_KIND_HEAP: relopt_kind = relopt_kind(1);
-    pub const RELOPT_KIND_TOAST: relopt_kind = relopt_kind(2);
-    pub const RELOPT_KIND_BTREE: relopt_kind = relopt_kind(4);
-    pub const RELOPT_KIND_HASH: relopt_kind = relopt_kind(8);
-    pub const RELOPT_KIND_GIN: relopt_kind = relopt_kind(16);
-    pub const RELOPT_KIND_GIST: relopt_kind = relopt_kind(32);
-    pub const RELOPT_KIND_ATTRIBUTE: relopt_kind = relopt_kind(64);
-    pub const RELOPT_KIND_TABLESPACE: relopt_kind = relopt_kind(128);
-    pub const RELOPT_KIND_SPGIST: relopt_kind = relopt_kind(256);
-    pub const RELOPT_KIND_VIEW: relopt_kind = relopt_kind(512);
-    pub const RELOPT_KIND_BRIN: relopt_kind = relopt_kind(1024);
-    pub const RELOPT_KIND_PARTITIONED: relopt_kind = relopt_kind(2048);
-    pub const RELOPT_KIND_LAST_DEFAULT: relopt_kind = relopt_kind(2048);
-    pub const RELOPT_KIND_MAX: relopt_kind = relopt_kind(1073741824);
-}
+impl relopt_kind {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct relopt_kind(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct relopt_enum_elt_def {
-    pub string_val: *const ::core::ffi::c_char,
-    pub symbol_val: ::core::ffi::c_int,
-}
-pub type validate_string_relopt =
-    ::core::option::Option<unsafe extern "C-unwind" fn(value: *const ::core::ffi::c_char)>;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct relopt_parse_elt {
-    pub optname: *const ::core::ffi::c_char,
-    pub opttype: relopt_type,
-    pub offset: ::core::ffi::c_int,
-}
-impl ToastCompressionId {
-    pub const TOAST_PGLZ_COMPRESSION_ID: ToastCompressionId = ToastCompressionId(0);
-    pub const TOAST_LZ4_COMPRESSION_ID: ToastCompressionId = ToastCompressionId(1);
-    pub const TOAST_INVALID_COMPRESSION_ID: ToastCompressionId = ToastCompressionId(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct ToastCompressionId(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TupleConversionMap {
-    pub indesc: TupleDesc,
-    pub outdesc: TupleDesc,
-    pub attrMap: *mut AttrMap,
-    pub invalues: *mut Datum,
-    pub inisnull: *mut bool,
-    pub outvalues: *mut Datum,
-    pub outisnull: *mut bool,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct instr_time {
@@ -5752,20 +3399,6 @@ pub struct Instrumentation {
     pub walusage: WalUsage,
 }
 #[repr(C)]
-#[derive(Debug)]
-pub struct WorkerInstrumentation {
-    pub num_workers: ::core::ffi::c_int,
-    pub instrument: __IncompleteArrayField<Instrumentation>,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ErrorSaveContext {
-    pub type_: NodeTag,
-    pub error_occurred: bool,
-    pub details_wanted: bool,
-    pub error_data: *mut ErrorData,
-}
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ParamExternData {
     pub value: Datum,
@@ -5805,13 +3438,6 @@ pub struct ParamListInfoData {
     pub paramValuesStr: *mut ::core::ffi::c_char,
     pub numParams: ::core::ffi::c_int,
     pub params: __IncompleteArrayField<ParamExternData>,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ParamExecData {
-    pub execPlan: *mut ::core::ffi::c_void,
-    pub value: Datum,
-    pub isnull: bool,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -5869,11 +3495,6 @@ pub struct Result {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct ProjectSet {
-    pub plan: Plan,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct ModifyTable {
     pub plan: Plan,
     pub operation: CmdType,
@@ -5921,30 +3542,6 @@ pub struct MergeAppend {
     pub collations: *mut Oid,
     pub nullsFirst: *mut bool,
     pub part_prune_info: *mut PartitionPruneInfo,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct RecursiveUnion {
-    pub plan: Plan,
-    pub wtParam: ::core::ffi::c_int,
-    pub numCols: ::core::ffi::c_int,
-    pub dupColIdx: *mut AttrNumber,
-    pub dupOperators: *mut Oid,
-    pub dupCollations: *mut Oid,
-    pub numGroups: ::core::ffi::c_long,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct BitmapAnd {
-    pub plan: Plan,
-    pub bitmapplans: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct BitmapOr {
-    pub plan: Plan,
-    pub isshared: bool,
-    pub bitmapplans: *mut List,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -6007,17 +3604,7 @@ pub struct TidScan {
     pub scan: Scan,
     pub tidquals: *mut List,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TidRangeScan {
-    pub scan: Scan,
-    pub tidrangequals: *mut List,
-}
-impl SubqueryScanStatus {
-    pub const SUBQUERY_SCAN_UNKNOWN: SubqueryScanStatus = SubqueryScanStatus(0);
-    pub const SUBQUERY_SCAN_TRIVIAL: SubqueryScanStatus = SubqueryScanStatus(1);
-    pub const SUBQUERY_SCAN_NONTRIVIAL: SubqueryScanStatus = SubqueryScanStatus(2);
-}
+impl SubqueryScanStatus {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct SubqueryScanStatus(pub ::core::ffi::c_uint);
@@ -6053,28 +3640,6 @@ pub struct CteScan {
     pub scan: Scan,
     pub ctePlanId: ::core::ffi::c_int,
     pub cteParam: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct WorkTableScan {
-    pub scan: Scan,
-    pub wtParam: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ForeignScan {
-    pub scan: Scan,
-    pub operation: CmdType,
-    pub resultRelation: Index,
-    pub checkAsUser: Oid,
-    pub fs_server: Oid,
-    pub fdw_exprs: *mut List,
-    pub fdw_private: *mut List,
-    pub fdw_scan_tlist: *mut List,
-    pub fdw_recheck_quals: *mut List,
-    pub fs_relids: *mut Bitmapset,
-    pub fs_base_relids: *mut Bitmapset,
-    pub fsSystemCol: bool,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -6131,24 +3696,6 @@ pub struct HashJoin {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct Material {
-    pub plan: Plan,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct Memoize {
-    pub plan: Plan,
-    pub numKeys: ::core::ffi::c_int,
-    pub hashOperators: *mut Oid,
-    pub collations: *mut Oid,
-    pub param_exprs: *mut List,
-    pub singlerow: bool,
-    pub binary_mode: bool,
-    pub est_entries: uint32,
-    pub keyparamids: *mut Bitmapset,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct Sort {
     pub plan: Plan,
     pub numCols: ::core::ffi::c_int,
@@ -6156,12 +3703,6 @@ pub struct Sort {
     pub sortOperators: *mut Oid,
     pub collations: *mut Oid,
     pub nullsFirst: *mut bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct IncrementalSort {
-    pub sort: Sort,
-    pub nPresortedCols: ::core::ffi::c_int,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -6190,31 +3731,6 @@ pub struct Agg {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct WindowAgg {
-    pub plan: Plan,
-    pub winref: Index,
-    pub partNumCols: ::core::ffi::c_int,
-    pub partColIdx: *mut AttrNumber,
-    pub partOperators: *mut Oid,
-    pub partCollations: *mut Oid,
-    pub ordNumCols: ::core::ffi::c_int,
-    pub ordColIdx: *mut AttrNumber,
-    pub ordOperators: *mut Oid,
-    pub ordCollations: *mut Oid,
-    pub frameOptions: ::core::ffi::c_int,
-    pub startOffset: *mut Node,
-    pub endOffset: *mut Node,
-    pub runCondition: *mut List,
-    pub runConditionOrig: *mut List,
-    pub startInRangeFunc: Oid,
-    pub endInRangeFunc: Oid,
-    pub inRangeColl: Oid,
-    pub inRangeAsc: bool,
-    pub inRangeNullsFirst: bool,
-    pub topWindow: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct Unique {
     pub plan: Plan,
     pub numCols: ::core::ffi::c_int,
@@ -6230,19 +3746,6 @@ pub struct Gather {
     pub rescan_param: ::core::ffi::c_int,
     pub single_copy: bool,
     pub invisible: bool,
-    pub initParam: *mut Bitmapset,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct GatherMerge {
-    pub plan: Plan,
-    pub num_workers: ::core::ffi::c_int,
-    pub rescan_param: ::core::ffi::c_int,
-    pub numCols: ::core::ffi::c_int,
-    pub sortColIdx: *mut AttrNumber,
-    pub sortOperators: *mut Oid,
-    pub collations: *mut Oid,
-    pub nullsFirst: *mut bool,
     pub initParam: *mut Bitmapset,
 }
 #[repr(C)]
@@ -6281,52 +3784,12 @@ pub struct Limit {
     pub uniqOperators: *mut Oid,
     pub uniqCollations: *mut Oid,
 }
-impl RowMarkType {
-    pub const ROW_MARK_EXCLUSIVE: RowMarkType = RowMarkType(0);
-    pub const ROW_MARK_NOKEYEXCLUSIVE: RowMarkType = RowMarkType(1);
-    pub const ROW_MARK_SHARE: RowMarkType = RowMarkType(2);
-    pub const ROW_MARK_KEYSHARE: RowMarkType = RowMarkType(3);
-    pub const ROW_MARK_REFERENCE: RowMarkType = RowMarkType(4);
-    pub const ROW_MARK_COPY: RowMarkType = RowMarkType(5);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct RowMarkType(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct PartitionPruneInfo {
     pub type_: NodeTag,
     pub prune_infos: *mut List,
     pub other_subplans: *mut Bitmapset,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PartitionedRelPruneInfo {
-    pub type_: NodeTag,
-    pub rtindex: Index,
-    pub present_parts: *mut Bitmapset,
-    pub nparts: ::core::ffi::c_int,
-    pub subplan_map: *mut ::core::ffi::c_int,
-    pub subpart_map: *mut ::core::ffi::c_int,
-    pub relid_map: *mut Oid,
-    pub initial_pruning_steps: *mut List,
-    pub exec_pruning_steps: *mut List,
-    pub execparamids: *mut Bitmapset,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PartitionPruneStep {
-    pub type_: NodeTag,
-    pub step_id: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PartitionPruneStepOp {
-    pub step: PartitionPruneStep,
-    pub opstrategy: StrategyNumber,
-    pub exprs: *mut List,
-    pub cmpfns: *mut List,
-    pub nullkeys: *mut Bitmapset,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -6339,36 +3802,13 @@ pub struct ConditionVariable {
 pub struct QueryEnvironment {
     _unused: [u8; 0],
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct dirent {
-    pub d_ino: __ino_t,
-    pub d_off: __off_t,
-    pub d_reclen: ::core::ffi::c_ushort,
-    pub d_type: ::core::ffi::c_uchar,
-    pub d_name: [::core::ffi::c_char; 256usize],
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct __dirstream {
-    _unused: [u8; 0],
-}
-pub type DIR = __dirstream;
 pub type File = ::core::ffi::c_int;
 #[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct FileSet {
     pub creator_pid: pid_t,
     pub number: uint32,
     pub ntablespaces: ::core::ffi::c_int,
     pub tablespaces: [Oid; 8usize],
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SharedFileSet {
-    pub fs: FileSet,
-    pub mutex: slock_t,
-    pub refcnt: ::core::ffi::c_int,
 }
 pub type SortSupport = *mut SortSupportData;
 #[repr(C)]
@@ -6391,16 +3831,6 @@ pub struct SortSupportData {
     pub abbrev_full_comparator: ::core::option::Option<
         unsafe extern "C-unwind" fn(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int,
     >,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct DomainConstraintCache {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct TypeCacheEnumData {
-    _unused: [u8; 0],
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -6448,17 +3878,7 @@ pub struct TypeCacheEntry {
 }
 #[repr(C)]
 #[derive(Debug)]
-pub struct LogicalTapeSet {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Debug)]
 pub struct Tuplesortstate {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct Sharedsort {
     _unused: [u8; 0],
 }
 #[repr(C)]
@@ -6469,43 +3889,9 @@ pub struct SortCoordinateData {
     pub sharedsort: *mut Sharedsort,
 }
 pub type SortCoordinate = *mut SortCoordinateData;
-impl TuplesortMethod {
-    pub const SORT_TYPE_STILL_IN_PROGRESS: TuplesortMethod = TuplesortMethod(0);
-    pub const SORT_TYPE_TOP_N_HEAPSORT: TuplesortMethod = TuplesortMethod(1);
-    pub const SORT_TYPE_QUICKSORT: TuplesortMethod = TuplesortMethod(2);
-    pub const SORT_TYPE_EXTERNAL_SORT: TuplesortMethod = TuplesortMethod(4);
-    pub const SORT_TYPE_EXTERNAL_MERGE: TuplesortMethod = TuplesortMethod(8);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct TuplesortMethod(pub ::core::ffi::c_uint);
-impl TuplesortSpaceType {
-    pub const SORT_SPACE_TYPE_DISK: TuplesortSpaceType = TuplesortSpaceType(0);
-    pub const SORT_SPACE_TYPE_MEMORY: TuplesortSpaceType = TuplesortSpaceType(1);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct TuplesortSpaceType(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TuplesortInstrumentation {
-    pub sortMethod: TuplesortMethod,
-    pub spaceType: TuplesortSpaceType,
-    pub spaceUsed: int64,
-}
 #[repr(C)]
 #[derive(Debug)]
 pub struct Tuplestorestate {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct ExprEvalStep {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct CopyMultiInsertBuffer {
     _unused: [u8; 0],
 }
 pub type ExprStateEvalFunc = ::core::option::Option<
@@ -6563,14 +3949,6 @@ pub struct IndexInfo {
     pub ii_AmCache: *mut ::core::ffi::c_void,
     pub ii_Context: MemoryContext,
 }
-pub type ExprContextCallbackFunction = ::core::option::Option<unsafe extern "C-unwind" fn(arg: Datum)>;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ExprContext_CB {
-    pub next: *mut ExprContext_CB,
-    pub function: ExprContextCallbackFunction,
-    pub arg: Datum,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ExprContext {
@@ -6591,20 +3969,11 @@ pub struct ExprContext {
     pub ecxt_estate: *mut EState,
     pub ecxt_callbacks: *mut ExprContext_CB,
 }
-impl ExprDoneCond {
-    pub const ExprSingleResult: ExprDoneCond = ExprDoneCond(0);
-    pub const ExprMultipleResult: ExprDoneCond = ExprDoneCond(1);
-    pub const ExprEndResult: ExprDoneCond = ExprDoneCond(2);
-}
+impl ExprDoneCond {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ExprDoneCond(pub ::core::ffi::c_uint);
-impl SetFunctionReturnMode {
-    pub const SFRM_ValuePerCall: SetFunctionReturnMode = SetFunctionReturnMode(1);
-    pub const SFRM_Materialize: SetFunctionReturnMode = SetFunctionReturnMode(2);
-    pub const SFRM_Materialize_Random: SetFunctionReturnMode = SetFunctionReturnMode(4);
-    pub const SFRM_Materialize_Preferred: SetFunctionReturnMode = SetFunctionReturnMode(8);
-}
+impl SetFunctionReturnMode {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct SetFunctionReturnMode(pub ::core::ffi::c_uint);
@@ -6619,103 +3988,6 @@ pub struct ReturnSetInfo {
     pub isDone: ExprDoneCond,
     pub setResult: *mut Tuplestorestate,
     pub setDesc: TupleDesc,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ProjectionInfo {
-    pub type_: NodeTag,
-    pub pi_state: ExprState,
-    pub pi_exprContext: *mut ExprContext,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JunkFilter {
-    pub type_: NodeTag,
-    pub jf_targetList: *mut List,
-    pub jf_cleanTupType: TupleDesc,
-    pub jf_cleanMap: *mut AttrNumber,
-    pub jf_resultSlot: *mut TupleTableSlot,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct OnConflictSetState {
-    pub type_: NodeTag,
-    pub oc_Existing: *mut TupleTableSlot,
-    pub oc_ProjSlot: *mut TupleTableSlot,
-    pub oc_ProjInfo: *mut ProjectionInfo,
-    pub oc_WhereClause: *mut ExprState,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct MergeActionState {
-    pub type_: NodeTag,
-    pub mas_action: *mut MergeAction,
-    pub mas_proj: *mut ProjectionInfo,
-    pub mas_whenqual: *mut ExprState,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ResultRelInfo {
-    pub type_: NodeTag,
-    pub ri_RangeTableIndex: Index,
-    pub ri_RelationDesc: Relation,
-    pub ri_NumIndices: ::core::ffi::c_int,
-    pub ri_IndexRelationDescs: RelationPtr,
-    pub ri_IndexRelationInfo: *mut *mut IndexInfo,
-    pub ri_RowIdAttNo: AttrNumber,
-    pub ri_extraUpdatedCols: *mut Bitmapset,
-    pub ri_projectNew: *mut ProjectionInfo,
-    pub ri_newTupleSlot: *mut TupleTableSlot,
-    pub ri_oldTupleSlot: *mut TupleTableSlot,
-    pub ri_projectNewInfoValid: bool,
-    pub ri_needLockTagTuple: bool,
-    pub ri_TrigDesc: *mut TriggerDesc,
-    pub ri_TrigFunctions: *mut FmgrInfo,
-    pub ri_TrigWhenExprs: *mut *mut ExprState,
-    pub ri_TrigInstrument: *mut Instrumentation,
-    pub ri_ReturningSlot: *mut TupleTableSlot,
-    pub ri_TrigOldSlot: *mut TupleTableSlot,
-    pub ri_TrigNewSlot: *mut TupleTableSlot,
-    pub ri_FdwRoutine: *mut FdwRoutine,
-    pub ri_FdwState: *mut ::core::ffi::c_void,
-    pub ri_usesFdwDirectModify: bool,
-    pub ri_NumSlots: ::core::ffi::c_int,
-    pub ri_NumSlotsInitialized: ::core::ffi::c_int,
-    pub ri_BatchSize: ::core::ffi::c_int,
-    pub ri_Slots: *mut *mut TupleTableSlot,
-    pub ri_PlanSlots: *mut *mut TupleTableSlot,
-    pub ri_WithCheckOptions: *mut List,
-    pub ri_WithCheckOptionExprs: *mut List,
-    pub ri_ConstraintExprs: *mut *mut ExprState,
-    pub ri_GeneratedExprsI: *mut *mut ExprState,
-    pub ri_GeneratedExprsU: *mut *mut ExprState,
-    pub ri_NumGeneratedNeededI: ::core::ffi::c_int,
-    pub ri_NumGeneratedNeededU: ::core::ffi::c_int,
-    pub ri_returningList: *mut List,
-    pub ri_projectReturning: *mut ProjectionInfo,
-    pub ri_onConflictArbiterIndexes: *mut List,
-    pub ri_onConflict: *mut OnConflictSetState,
-    pub ri_MergeActions: [*mut List; 3usize],
-    pub ri_MergeJoinCondition: *mut ExprState,
-    pub ri_PartitionCheckExpr: *mut ExprState,
-    pub ri_ChildToRootMap: *mut TupleConversionMap,
-    pub ri_ChildToRootMapValid: bool,
-    pub ri_RootToChildMap: *mut TupleConversionMap,
-    pub ri_RootToChildMapValid: bool,
-    pub ri_RootResultRelInfo: *mut ResultRelInfo,
-    pub ri_PartitionTupleSlot: *mut TupleTableSlot,
-    pub ri_CopyMultiInsertBuffer: *mut CopyMultiInsertBuffer,
-    pub ri_ancestorResultRels: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AsyncRequest {
-    pub requestor: *mut PlanState,
-    pub requestee: *mut PlanState,
-    pub request_index: ::core::ffi::c_int,
-    pub callback_pending: bool,
-    pub request_complete: bool,
-    pub result: *mut TupleTableSlot,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -6761,108 +4033,6 @@ pub struct EState {
     pub es_insert_pending_result_relations: *mut List,
     pub es_insert_pending_modifytables: *mut List,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ExecRowMark {
-    pub relation: Relation,
-    pub relid: Oid,
-    pub rti: Index,
-    pub prti: Index,
-    pub rowmarkId: Index,
-    pub markType: RowMarkType,
-    pub strength: LockClauseStrength,
-    pub waitPolicy: LockWaitPolicy,
-    pub ermActive: bool,
-    pub curCtid: ItemPointerData,
-    pub ermExtra: *mut ::core::ffi::c_void,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ExecAuxRowMark {
-    pub rowmark: *mut ExecRowMark,
-    pub ctidAttNo: AttrNumber,
-    pub toidAttNo: AttrNumber,
-    pub wholeAttNo: AttrNumber,
-}
-pub type TupleHashTable = *mut TupleHashTableData;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TupleHashEntryData {
-    pub firstTuple: MinimalTuple,
-    pub additional: *mut ::core::ffi::c_void,
-    pub status: uint32,
-    pub hash: uint32,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct tuplehash_hash {
-    pub size: uint64,
-    pub members: uint32,
-    pub sizemask: uint32,
-    pub grow_threshold: uint32,
-    pub data: *mut TupleHashEntryData,
-    pub ctx: MemoryContext,
-    pub private_data: *mut ::core::ffi::c_void,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct tuplehash_iterator {
-    pub cur: uint32,
-    pub end: uint32,
-    pub done: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TupleHashTableData {
-    pub hashtab: *mut tuplehash_hash,
-    pub numCols: ::core::ffi::c_int,
-    pub keyColIdx: *mut AttrNumber,
-    pub tab_hash_funcs: *mut FmgrInfo,
-    pub tab_eq_func: *mut ExprState,
-    pub tab_collations: *mut Oid,
-    pub tablecxt: MemoryContext,
-    pub tempcxt: MemoryContext,
-    pub entrysize: Size,
-    pub tableslot: *mut TupleTableSlot,
-    pub inputslot: *mut TupleTableSlot,
-    pub in_hash_funcs: *mut FmgrInfo,
-    pub cur_eq_func: *mut ExprState,
-    pub hash_iv: uint32,
-    pub exprcontext: *mut ExprContext,
-}
-pub type TupleHashIterator = tuplehash_iterator;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SubPlanState {
-    pub type_: NodeTag,
-    pub subplan: *mut SubPlan,
-    pub planstate: *mut PlanState,
-    pub parent: *mut PlanState,
-    pub testexpr: *mut ExprState,
-    pub args: *mut List,
-    pub curTuple: HeapTuple,
-    pub curArray: Datum,
-    pub descRight: TupleDesc,
-    pub projLeft: *mut ProjectionInfo,
-    pub projRight: *mut ProjectionInfo,
-    pub hashtable: TupleHashTable,
-    pub hashnulls: TupleHashTable,
-    pub havehashrows: bool,
-    pub havenullrows: bool,
-    pub hashtablestale: bool,
-    pub hashtablecxt: MemoryContext,
-    pub hashtempcxt: MemoryContext,
-    pub innerecontext: *mut ExprContext,
-    pub numCols: ::core::ffi::c_int,
-    pub keyColIdx: *mut AttrNumber,
-    pub tab_eq_funcoids: *mut Oid,
-    pub tab_collations: *mut Oid,
-    pub tab_hash_funcs: *mut FmgrInfo,
-    pub tab_eq_funcs: *mut FmgrInfo,
-    pub lhs_hash_funcs: *mut FmgrInfo,
-    pub cur_eq_funcs: *mut FmgrInfo,
-    pub cur_eq_comp: *mut ExprState,
-}
 pub type ExecProcNodeMtd =
     ::core::option::Option<unsafe extern "C-unwind" fn(pstate: *mut PlanState) -> *mut TupleTableSlot>;
 #[repr(C)]
@@ -6903,125 +4073,11 @@ pub struct PlanState {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct EPQState {
-    pub parentestate: *mut EState,
-    pub epqParam: ::core::ffi::c_int,
-    pub resultRelations: *mut List,
-    pub tuple_table: *mut List,
-    pub relsubs_slot: *mut *mut TupleTableSlot,
-    pub plan: *mut Plan,
-    pub arowMarks: *mut List,
-    pub origslot: *mut TupleTableSlot,
-    pub recheckestate: *mut EState,
-    pub relsubs_rowmark: *mut *mut ExecAuxRowMark,
-    pub relsubs_done: *mut bool,
-    pub relsubs_blocked: *mut bool,
-    pub recheckplanstate: *mut PlanState,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ModifyTableState {
-    pub ps: PlanState,
-    pub operation: CmdType,
-    pub canSetTag: bool,
-    pub mt_done: bool,
-    pub mt_nrels: ::core::ffi::c_int,
-    pub resultRelInfo: *mut ResultRelInfo,
-    pub rootResultRelInfo: *mut ResultRelInfo,
-    pub mt_epqstate: EPQState,
-    pub fireBSTriggers: bool,
-    pub mt_resultOidAttno: ::core::ffi::c_int,
-    pub mt_lastResultOid: Oid,
-    pub mt_lastResultIndex: ::core::ffi::c_int,
-    pub mt_resultOidHash: *mut HTAB,
-    pub mt_root_tuple_slot: *mut TupleTableSlot,
-    pub mt_partition_tuple_routing: *mut PartitionTupleRouting,
-    pub mt_transition_capture: *mut TransitionCaptureState,
-    pub mt_oc_transition_capture: *mut TransitionCaptureState,
-    pub mt_merge_subcommands: ::core::ffi::c_int,
-    pub mt_merge_action: *mut MergeActionState,
-    pub mt_merge_pending_not_matched: *mut TupleTableSlot,
-    pub mt_merge_inserted: f64,
-    pub mt_merge_updated: f64,
-    pub mt_merge_deleted: f64,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct ParallelAppendState {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct PartitionPruneState {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AppendState {
-    pub ps: PlanState,
-    pub appendplans: *mut *mut PlanState,
-    pub as_nplans: ::core::ffi::c_int,
-    pub as_whichplan: ::core::ffi::c_int,
-    pub as_begun: bool,
-    pub as_asyncplans: *mut Bitmapset,
-    pub as_nasyncplans: ::core::ffi::c_int,
-    pub as_asyncrequests: *mut *mut AsyncRequest,
-    pub as_asyncresults: *mut *mut TupleTableSlot,
-    pub as_nasyncresults: ::core::ffi::c_int,
-    pub as_syncdone: bool,
-    pub as_nasyncremain: ::core::ffi::c_int,
-    pub as_needrequest: *mut Bitmapset,
-    pub as_eventset: *mut WaitEventSet,
-    pub as_first_partial_plan: ::core::ffi::c_int,
-    pub as_pstate: *mut ParallelAppendState,
-    pub pstate_len: Size,
-    pub as_prune_state: *mut PartitionPruneState,
-    pub as_valid_subplans_identified: bool,
-    pub as_valid_subplans: *mut Bitmapset,
-    pub as_valid_asyncplans: *mut Bitmapset,
-    pub choose_next_subplan: ::core::option::Option<unsafe extern "C-unwind" fn(arg1: *mut AppendState) -> bool>,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct MergeAppendState {
-    pub ps: PlanState,
-    pub mergeplans: *mut *mut PlanState,
-    pub ms_nplans: ::core::ffi::c_int,
-    pub ms_nkeys: ::core::ffi::c_int,
-    pub ms_sortkeys: SortSupport,
-    pub ms_slots: *mut *mut TupleTableSlot,
-    pub ms_heap: *mut binaryheap,
-    pub ms_initialized: bool,
-    pub ms_prune_state: *mut PartitionPruneState,
-    pub ms_valid_subplans: *mut Bitmapset,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct BitmapAndState {
-    pub ps: PlanState,
-    pub bitmapplans: *mut *mut PlanState,
-    pub nplans: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct BitmapOrState {
-    pub ps: PlanState,
-    pub bitmapplans: *mut *mut PlanState,
-    pub nplans: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct ScanState {
     pub ps: PlanState,
     pub ss_currentRelation: Relation,
     pub ss_currentScanDesc: *mut TableScanDescData,
     pub ss_ScanTupleSlot: *mut TupleTableSlot,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SeqScanState {
-    pub ss: ScanState,
-    pub pscan_len: Size,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -7048,131 +4104,9 @@ pub struct IndexRuntimeKeyInfo {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct IndexArrayKeyInfo {
-    pub scan_key: *mut ScanKeyData,
-    pub array_expr: *mut ExprState,
-    pub next_elem: ::core::ffi::c_int,
-    pub num_elems: ::core::ffi::c_int,
-    pub elem_values: *mut Datum,
-    pub elem_nulls: *mut bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct IndexScanState {
-    pub ss: ScanState,
-    pub indexqualorig: *mut ExprState,
-    pub indexorderbyorig: *mut List,
-    pub iss_ScanKeys: *mut ScanKeyData,
-    pub iss_NumScanKeys: ::core::ffi::c_int,
-    pub iss_OrderByKeys: *mut ScanKeyData,
-    pub iss_NumOrderByKeys: ::core::ffi::c_int,
-    pub iss_RuntimeKeys: *mut IndexRuntimeKeyInfo,
-    pub iss_NumRuntimeKeys: ::core::ffi::c_int,
-    pub iss_RuntimeKeysReady: bool,
-    pub iss_RuntimeContext: *mut ExprContext,
-    pub iss_RelationDesc: Relation,
-    pub iss_ScanDesc: *mut IndexScanDescData,
-    pub iss_ReorderQueue: *mut pairingheap,
-    pub iss_ReachedEnd: bool,
-    pub iss_OrderByValues: *mut Datum,
-    pub iss_OrderByNulls: *mut bool,
-    pub iss_SortSupport: SortSupport,
-    pub iss_OrderByTypByVals: *mut bool,
-    pub iss_OrderByTypLens: *mut int16,
-    pub iss_PscanLen: Size,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct IndexOnlyScanState {
-    pub ss: ScanState,
-    pub recheckqual: *mut ExprState,
-    pub ioss_ScanKeys: *mut ScanKeyData,
-    pub ioss_NumScanKeys: ::core::ffi::c_int,
-    pub ioss_OrderByKeys: *mut ScanKeyData,
-    pub ioss_NumOrderByKeys: ::core::ffi::c_int,
-    pub ioss_RuntimeKeys: *mut IndexRuntimeKeyInfo,
-    pub ioss_NumRuntimeKeys: ::core::ffi::c_int,
-    pub ioss_RuntimeKeysReady: bool,
-    pub ioss_RuntimeContext: *mut ExprContext,
-    pub ioss_RelationDesc: Relation,
-    pub ioss_ScanDesc: *mut IndexScanDescData,
-    pub ioss_TableSlot: *mut TupleTableSlot,
-    pub ioss_VMBuffer: Buffer,
-    pub ioss_PscanLen: Size,
-    pub ioss_NameCStringAttNums: *mut AttrNumber,
-    pub ioss_NameCStringCount: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct BitmapIndexScanState {
-    pub ss: ScanState,
-    pub biss_result: *mut TIDBitmap,
-    pub biss_ScanKeys: *mut ScanKeyData,
-    pub biss_NumScanKeys: ::core::ffi::c_int,
-    pub biss_RuntimeKeys: *mut IndexRuntimeKeyInfo,
-    pub biss_NumRuntimeKeys: ::core::ffi::c_int,
-    pub biss_ArrayKeys: *mut IndexArrayKeyInfo,
-    pub biss_NumArrayKeys: ::core::ffi::c_int,
-    pub biss_RuntimeKeysReady: bool,
-    pub biss_RuntimeContext: *mut ExprContext,
-    pub biss_RelationDesc: Relation,
-    pub biss_ScanDesc: *mut IndexScanDescData,
-}
-impl SharedBitmapState {
-    pub const BM_INITIAL: SharedBitmapState = SharedBitmapState(0);
-    pub const BM_INPROGRESS: SharedBitmapState = SharedBitmapState(1);
-    pub const BM_FINISHED: SharedBitmapState = SharedBitmapState(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct SharedBitmapState(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ParallelBitmapHeapState {
-    pub tbmiterator: dsa_pointer,
-    pub prefetch_iterator: dsa_pointer,
-    pub mutex: slock_t,
-    pub prefetch_pages: ::core::ffi::c_int,
-    pub prefetch_target: ::core::ffi::c_int,
-    pub state: SharedBitmapState,
-    pub cv: ConditionVariable,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct BitmapHeapScanState {
-    pub ss: ScanState,
-    pub bitmapqualorig: *mut ExprState,
-    pub tbm: *mut TIDBitmap,
-    pub tbmiterator: *mut TBMIterator,
-    pub tbmres: *mut TBMIterateResult,
-    pub pvmbuffer: Buffer,
-    pub exact_pages: ::core::ffi::c_long,
-    pub lossy_pages: ::core::ffi::c_long,
-    pub prefetch_iterator: *mut TBMIterator,
-    pub prefetch_pages: ::core::ffi::c_int,
-    pub prefetch_target: ::core::ffi::c_int,
-    pub prefetch_maximum: ::core::ffi::c_int,
-    pub initialized: bool,
-    pub shared_tbmiterator: *mut TBMSharedIterator,
-    pub shared_prefetch_iterator: *mut TBMSharedIterator,
-    pub pstate: *mut ParallelBitmapHeapState,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct SubqueryScanState {
     pub ss: ScanState,
     pub subplan: *mut PlanState,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CteScanState {
-    pub ss: ScanState,
-    pub eflags: ::core::ffi::c_int,
-    pub readptr: ::core::ffi::c_int,
-    pub cteplanstate: *mut PlanState,
-    pub leader: *mut CteScanState,
-    pub cte_table: *mut Tuplestorestate,
-    pub eof_cte: bool,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -7184,158 +4118,17 @@ pub struct CustomScanState {
     pub methods: *const CustomExecMethods,
     pub slotOps: *const TupleTableSlotOps,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JoinState {
-    pub ps: PlanState,
-    pub jointype: JoinType,
-    pub single_match: bool,
-    pub joinqual: *mut ExprState,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct NestLoopState {
-    pub js: JoinState,
-    pub nl_NeedNewOuter: bool,
-    pub nl_MatchedOuter: bool,
-    pub nl_NullInnerTupleSlot: *mut TupleTableSlot,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AggregateInstrumentation {
-    pub hash_mem_peak: Size,
-    pub hash_disk_used: uint64,
-    pub hash_batches_used: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct SharedAggInfo {
-    pub num_workers: ::core::ffi::c_int,
-    pub sinstrument: __IncompleteArrayField<AggregateInstrumentation>,
-}
-pub type AggStatePerAgg = *mut AggStatePerAggData;
-pub type AggStatePerTrans = *mut AggStatePerTransData;
-pub type AggStatePerGroup = *mut AggStatePerGroupData;
-pub type AggStatePerPhase = *mut AggStatePerPhaseData;
-pub type AggStatePerHash = *mut AggStatePerHashData;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AggState {
-    pub ss: ScanState,
-    pub aggs: *mut List,
-    pub numaggs: ::core::ffi::c_int,
-    pub numtrans: ::core::ffi::c_int,
-    pub aggstrategy: AggStrategy,
-    pub aggsplit: AggSplit,
-    pub phase: AggStatePerPhase,
-    pub numphases: ::core::ffi::c_int,
-    pub current_phase: ::core::ffi::c_int,
-    pub peragg: AggStatePerAgg,
-    pub pertrans: AggStatePerTrans,
-    pub hashcontext: *mut ExprContext,
-    pub aggcontexts: *mut *mut ExprContext,
-    pub tmpcontext: *mut ExprContext,
-    pub curaggcontext: *mut ExprContext,
-    pub curperagg: AggStatePerAgg,
-    pub curpertrans: AggStatePerTrans,
-    pub input_done: bool,
-    pub agg_done: bool,
-    pub projected_set: ::core::ffi::c_int,
-    pub current_set: ::core::ffi::c_int,
-    pub grouped_cols: *mut Bitmapset,
-    pub all_grouped_cols: *mut List,
-    pub colnos_needed: *mut Bitmapset,
-    pub max_colno_needed: ::core::ffi::c_int,
-    pub all_cols_needed: bool,
-    pub maxsets: ::core::ffi::c_int,
-    pub phases: AggStatePerPhase,
-    pub sort_in: *mut Tuplesortstate,
-    pub sort_out: *mut Tuplesortstate,
-    pub sort_slot: *mut TupleTableSlot,
-    pub pergroups: *mut AggStatePerGroup,
-    pub grp_firstTuple: HeapTuple,
-    pub table_filled: bool,
-    pub num_hashes: ::core::ffi::c_int,
-    pub hash_metacxt: MemoryContext,
-    pub hash_tapeset: *mut LogicalTapeSet,
-    pub hash_spills: *mut HashAggSpill,
-    pub hash_spill_rslot: *mut TupleTableSlot,
-    pub hash_spill_wslot: *mut TupleTableSlot,
-    pub hash_batches: *mut List,
-    pub hash_ever_spilled: bool,
-    pub hash_spill_mode: bool,
-    pub hash_mem_limit: Size,
-    pub hash_ngroups_limit: uint64,
-    pub hash_planned_partitions: ::core::ffi::c_int,
-    pub hashentrysize: f64,
-    pub hash_mem_peak: Size,
-    pub hash_ngroups_current: uint64,
-    pub hash_disk_used: uint64,
-    pub hash_batches_used: ::core::ffi::c_int,
-    pub perhash: AggStatePerHash,
-    pub hash_pergroup: *mut AggStatePerGroup,
-    pub all_pergroups: *mut AggStatePerGroup,
-    pub shared_info: *mut SharedAggInfo,
-}
-impl LimitStateCond {
-    pub const LIMIT_INITIAL: LimitStateCond = LimitStateCond(0);
-    pub const LIMIT_RESCAN: LimitStateCond = LimitStateCond(1);
-    pub const LIMIT_EMPTY: LimitStateCond = LimitStateCond(2);
-    pub const LIMIT_INWINDOW: LimitStateCond = LimitStateCond(3);
-    pub const LIMIT_WINDOWEND_TIES: LimitStateCond = LimitStateCond(4);
-    pub const LIMIT_SUBPLANEOF: LimitStateCond = LimitStateCond(5);
-    pub const LIMIT_WINDOWEND: LimitStateCond = LimitStateCond(6);
-    pub const LIMIT_WINDOWSTART: LimitStateCond = LimitStateCond(7);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct LimitStateCond(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct LimitState {
-    pub ps: PlanState,
-    pub limitOffset: *mut ExprState,
-    pub limitCount: *mut ExprState,
-    pub limitOption: LimitOption,
-    pub offset: int64,
-    pub count: int64,
-    pub noCount: bool,
-    pub lstate: LimitStateCond,
-    pub position: int64,
-    pub subSlot: *mut TupleTableSlot,
-    pub eqfunction: *mut ExprState,
-    pub last_slot: *mut TupleTableSlot,
-}
 pub type Relids = *mut Bitmapset;
-impl CostSelector {
-    pub const STARTUP_COST: CostSelector = CostSelector(0);
-    pub const TOTAL_COST: CostSelector = CostSelector(1);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct CostSelector(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct QualCost {
     pub startup: Cost,
     pub per_tuple: Cost,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AggClauseCosts {
-    pub transCost: QualCost,
-    pub finalCost: QualCost,
-    pub transitionSpace: Size,
-}
 impl UpperRelationKind {
-    pub const UPPERREL_SETOP: UpperRelationKind = UpperRelationKind(0);
-    pub const UPPERREL_PARTIAL_GROUP_AGG: UpperRelationKind = UpperRelationKind(1);
     pub const UPPERREL_GROUP_AGG: UpperRelationKind = UpperRelationKind(2);
-    pub const UPPERREL_WINDOW: UpperRelationKind = UpperRelationKind(3);
-    pub const UPPERREL_PARTIAL_DISTINCT: UpperRelationKind = UpperRelationKind(4);
     pub const UPPERREL_DISTINCT: UpperRelationKind = UpperRelationKind(5);
     pub const UPPERREL_ORDERED: UpperRelationKind = UpperRelationKind(6);
-    pub const UPPERREL_FINAL: UpperRelationKind = UpperRelationKind(7);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -7469,9 +4262,7 @@ impl RelOptKind {
     pub const RELOPT_BASEREL: RelOptKind = RelOptKind(0);
     pub const RELOPT_JOINREL: RelOptKind = RelOptKind(1);
     pub const RELOPT_OTHER_MEMBER_REL: RelOptKind = RelOptKind(2);
-    pub const RELOPT_OTHER_JOINREL: RelOptKind = RelOptKind(3);
     pub const RELOPT_UPPER_REL: RelOptKind = RelOptKind(4);
-    pub const RELOPT_OTHER_UPPER_REL: RelOptKind = RelOptKind(5);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -7582,29 +4373,7 @@ pub struct IndexOptInfo {
     pub amhasgetbitmap: bool,
     pub amcanparallel: bool,
     pub amcanmarkpos: bool,
-    pub amcostestimate: ::core::option::Option<
-        unsafe extern "C-unwind" fn(
-            arg1: *mut PlannerInfo,
-            arg2: *mut IndexPath,
-            arg3: f64,
-            arg4: *mut Cost,
-            arg5: *mut Cost,
-            arg6: *mut Selectivity,
-            arg7: *mut f64,
-            arg8: *mut f64,
-        ),
-    >,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct StatisticExtInfo {
-    pub type_: NodeTag,
-    pub statOid: Oid,
-    pub inherit: bool,
-    pub rel: *mut RelOptInfo,
-    pub kind: ::core::ffi::c_char,
-    pub keys: *mut Bitmapset,
-    pub exprs: *mut List,
+    pub amcostestimate: ::core::option::Option<unsafe extern "C-unwind" fn()>,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -7632,18 +4401,6 @@ pub struct EquivalenceClass {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct EquivalenceMember {
-    pub type_: NodeTag,
-    pub em_expr: *mut Expr,
-    pub em_relids: Relids,
-    pub em_is_const: bool,
-    pub em_is_child: bool,
-    pub em_datatype: Oid,
-    pub em_jdomain: *mut JoinDomain,
-    pub em_parent: *mut EquivalenceMember,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct PathKey {
     pub type_: NodeTag,
     pub pk_eclass: *mut EquivalenceClass,
@@ -7651,11 +4408,7 @@ pub struct PathKey {
     pub pk_strategy: ::core::ffi::c_int,
     pub pk_nulls_first: bool,
 }
-impl VolatileFunctionStatus {
-    pub const VOLATILITY_UNKNOWN: VolatileFunctionStatus = VolatileFunctionStatus(0);
-    pub const VOLATILITY_VOLATILE: VolatileFunctionStatus = VolatileFunctionStatus(1);
-    pub const VOLATILITY_NOVOLATILE: VolatileFunctionStatus = VolatileFunctionStatus(2);
-}
+impl VolatileFunctionStatus {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct VolatileFunctionStatus(pub ::core::ffi::c_uint);
@@ -7708,59 +4461,15 @@ pub struct IndexPath {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct IndexClause {
-    pub type_: NodeTag,
-    pub rinfo: *mut RestrictInfo,
-    pub indexquals: *mut List,
-    pub lossy: bool,
-    pub indexcol: AttrNumber,
-    pub indexcols: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct BitmapHeapPath {
     pub path: Path,
     pub bitmapqual: *mut Path,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct BitmapAndPath {
-    pub path: Path,
-    pub bitmapquals: *mut List,
-    pub bitmapselectivity: Selectivity,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct BitmapOrPath {
-    pub path: Path,
-    pub bitmapquals: *mut List,
-    pub bitmapselectivity: Selectivity,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TidPath {
-    pub path: Path,
-    pub tidquals: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TidRangePath {
-    pub path: Path,
-    pub tidrangequals: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct SubqueryScanPath {
     pub path: Path,
     pub subpath: *mut Path,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ForeignPath {
-    pub path: Path,
-    pub fdw_outerpath: *mut Path,
-    pub fdw_restrictinfo: *mut List,
-    pub fdw_private: *mut List,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -7771,62 +4480,6 @@ pub struct CustomPath {
     pub custom_restrictinfo: *mut List,
     pub custom_private: *mut List,
     pub methods: *const CustomPathMethods,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AppendPath {
-    pub path: Path,
-    pub subpaths: *mut List,
-    pub first_partial_path: ::core::ffi::c_int,
-    pub limit_tuples: Cardinality,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct MergeAppendPath {
-    pub path: Path,
-    pub subpaths: *mut List,
-    pub limit_tuples: Cardinality,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct GroupResultPath {
-    pub path: Path,
-    pub quals: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct MaterialPath {
-    pub path: Path,
-    pub subpath: *mut Path,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct MemoizePath {
-    pub path: Path,
-    pub subpath: *mut Path,
-    pub hash_operators: *mut List,
-    pub param_exprs: *mut List,
-    pub singlerow: bool,
-    pub binary_mode: bool,
-    pub calls: Cardinality,
-    pub est_entries: uint32,
-}
-impl UniquePathMethod {
-    pub const UNIQUE_PATH_NOOP: UniquePathMethod = UniquePathMethod(0);
-    pub const UNIQUE_PATH_HASH: UniquePathMethod = UniquePathMethod(1);
-    pub const UNIQUE_PATH_SORT: UniquePathMethod = UniquePathMethod(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct UniquePathMethod(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct UniquePath {
-    pub path: Path,
-    pub subpath: *mut Path,
-    pub umethod: UniquePathMethod,
-    pub in_operators: *mut List,
-    pub uniq_exprs: *mut List,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -7878,55 +4531,9 @@ pub struct HashPath {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct ProjectionPath {
-    pub path: Path,
-    pub subpath: *mut Path,
-    pub dummypp: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ProjectSetPath {
-    pub path: Path,
-    pub subpath: *mut Path,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct SortPath {
     pub path: Path,
     pub subpath: *mut Path,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct IncrementalSortPath {
-    pub spath: SortPath,
-    pub nPresortedCols: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct GroupPath {
-    pub path: Path,
-    pub subpath: *mut Path,
-    pub groupClause: *mut List,
-    pub qual: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct UpperUniquePath {
-    pub path: Path,
-    pub subpath: *mut Path,
-    pub numkeys: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AggPath {
-    pub path: Path,
-    pub subpath: *mut Path,
-    pub aggstrategy: AggStrategy,
-    pub aggsplit: AggSplit,
-    pub numGroups: Cardinality,
-    pub transitionSpace: uint64,
-    pub groupClause: *mut List,
-    pub qual: *mut List,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -7937,73 +4544,6 @@ pub struct GroupingSetsPath {
     pub rollups: *mut List,
     pub qual: *mut List,
     pub transitionSpace: uint64,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct MinMaxAggPath {
-    pub path: Path,
-    pub mmaggregates: *mut List,
-    pub quals: *mut List,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct WindowAggPath {
-    pub path: Path,
-    pub subpath: *mut Path,
-    pub winclause: *mut WindowClause,
-    pub qual: *mut List,
-    pub runCondition: *mut List,
-    pub topwindow: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SetOpPath {
-    pub path: Path,
-    pub subpath: *mut Path,
-    pub cmd: SetOpCmd,
-    pub strategy: SetOpStrategy,
-    pub distinctList: *mut List,
-    pub flagColIdx: AttrNumber,
-    pub firstFlag: ::core::ffi::c_int,
-    pub numGroups: Cardinality,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct RecursiveUnionPath {
-    pub path: Path,
-    pub leftpath: *mut Path,
-    pub rightpath: *mut Path,
-    pub distinctList: *mut List,
-    pub wtParam: ::core::ffi::c_int,
-    pub numGroups: Cardinality,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct LockRowsPath {
-    pub path: Path,
-    pub subpath: *mut Path,
-    pub rowMarks: *mut List,
-    pub epqParam: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ModifyTablePath {
-    pub path: Path,
-    pub subpath: *mut Path,
-    pub operation: CmdType,
-    pub canSetTag: bool,
-    pub nominalRelation: Index,
-    pub rootRelation: Index,
-    pub partColsUpdated: bool,
-    pub resultRelations: *mut List,
-    pub updateColnosLists: *mut List,
-    pub withCheckOptionLists: *mut List,
-    pub returningLists: *mut List,
-    pub rowMarks: *mut List,
-    pub onconflict: *mut OnConflictExpr,
-    pub epqParam: ::core::ffi::c_int,
-    pub mergeActionLists: *mut List,
-    pub mergeJoinConditions: *mut List,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -8111,13 +4651,6 @@ pub struct PlaceHolderInfo {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct PlannerParamItem {
-    pub type_: NodeTag,
-    pub item: *mut Node,
-    pub paramId: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct SemiAntiJoinFactors {
     pub outer_match_frac: Selectivity,
     pub match_count: Selectivity,
@@ -8132,300 +4665,6 @@ pub struct JoinPathExtraData {
     pub semifactors: SemiAntiJoinFactors,
     pub param_source_rels: Relids,
 }
-impl PartitionwiseAggregateType {
-    pub const PARTITIONWISE_AGGREGATE_NONE: PartitionwiseAggregateType = PartitionwiseAggregateType(0);
-    pub const PARTITIONWISE_AGGREGATE_FULL: PartitionwiseAggregateType = PartitionwiseAggregateType(1);
-    pub const PARTITIONWISE_AGGREGATE_PARTIAL: PartitionwiseAggregateType = PartitionwiseAggregateType(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct PartitionwiseAggregateType(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct GroupPathExtraData {
-    pub flags: ::core::ffi::c_int,
-    pub partial_costs_set: bool,
-    pub agg_partial_costs: AggClauseCosts,
-    pub agg_final_costs: AggClauseCosts,
-    pub target_parallel_safe: bool,
-    pub havingQual: *mut Node,
-    pub targetList: *mut List,
-    pub patype: PartitionwiseAggregateType,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JoinCostWorkspace {
-    pub startup_cost: Cost,
-    pub total_cost: Cost,
-    pub run_cost: Cost,
-    pub inner_run_cost: Cost,
-    pub inner_rescan_run_cost: Cost,
-    pub outer_rows: Cardinality,
-    pub inner_rows: Cardinality,
-    pub outer_skip_rows: Cardinality,
-    pub inner_skip_rows: Cardinality,
-    pub numbuckets: ::core::ffi::c_int,
-    pub numbatches: ::core::ffi::c_int,
-    pub inner_rows_total: Cardinality,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AggInfo {
-    pub type_: NodeTag,
-    pub aggrefs: *mut List,
-    pub transno: ::core::ffi::c_int,
-    pub shareable: bool,
-    pub finalfn_oid: Oid,
-}
-pub type SampleScanGetSampleSize_function = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        root: *mut PlannerInfo,
-        baserel: *mut RelOptInfo,
-        paramexprs: *mut List,
-        pages: *mut BlockNumber,
-        tuples: *mut f64,
-    ),
->;
-pub type InitSampleScan_function =
-    ::core::option::Option<unsafe extern "C-unwind" fn(node: *mut SampleScanState, eflags: ::core::ffi::c_int)>;
-pub type BeginSampleScan_function = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        node: *mut SampleScanState,
-        params: *mut Datum,
-        nparams: ::core::ffi::c_int,
-        seed: uint32,
-    ),
->;
-pub type NextSampleBlock_function = ::core::option::Option<
-    unsafe extern "C-unwind" fn(node: *mut SampleScanState, nblocks: BlockNumber) -> BlockNumber,
->;
-pub type NextSampleTuple_function = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        node: *mut SampleScanState,
-        blockno: BlockNumber,
-        maxoffset: OffsetNumber,
-    ) -> OffsetNumber,
->;
-pub type EndSampleScan_function = ::core::option::Option<unsafe extern "C-unwind" fn(node: *mut SampleScanState)>;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TsmRoutine {
-    pub type_: NodeTag,
-    pub parameterTypes: *mut List,
-    pub repeatable_across_queries: bool,
-    pub repeatable_across_scans: bool,
-    pub SampleScanGetSampleSize: SampleScanGetSampleSize_function,
-    pub InitSampleScan: InitSampleScan_function,
-    pub BeginSampleScan: BeginSampleScan_function,
-    pub NextSampleBlock: NextSampleBlock_function,
-    pub NextSampleTuple: NextSampleTuple_function,
-    pub EndSampleScan: EndSampleScan_function,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct XLogPageHeaderData {
-    pub xlp_magic: uint16,
-    pub xlp_info: uint16,
-    pub xlp_tli: TimeLineID,
-    pub xlp_pageaddr: XLogRecPtr,
-    pub xlp_rem_len: uint32,
-}
-pub type XLogPageHeader = *mut XLogPageHeaderData;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct XLogLongPageHeaderData {
-    pub std: XLogPageHeaderData,
-    pub xlp_sysid: uint64,
-    pub xlp_seg_size: uint32,
-    pub xlp_xlog_blcksz: uint32,
-}
-pub type XLogLongPageHeader = *mut XLogLongPageHeaderData;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct XLogRecData {
-    pub next: *mut XLogRecData,
-    pub data: *mut ::core::ffi::c_char,
-    pub len: uint32,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct RmgrData {
-    pub rm_name: *const ::core::ffi::c_char,
-    pub rm_redo: ::core::option::Option<unsafe extern "C-unwind" fn(record: *mut XLogReaderState)>,
-    pub rm_desc: ::core::option::Option<unsafe extern "C-unwind" fn(buf: StringInfo, record: *mut XLogReaderState)>,
-    pub rm_identify: ::core::option::Option<unsafe extern "C-unwind" fn(info: uint8) -> *const ::core::ffi::c_char>,
-    pub rm_startup: ::core::option::Option<unsafe extern "C-unwind" fn()>,
-    pub rm_cleanup: ::core::option::Option<unsafe extern "C-unwind" fn()>,
-    pub rm_mask:
-        ::core::option::Option<unsafe extern "C-unwind" fn(pagedata: *mut ::core::ffi::c_char, blkno: BlockNumber)>,
-    pub rm_decode: ::core::option::Option<
-        unsafe extern "C-unwind" fn(ctx: *mut LogicalDecodingContext, buf: *mut XLogRecordBuffer),
-    >,
-}
-impl XLogRedoAction {
-    pub const BLK_NEEDS_REDO: XLogRedoAction = XLogRedoAction(0);
-    pub const BLK_DONE: XLogRedoAction = XLogRedoAction(1);
-    pub const BLK_RESTORED: XLogRedoAction = XLogRedoAction(2);
-    pub const BLK_NOTFOUND: XLogRedoAction = XLogRedoAction(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct XLogRedoAction(pub ::core::ffi::c_uint);
-impl DependencyType {
-    pub const DEPENDENCY_NORMAL: DependencyType = DependencyType(110);
-    pub const DEPENDENCY_AUTO: DependencyType = DependencyType(97);
-    pub const DEPENDENCY_INTERNAL: DependencyType = DependencyType(105);
-    pub const DEPENDENCY_PARTITION_PRI: DependencyType = DependencyType(80);
-    pub const DEPENDENCY_PARTITION_SEC: DependencyType = DependencyType(83);
-    pub const DEPENDENCY_EXTENSION: DependencyType = DependencyType(101);
-    pub const DEPENDENCY_AUTO_EXTENSION: DependencyType = DependencyType(120);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct DependencyType(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug)]
-pub struct ObjectAddresses {
-    _unused: [u8; 0],
-}
-impl ParseExprKind {
-    pub const EXPR_KIND_NONE: ParseExprKind = ParseExprKind(0);
-    pub const EXPR_KIND_OTHER: ParseExprKind = ParseExprKind(1);
-    pub const EXPR_KIND_JOIN_ON: ParseExprKind = ParseExprKind(2);
-    pub const EXPR_KIND_JOIN_USING: ParseExprKind = ParseExprKind(3);
-    pub const EXPR_KIND_FROM_SUBSELECT: ParseExprKind = ParseExprKind(4);
-    pub const EXPR_KIND_FROM_FUNCTION: ParseExprKind = ParseExprKind(5);
-    pub const EXPR_KIND_WHERE: ParseExprKind = ParseExprKind(6);
-    pub const EXPR_KIND_HAVING: ParseExprKind = ParseExprKind(7);
-    pub const EXPR_KIND_FILTER: ParseExprKind = ParseExprKind(8);
-    pub const EXPR_KIND_WINDOW_PARTITION: ParseExprKind = ParseExprKind(9);
-    pub const EXPR_KIND_WINDOW_ORDER: ParseExprKind = ParseExprKind(10);
-    pub const EXPR_KIND_WINDOW_FRAME_RANGE: ParseExprKind = ParseExprKind(11);
-    pub const EXPR_KIND_WINDOW_FRAME_ROWS: ParseExprKind = ParseExprKind(12);
-    pub const EXPR_KIND_WINDOW_FRAME_GROUPS: ParseExprKind = ParseExprKind(13);
-    pub const EXPR_KIND_SELECT_TARGET: ParseExprKind = ParseExprKind(14);
-    pub const EXPR_KIND_INSERT_TARGET: ParseExprKind = ParseExprKind(15);
-    pub const EXPR_KIND_UPDATE_SOURCE: ParseExprKind = ParseExprKind(16);
-    pub const EXPR_KIND_UPDATE_TARGET: ParseExprKind = ParseExprKind(17);
-    pub const EXPR_KIND_MERGE_WHEN: ParseExprKind = ParseExprKind(18);
-    pub const EXPR_KIND_GROUP_BY: ParseExprKind = ParseExprKind(19);
-    pub const EXPR_KIND_ORDER_BY: ParseExprKind = ParseExprKind(20);
-    pub const EXPR_KIND_DISTINCT_ON: ParseExprKind = ParseExprKind(21);
-    pub const EXPR_KIND_LIMIT: ParseExprKind = ParseExprKind(22);
-    pub const EXPR_KIND_OFFSET: ParseExprKind = ParseExprKind(23);
-    pub const EXPR_KIND_RETURNING: ParseExprKind = ParseExprKind(24);
-    pub const EXPR_KIND_MERGE_RETURNING: ParseExprKind = ParseExprKind(25);
-    pub const EXPR_KIND_VALUES: ParseExprKind = ParseExprKind(26);
-    pub const EXPR_KIND_VALUES_SINGLE: ParseExprKind = ParseExprKind(27);
-    pub const EXPR_KIND_CHECK_CONSTRAINT: ParseExprKind = ParseExprKind(28);
-    pub const EXPR_KIND_DOMAIN_CHECK: ParseExprKind = ParseExprKind(29);
-    pub const EXPR_KIND_COLUMN_DEFAULT: ParseExprKind = ParseExprKind(30);
-    pub const EXPR_KIND_FUNCTION_DEFAULT: ParseExprKind = ParseExprKind(31);
-    pub const EXPR_KIND_INDEX_EXPRESSION: ParseExprKind = ParseExprKind(32);
-    pub const EXPR_KIND_INDEX_PREDICATE: ParseExprKind = ParseExprKind(33);
-    pub const EXPR_KIND_STATS_EXPRESSION: ParseExprKind = ParseExprKind(34);
-    pub const EXPR_KIND_ALTER_COL_TRANSFORM: ParseExprKind = ParseExprKind(35);
-    pub const EXPR_KIND_EXECUTE_PARAMETER: ParseExprKind = ParseExprKind(36);
-    pub const EXPR_KIND_TRIGGER_WHEN: ParseExprKind = ParseExprKind(37);
-    pub const EXPR_KIND_POLICY: ParseExprKind = ParseExprKind(38);
-    pub const EXPR_KIND_PARTITION_BOUND: ParseExprKind = ParseExprKind(39);
-    pub const EXPR_KIND_PARTITION_EXPRESSION: ParseExprKind = ParseExprKind(40);
-    pub const EXPR_KIND_CALL_ARGUMENT: ParseExprKind = ParseExprKind(41);
-    pub const EXPR_KIND_COPY_WHERE: ParseExprKind = ParseExprKind(42);
-    pub const EXPR_KIND_GENERATED_COLUMN: ParseExprKind = ParseExprKind(43);
-    pub const EXPR_KIND_CYCLE_MARK: ParseExprKind = ParseExprKind(44);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct ParseExprKind(pub ::core::ffi::c_uint);
-pub type PreParseColumnRefHook =
-    ::core::option::Option<unsafe extern "C-unwind" fn(pstate: *mut ParseState, cref: *mut ColumnRef) -> *mut Node>;
-pub type PostParseColumnRefHook = ::core::option::Option<
-    unsafe extern "C-unwind" fn(pstate: *mut ParseState, cref: *mut ColumnRef, var: *mut Node) -> *mut Node,
->;
-pub type ParseParamRefHook =
-    ::core::option::Option<unsafe extern "C-unwind" fn(pstate: *mut ParseState, pref: *mut ParamRef) -> *mut Node>;
-pub type CoerceParamHook = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        pstate: *mut ParseState,
-        param: *mut Param,
-        targetTypeId: Oid,
-        targetTypeMod: int32,
-        location: ::core::ffi::c_int,
-    ) -> *mut Node,
->;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ParseState {
-    pub parentParseState: *mut ParseState,
-    pub p_sourcetext: *const ::core::ffi::c_char,
-    pub p_rtable: *mut List,
-    pub p_rteperminfos: *mut List,
-    pub p_joinexprs: *mut List,
-    pub p_nullingrels: *mut List,
-    pub p_joinlist: *mut List,
-    pub p_namespace: *mut List,
-    pub p_lateral_active: bool,
-    pub p_ctenamespace: *mut List,
-    pub p_future_ctes: *mut List,
-    pub p_parent_cte: *mut CommonTableExpr,
-    pub p_target_relation: Relation,
-    pub p_target_nsitem: *mut ParseNamespaceItem,
-    pub p_is_insert: bool,
-    pub p_windowdefs: *mut List,
-    pub p_expr_kind: ParseExprKind,
-    pub p_next_resno: ::core::ffi::c_int,
-    pub p_multiassign_exprs: *mut List,
-    pub p_locking_clause: *mut List,
-    pub p_locked_from_parent: bool,
-    pub p_resolve_unknowns: bool,
-    pub p_queryEnv: *mut QueryEnvironment,
-    pub p_hasAggs: bool,
-    pub p_hasWindowFuncs: bool,
-    pub p_hasTargetSRFs: bool,
-    pub p_hasSubLinks: bool,
-    pub p_hasModifyingCTE: bool,
-    pub p_last_srf: *mut Node,
-    pub p_pre_columnref_hook: PreParseColumnRefHook,
-    pub p_post_columnref_hook: PostParseColumnRefHook,
-    pub p_paramref_hook: ParseParamRefHook,
-    pub p_coerce_param_hook: CoerceParamHook,
-    pub p_ref_hook_state: *mut ::core::ffi::c_void,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ParseNamespaceItem {
-    pub p_names: *mut Alias,
-    pub p_rte: *mut RangeTblEntry,
-    pub p_rtindex: ::core::ffi::c_int,
-    pub p_perminfo: *mut RTEPermissionInfo,
-    pub p_nscolumns: *mut ParseNamespaceColumn,
-    pub p_rel_visible: bool,
-    pub p_cols_visible: bool,
-    pub p_lateral_only: bool,
-    pub p_lateral_ok: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ParseNamespaceColumn {
-    pub p_varno: Index,
-    pub p_varattno: AttrNumber,
-    pub p_vartype: Oid,
-    pub p_vartypmod: int32,
-    pub p_varcollid: Oid,
-    pub p_varnosyn: Index,
-    pub p_varattnosyn: AttrNumber,
-    pub p_dontexpand: bool,
-}
-impl IndexStateFlagsAction {
-    pub const INDEX_CREATE_SET_READY: IndexStateFlagsAction = IndexStateFlagsAction(0);
-    pub const INDEX_CREATE_SET_VALID: IndexStateFlagsAction = IndexStateFlagsAction(1);
-    pub const INDEX_DROP_CLEAR_VALID: IndexStateFlagsAction = IndexStateFlagsAction(2);
-    pub const INDEX_DROP_SET_DEAD: IndexStateFlagsAction = IndexStateFlagsAction(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct IndexStateFlagsAction(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ValidateIndexState {
@@ -8434,22 +4673,6 @@ pub struct ValidateIndexState {
     pub itups: f64,
     pub tups_inserted: f64,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SearchPathMatcher {
-    pub schemas: *mut List,
-    pub addCatalog: bool,
-    pub addTemp: bool,
-    pub generation: uint64,
-}
-impl RVROption {
-    pub const RVR_MISSING_OK: RVROption = RVROption(1);
-    pub const RVR_NOWAIT: RVROption = RVROption(2);
-    pub const RVR_SKIP_LOCKED: RVROption = RVROption(4);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct RVROption(pub ::core::ffi::c_uint);
 pub type RangeVarGetRelidCallback = ::core::option::Option<
     unsafe extern "C-unwind" fn(
         relation: *const RangeVar,
@@ -8462,9 +4685,6 @@ impl ObjectAccessType {
     pub const OAT_POST_CREATE: ObjectAccessType = ObjectAccessType(0);
     pub const OAT_DROP: ObjectAccessType = ObjectAccessType(1);
     pub const OAT_POST_ALTER: ObjectAccessType = ObjectAccessType(2);
-    pub const OAT_NAMESPACE_SEARCH: ObjectAccessType = ObjectAccessType(3);
-    pub const OAT_FUNCTION_EXECUTE: ObjectAccessType = ObjectAccessType(4);
-    pub const OAT_TRUNCATE: ObjectAccessType = ObjectAccessType(5);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -8478,452 +4698,17 @@ pub type object_access_hook_type = ::core::option::Option<
         arg: *mut ::core::ffi::c_void,
     ),
 >;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FormData_pg_aggregate {
-    pub aggfnoid: regproc,
-    pub aggkind: ::core::ffi::c_char,
-    pub aggnumdirectargs: int16,
-    pub aggtransfn: regproc,
-    pub aggfinalfn: regproc,
-    pub aggcombinefn: regproc,
-    pub aggserialfn: regproc,
-    pub aggdeserialfn: regproc,
-    pub aggmtransfn: regproc,
-    pub aggminvtransfn: regproc,
-    pub aggmfinalfn: regproc,
-    pub aggfinalextra: bool,
-    pub aggmfinalextra: bool,
-    pub aggfinalmodify: ::core::ffi::c_char,
-    pub aggmfinalmodify: ::core::ffi::c_char,
-    pub aggsortop: Oid,
-    pub aggtranstype: Oid,
-    pub aggtransspace: int32,
-    pub aggmtranstype: Oid,
-    pub aggmtransspace: int32,
-}
-pub type Form_pg_aggregate = *mut FormData_pg_aggregate;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FormData_pg_am {
-    pub oid: Oid,
-    pub amname: NameData,
-    pub amhandler: regproc,
-    pub amtype: ::core::ffi::c_char,
-}
-pub type Form_pg_am = *mut FormData_pg_am;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FormData_pg_amop {
-    pub oid: Oid,
-    pub amopfamily: Oid,
-    pub amoplefttype: Oid,
-    pub amoprighttype: Oid,
-    pub amopstrategy: int16,
-    pub amoppurpose: ::core::ffi::c_char,
-    pub amopopr: Oid,
-    pub amopmethod: Oid,
-    pub amopsortfamily: Oid,
-}
-pub type Form_pg_amop = *mut FormData_pg_amop;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FormData_pg_amproc {
-    pub oid: Oid,
-    pub amprocfamily: Oid,
-    pub amproclefttype: Oid,
-    pub amprocrighttype: Oid,
-    pub amprocnum: int16,
-    pub amproc: regproc,
-}
-pub type Form_pg_amproc = *mut FormData_pg_amproc;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FormData_pg_constraint {
-    pub oid: Oid,
-    pub conname: NameData,
-    pub connamespace: Oid,
-    pub contype: ::core::ffi::c_char,
-    pub condeferrable: bool,
-    pub condeferred: bool,
-    pub convalidated: bool,
-    pub conrelid: Oid,
-    pub contypid: Oid,
-    pub conindid: Oid,
-    pub conparentid: Oid,
-    pub confrelid: Oid,
-    pub confupdtype: ::core::ffi::c_char,
-    pub confdeltype: ::core::ffi::c_char,
-    pub confmatchtype: ::core::ffi::c_char,
-    pub conislocal: bool,
-    pub coninhcount: int16,
-    pub connoinherit: bool,
-}
-pub type Form_pg_constraint = *mut FormData_pg_constraint;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FormData_pg_database {
-    pub oid: Oid,
-    pub datname: NameData,
-    pub datdba: Oid,
-    pub encoding: int32,
-    pub datlocprovider: ::core::ffi::c_char,
-    pub datistemplate: bool,
-    pub datallowconn: bool,
-    pub dathasloginevt: bool,
-    pub datconnlimit: int32,
-    pub datfrozenxid: TransactionId,
-    pub datminmxid: TransactionId,
-    pub dattablespace: Oid,
-}
-pub type Form_pg_database = *mut FormData_pg_database;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FormData_pg_depend {
-    pub classid: Oid,
-    pub objid: Oid,
-    pub objsubid: int32,
-    pub refclassid: Oid,
-    pub refobjid: Oid,
-    pub refobjsubid: int32,
-    pub deptype: ::core::ffi::c_char,
-}
-pub type Form_pg_depend = *mut FormData_pg_depend;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FormData_pg_description {
-    pub objoid: Oid,
-    pub classoid: Oid,
-    pub objsubid: int32,
-}
-pub type Form_pg_description = *mut FormData_pg_description;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FormData_pg_inherits {
-    pub inhrelid: Oid,
-    pub inhparent: Oid,
-    pub inhseqno: int32,
-    pub inhdetachpending: bool,
-}
-pub type Form_pg_inherits = *mut FormData_pg_inherits;
-impl AclMaskHow {
-    pub const ACLMASK_ALL: AclMaskHow = AclMaskHow(0);
-    pub const ACLMASK_ANY: AclMaskHow = AclMaskHow(1);
-}
+impl AclMaskHow {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct AclMaskHow(pub ::core::ffi::c_uint);
 impl AclResult {
     pub const ACLCHECK_OK: AclResult = AclResult(0);
-    pub const ACLCHECK_NO_PRIV: AclResult = AclResult(1);
-    pub const ACLCHECK_NOT_OWNER: AclResult = AclResult(2);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct AclResult(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FormData_pg_operator {
-    pub oid: Oid,
-    pub oprname: NameData,
-    pub oprnamespace: Oid,
-    pub oprowner: Oid,
-    pub oprkind: ::core::ffi::c_char,
-    pub oprcanmerge: bool,
-    pub oprcanhash: bool,
-    pub oprleft: Oid,
-    pub oprright: Oid,
-    pub oprresult: Oid,
-    pub oprcom: Oid,
-    pub oprnegate: Oid,
-    pub oprcode: regproc,
-    pub oprrest: regproc,
-    pub oprjoin: regproc,
-}
-pub type Form_pg_operator = *mut FormData_pg_operator;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FormData_pg_opfamily {
-    pub oid: Oid,
-    pub opfmethod: Oid,
-    pub opfname: NameData,
-    pub opfnamespace: Oid,
-    pub opfowner: Oid,
-}
-pub type Form_pg_opfamily = *mut FormData_pg_opfamily;
-#[repr(C)]
-#[derive(Debug)]
-pub struct FormData_pg_proc {
-    pub oid: Oid,
-    pub proname: NameData,
-    pub pronamespace: Oid,
-    pub proowner: Oid,
-    pub prolang: Oid,
-    pub procost: float4,
-    pub prorows: float4,
-    pub provariadic: Oid,
-    pub prosupport: regproc,
-    pub prokind: ::core::ffi::c_char,
-    pub prosecdef: bool,
-    pub proleakproof: bool,
-    pub proisstrict: bool,
-    pub proretset: bool,
-    pub provolatile: ::core::ffi::c_char,
-    pub proparallel: ::core::ffi::c_char,
-    pub pronargs: int16,
-    pub pronargdefaults: int16,
-    pub prorettype: Oid,
-    pub proargtypes: oidvector,
-}
-pub type Form_pg_proc = *mut FormData_pg_proc;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FormData_pg_statistic {
-    pub starelid: Oid,
-    pub staattnum: int16,
-    pub stainherit: bool,
-    pub stanullfrac: float4,
-    pub stawidth: int32,
-    pub stadistinct: float4,
-    pub stakind1: int16,
-    pub stakind2: int16,
-    pub stakind3: int16,
-    pub stakind4: int16,
-    pub stakind5: int16,
-    pub staop1: Oid,
-    pub staop2: Oid,
-    pub staop3: Oid,
-    pub staop4: Oid,
-    pub staop5: Oid,
-    pub stacoll1: Oid,
-    pub stacoll2: Oid,
-    pub stacoll3: Oid,
-    pub stacoll4: Oid,
-    pub stacoll5: Oid,
-}
-pub type Form_pg_statistic = *mut FormData_pg_statistic;
-#[repr(C)]
-#[derive(Debug)]
-pub struct FormData_pg_trigger {
-    pub oid: Oid,
-    pub tgrelid: Oid,
-    pub tgparentid: Oid,
-    pub tgname: NameData,
-    pub tgfoid: Oid,
-    pub tgtype: int16,
-    pub tgenabled: ::core::ffi::c_char,
-    pub tgisinternal: bool,
-    pub tgconstrrelid: Oid,
-    pub tgconstrindid: Oid,
-    pub tgconstraint: Oid,
-    pub tgdeferrable: bool,
-    pub tginitdeferred: bool,
-    pub tgnargs: int16,
-    pub tgattr: int2vector,
-}
-pub type Form_pg_trigger = *mut FormData_pg_trigger;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct xl_smgr_truncate {
-    pub blkno: BlockNumber,
-    pub rlocator: RelFileLocator,
-    pub flags: ::core::ffi::c_int,
-}
-impl CommandTag {
-    pub const CMDTAG_UNKNOWN: CommandTag = CommandTag(0);
-    pub const CMDTAG_ALTER_ACCESS_METHOD: CommandTag = CommandTag(1);
-    pub const CMDTAG_ALTER_AGGREGATE: CommandTag = CommandTag(2);
-    pub const CMDTAG_ALTER_CAST: CommandTag = CommandTag(3);
-    pub const CMDTAG_ALTER_COLLATION: CommandTag = CommandTag(4);
-    pub const CMDTAG_ALTER_CONSTRAINT: CommandTag = CommandTag(5);
-    pub const CMDTAG_ALTER_CONVERSION: CommandTag = CommandTag(6);
-    pub const CMDTAG_ALTER_DATABASE: CommandTag = CommandTag(7);
-    pub const CMDTAG_ALTER_DEFAULT_PRIVILEGES: CommandTag = CommandTag(8);
-    pub const CMDTAG_ALTER_DOMAIN: CommandTag = CommandTag(9);
-    pub const CMDTAG_ALTER_EVENT_TRIGGER: CommandTag = CommandTag(10);
-    pub const CMDTAG_ALTER_EXTENSION: CommandTag = CommandTag(11);
-    pub const CMDTAG_ALTER_FOREIGN_DATA_WRAPPER: CommandTag = CommandTag(12);
-    pub const CMDTAG_ALTER_FOREIGN_TABLE: CommandTag = CommandTag(13);
-    pub const CMDTAG_ALTER_FUNCTION: CommandTag = CommandTag(14);
-    pub const CMDTAG_ALTER_INDEX: CommandTag = CommandTag(15);
-    pub const CMDTAG_ALTER_LANGUAGE: CommandTag = CommandTag(16);
-    pub const CMDTAG_ALTER_LARGE_OBJECT: CommandTag = CommandTag(17);
-    pub const CMDTAG_ALTER_MATERIALIZED_VIEW: CommandTag = CommandTag(18);
-    pub const CMDTAG_ALTER_OPERATOR: CommandTag = CommandTag(19);
-    pub const CMDTAG_ALTER_OPERATOR_CLASS: CommandTag = CommandTag(20);
-    pub const CMDTAG_ALTER_OPERATOR_FAMILY: CommandTag = CommandTag(21);
-    pub const CMDTAG_ALTER_POLICY: CommandTag = CommandTag(22);
-    pub const CMDTAG_ALTER_PROCEDURE: CommandTag = CommandTag(23);
-    pub const CMDTAG_ALTER_PUBLICATION: CommandTag = CommandTag(24);
-    pub const CMDTAG_ALTER_ROLE: CommandTag = CommandTag(25);
-    pub const CMDTAG_ALTER_ROUTINE: CommandTag = CommandTag(26);
-    pub const CMDTAG_ALTER_RULE: CommandTag = CommandTag(27);
-    pub const CMDTAG_ALTER_SCHEMA: CommandTag = CommandTag(28);
-    pub const CMDTAG_ALTER_SEQUENCE: CommandTag = CommandTag(29);
-    pub const CMDTAG_ALTER_SERVER: CommandTag = CommandTag(30);
-    pub const CMDTAG_ALTER_STATISTICS: CommandTag = CommandTag(31);
-    pub const CMDTAG_ALTER_SUBSCRIPTION: CommandTag = CommandTag(32);
-    pub const CMDTAG_ALTER_SYSTEM: CommandTag = CommandTag(33);
-    pub const CMDTAG_ALTER_TABLE: CommandTag = CommandTag(34);
-    pub const CMDTAG_ALTER_TABLESPACE: CommandTag = CommandTag(35);
-    pub const CMDTAG_ALTER_TEXT_SEARCH_CONFIGURATION: CommandTag = CommandTag(36);
-    pub const CMDTAG_ALTER_TEXT_SEARCH_DICTIONARY: CommandTag = CommandTag(37);
-    pub const CMDTAG_ALTER_TEXT_SEARCH_PARSER: CommandTag = CommandTag(38);
-    pub const CMDTAG_ALTER_TEXT_SEARCH_TEMPLATE: CommandTag = CommandTag(39);
-    pub const CMDTAG_ALTER_TRANSFORM: CommandTag = CommandTag(40);
-    pub const CMDTAG_ALTER_TRIGGER: CommandTag = CommandTag(41);
-    pub const CMDTAG_ALTER_TYPE: CommandTag = CommandTag(42);
-    pub const CMDTAG_ALTER_USER_MAPPING: CommandTag = CommandTag(43);
-    pub const CMDTAG_ALTER_VIEW: CommandTag = CommandTag(44);
-    pub const CMDTAG_ANALYZE: CommandTag = CommandTag(45);
-    pub const CMDTAG_BEGIN: CommandTag = CommandTag(46);
-    pub const CMDTAG_CALL: CommandTag = CommandTag(47);
-    pub const CMDTAG_CHECKPOINT: CommandTag = CommandTag(48);
-    pub const CMDTAG_CLOSE: CommandTag = CommandTag(49);
-    pub const CMDTAG_CLOSE_CURSOR: CommandTag = CommandTag(50);
-    pub const CMDTAG_CLOSE_CURSOR_ALL: CommandTag = CommandTag(51);
-    pub const CMDTAG_CLUSTER: CommandTag = CommandTag(52);
-    pub const CMDTAG_COMMENT: CommandTag = CommandTag(53);
-    pub const CMDTAG_COMMIT: CommandTag = CommandTag(54);
-    pub const CMDTAG_COMMIT_PREPARED: CommandTag = CommandTag(55);
-    pub const CMDTAG_COPY: CommandTag = CommandTag(56);
-    pub const CMDTAG_COPY_FROM: CommandTag = CommandTag(57);
-    pub const CMDTAG_CREATE_ACCESS_METHOD: CommandTag = CommandTag(58);
-    pub const CMDTAG_CREATE_AGGREGATE: CommandTag = CommandTag(59);
-    pub const CMDTAG_CREATE_CAST: CommandTag = CommandTag(60);
-    pub const CMDTAG_CREATE_COLLATION: CommandTag = CommandTag(61);
-    pub const CMDTAG_CREATE_CONSTRAINT: CommandTag = CommandTag(62);
-    pub const CMDTAG_CREATE_CONVERSION: CommandTag = CommandTag(63);
-    pub const CMDTAG_CREATE_DATABASE: CommandTag = CommandTag(64);
-    pub const CMDTAG_CREATE_DOMAIN: CommandTag = CommandTag(65);
-    pub const CMDTAG_CREATE_EVENT_TRIGGER: CommandTag = CommandTag(66);
-    pub const CMDTAG_CREATE_EXTENSION: CommandTag = CommandTag(67);
-    pub const CMDTAG_CREATE_FOREIGN_DATA_WRAPPER: CommandTag = CommandTag(68);
-    pub const CMDTAG_CREATE_FOREIGN_TABLE: CommandTag = CommandTag(69);
-    pub const CMDTAG_CREATE_FUNCTION: CommandTag = CommandTag(70);
-    pub const CMDTAG_CREATE_INDEX: CommandTag = CommandTag(71);
-    pub const CMDTAG_CREATE_LANGUAGE: CommandTag = CommandTag(72);
-    pub const CMDTAG_CREATE_MATERIALIZED_VIEW: CommandTag = CommandTag(73);
-    pub const CMDTAG_CREATE_OPERATOR: CommandTag = CommandTag(74);
-    pub const CMDTAG_CREATE_OPERATOR_CLASS: CommandTag = CommandTag(75);
-    pub const CMDTAG_CREATE_OPERATOR_FAMILY: CommandTag = CommandTag(76);
-    pub const CMDTAG_CREATE_POLICY: CommandTag = CommandTag(77);
-    pub const CMDTAG_CREATE_PROCEDURE: CommandTag = CommandTag(78);
-    pub const CMDTAG_CREATE_PUBLICATION: CommandTag = CommandTag(79);
-    pub const CMDTAG_CREATE_ROLE: CommandTag = CommandTag(80);
-    pub const CMDTAG_CREATE_ROUTINE: CommandTag = CommandTag(81);
-    pub const CMDTAG_CREATE_RULE: CommandTag = CommandTag(82);
-    pub const CMDTAG_CREATE_SCHEMA: CommandTag = CommandTag(83);
-    pub const CMDTAG_CREATE_SEQUENCE: CommandTag = CommandTag(84);
-    pub const CMDTAG_CREATE_SERVER: CommandTag = CommandTag(85);
-    pub const CMDTAG_CREATE_STATISTICS: CommandTag = CommandTag(86);
-    pub const CMDTAG_CREATE_SUBSCRIPTION: CommandTag = CommandTag(87);
-    pub const CMDTAG_CREATE_TABLE: CommandTag = CommandTag(88);
-    pub const CMDTAG_CREATE_TABLE_AS: CommandTag = CommandTag(89);
-    pub const CMDTAG_CREATE_TABLESPACE: CommandTag = CommandTag(90);
-    pub const CMDTAG_CREATE_TEXT_SEARCH_CONFIGURATION: CommandTag = CommandTag(91);
-    pub const CMDTAG_CREATE_TEXT_SEARCH_DICTIONARY: CommandTag = CommandTag(92);
-    pub const CMDTAG_CREATE_TEXT_SEARCH_PARSER: CommandTag = CommandTag(93);
-    pub const CMDTAG_CREATE_TEXT_SEARCH_TEMPLATE: CommandTag = CommandTag(94);
-    pub const CMDTAG_CREATE_TRANSFORM: CommandTag = CommandTag(95);
-    pub const CMDTAG_CREATE_TRIGGER: CommandTag = CommandTag(96);
-    pub const CMDTAG_CREATE_TYPE: CommandTag = CommandTag(97);
-    pub const CMDTAG_CREATE_USER_MAPPING: CommandTag = CommandTag(98);
-    pub const CMDTAG_CREATE_VIEW: CommandTag = CommandTag(99);
-    pub const CMDTAG_DEALLOCATE: CommandTag = CommandTag(100);
-    pub const CMDTAG_DEALLOCATE_ALL: CommandTag = CommandTag(101);
-    pub const CMDTAG_DECLARE_CURSOR: CommandTag = CommandTag(102);
-    pub const CMDTAG_DELETE: CommandTag = CommandTag(103);
-    pub const CMDTAG_DISCARD: CommandTag = CommandTag(104);
-    pub const CMDTAG_DISCARD_ALL: CommandTag = CommandTag(105);
-    pub const CMDTAG_DISCARD_PLANS: CommandTag = CommandTag(106);
-    pub const CMDTAG_DISCARD_SEQUENCES: CommandTag = CommandTag(107);
-    pub const CMDTAG_DISCARD_TEMP: CommandTag = CommandTag(108);
-    pub const CMDTAG_DO: CommandTag = CommandTag(109);
-    pub const CMDTAG_DROP_ACCESS_METHOD: CommandTag = CommandTag(110);
-    pub const CMDTAG_DROP_AGGREGATE: CommandTag = CommandTag(111);
-    pub const CMDTAG_DROP_CAST: CommandTag = CommandTag(112);
-    pub const CMDTAG_DROP_COLLATION: CommandTag = CommandTag(113);
-    pub const CMDTAG_DROP_CONSTRAINT: CommandTag = CommandTag(114);
-    pub const CMDTAG_DROP_CONVERSION: CommandTag = CommandTag(115);
-    pub const CMDTAG_DROP_DATABASE: CommandTag = CommandTag(116);
-    pub const CMDTAG_DROP_DOMAIN: CommandTag = CommandTag(117);
-    pub const CMDTAG_DROP_EVENT_TRIGGER: CommandTag = CommandTag(118);
-    pub const CMDTAG_DROP_EXTENSION: CommandTag = CommandTag(119);
-    pub const CMDTAG_DROP_FOREIGN_DATA_WRAPPER: CommandTag = CommandTag(120);
-    pub const CMDTAG_DROP_FOREIGN_TABLE: CommandTag = CommandTag(121);
-    pub const CMDTAG_DROP_FUNCTION: CommandTag = CommandTag(122);
-    pub const CMDTAG_DROP_INDEX: CommandTag = CommandTag(123);
-    pub const CMDTAG_DROP_LANGUAGE: CommandTag = CommandTag(124);
-    pub const CMDTAG_DROP_MATERIALIZED_VIEW: CommandTag = CommandTag(125);
-    pub const CMDTAG_DROP_OPERATOR: CommandTag = CommandTag(126);
-    pub const CMDTAG_DROP_OPERATOR_CLASS: CommandTag = CommandTag(127);
-    pub const CMDTAG_DROP_OPERATOR_FAMILY: CommandTag = CommandTag(128);
-    pub const CMDTAG_DROP_OWNED: CommandTag = CommandTag(129);
-    pub const CMDTAG_DROP_POLICY: CommandTag = CommandTag(130);
-    pub const CMDTAG_DROP_PROCEDURE: CommandTag = CommandTag(131);
-    pub const CMDTAG_DROP_PUBLICATION: CommandTag = CommandTag(132);
-    pub const CMDTAG_DROP_ROLE: CommandTag = CommandTag(133);
-    pub const CMDTAG_DROP_ROUTINE: CommandTag = CommandTag(134);
-    pub const CMDTAG_DROP_RULE: CommandTag = CommandTag(135);
-    pub const CMDTAG_DROP_SCHEMA: CommandTag = CommandTag(136);
-    pub const CMDTAG_DROP_SEQUENCE: CommandTag = CommandTag(137);
-    pub const CMDTAG_DROP_SERVER: CommandTag = CommandTag(138);
-    pub const CMDTAG_DROP_STATISTICS: CommandTag = CommandTag(139);
-    pub const CMDTAG_DROP_SUBSCRIPTION: CommandTag = CommandTag(140);
-    pub const CMDTAG_DROP_TABLE: CommandTag = CommandTag(141);
-    pub const CMDTAG_DROP_TABLESPACE: CommandTag = CommandTag(142);
-    pub const CMDTAG_DROP_TEXT_SEARCH_CONFIGURATION: CommandTag = CommandTag(143);
-    pub const CMDTAG_DROP_TEXT_SEARCH_DICTIONARY: CommandTag = CommandTag(144);
-    pub const CMDTAG_DROP_TEXT_SEARCH_PARSER: CommandTag = CommandTag(145);
-    pub const CMDTAG_DROP_TEXT_SEARCH_TEMPLATE: CommandTag = CommandTag(146);
-    pub const CMDTAG_DROP_TRANSFORM: CommandTag = CommandTag(147);
-    pub const CMDTAG_DROP_TRIGGER: CommandTag = CommandTag(148);
-    pub const CMDTAG_DROP_TYPE: CommandTag = CommandTag(149);
-    pub const CMDTAG_DROP_USER_MAPPING: CommandTag = CommandTag(150);
-    pub const CMDTAG_DROP_VIEW: CommandTag = CommandTag(151);
-    pub const CMDTAG_EXECUTE: CommandTag = CommandTag(152);
-    pub const CMDTAG_EXPLAIN: CommandTag = CommandTag(153);
-    pub const CMDTAG_FETCH: CommandTag = CommandTag(154);
-    pub const CMDTAG_GRANT: CommandTag = CommandTag(155);
-    pub const CMDTAG_GRANT_ROLE: CommandTag = CommandTag(156);
-    pub const CMDTAG_IMPORT_FOREIGN_SCHEMA: CommandTag = CommandTag(157);
-    pub const CMDTAG_INSERT: CommandTag = CommandTag(158);
-    pub const CMDTAG_LISTEN: CommandTag = CommandTag(159);
-    pub const CMDTAG_LOAD: CommandTag = CommandTag(160);
-    pub const CMDTAG_LOCK_TABLE: CommandTag = CommandTag(161);
-    pub const CMDTAG_LOGIN: CommandTag = CommandTag(162);
-    pub const CMDTAG_MERGE: CommandTag = CommandTag(163);
-    pub const CMDTAG_MOVE: CommandTag = CommandTag(164);
-    pub const CMDTAG_NOTIFY: CommandTag = CommandTag(165);
-    pub const CMDTAG_PREPARE: CommandTag = CommandTag(166);
-    pub const CMDTAG_PREPARE_TRANSACTION: CommandTag = CommandTag(167);
-    pub const CMDTAG_REASSIGN_OWNED: CommandTag = CommandTag(168);
-    pub const CMDTAG_REFRESH_MATERIALIZED_VIEW: CommandTag = CommandTag(169);
-    pub const CMDTAG_REINDEX: CommandTag = CommandTag(170);
-    pub const CMDTAG_RELEASE: CommandTag = CommandTag(171);
-    pub const CMDTAG_RESET: CommandTag = CommandTag(172);
-    pub const CMDTAG_REVOKE: CommandTag = CommandTag(173);
-    pub const CMDTAG_REVOKE_ROLE: CommandTag = CommandTag(174);
-    pub const CMDTAG_ROLLBACK: CommandTag = CommandTag(175);
-    pub const CMDTAG_ROLLBACK_PREPARED: CommandTag = CommandTag(176);
-    pub const CMDTAG_SAVEPOINT: CommandTag = CommandTag(177);
-    pub const CMDTAG_SECURITY_LABEL: CommandTag = CommandTag(178);
-    pub const CMDTAG_SELECT: CommandTag = CommandTag(179);
-    pub const CMDTAG_SELECT_FOR_KEY_SHARE: CommandTag = CommandTag(180);
-    pub const CMDTAG_SELECT_FOR_NO_KEY_UPDATE: CommandTag = CommandTag(181);
-    pub const CMDTAG_SELECT_FOR_SHARE: CommandTag = CommandTag(182);
-    pub const CMDTAG_SELECT_FOR_UPDATE: CommandTag = CommandTag(183);
-    pub const CMDTAG_SELECT_INTO: CommandTag = CommandTag(184);
-    pub const CMDTAG_SET: CommandTag = CommandTag(185);
-    pub const CMDTAG_SET_CONSTRAINTS: CommandTag = CommandTag(186);
-    pub const CMDTAG_SHOW: CommandTag = CommandTag(187);
-    pub const CMDTAG_START_TRANSACTION: CommandTag = CommandTag(188);
-    pub const CMDTAG_TRUNCATE_TABLE: CommandTag = CommandTag(189);
-    pub const CMDTAG_UNLISTEN: CommandTag = CommandTag(190);
-    pub const CMDTAG_UPDATE: CommandTag = CommandTag(191);
-    pub const CMDTAG_VACUUM: CommandTag = CommandTag(192);
-}
+impl CommandTag {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct CommandTag(pub ::core::ffi::c_uint);
@@ -8933,21 +4718,7 @@ pub struct QueryCompletion {
     pub commandTag: CommandTag,
     pub nprocessed: uint64,
 }
-impl CommandDest {
-    pub const DestNone: CommandDest = CommandDest(0);
-    pub const DestDebug: CommandDest = CommandDest(1);
-    pub const DestRemote: CommandDest = CommandDest(2);
-    pub const DestRemoteExecute: CommandDest = CommandDest(3);
-    pub const DestRemoteSimple: CommandDest = CommandDest(4);
-    pub const DestSPI: CommandDest = CommandDest(5);
-    pub const DestTuplestore: CommandDest = CommandDest(6);
-    pub const DestIntoRel: CommandDest = CommandDest(7);
-    pub const DestCopyOut: CommandDest = CommandDest(8);
-    pub const DestSQLFunction: CommandDest = CommandDest(9);
-    pub const DestTransientRel: CommandDest = CommandDest(10);
-    pub const DestTupleQueue: CommandDest = CommandDest(11);
-    pub const DestExplainSerialize: CommandDest = CommandDest(12);
-}
+impl CommandDest {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct CommandDest(pub ::core::ffi::c_uint);
@@ -8965,30 +4736,6 @@ pub struct _DestReceiver {
     pub rDestroy: ::core::option::Option<unsafe extern "C-unwind" fn(self_: *mut DestReceiver)>,
     pub mydest: CommandDest,
 }
-pub type EOM_get_flat_size_method =
-    ::core::option::Option<unsafe extern "C-unwind" fn(eohptr: *mut ExpandedObjectHeader) -> Size>;
-pub type EOM_flatten_into_method = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        eohptr: *mut ExpandedObjectHeader,
-        result: *mut ::core::ffi::c_void,
-        allocated_size: Size,
-    ),
->;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ExpandedObjectMethods {
-    pub get_flat_size: EOM_get_flat_size_method,
-    pub flatten_into: EOM_flatten_into_method,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ExpandedObjectHeader {
-    pub vl_len_: int32,
-    pub eoh_methods: *const ExpandedObjectMethods,
-    pub eoh_context: MemoryContext,
-    pub eoh_rw_ptr: [::core::ffi::c_char; 10usize],
-    pub eoh_ro_ptr: [::core::ffi::c_char; 10usize],
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ArrayType {
@@ -8996,20 +4743,6 @@ pub struct ArrayType {
     pub ndim: ::core::ffi::c_int,
     pub dataoffset: int32,
     pub elemtype: Oid,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ArrayBuildState {
-    pub mcontext: MemoryContext,
-    pub dvalues: *mut Datum,
-    pub dnulls: *mut bool,
-    pub alen: ::core::ffi::c_int,
-    pub nelems: ::core::ffi::c_int,
-    pub element_type: Oid,
-    pub typlen: int16,
-    pub typbyval: bool,
-    pub typalign: ::core::ffi::c_char,
-    pub private_cxt: bool,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -9031,14 +4764,6 @@ pub struct ArrayIteratorData {
 pub type ArrayIterator = *mut ArrayIteratorData;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
-pub struct EventTriggerData {
-    pub type_: NodeTag,
-    pub event: *const ::core::ffi::c_char,
-    pub parsetree: *mut Node,
-    pub tag: CommandTag,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct QueryDesc {
     pub operation: CmdType,
     pub plannedstmt: *mut PlannedStmt,
@@ -9055,44 +4780,6 @@ pub struct QueryDesc {
     pub already_executed: bool,
     pub totaltime: *mut Instrumentation,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct MemoryContextCounters {
-    pub nblocks: Size,
-    pub freechunks: Size,
-    pub totalspace: Size,
-    pub freespace: Size,
-}
-pub type MemoryStatsPrintFunc = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        context: MemoryContext,
-        passthru: *mut ::core::ffi::c_void,
-        stats_string: *const ::core::ffi::c_char,
-        print_to_stderr: bool,
-    ),
->;
-#[repr(C)]
-#[repr(align(8))]
-#[derive(Debug, Copy, Clone)]
-pub struct MemoryContextMethods {
-    pub _bindgen_opaque_blob: __BindgenOpaqueArray8<[u8; 72usize]>,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct MemoryContextData {
-    pub type_: NodeTag,
-    pub isReset: bool,
-    pub allowInCritSection: bool,
-    pub mem_allocated: Size,
-    pub methods: *const MemoryContextMethods,
-    pub parent: MemoryContext,
-    pub firstchild: MemoryContext,
-    pub prevchild: MemoryContext,
-    pub nextchild: MemoryContext,
-    pub name: *const ::core::ffi::c_char,
-    pub ident: *const ::core::ffi::c_char,
-    pub reset_cbs: *mut MemoryContextCallback,
-}
 pub type ExecutorStart_hook_type =
     ::core::option::Option<unsafe extern "C-unwind" fn(queryDesc: *mut QueryDesc, eflags: ::core::ffi::c_int)>;
 pub type ExecutorRun_hook_type = ::core::option::Option<
@@ -9103,32 +4790,14 @@ pub type ExecScanAccessMtd =
     ::core::option::Option<unsafe extern "C-unwind" fn(node: *mut ScanState) -> *mut TupleTableSlot>;
 pub type ExecScanRecheckMtd =
     ::core::option::Option<unsafe extern "C-unwind" fn(node: *mut ScanState, slot: *mut TupleTableSlot) -> bool>;
-impl ExplainSerializeOption {
-    pub const EXPLAIN_SERIALIZE_NONE: ExplainSerializeOption = ExplainSerializeOption(0);
-    pub const EXPLAIN_SERIALIZE_TEXT: ExplainSerializeOption = ExplainSerializeOption(1);
-    pub const EXPLAIN_SERIALIZE_BINARY: ExplainSerializeOption = ExplainSerializeOption(2);
-}
+impl ExplainSerializeOption {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ExplainSerializeOption(pub ::core::ffi::c_uint);
-impl ExplainFormat {
-    pub const EXPLAIN_FORMAT_TEXT: ExplainFormat = ExplainFormat(0);
-    pub const EXPLAIN_FORMAT_XML: ExplainFormat = ExplainFormat(1);
-    pub const EXPLAIN_FORMAT_JSON: ExplainFormat = ExplainFormat(2);
-    pub const EXPLAIN_FORMAT_YAML: ExplainFormat = ExplainFormat(3);
-}
+impl ExplainFormat {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ExplainFormat(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ExplainWorkersState {
-    pub num_workers: ::core::ffi::c_int,
-    pub worker_inited: *mut bool,
-    pub worker_str: *mut StringInfoData,
-    pub worker_state_save: *mut ::core::ffi::c_int,
-    pub prev_str: StringInfo,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ExplainState {
@@ -9155,108 +4824,7 @@ pub struct ExplainState {
     pub hide_workers: bool,
     pub workers_state: *mut ExplainWorkersState,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CachedPlanSource {
-    pub magic: ::core::ffi::c_int,
-    pub raw_parse_tree: *mut RawStmt,
-    pub query_string: *const ::core::ffi::c_char,
-    pub commandTag: CommandTag,
-    pub param_types: *mut Oid,
-    pub num_params: ::core::ffi::c_int,
-    pub parserSetup: ParserSetupHook,
-    pub parserSetupArg: *mut ::core::ffi::c_void,
-    pub cursor_options: ::core::ffi::c_int,
-    pub fixed_result: bool,
-    pub resultDesc: TupleDesc,
-    pub context: MemoryContext,
-    pub query_list: *mut List,
-    pub relationOids: *mut List,
-    pub invalItems: *mut List,
-    pub search_path: *mut SearchPathMatcher,
-    pub query_context: MemoryContext,
-    pub rewriteRoleId: Oid,
-    pub rewriteRowSecurity: bool,
-    pub dependsOnRLS: bool,
-    pub gplan: *mut CachedPlan,
-    pub is_oneshot: bool,
-    pub is_complete: bool,
-    pub is_saved: bool,
-    pub is_valid: bool,
-    pub generation: ::core::ffi::c_int,
-    pub node: dlist_node,
-    pub generic_cost: f64,
-    pub total_custom_cost: f64,
-    pub num_custom_plans: int64,
-    pub num_generic_plans: int64,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct CachedPlan {
-    pub magic: ::core::ffi::c_int,
-    pub stmt_list: *mut List,
-    pub is_oneshot: bool,
-    pub is_saved: bool,
-    pub is_valid: bool,
-    pub planRoleId: Oid,
-    pub dependsOnRole: bool,
-    pub saved_xmin: TransactionId,
-    pub generation: ::core::ffi::c_int,
-    pub refcount: ::core::ffi::c_int,
-    pub context: MemoryContext,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PreparedStatement {
-    pub stmt_name: [::core::ffi::c_char; 64usize],
-    pub plansource: *mut CachedPlanSource,
-    pub from_sql: bool,
-    pub prepare_time: TimestampTz,
-}
-pub type TriggerEvent = uint32;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TriggerData {
-    pub type_: NodeTag,
-    pub tg_event: TriggerEvent,
-    pub tg_relation: Relation,
-    pub tg_trigtuple: HeapTuple,
-    pub tg_newtuple: HeapTuple,
-    pub tg_trigger: *mut Trigger,
-    pub tg_trigslot: *mut TupleTableSlot,
-    pub tg_newslot: *mut TupleTableSlot,
-    pub tg_oldtable: *mut Tuplestorestate,
-    pub tg_newtable: *mut Tuplestorestate,
-    pub tg_updatedcols: *const Bitmapset,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct AfterTriggersTableData {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TransitionCaptureState {
-    pub tcs_delete_old_table: bool,
-    pub tcs_update_old_table: bool,
-    pub tcs_update_new_table: bool,
-    pub tcs_insert_new_table: bool,
-    pub tcs_original_insert_tuple: *mut TupleTableSlot,
-    pub tcs_insert_private: *mut AfterTriggersTableData,
-    pub tcs_update_private: *mut AfterTriggersTableData,
-    pub tcs_delete_private: *mut AfterTriggersTableData,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct TidStore {
-    _unused: [u8; 0],
-}
-impl VacOptValue {
-    pub const VACOPTVALUE_UNSPECIFIED: VacOptValue = VacOptValue(0);
-    pub const VACOPTVALUE_AUTO: VacOptValue = VacOptValue(1);
-    pub const VACOPTVALUE_DISABLED: VacOptValue = VacOptValue(2);
-    pub const VACOPTVALUE_ENABLED: VacOptValue = VacOptValue(3);
-}
+impl VacOptValue {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct VacOptValue(pub ::core::ffi::c_uint);
@@ -9285,261 +4853,22 @@ pub struct VacuumCutoffs {
     pub FreezeLimit: TransactionId,
     pub MultiXactCutoff: MultiXactId,
 }
-pub type ScanKeywordHashFunc = ::core::option::Option<
-    unsafe extern "C-unwind" fn(key: *const ::core::ffi::c_void, keylen: usize) -> ::core::ffi::c_int,
->;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ScanKeywordList {
-    pub kw_string: *const ::core::ffi::c_char,
-    pub kw_offsets: *const uint16,
-    pub hash: ScanKeywordHashFunc,
-    pub num_keywords: ::core::ffi::c_int,
-    pub max_kw_len: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PGLZ_Strategy {
-    pub min_input_size: int32,
-    pub max_input_size: int32,
-    pub min_comp_rate: int32,
-    pub first_success_by: int32,
-    pub match_size_good: int32,
-    pub match_size_drop: int32,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct pg_prng_state {
     pub s0: uint64,
     pub s1: uint64,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SQLFunctionParseInfo {
-    pub fname: *mut ::core::ffi::c_char,
-    pub nargs: ::core::ffi::c_int,
-    pub argtypes: *mut Oid,
-    pub argnames: *mut *mut ::core::ffi::c_char,
-    pub collation: Oid,
-}
-pub type SQLFunctionParseInfoPtr = *mut SQLFunctionParseInfo;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AggStatePerTransData {
-    pub aggref: *mut Aggref,
-    pub aggshared: bool,
-    pub aggsortrequired: bool,
-    pub numInputs: ::core::ffi::c_int,
-    pub numTransInputs: ::core::ffi::c_int,
-    pub transfn_oid: Oid,
-    pub serialfn_oid: Oid,
-    pub deserialfn_oid: Oid,
-    pub aggtranstype: Oid,
-    pub transfn: FmgrInfo,
-    pub serialfn: FmgrInfo,
-    pub deserialfn: FmgrInfo,
-    pub aggCollation: Oid,
-    pub numSortCols: ::core::ffi::c_int,
-    pub numDistinctCols: ::core::ffi::c_int,
-    pub sortColIdx: *mut AttrNumber,
-    pub sortOperators: *mut Oid,
-    pub sortCollations: *mut Oid,
-    pub sortNullsFirst: *mut bool,
-    pub equalfnOne: FmgrInfo,
-    pub equalfnMulti: *mut ExprState,
-    pub initValue: Datum,
-    pub initValueIsNull: bool,
-    pub inputtypeLen: int16,
-    pub transtypeLen: int16,
-    pub inputtypeByVal: bool,
-    pub transtypeByVal: bool,
-    pub sortslot: *mut TupleTableSlot,
-    pub uniqslot: *mut TupleTableSlot,
-    pub sortdesc: TupleDesc,
-    pub lastdatum: Datum,
-    pub lastisnull: bool,
-    pub haslast: bool,
-    pub sortstates: *mut *mut Tuplesortstate,
-    pub transfn_fcinfo: FunctionCallInfo,
-    pub serialfn_fcinfo: FunctionCallInfo,
-    pub deserialfn_fcinfo: FunctionCallInfo,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AggStatePerAggData {
-    pub aggref: *mut Aggref,
-    pub transno: ::core::ffi::c_int,
-    pub finalfn_oid: Oid,
-    pub finalfn: FmgrInfo,
-    pub numFinalArgs: ::core::ffi::c_int,
-    pub aggdirectargs: *mut List,
-    pub resulttypeLen: int16,
-    pub resulttypeByVal: bool,
-    pub shareable: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AggStatePerGroupData {
-    pub transValue: Datum,
-    pub transValueIsNull: bool,
-    pub noTransValue: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AggStatePerPhaseData {
-    pub aggstrategy: AggStrategy,
-    pub numsets: ::core::ffi::c_int,
-    pub gset_lengths: *mut ::core::ffi::c_int,
-    pub grouped_cols: *mut *mut Bitmapset,
-    pub eqfunctions: *mut *mut ExprState,
-    pub aggnode: *mut Agg,
-    pub sortnode: *mut Sort,
-    pub evaltrans: *mut ExprState,
-    pub evaltrans_cache: [[*mut ExprState; 2usize]; 2usize],
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AggStatePerHashData {
-    pub hashtable: TupleHashTable,
-    pub hashiter: TupleHashIterator,
-    pub hashslot: *mut TupleTableSlot,
-    pub hashfunctions: *mut FmgrInfo,
-    pub eqfuncoids: *mut Oid,
-    pub numCols: ::core::ffi::c_int,
-    pub numhashGrpCols: ::core::ffi::c_int,
-    pub largestGrpColIdx: ::core::ffi::c_int,
-    pub hashGrpColIdxInput: *mut AttrNumber,
-    pub hashGrpColIdxHash: *mut AttrNumber,
-    pub aggnode: *mut Agg,
-}
-impl RawParseMode {
-    pub const RAW_PARSE_DEFAULT: RawParseMode = RawParseMode(0);
-    pub const RAW_PARSE_TYPE_NAME: RawParseMode = RawParseMode(1);
-    pub const RAW_PARSE_PLPGSQL_EXPR: RawParseMode = RawParseMode(2);
-    pub const RAW_PARSE_PLPGSQL_ASSIGN1: RawParseMode = RawParseMode(3);
-    pub const RAW_PARSE_PLPGSQL_ASSIGN2: RawParseMode = RawParseMode(4);
-    pub const RAW_PARSE_PLPGSQL_ASSIGN3: RawParseMode = RawParseMode(5);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct RawParseMode(pub ::core::ffi::c_uint);
-impl PortalStrategy {
-    pub const PORTAL_ONE_SELECT: PortalStrategy = PortalStrategy(0);
-    pub const PORTAL_ONE_RETURNING: PortalStrategy = PortalStrategy(1);
-    pub const PORTAL_ONE_MOD_WITH: PortalStrategy = PortalStrategy(2);
-    pub const PORTAL_UTIL_SELECT: PortalStrategy = PortalStrategy(3);
-    pub const PORTAL_MULTI_QUERY: PortalStrategy = PortalStrategy(4);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct PortalStrategy(pub ::core::ffi::c_uint);
-impl PortalStatus {
-    pub const PORTAL_NEW: PortalStatus = PortalStatus(0);
-    pub const PORTAL_DEFINED: PortalStatus = PortalStatus(1);
-    pub const PORTAL_READY: PortalStatus = PortalStatus(2);
-    pub const PORTAL_ACTIVE: PortalStatus = PortalStatus(3);
-    pub const PORTAL_DONE: PortalStatus = PortalStatus(4);
-    pub const PORTAL_FAILED: PortalStatus = PortalStatus(5);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct PortalStatus(pub ::core::ffi::c_uint);
 pub type Portal = *mut PortalData;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PortalData {
-    pub name: *const ::core::ffi::c_char,
-    pub prepStmtName: *const ::core::ffi::c_char,
-    pub portalContext: MemoryContext,
-    pub resowner: ResourceOwner,
-    pub cleanup: ::core::option::Option<unsafe extern "C-unwind" fn(portal: Portal)>,
-    pub createSubid: SubTransactionId,
-    pub activeSubid: SubTransactionId,
-    pub createLevel: ::core::ffi::c_int,
-    pub sourceText: *const ::core::ffi::c_char,
-    pub commandTag: CommandTag,
-    pub qc: QueryCompletion,
-    pub stmts: *mut List,
-    pub cplan: *mut CachedPlan,
-    pub portalParams: ParamListInfo,
-    pub queryEnv: *mut QueryEnvironment,
-    pub strategy: PortalStrategy,
-    pub cursorOptions: ::core::ffi::c_int,
-    pub run_once: bool,
-    pub status: PortalStatus,
-    pub portalPinned: bool,
-    pub autoHeld: bool,
-    pub queryDesc: *mut QueryDesc,
-    pub tupDesc: TupleDesc,
-    pub formats: *mut int16,
-    pub portalSnapshot: Snapshot,
-    pub holdStore: *mut Tuplestorestate,
-    pub holdContext: MemoryContext,
-    pub holdSnapshot: Snapshot,
-    pub atStart: bool,
-    pub atEnd: bool,
-    pub portalPos: uint64,
-    pub creation_time: TimestampTz,
-    pub visible: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SPITupleTable {
-    pub tupdesc: TupleDesc,
-    pub vals: *mut HeapTuple,
-    pub numvals: uint64,
-    pub alloced: uint64,
-    pub tuptabcxt: MemoryContext,
-    pub next: slist_node,
-    pub subid: SubTransactionId,
-}
-impl TypeFuncClass {
-    pub const TYPEFUNC_SCALAR: TypeFuncClass = TypeFuncClass(0);
-    pub const TYPEFUNC_COMPOSITE: TypeFuncClass = TypeFuncClass(1);
-    pub const TYPEFUNC_COMPOSITE_DOMAIN: TypeFuncClass = TypeFuncClass(2);
-    pub const TYPEFUNC_RECORD: TypeFuncClass = TypeFuncClass(3);
-    pub const TYPEFUNC_OTHER: TypeFuncClass = TypeFuncClass(4);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct TypeFuncClass(pub ::core::ffi::c_uint);
-pub type bh_node_type = Datum;
-pub type binaryheap_comparator = ::core::option::Option<
-    unsafe extern "C-unwind" fn(a: bh_node_type, b: bh_node_type, arg: *mut ::core::ffi::c_void) -> ::core::ffi::c_int,
->;
-#[repr(C)]
-#[derive(Debug)]
-pub struct binaryheap {
-    pub bh_size: ::core::ffi::c_int,
-    pub bh_space: ::core::ffi::c_int,
-    pub bh_has_heap_property: bool,
-    pub bh_compare: binaryheap_comparator,
-    pub bh_arg: *mut ::core::ffi::c_void,
-    pub bh_nodes: __IncompleteArrayField<bh_node_type>,
-}
 pub type pg_wchar = ::core::ffi::c_uint;
 impl BackendType {
-    pub const B_INVALID: BackendType = BackendType(0);
     pub const B_BACKEND: BackendType = BackendType(1);
-    pub const B_AUTOVAC_LAUNCHER: BackendType = BackendType(2);
     pub const B_AUTOVAC_WORKER: BackendType = BackendType(3);
     pub const B_BG_WORKER: BackendType = BackendType(4);
-    pub const B_WAL_SENDER: BackendType = BackendType(5);
-    pub const B_SLOTSYNC_WORKER: BackendType = BackendType(6);
-    pub const B_STANDALONE_BACKEND: BackendType = BackendType(7);
-    pub const B_ARCHIVER: BackendType = BackendType(8);
-    pub const B_BG_WRITER: BackendType = BackendType(9);
-    pub const B_CHECKPOINTER: BackendType = BackendType(10);
-    pub const B_STARTUP: BackendType = BackendType(11);
-    pub const B_WAL_RECEIVER: BackendType = BackendType(12);
-    pub const B_WAL_SUMMARIZER: BackendType = BackendType(13);
-    pub const B_WAL_WRITER: BackendType = BackendType(14);
-    pub const B_LOGGER: BackendType = BackendType(15);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct BackendType(pub ::core::ffi::c_uint);
-pub type shmem_request_hook_type = ::core::option::Option<unsafe extern "C-unwind" fn()>;
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct CustomPathMethods {
@@ -9620,41 +4949,6 @@ pub type planstate_tree_walker_callback = ::core::option::Option<
 pub type tree_mutator_callback = ::core::option::Option<
     unsafe extern "C-unwind" fn(node: *mut Node, context: *mut ::core::ffi::c_void) -> *mut Node,
 >;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SupportRequestSimplify {
-    pub type_: NodeTag,
-    pub root: *mut PlannerInfo,
-    pub fcall: *mut FuncExpr,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SupportRequestSelectivity {
-    pub type_: NodeTag,
-    pub root: *mut PlannerInfo,
-    pub funcid: Oid,
-    pub args: *mut List,
-    pub inputcollid: Oid,
-    pub is_join: bool,
-    pub varRelid: ::core::ffi::c_int,
-    pub jointype: JoinType,
-    pub sjinfo: *mut SpecialJoinInfo,
-    pub selectivity: Selectivity,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SupportRequestIndexCondition {
-    pub type_: NodeTag,
-    pub root: *mut PlannerInfo,
-    pub funcid: Oid,
-    pub node: *mut Node,
-    pub indexarg: ::core::ffi::c_int,
-    pub index: *mut IndexOptInfo,
-    pub indexcol: ::core::ffi::c_int,
-    pub opfamily: Oid,
-    pub indexcollation: Oid,
-    pub lossy: bool,
-}
 pub type set_rel_pathlist_hook_type = ::core::option::Option<
     unsafe extern "C-unwind" fn(root: *mut PlannerInfo, rel: *mut RelOptInfo, rti: Index, rte: *mut RangeTblEntry),
 >;
@@ -9667,9 +4961,6 @@ pub type set_join_pathlist_hook_type = ::core::option::Option<
         jointype: JoinType,
         extra: *mut JoinPathExtraData,
     ),
->;
-pub type get_relation_info_hook_type = ::core::option::Option<
-    unsafe extern "C-unwind" fn(root: *mut PlannerInfo, relationObjectId: Oid, inhparent: bool, rel: *mut RelOptInfo),
 >;
 pub type planner_hook_type = ::core::option::Option<
     unsafe extern "C-unwind" fn(
@@ -9688,819 +4979,21 @@ pub type create_upper_paths_hook_type = ::core::option::Option<
         extra: *mut ::core::ffi::c_void,
     ),
 >;
-pub type TYPCATEGORY = ::core::ffi::c_char;
-impl CoercionPathType {
-    pub const COERCION_PATH_NONE: CoercionPathType = CoercionPathType(0);
-    pub const COERCION_PATH_FUNC: CoercionPathType = CoercionPathType(1);
-    pub const COERCION_PATH_RELABELTYPE: CoercionPathType = CoercionPathType(2);
-    pub const COERCION_PATH_ARRAYCOERCE: CoercionPathType = CoercionPathType(3);
-    pub const COERCION_PATH_COERCEVIAIO: CoercionPathType = CoercionPathType(4);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct CoercionPathType(pub ::core::ffi::c_uint);
 pub type Operator = HeapTuple;
 pub type Type = HeapTuple;
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union core_YYSTYPE {
-    pub ival: ::core::ffi::c_int,
-    pub str_: *mut ::core::ffi::c_char,
-    pub keyword: *const ::core::ffi::c_char,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct core_yy_extra_type {
-    pub scanbuf: *mut ::core::ffi::c_char,
-    pub scanbuflen: Size,
-    pub keywordlist: *const ScanKeywordList,
-    pub keyword_tokens: *const uint16,
-    pub backslash_quote: ::core::ffi::c_int,
-    pub escape_string_warning: bool,
-    pub standard_conforming_strings: bool,
-    pub literalbuf: *mut ::core::ffi::c_char,
-    pub literallen: ::core::ffi::c_int,
-    pub literalalloc: ::core::ffi::c_int,
-    pub state_before_str_stop: ::core::ffi::c_int,
-    pub xcdepth: ::core::ffi::c_int,
-    pub dolqstart: *mut ::core::ffi::c_char,
-    pub save_yylloc: ::core::ffi::c_int,
-    pub utf16_first_part: int32,
-    pub warn_on_first_escape: bool,
-    pub saw_non_ascii: bool,
-}
-pub type core_yyscan_t = *mut ::core::ffi::c_void;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PartitionDescData {
-    pub nparts: ::core::ffi::c_int,
-    pub detached_exist: bool,
-    pub oids: *mut Oid,
-    pub is_leaf: *mut bool,
-    pub boundinfo: PartitionBoundInfo,
-    pub last_found_datum_index: ::core::ffi::c_int,
-    pub last_found_part_index: ::core::ffi::c_int,
-    pub last_found_count: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PartitionPruneContext {
-    pub strategy: ::core::ffi::c_char,
-    pub partnatts: ::core::ffi::c_int,
-    pub nparts: ::core::ffi::c_int,
-    pub boundinfo: PartitionBoundInfo,
-    pub partcollation: *mut Oid,
-    pub partsupfunc: *mut FmgrInfo,
-    pub stepcmpfuncs: *mut FmgrInfo,
-    pub ppccontext: MemoryContext,
-    pub planstate: *mut PlanState,
-    pub exprcontext: *mut ExprContext,
-    pub exprstates: *mut *mut ExprState,
-}
 impl ProgressCommandType {
-    pub const PROGRESS_COMMAND_INVALID: ProgressCommandType = ProgressCommandType(0);
     pub const PROGRESS_COMMAND_VACUUM: ProgressCommandType = ProgressCommandType(1);
-    pub const PROGRESS_COMMAND_ANALYZE: ProgressCommandType = ProgressCommandType(2);
-    pub const PROGRESS_COMMAND_CLUSTER: ProgressCommandType = ProgressCommandType(3);
     pub const PROGRESS_COMMAND_CREATE_INDEX: ProgressCommandType = ProgressCommandType(4);
-    pub const PROGRESS_COMMAND_BASEBACKUP: ProgressCommandType = ProgressCommandType(5);
-    pub const PROGRESS_COMMAND_COPY: ProgressCommandType = ProgressCommandType(6);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ProgressCommandType(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[repr(align(8))]
-#[derive(Debug, Copy, Clone)]
-pub struct sockaddr_storage {
-    pub _bindgen_opaque_blob: __BindgenOpaqueArray8<[u8; 128usize]>,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SockAddr {
-    pub addr: sockaddr_storage,
-    pub salen: socklen_t,
-}
-impl BackendState {
-    pub const STATE_UNDEFINED: BackendState = BackendState(0);
-    pub const STATE_IDLE: BackendState = BackendState(1);
-    pub const STATE_RUNNING: BackendState = BackendState(2);
-    pub const STATE_IDLEINTRANSACTION: BackendState = BackendState(3);
-    pub const STATE_FASTPATH: BackendState = BackendState(4);
-    pub const STATE_IDLEINTRANSACTION_ABORTED: BackendState = BackendState(5);
-    pub const STATE_DISABLED: BackendState = BackendState(6);
-}
+impl BackendState {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct BackendState(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PgBackendSSLStatus {
-    pub ssl_bits: ::core::ffi::c_int,
-    pub ssl_version: [::core::ffi::c_char; 64usize],
-    pub ssl_cipher: [::core::ffi::c_char; 64usize],
-    pub ssl_client_dn: [::core::ffi::c_char; 64usize],
-    pub ssl_client_serial: [::core::ffi::c_char; 64usize],
-    pub ssl_issuer_dn: [::core::ffi::c_char; 64usize],
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PgBackendGSSStatus {
-    pub gss_princ: [::core::ffi::c_char; 64usize],
-    pub gss_auth: bool,
-    pub gss_enc: bool,
-    pub gss_delegation: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PgBackendStatus {
-    pub st_changecount: ::core::ffi::c_int,
-    pub st_procpid: ::core::ffi::c_int,
-    pub st_backendType: BackendType,
-    pub st_proc_start_timestamp: TimestampTz,
-    pub st_xact_start_timestamp: TimestampTz,
-    pub st_activity_start_timestamp: TimestampTz,
-    pub st_state_start_timestamp: TimestampTz,
-    pub st_databaseid: Oid,
-    pub st_userid: Oid,
-    pub st_clientaddr: SockAddr,
-    pub st_clienthostname: *mut ::core::ffi::c_char,
-    pub st_ssl: bool,
-    pub st_sslstatus: *mut PgBackendSSLStatus,
-    pub st_gss: bool,
-    pub st_gssstatus: *mut PgBackendGSSStatus,
-    pub st_state: BackendState,
-    pub st_appname: *mut ::core::ffi::c_char,
-    pub st_activity_raw: *mut ::core::ffi::c_char,
-    pub st_progress_command: ProgressCommandType,
-    pub st_progress_command_target: Oid,
-    pub st_progress_param: [int64; 20usize],
-    pub st_query_id: uint64,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct LocalPgBackendStatus {
-    pub backendStatus: PgBackendStatus,
-    pub proc_number: ProcNumber,
-    pub backend_xid: TransactionId,
-    pub backend_xmin: TransactionId,
-    pub backend_subxact_count: ::core::ffi::c_int,
-    pub backend_subxact_overflowed: bool,
-}
 pub type PgStat_Counter = int64;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PgStat_TableCounts {
-    pub numscans: PgStat_Counter,
-    pub tuples_returned: PgStat_Counter,
-    pub tuples_fetched: PgStat_Counter,
-    pub tuples_inserted: PgStat_Counter,
-    pub tuples_updated: PgStat_Counter,
-    pub tuples_deleted: PgStat_Counter,
-    pub tuples_hot_updated: PgStat_Counter,
-    pub tuples_newpage_updated: PgStat_Counter,
-    pub truncdropped: bool,
-    pub delta_live_tuples: PgStat_Counter,
-    pub delta_dead_tuples: PgStat_Counter,
-    pub changed_tuples: PgStat_Counter,
-    pub blocks_fetched: PgStat_Counter,
-    pub blocks_hit: PgStat_Counter,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PgStat_TableStatus {
-    pub id: Oid,
-    pub shared: bool,
-    pub trans: *mut PgStat_TableXactStatus,
-    pub counts: PgStat_TableCounts,
-    pub relation: Relation,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PgStat_TableXactStatus {
-    pub tuples_inserted: PgStat_Counter,
-    pub tuples_updated: PgStat_Counter,
-    pub tuples_deleted: PgStat_Counter,
-    pub truncdropped: bool,
-    pub inserted_pre_truncdrop: PgStat_Counter,
-    pub updated_pre_truncdrop: PgStat_Counter,
-    pub deleted_pre_truncdrop: PgStat_Counter,
-    pub nest_level: ::core::ffi::c_int,
-    pub upper: *mut PgStat_TableXactStatus,
-    pub parent: *mut PgStat_TableStatus,
-    pub next: *mut PgStat_TableXactStatus,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PgStat_StatTabEntry {
-    pub numscans: PgStat_Counter,
-    pub lastscan: TimestampTz,
-    pub tuples_returned: PgStat_Counter,
-    pub tuples_fetched: PgStat_Counter,
-    pub tuples_inserted: PgStat_Counter,
-    pub tuples_updated: PgStat_Counter,
-    pub tuples_deleted: PgStat_Counter,
-    pub tuples_hot_updated: PgStat_Counter,
-    pub tuples_newpage_updated: PgStat_Counter,
-    pub live_tuples: PgStat_Counter,
-    pub dead_tuples: PgStat_Counter,
-    pub mod_since_analyze: PgStat_Counter,
-    pub ins_since_vacuum: PgStat_Counter,
-    pub blocks_fetched: PgStat_Counter,
-    pub blocks_hit: PgStat_Counter,
-    pub last_vacuum_time: TimestampTz,
-    pub vacuum_count: PgStat_Counter,
-    pub last_autovacuum_time: TimestampTz,
-    pub autovacuum_count: PgStat_Counter,
-    pub last_analyze_time: TimestampTz,
-    pub analyze_count: PgStat_Counter,
-    pub last_autoanalyze_time: TimestampTz,
-    pub autoanalyze_count: PgStat_Counter,
-}
-pub type __re_long_size_t = ::core::ffi::c_ulong;
-pub type reg_syntax_t = ::core::ffi::c_ulong;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct re_pattern_buffer {
-    pub buffer: *mut re_dfa_t,
-    pub allocated: __re_long_size_t,
-    pub used: __re_long_size_t,
-    pub syntax: reg_syntax_t,
-    pub fastmap: *mut ::core::ffi::c_char,
-    pub translate: *mut ::core::ffi::c_uchar,
-    pub re_nsub: usize,
-    pub _bitfield_1: __BindgenBitfieldUnit<[u8; 1usize]>,
-    pub __bindgen_padding_0: [u8; 7usize],
-}
-impl re_pattern_buffer {
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn can_be_null(&self) -> ::core::ffi::c_uint {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<0usize, 1u8>() as u32) }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn set_can_be_null(&mut self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<0usize, 1u8>(val as u64)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn can_be_null_raw(this: *const Self) -> ::core::ffi::c_uint {
-        unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get_const::<0usize, 1u8>(
-                ::core::ptr::addr_of!((*this)._bitfield_1),
-            ) as u32)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn set_can_be_null_raw(this: *mut Self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set_const::<0usize, 1u8>(
-                ::core::ptr::addr_of_mut!((*this)._bitfield_1),
-                val as u64,
-            )
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn regs_allocated(&self) -> ::core::ffi::c_uint {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<1usize, 2u8>() as u32) }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn set_regs_allocated(&mut self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<1usize, 2u8>(val as u64)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn regs_allocated_raw(this: *const Self) -> ::core::ffi::c_uint {
-        unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get_const::<1usize, 2u8>(
-                ::core::ptr::addr_of!((*this)._bitfield_1),
-            ) as u32)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn set_regs_allocated_raw(this: *mut Self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set_const::<1usize, 2u8>(
-                ::core::ptr::addr_of_mut!((*this)._bitfield_1),
-                val as u64,
-            )
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn fastmap_accurate(&self) -> ::core::ffi::c_uint {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<3usize, 1u8>() as u32) }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn set_fastmap_accurate(&mut self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<3usize, 1u8>(val as u64)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn fastmap_accurate_raw(this: *const Self) -> ::core::ffi::c_uint {
-        unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get_const::<3usize, 1u8>(
-                ::core::ptr::addr_of!((*this)._bitfield_1),
-            ) as u32)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn set_fastmap_accurate_raw(this: *mut Self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set_const::<3usize, 1u8>(
-                ::core::ptr::addr_of_mut!((*this)._bitfield_1),
-                val as u64,
-            )
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn no_sub(&self) -> ::core::ffi::c_uint {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<4usize, 1u8>() as u32) }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn set_no_sub(&mut self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<4usize, 1u8>(val as u64)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn no_sub_raw(this: *const Self) -> ::core::ffi::c_uint {
-        unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get_const::<4usize, 1u8>(
-                ::core::ptr::addr_of!((*this)._bitfield_1),
-            ) as u32)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn set_no_sub_raw(this: *mut Self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set_const::<4usize, 1u8>(
-                ::core::ptr::addr_of_mut!((*this)._bitfield_1),
-                val as u64,
-            )
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn not_bol(&self) -> ::core::ffi::c_uint {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<5usize, 1u8>() as u32) }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn set_not_bol(&mut self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<5usize, 1u8>(val as u64)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn not_bol_raw(this: *const Self) -> ::core::ffi::c_uint {
-        unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get_const::<5usize, 1u8>(
-                ::core::ptr::addr_of!((*this)._bitfield_1),
-            ) as u32)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn set_not_bol_raw(this: *mut Self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set_const::<5usize, 1u8>(
-                ::core::ptr::addr_of_mut!((*this)._bitfield_1),
-                val as u64,
-            )
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn not_eol(&self) -> ::core::ffi::c_uint {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<6usize, 1u8>() as u32) }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn set_not_eol(&mut self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<6usize, 1u8>(val as u64)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn not_eol_raw(this: *const Self) -> ::core::ffi::c_uint {
-        unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get_const::<6usize, 1u8>(
-                ::core::ptr::addr_of!((*this)._bitfield_1),
-            ) as u32)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn set_not_eol_raw(this: *mut Self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set_const::<6usize, 1u8>(
-                ::core::ptr::addr_of_mut!((*this)._bitfield_1),
-                val as u64,
-            )
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn newline_anchor(&self) -> ::core::ffi::c_uint {
-        unsafe { ::core::mem::transmute(self._bitfield_1.get_const::<7usize, 1u8>() as u32) }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn set_newline_anchor(&mut self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            self._bitfield_1.set_const::<7usize, 1u8>(val as u64)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn newline_anchor_raw(this: *const Self) -> ::core::ffi::c_uint {
-        unsafe {
-            ::core::mem::transmute(<__BindgenBitfieldUnit<[u8; 1usize]>>::raw_get_const::<7usize, 1u8>(
-                ::core::ptr::addr_of!((*this)._bitfield_1),
-            ) as u32)
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub unsafe fn set_newline_anchor_raw(this: *mut Self, val: ::core::ffi::c_uint) {
-        unsafe {
-            let val: u32 = ::core::mem::transmute(val);
-            <__BindgenBitfieldUnit<[u8; 1usize]>>::raw_set_const::<7usize, 1u8>(
-                ::core::ptr::addr_of_mut!((*this)._bitfield_1),
-                val as u64,
-            )
-        }
-    }
-    #[inline]
-    #[allow(unnecessary_transmutes)]
-    pub fn new_bitfield_1(
-        can_be_null: ::core::ffi::c_uint,
-        regs_allocated: ::core::ffi::c_uint,
-        fastmap_accurate: ::core::ffi::c_uint,
-        no_sub: ::core::ffi::c_uint,
-        not_bol: ::core::ffi::c_uint,
-        not_eol: ::core::ffi::c_uint,
-        newline_anchor: ::core::ffi::c_uint,
-    ) -> __BindgenBitfieldUnit<[u8; 1usize]> {
-        let mut __bindgen_bitfield_unit: __BindgenBitfieldUnit<[u8; 1usize]> = Default::default();
-        __bindgen_bitfield_unit.set_const::<0usize, 1u8>({
-            let can_be_null: u32 = unsafe { ::core::mem::transmute(can_be_null) };
-            can_be_null as u64
-        });
-        __bindgen_bitfield_unit.set_const::<1usize, 2u8>({
-            let regs_allocated: u32 = unsafe { ::core::mem::transmute(regs_allocated) };
-            regs_allocated as u64
-        });
-        __bindgen_bitfield_unit.set_const::<3usize, 1u8>({
-            let fastmap_accurate: u32 = unsafe { ::core::mem::transmute(fastmap_accurate) };
-            fastmap_accurate as u64
-        });
-        __bindgen_bitfield_unit.set_const::<4usize, 1u8>({
-            let no_sub: u32 = unsafe { ::core::mem::transmute(no_sub) };
-            no_sub as u64
-        });
-        __bindgen_bitfield_unit.set_const::<5usize, 1u8>({
-            let not_bol: u32 = unsafe { ::core::mem::transmute(not_bol) };
-            not_bol as u64
-        });
-        __bindgen_bitfield_unit.set_const::<6usize, 1u8>({
-            let not_eol: u32 = unsafe { ::core::mem::transmute(not_eol) };
-            not_eol as u64
-        });
-        __bindgen_bitfield_unit.set_const::<7usize, 1u8>({
-            let newline_anchor: u32 = unsafe { ::core::mem::transmute(newline_anchor) };
-            newline_anchor as u64
-        });
-        __bindgen_bitfield_unit
-    }
-}
-pub type regex_t = re_pattern_buffer;
-pub type pg_regoff_t = ::core::ffi::c_long;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct pg_regex_t {
-    pub re_magic: ::core::ffi::c_int,
-    pub re_nsub: usize,
-    pub re_info: ::core::ffi::c_long,
-    pub re_csize: ::core::ffi::c_int,
-    pub re_endp: *mut ::core::ffi::c_char,
-    pub re_collation: Oid,
-    pub re_guts: *mut ::core::ffi::c_char,
-    pub re_fns: *mut ::core::ffi::c_char,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct pg_regmatch_t {
-    pub rm_so: pg_regoff_t,
-    pub rm_eo: pg_regoff_t,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct rm_detail_t {
-    pub rm_extend: pg_regmatch_t,
-}
-impl ReorderBufferChangeType {
-    pub const REORDER_BUFFER_CHANGE_INSERT: ReorderBufferChangeType = ReorderBufferChangeType(0);
-    pub const REORDER_BUFFER_CHANGE_UPDATE: ReorderBufferChangeType = ReorderBufferChangeType(1);
-    pub const REORDER_BUFFER_CHANGE_DELETE: ReorderBufferChangeType = ReorderBufferChangeType(2);
-    pub const REORDER_BUFFER_CHANGE_MESSAGE: ReorderBufferChangeType = ReorderBufferChangeType(3);
-    pub const REORDER_BUFFER_CHANGE_INVALIDATION: ReorderBufferChangeType = ReorderBufferChangeType(4);
-    pub const REORDER_BUFFER_CHANGE_INTERNAL_SNAPSHOT: ReorderBufferChangeType = ReorderBufferChangeType(5);
-    pub const REORDER_BUFFER_CHANGE_INTERNAL_COMMAND_ID: ReorderBufferChangeType = ReorderBufferChangeType(6);
-    pub const REORDER_BUFFER_CHANGE_INTERNAL_TUPLECID: ReorderBufferChangeType = ReorderBufferChangeType(7);
-    pub const REORDER_BUFFER_CHANGE_INTERNAL_SPEC_INSERT: ReorderBufferChangeType = ReorderBufferChangeType(8);
-    pub const REORDER_BUFFER_CHANGE_INTERNAL_SPEC_CONFIRM: ReorderBufferChangeType = ReorderBufferChangeType(9);
-    pub const REORDER_BUFFER_CHANGE_INTERNAL_SPEC_ABORT: ReorderBufferChangeType = ReorderBufferChangeType(10);
-    pub const REORDER_BUFFER_CHANGE_TRUNCATE: ReorderBufferChangeType = ReorderBufferChangeType(11);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct ReorderBufferChangeType(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct ReorderBufferChange {
-    pub lsn: XLogRecPtr,
-    pub action: ReorderBufferChangeType,
-    pub txn: *mut ReorderBufferTXN,
-    pub origin_id: RepOriginId,
-    pub data: ReorderBufferChange__bindgen_ty_1,
-    pub node: dlist_node,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union ReorderBufferChange__bindgen_ty_1 {
-    pub tp: ReorderBufferChange__bindgen_ty_1__bindgen_ty_1,
-    pub truncate: ReorderBufferChange__bindgen_ty_1__bindgen_ty_2,
-    pub msg: ReorderBufferChange__bindgen_ty_1__bindgen_ty_3,
-    pub snapshot: Snapshot,
-    pub command_id: CommandId,
-    pub tuplecid: ReorderBufferChange__bindgen_ty_1__bindgen_ty_4,
-    pub inval: ReorderBufferChange__bindgen_ty_1__bindgen_ty_5,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ReorderBufferChange__bindgen_ty_1__bindgen_ty_1 {
-    pub rlocator: RelFileLocator,
-    pub clear_toast_afterwards: bool,
-    pub oldtuple: HeapTuple,
-    pub newtuple: HeapTuple,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ReorderBufferChange__bindgen_ty_1__bindgen_ty_2 {
-    pub nrelids: Size,
-    pub cascade: bool,
-    pub restart_seqs: bool,
-    pub relids: *mut Oid,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ReorderBufferChange__bindgen_ty_1__bindgen_ty_3 {
-    pub prefix: *mut ::core::ffi::c_char,
-    pub message_size: Size,
-    pub message: *mut ::core::ffi::c_char,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ReorderBufferChange__bindgen_ty_1__bindgen_ty_4 {
-    pub locator: RelFileLocator,
-    pub tid: ItemPointerData,
-    pub cmin: CommandId,
-    pub cmax: CommandId,
-    pub combocid: CommandId,
-    pub subxid: TransactionId,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ReorderBufferChange__bindgen_ty_1__bindgen_ty_5 {
-    pub ninvalidations: uint32,
-    pub invalidations: *mut SharedInvalidationMessage,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct ReorderBufferTXN {
-    pub txn_flags: bits32,
-    pub xid: TransactionId,
-    pub toplevel_xid: TransactionId,
-    pub gid: *mut ::core::ffi::c_char,
-    pub first_lsn: XLogRecPtr,
-    pub final_lsn: XLogRecPtr,
-    pub end_lsn: XLogRecPtr,
-    pub toptxn: *mut ReorderBufferTXN,
-    pub restart_decoding_lsn: XLogRecPtr,
-    pub origin_id: RepOriginId,
-    pub origin_lsn: XLogRecPtr,
-    pub xact_time: ReorderBufferTXN__bindgen_ty_1,
-    pub base_snapshot: Snapshot,
-    pub base_snapshot_lsn: XLogRecPtr,
-    pub base_snapshot_node: dlist_node,
-    pub snapshot_now: Snapshot,
-    pub command_id: CommandId,
-    pub nentries: uint64,
-    pub nentries_mem: uint64,
-    pub changes: dlist_head,
-    pub tuplecids: dlist_head,
-    pub ntuplecids: uint64,
-    pub tuplecid_hash: *mut HTAB,
-    pub toast_hash: *mut HTAB,
-    pub subtxns: dlist_head,
-    pub nsubtxns: uint32,
-    pub ninvalidations: uint32,
-    pub invalidations: *mut SharedInvalidationMessage,
-    pub node: dlist_node,
-    pub catchange_node: dlist_node,
-    pub txn_node: pairingheap_node,
-    pub size: Size,
-    pub total_size: Size,
-    pub concurrent_abort: bool,
-    pub output_plugin_private: *mut ::core::ffi::c_void,
-    pub ninvalidations_distributed: uint32,
-    pub invalidations_distributed: *mut SharedInvalidationMessage,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union ReorderBufferTXN__bindgen_ty_1 {
-    pub commit_time: TimestampTz,
-    pub prepare_time: TimestampTz,
-    pub abort_time: TimestampTz,
-}
-pub type ReorderBufferApplyChangeCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        rb: *mut ReorderBuffer,
-        txn: *mut ReorderBufferTXN,
-        relation: Relation,
-        change: *mut ReorderBufferChange,
-    ),
->;
-pub type ReorderBufferApplyTruncateCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        rb: *mut ReorderBuffer,
-        txn: *mut ReorderBufferTXN,
-        nrelations: ::core::ffi::c_int,
-        relations: *mut Relation,
-        change: *mut ReorderBufferChange,
-    ),
->;
-pub type ReorderBufferBeginCB =
-    ::core::option::Option<unsafe extern "C-unwind" fn(rb: *mut ReorderBuffer, txn: *mut ReorderBufferTXN)>;
-pub type ReorderBufferCommitCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(rb: *mut ReorderBuffer, txn: *mut ReorderBufferTXN, commit_lsn: XLogRecPtr),
->;
-pub type ReorderBufferMessageCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        rb: *mut ReorderBuffer,
-        txn: *mut ReorderBufferTXN,
-        message_lsn: XLogRecPtr,
-        transactional: bool,
-        prefix: *const ::core::ffi::c_char,
-        sz: Size,
-        message: *const ::core::ffi::c_char,
-    ),
->;
-pub type ReorderBufferPrepareCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(rb: *mut ReorderBuffer, txn: *mut ReorderBufferTXN, prepare_lsn: XLogRecPtr),
->;
-pub type ReorderBufferCommitPreparedCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(rb: *mut ReorderBuffer, txn: *mut ReorderBufferTXN, commit_lsn: XLogRecPtr),
->;
-pub type ReorderBufferRollbackPreparedCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        rb: *mut ReorderBuffer,
-        txn: *mut ReorderBufferTXN,
-        prepare_end_lsn: XLogRecPtr,
-        prepare_time: TimestampTz,
-    ),
->;
-pub type ReorderBufferStreamStartCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(rb: *mut ReorderBuffer, txn: *mut ReorderBufferTXN, first_lsn: XLogRecPtr),
->;
-pub type ReorderBufferStreamStopCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(rb: *mut ReorderBuffer, txn: *mut ReorderBufferTXN, last_lsn: XLogRecPtr),
->;
-pub type ReorderBufferStreamAbortCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(rb: *mut ReorderBuffer, txn: *mut ReorderBufferTXN, abort_lsn: XLogRecPtr),
->;
-pub type ReorderBufferStreamPrepareCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(rb: *mut ReorderBuffer, txn: *mut ReorderBufferTXN, prepare_lsn: XLogRecPtr),
->;
-pub type ReorderBufferStreamCommitCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(rb: *mut ReorderBuffer, txn: *mut ReorderBufferTXN, commit_lsn: XLogRecPtr),
->;
-pub type ReorderBufferStreamChangeCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        rb: *mut ReorderBuffer,
-        txn: *mut ReorderBufferTXN,
-        relation: Relation,
-        change: *mut ReorderBufferChange,
-    ),
->;
-pub type ReorderBufferStreamMessageCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        rb: *mut ReorderBuffer,
-        txn: *mut ReorderBufferTXN,
-        message_lsn: XLogRecPtr,
-        transactional: bool,
-        prefix: *const ::core::ffi::c_char,
-        sz: Size,
-        message: *const ::core::ffi::c_char,
-    ),
->;
-pub type ReorderBufferStreamTruncateCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        rb: *mut ReorderBuffer,
-        txn: *mut ReorderBufferTXN,
-        nrelations: ::core::ffi::c_int,
-        relations: *mut Relation,
-        change: *mut ReorderBufferChange,
-    ),
->;
-pub type ReorderBufferUpdateProgressTxnCB = ::core::option::Option<
-    unsafe extern "C-unwind" fn(rb: *mut ReorderBuffer, txn: *mut ReorderBufferTXN, lsn: XLogRecPtr),
->;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ReorderBuffer {
-    pub by_txn: *mut HTAB,
-    pub toplevel_by_lsn: dlist_head,
-    pub txns_by_base_snapshot_lsn: dlist_head,
-    pub catchange_txns: dclist_head,
-    pub by_txn_last_xid: TransactionId,
-    pub by_txn_last_txn: *mut ReorderBufferTXN,
-    pub begin: ReorderBufferBeginCB,
-    pub apply_change: ReorderBufferApplyChangeCB,
-    pub apply_truncate: ReorderBufferApplyTruncateCB,
-    pub commit: ReorderBufferCommitCB,
-    pub message: ReorderBufferMessageCB,
-    pub begin_prepare: ReorderBufferBeginCB,
-    pub prepare: ReorderBufferPrepareCB,
-    pub commit_prepared: ReorderBufferCommitPreparedCB,
-    pub rollback_prepared: ReorderBufferRollbackPreparedCB,
-    pub stream_start: ReorderBufferStreamStartCB,
-    pub stream_stop: ReorderBufferStreamStopCB,
-    pub stream_abort: ReorderBufferStreamAbortCB,
-    pub stream_prepare: ReorderBufferStreamPrepareCB,
-    pub stream_commit: ReorderBufferStreamCommitCB,
-    pub stream_change: ReorderBufferStreamChangeCB,
-    pub stream_message: ReorderBufferStreamMessageCB,
-    pub stream_truncate: ReorderBufferStreamTruncateCB,
-    pub update_progress_txn: ReorderBufferUpdateProgressTxnCB,
-    pub private_data: *mut ::core::ffi::c_void,
-    pub output_rewrites: bool,
-    pub context: MemoryContext,
-    pub change_context: MemoryContext,
-    pub txn_context: MemoryContext,
-    pub tup_context: MemoryContext,
-    pub current_restart_decoding_lsn: XLogRecPtr,
-    pub outbuf: *mut ::core::ffi::c_char,
-    pub outbufsize: Size,
-    pub size: Size,
-    pub txn_heap: *mut pairingheap,
-    pub spillTxns: int64,
-    pub spillCount: int64,
-    pub spillBytes: int64,
-    pub streamTxns: int64,
-    pub streamCount: int64,
-    pub streamBytes: int64,
-    pub totalTxns: int64,
-    pub totalBytes: int64,
-}
-impl OutputPluginOutputType {
-    pub const OUTPUT_PLUGIN_BINARY_OUTPUT: OutputPluginOutputType = OutputPluginOutputType(0);
-    pub const OUTPUT_PLUGIN_TEXTUAL_OUTPUT: OutputPluginOutputType = OutputPluginOutputType(1);
-}
+impl OutputPluginOutputType {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct OutputPluginOutputType(pub ::core::ffi::c_uint);
@@ -10640,65 +5133,6 @@ pub struct OutputPluginCallbacks {
     pub stream_message_cb: LogicalDecodeStreamMessageCB,
     pub stream_truncate_cb: LogicalDecodeStreamTruncateCB,
 }
-impl ReplicationSlotPersistency {
-    pub const RS_PERSISTENT: ReplicationSlotPersistency = ReplicationSlotPersistency(0);
-    pub const RS_EPHEMERAL: ReplicationSlotPersistency = ReplicationSlotPersistency(1);
-    pub const RS_TEMPORARY: ReplicationSlotPersistency = ReplicationSlotPersistency(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct ReplicationSlotPersistency(pub ::core::ffi::c_uint);
-impl ReplicationSlotInvalidationCause {
-    pub const RS_INVAL_NONE: ReplicationSlotInvalidationCause = ReplicationSlotInvalidationCause(0);
-    pub const RS_INVAL_WAL_REMOVED: ReplicationSlotInvalidationCause = ReplicationSlotInvalidationCause(1);
-    pub const RS_INVAL_HORIZON: ReplicationSlotInvalidationCause = ReplicationSlotInvalidationCause(2);
-    pub const RS_INVAL_WAL_LEVEL: ReplicationSlotInvalidationCause = ReplicationSlotInvalidationCause(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct ReplicationSlotInvalidationCause(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ReplicationSlotPersistentData {
-    pub name: NameData,
-    pub database: Oid,
-    pub persistency: ReplicationSlotPersistency,
-    pub xmin: TransactionId,
-    pub catalog_xmin: TransactionId,
-    pub restart_lsn: XLogRecPtr,
-    pub invalidated: ReplicationSlotInvalidationCause,
-    pub confirmed_flush: XLogRecPtr,
-    pub two_phase_at: XLogRecPtr,
-    pub two_phase: bool,
-    pub plugin: NameData,
-    pub synced: ::core::ffi::c_char,
-    pub failover: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ReplicationSlot {
-    pub mutex: slock_t,
-    pub in_use: bool,
-    pub active_pid: pid_t,
-    pub just_dirtied: bool,
-    pub dirty: bool,
-    pub effective_xmin: TransactionId,
-    pub effective_catalog_xmin: TransactionId,
-    pub data: ReplicationSlotPersistentData,
-    pub io_in_progress_lock: LWLock,
-    pub active_cv: ConditionVariable,
-    pub candidate_catalog_xmin: TransactionId,
-    pub candidate_xmin_lsn: XLogRecPtr,
-    pub candidate_restart_valid: XLogRecPtr,
-    pub candidate_restart_lsn: XLogRecPtr,
-    pub last_saved_confirmed_flush: XLogRecPtr,
-    pub inactive_since: TimestampTz,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ReplicationSlotCtlData {
-    pub replication_slots: [ReplicationSlot; 1usize],
-}
 pub type LogicalOutputPluginWriterWrite = ::core::option::Option<
     unsafe extern "C-unwind" fn(lr: *mut LogicalDecodingContext, Ptr: XLogRecPtr, xid: TransactionId, last_write: bool),
 >;
@@ -10746,39 +5180,15 @@ pub struct XLogRecordBuffer {
     pub endptr: XLogRecPtr,
     pub record: *mut XLogReaderState,
 }
-impl SnapBuildState {
-    pub const SNAPBUILD_START: SnapBuildState = SnapBuildState(-1);
-    pub const SNAPBUILD_BUILDING_SNAPSHOT: SnapBuildState = SnapBuildState(0);
-    pub const SNAPBUILD_FULL_SNAPSHOT: SnapBuildState = SnapBuildState(1);
-    pub const SNAPBUILD_CONSISTENT: SnapBuildState = SnapBuildState(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct SnapBuildState(pub ::core::ffi::c_int);
-#[repr(C)]
-#[derive(Debug)]
-pub struct SnapBuild {
-    _unused: [u8; 0],
-}
-impl ReplicationKind {
-    pub const REPLICATION_KIND_PHYSICAL: ReplicationKind = ReplicationKind(0);
-    pub const REPLICATION_KIND_LOGICAL: ReplicationKind = ReplicationKind(1);
-}
+impl ReplicationKind {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ReplicationKind(pub ::core::ffi::c_uint);
-impl WalSndState {
-    pub const WALSNDSTATE_STARTUP: WalSndState = WalSndState(0);
-    pub const WALSNDSTATE_BACKUP: WalSndState = WalSndState(1);
-    pub const WALSNDSTATE_CATCHUP: WalSndState = WalSndState(2);
-    pub const WALSNDSTATE_STREAMING: WalSndState = WalSndState(3);
-    pub const WALSNDSTATE_STOPPING: WalSndState = WalSndState(4);
-}
+impl WalSndState {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct WalSndState(pub ::core::ffi::c_uint);
 #[repr(C)]
-#[derive(Debug, Copy, Clone)]
 pub struct WalSnd {
     pub pid: pid_t,
     pub state: WalSndState,
@@ -10797,25 +5207,6 @@ pub struct WalSnd {
     pub kind: ReplicationKind,
 }
 #[repr(C)]
-#[derive(Debug)]
-pub struct WalSndCtlData {
-    pub SyncRepQueue: [dlist_head; 3usize],
-    pub lsn: [XLogRecPtr; 3usize],
-    pub sync_standbys_status: bits8,
-    pub wal_flush_cv: ConditionVariable,
-    pub wal_replay_cv: ConditionVariable,
-    pub wal_confirm_rcv_cv: ConditionVariable,
-    pub walsnds: __IncompleteArrayField<WalSnd>,
-}
-impl ReplaceVarsNoMatchOption {
-    pub const REPLACEVARS_REPORT_ERROR: ReplaceVarsNoMatchOption = ReplaceVarsNoMatchOption(0);
-    pub const REPLACEVARS_CHANGE_VARNO: ReplaceVarsNoMatchOption = ReplaceVarsNoMatchOption(1);
-    pub const REPLACEVARS_SUBSTITUTE_NULL: ReplaceVarsNoMatchOption = ReplaceVarsNoMatchOption(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct ReplaceVarsNoMatchOption(pub ::core::ffi::c_uint);
-#[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct Barrier {
     pub mutex: slock_t,
@@ -10832,32 +5223,6 @@ pub struct BufFile {
     _unused: [u8; 0],
 }
 #[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct buftag {
-    pub spcOid: Oid,
-    pub dbOid: Oid,
-    pub relNumber: RelFileNumber,
-    pub forkNum: ForkNumber,
-    pub blockNum: BlockNumber,
-}
-pub type BufferTag = buftag;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct BufferDesc {
-    pub tag: BufferTag,
-    pub buf_id: ::core::ffi::c_int,
-    pub state: pg_atomic_uint32,
-    pub wait_backend_pgprocno: ::core::ffi::c_int,
-    pub freeNext: ::core::ffi::c_int,
-    pub content_lock: LWLock,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union BufferDescPadded {
-    pub bufferdesc: BufferDesc,
-    pub pad: [::core::ffi::c_char; 64usize],
-}
-#[repr(C)]
 #[derive(Debug)]
 pub struct BulkWriteState {
     _unused: [u8; 0],
@@ -10865,26 +5230,12 @@ pub struct BulkWriteState {
 pub type BulkWriteBuffer = *mut PGIOAlignedBlock;
 pub type pg_on_exit_callback =
     ::core::option::Option<unsafe extern "C-unwind" fn(code: ::core::ffi::c_int, arg: Datum)>;
-impl XLTW_Oper {
-    pub const XLTW_None: XLTW_Oper = XLTW_Oper(0);
-    pub const XLTW_Update: XLTW_Oper = XLTW_Oper(1);
-    pub const XLTW_Delete: XLTW_Oper = XLTW_Oper(2);
-    pub const XLTW_Lock: XLTW_Oper = XLTW_Oper(3);
-    pub const XLTW_LockUpdated: XLTW_Oper = XLTW_Oper(4);
-    pub const XLTW_InsertIndex: XLTW_Oper = XLTW_Oper(5);
-    pub const XLTW_InsertIndexUnique: XLTW_Oper = XLTW_Oper(6);
-    pub const XLTW_FetchUpdated: XLTW_Oper = XLTW_Oper(7);
-    pub const XLTW_RecheckExclusionConstr: XLTW_Oper = XLTW_Oper(8);
-}
+impl XLTW_Oper {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct XLTW_Oper(pub ::core::ffi::c_uint);
 impl GucContext {
-    pub const PGC_INTERNAL: GucContext = GucContext(0);
-    pub const PGC_POSTMASTER: GucContext = GucContext(1);
     pub const PGC_SIGHUP: GucContext = GucContext(2);
-    pub const PGC_SU_BACKEND: GucContext = GucContext(3);
-    pub const PGC_BACKEND: GucContext = GucContext(4);
     pub const PGC_SUSET: GucContext = GucContext(5);
     pub const PGC_USERSET: GucContext = GucContext(6);
 }
@@ -10892,31 +5243,13 @@ impl GucContext {
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct GucContext(pub ::core::ffi::c_uint);
 impl GucSource {
-    pub const PGC_S_DEFAULT: GucSource = GucSource(0);
-    pub const PGC_S_DYNAMIC_DEFAULT: GucSource = GucSource(1);
-    pub const PGC_S_ENV_VAR: GucSource = GucSource(2);
-    pub const PGC_S_FILE: GucSource = GucSource(3);
-    pub const PGC_S_ARGV: GucSource = GucSource(4);
-    pub const PGC_S_GLOBAL: GucSource = GucSource(5);
     pub const PGC_S_DATABASE: GucSource = GucSource(6);
     pub const PGC_S_USER: GucSource = GucSource(7);
-    pub const PGC_S_DATABASE_USER: GucSource = GucSource(8);
-    pub const PGC_S_CLIENT: GucSource = GucSource(9);
     pub const PGC_S_OVERRIDE: GucSource = GucSource(10);
-    pub const PGC_S_INTERACTIVE: GucSource = GucSource(11);
-    pub const PGC_S_TEST: GucSource = GucSource(12);
-    pub const PGC_S_SESSION: GucSource = GucSource(13);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct GucSource(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct config_enum_entry {
-    pub name: *const ::core::ffi::c_char,
-    pub val: ::core::ffi::c_int,
-    pub hidden: bool,
-}
 pub type GucBoolCheckHook = ::core::option::Option<
     unsafe extern "C-unwind" fn(newval: *mut bool, extra: *mut *mut ::core::ffi::c_void, source: GucSource) -> bool,
 >;
@@ -10937,13 +5270,6 @@ pub type GucStringCheckHook = ::core::option::Option<
         source: GucSource,
     ) -> bool,
 >;
-pub type GucEnumCheckHook = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        newval: *mut ::core::ffi::c_int,
-        extra: *mut *mut ::core::ffi::c_void,
-        source: GucSource,
-    ) -> bool,
->;
 pub type GucBoolAssignHook =
     ::core::option::Option<unsafe extern "C-unwind" fn(newval: bool, extra: *mut ::core::ffi::c_void)>;
 pub type GucIntAssignHook =
@@ -10953,23 +5279,8 @@ pub type GucRealAssignHook =
 pub type GucStringAssignHook = ::core::option::Option<
     unsafe extern "C-unwind" fn(newval: *const ::core::ffi::c_char, extra: *mut ::core::ffi::c_void),
 >;
-pub type GucEnumAssignHook =
-    ::core::option::Option<unsafe extern "C-unwind" fn(newval: ::core::ffi::c_int, extra: *mut ::core::ffi::c_void)>;
 pub type GucShowHook = ::core::option::Option<unsafe extern "C-unwind" fn() -> *const ::core::ffi::c_char>;
-impl GucAction {
-    pub const GUC_ACTION_SET: GucAction = GucAction(0);
-    pub const GUC_ACTION_LOCAL: GucAction = GucAction(1);
-    pub const GUC_ACTION_SAVE: GucAction = GucAction(2);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct GucAction(pub ::core::ffi::c_uint);
-impl ProcessUtilityContext {
-    pub const PROCESS_UTILITY_TOPLEVEL: ProcessUtilityContext = ProcessUtilityContext(0);
-    pub const PROCESS_UTILITY_QUERY: ProcessUtilityContext = ProcessUtilityContext(1);
-    pub const PROCESS_UTILITY_QUERY_NONATOMIC: ProcessUtilityContext = ProcessUtilityContext(2);
-    pub const PROCESS_UTILITY_SUBCOMMAND: ProcessUtilityContext = ProcessUtilityContext(3);
-}
+impl ProcessUtilityContext {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ProcessUtilityContext(pub ::core::ffi::c_uint);
@@ -10985,268 +5296,15 @@ pub type ProcessUtility_hook_type = ::core::option::Option<
         qc: *mut QueryCompletion,
     ),
 >;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TSDictionaryCacheEntry {
-    pub dictId: Oid,
-    pub isvalid: bool,
-    pub lexizeOid: Oid,
-    pub lexize: FmgrInfo,
-    pub dictCtx: MemoryContext,
-    pub dictData: *mut ::core::ffi::c_void,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct ListDictionary {
-    pub len: ::core::ffi::c_int,
-    pub dictIds: *mut Oid,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TSConfigCacheEntry {
-    pub cfgId: Oid,
-    pub isvalid: bool,
-    pub prsId: Oid,
-    pub lenmap: ::core::ffi::c_int,
-    pub map: *mut ListDictionary,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct TSLexeme {
-    pub nvariant: uint16,
-    pub flags: uint16,
-    pub lexeme: *mut ::core::ffi::c_char,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct DictSubState {
-    pub isend: bool,
-    pub getnext: bool,
-    pub private_state: *mut ::core::ffi::c_void,
-}
-pub type CCHashFN = ::core::option::Option<unsafe extern "C-unwind" fn(datum: Datum) -> uint32>;
-pub type CCFastEqualFN = ::core::option::Option<unsafe extern "C-unwind" fn(a: Datum, b: Datum) -> bool>;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct catcache {
-    pub id: ::core::ffi::c_int,
-    pub cc_nbuckets: ::core::ffi::c_int,
-    pub cc_tupdesc: TupleDesc,
-    pub cc_bucket: *mut dlist_head,
-    pub cc_hashfunc: [CCHashFN; 4usize],
-    pub cc_fastequal: [CCFastEqualFN; 4usize],
-    pub cc_keyno: [::core::ffi::c_int; 4usize],
-    pub cc_nkeys: ::core::ffi::c_int,
-    pub cc_ntup: ::core::ffi::c_int,
-    pub cc_nlist: ::core::ffi::c_int,
-    pub cc_nlbuckets: ::core::ffi::c_int,
-    pub cc_lbucket: *mut dlist_head,
-    pub cc_relname: *const ::core::ffi::c_char,
-    pub cc_reloid: Oid,
-    pub cc_indexoid: Oid,
-    pub cc_relisshared: bool,
-    pub cc_next: slist_node,
-    pub cc_skey: [ScanKeyData; 4usize],
-}
-pub type CatCache = catcache;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct catctup {
-    pub ct_magic: ::core::ffi::c_int,
-    pub hash_value: uint32,
-    pub keys: [Datum; 4usize],
-    pub cache_elem: dlist_node,
-    pub refcount: ::core::ffi::c_int,
-    pub dead: bool,
-    pub negative: bool,
-    pub tuple: HeapTupleData,
-    pub c_list: *mut catclist,
-    pub my_cache: *mut CatCache,
-}
-pub type CatCTup = catctup;
-#[repr(C)]
-#[derive(Debug)]
-pub struct catclist {
-    pub cl_magic: ::core::ffi::c_int,
-    pub hash_value: uint32,
-    pub cache_elem: dlist_node,
-    pub keys: [Datum; 4usize],
-    pub refcount: ::core::ffi::c_int,
-    pub dead: bool,
-    pub ordered: bool,
-    pub nkeys: ::core::ffi::c_short,
-    pub n_members: ::core::ffi::c_int,
-    pub my_cache: *mut CatCache,
-    pub members: __IncompleteArrayField<*mut CatCTup>,
-}
-pub type CatCList = catclist;
 pub type DateADT = int32;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct DateTimeErrorExtra {
-    pub dtee_timezone: *const ::core::ffi::c_char,
-    pub dtee_abbrev: *const ::core::ffi::c_char,
-}
-impl config_type {
-    pub const PGC_BOOL: config_type = config_type(0);
-    pub const PGC_INT: config_type = config_type(1);
-    pub const PGC_REAL: config_type = config_type(2);
-    pub const PGC_STRING: config_type = config_type(3);
-    pub const PGC_ENUM: config_type = config_type(4);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct config_type(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union config_var_val {
-    pub boolval: bool,
-    pub intval: ::core::ffi::c_int,
-    pub realval: f64,
-    pub stringval: *mut ::core::ffi::c_char,
-    pub enumval: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct config_var_value {
-    pub val: config_var_val,
-    pub extra: *mut ::core::ffi::c_void,
-}
-impl config_group {
-    pub const UNGROUPED: config_group = config_group(0);
-    pub const FILE_LOCATIONS: config_group = config_group(1);
-    pub const CONN_AUTH_SETTINGS: config_group = config_group(2);
-    pub const CONN_AUTH_TCP: config_group = config_group(3);
-    pub const CONN_AUTH_AUTH: config_group = config_group(4);
-    pub const CONN_AUTH_SSL: config_group = config_group(5);
-    pub const RESOURCES_MEM: config_group = config_group(6);
-    pub const RESOURCES_DISK: config_group = config_group(7);
-    pub const RESOURCES_KERNEL: config_group = config_group(8);
-    pub const RESOURCES_VACUUM_DELAY: config_group = config_group(9);
-    pub const RESOURCES_BGWRITER: config_group = config_group(10);
-    pub const RESOURCES_ASYNCHRONOUS: config_group = config_group(11);
-    pub const WAL_SETTINGS: config_group = config_group(12);
-    pub const WAL_CHECKPOINTS: config_group = config_group(13);
-    pub const WAL_ARCHIVING: config_group = config_group(14);
-    pub const WAL_RECOVERY: config_group = config_group(15);
-    pub const WAL_ARCHIVE_RECOVERY: config_group = config_group(16);
-    pub const WAL_RECOVERY_TARGET: config_group = config_group(17);
-    pub const WAL_SUMMARIZATION: config_group = config_group(18);
-    pub const REPLICATION_SENDING: config_group = config_group(19);
-    pub const REPLICATION_PRIMARY: config_group = config_group(20);
-    pub const REPLICATION_STANDBY: config_group = config_group(21);
-    pub const REPLICATION_SUBSCRIBERS: config_group = config_group(22);
-    pub const QUERY_TUNING_METHOD: config_group = config_group(23);
-    pub const QUERY_TUNING_COST: config_group = config_group(24);
-    pub const QUERY_TUNING_GEQO: config_group = config_group(25);
-    pub const QUERY_TUNING_OTHER: config_group = config_group(26);
-    pub const LOGGING_WHERE: config_group = config_group(27);
-    pub const LOGGING_WHEN: config_group = config_group(28);
-    pub const LOGGING_WHAT: config_group = config_group(29);
-    pub const PROCESS_TITLE: config_group = config_group(30);
-    pub const STATS_MONITORING: config_group = config_group(31);
-    pub const STATS_CUMULATIVE: config_group = config_group(32);
-    pub const AUTOVACUUM: config_group = config_group(33);
-    pub const CLIENT_CONN_STATEMENT: config_group = config_group(34);
-    pub const CLIENT_CONN_LOCALE: config_group = config_group(35);
-    pub const CLIENT_CONN_PRELOAD: config_group = config_group(36);
-    pub const CLIENT_CONN_OTHER: config_group = config_group(37);
-    pub const LOCK_MANAGEMENT: config_group = config_group(38);
-    pub const COMPAT_OPTIONS_PREVIOUS: config_group = config_group(39);
-    pub const COMPAT_OPTIONS_OTHER: config_group = config_group(40);
-    pub const ERROR_HANDLING_OPTIONS: config_group = config_group(41);
-    pub const PRESET_OPTIONS: config_group = config_group(42);
-    pub const CUSTOM_OPTIONS: config_group = config_group(43);
-    pub const DEVELOPER_OPTIONS: config_group = config_group(44);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct config_group(pub ::core::ffi::c_uint);
-impl GucStackState {
-    pub const GUC_SAVE: GucStackState = GucStackState(0);
-    pub const GUC_SET: GucStackState = GucStackState(1);
-    pub const GUC_LOCAL: GucStackState = GucStackState(2);
-    pub const GUC_SET_LOCAL: GucStackState = GucStackState(3);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct GucStackState(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct guc_stack {
-    pub prev: *mut guc_stack,
-    pub nest_level: ::core::ffi::c_int,
-    pub state: GucStackState,
-    pub source: GucSource,
-    pub scontext: GucContext,
-    pub masked_scontext: GucContext,
-    pub srole: Oid,
-    pub masked_srole: Oid,
-    pub prior: config_var_value,
-    pub masked: config_var_value,
-}
-pub type GucStack = guc_stack;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct config_generic {
-    pub name: *const ::core::ffi::c_char,
-    pub context: GucContext,
-    pub group: config_group,
-    pub short_desc: *const ::core::ffi::c_char,
-    pub long_desc: *const ::core::ffi::c_char,
-    pub flags: ::core::ffi::c_int,
-    pub vartype: config_type,
-    pub status: ::core::ffi::c_int,
-    pub source: GucSource,
-    pub reset_source: GucSource,
-    pub scontext: GucContext,
-    pub reset_scontext: GucContext,
-    pub srole: Oid,
-    pub reset_srole: Oid,
-    pub stack: *mut GucStack,
-    pub extra: *mut ::core::ffi::c_void,
-    pub nondef_link: dlist_node,
-    pub stack_link: slist_node,
-    pub report_link: slist_node,
-    pub last_reported: *mut ::core::ffi::c_char,
-    pub sourcefile: *mut ::core::ffi::c_char,
-    pub sourceline: ::core::ffi::c_int,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct inet_struct {
-    pub family: ::core::ffi::c_uchar,
-    pub bits: ::core::ffi::c_uchar,
-    pub ipaddr: [::core::ffi::c_uchar; 16usize],
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct inet {
-    pub vl_len_: [::core::ffi::c_char; 4usize],
-    pub inet_data: inet_struct,
-}
 pub type SyscacheCallbackFunction =
     ::core::option::Option<unsafe extern "C-unwind" fn(arg: Datum, cacheid: SysCacheIdentifier, hashvalue: uint32)>;
-pub type RelcacheCallbackFunction = ::core::option::Option<unsafe extern "C-unwind" fn(arg: Datum, relid: Oid)>;
 #[repr(C)]
 #[derive(Debug)]
 pub struct NumericData {
     _unused: [u8; 0],
 }
 pub type Numeric = *mut NumericData;
-impl JsonbIteratorToken {
-    pub const WJB_DONE: JsonbIteratorToken = JsonbIteratorToken(0);
-    pub const WJB_KEY: JsonbIteratorToken = JsonbIteratorToken(1);
-    pub const WJB_VALUE: JsonbIteratorToken = JsonbIteratorToken(2);
-    pub const WJB_ELEM: JsonbIteratorToken = JsonbIteratorToken(3);
-    pub const WJB_BEGIN_ARRAY: JsonbIteratorToken = JsonbIteratorToken(4);
-    pub const WJB_END_ARRAY: JsonbIteratorToken = JsonbIteratorToken(5);
-    pub const WJB_BEGIN_OBJECT: JsonbIteratorToken = JsonbIteratorToken(6);
-    pub const WJB_END_OBJECT: JsonbIteratorToken = JsonbIteratorToken(7);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct JsonbIteratorToken(pub ::core::ffi::c_uint);
 pub type JEntry = uint32;
 #[repr(C)]
 #[derive(Debug)]
@@ -11260,16 +5318,7 @@ pub struct Jsonb {
     pub vl_len_: int32,
     pub root: JsonbContainer,
 }
-impl jbvType {
-    pub const jbvNull: jbvType = jbvType(0);
-    pub const jbvString: jbvType = jbvType(1);
-    pub const jbvNumeric: jbvType = jbvType(2);
-    pub const jbvBool: jbvType = jbvType(3);
-    pub const jbvArray: jbvType = jbvType(16);
-    pub const jbvObject: jbvType = jbvType(17);
-    pub const jbvBinary: jbvType = jbvType(18);
-    pub const jbvDatetime: jbvType = jbvType(32);
-}
+impl jbvType {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct jbvType(pub ::core::ffi::c_uint);
@@ -11323,60 +5372,7 @@ pub struct JsonbValue__bindgen_ty_1__bindgen_ty_5 {
     pub typmod: int32,
     pub tz: ::core::ffi::c_int,
 }
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct JsonbPair {
-    pub key: JsonbValue,
-    pub value: JsonbValue,
-    pub order: uint32,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct JsonbParseState {
-    pub contVal: JsonbValue,
-    pub size: Size,
-    pub next: *mut JsonbParseState,
-    pub unique_keys: bool,
-    pub skip_nulls: bool,
-}
-impl JsonbIterState {
-    pub const JBI_ARRAY_START: JsonbIterState = JsonbIterState(0);
-    pub const JBI_ARRAY_ELEM: JsonbIterState = JsonbIterState(1);
-    pub const JBI_OBJECT_START: JsonbIterState = JsonbIterState(2);
-    pub const JBI_OBJECT_KEY: JsonbIterState = JsonbIterState(3);
-    pub const JBI_OBJECT_VALUE: JsonbIterState = JsonbIterState(4);
-}
-#[repr(transparent)]
-#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct JsonbIterState(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JsonbIterator {
-    pub container: *mut JsonbContainer,
-    pub nElems: uint32,
-    pub isScalar: bool,
-    pub children: *mut JEntry,
-    pub dataProper: *mut ::core::ffi::c_char,
-    pub curIndex: ::core::ffi::c_int,
-    pub curDataOffset: uint32,
-    pub curValueOffset: uint32,
-    pub state: JsonbIterState,
-    pub parent: *mut JsonbIterator,
-}
-impl JsonTypeCategory {
-    pub const JSONTYPE_NULL: JsonTypeCategory = JsonTypeCategory(0);
-    pub const JSONTYPE_BOOL: JsonTypeCategory = JsonTypeCategory(1);
-    pub const JSONTYPE_NUMERIC: JsonTypeCategory = JsonTypeCategory(2);
-    pub const JSONTYPE_DATE: JsonTypeCategory = JsonTypeCategory(3);
-    pub const JSONTYPE_TIMESTAMP: JsonTypeCategory = JsonTypeCategory(4);
-    pub const JSONTYPE_TIMESTAMPTZ: JsonTypeCategory = JsonTypeCategory(5);
-    pub const JSONTYPE_JSON: JsonTypeCategory = JsonTypeCategory(6);
-    pub const JSONTYPE_JSONB: JsonTypeCategory = JsonTypeCategory(7);
-    pub const JSONTYPE_ARRAY: JsonTypeCategory = JsonTypeCategory(8);
-    pub const JSONTYPE_COMPOSITE: JsonTypeCategory = JsonTypeCategory(9);
-    pub const JSONTYPE_CAST: JsonTypeCategory = JsonTypeCategory(10);
-    pub const JSONTYPE_OTHER: JsonTypeCategory = JsonTypeCategory(11);
-}
+impl JsonTypeCategory {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct JsonTypeCategory(pub ::core::ffi::c_uint);
@@ -11388,196 +5384,16 @@ pub struct JsonPath {
     pub data: __IncompleteArrayField<::core::ffi::c_char>,
 }
 impl JsonPathItemType {
-    pub const jpiNull: JsonPathItemType = JsonPathItemType(0);
-    pub const jpiString: JsonPathItemType = JsonPathItemType(1);
-    pub const jpiNumeric: JsonPathItemType = JsonPathItemType(2);
-    pub const jpiBool: JsonPathItemType = JsonPathItemType(3);
-    pub const jpiAnd: JsonPathItemType = JsonPathItemType(4);
-    pub const jpiOr: JsonPathItemType = JsonPathItemType(5);
-    pub const jpiNot: JsonPathItemType = JsonPathItemType(6);
-    pub const jpiIsUnknown: JsonPathItemType = JsonPathItemType(7);
     pub const jpiEqual: JsonPathItemType = JsonPathItemType(8);
     pub const jpiNotEqual: JsonPathItemType = JsonPathItemType(9);
     pub const jpiLess: JsonPathItemType = JsonPathItemType(10);
     pub const jpiGreater: JsonPathItemType = JsonPathItemType(11);
     pub const jpiLessOrEqual: JsonPathItemType = JsonPathItemType(12);
     pub const jpiGreaterOrEqual: JsonPathItemType = JsonPathItemType(13);
-    pub const jpiAdd: JsonPathItemType = JsonPathItemType(14);
-    pub const jpiSub: JsonPathItemType = JsonPathItemType(15);
-    pub const jpiMul: JsonPathItemType = JsonPathItemType(16);
-    pub const jpiDiv: JsonPathItemType = JsonPathItemType(17);
-    pub const jpiMod: JsonPathItemType = JsonPathItemType(18);
-    pub const jpiPlus: JsonPathItemType = JsonPathItemType(19);
-    pub const jpiMinus: JsonPathItemType = JsonPathItemType(20);
-    pub const jpiAnyArray: JsonPathItemType = JsonPathItemType(21);
-    pub const jpiAnyKey: JsonPathItemType = JsonPathItemType(22);
-    pub const jpiIndexArray: JsonPathItemType = JsonPathItemType(23);
-    pub const jpiAny: JsonPathItemType = JsonPathItemType(24);
-    pub const jpiKey: JsonPathItemType = JsonPathItemType(25);
-    pub const jpiCurrent: JsonPathItemType = JsonPathItemType(26);
-    pub const jpiRoot: JsonPathItemType = JsonPathItemType(27);
-    pub const jpiVariable: JsonPathItemType = JsonPathItemType(28);
-    pub const jpiFilter: JsonPathItemType = JsonPathItemType(29);
-    pub const jpiExists: JsonPathItemType = JsonPathItemType(30);
-    pub const jpiType: JsonPathItemType = JsonPathItemType(31);
-    pub const jpiSize: JsonPathItemType = JsonPathItemType(32);
-    pub const jpiAbs: JsonPathItemType = JsonPathItemType(33);
-    pub const jpiFloor: JsonPathItemType = JsonPathItemType(34);
-    pub const jpiCeiling: JsonPathItemType = JsonPathItemType(35);
-    pub const jpiDouble: JsonPathItemType = JsonPathItemType(36);
-    pub const jpiDatetime: JsonPathItemType = JsonPathItemType(37);
-    pub const jpiKeyValue: JsonPathItemType = JsonPathItemType(38);
-    pub const jpiSubscript: JsonPathItemType = JsonPathItemType(39);
-    pub const jpiLast: JsonPathItemType = JsonPathItemType(40);
-    pub const jpiStartsWith: JsonPathItemType = JsonPathItemType(41);
-    pub const jpiLikeRegex: JsonPathItemType = JsonPathItemType(42);
-    pub const jpiBigint: JsonPathItemType = JsonPathItemType(43);
-    pub const jpiBoolean: JsonPathItemType = JsonPathItemType(44);
-    pub const jpiDate: JsonPathItemType = JsonPathItemType(45);
-    pub const jpiDecimal: JsonPathItemType = JsonPathItemType(46);
-    pub const jpiInteger: JsonPathItemType = JsonPathItemType(47);
-    pub const jpiNumber: JsonPathItemType = JsonPathItemType(48);
-    pub const jpiStringFunc: JsonPathItemType = JsonPathItemType(49);
-    pub const jpiTime: JsonPathItemType = JsonPathItemType(50);
-    pub const jpiTimeTz: JsonPathItemType = JsonPathItemType(51);
-    pub const jpiTimestamp: JsonPathItemType = JsonPathItemType(52);
-    pub const jpiTimestampTz: JsonPathItemType = JsonPathItemType(53);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct JsonPathItemType(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct JsonPathItem {
-    pub type_: JsonPathItemType,
-    pub nextPos: int32,
-    pub base: *mut ::core::ffi::c_char,
-    pub content: JsonPathItem__bindgen_ty_1,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union JsonPathItem__bindgen_ty_1 {
-    pub args: JsonPathItem__bindgen_ty_1__bindgen_ty_1,
-    pub arg: int32,
-    pub array: JsonPathItem__bindgen_ty_1__bindgen_ty_2,
-    pub anybounds: JsonPathItem__bindgen_ty_1__bindgen_ty_3,
-    pub value: JsonPathItem__bindgen_ty_1__bindgen_ty_4,
-    pub like_regex: JsonPathItem__bindgen_ty_1__bindgen_ty_5,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JsonPathItem__bindgen_ty_1__bindgen_ty_1 {
-    pub left: int32,
-    pub right: int32,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JsonPathItem__bindgen_ty_1__bindgen_ty_2 {
-    pub nelems: int32,
-    pub elems: *mut JsonPathItem__bindgen_ty_1__bindgen_ty_2__bindgen_ty_1,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JsonPathItem__bindgen_ty_1__bindgen_ty_2__bindgen_ty_1 {
-    pub from: int32,
-    pub to: int32,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JsonPathItem__bindgen_ty_1__bindgen_ty_3 {
-    pub first: uint32,
-    pub last: uint32,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JsonPathItem__bindgen_ty_1__bindgen_ty_4 {
-    pub data: *mut ::core::ffi::c_char,
-    pub datalen: int32,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JsonPathItem__bindgen_ty_1__bindgen_ty_5 {
-    pub expr: int32,
-    pub pattern: *mut ::core::ffi::c_char,
-    pub patternlen: int32,
-    pub flags: uint32,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct OpBtreeInterpretation {
-    pub opfamily_id: Oid,
-    pub strategy: ::core::ffi::c_int,
-    pub oplefttype: Oid,
-    pub oprighttype: Oid,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AttStatsSlot {
-    pub staop: Oid,
-    pub stacoll: Oid,
-    pub valuetype: Oid,
-    pub values: *mut Datum,
-    pub nvalues: ::core::ffi::c_int,
-    pub numbers: *mut float4,
-    pub nnumbers: ::core::ffi::c_int,
-    pub values_arr: *mut ::core::ffi::c_void,
-    pub numbers_arr: *mut ::core::ffi::c_void,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PartitionKeyData {
-    pub strategy: PartitionStrategy,
-    pub partnatts: int16,
-    pub partattrs: *mut AttrNumber,
-    pub partexprs: *mut List,
-    pub partopfamily: *mut Oid,
-    pub partopcintype: *mut Oid,
-    pub partsupfunc: *mut FmgrInfo,
-    pub partcollation: *mut Oid,
-    pub parttypid: *mut Oid,
-    pub parttypmod: *mut int32,
-    pub parttyplen: *mut int16,
-    pub parttypbyval: *mut bool,
-    pub parttypalign: *mut ::core::ffi::c_char,
-    pub parttypcoll: *mut Oid,
-}
-#[repr(C)]
-#[derive(Debug)]
-pub struct UCollator {
-    _unused: [u8; 0],
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub struct pg_locale_struct {
-    pub provider: ::core::ffi::c_char,
-    pub deterministic: bool,
-    pub info: pg_locale_struct__bindgen_ty_1,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub union pg_locale_struct__bindgen_ty_1 {
-    pub builtin: pg_locale_struct__bindgen_ty_1__bindgen_ty_1,
-    pub lt: locale_t,
-    pub icu: pg_locale_struct__bindgen_ty_1__bindgen_ty_2,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct pg_locale_struct__bindgen_ty_1__bindgen_ty_1 {
-    pub locale: *const ::core::ffi::c_char,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct pg_locale_struct__bindgen_ty_1__bindgen_ty_2 {
-    pub locale: *const ::core::ffi::c_char,
-    pub ucol: *mut UCollator,
-}
-pub type pg_locale_t = *mut pg_locale_struct;
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct RangeType {
-    pub vl_len_: int32,
-    pub rangetypid: Oid,
-}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct RangeBound {
@@ -11591,209 +5407,14 @@ pub struct RangeBound {
 pub struct EstimationInfo {
     pub flags: uint32,
 }
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct VariableStatData {
-    pub var: *mut Node,
-    pub rel: *mut RelOptInfo,
-    pub statsTuple: HeapTuple,
-    pub freefunc: ::core::option::Option<unsafe extern "C-unwind" fn(tuple: HeapTuple)>,
-    pub vartype: Oid,
-    pub atttype: Oid,
-    pub atttypmod: int32,
-    pub isunique: bool,
-    pub acl_ok: bool,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct GenericCosts {
-    pub indexStartupCost: Cost,
-    pub indexTotalCost: Cost,
-    pub indexSelectivity: Selectivity,
-    pub indexCorrelation: f64,
-    pub numIndexPages: f64,
-    pub numIndexTuples: f64,
-    pub spc_random_page_cost: f64,
-    pub num_sa_scans: f64,
-}
-pub type get_relation_stats_hook_type = ::core::option::Option<
-    unsafe extern "C-unwind" fn(
-        root: *mut PlannerInfo,
-        rte: *mut RangeTblEntry,
-        attnum: AttrNumber,
-        vardata: *mut VariableStatData,
-    ) -> bool,
->;
 impl SysCacheIdentifier {
-    pub const AGGFNOID: SysCacheIdentifier = SysCacheIdentifier(0);
-    pub const AMNAME: SysCacheIdentifier = SysCacheIdentifier(1);
-    pub const AMOID: SysCacheIdentifier = SysCacheIdentifier(2);
-    pub const AMOPOPID: SysCacheIdentifier = SysCacheIdentifier(3);
-    pub const AMOPSTRATEGY: SysCacheIdentifier = SysCacheIdentifier(4);
-    pub const AMPROCNUM: SysCacheIdentifier = SysCacheIdentifier(5);
-    pub const ATTNAME: SysCacheIdentifier = SysCacheIdentifier(6);
-    pub const ATTNUM: SysCacheIdentifier = SysCacheIdentifier(7);
-    pub const AUTHMEMMEMROLE: SysCacheIdentifier = SysCacheIdentifier(8);
-    pub const AUTHMEMROLEMEM: SysCacheIdentifier = SysCacheIdentifier(9);
-    pub const AUTHNAME: SysCacheIdentifier = SysCacheIdentifier(10);
-    pub const AUTHOID: SysCacheIdentifier = SysCacheIdentifier(11);
-    pub const CASTSOURCETARGET: SysCacheIdentifier = SysCacheIdentifier(12);
-    pub const CLAAMNAMENSP: SysCacheIdentifier = SysCacheIdentifier(13);
-    pub const CLAOID: SysCacheIdentifier = SysCacheIdentifier(14);
-    pub const COLLNAMEENCNSP: SysCacheIdentifier = SysCacheIdentifier(15);
-    pub const COLLOID: SysCacheIdentifier = SysCacheIdentifier(16);
-    pub const CONDEFAULT: SysCacheIdentifier = SysCacheIdentifier(17);
-    pub const CONNAMENSP: SysCacheIdentifier = SysCacheIdentifier(18);
-    pub const CONSTROID: SysCacheIdentifier = SysCacheIdentifier(19);
-    pub const CONVOID: SysCacheIdentifier = SysCacheIdentifier(20);
-    pub const DATABASEOID: SysCacheIdentifier = SysCacheIdentifier(21);
-    pub const DEFACLROLENSPOBJ: SysCacheIdentifier = SysCacheIdentifier(22);
-    pub const ENUMOID: SysCacheIdentifier = SysCacheIdentifier(23);
-    pub const ENUMTYPOIDNAME: SysCacheIdentifier = SysCacheIdentifier(24);
-    pub const EVENTTRIGGERNAME: SysCacheIdentifier = SysCacheIdentifier(25);
-    pub const EVENTTRIGGEROID: SysCacheIdentifier = SysCacheIdentifier(26);
-    pub const FOREIGNDATAWRAPPERNAME: SysCacheIdentifier = SysCacheIdentifier(27);
-    pub const FOREIGNDATAWRAPPEROID: SysCacheIdentifier = SysCacheIdentifier(28);
-    pub const FOREIGNSERVERNAME: SysCacheIdentifier = SysCacheIdentifier(29);
-    pub const FOREIGNSERVEROID: SysCacheIdentifier = SysCacheIdentifier(30);
-    pub const FOREIGNTABLEREL: SysCacheIdentifier = SysCacheIdentifier(31);
-    pub const INDEXRELID: SysCacheIdentifier = SysCacheIdentifier(32);
-    pub const LANGNAME: SysCacheIdentifier = SysCacheIdentifier(33);
-    pub const LANGOID: SysCacheIdentifier = SysCacheIdentifier(34);
-    pub const NAMESPACENAME: SysCacheIdentifier = SysCacheIdentifier(35);
-    pub const NAMESPACEOID: SysCacheIdentifier = SysCacheIdentifier(36);
-    pub const OPERNAMENSP: SysCacheIdentifier = SysCacheIdentifier(37);
-    pub const OPEROID: SysCacheIdentifier = SysCacheIdentifier(38);
-    pub const OPFAMILYAMNAMENSP: SysCacheIdentifier = SysCacheIdentifier(39);
-    pub const OPFAMILYOID: SysCacheIdentifier = SysCacheIdentifier(40);
-    pub const PARAMETERACLNAME: SysCacheIdentifier = SysCacheIdentifier(41);
-    pub const PARAMETERACLOID: SysCacheIdentifier = SysCacheIdentifier(42);
-    pub const PARTRELID: SysCacheIdentifier = SysCacheIdentifier(43);
-    pub const PROCNAMEARGSNSP: SysCacheIdentifier = SysCacheIdentifier(44);
-    pub const PROCOID: SysCacheIdentifier = SysCacheIdentifier(45);
-    pub const PUBLICATIONNAME: SysCacheIdentifier = SysCacheIdentifier(46);
-    pub const PUBLICATIONNAMESPACE: SysCacheIdentifier = SysCacheIdentifier(47);
-    pub const PUBLICATIONNAMESPACEMAP: SysCacheIdentifier = SysCacheIdentifier(48);
-    pub const PUBLICATIONOID: SysCacheIdentifier = SysCacheIdentifier(49);
-    pub const PUBLICATIONREL: SysCacheIdentifier = SysCacheIdentifier(50);
-    pub const PUBLICATIONRELMAP: SysCacheIdentifier = SysCacheIdentifier(51);
-    pub const RANGEMULTIRANGE: SysCacheIdentifier = SysCacheIdentifier(52);
-    pub const RANGETYPE: SysCacheIdentifier = SysCacheIdentifier(53);
-    pub const RELNAMENSP: SysCacheIdentifier = SysCacheIdentifier(54);
     pub const RELOID: SysCacheIdentifier = SysCacheIdentifier(55);
-    pub const REPLORIGIDENT: SysCacheIdentifier = SysCacheIdentifier(56);
-    pub const REPLORIGNAME: SysCacheIdentifier = SysCacheIdentifier(57);
-    pub const RULERELNAME: SysCacheIdentifier = SysCacheIdentifier(58);
-    pub const SEQRELID: SysCacheIdentifier = SysCacheIdentifier(59);
-    pub const STATEXTDATASTXOID: SysCacheIdentifier = SysCacheIdentifier(60);
-    pub const STATEXTNAMENSP: SysCacheIdentifier = SysCacheIdentifier(61);
-    pub const STATEXTOID: SysCacheIdentifier = SysCacheIdentifier(62);
-    pub const STATRELATTINH: SysCacheIdentifier = SysCacheIdentifier(63);
-    pub const SUBSCRIPTIONNAME: SysCacheIdentifier = SysCacheIdentifier(64);
-    pub const SUBSCRIPTIONOID: SysCacheIdentifier = SysCacheIdentifier(65);
-    pub const SUBSCRIPTIONRELMAP: SysCacheIdentifier = SysCacheIdentifier(66);
-    pub const TABLESPACEOID: SysCacheIdentifier = SysCacheIdentifier(67);
-    pub const TRFOID: SysCacheIdentifier = SysCacheIdentifier(68);
-    pub const TRFTYPELANG: SysCacheIdentifier = SysCacheIdentifier(69);
-    pub const TSCONFIGMAP: SysCacheIdentifier = SysCacheIdentifier(70);
-    pub const TSCONFIGNAMENSP: SysCacheIdentifier = SysCacheIdentifier(71);
-    pub const TSCONFIGOID: SysCacheIdentifier = SysCacheIdentifier(72);
-    pub const TSDICTNAMENSP: SysCacheIdentifier = SysCacheIdentifier(73);
-    pub const TSDICTOID: SysCacheIdentifier = SysCacheIdentifier(74);
-    pub const TSPARSERNAMENSP: SysCacheIdentifier = SysCacheIdentifier(75);
-    pub const TSPARSEROID: SysCacheIdentifier = SysCacheIdentifier(76);
-    pub const TSTEMPLATENAMENSP: SysCacheIdentifier = SysCacheIdentifier(77);
-    pub const TSTEMPLATEOID: SysCacheIdentifier = SysCacheIdentifier(78);
-    pub const TYPENAMENSP: SysCacheIdentifier = SysCacheIdentifier(79);
-    pub const TYPEOID: SysCacheIdentifier = SysCacheIdentifier(80);
-    pub const USERMAPPINGOID: SysCacheIdentifier = SysCacheIdentifier(81);
-    pub const USERMAPPINGUSERSERVER: SysCacheIdentifier = SysCacheIdentifier(82);
-    pub const ZEXTENSIONOID: SysCacheIdentifier = SysCacheIdentifier(83);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct SysCacheIdentifier(pub ::core::ffi::c_uint);
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct pg_uuid_t {
-    pub data: [::core::ffi::c_uchar; 16usize],
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct AttrMissing {
-    pub _address: u8,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct _MdfdVec {
-    pub _address: u8,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct RowSecurityDesc {
-    pub _address: u8,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct FdwRoutine {
-    pub _address: u8,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JitContext {
-    pub _address: u8,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct JitInstrumentation {
-    pub _address: u8,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct SharedJitInstrumentation {
-    pub _address: u8,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct PartitionTupleRouting {
-    pub _address: u8,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct HashAggSpill {
-    pub _address: u8,
-}
-#[repr(C)]
-#[derive(Debug, Copy, Clone)]
-pub struct re_dfa_t {
-    pub _address: u8,
-}
 unsafe extern "C-unwind" {
     pub fn pg_usleep(microsec: ::core::ffi::c_long);
-    pub fn pg_strcasecmp(s1: *const ::core::ffi::c_char, s2: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
-    pub fn pg_strncasecmp(
-        s1: *const ::core::ffi::c_char,
-        s2: *const ::core::ffi::c_char,
-        n: usize,
-    ) -> ::core::ffi::c_int;
-    pub fn pg_ascii_tolower(ch: ::core::ffi::c_uchar) -> ::core::ffi::c_uchar;
-    pub fn pg_snprintf(
-        str_: *mut ::core::ffi::c_char,
-        count: usize,
-        fmt: *const ::core::ffi::c_char,
-        ...
-    ) -> ::core::ffi::c_int;
-    pub fn pg_qsort(
-        base: *mut ::core::ffi::c_void,
-        nel: usize,
-        elsize: usize,
-        cmp: ::core::option::Option<
-            unsafe extern "C-unwind" fn(
-                arg1: *const ::core::ffi::c_void,
-                arg2: *const ::core::ffi::c_void,
-            ) -> ::core::ffi::c_int,
-        >,
-    );
     pub fn qsort_arg(
         base: *mut ::core::ffi::c_void,
         nel: usize,
@@ -11803,83 +5424,24 @@ unsafe extern "C-unwind" {
     );
     pub fn pg_strong_random(buf: *mut ::core::ffi::c_void, len: usize) -> bool;
     pub fn pqsignal(signo: ::core::ffi::c_int, func: pqsigfunc) -> pqsigfunc;
-    pub fn makeStringInfo() -> StringInfo;
     pub fn initStringInfo(str_: StringInfo);
-    pub fn resetStringInfo(str_: StringInfo);
-    pub fn appendStringInfo(str_: StringInfo, fmt: *const ::core::ffi::c_char, ...);
     pub fn appendStringInfoString(str_: StringInfo, s: *const ::core::ffi::c_char);
-    pub fn appendStringInfoChar(str_: StringInfo, ch: ::core::ffi::c_char);
     pub fn appendBinaryStringInfo(str_: StringInfo, data: *const ::core::ffi::c_void, datalen: ::core::ffi::c_int);
     pub fn enlargeStringInfo(str_: StringInfo, needed: ::core::ffi::c_int);
-    pub fn message_level_is_interesting(elevel: ::core::ffi::c_int) -> bool;
     pub fn errstart(elevel: ::core::ffi::c_int, domain: *const ::core::ffi::c_char) -> bool;
-    pub fn errstart_cold(elevel: ::core::ffi::c_int, domain: *const ::core::ffi::c_char) -> bool;
     pub fn errfinish(
         filename: *const ::core::ffi::c_char,
         lineno: ::core::ffi::c_int,
         funcname: *const ::core::ffi::c_char,
     );
     pub fn errcode(sqlerrcode: ::core::ffi::c_int) -> ::core::ffi::c_int;
-    pub fn errcode_for_file_access() -> ::core::ffi::c_int;
-    pub fn errcode_for_socket_access() -> ::core::ffi::c_int;
-    pub fn errmsg(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
     pub fn errmsg_internal(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
-    pub fn errmsg_plural(
-        fmt_singular: *const ::core::ffi::c_char,
-        fmt_plural: *const ::core::ffi::c_char,
-        n: ::core::ffi::c_ulong,
-        ...
-    ) -> ::core::ffi::c_int;
     pub fn errdetail(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
-    pub fn errdetail_internal(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
-    pub fn errdetail_log(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
-    pub fn errdetail_log_plural(
-        fmt_singular: *const ::core::ffi::c_char,
-        fmt_plural: *const ::core::ffi::c_char,
-        n: ::core::ffi::c_ulong,
-        ...
-    ) -> ::core::ffi::c_int;
-    pub fn errdetail_plural(
-        fmt_singular: *const ::core::ffi::c_char,
-        fmt_plural: *const ::core::ffi::c_char,
-        n: ::core::ffi::c_ulong,
-        ...
-    ) -> ::core::ffi::c_int;
-    pub fn errhint(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
-    pub fn errhint_plural(
-        fmt_singular: *const ::core::ffi::c_char,
-        fmt_plural: *const ::core::ffi::c_char,
-        n: ::core::ffi::c_ulong,
-        ...
-    ) -> ::core::ffi::c_int;
-    pub fn set_errcontext_domain(domain: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
-    pub fn errcontext_msg(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
-    pub fn errhidestmt(hide_stmt: bool) -> ::core::ffi::c_int;
-    pub fn errhidecontext(hide_ctx: bool) -> ::core::ffi::c_int;
-    pub fn errbacktrace() -> ::core::ffi::c_int;
-    pub fn errposition(cursorpos: ::core::ffi::c_int) -> ::core::ffi::c_int;
-    pub fn err_generic_string(field: ::core::ffi::c_int, str_: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
-    pub fn geterrcode() -> ::core::ffi::c_int;
-    pub fn errsave_start(context: *mut Node, domain: *const ::core::ffi::c_char) -> bool;
-    pub fn errsave_finish(
-        context: *mut Node,
-        filename: *const ::core::ffi::c_char,
-        lineno: ::core::ffi::c_int,
-        funcname: *const ::core::ffi::c_char,
-    );
-    pub fn pre_format_elog_string(errnumber: ::core::ffi::c_int, domain: *const ::core::ffi::c_char);
-    pub fn format_elog_string(fmt: *const ::core::ffi::c_char, ...) -> *mut ::core::ffi::c_char;
     pub static mut error_context_stack: *mut ErrorContextCallback;
-    pub static mut PG_exception_stack: *mut sigjmp_buf;
-    pub fn EmitErrorReport();
     pub fn CopyErrorData() -> *mut ErrorData;
     pub fn FreeErrorData(edata: *mut ErrorData);
     pub fn FlushErrorState();
-    pub fn ReThrowError(edata: *mut ErrorData) -> !;
-    pub fn ThrowErrorData(edata: *mut ErrorData);
-    pub fn pg_re_throw() -> !;
     pub fn unpack_sql_state(sql_state: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;
-    pub fn error_severity(elevel: ::core::ffi::c_int) -> *const ::core::ffi::c_char;
     pub static mut CurrentMemoryContext: MemoryContext;
     pub fn MemoryContextAlloc(context: MemoryContext, size: Size) -> *mut ::core::ffi::c_void;
     pub fn MemoryContextAllocZero(context: MemoryContext, size: Size) -> *mut ::core::ffi::c_void;
@@ -11896,34 +5458,9 @@ unsafe extern "C-unwind" {
     ) -> *mut ::core::ffi::c_void;
     pub fn palloc(size: Size) -> *mut ::core::ffi::c_void;
     pub fn palloc0(size: Size) -> *mut ::core::ffi::c_void;
-    pub fn palloc_extended(size: Size, flags: ::core::ffi::c_int) -> *mut ::core::ffi::c_void;
-    pub fn palloc_aligned(size: Size, alignto: Size, flags: ::core::ffi::c_int) -> *mut ::core::ffi::c_void;
     #[must_use]
     pub fn repalloc(pointer: *mut ::core::ffi::c_void, size: Size) -> *mut ::core::ffi::c_void;
-    #[must_use]
-    pub fn repalloc_extended(
-        pointer: *mut ::core::ffi::c_void,
-        size: Size,
-        flags: ::core::ffi::c_int,
-    ) -> *mut ::core::ffi::c_void;
-    #[must_use]
-    pub fn repalloc0(pointer: *mut ::core::ffi::c_void, oldsize: Size, size: Size) -> *mut ::core::ffi::c_void;
     pub fn pfree(pointer: *mut ::core::ffi::c_void);
-    pub fn add_size(s1: Size, s2: Size) -> Size;
-    pub fn mul_size(s1: Size, s2: Size) -> Size;
-    pub fn palloc_mul(s1: Size, s2: Size) -> *mut ::core::ffi::c_void;
-    pub fn palloc0_mul(s1: Size, s2: Size) -> *mut ::core::ffi::c_void;
-    pub fn palloc_mul_extended(s1: Size, s2: Size, flags: ::core::ffi::c_int) -> *mut ::core::ffi::c_void;
-    #[must_use]
-    pub fn repalloc_mul(p: *mut ::core::ffi::c_void, s1: Size, s2: Size) -> *mut ::core::ffi::c_void;
-    #[must_use]
-    pub fn repalloc_mul_extended(
-        p: *mut ::core::ffi::c_void,
-        s1: Size,
-        s2: Size,
-        flags: ::core::ffi::c_int,
-    ) -> *mut ::core::ffi::c_void;
-    pub fn MemoryContextAllocHuge(context: MemoryContext, size: Size) -> *mut ::core::ffi::c_void;
     #[must_use]
     pub fn repalloc_huge(pointer: *mut ::core::ffi::c_void, size: Size) -> *mut ::core::ffi::c_void;
     pub fn MemoryContextRegisterResetCallback(context: MemoryContext, cb: *mut MemoryContextCallback);
@@ -11933,150 +5470,18 @@ unsafe extern "C-unwind" {
     pub fn psprintf(fmt: *const ::core::ffi::c_char, ...) -> *mut ::core::ffi::c_char;
     pub fn fmgr_info(functionId: Oid, finfo: *mut FmgrInfo);
     pub fn fmgr_info_cxt(functionId: Oid, finfo: *mut FmgrInfo, mcxt: MemoryContext);
-    pub fn fmgr_info_copy(dstinfo: *mut FmgrInfo, srcinfo: *mut FmgrInfo, destcxt: MemoryContext);
     pub fn pg_detoast_datum(datum: *mut varlena) -> *mut varlena;
     pub fn pg_detoast_datum_copy(datum: *mut varlena) -> *mut varlena;
     pub fn pg_detoast_datum_slice(datum: *mut varlena, first: int32, count: int32) -> *mut varlena;
     pub fn pg_detoast_datum_packed(datum: *mut varlena) -> *mut varlena;
-    pub fn DatumGetHeapTupleHeader(t: Datum) -> *mut HeapTupleHeaderData;
     pub fn _PG_init();
     pub fn DirectFunctionCall1Coll(func: PGFunction, collation: Oid, arg1: Datum) -> Datum;
     pub fn DirectFunctionCall2Coll(func: PGFunction, collation: Oid, arg1: Datum, arg2: Datum) -> Datum;
     pub fn DirectFunctionCall3Coll(func: PGFunction, collation: Oid, arg1: Datum, arg2: Datum, arg3: Datum) -> Datum;
-    pub fn DirectFunctionCall4Coll(
-        func: PGFunction,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-    ) -> Datum;
-    pub fn DirectFunctionCall5Coll(
-        func: PGFunction,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-    ) -> Datum;
-    pub fn DirectFunctionCall6Coll(
-        func: PGFunction,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-        arg6: Datum,
-    ) -> Datum;
-    pub fn DirectFunctionCall7Coll(
-        func: PGFunction,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-        arg6: Datum,
-        arg7: Datum,
-    ) -> Datum;
-    pub fn DirectFunctionCall8Coll(
-        func: PGFunction,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-        arg6: Datum,
-        arg7: Datum,
-        arg8: Datum,
-    ) -> Datum;
-    pub fn DirectFunctionCall9Coll(
-        func: PGFunction,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-        arg6: Datum,
-        arg7: Datum,
-        arg8: Datum,
-        arg9: Datum,
-    ) -> Datum;
-    pub fn FunctionCall0Coll(flinfo: *mut FmgrInfo, collation: Oid) -> Datum;
     pub fn FunctionCall1Coll(flinfo: *mut FmgrInfo, collation: Oid, arg1: Datum) -> Datum;
     pub fn FunctionCall2Coll(flinfo: *mut FmgrInfo, collation: Oid, arg1: Datum, arg2: Datum) -> Datum;
-    pub fn FunctionCall3Coll(flinfo: *mut FmgrInfo, collation: Oid, arg1: Datum, arg2: Datum, arg3: Datum) -> Datum;
-    pub fn FunctionCall4Coll(
-        flinfo: *mut FmgrInfo,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-    ) -> Datum;
-    pub fn FunctionCall5Coll(
-        flinfo: *mut FmgrInfo,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-    ) -> Datum;
-    pub fn FunctionCall6Coll(
-        flinfo: *mut FmgrInfo,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-        arg6: Datum,
-    ) -> Datum;
-    pub fn FunctionCall7Coll(
-        flinfo: *mut FmgrInfo,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-        arg6: Datum,
-        arg7: Datum,
-    ) -> Datum;
-    pub fn FunctionCall8Coll(
-        flinfo: *mut FmgrInfo,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-        arg6: Datum,
-        arg7: Datum,
-        arg8: Datum,
-    ) -> Datum;
-    pub fn FunctionCall9Coll(
-        flinfo: *mut FmgrInfo,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-        arg6: Datum,
-        arg7: Datum,
-        arg8: Datum,
-        arg9: Datum,
-    ) -> Datum;
-    pub fn OidFunctionCall0Coll(functionId: Oid, collation: Oid) -> Datum;
     pub fn OidFunctionCall1Coll(functionId: Oid, collation: Oid, arg1: Datum) -> Datum;
     pub fn OidFunctionCall2Coll(functionId: Oid, collation: Oid, arg1: Datum, arg2: Datum) -> Datum;
-    pub fn OidFunctionCall3Coll(functionId: Oid, collation: Oid, arg1: Datum, arg2: Datum, arg3: Datum) -> Datum;
     pub fn OidFunctionCall4Coll(
         functionId: Oid,
         collation: Oid,
@@ -12085,75 +5490,6 @@ unsafe extern "C-unwind" {
         arg3: Datum,
         arg4: Datum,
     ) -> Datum;
-    pub fn OidFunctionCall5Coll(
-        functionId: Oid,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-    ) -> Datum;
-    pub fn OidFunctionCall6Coll(
-        functionId: Oid,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-        arg6: Datum,
-    ) -> Datum;
-    pub fn OidFunctionCall7Coll(
-        functionId: Oid,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-        arg6: Datum,
-        arg7: Datum,
-    ) -> Datum;
-    pub fn OidFunctionCall8Coll(
-        functionId: Oid,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-        arg6: Datum,
-        arg7: Datum,
-        arg8: Datum,
-    ) -> Datum;
-    pub fn OidFunctionCall9Coll(
-        functionId: Oid,
-        collation: Oid,
-        arg1: Datum,
-        arg2: Datum,
-        arg3: Datum,
-        arg4: Datum,
-        arg5: Datum,
-        arg6: Datum,
-        arg7: Datum,
-        arg8: Datum,
-        arg9: Datum,
-    ) -> Datum;
-    pub fn InputFunctionCall(
-        flinfo: *mut FmgrInfo,
-        str_: *mut ::core::ffi::c_char,
-        typioparam: Oid,
-        typmod: int32,
-    ) -> Datum;
-    pub fn InputFunctionCallSafe(
-        flinfo: *mut FmgrInfo,
-        str_: *mut ::core::ffi::c_char,
-        typioparam: Oid,
-        typmod: int32,
-        escontext: fmNodePtr,
-        result: *mut Datum,
-    ) -> bool;
     pub fn DirectInputFunctionCallSafe(
         func: PGFunction,
         str_: *mut ::core::ffi::c_char,
@@ -12170,21 +5506,7 @@ unsafe extern "C-unwind" {
     ) -> Datum;
     pub fn OutputFunctionCall(flinfo: *mut FmgrInfo, val: Datum) -> *mut ::core::ffi::c_char;
     pub fn OidOutputFunctionCall(functionId: Oid, val: Datum) -> *mut ::core::ffi::c_char;
-    pub fn fmgr_internal_function(proname: *const ::core::ffi::c_char) -> Oid;
     pub fn get_fn_expr_argtype(flinfo: *mut FmgrInfo, argnum: ::core::ffi::c_int) -> Oid;
-    pub fn get_fn_expr_variadic(flinfo: *mut FmgrInfo) -> bool;
-    pub fn load_external_function(
-        filename: *const ::core::ffi::c_char,
-        funcname: *const ::core::ffi::c_char,
-        signalNotFound: bool,
-        filehandle: *mut *mut ::core::ffi::c_void,
-    ) -> *mut ::core::ffi::c_void;
-    pub fn lookup_external_function(
-        filehandle: *mut ::core::ffi::c_void,
-        funcname: *const ::core::ffi::c_char,
-    ) -> *mut ::core::ffi::c_void;
-    pub fn find_rendezvous_variable(varName: *const ::core::ffi::c_char) -> *mut *mut ::core::ffi::c_void;
-    pub fn AggCheckCallContext(fcinfo: FunctionCallInfo, aggcontext: *mut MemoryContext) -> ::core::ffi::c_int;
     pub fn ScanKeyInit(
         entry: ScanKey,
         attributeNumber: AttrNumber,
@@ -12202,57 +5524,23 @@ unsafe extern "C-unwind" {
         procedure: RegProcedure,
         argument: Datum,
     );
-    pub fn ItemPointerEquals(pointer1: ItemPointer, pointer2: ItemPointer) -> bool;
-    pub fn ItemPointerCompare(arg1: ItemPointer, arg2: ItemPointer) -> int32;
-    pub fn ItemPointerInc(pointer: ItemPointer);
-    pub fn ItemPointerDec(pointer: ItemPointer);
-    pub fn dsm_create(size: Size, flags: ::core::ffi::c_int) -> *mut dsm_segment;
-    pub fn dsm_attach(h: dsm_handle) -> *mut dsm_segment;
     pub fn dsm_detach(seg: *mut dsm_segment);
-    pub fn dsm_pin_mapping(seg: *mut dsm_segment);
-    pub fn dsm_pin_segment(seg: *mut dsm_segment);
     pub fn dsm_unpin_segment(handle: dsm_handle);
     pub fn dsm_find_mapping(handle: dsm_handle) -> *mut dsm_segment;
     pub fn dsm_segment_address(seg: *mut dsm_segment) -> *mut ::core::ffi::c_void;
-    pub fn dsm_segment_map_length(seg: *mut dsm_segment) -> Size;
     pub fn dsm_segment_handle(seg: *mut dsm_segment) -> dsm_handle;
-    pub fn on_dsm_detach(seg: *mut dsm_segment, function: on_dsm_detach_callback, arg: Datum);
-    pub fn cancel_on_dsm_detach(seg: *mut dsm_segment, function: on_dsm_detach_callback, arg: Datum);
-    pub fn dsa_create_in_place_ext(
-        place: *mut ::core::ffi::c_void,
-        size: usize,
-        tranche_id: ::core::ffi::c_int,
-        segment: *mut dsm_segment,
-        init_segment_size: usize,
-        max_segment_size: usize,
-    ) -> *mut dsa_area;
-    pub fn dsa_attach(handle: dsa_handle) -> *mut dsa_area;
-    pub fn dsa_attach_in_place(place: *mut ::core::ffi::c_void, segment: *mut dsm_segment) -> *mut dsa_area;
-    pub fn dsa_pin_mapping(area: *mut dsa_area);
     pub fn dsa_detach(area: *mut dsa_area);
-    pub fn dsa_pin(area: *mut dsa_area);
-    pub fn dsa_unpin(area: *mut dsa_area);
-    pub fn dsa_minimum_size() -> usize;
-    pub fn dsa_get_handle(area: *mut dsa_area) -> dsa_handle;
     pub fn dsa_allocate_extended(area: *mut dsa_area, size: usize, flags: ::core::ffi::c_int) -> dsa_pointer;
     pub fn dsa_free(area: *mut dsa_area, dp: dsa_pointer);
     pub fn dsa_get_address(area: *mut dsa_area, dp: dsa_pointer) -> *mut ::core::ffi::c_void;
     pub fn dsa_get_total_size(area: *mut dsa_area) -> usize;
-    pub fn tbm_create(maxbytes: ::core::ffi::c_long, dsa: *mut dsa_area) -> *mut TIDBitmap;
-    pub fn tbm_free(tbm: *mut TIDBitmap);
     pub fn tbm_add_tuples(tbm: *mut TIDBitmap, tids: ItemPointer, ntids: ::core::ffi::c_int, recheck: bool);
     pub fn tbm_add_page(tbm: *mut TIDBitmap, pageno: BlockNumber);
-    pub fn tbm_begin_iterate(tbm: *mut TIDBitmap) -> *mut TBMIterator;
-    pub fn tbm_iterate(iterator: *mut TBMIterator) -> *mut TBMIterateResult;
-    pub fn tbm_end_iterate(iterator: *mut TBMIterator);
-    pub fn tbm_calculate_entries(maxbytes: f64) -> ::core::ffi::c_long;
     pub fn nodeToString(obj: *const ::core::ffi::c_void) -> *mut ::core::ffi::c_char;
     pub fn stringToNode(str_: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_void;
     pub fn copyObjectImpl(from: *const ::core::ffi::c_void) -> *mut ::core::ffi::c_void;
     pub fn equal(a: *const ::core::ffi::c_void, b: *const ::core::ffi::c_void) -> bool;
     pub fn list_make1_impl(t: NodeTag, datum1: ListCell) -> *mut List;
-    pub fn list_make2_impl(t: NodeTag, datum1: ListCell, datum2: ListCell) -> *mut List;
-    pub fn list_make3_impl(t: NodeTag, datum1: ListCell, datum2: ListCell, datum3: ListCell) -> *mut List;
     pub fn list_make4_impl(
         t: NodeTag,
         datum1: ListCell,
@@ -12275,19 +5563,9 @@ unsafe extern "C-unwind" {
     #[must_use]
     pub fn lappend_oid(list: *mut List, datum: Oid) -> *mut List;
     #[must_use]
-    pub fn lappend_xid(list: *mut List, datum: TransactionId) -> *mut List;
-    #[must_use]
     pub fn list_insert_nth(list: *mut List, pos: ::core::ffi::c_int, datum: *mut ::core::ffi::c_void) -> *mut List;
     #[must_use]
-    pub fn list_insert_nth_int(list: *mut List, pos: ::core::ffi::c_int, datum: ::core::ffi::c_int) -> *mut List;
-    #[must_use]
-    pub fn list_insert_nth_oid(list: *mut List, pos: ::core::ffi::c_int, datum: Oid) -> *mut List;
-    #[must_use]
     pub fn lcons(datum: *mut ::core::ffi::c_void, list: *mut List) -> *mut List;
-    #[must_use]
-    pub fn lcons_int(datum: ::core::ffi::c_int, list: *mut List) -> *mut List;
-    #[must_use]
-    pub fn lcons_oid(datum: Oid, list: *mut List) -> *mut List;
     #[must_use]
     pub fn list_concat(list1: *mut List, list2: *const List) -> *mut List;
     #[must_use]
@@ -12298,7 +5576,6 @@ unsafe extern "C-unwind" {
     pub fn list_member_ptr(list: *const List, datum: *const ::core::ffi::c_void) -> bool;
     pub fn list_member_int(list: *const List, datum: ::core::ffi::c_int) -> bool;
     pub fn list_member_oid(list: *const List, datum: Oid) -> bool;
-    pub fn list_member_xid(list: *const List, datum: TransactionId) -> bool;
     #[must_use]
     pub fn list_delete(list: *mut List, datum: *mut ::core::ffi::c_void) -> *mut List;
     #[must_use]
@@ -12308,25 +5585,9 @@ unsafe extern "C-unwind" {
     #[must_use]
     pub fn list_delete_oid(list: *mut List, datum: Oid) -> *mut List;
     #[must_use]
-    pub fn list_delete_first(list: *mut List) -> *mut List;
-    #[must_use]
     pub fn list_delete_last(list: *mut List) -> *mut List;
     #[must_use]
-    pub fn list_delete_first_n(list: *mut List, n: ::core::ffi::c_int) -> *mut List;
-    #[must_use]
     pub fn list_delete_nth_cell(list: *mut List, n: ::core::ffi::c_int) -> *mut List;
-    #[must_use]
-    pub fn list_delete_cell(list: *mut List, cell: *mut ListCell) -> *mut List;
-    pub fn list_union(list1: *const List, list2: *const List) -> *mut List;
-    pub fn list_union_ptr(list1: *const List, list2: *const List) -> *mut List;
-    pub fn list_union_int(list1: *const List, list2: *const List) -> *mut List;
-    pub fn list_union_oid(list1: *const List, list2: *const List) -> *mut List;
-    pub fn list_intersection(list1: *const List, list2: *const List) -> *mut List;
-    pub fn list_intersection_int(list1: *const List, list2: *const List) -> *mut List;
-    pub fn list_difference(list1: *const List, list2: *const List) -> *mut List;
-    pub fn list_difference_ptr(list1: *const List, list2: *const List) -> *mut List;
-    pub fn list_difference_int(list1: *const List, list2: *const List) -> *mut List;
-    pub fn list_difference_oid(list1: *const List, list2: *const List) -> *mut List;
     #[must_use]
     pub fn list_append_unique(list: *mut List, datum: *mut ::core::ffi::c_void) -> *mut List;
     #[must_use]
@@ -12339,11 +5600,6 @@ unsafe extern "C-unwind" {
     pub fn list_concat_unique(list1: *mut List, list2: *const List) -> *mut List;
     #[must_use]
     pub fn list_concat_unique_ptr(list1: *mut List, list2: *const List) -> *mut List;
-    #[must_use]
-    pub fn list_concat_unique_int(list1: *mut List, list2: *const List) -> *mut List;
-    #[must_use]
-    pub fn list_concat_unique_oid(list1: *mut List, list2: *const List) -> *mut List;
-    pub fn list_deduplicate_oid(list: *mut List);
     pub fn list_free(list: *mut List);
     pub fn list_free_deep(list: *mut List);
     #[must_use]
@@ -12354,16 +5610,10 @@ unsafe extern "C-unwind" {
     pub fn list_copy_tail(oldlist: *const List, nskip: ::core::ffi::c_int) -> *mut List;
     #[must_use]
     pub fn list_copy_deep(oldlist: *const List) -> *mut List;
-    pub fn list_sort(list: *mut List, cmp: list_sort_comparator);
-    pub fn list_int_cmp(p1: *const ListCell, p2: *const ListCell) -> ::core::ffi::c_int;
-    pub fn list_oid_cmp(p1: *const ListCell, p2: *const ListCell) -> ::core::ffi::c_int;
     pub fn CreateTemplateTupleDesc(natts: ::core::ffi::c_int) -> TupleDesc;
     pub fn CreateTupleDescCopy(tupdesc: TupleDesc) -> TupleDesc;
-    pub fn CreateTupleDescCopyConstr(tupdesc: TupleDesc) -> TupleDesc;
     pub fn TupleDescCopyEntry(dst: TupleDesc, dstAttno: AttrNumber, src: TupleDesc, srcAttno: AttrNumber);
     pub fn FreeTupleDesc(tupdesc: TupleDesc);
-    pub fn DecrTupleDescRefCount(tupdesc: TupleDesc);
-    pub fn equalTupleDescs(tupdesc1: TupleDesc, tupdesc2: TupleDesc) -> bool;
     pub fn TupleDescInitEntry(
         desc: TupleDesc,
         attributeNumber: AttrNumber,
@@ -12373,28 +5623,16 @@ unsafe extern "C-unwind" {
         attdim: ::core::ffi::c_int,
     );
     pub fn TupleDescInitEntryCollation(desc: TupleDesc, attributeNumber: AttrNumber, collationid: Oid);
-    pub fn GetRelationPath(
-        dbOid: Oid,
-        spcOid: Oid,
-        relNumber: RelFileNumber,
-        procNumber: ::core::ffi::c_int,
-        forkNumber: ForkNumber,
-    ) -> *mut ::core::ffi::c_char;
     pub fn bms_copy(a: *const Bitmapset) -> *mut Bitmapset;
     pub fn bms_equal(a: *const Bitmapset, b: *const Bitmapset) -> bool;
-    pub fn bms_compare(a: *const Bitmapset, b: *const Bitmapset) -> ::core::ffi::c_int;
     pub fn bms_make_singleton(x: ::core::ffi::c_int) -> *mut Bitmapset;
     pub fn bms_free(a: *mut Bitmapset);
     pub fn bms_union(a: *const Bitmapset, b: *const Bitmapset) -> *mut Bitmapset;
     pub fn bms_intersect(a: *const Bitmapset, b: *const Bitmapset) -> *mut Bitmapset;
     pub fn bms_difference(a: *const Bitmapset, b: *const Bitmapset) -> *mut Bitmapset;
     pub fn bms_is_subset(a: *const Bitmapset, b: *const Bitmapset) -> bool;
-    pub fn bms_subset_compare(a: *const Bitmapset, b: *const Bitmapset) -> BMS_Comparison;
     pub fn bms_is_member(x: ::core::ffi::c_int, a: *const Bitmapset) -> bool;
-    pub fn bms_member_index(a: *mut Bitmapset, x: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn bms_overlap(a: *const Bitmapset, b: *const Bitmapset) -> bool;
-    pub fn bms_overlap_list(a: *const Bitmapset, b: *const List) -> bool;
-    pub fn bms_nonempty_difference(a: *const Bitmapset, b: *const Bitmapset) -> bool;
     pub fn bms_singleton_member(a: *const Bitmapset) -> ::core::ffi::c_int;
     pub fn bms_get_singleton_member(a: *const Bitmapset, member: *mut ::core::ffi::c_int) -> bool;
     pub fn bms_num_members(a: *const Bitmapset) -> ::core::ffi::c_int;
@@ -12402,14 +5640,9 @@ unsafe extern "C-unwind" {
     pub fn bms_add_member(a: *mut Bitmapset, x: ::core::ffi::c_int) -> *mut Bitmapset;
     pub fn bms_del_member(a: *mut Bitmapset, x: ::core::ffi::c_int) -> *mut Bitmapset;
     pub fn bms_add_members(a: *mut Bitmapset, b: *const Bitmapset) -> *mut Bitmapset;
-    pub fn bms_replace_members(a: *mut Bitmapset, b: *const Bitmapset) -> *mut Bitmapset;
     pub fn bms_add_range(a: *mut Bitmapset, lower: ::core::ffi::c_int, upper: ::core::ffi::c_int) -> *mut Bitmapset;
     pub fn bms_int_members(a: *mut Bitmapset, b: *const Bitmapset) -> *mut Bitmapset;
     pub fn bms_del_members(a: *mut Bitmapset, b: *const Bitmapset) -> *mut Bitmapset;
-    pub fn bms_join(a: *mut Bitmapset, b: *mut Bitmapset) -> *mut Bitmapset;
-    pub fn bms_next_member(a: *const Bitmapset, prevbit: ::core::ffi::c_int) -> ::core::ffi::c_int;
-    pub fn bms_prev_member(a: *const Bitmapset, prevbit: ::core::ffi::c_int) -> ::core::ffi::c_int;
-    pub fn bms_hash_value(a: *const Bitmapset) -> uint32;
     pub fn RelationIdGetRelation(relationId: Oid) -> Relation;
     pub fn RelationClose(relation: Relation);
     pub fn RelationGetFKeyList(relation: Relation) -> *mut List;
@@ -12417,41 +5650,9 @@ unsafe extern "C-unwind" {
     pub fn RelationGetIndexExpressions(relation: Relation) -> *mut List;
     pub fn RelationGetIndexPredicate(relation: Relation) -> *mut List;
     pub fn RelationGetIndexAttrBitmap(relation: Relation, attrKind: IndexAttrBitmapKind) -> *mut Bitmapset;
-    pub fn RelationBuildPublicationDesc(relation: Relation, pubdesc: *mut PublicationDesc);
-    pub fn errtable(rel: Relation) -> ::core::ffi::c_int;
-    pub fn errtablecol(rel: Relation, attnum: ::core::ffi::c_int) -> ::core::ffi::c_int;
-    pub fn errtablecolname(rel: Relation, colname: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
-    pub fn errtableconstraint(rel: Relation, conname: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
-    pub fn RelationCacheInvalidateEntry(relationId: Oid);
-    pub fn HeapTupleHeaderGetCmin(tup: HeapTupleHeader) -> CommandId;
-    pub fn HeapTupleHeaderGetCmax(tup: HeapTupleHeader) -> CommandId;
-    pub fn HeapTupleGetUpdateXid(tuple: HeapTupleHeader) -> TransactionId;
     pub fn index_open(relationId: Oid, lockmode: LOCKMODE) -> Relation;
     pub fn try_index_open(relationId: Oid, lockmode: LOCKMODE) -> Relation;
     pub fn index_close(relation: Relation, lockmode: LOCKMODE);
-    pub fn index_insert(
-        indexRelation: Relation,
-        values: *mut Datum,
-        isnull: *mut bool,
-        heap_t_ctid: ItemPointer,
-        heapRelation: Relation,
-        checkUnique: IndexUniqueCheck,
-        indexUnchanged: bool,
-        indexInfo: *mut IndexInfo,
-    ) -> bool;
-    pub fn index_insert_cleanup(indexRelation: Relation, indexInfo: *mut IndexInfo);
-    pub fn index_beginscan(
-        heapRelation: Relation,
-        indexRelation: Relation,
-        snapshot: Snapshot,
-        nkeys: ::core::ffi::c_int,
-        norderbys: ::core::ffi::c_int,
-    ) -> IndexScanDesc;
-    pub fn index_beginscan_bitmap(
-        indexRelation: Relation,
-        snapshot: Snapshot,
-        nkeys: ::core::ffi::c_int,
-    ) -> IndexScanDesc;
     pub fn index_rescan(
         scan: IndexScanDesc,
         keys: ScanKey,
@@ -12460,26 +5661,8 @@ unsafe extern "C-unwind" {
         norderbys: ::core::ffi::c_int,
     );
     pub fn index_endscan(scan: IndexScanDesc);
-    pub fn index_beginscan_parallel(
-        heaprel: Relation,
-        indexrel: Relation,
-        nkeys: ::core::ffi::c_int,
-        norderbys: ::core::ffi::c_int,
-        pscan: ParallelIndexScanDesc,
-    ) -> IndexScanDesc;
     pub fn index_getnext_tid(scan: IndexScanDesc, direction: ScanDirection) -> ItemPointer;
-    pub fn index_fetch_heap(scan: IndexScanDesc, slot: *mut TupleTableSlot) -> bool;
     pub fn index_getnext_slot(scan: IndexScanDesc, direction: ScanDirection, slot: *mut TupleTableSlot) -> bool;
-    pub fn index_bulk_delete(
-        info: *mut IndexVacuumInfo,
-        istat: *mut IndexBulkDeleteResult,
-        callback: IndexBulkDeleteCallback,
-        callback_state: *mut ::core::ffi::c_void,
-    ) -> *mut IndexBulkDeleteResult;
-    pub fn index_vacuum_cleanup(
-        info: *mut IndexVacuumInfo,
-        istat: *mut IndexBulkDeleteResult,
-    ) -> *mut IndexBulkDeleteResult;
     pub fn index_can_return(indexRelation: Relation, attno: ::core::ffi::c_int) -> bool;
     pub fn index_getprocinfo(irel: Relation, attnum: AttrNumber, procnum: uint16) -> *mut FmgrInfo;
     pub fn RelationGetIndexScan(
@@ -12497,81 +5680,30 @@ unsafe extern "C-unwind" {
     ) -> SysScanDesc;
     pub fn systable_getnext(sysscan: SysScanDesc) -> HeapTuple;
     pub fn systable_endscan(sysscan: SysScanDesc);
-    pub fn GetIndexAmRoutine(amhandler: Oid) -> *mut IndexAmRoutine;
-    pub fn GetIndexAmRoutineByAmId(amoid: Oid, noerror: bool) -> *mut IndexAmRoutine;
-    pub fn make_attrmap(maplen: ::core::ffi::c_int) -> *mut AttrMap;
     pub fn free_attrmap(map: *mut AttrMap);
     pub fn build_attrmap_by_name(indesc: TupleDesc, outdesc: TupleDesc, missing_ok: bool) -> *mut AttrMap;
     pub fn PageInit(page: Page, pageSize: Size, specialSize: Size);
-    pub fn PageIsVerifiedExtended(page: Page, blkno: BlockNumber, flags: ::core::ffi::c_int) -> bool;
-    pub fn PageAddItemExtended(
-        page: Page,
-        item: Item,
-        size: Size,
-        offsetNumber: OffsetNumber,
-        flags: ::core::ffi::c_int,
-    ) -> OffsetNumber;
-    pub fn PageGetTempPage(page: Page) -> Page;
-    pub fn PageGetTempPageCopy(page: Page) -> Page;
-    pub fn PageGetTempPageCopySpecial(page: Page) -> Page;
-    pub fn PageRestoreTempPage(tempPage: Page, oldPage: Page);
-    pub fn PageRepairFragmentation(page: Page);
-    pub fn PageTruncateLinePointerArray(page: Page);
     pub fn PageGetFreeSpace(page: Page) -> Size;
-    pub fn PageGetFreeSpaceForMultipleTuples(page: Page, ntups: ::core::ffi::c_int) -> Size;
-    pub fn PageGetExactFreeSpace(page: Page) -> Size;
-    pub fn PageGetHeapFreeSpace(page: Page) -> Size;
-    pub fn PageIndexTupleDelete(page: Page, offnum: OffsetNumber);
-    pub fn PageIndexMultiDelete(page: Page, itemnos: *mut OffsetNumber, nitems: ::core::ffi::c_int);
-    pub fn PageIndexTupleDeleteNoCompact(page: Page, offnum: OffsetNumber);
-    pub fn PageIndexTupleOverwrite(page: Page, offnum: OffsetNumber, newtup: Item, newsize: Size) -> bool;
-    pub fn PageSetChecksumCopy(page: Page, blkno: BlockNumber) -> *mut ::core::ffi::c_char;
-    pub fn PageSetChecksumInplace(page: Page, blkno: BlockNumber);
     pub static mut MyProcNumber: ProcNumber;
-    pub static mut ParallelLeaderProcNumber: ProcNumber;
-    pub static mut TransamVariables: *mut TransamVariablesData;
     pub fn TransactionIdDidCommit(transactionId: TransactionId) -> bool;
     pub fn TransactionIdDidAbort(transactionId: TransactionId) -> bool;
     pub fn TransactionIdPrecedes(id1: TransactionId, id2: TransactionId) -> bool;
-    pub fn TransactionIdPrecedesOrEquals(id1: TransactionId, id2: TransactionId) -> bool;
-    pub fn TransactionIdFollows(id1: TransactionId, id2: TransactionId) -> bool;
-    pub fn TransactionIdFollowsOrEquals(id1: TransactionId, id2: TransactionId) -> bool;
     pub fn ReadNextFullTransactionId() -> FullTransactionId;
     pub static mut CurrentResourceOwner: ResourceOwner;
-    pub static mut TopTransactionResourceOwner: ResourceOwner;
-    pub fn ResourceOwnerCreate(parent: ResourceOwner, name: *const ::core::ffi::c_char) -> ResourceOwner;
     pub fn ResourceOwnerRelease(owner: ResourceOwner, phase: ResourceReleasePhase, isCommit: bool, isTopLevel: bool);
     pub fn ResourceOwnerDelete(owner: ResourceOwner);
-    pub fn ResourceOwnerGetParent(owner: ResourceOwner) -> ResourceOwner;
-    pub fn ResourceOwnerNewParent(owner: ResourceOwner, newparent: ResourceOwner);
-    pub fn ResourceOwnerEnlarge(owner: ResourceOwner);
-    pub fn ResourceOwnerRemember(owner: ResourceOwner, value: Datum, kind: *const ResourceOwnerDesc);
-    pub fn ResourceOwnerForget(owner: ResourceOwner, value: Datum, kind: *const ResourceOwnerDesc);
-    pub fn ResourceOwnerReleaseAllOfKind(owner: ResourceOwner, kind: *const ResourceOwnerDesc);
-    pub fn RegisterResourceReleaseCallback(callback: ResourceReleaseCallback, arg: *mut ::core::ffi::c_void);
-    pub fn UnregisterResourceReleaseCallback(callback: ResourceReleaseCallback, arg: *mut ::core::ffi::c_void);
-    pub fn ResourceOwnerRememberLock(owner: ResourceOwner, locallock: *mut LOCALLOCK);
-    pub fn ResourceOwnerForgetLock(owner: ResourceOwner, locallock: *mut LOCALLOCK);
-    pub static mut FirstSnapshotSet: bool;
     pub static mut TransactionXmin: TransactionId;
-    pub static mut RecentXmin: TransactionId;
     pub static mut SnapshotSelfData: SnapshotData;
     pub static mut SnapshotAnyData: SnapshotData;
     pub fn GetTransactionSnapshot() -> Snapshot;
     pub fn GetLatestSnapshot() -> Snapshot;
-    pub fn InvalidateCatalogSnapshot();
     pub fn PushActiveSnapshot(snapshot: Snapshot);
     pub fn PopActiveSnapshot();
     pub fn GetActiveSnapshot() -> Snapshot;
     pub fn ActiveSnapshotSet() -> bool;
     pub fn RegisterSnapshot(snapshot: Snapshot) -> Snapshot;
     pub fn UnregisterSnapshot(snapshot: Snapshot);
-    pub fn UnregisterSnapshotFromOwner(snapshot: Snapshot, owner: ResourceOwner);
-    pub fn WaitForOlderSnapshots(limitXmin: TransactionId, progress: bool);
-    pub fn GlobalVisTestFor(rel: Relation) -> *mut GlobalVisState;
-    pub fn GlobalVisTestIsRemovableXid(state: *mut GlobalVisState, xid: TransactionId) -> bool;
     pub fn GlobalVisCheckRemovableXid(rel: Relation, xid: TransactionId) -> bool;
-    pub fn GlobalVisCheckRemovableFullXid(rel: Relation, fxid: FullTransactionId) -> bool;
     pub fn XidInMVCCSnapshot(xid: TransactionId, snapshot: Snapshot) -> bool;
     pub fn HistoricSnapshotActive() -> bool;
     pub fn EstimateSnapshotSpace(snapshot: Snapshot) -> Size;
@@ -12590,54 +5722,18 @@ unsafe extern "C-unwind" {
         mode: ReadBufferMode,
         strategy: BufferAccessStrategy,
     ) -> Buffer;
-    pub fn ReadBufferWithoutRelcache(
-        rlocator: RelFileLocator,
-        forkNum: ForkNumber,
-        blockNum: BlockNumber,
-        mode: ReadBufferMode,
-        strategy: BufferAccessStrategy,
-        permanent: bool,
-    ) -> Buffer;
     pub fn ReleaseBuffer(buffer: Buffer);
     pub fn UnlockReleaseBuffer(buffer: Buffer);
     pub fn MarkBufferDirty(buffer: Buffer);
-    pub fn IncrBufferRefCount(buffer: Buffer);
-    pub fn ReleaseAndReadBuffer(buffer: Buffer, relation: Relation, blockNum: BlockNumber) -> Buffer;
-    pub fn ExtendBufferedRelBy(
-        bmr: BufferManagerRelation,
-        fork: ForkNumber,
-        strategy: BufferAccessStrategy,
-        flags: uint32,
-        extend_by: uint32,
-        buffers: *mut Buffer,
-        extended_by: *mut uint32,
-    ) -> BlockNumber;
-    pub fn ExtendBufferedRelTo(
-        bmr: BufferManagerRelation,
-        fork: ForkNumber,
-        strategy: BufferAccessStrategy,
-        flags: uint32,
-        extend_to: BlockNumber,
-        mode: ReadBufferMode,
-    ) -> Buffer;
     pub fn BufferGetBlockNumber(buffer: Buffer) -> BlockNumber;
     pub fn RelationGetNumberOfBlocksInFork(relation: Relation, forkNum: ForkNumber) -> BlockNumber;
-    pub fn FlushRelationBuffers(rel: Relation);
     pub fn LockBuffer(buffer: Buffer, mode: super::BufferLockMode);
     pub fn ConditionalLockBuffer(buffer: Buffer) -> bool;
-    pub fn LockBufferForCleanup(buffer: Buffer);
     pub fn GetAccessStrategy(btype: BufferAccessStrategyType) -> BufferAccessStrategy;
-    pub fn GetAccessStrategyWithSize(
-        btype: BufferAccessStrategyType,
-        ring_size_kb: ::core::ffi::c_int,
-    ) -> BufferAccessStrategy;
     pub fn FreeAccessStrategy(strategy: BufferAccessStrategy);
-    pub fn mask_page_lsn_and_checksum(page: Page);
-    pub fn mask_unused_space(page: Page);
     pub fn detoast_external_attr(attr: *mut varlena) -> *mut varlena;
     pub fn detoast_attr(attr: *mut varlena) -> *mut varlena;
     pub fn toast_raw_datum_size(value: Datum) -> Size;
-    pub fn toast_datum_size(value: Datum) -> Size;
     pub fn pg_next_dst_boundary(
         timep: *const pg_time_t,
         before_gmtoff: *mut ::core::ffi::c_long,
@@ -12649,175 +5745,21 @@ unsafe extern "C-unwind" {
     ) -> ::core::ffi::c_int;
     pub fn pg_get_timezone_offset(tz: *const pg_tz, gmtoff: *mut ::core::ffi::c_long) -> bool;
     pub static mut session_timezone: *mut pg_tz;
-    pub fn pg_tzset(tzname: *const ::core::ffi::c_char) -> *mut pg_tz;
-    pub fn pg_tzset_offset(gmtoffset: ::core::ffi::c_long) -> *mut pg_tz;
-    pub static mut XactLastRecEnd: XLogRecPtr;
     pub static mut max_wal_size_mb: ::core::ffi::c_int;
-    pub static mut XLogArchiveTimeout: ::core::ffi::c_int;
-    pub static mut XLogArchiveCommand: *mut ::core::ffi::c_char;
-    pub static mut wal_log_hints: bool;
-    pub static mut wal_consistency_checking: *mut bool;
-    pub static mut XLogArchiveMode: ::core::ffi::c_int;
     pub static mut wal_level: ::core::ffi::c_int;
-    pub fn XLogInsertRecord(
-        rdata: *mut XLogRecData,
-        fpw_lsn: XLogRecPtr,
-        flags: uint8,
-        num_fpi: ::core::ffi::c_int,
-        topxid_included: bool,
-    ) -> XLogRecPtr;
-    pub fn XLogFlush(record: XLogRecPtr);
-    pub fn XLogBackgroundFlush() -> bool;
-    pub fn XLogNeedsFlush(record: XLogRecPtr) -> bool;
-    pub fn XLogFileInit(logsegno: XLogSegNo, logtli: TimeLineID) -> ::core::ffi::c_int;
-    pub fn XLogFileOpen(segno: XLogSegNo, tli: TimeLineID) -> ::core::ffi::c_int;
-    pub fn XLogGetLastRemovedSegno() -> XLogSegNo;
-    pub fn XLogGetOldestSegno(tli: TimeLineID) -> XLogSegNo;
-    pub fn XLogSetAsyncXactLSN(asyncXactLSN: XLogRecPtr);
-    pub fn XLogSetReplicationSlotMinimumLSN(lsn: XLogRecPtr);
-    pub fn XLogGetReplicationSlotMinimumLSN() -> XLogRecPtr;
     pub fn RecoveryInProgress() -> bool;
-    pub fn XLogInsertAllowed() -> bool;
     pub fn GetXLogInsertRecPtr() -> XLogRecPtr;
-    pub fn GetXLogInsertEndRecPtr() -> XLogRecPtr;
-    pub fn XLogPutNextOid(nextOid: Oid);
-    pub fn XLogRestorePoint(rpName: *const ::core::ffi::c_char) -> XLogRecPtr;
-    pub fn XLogCheckpointNeeded(new_segno: XLogSegNo) -> bool;
-    pub fn XLogShutdownWalRcv();
-    pub fn XLogReaderAllocate(
-        wal_segment_size: ::core::ffi::c_int,
-        waldir: *const ::core::ffi::c_char,
-        routine: *mut XLogReaderRoutine,
-        private_data: *mut ::core::ffi::c_void,
-    ) -> *mut XLogReaderState;
-    pub fn XLogReaderFree(state: *mut XLogReaderState);
-    pub fn XLogReaderSetDecodeBuffer(state: *mut XLogReaderState, buffer: *mut ::core::ffi::c_void, size: usize);
-    pub fn XLogBeginRead(state: *mut XLogReaderState, RecPtr: XLogRecPtr);
-    pub fn XLogFindNextRecord(state: *mut XLogReaderState, RecPtr: XLogRecPtr) -> XLogRecPtr;
-    pub fn XLogReadRecord(state: *mut XLogReaderState, errormsg: *mut *mut ::core::ffi::c_char) -> *mut XLogRecord;
-    pub fn XLogNextRecord(
-        state: *mut XLogReaderState,
-        errormsg: *mut *mut ::core::ffi::c_char,
-    ) -> *mut DecodedXLogRecord;
-    pub fn XLogReleasePreviousRecord(state: *mut XLogReaderState) -> XLogRecPtr;
-    pub fn XLogReadAhead(state: *mut XLogReaderState, nonblocking: bool) -> *mut DecodedXLogRecord;
-    pub fn XLogReaderValidatePageHeader(
-        state: *mut XLogReaderState,
-        recptr: XLogRecPtr,
-        phdr: *mut ::core::ffi::c_char,
-    ) -> bool;
-    pub fn XLogReaderResetError(state: *mut XLogReaderState);
-    pub fn XLogRecGetFullXid(record: *mut XLogReaderState) -> FullTransactionId;
-    pub fn XLogRecGetBlockData(
-        record: *mut XLogReaderState,
-        block_id: uint8,
-        len: *mut Size,
-    ) -> *mut ::core::ffi::c_char;
-    pub fn XLogRecGetBlockTag(
-        record: *mut XLogReaderState,
-        block_id: uint8,
-        rlocator: *mut RelFileLocator,
-        forknum: *mut ForkNumber,
-        blknum: *mut BlockNumber,
-    );
-    pub fn XLogRecGetBlockTagExtended(
-        record: *mut XLogReaderState,
-        block_id: uint8,
-        rlocator: *mut RelFileLocator,
-        forknum: *mut ForkNumber,
-        blknum: *mut BlockNumber,
-        prefetch_buffer: *mut Buffer,
-    ) -> bool;
     pub fn XLogBeginInsert();
     pub fn XLogSetRecordFlags(flags: uint8);
     pub fn XLogInsert(rmid: RmgrId, info: uint8) -> XLogRecPtr;
-    pub fn XLogEnsureRecordSpace(max_block_id: ::core::ffi::c_int, ndatas: ::core::ffi::c_int);
     pub fn XLogRegisterData(data: *mut ::core::ffi::c_char, len: uint32);
     pub fn XLogRegisterBuffer(block_id: uint8, buffer: Buffer, flags: uint8);
-    pub fn XLogRegisterBlock(
-        block_id: uint8,
-        rlocator: *mut RelFileLocator,
-        forknum: ForkNumber,
-        blknum: BlockNumber,
-        page: *mut ::core::ffi::c_char,
-        flags: uint8,
-    );
     pub fn XLogRegisterBufData(block_id: uint8, data: *mut ::core::ffi::c_char, len: uint32);
-    pub fn XLogResetInsertion();
-    pub fn XLogCheckBufferNeedsBackup(buffer: Buffer) -> bool;
-    pub fn log_newpage(
-        rlocator: *mut RelFileLocator,
-        forknum: ForkNumber,
-        blkno: BlockNumber,
-        page: *mut ::core::ffi::c_char,
-        page_std: bool,
-    ) -> XLogRecPtr;
-    pub fn log_newpages(
-        rlocator: *mut RelFileLocator,
-        forknum: ForkNumber,
-        num_pages: ::core::ffi::c_int,
-        blknos: *mut BlockNumber,
-        pages: *mut *mut ::core::ffi::c_char,
-        page_std: bool,
-    );
-    pub fn log_newpage_buffer(buffer: Buffer, page_std: bool) -> XLogRecPtr;
-    pub fn log_newpage_range(
-        rel: Relation,
-        forknum: ForkNumber,
-        startblk: BlockNumber,
-        endblk: BlockNumber,
-        page_std: bool,
-    );
-    pub fn XLogSaveBufferForHint(buffer: Buffer, buffer_std: bool) -> XLogRecPtr;
-    pub fn errdetail_relkind_not_supported(relkind: ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn makeInteger(i: ::core::ffi::c_int) -> *mut Integer;
-    pub fn makeFloat(numericStr: *mut ::core::ffi::c_char) -> *mut Float;
-    pub fn makeBoolean(val: bool) -> *mut Boolean;
     pub fn makeString(str_: *mut ::core::ffi::c_char) -> *mut String;
-    pub static InvalidObjectAddress: ObjectAddress;
     pub fn get_relkind_objtype(relkind: ::core::ffi::c_char) -> ObjectType;
-    pub fn smgropen(rlocator: RelFileLocator, backend: ProcNumber) -> SMgrRelation;
-    pub fn smgrexists(reln: SMgrRelation, forknum: ForkNumber) -> bool;
-    pub fn smgrpin(reln: SMgrRelation);
-    pub fn smgrunpin(reln: SMgrRelation);
-    pub fn smgrclose(reln: SMgrRelation);
-    pub fn smgrcreate(reln: SMgrRelation, forknum: ForkNumber, isRedo: bool);
-    pub fn smgrextend(
-        reln: SMgrRelation,
-        forknum: ForkNumber,
-        blocknum: BlockNumber,
-        buffer: *const ::core::ffi::c_void,
-        skipFsync: bool,
-    );
-    pub fn smgrzeroextend(
-        reln: SMgrRelation,
-        forknum: ForkNumber,
-        blocknum: BlockNumber,
-        nblocks: ::core::ffi::c_int,
-        skipFsync: bool,
-    );
-    pub fn smgrnblocks(reln: SMgrRelation, forknum: ForkNumber) -> BlockNumber;
-    pub fn smgrtruncate(
-        reln: SMgrRelation,
-        forknum: *mut ForkNumber,
-        nforks: ::core::ffi::c_int,
-        nblocks: *mut BlockNumber,
-    );
-    pub fn smgrtruncate2(
-        reln: SMgrRelation,
-        forknum: *mut ForkNumber,
-        nforks: ::core::ffi::c_int,
-        old_nblocks: *mut BlockNumber,
-        nblocks: *mut BlockNumber,
-    );
-    pub fn RelationIncrementReferenceCount(rel: Relation);
-    pub fn RelationDecrementReferenceCount(rel: Relation);
-    pub fn GenericXLogStart(relation: Relation) -> *mut GenericXLogState;
-    pub fn GenericXLogRegisterBuffer(state: *mut GenericXLogState, buffer: Buffer, flags: ::core::ffi::c_int) -> Page;
-    pub fn GenericXLogFinish(state: *mut GenericXLogState) -> XLogRecPtr;
     pub fn GenericXLogAbort(state: *mut GenericXLogState);
     pub fn index_form_tuple(tupleDescriptor: TupleDesc, values: *const Datum, isnull: *const bool) -> IndexTuple;
-    pub fn nocache_index_getattr(tup: IndexTuple, attnum: ::core::ffi::c_int, tupleDesc: TupleDesc) -> Datum;
     pub fn hash_bytes(k: *const ::core::ffi::c_uchar, keylen: ::core::ffi::c_int) -> uint32;
     pub fn hash_bytes_extended(k: *const ::core::ffi::c_uchar, keylen: ::core::ffi::c_int, seed: uint64) -> uint64;
     pub fn hash_bytes_uint32_extended(k: uint32, seed: uint64) -> uint64;
@@ -12842,16 +5784,6 @@ unsafe extern "C-unwind" {
     pub fn try_relation_open(relationId: Oid, lockmode: LOCKMODE) -> Relation;
     pub fn relation_close(relation: Relation, lockmode: LOCKMODE);
     pub fn heap_compute_data_size(tupleDesc: TupleDesc, values: *const Datum, isnull: *const bool) -> Size;
-    pub fn heap_fill_tuple(
-        tupleDesc: TupleDesc,
-        values: *const Datum,
-        isnull: *const bool,
-        data: *mut ::core::ffi::c_char,
-        data_size: Size,
-        infomask: *mut uint16,
-        bit: *mut bits8,
-    );
-    pub fn heap_attisnull(tup: HeapTuple, attnum: ::core::ffi::c_int, tupleDesc: TupleDesc) -> bool;
     pub fn nocachegetattr(tup: HeapTuple, attnum: ::core::ffi::c_int, tupleDesc: TupleDesc) -> Datum;
     pub fn heap_getsysattr(
         tup: HeapTuple,
@@ -12862,38 +5794,15 @@ unsafe extern "C-unwind" {
     pub fn getmissingattr(tupleDesc: TupleDesc, attnum: ::core::ffi::c_int, isnull: *mut bool) -> Datum;
     pub fn heap_copytuple(tuple: HeapTuple) -> HeapTuple;
     pub fn heap_form_tuple(tupleDescriptor: TupleDesc, values: *const Datum, isnull: *const bool) -> HeapTuple;
-    pub fn heap_modify_tuple(
-        tuple: HeapTuple,
-        tupleDesc: TupleDesc,
-        replValues: *const Datum,
-        replIsnull: *const bool,
-        doReplace: *const bool,
-    ) -> HeapTuple;
     pub fn heap_deform_tuple(tuple: HeapTuple, tupleDesc: TupleDesc, values: *mut Datum, isnull: *mut bool);
     pub fn heap_freetuple(htup: HeapTuple);
-    pub fn heap_form_minimal_tuple(
-        tupleDescriptor: TupleDesc,
-        values: *const Datum,
-        isnull: *const bool,
-    ) -> MinimalTuple;
     pub fn heap_free_minimal_tuple(mtup: MinimalTuple);
     pub fn heap_tuple_from_minimal_tuple(mtup: MinimalTuple) -> HeapTuple;
     pub fn varsize_any(p: *mut ::core::ffi::c_void) -> usize;
-    pub fn s_lock(
-        lock: *mut slock_t,
-        file: *const ::core::ffi::c_char,
-        line: ::core::ffi::c_int,
-        func: *const ::core::ffi::c_char,
-    ) -> ::core::ffi::c_int;
     pub fn table_open(relationId: Oid, lockmode: LOCKMODE) -> Relation;
     pub fn try_table_open(relationId: Oid, lockmode: LOCKMODE) -> Relation;
     pub fn table_close(relation: Relation, lockmode: LOCKMODE);
     pub static mut SharedInvalidMessageCounter: uint64;
-    pub fn SendSharedInvalidMessages(msgs: *const SharedInvalidationMessage, n: ::core::ffi::c_int);
-    pub fn xactGetCommittedInvalidationMessages(
-        msgs: *mut *mut SharedInvalidationMessage,
-        RelcacheInitFileInval: *mut bool,
-    ) -> ::core::ffi::c_int;
     pub fn LocalExecuteInvalidationMessage(msg: *mut SharedInvalidationMessage);
     pub static mut XactIsoLevel: ::core::ffi::c_int;
     pub static mut XactReadOnly: bool;
@@ -12903,13 +5812,10 @@ unsafe extern "C-unwind" {
     pub fn GetTopTransactionId() -> TransactionId;
     pub fn GetTopTransactionIdIfAny() -> TransactionId;
     pub fn GetCurrentTransactionId() -> TransactionId;
-    pub fn GetCurrentTransactionIdIfAny() -> TransactionId;
     pub fn GetCurrentSubTransactionId() -> SubTransactionId;
     pub fn GetTopFullTransactionId() -> FullTransactionId;
     pub fn GetTopFullTransactionIdIfAny() -> FullTransactionId;
-    pub fn GetCurrentFullTransactionId() -> FullTransactionId;
     pub fn GetCurrentCommandId(used: bool) -> CommandId;
-    pub fn GetCurrentTransactionStartTimestamp() -> TimestampTz;
     pub fn GetCurrentStatementStartTimestamp() -> TimestampTz;
     pub fn SetCurrentStatementStartTimestamp();
     pub fn GetCurrentTransactionNestLevel() -> ::core::ffi::c_int;
@@ -12918,103 +5824,32 @@ unsafe extern "C-unwind" {
     pub fn StartTransactionCommand();
     pub fn CommitTransactionCommand();
     pub fn AbortCurrentTransaction();
-    pub fn BeginInternalSubTransaction(name: *const ::core::ffi::c_char);
-    pub fn ReleaseCurrentSubTransaction();
-    pub fn RollbackAndReleaseCurrentSubTransaction();
-    pub fn IsSubTransaction() -> bool;
-    pub fn AbortOutOfAnyTransaction();
-    pub fn PreventInTransactionBlock(isTopLevel: bool, stmtType: *const ::core::ffi::c_char);
     pub fn RegisterXactCallback(callback: XactCallback, arg: *mut ::core::ffi::c_void);
-    pub fn UnregisterXactCallback(callback: XactCallback, arg: *mut ::core::ffi::c_void);
     pub fn RegisterSubXactCallback(callback: SubXactCallback, arg: *mut ::core::ffi::c_void);
-    pub fn UnregisterSubXactCallback(callback: SubXactCallback, arg: *mut ::core::ffi::c_void);
     pub fn EnterParallelMode();
     pub fn ExitParallelMode();
     pub fn IsInParallelMode() -> bool;
     pub static TTSOpsVirtual: TupleTableSlotOps;
-    pub static TTSOpsHeapTuple: TupleTableSlotOps;
     pub static TTSOpsMinimalTuple: TupleTableSlotOps;
-    pub static TTSOpsBufferHeapTuple: TupleTableSlotOps;
-    pub fn ExecResetTupleTable(tupleTable: *mut List, shouldFree: bool);
     pub fn MakeSingleTupleTableSlot(tupdesc: TupleDesc, tts_ops: *const TupleTableSlotOps) -> *mut TupleTableSlot;
     pub fn ExecDropSingleTupleTableSlot(slot: *mut TupleTableSlot);
     pub fn ExecStoreHeapTuple(tuple: HeapTuple, slot: *mut TupleTableSlot, shouldFree: bool) -> *mut TupleTableSlot;
-    pub fn ExecForceStoreHeapTuple(tuple: HeapTuple, slot: *mut TupleTableSlot, shouldFree: bool);
-    pub fn ExecStoreBufferHeapTuple(tuple: HeapTuple, slot: *mut TupleTableSlot, buffer: Buffer)
-    -> *mut TupleTableSlot;
-    pub fn ExecStorePinnedBufferHeapTuple(
-        tuple: HeapTuple,
-        slot: *mut TupleTableSlot,
-        buffer: Buffer,
-    ) -> *mut TupleTableSlot;
     pub fn ExecStoreMinimalTuple(
         mtup: MinimalTuple,
         slot: *mut TupleTableSlot,
         shouldFree: bool,
     ) -> *mut TupleTableSlot;
-    pub fn ExecForceStoreMinimalTuple(mtup: MinimalTuple, slot: *mut TupleTableSlot, shouldFree: bool);
     pub fn ExecStoreVirtualTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot;
     pub fn ExecStoreAllNullTuple(slot: *mut TupleTableSlot) -> *mut TupleTableSlot;
-    pub fn ExecFetchSlotHeapTuple(slot: *mut TupleTableSlot, materialize: bool, shouldFree: *mut bool) -> HeapTuple;
-    pub fn ExecFetchSlotMinimalTuple(slot: *mut TupleTableSlot, shouldFree: *mut bool) -> MinimalTuple;
-    pub fn ExecFetchSlotHeapTupleDatum(slot: *mut TupleTableSlot) -> Datum;
     pub fn slot_getsomeattrs_int(slot: *mut TupleTableSlot, attnum: ::core::ffi::c_int);
-    pub fn read_stream_begin_relation(
-        flags: ::core::ffi::c_int,
-        strategy: BufferAccessStrategy,
-        rel: Relation,
-        forknum: ForkNumber,
-        callback: ReadStreamBlockNumberCB,
-        callback_private_data: *mut ::core::ffi::c_void,
-        per_buffer_data_size: usize,
-    ) -> *mut ReadStream;
     pub fn read_stream_next_buffer(stream: *mut ReadStream, per_buffer_data: *mut *mut ::core::ffi::c_void) -> Buffer;
-    pub fn read_stream_next_block(stream: *mut ReadStream, strategy: *mut BufferAccessStrategy) -> BlockNumber;
     pub fn read_stream_end(stream: *mut ReadStream);
     pub static mut default_table_access_method: *mut ::core::ffi::c_char;
-    pub static mut synchronize_seqscans: bool;
-    pub fn table_slot_callbacks(relation: Relation) -> *const TupleTableSlotOps;
     pub fn table_slot_create(relation: Relation, reglist: *mut *mut List) -> *mut TupleTableSlot;
-    pub fn table_beginscan_catalog(
-        relation: Relation,
-        nkeys: ::core::ffi::c_int,
-        key: *mut ScanKeyData,
-    ) -> TableScanDesc;
-    pub fn table_parallelscan_estimate(rel: Relation, snapshot: Snapshot) -> Size;
-    pub fn table_parallelscan_initialize(rel: Relation, pscan: ParallelTableScanDesc, snapshot: Snapshot);
-    pub fn table_beginscan_parallel(relation: Relation, pscan: ParallelTableScanDesc) -> TableScanDesc;
-    pub fn table_index_fetch_tuple_check(
-        rel: Relation,
-        tid: ItemPointer,
-        snapshot: Snapshot,
-        all_dead: *mut bool,
-    ) -> bool;
-    pub fn table_block_parallelscan_estimate(rel: Relation) -> Size;
-    pub fn table_block_parallelscan_initialize(rel: Relation, pscan: ParallelTableScanDesc) -> Size;
-    pub fn table_block_parallelscan_reinitialize(rel: Relation, pscan: ParallelTableScanDesc);
-    pub fn table_block_relation_size(rel: Relation, forkNumber: ForkNumber) -> uint64;
-    pub fn table_block_relation_estimate_size(
-        rel: Relation,
-        attr_widths: *mut int32,
-        pages: *mut BlockNumber,
-        tuples: *mut f64,
-        allvisfrac: *mut f64,
-        overhead_bytes_per_tuple: Size,
-        usable_bytes_per_page: Size,
-    );
     pub fn GetHeapamTableAmRoutine() -> *const TableAmRoutine;
-    pub fn ShmemAllocNoError(size: Size) -> *mut ::core::ffi::c_void;
-    pub fn ShmemInitStruct(
-        name: *const ::core::ffi::c_char,
-        size: Size,
-        foundPtr: *mut bool,
-    ) -> *mut ::core::ffi::c_void;
-    pub fn RequestAddinShmemSpace(size: Size);
     pub fn shm_toc_allocate(toc: *mut shm_toc, nbytes: Size) -> *mut ::core::ffi::c_void;
     pub fn shm_toc_insert(toc: *mut shm_toc, key: uint64, address: *mut ::core::ffi::c_void);
     pub fn shm_toc_lookup(toc: *mut shm_toc, key: uint64, noError: bool) -> *mut ::core::ffi::c_void;
-    pub fn heap_setscanlimits(sscan: TableScanDesc, startBlk: BlockNumber, numBlks: BlockNumber);
-    pub fn heap_getnext(sscan: TableScanDesc, direction: ScanDirection) -> HeapTuple;
     pub fn heap_fetch(
         relation: Relation,
         snapshot: Snapshot,
@@ -13022,55 +5857,17 @@ unsafe extern "C-unwind" {
         userbuf: *mut Buffer,
         keep_buf: bool,
     ) -> bool;
-    pub fn heap_hot_search_buffer(
-        tid: ItemPointer,
-        relation: Relation,
-        buffer: Buffer,
-        snapshot: Snapshot,
-        heapTuple: HeapTuple,
-        all_dead: *mut bool,
-        first_call: bool,
-    ) -> bool;
-    pub fn heap_get_root_tuples(page: Page, root_offsets: *mut OffsetNumber);
-    pub fn HeapTupleSatisfiesVisibility(htup: HeapTuple, snapshot: Snapshot, buffer: Buffer) -> bool;
-    pub fn HeapTupleSatisfiesVacuum(htup: HeapTuple, OldestXmin: TransactionId, buffer: Buffer) -> HTSV_Result;
-    pub fn MultiXactIdCreate(
-        xid1: TransactionId,
-        status1: MultiXactStatus,
-        xid2: TransactionId,
-        status2: MultiXactStatus,
-    ) -> MultiXactId;
-    pub fn MultiXactIdExpand(multi: MultiXactId, xid: TransactionId, status: MultiXactStatus) -> MultiXactId;
-    pub fn MultiXactIdCreateFromMembers(nmembers: ::core::ffi::c_int, members: *mut MultiXactMember) -> MultiXactId;
-    pub fn MultiXactIdSetOldestMember();
-    pub fn GetMultiXactIdMembers(
-        multi: MultiXactId,
-        members: *mut *mut MultiXactMember,
-        from_pgupgrade: bool,
-        isLockOnly: bool,
-    ) -> ::core::ffi::c_int;
     pub fn MultiXactIdPrecedes(multi1: MultiXactId, multi2: MultiXactId) -> bool;
     pub fn GetOldestMultiXactId() -> MultiXactId;
-    pub fn _bt_get_endpoint(rel: Relation, level: uint32, rightmost: bool) -> Buffer;
     pub fn btree_mask(pagedata: *mut ::core::ffi::c_char, blkno: BlockNumber);
-    pub fn RegisterBackgroundWorker(worker: *mut BackgroundWorker);
-    pub fn RegisterDynamicBackgroundWorker(
-        worker: *mut BackgroundWorker,
-        handle: *mut *mut BackgroundWorkerHandle,
-    ) -> bool;
-    pub fn WaitForBackgroundWorkerStartup(handle: *mut BackgroundWorkerHandle, pidp: *mut pid_t) -> BgwHandleStatus;
     pub fn WaitForBackgroundWorkerShutdown(arg1: *mut BackgroundWorkerHandle) -> BgwHandleStatus;
     pub fn GetBackgroundWorkerTypeByPid(pid: pid_t) -> *const ::core::ffi::c_char;
     pub fn TerminateBackgroundWorker(handle: *mut BackgroundWorkerHandle);
-    pub static mut MyBgworkerEntry: *mut BackgroundWorker;
     pub fn BackgroundWorkerInitializeConnection(
         dbname: *const ::core::ffi::c_char,
         username: *const ::core::ffi::c_char,
         flags: uint32,
     );
-    pub fn BackgroundWorkerInitializeConnectionByOid(dboid: Oid, useroid: Oid, flags: uint32);
-    pub fn BackgroundWorkerUnblockSignals();
-    pub fn SetLatch(latch: *mut Latch);
     pub fn ResetLatch(latch: *mut Latch);
     pub fn WaitLatch(
         latch: *mut Latch,
@@ -13078,42 +5875,14 @@ unsafe extern "C-unwind" {
         timeout: ::core::ffi::c_long,
         wait_event_info: uint32,
     ) -> ::core::ffi::c_int;
-    pub fn LWLockAcquire(lock: *mut LWLock, mode: LWLockMode) -> bool;
     pub fn LWLockConditionalAcquire(lock: *mut LWLock, mode: LWLockMode) -> bool;
-    pub fn LWLockAcquireOrWait(lock: *mut LWLock, mode: LWLockMode) -> bool;
-    pub fn LWLockRelease(lock: *mut LWLock);
-    pub fn LWLockReleaseClearVar(lock: *mut LWLock, valptr: *mut pg_atomic_uint64, val: uint64);
-    pub fn LWLockReleaseAll();
-    pub fn LWLockHeldByMe(lock: *mut LWLock) -> bool;
-    pub fn LWLockAnyHeldByMe(lock: *mut LWLock, nlocks: ::core::ffi::c_int, stride: usize) -> bool;
-    pub fn LWLockHeldByMeInMode(lock: *mut LWLock, mode: LWLockMode) -> bool;
-    pub fn LWLockWaitForVar(
-        lock: *mut LWLock,
-        valptr: *mut pg_atomic_uint64,
-        oldval: uint64,
-        newval: *mut uint64,
-    ) -> bool;
-    pub fn LWLockUpdateVar(lock: *mut LWLock, valptr: *mut pg_atomic_uint64, val: uint64);
-    pub fn LWLockShmemSize() -> Size;
-    pub fn RequestNamedLWLockTranche(tranche_name: *const ::core::ffi::c_char, num_lwlocks: ::core::ffi::c_int);
-    pub fn LWLockNewTrancheId() -> ::core::ffi::c_int;
-    pub fn LWLockRegisterTranche(tranche_id: ::core::ffi::c_int, tranche_name: *const ::core::ffi::c_char);
     pub fn LWLockInitialize(lock: *mut LWLock, tranche_id: ::core::ffi::c_int);
     pub fn GetCurrentTimestamp() -> TimestampTz;
-    pub fn TimestampDifference(
-        start_time: TimestampTz,
-        stop_time: TimestampTz,
-        secs: *mut ::core::ffi::c_long,
-        microsecs: *mut ::core::ffi::c_int,
-    );
-    pub fn TimestampDifferenceMilliseconds(start_time: TimestampTz, stop_time: TimestampTz) -> ::core::ffi::c_long;
     pub fn TimestampDifferenceExceeds(
         start_time: TimestampTz,
         stop_time: TimestampTz,
         msec: ::core::ffi::c_int,
     ) -> bool;
-    pub fn time_t_to_timestamptz(tm: pg_time_t) -> TimestampTz;
-    pub fn timestamptz_to_time_t(t: TimestampTz) -> pg_time_t;
     pub fn timestamp2tm(
         dt: Timestamp,
         tzp: *mut ::core::ffi::c_int,
@@ -13122,28 +5891,9 @@ unsafe extern "C-unwind" {
         tzn: *mut *const ::core::ffi::c_char,
         attimezone: *mut pg_tz,
     ) -> ::core::ffi::c_int;
-    pub fn timestamp_cmp_internal(dt1: Timestamp, dt2: Timestamp) -> ::core::ffi::c_int;
-    pub fn timestamp2timestamptz_opt_overflow(timestamp: Timestamp, overflow: *mut ::core::ffi::c_int) -> TimestampTz;
-    pub static mut max_locks_per_xact: ::core::ffi::c_int;
-    pub fn GetLocksMethodTable(lock: *const LOCK) -> LockMethod;
-    pub fn LockTagHashCode(locktag: *const LOCKTAG) -> uint32;
-    pub fn LockAcquire(
-        locktag: *const LOCKTAG,
-        lockmode: LOCKMODE,
-        sessionLock: bool,
-        dontWait: bool,
-    ) -> LockAcquireResult;
     pub fn LockRelease(locktag: *const LOCKTAG, lockmode: LOCKMODE, sessionLock: bool) -> bool;
     pub fn LockHeldByMe(locktag: *const LOCKTAG, lockmode: LOCKMODE, orstronger: bool) -> bool;
-    pub fn GetLockConflicts(
-        locktag: *const LOCKTAG,
-        lockmode: LOCKMODE,
-        countp: *mut ::core::ffi::c_int,
-    ) -> *mut VirtualTransactionId;
-    pub fn GetLockStatusData() -> *mut LockData;
-    pub fn VirtualXactLock(vxid: VirtualTransactionId, wait: bool) -> bool;
     pub static mut MyProc: *mut PGPROC;
-    pub static mut ProcGlobal: *mut PROC_HDR;
     pub static mut LockTimeout: ::core::ffi::c_int;
     pub fn shm_mq_create(address: *mut ::core::ffi::c_void, size: Size) -> *mut shm_mq;
     pub fn shm_mq_set_receiver(mq: *mut shm_mq, arg1: *mut PGPROC);
@@ -13153,7 +5903,6 @@ unsafe extern "C-unwind" {
         seg: *mut dsm_segment,
         handle: *mut BackgroundWorkerHandle,
     ) -> *mut shm_mq_handle;
-    pub fn shm_mq_set_handle(arg1: *mut shm_mq_handle, arg2: *mut BackgroundWorkerHandle);
     pub fn shm_mq_detach(mqh: *mut shm_mq_handle);
     pub fn shm_mq_send(
         mqh: *mut shm_mq_handle,
@@ -13180,59 +5929,6 @@ unsafe extern "C-unwind" {
     pub fn WaitForParallelWorkersToAttach(pcxt: *mut ParallelContext);
     pub fn WaitForParallelWorkersToFinish(pcxt: *mut ParallelContext);
     pub fn DestroyParallelContext(pcxt: *mut ParallelContext);
-    pub fn HandleParallelMessages();
-    pub fn add_reloption_kind() -> relopt_kind;
-    pub fn add_bool_reloption(
-        kinds: bits32,
-        name: *const ::core::ffi::c_char,
-        desc: *const ::core::ffi::c_char,
-        default_val: bool,
-        lockmode: LOCKMODE,
-    );
-    pub fn add_int_reloption(
-        kinds: bits32,
-        name: *const ::core::ffi::c_char,
-        desc: *const ::core::ffi::c_char,
-        default_val: ::core::ffi::c_int,
-        min_val: ::core::ffi::c_int,
-        max_val: ::core::ffi::c_int,
-        lockmode: LOCKMODE,
-    );
-    pub fn add_real_reloption(
-        kinds: bits32,
-        name: *const ::core::ffi::c_char,
-        desc: *const ::core::ffi::c_char,
-        default_val: f64,
-        min_val: f64,
-        max_val: f64,
-        lockmode: LOCKMODE,
-    );
-    pub fn add_enum_reloption(
-        kinds: bits32,
-        name: *const ::core::ffi::c_char,
-        desc: *const ::core::ffi::c_char,
-        members: *mut relopt_enum_elt_def,
-        default_val: ::core::ffi::c_int,
-        detailmsg: *const ::core::ffi::c_char,
-        lockmode: LOCKMODE,
-    );
-    pub fn add_string_reloption(
-        kinds: bits32,
-        name: *const ::core::ffi::c_char,
-        desc: *const ::core::ffi::c_char,
-        default_val: *const ::core::ffi::c_char,
-        validator: validate_string_relopt,
-        lockmode: LOCKMODE,
-    );
-    pub fn transformRelOptions(
-        oldOptions: Datum,
-        defList: *mut List,
-        namspace: *const ::core::ffi::c_char,
-        validnsps: *mut *mut ::core::ffi::c_char,
-        acceptOidsOff: bool,
-        isReset: bool,
-    ) -> Datum;
-    pub fn untransformRelOptions(options: Datum) -> *mut List;
     pub fn build_reloptions(
         reloptions: Datum,
         validate: bool,
@@ -13241,74 +5937,27 @@ unsafe extern "C-unwind" {
         relopt_elems: *const relopt_parse_elt,
         num_relopt_elems: ::core::ffi::c_int,
     ) -> *mut ::core::ffi::c_void;
-    pub fn index_reloptions(amoptions: amoptions_function, reloptions: Datum, validate: bool) -> *mut bytea;
-    pub fn SubTransGetTopmostTransaction(xid: TransactionId) -> TransactionId;
     pub static mut pgBufferUsage: BufferUsage;
     pub static mut pgWalUsage: WalUsage;
-    pub fn InstrStartNode(instr: *mut Instrumentation);
-    pub fn InstrStopNode(instr: *mut Instrumentation, nTuples: f64);
     pub fn InstrEndLoop(instr: *mut Instrumentation);
     pub fn InstrStartParallelQuery();
-    pub fn InstrEndParallelQuery(bufusage: *mut BufferUsage, walusage: *mut WalUsage);
-    pub fn InstrAccumParallelQuery(bufusage: *mut BufferUsage, walusage: *mut WalUsage);
-    pub fn makeParamList(numParams: ::core::ffi::c_int) -> ParamListInfo;
-    pub fn EstimateParamListSpace(paramLI: ParamListInfo) -> Size;
-    pub fn SerializeParamList(paramLI: ParamListInfo, start_address: *mut *mut ::core::ffi::c_char);
-    pub fn RestoreParamList(start_address: *mut *mut ::core::ffi::c_char) -> ParamListInfo;
     pub fn ConditionVariableInit(cv: *mut ConditionVariable);
     pub fn ConditionVariableSleep(cv: *mut ConditionVariable, wait_event_info: uint32);
-    pub fn ConditionVariableTimedSleep(
-        cv: *mut ConditionVariable,
-        timeout: ::core::ffi::c_long,
-        wait_event_info: uint32,
-    ) -> bool;
     pub fn ConditionVariableCancelSleep() -> bool;
     pub fn ConditionVariablePrepareToSleep(cv: *mut ConditionVariable);
-    pub fn ConditionVariableSignal(cv: *mut ConditionVariable);
     pub fn ConditionVariableBroadcast(cv: *mut ConditionVariable);
-    pub static mut max_safe_fds: ::core::ffi::c_int;
-    pub fn OpenTemporaryFile(interXact: bool) -> File;
-    pub fn FileClose(file: File);
-    pub fn FileReadV(
-        file: File,
-        iov: *const iovec,
-        iovcnt: ::core::ffi::c_int,
-        offset: off_t,
-        wait_event_info: uint32,
-    ) -> isize;
-    pub fn FileWriteV(
-        file: File,
-        iov: *const iovec,
-        iovcnt: ::core::ffi::c_int,
-        offset: off_t,
-        wait_event_info: uint32,
-    ) -> isize;
-    pub fn TempTablespacePath(path: *mut ::core::ffi::c_char, tablespace: Oid);
     pub fn ReadDir(dir: *mut DIR, dirname: *const ::core::ffi::c_char) -> *mut dirent;
     pub fn AcquireExternalFD() -> bool;
     pub fn ReleaseExternalFD();
-    pub fn MakePGDirectory(directoryName: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
-    pub fn GetTempTablespaces(tableSpaces: *mut Oid, numSpaces: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn FileSetInit(fileset: *mut FileSet);
-    pub fn FileSetCreate(fileset: *mut FileSet, name: *const ::core::ffi::c_char) -> File;
-    pub fn FileSetOpen(fileset: *mut FileSet, name: *const ::core::ffi::c_char, mode: ::core::ffi::c_int) -> File;
     pub fn FileSetDeleteAll(fileset: *mut FileSet);
     pub fn SharedFileSetInit(fileset: *mut SharedFileSet, seg: *mut dsm_segment);
     pub fn SharedFileSetAttach(fileset: *mut SharedFileSet, seg: *mut dsm_segment);
-    pub fn ssup_datum_unsigned_cmp(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int;
-    pub fn ssup_datum_signed_cmp(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int;
-    pub fn ssup_datum_int32_cmp(x: Datum, y: Datum, ssup: SortSupport) -> ::core::ffi::c_int;
     pub fn PrepareSortSupportFromOrderingOp(orderingOp: Oid, ssup: SortSupport);
     pub fn lookup_type_cache(type_id: Oid, flags: ::core::ffi::c_int) -> *mut TypeCacheEntry;
-    pub fn DomainHasConstraints(type_id: Oid) -> bool;
-    pub fn lookup_rowtype_tupdesc(type_id: Oid, typmod: int32) -> TupleDesc;
     pub fn tuplesort_set_bound(state: *mut Tuplesortstate, bound: int64);
     pub fn tuplesort_performsort(state: *mut Tuplesortstate);
     pub fn tuplesort_end(state: *mut Tuplesortstate);
-    pub fn tuplesort_get_stats(state: *mut Tuplesortstate, stats: *mut TuplesortInstrumentation);
-    pub fn tuplesort_estimate_shared(nWorkers: ::core::ffi::c_int) -> Size;
-    pub fn tuplesort_initialize_shared(shared: *mut Sharedsort, nWorkers: ::core::ffi::c_int, seg: *mut dsm_segment);
-    pub fn tuplesort_attach_shared(shared: *mut Sharedsort, seg: *mut dsm_segment);
     pub fn tuplesort_rescan(state: *mut Tuplesortstate);
     pub fn tuplesort_markpos(state: *mut Tuplesortstate);
     pub fn tuplesort_restorepos(state: *mut Tuplesortstate);
@@ -13323,13 +5972,6 @@ unsafe extern "C-unwind" {
         coordinate: SortCoordinate,
         sortopt: ::core::ffi::c_int,
     ) -> *mut Tuplesortstate;
-    pub fn tuplesort_begin_cluster(
-        tupDesc: TupleDesc,
-        indexRel: Relation,
-        workMem: ::core::ffi::c_int,
-        coordinate: SortCoordinate,
-        sortopt: ::core::ffi::c_int,
-    ) -> *mut Tuplesortstate;
     pub fn tuplesort_begin_datum(
         datumType: Oid,
         sortOperator: Oid,
@@ -13340,7 +5982,6 @@ unsafe extern "C-unwind" {
         sortopt: ::core::ffi::c_int,
     ) -> *mut Tuplesortstate;
     pub fn tuplesort_puttupleslot(state: *mut Tuplesortstate, slot: *mut TupleTableSlot);
-    pub fn tuplesort_putheaptuple(state: *mut Tuplesortstate, tup: HeapTuple);
     pub fn tuplesort_putdatum(state: *mut Tuplesortstate, val: Datum, isNull: bool);
     pub fn tuplesort_gettupleslot(
         state: *mut Tuplesortstate,
@@ -13349,7 +5990,6 @@ unsafe extern "C-unwind" {
         slot: *mut TupleTableSlot,
         abbrev: *mut Datum,
     ) -> bool;
-    pub fn tuplesort_getheaptuple(state: *mut Tuplesortstate, forward: bool) -> HeapTuple;
     pub fn tuplesort_getdatum(
         state: *mut Tuplesortstate,
         forward: bool,
@@ -13370,7 +6010,6 @@ unsafe extern "C-unwind" {
         values: *const Datum,
         isnull: *const bool,
     );
-    pub fn tuplestore_in_memory(state: *mut Tuplestorestate) -> bool;
     pub fn tuplestore_gettupleslot(
         state: *mut Tuplestorestate,
         forward: bool,
@@ -13381,125 +6020,11 @@ unsafe extern "C-unwind" {
     pub fn tuplestore_rescan(state: *mut Tuplestorestate);
     pub fn tuplestore_clear(state: *mut Tuplestorestate);
     pub fn tuplestore_end(state: *mut Tuplestorestate);
-    pub static mut pg_popcount32:
-        ::core::option::Option<unsafe extern "C-unwind" fn(word: uint32) -> ::core::ffi::c_int>;
-    pub static mut pg_popcount64:
-        ::core::option::Option<unsafe extern "C-unwind" fn(word: uint64) -> ::core::ffi::c_int>;
-    pub fn is_dummy_rel(rel: *mut RelOptInfo) -> bool;
-    pub static mut max_prepared_xacts: ::core::ffi::c_int;
-    pub fn TwoPhaseGetXidByVirtualXID(vxid: VirtualTransactionId, have_more: *mut bool) -> TransactionId;
-    pub fn visibilitymap_pin(rel: Relation, heapBlk: BlockNumber, vmbuf: *mut Buffer);
     pub fn visibilitymap_get_status(rel: Relation, heapBlk: BlockNumber, vmbuf: *mut Buffer) -> uint8;
     pub fn visibilitymap_count(rel: Relation, all_visible: *mut BlockNumber, all_frozen: *mut BlockNumber);
-    pub fn RegisterCustomRmgr(rmid: RmgrId, rmgr: *const RmgrData);
-    pub fn XLogRecGetBlockRefInfo(
-        record: *mut XLogReaderState,
-        pretty: bool,
-        detailed_format: bool,
-        buf: StringInfo,
-        fpi_len: *mut uint32,
-    );
-    pub fn XLogHaveInvalidPages() -> bool;
-    pub fn XLogCheckInvalidPages();
-    pub fn XLogDropRelation(rlocator: RelFileLocator, forknum: ForkNumber);
-    pub fn XLogDropDatabase(dbid: Oid);
-    pub fn XLogTruncateRelation(rlocator: RelFileLocator, forkNum: ForkNumber, nblocks: BlockNumber);
-    pub fn XLogReadBufferForRedo(record: *mut XLogReaderState, block_id: uint8, buf: *mut Buffer) -> XLogRedoAction;
-    pub fn XLogInitBufferForRedo(record: *mut XLogReaderState, block_id: uint8) -> Buffer;
-    pub fn XLogFlushBufferForRedoIfInit(record: *mut XLogReaderState, block_id: uint8, buffer: Buffer);
-    pub fn XLogReadBufferForRedoExtended(
-        record: *mut XLogReaderState,
-        block_id: uint8,
-        mode: ReadBufferMode,
-        get_cleanup_lock: bool,
-        buf: *mut Buffer,
-    ) -> XLogRedoAction;
-    pub fn XLogReadBufferExtended(
-        rlocator: RelFileLocator,
-        forknum: ForkNumber,
-        blkno: BlockNumber,
-        mode: ReadBufferMode,
-        recent_buffer: Buffer,
-    ) -> Buffer;
-    pub fn CreateFakeRelcacheEntry(rlocator: RelFileLocator) -> Relation;
-    pub fn FreeFakeRelcacheEntry(fakerel: Relation);
-    pub fn XLogReadDetermineTimeline(
-        state: *mut XLogReaderState,
-        wantPage: XLogRecPtr,
-        wantLength: uint32,
-        currTLI: TimeLineID,
-    );
-    pub fn performDeletion(object: *const ObjectAddress, behavior: DropBehavior, flags: ::core::ffi::c_int);
-    pub fn recordDependencyOnExpr(
-        depender: *const ObjectAddress,
-        expr: *mut Node,
-        rtable: *mut List,
-        behavior: DependencyType,
-    );
-    pub fn new_object_addresses() -> *mut ObjectAddresses;
-    pub fn free_object_addresses(addrs: *mut ObjectAddresses);
-    pub fn recordDependencyOn(
-        depender: *const ObjectAddress,
-        referenced: *const ObjectAddress,
-        behavior: DependencyType,
-    );
-    pub fn deleteDependencyRecordsForSpecific(
-        classId: Oid,
-        objectId: Oid,
-        deptype: ::core::ffi::c_char,
-        refclassId: Oid,
-        refobjectId: Oid,
-    ) -> ::core::ffi::c_long;
-    pub fn CatalogTupleInsert(heapRel: Relation, tup: HeapTuple);
-    pub fn CatalogTupleUpdate(heapRel: Relation, otid: ItemPointer, tup: HeapTuple);
-    pub fn CatalogTupleDelete(heapRel: Relation, tid: ItemPointer);
-    pub fn make_parsestate(parentParseState: *mut ParseState) -> *mut ParseState;
-    pub fn free_parsestate(pstate: *mut ParseState);
-    pub fn parser_errposition(pstate: *mut ParseState, location: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn make_const(pstate: *mut ParseState, aconst: *mut A_Const) -> *mut Const;
-    pub fn heap_create_with_catalog(
-        relname: *const ::core::ffi::c_char,
-        relnamespace: Oid,
-        reltablespace: Oid,
-        relid: Oid,
-        reltypeid: Oid,
-        reloftypeid: Oid,
-        ownerid: Oid,
-        accessmtd: Oid,
-        tupdesc: TupleDesc,
-        cooked_constraints: *mut List,
-        relkind: ::core::ffi::c_char,
-        relpersistence: ::core::ffi::c_char,
-        shared_relation: bool,
-        mapped_relation: bool,
-        oncommit: OnCommitAction,
-        reloptions: Datum,
-        use_user_acl: bool,
-        allow_system_table_mods: bool,
-        is_internal: bool,
-        relrewrite: Oid,
-        typaddress: *mut ObjectAddress,
-    ) -> Oid;
     pub fn BuildIndexInfo(index: Relation) -> *mut IndexInfo;
-    pub fn CompareIndexInfo(
-        info1: *const IndexInfo,
-        info2: *const IndexInfo,
-        collations1: *const Oid,
-        collations2: *const Oid,
-        opfamilies1: *const Oid,
-        opfamilies2: *const Oid,
-        attmap: *const AttrMap,
-    ) -> bool;
-    pub fn FormIndexDatum(
-        indexInfo: *mut IndexInfo,
-        slot: *mut TupleTableSlot,
-        estate: *mut EState,
-        values: *mut Datum,
-        isnull: *mut bool,
-    );
-    pub fn index_set_state_flags(indexId: Oid, action: IndexStateFlagsAction);
     pub fn IndexGetRelation(indexId: Oid, missing_ok: bool) -> Oid;
-    pub fn ReindexIsProcessingHeap(heapOid: Oid) -> bool;
     pub fn ReindexIsProcessingIndex(indexOid: Oid) -> bool;
     pub fn RangeVarGetRelidExtended(
         relation: *const RangeVar,
@@ -13508,60 +6033,22 @@ unsafe extern "C-unwind" {
         callback: RangeVarGetRelidCallback,
         callback_arg: *mut ::core::ffi::c_void,
     ) -> Oid;
-    pub fn RelnameGetRelid(relname: *const ::core::ffi::c_char) -> Oid;
-    pub fn OpernameGetOprid(names: *mut List, oprleft: Oid, oprright: Oid) -> Oid;
     pub fn get_namespace_oid(nspname: *const ::core::ffi::c_char, missing_ok: bool) -> Oid;
     pub fn makeRangeVarFromNameList(names: *const List) -> *mut RangeVar;
     pub static mut object_access_hook: object_access_hook_type;
-    pub fn RunObjectPostAlterHook(
-        classId: Oid,
-        objectId: Oid,
-        subId: ::core::ffi::c_int,
-        auxiliaryId: Oid,
-        is_internal: bool,
-    );
     pub fn get_partition_parent(relid: Oid, even_if_detached: bool) -> Oid;
     pub fn get_partition_ancestors(relid: Oid) -> *mut List;
-    pub fn get_relation_constraint_oid(relid: Oid, conname: *const ::core::ffi::c_char, missing_ok: bool) -> Oid;
-    pub fn DeconstructFkConstraintRow(
-        tuple: HeapTuple,
-        numfks: *mut ::core::ffi::c_int,
-        conkey: *mut AttrNumber,
-        confkey: *mut AttrNumber,
-        pf_eq_oprs: *mut Oid,
-        pp_eq_oprs: *mut Oid,
-        ff_eq_oprs: *mut Oid,
-        num_fk_del_set_cols: *mut ::core::ffi::c_int,
-        fk_del_set_cols: *mut AttrNumber,
-    );
-    pub fn database_is_invalid_form(datform: Form_pg_database) -> bool;
     pub fn find_inheritance_children(parentrelId: Oid, lockmode: LOCKMODE) -> *mut List;
     pub fn find_all_inheritors(parentrelId: Oid, lockmode: LOCKMODE, numparents: *mut *mut List) -> *mut List;
     pub fn has_subclass(relationId: Oid) -> bool;
     pub fn has_privs_of_role(member: Oid, role: Oid) -> bool;
     pub fn pg_class_aclmask(table_oid: Oid, roleid: Oid, mask: AclMode, how: AclMaskHow) -> AclMode;
     pub fn object_aclcheck(classid: Oid, objectid: Oid, roleid: Oid, mode: AclMode) -> AclResult;
-    pub fn pg_attribute_aclcheck(table_oid: Oid, attnum: AttrNumber, roleid: Oid, mode: AclMode) -> AclResult;
     pub fn pg_class_aclcheck(table_oid: Oid, roleid: Oid, mode: AclMode) -> AclResult;
-    pub fn pg_class_aclcheck_ext(table_oid: Oid, roleid: Oid, mode: AclMode, is_missing: *mut bool) -> AclResult;
     pub fn aclcheck_error(aclerr: AclResult, objtype: ObjectType, objectname: *const ::core::ffi::c_char);
     pub fn object_ownercheck(classid: Oid, objectid: Oid, roleid: Oid) -> bool;
-    pub fn RelationCreateStorage(
-        rlocator: RelFileLocator,
-        relpersistence: ::core::ffi::c_char,
-        register_delete: bool,
-    ) -> SMgrRelation;
-    pub fn RelationDropStorage(rel: Relation);
-    pub fn RelationPreTruncate(rel: Relation);
     pub fn RelationTruncate(rel: Relation, nblocks: BlockNumber);
-    pub fn RelationCopyStorage(
-        src: SMgrRelation,
-        dst: SMgrRelation,
-        forkNum: ForkNumber,
-        relpersistence: ::core::ffi::c_char,
-    );
     pub fn smgrGetPendingDeletes(forCommit: bool, ptr: *mut *mut RelFileLocator) -> ::core::ffi::c_int;
-    pub fn log_smgrcreate(rlocator: *const RelFileLocator, forkNum: ForkNumber);
     pub fn cluster(pstate: *mut ParseState, stmt: *mut ClusterStmt, isTopLevel: bool);
     pub fn make_new_heap(
         OIDOldHeap: Oid,
@@ -13570,22 +6057,7 @@ unsafe extern "C-unwind" {
         relpersistence: ::core::ffi::c_char,
         lockmode: LOCKMODE,
     ) -> Oid;
-    pub fn finish_heap_swap(
-        OIDOldHeap: Oid,
-        OIDNewHeap: Oid,
-        is_system_catalog: bool,
-        swap_toast_by_content: bool,
-        check_constraints: bool,
-        is_internal: bool,
-        frozenXid: TransactionId,
-        cutoffMulti: MultiXactId,
-        newrelpersistence: ::core::ffi::c_char,
-    );
     pub fn CreateComments(oid: Oid, classoid: Oid, subid: int32, comment: *const ::core::ffi::c_char);
-    pub fn GetComment(oid: Oid, classoid: Oid, subid: int32) -> *mut ::core::ffi::c_char;
-    pub fn get_database_oid(dbname: *const ::core::ffi::c_char, missing_ok: bool) -> Oid;
-    pub fn DatumGetEOHP(d: Datum) -> *mut ExpandedObjectHeader;
-    pub fn MakeExpandedObjectReadOnlyInternal(d: Datum) -> Datum;
     pub fn DeleteExpandedObject(d: Datum);
     pub fn construct_array(
         elems: *mut Datum,
@@ -13596,17 +6068,6 @@ unsafe extern "C-unwind" {
         elmalign: ::core::ffi::c_char,
     ) -> *mut ArrayType;
     pub fn construct_array_builtin(elems: *mut Datum, nelems: ::core::ffi::c_int, elmtype: Oid) -> *mut ArrayType;
-    pub fn construct_md_array(
-        elems: *mut Datum,
-        nulls: *mut bool,
-        ndims: ::core::ffi::c_int,
-        dims: *mut ::core::ffi::c_int,
-        lbs: *mut ::core::ffi::c_int,
-        elmtype: Oid,
-        elmlen: ::core::ffi::c_int,
-        elmbyval: bool,
-        elmalign: ::core::ffi::c_char,
-    ) -> *mut ArrayType;
     pub fn construct_empty_array(elmtype: Oid) -> *mut ArrayType;
     pub fn deconstruct_array(
         array: *mut ArrayType,
@@ -13625,91 +6086,27 @@ unsafe extern "C-unwind" {
         nullsp: *mut *mut bool,
         nelemsp: *mut ::core::ffi::c_int,
     );
-    pub fn array_contains_nulls(array: *mut ArrayType) -> bool;
-    pub fn initArrayResult(element_type: Oid, rcontext: MemoryContext, subcontext: bool) -> *mut ArrayBuildState;
-    pub fn accumArrayResult(
-        astate: *mut ArrayBuildState,
-        dvalue: Datum,
-        disnull: bool,
-        element_type: Oid,
-        rcontext: MemoryContext,
-    ) -> *mut ArrayBuildState;
-    pub fn makeArrayResult(astate: *mut ArrayBuildState, rcontext: MemoryContext) -> Datum;
-    pub fn array_create_iterator(
-        arr: *mut ArrayType,
-        slice_ndim: ::core::ffi::c_int,
-        mstate: *mut ArrayMetaState,
-    ) -> ArrayIterator;
     pub fn array_iterate(iterator: ArrayIterator, value: *mut Datum, isnull: *mut bool) -> bool;
     pub fn array_free_iterator(iterator: ArrayIterator);
-    pub fn ArrayGetNItems(ndim: ::core::ffi::c_int, dims: *const ::core::ffi::c_int) -> ::core::ffi::c_int;
-    pub fn DefineIndex(
-        tableId: Oid,
-        stmt: *mut IndexStmt,
-        indexRelationId: Oid,
-        parentIndexId: Oid,
-        parentConstraintId: Oid,
-        total_parts: ::core::ffi::c_int,
-        is_alter_table: bool,
-        check_rights: bool,
-        check_not_in_use: bool,
-        skip_build: bool,
-        quiet: bool,
-    ) -> ObjectAddress;
-    pub fn makeObjectName(
-        name1: *const ::core::ffi::c_char,
-        name2: *const ::core::ffi::c_char,
-        label: *const ::core::ffi::c_char,
-    ) -> *mut ::core::ffi::c_char;
-    pub fn ChooseRelationName(
-        name1: *const ::core::ffi::c_char,
-        name2: *const ::core::ffi::c_char,
-        label: *const ::core::ffi::c_char,
-        namespaceid: Oid,
-        isconstraint: bool,
-    ) -> *mut ::core::ffi::c_char;
     pub fn GetDefaultOpClass(type_id: Oid, am_id: Oid) -> Oid;
     pub fn get_index_am_oid(amname: *const ::core::ffi::c_char, missing_ok: bool) -> Oid;
     pub fn get_table_am_oid(amname: *const ::core::ffi::c_char, missing_ok: bool) -> Oid;
-    pub fn get_am_oid(amname: *const ::core::ffi::c_char, missing_ok: bool) -> Oid;
     pub fn get_am_name(amOid: Oid) -> *mut ::core::ffi::c_char;
-    pub fn defGetString(def: *mut DefElem) -> *mut ::core::ffi::c_char;
     pub fn defGetBoolean(def: *mut DefElem) -> bool;
     pub fn defGetInt32(def: *mut DefElem) -> int32;
-    pub fn errorConflictingDefElem(defel: *mut DefElem, pstate: *mut ParseState) -> !;
-    pub fn EventTriggerAlterTableStart(parsetree: *mut Node);
-    pub fn EventTriggerAlterTableRelid(objectId: Oid);
-    pub fn EventTriggerCollectAlterTableSubcmd(subcmd: *mut Node, address: ObjectAddress);
-    pub fn EventTriggerAlterTableEnd();
     pub static mut TopMemoryContext: MemoryContext;
-    pub static mut ErrorContext: MemoryContext;
     pub static mut CacheMemoryContext: MemoryContext;
     pub static mut MessageContext: MemoryContext;
     pub static mut TopTransactionContext: MemoryContext;
-    pub static mut CurTransactionContext: MemoryContext;
-    pub static mut PortalContext: MemoryContext;
-    pub fn MemoryContextInit();
     pub fn MemoryContextReset(context: MemoryContext);
     pub fn MemoryContextDelete(context: MemoryContext);
     pub fn MemoryContextResetOnly(context: MemoryContext);
-    pub fn MemoryContextResetChildren(context: MemoryContext);
     pub fn MemoryContextDeleteChildren(context: MemoryContext);
-    pub fn MemoryContextSetIdentifier(context: MemoryContext, id: *const ::core::ffi::c_char);
     pub fn MemoryContextSetParent(context: MemoryContext, new_parent: MemoryContext);
     pub fn GetMemoryChunkContext(pointer: *mut ::core::ffi::c_void) -> MemoryContext;
     pub fn GetMemoryChunkSpace(pointer: *mut ::core::ffi::c_void) -> Size;
     pub fn MemoryContextGetParent(context: MemoryContext) -> MemoryContext;
-    pub fn MemoryContextIsEmpty(context: MemoryContext) -> bool;
     pub fn MemoryContextMemAllocated(context: MemoryContext, recurse: bool) -> Size;
-    pub fn MemoryContextMemConsumed(context: MemoryContext, consumed: *mut MemoryContextCounters);
-    pub fn MemoryContextStats(context: MemoryContext);
-    pub fn MemoryContextStatsDetail(
-        context: MemoryContext,
-        max_level: ::core::ffi::c_int,
-        max_children: ::core::ffi::c_int,
-        print_to_stderr: bool,
-    );
-    pub fn MemoryContextAllowInCriticalSection(context: MemoryContext, allow: bool);
     pub fn AllocSetContextCreateInternal(
         parent: MemoryContext,
         name: *const ::core::ffi::c_char,
@@ -13730,45 +6127,23 @@ unsafe extern "C-unwind" {
         initBlockSize: Size,
         maxBlockSize: Size,
     ) -> MemoryContext;
-    pub fn BumpContextCreate(
-        parent: MemoryContext,
-        name: *const ::core::ffi::c_char,
-        minContextSize: Size,
-        initBlockSize: Size,
-        maxBlockSize: Size,
-    ) -> MemoryContext;
     pub static mut ExecutorStart_hook: ExecutorStart_hook_type;
     pub static mut ExecutorRun_hook: ExecutorRun_hook_type;
     pub static mut ExecutorFinish_hook: ExecutorFinish_hook_type;
     pub fn ExecReScan(node: *mut PlanState);
-    pub fn ExecutorStart(queryDesc: *mut QueryDesc, eflags: ::core::ffi::c_int);
     pub fn standard_ExecutorStart(queryDesc: *mut QueryDesc, eflags: ::core::ffi::c_int);
-    pub fn ExecutorRun(queryDesc: *mut QueryDesc, direction: ScanDirection, count: uint64, execute_once: bool);
-    pub fn standard_ExecutorRun(queryDesc: *mut QueryDesc, direction: ScanDirection, count: uint64, execute_once: bool);
-    pub fn ExecutorFinish(queryDesc: *mut QueryDesc);
     pub fn standard_ExecutorFinish(queryDesc: *mut QueryDesc);
     pub fn ExecCheckPermissions(rangeTable: *mut List, rteperminfos: *mut List, ereport_on_violation: bool) -> bool;
-    pub fn InitResultRelInfo(
-        resultRelInfo: *mut ResultRelInfo,
-        resultRelationDesc: Relation,
-        resultRelationIndex: Index,
-        partition_root_rri: *mut ResultRelInfo,
-        instrument_options: ::core::ffi::c_int,
-    );
     pub fn EvalPlanQual(
         epqstate: *mut EPQState,
         relation: Relation,
         rti: Index,
         inputslot: *mut TupleTableSlot,
     ) -> *mut TupleTableSlot;
-    pub fn EvalPlanQualFetchRowMark(epqstate: *mut EPQState, rti: Index, slot: *mut TupleTableSlot) -> bool;
-    pub fn ExecInitNode(node: *mut Plan, estate: *mut EState, eflags: ::core::ffi::c_int) -> *mut PlanState;
-    pub fn MultiExecProcNode(node: *mut PlanState) -> *mut Node;
     pub fn ExecEndNode(node: *mut PlanState);
     pub fn ExecShutdownNode(node: *mut PlanState);
     pub fn ExecInitExpr(node: *mut Expr, parent: *mut PlanState) -> *mut ExprState;
     pub fn ExecInitQual(qual: *mut List, parent: *mut PlanState) -> *mut ExprState;
-    pub fn ExecInitExprList(nodes: *mut List, parent: *mut PlanState) -> *mut List;
     pub fn ExecBuildProjectionInfo(
         targetList: *mut List,
         econtext: *mut ExprContext,
@@ -13778,48 +6153,24 @@ unsafe extern "C-unwind" {
     ) -> *mut ProjectionInfo;
     pub fn ExecPrepareExpr(node: *mut Expr, estate: *mut EState) -> *mut ExprState;
     pub fn ExecPrepareQual(qual: *mut List, estate: *mut EState) -> *mut ExprState;
-    pub fn ExecPrepareExprList(nodes: *mut List, estate: *mut EState) -> *mut List;
     pub fn ExecScan(
         node: *mut ScanState,
         accessMtd: ExecScanAccessMtd,
         recheckMtd: ExecScanRecheckMtd,
     ) -> *mut TupleTableSlot;
-    pub fn ExecScanReScan(node: *mut ScanState);
     pub fn ExecInitExtraTupleSlot(
         estate: *mut EState,
         tupledesc: TupleDesc,
         tts_ops: *const TupleTableSlotOps,
     ) -> *mut TupleTableSlot;
     pub fn ExecTypeFromTL(targetList: *mut List) -> TupleDesc;
-    pub fn UpdateChangedParamSet(node: *mut PlanState, newchg: *mut Bitmapset);
     pub fn CreateExecutorState() -> *mut EState;
     pub fn FreeExecutorState(estate: *mut EState);
     pub fn CreateExprContext(estate: *mut EState) -> *mut ExprContext;
     pub fn CreateStandaloneExprContext() -> *mut ExprContext;
     pub fn FreeExprContext(econtext: *mut ExprContext, isCommit: bool);
     pub fn ReScanExprContext(econtext: *mut ExprContext);
-    pub fn MakePerTupleExprContext(estate: *mut EState) -> *mut ExprContext;
     pub fn ExecGetResultType(planstate: *mut PlanState) -> TupleDesc;
-    pub fn ExecGetResultSlotOps(planstate: *mut PlanState, isfixed: *mut bool) -> *const TupleTableSlotOps;
-    pub fn RegisterExprContextCallback(econtext: *mut ExprContext, function: ExprContextCallbackFunction, arg: Datum);
-    pub fn UnregisterExprContextCallback(econtext: *mut ExprContext, function: ExprContextCallbackFunction, arg: Datum);
-    pub fn GetAttributeByNum(tuple: HeapTupleHeader, attrno: AttrNumber, isNull: *mut bool) -> Datum;
-    pub fn ExecOpenIndices(resultRelInfo: *mut ResultRelInfo, speculative: bool);
-    pub fn ExecCloseIndices(resultRelInfo: *mut ResultRelInfo);
-    pub fn ExecInsertIndexTuples(
-        resultRelInfo: *mut ResultRelInfo,
-        slot: *mut TupleTableSlot,
-        estate: *mut EState,
-        update: bool,
-        noDupErr: bool,
-        specConflict: *mut bool,
-        arbiterIndexes: *mut List,
-        onlySummarizing: bool,
-    ) -> *mut List;
-    pub fn NewExplainState() -> *mut ExplainState;
-    pub fn ExplainPrintPlan(es: *mut ExplainState, queryDesc: *mut QueryDesc);
-    pub fn ExplainBeginOutput(es: *mut ExplainState);
-    pub fn ExplainEndOutput(es: *mut ExplainState);
     pub fn ExplainPropertyList(qlabel: *const ::core::ffi::c_char, data: *mut List, es: *mut ExplainState);
     pub fn ExplainPropertyListNested(qlabel: *const ::core::ffi::c_char, data: *mut List, es: *mut ExplainState);
     pub fn ExplainPropertyText(
@@ -13860,69 +6211,19 @@ unsafe extern "C-unwind" {
         es: *mut ExplainState,
     );
     pub static mut creating_extension: bool;
-    pub fn get_extension_oid(extname: *const ::core::ffi::c_char, missing_ok: bool) -> Oid;
-    pub fn get_extension_schema(ext_oid: Oid) -> Oid;
-    pub fn SetMatViewPopulatedState(relation: Relation, newstate: bool);
-    pub static mut plan_cache_mode: ::core::ffi::c_int;
-    pub fn GetCachedPlan(
-        plansource: *mut CachedPlanSource,
-        boundParams: ParamListInfo,
-        owner: ResourceOwner,
-        queryEnv: *mut QueryEnvironment,
-    ) -> *mut CachedPlan;
-    pub fn ReleaseCachedPlan(plan: *mut CachedPlan, owner: ResourceOwner);
-    pub fn FetchPreparedStatement(stmt_name: *const ::core::ffi::c_char, throwError: bool) -> *mut PreparedStatement;
-    pub fn AlterTableGetLockLevel(cmds: *mut List) -> LOCKMODE;
-    pub fn ATExecChangeOwner(relationOid: Oid, newOwnerId: Oid, recursing: bool, lockmode: LOCKMODE);
-    pub fn AlterTableNamespaceInternal(rel: Relation, oldNspOid: Oid, nspOid: Oid, objsMoved: *mut ObjectAddresses);
-    pub fn RenameRelationInternal(
-        myrelid: Oid,
-        newrelname: *const ::core::ffi::c_char,
-        is_internal: bool,
-        is_index: bool,
-    );
     pub fn RangeVarCallbackOwnsRelation(
         relation: *const RangeVar,
         relId: Oid,
         oldRelId: Oid,
         arg: *mut ::core::ffi::c_void,
     );
-    pub fn PrepareTempTablespaces();
-    pub fn CreateTriggerFiringOn(
-        stmt: *mut CreateTrigStmt,
-        queryString: *const ::core::ffi::c_char,
-        relOid: Oid,
-        refRelOid: Oid,
-        constraintOid: Oid,
-        indexOid: Oid,
-        funcoid: Oid,
-        parentTriggerOid: Oid,
-        whenClause: *mut Node,
-        isInternal: bool,
-        in_partition: bool,
-        trigger_fires_when: ::core::ffi::c_char,
-    ) -> ObjectAddress;
-    pub fn EnableDisableTrigger(
-        rel: Relation,
-        tgname: *const ::core::ffi::c_char,
-        tgparent: Oid,
-        fires_when: ::core::ffi::c_char,
-        skip_system: bool,
-        recurse: bool,
-        lockmode: LOCKMODE,
-    );
-    pub fn AfterTriggerPendingOnRel(relid: Oid) -> bool;
-    pub fn TidStoreCreateLocal(max_bytes: usize, insert_only: bool) -> *mut TidStore;
-    pub fn TidStoreDestroy(ts: *mut TidStore);
     pub fn TidStoreSetBlockOffsets(
         ts: *mut TidStore,
         blkno: BlockNumber,
         offsets: *mut OffsetNumber,
         num_offsets: ::core::ffi::c_int,
     );
-    pub fn TidStoreIsMember(ts: *mut TidStore, tid: ItemPointer) -> bool;
     pub static mut default_statistics_target: ::core::ffi::c_int;
-    pub static mut VacuumFailsafeActive: bool;
     pub fn vacuum(
         relations: *mut List,
         params: *mut VacuumParams,
@@ -13930,13 +6231,6 @@ unsafe extern "C-unwind" {
         vac_context: MemoryContext,
         isTopLevel: bool,
     );
-    pub fn vac_open_indexes(
-        relation: Relation,
-        lockmode: LOCKMODE,
-        nindexes: *mut ::core::ffi::c_int,
-        Irel: *mut *mut Relation,
-    );
-    pub fn vac_close_indexes(nindexes: ::core::ffi::c_int, Irel: *mut Relation, lockmode: LOCKMODE);
     pub fn vac_update_relstats(
         relation: Relation,
         num_pages: BlockNumber,
@@ -13949,45 +6243,14 @@ unsafe extern "C-unwind" {
         minmulti_updated: *mut bool,
         in_outer_xact: bool,
     );
-    pub fn vacuum_get_cutoffs(rel: Relation, params: *const VacuumParams, cutoffs: *mut VacuumCutoffs) -> bool;
-    pub fn vacuum_xid_failsafe_check(cutoffs: *const VacuumCutoffs) -> bool;
     pub fn vacuum_delay_point();
     pub fn VacuumUpdateCosts();
-    pub static ScanKeywords: ScanKeywordList;
-    pub fn replace_percent_placeholders(
-        instr: *const ::core::ffi::c_char,
-        param_name: *const ::core::ffi::c_char,
-        letters: *const ::core::ffi::c_char,
-        ...
-    ) -> *mut ::core::ffi::c_char;
-    pub static PGLZ_strategy_always: *const PGLZ_Strategy;
-    pub fn pglz_compress(
-        source: *const ::core::ffi::c_char,
-        slen: int32,
-        dest: *mut ::core::ffi::c_char,
-        strategy: *const PGLZ_Strategy,
-    ) -> int32;
-    pub fn pglz_decompress(
-        source: *const ::core::ffi::c_char,
-        slen: int32,
-        dest: *mut ::core::ffi::c_char,
-        rawsize: int32,
-        check_complete: bool,
-    ) -> int32;
     pub static mut pg_global_prng_state: pg_prng_state;
     pub fn pg_prng_seed(state: *mut pg_prng_state, seed: uint64);
     pub fn pg_prng_uint64(state: *mut pg_prng_state) -> uint64;
     pub fn pg_prng_uint64_range(state: *mut pg_prng_state, rmin: uint64, rmax: uint64) -> uint64;
-    pub fn pg_prng_uint32(state: *mut pg_prng_state) -> uint32;
-    pub fn double_to_shortest_decimal_bufn(f: f64, result: *mut ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn double_to_shortest_decimal_buf(f: f64, result: *mut ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn float_to_shortest_decimal_buf(f: f32, result: *mut ::core::ffi::c_char) -> ::core::ffi::c_int;
-    pub fn prepare_sql_fn_parse_info(
-        procedureTuple: HeapTuple,
-        call_expr: *mut Node,
-        inputCollation: Oid,
-    ) -> SQLFunctionParseInfoPtr;
-    pub fn sql_fn_parser_setup(pstate: *mut ParseState, pinfo: SQLFunctionParseInfoPtr);
     pub fn ExecIndexBuildScanKeys(
         planstate: *mut PlanState,
         index: Relation,
@@ -14005,20 +6268,8 @@ unsafe extern "C-unwind" {
         runtimeKeys: *mut IndexRuntimeKeyInfo,
         numRuntimeKeys: ::core::ffi::c_int,
     );
-    pub fn ExecSetParamPlan(node: *mut SubPlanState, econtext: *mut ExprContext);
-    pub static mut backslash_quote: ::core::ffi::c_int;
-    pub static mut escape_string_warning: bool;
-    pub static mut standard_conforming_strings: bool;
-    pub fn raw_parser(str_: *const ::core::ffi::c_char, mode: RawParseMode) -> *mut List;
-    pub static mut SPI_processed: uint64;
-    pub static mut SPI_tuptable: *mut SPITupleTable;
     pub fn SPI_connect() -> ::core::ffi::c_int;
     pub fn SPI_finish() -> ::core::ffi::c_int;
-    pub fn SPI_execute(
-        src: *const ::core::ffi::c_char,
-        read_only: bool,
-        tcount: ::core::ffi::c_long,
-    ) -> ::core::ffi::c_int;
     pub fn SPI_execute_with_args(
         src: *const ::core::ffi::c_char,
         nargs: ::core::ffi::c_int,
@@ -14028,49 +6279,8 @@ unsafe extern "C-unwind" {
         read_only: bool,
         tcount: ::core::ffi::c_long,
     ) -> ::core::ffi::c_int;
-    pub fn SPI_getvalue(tuple: HeapTuple, tupdesc: TupleDesc, fnumber: ::core::ffi::c_int) -> *mut ::core::ffi::c_char;
-    pub fn SPI_getbinval(tuple: HeapTuple, tupdesc: TupleDesc, fnumber: ::core::ffi::c_int, isnull: *mut bool)
-    -> Datum;
-    pub fn SPI_datumTransfer(value: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> Datum;
-    pub fn get_call_result_type(
-        fcinfo: FunctionCallInfo,
-        resultTypeId: *mut Oid,
-        resultTupleDesc: *mut TupleDesc,
-    ) -> TypeFuncClass;
     pub fn BlessTupleDesc(tupdesc: TupleDesc) -> TupleDesc;
-    pub fn HeapTupleHeaderGetDatum(tuple: HeapTupleHeader) -> Datum;
     pub fn InitMaterializedSRF(fcinfo: FunctionCallInfo, flags: bits32);
-    pub fn extract_variadic_args(
-        fcinfo: FunctionCallInfo,
-        variadic_start: ::core::ffi::c_int,
-        convert_unknown: bool,
-        args: *mut *mut Datum,
-        types: *mut *mut Oid,
-        nulls: *mut *mut bool,
-    ) -> ::core::ffi::c_int;
-    pub fn binaryheap_allocate(
-        capacity: ::core::ffi::c_int,
-        compare: binaryheap_comparator,
-        arg: *mut ::core::ffi::c_void,
-    ) -> *mut binaryheap;
-    pub fn binaryheap_free(heap: *mut binaryheap);
-    pub fn binaryheap_add_unordered(heap: *mut binaryheap, d: bh_node_type);
-    pub fn binaryheap_build(heap: *mut binaryheap);
-    pub fn binaryheap_add(heap: *mut binaryheap, d: bh_node_type);
-    pub fn binaryheap_first(heap: *mut binaryheap) -> bh_node_type;
-    pub fn binaryheap_remove_first(heap: *mut binaryheap) -> bh_node_type;
-    pub fn binaryheap_replace_first(heap: *mut binaryheap, d: bh_node_type);
-    pub fn pg_mb2wchar_with_len(
-        from: *const ::core::ffi::c_char,
-        to: *mut pg_wchar,
-        len: ::core::ffi::c_int,
-    ) -> ::core::ffi::c_int;
-    pub fn pg_wchar2mb_with_len(
-        from: *const pg_wchar,
-        to: *mut ::core::ffi::c_char,
-        len: ::core::ffi::c_int,
-    ) -> ::core::ffi::c_int;
-    pub fn pg_mblen_range(mbstr: *const ::core::ffi::c_char, end: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn pg_mblen(mbstr: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
     pub fn pg_mbstrlen_with_len(mbstr: *const ::core::ffi::c_char, limit: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn pg_mbcliplen(
@@ -14078,23 +6288,13 @@ unsafe extern "C-unwind" {
         len: ::core::ffi::c_int,
         limit: ::core::ffi::c_int,
     ) -> ::core::ffi::c_int;
-    pub fn pg_database_encoding_max_length() -> ::core::ffi::c_int;
-    pub fn pg_get_client_encoding() -> ::core::ffi::c_int;
     pub fn GetDatabaseEncoding() -> ::core::ffi::c_int;
-    pub fn GetDatabaseEncodingName() -> *const ::core::ffi::c_char;
     pub fn pg_verifymbstr(mbstr: *const ::core::ffi::c_char, len: ::core::ffi::c_int, noError: bool) -> bool;
-    pub fn pg_verify_mbstr(
-        encoding: ::core::ffi::c_int,
-        mbstr: *const ::core::ffi::c_char,
-        len: ::core::ffi::c_int,
-        noError: bool,
-    ) -> bool;
     pub static mut InterruptPending: sig_atomic_t;
     pub static mut QueryCancelPending: sig_atomic_t;
     pub static mut ProcDiePending: sig_atomic_t;
     pub static mut InterruptHoldoffCount: uint32;
     pub static mut QueryCancelHoldoffCount: uint32;
-    pub static mut CritSectionCount: uint32;
     pub fn ProcessInterrupts();
     pub static mut IsUnderPostmaster: bool;
     pub static mut IsBinaryUpgrade: bool;
@@ -14110,23 +6310,13 @@ unsafe extern "C-unwind" {
     pub static mut hash_mem_multiplier: f64;
     pub static mut maintenance_work_mem: ::core::ffi::c_int;
     pub static mut max_parallel_maintenance_workers: ::core::ffi::c_int;
-    pub static mut VacuumCostDelay: f64;
-    pub static mut VacuumCostBalance: ::core::ffi::c_int;
-    pub static mut VacuumCostActive: bool;
     pub fn check_stack_depth();
-    pub fn stack_is_too_deep() -> bool;
     pub fn PreventCommandIfReadOnly(cmdname: *const ::core::ffi::c_char);
     pub fn PreventCommandDuringRecovery(cmdname: *const ::core::ffi::c_char);
     pub static mut MyBackendType: BackendType;
-    pub fn GetUserNameFromId(roleid: Oid, noerr: bool) -> *mut ::core::ffi::c_char;
     pub fn GetUserId() -> Oid;
     pub fn GetOuterUserId() -> Oid;
-    pub fn GetUserIdAndSecContext(userid: *mut Oid, sec_context: *mut ::core::ffi::c_int);
-    pub fn SetUserIdAndSecContext(userid: Oid, sec_context: ::core::ffi::c_int);
     pub fn superuser() -> bool;
-    pub fn superuser_arg(roleid: Oid) -> bool;
-    pub static mut process_shared_preload_libraries_in_progress: bool;
-    pub static mut shmem_request_hook: shmem_request_hook_type;
     pub fn get_hash_memory_limit() -> usize;
     pub fn RegisterCustomScanMethods(methods: *const CustomScanMethods);
     pub fn makeVar(
@@ -14137,15 +6327,12 @@ unsafe extern "C-unwind" {
         varcollid: Oid,
         varlevelsup: Index,
     ) -> *mut Var;
-    pub fn makeVarFromTargetEntry(varno: ::core::ffi::c_int, tle: *mut TargetEntry) -> *mut Var;
     pub fn makeTargetEntry(
         expr: *mut Expr,
         resno: AttrNumber,
         resname: *mut ::core::ffi::c_char,
         resjunk: bool,
     ) -> *mut TargetEntry;
-    pub fn flatCopyTargetEntry(src_tle: *mut TargetEntry) -> *mut TargetEntry;
-    pub fn makeFromExpr(fromlist: *mut List, quals: *mut Node) -> *mut FromExpr;
     pub fn makeConst(
         consttype: Oid,
         consttypmod: int32,
@@ -14158,7 +6345,6 @@ unsafe extern "C-unwind" {
     pub fn makeNullConst(consttype: Oid, consttypmod: int32, constcollid: Oid) -> *mut Const;
     pub fn makeBoolConst(value: bool, isnull: bool) -> *mut Node;
     pub fn makeBoolExpr(boolop: BoolExprType, args: *mut List, location: ::core::ffi::c_int) -> *mut Expr;
-    pub fn makeAlias(aliasname: *const ::core::ffi::c_char, colnames: *mut List) -> *mut Alias;
     pub fn makeRelabelType(
         arg: *mut Expr,
         rtype: Oid,
@@ -14166,11 +6352,6 @@ unsafe extern "C-unwind" {
         rcollid: Oid,
         rformat: CoercionForm,
     ) -> *mut RelabelType;
-    pub fn makeRangeVar(
-        schemaname: *mut ::core::ffi::c_char,
-        relname: *mut ::core::ffi::c_char,
-        location: ::core::ffi::c_int,
-    ) -> *mut RangeVar;
     pub fn makeFuncExpr(
         funcid: Oid,
         rettype: Oid,
@@ -14194,16 +6375,11 @@ unsafe extern "C-unwind" {
     pub fn make_and_qual(qual1: *mut Node, qual2: *mut Node) -> *mut Node;
     pub fn make_ands_explicit(andclauses: *mut List) -> *mut Expr;
     pub fn make_ands_implicit(clause: *mut Expr) -> *mut List;
-    pub fn makeDefElem(name: *mut ::core::ffi::c_char, arg: *mut Node, location: ::core::ffi::c_int) -> *mut DefElem;
-    pub fn makeGroupingSet(kind: GroupingSetKind, content: *mut List, location: ::core::ffi::c_int)
-    -> *mut GroupingSet;
     pub fn exprType(expr: *const Node) -> Oid;
     pub fn exprTypmod(expr: *const Node) -> int32;
     pub fn strip_implicit_coercions(node: *mut Node) -> *mut Node;
     pub fn expression_returns_set(clause: *mut Node) -> bool;
     pub fn exprCollation(expr: *const Node) -> Oid;
-    pub fn exprInputCollation(expr: *const Node) -> Oid;
-    pub fn exprLocation(expr: *const Node) -> ::core::ffi::c_int;
     pub fn fix_opfuncids(node: *mut Node);
     pub fn set_opfuncid(opexpr: *mut OpExpr);
     pub fn set_sa_opfuncid(opexpr: *mut ScalarArrayOpExpr);
@@ -14234,23 +6410,6 @@ unsafe extern "C-unwind" {
         context: *mut ::core::ffi::c_void,
         flags: ::core::ffi::c_int,
     ) -> *mut Query;
-    pub fn query_or_expression_tree_walker_impl(
-        node: *mut Node,
-        walker: tree_walker_callback,
-        context: *mut ::core::ffi::c_void,
-        flags: ::core::ffi::c_int,
-    ) -> bool;
-    pub fn query_or_expression_tree_mutator_impl(
-        node: *mut Node,
-        mutator: tree_mutator_callback,
-        context: *mut ::core::ffi::c_void,
-        flags: ::core::ffi::c_int,
-    ) -> *mut Node;
-    pub fn raw_expression_tree_walker_impl(
-        node: *mut Node,
-        walker: tree_walker_callback,
-        context: *mut ::core::ffi::c_void,
-    ) -> bool;
     pub fn planstate_tree_walker_impl(
         planstate: *mut PlanState,
         walker: planstate_tree_walker_callback,
@@ -14268,8 +6427,6 @@ unsafe extern "C-unwind" {
     pub fn is_parallel_safe(root: *mut PlannerInfo, node: *mut Node) -> bool;
     pub fn contain_nonstrict_functions(clause: *mut Node) -> bool;
     pub fn contain_leaked_vars(clause: *mut Node) -> bool;
-    pub fn find_nonnullable_vars(clause: *mut Node) -> *mut List;
-    pub fn inline_set_returning_function(root: *mut PlannerInfo, rte: *mut RangeTblEntry) -> *mut Query;
     pub fn pull_paramids(expr: *mut Expr) -> *mut Bitmapset;
     pub static mut disable_cost: Cost;
     pub static mut max_parallel_workers_per_gather: ::core::ffi::c_int;
@@ -14278,64 +6435,18 @@ unsafe extern "C-unwind" {
     pub static mut enable_indexonlyscan: bool;
     pub static mut enable_bitmapscan: bool;
     pub static mut enable_sort: bool;
-    pub static mut enable_incremental_sort: bool;
     pub static mut enable_hashagg: bool;
     pub static mut enable_nestloop: bool;
-    pub static mut enable_material: bool;
     pub static mut enable_mergejoin: bool;
     pub static mut enable_hashjoin: bool;
-    pub static mut enable_partition_pruning: bool;
     pub fn index_pages_fetched(
         tuples_fetched: f64,
         pages: BlockNumber,
         index_pages: f64,
         root: *mut PlannerInfo,
     ) -> f64;
-    pub fn cost_seqscan(
-        path: *mut Path,
-        root: *mut PlannerInfo,
-        baserel: *mut RelOptInfo,
-        param_info: *mut ParamPathInfo,
-    );
     pub fn cost_bitmap_tree_node(path: *mut Path, cost: *mut Cost, selec: *mut Selectivity);
-    pub fn cost_sort(
-        path: *mut Path,
-        root: *mut PlannerInfo,
-        pathkeys: *mut List,
-        input_cost: Cost,
-        tuples: f64,
-        width: ::core::ffi::c_int,
-        comparison_cost: Cost,
-        sort_mem: ::core::ffi::c_int,
-        limit_tuples: f64,
-    );
-    pub fn initial_cost_nestloop(
-        root: *mut PlannerInfo,
-        workspace: *mut JoinCostWorkspace,
-        jointype: JoinType,
-        outer_path: *mut Path,
-        inner_path: *mut Path,
-        extra: *mut JoinPathExtraData,
-    );
-    pub fn final_cost_nestloop(
-        root: *mut PlannerInfo,
-        path: *mut NestPath,
-        workspace: *mut JoinCostWorkspace,
-        extra: *mut JoinPathExtraData,
-    );
-    pub fn initial_cost_hashjoin(
-        root: *mut PlannerInfo,
-        workspace: *mut JoinCostWorkspace,
-        jointype: JoinType,
-        hashclauses: *mut List,
-        outer_path: *mut Path,
-        inner_path: *mut Path,
-        extra: *mut JoinPathExtraData,
-        parallel_hash: bool,
-    );
     pub fn cost_qual_eval(cost: *mut QualCost, quals: *mut List, root: *mut PlannerInfo);
-    pub fn cost_qual_eval_node(cost: *mut QualCost, qual: *mut Node, root: *mut PlannerInfo);
-    pub fn set_baserel_size_estimates(root: *mut PlannerInfo, rel: *mut RelOptInfo);
     pub fn set_pathtarget_cost_width(root: *mut PlannerInfo, target: *mut PathTarget) -> *mut PathTarget;
     pub fn compute_bitmap_pages(
         root: *mut PlannerInfo,
@@ -14345,7 +6456,6 @@ unsafe extern "C-unwind" {
         cost_p: *mut Cost,
         tuples_p: *mut f64,
     ) -> f64;
-    pub fn have_relevant_joinclause(root: *mut PlannerInfo, rel1: *mut RelOptInfo, rel2: *mut RelOptInfo) -> bool;
     pub fn clause_selectivity(
         root: *mut PlannerInfo,
         clause: *mut Node,
@@ -14367,7 +6477,6 @@ unsafe extern "C-unwind" {
     pub static mut cpu_operator_cost: f64;
     pub static mut parallel_tuple_cost: f64;
     pub static mut parallel_setup_cost: f64;
-    pub static mut effective_cache_size: ::core::ffi::c_int;
     pub fn clamp_row_est(nrows: f64) -> f64;
     pub static mut debug_parallel_query: ::core::ffi::c_int;
     pub static mut parallel_leader_participation: bool;
@@ -14377,19 +6486,13 @@ unsafe extern "C-unwind" {
         cursorOptions: ::core::ffi::c_int,
         boundParams: *mut ParamListInfoData,
     ) -> *mut PlannedStmt;
-    pub fn expression_planner(expr: *mut Expr) -> *mut Expr;
     pub fn plan_create_index_workers(tableOid: Oid, indexOid: Oid) -> ::core::ffi::c_int;
     pub fn negate_clause(node: *mut Node) -> *mut Node;
-    pub fn canonicalize_qual(qual: *mut Expr, is_check: bool) -> *mut Expr;
     pub fn contain_mutable_functions(clause: *mut Node) -> bool;
     pub fn contain_volatile_functions(clause: *mut Node) -> bool;
     pub fn eval_const_expressions(root: *mut PlannerInfo, node: *mut Node) -> *mut Node;
     pub fn estimate_expression_value(root: *mut PlannerInfo, node: *mut Node) -> *mut Node;
-    pub fn evaluate_expr(expr: *mut Expr, result_type: Oid, result_typmod: int32, result_collation: Oid) -> *mut Expr;
     pub fn predicate_implied_by(predicate_list: *mut List, clause_list: *mut List, weak: bool) -> bool;
-    pub fn predicate_refuted_by(predicate_list: *mut List, clause_list: *mut List, weak: bool) -> bool;
-    pub fn count_nonjunk_tlist_entries(tlist: *mut List) -> ::core::ffi::c_int;
-    pub fn get_sortgroupref_tle(sortref: Index, targetList: *mut List) -> *mut TargetEntry;
     pub fn get_sortgroupclause_tle(sgClause: *mut SortGroupClause, targetList: *mut List) -> *mut TargetEntry;
     pub fn get_sortgroupclause_expr(sgClause: *mut SortGroupClause, targetList: *mut List) -> *mut Node;
     pub fn get_sortgrouplist_exprs(sgClauses: *mut List, targetList: *mut List) -> *mut List;
@@ -14405,39 +6508,8 @@ unsafe extern "C-unwind" {
     pub fn contain_var_clause(node: *mut Node) -> bool;
     pub fn contain_vars_of_level(node: *mut Node, levelsup: ::core::ffi::c_int) -> bool;
     pub fn pull_var_clause(node: *mut Node, flags: ::core::ffi::c_int) -> *mut List;
-    pub fn compare_path_costs(path1: *mut Path, path2: *mut Path, criterion: CostSelector) -> ::core::ffi::c_int;
-    pub fn compare_fractional_path_costs(path1: *mut Path, path2: *mut Path, fraction: f64) -> ::core::ffi::c_int;
-    pub fn set_cheapest(parent_rel: *mut RelOptInfo);
     pub fn add_path(parent_rel: *mut RelOptInfo, new_path: *mut Path);
     pub fn add_partial_path(parent_rel: *mut RelOptInfo, new_path: *mut Path);
-    pub fn create_seqscan_path(
-        root: *mut PlannerInfo,
-        rel: *mut RelOptInfo,
-        required_outer: Relids,
-        parallel_workers: ::core::ffi::c_int,
-    ) -> *mut Path;
-    pub fn create_index_path(
-        root: *mut PlannerInfo,
-        index: *mut IndexOptInfo,
-        indexclauses: *mut List,
-        indexorderbys: *mut List,
-        indexorderbycols: *mut List,
-        pathkeys: *mut List,
-        indexscandir: ScanDirection,
-        indexonly: bool,
-        required_outer: Relids,
-        loop_count: f64,
-        partial_path: bool,
-    ) -> *mut IndexPath;
-    pub fn create_bitmap_heap_path(
-        root: *mut PlannerInfo,
-        rel: *mut RelOptInfo,
-        bitmapqual: *mut Path,
-        required_outer: Relids,
-        loop_count: f64,
-        parallel_degree: ::core::ffi::c_int,
-    ) -> *mut BitmapHeapPath;
-    pub fn create_material_path(rel: *mut RelOptInfo, subpath: *mut Path) -> *mut MaterialPath;
     pub fn create_unique_path(
         root: *mut PlannerInfo,
         rel: *mut RelOptInfo,
@@ -14460,82 +6532,13 @@ unsafe extern "C-unwind" {
         pathkeys: *mut List,
         required_outer: Relids,
     ) -> *mut SubqueryScanPath;
-    pub fn create_nestloop_path(
-        root: *mut PlannerInfo,
-        joinrel: *mut RelOptInfo,
-        jointype: JoinType,
-        workspace: *mut JoinCostWorkspace,
-        extra: *mut JoinPathExtraData,
-        outer_path: *mut Path,
-        inner_path: *mut Path,
-        restrict_clauses: *mut List,
-        pathkeys: *mut List,
-        required_outer: Relids,
-    ) -> *mut NestPath;
-    pub fn create_hashjoin_path(
-        root: *mut PlannerInfo,
-        joinrel: *mut RelOptInfo,
-        jointype: JoinType,
-        workspace: *mut JoinCostWorkspace,
-        extra: *mut JoinPathExtraData,
-        outer_path: *mut Path,
-        inner_path: *mut Path,
-        parallel_hash: bool,
-        restrict_clauses: *mut List,
-        required_outer: Relids,
-        hashclauses: *mut List,
-    ) -> *mut HashPath;
     pub fn create_projection_path(
         root: *mut PlannerInfo,
         rel: *mut RelOptInfo,
         subpath: *mut Path,
         target: *mut PathTarget,
     ) -> *mut ProjectionPath;
-    pub fn create_sort_path(
-        root: *mut PlannerInfo,
-        rel: *mut RelOptInfo,
-        subpath: *mut Path,
-        pathkeys: *mut List,
-        limit_tuples: f64,
-    ) -> *mut SortPath;
-    pub fn create_incremental_sort_path(
-        root: *mut PlannerInfo,
-        rel: *mut RelOptInfo,
-        subpath: *mut Path,
-        pathkeys: *mut List,
-        presorted_keys: ::core::ffi::c_int,
-        limit_tuples: f64,
-    ) -> *mut IncrementalSortPath;
-    pub fn create_upper_unique_path(
-        root: *mut PlannerInfo,
-        rel: *mut RelOptInfo,
-        subpath: *mut Path,
-        numCols: ::core::ffi::c_int,
-        numGroups: f64,
-    ) -> *mut UpperUniquePath;
-    pub fn create_agg_path(
-        root: *mut PlannerInfo,
-        rel: *mut RelOptInfo,
-        subpath: *mut Path,
-        target: *mut PathTarget,
-        aggstrategy: AggStrategy,
-        aggsplit: AggSplit,
-        groupClause: *mut List,
-        qual: *mut List,
-        aggcosts: *const AggClauseCosts,
-        numGroups: f64,
-    ) -> *mut AggPath;
-    pub fn create_groupingsets_path(
-        root: *mut PlannerInfo,
-        rel: *mut RelOptInfo,
-        subpath: *mut Path,
-        having_qual: *mut List,
-        aggstrategy: AggStrategy,
-        rollups: *mut List,
-        agg_costs: *const AggClauseCosts,
-    ) -> *mut GroupingSetsPath;
     pub fn setup_simple_rel_arrays(root: *mut PlannerInfo);
-    pub fn expand_planner_arrays(root: *mut PlannerInfo, add_size: ::core::ffi::c_int);
     pub fn build_simple_rel(
         root: *mut PlannerInfo,
         relid: ::core::ffi::c_int,
@@ -14543,16 +6546,6 @@ unsafe extern "C-unwind" {
     ) -> *mut RelOptInfo;
     pub fn find_base_rel(root: *mut PlannerInfo, relid: ::core::ffi::c_int) -> *mut RelOptInfo;
     pub fn find_join_rel(root: *mut PlannerInfo, relids: Relids) -> *mut RelOptInfo;
-    pub fn build_join_rel(
-        root: *mut PlannerInfo,
-        joinrelids: Relids,
-        outer_rel: *mut RelOptInfo,
-        inner_rel: *mut RelOptInfo,
-        sjinfo: *mut SpecialJoinInfo,
-        pushed_down_joins: *mut List,
-        restrictlist_ptr: *mut *mut List,
-    ) -> *mut RelOptInfo;
-    pub fn fetch_upper_rel(root: *mut PlannerInfo, kind: UpperRelationKind, relids: Relids) -> *mut RelOptInfo;
     pub static mut min_parallel_table_scan_size: ::core::ffi::c_int;
     pub static mut set_rel_pathlist_hook: set_rel_pathlist_hook_type;
     pub static mut set_join_pathlist_hook: set_join_pathlist_hook_type;
@@ -14562,37 +6555,6 @@ unsafe extern "C-unwind" {
         index_pages: f64,
         max_workers: ::core::ffi::c_int,
     ) -> ::core::ffi::c_int;
-    pub fn create_index_paths(root: *mut PlannerInfo, rel: *mut RelOptInfo);
-    pub fn relation_has_unique_index_for(
-        root: *mut PlannerInfo,
-        rel: *mut RelOptInfo,
-        restrictlist: *mut List,
-        exprlist: *mut List,
-        oprlist: *mut List,
-    ) -> bool;
-    pub fn match_index_to_operand(operand: *mut Node, indexcol: ::core::ffi::c_int, index: *mut IndexOptInfo) -> bool;
-    pub fn check_index_predicates(root: *mut PlannerInfo, rel: *mut RelOptInfo);
-    pub fn create_tidscan_paths(root: *mut PlannerInfo, rel: *mut RelOptInfo);
-    pub fn add_paths_to_joinrel(
-        root: *mut PlannerInfo,
-        joinrel: *mut RelOptInfo,
-        outerrel: *mut RelOptInfo,
-        innerrel: *mut RelOptInfo,
-        jointype: JoinType,
-        sjinfo: *mut SpecialJoinInfo,
-        restrictlist: *mut List,
-    );
-    pub fn init_dummy_sjinfo(sjinfo: *mut SpecialJoinInfo, left_relids: Relids, right_relids: Relids);
-    pub fn generate_join_implied_equalities(
-        root: *mut PlannerInfo,
-        join_relids: Relids,
-        outer_relids: Relids,
-        inner_rel: *mut RelOptInfo,
-        sjinfo: *mut SpecialJoinInfo,
-    ) -> *mut List;
-    pub fn pathkeys_contained_in(keys1: *mut List, keys2: *mut List) -> bool;
-    pub fn pathkeys_count_contained_in(keys1: *mut List, keys2: *mut List, n_common: *mut ::core::ffi::c_int) -> bool;
-    pub fn get_cheapest_parallel_safe_total_inner(paths: *mut List) -> *mut Path;
     pub fn build_expression_pathkey(
         root: *mut PlannerInfo,
         expr: *mut Expr,
@@ -14602,20 +6564,7 @@ unsafe extern "C-unwind" {
     ) -> *mut List;
     pub fn make_pathkeys_for_sortclauses(root: *mut PlannerInfo, sortclauses: *mut List, tlist: *mut List)
     -> *mut List;
-    pub fn truncate_useless_pathkeys(root: *mut PlannerInfo, rel: *mut RelOptInfo, pathkeys: *mut List) -> *mut List;
     pub fn has_useful_pathkeys(root: *mut PlannerInfo, rel: *mut RelOptInfo) -> bool;
-    pub fn find_placeholder_info(root: *mut PlannerInfo, phv: *mut PlaceHolderVar) -> *mut PlaceHolderInfo;
-    pub static mut get_relation_info_hook: get_relation_info_hook_type;
-    pub fn estimate_rel_size(
-        rel: Relation,
-        attr_widths: *mut int32,
-        pages: *mut BlockNumber,
-        tuples: *mut f64,
-        allvisfrac: *mut f64,
-    );
-    pub fn get_rel_data_width(rel: Relation, attr_widths: *mut int32) -> int32;
-    pub fn add_function_cost(root: *mut PlannerInfo, funcid: Oid, node: *mut Node, cost: *mut QualCost);
-    pub fn create_plan(root: *mut PlannerInfo, best_path: *mut Path) -> *mut Plan;
     pub fn record_plan_function_dependency(root: *mut PlannerInfo, funcid: Oid);
     pub static mut planner_hook: planner_hook_type;
     pub static mut create_upper_paths_hook: create_upper_paths_hook_type;
@@ -14625,59 +6574,14 @@ unsafe extern "C-unwind" {
         cursorOptions: ::core::ffi::c_int,
         boundParams: ParamListInfo,
     ) -> *mut PlannedStmt;
-    pub fn subquery_planner(
-        glob: *mut PlannerGlobal,
-        parse: *mut Query,
-        parent_root: *mut PlannerInfo,
-        hasRecursion: bool,
-        tuple_fraction: f64,
-        setops: *mut SetOperationStmt,
-    ) -> *mut PlannerInfo;
     pub fn mark_partial_aggref(agg: *mut Aggref, aggsplit: AggSplit);
-    pub fn get_relids_in_jointree(jtnode: *mut Node, include_outer_joins: bool, include_inner_joins: bool) -> Relids;
-    pub fn get_agg_clause_costs(root: *mut PlannerInfo, aggsplit: AggSplit, costs: *mut AggClauseCosts);
-    pub fn make_restrictinfo(
-        root: *mut PlannerInfo,
-        clause: *mut Expr,
-        is_pushed_down: bool,
-        has_clone: bool,
-        is_clone: bool,
-        pseudoconstant: bool,
-        security_level: Index,
-        required_relids: Relids,
-        incompatible_relids: Relids,
-        outer_relids: Relids,
-    ) -> *mut RestrictInfo;
     pub fn restriction_is_securely_promotable(restrictinfo: *mut RestrictInfo, rel: *mut RelOptInfo) -> bool;
     pub fn extract_actual_clauses(restrictinfo_list: *mut List, pseudoconstant: bool) -> *mut List;
-    pub fn SS_make_initplan_output_param(
-        root: *mut PlannerInfo,
-        resulttype: Oid,
-        resulttypmod: int32,
-        resultcollation: Oid,
-    ) -> *mut Param;
-    pub fn SS_make_initplan_from_plan(
-        root: *mut PlannerInfo,
-        subroot: *mut PlannerInfo,
-        plan: *mut Plan,
-        prm: *mut Param,
-    );
     pub fn tlist_member(node: *mut Expr, targetlist: *mut List) -> *mut TargetEntry;
-    pub fn grouping_is_hashable(groupClause: *mut List) -> bool;
     pub fn make_pathtarget_from_tlist(tlist: *mut List) -> *mut PathTarget;
-    pub fn make_tlist_from_pathtarget(target: *mut PathTarget) -> *mut List;
     pub fn copy_pathtarget(src: *mut PathTarget) -> *mut PathTarget;
     pub fn create_empty_pathtarget() -> *mut PathTarget;
     pub fn add_column_to_pathtarget(target: *mut PathTarget, expr: *mut Expr, sortgroupref: Index);
-    pub fn add_new_column_to_pathtarget(target: *mut PathTarget, expr: *mut Expr);
-    pub fn parse_analyze_fixedparams(
-        parseTree: *mut RawStmt,
-        sourceText: *const ::core::ffi::c_char,
-        paramTypes: *const Oid,
-        numParams: ::core::ffi::c_int,
-        queryEnv: *mut QueryEnvironment,
-    ) -> *mut Query;
-    pub fn expand_grouping_sets(groupingSets: *mut List, groupDistinct: bool, limit: ::core::ffi::c_int) -> *mut List;
     pub fn get_aggregate_argtypes(aggref: *mut Aggref, inputTypes: *mut Oid) -> ::core::ffi::c_int;
     pub fn resolve_aggregate_transtype(
         aggfuncid: Oid,
@@ -14708,44 +6612,6 @@ unsafe extern "C-unwind" {
         finalfn_oid: Oid,
         finalfnexpr: *mut *mut Expr,
     );
-    pub fn transformWhereClause(
-        pstate: *mut ParseState,
-        clause: *mut Node,
-        exprKind: ParseExprKind,
-        constructName: *const ::core::ffi::c_char,
-    ) -> *mut Node;
-    pub fn assignSortGroupRef(tle: *mut TargetEntry, tlist: *mut List) -> Index;
-    pub fn IsBinaryCoercible(srctype: Oid, targettype: Oid) -> bool;
-    pub fn TypeCategory(type_: Oid) -> TYPCATEGORY;
-    pub fn coerce_to_target_type(
-        pstate: *mut ParseState,
-        expr: *mut Node,
-        exprtype: Oid,
-        targettype: Oid,
-        targettypmod: int32,
-        ccontext: CoercionContext,
-        cformat: CoercionForm,
-        location: ::core::ffi::c_int,
-    ) -> *mut Node;
-    pub fn find_typmod_coercion_function(typeId: Oid, funcid: *mut Oid) -> CoercionPathType;
-    pub fn assign_expr_collations(pstate: *mut ParseState, expr: *mut Node);
-    pub fn transformExpr(pstate: *mut ParseState, expr: *mut Node, exprKind: ParseExprKind) -> *mut Node;
-    pub fn LookupFuncName(
-        funcname: *mut List,
-        nargs: ::core::ffi::c_int,
-        argtypes: *const Oid,
-        missing_ok: bool,
-    ) -> Oid;
-    pub fn get_sort_group_operators(
-        argtype: Oid,
-        needLT: bool,
-        needEQ: bool,
-        needGT: bool,
-        ltOpr: *mut Oid,
-        eqOpr: *mut Oid,
-        gtOpr: *mut Oid,
-        isHashable: *mut bool,
-    );
     pub fn make_op(
         pstate: *mut ParseState,
         opname: *mut List,
@@ -14754,85 +6620,12 @@ unsafe extern "C-unwind" {
         last_srf: *mut Node,
         location: ::core::ffi::c_int,
     ) -> *mut Expr;
-    pub fn addRangeTableEntryForRelation(
-        pstate: *mut ParseState,
-        rel: Relation,
-        lockmode: ::core::ffi::c_int,
-        alias: *mut Alias,
-        inh: bool,
-        inFromCl: bool,
-    ) -> *mut ParseNamespaceItem;
     pub fn addRTEPermissionInfo(rteperminfos: *mut *mut List, rte: *mut RangeTblEntry) -> *mut RTEPermissionInfo;
     pub fn getRTEPermissionInfo(rteperminfos: *mut List, rte: *mut RangeTblEntry) -> *mut RTEPermissionInfo;
-    pub fn addNSItemToQuery(
-        pstate: *mut ParseState,
-        nsitem: *mut ParseNamespaceItem,
-        addToJoinList: bool,
-        addToRelNameSpace: bool,
-        addToVarNameSpace: bool,
-    );
-    pub fn errorMissingRTE(pstate: *mut ParseState, relation: *mut RangeVar) -> !;
-    pub fn errorMissingColumn(
-        pstate: *mut ParseState,
-        relname: *const ::core::ffi::c_char,
-        colname: *const ::core::ffi::c_char,
-        location: ::core::ffi::c_int,
-    ) -> !;
-    pub fn expandRTE(
-        rte: *mut RangeTblEntry,
-        rtindex: ::core::ffi::c_int,
-        sublevels_up: ::core::ffi::c_int,
-        location: ::core::ffi::c_int,
-        include_dropped: bool,
-        colnames: *mut *mut List,
-        colvars: *mut *mut List,
-    );
     pub fn attnameAttNum(rd: Relation, attname: *const ::core::ffi::c_char, sysColOK: bool) -> ::core::ffi::c_int;
-    pub fn get_rte_attribute_name(rte: *mut RangeTblEntry, attnum: AttrNumber) -> *mut ::core::ffi::c_char;
     pub fn get_tle_by_resno(tlist: *mut List, resno: AttrNumber) -> *mut TargetEntry;
-    pub fn typenameTypeId(pstate: *mut ParseState, typeName: *const TypeName) -> Oid;
-    pub fn typenameTypeIdAndMod(
-        pstate: *mut ParseState,
-        typeName: *const TypeName,
-        typeid_p: *mut Oid,
-        typmod_p: *mut int32,
-    );
-    pub fn transformIndexStmt(
-        relid: Oid,
-        stmt: *mut IndexStmt,
-        queryString: *const ::core::ffi::c_char,
-    ) -> *mut IndexStmt;
-    pub static ScanKeywordTokens: [uint16; 0usize];
-    pub fn scanner_init(
-        str_: *const ::core::ffi::c_char,
-        yyext: *mut core_yy_extra_type,
-        keywordlist: *const ScanKeywordList,
-        keyword_tokens: *const uint16,
-    ) -> core_yyscan_t;
-    pub fn scanner_finish(yyscanner: core_yyscan_t);
-    pub fn core_yylex(
-        yylval_param: *mut core_YYSTYPE,
-        yylloc_param: *mut ::core::ffi::c_int,
-        yyscanner: core_yyscan_t,
-    ) -> ::core::ffi::c_int;
-    pub fn downcase_truncate_identifier(
-        ident: *const ::core::ffi::c_char,
-        len: ::core::ffi::c_int,
-        warn: bool,
-    ) -> *mut ::core::ffi::c_char;
-    pub fn RelationGetPartitionDesc(rel: Relation, omit_detached: bool) -> PartitionDesc;
-    pub fn CreatePartitionDirectory(mcxt: MemoryContext, omit_detached: bool) -> PartitionDirectory;
-    pub fn PartitionDirectoryLookup(arg1: PartitionDirectory, arg2: Relation) -> PartitionDesc;
-    pub fn make_partition_pruneinfo(
-        root: *mut PlannerInfo,
-        parentrel: *mut RelOptInfo,
-        subpaths: *mut List,
-        prunequal: *mut List,
-    ) -> *mut PartitionPruneInfo;
-    pub fn get_matching_partitions(context: *mut PartitionPruneContext, pruning_steps: *mut List) -> *mut Bitmapset;
     pub fn pgstat_progress_start_command(cmdtype: ProgressCommandType, relid: Oid);
     pub fn pgstat_progress_update_param(index: ::core::ffi::c_int, val: int64);
-    pub fn pgstat_progress_incr_param(index: ::core::ffi::c_int, incr: int64);
     pub fn pgstat_progress_parallel_incr_param(index: ::core::ffi::c_int, incr: int64);
     pub fn pgstat_progress_update_multi_param(
         nparam: ::core::ffi::c_int,
@@ -14842,24 +6635,13 @@ unsafe extern "C-unwind" {
     pub fn pgstat_progress_end_command();
     pub static mut MyBEEntry: *mut PgBackendStatus;
     pub fn pgstat_report_activity(state: BackendState, cmd_str: *const ::core::ffi::c_char);
-    pub fn pgstat_fetch_stat_numbackends() -> ::core::ffi::c_int;
-    pub fn pgstat_get_beentry_by_proc_number(procNumber: ProcNumber) -> *mut PgBackendStatus;
-    pub fn pgstat_get_local_beentry_by_index(idx: ::core::ffi::c_int) -> *mut LocalPgBackendStatus;
     pub fn WaitEventExtensionNew(wait_event_name: *const ::core::ffi::c_char) -> uint32;
-    pub fn pgstat_create_function(proid: Oid);
-    pub fn pgstat_drop_function(proid: Oid);
-    pub fn pgstat_assoc_relation(rel: Relation);
-    pub fn pgstat_report_vacuum(tableoid: Oid, shared: bool, livetuples: PgStat_Counter, deadtuples: PgStat_Counter);
     pub fn pgstat_count_heap_insert(rel: Relation, n: PgStat_Counter);
     pub fn pgstat_count_heap_update(rel: Relation, hot: bool, newpage: bool);
     pub fn pgstat_count_heap_delete(rel: Relation);
     pub fn pgstat_fetch_stat_tabentry(relid: Oid) -> *mut PgStat_StatTabEntry;
-    pub static mut autovacuum_vac_thresh: ::core::ffi::c_int;
-    pub static mut autovacuum_vac_scale: f64;
     pub static mut autovacuum_freeze_max_age: ::core::ffi::c_int;
-    pub static mut Log_autovacuum_min_duration: ::core::ffi::c_int;
     pub static mut ConfigReloadPending: sig_atomic_t;
-    pub fn SignalHandlerForConfigReload(postgres_signal_arg: ::core::ffi::c_int);
     pub fn pg_regcomp(
         re: *mut pg_regex_t,
         string: *const pg_wchar,
@@ -14885,48 +6667,8 @@ unsafe extern "C-unwind" {
         errbuf: *mut ::core::ffi::c_char,
         errbuf_size: usize,
     ) -> usize;
-    pub fn RE_compile_and_cache(text_re: *mut text, cflags: ::core::ffi::c_int, collation: Oid) -> *mut pg_regex_t;
-    pub fn ReorderBufferGetTupleBuf(rb: *mut ReorderBuffer, tuple_len: Size) -> HeapTuple;
-    pub fn ReorderBufferGetChange(rb: *mut ReorderBuffer) -> *mut ReorderBufferChange;
-    pub fn ReorderBufferQueueChange(
-        rb: *mut ReorderBuffer,
-        xid: TransactionId,
-        lsn: XLogRecPtr,
-        change: *mut ReorderBufferChange,
-        toast_insert: bool,
-    );
-    pub fn ReorderBufferProcessXid(rb: *mut ReorderBuffer, xid: TransactionId, lsn: XLogRecPtr);
     pub static mut max_wal_senders: ::core::ffi::c_int;
     pub static mut hot_standby_feedback: bool;
-    pub static mut ReplicationSlotCtl: *mut ReplicationSlotCtlData;
-    pub static mut max_replication_slots: ::core::ffi::c_int;
-    pub fn filter_by_origin_cb_wrapper(ctx: *mut LogicalDecodingContext, origin_id: RepOriginId) -> bool;
-    pub fn SnapBuildCurrentState(builder: *mut SnapBuild) -> SnapBuildState;
-    pub fn SnapBuildProcessChange(builder: *mut SnapBuild, xid: TransactionId, lsn: XLogRecPtr) -> bool;
-    pub static mut WalSndCtl: *mut WalSndCtlData;
-    pub fn DefineQueryRewrite(
-        rulename: *const ::core::ffi::c_char,
-        event_relid: Oid,
-        event_qual: *mut Node,
-        event_type: CmdType,
-        is_instead: bool,
-        replace: bool,
-        action: *mut List,
-    ) -> ObjectAddress;
-    pub fn AcquireRewriteLocks(parsetree: *mut Query, forExecute: bool, forUpdatePushedDown: bool);
-    pub fn build_column_default(rel: Relation, attrno: ::core::ffi::c_int) -> *mut Node;
-    pub fn error_view_not_updatable(
-        view: Relation,
-        command: CmdType,
-        mergeActionList: *mut List,
-        detail: *const ::core::ffi::c_char,
-    );
-    pub fn CombineRangeTables(
-        dst_rtable: *mut *mut List,
-        dst_perminfos: *mut *mut List,
-        src_rtable: *mut List,
-        src_perminfos: *mut List,
-    );
     pub fn OffsetVarNodes(node: *mut Node, offset: ::core::ffi::c_int, sublevels_up: ::core::ffi::c_int);
     pub fn ChangeVarNodes(
         node: *mut Node,
@@ -14941,34 +6683,6 @@ unsafe extern "C-unwind" {
     );
     pub fn contain_aggs_of_level(node: *mut Node, levelsup: ::core::ffi::c_int) -> bool;
     pub fn checkExprHasSubLink(node: *mut Node) -> bool;
-    pub fn add_nulling_relids(
-        node: *mut Node,
-        target_relids: *const Bitmapset,
-        added_relids: *const Bitmapset,
-    ) -> *mut Node;
-    pub fn remove_nulling_relids(
-        node: *mut Node,
-        removable_relids: *const Bitmapset,
-        except_relids: *const Bitmapset,
-    ) -> *mut Node;
-    pub fn map_variable_attnos(
-        node: *mut Node,
-        target_varno: ::core::ffi::c_int,
-        sublevels_up: ::core::ffi::c_int,
-        attno_map: *const AttrMap,
-        to_rowtype: Oid,
-        found_whole_row: *mut bool,
-    ) -> *mut Node;
-    pub fn ReplaceVarsFromTargetList(
-        node: *mut Node,
-        target_varno: ::core::ffi::c_int,
-        sublevels_up: ::core::ffi::c_int,
-        target_rte: *mut RangeTblEntry,
-        targetlist: *mut List,
-        nomatch_option: ReplaceVarsNoMatchOption,
-        nomatch_varno: ::core::ffi::c_int,
-        outer_hasSubLinks: *mut bool,
-    ) -> *mut Node;
     pub fn BarrierInit(barrier: *mut Barrier, participants: ::core::ffi::c_int);
     pub fn BarrierArriveAndWait(barrier: *mut Barrier, wait_event_info: uint32) -> bool;
     pub fn BarrierAttach(barrier: *mut Barrier) -> ::core::ffi::c_int;
@@ -14987,34 +6701,19 @@ unsafe extern "C-unwind" {
         whence: ::core::ffi::c_int,
     ) -> ::core::ffi::c_int;
     pub fn BufFileTell(file: *mut BufFile, fileno: *mut ::core::ffi::c_int, offset: *mut off_t);
-    pub fn BufFileSeekBlock(file: *mut BufFile, blknum: int64) -> ::core::ffi::c_int;
-    pub fn BufFileSize(file: *mut BufFile) -> int64;
     pub fn BufFileCreateFileSet(fileset: *mut FileSet, name: *const ::core::ffi::c_char) -> *mut BufFile;
-    pub fn BufFileExportFileSet(file: *mut BufFile);
     pub fn BufFileOpenFileSet(
         fileset: *mut FileSet,
         name: *const ::core::ffi::c_char,
         mode: ::core::ffi::c_int,
         missing_ok: bool,
     ) -> *mut BufFile;
-    pub fn BufFileDeleteFileSet(fileset: *mut FileSet, name: *const ::core::ffi::c_char, missing_ok: bool);
-    pub static mut BufferDescriptors: *mut BufferDescPadded;
     pub fn smgr_bulk_start_rel(rel: Relation, forknum: ForkNumber) -> *mut BulkWriteState;
-    pub fn smgr_bulk_start_smgr(smgr: *mut SMgrRelationData, forknum: ForkNumber, use_wal: bool)
-    -> *mut BulkWriteState;
     pub fn smgr_bulk_get_buf(bulkstate: *mut BulkWriteState) -> BulkWriteBuffer;
-    pub fn smgr_bulk_write(bulkstate: *mut BulkWriteState, blocknum: BlockNumber, buf: BulkWriteBuffer, page_std: bool);
     pub fn smgr_bulk_finish(bulkstate: *mut BulkWriteState);
-    pub fn GetNamedDSMSegment(
-        name: *const ::core::ffi::c_char,
-        size: usize,
-        init_callback: ::core::option::Option<unsafe extern "C-unwind" fn(ptr: *mut ::core::ffi::c_void)>,
-        found: *mut bool,
-    ) -> *mut ::core::ffi::c_void;
     pub static mut proc_exit_inprogress: bool;
     pub fn proc_exit(code: ::core::ffi::c_int) -> !;
     pub fn on_proc_exit(function: pg_on_exit_callback, arg: Datum);
-    pub fn on_shmem_exit(function: pg_on_exit_callback, arg: Datum);
     pub fn before_shmem_exit(function: pg_on_exit_callback, arg: Datum);
     pub fn LockRelationOid(relid: Oid, lockmode: LOCKMODE);
     pub fn ConditionalLockRelationOid(relid: Oid, lockmode: LOCKMODE) -> bool;
@@ -15024,9 +6723,6 @@ unsafe extern "C-unwind" {
     pub fn UnlockRelation(relation: Relation, lockmode: LOCKMODE);
     pub fn CheckRelationLockedByMe(relation: Relation, lockmode: LOCKMODE, orstronger: bool) -> bool;
     pub fn CheckRelationOidLockedByMe(relid: Oid, lockmode: LOCKMODE, orstronger: bool) -> bool;
-    pub fn LockRelationIdForSession(relid: *mut LockRelId, lockmode: LOCKMODE);
-    pub fn UnlockRelationIdForSession(relid: *mut LockRelId, lockmode: LOCKMODE);
-    pub fn LockRelationForExtension(relation: Relation, lockmode: LOCKMODE);
     pub fn UnlockRelationForExtension(relation: Relation, lockmode: LOCKMODE);
     pub fn LockPage(relation: Relation, blkno: BlockNumber, lockmode: LOCKMODE);
     pub fn ConditionalLockPage(relation: Relation, blkno: BlockNumber, lockmode: LOCKMODE) -> bool;
@@ -15034,38 +6730,15 @@ unsafe extern "C-unwind" {
     pub fn LockTuple(relation: Relation, tid: ItemPointer, lockmode: LOCKMODE);
     pub fn UnlockTuple(relation: Relation, tid: ItemPointer, lockmode: LOCKMODE);
     pub fn XactLockTableWait(xid: TransactionId, rel: Relation, ctid: ItemPointer, oper: XLTW_Oper);
-    pub fn WaitForLockers(heaplocktag: LOCKTAG, lockmode: LOCKMODE, progress: bool);
     pub fn SpeculativeInsertionWait(xid: TransactionId, token: uint32);
-    pub fn LockDatabaseObject(classid: Oid, objid: Oid, objsubid: uint16, lockmode: LOCKMODE);
-    pub fn PageIsPredicateLocked(relation: Relation, blkno: BlockNumber) -> bool;
     pub fn PredicateLockRelation(relation: Relation, snapshot: Snapshot);
-    pub fn PredicateLockPage(relation: Relation, blkno: BlockNumber, snapshot: Snapshot);
-    pub fn PredicateLockTID(relation: Relation, tid: ItemPointer, snapshot: Snapshot, tuple_xid: TransactionId);
-    pub fn CheckForSerializableConflictOutNeeded(relation: Relation, snapshot: Snapshot) -> bool;
     pub fn CheckForSerializableConflictOut(relation: Relation, xid: TransactionId, snapshot: Snapshot);
     pub fn CheckForSerializableConflictIn(relation: Relation, tid: ItemPointer, blkno: BlockNumber);
     pub static mut max_standby_streaming_delay: ::core::ffi::c_int;
-    pub fn ResolveRecoveryConflictWithSnapshot(
-        snapshotConflictHorizon: TransactionId,
-        isCatalogRel: bool,
-        locator: RelFileLocator,
-    );
     pub fn LogAccessExclusiveLock(dbOid: Oid, relOid: Oid);
     pub fn TransactionIdIsInProgress(xid: TransactionId) -> bool;
     pub fn GetOldestNonRemovableTransactionId(rel: Relation) -> TransactionId;
-    pub fn ProcNumberGetProc(procNumber: ::core::ffi::c_int) -> *mut PGPROC;
-    pub fn BackendPidGetProc(pid: ::core::ffi::c_int) -> *mut PGPROC;
-    pub fn BackendPidGetProcWithLock(pid: ::core::ffi::c_int) -> *mut PGPROC;
-    pub fn GetCurrentVirtualXIDs(
-        limitXmin: TransactionId,
-        excludeXmin0: bool,
-        allDbs: bool,
-        excludeVacuum: ::core::ffi::c_int,
-        nvxids: *mut ::core::ffi::c_int,
-    ) -> *mut VirtualTransactionId;
     pub static mut ActivePortal: Portal;
-    pub fn EnsurePortalSnapshotExists();
-    pub static mut client_min_messages: ::core::ffi::c_int;
     pub static mut temp_file_limit: ::core::ffi::c_int;
     pub fn SetConfigOption(
         name: *const ::core::ffi::c_char,
@@ -15125,68 +6798,13 @@ unsafe extern "C-unwind" {
         assign_hook: GucStringAssignHook,
         show_hook: GucShowHook,
     );
-    pub fn DefineCustomEnumVariable(
-        name: *const ::core::ffi::c_char,
-        short_desc: *const ::core::ffi::c_char,
-        long_desc: *const ::core::ffi::c_char,
-        valueAddr: *mut ::core::ffi::c_int,
-        bootValue: ::core::ffi::c_int,
-        options: *const config_enum_entry,
-        context: GucContext,
-        flags: ::core::ffi::c_int,
-        check_hook: GucEnumCheckHook,
-        assign_hook: GucEnumAssignHook,
-        show_hook: GucShowHook,
-    );
-    pub fn MarkGUCPrefixReserved(className: *const ::core::ffi::c_char);
-    pub fn GetConfigOption(
-        name: *const ::core::ffi::c_char,
-        missing_ok: bool,
-        restrict_privileged: bool,
-    ) -> *const ::core::ffi::c_char;
     pub fn GetConfigOptionResetString(name: *const ::core::ffi::c_char) -> *const ::core::ffi::c_char;
-    pub fn GetConfigOptionFlags(name: *const ::core::ffi::c_char, missing_ok: bool) -> ::core::ffi::c_int;
-    pub fn ProcessConfigFile(context: GucContext);
-    pub fn NewGUCNestLevel() -> ::core::ffi::c_int;
-    pub fn RestrictSearchPath();
-    pub fn AtEOXact_GUC(isCommit: bool, nestLevel: ::core::ffi::c_int);
-    pub fn parse_int(
-        value: *const ::core::ffi::c_char,
-        result: *mut ::core::ffi::c_int,
-        flags: ::core::ffi::c_int,
-        hintmsg: *mut *const ::core::ffi::c_char,
-    ) -> bool;
-    pub fn set_config_option(
-        name: *const ::core::ffi::c_char,
-        value: *const ::core::ffi::c_char,
-        context: GucContext,
-        source: GucSource,
-        action: GucAction,
-        changeVal: bool,
-        elevel: ::core::ffi::c_int,
-        is_reload: bool,
-    ) -> ::core::ffi::c_int;
     pub fn guc_malloc(elevel: ::core::ffi::c_int, size: usize) -> *mut ::core::ffi::c_void;
-    pub fn guc_free(ptr: *mut ::core::ffi::c_void);
-    pub static mut GUC_check_errmsg_string: *mut ::core::ffi::c_char;
-    pub static mut GUC_check_errdetail_string: *mut ::core::ffi::c_char;
-    pub static mut GUC_check_errhint_string: *mut ::core::ffi::c_char;
-    pub fn GUC_check_errcode(sqlerrcode: ::core::ffi::c_int);
-    pub static mut debug_query_string: *const ::core::ffi::c_char;
-    pub fn pg_parse_query(query_string: *const ::core::ffi::c_char) -> *mut List;
-    pub fn pg_rewrite_query(query: *mut Query) -> *mut List;
     pub fn pg_analyze_and_rewrite_fixedparams(
         parsetree: *mut RawStmt,
         query_string: *const ::core::ffi::c_char,
         paramTypes: *const Oid,
         numParams: ::core::ffi::c_int,
-        queryEnv: *mut QueryEnvironment,
-    ) -> *mut List;
-    pub fn pg_analyze_and_rewrite_withcb(
-        parsetree: *mut RawStmt,
-        query_string: *const ::core::ffi::c_char,
-        parserSetup: ParserSetupHook,
-        parserSetupArg: *mut ::core::ffi::c_void,
         queryEnv: *mut QueryEnvironment,
     ) -> *mut List;
     pub fn pg_plan_queries(
@@ -15195,7 +6813,6 @@ unsafe extern "C-unwind" {
         cursorOptions: ::core::ffi::c_int,
         boundParams: ParamListInfo,
     ) -> *mut List;
-    pub fn die(postgres_signal_arg: ::core::ffi::c_int);
     pub static mut ProcessUtility_hook: ProcessUtility_hook_type;
     pub fn ProcessUtility(
         pstmt: *mut PlannedStmt,
@@ -15207,58 +6824,34 @@ unsafe extern "C-unwind" {
         dest: *mut DestReceiver,
         qc: *mut QueryCompletion,
     );
-    pub fn standard_ProcessUtility(
-        pstmt: *mut PlannedStmt,
-        queryString: *const ::core::ffi::c_char,
-        readOnlyTree: bool,
-        context: ProcessUtilityContext,
-        params: ParamListInfo,
-        queryEnv: *mut QueryEnvironment,
-        dest: *mut DestReceiver,
-        qc: *mut QueryCompletion,
-    );
-    pub fn lookup_ts_dictionary_cache(dictId: Oid) -> *mut TSDictionaryCacheEntry;
-    pub fn lookup_ts_config_cache(cfgId: Oid) -> *mut TSConfigCacheEntry;
     pub fn int2in(fcinfo: FunctionCallInfo) -> Datum;
     pub fn int4in(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn eqsel(fcinfo: FunctionCallInfo) -> Datum;
     pub fn path_out(fcinfo: FunctionCallInfo) -> Datum;
     pub fn float4in(fcinfo: FunctionCallInfo) -> Datum;
     pub fn float4pl(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn float4_accum(fcinfo: FunctionCallInfo) -> Datum;
     pub fn float8in(fcinfo: FunctionCallInfo) -> Datum;
     pub fn float8pl(fcinfo: FunctionCallInfo) -> Datum;
     pub fn float8_accum(fcinfo: FunctionCallInfo) -> Datum;
     pub fn dtof(fcinfo: FunctionCallInfo) -> Datum;
     pub fn amvalidate(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn text_to_array(fcinfo: FunctionCallInfo) -> Datum;
     pub fn hash_numeric(fcinfo: FunctionCallInfo) -> Datum;
     pub fn int8in(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn int8out(fcinfo: FunctionCallInfo) -> Datum;
     pub fn varchar(fcinfo: FunctionCallInfo) -> Datum;
     pub fn array_in(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn textlike(fcinfo: FunctionCallInfo) -> Datum;
     pub fn lower(fcinfo: FunctionCallInfo) -> Datum;
     pub fn upper(fcinfo: FunctionCallInfo) -> Datum;
     pub fn format_type(fcinfo: FunctionCallInfo) -> Datum;
     pub fn time_out(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn timestamptz_out(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn interval_in(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn interval_out(fcinfo: FunctionCallInfo) -> Datum;
     pub fn date_timestamptz(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn timestamptz_date(fcinfo: FunctionCallInfo) -> Datum;
     pub fn timestamptz_pl_interval(fcinfo: FunctionCallInfo) -> Datum;
     pub fn timestamptz_trunc(fcinfo: FunctionCallInfo) -> Datum;
     pub fn boolin(fcinfo: FunctionCallInfo) -> Datum;
     pub fn textlen(fcinfo: FunctionCallInfo) -> Datum;
     pub fn timestamptz_trunc_zone(fcinfo: FunctionCallInfo) -> Datum;
     pub fn now(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn timestamp_out(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn interval_cmp(fcinfo: FunctionCallInfo) -> Datum;
     pub fn bit_out(fcinfo: FunctionCallInfo) -> Datum;
     pub fn ascii(fcinfo: FunctionCallInfo) -> Datum;
     pub fn repeat(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn texticlike(fcinfo: FunctionCallInfo) -> Datum;
     pub fn bit_or(fcinfo: FunctionCallInfo) -> Datum;
     pub fn bit(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_in(fcinfo: FunctionCallInfo) -> Datum;
@@ -15266,42 +6859,26 @@ unsafe extern "C-unwind" {
     pub fn numeric(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_abs(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_round(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn numeric_ceil(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn numeric_floor(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn numeric_eq(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_lt(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn numeric_add(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn numeric_sub(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_mul(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_div(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn int4_numeric(fcinfo: FunctionCallInfo) -> Datum;
     pub fn float8_numeric(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_int4(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_cmp(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn numeric_uminus(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_int8(fcinfo: FunctionCallInfo) -> Datum;
     pub fn int8_numeric(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_int2(fcinfo: FunctionCallInfo) -> Datum;
     pub fn timestamp_trunc(fcinfo: FunctionCallInfo) -> Datum;
     pub fn date_timestamp(fcinfo: FunctionCallInfo) -> Datum;
     pub fn timestamptz_timestamp(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn timestamp_date(fcinfo: FunctionCallInfo) -> Datum;
     pub fn timestamp_pl_interval(fcinfo: FunctionCallInfo) -> Datum;
     pub fn date_pl_interval(fcinfo: FunctionCallInfo) -> Datum;
     pub fn array_length(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn regclassout(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_recv(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn numeric_send(fcinfo: FunctionCallInfo) -> Datum;
     pub fn jsonb_float8(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn pg_reload_conf(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn pg_advisory_lock_int8(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn pg_advisory_unlock_int8(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn uuid_in(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn pg_advisory_xact_lock_int8(fcinfo: FunctionCallInfo) -> Datum;
     pub fn json_build_object(fcinfo: FunctionCallInfo) -> Datum;
     pub fn jsonb_array_length(fcinfo: FunctionCallInfo) -> Datum;
     pub fn jsonb_typeof(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn jsonb_object_field_text(fcinfo: FunctionCallInfo) -> Datum;
     pub fn numeric_scale(fcinfo: FunctionCallInfo) -> Datum;
     pub fn jsonb_int2(fcinfo: FunctionCallInfo) -> Datum;
     pub fn jsonb_int4(fcinfo: FunctionCallInfo) -> Datum;
@@ -15310,56 +6887,30 @@ unsafe extern "C-unwind" {
     pub fn jsonb_array_elements_text(fcinfo: FunctionCallInfo) -> Datum;
     pub fn text_format(fcinfo: FunctionCallInfo) -> Datum;
     pub fn jsonb_bool(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn regconfigin(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn jsonb_in(fcinfo: FunctionCallInfo) -> Datum;
     pub fn range_out(fcinfo: FunctionCallInfo) -> Datum;
     pub fn range_empty(fcinfo: FunctionCallInfo) -> Datum;
     pub fn jsonb_object_keys(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn jsonb_eq(fcinfo: FunctionCallInfo) -> Datum;
     pub fn jsonb_exists(fcinfo: FunctionCallInfo) -> Datum;
     pub fn pg_event_trigger_ddl_commands(fcinfo: FunctionCallInfo) -> Datum;
     pub fn timestamptz_pl_interval_at_zone(fcinfo: FunctionCallInfo) -> Datum;
-    pub fn errdatatype(datatypeOid: Oid) -> ::core::ffi::c_int;
-    pub fn errdomainconstraint(datatypeOid: Oid, conname: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
-    pub fn namestrcpy(name: Name, str_: *const ::core::ffi::c_char);
-    pub fn namestrcmp(name: Name, str_: *const ::core::ffi::c_char) -> ::core::ffi::c_int;
-    pub fn pg_ltoa(value: int32, a: *mut ::core::ffi::c_char) -> ::core::ffi::c_int;
-    pub fn pg_lltoa(value: int64, a: *mut ::core::ffi::c_char) -> ::core::ffi::c_int;
-    pub fn buildoidvector(oids: *const Oid, n: ::core::ffi::c_int) -> *mut oidvector;
     pub fn quote_identifier(ident: *const ::core::ffi::c_char) -> *const ::core::ffi::c_char;
     pub fn quote_qualified_identifier(
         qualifier: *const ::core::ffi::c_char,
         ident: *const ::core::ffi::c_char,
     ) -> *mut ::core::ffi::c_char;
-    pub fn bpchartruelen(s: *mut ::core::ffi::c_char, len: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn cstring_to_text(s: *const ::core::ffi::c_char) -> *mut text;
     pub fn cstring_to_text_with_len(s: *const ::core::ffi::c_char, len: ::core::ffi::c_int) -> *mut text;
     pub fn text_to_cstring(t: *const text) -> *mut ::core::ffi::c_char;
     pub fn numeric_float8_no_overflow(fcinfo: FunctionCallInfo) -> Datum;
     pub fn format_type_be(type_oid: Oid) -> *mut ::core::ffi::c_char;
     pub fn quote_literal_cstr(rawstr: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;
-    pub fn ReleaseCatCacheList(list: *mut CatCList);
-    pub fn CatalogCacheFlushCatalog(catId: Oid);
-    pub fn date2timestamp_opt_overflow(dateVal: DateADT, overflow: *mut ::core::ffi::c_int) -> Timestamp;
-    pub fn date2timestamptz_opt_overflow(dateVal: DateADT, overflow: *mut ::core::ffi::c_int) -> TimestampTz;
-    pub fn GetSQLCurrentDate() -> DateADT;
     pub static months: [*const ::core::ffi::c_char; 0usize];
     pub static days: [*const ::core::ffi::c_char; 0usize];
     pub fn date2j(year: ::core::ffi::c_int, month: ::core::ffi::c_int, day: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn DetermineTimeZoneOffset(tm: *mut pg_tm, tzp: *mut pg_tz) -> ::core::ffi::c_int;
-    pub fn DecodeTimezoneAbbrev(
-        field: ::core::ffi::c_int,
-        lowtoken: *const ::core::ffi::c_char,
-        ftype: *mut ::core::ffi::c_int,
-        offset: *mut ::core::ffi::c_int,
-        tz: *mut *mut pg_tz,
-        extra: *mut DateTimeErrorExtra,
-    ) -> ::core::ffi::c_int;
     pub fn datumGetSize(value: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> Size;
     pub fn datumCopy(value: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> Datum;
     pub fn datumIsEqual(value1: Datum, value2: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> bool;
-    pub fn datum_image_eq(value1: Datum, value2: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> bool;
-    pub fn datum_image_hash(value: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> uint32;
     pub fn datumEstimateSpace(value: Datum, isnull: bool, typByVal: bool, typLen: ::core::ffi::c_int) -> Size;
     pub fn datumSerialize(
         value: Datum,
@@ -15369,12 +6920,8 @@ unsafe extern "C-unwind" {
         start_address: *mut *mut ::core::ffi::c_char,
     );
     pub fn datumRestore(start_address: *mut *mut ::core::ffi::c_char, isnull: *mut bool) -> Datum;
-    pub static mut extra_float_digits: ::core::ffi::c_int;
     pub fn float_overflow_error() -> !;
     pub fn float8out_internal(num: float8) -> *mut ::core::ffi::c_char;
-    pub fn float8_cmp_internal(a: float8, b: float8) -> ::core::ffi::c_int;
-    pub fn str_tolower(buff: *const ::core::ffi::c_char, nbytes: usize, collid: Oid) -> *mut ::core::ffi::c_char;
-    pub fn str_toupper(buff: *const ::core::ffi::c_char, nbytes: usize, collid: Oid) -> *mut ::core::ffi::c_char;
     pub fn find_option(
         name: *const ::core::ffi::c_char,
         create_placeholders: bool,
@@ -15382,75 +6929,21 @@ unsafe extern "C-unwind" {
         elevel: ::core::ffi::c_int,
     ) -> *mut config_generic;
     pub fn AcceptInvalidationMessages();
-    pub fn CacheInvalidateHeapTuple(relation: Relation, tuple: HeapTuple, newtuple: HeapTuple);
     pub fn CacheInvalidateRelcache(relation: Relation);
-    pub fn CacheInvalidateRelcacheByRelid(relid: Oid);
     pub fn CacheRegisterSyscacheCallback(cacheid: SysCacheIdentifier, func: SyscacheCallbackFunction, arg: Datum);
-    pub fn CacheRegisterRelcacheCallback(func: RelcacheCallbackFunction, arg: Datum);
     pub fn numeric_is_nan(num: Numeric) -> bool;
     pub fn numeric_is_inf(num: Numeric) -> bool;
-    pub fn numeric_normalize(num: Numeric) -> *mut ::core::ffi::c_char;
     pub fn int64_to_numeric(val: int64) -> Numeric;
-    pub fn int64_div_fast_to_numeric(val1: int64, log10val2: ::core::ffi::c_int) -> Numeric;
-    pub fn numeric_mul_opt_error(num1: Numeric, num2: Numeric, have_error: *mut bool) -> Numeric;
-    pub fn numeric_int8_opt_error(num: Numeric, have_error: *mut bool) -> int64;
-    pub fn compareJsonbContainers(a: *mut JsonbContainer, b: *mut JsonbContainer) -> ::core::ffi::c_int;
-    pub fn findJsonbValueFromContainer(
-        container: *mut JsonbContainer,
-        flags: uint32,
-        key: *mut JsonbValue,
-    ) -> *mut JsonbValue;
-    pub fn getKeyJsonValueFromContainer(
-        container: *mut JsonbContainer,
-        keyVal: *const ::core::ffi::c_char,
-        keyLen: ::core::ffi::c_int,
-        res: *mut JsonbValue,
-    ) -> *mut JsonbValue;
-    pub fn pushJsonbValue(
-        pstate: *mut *mut JsonbParseState,
-        seq: JsonbIteratorToken,
-        jbval: *mut JsonbValue,
-    ) -> *mut JsonbValue;
-    pub fn JsonbIteratorInit(container: *mut JsonbContainer) -> *mut JsonbIterator;
-    pub fn JsonbIteratorNext(it: *mut *mut JsonbIterator, val: *mut JsonbValue, skipNested: bool)
-    -> JsonbIteratorToken;
-    pub fn JsonbValueToJsonb(val: *mut JsonbValue) -> *mut Jsonb;
-    pub fn JsonbToCString(
-        out: StringInfo,
-        in_: *mut JsonbContainer,
-        estimated_len: ::core::ffi::c_int,
-    ) -> *mut ::core::ffi::c_char;
-    pub fn JsonbExtractScalar(jbc: *mut JsonbContainer, res: *mut JsonbValue) -> bool;
-    pub fn json_categorize_type(typoid: Oid, is_jsonb: bool, tcategory: *mut JsonTypeCategory, outfuncoid: *mut Oid);
     pub fn datum_to_json(val: Datum, tcategory: JsonTypeCategory, outfuncoid: Oid) -> Datum;
     pub fn escape_json(buf: StringInfo, str_: *const ::core::ffi::c_char);
-    pub fn jspInit(v: *mut JsonPathItem, js: *mut JsonPath);
-    pub fn jspGetNext(v: *mut JsonPathItem, a: *mut JsonPathItem) -> bool;
-    pub fn jspGetArg(v: *mut JsonPathItem, a: *mut JsonPathItem);
-    pub fn jspGetLeftArg(v: *mut JsonPathItem, a: *mut JsonPathItem);
-    pub fn jspGetRightArg(v: *mut JsonPathItem, a: *mut JsonPathItem);
-    pub fn jspGetNumeric(v: *mut JsonPathItem) -> Numeric;
-    pub fn jspGetBool(v: *mut JsonPathItem) -> bool;
-    pub fn jspGetString(v: *mut JsonPathItem, len: *mut int32) -> *mut ::core::ffi::c_char;
     pub fn op_in_opfamily(opno: Oid, opfamily: Oid) -> bool;
     pub fn get_op_opfamily_strategy(opno: Oid, opfamily: Oid) -> ::core::ffi::c_int;
-    pub fn get_op_opfamily_properties(
-        opno: Oid,
-        opfamily: Oid,
-        ordering_op: bool,
-        strategy: *mut ::core::ffi::c_int,
-        lefttype: *mut Oid,
-        righttype: *mut Oid,
-    );
     pub fn get_opfamily_member(opfamily: Oid, lefttype: Oid, righttype: Oid, strategy: int16) -> Oid;
     pub fn get_ordering_op_properties(opno: Oid, opfamily: *mut Oid, opcintype: *mut Oid, strategy: *mut int16)
     -> bool;
     pub fn get_equality_op_for_ordering_op(opno: Oid, reverse: *mut bool) -> Oid;
     pub fn get_mergejoin_opfamilies(opno: Oid) -> *mut List;
-    pub fn get_compatible_hash_operators(opno: Oid, lhs_opno: *mut Oid, rhs_opno: *mut Oid) -> bool;
     pub fn get_op_hash_functions(opno: Oid, lhs_procno: *mut RegProcedure, rhs_procno: *mut RegProcedure) -> bool;
-    pub fn get_op_btree_interpretation(opno: Oid) -> *mut List;
-    pub fn equality_ops_are_compatible(opno1: Oid, opno2: Oid) -> bool;
     pub fn get_opfamily_proc(opfamily: Oid, lefttype: Oid, righttype: Oid, procnum: int16) -> Oid;
     pub fn get_attname(relid: Oid, attnum: AttrNumber, missing_ok: bool) -> *mut ::core::ffi::c_char;
     pub fn get_attnum(relid: Oid, attname: *const ::core::ffi::c_char) -> AttrNumber;
@@ -15458,12 +6951,10 @@ unsafe extern "C-unwind" {
     pub fn get_atttypetypmodcoll(relid: Oid, attnum: AttrNumber, typid: *mut Oid, typmod: *mut int32, collid: *mut Oid);
     pub fn get_collation_isdeterministic(colloid: Oid) -> bool;
     pub fn get_opclass_family(opclass: Oid) -> Oid;
-    pub fn get_opclass_input_type(opclass: Oid) -> Oid;
     pub fn get_opcode(opno: Oid) -> RegProcedure;
     pub fn get_opname(opno: Oid) -> *mut ::core::ffi::c_char;
     pub fn op_input_types(opno: Oid, lefttype: *mut Oid, righttype: *mut Oid);
     pub fn op_mergejoinable(opno: Oid, inputtype: Oid) -> bool;
-    pub fn op_hashjoinable(opno: Oid, inputtype: Oid) -> bool;
     pub fn op_strict(opno: Oid) -> bool;
     pub fn get_commutator(opno: Oid) -> Oid;
     pub fn get_negator(opno: Oid) -> Oid;
@@ -15475,7 +6966,6 @@ unsafe extern "C-unwind" {
     pub fn func_strict(funcid: Oid) -> bool;
     pub fn func_volatile(funcid: Oid) -> ::core::ffi::c_char;
     pub fn func_parallel(funcid: Oid) -> ::core::ffi::c_char;
-    pub fn get_func_leakproof(funcid: Oid) -> bool;
     pub fn get_relname_relid(relname: *const ::core::ffi::c_char, relnamespace: Oid) -> Oid;
     pub fn get_rel_name(relid: Oid) -> *mut ::core::ffi::c_char;
     pub fn get_rel_namespace(relid: Oid) -> Oid;
@@ -15493,9 +6983,6 @@ unsafe extern "C-unwind" {
     );
     pub fn get_typtype(typid: Oid) -> ::core::ffi::c_char;
     pub fn type_is_rowtype(typid: Oid) -> bool;
-    pub fn type_is_enum(typid: Oid) -> bool;
-    pub fn type_is_range(typid: Oid) -> bool;
-    pub fn type_is_multirange(typid: Oid) -> bool;
     pub fn get_element_type(typid: Oid) -> Oid;
     pub fn get_array_type(typid: Oid) -> Oid;
     pub fn get_base_element_type(typid: Oid) -> Oid;
@@ -15503,44 +6990,11 @@ unsafe extern "C-unwind" {
     pub fn getTypeOutputInfo(type_: Oid, typOutput: *mut Oid, typIsVarlena: *mut bool);
     pub fn get_typcollation(typid: Oid) -> Oid;
     pub fn type_is_collatable(typid: Oid) -> bool;
-    pub fn get_typsubscript(typid: Oid, typelemp: *mut Oid) -> RegProcedure;
     pub fn getBaseType(typid: Oid) -> Oid;
     pub fn getBaseTypeAndTypmod(typid: Oid, typmod: *mut int32) -> Oid;
     pub fn get_typavgwidth(typid: Oid, typmod: int32) -> int32;
     pub fn get_attavgwidth(relid: Oid, attnum: AttrNumber) -> int32;
-    pub fn get_attstatsslot(
-        sslot: *mut AttStatsSlot,
-        statstuple: HeapTuple,
-        reqkind: ::core::ffi::c_int,
-        reqop: Oid,
-        flags: ::core::ffi::c_int,
-    ) -> bool;
-    pub fn free_attstatsslot(sslot: *mut AttStatsSlot);
     pub fn get_namespace_name(nspid: Oid) -> *mut ::core::ffi::c_char;
-    pub fn get_range_subtype(rangeOid: Oid) -> Oid;
-    pub fn get_multirange_range(multirangeOid: Oid) -> Oid;
-    pub fn get_index_isvalid(index_oid: Oid) -> bool;
-    pub fn RelationGetPartitionKey(rel: Relation) -> PartitionKey;
-    pub fn RelationGetPartitionQual(rel: Relation) -> *mut List;
-    pub fn lc_collate_is_c(collation: Oid) -> bool;
-    pub fn lc_ctype_is_c(collation: Oid) -> bool;
-    pub fn pg_newlocale_from_collation(collid: Oid) -> pg_locale_t;
-    pub fn range_overlaps_internal(typcache: *mut TypeCacheEntry, r1: *const RangeType, r2: *const RangeType) -> bool;
-    pub fn range_serialize(
-        typcache: *mut TypeCacheEntry,
-        lower: *mut RangeBound,
-        upper: *mut RangeBound,
-        empty: bool,
-        escontext: *mut Node,
-    ) -> *mut RangeType;
-    pub fn range_deserialize(
-        typcache: *mut TypeCacheEntry,
-        range: *const RangeType,
-        lower: *mut RangeBound,
-        upper: *mut RangeBound,
-        empty: *mut bool,
-    );
-    pub fn range_get_flags(range: *const RangeType) -> ::core::ffi::c_char;
     pub fn make_range(
         typcache: *mut TypeCacheEntry,
         lower: *mut RangeBound,
@@ -15548,13 +7002,7 @@ unsafe extern "C-unwind" {
         empty: bool,
         escontext: *mut Node,
     ) -> *mut RangeType;
-    pub fn range_cmp_bounds(
-        typcache: *mut TypeCacheEntry,
-        b1: *const RangeBound,
-        b2: *const RangeBound,
-    ) -> ::core::ffi::c_int;
     pub fn stringToQualifiedNameList(string: *const ::core::ffi::c_char, escontext: *mut Node) -> *mut List;
-    pub fn RelidByRelfilenumber(reltablespace: Oid, relfilenumber: RelFileNumber) -> Oid;
     pub static mut row_security: bool;
     pub fn check_enable_rls(relid: Oid, checkAsUser: Oid, noError: bool) -> ::core::ffi::c_int;
     pub fn deparse_expression(
@@ -15564,26 +7012,7 @@ unsafe extern "C-unwind" {
         showimplicit: bool,
     ) -> *mut ::core::ffi::c_char;
     pub fn deparse_context_for(aliasname: *const ::core::ffi::c_char, relid: Oid) -> *mut List;
-    pub fn deparse_context_for_plan_tree(pstmt: *mut PlannedStmt, rtable_names: *mut List) -> *mut List;
     pub fn set_deparse_context_plan(dpcontext: *mut List, plan: *mut Plan, ancestors: *mut List) -> *mut List;
-    pub fn select_rtable_names_for_explain(rtable: *mut List, rels_used: *mut Bitmapset) -> *mut List;
-    pub fn generate_collation_name(collid: Oid) -> *mut ::core::ffi::c_char;
-    pub static mut get_relation_stats_hook: get_relation_stats_hook_type;
-    pub fn examine_variable(
-        root: *mut PlannerInfo,
-        node: *mut Node,
-        varRelid: ::core::ffi::c_int,
-        vardata: *mut VariableStatData,
-    );
-    pub fn get_restriction_variable(
-        root: *mut PlannerInfo,
-        args: *mut List,
-        varRelid: ::core::ffi::c_int,
-        vardata: *mut VariableStatData,
-        other: *mut *mut Node,
-        varonleft: *mut bool,
-    ) -> bool;
-    pub fn get_variable_numdistinct(vardata: *mut VariableStatData, isdefault: *mut bool) -> f64;
     pub fn estimate_array_length(root: *mut PlannerInfo, arrayexpr: *mut Node) -> f64;
     pub fn estimate_num_groups(
         root: *mut PlannerInfo,
@@ -15598,50 +7027,12 @@ unsafe extern "C-unwind" {
     pub fn SearchSysCache2(cacheId: SysCacheIdentifier, key1: Datum, key2: Datum) -> HeapTuple;
     pub fn SearchSysCache3(cacheId: SysCacheIdentifier, key1: Datum, key2: Datum, key3: Datum) -> HeapTuple;
     pub fn ReleaseSysCache(tuple: HeapTuple);
-    pub fn SearchSysCacheLocked1(cacheId: SysCacheIdentifier, key1: Datum) -> HeapTuple;
-    pub fn SearchSysCacheCopy(
-        cacheId: SysCacheIdentifier,
-        key1: Datum,
-        key2: Datum,
-        key3: Datum,
-        key4: Datum,
-    ) -> HeapTuple;
-    pub fn SearchSysCacheExists(
-        cacheId: SysCacheIdentifier,
-        key1: Datum,
-        key2: Datum,
-        key3: Datum,
-        key4: Datum,
-    ) -> bool;
-    pub fn GetSysCacheOid(
-        cacheId: SysCacheIdentifier,
-        oidcol: AttrNumber,
-        key1: Datum,
-        key2: Datum,
-        key3: Datum,
-        key4: Datum,
-    ) -> Oid;
     pub fn SysCacheGetAttr(
         cacheId: SysCacheIdentifier,
         tup: HeapTuple,
         attributeNumber: AttrNumber,
         isNull: *mut bool,
     ) -> Datum;
-    pub fn SysCacheGetAttrNotNull(cacheId: SysCacheIdentifier, tup: HeapTuple, attributeNumber: AttrNumber) -> Datum;
-    pub fn GetSysCacheHashValue(
-        cacheId: SysCacheIdentifier,
-        key1: Datum,
-        key2: Datum,
-        key3: Datum,
-        key4: Datum,
-    ) -> uint32;
-    pub fn SearchSysCacheList(
-        cacheId: SysCacheIdentifier,
-        nkeys: ::core::ffi::c_int,
-        key1: Datum,
-        key2: Datum,
-        key3: Datum,
-    ) -> *mut catclist;
     pub fn varstr_cmp(
         arg1: *const ::core::ffi::c_char,
         len1: ::core::ffi::c_int,
@@ -15656,118 +7047,30 @@ unsafe extern "C-unwind" {
     ) -> bool;
 }
 
-pub const ACL_EXECUTE: i32 = 128;
 pub const ACL_MAINTAIN: i32 = 16384;
 pub const ACL_SELECT: i32 = 2;
-pub const AGGKIND_HYPOTHETICAL: ::core::ffi::c_char = 104;
 pub const AGGKIND_NORMAL: ::core::ffi::c_char = 110;
-pub const AGGKIND_ORDERED_SET: ::core::ffi::c_char = 111;
-pub const ALIGNOF_BUFFER: i32 = 32;
-pub const ALIGNOF_DOUBLE: i32 = 8;
-pub const ALIGNOF_INT: i32 = 4;
-pub const ALIGNOF_SHORT: i32 = 2;
-pub const ALLOCSET_DEFAULT_INITSIZE: i32 = 8192;
-pub const ALLOCSET_DEFAULT_MAXSIZE: i32 = 8388608;
-pub const ALLOCSET_DEFAULT_MINSIZE: i32 = 0;
-pub const ALLOCSET_SEPARATE_THRESHOLD: i32 = 8192;
 pub const ALLOCSET_SMALL_INITSIZE: i32 = 1024;
 pub const ALLOCSET_SMALL_MAXSIZE: i32 = 8192;
 pub const ALLOCSET_SMALL_MINSIZE: i32 = 0;
 pub const AM: i32 = 0;
-pub const ANYARRAYOID: Oid = 2277;
-pub const ANYCOMPATIBLEARRAYOID: Oid = 5078;
-pub const ANYCOMPATIBLEMULTIRANGEOID: Oid = 4538;
-pub const ANYCOMPATIBLENONARRAYOID: Oid = 5079;
-pub const ANYCOMPATIBLEOID: Oid = 5077;
-pub const ANYCOMPATIBLERANGEOID: Oid = 5080;
 pub const ANYELEMENTOID: Oid = 2283;
-pub const ANYENUMOID: Oid = 3500;
-pub const ANYMULTIRANGEOID: Oid = 4537;
-pub const ANYNONARRAYOID: Oid = 2776;
-pub const ANYRANGEOID: Oid = 3831;
-pub const ATTRIBUTE_GENERATED_STORED: ::core::ffi::c_char = 115;
-pub const ATTSTATSSLOT_NUMBERS: i32 = 2;
-pub const ATTSTATSSLOT_VALUES: i32 = 1;
 pub const AccessExclusiveLock: i32 = 8;
-pub const AccessMethodRelationId: Oid = 2601;
 pub const AccessShareLock: i32 = 1;
-pub const Anum_pg_aggregate_agginitval: i32 = 21;
-pub const Anum_pg_class_oid: i32 = 1;
-pub const Anum_pg_class_relfilenode: i32 = 8;
-pub const Anum_pg_class_reloptions: i32 = 32;
-pub const Anum_pg_class_reltablespace: i32 = 9;
-pub const Anum_pg_constraint_confkey: i32 = 20;
-pub const Anum_pg_constraint_conkey: i32 = 19;
-pub const Anum_pg_constraint_conpfeqop: i32 = 21;
-pub const Anum_pg_constraint_conrelid: i32 = 8;
-pub const Anum_pg_depend_classid: i32 = 1;
-pub const Anum_pg_depend_objid: i32 = 2;
-pub const Anum_pg_depend_refclassid: i32 = 4;
-pub const Anum_pg_depend_refobjid: i32 = 5;
-pub const Anum_pg_description_classoid: i32 = 2;
-pub const Anum_pg_description_description: i32 = 4;
-pub const Anum_pg_description_objsubid: i32 = 3;
-pub const Anum_pg_index_indclass: i32 = 18;
-pub const Anum_pg_index_indcollation: i32 = 17;
-pub const Anum_pg_index_indexprs: i32 = 20;
-pub const Anum_pg_index_indpred: i32 = 21;
-pub const Anum_pg_index_indrelid: i32 = 2;
-pub const Anum_pg_inherits_inhrelid: i32 = 1;
-pub const Anum_pg_proc_oid: i32 = 1;
-pub const Anum_pg_proc_proconfig: i32 = 29;
-pub const Anum_pg_proc_prosqlbody: i32 = 28;
-pub const Anum_pg_proc_prosrc: i32 = 26;
-pub const Anum_pg_subscription_rel_srrelid: i32 = 2;
-pub const Anum_pg_trigger_oid: i32 = 1;
-pub const Anum_pg_trigger_tgrelid: i32 = 2;
-pub const AttributeRelationId: Oid = 1249;
-pub const BGWORKER_BACKEND_DATABASE_CONNECTION: i32 = 2;
-pub const BGWORKER_SHMEM_ACCESS: i32 = 1;
-pub const BGW_EXTRALEN: i32 = 128;
-pub const BGW_MAXLEN: i32 = 96;
-pub const BGW_NEVER_RESTART: i32 = -1;
 pub const BITOID: Oid = 1560;
-pub const BKPBLOCK_WILL_INIT: i32 = 64;
 pub const BLCKSZ: i32 = 8192;
 pub const BOOLOID: Oid = 16;
 pub const BPCHAROID: Oid = 1042;
 pub const BRIN_AM_OID: Oid = 3580;
 pub const BTEQUALIMAGE_PROC: i32 = 4;
-pub const BTEqualStrategyNumber: i32 = 3;
-pub const BTGreaterEqualStrategyNumber: i32 = 4;
-pub const BTGreaterStrategyNumber: i32 = 5;
-pub const BTLessStrategyNumber: i32 = 1;
 pub const BTORDER_PROC: i32 = 1;
-pub const BTP_DELETED: i32 = 4;
-pub const BTP_HALF_DEAD: i32 = 16;
-pub const BTP_LEAF: i32 = 1;
 pub const BTREE_AM_OID: Oid = 403;
-pub const BT_IS_POSTING: i32 = 8192;
-pub const BT_OFFSET_MASK: i32 = 4095;
 pub const BUFFER_LOCK_EXCLUSIVE: i32 = 2;
 pub const BUFFER_LOCK_SHARE: i32 = 1;
 pub const BUFFER_LOCK_UNLOCK: i32 = 0;
 pub const BYTEAOID: Oid = 17;
-pub const BooleanEqualOperator: Oid = 91;
-pub const ByteaLessOperator: Oid = 1957;
 pub const CIDROID: Oid = 650;
-pub const CONSTRAINT_FOREIGN: ::core::ffi::c_char = 102;
-pub const CONSTRAINT_NOTNULL: ::core::ffi::c_char = 110;
-pub const CONSTRAINT_PRIMARY: ::core::ffi::c_char = 112;
-pub const CONSTRAINT_UNIQUE: ::core::ffi::c_char = 117;
-pub const CURSOR_OPT_BINARY: i32 = 1;
-pub const CURSOR_OPT_FAST_PLAN: i32 = 256;
-pub const CURSOR_OPT_HOLD: i32 = 32;
-pub const CURSOR_OPT_PARALLEL_OK: i32 = 2048;
-pub const CURSOR_OPT_SCROLL: i32 = 2;
-pub const CUSTOMPATH_SUPPORT_BACKWARD_SCAN: i32 = 1;
-pub const CUSTOMPATH_SUPPORT_MARK_RESTORE: i32 = 2;
-pub const CUSTOMPATH_SUPPORT_PROJECTION: i32 = 4;
 pub const C_COLLATION_OID: Oid = 950;
-pub const ClassOidIndexId: Oid = 2662;
-pub const ClassTblspcRelfilenodeIndexId: Oid = 3455;
-pub const ConstraintRelationId: Oid = 2606;
-pub const ConstraintRelidTypidNameIndexId: Oid = 2665;
 pub const DATEOID: Oid = 1082;
 pub const DATERANGEOID: Oid = 3912;
 pub const DATETIME_MIN_JULIAN: i32 = 0;
@@ -15775,565 +7078,144 @@ pub const DATEVAL_NOBEGIN: i32 = -2147483648;
 pub const DATEVAL_NOEND: i32 = 2147483647;
 pub const DATE_END_JULIAN: i32 = 2147483494;
 pub const DEBUG1: i32 = 14;
-pub const DEBUG2: i32 = 13;
-pub const DEBUG3: i32 = 12;
-pub const DEBUG4: i32 = 11;
-pub const DEBUG5: i32 = 10;
-pub const DEFAULT_LOCKMETHOD: i32 = 1;
-pub const DELAY_CHKPT_COMPLETE: i32 = 2;
-pub const DELAY_CHKPT_START: i32 = 1;
-pub const DSA_ALLOC_HUGE: i32 = 1;
-pub const DSA_ALLOC_NO_OOM: i32 = 2;
-pub const DSA_ALLOC_ZERO: i32 = 4;
+pub const DEPENDENCY_NORMAL: i32 = 110;
 pub const DSA_DEFAULT_INIT_SEGMENT_SIZE: u64 = 1048576;
 pub const DSA_HANDLE_INVALID: u32 = 0;
 pub const DSA_MAX_SEGMENT_SIZE: u64 = 1099511627776;
 pub const DSM_HANDLE_INVALID: u32 = 0;
-pub const DTZ: i32 = 6;
 pub const DT_NOBEGIN: i64 = -9223372036854775808;
 pub const DT_NOEND: i64 = 9223372036854775807;
-pub const DYNTZ: i32 = 7;
-pub const DatabaseRelationId: Oid = 1262;
-pub const DependDependerIndexId: Oid = 2673;
-pub const DependReferenceIndexId: Oid = 2674;
-pub const DependRelationId: Oid = 2608;
-pub const DescriptionRelationId: Oid = 2609;
-pub const EB_SKIP_EXTENSION_LOCK: i32 = 1;
-pub const ERRCODE_ACTIVE_SQL_TRANSACTION: i32 = 16777538;
 pub const ERRCODE_ADMIN_SHUTDOWN: i32 = 16908741;
-pub const ERRCODE_AMBIGUOUS_ALIAS: i32 = 151126148;
-pub const ERRCODE_AMBIGUOUS_COLUMN: i32 = 33583236;
-pub const ERRCODE_AMBIGUOUS_FUNCTION: i32 = 84439172;
-pub const ERRCODE_AMBIGUOUS_PARAMETER: i32 = 134348932;
-pub const ERRCODE_ARRAY_ELEMENT_ERROR: i32 = 352845954;
-pub const ERRCODE_ARRAY_SUBSCRIPT_ERROR: i32 = 352845954;
-pub const ERRCODE_ASSERT_FAILURE: i32 = 67108896;
-pub const ERRCODE_BAD_COPY_FILE_FORMAT: i32 = 67240066;
-pub const ERRCODE_BRANCH_TRANSACTION_ALREADY_ACTIVE: i32 = 33554754;
-pub const ERRCODE_CANNOT_COERCE: i32 = 101744772;
-pub const ERRCODE_CANNOT_CONNECT_NOW: i32 = 50463173;
-pub const ERRCODE_CANT_CHANGE_RUNTIME_PARAM: i32 = 33685829;
-pub const ERRCODE_CARDINALITY_VIOLATION: i32 = 66;
-pub const ERRCODE_CASE_NOT_FOUND: i32 = 2;
-pub const ERRCODE_CHARACTER_NOT_IN_REPERTOIRE: i32 = 17301634;
-pub const ERRCODE_CHECK_VIOLATION: i32 = 67391682;
-pub const ERRCODE_COLLATION_MISMATCH: i32 = 17432708;
-pub const ERRCODE_CONFIGURATION_LIMIT_EXCEEDED: i32 = 16581;
-pub const ERRCODE_CONFIG_FILE_ERROR: i32 = 22;
-pub const ERRCODE_CONNECTION_DOES_NOT_EXIST: i32 = 50332160;
-pub const ERRCODE_CONNECTION_EXCEPTION: i32 = 512;
-pub const ERRCODE_CONNECTION_FAILURE: i32 = 100663808;
-pub const ERRCODE_CRASH_SHUTDOWN: i32 = 33685957;
-pub const ERRCODE_DATABASE_DROPPED: i32 = 67240389;
 pub const ERRCODE_DATATYPE_MISMATCH: i32 = 67141764;
 pub const ERRCODE_DATA_CORRUPTED: i32 = 16779816;
-pub const ERRCODE_DATA_EXCEPTION: i32 = 130;
-pub const ERRCODE_DATETIME_FIELD_OVERFLOW: i32 = 134217858;
-pub const ERRCODE_DATETIME_VALUE_OUT_OF_RANGE: i32 = 134217858;
-pub const ERRCODE_DATUM_VERSION_MISMATCH: i32 = 117571714;
-pub const ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST: i32 = 16909442;
-pub const ERRCODE_DEPENDENT_PRIVILEGE_DESCRIPTORS_STILL_EXIST: i32 = 1154;
-pub const ERRCODE_DIAGNOSTICS_EXCEPTION: i32 = 2688;
 pub const ERRCODE_DISK_FULL: i32 = 4293;
 pub const ERRCODE_DIVISION_BY_ZERO: i32 = 33816706;
-pub const ERRCODE_DUPLICATE_ALIAS: i32 = 33845380;
-pub const ERRCODE_DUPLICATE_COLUMN: i32 = 16806020;
-pub const ERRCODE_DUPLICATE_CURSOR: i32 = 50462852;
-pub const ERRCODE_DUPLICATE_DATABASE: i32 = 67240068;
-pub const ERRCODE_DUPLICATE_FILE: i32 = 33686021;
-pub const ERRCODE_DUPLICATE_FUNCTION: i32 = 50884740;
-pub const ERRCODE_DUPLICATE_JSON_OBJECT_KEY_VALUE: i32 = 786562;
-pub const ERRCODE_DUPLICATE_OBJECT: i32 = 290948;
-pub const ERRCODE_DUPLICATE_PSTATEMENT: i32 = 84017284;
-pub const ERRCODE_DUPLICATE_SCHEMA: i32 = 100794500;
-pub const ERRCODE_DUPLICATE_TABLE: i32 = 117571716;
-pub const ERRCODE_ERROR_IN_ASSIGNMENT: i32 = 83886210;
-pub const ERRCODE_ESCAPE_CHARACTER_CONFLICT: i32 = 301990018;
-pub const ERRCODE_EXCLUSION_VIOLATION: i32 = 16908482;
-pub const ERRCODE_EXTERNAL_ROUTINE_EXCEPTION: i32 = 515;
-pub const ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION: i32 = 579;
-pub const ERRCODE_E_R_E_CONTAINING_SQL_NOT_PERMITTED: i32 = 16777731;
-pub const ERRCODE_E_R_E_MODIFYING_SQL_DATA_NOT_PERMITTED: i32 = 33554947;
-pub const ERRCODE_E_R_E_PROHIBITED_SQL_STATEMENT_ATTEMPTED: i32 = 50332163;
-pub const ERRCODE_E_R_E_READING_SQL_DATA_NOT_PERMITTED: i32 = 67109379;
-pub const ERRCODE_E_R_I_E_EVENT_TRIGGER_PROTOCOL_VIOLATED: i32 = 50463299;
-pub const ERRCODE_E_R_I_E_INVALID_SQLSTATE_RETURNED: i32 = 16777795;
-pub const ERRCODE_E_R_I_E_NULL_VALUE_NOT_ALLOWED: i32 = 67109443;
-pub const ERRCODE_E_R_I_E_SRF_PROTOCOL_VIOLATED: i32 = 33686083;
-pub const ERRCODE_E_R_I_E_TRIGGER_PROTOCOL_VIOLATED: i32 = 16908867;
-pub const ERRCODE_FDW_COLUMN_NAME_NOT_FOUND: i32 = 83888536;
-pub const ERRCODE_FDW_DYNAMIC_PARAMETER_VALUE_NEEDED: i32 = 33556888;
-pub const ERRCODE_FDW_ERROR: i32 = 2456;
-pub const ERRCODE_FDW_FUNCTION_SEQUENCE_ERROR: i32 = 264600;
-pub const ERRCODE_FDW_INCONSISTENT_DESCRIPTOR_INFORMATION: i32 = 17303960;
-pub const ERRCODE_FDW_INVALID_ATTRIBUTE_VALUE: i32 = 67635608;
-pub const ERRCODE_FDW_INVALID_COLUMN_NAME: i32 = 117442968;
-pub const ERRCODE_FDW_INVALID_COLUMN_NUMBER: i32 = 134220184;
-pub const ERRCODE_FDW_INVALID_DATA_TYPE: i32 = 67111320;
-pub const ERRCODE_FDW_INVALID_DATA_TYPE_DESCRIPTORS: i32 = 100665752;
-pub const ERRCODE_FDW_INVALID_DESCRIPTOR_FIELD_IDENTIFIER: i32 = 19138968;
-pub const ERRCODE_FDW_INVALID_HANDLE: i32 = 301992344;
-pub const ERRCODE_FDW_INVALID_OPTION_INDEX: i32 = 318769560;
-pub const ERRCODE_FDW_INVALID_OPTION_NAME: i32 = 335546776;
-pub const ERRCODE_FDW_INVALID_STRING_FORMAT: i32 = 285215128;
-pub const ERRCODE_FDW_INVALID_STRING_LENGTH_OR_BUFFER_LENGTH: i32 = 2361752;
-pub const ERRCODE_FDW_INVALID_USE_OF_NULL_POINTER: i32 = 150997400;
-pub const ERRCODE_FDW_NO_SCHEMAS: i32 = 536873368;
-pub const ERRCODE_FDW_OPTION_NAME_NOT_FOUND: i32 = 436210072;
-pub const ERRCODE_FDW_OUT_OF_MEMORY: i32 = 16779672;
-pub const ERRCODE_FDW_REPLY_HANDLE: i32 = 452987288;
-pub const ERRCODE_FDW_SCHEMA_NOT_FOUND: i32 = 553650584;
-pub const ERRCODE_FDW_TABLE_NOT_FOUND: i32 = 570427800;
-pub const ERRCODE_FDW_TOO_MANY_HANDLES: i32 = 67373464;
-pub const ERRCODE_FDW_UNABLE_TO_CREATE_EXECUTION: i32 = 469764504;
-pub const ERRCODE_FDW_UNABLE_TO_CREATE_REPLY: i32 = 486541720;
-pub const ERRCODE_FDW_UNABLE_TO_ESTABLISH_CONNECTION: i32 = 503318936;
 pub const ERRCODE_FEATURE_NOT_SUPPORTED: i32 = 1088;
-pub const ERRCODE_FLOATING_POINT_EXCEPTION: i32 = 16908418;
-pub const ERRCODE_FOREIGN_KEY_VIOLATION: i32 = 50352322;
-pub const ERRCODE_GENERATED_ALWAYS: i32 = 156008580;
-pub const ERRCODE_GROUPING_ERROR: i32 = 50364548;
-pub const ERRCODE_HELD_CURSOR_REQUIRES_SAME_ISOLATION_LEVEL: i32 = 134218050;
-pub const ERRCODE_IDLE_IN_TRANSACTION_SESSION_TIMEOUT: i32 = 50463042;
-pub const ERRCODE_IDLE_SESSION_TIMEOUT: i32 = 84017605;
-pub const ERRCODE_INAPPROPRIATE_ACCESS_MODE_FOR_BRANCH_TRANSACTION: i32 = 50331970;
-pub const ERRCODE_INAPPROPRIATE_ISOLATION_LEVEL_FOR_BRANCH_TRANSACTION: i32 = 67109186;
-pub const ERRCODE_INDETERMINATE_COLLATION: i32 = 34209924;
-pub const ERRCODE_INDETERMINATE_DATATYPE: i32 = 134611076;
-pub const ERRCODE_INDEX_CORRUPTED: i32 = 33557032;
-pub const ERRCODE_INDICATOR_OVERFLOW: i32 = 34078850;
 pub const ERRCODE_INSUFFICIENT_PRIVILEGE: i32 = 16797828;
 pub const ERRCODE_INSUFFICIENT_RESOURCES: i32 = 197;
-pub const ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION: i32 = 194;
 pub const ERRCODE_INTERNAL_ERROR: i32 = 2600;
-pub const ERRCODE_INTERVAL_FIELD_OVERFLOW: i32 = 84148354;
-pub const ERRCODE_INVALID_ARGUMENT_FOR_LOG: i32 = 352583810;
-pub const ERRCODE_INVALID_ARGUMENT_FOR_NTH_VALUE: i32 = 100925570;
-pub const ERRCODE_INVALID_ARGUMENT_FOR_NTILE: i32 = 67371138;
-pub const ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION: i32 = 369361026;
-pub const ERRCODE_INVALID_ARGUMENT_FOR_SQL_JSON_DATETIME_FUNCTION: i32 = 17563778;
-pub const ERRCODE_INVALID_ARGUMENT_FOR_WIDTH_BUCKET_FUNCTION: i32 = 386138242;
-pub const ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION: i32 = 514;
-pub const ERRCODE_INVALID_BINARY_REPRESENTATION: i32 = 50462850;
-pub const ERRCODE_INVALID_CATALOG_NAME: i32 = 1283;
-pub const ERRCODE_INVALID_CHARACTER_VALUE_FOR_CAST: i32 = 134480002;
-pub const ERRCODE_INVALID_COLUMN_DEFINITION: i32 = 17064068;
-pub const ERRCODE_INVALID_COLUMN_REFERENCE: i32 = 393348;
-pub const ERRCODE_INVALID_CURSOR_DEFINITION: i32 = 17170564;
-pub const ERRCODE_INVALID_CURSOR_NAME: i32 = 259;
-pub const ERRCODE_INVALID_CURSOR_STATE: i32 = 258;
-pub const ERRCODE_INVALID_DATABASE_DEFINITION: i32 = 33947780;
-pub const ERRCODE_INVALID_DATETIME_FORMAT: i32 = 117440642;
-pub const ERRCODE_INVALID_ESCAPE_CHARACTER: i32 = 151257218;
-pub const ERRCODE_INVALID_ESCAPE_OCTET: i32 = 335544450;
-pub const ERRCODE_INVALID_ESCAPE_SEQUENCE: i32 = 84410498;
-pub const ERRCODE_INVALID_FOREIGN_KEY: i32 = 819332;
-pub const ERRCODE_INVALID_FUNCTION_DEFINITION: i32 = 50724996;
-pub const ERRCODE_INVALID_GRANTOR: i32 = 1792;
-pub const ERRCODE_INVALID_GRANT_OPERATION: i32 = 16910080;
-pub const ERRCODE_INVALID_INDICATOR_PARAMETER_VALUE: i32 = 262274;
-pub const ERRCODE_INVALID_JSON_TEXT: i32 = 34340994;
-pub const ERRCODE_INVALID_NAME: i32 = 33579140;
-pub const ERRCODE_INVALID_OBJECT_DEFINITION: i32 = 117833860;
 pub const ERRCODE_INVALID_PARAMETER_VALUE: i32 = 50856066;
-pub const ERRCODE_INVALID_PASSWORD: i32 = 16908802;
-pub const ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE: i32 = 50593922;
-pub const ERRCODE_INVALID_PSTATEMENT_DEFINITION: i32 = 67502212;
-pub const ERRCODE_INVALID_RECURSION: i32 = 151388292;
-pub const ERRCODE_INVALID_REGULAR_EXPRESSION: i32 = 302252162;
-pub const ERRCODE_INVALID_ROLE_SPECIFICATION: i32 = 2048;
-pub const ERRCODE_INVALID_ROW_COUNT_IN_LIMIT_CLAUSE: i32 = 654573698;
-pub const ERRCODE_INVALID_ROW_COUNT_IN_RESULT_OFFSET_CLAUSE: i32 = 671350914;
-pub const ERRCODE_INVALID_SCHEMA_DEFINITION: i32 = 84279428;
-pub const ERRCODE_INVALID_SCHEMA_NAME: i32 = 1411;
-pub const ERRCODE_INVALID_SQL_JSON_SUBSCRIPT: i32 = 51118210;
-pub const ERRCODE_INVALID_SQL_STATEMENT_NAME: i32 = 386;
-pub const ERRCODE_INVALID_TABLESAMPLE_ARGUMENT: i32 = 403177602;
-pub const ERRCODE_INVALID_TABLESAMPLE_REPEAT: i32 = 386400386;
-pub const ERRCODE_INVALID_TABLE_DEFINITION: i32 = 101056644;
-pub const ERRCODE_INVALID_TEXT_REPRESENTATION: i32 = 33685634;
-pub const ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE: i32 = 150995074;
-pub const ERRCODE_INVALID_TRANSACTION_INITIATION: i32 = 1152;
-pub const ERRCODE_INVALID_TRANSACTION_STATE: i32 = 322;
-pub const ERRCODE_INVALID_TRANSACTION_TERMINATION: i32 = 1282;
-pub const ERRCODE_INVALID_USE_OF_ESCAPE_CHARACTER: i32 = 318767234;
-pub const ERRCODE_INVALID_XML_COMMENT: i32 = 587202690;
-pub const ERRCODE_INVALID_XML_CONTENT: i32 = 503316610;
-pub const ERRCODE_INVALID_XML_DOCUMENT: i32 = 486539394;
-pub const ERRCODE_INVALID_XML_PROCESSING_INSTRUCTION: i32 = 603979906;
-pub const ERRCODE_IN_FAILED_SQL_TRANSACTION: i32 = 33685826;
 pub const ERRCODE_IO_ERROR: i32 = 786949;
-pub const ERRCODE_LOCATOR_EXCEPTION: i32 = 1408;
-pub const ERRCODE_LOCK_FILE_EXISTS: i32 = 16777238;
-pub const ERRCODE_LOCK_NOT_AVAILABLE: i32 = 50463045;
-pub const ERRCODE_L_E_INVALID_SPECIFICATION: i32 = 16778624;
-pub const ERRCODE_MORE_THAN_ONE_SQL_JSON_ITEM: i32 = 67895426;
-pub const ERRCODE_MOST_SPECIFIC_TYPE_MISMATCH: i32 = 385876098;
-pub const ERRCODE_NAME_TOO_LONG: i32 = 34103428;
-pub const ERRCODE_NONSTANDARD_USE_OF_ESCAPE_CHARACTER: i32 = 100794498;
-pub const ERRCODE_NON_NUMERIC_SQL_JSON_ITEM: i32 = 101449858;
-pub const ERRCODE_NON_UNIQUE_KEYS_IN_A_JSON_OBJECT: i32 = 118227074;
-pub const ERRCODE_NOT_AN_XML_DOCUMENT: i32 = 469762178;
-pub const ERRCODE_NOT_NULL_VIOLATION: i32 = 33575106;
-pub const ERRCODE_NO_ACTIVE_SQL_TRANSACTION: i32 = 16908610;
-pub const ERRCODE_NO_ACTIVE_SQL_TRANSACTION_FOR_BRANCH_TRANSACTION: i32 = 83886402;
-pub const ERRCODE_NO_ADDITIONAL_DYNAMIC_RESULT_SETS_RETURNED: i32 = 16777344;
-pub const ERRCODE_NO_DATA: i32 = 128;
 pub const ERRCODE_NO_DATA_FOUND: i32 = 33554464;
-pub const ERRCODE_NO_SQL_JSON_ITEM: i32 = 84672642;
-pub const ERRCODE_NULL_VALUE_NOT_ALLOWED: i32 = 67108994;
-pub const ERRCODE_NULL_VALUE_NO_INDICATOR_PARAMETER: i32 = 33554562;
 pub const ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE: i32 = 50331778;
-pub const ERRCODE_OBJECT_IN_USE: i32 = 100663621;
-pub const ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE: i32 = 325;
-pub const ERRCODE_OPERATOR_INTERVENTION: i32 = 453;
-pub const ERRCODE_OUT_OF_MEMORY: i32 = 8389;
-pub const ERRCODE_PLPGSQL_ERROR: i32 = 32;
 pub const ERRCODE_PROGRAM_LIMIT_EXCEEDED: i32 = 261;
-pub const ERRCODE_PROTOCOL_VIOLATION: i32 = 16908800;
-pub const ERRCODE_QUERY_CANCELED: i32 = 67371461;
-pub const ERRCODE_RAISE_EXCEPTION: i32 = 16777248;
-pub const ERRCODE_READ_ONLY_SQL_TRANSACTION: i32 = 100663618;
-pub const ERRCODE_RESERVED_NAME: i32 = 151818372;
-pub const ERRCODE_RESTRICT_VIOLATION: i32 = 16777410;
-pub const ERRCODE_SAVEPOINT_EXCEPTION: i32 = 1155;
-pub const ERRCODE_SCHEMA_AND_DATA_STATEMENT_MIXING_NOT_SUPPORTED: i32 = 117440834;
-pub const ERRCODE_SEQUENCE_GENERATOR_LIMIT_EXCEEDED: i32 = 402653314;
-pub const ERRCODE_SINGLETON_SQL_JSON_ITEM_REQUIRED: i32 = 135004290;
-pub const ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION: i32 = 16777728;
-pub const ERRCODE_SQLSERVER_REJECTED_ESTABLISHMENT_OF_SQLCONNECTION: i32 = 67109376;
-pub const ERRCODE_SQL_JSON_ARRAY_NOT_FOUND: i32 = 151781506;
-pub const ERRCODE_SQL_JSON_ITEM_CANNOT_BE_CAST_TO_TARGET_TYPE: i32 = 386662530;
-pub const ERRCODE_SQL_JSON_MEMBER_NOT_FOUND: i32 = 285999234;
-pub const ERRCODE_SQL_JSON_NUMBER_NOT_FOUND: i32 = 302776450;
-pub const ERRCODE_SQL_JSON_OBJECT_NOT_FOUND: i32 = 319553666;
-pub const ERRCODE_SQL_JSON_SCALAR_REQUIRED: i32 = 369885314;
-pub const ERRCODE_SQL_ROUTINE_EXCEPTION: i32 = 1410;
-pub const ERRCODE_SQL_STATEMENT_NOT_YET_COMPLETE: i32 = 192;
-pub const ERRCODE_STACKED_DIAGNOSTICS_ACCESSED_WITHOUT_ACTIVE_HANDLER: i32 = 33557120;
-pub const ERRCODE_STATEMENT_TOO_COMPLEX: i32 = 16777477;
-pub const ERRCODE_STRING_DATA_LENGTH_MISMATCH: i32 = 101187714;
-pub const ERRCODE_STRING_DATA_RIGHT_TRUNCATION: i32 = 16777346;
-pub const ERRCODE_SUBSTRING_ERROR: i32 = 17039490;
-pub const ERRCODE_SUCCESSFUL_COMPLETION: i32 = 0;
 pub const ERRCODE_SYNTAX_ERROR: i32 = 16801924;
-pub const ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION: i32 = 132;
 pub const ERRCODE_SYSTEM_ERROR: i32 = 517;
-pub const ERRCODE_S_E_INVALID_SPECIFICATION: i32 = 16778371;
-pub const ERRCODE_S_R_E_FUNCTION_EXECUTED_NO_RETURN_STATEMENT: i32 = 83887490;
-pub const ERRCODE_S_R_E_MODIFYING_SQL_DATA_NOT_PERMITTED: i32 = 33555842;
-pub const ERRCODE_S_R_E_PROHIBITED_SQL_STATEMENT_ATTEMPTED: i32 = 50333058;
-pub const ERRCODE_S_R_E_READING_SQL_DATA_NOT_PERMITTED: i32 = 67110274;
-pub const ERRCODE_TOO_MANY_ARGUMENTS: i32 = 50856197;
-pub const ERRCODE_TOO_MANY_COLUMNS: i32 = 17039621;
-pub const ERRCODE_TOO_MANY_CONNECTIONS: i32 = 12485;
-pub const ERRCODE_TOO_MANY_JSON_ARRAY_ELEMENTS: i32 = 336330882;
-pub const ERRCODE_TOO_MANY_JSON_OBJECT_MEMBERS: i32 = 353108098;
-pub const ERRCODE_TOO_MANY_ROWS: i32 = 50331680;
-pub const ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN: i32 = 117441024;
-pub const ERRCODE_TRANSACTION_ROLLBACK: i32 = 4;
-pub const ERRCODE_TRANSACTION_TIMEOUT: i32 = 67240258;
-pub const ERRCODE_TRIGGERED_ACTION_EXCEPTION: i32 = 576;
-pub const ERRCODE_TRIGGERED_DATA_CHANGE_VIOLATION: i32 = 450;
-pub const ERRCODE_TRIM_ERROR: i32 = 117964930;
-pub const ERRCODE_T_R_DEADLOCK_DETECTED: i32 = 16908292;
-pub const ERRCODE_T_R_INTEGRITY_CONSTRAINT_VIOLATION: i32 = 33554436;
-pub const ERRCODE_T_R_SERIALIZATION_FAILURE: i32 = 16777220;
-pub const ERRCODE_T_R_STATEMENT_COMPLETION_UNKNOWN: i32 = 50331652;
 pub const ERRCODE_UNDEFINED_COLUMN: i32 = 50360452;
-pub const ERRCODE_UNDEFINED_CURSOR: i32 = 259;
-pub const ERRCODE_UNDEFINED_DATABASE: i32 = 1283;
-pub const ERRCODE_UNDEFINED_FILE: i32 = 16908805;
-pub const ERRCODE_UNDEFINED_FUNCTION: i32 = 52461700;
 pub const ERRCODE_UNDEFINED_OBJECT: i32 = 67137668;
-pub const ERRCODE_UNDEFINED_PARAMETER: i32 = 33685636;
-pub const ERRCODE_UNDEFINED_PSTATEMENT: i32 = 386;
-pub const ERRCODE_UNDEFINED_SCHEMA: i32 = 1411;
 pub const ERRCODE_UNDEFINED_TABLE: i32 = 16908420;
-pub const ERRCODE_UNIQUE_VIOLATION: i32 = 83906754;
-pub const ERRCODE_UNSAFE_NEW_ENUM_VALUE_USAGE: i32 = 67240261;
-pub const ERRCODE_UNTERMINATED_C_STRING: i32 = 67633282;
-pub const ERRCODE_UNTRANSLATABLE_CHARACTER: i32 = 84017282;
-pub const ERRCODE_WARNING: i32 = 64;
-pub const ERRCODE_WARNING_DEPRECATED_FEATURE: i32 = 16908352;
-pub const ERRCODE_WARNING_DYNAMIC_RESULT_SETS_RETURNED: i32 = 318767168;
-pub const ERRCODE_WARNING_IMPLICIT_ZERO_BIT_PADDING: i32 = 134217792;
-pub const ERRCODE_WARNING_NULL_VALUE_ELIMINATED_IN_SET_FUNCTION: i32 = 50331712;
-pub const ERRCODE_WARNING_PRIVILEGE_NOT_GRANTED: i32 = 117440576;
-pub const ERRCODE_WARNING_PRIVILEGE_NOT_REVOKED: i32 = 100663360;
-pub const ERRCODE_WARNING_STRING_DATA_RIGHT_TRUNCATION: i32 = 67108928;
-pub const ERRCODE_WINDOWING_ERROR: i32 = 655492;
-pub const ERRCODE_WITH_CHECK_OPTION_VIOLATION: i32 = 260;
 pub const ERRCODE_WRONG_OBJECT_TYPE: i32 = 151027844;
-pub const ERRCODE_ZERO_LENGTH_CHARACTER_STRING: i32 = 369098882;
 pub const ERROR: i32 = 21;
 pub const EXEC_FLAG_BACKWARD: i32 = 8;
 pub const EXEC_FLAG_EXPLAIN_GENERIC: i32 = 2;
 pub const EXEC_FLAG_EXPLAIN_ONLY: i32 = 1;
 pub const EXEC_FLAG_MARK: i32 = 16;
 pub const EXEC_FLAG_REWIND: i32 = 4;
-pub const EXEC_FLAG_SKIP_TRIGGERS: i32 = 32;
-pub const EXEC_FLAG_WITH_NO_DATA: i32 = 64;
 pub const ExclusiveLock: i32 = 7;
-pub const FATAL: i32 = 22;
 pub const FLOAT4OID: Oid = 700;
 pub const FLOAT8ARRAYOID: Oid = 1022;
 pub const FLOAT8OID: Oid = 701;
-pub const FLOAT8PASSBYVAL: i32 = 1;
-pub const FRAMEOPTION_DEFAULTS: i32 = 1058;
 pub const FUNC_MAX_ARGS: i32 = 100;
 pub const F_COUNT_: Oid = 2803;
 pub const F_COUNT_ANY: Oid = 2147;
 pub const F_DATE_GT: Oid = 1089;
-pub const F_DATE_IN: Oid = 1084;
 pub const F_DATE_LT: Oid = 1087;
 pub const F_DATE_TRUNC_TEXT_TIMESTAMP: Oid = 2020;
 pub const F_DATE_TRUNC_TEXT_TIMESTAMPTZ: Oid = 1217;
 pub const F_EQSEL: Oid = 101;
-pub const F_FLOAT4GT: Oid = 291;
-pub const F_FLOAT4LT: Oid = 289;
 pub const F_FLOAT8GT: Oid = 297;
 pub const F_FLOAT8LT: Oid = 295;
-pub const F_FLOAT8OUT: Oid = 215;
 pub const F_FLOAT8_FLOAT4: Oid = 311;
 pub const F_INT2GT: Oid = 146;
 pub const F_INT2LT: Oid = 64;
-pub const F_INT2OUT: Oid = 39;
 pub const F_INT4EQ: Oid = 65;
 pub const F_INT4GT: Oid = 147;
 pub const F_INT4LT: Oid = 66;
-pub const F_INT4OUT: Oid = 43;
 pub const F_INT8GT: Oid = 470;
 pub const F_INT8LT: Oid = 469;
-pub const F_INT8OUT: Oid = 461;
-pub const F_ISEMPTY_ANYRANGE: Oid = 3850;
 pub const F_JSONB_ARRAY_LENGTH: Oid = 3207;
 pub const F_JSONB_OBJECT_FIELD_TEXT: Oid = 3214;
-pub const F_JSONB_OUT: Oid = 3804;
 pub const F_JSON_BUILD_OBJECT_ANY: Oid = 3200;
-pub const F_JSON_OUT: Oid = 322;
-pub const F_LOWER_INC_ANYRANGE: Oid = 3851;
-pub const F_LOWER_INF_ANYRANGE: Oid = 3853;
-pub const F_NETWORK_EQ: Oid = 920;
-pub const F_NETWORK_OVERLAP: Oid = 3551;
-pub const F_NETWORK_SUB: Oid = 927;
-pub const F_NETWORK_SUBEQ: Oid = 928;
-pub const F_NETWORK_SUP: Oid = 929;
-pub const F_NETWORK_SUPEQ: Oid = 930;
-pub const F_OIDEQ: Oid = 184;
-pub const F_ORDERED_SET_TRANSITION: Oid = 3970;
-pub const F_PERCENTILE_CONT_FLOAT8_FINAL: Oid = 3975;
 pub const F_PERCENTILE_CONT_FLOAT8_FLOAT8: Oid = 3974;
-pub const F_PERCENTILE_CONT_FLOAT8_MULTI_FINAL: Oid = 3981;
 pub const F_PERCENTILE_DISC_FLOAT8_ANYELEMENT: Oid = 3972;
-pub const F_RANGE_ADJACENT: Oid = 3862;
-pub const F_RANGE_AFTER: Oid = 3864;
-pub const F_RANGE_BEFORE: Oid = 3863;
 pub const F_RANGE_CONTAINED_BY: Oid = 3861;
 pub const F_RANGE_CONTAINS: Oid = 3859;
 pub const F_RANGE_CONTAINS_ELEM: Oid = 3858;
-pub const F_RANGE_EQ: Oid = 3855;
 pub const F_RANGE_OVERLAPS: Oid = 3857;
-pub const F_RANGE_OVERLEFT: Oid = 3865;
-pub const F_RANGE_OVERRIGHT: Oid = 3866;
 pub const F_ROW_NUMBER: Oid = 3100;
-pub const F_STRING_AGG_BYTEA_BYTEA: Oid = 3545;
 pub const F_STRING_AGG_TEXT_TEXT: Oid = 3538;
-pub const F_TEXTOUT: Oid = 47;
-pub const F_TEXT_GT: Oid = 742;
-pub const F_TEXT_LT: Oid = 740;
-pub const F_TIMESTAMP_GT: Oid = 2057;
-pub const F_TIMESTAMP_LT: Oid = 2054;
-pub const F_TIME_GT: Oid = 1104;
-pub const F_TIME_LT: Oid = 1102;
-pub const F_TSVECTOROUT: Oid = 3611;
 pub const F_UNNEST_ANYARRAY: Oid = 2331;
-pub const F_UPPER_INC_ANYRANGE: Oid = 3852;
-pub const F_UPPER_INF_ANYRANGE: Oid = 3854;
-pub const F_VARCHAROUT: Oid = 1047;
-pub const FirstCommandId: u32 = 0;
-pub const FirstGenbkiObjectId: i32 = 10000;
-pub const FirstLowInvalidHeapAttributeNumber: i32 = -7;
 pub const FirstNormalObjectId: Oid = 16384;
 pub const FirstNormalTransactionId: u32 = 3;
 pub const FirstOffsetNumber: u16 = 1;
-pub const Float8LessOperator: Oid = 672;
 pub const FrozenTransactionId: u32 = 2;
 pub const GENERIC_XLOG_FULL_IMAGE: i32 = 1;
-pub const GUC_CUSTOM_PLACEHOLDER: i32 = 512;
 pub const GUC_NOT_IN_SAMPLE: i32 = 128;
 pub const GUC_NO_SHOW_ALL: i32 = 4;
-pub const GUC_SUPERUSER_ONLY: i32 = 1024;
 pub const GUC_UNIT_KB: i32 = 16777216;
 pub const GUC_UNIT_MB: i32 = 67108864;
-pub const HASH_BLOBS: i32 = 32;
-pub const HASH_COMPARE: i32 = 128;
-pub const HASH_CONTEXT: i32 = 1024;
-pub const HASH_ELEM: i32 = 8;
-pub const HASH_FUNCTION: i32 = 64;
-pub const HEAPTUPLESIZE: u64 = 24;
-pub const HEAP_COMBOCID: i32 = 32;
-pub const HEAP_DEFAULT_FILLFACTOR: i32 = 100;
-pub const HEAP_FREEZE_CHECK_XMAX_ABORTED: i32 = 2;
-pub const HEAP_FREEZE_CHECK_XMIN_COMMITTED: i32 = 1;
-pub const HEAP_HASEXTERNAL: i32 = 4;
 pub const HEAP_HASNULL: i32 = 1;
-pub const HEAP_HASOID_OLD: i32 = 8;
-pub const HEAP_HASVARWIDTH: i32 = 2;
-pub const HEAP_HOT_UPDATED: i32 = 16384;
-pub const HEAP_INSERT_FROZEN: i32 = 4;
-pub const HEAP_INSERT_NO_LOGICAL: i32 = 8;
-pub const HEAP_INSERT_SKIP_FSM: i32 = 2;
-pub const HEAP_INSERT_SPECULATIVE: i32 = 16;
-pub const HEAP_IS_DATUM: i32 = 3072;
-pub const HEAP_KEYS_UPDATED: i32 = 8192;
-pub const HEAP_LOCK_MASK: i32 = 80;
-pub const HEAP_MIN_FILLFACTOR: i32 = 10;
-pub const HEAP_MOVED: i32 = 49152;
-pub const HEAP_MOVED_IN: i32 = 32768;
-pub const HEAP_MOVED_OFF: i32 = 16384;
 pub const HEAP_NATTS_MASK: i32 = 2047;
-pub const HEAP_ONLY_TUPLE: i32 = 32768;
-pub const HEAP_PAGE_PRUNE_FREEZE: i32 = 2;
-pub const HEAP_PAGE_PRUNE_MARK_UNUSED_NOW: i32 = 1;
 pub const HEAP_TABLE_AM_OID: Oid = 2;
-pub const HEAP_TUPLE_HAS_MATCH: i32 = 32768;
-pub const HEAP_UPDATED: i32 = 8192;
-pub const HEAP_XACT_MASK: i32 = 65520;
-pub const HEAP_XMAX_BITS: i32 = 7376;
-pub const HEAP_XMAX_COMMITTED: i32 = 1024;
-pub const HEAP_XMAX_EXCL_LOCK: i32 = 64;
-pub const HEAP_XMAX_INVALID: i32 = 2048;
-pub const HEAP_XMAX_IS_MULTI: i32 = 4096;
-pub const HEAP_XMAX_KEYSHR_LOCK: i32 = 16;
-pub const HEAP_XMAX_LOCK_ONLY: i32 = 128;
-pub const HEAP_XMAX_SHR_LOCK: i32 = 80;
-pub const HEAP_XMIN_COMMITTED: i32 = 256;
-pub const HEAP_XMIN_FROZEN: i32 = 768;
-pub const HEAP_XMIN_INVALID: i32 = 512;
-pub const HTEqualStrategyNumber: i32 = 1;
-pub const INDEX_ALT_TID_MASK: i32 = 8192;
 pub const INDEX_MAX_KEYS: i32 = 32;
-pub const INDEX_NULL_MASK: i32 = 32768;
-pub const INDEX_SIZE_MASK: i32 = 8191;
 pub const INDEX_VAR: i32 = -3;
 pub const INETOID: Oid = 869;
-pub const INFO: i32 = 17;
 pub const INNER_VAR: i32 = -1;
 pub const INT2OID: Oid = 21;
 pub const INT4OID: Oid = 23;
-pub const INT4RANGEOID: Oid = 3904;
 pub const INT8OID: Oid = 20;
 pub const INTERNALOID: Oid = 2281;
-pub const INTERNALlanguageId: i32 = 12;
 pub const INTERVALOID: Oid = 1186;
-pub const INVALID_PROC_NUMBER: i32 = -1;
-pub const IndexIndrelidIndexId: Oid = 2678;
-pub const InheritsRelationId: Oid = 2611;
-pub const InheritsRelidSeqnoIndexId: Oid = 2680;
-pub const InplaceUpdateTupleLock: i32 = 7;
-pub const Int4LessOperator: Oid = 97;
-pub const Int8LessOperator: Oid = 412;
 pub const InvalidAttrNumber: i32 = 0;
 pub const InvalidBlockNumber: u32 = 4294967295;
-pub const InvalidCommandId: u32 = 4294967295;
-pub const InvalidDsaPointer: u64 = 0;
-pub const InvalidMultiXactId: u32 = 0;
-pub const InvalidOffsetNumber: u16 = 0;
 pub const InvalidOid: Oid = 0;
 pub const InvalidStrategy: u16 = 0;
-pub const InvalidSubTransactionId: u32 = 0;
-pub const InvalidTransactionId: u32 = 0;
 pub const InvalidXLogRecPtr: i32 = 0;
+pub const JBI_ARRAY_ELEM: i32 = 1;
+pub const JBI_ARRAY_START: i32 = 0;
+pub const JBI_OBJECT_KEY: i32 = 3;
+pub const JBI_OBJECT_START: i32 = 2;
+pub const JBI_OBJECT_VALUE: i32 = 4;
 pub const JB_CMASK: i32 = 268435455;
 pub const JB_FARRAY: i32 = 1073741824;
 pub const JB_FOBJECT: i32 = 536870912;
 pub const JB_FSCALAR: i32 = 268435456;
 pub const JSONBOID: Oid = 3802;
 pub const JSONPATH_LAX: u32 = 2147483648;
-pub const LOCKTAG_LAST_TYPE: i32 = 11;
+pub const LOCKTAG_ADVISORY: i32 = 10;
+pub const LOCKTAG_PAGE: i32 = 3;
+pub const LOCKTAG_RELATION_EXTEND: i32 = 1;
 pub const LOG: i32 = 15;
-pub const LOG_SERVER_ONLY: i32 = 16;
-pub const LP_DEAD: i32 = 3;
 pub const LP_NORMAL: i32 = 1;
-pub const LP_REDIRECT: i32 = 2;
-pub const LP_UNUSED: i32 = 0;
 pub const MACADDR8OID: Oid = 774;
 pub const MACADDROID: Oid = 829;
 pub const MAXIMUM_ALIGNOF: i32 = 8;
-pub const MAXPGPATH: i32 = 1024;
-pub const MAX_FORKNUM: i32 = 3;
 pub const MAX_GENERIC_XLOG_PAGES: i32 = 4;
 pub const MCXT_ALLOC_HUGE: i32 = 1;
 pub const MCXT_ALLOC_NO_OOM: i32 = 2;
 pub const MCXT_ALLOC_ZERO: i32 = 4;
-pub const MINIMAL_TUPLE_OFFSET: u64 = 8;
 pub const MaxAllocSize: u64 = 1073741823;
-pub const MaxBlockNumber: u32 = 4294967294;
-pub const MaxCommandIdAttributeNumber: i32 = -5;
 pub const MaxHeapTuplesPerPage: i32 = 291;
-pub const MaxOffsetNumber: u16 = 2048;
-pub const MaxSizeOfXLogRecordBlockHeader: u64 = 27;
-pub const MaxTransactionIdAttributeNumber: i32 = -4;
-pub const MinCommandIdAttributeNumber: i32 = -3;
-pub const MinTransactionIdAttributeNumber: i32 = -2;
 pub const NAMEDATALEN: i32 = 64;
 pub const NAMEOID: Oid = 19;
 pub const NOTICE: i32 = 18;
 pub const NUMERICOID: Oid = 1700;
-pub const NUM_AUXILIARY_PROCS: i32 = 6;
-pub const NUM_LOCK_PARTITIONS: i32 = 16;
-pub const NamespaceRelationId: Oid = 2615;
-pub const Natts_pg_class: i32 = 33;
 pub const NoLock: i32 = 0;
 pub const OIDOID: Oid = 26;
 pub const OUTER_VAR: i32 = -2;
-pub const PANIC: i32 = 23;
-pub const PARAM_FLAG_CONST: i32 = 1;
-pub const PD_ALL_VISIBLE: i32 = 4;
-pub const PD_HAS_FREE_LINES: i32 = 1;
-pub const PD_PAGE_FULL: i32 = 2;
-pub const PD_VALID_FLAG_BITS: i32 = 7;
-pub const PERFORM_DELETION_INTERNAL: i32 = 1;
-pub const PGSQL_AF_INET: i32 = 2;
-pub const PGSTAT_NUM_PROGRESS_PARAM: i32 = 20;
 pub const PG_CACHE_LINE_SIZE: i32 = 128;
 pub const PG_CATALOG_NAMESPACE: i32 = 11;
-pub const PG_INT32_MAX: i32 = 2147483647;
-pub const PG_INT32_MIN: i32 = -2147483648;
-pub const PG_INT64_MAX: i64 = 9223372036854775807;
 pub const PG_INT64_MIN: i64 = -9223372036854775808;
-pub const PG_IO_ALIGN_SIZE: i32 = 4096;
-pub const PG_SQL_ASCII: i32 = 0;
-pub const PG_UINT16_MAX: i32 = 65535;
 pub const PG_UINT32_MAX: u32 = 4294967295;
-pub const PG_UINT64_MAX: u64 = 18446744073709551615;
-pub const PG_UTF8: i32 = 6;
-pub const PG_VERSION_NUM: i32 = 170012;
-pub const PG_WAIT_EXTENSION: u32 = 117440512;
 pub const POSTGRES_EPOCH_JDATE: i32 = 2451545;
-pub const PROC_IN_SAFE_IC: i32 = 4;
-pub const PROC_IN_VACUUM: i32 = 2;
-pub const PROC_IS_AUTOVACUUM: i32 = 1;
-pub const PROC_XMIN_FLAGS: i32 = 6;
-pub const PROGRESS_CREATEIDX_COMMAND: i32 = 0;
-pub const PROGRESS_CREATEIDX_INDEX_OID: Oid = 6;
 pub const PROGRESS_CREATEIDX_PARTITIONS_DONE: i32 = 14;
 pub const PROGRESS_CREATEIDX_PARTITIONS_TOTAL: i32 = 13;
-pub const PROGRESS_CREATEIDX_PHASE: i32 = 9;
-pub const PROGRESS_CREATEIDX_PHASE_BUILD: i32 = 2;
-pub const PROGRESS_CREATEIDX_PHASE_VALIDATE_IDXSCAN: i32 = 4;
-pub const PROGRESS_CREATEIDX_PHASE_VALIDATE_TABLESCAN: i32 = 6;
 pub const PROGRESS_CREATEIDX_TUPLES_DONE: i32 = 12;
 pub const PROGRESS_CREATEIDX_TUPLES_TOTAL: i32 = 11;
 pub const PROGRESS_SCAN_BLOCKS_DONE: i32 = 16;
 pub const PROGRESS_SCAN_BLOCKS_TOTAL: i32 = 15;
-pub const PROGRESS_VACUUM_HEAP_BLKS_VACUUMED: i32 = 3;
-pub const PROKIND_FUNCTION: ::core::ffi::c_char = 102;
 pub const PROPARALLEL_SAFE: ::core::ffi::c_char = 115;
-pub const PROPARALLEL_UNSAFE: ::core::ffi::c_char = 117;
 pub const PROVOLATILE_IMMUTABLE: ::core::ffi::c_char = 105;
-pub const PROVOLATILE_STABLE: ::core::ffi::c_char = 115;
 pub const PROVOLATILE_VOLATILE: ::core::ffi::c_char = 118;
 pub const PVC_INCLUDE_AGGREGATES: i32 = 1;
 pub const PVC_INCLUDE_PLACEHOLDERS: i32 = 16;
@@ -16341,10 +7223,6 @@ pub const PVC_INCLUDE_WINDOWFUNCS: i32 = 4;
 pub const PVC_RECURSE_AGGREGATES: i32 = 2;
 pub const PVC_RECURSE_PLACEHOLDERS: i32 = 32;
 pub const PVC_RECURSE_WINDOWFUNCS: i32 = 8;
-pub const P_FIRSTKEY: u16 = 2;
-pub const P_HIKEY: u16 = 1;
-pub const P_NONE: i32 = 0;
-pub const ProcedureRelationId: Oid = 1255;
 pub const QTW_DONT_COPY_QUERY: i32 = 64;
 pub const QTW_EXAMINE_RTES_AFTER: i32 = 32;
 pub const QTW_EXAMINE_RTES_BEFORE: i32 = 16;
@@ -16354,86 +7232,38 @@ pub const QTW_IGNORE_JOINALIASES: i32 = 4;
 pub const QTW_IGNORE_RANGE_TABLE: i32 = 8;
 pub const QTW_IGNORE_RT_SUBQUERIES: i32 = 1;
 pub const RANGE_EMPTY: i32 = 1;
-pub const READ_STREAM_DEFAULT: i32 = 0;
 pub const READ_STREAM_FULL: i32 = 4;
-pub const READ_STREAM_MAINTENANCE: i32 = 1;
-pub const READ_STREAM_SEQUENTIAL: i32 = 2;
 pub const RECORDOID: Oid = 2249;
-pub const REGBUF_FORCE_IMAGE: i32 = 1;
-pub const REGBUF_KEEP_DATA: i32 = 16;
-pub const REGBUF_NO_CHANGE: i32 = 32;
-pub const REGBUF_NO_IMAGE: i32 = 2;
-pub const REGBUF_STANDARD: i32 = 8;
-pub const REGBUF_WILL_INIT: i32 = 6;
 pub const REG_ADVANCED: i32 = 3;
 pub const REG_EXACT: i32 = -2;
-pub const REG_ICASE: i32 = 8;
 pub const REG_NOMATCH: i32 = 1;
 pub const REG_NOSUB: i32 = 16;
 pub const REG_OKAY: i32 = 0;
 pub const REG_PREFIX: i32 = -1;
 pub const REG_UBACKREF: i32 = 1;
-pub const REG_UBOUNDS: i32 = 4;
-pub const REG_ULOOKAROUND: i32 = 2;
-pub const RELEASE_PRIO_FIRST: i32 = 1;
-pub const RELEASE_PRIO_RELCACHE_REFS: i32 = 300;
-pub const RELKIND_COMPOSITE_TYPE: ::core::ffi::c_char = 99;
 pub const RELKIND_FOREIGN_TABLE: ::core::ffi::c_char = 102;
 pub const RELKIND_INDEX: ::core::ffi::c_char = 105;
 pub const RELKIND_MATVIEW: ::core::ffi::c_char = 109;
 pub const RELKIND_PARTITIONED_INDEX: ::core::ffi::c_char = 73;
 pub const RELKIND_PARTITIONED_TABLE: ::core::ffi::c_char = 112;
 pub const RELKIND_RELATION: ::core::ffi::c_char = 114;
-pub const RELKIND_SEQUENCE: ::core::ffi::c_char = 83;
-pub const RELKIND_TOASTVALUE: ::core::ffi::c_char = 116;
 pub const RELKIND_VIEW: ::core::ffi::c_char = 118;
-pub const RELPERSISTENCE_PERMANENT: ::core::ffi::c_char = 112;
 pub const RELPERSISTENCE_TEMP: ::core::ffi::c_char = 116;
-pub const RELPERSISTENCE_UNLOGGED: ::core::ffi::c_char = 117;
-pub const REORDER_BUFFER_CHANGE_DELETE: i32 = 2;
-pub const REORDER_BUFFER_CHANGE_INSERT: i32 = 0;
-pub const REORDER_BUFFER_CHANGE_UPDATE: i32 = 1;
 pub const RLS_ENABLED: i32 = 2;
-pub const RM_BTREE_ID: i32 = 11;
 pub const RM_EXPERIMENTAL_ID: i32 = 128;
-pub const RM_GENERIC_ID: i32 = 20;
-pub const RM_SMGR_ID: i32 = 2;
-pub const RM_XLOG_ID: i32 = 0;
-pub const ROLE_PG_MONITOR: i32 = 3373;
 pub const ROLE_PG_READ_ALL_STATS: i32 = 3375;
-pub const RelationRelationId: Oid = 1259;
 pub const RowExclusiveLock: i32 = 3;
-pub const RowShareLock: i32 = 2;
-pub const SECURITY_LOCAL_USERID_CHANGE: i32 = 1;
-pub const SECURITY_RESTRICTED_OPERATION: i32 = 2;
-pub const SHAREDINVALRELCACHE_ID: i32 = -2;
 pub const SK_ISNULL: i32 = 1;
 pub const SK_ROW_HEADER: i32 = 4;
 pub const SK_SEARCHARRAY: i32 = 32;
 pub const SK_SEARCHNOTNULL: i32 = 128;
 pub const SK_SEARCHNULL: i32 = 64;
-pub const SMGR_TRUNCATE_HEAP: i32 = 1;
 pub const SPI_OK_CONNECT: i32 = 1;
-pub const SPI_OK_DELETE: i32 = 8;
-pub const SPI_OK_FINISH: i32 = 2;
-pub const SPI_OK_INSERT: i32 = 7;
 pub const SPI_OK_SELECT: i32 = 5;
-pub const SPI_OK_UPDATE: i32 = 9;
-pub const SPI_OK_UTILITY: i32 = 4;
-pub const SQLlanguageId: i32 = 14;
-pub const STATISTIC_KIND_CORRELATION: i32 = 3;
-pub const STATISTIC_KIND_DECHIST: i32 = 5;
-pub const STATISTIC_KIND_HISTOGRAM: i32 = 2;
-pub const STATISTIC_KIND_MCV: i32 = 1;
-pub const SelfItemPointerAttributeNumber: i32 = -1;
 pub const ShareLock: i32 = 5;
 pub const ShareRowExclusiveLock: i32 = 6;
 pub const ShareUpdateExclusiveLock: i32 = 4;
-pub const SizeOfBtreeReusePage: u64 = 25;
-pub const SizeOfXLogRecord: u64 = 24;
-pub const SizeofHeapTupleHeader: u64 = 23;
 pub const SpecTokenOffsetNumber: i32 = 65534;
-pub const SubscriptionRelRelationId: Oid = 6102;
 pub const TEXTARRAYOID: Oid = 1009;
 pub const TEXTOID: Oid = 25;
 pub const TIDOID: Oid = 27;
@@ -16442,133 +7272,47 @@ pub const TIMESTAMPOID: Oid = 1114;
 pub const TIMESTAMPTZOID: Oid = 1184;
 pub const TIMESTAMP_END_JULIAN: i32 = 109203528;
 pub const TIMETZOID: Oid = 1266;
-pub const TRIGGER_EVENT_AFTER: i32 = 0;
-pub const TRIGGER_EVENT_BEFORE: i32 = 8;
-pub const TRIGGER_EVENT_DELETE: i32 = 1;
-pub const TRIGGER_EVENT_INSERT: i32 = 0;
-pub const TRIGGER_EVENT_INSTEAD: i32 = 16;
-pub const TRIGGER_EVENT_OPMASK: i32 = 3;
-pub const TRIGGER_EVENT_ROW: i32 = 4;
-pub const TRIGGER_EVENT_TIMINGMASK: i32 = 24;
-pub const TRIGGER_EVENT_TRUNCATE: i32 = 3;
-pub const TRIGGER_EVENT_UPDATE: i32 = 2;
-pub const TRIGGER_FIRES_ALWAYS: ::core::ffi::c_char = 65;
-pub const TRIGGER_FIRES_ON_ORIGIN: ::core::ffi::c_char = 79;
-pub const TRIGGER_TYPE_AFTER: i32 = 0;
-pub const TRIGGER_TYPE_BEFORE: i32 = 2;
-pub const TRIGGER_TYPE_DELETE: i32 = 8;
-pub const TRIGGER_TYPE_EVENT_MASK: i32 = 60;
-pub const TRIGGER_TYPE_INSERT: i32 = 4;
-pub const TRIGGER_TYPE_INSTEAD: i32 = 64;
-pub const TRIGGER_TYPE_LEVEL_MASK: i32 = 1;
-pub const TRIGGER_TYPE_ROW: i32 = 1;
-pub const TRIGGER_TYPE_STATEMENT: i32 = 0;
-pub const TRIGGER_TYPE_TIMING_MASK: i32 = 66;
-pub const TRIGGER_TYPE_TRUNCATE: i32 = 32;
-pub const TRIGGER_TYPE_UPDATE: i32 = 16;
-pub const TSL_FILTER: i32 = 4;
+pub const TOAST_PGLZ_COMPRESSION_ID: i32 = 0;
 pub const TTS_FLAG_EMPTY: i32 = 2;
-pub const TTS_FLAG_FIXED: i32 = 16;
-pub const TTS_FLAG_SHOULDFREE: i32 = 4;
-pub const TTS_FLAG_SLOW: i32 = 8;
-pub const TUPLESORT_ALLOWBOUNDED: i32 = 2;
-pub const TUPLESORT_NONE: i32 = 0;
 pub const TUPLESORT_RANDOMACCESS: i32 = 1;
-pub const TYPALIGN_CHAR: ::core::ffi::c_char = 99;
 pub const TYPALIGN_DOUBLE: ::core::ffi::c_char = 100;
 pub const TYPALIGN_INT: ::core::ffi::c_char = 105;
 pub const TYPALIGN_SHORT: ::core::ffi::c_char = 115;
-pub const TYPCATEGORY_STRING: ::core::ffi::c_char = 83;
 pub const TYPECACHE_BTREE_OPFAMILY: i32 = 512;
-pub const TYPECACHE_CMP_PROC: i32 = 8;
-pub const TYPECACHE_CMP_PROC_FINFO: i32 = 64;
-pub const TYPECACHE_DOMAIN_BASE_INFO: i32 = 4096;
 pub const TYPECACHE_EQ_OPR: i32 = 1;
-pub const TYPECACHE_EQ_OPR_FINFO: i32 = 32;
 pub const TYPECACHE_GT_OPR: i32 = 4;
-pub const TYPECACHE_HASH_EXTENDED_PROC: i32 = 16384;
-pub const TYPECACHE_HASH_EXTENDED_PROC_FINFO: i32 = 32768;
 pub const TYPECACHE_HASH_PROC: i32 = 16;
-pub const TYPECACHE_HASH_PROC_FINFO: i32 = 128;
 pub const TYPECACHE_LT_OPR: i32 = 2;
 pub const TYPECACHE_RANGE_INFO: i32 = 2048;
 pub const TYPTYPE_RANGE: ::core::ffi::c_char = 114;
-pub const TZ: i32 = 5;
-pub const TableOidAttributeNumber: i32 = -6;
-pub const TextLessOperator: Oid = 664;
-pub const TriggerOidIndexId: Oid = 2702;
-pub const TriggerRelationId: Oid = 2620;
-pub const TriggerRelidNameIndexId: Oid = 2701;
+pub const UNGROUPED: i32 = 0;
 pub const UNITS: i32 = 17;
 pub const UNKNOWNOID: Oid = 705;
 pub const USECS_PER_DAY: i64 = 86400000000;
 pub const USECS_PER_HOUR: i64 = 3600000000;
 pub const USECS_PER_MINUTE: i64 = 60000000;
 pub const USECS_PER_SEC: i64 = 1000000;
-pub const USER_LOCKMETHOD: i32 = 2;
 pub const UUIDOID: Oid = 2950;
 pub const UUID_LEN: i32 = 16;
-pub const VACOPT_DISABLE_PAGE_SKIPPING: i32 = 256;
-pub const VACOPT_FREEZE: i32 = 8;
-pub const VACOPT_VACUUM: i32 = 1;
-pub const VACOPT_VERBOSE: i32 = 4;
-pub const VACUUM_OPTION_PARALLEL_BULKDEL: i32 = 1;
-pub const VARATT_SHORT_MAX: i32 = 127;
 pub const VARBITOID: Oid = 1562;
 pub const VARCHAROID: Oid = 1043;
 pub const VARHDRSZ: i32 = 4;
-pub const VARHDRSZ_SHORT: u64 = 1;
 pub const VISIBILITYMAP_ALL_FROZEN: i32 = 2;
 pub const VISIBILITYMAP_ALL_VISIBLE: i32 = 1;
 pub const VISIBILITYMAP_VALID_BITS: i32 = 3;
-pub const VISIBILITYMAP_XLOG_CATALOG_REL: i32 = 4;
-pub const VISIBILITYMAP_XLOG_VALID_BITS: i32 = 7;
-pub const VersionedDatumOffsetNumber: i32 = 65532;
-pub const WAIT_EVENT_BUFFILE_READ: i32 = 167772163;
-pub const WAIT_EVENT_BUFFILE_WRITE: i32 = 167772165;
-pub const WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN: i32 = 134217767;
-pub const WAIT_EVENT_PARALLEL_FINISH: i32 = 134217768;
-pub const WAIT_EVENT_VACUUM_TRUNCATE: i32 = 150994952;
 pub const WARNING: i32 = 19;
-pub const WL_EXIT_ON_PM_DEATH: i32 = 32;
-pub const WL_LATCH_SET: i32 = 1;
-pub const WL_TIMEOUT: i32 = 8;
-pub const XACT_COMPLETION_APPLY_FEEDBACK: u32 = 536870912;
-pub const XACT_COMPLETION_FORCE_SYNC_COMMIT: u32 = 2147483648;
-pub const XACT_COMPLETION_UPDATE_RELCACHE_FILE: u32 = 1073741824;
-pub const XACT_FLAGS_ACCESSEDTEMPNAMESPACE: u32 = 1;
-pub const XACT_FLAGS_ACQUIREDACCESSEXCLUSIVELOCK: u32 = 2;
-pub const XACT_FLAGS_NEEDIMMEDIATECOMMIT: u32 = 4;
-pub const XACT_FLAGS_PIPELINING: u32 = 8;
-pub const XACT_READ_COMMITTED: i32 = 1;
-pub const XACT_READ_UNCOMMITTED: i32 = 0;
-pub const XACT_REPEATABLE_READ: i32 = 2;
-pub const XACT_SERIALIZABLE: i32 = 3;
-pub const XACT_XINFO_HAS_AE_LOCKS: u32 = 64;
-pub const XACT_XINFO_HAS_DBINFO: u32 = 1;
-pub const XACT_XINFO_HAS_DROPPED_STATS: u32 = 256;
-pub const XACT_XINFO_HAS_GID: u32 = 128;
-pub const XACT_XINFO_HAS_INVALS: u32 = 8;
-pub const XACT_XINFO_HAS_ORIGIN: u32 = 32;
-pub const XACT_XINFO_HAS_RELFILELOCATORS: u32 = 4;
-pub const XACT_XINFO_HAS_SUBXACTS: u32 = 2;
-pub const XACT_XINFO_HAS_TWOPHASE: u32 = 16;
-pub const XID8OID: Oid = 5069;
+pub const WJB_BEGIN_ARRAY: i32 = 4;
+pub const WJB_BEGIN_OBJECT: i32 = 6;
+pub const WJB_DONE: i32 = 0;
+pub const WJB_ELEM: i32 = 3;
+pub const WJB_END_ARRAY: i32 = 5;
+pub const WJB_END_OBJECT: i32 = 7;
+pub const WJB_KEY: i32 = 1;
+pub const WJB_VALUE: i32 = 2;
 pub const XIDOID: Oid = 28;
-pub const XLOG_BTREE_REUSE_PAGE: i32 = 208;
-pub const XLOG_FPI: i32 = 176;
-pub const XLOG_INCLUDE_ORIGIN: i32 = 1;
-pub const XLOG_SMGR_TRUNCATE: i32 = 32;
 pub const XLR_INFO_MASK: i32 = 15;
-pub const XLR_MAX_BLOCK_ID: i32 = 32;
-pub const XLR_SPECIAL_REL_UPDATE: i32 = 1;
-pub const XLogRecordMaxSize: i32 = 1069547520;
-layout!(__locale_struct, 232, 8, []);
 layout!(varlena, 4, 1, [vl_len_ 0, vl_dat 4]);
-layout!(int2vector, 24, 4, [vl_len_ 0, ndim 4, dataoffset 8, elemtype 12, dim1 16, lbound1 20, values 24]);
-layout!(oidvector, 24, 4, [vl_len_ 0, ndim 4, dataoffset 8, elemtype 12, dim1 16, lbound1 20, values 24]);
 layout!(nameData, 64, 1, [data 0]);
-layout!(PGAlignedBlock, 8192, 8, [data 0, force_align_d 0, force_align_i64 0]);
 layout!(PGIOAlignedBlock, 8192, 4096, [data 0, force_align_d 0, force_align_i64 0]);
 layout!(StringInfoData, 24, 8, [data 0, len 8, maxlen 12, cursor 16]);
 layout!(ErrorContextCallback, 24, 8, [previous 0, callback 8, arg 16]);
@@ -16577,63 +7321,41 @@ layout!(MemoryContextCallback, 24, 8, [func 0, arg 8, next 16]);
 layout!(NullableDatum, 16, 8, [value 0, isnull 8]);
 layout!(FmgrInfo, 48, 8, [fn_addr 0, fn_oid 8, fn_nargs 12, fn_strict 14, fn_retset 15, fn_stats 16, fn_extra 24, fn_mcxt 32, fn_expr 40]);
 layout!(FunctionCallInfoBaseData, 32, 8, [flinfo 0, context 8, resultinfo 16, fncollation 24, isnull 28, nargs 30, args 32]);
-layout!(Pg_finfo_record, 4, 4, [api_version 0]);
 layout!(ScanKeyData, 72, 8, [sk_flags 0, sk_attno 4, sk_strategy 6, sk_subtype 8, sk_collation 12, sk_func 16, sk_argument 64]);
 layout!(BlockIdData, 4, 2, [bi_hi 0, bi_lo 2]);
 layout!(ItemIdData, 4, 4, []);
 layout!(ItemPointerData, 6, 2, [ip_blkid 0, ip_posid 4]);
 layout!(pg_atomic_uint32, 4, 4, [value 0]);
 layout!(pg_atomic_uint64, 8, 8, [value 0]);
-layout!(TBMIterateResult, 12, 4, [blockno 0, ntuples 4, recheck 8, offsets 10]);
-layout!(iovec, 16, 8, [iov_base 0, iov_len 8]);
 layout!(FormData_pg_attribute, 104, 4, [attrelid 0, attname 4, atttypid 68, attlen 72, attnum 74, attcacheoff 76, atttypmod 80, attndims 84, attbyval 86, attalign 87, attstorage 88, attcompression 89, attnotnull 90, atthasdef 91, atthasmissing 92, attidentity 93, attgenerated 94, attisdropped 95, attislocal 96, attinhcount 98, attcollation 100]);
 layout!(Node, 4, 4, [type_ 0]);
 layout!(ListCell, 8, 8, [ptr_value 0, int_value 0, oid_value 0, xid_value 0]);
 layout!(List, 24, 8, [type_ 0, length 4, max_length 8, elements 16, initial_elements 24]);
-layout!(AttrDefault, 16, 8, [adnum 0, adbin 8]);
-layout!(ConstrCheck, 24, 8, [ccname 0, ccbin 8, ccvalid 16, ccnoinherit 17]);
-layout!(TupleConstr, 32, 8, [defval 0, check 8, missing 16, num_defval 24, num_check 26, has_not_null 28, has_generated_stored 29]);
 layout!(TupleDescData, 24, 8, [natts 0, tdtypeid 4, tdtypmod 8, tdrefcount 12, constr 16, attrs 24]);
 layout!(Bitmapset, 8, 8, [type_ 0, nwords 4, words 8]);
 layout!(HeapTupleData, 24, 8, [t_len 0, t_self 4, t_tableOid 12, t_data 16]);
 layout!(Interval, 16, 8, [time 0, day 8, month 12]);
 layout!(pairingheap_node, 24, 8, [first_child 0, next_sibling 8, prev_or_parent 16]);
-layout!(pairingheap, 24, 8, [ph_compare 0, ph_arg 8, ph_root 16]);
 layout!(SnapshotData, 120, 8, [snapshot_type 0, xmin 4, xmax 8, xip 16, xcnt 24, subxip 32, subxcnt 40, suboverflowed 44, takenDuringRecovery 45, copied 46, curcid 48, speculativeToken 52, vistest 56, active_count 64, regd_count 68, ph_node 72, whenTaken 96, lsn 104, snapXactCompletionCount 112]);
 layout!(IndexBuildResult, 16, 8, [heap_tuples 0, index_tuples 8]);
 layout!(IndexVacuumInfo, 40, 8, [index 0, heaprel 8, analyze_only 16, report_progress 17, estimated_count 18, message_level 20, num_heap_tuples 24, strategy 32]);
 layout!(IndexBulkDeleteResult, 40, 8, [num_pages 0, estimated_count 4, num_index_tuples 8, tuples_removed 16, pages_newly_deleted 24, pages_deleted 28, pages_free 32]);
 layout!(IndexAmRoutine, 216, 8, [type_ 0, amstrategies 4, amsupport 6, amoptsprocnum 8, amcanorder 10, amcanorderbyop 11, amcanbackward 12, amcanunique 13, amcanmulticol 14, amoptionalkey 15, amsearcharray 16, amsearchnulls 17, amstorage 18, amclusterable 19, ampredlocks 20, amcanparallel 21, amcanbuildparallel 22, amcaninclude 23, amusemaintenanceworkmem 24, amsummarizing 25, amparallelvacuumoptions 26, amkeytype 28, ambuild 32, ambuildempty 40, aminsert 48, aminsertcleanup 56, ambulkdelete 64, amvacuumcleanup 72, amcanreturn 80, amcostestimate 88, amoptions 96, amproperty 104, ambuildphasename 112, amvalidate 120, amadjustmembers 128, ambeginscan 136, amrescan 144, amgettuple 152, amgetbitmap 160, amendscan 168, ammarkpos 176, amrestrpos 184, amestimateparallelscan 192, aminitparallelscan 200, amparallelrescan 208]);
-layout!(AttrMap, 16, 8, [attnums 0, maplen 8]);
 layout!(PageXLogRecPtr, 8, 4, [xlogid 0, xrecoff 4]);
 layout!(PageHeaderData, 24, 4, [pd_lsn 0, pd_checksum 8, pd_flags 10, pd_lower 12, pd_upper 14, pd_special 16, pd_pagesize_version 18, pd_prune_xid 20, pd_linp 24]);
 layout!(RelFileLocator, 12, 4, [spcOid 0, dbOid 4, relNumber 8]);
 layout!(RelFileLocatorBackend, 16, 4, [locator 0, backend 12]);
 layout!(FullTransactionId, 8, 8, [value 0]);
-layout!(TransamVariablesData, 72, 8, [nextOid 0, oidCount 4, nextXid 8, oldestXid 16, xidVacLimit 20, xidWarnLimit 24, xidStopLimit 28, xidWrapLimit 32, oldestXidDB 36, oldestCommitTsXid 40, newestCommitTsXid 44, latestCompletedXid 48, xactCompletionCount 56, oldestClogXid 64]);
-layout!(ResourceOwnerDesc, 32, 8, [name 0, release_phase 8, release_priority 12, ReleaseResource 16, DebugPrint 24]);
 layout!(PrefetchBufferResult, 8, 4, [recent_buffer 0, initiated_io 4]);
-layout!(BufferManagerRelation, 24, 8, [rel 0, smgr 8, relpersistence 16]);
-layout!(ReadBuffersOperation, 56, 8, [rel 0, smgr 8, smgr_persistence 16, forknum 20, strategy 24, buffers 32, blocknum 40, flags 44, nblocks 48, io_buffers_len 50]);
 layout!(pg_tm, 56, 8, [tm_sec 0, tm_min 4, tm_hour 8, tm_mday 12, tm_mon 16, tm_year 20, tm_wday 24, tm_yday 28, tm_isdst 32, tm_gmtoff 40, tm_zone 48]);
-layout!(XLogRecord, 24, 8, [xl_tot_len 0, xl_xid 4, xl_prev 8, xl_info 16, xl_rmid 17, xl_crc 20]);
-layout!(XLogRecordBlockHeader, 4, 2, [id 0, fork_flags 1, data_length 2]);
-layout!(XLogRecordBlockImageHeader, 6, 2, [length 0, hole_offset 2, bimg_info 4]);
-layout!(XLogRecordBlockCompressHeader, 2, 2, [hole_length 0]);
-layout!(XLogRecordDataHeaderShort, 2, 1, [id 0, data_length 1]);
-layout!(XLogRecordDataHeaderLong, 1, 1, [id 0]);
 layout!(WALOpenSegment, 24, 8, [ws_file 0, ws_segno 8, ws_tli 16]);
 layout!(WALSegmentContext, 1028, 4, [ws_dir 0, ws_segsize 1024]);
 layout!(XLogReaderRoutine, 24, 8, [page_read 0, segment_open 8, segment_close 16]);
-layout!(DecodedBkpBlock, 64, 8, [in_use 0, rlocator 4, forknum 16, blkno 20, prefetch_buffer 24, flags 28, has_image 29, apply_image 30, bkp_image 32, hole_offset 40, hole_length 42, bimg_len 44, bimg_info 46, has_data 47, data 48, data_len 56, data_bufsz 58]);
-layout!(DecodedXLogRecord, 88, 8, [size 0, oversized 8, next 16, lsn 24, next_lsn 32, header 40, record_origin 64, toplevel_xid 68, main_data 72, main_data_len 80, max_block_id 84, blocks 88]);
 layout!(XLogReaderState, 1320, 8, [routine 0, system_identifier 24, private_data 32, ReadRecPtr 40, EndRecPtr 48, abortedRecPtr 56, missingContrecPtr 64, overwrittenRecPtr 72, DecodeRecPtr 80, NextRecPtr 88, PrevRecPtr 96, record 104, decode_buffer 112, decode_buffer_size 120, free_decode_buffer 128, decode_buffer_head 136, decode_buffer_tail 144, decode_queue_head 152, decode_queue_tail 160, readBuf 168, readLen 176, segcxt 180, seg 1208, segoff 1232, latestPagePtr 1240, latestPageTLI 1248, currRecPtr 1256, currTLI 1264, currTLIValidUntil 1272, nextTLI 1280, readRecordBuf 1288, readRecordBufSize 1296, errormsg_buf 1304, errormsg_deferred 1312, nonblocking 1313]);
 layout!(FormData_pg_class, 140, 4, [oid 0, relname 4, relnamespace 68, reltype 72, reloftype 76, relowner 80, relam 84, relfilenode 88, reltablespace 92, relpages 96, reltuples 100, relallvisible 104, reltoastrelid 108, relhasindex 112, relisshared 113, relpersistence 114, relkind 115, relnatts 116, relchecks 118, relhasrules 120, relhastriggers 121, relhassubclass 122, relrowsecurity 123, relforcerowsecurity 124, relispopulated 125, relreplident 126, relispartition 127, relrewrite 128, relfrozenxid 132, relminmxid 136]);
-layout!(FormData_pg_index, 48, 4, [indexrelid 0, indrelid 4, indnatts 8, indnkeyatts 10, indisunique 12, indnullsnotdistinct 13, indisprimary 14, indisexclusion 15, indimmediate 16, indisclustered 17, indisvalid 18, indcheckxmin 19, indisready 20, indislive 21, indisreplident 22, indkey 24]);
 layout!(Alias, 24, 8, [type_ 0, aliasname 8, colnames 16]);
 layout!(RangeVar, 56, 8, [type_ 0, catalogname 8, schemaname 16, relname 24, inh 32, relpersistence 33, alias 40, location 48]);
 layout!(TableFunc, 128, 8, [type_ 0, functype 4, ns_uris 8, ns_names 16, docexpr 24, rowexpr 32, colnames 40, coltypes 48, coltypmods 56, colcollations 64, colexprs 72, coldefexprs 80, colvalexprs 88, passingvalexprs 96, notnulls 104, plan 112, ordinalitycol 120, location 124]);
-layout!(IntoClause, 72, 8, [type_ 0, rel 8, colNames 16, accessMethod 24, options 32, onCommit 40, tableSpaceName 48, viewQuery 56, skipData 64]);
 layout!(Expr, 4, 4, [type_ 0]);
 layout!(Var, 48, 8, [xpr 0, varno 4, varattno 8, vartype 12, vartypmod 16, varcollid 20, varnullingrels 24, varlevelsup 32, varnosyn 36, varattnosyn 40, location 44]);
 layout!(Const, 40, 8, [xpr 0, consttype 4, consttypmod 8, constcollid 12, constlen 16, constvalue 24, constisnull 32, constbyval 33, location 36]);
@@ -16644,44 +7366,30 @@ layout!(WindowFunc, 64, 8, [xpr 0, winfnoid 4, wintype 8, wincollid 12, inputcol
 layout!(WindowFuncRunCondition, 24, 8, [xpr 0, opno 4, inputcollid 8, wfunc_left 12, arg 16]);
 layout!(SubscriptingRef, 56, 8, [xpr 0, refcontainertype 4, refelemtype 8, refrestype 12, reftypmod 16, refcollid 20, refupperindexpr 24, reflowerindexpr 32, refexpr 40, refassgnexpr 48]);
 layout!(FuncExpr, 48, 8, [xpr 0, funcid 4, funcresulttype 8, funcretset 12, funcvariadic 13, funcformat 16, funccollid 20, inputcollid 24, args 32, location 40]);
-layout!(NamedArgExpr, 32, 8, [xpr 0, arg 8, name 16, argnumber 24, location 28]);
 layout!(OpExpr, 48, 8, [xpr 0, opno 4, opfuncid 8, opresulttype 12, opretset 16, opcollid 20, inputcollid 24, args 32, location 40]);
 layout!(ScalarArrayOpExpr, 48, 8, [xpr 0, opno 4, opfuncid 8, hashfuncid 12, negfuncid 16, useOr 20, inputcollid 24, args 32, location 40]);
 layout!(BoolExpr, 24, 8, [xpr 0, boolop 4, args 8, location 16]);
 layout!(SubLink, 48, 8, [xpr 0, subLinkType 4, subLinkId 8, testexpr 16, operName 24, subselect 32, location 40]);
 layout!(SubPlan, 96, 8, [xpr 0, subLinkType 4, testexpr 8, paramIds 16, plan_id 24, plan_name 32, firstColType 40, firstColTypmod 44, firstColCollation 48, useHashTable 52, unknownEqFalse 53, parallel_safe 54, setParam 56, parParam 64, args 72, startup_cost 80, per_call_cost 88]);
 layout!(AlternativeSubPlan, 16, 8, [xpr 0, subplans 8]);
-layout!(FieldSelect, 32, 8, [xpr 0, arg 8, fieldnum 16, resulttype 20, resulttypmod 24, resultcollid 28]);
 layout!(RelabelType, 40, 8, [xpr 0, arg 8, resulttype 16, resulttypmod 20, resultcollid 24, relabelformat 28, location 32]);
 layout!(CoerceViaIO, 32, 8, [xpr 0, arg 8, resulttype 16, resultcollid 20, coerceformat 24, location 28]);
-layout!(ArrayCoerceExpr, 48, 8, [xpr 0, arg 8, elemexpr 16, resulttype 24, resulttypmod 28, resultcollid 32, coerceformat 36, location 40]);
-layout!(ConvertRowtypeExpr, 32, 8, [xpr 0, arg 8, resulttype 16, convertformat 20, location 24]);
-layout!(CollateExpr, 24, 8, [xpr 0, arg 8, collOid 16, location 20]);
 layout!(CaseExpr, 48, 8, [xpr 0, casetype 4, casecollid 8, arg 16, args 24, defresult 32, location 40]);
 layout!(CaseWhen, 32, 8, [xpr 0, expr 8, result 16, location 24]);
-layout!(CaseTestExpr, 16, 4, [xpr 0, typeId 4, typeMod 8, collation 12]);
 layout!(ArrayExpr, 32, 8, [xpr 0, array_typeid 4, array_collid 8, element_typeid 12, elements 16, multidims 24, location 28]);
 layout!(RowExpr, 40, 8, [xpr 0, args 8, row_typeid 16, row_format 20, colnames 24, location 32]);
 layout!(RowCompareExpr, 48, 8, [xpr 0, rctype 4, opnos 8, opfamilies 16, inputcollids 24, largs 32, rargs 40]);
 layout!(CoalesceExpr, 32, 8, [xpr 0, coalescetype 4, coalescecollid 8, args 16, location 24]);
 layout!(MinMaxExpr, 40, 8, [xpr 0, minmaxtype 4, minmaxcollid 8, inputcollid 12, op 16, args 24, location 32]);
 layout!(SQLValueFunction, 20, 4, [xpr 0, op 4, type_ 8, typmod 12, location 16]);
-layout!(JsonFormat, 16, 4, [type_ 0, format_type 4, encoding 8, location 12]);
-layout!(JsonReturning, 24, 8, [type_ 0, format 8, typid 16, typmod 20]);
-layout!(JsonIsPredicate, 40, 8, [type_ 0, expr 8, format 16, item_type 24, unique_keys 28, location 32]);
-layout!(JsonBehavior, 24, 8, [type_ 0, btype 4, expr 8, coerce 16, location 20]);
 layout!(JsonExpr, 104, 8, [xpr 0, op 4, column_name 8, formatted_expr 16, format 24, path_spec 32, returning 40, passing_names 48, passing_values 56, on_empty 64, on_error 72, use_io_coercion 80, use_json_coercion 81, wrapper 84, omit_quotes 88, collation 92, location 96]);
 layout!(NullTest, 32, 8, [xpr 0, arg 8, nulltesttype 16, argisrow 20, location 24]);
 layout!(BooleanTest, 24, 8, [xpr 0, arg 8, booltesttype 16, location 20]);
-layout!(MergeAction, 40, 8, [type_ 0, matchKind 4, commandType 8, override_ 12, qual 16, targetList 24, updateColnos 32]);
 layout!(CoerceToDomain, 40, 8, [xpr 0, arg 8, resulttype 16, resulttypmod 20, resultcollid 24, coercionformat 28, location 32]);
-layout!(CurrentOfExpr, 24, 8, [xpr 0, cvarno 4, cursor_name 8, cursor_param 16]);
-layout!(NextValueExpr, 12, 4, [xpr 0, seqid 4, typeId 8]);
 layout!(TargetEntry, 48, 8, [xpr 0, expr 8, resno 16, resname 24, ressortgroupref 32, resorigtbl 36, resorigcol 40, resjunk 42]);
 layout!(RangeTblRef, 8, 4, [type_ 0, rtindex 4]);
 layout!(JoinExpr, 72, 8, [type_ 0, jointype 4, isNatural 8, larg 16, rarg 24, usingClause 32, join_using_alias 40, quals 48, alias 56, rtindex 64]);
 layout!(FromExpr, 24, 8, [type_ 0, fromlist 8, quals 16]);
-layout!(OnConflictExpr, 64, 8, [type_ 0, action 4, arbiterElems 8, arbiterWhere 16, constraint 24, onConflictSet 32, onConflictWhere 40, exclRelIndex 48, exclRelTlist 56]);
 layout!(Integer, 8, 4, [type_ 0, ival 4]);
 layout!(Float, 16, 8, [type_ 0, fval 8]);
 layout!(Boolean, 8, 4, [type_ 0, boolval 4]);
@@ -16689,88 +7397,34 @@ layout!(String, 16, 8, [type_ 0, sval 8]);
 layout!(BitString, 16, 8, [type_ 0, bsval 8]);
 layout!(Query, 264, 8, [type_ 0, commandType 4, querySource 8, queryId 16, canSetTag 24, utilityStmt 32, resultRelation 40, hasAggs 44, hasWindowFuncs 45, hasTargetSRFs 46, hasSubLinks 47, hasDistinctOn 48, hasRecursive 49, hasModifyingCTE 50, hasForUpdate 51, hasRowSecurity 52, isReturn 53, cteList 56, rtable 64, rteperminfos 72, jointree 80, mergeActionList 88, mergeTargetRelation 96, mergeJoinCondition 104, targetList 112, override_ 120, onConflict 128, returningList 136, groupClause 144, groupDistinct 152, groupingSets 160, havingQual 168, windowClause 176, distinctClause 184, sortClause 192, limitOffset 200, limitCount 208, limitOption 216, rowMarks 224, setOperations 232, constraintDeps 240, withCheckOptions 248, stmt_location 256, stmt_len 260]);
 layout!(TypeName, 56, 8, [type_ 0, names 8, typeOid 16, setof 20, pct_type 21, typmods 24, typemod 32, arrayBounds 40, location 48]);
-layout!(ColumnRef, 24, 8, [type_ 0, fields 8, location 16]);
-layout!(ParamRef, 12, 4, [type_ 0, number 4, location 8]);
-layout!(A_Expr, 40, 8, [type_ 0, kind 4, name 8, lexpr 16, rexpr 24, location 32]);
-layout!(ValUnion, 16, 8, [node 0, ival 0, fval 0, boolval 0, sval 0, bsval 0]);
-layout!(A_Const, 32, 8, [type_ 0, val 8, isnull 24, location 28]);
-layout!(CollateClause, 32, 8, [type_ 0, arg 8, collname 16, location 24]);
-layout!(RoleSpec, 24, 8, [type_ 0, roletype 4, rolename 8, location 16]);
-layout!(FuncCall, 64, 8, [type_ 0, funcname 8, args 16, agg_order 24, agg_filter 32, over 40, agg_within_group 48, agg_star 49, agg_distinct 50, func_variadic 51, funcformat 52, location 56]);
-layout!(ResTarget, 40, 8, [type_ 0, name 8, indirection 16, val 24, location 32]);
-layout!(SortBy, 40, 8, [type_ 0, node 8, sortby_dir 16, sortby_nulls 20, useOp 24, location 32]);
-layout!(WindowDef, 72, 8, [type_ 0, name 8, refname 16, partitionClause 24, orderClause 32, frameOptions 40, startOffset 48, endOffset 56, location 64]);
-layout!(ColumnDef, 128, 8, [type_ 0, colname 8, typeName 16, compression 24, inhcount 32, is_local 36, is_not_null 37, is_from_type 38, storage 39, storage_name 40, raw_default 48, cooked_default 56, identity 64, identitySequence 72, generated 80, collClause 88, collOid 96, constraints 104, fdwoptions 112, location 120]);
-layout!(IndexElem, 64, 8, [type_ 0, name 8, expr 16, indexcolname 24, collation 32, opclass 40, opclassopts 48, ordering 56, nulls_ordering 60]);
 layout!(DefElem, 40, 8, [type_ 0, defnamespace 8, defname 16, arg 24, defaction 32, location 36]);
-layout!(PartitionSpec, 24, 8, [type_ 0, strategy 4, partParams 8, location 16]);
-layout!(PartitionBoundSpec, 48, 8, [type_ 0, strategy 4, is_default 5, modulus 8, remainder 12, listdatums 16, lowerdatums 24, upperdatums 32, location 40]);
-layout!(PartitionCmd, 32, 8, [type_ 0, name 8, bound 16, concurrent 24]);
 layout!(RangeTblEntry, 216, 8, [type_ 0, alias 8, eref 16, rtekind 24, relid 28, inh 32, relkind 33, rellockmode 36, perminfoindex 40, tablesample 48, subquery 56, security_barrier 64, jointype 68, joinmergedcols 72, joinaliasvars 80, joinleftcols 88, joinrightcols 96, join_using_alias 104, functions 112, funcordinality 120, tablefunc 128, values_lists 136, ctename 144, ctelevelsup 152, self_reference 156, coltypes 160, coltypmods 168, colcollations 176, enrname 184, enrtuples 192, lateral 200, inFromCl 201, securityQuals 208]);
-layout!(RTEPermissionInfo, 56, 8, [type_ 0, relid 4, inh 8, requiredPerms 16, checkAsUser 24, selectedCols 32, insertedCols 40, updatedCols 48]);
 layout!(RangeTblFunction, 64, 8, [type_ 0, funcexpr 8, funccolcount 16, funccolnames 24, funccoltypes 32, funccoltypmods 40, funccolcollations 48, funcparams 56]);
 layout!(TableSampleClause, 24, 8, [type_ 0, tsmhandler 4, args 8, repeatable 16]);
 layout!(SortGroupClause, 20, 4, [type_ 0, tleSortGroupRef 4, eqop 8, sortop 12, nulls_first 16, hashable 17]);
-layout!(GroupingSet, 24, 8, [type_ 0, kind 4, content 8, location 16]);
 layout!(WindowClause, 88, 8, [type_ 0, name 8, refname 16, partitionClause 24, orderClause 32, frameOptions 40, startOffset 48, endOffset 56, startInRangeFunc 64, endInRangeFunc 68, inRangeColl 72, inRangeAsc 76, inRangeNullsFirst 77, winref 80, copiedOrder 84]);
-layout!(WithClause, 24, 8, [type_ 0, ctes 8, recursive 16, location 20]);
-layout!(CTESearchClause, 40, 8, [type_ 0, search_col_list 8, search_breadth_first 16, search_seq_column 24, location 32]);
-layout!(CTECycleClause, 72, 8, [type_ 0, cycle_col_list 8, cycle_mark_column 16, cycle_mark_value 24, cycle_mark_default 32, cycle_path_column 40, location 48, cycle_mark_type 52, cycle_mark_typmod 56, cycle_mark_collation 60, cycle_mark_neop 64]);
 layout!(CommonTableExpr, 104, 8, [type_ 0, ctename 8, aliascolnames 16, ctematerialized 24, ctequery 32, search_clause 40, cycle_clause 48, location 56, cterecursive 60, cterefcount 64, ctecolnames 72, ctecoltypes 80, ctecoltypmods 88, ctecolcollations 96]);
-layout!(TriggerTransition, 24, 8, [type_ 0, name 8, isNew 16, isTable 17]);
-layout!(RawStmt, 24, 8, [type_ 0, stmt 8, stmt_location 16, stmt_len 20]);
-layout!(SelectStmt, 160, 8, [type_ 0, distinctClause 8, intoClause 16, targetList 24, fromClause 32, whereClause 40, groupClause 48, groupDistinct 56, havingClause 64, windowClause 72, valuesLists 80, sortClause 88, limitOffset 96, limitCount 104, limitOption 112, lockingClause 120, withClause 128, op 136, all 140, larg 144, rarg 152]);
 layout!(SetOperationStmt, 64, 8, [type_ 0, op 4, all 8, larg 16, rarg 24, colTypes 32, colTypmods 40, colCollations 48, groupClauses 56]);
 layout!(AlterTableStmt, 32, 8, [type_ 0, relation 8, cmds 16, objtype 24, missing_ok 28]);
-layout!(AlterTableCmd, 48, 8, [type_ 0, subtype 4, name 8, num 16, newowner 24, def 32, behavior 40, missing_ok 44, recurse 45]);
-layout!(CopyStmt, 64, 8, [type_ 0, relation 8, query 16, attlist 24, is_from 32, is_program 33, filename 40, options 48, whereClause 56]);
-layout!(CreateStmt, 104, 8, [type_ 0, relation 8, tableElts 16, inhRelations 24, partbound 32, partspec 40, ofTypename 48, constraints 56, options 64, oncommit 72, tablespacename 80, accessMethod 88, if_not_exists 96]);
 layout!(CreateTrigStmt, 88, 8, [type_ 0, replace 4, isconstraint 5, trigname 8, relation 16, funcname 24, args 32, row 40, timing 42, events 44, columns 48, whenClause 56, transitionRels 64, deferrable 72, initdeferred 73, constrrel 80]);
 layout!(DropStmt, 32, 8, [type_ 0, objects 8, removeType 16, behavior 20, missing_ok 24, concurrent 25]);
 layout!(IndexStmt, 120, 8, [type_ 0, idxname 8, relation 16, accessMethod 24, tableSpace 32, indexParams 40, indexIncludingParams 48, options 56, whereClause 64, excludeOpNames 72, idxcomment 80, indexOid 88, oldNumber 92, oldCreateSubid 96, oldFirstRelfilelocatorSubid 100, unique 104, nulls_not_distinct 105, primary 106, isconstraint 107, deferrable 108, initdeferred 109, transformed 110, concurrent 111, if_not_exists 112, reset_default_tblspc 113]);
-layout!(RenameStmt, 56, 8, [type_ 0, renameType 4, relationType 8, relation 16, object 24, subname 32, newname 40, behavior 48, missing_ok 52]);
-layout!(AlterObjectSchemaStmt, 40, 8, [type_ 0, objectType 4, relation 8, object 16, newschema 24, missing_ok 32]);
-layout!(TransactionStmt, 40, 8, [type_ 0, kind 4, options 8, savepoint_name 16, gid 24, chain 32, location 36]);
-layout!(CreatedbStmt, 24, 8, [type_ 0, dbname 8, options 16]);
-layout!(AlterDatabaseStmt, 24, 8, [type_ 0, dbname 8, options 16]);
-layout!(DropdbStmt, 32, 8, [type_ 0, dbname 8, missing_ok 16, options 24]);
-layout!(ClusterStmt, 32, 8, [type_ 0, relation 8, indexname 16, params 24]);
-layout!(VacuumStmt, 32, 8, [type_ 0, options 8, rels 16, is_vacuumcmd 24]);
-layout!(DiscardStmt, 8, 4, [type_ 0, target 4]);
 layout!(ReindexStmt, 32, 8, [type_ 0, kind 4, relation 8, name 16, params 24]);
-layout!(ExecuteStmt, 24, 8, [type_ 0, name 8, params 16]);
 layout!(ObjectAddress, 12, 4, [classId 0, objectId 4, objectSubId 8]);
-layout!(PublicationActions, 4, 1, [pubinsert 0, pubupdate 1, pubdelete 2, pubtruncate 3]);
-layout!(PublicationDesc, 8, 1, [pubactions 0, rf_valid_for_update 4, rf_valid_for_delete 5, cols_valid_for_update 6, cols_valid_for_delete 7]);
-layout!(RewriteRule, 32, 8, [ruleId 0, event 4, qual 8, actions 16, enabled 24, isInstead 25]);
-layout!(RuleLock, 16, 8, [numLocks 0, rules 8]);
 layout!(dlist_node, 16, 8, [prev 0, next 8]);
 layout!(dlist_head, 16, 8, [head 0]);
-layout!(dlist_iter, 16, 8, [cur 0, end 8]);
-layout!(dlist_mutable_iter, 24, 8, [cur 0, next 8, end 16]);
-layout!(dclist_head, 24, 8, [dlist 0, count 16]);
-layout!(slist_node, 8, 8, [next 0]);
 layout!(SMgrRelationData, 112, 8, [smgr_rlocator 0, smgr_targblock 16, smgr_cached_nblocks 20, smgr_which 36, md_num_open_segs 40, md_seg_fds 56, pincount 88, node 96]);
 layout!(Trigger, 88, 8, [tgoid 0, tgname 8, tgfoid 16, tgtype 20, tgenabled 22, tgisinternal 23, tgisclone 24, tgconstrrelid 28, tgconstrindid 32, tgconstraint 36, tgdeferrable 40, tginitdeferred 41, tgnargs 42, tgnattr 44, tgattr 48, tgargs 56, tgqual 64, tgoldtable 72, tgnewtable 80]);
-layout!(TriggerDesc, 40, 8, [triggers 0, numtriggers 8, trig_insert_before_row 12, trig_insert_after_row 13, trig_insert_instead_row 14, trig_insert_before_statement 15, trig_insert_after_statement 16, trig_update_before_row 17, trig_update_after_row 18, trig_update_instead_row 19, trig_update_before_statement 20, trig_update_after_statement 21, trig_delete_before_row 22, trig_delete_after_row 23, trig_delete_instead_row 24, trig_delete_before_statement 25, trig_delete_after_statement 26, trig_truncate_before_statement 27, trig_truncate_after_statement 28, trig_insert_new_table 29, trig_update_old_table 30, trig_update_new_table 31, trig_delete_old_table 32]);
 layout!(LockRelId, 8, 4, [relId 0, dbId 4]);
 layout!(LockInfoData, 8, 4, [lockRelId 0]);
 layout!(RelationData, 488, 8, [rd_locator 0, rd_smgr 16, rd_refcnt 24, rd_backend 28, rd_islocaltemp 32, rd_isnailed 33, rd_isvalid 34, rd_indexvalid 35, rd_statvalid 36, rd_createSubid 40, rd_newRelfilelocatorSubid 44, rd_firstRelfilelocatorSubid 48, rd_droppedSubid 52, rd_rel 56, rd_att 64, rd_id 72, rd_lockInfo 76, rd_rules 88, rd_rulescxt 96, trigdesc 104, rd_rsdesc 112, rd_fkeylist 120, rd_fkeyvalid 128, rd_partkey 136, rd_partkeycxt 144, rd_partdesc 152, rd_pdcxt 160, rd_partdesc_nodetached 168, rd_pddcxt 176, rd_partdesc_nodetached_xmin 184, rd_partcheck 192, rd_partcheckvalid 200, rd_partcheckcxt 208, rd_indexlist 216, rd_pkindex 224, rd_ispkdeferrable 228, rd_replidindex 232, rd_statlist 240, rd_attrsvalid 248, rd_keyattr 256, rd_pkattr 264, rd_idattr 272, rd_hotblockingattr 280, rd_summarizedattr 288, rd_pubdesc 296, rd_options 304, rd_amhandler 312, rd_tableam 320, rd_index 328, rd_indextuple 336, rd_indexcxt 344, rd_indam 352, rd_opfamily 360, rd_opcintype 368, rd_support 376, rd_supportinfo 384, rd_indoption 392, rd_indexprs 400, rd_indpred 408, rd_exclops 416, rd_exclprocs 424, rd_exclstrats 432, rd_indcollation 440, rd_opcoptions 448, rd_amcache 456, rd_fdwroutine 464, rd_toastoid 472, pgstat_enabled 476, pgstat_info 480]);
-layout!(ForeignKeyCacheInfo, 276, 4, [type_ 0, conoid 4, conrelid 8, confrelid 12, nkeys 16, conkey 20, confkey 84, conpfeqop 148]);
-layout!(AutoVacOpts, 80, 8, [enabled 0, vacuum_threshold 4, vacuum_ins_threshold 8, analyze_threshold 12, vacuum_cost_limit 16, freeze_min_age 20, freeze_max_age 24, freeze_table_age 28, multixact_freeze_min_age 32, multixact_freeze_max_age 36, multixact_freeze_table_age 40, log_min_duration 44, vacuum_cost_delay 48, vacuum_scale_factor 56, vacuum_ins_scale_factor 64, analyze_scale_factor 72]);
-layout!(StdRdOptions, 112, 8, [vl_len_ 0, fillfactor 4, toast_tuple_target 8, autovacuum 16, user_catalog_table 96, parallel_workers 100, vacuum_index_cleanup 104, vacuum_truncate 108]);
+layout!(IndexTupleData, 8, 2, [t_tid 0, t_info 6]);
 layout!(varatt_external, 16, 4, [va_rawsize 0, va_extinfo 4, va_valueid 8, va_toastrelid 12]);
 layout!(varatt_indirect, 8, 8, [pointer 0]);
 layout!(varatt_expanded, 8, 8, [eohptr 0]);
 layout!(varattrib_4b__bindgen_ty_1, 4, 4, [va_header 0, va_data 4]);
-layout!(varattrib_4b__bindgen_ty_2, 8, 4, [va_header 0, va_tcinfo 4, va_data 8]);
-layout!(varattrib_4b, 8, 4, [va_4byte 0, va_compressed 0]);
 layout!(varattrib_1b, 1, 1, [va_header 0, va_data 1]);
 layout!(varattrib_1b_e, 2, 1, [va_header 0, va_tag 1, va_data 2]);
-layout!(IndexTupleData, 8, 2, [t_tid 0, t_info 6]);
-layout!(HASHELEMENT, 16, 8, [link 0, hashvalue 8]);
-layout!(HASHCTL, 96, 8, [num_partitions 0, ssize 8, dsize 16, max_dsize 24, keysize 32, entrysize 40, hash 48, match_ 56, keycopy 64, alloc 72, hcxt 80, hctl 88]);
-layout!(HASH_SEQ_STATUS, 24, 8, [hashp 0, curBucket 8, curEntry 16]);
 layout!(HeapTupleFields__bindgen_ty_1, 4, 4, [t_cid 0, t_xvac 0]);
 layout!(HeapTupleFields, 12, 4, [t_xmin 0, t_xmax 4, t_field3 8]);
 layout!(DatumTupleFields, 12, 4, [datum_len_ 0, datum_typmod 4, datum_typeid 8]);
@@ -16779,79 +7433,34 @@ layout!(HeapTupleHeaderData, 24, 4, [t_choice 0, t_ctid 12, t_infomask2 18, t_in
 layout!(MinimalTupleData, 16, 4, [t_len 0, mt_padding 4, t_infomask2 10, t_infomask 12, t_hoff 14, t_bits 15]);
 layout!(TableScanDescData, 56, 8, [rs_rd 0, rs_snapshot 8, rs_nkeys 16, rs_key 24, rs_mintid 32, rs_maxtid 38, rs_flags 44, rs_parallel 48]);
 layout!(ParallelTableScanDescData, 16, 8, [phs_relid 0, phs_syncscan 4, phs_snapshot_any 5, phs_snapshot_off 8]);
-layout!(ParallelBlockTableScanWorkerData, 16, 8, [phsw_nallocated 0, phsw_chunk_remaining 8, phsw_chunk_size 12]);
 layout!(IndexFetchTableData, 8, 8, [rel 0]);
 layout!(IndexScanDescData, 152, 8, [heapRelation 0, indexRelation 8, xs_snapshot 16, numberOfKeys 24, numberOfOrderBys 28, keyData 32, orderByData 40, xs_want_itup 48, xs_temp_snap 49, kill_prior_tuple 50, ignore_killed_tuples 51, xactStartedInRecovery 52, opaque 56, xs_itup 64, xs_itupdesc 72, xs_hitup 80, xs_hitupdesc 88, xs_heaptid 96, xs_heap_continue 102, xs_heapfetch 104, xs_recheck 112, xs_orderbyvals 120, xs_orderbynulls 128, xs_recheckorderby 136, parallel_scan 144]);
-layout!(ParallelIndexScanDescData, 16, 8, [ps_relid 0, ps_indexid 4, ps_offset 8, ps_snapshot_data 16]);
 layout!(SysScanDescData, 48, 8, [heap_rel 0, irel 8, scan 16, iscan 24, snapshot 32, slot 40]);
-layout!(SharedInvalCatcacheMsg, 12, 4, [id 0, dbId 4, hashValue 8]);
-layout!(SharedInvalCatalogMsg, 12, 4, [id 0, dbId 4, catId 8]);
 layout!(SharedInvalRelcacheMsg, 12, 4, [id 0, dbId 4, relId 8]);
-layout!(SharedInvalSmgrMsg, 16, 4, [id 0, backend_hi 1, backend_lo 2, rlocator 4]);
-layout!(SharedInvalRelmapMsg, 8, 4, [id 0, dbId 4]);
-layout!(SharedInvalSnapshotMsg, 12, 4, [id 0, dbId 4, relId 8]);
-layout!(SharedInvalidationMessage, 16, 4, [id 0, cc 0, cat 0, rc 0, sm 0, rm 0, sn 0]);
 layout!(TupleTableSlot, 64, 8, [type_ 0, tts_flags 4, tts_nvalid 6, tts_ops 8, tts_tupleDescriptor 16, tts_values 24, tts_isnull 32, tts_mcxt 40, tts_tid 48, tts_tableOid 56]);
 layout!(TupleTableSlotOps, 104, 8, [base_slot_size 0, init 8, release 16, clear 24, getsomeattrs 32, getsysattr 40, is_current_xact_tuple 48, materialize 56, copyslot 64, get_heap_tuple 72, get_minimal_tuple 80, copy_heap_tuple 88, copy_minimal_tuple 96]);
-layout!(VirtualTupleTableSlot, 72, 8, [base 0, data 64]);
-layout!(HeapTupleTableSlot, 104, 8, [base 0, tuple 64, off 72, tupdata 80]);
-layout!(BufferHeapTupleTableSlot, 112, 8, [base 0, buffer 104]);
-layout!(TM_FailureData, 20, 4, [ctid 0, xmax 8, cmax 12, traversed 16]);
-layout!(TM_IndexDelete, 8, 2, [tid 0, id 6]);
-layout!(TM_IndexStatus, 6, 2, [idxoffnum 0, knowndeletable 2, promising 3, freespace 4]);
-layout!(TM_IndexDeleteOp, 40, 8, [irel 0, iblknum 8, bottomup 12, bottomupfreespace 16, ndeltids 20, deltids 24, status 32]);
 layout!(TableAmRoutine, 368, 8, [type_ 0, slot_callbacks 8, scan_begin 16, scan_end 24, scan_rescan 32, scan_getnextslot 40, scan_set_tidrange 48, scan_getnextslot_tidrange 56, parallelscan_estimate 64, parallelscan_initialize 72, parallelscan_reinitialize 80, index_fetch_begin 88, index_fetch_reset 96, index_fetch_end 104, index_fetch_tuple 112, tuple_fetch_row_version 120, tuple_tid_valid 128, tuple_get_latest_tid 136, tuple_satisfies_snapshot 144, index_delete_tuples 152, tuple_insert 160, tuple_insert_speculative 168, tuple_complete_speculative 176, multi_insert 184, tuple_delete 192, tuple_update 200, tuple_lock 208, finish_bulk_insert 216, relation_set_new_filelocator 224, relation_nontransactional_truncate 232, relation_copy_data 240, relation_copy_for_cluster 248, relation_vacuum 256, scan_analyze_next_block 264, scan_analyze_next_tuple 272, index_build_range_scan 280, index_validate_scan 288, relation_size 296, relation_needs_toast_table 304, relation_toast_am 312, relation_fetch_toast_slice 320, relation_estimate_size 328, scan_bitmap_next_block 336, scan_bitmap_next_tuple 344, scan_sample_next_block 352, scan_sample_next_tuple 360]);
 layout!(shm_toc_estimator, 16, 8, [space_for_chunks 0, number_of_keys 8]);
-layout!(HeapScanDescData, 736, 8, [rs_base 0, rs_nblocks 56, rs_startblock 60, rs_numblocks 64, rs_inited 68, rs_coffset 70, rs_cblock 72, rs_cbuf 76, rs_strategy 80, rs_ctup 88, rs_read_stream 112, rs_dir 120, rs_prefetch_block 124, rs_parallelworkerdata 128, rs_vmbuffer 136, rs_empty_tuples_pending 140, rs_cindex 144, rs_ntuples 148, rs_vistuples 152]);
 layout!(MultiXactMember, 8, 4, [xid 0, status 4]);
-layout!(BTPageOpaqueData, 16, 4, [btpo_prev 0, btpo_next 4, btpo_level 8, btpo_flags 12, btpo_cycleid 14]);
-layout!(xl_btree_reuse_page, 32, 8, [locator 0, block 12, snapshotConflictHorizon 16, isCatalogRel 24]);
 layout!(BackgroundWorker, 1472, 8, [bgw_name 0, bgw_type 96, bgw_flags 192, bgw_start_time 196, bgw_restart_time 200, bgw_library_name 204, bgw_function_name 1228, bgw_main_arg 1328, bgw_extra 1336, bgw_notify_pid 1464]);
-layout!(Latch, 16, 4, [is_set 0, maybe_sleeping 4, is_shared 8, owner_pid 12]);
-layout!(proclist_node, 8, 4, [next 0, prev 4]);
 layout!(proclist_head, 8, 4, [head 0, tail 4]);
 layout!(LWLock, 16, 4, [tranche 0, state 4, waiters 8]);
 layout!(LWLockPadded, 128, 4, [lock 0, pad 0]);
-layout!(VirtualTransactionId, 8, 4, [procNumber 0, localTransactionId 4]);
-layout!(LockMethodData, 32, 8, [numLockModes 0, conflictTab 8, lockModeNames 16, trace_flag 24]);
 layout!(LOCKTAG, 16, 4, [locktag_field1 0, locktag_field2 4, locktag_field3 8, locktag_field4 12, locktag_type 14, locktag_lockmethodid 15]);
-layout!(LOCK, 152, 8, [tag 0, grantMask 16, waitMask 20, procLocks 24, waitProcs 40, requested 64, nRequested 104, granted 108, nGranted 148]);
-layout!(PROCLOCKTAG, 16, 8, [myLock 0, myProc 8]);
-layout!(PROCLOCK, 64, 8, [tag 0, groupLeader 16, holdMask 24, releaseMask 28, lockLink 32, procLink 48]);
-layout!(LOCALLOCKTAG, 20, 4, [lock 0, mode 16]);
-layout!(LOCALLOCKOWNER, 16, 8, [owner 0, nLocks 8]);
-layout!(LOCALLOCK, 72, 8, [tag 0, hashcode 20, lock 24, proclock 32, nLocks 40, numLockOwners 48, maxLockOwners 52, lockOwners 56, holdsStrongLockCount 64, lockCleared 65]);
-layout!(LockInstanceData, 56, 8, [locktag 0, holdMask 16, waitLockMode 20, vxid 24, waitStart 32, pid 40, leaderPid 44, fastpath 48]);
 layout!(LockData, 16, 8, [nelements 0, locks 8]);
-layout!(XidCacheStatus, 2, 1, [count 0, overflowed 1]);
-layout!(XidCache, 256, 4, [xids 0]);
-layout!(PGPROC__bindgen_ty_1, 8, 4, [procNumber 0, lxid 4]);
-layout!(PGPROC, 888, 8, [links 0, procgloballist 16, sem 24, waitStatus 32, procLatch 36, xid 52, xmin 56, pid 60, pgxactoff 64, vxid 68, databaseId 76, roleId 80, tempNamespaceId 84, isBackgroundWorker 88, recoveryConflictPending 89, lwWaiting 90, lwWaitMode 91, lwWaitLink 92, cvWaitLink 100, waitLock 112, waitProcLock 120, waitLockMode 128, heldLocks 132, waitStart 136, delayChkptFlags 144, statusFlags 148, waitLSN 152, syncRepState 160, syncRepLinks 168, myProcLocks 184, subxidStatus 440, subxids 444, procArrayGroupMember 700, procArrayGroupNext 704, procArrayGroupMemberXid 708, wait_event_info 712, clogGroupMember 716, clogGroupNext 720, clogGroupMemberXid 724, clogGroupMemberXidStatus 728, clogGroupMemberPage 736, clogGroupMemberLsn 744, fpInfoLock 752, fpLockBits 768, fpRelId 776, fpVXIDLock 840, fpLocalTransactionId 844, lockGroupLeader 848, lockGroupMembers 856, lockGroupLink 872]);
-layout!(PROC_HDR, 136, 8, [allProcs 0, xids 8, subxidStates 16, statusFlags 24, allProcCount 32, freeProcs 40, autovacFreeProcs 56, bgworkerFreeProcs 72, walsenderFreeProcs 88, procArrayGroupFirst 104, clogGroupFirst 108, walwriterLatch 112, checkpointerLatch 120, spins_per_delay 128, startupBufferPinWaitBufId 132]);
-layout!(ParallelWorkerInfo, 16, 8, [bgwhandle 0, error_mqh 8]);
 layout!(ParallelContext, 120, 8, [node 0, subid 16, nworkers 20, nworkers_to_launch 24, nworkers_launched 28, library_name 32, function_name 40, error_context_stack 48, estimator 56, seg 72, private_memory 80, toc 88, worker 96, nknown_attached_workers 104, known_attached_workers 112]);
-layout!(relopt_enum_elt_def, 16, 8, [string_val 0, symbol_val 8]);
-layout!(relopt_parse_elt, 16, 8, [optname 0, opttype 8, offset 12]);
-layout!(TupleConversionMap, 56, 8, [indesc 0, outdesc 8, attrMap 16, invalues 24, inisnull 32, outvalues 40, outisnull 48]);
 layout!(instr_time, 8, 8, [ticks 0]);
 layout!(BufferUsage, 128, 8, [shared_blks_hit 0, shared_blks_read 8, shared_blks_dirtied 16, shared_blks_written 24, local_blks_hit 32, local_blks_read 40, local_blks_dirtied 48, local_blks_written 56, temp_blks_read 64, temp_blks_written 72, shared_blk_read_time 80, shared_blk_write_time 88, local_blk_read_time 96, local_blk_write_time 104, temp_blk_read_time 112, temp_blk_write_time 120]);
 layout!(WalUsage, 24, 8, [wal_records 0, wal_fpi 8, wal_bytes 16]);
 layout!(Instrumentation, 400, 8, [need_timer 0, need_bufusage 1, need_walusage 2, async_mode 3, running 4, starttime 8, counter 16, firsttuple 24, tuplecount 32, bufusage_start 40, walusage_start 168, startup 192, total 200, ntuples 208, ntuples2 216, nloops 224, nfiltered1 232, nfiltered2 240, bufusage 248, walusage 376]);
-layout!(WorkerInstrumentation, 8, 8, [num_workers 0, instrument 8]);
-layout!(ErrorSaveContext, 16, 8, [type_ 0, error_occurred 4, details_wanted 5, error_data 8]);
 layout!(ParamExternData, 16, 8, [value 0, isnull 8, pflags 10, ptype 12]);
 layout!(ParamListInfoData, 64, 8, [paramFetch 0, paramFetchArg 8, paramCompile 16, paramCompileArg 24, parserSetup 32, parserSetupArg 40, paramValuesStr 48, numParams 56, params 64]);
-layout!(ParamExecData, 24, 8, [execPlan 0, value 8, isnull 16]);
 layout!(PlannedStmt, 136, 8, [type_ 0, commandType 4, queryId 8, hasReturning 16, hasModifyingCTE 17, canSetTag 18, transientPlan 19, dependsOnRole 20, parallelModeNeeded 21, jitFlags 24, planTree 32, rtable 40, permInfos 48, resultRelations 56, appendRelations 64, subplans 72, rewindPlanIDs 80, rowMarks 88, relationOids 96, invalItems 104, paramExecTypes 112, utilityStmt 120, stmt_location 128, stmt_len 132]);
 layout!(Plan, 104, 8, [type_ 0, startup_cost 8, total_cost 16, plan_rows 24, plan_width 32, parallel_aware 36, parallel_safe 37, async_capable 38, plan_node_id 40, targetlist 48, qual 56, lefttree 64, righttree 72, initPlan 80, extParam 88, allParam 96]);
 layout!(Result, 112, 8, [plan 0, resconstantqual 104]);
-layout!(ProjectSet, 104, 8, [plan 0]);
 layout!(ModifyTable, 256, 8, [plan 0, operation 104, canSetTag 108, nominalRelation 112, rootRelation 116, partColsUpdated 120, resultRelations 128, updateColnosLists 136, withCheckOptionLists 144, returningLists 152, fdwPrivLists 160, fdwDirectModifyPlans 168, rowMarks 176, epqParam 184, onConflictAction 188, arbiterIndexes 192, onConflictSet 200, onConflictCols 208, onConflictWhere 216, exclRelRTI 224, exclRelTlist 232, mergeActionLists 240, mergeJoinConditions 248]);
 layout!(Append, 136, 8, [plan 0, apprelids 104, appendplans 112, nasyncplans 120, first_partial_plan 124, part_prune_info 128]);
 layout!(MergeAppend, 168, 8, [plan 0, apprelids 104, mergeplans 112, numCols 120, sortColIdx 128, sortOperators 136, collations 144, nullsFirst 152, part_prune_info 160]);
-layout!(RecursiveUnion, 144, 8, [plan 0, wtParam 104, numCols 108, dupColIdx 112, dupOperators 120, dupCollations 128, numGroups 136]);
-layout!(BitmapAnd, 112, 8, [plan 0, bitmapplans 104]);
-layout!(BitmapOr, 120, 8, [plan 0, isshared 104, bitmapplans 112]);
 layout!(Scan, 112, 8, [plan 0, scanrelid 104]);
 layout!(SeqScan, 112, 8, [scan 0]);
 layout!(SampleScan, 120, 8, [scan 0, tablesample 112]);
@@ -16860,277 +7469,93 @@ layout!(IndexOnlyScan, 160, 8, [scan 0, indexid 112, indexqual 120, recheckqual 
 layout!(BitmapIndexScan, 136, 8, [scan 0, indexid 112, isshared 116, indexqual 120, indexqualorig 128]);
 layout!(BitmapHeapScan, 120, 8, [scan 0, bitmapqualorig 112]);
 layout!(TidScan, 120, 8, [scan 0, tidquals 112]);
-layout!(TidRangeScan, 120, 8, [scan 0, tidrangequals 112]);
 layout!(SubqueryScan, 128, 8, [scan 0, subplan 112, scanstatus 120]);
 layout!(FunctionScan, 128, 8, [scan 0, functions 112, funcordinality 120]);
 layout!(ValuesScan, 120, 8, [scan 0, values_lists 112]);
 layout!(TableFuncScan, 120, 8, [scan 0, tablefunc 112]);
 layout!(CteScan, 120, 8, [scan 0, ctePlanId 112, cteParam 116]);
-layout!(WorkTableScan, 120, 8, [scan 0, wtParam 112]);
-layout!(ForeignScan, 184, 8, [scan 0, operation 112, resultRelation 116, checkAsUser 120, fs_server 124, fdw_exprs 128, fdw_private 136, fdw_scan_tlist 144, fdw_recheck_quals 152, fs_relids 160, fs_base_relids 168, fsSystemCol 176]);
 layout!(CustomScan, 168, 8, [scan 0, flags 112, custom_plans 120, custom_exprs 128, custom_private 136, custom_scan_tlist 144, custom_relids 152, methods 160]);
 layout!(Join, 120, 8, [plan 0, jointype 104, inner_unique 108, joinqual 112]);
 layout!(NestLoop, 128, 8, [join 0, nestParams 120]);
 layout!(NestLoopParam, 16, 8, [type_ 0, paramno 4, paramval 8]);
 layout!(MergeJoin, 168, 8, [join 0, skip_mark_restore 120, mergeclauses 128, mergeFamilies 136, mergeCollations 144, mergeStrategies 152, mergeNullsFirst 160]);
 layout!(HashJoin, 152, 8, [join 0, hashclauses 120, hashoperators 128, hashcollations 136, hashkeys 144]);
-layout!(Material, 104, 8, [plan 0]);
-layout!(Memoize, 152, 8, [plan 0, numKeys 104, hashOperators 112, collations 120, param_exprs 128, singlerow 136, binary_mode 137, est_entries 140, keyparamids 144]);
 layout!(Sort, 144, 8, [plan 0, numCols 104, sortColIdx 112, sortOperators 120, collations 128, nullsFirst 136]);
-layout!(IncrementalSort, 152, 8, [sort 0, nPresortedCols 144]);
 layout!(Group, 136, 8, [plan 0, numCols 104, grpColIdx 112, grpOperators 120, grpCollations 128]);
 layout!(Agg, 184, 8, [plan 0, aggstrategy 104, aggsplit 108, numCols 112, grpColIdx 120, grpOperators 128, grpCollations 136, numGroups 144, transitionSpace 152, aggParams 160, groupingSets 168, chain 176]);
-layout!(WindowAgg, 224, 8, [plan 0, winref 104, partNumCols 108, partColIdx 112, partOperators 120, partCollations 128, ordNumCols 136, ordColIdx 144, ordOperators 152, ordCollations 160, frameOptions 168, startOffset 176, endOffset 184, runCondition 192, runConditionOrig 200, startInRangeFunc 208, endInRangeFunc 212, inRangeColl 216, inRangeAsc 220, inRangeNullsFirst 221, topWindow 222]);
 layout!(Unique, 136, 8, [plan 0, numCols 104, uniqColIdx 112, uniqOperators 120, uniqCollations 128]);
 layout!(Gather, 128, 8, [plan 0, num_workers 104, rescan_param 108, single_copy 112, invisible 113, initParam 120]);
-layout!(GatherMerge, 160, 8, [plan 0, num_workers 104, rescan_param 108, numCols 112, sortColIdx 120, sortOperators 128, collations 136, nullsFirst 144, initParam 152]);
 layout!(Hash, 128, 8, [plan 0, hashkeys 104, skewTable 112, skewColumn 116, skewInherit 118, rows_total 120]);
 layout!(SetOp, 160, 8, [plan 0, cmd 104, strategy 108, numCols 112, dupColIdx 120, dupOperators 128, dupCollations 136, flagColIdx 144, firstFlag 148, numGroups 152]);
 layout!(Limit, 152, 8, [plan 0, limitOffset 104, limitCount 112, limitOption 120, uniqNumCols 124, uniqColIdx 128, uniqOperators 136, uniqCollations 144]);
 layout!(PartitionPruneInfo, 24, 8, [type_ 0, prune_infos 8, other_subplans 16]);
-layout!(PartitionedRelPruneInfo, 72, 8, [type_ 0, rtindex 4, present_parts 8, nparts 16, subplan_map 24, subpart_map 32, relid_map 40, initial_pruning_steps 48, exec_pruning_steps 56, execparamids 64]);
-layout!(PartitionPruneStep, 8, 4, [type_ 0, step_id 4]);
-layout!(PartitionPruneStepOp, 40, 8, [step 0, opstrategy 8, exprs 16, cmpfns 24, nullkeys 32]);
 layout!(ConditionVariable, 12, 4, [mutex 0, wakeup 4]);
-layout!(dirent, 280, 8, [d_ino 0, d_off 8, d_reclen 16, d_type 18, d_name 19]);
 layout!(FileSet, 44, 4, [creator_pid 0, number 4, ntablespaces 8, tablespaces 12]);
-layout!(SharedFileSet, 52, 4, [fs 0, mutex 44, refcnt 48]);
 layout!(SortSupportData, 64, 8, [ssup_cxt 0, ssup_collation 8, ssup_reverse 12, ssup_nulls_first 13, ssup_attno 14, ssup_extra 16, comparator 24, abbreviate 32, abbrev_converter 40, abbrev_abort 48, abbrev_full_comparator 56]);
 layout!(TypeCacheEntry, 488, 8, [type_id 0, type_id_hash 4, typlen 8, typbyval 10, typalign 11, typstorage 12, typtype 13, typrelid 16, typsubscript 20, typelem 24, typcollation 28, btree_opf 32, btree_opintype 36, hash_opf 40, hash_opintype 44, eq_opr 48, lt_opr 52, gt_opr 56, cmp_proc 60, hash_proc 64, hash_extended_proc 68, eq_opr_finfo 72, cmp_proc_finfo 120, hash_proc_finfo 168, hash_extended_proc_finfo 216, tupDesc 264, tupDesc_identifier 272, rngelemtype 280, rng_opfamily 288, rng_collation 292, rng_cmp_proc_finfo 296, rng_canonical_finfo 344, rng_subdiff_finfo 392, rngtype 440, domainBaseType 448, domainBaseTypmod 452, domainData 456, flags 464, enumData 472, nextDomain 480]);
 layout!(SortCoordinateData, 16, 8, [isWorker 0, nParticipants 4, sharedsort 8]);
-layout!(TuplesortInstrumentation, 16, 8, [sortMethod 0, spaceType 4, spaceUsed 8]);
 layout!(ExprState, 120, 8, [type_ 0, flags 4, resnull 5, resvalue 8, resultslot 16, steps 24, evalfunc 32, expr 40, evalfunc_private 48, steps_len 56, steps_alloc 60, parent 64, ext_params 72, innermost_caseval 80, innermost_casenull 88, innermost_domainval 96, innermost_domainnull 104, escontext 112]);
 layout!(IndexInfo, 192, 8, [type_ 0, ii_NumIndexAttrs 4, ii_NumIndexKeyAttrs 8, ii_IndexAttrNumbers 12, ii_Expressions 80, ii_ExpressionsState 88, ii_Predicate 96, ii_PredicateState 104, ii_ExclusionOps 112, ii_ExclusionProcs 120, ii_ExclusionStrats 128, ii_UniqueOps 136, ii_UniqueProcs 144, ii_UniqueStrats 152, ii_Unique 160, ii_NullsNotDistinct 161, ii_ReadyForInserts 162, ii_CheckedUnchanged 163, ii_IndexUnchanged 164, ii_Concurrent 165, ii_BrokenHotChain 166, ii_Summarizing 167, ii_ParallelWorkers 168, ii_Am 172, ii_AmCache 176, ii_Context 184]);
-layout!(ExprContext_CB, 24, 8, [next 0, function 8, arg 16]);
 layout!(ExprContext, 128, 8, [type_ 0, ecxt_scantuple 8, ecxt_innertuple 16, ecxt_outertuple 24, ecxt_per_query_memory 32, ecxt_per_tuple_memory 40, ecxt_param_exec_vals 48, ecxt_param_list_info 56, ecxt_aggvalues 64, ecxt_aggnulls 72, caseValue_datum 80, caseValue_isNull 88, domainValue_datum 96, domainValue_isNull 104, ecxt_estate 112, ecxt_callbacks 120]);
 layout!(ReturnSetInfo, 56, 8, [type_ 0, econtext 8, expectedDesc 16, allowedModes 24, returnMode 28, isDone 32, setResult 40, setDesc 48]);
-layout!(ProjectionInfo, 136, 8, [type_ 0, pi_state 8, pi_exprContext 128]);
-layout!(JunkFilter, 40, 8, [type_ 0, jf_targetList 8, jf_cleanTupType 16, jf_cleanMap 24, jf_resultSlot 32]);
-layout!(OnConflictSetState, 40, 8, [type_ 0, oc_Existing 8, oc_ProjSlot 16, oc_ProjInfo 24, oc_WhereClause 32]);
-layout!(MergeActionState, 32, 8, [type_ 0, mas_action 8, mas_proj 16, mas_whenqual 24]);
-layout!(ResultRelInfo, 376, 8, [type_ 0, ri_RangeTableIndex 4, ri_RelationDesc 8, ri_NumIndices 16, ri_IndexRelationDescs 24, ri_IndexRelationInfo 32, ri_RowIdAttNo 40, ri_extraUpdatedCols 48, ri_projectNew 56, ri_newTupleSlot 64, ri_oldTupleSlot 72, ri_projectNewInfoValid 80, ri_needLockTagTuple 81, ri_TrigDesc 88, ri_TrigFunctions 96, ri_TrigWhenExprs 104, ri_TrigInstrument 112, ri_ReturningSlot 120, ri_TrigOldSlot 128, ri_TrigNewSlot 136, ri_FdwRoutine 144, ri_FdwState 152, ri_usesFdwDirectModify 160, ri_NumSlots 164, ri_NumSlotsInitialized 168, ri_BatchSize 172, ri_Slots 176, ri_PlanSlots 184, ri_WithCheckOptions 192, ri_WithCheckOptionExprs 200, ri_ConstraintExprs 208, ri_GeneratedExprsI 216, ri_GeneratedExprsU 224, ri_NumGeneratedNeededI 232, ri_NumGeneratedNeededU 236, ri_returningList 240, ri_projectReturning 248, ri_onConflictArbiterIndexes 256, ri_onConflict 264, ri_MergeActions 272, ri_MergeJoinCondition 296, ri_PartitionCheckExpr 304, ri_ChildToRootMap 312, ri_ChildToRootMapValid 320, ri_RootToChildMap 328, ri_RootToChildMapValid 336, ri_RootResultRelInfo 344, ri_PartitionTupleSlot 352, ri_CopyMultiInsertBuffer 360, ri_ancestorResultRels 368]);
-layout!(AsyncRequest, 32, 8, [requestor 0, requestee 8, request_index 16, callback_pending 20, request_complete 21, result 24]);
 layout!(EState, 304, 8, [type_ 0, es_direction 4, es_snapshot 8, es_crosscheck_snapshot 16, es_range_table 24, es_range_table_size 32, es_relations 40, es_rowmarks 48, es_rteperminfos 56, es_plannedstmt 64, es_sourceText 72, es_junkFilter 80, es_output_cid 88, es_result_relations 96, es_opened_result_relations 104, es_partition_directory 112, es_tuple_routing_result_relations 120, es_trig_target_relations 128, es_param_list_info 136, es_param_exec_vals 144, es_queryEnv 152, es_query_cxt 160, es_tupleTable 168, es_processed 176, es_total_processed 184, es_top_eflags 192, es_instrument 196, es_finished 200, es_exprcontexts 208, es_subplanstates 216, es_auxmodifytables 224, es_per_tuple_exprcontext 232, es_epq_active 240, es_use_parallel_mode 248, es_query_dsa 256, es_jit_flags 264, es_jit 272, es_jit_worker_instr 280, es_insert_pending_result_relations 288, es_insert_pending_modifytables 296]);
-layout!(ExecRowMark, 56, 8, [relation 0, relid 8, rti 12, prti 16, rowmarkId 20, markType 24, strength 28, waitPolicy 32, ermActive 36, curCtid 38, ermExtra 48]);
-layout!(ExecAuxRowMark, 16, 8, [rowmark 0, ctidAttNo 8, toidAttNo 10, wholeAttNo 12]);
-layout!(TupleHashEntryData, 24, 8, [firstTuple 0, additional 8, status 16, hash 20]);
-layout!(tuplehash_hash, 48, 8, [size 0, members 8, sizemask 12, grow_threshold 16, data 24, ctx 32, private_data 40]);
-layout!(tuplehash_iterator, 12, 4, [cur 0, end 4, done 8]);
-layout!(TupleHashTableData, 120, 8, [hashtab 0, numCols 8, keyColIdx 16, tab_hash_funcs 24, tab_eq_func 32, tab_collations 40, tablecxt 48, tempcxt 56, entrysize 64, tableslot 72, inputslot 80, in_hash_funcs 88, cur_eq_func 96, hash_iv 104, exprcontext 112]);
-layout!(SubPlanState, 208, 8, [type_ 0, subplan 8, planstate 16, parent 24, testexpr 32, args 40, curTuple 48, curArray 56, descRight 64, projLeft 72, projRight 80, hashtable 88, hashnulls 96, havehashrows 104, havenullrows 105, hashtablestale 106, hashtablecxt 112, hashtempcxt 120, innerecontext 128, numCols 136, keyColIdx 144, tab_eq_funcoids 152, tab_collations 160, tab_hash_funcs 168, tab_eq_funcs 176, lhs_hash_funcs 184, cur_eq_funcs 192, cur_eq_comp 200]);
 layout!(PlanState, 200, 8, [type_ 0, plan 8, state 16, ExecProcNode 24, ExecProcNodeReal 32, instrument 40, worker_instrument 48, worker_jit_instrument 56, qual 64, lefttree 72, righttree 80, initPlan 88, subPlan 96, chgParam 104, ps_ResultTupleDesc 112, ps_ResultTupleSlot 120, ps_ExprContext 128, ps_ProjInfo 136, async_capable 144, scandesc 152, scanops 160, outerops 168, innerops 176, resultops 184, scanopsfixed 192, outeropsfixed 193, inneropsfixed 194, resultopsfixed 195, scanopsset 196, outeropsset 197, inneropsset 198, resultopsset 199]);
-layout!(EPQState, 104, 8, [parentestate 0, epqParam 8, resultRelations 16, tuple_table 24, relsubs_slot 32, plan 40, arowMarks 48, origslot 56, recheckestate 64, relsubs_rowmark 72, relsubs_done 80, relsubs_blocked 88, recheckplanstate 96]);
-layout!(ModifyTableState, 440, 8, [ps 0, operation 200, canSetTag 204, mt_done 205, mt_nrels 208, resultRelInfo 216, rootResultRelInfo 224, mt_epqstate 232, fireBSTriggers 336, mt_resultOidAttno 340, mt_lastResultOid 344, mt_lastResultIndex 348, mt_resultOidHash 352, mt_root_tuple_slot 360, mt_partition_tuple_routing 368, mt_transition_capture 376, mt_oc_transition_capture 384, mt_merge_subcommands 392, mt_merge_action 400, mt_merge_pending_not_matched 408, mt_merge_inserted 416, mt_merge_updated 424, mt_merge_deleted 432]);
-layout!(AppendState, 352, 8, [ps 0, appendplans 200, as_nplans 208, as_whichplan 212, as_begun 216, as_asyncplans 224, as_nasyncplans 232, as_asyncrequests 240, as_asyncresults 248, as_nasyncresults 256, as_syncdone 260, as_nasyncremain 264, as_needrequest 272, as_eventset 280, as_first_partial_plan 288, as_pstate 296, pstate_len 304, as_prune_state 312, as_valid_subplans_identified 320, as_valid_subplans 328, as_valid_asyncplans 336, choose_next_subplan 344]);
-layout!(MergeAppendState, 264, 8, [ps 0, mergeplans 200, ms_nplans 208, ms_nkeys 212, ms_sortkeys 216, ms_slots 224, ms_heap 232, ms_initialized 240, ms_prune_state 248, ms_valid_subplans 256]);
-layout!(BitmapAndState, 216, 8, [ps 0, bitmapplans 200, nplans 208]);
-layout!(BitmapOrState, 216, 8, [ps 0, bitmapplans 200, nplans 208]);
 layout!(ScanState, 224, 8, [ps 0, ss_currentRelation 200, ss_currentScanDesc 208, ss_ScanTupleSlot 216]);
-layout!(SeqScanState, 232, 8, [ss 0, pscan_len 224]);
 layout!(SampleScanState, 280, 8, [ss 0, args 224, repeatable 232, tsmroutine 240, tsm_state 248, use_bulkread 256, use_pagemode 257, begun 258, seed 260, donetuples 264, haveblock 272, done 273]);
 layout!(IndexRuntimeKeyInfo, 24, 8, [scan_key 0, key_expr 8, key_toastable 16]);
-layout!(IndexArrayKeyInfo, 40, 8, [scan_key 0, array_expr 8, next_elem 16, num_elems 20, elem_values 24, elem_nulls 32]);
-layout!(IndexScanState, 376, 8, [ss 0, indexqualorig 224, indexorderbyorig 232, iss_ScanKeys 240, iss_NumScanKeys 248, iss_OrderByKeys 256, iss_NumOrderByKeys 264, iss_RuntimeKeys 272, iss_NumRuntimeKeys 280, iss_RuntimeKeysReady 284, iss_RuntimeContext 288, iss_RelationDesc 296, iss_ScanDesc 304, iss_ReorderQueue 312, iss_ReachedEnd 320, iss_OrderByValues 328, iss_OrderByNulls 336, iss_SortSupport 344, iss_OrderByTypByVals 352, iss_OrderByTypLens 360, iss_PscanLen 368]);
-layout!(IndexOnlyScanState, 344, 8, [ss 0, recheckqual 224, ioss_ScanKeys 232, ioss_NumScanKeys 240, ioss_OrderByKeys 248, ioss_NumOrderByKeys 256, ioss_RuntimeKeys 264, ioss_NumRuntimeKeys 272, ioss_RuntimeKeysReady 276, ioss_RuntimeContext 280, ioss_RelationDesc 288, ioss_ScanDesc 296, ioss_TableSlot 304, ioss_VMBuffer 312, ioss_PscanLen 320, ioss_NameCStringAttNums 328, ioss_NameCStringCount 336]);
-layout!(BitmapIndexScanState, 304, 8, [ss 0, biss_result 224, biss_ScanKeys 232, biss_NumScanKeys 240, biss_RuntimeKeys 248, biss_NumRuntimeKeys 256, biss_ArrayKeys 264, biss_NumArrayKeys 272, biss_RuntimeKeysReady 276, biss_RuntimeContext 280, biss_RelationDesc 288, biss_ScanDesc 296]);
-layout!(ParallelBitmapHeapState, 48, 8, [tbmiterator 0, prefetch_iterator 8, mutex 16, prefetch_pages 20, prefetch_target 24, state 28, cv 32]);
-layout!(BitmapHeapScanState, 328, 8, [ss 0, bitmapqualorig 224, tbm 232, tbmiterator 240, tbmres 248, pvmbuffer 256, exact_pages 264, lossy_pages 272, prefetch_iterator 280, prefetch_pages 288, prefetch_target 292, prefetch_maximum 296, initialized 300, shared_tbmiterator 304, shared_prefetch_iterator 312, pstate 320]);
 layout!(SubqueryScanState, 232, 8, [ss 0, subplan 224]);
-layout!(CteScanState, 264, 8, [ss 0, eflags 224, readptr 228, cteplanstate 232, leader 240, cte_table 248, eof_cte 256]);
 layout!(CustomScanState, 264, 8, [ss 0, flags 224, custom_ps 232, pscan_len 240, methods 248, slotOps 256]);
-layout!(JoinState, 216, 8, [ps 0, jointype 200, single_match 204, joinqual 208]);
-layout!(NestLoopState, 232, 8, [js 0, nl_NeedNewOuter 216, nl_MatchedOuter 217, nl_NullInnerTupleSlot 224]);
-layout!(AggregateInstrumentation, 24, 8, [hash_mem_peak 0, hash_disk_used 8, hash_batches_used 16]);
-layout!(SharedAggInfo, 8, 8, [num_workers 0, sinstrument 8]);
-layout!(AggState, 592, 8, [ss 0, aggs 224, numaggs 232, numtrans 236, aggstrategy 240, aggsplit 244, phase 248, numphases 256, current_phase 260, peragg 264, pertrans 272, hashcontext 280, aggcontexts 288, tmpcontext 296, curaggcontext 304, curperagg 312, curpertrans 320, input_done 328, agg_done 329, projected_set 332, current_set 336, grouped_cols 344, all_grouped_cols 352, colnos_needed 360, max_colno_needed 368, all_cols_needed 372, maxsets 376, phases 384, sort_in 392, sort_out 400, sort_slot 408, pergroups 416, grp_firstTuple 424, table_filled 432, num_hashes 436, hash_metacxt 440, hash_tapeset 448, hash_spills 456, hash_spill_rslot 464, hash_spill_wslot 472, hash_batches 480, hash_ever_spilled 488, hash_spill_mode 489, hash_mem_limit 496, hash_ngroups_limit 504, hash_planned_partitions 512, hashentrysize 520, hash_mem_peak 528, hash_ngroups_current 536, hash_disk_used 544, hash_batches_used 552, perhash 560, hash_pergroup 568, all_pergroups 576, shared_info 584]);
-layout!(LimitState, 280, 8, [ps 0, limitOffset 200, limitCount 208, limitOption 216, offset 224, count 232, noCount 240, lstate 244, position 248, subSlot 256, eqfunction 264, last_slot 272]);
 layout!(QualCost, 16, 8, [startup 0, per_tuple 8]);
-layout!(AggClauseCosts, 40, 8, [transCost 0, finalCost 16, transitionSpace 32]);
 layout!(PlannerGlobal, 144, 8, [type_ 0, boundParams 8, subplans 16, subpaths 24, subroots 32, rewindPlanIDs 40, finalrtable 48, finalrteperminfos 56, finalrowmarks 64, resultRelations 72, appendRelations 80, relationOids 88, invalItems 96, paramExecTypes 104, lastPHId 112, lastRowMarkId 116, lastPlanNodeId 120, transientPlan 124, dependsOnRole 125, parallelModeOK 126, parallelModeNeeded 127, maxParallelHazard 128, partition_directory 136]);
 layout!(PlannerInfo, 696, 8, [type_ 0, parse 8, glob 16, query_level 24, parent_root 32, plan_params 40, outer_params 48, simple_rel_array 56, simple_rel_array_size 64, simple_rte_array 72, append_rel_array 80, all_baserels 88, outer_join_rels 96, all_query_rels 104, join_rel_list 112, join_rel_hash 120, join_rel_level 128, join_cur_level 136, init_plans 144, cte_plan_ids 152, multiexpr_params 160, join_domains 168, eq_classes 176, ec_merging_done 184, canon_pathkeys 192, left_join_clauses 200, right_join_clauses 208, full_join_clauses 216, join_info_list 224, last_rinfo_serial 232, all_result_relids 240, leaf_result_relids 248, append_rel_list 256, row_identity_vars 264, rowMarks 272, placeholder_list 280, placeholder_array 288, placeholder_array_size 296, fkey_list 304, query_pathkeys 312, group_pathkeys 320, num_groupby_pathkeys 328, window_pathkeys 336, distinct_pathkeys 344, sort_pathkeys 352, setop_pathkeys 360, part_schemes 368, initial_rels 376, upper_rels 384, upper_targets 448, processed_groupClause 512, processed_distinctClause 520, processed_tlist 528, update_colnos 536, grouping_map 544, minmax_aggs 552, planner_cxt 560, total_table_pages 568, tuple_fraction 576, limit_tuples 584, qual_security_level 592, hasJoinRTEs 596, hasLateralRTEs 597, hasHavingQual 598, hasPseudoConstantQuals 599, hasAlternativeSubPlans 600, placeholdersFrozen 601, hasRecursion 602, agginfos 608, aggtransinfos 616, numOrderedAggs 624, hasNonPartialAggs 628, hasNonSerialAggs 629, wt_param_id 632, non_recursive_path 640, curOuterRels 648, curOuterParams 656, isAltSubplan 664, isUsedSubplan 672, join_search_private 680, partColsUpdated 688]);
 layout!(PartitionSchemeData, 56, 8, [strategy 0, partnatts 2, partopfamily 8, partopcintype 16, partcollation 24, parttyplen 32, parttypbyval 40, partsupfunc 48]);
 layout!(RelOptInfo, 448, 8, [type_ 0, reloptkind 4, relids 8, rows 16, consider_startup 24, consider_param_startup 25, consider_parallel 26, reltarget 32, pathlist 40, ppilist 48, partial_pathlist 56, cheapest_startup_path 64, cheapest_total_path 72, cheapest_unique_path 80, cheapest_parameterized_paths 88, direct_lateral_relids 96, lateral_relids 104, relid 112, reltablespace 116, rtekind 120, min_attr 124, max_attr 126, attr_needed 128, attr_widths 136, notnullattnums 144, nulling_relids 152, lateral_vars 160, lateral_referencers 168, indexlist 176, statlist 184, pages 192, tuples 200, allvisfrac 208, eclass_indexes 216, subroot 224, subplan_params 232, rel_parallel_workers 240, amflags 244, serverid 248, userid 252, useridiscurrent 256, fdwroutine 264, fdw_private 272, unique_for_rels 280, non_unique_for_rels 288, baserestrictinfo 296, baserestrictcost 304, baserestrict_min_security 320, joininfo 328, has_eclass_joins 336, consider_partitionwise_join 337, parent 344, top_parent 352, top_parent_relids 360, part_scheme 368, nparts 376, boundinfo 384, partbounds_merged 392, partition_qual 400, part_rels 408, live_parts 416, all_partrels 424, partexprs 432, nullable_partexprs 440]);
 layout!(IndexOptInfo, 192, 8, [type_ 0, indexoid 4, reltablespace 8, rel 16, pages 24, tuples 32, tree_height 40, ncolumns 44, nkeycolumns 48, indexkeys 56, indexcollations 64, opfamily 72, opcintype 80, sortopfamily 88, reverse_sort 96, nulls_first 104, opclassoptions 112, canreturn 120, relam 128, indexprs 136, indpred 144, indextlist 152, indrestrictinfo 160, predOK 168, unique 169, immediate 170, hypothetical 171, amcanorderbyop 172, amoptionalkey 173, amsearcharray 174, amsearchnulls 175, amhasgettuple 176, amhasgetbitmap 177, amcanparallel 178, amcanmarkpos 179, amcostestimate 184]);
-layout!(StatisticExtInfo, 48, 8, [type_ 0, statOid 4, inherit 8, rel 16, kind 24, keys 32, exprs 40]);
 layout!(JoinDomain, 16, 8, [type_ 0, jd_relids 8]);
 layout!(EquivalenceClass, 80, 8, [type_ 0, ec_opfamilies 8, ec_collation 16, ec_members 24, ec_sources 32, ec_derives 40, ec_relids 48, ec_has_const 56, ec_has_volatile 57, ec_broken 58, ec_sortref 60, ec_min_security 64, ec_max_security 68, ec_merged 72]);
-layout!(EquivalenceMember, 48, 8, [type_ 0, em_expr 8, em_relids 16, em_is_const 24, em_is_child 25, em_datatype 28, em_jdomain 32, em_parent 40]);
 layout!(PathKey, 32, 8, [type_ 0, pk_eclass 8, pk_opfamily 16, pk_strategy 20, pk_nulls_first 24]);
 layout!(PathTarget, 48, 8, [type_ 0, exprs 8, sortgrouprefs 16, cost 24, width 40, has_volatile_expr 44]);
 layout!(ParamPathInfo, 40, 8, [type_ 0, ppi_req_outer 8, ppi_rows 16, ppi_clauses 24, ppi_serials 32]);
 layout!(Path, 72, 8, [type_ 0, pathtype 4, parent 8, pathtarget 16, param_info 24, parallel_aware 32, parallel_safe 33, parallel_workers 36, rows 40, startup_cost 48, total_cost 56, pathkeys 64]);
 layout!(IndexPath, 128, 8, [path 0, indexinfo 72, indexclauses 80, indexorderbys 88, indexorderbycols 96, indexscandir 104, indextotalcost 112, indexselectivity 120]);
-layout!(IndexClause, 40, 8, [type_ 0, rinfo 8, indexquals 16, lossy 24, indexcol 26, indexcols 32]);
 layout!(BitmapHeapPath, 80, 8, [path 0, bitmapqual 72]);
-layout!(BitmapAndPath, 88, 8, [path 0, bitmapquals 72, bitmapselectivity 80]);
-layout!(BitmapOrPath, 88, 8, [path 0, bitmapquals 72, bitmapselectivity 80]);
-layout!(TidPath, 80, 8, [path 0, tidquals 72]);
-layout!(TidRangePath, 80, 8, [path 0, tidrangequals 72]);
 layout!(SubqueryScanPath, 80, 8, [path 0, subpath 72]);
-layout!(ForeignPath, 96, 8, [path 0, fdw_outerpath 72, fdw_restrictinfo 80, fdw_private 88]);
 layout!(CustomPath, 112, 8, [path 0, flags 72, custom_paths 80, custom_restrictinfo 88, custom_private 96, methods 104]);
-layout!(AppendPath, 96, 8, [path 0, subpaths 72, first_partial_path 80, limit_tuples 88]);
-layout!(MergeAppendPath, 88, 8, [path 0, subpaths 72, limit_tuples 80]);
-layout!(GroupResultPath, 80, 8, [path 0, quals 72]);
-layout!(MaterialPath, 80, 8, [path 0, subpath 72]);
-layout!(MemoizePath, 120, 8, [path 0, subpath 72, hash_operators 80, param_exprs 88, singlerow 96, binary_mode 97, calls 104, est_entries 112]);
-layout!(UniquePath, 104, 8, [path 0, subpath 72, umethod 80, in_operators 88, uniq_exprs 96]);
 layout!(GatherPath, 88, 8, [path 0, subpath 72, single_copy 80, num_workers 84]);
 layout!(GatherMergePath, 88, 8, [path 0, subpath 72, num_workers 80]);
 layout!(JoinPath, 104, 8, [path 0, jointype 72, inner_unique 76, outerjoinpath 80, innerjoinpath 88, joinrestrictinfo 96]);
 layout!(NestPath, 104, 8, [jpath 0]);
 layout!(MergePath, 136, 8, [jpath 0, path_mergeclauses 104, outersortkeys 112, innersortkeys 120, skip_mark_restore 128, materialize_inner 129]);
 layout!(HashPath, 128, 8, [jpath 0, path_hashclauses 104, num_batches 112, inner_rows_total 120]);
-layout!(ProjectionPath, 88, 8, [path 0, subpath 72, dummypp 80]);
-layout!(ProjectSetPath, 80, 8, [path 0, subpath 72]);
 layout!(SortPath, 80, 8, [path 0, subpath 72]);
-layout!(IncrementalSortPath, 88, 8, [spath 0, nPresortedCols 80]);
-layout!(GroupPath, 96, 8, [path 0, subpath 72, groupClause 80, qual 88]);
-layout!(UpperUniquePath, 88, 8, [path 0, subpath 72, numkeys 80]);
-layout!(AggPath, 120, 8, [path 0, subpath 72, aggstrategy 80, aggsplit 84, numGroups 88, transitionSpace 96, groupClause 104, qual 112]);
 layout!(GroupingSetsPath, 112, 8, [path 0, subpath 72, aggstrategy 80, rollups 88, qual 96, transitionSpace 104]);
-layout!(MinMaxAggPath, 88, 8, [path 0, mmaggregates 72, quals 80]);
-layout!(WindowAggPath, 112, 8, [path 0, subpath 72, winclause 80, qual 88, runCondition 96, topwindow 104]);
-layout!(SetOpPath, 112, 8, [path 0, subpath 72, cmd 80, strategy 84, distinctList 88, flagColIdx 96, firstFlag 100, numGroups 104]);
-layout!(RecursiveUnionPath, 112, 8, [path 0, leftpath 72, rightpath 80, distinctList 88, wtParam 96, numGroups 104]);
-layout!(LockRowsPath, 96, 8, [path 0, subpath 72, rowMarks 80, epqParam 88]);
-layout!(ModifyTablePath, 176, 8, [path 0, subpath 72, operation 80, canSetTag 84, nominalRelation 88, rootRelation 92, partColsUpdated 96, resultRelations 104, updateColnosLists 112, withCheckOptionLists 120, returningLists 128, rowMarks 136, onconflict 144, epqParam 152, mergeActionLists 160, mergeJoinConditions 168]);
 layout!(LimitPath, 104, 8, [path 0, subpath 72, limitOffset 80, limitCount 88, limitOption 96]);
 layout!(RestrictInfo, 240, 8, [type_ 0, clause 8, is_pushed_down 16, can_join 17, pseudoconstant 18, has_clone 19, is_clone 20, leakproof 21, has_volatile 24, security_level 28, num_base_rels 32, clause_relids 40, required_relids 48, incompatible_relids 56, outer_relids 64, left_relids 72, right_relids 80, orclause 88, rinfo_serial 96, parent_ec 104, eval_cost 112, norm_selec 128, outer_selec 136, mergeopfamilies 144, left_ec 152, right_ec 160, left_em 168, right_em 176, scansel_cache 184, outer_is_left 192, hashjoinoperator 196, left_bucketsize 200, right_bucketsize 208, left_mcvfreq 216, right_mcvfreq 224, left_hasheqoperator 232, right_hasheqoperator 236]);
 layout!(PlaceHolderVar, 40, 8, [xpr 0, phexpr 8, phrels 16, phnullingrels 24, phid 32, phlevelsup 36]);
 layout!(SpecialJoinInfo, 104, 8, [type_ 0, min_lefthand 8, min_righthand 16, syn_lefthand 24, syn_righthand 32, jointype 40, ojrelid 44, commute_above_l 48, commute_above_r 56, commute_below_l 64, commute_below_r 72, lhs_strict 80, semi_can_btree 81, semi_can_hash 82, semi_operators 88, semi_rhs_exprs 96]);
 layout!(AppendRelInfo, 56, 8, [type_ 0, parent_relid 4, child_relid 8, parent_reltype 12, child_reltype 16, translated_vars 24, num_child_cols 32, parent_colnos 40, parent_reloid 48]);
 layout!(PlaceHolderInfo, 48, 8, [type_ 0, phid 4, ph_var 8, ph_eval_at 16, ph_lateral 24, ph_needed 32, ph_width 40]);
-layout!(PlannerParamItem, 24, 8, [type_ 0, item 8, paramId 16]);
 layout!(SemiAntiJoinFactors, 16, 8, [outer_match_frac 0, match_count 8]);
 layout!(JoinPathExtraData, 56, 8, [restrictlist 0, mergeclause_list 8, inner_unique 16, sjinfo 24, semifactors 32, param_source_rels 48]);
-layout!(GroupPathExtraData, 120, 8, [flags 0, partial_costs_set 4, agg_partial_costs 8, agg_final_costs 48, target_parallel_safe 88, havingQual 96, targetList 104, patype 112]);
-layout!(JoinCostWorkspace, 88, 8, [startup_cost 0, total_cost 8, run_cost 16, inner_run_cost 24, inner_rescan_run_cost 32, outer_rows 40, inner_rows 48, outer_skip_rows 56, inner_skip_rows 64, numbuckets 72, numbatches 76, inner_rows_total 80]);
-layout!(AggInfo, 32, 8, [type_ 0, aggrefs 8, transno 16, shareable 20, finalfn_oid 24]);
-layout!(TsmRoutine, 72, 8, [type_ 0, parameterTypes 8, repeatable_across_queries 16, repeatable_across_scans 17, SampleScanGetSampleSize 24, InitSampleScan 32, BeginSampleScan 40, NextSampleBlock 48, NextSampleTuple 56, EndSampleScan 64]);
-layout!(XLogPageHeaderData, 24, 8, [xlp_magic 0, xlp_info 2, xlp_tli 4, xlp_pageaddr 8, xlp_rem_len 16]);
-layout!(XLogLongPageHeaderData, 40, 8, [std 0, xlp_sysid 24, xlp_seg_size 32, xlp_xlog_blcksz 36]);
-layout!(XLogRecData, 24, 8, [next 0, data 8, len 16]);
-layout!(RmgrData, 64, 8, [rm_name 0, rm_redo 8, rm_desc 16, rm_identify 24, rm_startup 32, rm_cleanup 40, rm_mask 48, rm_decode 56]);
-layout!(ParseState, 224, 8, [parentParseState 0, p_sourcetext 8, p_rtable 16, p_rteperminfos 24, p_joinexprs 32, p_nullingrels 40, p_joinlist 48, p_namespace 56, p_lateral_active 64, p_ctenamespace 72, p_future_ctes 80, p_parent_cte 88, p_target_relation 96, p_target_nsitem 104, p_is_insert 112, p_windowdefs 120, p_expr_kind 128, p_next_resno 132, p_multiassign_exprs 136, p_locking_clause 144, p_locked_from_parent 152, p_resolve_unknowns 153, p_queryEnv 160, p_hasAggs 168, p_hasWindowFuncs 169, p_hasTargetSRFs 170, p_hasSubLinks 171, p_hasModifyingCTE 172, p_last_srf 176, p_pre_columnref_hook 184, p_post_columnref_hook 192, p_paramref_hook 200, p_coerce_param_hook 208, p_ref_hook_state 216]);
-layout!(ParseNamespaceItem, 48, 8, [p_names 0, p_rte 8, p_rtindex 16, p_perminfo 24, p_nscolumns 32, p_rel_visible 40, p_cols_visible 41, p_lateral_only 42, p_lateral_ok 43]);
-layout!(ParseNamespaceColumn, 28, 4, [p_varno 0, p_varattno 4, p_vartype 8, p_vartypmod 12, p_varcollid 16, p_varnosyn 20, p_varattnosyn 24, p_dontexpand 26]);
 layout!(ValidateIndexState, 32, 8, [tuplesort 0, htups 8, itups 16, tups_inserted 24]);
-layout!(SearchPathMatcher, 24, 8, [schemas 0, addCatalog 8, addTemp 9, generation 16]);
-layout!(FormData_pg_aggregate, 64, 4, [aggfnoid 0, aggkind 4, aggnumdirectargs 6, aggtransfn 8, aggfinalfn 12, aggcombinefn 16, aggserialfn 20, aggdeserialfn 24, aggmtransfn 28, aggminvtransfn 32, aggmfinalfn 36, aggfinalextra 40, aggmfinalextra 41, aggfinalmodify 42, aggmfinalmodify 43, aggsortop 44, aggtranstype 48, aggtransspace 52, aggmtranstype 56, aggmtransspace 60]);
-layout!(FormData_pg_am, 76, 4, [oid 0, amname 4, amhandler 68, amtype 72]);
-layout!(FormData_pg_amop, 32, 4, [oid 0, amopfamily 4, amoplefttype 8, amoprighttype 12, amopstrategy 16, amoppurpose 18, amopopr 20, amopmethod 24, amopsortfamily 28]);
-layout!(FormData_pg_amproc, 24, 4, [oid 0, amprocfamily 4, amproclefttype 8, amprocrighttype 12, amprocnum 16, amproc 20]);
-layout!(FormData_pg_constraint, 104, 4, [oid 0, conname 4, connamespace 68, contype 72, condeferrable 73, condeferred 74, convalidated 75, conrelid 76, contypid 80, conindid 84, conparentid 88, confrelid 92, confupdtype 96, confdeltype 97, confmatchtype 98, conislocal 99, coninhcount 100, connoinherit 102]);
-layout!(FormData_pg_database, 96, 4, [oid 0, datname 4, datdba 68, encoding 72, datlocprovider 76, datistemplate 77, datallowconn 78, dathasloginevt 79, datconnlimit 80, datfrozenxid 84, datminmxid 88, dattablespace 92]);
-layout!(FormData_pg_depend, 28, 4, [classid 0, objid 4, objsubid 8, refclassid 12, refobjid 16, refobjsubid 20, deptype 24]);
-layout!(FormData_pg_description, 12, 4, [objoid 0, classoid 4, objsubid 8]);
-layout!(FormData_pg_inherits, 16, 4, [inhrelid 0, inhparent 4, inhseqno 8, inhdetachpending 12]);
-layout!(FormData_pg_operator, 112, 4, [oid 0, oprname 4, oprnamespace 68, oprowner 72, oprkind 76, oprcanmerge 77, oprcanhash 78, oprleft 80, oprright 84, oprresult 88, oprcom 92, oprnegate 96, oprcode 100, oprrest 104, oprjoin 108]);
-layout!(FormData_pg_opfamily, 80, 4, [oid 0, opfmethod 4, opfname 8, opfnamespace 72, opfowner 76]);
-layout!(FormData_pg_proc, 136, 4, [oid 0, proname 4, pronamespace 68, proowner 72, prolang 76, procost 80, prorows 84, provariadic 88, prosupport 92, prokind 96, prosecdef 97, proleakproof 98, proisstrict 99, proretset 100, provolatile 101, proparallel 102, pronargs 104, pronargdefaults 106, prorettype 108, proargtypes 112]);
-layout!(FormData_pg_statistic, 72, 4, [starelid 0, staattnum 4, stainherit 6, stanullfrac 8, stawidth 12, stadistinct 16, stakind1 20, stakind2 22, stakind3 24, stakind4 26, stakind5 28, staop1 32, staop2 36, staop3 40, staop4 44, staop5 48, stacoll1 52, stacoll2 56, stacoll3 60, stacoll4 64, stacoll5 68]);
-layout!(FormData_pg_trigger, 124, 4, [oid 0, tgrelid 4, tgparentid 8, tgname 12, tgfoid 76, tgtype 80, tgenabled 82, tgisinternal 83, tgconstrrelid 84, tgconstrindid 88, tgconstraint 92, tgdeferrable 96, tginitdeferred 97, tgnargs 98, tgattr 100]);
-layout!(xl_smgr_truncate, 20, 4, [blkno 0, rlocator 4, flags 16]);
 layout!(QueryCompletion, 16, 8, [commandTag 0, nprocessed 8]);
 layout!(_DestReceiver, 40, 8, [receiveSlot 0, rStartup 8, rShutdown 16, rDestroy 24, mydest 32]);
-layout!(ExpandedObjectMethods, 16, 8, [get_flat_size 0, flatten_into 8]);
-layout!(ExpandedObjectHeader, 48, 8, [vl_len_ 0, eoh_methods 8, eoh_context 16, eoh_rw_ptr 24, eoh_ro_ptr 34]);
 layout!(ArrayType, 16, 4, [vl_len_ 0, ndim 4, dataoffset 8, elemtype 12]);
-layout!(ArrayBuildState, 48, 8, [mcontext 0, dvalues 8, dnulls 16, alen 24, nelems 28, element_type 32, typlen 36, typbyval 38, typalign 39, private_cxt 40]);
 layout!(ArrayMetaState, 72, 8, [element_type 0, typlen 4, typbyval 6, typalign 7, typdelim 8, typioparam 12, typiofunc 16, proc_ 24]);
-layout!(EventTriggerData, 32, 8, [type_ 0, event 8, parsetree 16, tag 24]);
 layout!(QueryDesc, 112, 8, [operation 0, plannedstmt 8, sourceText 16, snapshot 24, crosscheck_snapshot 32, dest 40, params 48, queryEnv 56, instrument_options 64, tupDesc 72, estate 80, planstate 88, already_executed 96, totaltime 104]);
-layout!(MemoryContextCounters, 32, 8, [nblocks 0, freechunks 8, totalspace 16, freespace 24]);
-layout!(MemoryContextMethods, 72, 8, []);
-layout!(MemoryContextData, 80, 8, [type_ 0, isReset 4, allowInCritSection 5, mem_allocated 8, methods 16, parent 24, firstchild 32, prevchild 40, nextchild 48, name 56, ident 64, reset_cbs 72]);
-layout!(ExplainWorkersState, 40, 8, [num_workers 0, worker_inited 8, worker_str 16, worker_state_save 24, prev_str 32]);
 layout!(ExplainState, 96, 8, [str_ 0, verbose 8, analyze 9, costs 10, buffers 11, wal 12, timing 13, summary 14, memory 15, settings 16, generic 17, serialize 20, format 24, indent 28, grouping_stack 32, pstmt 40, rtable 48, rtable_names 56, deparse_cxt 64, printed_subplans 72, hide_workers 80, workers_state 88]);
-layout!(CachedPlanSource, 200, 8, [magic 0, raw_parse_tree 8, query_string 16, commandTag 24, param_types 32, num_params 40, parserSetup 48, parserSetupArg 56, cursor_options 64, fixed_result 68, resultDesc 72, context 80, query_list 88, relationOids 96, invalItems 104, search_path 112, query_context 120, rewriteRoleId 128, rewriteRowSecurity 132, dependsOnRLS 133, gplan 136, is_oneshot 144, is_complete 145, is_saved 146, is_valid 147, generation 148, node 152, generic_cost 168, total_custom_cost 176, num_custom_plans 184, num_generic_plans 192]);
-layout!(CachedPlan, 48, 8, [magic 0, stmt_list 8, is_oneshot 16, is_saved 17, is_valid 18, planRoleId 20, dependsOnRole 24, saved_xmin 28, generation 32, refcount 36, context 40]);
-layout!(PreparedStatement, 88, 8, [stmt_name 0, plansource 64, from_sql 72, prepare_time 80]);
-layout!(TriggerData, 80, 8, [type_ 0, tg_event 4, tg_relation 8, tg_trigtuple 16, tg_newtuple 24, tg_trigger 32, tg_trigslot 40, tg_newslot 48, tg_oldtable 56, tg_newtable 64, tg_updatedcols 72]);
-layout!(TransitionCaptureState, 40, 8, [tcs_delete_old_table 0, tcs_update_old_table 1, tcs_update_new_table 2, tcs_insert_new_table 3, tcs_original_insert_tuple 8, tcs_insert_private 16, tcs_update_private 24, tcs_delete_private 32]);
 layout!(VacuumParams, 44, 4, [options 0, freeze_min_age 4, freeze_table_age 8, multixact_freeze_min_age 12, multixact_freeze_table_age 16, is_wraparound 20, log_min_duration 24, index_cleanup 28, truncate 32, toast_parent 36, nworkers 40]);
 layout!(VacuumCutoffs, 24, 4, [relfrozenxid 0, relminmxid 4, OldestXmin 8, OldestMxact 12, FreezeLimit 16, MultiXactCutoff 20]);
-layout!(ScanKeywordList, 32, 8, [kw_string 0, kw_offsets 8, hash 16, num_keywords 24, max_kw_len 28]);
-layout!(PGLZ_Strategy, 24, 4, [min_input_size 0, max_input_size 4, min_comp_rate 8, first_success_by 12, match_size_good 16, match_size_drop 20]);
 layout!(pg_prng_state, 16, 8, [s0 0, s1 8]);
-layout!(SQLFunctionParseInfo, 40, 8, [fname 0, nargs 8, argtypes 16, argnames 24, collation 32]);
-layout!(AggStatePerTransData, 376, 8, [aggref 0, aggshared 8, aggsortrequired 9, numInputs 12, numTransInputs 16, transfn_oid 20, serialfn_oid 24, deserialfn_oid 28, aggtranstype 32, transfn 40, serialfn 88, deserialfn 136, aggCollation 184, numSortCols 188, numDistinctCols 192, sortColIdx 200, sortOperators 208, sortCollations 216, sortNullsFirst 224, equalfnOne 232, equalfnMulti 280, initValue 288, initValueIsNull 296, inputtypeLen 298, transtypeLen 300, inputtypeByVal 302, transtypeByVal 303, sortslot 304, uniqslot 312, sortdesc 320, lastdatum 328, lastisnull 336, haslast 337, sortstates 344, transfn_fcinfo 352, serialfn_fcinfo 360, deserialfn_fcinfo 368]);
-layout!(AggStatePerAggData, 88, 8, [aggref 0, transno 8, finalfn_oid 12, finalfn 16, numFinalArgs 64, aggdirectargs 72, resulttypeLen 80, resulttypeByVal 82, shareable 83]);
-layout!(AggStatePerGroupData, 16, 8, [transValue 0, transValueIsNull 8, noTransValue 9]);
-layout!(AggStatePerPhaseData, 88, 8, [aggstrategy 0, numsets 4, gset_lengths 8, grouped_cols 16, eqfunctions 24, aggnode 32, sortnode 40, evaltrans 48, evaltrans_cache 56]);
-layout!(AggStatePerHashData, 88, 8, [hashtable 0, hashiter 8, hashslot 24, hashfunctions 32, eqfuncoids 40, numCols 48, numhashGrpCols 52, largestGrpColIdx 56, hashGrpColIdxInput 64, hashGrpColIdxHash 72, aggnode 80]);
-layout!(PortalData, 232, 8, [name 0, prepStmtName 8, portalContext 16, resowner 24, cleanup 32, createSubid 40, activeSubid 44, createLevel 48, sourceText 56, commandTag 64, qc 72, stmts 88, cplan 96, portalParams 104, queryEnv 112, strategy 120, cursorOptions 124, run_once 128, status 132, portalPinned 136, autoHeld 137, queryDesc 144, tupDesc 152, formats 160, portalSnapshot 168, holdStore 176, holdContext 184, holdSnapshot 192, atStart 200, atEnd 201, portalPos 208, creation_time 216, visible 224]);
-layout!(SPITupleTable, 56, 8, [tupdesc 0, vals 8, numvals 16, alloced 24, tuptabcxt 32, next 40, subid 48]);
-layout!(binaryheap, 32, 8, [bh_size 0, bh_space 4, bh_has_heap_property 8, bh_compare 16, bh_arg 24, bh_nodes 32]);
 layout!(CustomPathMethods, 24, 8, [CustomName 0, PlanCustomPath 8, ReparameterizeCustomPathByChild 16]);
 layout!(CustomScanMethods, 16, 8, [CustomName 0, CreateCustomScanState 8]);
 layout!(CustomExecMethods, 104, 8, [CustomName 0, BeginCustomScan 8, ExecCustomScan 16, EndCustomScan 24, ReScanCustomScan 32, MarkPosCustomScan 40, RestrPosCustomScan 48, EstimateDSMCustomScan 56, InitializeDSMCustomScan 64, ReInitializeDSMCustomScan 72, InitializeWorkerCustomScan 80, ShutdownCustomScan 88, ExplainCustomScan 96]);
-layout!(SupportRequestSimplify, 24, 8, [type_ 0, root 8, fcall 16]);
-layout!(SupportRequestSelectivity, 64, 8, [type_ 0, root 8, funcid 16, args 24, inputcollid 32, is_join 36, varRelid 40, jointype 44, sjinfo 48, selectivity 56]);
-layout!(SupportRequestIndexCondition, 64, 8, [type_ 0, root 8, funcid 16, node 24, indexarg 32, index 40, indexcol 48, opfamily 52, indexcollation 56, lossy 60]);
-layout!(core_YYSTYPE, 8, 8, [ival 0, str_ 0, keyword 0]);
-layout!(core_yy_extra_type, 88, 8, [scanbuf 0, scanbuflen 8, keywordlist 16, keyword_tokens 24, backslash_quote 32, escape_string_warning 36, standard_conforming_strings 37, literalbuf 40, literallen 48, literalalloc 52, state_before_str_stop 56, xcdepth 60, dolqstart 64, save_yylloc 72, utf16_first_part 76, warn_on_first_escape 80, saw_non_ascii 81]);
-layout!(PartitionDescData, 48, 8, [nparts 0, detached_exist 4, oids 8, is_leaf 16, boundinfo 24, last_found_datum_index 32, last_found_part_index 36, last_found_count 40]);
-layout!(PartitionPruneContext, 80, 8, [strategy 0, partnatts 4, nparts 8, boundinfo 16, partcollation 24, partsupfunc 32, stepcmpfuncs 40, ppccontext 48, planstate 56, exprcontext 64, exprstates 72]);
-layout!(sockaddr_storage, 128, 8, []);
-layout!(SockAddr, 136, 8, [addr 0, salen 128]);
-layout!(PgBackendSSLStatus, 324, 4, [ssl_bits 0, ssl_version 4, ssl_cipher 68, ssl_client_dn 132, ssl_client_serial 196, ssl_issuer_dn 260]);
-layout!(PgBackendGSSStatus, 67, 1, [gss_princ 0, gss_auth 64, gss_enc 65, gss_delegation 66]);
-layout!(PgBackendStatus, 432, 8, [st_changecount 0, st_procpid 4, st_backendType 8, st_proc_start_timestamp 16, st_xact_start_timestamp 24, st_activity_start_timestamp 32, st_state_start_timestamp 40, st_databaseid 48, st_userid 52, st_clientaddr 56, st_clienthostname 192, st_ssl 200, st_sslstatus 208, st_gss 216, st_gssstatus 224, st_state 232, st_appname 240, st_activity_raw 248, st_progress_command 256, st_progress_command_target 260, st_progress_param 264, st_query_id 424]);
-layout!(LocalPgBackendStatus, 456, 8, [backendStatus 0, proc_number 432, backend_xid 436, backend_xmin 440, backend_subxact_count 444, backend_subxact_overflowed 448]);
-layout!(PgStat_TableCounts, 112, 8, [numscans 0, tuples_returned 8, tuples_fetched 16, tuples_inserted 24, tuples_updated 32, tuples_deleted 40, tuples_hot_updated 48, tuples_newpage_updated 56, truncdropped 64, delta_live_tuples 72, delta_dead_tuples 80, changed_tuples 88, blocks_fetched 96, blocks_hit 104]);
-layout!(PgStat_TableStatus, 136, 8, [id 0, shared 4, trans 8, counts 16, relation 128]);
-layout!(PgStat_TableXactStatus, 88, 8, [tuples_inserted 0, tuples_updated 8, tuples_deleted 16, truncdropped 24, inserted_pre_truncdrop 32, updated_pre_truncdrop 40, deleted_pre_truncdrop 48, nest_level 56, upper 64, parent 72, next 80]);
-layout!(PgStat_StatTabEntry, 184, 8, [numscans 0, lastscan 8, tuples_returned 16, tuples_fetched 24, tuples_inserted 32, tuples_updated 40, tuples_deleted 48, tuples_hot_updated 56, tuples_newpage_updated 64, live_tuples 72, dead_tuples 80, mod_since_analyze 88, ins_since_vacuum 96, blocks_fetched 104, blocks_hit 112, last_vacuum_time 120, vacuum_count 128, last_autovacuum_time 136, autovacuum_count 144, last_analyze_time 152, analyze_count 160, last_autoanalyze_time 168, autoanalyze_count 176]);
-layout!(re_pattern_buffer, 64, 8, [buffer 0, allocated 8, used 16, syntax 24, fastmap 32, translate 40, re_nsub 48]);
-layout!(pg_regex_t, 64, 8, [re_magic 0, re_nsub 8, re_info 16, re_csize 24, re_endp 32, re_collation 40, re_guts 48, re_fns 56]);
-layout!(pg_regmatch_t, 16, 8, [rm_so 0, rm_eo 8]);
-layout!(rm_detail_t, 16, 8, [rm_extend 0]);
-layout!(ReorderBufferChange__bindgen_ty_1__bindgen_ty_1, 32, 8, [rlocator 0, clear_toast_afterwards 12, oldtuple 16, newtuple 24]);
-layout!(ReorderBufferChange__bindgen_ty_1__bindgen_ty_2, 24, 8, [nrelids 0, cascade 8, restart_seqs 9, relids 16]);
-layout!(ReorderBufferChange__bindgen_ty_1__bindgen_ty_3, 24, 8, [prefix 0, message_size 8, message 16]);
-layout!(ReorderBufferChange__bindgen_ty_1__bindgen_ty_4, 36, 4, [locator 0, tid 12, cmin 20, cmax 24, combocid 28, subxid 32]);
-layout!(ReorderBufferChange__bindgen_ty_1__bindgen_ty_5, 16, 8, [ninvalidations 0, invalidations 8]);
-layout!(ReorderBufferChange__bindgen_ty_1, 40, 8, [tp 0, truncate 0, msg 0, snapshot 0, command_id 0, tuplecid 0, inval 0]);
-layout!(ReorderBufferChange, 88, 8, [lsn 0, action 8, txn 16, origin_id 24, data 32, node 72]);
-layout!(ReorderBufferTXN__bindgen_ty_1, 8, 8, [commit_time 0, prepare_time 0, abort_time 0]);
-layout!(ReorderBufferTXN, 344, 8, [txn_flags 0, xid 4, toplevel_xid 8, gid 16, first_lsn 24, final_lsn 32, end_lsn 40, toptxn 48, restart_decoding_lsn 56, origin_id 64, origin_lsn 72, xact_time 80, base_snapshot 88, base_snapshot_lsn 96, base_snapshot_node 104, snapshot_now 120, command_id 128, nentries 136, nentries_mem 144, changes 152, tuplecids 168, ntuplecids 184, tuplecid_hash 192, toast_hash 200, subtxns 208, nsubtxns 224, ninvalidations 228, invalidations 232, node 240, catchange_node 256, txn_node 272, size 296, total_size 304, concurrent_abort 312, output_plugin_private 320, ninvalidations_distributed 328, invalidations_distributed 336]);
-layout!(ReorderBuffer, 376, 8, [by_txn 0, toplevel_by_lsn 8, txns_by_base_snapshot_lsn 24, catchange_txns 40, by_txn_last_xid 64, by_txn_last_txn 72, begin 80, apply_change 88, apply_truncate 96, commit 104, message 112, begin_prepare 120, prepare 128, commit_prepared 136, rollback_prepared 144, stream_start 152, stream_stop 160, stream_abort 168, stream_prepare 176, stream_commit 184, stream_change 192, stream_message 200, stream_truncate 208, update_progress_txn 216, private_data 224, output_rewrites 232, context 240, change_context 248, txn_context 256, tup_context 264, current_restart_decoding_lsn 272, outbuf 280, outbufsize 288, size 296, txn_heap 304, spillTxns 312, spillCount 320, spillBytes 328, streamTxns 336, streamCount 344, streamBytes 352, totalTxns 360, totalBytes 368]);
 layout!(OutputPluginOptions, 8, 4, [output_type 0, receive_rewrites 4]);
 layout!(OutputPluginCallbacks, 168, 8, [startup_cb 0, begin_cb 8, change_cb 16, truncate_cb 24, commit_cb 32, message_cb 40, filter_by_origin_cb 48, shutdown_cb 56, filter_prepare_cb 64, begin_prepare_cb 72, prepare_cb 80, commit_prepared_cb 88, rollback_prepared_cb 96, stream_start_cb 104, stream_stop_cb 112, stream_abort_cb 120, stream_prepare_cb 128, stream_commit_cb 136, stream_change_cb 144, stream_message_cb 152, stream_truncate_cb 160]);
-layout!(ReplicationSlotPersistentData, 184, 8, [name 0, database 64, persistency 68, xmin 72, catalog_xmin 76, restart_lsn 80, invalidated 88, confirmed_flush 96, two_phase_at 104, two_phase 112, plugin 113, synced 177, failover 178]);
-#[cfg(target_arch = "x86_64")]
-layout!(ReplicationSlot, 280, 8, [mutex 0, in_use 1, active_pid 4, just_dirtied 8, dirty 9, effective_xmin 12, effective_catalog_xmin 16, data 24, io_in_progress_lock 208, active_cv 224, candidate_catalog_xmin 236, candidate_xmin_lsn 240, candidate_restart_valid 248, candidate_restart_lsn 256, last_saved_confirmed_flush 264, inactive_since 272]);
-#[cfg(target_arch = "aarch64")]
-layout!(ReplicationSlot, 280, 8, [mutex 0, in_use 4, active_pid 8, just_dirtied 12, dirty 13, effective_xmin 16, effective_catalog_xmin 20, data 24, io_in_progress_lock 208, active_cv 224, candidate_catalog_xmin 236, candidate_xmin_lsn 240, candidate_restart_valid 248, candidate_restart_lsn 256, last_saved_confirmed_flush 264, inactive_since 272]);
-layout!(ReplicationSlotCtlData, 280, 8, [replication_slots 0]);
 layout!(LogicalDecodingContext, 304, 8, [context 0, slot 8, reader 16, reorder 24, snapshot_builder 32, fast_forward 40, callbacks 48, options 216, output_plugin_options 224, prepare_write 232, write 240, update_progress 248, out 256, output_plugin_private 264, output_writer_private 272, streaming 280, twophase 281, twophase_opt_given 282, accept_writes 283, prepared_write 284, write_location 288, write_xid 296, end_xact 300, processing_required 301]);
 layout!(XLogRecordBuffer, 24, 8, [origptr 0, endptr 8, record 16]);
 layout!(WalSnd, 104, 8, [pid 0, state 4, sentPtr 8, needreload 16, write 24, flush 32, apply 40, writeLag 48, flushLag 56, applyLag 64, sync_standby_priority 72, mutex 76, latch 80, replyTime 88, kind 96]);
-layout!(WalSndCtlData, 112, 8, [SyncRepQueue 0, lsn 48, sync_standbys_status 72, wal_flush_cv 76, wal_replay_cv 88, wal_confirm_rcv_cv 100, walsnds 112]);
 layout!(Barrier, 36, 4, [mutex 0, phase 4, participants 8, arrived 12, elected 16, static_party 20, condition_variable 24]);
-layout!(buftag, 20, 4, [spcOid 0, dbOid 4, relNumber 8, forkNum 12, blockNum 16]);
-layout!(BufferDesc, 52, 4, [tag 0, buf_id 20, state 24, wait_backend_pgprocno 28, freeNext 32, content_lock 36]);
-layout!(BufferDescPadded, 64, 4, [bufferdesc 0, pad 0]);
-layout!(config_enum_entry, 16, 8, [name 0, val 8, hidden 12]);
-layout!(TSDictionaryCacheEntry, 80, 8, [dictId 0, isvalid 4, lexizeOid 8, lexize 16, dictCtx 64, dictData 72]);
-layout!(ListDictionary, 16, 8, [len 0, dictIds 8]);
-layout!(TSConfigCacheEntry, 24, 8, [cfgId 0, isvalid 4, prsId 8, lenmap 12, map 16]);
-layout!(TSLexeme, 16, 8, [nvariant 0, flags 2, lexeme 8]);
-layout!(DictSubState, 16, 8, [isend 0, getnext 1, private_state 8]);
-layout!(catcache, 448, 8, [id 0, cc_nbuckets 4, cc_tupdesc 8, cc_bucket 16, cc_hashfunc 24, cc_fastequal 56, cc_keyno 88, cc_nkeys 104, cc_ntup 108, cc_nlist 112, cc_nlbuckets 116, cc_lbucket 120, cc_relname 128, cc_reloid 136, cc_indexoid 140, cc_relisshared 144, cc_next 152, cc_skey 160]);
-layout!(catctup, 104, 8, [ct_magic 0, hash_value 4, keys 8, cache_elem 40, refcount 56, dead 60, negative 61, tuple 64, c_list 88, my_cache 96]);
-layout!(catclist, 80, 8, [cl_magic 0, hash_value 4, cache_elem 8, keys 24, refcount 56, dead 60, ordered 61, nkeys 62, n_members 64, my_cache 72, members 80]);
-layout!(DateTimeErrorExtra, 16, 8, [dtee_timezone 0, dtee_abbrev 8]);
-layout!(config_var_val, 8, 8, [boolval 0, intval 0, realval 0, stringval 0, enumval 0]);
-layout!(config_var_value, 16, 8, [val 0, extra 8]);
-layout!(guc_stack, 72, 8, [prev 0, nest_level 8, state 12, source 16, scontext 20, masked_scontext 24, srole 28, masked_srole 32, prior 40, masked 56]);
-layout!(config_generic, 144, 8, [name 0, context 8, group 12, short_desc 16, long_desc 24, flags 32, vartype 36, status 40, source 44, reset_source 48, scontext 52, reset_scontext 56, srole 60, reset_srole 64, stack 72, extra 80, nondef_link 88, stack_link 104, report_link 112, last_reported 120, sourcefile 128, sourceline 136]);
-layout!(inet_struct, 18, 1, [family 0, bits 1, ipaddr 2]);
-layout!(inet, 22, 1, [vl_len_ 0, inet_data 4]);
 layout!(JsonbContainer, 4, 4, [header 0, children 4]);
 layout!(Jsonb, 8, 4, [vl_len_ 0, root 4]);
 layout!(JsonbValue__bindgen_ty_1__bindgen_ty_1, 16, 8, [len 0, val 8]);
@@ -17140,29 +7565,7 @@ layout!(JsonbValue__bindgen_ty_1__bindgen_ty_4, 16, 8, [len 0, data 8]);
 layout!(JsonbValue__bindgen_ty_1__bindgen_ty_5, 24, 8, [value 0, typid 8, typmod 12, tz 16]);
 layout!(JsonbValue__bindgen_ty_1, 24, 8, [numeric 0, boolean 0, string 0, array 0, object 0, binary 0, datetime 0]);
 layout!(JsonbValue, 32, 8, [type_ 0, val 8]);
-layout!(JsonbPair, 72, 8, [key 0, value 32, order 64]);
-layout!(JsonbParseState, 56, 8, [contVal 0, size 32, next 40, unique_keys 48, skip_nulls 49]);
-layout!(JsonbIterator, 56, 8, [container 0, nElems 8, isScalar 12, children 16, dataProper 24, curIndex 32, curDataOffset 36, curValueOffset 40, state 44, parent 48]);
 layout!(JsonPath, 8, 4, [vl_len_ 0, header 4, data 8]);
-layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_1, 8, 4, [left 0, right 4]);
-layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_2__bindgen_ty_1, 8, 4, [from 0, to 4]);
-layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_2, 16, 8, [nelems 0, elems 8]);
-layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_3, 8, 4, [first 0, last 4]);
-layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_4, 16, 8, [data 0, datalen 8]);
-layout!(JsonPathItem__bindgen_ty_1__bindgen_ty_5, 24, 8, [expr 0, pattern 8, patternlen 16, flags 20]);
-layout!(JsonPathItem__bindgen_ty_1, 24, 8, [args 0, arg 0, array 0, anybounds 0, value 0, like_regex 0]);
-layout!(JsonPathItem, 40, 8, [type_ 0, nextPos 4, base 8, content 16]);
-layout!(OpBtreeInterpretation, 16, 4, [opfamily_id 0, strategy 4, oplefttype 8, oprighttype 12]);
-layout!(AttStatsSlot, 64, 8, [staop 0, stacoll 4, valuetype 8, values 16, nvalues 24, numbers 32, nnumbers 40, values_arr 48, numbers_arr 56]);
-layout!(PartitionKeyData, 104, 8, [strategy 0, partnatts 4, partattrs 8, partexprs 16, partopfamily 24, partopcintype 32, partsupfunc 40, partcollation 48, parttypid 56, parttypmod 64, parttyplen 72, parttypbyval 80, parttypalign 88, parttypcoll 96]);
-layout!(pg_locale_struct__bindgen_ty_1__bindgen_ty_1, 8, 8, [locale 0]);
-layout!(pg_locale_struct__bindgen_ty_1__bindgen_ty_2, 16, 8, [locale 0, ucol 8]);
-layout!(pg_locale_struct__bindgen_ty_1, 16, 8, [builtin 0, lt 0, icu 0]);
-layout!(pg_locale_struct, 24, 8, [provider 0, deterministic 1, info 8]);
-layout!(RangeType, 8, 4, [vl_len_ 0, rangetypid 4]);
 layout!(RangeBound, 16, 8, [val 0, infinite 8, inclusive 9, lower 10]);
 layout!(EstimationInfo, 4, 4, [flags 0]);
-layout!(VariableStatData, 48, 8, [var 0, rel 8, statsTuple 16, freefunc 24, vartype 32, atttype 36, atttypmod 40, isunique 44, acl_ok 45]);
-layout!(GenericCosts, 64, 8, [indexStartupCost 0, indexTotalCost 8, indexSelectivity 16, indexCorrelation 24, numIndexPages 32, numIndexTuples 40, spc_random_page_cost 48, num_sa_scans 56]);
-layout!(pg_uuid_t, 16, 1, [data 0]);
-nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, IntoClause T_IntoClause, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, NamedArgExpr T_NamedArgExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, ArrayCoerceExpr T_ArrayCoerceExpr, ConvertRowtypeExpr T_ConvertRowtypeExpr, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, JsonFormat T_JsonFormat, JsonReturning T_JsonReturning, JsonIsPredicate T_JsonIsPredicate, JsonBehavior T_JsonBehavior, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, MergeAction T_MergeAction, CoerceToDomain T_CoerceToDomain, CurrentOfExpr T_CurrentOfExpr, NextValueExpr T_NextValueExpr, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, OnConflictExpr T_OnConflictExpr, Query T_Query, TypeName T_TypeName, ColumnRef T_ColumnRef, ParamRef T_ParamRef, A_Expr T_A_Expr, A_Const T_A_Const, CollateClause T_CollateClause, RoleSpec T_RoleSpec, FuncCall T_FuncCall, ResTarget T_ResTarget, SortBy T_SortBy, WindowDef T_WindowDef, ColumnDef T_ColumnDef, IndexElem T_IndexElem, DefElem T_DefElem, PartitionSpec T_PartitionSpec, PartitionBoundSpec T_PartitionBoundSpec, PartitionCmd T_PartitionCmd, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, GroupingSet T_GroupingSet, WindowClause T_WindowClause, WithClause T_WithClause, CTESearchClause T_CTESearchClause, CTECycleClause T_CTECycleClause, CommonTableExpr T_CommonTableExpr, TriggerTransition T_TriggerTransition, RawStmt T_RawStmt, SelectStmt T_SelectStmt, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, AlterTableCmd T_AlterTableCmd, CopyStmt T_CopyStmt, CreateStmt T_CreateStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, RenameStmt T_RenameStmt, AlterObjectSchemaStmt T_AlterObjectSchemaStmt, TransactionStmt T_TransactionStmt, CreatedbStmt T_CreatedbStmt, AlterDatabaseStmt T_AlterDatabaseStmt, DropdbStmt T_DropdbStmt, ClusterStmt T_ClusterStmt, VacuumStmt T_VacuumStmt, DiscardStmt T_DiscardStmt, ReindexStmt T_ReindexStmt, ExecuteStmt T_ExecuteStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, StatisticExtInfo T_StatisticExtInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, IndexClause T_IndexClause, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, UniquePath T_UniquePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UpperUniquePath T_UpperUniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannerParamItem T_PlannerParamItem, AggInfo T_AggInfo, PlannedStmt T_PlannedStmt, Result T_Result, ProjectSet T_ProjectSet, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, RecursiveUnion T_RecursiveUnion, BitmapAnd T_BitmapAnd, BitmapOr T_BitmapOr, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, TidRangeScan T_TidRangeScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, WorkTableScan T_WorkTableScan, ForeignScan T_ForeignScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Material T_Material, Memoize T_Memoize, Sort T_Sort, IncrementalSort T_IncrementalSort, Group T_Group, Agg T_Agg, WindowAgg T_WindowAgg, Unique T_Unique, Gather T_Gather, GatherMerge T_GatherMerge, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, PartitionedRelPruneInfo T_PartitionedRelPruneInfo, PartitionPruneStepOp T_PartitionPruneStepOp, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, ProjectionInfo T_ProjectionInfo, JunkFilter T_JunkFilter, OnConflictSetState T_OnConflictSetState, MergeActionState T_MergeActionState, ResultRelInfo T_ResultRelInfo, EState T_EState, SubPlanState T_SubPlanState, ModifyTableState T_ModifyTableState, AppendState T_AppendState, MergeAppendState T_MergeAppendState, BitmapAndState T_BitmapAndState, BitmapOrState T_BitmapOrState, ScanState T_ScanState, SeqScanState T_SeqScanState, SampleScanState T_SampleScanState, IndexScanState T_IndexScanState, IndexOnlyScanState T_IndexOnlyScanState, BitmapIndexScanState T_BitmapIndexScanState, BitmapHeapScanState T_BitmapHeapScanState, SubqueryScanState T_SubqueryScanState, CteScanState T_CteScanState, CustomScanState T_CustomScanState, JoinState T_JoinState, NestLoopState T_NestLoopState, AggState T_AggState, LimitState T_LimitState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TsmRoutine T_TsmRoutine, EventTriggerData T_EventTriggerData, TriggerData T_TriggerData, TupleTableSlot T_TupleTableSlot, FdwRoutine T_FdwRoutine, Bitmapset T_Bitmapset, ErrorSaveContext T_ErrorSaveContext, SupportRequestSimplify T_SupportRequestSimplify, SupportRequestSelectivity T_SupportRequestSelectivity, SupportRequestIndexCondition T_SupportRequestIndexCondition, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, ForeignKeyCacheInfo T_ForeignKeyCacheInfo, TIDBitmap T_TIDBitmap);
+nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, BitmapHeapPath T_BitmapHeapPath, SubqueryScanPath T_SubqueryScanPath, CustomPath T_CustomPath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, SortPath T_SortPath, GroupingSetsPath T_GroupingSetsPath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);

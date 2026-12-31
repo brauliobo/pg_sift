@@ -41,6 +41,21 @@ jobs:
           nice scripts/check/pg-includes.sh --pg-major "$PG"
           nice scripts/check/pg-includes.sh --selftest
 
+      - name: Cache the headers of the first release
+        if: ${{ !cancelled() }}
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/sift/pg/${{ matrix.pg }}.0-headers
+          key: pg-headers-${{ runner.arch }}-${{ matrix.pg }}-${{ hashFiles('scripts/build/pg-headers.sh') }}
+
+      - name: Check the Rust declarations against the first release (the step above has the newest)
+        if: ${{ !cancelled() }}
+        env:
+          PG: ${{ matrix.pg }}
+        run: |
+          headers=$(scripts/build/pg-headers.sh "$PG")
+          cc -std=gnu17 -fsyntax-only -D_GNU_SOURCE -isystem "$headers" postgres/shim.c
+
       - name: Compare the Rust ports of PostgreSQL macros with C
         if: ${{ !cancelled() }}
         env:

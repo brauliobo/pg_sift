@@ -295,7 +295,7 @@ fn tuple_cases(stored: &[u16], flags: &[u16], bitmaps: &[u8]) -> Vec<Case> {
     for &count in stored {
         for &flag in flags {
             for &bitmap in bitmaps {
-                let positions = [1, SpecTokenOffsetNumber as u16, VersionedDatumOffsetNumber as u16, u16::MAX];
+                let positions = [1, SpecTokenOffsetNumber as u16, VersionedDatumOffsetNumber, u16::MAX];
                 cases.extend(positions.map(|position| (count, flag, bitmap, position)));
             }
         }
