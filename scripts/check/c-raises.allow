@@ -186,7 +186,6 @@ sift_ap_float_value
 sift_ap_plan_methods
 sift_ap_planner_settings
 sift_ap_scan_settings
-sift_ap_stack_ok
 sift_ap_store_settings
 sift_apc_bsort_tuple_free
 sift_apc_rank_slot_drop

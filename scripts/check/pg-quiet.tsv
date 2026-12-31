@@ -281,7 +281,6 @@ RelationIsValid	proved
 RelationNeedsWAL	proved
 RelationUsesLocalBuffers	proved
 ReleaseBuffer	caller: raises for a buffer without a pin of this owner
-ReleaseExternalFD	proved
 ReleaseTupleDesc	proved
 ResetLatch	proved
 ResourceOwnerDelete	proved
@@ -521,7 +520,6 @@ pglz_compress	proved
 pglz_decompress	proved
 pgstat_begin_read_activity	proved
 pgstat_end_read_activity	proved
-pgstat_progress_end_command	proved
 pgstat_progress_start_command	proved
 pgstat_progress_update_multi_param	proved
 pgstat_progress_update_param	proved
@@ -541,6 +539,7 @@ sigaction	proved
 sigdelset	proved
 sigemptyset	proved
 signbit	platform
+stack_is_too_deep	proved
 strVal	proved
 strchr	platform
 strcmp	platform
