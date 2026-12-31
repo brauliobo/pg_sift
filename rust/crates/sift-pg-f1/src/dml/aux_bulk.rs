@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_table_verify_rs(relid: u32) -> i64 {
     }
 }
 /* ---- Key Order ---- */
-fn split_key_order_names(spec: &core::ffi::CStr) -> Result<Vec<*const c_char>, SiftError> {
+fn split_key_order_names(spec: &core::ffi::CStr) -> Result<Vec<CString>, SiftError> {
     let sp_s = spec.to_string_lossy();
     let parsed = crate::table::f2::pg::split_names(spec.as_ptr().cast_mut())?;
     let names = parsed.names;
@@ -160,7 +160,11 @@ fn split_key_order_names(spec: &core::ffi::CStr) -> Result<Vec<*const c_char>, S
         ));
     }
     // SAFETY: `names` is a PostgreSQL `List` of `char *` column names returned by `split_names`.
-    Ok(unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_char>(names.cast()) }.map(|p| p.cast_const()).collect())
+    Ok(unsafe {
+        sift_pg_base::pg::ast::list_iter_ptr::<c_char>(names.cast())
+            .map(|p| core::ffi::CStr::from_ptr(p).to_owned())
+            .collect()
+    })
 }
 pub fn key_order_check_rs(rel: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Result<*mut c_char, SiftError> {
     let rel_ptr = rel.as_ptr();
@@ -188,8 +192,9 @@ pub fn key_order_check_rs(rel: &sift_abi::HostRel, spec: &core::ffi::CStr) -> Re
     let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel_ptr.cast(), ptr::null(), 0)) };
     let mut seen: Vec<i16> = Vec::with_capacity(names.len());
     let mut out = String::new();
-    for nm_p in names {
-        let nm = unsafe { cstr_str(nm_p) };
+    for name in names {
+        let nm_p = name.as_ptr();
+        let nm = name.to_string_lossy();
         let att = crate::table::f2::pg::attnum(nm_p.cast(), relid)?;
         if att <= 0 {
             return Err(raise_pg_err(
@@ -247,8 +252,8 @@ pub(crate) fn key_order_rs(
     let names = split_key_order_names(spec_cs)?;
     let relid = tbl_q(Q_REL_OID, rel.as_ptr().cast(), ptr::null(), 0) as u32;
     let mut n = 0usize;
-    for nm_p in names {
-        let an = crate::table::f2::pg::attnum(nm_p.cast(), relid)?;
+    for name in names {
+        let an = crate::table::f2::pg::attnum(name.as_ptr().cast(), relid)?;
         if an > 0 && n < SIFT_TBL_KEY_MAX {
             att_out[n] = an;
             n += 1;

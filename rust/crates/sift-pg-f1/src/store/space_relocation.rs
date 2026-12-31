@@ -2,7 +2,6 @@ use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub(crate) mod prelude {
 
     pub(crate) use crate::consts::SIFT_BLCKSZ;
-    pub(crate) use crate::dml::core_orch::sift_tbl_rel;
     pub(crate) use crate::host::sift_log_maint;
     pub(crate) use crate::host::sift_pacer_note_lock_yield;
     pub(crate) use crate::host::{promote_locked, sift_mops_of, sift_mops_rewrite_ex};

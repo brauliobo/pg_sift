@@ -32,7 +32,8 @@ pub(crate) unsafe fn insp_fill_f1_rs(
             last_maint = sp.last_maint_at;
         } else {
             let dir = if table {
-                let mut da = pg_leaf!(InspectRuntime; n0: 19, p0: sift_tbl_rel(rel));
+                let state = crate::dml::core_orch::tbl_rel(&*rel)?;
+                let mut da = pg_leaf!(InspectRuntime; n0: 19, p0: state.as_host().cast::<core::ffi::c_void>());
                 da.read();
                 da.p1.cast::<CSiftDirSnapshot>()
             } else {

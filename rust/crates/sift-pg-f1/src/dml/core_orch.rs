@@ -17,7 +17,7 @@ use crate::store::entry::sift_dir_reload;
 use crate::store::host::rel_name_string;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{SiftTblOptsRs, f1_opt_int_rs, f1_opts_load_rs};
-use crate::table::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, pg_alloc_in, raise_pg_err, tbl_pg_val};
+use crate::table::common::{TABLE_ERR_FEATURE_NOT_SUPPORTED, pg_alloc_in, raise_pg_err};
 use crate::table::f2::leaf::{pfree, tbl_q};
 use crate::table::f2::leaf_fast::table_cache;
 use crate::table::f2::pg as host;
@@ -336,8 +336,4 @@ pub(crate) fn tbl_rel<'r>(rel: &'r HostRel) -> Result<&'r F1TblRel, SiftError> {
         return Ok(st);
     }
     new_state(rel, relid, relnumber, tick)
-}
-pub unsafe fn sift_tbl_rel(rel: *mut HostRel) -> *mut c_void {
-    // SAFETY: caller passes an open relation.
-    unsafe { tbl_pg_val(rel, || tbl_rel(&*rel).map(|st| st.as_host().cast())) }
 }

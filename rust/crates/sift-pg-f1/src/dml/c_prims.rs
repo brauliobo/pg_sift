@@ -5,7 +5,6 @@ pub(crate) use crate::store::abi::sift_dir_version;
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
-use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::PgMemCtx;
@@ -32,11 +31,6 @@ pub unsafe fn tupdesc_attr(d: *const c_void, idx: usize) -> *mut u8 {
         let natts = rd_at::<c_int>(d, 0).max(0) as usize;
         d.cast::<u8>().add(pg_off(9) + natts * pg_off(10) + idx * pg_off(11)).cast_mut()
     }
-}
-#[inline]
-pub unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
-    let t = unsafe { *tid };
-    (u64::from(t.block()) << 16) | u64::from(t.ip_posid)
 }
 pub(crate) use sift_pg_base::pg::mcxt::{mcxt_create_small, mcxt_create_small_here};
 #[inline]

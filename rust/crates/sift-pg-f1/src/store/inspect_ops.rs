@@ -283,7 +283,7 @@ pub(crate) unsafe fn insp_space_dir_rs(r: *const InspectRelation, s_ptr: *mut CA
 }
 pub(crate) unsafe fn insp_space_tbl_rs(r: *const InspectRelation, s_ptr: *mut CApiSpace) -> Result<(), SiftError> {
     let rel = unsafe { (*r).rel };
-    let st_rel = unsafe { sift_tbl_rel(rel) };
+    let st_rel = crate::dml::core_orch::tbl_rel(unsafe { &*rel })?.as_host().cast();
     let dir_p = crate::store::host::tbl_refresh_dir_op(rel, st_rel, true)?;
     let nblks = try_rel_nblocks(rel)?;
     let fs = if nblks > 0 { try_store_free_stats(rel)? } else { CFreeStats::default() };
@@ -358,7 +358,7 @@ pub(crate) unsafe fn insp_parts_tbl_rs(
     rel: *mut sift_abi::HostRel,
 ) -> Result<(), SiftError> {
     let row = unsafe { &mut *row_p };
-    let st_rel = unsafe { sift_tbl_rel(rel) };
+    let st_rel = crate::dml::core_orch::tbl_rel(unsafe { &*rel })?.as_host().cast();
     let dir_p = crate::store::host::tbl_refresh_dir_op(rel, st_rel, false)?;
     let dir = unsafe { &*(dir_p.cast::<CSiftDirSnapshot>()) };
     let mcxt = current_mcxt();
