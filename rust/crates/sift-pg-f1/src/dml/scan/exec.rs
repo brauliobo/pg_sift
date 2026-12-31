@@ -313,7 +313,7 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             s.st = st.as_host();
             crate::table::f2::pg::count_scan(rel)?;
             let copy = pg_alloc_in(ptr::null_mut(), BLCKSZ, false)?.cast::<PageBytes>();
-            let rowcxt = mcxt_create_default(ptr::null_mut())?;
+            let rowcxt = mcxt_create_default(None)?;
             let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox>(), false)?.cast::<F1ScanRsBox>();
             let chunk_cx = crate::table::f2::pg::chunk_context(raw.cast())?;
             let rs = Box::into_raw(Box::new(PgScanEngine::default()));
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             s.rs = rs;
             s.rs_box = bx;
             scan_open_state_rs(s)?;
-            scan_note(rel, st)?;
+            scan_note(host, st)?;
             Ok(raw.cast())
         })
     }

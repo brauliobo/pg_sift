@@ -51,16 +51,17 @@ pub(crate) fn seg_is_unfrozen(kind: u32, flags: u32, format: u32, reserved: u32)
         && ((flags & SIFT_SEG_VERS as u32) != 0 || (format < SIFT_COL_FORMAT_VERS as u32 && reserved != 0))
 }
 pub(crate) fn declared_paths_rs(
-    rel: *mut HostRel,
+    rel: &HostRel,
     skip: i16,
     extra: Option<&str>,
 ) -> Result<Option<std::ffi::CString>, SiftError> {
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
+    let rel_ptr = rel.as_ptr();
+    let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
     let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
     let mut specs: Vec<Option<String>> = vec![None; natts];
     let reloid = sift_cat_oid_rs(c"table_paths")?;
     if reloid != INVALID_OID {
-        let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0);
+        let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0);
         let pr = crate::table::f2::pg::open_table(reloid, 1)?;
         let snap_raw = crate::table::f2::pg::transaction_snapshot()?;
         let snap = crate::table::f2::pg::register_snapshot(snap_raw.cast())?;
@@ -315,7 +316,7 @@ pub(crate) fn layout_of_rs<'a>(rel: &HostRel, st: &'a F1TblRel) -> Result<&'a CS
         // SAFETY: `st.layout` is allocated in `st.cxt` and lives as long as `st`.
         return Ok(unsafe { &*cur });
     }
-    let paths = declared_paths_rs(rel.as_ptr(), 0, None)?;
+    let paths = declared_paths_rs(rel, 0, None)?;
     // SAFETY: `st.cxt` is the live relcache memory context for `st`; `l` is allocated in `st.cxt`.
     let l = layout_build_rs(rel, unsafe { &*st.cxt.get() }, paths.as_deref())?;
     st.layout.set(l);
@@ -324,7 +325,7 @@ pub(crate) fn layout_of_rs<'a>(rel: &HostRel, st: &'a F1TblRel) -> Result<&'a CS
 }
 pub(crate) fn layout_adopt_rs(rel: &HostRel, st: &F1TblRel, from: &HostRel) -> Result<(), SiftError> {
     if st.layout.get().is_null() {
-        let paths = declared_paths_rs(from.as_ptr(), 0, None)?;
+        let paths = declared_paths_rs(from, 0, None)?;
         // SAFETY: `st.cxt` is the live relcache memory context for `st`.
         let l = layout_build_rs(rel, unsafe { &*st.cxt.get() }, paths.as_deref())?;
         st.layout.set(l);
@@ -337,7 +338,7 @@ pub(crate) fn layout_ready_rs(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftEr
 }
 pub(crate) fn layout_check_rs(rel: &HostRel) -> Result<(), SiftError> {
     let cx = small_mcxt(c"sift_table layout check")?;
-    let paths = declared_paths_rs(rel.as_ptr(), 0, None)?;
+    let paths = declared_paths_rs(rel, 0, None)?;
     layout_build_rs(rel, cx.mcxt(), paths.as_deref()).map(|_| ())
 }
 pub(crate) fn schema_of_rs<'a>(
@@ -355,7 +356,7 @@ pub unsafe extern "C" fn sift_tbl_f1_paths_check(rel: *mut HostRel, attno: i16, 
         tbl_pg_void(rel, || {
             let cx = mcxt_create_small_here(c"sift_table paths layout")?;
             let extra = (!spec.is_null()).then(|| cstr_str(spec));
-            let paths = declared_paths_rs(rel, attno, extra)?;
+            let paths = declared_paths_rs(&*rel, attno, extra)?;
             let r = layout_build_rs(&*rel, &*cx, paths.as_deref()).map(|_| ());
             let _ = mcxt_delete(cx);
             r
@@ -508,8 +509,8 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
         });
     }
 }
-pub(crate) fn load_row_work_unsafe_in_parallel_mode_rs(rel: *mut HostRel) -> Result<bool, SiftError> {
-    Ok(crate::table::f2::tuple::load_restrictions(rel.cast(), true)? != 0)
+pub(crate) fn load_row_work_unsafe_in_parallel_mode_rs(rel: &HostRel) -> Result<bool, SiftError> {
+    Ok(crate::table::f2::tuple::load_restrictions(rel.as_ptr().cast(), true)? != 0)
 }
 pub(crate) fn bulk_refusal_rs(rel: &HostRel) -> Result<*const c_char, SiftError> {
     let rel_ptr = rel.as_ptr();

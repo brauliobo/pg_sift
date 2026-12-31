@@ -132,6 +132,13 @@ pub(crate) struct SiftF1TblRs {
     pub win_hi: u32,
     pub last: c_int,
 }
+impl SiftF1TblRs {
+    #[inline]
+    pub(crate) fn cxt_ref(&self) -> Option<&HostMemCtx> {
+        // SAFETY: `self.cxt` is the owning memory context of this reader.
+        unsafe { self.cxt.as_ref() }
+    }
+}
 pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut HostRel) -> *mut SiftSrcLayout {
     // SAFETY: caller passes an open relation.
     unsafe {
@@ -239,7 +246,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
             let st = tbl_rel(host)?;
             auto_defrag_tick(host, st)?;
             refresh(host, st)?;
-            scan_note(heap, st)?;
+            scan_note(host, st)?;
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
             let open_res: Result<*mut SiftF1TblRs, SiftError> = (|| {
                 let reg_snap = crate::table::f2::pg::register_snapshot(snapshot)?;
@@ -534,7 +541,7 @@ fn begin_window_rs(t: &mut SiftF1TblRs, sb_lo: u32) -> Result<(), SiftError> {
     t.wb = kept;
     let fed = t.wb.iter().any(|&(sb, _)| sb == sb_lo);
     if has_wb && !fed {
-        let cx = mcxt_create_default(t.cxt)?;
+        let cx = mcxt_create_default(t.cxt_ref())?;
         // SAFETY: the reader keeps its table open, with its state, and `cx` was just created.
         let batch =
             unsafe { wbuf_batch(&*t.rel, crate::dml::core_orch::F1TblRel::from_host(t.st), &mut t.wbuf, sb_lo, &*cx) }?;

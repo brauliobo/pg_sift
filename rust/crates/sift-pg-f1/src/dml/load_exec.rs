@@ -164,7 +164,7 @@ fn load_publish_all_rs(rel: &HostRel, st: &F1TblRel, segs: &[CSiftSegEntry]) -> 
             ));
         }
         let (now, later) = left.split_at(want.min(room) as usize);
-        let upd = publish_groups(rel_ptr, now);
+        let upd = publish_groups(rel, now);
         let _ = crate::table::f2::pg::unlock_page(rel_ptr, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
         upd?;
         left = later;
@@ -514,7 +514,7 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
     let in_rec = tbl_q(Q_F1_LOAD_FIELDS, ptr::null(), ptr::null(), 5) != 0;
     let refused = in_rec || !bulk_refusal_rs(rel)?.is_null();
     let ring_ok = if !refused {
-        tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 2) != 0 && !load_row_work_unsafe_in_parallel_mode_rs(rel_ptr)?
+        tbl_q(Q_F1_GUC_VAL, ptr::null(), ptr::null(), 2) != 0 && !load_row_work_unsafe_in_parallel_mode_rs(rel)?
     } else {
         false
     };

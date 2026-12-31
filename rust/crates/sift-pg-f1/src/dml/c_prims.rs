@@ -58,8 +58,8 @@ pub(crate) fn small_mcxt(name: &'static CStr) -> Result<PgMemCtx<'static>, SiftE
     unsafe { PgMemCtx::from_owned(cx) }.ok_or_else(|| SiftError::invariant("no memory context"))
 }
 #[inline]
-pub(crate) fn mcxt_create_default(parent: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
-    Ok(crate::table::f2::pg::alloc_context(parent.cast(), true)?.cast())
+pub(crate) fn mcxt_create_default(parent: Option<&HostMemCtx>) -> Result<*mut HostMemCtx, SiftError> {
+    Ok(crate::table::f2::pg::alloc_context(parent.map_or(ptr::null_mut(), HostMemCtx::as_ptr).cast(), true)?.cast())
 }
 #[inline]
 pub(crate) fn mcxt_reset(cx: Option<&HostMemCtx>) -> Result<(), SiftError> {

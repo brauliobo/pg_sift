@@ -30,7 +30,7 @@ use crate::tomb::runtime::{sift_rs_f1_tomb_sync, sift_tomb_xact_end};
 use core::cell::{Cell, UnsafeCell};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::ptr;
+use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, HostTableState};
@@ -252,7 +252,7 @@ static TBL_CACHE_REG: AtomicBool = AtomicBool::new(false);
 fn drain_f1_delete_queue() {
     while let Some(p) = sift_rs_f1_relcache_pop_delete() {
         // SAFETY: `p` is an expired `F1TblRel` context popped from the delete queue.
-        drop(unsafe { mcxt_delete(p) });
+        drop(unsafe { mcxt_delete(p.as_ptr()) });
     }
 }
 pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut c_void) {
@@ -263,7 +263,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_cache_xact_cb(ev: c_int, _arg: *mut 
     drain_f1_delete_queue();
     while let Some(st) = sift_rs_f1_relcache_pop_keep() {
         // SAFETY: the cache gives out live states only.
-        drop(end_transaction(unsafe { F1TblRel::from_host(st) }));
+        drop(end_transaction(unsafe { F1TblRel::from_host(st.as_ptr()) }));
     }
 }
 pub(crate) extern "C" fn sift_f1_tbl_cache_exit_cb(_code: c_int, _arg: usize) {
@@ -280,7 +280,7 @@ pub extern "C" fn sift_f1_tbl_cache_evict_cb(_ctx: *mut c_void) -> bool {
         return false;
     };
     // SAFETY: `cxt` is an evictable relcache context not used in this transaction.
-    unsafe { sift_cache_delete_context(cxt) };
+    unsafe { sift_cache_delete_context(cxt.as_ptr()) };
     true
 }
 fn end_transaction(st: &F1TblRel) -> Result<(), SiftError> {
@@ -300,11 +300,13 @@ fn register_callbacks() {
         sift_cache_register((&raw const sift_f1_tbl_cache_kind).cast());
     }
 }
-fn new_state(relid: u32, relnumber: u32) -> Result<(*mut HostTableState, *mut HostMemCtx), SiftError> {
+fn new_state(relid: u32, relnumber: u32) -> Result<(NonNull<HostTableState>, NonNull<HostMemCtx>), SiftError> {
     let cxt = host::cache_context()?;
+    let cxt_nn = NonNull::new(cxt).ok_or_else(|| SiftError::invariant("cache_context returned null"))?;
     let raw = pg_alloc_in(cxt.cast(), F1_TBL_STATE_BYTES, true)?;
+    let st_nn = NonNull::new(raw.cast()).ok_or_else(|| SiftError::invariant("pg_alloc_in returned null"))?;
     // SAFETY: `cxt` is a live cache context and `raw` lives in `cxt`.
-    unsafe { mcxt_reg_cb(&*cxt, sift_rs_f1_gcache_drop, raw.cast())? };
+    unsafe { mcxt_reg_cb(cxt_nn.as_ref(), sift_rs_f1_gcache_drop, raw.cast())? };
     let dir = pg_alloc_in(cxt.cast(), dir_off::SEGS, true)?.cast::<SiftDirSnapshotC>();
     // SAFETY: `raw` is zeroed, aligned, and at least `size_of::<F1TblRel>()` bytes in `cxt`.
     let st = unsafe { &*raw.cast::<F1TblRel>() };
@@ -317,21 +319,22 @@ fn new_state(relid: u32, relnumber: u32) -> Result<(*mut HostTableState, *mut Ho
     // SAFETY: `tomb_init` just initialized `st.tomb`.
     unsafe { (*st.tomb.get()).spill = true };
     st.opts.set(f1_opts_load_rs(relid, cxt.cast())?);
-    Ok((raw.cast(), cxt))
+    Ok((st_nn, cxt_nn))
 }
 pub(crate) fn tbl_rel<'r>(rel: &'r HostRel) -> Result<&'r F1TblRel, SiftError> {
-    let raw = tbl_rel_impl(ptr::from_ref(rel).cast_mut())?;
+    let st = tbl_rel_impl(rel)?;
     // SAFETY: `tbl_rel_impl` returns a live relcache `F1TblRel` kept alive for the current transaction.
-    Ok(unsafe { F1TblRel::from_host(raw.cast()) })
+    Ok(unsafe { F1TblRel::from_host(st.as_ptr()) })
 }
-pub(super) fn tbl_rel_impl(rel: *mut HostRel) -> Result<*mut c_void, SiftError> {
-    let table = table_cache(rel)?;
+pub(super) fn tbl_rel_impl(rel: &HostRel) -> Result<NonNull<HostTableState>, SiftError> {
+    let rel_ptr = rel.as_ptr();
+    let table = table_cache(rel_ptr)?;
     if table.is_f1 == 0 {
         return Err(raise_pg_err(
             TABLE_ERR_FEATURE_NOT_SUPPORTED,
             &format!(
                 "sift_table \"{}\" is a table of Format {}.0, which this function does not read",
-                rel_name_string(rel),
+                rel_name_string(rel_ptr),
                 table.id
             ),
             Some("The function reads the segments of a sift_table of Format 1."),
@@ -342,13 +345,13 @@ pub(super) fn tbl_rel_impl(rel: *mut HostRel) -> Result<*mut c_void, SiftError> 
     let tick = sift_cache_tick();
     let (relid, relnumber) = (table.id as u32, table.number as u32);
     if let Some(st) = sift_rs_f1_relcache_lookup(relid, relnumber, table.cached != 0, tick) {
-        return Ok(st.cast());
+        return Ok(st);
     }
     let (st, cxt) = new_state(relid, relnumber)?;
     sift_rs_f1_relcache_install(relid, relnumber, tick, st, cxt);
-    Ok(st.cast())
+    Ok(st)
 }
 pub unsafe fn sift_tbl_rel(rel: *mut HostRel) -> *mut c_void {
     // SAFETY: caller passes an open relation.
-    unsafe { tbl_pg_val(rel, || tbl_rel_impl(rel)) }
+    unsafe { tbl_pg_val(rel, || tbl_rel_impl(&*rel).map(|st| st.as_ptr().cast())) }
 }

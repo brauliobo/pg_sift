@@ -100,8 +100,9 @@ impl RowShredder {
             RowSource::Values(row) => row,
             _ => RowDatums { values: &self.values, nulls: &self.nulls },
         };
-        // SAFETY: `self.layout` stays live for the lifetime of this `RowShredder`.
-        each(&mut row_in_rs(unsafe { &*self.layout }, self.desc, tid, row.values, row.nulls)?)
+        // SAFETY: `self.layout` and `self.desc` stay live for the lifetime of this `RowShredder`.
+        let (layout, desc) = unsafe { (&*self.layout, &*self.desc) };
+        each(&mut row_in_rs(layout, desc, tid, row.values, row.nulls)?)
     }
 }
 /// What a [`Sealer`] writes.
@@ -135,14 +136,14 @@ pub(crate) struct Sealer {
 impl Sealer {
     /// Frees all its memory when dropped.
     pub(crate) fn new(rel: &HostRel, st: &F1TblRel, spec: SealSpec) -> Result<Self, SiftError> {
-        let cx = mcxt_create_default(ptr::null_mut())?;
+        let cx = mcxt_create_default(None)?;
         // SAFETY: the context was just created and is owned by the returned `Sealer`.
         let (own, cx_ref) = unsafe { (PgMemCtx::from_owned(cx), &*cx) };
         Self::build(rel, st, cx_ref, spec).map(|sealer| Self { _own: own, ..sealer })
     }
     /// Leaves its memory to `parent`.
     pub(crate) fn within(rel: &HostRel, st: &F1TblRel, parent: &HostMemCtx, spec: SealSpec) -> Result<Self, SiftError> {
-        let cx = mcxt_create_default(parent.as_ptr())?;
+        let cx = mcxt_create_default(Some(parent))?;
         // SAFETY: `cx` was just allocated under `parent`.
         Self::build(rel, st, unsafe { &*cx }, spec)
     }

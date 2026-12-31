@@ -90,13 +90,13 @@ fn image_of_rs(attbyval: bool, attlen: i16, d: u64) -> Result<(*const u8, u32), 
     Ok((det.data as *const u8, det.length as u32))
 }
 pub(crate) fn value_out_rs(
-    desc: *mut sift_abi::PgTupleDesc,
+    desc: &sift_abi::PgTupleDesc,
     attno: c_int,
     def: &SiftColDef,
     vec: &SiftColVecC,
     idx: u32,
 ) -> Result<u64, SiftError> {
-    let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), desc)?;
+    let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(attno), ptr::from_ref(desc).cast_mut())?;
     let (attlen, attbyval) = (ai.length as i16, ai.byval != 0);
     let i = idx as usize;
     // SAFETY: `vec` holds at least `i + 1` decoded values for `def.store`.
@@ -139,11 +139,12 @@ pub(crate) fn value_out_rs(
 }
 pub(crate) fn row_in_rs(
     lr: &CSiftTblLayout,
-    desc: *mut sift_abi::PgTupleDesc,
+    desc: &sift_abi::PgTupleDesc,
     tid: CItemPointerData,
     values: &[usize],
     isnull: &[bool],
 ) -> Result<SiftColRowC, SiftError> {
+    let desc_ptr = ptr::from_ref(desc).cast_mut();
     // SAFETY: `lr.schema` is the live `SiftColSchema` owned by the table layout.
     let schema = unsafe { &*lr.schema.cast::<SiftColSchema>() };
     let nc = schema.ncols();
@@ -168,7 +169,7 @@ pub(crate) fn row_in_rs(
             continue;
         }
         let def = &sv.cols()[leaf_i as usize];
-        let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(a), desc)?;
+        let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(a), desc_ptr)?;
         let (attlen, attbyval) = (ai.length as i16, ai.byval != 0);
         let d = values_sl[(a - 1) as usize] as u64;
         let mut fits = true;

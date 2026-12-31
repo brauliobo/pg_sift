@@ -115,8 +115,7 @@ fn with_cseg_in<T>(
 pub(crate) fn group_bulkdelete_rs(
     rel: &HostRel,
     st: &F1TblRel,
-    cb: *mut c_void,
-    state: *mut c_void,
+    batch: &mut sift_table_f1::vac_engine::F1VacBatch,
     sb_lo: u32,
     sb_hi: u32,
 ) -> Result<i64, SiftError> {
@@ -130,6 +129,8 @@ pub(crate) fn group_bulkdelete_rs(
         pages_deleted: 0,
         pages_free: 0,
     };
+    let cb_ptr = (crate::dml::vac::vac_dead_has as *mut u8).cast();
+    let state_ptr = ptr::from_mut(batch).cast();
     for e in st.dir_segs_copy() {
         if e.kind != SIFT_SEG_IMMUTABLE || e.sb_hi < sb_lo || e.sb_lo > sb_hi {
             continue;
@@ -138,7 +139,7 @@ pub(crate) fn group_bulkdelete_rs(
         // SAFETY: `segcx` is our dedicated window memory context.
         let _in_seg = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ref.as_ptr()) };
         with_cseg_in(rel, &e, cx_ref, |seg| {
-            crate::dml::stor_direct::cseg_bulkdelete(ptr::from_mut(seg), cb, state, (&raw mut stats).cast())?;
+            crate::dml::stor_direct::cseg_bulkdelete(ptr::from_mut(seg), cb_ptr, state_ptr, (&raw mut stats).cast())?;
             Ok(())
         })?;
         drop(_in_seg);

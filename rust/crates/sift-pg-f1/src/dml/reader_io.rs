@@ -89,7 +89,7 @@ fn rdr_wide_read_rs(
     let b_ptr = &raw mut t.buf[leaf];
     crate::dml::stor_direct::srcsel_leaf_buf(t.cxt, b_ptr.cast(), n as u64)?;
     if t.wcxt[leaf].is_null() {
-        t.wcxt[leaf] = mcxt_create_default(t.cxt)?;
+        t.wcxt[leaf] = mcxt_create_default(t.cxt_ref())?;
     }
     // SAFETY: `t.wcxt[leaf]` is owned by `t`.
     mcxt_reset(unsafe { t.wcxt[leaf].as_ref() })?;
@@ -124,7 +124,8 @@ fn rdr_wide_read_rs(
                 continue;
             }
             let d = if let (Some(vr), Some(def)) = (v, def_ref) {
-                crate::dml::datum_io::value_out_rs(desc.cast(), attno, def, vr, i as u32)?
+                // SAFETY: `desc` is the live tuple descriptor of `t.rel`.
+                crate::dml::datum_io::value_out_rs(unsafe { &*desc.cast() }, attno, def, vr, i as u32)?
             } else {
                 dflt
             };

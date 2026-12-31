@@ -388,7 +388,7 @@ fn create_wbuf(rel: &HostRel, st: &F1TblRel, seen: u64, flags: u16) -> Result<(u
         unsafe { sift_lane_flag_sealed_pages(rel_ptr, &raw const old) };
     }
     refresh(rel, st)?;
-    if old_seg.is_some() && f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_INLINE_PROMOTE) && !settle_async(rel_ptr, st)? {
+    if old_seg.is_some() && f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_INLINE_PROMOTE) && !settle_async(rel, st)? {
         let oldest = crate::table::f2::pg::oldest_xid(rel_ptr)?;
         let _ = settle_rs(rel, st, oldest, false, SIFT_TBL_SETTLE_STEPS)?;
     }

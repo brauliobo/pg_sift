@@ -198,8 +198,8 @@ pub(crate) struct LoadRingLeader {
     pub segs: Vec<CSiftSegEntry>,
 }
 /// Adds the written groups of a load to the directory.
-pub(crate) fn publish_groups(rel: *mut HostRel, segs: &[CSiftSegEntry]) -> Result<(), SiftError> {
-    update_dir(rel, segs.len(), |dir| {
+pub(crate) fn publish_groups(rel: &HostRel, segs: &[CSiftSegEntry]) -> Result<(), SiftError> {
+    update_dir(rel.as_ptr(), segs.len(), |dir| {
         dir.publish(segs);
         dir.meta.sum_dl += segs.iter().map(|s| s.sum_dl).sum::<u64>();
     })
@@ -344,7 +344,7 @@ pub(crate) fn ring_publish_inline(rl: &mut LoadRingLeader, rel: &HostRel, st: &F
             let _ = crate::table::f2::pg::unlock_page(rel_ptr, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
             pub_ok = false;
         } else {
-            let upd = publish_groups(rel_ptr, &rl.segs);
+            let upd = publish_groups(rel, &rl.segs);
             let _ = crate::table::f2::pg::unlock_page(rel_ptr, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
             upd?;
             rl.segs.clear();

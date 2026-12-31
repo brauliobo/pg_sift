@@ -325,8 +325,8 @@ impl SiftTblScan {
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(super) fn sift_f1_scan_tup_key(tup: *const c_void) -> u64 {
-    crate::table::f2::leaf::tbl_q(Q_F1_TUP_FIELDS, tup, ptr::null(), 0)
+pub(super) fn sift_f1_scan_tup_key(tup: PgTuplePtr) -> u64 {
+    crate::table::f2::leaf::tbl_q(Q_F1_TUP_FIELDS, tup.as_ptr().cast(), ptr::null(), 0)
 }
 #[cfg(feature = "host-pg")]
 #[inline]

@@ -1,14 +1,21 @@
 #[cfg(feature = "host-pg")]
 use core::cell::RefCell;
 #[cfg(feature = "host-pg")]
+use core::ptr::NonNull;
+#[cfg(feature = "host-pg")]
 use sift_abi::{HostMemCtx, HostTableState};
 #[cfg(feature = "host-pg")]
 use sift_table_f1::relcache::{F1RelCache, F1RelXactPlan};
 #[cfg(feature = "host-pg")]
-#[derive(Default)]
 struct F1HostRelCache {
-    cache: F1RelCache<*mut HostTableState, *mut HostMemCtx>,
-    drain: F1RelXactPlan<*mut HostTableState, *mut HostMemCtx>,
+    cache: F1RelCache<NonNull<HostTableState>, NonNull<HostMemCtx>>,
+    drain: F1RelXactPlan<NonNull<HostTableState>, NonNull<HostMemCtx>>,
+}
+#[cfg(feature = "host-pg")]
+impl Default for F1HostRelCache {
+    fn default() -> Self {
+        Self { cache: F1RelCache::default(), drain: F1RelXactPlan { delete_cxts: Vec::new(), keep_states: Vec::new() } }
+    }
 }
 #[cfg(feature = "host-pg")]
 sift_pg_base::pg_backend_local! {
@@ -20,7 +27,7 @@ pub(crate) fn sift_rs_f1_relcache_lookup(
     relnumber: u32,
     has_amcache: bool,
     tick: u64,
-) -> Option<*mut HostTableState> {
+) -> Option<NonNull<HostTableState>> {
     F1_REL_CACHE.with(|c| c.borrow_mut().cache.lookup_or_retire(relid, relnumber, has_amcache, tick))
 }
 #[cfg(feature = "host-pg")]
@@ -28,8 +35,8 @@ pub(crate) fn sift_rs_f1_relcache_install(
     relid: u32,
     relnumber: u32,
     tick: u64,
-    st: *mut HostTableState,
-    cxt: *mut HostMemCtx,
+    st: NonNull<HostTableState>,
+    cxt: NonNull<HostMemCtx>,
 ) {
     F1_REL_CACHE.with(|c| {
         c.borrow_mut().cache.install(relid, relnumber, tick, st, cxt);
@@ -60,11 +67,11 @@ pub(crate) fn sift_rs_f1_relcache_exit_begin() {
     });
 }
 #[cfg(feature = "host-pg")]
-pub(crate) fn sift_rs_f1_relcache_pop_delete() -> Option<*mut HostMemCtx> {
+pub(crate) fn sift_rs_f1_relcache_pop_delete() -> Option<NonNull<HostMemCtx>> {
     F1_REL_CACHE.with(|c| c.borrow_mut().drain.delete_cxts.pop())
 }
 #[cfg(feature = "host-pg")]
-pub(crate) fn sift_rs_f1_relcache_pop_keep() -> Option<*mut HostTableState> {
+pub(crate) fn sift_rs_f1_relcache_pop_keep() -> Option<NonNull<HostTableState>> {
     F1_REL_CACHE.with(|c| c.borrow_mut().drain.keep_states.pop())
 }
 #[cfg(feature = "host-pg")]
@@ -72,6 +79,6 @@ pub(crate) fn sift_rs_f1_relcache_oldest() -> u64 {
     F1_REL_CACHE.with(|c| c.borrow().cache.oldest_evictable_tick(|t| crate::host::sift_cache_used_in_xact(t)))
 }
 #[cfg(feature = "host-pg")]
-pub(crate) fn sift_rs_f1_relcache_evict() -> Option<*mut HostMemCtx> {
+pub(crate) fn sift_rs_f1_relcache_evict() -> Option<NonNull<HostMemCtx>> {
     F1_REL_CACHE.with(|c| c.borrow_mut().cache.evict_oldest(|t| crate::host::sift_cache_used_in_xact(t)))
 }

@@ -229,9 +229,9 @@ fn fill_attr_rs(g: &mut GscanState, pos: u32, a: usize) -> Result<(u64, bool), S
         }
         return Ok((0, true));
     }
-    // SAFETY: `g.sources[g.cur].schema` is live and `leaf_u < ncols`.
-    let def = unsafe { &F1SchemaView::from_ref(&*g.sources[g.cur].schema).cols()[leaf_u] };
-    let d = crate::dml::datum_io::value_out_rs(g.desc, a as c_int, def, vec_c, at)?;
+    // SAFETY: `g.sources[g.cur].schema` and `g.desc` are live and `leaf_u < ncols`.
+    let (def, desc) = unsafe { (&F1SchemaView::from_ref(&*g.sources[g.cur].schema).cols()[leaf_u], &*g.desc) };
+    let d = crate::dml::datum_io::value_out_rs(desc, a as c_int, def, vec_c, at)?;
     Ok((d, false))
 }
 pub(crate) fn row_tuple_rs(g: &mut GscanState, pos: u32, tid: CItemPointerData) -> Result<*mut c_void, SiftError> {
@@ -628,7 +628,7 @@ pub(crate) fn gscan_block_rs(
     gs: &mut GscanState,
     vblock: u32,
     offmask: Option<&[u64]>,
-    mut out_tups: Option<&mut [*mut c_void]>,
+    mut out_tups: Option<&mut [Option<core::ptr::NonNull<sift_pg_sys::pg::HeapTupleData>>]>,
     mut xmin: Option<&mut [u32]>,
     mut cmin: Option<&mut [u32]>,
     mut lazy: Option<&mut [CSiftTblBlockRow]>,
@@ -665,7 +665,7 @@ pub(crate) fn gscan_block_rs(
             }
             let tup = row_tuple_rs(gs, pos, tid)?;
             if let Some(tups_sl) = out_tups.as_deref_mut() {
-                tups_sl[nout] = tup;
+                tups_sl[nout] = core::ptr::NonNull::new(tup.cast());
             }
             nout += 1;
         }

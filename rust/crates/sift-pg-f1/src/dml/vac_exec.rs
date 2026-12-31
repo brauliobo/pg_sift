@@ -17,8 +17,8 @@ use crate::dml::seg_layout::{
 };
 use crate::dml::vac::{
     TombKeep, VacOracle, sift_rs_f1_maint_get_flag, sift_rs_f1_maint_merge_done, sift_rs_f1_maint_pass_worked,
-    sift_rs_f1_maint_set_flag, sift_rs_f1_maint_worker_idle, sift_rs_f1_tomb_is_older, tomb_view, vac_dead_has,
-    vac_index_dead_has, vac_tomb_keep,
+    sift_rs_f1_maint_set_flag, sift_rs_f1_maint_worker_idle, sift_rs_f1_tomb_is_older, tomb_view, vac_index_dead_has,
+    vac_tomb_keep,
 };
 use crate::host::{sift_mem_trim_os, sift_scans_paid};
 use crate::pg::externs::IsInParallelMode;
@@ -62,8 +62,7 @@ fn batch_drain_rs(rel: &HostRel, st: &F1TblRel, batch: &mut F1VacBatch, targets:
     }
     let mut cleared = 0;
     if sb_lo <= sb_hi {
-        cleared =
-            group_bulkdelete_rs(rel, st, (vac_dead_has as *mut u8).cast(), ptr::from_mut(batch).cast(), sb_lo, sb_hi)?;
+        cleared = group_bulkdelete_rs(rel, st, batch, sb_lo, sb_hi)?;
         refresh(rel, st)?;
     }
     if targets.nindexes > 0 {
@@ -358,14 +357,14 @@ fn removable_tombs_rs(rel: &HostRel, st: &F1TblRel, all: bool) -> Result<u64, Si
     }
     Ok(n)
 }
-pub(crate) fn scan_note(rel: *mut HostRel, st: &F1TblRel) -> Result<(), SiftError> {
+pub(crate) fn scan_note(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftError> {
     if !st.initialized.get() {
         return Ok(());
     }
-    crate::table::f2::pg::flush_reads(rel, st.dir_meta_ptr().cast(), st.dir_meta_reads_ptr().cast())?;
+    crate::table::f2::pg::flush_reads(rel.as_ptr(), st.dir_meta_ptr().cast(), st.dir_meta_reads_ptr().cast())?;
     Ok(())
 }
-pub(crate) fn settle_async(rel: *mut HostRel, st: &F1TblRel) -> Result<bool, SiftError> {
+pub(crate) fn settle_async(rel: &HostRel, st: &F1TblRel) -> Result<bool, SiftError> {
     if !f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_ASYNC_PROMOTE)
         || sift_rs_f1_maint_get_flag(1) != 0
         || st.dir_pressure()
@@ -375,8 +374,9 @@ pub(crate) fn settle_async(rel: *mut HostRel, st: &F1TblRel) -> Result<bool, Sif
     if tbl_q(Q_F1_VAC_FIELDS, ptr::null(), ptr::null(), 6) == 0 {
         return Ok(false);
     }
-    if crate::table::f2::pg::request_worker(rel, SIFT_WK_TBL_SETTLE as i32)? {
-        st.settle_horizon.set(crate::table::f2::pg::oldest_xid(rel)?);
+    let rel_ptr = rel.as_ptr();
+    if crate::table::f2::pg::request_worker(rel_ptr, SIFT_WK_TBL_SETTLE as i32)? {
+        st.settle_horizon.set(crate::table::f2::pg::oldest_xid(rel_ptr)?);
     }
     Ok(true)
 }
@@ -452,7 +452,7 @@ pub(crate) fn auto_defrag_tick(rel: &HostRel, st: &F1TblRel) -> Result<(), SiftE
     st.defrag_vblock.set(decision.watermark.defrag_vblock);
     if !decision.request_maint {
         if st.has_sealed_wbuf() && st.settle_horizon.get() != crate::table::f2::pg::oldest_xid(rel_ptr)? {
-            let _ = settle_async(rel_ptr, st)?;
+            let _ = settle_async(rel, st)?;
         }
         return Ok(());
     }

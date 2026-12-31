@@ -112,7 +112,7 @@ impl<'r> BulkWriter<'r> {
         seg: &CSiftSegEntry,
         keep: &mut impl FnMut(&CSiftTblRowVer) -> Result<bool, SiftError>,
     ) -> Result<(), SiftError> {
-        let cx = mcxt_create_default(ptr::null_mut())?;
+        let cx = mcxt_create_default(None)?;
         // SAFETY: the context is new and outlives the segment and the batch.
         let (_own, _cx, cx_ref) = unsafe { (PgMemCtx::from_owned(cx), PgMcxtGuard::switch(cx), &*cx) };
         let seg = OpenSegment::open(old, seg, Some(cx_ref))?;

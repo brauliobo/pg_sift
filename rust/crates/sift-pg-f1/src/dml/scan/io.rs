@@ -45,15 +45,14 @@ fn gscan_block_rows<T>(
     mask: Option<&[u64]>,
     mut build: impl FnMut(u64, u32, u32, PgTuplePtr) -> T,
 ) -> Result<Vec<T>, SiftError> {
-    let mut tups = [ptr::null_mut::<core::ffi::c_void>(); SIFT_TBL_MAX_OFF as usize];
+    let mut tups = [None::<PgTuplePtr>; SIFT_TBL_MAX_OFF as usize];
     let mut xmins = [0u32; SIFT_TBL_MAX_OFF as usize];
     let mut cmins = [0u32; SIFT_TBL_MAX_OFF as usize];
     let n = gscan_block_rs(g, vblock, mask, Some(&mut tups), Some(&mut xmins), Some(&mut cmins), None)?.max(0) as usize;
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
-        let tup: PgTuplePtr =
-            NonNull::new(tups[i].cast()).ok_or_else(|| SiftError::invariant("gscan_block returned null tuple"))?;
-        let key = sift_f1_scan_tup_key(tup.as_ptr().cast());
+        let tup = tups[i].ok_or_else(|| SiftError::invariant("gscan_block returned null tuple"))?;
+        let key = sift_f1_scan_tup_key(tup);
         out.push(build(key, xmins[i], cmins[i], tup));
     }
     Ok(out)
