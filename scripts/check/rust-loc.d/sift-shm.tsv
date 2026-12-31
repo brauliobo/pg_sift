@@ -1,1 +1,2 @@
-1040
+1046
++6	bug fix: row locks are kept in one place when shared memory is short, and errors of shared tables are reported

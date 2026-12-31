@@ -124,10 +124,10 @@ pub unsafe fn sift_hold_drop(e: *mut RowLockEntry, idx: c_int) {
 pub fn sift_hold_asks(o: &CSiftHoldOutside) -> bool {
     o.read != 0 || o.grow || o.answer
 }
-fn tier1_attach(create: bool) -> *mut crate::leaf::lock::CSiftRowLockTable {
+fn tier1_attach(create: bool) -> Result<*mut crate::leaf::lock::CSiftRowLockTable, sift_host::SiftError> {
     let mut r = ROWS_TBL.get();
     if r.is_null() {
-        let layout = if create { sift_lock_shm_attach() } else { sift_lock_shm_find() };
+        let layout = if create { sift_lock_shm_attach()? } else { sift_lock_shm_find()? };
         if let Some(layout_ref) = unsafe { sift_pg_base::view::opt_mut(layout) } {
             r = &raw mut layout_ref.rows;
             ROWS_TBL.set(r);
@@ -136,12 +136,12 @@ fn tier1_attach(create: bool) -> *mut crate::leaf::lock::CSiftRowLockTable {
     if !r.is_null() {
         unsafe { sift_rowlock_area_map(r) };
     }
-    r
+    Ok(r)
 }
-pub fn tier1_ready() -> *mut crate::leaf::lock::CSiftRowLockTable {
+pub fn tier1_ready() -> Result<*mut crate::leaf::lock::CSiftRowLockTable, sift_host::SiftError> {
     tier1_attach(true)
 }
-pub fn tier1_if_exists() -> *mut crate::leaf::lock::CSiftRowLockTable {
+pub fn tier1_if_exists() -> Result<*mut crate::leaf::lock::CSiftRowLockTable, sift_host::SiftError> {
     tier1_attach(false)
 }
 #[inline]

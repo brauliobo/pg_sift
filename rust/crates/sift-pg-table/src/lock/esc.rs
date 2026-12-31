@@ -6,15 +6,18 @@ pub use crate::host::{
     sift_esc_entries, sift_esc_in_the_way, sift_fast_intent_conflict, sift_fast_intent_release_all,
     sift_fast_intent_restore, sift_fast_intent_set,
 };
+use crate::leaf::lock_page_acquire_top;
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::ptr;
+use sift_host::SiftError;
 use sift_pg_base::abi::consts::ACCESS_SHARE_LOCK;
 pub use sift_pg_base::abi::consts::NO_LOCK;
 pub use sift_pg_base::abi::consts::SIFT_ESC_PART_ALL;
 use sift_pg_base::abi::consts_shared::SIFT_ESC_STRIPES;
 pub use sift_pg_base::abi::consts_shared::SIFT_F2_SPLIT_LOCK_BLKNO;
 use sift_pg_base::c::sift_host_hash_bytes;
+use sift_pg_base::pg::externs::IsInParallelMode;
 pub use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, GetTopTransactionIdIfAny};
 use sift_pg_sys::pg::GetCurrentTransactionNestLevel;
 use sift_shm::RelFileLocator;
@@ -77,29 +80,53 @@ pub const fn coarse_modes(mode: c_int) -> CSiftEscModes {
         _ => CSiftEscModes { row: ACCESS_EXCLUSIVE_LOCK, key: NO_LOCK },
     }
 }
-pub fn attach_shm_impl(create: bool) -> *mut crate::leaf::lock::CSiftRowLockShmLayout {
-    let (shm, pglm) = ESC.with(|cell| {
+/// The page lock that keeps the two ways to lock rows apart. A transaction that does without the shared table holds it in
+/// share mode to its end; who makes the table needs it exclusively. So no transaction uses the table beside one that does
+/// not look into it.
+const MODE_LOCK: (u32, u32, u32) = (0, 0, 0);
+type RowLockShm = *mut crate::leaf::lock::CSiftRowLockShmLayout;
+/// Makes the shared table, or returns null with the share lock held: this transaction locks its rows without the table.
+/// The members of a parallel group do not block each other, so none of them makes the table while the group runs.
+fn make_or_do_without() -> Result<RowLockShm, SiftError> {
+    let (db, rel, blk) = MODE_LOCK;
+    let mut alone = false;
+    if !unsafe { IsInParallelMode() } {
+        sift_r3_esc_page_lock_try(db, rel, blk, EXCLUSIVE_LOCK, true, &mut alone)?;
+    }
+    if !alone {
+        lock_page_acquire_top(db, rel, blk, SHARE_LOCK)?;
+        return sift_r3_esc_attach_shm(false);
+    }
+    let made = sift_r3_esc_attach_shm(true);
+    let kept =
+        if matches!(made, Ok(shm) if shm.is_null()) { lock_page_acquire_top(db, rel, blk, SHARE_LOCK) } else { Ok(()) };
+    sift_r3_esc_page_unlock(db, rel, blk, EXCLUSIVE_LOCK);
+    kept.and(made)
+}
+pub fn attach_shm_impl(create: bool) -> Result<RowLockShm, SiftError> {
+    let (known, pglm) = ESC.with(|cell| {
         let st = cell.borrow();
         (st.shm, st.pglm)
     });
-    if !shm.is_null() || pglm {
-        return shm;
+    if !known.is_null() || pglm {
+        return Ok(known);
     }
-    let mut pglm_out = false;
-    let s = unsafe { sift_r3_esc_attach_shm(create, &mut pglm_out) };
+    let mut shm = sift_r3_esc_attach_shm(false)?;
+    if shm.is_null() && create {
+        sift_xact_touch();
+        shm = make_or_do_without()?;
+    }
     ESC.with(|cell| {
         let mut st = cell.borrow_mut();
-        st.shm = s;
-        if pglm_out {
-            st.pglm = true;
-        }
-        st.shm
-    })
+        st.shm = shm;
+        st.pglm = create && shm.is_null();
+    });
+    Ok(shm)
 }
-pub fn sift_lock_shm_attach() -> *mut crate::leaf::lock::CSiftRowLockShmLayout {
+pub fn sift_lock_shm_attach() -> Result<RowLockShm, SiftError> {
     attach_shm_impl(true)
 }
-pub fn sift_lock_shm_find() -> *mut crate::leaf::lock::CSiftRowLockShmLayout {
+pub fn sift_lock_shm_find() -> Result<RowLockShm, SiftError> {
     attach_shm_impl(false)
 }
 pub unsafe fn sift_esc_stripe_of(loc: *const RelFileLocator, part_id: u64) -> u32 {
@@ -305,17 +332,17 @@ pub unsafe fn sift_esc_note_tier1_release(loc: *const RelFileLocator, part_id: u
         }
     });
 }
-pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut sift_abi::HostRel) -> bool {
+pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     unsafe {
         if sift_r3_esc_max_prepared() == 0 {
-            return false;
+            return Ok(false);
         }
         let mut loc = RelFileLocator::default();
         let (mut dbid, mut relid) = (0u32, 0u32);
         sift_r3_esc_rel_ids(rel, &mut loc, &mut dbid, &mut relid);
-        let shm = attach_shm_impl(true);
+        let shm = attach_shm_impl(true)?;
         let cur_epoch = if !shm.is_null() { sift_r3_esc_prepared_epoch_read(shm) } else { 0 };
-        ESC.with(|cell| {
+        Ok(ESC.with(|cell| {
             let mut st = cell.borrow_mut();
             let ri = ensure_lock(&mut st, loc, dbid, relid, SIFT_ESC_PART_ALL);
             let need_probe = st.locks[ri].prepared_probe == 0
@@ -326,7 +353,7 @@ pub unsafe fn sift_esc_prepared_locks_possible(rel: *mut sift_abi::HostRel) -> b
                 st.locks[ri].prepared_probe = if present { 2 } else { 1 };
             }
             st.locks[ri].prepared_probe == 2
-        })
+        }))
     }
 }
 pub fn sift_esc_prepared_ids(loc: &RelFileLocator, dbid: &mut u32, relid: &mut u32, first: &mut bool) -> bool {

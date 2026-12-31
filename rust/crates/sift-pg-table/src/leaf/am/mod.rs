@@ -22,7 +22,7 @@ use crate::leaf::{
     CSiftF2PgIo, FIRST_NORMAL_XID, SIFT_TBL_ROWS_PER_VBLOCK, c_op, sift_f2_pg_point, sift_f2_pg_slot_tid,
     sift_f2_pg_xid_flags,
 };
-use crate::lock::tier1::sift_tbl_rowlock_drop_rel;
+use crate::lock::tier1::sift_tbl_rowlock_forget_rel;
 use crate::row::orch::{sift_row_state_at, sift_row_version_at};
 use crate::types::{CPendDelRec, CSiftPartitionEntry};
 use core::ffi::{c_char, c_int, c_void};
@@ -115,7 +115,7 @@ pub unsafe fn am_set_new_filelocator_try(
 pub unsafe fn am_truncate_try(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
     unsafe { forget_file(rel) };
     let sloc = crate::leaf::rel_locator(rel);
-    unsafe { sift_tbl_rowlock_drop_rel(&sloc) };
+    sift_tbl_rowlock_forget_rel(&sloc)?;
     c_op(3, &mut CSiftF2PgIo { p0: rel.cast(), ..Default::default() })?;
     c_op(2, &mut CSiftF2PgIo { p0: rel.cast(), ..Default::default() })?;
     let store = store_open_impl(rel)?;

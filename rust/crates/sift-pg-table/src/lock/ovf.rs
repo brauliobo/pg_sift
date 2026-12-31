@@ -672,7 +672,7 @@ pub unsafe extern "C" fn sift_tbl_test_rowlock_stats_run(
     out_chunks_out: *mut i64,
 ) {
     unsafe {
-        let layout = crate::lock::esc::sift_lock_shm_attach();
+        let layout = crate::common::tbl_pg_ptr(ptr::null_mut(), crate::lock::esc::sift_lock_shm_find);
         let mut in_table = 0i64;
         let mut in_chunks = 0i64;
         let mut chunks_out = 0i64;
@@ -707,7 +707,9 @@ unsafe extern "C" fn count_flag_cb(e: *mut RowLockEntry, arg: *mut c_void) -> bo
     false
 }
 pub extern "C" fn sift_tbl_test_rowlock_flag_count(flag: u16) -> i64 {
-    let Some(layout) = (unsafe { sift_pg_base::view::opt_mut(crate::lock::esc::sift_lock_shm_attach()) }) else {
+    let Some(layout) = (unsafe {
+        sift_pg_base::view::opt_mut(crate::common::tbl_pg_ptr(ptr::null_mut(), crate::lock::esc::sift_lock_shm_find))
+    }) else {
         return 0;
     };
     let rows = &raw mut layout.rows;

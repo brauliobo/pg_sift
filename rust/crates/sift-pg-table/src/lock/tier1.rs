@@ -44,7 +44,7 @@ pub unsafe fn tbl_rowlock_acquire_impl(
         let k = key_of(loc, tid);
         let si = sift_r3_t1_stripe_of(&k);
         sift_xact_touch();
-        let rows = tier1_ready();
+        let rows = tier1_ready()?;
         let _ = GetCurrentTransactionId();
         let mut o = CSiftHoldOutside {
             ask: CSiftXidAsk {
@@ -252,7 +252,7 @@ pub unsafe fn sift_tbl_rowlock_lower(rel: *mut sift_abi::HostRel, tid: u64, prev
 }
 fn held_entry(k: &RowLockKey, si_out: &mut c_int) -> Result<*mut RowLockEntry, sift_host::SiftError> {
     unsafe {
-        let rows = tier1_ready();
+        let rows = tier1_ready()?;
         if rows.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -349,7 +349,7 @@ fn set_staged_impl(
     sub: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let rows = tier1_ready();
+        let rows = tier1_ready()?;
         if rows.is_null() {
             return Ok(false);
         }
@@ -434,27 +434,27 @@ pub unsafe fn sift_tbl_rowlock_find_locked(
     mode: c_int,
     si_out: &mut c_int,
     tag_out: *mut *mut u8,
-) -> *mut RowLockEntry {
+) -> Result<*mut RowLockEntry, sift_host::SiftError> {
     unsafe {
         let k = key_of(sift_r3_t1_rel_loc(rel), tid);
         let si = sift_r3_t1_stripe_of(&k);
         *si_out = si;
-        let rows = tier1_ready();
+        let rows = tier1_ready()?;
         if rows.is_null() {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         if sift_r3_t1_stripe_empty(rows, si) {
-            return ptr::null_mut();
+            return Ok(ptr::null_mut());
         }
         sift_rowlock_stripe_acquire(rows, si, mode);
         let e = sift_rowlock_find_tagged(rows, si, &k, tag_out);
         if e.is_null() {
             stripe_unlock(rows, si);
         }
-        e
+        Ok(e)
     }
 }
-pub fn sift_tbl_rowlock_map() -> *mut crate::leaf::lock::CSiftRowLockTable {
+pub fn sift_tbl_rowlock_map() -> Result<*mut crate::leaf::lock::CSiftRowLockTable, sift_host::SiftError> {
     tier1_ready()
 }
 pub fn sift_tbl_rowlock_unlock(si: c_int) {
@@ -479,32 +479,55 @@ pub unsafe fn sift_tbl_rowlock_drop_idle(si: c_int, e: *mut RowLockEntry, tag: *
     }
 }
 pub unsafe fn sift_tbl_rowlock_clear_lockers(rel: *mut sift_abi::HostRel) {
+    let mut loc = sift_r3_t1_rel_loc(rel);
     unsafe {
-        let mut loc = sift_r3_t1_rel_loc(rel);
-        sweep_all(last_locker_in_cb, (&raw mut loc).cast());
+        crate::common::tbl_pg_void(rel, || {
+            tier1_if_exists()?;
+            sweep_all(last_locker_in_cb, (&raw mut loc).cast());
+            Ok(())
+        });
     }
 }
 pub fn sift_tbl_rowlock_is_escalated(rel: *mut sift_abi::HostRel) -> bool {
     let loc = sift_r3_t1_rel_loc(rel);
     sift_esc_rel_is_escalated(&loc)
 }
-pub unsafe extern "C" fn sift_tbl_rowlock_drop_rel(loc: *const RelFileLocator) {
-    if tier1_if_exists().is_null() {
-        return;
+pub fn sift_tbl_rowlock_forget_rel(loc: &RelFileLocator) -> Result<(), sift_host::SiftError> {
+    forget(Dropped::Rel(loc))
+}
+enum Dropped<'a> {
+    Rel(&'a RelFileLocator),
+    Db(u32),
+}
+fn forget(dropped: Dropped<'_>) -> Result<(), sift_host::SiftError> {
+    if tier1_if_exists()?.is_null() {
+        return Ok(());
     }
     unsafe {
-        sift_esc_drop_rel(loc);
-        sweep_all(in_relation_cb, loc as *mut _);
+        match dropped {
+            Dropped::Rel(loc) => {
+                sift_esc_drop_rel(loc);
+                sweep_all(in_relation_cb, ptr::from_ref(loc) as *mut _);
+            }
+            Dropped::Db(mut db) => {
+                sift_esc_drop_db(db);
+                sweep_all(in_database_cb, (&raw mut db).cast());
+            }
+        }
+    }
+    Ok(())
+}
+/// The drop is committed and cannot fail any more.
+fn warn_if_kept(forgot: Result<(), sift_host::SiftError>) {
+    if let Err(e) = forgot {
+        crate::leaf::lock::log_warning(format!("sift_table keeps the row locks of a dropped table: {e}"));
     }
 }
-pub extern "C" fn sift_tbl_rowlock_drop_db(mut db: u32) {
-    if tier1_if_exists().is_null() {
-        return;
-    }
-    unsafe {
-        sift_esc_drop_db(db);
-        sweep_all(in_database_cb, (&raw mut db).cast());
-    }
+pub unsafe extern "C" fn sift_tbl_rowlock_drop_rel(loc: *const RelFileLocator) {
+    warn_if_kept(sift_tbl_rowlock_forget_rel(unsafe { &*loc }));
+}
+pub extern "C" fn sift_tbl_rowlock_drop_db(db: u32) {
+    warn_if_kept(forget(Dropped::Db(db)));
 }
 pub unsafe fn sift_tbl_rowlock_clear_overflow(k: *const RowLockKey, mx: u32) {
     let rows = ROWS_TBL.get();

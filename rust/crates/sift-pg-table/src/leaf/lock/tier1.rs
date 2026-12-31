@@ -169,7 +169,7 @@ pub unsafe fn lrow_2pc_probe_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let r =
-            if sift_esc_prepared_locks_possible(rel) { lock_2pc_probe(dbid, relid, tid, mode, tmfd)? } else { TM_OK };
+            if sift_esc_prepared_locks_possible(rel)? { lock_2pc_probe(dbid, relid, tid, mode, tmfd)? } else { TM_OK };
         *res = r;
         Ok(())
     }
@@ -193,12 +193,12 @@ pub unsafe fn lrow_drop_overflow_try(
     let loc = t1_rel_loc(rel);
     let k = RowLockKey { locator: loc, pad: 0, tid: tid & SIFT_PD_TID_MASK };
     let mut si = unsafe { t1_stripe_of(&k) };
-    let grow = unsafe { t1_grow_lock(sift_tbl_rowlock_map(), si) };
+    let grow = unsafe { t1_grow_lock(sift_tbl_rowlock_map()?, si) };
     let mut members: CSiftMxMembers = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe { sift_shm_host_lwlock_acq(grow.cast(), true) };
     let run = (|| -> Result<(), SiftError> {
         let mut mx = 0u32;
-        let e = unsafe { sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &mut si, ptr::null_mut()) };
+        let e = unsafe { sift_tbl_rowlock_find_locked(rel, tid, LW_SHARED, &mut si, ptr::null_mut())? };
         if let Some(entry) = unsafe { sift_pg_base::view::opt_ref(e) } {
             mx = entry.overflow_mxid;
             sift_tbl_rowlock_unlock(si);
@@ -212,7 +212,7 @@ pub unsafe fn lrow_drop_overflow_try(
             sift_mx_lowered_try(&members, cur, keep_mode, out, eb)
         })?;
         if lowered != mx {
-            let e2 = unsafe { sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, ptr::null_mut()) };
+            let e2 = unsafe { sift_tbl_rowlock_find_locked(rel, tid, LW_EXCLUSIVE, &mut si, ptr::null_mut())? };
             if let Some(entry2) = unsafe { sift_pg_base::view::opt_mut(e2) } {
                 if entry2.overflow_mxid == mx {
                     entry2.overflow_mxid = lowered;
@@ -411,18 +411,23 @@ pub fn t1_point_prepare_rows() {
     unsafe { sift_f2_pg_point(c"sift-rowlock-prepare-rows".as_ptr()) };
 }
 /* ---- Escalation helpers ---- */
-pub unsafe fn esc_attach_shm(create: bool, pglm_out: *mut bool) -> *mut CSiftRowLockShmLayout {
+pub fn log_warning(text: String) {
+    if let Ok(msg) = std::ffi::CString::new(text) {
+        unsafe { sift_tbl_f2_pg_log(19, msg.as_ptr()) };
+    }
+}
+/// The shared table of the row locks, or null when it does not exist (`create` false) or the server has no room for it.
+pub fn esc_attach_shm(create: bool) -> Result<*mut CSiftRowLockShmLayout, sift_host::SiftError> {
     unsafe {
         let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
         let name = c"sift_rowlock".as_ptr();
-        if create {
-            let _ = sift_rs_dsm_try(name, esc_table_bytes(), esc_shm_init_cb, false, 0, &mut raw, &mut eb);
-        } else {
-            let build = sift_dsm_host_code_id();
-            let _ = sift_rs_dsm_find_build(name, build, ptr::null_mut(), &mut raw, &mut eb);
-        }
-        *pglm_out = false;
+        sift_pg_base::guard::call_host(|eb| {
+            if create {
+                sift_rs_dsm_try(name, esc_table_bytes(), esc_shm_init_cb, false, 0, &mut raw, eb)
+            } else {
+                sift_rs_dsm_find_build(name, sift_dsm_host_code_id(), ptr::null_mut(), &mut raw, eb)
+            }
+        })?;
         if !raw.is_null() {
             let aligned = (((raw as usize) + 127) & !127) as *mut CSiftRowLockShmLayout;
             let sl = &*aligned;
@@ -432,21 +437,16 @@ pub unsafe fn esc_attach_shm(create: bool, pglm_out: *mut bool) -> *mut CSiftRow
                 let _ = sift_f2_pg_tranche(rtr, c"sift_rowlock".as_ptr());
                 let _ = sift_f2_pg_tranche(etr, c"sift_lock_esc".as_ptr());
             }
-            aligned
+            Ok(aligned)
         } else {
             if create {
-                *pglm_out = true;
                 let why = sift_dsm_why();
                 if sift_shm_first(name, why) {
                     let s = sift_pg_base::guard::cstr_or_empty(why);
-                    if let Ok(msg) =
-                        std::ffi::CString::new(format!("sift_table row locks use the lock manager of the server: {s}"))
-                    {
-                        sift_tbl_f2_pg_log(19, msg.as_ptr());
-                    }
+                    log_warning(format!("sift_table row locks use the lock manager of the server: {s}"));
                 }
             }
-            ptr::null_mut()
+            Ok(ptr::null_mut())
         }
     }
 }

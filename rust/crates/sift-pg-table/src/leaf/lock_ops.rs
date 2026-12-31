@@ -124,15 +124,29 @@ pub fn lock_2pc_probe_host(dbid: u32, relid: u32, tid: u64, lm: c_int, tmfd: *mu
 
 #[inline]
 pub fn lock_page_acquire(db: u32, rel: u32, blk: u32, mode: c_int, dontwait: bool) -> Result<bool, SiftError> {
-    let mut io = CSiftF2PgIo {
-        a: 3,
+    page_acquire(CSiftF2PgIo {
         b: db,
         c: rel,
         u0: u64::from(blk),
         i0: i64::from(mode),
         b0: dontwait,
         ..Default::default()
-    };
+    })
+}
+/// Waits for the lock and keeps it to the end of the top transaction, whichever subtransaction asks for it.
+pub fn lock_page_acquire_top(db: u32, rel: u32, blk: u32, mode: c_int) -> Result<(), SiftError> {
+    page_acquire(CSiftF2PgIo {
+        b: db,
+        c: rel,
+        u0: u64::from(blk),
+        i0: i64::from(mode),
+        b2: true,
+        ..Default::default()
+    })?;
+    Ok(())
+}
+fn page_acquire(io: CSiftF2PgIo) -> Result<bool, SiftError> {
+    let mut io = CSiftF2PgIo { a: 3, ..io };
     raw_lock_op(9, &mut io)?;
     Ok(io.b1)
 }

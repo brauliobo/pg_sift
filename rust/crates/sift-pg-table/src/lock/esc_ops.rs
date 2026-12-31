@@ -195,7 +195,7 @@ pub unsafe fn esc_before_row_lock_impl(
             (ri, pi, cov, any)
         });
         let mut reread = false;
-        let res = if covered || attach_shm_impl(true).is_null() || any_esc {
+        let res = if covered || attach_shm_impl(true)?.is_null() || any_esc {
             TM_OK
         } else {
             let r = take_intent(ri, mode, wait_policy, &mut reread, tmfd)?;

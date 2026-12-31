@@ -273,6 +273,8 @@ tap-shell-col/auto_merge/basic	3	3	3	3
 tap-shell-col/build/pays	3	3	3	3
 tap-shell-col/check_address_reuse	3	3	3	3
 tap-shell-col/connect_downgrade	3	3	3	3
+tap-shell-col/dsm/rowlock_modes	17	17	17	17
+tap-shell-col/dsm/setup_fails	5	5	5	5
 tap-shell-col/dsm/shortage	3	3	3	3
 tap-shell-col/f2/build_eff_derived_obs	3	3	3	3
 tap-shell-col/f2/build_stage_cic	3	3	3	3

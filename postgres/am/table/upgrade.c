@@ -705,9 +705,13 @@ F2_LEAF(SiftStatus, sift_f2_pg_lock_op_try, (int op, SiftF2PgIo *io, SiftErrBuf 
 				}
 				pfree(h);
 				io->b0 = n > 0;
-			} else if (io->a == 3)
+			} else if (io->a == 3) {
+				ResourceOwner cur = CurrentResourceOwner;
+				if (io->b2)
+					CurrentResourceOwner = TopTransactionResourceOwner;
 				io->b1 = LockAcquire(&tag, (LOCKMODE) io->i0, false, io->b0) != LOCKACQUIRE_NOT_AVAIL;
-			else if (io->a == 4)
+				CurrentResourceOwner = cur;
+			} else if (io->a == 4)
 				(void) LockRelease(&tag, (LOCKMODE) io->i0, false);
 		} else if (op == 10) {
 			if (io->a == 0)

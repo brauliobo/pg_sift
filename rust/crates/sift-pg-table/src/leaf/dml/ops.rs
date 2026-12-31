@@ -32,7 +32,7 @@ pub unsafe fn dml_complete_spec_try(
 ) -> Result<(), sift_host::SiftError> {
     let s = store_open_impl(rel)?;
     let t = unsafe { sift_f2_pg_slot_tid(sl) };
-    let nf = unsafe { sift_tbl_rowlock_spec_done(rel, t, ok) };
+    let nf = unsafe { sift_tbl_rowlock_spec_done(rel, t, ok)? };
     if !ok {
         let mut ts = ptr::null_mut();
         unsafe { sift_r3_stage_get(rel, ptr::from_ref(&(*s).spec).cast(), &mut ts) }?;
@@ -52,7 +52,7 @@ pub unsafe fn dml_complete_spec_try(
     } else {
         if nf {
             unsafe { sift_r3_stage_flush(rel) }?;
-            unsafe { sift_tbl_rowlock_staged_flushed(rel, t) };
+            unsafe { sift_tbl_rowlock_staged_flushed(rel, t)? };
         }
         if unsafe { sift_tbl_check_publication(rel) } {
             d_op(6, &mut CSiftF2PgIo { p0: rel.cast(), p1: sl.cast(), a: SIFT_TBL_ACT_INSERT, ..Default::default() })?;
