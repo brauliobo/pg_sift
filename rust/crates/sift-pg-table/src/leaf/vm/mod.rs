@@ -28,9 +28,7 @@ use crate::host::{
 };
 pub use crate::leaf::dispatch::vm_store_try;
 pub use crate::leaf::vm::sweep::*;
-use crate::leaf::{
-    CSiftF2PgIo, col_meta_shm, hold_pin_try, sift_f2_pg_my_db, sift_f2_pg_rel_info, sys_rel_gone, tbl_extra, vm_op,
-};
+use crate::leaf::{CSiftF2PgIo, col_meta_shm, hold_pin_try, sift_f2_pg_rel_info, sys_rel_gone, tbl_extra, vm_op};
 use crate::types::{
     CCacheKind, CDHashLocal, CSiftColDeltaPageData, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView,
     CSiftPartitionEntry, SIFT_PARTENTRY_TAIL_BACKED, StructReadGuard, sift_f2_pg_vac_delay_point_try,
@@ -497,8 +495,9 @@ unsafe extern "C" fn orphan_make_cb(val: *mut c_void, created: bool, raw_shm: *m
         c.made = shm.made.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
     }
 }
-pub unsafe fn vmo_my_db() -> u32 {
-    unsafe { sift_f2_pg_my_db() }
+pub fn vmo_my_db() -> u32 {
+    // SAFETY: a backend sets its database once, before it runs a statement.
+    unsafe { sift_pg_base::pg::externs::MyDatabaseId }
 }
 pub fn vmo_relid(rel: *mut HostRel) -> u32 {
     let rid = crate::leaf::rel_id(rel);

@@ -208,7 +208,7 @@ pub(crate) fn sift_sql_host_note_maintain_obs(
     unsafe { q_sql::sql_note_maint_obs((&raw const args).cast()) };
 }
 pub(crate) unsafe fn sift_sql_host_may_inspect(relid: u32) -> Result<bool, SiftError> {
-    unsafe { sql_inspect::may_inspect_inner(relid) }
+    sql_inspect::may_inspect_inner(relid)
 }
 pub(crate) unsafe fn sift_sql_host_try_open_listed(relid: u32) -> Result<(*mut HostRel, bool), SiftError> {
     let mut busy = false;

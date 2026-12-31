@@ -15,16 +15,16 @@ use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::argext_ffi::{sift_rs_argext_aggref_dir, sift_rs_argext_is_better};
 use sift_pg_base::pg::frame::{global as pg_global, pg_result};
-pub(crate) unsafe fn may_inspect_as_inner(user: u32, heap: u32) -> Result<bool, SiftError> {
+pub(crate) fn may_inspect_as_inner(user: u32, heap: u32) -> Result<bool, SiftError> {
+    // SAFETY: the check takes any object ids and returns an error of PostgreSQL.
     Ok(unsafe { pg::sift_crt_pg_may_inspect(u64::from(user), u64::from(heap))? } != 0)
 }
-pub(crate) unsafe fn may_inspect_inner(heap: u32) -> Result<bool, SiftError> {
-    let uid = unsafe { sift_pg_sys::pg::GetUserId() };
-    unsafe { may_inspect_as_inner(uid, heap) }
+pub(crate) fn may_inspect_inner(heap: u32) -> Result<bool, SiftError> {
+    // SAFETY: the user is a value of this backend.
+    may_inspect_as_inner(unsafe { sift_pg_sys::pg::GetUserId() }, heap)
 }
 pub(crate) unsafe fn may_inspect_rel_inner(rel: u32) -> Result<bool, SiftError> {
-    let heap = crate::crt::host::leaf::q_rt::heap_of_rel(rel);
-    unsafe { may_inspect_inner(heap) }
+    may_inspect_inner(crate::crt::host::leaf::q_rt::heap_of_rel(rel))
 }
 pub(crate) unsafe fn inspect_require_ready_inner(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
@@ -194,7 +194,7 @@ pub unsafe extern "C" fn sift_inspect_expect(relid: u32, want: *const c_char, us
 pub(crate) unsafe fn sift_crt_may_inspect_sql(isnull: bool, relid: u32, outer: bool) -> Result<bool, SiftError> {
     let oid = if isnull { 0 } else { relid };
     let uid = unsafe { if outer { sift_pg_sys::pg::GetOuterUserId() } else { sift_pg_sys::pg::GetUserId() } };
-    unsafe { may_inspect_as_inner(uid, oid) }
+    may_inspect_as_inner(uid, oid)
 }
 pub(crate) unsafe fn sift_crt_require_owner(isnull: bool, relid: u32) -> Result<(), SiftError> {
     unsafe {

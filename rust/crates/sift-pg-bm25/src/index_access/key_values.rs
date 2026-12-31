@@ -5,7 +5,7 @@ use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard};
 use sift_pg_base::sys::pg::{self, Datum, EState, ExprContext, IndexInfo, TupleTableSlot};
 
 /// Forms the key values of an index from a row in a slot of its table.
-pub(crate) struct KeyValues<'a> {
+pub(crate) struct KeyReader<'a> {
     keys: KeyColumns<'a>,
     info: *mut IndexInfo,
     executor: *mut EState,
@@ -15,7 +15,7 @@ pub(crate) struct KeyValues<'a> {
     nulls: [bool; INDEX_MAX_KEYS],
 }
 
-impl<'a> KeyValues<'a> {
+impl<'a> KeyReader<'a> {
     /// # Safety
     /// `index` must be an index and `slot` a slot of its table. Both must live for `'a`.
     pub(crate) unsafe fn open(

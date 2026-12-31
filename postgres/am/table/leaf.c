@@ -82,9 +82,7 @@ F2_LEAF(void, sift_f2_pg_misc_op, (SiftF2PgIo *io)) {
 		};
 		sift_phase_visit(ids[io->b]);
 #endif
-	} else if (io->a == 3)
-		io->b = MyDatabaseId;
-	else if (io->a == 4)
+	} else if (io->a == 4)
 		io->p1 = TopTransactionContext;
 	else if (io->a == 5)
 		io->cp1 = SIFT_MODULE_VERSION;

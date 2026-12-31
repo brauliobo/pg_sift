@@ -385,12 +385,6 @@ pub unsafe fn sift_f2_pg_phase_visit_tbl(which: c_int) {
     unsafe { sift_f2_pg_misc_op(&mut io) };
 }
 #[inline]
-pub unsafe fn sift_f2_pg_my_db() -> u32 {
-    let mut io = CSiftF2PgIo { a: 3, ..Default::default() };
-    unsafe { sift_f2_pg_misc_op(&mut io) };
-    io.b
-}
-#[inline]
 pub unsafe fn sift_f2_pg_top_xact_cx() -> *mut c_void {
     let mut io = CSiftF2PgIo { a: 4, ..Default::default() };
     unsafe { sift_f2_pg_misc_op(&mut io) };

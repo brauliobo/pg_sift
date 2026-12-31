@@ -326,8 +326,7 @@ pub(super) unsafe fn prepare_insert<'s>(
         stage,
         positions,
         relid: info.relid as u32,
-        // SAFETY: a read of the state of this backend.
-        subid: unsafe { GetCurrentSubTransactionId() },
+        subid: GetCurrentSubTransactionId(),
         stmt_docs: state.stmt_docs,
         deferred_seals: state.deferred_seals,
     }))
