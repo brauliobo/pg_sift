@@ -1,6 +1,6 @@
 use super::native;
 use super::util::{rel_card_leaf_impl, rel_card_view_impl};
-use crate::abi::consts::{ACCESS_SHARE_LOCK, BT_EQUAL_STRATEGY, PARAM_EXTERN, RELKIND_INDEX};
+use crate::abi::consts::{ACCESS_SHARE_LOCK, BT_EQUAL_STRATEGY, RELKIND_INDEX};
 use crate::hooks::{
     pg_fields, sift_rs_agg_search_key_first_cmp, sift_rs_periodic_field_window, sift_rs_periodic_span_ok,
     sift_rs_periodic_to_char_window, sift_rs_periodic_windows_ranges, sift_rs_text_recheck_page,
@@ -8,13 +8,13 @@ use crate::hooks::{
 };
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR, copy_object, expr_type,
+    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_VAR, copy_object, expr_type,
     list_append, list_first, list_len, list_nth, node_tag, pg_alloc_in, pg_free, pg_globals, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::{
     F_DATE_PART_TEXT_TIMESTAMP, F_DATE_PART_TEXT_TIMESTAMPTZ, F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ,
-    OR_EXPR, SIFT_BIND_SCORE,
+    SIFT_BIND_SCORE,
 };
 use crate::plan::host::client;
 use core::ffi::{c_char, c_int, c_void};
@@ -28,8 +28,13 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_misc;
 use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet, PeriodicHostOps};
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
-use sift_pg_base::pg::ast::list_iter_ptr;
-use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::build::PgListBuf;
+use sift_pg_base::pg::planning::{Planning, planning};
+use sift_pg_sys::pg::{
+    BoolExpr, BoolExprType, Const, IndexOptInfo, Node, NullTest, OpExpr, Param, ParamKind, PlannerInfo, RelOptInfo,
+    RestrictInfo, Var,
+};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, planner};
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_pg_bm25::planner_maintenance::plan_match::match_clause;
@@ -275,178 +280,147 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
     }
 }
 /* ---- 2. BM25 text bridge ---- */
+type Index<'p> = PgRef<'p, IndexOptInfo>;
+type Relation<'p> = PgRef<'p, RelOptInfo>;
+type Expr<'p> = PgRef<'p, Node>;
+
+fn text_index(index: Index<'_>, am: u64) -> bool {
+    u64::from(index.relam()) == am && !index.hypothetical() && (index.indpred().is_empty() || index.pred_ok())
+}
+
 pub(crate) fn text_index_ok(ix: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let cat = native::catalog_raw()?;
-    let w = native::index_info_raw(ix as *mut _)?;
-    let flags = w[5];
-    Ok(w[0] == cat[0] && (flags & 1) == 0 && ((flags & 2) == 0 || (flags & 4) != 0))
+    Ok(text_index(unsafe { planner::live(ix)? }, native::catalog_raw()?[0]))
 }
-fn text_query_given(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    match node_tag(q) {
-        TAG_PARAM => {
-            let pv = native_ast::param(q.cast());
-            Ok((pv & 0xff) == u64::from(PARAM_EXTERN) && (pv >> 32) as u32 == TEXTOID)
+
+fn text_query_given(q: Expr<'_>) -> bool {
+    q.cast::<Param>().is_some_and(|param| param.paramkind() == ParamKind::PARAM_EXTERN && param.paramtype() == TEXTOID)
+        || q.cast::<Const>().is_some_and(|value| !value.constisnull() && value.consttype() == TEXTOID)
+}
+
+fn text_query<'p>(branch: Expr<'p>, index: Index<'p>) -> Result<Option<Expr<'p>>, SiftError> {
+    let query = match_clause(branch.as_ptr().cast(), index.as_ptr().cast())?;
+    Ok(query.and_then(|q| unsafe { PgRef::from_raw(q.cast()) }))
+}
+
+fn text_branches<'p>(rel: Relation<'p>, clause: Expr<'p>) -> Result<Option<(Index<'p>, Vec<Expr<'p>>)>, SiftError> {
+    let am = native::catalog_raw()?[0];
+    let mut text: Option<Index<'p>> = None;
+    let mut queries = Vec::new();
+    let or = clause.cast::<BoolExpr>().filter(|expr| expr.boolop() == BoolExprType::OR_EXPR);
+    let branches = or.map_or(PgListRef::NIL, |expr| expr.args());
+    for branch in branches.iter().flatten().chain(or.is_none().then_some(clause)) {
+        let mut matched = false;
+        for index in rel.indexlist().of::<IndexOptInfo>() {
+            if text_index(index, am)
+                && leaf::relation_kind(u64::from(index.indexoid()))? == u64::from(RELKIND_INDEX)
+                && let Some(query) = text_query(branch, index)?
+                && text_query_given(query)
+            {
+                if text.is_some_and(|previous| previous.as_ptr() != index.as_ptr()) {
+                    return Ok(None);
+                }
+                text = Some(index);
+                queries.push(query);
+                matched = true;
+                break;
+            }
         }
-        TAG_CONST => {
-            let kv = pg_fields::const_info(q.cast());
-            Ok((kv >> 32) == 0 && (kv as u32) == TEXTOID)
+        if !matched {
+            return Ok(None);
         }
-        _ => Ok(false),
     }
+    Ok(text.map(|index| (index, queries)))
 }
+
 pub(crate) unsafe fn text_match_impl(
     rel: *mut sift_abi::PgNode,
     ri: *mut sift_abi::PgNode,
 ) -> Result<(*mut sift_abi::PgNode, *mut PgList), SiftError> {
-    // SAFETY: caller provides live `rel` (`RelOptInfo`) and `ri` (`RestrictInfo`).
-    unsafe {
-        let rw = native::rel_paths_raw(rel)?;
-        let ixs = u64_ptr::<c_void>(rw[0]);
-        let mut has_text_idx = false;
-        for ix in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) {
-            if text_index_ok(ix)? {
-                has_text_idx = true;
-                break;
-            }
-        }
-        if !has_text_idx {
-            return Ok((ptr::null_mut(), ptr::null_mut()));
-        }
-        let clause = u64_ptr::<c_void>(native::restriction_raw(ri)?[0]);
-        let is_or =
-            node_tag(clause.cast_const().cast()) == TAG_BOOLEXPR && native_ast::bool_kind(clause.cast()) == OR_EXPR;
-        let clauses = if is_or {
-            u64_ptr::<sift_abi::PgNode>(native_ast::bool_args(clause.cast()))
-        } else {
-            list_append(ptr::null_mut(), clause.cast())?.cast()
-        };
-        let mut text: *mut sift_abi::PgNode = ptr::null_mut();
-        let mut out_br: *mut PgList = ptr::null_mut();
-        for branch in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(clauses.cast()) {
-            let mut found: *mut sift_abi::PgNode = ptr::null_mut();
-            let mut q: *mut sift_abi::PgNode = ptr::null_mut();
-            for ix in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) {
-                let ixw = native::index_info_raw(ix as *mut _)?;
-                if text_index_ok(ix)?
-                    && leaf::relation_kind(ixw[1])? == u64::from(RELKIND_INDEX)
-                    && let Some(query) = match_clause(branch as *mut _, ix as *mut _)?
-                    && text_query_given(query)?
-                {
-                    found = ix;
-                    q = query;
-                    break;
-                }
-            }
-            if found.is_null() || (!text.is_null() && found != text) {
-                return Ok((ptr::null_mut(), ptr::null_mut()));
-            }
-            text = found;
-            out_br = list_append(out_br, q)?;
-        }
-        Ok((text, out_br))
+    let (relation, restriction) = unsafe { (planner::live(rel)?, planner::live::<RestrictInfo, _>(ri)?) };
+    let empty = (ptr::null_mut(), ptr::null_mut());
+    let Some(clause) = restriction.clause() else { return Ok(empty) };
+    let Some((index, queries)) = text_branches(relation, clause.node())? else { return Ok(empty) };
+    let mut out = ptr::null_mut();
+    for query in queries {
+        out = list_append(out, query.as_ptr().cast())?;
     }
+    Ok((index.as_ptr().cast(), out))
 }
-fn text_clause_impl(rel: *mut sift_abi::PgNode, ri: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let cat = native::catalog_raw()?;
-    let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-    let clause = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
-    for ix in unsafe { list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
-        let ixw = native::index_info_raw(ix as *mut _)?;
-        if ixw[0] == cat[0] && (ixw[5] & 1) == 0 && match_clause(clause as *mut _, ix as *mut _)?.is_some() {
+
+fn text_clause(rel: Relation<'_>, restriction: PgRef<'_, RestrictInfo>, am: u64) -> Result<bool, SiftError> {
+    let Some(clause) = restriction.clause() else { return Ok(false) };
+    for index in rel.indexlist().of::<IndexOptInfo>() {
+        if u64::from(index.relam()) == am && !index.hypothetical() && text_query(clause.node(), index)?.is_some() {
             return Ok(true);
         }
     }
     Ok(false)
 }
-pub unsafe fn sift_agg_text_clause(rel: *mut c_void, ri: *mut c_void) -> Result<bool, sift_host::SiftError> {
-    text_clause_impl(rel.cast(), ri.cast())
+
+pub unsafe fn sift_agg_text_clause(rel: *mut c_void, ri: *mut c_void) -> Result<bool, SiftError> {
+    let (rel, ri) = unsafe { (planner::live(rel)?, planner::live(ri)?) };
+    text_clause(rel, ri, native::catalog_raw()?[0])
 }
+
+fn key_clause(root: PgRef<'_, PlannerInfo>, clause: Expr<'_>, relid: u32, key: i16, family: u32) -> Result<bool, SiftError> {
+    let column = |expr: Expr<'_>| expr.cast::<Var>().is_some_and(|v| v.varno() as u32 == relid && v.varattno() == key);
+    if let Some(test) = clause.cast::<NullTest>() {
+        return Ok(test.arg().is_some_and(|arg| column(arg.node())));
+    }
+    let Some(op) = clause.cast::<OpExpr>() else { return Ok(false) };
+    let args = op.args();
+    if args.len() != 2 || !native::family_contains_bool(u64::from(op.opno()), u64::from(family))? {
+        return Ok(false);
+    }
+    let (Some(left), Some(right)) = (args.get(0), args.get(1)) else { return Ok(false) };
+    let (col, other) = if left.cast::<Var>().is_some_and(|v| v.varno() as u32 == relid) {
+        (left, right)
+    } else {
+        (right, left)
+    };
+    Ok(column(col) && !planner::varnos(Some(root), other)?.contains(relid))
+}
+
+fn search_key_first<'p>(plan: Planning<'p>, rel: Relation<'p>, postings: f64) -> Result<bool, SiftError> {
+    let cat = native::catalog_raw()?;
+    let mut own = PgListBuf::<PgRef<'_, Node>>::new_in(plan.memory());
+    for restriction in rel.baserestrictinfo().of::<RestrictInfo>() {
+        if !text_clause(rel, restriction, cat[0])? {
+            own.push(Some(restriction.node()))?;
+        }
+    }
+    let clauses = own.into_list();
+    let g = pg_globals()?;
+    if clauses.is_empty() || (!g.enable_indexscan && !g.enable_bitmapscan) {
+        return Ok(false);
+    }
+    for index in rel.indexlist().of::<IndexOptInfo>() {
+        if index.hypothetical() || !index.indpred().is_empty() || cat[..2].contains(&u64::from(index.relam())) {
+            continue;
+        }
+        let Some(key) = index.key_columns().get(0).filter(|&att| att != 0) else { continue };
+        let family = index.key_opfamilies().get(0).unwrap_or(0);
+        for restriction in clauses.of::<RestrictInfo>() {
+            if let Some(clause) = restriction.clause()
+                && key_clause(plan.root(), clause.node(), rel.relid(), key as i16, family)?
+            {
+                let sel = planner::selectivity(plan.root(), clauses, rel.relid())?;
+                return Ok(sift_rs_agg_search_key_first_cmp(rel.tuples(), sel, postings));
+            }
+        }
+    }
+    Ok(false)
+}
+
 pub unsafe fn sift_agg_search_key_first(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     postings: f64,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     if core_misc::sift_agg_force.load(atomic::Ordering::Relaxed) {
         return Ok(false);
     }
-    let rw = native::rel_info_raw(rel as *mut _)?;
-    let relid = rw[0] as u32;
-    let tuples = f64::from_bits(rw[4]);
-    let br = u64_ptr::<c_void>(rw[6]);
-    let mut own: *mut PgList = ptr::null_mut();
-    for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
-        if !text_clause_impl(rel.cast(), ri)? {
-            own = list_append(own, ri)?;
-        }
-    }
-    let g = pg_globals()?;
-    if own.is_null() || (!g.enable_indexscan && !g.enable_bitmapscan) {
-        return Ok(false);
-    }
-    let cat = native::catalog_raw()?;
-    let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-    let mut by_key = false;
-    'outer: for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) } {
-        let ix = i_item;
-        let ixw = native::index_info_raw(ix as *mut _)?;
-        let key0 = ixw[3] as i64 as i16;
-        let opf0 = ixw[4] as u32;
-        let flags = ixw[5];
-        if (flags & 1) != 0 || (flags & 2) != 0 || key0 == 0 || ixw[0] == cat[0] || ixw[0] == cat[1] {
-            continue;
-        }
-        for ri in unsafe { list_iter_ptr::<sift_abi::PgNode>((own).cast()) } {
-            let cl = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
-            let mut col: *mut sift_abi::PgNode = ptr::null_mut();
-            let mut other: *mut sift_abi::PgNode = ptr::null_mut();
-            match node_tag(cl.cast_const().cast()) {
-                TAG_NULLTEST => {
-                    col = u64_ptr(native_ast::null_arg(cl.cast()));
-                }
-                TAG_OPEXPR => {
-                    let oargs = pg_fields::op_args(cl.cast()).cast::<c_void>();
-                    let opno = pg_fields::operator(cl.cast()) as u32;
-                    if list_len(oargs.cast_const().cast()) == 2
-                        && native::family_contains_bool(u64::from(opno), u64::from(opf0))?
-                    {
-                        let a0 = list_first(oargs.cast_const().cast());
-                        let a1 = list_nth(oargs.cast_const().cast(), 1);
-                        if node_tag(a0) == TAG_VAR && (pg_fields::var_info(a0.cast()) & 0xffff) as u32 == relid {
-                            col = a0;
-                            other = a1;
-                        } else {
-                            col = a1;
-                            other = a0;
-                        }
-                    }
-                }
-                _ => {}
-            }
-            if !col.is_null() && node_tag(col) == TAG_VAR {
-                let vv = pg_fields::var_info(col.cast());
-                let vno = (vv & 0xffff) as u32;
-                let vatt = ((vv >> 16) & 0xffff) as i16;
-                if vno == relid && vatt == key0 {
-                    let ok_other = if other.is_null() {
-                        true
-                    } else {
-                        let vnos = native::varnos_ptr(root as *mut _, other as *mut _)?;
-                        !native::bitmap_bool(vnos, 1, u64::from(relid))?
-                    };
-                    if ok_other {
-                        by_key = true;
-                        break 'outer;
-                    }
-                }
-            }
-        }
-    }
-    if !by_key {
-        return Ok(false);
-    }
-    // SAFETY: the planner state and its clauses are live.
-    let sel = unsafe { planner::selectivity(planner::live(root)?, PgListRef::from_raw(own.cast()), relid)? };
-    Ok(sift_rs_agg_search_key_first_cmp(tuples, sel, postings))
+    unsafe { planning(root.cast(), |plan| search_key_first(plan, planner::live(rel)?, postings)) }
 }
 /* ---- BM25 text execution state ---- */
 struct RsAggText {
