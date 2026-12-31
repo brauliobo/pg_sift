@@ -16,28 +16,15 @@ pub unsafe fn sift_rs_int_op_parse(name: *const c_char, op_out: &mut c_int) -> i
         max_val
     }
 }
-#[derive(Debug)]
-pub struct SiftRsIntOpRangeArgs {
-    pub op: c_int,
-    pub a_lo: i64,
-    pub a_hi: i64,
-    pub b_lo: i64,
-    pub b_hi: i64,
-    pub same_nonvolatile: bool,
-    pub lo_out: *mut i64,
-    pub hi_out: *mut i64,
-}
-pub unsafe fn sift_rs_int_op_range(
-    SiftRsIntOpRangeArgs { op, a_lo, a_hi, b_lo, b_hi, same_nonvolatile, lo_out, hi_out }: SiftRsIntOpRangeArgs,
-) -> bool {
-    let Some((lo, hi)) = int_op_range(op, a_lo, a_hi, b_lo, b_hi, same_nonvolatile) else {
-        return false;
-    };
-    unsafe {
-        *lo_out = lo;
-        *hi_out = hi;
-    }
-    true
+pub fn sift_rs_int_op_range(
+    op: c_int,
+    a_lo: i64,
+    a_hi: i64,
+    b_lo: i64,
+    b_hi: i64,
+    same_nonvolatile: bool,
+) -> Option<(i64, i64)> {
+    int_op_range(op, a_lo, a_hi, b_lo, b_hi, same_nonvolatile)
 }
 pub fn sift_rs_int_type_range(oid: u32, lo_out: &mut i64, hi_out: &mut i64) -> bool {
     let Some((lo, hi)) = int_type_range(oid) else {

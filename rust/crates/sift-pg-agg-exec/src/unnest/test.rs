@@ -177,9 +177,9 @@ unsafe fn eval_keep_cmps(
     }
 }
 #[derive(Debug)]
-pub struct SiftRsUnRowTestsEvalMaskArgs<'a0> {
-    pub buf_ptr: *mut RowTestsScratch,
-    pub x_ptr: *const CSiftAggExt,
+pub struct SiftRsUnRowTestsEvalMaskArgs<'a, 'a0> {
+    pub buf_ptr: Option<&'a mut RowTestsScratch>,
+    pub x_ptr: Option<&'a CSiftAggExt>,
     pub nparts: *const c_int,
     pub n_ors: *const c_int,
     pub streams_in: *const CSiftAggStreamIn,
@@ -213,13 +213,12 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
         or_cb,
         dim_cb,
         err,
-    }: SiftRsUnRowTestsEvalMaskArgs<'_>,
+    }: SiftRsUnRowTestsEvalMaskArgs<'_, '_>,
 ) -> SiftStatus {
     unsafe {
-        if buf_ptr.is_null() || x_ptr.is_null() {
+        let (Some(buf), Some(x)) = (buf_ptr, x_ptr) else {
             return SiftStatus::Ok;
-        }
-        let (buf, x) = (&mut *buf_ptr.cast::<RowTestsScratch>(), &*x_ptr);
+        };
         let ntests = x.ntests.max(0) as usize;
         let mut par_of: c_int = -1;
         for k in 0..ntests {
@@ -314,9 +313,9 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
     }
 }
 #[derive(Debug)]
-pub struct SiftRsUnRowTestOneArgs<'a0, 'a1, 'a2> {
-    pub buf_ptr: *mut RowTestsScratch,
-    pub x_ptr: *const CSiftAggExt,
+pub struct SiftRsUnRowTestOneArgs<'a, 'a0, 'a1, 'a2> {
+    pub buf_ptr: Option<&'a mut RowTestsScratch>,
+    pub x_ptr: Option<&'a CSiftAggExt>,
     pub k: c_int,
     pub nparts_k: c_int,
     pub n_ors_k: c_int,
@@ -354,15 +353,14 @@ pub unsafe fn sift_rs_un_row_test_one(
         passed_out,
         late_err_idx_out,
         err,
-    }: SiftRsUnRowTestOneArgs<'_, '_, '_>,
+    }: SiftRsUnRowTestOneArgs<'_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *passed_out = false;
         *late_err_idx_out = -1;
-        if buf_ptr.is_null() || x_ptr.is_null() {
+        let (Some(buf), Some(x)) = (buf_ptr, x_ptr) else {
             return SiftStatus::Ok;
-        }
-        let (buf, x) = (&mut *buf_ptr.cast::<RowTestsScratch>(), &*x_ptr);
+        };
         let xt = &x.test[k as usize];
         buf.reserve(nel as usize);
         let mut outer_cols = [ptr::null::<CSiftVec>(); SIFT_AGG_XCMPS];

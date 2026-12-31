@@ -23,37 +23,23 @@ pub fn sift_rs_dim_key_path_cost(
 pub fn sift_rs_dim_sample_cutoff(tuples: f64) -> f64 {
     tuples / KEYED_TUPLE_COST
 }
-#[derive(Debug)]
-pub struct SiftRsTableSpecPruneAdjustArgs {
-    pub tuples: f64,
-    pub granules: f64,
-    pub join_range_share: f64,
-    pub key_runs: c_int,
-    pub key_share: f64,
-    pub off_key_sel: f64,
-    pub f_prune_io: *mut f64,
-    pub rows_io: *mut f64,
-}
-pub unsafe fn sift_rs_table_spec_prune_adjust(
-    SiftRsTableSpecPruneAdjustArgs {
-        tuples,
-        granules,
-        join_range_share,
-        key_runs,
-        key_share,
-        off_key_sel,
-        f_prune_io,
-        rows_io,
-    }: SiftRsTableSpecPruneAdjustArgs,
-) {
-    let (fp, rows) = unsafe { (&mut *f_prune_io, &mut *rows_io) };
+pub fn sift_rs_table_spec_prune_adjust(
+    tuples: f64,
+    granules: f64,
+    join_range_share: f64,
+    key_runs: c_int,
+    key_share: f64,
+    off_key_sel: f64,
+    (mut fp, mut rows): (f64, f64),
+) -> (f64, f64) {
     if join_range_share < 1.0 {
-        *fp = (*fp).min(join_range_share);
-        *rows = (*rows).min((*fp * tuples).max(1.0));
+        fp = fp.min(join_range_share);
+        rows = rows.min((fp * tuples).max(1.0));
     }
     if key_runs > 0 {
         let kr_share = (key_share + f64::from(key_runs) / granules).min(1.0);
-        *fp = (*fp).min(kr_share);
-        *rows = (*rows).min((key_share * off_key_sel * tuples).max(1.0));
+        fp = fp.min(kr_share);
+        rows = rows.min((key_share * off_key_sel * tuples).max(1.0));
     }
+    (fp, rows)
 }

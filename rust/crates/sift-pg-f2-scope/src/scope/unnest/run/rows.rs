@@ -3,9 +3,8 @@ use crate::f2::consts::SPO_EQ;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::col_index;
 use crate::host::{
-    SiftRsAggTidMaskArgs, SiftRsAggVetMaskArgs, sift_agg_unnest_cardinality, sift_agg_vis_part,
-    sift_agg_vis_part_visible, sift_clause_eval, sift_in_set_build, sift_rs_agg_tid_mask, sift_rs_agg_vet_mask,
-    sift_rs_col_key_preds, sift_rs_star_probe, sift_star_apply,
+    sift_agg_unnest_cardinality, sift_agg_vis_part, sift_agg_vis_part_visible, sift_clause_eval, sift_in_set_build,
+    sift_rs_agg_tid_mask, sift_rs_agg_vet_mask, sift_rs_col_key_preds, sift_rs_star_probe, sift_star_apply,
 };
 use crate::shared::{
     CSiftF2ElemStream, CSiftF2ExtBatch, CSiftPred, CSiftPredStr, CSiftPredValue, CSiftVec, SiftColPred,
@@ -36,40 +35,16 @@ pub(crate) unsafe fn vet_rows(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<u16
             visible = u.vis_part_ok;
         }
         let spec = &*u.spec;
+        let tids = sift_pg_base::guard::opt_slice(b.tid, usize::from(b.n));
         if spec.tid_range {
-            let mut t_act = 0u16;
-            crate::call_host_ptr(|err| {
-                sift_rs_agg_tid_mask(SiftRsAggTidMaskArgs {
-                    v: &raw mut u.vet,
-                    lo: spec.tid_lo,
-                    hi: spec.tid_hi,
-                    tid: b.tid,
-                    off: 0,
-                    n: c_int::from(b.n),
-                    bs: &mut u.bs,
-                    active_out: &mut t_act,
-                    err,
-                })
-            })?;
+            let t_act =
+                sift_rs_agg_tid_mask(&mut u.vet, spec.tid_lo, spec.tid_hi, tids, 0, c_int::from(b.n), &mut u.bs)?;
             if t_act == 0 {
                 return Ok(0);
             }
         }
         let why = sift_pg_agg_exec::scan::vet::vet_why(visible, !b.part.is_null());
-        let mut active_out = 0u16;
-        crate::call_host_ptr(|err| {
-            sift_rs_agg_vet_mask(SiftRsAggVetMaskArgs {
-                v: &raw mut u.vet,
-                tid: b.tid,
-                off: 0,
-                why,
-                n: c_int::from(b.n),
-                bs: &mut u.bs,
-                active_out: &mut active_out,
-                err,
-            })
-        })?;
-        Ok(active_out)
+        sift_rs_agg_vet_mask(&mut u.vet, tids, 0, why, c_int::from(b.n), &mut u.bs)
     }
 }
 fn pre_vet_plain_col(u: &CUnRun, leaf: c_int) -> c_int {

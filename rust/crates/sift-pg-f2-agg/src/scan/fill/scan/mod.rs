@@ -162,18 +162,9 @@ pub unsafe extern "C" fn sift_f2_agg_vet_slice(
                         return Ok(());
                     }
                 }
-                sift_pg_base::pg::error::pg_try(|e| {
-                    sift_rs_agg_vet_mask(sift_pg_agg_exec::compat::execution_kernels::vet::SiftRsAggVetMaskArgs {
-                        v: &raw mut sr.vet,
-                        tid,
-                        off,
-                        why,
-                        n,
-                        bs,
-                        active_out: &mut kept,
-                        err: e,
-                    })
-                })
+                let tids = sift_pg_base::guard::opt_slice(tid, (off + n).max(0) as usize);
+                kept = sift_rs_agg_vet_mask(&mut sr.vet, tids, off, why, n, &mut *bs)?;
+                Ok(())
             })();
             result_to_status(eb, res)
         });

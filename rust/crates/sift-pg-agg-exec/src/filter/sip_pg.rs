@@ -184,44 +184,28 @@ pub unsafe fn sift_rs_sip_next_active_row(n: u16, mask: *const u64, pos: *mut u1
 const fn typealign(align: usize, val: usize) -> usize {
     (val + (align - 1)) & !(align - 1)
 }
-#[derive(Debug)]
-pub struct SiftRsSipDsmLayoutArgs {
-    pub dsm_hdr_sz: usize,
-    pub n_blocks: u32,
-    pub nrefs: u32,
-    pub ref_bytes: u32,
-    pub nstaged: u32,
-    pub sip_off_out: *mut usize,
-    pub sip_sz_out: *mut usize,
-    pub refs_off_out: *mut usize,
-    pub staged_off_out: *mut usize,
+#[derive(Copy, Clone, Debug)]
+pub struct SipDsmLayout {
+    pub total: usize,
+    pub sip_off: usize,
+    pub sip_sz: usize,
+    pub refs_off: usize,
+    pub staged_off: usize,
 }
-pub unsafe fn sift_rs_sip_dsm_layout(
-    SiftRsSipDsmLayoutArgs {
-        dsm_hdr_sz,
-        n_blocks,
-        nrefs,
-        ref_bytes,
-        nstaged,
-        sip_off_out,
-        sip_sz_out,
-        refs_off_out,
-        staged_off_out,
-    }: SiftRsSipDsmLayoutArgs,
-) -> usize {
+pub fn sift_rs_sip_dsm_layout(
+    dsm_hdr_sz: usize,
+    n_blocks: u32,
+    nrefs: u32,
+    ref_bytes: u32,
+    nstaged: u32,
+) -> SipDsmLayout {
     let sip_off = typealign(SIFT_SBBF_BLOCK_BYTES, dsm_hdr_sz);
     let sip_sz = SIFT_SIP_HDR_BYTES + (n_blocks as usize) * SIFT_SBBF_BLOCK_BYTES;
     let refs_off = typealign(MAXALIGN, sip_off + sip_sz);
     let refs_sz = (nrefs as usize) * (ref_bytes as usize);
     let staged_off = typealign(MAXALIGN, refs_off + refs_sz);
     let staged_sz = (nstaged as usize) * core::mem::size_of::<u64>();
-    unsafe {
-        *sip_off_out = sip_off;
-        *sip_sz_out = sip_sz;
-        *refs_off_out = refs_off;
-        *staged_off_out = staged_off;
-    }
-    typealign(MAXALIGN, staged_off + staged_sz)
+    SipDsmLayout { total: typealign(MAXALIGN, staged_off + staged_sz), sip_off, sip_sz, refs_off, staged_off }
 }
 pub fn sift_rs_sip_flush_stats(counters: &[AtomicU64; 4], local: &CSiftSipStats) {
     let local = [local.granules_probed, local.granules_pruned, local.rows_in, local.rows_out];

@@ -6,11 +6,11 @@ use super::{
     walk_query_tree,
 };
 use crate::hooks::sift_rs_win_validate_rolling_frame;
-use crate::hooks::{SiftRsWinParseFrameArgs, sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok};
 use crate::hooks::{
     scope_spec_extra_ints, scope_spec_ints, sift_rs_scope_spec_unpack_extra_body,
     sift_rs_scope_spec_unpack_extra_counts, sift_rs_scope_spec_unpack_prim_body, sift_rs_scope_spec_unpack_prim_hdr,
 };
+use crate::hooks::{sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok};
 use crate::plan::abi::scope::CScopeSpec;
 use crate::plan::consts::{
     PG_CATALOG_NAMESPACE, QTW_EXAMINE_RTES_BEFORE, RELKIND_PARTITIONED_TABLE, RTE_RELATION_WORD as RTE_RELATION,
@@ -208,20 +208,23 @@ pub(super) fn win_frame_rs(
     let (opts, start_off, end_off) = (wi.options as c_int, wi.start, wi.end);
     let s = win_frame_off_const(start_off);
     let e = win_frame_off_const(end_off);
+    let Some((range, has_frame, fr)) = sift_rs_win_parse_frame(
+        opts,
+        !start_off.is_null(),
+        s.is_some(),
+        s.unwrap_or(0),
+        !end_off.is_null(),
+        e.is_some(),
+        e.unwrap_or(0),
+    ) else {
+        return false;
+    };
     unsafe {
-        sift_rs_win_parse_frame(SiftRsWinParseFrameArgs {
-            opts,
-            has_start_node: !start_off.is_null(),
-            start_const_ok: s.is_some(),
-            start_const_val: s.unwrap_or(0),
-            has_end_node: !end_off.is_null(),
-            end_const_ok: e.is_some(),
-            end_const_val: e.unwrap_or(0),
-            range_out,
-            has_frame_out,
-            fr_out: fr_out.cast(),
-        })
+        *range_out = range;
+        *has_frame_out = has_frame;
+        *fr_out.cast() = fr;
     }
+    true
 }
 pub(super) fn win_rolling_frame_rs(wc: *const sift_abi::PgNode, out: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let limit = query::window_offset() as i32;

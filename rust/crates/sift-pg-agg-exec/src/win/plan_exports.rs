@@ -61,21 +61,16 @@ pub fn sift_rs_winx_arg_oid_ok(oid: u32) -> bool {
 pub fn sift_rs_winx_value_oid_ok(oid: u32) -> bool {
     winx_value_oid_ok(oid)
 }
-#[derive(Debug)]
-pub struct SiftRsWinParseFrameArgs {
-    pub opts: c_int,
-    pub has_start_node: bool,
-    pub start_const_ok: bool,
-    pub start_const_val: i64,
-    pub has_end_node: bool,
-    pub end_const_ok: bool,
-    pub end_const_val: i64,
-    pub range_out: *mut c_int,
-    pub has_frame_out: *mut bool,
-    pub fr_out: *mut CSiftWinFrame,
-}
-pub unsafe fn sift_rs_win_parse_frame(
-    SiftRsWinParseFrameArgs {
+pub fn sift_rs_win_parse_frame(
+    opts: c_int,
+    has_start_node: bool,
+    start_const_ok: bool,
+    start_const_val: i64,
+    has_end_node: bool,
+    end_const_ok: bool,
+    end_const_val: i64,
+) -> Option<(c_int, bool, CSiftWinFrame)> {
+    let (range, has_frame, desc) = win_parse_frame_options(
         opts,
         has_start_node,
         start_const_ok,
@@ -83,35 +78,19 @@ pub unsafe fn sift_rs_win_parse_frame(
         has_end_node,
         end_const_ok,
         end_const_val,
-        range_out,
-        has_frame_out,
-        fr_out,
-    }: SiftRsWinParseFrameArgs,
-) -> bool {
-    let Some((range, has_frame, desc)) = win_parse_frame_options(
-        opts,
-        has_start_node,
-        start_const_ok,
-        start_const_val,
-        has_end_node,
-        end_const_ok,
-        end_const_val,
-    ) else {
-        return false;
-    };
-    unsafe {
-        *range_out = range;
-        *has_frame_out = has_frame;
-        *fr_out = CSiftWinFrame {
+    )?;
+    Some((
+        range,
+        has_frame,
+        CSiftWinFrame {
             mode: desc.mode,
             start_kind: desc.start_kind,
             end_kind: desc.end_kind,
             start_off: desc.start_off,
             end_off: desc.end_off,
             exclude: desc.exclude,
-        };
-    }
-    true
+        },
+    ))
 }
 pub unsafe fn sift_rs_win_prefix_func_ok(name: *const c_char, rows_frame: bool) -> bool {
     if name.is_null() {

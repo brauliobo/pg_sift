@@ -553,8 +553,8 @@ pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
         let t = &mut *t_ptr.cast::<SiftAggRowTests>();
         crate::guard::call_host(|eb| {
             sift_rs_un_row_tests_eval_mask(SiftRsUnRowTestsEvalMaskArgs {
-                buf_ptr: t.rs_buf.cast(),
-                x_ptr: t.x,
+                buf_ptr: (!t.rs_buf.is_null()).then(|| &mut *t.rs_buf.cast()),
+                x_ptr: t.x.as_ref(),
                 nparts: t.nparts.as_ptr(),
                 n_ors: t.n_ors.as_ptr(),
                 streams_in: input,
@@ -600,8 +600,8 @@ pub unsafe extern "C" fn sift_agg_row_test_one(
         let mut passed = false;
         let late_idx: c_int = sift_pg_base::guard::host_out(-1, |output, eb| {
             sift_rs_un_row_test_one(SiftRsUnRowTestOneArgs {
-                buf_ptr: t.rs_buf.cast(),
-                x_ptr: t.x,
+                buf_ptr: (!t.rs_buf.is_null()).then(|| &mut *t.rs_buf.cast()),
+                x_ptr: t.x.as_ref(),
                 k,
                 nparts_k: t.nparts[k as usize],
                 n_ors_k: t.n_ors[k as usize],

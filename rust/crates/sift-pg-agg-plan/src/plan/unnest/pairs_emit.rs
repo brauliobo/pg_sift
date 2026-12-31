@@ -1,9 +1,9 @@
 use crate::hooks::{
-    SiftRsUnEmitArithPairsArgs, SiftRsUnEmitChunkArgs, SiftRsUnEmitChunkBatchedArgs, SiftRsUnPairBufPushArgs,
-    sift_gather_width, sift_rs_un_emit_arith_pairs, sift_rs_un_emit_chunk, sift_rs_un_emit_chunk_batched,
-    sift_rs_un_gather_pair_tail, sift_rs_un_gather_pair_vecs, sift_rs_un_late_elem_mask,
-    sift_rs_un_late_pair_derive_on, sift_rs_un_pair_buf_drop, sift_rs_un_pair_buf_flush, sift_rs_un_pair_buf_new,
-    sift_rs_un_pair_buf_push, sift_rs_un_prep_cells_sel, sift_un_emit_derive_ins, sift_vec_gather,
+    SiftRsUnEmitArithPairsArgs, SiftRsUnEmitChunkArgs, SiftRsUnEmitChunkBatchedArgs, sift_gather_width,
+    sift_rs_un_emit_arith_pairs, sift_rs_un_emit_chunk, sift_rs_un_emit_chunk_batched, sift_rs_un_gather_pair_tail,
+    sift_rs_un_gather_pair_vecs, sift_rs_un_late_elem_mask, sift_rs_un_late_pair_derive_on, sift_rs_un_pair_buf_drop,
+    sift_rs_un_pair_buf_flush, sift_rs_un_pair_buf_new, sift_rs_un_pair_buf_push, sift_rs_un_prep_cells_sel,
+    sift_un_emit_derive_ins, sift_vec_gather,
 };
 use crate::plan::abi::unnest::{
     CSiftUnArith, CSiftUnPairBuf, CSiftVecParts, PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ELEM, SIFT_AGG_MAX_CASE,
@@ -583,18 +583,15 @@ pub unsafe extern "C" fn sift_un_pair_buf_push(
     pg_call(|| unsafe {
         pair_buf_ensure_init(buf, &*(em))?;
         let mut ctx = PairBufCtx { buf, em, fact, ev, row, late: &[] };
-        sift_pg_base::guard::call_host(|__err| {
-            sift_rs_un_pair_buf_push(SiftRsUnPairBufPushArgs {
-                p: (*buf).rs.cast(),
-                ev,
-                row,
-                k,
-                cb_ctx: (&raw mut ctx).cast(),
-                flush_fn: pair_buf_flush_cb,
-                copy_fn: pair_buf_copy_cb,
-                err: __err,
-            })
-        })
+        sift_rs_un_pair_buf_push(
+            &mut *(*buf).rs.cast(),
+            ev,
+            row,
+            k,
+            (&raw mut ctx).cast(),
+            pair_buf_flush_cb,
+            pair_buf_copy_cb,
+        )
     });
 }
 pub unsafe extern "C" fn sift_un_emit_chunk_batched(
@@ -610,21 +607,17 @@ pub unsafe extern "C" fn sift_un_emit_chunk_batched(
     pg_call_ret(0, || unsafe {
         pair_buf_ensure_init(buf, &*(em))?;
         let mut ctx = PairBufCtx { buf, em, fact, ev, row, late: opt_slice(late, nel as usize) };
-        sift_pg_base::guard::host_out(0u32, |output, eb| {
-            sift_rs_un_emit_chunk_batched(SiftRsUnEmitChunkBatchedArgs {
-                p: (*buf).rs.cast(),
-                ev,
-                keep,
-                nel,
-                row,
-                late: late.cast(),
-                cb_ctx: (&raw mut ctx).cast(),
-                flush_fn: pair_buf_flush_cb,
-                copy_fn: pair_buf_copy_cb,
-                late_fn: pair_buf_late_cb,
-                count_out: output,
-                err: eb,
-            })
+        sift_rs_un_emit_chunk_batched(SiftRsUnEmitChunkBatchedArgs {
+            p: &mut *(*buf).rs.cast(),
+            ev,
+            keep,
+            nel,
+            row,
+            late: late.cast(),
+            cb_ctx: (&raw mut ctx).cast(),
+            flush_fn: pair_buf_flush_cb,
+            copy_fn: pair_buf_copy_cb,
+            late_fn: pair_buf_late_cb,
         })
     })
 }

@@ -335,20 +335,7 @@ impl BoundsHost for IleBoundsHost {
         (max, op)
     }
     fn int_op_range(&self, op: i32, a: IRange, b: IRange, same_nv: bool) -> Option<IRange> {
-        let (mut lo, mut hi) = (0i64, 0i64);
-        unsafe {
-            sift_rs_int_op_range(sift_pg_agg_exec::scan::bounds::SiftRsIntOpRangeArgs {
-                op,
-                a_lo: a.lo,
-                a_hi: a.hi,
-                b_lo: b.lo,
-                b_hi: b.hi,
-                same_nonvolatile: same_nv,
-                lo_out: &mut lo,
-                hi_out: &mut hi,
-            })
-        }
-        .then_some(IRange { lo, hi })
+        sift_rs_int_op_range(op, a.lo, a.hi, b.lo, b.hi, same_nv).map(|(lo, hi)| IRange { lo, hi })
     }
     fn int_type_range(&self, oid: u32) -> Option<IRange> {
         let (mut lo, mut hi) = (0i64, 0i64);

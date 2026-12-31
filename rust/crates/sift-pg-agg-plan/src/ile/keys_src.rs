@@ -255,16 +255,15 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
                 }
             }
             let off_sel = if sp.key_runs > 0.0 { off_key_sel_rs(root, rel.cast(), lead, jrs)? } else { 1.0 };
-            sift_rs_table_spec_prune_adjust(sift_pg_agg_exec::group::keys_src::SiftRsTableSpecPruneAdjustArgs {
-                tuples: ci.tuples,
+            (ci.f_prune, ci.rows) = sift_rs_table_spec_prune_adjust(
+                ci.tuples,
                 granules,
-                join_range_share: jrs,
-                key_runs: sp.key_runs as i32,
-                key_share: sp.key_share,
-                off_key_sel: off_sel,
-                f_prune_io: &mut ci.f_prune,
-                rows_io: &mut ci.rows,
-            });
+                jrs,
+                sp.key_runs as i32,
+                sp.key_share,
+                off_sel,
+                (ci.f_prune, ci.rows),
+            );
             let cost = scan_cost(&ci);
             (*startup, *total) = (cost.startup, cost.total);
             Ok(())

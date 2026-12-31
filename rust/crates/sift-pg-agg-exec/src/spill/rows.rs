@@ -223,55 +223,41 @@ unsafe fn rows_key_hash(g: &mut CSiftAggGroup, set: &CAggSet, keyvec: *const *co
         hash
     }
 }
-#[derive(Debug)]
-pub struct SiftRsGroupRowsSplitArgs<'a0> {
-    pub g: *mut c_void,
-    pub set: *mut c_void,
-    pub keyvec: *const *const c_void,
-    pub argvec: *const *const c_void,
-    pub hash: *const u64,
-    pub n: u16,
-    pub out_kept: *mut u16,
-    pub err: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_group_rows_split(
-    SiftRsGroupRowsSplitArgs { g, set, keyvec, argvec, hash, n, out_kept, err }: SiftRsGroupRowsSplitArgs<'_>,
-) -> SiftStatus {
-    let g = g.cast::<CSiftAggGroup>();
+    g: &mut CSiftAggGroup,
+    set: &mut CAggSet,
+    keyvec: *const *const c_void,
+    argvec: *const *const c_void,
+    hashes: &[u64],
+    n: u16,
+) -> Result<u16, sift_host::SiftError> {
     unsafe {
-        crate::common::status(
-            (|| -> Result<(), sift_host::SiftError> {
-                let g_r = &mut *g;
-                let mut kept = 0u16;
-                let gkeys = g_r.gkeys;
-                let rs = &mut *g_r.rows.cast::<AggRows>();
-                let hashes = opt_slice(hash, n as usize);
-                for k in 0..n as usize {
-                    if g_r.slots[k].is_null() {
-                        let prep = g_r.row_prepare.cast_mut();
-                        if !prep.is_null() {
-                            let arg = g_r.row_prepare_arg;
-                            g_r.row_prepare = ptr::null_mut();
-                            sift_r3_rw_row_prepare(prep.cast(), arg.cast())?;
-                        }
-                        let row_idx = g_r.sel[k];
-                        let h = if !gkeys.is_null() || hashes.is_empty() {
-                            rows_key_hash(g_r, &*set.cast(), keyvec, row_idx)
-                        } else {
-                            hashes[k]
-                        };
-                        put_row(g_r, rs, set.cast(), keyvec, argvec, h, row_idx)?;
-                    } else {
-                        g_r.sel[kept as usize] = g_r.sel[k];
-                        g_r.slots[kept as usize] = g_r.slots[k];
-                        kept += 1;
-                    }
+        let mut kept = 0u16;
+        let gkeys = g.gkeys;
+        let rs = &mut *g.rows.cast::<AggRows>();
+        let set_ptr: *mut c_void = (&raw mut *set).cast();
+        for k in 0..n as usize {
+            if g.slots[k].is_null() {
+                let prep = g.row_prepare.cast_mut();
+                if !prep.is_null() {
+                    let arg = g.row_prepare_arg;
+                    g.row_prepare = ptr::null_mut();
+                    sift_r3_rw_row_prepare(prep.cast(), arg.cast())?;
                 }
-                *out_kept = kept;
-                Ok(())
-            })(),
-            err,
-        )
+                let row_idx = g.sel[k];
+                let h = if !gkeys.is_null() || hashes.is_empty() {
+                    rows_key_hash(g, &*set_ptr.cast(), keyvec, row_idx)
+                } else {
+                    hashes[k]
+                };
+                put_row(g, rs, set_ptr.cast(), keyvec, argvec, h, row_idx)?;
+            } else {
+                g.sel[kept as usize] = g.sel[k];
+                g.slots[kept as usize] = g.slots[k];
+                kept += 1;
+            }
+        }
+        Ok(kept)
     }
 }
 pub unsafe fn group_can_freeze(g: *const CSiftAggGroup) -> bool {

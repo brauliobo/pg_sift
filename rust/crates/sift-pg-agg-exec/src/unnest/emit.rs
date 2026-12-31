@@ -433,30 +433,20 @@ pub unsafe fn sift_rs_un_pair_buf_flush(
     }
     unsafe { flush_pair_buf_inner(&mut *p.cast::<UnnestPairBuf>(), cb_ctx, flush_fn, err) }
 }
-#[derive(Debug)]
-pub struct SiftRsUnPairBufPushArgs<'a0> {
-    pub p: *mut UnnestPairBuf,
-    pub ev: *const CSiftVec,
-    pub row: u32,
-    pub k: u32,
-    pub cb_ctx: *mut c_void,
-    pub flush_fn: PairFlushFn,
-    pub copy_fn: PairDatumCopyFn,
-    pub err: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_un_pair_buf_push(
-    SiftRsUnPairBufPushArgs { p, ev, row, k, cb_ctx, flush_fn, copy_fn, err }: SiftRsUnPairBufPushArgs<'_>,
-) -> SiftStatus {
-    unsafe {
-        crate::common::status(
-            push_pair_buf_inner(&mut *p.cast::<UnnestPairBuf>(), ev, row, k, cb_ctx, flush_fn, copy_fn),
-            err,
-        )
-    }
+    p: &mut UnnestPairBuf,
+    ev: *const CSiftVec,
+    row: u32,
+    k: u32,
+    cb_ctx: *mut c_void,
+    flush_fn: PairFlushFn,
+    copy_fn: PairDatumCopyFn,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { push_pair_buf_inner(p, ev, row, k, cb_ctx, flush_fn, copy_fn) }
 }
 #[derive(Debug)]
-pub struct SiftRsUnEmitChunkBatchedArgs<'a0, 'a1> {
-    pub p: *mut UnnestPairBuf,
+pub struct SiftRsUnEmitChunkBatchedArgs<'a> {
+    pub p: &'a mut UnnestPairBuf,
     pub ev: *const CSiftVec,
     pub keep: *const u64,
     pub nel: u32,
@@ -466,47 +456,25 @@ pub struct SiftRsUnEmitChunkBatchedArgs<'a0, 'a1> {
     pub flush_fn: PairFlushFn,
     pub copy_fn: PairDatumCopyFn,
     pub late_fn: PairLateFn,
-    pub count_out: &'a0 mut u32,
-    pub err: &'a1 mut SiftErrBuf,
 }
 pub unsafe fn sift_rs_un_emit_chunk_batched(
-    SiftRsUnEmitChunkBatchedArgs {
-        p,
-        ev,
-        keep,
-        nel,
-        row,
-        late,
-        cb_ctx,
-        flush_fn,
-        copy_fn,
-        late_fn,
-        count_out,
-        err,
-    }: SiftRsUnEmitChunkBatchedArgs<'_, '_>,
-) -> SiftStatus {
+    SiftRsUnEmitChunkBatchedArgs { p, ev, keep, nel, row, late, cb_ctx, flush_fn, copy_fn, late_fn }: SiftRsUnEmitChunkBatchedArgs<'_>,
+) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        crate::common::status(
-            (|| -> Result<(), sift_host::SiftError> {
-                let nel_u = nel as usize;
-                let words = nel_u.div_ceil(64);
-                let (buf, keep_s, late_s) = (
-                    &mut *p.cast::<UnnestPairBuf>(),
-                    (!keep.is_null() && words > 0).then(|| crate::guard::opt_slice(keep, words)),
-                    (!late.is_null() && nel_u > 0).then(|| crate::guard::opt_slice(late, nel_u)),
-                );
-                for k in 0..nel_u {
-                    if late_s.is_some_and(|l| !l[k].is_null()) {
-                        crate::guard::call_host(|eb| flush_pair_buf_inner(buf, cb_ctx, flush_fn, eb))?;
-                        crate::guard::call_host(|eb| late_fn(cb_ctx, k as u32, eb))?;
-                    } else if keep_s.is_none_or(|b| ((b[k >> 6] >> (k & 63)) & 1) != 0) {
-                        push_pair_buf_inner(buf, ev, row, k as u32, cb_ctx, flush_fn, copy_fn)?;
-                    }
-                }
-                *count_out = unnest_count_keep_bits(keep_s, nel_u);
-                Ok(())
-            })(),
-            err,
-        )
+        let nel_u = nel as usize;
+        let words = nel_u.div_ceil(64);
+        let (keep_s, late_s) = (
+            (!keep.is_null() && words > 0).then(|| crate::guard::opt_slice(keep, words)),
+            (!late.is_null() && nel_u > 0).then(|| crate::guard::opt_slice(late, nel_u)),
+        );
+        for k in 0..nel_u {
+            if late_s.is_some_and(|l| !l[k].is_null()) {
+                crate::guard::call_host(|eb| flush_pair_buf_inner(p, cb_ctx, flush_fn, eb))?;
+                crate::guard::call_host(|eb| late_fn(cb_ctx, k as u32, eb))?;
+            } else if keep_s.is_none_or(|b| ((b[k >> 6] >> (k & 63)) & 1) != 0) {
+                push_pair_buf_inner(p, ev, row, k as u32, cb_ctx, flush_fn, copy_fn)?;
+            }
+        }
+        Ok(unnest_count_keep_bits(keep_s, nel_u))
     }
 }

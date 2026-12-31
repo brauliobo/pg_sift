@@ -24,9 +24,7 @@ use crate::pipe::stream_step::{
     CSiftStreamBatch, CSiftStreamExec, CSiftStreamGroup, CSiftStreamRow, sift_rs_stream_add_source,
     sift_rs_stream_init, sift_rs_stream_step,
 };
-use crate::scan::vet::{
-    CSiftAggVet, SiftRsAggTidMaskArgs, SiftRsAggVetMaskArgs, sift_rs_agg_tid_mask, sift_rs_agg_vet_mask,
-};
+use crate::scan::vet::{CSiftAggVet, sift_rs_agg_tid_mask, sift_rs_agg_vet_mask};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::topn::rows::{
     CSiftAggRows, sift_rs_agg_rows_finish, sift_rs_agg_rows_new, sift_rs_agg_rows_next, sift_rs_agg_rows_put,
@@ -344,13 +342,13 @@ pub unsafe extern "C" fn sift_agg_vet_mask(
     n: c_int,
     bs: *mut CSiftBatchSel,
 ) -> u16 {
-    let mut active = 0u16;
     unsafe {
-        pg_global::call(|eb| {
-            sift_rs_agg_vet_mask(SiftRsAggVetMaskArgs { v, tid, off, why, n, bs, active_out: &raw mut active, err: eb })
-        });
+        let tids = sift_pg_base::guard::opt_slice(tid, (off + n).max(0) as usize);
+        pg_global::result_out(0, |active| {
+            *active = sift_rs_agg_vet_mask(&mut *v, tids, off, why, n, &mut *bs)?;
+            Ok(())
+        })
     }
-    active
 }
 pub unsafe extern "C" fn sift_agg_tid_mask(
     v: *mut CSiftAggVet,
@@ -361,23 +359,13 @@ pub unsafe extern "C" fn sift_agg_tid_mask(
     n: c_int,
     bs: *mut CSiftBatchSel,
 ) -> u16 {
-    let mut active = 0u16;
     unsafe {
-        pg_global::call(|eb| {
-            sift_rs_agg_tid_mask(SiftRsAggTidMaskArgs {
-                v,
-                lo,
-                hi,
-                tid,
-                off,
-                n,
-                bs,
-                active_out: &raw mut active,
-                err: eb,
-            })
-        });
+        let tids = sift_pg_base::guard::opt_slice(tid, (off + n).max(0) as usize);
+        pg_global::result_out(0, |active| {
+            *active = sift_rs_agg_tid_mask(&mut *v, lo, hi, tids, off, n, &mut *bs)?;
+            Ok(())
+        })
     }
-    active
 }
 pub unsafe fn sift_wide_batch_init(wb: *mut CSiftWideBatch, cx: *mut HostMemCtx, rows: u16) {
     unsafe { crate::common::pg_run_void(|| wide_batch_init(wb, cx, rows)) };

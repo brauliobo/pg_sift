@@ -2,9 +2,9 @@ use super::native;
 use super::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
 use crate::abi::consts::{ACCESS_SHARE_LOCK, BT_EQUAL_STRATEGY, PARAM_EXTERN, RELKIND_INDEX};
 use crate::hooks::{
-    SiftRsPeriodicWindowsRangesArgs, pg_fields, sift_rs_agg_search_key_first_cmp, sift_rs_periodic_field_window,
-    sift_rs_periodic_span_ok, sift_rs_periodic_to_char_window, sift_rs_periodic_windows_ranges,
-    sift_rs_text_recheck_page, sift_rs_text_union_pick,
+    pg_fields, sift_rs_agg_search_key_first_cmp, sift_rs_periodic_field_window, sift_rs_periodic_span_ok,
+    sift_rs_periodic_to_char_window, sift_rs_periodic_windows_ranges, sift_rs_text_recheck_page,
+    sift_rs_text_union_pick,
 };
 use crate::ile::leaf;
 use crate::ile::pg::{
@@ -28,7 +28,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_misc;
 use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet, PeriodicHostOps};
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgListRef;
 use sift_pg_base::pg::planner;
@@ -268,28 +268,10 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 window_next: per_wnext_cb,
                 reset_calls: per_reset_cb,
             };
-            let mut ok = false;
-            let run_res = sift_pg_base::guard::call_host(|__err| {
-                sift_rs_periodic_windows_ranges(SiftRsPeriodicWindowsRangesArgs {
-                    ops: &hops,
-                    win,
-                    slot,
-                    min: min_i64,
-                    max: max_i64,
-                    cuts: opt_slice(
-                        if cuts.is_empty() { ptr::null() } else { cuts.as_ptr() },
-                        (cuts.len() as i32).max(0) as usize,
-                    ),
-                    ncut: cuts.len() as i32,
-                    out,
-                    ok_out: &mut ok,
-                    err: __err,
-                })
-            });
+            let run_res = sift_rs_periodic_windows_ranges(&hops, win, slot, min_i64, max_i64, &cuts, &mut *out);
             drop(_old_mcxt);
             let _ = leaf::delete_context(calls_cx);
-            run_res?;
-            Ok(ok)
+            run_res
         })
     }
 }

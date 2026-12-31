@@ -37,7 +37,7 @@ pub use sift_pg_agg_exec::compat::execution_kernels::two_plan_ffi::{
     sift_rs_two_mapping_entity_dim, sift_rs_two_plan_header_ok,
 };
 pub use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::{
-    SiftRsWinParseFrameArgs, sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok,
+    sift_rs_win_parse_frame, sift_rs_win_prefix_func_ok,
 };
 pub unsafe fn sift_agg_first_stats(
     a0: *const sift_abi::PgNode,

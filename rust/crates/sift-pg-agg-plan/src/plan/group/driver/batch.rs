@@ -1,12 +1,12 @@
 use super::fold::{plain_batch_inner, vec_valid_at};
 use super::{CGrpArgs, SIFT_PACK_MAX_KEYS};
 use crate::hooks::{
-    SiftRsGroupRowsSplitArgs, group_dist_tiers, group_filter_use, sift_rs_group_dist_fused_group,
-    sift_rs_group_dist_group_rows, sift_rs_group_rows_split, sift_tlht_bytes, vec_int_at,
-};
-use crate::hooks::{
     group_batch_chunk_cap as sift_rs_group_batch_chunk_cap, group_presize_room as sift_rs_group_presize_room,
     sift_rs_group_rows_if_over, sift_rs_group_wide_row_bytes,
+};
+use crate::hooks::{
+    group_dist_tiers, group_filter_use, sift_rs_group_dist_fused_group, sift_rs_group_dist_group_rows,
+    sift_rs_group_rows_split, sift_tlht_bytes, vec_int_at,
 };
 use crate::hooks::{sift_lock_compact, sift_lock_set_build, sift_lock_set_rows};
 use crate::hooks::{sift_pack_batch, sift_pack_plan};
@@ -153,19 +153,8 @@ unsafe fn grouped_slice_inner(
             grouped_slots_inner(g, set, n, keyvec)?
         };
         if st.frozen {
-            let kept = sift_pg_base::guard::host_out(0u16, |output, eb| {
-                sift_rs_group_rows_split(SiftRsGroupRowsSplitArgs {
-                    g: g.cast(),
-                    set: set.cast(),
-                    keyvec: raw_keyvec.cast(),
-                    argvec: argvec.cast(),
-                    hash,
-                    n,
-                    out_kept: output,
-                    err: eb,
-                })
-            })?;
-            n = kept;
+            let hashes = sift_pg_base::guard::opt_slice(hash, n as usize);
+            n = sift_rs_group_rows_split(grp, st, raw_keyvec.cast(), argvec.cast(), hashes, n)?;
         } else if set_locked(st) {
             n = sift_lock_compact(grp.sel.as_mut_ptr(), grp.slots.as_mut_ptr(), n);
         }
