@@ -1,7 +1,5 @@
-use crate::plan::node::OwnedSlot;
-use core::ffi::c_void;
+use super::iter::SortRun;
 use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_abi::bytes::Record;
 use sift_host::SiftError;
 use sift_ht::spill_plan::{
@@ -12,19 +10,14 @@ use sift_pg_agg_abi::vector::{CSiftRadixShape, CSiftRecBuf, CSiftSaltedHT};
 use sift_pg_base::pg::{SpillFile, SpillPos};
 pub const SIFT_SPILL_PARTS: usize = SPILL_PARTS_MAX;
 pub const SIFT_SPILL_MAX_DEPTH: usize = SPILL_DEPTH_MAX;
-pub use sift_abi::pg::BLCKSZ;
-pub use sift_pg_agg_exec::consts::SIFT_HT_MIN_SLOTS;
-pub type SiftRecPutFn = unsafe extern "C" fn(*mut c_void, u64, *const u8, u32);
-pub type BsortCmpFn = unsafe extern "C" fn(*const u8, u32, u64, *const u8, u32, u64, *mut c_void) -> i32;
-pub use crate::plan::order::bsort::sift_bsort_end as sift_r3_bsort_end;
 pub use crate::plan::spill::ht::{
-    bsort_begin_raw as sift_r3_bsort_begin_raw, bsort_finish as sift_r3_bsort_finish,
-    bsort_next_raw as sift_r3_bsort_next_raw, bsort_put_raw as sift_r3_bsort_put_raw,
     rec_distinct_count as sift_r3_rec_distinct_count, rec_flush_ht as sift_r3_rec_flush_ht,
     rec_merge as sift_r3_rec_merge, rec_merge_state as sift_r3_rec_merge_state,
     rec_table_init as sift_r3_rec_table_init, shape_held as sift_r3_shape_held,
     shape_part_begin as sift_r3_shape_part_begin, spill_phase_visit as sift_r3_spill_phase_visit,
 };
+pub use sift_abi::pg::BLCKSZ;
+pub use sift_pg_agg_exec::consts::SIFT_HT_MIN_SLOTS;
 #[inline]
 const fn spill_partitions(budget: u64) -> u32 {
     spill_root_partitions(budget)
@@ -162,33 +155,26 @@ impl SpillSet {
     }
 }
 #[derive(Debug)]
-pub struct SortRun {
-    pub sort: *mut sift_abi::PgNode,
-    pub shape: *const CSiftRadixShape,
-    pub dist: bool,
-    pub pending: bool,
-}
-#[derive(Debug)]
 pub struct RsGroupSpill {
-    pub shape: *const CSiftRadixShape,
-    pub cxt: *mut HostMemCtx,
-    pub owned_slot: *mut OwnedSlot,
+    pub(super) shape: CSiftRadixShape,
+    pub(super) cxt: super::ht::SpillContext,
+    pub(super) owner: Option<super::ht::Registration>,
     pub top: Box<SpillSet>,
     pub open: [Option<Box<SpillSet>>; SIFT_SPILL_MAX_DEPTH + 1],
-    pub run: Option<Box<SortRun>>,
+    pub(super) run: Option<SortRun>,
     pub rec: CSiftRecBuf,
     pub bytes: u64,
     pub puts: u32,
     pub open_files: u32,
 }
 impl RsGroupSpill {
-    pub fn new(shape: *const CSiftRadixShape, cxt: *mut HostMemCtx, buffer_budget: u64) -> Box<Self> {
+    pub(super) fn new(shape: CSiftRadixShape, cxt: super::ht::SpillContext, buffer_budget: u64) -> Box<Self> {
         let nparts = spill_partitions(buffer_budget);
         let stage_cap = spill_stage_cap(buffer_budget, nparts);
         Box::new(Self {
             shape,
             cxt,
-            owned_slot: ptr::null_mut(),
+            owner: None,
             top: Box::new(SpillSet::new(0, nparts, stage_cap)),
             open: [const { None }; SIFT_SPILL_MAX_DEPTH + 1],
             run: None,
@@ -198,26 +184,6 @@ impl RsGroupSpill {
             open_files: 0,
         })
     }
-    pub fn set_owned(&mut self, slot: *mut OwnedSlot) {
-        self.owned_slot = slot;
-    }
-    pub fn cxt(&self) -> *mut HostMemCtx {
-        self.cxt
-    }
-    pub fn owned(&self) -> *mut OwnedSlot {
-        self.owned_slot
-    }
-    pub fn shape_ref(&self) -> &CSiftRadixShape {
-        // SAFETY: `self.shape` stays valid for the lifetime of `RsGroupSpill`.
-        unsafe { &*self.shape }
-    }
-    pub fn set_at(&self, depth: usize) -> Result<&SpillSet, SiftError> {
-        if depth == 0 {
-            Ok(&self.top)
-        } else {
-            self.open[depth].as_deref().ok_or_else(|| SiftError::invariant("spilled partition depth missing"))
-        }
-    }
     pub fn set_at_mut(&mut self, depth: usize) -> Result<&mut SpillSet, SiftError> {
         if depth == 0 {
             Ok(&mut self.top)
@@ -226,11 +192,8 @@ impl RsGroupSpill {
         }
     }
     pub fn close(&mut self) {
-        if let Some(run) = self.run.take()
-            && !run.sort.is_null()
-        {
-            // SAFETY: `run.sort` was created by `bsort_begin_raw` and is owned by `self.run`.
-            unsafe { sift_r3_bsort_end(run.sort.cast()) };
+        if let Some(run) = self.run.take() {
+            run.close();
         }
         for sub in &mut self.open {
             if let Some(ss) = sub.as_mut() {
@@ -241,21 +204,13 @@ impl RsGroupSpill {
         self.top.close_files(&mut self.open_files);
     }
     fn flush_ht_into_spill(&mut self, ht: &CSiftSaltedHT, fixed_part: i32) -> Result<(), SiftError> {
-        let mut cb_err = None;
-        let shape = self.shape;
-        let mut pa = PutArg {
-            ss: &mut *self.top,
-            open_files: &mut self.open_files,
-            bytes: &mut self.bytes,
-            fixed_part,
-            err: &raw mut cb_err,
-        };
-        // SAFETY: `shape` stays valid for the lifetime of `self`.
-        sift_r3_rec_flush_ht(ht, unsafe { &*shape }, &mut self.rec, put_cb, &mut pa)?;
-        if let Some(e) = cb_err {
-            return Err(e);
-        }
-        Ok(())
+        sift_r3_rec_flush_ht(ht, &self.shape, &mut self.rec, |hash, rec| {
+            if fixed_part >= 0 {
+                self.top.put_part(fixed_part as usize, rec, &mut self.open_files, &mut self.bytes)
+            } else {
+                self.top.put(hash, rec, &mut self.open_files, &mut self.bytes)
+            }
+        })
     }
     pub fn put_ht(&mut self, ht: &CSiftSaltedHT) -> Result<(), SiftError> {
         self.flush_ht_into_spill(ht, -1)?;
@@ -276,34 +231,6 @@ impl RsGroupSpill {
         self.top.flush(&mut self.open_files, &mut self.bytes)
     }
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct PutArg {
-    pub ss: *mut SpillSet,
-    pub open_files: *mut u32,
-    pub bytes: *mut u64,
-    pub fixed_part: i32,
-    pub err: *mut Option<SiftError>,
-}
-pub unsafe extern "C" fn put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len: u32) {
-    // SAFETY: `arg` points to a stack `PutArg` and `rec` holds `len` bytes during `rec_flush_ht`.
-    unsafe {
-        let a = &mut *arg.cast::<PutArg>();
-        if (*a.err).is_some() {
-            return;
-        }
-        let slice = sift_pg_base::guard::opt_slice(rec, len as usize);
-        let (ss, open_files, bytes) = (&mut *a.ss, &mut *a.open_files, &mut *a.bytes);
-        let res = if a.fixed_part >= 0 {
-            ss.put_part(a.fixed_part as usize, slice, open_files, bytes)
-        } else {
-            ss.put(hash, slice, open_files, bytes)
-        };
-        if let Err(e) = res {
-            *a.err = Some(e);
-        }
-    }
-}
 pub fn sift_gspill_buffer_bytes(budget: u64) -> u64 {
     let nparts = spill_partitions(budget);
     if nparts <= 32 {
@@ -311,10 +238,6 @@ pub fn sift_gspill_buffer_bytes(budget: u64) -> u64 {
     } else {
         u64::from(nparts) * u64::from(spill_stage_cap(budget, nparts)) + SPILL_FILE_BYTES
     }
-}
-pub unsafe fn gspill_drop_mem_inner(p: *mut RsGroupSpill) {
-    // SAFETY: `p` was created via `Box::into_raw` in `sift_gspill_new`.
-    unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
 pub unsafe extern "C" fn sift_gspill_nparts(sp: *const sift_abi::handles::SiftGroupSpill) -> u32 {
     // SAFETY: caller passes a live `SiftGroupSpill` pointer.

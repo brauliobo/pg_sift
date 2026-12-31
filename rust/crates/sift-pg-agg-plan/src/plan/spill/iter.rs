@@ -1,13 +1,10 @@
 use crate::c::sift_host_free;
 use crate::guard::opt_slice;
 use crate::hooks::{sift_ht_destroy, sift_rec_order_key};
-use crate::plan::node::OwnedSlot;
 use crate::plan::spill::set::{
-    PutArg, RsGroupSpill, SIFT_HT_MIN_SLOTS, SIFT_SPILL_MAX_DEPTH, SiftRecPutFn, SortRun, SpillChunk, SpillSet, put_cb,
-    rec_hash, rec_len, sift_r3_bsort_begin_raw, sift_r3_bsort_end, sift_r3_bsort_finish, sift_r3_bsort_next_raw,
-    sift_r3_bsort_put_raw, sift_r3_rec_distinct_count, sift_r3_rec_flush_ht, sift_r3_rec_merge,
-    sift_r3_rec_merge_state, sift_r3_rec_table_init, sift_r3_shape_held, sift_r3_shape_part_begin,
-    sift_r3_spill_phase_visit,
+    RsGroupSpill, SIFT_HT_MIN_SLOTS, SIFT_SPILL_MAX_DEPTH, SpillChunk, SpillSet, rec_hash, rec_len,
+    sift_r3_rec_distinct_count, sift_r3_rec_flush_ht, sift_r3_rec_merge, sift_r3_rec_merge_state,
+    sift_r3_rec_table_init, sift_r3_shape_held, sift_r3_shape_part_begin, sift_r3_spill_phase_visit,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -27,9 +24,9 @@ pub struct SpillPartitionFrame {
     pub next: u32,
 }
 #[derive(Debug)]
-pub struct RsGroupSpillIter {
-    pub sp: *mut RsGroupSpill,
-    pub owned_slot: *mut OwnedSlot,
+pub struct RsGroupSpillIter<'a> {
+    pub(super) sp: &'a mut RsGroupSpill,
+    pub(super) owner: Option<super::ht::Registration>,
     pub budget: u64,
     pub consume: bool,
     pub rec_c: CSiftRecBuf,
@@ -40,22 +37,25 @@ pub struct RsGroupSpillIter {
     pub ht: CSiftSaltedHT,
     pub live: bool,
 }
-#[repr(C)]
-struct SortPutArg {
+/// The sorter holds the comparison shape at a fixed address until close.
+#[derive(Debug)]
+pub(super) struct SortRun {
     sort: *mut sift_abi::PgNode,
-    err: *mut Option<SiftError>,
+    _shape: Box<CSiftRadixShape>,
+    pending: bool,
 }
-unsafe extern "C" fn sort_put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len: u32) {
-    // SAFETY: `arg` points to stack `SortPutArg` and `rec` holds `len` bytes during `rec_flush_ht`.
-    unsafe {
-        let a = &mut *arg.cast::<SortPutArg>();
-        if (*a.err).is_none()
-            && let Err(e) = sift_r3_bsort_put_raw(a.sort, hash, opt_slice(rec, len as usize))
-        {
-            *a.err = Some(e);
-        }
+
+impl SortRun {
+    fn put(&mut self, hash: u64, rec: &[u8]) -> Result<(), SiftError> {
+        crate::plan::node::direct::bsort_put_raw(self.sort, hash, rec.as_ptr().cast_mut().cast(), rec.len() as u32)
+    }
+
+    pub(super) fn close(self) {
+        // SAFETY: this consumes the sole sorter owner before the spill context is deleted.
+        unsafe { crate::plan::order::bsort::sift_bsort_end(self.sort.cast()) };
     }
 }
+
 unsafe extern "C" fn sort_run_cmp(
     a: *const u8,
     _alen: u32,
@@ -65,18 +65,18 @@ unsafe extern "C" fn sort_run_cmp(
     bk0: u64,
     arg: *mut c_void,
 ) -> i32 {
-    // SAFETY: `arg` points to live `SortRun` and `a`/`b` are valid serialized spill records.
+    // SAFETY: `arg` points to the boxed comparison shape and `a`/`b` are valid serialized spill records.
     unsafe {
         if ak0 != bk0 {
             return if ak0 < bk0 { -1 } else { 1 };
         }
-        let run = &*arg.cast::<SortRun>();
-        if !run.dist {
+        let shape = &*arg.cast::<CSiftRadixShape>();
+        if shape.ext_dist_off == SIFT_HT_NO_EXT {
             return 0;
         }
         let (ka, kb, a_key, b_key, a_val, b_val) = {
-            let ka = sift_rec_order_key(&*run.shape, a);
-            let kb = sift_rec_order_key(&*run.shape, b);
+            let ka = sift_rec_order_key(shape, a);
+            let kb = sift_rec_order_key(shape, b);
             (
                 ka,
                 kb,
@@ -115,34 +115,21 @@ fn read_index_page(index: Option<&SpillFile>, number: u64, page: &mut IndexPage)
     sift_r3_spill_phase_visit(true);
     Ok(())
 }
-impl RsGroupSpillIter {
-    pub(crate) fn spill(&self) -> &RsGroupSpill {
-        // SAFETY: `self.sp` stays valid for the lifetime of `RsGroupSpillIter`.
-        unsafe { &*self.sp }
-    }
-    pub(crate) fn spill_mut(&mut self) -> &mut RsGroupSpill {
-        // SAFETY: `self.sp` stays valid and exclusively accessed through `&mut self`.
-        unsafe { &mut *self.sp }
-    }
-    fn sort_handle(&self) -> *mut sift_abi::PgNode {
-        self.spill().run.as_ref().map_or(ptr::null_mut(), |run| run.sort)
-    }
+impl RsGroupSpillIter<'_> {
     fn set_pending(&mut self, pending: bool) {
-        if let Some(run) = self.spill_mut().run.as_mut() {
+        if let Some(run) = self.sp.run.as_mut() {
             run.pending = pending;
         }
     }
     fn over_budget(&self, m: &CSiftRecMerge) -> Result<bool, SiftError> {
-        let held = sift_r3_shape_held(self.spill().shape_ref())?;
+        let held = sift_r3_shape_held(&self.sp.shape)?;
         let ht_bytes = ht_peak_bytes(&self.ht) + m.dist_bytes + held;
         let lim = self.budget.saturating_sub(self.open_bytes());
         Ok(ht_bytes > lim.max(128 * 1024))
     }
     fn table_init(&mut self) -> Result<(), SiftError> {
         self.values_release()?;
-        let shape = self.spill().shape;
-        // SAFETY: `shape` stays valid for the lifetime of `self.sp`.
-        sift_r3_rec_table_init(&mut self.ht, SIFT_HT_MIN_SLOTS, unsafe { &*shape })
+        sift_r3_rec_table_init(&mut self.ht, SIFT_HT_MIN_SLOTS, &self.sp.shape)
     }
     fn table_drop(&mut self) -> Result<(), SiftError> {
         // SAFETY: `self.ht` is an initialized `CSiftSaltedHT`.
@@ -153,79 +140,54 @@ impl RsGroupSpillIter {
         let child_depth = (depth + 1) as usize;
         let mut sub = Box::new(SpillSet::new(depth + 1, nparts, 0));
         sub.parent_records = records;
-        let sub_ptr: *mut SpillSet = &mut *sub;
-        let sp = self.spill_mut();
-        sp.open[child_depth] = Some(sub);
-        let shape = sp.shape;
-        let open_files = &raw mut sp.open_files;
-        let mut cb_err = None;
-        let mut pa = PutArg { ss: sub_ptr, open_files, bytes, fixed_part: -1, err: &raw mut cb_err };
-        // SAFETY: `shape` stays valid for the lifetime of `self.sp`.
-        self.flush_and_drop(unsafe { &*shape }, put_cb, &mut pa, &mut cb_err)?;
+        let sub = self.sp.open[child_depth].insert(sub);
+        sift_r3_rec_flush_ht(&self.ht, &self.sp.shape, &mut self.rec_c, |hash, rec| {
+            sub.put(hash, rec, &mut self.sp.open_files, bytes)
+        })?;
+        self.table_drop()?;
         Ok(child_depth)
-    }
-    fn flush_and_drop<T>(
-        &mut self,
-        shape: &CSiftRadixShape,
-        cb: SiftRecPutFn,
-        arg: &mut T,
-        cb_err: &mut Option<SiftError>,
-    ) -> Result<(), SiftError> {
-        sift_r3_rec_flush_ht(&self.ht, shape, &mut self.rec_c, cb, arg)?;
-        if let Some(e) = cb_err.take() {
-            return Err(e);
-        }
-        self.table_drop()
     }
     fn sort_begin(&mut self) -> Result<(), SiftError> {
         let sort_budget = self.budget.saturating_sub(self.open_bytes()).max(32 * 1024);
-        let (cxt, shape, dist) = {
-            let sp = self.spill();
-            (sp.cxt, sp.shape, sp.shape_ref().ext_dist_off != SIFT_HT_NO_EXT)
-        };
-        let mut run = Box::new(SortRun { sort: ptr::null_mut(), shape, dist, pending: false });
-        let run_ptr: *mut SortRun = &mut *run;
-        // SAFETY: `cxt` is the live spill memory context and `run` lives in `sp.run` while sorting.
-        let bs = unsafe { sift_r3_bsort_begin_raw(cxt, sort_budget, sort_run_cmp, run_ptr.cast()) }?;
-        run.sort = bs;
-        self.spill_mut().run = Some(run);
-        let mut cb_err = None;
-        let mut spa = SortPutArg { sort: bs, err: &raw mut cb_err };
-        // SAFETY: `shape` stays valid for the lifetime of `self.sp`.
-        self.flush_and_drop(unsafe { &*shape }, sort_put_cb, &mut spa, &mut cb_err)
+        let shape = Box::new(self.sp.shape);
+        let sort = crate::plan::node::direct::bsort_begin_raw(
+            self.sp.cxt.as_ptr().cast(),
+            sort_budget,
+            sort_run_cmp as *mut _,
+            ptr::from_ref(&*shape).cast_mut().cast(),
+        )?;
+        let run = self.sp.run.insert(SortRun { sort, _shape: shape, pending: false });
+        sift_r3_rec_flush_ht(&self.ht, &self.sp.shape, &mut self.rec_c, |hash, rec| run.put(hash, rec))?;
+        self.table_drop()
     }
     pub fn sort_end(&mut self) {
-        if let Some(run) = self.spill_mut().run.take()
-            && !run.sort.is_null()
-        {
-            // SAFETY: `run.sort` was created by `bsort_begin_raw`.
-            unsafe { sift_r3_bsort_end(run.sort.cast()) };
+        if let Some(run) = self.sp.run.take() {
+            run.close();
         }
     }
     fn sort_read(&mut self) -> Result<bool, SiftError> {
-        let sort = self.sort_handle();
-        // SAFETY: `sort` is a live bsort handle owned by `self.sp.run`.
-        let Some((rec_ptr, len)) = (unsafe { sift_r3_bsort_next_raw(sort) })? else {
+        let run = self.sp.run.as_mut().ok_or_else(|| SiftError::invariant("missing spill sort run"))?;
+        let Some((rec, len)) = crate::plan::node::direct::bsort_next_raw(run.sort)? else {
             return Ok(false);
         };
         self.rec.clear();
-        // SAFETY: `rec_ptr` points to `len` valid bytes from `bsort_next_raw`.
-        self.rec.extend_from_slice(unsafe { opt_slice(rec_ptr, len as usize) });
+        // SAFETY: this record is readable until the next call to the sorter.
+        self.rec.extend_from_slice(unsafe { opt_slice(rec.cast::<u8>(), len as usize) });
         Ok(true)
     }
-    fn init_sort_merge(&mut self) -> Result<(*const CSiftRadixShape, CSiftRecMerge), SiftError> {
+    fn init_sort_merge(&mut self, shape: &CSiftRadixShape) -> Result<CSiftRecMerge, SiftError> {
         self.table_init()?;
-        let shape = self.spill().shape;
-        Ok((shape, CSiftRecMerge { shape, ht: &mut self.ht, dist_bytes: 0, ext_copy: ptr::null_mut() }))
+        Ok(CSiftRecMerge { shape, ht: &mut self.ht, dist_bytes: 0, ext_copy: ptr::null_mut() })
     }
     pub fn sort_load_distinct(&mut self) -> Result<bool, SiftError> {
-        let (shape, mut m) = self.init_sort_merge()?;
+        let shape = self.sp.shape;
+        let mut m = self.init_sort_merge(&shape)?;
         let mut slot: *mut CSiftAggSlot64 = ptr::null_mut();
         let (mut key, mut value) = (Vec::<u8>::new(), Vec::<u8>::new());
         let (mut hash, mut nulls, mut count, mut kind) = (0u64, 0u64, 0u64, 0u32);
         let res: Result<(), SiftError> = (|| {
             loop {
-                let pending = self.spill().run.as_ref().is_some_and(|r| r.pending);
+                let pending = self.sp.run.as_ref().is_some_and(|r| r.pending);
                 if !pending && !self.sort_read()? {
                     break;
                 }
@@ -233,7 +195,7 @@ impl RsGroupSpillIter {
                 let next = rec_hash(&self.rec);
                 // SAFETY: `shape` and `self.rec` are valid; `k.key`/`k.value` borrow from `self.rec`.
                 let (k, k_bytes) = unsafe {
-                    let k = sift_rec_order_key(&*shape, self.rec.as_ptr());
+                    let k = sift_rec_order_key(&shape, self.rec.as_ptr());
                     let kb = if k.klen > 0 { opt_slice(k.key, k.klen as usize) } else { &[] };
                     (k, kb)
                 };
@@ -280,11 +242,12 @@ impl RsGroupSpillIter {
         Ok(false)
     }
     pub fn sort_load(&mut self) -> Result<bool, SiftError> {
-        let (_shape, mut m) = self.init_sort_merge()?;
+        let shape = self.sp.shape;
+        let mut m = self.init_sort_merge(&shape)?;
         let (mut hash, mut n, mut yielded) = (0u64, 0u32, false);
         let res: Result<(), SiftError> = (|| {
             loop {
-                let pending = self.spill().run.as_ref().is_some_and(|r| r.pending);
+                let pending = self.sp.run.as_ref().is_some_and(|r| r.pending);
                 if !pending && !self.sort_read()? {
                     break;
                 }
@@ -353,15 +316,12 @@ impl RsGroupSpillIter {
         if n.is_multiple_of(64) {
             check_interrupts()?;
         }
-        let run_sort = self.sort_handle();
-        if !run_sort.is_null() {
-            let h = rec_hash(rec);
-            // SAFETY: `run_sort` is a live bsort handle owned by `self.sp.run`.
-            return unsafe { sift_r3_bsort_put_raw(run_sort, h, rec) };
+        if let Some(run) = &mut self.sp.run {
+            return run.put(rec_hash(rec), rec);
         }
         if let Some(sd) = *sub_depth {
             let h = rec_hash(rec);
-            let sp = self.spill_mut();
+            let sp = &mut self.sp;
             let sub = sp.open[sd].as_deref_mut().ok_or_else(|| SiftError::invariant("spill child missing"))?;
             return sub.put(h, rec, &mut sp.open_files, bytes);
         }
@@ -377,24 +337,21 @@ impl RsGroupSpillIter {
     }
     pub fn iter_load(&mut self, set_depth: usize, part: usize) -> Result<bool, SiftError> {
         let (depth, records, parent_records, per_part, tail_pos) = {
-            let set = self.spill().set_at(set_depth)?;
+            let set = self.sp.set_at_mut(set_depth)?;
             (u32::from(set.depth), set.records[part], set.parent_records, set.per_part, set.tail[part])
         };
         let no_file = || SiftError::invariant("a spilled partition has no file");
-        let shape = self.spill().shape;
-        let skew = depth > 0
-            && self.spill().shape_ref().ext_dist_off != SIFT_HT_NO_EXT
-            && records >= parent_records - parent_records / 4;
+        let shape = self.sp.shape;
+        let skew =
+            depth > 0 && self.sp.shape.ext_dist_off != SIFT_HT_NO_EXT && records >= parent_records - parent_records / 4;
         self.table_init()?;
-        let mut m = CSiftRecMerge { shape, ht: &mut self.ht, dist_bytes: 0, ext_copy: ptr::null_mut() };
+        let mut m = CSiftRecMerge { shape: &shape, ht: &mut self.ht, dist_bytes: 0, ext_copy: ptr::null_mut() };
         let mut sub_depth: Option<usize> = None;
         let (mut bytes, mut rec_bytes, mut n) = (0u64, 0u64, 0u32);
+        let set = self.sp.set_at_mut(set_depth)?;
+        let file = if per_part { set.files[part].take() } else { set.file.take() }.ok_or_else(no_file)?;
         let res: Result<(), SiftError> = (|| {
             if per_part {
-                let file_ptr: *const SpillFile =
-                    self.spill().set_at(set_depth)?.files[part].as_ref().ok_or_else(no_file)?;
-                // SAFETY: `set_at(set_depth)` is never mutated during `iter_load` (splits only touch `set_depth + 1`).
-                let file = unsafe { &*file_ptr };
                 file.rewind()?;
                 let mut head = [0u8; 4];
                 while file.read_unless_end(&mut head)? {
@@ -417,9 +374,6 @@ impl RsGroupSpillIter {
                     fold?;
                 }
             } else {
-                let file_ptr: *const SpillFile = self.spill().set_at(set_depth)?.file.as_ref().ok_or_else(no_file)?;
-                // SAFETY: `set_at(set_depth)` is never mutated during `iter_load` (splits only touch `set_depth + 1`).
-                let file = unsafe { &*file_ptr };
                 let mut index = None;
                 let mut next = tail_pos;
                 let mut page = [SpillChunk::NONE; 64];
@@ -477,7 +431,7 @@ impl RsGroupSpillIter {
                     used = page.len();
                 }
             }
-            if sub_depth.is_none() && self.spill().run.is_none() && self.over_budget(&m)? {
+            if sub_depth.is_none() && self.sp.run.is_none() && self.over_budget(&m)? {
                 self.spill_table(depth, records, skew, &mut sub_depth, &mut bytes)?;
             }
             Ok(())
@@ -486,31 +440,34 @@ impl RsGroupSpillIter {
             // SAFETY: `m.ext_copy` was allocated by `rec_merge`.
             unsafe { sift_host_free(m.ext_copy) };
         }
-        res?;
-        let run_sort = self.sort_handle();
-        if sub_depth.is_none() && run_sort.is_null() {
-            return Ok(true);
+        let set = self.sp.set_at_mut(set_depth)?;
+        if per_part {
+            set.files[part] = Some(file);
+        } else {
+            set.file = Some(file);
         }
-        if !run_sort.is_null() {
-            // SAFETY: `run_sort` is a live bsort handle owned by `self.sp.run`.
-            unsafe { sift_r3_bsort_finish(run_sort) }?;
+        res?;
+        if let Some(run) = &mut self.sp.run {
+            crate::plan::node::direct::bsort_finish(run.sort)?;
         } else if let Some(sd) = sub_depth {
-            let sp = self.spill_mut();
+            let sp = &mut self.sp;
             let sub = sp.open[sd].as_deref_mut().ok_or_else(|| SiftError::invariant("spill child missing"))?;
             sub.seal(&mut sp.open_files, &mut bytes)?;
             self.top += 1;
             self.stack[self.top as usize] = SpillPartitionFrame { next: 0 };
+        } else {
+            return Ok(true);
         }
         Ok(false)
     }
     fn open_bytes(&self) -> u64 {
-        u64::from(self.spill().open_files) * SPILL_FILE_BYTES
+        u64::from(self.sp.open_files) * SPILL_FILE_BYTES
     }
     fn split_partitions(&self, depth: u32, open: u64) -> u32 {
         spill_split_partitions(depth, self.budget, open)
     }
     fn values_release(&self) -> Result<(), SiftError> {
-        sift_r3_shape_part_begin(self.spill().shape_ref())
+        sift_r3_shape_part_begin(&self.sp.shape)
     }
 }
 fn ht_peak_bytes(ht: &CSiftSaltedHT) -> u64 {
