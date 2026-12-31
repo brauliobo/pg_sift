@@ -6,7 +6,7 @@ sift-pg-agg-plan	1049	222
 sift-pg-agg-plan-cold	0	2
 sift-pg-base	4	2
 sift-pg-bm25	207	136
-sift-pg-col	43	31
+sift-pg-col	35	31
 sift-pg-core	15	54
 sift-pg-f1	344	202
 sift-pg-f2-agg	16	94

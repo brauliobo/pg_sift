@@ -1,2 +1,3 @@
-24878
+24913
 +70	unsafe removal, pass A
++35	col: shred: replace raw JSONB walker and shredder pointers with safe handles

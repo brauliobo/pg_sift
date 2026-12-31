@@ -99,7 +99,7 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                 for k in 0..np as usize {
                     let mut pt = ptr::null_mut();
                     sift_pg_part_open_desc(fz.index, ds.add(k).cast(), rid as u32, &mut pt)?;
-                    let ng = (*(pt)).hdr.ngranules;
+                    let ng = (*(pt)).hdr().ngranules;
                     if ng == 0 {
                         continue;
                     }
