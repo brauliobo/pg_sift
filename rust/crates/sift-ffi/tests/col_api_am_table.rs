@@ -11,6 +11,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
+use sift_abi::ffi::CStringInfoData;
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_pg_bm25::bmw128::sift_live2_bounds_checksum;
 use sift_pg_table::col::api::{
@@ -389,9 +390,11 @@ fn f1_gquant_runs_setsum_dict_gorder_and_live() {
         lo: 0,
         hi: 0,
     };
-    let mut run_blob: Vec<u8> = Vec::new();
-    // SAFETY: valid def, col, and Vec-as-StringInfo.
-    assert!(unsafe { sift_crun_build(&def, &rcol, ptr::null(), false, (&raw mut run_blob).cast()) }.unwrap());
+    let mut room = [0u8; 256];
+    let mut buffer = CStringInfoData { data: room.as_mut_ptr().cast(), len: 0, maxlen: 256, cursor: 0, pad: 0 };
+    // SAFETY: valid def and col, and a string buffer with room for the run.
+    assert!(unsafe { sift_crun_build(&def, &rcol, ptr::null(), false, (&raw mut buffer).cast()) }.unwrap());
+    let run_blob = &room[..buffer.len as usize];
     let mut run = SiftCRunC::default();
     // SAFETY: valid blob.
     assert!(unsafe { sift_crun_head(run_blob.as_ptr(), run_blob.len() as u32, 4, &mut run) });

@@ -8,7 +8,7 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_pg_sys::pg::{self, ForkNumber, LOCKMODE, NameData, Oid, RelFileLocator, Relation, RelationData};
 
 use super::rel_kind::narrow;
-use super::{LockMode, PgError, RelKind, guard};
+use super::{LockMode, PgError, RelKind, SqlState, guard};
 
 /// What we ask an open relation. A `&HostRel` is one that stays open while the reference lives.
 pub trait RelFields {
@@ -123,15 +123,6 @@ impl<R: RelKind> OpenRel<R> {
         Self::opened(pg::try_relation_open, oid, lock)
     }
 
-    /// Opens a relation that this transaction has locked already.
-    pub fn locked(oid: u32) -> Result<Self, PgError> {
-        // SAFETY: it takes any object id, and gives null for a relation that does not exist.
-        let rel = guard(|| unsafe { pg::RelationIdGetRelation(oid) })?;
-        let rel = NonNull::new(rel.cast())
-            .ok_or_else(|| PgError::new(SqlState::new(b"42P01"), format!("relation with OID {oid} does not exist")))?;
-        Ok(Self { rel, unlock: LockMode::NO_LOCK, backend: PhantomData })
-    }
-
     /// Closes the relation and keeps its lock until the transaction ends.
     pub fn keep_lock(self) {
         drop(self.locked_to_commit());
@@ -141,14 +132,6 @@ impl<R: RelKind> OpenRel<R> {
     pub fn locked_to_commit(mut self) -> Self {
         self.unlock = LockMode::NO_LOCK;
         self
-    }
-
-    /// Takes over a relation that C code has opened, `None` for null. Its lock stays until the transaction ends.
-    ///
-    /// # Safety
-    /// The caller owns one open of the relation and gives it away.
-    pub unsafe fn from_open(rel: *mut HostRel) -> Option<Self> {
-        NonNull::new(rel).map(|rel| Self { rel, unlock: LockMode::NO_LOCK, backend: PhantomData })
     }
 
     fn opened(
@@ -163,6 +146,25 @@ impl<R: RelKind> OpenRel<R> {
         // SAFETY: `open` holds the relation open, and closes it when the kind is refused.
         narrow::<R>(unsafe { rel.as_ref() })?;
         Ok(Some(open))
+    }
+}
+
+impl OpenRel {
+    /// Opens a relation that this transaction has locked already.
+    pub fn locked(oid: u32) -> Result<Self, PgError> {
+        // SAFETY: it takes any object id, and gives null for a relation that does not exist.
+        let rel = guard(|| unsafe { pg::RelationIdGetRelation(oid) })?;
+        let rel = NonNull::new(rel.cast())
+            .ok_or_else(|| PgError::new(SqlState::new(b"42P01"), format!("relation with OID {oid} does not exist")))?;
+        Ok(Self { rel, unlock: LockMode::NO_LOCK, kind: PhantomData })
+    }
+
+    /// Takes over a relation that C code has opened, `None` for null. Its lock stays until the transaction ends.
+    ///
+    /// # Safety
+    /// The caller owns one open of the relation and gives it away.
+    pub unsafe fn from_open(rel: *mut HostRel) -> Option<Self> {
+        NonNull::new(rel).map(|rel| Self { rel, unlock: LockMode::NO_LOCK, kind: PhantomData })
     }
 }
 
