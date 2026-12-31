@@ -5,6 +5,7 @@ use crate::source::pred::CSiftPredSet;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_PCUBE_KIND;
+use sift_pg_base::guard::opt_slice;
 pub use sift_pg_f2_scope::shared::CSiftPreaggBindLayout;
 pub use sift_pg_f2_storage::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict, sift_f2_zone_verdict};
@@ -15,6 +16,22 @@ pub(crate) fn offer_pred_set(o: &CSiftF2GranOffer, k: usize) -> *mut CSiftPredSe
         return ptr::null_mut();
     }
     o.psets.cast::<CSiftPredSet>().wrapping_add(k)
+}
+/// The offer, with its flags `decided`, after its filters `rewritten` ask for other rows: what the scan proved about those no longer holds. The
+/// flags must outlive the offer.
+pub(crate) fn offer_with_rewritten_preds(
+    o: &CSiftF2GranOffer,
+    decided: &[bool],
+    rewritten: [c_int; 2],
+) -> (CSiftF2GranOffer, Vec<bool>) {
+    let mut decided = decided.to_vec();
+    for flag in rewritten {
+        if let Some(d) = decided.get_mut(flag as usize) {
+            *d = false;
+        }
+    }
+    let flags = if decided.is_empty() { ptr::null() } else { decided.as_ptr() };
+    (CSiftF2GranOffer { decided: flags, rows_pass: false, ..*o }, decided)
 }
 /// C-ABI mirror of `SiftPreaggPlanPredQuery` (`src/col/f2/journal.h`).
 #[repr(C)]
@@ -53,8 +70,7 @@ pub unsafe fn sift_preagg_cube_covers_preds(
             return false;
         }
         let cols = (*sc).cols;
-        let ps =
-            if npred <= 0 || preds.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(preds, npred as usize) };
+        let ps = if npred <= 0 || preds.is_null() { &[][..] } else { opt_slice(preds, npred as usize) };
         let (mut uncovered, mut decided_ok) = (0i32, true);
         let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
         for (k, p) in ps.iter().enumerate() {

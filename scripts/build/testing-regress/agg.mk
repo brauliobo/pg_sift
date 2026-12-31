@@ -373,6 +373,7 @@ TESTING_REGRESS += agg/preagg_binary_relabel_qual
 TESTING_REGRESS += agg/preagg_binding_reuse
 TESTING_REGRESS += agg/preagg_candidate_cost_rank
 TESTING_REGRESS += agg/preagg_combine_month_day
+TESTING_REGRESS += agg/preagg_combine_month_day_in_order
 TESTING_REGRESS += agg/preagg_combine_month_day_row_two
 TESTING_REGRESS += agg/preagg_core_paths
 TESTING_REGRESS += agg/preagg_cube_periods

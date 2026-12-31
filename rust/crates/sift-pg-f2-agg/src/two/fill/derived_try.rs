@@ -445,6 +445,9 @@ unsafe fn two_try_combine_month_day(
         if nspans == 0 {
             return Ok(false);
         }
+        let decided = opt_slice(offer.decided, offer.npreds.max(0) as usize);
+        let (rewritten, _decided) =
+            crate::preagg::source_preds::offer_with_rewritten_preds(offer, decided, [lo_idx, hi_idx]);
         let mut tmp_lo: SiftColValue = FromZeros::new_zeroed();
         let mut tmp_hi: SiftColValue = FromZeros::new_zeroed();
         let lo_p = &raw mut tmp_lo;
@@ -475,7 +478,7 @@ unsafe fn two_try_combine_month_day(
                     let rec = if sp.want_month { month_rec } else { day_rec };
                     (&mut *lo_p).v.i = i64::from(sp.lo);
                     (&mut *hi_p).v.i = i64::from(sp.hi);
-                    if !bind_payload_cb(ctx, cb_fn, o, st, rec, None)? {
+                    if !bind_payload_cb(ctx, cb_fn, &rewritten, st, rec, None)? {
                         return Ok(false);
                     }
                 }

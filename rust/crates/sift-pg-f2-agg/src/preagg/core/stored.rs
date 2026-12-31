@@ -392,17 +392,22 @@ unsafe fn row_try_combine_month_day(pa: *mut CSiftAggPreagg, o: *const CSiftF2Gr
         let preds = or.preds.cast_mut();
         let mut tmp_lo: SiftColValue = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut tmp_hi = tmp_lo;
+        let decided = opt_slice(or.decided, or.npreds.max(0) as usize);
+        let (offer, _decided) = crate::preagg::source_preds::offer_with_rewritten_preds(or, decided, [lo_idx, hi_idx]);
         let mut bounds = DateBounds::install(preds, [lo_idx, hi_idx], [&raw mut tmp_lo, &raw mut tmp_hi]);
         let run = (|| -> Result<bool, SiftError> {
             let mut ok = true;
             if fold_month_now {
-                let mut month_offer = *or;
+                let mut month_offer = offer;
                 let is_part = par.month_stored.granularity != SIFT_PREAGG_GRANULE;
                 let slot = if is_part { 0 } else { derived_payload_slot(&*month_rec, or.g) };
                 let grans = if is_part { u64::from(desc.ngranules) } else { 1 };
                 if is_part {
                     month_offer.g = 0;
                     month_offer.gd = ptr::null();
+                    month_offer.decided = ptr::null();
+                    month_offer.zones = ptr::null();
+                    month_offer.exceptions = ptr::null();
                     month_offer.phys = ptr::null();
                 }
                 bounds.set(split.interior_lo, split.interior_hi);
@@ -430,7 +435,7 @@ unsafe fn row_try_combine_month_day(pa: *mut CSiftAggPreagg, o: *const CSiftF2Gr
                 }
                 bounds.set(split.boundary[i].lo, split.boundary[i].hi);
                 let slot = derived_payload_slot(&*day_rec, or.g);
-                ok = fold_derived(pa, day_rec, o, slot, ptr::null(), 0, 1)?;
+                ok = fold_derived(pa, day_rec, &offer, slot, ptr::null(), 0, 1)?;
             }
             Ok(ok)
         })();
