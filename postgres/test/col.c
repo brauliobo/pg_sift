@@ -672,22 +672,6 @@ SiftStatus sift_cm_test_unit_page(void *uv, uint64 uref, int64 i2, void *p2, uin
 	CF_TRY(eb, SiftCUnitView *v = uv; (*result_out = sift_cunit_page_block(v, (uint32) uref, (uint32) i2)),
 									  sift_cunit_page_offmask(v, (uint32) i2, p2));
 }
-static void test_unit_room(bool *result_out) {
-	MemoryContext outer = CurrentMemoryContext, failed = AllocSetContextCreate(outer, "sift test failed segment", ALLOCSET_SMALL_SIZES), next = AllocSetContextCreate(outer, "sift test next segment", ALLOCSET_SMALL_SIZES);
-	SiftColSegment fseg = {.mcxt = failed}, nseg = {.mcxt = next};
-	SegPriv fpv = {0}, npv = {0};
-	SIFT_PG_TRY_QUIET();
-	{
-	sift_cseg_unit_room(&fseg, &fpv, UINT32_C(1) << 31);
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-	MemoryContextSwitchTo(outer), FlushErrorState();
-	}
-	SIFT_PG_END_TRY_QUIET();
-	MemoryContextDelete(failed), sift_cseg_unit_room(&nseg, &npv, 100000), memset(npv.unitbuf, 0x5a, npv.unitcap), (*result_out = npv.unitcap >= 100000 + SIFT_COL_PAD), MemoryContextDelete(next);
-}
-SiftStatus sift_cm_test_unit_room(bool *out, SiftErrBuf *eb) { CF_TRY(eb, test_unit_room(out)); }
 SiftStatus sift_cm_test_update_dir(void *p1, SiftErrBuf *eb) { CF_TRY(eb, sift_dir_update(p1, &(SiftDirChange) {.fn = NULL, .arg = NULL, .extra = InvalidBuffer})); }
 SiftStatus sift_cm_test_value_output(void *p1, int64 i1, int64 i2, int64 i3, void *p2, uint64 len0, void **result_out, SiftErrBuf *eb) {
 	CF_TRY(eb, const SiftColDef *def = p1;

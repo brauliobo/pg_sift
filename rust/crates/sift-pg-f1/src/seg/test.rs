@@ -4,7 +4,11 @@ use crate::abi::bm::{
 };
 use crate::pagg::types::SiftCHistDimC;
 use crate::seg::core::seg_read_impl;
-use crate::seg::{SIFT_CRUN_HDR, SIFT_CSET_HDR, SiftColSegmentC, seg_corrupt, seg_sec_ref, sift_r3_seg_points_read};
+use crate::seg::unitbuf::unit_room;
+use crate::seg::{
+    SIFT_COL_PAD, SIFT_CRUN_HDR, SIFT_CSET_HDR, SegPriv, SiftColSegmentC, seg_corrupt, seg_sec_ref,
+    sift_r3_seg_points_read,
+};
 use crate::table::col::ktab::sift_ktab_decode;
 use crate::table::col::runs::SiftCRunC;
 use crate::table::host_helpers::host_alloc;
@@ -12,8 +16,27 @@ use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx};
 use sift_pg_base::zero::FromZeros;
 /* ---------- test.c (testing feature only) ---------- */
+/// Whether a segment gets a whole buffer for its units after another one failed to get its own.
+pub fn unit_room_after_failure() -> Result<bool, SiftError> {
+    // SAFETY: the test runs on the backend thread, and the current context outlives it.
+    let outer = unsafe { McxtRef::from_raw(ptr::null_mut()) };
+    let failed = PgMemCtx::small(outer, c"sift test failed segment")?;
+    let private = failed.mcxt().alloc(SegPriv::default())?;
+    // SAFETY: `failed` owns `private`.
+    let refused = unsafe { unit_room(failed.mcxt().as_ptr(), private, 1 << 31) }.is_err();
+    drop(failed);
+    let next = PgMemCtx::small(outer, c"sift test next segment")?;
+    let private = next.mcxt().alloc(SegPriv::default())?;
+    // SAFETY: `next` owns `private`, and the buffer has `unitcap` bytes.
+    unsafe {
+        unit_room(next.mcxt().as_ptr(), private, 100_000)?;
+        private.unitbuf.write_bytes(0x5a, private.unitcap);
+    }
+    Ok(refused && private.unitcap >= 100_000 + SIFT_COL_PAD)
+}
 pub(crate) unsafe fn sift_rs_cseg_test_super_span(
     seg: *mut SiftColSegmentC,
     off: *mut u64,
@@ -54,7 +77,7 @@ unsafe fn test_sets_like_span(
             return Ok(());
         };
         let s = &*seg;
-        let rel_off = base_off - (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.priv_ptr).pagg_end as u64));
+        let rel_off = base_off - (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.private()).pagg_end as u64));
         let sh: SetsHeaderC = crate::seg::sets::seg_read_struct(seg, base_off)?;
         let map: *mut u8 = host_alloc(ptr::null_mut(), sec_len as usize, 1, true).cast();
         let hdr_len = size_of::<SetsHeaderC>() + (sh.nleaves as usize) * size_of::<SetsLeafC>();
@@ -189,7 +212,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
         }
         let s = &*seg;
         let sec = seg_sec_ref(s, SIFT_SEC_DICT);
-        let dict_end = (*s.priv_ptr).dict_end;
+        let dict_end = (*s.private()).dict_end;
         let (base_off, sec_len) = (sec.off + dict_end, sec.len - dict_end);
         let hat = if s.entry.format >= SIFT_COL_FORMAT_ROOT { sec_len - 2 * 16 } else { 0 };
         let mut hdr = [0u32; 4];

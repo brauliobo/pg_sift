@@ -364,6 +364,11 @@ pub struct CSiftLiveBridge {
     pub nbits: u64,
 }
 const _: () = assert!(size_of::<CSiftLiveBridge>() == 40);
+impl Default for CSiftLiveBridge {
+    fn default() -> Self {
+        Self { index: core::ptr::null_mut(), generation: 0, first: 0, npages: 0, nsb: 0, _pad: 0, nbits: 0 }
+    }
+}
 pub mod plan {
     pub const CMD_SELECT: u64 = 1;
     pub const IS_NULL: u64 = 0;

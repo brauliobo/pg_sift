@@ -612,30 +612,6 @@ SiftStatus sift_pg_f1_damage_index(void *ptr, void *detail, SiftErrBuf *err) {
 	CF_TRY(err, SiftColSegment *seg = ptr;
 	SIFT_DAMAGE_INDEX(seg->index, errmsg("sift index \"%s\" segment %llu is corrupted", RelationGetRelationName(seg->index), ULL(seg->entry.gen)), errdetail("%s", (const char *) detail), errhint("A VACUUM of pg_sift 4.2.1 to 4.3.5 could damage the liveness pages of a segment of more than 65,152 superblocks: SELECT * FROM sift.col_repair('%s') restores them, REINDEX rebuilds the index.", RelationGetRelationName(seg->index))));
 }
-SiftStatus sift_pg_f1_live_ndead(void *ptr, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, SiftColSegment *seg = ptr;
-	*out_result = sift_live_ndead(&PRIV(seg)->live));
-}
-SiftStatus sift_pg_f1_live_check(void *ptr, SiftErrBuf *err) {
-	CF_TRY(err, SiftColSegment *seg = ptr;
-	{
-		PRIV(seg)->live = (SiftLive){seg->index, seg->entry.gen, seg->hdr->live_first, seg->hdr->live_npages, seg->hdr->sb_hi - seg->hdr->sb_lo + 1, seg->hdr->ndocs};
-		sift_live_check(&PRIV(seg)->live);
-	});
-}
-SiftStatus sift_pg_f1_release_buffer(void *ptr, SiftErrBuf *err) {
-	CF_TRY(err, SiftColSegment *seg = ptr;
-	{
-		Buffer		pin = PRIV(seg)->live_pin;
-		PRIV(seg)->live_pin = InvalidBuffer;
-		if (BufferIsValid(pin))
-		ReleaseBuffer(pin);
-	});
-}
-SiftStatus sift_pg_f1_live_bits(void *ptr, uint64 rank_base, uint64 nrows, void *bits, uint64 nw, SiftErrBuf *err) {
-	CF_TRY(err, SiftColSegment *seg = ptr;
-	sift_live_bits(&PRIV(seg)->live, rank_base, (uint32) nrows, bits, (uint32) nw));
-}
 SiftStatus sift_pg_f1_seg_mark_dirty(void *ptr, SiftErrBuf *err) {
 	CF_TRY(err, SiftColSegment *seg = ptr;
 	sift_seg_mark_dirty(seg->index, &seg->entry));

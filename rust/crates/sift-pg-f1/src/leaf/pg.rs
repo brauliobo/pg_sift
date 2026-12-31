@@ -181,10 +181,6 @@ leaves! {
     status conn_route_serving = sift_pg_f1_conn_route_serving(ptr: *mut HostRel, heap: *mut HostRel, specs: *mut SiftConnSpecs, num: i64, snap: *mut HostSnap) -> (out_result: u64, out_ptr2: *mut HostRel, out_ptr3: *mut HostRel, out_value: u64, out_value2: u64, out_value3: f64);
     status col_test_inval = sift_pg_f1_col_test_inval(ptr: *mut HostRel) -> (out_result: u64);
     result damage_index = sift_pg_f1_damage_index(ptr: *mut SiftColSegment, detail: *const c_char) -> ();
-    result live_ndead = sift_pg_f1_live_ndead(ptr: *mut SiftColSegment) -> (out_result: u64);
-    result live_check = sift_pg_f1_live_check(ptr: *mut SiftColSegment) -> ();
-    result release_buffer = sift_pg_f1_release_buffer(ptr: *mut SiftColSegment) -> ();
-    result live_bits = sift_pg_f1_live_bits(ptr: *mut SiftColSegment, rank_base: u64, nrows: u64, bits: *mut u64, nw: u64) -> ();
     result seg_mark_dirty = sift_pg_f1_seg_mark_dirty(ptr: *mut SiftColSegment) -> ();
     result make_string_info = sift_pg_f1_make_string_info() -> (out_result: *mut CStringInfoData);
     result unit_cache_create = sift_pg_f1_unit_cache_create() -> (out_result: *mut HostMemCtx);

@@ -2,7 +2,6 @@ use crate::crt::test::TestRelation;
 use crate::crt::test::f1_dir::prelude::*;
 use crate::crt::test::f1_dir::{BuildState, PublishArg, SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_SHARED};
 use core::ffi::c_void;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::{MarkBufferDirty, ReleaseBuffer, UnlockReleaseBuffer};
 pub(super) fn legacy_dirty_bit_rs(index: &HostRel, l: &CSiftLiveBridge, sbidx: u32) -> CtResult<()> {
@@ -98,14 +97,10 @@ pub(super) fn run_live_repair(fc: &HostCallInfo) -> CtResult<()> {
                 let n = [false, false, false, false, false, false, dr < 0];
                 srf_put(fc, &v, &n)
             };
-            let lp = ptr::from_ref(&l).cast();
             let mut aud = CSiftLiveAudit::default();
             let run_pass = |repair: bool, stage: &str, dr: i32, aud: &mut CSiftLiveAudit| -> CtResult<()> {
-                if repair {
-                    sift_rs_f1_live_repair(lp, opt_slice(units.as_ptr(), nsb as usize), aud)?;
-                } else {
-                    sift_rs_f1_live_audit(lp, opt_slice(units.as_ptr(), nsb as usize), aud)?;
-                }
+                let pass = if repair { sift_rs_f1_live_repair } else { sift_rs_f1_live_audit };
+                *aud = pass(&l, &units)?;
                 if dr >= -1 {
                     put_stage(stage, aud, dr)?;
                 }

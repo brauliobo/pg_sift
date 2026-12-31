@@ -81,18 +81,8 @@ pub(crate) unsafe fn sift_rs_cseg_hll(
             *out = ptr::null();
             return Ok(());
         };
-        let pv = &mut *(*seg).priv_ptr;
-        let blob = super::sets::read_sets_unit_blob(
-            seg,
-            col,
-            u,
-            sl,
-            pv.hlldir.add(col as usize),
-            &mut pv.hllbuf,
-            &mut pv.hllcap,
-            len,
-            "sketches",
-        )?;
+        let blob =
+            super::sets::read_leaf_blob(seg, col, u, sl, |pv| (&mut *pv.hlldir, &mut pv.hllroom), len, "sketches")?;
         if !blob.is_null() && !sift_hll_check(blob, *len) {
             return Err(seg_corrupt(format!("The sketch of leaf {col} in unit {u} is malformed.")));
         }
@@ -112,7 +102,7 @@ pub unsafe fn sift_rs_cseg_ktab(
             return Ok(());
         }
         let s = &*seg;
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         if pv.ktdim.is_null() {
             let mut buf = vec![0u8; len as usize];
             seg_read_impl(seg, off, len as usize, buf.as_mut_ptr())?;

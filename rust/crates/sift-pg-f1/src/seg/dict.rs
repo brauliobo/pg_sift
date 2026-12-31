@@ -73,7 +73,7 @@ pub(crate) unsafe fn seg_dict_region(seg: *mut SiftColSegmentC, col: c_int) -> R
         let _ = seg_points_read_impl(seg)?;
         let s = &*seg;
         let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (&*s.schema).ncols());
-        let mut next = (&*s.priv_ptr).dict_end;
+        let mut next = (&*s.private()).dict_end;
         let mut hdr = [0u32; 2];
         seg_read_impl(seg, sec.off, 8, hdr.as_mut_ptr().cast())?;
         if hdr[0] != DICTS_MAGIC || hdr[1] != (ncols as u32) {
@@ -147,7 +147,7 @@ pub(crate) unsafe fn cseg_dict_impl(seg: *mut SiftColSegmentC, col: c_int) -> Re
         if sc.cols()[col as usize].store != SIFT_COLS_STR {
             return Ok(ptr::null_mut());
         }
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         let dict_sl = opt_slice_mut(pv.dict, ncols);
         let c = col as usize;
         if dict_sl[c].is_null() {
@@ -160,7 +160,7 @@ pub(crate) unsafe fn cseg_dict_impl(seg: *mut SiftColSegmentC, col: c_int) -> Re
 pub(crate) unsafe fn cseg_dict_release_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let (ncols, pv) = ((&*s.schema).ncols(), &mut *s.priv_ptr);
+        let (ncols, pv) = ((&*s.schema).ncols(), &mut *s.private());
         for (scx, dict) in opt_slice_mut(pv.stream_cx, ncols).iter_mut().zip(opt_slice_mut(pv.dict, ncols)) {
             if !scx.is_null() {
                 host_mcxt_delete(*scx)?;
@@ -459,7 +459,7 @@ pub(crate) unsafe fn seg_dict_look_impl(seg: *mut SiftColSegmentC, col: c_int) -
     unsafe {
         let s = &*seg;
         let ncols = (&*s.schema).ncols();
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         let checked_sl = opt_slice_mut(pv.look_checked, ncols);
         let look_sl = opt_slice_mut(pv.look, ncols);
         let c = col as usize;

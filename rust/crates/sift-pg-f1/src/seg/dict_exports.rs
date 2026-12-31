@@ -77,7 +77,7 @@ pub(super) unsafe fn dict_peek_or_look(
         if !col_is_str(s, col) {
             return Ok(DictPeekResult::NotStr);
         }
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         let ncols = (&*s.schema).ncols();
         let dicts = opt_slice_mut(pv.dict, ncols);
         let c = col as usize;
@@ -98,7 +98,7 @@ pub unsafe fn sift_rs_cseg_dict_stream(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         let ncols = (&*s.schema).ncols();
         let c = col as usize;
         match dict_peek_or_look(seg, col)? {
@@ -251,7 +251,7 @@ pub unsafe fn sift_rs_cseg_dict_get(
         let l = seg_dict_look_impl(seg, col)?;
         let s = &*seg;
         let ncols = (&*s.schema).ncols();
-        let cached = !opt_slice((&*s.priv_ptr).dict, ncols)[col as usize].is_null();
+        let cached = !opt_slice((&*s.private()).dict, ncols)[col as usize].is_null();
         let p = if l.is_null() || cached {
             let d = cseg_dict_impl(seg, col)?;
             sift_cdict_str(d, code, len)

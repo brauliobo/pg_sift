@@ -215,7 +215,7 @@ use crate::common::xid_precedes;
 pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &*s.priv_ptr;
+        let pv = &*s.private();
         if pv.vers_len == 0 || !seg_has_vers(s) {
             return Ok(());
         }

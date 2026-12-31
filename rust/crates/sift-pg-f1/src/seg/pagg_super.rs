@@ -7,7 +7,7 @@ use crate::core::SIFT_PAGEMASK_WORDS;
 pub use crate::maint::pick::SiftCSbSpanC;
 use crate::pagg::types::SiftCSuperLeafC;
 use crate::seg::core::seg_read_impl;
-use crate::seg::pagg::{seg_pagg_header_impl, seg_unit_blob_part};
+use crate::seg::pagg::{BlobSection, read_kept_blob, seg_pagg_header_impl};
 use crate::seg::{SiftColSegmentC, seg_corrupt, seg_sec_ref};
 use crate::table::col::api::{SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
 use crate::table::host_helpers::{host_alloc, host_free};
@@ -52,7 +52,7 @@ pub(crate) fn seg_keyed(seg: &SiftColSegmentC) -> bool {
 pub(crate) unsafe fn super_header(seg: *mut SiftColSegmentC) -> Result<*const SuperHeaderC, SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         if pv.super_checked {
             return Ok(pv.super_hdr);
         }
@@ -183,7 +183,7 @@ pub(crate) unsafe fn super_blob(
         let Some(hr) = h.as_ref() else {
             return Ok(ptr::null());
         };
-        let pv = &mut *(&*seg).priv_ptr;
+        let pv = &mut *(&*seg).private();
         if hr.cubedir_off == 0 || k >= hr.nsu {
             return Ok(ptr::null());
         }
@@ -208,19 +208,8 @@ pub(crate) unsafe fn super_blob(
         };
         let pagg_r = &*pv.pagg;
         let sdir = pagg_r.lagg_off((pagg_r.ncols as usize) + 4);
-        seg_unit_blob_part(
-            seg,
-            hr.nsu,
-            k,
-            sdir + hr.cubedir_off,
-            hr.cube_bytes,
-            &mut pv.supdir,
-            &mut pv.supbuf,
-            &mut pv.supcap,
-            from,
-            to,
-            len_out,
-        )
+        let section = BlobSection { count: hr.nsu, dir_off: sdir + hr.cubedir_off, bytes: hr.cube_bytes };
+        read_kept_blob(seg, section, k, from..to, |pv| &mut pv.super_cube, len_out)
     }
 }
 pub(crate) unsafe fn cseg_super_rollup_impl(
@@ -236,7 +225,7 @@ pub(crate) unsafe fn super_dset_mask_impl(seg: *mut SiftColSegmentC, k: u32) -> 
             return Ok(0);
         };
         if hr.magic == SUPER_KMAGIC && k < hr.nsu {
-            let sgx = (&*(&*seg).priv_ptr).sgx;
+            let sgx = (&*(&*seg).private()).sgx;
             Ok(super_x_sets(opt_slice(sgx, hr.nsu as usize)[k as usize]))
         } else {
             Ok(0)
@@ -249,7 +238,7 @@ pub(crate) unsafe fn super_has_rollup_impl(seg: *mut SiftColSegmentC, k: u32) ->
             return Ok(false);
         };
         if hr.magic == SUPER_KMAGIC && k < hr.nsu {
-            let sgx = (&*(&*seg).priv_ptr).sgx;
+            let sgx = (&*(&*seg).private()).sgx;
             Ok(super_x_rollup(opt_slice(sgx, hr.nsu as usize)[k as usize]))
         } else {
             Ok(false)
@@ -263,7 +252,7 @@ pub(crate) unsafe fn super_sets_part(
 ) -> Result<*const u8, SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         if pv.setsblob.is_null() || pv.setsk != k {
             if super_dset_mask_impl(seg, k)? == 0 {
                 *len_out = 0;
@@ -272,24 +261,13 @@ pub(crate) unsafe fn super_sets_part(
             let nsu = (&*pv.super_hdr).nsu;
             let pagg_r = &*pv.pagg;
             let sdir = pagg_r.lagg_off((pagg_r.ncols as usize) + 4);
-            let b = seg_unit_blob_part(
-                seg,
-                nsu,
-                k,
-                sdir + pv.setsat,
-                pv.setsbytes,
-                &mut pv.setsdir,
-                &mut pv.setsbuf,
-                &mut pv.setscap,
-                0,
-                u64::MAX,
-                len_out,
-            )?;
+            let section = BlobSection { count: nsu, dir_off: sdir + pv.setsat, bytes: pv.setsbytes };
+            let b = read_kept_blob(seg, section, k, 0..u64::MAX, |pv| &mut pv.group_sets, len_out)?;
             if b.is_null() {
                 return Ok(ptr::null());
             }
-            let setsdir_sl = opt_slice(pv.setsdir, (nsu as usize) + 1);
-            let (d0, dn) = (setsdir_sl[0], setsdir_sl[nsu as usize]);
+            let starts = pv.group_sets.starts.unwrap_or_default();
+            let (d0, dn) = (starts[0], starts[nsu as usize]);
             if d0 != 0 || dn != pv.setsbytes {
                 return Err(seg_corrupt(format!(
                     "The id sets of the key groups end at {dn} of {} bytes.",
@@ -339,7 +317,7 @@ pub(crate) unsafe fn unit_pagemasks_impl(
         if h.is_null() || n > (SIFT_SUPER_MAX_FAN as u32) || u64::from(first) + u64::from(n) > u64::from(s.nsb) {
             return Err(seg_corrupt(format!("The page masks of {n} units from unit {first} were asked for.")));
         }
-        let (hr, pv) = (&*h, &*s.priv_ptr);
+        let (hr, pv) = (&*h, &*s.private());
         let pagg_r = &*pv.pagg;
         let sdir = pagg_r.lagg_off((pagg_r.ncols as usize) + 4);
         let off = seg_sec_ref(s, SIFT_SEC_DICTIDX).off
@@ -369,7 +347,7 @@ pub(crate) unsafe fn super_at_impl(
             *k_out = u / hr.fan;
             return Ok(skip == 0 && u.is_multiple_of(hr.fan));
         }
-        let sgfirst = opt_slice((&*s.priv_ptr).sgfirst, hr.nsu as usize);
+        let sgfirst = opt_slice((&*s.private()).sgfirst, hr.nsu as usize);
         let lo = sgfirst.partition_point(|&v| v < u) as u32;
         let k = lo + skip;
         *k_out = k;
@@ -385,7 +363,7 @@ pub(crate) unsafe fn super_range_impl(
     unsafe {
         let hr = &*super_header(seg)?;
         let s = &*seg;
-        let pv = &*s.priv_ptr;
+        let pv = &*s.private();
         if hr.magic == SUPER_MAGIC {
             let f = k * hr.fan;
             *first = f;

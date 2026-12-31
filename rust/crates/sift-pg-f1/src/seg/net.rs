@@ -57,7 +57,7 @@ pub(crate) fn put_agg(a: &SiftCAggC) -> NetAggC {
 pub(crate) unsafe fn seg_net(seg: *mut SiftColSegmentC) -> Result<*mut SegNetC, SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         if !pv.net_read {
             pv.net_read = true;
             if (s.entry.flags & SIFT_SEG_NET) != 0 {

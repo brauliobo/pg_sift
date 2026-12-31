@@ -78,7 +78,6 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_colk_segment_bound ((bool (*)(SiftColSegment *seg, bool last, SiftBound *out)) sift_vtbl_f1_store[6])
 #define sift_conn_connect ((void (*)(Relation child_index, Relation parent_heap, Relation parent_index)) sift_vtbl_f1_conn[2])
 #define sift_create_trigger ((ObjectAddress (*)(CreateTrigStmt *stmt, Oid relid, Oid funcoid)) sift_vtbl_runtime_crt[7])
-#define sift_cseg_unit_room ((void (*)(SiftColSegment *seg, SegPriv *pv, uint32 len)) sift_vtbl_f1_leaf[18])
 #define sift_depend ((void (*)(const ObjectAddress *dependent, const ObjectAddress *referenced, DependencyType type)) sift_vtbl_runtime_crt[8])
 #define sift_derived_get ((SiftDerivedRecord * (*)(const SiftDerivedLedger *ledger, int i, SiftDerivedRecord *r)) sift_vtbl_f2_scope_host_pg[10])
 #define sift_derived_step ((SiftMaintStep (*)(Oid indexoid)) sift_vtbl_f2_scope_preagg_derived_maint_api[4])

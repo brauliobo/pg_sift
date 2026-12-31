@@ -236,7 +236,7 @@ pub(crate) unsafe fn zone_arrays_impl(seg: *mut SiftColSegmentC, col: c_int) -> 
         let s = &*seg;
         let sc = &*s.schema;
         let ncols = sc.ncols();
-        let (pv, c) = (&*s.priv_ptr, col as usize);
+        let (pv, c) = (&*s.private(), col as usize);
         let z_sl = opt_slice_mut(pv.zones, ncols);
         if z_sl[c].is_null() && head_cached() {
             z_sl[c] = sift_cseg_zones_find(seg.cast(), col).cast();
@@ -433,7 +433,7 @@ unsafe fn sample_overflow(
 pub(crate) unsafe fn lst_block(seg: *mut SiftColSegmentC) -> Result<*const u8, SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         if !pv.lst_read {
             pv.lst_read = true;
             if (s.entry.flags & SIFT_SEG_LSTATS) != 0 {

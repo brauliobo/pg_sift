@@ -1,4 +1,4 @@
-use crate::seg::{SIFT_COL_PAD, SegPrivC, SiftColSegmentC};
+use crate::seg::{SIFT_COL_PAD, SegPriv, SiftColSegmentC};
 use crate::table::host_helpers::host_free;
 use core::ffi::c_void;
 use core::ptr;
@@ -37,7 +37,7 @@ pub extern "C" fn sift_rs_unit_spare_evict_one() -> bool {
         false
     }
 }
-pub(crate) unsafe fn unit_give_back(pv: *mut SegPrivC) {
+pub(crate) unsafe fn unit_give_back(pv: *mut SegPriv<'static>) {
     unsafe {
         let pvr = &mut *pv;
         if pvr.unitbuf.is_null() {
@@ -65,18 +65,21 @@ pub unsafe extern "C" fn sift_rs_unit_release_cb(arg: *mut c_void) {
     unsafe { unit_give_back(arg.cast()) };
 }
 pub unsafe fn sift_cseg_unit_release(seg: *mut SiftColSegmentC) {
-    unsafe { unit_give_back((*seg).priv_ptr) };
+    unsafe { unit_give_back((*seg).private()) };
 }
 pub unsafe fn sift_cseg_unit_bytes(seg: &SiftColSegmentC) -> usize {
-    unsafe { (*seg.priv_ptr).unitcap }
+    unsafe { (*seg.private()).unitcap }
 }
-pub(crate) unsafe fn cseg_unit_room_impl(
-    seg: *mut SiftColSegmentC,
-    pv: *mut SegPrivC,
+/// Makes room for a unit of `len` bytes and the padding that its readers run over.
+///
+/// # Safety
+/// `mcxt` owns `pvr`, or outlives it: its end hands the buffer back through a pointer to `pvr`.
+pub(crate) unsafe fn unit_room(
+    mcxt: *mut HostMemCtx,
+    pvr: &mut SegPriv<'_>,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let pvr = &mut *pv;
         let need = (len as usize) + SIFT_COL_PAD;
         let grow = pvr.unitcap.saturating_mul(2);
         if need <= pvr.unitcap {
@@ -93,9 +96,9 @@ pub(crate) unsafe fn cseg_unit_room_impl(
                 pool.cx = cx;
             }
             host_result!(crate::execution_kernels::sift_host_mcxt_register_cb(
-                (*seg).mcxt,
+                mcxt,
                 sift_rs_unit_release_cb,
-                pv.cast()
+                ptr::from_mut(pvr).cast()
             ))?;
             pvr.unit_kept = true;
         }
@@ -128,4 +131,3 @@ pub(crate) unsafe fn cseg_unit_room_impl(
         Ok(())
     }
 }
-pub(crate) use self::cseg_unit_room_impl as sift_rs_cseg_unit_room;

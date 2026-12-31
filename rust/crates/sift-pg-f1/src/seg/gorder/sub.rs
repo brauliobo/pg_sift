@@ -41,7 +41,7 @@ pub(crate) unsafe fn seg_gord_present_impl(seg: *mut SiftColSegmentC, col: c_int
     unsafe {
         let mut pl = ptr::null();
         sift_r3_seg_points_read(seg, &mut pl)?;
-        let go = (&*(&*seg).priv_ptr).go;
+        let go = (&*(&*seg).private()).go;
         Ok(!go.is_null() && opt_slice(go, (col as usize) + 1)[col as usize].bytes != 0)
     }
 }
@@ -54,7 +54,7 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
             return Ok(None);
         }
         let s = &*seg;
-        let g = (&*s.priv_ptr).go.add(col as usize);
+        let g = (&*s.private()).go.add(col as usize);
         let gr = &mut *g;
         if !gr.dir.is_null() {
             return Ok(Some(g));

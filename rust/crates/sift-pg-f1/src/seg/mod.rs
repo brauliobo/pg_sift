@@ -78,7 +78,8 @@ pub const HLL_LIST: u32 = 0x1;
 pub const HLL_DENSE: u32 = 0x2;
 pub use sift_pg_col::host::types::{
     BISECT_STR, BisectSlotC, DictLookC, DictLookHeadC, GOrdLeafC, GOrdPlainCacheC, LookKeptC, PaggHeaderHeadC,
-    PointLeafC, SegGOrdHeadC, SegHeadC, SegPrivC, SiftCBisectC, SiftCBisectSlotsC, SiftColSegmentC, SiftStreamReaderC,
+    PointLeafC, Room, SegGOrdHeadC, SegHeadC, SegPriv, SiftCBisectC, SiftCBisectSlotsC, SiftColSegmentC,
+    SiftStreamReaderC, UnitBlobs,
 };
 pub use sift_pg_core::sys::common::SIFT_SB_SHIFT;
 pub const BISECT_NOSTR: u16 = u16::MAX;
@@ -225,20 +226,9 @@ const _: () = assert!(size_of::<SiftCHeadEntC>() == 16);
 const _: () = assert!(size_of::<SiftStreamReaderC>() == 216);
 const _: () = assert!(offset_of!(SiftStreamReaderC, npages) == 120);
 const _: () = assert!(size_of::<SiftColSegmentC>() == 712);
-const _: () = assert!(offset_of!(SiftColSegmentC, priv_ptr) == 328);
+const _: () = assert!(offset_of!(SiftColSegmentC, private) == 328);
 const _: () = assert!(offset_of!(SiftColSegmentC, nscope) == 472);
 const _: () = assert!(offset_of!(SiftColSegmentC, ncut) == 688);
-const _: () = assert!(size_of::<SegPrivC>() == 632);
-const _: () = assert!(offset_of!(SegPrivC, zones) == 80);
-const _: () = assert!(offset_of!(SegPrivC, pagg) == 112);
-const _: () = assert!(offset_of!(SegPrivC, net) == 128);
-const _: () = assert!(offset_of!(SegPrivC, mirror) == 144);
-const _: () = assert!(offset_of!(SegPrivC, lst) == 168);
-const _: () = assert!(offset_of!(SegPrivC, sets) == 424);
-const _: () = assert!(offset_of!(SegPrivC, runs) == 504);
-const _: () = assert!(offset_of!(SegPrivC, vers_at) == 520);
-const _: () = assert!(offset_of!(SegPrivC, pt) == 600);
-const _: () = assert!(offset_of!(SegPrivC, go) == 624);
 const _: () = assert!(size_of::<PointLeafC>() == 72);
 const _: () = assert!(offset_of!(PointLeafC, pk) == 40);
 const _: () = assert!(size_of::<GOrdLeafC>() == 200);

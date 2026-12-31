@@ -186,7 +186,6 @@ unsafe extern "C" {
         eb: ErrorBuf,
     ) -> Status;
     pub fn sift_cm_test_unit_page(uv: Handle, uref: u64, i2: i64, p2: Handle, out: *mut u64, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_unit_room(out: *mut bool, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_update_dir(p1: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_test_value_output(
         p1: Handle,

@@ -8,10 +8,11 @@ use crate::core::ctest::{COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, SiftCTestC}
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, bit_test};
 use crate::host::{sift_cseg_sets_find, sift_cseg_sets_keep};
 use crate::seg::core::seg_read_impl;
+use crate::seg::pagg::{BlobSection, blob_out, read_blob, read_offsets};
 use crate::seg::zone_prune::zone_arrays_impl;
 use crate::seg::{
-    HLL_DENSE, HLL_LIST, SIFT_CRUN_HDR, SIFT_CSET_EXACT_K, SIFT_CSET_LIMIT_MAX, SIFT_CSET_PROBES, SiftColSegmentC,
-    head_cached, seg_corrupt, seg_sec_ref, sift_r3_seg_pagg_header, sift_r3_seg_read, sift_r3_seg_unit_blob,
+    HLL_DENSE, HLL_LIST, Room, SIFT_CRUN_HDR, SIFT_CSET_EXACT_K, SIFT_CSET_LIMIT_MAX, SIFT_CSET_PROBES, SegPriv,
+    SiftColSegmentC, UnitBlobs, head_cached, seg_corrupt, seg_sec_ref, sift_r3_seg_pagg_header, sift_r3_seg_read,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::runs::{SiftCRunC, sift_crun_head, sift_crun_leaf_ok};
@@ -19,11 +20,12 @@ use crate::table::col::setsum::{SiftCSetC, sift_cset_leaf_ok};
 use crate::table::col::setsum_query::{sift_cset_may_hold, sift_cset_members, sift_cset_open, sift_cset_span};
 use crate::table::host_helpers::host_alloc;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::mem::{self, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::hll::sift_hll_leaf_ok;
 const SET_PROBE_KEYS: usize = 64;
 const SET_PROBE_WORK: u64 = 4 * 1024 * 1024;
@@ -77,7 +79,7 @@ unsafe fn blob_records(
         let ncols = sc.ncols();
         let sc_cols = sc.cols();
         let sec = seg_sec_ref(s, SIFT_SEC_DICTIDX);
-        let pagg_end = (&*s.priv_ptr).pagg_end as u64;
+        let pagg_end = (&*s.private()).pagg_end as u64;
         let at = sec.off + pagg_end + off;
         let sh: SetsHeaderC = seg_read_struct(seg, at)?;
         if sh.magic != magic
@@ -174,38 +176,48 @@ pub(super) unsafe fn pagg_sub_span(
         if sub_off == 0 {
             return Ok(None);
         }
-        let base_off = (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((&*s.priv_ptr).pagg_end as u64)) + sub_off;
+        let base_off = (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((&*s.private()).pagg_end as u64)) + sub_off;
         Ok(Some((base_off, sub_len, ncols)))
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn read_sets_unit_blob(
+/// The directory of each leaf and the room that all leaves share, in the state of the segment.
+type LeafBlobs = for<'p> fn(&'p mut SegPriv<'static>) -> (&'p mut [Option<&'static [u64]>], &'p mut Room<'static>);
+/// Reads the blob of a leaf for unit `u`, null when it is empty: valid until the next read of the same kind.
+///
+/// # Safety
+/// `seg` is an open segment and nothing borrows its private state.
+pub(super) unsafe fn read_leaf_blob(
     seg: *mut SiftColSegmentC,
     col: c_int,
     u: u32,
     sl: SetsLeafC,
-    dir_slot: *mut *mut u64,
-    buf: &mut *mut u8,
-    cap: &mut usize,
+    kept: LeafBlobs,
     len_out: &mut u32,
     label: &str,
 ) -> Result<*const u8, SiftError> {
+    let leaf = col as usize;
+    let mut blobs = unsafe {
+        let (starts, room) = kept(&mut *(*seg).private());
+        UnitBlobs { starts: starts[leaf], room: mem::take(room) }
+    };
+    let section = BlobSection { count: unsafe { (*seg).nsb }, dir_off: sl.dir_off, bytes: sl.bytes };
+    let read = unsafe { read_blob(seg, section, u, 0..u64::MAX, &mut blobs) }.map(blob_out);
+    let end = blobs.starts.and_then(<[u64]>::last).copied();
     unsafe {
-        let (nsb, mut blob) = ((&*seg).nsb, ptr::null());
-        sift_r3_seg_unit_blob(seg, nsb, u, sl.dir_off, sl.bytes, dir_slot, buf, cap, len_out, &mut blob)?;
-        let dir = *dir_slot;
-        if !dir.is_null() {
-            let end = opt_slice(dir, (nsb as usize) + 1)[nsb as usize];
-            if end != sl.bytes {
-                return Err(seg_corrupt(format!(
-                    "The directory of the {label} of leaf {col} ends at {end}, not at {}.",
-                    sl.bytes
-                )));
-            }
-        }
-        Ok(blob)
+        let (starts, room) = kept(&mut *(*seg).private());
+        starts[leaf] = blobs.starts;
+        *room = blobs.room;
     }
+    let (blob, len) = read?;
+    if let Some(end) = end.filter(|&end| end != sl.bytes) {
+        let bytes = sl.bytes;
+        return Err(seg_corrupt(format!("The directory of the {label} of leaf {col} ends at {end}, not at {bytes}.")));
+    }
+    *len_out = len;
+    Ok(blob)
 }
+type LeafSlots<'p> =
+    (&'p mut *mut SetsLeafC, &'p mut &'static mut [Option<&'static [u64]>], Option<&'p mut *mut *mut c_void>);
 unsafe fn load_sets_like_leaf(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -217,19 +229,19 @@ unsafe fn load_sets_like_leaf(
     flags_ok: u32,
     leaf_ok: unsafe fn(*const SiftColSchema, *const SiftColDef) -> bool,
     with_open: bool,
-    get_slots: impl FnOnce(&mut super::SegPrivC) -> (&mut *mut SetsLeafC, &mut *mut *mut u64, Option<&mut *mut *mut c_void>),
+    get_slots: impl for<'p> FnOnce(&'p mut SegPriv<'static>) -> LeafSlots<'p>,
 ) -> Result<Option<SetsLeafC>, SiftError> {
     unsafe {
         let Some((base_off, sub_bytes, ncols)) = pagg_sub_span(seg, min_fmt, min_ver, slot_off)? else {
             return Ok(None);
         };
         let s = &*seg;
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         let sub_off = base_off - (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + (pv.pagg_end as u64));
         let (rec_slot, dir_slot, open_slot) = get_slots(pv);
         if rec_slot.is_null() {
             *rec_slot = blob_records(seg, what, magic, sub_off, sub_bytes, flags_ok, leaf_ok)?;
-            *dir_slot = host_alloc(s.mcxt, ncols.max(1) * size_of::<*mut u64>(), 8, true).cast();
+            *dir_slot = McxtRef::from_raw(s.mcxt).alloc_slice(&vec![None; ncols])?;
             if with_open && let Some(os) = open_slot {
                 *os = host_alloc(s.mcxt, ncols.max(1) * size_of::<*mut c_void>(), 8, true).cast();
             }
@@ -266,18 +278,7 @@ pub(crate) unsafe fn cseg_set_impl(
         let Some(sl) = seg_set_leaf_impl(seg, col)? else {
             return Ok(ptr::null());
         };
-        let pv = &mut *(&*seg).priv_ptr;
-        read_sets_unit_blob(
-            seg,
-            col,
-            u,
-            sl,
-            pv.setdir.add(col as usize),
-            &mut pv.setbuf,
-            &mut pv.setcap,
-            len_out,
-            "small-set summaries",
-        )
+        read_leaf_blob(seg, col, u, sl, |pv| (&mut *pv.setdir, &mut pv.setroom), len_out, "small-set summaries")
     }
 }
 pub(crate) unsafe fn hll_leaf_impl(seg: *mut SiftColSegmentC, col: c_int) -> Result<Option<SetsLeafC>, SiftError> {
@@ -338,16 +339,18 @@ pub(crate) unsafe fn cseg_run_impl(
             return Ok(false);
         };
         let s = &*seg;
-        let pv = &*s.priv_ptr;
-        let base = seg_sec_ref(s, SIFT_SEC_DICTIDX).off + (pv.pagg_end as u64) + rl.dir_off;
+        let base = seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.private()).pagg_end as u64) + rl.dir_off;
         let c = col as usize;
-        let ncols = (&*s.schema).ncols();
-        let rundir_sl = opt_slice_mut(pv.rundir, ncols);
-        if rundir_sl[c].is_null() {
-            let label = format!("sorted-run directory of leaf {col}");
-            rundir_sl[c] = super::pagg::read_monotone_u64_dir(seg, s.mcxt, base, s.nsb, rl.bytes, &label)?;
-        }
-        let dir_sl = opt_slice(rundir_sl[c], (s.nsb as usize) + 1);
+        let kept = (&*s.private()).rundir[c];
+        let dir_sl = match kept {
+            Some(starts) => starts,
+            None => {
+                let label = format!("sorted-run directory of leaf {col}");
+                let starts = read_offsets(seg, McxtRef::from_raw(s.mcxt), base, s.nsb, rl.bytes, &label)?;
+                (&mut *s.private()).rundir[c] = Some(starts);
+                starts
+            }
+        };
         let (b0, b1) = (dir_sl[u as usize], dir_sl[u as usize + 1]);
         if b1 == b0 {
             return Ok(false);
@@ -417,7 +420,7 @@ fn set_may_pass(s: &SiftCSetC, t: &SiftCTestC, codes: &[i64], ncodes: i32) -> bo
 unsafe fn set_open(seg: *mut SiftColSegmentC, col: c_int, sl: &SetsLeafC) -> Result<*mut SetsOpenC, SiftError> {
     unsafe {
         let s = &*seg;
-        let (pv, c) = (&*s.priv_ptr, col as usize);
+        let (pv, c) = (&*s.private(), col as usize);
         let ncols = (&*s.schema).ncols();
         let mut o: *mut SetsOpenC = opt_slice(pv.setopen, ncols)[c].cast();
         if !o.is_null() || sl.bytes > SET_OPEN_MAX {
@@ -434,7 +437,9 @@ unsafe fn set_open(seg: *mut SiftColSegmentC, col: c_int, sl: &SetsLeafC) -> Res
             let nsb = s.nsb as usize;
             let or = &mut *o;
             or.dir = host_alloc(cx, (nsb + 1) * size_of::<u64>(), 8, false).cast();
-            sift_pg_base::guard::copy_opt(opt_slice(pv.setdir, ncols)[c], or.dir, nsb + 1);
+            if let Some(starts) = (&*s.private()).setdir[c] {
+                opt_slice_mut(or.dir, nsb + 1).copy_from_slice(starts);
+            }
             or.set = host_alloc(cx, nsb.max(1) * size_of::<SiftCSetC>(), 8, false).cast();
             or.state = host_alloc(cx, nsb.max(1), 1, true).cast();
             or.memo = host_alloc(cx, (SET_MEMO_N * nsb).max(1), 1, true).cast();

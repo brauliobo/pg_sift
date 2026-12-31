@@ -13,11 +13,13 @@ use crate::core::unit::sift_cunit_head_need;
 use crate::core::unit_read::sift_cunit_parse_head;
 use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SiftCUnitViewC};
 use crate::host::{sift_cseg_head_find, sift_cseg_head_keep};
+use crate::lane::live::CSiftLiveBridge;
+use crate::lane::live2::live_check;
 use crate::seg::dict::cseg_dict_release_impl;
-use crate::seg::unitbuf::cseg_unit_room_impl;
+use crate::seg::unitbuf::unit_room;
 use crate::seg::verify::{sift_rs_seg_mirror_attach, sift_rs_seg_mirror_copy};
 use crate::seg::{
-    DictLookC, SIFT_COL_PAD, SegHeadC, SegPrivC, SiftColSegmentC, head_cached, payload_bytes, seg_corrupt, seg_hdrlen,
+    DictLookC, SIFT_COL_PAD, SegHeadC, SegPriv, SiftColSegmentC, head_cached, payload_bytes, seg_corrupt, seg_hdrlen,
     seg_sec_ref,
 };
 use crate::table::col::dict::SiftCDictC;
@@ -25,9 +27,12 @@ use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::buf::release_buffer;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 pub const SIFT_COL_UNIT_HEAD: u64 = 2048;
 pub use crate::consts::SIFT_CUNIT_UNKNOWN;
 use crate::consts::{SEG_CUT_MAGIC, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC};
@@ -285,12 +290,12 @@ pub(crate) unsafe fn cseg_open_impl(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut SiftColSegmentC, SiftError> {
             let seg: *mut SiftColSegmentC = host_alloc(mcxt, size_of::<SiftColSegmentC>(), 8, true).cast();
-            let pv: *mut SegPrivC = host_alloc(mcxt, size_of::<SegPrivC>(), 8, true).cast();
+            let pv: *mut SegPriv<'static> = McxtRef::from_raw(mcxt).alloc(SegPriv::default())?;
             let (sr, pvr) = (&mut *seg, &mut *pv);
             sr.index = index;
             sr.entry = er;
             sr.mcxt = mcxt;
-            sr.priv_ptr = pv;
+            sr.private = pv.cast();
             let (hdr, used) = sift_r3_seg_read_header_used(index, entry)?;
             sr.hdr = hdr;
             let h = &*hdr;
@@ -369,7 +374,16 @@ pub(crate) unsafe fn cseg_open_impl(
                     "The directory entry says the segment has unfrozen rows but it has no version section.",
                 ));
             }
-            crate::leaf::pg::live_check(seg.cast())?;
+            pvr.live = CSiftLiveBridge {
+                index: sr.index,
+                generation: sr.entry.seg_gen,
+                first: h.live_first,
+                npages: h.live_npages,
+                nsb: h.sb_hi - h.sb_lo + 1,
+                _pad: 0,
+                nbits: h.ndocs,
+            };
+            live_check(&pvr.live)?;
             let nterms = h.nterms as usize;
             pvr.dict = host_alloc(mcxt, nterms * size_of::<*mut SiftCDictC>(), 8, true).cast();
             pvr.stream_cx = host_alloc(mcxt, nterms * size_of::<*mut HostMemCtx>(), 8, true).cast();
@@ -384,7 +398,7 @@ pub(crate) unsafe fn cseg_open_impl(
 }
 pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
-        crate::leaf::pg::release_buffer(seg.cast())?;
+        release_buffer(core::mem::replace(&mut (*(*seg).private()).live_pin, INVALID_BUFFER));
         cseg_dict_release_impl(seg)?;
         {
             sift_r3_sr_release(seg);
@@ -453,9 +467,9 @@ pub(crate) unsafe fn cseg_unit_impl(
 ) -> Result<*const u8, SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = s.priv_ptr;
+        let pv = s.private();
         let r = opt_slice(s.sbdir, s.nsb as usize)[u as usize];
-        cseg_unit_room_impl(seg, pv, r.len)?;
+        unit_room(s.mcxt, &mut *pv, r.len)?;
         let off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off;
         let buf = (&*pv).unitbuf;
         seg_read_impl(seg, off, r.len as usize, buf)?;
@@ -472,7 +486,7 @@ pub(crate) unsafe fn cseg_unit_fill_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &*s.priv_ptr;
+        let pv = &*s.private();
         let r = &opt_slice(s.sbdir, s.nsb as usize)[u as usize];
         let stream_off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off + u64::from(off);
         seg_read_impl(seg, stream_off, len as usize, pv.unitbuf.add(off as usize))?;
@@ -488,9 +502,9 @@ pub(crate) unsafe fn cseg_unit_head_impl(
 ) -> Result<*const u8, SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = s.priv_ptr;
+        let pv = s.private();
         let r = opt_slice(s.sbdir, s.nsb as usize)[u as usize];
-        cseg_unit_room_impl(seg, pv, r.len)?;
+        unit_room(s.mcxt, &mut *pv, r.len)?;
         let mut off = 0u64;
         let mut n = 0u64;
         sift_cseg_unit_head_span(s, u, &mut off, &mut n);

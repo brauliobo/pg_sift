@@ -6,15 +6,17 @@ use crate::pagg::types::SiftCAggC;
 use crate::seg::core::seg_read_impl;
 use crate::seg::pagg_super::{cseg_super_count_impl, cseg_super_rollup_impl};
 use crate::seg::zone_prune::zone_arrays_impl;
-use crate::seg::{PaggHeaderHeadC, SiftColSegmentC, seg_corrupt, seg_sec_ref, sift_r3_seg_read};
+use crate::seg::{PaggHeaderHeadC, SegPriv, SiftColSegmentC, UnitBlobs, seg_corrupt, seg_sec_ref, sift_r3_seg_read};
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR, SiftColDef};
-use crate::table::host_helpers::{host_alloc, host_realloc};
+use crate::table::host_helpers::host_alloc;
 use core::ffi::c_int;
-use core::mem::size_of;
+use core::mem::{self, size_of};
+use core::ops::Range;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
 pub(crate) fn zone_block_size(def: &SiftColDef, nsb: u32) -> usize {
     let n = nsb as usize;
@@ -42,7 +44,7 @@ fn zones_end(seg: &SiftColSegmentC) -> usize {
 pub(crate) unsafe fn seg_pagg_header_impl(seg: *mut SiftColSegmentC) -> Result<*const PaggHeaderHeadC, SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         if !pv.pagg.is_null() {
             return Ok(pv.pagg);
         }
@@ -129,77 +131,85 @@ pub(crate) unsafe fn seg_pagg_header_impl(seg: *mut SiftColSegmentC) -> Result<*
         Ok(h)
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn seg_unit_blob_part(
+/// `count` blobs of `bytes` bytes together, `dir_off` behind the header of the pre-aggregates; their offsets come first.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct BlobSection {
+    pub count: u32,
+    pub dir_off: u64,
+    pub bytes: u64,
+}
+/// Reads the bytes `part` of blob `at`, or what follows its start when `part` ends at `u64::MAX`. Empty: there are none.
+///
+/// # Safety
+/// `seg` is an open segment, and `blobs` belongs to the memory context of `seg`.
+pub(crate) unsafe fn read_blob<'b>(
     seg: *mut SiftColSegmentC,
-    n: u32,
-    u: u32,
-    dir_off: u64,
-    bytes: u64,
-    dir: *mut *mut u64,
-    buf: *mut *mut u8,
-    cap: *mut usize,
-    from: u64,
-    to: u64,
-    len_out: *mut u32,
-) -> Result<*const u8, SiftError> {
-    unsafe {
-        *len_out = 0;
-        if dir_off == 0 {
-            return Ok(ptr::null());
-        }
-        let s = &*seg;
-        let at = (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((&*s.priv_ptr).pagg_end as u64)) + dir_off;
-        if (*dir).is_null() {
-            *dir = read_monotone_u64_dir(seg, s.mcxt, at, n, bytes, "cube directory")?;
-        }
-        let dir_sl = opt_slice(*dir, (n as usize) + 1);
-        let (u0, u1) = (dir_sl[u as usize], dir_sl[u as usize + 1]);
-        let ulen = u1 - u0;
-        if from > ulen || (to != u64::MAX && to > ulen) {
-            return Err(seg_corrupt(format!("The cube of group {u} is cut at {} of {ulen} bytes.", from.max(to))));
-        }
-        let b0 = u0 + from;
-        let b1 = u0 + to.min(ulen);
-        if b1 <= b0 {
-            return Ok(ptr::null());
-        }
-        let need = (b1 - b0) as usize;
-        if need > *cap {
-            *cap = need.max(2 * (*cap));
-            *buf = if (*buf).is_null() {
-                host_alloc(s.mcxt, *cap, 8, false).cast()
-            } else {
-                host_realloc((*buf).cast(), *cap).cast()
-            };
-        }
-        sift_r3_seg_read(seg, at + u64::from(n + 1) * 8 + b0, need, (*buf).cast())?;
-        *len_out = need as u32;
-        Ok(*buf)
+    section: BlobSection,
+    at: u32,
+    part: Range<u64>,
+    blobs: &'b mut UnitBlobs<'static>,
+) -> Result<&'b [u8], SiftError> {
+    if section.dir_off == 0 {
+        return Ok(&[]);
     }
+    let (memory, start) = unsafe {
+        let s = &*seg;
+        let pagg_end = (*s.private()).pagg_end as u64;
+        (McxtRef::from_raw(s.mcxt), seg_sec_ref(s, SIFT_SEC_DICTIDX).off + pagg_end + section.dir_off)
+    };
+    let starts = match blobs.starts {
+        Some(starts) => starts,
+        None => *blobs
+            .starts
+            .insert(unsafe { read_offsets(seg, memory, start, section.count, section.bytes, "cube directory") }?),
+    };
+    let (first, end) = (starts[at as usize], starts[at as usize + 1]);
+    let len = end - first;
+    if part.start > len || (part.end != u64::MAX && part.end > len) {
+        let cut = part.start.max(part.end);
+        return Err(seg_corrupt(format!("The cube of group {at} is cut at {cut} of {len} bytes.")));
+    }
+    let need = part.end.min(len).saturating_sub(part.start) as usize;
+    if need == 0 {
+        return Ok(&[]);
+    }
+    let room = blobs.room.bytes(memory, need)?;
+    let from = start + u64::from(section.count + 1) * 8 + first + part.start;
+    unsafe { sift_r3_seg_read(seg, from, need, room.as_mut_ptr().cast()) }?;
+    Ok(room)
+}
+/// Reads a blob into the state of the segment and gives out where it is: until the next read of the same kind.
+///
+/// # Safety
+/// `seg` is an open segment and nothing borrows its private state.
+pub(crate) unsafe fn read_kept_blob(
+    seg: *mut SiftColSegmentC,
+    section: BlobSection,
+    at: u32,
+    part: Range<u64>,
+    kept: impl for<'p> Fn(&'p mut SegPriv<'static>) -> &'p mut UnitBlobs<'static>,
+    len_out: &mut u32,
+) -> Result<*const u8, SiftError> {
+    let mut blobs = unsafe { mem::take(kept(&mut *(*seg).private())) };
+    let read = unsafe { read_blob(seg, section, at, part, &mut blobs) }.map(blob_out);
+    unsafe { *kept(&mut *(*seg).private()) = blobs };
+    let (blob, len) = read?;
+    *len_out = len;
+    Ok(blob)
+}
+/// The address and the length of a blob, null when it is empty.
+pub(crate) fn blob_out(blob: &[u8]) -> (*const u8, u32) {
+    (if blob.is_empty() { ptr::null() } else { blob.as_ptr() }, blob.len() as u32)
 }
 pub(crate) unsafe fn cseg_cube_impl(
     seg: *mut SiftColSegmentC,
     u: u32,
-    len_out: *mut u32,
+    len_out: &mut u32,
 ) -> Result<*const u8, SiftError> {
     unsafe {
         let h = &*seg_pagg_header_impl(seg)?;
-        let s = &*seg;
-        let pv = &mut *s.priv_ptr;
-        seg_unit_blob_part(
-            seg,
-            s.nsb,
-            u,
-            h.cubedir_off,
-            h.cube_bytes,
-            &mut pv.cubedir,
-            &mut pv.cubebuf,
-            &mut pv.cubecap,
-            0,
-            u64::MAX,
-            len_out,
-        )
+        let section = BlobSection { count: (*seg).nsb, dir_off: h.cubedir_off, bytes: h.cube_bytes };
+        read_kept_blob(seg, section, u, 0..u64::MAX, |pv| &mut pv.cube, len_out)
     }
 }
 pub(crate) unsafe fn cseg_ecube_impl(
@@ -214,22 +224,8 @@ pub(crate) unsafe fn cseg_ecube_impl(
             return Ok(ptr::null());
         }
         let ncols = h.ncols as usize;
-        let (off, bytes) = (h.lagg_off(ncols), h.lagg_off(ncols + 1));
-        let s = &*seg;
-        let pv = &mut *s.priv_ptr;
-        seg_unit_blob_part(
-            seg,
-            s.nsb,
-            u,
-            off,
-            bytes,
-            &mut pv.ecubedir,
-            &mut pv.ecubebuf,
-            &mut pv.ecubecap,
-            0,
-            u64::MAX,
-            len_out,
-        )
+        let section = BlobSection { count: (*seg).nsb, dir_off: h.lagg_off(ncols), bytes: h.lagg_off(ncols + 1) };
+        read_kept_blob(seg, section, u, 0..u64::MAX, |pv| &mut pv.ecube, len_out)
     }
 }
 pub(crate) unsafe fn cseg_rollup_impl(
@@ -260,25 +256,6 @@ pub unsafe fn sift_rs_seg_pagg_header(
     let p = unsafe { seg_pagg_header_impl(seg)? };
     *out = p;
     Ok(())
-}
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_seg_unit_blob(
-    seg: *mut SiftColSegmentC,
-    n: u32,
-    u: u32,
-    dir_off: u64,
-    bytes: u64,
-    dir: *mut *mut u64,
-    buf: &mut *mut u8,
-    cap: &mut usize,
-    len: &mut u32,
-    out: &mut *const u8,
-) -> Result<(), SiftError> {
-    unsafe {
-        let p = seg_unit_blob_part(seg, n, u, dir_off, bytes, dir, buf, cap, 0, u64::MAX, len)?;
-        *out = p;
-        Ok(())
-    }
 }
 pub unsafe fn sift_rs_cseg_agg(
     seg: *mut SiftColSegmentC,
@@ -315,7 +292,7 @@ pub unsafe fn sift_rs_cseg_agg(
         };
         let loff = h.lagg_off(c);
         if loff != 0 {
-            let pv = &mut *s.priv_ptr;
+            let pv = &mut *s.private();
             let lagg_sl = opt_slice_mut(pv.lagg, ncols);
             let mut b = lagg_sl[c];
             if b.is_null() {
@@ -344,7 +321,7 @@ pub unsafe fn sift_rs_cseg_cube(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        let p = unsafe { cseg_cube_impl(seg, u, len)? };
+        let p = unsafe { cseg_cube_impl(seg, u, &mut *len)? };
         unsafe { *out = p };
         Ok(())
     };
@@ -360,25 +337,23 @@ pub(crate) unsafe fn sift_rs_cseg_ecube(
     *out = p;
     Ok(())
 }
-pub(super) unsafe fn read_monotone_u64_dir(
+/// Reads the `count + 1` offsets of the blobs of a section, which hold `bytes` bytes together.
+///
+/// # Safety
+/// `seg` is an open segment.
+pub(super) unsafe fn read_offsets(
     seg: *mut SiftColSegmentC,
-    mcxt: *mut sift_abi::HostMemCtx,
+    memory: McxtRef<'static>,
     at: u64,
-    n: u32,
+    count: u32,
     bytes: u64,
     label: &str,
-) -> Result<*mut u64, SiftError> {
-    unsafe {
-        let dbytes = ((n as usize) + 1) * size_of::<u64>();
-        let dptr: *mut u64 = host_alloc(mcxt, dbytes, 8, false).cast();
-        seg_read_impl(seg, at, dbytes, dptr.cast())?;
-        let d = opt_slice(dptr, (n as usize) + 1);
-        for i in 0..(n as usize) {
-            if d[i] > d[i + 1] || d[i + 1] > bytes {
-                return Err(seg_corrupt(format!("The {label} is out of order at unit {i}.")));
-            }
-        }
-        Ok(dptr)
+) -> Result<&'static [u64], SiftError> {
+    let offsets = memory.alloc_zeroed_slice::<u64>(count as usize + 1)?;
+    unsafe { seg_read_impl(seg, at, size_of_val(offsets), offsets.as_mut_ptr().cast()) }?;
+    match offsets.windows(2).position(|pair| pair[0] > pair[1] || pair[1] > bytes) {
+        Some(unit) => Err(seg_corrupt(format!("The {label} is out of order at unit {unit}."))),
+        None => Ok(offsets),
     }
 }
 unsafe fn read_xcube_blob(
@@ -397,16 +372,12 @@ unsafe fn read_xcube_blob(
         }
         let ncols = h.ncols as usize;
         let base = if is_elem { ncols + 10 } else { ncols + 8 };
-        let (off, bytes) = (h.lagg_off(base), h.lagg_off(base + 1));
-        let s = &*seg;
-        let pv = &mut *s.priv_ptr;
-        let (dir, buf, cap) = if is_elem {
-            (&mut pv.xecubedir, &mut pv.xecubebuf, &mut pv.xecubecap)
+        let section = BlobSection { count: (*seg).nsb, dir_off: h.lagg_off(base), bytes: h.lagg_off(base + 1) };
+        *out = if is_elem {
+            read_kept_blob(seg, section, u, 0..u64::MAX, |pv| &mut pv.xecube, len)?
         } else {
-            (&mut pv.xcubedir, &mut pv.xcubebuf, &mut pv.xcubecap)
+            read_kept_blob(seg, section, u, 0..u64::MAX, |pv| &mut pv.xcube, len)?
         };
-        let p = seg_unit_blob_part(seg, s.nsb, u, off, bytes, dir, buf, cap, 0, u64::MAX, len)?;
-        *out = p;
         Ok(())
     }
 }
@@ -506,7 +477,7 @@ pub unsafe fn sift_rs_cseg_preagg_bytes(seg: *mut SiftColSegmentC, out: *mut u64
         let hb = if h.version > 6 { h.lagg_off(ncols + 13) } else { 0 };
         let total = {
             let s = &*seg;
-            seg_sec_ref(s, SIFT_SEC_DICTIDX).len - ((&*s.priv_ptr).pagg_end as u64) - sb - rb - hb
+            seg_sec_ref(s, SIFT_SEC_DICTIDX).len - ((&*s.private()).pagg_end as u64) - sb - rb - hb
         };
         *out = total;
         Ok(())

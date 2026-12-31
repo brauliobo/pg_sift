@@ -26,7 +26,7 @@ pub(crate) use crate::seg::gorder::scan::{
 pub(crate) use crate::seg::pagg::{
     sift_rs_cseg_agg as sift_r3_cseg_agg, sift_rs_cseg_cube as sift_r3_cseg_cube,
     sift_rs_cseg_ecube as sift_r3_cseg_ecube, sift_rs_cseg_xcube as sift_r3_cseg_xcube,
-    sift_rs_seg_pagg_header as sift_r3_seg_pagg_header, sift_rs_seg_unit_blob as sift_r3_seg_unit_blob,
+    sift_rs_seg_pagg_header as sift_r3_seg_pagg_header,
 };
 pub(crate) use crate::seg::pagg_super_exports::{
     sift_rs_cseg_super_agg as sift_r3_cseg_super_agg, sift_rs_cseg_super_range as sift_r3_cseg_super_range,

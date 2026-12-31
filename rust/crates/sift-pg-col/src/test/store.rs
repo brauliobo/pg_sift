@@ -145,11 +145,7 @@ pub(super) fn run_store_alloc_cache(
             dr?;
             Ok(bytes as usize)
         }
-        5 => {
-            let c_res =
-                unsafe { host_out(Default::default(), |c_res, eb| testing::sift_cm_test_unit_room(c_res, eb)) }?;
-            Ok(usize::from(c_res))
-        }
+        5 => crate::host::f1::unit_room_after_failure().map(usize::from),
         6 => {
             let db = crate::host::sys::sift_cdict_cache_bytes();
             let mut tb: usize = 0;

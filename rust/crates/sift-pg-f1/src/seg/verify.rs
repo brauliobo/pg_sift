@@ -10,7 +10,7 @@ use crate::seg::gorder::sub::{
     seg_gord_perm_impl, seg_gord_strs_impl,
 };
 use crate::seg::{
-    PointLeafC, SIFT_CGORD_CAP, SIFT_CGORD_DIRENT, SIFT_SB_SHIFT, SegPrivC, SiftColSegmentC, TidAccC,
+    PointLeafC, SIFT_CGORD_CAP, SIFT_CGORD_DIRENT, SIFT_SB_SHIFT, SegPriv, SiftColSegmentC, TidAccC,
     cgord_anchor_bytes, cgord_anchors, payload_bytes, seg_corrupt, seg_hdrlen, sift_r3_cseg_gorder_chunk,
     sift_r3_cseg_unit_of_sb, sift_r3_seg_gord_grp_read, sift_r3_seg_point_list_count, sift_r3_seg_point_list_read,
     sift_r3_seg_points_read, sift_r3_seg_read_stream, sift_r3_seg_tid_slot_read,
@@ -377,7 +377,7 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
 }
 /* ---------- mirror helpers in verify.c ---------- */
 #[inline]
-fn mirror_hdr(pv: &SegPrivC) -> MirrorHeaderC {
+fn mirror_hdr(pv: &SegPriv<'_>) -> MirrorHeaderC {
     let mut h = MirrorHeaderC::default();
     unsafe {
         sift_pg_base::guard::copy_opt(pv.mirror, (&raw mut h).cast::<u8>(), size_of::<MirrorHeaderC>());
@@ -385,7 +385,7 @@ fn mirror_hdr(pv: &SegPrivC) -> MirrorHeaderC {
     h
 }
 #[inline]
-fn mirror_rng(pv: &SegPrivC, i: u32) -> MirrorRangeC {
+fn mirror_rng(pv: &SegPriv<'_>, i: u32) -> MirrorRangeC {
     let mut r = MirrorRangeC::default();
     unsafe {
         sift_pg_base::guard::copy_opt(
@@ -396,7 +396,7 @@ fn mirror_rng(pv: &SegPrivC, i: u32) -> MirrorRangeC {
     }
     r
 }
-fn mirror_check_sum(seg: &SiftColSegmentC, pv: &SegPrivC) -> Result<(), SiftError> {
+fn mirror_check_sum(seg: &SiftColSegmentC, pv: &SegPriv<'_>) -> Result<(), SiftError> {
     unsafe {
         let h = mirror_hdr(pv);
         let got = seg_mirror_sum(
@@ -415,7 +415,7 @@ fn mirror_check_sum(seg: &SiftColSegmentC, pv: &SegPrivC) -> Result<(), SiftErro
 pub unsafe fn sift_rs_seg_mirror_attach(seg: *mut SiftColSegmentC, used: usize) -> Result<(), SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         let hlen = seg_hdrlen(&*s.hdr);
         let blk = s.hdr.cast::<u8>().add(hlen);
         let room = used.saturating_sub(hlen);
@@ -449,7 +449,7 @@ pub unsafe fn sift_rs_seg_mirror_copy(
     out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let pv = &mut *(*seg).priv_ptr;
+        let pv = &mut *(*seg).private();
         let mut at = 0usize;
         if pv.mirror.is_null() || !sift_rs_mirror_find(pv.mirror, off, len, &mut at) {
             *out = false;
@@ -469,7 +469,7 @@ pub unsafe fn sift_rs_seg_mirror_copy(
 }
 pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
-        let pv = &*(*seg).priv_ptr;
+        let pv = &*(*seg).private();
         if pv.mirror.is_null() {
             return Ok(());
         }
@@ -498,7 +498,7 @@ pub unsafe fn sift_rs_cseg_verify_mirror(seg: *mut SiftColSegmentC) -> Result<()
 pub unsafe fn sift_cseg_mirror_for(seg: *const SiftColSegmentC, nextents: u32, len: *mut u32) -> *const c_void {
     unsafe {
         *len = 0;
-        let pv = &*(*seg).priv_ptr;
+        let pv = &*(*seg).private();
         if pv.mirror.is_null() {
             return ptr::null();
         }
@@ -520,7 +520,7 @@ pub unsafe fn sift_cseg_mirror_range(
     block: &mut u32,
 ) -> bool {
     unsafe {
-        let pv = &*(*seg).priv_ptr;
+        let pv = &*(*seg).private();
         if pv.mirror.is_null() {
             return false;
         }

@@ -30,12 +30,12 @@ fn vers_tag(seg: &SiftColSegmentC) -> bool {
     seg.entry.format < SIFT_COL_FORMAT_VERS && seg.entry.reserved != 0
 }
 pub unsafe fn sift_cseg_vers(s: &SiftColSegmentC) -> bool {
-    unsafe { vers_tag(s) || ((s.entry.flags & SIFT_SEG_VERS) != 0 && (&*s.priv_ptr).vers_len > 0) }
+    unsafe { vers_tag(s) || ((s.entry.flags & SIFT_SEG_VERS) != 0 && (&*s.private()).vers_len > 0) }
 }
 pub(crate) unsafe fn vers_units_impl(seg: *mut SiftColSegmentC) -> Result<*const VersUnitC, SiftError> {
     unsafe {
         let s = &mut *seg;
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         if !pv.vu.is_null() {
             return Ok(pv.vu);
         }
@@ -90,7 +90,7 @@ pub unsafe fn sift_rs_cseg_ver_range(
             *xmin_hi = s.entry.reserved;
         } else {
             let _ = vers_units_impl(seg)?;
-            let pv = &*s.priv_ptr;
+            let pv = &*s.private();
             *xmin_lo = pv.vmin;
             *xmin_hi = pv.vmax;
         }
@@ -139,7 +139,7 @@ pub unsafe fn sift_rs_cseg_ver_unit(
             if (vu.flags & VU_VEC) != 0 {
                 let total = (vu.xlen as usize) + (vu.clen as usize);
                 let mut buf = vec![0u8; total];
-                let vblob_at = (&*s.priv_ptr).vblob_at;
+                let vblob_at = (&*s.private()).vblob_at;
                 seg_read_impl(seg, vblob_at + vu.off, total, buf.as_mut_ptr())?;
                 let ok_x = sift_cver_decode(buf.as_ptr(), vu.xlen as usize, n, xmin);
                 let ok_c = sift_cver_decode(buf.as_ptr().add(vu.xlen as usize), vu.clen as usize, n, cmin);
@@ -435,7 +435,7 @@ pub unsafe fn sift_rs_cseg_dict_inplace(
             *out = false;
             return Ok(());
         }
-        let pv = &*s.priv_ptr;
+        let pv = &*s.private();
         let dict_sl = opt_slice_mut(pv.dict, ncols);
         let c = col as usize;
         if dict_sl[c].is_null() {

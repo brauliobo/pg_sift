@@ -56,7 +56,7 @@ fn build_point_leaf(
 pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<*const PointLeafC, SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         if pv.pt_checked {
             return Ok(pv.pt);
         }
@@ -375,14 +375,14 @@ pub(crate) unsafe fn sift_rs_seg_points_read(
 pub unsafe fn sift_rs_cseg_point_bytes(seg: *mut SiftColSegmentC, out: &mut u64) -> Result<(), SiftError> {
     unsafe {
         let _ = seg_points_read_impl(seg)?;
-        *out = (*(*seg).priv_ptr).point_bytes;
+        *out = (*(*seg).private()).point_bytes;
         Ok(())
     }
 }
 pub unsafe fn sift_rs_cseg_gorder_bytes(seg: *mut SiftColSegmentC, out: &mut u64) -> Result<(), SiftError> {
     unsafe {
         let _ = seg_points_read_impl(seg)?;
-        *out = (*(*seg).priv_ptr).gorder_bytes;
+        *out = (*(*seg).private()).gorder_bytes;
         Ok(())
     }
 }

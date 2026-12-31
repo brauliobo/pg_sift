@@ -120,7 +120,7 @@ pub unsafe fn sift_rs_cseg_sb_spans(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         if pv.spans.is_null() {
             let nsb = s.nsb as usize;
             let keyed = seg_keyed(s);
@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_rs_cseg_super_agg(
             *out = false;
             return Ok(());
         }
-        let pv = &mut *s.priv_ptr;
+        let pv = &mut *s.private();
         let sleaf_sl = opt_slice_mut(pv.sleaf, ncols);
         if sleaf_sl[c].is_null() {
             let slot = cols[..c].iter().filter(|d| super_leaf_ok(d)).count() as u64;
@@ -371,7 +371,7 @@ pub unsafe fn sift_rs_cseg_super_sets_count(
     unsafe {
         let (mut g, mut u) = (0u32, 0u32);
         let nsu = cseg_super_count_impl(seg)?;
-        let sgn_sl = opt_slice((&*(&*seg).priv_ptr).sgn, nsu as usize);
+        let sgn_sl = opt_slice((&*(&*seg).private()).sgn, nsu as usize);
         for k in 0..nsu {
             if super_dset_mask_impl(seg, k)? != 0 {
                 g += 1;
@@ -391,7 +391,7 @@ pub unsafe fn sift_rs_cseg_super_rollups(
     unsafe {
         let (mut g, mut u) = (0u32, 0u32);
         let nsu = cseg_super_count_impl(seg)?;
-        let sgn_sl = opt_slice((&*(&*seg).priv_ptr).sgn, nsu as usize);
+        let sgn_sl = opt_slice((&*(&*seg).private()).sgn, nsu as usize);
         for k in 0..nsu {
             if super_has_rollup_impl(seg, k)? {
                 g += 1;

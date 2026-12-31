@@ -17,12 +17,17 @@ fn ranks(l: &CSiftLiveBridge) -> RankLive<LivePages<'_>> {
 fn regions<'a>(l: &'a CSiftLiveBridge, header: &SiftLive2HeaderDataC) -> RegionLive<LivePages<'a>> {
     RegionLive { run: LivePages(l), header: *header }
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_live_check(l_ptr: *const CSiftLiveBridge) {
-    unsafe {
-        let l = *l_ptr;
-        pg_result(l.index, || check_rank_run(l.npages, l.nsb, l.nbits).map_err(|e| LivePages(&l).corrupt(e)));
-    }
+pub(crate) fn live_check(live: &CSiftLiveBridge) -> Result<(), SiftError> {
+    check_rank_run(live.npages, live.nsb, live.nbits).map_err(|e| LivePages(live).corrupt(e))
+}
+pub(crate) fn live_ndead(live: &CSiftLiveBridge) -> Result<u32, SiftError> {
+    ranks(live).ndead()
+}
+/// The dead bits of `n` rows from `rank`, in as many words as `out` has.
+pub(crate) fn live_bits(live: &CSiftLiveBridge, rank: u64, n: u32, out: &mut [u64]) -> Result<(), SiftError> {
+    let mut words = ranks(live).bits(rank, n)?;
+    out.fill_with(|| words.next().unwrap_or(0));
+    Ok(())
 }
 pub unsafe fn sift_live_copy(l_ptr: *const CSiftLiveBridge, b: u64, len: u64, out: *mut u8) {
     unsafe {
@@ -42,20 +47,9 @@ pub unsafe extern "C" fn sift_live_ndead(l_ptr: *const CSiftLiveBridge) -> u32 {
     unsafe {
         let l = *l_ptr;
         pg_result_out(l.index, 0u32, |out| {
-            *out = ranks(&l).ndead()?;
+            *out = live_ndead(&l)?;
             Ok(())
         })
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_live_bits(l_ptr: *const CSiftLiveBridge, rank: u64, n: u32, out: *mut u64, nwords: u32) {
-    unsafe {
-        let (l, out) = (*l_ptr, opt_slice_mut(out, nwords as usize));
-        pg_result(l.index, || {
-            let mut words = ranks(&l).bits(rank, n)?;
-            out.fill_with(|| words.next().unwrap_or(0));
-            Ok(())
-        });
     }
 }
 pub unsafe fn sift_live_clear(l_ptr: *const CSiftLiveBridge, sbidx: u32, dead: *const u64, nd: c_int) {

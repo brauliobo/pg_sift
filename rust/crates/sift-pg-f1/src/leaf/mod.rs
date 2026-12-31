@@ -22,7 +22,7 @@ pub use rollup_callbacks as leaf_b3;
 pub(crate) mod pg;
 pub(crate) mod pg_direct;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_leaf: sift_pg_base::FnTable<26> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_leaf: sift_pg_base::FnTable<25> = sift_pg_base::FnTable([
     reader_exports::sift_col_read as *const (),
     reader_exports::sift_col_rescan as *const (),
     reader_exports::sift_f1_idx_scope_stats as *const (),
@@ -41,7 +41,6 @@ pub static sift_vtbl_f1_leaf: sift_pg_base::FnTable<26> = sift_pg_base::FnTable(
     segment_exports::sift_cseg_net_build as *const (),
     segment_exports::sift_cseg_net_due as *const (),
     segment_exports::sift_cseg_net_has as *const (),
-    segment_exports::sift_cseg_unit_room as *const (),
     segment_exports::sift_cseg_zone as *const (),
     write_buffer_exports::sift_cwbuf_append as *const (),
     write_buffer_exports::sift_cwbuf_arena_gc as *const (),

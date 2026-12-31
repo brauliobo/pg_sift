@@ -13,14 +13,18 @@ use crate::abi::sift_types::SiftColDef;
 use crate::common::SIFT_SCOPE_JOURNALS;
 use crate::scope::journal::SiftConnStampC;
 use core::ffi::{c_char, c_int, c_void};
+use core::mem::ManuallyDrop;
 use sift_abi::{HostMemCtx, HostRel};
 #[cfg(feature = "testing")]
 use sift_abi::{SiftErrBuf, SiftStatus};
 pub use sift_col_api::f1_store_abi_types::{
     DictLookHeadC, SiftCBisectHeadC, SiftCBisectSlotsC, SiftColCountersFullC, SiftStreamReaderC, SiftWbufSetStatsC,
 };
+use sift_host::SiftError;
 use sift_keystore::VRunHead;
+use sift_pg_base::abi::engine::CSiftLiveBridge;
 pub use sift_pg_base::abi::engine::CSiftSegEntry;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CKeystoreNeed {
@@ -93,7 +97,8 @@ pub struct SiftColSegmentC {
     pub nsb: u32,
     pub _pad0: u32,
     pub sbdir: *const SiftColSBRefC,
-    pub priv_ptr: *mut SegPrivC,
+    /// The [`SegPriv`] of the segment, which C only passes on.
+    pub private: *mut c_void,
     pub nconn: c_int,
     pub _pad1: u32,
     pub conn: [SiftConnStampC; SIFT_CONN_MAX_CONNECTIONS],
@@ -104,6 +109,12 @@ pub struct SiftColSegmentC {
     pub ncut: c_int,
     pub cut: [c_int; SIFT_COL_CUT_MAX],
     pub _tail_pad: u32,
+}
+impl SiftColSegmentC {
+    #[inline]
+    pub const fn private(&self) -> *mut SegPriv<'static> {
+        self.private.cast()
+    }
 }
 #[cfg(feature = "testing")]
 #[repr(C)]
@@ -175,95 +186,128 @@ pub struct WbufTestCbs {
 pub const CDICT_HEADER_U32S: usize = 4;
 pub const VRUN_HEAD_SIZE: usize = VRunHead::WIRE_SIZE;
 pub const BISECT_STR: usize = 24;
-/// C-ABI mirror of `SegPriv` (632 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SegPrivC {
-    pub live: [u64; 5],
+/// Bytes in a memory context that grow with the largest use. The context frees the last chunk.
+#[derive(Debug, Default)]
+pub struct Room<'cx>(Option<ManuallyDrop<PgSlice<'cx, u8>>>);
+impl<'cx> Room<'cx> {
+    /// Returns `len` bytes, whose content the caller replaces.
+    pub fn bytes(&mut self, memory: McxtRef<'cx>, len: usize) -> Result<&mut [u8], SiftError> {
+        let have = self.0.as_ref().map_or(0, |chunk| chunk.len());
+        if len > have {
+            drop(self.0.take().map(ManuallyDrop::into_inner));
+            self.0 = Some(ManuallyDrop::new(memory.zeroed_slice(len.max(2 * have))?));
+        }
+        Ok(match &mut self.0 {
+            Some(chunk) => &mut chunk[..len],
+            None => &mut [],
+        })
+    }
+}
+/// The blobs that a section holds for units or key groups: where each one starts, once read, and the last one.
+#[derive(Debug, Default)]
+pub struct UnitBlobs<'cx> {
+    pub starts: Option<&'cx [u64]>,
+    pub room: Room<'cx>,
+}
+/// What an open segment keeps between reads. The memory context of the segment owns it and all that it points to.
+#[derive(Debug, Default)]
+pub struct SegPriv<'cx> {
+    pub live: CSiftLiveBridge,
+    /// The LIVE page the last dirty bit came from, pinned between reads (never locked) and released by cseg_close
     pub live_pin: c_int,
-    pub _pad0: u32,
     pub dict: *mut *mut SiftCDictC,
+    /// [ncols] the context of a dictionary parsed for a maintenance read (cseg_dict_stream), NULL: dict[col] is the cache's or none
     pub stream_cx: *mut *mut HostMemCtx,
+    /// [ncols] read on first use; a NULL entry with look_checked: the dictionary is not of that form
     pub look: *mut *mut DictLookC,
     pub look_checked: *mut bool,
     pub zones: *mut *mut ZoneArraysC,
     pub unitbuf: *mut u8,
     pub unitcap: usize,
+    /// `unitbuf` goes back to the backend's spare buffers when the segment's context ends
     pub unit_kept: bool,
-    pub _pad1: [u8; 7],
+    /// The sidecar's header, read on first use
     pub pagg: *mut PaggHeaderHeadC,
+    /// Offset of the sidecar in the ZONES section
     pub pagg_end: usize,
+    /// The net pre-aggregates of the dirty units, NULL: the segment has none
     pub net: *mut c_void,
     pub net_read: bool,
-    pub _pad2: [u8; 7],
+    /// The mirror of the header page (MirrorHeader first, in the copy of the header), NULL: the segment has none
     pub mirror: *const u8,
+    /// Its checksum was checked, when a read first took from it (or by the backend, for the same header: SegHead.mirror_sound)
     pub mirror_sound: bool,
-    pub _pad3: [u8; 7],
+    /// The segment's head, which keeps that check for the backend
     pub head: *mut SegHeadC,
+    /// The leaf statistics block (LstHeader first), NULL: the segment has none
     pub lst: *const u8,
     pub lst_read: bool,
-    pub _pad4: [u8; 7],
-    pub cubedir: *mut u64,
-    pub cubebuf: *mut u8,
-    pub cubecap: usize,
+    pub cube: UnitBlobs<'cx>,
+    /// The superunit block's header, read on first use; NULL with super_checked: there is none
     pub super_hdr: *const crate::host::types::SuperHeaderC,
     pub super_checked: bool,
-    pub _pad_sup: [u8; 7],
+    /// The key groups of a scope segment (SUPER_KMAGIC): the first unit of each and its units, nsu of each; NULL for a fan of units
     pub sgfirst: *mut u32,
     pub sgn: *mut u32,
+    /// The bytes of the merged cube in the blob of each key group
     pub sgx: *mut u64,
-    pub supdir: *mut u64,
-    pub supbuf: *mut u8,
-    pub supcap: usize,
+    pub super_cube: UnitBlobs<'cx>,
+    /// The offset in the superunit block of the id sets of the key groups (nsu + 1 offsets, the sets) and their bytes
     pub setsat: u64,
     pub setsbytes: u64,
-    pub setsdir: *mut u64,
-    pub setsbuf: *mut u8,
-    pub setscap: usize,
+    pub group_sets: UnitBlobs<'cx>,
+    /// The group whose sets are in setsblob (`u32::MAX`: none)
     pub setsk: u32,
-    pub _pad_sk: u32,
     pub setsblob: *mut u8,
     pub setslen: u32,
-    pub _pad_sl: u32,
+    /// [ncols] the records of the INT leaf over the groups, read on first use
     pub sleaf: *mut *mut crate::host::types::SiftCSuperLeafC,
-    pub ecubedir: *mut u64,
-    pub ecubebuf: *mut u8,
-    pub ecubecap: usize,
-    pub xcubedir: *mut u64,
-    pub xcubebuf: *mut u8,
-    pub xcubecap: usize,
-    pub xecubedir: *mut u64,
-    pub xecubebuf: *mut u8,
-    pub xecubecap: usize,
+    pub ecube: UnitBlobs<'cx>,
+    pub xcube: UnitBlobs<'cx>,
+    pub xecube: UnitBlobs<'cx>,
+    /// [ncols] sums of the INT leaves, read on first use: slo, shi, qlo, qhi, then flags
     pub lagg: *mut *const u64,
+    /// [ncols] the small-set record of each leaf (dir_off 0: none), read on first use
     pub sets: *mut SetsLeafC,
-    pub setdir: *mut *mut u64,
-    pub setbuf: *mut u8,
-    pub setcap: usize,
+    /// [ncols] its directory, once read
+    pub setdir: &'cx mut [Option<&'cx [u64]>],
+    pub setroom: Room<'cx>,
+    /// [ncols] the opened summaries of the units of a leaf whose blobs are small, once found or made
     pub setopen: *mut *mut c_void,
+    /// [ncols] the sketch record of each leaf (dir_off 0: none), read on first use
     pub hlls: *mut SetsLeafC,
-    pub hlldir: *mut *mut u64,
-    pub hllbuf: *mut u8,
-    pub hllcap: usize,
+    /// [ncols] its directory, once read
+    pub hlldir: &'cx mut [Option<&'cx [u64]>],
+    pub hllroom: Room<'cx>,
+    /// [ncols] the key table of each leaf (NULL: none), once read
     pub ktdim: *mut *mut SiftCHistDimC,
+    /// [ncols] the sorted-run record of each leaf (dir_off 0: none), read on first use
     pub runs: *mut SetsLeafC,
-    pub rundir: *mut *mut u64,
+    /// [ncols] its directory, once read
+    pub rundir: &'cx mut [Option<&'cx [u64]>],
+    /// Offset of the version section in the DOCMAP section; vers_len 0: there is none
     pub vers_at: usize,
     pub vers_len: usize,
+    /// Its directory of units, read on first use
     pub vu: *mut VersUnitC,
+    /// Stream offset of the vectors
     pub vblob_at: u64,
     pub vblob_len: u64,
     pub vmin: u32,
     pub vmax: u32,
+    /// The point directories at the end of the DICT section were looked for
     pub pt_checked: bool,
-    pub _pad5: [u8; 7],
+    /// Where the dictionaries end in the DICT section (before the point directories, if any)
     pub dict_end: u64,
+    /// The tables of the point directories and the bytes of the global orders that follow the dictionaries
     pub point_bytes: u64,
     pub gorder_bytes: u64,
+    /// [ncols] (nslots 0: none)
     pub pt: *mut PointLeafC,
+    /// The superblocks the units have rows of, once asked (cseg_sb_spans)
     pub spans: *mut c_void,
     pub nspans: u32,
-    pub _pad6: u32,
+    /// [ncols] (bytes 0: none)
     pub go: *mut GOrdLeafC,
 }
 #[repr(C)]

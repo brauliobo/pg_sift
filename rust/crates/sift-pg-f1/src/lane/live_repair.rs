@@ -1,6 +1,6 @@
-pub use crate::bm25::seg_abi::CSiftLive;
 use crate::common::corrupt_index_err;
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD};
+use crate::lane::live::CSiftLiveBridge;
 use crate::store::shims::{sift_f1c_live_rewrite_page_try, sift_f1c_read_page_raw_try};
 use crate::store::store::rel_name;
 use sift_abi::bytes::u32_at;
@@ -8,19 +8,22 @@ pub use sift_f1_store::live_audit::{
     CSiftLiveAudit, CSiftLiveUnit, LiveWalkState, header_ok_of, live_start, page_bytes_of, special_ok,
 };
 #[inline]
-const fn page_bytes(l: &CSiftLive, i: u32) -> u32 {
+const fn page_bytes(l: &CSiftLiveBridge, i: u32) -> u32 {
     page_bytes_of(l.nsb, l.nbits, i)
 }
 #[inline]
-fn header_ok(l: &CSiftLive, i: u32, page: &[u8; SIFT_BLCKSZ]) -> bool {
+fn header_ok(l: &CSiftLiveBridge, i: u32, page: &[u8; SIFT_BLCKSZ]) -> bool {
     header_ok_of(l.nsb, l.nbits, i, page)
 }
-fn run_live_walk<'a>(l: &'a CSiftLive, units: &'a [CSiftLiveUnit]) -> Result<LiveWalkState<'a>, sift_host::SiftError> {
+fn run_live_walk<'a>(
+    l: &'a CSiftLiveBridge,
+    units: &'a [CSiftLiveUnit],
+) -> Result<LiveWalkState<'a>, sift_host::SiftError> {
     let mut prev_end = 0u64;
     for (i, u) in units.iter().enumerate() {
         if u.sbidx >= l.nsb || u.rank_base + u64::from(u.nrows) > l.nbits {
             return Err(corrupt_index_err(
-                format!("sift index \"{}\" segment {} is corrupted", rel_name(l.index), l.seg_gen),
+                format!("sift index \"{}\" segment {} is corrupted", rel_name(l.index), l.generation),
                 format!(
                     "Unit {i} of the segment (rows {} to {} of {}, superblock {} of {}) lies outside its liveness run.",
                     u.rank_base,
@@ -33,7 +36,7 @@ fn run_live_walk<'a>(l: &'a CSiftLive, units: &'a [CSiftLiveUnit]) -> Result<Liv
         }
         if u.rank_base < prev_end {
             return Err(corrupt_index_err(
-                format!("sift index \"{}\" segment {} is corrupted", rel_name(l.index), l.seg_gen),
+                format!("sift index \"{}\" segment {} is corrupted", rel_name(l.index), l.generation),
                 format!("Unit {i} of the segment starts at row {}, inside the unit before it.", u.rank_base),
             ));
         }
@@ -46,12 +49,12 @@ fn run_live_walk<'a>(l: &'a CSiftLive, units: &'a [CSiftLiveUnit]) -> Result<Liv
         let nbytes = page_bytes(l, i);
         unsafe { sift_f1c_read_page_raw_try(l.index, blk, page.as_mut_ptr()) }?;
         let h_ok = header_ok(l, i, &page);
-        let s_ok = special_ok(&page, l.seg_gen);
+        let s_ok = special_ok(&page, l.generation);
         if !h_ok && !s_ok {
             return Err(sift_host::SiftError::corrupt_index(format!(
                 "sift index \"{}\" segment {} is corrupted",
                 rel_name(l.index),
-                l.seg_gen
+                l.generation
             ))
             .with_detail(format!(
                 "Liveness block {blk} has neither the header nor the special space of a liveness page."
@@ -72,44 +75,30 @@ fn run_live_walk<'a>(l: &'a CSiftLive, units: &'a [CSiftLiveUnit]) -> Result<Liv
     w.finish();
     Ok(w)
 }
-pub unsafe fn sift_rs_f1_live_audit(
-    l: *const CSiftLive,
+pub fn sift_rs_f1_live_audit(
+    lv: &CSiftLiveBridge,
     units: &[CSiftLiveUnit],
-
-    a_out: *mut CSiftLiveAudit,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (lv, us) = (&*l, units);
-        let w = run_live_walk(lv, us)?;
-        *a_out = w.audit;
-        Ok(())
-    }
+) -> Result<CSiftLiveAudit, sift_host::SiftError> {
+    Ok(run_live_walk(lv, units)?.audit)
 }
-pub unsafe fn sift_rs_f1_live_repair(
-    l: *const CSiftLive,
+pub fn sift_rs_f1_live_repair(
+    lv: &CSiftLiveBridge,
     units: &[CSiftLiveUnit],
-
-    a_out: *mut CSiftLiveAudit,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (lv, us) = (&*l, units);
-        let mut w = run_live_walk(lv, us)?;
-        let s = live_start(lv.nsb) as u64;
-        for i in 0..lv.npages {
-            let nbytes = page_bytes(lv, i);
-            let p0 = i as u64 * (SIFT_PAGE_PAYLOAD as u64);
-            let (h_ptr, h_len) = if p0 < s {
-                let len = u64::from(nbytes).min(s - p0) as usize;
-                (w.head.as_ptr().add(p0 as usize), len)
-            } else {
-                (core::ptr::null(), 0)
-            };
-            let written = sift_f1c_live_rewrite_page_try(lv.index, lv.first + i, lv.seg_gen, nbytes, h_ptr, h_len)?;
-            if written {
-                w.audit.pages_written += 1;
-            }
+) -> Result<CSiftLiveAudit, sift_host::SiftError> {
+    let mut w = run_live_walk(lv, units)?;
+    let s = live_start(lv.nsb) as u64;
+    for i in 0..lv.npages {
+        let nbytes = page_bytes(lv, i);
+        let p0 = i as u64 * (SIFT_PAGE_PAYLOAD as u64);
+        let head = if p0 < s { &w.head[p0 as usize..][..u64::from(nbytes).min(s - p0) as usize] } else { &[] };
+        let h_ptr = if head.is_empty() { core::ptr::null() } else { head.as_ptr() };
+        // SAFETY: `head` holds the bytes that the page is rewritten with.
+        let written = unsafe {
+            sift_f1c_live_rewrite_page_try(lv.index, lv.first + i, lv.generation, nbytes, h_ptr, head.len())
+        }?;
+        if written {
+            w.audit.pages_written += 1;
         }
-        *a_out = w.audit;
-        Ok(())
     }
+    Ok(w.audit)
 }

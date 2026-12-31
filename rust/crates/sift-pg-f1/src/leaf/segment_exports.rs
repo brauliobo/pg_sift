@@ -1,7 +1,7 @@
 use crate::bm25::SiftSegEntry;
 use crate::core::SiftColBatchC;
 use crate::leaf::segment_callbacks::{seg_gen_rs_call, seg_result_out, seg_rs_call};
-use crate::seg::{SegPrivC, SiftColSegmentC};
+use crate::seg::SiftColSegmentC;
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -60,11 +60,6 @@ pub unsafe fn sift_cseg_preagg_bytes(seg: *mut SiftColSegmentC) -> u64 {
         crate::leaf::segment_callbacks::seg_result_out(seg, 0u64, |o| {
             crate::seg::pagg::sift_rs_cseg_preagg_bytes(seg, o)
         })
-    }
-}
-pub unsafe extern "C" fn sift_cseg_unit_room(seg: *mut SiftColSegmentC, pv: *mut SegPrivC, len: u32) {
-    unsafe {
-        crate::leaf::segment_callbacks::seg_result(seg, || crate::seg::unitbuf::sift_rs_cseg_unit_room(seg, pv, len));
     }
 }
 pub unsafe extern "C" fn sift_cseg_open(

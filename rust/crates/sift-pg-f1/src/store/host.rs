@@ -387,10 +387,6 @@ pub(crate) fn tbl_refresh_dir_op(
         Ok(da.p1)
     }
 }
-pub fn wt_finish_op(wt: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    let mut fa = pg_leaf!(StoreLock; n0: 9, p0: wt);
-    unsafe { fa.call(err) }
-}
 pub(crate) fn try_xlog_start(rel: *mut HostRel) -> Result<CSiftXlog, SiftError> {
     let mut xs = CSiftXlog::default();
     unsafe { pg_leaf!(StoreWal; p0: rel, p1: ptr::from_mut(&mut xs), n0: 0).try_call()? };
