@@ -44,11 +44,12 @@ pub(crate) fn chunk_strs_own_impl(
                 } else {
                     {
                         let ddict = if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
-                            part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?)
+                            part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?).as_ref()
                         } else {
-                            ptr::null()
+                            None
                         };
-                        let (offs, bytes, _) = block_strs(c.body, c.body_len, nn as u32, ddict)?;
+                        let body = sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize);
+                        let (offs, bytes, _) = block_strs(body, nn as u32, ddict)?;
                         if let Some(own) = own.as_mut() {
                             own.a[0] = offs.cast();
                             own.a[1] = bytes.cast();
@@ -84,28 +85,20 @@ pub(crate) fn chunk_strs_own_impl(
                 if k0 == 0 && k1 == nn {
                     let cap = cc_cap32(nn as u32);
                     let mut stack_buf = [0u32; 256];
-                    let (code, heap_code) = if cap <= stack_buf.len() {
-                        (stack_buf.as_mut_ptr(), false)
+                    let mut heap_buf = Vec::new();
+                    let code: &mut [u32] = if cap <= stack_buf.len() {
+                        &mut stack_buf[..cap]
                     } else {
-                        (scope_alloc_t::<u32>(cap, false)?, true)
+                        heap_buf.resize(cap, 0);
+                        &mut heap_buf
                     };
-                    let result = sift_rs_cc_blob_u32(codes, codes_len, nn as u32, d.n, code).and_then(|_| {
-                        let values = sift_pg_base::guard::opt_slice(code, nn as usize);
-                        fill_str_range(k0, k1, p, len, |k| lookup(u64::from(values[k as usize])))
-                    });
-                    if heap_code {
-                        scope_free(code);
-                    }
-                    result
+                    sift_rs_cc_blob_u32(codes, codes_len, nn as u32, d.n, code.as_mut_ptr())?;
+                    fill_str_range(k0, k1, p, len, |k| lookup(u64::from(code[k as usize])))
                 } else {
-                    let n = (k1 - k0) as usize;
-                    let code = scope_alloc_t::<i64>(n.max(1), false)?;
-                    let result = cc_blob_ints_impl(codes, codes_len, nn as u32, k0, k1, code).and_then(|_| {
-                        let values = sift_pg_base::guard::opt_slice(code, n);
-                        fill_str_range(k0, k1, p, len, |k| lookup(values[k as usize - k0 as usize] as u64))
-                    });
-                    scope_free(code);
-                    result
+                    let mut code = vec![0i64; (k1 - k0) as usize];
+                    let raw = sift_pg_base::guard::opt_slice(codes.cast::<u8>(), codes_len as usize);
+                    cc_blob_ints_impl(raw, nn as u32, k0, k1, &mut code)?;
+                    fill_str_range(k0, k1, p, len, |k| lookup(code[k as usize - k0 as usize] as u64))
                 }
             }
             SIFT_CENC_STR_VIEW => {
@@ -122,49 +115,23 @@ pub(crate) fn chunk_strs_own_impl(
                 if let Some(own) = own.as_mut() {
                     own.a[0] = vals.cast();
                 }
-                let tmp = scope_alloc_t::<i64>(m, false)?;
+                let mut tmp = vec![0i64; m];
+                let body = sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize);
                 let mut whole = 0u32;
-                let mut lane = match cc_blob_open_impl(c.body, c.body_len, nn as u32, Some(&mut whole)) {
-                    Ok(l) => l,
-                    Err(e) => {
-                        scope_free(tmp);
-                        return Err(e);
-                    }
-                };
+                let mut lane = cc_blob_open_impl(body, nn as u32, Some(&mut whole))?;
                 for h in 0..2usize {
-                    {
-                        if h == 1 {
-                            lane = match cc_blob_open_impl(
-                                c.body.add(whole as usize),
-                                c.body_len - whole,
-                                nn as u32,
-                                None,
-                            ) {
-                                Ok(l) => l,
-                                Err(e) => {
-                                    scope_free(tmp);
-                                    return Err(e);
-                                }
-                            };
-                        }
-                        let rs = sift_cc_rs_handle(lane.cast());
-                        let res = sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, tmp);
-                        sift_cc_close(lane);
-                        if let Err(e) = res {
-                            scope_free(tmp);
-                            return Err(e);
-                        }
-                        for k in k0..k1 {
-                            let i = (k - k0) as usize;
-                            sift_pg_base::guard::copy_opt(
-                                tmp.add(i).cast::<u8>(),
-                                vals.add(i * 16 + 8 * h).cast::<u8>(),
-                                8,
-                            );
-                        }
+                    if h == 1 {
+                        lane = cc_blob_open_impl(&body[whole as usize..], nn as u32, None)?;
+                    }
+                    let rs = sift_cc_rs_handle(lane.cast());
+                    let res = sift_rs_cc_decode_range(rs, k0 as u32, (k1 - k0) as u32, tmp.as_mut_ptr());
+                    sift_cc_close(lane);
+                    res?;
+                    for (i, &val) in tmp.iter().enumerate().take((k1 - k0) as usize) {
+                        sift_pg_base::guard::opt_slice_mut(vals.add(i * 16 + 8 * h).cast::<u8>(), 8)
+                            .copy_from_slice(&val.to_ne_bytes());
                     }
                 }
-                scope_free(tmp);
                 fill_str_range(0, k1 - k0, p, len, |i| Ok((vals.add(i as usize * 16).cast_const(), 16)))
             }
             enc => Err(unsupported_enc(enc)),
@@ -183,11 +150,12 @@ pub(crate) fn chunk_block_strs_own_impl(
         }
         let rf = &*c.ref_;
         let ddict = if (rf.enc & SIFT_ENC_PART_DICT) != 0 {
-            part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?)
+            part_dict_zstd(part_dict(c, SIFT_DICT_KIND_ZSTD as i32)?).as_ref()
         } else {
-            ptr::null()
+            None
         };
-        let (o, b, _) = block_strs(c.body, c.body_len, c.nnonnull as u32, ddict)?;
+        let body = sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize);
+        let (o, b, _) = block_strs(body, c.nnonnull as u32, ddict)?;
         *offs = o;
         *bytes = b;
         Ok(())
@@ -203,29 +171,25 @@ pub(crate) fn chunk_fixed16_sel_impl(
     unsafe {
         let cnt = n.max(0) as usize;
         let vals = scope_alloc(cnt.max(1) * 16, false)?.cast::<c_char>();
-        let tmp = scope_alloc_t::<i64>(cnt.max(1), false)?;
-        let decode_lane = |body: *const c_char,
-                           body_len: u32,
-                           whole_out: Option<&mut u32>,
-                           lane_off: usize|
-         -> Result<(), SiftError> {
-            let lane = cc_blob_open_impl(body, body_len, c.nnonnull as u32, whole_out)?;
-            let res = sift_rs_cc_decode_sel(sift_cc_rs_handle(lane.cast()), idx, cnt as u32, tmp);
+        let mut tmp = vec![0i64; cnt.max(1)];
+        let mut decode_lane = |body: &[u8], whole_out: Option<&mut u32>, lane_off: usize| -> Result<(), SiftError> {
+            let lane = cc_blob_open_impl(body, c.nnonnull as u32, whole_out)?;
+            let res = sift_rs_cc_decode_sel(sift_cc_rs_handle(lane.cast()), idx, cnt as u32, tmp.as_mut_ptr());
             sift_cc_close(lane);
             res?;
-            for k in 0..cnt {
-                sift_pg_base::guard::copy_opt(tmp.add(k).cast::<u8>(), vals.add(k * 16 + lane_off).cast::<u8>(), 8);
+            for (k, &val) in tmp.iter().enumerate().take(cnt) {
+                sift_pg_base::guard::opt_slice_mut(vals.add(k * 16 + lane_off).cast::<u8>(), 8)
+                    .copy_from_slice(&val.to_ne_bytes());
             }
             Ok(())
         };
+        let body = sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize);
         let mut whole = 0u32;
         let res: Result<(), SiftError> = (|| {
-            decode_lane(c.body, c.body_len, Some(&mut whole), 0)?;
-            let body1 = c.body.add(whole as usize);
-            decode_lane(body1, c.body_len - whole, None, 8)?;
+            decode_lane(body, Some(&mut whole), 0)?;
+            decode_lane(&body[whole as usize..], None, 8)?;
             fill_str_range(0, cnt as i32, p, len, |i| Ok((vals.add(i as usize * 16).cast_const(), 16)))
         })();
-        scope_free(tmp);
         if res.is_err() {
             scope_free(vals);
         }
@@ -241,7 +205,8 @@ pub(crate) fn chunk_str_one_impl(c: &CChunk, k: c_int, p: *mut *const c_char, le
         if c.enc == SIFT_CENC_DICT_CODE && (rf.enc & SIFT_ENC_PART_DICT) != 0 {
             {
                 let pd = part_dict(c, SIFT_DICT_KIND_STR as i32)?;
-                let cc = cc_blob_open_impl(c.body, c.body_len, c.nnonnull as u32, None)?;
+                let body = sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize);
+                let cc = cc_blob_open_impl(body, c.nnonnull as u32, None)?;
                 let mut code = 0i64;
                 let __r = (|| sift_rs_cc_decode_sel(sift_cc_rs_handle(cc.cast()), &uk, 1, &mut code))();
                 sift_cc_close(cc);

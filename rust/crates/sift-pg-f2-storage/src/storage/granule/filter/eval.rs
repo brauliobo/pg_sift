@@ -161,7 +161,7 @@ pub(super) fn numeric_dense(
                     let chunk = crate::f2::storage::granule::dec::chunks::cc_blob_open_stack(c.body, c.body_len, nn)?;
                     return cascade_test_stack(&chunk, &cp.ct, nn, live, live_nn, dense);
                 }
-                cc_blob_open_impl(c.body, c.body_len, nn, None)?
+                cc_blob_open_impl(sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize), nn, None)?
             }
             SIFT_CENC_NUM64 => {
                 if store != (SIFT_COLS_INT as i32) || c.body_len < 8 {
@@ -177,7 +177,11 @@ pub(super) fn numeric_dense(
                     )?;
                     return cascade_test_stack(&chunk, &cp.ct, nn, live, live_nn, dense);
                 }
-                cc_blob_open_impl(c.body.add(8), c.body_len - 8, nn, None)?
+                cc_blob_open_impl(
+                    sift_pg_base::guard::opt_slice(c.body.cast::<u8>().add(8), (c.body_len - 8) as usize),
+                    nn,
+                    None,
+                )?
             }
             SIFT_CENC_ALP_RD | SIFT_CENC_FLOAT_RAW | FLOAT_BYTE_STREAM_SPLIT => {
                 return float_dense(c, &cp.ct, live, live_nn, dense);
@@ -186,7 +190,11 @@ pub(super) fn numeric_dense(
                 if store == (SIFT_COLS_INT as i32) {
                     return Ok(SIFT_CFILT_UNSUPPORTED);
                 }
-                let cc = cc_blob_open_impl(c.body, c.body_len, nn, None)?;
+                let cc = cc_blob_open_impl(
+                    sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize),
+                    nn,
+                    None,
+                )?;
                 if cascade_has_nan(sift_cc_rs_handle(cc.cast()).cast()) {
                     sift_cc_close(cc);
                     return Ok(SIFT_CFILT_UNSUPPORTED);
@@ -281,7 +289,8 @@ pub(super) fn dict_dense(
             if dc.n_maybe == 0 && (dc.n_matches == 0 || dc.is_all) {
                 return Ok(if dc.n_matches == 0 { SIFT_CFILT_ALL_FALSE } else { SIFT_CFILT_ALL_TRUE });
             }
-            let cc = cc_blob_open_impl(codes, codes_len, nn, None)?;
+            let cc =
+                cc_blob_open_impl(sift_pg_base::guard::opt_slice(codes.cast::<u8>(), codes_len as usize), nn, None)?;
             let cc_rs = sift_cc_rs_handle(cc.cast()).cast::<RsCcHandle>();
             let r = (|| -> Result<c_int, SiftError> {
                 if dc.n_maybe > 0 {

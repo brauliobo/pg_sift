@@ -155,68 +155,62 @@ fn check_validity_ref(rf: &CChunkRef, nrows: c_int) -> Result<(), SiftError> {
     }
     Ok(())
 }
-fn check_row_list(rf: &CChunkRef, p: *const u8, nrows: c_int) -> Result<(), SiftError> {
-    unsafe {
-        let nulls = (rf.enc & SIFT_ENC_NULL_SPARSE) != 0;
-        check_validity_ref(rf, nrows)?;
-        let listed = u32::from(p.cast::<u16>().read_unaligned());
-        let expect = if nulls { nrows as u32 - rf.nnonnull } else { rf.nnonnull };
-        if listed != expect {
-            return Err(corrupt_err(format!(
-                "sift: a list of {listed} rows does not match the {} rows with a value",
-                rf.nnonnull
-            )));
-        }
-        let mut prev = -1i32;
-        for i in 0..listed as usize {
-            let row = i32::from(p.add(2 + 2 * i).cast::<u16>().read_unaligned());
-            if row >= nrows || row <= prev {
-                return Err(corrupt_err(format!("sift: a list of rows is not ascending inside its {nrows} rows")));
-            }
-            prev = row;
-        }
-        Ok(())
+fn check_row_list(rf: &CChunkRef, body: &[u8], nrows: c_int) -> Result<(), SiftError> {
+    let nulls = (rf.enc & SIFT_ENC_NULL_SPARSE) != 0;
+    check_validity_ref(rf, nrows)?;
+    let listed = u32::from(u16::from_ne_bytes([body[0], body[1]]));
+    let expect = if nulls { nrows as u32 - rf.nnonnull } else { rf.nnonnull };
+    if listed != expect {
+        return Err(corrupt_err(format!(
+            "sift: a list of {listed} rows does not match the {} rows with a value",
+            rf.nnonnull
+        )));
     }
+    let mut prev = -1i32;
+    for i in 0..listed as usize {
+        let off = 2 + 2 * i;
+        let row = i32::from(u16::from_ne_bytes([body[off], body[off + 1]]));
+        if row >= nrows || row <= prev {
+            return Err(corrupt_err(format!("sift: a list of rows is not ascending inside its {nrows} rows")));
+        }
+        prev = row;
+    }
+    Ok(())
 }
-fn blob_len(p: *const c_char, avail: u32, what: &str) -> Result<u32, SiftError> {
+fn blob_len(raw: &[u8], what: &str) -> Result<u32, SiftError> {
+    let avail = raw.len() as u32;
     if avail < 4 {
         return Err(corrupt_err(format!("sift: {what} of 0 bytes does not fit its chunk of {avail}")));
     }
-    let len = u32::from_le(unsafe { p.cast::<u32>().read_unaligned() });
+    let len = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
     if !range_within(8, maxalign_u64(len as u64), avail as u64) {
         return Err(corrupt_err(format!("sift: {what} of {len} bytes does not fit its chunk of {avail}")));
     }
     Ok(len)
 }
 pub(crate) fn cc_blob_ints_impl(
-    p: *const c_char,
-    avail: u32,
+    raw: &[u8],
     nvals: u32,
     k0: c_int,
     k1: c_int,
-    out: *mut i64,
+    out: &mut [i64],
 ) -> Result<(), SiftError> {
+    let len = blob_len(raw, "a codec blob")?;
     unsafe {
-        let len = blob_len(p, avail, "a codec blob")?;
         let rs = sift_pg_base::guard::host_out(ptr::null_mut(), |rs, eb| {
-            sift_rs_cc_open(p.cast::<u8>().add(8), len as usize, false, true, nvals, rs, eb)
+            sift_rs_cc_open(raw[8..].as_ptr(), len as usize, false, true, nvals, rs, eb)
         })?;
         let m = k1 - k0;
         let res = if m == nvals as i32 {
-            let cap = (nvals as usize) + COLUMN_PADDING_BYTES / 8 + 8;
-            match scope_alloc_t::<i64>(cap, false) {
-                Ok(all) => {
-                    let st2 = sift_rs_cc_decode(rs, all);
-                    if st2.is_ok() && m > 0 {
-                        sift_pg_base::guard::copy_opt(all, out, m.max(0) as usize);
-                    }
-                    scope_free(all);
-                    st2
-                }
-                Err(e) => Err(e),
+            let mut all = vec![0i64; (nvals as usize) + COLUMN_PADDING_BYTES / 8 + 8];
+            let st2 = sift_rs_cc_decode(rs, all.as_mut_ptr());
+            if st2.is_ok() && m > 0 {
+                let n = m as usize;
+                out[..n].copy_from_slice(&all[..n]);
             }
+            st2
         } else {
-            sift_rs_cc_decode_range(rs, k0 as u32, m as u32, out)
+            sift_rs_cc_decode_range(rs, k0 as u32, m as u32, out.as_mut_ptr())
         };
         sift_rs_cc_drop(rs);
         res
@@ -225,17 +219,15 @@ pub(crate) fn cc_blob_ints_impl(
 fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, SiftError> {
     unsafe {
         let cap = nrows as usize + COLUMN_PADDING_BYTES / 8 + 8;
-        let tags = scope_alloc_t::<i64>(cap, false)?;
-        let blob = (stored as *const CExcHeader).add(1).cast::<c_char>();
-        let res = cc_blob_ints_impl(blob, stored.payload_bytes, nrows as u32, 0, nrows, tags);
-        if let Err(e) = res {
-            scope_free(tags);
-            return Err(e);
-        }
+        let mut tags = vec![0i64; cap];
+        let blob = sift_pg_base::guard::opt_slice(
+            (stored as *const CExcHeader).add(1).cast::<u8>(),
+            stored.payload_bytes as usize,
+        );
+        cc_blob_ints_impl(blob, nrows as u32, 0, nrows, &mut tags)?;
         let mut n = 0u32;
-        for &t in sift_pg_base::guard::opt_slice(tags, nrows as usize) {
+        for &t in &tags[..nrows as usize] {
             if !(0..=255).contains(&t) {
-                scope_free(tags);
                 return Err(corrupt_err(format!("sift: the kind of a row is {t}")));
             }
             if t != 0 {
@@ -243,20 +235,13 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
             }
         }
         if n != stored.n_entries as u32 {
-            scope_free(tags);
             return Err(corrupt_err(format!("sift: a chunk lists {n} kinds for {} exceptions", stored.n_entries)));
         }
         let masked = n > SIFT_EXC_SPARSE_MAX;
         let len = core::mem::size_of::<CExcHeader>()
             + if masked { SIFT_EXC_MASK_WORDS * 8 } else { 0 }
             + (n as usize + 1) * core::mem::size_of::<CVariantExcEntry>();
-        let h = match scope_alloc(len, true) {
-            Ok(p) => p.cast::<CExcHeader>(),
-            Err(e) => {
-                scope_free(tags);
-                return Err(e);
-            }
-        };
+        let h = scope_alloc(len, true)?.cast::<CExcHeader>();
         let header = &mut *h;
         header.n_entries = n as u16;
         header.flags = if masked { SIFT_EXC_MASKED } else { 0 };
@@ -266,7 +251,7 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
         let mut k = 0usize;
         let entries = sift_pg_base::guard::opt_slice_mut(e_ptr, n as usize + 1);
         let mask = sift_pg_base::guard::opt_slice_mut(mask_ptr, SIFT_EXC_MASK_WORDS);
-        for (i, &tag) in sift_pg_base::guard::opt_slice(tags, nrows as usize).iter().enumerate() {
+        for (i, &tag) in tags[..nrows as usize].iter().enumerate() {
             let tv = tag as u8;
             if tv != 0 {
                 entries[k] = CVariantExcEntry { row_idx: i as u16, kind: exc_kind(tv), reserved: tv, payload_off: 0 };
@@ -276,7 +261,6 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
                 }
             }
         }
-        scope_free(tags);
         Ok(h.cast_const())
     }
 }
@@ -421,7 +405,7 @@ pub(crate) fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> R
                     if listed > c.nrows as u32 || 2 + 2 * listed > len {
                         return Err(corrupt_err(format!("sift: a list of {listed} rows does not fit its chunk")));
                     }
-                    check_row_list(rf, p.cast::<u8>(), c.nrows)?;
+                    check_row_list(rf, sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize), c.nrows)?;
                     sift_pg_base::guard::opt_slice_mut(bm, bm_bytes).fill(if nulls { 0xFF } else { 0 });
                     for i in 0..listed as usize {
                         let mut rb = [0u8; 2];

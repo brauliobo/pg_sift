@@ -24,7 +24,7 @@ use crate::f2::storage::abi::granule_gp::{
 };
 use crate::f2::storage::codec::core::{SiftRsCcEncodeArgs, sift_rs_cc_encode};
 use crate::f2::storage::common::{
-    MAX_ALLOC_SIZE, col_f8_key, invalid_err, limit_err, maxalign_u64, scope_alloc, scope_alloc_t, scope_free,
+    MAX_ALLOC_SIZE, col_f8_key, invalid_err, limit_err, maxalign_u64, scope_alloc, scope_free,
 };
 use crate::f2::storage::granule::enc_str::{
     chunk_bytes_impl, chunk_pad8_impl, chunk_put_inline_impl, chunk_put_str_impl, chunk_str_wide_impl, xp_len,
@@ -35,7 +35,7 @@ use core::ffi::c_int;
 use core::ptr;
 pub use f8::*;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const SIFT_WRAP_MIN: c_int = 512;
 const SIFT_WRAP_HOT_MIN: c_int = 2048;
@@ -108,13 +108,12 @@ pub(crate) fn cc_blob_put_impl(s: &mut CStringInfoData, blob: &CStringInfoData) 
 pub(crate) fn cc_encode_to_sb(
     out: &mut CStringInfoData,
     kind: c_int,
-    keys: *const i64,
-    n: u32,
+    keys: &[i64],
     pol: &SiftCcPolicy,
     info: Option<&mut CCcInfo>,
 ) -> Result<(), SiftError> {
     let info = info.map_or(ptr::null_mut(), |info| ptr::from_mut(info).cast());
-    let blob = unsafe { sift_rs_cc_encode(SiftRsCcEncodeArgs { kind, keys, n, nulls: ptr::null(), pol, info }) }?;
+    let blob = unsafe { sift_rs_cc_encode(SiftRsCcEncodeArgs { kind, keys: keys.as_ptr(), n: keys.len() as u32, nulls: ptr::null(), pol, info }) }?;
     sb_append_raw(out, blob.as_ptr(), blob.len())
 }
 #[inline]
@@ -126,21 +125,17 @@ pub(crate) unsafe fn pack_nonnull_col<T: Copy>(
     isnull: *const bool,
     n: c_int,
     nn: c_int,
-) -> Result<*mut T, SiftError> {
+) -> Result<Vec<T>, SiftError> {
     unsafe {
-        let vals = scope_alloc_t::<T>(nn.max(1) as usize, false)?;
-        let mut k = 0usize;
+        let cap = nn.max(0) as usize;
+        let mut vals = Vec::with_capacity(cap);
         let nulls = opt_slice(isnull, n as usize);
-        let packed = opt_slice_mut(vals.cast::<core::mem::MaybeUninit<T>>(), nn as usize);
-        let values = src.cast::<core::mem::MaybeUninit<T>>();
-        for (i, &value) in opt_slice(values, n as usize).iter().enumerate() {
+        for (i, &value) in opt_slice(src, n as usize).iter().enumerate() {
             if nulls.is_empty() || !nulls[i] {
-                if k >= nn as usize {
-                    scope_free(vals);
+                if vals.len() >= cap {
                     return Err(invalid_err("a column holds as many values as the rows it says have one"));
                 }
-                packed[k] = value;
-                k += 1;
+                vals.push(value);
             }
         }
         Ok(vals)
@@ -158,7 +153,7 @@ pub(crate) fn put_cc_ints_impl(
     let mut blob = sb_zeroed();
     sb_init(&mut blob)?;
     let r: Result<(), SiftError> = (|| {
-        cc_encode_to_sb(&mut blob, SIFT_CC_INT, vals, n as u32, &pol, Some(&mut info))?;
+        cc_encode_to_sb(&mut blob, SIFT_CC_INT, unsafe { opt_slice(vals, n.max(0) as usize) }, &pol, Some(&mut info))?;
         let _ = cc_blob_put_impl(s, &blob)?;
         Ok(())
     })();
@@ -173,81 +168,56 @@ pub(crate) fn put_cc_ints_impl(
     };
     Ok(i32::from(enc))
 }
-fn put_row_list(
-    s: &mut CStringInfoData,
-    isnull: *const bool,
-    n: c_int,
-    want_null: bool,
-    cnt: u16,
-) -> Result<(), SiftError> {
+fn put_row_list(s: &mut CStringInfoData, nulls: &[bool], want_null: bool, cnt: u16) -> Result<(), SiftError> {
     sb_append(s, &cnt.to_ne_bytes())?;
-    for (i, &null) in unsafe { opt_slice(isnull, n as usize) }.iter().enumerate() {
+    for (i, &null) in nulls.iter().enumerate() {
         if null == want_null {
-            let idx = i as u16;
-            sb_append(s, &idx.to_ne_bytes())?;
+            sb_append(s, &(i as u16).to_ne_bytes())?;
         }
     }
     sb_pad8(s)
 }
-fn put_flags_bitmap(
-    s: &mut CStringInfoData,
-    flags: *const u8,
-    n: c_int,
-    invert: bool,
-    pad8: bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let nbytes = ((n + 7) / 8) as usize;
-        let bm = scope_alloc(nbytes.max(1), false)?.cast::<u8>();
-        sift_simd::bits::bytes_to_bits(opt_slice(flags, n as usize), invert, opt_slice_mut(bm, nbytes));
-        let r = (|| {
-            sb_append_raw(s, bm, nbytes)?;
-            if pad8 {
-                sb_pad8(s)?;
-            }
-            Ok(())
-        })();
-        scope_free(bm);
-        r
+fn put_flags_bitmap(s: &mut CStringInfoData, flags: &[u8], invert: bool, pad8: bool) -> Result<(), SiftError> {
+    let mut bm = vec![0u8; flags.len().div_ceil(8)];
+    sift_simd::bits::bytes_to_bits(flags, invert, &mut bm);
+    sb_append(s, &bm)?;
+    if pad8 {
+        sb_pad8(s)?;
     }
+    Ok(())
 }
 fn put_validity(
     s: &mut CStringInfoData,
-    isnull: *const bool,
+    nulls: Option<&[bool]>,
     n: c_int,
     rf: &mut CChunkRef,
 ) -> Result<c_int, SiftError> {
-    let nn = if isnull.is_null() {
-        n
-    } else {
-        n - sift_simd::bits::count_nonzero_u8(unsafe { opt_slice(isnull.cast::<u8>(), n as usize) }) as i32
+    let nn = match nulls {
+        None => n,
+        Some(ns) => n - ns.iter().filter(|&&b| b).count() as i32,
     };
     rf.nnonnull = nn as u32;
     if nn == n {
         rf.flags |= SIFT_CHUNK_ALL_VALID;
     } else if nn == 0 {
         rf.flags |= SIFT_CHUNK_ALL_NULL;
-    } else if n - nn <= n / SIFT_NULL_SPARSE_MAX_DIV {
-        put_row_list(s, isnull, n, true, (n - nn) as u16)?;
-        rf.enc |= SIFT_ENC_NULL_SPARSE;
-    } else if nn <= n / SIFT_NULL_SPARSE_MAX_DIV {
-        put_row_list(s, isnull, n, false, nn as u16)?;
-        rf.enc |= SIFT_ENC_NONNULL_SPARSE;
-    } else {
-        put_flags_bitmap(s, isnull.cast::<u8>(), n, true, true)?;
+    } else if let Some(ns) = nulls {
+        if n - nn <= n / SIFT_NULL_SPARSE_MAX_DIV {
+            put_row_list(s, ns, true, (n - nn) as u16)?;
+            rf.enc |= SIFT_ENC_NULL_SPARSE;
+        } else if nn <= n / SIFT_NULL_SPARSE_MAX_DIV {
+            put_row_list(s, ns, false, nn as u16)?;
+            rf.enc |= SIFT_ENC_NONNULL_SPARSE;
+        } else {
+            let flags: Vec<u8> = ns.iter().map(|&b| u8::from(b)).collect();
+            put_flags_bitmap(s, &flags, true, true)?;
+        }
     }
     Ok(nn)
 }
-fn put_packed_kinds(s: &mut CStringInfoData, tag: *const u8, n: c_int, opt: &CChunkOpts) -> Result<(), SiftError> {
-    unsafe {
-        let kinds = scope_alloc_t::<i64>(n.max(1) as usize, false)?;
-        for (slot, &value) in opt_slice_mut(kinds, n as usize).iter_mut().zip(opt_slice(tag, n as usize)) {
-            *slot = i64::from(value);
-        }
-        let r = put_cc_ints_impl(s, kinds, n, opt);
-        scope_free(kinds);
-        r.map(|_| ())
-    }
+fn put_packed_kinds(s: &mut CStringInfoData, tags: &[u8], opt: &CChunkOpts) -> Result<(), SiftError> {
+    let kinds: Vec<i64> = tags.iter().map(|&v| i64::from(v)).collect();
+    put_cc_ints_impl(s, kinds.as_ptr(), kinds.len() as c_int, opt).map(|_| ())
 }
 fn put_exceptions(
     s: &mut CStringInfoData,
@@ -282,9 +252,9 @@ fn put_exceptions(
             h.flags |= 1; // SIFT_EXC_MASKED
         }
         if pay == 0 {
-            let mut kinds = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
+            let mut kinds = sb_zeroed();
             sb_init(&mut kinds)?;
-            let r = put_packed_kinds(&mut kinds, tag, n, opt);
+            let r = put_packed_kinds(&mut kinds, tags, opt);
             if let Err(e) = r {
                 sb_free(&mut kinds);
                 return Err(e);
@@ -305,8 +275,8 @@ fn put_exceptions(
         sb_append_raw(s, (&raw const h).cast::<u8>(), core::mem::size_of::<CExcHeader>())?;
         if (h.flags & 1) != 0 {
             let mut mask = [0u64; SIFT_EXC_MASK_WORDS];
-            for i in 0..n as usize {
-                if tags[i] != 0 {
+            for (i, &t) in tags.iter().enumerate() {
+                if t != 0 {
                     mask[i >> 6] |= 1u64 << (i & 63);
                 }
             }
@@ -322,12 +292,11 @@ fn put_exceptions(
         }
         let sentinel = CVariantExcEntry { row_idx: 0, kind: 0, reserved: 0, payload_off: pay as u32 };
         sb_append_raw(s, (&raw const sentinel).cast::<u8>(), core::mem::size_of::<CVariantExcEntry>())?;
-        for i in 0..n as usize {
-            if tags[i] != 0 {
+        for (i, &t) in tags.iter().enumerate() {
+            if t != 0 {
                 let xl = xp_len(col, i);
                 if xl > 0 {
-                    let xp = *col_in_xpay(col).add(i);
-                    chunk_bytes_impl(s, sp, xp, xl)?;
+                    chunk_bytes_impl(s, sp, *col_in_xpay(col).add(i), xl)?;
                 }
             }
         }
@@ -335,26 +304,11 @@ fn put_exceptions(
     }
 }
 fn has_tags(col: &CColIn, n: c_int) -> bool {
-    if col.tag.is_null() {
-        return false;
-    }
-    for i in 0..n as usize {
-        if unsafe { *col.tag.add(i) } != 0 {
-            return true;
-        }
-    }
-    false
+    !col.tag.is_null() && unsafe { opt_slice(col.tag, n as usize) }.iter().any(|&t| t != 0)
 }
-fn put_bits(s: &mut CStringInfoData, vals: *const i64, nn: c_int) -> Result<(), SiftError> {
-    unsafe {
-        let flags = scope_alloc(nn.max(1) as usize, false)?.cast::<u8>();
-        for (slot, &value) in opt_slice_mut(flags, nn as usize).iter_mut().zip(opt_slice(vals, nn as usize)) {
-            *slot = u8::from(value != 0);
-        }
-        let r = put_flags_bitmap(s, flags, nn, false, true);
-        scope_free(flags);
-        r
-    }
+fn put_bits(s: &mut CStringInfoData, vals: &[i64]) -> Result<(), SiftError> {
+    let flags: Vec<u8> = vals.iter().map(|&v| u8::from(v != 0)).collect();
+    put_flags_bitmap(s, &flags, false, true)
 }
 pub(crate) fn chunk_put_int_impl(
     s: &mut CStringInfoData,
@@ -366,96 +320,78 @@ pub(crate) fn chunk_put_int_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let vals = pack_nonnull_col(col.i, col.isnull, n, nn)?;
-        let values = opt_slice(vals, nn as usize);
-        let mut min_v = values[0];
-        let mut max_v = min_v;
-        for &v in &values[1..] {
-            if v < min_v {
-                min_v = v;
-            }
-            if v > max_v {
-                max_v = v;
-            }
+        let (mut min_v, mut max_v) = (vals[0], vals[0]);
+        for &v in &vals[1..] {
+            min_v = min_v.min(v);
+            max_v = max_v.max(v);
         }
-        let res: Result<(), SiftError> = (|| {
-            if col.hint == SIFT_CHINT_NUM64 {
-                let scale = col.scale as i64;
-                sb_append(s, &scale.to_ne_bytes())?;
-                let _ = put_cc_ints_impl(s, vals, nn, opt)?;
-                rf.enc |= SIFT_CENC_NUM64;
-            } else if (col.hint == SIFT_CHINT_BOOL || col.hint == SIFT_CHINT_DOC_PRESENT) && min_v != max_v {
-                put_bits(s, vals, nn)?;
-                rf.enc |= SIFT_CENC_BOOL_BITS;
-            } else if col.hint == SIFT_CHINT_LIST {
-                let nb = ((n + 63) / 64 + 1) as usize;
-                let boff = scope_alloc_t::<u32>(nb, true)?;
-                let (mut total, mut vi) = (0u32, 0usize);
-                let offsets = opt_slice_mut(boff, nb);
-                let nulls = opt_slice(col.isnull, n as usize);
-                for i in 0..n as usize {
-                    if i % 64 == 0 {
-                        offsets[i / 64] = total;
-                    }
-                    if nulls.is_empty() || !nulls[i] {
-                        total = total.wrapping_add(values[vi] as u32);
-                        vi += 1;
-                    }
+        if col.hint == SIFT_CHINT_NUM64 {
+            sb_append(s, &(col.scale as i64).to_ne_bytes())?;
+            let _ = put_cc_ints_impl(s, vals.as_ptr(), nn, opt)?;
+            rf.enc |= SIFT_CENC_NUM64;
+        } else if (col.hint == SIFT_CHINT_BOOL || col.hint == SIFT_CHINT_DOC_PRESENT) && min_v != max_v {
+            put_bits(s, &vals)?;
+            rf.enc |= SIFT_CENC_BOOL_BITS;
+        } else if col.hint == SIFT_CHINT_LIST {
+            let nb = ((n + 63) / 64 + 1) as usize;
+            let mut offsets = vec![0u32; nb];
+            let (mut total, mut vi) = (0u32, 0usize);
+            let nulls = opt_slice(col.isnull, n as usize);
+            for i in 0..n as usize {
+                if i % 64 == 0 {
+                    offsets[i / 64] = total;
                 }
-                offsets[nb - 1] = total;
-                let hdr: [u32; 2] = [n as u32, total];
-                let r2: Result<(), SiftError> = (|| {
-                    sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
-                    sb_append_raw(s, boff.cast::<u8>(), nb * 4)?;
-                    sb_pad8(s)?;
-                    let _ = put_cc_ints_impl(s, vals, nn, opt)?;
-                    rf.enc |= SIFT_CENC_LIST_LEN;
-                    Ok(())
-                })();
-                scope_free(boff);
-                r2?;
-            } else if min_v == max_v {
-                sb_append(s, &min_v.to_ne_bytes())?;
-                rf.enc |= SIFT_CENC_INT_CONST;
-            } else if (opt.framed || opt.framed_large) && nn >= (GRANULE_FRAME_ROWS * 2) as i32 {
-                let mut plain = sb_zeroed();
-                sb_init(&mut plain)?;
-                let enc_r = put_cc_ints_impl(&mut plain, vals, nn, opt);
-                let enc = match enc_r {
-                    Ok(e) => e as u16,
-                    Err(e) => {
-                        sb_free(&mut plain);
-                        return Err(e);
-                    }
-                };
-                let r2 = if plain.len >= 16384 {
-                    let mut framed = sb_zeroed();
-                    sb_init(&mut framed)?;
-                    let st_res = sift_rs_frames_put(&mut framed, nn, |frame, start, count| {
-                        put_cc_ints_impl(frame, vals.add(start as usize), count, opt).map(|_| ())
-                    });
-                    let fr = if let Err(e) = st_res {
-                        Err(e)
-                    } else if opt.framed || (framed.len as u64) * 100 <= (plain.len as u64) * 115 {
-                        rf.enc |= SIFT_CENC_INT_FOR | SIFT_ENC_FRAMED;
-                        sb_append_raw(s, framed.data.cast::<u8>(), framed.len as usize)
-                    } else {
-                        rf.enc |= enc;
-                        sb_append_raw(s, plain.data.cast::<u8>(), plain.len as usize)
-                    };
-                    sb_free(&mut framed);
-                    fr
+                if nulls.is_empty() || !nulls[i] {
+                    total = total.wrapping_add(vals[vi] as u32);
+                    vi += 1;
+                }
+            }
+            offsets[nb - 1] = total;
+            let hdr: [u32; 2] = [n as u32, total];
+            sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
+            sb_append_raw(s, offsets.as_ptr().cast::<u8>(), nb * 4)?;
+            sb_pad8(s)?;
+            let _ = put_cc_ints_impl(s, vals.as_ptr(), nn, opt)?;
+            rf.enc |= SIFT_CENC_LIST_LEN;
+        } else if min_v == max_v {
+            sb_append(s, &min_v.to_ne_bytes())?;
+            rf.enc |= SIFT_CENC_INT_CONST;
+        } else if (opt.framed || opt.framed_large) && nn >= (GRANULE_FRAME_ROWS * 2) as i32 {
+            let mut plain = sb_zeroed();
+            sb_init(&mut plain)?;
+            let enc = match put_cc_ints_impl(&mut plain, vals.as_ptr(), nn, opt) {
+                Ok(e) => e as u16,
+                Err(e) => {
+                    sb_free(&mut plain);
+                    return Err(e);
+                }
+            };
+            let r2 = if plain.len >= 16384 {
+                let mut framed = sb_zeroed();
+                sb_init(&mut framed)?;
+                let st_res = sift_rs_frames_put(&mut framed, nn, |frame, start, count| {
+                    put_cc_ints_impl(frame, vals[start as usize..].as_ptr(), count, opt).map(|_| ())
+                });
+                let fr = if let Err(e) = st_res {
+                    Err(e)
+                } else if opt.framed || (framed.len as u64) * 100 <= (plain.len as u64) * 115 {
+                    rf.enc |= SIFT_CENC_INT_FOR | SIFT_ENC_FRAMED;
+                    sb_append_raw(s, framed.data.cast::<u8>(), framed.len as usize)
                 } else {
                     rf.enc |= enc;
                     sb_append_raw(s, plain.data.cast::<u8>(), plain.len as usize)
                 };
-                sb_free(&mut plain);
-                r2?;
+                sb_free(&mut framed);
+                fr
             } else {
-                rf.enc |= put_cc_ints_impl(s, vals, nn, opt)? as u16;
-            }
-            Ok(())
-        })();
-        scope_free(vals);
-        res
+                rf.enc |= enc;
+                sb_append_raw(s, plain.data.cast::<u8>(), plain.len as usize)
+            };
+            sb_free(&mut plain);
+            r2?;
+        } else {
+            rf.enc |= put_cc_ints_impl(s, vals.as_ptr(), nn, opt)? as u16;
+        }
+        Ok(())
     }
 }

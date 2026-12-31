@@ -78,9 +78,12 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
         {
             return Ok(false);
         }
-        f.lens =
-            cc_blob_open_impl(body.add(at as usize).cast::<c_char>(), (avail - at) as u32, c.nnonnull as u32, None)?
-                .cast();
+        f.lens = cc_blob_open_impl(
+            sift_pg_base::guard::opt_slice(body.add(at as usize), (avail - at) as usize),
+            c.nnonnull as u32,
+            None,
+        )?
+        .cast();
         f.coded = body.add((at + whole) as usize);
         f.coded_bytes = coded_bytes;
         f.raw_bytes = raw_bytes;

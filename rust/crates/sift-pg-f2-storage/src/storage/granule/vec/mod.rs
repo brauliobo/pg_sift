@@ -30,35 +30,29 @@ use sift_abi::agg::SiftStrView;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 #[inline]
-fn load_word(bits: *const u8, nbytes: u32, at: u32) -> u64 {
-    let mut w = 0u64;
-    if at < nbytes {
-        let take = (nbytes - at).min(8) as usize;
-        unsafe {
-            sift_pg_base::guard::copy_opt(bits.add(at as usize), (&raw mut w).cast::<u8>(), take);
-        }
+fn load_word(bits: &[u8], at: usize) -> u64 {
+    let mut b = [0u8; 8];
+    if let Some(tail) = bits.get(at..) {
+        let take = tail.len().min(8);
+        b[..take].copy_from_slice(&tail[..take]);
     }
-    w
+    u64::from_ne_bytes(b)
 }
-fn bits_slice(bits: *const u8, nbytes: u32, from: c_int, n: c_int, words: *mut u64) {
-    unsafe {
-        let ws = sift_pg_base::guard::opt_slice_mut(words, SIFT_VEC_WORDS);
-        ws.fill(0);
-        for (w, slot) in ws.iter_mut().take((n as usize).div_ceil(64)).enumerate() {
-            let bit = (from as u32) + 64 * (w as u32);
-            let sh = bit & 7;
-            let lo = load_word(bits, nbytes, bit >> 3);
-            *slot = if sh == 0 { lo } else { (lo >> sh) | (load_word(bits, nbytes, (bit >> 3) + 8) << (64 - sh)) };
-        }
-        if (n & 63) != 0 {
-            ws[(n >> 6) as usize] &= (1u64 << (n & 63)) - 1;
-        }
+fn bits_slice(bits: &[u8], from: c_int, n: c_int, ws: &mut [u64]) {
+    ws.fill(0);
+    for (w, slot) in ws.iter_mut().take((n as usize).div_ceil(64)).enumerate() {
+        let bit = (from as usize) + 64 * w;
+        let sh = bit & 7;
+        let lo = load_word(bits, bit >> 3);
+        *slot = if sh == 0 { lo } else { (lo >> sh) | (load_word(bits, (bit >> 3) + 8) << (64 - sh)) };
+    }
+    if (n & 63) != 0 {
+        ws[(n >> 6) as usize] &= (1u64 << (n & 63)) - 1;
     }
 }
-fn validity_slice(c: &CChunk, from: c_int, n: c_int, words: *mut u64) {
+fn validity_slice(c: &CChunk, from: c_int, n: c_int, ws: &mut [u64]) {
     unsafe {
         let flags = (&*c.ref_).flags;
-        let ws = sift_pg_base::guard::opt_slice_mut(words, SIFT_VEC_WORDS);
         if (flags & SIFT_CHUNK_ALL_NULL) != 0 {
             ws.fill(0);
         } else if c.validity.is_null() {
@@ -69,7 +63,7 @@ fn validity_slice(c: &CChunk, from: c_int, n: c_int, words: *mut u64) {
                 ws[full] = (1u64 << (n & 63)) - 1;
             }
         } else {
-            bits_slice(c.validity, ((c.nrows + 7) >> 3) as u32, from, n, words);
+            bits_slice(opt_slice(c.validity, ((c.nrows + 7) >> 3) as usize), from, n, ws);
         }
     }
 }
@@ -120,10 +114,8 @@ fn is_str_enc(enc: u16) -> bool {
     )
 }
 #[inline]
-fn load_be64(p: *const c_char) -> u64 {
-    let mut b = [0u8; 8];
-    unsafe { sift_pg_base::guard::copy_opt(p.cast::<u8>(), b.as_mut_ptr(), 8) };
-    u64::from_be_bytes(b)
+fn load_be64(p: &[u8]) -> u64 {
+    u64::from_be_bytes([p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7]])
 }
 fn vec_cursor_open_impl(v: &CGranuleView, col: c_int, vtype: c_int, cur: &mut CGranVecCursor) -> Result<(), SiftError> {
     unsafe {
@@ -213,7 +205,7 @@ fn cursor_ints(cur: &mut CGranVecCursor, k0: c_int, k1: c_int) -> Result<&[i64],
         }
         let n = k1 - k0;
         if cur.cc.is_null() {
-            chunk_ints_impl(&cur.chunk, k0, k1, out)?;
+            chunk_ints_impl(&cur.chunk, k0, k1, opt_slice_mut(out, n.max(0) as usize))?;
         } else {
             let rs = sift_cc_rs_handle(cur.cc);
             if n == cur.chunk.nnonnull {
@@ -357,10 +349,11 @@ fn cursor_fill_strs(
                 }
                 let sp = pointers[k];
                 k += 1;
+                let bytes = opt_slice(sp.cast::<u8>(), 16);
                 if uuid {
-                    pair.write([load_be64(sp), load_be64(sp.add(8))]);
+                    pair.write([load_be64(&bytes[..8]), load_be64(&bytes[8..])]);
                 } else {
-                    sift_pg_base::guard::copy_opt(sp.cast::<u8>(), pair.as_mut_ptr().cast::<u8>(), 16);
+                    sift_pg_base::guard::copy_opt(bytes.as_ptr(), pair.as_mut_ptr().cast::<u8>(), 16);
                 }
             }
         }
@@ -391,7 +384,7 @@ fn cursor_decode_inner(
         let k1 =
             chunk_rank_advance_impl(&cur.chunk, &mut cur.rank_word, &mut cur.rank_sum, (row_off + nrows as u32) as i32);
         let mut local = [0u64; SIFT_VEC_WORDS];
-        validity_slice(&cur.chunk, row_off as i32, i32::from(nrows), local.as_mut_ptr());
+        validity_slice(&cur.chunk, row_off as i32, i32::from(nrows), &mut local);
         dst.len = nrows;
         dst.dense = true;
         dst.sel = ptr::null_mut();

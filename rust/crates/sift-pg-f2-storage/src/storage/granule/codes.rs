@@ -94,7 +94,7 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
     out: *mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let cc = cc_blob_open_impl(p, avail, nvals, None)?;
+        let cc = cc_blob_open_impl(opt_slice(p.cast::<u8>(), avail as usize), nvals, None)?;
         let res = (|| -> Result<(), sift_host::SiftError> {
             if nvals > 0 {
                 let mut mn = 0i64;
@@ -244,7 +244,8 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                 *coded_out = true;
                 return Ok(());
             }
-            let cc = match cc_blob_open_impl(blob, blob_len, cr.nnonnull as u32, None) {
+            let cc = match cc_blob_open_impl(opt_slice(blob.cast::<u8>(), blob_len as usize), cr.nnonnull as u32, None)
+            {
                 Ok(cc) => cc,
                 Err(e) => {
                     sift_chunk_close(cr);
@@ -485,7 +486,7 @@ pub unsafe fn sift_rs_granule_point_str_codes(
             }
             let mut vals = vec![0i64; k.len().max(1)];
             if !k.is_empty() {
-                let cc = cc_blob_open_impl(blob, blob_len, cr.nnonnull as u32, None)?;
+                let cc = cc_blob_open_impl(opt_slice(blob.cast::<u8>(), blob_len as usize), cr.nnonnull as u32, None)?;
                 let res = sift_pg_base::host_result!(sift_f2d_gran_cc_decode_sel_try(
                     cc.cast(),
                     k.as_ptr(),

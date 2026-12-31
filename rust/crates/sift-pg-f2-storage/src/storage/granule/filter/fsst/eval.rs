@@ -7,7 +7,7 @@ pub(super) fn nulltest_rows(cp: &CCfiltPred, c: &CChunk, out_mask: &mut [u64]) -
         if c.validity.is_null() {
             return if want_null { SIFT_CFILT_ALL_FALSE } else { SIFT_CFILT_ALL_TRUE };
         }
-        validity_words(c, out_mask.as_mut_ptr());
+        validity_words(c, out_mask);
         if want_null {
             let nw = (nrows as usize).div_ceil(64);
             for word in &mut out_mask[..nw] {
@@ -24,16 +24,16 @@ pub(super) fn dense_rows(
     memo: *mut CStrMemo,
     cp: &CCfiltPred,
     c: &CChunk,
-    live: *const u64,
-    dense: *mut u64,
+    live: Option<&[u64]>,
+    dense: &mut [u64],
     recheck_dense: *mut u64,
     has_recheck: &mut bool,
 ) -> Result<c_int, SiftError> {
     let mut dense_live = [0u64; SIFT_CFILT_DENSE_WORDS];
     let mut live_nn = c.nnonnull as u32;
     let mut dl: *const u64 = ptr::null();
-    if !live.is_null() {
-        live_nn = dense_live_make(c, live, dense_live.as_mut_ptr());
+    if let Some(live) = live {
+        live_nn = dense_live_make(c, live, &mut dense_live);
         if live_nn == 0 {
             return Ok(SIFT_CFILT_ALL_FALSE);
         }
@@ -42,16 +42,17 @@ pub(super) fn dense_rows(
         }
     }
     if cp.numeric {
-        return numeric_dense(cp, c, dl, live_nn, dense);
+        return numeric_dense(cp, c, dl, live_nn, dense.as_mut_ptr());
     }
     if c.enc == SIFT_CENC_DICT_CODE {
-        return dict_dense(cp, c, dl, live_nn, dense, recheck_dense, has_recheck);
+        return dict_dense(cp, c, dl, live_nn, dense.as_mut_ptr(), recheck_dense, has_recheck);
     }
-    let dl_or_live = if !live.is_null() { dense_live.as_ptr() } else { ptr::null() };
+    let dl_slice = live.map(|_| &dense_live[..(c.nnonnull as usize).div_ceil(64)]);
+    let dl_or_live = if live.is_some() { dense_live.as_ptr() } else { ptr::null() };
     let mut res =
-        if c.enc == SIFT_CENC_STR_FSST { fsst_dense(cp, c, dl_or_live, dense)? } else { SIFT_CFILT_UNSUPPORTED };
-    if res == SIFT_CFILT_UNSUPPORTED && cfstr_bits_live_in_impl(memo, cp, c, dl_or_live, live_nn, dense)? {
-        res = dense_result_live(dense, ptr::null(), c.nnonnull as u32, c.nnonnull as u32);
+        if c.enc == SIFT_CENC_STR_FSST { fsst_dense(cp, c, dl_slice, dense)? } else { SIFT_CFILT_UNSUPPORTED };
+    if res == SIFT_CFILT_UNSUPPORTED && cfstr_bits_live_in_impl(memo, cp, c, dl_or_live, live_nn, dense.as_mut_ptr())? {
+        res = dense_result_live(dense.as_mut_ptr(), ptr::null(), c.nnonnull as u32, c.nnonnull as u32);
     }
     Ok(res)
 }
@@ -73,7 +74,7 @@ pub(super) fn key_exists_rows(c: &CChunk, out_mask: &mut [u64]) -> c_int {
             if c.validity.is_null() {
                 return SIFT_CFILT_ALL_TRUE;
             }
-            validity_words(c, out_mask.as_mut_ptr());
+            validity_words(c, out_mask);
         } else {
             let kp_ptr = chunk_keyp(c);
             if kp_ptr.is_null() {
@@ -126,11 +127,10 @@ pub(super) fn key_exists_rows(c: &CChunk, out_mask: &mut [u64]) -> c_int {
         }
     }
 }
-pub(super) fn live_is_empty(live: *const u64, nrows: u32) -> bool {
+pub(super) fn live_is_empty(live: &[u64], nrows: u32) -> bool {
     let nw = (nrows as usize).div_ceil(64);
     let mut acc = 0u64;
-    let words = unsafe { sift_pg_base::guard::opt_slice(live, nw) };
-    for (w, mut word) in words.iter().copied().enumerate() {
+    for (w, mut word) in live.iter().copied().take(nw).enumerate() {
         if w + 1 == nw && (nrows & 63) != 0 {
             word &= (1u64 << (nrows & 63)) - 1;
         }
@@ -142,10 +142,10 @@ pub(super) fn filter_opened(
     memo: *mut CStrMemo,
     cp: &CCfiltPred,
     c: &CChunk,
-    live: *const u64,
+    live: Option<&[u64]>,
     out_mask: &mut [u64],
-    recheck_mask: *mut u64,
-    has_recheck: *mut bool,
+    recheck_mask: Option<&mut [u64]>,
+    mut has_recheck: Option<&mut bool>,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let mut dense = [0u64; SIFT_CFILT_DENSE_WORDS];
@@ -153,8 +153,10 @@ pub(super) fn filter_opened(
         let mut valid = [0u64; SIFT_CFILT_WORDS];
         let nrows = c.nrows as u32;
         let mut recheck = false;
-        sift_pg_base::guard::write_opt(has_recheck, false);
-        if !live.is_null() && live_is_empty(live, nrows) {
+        if let Some(hr) = has_recheck.as_deref_mut() {
+            *hr = false;
+        }
+        if live.is_some_and(|lv| live_is_empty(lv, nrows)) {
             sift_r3_cfilt_stat_add(SIFT_CFSTAT_EMPTY_MASK_EVALS, 1);
             return Ok(SIFT_CFILT_ALL_FALSE);
         }
@@ -173,8 +175,8 @@ pub(super) fn filter_opened(
             cp,
             c,
             live,
-            dense.as_mut_ptr(),
-            if !recheck_mask.is_null() { recheck_dense.as_mut_ptr() } else { ptr::null_mut() },
+            &mut dense,
+            if recheck_mask.is_some() { recheck_dense.as_mut_ptr() } else { ptr::null_mut() },
             &mut recheck,
         )?;
         if res == SIFT_CFILT_UNSUPPORTED || res == SIFT_CFILT_ALL_FALSE {
@@ -184,23 +186,25 @@ pub(super) fn filter_opened(
             if c.validity.is_null() {
                 return Ok(SIFT_CFILT_ALL_TRUE);
             }
-            validity_words(c, out_mask.as_mut_ptr());
+            validity_words(c, out_mask);
             return Ok(SIFT_CFILT_BITS);
         }
         let nw = (nrows as usize).div_ceil(64);
         if c.validity.is_null() {
-            sift_pg_base::guard::copy_opt(dense.as_ptr(), out_mask.as_mut_ptr(), nw);
-            if recheck && !recheck_mask.is_null() {
-                sift_pg_base::guard::copy_opt(recheck_dense.as_ptr(), recheck_mask, nw);
+            out_mask[..nw].copy_from_slice(&dense[..nw]);
+            if recheck && let Some(rm) = recheck_mask {
+                rm[..nw].copy_from_slice(&recheck_dense[..nw]);
             }
         } else {
-            validity_words(c, valid.as_mut_ptr());
+            validity_words(c, &mut valid);
             sift_bits_scatter_valid(out_mask.as_mut_ptr(), dense.as_ptr(), valid.as_ptr(), nrows);
-            if recheck && !recheck_mask.is_null() {
-                sift_bits_scatter_valid(recheck_mask, recheck_dense.as_ptr(), valid.as_ptr(), nrows);
+            if recheck && let Some(rm) = recheck_mask {
+                sift_bits_scatter_valid(rm.as_mut_ptr(), recheck_dense.as_ptr(), valid.as_ptr(), nrows);
             }
         }
-        sift_pg_base::guard::write_opt(has_recheck, recheck);
+        if let Some(hr) = has_recheck.as_deref_mut() {
+            *hr = recheck;
+        }
         Ok(SIFT_CFILT_BITS)
     }
 }
@@ -227,8 +231,11 @@ pub(crate) fn granule_filter_ex_impl(
         }
         let mut c = chunk_zeroed();
         chunk_open_impl(v, col + 1, &mut c)?;
-        let mask = sift_pg_base::guard::opt_slice_mut(out_mask, (c.nrows as usize).div_ceil(64));
-        let r = filter_opened(memo, cp, &c, live, mask, recheck_mask, has_recheck);
+        let nw = (c.nrows as usize).div_ceil(64);
+        let mask = sift_pg_base::guard::opt_slice_mut(out_mask, nw);
+        let live_s = (!live.is_null()).then(|| sift_pg_base::guard::opt_slice(live, nw));
+        let recheck_s = (!recheck_mask.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(recheck_mask, nw));
+        let r = filter_opened(memo, cp, &c, live_s, mask, recheck_s, has_recheck.as_mut());
         chunk_close_impl(&mut c);
         r
     }

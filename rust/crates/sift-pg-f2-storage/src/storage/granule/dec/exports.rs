@@ -55,8 +55,8 @@ pub unsafe fn sift_r3_chunk_nonnull_rows(
     out_cnt: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let n =
-            chunk_nonnull_rows_impl(&*rf, p, len, nrows, sift_pg_base::guard::opt_slice_mut(out, usize::from(cap)))?;
+        let body = sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize);
+        let n = chunk_nonnull_rows_impl(&*rf, body, nrows, sift_pg_base::guard::opt_slice_mut(out, usize::from(cap)))?;
         *out_cnt = n;
         Ok(())
     }
@@ -69,7 +69,7 @@ pub unsafe fn sift_r3_granule_nonnull_rows(
     out_cnt: *mut u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let n = granule_nonnull_rows_impl(&*v, col, out, cap)?;
+        let n = granule_nonnull_rows_impl(&*v, col, sift_pg_base::guard::opt_slice_mut(out, usize::from(cap)))?;
         *out_cnt = n;
         Ok(())
     }
@@ -91,10 +91,13 @@ pub unsafe fn sift_r3_cc_blob_ints(
     k1: c_int,
     out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
-    cc_blob_ints_impl(p, avail, nvals, k0, k1, out)
+    let raw = unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), avail as usize) };
+    let dst = unsafe { sift_pg_base::guard::opt_slice_mut(out, (k1 - k0).max(0) as usize) };
+    cc_blob_ints_impl(raw, nvals, k0, k1, dst)
 }
 pub fn sift_r3_chunk_ints(c: &CChunk, k0: c_int, k1: c_int, out: *mut i64) -> Result<(), sift_host::SiftError> {
-    chunk_ints_impl(c, k0, k1, out)
+    let dst = unsafe { sift_pg_base::guard::opt_slice_mut(out, (k1 - k0).max(0) as usize) };
+    chunk_ints_impl(c, k0, k1, dst)
 }
 pub unsafe fn sift_r3_chunk_f8(
     c: *const CChunk,

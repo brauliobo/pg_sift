@@ -468,7 +468,7 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
                 } else {
                     cntu
                 };
-                let cc = cc_blob_open_impl(p.cast::<c_char>(), len, cntu, None)?;
+                let cc = cc_blob_open_impl(opt_slice(p, len as usize), cntu, None)?;
                 let live_ptr = if live.is_null() { ptr::null() } else { live.add(w0) };
                 let fres = fn_cb(cc, cntu, live_ptr, flive_nn, fdense.as_mut_ptr());
                 sift_cc_close(cc);

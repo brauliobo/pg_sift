@@ -80,44 +80,38 @@ fn decode_list_len_blob(c: &CChunk, nb: usize, out: &mut [i64]) -> Result<(), Si
     }
 }
 
-fn unwrap_layout_res(res: Result<u32, (usize, i64, u32)>, buf: *mut u32) -> Result<u32, SiftError> {
-    match res {
-        Ok(total) => Ok(total),
-        Err((row, l, prev)) => {
-            // SAFETY: `buf` was allocated by `scope_alloc_t`.
-            unsafe { scope_free(buf) };
-            Err(corrupt_err(format!("sift: array {row} of a granule has {l} elements after {prev}")))
-        }
-    }
-}
-
 pub(super) fn array_layout_from_lengths_impl(
-    len: *const i64,
-    isnull: *const bool,
-    n: u32,
+    len: &[i64],
+    isnull: &[bool],
     out: &mut CArrayLayout,
 ) -> Result<(), SiftError> {
-    let nu = n as usize;
+    let nu = len.len();
     let len_cnt = nu.max(1);
     let off_cnt = nu + 1;
     let nblocks = nu.div_ceil(64) + 1;
     let buf = scope_alloc_t::<u32>(len_cnt + off_cnt + nblocks, false)?;
-    // SAFETY: `buf` holds `len_cnt + off_cnt + nblocks` `u32`s; `len` and `isnull` hold `nu` entries.
+    // SAFETY: `buf` holds `len_cnt + off_cnt + nblocks` `u32`s.
     let (offsets, blocks, res) = unsafe {
         let offsets = buf.add(len_cnt);
         let blocks = offsets.add(off_cnt);
         let res = array_layout_from_lengths(
-            raw_slice(len, nu),
-            raw_slice(isnull, nu),
+            len,
+            isnull,
             raw_slice_mut(buf, len_cnt),
             raw_slice_mut(offsets, off_cnt),
             raw_slice_mut(blocks, nblocks),
         );
         (offsets, blocks, res)
     };
-    let acc = unwrap_layout_res(res, buf)?;
+    let acc = match res {
+        Ok(total) => total,
+        Err((row, l, prev)) => {
+            unsafe { scope_free(buf) };
+            return Err(corrupt_err(format!("sift: array {row} of a granule has {l} elements after {prev}")));
+        }
+    };
     *out = CArrayLayout {
-        n_parents: n,
+        n_parents: nu as u32,
         n_elems: acc,
         block_elem_off: blocks.cast_const(),
         lengths: buf.cast_const(),
@@ -194,7 +188,15 @@ pub(super) fn granule_array_layout_valid_impl(
                         array_layout_from_sparse_vals(vals, raw_slice(c.validity, nwords * 8), nu, dv, ls, os, bs)
                     }
                 };
-                acc = unwrap_layout_res(res, buf)?;
+                acc = match res {
+                    Ok(total) => total,
+                    Err((row, l, prev)) => {
+                        scope_free(buf);
+                        return Err(corrupt_err(format!(
+                            "sift: array {row} of a granule has {l} elements after {prev}"
+                        )));
+                    }
+                };
             }
 
             let mut hdr_nelems = [0u8; 4];
@@ -224,27 +226,22 @@ pub(super) fn granule_array_layout_valid_impl(
     }
 }
 
-fn bitmap_rows(bm: *const u8, nrows: c_int) -> u32 {
-    let nr = nrows.max(0) as usize;
-    let bytes = nr.div_ceil(64) * 8;
-    // SAFETY: stored bitmap is padded to 8-byte words covering `nr` bits.
-    bitmap_popcount_rows(unsafe { raw_slice(bm, bytes) }, nr)
-}
-
 pub(crate) fn key_present_check_impl(h: &CKeyPresentHdr, nrows: c_int) -> Result<(), SiftError> {
-    // SAFETY: payload immediately follows `CKeyPresentHdr`.
-    let payload = unsafe { (h as *const CKeyPresentHdr).add(1) };
-    let named = if h.mode == SIFT_KP_BITMAP {
-        bitmap_rows(payload.cast::<u8>(), nrows)
-    } else {
-        // SAFETY: `payload` holds `h.count` `u16` row indices.
-        let rows = unsafe { raw_slice(payload.cast::<u16>(), h.count as usize) };
-        if let Err(i) = validate_key_present_rows(rows, nrows.max(0) as usize) {
-            return Err(corrupt_err(format!(
-                "sift: row {i} of a key of a chunk of {nrows} rows is out of order or past its rows"
-            )));
+    let nr = nrows.max(0) as usize;
+    let named = unsafe {
+        // SAFETY: payload immediately follows `CKeyPresentHdr`.
+        let payload = (h as *const CKeyPresentHdr).add(1);
+        if h.mode == SIFT_KP_BITMAP {
+            bitmap_popcount_rows(raw_slice(payload.cast::<u8>(), nr.div_ceil(64) * 8), nr)
+        } else {
+            let rows = raw_slice(payload.cast::<u16>(), h.count as usize);
+            if let Err(i) = validate_key_present_rows(rows, nr) {
+                return Err(corrupt_err(format!(
+                    "sift: row {i} of a key of a chunk of {nrows} rows is out of order or past its rows"
+                )));
+            }
+            h.count as u32
         }
-        h.count as u32
     };
     let expect = if h.mode == SIFT_KP_NEG_ARRAY16 { (nrows as u32).wrapping_sub(named) } else { named };
     if expect != h.npresent {
@@ -310,17 +307,16 @@ pub(super) fn vec_cursor_key_present_impl(
         }
         let enc = (&*c.ref_).enc;
         if (enc & SIFT_ENC_KEY_EQ_VALID) != 0 {
-            validity_slice(c, i32::from(row_off), i32::from(nrows), out_mask.as_mut_ptr());
+            validity_slice(c, i32::from(row_off), i32::from(nrows), out_mask);
         } else {
             let kp = &*chunk_keyp(c);
             let payload = (kp as *const CKeyPresentHdr).add(1);
             if kp.mode == SIFT_KP_BITMAP {
                 bits_slice(
-                    payload.cast::<u8>(),
-                    ((c.nrows + 7) >> 3) as u32,
+                    opt_slice(payload.cast::<u8>(), ((c.nrows + 7) >> 3) as usize),
                     i32::from(row_off),
                     i32::from(nrows),
-                    out_mask.as_mut_ptr(),
+                    out_mask,
                 );
             } else {
                 let rows = payload.cast::<u16>();
@@ -561,10 +557,10 @@ pub unsafe fn sift_r3_array_layout_from_lengths(
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        {
-            let _f = || array_layout_from_lengths_impl(len, isnull, n, &mut *out);
-            sift_pg_base::guard::run_ffi(err, _f)
-        }
+        let nu = n as usize;
+        sift_pg_base::guard::run_ffi(err, || {
+            array_layout_from_lengths_impl(raw_slice(len, nu), raw_slice(isnull, nu), &mut *out)
+        })
     }
 }
 

@@ -129,35 +129,20 @@ fn fsst_set_contains(fc: &CFsstPredCache, s: &[u8]) -> bool {
     }
 }
 #[inline]
-fn dense_and(probe: *mut u64, live: *const u64, nn: u32) {
-    if !live.is_null() {
-        let nw = (nn as usize).div_ceil(64);
-        unsafe {
-            for (dst, &mask) in opt_slice_mut(probe, nw).iter_mut().zip(opt_slice(live, nw)) {
-                *dst &= mask;
-            }
+fn dense_and(probe: &mut [u64], live: Option<&[u64]>) {
+    if let Some(live) = live {
+        for (dst, &mask) in probe.iter_mut().zip(live) {
+            *dst &= mask;
         }
     }
 }
 
-fn fsst_rows(
-    f: &CFsstChunk,
-    enc: *const u8,
-    elen: u32,
-    hi: i64,
-    nn: u32,
-    probe: *const u64,
-    dense: *mut u64,
-    tail: *const u8,
-    tail_len: u32,
-) -> bool {
+fn fsst_rows(f: &CFsstChunk, enc_s: &[u8], hi: i64, probe: &[u64], dense: &mut [u64], tail_s: &[u8]) -> bool {
+    let elen = enc_s.len() as u32;
+    let tail_len = tail_s.len() as u32;
     unsafe {
         let mut any = false;
-        let enc_s = if elen == 0 { &[] } else { sift_pg_base::guard::opt_slice(enc, elen as usize) };
-        let tail_s = if tail_len == 0 { &[] } else { sift_pg_base::guard::opt_slice(tail, tail_len as usize) };
-        let nw = (nn as usize).div_ceil(64);
-        let dense = opt_slice_mut(dense, nw);
-        for (w, &word) in opt_slice(probe, nw).iter().enumerate() {
+        for (w, &word) in probe.iter().enumerate() {
             let mut bits = word;
             while bits != 0 {
                 let k = ((w as u32) << 6) + bits.trailing_zeros();
@@ -193,8 +178,8 @@ fn fsst_each_dense(
     cp: &CCfiltPred,
     f: &mut CFsstChunk,
     nn: u32,
-    dense_live: *const u64,
-    dense: *mut u64,
+    dense_live: Option<&[u64]>,
+    dense: &mut [u64],
 ) -> Result<bool, SiftError> {
     let p = unsafe { &*cp.pred };
     let fc = if !cp.fsst_part.is_null() && unsafe { &*cp.fsst_part }.fsst == f.t {
@@ -205,6 +190,7 @@ fn fsst_each_dense(
     let nvals = if p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32) { p.nvals } else { 1 };
     let mut any = false;
     let mut probe = [0u64; SIFT_CFILT_DENSE_WORDS];
+    let nw = (nn as usize).div_ceil(64);
     let lens_rs = unsafe { sift_cc_rs_handle(f.lens) };
     for j in 0..nvals as usize {
         unsafe {
@@ -221,7 +207,7 @@ fn fsst_each_dense(
                 }
                 return Err(error);
             }
-            dense_and(probe.as_mut_ptr(), dense_live, nn);
+            dense_and(&mut probe[..nw], dense_live);
             if dense_result_live(probe.as_mut_ptr(), ptr::null(), nn, nn) != SIFT_CFILT_ALL_FALSE {
                 let st2 = sift_rs_fsst_chunk_offsets_for(f, nn, probe.as_ptr());
                 if let Err(error) = st2 {
@@ -232,8 +218,10 @@ fn fsst_each_dense(
                 }
                 let v = &*p.vals.add(j);
                 let tail = (core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize)).add(nd.raw as usize);
-                let tail_len = v.len - nd.raw;
-                any |= fsst_rows(f, nd.enc, nd.elen, hi, nn, probe.as_ptr(), dense, tail, tail_len);
+                let tail_len = (v.len - nd.raw) as usize;
+                let enc_s = if nd.elen == 0 { &[] } else { opt_slice(nd.enc, nd.elen as usize) };
+                let tail_s = if tail_len == 0 { &[] } else { opt_slice(tail, tail_len) };
+                any |= fsst_rows(f, enc_s, hi, &probe[..nw], &mut dense[..nw], tail_s);
             }
             if owned {
                 scope_free(nd.enc);
@@ -246,8 +234,8 @@ fn fsst_set_dense(
     cp: &CCfiltPred,
     f: &mut CFsstChunk,
     nn: u32,
-    dense_live: *const u64,
-    dense: *mut u64,
+    dense_live: Option<&[u64]>,
+    dense: &mut [u64],
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut own: *mut CFsstPredCache = ptr::null_mut();
@@ -258,17 +246,14 @@ fn fsst_set_dense(
             &*own
         };
         let mut probe = [0u64; SIFT_CFILT_DENSE_WORDS];
+        let nw = (nn as usize).div_ceil(64);
         let lens_rs = sift_cc_rs_handle(f.lens);
         let res: Result<bool, SiftError> = (|| {
-            {
-                sift_rs_cc_filter_live(lens_rs, fc.min_elen as i64, fc.max_elen as i64, ptr::null(), probe.as_mut_ptr())
-            }?;
-            dense_and(probe.as_mut_ptr(), dense_live, nn);
+            sift_rs_cc_filter_live(lens_rs, fc.min_elen as i64, fc.max_elen as i64, ptr::null(), probe.as_mut_ptr())?;
+            dense_and(&mut probe[..nw], dense_live);
             let mut any = false;
             if dense_result_live(probe.as_mut_ptr(), ptr::null(), nn, nn) != SIFT_CFILT_ALL_FALSE {
                 sift_rs_fsst_chunk_offsets_for(f, nn, probe.as_ptr())?;
-                let nw = (nn as usize).div_ceil(64);
-                let dense = opt_slice_mut(dense, nw);
                 for (w, &pw) in probe.iter().enumerate().take(nw) {
                     let mut bits = pw;
                     while bits != 0 {
@@ -299,7 +284,7 @@ fn fsst_set_dense(
         res
     }
 }
-fn fsst_dense(cp: &CCfiltPred, c: &CChunk, dense_live: *const u64, dense: *mut u64) -> Result<c_int, SiftError> {
+fn fsst_dense(cp: &CCfiltPred, c: &CChunk, dense_live: Option<&[u64]>, dense: &mut [u64]) -> Result<c_int, SiftError> {
     unsafe {
         let p = &*cp.pred;
         if !matches!(
@@ -316,8 +301,7 @@ fn fsst_dense(cp: &CCfiltPred, c: &CChunk, dense_live: *const u64, dense: *mut u
         if !ok {
             return Err(corrupt_err("sift: the symbol table of a string chunk is damaged"));
         }
-        sift_pg_base::guard::opt_slice_mut(dense, SIFT_CFILT_DENSE_WORDS)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        dense[..SIFT_CFILT_DENSE_WORDS].fill(0);
         let any = if set {
             fsst_set_dense(cp, &mut f, nn, dense_live, dense)
         } else {
@@ -329,50 +313,44 @@ fn fsst_dense(cp: &CCfiltPred, c: &CChunk, dense_live: *const u64, dense: *mut u
             return Ok(if invert && nn > 0 { SIFT_CFILT_ALL_TRUE } else { SIFT_CFILT_ALL_FALSE });
         }
         if invert {
-            dense_invert(dense, nn);
+            dense_invert(dense.as_mut_ptr(), nn);
         }
-        Ok(dense_result_live(dense, ptr::null(), nn, nn))
+        Ok(dense_result_live(dense.as_mut_ptr(), ptr::null(), nn, nn))
     }
 }
-fn validity_words(c: &CChunk, valid: *mut u64) {
+fn validity_words(c: &CChunk, valid: &mut [u64]) {
     let nrows = c.nrows as u32;
     let nw = (nrows as usize).div_ceil(64);
+    valid[..nw].fill(0);
     unsafe {
-        sift_pg_base::guard::opt_slice_mut(valid, nw).fill(sift_pg_base::zero::FromZeros::new_zeroed());
-        sift_pg_base::guard::copy_opt(c.validity, valid.cast::<u8>(), (nrows as usize).div_ceil(8));
-        if (nrows & 63) != 0 {
-            opt_slice_mut(valid, nw)[nw - 1] &= (1u64 << (nrows & 63)) - 1;
-        }
+        sift_pg_base::guard::copy_opt(c.validity, valid.as_mut_ptr().cast::<u8>(), (nrows as usize).div_ceil(8));
+    }
+    if (nrows & 63) != 0 {
+        valid[nw - 1] &= (1u64 << (nrows & 63)) - 1;
     }
 }
-fn dense_live_make(c: &CChunk, live: *const u64, dense_live: *mut u64) -> u32 {
-    unsafe {
-        let nrows = c.nrows as u32;
-        let nw = (nrows as usize).div_ceil(64);
-        sift_pg_base::guard::opt_slice_mut(dense_live, SIFT_CFILT_DENSE_WORDS)
-            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
-        if c.validity.is_null() {
-            let words = opt_slice_mut(dense_live, SIFT_CFILT_DENSE_WORDS);
-            words[..nw].copy_from_slice(opt_slice(live, nw));
-            dense_clear_tail(words, nrows);
-            return words[..nw].iter().map(|w| w.count_ones()).sum();
-        }
-        let mut valid = [0u64; SIFT_CFILT_WORDS];
-        validity_words(c, valid.as_mut_ptr());
-        let (mut n, mut rank) = (0u32, 0u32);
-        let live = opt_slice(live, nw);
-        let dense_live = opt_slice_mut(dense_live, SIFT_CFILT_DENSE_WORDS);
-        for (w, &vw) in valid.iter().enumerate().take(nw) {
-            let mut bits = live[w] & vw;
-            while bits != 0 {
-                let b = bits.trailing_zeros();
-                let k = rank + (vw & ((1u64 << b) - 1)).count_ones();
-                dense_live[(k >> 6) as usize] |= 1u64 << (k & 63);
-                n += 1;
-                bits &= bits - 1;
-            }
-            rank += vw.count_ones();
-        }
-        n
+fn dense_live_make(c: &CChunk, live: &[u64], dense_live: &mut [u64]) -> u32 {
+    let nrows = c.nrows as u32;
+    let nw = (nrows as usize).div_ceil(64);
+    dense_live.fill(0);
+    if c.validity.is_null() {
+        dense_live[..nw].copy_from_slice(&live[..nw]);
+        dense_clear_tail(dense_live, nrows);
+        return dense_live[..nw].iter().map(|w| w.count_ones()).sum();
     }
+    let mut valid = [0u64; SIFT_CFILT_WORDS];
+    validity_words(c, &mut valid);
+    let (mut n, mut rank) = (0u32, 0u32);
+    for (w, &vw) in valid.iter().enumerate().take(nw) {
+        let mut bits = live[w] & vw;
+        while bits != 0 {
+            let b = bits.trailing_zeros();
+            let k = rank + (vw & ((1u64 << b) - 1)).count_ones();
+            dense_live[(k >> 6) as usize] |= 1u64 << (k & 63);
+            n += 1;
+            bits &= bits - 1;
+        }
+        rank += vw.count_ones();
+    }
+    n
 }
