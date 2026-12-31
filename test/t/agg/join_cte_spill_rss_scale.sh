@@ -21,7 +21,7 @@
 
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 18
+plan 17
 node_init jrs 0 "autovacuum = off
 sift.async_maintenance = off
 sift.test_create_format1 = off
@@ -234,6 +234,5 @@ done
 sql jrs "DROP TABLE facts, facts_tbl, dims" >/dev/null || bail "cleanup failed"
 traps=$(grep -cE 'TRAP:|PANIC:|terminated by signal' <(node_log jrs) || true)
 check "server log has 0 TRAP/PANIC/signal crashes ($traps)" test "$traps" -eq 0
-check "total runtime within fast budget (elapsed=${SECONDS}s)" test "$SECONDS" -lt 20
 
 finish

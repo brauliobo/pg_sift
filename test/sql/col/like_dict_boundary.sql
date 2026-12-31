@@ -27,6 +27,7 @@ DECLARE
 	seq_cnt bigint;
 	ms double precision;
 	best_ms double precision := 1e9;
+	scan_ms double precision;
 BEGIN
 	SET LOCAL enable_seqscan = off;
 	SET LOCAL enable_indexscan = off;
@@ -49,11 +50,13 @@ BEGIN
 	SET LOCAL enable_indexscan = off;
 	SET LOCAL enable_bitmapscan = off;
 	SET LOCAL sift.enable_agg = off;
+	t0 := clock_timestamp();
 	EXECUTE format('SELECT count(*) FROM items WHERE val %s %L', op_sql, pat) INTO seq_cnt;
+	scan_ms := extract(epoch FROM (clock_timestamp() - t0)) * 1000.0;
 
 	RETURN QUERY SELECT op_sql,
 						(idx_cnt = 10 AND seq_cnt = 10),
-						(use_ilike OR best_ms < 20.0);
+						(use_ilike OR best_ms < scan_ms / 8);
 END $$;
 
 SELECT op, same_10, fast FROM check_like(false)
