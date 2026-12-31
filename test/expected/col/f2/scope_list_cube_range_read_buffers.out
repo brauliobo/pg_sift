@@ -162,11 +162,13 @@ BEGIN
     PERFORM set_config('sift.enable_scan', 'on', true);
     PERFORM set_config('sift.enable_col_scan', 'on', true);
 
-    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) CREATE TEMP TABLE _rr_got AS ' || q INTO j;
+    EXECUTE 'CREATE TEMP TABLE _rr_got AS ' || q;
 
     SELECT count(*) INTO d1 FROM (TABLE _rr_want EXCEPT ALL TABLE _rr_got) x;
     SELECT count(*) INTO d2 FROM (TABLE _rr_got EXCEPT ALL TABLE _rr_want) x;
     DROP TABLE _rr_want, _rr_got;
+
+    EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) ' || q INTO j;
 
     p := j #> '{0,Plan}';
     n_summary := coalesce((SELECT count(*) FROM jsonb_path_query(p, 'strict $.** ? (@."Custom Plan Provider" == "Sift Scope Summary")') x), 0);
@@ -181,13 +183,16 @@ BEGIN
                + coalesce((j #>> '{0,Planning,Shared Read Blocks}')::int, 0);
 
     IF d1 <> 0 OR d2 <> 0 THEN
-        RETURN format('%s: DIFF=%s/%s', label, d1, d2);
+        RAISE EXCEPTION '%: DIFF=%/%', label, d1, d2;
     END IF;
     IF n_summary = 0 OR stored = 0 OR raw > 0 OR src IS DISTINCT FROM 'Stored summary' THEN
-        RETURN format('%s: BAD_PLAN summary=%s stored=%s raw=%s src=%s', label, n_summary, stored, raw, coalesce(src, 'NULL'));
+        RAISE EXCEPTION '%: BAD_PLAN summary=% stored=% raw=% src=%', label, n_summary, stored, raw, coalesce(src, 'NULL');
     END IF;
-    IF summary_bufs >= total_blocks / 10 THEN
-        RETURN format('%s: TOO_MANY_BUFFERS summary_bufs=%s plan_bufs=%s total_blocks=%s', label, summary_bufs, plan_bufs, total_blocks);
+    IF summary_bufs > 32 OR summary_bufs * 10 >= total_blocks THEN
+        RAISE EXCEPTION '%: TOO_MANY_SUMMARY_BUFFERS summary_bufs=% total_blocks=%', label, summary_bufs, total_blocks;
+    END IF;
+    IF plan_bufs >= total_blocks / 4 THEN
+        RAISE EXCEPTION '%: TOO_MANY_PLAN_BUFFERS plan_bufs=% total_blocks=%', label, plan_bufs, total_blocks;
     END IF;
     RETURN label || ': ok';
 END $$;
@@ -386,9 +391,9 @@ GROUP BY period, dim, cat, sub
 ORDER BY 1, 2 NULLS LAST, 3, 4 NULLS LAST
 $q$ AS q2 \gset
 SELECT pg_temp.check_range_read('case2_group_slcd_dim1', :'q2');
-                                    check_range_read                                    
-----------------------------------------------------------------------------------------
- case2_group_slcd_dim1: TOO_MANY_BUFFERS summary_bufs=56 plan_bufs=107 total_blocks=503
+     check_range_read      
+---------------------------
+ case2_group_slcd_dim1: ok
 (1 row)
 
 -- Case 3: 1-member filtered MATERIALIZED member CTE (member_list_cube)

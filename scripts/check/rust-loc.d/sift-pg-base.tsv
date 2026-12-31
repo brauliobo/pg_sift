@@ -1,3 +1,3 @@
-6771
+6763
 +38	bug fixes of the guard review: arguments and owned values that safe code could keep or swap, and their tests
 +102	a guard costs fewer instructions when nothing fails: its failures moved to functions of their own, and a test counts the instructions
