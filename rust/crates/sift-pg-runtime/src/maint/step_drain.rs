@@ -17,6 +17,7 @@ use crate::maint::pg;
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_host::pg_consts::{
     SIFT_MK_DERIVED_REFRESH, SIFT_MK_QUARANTINE_MARK, SIFT_MSTEP_BUSY, SIFT_MSTEP_DEFERRED, SIFT_MSTEP_DONE,
     SIFT_MSTEP_GONE, SIFT_MSTEP_MORE,
@@ -33,6 +34,7 @@ use sift_pg_agg_plan_cold::plan::maint::step::{
     sift_rs_maint_step_set_lock_yielded, sift_rs_maint_step_uses_row_excl, sift_rs_maint_step_watch_add,
     sift_rs_maint_step_watch_list,
 };
+use sift_pg_base::pg::{LockMode, OpenRel, pg_try_call};
 use sift_pg_sys::pg::BackendType;
 sift_pg_base::pg_backend_local! {
     pub(super) static VAC_HOOKED: Cell<bool> = const { Cell::new(false) };
@@ -258,22 +260,19 @@ pub(super) fn sift_maint_step(claim: &CMaintClaim) -> u32 {
                 step = SIFT_MSTEP_DEFERRED;
                 return Ok(());
             }
-            // SAFETY: `try_relation_open` may throw on syscache error; wrapped in `pg_try_call`.
-            let rel = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::try_relation_open(c.rel, 0))?;
-            if !rel.is_null() {
+            if let Some(open) = OpenRel::existing(c.rel, LockMode::NO_LOCK)? {
+                let rel = ptr::from_ref::<HostRel>(&open).cast_mut();
                 let pushed = c.kind != SIFT_MK_QUARANTINE_MARK;
                 if pushed {
                     pg::push_active_snapshot()?;
                 }
                 pg::test_maint_snapshot_gate(i64::from(c.kind))?;
-                if c.kind == SIFT_MK_QUARANTINE_MARK || sift_maint_worker_options(rel.cast()) {
-                    step = sift_maint_relation_step(rel.cast(), claim);
+                if c.kind == SIFT_MK_QUARANTINE_MARK || pg_try_call(|| sift_maint_worker_options(rel))? {
+                    step = pg_try_call(|| sift_maint_relation_step(rel, claim))?;
                 }
                 if pushed {
                     pg::pop_active_snapshot()?;
                 }
-                // SAFETY: `rel` was opened above with `NoLock` (0).
-                sift_pg_base::pg::externs::relation_close(rel, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
             }
             pg::commit_transaction()
         });
@@ -338,20 +337,12 @@ pub unsafe extern "C" fn sift_maint_step_failed(claim: *const CMaintClaim, err: 
     }
     pg_call(|| {
         pg::start_xact_cmd()?;
-        if lock_claim_relations(&c)? {
-            // SAFETY: `try_relation_open` may throw on syscache error; wrapped in `pg_try_call`.
-            let rel =
-                unsafe { sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::try_relation_open(c.rel, 0)) }?;
-            if !rel.is_null() {
-                // SAFETY: `rel` and `err` are valid; runs inside `PG_TRY`.
-                unsafe {
-                    sift_pg_base::pg::pg_try_call(|| {
-                        crate::crt::host::io_meta::sift_maint_storage_failed(rel, err.cast());
-                    })
-                }?;
-                // SAFETY: `rel` was opened above with `NoLock` (0).
-                unsafe { sift_pg_base::pg::externs::relation_close(rel, sift_pg_base::pg::LockMode::NO_LOCK.as_raw()) };
-            }
+        if lock_claim_relations(&c)?
+            && let Some(open) = OpenRel::existing(c.rel, LockMode::NO_LOCK)?
+        {
+            let rel = ptr::from_ref::<HostRel>(&open).cast_mut();
+            // SAFETY: `rel` and `err` are valid; runs inside `PG_TRY`.
+            unsafe { pg_try_call(|| crate::crt::host::io_meta::sift_maint_storage_failed(rel, err.cast())) }?;
         }
         unsafe { pg::commit_transaction() }
     });

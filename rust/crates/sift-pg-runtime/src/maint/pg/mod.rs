@@ -1,4 +1,4 @@
-use crate::abi::consts::{ACCESS_SHARE_LOCK, ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
+use crate::abi::consts::{ROW_EXCLUSIVE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
 use crate::maint::core::{CDirectoryHead, CMaintSwitch, CMetaPageHead};
 use crate::maint::vacuum::{sift_mops_reclaim_space, sift_vacuum_owes};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -368,7 +368,7 @@ pg_try_res_fns! {
     pub(super) push_active_snapshot() -> () => bm25_pg::PushActiveSnapshot(bm25_pg::GetTransactionSnapshot());
     pub(super) pop_active_snapshot() -> () => sift_pg_sys::pg::PopActiveSnapshot();
     pub(super) commit_transaction() -> () => sift_pg_sys::pg::CommitTransactionCommand();
-    pub(super) rel_must_exist_open(oid: u32) -> *mut HostRel => server::relation_open(bm25_pg::bm25a_rel_must_exist(oid), ACCESS_SHARE_LOCK);
+    pub(super) rel_must_exist(oid: u32) -> u32 => bm25_pg::bm25a_rel_must_exist(oid);
     pub(super) guc_malloc_res(size: usize) -> *mut u8 => guc_malloc(PG_LOG, size);
     pub(super) async_maint_reset_is_off() -> bool => CStr::from_ptr(GetConfigOptionResetString(c"sift.async_maintenance".as_ptr())).to_bytes() == b"off";
 }

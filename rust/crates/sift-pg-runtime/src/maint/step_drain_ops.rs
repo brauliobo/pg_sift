@@ -3,8 +3,8 @@ use super::pacer::sift_pacer_forget_db;
 use super::runtime::{sift_maint_table, sift_maint_wake_here};
 use super::step_drain::{DRAIN_HOOKED, SIFT_GOAL_ANY, SIFT_STEP_DONE, VAC_HOOKED};
 use super::{
-    ACCESS_SHARE_LOCK, SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES, maintenance_reads, my_db_id, my_proc_num,
-    my_proc_pid, now_ts, pg_call, recovery_in_progress, rel_id, sift_dsm_code_id,
+    SIFT_BGW_BUILD_OFFSET, SIFT_DSM_CODE_ID_BYTES, maintenance_reads, my_db_id, my_proc_num, my_proc_pid, now_ts,
+    pg_call, recovery_in_progress, rel_id, sift_dsm_code_id,
 };
 use crate::crt::dispatch::sift_xact_touch;
 use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
@@ -18,6 +18,7 @@ use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_abi::HostRel;
 use sift_maint::maint_shm_types::CMaintTicket;
 use sift_maint::sched::Settled;
 use sift_pg_agg_plan::plan::bridge::support::err_sqlstate;
@@ -30,6 +31,7 @@ use sift_pg_agg_plan_cold::plan::maint::step::{
 };
 use sift_pg_base::abi::consts::ROW_EXCLUSIVE_LOCK;
 use sift_pg_base::pg::externs;
+use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
 /* ---- 2. Vacuum rel-hold PG hooks ---- */
 fn rel_hold_release_matching(committed: bool, min_subxid: u32) {
     if sift_rs_vac_holds_empty() {
@@ -371,17 +373,11 @@ pub unsafe extern "C" fn sift_mops_sql_merge(
     }
 }
 fn ops_of_oid(indexoid: u32) -> Result<*const sift_abi::HostMaintOps, sift_host::SiftError> {
-    let idx = unsafe { pg::rel_must_exist_open(indexoid)? }.cast::<c_void>();
-    let ops = unsafe { sift_mops_of(idx.cast()) };
+    let index = OpenRel::<HostRel>::open(unsafe { pg::rel_must_exist(indexoid) }?, LockMode::ACCESS_SHARE)?;
+    let ops = unsafe { sift_mops_of(ptr::from_ref::<HostRel>(&index).cast_mut()) };
     if ops.is_null() {
-        let rn = unsafe { maintenance_reads::relation_get_relation_name(idx) };
-        let rns = unsafe { sift_pg_base::cstr::cstr_lossy(rn) }.into_owned();
-        // SAFETY: `idx` is an open relation held with `ACCESS_SHARE_LOCK`.
-        unsafe { sift_pg_base::pg::externs::relation_close(idx.cast(), ACCESS_SHARE_LOCK) };
-        return Err(err_sqlstate(b"42809", format!("\"{rns}\" is not a sift index"), "", ""));
+        return Err(err_sqlstate(b"42809", format!("\"{}\" is not a sift index", index.name()), "", ""));
     }
-    // SAFETY: `idx` is an open relation held with `ACCESS_SHARE_LOCK`.
-    unsafe { sift_pg_base::pg::externs::relation_close(idx.cast(), ACCESS_SHARE_LOCK) };
     Ok(ops.cast())
 }
 pub(super) fn sql_f2_or_f1_maint(fcinfo: *mut sift_abi::HostCallInfo, label: &'static CStr, is_merge: bool) -> usize {
