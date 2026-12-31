@@ -241,15 +241,18 @@ pub(crate) fn add_path(
     } else {
         ptr::null_mut()
     };
-    let (ap, gexprs, hv_r) = unsafe {
+    let (ap, out_r, gexprs, hv_r) = unsafe {
         (
             &mut *plan.cast(),
+            sift_pg_base::pg::borrow::PgRef::from_raw(group.output.cast()),
             sift_pg_base::pg::borrow::PgListRef::from_raw(group.expressions.cast()),
             sift_pg_base::pg::borrow::PgRef::from_raw(hv.cast()),
         )
     };
-    crate::plan::rewrites::plan::add_group_path_impl(ap, group.output.cast(), gexprs, hv_r)?;
-    if parallel && !crate::plan::rewrites::plan::outputs_as_written_impl(ap, hv)? {
+    if let Some(out_r) = out_r {
+        crate::plan::rewrites::plan::add_group_path_impl(ap, out_r, gexprs, hv_r)?;
+    }
+    if parallel && !crate::plan::rewrites::plan::outputs_as_written_impl(ap, hv_r)? {
         let rt = fd_ptr(plan, FD_AGGPLAN_ROOT);
         let rl = fd_ptr(plan, FD_AGGPLAN_REL);
         let out = fd_ptr(plan, FD_AGGPLAN_OUT);
@@ -276,7 +279,9 @@ pub(crate) fn add_path(
                 )
             };
             if crate::plan::rewrites::plan::compile_on_impl(pp_ap, extra, gexprs)? {
-                crate::plan::rewrites::plan::add_group_path_impl(pp_ap, group.output.cast(), gexprs, hv_r)?;
+                if let Some(out_r) = out_r {
+                    crate::plan::rewrites::plan::add_group_path_impl(pp_ap, out_r, gexprs, hv_r)?;
+                }
             }
         }
     }

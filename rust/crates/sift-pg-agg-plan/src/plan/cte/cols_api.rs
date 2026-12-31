@@ -187,20 +187,20 @@ pub fn plan_table_rs(p: *mut sift_abi::PgNode, relid: u32) -> Result<bool, SiftE
         let na = fd_get(fd_ptr(p, FD_AP_REL), FD_REL_MAXATT) as i32;
         let att_sz = expressions::store_sizes()? & 0xffff;
         let as_ptr = if own_atts != 0 { u64_p(expressions::alloc_zero((na.max(1) as u64) * att_sz)?) } else { 0 };
-        let (mut pf, mut pnl, mut pof) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        unsafe {
+        let (pf, pnl, pof) = unsafe {
+            let n = usize::try_from(na).unwrap_or(0);
+            let own_n = usize::try_from(own_natts).unwrap_or(0);
+            let tab_ptr: *const i16 = tab_att.cast();
+            let first_ptr: *const core::ffi::c_int = own_first.cast();
+            let nleaves_ptr: *const core::ffi::c_int = own_nleaves.cast();
+            let opfam_ptr: *const u32 = own_opfam.cast();
             remap_parent_schema_rs(
-                na,
-                own_natts,
-                tab_att.cast(),
-                own_first.cast(),
-                own_nleaves.cast(),
-                own_opfam.cast(),
-                &mut pf,
-                &mut pnl,
-                &mut pof,
-            );
-        }
+                crate::guard::opt_slice(tab_ptr, n),
+                crate::guard::opt_slice(first_ptr, own_n + 1),
+                crate::guard::opt_slice(nleaves_ptr, own_n + 1),
+                crate::guard::opt_slice(opfam_ptr, own_n + 1),
+            )
+        };
         fd_set_ptr(sch, FD_SCH_ATT_FIRST, pf.cast::<c_void>());
         fd_set_ptr(sch, FD_SCH_ATT_NLEAVES, pnl.cast::<c_void>());
         fd_set_ptr(sch, FD_SCH_ATT_OPFAM, pof.cast::<c_void>());

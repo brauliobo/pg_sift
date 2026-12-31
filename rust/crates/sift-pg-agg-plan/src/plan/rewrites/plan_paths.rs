@@ -327,7 +327,7 @@ pub fn add_join_path_impl(
             cp,
         )?;
         ap.spec.serial_because = if try_par {
-            let as_w = outputs_as_written_impl(ap, having)?;
+            let as_w = outputs_as_written_impl(ap, having_r)?;
             invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_ptr_f64_f64_f64_ptr_f64_bool(
                 sift_agg_par_add_path as *mut sift_abi::PgNode,
                 root,
@@ -428,11 +428,11 @@ pub fn add_join_path_impl(
 }
 pub fn add_group_path_impl(
     ap: &mut CAggPlan,
-    output_rel: *mut sift_abi::PgNode,
+    output_rel: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
     group_exprs: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
     having: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
 ) -> Result<(), SiftError> {
-    ap.out = output_rel.cast();
+    ap.out = output_rel.as_ptr().cast();
     let rows = f64::from_bits(nodes::relation_cost(ap.rel.cast())[0]);
     add_join_path_impl(
         ap,
@@ -687,11 +687,14 @@ pub fn upper_paths_impl(
 
 pub(crate) fn subquery_scope_upper_paths(
     root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
-    input_rel: *mut sift_abi::PgNode,
-    output_rel: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgNode,
+    input_rel_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    output_rel_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::RelOptInfo>,
+    extra_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
 ) -> Result<(), SiftError> {
     let root = root_r.as_ptr().cast::<sift_abi::PgNode>();
+    let input_rel = input_rel_r.as_ptr().cast::<sift_abi::PgNode>();
+    let output_rel = output_rel_r.as_ptr().cast::<sift_abi::PgNode>();
+    let extra = extra_r.map_or(ptr::null_mut(), |e| e.as_ptr().cast::<sift_abi::PgNode>());
     let mut ok = !read::relopt_subroot(input_rel).is_null();
     if !ok {
         let ir0 = nodes::relation(input_rel.cast());

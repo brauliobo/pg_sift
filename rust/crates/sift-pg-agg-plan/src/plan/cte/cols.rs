@@ -281,8 +281,7 @@ fn commit_derive_col(
     dst: &mut CSiftAggCol,
 ) -> Result<bool, SiftError> {
     let max_d = snapshot::plan_limits().derived as i32;
-    // SAFETY: `ap.spec` is the live `CSiftAggSpec` and `d` is initialized.
-    let at = unsafe { add_derive_rs(&raw mut ap.spec, d, max_d) };
+    let at = add_derive_rs(&mut ap.spec, d, max_d);
     if at == 0 {
         return Ok(false);
     }

@@ -172,7 +172,9 @@ fn rows_out_ext(
                 );
             }
             let ag = window_aggref(a)?.node();
-            if !compile_agg_native_impl(ap, ag)? {
+            if !unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ag.cast()) }
+                .map_or(Ok(false), |ar| compile_agg_native_impl(ap, ar))?
+            {
                 return topn_refused(catalog::pg_try_cat_format_string(function_name(fnoid)?)?, AGG_REFUSE_AGGREGATE);
             }
             let rel0 = nodes::relation(ap.rel.cast());
@@ -214,7 +216,8 @@ fn rows_out_ext(
         }
         5 => {
             if let Some(ap) = ap_opt.as_deref_mut()
-                && compile_sort_key_impl(ap, crate::pg::node_ptr(a), &mut col)?
+                && unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a).cast()) }
+                    .map_or(Ok(false), |er| compile_sort_key_impl(ap, er, &mut col))?
             {
                 out[0] = u64::from(push_col_key(ap, &col, true, b)?);
             }
@@ -223,7 +226,8 @@ fn rows_out_ext(
             if let Some(ap) = ap_opt.as_deref_mut() {
                 let rel = plan_rel_impl(ap)?;
                 if crate::plan::qual::jsonb::eval::values_exact((&raw const rel).cast())?
-                    && compile_sort_key_impl(ap, crate::pg::node_ptr(a), &mut col)?
+                    && unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(a).cast()) }
+                        .map_or(Ok(false), |er| compile_sort_key_impl(ap, er, &mut col))?
                 {
                     out[0] = u64::from(push_col_key(ap, &col, false, b)?);
                 }

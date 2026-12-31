@@ -24,63 +24,53 @@ fn col_to_rs(c: &CSiftAggCol) -> DeriveCol {
         jflags,
     }
 }
-pub unsafe fn derive_pack_rs(s: *const CSiftAggSpec) -> Result<Vec<i32>, SiftError> {
-    unsafe {
-        if s.is_null() {
-            return Ok(Vec::new());
-        }
-        let sp = &*s;
-        let nderive = usize::try_from(sp.nderive).unwrap_or(0).min(sp.derive.len());
-        let nfcols = usize::try_from(sp.nfcols).unwrap_or(0).min(sp.fcol.len());
-        let ntopk = usize::try_from(sp.ntopk).unwrap_or(0).min(sp.topk_item.len());
-        let nout = usize::try_from(sp.nout).unwrap_or(0);
-        let nord = usize::try_from(sp.nord).unwrap_or(0).min(sp.ord.len());
-        let (keys, aggs, outs_c) = (&*sp.keys, &*sp.calls, opt_slice(sp.out, nout));
-        let mut dps = DerivePackSpec {
-            affine: i32::from(sp.affine),
-            aff_type: sp.aff_type,
-            aff_lo: sp.aff_lo,
-            aff_hi: sp.aff_hi,
-            rows: i32::from(sp.rows),
-            groups_est: sp.groups_est,
-            topk: sp.topk,
-            topk_ties: i32::from(sp.topk_ties),
-            rows_unbounded: i32::from(sp.rows_unbounded),
-            lock_k: sp.lock_k,
-            having: i32::from(sp.having),
-            ..DerivePackSpec::default()
-        };
-        for d in &sp.derive[..nderive] {
-            let nc = usize::try_from(d.ncond).unwrap_or(0).min(d.cond.len());
-            let mut eb = [0u8; SIFT_AGG_ELSE_BYTES];
-            eb.copy_from_slice(&d.else_bytes);
-            dps.derives.push(DeriveEntry {
-                kind: d.kind as i32,
-                src: col_to_rs(&d.src),
-                ncond: nc as i32,
-                else_len: d.else_len,
-                utf8: i32::from(d.utf8),
-                aux: d.aux,
-                cond: d.cond[..nc].iter().map(col_to_rs).collect(),
-                cval: d.cval[..nc].to_vec(),
-                else_bytes: eb,
-            });
-        }
-        dps.key_derives = keys.iter().map(|k| k.derive).collect();
-        dps.agg_derives = aggs.iter().map(|a| a.arg.derive).collect();
-        dps.fcol_derives = sp.fcol[..nfcols].iter().map(|f| f.derive).collect();
-        dps.topk_items = sp.topk_item[..ntopk].iter().map(item_to_rs).collect();
-        dps.outs = outs_c.iter().map(|o| (o.from as i32, o.at)).collect();
-        dps.ord_items = sp.ord[..nord].iter().map(item_to_rs).collect();
-        Ok(encode_derive_spec(&dps))
+pub fn derive_pack_rs(sp: &CSiftAggSpec) -> Result<Vec<i32>, SiftError> {
+    let nderive = usize::try_from(sp.nderive).unwrap_or(0).min(sp.derive.len());
+    let nfcols = usize::try_from(sp.nfcols).unwrap_or(0).min(sp.fcol.len());
+    let ntopk = usize::try_from(sp.ntopk).unwrap_or(0).min(sp.topk_item.len());
+    let nout = usize::try_from(sp.nout).unwrap_or(0);
+    let nord = usize::try_from(sp.nord).unwrap_or(0).min(sp.ord.len());
+    let (keys, aggs, outs_c) = (&*sp.keys, &*sp.calls, unsafe { opt_slice(sp.out, nout) });
+    let mut dps = DerivePackSpec {
+        affine: i32::from(sp.affine),
+        aff_type: sp.aff_type,
+        aff_lo: sp.aff_lo,
+        aff_hi: sp.aff_hi,
+        rows: i32::from(sp.rows),
+        groups_est: sp.groups_est,
+        topk: sp.topk,
+        topk_ties: i32::from(sp.topk_ties),
+        rows_unbounded: i32::from(sp.rows_unbounded),
+        lock_k: sp.lock_k,
+        having: i32::from(sp.having),
+        ..DerivePackSpec::default()
+    };
+    for d in &sp.derive[..nderive] {
+        let nc = usize::try_from(d.ncond).unwrap_or(0).min(d.cond.len());
+        let mut eb = [0u8; SIFT_AGG_ELSE_BYTES];
+        eb.copy_from_slice(&d.else_bytes);
+        dps.derives.push(DeriveEntry {
+            kind: d.kind as i32,
+            src: col_to_rs(&d.src),
+            ncond: nc as i32,
+            else_len: d.else_len,
+            utf8: i32::from(d.utf8),
+            aux: d.aux,
+            cond: d.cond[..nc].iter().map(col_to_rs).collect(),
+            cval: d.cval[..nc].to_vec(),
+            else_bytes: eb,
+        });
     }
+    dps.key_derives = keys.iter().map(|k| k.derive).collect();
+    dps.agg_derives = aggs.iter().map(|a| a.arg.derive).collect();
+    dps.fcol_derives = sp.fcol[..nfcols].iter().map(|f| f.derive).collect();
+    dps.topk_items = sp.topk_item[..ntopk].iter().map(item_to_rs).collect();
+    dps.outs = outs_c.iter().map(|o| (o.from as i32, o.at)).collect();
+    dps.ord_items = sp.ord[..nord].iter().map(item_to_rs).collect();
+    Ok(encode_derive_spec(&dps))
 }
-pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<(), SiftError> {
+pub fn derive_unpack_rs(sp: &mut CSiftAggSpec, slice: &[i32]) -> Result<(), SiftError> {
     unsafe {
-        if s.is_null() {
-            return Ok(());
-        }
-        let sp = &mut *s;
         let nfcols = usize::try_from(sp.nfcols).unwrap_or(0).min(sp.fcol.len());
         let dps = decode_derive_spec(slice, 0, sp.keys.len(), sp.calls.len(), nfcols);
         let nd = dps.derives.len().min(sp.derive.len());
@@ -147,11 +137,7 @@ pub unsafe fn derive_unpack_rs(s: *mut CSiftAggSpec, slice: &[i32]) -> Result<()
         Ok(())
     }
 }
-pub unsafe fn add_derive_rs(s: *mut CSiftAggSpec, d: *const CSiftAggDerive, max_derive: c_int) -> c_int {
-    if s.is_null() || d.is_null() {
-        return 0;
-    }
-    let (sp, dv) = unsafe { (&mut *s, &*d) };
+pub fn add_derive_rs(sp: &mut CSiftAggSpec, dv: &CSiftAggDerive, max_derive: c_int) -> c_int {
     let n = usize::try_from(sp.nderive).unwrap_or(0).min(sp.derive.len());
     let limit = usize::try_from(max_derive).unwrap_or(0).min(sp.derive.len());
     for i in 0..n {
@@ -181,26 +167,15 @@ pub unsafe fn add_derive_rs(s: *mut CSiftAggSpec, d: *const CSiftAggDerive, max_
     sp.nderive = (n + 1) as i32;
     sp.nderive
 }
-pub unsafe fn remap_parent_schema_rs(
-    natts: c_int,
-    own_natts: c_int,
-    tab_att: *const i16,
-    own_first: *const c_int,
-    own_nleaves: *const c_int,
-    own_opfamily: *const u32,
-    out_first: &mut *mut c_int,
-    out_nleaves: &mut *mut c_int,
-    out_opfamily: &mut *mut u32,
-) {
+pub fn remap_parent_schema_rs(
+    map: &[i16],
+    src_f: &[c_int],
+    src_nl: &[c_int],
+    src_of: &[u32],
+) -> (*mut c_int, *mut c_int, *mut u32) {
+    let n = map.len();
+    let own_n = src_f.len().min(src_nl.len()).min(src_of.len()).saturating_sub(1);
     unsafe {
-        let n = usize::try_from(natts).unwrap_or(0);
-        let own_n = usize::try_from(own_natts).unwrap_or(0);
-        let (map, src_f, src_nl, src_of) = (
-            opt_slice(tab_att, n),
-            opt_slice(own_first, own_n + 1),
-            opt_slice(own_nleaves, own_n + 1),
-            opt_slice(own_opfamily, own_n + 1),
-        );
         let pf = host_alloc_in(ptr::null_mut(), (n + 1) * core::mem::size_of::<c_int>(), false) as *mut c_int;
         let pnl = host_alloc_in(ptr::null_mut(), (n + 1) * core::mem::size_of::<c_int>(), true) as *mut c_int;
         let pof = host_alloc_in(ptr::null_mut(), (n + 1) * core::mem::size_of::<u32>(), true) as *mut u32;
@@ -220,16 +195,13 @@ pub unsafe fn remap_parent_schema_rs(
                 }
             }
         }
-        *out_first = pf;
-        *out_nleaves = pnl;
-        *out_opfamily = pof;
+        (pf, pnl, pof)
     }
 }
-pub unsafe fn write_derive_rs(d: *mut CSiftAggDerive, u: &[u64], else_bytes: &[u8], n_cond: c_int) {
-    if d.is_null() || u.len() < 7 {
+pub fn write_derive_rs(dst: &mut CSiftAggDerive, u: &[u64], else_bytes: &[u8], n_cond: c_int) {
+    if u.len() < 7 {
         return;
     }
-    let dst = unsafe { &mut *d };
     let nc = usize::try_from(n_cond).unwrap_or(0).min(dst.cond.len());
     dst.kind = u[0] as u32;
     dst.src = col_from_rs(DeriveCol {

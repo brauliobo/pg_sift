@@ -117,13 +117,13 @@ pub(crate) fn join_shape(
     sift_cte_swapped_join_order(r, l, o)
 }
 pub(crate) fn union_safe(query: *mut sift_abi::PgNode, walk: *mut sift_abi::PgNode, plain: bool) -> bool {
-    unsafe {
-        crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe(
-            query.cast(),
-            fd_ptr(walk, FD_CTEWALK_UNION_RAISING_RELS).cast(),
-            plain,
+    let (qr, rels) = unsafe {
+        (
+            sift_pg_base::pg::borrow::PgRef::from_raw(query.cast()),
+            sift_pg_base::pg::borrow::PgListRef::from_raw(fd_ptr(walk, FD_CTEWALK_UNION_RAISING_RELS).cast()),
         )
-    }
+    };
+    crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe(qr, rels, plain)
 }
 pub(crate) fn tag_inputs(
     query: *mut sift_abi::PgNode,

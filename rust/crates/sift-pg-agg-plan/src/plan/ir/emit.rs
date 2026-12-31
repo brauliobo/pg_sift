@@ -472,8 +472,8 @@ pub fn plan_statement_impl(
                     if !plain.is_null()
                         && (kept_done
                             || !sift_agg_union_scans_safe(
-                                plain.cast_const().cast(),
-                                dw.union_raising_rels.cast_const().cast(),
+                                PgRef::from_raw(plain.cast()),
+                                PgListRef::from_raw(dw.union_raising_rels.cast()),
                                 true,
                             ))
                     {

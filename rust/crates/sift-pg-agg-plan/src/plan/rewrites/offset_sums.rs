@@ -23,7 +23,9 @@ use sift_abi::pg::{BOOLOID, INT2OID, INT8OID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg as sys;
 use sift_planner::plan_rewrites::dispatch_entry;
 fn int8_op(nm: &[u8], l: u64, r: u64, ret: u32) -> Result<u64, SiftError> {
     let op = catalog::lookup_operator(0, nm.as_ptr().cast(), u64::from(INT8OID), u64::from(INT8OID))? as u32;
@@ -192,12 +194,12 @@ fn rw_ext_dispatch(
                 out[0] = nodes::operator(a_p)[2] >> 32;
             }
         }
-        608 => {
+        608 => unsafe {
             if c == 2 {
                 if let Some(rc) = rc
                     && !rc.src_out.is_null()
                 {
-                    unsafe { (*rc.src_out).typid = a as u32 };
+                    (*rc.src_out).typid = a as u32;
                 }
             } else {
                 let rs = nodes::resolver(a);
@@ -211,7 +213,7 @@ fn rw_ext_dispatch(
                         && let Some(rc) = rc
                         && !rc.src_out.is_null()
                     {
-                        unsafe { *rc.src_out = col };
+                        *rc.src_out = col;
                     }
                     out = [
                         1,
@@ -227,7 +229,7 @@ fn rw_ext_dispatch(
                     ];
                 }
             }
-        }
+        },
         609 => {
             let (found, stride) = if c == 0 {
                 (1, date_trunc_unit(a_p)?)
@@ -251,23 +253,18 @@ fn rw_ext_dispatch(
                 lim.arith_stack,
             ];
         }
-        611 => {
+        611 | 612 => unsafe {
             if let Some(rc) = rc
-                && !rc.d_out.is_null()
+                && let Some(dst) = rc.d_out.as_mut()
             {
-                unsafe { write_derive_rs(rc.d_out, in_u64, io_u8, c) };
+                if op == 611 {
+                    write_derive_rs(dst, in_u64, io_u8, c);
+                } else if sift_vn_derive_of(a_p.cast(), b_p.cast(), dst)? {
+                    dst.kind = SVD_NUM_EXPR;
+                    out[0] = 1;
+                }
             }
-        }
-        612 => {
-            if let Some(rc) = rc
-                // SAFETY: `rc.d_out` is null or a live `CSiftAggDerive` out buffer.
-                && let Some(d_out) = unsafe { rc.d_out.as_mut() }
-                && sift_vn_derive_of(a_p.cast(), b_p.cast(), d_out)?
-            {
-                d_out.kind = SVD_NUM_EXPR;
-                out[0] = 1;
-            }
-        }
+        },
         _ => {}
     }
     Ok(out)
@@ -282,10 +279,11 @@ fn run_rw(entry: u32, rc: Option<&mut RwState>, args: &[u64], out: &mut [u64]) -
     dispatch_entry(entry, &host, args, out)?;
     Ok(crate::pg::node_ptr(out.first().copied().unwrap_or(0)))
 }
-fn has_offset_sum_cand(n: *mut PgNode) -> Result<bool, SiftError> {
-    if n.is_null() {
+fn has_offset_sum_cand(n_r: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
+    let Some(n_r) = n_r else {
         return Ok(false);
-    }
+    };
+    let n: *mut PgNode = n_r.as_ptr().cast();
     if tag_of(n) == TAG_AGGREF {
         let a0 = nodes::aggregate(n);
         let a1 = nodes::aggregate_options(n);
@@ -297,30 +295,35 @@ fn has_offset_sum_cand(n: *mut PgNode) -> Result<bool, SiftError> {
         }
     }
     for k in expr_kids(n, false)? {
-        if has_offset_sum_cand(k)? {
+        if has_offset_sum_cand(unsafe { PgRef::from_raw(k.cast()) })? {
             return Ok(true);
         }
     }
     Ok(false)
 }
 pub fn collapse_offset_sums_impl(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    if expr.is_null() || !has_offset_sum_cand(expr)? {
+    if !has_offset_sum_cand(unsafe { PgRef::from_raw(expr.cast()) })? {
         return Ok(expr);
     }
     let mut out = [0u64; 1];
     run_rw(7, None, &[expr as usize as u64], &mut out)
 }
-pub fn count_counts_rows_impl(root: *mut PgNode, a: *mut PgNode) -> Result<bool, SiftError> {
+pub fn count_counts_rows_impl(root: Option<PgRef<'_, sys::Node>>, a: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
     let mut out = [0u64; 1];
-    Ok(!run_rw(8, None, &[(root) as usize as u64, (a) as usize as u64], &mut out)?.is_null())
+    let r = root.map_or(0, |p| p.as_ptr() as usize as u64);
+    Ok(!run_rw(8, None, &[r, a.as_ptr() as usize as u64], &mut out)?.is_null())
 }
-pub fn distinct_key_of_row_impl(a: *const PgNode, rel: *const PgNode) -> Result<bool, SiftError> {
+pub fn distinct_key_of_row_impl(a: PgRef<'_, sys::Node>, rel: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
     let mut out = [0u64; 1];
-    Ok(!run_rw(9, None, &[a as usize as u64, rel as usize as u64], &mut out)?.is_null())
+    Ok(!run_rw(9, None, &[a.as_ptr() as usize as u64, rel.as_ptr() as usize as u64], &mut out)?.is_null())
 }
-pub fn count_present_vars_impl(root: *mut PgNode, a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+pub fn count_present_vars_impl(
+    root: Option<PgRef<'_, sys::Node>>,
+    a: PgRef<'_, sys::Node>,
+) -> Result<*mut PgNode, SiftError> {
     let mut out = [0u64; 1];
-    run_rw(10, None, &[(root) as usize as u64, a as usize as u64], &mut out)
+    let r = root.map_or(0, |p| p.as_ptr() as usize as u64);
+    run_rw(10, None, &[r, a.as_ptr() as usize as u64], &mut out)
 }
 pub fn affine_of_impl(e: u64) -> Result<(*mut PgNode, i64, u32), SiftError> {
     let mut out = [0u64; 3];
@@ -330,19 +333,23 @@ pub fn affine_of_impl(e: u64) -> Result<(*mut PgNode, i64, u32), SiftError> {
     Ok((crate::pg::node_ptr(out[0]), out[1] as i64, out[2] as u32))
 }
 pub fn date_trunc_bin_impl(
-    rs: *mut PgNode,
-    e: *mut PgNode,
-    src: *mut CSiftAggCol,
+    rs: &crate::plan::abi::rewrite::CSiftAggResolver,
+    e: PgRef<'_, sys::Node>,
+    src: &mut CSiftAggCol,
 ) -> Result<(bool, i64, bool), SiftError> {
-    let mut rc = RwState { src_out: src, d_out: ptr::null_mut() };
+    let mut rc = RwState { src_out: ptr::from_mut(src), d_out: ptr::null_mut() };
     let mut out = [0u64; 3];
-    if run_rw(12, Some(&mut rc), &[(rs) as usize as u64, e as usize as u64], &mut out)?.is_null() {
+    if run_rw(12, Some(&mut rc), &[ptr::from_ref(rs) as usize as u64, e.as_ptr() as usize as u64], &mut out)?.is_null()
+    {
         return Ok((false, 0, false));
     }
     Ok((true, out[1] as i64, out[2] != 0))
 }
 pub fn sift_agg_distinct_key_of_row(a: *const c_void, rel: *const c_void) -> Result<bool, sift_host::SiftError> {
-    distinct_key_of_row_impl(a.cast(), rel.cast())
+    match unsafe { (PgRef::from_raw(a.cast()), PgRef::from_raw(rel.cast())) } {
+        (Some(ar), Some(rr)) => distinct_key_of_row_impl(ar, rr),
+        _ => Ok(false),
+    }
 }
 pub fn sift_agg_derive_of(
     rs: *const c_void,
@@ -367,7 +374,10 @@ pub fn sift_agg_derive_of(
 pub unsafe extern "C" fn sift_agg_derive_pack(ints: *mut c_void, s: *const CSiftAggSpec) -> *mut c_void {
     unsafe {
         run_pg(ints, || {
-            let encoded = derive_pack_rs(s)?;
+            let Some(sp) = s.as_ref() else {
+                return Ok(ints);
+            };
+            let encoded = derive_pack_rs(sp)?;
             let mut l = ints;
             for v in encoded {
                 l = lappend_int(l.cast(), v)?.cast();
@@ -379,8 +389,11 @@ pub unsafe extern "C" fn sift_agg_derive_pack(ints: *mut c_void, s: *const CSift
 pub unsafe extern "C" fn sift_agg_derive_unpack(s: *mut CSiftAggSpec, ints: *const c_void, at: c_int) {
     unsafe {
         run_pg((), || {
+            let Some(sp) = s.as_mut() else {
+                return Ok(());
+            };
             let buf: Vec<i32> = sift_pg_base::pg::ast::list_iter_int(ints.cast()).skip(at.max(0) as usize).collect();
-            derive_unpack_rs(s, &buf)
+            derive_unpack_rs(sp, &buf)
         });
     }
 }

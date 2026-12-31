@@ -78,7 +78,8 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
             let ok = ph_ok
                 && ((tag_of(e) == TAG_CONST && sets)
                     || (ap.spec.keys.len() < SIFT_AGG_MAX_KEYS
-                        && compile_sort_key_impl(ap, e, &mut key)?
+                        && PgRef::from_raw(e.cast())
+                            .is_some_and(|er| compile_sort_key_impl(ap, er, &mut key).unwrap_or(false))
                         && (agg_col_class(&key) != SAGG_C_DATUM || genkey_supported(base_type_oid(key.typid)?)?)));
             ap.unmatched_null = false;
             if !ok {
@@ -93,7 +94,9 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
             };
             *ap.key_bit.add(idx) = bit;
             if bit >= 0 {
-                add_scan_var(ap, out_e)?;
+                if let Some(or) = PgRef::from_raw(out_e.cast()) {
+                    add_scan_var(ap, or)?;
+                }
             }
         }
         let nconst = const_keys_number(ptr::from_mut(ap).cast(), glen);
@@ -138,35 +141,48 @@ pub fn index_owned_impl(ix: *mut sift_abi::HostIndexOptInfo) -> Result<bool, Sif
         && util::rel_owned_impl(ix_oid, false)?
         && !unsafe { pg_try_call(|| sift_scope_journal_managed(ix_oid)) }?)
 }
-pub fn index_usable_impl(ix: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(safety::index_complete_impl(ix)? && index_owned_impl(ix.cast())?)
+pub fn index_usable_impl(ix: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
+    Ok(safety::index_complete_impl(ix.as_ptr().cast())? && index_owned_impl(ix.as_ptr().cast())?)
 }
-fn reads_outside_scan_tlist(e: *mut sift_abi::PgNode, ap: &CAggPlan) -> Result<bool, SiftError> {
-    if e.is_null() || scan_tlist_has(ap, e)? {
+fn reads_outside_scan_tlist(e_r: Option<PgRef<'_, sys::Node>>, ap: &CAggPlan) -> Result<bool, SiftError> {
+    let Some(e_r) = e_r else {
+        return Ok(false);
+    };
+    if scan_tlist_has(ap, e_r)? {
         return Ok(false);
     }
+    let e: *mut sift_abi::PgNode = e_r.as_ptr().cast();
     let t = tag_of(e);
-    if t == TAG_PHV {
-        return reads_outside_scan_tlist(crate::pg::node_ptr(nodes::placeholder(e)[0]), ap);
-    }
-    if t == TAG_VAR || t == TAG_AGGREF || t == TAG_GROUPING_FUNC {
-        return Ok(true);
-    }
-    for k in expr_kids(e, false)? {
-        if reads_outside_scan_tlist(k, ap)? {
+    unsafe {
+        if t == TAG_PHV {
+            let ph = crate::pg::node_ptr(nodes::placeholder(e)[0]);
+            return reads_outside_scan_tlist(PgRef::from_raw(ph.cast()), ap);
+        }
+        if t == TAG_VAR || t == TAG_AGGREF || t == TAG_GROUPING_FUNC {
             return Ok(true);
+        }
+        for k in expr_kids(e, false)? {
+            if reads_outside_scan_tlist(PgRef::from_raw(k.cast()), ap)? {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
 }
-pub fn outputs_as_written_impl(ap: &CAggPlan, having: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn outputs_as_written_impl(ap: &CAggPlan, having: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftError> {
     let target = crate::pg::node_ptr(nodes::relation_target(ap.out.cast())[0]);
     let t_exprs = read::target_exprs(target).cast::<c_void>();
+    let having_ok = match having {
+        None => true,
+        Some(h) if !ap.no_rewrite => {
+            let hp: *mut sift_abi::PgNode = h.as_ptr().cast();
+            pg_equal(crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(hp, true)?, hp)?
+        }
+        Some(_) => true,
+    };
     Ok(unsafe { sift_agg_const_keys_as_written(ptr::from_ref(ap).cast_mut().cast()) }.map(u64::from)? != 0
         && pg_equal(sift_vn_rewrite_target_opts(target.cast(), !ap.no_rewrite)?, t_exprs.cast())?
-        && (ap.no_rewrite
-            || having.is_null()
-            || pg_equal(crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(having, true)?, having)?))
+        && having_ok)
 }
 pub fn compile_head_impl(
     ap: &mut CAggPlan,
@@ -205,20 +221,20 @@ pub fn compile_head_impl(
         ap.jexpr_unordered = false;
         ap.cuts = crate::plan::pb::misc_plan::export_slice_cuts(exprs, having)?.cast();
         let mut consts = ptr::null_mut::<sift_abi::PgNode>();
-        if !compile_keys(ap, group_exprs)?
-            || sift_agg_const_key_groupings(ptr::from_mut(ap).cast(), (&raw mut consts).cast()).map(u64::from)? == 0
-            || !compile_aggs(ap, consts.cast(), 0)?
-            || !compile_aggs(ap, exprs, tlen + 1)?
-            || (!having.is_null() && !compile_aggs(ap, having, tlen + 2)?)
-        {
+        let ok_aggs = compile_keys(ap, group_exprs)?
+            && sift_agg_const_key_groupings(ptr::from_mut(ap).cast(), (&raw mut consts).cast()).map(u64::from)? != 0
+            && PgRef::from_raw(consts.cast()).map_or(Ok(true), |cr| compile_aggs(ap, cr, 0))?
+            && PgRef::from_raw(exprs.cast()).map_or(Ok(true), |er| compile_aggs(ap, er, tlen + 1))?
+            && PgRef::from_raw(having.cast()).map_or(Ok(true), |hr| compile_aggs(ap, hr, tlen + 2))?;
+        if !ok_aggs {
             return Ok(agg_refused_at(ap, AGG_REFUSE_OTHER, ptr::null_mut()));
         }
-        for e in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(exprs.cast()) {
-            if reads_outside_scan_tlist(e, ap)? {
-                return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, e.cast()));
+        for e in PgListRef::<sys::Node>::from_raw(exprs.cast()).iter().flatten() {
+            if reads_outside_scan_tlist(Some(e), ap)? {
+                return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, e.as_ptr().cast()));
             }
         }
-        if !having.is_null() && reads_outside_scan_tlist(having, ap)? {
+        if !having.is_null() && reads_outside_scan_tlist(PgRef::from_raw(having.cast()), ap)? {
             return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, having.cast()));
         }
         if !ap.spec.ext.is_null() && (*ap.spec.ext).jexpr_row && ap.jexpr_unordered {
@@ -263,12 +279,17 @@ pub fn compile_on_impl(
     Ok(ok)
 }
 pub unsafe extern "C" fn sift_rs_pl_rest_ds_has_var(p: *const CAggPlan, e: *const c_void) -> bool {
-    unsafe { p.as_ref().is_some_and(|ap| run_pg(false, || scan_tlist_has(ap, e as *mut sift_abi::PgNode))) }
+    unsafe {
+        match (p.as_ref(), PgRef::from_raw(e.cast())) {
+            (Some(ap), Some(er)) => run_pg(false, || scan_tlist_has(ap, er)),
+            _ => false,
+        }
+    }
 }
 pub unsafe extern "C" fn sift_rs_pl_rest_ds_add_var(p: *mut CAggPlan, e: *mut c_void) {
     unsafe {
-        if let Some(ap) = p.as_mut() {
-            run_pg((), || add_scan_var(ap, e.cast()));
+        if let (Some(ap), Some(er)) = (p.as_mut(), PgRef::from_raw(e.cast())) {
+            run_pg((), || add_scan_var(ap, er));
         }
     }
 }

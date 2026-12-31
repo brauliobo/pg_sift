@@ -203,7 +203,9 @@ fn pt_ext_dispatch(
                 1 => {
                     let sp = nodes::source_at(a, (b) as usize as u64);
                     let sf = nodes::relation_source(sp);
-                    let usable = sf[1] == 0 && index_usable_impl(crate::pg::node_ptr(sf[2]))?;
+                    let usable = sf[1] == 0
+                        && sift_pg_base::pg::borrow::PgRef::from_raw(crate::pg::node_ptr(sf[2]).cast())
+                            .map_or(Ok(false), index_usable_impl)?;
                     out = [(sp) as usize as u64, sf[1], sf[2], u64::from(usable)];
                 }
                 2 => set::partition_attribute(a, b),
@@ -583,9 +585,16 @@ pub fn partition_paths_impl(
         ],
     )? != 0;
     let having = if !extra.is_null() { nodes::group_having(extra)[0] } else { ptr::null_mut() };
-    add_group_path_impl(&mut first, output_rel, group_exprs_r, unsafe {
-        sift_pg_base::pg::borrow::PgRef::from_raw(having.cast())
-    })
+    let (out_r, hv_r) = unsafe {
+        (
+            sift_pg_base::pg::borrow::PgRef::from_raw(output_rel.cast()),
+            sift_pg_base::pg::borrow::PgRef::from_raw(having.cast()),
+        )
+    };
+    if let Some(out_r) = out_r {
+        add_group_path_impl(&mut first, out_r, group_exprs_r, hv_r)?;
+    }
+    Ok(())
 }
 pub fn add_rows_partition_paths_impl(
     root: *mut sift_abi::PgNode,

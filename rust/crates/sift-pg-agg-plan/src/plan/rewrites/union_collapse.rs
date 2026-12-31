@@ -29,13 +29,16 @@ use core::{mem, ptr};
 use sift_abi::pg::{DATEOID, INTERVALOID};
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_sys::pg as sys;
 use sift_plan_ir::pg_ast::PgPtr;
 use sift_plan_ir::union_collapse::{
     BranchQualInput, CollapseMode, CommonQualFlags, MergeArmColFlags, MergeColStrategy, ParsedArmBranch,
     union_scan_is_unsafe,
 };
 use sift_plan_ir::union_collapse_driver::{UcKeyInfo, UcPlanScan, UnionCollapseHost, run_union_cte_collapse};
-pub fn date_shift_op(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn date_shift_op(expr_r: PgRef<'_, sys::Node>) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let expr: *mut sift_abi::PgNode = expr_r.as_ptr().cast();
     if tag_of(expr) != TAG_FUNC_EXPR {
         return Ok(ptr::null_mut());
     }
@@ -57,32 +60,29 @@ pub fn date_shift_op(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNod
     Ok(a0.cast())
 }
 pub fn with_shift(
-    wrapper: *mut sift_abi::PgNode,
-    base: *mut sift_abi::PgNode,
+    wrapper: PgRef<'_, sys::Node>,
+    base: PgRef<'_, sys::Node>,
     shift: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let cast = crate::pg::node_ptr(copy_object(wrapper)?);
+    let cast = crate::pg::node_ptr(copy_object(wrapper.as_ptr().cast())?);
     let op = list_first((read::func_args(cast)).cast())?.cast::<c_void>();
-    set::operator_args(op as usize as u64, list_make2(base as usize as u64, shift)?, 0);
+    set::operator_args(op as usize as u64, list_make2(base.as_ptr() as usize as u64, shift)?, 0);
     Ok(cast)
 }
-pub fn column_type_matches(
-    e: *mut sift_abi::PgNode,
-    setop: *mut sift_abi::PgNode,
-    col: i32,
-) -> Result<bool, SiftError> {
-    let (et, etm, ec) = expr_type_mod_coll(e)?;
-    let s0 = nodes::set_operation(setop);
-    let s1 = nodes::set_columns(setop);
+pub fn column_type_matches(e: PgRef<'_, sys::Node>, setop: PgRef<'_, sys::Node>, col: i32) -> Result<bool, SiftError> {
+    let (et, etm, ec) = expr_type_mod_coll(e.as_ptr().cast())?;
+    let s0 = nodes::set_operation(setop.as_ptr().cast());
+    let s1 = nodes::set_columns(setop.as_ptr().cast());
     Ok(et == list_nth_oid(s0[3], col)?
         && etm == list_nth_int(crate::pg::node_ptr(s1[0]), col)?
         && ec == list_nth_oid(s1[1], col)?)
 }
 use super::union_emit::{build_const_range_node, emit_collapsed_body_impl};
-fn jt_has_var(n: *mut sift_abi::PgNode, rti: u32, attno: i16) -> Result<bool, SiftError> {
-    if n.is_null() {
+fn jt_has_var(n_r: Option<PgRef<'_, sys::Node>>, rti: u32, attno: i16) -> Result<bool, SiftError> {
+    let Some(n_r) = n_r else {
         return Ok(false);
-    }
+    };
+    let n: *mut sift_abi::PgNode = n_r.as_ptr().cast();
     let t = tag_of(n);
     if t == TAG_VAR {
         let v = nodes::var(n);
@@ -92,7 +92,7 @@ fn jt_has_var(n: *mut sift_abi::PgNode, rti: u32, attno: i16) -> Result<bool, Si
         return Ok(false);
     }
     for k in expr_kids(n, false)? {
-        if jt_has_var(k, rti, attno)? {
+        if jt_has_var(unsafe { PgRef::from_raw(k.cast()) }, rti, attno)? {
             return Ok(true);
         }
     }
@@ -272,7 +272,12 @@ impl UnionCollapseHost for PlIrHost {
         let tc = crate::pg::node_ptr(
             catalog::pg_try_cat_type_cache(u64::from(key.range_type), TYPECACHE_RANGE_INFO as u64)?.1,
         );
-        let r = crate::pg::node_ptr(build_const_range_node(key, branch, rhs0.cast(), rhs1.cast(), tc)?);
+        let (rhs0_r, rhs1_r, tc_r) =
+            unsafe { (PgRef::from_raw(rhs0.cast()), PgRef::from_raw(rhs1.cast()), PgRef::from_raw(tc.cast())) };
+        let Some(tc_r) = tc_r else {
+            return Ok((PgPtr::default(), false));
+        };
+        let r = crate::pg::node_ptr(build_const_range_node(key, branch, rhs0_r, rhs1_r, tc_r)?);
         let val = read::const_value(r);
         let non_empty = catalog::range_empty(val)? == 0;
         Ok((PgPtr::default(), non_empty))
@@ -365,9 +370,11 @@ impl UnionCollapseHost for PlIrHost {
             != 0)
     }
     fn jointree_has_var(&mut self, jt: PgPtr, rti: u32, attno: i16) -> Result<bool, SiftError> {
-        for k in expr_kids((jt.node()).cast(), false)? {
-            if jt_has_var(k, rti, attno)? {
-                return Ok(true);
+        unsafe {
+            for k in expr_kids((jt.node()).cast(), false)? {
+                if jt_has_var(PgRef::from_raw(k.cast()), rti, attno)? {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)
@@ -385,95 +392,105 @@ impl UnionCollapseHost for PlIrHost {
         let mut exprs = vec![ptr::null_mut::<sift_abi::PgNode>(); arms.len()];
         let (mut all_eq, mut ok) = (true, true);
         let su = setop.cast::<c_void>();
-        for (i, &arm) in arms.iter().enumerate() {
-            let te = list_nth((read::query_target_list(arm.node())).cast(), col as i32)?.cast::<c_void>();
-            let t = nodes::target_entry(te as usize as u64);
-            let mut e = crate::pg::node_ptr(t[0]);
-            raw[i].resjunk = (t[2] >> 32) != 0;
-            raw[i].type_ok = !raw[i].resjunk && column_type_matches(e, su.cast(), col as i32)?;
-            exprs[i] = e.cast();
-            if !raw[i].type_ok {
-                ok = false;
-                break;
-            }
-            raw[i].eq_to_arm0 = pg_equal(e, exprs[0].cast())?;
-            all_eq &= raw[i].eq_to_arm0;
-            let et = tag_of(e);
-            if et != TAG_CONST
-                && et != TAG_PARAM
-                && throwing::has_vars(e)? == 0
-                && throwing::sublink(e)? == 0
-                && throwing::mutable(e)? == 0
-                && !crate::ile::safety::query_qual_may_raise_impl(arm.cast(), e)?
-            {
-                e = throwing::eval_const(ptr::null_mut(), e)?;
-            }
-            let et2 = tag_of(e);
-            raw[i].uniform_val_ok = (et2 == TAG_CONST || (et2 == TAG_PARAM && nodes::parameter(e)[0] == 0))
-                && column_type_matches(e, su.cast(), col as i32)?;
-        }
-        let mut arm0_raises = false;
-        let mut day_shift = false;
-        if ok && all_eq {
-            arm0_raises = crate::ile::safety::cte_body_expr_may_raise_stack_impl(
-                plist.cast(),
-                arms[0].cast(),
-                exprs[0].cast(),
-                ptr::null_mut(),
-                false,
-            )?;
-        } else if ok {
+        unsafe {
+            let Some(su_r) = PgRef::from_raw(su.cast()) else {
+                list_free(plist.cast())?;
+                return Ok((raw, false, false));
+            };
             for (i, &arm) in arms.iter().enumerate() {
-                raw[i].may_raise_strict = crate::ile::safety::cte_body_expr_may_raise_stack_impl(
-                    plist.cast(),
-                    arm.cast(),
-                    exprs[i].cast(),
-                    ptr::null_mut(),
-                    true,
-                )?;
+                let te = list_nth((read::query_target_list(arm.node())).cast(), col as i32)?.cast::<c_void>();
+                let t = nodes::target_entry(te as usize as u64);
+                let mut e = crate::pg::node_ptr(t[0]);
+                raw[i].resjunk = (t[2] >> 32) != 0;
+                raw[i].type_ok = !raw[i].resjunk
+                    && PgRef::from_raw(e.cast()).map_or(Ok(false), |er| column_type_matches(er, su_r, col as i32))?;
+                exprs[i] = e.cast();
+                if !raw[i].type_ok {
+                    ok = false;
+                    break;
+                }
+                raw[i].eq_to_arm0 = pg_equal(e, exprs[0].cast())?;
+                all_eq &= raw[i].eq_to_arm0;
+                let et = tag_of(e);
+                if et != TAG_CONST
+                    && et != TAG_PARAM
+                    && throwing::has_vars(e)? == 0
+                    && throwing::sublink(e)? == 0
+                    && throwing::mutable(e)? == 0
+                    && !crate::ile::safety::query_qual_may_raise_impl(arm.cast(), e)?
+                {
+                    e = throwing::eval_const(ptr::null_mut(), e)?;
+                }
+                let et2 = tag_of(e);
+                raw[i].uniform_val_ok = (et2 == TAG_CONST || (et2 == TAG_PARAM && nodes::parameter(e)[0] == 0))
+                    && PgRef::from_raw(e.cast()).map_or(Ok(false), |er| column_type_matches(er, su_r, col as i32))?;
             }
-            if is_date {
-                let mut eptrs: Vec<*mut sift_abi::PgNode> = exprs.iter().map(|&e| e).collect();
-                let mut tmp: Vec<*mut sift_abi::PgNode> = vec![ptr::null_mut(); arms.len()];
-                let mut base_p: *mut sift_abi::PgNode = ptr::null_mut();
-                day_shift = sift_agg_union_day_shifts(
-                    eptrs.as_mut_ptr().cast(),
-                    arms.len() as i32,
-                    tmp.as_mut_ptr().cast(),
-                    (&raw mut base_p).cast(),
+            let mut arm0_raises = false;
+            let mut day_shift = false;
+            if ok && all_eq {
+                arm0_raises = crate::ile::safety::cte_body_expr_may_raise_stack_impl(
+                    plist.cast(),
+                    arms[0].cast(),
+                    exprs[0].cast(),
+                    ptr::null_mut(),
+                    false,
                 )?;
-                let (mut wrap, mut base) = (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>());
-                if !day_shift {
-                    for (i, &e) in exprs.iter().enumerate() {
-                        let op = date_shift_op(e.cast())?;
-                        raw[i].is_date_shift = !op.is_null();
-                        if !op.is_null() && wrap.is_null() {
-                            wrap = e;
-                            base = list_first((read::op_args(op)).cast())?.cast();
-                        }
-                    }
-                    if !wrap.is_null() {
+            } else if ok {
+                for (i, &arm) in arms.iter().enumerate() {
+                    raw[i].may_raise_strict = crate::ile::safety::cte_body_expr_may_raise_stack_impl(
+                        plist.cast(),
+                        arm.cast(),
+                        exprs[i].cast(),
+                        ptr::null_mut(),
+                        true,
+                    )?;
+                }
+                if is_date {
+                    let mut eptrs: Vec<*mut sift_abi::PgNode> = exprs.iter().map(|&e| e).collect();
+                    let mut tmp: Vec<*mut sift_abi::PgNode> = vec![ptr::null_mut(); arms.len()];
+                    let mut base_p: *mut sift_abi::PgNode = ptr::null_mut();
+                    day_shift = sift_agg_union_day_shifts(
+                        eptrs.as_mut_ptr().cast(),
+                        arms.len() as i32,
+                        tmp.as_mut_ptr().cast(),
+                        (&raw mut base_p).cast(),
+                    )?;
+                    let (mut wrap, mut base) =
+                        (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>());
+                    if !day_shift {
                         for (i, &e) in exprs.iter().enumerate() {
-                            let op = date_shift_op(e.cast())?;
-                            if pg_equal(e.cast(), base.cast())? {
-                                let zc = make_const(INTERVALOID, -1, 0, 16, palloc0(16)?, false, false)?;
-                                raw[i].expr_eq_shift_base = true;
-                                raw[i].zero_shift_raises = crate::ile::safety::query_expr_may_raise_impl(
-                                    arms[i].cast(),
-                                    with_shift(wrap.cast(), base.cast(), zc)?,
-                                )?;
-                            } else if !op.is_null()
-                                && pg_equal(list_first((read::op_args(op)).cast())?.cast(), base.cast())?
-                            {
-                                raw[i].shift_base_eq_first = true;
+                            let op = PgRef::from_raw(e.cast()).map_or(Ok(ptr::null_mut()), date_shift_op)?;
+                            raw[i].is_date_shift = !op.is_null();
+                            if !op.is_null() && wrap.is_null() {
+                                wrap = e;
+                                base = list_first((read::op_args(op)).cast())?.cast();
+                            }
+                        }
+                        if let (Some(wrap_r), Some(base_r)) =
+                            (PgRef::from_raw(wrap.cast()), PgRef::from_raw(base.cast()))
+                        {
+                            for (i, &e) in exprs.iter().enumerate() {
+                                let op = PgRef::from_raw(e.cast()).map_or(Ok(ptr::null_mut()), date_shift_op)?;
+                                if pg_equal(e.cast(), base.cast())? {
+                                    let zc = make_const(INTERVALOID, -1, 0, 16, palloc0(16)?, false, false)?;
+                                    raw[i].expr_eq_shift_base = true;
+                                    raw[i].zero_shift_raises = crate::ile::safety::query_expr_may_raise_impl(
+                                        arms[i].cast(),
+                                        with_shift(wrap_r, base_r, zc)?,
+                                    )?;
+                                } else if !op.is_null()
+                                    && pg_equal(list_first((read::op_args(op)).cast())?.cast(), base.cast())?
+                                {
+                                    raw[i].shift_base_eq_first = true;
+                                }
                             }
                         }
                     }
                 }
             }
+            list_free(plist.cast())?;
+            Ok((raw, arm0_raises, day_shift))
         }
-        list_free(plist.cast())?;
-        Ok((raw, arm0_raises, day_shift))
     }
     #[allow(clippy::too_many_arguments)]
     fn emit_collapsed_body(
@@ -541,14 +558,15 @@ impl UnionCollapseHost for PlIrHost {
     }
 }
 fn check_unsafe_union_scan(
-    p: *mut sift_abi::PgNode,
-    rtable: *mut sift_abi::PgNode,
-    relations: *mut sift_abi::PgNode,
+    p_r: Option<PgRef<'_, sys::Node>>,
+    rtable: PgListRef<'_, sys::Node>,
+    relations: PgListRef<'_, sys::Node>,
     baseline: bool,
 ) -> Result<bool, SiftError> {
-    if p.is_null() {
+    let Some(p_r) = p_r else {
         return Ok(false);
-    }
+    };
+    let p: *mut sift_abi::PgNode = p_r.as_ptr().cast();
     let _ = catalog::check_stack()?;
     let t = tag_of(p);
     let is_scan = matches!(t, 37 | 81..=88);
@@ -557,7 +575,10 @@ fn check_unsafe_union_scan(
         let scanrelid = nodes::scan(p.cast())[0] as u32;
         let in_rels = !excl
             && scanrelid > 0
-            && list_member_oid(relations.cast(), nodes::rte(rt_fetch(scanrelid, rtable)?.cast())[1] as u32)?;
+            && list_member_oid(
+                relations.as_ptr().cast(),
+                nodes::rte(rt_fetch(scanrelid, rtable.as_ptr().cast())?.cast())[1] as u32,
+            )?;
         let p0 = nodes::plan(p.cast());
         let has_ext = !bms_is_empty(p0[3]);
         let mut qr = Vec::new();
@@ -571,19 +592,26 @@ fn check_unsafe_union_scan(
         }
     }
     let p1 = nodes::scan(p.cast());
-    for c in list_to_vec(crate::pg::u64_ptr::<PgList>(p1[1]))? {
-        if check_unsafe_union_scan(crate::pg::node_ptr(c), rtable, relations, baseline)? {
+    let p0 = nodes::plan(p.cast());
+    unsafe {
+        for c in list_to_vec(crate::pg::u64_ptr::<PgList>(p1[1]))? {
+            if check_unsafe_union_scan(PgRef::from_raw(crate::pg::node_ptr(c).cast()), rtable, relations, baseline)? {
+                return Ok(true);
+            }
+        }
+        if t == crate::plan::abi::rewrite::REWRITE_TAG_SUBQUERY_SCAN
+            && check_unsafe_union_scan(PgRef::from_raw(crate::pg::node_ptr(p1[2]).cast()), rtable, relations, baseline)?
+        {
             return Ok(true);
         }
+        Ok(check_unsafe_union_scan(PgRef::from_raw(crate::pg::node_ptr(p0[0]).cast()), rtable, relations, baseline)?
+            || check_unsafe_union_scan(
+                PgRef::from_raw(crate::pg::node_ptr(p0[1]).cast()),
+                rtable,
+                relations,
+                baseline,
+            )?)
     }
-    if t == crate::plan::abi::rewrite::REWRITE_TAG_SUBQUERY_SCAN
-        && check_unsafe_union_scan(crate::pg::node_ptr(p1[2]), rtable, relations, baseline)?
-    {
-        return Ok(true);
-    }
-    let p0 = nodes::plan(p.cast());
-    Ok(check_unsafe_union_scan(crate::pg::node_ptr(p0[0]), rtable, relations, baseline)?
-        || check_unsafe_union_scan(crate::pg::node_ptr(p0[1]), rtable, relations, baseline)?)
 }
 /// Whether `parse` changed, the relations whose conditions may raise, and whether every bound is exact.
 pub fn union_cte_collapse(
@@ -592,21 +620,29 @@ pub fn union_cte_collapse(
     let (changed, rels, exact) = run_union_cte_collapse(&mut PlIrHost, PgPtr::new(parse))?;
     Ok((changed, rels.cast(), exact))
 }
-pub unsafe fn sift_agg_union_scans_safe(stmt: *const c_void, relations: *const c_void, baseline: bool) -> bool {
-    if relations.is_null() {
+pub fn sift_agg_union_scans_safe(
+    stmt: Option<PgRef<'_, sys::Node>>,
+    relations: PgListRef<'_, sys::Node>,
+    baseline: bool,
+) -> bool {
+    let Some(stmt) = stmt else {
+        return true;
+    };
+    if relations.is_empty() {
         return true;
     }
     unsafe {
         run_pg(false, || {
-            let s = nodes::planned_statement(stmt as *mut sift_abi::PgNode);
-            if check_unsafe_union_scan(s[0].cast(), s[2].cast(), relations as *mut sift_abi::PgNode, baseline)? {
+            let s = nodes::planned_statement(stmt.as_ptr().cast());
+            let rtable = PgListRef::from_raw(s[2].cast());
+            if check_unsafe_union_scan(PgRef::from_raw(s[0].cast()), rtable, relations, baseline)? {
                 return Ok(false);
             }
             for sp in list_to_vec(s[1])? {
                 if check_unsafe_union_scan(
-                    crate::pg::node_ptr(sp),
-                    s[2].cast(),
-                    relations as *mut sift_abi::PgNode,
+                    PgRef::from_raw(crate::pg::node_ptr(sp).cast()),
+                    rtable,
+                    relations,
                     baseline,
                 )? {
                     return Ok(false);
