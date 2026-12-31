@@ -4,6 +4,7 @@
 #include "core/sift.h"
 #include "core/ffi.h"
 #include "test/common/check.h"
+#include "test/common/pgshim.h"
 
 /* A spool past its share keeps the share in memory and writes only the bytes beyond it to its file, and reads all of them back in order */
 static void
@@ -34,6 +35,8 @@ main(void)
 	static const uint64 counts[] = {0, 1, 4095, 4096, 32768, 32769, 1000000};
 	SiftSpool  *sp;
 
+	pgshim_keep();
+	pgshim_xact_begin();
 	for (size_t i = 0; i < lengthof(counts); i++)
 		SIFT_CHECK(spool_roundtrip(counts[i]));
 
@@ -57,5 +60,6 @@ main(void)
 	sift_spool_write(sp, "ok", 2);
 	SIFT_CHECK(sift_spool_len(sp) == 2 && !sift_spool_spilled(sp));
 	sift_spool_close(sp);
+	pgshim_xact_end();
 	return 0;
 }

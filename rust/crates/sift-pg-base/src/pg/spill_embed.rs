@@ -1,36 +1,33 @@
 //! The spill files of an embedded library. Its host keeps them, and no other process can open one.
 
-use core::ffi::{CStr, c_int};
+use core::ffi::CStr;
 use core::marker::PhantomData;
-use core::ops::Deref;
 use core::ptr::{self, NonNull};
 
 use sift_abi::HostBufFile;
 use sift_host::SiftError;
 use sift_pg_sys::pg::FileSet;
 
-use super::SpillPos;
+use super::spill::SEEK_SET;
+use super::{FileSetRef, SharedSpill, SpillFile, SpillPos};
 use crate::c::{
     sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
     sift_host_buffile_write,
 };
 use crate::host_result;
 
-const SEEK_SET: c_int = 0;
-
-/// A temporary file with one position for reads and writes. Dropping it removes the file. Zero bytes are `None`.
-///
-/// Between a write and a read there must be a seek.
-#[derive(Debug)]
-#[repr(transparent)]
-pub struct SpillFile(NonNull<HostBufFile>);
+/// Dropping a file removes it. Between a write and a read there must be a seek.
+pub(super) type Handle = NonNull<HostBufFile>;
+pub(super) type Set = ();
 
 impl SpillFile {
     pub fn for_query() -> Result<Self, SiftError> {
         let mut file = ptr::null_mut();
         // SAFETY: the host fills the pointer or reports an error.
         unsafe { host_result!(sift_host_buffile_create_temp(false, &raw mut file)) }?;
-        NonNull::new(file).map(Self).ok_or_else(|| SiftError::invariant("the host made no spill file"))
+        NonNull::new(file)
+            .map(|file| Self(file, PhantomData))
+            .ok_or_else(|| SiftError::invariant("the host made no spill file"))
     }
 
     pub fn open_in(_set: FileSetRef<'_>, _name: &CStr) -> Result<Self, SiftError> {
@@ -70,24 +67,17 @@ fn no_file_sets() -> SiftError {
     SiftError::invariant("this host has no files that processes share")
 }
 
-#[derive(Copy, Clone, Debug)]
-pub struct FileSetRef<'a>(PhantomData<&'a FileSet>);
-
 impl FileSetRef<'_> {
     /// # Safety
     /// As with PostgreSQL. The set is not used here.
     pub const unsafe fn from_raw(_set: NonNull<FileSet>) -> Self {
-        Self(PhantomData)
+        Self((), PhantomData)
     }
 
     pub fn delete(self, _name: &CStr) -> Result<(), SiftError> {
         Err(no_file_sets())
     }
 }
-
-#[derive(Debug)]
-#[repr(transparent)]
-pub struct SharedSpill<'a>(SpillFile, PhantomData<FileSetRef<'a>>);
 
 impl<'a> SharedSpill<'a> {
     pub fn create_in(_set: FileSetRef<'a>, _name: &CStr) -> Result<Self, SiftError> {
@@ -96,13 +86,5 @@ impl<'a> SharedSpill<'a> {
 
     pub fn finish(self) -> Result<(), SiftError> {
         Err(no_file_sets())
-    }
-}
-
-impl Deref for SharedSpill<'_> {
-    type Target = SpillFile;
-
-    fn deref(&self) -> &SpillFile {
-        &self.0
     }
 }

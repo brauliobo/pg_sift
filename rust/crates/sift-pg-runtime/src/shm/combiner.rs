@@ -68,6 +68,13 @@ pub struct CombQueue {
     gathering: AtomicU32,
 }
 const _: () = assert!(size_of::<CombQueue>() == 128 && offset_of!(CombQueue, wait_head) == 20);
+/// What a leader applies a batch with: the operations of the queue and where their error goes.
+#[derive(Copy, Clone)]
+struct Applier<'a> {
+    ops: &'a CCombOps,
+    ctx: *mut c_void,
+    saved_err: *mut *mut sift_abi::PgErrorData,
+}
 /// The lock of a queue. Its holder leads.
 type Lead<'q> = ShmGuard<'q, u32>;
 impl CombQueue {
@@ -372,12 +379,11 @@ unsafe fn run_leader(
     a: &CCombArena,
     q: &'static CombQueue,
     lead: Lead<'static>,
-    ops: &CCombOps,
-    ctx: *mut c_void,
+    applier: Applier<'_>,
     key: *mut CCombHdr,
     key_idx: u32,
-    saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> bool {
+    let Applier { ops, ctx, saved_err } = applier;
     let key_local = key_idx == SIFT_COMB_NONE;
     unsafe {
         let mut lead = Some(lead);
@@ -480,17 +486,15 @@ fn note_contention(q: &CombQueue) {
 unsafe fn leader_parked(
     a: &CCombArena,
     q: &'static CombQueue,
-    ops: &CCombOps,
-    ctx: *mut c_void,
+    applier: Applier<'_>,
     slot: *mut CCombHdr,
     idx: u32,
-    saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> bool {
     unsafe {
         let lead = q.appliers.lock();
         match (&*slot).state.load(Ordering::Relaxed) {
             SIFT_COMB_WAITING if *lead == 0 => {
-                if !run_leader(a, q, lead, ops, ctx, slot, idx, saved_err) {
+                if !run_leader(a, q, lead, applier, slot, idx) {
                     return false;
                 }
             }
@@ -532,12 +536,10 @@ unsafe fn cancel_lead(a: &CCombArena, q: &CombQueue, slot: *mut CCombHdr, idx: u
 unsafe fn park(
     a: &'_ CCombArena,
     q: &'static CombQueue,
-    ops: &'_ CCombOps,
-    ctx: *mut c_void,
+    applier: Applier<'_>,
     req: *mut CCombHdr,
     used: usize,
     idx: u32,
-    saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> Option<u32> {
     unsafe {
         let slot = slot_at(a, idx);
@@ -553,7 +555,7 @@ unsafe fn park(
         let mut lead = push(q, slot, idx) == SIFT_COMB_NONE;
         loop {
             if lead {
-                if !leader_parked(a, q, ops, ctx, slot, idx, saved_err) {
+                if !leader_parked(a, q, applier, slot, idx) {
                     return None;
                 }
             } else {
@@ -587,13 +589,9 @@ pub(crate) unsafe fn sift_rs_comb_submit(
     saved_err: *mut *mut sift_abi::PgErrorData,
 ) -> i32 {
     unsafe {
-        let (arena, ops_ref) = (&*a, ops);
+        let (arena, applier) = (&*a, Applier { ops, ctx, saved_err });
         let run = |lead: Lead<'static>| {
-            if run_leader(arena, q, lead, ops_ref, ctx, req, SIFT_COMB_NONE, saved_err) {
-                COMB_SUBMIT_OK
-            } else {
-                COMB_SUBMIT_ERROR
-            }
+            if run_leader(arena, q, lead, applier, req, SIFT_COMB_NONE) { COMB_SUBMIT_OK } else { COMB_SUBMIT_ERROR }
         };
         if force_lead {
             return q.wait_to_lead().map_or(COMB_SUBMIT_CHECK_INTERRUPTS, run);
@@ -612,7 +610,7 @@ pub(crate) unsafe fn sift_rs_comb_submit(
         }
         let (uidx, mut retries) = (idx as u32, 0i32);
         loop {
-            let Some(state) = park(arena, q, ops_ref, ctx, req, used, uidx, saved_err) else {
+            let Some(state) = park(arena, q, applier, req, used, uidx) else {
                 return COMB_SUBMIT_ERROR;
             };
             if state != SIFT_COMB_RETRY {
