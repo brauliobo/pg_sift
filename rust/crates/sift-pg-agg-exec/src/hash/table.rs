@@ -1,10 +1,10 @@
 use crate::abi::vec::CSiftStrView;
 use crate::abi::vec::{
-    CSiftAggSlot64, CSiftDistSet, CSiftSaltedHT, SIFT_HT_EXT_ALIGN, SIFT_HT_GROUP_WIDTH, SIFT_HT_MAX_LOAD_DEN,
-    SIFT_HT_MAX_LOAD_NUM, SIFT_HT_MIN_SLOTS, SIFT_HT_NO_EXT, align_up, allocate, sift_host_current_mcxt,
+    CSiftAggSlot64, CSiftSaltedHT, SIFT_HT_EXT_ALIGN, SIFT_HT_GROUP_WIDTH, SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM,
+    SIFT_HT_MIN_SLOTS, SIFT_HT_NO_EXT, align_up, allocate, sift_host_current_mcxt,
 };
 use crate::c::sift_host_free;
-use crate::hash::dist::sift_dist_free;
+use crate::hash::dist::DistSet;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -121,10 +121,9 @@ fn ht_free_sets(ht: &mut CSiftSaltedHT) {
     }
     unsafe {
         for i in 0..ht.ext_used as usize {
-            let set_p =
-                *ht.ext_slab.add(i * ht.ext_stride as usize + ht.ext_dist_off as usize).cast::<*mut CSiftDistSet>();
+            let set_p = *ht.ext_slab.add(i * ht.ext_stride as usize + ht.ext_dist_off as usize).cast::<*mut DistSet>();
             if !set_p.is_null() {
-                sift_dist_free(set_p);
+                DistSet::free(set_p);
             }
         }
     }

@@ -1,247 +1,277 @@
-use crate::abi::vec::{CSiftDistSet, align_up, allocate, resize};
+use crate::abi::vec::{align_up, allocate, resize};
 use crate::c::sift_host_free;
+use crate::guard::{opt_slice, opt_slice_mut};
 use core::mem::size_of;
 use core::ptr;
 use sift_agg_group::keytab::{dist_cells_insert_u64, dist_cells_next_u64, dist_cells_next_wide};
 use sift_host::SiftError;
 use sift_ht::hash::hash1;
+use sift_pg_base::pg::McxtRef;
 const DIST_MIN_CELLS: u32 = 16;
 const DIST_MIN_ARENA: u64 = 128;
 const DIST_CHUNK_BITS: u32 = 32;
 const DIST_CHUNK_MAX: u64 = 512u64 << 20;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
-struct DistEntryHdr {
+struct Entry {
     hash: u64,
     len: u32,
     pad: u32,
 }
-#[inline]
-fn entry_hdr_at(s: &CSiftDistSet, cell: u64) -> *const DistEntryHdr {
-    unsafe {
-        let at = cell - 1;
-        let chunk_idx = (at >> DIST_CHUNK_BITS) as usize;
-        let off = (at & ((1u64 << DIST_CHUNK_BITS) - 1)) as usize;
-        let base = *s.chunk.add(chunk_idx);
-        base.add(off).cast::<DistEntryHdr>()
-    }
+/// The distinct values of one group, in the memory of `cxt`.
+///
+/// The `cap` cells hold the values themselves, 0 for a free one. In a `wide` set the values are byte strings: a cell is
+/// one more than the place of an `Entry` in the chunks, and the bytes follow the entry.
+#[derive(Debug)]
+pub struct DistSet {
+    cells: *mut u64,
+    cap: u32,
+    used: u32,
+    has_zero: bool,
+    wide: bool,
+    chunk: *mut *mut u8,
+    nchunk: u32,
+    chunk_cap: u32,
+    arena_used: u64,
+    arena_cap: u64,
+    final_count: u64,
+    arena_bytes: u64,
+    cxt: *mut sift_abi::HostMemCtx,
 }
-#[inline]
-unsafe fn entry_bytes_at<'a>(hdr: *const DistEntryHdr) -> &'a [u8] {
-    unsafe {
-        let len = (*hdr).len as usize;
-        if len == 0 {
-            return &[];
+impl DistSet {
+    fn alloc(cxt: McxtRef<'_>, final_count: u64) -> Result<*mut Self, SiftError> {
+        let cxt = ptr::from_ref(cxt).cast_mut();
+        let empty = Self {
+            cells: ptr::null_mut(),
+            cap: 0,
+            used: 0,
+            has_zero: false,
+            wide: false,
+            chunk: ptr::null_mut(),
+            nchunk: 0,
+            chunk_cap: 0,
+            arena_used: 0,
+            arena_cap: 0,
+            final_count,
+            arena_bytes: 0,
+            cxt,
+        };
+        // SAFETY: the allocation has the size of a set and an alignment of eight bytes, which is that of a set.
+        unsafe {
+            let set = allocate(cxt, size_of::<Self>(), 8, false)?.cast::<Self>();
+            set.write(empty);
+            Ok(set)
         }
-        let p = hdr.cast::<u8>().add(size_of::<DistEntryHdr>());
-        crate::guard::opt_slice(p, len)
     }
-}
-#[inline]
-fn home_of(s: &CSiftDistSet, cell_value: u64, mask: u32) -> u32 {
-    let h = if s.wide {
-        let hdr = entry_hdr_at(s, cell_value);
-        unsafe { (*hdr).hash }
-    } else {
-        hash1(cell_value)
-    };
-    (h as u32) & mask
-}
-fn dist_resize(s: &mut CSiftDistSet, cap: u32) -> Result<(), SiftError> {
-    unsafe {
-        let mask = cap - 1;
-        let bytes = (cap as usize) * size_of::<u64>();
-        let new_cells = allocate(s.cxt, bytes, 8, true)?.cast::<u64>();
-        let (dst, src) =
-            (crate::guard::opt_slice_mut(new_cells, cap as usize), crate::guard::opt_slice(s.cells, s.cap as usize));
-        for &cv in src {
-            if cv == 0 {
-                continue;
-            }
-            let mut at = home_of(s, cv, mask);
-            while dst[at as usize] != 0 {
-                at = (at + 1) & mask;
-            }
-            dst[at as usize] = cv;
-        }
-        sift_host_free(s.cells);
-        s.cells = new_cells;
-        s.cap = cap;
-        Ok(())
-    }
-}
-fn dist_grow(s: &mut CSiftDistSet) -> Result<(), SiftError> {
-    if s.cap > u32::MAX / 2 {
-        return Err(SiftError::limit(
-            "a group of an aggregate has more distinct values than one set holds",
-            "Run the statement with sift.enable_agg = off.",
-        ));
-    }
-    dist_resize(s, s.cap << 1)
-}
-#[inline]
-fn dist_reserve(s: &mut CSiftDistSet) -> Result<(), SiftError> {
-    if (u64::from(s.used) + 1) * 4 > u64::from(s.cap) * 3 {
-        dist_grow(s)?;
-    }
-    Ok(())
-}
-fn arena_room(s: &mut CSiftDistSet, size: u64) -> Result<(), SiftError> {
-    unsafe {
-        if s.nchunk > 0 && s.arena_used + size <= s.arena_cap {
-            return Ok(());
-        }
-        if s.nchunk > 0 && s.arena_used + size <= DIST_CHUNK_MAX {
-            let need = s.arena_used + size;
-            let cap = s.arena_cap.max(DIST_MIN_ARENA).max(need.next_power_of_two()).min(DIST_CHUNK_MAX.max(need));
-            let last = (s.nchunk - 1) as usize;
-            let old_p = *s.chunk.add(last);
-            let new_p = resize(old_p.cast(), cap as usize)?.cast::<u8>();
-            *s.chunk.add(last) = new_p;
-            s.arena_bytes += cap - s.arena_cap;
-            s.arena_cap = cap;
-            return Ok(());
-        }
-        let cap = size.max(DIST_MIN_ARENA);
-        if s.nchunk == s.chunk_cap {
-            let new_cap = if s.chunk_cap != 0 { s.chunk_cap * 2 } else { 8 };
-            let new_bytes = (new_cap as usize) * size_of::<*mut u8>();
-            let new_arr = if s.chunk.is_null() {
-                allocate(s.cxt, new_bytes, 8, false)?
-            } else {
-                resize(s.chunk.cast(), new_bytes)?
-            }
-            .cast::<*mut u8>();
-            s.chunk = new_arr;
-            s.chunk_cap = new_cap;
-        }
-        let chunk_p = allocate(s.cxt, cap as usize, 8, false)?.cast::<u8>();
-        *s.chunk.add(s.nchunk as usize) = chunk_p;
-        s.nchunk += 1;
-        s.arena_used = 0;
-        s.arena_cap = cap;
-        s.arena_bytes += cap;
-        Ok(())
-    }
-}
-fn arena_put(s: &mut CSiftDistSet, hash: u64, bytes: &[u8]) -> Result<u64, SiftError> {
-    unsafe {
-        let hdr_sz = size_of::<DistEntryHdr>();
-        let size = align_up(hdr_sz + bytes.len(), 8) as u64;
-        arena_room(s, size)?;
-        let chunk_idx = (s.nchunk - 1) as u64;
-        let at = (chunk_idx << DIST_CHUNK_BITS) + s.arena_used;
-        let base = (*s.chunk.add(chunk_idx as usize)).add(s.arena_used as usize);
-        let hdr = DistEntryHdr { hash, len: bytes.len() as u32, pad: 0 };
-        ptr::write_unaligned(base.cast::<DistEntryHdr>(), hdr);
-        if !bytes.is_empty() {
-            sift_pg_base::guard::write_slice(base.add(hdr_sz), bytes.as_ref());
-        }
-        let pad_len = (size as usize) - hdr_sz - bytes.len();
-        if pad_len > 0 {
-            sift_pg_base::guard::opt_slice_mut(base.add(hdr_sz + bytes.len()), pad_len).fill(0);
-        }
-        s.arena_used += size;
-        Ok(at)
-    }
-}
-pub(crate) unsafe fn new_set(cxt: *mut sift_abi::HostMemCtx) -> Result<*mut CSiftDistSet, SiftError> {
-    unsafe {
-        let set = allocate(cxt, size_of::<CSiftDistSet>(), 8, true)?.cast::<CSiftDistSet>();
-        let bytes = DIST_MIN_CELLS as usize * size_of::<u64>();
-        let cells = allocate(cxt, bytes, 8, true).inspect_err(|_| sift_host_free(set))?;
-        let set = &mut *set;
-        set.cxt = cxt;
-        set.cap = DIST_MIN_CELLS;
-        set.cells = cells.cast();
+
+    /// An empty set in `cxt`.
+    pub(crate) fn create(cxt: McxtRef<'_>) -> Result<*mut Self, SiftError> {
+        let set = Self::alloc(cxt, 0)?;
+        // SAFETY: `set` was made above and nothing else has it.
+        unsafe { (*set).resize(DIST_MIN_CELLS).inspect_err(|_| sift_host_free(set))? };
         Ok(set)
     }
-}
-pub unsafe fn sift_dist_free(s: *mut CSiftDistSet) {
-    unsafe {
-        if s.is_null() {
-            return;
-        }
-        let set = &mut *s;
-        if !set.chunk.is_null() {
-            for i in 0..set.nchunk as usize {
-                sift_host_free(*set.chunk.add(i));
+
+    /// A set that is only the number of its values.
+    pub(crate) fn counted(cxt: McxtRef<'_>, count: u64) -> Result<*mut Self, SiftError> {
+        Self::alloc(cxt, count)
+    }
+
+    /// # Safety
+    /// `set` must come from `create` or `counted`, and nothing may use it afterwards.
+    pub(crate) unsafe fn free(set: *mut Self) {
+        unsafe {
+            let own = &*set;
+            for &chunk in opt_slice(own.chunk, own.nchunk as usize) {
+                sift_host_free(chunk);
             }
-            sift_host_free(set.chunk);
+            for block in [own.chunk.cast::<u8>(), own.cells.cast()] {
+                if !block.is_null() {
+                    sift_host_free(block);
+                }
+            }
+            sift_host_free(set);
         }
-        if !set.cells.is_null() {
-            sift_host_free(set.cells);
+    }
+
+    pub const fn is_wide(&self) -> bool {
+        self.wide
+    }
+
+    pub fn count(&self) -> u64 {
+        self.final_count + u64::from(self.used) + u64::from(self.has_zero)
+    }
+
+    pub fn bytes(&self) -> u64 {
+        size_of::<Self>() as u64 + u64::from(self.cap) * size_of::<u64>() as u64 + self.arena_bytes
+    }
+
+    fn cells(&self) -> &[u64] {
+        // SAFETY: `resize` alone sets the two, to an allocation of `cap` cells it filled.
+        unsafe { opt_slice(self.cells, self.cap as usize) }
+    }
+
+    fn cells_mut(&mut self) -> &mut [u64] {
+        // SAFETY: as in `cells`; the set is borrowed for as long as the cells are.
+        unsafe { opt_slice_mut(self.cells, self.cap as usize) }
+    }
+
+    /// The hash and the bytes of the value `cell` of a wide set stands for.
+    fn entry(&self, cell: u64) -> (u64, &[u8]) {
+        let at = cell - 1;
+        // SAFETY: a cell of a wide set comes from `put`, which wrote the entry and its bytes there. Chunks move only
+        // under `&mut self`, and what is in them never changes.
+        unsafe {
+            let chunk = *self.chunk.add((at >> DIST_CHUNK_BITS) as usize);
+            let entry = chunk.add((at & ((1u64 << DIST_CHUNK_BITS) - 1)) as usize).cast::<Entry>();
+            ((*entry).hash, opt_slice(entry.add(1).cast(), (*entry).len as usize))
         }
-        sift_host_free(s);
     }
-}
-pub unsafe fn sift_dist_bytes(s: *const CSiftDistSet) -> u64 {
-    let Some(set) = (unsafe { s.as_ref() }) else {
-        return 0;
-    };
-    (size_of::<CSiftDistSet>() as u64) + u64::from(set.cap) * (size_of::<u64>() as u64) + set.arena_bytes
-}
-pub(crate) unsafe fn add(set: &mut CSiftDistSet, v: u64) -> Result<bool, SiftError> {
-    if v == 0 {
-        return Ok(!core::mem::replace(&mut set.has_zero, true));
+
+    fn resize(&mut self, cap: u32) -> Result<(), SiftError> {
+        let mask = cap - 1;
+        // SAFETY: the allocation holds `cap` zeroed cells.
+        let (new, cells) = unsafe {
+            let new = allocate(self.cxt, cap as usize * size_of::<u64>(), 8, true)?.cast::<u64>();
+            (new, opt_slice_mut(new, cap as usize))
+        };
+        for &cell in self.cells().iter().filter(|&&cell| cell != 0) {
+            let hash = if self.wide { self.entry(cell).0 } else { hash1(cell) };
+            let mut at = hash as u32 & mask;
+            while cells[at as usize] != 0 {
+                at = (at + 1) & mask;
+            }
+            cells[at as usize] = cell;
+        }
+        if !self.cells.is_null() {
+            // SAFETY: the old cells are an allocation of this set, and it forgets them here.
+            unsafe { sift_host_free(self.cells) };
+        }
+        (self.cells, self.cap) = (new, cap);
+        Ok(())
     }
-    unsafe {
-        dist_reserve(set)?;
-        let cells = crate::guard::opt_slice_mut(set.cells, set.cap as usize);
-        let inserted = dist_cells_insert_u64(cells, v);
-        set.used += u32::from(inserted);
+
+    /// A set takes words or byte strings, as its first value says.
+    fn take(&mut self, wide: bool) -> Result<(), SiftError> {
+        if self.wide != wide {
+            if self.used > 0 || self.has_zero {
+                return Err(SiftError::invariant("a set of distinct values got words and byte strings"));
+            }
+            self.wide = wide;
+        }
+        Ok(())
+    }
+
+    fn reserve(&mut self) -> Result<(), SiftError> {
+        if (u64::from(self.used) + 1) * 4 <= u64::from(self.cap) * 3 {
+            return Ok(());
+        }
+        if self.cap > u32::MAX / 2 {
+            return Err(SiftError::limit(
+                "a group of an aggregate has more distinct values than one set holds",
+                "Run the statement with sift.enable_agg = off.",
+            ));
+        }
+        self.resize((self.cap << 1).max(DIST_MIN_CELLS))
+    }
+
+    /// Makes room for `size` more bytes in the last chunk, or in a new one.
+    fn arena_room(&mut self, size: u64) -> Result<(), SiftError> {
+        let need = self.arena_used + size;
+        if self.nchunk > 0 && need <= self.arena_cap {
+            return Ok(());
+        }
+        // SAFETY: `chunk` has room for `chunk_cap` chunks and `nchunk` of them are allocations of this set.
+        unsafe {
+            if self.nchunk > 0 && need <= DIST_CHUNK_MAX {
+                let cap = self.arena_cap.max(DIST_MIN_ARENA).max(need.next_power_of_two()).min(DIST_CHUNK_MAX);
+                let last = self.chunk.add(self.nchunk as usize - 1);
+                *last = resize(*last, cap as usize)?;
+                self.arena_bytes += cap - self.arena_cap;
+                self.arena_cap = cap;
+                return Ok(());
+            }
+            let cap = size.max(DIST_MIN_ARENA);
+            if self.nchunk == self.chunk_cap {
+                let chunk_cap = (self.chunk_cap * 2).max(8);
+                let bytes = chunk_cap as usize * size_of::<*mut u8>();
+                self.chunk = if self.chunk.is_null() {
+                    allocate(self.cxt, bytes, 8, false)?
+                } else {
+                    resize(self.chunk.cast(), bytes)?
+                }
+                .cast();
+                self.chunk_cap = chunk_cap;
+            }
+            *self.chunk.add(self.nchunk as usize) = allocate(self.cxt, cap as usize, 8, false)?;
+            self.nchunk += 1;
+            self.arena_used = 0;
+            self.arena_cap = cap;
+            self.arena_bytes += cap;
+        }
+        Ok(())
+    }
+
+    /// Stores a byte string and gives its cell.
+    fn put(&mut self, hash: u64, bytes: &[u8]) -> Result<u64, SiftError> {
+        let len = u32::try_from(bytes.len()).map_err(|_| SiftError::invariant("a distinct value of over 4 GB"))?;
+        let size = align_up(size_of::<Entry>() + bytes.len(), 8);
+        self.arena_room(size as u64)?;
+        let last = self.nchunk as usize - 1;
+        let at = ((last as u64) << DIST_CHUNK_BITS) + self.arena_used;
+        // SAFETY: `arena_room` left `size` bytes free behind `arena_used`, which is a multiple of eight.
+        unsafe {
+            let entry = (*self.chunk.add(last)).add(self.arena_used as usize).cast::<Entry>();
+            entry.write(Entry { hash, len, pad: 0 });
+            sift_pg_base::guard::write_slice(entry.add(1).cast(), bytes);
+        }
+        self.arena_used += size as u64;
+        Ok(at + 1)
+    }
+
+    /// Adds a word; false when the set has it.
+    pub(crate) fn add(&mut self, v: u64) -> Result<bool, SiftError> {
+        self.take(false)?;
+        if v == 0 {
+            return Ok(!core::mem::replace(&mut self.has_zero, true));
+        }
+        self.reserve()?;
+        let inserted = dist_cells_insert_u64(self.cells_mut(), v);
+        self.used += u32::from(inserted);
         Ok(inserted)
     }
-}
-pub(super) fn add_hashed(set: &mut CSiftDistSet, hash: u64, bytes: &[u8]) -> Result<bool, SiftError> {
-    unsafe {
-        set.wide = true;
-        dist_reserve(set)?;
-        let mask = set.cap - 1;
-        let mut i = (hash as u32) & mask;
+
+    /// Adds a byte string; false when the set has it.
+    pub(super) fn add_hashed(&mut self, hash: u64, bytes: &[u8]) -> Result<bool, SiftError> {
+        self.take(true)?;
+        self.reserve()?;
+        let mask = self.cap - 1;
+        let mut i = hash as u32 & mask;
         loop {
-            let cell = *set.cells.add(i as usize);
+            let cell = self.cells()[i as usize];
             if cell == 0 {
                 break;
             }
-            let hdr = entry_hdr_at(set, cell);
-            if (*hdr).hash == hash && entry_bytes_at(hdr) == bytes {
+            if self.entry(cell) == (hash, bytes) {
                 return Ok(false);
             }
             i = (i + 1) & mask;
         }
-        let at = arena_put(set, hash, bytes)?;
-        *set.cells.add(i as usize) = at + 1;
-        set.used += 1;
+        let cell = self.put(hash, bytes)?;
+        self.cells_mut()[i as usize] = cell;
+        self.used += 1;
         Ok(true)
     }
-}
-pub unsafe fn sift_dist_count(s: *const CSiftDistSet) -> u64 {
-    let Some(set) = (unsafe { s.as_ref() }) else {
-        return 0;
-    };
-    set.final_count + u64::from(set.used) + u64::from(set.has_zero)
-}
-pub unsafe fn sift_dist_next(set: &CSiftDistSet, pos: &mut u32, v: &mut u64) -> bool {
-    unsafe {
-        let cells = crate::guard::opt_slice(set.cells, set.cap as usize);
-        if let Some(val) = dist_cells_next_u64(cells, set.has_zero, &mut *pos) {
-            *v = val;
-            true
-        } else {
-            false
-        }
+
+    /// The words of the set.
+    pub fn words(&self) -> impl Iterator<Item = u64> {
+        let (cells, mut pos) = (if self.wide { &[] } else { self.cells() }, 0);
+        core::iter::from_fn(move || dist_cells_next_u64(cells, self.has_zero, &mut pos))
     }
-}
-pub unsafe fn sift_dist_next_bytes(set: &CSiftDistSet, pos: &mut u32, bytes: &mut *const u8, len: &mut u32) -> bool {
-    unsafe {
-        let cells = crate::guard::opt_slice(set.cells, set.cap as usize);
-        let Some(cv) = dist_cells_next_wide(cells, &mut *pos) else {
-            return false;
-        };
-        let hdr = entry_hdr_at(set, cv);
-        *bytes = hdr.cast::<u8>().add(size_of::<DistEntryHdr>());
-        *len = (*hdr).len;
-        true
+
+    /// The byte strings of the set.
+    pub fn strings(&self) -> impl Iterator<Item = &[u8]> {
+        let (cells, mut pos) = (if self.wide { self.cells() } else { &[] }, 0);
+        core::iter::from_fn(move || dist_cells_next_wide(cells, &mut pos).map(|cell| self.entry(cell).1))
     }
 }

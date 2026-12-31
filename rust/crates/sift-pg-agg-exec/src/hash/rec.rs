@@ -1,15 +1,16 @@
-use super::dist::{sift_dist_bytes, sift_dist_next, sift_dist_next_bytes};
-use super::{dist, table};
+use super::dist::DistSet;
+use super::table;
 use crate::abi::pg_leaves::{c_try, check_interrupts, fn_ptr};
 use crate::abi::vec::{
-    CSiftAggSlot64, CSiftDistSet, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftRecOrderKey, CSiftSaltedHT,
-    PG_MAX_ALLOC_SIZE, SIFT_HT_NO_EXT, align_up, sift_host_current_mcxt,
+    CSiftAggSlot64, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftRecOrderKey, CSiftSaltedHT, PG_MAX_ALLOC_SIZE,
+    SIFT_HT_NO_EXT, align_up, sift_host_current_mcxt,
 };
 use crate::abi::vec::{allocate, resize};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 const REC_STATE: u32 = 1;
 const REC_DISTINCT: u32 = 2;
 const REC_DISTINCT_BYTES: u32 = 3;
@@ -98,12 +99,11 @@ unsafe fn build_distinct(
     sr: &CSiftAggSlot64,
     kind: u32,
     v: u64,
-    vbytes: *const u8,
-    vlen: u32,
+    bytes: &[u8],
 ) -> Result<u32, SiftError> {
     unsafe {
         let (kb, klen) = slot_key_bytes(ht, sr);
-        let len = align_up(REC_DIST_FIXED + (klen as usize) + (vlen as usize), 8);
+        let len = align_up(REC_DIST_FIXED + (klen as usize) + bytes.len(), 8);
         rec_buf_reserve(b, len)?;
         sift_pg_base::guard::opt_slice_mut(b.p, len).fill(0);
         let mut at = b.p;
@@ -123,9 +123,7 @@ unsafe fn build_distinct(
         if klen > 0 && !kb.is_null() {
             sift_pg_base::guard::copy_opt(kb, at, klen as usize);
         }
-        if vlen > 0 && !vbytes.is_null() {
-            sift_pg_base::guard::copy_opt(vbytes, at.add(klen as usize), vlen as usize);
-        }
+        sift_pg_base::guard::write_slice(at.add(klen as usize), bytes);
         Ok(len as u32)
     }
 }
@@ -165,21 +163,19 @@ pub(crate) unsafe fn flush(
             if shape.ext_dist_off == SIFT_HT_NO_EXT {
                 continue;
             }
-            let set = *(*t).state_ptr(slot).add(shape.ext_dist_off as usize).cast::<*const CSiftDistSet>();
+            let set = *(*t).state_ptr(slot).add(shape.ext_dist_off as usize).cast::<*const DistSet>();
             if set.is_null() {
                 continue;
             }
-            let mut pos = 0;
-            if (*set).wide {
-                let (mut bytes, mut size) = (ptr::null(), 0);
-                while sift_dist_next_bytes(&*set, &mut pos, &mut bytes, &mut size) {
-                    let len = build_distinct(b, t, &*slot, REC_DISTINCT_BYTES, u64::from(size), bytes, size)?;
+            let set = &*set;
+            if set.is_wide() {
+                for bytes in set.strings() {
+                    let len = build_distinct(b, t, &*slot, REC_DISTINCT_BYTES, bytes.len() as u64, bytes)?;
                     emit(hash, b.p, len)?;
                 }
             } else {
-                let mut value = 0;
-                while sift_dist_next(&*set, &mut pos, &mut value) {
-                    let len = build_distinct(b, t, &*slot, REC_DISTINCT, value, ptr::null(), 0)?;
+                for value in set.words() {
+                    let len = build_distinct(b, t, &*slot, REC_DISTINCT, value, &[])?;
                     emit(hash, b.p, len)?;
                 }
             }
@@ -217,9 +213,7 @@ pub(crate) unsafe fn set_distinct_count(
 ) -> Result<(), SiftError> {
     unsafe {
         let (ht, offset) = (&*merge.ht, (*merge.shape).ext_dist_off as usize);
-        let set = allocate(ht.cxt, size_of::<CSiftDistSet>(), 8, true)?.cast::<CSiftDistSet>();
-        (*set).final_count = count;
-        *(*ht).state_ptr(slot).add(offset).cast::<*mut CSiftDistSet>() = set;
+        *(*ht).state_ptr(slot).add(offset).cast() = DistSet::counted(McxtRef::from_raw(ht.cxt), count)?;
     }
     Ok(())
 }
@@ -309,21 +303,21 @@ pub(crate) unsafe fn merge(m: *mut CSiftRecMerge, rec: *const u8) -> Result<(), 
             initialize(shape, slot, dst)?;
         }
         let ht = &*m.ht;
-        let set = &mut *(*ht).state_ptr(slot).add(shape.ext_dist_off as usize).cast::<*mut CSiftDistSet>();
+        let set = &mut *(*ht).state_ptr(slot).add(shape.ext_dist_off as usize).cast::<*mut DistSet>();
         let before = if set.is_null() {
-            *set = dist::new_set(ht.cxt)?;
+            *set = DistSet::create(McxtRef::from_raw(ht.cxt))?;
             0
         } else {
-            sift_dist_bytes(*set)
+            (**set).bytes()
         };
         if kind == REC_DISTINCT_BYTES {
             let key_len = if shape.wide_key { lo as usize } else { 0 };
             let payload = crate::guard::opt_slice(bytes.add(key_len), value as u32 as usize);
-            dist::add_hashed(&mut **set, sift_ht::hash::hash_bytes(payload), payload)?;
+            (**set).add_hashed(sift_ht::hash::hash_bytes(payload), payload)?;
         } else {
-            dist::add(&mut **set, value)?;
+            (**set).add(value)?;
         }
-        m.dist_bytes += sift_dist_bytes(*set).saturating_sub(before);
+        m.dist_bytes += (**set).bytes().saturating_sub(before);
         Ok(())
     }
 }

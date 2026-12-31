@@ -1,5 +1,5 @@
 use crate::abi::vec::{CSiftAggSlot64, CSiftRadixShape, CSiftSaltedHT};
-use crate::hash::dist::sift_dist_count;
+use crate::hash::dist::DistSet;
 use crate::hash::table::sift_ht_destroy;
 use crate::test::leaves::{
     check_attach, check_detach, check_drain, check_finish, check_groups_out, check_launch, check_rows_scanned,
@@ -233,8 +233,11 @@ unsafe fn radix_merge_parts(
                         let ptr: *const i64 = s.agg_raw.as_ptr().cast();
                         crate::guard::opt_slice(ptr, 4)
                     };
-                    let dist =
-                        if p.mode == MODE_DISTINCT && !e.dist.is_null() { sift_dist_count(e.dist.cast()) } else { 0 };
+                    let dist = if p.mode == MODE_DISTINCT && !e.dist.is_null() {
+                        (*e.dist.cast::<DistSet>()).count()
+                    } else {
+                        0
+                    };
                     let o = CRadixOutRec {
                         id,
                         cnt: agg[0],

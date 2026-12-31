@@ -2,8 +2,8 @@ use crate::abi::core_args::SiftCoreBArgs;
 use crate::abi::pg_leaves::void_ptr;
 use crate::abi::pg_leaves::{c_try, check_interrupts};
 use crate::abi::vec::{
-    CSiftAggSlot64, CSiftDistSet, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT, CSiftStrView,
-    CSiftTwoLevelHT, SIFT_HT_NO_EXT, SIFT_TWOLEVEL_BUCKETS,
+    CSiftAggSlot64, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT, CSiftStrView, CSiftTwoLevelHT,
+    SIFT_HT_NO_EXT, SIFT_TWOLEVEL_BUCKETS,
 };
 use crate::common::{CSiftOwnedHandle, alloc_owned_wrapper, free_owned_handle, pg_coll_det, pg_run, pg_run_void};
 use crate::distinct::dict_seen::{
@@ -11,10 +11,11 @@ use crate::distinct::dict_seen::{
     sift_rs_dictseen_create, sift_rs_dictseen_drain, sift_rs_dictseen_drop, sift_rs_dictseen_exact,
     sift_rs_dictseen_next_emit, sift_rs_dictseen_part,
 };
+use crate::hash::dist::DistSet;
 use crate::hash::rec;
 use crate::hash::table::{self, sift_ht_clear, sift_rs_ht_set_simd};
+use crate::hash::twolevel;
 use crate::hash::twolevel::{plan_evict, sift_rs_tlht_finish_evict_bucket};
-use crate::hash::{dist, twolevel};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -26,6 +27,7 @@ use sift_abi::pg::BPCHAROID;
 use sift_abi::{SIFT_CPU_AVX2, SIFT_SIMD_AVX2};
 use sift_host::SiftError;
 use sift_pg_base::guard::cstr_or_empty;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::sys::runtime::cpu_api::{CSiftCpu, sift_cpu_register};
 pub type CSiftDictSeen = CSiftOwnedHandle<SiftRsDictSeen>;
 unsafe fn dictseen_flush_pending(
@@ -121,11 +123,11 @@ pub unsafe fn sift_dictseen_bytes(d: *const CSiftDictSeen) -> u64 {
 pub unsafe fn sift_dictseen_free(d: *mut CSiftDictSeen) {
     unsafe { free_owned_handle(d) };
 }
-pub fn sift_dist_new() -> *mut CSiftDistSet {
-    pg_run(ptr::null_mut(), || unsafe { dist::new_set(crate::abi::vec::sift_host_current_mcxt()) })
+pub fn sift_dist_new() -> *mut DistSet {
+    pg_run(ptr::null_mut(), || DistSet::create(unsafe { McxtRef::from_raw(ptr::null_mut()) }))
 }
-pub unsafe fn sift_dist_add(s: *mut CSiftDistSet, v: u64) -> bool {
-    pg_run(false, || unsafe { dist::add(&mut *s, v) })
+pub unsafe fn sift_dist_add(s: *mut DistSet, v: u64) -> bool {
+    pg_run(false, || unsafe { (*s).add(v) })
 }
 static HT_SIMD_INIT_DONE: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" fn ht_rebind_cb(cpu: *const CSiftCpu) {

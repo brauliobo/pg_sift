@@ -1,8 +1,9 @@
 use super::table::{self, sift_ht_destroy, sift_ht_find};
 use crate::abi::vec::{
-    CSiftAggSlot64, CSiftDistSet, CSiftRadixShape, CSiftSaltedHT, CSiftTwoLevelHT, SIFT_HT_MIN_SLOTS, SIFT_HT_NO_EXT,
+    CSiftAggSlot64, CSiftRadixShape, CSiftSaltedHT, CSiftTwoLevelHT, SIFT_HT_MIN_SLOTS, SIFT_HT_NO_EXT,
     SIFT_TWOLEVEL_BUCKETS, SIFT_TWOLEVEL_THRESHOLD, sift_host_current_mcxt,
 };
+use crate::hash::dist::DistSet;
 use core::ptr;
 use sift_host::SiftError;
 use sift_ht::hash::hash_radix;
@@ -59,7 +60,7 @@ unsafe fn copy_slot_into(
             sift_pg_base::guard::copy_opt((*src).state_ptr(s), (*dst_ref).state_ptr(ns), dst_ref.ext_stride as usize);
         }
         if src.ext_dist_off != SIFT_HT_NO_EXT && !src.inline_ext {
-            let src_set = (*src).state_ptr(s).add(src.ext_dist_off as usize).cast::<*mut CSiftDistSet>();
+            let src_set = (*src).state_ptr(s).add(src.ext_dist_off as usize).cast::<*mut DistSet>();
             *src_set = ptr::null_mut();
         }
     }

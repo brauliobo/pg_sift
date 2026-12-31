@@ -132,23 +132,6 @@ pub struct CSiftBytes {
 }
 sift_pg_base::from_zeros!(CSiftBytes);
 pub use crate::hash::salted::CSiftSaltedHT;
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftDistSet {
-    pub cells: *mut u64,
-    pub cap: u32,
-    pub used: u32,
-    pub has_zero: bool,
-    pub wide: bool,
-    pub chunk: *mut *mut u8,
-    pub nchunk: u32,
-    pub chunk_cap: u32,
-    pub arena_used: u64,
-    pub arena_cap: u64,
-    pub final_count: u64,
-    pub arena_bytes: u64,
-    pub cxt: *mut HostMemCtx,
-}
 /// C-ABI mirror of `SiftRadixShape` (`src/agg/planning.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
