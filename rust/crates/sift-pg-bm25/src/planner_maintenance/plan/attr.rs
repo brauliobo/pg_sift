@@ -96,6 +96,20 @@ fn attr_param_node<'a>(n: Option<PlanNode<'a>>, coltype: u32, array: bool) -> Re
     // SAFETY: `base` is null or a live `Param` node.
     Ok(if attr_type_compat(coltype, t) { unsafe { PlanNode::from_raw(base.cast()) } } else { None })
 }
+fn add_param_test<'a>(
+    tests: &mut PlanList<'a>,
+    params: &mut PlanList<'a>,
+    col: i32,
+    op: i32,
+    param: Option<PlanNode<'a>>,
+) -> Result<bool, SiftError> {
+    let Some(param) = param else { return Ok(false) };
+    *tests = add_test(*tests, col, op, 0, &[], params.len() as i32)?;
+    let next = list_append(params.as_ptr().cast(), copy_object(param.as_ptr().cast())?)?;
+    // SAFETY: list_append returns a live list in the planner context.
+    *params = unsafe { PlanList::from_raw(next.cast()) };
+    Ok(true)
+}
 fn qual_test<'a>(
     ii: PlanIndex<'a>,
     clause: PlanNode<'a>,
@@ -165,15 +179,7 @@ fn qual_test<'a>(
                 *tests = add_test(*tests, col, code, dv, &[], -1)?;
                 return Ok(true);
             }
-            let Some(p) = attr_param_node(val, ty, false)? else {
-                return Ok(false);
-            };
-            let pidx = params.len() as i32;
-            *tests = add_test(*tests, col, code, 0, &[], pidx)?;
-            let next_params = list_append(params.as_ptr().cast(), copy_object(p.as_ptr().cast())?)?;
-            // SAFETY: `next_params` is a live planner list.
-            *params = unsafe { PlanList::from_raw(next_params.cast()) };
-            return Ok(true);
+            return add_param_test(tests, params, col, code, attr_param_node(val, ty, false)?);
         }
         NT_SAOP if list_len(ci.child.cast()) == 2 => {
             let (lhs, rhs) = list_pair(ci.child.cast());
@@ -209,15 +215,7 @@ fn qual_test<'a>(
                 *tests = add_test(*tests, col, op, 0, &arr.values, -1)?;
                 return Ok(true);
             }
-            let Some(p) = attr_param_node(rhs_ref, ty, true)? else {
-                return Ok(false);
-            };
-            let pidx = params.len() as i32;
-            *tests = add_test(*tests, col, op, 0, &[], pidx)?;
-            let next_params = list_append(params.as_ptr().cast(), copy_object(p.as_ptr().cast())?)?;
-            // SAFETY: `next_params` is a live planner list.
-            *params = unsafe { PlanList::from_raw(next_params.cast()) };
-            return Ok(true);
+            return add_param_test(tests, params, col, op, attr_param_node(rhs_ref, ty, true)?);
         }
         _ => {}
     }
