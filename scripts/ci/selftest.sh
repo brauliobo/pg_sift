@@ -841,14 +841,14 @@ assert "scripts/ci/base.sh" in ci_text, "ci.yml missing scripts/ci/base.sh call"
 # Paired and standalone slope selection: 68 named F2 cases across 4 shards via slope.py + F1 controls
 f2_cases = [l.split("\t")[0] for l in (repo / "test/mem/slope.tsv").read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
 f1_cases = [l.split("\t")[0] for l in (repo / "test/mem/slope-f1.tsv").read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
-assert len(f2_cases) == 72 and len(set(f2_cases)) == 72, f"expected 72 unique F2 slope cases, got {len(f2_cases)}"
+assert len(f2_cases) == 73 and len(set(f2_cases)) == 73, f"expected 73 unique F2 slope cases, got {len(f2_cases)}"
 assert len(f1_cases) >= 4 and len(set(f1_cases)) == len(f1_cases), f"unexpected F1 slope cases: {f1_cases}"
 shards = {}
 for k in range(1, 5):
     p = subprocess.run([sys.executable, "-I", str(repo / "scripts/mem/slope.py"), "list", "--shard", f"{k}/4"], capture_output=True, text=True, check=True)
     shards[k] = [l.strip() for l in p.stdout.splitlines() if l.strip()]
 flat = [n for v in shards.values() for n in v]
-assert len(flat) == 72 and set(flat) == set(f2_cases) and all(len(v) > 0 for v in shards.values()), f"unbalanced slope shards: {shards}"
+assert len(flat) == 73 and set(flat) == set(f2_cases) and all(len(v) > 0 for v in shards.values()), f"unbalanced slope shards: {shards}"
 PY
 	fi
 	# the process count is back to where it started: nothing a check began is left running

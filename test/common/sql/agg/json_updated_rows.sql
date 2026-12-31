@@ -59,6 +59,14 @@ SELECT count(*) AS problems FROM sift.check('u_t_col');
 REINDEX INDEX u_t_col;
 SELECT wrong() AS rebuilt;
 
+-- one member out of many is read, in rows that were updated and in rows that were not
+UPDATE u_t SET d = jsonb_set(d, '{nums}', (SELECT jsonb_object_agg('k' || j, (id + j) % 11) FROM generate_series(1, 12) j)) WHERE id % 5 = 1;
+SELECT wrong() AS updated_to_many_members;
+
+-- a granule whose rows get more than 65535 members in all
+UPDATE u_t SET d = jsonb_set(d, '{nums}', (SELECT jsonb_object_agg('k' || j, id + j) FROM generate_series(1, 130) j)) WHERE id < 900;
+SELECT wrong() AS updated_beyond_16_bits;
+
 DROP FUNCTION wrong();
 DROP TABLE queries, u_t;
 DROP FUNCTION doc(int, int);

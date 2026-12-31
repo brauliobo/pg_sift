@@ -130,7 +130,7 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
                 sift_r3_cdi_load_leaves_try(load_leaves, load_ctx, extra.as_ptr(), nextra)?;
             }
         }
-        remap_tids_inner(gm, tids, n)?;
+        sift_rs_cdi_remap_tids(gm, tids, n)?;
         let bloom = (*gm).attnum_bloom;
         if !parent.is_null() && !has_children {
             let mut any_match = false;
@@ -149,64 +149,84 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
                 return Ok(());
             }
         }
-        let mut copied = vec![false; nc.max(1)];
-        let mut orig_views: Vec<CColView> = Vec::new();
+        let mut copied = vec![false; nc];
+        let views = opt_slice_mut(views, nc);
+        let parent = opt_slice(parent, nc);
+        let rows = n as usize;
+        let mut elements: Vec<Option<PatchedElements>> = Vec::new();
+        let mut own = |v: &mut CColView, leaf: usize| match core::mem::replace(&mut copied[leaf], true) {
+            true => Ok(()),
+            false => splice_view(v, &[], rows, cx),
+        };
         for_each_gran_patch(gm, |pr| {
-            let leaf = patch_leaf(pr.attnum, ncols, leaf_attno);
             patch_check(pr, n)?;
-            if (pr.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
-                if !parent.is_null() {
-                    if orig_views.is_empty() {
-                        orig_views.resize(
-                            nc.max(1),
-                            CColView {
-                                kind: 0,
-                                i: ptr::null(),
-                                f: ptr::null(),
-                                s: ptr::null(),
-                                slen: ptr::null(),
-                                isnull: ptr::null(),
-                                tag: ptr::null(),
-                                keyp: ptr::null(),
-                                xpay: ptr::null(),
-                                xplen: ptr::null(),
-                                dcode: ptr::null(),
-                                dict: ptr::null(),
-                            },
-                        );
-                    }
-                    for (c, ov) in orig_views.iter_mut().enumerate().take(nc) {
-                        *ov = *views.add(c);
-                    }
-                    for &pc in opt_slice(parent, nc) {
-                        if pc >= 0 && (pc as usize) < nc {
-                            let pci = pc as usize;
-                            let v_pc = &*views.add(pci);
-                            if orig_views[pci].i == v_pc.i && !v_pc.i.is_null() && !v_pc.isnull.is_null() {
-                                orig_views[pci].i = copy_buf(v_pc.i, n as usize, cx)?;
-                                orig_views[pci].isnull = copy_buf(v_pc.isnull, n as usize, cx)?;
-                            }
-                        }
-                    }
+            let row = usize::from(pr.row_ordinal);
+            if !is_group(pr) {
+                let leaf = usize::try_from(patch_leaf(pr.attnum, ncols, leaf_attno)).unwrap_or(nc);
+                let Some(v) = views.get_mut(leaf).filter(|v| is_loaded(v)) else { return Ok(()) };
+                own(v, leaf)?;
+                if !v.keyp.is_null() {
+                    set(v.keyp, rows, row, (pr.flags & SIFT_CDCOL_KEY_ABSENT) == 0);
                 }
-                let orig_ptr = if orig_views.is_empty() { ptr::null() } else { orig_views.as_ptr() };
-                patch_group_views(pr, ncols, parent, views, orig_ptr, &mut copied, n, cx)?;
+                return put_cell(v, (pr.attnum, col_kind(pr.flags)), &patch_cell(pr), row, rows, cx);
+            }
+            if elements.is_empty() {
+                elements = PatchedElements::of_parents(views, parent, rows);
+            }
+            walk_group(group_payload(pr), |leaf, kind, is_elem, j, count, cell| {
+                let li = usize::from(leaf);
+                let Some(v) = views.get_mut(li).filter(|v| j == 0 && is_loaded(v)) else { return Ok(()) };
+                if is_elem {
+                    return elements_of(&mut elements, parent, li).map_or(Ok(()), |e| e.change(row, count as usize));
+                }
+                own(v, li)?;
+                cell.map_or(Ok(()), |cell| put_group_cell_of(v, (leaf, kind), cell, row, rows, cx))
+            })
+        })?;
+        elements.iter_mut().for_each(|e| *e = e.take().filter(PatchedElements::is_changed));
+        if elements.iter().all(Option::is_none) {
+            return Ok(());
+        }
+        for (li, v) in views.iter_mut().enumerate().filter(|(_, v)| is_loaded(v)) {
+            if let Some(e) = elements_of(&mut elements, parent, li) {
+                let (changes, n) = e.changes();
+                splice_view(v, changes, n, cx)?;
+            }
+        }
+        for_each_gran_patch(gm, |pr| {
+            if !is_group(pr) {
                 return Ok(());
             }
-            if leaf >= 0 && leaf < ncols {
-                let li = leaf as usize;
-                let v = &mut *views.add(li);
-                if !v.isnull.is_null() || !v.keyp.is_null() {
-                    if !copied[li] {
-                        copy_view_resize(v, 0, 0, 0, n as u32, cx)?;
-                        copied[li] = true;
-                    }
-                    put_cell(v, pr, n as usize, cx)?;
+            let mut place = None;
+            walk_group(group_payload(pr), |leaf, kind, is_elem, j, _, cell| {
+                let li = usize::from(leaf);
+                let Some(v) = views.get_mut(li).filter(|v| is_elem && is_loaded(v)) else { return Ok(()) };
+                if j == 0 {
+                    place = elements_of(&mut elements, parent, li)
+                        .and_then(|e| Some((e.start_of(pr.row_ordinal.into())?, e.total())));
                 }
-            }
-            Ok(())
-        })?;
-        Ok(())
+                let (Some((start, total)), Some(cell)) = (place, cell) else { return Ok(()) };
+                put_group_cell_of(v, (leaf, kind), cell, start + j as usize, total, cx)
+            })
+        })
+    }
+}
+fn elements_of<'a>(
+    elements: &'a mut [Option<PatchedElements>],
+    parent: &[i16],
+    leaf: usize,
+) -> Option<&'a mut PatchedElements> {
+    elements.get_mut(usize::try_from(*parent.get(leaf)?).ok()?)?.as_mut()
+}
+fn patch_cell(p: &CSiftColDeltaPatch) -> CSiftCell {
+    CSiftCell {
+        isnull: (p.flags & SIFT_CDCOL_IS_NULL) != 0,
+        tag: if (p.flags & SIFT_CDCOL_HAS_TAG) != 0 { p.tag } else { 0 },
+        i: p.val_bits as i64,
+        f: f64::from_bits(p.val_bits),
+        s: p.val_bits as usize as *const _,
+        slen: u32::from(p.vlen),
+        ..CSiftCell::default()
     }
 }
 /* ---- idx_exc.c: exception merging ---- */

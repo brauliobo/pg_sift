@@ -1,11 +1,11 @@
 -- Summaries refreshed after an update that changes how many members the documents of built rows have: what is stored must be what the heap gives.
 \set ECHO none
 built|cuts|t|t|sums|t|members|t
-updated|cuts|t|f|sums|t|members|t
+updated|cuts|t|t|sums|t|members|t
 refresh|done|done
-refreshed|cuts|t|f|sums|t|members|t
+refreshed|cuts|t|t|sums|t|members|t
 refresh|done|done
-refreshed again|cuts|t|f|sums|t|members|t
+refreshed again|cuts|t|t|sums|t|members|t
 refresh|done|done
 base rebuilt|cuts|t|t|sums|t|members|t
 clean|t
