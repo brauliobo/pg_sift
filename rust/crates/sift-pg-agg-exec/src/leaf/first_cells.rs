@@ -402,22 +402,13 @@ pub(crate) unsafe fn create_allocset(
     parent: *mut HostMemCtx,
     kind: i32,
 ) -> Result<*mut HostMemCtx, sift_host::SiftError> {
-    let mut mcxt_create_index1 = 0;
-    let mut context = core::ptr::null_mut();
-    let mut mcxt_create_ptr2 = core::ptr::null_mut();
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_mcxt_create(
-                i64::from(kind),
-                &mut mcxt_create_index1,
-                parent.cast(),
-                &mut context,
-                &mut mcxt_create_ptr2,
-                eb,
-            )
-        })?
-    };
-    Ok(context.cast())
+    use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, guard};
+    Ok(match kind {
+        1 => PgMemCtx::small(unsafe { McxtRef::from_raw(parent) }, c"sift window frame emit")?.into_raw(),
+        2 => PgMemCtx::small(unsafe { McxtRef::from_raw(parent) }, c"sift window spill batch")?.into_raw(),
+        3 => guard(|| unsafe { crate::host::sift_mem_allocset_create(parent, c"sift window partsort mem".as_ptr()) })?,
+        _ => guard(|| unsafe { crate::host::sift_mem_allocset_create(parent, c"sift window frame".as_ptr()) })?,
+    })
 }
 pub unsafe fn sift_r3_get_typlenbyval(typid: u32) -> Result<(i16, bool), sift_host::SiftError> {
     unsafe {

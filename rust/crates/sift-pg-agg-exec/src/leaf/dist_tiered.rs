@@ -474,14 +474,10 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
             off: 0,
             st: Ok(()),
         };
-        let cb: *const u8 = if (*g).dist_put.is_some() {
-            (fused_flush_cb as *const ()).cast()
-        } else {
+        let flush_mode = (*g).dist_put.is_some();
+        if !flush_mode {
             match crate::leaf::dist_tiered::ensure_fused_spill(g, set, f, None) {
-                Ok(fs) => {
-                    ctx.fs = fs;
-                    (fused_drain_spill_cb as *const ()).cast()
-                }
+                Ok(fs) => ctx.fs = fs,
                 Err(st) => {
                     if !by_gid.is_null() {
                         sift_host_free(by_gid);
@@ -490,9 +486,20 @@ pub(crate) unsafe fn dt_fused_flush_to_dist(
                     return Err(st);
                 }
             }
-        };
-        let st =
-            crate::guard::call_host(|eb| super::leaves::sift_pg_fused_drain(fd.cast(), cb, (&raw mut ctx).cast(), eb));
+        }
+        let st = super::direct::try_pg(|| {
+            let mut it = crate::hash::fused::CSiftFusedIter { bucket: 0, idx: 0, drain: false };
+            let (mut gid, mut val, mut mask) = (0u32, 0u64, 0u64);
+            crate::hash::fused::sift_fused_iter_init(fd.cast(), &mut it, true);
+            while crate::hash::fused::sift_fused_iter_next(fd.cast(), &mut it, &mut gid, &mut val, &mut mask) {
+                if flush_mode {
+                    fused_flush_cb((&raw mut ctx).cast(), gid, val, mask);
+                } else {
+                    fused_drain_spill_cb((&raw mut ctx).cast(), gid, val, mask);
+                }
+            }
+            crate::hash::fused::sift_fused_free(fd.cast());
+        });
         if !by_gid.is_null() {
             sift_host_free(by_gid);
         }

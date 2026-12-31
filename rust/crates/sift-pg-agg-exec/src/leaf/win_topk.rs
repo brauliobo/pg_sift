@@ -11,6 +11,9 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSlot, PgExprContext};
 use sift_host::SiftError;
+use sift_pg_base::pg::executor::Slot;
+use sift_pg_base::pg::guard;
+use sift_pg_sys::pg;
 pub unsafe fn sift_r3_tf_put_strview(data: *mut u8, r: u16, d: usize) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::guard::call_host(|eb| super::leaves::sift_pg_tf_put_strview(data.cast(), u64::from(r), d as u64, eb))
@@ -58,35 +61,33 @@ pub(crate) unsafe fn eval_fold_expr(
     expr: *mut sift_abi::PgNode,
     reset_after: bool,
 ) -> Result<(usize, bool), sift_host::SiftError> {
-    let mut datum = 0;
-    let mut null_flag = 0;
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_tf_eval_expr(
-                econtext.cast(),
-                scantuple.cast(),
-                outertuple.cast(),
-                expr.cast(),
-                u64::from(reset_after),
-                &mut datum,
-                &mut null_flag,
-                eb,
-            )
-        })?
-    };
-    Ok((datum as usize, null_flag != 0))
+    let ec = econtext.cast::<pg::ExprContext>();
+    let state = expr.cast::<pg::ExprState>();
+    let eval = sift_pg_base::guard::require_cb(unsafe { (*state).evalfunc }, "evalfunc")?;
+    Ok(guard(|| unsafe {
+        if !scantuple.is_null() {
+            (*ec).ecxt_scantuple = scantuple.cast();
+        }
+        if !outertuple.is_null() || !scantuple.is_null() {
+            (*ec).ecxt_outertuple = outertuple.cast();
+        }
+        let mut nl = false;
+        let datum = eval(state, ec, &mut nl);
+        if reset_after {
+            crate::pg::externs::MemoryContextReset((*ec).ecxt_per_tuple_memory.cast());
+        }
+        (datum as usize, nl)
+    })?)
 }
 pub unsafe fn sift_r3_tf_slot_getattr(
     slot: *mut HostSlot,
     attno: c_int,
 ) -> Result<(usize, bool), sift_host::SiftError> {
-    unsafe {
-        let (mut datum, mut null_flag) = (0, 0);
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_tf_slot_getattr(i64::from(attno), slot.cast(), &mut datum, &mut null_flag, eb)
-        })?;
-        Ok((datum as usize, null_flag != 0))
-    }
+    let val = unsafe { &*slot }.value((attno - 1) as usize)?;
+    Ok(match val {
+        Some(v) => (v as usize, false),
+        None => (0, true),
+    })
 }
 pub unsafe fn sift_r3_tf_set_outer_tuple(econtext: *mut PgExprContext, spine: *mut u8) {
     unsafe { super::direct::sift_leaf_outer(econtext.cast(), spine.cast()) };
@@ -526,15 +527,9 @@ pub unsafe fn sift_r3_topk_run_init_pg(
     cx: *mut HostMemCtx,
     desc: *mut sift_abi::PgTupleDesc,
 ) -> Result<(i32, *mut HostMemCtx), SiftError> {
-    let mut natts = 0;
-    let mut mcxt_create_ptr1 = desc;
-    let mut context = core::ptr::null_mut();
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_mcxt_create(4, &mut natts, cx.cast(), &mut mcxt_create_ptr1, &mut context, eb)
-        })?
-    };
-    Ok((natts as i32, context.cast()))
+    let natts = unsafe { sift_pg_base::sys::pg_tupdesc_natts(desc.cast()) };
+    let tmp = guard(|| unsafe { crate::host::sift_mem_allocset_create(cx, c"sift agg top k".as_ptr()) })?;
+    Ok((natts, tmp))
 }
 pub unsafe fn sift_r3_topk_tmp_release(tmp: *mut HostMemCtx, uses: *mut u32) {
     unsafe {

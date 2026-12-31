@@ -638,17 +638,6 @@ SiftStatus sift_two_pg_exec(TwoState *arg0, void **arg1, SiftErrBuf *err) { SIFT
 #include "col/hll.h"
 #include "core/ffi.h"
 #include "postgres/callbacks/exec.h"
-static inline void sift_fused_drain(SiftFusedDistinct *f, SiftFusedVisitFn fn, void *arg)
-{
-	SiftFusedIter it;
-	uint32		gid;
-	uint64		val;
-	uint64		mask;
-	sift_fused_iter_init(f, &it, true);
-	while (sift_fused_iter_next(f, &it, &gid, &val, &mask))
-		fn(arg, gid, val, mask);
-	sift_fused_free(f);
-}
 SiftStatus sift_pg_rw_fifo(void *ptr0, void *ptr1, void *ptr2, void *ptr3, void *ptr4, void **ptr5, uint64 value0, uint64 *value1, SiftErrBuf *err)
 {
 	SiftStatus st;
@@ -747,29 +736,11 @@ SiftStatus sift_pg_mem(void *ptr0, uint64 value0, uint64 value1, SiftErrBuf *err
 		else
 			sift_mem_assert_sampled((SiftMemTracker *)ptr0);
 	); }
-SiftStatus sift_pg_mcxt_create(int64 num0, int64 *num1, void *ptr0, void **ptr1, void **ptr2, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		if (num0 == 4) {
-			(*ptr2) = sift_mem_allocset_create(ptr0, "sift agg top k");
-			(*num1) = ((TupleDesc)(*ptr1))->natts;
-		} else {
-			(*ptr1) = num0 == 1 ? AllocSetContextCreate(ptr0, "sift window frame emit", ALLOCSET_SMALL_SIZES)
-					  : num0 == 2
-						  ? AllocSetContextCreate(ptr0, "sift window spill batch", ALLOCSET_SMALL_SIZES)
-					  : num0 == 3 ? sift_mem_allocset_create(ptr0, "sift window partsort mem")
-								  : sift_mem_allocset_create(ptr0, "sift window frame");
-		}
-	); }
-SiftStatus sift_pg_exec_proc_node(void *ptr0, void **ptr1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		TupleTableSlot *ts;
-		ts = ExecProcNode(ptr0);
-		(*ptr1) = TupIsNull(ts) ? NULL : ts;
-	); }
 SiftStatus sift_pg_fused_create(void *ptr0, void **ptr1, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY((*ptr1) = sift_fused_create(ptr0, value1)); }
 SiftStatus sift_pg_fused_each(void *ptr0, void *ptr1, void *ptr2, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		sift_fused_set_budget(ptr0, value1);
 		sift_fused_each(ptr0, (SiftFusedVisitFn)ptr1, ptr2);
 	); }
-SiftStatus sift_pg_fused_drain(void *ptr0, void *ptr1, void *ptr2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_fused_drain(ptr0, (SiftFusedVisitFn)ptr1, ptr2)); }
 SiftStatus sift_pg_cells_enter(void *ptr0, void *ptr1, void **ptr2, void *ptr3, void **ptr4, uint64 value0, uint64 value1, SiftErrBuf *err) {
 	SiftStatus st;
 	MemoryContext volatile saved_cx = CurrentMemoryContext;

@@ -826,26 +826,3 @@ SiftStatus sift_pg_th_eq_match(void *ptr0, void *ptr1, uint64 *value1, SiftErrBu
 		ResetExprContext(((R3TwoHash *)ptr0)->pg_keys->econtext);
 	); }
 SiftStatus sift_pg_tf_put_strview(void *ptr0, uint64 value0, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_agg_result_put(TEXTOID, ptr0, (uint16)value0, datumCopy((Datum)value1, false, -1))); }
-SiftStatus sift_pg_tf_eval_expr(void *ptr0, void *ptr1, void *ptr2, void *ptr3, uint64 value0, uint64 *value1, uint64 *value2, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		bool nl = false;
-		if (ptr1) {
-			(void)(((ExprContext *)ptr0)->ecxt_scantuple = ptr1);
-		} else {
-			(void)0;
-		}
-		if ((ptr2 || ptr1)) {
-			(void)(((ExprContext *)ptr0)->ecxt_outertuple = ptr2);
-		} else {
-			(void)0;
-		}
-		(*value1) = (uint64)ExecEvalExpr(ptr3, ptr0, &nl);
-		(*value2) = nl;
-		if (value0) {
-			ResetExprContext((ExprContext *)ptr0);
-		}
-	); }
-SiftStatus sift_pg_tf_slot_getattr(int64 num0, void *ptr0, uint64 *value0, uint64 *value1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		bool nl = false;
-		(*value0) = (uint64)slot_getattr(ptr0, (int)num0, &nl);
-		(*value1) = nl;
-	); }

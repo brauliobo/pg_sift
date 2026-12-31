@@ -182,11 +182,18 @@ pub unsafe fn sift_r3_th_init_pg(
 pub unsafe fn sift_r3_th_exec_proc_node(
     ps: *mut sift_pg_base::sys::pg::PlanState,
 ) -> Result<*mut HostSlot, sift_host::SiftError> {
-    unsafe {
-        let mut tuple_slot = core::ptr::null_mut();
-        crate::guard::call_host(|eb| super::leaves::sift_pg_exec_proc_node(ps.cast(), &mut tuple_slot, eb))?;
-        Ok(tuple_slot.cast())
-    }
+    use sift_pg_base::pg::executor::Slot;
+    use sift_pg_base::pg::guard;
+    Ok(guard(|| unsafe {
+        if !(*ps).chgParam.is_null() {
+            sift_pg_sys::pg::ExecReScan(ps);
+        }
+        let Some(exec) = (*ps).ExecProcNode else {
+            return core::ptr::null_mut();
+        };
+        let ts = exec(ps).cast::<HostSlot>();
+        if ts.is_null() || (&*ts).is_empty() { core::ptr::null_mut() } else { ts }
+    })?)
 }
 pub unsafe fn sift_r3_th_plan_rows(ps: *const sift_pg_base::sys::pg::PlanState) -> f64 {
     unsafe { super::direct::sift_leaf_rows(ps.cast()) }
