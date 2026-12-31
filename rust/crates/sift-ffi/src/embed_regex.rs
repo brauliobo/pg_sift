@@ -92,20 +92,20 @@ pub unsafe extern "C" fn sift_embed_regcomp(
     unsafe { regcomp_entry(re, pattern, len, cflags) }
 }
 
-fn regexec_safe(rx: &mut Regex, slice: &[u32], search_start: usize, out: &mut [EmbedRegMatch]) -> c_int {
+fn regexec_safe(rx: &mut Regex, slice: &[u32], search_start: usize, matches: &mut [EmbedRegMatch]) -> c_int {
     let mut stack_buf = [RegMatch::default(); 16];
     let mut heap_buf = Vec::new();
-    let match_slice: &mut [RegMatch] = if out.is_empty() {
+    let match_slice: &mut [RegMatch] = if matches.is_empty() {
         &mut []
-    } else if out.len() <= stack_buf.len() {
-        &mut stack_buf[..out.len()]
+    } else if matches.len() <= stack_buf.len() {
+        &mut stack_buf[..matches.len()]
     } else {
-        heap_buf.resize(out.len(), RegMatch::default());
+        heap_buf.resize(matches.len(), RegMatch::default());
         &mut heap_buf[..]
     };
     match rx.exec(slice, search_start, match_slice) {
         Ok(()) => {
-            for (dst, src) in out.iter_mut().zip(match_slice.iter()) {
+            for (dst, src) in matches.iter_mut().zip(match_slice.iter()) {
                 dst.rm_so = src.rm_so as c_long;
                 dst.rm_eo = src.rm_eo as c_long;
             }
@@ -250,9 +250,9 @@ pub unsafe extern "C" fn sift_embed_regfree(re: *mut EmbedRegexT) {
 }
 
 #[cfg(feature = "host-embed")]
-fn regerror_safe(errcode: c_int, out: &mut [u8]) -> usize {
+fn regerror_safe(errcode: c_int, errbuf: &mut [u8]) -> usize {
     let bytes = error_message(errcode).as_bytes();
-    let _ = sift_pg_base::cstr::write_cstr_buf(out, bytes);
+    let _ = sift_pg_base::cstr::write_cstr_buf(errbuf, bytes);
     bytes.len() + 1
 }
 
