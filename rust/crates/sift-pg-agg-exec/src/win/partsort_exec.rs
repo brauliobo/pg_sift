@@ -5,7 +5,6 @@ use crate::c::sift_host_free;
 use crate::common::pg_alloc_bytes;
 use crate::leaf::{create_allocset, datum_column};
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
-use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::views::VecView;
 use crate::win::partsort::{
     CPartSort, CSiftAggBatch, CSiftAggSource, CSiftWinPsSpec, CSiftWinSpillOut, PS_MIN_CAP, PsCol, SIFT_CELL_STATE_NAN,
@@ -21,6 +20,7 @@ use core::ptr;
 use sift_abi::float::f8_cmp;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::check_interrupts;
 use sift_vec::{VEC_LEN, VEC_WORDS};

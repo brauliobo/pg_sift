@@ -336,7 +336,7 @@ pub unsafe fn sift_rs_group_rows_if_over(g: *mut c_void, arena_cap: u64) -> Resu
             return Ok(());
         }
         if (*g).frozen {
-            crate::guard::call_host(|eb| sift_r3_sp_rows_spill_if_grown(g.cast(), eb))?;
+            crate::spill::rows::rows_spill_if_grown(g)?;
             return native_group_mem_check(g, false);
         }
         if (*g).nsets() == 1 && !group_rows_sorting(g) {
@@ -378,7 +378,7 @@ pub unsafe fn sift_rs_group_spill_open(g: *mut c_void) -> Result<(), SiftError> 
         Ok(())
     }
 }
-unsafe fn vec_row_bytes(v: *const crate::spill::rows_abi::SiftVec, r: u16) -> Result<u64, sift_host::SiftError> {
+unsafe fn vec_row_bytes(v: *const sift_pg_col::host::types::SiftVec, r: u16) -> Result<u64, sift_host::SiftError> {
     unsafe {
         let Some(v) = v.as_ref() else {
             return Ok(0);

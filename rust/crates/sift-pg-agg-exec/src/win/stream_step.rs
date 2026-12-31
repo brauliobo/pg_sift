@@ -3,7 +3,6 @@ use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::common::pg_alloc_bytes;
 use crate::group::abi::SIFT_SEL_SLACK;
 use crate::shared::exec_abi_vec::CSiftVec;
-use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::win::rolling::{rolling_bytes, rolling_eval, rolling_needed_cap, rolling_push_input, rolling_reset};
 use crate::win::stream::{
     accumulate, bit_at, close_partition, col_ptr, colv_ptr, default_of, drain, emit_row, finish_peer, grow_ring,
@@ -21,6 +20,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::check_interrupts;
 use sift_simd::bits::mask_to_sel16;

@@ -304,92 +304,6 @@ pub unsafe fn sift_r3_rw_spec_nvec(spec: *const sift_abi::handles::SiftAggSpec) 
 pub unsafe fn sift_r3_rw_acc_op(call: *const u8) -> c_int {
     unsafe { crate::abi::inline::group_acc_op(call.cast()) as c_int }
 }
-pub(crate) unsafe fn sift_r3_rw_alloc_rows(
-    g: *mut u8,
-    size: usize,
-    nslots: i32,
-    nkeys: i32,
-    nvec: i32,
-    slot_sz: usize,
-    input_sz: usize,
-    _vec_bytes: usize,
-    out_rs: &mut *mut u8,
-    out_cx: &mut *mut sift_abi::HostMemCtx,
-    out_slot: &mut *mut u8,
-    out_input: &mut *mut u8,
-    out_keyvec: &mut *mut u8,
-    out_argvec: &mut *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::leaf::direct::try_out(
-            || {
-                let g = &*g.cast::<crate::group::abi::CSiftAggGroup>();
-                let cx: *mut sift_abi::HostMemCtx = sift_pg_sys::pg::AllocSetContextCreateInternal(
-                    g.cx.cast(),
-                    c"sift agg group rows".as_ptr(),
-                    0,
-                    1024,
-                    8192,
-                )
-                .cast();
-                crate::pg::externs::CurrentMemoryContext = cx;
-                let zeroed = |bytes| crate::abi::pg_sys::MemoryContextAllocZero(cx, bytes);
-                let vectors = |n: i32| zeroed(n.max(1) as usize * size_of::<*mut u8>());
-                (
-                    zeroed(size),
-                    cx,
-                    zeroed(nslots as usize * slot_sz),
-                    crate::abi::pg_sys::MemoryContextAlloc(cx, nslots as usize * input_sz),
-                    vectors(nkeys),
-                    vectors(nvec),
-                )
-            },
-            |(result_rs, result_cx, result_slot, result_input, keyvec, argvec)| {
-                *out_rs = result_rs.cast();
-                *out_cx = result_cx;
-                *out_slot = result_slot.cast();
-                *out_input = result_input.cast();
-                *out_keyvec = keyvec.cast();
-                *out_argvec = argvec.cast();
-            },
-        )
-    }
-}
-pub(crate) unsafe fn sift_r3_rw_init_slot(
-    cx: *mut sift_abi::HostMemCtx,
-    vec_bytes: usize,
-    hb: *mut u8,
-) -> Result<*mut u8, sift_host::SiftError> {
-    let mut slot_data = core::ptr::null_mut();
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_rw_init_slot(cx, hb.cast(), &mut slot_data, vec_bytes as u64, eb)
-        })?;
-        Ok(slot_data)
-    }
-}
-pub(crate) unsafe fn sift_r3_rw_hbytes_init(
-    cx: *mut sift_abi::HostMemCtx,
-    hb: *mut u8,
-) -> Result<(), sift_host::SiftError> {
-    super::direct::try_pg(|| unsafe { crate::abi::inline::sift_hbytes_init(hb.cast(), cx) })
-}
-pub unsafe fn sift_r3_rw_hbytes_align(hb: *mut u8) -> Result<(), sift_host::SiftError> {
-    super::direct::try_pg(|| unsafe {
-        let hb = hb.cast::<crate::abi::agg::CSiftHugeBytes>();
-        let hb = &mut *hb;
-        let pad = ((hb.len + 7) & !7) - hb.len;
-        if pad > 0 {
-            sift_pg_base::guard::opt_slice_mut(crate::abi::inline::sift_hbytes_room(hb, pad), pad).fill(0);
-            hb.len += pad;
-        }
-    })
-}
-pub unsafe fn sift_r3_rw_put_datum_byref(hb: *mut u8, d: usize, typlen: i16) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::guard::call_host(|eb| super::leaves::sift_pg_put_datum_byref(i64::from(typlen), hb.cast(), d as u64, eb))
-    }
-}
 pub unsafe fn sift_r3_rw_row_prepare(fn_ptr: *mut u8, arg: *mut u8) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_pg(|| {
@@ -409,44 +323,6 @@ pub unsafe fn sift_r3_rw_update_set(
         let bs = crate::common::batch_sel_all(n);
         crate::guard::call_host(|err| {
             sift_rs_group_update_set(g.cast(), set_idx, &bs, keyvec.cast(), argvec.cast(), err)
-        })
-    }
-}
-pub unsafe fn sift_r3_rw_sort_begin(
-    cx: *mut sift_abi::HostMemCtx,
-    work_kb: c_int,
-) -> Result<*mut u8, sift_host::SiftError> {
-    let mut sort_state = core::ptr::null_mut();
-    unsafe {
-        crate::guard::call_host(|eb| {
-            super::leaves::sift_pg_rw_sort_begin(i64::from(work_kb), cx, &mut sort_state, eb)
-        })?;
-    }
-    Ok(sort_state.cast())
-}
-pub unsafe fn sift_r3_rw_sort_put_bytea(sort: *mut u8, buf: *mut u8, len: u32) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::guard::call_host(|eb| super::leaves::sift_pg_rw_sort_put(sort.cast(), buf.cast(), u64::from(len), eb))
-    }
-}
-pub unsafe fn sift_r3_rw_sort_perform(sort: *mut u8) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        super::direct::try_pg(|| {
-            crate::shared::externs::tuplesort_performsort(sort.cast());
-        })
-    }
-}
-pub unsafe fn sift_r3_rw_sort_get_bytea(sort: *mut u8) -> Result<*const u8, sift_host::SiftError> {
-    let mut payload = core::ptr::null_mut();
-    unsafe {
-        crate::guard::call_host(|eb| super::leaves::sift_pg_rw_sort_get(sort.cast(), &mut payload, eb))?;
-    }
-    Ok(payload.cast())
-}
-pub unsafe fn sift_r3_rw_sort_end(sort: *mut u8) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        super::direct::try_pg(|| {
-            crate::shared::externs::tuplesort_end(sort.cast());
         })
     }
 }
@@ -508,18 +384,14 @@ pub unsafe fn sift_r3_rw_held_next(
     }
     Ok(rw_fifo_value1 != 0)
 }
-pub unsafe fn sift_r3_rw_free_resources(
-    held_slot: *mut u8,
+pub unsafe fn sift_r3_rw_free_held(
+    held_slot: *mut sift_abi::HostSlot,
     held: *mut u8,
-    cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         super::direct::try_pg(|| {
-            if !held_slot.is_null() {
-                crate::abi::pg_sys::ExecDropSingleTupleTableSlot(held_slot.cast());
-            }
+            crate::abi::pg_sys::ExecDropSingleTupleTableSlot(held_slot);
             crate::host::sift_agg_fifo_close(held.cast());
-            sift_pg_base::abi::externs::MemoryContextDelete(cx.cast());
         })
     }
 }

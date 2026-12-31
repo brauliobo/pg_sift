@@ -1,475 +1,148 @@
-use crate::c::sift_host_free;
+use crate::abi::vec::CSiftVec;
 use crate::group::abi::CSiftAggGroup;
-use crate::spill::group::sift_rs_group_reset_state;
-use crate::spill::rows::{file_of, rows_unlock, stage_flush};
-use crate::spill::rows_abi::*;
+use crate::leaf::spill_stream::{sift_r3_rw_group_finish, sift_r3_rw_update_set};
+use crate::shared::exec_abi_vec::CSiftVecParts;
+use crate::spill::group::native_group_reset_state;
+use crate::spill::key_sort::KeySort;
+use crate::spill::rows::{RowFile, rows_of, rows_unlock};
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::SpillFile;
-unsafe fn head_read(mut p: *const u8, h: &mut RowHead) -> *const u8 {
+use sift_agg_exec::spilled_rows::{ColumnValues, RowBatch};
+use sift_host::SiftError;
+use sift_pg_base::pg::{PgMcxtGuard, check_interrupts};
+fn gone() -> SiftError {
+    SiftError::invariant("the spilled rows of a group are gone")
+}
+fn vector(rows: u16, ColumnValues { kind, words, valid, nan }: ColumnValues<'_>) -> Result<CSiftVec, SiftError> {
+    // SAFETY: `words`, `valid`, and `nan` come from `RowBatch` and live for the batch.
     unsafe {
-        let header = *p;
-        p = p.add(1);
-        *h = RowHead {
-            tag: header >> ROW_TAG_SHIFT,
-            flags: header & ROW_FLAGS,
-            scale: 0,
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        };
-        if h.tag == 0 {
-            return p;
-        }
-        sift_pg_base::guard::copy_opt(p, (&raw mut h.scale).cast::<u8>(), 2);
-        p = p.add(2);
-        if (h.tag as i32) - 1 == (SVEC_DATUM as i32) {
-            sift_pg_base::guard::copy_opt(p, (&raw mut h.typid).cast::<u8>(), 4);
-            p = p.add(4);
-            sift_pg_base::guard::copy_opt(p, (&raw mut h.typlen).cast::<u8>(), 2);
-            p = p.add(2);
-            h.typbyval = *p != 0;
-            p = p.add(1);
-        }
-        p
+        CSiftVec::from_parts(CSiftVecParts {
+            data: words.as_mut_ptr().cast(),
+            all_valid: valid.is_none(),
+            valid: valid.map_or(ptr::null_mut(), |words| words.as_mut_ptr()),
+            sel: ptr::null_mut(),
+            len: rows,
+            dense: true,
+            r#type: kind.vtype,
+            scale: kind.scale,
+            dict: ptr::null(),
+            nan: nan.map_or(ptr::null(), |words| words.as_ptr()),
+            typid: kind.typid,
+            typlen: kind.typlen,
+            typbyval: kind.typbyval,
+        })
     }
 }
-unsafe fn row_input(mut p: *const u8, inp: &mut RowInput) -> *const u8 {
+/// Gives the rows of the batch to the groups, as rows of the input.
+unsafe fn use_batch(g: *mut CSiftAggGroup, batch: &mut RowBatch) -> Result<(), SiftError> {
+    let (set, rows) = (i32::from(batch.set()), batch.rows());
+    if rows == 0 {
+        return Ok(());
+    }
+    let address = |long: &[u64]| long.as_ptr().expose_provenance() as u64;
+    let columns = batch.columns().iter_mut();
+    let mut vectors: Vec<_> = columns
+        .map(|column| column.finish(rows, address).map(|values| vector(rows as u16, values)).transpose())
+        .collect::<Result<_, _>>()?;
+    let columns: Vec<*mut u8> =
+        vectors.iter_mut().map(|v| v.as_mut().map_or(ptr::null_mut(), |v| ptr::from_mut(v).cast())).collect();
+    // SAFETY: the vectors live until the end of this function. Nobody borrows the spilled rows, which this can add to.
     unsafe {
-        p = head_read(p, &mut inp.head);
-        inp.len = 0;
-        if (inp.head.flags & ROW_VALID) != 0 {
-            let t = (inp.head.tag as i32) - 1;
-            if t == (SVEC_STRVIEW as i32) || t == (SVEC_DATUM as i32) {
-                sift_pg_base::guard::copy_opt(p, (&raw mut inp.len).cast::<u8>(), 4);
-                p = p.add(4);
-            } else {
-                inp.len = vec_cell_size(t) as u32;
-            }
-        }
-        inp.payload = p;
-        p.add(inp.len as usize)
+        let (keys, arguments) = columns.split_at((&*(*g).spec).keys.len().min(columns.len()));
+        sift_r3_rw_update_set(g.cast(), set, rows as u16, keys.as_ptr(), arguments.as_ptr())?;
     }
+    batch.clear();
+    Ok(())
 }
-fn slot_is(sl: &RowSlot, h: &RowHead) -> bool {
-    h.tag == sl.tag
-        && (h.tag == 0
-            || (h.scale == sl.vec.scale && h.typid == sl.typid && h.typlen == sl.typlen && h.typbyval == sl.typbyval))
-}
-fn slot_begin(sl: &mut RowSlot, h: &RowHead) {
-    sl.tag = h.tag;
-    sl.typid = h.typid;
-    sl.typlen = h.typlen;
-    sl.typbyval = h.typbyval;
-    sl.vec = SiftVec {
-        data: sl.data.cast(),
-        dense: true,
-        vtype: (h.tag as i32) - 1,
-        scale: h.scale,
-        typid: h.typid,
-        typlen: h.typlen,
-        typbyval: h.typbyval,
-        ..SiftVec::default()
-    };
-    sl.valid = [0; SIFT_VEC_WORDS];
-    sl.nan = [0; SIFT_VEC_WORDS];
-    sl.bytes.len = 0;
-    sl.all_valid = true;
-    sl.any_nan = false;
-}
-unsafe fn slot_add(sl: &mut RowSlot, r: u16, inp: &RowInput) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (flags, p, len) = (inp.head.flags, inp.payload, inp.len);
-        let t = (sl.tag as i32) - 1;
-        let width = vec_cell_size(t);
-        if (flags & ROW_VALID) != 0 {
-            sl.valid[(r >> 6) as usize] |= 1u64 << (r & 63);
-            if t == (SVEC_STRVIEW as i32) {
-                let s = &mut *sl.data.cast::<SiftStrView>().add(r as usize);
-                sift_pg_base::guard::opt_slice_mut(core::ptr::from_mut(s).cast::<u8>(), 16).fill(0);
-                s.len = len;
-                if len <= 12 {
-                    sift_pg_base::guard::copy_opt(p, core::ptr::from_mut(s).cast::<u8>().add(4), len as usize);
-                } else {
-                    sift_pg_base::guard::copy_opt(p, s.prefix.as_mut_ptr(), 4);
-                    s.u = sl.bytes.len as u64;
-                    (sift_r3_sp_hbytes_put((&raw mut sl.bytes).cast(), p.cast(), len as usize))?;
-                }
-            } else if t == (SVEC_DATUM as i32) {
-                let dst = sl.data.cast::<usize>().add(r as usize);
-                if sl.typbyval {
-                    sift_pg_base::guard::copy_opt(p, dst.cast::<u8>(), core::mem::size_of::<usize>());
-                } else {
-                    (sift_r3_rw_hbytes_align((&raw mut sl.bytes).cast()))?;
-                    *dst = sl.bytes.len;
-                    (sift_r3_sp_hbytes_put((&raw mut sl.bytes).cast(), p.cast(), len as usize))?;
-                }
-            } else {
-                sift_pg_base::guard::copy_opt(p, sl.data.add((r as usize) * width), width);
-            }
-        } else {
-            sl.all_valid = false;
-            sift_pg_base::guard::opt_slice_mut(sl.data.add((r as usize) * width), width).fill(0);
-        }
-        if (flags & ROW_NAN) != 0 {
-            sl.nan[(r >> 6) as usize] |= 1u64 << (r & 63);
-            sl.any_nan = true;
-        }
-        Ok(())
-    }
-}
-fn slot_end(sl: &mut RowSlot, n: u16) {
-    unsafe {
-        sl.vec.len = n;
-        sl.vec.all_valid = sl.all_valid;
-        sl.vec.valid = if sl.all_valid { ptr::null_mut() } else { sl.valid.as_mut_ptr() };
-        sl.vec.nan = if sl.any_nan { sl.nan.as_ptr() } else { ptr::null() };
-        for r in 0..n {
-            if !vec_is_valid(&raw const sl.vec, r) {
-                continue;
-            }
-            if sl.vec.vtype == (SVEC_STRVIEW as i32) {
-                let sv = &mut *sl.vec.data.cast::<SiftStrView>().add(r as usize);
-                if sv.len > 12 {
-                    sv.u = sl.bytes.buf.add(sv.u as usize) as usize as u64;
-                }
-            } else if sl.vec.vtype == (SVEC_DATUM as i32) && !sl.vec.typbyval {
-                let dp = sl.vec.data.cast::<usize>().add(r as usize);
-                *dp = sl.bytes.buf.add(*dp) as usize;
-            }
-        }
-    }
-}
-unsafe fn batch_run(g: *mut CSiftAggGroup, rs: &mut AggRows) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if rs.n == 0 {
-            return Ok(());
-        }
-        let nkeys = (&*(*g).spec).keys.len();
-        let nslots = rs.nslots.max(0) as usize;
-        let slots = opt_slice_mut(rs.slot, nslots);
-        let keyvec = opt_slice_mut(rs.keyvec, nkeys);
-        let argvec = opt_slice_mut(rs.argvec, nslots.saturating_sub(nkeys));
-        for (i, sl) in slots.iter_mut().enumerate() {
-            let v = if sl.tag != 0 {
-                slot_end(sl, rs.n);
-                (&raw mut sl.vec).cast()
-            } else {
-                ptr::null_mut()
-            };
-            if i < nkeys {
-                keyvec[i] = v;
-            } else {
-                argvec[i - nkeys] = v;
-            }
-        }
-        sift_r3_rw_update_set(g.cast(), rs.set, rs.n, rs.keyvec.cast_const().cast(), rs.argvec.cast_const().cast())?;
-        rs.n = 0;
-        Ok(())
-    }
-}
-unsafe fn batch_add(
-    g: *mut CSiftAggGroup,
-    rs: &mut AggRows,
-    row: *const u8,
-    len: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut p = row.add(ROW_FIXED);
-        let mut set = 0u16;
-        sift_pg_base::guard::copy_opt(row.add(4), (&raw mut set).cast::<u8>(), 2);
-        let nslots = rs.nslots.max(0) as usize;
-        let mut same = (set as i32) == rs.set;
-        let inputs = opt_slice_mut(rs.input, nslots);
-        let slots = opt_slice_mut(rs.slot, nslots);
-        for i in 0..nslots {
-            p = row_input(p, &mut inputs[i]);
-            same &= slot_is(&slots[i], &inputs[i].head);
-        }
-        let budget = (*g).budget;
-        let replay_cap = if budget == u64::MAX { 256 * 1024 } else { (budget / 4).clamp(16 * 1024, 256 * 1024) };
-        if rs.n > 0 && (rs.n as usize == SIFT_VEC_LEN || rs.batch_bytes + len as u64 > replay_cap || !same) {
-            batch_run(g, rs)?;
-            rs.batch_bytes = 0;
-        }
-        let inputs = opt_slice(rs.input, nslots);
-        let slots = opt_slice_mut(rs.slot, nslots);
-        if rs.n == 0 {
-            rs.set = set as i32;
-            for i in 0..nslots {
-                slot_begin(&mut slots[i], &inputs[i].head);
-            }
-        }
-        for i in 0..nslots {
-            if inputs[i].head.tag != 0 {
-                slot_add(&mut slots[i], rs.n, &inputs[i])?;
-            }
-        }
-        rs.n += 1;
-        rs.batch_bytes += len as u64;
-        Ok(())
-    }
-}
-/// The next record of `f` in `into`, or `None` at the end.
-fn read_rec(f: &SpillFile, into: &mut SiftHugeBytes) -> Result<Option<u32>, sift_host::SiftError> {
-    let mut head = [0u8; 4];
-    if !f.read_unless_end(&mut head)? {
-        return Ok(None);
-    }
-    let len = u32::from_ne_bytes(head);
-    into.len = 0;
-    if into.cap < len as usize {
-        // SAFETY: the buffer has `cap` bytes afterwards. All of them are zero, as only this function fills it.
-        unsafe {
-            sift_r3_sp_hbytes_room_zero(ptr::from_mut(into).cast(), len as usize)?;
-            sift_pg_base::zero::zero_slice(into.buf, into.cap);
-        }
-    }
-    // SAFETY: the buffer has at least `len` bytes, and each was set when it grew.
-    let bytes = unsafe { opt_slice_mut(into.buf, len as usize) };
-    bytes[..4].copy_from_slice(&head);
-    f.read(&mut bytes[4..])?;
-    into.len = len as usize;
-    Ok(Some(len))
-}
-unsafe fn rewind_and_walk_recs(
-    rs: &mut AggRows,
-    f: &SpillFile,
-    mut on_rec: impl FnMut(&mut AggRows, *mut u8, u32) -> Result<(), sift_host::SiftError>,
-) -> Result<(), sift_host::SiftError> {
-    f.rewind()?;
-    while let Some(len) = read_rec(f, &mut rs.in_buf)? {
-        let buf = rs.in_buf.buf;
-        on_rec(rs, buf, len)?;
+unsafe fn use_row(g: *mut CSiftAggGroup, batch: &mut RowBatch, row: &[u8]) -> Result<(), SiftError> {
+    if !batch.push(row)? {
+        unsafe { use_batch(g, batch)? };
+        batch.push(row)?;
     }
     Ok(())
 }
-unsafe fn file_replay(g: *mut CSiftAggGroup, rs: &mut AggRows, f: &SpillFile) -> Result<(), sift_host::SiftError> {
+unsafe fn use_file(g: *mut CSiftAggGroup, batch: &mut RowBatch, file: &mut RowFile) -> Result<(), SiftError> {
+    let rows = file.open()?;
     unsafe {
-        rewind_and_walk_recs(rs, f, |rs, buf, len| {
-            batch_add(g, rs, buf, len)?;
-            sift_pg_base::pg::check_interrupts()
-        })?;
-        batch_run(g, rs)?;
-        rs.batch_bytes = 0;
+        while let Some((_, row)) = rows.next()? {
+            use_row(g, batch, row)?;
+        }
+        use_batch(g, batch)
+    }
+}
+unsafe fn sort_file(g: *const CSiftAggGroup, file: &mut RowFile) -> Result<KeySort, SiftError> {
+    // SAFETY: the group ends the sort before its memory goes.
+    let mut sort = unsafe { KeySort::begin((*g).cx, ((*g).budget / 1024).clamp(64, i32::MAX as u64) as i32)? };
+    let rows = file.open()?;
+    while let Some((hash, row)) = rows.next()? {
+        sort.put(hash, row)?;
+    }
+    sort.sort()?;
+    Ok(sort)
+}
+/// Uses the rows with the next hash.
+unsafe fn use_next_key(g: *mut CSiftAggGroup, batch: &mut RowBatch, sort: &mut KeySort) -> Result<(), SiftError> {
+    let mut key = None;
+    while let Some((hash, row)) = sort.next()? {
+        if *key.get_or_insert(hash) != hash {
+            sort.unread();
+            break;
+        }
+        unsafe { use_row(g, batch, row)? };
+        check_interrupts()?;
+    }
+    unsafe { use_batch(g, batch) }
+}
+/// Reads all rows that wait, for a group whose tables spill.
+pub unsafe fn sift_rs_group_rows_drain(g: *mut c_void) -> Result<(), SiftError> {
+    let g = g.cast::<CSiftAggGroup>();
+    unsafe {
+        let Some(rows) = rows_of(g).filter(|_| (*g).spilled) else { return Ok(()) };
+        rows.seal()?;
+        let mut batch = core::mem::take(&mut rows.batch);
+        while let Some(mut file) = rows_of(g).and_then(|rows| rows.next_file()) {
+            use_file(g, &mut batch, &mut file)?;
+            rows_of(g).ok_or_else(gone)?.finish_file(file);
+        }
+        rows_of(g).ok_or_else(gone)?.batch = batch;
         Ok(())
     }
 }
-unsafe fn row_sort_begin(g: &mut CSiftAggGroup, rs: &mut AggRows, f: &SpillFile) -> Result<(), sift_host::SiftError> {
+/// Fills the tables from the next file, or with the next key of a sorted file. False when no rows are left.
+pub unsafe fn sift_rs_group_rows_replay(g: *mut c_void) -> Result<bool, SiftError> {
+    let g = g.cast::<CSiftAggGroup>();
     unsafe {
-        let work_kb = (g.budget / 1024).max(64) as i32;
-        rs.sort = sift_r3_rw_sort_begin(rs.cx, work_kb)?.cast();
-        let mut ord = 0u64;
-        rewind_and_walk_recs(rs, f, |rs, buf, len| {
-            let mut hash = 0u64;
-            sift_pg_base::guard::copy_opt(buf.add(ROW_HASH), (&raw mut hash).cast::<u8>(), 8);
-            let header = [hash.to_be(), ord.to_be()];
-            ord += 1;
-            let rec = &mut rs.rec;
-            rec.len = 0;
-            sift_r3_sp_hbytes_room_zero(ptr::from_mut(rec).cast(), 4)?;
-            rec.len = 4;
-            sift_r3_sp_hbytes_put(ptr::from_mut(rec).cast(), header.as_ptr().cast(), 16)?;
-            sift_r3_sp_hbytes_put(ptr::from_mut(rec).cast(), buf.cast(), len as usize)?;
-            if rec.len > MAX_ALLOC_SIZE {
-                return Err(sift_host::SiftError::limit(
-                    format!("a spilled row of {} bytes is over 1 GB", rec.len),
-                    "Use shorter or fewer key and value columns.",
-                ));
-            }
-            sift_r3_rw_sort_put_bytea(rs.sort.cast(), rec.buf, rec.len as u32)?;
-            sift_pg_base::pg::check_interrupts()
-        })?;
-        sift_r3_rw_sort_perform(rs.sort.cast())
-    }
-}
-unsafe fn row_sort_replay(g: *mut CSiftAggGroup, rs: &mut AggRows) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let mut row = rs.next_sorted;
-        if row.is_null() {
-            row = sift_r3_rw_sort_get_bytea(rs.sort.cast())?;
+        let Some(rows) = rows_of(g) else { return Ok(false) };
+        rows.seal()?;
+        if let Some(sort) = rows.sort.take_if(|sort| sort.is_done()) {
+            rows.sorting = false;
+            sort.end()?;
         }
-        if row.is_null() {
-            return Ok(());
+        if !rows.has_more() {
+            return Ok(false);
         }
-        let mut hash = 0u64;
-        sift_pg_base::guard::copy_opt(row, (&raw mut hash).cast::<u8>(), 8);
-        loop {
-            let mut len = 0u32;
-            sift_pg_base::guard::copy_opt(row.add(SORT_HEAD), (&raw mut len).cast::<u8>(), 4);
-            batch_add(g, rs, row.add(SORT_HEAD), len)?;
-            sift_pg_base::pg::check_interrupts()?;
-            row = sift_r3_rw_sort_get_bytea(rs.sort.cast())?;
-            if row.is_null() {
-                break;
-            }
-            let mut nh = 0u64;
-            sift_pg_base::guard::copy_opt(row, (&raw mut nh).cast::<u8>(), 8);
-            if nh != hash {
-                break;
-            }
-        }
-        rs.next_sorted = row;
-        batch_run(g, rs)?;
-        rs.batch_bytes = 0;
-        Ok(())
-    }
-}
-pub unsafe fn group_rows_sorting(g: *const CSiftAggGroup) -> bool {
-    unsafe {
-        let rs: *const AggRows = (*g).rows.cast();
-        !rs.is_null() && !(*rs).sort.is_null()
-    }
-}
-unsafe fn pending_push(rs: &mut AggRows, file: RowFile) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if rs.npending == rs.cap {
-            let new_cap = (rs.cap * 2).max(32);
-            let bytes = (new_cap as usize) * core::mem::size_of::<RowFile>();
-            let np = if rs.pending.is_null() {
-                crate::common::pg_alloc_bytes(rs.cx.cast(), bytes, 0, false)?
+        let _in = PgMcxtGuard::switch((*g).cx);
+        native_group_reset_state(g, crate::consts::AGG_RESET_RECYCLE as i32)?;
+        rows_unlock(g);
+        let rows = rows_of(g).ok_or_else(gone)?;
+        let (mut batch, mut sort) = (core::mem::take(&mut rows.batch), rows.sort.take());
+        if sort.is_none() {
+            let mut file = rows.next_file().ok_or_else(gone)?;
+            rows.set_input(&file);
+            if file.must_sort() {
+                rows.sorting = true;
+                sort = Some(sort_file(g, &mut file)?);
             } else {
-                crate::common::pg_realloc_bytes(rs.pending.cast(), bytes)?
-            };
-            rs.cap = new_cap;
-            rs.pending = np.cast();
-        }
-        rs.pending.add(rs.npending as usize).write(file);
-        rs.npending += 1;
-        Ok(())
-    }
-}
-unsafe fn pending_pop(rs: &mut AggRows) -> RowFile {
-    rs.npending -= 1;
-    // SAFETY: the caller has seen that a file is pending. It moves out of the list, which is now shorter.
-    unsafe { rs.pending.add(rs.npending as usize).read() }
-}
-unsafe fn out_seal(rs: &mut AggRows) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nparts = rs.nparts as usize;
-        let input_rows = if rs.input_rows == 0 { rs.out[..nparts].iter().map(|o| o.rows).sum() } else { rs.input_rows };
-        for p in (0..nparts).rev() {
-            if rs.out[p].file.is_some() {
-                stage_flush(rs, p)?;
-                let mut file = core::mem::take(&mut rs.out[p]);
-                sift_host_free(rs.stage[p]);
-                rs.stage[p] = ptr::null_mut();
-                file.level = rs.level + 1;
-                file.sort = file.level >= ROW_MAX_LEVEL || file.rows >= input_rows - input_rows / 4;
-                pending_push(rs, file)?;
+                use_file(g, &mut batch, &mut file)?;
             }
+            rows_of(g).ok_or_else(gone)?.finish_file(file);
         }
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_group_rows_drain(g: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let g = g.cast::<CSiftAggGroup>();
-    unsafe {
-        let rs_ptr: *mut AggRows = (*g).rows.cast();
-        if !(*g).spilled || rs_ptr.is_null() {
-            return Ok(());
+        if let Some(sort) = &mut sort {
+            use_next_key(g, &mut batch, sort)?;
         }
-        let rs = &mut *rs_ptr;
-        out_seal(rs)?;
-        while rs.npending > 0 {
-            let next = pending_pop(rs);
-            file_replay(g, rs, file_of(&next)?)?;
-        }
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_group_rows_replay(g: *mut c_void) -> Result<bool, sift_host::SiftError> {
-    let g = g.cast::<CSiftAggGroup>();
-    unsafe {
-        let rs_ptr: *mut AggRows = (*g).rows.cast();
-        let Some(rs) = rs_ptr.as_mut() else {
-            return Ok(false);
-        };
-        out_seal(rs)?;
-        if !rs.sort.is_null() && rs.next_sorted.is_null() {
-            sift_r3_rw_sort_end(rs.sort.cast())?;
-            rs.sort = ptr::null_mut();
-        }
-        if rs.sort.is_null() && rs.npending == 0 {
-            return Ok(false);
-        }
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
-        let res = (|| -> Result<(), sift_host::SiftError> {
-            sift_rs_group_reset_state(g.cast(), AGG_RESET_RECYCLE as i32)?;
-            rows_unlock(g);
-            if rs.sort.is_null() {
-                let next = pending_pop(rs);
-                rs.level = next.level;
-                rs.input_rows = next.rows;
-                if next.sort {
-                    row_sort_begin(&mut *g, rs, file_of(&next)?)?;
-                } else {
-                    file_replay(g, rs, file_of(&next)?)?;
-                }
-            }
-            if !rs.sort.is_null() {
-                row_sort_replay(g, rs)?;
-            }
-            sift_r3_rw_group_finish(g.cast())
-        })();
-        drop(_old_mcxt);
-        res?;
+        let rows = rows_of(g).ok_or_else(gone)?;
+        (rows.batch, rows.sort) = (batch, sort);
+        sift_r3_rw_group_finish(g.cast())?;
         Ok(true)
-    }
-}
-fn rows_deferred(rs: &AggRows) -> bool {
-    rs.out[..rs.nparts as usize].iter().any(|o| o.file.is_some()) || rs.npending > 0 || !rs.sort.is_null()
-}
-pub unsafe fn sift_rs_group_rows_hold(
-    g: *mut c_void,
-    values: *mut usize,
-    isnull: *mut bool,
-) -> Result<bool, sift_host::SiftError> {
-    let g = g.cast::<CSiftAggGroup>();
-    unsafe {
-        let g_r = &*g;
-        let Some(rs) = g_r.rows.cast::<AggRows>().as_mut() else {
-            return Ok(false);
-        };
-        if rs.hold == 0 {
-            let need = (!g_r.r#gen.is_null() || g_r.may_overflow || g_r.merge_raises) && rows_deferred(rs);
-            rs.hold = if need { 1 } else { -1 };
-            if rs.hold > 0 {
-                let slot = sift_r3_rw_hold_groups(g.cast(), rs.cx.cast(), (&raw mut rs.held).cast(), values, isnull)?;
-                rs.held_slot = slot.cast();
-            }
-        }
-        Ok(rs.hold > 0)
-    }
-}
-pub unsafe fn sift_rs_group_rows_held_next(
-    g: *mut CSiftAggGroup,
-    values: *mut usize,
-    isnull: *mut bool,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let rs = &mut *(*g).rows.cast::<AggRows>();
-        sift_r3_rw_held_next((&raw mut rs.held).cast(), rs.held_slot.cast(), values, isnull)
-    }
-}
-pub unsafe fn sift_rs_group_rows_free(g: *mut c_void) -> Result<(), sift_host::SiftError> {
-    let g = g.cast::<CSiftAggGroup>();
-    unsafe {
-        let g = &mut *g;
-        let Some(rs) = g.rows.cast::<AggRows>().as_mut() else {
-            return Ok(());
-        };
-        rs.out.fill_with(RowFile::default);
-        while rs.npending > 0 {
-            drop(pending_pop(rs));
-        }
-        if !rs.sort.is_null() {
-            sift_r3_rw_sort_end(rs.sort.cast())?;
-        }
-        sift_r3_rw_free_resources(rs.held_slot.cast(), (&raw mut rs.held).cast(), rs.cx.cast())?;
-        g.rows = ptr::null_mut();
-        Ok(())
     }
 }

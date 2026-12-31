@@ -5,9 +5,9 @@ pub mod group_abi;
 #[cfg(feature = "host-pg")]
 pub mod group_ops;
 #[cfg(feature = "host-pg")]
-pub mod rows;
+pub(crate) mod key_sort;
 #[cfg(feature = "host-pg")]
-pub mod rows_abi;
+pub mod rows;
 #[cfg(feature = "host-pg")]
 pub mod rows_replay;
 #[cfg(feature = "host-pg")]

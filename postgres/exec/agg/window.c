@@ -649,30 +649,6 @@ static inline void sift_fused_drain(SiftFusedDistinct *f, SiftFusedVisitFn fn, v
 		fn(arg, gid, val, mask);
 	sift_fused_free(f);
 }
-static inline void sift_hbytes_init(SiftHugeBytes *b, MemoryContext cx) {
-	memset(b, 0, sizeof(*b));
-	b->cx = cx;
-}
-static inline void sift_hbytes_put(SiftHugeBytes *b, const void *p, Size n) {
-	if (n > 0)
-		memcpy(sift_hbytes_room(b, n), p, n);
-	b->len += n;
-}
-SiftStatus sift_pg_put_datum_byref(int64 num0, void *ptr0, uint64 value0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Datum d = (Datum)value0;
-		int16 tl = (int16)num0;
-		struct varlena *fl = (tl == -1 && VARATT_IS_EXTERNAL(DatumGetPointer(d)))
-								 ? pg_detoast_datum((struct varlena *)DatumGetPointer(d))
-								 : NULL;
-		const void *p = fl ? (const void *)fl : DatumGetPointer(d);
-		const uint32 len = (uint32)datumGetSize(PointerGetDatum(p), false, tl);
-		{
-			sift_hbytes_put(ptr0, &len, sizeof(len));
-			sift_hbytes_put(ptr0, p, len);
-		}
-		if (fl && (Pointer)fl != DatumGetPointer(d))
-			pfree(fl);
-	); }
 SiftStatus sift_pg_rw_fifo(void *ptr0, void *ptr1, void *ptr2, void *ptr3, void *ptr4, void **ptr5, uint64 value0, uint64 *value1, SiftErrBuf *err)
 {
 	SiftStatus st;
@@ -821,43 +797,6 @@ SiftStatus sift_pg_cells_enter(void *ptr0, void *ptr1, void **ptr2, void *ptr3, 
 	MemoryContextSwitchTo(saved_cx);
 	return st;
 }
-SiftStatus sift_pg_rw_init_slot(void *ptr0, void *ptr1, void **ptr2, uint64 value0, SiftErrBuf *err)
-{
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
-		MemoryContextSwitchTo(ptr0);
-		(*ptr2) = (void *)TYPEALIGN(SIFT_VEC_ALIGN, palloc0((Size)value0));
-		sift_hbytes_init(ptr1, ptr0);
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
-}
-SiftStatus sift_pg_rw_sort_begin(int64 num0, void *ptr0, void **ptr1, SiftErrBuf *err)
-{
-	SiftStatus st;
-	MemoryContext volatile saved_cx = CurrentMemoryContext;
-	SIFT_HOST_TRY(err, st) {
-		MemoryContextSwitchTo(ptr0);
-		(*ptr1) = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, (int)num0, NULL,
-										TUPLESORT_NONE);
-	}
-	SIFT_HOST_CATCH();
-	MemoryContextSwitchTo(saved_cx);
-	return st;
-}
-SiftStatus sift_pg_rw_sort_put(void *ptr0, void *ptr1, uint64 value1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		SET_VARSIZE(ptr1, (uint32)value1);
-		tuplesort_putdatum(ptr0, PointerGetDatum(ptr1), false);
-	); }
-SiftStatus sift_pg_rw_sort_get(void *ptr0, void **ptr1, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Datum dm = 0;
-		bool nl = false;
-		(*ptr1) = tuplesort_getdatum(ptr0, true, false, &dm, &nl, NULL)
-					  ? (void *)VARDATA_ANY(DatumGetByteaPP(dm))
-					  : NULL;
-	); }
 SiftStatus sift_pg_vet(void *ptr0, uint64 value1, uint64 *value2, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(*value2) =
 			VM_ALL_VISIBLE(((SiftAggVet *)ptr0)->heap, (BlockNumber)value1, &((SiftAggVet *)ptr0)->vmbuf);

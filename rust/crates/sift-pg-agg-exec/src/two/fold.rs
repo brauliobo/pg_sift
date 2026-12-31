@@ -17,7 +17,7 @@ const STWO_AGG_FACT_COUNT_INT: i32 = sift_abi::agg::FACT_COUNT as i32;
 const SIZEOF_TWO_PLAN_AGG: usize = 64;
 const PLAN_REWRITE_DIST_ID: usize = 152;
 const PLAN_AGG: usize = 168;
-pub use crate::spill::rows_abi::SiftVec;
+pub use sift_pg_col::host::types::SiftVec;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct TwoIn {

@@ -61,18 +61,6 @@ pub fn sift_r3_sp_agg_class(typid: u32) -> i32 {
     }) as i32
 }
 #[inline]
-pub unsafe fn group_rows_sorting(g: *const CSiftAggGroup) -> bool {
-    unsafe { crate::spill::rows_replay::group_rows_sorting(g.cast()) }
-}
-#[inline]
-pub unsafe fn group_can_freeze(g: *const CSiftAggGroup) -> bool {
-    unsafe { crate::spill::rows::group_can_freeze(g.cast()) }
-}
-#[inline]
-pub unsafe fn group_rows_cheaper(g: *const CSiftAggGroup) -> bool {
-    unsafe { crate::spill::rows::group_rows_cheaper(g.cast()) }
-}
-#[inline]
 pub unsafe fn sift_r3_sp_ht_destroy(ht: *mut c_void) -> Result<(), sift_host::SiftError> {
     unsafe { crate::hash::table::sift_ht_destroy(ht.cast()) };
     Ok(())
@@ -88,7 +76,7 @@ pub use crate::leaf::{
     sift_r3_sp_mem_begin, sift_r3_sp_merge_acc, sift_r3_sp_own_put_cb, sift_r3_sp_tlht_free,
 };
 pub(crate) use crate::spill::rows::native_group_freeze as native_sp_group_freeze;
-pub use crate::spill::rows::sift_rs_group_rows_spill_if_grown as sift_r3_sp_rows_spill_if_grown;
+pub use crate::spill::rows::{group_can_freeze, group_rows_cheaper, group_rows_sorting};
 #[inline]
 pub unsafe fn sift_du64_bytes(d: *const c_void) -> u64 {
     unsafe { crate::pipe::pg_exec::sift_du64_bytes(d.cast()) }

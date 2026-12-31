@@ -102,7 +102,7 @@ pub unsafe fn sift_agg_group_spill_stats(g_raw: *const CSiftAggGroup, puts: *mut
         }
         *puts = p;
         *bytes = b;
-        group_rows_stats(g_raw, puts, bytes);
+        group_rows_stats(g_raw, &mut *puts, &mut *bytes);
     }
 }
 pub unsafe fn sift_agg_group_spill_parts(g_raw: *const CSiftAggGroup) -> u64 {

@@ -16,7 +16,6 @@ use crate::pg::externs::{MemoryContextReset, sift_rs_owned_drop};
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::abi_unnest::CSiftAggInCol;
 use crate::shared::plan::expr_lower::CSiftAggInput;
-use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::unnest::leaf::CSiftAggWindowSpec;
 use crate::win::partsort::{
     CSiftAggBatch, CSiftAggSource, CSiftWinPsKey, CSiftWinPsSpec, CSiftWinSpillOut, SIFT_CELL_STATE_VALUE,
@@ -37,6 +36,7 @@ use sift_abi::HostMemCtx;
 use sift_abi::pg::NUMERICOID;
 use sift_agg_exec::win::regroup::WinRegroup;
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;

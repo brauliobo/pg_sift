@@ -24,7 +24,6 @@ use crate::par::winpart::{CSiftParWinItem, CSiftParWinKey, CSiftParWinSpec, sift
 use crate::pg::externs::{MemoryContextReset, pfree, sift_rs_owned_drop, work_mem};
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::expr_lower::CSiftAggInput;
-use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::unnest::leaf::CSiftAggWindowSpec;
 use crate::win::frame::sift_win_needs_frame_buf;
 use crate::win::partsort::{
@@ -44,6 +43,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_agg_exec::par::win_slots::par_win_wanted;
 use sift_host::SiftError;
+use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::abi::externs::MemoryContextDelete;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};

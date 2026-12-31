@@ -22,7 +22,6 @@ use crate::par::wordsink::{
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use crate::shared::plan::unnest_cursor::CSiftUnnestIn;
-use crate::spill::rows_abi::SIFT_VEC_PAD;
 use crate::sweep::state::SDB_OK;
 use crate::win::datebin::sift_datebin_batch;
 use crate::win::tseries::CSiftDateBin;
@@ -34,6 +33,7 @@ use sift_abi::handles::{SiftParWords, SiftUnPairs};
 use sift_agg_exec::par::exec::extract_active_u16;
 use sift_agg_exec::par::threads_pack::prep_ts_bin_slice;
 pub use sift_pg_base::abi::agg_types::SIFT_PIN_ACTIVE_WORDS;
+use sift_pg_base::abi::consts::SIFT_VEC_PAD;
 use sift_pg_base::abi::consts::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SAGG_SRC_DIM, SAGG_SRC_ELEM};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::sift_err_fill;

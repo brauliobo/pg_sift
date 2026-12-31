@@ -5,13 +5,13 @@ use crate::host::{sift_star_gather_bits, sift_star_gather_datum, sift_star_gathe
 use crate::scan::gather::{sift_gather_width, sift_vec_gather, sift_vec_gather_nan};
 use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
 use crate::shared::plan::abi_star::CSiftStarDim;
-use crate::spill::rows_abi::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use crate::views::PipeView;
 use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SSC_STR;
+use sift_pg_base::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) unsafe fn batch_new(p: *mut CSiftAggPipe, own_from: i32) -> Result<*mut CSiftAggPipeBatch, SiftError> {
