@@ -41,7 +41,6 @@ LockPage
 MakeSingleTupleTableSlot
 MemoryContextAlloc
 MemoryContextAllocAligned
-MemoryContextAllocZero
 MemoryContextDelete
 MemoryContextReset
 PushActiveSnapshot
@@ -744,9 +743,7 @@ smgr_bulk_start_rel
 st_proj_options
 strip_implicit_coercions
 tlist_member
-tuplesort_begin_datum
 tuplesort_begin_heap
-tuplesort_getdatum
 tuplesort_gettupleslot
 tuplesort_performsort
 tuplesort_puttupleslot

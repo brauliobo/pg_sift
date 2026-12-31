@@ -9,10 +9,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_bm25::SIFT_MAX_TERM_BYTES;
 use sift_bm25::analyze::{Token, parse_and_validate_fields_max, term_encode_field_lim};
+use sift_host::pg_consts::ERRCODE_INVALID_PARAMETER_VALUE;
 use sift_host::{SiftError, SiftErrorKind};
 use sift_pg_base::guard::{opt_slice, write_opt};
-
-const ERRCODE_INVALID_PARAMETER_VALUE: u32 = 0x0308_0082;
 
 pub(crate) fn invalid_option(msg: impl Into<String>, hint: &str) -> SiftError {
     SiftError::host_sqlstate(ERRCODE_INVALID_PARAMETER_VALUE, msg).with_hint(hint)

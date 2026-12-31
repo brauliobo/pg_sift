@@ -124,7 +124,6 @@ function	AcquireExternalFD	1
 function	ActivePortal	1
 function	ActiveSnapshotSet	1
 function	AllocSetContextCreate	1
-function	AllocSetContextCreateInternal	1
 function	BarrierAttach	1
 function	BarrierDetach	1
 function	BarrierInit	1

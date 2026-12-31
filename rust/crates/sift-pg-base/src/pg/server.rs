@@ -6,13 +6,6 @@ use sift_abi::{
 };
 unsafe extern "C" {
     pub fn ActiveSnapshotSet() -> bool;
-    pub fn AllocSetContextCreateInternal(
-        parent: *mut HostMemCtx,
-        name: *const c_char,
-        min_sz: usize,
-        init_sz: usize,
-        max_sz: usize,
-    ) -> *mut HostMemCtx;
     pub fn BufFileCreateTemp(inter_xact: bool) -> *mut sift_abi::HostBufFile;
     pub fn BufFileReadExact(bf: *mut sift_abi::HostBufFile, ptr: *mut u8, sz: usize);
     pub fn BufFileSeek(bf: *mut sift_abi::HostBufFile, fileno: c_int, off: i64, whence: c_int) -> c_int;

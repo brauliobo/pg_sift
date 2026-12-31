@@ -6511,6 +6511,7 @@ unsafe extern "C-unwind" {
     pub fn try_relation_open(relationId: Oid, lockmode: LOCKMODE) -> Relation;
     pub fn relation_close(relation: Relation, lockmode: LOCKMODE);
     pub fn heap_compute_data_size(tupleDesc: TupleDesc, values: *const Datum, isnull: *const bool) -> Size;
+    pub fn heap_attisnull(tup: HeapTuple, attnum: ::core::ffi::c_int, tupleDesc: TupleDesc) -> bool;
     pub fn nocachegetattr(tup: HeapTuple, attnum: ::core::ffi::c_int, tupleDesc: TupleDesc) -> Datum;
     pub fn heap_getsysattr(
         tup: HeapTuple,
@@ -7985,6 +7986,7 @@ pub const ATTSTATSSLOT_NUMBERS: i32 = 2;
 pub const ATTSTATSSLOT_VALUES: i32 = 1;
 pub const AccessExclusiveLock: i32 = 8;
 pub const AccessShareLock: i32 = 1;
+pub const Anum_pg_index_indpred: i32 = 21;
 pub const BITOID: Oid = 1560;
 pub const BKPBLOCK_WILL_INIT: i32 = 64;
 pub const BLCKSZ: i32 = 8192;

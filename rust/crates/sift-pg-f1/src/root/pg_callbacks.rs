@@ -174,7 +174,7 @@ pub(crate) unsafe fn mcxt_create(
         crate::pg::pg_try_call(|| {
             let p = if parent.is_null() { crate::pg::mcxt_current() } else { parent };
             let (init, max) = if small { (1024, 8192) } else { (8192, 8 * 1024 * 1024) };
-            crate::pg::server::AllocSetContextCreateInternal(p, name.as_ptr(), 0, init, max)
+            sift_pg_sys::pg::AllocSetContextCreateInternal(p.cast(), name.as_ptr(), 0, init, max).cast()
         })
     }
 }

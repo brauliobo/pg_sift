@@ -3168,6 +3168,9 @@ VALUE(AccessExclusiveLock, 8)
 #ifdef AccessShareLock
 VALUE(AccessShareLock, 1)
 #endif
+#ifdef Anum_pg_index_indpred
+VALUE(Anum_pg_index_indpred, 21)
+#endif
 #ifdef BITOID
 VALUE(BITOID, 1560)
 #endif

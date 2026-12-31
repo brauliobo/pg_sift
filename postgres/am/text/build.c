@@ -362,21 +362,6 @@ BM25_REQUEST_BEGIN(bm25_pg_read_attributes, Bm25PgReadAttributes)
 		if (buf != InvalidBuffer)
 			UnlockReleaseBuffer(buf);
 BM25_REQUEST_END
-bool
-sift_bm25_stages_rows(Relation table)
-{
-	return sift_tbl_is_table(table) && sift_tbl_ops(table)->stages_rows;
-}
-bool
-sift_bm25_fetches_in_order(Relation table)
-{
-	return sift_tbl_is_table(table) && sift_tbl_ops(table)->fetch_order != NULL;
-}
-uint64
-sift_bm25_fetch_order(IndexFetchTableData *fetch, ItemPointer tid)
-{
-	return sift_tbl_fetch_order(fetch, tid);
-}
 BM25_REQUEST_BEGIN(bm25_pg_lock_conflicts, Bm25PgLockConflicts)
 		LOCKTAG tag;
 		SET_LOCKTAG_RELATION(tag, MyDatabaseId, (Oid) a->relation);

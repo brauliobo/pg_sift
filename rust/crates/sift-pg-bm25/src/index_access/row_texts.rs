@@ -1,4 +1,5 @@
 use crate::analyze::RsAnalyzer;
+use crate::bm25::{FetchOrder, sift_tbl_read_rules};
 use crate::entry::misc_api::index_analyzer_config;
 use crate::index_access::document::Document;
 use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_budget_bytes, bm25a_index_info, bm25a_testing_knob};
@@ -14,19 +15,13 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use sift_pg_base::pg::server::sift_vis_nblocks;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgError, PgSlice, guard};
-use sift_pg_base::sys::pg::{self, IndexFetchTableData, ItemPointerData, Relation, TupleTableSlot};
+use sift_pg_base::sys::pg::{self, IndexFetchTableData, Relation, TupleTableSlot};
 
 const SNAPSHOT_DOCS: u32 = 256;
 const WINDOW_SMALLEST: usize = 64;
 const WINDOW_FIRST: usize = 256;
 const WINDOW_LARGEST: usize = 16384;
 pub(crate) const KNOB_NO_HEAP_POSITIONS: i32 = 1;
-
-unsafe extern "C-unwind" {
-    fn sift_bm25_stages_rows(table: Relation) -> bool;
-    fn sift_bm25_fetches_in_order(table: Relation) -> bool;
-    fn sift_bm25_fetch_order(fetch: *mut IndexFetchTableData, tid: *mut ItemPointerData) -> u64;
-}
 
 /// What reads one row of the indexed table.
 #[derive(Clone, Copy)]
@@ -47,6 +42,7 @@ struct TextWindow<'a> {
     texts: Vec<WindowText<'a>>,
     next: usize,
     limit: usize,
+    order: FetchOrder,
 }
 
 impl TextWindow<'_> {
@@ -121,7 +117,7 @@ pub(crate) fn writers_busy(index: &TextIndex) -> Result<bool, SiftError> {
     // SAFETY: the table is open for the question.
     let stages = guard(|| unsafe {
         let relation = pg::table_open(table, pg::AccessShareLock);
-        let stages = sift_bm25_stages_rows(relation);
+        let (stages, _) = sift_tbl_read_rules(relation.cast());
         pg::table_close(relation, pg::AccessShareLock);
         stages
     })?;
@@ -177,15 +173,14 @@ impl<'a> RowTexts<'a> {
         #[cfg(feature = "testing")]
         crate::index_access::test_gate::Gate::RowTexts.wait()?;
         // SAFETY: every part is made in `cx`.
-        let (source, blocks, stages, ordered) = cx.switch(|| {
+        let (source, blocks, stages, order) = cx.switch(|| {
             guard(|| unsafe {
                 let table = pg::table_open(table, pg::AccessShareLock);
                 let slot = pg::table_slot_create(table, ptr::null_mut());
                 let source = Source { table, slot, fetch: pg::table_index_fetch_begin(table) };
                 let blocks = sift_vis_nblocks(source.table.cast());
-                let stages = waits_for_writers && sift_bm25_stages_rows(source.table);
-                let ordered = windowed && sift_bm25_fetches_in_order(source.table);
-                (source, blocks, stages, ordered)
+                let (stages, order) = sift_tbl_read_rules(source.table.cast());
+                (source, blocks, waits_for_writers && stages, order.filter(|_| windowed))
             })
         })?;
         // SAFETY: the slot is one of the table of the index, and is dropped after the values.
@@ -203,7 +198,12 @@ impl<'a> RowTexts<'a> {
                 snapshot_left: None,
             },
             analyzer,
-            window: (ordered && one_key).then(|| TextWindow { texts: Vec::new(), next: 0, limit: WINDOW_FIRST }),
+            window: order.filter(|_| one_key).map(|order| TextWindow {
+                texts: Vec::new(),
+                next: 0,
+                limit: WINDOW_FIRST,
+                order,
+            }),
         }))
     }
 }
@@ -270,13 +270,9 @@ impl RowTexts<'_> {
         let keys = docs.peek_keys(window.limit)?;
         window.texts.extend(keys.iter().map(|_| WindowText::Unread));
         let mut order: Vec<_> = keys.iter().enumerate().map(|(i, &key)| (0, i, key)).collect();
-        let (cx, fetch) = (self.cx, self.rows.source.fetch);
+        let (cx, fetch, fetch_order) = (self.cx, self.rows.source.fetch, window.order);
         // SAFETY: only a table that fetches in an order has a window.
-        guard(|| {
-            order
-                .iter_mut()
-                .for_each(|(at, _, key)| *at = unsafe { sift_bm25_fetch_order(fetch, &mut item_pointer(*key)) })
-        })?;
+        guard(|| order.iter_mut().for_each(|(at, _, key)| *at = unsafe { fetch_order(fetch, &item_pointer(*key)) }))?;
         order.sort_unstable();
         let mut bytes = 0;
         for (_, i, key) in order {

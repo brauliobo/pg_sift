@@ -81,7 +81,7 @@ pub(crate) unsafe fn bm25a_mcxt_create_try(
         if tracked {
             crate::bm25::sift_mem_allocset_create(parent, name)
         } else {
-            crate::pg::server::AllocSetContextCreateInternal(parent, name, 0, 1024, 8192)
+            sift_pg_sys::pg::AllocSetContextCreateInternal(parent.cast(), name, 0, 1024, 8192).cast()
         }
     })
 }

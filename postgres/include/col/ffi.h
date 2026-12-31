@@ -589,11 +589,6 @@ typedef struct SiftTblFetchHeader
 	const SiftTableFormatOps *ops;
 } SiftTblFetchHeader;
 StaticAssertDecl(sizeof(SiftTblFetchHeader) <= 3 * sizeof(void *), "fetch header room");
-static inline uint64
-sift_tbl_fetch_order(IndexFetchTableData *fetch, const ItemPointerData *tid)
-{
-	return ((SiftTblFetchHeader *) fetch)->ops->fetch_order(fetch, tid);
-}
 extern const SiftTableFormatOps sift_tbl_f1_ops;
 extern const SiftTableFormatOps sift_tbl_v2_ops;
 extern void sift_tbl_f1_init(void);

@@ -1,8 +1,7 @@
 use core::ffi::c_char;
 use sift_abi::handles::SiftCheck;
 use sift_abi::{HostRel, HostSlot, HostSnap, PgNode};
-use sift_pg_base::sys::pg::{AlterTableStmt, IndexFetchTableData, TableAmRoutine};
-use sift_pg_core::sys::root::col::abi::ItemPointerData;
+use sift_pg_base::sys::pg::{AlterTableStmt, IndexFetchTableData, ItemPointerData, TableAmRoutine};
 
 unsafe extern "C" {
     static sift_tbl_v2_methods: TableAmRoutine;
@@ -15,6 +14,9 @@ unsafe extern "C" {
     fn sift_tbl_f2_fetch_order_in_scope(fetch: *mut IndexFetchTableData, tid: *const ItemPointerData) -> u64;
     fn sift_tbl_v2_check_diagnostic_c(ck: *mut SiftCheck, rel: *mut HostRel);
 }
+
+/// Where a table reads a row, among the others.
+pub type FetchOrder = unsafe extern "C" fn(*mut IndexFetchTableData, *const ItemPointerData) -> u64;
 
 #[repr(C)]
 #[derive(Debug)]
@@ -35,7 +37,7 @@ pub struct SiftTableFormatOps {
     pub paths_changed: Option<unsafe extern "C" fn(*mut HostRel)>,
     pub paths_check: Option<unsafe extern "C" fn(*mut HostRel, i16, *const c_char)>,
     pub filter_page: Option<unsafe extern "C" fn(*mut IndexFetchTableData, *mut HostSnap, u32, *mut u64) -> i32>,
-    pub fetch_order: Option<unsafe extern "C" fn(*mut IndexFetchTableData, *const ItemPointerData) -> u64>,
+    pub fetch_order: Option<FetchOrder>,
     pub nvblocks: Option<unsafe extern "C" fn(*mut HostRel) -> u64>,
     pub row_ends: Option<unsafe extern "C" fn(*mut HostRel, u64, *mut u32, *mut u32, *mut u32, *mut u32) -> bool>,
     pub check: Option<unsafe extern "C" fn(*mut SiftCheck, *mut HostRel)>,

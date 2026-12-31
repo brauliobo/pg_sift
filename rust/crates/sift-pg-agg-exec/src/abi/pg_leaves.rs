@@ -262,7 +262,9 @@ pub fn mcxt_alloc_huge(cx: *mut HostMemCtx, sz: usize, zero: bool) -> Result<*mu
 }
 #[inline]
 pub fn mcxt_create_small(parent: *mut HostMemCtx, name: &CStr) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe { c_try(|| AllocSetContextCreateInternal(parent, name.as_ptr(), 0, 1024, 8192)) }
+    unsafe {
+        c_try(|| sift_pg_sys::pg::AllocSetContextCreateInternal(parent.cast(), name.as_ptr(), 0, 1024, 8192).cast())
+    }
 }
 #[inline]
 pub fn pwt_slot_getattr(sl: *mut sift_abi::HostSlot, att: c_int) -> Result<(u64, bool), SiftError> {

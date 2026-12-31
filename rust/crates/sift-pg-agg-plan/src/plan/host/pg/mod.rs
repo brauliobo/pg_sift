@@ -199,7 +199,7 @@ pg_nothrow!(pub(crate) drop_owned(owned: Ptr) -> Ptr => { externs::sift_rs_owned
 pg_call!(on_reset, sift_ap_on_reset, (context: Ptr, callback: Ptr, arg: Ptr), Ptr);
 pg_direct!(pub(crate) huge_zero(context: Ptr, bytes: u64) -> Ptr => externs::MemoryContextAllocExtended(resolve_mcxt(context), bytes as usize, MCXT_ALLOC_HUGE | 0x04).cast());
 pg_nothrow!(pub allocated(context: Ptr, recurse: u64) -> u64 => externs::MemoryContextMemAllocated(resolve_mcxt(context), recurse != 0) as u64);
-pg_direct!(pub small_context(context: Ptr, label: ConstPtr) -> Ptr => server::AllocSetContextCreateInternal(resolve_mcxt(context), label.cast(), 0, 1024, 8 * 1024).cast());
+pg_direct!(pub small_context(context: Ptr, label: ConstPtr) -> Ptr => sift_pg_sys::pg::AllocSetContextCreateInternal(resolve_mcxt(context).cast(), label.cast(), 0, 1024, 8 * 1024).cast());
 pub(crate) fn chunk_context(p: Ptr) -> Ptr {
     // SAFETY: p is a live PostgreSQL memory chunk.
     unsafe { sys::pg::GetMemoryChunkContext(p.cast()).cast() }

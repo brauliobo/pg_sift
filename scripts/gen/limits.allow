@@ -9,7 +9,6 @@ SIFT_MAX_EXTENTS	derived from the page layout (extents of a segment header)
 SIFT_MAX_OFF	width of a page bitmap: the layout of the postings
 SIFT_MAX_OFFSET	MaxHeapTuplesPerPage, a PostgreSQL bound
 SIFT_MAX_W	words of a page bitmap: the layout of the postings
-SIFT_MERGE_MAX_SEGMENTS	merge policy: more directory entries than this start a merge
 SIFT_RADIX_MAX_DIGIT	bits of the widest digit of the radix sort of core/cachebudget.h: the counters of a digit (4 KB) and the cache lines its pass writes to; the order of the result does not depend on it
 SIFT_SRC_MAX_DIMS	planner-side array size of the dimensions of a source, above cube_dims
 SIFT_SRC_MAX_MEAS	planner-side array size that mirrors cube_measures

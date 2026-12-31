@@ -569,13 +569,6 @@ sift_cm_fold_vectors(void *p0, void *old_cx, SiftErrBuf *eb)
 		} MemoryContextSwitchTo(old_cx));
 }
 
-static inline bool
-sift_store_ops_serves_hybrid(const SiftStoreOps *ops)
-{
-	return ops != NULL && ops->hybrid != NULL && ops->hybrid->scan != NULL && ops->hybrid->fold_begin != NULL;
-}
-
-
 static bool bm25a_same_key(Relation idx, const Datum *a, const bool *an, const Datum *b, const bool *bn) {
 	for (int k = 0; k < IndexRelationGetNumberOfKeyAttributes(idx); k++) {
 		TypeCacheEntry *tc;
@@ -669,74 +662,3 @@ BM25_REQUEST_BEGIN(bm25_pg_column_info, Bm25PgColumnInfo)
 		a->name = NameStr(att->attname);
 		a->type_id = att->atttypid;
 BM25_REQUEST_END
-
-typedef struct SiftFacetColumn {
-	Relation table;
-	Relation index;
-	const SiftStoreOps *ops;
-	void *quals;
-	int leaf;
-} SiftFacetColumn;
-typedef struct SiftFacetBatch {
-	int count;
-	const uint64 *rows;
-	const uint64 *live;
-	const uint8 *out_of_line;
-	const bool *nulls;
-	const char *const *values;
-	const uint32 *lengths;
-} SiftFacetBatch;
-typedef struct FacetVisit {
-	int leaf;
-	void (*visit) (void *, const SiftFacetBatch *);
-	void *context;
-} FacetVisit;
-
-static void facet_visit_batch(void *arg, const SiftHybridBatch *b) {
-	FacetVisit *v = arg;
-	const ColView *cv = &((const ColView *) b->cols)[v->leaf];
-	SiftFacetBatch batch = {b->n, b->tid, b->live, cv->tag, cv->isnull, (const char *const *) cv->s, cv->slen};
-	v->visit(v->context, &batch);
-}
-
-bool sift_facet_column_of_table(SiftFacetColumn *column, AttrNumber att, MemoryContext cx) {
-	Oid id = RelationGetRelid(column->table);
-	SiftStoreSchema ts;
-	if (sift_index_quarantined(column->table) ||
-		!sift_store_ops_serves_hybrid(column->ops = sift_store_ops_for_oid(id, true)) ||
-		!column->ops->hybrid->facet_docvalues || !column->ops->zone ||
-		!column->ops->schema(id, true, &ts) || att > ts.natts ||
-		ts.att_first[att] < 0 || ts.leaves->cols[ts.att_first[att]].store != SIFT_COLS_STR)
-		return false;
-	column->leaf = ts.att_first[att];
-	column->quals = column->ops->zone->compile_quals(column->table, NIL, NIL, cx);
-	return true;
-}
-
-bool sift_facet_column_of_index(SiftFacetColumn *column, Relation ix, AttrNumber att) {
-	if (!ix->rd_index->indisvalid || !ix->rd_index->indisready ||
-		!heap_attisnull(ix->rd_indextuple, Anum_pg_index_indpred, NULL) || !sift_store_ops_may_own(ix->rd_rel->relam, false))
-		return false;
-	if (sift_index_quarantined(ix)) {
-		sift_quarantine_planned(ix);
-		return false;
-	}
-	if (!sift_store_ops_serves_hybrid(column->ops = sift_store_ops_for_oid(RelationGetRelid(ix), false)) || !column->ops->hybrid->facet_docvalues)
-		return false;
-	for (int i = 0; i < ix->rd_index->indnatts; i++) {
-		int leaf = sift_col_rel(ix)->first[i + 1];
-		if (ix->rd_index->indkey.values[i] == att && sift_col_rel(ix)->schema->cols[leaf].store == SIFT_COLS_STR) {
-			column->index = ix;
-			column->leaf = leaf;
-			return true;
-		}
-	}
-	return false;
-}
-
-void sift_facet_scan_column(const SiftFacetColumn *column, SiftTidBridge *rows, void (*visit) (void *, const SiftFacetBatch *), void *context) {
-	int leaf = column->leaf;
-	SiftHybridScan scan = {.heap = column->table, .index = column->index, .snap = GetActiveSnapshot(), .leaves = &leaf, .nleaves = 1, .bridge = rows, .quals = column->quals};
-	FacetVisit v = {leaf, visit, context};
-	column->ops->hybrid->scan(&scan, facet_visit_batch, &v);
-}

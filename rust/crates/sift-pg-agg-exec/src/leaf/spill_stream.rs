@@ -102,14 +102,21 @@ pub unsafe fn sift_r3_sp_merge_acc(
 pub(crate) unsafe fn sift_r3_sp_tx_reset(g: *mut crate::group::abi::CSiftAggGroup) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::leaf::direct::try_pg(|| {
-            use crate::abi::pg_sys::{AllocSetContextCreateInternal, MemoryContextAlloc};
+            use crate::abi::pg_sys::MemoryContextAlloc;
             use sift_abi::agg::{SAGG_MAX, SAGG_MIN};
             use sift_abi::pg::{BPCHAROID, TEXTOID, VARCHAROID};
             const SAGG_MIN_DISTINCT: u32 = 19;
             const SAGG_MAX_DISTINCT: u32 = 20;
             let g = &mut *g;
             let sp = &*g.spec;
-            let tmp = AllocSetContextCreateInternal(g.cx, c"sift agg text winners".as_ptr(), 0, 1024, 8192);
+            let tmp: *mut sift_abi::HostMemCtx = sift_pg_sys::pg::AllocSetContextCreateInternal(
+                g.cx.cast(),
+                c"sift agg text winners".as_ptr(),
+                0,
+                1024,
+                8192,
+            )
+            .cast();
             let nkeep = (g.nsets() * sp.calls.count()).max(1) as usize;
             let keep = crate::abi::pg_sys::MemoryContextAllocZero(tmp, nkeep * core::mem::size_of::<*mut u8>())
                 .cast::<*mut u8>();
@@ -317,13 +324,14 @@ pub(crate) unsafe fn sift_r3_rw_alloc_rows(
         crate::leaf::direct::try_out(
             || {
                 let g = &*g.cast::<crate::group::abi::CSiftAggGroup>();
-                let cx = crate::abi::pg_sys::AllocSetContextCreateInternal(
-                    g.cx,
+                let cx: *mut sift_abi::HostMemCtx = sift_pg_sys::pg::AllocSetContextCreateInternal(
+                    g.cx.cast(),
                     c"sift agg group rows".as_ptr(),
                     0,
                     1024,
                     8192,
-                );
+                )
+                .cast();
                 crate::pg::externs::CurrentMemoryContext = cx;
                 let zeroed = |bytes| crate::abi::pg_sys::MemoryContextAllocZero(cx, bytes);
                 let vectors = |n: i32| zeroed(n.max(1) as usize * size_of::<*mut u8>());

@@ -18,6 +18,10 @@ use sift_f1_store::lane::LaneCursor;
 use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::abi::engine::*;
+#[cfg(feature = "host-pg")]
+use sift_pg_base::abi::shared_types::CColView;
+#[cfg(feature = "host-pg")]
+use sift_pg_base::sys::pg::{IndexFetchTableData, ItemPointerData};
 use std::sync::OnceLock;
 /// Decides on a page still in its buffer whether to leave its records out.
 #[cfg(feature = "host-pg")]
@@ -25,6 +29,28 @@ pub type LaneSkip<'a> = &'a mut dyn FnMut(&PageBytes) -> Result<bool, SiftError>
 /// Lists the live records of a page: where each one starts, and its row.
 #[cfg(feature = "host-pg")]
 pub type LaneRecords<'a> = &'a mut dyn FnMut(&PageBytes, &mut Vec<(usize, CItemPointerData)>) -> Result<(), SiftError>;
+/// A stored column that a scan reads for the facets of a keyword index.
+#[cfg(feature = "host-pg")]
+#[derive(Clone, Copy, Debug)]
+pub struct FacetStore {
+    pub ops: *const c_void,
+    pub quals: *mut c_void,
+    pub leaf: c_int,
+}
+/// One column of a batch of rows. Its arrays have `count` entries.
+#[cfg(feature = "host-pg")]
+#[derive(Debug)]
+pub struct FacetBatch<'a> {
+    pub count: usize,
+    pub rows: *const u64,
+    pub live: *const u64,
+    pub column: &'a CColView,
+}
+#[cfg(feature = "host-pg")]
+pub type FacetVisit<'a> = &'a mut dyn FnMut(&FacetBatch<'_>);
+/// Where a table reads a row, among the others.
+#[cfg(feature = "host-pg")]
+pub type FetchOrder = unsafe extern "C" fn(*mut IndexFetchTableData, *const ItemPointerData) -> u64;
 /// Checks a page and is told its block.
 #[cfg(feature = "host-pg")]
 pub type LaneCheck<'a> = &'a mut dyn FnMut(&PageBytes, u32) -> Result<(), SiftError>;
@@ -328,6 +354,24 @@ rs_unsafe fn sift_agg_live_upper_paths(
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut c_void,
 );
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_facet_column_of_table(
+    table: *mut sift_abi::HostRel,
+    attribute: i16,
+    cx: *mut sift_abi::HostMemCtx,
+) -> Option<FacetStore>;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_facet_column_of_index(index: *mut sift_abi::HostRel, attribute: i16) -> Option<FacetStore>;
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_facet_scan_column(
+    table: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    store: &FacetStore,
+    rows: *const SiftTidBridge,
+    visit: FacetVisit<'_>,
+);
+#[cfg(feature = "host-pg")]
+rs_unsafe fn sift_tbl_read_rules(rel: *mut sift_abi::HostRel) -> (bool, Option<FetchOrder>);
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_index_quarantined(index: *mut sift_abi::HostRel) -> bool;
 #[cfg(feature = "host-pg")]

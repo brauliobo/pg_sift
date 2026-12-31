@@ -181,6 +181,14 @@ static TABLE: Bm25Host = Bm25Host {
         sift_pg_agg_plan::ile::util::sift_agg_live_upper_paths(a0, a1, a2, a3, a4.cast())
     },
     #[cfg(feature = "host-pg")]
+    sift_facet_column_of_table: sift_pg_runtime::csys::facet_column::sift_facet_column_of_table,
+    #[cfg(feature = "host-pg")]
+    sift_facet_column_of_index: sift_pg_runtime::csys::facet_column::sift_facet_column_of_index,
+    #[cfg(feature = "host-pg")]
+    sift_facet_scan_column: sift_pg_runtime::csys::facet_column::sift_facet_scan_column,
+    #[cfg(feature = "host-pg")]
+    sift_tbl_read_rules: sift_pg_table::f2::pg::sift_tbl_read_rules,
+    #[cfg(feature = "host-pg")]
     sift_index_quarantined: sift_pg_agg_plan_cold::plan::maint::entry::sift_index_quarantined,
     #[cfg(feature = "host-pg")]
     sift_maint_inputs: sift_pg_agg_plan_cold::plan::maint::entry::sift_maint_inputs,

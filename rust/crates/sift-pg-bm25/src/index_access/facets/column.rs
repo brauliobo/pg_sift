@@ -3,13 +3,16 @@ use super::counts::Sums;
 use super::relations::Relations;
 use super::search::{IndexState, PageRows, ValueAnalyzer};
 use super::stats::{self, Stat};
+use crate::bm25::{
+    FacetBatch, FacetStore, FacetVisit, sift_facet_column_of_index, sift_facet_column_of_table, sift_facet_scan_column,
+};
 use crate::consts::LIMIT_FACET_CHUNK_SBS;
 use crate::guard::opt_slice;
 use crate::index_access::block_sb;
 use crate::index_access::child_context;
 use crate::index_access::host::system::{bm25a_format_version, bm25a_limit, bm25a_phase_visit};
 use crate::index_access::visible_rows::VisibleRows;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 use sift_abi::format::SIFT_F2_FMT_2_1;
@@ -17,51 +20,20 @@ use sift_host::SiftError;
 use sift_pg_base::abi::engine::{SIFT_TBR_COMPACT, SiftTidBridge};
 use sift_pg_base::pg::externs::sift_tbl_is_table;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgError, guard, list_oids};
-use sift_pg_base::sys::pg::{self, AttrNumber, MemoryContext, Relation};
+use sift_pg_base::sys::pg::{self, AttrNumber, Relation};
 use sift_pg_core::sys::root::tidbridge::{sift_tidbridge_add_page_mask, sift_tidbridge_bytes, sift_tidbridge_create};
 use sift_pg_core::sys::root::tidbridge_probe::{sift_tidbridge_finalize, sift_tidbridge_probe_vec};
 use std::collections::HashMap;
 
 const VISIT_FLUSH_COUNTS: c_int = 8;
 /// What a value costs in the table of the counts, at most.
-const VALUE_BYTES: usize = 272;
-
-/// `SiftFacetColumn`.
-#[repr(C)]
-struct FacetValues {
-    table: Relation,
-    index: Relation,
-    ops: *const c_void,
-    quals: *mut c_void,
-    leaf: c_int,
-}
-
-/// `SiftFacetBatch`: one column of a batch of rows.
-#[repr(C)]
-struct RawBatch {
-    count: c_int,
-    rows: *const u64,
-    live: *const u64,
-    out_of_line: *const u8,
-    nulls: *const bool,
-    values: *const *const c_char,
-    lengths: *const u32,
-}
-
-unsafe extern "C-unwind" {
-    fn sift_facet_column_of_table(column: *mut FacetValues, attribute: AttrNumber, cx: MemoryContext) -> bool;
-    fn sift_facet_column_of_index(column: *mut FacetValues, index: Relation, attribute: AttrNumber) -> bool;
-    fn sift_facet_scan_column(
-        column: *const FacetValues,
-        rows: *mut SiftTidBridge,
-        visit: unsafe extern "C" fn(*mut c_void, *const RawBatch),
-        context: *mut c_void,
-    );
-}
+const COUNTED_VALUE_BYTES: usize = 272;
 
 /// The stored column that holds the values of a keyword index.
 struct FacetColumn<'a> {
-    column: FacetValues,
+    table: Relation,
+    index: Relation,
+    store: FacetStore,
     context: PhantomData<McxtRef<'a>>,
 }
 
@@ -69,12 +41,6 @@ struct FacetColumn<'a> {
 struct Matches<'a> {
     rows: NonNull<SiftTidBridge>,
     context: PhantomData<McxtRef<'a>>,
-}
-
-/// The values of a batch, whose arrays have `count` entries.
-struct ColumnBatch<'b> {
-    raw: &'b RawBatch,
-    count: usize,
 }
 
 enum Value<'b> {
@@ -88,52 +54,45 @@ impl<'a> FacetColumn<'a> {
     /// `None` when no store has the column.
     fn open(relations: &'a Relations, cx: McxtRef<'a>) -> Result<Option<Self>, PgError> {
         let (table, values): (Relation, Relation) = (relations.table().cast(), relations.values().cast());
-        let mut column =
-            FacetValues { table, index: ptr::null_mut(), ops: ptr::null(), quals: ptr::null_mut(), leaf: 0 };
         // SAFETY: the relations stay open, each index is open while it is asked, and the context outlives the column.
         let found = guard(|| unsafe {
             let keys = (*values).rd_index;
             let first = (&raw const (*keys).indkey.values).cast::<AttrNumber>();
             let attribute = if (*keys).indnkeyatts == 1 { *first } else { 0 };
             if attribute <= 0 {
-                return false;
+                return None;
             }
             let type_id = (*pg::TupleDescAttr((*table).rd_att, attribute as usize - 1)).atttypid;
             if !matches!(type_id, pg::TEXTOID | pg::VARCHAROID) {
-                return false;
+                return None;
             }
             if sift_tbl_is_table(relations.table()) {
-                return sift_facet_column_of_table(&raw mut column, attribute, cx.as_ptr().cast());
+                let store = sift_facet_column_of_table(relations.table(), attribute, cx.as_ptr());
+                return store.map(|store| (ptr::null_mut(), store));
             }
             let indexes = pg::RelationGetIndexList(table);
-            list_oids(indexes.cast()).any(|id| {
+            list_oids(indexes.cast()).find_map(|id| {
                 let index = pg::index_open(id, pg::AccessShareLock);
-                let found = sift_facet_column_of_index(&raw mut column, index, attribute);
-                if !found {
+                let store = sift_facet_column_of_index(index.cast(), attribute);
+                if store.is_none() {
                     pg::index_close(index, pg::AccessShareLock);
                 }
-                found
+                store.map(|store| (index, store))
             })
         })?;
-        Ok(found.then_some(Self { column, context: PhantomData }))
+        Ok(found.map(|(index, store)| Self { table, index, store, context: PhantomData }))
     }
 
-    fn scan(&self, matches: &Matches<'_>, visit: &mut dyn FnMut(&ColumnBatch<'_>)) -> Result<(), PgError> {
-        unsafe extern "C" fn next_batch(visit: *mut c_void, batch: *const RawBatch) {
-            // SAFETY: the scan passes what it got below, and a batch that lives for the call.
-            let (visit, raw) = unsafe { (&mut *visit.cast::<&mut dyn FnMut(&ColumnBatch<'_>)>(), &*batch) };
-            visit(&ColumnBatch { raw, count: raw.count.max(0) as usize });
-        }
-        let mut visit = visit;
-        // SAFETY: the column and the matches are open, and `next_batch` gets the type it expects.
+    fn scan(&self, matches: &Matches<'_>, visit: FacetVisit<'_>) -> Result<(), PgError> {
+        // SAFETY: the column and the matches are open.
         guard(|| unsafe {
-            let (column, rows) = (&raw const self.column, matches.rows.as_ptr());
-            sift_facet_scan_column(column, rows, next_batch, (&raw mut visit).cast());
+            let (table, index) = (self.table.cast(), self.index.cast());
+            sift_facet_scan_column(table, index, &self.store, matches.rows.as_ptr(), visit);
         })
     }
 
     fn close(self) -> Result<(), PgError> {
-        let index = self.column.index;
+        let index = self.index;
         // SAFETY: this value owns the index, when the column is in one.
         guard(|| unsafe {
             if !index.is_null() {
@@ -171,30 +130,30 @@ impl<'a> Matches<'a> {
     }
 
     /// The rows of a batch that are matches.
-    fn find(&self, batch: &ColumnBatch<'_>) -> Vec<u64> {
-        let (raw, mut found) = (batch.raw, vec![0; batch.count.div_ceil(64)]);
+    fn find(&self, batch: &FacetBatch<'_>) -> Vec<u64> {
+        let mut found = vec![0; batch.count.div_ceil(64)];
         // SAFETY: the arrays of the batch have `count` entries, and so many bits fit into `found`.
         unsafe {
             let (rows, found) = (self.rows.as_ptr(), found.as_mut_ptr());
-            sift_tidbridge_probe_vec(rows, raw.rows, raw.live, raw.count, found, ptr::null_mut());
+            sift_tidbridge_probe_vec(rows, batch.rows, batch.live, batch.count as c_int, found, ptr::null_mut());
         }
         found
     }
 }
 
-impl<'b> ColumnBatch<'b> {
+impl<'b> FacetBatch<'b> {
     fn value(&self, at: usize) -> Value<'b> {
         assert!(at < self.count);
-        let raw = self.raw;
+        let column = self.column;
         // SAFETY: each array that is there has an entry for `at`, and the values live as long as the batch.
         unsafe {
-            if raw.out_of_line.as_ref().is_some_and(|_| *raw.out_of_line.add(at) != 0) {
-                return Value::OutOfLine(*raw.rows.add(at));
+            if column.tag.as_ref().is_some_and(|_| *column.tag.add(at) != 0) {
+                return Value::OutOfLine(*self.rows.add(at));
             }
-            if raw.nulls.as_ref().is_some_and(|_| *raw.nulls.add(at)) {
+            if column.isnull.as_ref().is_some_and(|_| *column.isnull.add(at)) {
                 return Value::Null;
             }
-            Value::Stored(opt_slice((*raw.values.add(at)).cast(), *raw.lengths.add(at) as usize))
+            Value::Stored(opt_slice((*column.s.add(at)).cast(), *column.slen.add(at) as usize))
         }
     }
 }
@@ -232,13 +191,13 @@ impl ColumnCounter<'_> {
             return Ok(());
         }
         self.counts.insert(value.to_vec(), 1);
-        if self.counts.len() * VALUE_BYTES >= self.memory / 2 {
+        if self.counts.len() * COUNTED_VALUE_BYTES >= self.memory / 2 {
             self.hand_on(true)?;
         }
         Ok(())
     }
 
-    fn add_batch(&mut self, batch: &ColumnBatch<'_>, matches: &Matches<'_>, cx: McxtRef<'_>) -> Result<(), SiftError> {
+    fn add_batch(&mut self, batch: &FacetBatch<'_>, matches: &Matches<'_>, cx: McxtRef<'_>) -> Result<(), SiftError> {
         for (word, mut rows) in matches.find(batch).into_iter().enumerate() {
             while rows != 0 {
                 self.add(batch.value(word * 64 + rows.trailing_zeros() as usize), cx)?;

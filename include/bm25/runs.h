@@ -482,13 +482,6 @@ typedef struct RunHome
 	void		(*progress) (uint64 done, uint64 total);
 } RunHome;
 #define MAX_MERGE_FANIN	256
-typedef struct SiftSegReadPlan
-{
-	uint64		edges[2 * MAX_MERGE_FANIN];
-	int			nedges;
-	int			depth;
-	Size		inputs;
-} SiftSegReadPlan;
 typedef struct SiftTermCut
 {
 	int			len;
@@ -496,8 +489,6 @@ typedef struct SiftTermCut
 } SiftTermCut;
 #define MAX_RANGES		64
 #define SIFT_MERGE_FANIN		8		/* segments of a tier that trigger a merge (the default of a host that lets it be set) */
-#define SIFT_MERGE_MAX_SEGMENTS	32		/* more directory entries than this trigger a merge of the smallest segments (2 * fanin from a fanin of 16 up) */
-#define SIFT_MERGE_ENTRIES(fanin)	Max(SIFT_MERGE_MAX_SEGMENTS, 2 * (fanin))
 typedef struct SiftMergePolicy
 {
 	uint64		tier_base;		/* bytes: segments below tier_base * fanin are tier 0, then every fanin-fold of size is a tier */

@@ -13,9 +13,7 @@
 1	const	SIFT_DICT_BLOCK
 1	const	SIFT_GS_ALL_TF1
 1	const	SIFT_GS_BLKBOUND
-1	const	SIFT_JOB_PROMOTE
 1	const	SIFT_MAX_BOOST
-1	const	SIFT_MAX_PREFIX_INDEX
 1	const	SIFT_MAX_TF
 1	const	SIFT_POST_WINDOW
 1	const	SIFT_POS_EVERY
@@ -37,17 +35,11 @@
 3	fn	andnot_into
 8	fn	attr_datum_rs
 17	fn	attr_get_val
-5	fn	bm25_v_step_heap
-4	fn	bm25_v_step_totals
-12	fn	bm25a_doctext_fetch_any_try
 16	fn	bm25a_doctext_form_datum_try
-3	fn	bm25a_doctext_get_state
-11	fn	bm25a_facet_rls_open_try
 26	fn	bm25a_fb_plan_leaf_try
 4	fn	bm25a_fcinfo_set_extra
 9	fn	bm25a_ranges_publish_leaf
 4	fn	bm25a_support_set_sel
-8	fn	bm25a_table_close
 12	fn	bm25a_unique_fetch_row_values_try
 7	fn	bm25a_unique_prober_open_try
 14	fn	c_info_to_meta
@@ -56,16 +48,11 @@
 4	fn	compare_candidate
 8	fn	compile_one_regex
 5	fn	count_row
-17	fn	decode_toast_stream
 7	fn	dl_row_rs
 3	fn	dsa_free
 5	fn	ensure_room
 15	fn	epq_next_trampoline
 7	fn	eval_index_k1_b
-6	fn	facet_fseg_probe_end_rs
-4	fn	facet_sort_note_mem
-2	fn	fold
-3	fn	from
 14	fn	from
 3	fn	group_width_ok
 2	fn	hit_better
@@ -75,12 +62,10 @@
 12	fn	lbcur_settle
 5	fn	list_set_nth
 6	fn	list_set_nth_int
-6	fn	match_text_impl
-14	fn	matches
+7	fn	match_text_impl
 7	fn	max_merge_avx2
 10	fn	max_merge_scalar_rs
 15	fn	max_merge_slices
-14	fn	merge_stream_runs
 4	fn	node_match
 3	fn	packed_bytes
 4	fn	packed_w_of
@@ -99,7 +84,6 @@
 4	fn	progress_write
 12	fn	prune_gt_scalar_rs
 13	fn	prune_gt_slices
-10	fn	put_uvarint
 7	fn	put_varint
 9	fn	query_array
 6	fn	raise_corrupt_blob
@@ -112,21 +96,17 @@
 5	fn	seg_bad_format_err
 11	fn	seg_call_attr_fetch
 3	fn	seg_corrupt_msg
-11	fn	seg_live_of
+6	fn	seg_live_of
 8	fn	seg_live_rows_rs
 3	fn	seg_note_stream_docs
 14	fn	select_gt_scalar_rs
-9	fn	sift_analyze_fold
-16	fn	sift_bm25_assemble_doc
 4	fn	sift_cur_count
 8	fn	sift_cur_gids
 4	fn	sift_cur_peek_pages
 10	fn	sift_deadkeys_clear
 4	fn	sift_deadkeys_has_bounds
 8	fn	sift_deadkeys_note
-6	fn	sift_doc_open
 17	fn	sift_eval_pages
-3	fn	sift_inv_full
 5	fn	sift_inv_spill_fileset
 8	fn	sift_par_needs_stream
 3	fn	sift_par_next_task
@@ -138,8 +118,6 @@
 8	fn	sift_post_pos_record
 11	fn	sift_post_window_seek
 6	fn	sift_query_parse
-9	fn	sift_rs_analyze_doc
-12	fn	sift_rs_analyze_fold
 6	fn	sift_rs_bm25a_cscan_rescan
 16	fn	sift_rs_bm25a_fb_exec
 12	fn	sift_rs_bm25a_fb_rescan
@@ -152,7 +130,6 @@
 2	fn	sift_rs_fst_builder_buffered
 2	fn	sift_rs_fst_builder_bytes
 2	fn	sift_rs_fst_builder_written
-15	fn	sift_rs_ib_admit
 12	fn	sift_rs_ps_bmw128_ub
 10	fn	sift_rs_query_leaf_match
 14	fn	sift_rs_r3_plan_widen
@@ -163,20 +140,13 @@
 9	fn	sift_state_open_shared
 9	fn	sift_state_query
 4	fn	sift_tids
-12	fn	sql_sift_worker_history_dir
-3	fn	still_there
 5	fn	swar_popcount64
 13	fn	term_mask
 4	fn	wbuf_open_clear
 3	fn	wbuf_open_totals
-5	fn	wbuf_rotate
-9	fn	wbuf_seal_vacuum
-11	fn	with_temp_segment
 4	fn	write_str
 12	fn	zero_gcounts
 9	fn	zero_page_match
-10	struct	Bm25aHybridBatch
-9	struct	CDocCursor
 29	struct	CEvalLeaf
 7	struct	CEvalNode
 8	struct	CLeafTerm
@@ -211,15 +181,12 @@
 7	struct	SiftEstimateC
 5	struct	SiftLazyHit
 6	struct	SiftLive2BoundEntryC
-9	struct	SiftMergeQueue
 6	struct	SiftPosBuf
 22	struct	SiftQNode
 6	struct	SiftQuery
-9	struct	SiftTermFreq
 15	struct	SiftTermInfo
 5	struct	SiftTfPos
 7	struct	SiftToken
-6	struct	SiftTokenStream
 13	struct	SiftTopK
 5	struct	WbufFieldHeader
 8	struct	WbufHint
@@ -251,29 +218,22 @@
 1	text	GROUPED payload overruns the blo
 1	text	GROUPED tables overrun the blo
 1	text	Index smaller documents.
-1	text	Index smaller documents.
 1	text	LIST block header is out of bounds
 1	text	LIST block high bits do not count its postings
-1	text	LIST block high bits do not count its postings
 1	text	LIST block overruns the blo
-1	text	LIST header overruns the blo
 1	text	LIST header overruns the blo
 1	text	LIST offset bits out of range
 1	text	LIST tf stream overruns the blo
 1	text	Run VACUUM to reclaim dead documents, raise temp_file_limit
-1	text	Search fewer terms or split the query.
 1	text	Search fewer terms or split the query.
 1	text	The live rows of SB are not those of its pages.
 1	text	The queries have % bytes, the maximum is %.
 1	text	The query has % bytes, the maximum is %.
 1	text	The segment is not immutable.
 1	text	Write the fields with their weights: \"title^3, body\".
-1	text	\"%\" is not a sift index
 1	text	a search ordered by keys and score
 1	text	add a LIMIT, or order by fewer matches
 1	text	egular expression failed: %
-1	text	lob header is invalid
-1	text	lob header is invalid
 1	text	lob header is invalid
 1	text	sift index \"%\": built % docs in % (%, % segments, Format %
 1	text	sift query array is too long
@@ -281,10 +241,11 @@
 1	text	sift.=== is the equality of a UNIQUE sift key, for INSERT ..
 1	text	sift: a phrase term is not positioned at superblock %
 1	text	sift: document has more than % distinct terms
-1	text	sift: document has more than % distinct terms
 1	text	sift: invalid build run sample length
 1	text	sift: query node kind % has no term matche
 1	text	sift: term blob at % does not match its dictionary entry
-1	text	sift: term blob at % does not match its dictionary entry
 1	text	sift: truncated position record
 1	text	unknown sift stemmer \"%\
+2	fn	item_key
+1	fn	key_of
+1	text	unknown function % of the text index

@@ -15,21 +15,21 @@ use core::fmt::Write as _;
 use core::ptr;
 use sift_abi::{SIFT_RS_ERR_HINT_CAP, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
-fn limit(name: &CStr, default: i64) -> i64 {
+fn host_limit(name: &CStr, default: i64) -> i64 {
     // SAFETY: the function reads the name.
     unsafe { sift_host_limit_get(name.as_ptr(), default) }
 }
 pub(crate) fn read_bm25_limits() -> SiftBm25Limits {
     let d = SiftBm25Limits::default();
     SiftBm25Limits {
-        fields: limit(c"fields", i64::from(d.fields)) as i32,
-        query_bytes: limit(c"query_bytes", d.query_bytes),
-        query_any_bytes: limit(c"query_any_bytes", d.query_any_bytes),
-        query_leaves: limit(c"query_leaves", i64::from(d.query_leaves)) as i32,
-        query_depth: limit(c"query_depth", i64::from(d.query_depth)) as i32,
-        phrase_terms: limit(c"phrase_terms", i64::from(d.phrase_terms)) as i32,
-        regex_bytes: limit(c"regex_bytes", i64::from(d.regex_bytes)) as i32,
-        boost: limit(c"boost", d.boost as i64) as f64,
+        fields: host_limit(c"fields", i64::from(d.fields)) as i32,
+        query_bytes: host_limit(c"query_bytes", d.query_bytes),
+        query_any_bytes: host_limit(c"query_any_bytes", d.query_any_bytes),
+        query_leaves: host_limit(c"query_leaves", i64::from(d.query_leaves)) as i32,
+        query_depth: host_limit(c"query_depth", i64::from(d.query_depth)) as i32,
+        phrase_terms: host_limit(c"phrase_terms", i64::from(d.phrase_terms)) as i32,
+        regex_bytes: host_limit(c"regex_bytes", i64::from(d.regex_bytes)) as i32,
+        boost: host_limit(c"boost", d.boost as i64) as f64,
         ..read_doc_analyze_limits()
     }
 }
@@ -37,21 +37,21 @@ pub(crate) fn read_doc_analyze_limits() -> SiftBm25Limits {
     let d = SiftBm25Limits::default();
     SiftBm25Limits {
         fold_bytes: max_fold_bytes() as i32,
-        doc_terms: limit(c"doc_terms", i64::from(d.doc_terms)) as i32,
+        doc_terms: host_limit(c"doc_terms", i64::from(d.doc_terms)) as i32,
         doc_length: max_doc_length(),
-        term_tf: limit(c"term_tf", i64::from(d.term_tf)) as u32,
+        term_tf: host_limit(c"term_tf", i64::from(d.term_tf)) as u32,
         term_bytes: max_term_bytes(),
         ..d
     }
 }
 pub(crate) fn max_fold_bytes() -> usize {
-    limit(c"fold_bytes", i64::from(SiftBm25Limits::default().fold_bytes)).max(0) as usize
+    host_limit(c"fold_bytes", i64::from(SiftBm25Limits::default().fold_bytes)).max(0) as usize
 }
 pub(crate) fn max_doc_length() -> u32 {
-    limit(c"doc_length", i64::from(SiftBm25Limits::default().doc_length)) as u32
+    host_limit(c"doc_length", i64::from(SiftBm25Limits::default().doc_length)) as u32
 }
 pub(crate) fn max_term_bytes() -> c_int {
-    limit(c"term_bytes", SIFT_MAX_TERM_BYTES as i64) as i32
+    host_limit(c"term_bytes", SIFT_MAX_TERM_BYTES as i64) as i32
 }
 #[inline]
 pub(crate) fn is_utf8() -> bool {

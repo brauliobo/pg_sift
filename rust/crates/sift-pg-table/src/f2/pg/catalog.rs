@@ -1,9 +1,9 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
-use crate::f2::ops_vtable::SiftTableFormatOps;
+use crate::f2::ops_vtable::{FetchOrder, SiftTableFormatOps};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::handles::SiftCheck;
-use sift_pg_base::pg::externs::{RelationGetIndexList, find_inheritance_children, try_table_open};
+use sift_pg_base::pg::externs::{RelationGetIndexList, find_inheritance_children, sift_tbl_is_table, try_table_open};
 use sift_pg_base::pg::{externs as pg_externs, server as pg_server};
 use sift_pg_sys::pg::{AlterTableStmt, DefElem, RangeVar};
 use sift_pg_sys::pg::{LockRelationOid, get_index_am_oid, get_relname_relid, get_table_am_oid, object_ownercheck};
@@ -25,6 +25,21 @@ unsafe extern "C" {
     fn defGetInt32(def: *mut DefElem) -> i32;
     #[link_name = "has_subclass"]
     fn pg_has_subclass(relationId: u32) -> bool;
+}
+
+/// Tells if a table holds rows back until its transaction ends, and what tells the order it reads rows in best.
+///
+/// # Safety
+/// The relation is open, and the call is one that may raise.
+pub unsafe fn sift_tbl_read_rules(rel: *mut sift_abi::HostRel) -> (bool, Option<FetchOrder>) {
+    // SAFETY: as the caller promises, and the operations of a format are statics.
+    unsafe {
+        if !sift_tbl_is_table(rel) {
+            return (false, None);
+        }
+        let ops = &*sift_tbl_ops(rel);
+        (ops.stages_rows, ops.fetch_order)
+    }
 }
 
 pg_try! {

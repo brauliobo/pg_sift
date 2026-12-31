@@ -44,7 +44,7 @@ pg_try! {
     alloc_context(in_parent: *mut sift_abi::HostMemCtx, in_bool: bool) -> *mut sift_abi::HostMemCtx => {
         let parent = if in_parent.is_null() { pg_externs::CurrentMemoryContext } else { in_parent };
         let (init, max) = if in_bool { (8 * 1024, 8 * 1024 * 1024) } else { (1024, 8 * 1024) };
-        pg_server::AllocSetContextCreateInternal(parent, c"sift_table f1".as_ptr(), 0, init, max)
+        sift_pg_sys::pg::AllocSetContextCreateInternal(parent.cast(), c"sift_table f1".as_ptr(), 0, init, max).cast()
     };
 }
 #[derive(Debug, Default)]

@@ -22,10 +22,10 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc;
 use sift_pg_agg_abi::externs::{
-    AllocSetContextCreateInternal, ExplainPropertyFloat, ExplainPropertyInteger, ExplainPropertyList,
-    ExplainPropertyText, ExplainPropertyUInteger, FunctionCall1Coll, FunctionCall2Coll, MemoryContextAllocAligned,
-    cstring_to_text_with_len, datum_copy_try, datumGetSize, estimate_num_groups, float_overflow_error,
-    tuplestore_begin_heap, tuplestore_end, tuplestore_putvalues,
+    ExplainPropertyFloat, ExplainPropertyInteger, ExplainPropertyList, ExplainPropertyText, ExplainPropertyUInteger,
+    FunctionCall1Coll, FunctionCall2Coll, MemoryContextAllocAligned, cstring_to_text_with_len, datum_copy_try,
+    datumGetSize, estimate_num_groups, float_overflow_error, tuplestore_begin_heap, tuplestore_end,
+    tuplestore_putvalues,
 };
 use sift_pg_agg_abi::fuse_scope;
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, CSiftRadixShape};
@@ -86,7 +86,8 @@ pub(crate) fn alloc_context(kind: u32, parent: Ptr, name: Ptr) -> Result<Ptr, Si
         Ok(match kind {
             0 => c_try(|| sift_mem_allocset_create(parent.cast(), name.cast()))?.cast(),
             3 => c_try(|| sift_mem_allocset_exact_create(parent.cast(), name.cast()))?.cast(),
-            5 => c_try(|| AllocSetContextCreateInternal(parent.cast(), name.cast(), 0, 1024, 8192))?.cast(),
+            5 => c_try(|| sift_pg_sys::pg::AllocSetContextCreateInternal(parent.cast(), name.cast(), 0, 1024, 8192))?
+                .cast(),
             _ if !parent.is_null() => {
                 c_try(|| crate::hooks::sift_cache_create_context_in(parent.cast(), name.cast()))?.cast()
             }
@@ -186,7 +187,10 @@ pub(crate) fn fifo_init(fifo: Ptr, cx: Ptr) -> Result<(), SiftError> {
     unsafe {
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
         let res = (|| -> Result<(), SiftError> {
-            let rcx = c_try(|| AllocSetContextCreateInternal(cx.cast(), c"sift agg tuple".as_ptr(), 0, 1024, 8192))?;
+            let rcx = c_try(|| {
+                sift_pg_sys::pg::AllocSetContextCreateInternal(cx.cast(), c"sift agg tuple".as_ptr(), 0, 1024, 8192)
+            })?
+            .cast();
             let wm = sift_pg_agg_abi::externs::work_mem.max(1024);
             let ts = c_try(|| tuplestore_begin_heap(false, false, wm))?;
             let f = &mut *fifo.cast::<stream_exec::CSiftAggFifo>();

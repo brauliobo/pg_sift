@@ -1,4 +1,6 @@
 pub mod dsmreg_entry;
+#[cfg(feature = "host-pg")]
+pub mod facet_column;
 pub mod par_morsel;
 pub mod par_pool;
 pub mod shm_dsmreg;

@@ -34,6 +34,7 @@ Alias
 AllocSetContextCreateInternal
 AlterTableStmt
 AlternativeSubPlan
+Anum_pg_index_indpred
 Append
 AppendPath
 AppendRelInfo
@@ -1481,6 +1482,7 @@ hash_numeric
 hash_search
 hash_seq_init
 hash_seq_search
+heap_attisnull
 heap_compute_data_size
 heap_copytuple
 heap_deform_tuple

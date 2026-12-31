@@ -44,8 +44,8 @@ unsafe fn is_mvcc_snap(snap: *const HostSnap) -> bool {
 }
 
 sift_pg_base::pg_try_res_fns! {
-    pub(crate) sift_crt_pg_create_allocset(p0: *mut HostMemCtx, p1: *const c_char) -> *mut HostMemCtx => server::AllocSetContextCreateInternal(or_cur(p0), p1, SIFT_MEM_INIT_BLOCK, SIFT_MEM_INIT_BLOCK, SIFT_MEM_MAX_BLOCK as usize);
-    pub(crate) sift_crt_pg_create_cache_child(p0: *mut HostMemCtx, p1: *const c_char) -> *mut HostMemCtx => server::AllocSetContextCreateInternal(p0, p1, ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, CACHE_BLOCK_MAX);
+    pub(crate) sift_crt_pg_create_allocset(p0: *mut HostMemCtx, p1: *const c_char) -> *mut HostMemCtx => sys::pg::AllocSetContextCreateInternal(or_cur(p0).cast(), p1, SIFT_MEM_INIT_BLOCK, SIFT_MEM_INIT_BLOCK, SIFT_MEM_MAX_BLOCK as usize).cast();
+    pub(crate) sift_crt_pg_create_cache_child(p0: *mut HostMemCtx, p1: *const c_char) -> *mut HostMemCtx => sys::pg::AllocSetContextCreateInternal(p0.cast(), p1, ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, CACHE_BLOCK_MAX).cast();
     pub(crate) sift_crt_pg_try_index(u0: u64, i1: i64) -> *mut HostRel => server::try_index_open(u0 as u32, i1 as c_int);
     pub(crate) sift_crt_pg_try_relation(u0: u64, i1: i64) -> *mut HostRel => {
         let mut rel = externs::try_relation_open(u0 as u32, i1 as c_int);
