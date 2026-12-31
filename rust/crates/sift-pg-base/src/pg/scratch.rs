@@ -9,7 +9,9 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_sys::pg;
 
-use super::{McxtRef, PgError, PgMcxtGuard, PgOwned, PgVec, checked_array_bytes, guard, mcxt_current, palloc_aligned_in_checked};
+use super::{
+    McxtRef, PgError, PgMcxtGuard, PgOwned, PgVec, checked_array_bytes, guard, mcxt_current, palloc_aligned_in_checked,
+};
 use crate::{c::sift_host_free, zero::FromZeros};
 
 /// Owner of one initialized palloc chunk that cannot outlive its context.

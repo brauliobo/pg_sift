@@ -240,7 +240,7 @@ fn scale_agg_cell(
     extra: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (ac, acc_r, vec_r) = (&*a, &mut *acc, &*v);
+        let (ac, acc_r) = (&*a, &mut *acc);
         let fl = crate::plan::scope::pg::exec::host_operation(
             crate::plan::scope::pg::exec::HostOperation::Fold,
             a.cast(),
@@ -270,6 +270,7 @@ fn scale_agg_cell(
             }
             return Ok(());
         }
+        let vec_r = &*v;
         if vec_r.r#type == SVEC_F64 {
             let mut cols = [0i64; 3];
             let fold_fsum = |op: u64, ptr: *const i64| {

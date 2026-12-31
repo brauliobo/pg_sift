@@ -12,8 +12,8 @@ use sift_pg_sys::pg::{InterruptHoldoffCount, OidFunctionCall4Coll, QueryCancelHo
 use std::time::Instant;
 
 use super::{
-    LockMode, McxtOps, McxtRef, OnRelation, OpenRel, Pg, PgError, PgMemCtx, PgOwned, PgVec, RegisteredSnap, RelFields, SnapFields,
-    SqlCall, SqlState,
+    LockMode, McxtOps, McxtRef, OnRelation, OpenRel, Pg, PgError, PgMemCtx, PgOwned, PgVec, RegisteredSnap, RelFields,
+    SnapFields, SqlCall, SqlState,
     budget::backend_budget,
     entry::{CallScope, FromPg, IntoPg},
     externs,

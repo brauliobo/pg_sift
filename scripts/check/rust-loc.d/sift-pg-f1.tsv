@@ -1,2 +1,3 @@
-147451
+147474
 +2	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
++23	temporary: relation, snapshot and context handles replace the raw pointers of the signatures, the pointer forms go with the conversion of the other crates

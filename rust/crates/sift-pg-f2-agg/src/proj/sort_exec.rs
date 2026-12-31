@@ -12,8 +12,8 @@ pub(crate) use sift_pg_agg_exec::f2_proj::{
     CSiftAggProjQuery, CSiftCell, CSiftPartDesc, CSiftProjColumns, CSiftProjKey, CSiftProjPartServe, CSiftProjParts,
     CSiftProjPred, CSiftProjSpec, SIFT_CELL_INT, SRV_END, SRV_TAKE,
 };
-use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::manifest::core_ext_vis::CSiftVisF2Guard;
 pub(crate) const SPW_COL_DELTA: u8 = 4;
 pub(crate) use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};

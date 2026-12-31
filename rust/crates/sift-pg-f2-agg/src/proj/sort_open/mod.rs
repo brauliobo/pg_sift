@@ -21,8 +21,8 @@ use sift_pg_agg_exec::f2_proj::{
     SPS_BASE,
 };
 use sift_pg_base::c::sift_host_check_interrupts;
-use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
 const fn part_has_time(d: &CSiftPartDesc, slot: i32) -> bool {
     let flag = if slot == 0 { SIFT_PART_FLAG_HAS_TIME0 as u16 } else { SIFT_PART_FLAG_HAS_TIME1 as u16 };
