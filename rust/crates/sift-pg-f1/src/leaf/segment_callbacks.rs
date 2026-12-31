@@ -84,14 +84,15 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
     unsafe {
         match id {
             0 => {
+                use sift_pg_base::pg::McxtOps;
                 let mut o = ptr::null_mut();
                 crate::leaf::segment_callbacks::seg_result(a.cast(), || {
-                    crate::seg::dict_exports::sift_rs_dict_load(
-                        a.cast::<SiftColSegmentC>().cast_mut(),
+                    o = crate::seg::dict::dict_load(
+                        crate::seg::segment::Segment::from_raw(a.cast()),
                         i0 as c_int,
-                        b.cast::<HostMemCtx>().cast_mut(),
-                        &mut o,
-                    )
+                        sift_pg_base::pg::McxtRef::from_raw(b.cast::<HostMemCtx>().cast_mut()),
+                    )?;
+                    Ok(())
                 });
                 o as usize as u64
             }

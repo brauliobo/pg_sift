@@ -142,9 +142,28 @@ pub unsafe fn cseg_dict_codes_try(
         seg_checked(s, |s| dict_codes(s, col, from, to, opt_slice_mut(keys, (to - from) as usize)))
     }
 }
+pub unsafe fn cseg_dict_places_try(
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    col: c_int,
+    op: c_int,
+    val: *const SiftColValueC,
+    from: &mut u32,
+    to: &mut u32,
+) -> Result<bool, SiftError> {
+    // SAFETY: `seg` is an open segment, and `val` is a valid `SiftColValueC`.
+    unsafe {
+        let s = Segment::from_raw(seg);
+        match seg_checked(s, |s| crate::seg::dict_search_exports::dict_places_range(s, col, op, &*val))? {
+            Some((f, t)) => {
+                *from = f;
+                *to = t;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+}
 seg_direct_out_fns! {
-    cseg_dict_places_try(col: c_int, op: c_int, val: *const SiftColValueC, from: &mut u32, to: &mut u32) -> bool = false
-        => crate::seg::dict_search_exports::sift_rs_cseg_dict_places;
     cseg_gorder_tids_group_range_try(col: c_int, lo: i64, hi: i64, limit: u32, tids: *mut *mut u64, n: *mut u32) -> bool = false
         => crate::seg::gorder::exports::sift_rs_cseg_gorder_tids_group_range;
     cseg_gorder_tids_group_try(col: c_int, gcol: c_int, group: i64, lo: i64, hi: i64, limit: u32, tids: &mut *mut u64, n: &mut u32) -> bool = false
@@ -196,7 +215,15 @@ pub unsafe fn cseg_dict_try(
     out: &mut *mut SiftCDictC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { seg_direct_status(seg, crate::seg::dict_exports::sift_rs_cseg_dict(seg, col, out, err)) }
+    unsafe {
+        seg_direct_status(
+            seg,
+            crate::guard::run_ffi(err, || {
+                *out = crate::seg::dict::cseg_dict(Segment::from_raw(seg), col)?;
+                Ok(())
+            }),
+        )
+    }
 }
 
 #[inline]
@@ -210,7 +237,10 @@ pub unsafe fn cseg_dict_search_try(
     unsafe {
         seg_direct_status(
             seg,
-            crate::guard::run_ffi(err, || crate::seg::dict_search_exports::sift_rs_cseg_dict_search(seg, col, op, out)),
+            crate::guard::run_ffi(err, || {
+                *out = crate::seg::dict_search_exports::dict_search(Segment::from_raw(seg), col, op)?;
+                Ok(())
+            }),
         )
     }
 }

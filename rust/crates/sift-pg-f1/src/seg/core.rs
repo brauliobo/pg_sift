@@ -15,7 +15,7 @@ use crate::core::{SIFT_COL_UNIT_MAX_ROWS, SiftCUnitViewC};
 use crate::host::{sift_cseg_head_find, sift_cseg_head_keep};
 use crate::lane::live::CSiftLiveBridge;
 use crate::lane::live2::live_check;
-use crate::seg::dict::cseg_dict_release_impl;
+use crate::seg::dict::cseg_dict_release;
 use crate::seg::unitbuf::unit_room;
 use crate::seg::verify::{sift_rs_seg_mirror_attach, sift_rs_seg_mirror_copy};
 use crate::seg::{
@@ -406,7 +406,7 @@ pub(crate) unsafe fn change_leaf(seg: *const SiftColSegmentC, col: c_int, change
 pub(crate) unsafe fn cseg_close_impl(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
         release_buffer((*seg).state().live_pin.replace(INVALID_BUFFER));
-        cseg_dict_release_impl(seg)?;
+        cseg_dict_release(crate::seg::segment::Segment::from_raw(seg))?;
         {
             sift_r3_sr_release(seg);
             Ok(())

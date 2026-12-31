@@ -1,6 +1,6 @@
 pub(super) use crate::consts::{SIFT_COLC_KINDS, SIFT_COLC_TAGS};
 use crate::core::{SIFT_COLZ_JNULL, SIFT_COLZ_NOSUM, SiftCZoneC};
-use crate::seg::dict::cseg_dict_impl;
+use crate::seg::dict::cseg_dict;
 use crate::seg::points::{Listing, find_row, lists_addresses, point_count};
 use crate::seg::points_stream::check_point_tids;
 use crate::seg::segment::Segment;
@@ -103,7 +103,7 @@ pub(super) unsafe fn verify_hll(
             return Ok(());
         }
         let def = &s.columns()[c as usize];
-        let dict = if def.store == SIFT_COLS_STR { cseg_dict_impl(seg, c)? } else { ptr::null_mut() };
+        let dict = if def.store == SIFT_COLS_STR { cseg_dict(Segment::from_raw(seg), c)? } else { ptr::null_mut() };
         let mut want = vec![0u8; blob.len().max(2048)];
         let wlen = sift_hll_build_buf(
             def as *const SiftColDef,

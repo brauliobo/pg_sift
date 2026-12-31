@@ -9,7 +9,7 @@ use crate::root::pg_callbacks::{
 };
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit_impl};
-use crate::seg::dict_exports::sift_rs_cseg_dict_stored;
+use crate::seg::dict_exports::dict_stored;
 use crate::seg::net_exports::sift_rs_cseg_net_pages;
 use crate::seg::pagg::pagg_bytes;
 use crate::seg::points_read::{gorder_bytes, point_bytes};
@@ -75,15 +75,14 @@ fn add_segment(
                 }
             }
         }
+        let handle = Segment::from_raw(seg);
         for (c, dict_c) in dicts.iter_mut().enumerate().take(ncols) {
-            let mut stored = 0u64;
-            sift_rs_cseg_dict_stored(seg, c as c_int, &mut stored)?;
+            let stored = dict_stored(handle, c as c_int)?;
             *dict_c += stored as i64;
             dict_total += stored as i64;
         }
         let r_sp = pg_leaf!(RootStats; i32s_0: 6, p0: sr.hdr).try_run()?;
         let stream_pages = r_sp.u64s_0;
-        let handle = Segment::from_raw(seg);
         let pagg = pagg_bytes(handle)?;
         let point_u = point_bytes(handle)?;
         let gorder_u = gorder_bytes(handle)?;

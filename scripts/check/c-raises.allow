@@ -367,7 +367,6 @@ sift_cm_test_source_stats
 sift_cm_test_tomb_channel
 sift_cm_test_tomb_page
 sift_cm_test_unit_page
-sift_cm_test_unit_room
 sift_cm_test_update_dir
 sift_cm_test_value_output
 sift_cm_test_visibility_count

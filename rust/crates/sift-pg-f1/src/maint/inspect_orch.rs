@@ -10,7 +10,7 @@ use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit_impl};
 use crate::seg::core_exports::cseg_live_rows;
 use crate::seg::core_exports::sift_rs_cseg_live_rows;
-use crate::seg::dict_exports::sift_rs_cseg_dict;
+use crate::seg::dict::cseg_dict;
 use crate::seg::maint_exports::sift_rs_cseg_reap_overflow;
 use crate::seg::pagg::pagg_bytes;
 use crate::seg::prune::sift_rs_cseg_preagg_units;
@@ -20,7 +20,6 @@ use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::SiftCDictC;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::col::SIFT_COLK_GROUP;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::pg::BLCKSZ;
@@ -240,8 +239,7 @@ pub(crate) unsafe fn sift_rs_maint_leaves_scan(
                     }
                 }
                 for c in 0..ncols {
-                    let d: *mut SiftCDictC =
-                        host_out(ptr::null_mut(), |output, err| sift_rs_cseg_dict(seg, c as i32, output, err))?;
+                    let d: *mut SiftCDictC = cseg_dict(Segment::from_raw(seg), c as i32)?;
                     if let Some(dr) = d.as_ref() {
                         dn_sl[c] += i64::from(dr.n);
                         db_sl[c] += (dr.nbytes as i64) + i64::from(dr.n + 1) * 4;

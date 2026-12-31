@@ -5,14 +5,16 @@ use crate::host::{
     sift_cseg_gordh_keep,
 };
 use crate::seg::core::seg_read_impl;
+use crate::seg::dict::cseg_dict;
+use crate::seg::dict_exports::dict_get;
 use crate::seg::points_read::point_leaves;
 use crate::seg::segment::Segment;
 use crate::seg::{
     DICT_PARSE_COST, DICT_READ_COST, DICT_ZSTD_COST, GOrdLeafC, GOrdPlainCacheC, SIFT_CGORD_CAP, SIFT_CGORD_COMPACT,
     SIFT_CGORD_DIR_EAGER, SIFT_CGORD_DIRENT, SIFT_CGORD_POS, SIFT_CGORD_SEEK, SIFT_CGORD_STR_BLK, SIFT_CGORD_STR_MAX,
     SIFT_CGORD_SUB, SIFT_COL_PAD, SegGOrdHeadC, SiftCGOrdBufC, SiftCStrPosC, SiftColSegmentC, cgord_anchor_bytes,
-    cgord_anchors, cgord_chunk_rows, ckeyed_get, head_cached, seg_corrupt, sift_r3_cseg_dict, sift_r3_cseg_dict_get,
-    sift_r3_cseg_gorder_slot, sift_r3_seg_gord_probe_ok, sift_r3_sr_point,
+    cgord_anchors, cgord_chunk_rows, ckeyed_get, head_cached, seg_corrupt, sift_r3_cseg_gorder_slot,
+    sift_r3_seg_gord_probe_ok, sift_r3_sr_point,
 };
 use crate::table::col::dict_order::sift_cdict_str;
 use crate::table::col::gorder::dec::{SiftCgordDecodeArgs, sift_cgord_decode};
@@ -28,7 +30,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::host_result;
 #[inline]
 fn gord_decoded(n: u32) {
     #[cfg(feature = "testing")]
@@ -253,7 +254,7 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
                 && sift_cseg_dict_spent(seg.cast(), col, 0) >= u64::from(gr.nstr) * DICT_PARSE_COST
                 && !sift_cseg_dict_nokeep(seg.cast(), col)
             {
-                host_result!(sift_r3_cseg_dict(seg, col, &mut gr.sdict))?;
+                gr.sdict = cseg_dict(Segment::from_raw(seg), col)?;
             }
             if !gr.sdict.is_null() {
                 return Ok(sift_cdict_str(gr.sdict, code, len_out));
@@ -262,10 +263,7 @@ pub(crate) unsafe fn cseg_gorder_str_impl(
                 gr.sblk = host_alloc((&*seg).mcxt, SIFT_CGORD_STR_MAX, 1, false).cast();
             }
             sift_cseg_dict_spent(seg.cast(), col, DICT_ZSTD_COST + DICT_READ_COST);
-            let out_ptr = sift_pg_base::guard::result_out(ptr::null(), |output| {
-                sift_r3_cseg_dict_get(seg, col, code, len_out, gr.sblk.cast(), output)
-            })?;
-            return Ok(out_ptr);
+            return dict_get(Segment::from_raw(seg), col, code, len_out, gr.sblk.cast());
         }
         let b = r / SIFT_CGORD_STR_BLK;
         let blk_cap = (SIFT_CGORD_STR_BLK as usize) * (SIFT_CGORD_STR_MAX + 8);

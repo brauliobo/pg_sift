@@ -70,14 +70,26 @@ pub unsafe fn cseg_unit_view_try(
 }
 
 seg_try! {
-    cseg_dict_count_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, op: c_int, c: *const SiftColValueC, rows: *mut u64, out: *mut bool) =>
-        crate::seg::dict_search_exports::sift_rs_cseg_dict_count(seg, col, op, c, rows, out);
+    cseg_dict_count_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, op: c_int, c: *const SiftColValueC, rows: *mut u64, out: *mut bool) => {
+        match crate::seg::dict_search_exports::dict_count(crate::seg::segment::Segment::from_raw(seg), col, op, &*c)? {
+            Some(r) => {
+                *rows = r;
+                *out = true;
+            }
+            None => *out = false,
+        }
+        Ok(())
+    };
     cseg_gorder_info_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, entries: *mut u32, values: *mut u32, out: &mut bool) =>
         crate::seg::gorder::core_exports::sift_rs_cseg_gorder(seg, col, entries, values, out);
-    cseg_dict_view_lazy_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, d: *mut SiftColDictC, out: &mut bool) =>
-        crate::seg::dict_exports::sift_rs_cseg_dict_view_lazy(seg, col, d, out);
-    cseg_dict_get_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, code: u32, len: &mut u32, buf: *mut c_char, out: &mut *const c_char) =>
-        crate::seg::dict_exports::sift_rs_cseg_dict_get(seg, col, code, len, buf, out);
+    cseg_dict_view_lazy_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, d: *mut SiftColDictC, out: &mut bool) => {
+        *out = crate::seg::dict_exports::dict_view_lazy(crate::seg::segment::Segment::from_raw(seg), col, d)?;
+        Ok(())
+    };
+    cseg_dict_get_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, code: u32, len: &mut u32, buf: *mut c_char, out: &mut *const c_char) => {
+        *out = crate::seg::dict_exports::dict_get(crate::seg::segment::Segment::from_raw(seg), col, code, len, buf)?;
+        Ok(())
+    };
     cseg_live_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u32, bits: *mut u64) =>
         crate::seg::core::cseg_live_impl(seg, u, bits);
     cseg_gorder_group_at_try(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int, gi: u32, group: *mut i64, vs: *mut u32, ve: *mut u32, ns: *mut u32, ne: *mut u32) =>
@@ -123,13 +135,22 @@ seg_query! {
     cseg_gorder_grouped_by(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, gcol: c_int) -> (bool, false) =>
         |s, out| crate::seg::gorder::exports::sift_rs_cseg_gorder_grouped_by(s, col, gcol, out);
     cseg_dict_counted(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int) -> (bool, false) =>
-        |s, out| crate::seg::dict_exports::sift_rs_cseg_dict_counted(s, col, out);
+        |s, out: &mut bool| -> Result<(), SiftError> {
+            *out = crate::seg::dict_exports::dict_counted(crate::seg::segment::Segment::from_raw(s), col)?;
+            Ok(())
+        };
     cseg_gorder_group(seg: *mut sift_pg_col::host::types::SiftColSegmentC, slot: c_int) -> (c_int, -1) =>
         |s, out| crate::seg::gorder::core_exports::sift_rs_cseg_gorder_group(s, slot, out);
     cseg_dict_lazy(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, m: u32) -> (bool, false) =>
-        |s, out| crate::seg::dict_exports::sift_rs_cseg_dict_lazy(s, col, m, out);
+        |s, out: &mut bool| -> Result<(), SiftError> {
+            *out = crate::seg::dict_exports::dict_lazy(crate::seg::segment::Segment::from_raw(s), col, m)?;
+            Ok(())
+        };
     cseg_dict_inplace(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int) -> (bool, false) =>
-        |s, out| crate::seg::vers_live::sift_rs_cseg_dict_inplace(s, col, out);
+        |s, out: &mut bool| -> Result<(), SiftError> {
+            *out = crate::seg::vers_live::dict_inplace(crate::seg::segment::Segment::from_raw(s), col)?;
+            Ok(())
+        };
     cseg_gorder_has(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int) -> (bool, false) =>
         |s, out| crate::seg::gorder::exports::sift_rs_cseg_gorder_has(s, col, out);
     cseg_gorder_slot(seg: *mut sift_pg_col::host::types::SiftColSegmentC, col: c_int, grouped: bool) -> (c_int, -1) =>

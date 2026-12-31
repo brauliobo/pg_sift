@@ -9,8 +9,8 @@ pub(super) use crate::leaf::segment_callbacks::{
     sift_r3_cunit_row_keys, sift_r3_mark_dirty_clear,
 };
 use crate::seg::core::{cseg_live_impl, cseg_unit_fill_impl, cseg_unit_impl, cseg_unit_view_impl, unit_dirty_impl};
-use crate::seg::dict::{cseg_dict_impl, cseg_dict_release_impl};
-use crate::seg::dict_exports::sift_rs_cseg_dict_stream;
+use crate::seg::dict::{cseg_dict, cseg_dict_release};
+use crate::seg::dict_exports::dict_stream;
 use crate::seg::segment::Segment;
 use crate::seg::vers_live::{version_summary, version_unit, version_units};
 use crate::seg::{SiftColSegmentC, seg_corrupt};
@@ -55,6 +55,7 @@ pub(crate) unsafe fn decode_unit_impl(
         let want_sl = opt_slice(want, ncols);
         let clen_sl = opt_slice(v.chunk_len, ncols);
         let coff_sl = opt_slice(v.chunk_off, ncols);
+        let handle = Segment::from_raw(seg);
         let mut dicts: Vec<*mut SiftCDictC> = vec![ptr::null_mut(); ncols];
         for (c, slot) in dicts.iter_mut().enumerate() {
             if !want_sl.is_empty() {
@@ -63,12 +64,10 @@ pub(crate) unsafe fn decode_unit_impl(
                     if clen > 0 {
                         cseg_unit_fill_impl(seg, u, coff_sl[c], clen)?;
                     }
-                    *slot = cseg_dict_impl(seg, c as i32)?;
+                    *slot = cseg_dict(handle, c as i32)?;
                 }
             } else {
-                let mut d = ptr::null_mut();
-                sift_rs_cseg_dict_stream(seg, c as i32, &mut d)?;
-                *slot = d;
+                *slot = dict_stream(handle, c as i32)?;
             }
         }
         sift_cbatch_reset(dst, r.id);
@@ -91,10 +90,9 @@ pub(crate) unsafe fn decode_unit_impl(
             ))?;
         }
         if want.is_null() && u + 1 == s.nsb {
-            cseg_dict_release_impl(seg)?;
+            cseg_dict_release(handle)?;
         }
         if want.is_null() && seg_has_vers(s) {
-            let handle = Segment::from_raw(seg);
             let sum = version_summary(handle, u)?;
             if sum.any {
                 let mut xm = vec![0u32; r.nrows as usize];

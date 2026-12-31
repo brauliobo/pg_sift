@@ -15,7 +15,7 @@ use crate::scan::source::ops::{
 };
 use crate::scan::unit::seg::sift_col_unit_stored;
 use crate::seg::SiftColSegmentC;
-use crate::seg::dict_exports::sift_rs_cseg_dict;
+use crate::seg::dict::cseg_dict;
 use crate::seg::pagg::unit_agg;
 use crate::seg::segment::Segment;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
@@ -139,7 +139,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
             let seg_gen = (&*seg).entry.seg_gen as usize;
             let mut dict = ptr::null_mut();
             if dd.store == SIFT_COLS_STR {
-                (host_result!(sift_rs_cseg_dict(seg, dim, &mut dict)))?;
+                dict = cseg_dict(Segment::from_raw(seg), dim)?;
             }
             let ng = hd.ngroups as usize;
             let keys_sl = opt_slice(hd.key, ng);

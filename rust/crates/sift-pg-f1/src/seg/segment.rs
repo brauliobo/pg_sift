@@ -6,10 +6,11 @@ use crate::abi::bm::{
 use crate::pagg::types::SiftCSuperLeafC;
 use crate::seg::SiftCHeadEntC;
 use crate::seg::core::seg_read_impl;
-use crate::seg::{SegPriv, SiftColSegmentC};
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::seg::{SegLeaf, SegPriv, SiftColSegmentC};
+use crate::table::col::api::{SIFT_COLS_STR, SiftColDef, SiftColSchema};
 use crate::table::col::point::SiftCPackParC;
 use core::cell::Cell;
+use core::ffi::c_int;
 use core::marker::PhantomData;
 use core::ops::Deref;
 use core::ptr;
@@ -97,6 +98,18 @@ impl<'s> Segment<'s> {
         let schema = self.schema();
         // SAFETY: a schema has `ncols` leaves.
         unsafe { opt_slice(schema.cols, schema.ncols as usize) }
+    }
+    #[inline]
+    pub(crate) fn is_str(self, col: c_int) -> bool {
+        self.columns()[col as usize].store == SIFT_COLS_STR
+    }
+    #[inline]
+    pub(crate) fn leaf(self, col: c_int) -> SegLeaf<'s> {
+        self.state().leaf(col as usize)
+    }
+    #[inline]
+    pub(crate) fn change_leaf(self, col: c_int, change: impl FnOnce(&mut SegLeaf<'s>)) {
+        self.state().change_leaf(col as usize, change);
     }
     /// The directory of the units, one for each superblock range.
     #[inline]

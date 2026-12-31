@@ -11,8 +11,9 @@ use crate::root::verify_orch::SiftDirPartC;
 use crate::scan::cseg_unit_of_block;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
-use crate::seg::dict_search_exports::{sift_rs_cseg_dict_count, sift_rs_cseg_dict_tsig};
+use crate::seg::dict_search_exports::{dict_count, dict_tsig};
 use crate::seg::gorder::core_exports::{sift_rs_cseg_gorder, sift_rs_cseg_gorder_chunk};
+use crate::seg::segment::Segment;
 use crate::seg::zone_prune::sift_rs_cseg_zone;
 use crate::table::col::dict::SiftColValueC;
 use crate::track::SiftTombC;
@@ -148,8 +149,11 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             }
                         }
                         3 => {
-                            let (mut passed, mut total, mut signed_) = (0u32, 0u32, false);
-                            sift_rs_cseg_dict_tsig(seg, leaf, s_ptr, s_len, &mut passed, &mut total, &mut signed_)?;
+                            let needle = sift_pg_base::guard::opt_slice(s_ptr.cast::<u8>(), s_len as usize);
+                            let (signed_, passed, total) = match dict_tsig(Segment::from_raw(seg), leaf, needle)? {
+                                Some((p, t)) => (true, p, t),
+                                None => (false, 0, 0),
+                            };
                             put_row(
                                 rsi,
                                 [e.seg_gen as usize, usize::from(signed_), passed as usize, total as usize],
@@ -160,8 +164,10 @@ pub unsafe fn sift_rs_test_seg_inspect(
                             let mut cval = SiftColValueC::default();
                             cval.v = s_ptr as usize;
                             cval.len = s_len;
-                            let (mut rows, mut counted) = (0u64, false);
-                            sift_rs_cseg_dict_count(seg, leaf, op_code, &cval, &mut rows, &mut counted)?;
+                            let (counted, rows) = match dict_count(Segment::from_raw(seg), leaf, op_code, &cval)? {
+                                Some(r) => (true, r),
+                                None => (false, 0),
+                            };
                             put_row(rsi, [e.seg_gen as usize, usize::from(counted), rows as usize], [false; 3])?;
                         }
                         5 => {

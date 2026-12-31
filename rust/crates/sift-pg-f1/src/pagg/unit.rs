@@ -10,7 +10,7 @@ use crate::pagg::types::{SiftCAggC, SiftCHistDimC, SiftCRollupC, SiftCRollupNeed
 use crate::root::c_logic_exports::{sift_rs_col_hist_subtract, sift_rs_col_rollup_subtract};
 use crate::scan::unit::seg::{sift_col_unit_stored, sift_col_unit_super, sift_rs_col_unit_allvisible};
 use crate::seg::SiftColSegmentC;
-use crate::seg::dict_exports::sift_rs_cseg_dict;
+use crate::seg::dict::cseg_dict;
 use crate::seg::hooks::{seg_checked, seg_direct_status};
 use crate::seg::net_exports::{sift_rs_cseg_net_agg, sift_rs_cseg_net_blob, sift_rs_cseg_net_rollup};
 use crate::seg::pagg::{unit_agg, unit_cube, unit_dim_cube, unit_rollup, unit_xcube, unit_xecube};
@@ -22,7 +22,6 @@ use crate::store::eng::sift_col_unit_net_dead;
 use crate::table::col::dict::{SiftColDictC, sift_cdict_view};
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::varint::get_varint_upto;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -70,7 +69,7 @@ unsafe fn x_cube<'a>(seg: *mut SiftColSegmentC, u: u32) -> Result<Option<(c_int,
         let Some((v, used)) = get_varint_upto(slice, u32::BITS) else {
             return Err(corrupt_cube(seg, u));
         };
-        if v >= (*sr.schema).ncols_raw() as u64 {
+        if v >= (*sr.schema).ncols as u64 {
             return Err(corrupt_cube(seg, u));
         }
         Ok(Some((v as i32, &slice[used..])))
@@ -115,7 +114,7 @@ unsafe fn hist_except(
     unsafe {
         let mut x: SiftCHistDimC = FromZeros::new_zeroed();
         let schema = &*(*seg).schema;
-        let cols = schema.cols();
+        let cols = opt_slice(schema.cols, schema.ncols as usize);
         let is_root = dim >= SIFT_PAGG_CAL || cols[dim as usize].parent < 0;
         if is_root {
             let Some((_xl, blob)) = x_cube(seg, u)? else {
@@ -147,7 +146,11 @@ unsafe fn seg_hist(
     // SAFETY: `seg` is open and `mcxt` is live.
     unsafe {
         let schema = &*(*seg).schema;
-        let list = if dim >= SIFT_PAGG_CAL { -1 } else { c_int::from(schema.cols()[dim as usize].parent) };
+        let list = if dim >= SIFT_PAGG_CAL {
+            -1
+        } else {
+            c_int::from(opt_slice(schema.cols, schema.ncols as usize)[dim as usize].parent)
+        };
         let (mut len, mut blob) = (0u32, ptr::null());
         if !net {
             if dim >= SIFT_PAGG_CAL {
@@ -202,7 +205,7 @@ unsafe fn super_hist(
     // SAFETY: `seg` is open and `mcxt` is live.
     unsafe {
         let schema = &*(*seg).schema;
-        if dim >= SIFT_PAGG_CAL || schema.cols()[dim as usize].parent >= 0 {
+        if dim >= SIFT_PAGG_CAL || opt_slice(schema.cols, schema.ncols as usize)[dim as usize].parent >= 0 {
             return Ok(false);
         }
         for part in [SuperPart::Merged, SuperPart::Extra] {
@@ -382,13 +385,10 @@ unsafe fn attach_seg_dict_view(
 ) -> Result<(), SiftError> {
     // SAFETY: `seg` is open with a live schema.
     unsafe {
-        let sr = &*seg;
-        let schema = &*sr.schema;
-        let is_str = schema.cols()[dim as usize].store == SIFT_COLS_STR;
-        if is_str {
-            let mut cdict = ptr::null_mut();
-            seg_try(seg, |eb| sift_rs_cseg_dict(seg, dim, &mut cdict, eb))?;
-            let id = (sr.entry.seg_gen << 8) | (dim as u64);
+        let handle = Segment::from_raw(seg);
+        if handle.is_str(dim) {
+            let cdict = crate::seg::hooks::seg_checked(handle, |s| cseg_dict(s, dim))?;
+            let id = (handle.entry.seg_gen << 8) | (dim as u64);
             sift_cdict_view(cdict, id, dict);
         } else if zero_if_non_str {
             *dict = FromZeros::new_zeroed();

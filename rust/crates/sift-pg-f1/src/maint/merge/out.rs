@@ -280,7 +280,7 @@ impl<'a> TidInputs for TidMergeRs<'a> {
                 sift_cbatch_reserve(b, nr);
                 sift_rs_cseg_decode_unit(seg, u, b, ptr::null(), self.freeze, self.freeze_arg)?;
                 if self.cur[i] >= (*seg).nsb {
-                    crate::seg::dict::cseg_dict_release_impl(seg)?;
+                    crate::seg::dict::cseg_dict_release(crate::seg::segment::Segment::from_raw(seg))?;
                 }
             }
             if (*b).nrows > 0 {

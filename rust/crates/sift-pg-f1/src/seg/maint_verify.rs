@@ -12,11 +12,9 @@ use crate::pagg::build::sift_cpagg_leaf;
 use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
 use crate::pagg::types::SiftCLeafAggC;
 use crate::seg::core::{cseg_close_impl, cseg_unit_impl, sift_r3_live_ndead};
-use crate::seg::dict::cseg_dict_impl;
-use crate::seg::dict_exports::{sift_rs_cseg_dict_counted, sift_rs_cseg_dict_hashed};
-use crate::seg::dict_search::{
-    sift_rs_cseg_dict_count_check, sift_rs_cseg_dict_tsig_check, sift_rs_cseg_dict_verify_hash,
-};
+use crate::seg::dict::cseg_dict;
+use crate::seg::dict_exports::{dict_counted, dict_hashed};
+use crate::seg::dict_search::{dict_count_check, dict_tsig_check, dict_verify_hash};
 use crate::seg::maint::verify_vers;
 use crate::seg::net_exports::sift_rs_cseg_net_verify;
 use crate::seg::pagg::{unit_agg, unit_cube, unit_ecube, unit_xcube, unit_xecube};
@@ -187,7 +185,7 @@ unsafe fn verify_unit(
             let grp = if def.parent >= 0 { Some(&pcol[def.parent as usize]) } else { None };
             verify_point(seg, c as i32, u, &pc, grp, keys.as_ptr(), &mut listed[c])?;
             if def.store == SIFT_COLS_STR && ch.enc != SIFT_COLENC_ISTR {
-                let d = cseg_dict_impl(seg, c as i32)?;
+                let d = cseg_dict(Segment::from_raw(seg), c as i32)?;
                 let dn = (&*d).n;
                 for i in 0..ch.n {
                     if !bit_test(ch.nulls, i) {
@@ -288,42 +286,36 @@ unsafe fn verify_unit(
 }
 unsafe fn verify_dicts(seg: *mut SiftColSegmentC) -> Result<(), SiftError> {
     unsafe {
-        let s = &*seg;
-        let sc_r = &*s.schema;
-        let (ncols, fmt) = (sc_r.ncols as usize, s.entry.format);
-        let sc_cols = opt_slice(sc_r.cols, ncols);
-        for (c, def) in sc_cols.iter().enumerate() {
+        let handle = Segment::from_raw(seg);
+        let fmt = handle.entry.format;
+        for (c, def) in handle.columns().iter().enumerate() {
             if def.store != SIFT_COLS_STR {
                 continue;
             }
-            let d = cseg_dict_impl(seg, c as i32)?;
+            let d = cseg_dict(handle, c as i32)?;
             let dr = &*d;
             if !dr.blocked {
                 continue;
             }
-            let counted =
-                sift_pg_base::guard::result_out(false, |output| sift_rs_cseg_dict_counted(seg, c as i32, output))?;
-            if counted && fmt < SIFT_COL_FORMAT_COUNT {
+            if dict_counted(handle, c as i32)? && fmt < SIFT_COL_FORMAT_COUNT {
                 return Err(seg_corrupt(format!(
                     "The dictionary of leaf {c} counts the rows of its strings in a segment of column format 1.{fmt}."
                 )));
             }
-            let mut hashed = false;
-            sift_rs_cseg_dict_hashed(seg, c as i32, &mut hashed)?;
-            if hashed {
+            if dict_hashed(handle, c as i32)? {
                 if fmt < SIFT_COL_FORMAT_HASH {
                     return Err(seg_corrupt(format!(
                         "The dictionary of leaf {c} has a hash in a segment of column format 1.{fmt}."
                     )));
                 }
-                sift_rs_cseg_dict_verify_hash(seg, c as i32, d)?;
+                dict_verify_hash(handle, c as i32, d)?;
             }
             if fmt < SIFT_COL_FORMAT_DICTIDX {
                 return Err(seg_corrupt(format!(
                     "The dictionary of leaf {c} is stored in blocks in a segment of column format 1.{fmt}."
                 )));
             }
-            sift_rs_cseg_dict_tsig_check(seg, c as i32, d)?;
+            dict_tsig_check(handle, c as i32, d)?;
             if !dr.stored_order {
                 continue;
             }
@@ -390,10 +382,8 @@ pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> R
         verify_dicts(seg)?;
         let mut crows: Vec<Vec<u32>> = vec![Vec::new(); ncols];
         for (c, row_vec) in crows.iter_mut().enumerate() {
-            let counted =
-                sift_pg_base::guard::result_out(false, |output| sift_rs_cseg_dict_counted(seg, c as i32, output))?;
-            if counted {
-                let d = cseg_dict_impl(seg, c as i32)?;
+            if dict_counted(s, c as i32)? {
+                let d = cseg_dict(s, c as i32)?;
                 *row_vec = vec![0u32; ((&*d).n as usize).max(1)];
             }
         }
@@ -421,7 +411,7 @@ pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> R
         }
         for (c, row_vec) in crows.iter().enumerate() {
             if !row_vec.is_empty() {
-                sift_rs_cseg_dict_count_check(seg, c as i32, row_vec.as_ptr())?;
+                dict_count_check(s, c as i32, row_vec)?;
             }
         }
         sift_rs_cseg_verify_super(seg)?;

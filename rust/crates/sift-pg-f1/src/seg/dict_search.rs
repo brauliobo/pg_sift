@@ -3,11 +3,11 @@ use crate::core::ctest::{
     SIFT_COL_CMP_LT, SIFT_COL_CMP_PREFIX, SIFT_COL_CMP_SUFFIX,
 };
 use crate::host::{sift_cseg_bisect, sift_cseg_bisect_slots, sift_cseg_dict_heavy, sift_cseg_dict_spent};
-use crate::seg::core::seg_read_impl;
 use crate::seg::dict::{
-    BISECT_MIN, cdict_hash_cb, cdict_hash_pos, cdict_hash_slots, cseg_dict_perm_read_impl, dict_count_head,
-    dict_count_nb, look_code_str_impl,
+    BISECT_MIN, cdict_hash_cb, cdict_hash_pos, cdict_hash_slots, dict_count_head, dict_count_nb, dict_perm_read,
+    look_code_str_impl,
 };
+use crate::seg::segment::Segment;
 use crate::seg::vers_live::look_load_impl;
 use crate::seg::{
     BISECT_NOSTR, BISECT_STR, BisectSlotC, DICT_BLOCK, DICT_PARSE_COST, DICT_READ_COST, DICT_ZSTD_COST, DictLookC,
@@ -54,8 +54,9 @@ pub(super) unsafe fn look_perm(l: *const DictLookC, pos: u32) -> Result<u32, Sif
         if !lr.bc.is_null() {
             (*lr.bc).spent += DICT_READ_COST;
         }
-        let mut code = 0u32;
-        cseg_dict_perm_read_impl(&*l, pos, 1, &mut code)?;
+        let mut code = [0u32; 1];
+        dict_perm_read(&*l, pos, &mut code)?;
+        let code = code[0];
         if code >= lr.n {
             return Err(seg_corrupt(format!(
                 "The order of the dictionary of leaf {} names code {code} of {}.",
@@ -164,13 +165,14 @@ pub(super) unsafe fn look_find_hash(l: *mut DictLookC, s: *const c_char, len: u3
         let mut i = cdict_hash_pos(h, ns);
         let mut win = [0u32; HASH_WINDOW as usize];
         let needle = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
+        let seg = Segment::from_raw(lr.seg);
         let mut probed = 0u32;
         loop {
             if probed >= ns {
                 break;
             }
             let k = HASH_WINDOW.min(ns - i);
-            seg_read_impl(lr.seg, lr.hash_at + u64::from(i) * 4, (k as usize) * 4, win.as_mut_ptr().cast())?;
+            seg.read(lr.hash_at + u64::from(i) * 4, &mut win[..k as usize])?;
             for &slot in win.iter().take(k as usize) {
                 probed += 1;
                 if slot == 0 {
@@ -230,6 +232,7 @@ pub(super) unsafe fn look_contains(
             }
             sig.resize((per as usize) * (sigbytes as usize), 0u8);
         }
+        let seg = Segment::from_raw(lr.seg);
         let nblks = lr.n.div_ceil(DICT_BLOCK as u32);
         let mut count = 0u32;
         let mut first = 0u32;
@@ -242,11 +245,9 @@ pub(super) unsafe fn look_contains(
                 if b >= first + got {
                     first = b;
                     got = per.min(nblks - b);
-                    seg_read_impl(
-                        lr.seg,
+                    seg.read(
                         lr.sig_at + u64::from(b) * u64::from(sigbytes),
-                        (got as usize) * (sigbytes as usize),
-                        sig.as_mut_ptr(),
+                        &mut sig[..(got as usize) * (sigbytes as usize)],
                     )?;
                 }
                 let sbase = ((b - first) as usize) * (sigbytes as usize);
@@ -291,72 +292,60 @@ pub(super) unsafe fn look_contains(
     }
 }
 pub(super) fn count_block(
+    seg: Segment<'_>,
     l: &DictLookC,
     b: u32,
     base_out: &mut u32,
     vals: &mut [u32; DICT_BLOCK],
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut rec = [0u32; 4];
-        let mut cmin = 0u8;
-        seg_read_impl(l.seg, l.cum_at + u64::from(b) * 8, 16, rec.as_mut_ptr().cast())?;
-        seg_read_impl(l.seg, l.cum_at + 8 * u64::from(dict_count_nb(l.n) + 1) + u64::from(b), 1, &mut cmin)?;
-        let bytes = rec[3].wrapping_sub(rec[1]);
-        if rec[3] < rec[1] || !bytes.is_multiple_of(8) || (bytes as usize) > COUNT_PACKED_MAX || rec[2] < rec[0] {
-            return Err(seg_corrupt(format!(
-                "The row counts of the dictionary of leaf {} are malformed at block {b}.",
-                l.col
-            )));
-        }
-        let mut buf = [0u8; COUNT_PACKED_MAX + 8];
-        if bytes > 0 {
-            seg_read_impl(
-                l.seg,
-                l.cum_at + dict_count_head(l.n) + u64::from(rec[1]),
-                bytes as usize,
-                buf.as_mut_ptr(),
-            )?;
-        }
-        *base_out = rec[0];
-        vals.fill(u32::from(cmin));
-        let w = bytes / 8;
-        if w > 0 {
-            let mask = ((1u64 << w) - 1) as u32;
-            for (i, slot) in vals.iter_mut().enumerate() {
-                let bit = (i as u32) * w;
-                let byte = (bit / 8) as usize;
-                let x = u64::from_ne_bytes([
-                    buf[byte],
-                    buf[byte + 1],
-                    buf[byte + 2],
-                    buf[byte + 3],
-                    buf[byte + 4],
-                    buf[byte + 5],
-                    buf[byte + 6],
-                    buf[byte + 7],
-                ]);
-                *slot += ((x >> (bit % 8)) as u32) & mask;
-            }
-        }
-        Ok(())
+    let rec: [u32; 4] = seg.read_one(l.cum_at + u64::from(b) * 8)?;
+    let cmin: u8 = seg.read_one(l.cum_at + 8 * u64::from(dict_count_nb(l.n) + 1) + u64::from(b))?;
+    let bytes = rec[3].wrapping_sub(rec[1]);
+    if rec[3] < rec[1] || !bytes.is_multiple_of(8) || (bytes as usize) > COUNT_PACKED_MAX || rec[2] < rec[0] {
+        return Err(seg_corrupt(format!(
+            "The row counts of the dictionary of leaf {} are malformed at block {b}.",
+            l.col
+        )));
     }
+    let mut buf = [0u8; COUNT_PACKED_MAX + 8];
+    if bytes > 0 {
+        seg.read(l.cum_at + dict_count_head(l.n) + u64::from(rec[1]), &mut buf[..bytes as usize])?;
+    }
+    *base_out = rec[0];
+    vals.fill(u32::from(cmin));
+    let w = bytes / 8;
+    if w > 0 {
+        let mask = ((1u64 << w) - 1) as u32;
+        for (i, slot) in vals.iter_mut().enumerate() {
+            let bit = (i as u32) * w;
+            let byte = (bit / 8) as usize;
+            let x = u64::from_ne_bytes([
+                buf[byte],
+                buf[byte + 1],
+                buf[byte + 2],
+                buf[byte + 3],
+                buf[byte + 4],
+                buf[byte + 5],
+                buf[byte + 6],
+                buf[byte + 7],
+            ]);
+            *slot += ((x >> (bit % 8)) as u32) & mask;
+        }
+    }
+    Ok(())
 }
-pub(super) fn look_cum(l: &DictLookC, pos: u32) -> Result<u32, SiftError> {
-    unsafe {
-        let b = pos / (DICT_BLOCK as u32);
-        if pos.is_multiple_of(DICT_BLOCK as u32) {
-            let mut base = 0u32;
-            seg_read_impl(l.seg, l.cum_at + u64::from(b) * 8, 4, (&raw mut base).cast())?;
-            return Ok(base);
-        }
-        let mut base = 0u32;
-        let mut vals = [0u32; DICT_BLOCK];
-        count_block(l, b, &mut base, &mut vals)?;
-        for &v in vals.iter().take((pos % (DICT_BLOCK as u32)) as usize) {
-            base += v;
-        }
-        Ok(base)
+pub(super) fn look_cum(seg: Segment<'_>, l: &DictLookC, pos: u32) -> Result<u32, SiftError> {
+    let b = pos / (DICT_BLOCK as u32);
+    if pos.is_multiple_of(DICT_BLOCK as u32) {
+        return seg.read_one(l.cum_at + u64::from(b) * 8);
     }
+    let mut base = 0u32;
+    let mut vals = [0u32; DICT_BLOCK];
+    count_block(seg, l, b, &mut base, &mut vals)?;
+    for &v in vals.iter().take((pos % (DICT_BLOCK as u32)) as usize) {
+        base += v;
+    }
+    Ok(base)
 }
 pub(super) unsafe fn dict_places(l: *mut DictLookC, op: c_int, c: &SiftColValueC) -> Result<(u32, u32), SiftError> {
     unsafe {

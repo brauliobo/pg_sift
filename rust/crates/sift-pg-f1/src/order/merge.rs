@@ -11,8 +11,9 @@ use crate::order::{BoundKeyC, OrderCtxC, RowRefC, SIFT_SLICE_SLACK_PCT, SiftColW
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core_exports::cseg_live_rows;
-use crate::seg::dict::cseg_dict_release_impl;
+use crate::seg::dict::cseg_dict_release;
 use crate::seg::maint::decode_unit_impl;
+use crate::seg::segment::Segment;
 use crate::seg_write::ColSegWriter as SiftColSegWriterC;
 use crate::table::col::api::SiftColSchema;
 use core::cmp::Ordering;
@@ -388,7 +389,7 @@ impl MergeSrc {
                     self.chunks[ch].held = false;
                     self.chunk_free(ch);
                 }
-                cseg_dict_release_impl(self.inputs_vec[bidx].seg)?;
+                cseg_dict_release(Segment::from_raw(self.inputs_vec[bidx].seg))?;
                 self.inputs_vec[bidx].done = true;
                 self.heap.swap_remove(0);
                 self.restore_top();

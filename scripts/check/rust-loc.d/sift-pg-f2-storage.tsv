@@ -1,4 +1,4 @@
-200666
+200559
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -11,5 +11,3 @@
 +103	bug fix: hoist column slices out of rowbuf clustering and sort comparisons
 +65	bug fix: hoist column slices and kind dispatch out of granule sizing and zone maps
 +31	check: tell copies of a row from different rows at one address
-+31	bug fix: query slab directory once per tail collect and reclaim before slab room below cut runs out
-+4	aggregate: parallel unnest: give no element of a granule that was skipped

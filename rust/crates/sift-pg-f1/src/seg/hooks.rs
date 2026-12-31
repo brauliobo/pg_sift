@@ -11,10 +11,6 @@ pub(crate) use crate::seg::core_exports::{
     sift_rs_cseg_unit_head as sift_r3_cseg_unit_head, sift_rs_seg_read as sift_r3_seg_read,
     sift_rs_seg_read_stream as sift_r3_seg_read_stream, sift_rs_unit_dirty as sift_r3_unit_dirty,
 };
-pub(crate) use crate::seg::dict_exports::{
-    sift_rs_cseg_dict as sift_r3_cseg_dict, sift_rs_cseg_dict_get as sift_r3_cseg_dict_get,
-    sift_rs_seg_dict_look as sift_r3_seg_dict_look,
-};
 pub(crate) use crate::seg::gorder::core_exports::{
     sift_rs_cseg_gorder_chunk as sift_r3_cseg_gorder_chunk, sift_rs_cseg_gorder_ngroups as sift_r3_cseg_gorder_ngroups,
     sift_rs_cseg_gorder_range as sift_r3_cseg_gorder_range, sift_rs_cseg_gorder_slot as sift_r3_cseg_gorder_slot,

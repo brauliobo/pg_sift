@@ -1,6 +1,6 @@
 //! Streams heap addresses from a point directory, either in key chunks or by merging list cursors.
 use crate::abi::bm::SIFT_CPOINT_TID_LIST;
-use crate::seg::dict::{cseg_dict_perm_read_impl, seg_dict_look_impl};
+use crate::seg::dict::{dict_look, dict_perm_read};
 use crate::seg::points::{
     SIFT_CPOINT_CHUNK_MIN, SIFT_CPOINT_MAX_ROWS, address_leaf, code_list_head, cpoint_tid_key, find_addresses,
     lists_all, point_probe, tid_payload, word_at,
@@ -122,11 +122,9 @@ impl<'s> PointStream<'s> {
                 Some(ks) => &ks[*kpos..*kpos + k],
                 None => {
                     let mut codes = vec![0u32; k];
-                    // SAFETY: `self.seg` is an open segment, and `codes` has room for `k` codes.
-                    unsafe {
-                        let l = seg_dict_look_impl(self.seg.as_ptr(), self.col)?;
-                        cseg_dict_perm_read_impl(&*l, *pfrom + *kpos as u32, k as u32, codes.as_mut_ptr())?;
-                    }
+                    let l = dict_look(self.seg, self.col)?;
+                    // SAFETY: `l` belongs to `self.seg`, which is open.
+                    unsafe { dict_perm_read(&*l, *pfrom + *kpos as u32, &mut codes)? };
                     codes.sort_unstable();
                     places.extend(codes.into_iter().map(i64::from));
                     &places
@@ -345,13 +343,11 @@ pub(crate) fn point_stream_open_places<'s>(
     })?))
 }
 pub(crate) fn dict_codes(seg: Segment<'_>, col: c_int, from: u32, to: u32, keys: &mut [i64]) -> Result<(), SiftError> {
-    let k = to - from;
-    let mut codes = vec![0u32; k as usize];
-    // SAFETY: `seg` is an open segment, and `codes` has room for `k` codes.
-    unsafe {
-        let l = seg_dict_look_impl(seg.as_ptr(), col)?;
-        cseg_dict_perm_read_impl(&*l, from, k, codes.as_mut_ptr())?;
-    }
+    let k = (to - from) as usize;
+    let mut codes = vec![0u32; k];
+    let l = dict_look(seg, col)?;
+    // SAFETY: `l` belongs to `seg`, which is open.
+    unsafe { dict_perm_read(&*l, from, &mut codes)? };
     for (dst, &c) in keys.iter_mut().zip(&codes) {
         *dst = i64::from(c);
     }

@@ -1,195 +1,99 @@
+//! Segment dictionary accessors on `Segment` and callback entrypoints.
 use crate::abi::bm::sift_r3_mcxt_create;
 use crate::host::sift_cseg_dict_peek;
-use crate::seg::core::{change_leaf, leaf_state};
+use crate::seg::DictLookC;
 #[cfg(feature = "testing")]
 use crate::seg::dict::sift_stream_dict_count;
 use crate::seg::dict::{
-    DICT_LAZY_RATIO, DICT_STREAM_PARSE_MAX, cseg_dict_impl, dict_load_impl, look_code_str_impl, look_lazy_left,
-    seg_dict_look_impl, seg_dict_region, sift_r3_set_lazy_view,
+    DICT_LAZY_RATIO, DICT_STREAM_PARSE_MAX, cseg_dict, dict_load, dict_look, dict_region, look_code_str_impl,
+    look_lazy_left, sift_r3_set_lazy_view,
 };
-use crate::seg::{DictLookC, SiftColSegmentC};
-use crate::table::col::api::SIFT_COLS_STR;
+use crate::seg::segment::Segment;
 use crate::table::col::dict::{SiftCDictC, SiftColDictC, sift_cdict_view};
 use crate::table::col::dict_order::sift_cdict_str;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
-use sift_pg_base::guard::opt_slice;
-
-#[inline]
-unsafe fn col_is_str(s: &SiftColSegmentC, col: c_int) -> bool {
-    unsafe {
-        let sc = &*s.schema;
-        sc.cols()[col as usize].store == SIFT_COLS_STR
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef};
+pub(crate) fn dict_stored(seg: Segment<'_>, col: c_int) -> Result<u64, SiftError> {
+    if !seg.is_str(col) {
+        return Ok(0);
     }
-}
-/* ---------- FFI entrypoints ---------- */
-pub unsafe fn sift_rs_cseg_dict_stored(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    out: &mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if !col_is_str(&*seg, col) {
-            *out = 0;
-            return Ok(());
-        }
-        let (_, len) = seg_dict_region(seg, col)?;
-        *out = len;
-        Ok(())
-    }
-}
-pub unsafe fn sift_rs_dict_load(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    mcxt: *mut HostMemCtx,
-    out: &mut *mut SiftCDictC,
-) -> Result<(), sift_host::SiftError> {
-    let d = unsafe { dict_load_impl(seg, col, mcxt)? };
-    *out = d;
-    Ok(())
-}
-pub unsafe fn sift_rs_cseg_dict(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    out: *mut *mut SiftCDictC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let d = cseg_dict_impl(seg, col)?;
-            *out = d;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
-    }
+    let (_, len) = dict_region(seg, col)?;
+    Ok(len)
 }
 pub(super) enum DictPeekResult {
     NotStr,
     Cached(*mut SiftCDictC),
     Look(*mut DictLookC),
 }
-pub(super) unsafe fn dict_peek_or_look(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-) -> Result<DictPeekResult, sift_host::SiftError> {
-    unsafe {
-        let s = &*seg;
-        if !col_is_str(s, col) {
-            return Ok(DictPeekResult::NotStr);
-        }
-        if leaf_state(seg, col).dict.is_null() {
-            let dict = sift_cseg_dict_peek(seg.cast(), col).cast();
-            change_leaf(seg, col, |leaf| leaf.dict = dict);
-        }
-        let cached = leaf_state(seg, col).dict;
-        if !cached.is_null() {
-            return Ok(DictPeekResult::Cached(cached));
-        }
-        Ok(DictPeekResult::Look(seg_dict_look_impl(seg, col)?))
+pub(super) fn dict_peek_or_look(seg: Segment<'_>, col: c_int) -> Result<DictPeekResult, SiftError> {
+    if !seg.is_str(col) {
+        return Ok(DictPeekResult::NotStr);
     }
+    if seg.leaf(col).dict.is_null() {
+        // SAFETY: `seg` is an open segment.
+        let dict = unsafe { sift_cseg_dict_peek(seg.as_ptr().cast(), col).cast() };
+        seg.change_leaf(col, |leaf| leaf.dict = dict);
+    }
+    let cached = seg.leaf(col).dict;
+    if !cached.is_null() {
+        return Ok(DictPeekResult::Cached(cached));
+    }
+    Ok(DictPeekResult::Look(dict_look(seg, col)?))
 }
-pub unsafe fn sift_rs_cseg_dict_stream(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    out: &mut *mut SiftCDictC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = &*seg;
-<<<<<<< HEAD
-        let pv = &mut *s.private();
-        let ncols = (&*s.schema).ncols();
-        let c = col as usize;
-=======
->>>>>>> 03142947f9c (col: segments: check the offsets of stored pre-aggregates on every read)
-        match dict_peek_or_look(seg, col)? {
-            DictPeekResult::NotStr => {
-                *out = ptr::null_mut();
-                return Ok(());
-            }
-            DictPeekResult::Cached(_) => {}
-            DictPeekResult::Look(l) => {
-                if !l.is_null() {
-                    let lr = &mut *l;
-                    let est = (lr.nbytes as usize) + ((lr.n as usize) + 1) * 4;
-                    if est > DICT_STREAM_PARSE_MAX {
-                        *out = &mut lr.stub;
-                        return Ok(());
-                    }
+pub(crate) fn dict_stream(seg: Segment<'_>, col: c_int) -> Result<*mut SiftCDictC, SiftError> {
+    match dict_peek_or_look(seg, col)? {
+        DictPeekResult::NotStr => return Ok(ptr::null_mut()),
+        DictPeekResult::Cached(_) => {}
+        DictPeekResult::Look(l) => {
+            // SAFETY: `l` is null or allocated in `seg.mcxt`.
+            if let Some(lr) = unsafe { l.as_mut() } {
+                let est = (lr.nbytes as usize) + ((lr.n as usize) + 1) * 4;
+                if est > DICT_STREAM_PARSE_MAX {
+                    return Ok(&mut lr.stub);
                 }
-                let cx: *mut HostMemCtx = sift_r3_mcxt_create(s.mcxt, c"sift_col stream dictionary", false)?;
-                change_leaf(seg, col, |leaf| leaf.stream_cx = cx);
-                let dict = dict_load_impl(seg, col, cx)?;
-                change_leaf(seg, col, |leaf| leaf.dict = dict);
-                #[cfg(feature = "testing")]
-                sift_stream_dict_count(1);
             }
+            // SAFETY: `seg.mcxt` is live; `cx` is stored in `leaf.stream_cx` and deleted by `cseg_dict_release`.
+            let cx: *mut HostMemCtx = unsafe { sift_r3_mcxt_create(seg.mcxt, c"sift_col stream dictionary", false)? };
+            seg.change_leaf(col, |leaf| leaf.stream_cx = cx);
+            // SAFETY: `cx` is live until `cseg_dict_release`.
+            let dict = dict_load(seg, col, unsafe { McxtRef::from_raw(cx) })?;
+            seg.change_leaf(col, |leaf| leaf.dict = dict);
+            #[cfg(feature = "testing")]
+            sift_stream_dict_count(1);
         }
-        *out = leaf_state(seg, col).dict;
-        Ok(())
     }
+    Ok(seg.leaf(col).dict)
 }
-pub unsafe fn sift_rs_seg_dict_look(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    out: &mut *mut DictLookC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let l = seg_dict_look_impl(seg, col)?;
-        *out = l;
-        Ok(())
+fn dict_look_has(seg: Segment<'_>, col: c_int, pred: impl FnOnce(&DictLookC) -> bool) -> Result<bool, SiftError> {
+    if !seg.is_str(col) {
+        return Ok(false);
     }
+    let look = dict_look(seg, col)?;
+    // SAFETY: `dict_look` returns null or a valid `DictLookC` allocated in `seg.mcxt`.
+    Ok(unsafe { look.as_ref() }.is_some_and(pred))
 }
-unsafe fn dict_look_has(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    pred: impl FnOnce(&DictLookC) -> bool,
-) -> Result<bool, sift_host::SiftError> {
-    unsafe { Ok(col_is_str(&*seg, col) && seg_dict_look_impl(seg, col)?.as_ref().is_some_and(pred)) }
+pub(crate) fn dict_counted(seg: Segment<'_>, col: c_int) -> Result<bool, SiftError> {
+    dict_look_has(seg, col, |lr| lr.cum_at != 0)
 }
-pub unsafe fn sift_rs_cseg_dict_counted(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = dict_look_has(seg, col, |lr| lr.cum_at != 0)?;
-        Ok(())
+pub(crate) fn dict_hashed(seg: Segment<'_>, col: c_int) -> Result<bool, SiftError> {
+    dict_look_has(seg, col, |lr| lr.hash_at != 0)
+}
+pub(crate) fn dict_lazy(seg: Segment<'_>, col: c_int, want: u32) -> Result<bool, SiftError> {
+    let DictPeekResult::Look(l) = dict_peek_or_look(seg, col)? else {
+        return Ok(false);
+    };
+    // SAFETY: `l` is null or allocated in `seg.mcxt`.
+    let Some(lr) = (unsafe { l.as_mut() }) else {
+        return Ok(false);
+    };
+    if (u64::from(lr.reads) + u64::from(want)) * DICT_LAZY_RATIO >= u64::from(lr.n) {
+        return Ok(false);
     }
-}
-pub unsafe fn sift_rs_cseg_dict_hashed(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = dict_look_has(seg, col, |lr| lr.hash_at != 0)?;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_rs_cseg_dict_lazy(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    want: u32,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let l = match dict_peek_or_look(seg, col)? {
-            DictPeekResult::Look(l) if !l.is_null() => l,
-            _ => {
-                *out = false;
-                return Ok(());
-            }
-        };
-        let lr = &mut *l;
-        if (u64::from(lr.reads) + u64::from(want)) * DICT_LAZY_RATIO >= u64::from(lr.n) {
-            *out = false;
-            return Ok(());
-        }
-        lr.reads += want;
-        *out = true;
-        Ok(())
-    }
+    lr.reads += want;
+    Ok(true)
 }
 pub unsafe fn sift_rs_lazy_get(
     gctx: *const DictLookC,
@@ -197,12 +101,12 @@ pub unsafe fn sift_rs_lazy_get(
     len: *mut u32,
     buf: *mut c_char,
     out: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let l = gctx as *mut DictLookC;
         let lr = &*l;
         let p = if !look_lazy_left(lr) {
-            let d = cseg_dict_impl(lr.seg, lr.col)?;
+            let d = cseg_dict(Segment::from_raw(lr.seg), lr.col)?;
             sift_cdict_str(d, code, len)
         } else {
             look_code_str_impl(l, code, len, buf)?
@@ -211,54 +115,43 @@ pub unsafe fn sift_rs_lazy_get(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_col_dict_full(
-    gctx: *const DictLookC,
-    self_view: *mut SiftColDictC,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_col_dict_full(gctx: *const DictLookC, self_view: *mut SiftColDictC) -> Result<(), SiftError> {
     unsafe {
         let (l, id) = (&*gctx, (&*self_view).id);
-        let d = cseg_dict_impl(l.seg, l.col)?;
+        let d = cseg_dict(Segment::from_raw(l.seg), l.col)?;
         sift_cdict_view(d, id, self_view);
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_rs_cseg_dict_view_lazy(
-    seg: *mut SiftColSegmentC,
-    col: c_int,
-    view: *mut SiftColDictC,
-    out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+pub(crate) unsafe fn dict_view_lazy(seg: Segment<'_>, col: c_int, view: *mut SiftColDictC) -> Result<bool, SiftError> {
+    let DictPeekResult::Look(l) = dict_peek_or_look(seg, col)? else {
+        return Ok(false);
+    };
+    // SAFETY: `l` is null or allocated in `seg.mcxt`; `view` is valid per caller.
     unsafe {
-        let l = match dict_peek_or_look(seg, col)? {
-            DictPeekResult::Look(l) if !l.is_null() && look_lazy_left(&*l) => l,
-            _ => {
-                *out = false;
-                return Ok(());
-            }
-        };
+        if l.is_null() || !look_lazy_left(&*l) {
+            return Ok(false);
+        }
         sift_r3_set_lazy_view(l, view);
-        *out = true;
-        Ok(())
     }
+    Ok(true)
 }
-pub unsafe fn sift_rs_cseg_dict_get(
-    seg: *mut SiftColSegmentC,
+pub(crate) unsafe fn dict_get(
+    seg: Segment<'_>,
     col: c_int,
     code: u32,
     len: &mut u32,
     buf: *mut c_char,
-    out: *mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*const c_char, SiftError> {
+    let l = dict_look(seg, col)?;
+    let cached = !seg.leaf(col).dict.is_null();
+    // SAFETY: `seg` is open and `buf` has room for a dictionary entry.
     unsafe {
-        let l = seg_dict_look_impl(seg, col)?;
-        let cached = !leaf_state(seg, col).dict.is_null();
-        let p = if l.is_null() || cached {
-            let d = cseg_dict_impl(seg, col)?;
-            sift_cdict_str(d, code, len)
+        if l.is_null() || cached {
+            let d = cseg_dict(seg, col)?;
+            Ok(sift_cdict_str(d, code, len))
         } else {
-            look_code_str_impl(l, code, len, buf)?
-        };
-        *out = p;
-        Ok(())
+            look_code_str_impl(l, code, len, buf)
+        }
     }
 }
