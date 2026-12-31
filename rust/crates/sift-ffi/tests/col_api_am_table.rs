@@ -3,6 +3,8 @@
 
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
+#[path = "common/try_call.rs"]
+mod try_call;
 
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
@@ -39,6 +41,12 @@ use sift_pg_table::row::state::{
     PG_TM_DELETED, PG_TM_OK, PG_TM_SELF_MODIFIED, PG_TM_UPDATED, SiftRowStateC, SiftRsRowStateJudgeArgs,
     SiftRsRowSysattrFinalizeArgs, sift_rs_row_state_judge, sift_rs_row_sysattr_finalize,
 };
+
+/// No test here grows a string buffer of the server.
+#[unsafe(no_mangle)]
+extern "C" fn appendBinaryStringInfo(_buffer: *mut c_void, _data: *const c_void, _len: i32) {
+    std::process::abort();
+}
 
 /// Test-only C-ABI allocator stub matching `sift_host_alloc`.
 ///
