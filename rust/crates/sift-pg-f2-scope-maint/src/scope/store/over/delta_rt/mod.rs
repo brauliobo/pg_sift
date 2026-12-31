@@ -40,7 +40,7 @@ use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 mod slab_delta_cache;
 pub(crate) use self::slab_delta_cache::*;
@@ -407,6 +407,10 @@ pub(crate) unsafe fn slab_owns_any_cb(
     unsafe { *owns_out = sift_f2s_owns_any(p, member, (*p).fkeys, (*p).nfkeys) };
     SiftStatus::Ok
 }
+/// Room for one `T` of every partition, in the current context.
+fn partition_array<T>(p: &CScopeParts) -> Result<*mut T, SiftError> {
+    crate::scope::store::common::host_palloc(p.mr.n.max(1) as usize * size_of::<T>(), false).map(<*mut u8>::cast)
+}
 pub(crate) unsafe fn sift_f2s_added_slab_cached(
     a_ptr: &mut *mut CScopeRowSet,
     p_ptr: *mut CScopeParts,
@@ -504,18 +508,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                                 }
                                 let a = &mut **a_ptr;
                                 if a.cslabs.is_null() {
-                                    pg_rs_call(p.rel, |eb| {
-                                        let cs = crate::f2::scope::store::common::host_alloc_cur(
-                                            (p.mr_n.max(1) as usize) * size_of::<CCachedSlabRef>(),
-                                            false,
-                                            eb,
-                                        );
-                                        if cs.is_null() {
-                                            return SiftStatus::ErrOom;
-                                        }
-                                        a.cslabs = cs.cast();
-                                        SiftStatus::Ok
-                                    });
+                                    a.cslabs = crate::pg_result_val(p.rel, || partition_array(p));
                                 }
                                 let (cidx, before) = (a.ncslabs, a.n);
                                 crate::pg_result(p.rel, || {
@@ -601,18 +594,7 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
             }
             let a = &mut **a_ptr;
             if a.bufs.is_null() {
-                pg_rs_call(p.rel, |eb| {
-                    let bs = crate::f2::scope::store::common::host_alloc_cur(
-                        (p.mr_n.max(1) as usize) * size_of::<*mut CRowBuf>(),
-                        false,
-                        eb,
-                    );
-                    if bs.is_null() {
-                        return SiftStatus::ErrOom;
-                    }
-                    a.bufs = bs.cast();
-                    SiftStatus::Ok
-                });
+                a.bufs = crate::pg_result_val(p.rel, || partition_array(p));
             }
             let before = a.n;
             sift_f2s_added_slab_rows(*a_ptr, p_ptr, rb, px, a.nbufs);

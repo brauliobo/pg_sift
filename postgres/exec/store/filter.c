@@ -552,7 +552,7 @@ SiftStatus sift_pg_f2store_par_part_entry(void *p_0, void *p_1, void *p_2, void 
 				  sift_f2_delta_ops.open((SiftDeltaReader *) p_4,
 										 &(SiftDeltaPart){(Relation) p_0, &e, &tv,
 														  ((const SiftParPartRef *) p_1)->manifest_ver,
-														  (const SiftPart *) p_2, (SiftXidCache *) p_3, NULL});
+														  (const SiftPart *) p_2, (SiftXidCache *) p_3});
 	); }
 SiftStatus sift_pg_f2store_next(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = (void *) sift_f2_delta_ops.next((SiftDeltaReader *) (*p_0)))); }
 SiftStatus sift_pg_f2store_close(void *p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_f2_delta_ops.close((SiftDeltaReader *) p_0)); }

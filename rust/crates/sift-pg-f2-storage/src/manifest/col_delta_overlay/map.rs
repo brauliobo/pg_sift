@@ -447,7 +447,7 @@ pub unsafe fn sift_rs_col_delta_part_map_take(
         Ok(())
     }
 }
-unsafe fn build_map(
+pub unsafe fn build_map(
     chain: &mut CSiftColDeltaChain,
     part_gen: u64,
     ngranules: u32,
@@ -497,7 +497,6 @@ pub unsafe fn sift_rs_col_delta_build_part_map(
     ngranules: u32,
     ops: *const c_void,
     why: *mut *const c_char,
-    observer: *const c_void,
     out: &mut *mut CSiftColDeltaPartMap,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -508,12 +507,7 @@ pub unsafe fn sift_rs_col_delta_build_part_map(
             u32::MAX,
             u64::MAX,
             |xmin, cid| sift_r3_cd_ops_visible_try(ops, xmin, cid),
-            |npages| {
-                if !observer.is_null() {
-                    sift_r3_cd_observer_notify_try(observer, npages)?;
-                }
-                Ok(())
-            },
+            |_| Ok(()),
         )?;
         Ok(())
     }

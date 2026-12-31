@@ -416,7 +416,6 @@ typedef struct SiftScopeBuildSpec
 	const struct SiftScopeRowHits *held;	/* the granules where the rows of the held members of the dirty keys changed (cube/dirty.h) */
 	const struct SiftScopePartSource *source;
 } SiftScopeBuildSpec;
-typedef struct SiftScopeBuild SiftScopeBuild;
 typedef struct SiftScopeSection
 {
 	const char *p;

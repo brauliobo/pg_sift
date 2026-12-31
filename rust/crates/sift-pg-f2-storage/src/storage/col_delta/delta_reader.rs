@@ -1,8 +1,10 @@
+use crate::f2::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
+use crate::f2::storage::col_delta::run_pg_out;
+use crate::f2::storage::col_delta::srv_scan::part_deltas;
 use crate::host::f2c_phase_visit;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-const F2C_PV_PATCH_OPEN: i32 = 53;
 const F2C_PV_PATCH_NEXT: i32 = 54;
 const F2C_PV_PATCH_CHANGES: i32 = 55;
 const F2C_PV_PATCH_CLOSE: i32 = 56;
@@ -16,18 +18,17 @@ pub struct CSiftDeltaReader {
     pub _pad0: u32,
 }
 const _: () = assert!(size_of::<CSiftDeltaReader>() == 24);
-/// C-ABI mirror of `SiftDeltaPart` (`src/col/granule/filter.h`, 56 bytes).
+/// C-ABI mirror of `SiftDeltaPart` (`src/col/granule/filter.h`, 48 bytes).
 #[repr(C)]
 struct CSiftDeltaPart {
     rel: *mut sift_abi::HostRel,
-    entry: *const c_void,
-    tail: *const c_void,
+    entry: *const CSiftPartitionEntry,
+    tail: *const CSiftPartTailView,
     version: u64,
     part: *const sift_pg_col::host::types::CSiftPart,
     xc: *mut c_void,
-    observer: *const c_void,
 }
-const _: () = assert!(size_of::<CSiftDeltaPart>() == 56);
+const _: () = assert!(size_of::<CSiftDeltaPart>() == 48);
 pub use sift_pg_table::types::CSiftColDeltaGranMap;
 /// Prefix mirror of `SiftColDeltaPartMap` (`src/core/f2/ffi.h`).
 #[repr(C)]
@@ -56,35 +57,14 @@ const _: () = assert!(size_of::<CSiftDeltaOps>() == 40);
 unsafe extern "C" {
     static sift_delta_writer: c_void;
 }
-#[inline]
-unsafe fn sift_cdi_part_map(
-    rel: *mut sift_abi::HostRel,
-    e: *const c_void,
-    tv: *const c_void,
-    snap_manifest_ver: u64,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    xc: *mut c_void,
-    observer: *const c_void,
-) -> *mut c_void {
-    (unsafe {
-        crate::f2::storage::col_delta::srv_scan::sift_cdi_part_map(
-            rel,
-            e.cast(),
-            tv.cast(),
-            snap_manifest_ver,
-            part,
-            xc,
-            observer,
-        )
-    })
-    .cast()
-}
 unsafe extern "C" fn delta_open(r: *mut CSiftDeltaReader, baseline: *const c_void) {
-    f2c_phase_visit(F2C_PV_PATCH_OPEN);
     unsafe {
         let p = &*baseline.cast::<CSiftDeltaPart>();
         (*r).position = 0;
-        (*r).source = sift_cdi_part_map(p.rel, p.entry, p.tail, p.version, p.part, p.xc, p.observer);
+        (*r).source = run_pg_out(p.rel, ptr::null_mut(), || {
+            part_deltas(p.rel, p.entry, p.tail, p.version, p.part, p.xc, |_| Ok(()))
+        })
+        .cast();
     }
 }
 unsafe extern "C" fn delta_next(r: *mut CSiftDeltaReader) -> *const c_void {

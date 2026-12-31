@@ -26,10 +26,10 @@ use crate::scope::store::over::rowset::{
 };
 use crate::scope::store::query_rt::sift_pg_vis_snap_xmin;
 use crate::scope::store::slot_abi::{
-    CScopeRowsFull, scale_time_i64, sift_pg_w5a_cdi_gran_remaps, sift_pg_w5a_cdi_read_tids, sift_pg_w5a_col_map_info,
-    sift_pg_w5a_part_read_section, sift_pg_w5a_part_read_vers, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has,
-    sift_pg_w5a_pending_dead_head, sift_pg_w5a_seg_corrupt, sift_pg_w5a_tier_host_prime,
-    sift_pg_w5a_vis_granule_inserts_settled, sift_pg_w5a_vis_inserted_cached, slot_part_open,
+    CScopeRowsFull, scale_time_i64, sift_pg_w5a_cdi_read_tids, sift_pg_w5a_col_map_info, sift_pg_w5a_part_read_section,
+    sift_pg_w5a_part_read_vers, sift_pg_w5a_pdel_idx_chain, sift_pg_w5a_pdel_idx_has, sift_pg_w5a_pending_dead_head,
+    sift_pg_w5a_seg_corrupt, sift_pg_w5a_tier_host_prime, sift_pg_w5a_vis_granule_inserts_settled,
+    sift_pg_w5a_vis_inserted_cached, slot_part_open,
 };
 use crate::scope::store::slot_meta_rt::{sift_f2s_slot_gdir, sift_f2s_slot_gran_map, sift_f2s_slot_phys};
 use crate::scope::store::slot_rt::sift_f2s_slot_leaf_exact;
@@ -44,6 +44,7 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_f2_storage::storage::col_delta::view::GranuleDeltas;
 mod overlay_ingest;
 pub(crate) use self::overlay_ingest::*;
 pub(crate) const ROWSET_FIRST_CAP: u32 = 256;
@@ -87,10 +88,10 @@ pub(crate) unsafe fn slot_px(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) ->
         return s.px;
     }
     let p = unsafe { &*p_ptr };
-    let entries = p.mr_entries.cast::<crate::shared::CSiftPartitionEntry>();
+    let entries = p.mr.entries;
     let px_part = unsafe { (*p_ptr).px_part };
     let px_built = unsafe { (*p_ptr).px_built };
-    for k in 0..p.mr_n.max(0) as usize {
+    for k in 0..p.mr.n.max(0) as usize {
         if unsafe { (*entries.add(k)).part_id } != s.part_id {
             continue;
         }
@@ -145,9 +146,10 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
         crate::pg_try_fn(p.rel, || {
             if !px.is_null() {
                 let gm = sift_f2s_slot_gran_map(p_ptr, s_ptr, g);
-                let hit = sift_pg_w5a_cdi_gran_remaps(gm)
+                let hit = gm.is_some_and(GranuleDeltas::moves_rows)
                     || sift_f2s_px_may_hit(p_ptr, s_ptr.cast(), g, slot_tix(p_ptr, s_ptr).add(g as usize).cast());
                 if hit {
+                    let gm = gm.map_or(ptr::null(), GranuleDeltas::as_ptr);
                     sift_pg_w5a_cdi_read_tids(p.rel, part, dir, g, gm, &mut tids)?;
                 }
             }

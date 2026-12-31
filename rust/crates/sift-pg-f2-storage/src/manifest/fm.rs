@@ -263,27 +263,6 @@ pub(crate) unsafe fn sift_r3_cd_for_gen_try(
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_cd_observer_notify_try(
-    observer: *const c_void,
-    npages: c_int,
-) -> Result<(), sift_host::SiftError> {
-    #[repr(C)]
-    struct Observer {
-        pages_read: *mut u64,
-        before_release: unsafe extern "C" fn(*mut c_void),
-        arg: *mut c_void,
-    }
-    let obs = observer.cast::<Observer>();
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            if !(*obs).pages_read.is_null() {
-                *(*obs).pages_read = (*(*obs).pages_read).wrapping_add(npages as i64 as u64);
-            }
-            ((*obs).before_release)((*obs).arg);
-        })
-    }
-}
-#[inline]
 pub unsafe fn sift_r3_cache_create_context_in_try(
     parent: *mut HostMemCtx,
     name: *const c_char,

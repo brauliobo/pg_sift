@@ -141,13 +141,8 @@ pub(crate) fn scope_write_try_mark_reused(
         Ok(ok)
     }
 }
-#[repr(C)]
-pub(crate) struct ScopePartsRelPrefix {
-    pub(crate) _predicate: *mut c_void,
-    pub(crate) rel: *mut HostRel,
-}
 #[inline]
-pub(crate) unsafe fn parts_rel(p: *const ScopePartsRelPrefix) -> *mut c_void {
+pub(crate) unsafe fn parts_rel(p: *const super::structs::CScopeParts) -> *mut c_void {
     if p.is_null() { ptr::null_mut() } else { unsafe { (*p).rel.cast() } }
 }
 #[repr(C)]

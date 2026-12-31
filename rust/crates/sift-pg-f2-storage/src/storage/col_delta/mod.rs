@@ -7,6 +7,7 @@ pub mod remap;
 pub mod srv_scan;
 pub mod srv_stage;
 pub mod validate;
+pub mod view;
 pub use self::pg_leaves::sift_cd_pg_delta_changes;
 pub(crate) use self::pg_leaves::{
     sift_cd_pg_chain_load_try, sift_cd_pg_col_delta_point_try, sift_cd_pg_locate_ord_try, sift_cd_pg_locate_pub_if_try,

@@ -15,7 +15,7 @@ pub(crate) use crate::scope::store::pg::{
     sift_pg_over_pairs_get, sift_pg_over_slot_part, sift_pg_probe_env, sift_pg_probe_register_syscache,
     sift_pg_rowbuf_copy_cells, sift_pg_tid_hash_find_batch,
 };
-use crate::scope::store::pg_leaf::{sift_pg_part_section, sift_pg_rel_locator_hash};
+use crate::scope::store::pg_leaf::sift_pg_part_section;
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -347,15 +347,12 @@ pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
 pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(p_ptr: &CScopeParts, out: &mut CGonePartsKey) {
     let p = p_ptr;
     let sc = unsafe { &*p.sc };
-    let mut loc = CRelFileLocator::default();
-    let mut hash = 0u32;
     unsafe {
-        sift_pg_rel_locator_hash(p.rel, &mut loc, &mut hash);
         *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let o = &mut *out;
-        o.locator = loc;
+        o.locator = p.locator;
         o.summary = sc.summary;
-        o.version = p.mr_version;
+        o.version = p.mr.version;
         o.gen_id = p.pair_gen;
         o.ord = sc.ord;
         o.leaf = p.excl_leaf;

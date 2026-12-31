@@ -1,10 +1,9 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    FileSet, Integer, ResourceOwnerData, SiftColDeltaGranMap, SiftColMetaPageData, SiftDeltaReader, SiftDeltaStats,
-    SiftDerivedRecord, SiftF2ColMap, SiftF2KeySet, SiftF2Rel, SiftF2ScopeParts, SiftF2Store, SiftParLeader,
-    SiftPartReadPage, SiftPartTailView, SiftPartitionEntry, SiftPendDelIndex, SiftPlanSnapshot, SiftPreaggCubeDesc,
-    SiftPreaggPart, SiftScopeCursor, SiftScopeListMeasures, SiftScopePairMap, SiftScopeReconcileCost, SiftScopeSpec,
-    SiftScopeSpecs, SiftScopeStorage, SiftU64Set, String,
+    FileSet, Integer, ResourceOwnerData, SiftColMetaPageData, SiftDeltaStats, SiftDerivedRecord, SiftF2ColMap,
+    SiftF2KeySet, SiftF2Rel, SiftF2Store, SiftParLeader, SiftPartReadPage, SiftPartTailView, SiftPartitionEntry,
+    SiftPendDelIndex, SiftPlanSnapshot, SiftPreaggCubeDesc, SiftPreaggPart, SiftScopeCursor, SiftScopeListMeasures,
+    SiftScopePairMap, SiftScopeReconcileCost, SiftScopeSpec, SiftScopeSpecs, SiftScopeStorage, SiftU64Set, String,
 };
 unsafe extern "C" {
     #[cfg(feature = "testing")]
@@ -35,7 +34,7 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_call_write_stop(p0: *const c_void) -> u64;
     pub(super) fn sift_f2s_pg_memory_context_get_parent(p0: *mut sift_abi::HostMemCtx, out_p0: *mut *mut sift_abi::HostMemCtx) -> u64;
     pub(super) fn sift_f2s_pg_unregister_snapshot_from_owner(p0: *mut sift_abi::HostSnap, p1: *mut ResourceOwnerData);
-    pub(super) fn sift_f2s_pg_mem_used_w5a_batch_room(p0: *mut SiftF2ScopeParts, u1: u64) -> u64;
+    pub(super) fn sift_f2s_pg_mem_used_w5a_batch_room(p0: *mut sift_pg_base::abi::engine::CMemTracker, u1: u64) -> u64;
     pub(super) fn sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(p0: *mut sift_abi::HostRowBuf, p1: *mut sift_abi::HostMemCtx);
     pub(super) fn sift_f2s_pg_relation_uses_local_buffers(p0: *mut sift_abi::HostRel) -> u64;
     pub(super) fn sift_f2s_pg_w5b_rel_is_scope_am(p0: *mut sift_abi::HostRel) -> u64;
@@ -86,8 +85,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_pdel_idx_may_hit_granule(p0: *const SiftPendDelIndex, p1: *const sift_abi::ffi::CSiftTidIndexEntry) -> u64;
     pub(super) fn sift_f2s_pg_pdel_idx_has(p0: *const SiftPendDelIndex, u1: u64) -> u64;
     pub(super) fn sift_f2s_pg_part_tid_excludes(p0: *const SiftPendDelIndex, p1: *const sift_pg_base::abi::CSiftPartDesc) -> u64;
-    pub(super) fn sift_f2s_pg_changes(p0: *const c_void, u1: u64, out_p1: *mut *mut c_void) -> u64;
-    pub(super) fn sift_f2s_pg_cdi_gran_remaps(p0: *const SiftColDeltaGranMap) -> u64;
     pub(super) fn sift_f2s_pg_f2_l0_bounds_wanted(p0: *const SiftF2Store, p1: *const SiftPartTailView, p2: *const SiftF2KeySet) -> u64;
     pub(super) fn sift_f2s_pg_scope_reconcile_should_rebuild(p0: *const SiftScopeReconcileCost) -> u64;
     pub(super) fn sift_f2s_pg_tail_blocks_from(p0: *const sift_abi::ffi::CSiftExtent, u1: u64, u2: u64) -> u64;
@@ -95,7 +92,6 @@ sift_pg_base::pg_extern! {
     pub(super) fn sift_f2s_pg_buf_file_delete_file_set(p0: *mut FileSet, p1: *const core::ffi::c_char);
     pub(super) fn sift_f2s_pg_file_close(i0: i64);
     pub(super) fn sift_f2s_pg_f2_spans_release(p0: *mut sift_pg_base::abi::CSiftF2Spans);
-    pub(super) fn sift_f2s_pg_close(p0: *mut SiftDeltaReader);
     pub(super) fn sift_f2s_pg_fsm_note_orphans(p0: *mut sift_abi::HostRel);
     pub(super) fn sift_f2s_pg_delta_stats_merge(p0: *mut SiftDeltaStats, p1: *const SiftDeltaStats);
     pub(super) fn sift_f2s_pg_horizon_vacuum_read_end(p0: *mut sift_abi::HostRel);

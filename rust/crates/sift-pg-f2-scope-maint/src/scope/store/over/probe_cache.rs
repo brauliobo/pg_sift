@@ -150,7 +150,7 @@ unsafe extern "C" fn gone_bytes_cb(_ctx: *mut c_void) -> usize {
         try_with_gone(|st| unsafe { sift_pin_cache_bytes((&raw mut *st.pool).cast()) }).unwrap_or(0)
     )
 }
-fn gone_ensure_registered() {
+fn gone_ensure_registered() -> Result<(), sift_host::SiftError> {
     let counts = with_gone(|st| {
         (!st.registered).then(|| {
             st.registered = true;
@@ -165,7 +165,7 @@ fn gone_ensure_registered() {
         gone_evict_all_cb,
         gone_bytes_cb,
         None,
-    );
+    )
 }
 fn gone_need_covers(have: &CSiftScopeNeedMask, want: &CSiftScopeNeedMask) -> bool {
     (have.meas_mask[0] & want.meas_mask[0]) == want.meas_mask[0]
@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
         let mut cube_cx: *mut HostMemCtx = ptr::null_mut();
         let mut cube_copy = core::ptr::null_mut();
         let mut eb = SiftErrBuf::default();
-        gone_ensure_registered();
+        gone_ensure_registered()?;
         if !sift_cache_room(need_bytes) {
             return Ok(());
         }

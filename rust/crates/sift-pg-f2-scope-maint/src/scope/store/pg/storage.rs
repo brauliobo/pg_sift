@@ -1,12 +1,10 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    ArrayType, ColView, ExprState, ScanKeyData, SiftByteRange, SiftCDict, SiftChunk, SiftColDeltaChain,
-    SiftColDeltaPartMap, SiftColDeltaPatchIter, SiftColPred, SiftConnKeys, SiftConnPred, SiftDeltaReader,
-    SiftDerivedLinkHeader, SiftDictPredCache, SiftF2ColMap, SiftF2ScopeCell, SiftF2ScopeParts, SiftF2Store,
+    ArrayType, ColView, ExprState, ScanKeyData, SiftByteRange, SiftCDict, SiftChunk, SiftColPred, SiftConnKeys,
+    SiftConnPred, SiftDerivedLinkHeader, SiftDictPredCache, SiftF2ColMap, SiftF2ScopeCell, SiftF2Store,
     SiftGranuleView, SiftIxScan, SiftKeyMap, SiftKeyStore, SiftListLookupDecl, SiftPairIter, SiftParBarrier,
-    SiftParLeader, SiftParMember, SiftPart, SiftPartDict, SiftPartTailView, SiftPartitionEntry, SiftPreaggGroupHdr,
-    SiftPreaggPart, SiftScopeOptions, SiftScopeSpec, SiftU64Set, SiftVariantExcEntry, SiftXidCache, SiftXlog,
-    Tuplesortstate,
+    SiftParLeader, SiftParMember, SiftPart, SiftPartDict, SiftPartTailView, SiftPreaggGroupHdr, SiftPreaggPart,
+    SiftScopeOptions, SiftScopeSpec, SiftU64Set, SiftVariantExcEntry, SiftXlog, Tuplesortstate,
 };
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 #[cfg(feature = "testing")]
@@ -98,12 +96,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_dict_pred_prepare(p0: *const SiftColPred, p1: *const SiftPartDict, out_p2: *mut *mut SiftDictPredCache, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_col_delta_data_head(p0: *mut sift_abi::HostRel, p1: *const SiftPartTailView, u1: u64, u2: u64, out_u3: *mut u64);
     pub(super) fn sift_f2s_pg_col_delta_disk_reader(p0: *mut sift_abi::HostRel, u1: u64, u2: u64, u3: u64, out_u4: *mut u64, out_u5: *mut u64, out_u6: *mut u64, out_u7: *mut u64);
-    pub(super) fn sift_f2s_pg_palloc(p0: *mut sift_abi::HostRel, p1: *const SiftColDeltaChain, u1: u64, u2: u64, u3: u64, out_p2: *mut *mut SiftColDeltaPartMap);
-    pub(super) fn sift_f2s_pg_col_delta_patch_next(p0: *mut SiftColDeltaPatchIter, out_i0: *mut i64, out_p1: *mut *mut sift_pg_base::abi::CSiftColDeltaPatch, out_u1: *mut u64, out_u2: *mut u64, out_u3: *mut u64);
-    pub(super) fn sift_f2s_pg_cdi_snapshot_map(p0: *mut sift_abi::HostRel, p1: *const SiftPartitionEntry, p2: *const SiftPartTailView, p3: *mut sift_pg_col::host::types::CSiftPart, p4: *mut SiftXidCache, u1: u64, out_p6: *mut *mut SiftColDeltaPartMap);
-    pub(super) fn sift_f2s_pg_open(i0: i64, p0: *mut SiftF2ScopeParts, p1: *mut sift_pg_col::host::types::CSiftPart, p2: *mut c_void, p3: *mut SiftDeltaReader, out_p4: *mut *mut c_void);
-    pub(super) fn sift_f2s_pg_next(p0: *mut SiftDeltaReader, out_p1: *mut *mut c_void);
-    pub(super) fn sift_f2s_pg_col_delta_page_hdr(i0: i64, p0: *const SiftColDeltaChain, out_u2: *mut u64);
     pub(super) fn sift_f2s_pg_rowbuf_cell(i0: i64, i1: i64, p0: *const sift_abi::HostRowBuf, p1: *mut SiftF2ScopeCell);
     pub(super) fn sift_f2s_pg_keystore_open(u1: u64, out_p0: *mut *mut SiftKeyStore);
     pub(super) fn sift_f2s_pg_keystore_close(p0: *mut SiftKeyStore);
@@ -130,7 +122,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_null_test(p0: *const sift_abi::PgList, out_i0: *mut i64, out_u1: *mut u64, out_u2: *mut u64);
     pub(super) fn sift_f2s_pg_create_executor_state(p0: *const sift_abi::PgList, p1: *mut sift_abi::PgTupleDesc, out_p2: *mut *mut sift_abi::PgExecutorState, out_p3: *mut *mut ExprState, out_p4: *mut *mut sift_abi::PgExprContext, out_p5: *mut *mut sift_abi::HostSlot);
     pub(super) fn sift_f2s_pg_exec_clear_tuple(p0: *mut sift_abi::HostSlot, p1: *mut sift_abi::PgExprContext, out_p2: *mut *mut HostMemCtx);
-    pub(super) fn sift_f2s_pg_pred_match(i0: i64, i1: i64, i2: i64, i3: i64, p0: *mut SiftF2ScopeParts, p1: *mut sift_abi::HostSlot, p2: *const SiftGranuleView, p3: *const ColView);
+    pub(super) fn sift_f2s_pg_pred_match(i0: i64, i1: i64, i2: i64, i3: i64, rel: *mut sift_abi::HostRel, store: *mut sift_pg_table::types::CSiftF2Store, p1: *mut sift_abi::HostSlot, p2: *const SiftGranuleView, p3: *const ColView);
     pub(super) fn sift_f2s_pg_exec_store_virtual_tuple(p0: *mut sift_abi::HostSlot, p1: *mut ExprState, p2: *mut sift_abi::PgExprContext, p3: *mut HostMemCtx, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_chunk_open_col(i0: i64, p0: *const SiftGranuleView, p1: *mut SiftChunk, out_i1: *mut i64, out_p2: *mut *mut SiftVariantExcEntry, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_chunk_row_valid(p0: *mut SiftChunk, u1: u64, out_u2: *mut u64);

@@ -362,7 +362,7 @@ pub(crate) unsafe fn sift_f2b_hook_lazy_slot_load_run(
         }
         *p.lazy_loaded.add(mri as usize) = true;
         let (mut pts, mut np) = (ptr::null_mut(), 0i32);
-        let entry = p.mr_entries.cast::<crate::shared::CSiftPartitionEntry>().add(mri as usize);
+        let entry = p.mr.entries.add(mri as usize);
         sift_pg_manifest_read_parts(p.rel, entry, &mut pts, &mut np)?;
         let mut pdm = CGenMap { gen_arr: ptr::null_mut(), val_arr: ptr::null_mut(), mask: 0, _pad: 0 };
         sift_pg_gen_map_init(&mut pdm, (np.max(1)) as u32)?;

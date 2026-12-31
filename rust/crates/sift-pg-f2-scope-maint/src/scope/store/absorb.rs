@@ -187,5 +187,4 @@ pub(crate) unsafe fn sift_rs_f2b_patch_counted(
 }
 pub(crate) use super::absorb_delta_rt::sift_f2b_hook_absorb_deltas_run as sift_rs_f2b_absorb_deltas;
 pub(crate) use super::absorb_delta_rt::sift_f2b_hook_diff_deltas_run as sift_rs_f2b_diff_deltas;
-pub(crate) use super::absorb_delta_rt::sift_f2b_hook_gran_counted_run as sift_rs_f2b_gran_counted;
 pub(crate) use super::absorb_delta_rt::sift_f2b_hook_plan_deltas_unread_run as sift_rs_f2b_plan_deltas_unread;

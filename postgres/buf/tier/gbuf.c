@@ -706,7 +706,7 @@ st_op_gbuf_gpu_kll_proj(uint32 op, ColumnProjection *r) {
 		else if (s == 1 || s == 5)
 			s == 1 ? sift_agg_vis_fence(ST_M(AggVisMap, r->index), rel, (Snapshot) r->predicate, r->value) : (void) (SIFT_F2_GATE(SIFT_F2_GATE_KLL_VIEW), 0);
 		else if (s == 3)
-			r->columns = (void *) sift_cdi_snapshot_map((SiftDeltaPart) {rel, ST_C(SiftPartitionEntry, r->index), ST_C(SiftPartTailView, r->predicate), r->value, ST_M(SiftPart, r->context), ST_M(SiftXidCache, r->values), NULL});
+			r->columns = (void *) sift_cdi_snapshot_map((SiftDeltaPart) {rel, ST_C(SiftPartitionEntry, r->index), ST_C(SiftPartTailView, r->predicate), r->value, ST_M(SiftPart, r->context), ST_M(SiftXidCache, r->values)});
 		else
 			r->result_code =
 				s == 2 ? sift_agg_vis_range_all_visible(ST_M(AggVisMap, r->index), rel, ST_C(SiftPartDesc, r->predicate),

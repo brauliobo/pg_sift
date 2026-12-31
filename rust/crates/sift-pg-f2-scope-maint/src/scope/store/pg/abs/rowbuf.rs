@@ -12,6 +12,7 @@ use crate::scope::store::pg::part_manifest::{
 use crate::scope::store::pg::phase_stats::{sift_pg_f2_delta_attnum, sift_pg_rowbuf_is_group, sift_pg_store_is_table};
 use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
+use crate::shared::CSiftColDeltaGranMap;
 use crate::shared::{CColPred, CColView, CTidHashHdr};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
@@ -24,7 +25,7 @@ use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn sift_pg_replace_patch_rb(
     p: *mut CScopeParts,
     s: *mut CScopeSlot,
-    gm: *const c_void,
+    gm: *const CSiftColDeltaGranMap,
     want: *const bool,
     rows: *const u16,
     n: u32,
@@ -76,7 +77,7 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
             let mcxt = cur_p0;
             let parent = crate::host::sift_cdi_schema_parent(store.schema.cast(), mcxt);
             crate::host::sift_cdi_patch_granule(
-                gm.cast(),
+                gm,
                 ncols,
                 parent,
                 views,

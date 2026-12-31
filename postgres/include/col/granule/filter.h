@@ -110,7 +110,6 @@ typedef struct SiftDeltaPart
 	uint64		version;
 	const SiftPart *part;
 	SiftXidCache *xc;
-	const SiftColDeltaMapObserver *observer;
 } SiftDeltaPart;
 extern const SiftDeltaOps sift_f2_delta_ops;
 static inline SiftColDeltaPartMap *

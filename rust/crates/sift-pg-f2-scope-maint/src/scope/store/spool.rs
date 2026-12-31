@@ -17,7 +17,7 @@ const _: () = assert!(size_of::<CSiftScopeMemberKey>() == 16);
 use super::dj_rt::sift_pg_mem_would_exceed as sift_f2b_hook_mem_would_exceed;
 use super::pg_leaf::{
     sift_f2b_hook_log_pair_sort, sift_f2b_hook_mem_info, sift_pg_mem_sort_kb as sift_f2b_hook_mem_sort_kb,
-    sift_pg_mem_used as sift_f2b_hook_mem_used, sift_pg_spool_new_file as sift_f2b_hook_spool_new_file,
+    sift_pg_spool_new_file as sift_f2b_hook_spool_new_file,
 };
 use super::twohop_rt::sift_f2s_join_via_step;
 #[derive(Debug)]
@@ -224,7 +224,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_new(mem: *mut u8, kind: i32) -> Result<*m
                 rows: ptr::null_mut(),
             })
         });
-        sift_f2b_hook_mem_used(mem);
+        crate::host::sift_mem_used(mem.cast());
         let spool = ScopeSpool {
             owner: ptr::null_mut(),
             mem: mem.cast(),
@@ -270,7 +270,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_put(s_ptr: *mut ScopeSpool, a: i64, b: i6
                 }
                 s.rows = new_p.cast::<CSiftScopeMemberKey>();
                 s.run_rows *= 2;
-                sift_f2b_hook_mem_used(s.mem.cast());
+                crate::host::sift_mem_used(s.mem.cast());
             } else {
                 spill(s)?;
             }

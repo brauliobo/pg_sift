@@ -326,11 +326,7 @@ pub(crate) unsafe fn refresh_write_budgeted(
             core::ptr::from_ref(diff).cast(),
         );
         let p = &mut *p_raw;
-        sift_pg_base::guard::copy_opt(
-            mr.cast::<u8>(),
-            (&raw mut p.mr_entries).cast::<u8>(),
-            size_of::<CManifestRead>(),
-        );
+        p.mr = *mr;
         sift_f2s_parts_meta(p_raw, core::ptr::from_ref(old).cast());
         spec.nrows = sift_f2s_parts_rows(p);
         let mut give_up = |why| {

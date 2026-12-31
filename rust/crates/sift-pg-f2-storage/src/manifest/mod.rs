@@ -47,13 +47,12 @@ pub mod legacy_r3 {
     pub use super::fm;
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<87> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<86> = sift_pg_base::FnTable([
     col_vac_sparse::sift_vac_sparse_collect as *const (),
     col_vac_sparse::sift_vac_sparse_probe_hash as *const (),
     col_vac_sparse::sift_vac_sparse_remaps as *const (),
     fm_entry::sift_cdi_walk_group as *const (),
     fm_entry::sift_col_delta_build_gran_map_at_cut as *const (),
-    fm_entry::sift_col_delta_build_part_map as *const (),
     fm_entry::sift_vis_f2_current as *const (),
     fm_entry::sift_vis_f2_desc as *const (),
     fm_entry::sift_vis_f2_manifest_now as *const (),

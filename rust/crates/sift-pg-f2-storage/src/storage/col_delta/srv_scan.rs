@@ -7,7 +7,7 @@ use crate::f2::manifest::col_delta_idx::patch::sift_rs_cdi_remap_tids;
 use crate::f2::manifest::col_delta_idx::remap::sift_rs_cd_remap_build;
 use crate::f2::manifest::col_delta_idx::{CColView, CSiftCdRemapMap};
 use crate::f2::manifest::col_delta_overlay::iter::sift_rs_col_delta_part_map_free;
-use crate::f2::manifest::col_delta_overlay::map::{sift_rs_col_delta_build_part_map, sift_rs_col_delta_part_map_take};
+use crate::f2::manifest::col_delta_overlay::map::{build_map, sift_rs_col_delta_part_map_take};
 use crate::f2::manifest::col_delta_overlay::{
     CSiftColDeltaGranMap, CSiftColDeltaPartMap, sift_col_delta_collector_free, sift_rs_col_delta_collector_new,
 };
@@ -28,14 +28,16 @@ use crate::f2::storage::col_delta::{
 use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_delete};
 use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
 use crate::f2::storage::root::trampolines::sift_f2_pin_exc;
-use crate::host::{sift_f2_undecided, sift_f2_zones_leaves};
+use crate::host::{f2c_phase_visit, sift_f2_undecided, sift_f2_zones_leaves};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::col::{SIFT_COL_CMP_EQ as ABI_COLOP_EQ, SIFT_COLS_INT};
 use sift_f2_agg::col_delta::srv_validate::find_unique_point_row;
 use sift_host::SiftError;
+use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::zero::FromZeros;
+const PHASE_PATCH_OPEN: i32 = 53;
 const COL_CMP_EQ_I32: c_int = ABI_COLOP_EQ as i32;
 /// C-ABI mirror of `SiftCdiMapSlot` (`src/col/granule/filter.h`).
 #[repr(C)]
@@ -148,47 +150,34 @@ pub unsafe extern "C" fn sift_cdi_remap_load(
 ) -> *mut CSiftCdRemapMap {
     run_pg_out(rel, ptr::null_mut(), || unsafe { cdi_remap_load_inner(rel, entry, tv, snap_manifest_ver) })
 }
-pub unsafe fn sift_cdi_part_map(
+/// # Safety
+/// The pointers name an open index, one of its partitions and a part of it; `tv` may be null. The map
+/// is allocated in the current context.
+pub unsafe fn part_deltas(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     tv: *const CSiftPartTailView,
     snap_manifest_ver: u64,
     part: *const CSiftPart,
     xc: *mut c_void,
-    observer: *const c_void,
-) -> *mut CSiftColDeltaPartMap {
-    run_pg_out(rel, ptr::null_mut(), || unsafe {
+    built: impl FnOnce(i32) -> Result<(), SiftError>,
+) -> Result<*mut CSiftColDeltaPartMap, SiftError> {
+    f2c_phase_visit(PHASE_PATCH_OPEN);
+    unsafe {
         let p = &*part;
         let part_gen = p.hdr.part_gen;
         let prune = CCdPrune { part_gen, ..Default::default() };
         let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
-        let loaded = if !tv.is_null() {
-            load_chain_checked(rel, e, tv, &prune, snap_manifest_ver, false, part_gen, &mut chain)?
-        } else if ((*e).flags & CD_PARTENTRY_HAS_COL_DELTA) == 0 {
-            false
-        } else {
-            load_chain_checked(rel, e, ptr::null(), &prune, snap_manifest_ver, true, part_gen, &mut chain)?
-        };
-        if !loaded {
+        let captured = tv.is_null();
+        if captured && ((*e).flags & CD_PARTENTRY_HAS_COL_DELTA) == 0
+            || !load_chain_checked(rel, e, tv, &prune, snap_manifest_ver, captured, part_gen, &mut chain)?
+        {
             return Ok(ptr::null_mut());
         }
-        let mut ops: CCdOps = FromZeros::new_zeroed();
-        sift_col_delta_ops_make(&mut ops, xc, snapshot_sees_cb);
-        let (mut why, mut map) = (ptr::null(), ptr::null_mut());
-        sift_rs_col_delta_build_part_map(
-            &mut chain,
-            part_gen,
-            p.hdr.ngranules,
-            (&raw const ops).cast(),
-            &mut why,
-            observer,
-            &mut map,
-        )?;
-        if !why.is_null() {
-            return Err(cd_corrupt(rel, why, (*e).part_id, true));
-        }
-        Ok(map)
-    })
+        let sees = |xmin, cid| pg_try_call(|| sift_cd_pg_vis_inserted(xc.cast(), xmin, cid));
+        let (map, why) = build_map(&mut chain, part_gen, p.hdr.ngranules, u32::MAX, u64::MAX, sees, built)?;
+        if why.is_null() { Ok(map) } else { Err(cd_corrupt(rel, why, (*e).part_id, true)) }
+    }
 }
 unsafe fn scan_state_impl(
     s: *mut sift_abi::HostF2Scan,

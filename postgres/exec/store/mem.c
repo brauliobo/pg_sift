@@ -515,7 +515,7 @@ SiftStatus sift_pg_f2store_open(void *p_0, void *p_1, void *p_2, void *p_3, void
 				  sift_f2_delta_ops.open((SiftDeltaReader *) p_0,
 										 &(SiftDeltaPart){(Relation) p_1, (const SiftPartitionEntry *) p_2,
 														  (const SiftPartTailView *) p_3, u_0,
-														  (const SiftPart *) (uintptr_t) u_1, (*p_4), NULL}));
+														  (const SiftPart *) (uintptr_t) u_1, (*p_4)}));
 }
 typedef struct SiftRsScanState {
 	CustomScanState css;

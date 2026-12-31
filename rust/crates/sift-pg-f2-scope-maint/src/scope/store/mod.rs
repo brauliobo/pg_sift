@@ -212,6 +212,7 @@ enum Phase {
     RangeDone = 113,
     FinishRanges = 114,
     CollectObjects = 115,
+    MapPeak = 118,
 }
 impl Phase {
     fn visit(self) {

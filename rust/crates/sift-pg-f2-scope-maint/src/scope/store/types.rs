@@ -129,6 +129,7 @@ pub struct CScopeCursor {
 }
 /// Exact C ABI mirror of `SiftManifestRead` (32 bytes).
 #[repr(C)]
+#[derive(Copy, Clone)]
 pub(crate) struct CManifestRead {
     pub entries: *const CSiftPartitionEntry,
     pub n: i32,

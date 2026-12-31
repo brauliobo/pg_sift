@@ -5,11 +5,11 @@ use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_part_read_sec_bytes};
 use super::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use super::sibling_preagg_rt::CPreaggPart;
 use super::slot_abi::{
-    CPlanSnapshot, CSiftZone, ensure_parts_cx, sift_pg_w5a_build_col_map, sift_pg_w5a_cdi_changes,
-    sift_pg_w5a_cdi_snapshot_map, sift_pg_w5a_col_map_info, sift_pg_w5a_corrupt, sift_pg_w5a_dv_granule,
-    sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_visible_rows, sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check,
-    sift_pg_w5a_part_granule_dir, sift_pg_w5a_part_open_desc, sift_pg_w5a_part_read_nonnull_rows,
-    sift_pg_w5a_part_section, sift_pg_w5a_seg_corrupt, sift_pg_w5a_xid_cache_init, slot_part_open,
+    CPlanSnapshot, CSiftZone, ensure_parts_cx, sift_pg_w5a_build_col_map, sift_pg_w5a_col_map_info,
+    sift_pg_w5a_corrupt, sift_pg_w5a_dv_granule, sift_pg_w5a_dv_read_stream, sift_pg_w5a_dv_visible_rows,
+    sift_pg_w5a_note_window, sift_pg_w5a_pag_single_day_check, sift_pg_w5a_part_granule_dir,
+    sift_pg_w5a_part_open_desc, sift_pg_w5a_part_read_nonnull_rows, sift_pg_w5a_part_section, sift_pg_w5a_seg_corrupt,
+    sift_pg_w5a_xid_cache_init, slot_part_open,
 };
 use super::slot_rt::{sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put, sift_f2s_slot_leaf_exact};
 use super::structs::{CScopeDvGran, CScopeParts, CScopeSlot};
@@ -35,6 +35,9 @@ use sift_abi::handles::{SiftScopeDayTable, SiftScopeDictMap, SiftScopeMonthTable
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::storage::col_delta::srv_scan::part_deltas;
+use sift_pg_f2_storage::storage::col_delta::view::{GranuleDeltas, PartDeltas};
 #[inline]
 unsafe fn sift_smonth_merge_cube(
     t: *mut SiftScopeMonthTable,
@@ -563,9 +566,12 @@ pub(crate) unsafe fn sift_f2s_plan_part_map(plan: &CPlanSnapshot, gm: &mut CGenM
 pub(crate) unsafe fn sift_f2s_parts_visibility_begin(p_ptr: *mut CScopeParts, plan_ptr: *const CPlanSnapshot) {
     unsafe {
         let (p, plan) = (&mut *p_ptr, &*plan_ptr);
-        p.mr_entries = plan.partitions.cast();
-        p.mr_n = plan.npartitions;
-        p.mr_version = plan.manifest_version;
+        p.mr = CManifestRead {
+            entries: plan.partitions,
+            n: plan.npartitions,
+            version: plan.manifest_version,
+            ..CManifestRead::new_zeroed()
+        };
         p.tails = plan.tails;
         sift_f2s_plan_part_map(&*plan_ptr, &mut p.part_id_map);
         let np = plan.npartitions.max(1) as usize;
@@ -603,10 +609,14 @@ pub(crate) unsafe fn sift_f2s_stored_visibility(p_ptr: *mut CScopeParts, plan_pt
         }
     }
 }
-pub(crate) unsafe fn sift_f2s_slot_gran_map(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32) -> *const c_void {
+pub(crate) unsafe fn sift_f2s_slot_gran_map<'a>(
+    p_ptr: *mut CScopeParts,
+    s_ptr: *mut CScopeSlot,
+    g: u32,
+) -> Option<GranuleDeltas<'a>> {
     unsafe {
         if (*p_ptr).live_overlay {
-            return ptr::null();
+            return None;
         }
         let cd_slot = (&raw mut (*p_ptr).cd_slot);
         let cd_p = (&raw mut (*p_ptr).cd);
@@ -631,15 +641,14 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map(p_ptr: *mut CScopeParts, s_ptr: *mut
                         && (*p.tails.add(k as usize)).has_col_delta
                     {
                         let part = slot_part_open(p_ptr, s_ptr);
-                        let entries = p.mr_entries.cast::<crate::shared::CSiftPartitionEntry>();
-                        sift_pg_w5a_cdi_snapshot_map(
+                        *cd_p = part_deltas(
                             p.rel,
-                            entries.add(k as usize),
+                            p.mr.entries.add(k as usize),
                             p.tails.add(k as usize),
-                            p.mr_version,
+                            p.mr.version,
                             part,
                             (&raw mut (*p_ptr).xc).cast::<c_void>(),
-                            cd_p,
+                            |_| Ok(()),
                         )?;
                     }
                     *cd_slot = s_ptr;
@@ -649,7 +658,7 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map(p_ptr: *mut CScopeParts, s_ptr: *mut
                 res
             });
         }
-        sift_pg_w5a_cdi_changes(*cd_p, g)
+        PartDeltas::from_ptr(*cd_p)?.granule(g)
     }
 }
 pub(crate) unsafe fn sift_f2s_slot_dv(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32) -> *const CScopeDvGran {

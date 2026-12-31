@@ -4,7 +4,7 @@ use super::ent_cb_rt::ent_owns_count;
 use super::ops_api::{sift_f2s_exclude_absorbed, sift_f2s_maps_decode, sift_f2s_mem_ints};
 #[cfg(feature = "testing")]
 use super::pair_pages_rt::CPairProbe;
-use super::pg_leaf::sift_pg_invariant_fail;
+use super::pg_leaf::{sift_pg_invariant_fail, sift_pg_rel_locator_hash};
 #[cfg(feature = "testing")]
 use super::slot_abi::count_nonmember_decode;
 use super::slot_abi::{
@@ -99,6 +99,7 @@ pub(crate) unsafe fn sift_f2s_parts_new(
             }
             SiftStatus::Ok
         });
+        sift_pg_rel_locator_hash(rel, &raw mut (*p_ptr).locator, &mut (*p_ptr).rel_hash);
         (*p_ptr).predicate = sift_f2s_predicate_init(p_ptr.cast());
     }
     p_ptr

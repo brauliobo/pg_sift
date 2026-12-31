@@ -16,7 +16,6 @@ use crate::scope::store::stats_test::{
     sift_f2_scope_note_folded_rows, sift_f2_scope_note_full_build, sift_f2_scope_note_granule_visits,
     sift_f2_scope_note_lineage_replay, sift_f2_scope_note_par_workers, sift_f2_scope_note_rebuilt_partitions,
 };
-use crate::scope::store::structs::CScopeParts;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
@@ -153,37 +152,24 @@ pub(crate) unsafe fn record_replace_fallback(slug: *const c_char, msg: *const c_
         }
     }
 }
-#[inline]
-pub(crate) unsafe fn count_replaced_partitions(val: u64) {
-    unsafe {
-        if !xs_on() {
-            return;
-        }
-        let xs = &mut *sift_scope_xs.as_ptr();
-        xs.delta[9] += val
+fn count_replaced(add: impl FnOnce(&mut [u64; 16])) {
+    if xs_on() {
+        // SAFETY: the counters belong to this backend, and `add` touches nothing else.
+        add(unsafe { &mut (*sift_scope_xs.as_ptr()).delta })
     }
 }
-#[inline]
-pub(crate) unsafe fn count_replace_updates(val: u64) {
-    unsafe {
-        if !xs_on() {
-            return;
-        }
-        let xs = &mut *sift_scope_xs.as_ptr();
-        xs.delta[4] += val
-    }
+pub(crate) fn count_replaced_partitions(n: u64) {
+    count_replaced(|delta| delta[9] += n)
 }
-#[inline]
-pub(crate) unsafe fn raise_replace_peak(val: u64) {
-    unsafe {
-        if !xs_on() {
-            return;
-        }
-        let xs = &mut *sift_scope_xs.as_ptr();
-        xs.delta[8] = xs.delta[8].max(val)
-    }
+pub(crate) fn count_replaced_pages(n: u64) {
+    count_replaced(|delta| delta[10] += n)
 }
-
+pub(crate) fn count_replace_updates(n: u64) {
+    count_replaced(|delta| delta[4] += n)
+}
+pub(crate) fn raise_replace_peak(bytes: u64) {
+    count_replaced(|delta| delta[8] = delta[8].max(bytes))
+}
 pub(crate) fn sift_pg_w5a_note_decoded(part_id: u64, n: u32) {
     #[cfg(feature = "testing")]
     stats_test::sift_f2_scope_note_decoded(part_id, u64::from(n));
@@ -475,7 +461,7 @@ pub(crate) unsafe fn sift_pg_w5b_snap_fields(
     }
 }
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w5a_batch_room(p: *mut CScopeParts, base_room: usize) -> usize => reads::sift_f2s_pg_mem_used_w5a_batch_room(p.cast(), base_room as u64) as usize;
+    pub(crate) sift_pg_w5a_batch_room(mem: *mut sift_pg_base::abi::engine::CMemTracker, base_room: usize) -> usize => reads::sift_f2s_pg_mem_used_w5a_batch_room(mem, base_room as u64) as usize;
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_rowbuf_reparent(

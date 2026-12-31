@@ -51,7 +51,6 @@ struct CDeltaPart {
     version: u64,
     part: *const CSiftPart,
     xc: *mut c_void,
-    observer: *const c_void,
 }
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -308,7 +307,7 @@ pub(crate) unsafe fn sift_cd_pg_snapshot_map_try(
 ) -> Result<*const c_void, sift_host::SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
-            let dp = CDeltaPart { rel, entry: e, tail: tv, version: ver, part, xc: xc.cast(), observer: ptr::null() };
+            let dp = CDeltaPart { rel, entry: e, tail: tv, version: ver, part, xc: xc.cast() };
             let mut reader = CDeltaReader {
                 snapshot: (*xc.cast::<CXidCache>()).snap,
                 source: ptr::null_mut(),

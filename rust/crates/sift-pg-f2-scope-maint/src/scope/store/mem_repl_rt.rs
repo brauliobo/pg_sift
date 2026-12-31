@@ -3,19 +3,22 @@ use super::mem_replace::CSiftF2Mem;
 use super::pg_leaf::debug2_str;
 use super::structs::CScopeParts;
 use crate::scope::store::Phase;
+use crate::scope::store::absorb_delta_rt::granule_counted;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_is_mem_leaf;
 use crate::scope::store::cfg::rt::col_meta;
 use crate::scope::store::cfg::structs::{CColDef, CF2Store, CRowBuf, CScopeCfgFull};
 use crate::scope::store::pg::{
-    count_replace_updates, count_replaced_partitions, raise_replace_peak, record_replace_fallback,
-    sift_pg_mem_bytes_raw, sift_pg_mem_code_lookup_raw, sift_pg_mem_open_rel, sift_pg_replace_delta_close,
-    sift_pg_replace_delta_next, sift_pg_replace_delta_open, sift_pg_replace_gran_patches, sift_pg_replace_patch_rb,
+    count_replace_updates, count_replaced_pages, count_replaced_partitions, raise_replace_peak,
+    record_replace_fallback, sift_pg_mem_bytes_raw, sift_pg_mem_code_lookup_raw, sift_pg_mem_open_rel,
+    sift_pg_replace_patch_rb,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::storage::col_delta::srv_scan::part_deltas;
+use sift_pg_f2_storage::storage::col_delta::view::{GranuleDeltas, PartDeltas};
 #[inline]
 pub(crate) unsafe fn sift_mem_init(
     t: *mut c_void,
@@ -122,14 +125,14 @@ use crate::f2::scope::common::SIFT_F2S_NEED_ALL;
 unsafe fn replace_rows_inner(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut super::structs::CScopeSlot,
-    gm: *const c_void,
+    changed: GranuleDeltas<'_>,
     want: *const bool,
     rows: *mut u16,
     n: u32,
     owner: *mut HostMemCtx,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (p, s, g) = (&mut *p_ptr, &mut *s_ptr, core::ptr::read_unaligned(gm.cast::<u32>()));
+        let (p, s, g) = (&mut *p_ptr, &mut *s_ptr, changed.id());
         let dv = super::slot_meta_rt::sift_f2s_slot_dv(p_ptr, s_ptr, g);
         let mut dead = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
         let mut nd = 0u32;
@@ -145,7 +148,7 @@ unsafe fn replace_rows_inner(
             super::slot_abi::sift_pg_w5a_part_read_vers(p.rel, s.part, gdir, g, &mut vers)?;
         }
         Phase::ReplaceRows.visit();
-        let rb = sift_pg_replace_patch_rb(p_ptr, s_ptr, gm, want, rows, n, rec, &gd)?;
+        let rb = sift_pg_replace_patch_rb(p_ptr, s_ptr, changed.as_ptr(), want, rows, n, rec, &gd)?;
         if !crate::scope::store::over::delta_rt::sift_f2s_rows_exact(p_ptr, rb) {
             record_replace_fallback(
                 c"delta_unsupported_patch".as_ptr(),
@@ -203,7 +206,7 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
         let owner = crate::scope::store::delta::rt::sift_pg_mcxt_of(p_ptr);
         let mut mt: sift_pg_base::abi::engine::CMemTracker = FromZeros::new_zeroed();
         let mut ok = true;
-        let mut read = vec![false; p.mr_n.max(1) as usize];
+        let mut read = vec![false; p.mr.n.max(1) as usize];
         Phase::Replacements.visit();
         crate::scope::store::types::gate_scope_deltas()?;
         sift_mem_init((&raw mut mt).cast(), c"scope column delta".as_ptr(), owner, false, 0, 1, 1);
@@ -254,11 +257,24 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
             } else {
                 ptr::null()
             };
-            let mut rdr = [0u64; 3];
-            let map = sift_pg_replace_delta_open(p_ptr, k, part, &mut mt, rdr.as_mut_ptr().cast())?;
+            let tracker = &raw mut mt;
+            let deltas = part_deltas(
+                p.rel,
+                p.mr.entries.add(k as usize),
+                p.tails.add(k as usize),
+                p.mr.version,
+                part,
+                (&raw mut (*p_ptr).xc).cast(),
+                |pages| {
+                    count_replaced_pages(pages as u64);
+                    Phase::MapPeak.visit();
+                    crate::host::sift_mem_used(tracker);
+                    Ok(())
+                },
+            )?;
             if mt.peak_bytes > mt.budget || mt.admit_denied {
                 ok = false;
-            } else if !map.is_null() {
+            } else if let Some(deltas) = PartDeltas::from_ptr(deltas) {
                 let _ = super::slot_meta_rt::sift_f2s_slot_phys(p_ptr, s_ptr, sc.member_leaf);
                 if !s.map.is_null() {
                     record_replace_fallback(
@@ -282,20 +298,18 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
                     if !p.predicate.is_null() {
                         crate::scope::store::cfg::api::sift_f2s_predicate_want(p_ptr, s_ptr.cast(), want.as_mut_ptr());
                     }
-                    let npatches = (*map.cast::<sift_pg_table::types::CSiftColDeltaPartMap>()).npatches as u32;
-                    let alloc_n = u64::from(npatches).min(rem).max(1) as usize * core::mem::size_of::<u64>();
+                    let alloc_n = deltas.npatches().min(rem).max(1) as usize * core::mem::size_of::<u64>();
                     let mut rp: *mut u8 = ptr::null_mut();
                     crate::call_host_ptr(|eb| {
                         rp = crate::c::sift_host_alloc(owner, ptr::null_mut(), alloc_n, 0, false, eb);
                         if rp.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
                     })?;
                     s.replaced = rp.cast();
-                    while ok {
-                        let gm = sift_pg_replace_delta_next(rdr.as_mut_ptr().cast())?;
-                        if gm.is_null() {
+                    for changed in deltas.granules() {
+                        if !ok {
                             break;
                         }
-                        let g = core::ptr::read_unaligned(gm.cast::<u32>());
+                        let g = changed.id();
                         if g < s.phys_first || g >= s.phys_first + s.ng {
                             continue;
                         }
@@ -313,15 +327,15 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
                             super::pg_leaf::sift_pg_seg_corrupt(p.rel, s.part_gen, msg.as_ptr())?;
                         }
                         Phase::SelectedRows.visit();
-                        let (mut patts, mut prows, mut npat) = (ptr::null_mut(), ptr::null_mut(), 0u32);
-                        sift_pg_replace_gran_patches(gm, &mut patts, &mut prows, &mut npat)?;
+                        let (atts, patch_rows): (Vec<i16>, Vec<u32>) =
+                            changed.patches().map(|patch| (patch.attnum(), u32::from(patch.row()))).unzip();
                         let mut rows = [0u16; sift_abi::format::SIFT_GRANULE_ROWS];
                         let (mut n, mut bad_row) = (0u32, 0u32);
                         let store = &*p.store.cast::<CF2Store>();
                         if !crate::scope::store::cfg::hooks::sift_rs_f2b_select_delta_patch_rows(
-                            opt_slice(patts, npat as usize),
-                            opt_slice(prows, npat as usize),
-                            npat,
+                            &atts,
+                            &patch_rows,
+                            atts.len() as u32,
                             u32::from(gd.nrows),
                             crate::scope::store::cfg::structs::sift_pg_store_is_table(p.store),
                             opt_slice(store.att_first, ((store.natts + 1) as u32) as usize),
@@ -340,7 +354,7 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
                             .unwrap_or_default();
                             super::pg_leaf::sift_pg_corrupt(p.rel, msg.as_ptr())?;
                         }
-                        if s.px.is_null() && super::ops_api::sift_f2s_gran_counted(p_ptr.cast(), s_ptr.cast(), gm) {
+                        if s.px.is_null() && granule_counted(p_ptr, s_ptr, changed) {
                             n = 0;
                         }
                         if u64::from(n) > rem {
@@ -352,7 +366,15 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
                         } else if n > 0 {
                             rem -= u64::from(n);
                             if crate::host::sift_mem_would_exceed(&mut mt, gd.data_len as usize)
-                                || !replace_rows_inner(p_ptr, s_ptr, gm, want.as_ptr(), rows.as_mut_ptr(), n, owner)?
+                                || !replace_rows_inner(
+                                    p_ptr,
+                                    s_ptr,
+                                    changed,
+                                    want.as_ptr(),
+                                    rows.as_mut_ptr(),
+                                    n,
+                                    owner,
+                                )?
                             {
                                 ok = false;
                             }
@@ -369,7 +391,6 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
                     }
                 }
             }
-            sift_pg_replace_delta_close(rdr.as_mut_ptr().cast());
             drop(_mcxt_old);
             crate::call_host_ptr(|eb| crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(cd_cx, eb))?;
         }

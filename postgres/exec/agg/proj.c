@@ -77,7 +77,6 @@ extern void sift_rs_scope_rescan(CustomScanState *);
 extern void sift_rs_scope_explain(CustomScanState *, List *, ExplainState *);
 #define sift_rs_two_whole_month_days ((double (*)(double lo_day, double hi_day)) sift_vtbl_f2_agg_host[74])
 #define F2C_PROJ_MAX_COLS 32
-#define F2C_PTR_TRAMP(ty, rel, call) do { ty _r = NULL; SIFT_RS_CALL((rel), (call)); return _r; } while (0)
 static bool leaf_c_recheck(ScanState *s pg_attribute_unused(), TupleTableSlot *t pg_attribute_unused()) { return true; }
 static const CustomExecMethods scope_exec_methods = {.CustomName = "Sift Scope Summary",
 													 .BeginCustomScan = sift_rs_scope_begin,

@@ -404,7 +404,7 @@
 15	fn	sift_cdi_scan_begin_part
 2	fn	sift_cfilt_stat_set_hook
 26	fn	sift_col_delta_build_gran_map_at_cut
-24	fn	sift_col_delta_build_part_map
+15	fn	sift_col_delta_build_part_map
 11	fn	sift_col_delta_chain_append
 10	fn	sift_col_delta_chain_read_pruned
 13	fn	sift_col_delta_part_map_merge
@@ -607,6 +607,7 @@
 2	fn	sift_rs_cc_min
 8	fn	sift_rs_cc_sum
 2	fn	sift_rs_cc_tag
+12	fn	sift_rs_col_delta_build_part_map
 21	fn	sift_rs_frames_ints_sel
 12	fn	sift_rs_fsm_append_queue_entries
 12	fn	sift_rs_granule_f8
@@ -699,7 +700,7 @@
 6	struct	CClusterGate
 15	struct	CCompactChain
 9	struct	CCompactGroup
-9	struct	CDeltaPart
+8	struct	CDeltaPart
 6	struct	CDeltaReader
 6	struct	CDerivedBase
 10	struct	CDerivedLookupEntry
@@ -766,7 +767,7 @@
 9	struct	CSiftCompactDead
 5	struct	CSiftCopySlice
 9	struct	CSiftDaymask
-9	struct	CSiftDeltaPart
+8	struct	CSiftDeltaPart
 6	struct	CSiftDeltaReader
 10	struct	CSiftDv
 10	struct	CSiftDvGran

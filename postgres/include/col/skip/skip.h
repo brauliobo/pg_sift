@@ -413,7 +413,7 @@ typedef struct SiftScopeCursor
 	const SiftF2ScopeCfg *cfg;
 	Snapshot	snap;
 	SiftScopePairMap *pm;
-	SiftF2ScopeParts *part;
+	struct SiftF2ScopeParts *part;
 	SiftScopeLeafStats *stats;
 	SiftScopePartSource source;
 	Size		peak;

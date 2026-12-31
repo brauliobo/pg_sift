@@ -140,26 +140,17 @@ pub unsafe fn sift_col_delta_part_map_merge(
     };
     m
 }
-pub unsafe extern "C" fn sift_col_delta_build_part_map(
+pub unsafe fn sift_col_delta_build_part_map(
     chain: *mut CSiftColDeltaChain,
     part_gen: u64,
     ngranules: u32,
     ops: *const sift_abi::handles::SiftColDeltaOps,
     why: *mut *const c_char,
-    observer: *const sift_abi::handles::SiftColDeltaMapObserver,
 ) -> *mut CSiftColDeltaPartMap {
     let mut m = ptr::null_mut();
     unsafe {
         pg_global::result(|| {
-            sift_rs_col_delta_build_part_map(
-                chain.cast(),
-                part_gen,
-                ngranules,
-                ops.cast(),
-                why,
-                observer.cast(),
-                &mut m,
-            )
+            sift_rs_col_delta_build_part_map(chain.cast(), part_gen, ngranules, ops.cast(), why, &mut m)
         })
     };
     m

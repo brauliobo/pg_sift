@@ -2,79 +2,13 @@ use crate::scope::store::abi::CExtVec;
 use crate::scope::store::cfg::structs::{CF2Store, CRowBuf};
 use crate::scope::store::pg::part_manifest::*;
 use crate::scope::store::slot_abi::CChainStamp;
-use crate::scope::store::structs::CScopeParts;
-use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
+use crate::shared::CSiftColDeltaGranMap;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::ffi::{CSiftExtent, CSiftGranuleDesc};
-pub(crate) unsafe fn sift_pg_w5a_cdi_snapshot_map(
-    rel: *mut HostRel,
-    e: *const CSiftPartitionEntry,
-    tail: *const CSiftPartTailView,
-    version: u64,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    xc: *mut c_void,
-    out: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    let mut result_p6 = core::ptr::null_mut();
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_cdi_snapshot_map(
-            rel,
-            e.cast(),
-            tail.cast(),
-            part,
-            xc.cast(),
-            version,
-            &raw mut result_p6,
-            err,
-        )
-    })?;
-    unsafe { *out = result_p6.cast() };
-    Ok(())
-}
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w5a_cdi_read_tids(rel: *mut HostRel, part: *mut sift_pg_col::host::types::CSiftPart, dir: *const CSiftGranuleDesc, g: u32, gm: *const c_void, out: &mut *mut u64) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_cdi_read_tids(rel, part, dir.cast(), g, gm.cast()) });
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_replace_delta_open(
-    p: *mut CScopeParts,
-    k: i32,
-    part: *mut sift_pg_col::host::types::CSiftPart,
-    mt: *mut sift_pg_base::abi::engine::CMemTracker,
-    rdr_buf: *mut c_void,
-) -> Result<*const c_void, sift_host::SiftError> {
-    let mut map = core::ptr::null();
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_p4 = core::ptr::null_mut();
-        unsafe {
-            let st = crate::scope::store::pg::storage::sift_f2s_pg_open(
-                i64::from(k),
-                p.cast(),
-                part,
-                mt.cast(),
-                rdr_buf.cast(),
-                &raw mut a_p4,
-                err,
-            );
-            map = a_p4;
-            st
-        }
-    })?;
-    Ok(map)
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_replace_delta_next(rdr_buf: *mut c_void) -> Result<*const c_void, sift_host::SiftError> {
-    let mut gm = core::ptr::null();
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_p1 = core::ptr::null_mut();
-        unsafe {
-            let st = crate::scope::store::pg::storage::sift_f2s_pg_next(rdr_buf.cast(), &raw mut a_p1, err);
-            gm = a_p1;
-            st
-        }
-    })?;
-    Ok(gm)
+    pub(crate) sift_pg_w5a_cdi_read_tids(rel: *mut HostRel, part: *mut sift_pg_col::host::types::CSiftPart, dir: *const CSiftGranuleDesc, g: u32, gm: *const CSiftColDeltaGranMap, out: &mut *mut u64) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_cdi_read_tids(rel, part, dir.cast(), g, gm) });
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_l0_slab_stamp(

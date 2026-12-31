@@ -114,7 +114,6 @@ static inline bool sift_chunk_row_valid(const SiftChunk *c, int row) {
 		return false;
 	return c->validity == NULL || ((c->validity[row >> 3] >> (row & 7)) & 1);
 }
-static inline const char * sift_col_delta_chain_page(const SiftColDeltaChain *c, int i) { return c->arena + (Size) i * BLCKSZ; }
 StaticAssertDecl(sizeof(ScanKeyData) == 72, "ScanKeyData size must match pg_host");
 StaticAssertDecl(sizeof(SiftIxScan) == 80, "SiftIxScan size must match pg_host");
 StaticAssertDecl(sizeof(SiftXlog) == 80, "SiftXlog size must match pg_host");
@@ -127,12 +126,6 @@ extern bool sift_f2_view_datum(const SiftColDef *d, const ColView *cv, int row, 
 #define sift_rs_f2b_journal_row_cb ((bool (*)(void *arg, TupleTableSlot *slot)) sift_vtbl_f2_scope_host_pg[134])
 #define sift_rs_f2b_lin_visit_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[135])
 #define sift_rs_f2b_preagg_floor_cb ((void (*)(void *arg)) sift_vtbl_f2_scope_host_pg[137])
-static bool pg_settled_rec_cb(void *ctx, TransactionId xmin, CommandId cid pg_attribute_unused()) { return sift_xid_horizon_status(ctx, xmin) == SIFT_H_COMMITTED_OLD; }
-static void pg_map_peak_cb(void *arg)
-{
-	sift_phase_visit(sift_resource_id(scope_read_overlay, map_peak_visits, count));
-	(void) sift_mem_used(arg);
-}
 static void pg_pred_free(void *a)
 {
 	EState	   *es = (EState *) a;
@@ -395,44 +388,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_col_delta_disk_reader(void *p0, uint64 u1, uint64
 		(*out_u5) = U64FromFullTransactionId(h->max_xid);
 		(*out_u6) = h->attnum_bloom;
 		(*out_u7) = h->prev_blk;)
-PG_LEAF(SiftStatus sift_f2s_pg_palloc(void *p0, void *p1, uint64 u1, uint64 u2, uint64 u3, void **out_p2,
-									  SiftErrBuf *error),
-		SiftXidHorizonCache *now = palloc(sizeof(*now));
-		SiftColDeltaOps ops;
-		const char *why = NULL;
-		sift_xid_horizon_init(now, FullTransactionIdFromU64(u3));
-		sift_col_delta_ops_make(&ops, now, pg_settled_rec_cb);
-		(*out_p2) = sift_col_delta_build_part_map((SiftColDeltaChain *) p1, u1, (uint32) u2, &ops, &why, NULL);
-		pfree(now);
-		if (why != NULL) SIFT_SEG_CORRUPT((Relation) p0, u1, "%s", why);)
-PG_LEAF(
-	SiftStatus sift_f2s_pg_col_delta_patch_next(void *p0, int64 *out_i0, void **out_p1, uint64 *out_u1, uint64 *out_u2, uint64 *out_u3, SiftErrBuf *error),
-	const SiftColDeltaPatch *pt = sift_col_delta_patch_next((SiftColDeltaPatchIter *) p0);
-	(*out_p1) = (void *) pt; if (pt != NULL) {
-		(*out_i0) = pt->attnum;
-		(*out_u1) = pt->row_ordinal;
-		(*out_u2) = pt->flags;
-		(*out_u3) = sift_col_delta_patch_bits(pt);
-	})
-PG_LEAF(SiftStatus sift_f2s_pg_cdi_snapshot_map(void *p0, void *p1, void *p2, void *p3, void *p4, uint64 u1,
-												void **out_p6, SiftErrBuf *error),
-		(*out_p6) = sift_cdi_snapshot_map((SiftDeltaPart){(Relation) p0, (const SiftPartitionEntry *) p1,
-														  (const SiftPartTailView *) p2, u1, (SiftPart *) p3,
-														  (SiftXidCache *) p4, NULL});)
-PG_LEAF(SiftStatus sift_f2s_pg_open(int64 i0, void *p0, void *p1, void *p2, void *p3, void **out_p4,
-									SiftErrBuf *error),
-		SiftF2ScopeParts *p = (SiftF2ScopeParts *) p0;
-		SiftDeltaReader *rdr = (SiftDeltaReader *) p3;
-		int k = (int) i0;
-		SiftColDeltaMapObserver obs = {.before_release = pg_map_peak_cb,
-									   .arg = p2,
-									   .pages_read = sift_scope_xs_on ? &sift_scope_xs.delta.pages : NULL};
-		*rdr = (SiftDeltaReader){.snapshot = p->snap};
-		sift_f2_delta_ops.open(rdr, &(SiftDeltaPart){p->rel, &p->mr.entries[k], &p->tails[k], p->mr.version,
-													 (SiftPart *) p1, &p->xc, &obs});
-		(*out_p4) = (void *) rdr->source;)
-PG_LEAF(SiftStatus sift_f2s_pg_next(void *p0, void **out_p1, SiftErrBuf *error), (*out_p1) = (void *) sift_f2_delta_ops.next((SiftDeltaReader *) p0);)
-PG_LEAF(SiftStatus sift_f2s_pg_col_delta_page_hdr(int64 i0, void *p0, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = sift_col_delta_page_hdr(sift_col_delta_chain_page((const SiftColDeltaChain *) p0, (int) i0))->attnum_bloom;)
 PG_LEAF(SiftStatus sift_f2s_pg_rowbuf_cell(int64 i0, int64 i1, void *p0, void *p1, SiftErrBuf *error),
 		const SiftCell c = sift_rowbuf_cell((const SiftRowBuf *) p0, (int) i0, (int) i1);
 		char *cp = c.s != NULL && !c.isnull ? memcpy(palloc(c.slen + 1), c.s, c.slen) : NULL;
@@ -564,8 +519,7 @@ PG_LEAF(SiftStatus sift_f2s_pg_exec_clear_tuple(void *p0, void *p1, void **out_p
 		ResetExprContext((ExprContext *) p1);
 		(*out_p2) = MemoryContextSwitchTo(((ExprContext *) p1)->ecxt_per_tuple_memory);)
 PG_LEAF(
-	SiftStatus sift_f2s_pg_pred_match(int64 i0, int64 i1, int64 i2, int64 i3, void *p0, void *p1, void *p2, void *p3, SiftErrBuf *error),
-	SiftF2ScopeParts *p = (SiftF2ScopeParts *) p0;
+	SiftStatus sift_f2s_pg_pred_match(int64 i0, int64 i1, int64 i2, int64 i3, Relation rel, SiftF2Store *store, void *p1, void *p2, void *p3, SiftErrBuf *error),
 	TupleTableSlot *sl = (TupleTableSlot *) p1;
 	const SiftGranuleView *v = (const SiftGranuleView *) p2;
 	const ColView *cv = (const ColView *) p3;
@@ -574,22 +528,22 @@ PG_LEAF(
 	int ph = (int) i2;
 	int row = (int) i3;
 	Form_pg_attribute fa = TupleDescAttr(sl->tts_tupleDescriptor, att - 1);
-	const SiftColDef *d = &p->store->schema->cols[lf];
+	const SiftColDef *d = &store->schema->cols[lf];
 	uint8 tag = cv->tag ? cv->tag[row] : 0;
-	bool tbl = sift_f2s_is_table(p->store);
+	bool tbl = sift_f2s_is_table(store);
 	bool ok;
 	if (tbl && tag == SIFT_COLTAG_WIDE_BLOB) {
 		uint32 ln = 0;
 		const char *rf =
 			v != NULL ? sift_granule_exc_payload(v, ph, row, &ln) : (ln = cv->xplen[row], cv->xpay[row]);
 		sl->tts_values[att - 1] =
-			p->store->host->read_wide_blob(p->rel, rf, ln, fa->atttypid, fa->attlen, CurrentMemoryContext);
+			store->host->read_wide_blob(rel, rf, ln, fa->atttypid, fa->attlen, CurrentMemoryContext);
 		ok = true;
 	} else {
 		if (tag != 0 && d->type != SIFT_COLT_NUMERIC)
 			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 							errmsg("invalid scope WHERE value in column: \"%s\"", NameStr(fa->attname))));
-		ok = tbl ? sift_f2_table_datum(d, fa->atttypid, fa->attlen, p->store->headerless, cv, row,
+		ok = tbl ? sift_f2_table_datum(d, fa->atttypid, fa->attlen, store->headerless, cv, row,
 									   CurrentMemoryContext, &sl->tts_values[att - 1])
 			 : sift_col_def_datum_ok(d, sift_col_def_value_lanes(d))
 				 ? sift_f2_index_datum(d, fa->atttypid, fa->attlen, fa->attbyval, cv, row, CurrentMemoryContext,

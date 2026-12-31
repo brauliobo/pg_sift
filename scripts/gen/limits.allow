@@ -76,7 +76,6 @@ SIFT_AGG_MAX_MASKS	the most items (columns, keys, filters, masks, operations) on
 SIFT_VK_AK_MAX_F	the most items (columns, keys, filters, masks, operations) one scan node handles: a statement with more is not planned by the scan and PostgreSQL plans it, the rows are the same
 PIN_CX_MAX_BLOCK	the largest block (16 kB) of the memory context of one cached part pin (col/f2/gbuf/gbuf.c): a larger request gets a block of its own; the pin holds the same data
 QUAR_HASH_SLOTS	shared and backend quarantine hash capacity, twice QUAR_ENTRIES
-SIFT_F2S_EXCL_SLOTS	granules whose excluded rows an open scope keeps (col/f2/tier/ffi.h), direct-mapped by granule and slot: the entry a new one replaces is worked out again when asked for; the rows are the same
 SIFT_PACK_MAX_KEYS	keys (12) of a group set a Sift Aggregate scan packs into one inline key (agg/group/fast.c): a set with more is not packed; the rows are the same
 SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS	members whose pairs the journals may name as changed since the summary of a scope, for the keys of a read (col/f2/cube/overlay.h, col/f2/scope/cur.c): past it the scope is not opened and the statement does not use the summary
 SIFT_SCOPE_TOPK_CAP	fixed wire capacity of a scope ring; a scope can choose to retain fewer entries

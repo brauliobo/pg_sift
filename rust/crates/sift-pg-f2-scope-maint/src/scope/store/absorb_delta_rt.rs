@@ -1,9 +1,8 @@
 use super::absorb::{CSiftScopeAbsorbedCell, CSiftScopeRowHits, sift_rs_f2b_moved};
 use super::absorb_rt::{
-    absorbs_flags, part_at_wm, sift_f2b_hook_absorbable_rows, sift_f2b_hook_view_absorbed, sift_pg_cd_gran_cells,
-    sift_pg_cd_part_map_free, sift_pg_cd_settled_part_map, sift_pg_deltas_unread_part, sift_pg_dv_granule,
-    sift_pg_dv_read_for_part, sift_pg_f2_store_open, sift_pg_f24_ext_write_allowed, sift_pg_gran_counted_check,
-    sift_pg_horizon_u64, sift_pg_manifest_find_part_descs, sift_pg_storage_cfg_build,
+    absorbs_flags, part_at_wm, settled_deltas, sift_f2b_hook_absorbable_rows, sift_f2b_hook_view_absorbed,
+    sift_pg_deltas_unread_part, sift_pg_dv_granule, sift_pg_dv_read_for_part, sift_pg_f2_store_open,
+    sift_pg_f24_ext_write_allowed, sift_pg_horizon_u64, sift_pg_manifest_find_part_descs, sift_pg_storage_cfg_build,
 };
 use super::hooks_exec2::{
     sift_rs_f2b_diff_absorbed_cells, sift_rs_f2b_plain_meas_leaf, sift_rs_f2b_verify_absorbed_subset,
@@ -28,7 +27,6 @@ use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_meta_map};
 use crate::shared::CSiftPartitionEntry;
-use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
@@ -36,6 +34,7 @@ use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::storage::col_delta::view::GranuleDeltas;
 pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
     index: *mut HostRel,
     base: *mut sift_abi::HostRel,
@@ -146,19 +145,22 @@ pub(crate) unsafe fn sift_f2b_hook_patch_counted_meas_ptrs(
         *np = r.meas_null[m as usize].cast_mut();
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_gran_counted_run(
+pub(crate) unsafe fn granule_counted(
     p_ptr: *mut CScopeParts,
     s_ptr: *mut CScopeSlot,
-    gm_ptr: *const c_void,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        Phase::GranCounted.visit();
-        let (p, pg, gid) = (&*p_ptr, (*s_ptr).part_gen, core::ptr::read_unaligned(gm_ptr.cast::<u32>()));
-        let mut nc = 0u32;
-        let c = sift_scope_absorbed_cells(p.absorbed.cast(), pg, gid, &mut nc);
-        sift_pg_gran_counted_check(c, nc, gm_ptr, ok_out)
-    }
+    changed: GranuleDeltas<'_>,
+) -> bool {
+    Phase::GranCounted.visit();
+    let mut n = 0u32;
+    let counted = unsafe {
+        let cells = sift_scope_absorbed_cells((*p_ptr).absorbed.cast(), (*s_ptr).part_gen, changed.id(), &mut n);
+        opt_slice(cells, n as usize)
+    };
+    n > 0
+        && changed
+            .cells()
+            .map(|cell| (cell.row(), cell.attnum(), cell.flags(), cell.bits()))
+            .eq(counted.iter().map(|cell| (cell.row, cell.attnum, cell.flags, cell.val)))
 }
 fn is_plain_meas(sc: &CScopeCfgFull, excl: i32, leaf: i32) -> bool {
     Phase::PlainMeasure.visit();
@@ -222,69 +224,60 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                     let mut dummy_phys = -1i32;
                     Phase::ReadPart.visit();
                     sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), sc.member_leaf, false, &mut dummy_phys)?;
-                    let mut pe: *const CSiftPartitionEntry = ptr::null();
                     Phase::SlotEntry.visit();
-                    let entries = p.mr_entries.cast::<CSiftPartitionEntry>();
-                    for k in 0..p.mr_n.max(0) as usize {
-                        if (*entries.add(k)).part_id == s.part_id {
-                            pe = entries.add(k);
-                            break;
-                        }
-                    }
-                    if pe.is_null() {
+                    let entries = opt_slice(p.mr.entries, p.mr.n.max(0) as usize);
+                    let Some(entry) = entries.iter().find(|entry| entry.part_id == s.part_id) else {
                         return sift_pg_seg_corrupt(
                             p.rel,
                             s.part_gen,
                             c"The scope summary counts column deltas of a part no partition holds.".as_ptr(),
                         );
-                    }
+                    };
                     let mut part_ptr = ptr::null_mut();
                     sift_pg_over_slot_part(p_ptr, s_ptr, &mut part_ptr)?;
                     let ng = (*part_ptr).hdr.ngranules;
-                    let mut map = ptr::null_mut();
-                    sift_pg_cd_settled_part_map(p.rel, pe, p.mr_version, s.part_gen, ng, horizon_u64, &mut map)?;
-                    if !map.is_null() {
+                    let deltas = settled_deltas(p.rel, entry, p.mr.version, s.part_gen, ng, horizon_u64)?;
+                    if let Some(deltas) = deltas {
                         cnt = true;
-                        let map_res: Result<(), sift_host::SiftError> = (|| {
-                            for g in 0..ng {
-                                if !cnt {
-                                    break;
-                                }
-                                let (mut gcells, mut gn) = (ptr::null_mut(), 0u32);
-                                sift_pg_cd_gran_cells(map, g, &mut gcells, &mut gn)?;
-                                for &cell in opt_slice(gcells, gn as usize) {
-                                    let mut okc = false;
-                                    Phase::CountableCol.visit();
-                                    if (cell.flags & (SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT)) == 0 {
-                                        for m in 0..bm.max(0) {
-                                            if m != sc.dset_filter_meas
-                                                && sc.meas_leaf[m as usize] >= 0
-                                                && cell.attnum
-                                                    == sift_pg_f2_delta_attnum(p.store, sc.meas_leaf[m as usize])
-                                            {
-                                                let is_flt = (sc.shape.float_meas.w[(m as usize) >> 6]
-                                                    & (1u64 << ((m as usize) & 63)))
-                                                    != 0;
-                                                let want_k =
-                                                    if is_flt { SIFT_CELL_F8 as u8 } else { SIFT_CELL_INT as u8 };
-                                                let kind = (cell.flags >> 1) & 0x03;
-                                                okc = is_plain_meas(sc, p.excl_leaf, sc.meas_leaf[m as usize])
-                                                    && ((cell.flags & SIFT_CDCOL_IS_NULL) != 0 || kind == want_k);
-                                                break;
-                                            }
+                        for changed in deltas.granules() {
+                            if !cnt {
+                                break;
+                            }
+                            for cell in changed.cells() {
+                                let cell = SiftScopeAbsorbedCellC {
+                                    granule: changed.id(),
+                                    row: cell.row(),
+                                    attnum: cell.attnum(),
+                                    flags: cell.flags(),
+                                    pad: [0; 7],
+                                    val: cell.bits(),
+                                };
+                                let mut okc = false;
+                                Phase::CountableCol.visit();
+                                if (cell.flags & (SIFT_CDCOL_HAS_TAG | SIFT_CDCOL_KEY_ABSENT)) == 0 {
+                                    for m in 0..bm.max(0) {
+                                        if m != sc.dset_filter_meas
+                                            && sc.meas_leaf[m as usize] >= 0
+                                            && cell.attnum == sift_pg_f2_delta_attnum(p.store, sc.meas_leaf[m as usize])
+                                        {
+                                            let is_flt = (sc.shape.float_meas.w[(m as usize) >> 6]
+                                                & (1u64 << ((m as usize) & 63)))
+                                                != 0;
+                                            let want_k = if is_flt { SIFT_CELL_F8 as u8 } else { SIFT_CELL_INT as u8 };
+                                            let kind = (cell.flags >> 1) & 0x03;
+                                            okc = is_plain_meas(sc, p.excl_leaf, sc.meas_leaf[m as usize])
+                                                && ((cell.flags & SIFT_CDCOL_IS_NULL) != 0 || kind == want_k);
+                                            break;
                                         }
                                     }
-                                    if !okc {
-                                        cnt = false;
-                                        break;
-                                    }
-                                    pcv.push(cell);
                                 }
+                                if !okc {
+                                    cnt = false;
+                                    break;
+                                }
+                                pcv.push(cell);
                             }
-                            Ok(())
-                        })();
-                        sift_pg_cd_part_map_free(map);
-                        map_res?;
+                        }
                     }
                     cnt = cnt && s.map.is_null();
                     Ok(())

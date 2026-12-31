@@ -1,6 +1,6 @@
 use super::absorb::{
     CSiftScopeRowHits, sift_rs_f2b_absorb, sift_rs_f2b_absorbed_verify, sift_rs_f2b_diff_deltas,
-    sift_rs_f2b_exclude_absorbed, sift_rs_f2b_gran_counted, sift_rs_f2b_parts_meta, sift_rs_f2b_plan_deltas_unread,
+    sift_rs_f2b_exclude_absorbed, sift_rs_f2b_parts_meta, sift_rs_f2b_plan_deltas_unread,
 };
 use super::ent_batch::{sift_rs_f2b_member_mask, sift_rs_f2b_span_rows};
 use super::map_rows::sift_rs_f2b_maps_decode;
@@ -204,14 +204,6 @@ pub(crate) unsafe fn sift_f2s_absorbed_verify(index: *mut sift_abi::HostRel, bas
     unsafe {
         crate::pg_try_fn(index, || sift_rs_f2b_absorbed_verify(index, base.cast(), m.cast()));
     }
-}
-pub(crate) unsafe fn sift_f2s_gran_counted(p: *mut c_void, s: *mut c_void, gm: *const c_void) -> bool {
-    let mut ret_val = false;
-    unsafe {
-        let rel = super::parts_rel(p.cast());
-        crate::pg_try_fn(rel.cast(), || sift_rs_f2b_gran_counted(p.cast(), s.cast(), gm, &mut ret_val));
-    }
-    ret_val
 }
 pub(crate) unsafe fn sift_f2s_diff_deltas(
     rel: *mut sift_abi::HostRel,

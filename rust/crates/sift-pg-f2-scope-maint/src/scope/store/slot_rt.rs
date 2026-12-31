@@ -195,7 +195,7 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
         let dir = sift_f2s_slot_gdesc(p_ptr, s_ptr, g);
         let gs = sift_pg_w5a_part_section(s.part, SEC_GRANULES);
         let end = (s.first + s.count).min(s.phys_first + s.ng);
-        let room = sift_pg_w5a_batch_room(p_ptr, SLOT_BATCH_MAX_BYTES);
+        let room = sift_pg_w5a_batch_room(p.batch_mem, SLOT_BATCH_MAX_BYTES);
         let avail = (end - g).min(SLOT_BATCH_MAX_GRANS as u32);
         Phase::ReadHeaders.visit();
         let (off, entries) = ((*gs).off, opt_slice(dir, avail as usize));

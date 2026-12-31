@@ -1,21 +1,23 @@
 use sift_pg_base::zero::FromZeros;
 pub mod rowbuf;
 pub mod skip;
-pub(crate) use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
-use crate::f2::cube::abi::SiftScopeAbsorbedCellC;
 use crate::scope::store::INVALID_BLOCK_NUMBER;
 use crate::scope::store::pg::part_manifest::sift_pg_w5a_part_granule_dir;
 use crate::scope::store::pg::phase_stats::{
     sift_pg_manifest_read_parts, sift_pg_scope_njournals, sift_pg_scope_spec_at,
 };
-use crate::scope::store::pg::{host_try_copy, sift_f2s_phase_visit};
+use crate::scope::store::pg::sift_f2s_phase_visit;
 use crate::scope::store::structs::{CScopeDv, CScopeDvGran};
 use crate::shared::{CSiftPartTailView, CSiftPartitionEntry, CXidHorizonCache};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftStatus};
+use sift_pg_base::abi::consts_shared::SIFT_H_COMMITTED_OLD;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_f2_storage::host::SiftScopeMetaC;
+use sift_pg_f2_storage::manifest::col_delta_overlay::map::build_map;
+use sift_pg_f2_storage::storage::col_delta::view::PartDeltas;
 pub(crate) const MAX_POINT_ROWS: u32 = sift_pg_base::abi::consts_shared::SIFT_POINT_ROWS_MAX as u32;
 pub(crate) use crate::f2::consts::{COL_CMP_GE, COL_CMP_IN, COL_CMP_LE};
 #[repr(C)]
@@ -160,38 +162,6 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
         st2
     }
 }
-pub(crate) unsafe fn sift_pg_gran_counted_check(
-    cells: *const SiftScopeAbsorbedCellC,
-    nc: u32,
-    gm: *const c_void,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    *ok_out = false;
-    if nc == 0 {
-        return Ok(());
-    }
-    let mut it = [0u64; 9]; // SiftColDeltaPatchIter (72 bytes)
-    unsafe { crate::scope::store::pg::pg_cd_iter_init(&mut it, gm) }?;
-    let mut k = 0u32;
-    let mut ok = true;
-    while ok {
-        let Some((row, attnum, flags, val)) = (unsafe { next_non_remap_patch(&mut it)? }) else {
-            break;
-        };
-        if k == nc {
-            ok = false;
-        } else {
-            let cell = unsafe { &*cells.add(k as usize) };
-            if cell.attnum != attnum || cell.row != row || cell.flags != flags || cell.val != val {
-                ok = false;
-            } else {
-                k += 1;
-            }
-        }
-    }
-    *ok_out = ok && k == nc;
-    Ok(())
-}
 pub(crate) unsafe fn sift_pg_deltas_unread_part(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -255,99 +225,51 @@ pub(crate) unsafe fn sift_pg_deltas_unread_part(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_pg_cd_settled_part_map(
+/// # Safety
+/// `e` is a partition of the open index `rel`. The answer lives in the current context.
+pub(crate) unsafe fn settled_deltas<'a>(
     rel: *mut HostRel,
-    pe: *const CSiftPartitionEntry,
-    mr_ver: u64,
+    e: *const CSiftPartitionEntry,
+    version: u64,
     part_gen: u64,
-    ng: u32,
-    hz_u64: u64,
-    map_out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        *map_out = ptr::null_mut();
-        let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-        let mut chain: crate::shared::CSiftColDeltaChain = FromZeros::new_zeroed();
-        let mut read_ok = false;
-        let st = host_try_copy(err, || {
-            crate::host::sift_part_tail_read(rel, pe.cast(), &raw mut tv);
-            if tv.has_col_delta {
-                let mut prune: crate::shared::CSiftColDeltaPrune = FromZeros::new_zeroed();
-                prune.part_gen = part_gen;
-                read_ok = crate::host::sift_col_delta_read_captured_chain(
-                    rel.cast(),
-                    pe.cast(),
-                    (&raw const tv).cast(),
-                    mr_ver,
+    ngranules: u32,
+    horizon: u64,
+) -> Result<Option<PartDeltas<'a>>, sift_host::SiftError> {
+    let mut tail = CSiftPartTailView::new_zeroed();
+    let mut chain = crate::shared::CSiftColDeltaChain::new_zeroed();
+    let mut prune = crate::shared::CSiftColDeltaPrune::new_zeroed();
+    prune.part_gen = part_gen;
+    unsafe {
+        let read = crate::scope::store::pg::pg_try_copy(|| {
+            crate::host::sift_part_tail_read(rel, e.cast(), &raw mut tail);
+            tail.has_col_delta
+                && crate::host::sift_col_delta_read_captured_chain(
+                    rel,
+                    e.cast(),
+                    (&raw const tail).cast(),
+                    version,
                     &prune,
                     &raw mut chain,
-                );
-            }
-        });
-        if st != SiftStatus::Ok || !read_ok {
-            return st;
-        }
-        let mut a_p2 = core::ptr::null_mut();
-        let st2 = crate::scope::store::pg::storage::sift_f2s_pg_palloc(
-            rel.cast(),
-            (&raw const chain).cast(),
-            part_gen,
-            u64::from(ng),
-            hz_u64,
-            &raw mut a_p2,
-            err,
-        );
-        *map_out = a_p2.cast();
-        st2
-    })
-}
-pub(crate) unsafe fn sift_pg_cd_gran_cells(
-    map: *const c_void,
-    g: u32,
-    cells_out: &mut *mut SiftScopeAbsorbedCellC,
-    n_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *cells_out = ptr::null_mut();
-        *n_out = 0;
-        let mut it = [0u64; 9];
-        crate::scope::store::pg::pg_try_copy(|| {
-            let gm = crate::host::sift_col_delta_gran_map(map.cast(), g);
-            crate::host::sift_col_delta_patches_all(it.as_mut_ptr().cast(), gm);
+                )
         })?;
-        let mut tmp = Vec::<SiftScopeAbsorbedCellC>::new();
-        while let Some((row, attnum, flags, val)) = next_non_remap_patch(&mut it)? {
-            tmp.push(SiftScopeAbsorbedCellC { granule: g, row, attnum, flags, pad: [0; 7], val });
+        if !read {
+            return Ok(None);
         }
-        crate::scope::store::pg::pg_copy_slice_out(&tmp, cells_out, n_out)
-    }
-}
-unsafe fn cd_patch_next_raw(it: &mut [u64; 9]) -> Result<Option<(i64, u64, u64, u64)>, sift_host::SiftError> {
-    let (mut a_i0, mut a_p1, mut a_u1, mut a_u2, mut a_u3) = (0i64, core::ptr::null_mut(), 0u64, 0u64, 0u64);
-    sift_pg_base::guard::call_host(|err| unsafe {
-        crate::scope::store::pg::storage::sift_f2s_pg_col_delta_patch_next(
-            it.as_mut_ptr().cast(),
-            &raw mut a_i0,
-            &raw mut a_p1,
-            &raw mut a_u1,
-            &raw mut a_u2,
-            &raw mut a_u3,
-            err,
-        )
-    })?;
-    Ok((!a_p1.is_null()).then_some((a_i0, a_u1, a_u2, a_u3)))
-}
-#[inline]
-unsafe fn next_non_remap_patch(it: &mut [u64; 9]) -> Result<Option<(u16, i16, u8, i64)>, sift_host::SiftError> {
-    unsafe {
-        loop {
-            let Some((a_i0, a_u1, a_u2, a_u3)) = cd_patch_next_raw(it)? else {
-                return Ok(None);
-            };
-            if a_i0 as i16 != SIFT_CD_ATT_TID_REMAP {
-                return Ok(Some((a_u1 as u16, a_i0 as i16, a_u2 as u8, a_u3 as i64)));
-            }
+        let mut now = CXidHorizonCache::new_zeroed();
+        let now = &raw mut now;
+        crate::scope::store::pg::pg_try_copy(|| {
+            crate::host::sift_xid_horizon_init(now, CFullTransactionId { value: horizon });
+        })?;
+        let settled = |xmin, _| {
+            crate::scope::store::pg::pg_try_copy(|| {
+                crate::host::sift_xid_horizon_status(now, xmin) == SIFT_H_COMMITTED_OLD
+            })
+        };
+        let (map, why) = build_map(&mut chain, part_gen, ngranules, u32::MAX, u64::MAX, settled, |_| Ok(()))?;
+        if !why.is_null() {
+            crate::scope::store::pg_leaf::sift_pg_seg_corrupt(rel, part_gen, why)?;
         }
+        Ok(PartDeltas::from_ptr(map))
     }
 }
 pub(crate) unsafe fn sift_pg_pair_edits_count(
@@ -400,25 +322,6 @@ pub(crate) unsafe fn sift_pg_pair_edits_count(
             st2
         }
     })
-}
-pub(crate) unsafe fn sift_pg_replace_gran_patches(
-    gm: *const c_void,
-    patts_out: &mut *mut i16,
-    prows_out: &mut *mut u32,
-    npat_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let mut it = [0u64; 9];
-    unsafe { crate::scope::store::pg::pg_cd_iter_init(&mut it, gm) }?;
-    let mut atts = Vec::<i16>::with_capacity(32);
-    let mut rows = Vec::<u32>::with_capacity(32);
-    loop {
-        let Some((a_i0, a_u1, _, _)) = (unsafe { cd_patch_next_raw(&mut it)? }) else {
-            break;
-        };
-        atts.push(a_i0 as i16);
-        rows.push(a_u1 as u32);
-    }
-    unsafe { crate::scope::store::pg::pg_alloc_pair_copy(&atts, &rows, patts_out, prows_out, npat_out) }
 }
 pub(crate) use crate::scope::store::pg::abs::rowbuf::*;
 pub(crate) use crate::scope::store::pg::abs::skip::*;

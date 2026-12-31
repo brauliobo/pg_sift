@@ -18,6 +18,7 @@ use core::ptr;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::engine;
 use sift_pg_base::pg::frame;
+use sift_pg_f2_storage::manifest::col_delta::chain::chain_touches;
 #[repr(C)]
 pub(crate) struct ScopeRelFull {
     pub schema: *mut c_char,
@@ -140,19 +141,7 @@ pub unsafe extern "C" fn sift_rs_f2b_delta_overlap_cb(
     if !ok {
         return false;
     }
-    let mut overlaps = false;
-    for i in 0..chain.npages.max(0) {
-        if overlaps {
-            break;
-        }
-        let mut a_u2: u64 = 0;
-        unsafe {
-            frame::pg_rs_call(rel, |eb| {
-                storage::sift_f2s_pg_col_delta_page_hdr(i64::from(i), (&raw const chain).cast(), &raw mut a_u2, eb)
-            });
-        }
-        overlaps = (a_u2 & bloom) != 0;
-    }
+    let overlaps = unsafe { chain_touches(&chain, bloom) };
     unsafe { crate::host::sift_col_delta_chain_free(&raw mut chain) };
     overlaps
 }

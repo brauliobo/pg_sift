@@ -28,7 +28,6 @@ pub(crate) use crate::scope::store::pg::pred::*;
 pub(crate) use crate::scope::store::pg::probe::*;
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::test_sql::sift_pg_w6a_md5_hex;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 unsafe extern "C" {
@@ -107,13 +106,6 @@ pub(crate) unsafe fn pg_alloc_pair_copy<A: Copy, B: Copy>(
     Ok(())
 }
 #[inline]
-pub(crate) unsafe fn pg_cd_iter_init(it: &mut [u64; 9], gm: *const c_void) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_col_delta_patches_all(it.as_mut_ptr().cast(), gm.cast());
-        })
-    }
-}
 pub(crate) unsafe fn pg_open_keymap_rel(
     sub: u64,
     heap: *mut HostRel,

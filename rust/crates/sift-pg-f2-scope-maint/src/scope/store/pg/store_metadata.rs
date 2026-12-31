@@ -108,17 +108,7 @@ sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_pdel_idx_has(px: *const c_void, tid: u64) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_pdel_idx_has(px.cast(), tid) != 0;
     pub(crate) sift_pg_w5a_pdel_may_hit_part(px: *const c_void, d: *const CSiftPartDesc) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_part_tid_excludes(px.cast(), d.cast(),) != 0;
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_w5a_cdi_changes(cd: *const c_void, g: u32) -> *const c_void {
-    unsafe {
-        let mut a_p1 = core::ptr::null_mut();
-
-        crate::scope::store::pg::reads::sift_f2s_pg_changes(cd.cast_mut(), u64::from(g), &raw mut a_p1);
-        a_p1.cast()
-    }
-}
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w5a_cdi_gran_remaps(gm: *const c_void) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_cdi_gran_remaps(gm.cast()) != 0;
     pub(crate) sift_pg_w5a_l0_bounds_wanted(store: *const CF2Store, tail: *const CSiftPartTailView, ks: *const c_void) -> bool => crate::scope::store::pg::reads::sift_f2s_pg_f2_l0_bounds_wanted(store.cast(), tail.cast(), ks.cast(),) != 0;
 }
 pub(crate) unsafe fn sift_pg_reconcile_should_rebuild<C>(cost: *const C) -> bool {
@@ -172,20 +162,6 @@ pub(crate) fn sift_pg_file_close(f: i32) {
 pub(crate) unsafe fn sift_pg_mc_spans_release(sp_buf: *mut c_void) {
     unsafe {
         crate::scope::store::pg::reads::sift_f2s_pg_f2_spans_release(sp_buf.cast());
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_cd_part_map_free(map: *mut c_void) {
-    unsafe {
-        if !map.is_null() {
-            crate::preagg::common::sift_col_delta_part_map_free(map.cast());
-        }
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_replace_delta_close(rdr_buf: *mut c_void) {
-    unsafe {
-        crate::scope::store::pg::reads::sift_f2s_pg_close(rdr_buf.cast());
     }
 }
 #[inline]

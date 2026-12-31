@@ -317,7 +317,8 @@ void sift_f2s_phase_visit(uint32 id) {
 		sift_resource_id(scope_build_merge, finish_ranges_visits, count),
 		sift_resource_id(scope_build_merge, collect_objects_visits, count),
 		sift_resource_id(scope_refresh_absorb, find_absorbed_parts_visits, count),
-		sift_resource_id(scope_refresh_absorb, f2s_deltas_unread_visits, count)};
+		sift_resource_id(scope_refresh_absorb, f2s_deltas_unread_visits, count),
+		sift_resource_id(scope_read_overlay, map_peak_visits, count)};
 	if (id < lengthof(ids))
 		sift_phase_visit(ids[id]);
 }
@@ -396,13 +397,12 @@ memcpy(&fn, &p0, sizeof(fn));
 PG_READ(uint64 sift_f2s_pg_memory_context_get_parent(void *p0, void **out_p0), *out_p0 = p0;
 		return (uint64) (uintptr_t) ((*out_p0) = (void *) MemoryContextGetParent((MemoryContext) (*out_p0)));)
 PG_READ(void sift_f2s_pg_unregister_snapshot_from_owner(void *p0, void *p1), UnregisterSnapshotFromOwner((Snapshot) p0, (ResourceOwner) p1);)
-PG_READ(uint64 sift_f2s_pg_mem_used_w5a_batch_room(void *p0, uint64 u1),
-		SiftF2ScopeParts *p = (SiftF2ScopeParts *) p0;
-		const Size held = p->batch_mem != NULL ? sift_mem_used(p->batch_mem) : 0;
-		return p->batch_mem == NULL ? u1
-			   : sift_mem_shared_pressure(p->batch_mem) == SIFT_MEM_HARD
+PG_READ(uint64 sift_f2s_pg_mem_used_w5a_batch_room(SiftMemTracker *mem, uint64 room),
+		const Size held = mem != NULL ? sift_mem_used(mem) : 0;
+		return mem == NULL ? room
+			   : sift_mem_shared_pressure(mem) == SIFT_MEM_HARD
 				   ? 0
-				   : Min((Size) u1, p->batch_mem->hard_limit - Min(held, p->batch_mem->hard_limit));)
+				   : Min((Size) room, mem->hard_limit - Min(held, mem->hard_limit));)
 PG_READ(void sift_f2s_pg_memory_context_set_parent_w5a_rowbuf_reparent(void *p0, void *p1), MemoryContextSetParent(((SiftRowBuf *) p0)->cx, (MemoryContext) p1);)
 PG_READ(uint64 sift_f2s_pg_relation_uses_local_buffers(void *p0), Relation rel = (Relation) p0;
 		return (uint64) RelationUsesLocalBuffers(rel);)
@@ -538,8 +538,6 @@ PG_READ(uint64 sift_f2s_pg_part_tid_excludes(void *p0, void *p1),
 						 !sift_part_tid_excludes((const SiftPartDesc *) p1,
 												 ((const SiftPendDelIndex *) p0)->tid_min,
 												 ((const SiftPendDelIndex *) p0)->tid_max));)
-PG_READ(uint64 sift_f2s_pg_changes(void *p0, uint64 u1, void **out_p1), return (uint64) (uintptr_t) ((*out_p1) = (void *) sift_f2_delta_ops.changes(p0, (uint32) u1));)
-PG_READ(uint64 sift_f2s_pg_cdi_gran_remaps(void *p0), return (uint64) sift_cdi_gran_remaps((const SiftColDeltaGranMap *) p0);)
 PG_READ(uint64 sift_f2s_pg_f2_l0_bounds_wanted(void *p0, void *p1, void *p2),
 		return (uint64) sift_f2_l0_bounds_wanted((const SiftPartTailView *) p1, (const SiftF2KeySet *) p2, NULL,
 												 sift_f2_spec_key_sig(&((const SiftF2Store *) p0)->spec));)
@@ -549,7 +547,6 @@ PG_READ(void sift_f2s_pg_buffile_close_unwind(void *p0, uint64 u1), u1 != 0 ? si
 PG_READ(void sift_f2s_pg_buf_file_delete_file_set(void *p0, void *p1), BufFileDeleteFileSet((FileSet *) p0, (const char *) p1, true);)
 PG_READ(void sift_f2s_pg_file_close(int64 i0), FileClose((File) i0);)
 PG_READ(void sift_f2s_pg_f2_spans_release(void *p0), sift_f2_spans_release((SiftF2Spans *) p0);)
-PG_READ(void sift_f2s_pg_close(void *p0), sift_f2_delta_ops.close((SiftDeltaReader *) p0);)
 PG_READ(void sift_f2s_pg_fsm_note_orphans(void *p0), sift_fsm_note_orphans(&((Relation) p0)->rd_locator);)
 PG_READ(void sift_f2s_pg_delta_stats_merge(void *p0, void *p1), sift_delta_stats_merge((SiftDeltaStats *) p0, (const SiftDeltaStats *) p1);)
 PG_READ(void sift_f2s_pg_horizon_vacuum_read_end(void *p0), sift_horizon_vacuum_read_end((Relation) p0);)

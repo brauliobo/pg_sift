@@ -3,10 +3,10 @@
 
 use crate::scope::store::Phase;
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_cd_gran_cells, sift_pg_cd_part_map_free, sift_pg_cd_settled_part_map, sift_pg_decode_rows_abs,
-    sift_pg_deltas_unread_part, sift_pg_dv_read_for_part, sift_pg_f2_store_open, sift_pg_f24_ext_write_allowed,
-    sift_pg_gran_counted_check, sift_pg_horizon_u64, sift_pg_manifest_find_part_descs, sift_pg_manifest_read_parts,
-    sift_pg_slot_dv_gran, sift_pg_snap_unregister, sift_pg_storage_cfg_build, sift_pg_xid_horizon_settled_batch,
+    settled_deltas, sift_pg_decode_rows_abs, sift_pg_deltas_unread_part, sift_pg_dv_read_for_part,
+    sift_pg_f2_store_open, sift_pg_f24_ext_write_allowed, sift_pg_horizon_u64, sift_pg_manifest_find_part_descs,
+    sift_pg_manifest_read_parts, sift_pg_slot_dv_gran, sift_pg_snap_unregister, sift_pg_storage_cfg_build,
+    sift_pg_xid_horizon_settled_batch,
 };
 use core::ffi::c_void;
 use core::mem::size_of;

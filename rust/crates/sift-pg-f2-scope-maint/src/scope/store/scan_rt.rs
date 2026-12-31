@@ -1,6 +1,6 @@
 use super::impact_slice::{InputSliceAccC, sift_rs_f2b_input_slice_accum};
 use super::pack_open::sift_rs_f2b_scope_file_seek;
-use super::pg_leaf::{create_temp_mcxt, sift_pg_mem_used, sift_pg_part_open_desc};
+use super::pg_leaf::{create_temp_mcxt, sift_pg_part_open_desc};
 #[cfg(feature = "testing")]
 use super::pg_leaf::{debug1_str, sift_pg_mcxt_allocated};
 use super::structs::CScopeSlot;
@@ -25,6 +25,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftStatus};
+use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 const SIFT_SOURCE_CURSOR_BYTES: usize = 2824;
 /* ---- 2. Build-scan cursor hooks (replaces f2_scope_pg_storage.c part 1) ---- */
@@ -363,7 +364,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
     dims: *const c_void,
     first: u32,
     end: u32,
-    mem: *mut u8,
+    mem: *mut CMemTracker,
 ) -> Result<(), sift_host::SiftError> {
     let scan = unsafe { &mut *scan_ptr };
     Phase::Scan.visit();
@@ -407,7 +408,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
             g - s.base,
             s.end
         ));
-        p.batch_mem = mem.cast();
+        p.batch_mem = mem;
         p.build = b;
         p.sibling_preagg = sp;
         p.dim_plan = dims;
@@ -435,7 +436,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
             if status.is_err() {
                 break;
             }
-            unsafe { sift_pg_mem_used(mem) };
+            unsafe { crate::host::sift_mem_used(mem) };
             #[cfg(feature = "testing")]
             if g == first && unsafe { (*p.sc).report_progress } {
                 status = unsafe { gate_scope_lookup() };
@@ -468,7 +469,7 @@ pub(crate) unsafe fn sift_f2b_hook_scan_run(
                     break;
                 }
             }
-            unsafe { sift_pg_mem_used(mem) };
+            unsafe { crate::host::sift_mem_used(mem) };
             #[cfg(feature = "testing")]
             if cur == first && unsafe { (*p.sc).report_progress } {
                 status = unsafe { gate_scope_lookup() };

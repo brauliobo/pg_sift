@@ -125,7 +125,6 @@
 11	fn	col_ints
 12	fn	collect_base_part_cb
 2	fn	comp_dim
-9	fn	count_replace_updates
 24	fn	cow_decode_block
 12	fn	cow_spans_mut
 4	fn	create_temp_mcxt
@@ -224,7 +223,6 @@
 10	fn	prebuild_one
 13	fn	put_leaf_ext_counts
 7	fn	query_need_mask
-6	fn	raise_replace_peak
 4	fn	read_page
 31	fn	reader_sub_read
 2	fn	rec_bins_mut
@@ -306,7 +304,6 @@
 11	fn	sift_f2s_foreach_summary
 13	fn	sift_f2s_gone_cache_has
 15	fn	sift_f2s_gone_cube
-8	fn	sift_f2s_gran_counted
 17	fn	sift_f2s_input_slice_budget
 12	fn	sift_f2s_key_map
 7	fn	sift_f2s_keys_mask
@@ -380,7 +377,6 @@
 12	fn	sift_pg_part_open
 14	fn	sift_pg_part_read_sec
 13	fn	sift_pg_register_latest_snap
-12	fn	sift_pg_replace_delta_next
 14	fn	sift_pg_scan_build_try_preagg
 15	fn	sift_pg_scan_parts_add
 14	fn	sift_pg_scope_am_ref_header
@@ -403,7 +399,6 @@
 9	fn	sift_pg_w6b_par_enter
 25	fn	sift_pg_w6b_par_setup
 10	fn	sift_pg_w6b_try_settled_manifest
-11	fn	sift_pg_w6b_tx_snapshot
 14	fn	sift_preagg_cube_skipped_grans
 15	fn	sift_preagg_dist_span_read
 16	fn	sift_preagg_gran_nulls_read

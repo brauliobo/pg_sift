@@ -113,6 +113,15 @@ fn decode_cd_page_hdr(page: &[u8; BLCKSZ]) -> CSiftColDeltaPageData {
         tid_bloom: d.tid_bloom,
     }
 }
+/// # Safety
+/// `chain` was read by a chain reader and is not freed.
+pub unsafe fn chain_touches(chain: &CSiftColDeltaChain, attnum_bloom: u64) -> bool {
+    unsafe {
+        sift_pg_base::guard::opt_slice(chain.arena.cast::<[u8; BLCKSZ]>().cast_const(), chain.npages.max(0) as usize)
+    }
+    .iter()
+    .any(|page| decode_cd_page_hdr(page).attnum_bloom & attnum_bloom != 0)
+}
 fn encode_cd_page_hdr(page: &mut [u8; BLCKSZ], h: &CSiftColDeltaPageData) {
     let d = sift_f2_manifest::col_delta::SiftColDeltaPageData {
         magic: h.magic,

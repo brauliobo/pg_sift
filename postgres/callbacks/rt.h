@@ -47,7 +47,7 @@ extern void (*const sift_vtbl_table_am[])(void);
 #define sift_f2_rescan_rel ((void (*)(Relation rel)) sift_vtbl_f2_storage_storage_compact_exec_core[7])
 #define sift_freelist_walk ((void (*)(Relation index, Buffer metabuf, SiftFreeListVisit visit, void *arg)) sift_vtbl_f1_store[3])
 #define sift_index_quarantined ((bool (*)(Relation index)) sift_vtbl_agg_plan_host_pg[316])
-#define sift_ios_exec_slices ((void (*)(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base, SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode)) sift_vtbl_f2_storage_manifest[82])
+#define sift_ios_exec_slices ((void (*)(Relation rel, const SiftBlockReq *reqs, uint32 nreqs, const SiftCopySlice *slices, char *dst_base, SiftPageType expect_type, uint64 expect_gen, uint32 expect_part_id, SiftIoMode mode)) sift_vtbl_f2_storage_manifest[81])
 #define sift_maint_request_worker ((bool (*)(Relation index, SiftWorkerKind kind)) sift_vtbl_runtime_maint[6])
 #define sift_maint_worker_connect ((Oid (*)(Datum main_arg, ErrorContextCallback *errctx)) sift_vtbl_runtime_maint[8])
 #define sift_may_inspect_rel ((bool (*)(Oid rel)) sift_vtbl_runtime_crt_host[82])

@@ -30,9 +30,7 @@ pub(crate) unsafe fn sift_f2b_hook_v3_attach_lazy_run(
         p.lazy_v3 = true;
         p.lazy_old = old;
         p.lazy_extra_rows = lr;
-        p.mr_entries = mr.entries.cast();
-        p.mr_n = mr.n;
-        p.mr_version = mr.version;
+        p.mr = *mr;
         p.lazy_loaded = md;
         let so = (crate::f2::scope::store::common::host_palloc((scap.max(1) as usize) * 4, false)?).cast::<i32>();
         if so.is_null() {

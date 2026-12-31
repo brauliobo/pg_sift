@@ -315,7 +315,6 @@ pub unsafe fn cdi_load_map_pruned_try(
                 ng,
                 ptr::from_ref(&ops).cast(),
                 &raw mut why,
-                ptr::null_mut(),
             )
             .cast();
             if !why.is_null() {

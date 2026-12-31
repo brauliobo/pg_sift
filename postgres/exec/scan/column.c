@@ -255,7 +255,7 @@ SiftStatus sift_pg_f2scan_part_dict_load(void *p_0, void *p_1, void **p_2, int32
 	); }
 SiftStatus sift_pg_f2scan_part_l0_head(void *p_0, void *p_1, uint32 *u32_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u32_0) = sift_part_l0_head(p_0, p_1)); }
 SiftStatus sift_pg_f2scan_cdi_snapshot_map(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, void **p_5, uint64 u64_0, SiftErrBuf *err) {
-	SIFT_LEAF_TRY((*p_5) = sift_cdi_snapshot_map((SiftDeltaPart){p_0, p_1, p_2, u64_0, p_3, p_4, NULL}));
+	SIFT_LEAF_TRY((*p_5) = sift_cdi_snapshot_map((SiftDeltaPart){p_0, p_1, p_2, u64_0, p_3, p_4}));
 }
 SiftStatus sift_pg_f2scan_cdi_walk_group(void *p_0, void *p_1, void *p_2, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_cdi_walk_group(p_0, (SiftCdGroupCellFn) p_1, p_2)); }
 SiftStatus sift_pg_f2scan_col_delta_patches_all(void *p_0, void *p_1, void *p_2, void *p_3, void *p_4, uint32 u32_0, SiftErrBuf *err) { SIFT_LEAF_TRY(

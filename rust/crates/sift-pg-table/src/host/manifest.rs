@@ -104,7 +104,7 @@ rs_unsafe fn sift_col_delta_batch_split(
     next: u64,
     head: *mut CSiftColDeltaBatch,
 );
-c_unsafe fn sift_col_delta_build_part_map(chain: *mut CSiftColDeltaChain, part_gen: u64, ngranules: u32, ops: *const sift_abi::handles::SiftColDeltaOps, why: *mut *const core::ffi::c_char, observer: *const sift_abi::handles::SiftColDeltaMapObserver) -> *mut CSiftColDeltaPartMap;
+rs_unsafe fn sift_col_delta_build_part_map(chain: *mut CSiftColDeltaChain, part_gen: u64, ngranules: u32, ops: *const sift_abi::handles::SiftColDeltaOps, why: *mut *const core::ffi::c_char) -> *mut CSiftColDeltaPartMap;
 c_unsafe fn sift_col_delta_chain_append(w: *const sift_abi::handles::SiftColDeltaWriter, a: *mut sift_f2_manifest::wire::SiftColDeltaAnchor, b: *mut CSiftColDeltaBatch, next: u64, max_pages: u32) -> u32;
 c_unsafe fn sift_col_delta_chain_free(c: *mut CSiftColDeltaChain);
 rs_unsafe fn sift_col_delta_chain_read_pruned(

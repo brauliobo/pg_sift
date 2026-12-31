@@ -65,10 +65,6 @@ pub(crate) fn sift_pg_pack_budget() -> usize {
     let cap = (b / 8).min((super::MAX_ALLOC_SIZE / 2) - 1).max(sift_abi::pg::BLCKSZ);
     cap.min(64 << 20)
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_mem_used(mem: *mut u8) {
-    let _ = unsafe { crate::host::sift_mem_used(mem.cast()) };
-}
 pub(crate) use crate::host::sift_mem_sort_kb as sift_pg_mem_sort_kb;
 #[inline]
 pub(crate) fn sift_pg_maint_can_write_since(cost: u64, count_write: bool, started: u64) -> bool {

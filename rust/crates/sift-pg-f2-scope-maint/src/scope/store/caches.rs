@@ -1,4 +1,4 @@
-use super::hot_cache::CSiftScopeNeedMask;
+use super::hot_cache::{CSiftScopeNeedMask, register_pin_cache_kind};
 use super::{CRelFileLocator, host_palloc};
 use crate::c::sift_host_alloc;
 use crate::host::{
@@ -200,19 +200,13 @@ pub(crate) fn register_once(
     evict_all: unsafe extern "C" fn(*mut c_void),
     bytes: unsafe extern "C" fn(*mut c_void) -> usize,
     invalidate: Option<unsafe extern "C" fn(u32)>,
-) {
-    if let Some(counts) = counts {
-        super::hot_cache::register_pin_cache_kind(
-            name,
-            Some(oldest),
-            Some(evict_one),
-            Some(evict_all),
-            Some(bytes),
-            counts,
-            ptr::null_mut(),
-            invalidate,
-        );
-    }
+) -> Result<(), sift_host::SiftError> {
+    let Some(counts) = counts else { return Ok(()) };
+    let (oldest, evict_one, evict_all, bytes) = (Some(oldest), Some(evict_one), Some(evict_all), Some(bytes));
+    let register =
+        || register_pin_cache_kind(name, oldest, evict_one, evict_all, bytes, counts, ptr::null_mut(), invalidate);
+    // SAFETY: the closure owns nothing.
+    unsafe { crate::scope::store::pg::pg_try_copy(register) }
 }
 pub(crate) fn commit_or_drop_slot(on_reject: impl FnOnce()) {
     if !unsafe { sift_cache_commit() } {
@@ -232,7 +226,7 @@ pub(crate) unsafe fn drop_if_unchanged(
         }
     }
 }
-fn memo_ensure_registered() {
+fn memo_ensure_registered() -> Result<(), sift_host::SiftError> {
     register_once(
         with_memo(|st| {
             (!st.registered).then(|| {
@@ -246,7 +240,7 @@ fn memo_ensure_registered() {
         memo_evict_all_cb,
         memo_bytes_cb,
         Some(memo_invalidate_cb),
-    );
+    )
 }
 pub(crate) unsafe fn sift_rs_f2b_tid_granules(
     p: *mut crate::scope::store::structs::CScopeParts,
@@ -367,7 +361,7 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                 let total = had_pairs.len() + add.len();
                 if total <= MEMO_PAIRS_MAX && total > 0 {
                     let bytes = total * size_of::<MemoPair>();
-                    memo_ensure_registered();
+                    memo_ensure_registered()?;
                     if sift_cache_room(bytes) {
                         let mut cx: *mut HostMemCtx = ptr::null_mut();
                         if sift_f2b_hook_cache_create_cx_in_current(c"sift cache scope tid memo".as_ptr(), &mut cx)
