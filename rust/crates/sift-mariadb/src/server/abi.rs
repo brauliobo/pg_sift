@@ -3,12 +3,12 @@ use core::ffi::{c_char, c_int, c_uint, c_ulong, c_void};
 
 #[repr(C)]
 pub(super) struct Mysql {
-    _opaque: [u8; 0],
+    _changed_by_host: core::cell::UnsafeCell<[u8; 0]>,
 }
 
 #[repr(C)]
 pub(super) struct MysqlRes {
-    _opaque: [u8; 0],
+    _changed_by_host: core::cell::UnsafeCell<[u8; 0]>,
 }
 
 #[repr(C)]

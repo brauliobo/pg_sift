@@ -1,4 +1,4 @@
-"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(aw) for rust-ffi-safety.py."""
+"""Additional avoidable-unsafe & memory-safety UB gates (aa)-(ax) for rust-ffi-safety.py."""
 
 import re
 
@@ -137,6 +137,24 @@ def scan_shared_cells(prod, rel, crate, line_of, audit):
             hits.append(m.start())
     for at in hits:
         audit["shared_cell"].append({"file": rel, "crate": crate, "line": line_of(at), "detail": SHARED_CELL_DETAIL})
+
+
+FROZEN_HANDLE_RE = re.compile(
+    r"\bstruct\s+\w+\s*[({]\s*(?:(?:pub(?:\([^)]*\))?\s+)?(?:\w+\s*:\s*)?"
+    r"(?:\[[^\];]*;\s*(?P<none>0)\s*\]|(?:\w+::)*PhantomData<[^;{}]*?>)\s*,?\s*)+[)}]"
+)
+FROZEN_HANDLE_DETAIL = (
+    "type that stands for an object of C without an `UnsafeCell`: the compiler takes a reference to it for memory that "
+    "nobody writes, and deletes writes made through it. Declare it with `opaque_handle!` of sift-abi, or hold the zero "
+    "size field in an `UnsafeCell`"
+)
+
+
+def scan_frozen_handles(prod, rel, crate, line_of, audit):
+    """(ax) Record opaque types whose references the compiler takes for memory that never changes."""
+    for m in FROZEN_HANDLE_RE.finditer(prod):
+        if m.group("none"):
+            audit["frozen_handle"].append({"file": rel, "crate": crate, "line": line_of(m.start()), "detail": FROZEN_HANDLE_DETAIL})
 
 
 def scan_dropped_pg_errors(prod, rel, crate, line_of, audit):

@@ -64,7 +64,6 @@
 1	const	QF_WINDOW
 1	const	RK_FUNCTION
 1	const	RK_SUBQUERY
-1	const	RM_PLAIN_REL_RTE
 1	const	RT_LOCAL_UNCOND_W
 1	const	RT_UNCOND
 1	const	RT_UNCOND_W
@@ -104,7 +103,6 @@
 24	fn	bin_filter_op_mask
 4	fn	clear
 5	fn	first
-9	fn	flatten_route_node
 6	fn	from_bytes
 7	fn	fromless_row
 3	fn	is_const_true_or_null
@@ -117,6 +115,7 @@
 4	fn	output_of
 4	fn	popcount_prefix
 20	fn	resolve_outer_var
+6	fn	retain_rows
 6	fn	scale
 9	fn	simple_values_query_ok
 4	fn	tail_word_mask

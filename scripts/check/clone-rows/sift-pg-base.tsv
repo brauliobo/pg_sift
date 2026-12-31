@@ -54,6 +54,7 @@
 16	struct	CSiftAggXElem
 12	struct	CSiftAggXTest
 10	struct	CSiftCell
+9	struct	CSiftColSample
 9	struct	CSiftF2Bound
 5	struct	CSiftFfiFrame
 5	struct	CSiftGpuDictQual

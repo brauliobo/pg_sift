@@ -8,18 +8,13 @@
 1	const	SIFT_SB_PAGES
 1	const	SIFT_SB_PAGES
 1	const	SIFT_SEG_VERS
-1	const	SIFT_SEG_WBUF_SEALED
 1	const	SIFT_TBL_COST_UNIT_US
-1	const	SIFT_TBL_DEL_DELETED
-1	const	SIFT_TBL_DEL_NONE
-1	const	SIFT_TBL_DEL_UPDATED
 1	const	SIFT_TBL_F1_VISIT_US
 1	const	SIFT_TBL_FETCH_SCANS
 1	const	SIFT_TBL_MAX_OFF
 1	const	SIFT_TBL_MAX_OFF
 1	const	SIFT_TBL_REC_DEAD
 1	const	SIFT_TBL_REC_SPEC
-1	const	SIFT_TBL_SEG_WBUF
 1	const	SIFT_TBL_WBUF_MIN_KB
 1	const	SIFT_TID_BYTES
 1	const	SIFT_TOMB_HOT
@@ -34,8 +29,5 @@
 10	fn	next_version
 3	fn	oldest_evictable_tick
 2	fn	snapshot_subxact
-6	struct	F1BulkPlan
-6	struct	F1IndexDelItem
 5	struct	F1XidFinalMemo
-7	struct	VerSum
 1	text	sift_table write buffer page holds a record that reaches pas

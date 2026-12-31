@@ -651,6 +651,7 @@
 15	fn	sift_transform_resolve_preagg_desc
 6	fn	sift_transform_root_free
 3	fn	sift_vis_part_inserts_settled
+4	fn	slab_error
 9	fn	slab_format
 7	fn	slab_seal
 4	fn	slice_prefix_len
@@ -768,7 +769,6 @@
 8	struct	CSiftChainSpec
 9	struct	CSiftChunkOpts
 16	struct	CSiftColDefView
-9	struct	CSiftColSample
 15	struct	CSiftCompactChain
 9	struct	CSiftCompactDead
 5	struct	CSiftCopySlice
@@ -782,7 +782,6 @@
 23	struct	CSiftF2GranOffer
 9	struct	CSiftF2KeyRange
 5	struct	CSiftF2PinSlot
-7	struct	CSiftF2PullGroup
 9	struct	CSiftF2Trace
 11	struct	CSiftFsmQuarantinePeek
 20	struct	CSiftGranuleIn

@@ -8,8 +8,6 @@
 1	const	OR_HEAP_MIN
 1	const	PACKED_TYPE
 1	const	PG_JOIN_ANTI
-1	const	PG_JOIN_FULL
-1	const	PG_JOIN_SEMI
 1	const	PHASE_MERGE
 1	const	PHASE_SCAN
 1	const	PHASE_SPILL
@@ -77,7 +75,6 @@
 1	const	SIFT_TERM_POS
 1	const	SIFT_UNIQUE_TERM_BYTES
 1	const	SIFT_WBUFPAGE_SPANS
-1	const	SIFT_WBUFPAGE_SPANS
 1	const	SIFT_WBUFPAGE_WIDE
 1	const	SIFT_WBUF_FORMAT_FIELDS
 1	const	SIFT_WBUF_WIDE_WORDS
@@ -106,7 +103,6 @@
 7	fn	step_4
 3	fn	to_le_bytes
 8	fn	wbuf_accum_recs_fields
-5	fn	wbuf_bloom_has
 19	fn	wbuf_open_totals_with
 7	struct	Bm25Params
 5	struct	Bm25aColDesc
@@ -134,6 +130,7 @@
 7	struct	SiftBm25
 5	struct	SiftBmw128
 7	struct	SiftEncOpts
+6	struct	WbufPackTerm
 6	struct	WbufSummaryData
 1	text	A record of % bytes at byte % overruns the % used bytes of a
 1	text	A write buffer record has a truncated position count.

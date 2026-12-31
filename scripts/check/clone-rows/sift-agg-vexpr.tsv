@@ -12,7 +12,6 @@
 1	const	F_JSONB_TO_RECORDSET
 1	const	GPU_MODE_OFF
 1	const	GPU_MODE_ON
-1	const	JOIN_INNER
 1	const	OID_BOOL
 1	const	OID_DATE
 1	const	OID_FLOAT4
@@ -61,7 +60,6 @@
 12	fn	arith_i64
 6	fn	bytes
 9	fn	civil_from_days
-5	fn	clause_in_keys
 6	fn	cmp_ord
 6	fn	concat_strict_valid
 5	fn	count_active
@@ -83,7 +81,6 @@
 10	fn	record_index_advice
 3	fn	remove_glob
 3	fn	row_wanted
-4	fn	shape_meta
 24	fn	srf_arg_checked_for
 5	fn	text
 7	fn	var_rte

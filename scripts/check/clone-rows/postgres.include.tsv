@@ -122,7 +122,6 @@
 58	struct	TwoPartBind
 34	struct	TwoSpineState
 27	struct	UnCol
-111	struct	UnRun
 14	struct	UnStream
 14	struct	UnitCursor
 1	text	% index \"%\" is quarantined; maintenance stopped

@@ -8,7 +8,7 @@ use sift_abi::{HostPlannerInfo, HostRel, HostRelOptInfo, SiftErrBuf, SiftStatus}
 use sift_host::SiftError;
 #[repr(C)]
 pub(crate) struct CScanPg {
-    _private: [u8; 0],
+    _changed_by_host: core::cell::UnsafeCell<[u8; 0]>,
 }
 unsafe extern "C" {
     fn bm25a_csc_fill_slot(h: *mut CScanPg, sc: f32, max_sc: f32) -> *mut sift_abi::HostSlot;

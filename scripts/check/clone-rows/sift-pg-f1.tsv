@@ -18,16 +18,16 @@
 9	block	sift_rs_cseg_point_stream_open
 14	block	sift_rs_test_unit_cube_damage
 10	block	sift_rs_test_unit_run_damage
-10	block	slot_own_rs
+9	block	slot_own_rs
 9	block	vals_put_inner
 1	const	ACCESS_SHARE_I
 1	const	ARENA_SLOTS
 1	const	B3_COLT_MACADDR8
 1	const	BELOW_DEFER
 1	const	BELOW_STRICT
+1	const	CHAIN_TRIES
 1	const	COL_STRAT_STARTS_WITH
 1	const	DICT_BYTES
-1	const	DIRTY_XID_ABORTED
 1	const	F8_INT_LIM
 1	const	GORD_SKIP_MIN
 1	const	HOST
@@ -79,8 +79,6 @@
 1	const	SIFT_WORKER_LOCK_BLKNO
 1	const	SIFT_XID_UNKNOWN
 1	const	SIFT_XSTAMP_OPEN_MAX
-1	const	SNAPSHOT_NON_VACUUMABLE
-1	const	SNAPSHOT_SELF
 1	const	SPACE_MIN_RUN
 1	const	STORE_ACCESS_SHARE_LOCK
 1	const	sift_tbl_auto_defrag_coalesce
@@ -116,12 +114,12 @@
 6	fn	colb_writer_begin
 4	fn	colp_gate_await
 4	fn	colp_gate_open
-8	fn	conn_slot_word_rs
+2	fn	conn_slot_word_rs
 6	fn	contains_bytes
 8	fn	copy_slice_to_host_out
 4	fn	cpoint_pk_tid
 3	fn	cpu_active
-5	fn	create_temp_mcxt
+4	fn	create_small_mcxt
 3	fn	crun_key
 9	fn	cseg_dict_impl
 22	fn	cseg_gorder_group_at_impl
@@ -135,17 +133,14 @@
 7	fn	datum_head
 20	fn	decode_chunk_i64_inner
 2	fn	def_arrlen_head
-15	fn	default
 17	fn	default
 4	fn	dir_bytes_rs
 3	fn	dir_pressure_rs
 5	fn	f1c_err_format_newer_rs
-8	fn	f1lt_hotm_enter_rs
 7	fn	f1s_run_shift_step_rs
 8	fn	f1s_run_shrink_step_rs
 6	fn	fetch_end_pg
 6	fn	find_bytes
-5	fn	find_open_wbuf
 9	fn	flat_max
 7	fn	fmix64
 3	fn	fmt_bytes_str
@@ -179,7 +174,6 @@
 5	fn	layout_check_rs
 4	fn	list_pair
 4	fn	live_read_byte_at
-10	fn	load_pub_cb
 3	fn	load_vblock
 6	fn	log_victim_key
 9	fn	make_test
@@ -194,7 +188,7 @@
 5	fn	opt_str
 8	fn	page_layout_ok
 2	fn	page_rec_analyze_tuple
-9	fn	pagg_w128_num_cb
+10	fn	pagg_w128_num_cb
 12	fn	peek_rollup
 14	fn	pend_find
 14	fn	presence_merge_dist
@@ -202,10 +196,12 @@
 7	fn	raise_damage_index
 7	fn	raise_ereport
 15	fn	rc_offer_c_tramp
+5	fn	rdr_vis_sb_cb
 7	fn	read_buf_op
 4	fn	read_choices_init
 11	fn	read_sel_impl
 11	fn	read_shell
+4	fn	register_cube
 4	fn	rel_name
 4	fn	rel_name_string
 7	fn	rel_nblocks
@@ -224,14 +220,13 @@
 2	fn	seg_unmap
 3	fn	seg_within
 3	fn	seg_xstamp_of
+2	fn	segs
 2	fn	segw_blob_mem
 3	fn	segw_put8
 10	fn	set_kept_for
 4	fn	set_meets_i64
 7	fn	set_release_cb
-4	fn	sift_agg_col_is_flag
 6	fn	sift_agg_key_bin_ptr
-5	fn	sift_agg_spec_fvec
 12	fn	sift_b3_zone_compile
 6	fn	sift_cache_room
 6	fn	sift_cache_room
@@ -264,7 +259,6 @@
 6	fn	sift_cpg_f1rd_unit_keeps_except
 8	fn	sift_cpg_f1rd_unit_presence
 12	fn	sift_cpg_f1rd_unit_rollup
-12	fn	sift_cpg_hyb_scaled_numeric
 5	fn	sift_cpg_un_cube_has_rollup
 10	fn	sift_cwbuf_append
 11	fn	sift_cwbuf_pend
@@ -276,17 +270,10 @@
 10	fn	sift_f1_src_filter_key
 17	fn	sift_f1_src_read_types
 8	fn	sift_f1c_dir_snap_copy_bytes_try
-3	fn	sift_f1c_limit_max_segments
 6	fn	sift_f1c_read_page_raw_try
 7	fn	sift_f1c_wal_conflict_try
-8	fn	sift_f1lt_clog_committed_try
 8	fn	sift_f1lt_regrow_huge_try
-3	fn	sift_f1lt_ring_slot
-4	fn	sift_f1lt_snap_set_xmax
 8	fn	sift_f1lt_sync_batch_grow_try
-9	fn	sift_f1lt_vis_removable_try
-6	fn	sift_f1lt_xid_did_commit_try
-6	fn	sift_f1lt_xid_in_progress_try
 10	fn	sift_f1s_imm_extents_rs
 5	fn	sift_f1s_lane_extents_try
 4	fn	sift_f1s_wt_put_page_try
@@ -328,7 +315,6 @@
 16	fn	sift_rs_cseg_unit
 16	fn	sift_rs_cseg_unit_view
 6	fn	sift_rs_dead_evict_all
-2	fn	sift_rs_f1_bulk_plan_final_vb
 8	fn	sift_rs_f1_cops_proof
 5	fn	sift_rs_f1_dirchain_memo_oldest
 7	fn	sift_rs_f1_idx_seg_count
@@ -350,26 +336,20 @@
 1	fn	sift_rs_f1_relcache_oldest
 2	fn	sift_rs_f1_relcache_pop_keep
 15	fn	sift_rs_f1_source_open
-21	fn	sift_rs_f1_tomb_deleted_in
-14	fn	sift_rs_f1_tomb_deletes
 9	fn	sift_rs_f1_tomb_each_begin
 13	fn	sift_rs_f1_tomb_walk_next
-12	fn	sift_rs_f1_un_cube_offer
 15	fn	sift_rs_f1_zone_scan_table
 10	fn	sift_rs_f1a2_col_unit_hists_sql
 10	fn	sift_rs_maint_merge_settled
 15	fn	sift_rs_maint_worker_step
 2	fn	sift_rs_unit_spare_oldest
-15	fn	sift_rs_wbuf_collect_rows
+10	fn	sift_rs_wbuf_collect_rows
 14	fn	sift_scope_groups
 14	fn	sift_scope_members
 2	fn	sift_srun_active
-4	fn	sift_tbl_gscan_next
-4	fn	sift_tbl_gscan_prev
+14	fn	sift_tbl_f1_tuple_delete_rs
 9	fn	sift_tbl_scan_sample_next_block
 2	fn	sift_tbl_seg_unfrozen
-12	fn	sift_tbl_tuple_fetch_row_version
-15	fn	sift_tomb_deleted_offsets
 10	fn	sift_tomb_each_end
 4	fn	sift_tomb_sync_all
 8	fn	snap_details
@@ -393,18 +373,16 @@
 6	fn	tl_evict_all_impl
 4	fn	tl_oldest_impl
 11	fn	tomb_peek_keys_rs
-9	fn	tomb_set_format_rs
-5	fn	tombs_discard_impl
+4	fn	tombs_discard_impl
 23	fn	track_step
 6	fn	try_lock_for_report
 12	fn	try_raise_ereport
 4	fn	try_raise_store_corrupt
 10	fn	try_read_checked_meta_or_dir
 2	fn	typed_leaf
-10	fn	un_col_idx_tramp
-6	fn	un_vec_type
+12	fn	un_cnt_offer_tramp
+12	fn	un_cube_offer_tramp
 6	fn	vec_class
-3	fn	verify_page_rs_cb
 12	fn	vis_blocks_av_try
 12	fn	with_open_seg
 5	fn	xid_is_current
@@ -415,7 +393,6 @@
 1	sql	SET sift.col_build_source = heap reads the heap, as releases
 1	sql	VACUUM FULL sorts the table again: it rewrites % MB and the
 1	sql	VACUUM FULL sorts the table; the TIDs change and its indexes
-18	struct	CDirChange
 5	struct	CDirEditArg
 6	struct	CSiftDirPart
 5	struct	CSiftFreeExtent
@@ -455,7 +432,6 @@
 23	struct	SiftColCardStatsC
 5	struct	SiftColPageHeadC
 6	struct	SiftColRowC
-8	struct	SiftColVerSumC
 9	struct	SiftColZonesC
 5	struct	SiftConnProbeScanC
 7	struct	SiftCubeAggMetaC
@@ -475,7 +451,6 @@
 6	struct	SiftF1TextTestC
 8	struct	SiftF2BoundC
 6	struct	SiftIndexStatsC
-11	struct	SiftLaneIterC
 5	struct	SiftLanePageHeadC
 13	struct	SiftLeafClustC
 13	struct	SiftLikeNeedleC
@@ -505,7 +480,6 @@
 6	struct	WbufKeyC
 1	text	% \"%\": truncated % to % pages (reclaimed %%)
 1	text	%: the argument % must not be NULL
-1	text	A concurrent merge or defrag replaced the rows it reads: ret
 1	text	A concurrent merge or defrag replaced the rows it reads: ret
 1	text	A concurrent merge or defrag replaced the rows it reads: ret
 1	text	A concurrent merge or defrag replaced the rows it reads: ret
@@ -637,7 +611,6 @@
 1	text	Unit % of segment % does not parse.
 1	text	Use REINDEX to apply the new options.
 1	text	Use a newer pg_sift, or REINDEX.
-1	text	Write buffer block % of segment % is truncated.
 1	text	\"%\" is not a column of the index
 1	text	\"%\" is not a column of the index
 1	text	\"%\" is not a column of the index
@@ -689,6 +662,7 @@
 1	text	sift index \"%\" segment % is corrupted
 1	text	sift index \"%\" segment % is corrupted
 1	text	sift index \"%\": it has % segments and its write buffer sta
+1	text	sift segment recycled during scan, retry
 1	text	sift.async_maintenance is off
 1	text	sift: a deletion record of the tombstone log is cut short
 1	text	sift: a deletion record of the tombstone log is cut short
@@ -730,7 +704,6 @@
 1	text	sift_table \"%\" has % segments
 1	text	sift_table \"%\" is sorted by (%) when VACUUM FULL rewrites
 1	text	sift_table: the row (%,%) of \"%\" is gone
-1	text	sift_table: the unit % of superblock % is gone
 1	text	table \"%\": rows: % removed in % batches, % remain, % are d
 1	text	tomblog cache entry missing
 1	text	tomblog cache entry missing

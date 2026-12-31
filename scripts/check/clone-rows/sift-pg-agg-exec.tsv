@@ -235,7 +235,6 @@
 3	fn	sift_rs_par_win_slot_n
 8	fn	sift_rs_ps_next
 7	fn	sift_rs_rls_memo_evict
-7	fn	sift_rs_sip_load_totals
 6	fn	sift_rs_un_input_of_joins
 10	fn	sift_rs_un_key_leaf
 9	fn	sift_rs_un_present_leaf

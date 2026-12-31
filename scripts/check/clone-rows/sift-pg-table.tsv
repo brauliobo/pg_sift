@@ -82,7 +82,6 @@
 10	fn	default
 11	fn	default
 18	fn	default
-8	fn	delete_item_meta
 6	fn	dlist_delete
 9	fn	dml_insert_spec_try
 5	fn	drop_sort
@@ -184,6 +183,7 @@
 28	fn	sl_patch_datum_try
 5	fn	stage_batch_publish
 11	fn	strategy_op
+3	fn	sys_rel_gone
 4	fn	t1_rel_loc
 4	fn	t1_stripe_entries
 8	fn	tbl_pg_cptr

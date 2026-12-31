@@ -1,5 +1,4 @@
 11	block	bounded_real_expr
-13	block	check_layout_and_key_codes
 9	block	check_unsafe_union_scan
 31	block	compile_arm_body
 12	block	extract_left_key
@@ -13,6 +12,7 @@
 11	block	series_ts_safe
 10	block	sift_rs_vx_cmp_str_byte
 12	block	validate_member_2hop_rel
+1	const	ANY_SUBLINK
 1	const	BT_EQ
 1	const	BT_EQ_STRAT
 1	const	BT_GE_STRAT
@@ -73,6 +73,7 @@
 1	const	OID_INT8RANGE
 1	const	OID_TEXTARRAY
 1	const	OSA_RECORD_BYTES
+1	const	PARAM_SUBLINK
 1	const	PATH_CNF_CLAUSES
 1	const	PATH_CNF_TERMS
 1	const	PG_CATALOG_NS
@@ -80,6 +81,7 @@
 1	const	POSTGRES_EPOCH_JDATE
 1	const	RELATION_REL_ID
 1	const	ROLE_NONE
+1	const	RTE_CTE
 1	const	SAGG_J_ANTI_EQUI
 1	const	SAGG_J_RANGE_ANTI
 1	const	SAGG_J_RANGE_SEMI
@@ -128,12 +130,13 @@
 1	const	UPPERREL_DISTINCT
 13	fn	access_method_dependents
 6	fn	add_array_query
+6	fn	add_lc_group_str
 7	fn	add_scan_stats
 8	fn	agg_class
 8	fn	agg_class_of
 5	fn	agg_ext_piped
+6	fn	agg_key_generic
 5	fn	agg_key_unique_on
-3	fn	agg_type_native
 2	fn	aggplan_pair_src
 14	fn	aggregate_final_info
 4	fn	aggregate_kind
@@ -202,7 +205,6 @@
 10	fn	column_definition
 9	fn	column_scale
 3	fn	compare_values
-2	fn	compile_scan_and_semi
 10	fn	compile_scan_fact
 6	fn	conn_keys_has
 3	fn	conn_stamp_to_c
@@ -267,7 +269,7 @@
 6	fn	execute
 7	fn	execute
 27	fn	execute
-10	fn	exists_has_subplan_param_inner
+11	fn	exists_has_subplan_param_inner
 4	fn	explain
 3	fn	explain_group
 3	fn	explain_input
@@ -284,7 +286,7 @@
 3	fn	ext_stream
 3	fn	ext_stream_mut
 6	fn	extern_param
-4	fn	fact_ok
+3	fn	fact_ok
 8	fn	fact_ok
 7	fn	fetch_visible
 5	fn	field_raises
@@ -322,7 +324,7 @@
 12	fn	index_shape
 5	fn	index_view
 13	fn	indexoptinfo_indexoid_fields
-9	fn	init_aux_scope_plan
+10	fn	init_aux_scope_plan
 16	fn	init_scan
 15	fn	init_scan_keys
 9	fn	initplan_of
@@ -346,6 +348,7 @@
 8	fn	join_order
 3	fn	join_rows_quiet
 3	fn	join_seed_dims
+12	fn	joined_arm
 9	fn	json_cast_error
 10	fn	json_measure_leaf
 6	fn	json_path_leaf
@@ -388,7 +391,7 @@
 6	fn	mcxt_alloc_aligned
 5	fn	mcxt_repalloc
 6	fn	member_equality
-11	fn	member_name
+9	fn	member_name
 8	fn	mentions_rel
 6	fn	month_key_ok
 5	fn	mutate_vars_state
@@ -439,6 +442,7 @@
 9	fn	pipe_run
 13	fn	placeholder_values_impl
 17	fn	plain_scalar_oid
+2	fn	plain_var_impl
 12	fn	plan_fact_ok_rs
 11	fn	plan_read_column_rs
 6	fn	plan_spec_ext_fields
@@ -474,9 +478,8 @@
 10	fn	rank_next
 11	fn	read_of_rs
 4	fn	rel_card_leaf_impl
-6	fn	rel_card_view
+3	fn	rel_card_view
 4	fn	rel_has_placeholder
-15	fn	rel_join_quals
 2	fn	rel_loc_eq
 3	fn	rel_loc_from_c
 3	fn	rel_loc_to_c
@@ -485,7 +488,7 @@
 3	fn	relation_shape
 3	fn	release_visibility_buffer
 3	fn	relids_in_jointree
-24	fn	remap_columns_impl
+21	fn	remap_columns_impl
 4	fn	remove
 13	fn	res_mutator_cb
 16	fn	rescan_op
@@ -562,20 +565,18 @@
 8	fn	sift_agg_recfn_free
 2	fn	sift_agg_refuse_enter_level
 2	fn	sift_agg_refuse_leave_level
-10	fn	sift_agg_scope_map_each_group
+8	fn	sift_agg_scope_map_each_group
 9	fn	sift_agg_scope_partial_month_periods
 7	fn	sift_agg_scope_planned
 7	fn	sift_agg_scope_scan_planned
-17	fn	sift_agg_scope_try_map_each
 19	fn	sift_agg_scope_union_probe_has_via_key
-19	fn	sift_agg_sip_emit_row
 4	fn	sift_agg_star_dim_try
 13	fn	sift_agg_star_elem_pushes
 15	fn	sift_agg_star_open_raw
 15	fn	sift_agg_table_attnos
 21	fn	sift_agg_test_dim_keys_exact_safe
 4	fn	sift_agg_union_partials
-6	fn	sift_agg_unnest_test_vatt
+4	fn	sift_agg_unnest_test_vatt
 7	fn	sift_batch_unregister
 5	fn	sift_gspill_flush
 6	fn	sift_gspill_put_ht
@@ -608,6 +609,7 @@
 5	fn	sift_unnest_semi
 5	fn	sift_unnest_weights
 4	fn	simple_rel
+3	fn	single_refused
 4	fn	size_hint
 13	fn	snapshot_is_mvcc
 6	fn	sorts_all
@@ -615,7 +617,6 @@
 4	fn	spec_counts
 4	fn	spec_fvec
 3	fn	spec_intern_filter
-3	fn	spec_key_name
 5	fn	spec_read_key
 10	fn	spec_source_attno
 3	fn	special_join
@@ -637,9 +638,9 @@
 4	fn	table_quals
 15	fn	take
 5	fn	target_entry
-7	fn	td_init_entry
-9	fn	test_flag
-3	fn	text_bytes_equal
+8	fn	td_init_entry
+6	fn	test_flag
+5	fn	text_bytes_equal
 6	fn	text_datum_to_cstr
 10	fn	text_in_fn
 2	fn	tid_to_key
@@ -649,7 +650,6 @@
 13	fn	to_exec_mut_cb
 5	fn	trunc_unit_back_days
 5	fn	try_expr_children_fast
-6	fn	try_index_candidate
 3	fn	two_const_double
 7	fn	two_inner_raises
 5	fn	two_key_input
@@ -658,8 +658,8 @@
 2	fn	type_layout
 2	fn	type_layout
 2	fn	type_scale
+3	fn	un_chunk_flush_cb
 4	fn	unfiltered_aggregate_kind
-6	fn	unnest_compile_inner
 4	fn	unnest_or_arms_inner
 4	fn	unnest_plan_u10
 6	fn	unwrap_dim_scan

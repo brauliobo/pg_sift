@@ -132,7 +132,6 @@
 4	fn	create_temp_mcxt
 11	fn	cube_has_ext_top2
 10	fn	days_from_civil
-13	fn	default
 19	fn	default
 4	fn	derived_is_building
 9	fn	derived_ledger_should_spool

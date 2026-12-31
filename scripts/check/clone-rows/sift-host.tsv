@@ -217,6 +217,7 @@
 1	const	TAG_COALESCE_WORD
 1	const	TAG_NULLTEST_WORD
 1	const	TEXTARRAYOID
+5	enum	SiftLikeVerdict
 6	fn	as_mut_slice
 11	fn	check_sift_page_layout
 7	fn	entry_mut
@@ -274,4 +275,3 @@
 1	text	XlogSlot belongs to a different XlogGuard transaction
 1	text	injected read failure at block %
 1	text	scratch arena exhausted
-1	text	scratch arena full (requested % bytes, % remaining)

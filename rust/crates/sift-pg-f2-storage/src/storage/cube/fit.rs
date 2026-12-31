@@ -19,12 +19,12 @@ pub use crate::host::StringInfoDataC;
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftScopeMetaOpaque {
-    _private: [u8; 0],
+    _changed_by_host: core::cell::UnsafeCell<[u8; 0]>,
 }
 #[repr(C)]
 #[derive(Debug)]
 pub struct SiftScopeL2RootOpaque {
-    _private: [u8; 0],
+    _changed_by_host: core::cell::UnsafeCell<[u8; 0]>,
 }
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {

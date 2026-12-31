@@ -5,6 +5,7 @@
 1	const	HASH_S0
 1	const	HASH_S1
 1	const	HASH_S2
+8	enum	CmpOp
 7	fn	alp_f8_from_keys_avx512
 6	fn	alp_f8_from_keys_neon
 7	fn	alprd_bits_scalar

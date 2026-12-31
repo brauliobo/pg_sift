@@ -186,6 +186,7 @@
 1	const	SAGG_J_RANGE_RIGHT
 1	const	SAGG_J_RIGHT_ANTI
 1	const	SAGG_J_RIGHT_EQUI
+1	const	SAGG_RCAT_SHAPE
 1	const	SAGG_V_CAST
 1	const	SAGG_V_NONE
 1	const	SAGG_V_NUMERIC
@@ -255,7 +256,9 @@
 5	fn	inner_sources
 6	fn	is_passthrough_wrapper
 15	fn	lateral_body_unsafe
+3	fn	len
 2	fn	list_pair
+2	fn	overlaps
 12	fn	query_has_full_join
 2	fn	quiet_own_raises_eligible
 17	fn	reader_col_always_evaluated

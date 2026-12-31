@@ -1,7 +1,5 @@
 1	const	ACCESS_EXCL
 1	const	COL_DELTA_PAGE_HDR_SIZE
-1	const	C_CELL_F8
-1	const	C_CELL_INT
 1	const	DICT_BLOCKS
 1	const	DICT_HEAD
 1	const	DICT_LOOKUP
@@ -84,13 +82,11 @@
 1	const	WATCH_COL_DELTA_PAGE_HDR_SIZE
 1	const	WATCH_OPAQUE_GEN_OFF
 1	const	WATCH_PAGE_DATA_OFF
-5	enum	CellKind
 8	fn	cd_cell_digest
 6	fn	conflicts
 11	fn	cov_can_widen_last
 4	fn	cx_gone
 3	fn	decode_le
-7	fn	empty_leaf
 6	fn	encode_le
 8	fn	esc_coarse_modes
 11	fn	find_and_bump
@@ -100,15 +96,11 @@
 2	fn	loc_eq
 6	fn	lookup_placed
 5	fn	lru_remove
-7	fn	meta_mut
 13	fn	relink_moved
 3	fn	same
 2	fn	set_row_at
 2	fn	spec_aborted
-6	fn	splice_nullable
-5	fn	tag
 4	fn	vm_recycle_hash64
-10	struct	BlobRefHdr
 11	struct	CCompactCut
 5	struct	CPendDelRec
 6	struct	CSiftCdCovHdr

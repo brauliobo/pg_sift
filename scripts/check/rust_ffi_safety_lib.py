@@ -13,6 +13,7 @@ from rust_ffi_safety_ub import (
     scan_dropped_pg_errors,
     scan_guards,
     scan_shared_cells,
+    scan_frozen_handles,
     scan_c_memory_safety,
     scan_c_stats_hook_uninit,
     scan_rs_extra_ub,
@@ -81,6 +82,7 @@ RATCHET_CEILINGS = {
     "old_guard": 12873,
     "guard_owned_local": 0,
     "shared_cell": 0,
+    "frozen_handle": 0,
 }
 
 GET_UNCHECKED_RE = re.compile(r"\bget_unchecked(?:_mut)?\s*\(")
@@ -549,6 +551,7 @@ def scan_rust_safety(root):
         "old_guard": old_guards,
         "guard_owned_local": [],
         "shared_cell": [],
+        "frozen_handle": [],
     }
     imported_c_syms = defaultdict(set)
 
@@ -734,6 +737,7 @@ def scan_rust_safety(root):
         scan_dropped_pg_errors(prod, rel, crate, line_of, audit)
         scan_guards(prod, rel, crate, line_of, audit)
         scan_shared_cells(prod, rel, crate, line_of, audit)
+        scan_frozen_handles(prod, rel, crate, line_of, audit)
         nb, nf = count_unsafe_in_prod(prod)
         if nb:
             unsafe_blocks[crate] += nb

@@ -155,6 +155,7 @@
 13	fn	sift_rs_r3_srun_cur_peek
 3	fn	sift_rs_r3_worker_get_main
 15	fn	sift_rs_store_caps_intersect
+7	fn	sift_rs_struct_epoch_advance
 21	fn	sift_shm_dhash_delete_if
 10	fn	sift_shm_dhash_lookup_copy
 8	fn	sift_shm_exit_after_connect

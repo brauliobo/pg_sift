@@ -317,8 +317,6 @@
 11	fn	cov_rehash
 13	fn	cube_time_grain
 18	fn	drop_worse_than_theta_i64
-12	fn	elem_cube_beats_raw
-6	fn	elem_cube_per_cell
 11	fn	enum_hash_slot_count
 11	fn	find_cube_meas
 25	fn	fold_cells_ex
@@ -326,6 +324,7 @@
 3	fn	get_bit
 7	fn	grow
 2	fn	has_kinds
+4	fn	holds
 4	fn	invalidate
 5	fn	is_complement_of
 1	fn	is_path_scalar

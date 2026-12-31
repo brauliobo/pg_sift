@@ -24,13 +24,11 @@
 1	const	SIFT_TERM_BMW128
 1	const	SIFT_TERM_POS64
 1	const	SIFT_TSCONFIG_BYTES
-1	const	SIFT_WBUF_DELETED
 1	const	SIFT_XI_SUB
 1	const	SPILL_PARTS
 1	const	UNIQUE_PARTITIONS
 1	const	UNKNOWN_QUERY_SEL
 1	const	UPPERREL_ORDERED
-1	const	WBUF_DOC_FLAGS_OFF
 1	const	WBUF_POS_LEN_MASK
 1	const	sift_kernels_avx2_nopdep
 5	fn	add
@@ -44,7 +42,6 @@
 11	fn	bm25_sel_avx512
 5	fn	bm25_v_step_heap
 4	fn	bm25_v_step_totals
-7	fn	bm25_wbuf_page_skip_cb
 12	fn	bm25a_doctext_fetch_any_try
 3	fn	bm25a_doctext_get_state
 11	fn	bm25a_facet_rls_open_try
@@ -94,7 +91,6 @@
 6	fn	par_stream_mark_eof
 3	fn	par_theta_raise
 2	fn	pg_bulkdelete_stats_add
-8	fn	pg_cache_register_extra
 8	fn	pg_dir_segs
 8	fn	pg_dir_version
 7	fn	pg_lz4_decompress
@@ -177,7 +173,6 @@
 3	fn	wbuf_open_totals
 5	fn	wbuf_rotate
 9	fn	wbuf_seal_vacuum
-6	fn	wbuf_verify
 11	fn	with_temp_segment
 4	fn	write_str
 12	fn	zero_gcounts
@@ -208,7 +203,6 @@
 15	struct	CSiftSegHeaderData
 7	struct	CSiftSegStats
 14	struct	CSiftSegment
-15	struct	CSiftWbufDoc
 7	struct	CUnit
 6	struct	CWbufHit
 8	struct	CWbufTfs

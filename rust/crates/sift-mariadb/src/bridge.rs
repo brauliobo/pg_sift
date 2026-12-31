@@ -68,12 +68,12 @@ struct CQuery {
 }
 
 #[repr(C)]
-struct CIndex([u8; 0]);
+struct CIndex(core::cell::UnsafeCell<[u8; 0]>);
 #[repr(C)]
-struct CBuild([u8; 0]);
+struct CBuild(core::cell::UnsafeCell<[u8; 0]>);
 /// What a callback gets back: the `Context` of a search, or the words of a text.
 #[repr(C)]
-struct CContext([u8; 0]);
+struct CContext(core::cell::UnsafeCell<[u8; 0]>);
 
 unsafe extern "C" {
     fn br_temp_dir(dir: *const c_char);

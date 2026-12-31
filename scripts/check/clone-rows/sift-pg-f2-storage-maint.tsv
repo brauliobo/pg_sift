@@ -20,7 +20,6 @@
 1	const	TRUNCATE_PHASE
 1	const	VEC_WORDS
 4	fn	apply_to
-2	fn	c_dir_str
 3	fn	call
 7	fn	chain_after_compact
 7	fn	cur_from_c

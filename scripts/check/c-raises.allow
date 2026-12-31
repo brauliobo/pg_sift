@@ -64,7 +64,6 @@ SplitIdentifierString
 SysCacheGetAttr
 TupleDescInitEntry
 WaitLatch
-add_partial_path
 adjust_appendrel_attrs_multilevel
 attribute_info
 bm25_budget_check
@@ -170,7 +169,6 @@ sift_agg_map_preagg_try_granule
 sift_agg_par_dsm_init
 sift_agg_par_dsm_reinit
 sift_agg_pipe_gated
-sift_agg_proj_sort_plan_init
 sift_agg_scan_begin
 sift_agg_scan_end
 sift_agg_scan_morsel
@@ -178,7 +176,6 @@ sift_agg_scan_run_ext
 sift_agg_test_checkpoint
 sift_agg_test_item_gate
 sift_agg_test_wait
-sift_agg_unnest_run
 sift_agg_unnest_two_level
 sift_agg_unnest_two_level_multi
 sift_agg_vet_end
@@ -456,7 +453,6 @@ sift_f2_pg_xid_nonmvcc_sees
 sift_f2_preagg_cohort_worth_stored
 sift_f2_rel_hash
 sift_f2_sections
-sift_f2_slot_ops
 sift_f2c_bridge_slots_finish
 sift_f2c_compact_note
 sift_f2c_gate_compact
@@ -652,8 +648,6 @@ sift_plan_rte
 sift_plan_sort_cost
 sift_planner_init
 sift_preagg_test_reloptions
-sift_proj_merge_add
-sift_proj_merge_next
 sift_proj_test_reloptions
 sift_prune_end
 sift_prune_make
@@ -804,4 +798,3 @@ two_preagg_close_stored
 two_preagg_open_stored
 two_preagg_spine_init
 two_preagg_try_granule
-visibilitymap_get_status
