@@ -1,344 +1,167 @@
-use crate::f2::storage::common::corrupt_err;
-use crate::f2::storage::l0::ops::href::SIFT_L0_GC_SHARD_HEAPREF;
-use crate::f2::storage::l0::ops::slab_flush::hot_widen_bounds_impl;
-use crate::f2::storage::l0::ops::{
-    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_COMB_HOT_STREAK, SIFT_L0_COLD, SIFT_L0_GC_STALE, SIFT_L0_HOT,
-    SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED, hot_write_shard, sift_l0_hot_claim,
-    sift_l0_hot_find, sift_l0_hot_unpin, sift_r3_l0_hot_flush_body_try, sift_r3_l0_hot_flush_post_try,
-    sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot, sift_r3_l0_hot_peek_head_try,
-    sift_r3_l0_hot_settle_body_try, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
-    sift_r3_l0_hot_test_draining_try, sift_r3_l0_hot_test_fatal_try, sift_r3_l0_manifest_route_check_try,
-    sift_r3_l0_shm_active, sift_r3_l0_shm_dir_blk, sift_r3_l0_shm_heapref,
-};
-use crate::f2::storage::l0::uniq::{pe_key_hi, pe_key_lo, pe_part_id, sift_r3_uniq_rel_locator};
-use crate::f2::storage::part::base::format_abi::pd_level_mut;
-use core::cell::RefCell;
-use core::ffi::c_void;
-use core::ptr;
+//! The locks of a partition, and whether its writers share a slab.
+
 use core::sync::atomic::{Ordering, fence};
+
 use sift_abi::HostRel;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_l0::staged::PartRange;
+use sift_f2_manifest::SiftPartitionEntry;
 use sift_host::SiftError;
-use sift_pg_base::pg::{LockMode, PartLock};
-const HELD_MAX: usize = 8;
-sift_pg_base::pg_backend_local! {
-static HELD: RefCell<Vec<*mut c_void>> = const { RefCell::new(Vec::new()) };
+use sift_pg_base::pg::{HeldHeavyLock, LockMode, PartLock};
+
+use crate::f2::manifest::fsm::rt_sweep::note_orphans;
+use crate::f2::manifest::mf::rt_read::route_check_inner;
+use crate::f2::storage::l0::ops::pg::calls::part_is_hot;
+use crate::f2::storage::l0::ops::pg::heads::part_tail;
+use crate::f2::storage::l0::ops::pg::l0_hot::{heat, write_shard};
+use crate::f2::storage::l0::ops::pg::pages::SlabPages;
+use crate::f2::storage::l0::ops::shard_dir::table::HotTable;
+use crate::f2::storage::l0::ops::shard_dir::walk::SlabPage;
+use crate::f2::storage::l0::ops::slab_flush::widen_bounds;
+use crate::f2::storage::l0::ops::{
+    CL0Bounds, SIFT_L0_GC_STALE, SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT, SIFT_L0_OTHER_KIND,
+};
+
+/// Whether somebody else has the partition.
+pub(crate) fn is_busy(rel: &HostRel, part_id: u64) -> Result<bool, SiftError> {
+    Ok(PartLock::Change.of(rel, part_id).try_hold(LockMode::EXCLUSIVE)?.is_none())
 }
-fn release_unpin(e: *mut c_void) {
-    unsafe { sift_l0_hot_unpin(e.cast()) };
+
+/// Locks the partition, or `None` when it no longer has this range.
+pub fn lock_range(rel: &HostRel, range: &PartRange) -> Result<Option<(HeldHeavyLock, SiftPartitionEntry)>, SiftError> {
+    let lock = PartLock::Change.of(rel, range.part_id).hold(LockMode::EXCLUSIVE)?;
+    Ok(route(rel, range)?.map(|entry| (lock, entry)))
 }
-pub unsafe extern "C" fn sift_r3_l0_hot_release_held_on_exit() {
-    HELD.with(|c| {
-        let mut h = c.borrow_mut();
-        while let Some(e) = h.pop() {
-            release_unpin(e);
-        }
-    });
+
+/// The partition as it is now, or `None` when it no longer has this range.
+pub(crate) fn route(rel: &HostRel, range: &PartRange) -> Result<Option<SiftPartitionEntry>, SiftError> {
+    let (entry, same) = route_check_inner(rel, range.part_id, &range.key_lo, Some(&range.key_hi))?;
+    Ok(same.then_some(entry))
 }
-fn hold(e: *mut c_void) -> Result<*mut c_void, SiftError> {
-    if !e.is_null() {
-        HELD.with(|c| {
-            let mut h = c.borrow_mut();
-            if h.len() >= HELD_MAX {
-                return Err(corrupt_err(format!(
-                    "sift: a backend holds at most {HELD_MAX} entries of the hot partitions"
-                )));
-            }
-            h.push(e);
-            Ok(())
-        })?;
+
+/// How writers find the slab of a partition.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Sharing {
+    /// One after the other.
+    Cold,
+    /// They share it.
+    Hot,
+    /// They have to share it, and there is no place in the table for that.
+    Refused,
+}
+
+/// Lets writers share the slab of a partition that the caller holds, when it is `busy` often enough.
+pub(crate) fn settle(rel: &HostRel, entry: &SiftPartitionEntry, refs: bool, busy: bool) -> Result<Sharing, SiftError> {
+    let Some(table) = HotTable::get()? else {
+        return Ok(Sharing::Cold);
+    };
+    let (part_id, tail) = (entry.part_id, part_tail(rel, entry)?);
+    let mut dir = None;
+    if tail.l0_head != INVALID_BLOCK_NUMBER {
+        let page = SlabPage::read(rel, part_id as u32, tail.l0_head)?;
+        dir = page.header.is_dir().then(|| page.directory()).transpose()?;
     }
-    Ok(e)
-}
-fn unhold(e: *mut c_void) {
-    HELD.with(|c| {
-        let mut h = c.borrow_mut();
-        if let Some(pos) = h.iter().rposition(|&x| x == e) {
-            h.swap_remove(pos);
-        }
-    });
-    release_unpin(e);
-}
-fn find_held(t: *mut c_void, rel: *mut HostRel, part_id: u64) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        if t.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let loc = sift_r3_uniq_rel_locator(rel);
-        let e = (sift_l0_hot_find(sift_r3_l0_hot_table_hot(t), &loc, part_id)).cast();
-        hold(e)
+    let stays_cold = dir.map_or_else(|| !part_is_hot(rel, part_id, busy), |dir| dir.is_heapref() != refs);
+    if stays_cold {
+        return Ok(Sharing::Cold);
     }
+    let Some(slab) = table.claim(rel, part_id)? else {
+        return Ok(if dir.is_some() { Sharing::Refused } else { Sharing::Cold });
+    };
+    let settled = if dir.is_some() {
+        slab.sync(&SlabPages::new(rel, part_id as u32), tail.l0_head)
+    } else {
+        heat(&slab, rel, entry, &tail, refs)
+    };
+    settled.inspect_err(|_| note_orphans(rel))?;
+    Ok(Sharing::Hot)
 }
-fn claim_held(t: *mut c_void, rel: *mut HostRel, part_id: u64) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let loc = sift_r3_uniq_rel_locator(rel);
-        let e = (sift_l0_hot_claim(sift_r3_l0_hot_table_hot(t), &loc, part_id)).cast();
-        hold(e)
-    }
+
+pub(crate) fn is_hot(rel: &HostRel, part_id: u64) -> Result<bool, SiftError> {
+    let Some(table) = HotTable::get()? else {
+        return Ok(false);
+    };
+    Ok(table.find(rel, part_id)?.is_some_and(|slab| slab.is_open()))
 }
-fn hot_entry(
-    t: *mut c_void,
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    href: bool,
-) -> Result<(Option<*mut c_void>, u32, u32), SiftError> {
-    unsafe {
-        let shm = find_held(t, rel, part_id)?;
-        let dir = if !shm.is_null() { sift_r3_l0_shm_dir_blk(shm.cast_const().cast()) } else { INVALID_BLOCK_NUMBER };
-        fence(Ordering::Acquire);
-        let miss = if dir == INVALID_BLOCK_NUMBER {
-            SIFT_L0_NOT_HOT
-        } else if (sift_r3_l0_shm_heapref(shm.cast_const().cast()) != 0) != href {
-            SIFT_L0_OTHER_KIND
-        } else {
-            let mut entry = [0u64; 24];
-            let matches =
-                match sift_r3_l0_manifest_route_check_try(rel, part_id, key_lo, key_hi, entry.as_mut_ptr().cast()) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        unhold(shm);
-                        return Err(e);
-                    }
-                };
-            if matches {
-                return Ok((Some(shm), dir, 0));
-            }
-            SIFT_L0_HOT_MOVED
-        };
-        if !shm.is_null() {
-            unhold(shm);
-        }
-        Ok((None, dir, miss))
-    }
-}
-pub(crate) fn lock_range_impl(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    entry_out: *mut c_void,
-) -> Result<bool, SiftError> {
-    unsafe {
-        PartLock::Change.of(&*rel, part_id).acquire(LockMode::EXCLUSIVE)?;
-        let ok = match sift_r3_l0_manifest_route_check_try(rel, part_id, key_lo, key_hi, entry_out) {
-            Ok(v) => v,
-            Err(e) => {
-                PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
-                return Err(e);
-            }
-        };
-        if !ok {
-            PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
-        }
-        Ok(ok)
-    }
-}
-pub(crate) fn hot_flush_impl(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    anchor: u32,
-    started: *const u64,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let t = sift_r3_l0_hot_table_try_c();
-        let shm = if !t.is_null() { claim_held(t, rel, part_id)? } else { ptr::null_mut() };
-        if shm.is_null() && !started.is_null() && !t.is_null() {
-            return Ok(false);
-        }
-        let res = sift_r3_l0_hot_flush_body_try(t, shm.cast(), &*rel, part_id, key_lo, spec, anchor, started);
-        if !shm.is_null() {
-            unhold(shm);
-        }
-        let (admitted, has_part, mut part) = res?;
-        if admitted {
-            let lvl = *pd_level_mut(&mut part);
-            sift_r3_l0_hot_flush_post_try(&*rel, part_id, has_part, lvl)?;
-        }
-        Ok(admitted)
-    }
-}
-pub unsafe fn sift_r3_l0_settle(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    e: *const c_void,
-    href: bool,
-    busy: bool,
-) -> Result<i32, SiftError> {
-    unsafe {
-        let t = sift_r3_l0_hot_table_try_c();
-        if t.is_null() {
-            return Ok(SIFT_L0_COLD);
-        }
-        let (mut is_dir, mut other_kind, mut l0_head) = (false, false, INVALID_BLOCK_NUMBER);
-        let mut tv = [0u64; 36];
-        sift_r3_l0_hot_peek_head_try(
-            rel,
-            e.cast(),
-            part_id,
-            href,
-            &mut is_dir,
-            &mut other_kind,
-            &mut l0_head,
-            tv.as_mut_ptr().cast(),
-        )?;
-        if other_kind || (!is_dir && !sift_r3_l0_hot_partition_is_hot(rel, part_id, busy)) {
-            return Ok(SIFT_L0_COLD);
-        }
-        let shm = claim_held(t, rel, part_id)?;
-        if shm.is_null() {
-            return Ok(if is_dir { SIFT_L0_REFUSED } else { SIFT_L0_COLD });
-        }
-        let result = sift_r3_l0_hot_settle_body_try(
-            rel,
-            t,
-            shm.cast(),
-            e.cast(),
-            part_id,
-            key_lo,
-            href,
-            is_dir,
-            l0_head,
-            tv.as_ptr().cast(),
-        );
-        unhold(shm);
-        if let Err(error) = result {
-            crate::f2::manifest::fsm::rt_sweep::note_orphans(&*rel);
-            return Err(error);
-        }
-        Ok(SIFT_L0_HOT)
-    }
-}
-pub unsafe fn sift_l0_hot_active(rel: *mut HostRel, part_id: u64) -> bool {
-    unsafe {
-        let t = sift_r3_l0_hot_table_try_c();
-        let Ok(shm) = find_held(t, rel, part_id) else {
-            return false;
-        };
-        if shm.is_null() {
-            return false;
-        }
-        let active = sift_r3_l0_shm_dir_blk(shm.cast_const().cast()) != INVALID_BLOCK_NUMBER;
-        unhold(shm);
-        active
-    }
-}
-/// Gives `recs` to the shard of this backend when the partition is hot, and says how that ended. `applied` counts those
-/// that are stored, also when an error follows.
-pub(crate) unsafe fn hot_write(
-    rel: *mut HostRel,
-    part_id: u64,
-    (key_lo, key_hi): (*const u8, *const u8),
-    href: bool,
-    bounds: *const CL0Bounds,
+
+/// Gives `recs`, batches of rows or with `refs` references, to the shard of this backend when the partition is hot, and
+/// says how that ended. `applied` counts those that are stored, also when an error follows.
+pub(crate) fn hot_write(
+    rel: &HostRel,
+    range: &PartRange,
+    refs: bool,
+    bounds: Option<&CL0Bounds>,
     recs: &[&[u8]],
     applied: &mut usize,
 ) -> Result<u32, SiftError> {
-    unsafe {
-        let t = sift_r3_l0_hot_table_try_c();
-        let (shm, dir, miss) = hot_entry(t, rel, part_id, key_lo, key_hi, href)?;
-        let Some(shm) = shm else {
-            return Ok(miss);
-        };
-        let written = hot_widen_bounds_impl(rel, part_id, key_lo, key_hi, dir, bounds).and_then(|widened| {
-            if !widened {
-                return Ok(SIFT_L0_GC_STALE);
-            }
-            let shard = sift_r3_l0_hot_my_shard() as u16 | if href { SIFT_L0_GC_SHARD_HEAPREF } else { 0 };
-            hot_write_shard(t, shm, rel, part_id, key_lo, shard, dir, recs, applied)
-        });
-        unhold(shm);
-        written
+    let Some(table) = HotTable::get()? else {
+        return Ok(SIFT_L0_NOT_HOT);
+    };
+    let Some(slab) = table.find(rel, range.part_id)? else {
+        return Ok(SIFT_L0_NOT_HOT);
+    };
+    let dir = slab.dir_blk();
+    fence(Ordering::Acquire);
+    if dir == INVALID_BLOCK_NUMBER {
+        return Ok(SIFT_L0_NOT_HOT);
     }
-}
-pub unsafe fn sift_r3_l0_lock_busy(rel: *mut HostRel, part_id: u64, out: &mut bool) -> Result<(), SiftError> {
-    unsafe {
-        let got = PartLock::Change.of(&*rel, part_id).try_acquire(LockMode::EXCLUSIVE)?;
-        if got {
-            PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
-        }
-        *out = !got;
-        Ok(())
+    if slab.holds_refs() != refs {
+        return Ok(SIFT_L0_OTHER_KIND);
     }
+    if route(rel, range)?.is_none() {
+        return Ok(SIFT_L0_HOT_MOVED);
+    }
+    if let Some(bounds) = bounds
+        && !widen_bounds(rel, range, dir, bounds)?
+    {
+        return Ok(SIFT_L0_GC_STALE);
+    }
+    write_shard(table, &slab, rel, range, refs, dir, recs, applied)
 }
-pub unsafe fn sift_r3_l0_lock_range(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    entry_out: *mut c_void,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { *out = lock_range_impl(rel, part_id, key_lo, key_hi, entry_out)? };
-    Ok(())
-}
-pub unsafe fn sift_r3_l0_hot_test_hold_fatal(rel: *mut HostRel, part_id: u64) -> Result<(), SiftError> {
-    unsafe {
-        let t = sift_r3_l0_hot_table_try_c();
-        let shm = if !t.is_null() { claim_held(t, rel, part_id)? } else { ptr::null_mut() };
-        if shm.is_null() {
+
+#[cfg(feature = "testing")]
+pub mod testing {
+    //! What tests ask of the table of hot partitions.
+
+    use sift_f2_l0::staged::PartRange;
+
+    use super::{HostRel, HotTable, INVALID_BLOCK_NUMBER, Sharing, SiftError, SlabPage, lock_range, settle};
+    use crate::f2::storage::l0::ops::SIFT_COMB_HOT_STREAK;
+    use crate::f2::storage::l0::ops::pg::calls::exit_holding_slab;
+
+    /// Ends the backend while it holds the entry of the partition.
+    pub fn exit_holding(rel: &HostRel, part_id: u64) -> Result<(), SiftError> {
+        let held = HotTable::get()?.map(|table| table.claim(rel, part_id)).transpose()?.flatten();
+        if held.is_none() {
             return Err(SiftError::invalid(format!("sift: no entry of the hot partitions for partition {part_id}")));
         }
-        sift_r3_l0_hot_test_fatal_try(part_id)?;
-        Ok(())
+        exit_holding_slab(part_id)
     }
-}
-pub unsafe fn sift_r3_l0_hot_test_draining(
-    rel: *mut HostRel,
-    part_id: u64,
-    anchor: u32,
-    out: &mut u32,
-) -> Result<(), SiftError> {
-    *out = unsafe { sift_r3_l0_hot_test_draining_try(rel, part_id, anchor)? };
-    Ok(())
-}
-pub unsafe fn sift_r3_l0_hot_test_promote(
-    rel: *mut HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    href: bool,
-    out: &mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let pid = pe_part_id(part.cast());
-        let mut e = [0u64; 24];
-        if !lock_range_impl(rel, pid, pe_key_lo(part.cast()), pe_key_hi(part.cast()), e.as_mut_ptr().cast())? {
-            *out = false;
-            return Ok(());
+
+    /// The directory that drains behind the one at `anchor`.
+    pub fn draining_dir(rel: &HostRel, part_id: u64, anchor: u32) -> Result<u32, SiftError> {
+        if anchor == INVALID_BLOCK_NUMBER {
+            return Ok(anchor);
         }
-        let ep = e.as_ptr().cast::<u8>();
-        let epid = pe_part_id(ep);
-        let mut route = SIFT_L0_COLD;
-        for _ in 0..SIFT_COMB_HOT_STREAK {
-            if route == SIFT_L0_HOT {
-                break;
-            }
-            route = match sift_r3_l0_settle(rel, epid, pe_key_lo(ep), e.as_ptr().cast(), href, true) {
-                Ok(v) => v,
-                Err(err) => {
-                    PartLock::Change.of(&*rel, epid).release(LockMode::EXCLUSIVE);
-                    return Err(err);
-                }
-            };
-        }
-        PartLock::Change.of(&*rel, epid).release(LockMode::EXCLUSIVE);
-        *out = route == SIFT_L0_HOT;
-        Ok(())
+        Ok(SlabPage::read(rel, part_id as u32, anchor)?.directory()?.draining_slab_blk)
     }
-}
-pub unsafe fn sift_l0_hot_test_holders(rel: *mut HostRel, part_id: u64) -> u32 {
-    unsafe {
-        let t = sift_r3_l0_hot_table_try_c();
-        let Ok(shm) = find_held(t, rel, part_id) else {
-            return 0;
+
+    /// Makes the partition hot, as writers do who often wait for each other. Returns whether it is.
+    pub fn promote(rel: &HostRel, range: &PartRange, refs: bool) -> Result<bool, SiftError> {
+        let Some((_lock, entry)) = lock_range(rel, range)? else {
+            return Ok(false);
         };
-        if shm.is_null() {
-            return 0;
+        for _ in 0..SIFT_COMB_HOT_STREAK {
+            if settle(rel, &entry, refs, true)? == Sharing::Hot {
+                return Ok(true);
+            }
         }
-        let n = sift_r3_l0_shm_active(shm.cast_const().cast()).saturating_sub(1);
-        unhold(shm);
-        n
+        Ok(false)
+    }
+
+    /// How many others hold the entry of the partition.
+    pub fn holders(rel: &HostRel, part_id: u64) -> Result<u32, SiftError> {
+        let held = HotTable::get()?.map(|table| table.find(rel, part_id)).transpose()?.flatten();
+        Ok(held.map_or(0, |slab| slab.holders().saturating_sub(1)))
     }
 }

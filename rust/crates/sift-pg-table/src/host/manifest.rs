@@ -230,6 +230,6 @@ rs_unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32;
 rs_unsafe fn sift_col_delta_stage_compact(st: *mut CSiftColDeltaStage);
 rs_unsafe fn sift_col_delta_stage_drop_sub(st: *mut CSiftColDeltaStage, sub: u32);
 rs_unsafe fn sift_col_delta_stage_free(st: *mut CSiftColDeltaStage);
-c_unsafe fn sift_col_delta_stage_holds_in(stage: *const c_void, lo: u64, hi: u64) -> bool;
+c_unsafe fn sift_col_delta_stage_holds_in(stage: *const CSiftColDeltaStage, lo: u64, hi: u64) -> bool;
 rs_unsafe fn sift_col_delta_stage_normalize_top(st: *mut CSiftColDeltaStage, top_xid: u32);
 }

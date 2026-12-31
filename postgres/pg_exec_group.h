@@ -442,27 +442,6 @@ typedef struct BuildMetadata
 	int32 reserved_indices[3];
 } BuildMetadata;
 
-typedef struct BuildRuntime
-{
-	uint64 value;
-	uint64 size;
-	uint64 reserved_values[4];
-	int64 reserved_positions[2];
-	double reserved_costs[2];
-	void * state;
-	void * relation;
-	void * page;
-	void * reserved_pointers[7];
-	uint32 oid;
-	uint32 reserved_ids[7];
-	int32 kind;
-	int32 mode;
-	int32 result_code;
-	int32 count;
-	int32 detail;
-	int32 reserved_indices[3];
-} BuildRuntime;
-
 typedef struct BuildIndex
 {
 	uint64 value;
@@ -494,34 +473,6 @@ typedef struct BuildIndex
 	int32 detail;
 	int32 reserved_indices[3];
 } BuildIndex;
-
-typedef struct StageRows
-{
-	uint64 value;
-	uint64 size;
-	uint64 reserved_values[4];
-	int64 reserved_positions[2];
-	double reserved_costs[2];
-	void * relation;
-	void * rows;
-	void * page;
-	void * buffer;
-	void * source;
-	void * target;
-	void * entry;
-	void * reserved_pointers[3];
-	uint32 oid;
-	uint32 block;
-	uint32 part_id;
-	uint32 reserved_ids[5];
-	int32 kind;
-	int32 mode;
-	int32 result_code;
-	int32 count;
-	int32 detail;
-	int32 ordinal;
-	int32 reserved_indices[2];
-} StageRows;
 
 typedef struct DeleteMetadata
 {

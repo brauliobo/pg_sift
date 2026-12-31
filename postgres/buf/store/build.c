@@ -29,21 +29,6 @@ sift_alloc_grow(Size cap, Size need, const char *what)
 	return Min(Max(need, cap > MaxAllocSize / 2 ? MaxAllocSize : cap * 2), MaxAllocSize);
 }
 
-static inline bool
-sift_comb_queue_hot(SiftCombQueue *q)
-{
-	return pg_atomic_read_u32(&q->contend_streak) >= SIFT_COMB_HOT_STREAK || pg_atomic_read_u32(&q->hot_epoch) > 0;
-}
-
-static inline void
-sift_comb_queue_cool(SiftCombQueue *q)
-{
-	uint32		epoch = pg_atomic_read_u32(&q->hot_epoch);
-
-	if (pg_atomic_read_u32(&q->contend_streak) < SIFT_COMB_HOT_STREAK && epoch > 0)
-		pg_atomic_write_u32(&q->hot_epoch, epoch - 1);
-}
-
 
 PGDLLEXPORT void sift_f2_build_worker(dsm_segment *seg, shm_toc *toc);
 PGDLLEXPORT void sift_f2_validate_worker(dsm_segment *seg, shm_toc *toc);
@@ -68,7 +53,6 @@ Datum sift_test_col_building(PG_FUNCTION_ARGS) { PG_RETURN_OID(sift_col_building
 
 static SiftF2Build *bl_active_worker_build;
 static SiftL0Table *bl_hot_table;
-static SiftSpoolPool bl_update_pool;
 
 /* ---- C callback trampolines ---- */
 static SiftRowBuf *bl_new_rb(void *ctx pg_attribute_unused(), const SiftPartSpec *spec) { return sift_rowbuf_new(spec); }
@@ -117,6 +101,82 @@ bl_val_insert(HeapTuple tup, ItemPointer root, BlValInsert *ins) {
 	}
 	ExecClearTuple(ins->slot);
 	MemoryContextSwitchTo(old);
+}
+
+/* ---- What the row buffer asks of C ---- */
+/* Counts one of `SiftL0Event`. */
+void sift_l0_note(int event) { SIFT_L0_NOTE(event); }
+
+/* Counts a step that a test looks for: of the deletes and updates a stage holds back, of its flush, or of derived data. */
+void
+sift_l0_phase_visit(int group, int which)
+{
+	if (group == 1)
+		sift_phase_visit(which == 0	  ? sift_resource_id(col_stage_delete, index_deletes_visits, count)
+						 : which == 1 ? sift_resource_id(col_stage_delete, stage_del_index_reset_visits, count)
+						 : which == 2 ? sift_resource_id(col_stage_delete, stage_del_stream_visits, count)
+						 : which == 3 ? sift_resource_id(col_stage_update, queue_update_visits, count)
+						 : which == 4 ? sift_resource_id(col_stage_update, take_update_visits, count)
+						 : which == 5 ? sift_resource_id(col_stage_update, drain_updates_visits, count)
+								  : sift_resource_id(col_stage_update, updates_end_sub_visits, count));
+	else if (group == 2)
+		sift_phase_visit(which == 0	  ? sift_resource_id(col_stage_flush, flush_parts_visits, count)
+						 : which == 1 ? sift_resource_id(col_stage_flush, delete_run_visits, count)
+						 : which == 2 ? sift_resource_id(col_stage_flush, write_stage_visits, count)
+						 : which == 3 ? sift_resource_id(col_stage_flush, drop_done_deletes_visits, count)
+						 : which == 4 ? sift_resource_id(col_stage_flush, reroute_visits, count)
+								  : sift_resource_id(col_stage_flush, write_deletes_visits, count));
+	else
+		sift_phase_visit(sift_resource_id(col_derived_demand, flushed_rows_visits, count));
+}
+
+/* The shard of a slab that this backend writes to. */
+uint32 sift_l0_my_shard(void) { return sift_l0_shard_of(sift_shm_my_procno(), SIFT_L0_SHARD_ABS_MAX); }
+
+void
+sift_stage_note_flush(void)
+{
+#ifdef SIFT_TESTING
+	sift_stage_flushes++;
+#endif
+}
+
+void
+sift_stage_note_sub_scan(void)
+{
+#ifdef SIFT_TESTING
+	sift_stage_sub_scans++;
+#endif
+}
+
+/* The shared table of slabs that several writers fill, or NULL without shared memory. */
+SiftL0Table *
+sift_l0_hot_table(void)
+{
+	if (!bl_hot_table) {
+		void	   *raw = sift_dsm_try(TABLE_NAME, sizeof(SiftL0Table) + PG_CACHE_LINE_SIZE, bl_table_init);
+
+		if (raw) {
+			sift_shm_register_before_exit(bl_hot_exit_cb, 0);
+			bl_hot_table = (SiftL0Table *) TYPEALIGN(PG_CACHE_LINE_SIZE, raw);
+			sift_tranche_register(bl_hot_table->hot.claim_lock.tranche, TRANCHE_NAME);
+		}
+	}
+	return bl_hot_table;
+}
+
+/* How busy the writers of a partition are. */
+SiftCombQueue *sift_l0_part_queue(Relation rel, uint64 part_id) { return &sift_part_stripes()[sift_part_shard_stripe(&rel->rd_locator, part_id, 0)]; }
+
+/* Whether a test wants the step `tag` to fail. */
+bool
+sift_test_dsm_fails(const char *tag)
+{
+#ifdef SIFT_TESTING
+	return sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, tag) != NULL;
+#else
+	return false;
+#endif
 }
 
 /* ---- Infallible fast leaf dispatchers ---- */
@@ -235,21 +295,6 @@ sift_pg_f2_bl_fast1(BuildMetadata *r) {
 								 : w == 6 ? sift_resource_id(col_build_stage, stage_next_visits, count)
 								 : w == 7 ? sift_resource_id(col_build_stage, f2_build_stage_begin_visits, count)
 										  : sift_resource_id(col_build_stage, f2_stage_begin_visits, count));
-			else if (s == 1 && w >= 0 && w <= 6)
-				sift_phase_visit(w == 0	  ? sift_resource_id(col_stage_delete, index_deletes_visits, count)
-								 : w == 1 ? sift_resource_id(col_stage_delete, stage_del_index_reset_visits, count)
-								 : w == 2 ? sift_resource_id(col_stage_delete, stage_del_stream_visits, count)
-								 : w == 3 ? sift_resource_id(col_stage_update, queue_update_visits, count)
-								 : w == 4 ? sift_resource_id(col_stage_update, take_update_visits, count)
-								 : w == 5 ? sift_resource_id(col_stage_update, drain_updates_visits, count)
-										  : sift_resource_id(col_stage_update, updates_end_sub_visits, count));
-			else if (s == 2 && w >= 0 && w <= 5)
-				sift_phase_visit(w == 0	  ? sift_resource_id(col_stage_flush, flush_parts_visits, count)
-								 : w == 1 ? sift_resource_id(col_stage_flush, delete_run_visits, count)
-								 : w == 2 ? sift_resource_id(col_stage_flush, write_stage_visits, count)
-								 : w == 3 ? sift_resource_id(col_stage_flush, drop_done_deletes_visits, count)
-								 : w == 4 ? sift_resource_id(col_stage_flush, reroute_visits, count)
-										  : sift_resource_id(col_stage_flush, write_deletes_visits, count));
 		}
 		else if (k == 4) {
 			if (s == 7) {
@@ -285,92 +330,6 @@ sift_pg_f2_bl_fast1(BuildMetadata *r) {
 						 : shm_mq_detach((shm_mq_handle *) r->index);
 		}
 	}
-}
-
-void
-sift_pg_f2_bl_fast2(BuildRuntime *r) {
-	int32		k = r->kind, s = r->mode;
-	if (k == 0)
-		s == 0	 ? (void) (r->result_code = bms_is_member(r->result_code, BL_C(Bitmapset, r->state)))
-		: s == 1 ? (void) (r->relation = bms_del_member(BL_M(Bitmapset, r->state), r->result_code))
-		: s == 2 ? bms_free(BL_M(Bitmapset, r->state))
-		: s == 3 ? (void) (r->value = U64FromFullTransactionId(ReadNextFullTransactionId()))
-		: s == 4 ? (void) (r->value = U64FromFullTransactionId(
-							   sift_xid_fxid_at(FullTransactionIdFromU64(r->value), r->oid)))
-				 : (void) (r->value = U64FromFullTransactionId(sift_xid_fxid_at(
-							   ReadNextFullTransactionId(), GetOldestNonRemovableTransactionId(NULL))));
-	else if (k == 1) {
-		if (s == 0) {
-			if (!bl_hot_table) {
-				void	   *raw = sift_dsm_try(TABLE_NAME, sizeof(SiftL0Table) + PG_CACHE_LINE_SIZE, bl_table_init);
-				if (raw) {
-					sift_shm_register_before_exit(bl_hot_exit_cb, 0);
-					bl_hot_table = (SiftL0Table *) TYPEALIGN(PG_CACHE_LINE_SIZE, raw);
-					sift_tranche_register(bl_hot_table->hot.claim_lock.tranche, TRANCHE_NAME);
-				}
-			}
-			r->state = bl_hot_table;
-		}
-		else if (s == 3)
-			(SIFT_L0_NOTE(SIFT_L0_EV_SLAB_FLUSH), (void) SIFT_L0_NOTE_IF(r->result_code, SIFT_L0_EV_HREF_FLUSH));
-		else
-			s == 1	 ? (void) (r->oid = sift_l0_shard_of(sift_shm_my_procno(), SIFT_L0_SHARD_ABS_MAX))
-			: s == 2 ? (void) (r->relation = &sift_part_stripes()[sift_part_shard_stripe(
-								   &((Relation) r->state)->rd_locator, r->value, r->oid)])
-			: s == 4 ? (void) SIFT_L0_NOTE(SIFT_L0_EV_COLD_HREF_FLUSH)
-			: s == 5 ? (void) SIFT_L0_NOTE(SIFT_L0_EV_DIRECT_L1)
-			: s == 7 ? (void)
-#ifdef SIFT_TESTING
-						   (sift_stage_flushes += (r->result_code != 0))
-#else
-						   0
-#endif
-			: s == 8 ? (void)
-#ifdef SIFT_TESTING
-						   (sift_stage_sub_scans++)
-#else
-						   0
-#endif
-			: s == 9  ? (void) (r->value = (uint64) work_mem * 1024)
-			: s == 10 ? relation_close((Relation) r->state, NoLock)
-			: s == 11 ? (void) (r->result_code = sift_quarantine_skips((Relation) r->state, SIFT_SKIP_WRITE))
-			: s == 12 ? (void) (r->result_code = !BL_C(SiftTxnStage, r->state)->host_holds_in ||
-											 BL_C(SiftTxnStage, r->state)
-												 ->host_holds_in(BL_C(SiftTxnStage, r->state)->host_stage,
-																 r->value, r->size))
-			: s == 13 ? PopActiveSnapshot()
-			: s == 14 ? (void) (r->result_code =
-#ifdef SIFT_TESTING
-									(sift_test_dsm_fail != NULL &&
-									 strstr(sift_test_dsm_fail, BL_C(char, r->state)) != NULL)
-#else
-									0
-#endif
-									)
-			: (void) (r->result_code = ((Relation) r->state)->rd_index != NULL);
-	}
-	else if (k == 2)
-		s == 0	  ? (void) (r->state = &bl_update_pool)
-		: s == 1  ? (void) (bl_update_pool = (SiftSpoolPool){0})
-		: s == 2  ? (void) (bl_update_pool.budget = (Size) r->value)
-		: s == 4  ? BL_C(SiftL0PageIO, r->state)->read_unlock(BL_C(SiftL0PageIO, r->state)->ctx, r->oid)
-		: s == 5  ? (void) (r->result_code = ActiveSnapshotSet(), r->count = IsInParallelMode(),
-							r->detail = FirstSnapshotSet)
-		: s == 7  ? sift_xlog_catch_release(BL_M(SiftXlog, r->state), r->oid, (Buffer) r->result_code)
-		: s == 8  ? sift_xlog_abort_release(BL_M(SiftXlog, r->state))
-		: s == 9  ? (r->result_code == 0
-						 ? sift_uncommitted_guard_init(BL_M(SiftUncommittedGuard, r->state), (Relation) r->relation)
-					 : r->result_code == 1
-						 ? sift_uncommitted_guard_disarm(BL_M(SiftUncommittedGuard, r->state))
-						 : sift_uncommitted_guard_finish(BL_M(SiftUncommittedGuard, r->state), r->count != 0))
-		: s == 11 ? (void) (r->result_code = sift_comb_queue_hot(BL_M(SiftCombQueue, r->state)))
-		: s == 12 ? sift_comb_queue_cool(BL_M(SiftCombQueue, r->state))
-		: s == 13 ? (void) SIFT_L0_NOTE_IF(r->result_code, SIFT_L0_EV_STORM_DEFER)
-		: s == 14 ? (void) (r->result_code = sift_partentry_is_tail_backed(BL_C(SiftPartitionEntry, r->state)))
-		: s == 15 ? sift_fsm_release_unpublished_blocks_quiet((Relation) r->state, BL_C(BlockNumber, r->relation),
-															  BL_M(int, r->page))
-		: s == 16 ? (void) (r->oid = (uint32) BufferGetBlockNumber((Buffer) r->result_code))
-				  : (void) (r->result_code = (int) InvalidBuffer);
 }
 
 /* ---- Fallible SIFT_HOST_TRY-guarded leaf dispatcher ---- */

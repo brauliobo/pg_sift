@@ -105,18 +105,6 @@ pub const SIZEOF_PLAN_SNAPSHOT: usize = 608;
 pub const SIZEOF_PARTITION_ENTRY: usize = 192;
 pub const SIZEOF_PART_TAIL_VIEW: usize = 264;
 #[inline]
-pub(crate) fn pe_part_id(pe: *const u8) -> u64 {
-    unsafe { *pe.cast() }
-}
-#[inline]
-pub(crate) fn pe_key_lo(pe: *const u8) -> *const u8 {
-    unsafe { pe.add(8) }
-}
-#[inline]
-pub(crate) fn pe_key_hi(pe: *const u8) -> *const u8 {
-    unsafe { pe.add(48) }
-}
-#[inline]
 pub(crate) fn tv_l0_head(tv: *const u8) -> u32 {
     unsafe { *tv.add(28).cast() }
 }

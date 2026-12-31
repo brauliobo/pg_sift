@@ -6346,6 +6346,7 @@ unsafe extern "C-unwind" {
     pub fn ResourceOwnerEnlarge(owner: ResourceOwner);
     pub fn ResourceOwnerRemember(owner: ResourceOwner, value: Datum, kind: *const ResourceOwnerDesc);
     pub fn ResourceOwnerForget(owner: ResourceOwner, value: Datum, kind: *const ResourceOwnerDesc);
+    pub static mut FirstSnapshotSet: bool;
     pub static mut TransactionXmin: TransactionId;
     pub static mut SnapshotSelfData: SnapshotData;
     pub static mut SnapshotAnyData: SnapshotData;
@@ -7865,6 +7866,7 @@ unsafe extern "C-unwind" {
         escontext: *mut Node,
     ) -> *mut RangeType;
     pub fn stringToQualifiedNameList(string: *const ::core::ffi::c_char, escontext: *mut Node) -> *mut List;
+    pub fn RelidByRelfilenumber(reltablespace: Oid, relfilenumber: RelFileNumber) -> Oid;
     pub static mut row_security: bool;
     pub fn check_enable_rls(relid: Oid, checkAsUser: Oid, noError: bool) -> ::core::ffi::c_int;
     pub fn deparse_expression(

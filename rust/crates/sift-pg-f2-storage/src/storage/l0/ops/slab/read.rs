@@ -9,12 +9,12 @@ use sift_f2_l0::batch_wire::BatchHeader;
 use sift_f2_l0::rows::Rows;
 use sift_f2_l0::rows::batch::{Pick, batch_tids};
 use sift_host::SiftError;
+use sift_pg_base::pg::RelFields as _;
 use sift_pg_table::rows::{layout_of, new_rows};
 
 use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::delvec::CChainStamp;
-use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_rel_has_index;
 use crate::f2::storage::l0::ops::pg::href::href_rows;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabRefs, SlabWalk};
 use crate::f2::storage::l0::rowbuf::CRowBuf;
@@ -83,7 +83,7 @@ unsafe fn read_refs(
 ) -> Result<SlabRead, SiftError> {
     // SAFETY: the caller promises it.
     unsafe {
-        if !sift_r3_l0h_rel_has_index(ptr::from_ref(rel).cast_mut()) {
+        if rel.index().is_none() {
             return Err(corrupt_err(format!(
                 "Block {head}: the slab of partition {part_id} is marked as references to a heap, which a table does not have."
             )));

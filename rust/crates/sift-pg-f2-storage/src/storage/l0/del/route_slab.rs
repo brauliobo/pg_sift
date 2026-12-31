@@ -13,6 +13,7 @@ use crate::f2::storage::l0::del::{
     sift_r3_del_pd_append_try, sift_r3_del_pd_stamp_unsettled_try, sift_r3_del_rel_index_invalid,
 };
 use crate::f2::storage::l0::delvec::{CChainStamp, xid_is_normal};
+use crate::f2::storage::l0::ops::slab_flush::{flush_slab, slab_is_free};
 use crate::f2::storage::l0::ops::slab_flush_rows;
 use core::ffi::c_int;
 use core::ptr;
@@ -101,15 +102,7 @@ fn chain_ready_impl(
                 return Ok(ready || (first && min_normal == 0));
             }
             if check_slab && (flags & SIFT_PEND_DEL_WAIT_SLAB) != 0 {
-                let mut avail = false;
-                if may_flush_slab {
-                    crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_available(
-                        rel,
-                        e.cast(),
-                        &mut avail,
-                    )?;
-                }
-                if !may_flush_slab || !avail {
+                if !may_flush_slab || !slab_is_free(&*rel, &*e.cast())? {
                     if !blocked_slab.is_null() {
                         *blocked_slab = tv.l0_head();
                     }
@@ -238,14 +231,7 @@ fn route_finish_impl(
             }
             sift_pg_base::pg::check_interrupts()?;
             if blocked_slab != INVALID_BLOCK_NUMBER {
-                crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
-                    rel,
-                    part_id,
-                    cur_key.as_ptr(),
-                    spec,
-                    blocked_slab,
-                    &mut false,
-                )?;
+                flush_slab(&*rel, part_id, &cur_key, blocked_slab)?;
             }
             let mut resolved = 0;
             sift_r3_del_bulk_try(

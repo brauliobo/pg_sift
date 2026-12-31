@@ -77,6 +77,15 @@ impl PgBuf {
         unsafe { &*self.page }
     }
 
+    /// The page, for a change that is logged otherwise than by a [`PgXlog`].
+    pub(crate) fn page_mut(&mut self) -> Result<&mut Page, SiftError> {
+        if self.lock != Lock::Exclusive {
+            return Err(SiftError::invariant("A page needs an exclusive lock to change."));
+        }
+        // SAFETY: the pin keeps the page in place, and the lock keeps everyone else out.
+        Ok(unsafe { &mut *self.page })
+    }
+
     pub fn block(&self) -> u32 {
         // SAFETY: the buffer is pinned.
         unsafe { sift_f2_pg_buf_blkno(self.buf) }

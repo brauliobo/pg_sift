@@ -1,226 +1,385 @@
-use crate::abi::sift_types::CSiftPartSpec;
-use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
-use crate::f2::manifest::mf::io::CSiftManifestEdit;
-use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
-use crate::f2::storage::abi::base::CPartDesc;
-use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail};
-use crate::f2::storage::compact::runner::part_io::sift_compact_release_outputs_quiet;
-use crate::f2::storage::granule::part::write_abi::CPartAdmission;
-use crate::f2::storage::l0::gc_retire::{dir_release, flush_retire};
-use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
-use crate::f2::storage::l0::ops::pg::slab::CHrefIo;
-use crate::f2::storage::l0::ops::shard_dir::{
-    CL0Flush, CL0ShardShm, sift_l0_flush_epoch, sift_r3_l0_flush_publish, sift_r3_l0_flush_seal,
-};
-use crate::f2::storage::l0::ops::slab::{read_slab, slab_write_part};
-use crate::f2::storage::l0::ops::{SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES, sift_f2_spec_key_sig};
-use crate::storage::l0::ops::pg::l0_hot::{
-    DirFlushStamp, HotFlushCtx, dir_flush_stamp, hot_gate, hot_shm_load_sync, hot_xid_floor, requeue_draining_flush,
-    rs_admit_hot_part, rs_flush_anchor, rs_flush_publish,
-};
+//! Writes the slab that writers share as a part. They go on in a new directory meanwhile.
+
 use core::ffi::c_void;
 use core::ptr;
-use core::sync::atomic::Ordering;
+
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_l0::l0_wire::{L0ShardDirData, SIFT_L0_SHARD_ABS_MAX, slab_page_lsn};
 use sift_f2_l0::rows::batch::Pick;
+use sift_f2_l0::shard_page::seal_slab_page;
+use sift_f2_manifest::BoundBytes;
+use sift_f2_wire::page::page_used;
 use sift_host::SiftError;
-use sift_pg_base::pg::{LockMode, PartLock, RelFields as _};
-use sift_pg_base::zero::FromZeros;
+use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::{HeldHeavyLock, LockMode, PartLock};
 use sift_pg_table::rows::new_rows;
-unsafe fn hot_flush_commit_clear(rel: &HostRel, hf: &mut HotFlushCtx) -> Result<(), SiftError> {
-    let mut edit = <CSiftManifestEdit as FromZeros>::new_zeroed();
-    edit.part_id = hf.part_id;
-    edit.key_lo = hf.key_lo;
-    edit.set_l0_slab = true;
-    edit.new_l0_slab_blk = INVALID_BLOCK_NUMBER;
-    edit.add_parts = (&raw const hf.part).cast();
-    edit.nadd = i32::from(hf.has_part);
-    edit.key_sig = hf.key_sig;
-    edit.committed = &mut hf.committed;
-    manifest_commit_inner(rel, &edit).map(|_| ())
+
+use crate::abi::sift_types::CSiftPartSpec;
+use crate::f2::manifest::fsm::rt_sweep::note_orphans;
+use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::compact::runner::part_io::sift_compact_release_outputs_quiet;
+use crate::f2::storage::compact::runner::vac::maint_api::sift_maint_page_write_cost;
+use crate::f2::storage::granule::part::write_abi::CPartAdmission;
+use crate::f2::storage::l0::gc_retire::{dir_release, release_pages};
+use crate::f2::storage::l0::ops::href::SIFT_L0_REC_PAGES;
+use crate::f2::storage::l0::ops::pg::calls::{
+    BaseChange, L0Gate, cool_part, gate, oldest_xid, request_derived, request_slab_flush, test_fails,
+};
+use crate::f2::storage::l0::ops::pg::heads::{NewSlabHead, part_of_key, part_tail};
+use crate::f2::storage::l0::ops::pg::l0_hot::flush_now_pages;
+use crate::f2::storage::l0::ops::pg::pages::SlabPages;
+use crate::f2::storage::l0::ops::shard_dir::table::{HotSlab, HotTable};
+use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
+use crate::f2::storage::l0::ops::shard_dir::{dir_create, dir_totals, write_dir};
+use crate::f2::storage::l0::ops::slab::{read_slab, slab_write_part};
+use crate::f2::storage::l0::ops::{CL0Totals, sift_f2_spec_key_sig};
+use crate::f2::storage::root::stor::PartitionTier;
+use crate::host::input_ptr;
+
+/// What a slab holds, to see later that nobody added to it.
+#[derive(Copy, Clone, Default, Debug, PartialEq, Eq)]
+struct DirStamp {
+    lsn: u64,
+    used: u64,
+    rows: u64,
+    pages: u64,
 }
 
-unsafe fn hot_flush_read_write_part(
-    rel: &HostRel,
+impl DirStamp {
+    fn of(rel: &HostRel, part_id: u32, dir: u32) -> Result<Self, SiftError> {
+        let mut stamp = Self::default();
+        for page in SlabWalk::new(rel, part_id, dir) {
+            let page = page?;
+            stamp.lsn = stamp.lsn.wrapping_add(slab_page_lsn(page.bytes()));
+            stamp.used += page_used(page.bytes()) as u64;
+            stamp.rows += u64::from(page.header.page_rows);
+            stamp.pages += 1;
+        }
+        Ok(stamp)
+    }
+}
+
+/// A flush of the slab whose directory is at `old_dir`.
+#[derive(Debug)]
+struct HotFlush<'f, 'r> {
+    pages: SlabPages<'r>,
     part_id: u64,
-    anchor: u32,
+    key_lo: &'f BoundBytes,
+    spec: &'f CSiftPartSpec,
+    /// `None` without shared memory.
+    slab: Option<&'f HotSlab>,
+    /// The lock on the partition, while this has it.
+    change: &'f mut Option<HeldHeavyLock>,
+    old_dir: u32,
+    /// The directory that writers use while the part is written.
+    active_dir: Option<u32>,
+    oldest: u64,
+    /// How often writers had changed the slab when it was read.
+    epoch: u64,
+    stamp: DirStamp,
+    /// How many bytes the maintenance step had written at its start. The writers then keep the slab until the size of
+    /// the part is known.
+    started: Option<u64>,
+    part: Option<CPartDesc>,
+    sealed: bool,
+    published: bool,
+}
+
+/// Writes the slab at `dir` of a partition as a part, and returns the part, or one without pages when no row is left.
+/// `None` means that this has to wait: rows were added, or the maintenance step has no room for the part.
+///
+/// The caller holds the partition with `change` and against other flushes.
+pub(crate) fn flush_dir<'r>(
+    rel: &'r HostRel,
+    part_id: u64,
+    key_lo: &BoundBytes,
     spec: &CSiftPartSpec,
-    admission: Option<&CPartAdmission>,
-) -> Result<Option<CPartDesc>, SiftError> {
-    let mut rows = new_rows(spec)?;
-    // SAFETY: the caller has the relation open, and gives the spec of its parts.
-    unsafe {
-        let read = read_slab(rel, part_id, anchor, spec, ptr::null_mut(), &Pick::default(), Some(&mut rows))?;
-        if admission.is_some() {
-            hot_gate(1)?;
-        }
-        slab_write_part(rel, part_id, spec, &mut rows, read.gone, admission)
+    dir: u32,
+    started: Option<u64>,
+    change: &mut Option<HeldHeavyLock>,
+) -> Result<bool, SiftError> {
+    let table = HotTable::get()?;
+    let held = table.map(|table| table.claim(rel, part_id)).transpose()?.flatten();
+    if held.is_none() && started.is_some() && table.is_some() {
+        return Ok(false);
     }
+    let mut flush = HotFlush {
+        pages: SlabPages::new(rel, part_id as u32),
+        part_id,
+        key_lo,
+        spec,
+        slab: held.as_deref(),
+        change,
+        old_dir: dir,
+        active_dir: None,
+        oldest: 0,
+        epoch: 0,
+        stamp: DirStamp::default(),
+        started,
+        part: None,
+        sealed: false,
+        published: false,
+    };
+    let done = flush.run();
+    if done.is_err() {
+        flush.give_up();
+    }
+    let part = flush.part.take();
+    drop(flush);
+    drop(held);
+    let done = done?;
+    if done {
+        after_part(rel, part_id, part.as_ref())?;
+    }
+    Ok(done)
 }
 
-pub unsafe fn sift_r3_l0_hot_flush_body_try(
-    t: *mut c_void,
-    shm: *mut CL0ShardShm,
-    rel: &HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    anchor: u32,
-    started: *const u64,
-) -> Result<(bool, bool, CPartDesc), SiftError> {
-    unsafe {
-        let mut admitted = false;
-        let mut hf = HotFlushCtx {
-            rel: rel.as_ptr(),
-            part_id,
-            key_lo,
-            part: FromZeros::new_zeroed(),
-            has_part: false,
-            seal_committed: false,
-            committed: false,
-            seal_dir: INVALID_BLOCK_NUMBER,
-            key_sig: sift_f2_spec_key_sig(spec),
-            shards: ptr::null_mut(),
-            epoch: 0,
-            started: if started.is_null() { 0 } else { *started },
-            stamp: DirFlushStamp::default(),
+/// Tells who waits for it that the slab of a partition became `part`.
+pub(crate) fn after_part(rel: &HostRel, part_id: u64, part: Option<&CPartDesc>) -> Result<(), SiftError> {
+    cool_part(rel, part_id);
+    let Some(part) = part else {
+        return Ok(());
+    };
+    let change = match part.level & 0xFF {
+        0 => BaseChange::PUBLISHED,
+        2 => BaseChange::REBUILT,
+        _ => BaseChange::COMPRESSED,
+    };
+    request_derived(rel, change)
+}
+
+impl HotFlush<'_, '_> {
+    fn run(&mut self) -> Result<bool, SiftError> {
+        self.start()?;
+        let Some(part) = self.write_part()? else {
+            return Ok(false);
         };
-        let mut h = CHrefIo::zero();
-        sift_r3_l0h_href_io_init((&raw mut h).cast(), rel.as_ptr(), part_id as u32);
-        let budgeted = !started.is_null();
-        let loc = rel.locator();
-        if shm.is_null() && !budgeted {
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-            let run = (|| -> Result<(), SiftError> {
-                if let Some(part) = hot_flush_read_write_part(&*rel, part_id, anchor, &*spec, None)? {
-                    (admitted, hf.part) = (true, part);
-                    hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
-                    hot_flush_commit_clear(rel, &mut hf)?;
-                }
-                Ok(())
-            })();
-            drop(_mcxt);
-            if let Err(e) = run {
-                if hf.committed {
-                    dir_release(&*rel, part_id as u32, anchor, true)?;
-                } else if hf.has_part {
-                    sift_compact_release_outputs_quiet(rel, part_id, (&raw mut hf.part).cast(), 1);
-                }
-                sift_fsm_note_orphans(&loc);
-                return Err(e);
-            }
-            if admitted {
-                dir_release(&*rel, part_id as u32, anchor, true)?;
-            }
-        } else {
-            let mut f = CL0Flush {
-                io: &raw const h.io,
-                gc: t,
-                shm: shm.cast(),
-                old_dir: anchor,
-                active_dir: INVALID_BLOCK_NUMBER,
-                replacement: INVALID_BLOCK_NUMBER,
-                _pad0: 0,
-                floor: 0,
-                flush_now_pages: 0,
-                _pad1: 0,
-            };
-            hf.shards = &raw mut f;
-            let adm_cfg =
-                CPartAdmission { started: 0, before_write: Some(rs_admit_hot_part), arg: (&raw mut hf).cast() };
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
-            let run = (|| -> Result<(), SiftError> {
-                f.floor = hot_xid_floor();
-                if !shm.is_null() {
-                    hot_shm_load_sync(t, &h.io, shm.cast(), rel.as_ptr(), part_id, anchor)?;
-                }
-                if budgeted {
-                    if !shm.is_null() {
-                        hf.epoch = sift_l0_flush_epoch(&mut f);
-                    } else {
-                        hf.stamp = dir_flush_stamp(&*rel, part_id as u32, anchor)?;
-                    }
+        self.part = (part.header_blk != INVALID_BLOCK_NUMBER).then_some(part);
+        if (self.slab.is_some() || self.started.is_some()) && test_fails(c"l0_hot_flush") {
+            return Err(SiftError::limit(
+                "sift test: the part of a hot flush was written and its publication failed (l0_hot_flush)",
+                "Reset sift.test_dsm_fail.",
+            ));
+        }
+        match self.slab {
+            Some(slab) => self.publish(slab)?,
+            None => self.publish_without_slab()?,
+        }
+        Ok(true)
+    }
+
+    fn start(&mut self) -> Result<(), SiftError> {
+        match (self.slab, self.started) {
+            (None, None) => return Ok(()),
+            (None, Some(_)) => self.stamp = DirStamp::of(self.pages.rel, self.pages.part_id, self.old_dir)?,
+            (Some(slab), started) => {
+                self.oldest = oldest_xid()?;
+                slab.sync(&self.pages, self.old_dir)?;
+                if started.is_some() {
+                    self.epoch = slab.epoch();
                 } else {
-                    sift_r3_l0_flush_seal(&mut f, rs_flush_anchor, (&raw mut hf).cast())?;
+                    self.seal(slab)?;
                 }
-                PartLock::Change.of(rel, part_id).release(LockMode::EXCLUSIVE);
-                if !budgeted {
-                    hot_gate(0)?;
-                }
-                let admission = budgeted.then_some(&adm_cfg);
-                if let Some(part) = hot_flush_read_write_part(&*rel, part_id, anchor, &*spec, admission)? {
-                    (admitted, hf.part) = (true, part);
-                    hf.has_part = hf.part.header_blk != INVALID_BLOCK_NUMBER;
-                    if bl_dsm_fail(c"l0_hot_flush") {
-                        return Err(SiftError::limit(
-                            "sift test: the part of a hot flush was written and its publication failed (l0_hot_flush)",
-                            "Reset sift.test_dsm_fail.",
-                        ));
-                    }
-                    if !shm.is_null() {
-                        PartLock::Change.of(rel, part_id).acquire(LockMode::EXCLUSIVE)?;
-                        f.flush_now_pages = if crate::host::sift_maint_here_available() {
-                            SIFT_L0_SLAB_ADAPT_MAX_PAGES
-                        } else {
-                            SIFT_L0_SLAB_WATCHDOG_PAGES
-                        };
-                        let pr = sift_r3_l0_flush_publish(&mut f, rs_flush_publish, (&raw mut hf).cast());
-                        PartLock::Change.of(rel, part_id).release(LockMode::EXCLUSIVE);
-                        pr?;
-                        flush_retire(&*rel, part_id as u32, &f)?;
-                    } else {
-                        let pr = hot_flush_commit_clear(rel, &mut hf);
-                        PartLock::Change.of(rel, part_id).release(LockMode::EXCLUSIVE);
-                        pr?;
-                        dir_release(&*rel, part_id as u32, anchor, true)?;
-                    }
-                }
-                Ok(())
-            })();
-            drop(_mcxt);
-            if let Err(e) = run {
-                if hf.has_part && !hf.committed {
-                    sift_compact_release_outputs_quiet(rel, part_id, (&raw mut hf.part).cast(), 1);
-                }
-                if !shm.is_null()
-                    && !hf.committed
-                    && (hf.seal_committed
-                        || (*shm.cast::<CL0ShardShm>()).dir_blk.load(Ordering::Relaxed) == INVALID_BLOCK_NUMBER)
-                {
-                    let target = if hf.seal_committed { hf.seal_dir } else { anchor };
-                    let _ = hot_shm_load_sync(t, &h.io, shm.cast(), rel.as_ptr(), part_id, target);
-                    if hf.seal_committed {
-                        requeue_draining_flush(rel.as_ptr(), part_id, key_lo, &*shm.cast::<CL0ShardShm>());
-                    }
-                }
-                sift_fsm_note_orphans(&loc);
-                return Err(e);
             }
         }
-        Ok((admitted, hf.has_part, hf.part))
+        *self.change = None;
+        if self.started.is_none() { gate(L0Gate::HotFlush) } else { Ok(()) }
     }
-}
-pub unsafe fn sift_r3_l0_hot_flush_post_try(
-    rel: &HostRel,
-    part_id: u64,
-    has_part: bool,
-    part_level: u8,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut qr = BuildRuntime { kind: 1, mode: 2, state: rel.as_ptr().cast(), ..Default::default() };
-        qr.value = part_id;
-        qr.inspect();
-        let mut cr = BuildRuntime { kind: 2, mode: 12, state: qr.relation.cast(), ..Default::default() };
-        cr.inspect();
-        if has_part {
-            return StageRows { result_code: i32::from(part_level), ..StageRows::new(2, 4, rel.as_ptr()) }
-                .append_result();
+
+    fn write_part(&mut self) -> Result<Option<CPartDesc>, SiftError> {
+        let (rel, part_id, old_dir, spec) = (self.pages.rel, self.part_id, self.old_dir, self.spec);
+        let mut rows = new_rows(spec)?;
+        // SAFETY: the relation is open and `spec` that of its parts. Nothing else uses this value while `admit` may.
+        unsafe {
+            let read = read_slab(rel, part_id, old_dir, spec, ptr::null_mut(), &Pick::default(), Some(&mut rows))?;
+            let mut admission = None;
+            if self.started.is_some() {
+                gate(L0Gate::HotFlushPrepare)?;
+                let arg = ptr::from_mut(self).cast();
+                admission = Some(CPartAdmission { started: 0, before_write: Some(admit), arg });
+            }
+            slab_write_part(rel, part_id, spec, &mut rows, read.gone, admission.as_ref())
+        }
+    }
+
+    /// Whether a part of `bytes` may be written now. The writers get their new directory then.
+    fn admit(&mut self, bytes: u64) -> Result<bool, SiftError> {
+        let lock = PartLock::Change.of(self.pages.rel, self.part_id).hold(LockMode::EXCLUSIVE)?;
+        if !self.is_unchanged()? {
+            return Ok(false);
+        }
+        let Some(slab) = self.slab else {
+            let has_room = self.has_room(bytes)?;
+            *self.change = has_room.then_some(lock);
+            return Ok(has_room);
+        };
+        // SAFETY: the relation is open.
+        let new_pages =
+            unsafe { sift_maint_page_write_cost(self.pages.rel.as_ptr(), 24 + 4 * SIFT_L0_SHARD_ABS_MAX as u64) };
+        let has_room = self.has_room(bytes.saturating_add(new_pages))?;
+        if has_room {
+            self.seal(slab)?;
+        } else {
+            slab.resume(self.old_dir);
+        }
+        Ok(has_room)
+    }
+
+    /// Whether the slab is as it was read. Its writers are kept from it then.
+    fn is_unchanged(&self) -> Result<bool, SiftError> {
+        let rel = self.pages.rel;
+        let entry = part_of_key(rel, self.key_lo)?;
+        if entry.part_id != self.part_id || part_tail(rel, &entry)?.l0_head != self.old_dir {
+            return Ok(false);
+        }
+        match self.slab {
+            Some(slab) => Ok(slab.pause(Some(self.epoch))),
+            None if HotTable::get()?.is_some() => Ok(false),
+            None => Ok(DirStamp::of(rel, self.pages.part_id, self.old_dir)? == self.stamp),
+        }
+    }
+
+    fn has_room(&self, bytes: u64) -> Result<bool, SiftError> {
+        let started = self.started.unwrap_or_default() as i64;
+        let admission = CPartAdmission { started, before_write: None, arg: ptr::null_mut() };
+        let mut ask = PartitionTier {
+            partition: input_ptr(&raw const admission),
+            value: bytes,
+            ..PartitionTier::new(2, 0, self.pages.rel.as_ptr())
+        };
+        // SAFETY: the relation is open, and the admission lives until the answer.
+        unsafe { ask.read_result() }?;
+        Ok(ask.mode != 0)
+    }
+
+    /// Gives the writers a new directory, behind which the old one drains, and closes the pages of the old one.
+    fn seal(&mut self, slab: &HotSlab) -> Result<(), SiftError> {
+        let rel = self.pages.rel;
+        let old = self.pages.read(self.old_dir)?.directory()?;
+        let new = L0ShardDirData::empty(usize::from(old.nshards), old.dir_gen + 1, self.old_dir, old.dir_flags);
+        let (blk, dir) = dir_create(&mut self.pages, new, self.oldest)?;
+        if slab.is_open() {
+            slab.pause(None);
+        }
+        let head = NewSlabHead::new(self.part_id, self.key_lo, blk, dir_totals(&self.pages, &dir, true)?);
+        gate(L0Gate::HotSeal)?;
+        self.active_dir = Some(blk);
+        let entry = part_of_key(rel, self.key_lo)?;
+        if entry.part_id == self.part_id {
+            head.commit_to(rel, &entry, &part_tail(rel, &entry)?, &mut self.sealed)?;
+        } else {
+            head.commit(rel, &mut self.sealed)?;
+        }
+        {
+            let _locks = slab.lock_shards();
+            slab.install(blk, &dir);
+        }
+        let old = self.pages.read(self.old_dir)?.directory()?;
+        let closed: Vec<_> = old.tails().iter().copied().chain([self.old_dir]).collect();
+        for blocks in closed.chunks(SIFT_L0_REC_PAGES) {
+            let mut change = self.pages.change()?;
+            for &blk in blocks {
+                let page = change.open(blk)?;
+                seal_slab_page(change.page_mut(page));
+            }
+            change.finish()?;
         }
         Ok(())
     }
+
+    fn new_head(&self, blk: u32, totals: CL0Totals) -> NewSlabHead<'_> {
+        // SAFETY: the spec is that of the parts of the relation.
+        let key_sig = unsafe { sift_f2_spec_key_sig(self.spec) };
+        let head = NewSlabHead::new(self.part_id, self.key_lo, blk, totals);
+        NewSlabHead { part: self.part.as_ref(), key_sig, ..head }
+    }
+
+    /// Puts the part in the place of the old directory, and what writers added since behind it.
+    fn publish(&mut self, slab: &HotSlab) -> Result<(), SiftError> {
+        let (rel, part) = (self.pages.rel, self.pages.part_id);
+        let Some(active) = self.active_dir else {
+            return Err(SiftError::invariant("a flush publishes a slab that its writers still use"));
+        };
+        let lock = PartLock::Change.of(rel, self.part_id).hold(LockMode::EXCLUSIVE)?;
+        slab.pause(None);
+        let mut dir = self.pages.read(active)?.directory()?;
+        let totals = dir_totals(&self.pages, &dir, false)?;
+        let mut replacement = None;
+        if totals.rows != 0 {
+            let blk = self.pages.take()?;
+            dir.draining_slab_blk = INVALID_BLOCK_NUMBER;
+            dir.dir_gen += 1;
+            write_dir(&mut self.pages, blk, &dir, self.oldest)?;
+            replacement = Some(blk);
+        }
+        let head = replacement.map_or((INVALID_BLOCK_NUMBER, CL0Totals::default()), |blk| (blk, totals));
+        let mut published = false;
+        let committed = self.new_head(head.0, head.1).commit(rel, &mut published);
+        self.published = published;
+        committed?;
+        slab.want_no_flush();
+        if let Some(blk) = replacement {
+            slab.note_flush(&dir, flush_now_pages());
+            slab.install(blk, &dir);
+        }
+        drop(lock);
+        dir_release(rel, part, self.old_dir, true)?;
+        match replacement {
+            Some(_) => release_pages(rel, &[active]),
+            None => dir_release(rel, part, active, false),
+        }
+    }
+
+    /// Puts the part in the place of the slab, which had no other writer: this still has the partition.
+    fn publish_without_slab(&mut self) -> Result<(), SiftError> {
+        let rel = self.pages.rel;
+        let mut published = false;
+        let committed = self.new_head(INVALID_BLOCK_NUMBER, CL0Totals::default()).commit(rel, &mut published);
+        self.published = published;
+        *self.change = None;
+        if published {
+            dir_release(rel, self.pages.part_id, self.old_dir, true)?;
+        }
+        committed
+    }
+
+    /// Leaves the slab to its writers after an error.
+    fn give_up(&mut self) {
+        let rel = self.pages.rel;
+        if !self.published {
+            if let Some(part) = &mut self.part {
+                // SAFETY: the pages of the part are those that this flush wrote, and nothing names them.
+                unsafe { sift_compact_release_outputs_quiet(rel, self.part_id, ptr::from_mut(part).cast(), 1) };
+            }
+            if let Some(slab) = self.slab {
+                self.reopen(slab);
+            }
+        }
+        note_orphans(rel);
+    }
+
+    fn reopen(&self, slab: &HotSlab) {
+        let dir = self.active_dir.filter(|_| self.sealed);
+        if dir.is_none() && slab.is_open() {
+            return;
+        }
+        let _ = slab.sync(&self.pages, dir.unwrap_or(self.old_dir));
+        if dir.is_some() {
+            slab.queue_flush_again();
+            let _ = request_slab_flush(self.pages.rel, self.part_id, self.key_lo, true);
+        }
+    }
 }
-pub unsafe fn sift_r3_l0_hot_test_fatal_try(part_id: u64) -> Result<(), SiftError> {
-    let mut r = StageRows { kind: 2, mode: 5, value: part_id, ..Default::default() };
-    unsafe { r.append_result() }
+
+/// # Safety
+/// `flush` is a [`HotFlush`] that nothing else uses until this returns.
+unsafe extern "C" fn admit(rel: *mut HostRel, bytes: u64, flush: *mut c_void) -> bool {
+    // SAFETY: as the caller promises; only plain values are alive when the error is raised.
+    unsafe {
+        pg_result_out(rel, false, |admitted| {
+            *admitted = (*flush.cast::<HotFlush<'_, '_>>()).admit(bytes)?;
+            Ok(())
+        })
+    }
 }

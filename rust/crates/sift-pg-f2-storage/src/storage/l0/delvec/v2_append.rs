@@ -8,10 +8,11 @@ use crate::f2::storage::l0::delvec::{
     SIFT_DV_DELTA_MAGIC, SIFT_DV_DELTA_MAGIC32, SIFT_DV_DELTA_MAX_MARKS, SIFT_DV_DELTA_SETTLED,
     SIFT_DV_FLAG_ALL_SETTLED, SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_FLAG_HAS_XMAX, SIFT_DV_MAGIC, SIFT_FSM_MAX_EXTENT,
     SIFT_PAGE_PAYLOAD, desc_u32_mut, desc_u64_mut, dv_hdr_is_v2, dv_hdr_ver_ok, payload_bytes, payload_page,
-    sift_r3_dv_image_header, sift_r3_dv_next_fxid, sift_r3_dv_phase_visit, sift_r3_dv_read_page_try,
-    sift_r3_dv_stream_untailed_try, sift_r3_dv_write_delta_try, sift_r3_dv_xid_fxid_at,
+    sift_r3_dv_image_header, sift_r3_dv_phase_visit, sift_r3_dv_read_page_try, sift_r3_dv_stream_untailed_try,
+    sift_r3_dv_write_delta_try, sift_r3_dv_xid_fxid_at,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_base_crc;
+use crate::f2::storage::l0::ops::pg::calls::next_fxid;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::xid::fxid_older;
@@ -179,7 +180,7 @@ fn note_xid(h: &mut CDvHeaderData, xid: u32, next: u64) {
     }
 }
 fn encode_chunks(out: &mut Vec<u8>, h: &mut CDvHeaderData, marks: &mut [CDvMark], room: usize) -> bool {
-    let next = unsafe { sift_r3_dv_next_fxid() };
+    let next = next_fxid();
     sift_host::sort::sort_by(&mut marks[..], &mut |a, b| {
         a.granule
             .cmp(&b.granule)

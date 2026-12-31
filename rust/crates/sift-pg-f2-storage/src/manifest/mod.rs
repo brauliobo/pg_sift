@@ -49,7 +49,7 @@ pub mod legacy_r3 {
     pub use super::fm;
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<81> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<77> = sift_pg_base::FnTable([
     col_vac_sparse::sift_vac_sparse_collect as *const (),
     col_vac_sparse::sift_vac_sparse_probe_hash as *const (),
     col_vac_sparse::sift_vac_sparse_remaps as *const (),
@@ -93,14 +93,10 @@ pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<81> = sift_pg_ba
     mf::rt_read::sift_manifest_any_partition as *const (),
     mf::rt_read::sift_manifest_find_entry_ver as *const (),
     mf::rt_read::sift_manifest_lock_pair as *const (),
-    mf::rt_read::sift_manifest_lock_part as *const (),
-    mf::rt_read::sift_manifest_route as *const (),
-    mf::rt_read::sift_manifest_route_check as *const (),
     mf::rt_read::sift_manifest_walk_close as *const (),
     mf::rt_read::sift_manifest_walk_open as *const (),
     mf::rt_read::sift_manifest_walk_partitions as *const (),
     mf::rt_tail::sift_part_tail_read as *const (),
-    mf::rt_tail::sift_part_tail_widen_l0_bounds as *const (),
     mf::rt_tail::sift_plan_ensure_hydrated as *const (),
     mf::rt_tail::sift_plan_hydrated_get as *const (),
     mf::rt_tail::sift_plan_hydrated_get_matching as *const (),

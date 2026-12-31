@@ -338,7 +338,7 @@ pub(crate) unsafe fn sift_cd_pg_stage_action_try(
         }
         sift_pg_base::pg::pg_try_call(move || {
             if action == 1 {
-                crate::host::sift_col_delta_stage_event(rel.cast(), st_arg, part_id as c_int, 0, 0);
+                crate::host::sift_col_delta_stage_event(rel, st_arg, part_id as c_int, 0, 0);
             } else {
                 ((*sift_f2_delta_ops.writer).stage)(st_arg, part_id, key_lo, manifest_gen, rec, anchor_tid);
             }

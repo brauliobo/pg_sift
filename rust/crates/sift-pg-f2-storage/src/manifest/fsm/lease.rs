@@ -19,6 +19,16 @@ pub(crate) fn take(rel: &HostRel) -> Result<Option<u32>, SiftError> {
     Ok(host::lease_pages_take(&locator(rel), &mut page)?.then_some(page[0]))
 }
 
+/// Takes as many pages as `pages` has room for, or none.
+pub(crate) fn take_run(rel: &HostRel, pages: &mut [u32]) -> Result<bool, SiftError> {
+    host::lease_pages_take(&locator(rel), pages)
+}
+
+/// The first of `n` page generations in a row, when shared memory has as many ready.
+pub(crate) fn take_generations(rel: &HostRel, n: usize) -> Result<Option<u64>, SiftError> {
+    host::lease_generations_take(&locator(rel), n as u64)
+}
+
 /// Empties the pool into `pages`, and returns the pages it held.
 pub(crate) fn drain<'a>(rel: &HostRel, pages: &'a mut Pages) -> Result<&'a [u32], SiftError> {
     let n = host::sift_lease_page_drain(&locator(rel), pages)?;

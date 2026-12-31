@@ -45,7 +45,7 @@
 10	fn	sift_rs_curl_multi_cancel
 14	fn	sift_tier_remote_open
 3	fn	single_dead_l0
-4	fn	slab_flush_at
+3	fn	slab_flush_at
 4	fn	sql_clear_meta_flags
 5	fn	sql_f2_alloc
 11	fn	sql_f2_alloc_stream

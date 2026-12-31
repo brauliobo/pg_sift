@@ -2,9 +2,7 @@ use crate::f2::manifest::fsm::rt_lists::queue_extents;
 use crate::f2::storage::abi::base::pg_free;
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::l0::ops::CStageDel;
-use crate::f2::storage::l0::ops::hot::{
-    sift_l0_hot_test_holders, sift_r3_l0_hot_test_draining, sift_r3_l0_hot_test_hold_fatal, sift_r3_l0_hot_test_promote,
-};
+use crate::f2::storage::l0::ops::hot::testing;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, slab_stamp};
 use crate::f2::storage::l0::ops::stage_exports::{
     sift_r3_stage_delete_spec_abort, sift_r3_stage_flush, sift_r3_stage_get,
@@ -23,6 +21,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_l0::staged::PartRange;
 use sift_host::SiftError;
 use std::sync::Mutex;
 const F2T_FIRST_SLAB_BLKNO: u32 = 2;
@@ -178,13 +177,13 @@ fn first_part_id(rel: *mut HostRel) -> Result<u64, SiftError> {
 pub fn sql_l0_hot_hold_fatal(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let pid = first_part_id(rel.raw())?;
-    unsafe { sift_r3_l0_hot_test_hold_fatal(rel.raw(), pid) }?;
+    testing::exit_holding(rel.rel(), pid)?;
     Ok(SqlRet::Void)
 }
 pub fn sql_l0_hot_holders(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let pid = first_part_id(rel.raw())?;
-    let n = unsafe { sift_l0_hot_test_holders(rel.raw(), pid) };
+    let n = testing::holders(rel.rel(), pid)?;
     Ok(SqlRet::i32(n as i32))
 }
 pub fn sql_l0_hot_promote(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -193,8 +192,8 @@ pub fn sql_l0_hot_promote(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
     let mut fc = requests::FindKey { relation: (rel.raw()).cast(), ..Default::default() };
     fc.entry = (&raw mut first).cast();
     fc.call()?;
-    let mut hot = false;
-    unsafe { sift_r3_l0_hot_test_promote(rel.raw(), (&raw const first).cast(), arg_bool(fcinfo, 1)?, &mut hot) }?;
+    let range = PartRange { part_id: first.part_id, key_lo: first.key_lo, key_hi: first.key_hi };
+    let hot = testing::promote(rel.rel(), &range, arg_bool(fcinfo, 1)?)?;
     Ok(SqlRet::bool(hot))
 }
 pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
@@ -215,7 +214,7 @@ pub fn sql_l0_totals(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
         let walked = slab_stamp(host_rel, part_id, tv.l0_head)?;
         let mut draining = INVALID_BLOCK_NUMBER;
         if SlabKind::of(host_rel, part_id, tv.l0_head)?.directory {
-            { sift_r3_l0_hot_test_draining(rel.raw(), e.part_id, tv.l0_head, &mut draining) }?;
+            draining = testing::draining_dir(host_rel, e.part_id, tv.l0_head)?;
         }
         let sealed = slab_stamp(host_rel, part_id, draining)?;
         drop(rel);

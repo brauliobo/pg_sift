@@ -1,198 +1,266 @@
-use super::*;
+//! Adds what the writers of a shard have queued to its chain. One of them does it for all.
+
+use core::ffi::c_void;
+use core::ptr;
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use sift_abi::bytes::u32_at;
+use sift_abi::ffi::CRelFileLocator;
+use sift_f2_l0::l0_wire::{
+    L0ShardDirData, L0SlabPageHeader, SIFT_L0_HREF_WIRE_SIZE, raw_page_free, shard_slab_add_batch_raw,
+};
+use sift_f2_l0::shard_page::{add_refs, format_shard_page, ref_page_room, seal_slab_page};
+use sift_f2_manifest::col_delta_helpers::xid_fxid_at;
+use sift_f2_wire::page::BLCKSZ;
+use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_core::sys::common::AlignedPage;
+
+use super::table::{HotSlab, HotTable};
 use crate::abi::consts::SIFT_COMB_APPLIED;
 use crate::f2::consts::SIFT_L0_GC_SHARD_MASK;
-use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
-use crate::f2::storage::l0::ops::href::{SIFT_L0_GC_SHARD_HEAPREF, sift_l0_href_add, sift_l0_href_fxid};
-use crate::f2::storage::l0::ops::pg::l0::{
-    L0ShardCtx, sift_r3_l0s_io_alloc_pooled_try, sift_r3_l0s_io_rec_abort_try, sift_r3_l0s_test_rotate_fail_try,
-};
-use crate::f2::storage::l0::ops::slab_flush_rows;
-use crate::f2::storage::l0::ops::{SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_L0_GC_STALE};
-use crate::guard::opt_slice;
-use core::ffi::c_void;
-use core::sync::atomic::{AtomicU32, Ordering};
-use sift_abi::SIFT_RS_BLCKSZ;
-use sift_f2_l0::l0_ops_shard_dir_apply_records::LaneState;
-use sift_f2_l0::l0_wire::{
-    L0SlabPageHeader, SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP, raw_page_free, shard_dir_flush_want,
-    shard_slab_add_batch_raw, shard_slab_format_raw,
-};
-use sift_host::SiftError;
-#[inline]
-unsafe fn slot_slab_bytes(slot: *const u8) -> u32 {
-    unsafe { slot.add(24).cast::<u32>().read_unaligned() }
+use crate::f2::storage::l0::ops::href::SIFT_L0_GC_SHARD_HEAPREF;
+use crate::f2::storage::l0::ops::pg::calls::{next_fxid, test_rotation};
+use crate::f2::storage::l0::ops::pg::pages::SlabPages;
+use crate::f2::storage::l0::ops::{INVALID_BLOCK_NUMBER, SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_L0_GC_STALE};
+use crate::f2::storage::root::stor::StorageAccess;
+use crate::host::{input_ptr, sift_part_shard_stripe};
+
+const BATCH_XMIN_OFF: usize = 8;
+const PAYLOAD_OFF: usize = 128;
+const SHARD_MASK: u16 = SIFT_L0_GC_SHARD_MASK as u16;
+
+/// The head of what a writer queues for a shard; `SiftL0GcSlotHdr` in C.
+#[repr(C)]
+#[derive(Debug)]
+struct SlotHead {
+    state: AtomicU32,
+    next: u32,
+    procno: i32,
+    result: AtomicU32,
+    out: u64,
+    slab_bytes: u32,
+    shard_id: u16,
+    _pad: u16,
+    locator: CRelFileLocator,
+    _pad0: u32,
+    part_id: u64,
+    expect_slab_blk: u32,
+    _pad1: u32,
 }
-#[inline]
-unsafe fn slot_shard_id(slot: *const u8) -> u16 {
-    unsafe { slot.add(28).cast::<u16>().read_unaligned() }
-}
-#[inline]
-unsafe fn slot_expect_slab_blk(slot: *const u8) -> u32 {
-    unsafe { slot.add(56).cast::<u32>().read_unaligned() }
-}
-#[inline]
-unsafe fn slot_procno(slot: *const u8) -> i32 {
-    unsafe { slot.add(8).cast::<i32>().read_unaligned() }
-}
-#[inline]
-unsafe fn slot_set_result(slot: *mut u8, res: u32) {
-    unsafe { slot.add(12).cast::<u32>().write_unaligned(res) };
-}
-#[inline]
-unsafe fn slot_publish_applied(slot: *mut u8) {
-    unsafe { (*slot.cast::<AtomicU32>()).store(SIFT_COMB_APPLIED, Ordering::Release) };
-}
-#[inline]
-fn href_page_room(pg: &[u8; SIFT_RS_BLCKSZ]) -> u32 {
-    let prows = u16::from_le_bytes([pg[24 + 16], pg[24 + 17]]) as usize;
-    SIFT_L0_HEAPREF_CAP.saturating_sub(prows) as u32
-}
-unsafe fn place_pages(slab: &mut [u8; SIFT_RS_BLCKSZ], items: &[*mut c_void], ln: &mut LaneState) -> bool {
-    unsafe {
-        let mut changed = false;
-        ln.slab_full = false;
-        while ln.done < items.len() {
-            let slot = items[ln.done].cast::<u8>();
-            let bytes = slot_slab_bytes(slot);
-            let nrefs = bytes / 12;
-            ln.slab_full = if ln.href { href_page_room(slab) < nrefs } else { raw_page_free(slab) < bytes };
-            if ln.slab_full {
-                break;
-            }
-            let pay = slot.add(128);
-            if bytes > 0 {
-                if ln.href {
-                    sift_l0_href_add(slab.as_mut_ptr().cast(), pay.cast(), nrefs);
-                } else {
-                    let (rec_slice, xmin) = (opt_slice(pay, bytes as usize), pay.add(8).cast::<u32>().read_unaligned());
-                    let fxid = sift_l0_href_fxid(xmin);
-                    shard_slab_add_batch_raw(slab, rec_slice, fxid);
-                }
-            }
-            changed |= bytes > 0;
-            ln.done += 1;
-        }
-        changed
+const _: () = assert!(size_of::<SlotHead>() == 64);
+
+impl SlotHead {
+    /// Notes the answer, which the writer gets when all of its queue is done.
+    fn answer(&self, result: u32) {
+        self.result.store(result, Ordering::Relaxed);
+    }
+
+    /// Gives the writer its answer now. It may use the slot again from here on.
+    fn finish(&self, result: u32) {
+        self.answer(result);
+        self.state.store(SIFT_COMB_APPLIED, Ordering::Release);
     }
 }
-pub(crate) fn note_flush_dir_impl(dir: &CL0ShardDirData, shm: &CL0ShardShm, limit: u32) {
-    let rows = slab_flush_rows();
-    let want = shard_dir_flush_want(dir.nshards as usize, &dir.slab_rows, &dir.slab_pages, limit, rows);
-    let mut cur = shm.flush_wanted.load(Ordering::Relaxed);
-    while SIFT_L0_FLUSH_RUNNING > cur && want > cur {
-        match shm.flush_wanted.compare_exchange_weak(cur, want, Ordering::AcqRel, Ordering::Relaxed) {
-            Ok(_) => break,
-            Err(actual) => cur = actual,
+
+/// What a writer queued, until it is told that this is applied.
+struct ShardSlot<'s> {
+    head: &'s SlotHead,
+    /// A batch of rows, or references as they are on their page.
+    rec: &'s [u8],
+}
+
+impl ShardSlot<'_> {
+    /// # Safety
+    /// `slot` is a queued slot, whose writer waits for its answer.
+    unsafe fn at(slot: *const c_void) -> Self {
+        // SAFETY: as the caller promises; what is queued follows its head.
+        unsafe {
+            let head = &*slot.cast::<SlotHead>();
+            ShardSlot { head, rec: opt_slice(slot.cast::<u8>().add(PAYLOAD_OFF), head.slab_bytes as usize) }
         }
     }
 }
-pub(crate) unsafe fn shard_apply_impl(
-    ctx: *mut c_void,
-    items_ptr: *const *mut c_void,
-    n: u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (c, items) = (&*ctx.cast::<L0ShardCtx>(), opt_slice(items_ptr, n as usize));
-        if items.is_empty() {
+
+/// Adds the first of `slots` to a page, as many as have room, and says how many, and whether that changed it.
+fn place(page: &mut [u8; BLCKSZ], refs: bool, slots: &[ShardSlot<'_>]) -> (usize, bool) {
+    let (next, mut changed) = (next_fxid(), false);
+    for (at, ShardSlot { rec, .. }) in slots.iter().enumerate() {
+        let has_room = if refs {
+            rec.len() / SIFT_L0_HREF_WIRE_SIZE <= ref_page_room(page)
+        } else {
+            rec.len() <= raw_page_free(page) as usize
+        };
+        if !has_room {
+            return (at, changed);
+        }
+        if rec.is_empty() {
+            continue;
+        }
+        changed = true;
+        if refs {
+            add_refs(page, rec, next);
+        } else {
+            shard_slab_add_batch_raw(page, rec, xid_fxid_at(next, u32_at(rec, BATCH_XMIN_OFF)));
+        }
+    }
+    (slots.len(), changed)
+}
+
+/// What a writer needs to add to a shard for all that wait there.
+#[derive(Debug)]
+pub(crate) struct ShardWriter<'w, 'r> {
+    pub(crate) pages: &'w mut SlabPages<'r>,
+    pub(crate) slab: &'w HotSlab,
+    /// The writer, as its own slot names it.
+    pub(crate) procno: i32,
+    /// How many pages of the slab cannot wait for a flush.
+    pub(crate) flush_pages: u32,
+    /// What the writer itself queued is stored, whatever becomes of the others.
+    pub(crate) applied: bool,
+}
+
+impl ShardWriter<'_, '_> {
+    /// Queues `rec` for a shard of the slab whose directory is at `dir`, and says what became of it.
+    pub(crate) fn submit(&mut self, table: HotTable, shard_id: u16, dir: u32, rec: &[u8]) -> Result<u32, SiftError> {
+        let (locator, part_id) = (self.pages.rel.locator(), u64::from(self.pages.part_id));
+        let head = SlotHead {
+            state: AtomicU32::new(0),
+            next: 0,
+            procno: self.procno,
+            result: AtomicU32::new(0),
+            out: 0,
+            slab_bytes: rec.len() as u32,
+            shard_id,
+            _pad: 0,
+            locator,
+            _pad0: 0,
+            part_id,
+            expect_slab_blk: dir,
+            _pad1: 0,
+        };
+        let bytes = PAYLOAD_OFF + rec.len();
+        let mut slot = vec![0u64; bytes.div_ceil(size_of::<u64>())];
+        let at = slot.as_mut_ptr().cast::<u8>();
+        // SAFETY: the buffer has room for the head and for `rec` behind it, the writer is not used while the group
+        // commit runs, and the callback is the one that takes it.
+        unsafe {
+            at.cast::<SlotHead>().write(head);
+            sift_pg_base::guard::copy_opt(rec.as_ptr(), at.add(PAYLOAD_OFF), rec.len());
+            let apply: unsafe extern "C" fn(*mut c_void, *const *mut c_void, u32) = apply_to_shard;
+            let mut commit = StorageAccess {
+                context: at.cast(),
+                result: input_ptr(apply as *const c_void),
+                source: ptr::from_mut(self).cast(),
+                oid: sift_part_shard_stripe(&raw const locator, part_id, u32::from(shard_id & SHARD_MASK)),
+                value: bytes as u64,
+                ..StorageAccess::new(9, 0, table.group_commit())
+            };
+            commit.open_result()?;
+            Ok((*at.cast::<SlotHead>()).result.load(Ordering::Relaxed))
+        }
+    }
+
+    fn apply(&mut self, slots: &[ShardSlot<'_>]) -> Result<(), SiftError> {
+        let Some(ShardSlot { head: first, .. }) = slots.first() else {
+            return Ok(());
+        };
+        let (shard, refs) = (usize::from(first.shard_id & SHARD_MASK), first.shard_id & SIFT_L0_GC_SHARD_HEAPREF != 0);
+        if first.expect_slab_blk != self.slab.dir_blk() {
+            slots.iter().for_each(|slot| slot.head.answer(SIFT_L0_GC_STALE));
             return Ok(());
         }
-        let shm = &*c.shm;
-        let first = items[0].cast::<u8>();
-        let (raw_sid, expect_blk) = (slot_shard_id(first), slot_expect_slab_blk(first));
-        let s = (raw_sid & SIFT_L0_GC_SHARD_MASK) as usize;
-        let mut ln = LaneState { done: 0, slab_full: false, href: (raw_sid & SIFT_L0_GC_SHARD_HEAPREF) != 0 };
-        if expect_blk != shm.dir_blk.load(Ordering::Relaxed) {
-            for &it in items {
-                slot_set_result(it.cast(), SIFT_L0_GC_STALE);
-            }
+        let count = self.new_pages(shard, refs, slots)?;
+        let Some(new_pages) = self.pages.take_spares(count)? else {
+            slots.iter().for_each(|slot| slot.head.answer(SIFT_L0_GC_NO_PAGES));
             return Ok(());
+        };
+        self.slab.note_write();
+        let mut left = self.fill_tail(shard, refs, slots)?;
+        for blk in new_pages {
+            self.add_page(shard, refs, blk)?;
+            left = self.fill_tail(shard, refs, left)?;
         }
-        let mut nsucc = 0usize;
-        {
-            let tail = shm.tail[s].load(Ordering::Relaxed);
-            let tb: u32 = items.iter().map(|&it| slot_slab_bytes(it.cast())).sum();
-            let pg = sift_r3_l0h_io_rdlock_try(c.io, tail, SIFT_PT_L0_SLAB)?;
-            let fits = raw_page_free(&*pg.cast::<[u8; SIFT_RS_BLCKSZ]>()) >= tb;
-            sift_r3_l0h_io_rdunlock(c.io, tail);
-            if !fits {
-                let mut slab_cp = sift_pg_core::sys::common::AlignedPage::zero();
-                let sp = sift_r3_l0h_io_rdlock_try(c.io, tail, SIFT_PT_L0_SLAB)?;
-                slab_cp.0.copy_from_slice(opt_slice(sp.cast::<u8>(), SIFT_RS_BLCKSZ));
-                sift_r3_l0h_io_rdunlock(c.io, tail);
-                let mut sim = ln;
-                loop {
-                    place_pages(&mut slab_cp.0, items, &mut sim);
-                    if !sim.slab_full {
-                        break;
-                    }
-                    if sim.href {
-                        sift_l0_href_format(slab_cp.0.as_mut_ptr().cast(), INVALID_BLOCK_NUMBER, 1, 0);
-                    } else {
-                        shard_slab_format_raw(&mut slab_cp.0, INVALID_BLOCK_NUMBER, 1, 0);
-                    }
-                    nsucc += 1;
-                }
-            }
+        if left.is_empty() { Ok(()) } else { Err(SiftError::invariant("a shard got fewer pages than its rows need")) }
+    }
+
+    /// How many pages the shard needs besides its last one.
+    fn new_pages(&self, shard: usize, refs: bool, mut slots: &[ShardSlot<'_>]) -> Result<usize, SiftError> {
+        let tail = self.pages.read(self.slab.tail(shard))?;
+        if slots.iter().map(|slot| slot.rec.len()).sum::<usize>() <= raw_page_free(tail.bytes()) as usize {
+            return Ok(0);
         }
-        let mut succ = [0u32; SIFT_L0_FRESH_MAX];
-        if nsucc > 0 {
-            let mut got = false;
-            sift_r3_l0s_io_alloc_pooled_try(c.io, succ.as_mut_ptr(), nsucc as i32, &mut got)?;
-            if !got {
-                for &it in items {
-                    slot_set_result(it.cast(), SIFT_L0_GC_NO_PAGES);
-                }
-                return Ok(());
+        let mut page = AlignedPage::zero();
+        page.0.copy_from_slice(tail.bytes());
+        drop(tail);
+        for count in 0.. {
+            slots = &slots[place(&mut page.0, refs, slots).0..];
+            if slots.is_empty() {
+                return Ok(count);
             }
+            format_shard_page(&mut page.0, refs, INVALID_BLOCK_NUMBER, 1, 0);
         }
-        let mut used_succ = 0usize;
-        shm.write_epoch.fetch_add(1, Ordering::AcqRel);
-        loop {
-            let from = ln.done;
-            sift_r3_l0h_io_rec_begin_try(c.io)?;
-            let slab_pg =
-                sift_r3_l0h_io_rec_page_try(c.io, shm.tail[s].load(Ordering::Relaxed), SIFT_PT_L0_SLAB, false)?;
-            let changed = place_pages(&mut *slab_pg.cast::<[u8; SIFT_RS_BLCKSZ]>(), items, &mut ln);
-            if changed {
-                sift_r3_l0h_io_rec_done_try(c.io)?;
-            } else {
-                sift_r3_l0s_io_rec_abort_try(c.io)?;
-            }
-            for &it in &items[from..ln.done] {
-                slot_set_result(it.cast(), SIFT_L0_GC_APPLIED);
-                slot_publish_applied(it.cast());
-                if slot_procno(it.cast()) == c.leader_procno {
-                    c.applied.set(true);
-                }
-            }
-            if !ln.slab_full {
-                break;
-            }
-            let nb = succ[used_succ];
-            used_succ += 1;
-            let old_blk = shm.tail[s].load(Ordering::Relaxed);
-            sift_r3_l0s_test_rotate_fail_try()?;
-            sift_r3_l0h_io_rec_begin_try(c.io)?;
-            let np = sift_r3_l0h_io_rec_page_try(c.io, nb, SIFT_PT_L0_SLAB, true)?;
-            let op = sift_r3_l0h_io_rec_page_try(c.io, old_blk, SIFT_PT_L0_SLAB, false)?;
-            let dir_blk = shm.dir_blk.load(Ordering::Relaxed);
-            let dp = sift_r3_l0h_io_rec_page_try(c.io, dir_blk, SIFT_PT_L0_SLAB, false)?;
-            let osl = &mut *sift_r3_pf_page_data(op).cast::<L0SlabPageHeader>();
-            let (pages, rows) = (osl.chain_pages + 1, osl.chain_rows);
-            if ln.href {
-                sift_l0_href_seal(op);
-                sift_l0_href_format(np, old_blk, pages, rows);
-            } else {
-                osl.flags = (osl.flags | SIFT_L0_SLAB_SEALED) & !SIFT_L0_SLAB_NOCRC_OPEN;
-                sift_r3_pf_page_seal(op);
-                shard_slab_format_raw(&mut *np.cast::<[u8; SIFT_RS_BLCKSZ]>(), old_blk, pages, rows);
-            }
-            let dir = &mut *sift_r3_pf_page_data(dp).byte_add(SIZEOF_L0_SLAB_HDR as usize).cast::<CL0ShardDirData>();
-            (dir.slab_tail[s], dir.slab_pages[s], dir.slab_rows[s]) = (nb, pages, rows);
-            note_flush_dir_impl(dir, shm, c.flush_now_pages);
-            sift_r3_l0h_io_rec_done_try(c.io)?;
-            shm.tail[s].store(nb, Ordering::Release);
+        Ok(0)
+    }
+
+    /// Fills the last page of the shard, tells the writers of what it took, and returns the slots that are left.
+    fn fill_tail<'s, 'm>(
+        &mut self,
+        shard: usize,
+        refs: bool,
+        slots: &'s [ShardSlot<'m>],
+    ) -> Result<&'s [ShardSlot<'m>], SiftError> {
+        let mut change = self.pages.change()?;
+        let page = change.open(self.slab.tail(shard))?;
+        let (count, changed) = place(change.page_mut(page), refs, slots);
+        if changed {
+            change.finish()?;
+        } else {
+            drop(change);
         }
+        let (placed, left) = slots.split_at(count);
+        for ShardSlot { head, .. } in placed {
+            self.applied |= head.procno == self.procno;
+            head.finish(SIFT_L0_GC_APPLIED);
+        }
+        Ok(left)
+    }
+
+    /// Adds the page `blk` at the end of the shard.
+    fn add_page(&mut self, shard: usize, refs: bool, blk: u32) -> Result<(), SiftError> {
+        test_rotation()?;
+        let last = self.slab.tail(shard);
+        let mut change = self.pages.change()?;
+        let new_page = change.create(blk)?;
+        let last_page = change.open(last)?;
+        let dir_blk = self.slab.dir_blk();
+        let dir_page = change.open(dir_blk)?;
+        let header = L0SlabPageHeader::of(change.page(last_page));
+        let mut dir = L0ShardDirData::decode(change.page(dir_page), dir_blk)?;
+        let chain_pages = header.chain_pages + 1;
+        seal_slab_page(change.page_mut(last_page));
+        format_shard_page(change.page_mut(new_page), refs, last, chain_pages, header.chain_rows);
+        (dir.slab_tail[shard], dir.slab_pages[shard], dir.slab_rows[shard]) = (blk, chain_pages, header.chain_rows);
+        dir.put(change.page_mut(dir_page));
+        change.finish()?;
+        self.slab.note_flush(&dir, self.flush_pages);
+        self.slab.set_tail(shard, blk);
         Ok(())
+    }
+}
+
+/// Adds the queued `slots` to a shard, as the writer at `writer` does for all.
+///
+/// # Safety
+/// `writer` is a [`ShardWriter`] that nothing else uses, and `slots` has `count` queued slots.
+unsafe extern "C" fn apply_to_shard(writer: *mut c_void, slots: *const *mut c_void, count: u32) {
+    // SAFETY: as the caller promises; only plain values are alive when the error is raised.
+    unsafe {
+        pg_global::result(|| {
+            let slots: Vec<_> = opt_slice(slots, count as usize).iter().map(|&slot| ShardSlot::at(slot)).collect();
+            (*writer.cast::<ShardWriter<'_, '_>>()).apply(&slots)
+        });
     }
 }

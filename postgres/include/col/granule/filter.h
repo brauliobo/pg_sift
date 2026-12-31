@@ -20,8 +20,8 @@ typedef struct SiftVmDirtySet
 	uint64	   *nonempty;
 	bool		all_dirty;
 } SiftVmDirtySet;
-#define sift_vm_dirty_free ((void (*)(SiftVmDirtySet *ds)) sift_vtbl_f2_storage_host_pg[378])
-#define sift_vm_dirty_overlaps ((bool (*)(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi)) sift_vtbl_f2_storage_host_pg[379])
+#define sift_vm_dirty_free ((void (*)(SiftVmDirtySet *ds)) sift_vtbl_f2_storage_host_pg[376])
+#define sift_vm_dirty_overlaps ((bool (*)(const SiftVmDirtySet *ds, BlockNumber lo, BlockNumber hi)) sift_vtbl_f2_storage_host_pg[377])
 #ifndef SIFT_S49_STANDALONE
 #include "access/visibilitymapdefs.h"
 #include "storage/bufpage.h"
@@ -345,11 +345,11 @@ typedef struct SiftVersV2Hdr
 	uint32		total_rows;		/* sum of nrows of granules stored in SEC_VERS */
 } SiftVersV2Hdr;
 StaticAssertDecl(sizeof(SiftVersV2Hdr) == 16, "SiftVersV2Hdr must be 16 bytes");
-#define sift_vers_v2_encode ((bool (*)(const SiftRowVer *rows, uint64 nrows, char **out_buf, uint64 *out_len)) sift_vtbl_f2_storage_host_pg[367])
-#define sift_vers_v2_validate_hdr ((const char *(*)(const void *hdr_bytes, uint64 sec_len, uint64 expect_rows, SiftVersV2Hdr *out_hdr)) sift_vtbl_f2_storage_host_pg[370])
-#define sift_vers_v2_validate ((const char *(*)(const void *sec, uint64 len, uint64 expect_rows)) sift_vtbl_f2_storage_host_pg[369])
-#define sift_vers_v2_decode_slice ((bool (*)(const SiftRowVer *palette, uint32 palette_n, uint8 bit_width, const uint8 *packed_bytes, uint32 bit_off, uint32 nrows, SiftRowVer *out)) sift_vtbl_f2_storage_host_pg[366])
-#define sift_vers_v2_maybe_compact ((bool (*)(bool allow_compact, SiftPartBuf *vers, uint32 *fmt21_flags)) sift_vtbl_f2_storage_host_pg[368])
+#define sift_vers_v2_encode ((bool (*)(const SiftRowVer *rows, uint64 nrows, char **out_buf, uint64 *out_len)) sift_vtbl_f2_storage_host_pg[365])
+#define sift_vers_v2_validate_hdr ((const char *(*)(const void *hdr_bytes, uint64 sec_len, uint64 expect_rows, SiftVersV2Hdr *out_hdr)) sift_vtbl_f2_storage_host_pg[368])
+#define sift_vers_v2_validate ((const char *(*)(const void *sec, uint64 len, uint64 expect_rows)) sift_vtbl_f2_storage_host_pg[367])
+#define sift_vers_v2_decode_slice ((bool (*)(const SiftRowVer *palette, uint32 palette_n, uint8 bit_width, const uint8 *packed_bytes, uint32 bit_off, uint32 nrows, SiftRowVer *out)) sift_vtbl_f2_storage_host_pg[364])
+#define sift_vers_v2_maybe_compact ((bool (*)(bool allow_compact, SiftPartBuf *vers, uint32 *fmt21_flags)) sift_vtbl_f2_storage_host_pg[366])
 struct SiftColIn;
 struct SiftPart;
 struct SiftRows;

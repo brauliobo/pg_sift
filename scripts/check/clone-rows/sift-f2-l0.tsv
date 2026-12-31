@@ -24,6 +24,7 @@
 5	fn	read_u32
 5	fn	read_u64
 10	fn	sample_ndv
+3	fn	seal_slab_page
 9	fn	stage_del_hash_probe
 9	fn	tid_ht_build
 6	fn	truncate

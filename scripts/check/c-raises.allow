@@ -576,7 +576,6 @@ sift_pg_cube_read_scope_inline_pool_cap
 sift_pg_cube_read_scope_spill_free
 sift_pg_exec_custom_scan
 sift_pg_f2_bl_fast1
-sift_pg_f2_bl_fast2
 sift_pg_f2_du_fast_pg
 sift_pg_f2_du_fast_sift
 sift_pg_f2_stor_fast1_sift

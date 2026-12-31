@@ -1,47 +1,48 @@
-use crate::f2::storage::build::bl::{page_mut, slab_append};
-use crate::f2::storage::build::du::buf_page_and_blk;
+use crate::f2::manifest::edit::PgBuf;
 use crate::f2::storage::common::corrupt_err;
-use crate::f2::storage::granule::part::write_abi::sift_r3_gpw_xid_to_fxid;
-use crate::f2::storage::l0::ops::{CXlL0Append, SIFT_L0_COMPACT_HDR, sift_r3_l0_xlog_append_try};
-use core::ffi::{c_char, c_int};
+use crate::f2::storage::l0::ops::pg::l0::log_append;
+use crate::f2::storage::l0::ops::{CXlL0Append, SIFT_L0_COMPACT_HDR};
+use sift_abi::HostRel;
+use sift_f2_l0::slab_page::{NewSlab, SlabAppend};
 use sift_host::SiftError;
 use sift_pg_base::pg::wal::{RedoRead, WalRecord, describe};
 use sift_pg_base::wal_record;
 
-pub unsafe fn sift_r3_l0_xlog_append(
-    rel: *mut sift_abi::HostRel,
-    buf: c_int,
-    part_gen: u64,
-    part_id: u32,
-    prev_blk: u32,
-    chain_pages: u16,
-    chain_rows: u32,
-    page_flags: u16,
-    is_new: bool,
-    seal: bool,
-    batch: *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let bh = sift_pg_base::guard::opt_slice(batch.cast::<u8>(), 12);
-        let (bytes, xmin) =
-            (u32::from_le_bytes([bh[4], bh[5], bh[6], bh[7]]), u32::from_le_bytes([bh[8], bh[9], bh[10], bh[11]]));
-        let rec = CXlL0Append {
-            part_gen,
-            fxid: sift_r3_gpw_xid_to_fxid(xmin),
-            prev_blk,
-            part_id,
-            chain_rows,
-            chain_pages,
-            page_flags,
-            batch_bytes: bytes as u16,
-            is_new: u8::from(is_new),
-            seal: u8::from(seal),
-            pad: 0,
+impl CXlL0Append {
+    fn of(append: &SlabAppend<'_>) -> Self {
+        let mut rec = Self {
+            fxid: append.fxid,
+            prev_blk: sift_abi::pg::INVALID_BLOCK_NUMBER,
+            chain_rows: append.chain_rows,
+            batch_bytes: append.batch.len() as u16,
+            seal: u8::from(append.seal),
+            ..Self::default()
         };
-        let bytes = sift_pg_base::guard::opt_slice(batch.cast::<u8>(), usize::from(rec.batch_bytes));
-        slab_append(&rec, bytes).ready(page_mut(buf_page_and_blk(buf).0.cast()))?;
-        sift_r3_l0_xlog_append_try(rel, buf, &rec, batch)
+        if let Some(new) = append.new_page {
+            (rec.part_gen, rec.part_id, rec.is_new) = (new.generation, new.part_id, 1);
+            (rec.prev_blk, rec.chain_pages, rec.page_flags) = (new.prev_blk, new.chain_pages, new.flags);
+        }
+        rec
     }
+
+    /// `batch` holds as many bytes as the record says.
+    pub(crate) fn append<'b>(&self, batch: &'b [u8]) -> SlabAppend<'b> {
+        let new_page = (self.is_new != 0).then_some(NewSlab {
+            generation: self.part_gen,
+            part_id: self.part_id,
+            prev_blk: self.prev_blk,
+            chain_pages: self.chain_pages,
+            flags: self.page_flags,
+        });
+        SlabAppend { new_page, batch, fxid: self.fxid, chain_rows: self.chain_rows, seal: self.seal != 0 }
+    }
+}
+
+/// Puts a batch on the page of a slab, in a record of the kind that [`l0_redo`] replays.
+pub(crate) fn log_slab_append(rel: &HostRel, page: &mut PgBuf, append: SlabAppend<'_>) -> Result<(), SiftError> {
+    append.ready(page.page_mut()?)?;
+    // SAFETY: the page is locked exclusively, and the batch was checked against it.
+    unsafe { log_append(rel, page.raw(), &CXlL0Append::of(&append), append.batch) }
 }
 /// `data` holds at least the record.
 fn parse(data: &[u8]) -> CXlL0Append {
@@ -84,7 +85,7 @@ pub fn l0_redo(record: WalRecord<'_>) -> Result<(), SiftError> {
         let held = batch.len();
         return Err(corrupt_err(format!("sift L0 append block data length {held} mismatches batch {bytes}")));
     }
-    slab_append(&rec, batch).ready(&mut page)?.apply();
+    rec.append(batch).ready(&mut page)?.apply();
     page.finish();
     Ok(())
 }

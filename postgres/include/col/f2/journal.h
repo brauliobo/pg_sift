@@ -67,9 +67,9 @@ typedef struct SiftPreaggReadSpec
 	bool	   *budget_all_blocks;	/* optional output: true if all SoA blocks survived pruning */
 } SiftPreaggReadSpec;
 typedef struct SiftPreaggSoaGran SiftPreaggSoaGran;
-#define sift_soa_encode_u64 ((uint8 (*)(const uint64 *vals, uint32 n, bool is_signed, bool allow_exc, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[315])
-#define sift_soa_decode_u64 ((bool (*)(uint8 codec, const uint8 *data, uint32 len, uint32 n, bool is_signed, uint64 *out)) sift_vtbl_f2_storage_host_pg[314])
-#define sift_soa_put_bitmap ((void (*)(const uint8 *flags, uint32 n, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[316])
+#define sift_soa_encode_u64 ((uint8 (*)(const uint64 *vals, uint32 n, bool is_signed, bool allow_exc, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[313])
+#define sift_soa_decode_u64 ((bool (*)(uint8 codec, const uint8 *data, uint32 len, uint32 n, bool is_signed, uint64 *out)) sift_vtbl_f2_storage_host_pg[312])
+#define sift_soa_put_bitmap ((void (*)(const uint8 *flags, uint32 n, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[314])
 #define sift_preagg_soa_gran_pack ((void (*)(const SiftPreaggCubeDesc *cd, const void *cells, uint32 ncells, SiftPartBuf *out)) sift_vtbl_f2_scope_host_pg[112])
 #define sift_preagg_soa_gran_unpack_into ((bool (*)(const SiftPreaggCubeDesc *cd, const void *wire, uint64 wlen, SiftPartBuf *cells_buf, uint32 *ncells_out)) sift_vtbl_f2_scope_host_pg[113])
 #define sift_preagg_soa_gran_unpack_projected ((bool (*)(const SiftPreaggCubeDesc *cd, const void *wire, uint64 wlen, const SiftPreaggReadSpec *spec, void **cells_out, SiftPreaggSoaGran *soa_out, uint32 *ncells_out, bool *pruned_all_out)) sift_vtbl_f2_scope_host_pg[114])
@@ -658,10 +658,10 @@ struct SiftDerivedLedger;
 struct SiftLineageLog;
 struct SiftU64Set;
 struct SiftColMetaPageData;
-#define sift_transform_find_lineage_ref ((bool (*)(Relation rel, const struct SiftColMetaPageData *meta, SiftManifestScopeRef *out)) sift_vtbl_f2_storage_host_pg[360])
+#define sift_transform_find_lineage_ref ((bool (*)(Relation rel, const struct SiftColMetaPageData *meta, SiftManifestScopeRef *out)) sift_vtbl_f2_storage_host_pg[358])
 extern bool sift_transform_read_root(Relation rel, SiftTransformRootView *out);
 extern void sift_transform_root_free(SiftTransformRootView *v);
-#define sift_transform_move_event ((bool (*)(Relation rel, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto)) sift_vtbl_f2_storage_host_pg[361])
+#define sift_transform_move_event ((bool (*)(Relation rel, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto)) sift_vtbl_f2_storage_host_pg[359])
 struct SiftPartCodecs;
 struct SiftTransformColDigest;
 typedef struct SiftHybClassItem

@@ -19,6 +19,7 @@ use sift_f2_wire::caps::{
     SIFT_ROCOMPAT_PREAGG_EXTREMA,
 };
 use sift_f2_wire::page::SIFT_FSM_BLKNO;
+use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 #[derive(Copy, Clone)]
 struct PendingTrackSeal {
@@ -177,20 +178,20 @@ pub unsafe extern "C" fn sift_col_meta_upgrade_minor(rel: *mut HostRel, target_m
         pg_rs_call(rel, |eb| run_ffi(eb, || upgrade_minor_inner(rel, target_minor, add_compat_flags)));
     }
 }
-pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
-    if rel.is_null() {
-        return;
+/// Brings a relation that may have format 2.4, and has an older one, to it.
+pub(crate) fn maybe_upgrade_24(rel: &HostRel) -> Result<(), SiftError> {
+    // SAFETY: the relation is open.
+    let info = unsafe { meta_maybe_24_info(rel.as_ptr()) }?;
+    if info.eligible && (SIFT_F2_FMT_2_1..SIFT_F2_FMT_2_4).contains(&info.minor) {
+        sift_f2s3_meta_upgrade_apply_try(rel, SIFT_F2_FMT_2_4, 0)?;
     }
-    unsafe {
-        pg_rs_call(rel, |eb| {
-            run_ffi(eb, || {
-                let info = meta_maybe_24_info(rel)?;
-                if info.eligible && info.minor >= SIFT_F2_FMT_2_1 && info.minor < SIFT_F2_FMT_2_4 {
-                    sift_f2s3_meta_upgrade_apply_try(&*rel, SIFT_F2_FMT_2_4, 0)?;
-                }
-                Ok(())
-            })
-        });
+    Ok(())
+}
+pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
+    // SAFETY: C passes an open relation or null.
+    if let Some(open) = unsafe { rel.as_ref() } {
+        // SAFETY: as above.
+        unsafe { pg_rs_call(rel, |eb| run_ffi(eb, || maybe_upgrade_24(open))) };
     }
 }
 pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {

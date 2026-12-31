@@ -12,6 +12,7 @@ pub(super) const SHM_HOST: ShmHost = ShmHost {
     sift_lease_page_fill: crate::sys::shm::lease::sift_lease_page_fill,
     sift_lease_page_recovered: crate::sys::shm::lease::sift_lease_page_recovered,
     sift_lease_page_room: crate::sys::shm::lease::sift_lease_page_room,
+    lease_generations_take: crate::sys::shm::lease::lease_generations_take,
     lease_pages_take: crate::sys::shm::lease::lease_pages_take,
     sift_lease_retired_drain: crate::sys::shm::lease::sift_lease_retired_drain,
     #[cfg(feature = "testing")]

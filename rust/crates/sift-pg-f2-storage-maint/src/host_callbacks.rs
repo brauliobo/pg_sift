@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<380> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<378> = sift_pg_base::FnTable([
     crate::storage::build::scan::compile_preds as *const (),
     crate::storage::build::scan::load_rest as *const (),
     crate::manifest::rt::io_meta::sift_blk_pin as *const (),
@@ -215,7 +215,7 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<380> = sift_pg_ba
     crate::storage::compact::epoch::sift_hyb_epochs_init as *const (),
     crate::storage::l0::ops::l0_api::sift_l0_dir_pages as *const (),
     crate::storage::l0::gc_retire::sift_l0_gc_init as *const (),
-    crate::storage::l0::ops::shard_dir::scan::sift_l0_hot_init as *const (),
+    crate::storage::l0::ops::shard_dir::table::sift_l0_hot_init as *const (),
     crate::storage::meta::lazy::sift_lf_granule as *const (),
     crate::storage::meta::lazy::sift_lf_init as *const (),
     crate::storage::compact::runner::vac::par_api::sift_maint_par_worker_run as *const (),
@@ -268,11 +268,9 @@ pub static sift_vtbl_f2_storage_host_pg: sift_pg_base::FnTable<380> = sift_pg_ba
     crate::storage::root::stor::gbuf::sift_r3_gbuf_on_subxact as *const (),
     crate::storage::root::stor::gbuf::sift_r3_gbuf_on_xact_end as *const (),
     crate::storage::granule::part::join::sift_r3_join_fill as *const (),
-    crate::storage::l0::ops::hot::sift_r3_l0_hot_release_held_on_exit as *const (),
+    crate::storage::l0::ops::shard_dir::table::sift_r3_l0_hot_release_held_on_exit as *const (),
     crate::storage::l0::gbuf::pin_cache::sift_r3_pin_cache_invalidate as *const (),
     crate::storage::root::stor::gbuf::sift_r3_pin_hold_gone_cb as *const (),
-    crate::storage::l0::ops::stage::stage_exports::sift_r3_stage_subxact_cb as *const (),
-    crate::storage::l0::ops::stage::stage_exports::sift_r3_stage_xact_cb as *const (),
     crate::storage::l0::uniq::shm::sift_r3_uniq_shm_test_active as *const (),
     crate::storage::l0::uniq::shm::sift_r3_uniq_shm_test_sweep as *const (),
     crate::storage::l0::rowbuf::buf_granule::sift_rowbuf_cell as *const (),

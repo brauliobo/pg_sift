@@ -10,7 +10,6 @@ use crate::f2::storage::granule::core::{
 };
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::l0::delvec::CDvHeaderData;
-use crate::f2::storage::l0::ops::shard_dir::sift_l0_page_is_dir;
 use crate::f2::storage::part::base::read::sift_part_page_block;
 use crate::f2::storage::test_sql::common::{
     col_meta_read, manifest_new_gen, part_l0_head_rs, part_open_desc_rs, part_open_rs, part_read_granule_rs,
@@ -92,11 +91,8 @@ fn slab_heapref(rel: *mut HostRel) -> Result<(), SiftError> {
         if h != INVALID_BLOCK_NUMBER {
             let pin = BufPin::read(rel, 0, h, BUF_LOCK_EXCL)?;
             unsafe {
-                let (byte_off, bit) = if sift_l0_page_is_dir(pin.page.cast::<c_char>()) {
-                    (46, F2T_L0_DIR_HEAPREF)
-                } else {
-                    (4, F2T_L0_SLAB_HEAPREF)
-                };
+                let is_dir = sift_f2_l0::l0_wire::L0SlabPageHeader::of(&*pin.page.cast()).is_dir();
+                let (byte_off, bit) = if is_dir { (46, F2T_L0_DIR_HEAPREF) } else { (4, F2T_L0_SLAB_HEAPREF) };
                 let p = pin.data.byte_add(byte_off).cast::<u16>();
                 p.write_unaligned(p.read_unaligned() | bit);
             }

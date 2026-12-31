@@ -5,18 +5,14 @@ pub use self::read::*;
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::granule::part::write_abi::CPartAdmission;
 use crate::f2::storage::l0::delvec::CChainStamp;
-use crate::f2::storage::l0::ops::hot::{hot_write, sift_r3_l0_lock_busy, sift_r3_l0_settle};
 use crate::f2::storage::l0::ops::href::{
     SIFT_L0_APPENDED, SIFT_L0_GC_MAX_BYTES, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_L0_SLAB_FLUSH_ROWS,
 };
-use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0_slab_request_flush_ex;
 use crate::f2::storage::l0::ops::pg::slab::SlabChain;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabWalk, slab_rows, slab_stamp};
-use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::slab_flush_rows;
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_HOT, SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES,
-    SIFT_L0_SLAB_WATCHDOG_PAGES,
+    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES,
 };
 use crate::f2::storage::part::base::format_exports::sift_r3_part_admission_accept;
 use core::ffi::c_int;
@@ -29,7 +25,6 @@ use sift_pg_base::pg::frame::pg_result_out;
 const SIFT_L0_SLAB_MAX_PAGES: u32 = 512;
 use crate::f2::storage::abi::consts::SIFT_L0_TO_L1_DIRECT_ROWS;
 pub mod hooks;
-pub use crate::f2::storage::l0::ops::pg::slab::sift_r3_l0c_slab_dropped_refs_conflict_try;
 pub(crate) use hooks::slab_publish;
 /// The chain at `head` as the next batch finds it; one that holds something else than batches is `live`.
 pub(crate) fn chain_to_append(rel: &HostRel, part_id: u32, head: u32) -> Result<SlabChain, SiftError> {

@@ -5,7 +5,7 @@ use crate::manifest::{
     internal_err, sift_r3_gen_mcxt_create_try, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_pfree,
     sift_r3_top_xact_mcxt, try_alloc, try_realloc,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -137,9 +137,9 @@ fn tids_add(st: &mut CSiftColDeltaStage, tid: u64) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_col_delta_stage_holds_in(stage: *const c_void, lo: u64, hi: u64) -> bool {
+pub unsafe extern "C" fn sift_col_delta_stage_holds_in(stage: *const CSiftColDeltaStage, lo: u64, hi: u64) -> bool {
     unsafe {
-        let st = &*stage.cast::<CSiftColDeltaStage>();
+        let st = &*stage;
         if st.flushing || st.tids_n == 0 || lo > hi {
             return false;
         }

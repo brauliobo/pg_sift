@@ -34,19 +34,21 @@ use crate::f2::storage::granule::part::write_abi::FROZEN_XID;
 use crate::f2::storage::l0::ops::slab_flush::sift_l0_bounds_from_cells;
 use crate::f2::storage::l0::ops::{
     CL0Bounds, CStageBy, CStageDel, SIFT_BOUND_BYTES, SIFT_STAGE_HEAP_REFS, SIZEOF_SIFT_CELL,
-    sift_r3_l0_manifest_route_try, sift_r3_l0_mem_release_os, sift_vis_deleted,
+    sift_r3_l0_mem_release_os, sift_vis_deleted,
 };
 use crate::f2::storage::l0::rows::{has_wide, has_wide_of};
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
 use crate::f2::storage::l0::uniq::{CRelFileLocator, sift_r3_uniq_rel_locator};
 use crate::guard::opt_slice;
 
+use crate::f2::storage::l0::ops::pg::calls::{
+    check_serializable, note_sub_scan, pop_snapshot, push_transaction_snapshot, work_mem_bytes,
+};
+use crate::f2::storage::l0::ops::pg::l0::route_key;
+use crate::f2::storage::l0::ops::pg::stage::{call_at_end, open_stage_rel, with_rel, with_stage_rel};
+
 pub use crate::f2::storage::l0::ops::pg::stage::{
-    sift_r3_stg_alloc_new_try, sift_r3_stg_bulk_when_loading_try, sift_r3_stg_check_ser_conflict_try,
-    sift_r3_stg_host_event_try, sift_r3_stg_host_holds_in, sift_r3_stg_note_sub_scan, sift_r3_stg_open_rel_for_del_try,
-    sift_r3_stg_pop_active_snap, sift_r3_stg_push_active_snap_try, sift_r3_stg_quarantine_skips, sift_r3_stg_rel_close,
-    sift_r3_stg_stage_rel_open_try, sift_r3_stg_update_pool_ptr, sift_r3_stg_update_pool_reset,
-    sift_r3_stg_update_pool_set_budget, sift_r3_stg_work_mem_bytes,
+    sift_r3_stg_alloc_new_try, sift_r3_stg_bulk_when_loading_try, sift_r3_stg_host_event_try, sift_r3_stg_host_holds_in,
 };
 pub use stage_exports::*;
 
@@ -70,6 +72,7 @@ static SPEC_LAST_GEN: AtomicU64 = AtomicU64::new(0);
 sift_pg_base::pg_backend_local! {
     static STAGES: RefCell<Vec<*mut CTxnStage>> = const { RefCell::new(Vec::new()) };
     static HELD: Rc<Cell<u64>> = Rc::default();
+    static STAGES_END: Cell<bool> = const { Cell::new(false) };
 }
 
 pub(crate) unsafe fn rb_alloc_typed<T>(cx: *mut HostMemCtx, count: usize, zero: bool) -> Result<*mut T, SiftError> {
@@ -146,9 +149,9 @@ pub(crate) unsafe fn same_part_spec(a: *const CSiftPartSpec, b: *const CSiftPart
 }
 
 #[inline]
-pub unsafe fn sift_r3_stg_bulk_budget() -> u64 {
-    let wm = unsafe { sift_r3_stg_work_mem_bytes() };
-    wm.max(crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 1, 4) as u64)
+pub fn sift_r3_stg_bulk_budget() -> u64 {
+    work_mem_bytes()
+        .max(crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), 1, 4) as u64)
 }
 
 unsafe fn stage_mem(st: *const CTxnStage) -> u64 {
@@ -190,7 +193,7 @@ fn stages() -> Vec<*mut CTxnStage> {
 unsafe fn flush_stage_rows_impl(rel: *mut HostRel, st: *mut CTxnStage, at_end: bool) -> Result<(), SiftError> {
     unsafe {
         if !rows_of(st).is_empty() {
-            sift_r3_stg_check_ser_conflict_try(rel)?;
+            check_serializable(&*rel, None)?;
         }
         rows_of(st).settle()?;
         sift_r3_stage_flush_rows(rel, st, at_end)?;
@@ -248,16 +251,7 @@ unsafe fn bound_stages(keep: *const CTxnStage) -> Result<(), SiftError> {
             let Some(st) = candidates.max_by_key(|&st| rows_of(st).mem_bytes() as u64 + (*st).host_mem) else {
                 break;
             };
-            let rel = sift_r3_stg_stage_rel_open_try(st)?;
-            let done = if !rel.is_null() && !sift_r3_stg_quarantine_skips(rel.cast()) {
-                flush_stage_rows_impl(rel.cast(), st, false)
-            } else {
-                drop_stage(st)
-            };
-            if !rel.is_null() {
-                sift_r3_stg_rel_close(rel.cast());
-            }
-            done?;
+            with_stage_rel(st, |rel| flush_stage_rows_impl(rel.as_ptr(), st, false), || drop_stage(st))?;
         }
         Ok(())
     }
@@ -266,7 +260,7 @@ unsafe fn bound_stages(keep: *const CTxnStage) -> Result<(), SiftError> {
 /// The number of the part that a row with `key` goes to.
 pub(crate) unsafe fn part_of(rel: *mut HostRel, st: *mut CTxnStage, key: &RowKey) -> Result<usize, SiftError> {
     unsafe {
-        let range = sift_r3_l0_manifest_route_try(rel, &mut (*st).routing, key)?;
+        let range = route_key(&*rel, &mut (*st).routing, key)?;
         rows_of(st).open(range, || stage_rows(st))
     }
 }
@@ -295,7 +289,7 @@ unsafe fn stage_row_impl(
         if (*st).bulk_rows > 0 {
             rows_of(st).settle()?;
             bulk_check(rel, st, at)?;
-        } else if stage_mem(st) >= sift_r3_stg_work_mem_bytes() {
+        } else if stage_mem(st) >= work_mem_bytes() {
             flush_stage_rows_impl(rel, st, false)?;
         }
         bound_stages(ptr::null())
@@ -342,13 +336,9 @@ unsafe fn add_delete_impl(
             sift_stage_del_index_add(st, at);
         }
         let bytes = 2 * size_of::<CStageDel>() as u64;
-        let most = (sift_r3_stg_work_mem_bytes() / bytes).max(4096).min(MAX_ALLOC_SIZE as u64 / bytes) as u32;
+        let most = (work_mem_bytes() / bytes).max(4096).min(MAX_ALLOC_SIZE as u64 / bytes) as u32;
         if count >= most {
-            let mut rel = ptr::null_mut();
-            sift_r3_stg_open_rel_for_del_try((*st).relid, &mut rel)?;
-            let done = flush_rows_and_deletes_impl(rel.cast(), st, false, false);
-            sift_r3_stg_rel_close(rel.cast());
-            done?;
+            with_rel((*st).relid, |rel| flush_rows_and_deletes_impl(rel.as_ptr(), st, false, false))?;
         }
         Ok(())
     }

@@ -4,9 +4,7 @@ use sift_f2_fsm::coalesce::{extents_contain_block, sort_extents_and_max_end};
 use sift_f2_manifest::block_walk::{
     c_block_kind_extent_name, c_block_kind_label, dedup_sorted_blocks, lost_pool_blocks, mark_pool_seen,
 };
-use sift_f2_manifest::io::{
-    SiftBlockReq, extent_stream_next_range, extent_stream_next_req, extent_stream_seek, max_block_no,
-};
+use sift_f2_manifest::io::{SiftBlockReq, extent_stream_next_range, extent_stream_next_req, extent_stream_seek};
 use sift_f2_manifest::meta::meta_seal_buf;
 use sift_f2_wire::page::{crc32c, page_seal, page_sum_ok};
 use sift_host::SiftError;
@@ -107,13 +105,6 @@ pub unsafe fn sift_rs_f2_meta_seal(page: *mut u8, struct_size: usize) {
     if let Ok(buf) = unsafe { page_mut(page, "sift_rs_f2_meta_seal") } {
         meta_seal_buf(buf, struct_size);
     }
-}
-pub fn sift_rs_f2_max_block_no(blks: &[u32], n: i32) -> u32 {
-    if blks.is_empty() || n <= 0 {
-        return 0;
-    }
-    let slice = blks;
-    max_block_no(slice)
 }
 pub unsafe fn sift_rs_bulk_run_sort_extents(
     extents: *mut CSiftExtent,

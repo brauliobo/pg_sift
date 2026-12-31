@@ -64,7 +64,7 @@ pub unsafe fn sift_f2d_part_granule_dir_try(
 pub unsafe fn sift_f2d_cache_room(bytes: u64) -> bool {
     unsafe { crate::f2::storage::l0::gbuf::sift_cache_room(bytes as usize) }
 }
-pub use crate::f2::storage::l0::ops::href::sift_r3_l0h_xid_fxid_at as sift_f2d_xid_fxid_at;
+pub use sift_f2_manifest::col_delta_helpers::xid_fxid_at as sift_f2d_xid_fxid_at;
 #[inline]
 pub unsafe fn sift_f2d_xid_cache_init(cache: *mut c_void, snap: *const sift_abi::HostSnap) {
     unsafe { crate::host::sift_xid_cache_init(cache.cast(), snap.cast_mut()) };
@@ -195,15 +195,6 @@ pub unsafe fn sift_f2d_rowbuf_add_try(
 #[inline]
 pub unsafe fn sift_f2d_l0_gc_init(gc: *mut c_void) {
     unsafe { crate::host::sift_comb_pool_init(gc.cast()) };
-}
-pub use crate::host::sift_part_shard_stripe as sift_f2d_part_shard_stripe;
-#[inline]
-pub unsafe fn sift_f2d_l0_dir_read_try(
-    io: *const c_void,
-    blk: u32,
-    dir_out: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::f2::storage::l0::ops::shard_dir::sift_r3_l0_dir_read(io.cast(), blk, dir_out.cast()) }
 }
 pub use crate::f2::storage::l0::delvec::api::sift_dv_settle as sift_f2d_dv_settle;
 #[inline]

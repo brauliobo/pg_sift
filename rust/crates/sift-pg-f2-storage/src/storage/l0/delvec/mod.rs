@@ -281,9 +281,7 @@ pub unsafe fn sift_r3_dv_alloc_scratch_cx(
 pub unsafe fn sift_r3_dv_delete_release_cx(cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::host::sift_mem_delete_release(cx) };
 }
-pub use crate::f2::storage::l0::ops::href::{
-    sift_r3_l0h_next_fxid as sift_r3_dv_next_fxid, sift_r3_l0h_xid_fxid_at as sift_r3_dv_xid_fxid_at,
-};
+pub use sift_f2_manifest::col_delta_helpers::xid_fxid_at as sift_r3_dv_xid_fxid_at;
 pub(crate) unsafe fn sift_r3_dv_read_page_lsn_try(
     rel: &HostRel,
     blk: u32,

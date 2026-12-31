@@ -1,98 +1,108 @@
-use core::ffi::{c_int, c_void};
+use core::cell::Cell;
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 
 use sift_abi::HostRel;
-use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_l0::staged::StagedRows;
 use sift_host::SiftError;
-use sift_pg_base::pg::{McxtOps, McxtRef, RelFields as _, guard, xact};
+use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, RelFields as _, guard, xact};
+use sift_pg_col::host::agg::sift_quarantine_skips;
+use sift_pg_sys::pg;
 use sift_pg_table::rows::rows_budget;
 use sift_pg_table::types::CTxnStage;
 
 use crate::abi::consts::SIFT_F2_HOST_INDEX;
 use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::consts::RELKIND_INDEX;
-use crate::f2::manifest::mf::io::CSiftManifestEdit;
+use crate::f2::manifest::mf::io::{CSiftManifestEdit, sift_route_stats};
 use crate::f2::manifest::mf::rt_write::manifest_commit_inner;
 use crate::f2::storage::abi::base::CPartDesc;
-use crate::f2::storage::abi::structs::CSiftPartitionEntry;
-use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail, bl_phase_visit};
 use crate::f2::storage::common::scope_alloc;
-use crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_stage_row_source_try;
+use crate::f2::storage::l0::ops::pg::calls::{BaseChange, queue_derived, work_mem_bytes};
+use crate::f2::storage::l0::ops::pg::l0::stage_row_source;
 use crate::f2::storage::l0::ops::stage::{held_bytes, rows_of, sift_r3_stg_bulk_budget};
 use crate::f2::storage::l0::rows::host_of;
 use crate::f2::storage::root::entry::sift_batch_flush_rows;
+use crate::f2::storage::root::rel::rel::sift_part_spec_clone_options;
 use crate::f2::storage::root::stor::{stor_mcxt_alloc_zero, stor_mcxt_create};
+use crate::host::{CSubXactCb, CXactCb};
 
-/* ---- `l0_ffi/stage.rs` hooks ---- */
-pub unsafe fn sift_r3_stg_work_mem_bytes() -> u64 {
-    unsafe { BuildRuntime::run(1, 9).value }
-}
-pub unsafe fn sift_r3_stg_check_ser_conflict_try(rel: *mut HostRel) -> Result<(), SiftError> {
-    let mut r = StageRows { oid: INVALID_BLOCK_NUMBER, ..StageRows::new(2, 0, rel) };
-    unsafe { r.flush_result() }
-}
-pub unsafe fn sift_r3_stg_open_rel_for_del_try(relid: u32, out: &mut *mut c_void) -> Result<(), SiftError> {
-    let mut r = StageRows::by_oid(2, 1, relid);
-    unsafe { r.flush_result()? };
-    *out = r.rows;
-    Ok(())
-}
-pub unsafe fn sift_r3_stg_rel_close(rel: *mut HostRel) {
-    unsafe { BuildRuntime::run_state(1, 10, rel) };
-}
-pub unsafe fn sift_r3_stg_stage_rel_open_try(st: *mut CTxnStage) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let loc = (*st).locator;
-        let try_open = |oid: u32| -> Result<*mut c_void, SiftError> {
-            let mut r = StageRows::by_oid(2, 3, oid);
-            r.flush_result()?;
-            let rel = r.rows;
-            if !rel.is_null() {
-                let rloc = (*rel.cast::<HostRel>()).locator();
-                if rloc != loc {
-                    let mut cr = StageRows::new(2, 7, rel);
-                    cr.flush_result()?;
-                    return Ok(ptr::null_mut());
-                }
-            }
-            Ok(rel)
-        };
-        let mut rel = try_open((*st).relid)?;
-        if rel.is_null() {
-            let mut fr = StageRows { block: loc.spc_oid, part_id: loc.rel_number, ..StageRows::op(2, 6) };
-            fr.flush_result()?;
-            (*st).relid = fr.oid;
-            rel = try_open(fr.oid)?;
-        }
-        Ok(rel)
+/// `SIFT_SKIP_WRITE` in C.
+const SKIP_WRITE: u32 = 0;
+
+/// Opens the relation of a stage, which may have another object id by now.
+///
+/// # Safety
+/// `st` is a live stage.
+pub unsafe fn open_stage_rel(st: *mut CTxnStage) -> Result<Option<OpenRel>, SiftError> {
+    // SAFETY: as the caller promises.
+    let (relid, locator) = unsafe { ((*st).relid, (*st).locator) };
+    let open = |relid| -> Result<Option<OpenRel>, SiftError> {
+        Ok(OpenRel::<HostRel>::existing(relid, LockMode::ROW_EXCLUSIVE)?.filter(|rel| rel.locator() == locator))
+    };
+    if let Some(rel) = open(relid)? {
+        return Ok(Some(rel));
     }
+    // SAFETY: reads the catalog on the backend thread.
+    let relid = guard(|| unsafe { pg::RelidByRelfilenumber(locator.spc_oid, locator.rel_number) })?;
+    // SAFETY: as above.
+    unsafe { (*st).relid = relid };
+    open(relid)
 }
-pub unsafe fn sift_r3_stg_quarantine_skips(rel: *mut HostRel) -> bool {
-    unsafe { BuildRuntime::run_state(1, 11, rel).result_code != 0 }
+/// Lets `write` write what a stage holds, or `drop` drop it when the relation is gone or takes no writes.
+///
+/// # Safety
+/// `st` is a live stage.
+pub unsafe fn with_stage_rel(
+    st: *mut CTxnStage,
+    write: impl FnOnce(&HostRel) -> Result<(), SiftError>,
+    drop: impl FnOnce() -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    // SAFETY: as the caller promises.
+    let Some(rel) = (unsafe { open_stage_rel(st) })? else {
+        return drop();
+    };
+    let done = if is_quarantined(&rel)? { drop() } else { write(&rel) };
+    rel.keep_lock();
+    done
 }
+/// As [`with_stage_rel`] for a stage whose relation is there.
+pub fn with_rel(relid: u32, write: impl FnOnce(&HostRel) -> Result<(), SiftError>) -> Result<(), SiftError> {
+    let rel = OpenRel::<HostRel>::open(relid, LockMode::ROW_EXCLUSIVE)?;
+    let done = write(&rel);
+    rel.keep_lock();
+    done
+}
+/// Whether the relation takes no writes because it is damaged.
+fn is_quarantined(rel: &HostRel) -> Result<bool, SiftError> {
+    // SAFETY: the relation is open.
+    Ok(guard(|| unsafe { sift_quarantine_skips(rel.as_ptr(), SKIP_WRITE) })?)
+}
+/// Tells the table that staged rows of its own what becomes of the stage.
+///
+/// # Safety
+/// `st` is a live stage, and `rel` its open relation or null.
 pub unsafe fn sift_r3_stg_host_event_try(
     rel: *mut HostRel,
     st: *mut CTxnStage,
-    ev: c_int,
+    event: c_int,
     a: u32,
     b: u32,
 ) -> Result<(), SiftError> {
-    let mut r = StageRows { result_code: ev, rows: st.cast(), oid: a, block: b, ..StageRows::new(4, 20, rel) };
-    unsafe { r.append_result() }
+    // SAFETY: as the caller promises.
+    unsafe {
+        let tell = (*st).host_event.ok_or_else(|| SiftError::invariant("a stage of a table has no event function"))?;
+        Ok(guard(|| tell(rel, st, event, a, b))?)
+    }
 }
+/// Whether the table staged a row with an address from `lo` to `hi`.
+///
+/// # Safety
+/// `st` is a live stage.
 pub unsafe fn sift_r3_stg_host_holds_in(st: *const CTxnStage, lo: u64, hi: u64) -> bool {
-    let mut r = BuildRuntime {
-        kind: 1,
-        mode: 12,
-        state: crate::host::input_ptr(st),
-        value: lo,
-        size: hi,
-        ..Default::default()
-    };
-    unsafe { r.inspect() };
-    r.result_code != 0
+    // SAFETY: as the caller promises, and the function takes what the table staged.
+    unsafe { (*st).host_holds_in.is_none_or(|holds| holds((*st).host_stage.cast(), lo, hi)) }
 }
 unsafe fn clone_opt_slice<T: Copy>(src: *const T, n: usize) -> Result<*const T, SiftError> {
     if src.is_null() || n == 0 {
@@ -108,23 +118,11 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
     spec: *const CSiftPartSpec,
 ) -> Result<*mut CTxnStage, SiftError> {
     unsafe {
-        let mut transaction = StageRows::op(2, 4);
-        transaction.flush_result()?;
-        let route_stats = transaction.rows.cast::<u64>();
         let cx = stor_mcxt_create(xact::top_context(), c"sift stage".as_ptr(), 0)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let st = stor_mcxt_alloc_zero(cx, size_of::<CTxnStage>())?.cast::<CTxnStage>();
-        let mut row_source = 0;
-        sift_r3_l0_stage_row_source_try(rel, &mut row_source)?;
-        let mut clone = StageRows {
-            kind: 3,
-            mode: 4,
-            relation: cx.cast(),
-            rows: crate::host::input_ptr(spec),
-            page: (&raw mut (*st).spec).cast(),
-            ..Default::default()
-        };
-        clone.flush_result()?;
+        let row_source = stage_row_source(&*rel)?;
+        (*st).spec = guard(|| sift_part_spec_clone_options(spec, cx))?;
         let (from, to) = (&*spec, &mut (*st).spec);
         let (ncols, nsort) = (from.ncols.max(0) as usize, from.nsort.max(0) as usize);
         to.kinds = clone_opt_slice(from.kinds, ncols)?;
@@ -143,30 +141,15 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
         (*st).relid = (*rel).oid();
         (*st).locator = (*rel).locator();
         (*st).row_source = row_source;
-        if !route_stats.is_null() {
-            *route_stats.add(6) += 1; // sift_route_stats.stages
-        }
+        sift_route_stats.stages += 1;
         Ok(st)
     }
-}
-pub unsafe fn sift_r3_stg_note_sub_scan() {
-    unsafe { BuildRuntime::run(1, 8) };
-}
-pub unsafe fn sift_r3_stg_update_pool_ptr() -> *mut c_void {
-    unsafe { BuildRuntime::run(2, 0).state }
-}
-pub unsafe fn sift_r3_stg_update_pool_reset() {
-    unsafe { BuildRuntime::run(2, 1) };
-}
-pub unsafe fn sift_r3_stg_update_pool_set_budget(b: usize) {
-    let mut r = BuildRuntime { kind: 2, mode: 2, value: b as u64, ..Default::default() };
-    unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_stg_bulk_when_loading_try(rel: *mut HostRel, st: *mut CTxnStage) -> Result<(), SiftError> {
     unsafe {
         let (bytes, count) = (rows_of(st).mem_bytes() as u64, rows_of(st).len() as u64);
         if (*st).bulk_rows == 0
-            && bytes >= sift_r3_stg_work_mem_bytes()
+            && bytes >= work_mem_bytes()
             && count > 0
             && host_of(rel)?.1.host_kind == SIFT_F2_HOST_INDEX
         {
@@ -175,45 +158,6 @@ pub unsafe fn sift_r3_stg_bulk_when_loading_try(rel: *mut HostRel, st: *mut CTxn
         }
         Ok(())
     }
-}
-pub unsafe fn sift_r3_stg_push_active_snap_try() -> Result<(), SiftError> {
-    let mut r = StageRows::op(2, 2);
-    unsafe { r.flush_result() }
-}
-pub unsafe fn sift_r3_stg_pop_active_snap() {
-    unsafe { BuildRuntime::run(1, 13) };
-}
-/* ---- `l0_ffi/stage_flush.rs` & `stage_flush_orch.rs` hooks ---- */
-pub unsafe fn sift_r3_sf_register_layout_cbs_try() -> Result<(), SiftError> {
-    let mut r = StageRows::op(2, 5);
-    unsafe { r.flush_result() }
-}
-pub fn sift_r3_sf_is_serializable() -> bool {
-    xact::is_serializable()
-}
-pub unsafe fn sift_r3_sf_conflict_in_page_try(rel: *mut HostRel, blk: u32) -> Result<(), SiftError> {
-    let mut r = StageRows { oid: blk, ..StageRows::new(2, 0, rel) };
-    unsafe { r.flush_result() }
-}
-/// The transaction that everything a stage writes at its end belongs to.
-pub unsafe fn top_xid() -> Result<u32, SiftError> {
-    let mut r = StageRows::op(2, 8);
-    unsafe { r.flush_result()? };
-    Ok(r.oid)
-}
-/// Forgets which partition the last key went to.
-pub unsafe fn forget_route(st: *mut CTxnStage) -> Result<(), SiftError> {
-    unsafe { StageRows::new(3, 0, st).flush_result() }
-}
-/// Adds to the count of deletes written, which tests read.
-pub unsafe fn count_deletes(count: usize) -> Result<(), SiftError> {
-    unsafe { StageRows { value: count as u64, ..StageRows::op(3, 6) }.flush_result() }
-}
-pub unsafe fn sift_r3_sf_test_route_moved() -> bool {
-    unsafe { bl_dsm_fail(c"stage_route_moved") }
-}
-pub unsafe fn sift_r3_sf_note_direct_l1() {
-    unsafe { BuildRuntime::run(1, 5) };
 }
 
 /// Commits a part, and says whether the relation is a table. `committed` also holds after an error that follows it.
@@ -239,39 +183,26 @@ pub unsafe fn sift_r3_sf_manifest_commit_add_try(
     }
 }
 /// Tells the readers of derived data about rows written, by subtransaction.
-pub unsafe fn sift_r3_sf_post_part_flushed_try(
-    rel: *mut HostRel,
-    compressed: bool,
-    runs: &[(u32, usize)],
-) -> Result<(), SiftError> {
+///
+/// # Safety
+/// `rel` is an open relation.
+pub unsafe fn note_part_flushed(rel: *mut HostRel, compressed: bool, runs: &[(u32, usize)]) -> Result<(), SiftError> {
+    // SAFETY: as the caller promises.
     unsafe {
         let (store, host) = host_of(rel)?;
         guard(|| (host.reset_shred_keys)(rel, store))?;
-        let subxids: Vec<u32> = runs.iter().map(|&(subxid, _)| subxid).collect();
-        let counts: Vec<c_int> = runs.iter().map(|&(_, count)| count as c_int).collect();
-        let mut r = StageRows { rows: crate::host::input_ptr(subxids.as_ptr()), ..StageRows::new(3, 2, rel) };
-        r.result_code = i32::from(compressed);
-        r.count = runs.len() as i32;
-        r.page = crate::host::input_ptr(counts.as_ptr());
-        r.flush_result()
+        queue_derived(&*rel, if compressed { BaseChange::COMPRESSED } else { BaseChange::ROWS }, runs)
     }
 }
-pub unsafe fn sift_r3_sf_split_lock_try(rel: *mut HostRel, lock: bool) -> Result<(), SiftError> {
-    let mut r = StageRows { result_code: i32::from(lock), ..StageRows::new(3, 5, rel) };
-    unsafe { r.flush_result() }
-}
-pub unsafe fn sift_r3_sf_note_flushes_try(
-    rel: *mut HostRel,
-    entries: *const CSiftPartitionEntry,
-    n: c_int,
-) -> Result<(), SiftError> {
-    let mut r = StageRows { result_code: n, rows: crate::host::input_ptr(entries), ..StageRows::new(3, 3, rel) };
-    unsafe { r.flush_result() }
-}
-pub unsafe fn sift_r3_sf_phase_visit(which: c_int) {
-    unsafe { bl_phase_visit(2, which) };
-}
-pub unsafe fn sift_r3_sf_note_stage_flush(any: bool) {
-    let mut r = BuildRuntime { kind: 1, mode: 7, result_code: i32::from(any), ..Default::default() };
-    unsafe { r.inspect() };
+/// Has PostgreSQL call these functions at the end of each transaction and subtransaction from now on.
+pub fn call_at_end(registered: &Cell<bool>, xact: CXactCb, subxact: CSubXactCb) -> Result<(), SiftError> {
+    guard(|| {
+        crate::host::sift_xact_touch();
+        if !registered.get() {
+            crate::host::sift_xact_callback(xact, ptr::null_mut());
+            crate::host::sift_subxact_callback(subxact, ptr::null_mut());
+            registered.set(true);
+        }
+    })?;
+    Ok(())
 }

@@ -1,306 +1,102 @@
-use crate::f2::manifest::common::CSiftPartTailView;
-use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
-use crate::f2::storage::abi::base::CPartDesc;
-use crate::f2::storage::abi::consts::SIFT_L0_TABLE_HOT_OFF;
-use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail, bl_phase_visit};
-use crate::f2::storage::l0::ops::shard_dir::{CL0Flush, CL0PageIO, CL0ShardShm};
-use crate::f2::storage::l0::ops::{CL0Bounds, CL0Totals, CXlL0Append, SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK};
-use crate::f2::storage::root::stor::{PartitionTier, StoreLayout};
-use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::sync::atomic::{AtomicU32, Ordering};
-use sift_abi::handles::SiftPartitionEntry;
+use core::ptr;
+
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_l0::rows::RowKey;
 use sift_f2_l0::staged::PartRange;
+use sift_f2_manifest::SiftPartitionEntry;
 use sift_host::SiftError;
-use sift_pg_base::pg::{LockMode, PartLock};
+use sift_pg_base::pg::{LockMode, PartLock, RelFields as _, guard, xact};
+use sift_pg_sys::pg;
 use sift_pg_table::types::CSiftManifestRoute;
-#[repr(C)]
-#[derive(Copy, Clone, Default, Debug, PartialEq)]
-pub struct DirFlushStamp {
-    pub lsn: u64,
-    pub used: u64,
-    pub rows: u64,
-    pub pages: u64,
+
+use crate::f2::manifest::mf::rt_read::route_inner;
+use crate::f2::storage::l0::del::route_slab::sift_r3_pend_del_request_ready;
+use crate::f2::storage::l0::ops::pg::calls::{L0Event, L0Gate, gate, note, note_flushes, test_fails};
+use crate::f2::storage::l0::ops::{CXlL0Append, SIFT_STAGE_HEAP_REFS, SIFT_STAGE_HEAP_VALUES, SIFT_STAGE_VALUES};
+use crate::f2::storage::root::rel::meta::maybe_upgrade_24;
+
+unsafe extern "C" {
+    fn sift_l0_log_append(
+        rel: *mut HostRel,
+        buf: c_int,
+        rec: *const c_void,
+        rec_len: u32,
+        is_new: bool,
+        batch: *const c_char,
+        batch_len: u32,
+    );
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct HotFlushCtx {
-    pub rel: *mut HostRel,
-    pub part_id: u64,
-    pub key_lo: *const u8,
-    pub part: CPartDesc,
-    pub has_part: bool,
-    pub seal_committed: bool,
-    pub committed: bool,
-    pub seal_dir: u32,
-    pub key_sig: u32,
-    pub shards: *mut CL0Flush,
-    pub epoch: u64,
-    pub started: u64,
-    pub stamp: DirFlushStamp,
-}
-#[derive(Debug)]
-pub struct L0ShardCtx {
-    pub io: *const CL0PageIO,
-    pub shm: *mut CL0ShardShm,
-    /// The batch of the leader itself is stored, whatever becomes of the others.
-    pub applied: Cell<bool>,
-    pub leader_procno: i32,
-    pub flush_now_pages: u32,
-}
-pub use crate::storage::l0::ops::pg::l0_hot::*;
-pub use crate::storage::l0::ops::pg::l0_hot_flush::*;
-/* ---- `l0_ffi/mod.rs` hooks ---- */
-pub unsafe fn sift_r3_l0_phase_visit(which: c_int) {
-    unsafe { bl_phase_visit(1, which) };
-}
-pub unsafe fn sift_r3_l0_xlog_append_try(
-    rel: *mut HostRel,
-    buf: c_int,
-    rec: *const CXlL0Append,
-    batch: *const c_char,
-) -> Result<(), SiftError> {
-    let rv = unsafe { &*rec };
-    let mut r = StageRows {
-        result_code: buf,
-        count: i32::from(rv.is_new),
-        oid: size_of::<CXlL0Append>() as u32,
-        block: u32::from(rv.batch_bytes),
-        rows: crate::host::input_ptr(rec),
-        page: crate::host::input_ptr(batch),
-        ..StageRows::new(0, 0, rel)
-    };
-    unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0_stage_row_source_try(rel: *mut HostRel, out: *mut c_int) -> Result<(), SiftError> {
-    let mut r = StageRows::new(1, 0, rel);
-    unsafe { r.append_result() }?;
-    unsafe { *out = r.result_code };
-    Ok(())
-}
-/// The partition of `key`.
-pub unsafe fn sift_r3_l0_manifest_route_try(
-    rel: *mut HostRel,
-    routing: *mut CSiftManifestRoute,
-    key: &RowKey,
-) -> Result<PartRange, SiftError> {
-    unsafe {
-        let mut r = StageRows { rows: routing.cast(), page: crate::host::input_ptr(key), ..StageRows::new(1, 1, rel) };
-        r.append_result()?;
-        let entry = &*r.page.cast::<sift_f2_manifest::SiftPartitionEntry>();
-        Ok(PartRange { part_id: entry.part_id, key_lo: entry.key_lo, key_hi: entry.key_hi })
-    }
-}
-pub unsafe fn sift_r3_l0_spool_pool_try(pool: *mut c_void) -> Result<*mut c_void, SiftError> {
-    let mut r = StageRows::new(1, 5, pool);
-    unsafe { r.append_result()? };
-    Ok(r.rows)
-}
-pub unsafe fn sift_r3_l0_spool_write_top_try(
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    data: *const u8,
-    len: usize,
-) -> Result<(), SiftError> {
-    let mut r = StageRows { rows: crate::host::input_ptr(data), value: len as u64, ..StageRows::new(1, 6, sp) };
-    unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0_spool_rewind_try(sp: *mut sift_abi::handles::SiftAggSpec) -> Result<(), SiftError> {
-    let mut r = PartitionTier::new(14, 3, sp);
-    unsafe { r.read_result() }
-}
-pub unsafe fn sift_r3_l0_spool_read_try(
-    sp: *mut sift_abi::handles::SiftAggSpec,
-    dst: *mut u8,
-    len: usize,
-) -> Result<(), SiftError> {
-    let mut r = PartitionTier { partition: dst.cast(), value: len as u64, ..PartitionTier::new(14, 2, sp) };
-    unsafe { r.read_result() }
-}
-pub unsafe fn sift_r3_l0_spool_close(sp: *mut sift_abi::handles::SiftAggSpec) {
-    let mut r = StoreLayout { kind: 8, mode: 7, store: sp.cast(), ..Default::default() };
-    unsafe { r.inspect() };
-}
-pub unsafe fn sift_r3_l0_cdi_restore_updates_try(
-    rel: *mut HostRel,
-    st: *mut sift_pg_table::types::CTxnStage,
-) -> Result<(), SiftError> {
-    let mut r = StageRows { rows: st.cast(), ..StageRows::new(1, 3, rel) };
-    unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0_part_tail_read_try(
-    rel: *mut HostRel,
-    entry: *const SiftPartitionEntry,
-    l0_head_out: &mut u32,
-    bounds_out: &mut CL0Bounds,
-    tv_buf: *mut CSiftPartTailView,
-) -> Result<(), SiftError> {
-    unsafe {
-        let tv = &mut *tv_buf.cast::<CSiftPartTailView>();
-        part_tail_read_inner(&*rel, &*entry.cast::<sift_f2_manifest::SiftPartitionEntry>(), tv)?;
-        *l0_head_out = tv.l0_head;
-        sift_pg_base::guard::copy_opt(
-            (&raw const tv.l0_bounds).cast::<u8>(),
-            core::ptr::from_mut(bounds_out).cast::<u8>(),
-            size_of::<CL0Bounds>(),
+/// Adds `batch` to the slab in `buf` and logs that.
+///
+/// # Safety
+/// The buffer is locked exclusively, and `rec` and `batch` were checked against its page.
+pub unsafe fn log_append(rel: &HostRel, buf: c_int, rec: &CXlL0Append, batch: &[u8]) -> Result<(), SiftError> {
+    // SAFETY: as the caller promises.
+    Ok(guard(|| unsafe {
+        sift_l0_log_append(
+            rel.as_ptr(),
+            buf,
+            ptr::from_ref(rec).cast(),
+            size_of::<CXlL0Append>() as u32,
+            rec.is_new != 0,
+            batch.as_ptr().cast(),
+            batch.len() as u32,
         );
-        Ok(())
+    })?)
+}
+/// What a transaction keeps of the rows of an index: their values, or references to rows of a heap table.
+pub fn stage_row_source(rel: &HostRel) -> Result<c_int, SiftError> {
+    let Some(index) = rel.index() else {
+        return Ok(SIFT_STAGE_VALUES);
+    };
+    // SAFETY: reads the catalog cache on the backend thread.
+    let table_am = guard(|| unsafe { pg::get_rel_relam(index.table) })?;
+    Ok(match index.valid {
+        _ if !rel.is_index() || table_am != pg::HEAP_TABLE_AM_OID => SIFT_STAGE_VALUES,
+        true => SIFT_STAGE_HEAP_REFS,
+        false => SIFT_STAGE_HEAP_VALUES,
+    })
+}
+/// The partition of `key`, which is often the one that `route` has from the key before.
+pub fn route_key(rel: &HostRel, route: &mut CSiftManifestRoute, key: &RowKey) -> Result<PartRange, SiftError> {
+    route_inner(rel, route, key).map(range_of)
+}
+pub fn range_of(entry: &SiftPartitionEntry) -> PartRange {
+    PartRange { part_id: entry.part_id, key_lo: entry.key_lo, key_hi: entry.key_hi }
+}
+/// Whether a flush of the partition has to wait for another time, and how many bytes the maintenance step had written,
+/// when there is one.
+pub fn slab_flush_prepare(rel: &HostRel, part_id: u64) -> Result<(bool, Option<u64>), SiftError> {
+    if xact::recovery_in_progress() {
+        return Err(SiftError::invariant(
+            "sift: a micro-slab is flushed on a primary, a standby reads it in memory (col/f2/f2_slab_view.h)",
+        ));
     }
+    gate(L0Gate::SlabFlush)?;
+    maybe_upgrade_24(rel)?;
+    let written = crate::host::sift_maint_step_active().then(crate::host::sift_maint_step_bytes);
+    let is_held = PartLock::Change.of(rel, part_id).held(LockMode::EXCLUSIVE);
+    let must_wait = is_held
+        || crate::host::sift_maint_step_spent(crate::host::sift_f2_step_budget())
+        || test_fails(c"l0_slab_flush_skip");
+    Ok((must_wait, written))
 }
-pub unsafe fn sift_r3_l0_slab_flush_at_prep_try(
-    rel: *mut HostRel,
-    part_id: u64,
-) -> Result<(bool, u64, bool), SiftError> {
-    let mut r = StageRows { value: part_id, ..StageRows::new(2, 0, rel) };
-    unsafe { r.append_result()? };
-    let locked = PartLock::Change.of(unsafe { &*rel }, part_id).held(LockMode::EXCLUSIVE);
-    let skip = locked || r.result_code != 0 || unsafe { bl_dsm_fail(c"l0_slab_flush_skip") };
-    Ok((skip, r.size, r.count != 0))
-}
-pub unsafe fn sift_r3_l0_manifest_lock_part_try(
-    rel: *mut HostRel,
-    part_id: &mut u64,
-    key_lo: &mut *const u8,
-    entry_buf: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut r = StageRows {
-            kind: 1,
-            mode: 7,
-            relation: rel.cast(),
-            value: *part_id,
-            rows: crate::host::input_ptr(*key_lo),
-            page: entry_buf,
-            ..StageRows::default()
-        };
-        r.append_result()?;
-        *part_id = r.value;
-        *key_lo = r.rows.cast();
-        Ok(())
+pub fn note_slab_flush(refs: bool) {
+    note(L0Event::SlabFlush);
+    if refs {
+        note(L0Event::HrefFlush);
     }
-}
-pub unsafe fn sift_r3_l0_note_slab_flush(href: bool) {
-    let mut r = BuildRuntime { kind: 1, mode: 3, result_code: i32::from(href), ..Default::default() };
-    unsafe { r.inspect() };
 }
 pub unsafe fn sift_r3_l0_pace_pay_try(err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, pace_pay) }
 }
 pub(crate) fn pace_pay() -> Result<(), SiftError> {
-    let mut r = StageRows { kind: 2, mode: 1, ..Default::default() };
-    unsafe { r.append_result() }
+    Ok(guard(crate::host::sift_f2_pace_pay)?)
 }
-pub unsafe fn sift_r3_l0_post_flush_try(rel: *mut HostRel, entry_buf: *const c_void) -> Result<(), SiftError> {
-    let mut r = StageRows { rows: crate::host::input_ptr(entry_buf), ..StageRows::new(2, 2, rel) };
-    unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0_manifest_route_check_try(
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    entry_buf: *mut c_void,
-) -> Result<bool, SiftError> {
-    let mut r = StageRows { rows: crate::host::input_ptr(key_lo), ..StageRows::new(1, 2, rel) };
-    r.value = part_id;
-    r.page = crate::host::input_ptr(key_hi);
-    r.buffer = entry_buf;
-    unsafe { r.append_result()? };
-    Ok(r.result_code != 0)
-}
-pub unsafe fn sift_r3_l0_part_tail_widen_bounds_try(
-    rel: *mut HostRel,
-    entry_buf: *const c_void,
-    tv_buf: *const c_void,
-    bounds: *const CL0Bounds,
-) -> Result<(), SiftError> {
-    let mut r = StageRows {
-        rows: crate::host::input_ptr(entry_buf),
-        page: crate::host::input_ptr(tv_buf),
-        buffer: crate::host::input_ptr(bounds),
-        ..StageRows::new(1, 8, rel)
-    };
-    unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0_hot_table_try_c() -> *mut c_void {
-    let mut r = BuildRuntime { kind: 1, ..Default::default() };
-    unsafe { r.inspect() };
-    r.state
-}
-pub unsafe fn sift_r3_l0_hot_table_hot(t: *mut c_void) -> *mut c_void {
-    unsafe { t.byte_add(SIFT_L0_TABLE_HOT_OFF) }
-}
-pub unsafe fn sift_r3_l0_hot_my_shard() -> u32 {
-    unsafe {
-        if bl_dsm_fail(c"l0_shard_0") {
-            return 0;
-        }
-        if bl_dsm_fail(c"l0_shard_1") {
-            return 1;
-        }
-        let mut r = BuildRuntime { kind: 1, mode: 1, ..Default::default() };
-        r.inspect();
-        r.oid
-    }
-}
-pub unsafe fn sift_r3_l0_hot_partition_is_hot(rel: *mut HostRel, part_id: u64, busy: bool) -> bool {
-    unsafe {
-        let mut qr = BuildRuntime { kind: 1, mode: 2, state: rel.cast(), value: part_id, ..Default::default() };
-        qr.inspect();
-        let q = qr.relation.cast::<u8>();
-        let streak = &*q.add(20).cast::<AtomicU32>();
-        let hot_ep = &*q.add(24).cast::<AtomicU32>();
-        if !busy {
-            if streak.load(Ordering::Relaxed) != 0 {
-                streak.store(0, Ordering::Relaxed);
-            }
-        } else if streak.fetch_add(1, Ordering::Relaxed).wrapping_add(1) >= SIFT_COMB_HOT_STREAK {
-            hot_ep.store(SIFT_COMB_HOT_EPOCHS, Ordering::Relaxed);
-        }
-        let mut hr = BuildRuntime { kind: 2, mode: 11, state: q.cast(), ..Default::default() };
-        hr.inspect();
-        hr.result_code != 0
-    }
-}
-/* ---- `l0_ffi/shard_dir/{mod,apply}.rs` hooks ---- */
-pub unsafe fn sift_r3_l0s_io_alloc_pooled_try(
-    io: *const CL0PageIO,
-    out_blks: *mut u32,
-    n: c_int,
-    ok_out: &mut bool,
-) -> Result<(), SiftError> {
-    let mut request = StageRows { result_code: n, rows: out_blks.cast(), ..StageRows::new(4, 7, io) };
-    unsafe { request.append_result()? };
-    *ok_out = request.count != 0;
-    Ok(())
-}
-pub unsafe fn sift_r3_l0s_io_rec_abort_try(io: *const CL0PageIO) -> Result<(), SiftError> {
-    let mut r = StageRows::new(4, 11, io);
-    unsafe { r.append_result() }
-}
-pub unsafe fn sift_r3_l0s_test_rotate_fail_try() -> Result<(), SiftError> {
-    if unsafe { bl_dsm_fail(c"l0_shard_rotate") } {
-        return Err(SiftError::limit(
-            "sift test: hot shard rotate_slab failed (l0_shard_rotate)",
-            "Reset sift.test_dsm_fail.",
-        ));
-    }
-    Ok(())
-}
-pub unsafe fn sift_r3_l0s_call_anchor_try(
-    cb: unsafe extern "C" fn(*mut c_void, u32, CL0Totals),
-    ctx: *mut c_void,
-    anchor: u32,
-    totals: CL0Totals,
-) -> Result<(), SiftError> {
-    let mut r = StageRows {
-        rows: ctx.cast(),
-        oid: anchor,
-        block: totals.pages,
-        value: totals.rows,
-        ..StageRows::new(4, 5, cb as *mut u8)
-    };
-    unsafe { r.append_result() }
+/// Asks for the folds and the maintenance that a flush of the partition makes due.
+pub fn after_slab_flush(rel: &HostRel, entry: &SiftPartitionEntry) -> Result<(), SiftError> {
+    sift_r3_pend_del_request_ready(rel.as_ptr(), entry.part_id, entry.key_lo.as_ptr())?;
+    note_flushes(rel, core::slice::from_ref(entry))
 }

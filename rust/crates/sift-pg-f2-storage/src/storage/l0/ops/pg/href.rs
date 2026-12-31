@@ -1,10 +1,11 @@
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::f2::storage::abi::consts::{SIFT_H_ABORTED, SNAPSHOT_MVCC, XACT_ABORTED};
-use crate::f2::storage::build::bl::{BuildIndex, BuildRuntime, StageRows};
+use crate::f2::storage::build::bl::BuildIndex;
 use crate::f2::storage::build::metadata_hooks::sift_f2d_pdel_idx_has;
 use crate::f2::storage::granule::part::write_abi::{FROZEN_XID, xid_is_normal};
 use crate::f2::storage::l0::del::pend::CPendDelIndex;
-use crate::f2::storage::l0::ops::href_fetch::{SIFT_XSTAT_NOT_SEEN, sift_href_sort_dedup, sift_href_unique_blocks};
+use crate::f2::storage::l0::ops::href_fetch::{SIFT_XSTAT_NOT_SEEN, blocks_of, sift_href_sort_dedup};
+use crate::f2::storage::l0::ops::pg::calls::{has_snapshot, needs_snapshot, pop_snapshot, push_transaction_snapshot};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{StorageAccess, StorageMetadata};
@@ -12,21 +13,63 @@ use crate::host::{
     CXidCache, CXidHorizonCache, input_ptr, sift_xid_cache_init, sift_xid_cache_status, sift_xid_horizon_init,
     sift_xid_horizon_status,
 };
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostRel, HostSnap};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_host::SiftError;
-use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::{RelFields as _, check_interrupts, guard};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
+use sift_pg_sys::pg;
 use sift_pg_table::rows::HostRow;
-/* ---- `l0_ffi/href_fetch.rs` hooks ---- */
+
+/// The rows of a heap that an index refers to, one after the other; `BlHrefCur` in C.
+#[repr(C)]
+struct HeapCursor {
+    _private: core::cell::UnsafeCell<[u8; 0]>,
+}
+
+unsafe extern "C" {
+    fn sift_href_open(
+        index: *mut HostRel,
+        snap: *mut HostSnap,
+        any: bool,
+        want_att: *const bool,
+        blks: *mut u32,
+        nblks: u32,
+        values: &mut *mut pg::Datum,
+        isnull: &mut *mut bool,
+    ) -> *mut HeapCursor;
+    fn sift_href_close(cur: *mut HeapCursor);
+    fn sift_href_fetch(cur: *mut HeapCursor, tid: *const CItemPointerData, frozen: &mut bool, cmin: &mut u32) -> bool;
+    fn sift_href_fetch_own(cur: *mut HeapCursor, tid: *const CItemPointerData) -> bool;
+    fn sift_href_project(cur: *mut HeapCursor);
+    fn sift_href_reset(cur: *mut HeapCursor);
+}
+
+/// Which rows a cursor finds.
+#[derive(Copy, Clone)]
+enum Visible {
+    /// Those of the running transaction.
+    Own,
+    /// Those the snapshot sees, or without one all that are not aborted.
+    To(*mut HostSnap),
+}
+
+/// A row that a cursor is at.
+struct HeapRow {
+    is_frozen: bool,
+    /// The command that wrote it, when the running transaction did.
+    cmin: u32,
+}
+
 /// Rows of the heap on their way to a buffer: the one projected last, and what it takes to project them.
 struct HeapRowProjector {
     index: *mut HostRel,
-    cur: *mut c_void,
-    values: *mut c_void,
+    cur: *mut HeapCursor,
+    /// The blocks the cursor reads, which it points into.
+    _blocks: Vec<u32>,
+    values: *mut pg::Datum,
     isnull: *mut bool,
     f: *const crate::f2::storage::abi::structs::CSiftF2Rel,
     rowcxt: *mut sift_abi::HostMemCtx,
@@ -38,11 +81,25 @@ struct HeapRowProjector {
 impl Drop for HeapRowProjector {
     fn drop(&mut self) {
         // SAFETY: the cursor is open until here.
-        let _ = unsafe { StageRows::new(0, 1, self.cur).flush_result() };
+        let _ = guard(|| unsafe { sift_href_close(self.cur) });
     }
 }
 
 impl HeapRowProjector {
+    /// Goes to the row at `tid`, or returns `None` when it is not to be seen.
+    fn fetch(&mut self, tid: &CItemPointerData) -> Result<Option<HeapRow>, SiftError> {
+        let mut row = HeapRow { is_frozen: false, cmin: 0 };
+        // SAFETY: the cursor is open.
+        let found = guard(|| unsafe { sift_href_fetch(self.cur, tid, &mut row.is_frozen, &mut row.cmin) })?;
+        Ok(found.then_some(row))
+    }
+
+    /// Goes to the row at `tid`, and says whether the running transaction wrote it.
+    fn fetch_own(&mut self, tid: &CItemPointerData) -> Result<bool, SiftError> {
+        // SAFETY: the cursor is open.
+        Ok(guard(|| unsafe { sift_href_fetch_own(self.cur, tid) })?)
+    }
+
     /// Projects the row at `tid`, which was fetched last, and hands it to `take`. `staged` rows have a key already.
     unsafe fn project(
         &mut self,
@@ -51,7 +108,7 @@ impl HeapRowProjector {
         take: impl FnOnce(&Self) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
         unsafe {
-            StageRows::new(0, 3, self.cur).flush_result()?;
+            guard(|| sift_href_project(self.cur))?;
             self.cells.fill(CSiftCell::default());
             self.elem.fill(ptr::null_mut());
             self.key = [0; size_of::<RowKey>()];
@@ -72,71 +129,78 @@ impl HeapRowProjector {
             build.build_result()?;
             let taken = take(self);
             crate::f2::storage::build::du::reset_mcxt(self.rowcxt);
-            StageRows::new(0, 4, self.cur).flush_result()?;
+            guard(|| sift_href_reset(self.cur))?;
             taken
         }
     }
 }
 
-unsafe fn open_cur_state(
+/// The columns of the index that `cols`, columns of its parts, are read from, or `None` when that is all.
+unsafe fn wanted_columns(index: &HostRel, cols: &[bool]) -> Option<[bool; pg::INDEX_MAX_KEYS as usize]> {
+    let mut want = [false; pg::INDEX_MAX_KEYS as usize];
+    let natts = index.index().map_or(0, |index| index.columns as usize);
+    // SAFETY: the relation is open, and its schema has a column for each of `cols`.
+    unsafe {
+        let schema = crate::f2::storage::root::stor::sift_f2d_col_rel_schema(index);
+        for (at, _) in cols.iter().enumerate().filter(|(_, wanted)| **wanted) {
+            let attno = (*(*schema).cols.add(at)).attno as usize;
+            if (1..=natts).contains(&attno) {
+                want[attno - 1] = true;
+            }
+        }
+    }
+    want[..natts].contains(&false).then_some(want)
+}
+
+/// Opens a cursor for `blocks`, or without any for rows anywhere.
+unsafe fn open_cursor(
     index: *mut HostRel,
-    snap: *mut HostSnap,
-    snap_any: bool,
-    want_cols: Option<&[bool]>,
-    blks: *mut u32,
-    nblks: u32,
+    visible: Visible,
+    cols: Option<&[bool]>,
+    mut blocks: Vec<u32>,
 ) -> Result<HeapRowProjector, SiftError> {
     unsafe {
         let f = sift_f2_rel(index);
         let mut rc = StorageAccess::new(11, 0, index);
-
         rc.open_result()?;
         let rowcxt = rc.result;
-        let ncols = { (*f).ncols } as usize;
-        let mut want_att = [false; 32];
-        let mut pruned = false;
-        if let Some(want_cols) = want_cols {
-            let schema = crate::f2::storage::root::stor::sift_f2d_col_rel_schema(&*index);
-            let natts = (*index).index().map_or(0, |i| i.columns as i32);
-            for col in 0..ncols {
-                if want_cols.get(col).copied().unwrap_or(false) {
-                    let a = i32::from(((*schema).cols()[col]).attno);
-                    if a >= 1 && a <= natts {
-                        want_att[(a - 1) as usize] = true;
-                    }
-                }
-            }
-            for a in 0..natts as usize {
-                if !want_att[a] {
-                    pruned = true;
-                    break;
-                }
-            }
-        }
-        let mut or = StageRows {
-            result_code: i32::from(snap_any),
-            count: i32::from(pruned),
-            oid: nblks,
-            rows: snap.cast(),
-            ..StageRows::new(0, 0, index)
+        let ncols = (*f).ncols as usize;
+        let want = cols.and_then(|cols| wanted_columns(&*index, &cols[..ncols.min(cols.len())]));
+        let want = want.as_ref().map_or(ptr::null(), |want| want.as_ptr());
+        let (snap, any) = match visible {
+            Visible::Own => (ptr::null_mut(), true),
+            Visible::To(snap) => (snap, false),
         };
-        or.page = if pruned { want_att.as_mut_ptr().cast() } else { ptr::null_mut() };
-        or.buffer = blks.cast();
-
-        or.flush_result()?;
+        let nblks = blocks.len() as u32;
+        let blks = if blocks.is_empty() { ptr::null_mut() } else { blocks.as_mut_ptr() };
+        let (mut values, mut isnull) = (ptr::null_mut(), ptr::null_mut());
+        let cur = guard(|| sift_href_open(index, snap, any, want, blks, nblks, &mut values, &mut isnull))?;
         Ok(HeapRowProjector {
             index,
-            cur: or.source,
-            values: or.target.cast(),
-            isnull: or.entry.cast(),
+            cur,
+            _blocks: blocks,
+            values,
+            isnull,
             f,
             rowcxt: rowcxt.cast(),
-            cells: vec![sift_pg_base::zero::FromZeros::new_zeroed(); ncols.max(1)],
+            cells: vec![CSiftCell::default(); ncols.max(1)],
             elem: vec![ptr::null_mut(); ncols.max(1)],
             key: [0; size_of::<RowKey>()],
         })
     }
 }
+
+/// Runs `read` with an active snapshot, that of the transaction if `push`.
+fn with_snapshot<T>(push: bool, read: impl FnOnce() -> Result<T, SiftError>) -> Result<T, SiftError> {
+    if !push {
+        return read();
+    }
+    push_transaction_snapshot()?;
+    let done = read();
+    pop_snapshot()?;
+    done
+}
+
 /// Appends the rows that references stand for, until `rows` takes `budget` bytes, and returns the
 /// first reference left. Rows that are gone from the heap are passed over.
 pub unsafe fn stage_values(
@@ -146,40 +210,29 @@ pub unsafe fn stage_values(
     budget: usize,
     rows: &mut Rows,
 ) -> Result<usize, SiftError> {
-    unsafe {
-        let mut heap = open_cur_state(index, ptr::null_mut(), true, None, ptr::null_mut(), 0)?;
-        let pushed = BuildRuntime::run(2, 5).result_code == 0;
-        if pushed {
-            StageRows::op(2, 2).flush_result()?;
-        }
-        let mut take_rows = || {
-            for next in 0..refs.len() {
-                if rows.mem_bytes() >= budget {
-                    return Ok(next);
-                }
-                sift_pg_base::pg::check_interrupts()?;
-                let tid = CItemPointerData::from_u64(refs.tids()[next]);
-                let mut fetch =
-                    StageRows { result_code: 1, rows: input_ptr(&raw const tid), ..StageRows::new(0, 2, heap.cur) };
-                fetch.flush_result()?;
-                if fetch.count != 0 {
-                    let (xmin, cmin, subxid) = (refs.xmins()[next], refs.cmins()[next], refs.subxids()[next]);
-                    let head = RowHead { tid: refs.tids()[next], xmin, cmin, subxid };
+    with_snapshot(!has_snapshot(), || {
+        // SAFETY: the caller has the index open, and `spec` is that of its parts.
+        let mut heap = unsafe { open_cursor(index, Visible::Own, None, Vec::new())? };
+        for next in 0..refs.len() {
+            if rows.mem_bytes() >= budget {
+                return Ok(next);
+            }
+            check_interrupts()?;
+            let tid = CItemPointerData::from_u64(refs.tids()[next]);
+            if heap.fetch_own(&tid)? {
+                let (xmin, cmin, subxid) = (refs.xmins()[next], refs.cmins()[next], refs.subxids()[next]);
+                let head = RowHead { tid: refs.tids()[next], xmin, cmin, subxid };
+                // SAFETY: the row was just fetched, and has a cell for each column of `spec`.
+                unsafe {
                     heap.project(&tid, true, |heap| {
                         let row = HostRow::new(spec, heap.cells.as_ptr(), heap.elem.as_ptr().cast());
                         rows.push(head, refs.keys()[next], &row)
                     })?;
                 }
             }
-            Ok::<_, SiftError>(refs.len())
-        };
-        let taken = take_rows();
-        drop(heap);
-        if pushed {
-            BuildRuntime::run(1, 13);
         }
-        taken
-    }
+        Ok(refs.len())
+    })
 }
 /// Appends the rows that `refs` stand for, those `snap` can see or, without one, all that are not aborted, except the
 /// deleted ones of `deleted`. `cols` says which columns are read. Returns whether rows of an earlier flush are gone.
@@ -204,35 +257,27 @@ pub unsafe fn href_rows(
         if refs.is_empty() {
             return Ok((gone, 0));
         }
-        let active = BuildRuntime::run(2, 5);
-        let pushed = active.result_code == 0 && (active.count == 0 || active.detail != 0);
-        if pushed {
-            StageRows::op(2, 2).flush_result()?;
-        }
-        let mut blks = vec![0; refs.len()];
-        let nblks = sift_href_unique_blocks(refs.as_ptr(), refs.len() as u32, blks.as_mut_ptr());
-        let mut heap = open_cur_state(index, snap, false, cols, blks.as_mut_ptr(), nblks)?;
-        let mut found = 0;
-        for href in &*refs {
-            let mut fetch = StageRows { rows: input_ptr(&raw const href.ctid), ..StageRows::new(0, 2, heap.cur) };
-            fetch.flush_result()?;
-            if fetch.count == 0 {
-                continue;
+        let blocks = blocks_of(refs);
+        let found = with_snapshot(needs_snapshot(), || {
+            let mut heap = open_cursor(index, Visible::To(snap), cols, blocks)?;
+            let mut found = 0;
+            for href in &*refs {
+                let Some(row) = heap.fetch(&href.ctid)? else {
+                    continue;
+                };
+                if let Some(rows) = rows.as_deref_mut() {
+                    let own = StorageMetadata::run_oid(5, 0, href.xmin).mode != 0;
+                    let xmin = if row.is_frozen { FROZEN_XID } else { href.xmin };
+                    let head =
+                        RowHead { tid: href.ctid.to_u64(), xmin, cmin: if own { row.cmin } else { 0 }, subxid: 0 };
+                    heap.project(&href.ctid, false, |heap| {
+                        rows.push(head, heap.key, &HostRow::new(spec, heap.cells.as_ptr(), heap.elem.as_ptr().cast()))
+                    })?;
+                }
+                found += 1;
             }
-            if let Some(rows) = rows.as_deref_mut() {
-                let own = StorageMetadata::run_oid(5, 0, href.xmin).mode != 0;
-                let xmin = if fetch.detail != 0 { FROZEN_XID } else { href.xmin };
-                let head = RowHead { tid: href.ctid.to_u64(), xmin, cmin: if own { fetch.oid } else { 0 }, subxid: 0 };
-                heap.project(&href.ctid, false, |heap| {
-                    rows.push(head, heap.key, &HostRow::new(spec, heap.cells.as_ptr(), heap.elem.as_ptr().cast()))
-                })?;
-            }
-            found += 1;
-        }
-        drop(heap);
-        if pushed {
-            BuildRuntime::run(1, 13);
-        }
+            Ok(found)
+        })?;
         Ok((gone || snap.is_null() && found < refs.len(), found as u64))
     }
 }

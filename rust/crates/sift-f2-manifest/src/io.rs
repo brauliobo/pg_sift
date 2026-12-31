@@ -275,11 +275,6 @@ pub fn extent_stream_next_req(reqs: &[SiftBlockReq], req_cursor: &mut usize) -> 
     Some(SiftIoBufMeta { req_idx: idx as u32, blkno: BlockNo::new(reqs[idx].blkno) })
 }
 
-/// Maximum block number in `blks`, or `0` when empty (`meta.c:blk_last`).
-pub fn max_block_no(blks: &[u32]) -> u32 {
-    blks.iter().copied().max().unwrap_or(0)
-}
-
 /// Magic for indirect extent list pages (`SIFT_PT_EXTLIST`, `"EXT2"`).
 pub(crate) const SIFT_EXTLIST_MAGIC: u32 = 0x4558_5432;
 /// Header size of `SiftExtentListPageData` (24 bytes).

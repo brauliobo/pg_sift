@@ -331,6 +331,10 @@ impl RelGuard {
     pub fn raw(&self) -> *mut HostRel {
         self.rel
     }
+    pub fn rel(&self) -> &HostRel {
+        // SAFETY: the relation is open until this is dropped.
+        unsafe { &*self.rel }
+    }
     #[inline]
     pub fn into_raw(self) -> *mut HostRel {
         let r = self.rel;

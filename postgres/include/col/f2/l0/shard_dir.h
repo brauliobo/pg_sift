@@ -117,9 +117,9 @@ extern void sift_p1_summary_observe_rowbuf(SiftP1WorkerSummary *sum, const SiftR
 extern void sift_p1_summary_free(SiftP1WorkerSummary *sum);
 #define sift_p1_summary_serialize ((void *(*)(const SiftP1WorkerSummary *sum, Size *out_len)) sift_vtbl_f2_storage_host_pg[229])
 #define sift_p1_build_shared_codecs ((SiftBuildSharedCodecs *(*)(const SiftF2Rel *f, SiftCompressTier tier, SiftP1WorkerSummary *const *local_sums, const void *const *blobs, const Size *blob_lens, int n)) sift_vtbl_f2_storage_host_pg[227])
-#define sift_shared_codecs_serialize ((void *(*)(const SiftBuildSharedCodecs *sc, Size *out_len)) sift_vtbl_f2_storage_host_pg[307])
-#define sift_shared_codecs_deserialize ((SiftBuildSharedCodecs *(*)(const SiftF2Rel *f, const void *blob, Size len)) sift_vtbl_f2_storage_host_pg[305])
-#define sift_shared_codecs_free ((void (*)(SiftBuildSharedCodecs *sc)) sift_vtbl_f2_storage_host_pg[306])
+#define sift_shared_codecs_serialize ((void *(*)(const SiftBuildSharedCodecs *sc, Size *out_len)) sift_vtbl_f2_storage_host_pg[305])
+#define sift_shared_codecs_deserialize ((SiftBuildSharedCodecs *(*)(const SiftF2Rel *f, const void *blob, Size len)) sift_vtbl_f2_storage_host_pg[303])
+#define sift_shared_codecs_free ((void (*)(SiftBuildSharedCodecs *sc)) sift_vtbl_f2_storage_host_pg[304])
 extern uint32 sift_shared_dict_code(const SiftBuildSharedCodecs *sc, int col, const char *s, uint32 len);
 typedef struct SiftF2Build SiftF2Build;
 typedef struct SiftF2BuildGens SiftF2BuildGens;
@@ -354,7 +354,7 @@ struct SiftF2Stage
 	SiftF2StageStats *stats;
 #endif
 };
-#define sift_stage_spill_bucket_name ((void (*)(char *buf, Size len, int bucket_id, int worker_id)) sift_vtbl_f2_storage_host_pg[321])
+#define sift_stage_spill_bucket_name ((void (*)(char *buf, Size len, int bucket_id, int worker_id)) sift_vtbl_f2_storage_host_pg[319])
 #define sift_f2_stage_claim_order ((void (*)(const SiftF2Stage *st, uint32 *order, uint32 *rem)) sift_vtbl_f2_storage_host_pg[147])
 typedef struct StageSliceIter
 {
@@ -364,7 +364,7 @@ typedef struct StageSliceIter
 	BufFile    *file;
 	SiftF2StageSlice slice;
 } StageSliceIter;
-#define sift_stage_next ((const SiftF2StageSlice *(*)(const SiftF2Stage *st, StageSliceIter *it)) sift_vtbl_f2_storage_host_pg[319])
+#define sift_stage_next ((const SiftF2StageSlice *(*)(const SiftF2Stage *st, StageSliceIter *it)) sift_vtbl_f2_storage_host_pg[317])
 #define sift_f2_stage_merge_fanin ((int (*)(const SiftF2Stage *st, const SiftF2StageSlice *slices, int k, bool any_spilled)) sift_vtbl_f2_storage_host_pg[152])
 #define sift_f2_stage_own_fds ((int (*)(Size budget, int k)) sift_vtbl_f2_storage_host_pg[153])
 extern int sift_f2_stage_reduce(SiftF2Stage *st, MemoryContext merge_cx, SiftF2StageSlice *slices, int k, int fanin, const bool *is_group_parent, StageReduce *rd);
@@ -503,13 +503,12 @@ struct SiftPartStreamWriter
 	int			ended_cap;
 };
 #define SKIP_TAB_N				16384
-#define sift_stream_skip_add ((void (*)(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt)) sift_vtbl_f2_storage_host_pg[326])
-#define sift_stream_skip_finish ((bool (*)(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[327])
+#define sift_stream_skip_add ((void (*)(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt)) sift_vtbl_f2_storage_host_pg[324])
+#define sift_stream_skip_finish ((bool (*)(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out)) sift_vtbl_f2_storage_host_pg[325])
 #include "access/transam.h"
 #include "storage/bufpage.h"
 #define SIFT_L0_SHARD_ABS_MAX		SIFT_L0_GC_MAX_SHARDS
 #define SIFT_L0_FRESH_MAX			(SIFT_L0_SHARD_ABS_MAX + 4)	/* the pages a directory and its shard slabs take together, and the successor pages of a record */
-#define SIFT_L0_PAGE_DATA_OFFSET	SIFT_PAGE_DATA_OFFSET
 typedef struct SiftL0ShardDirData
 {
 	uint32		dir_magic;
@@ -527,20 +526,6 @@ typedef struct SiftL0ShardDirData
 StaticAssertDecl(sizeof(SiftL0ShardDirData) == 152, "SiftL0ShardDirData is 152 bytes");
 StaticAssertDecl(sizeof(SiftL0SlabPageData) + sizeof(SiftL0ShardDirData) <= SIFT_PAGE_PAYLOAD,
 				 "SiftL0ShardDirData must fit on one SIFT_PT_L0_SLAB page");
-#define SIFT_L0_SL(pg)		((SiftL0SlabPageData *) ((char *) (pg) + SIFT_L0_PAGE_DATA_OFFSET))
-typedef struct SiftL0PageIO
-{
-	void	   *ctx;
-	BlockNumber (*alloc) (void *ctx);	/* a block from the local metadata batch (no Block-0 lock); its page is not formatted */
-	bool		(*alloc_pooled) (void *ctx, BlockNumber *blks, int n);	/* n blocks from the pool of the file, all or none (false): no allocator, Block 0 or extension, for a writer under a shared lock */
-	void		(*release) (void *ctx, const BlockNumber *blocks, int n);	/* to the FSM quarantine: readers of an older manifest may still hold it */
-	void		(*record_begin) (void *ctx);
-	char	   *(*record_page) (void *ctx, BlockNumber blk, SiftPageType type, bool full_image);	/* exclusively locked working copy (a full image is a page of type); at most SIFT_L0_REC_PAGES per record */
-	void		(*record_done) (void *ctx);	/* one WAL record for every page of the record; unlocks them */
-	void		(*record_abort) (void *ctx);
-	const char *(*read_lock) (void *ctx, BlockNumber blk, SiftPageType type);	/* SIFT_BUF_LOCK_SHARE */
-	void		(*read_unlock) (void *ctx, BlockNumber blk);
-} SiftL0PageIO;
 typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftL0ShardShm
 {
 	RelFileLocator locator;
@@ -567,7 +552,6 @@ typedef struct SiftL0Totals
 	uint64		rows;
 	uint32		pages;
 } SiftL0Totals;
-typedef void (*SiftL0AnchorFn) (void *ctx, BlockNumber new_anchor, SiftL0Totals totals);
 #ifndef SIFT_HREF_STANDALONE
 #define sift_l0_dir_pages ((void (*)(Relation rel, uint64 part_id, BlockNumber anchor, void (*visit) (void *ctx, BlockNumber blk, const char *pg), void *ctx)) sift_vtbl_f2_storage_host_pg[212])
 typedef enum SiftL0Event

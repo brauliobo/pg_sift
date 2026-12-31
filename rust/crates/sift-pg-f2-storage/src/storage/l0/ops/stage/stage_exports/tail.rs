@@ -162,12 +162,11 @@ pub unsafe fn sift_r3_stage_flush_with_deletes(rel: *mut HostRel) -> Result<(), 
 pub unsafe fn sift_r3_stage_flush_all() -> Result<(), SiftError> {
     unsafe {
         for st in stages() {
-            let rel = sift_r3_stg_stage_rel_open_try(st)?;
-            if rel.is_null() {
+            let Some(rel) = open_stage_rel(st)? else {
                 continue;
-            }
-            let done = flush_rows_and_deletes_impl(rel.cast(), st, false, true);
-            sift_r3_stg_rel_close(rel.cast());
+            };
+            let done = flush_rows_and_deletes_impl(rel.as_ptr(), st, false, true);
+            rel.keep_lock();
             done?;
         }
         Ok(())

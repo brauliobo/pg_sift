@@ -339,6 +339,7 @@ FileSetInit
 FirstNormalObjectId
 FirstNormalTransactionId
 FirstOffsetNumber
+FirstSnapshotSet
 Float
 FlushErrorState
 FmgrInfo
@@ -861,6 +862,7 @@ RelationTruncate
 ReleaseBuffer
 ReleaseExternalFD
 ReleaseSysCache
+RelidByRelfilenumber
 Relids
 ReplicationKind
 ResetLatch
@@ -1094,10 +1096,10 @@ UnlockReleaseBuffer
 UnlockTuple
 UnregisterSnapshot
 UpdateChangedParamSet
+UpperUniquePath
 VACOPTVALUE_DISABLED
 VACOPTVALUE_ENABLED
 VACOPT_VERBOSE
-UpperUniquePath
 VARBITOID
 VARCHAROID
 VARHDRSZ
@@ -1150,8 +1152,8 @@ XACT_EVENT_PRE_COMMIT
 XACT_EVENT_PRE_PREPARE
 XACT_SERIALIZABLE
 XIDOID
-XLTW_InsertIndex
 XLR_INFO_MASK
+XLTW_InsertIndex
 XLogBeginInsert
 XLogInsert
 XLogReadBufferForRedoExtended

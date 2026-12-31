@@ -1,12 +1,13 @@
+use crate::f2::manifest::mf::rt_read::lock_part_inner;
 use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::l0::del::bulk::sift_rs_del_apply_dv_delta;
 use crate::f2::storage::l0::del::route_slab::{sift_pend_del_wait_reason, sift_r3_del_slab_flush};
 use crate::f2::storage::l0::delvec::sift_r3_dv_extents_push;
-use crate::f2::storage::l0::ops::sift_r3_l0_manifest_lock_part_try;
+use crate::f2::storage::l0::ops::hot::lock_range;
 use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::storage::l0::del::bulk_orch::api::*;
 use crate::storage::l0::del::bulk_orch::*;
-use sift_pg_base::pg::{LockMode, PartLock};
+use sift_f2_l0::staged::PartRange;
 
 pub(super) unsafe fn del_bulk_locked(
     rel: *mut sift_abi::HostRel,
@@ -23,17 +24,20 @@ pub(super) unsafe fn del_bulk_locked(
     unsafe {
         let mut guard = UncommittedGuard::new(rel)?;
         let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
-        if !key_hi.is_null() {
-            let mut ok = false;
-            sift_r3_del_l0_lock_range_try(&*rel, part_id, key_lo, key_hi, &mut entry, &mut ok)?;
-            if !ok {
+        let _lock = if key_hi.is_null() {
+            let (now, lock) = lock_part_inner(&*rel, &mut part_id, &*key_lo.cast())?;
+            (&raw mut entry).cast::<sift_f2_manifest::SiftPartitionEntry>().write(now);
+            key_lo = (&raw const entry.key_lo).cast();
+            lock
+        } else {
+            let range = PartRange { part_id, key_lo: *key_lo.cast(), key_hi: *key_hi.cast() };
+            let Some((lock, now)) = lock_range(&*rel, &range)? else {
                 guard.disarm();
                 return Ok(-1);
-            }
-        } else {
-            sift_r3_l0_manifest_lock_part_try(rel, &mut part_id, &mut key_lo, (&raw mut entry).cast())?;
-        }
-        let _lock = PartLock::Change.of(&*rel, part_id).adopt(LockMode::EXCLUSIVE);
+            };
+            (&raw mut entry).cast::<sift_f2_manifest::SiftPartitionEntry>().write(now);
+            lock
+        };
         let mut pend_rb = PendRollbackGuard {
             rel,
             part_id,

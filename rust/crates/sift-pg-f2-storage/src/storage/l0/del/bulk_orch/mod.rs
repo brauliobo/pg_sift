@@ -3,6 +3,7 @@ mod lf;
 mod locked;
 use crate::c::limit_of;
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
+use crate::f2::manifest::mf::rt_read::route_check_inner;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
@@ -23,14 +24,14 @@ use crate::f2::storage::l0::delvec::{
     CChainStamp, CDvAppend, CDvImage, CDvMark, CDvStream, sift_r3_dv_image_merge, sift_r3_dv_prepare_delta,
     sift_r3_dv_stamp, sift_r3_dv_write_streams_try,
 };
-use crate::f2::storage::l0::ops::sift_r3_l0_manifest_route_check_try;
-use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
+use crate::f2::storage::l0::ops::slab_flush::flush_slab;
 use crate::f2::storage::root::pg_prims::{sift_f2_pg_check_interrupts_try, sift_f2_pg_maint_step_budget_spent};
 use crate::storage::l0::del::bulk_orch::api::*;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_manifest::BoundBytes;
 use sift_host::SiftError;
 use sift_pg_base::pg::{LockMode, PartLock};
 use std::collections::HashSet;
@@ -86,13 +87,9 @@ pub(super) unsafe fn route_check(
     out_entry: &mut CSiftPartitionEntry,
 ) -> Result<bool, SiftError> {
     unsafe {
-        sift_r3_l0_manifest_route_check_try(
-            rel.as_ptr(),
-            part_id,
-            key_lo,
-            key_hi,
-            core::ptr::from_mut(out_entry).cast(),
-        )
+        let (entry, same) = route_check_inner(rel, part_id, &*key_lo.cast(), key_hi.cast::<BoundBytes>().as_ref())?;
+        ptr::from_mut(out_entry).cast::<sift_f2_manifest::SiftPartitionEntry>().write(entry);
+        Ok(same)
     }
 }
 pub(super) unsafe fn del_entry_tail(
@@ -528,8 +525,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
             if resolved < 0 || flush == INVALID_BLOCK_NUMBER || (n_in == 0 && sift_f2_pg_maint_step_budget_spent()) {
                 break;
             }
-            let mut flushed_ign = false;
-            sift_r3_l0_slab_flush_at(rel.as_ptr(), part_id, key_lo, spec, flush, &mut flushed_ign)?;
+            flush_slab(rel, part_id, &*key_lo.cast(), flush)?;
         }
         Ok(resolved)
     }

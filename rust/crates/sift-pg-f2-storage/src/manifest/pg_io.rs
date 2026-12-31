@@ -11,7 +11,7 @@ pub use sift_host::page_guard::SIFT_PT_FSM_META;
 pub const SIFT_PT_FSM_PAGE: u16 = SiftPageType::FsmPage as u16;
 pub use crate::f2::consts::SIFT_PT_FSM_SLABS;
 /// Exact C-ABI mirror of `SiftXlog` (`core/xlog.h`, 72 bytes).
-pub use crate::f2::storage::l0::ops::pg::href_io::CSiftXlog;
+pub use sift_pg_table::types::CSiftXlog;
 pub type SiftF2BlockEmitFn =
     unsafe extern "C" fn(ctx: *mut c_void, kind: u32, generation: u64, start: u32, nblocks: u32);
 pub use crate::f2::manifest::common::CSiftFsmPageHdr;

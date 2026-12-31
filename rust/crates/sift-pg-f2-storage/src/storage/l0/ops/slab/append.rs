@@ -1,21 +1,18 @@
+use super::*;
+use crate::abi::sift_types::CSiftPartSpec;
+use crate::f2::storage::l0::ops::hot::{Sharing, hot_write, is_busy, settle};
+use crate::f2::storage::l0::ops::pg::calls::{L0Event, note, request_slab_flush};
+use crate::f2::storage::l0::ops::pg::fused::HeldPart;
+use crate::f2::storage::l0::ops::pg::slab::{batch_rows, log_dropped_rows, slab_commit_batches};
+use crate::f2::storage::l0::ops::slab_flush::flush_slab;
 use crate::f2::storage::l0::ops::slab_flush_rows;
+use crate::f2::storage::l0::rows::{slab_batches, write_l0_part};
 use core::ptr;
 use sift_f2_l0::l0_wire::l0_hot_result;
 use sift_f2_l0::rows::Rows;
 use sift_f2_l0::staged::PartRange;
-use sift_f2_manifest::SiftPartitionEntry;
 use sift_pg_base::pg::check_interrupts;
-use sift_pg_base::pg::{HeldHeavyLock, LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
-
-use super::*;
-use crate::abi::sift_types::CSiftPartSpec;
-use crate::f2::manifest::common::CSiftPartTailView;
-use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
-use crate::f2::storage::l0::ops::hot::lock_range_impl;
-use crate::f2::storage::l0::ops::pg::slab::{batch_rows, slab_commit_batches};
-use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_note_direct_l1;
-use crate::f2::storage::l0::rows::{slab_batches, write_l0_part};
 
 /// Writes the rows of a slab as a part, or gives one without a header when there are none. Returns `None` when
 /// `admission` refuses it. `gone` says that the slab had rows which are not in `rows`.
@@ -43,21 +40,19 @@ pub(crate) unsafe fn slab_write_part(
             let part = write_l0_part(rel, part_id, spec, rows, false, admission)?;
             let written = part.header_blk != INVALID_BLOCK_NUMBER;
             if written && rows.len() >= SIFT_L0_TO_L1_DIRECT_ROWS as usize {
-                sift_r3_sf_note_direct_l1();
+                note(L0Event::DirectL1);
             }
             written.then_some(part)
         };
         if part.is_some() && gone {
-            sift_r3_l0c_slab_dropped_refs_conflict_try(host_rel)?;
+            log_dropped_rows(rel)?;
         }
         Ok(part)
     }
 }
 /// A slab that takes more batches, with the partition it belongs to held.
 struct OpenSlab {
-    _lock: HeldHeavyLock,
-    entry: SiftPartitionEntry,
-    tail: CSiftPartTailView,
+    part: HeldPart,
     chain: SlabChain,
 }
 
@@ -73,94 +68,73 @@ enum Opened {
 
 /// Opens the slab of a partition for `count` batches. `shards` says whether they may go to a shard, `started` whether
 /// some went there already.
-unsafe fn open_slab(
-    rel: *mut HostRel,
-    range: &PartRange,
-    count: usize,
-    shards: bool,
-    started: bool,
-) -> Result<Opened, SiftError> {
-    unsafe {
-        let (part_id, lo) = (range.part_id, range.key_lo.as_ptr());
-        let mut busy = false;
-        sift_r3_l0_lock_busy(rel, part_id, &mut busy)?;
-        let mut entry = SiftPartitionEntry::default();
-        if !lock_range_impl(rel, part_id, lo, range.key_hi.as_ptr(), (&raw mut entry).cast())? {
-            return Ok(Opened::No(SIFT_L0_MOVED));
+fn open_slab(rel: &HostRel, range: &PartRange, count: usize, shards: bool, started: bool) -> Result<Opened, SiftError> {
+    let busy = is_busy(rel, range.part_id)?;
+    let Some(part) = HeldPart::lock(rel, range)? else {
+        return Ok(Opened::No(SIFT_L0_MOVED));
+    };
+    if shards {
+        match settle(rel, &part.entry, false, busy)? {
+            Sharing::Hot => return Ok(Opened::Hot),
+            Sharing::Refused => return Ok(Opened::No(SIFT_L0_NO_ROOM)),
+            Sharing::Cold => {}
         }
-        let lock = PartLock::Change.of(&*rel, part_id).adopt(LockMode::EXCLUSIVE);
-        if shards {
-            match sift_r3_l0_settle(rel, part_id, lo, (&raw const entry).cast(), false, busy)? {
-                SIFT_L0_HOT => return Ok(Opened::Hot),
-                SIFT_L0_REFUSED => return Ok(Opened::No(SIFT_L0_NO_ROOM)),
-                _ => {}
-            }
-        }
-        let mut tail = CSiftPartTailView::new_zeroed();
-        part_tail_read_inner(&*rel, &entry, &mut tail)?;
-        let head = tail.l0_head;
-        if head != INVALID_BLOCK_NUMBER {
-            if SlabKind::of(&*rel, part_id as u32, head)?.directory {
-                return Ok(if started { Opened::Full(head) } else { Opened::No(SIFT_L0_NO_ROOM) });
-            }
-        }
-        let chain = chain_to_append(&*rel, part_id as u32, head)?;
-        let (max_pages, _) = slab_limits();
-        if !chain.live && slab_chain_has_room(chain.sealed, chain.pages, count as i32, max_pages) {
-            return Ok(Opened::Slab(Box::new(OpenSlab { _lock: lock, entry, tail, chain })));
-        }
-        Ok(if head == INVALID_BLOCK_NUMBER { Opened::No(SIFT_L0_NO_ROOM) } else { Opened::Full(head) })
     }
+    let (part_id, head) = (range.part_id as u32, part.tail.l0_head);
+    if head != INVALID_BLOCK_NUMBER && SlabKind::of(rel, part_id, head)?.directory {
+        return Ok(if started { Opened::Full(head) } else { Opened::No(SIFT_L0_NO_ROOM) });
+    }
+    let chain = chain_to_append(rel, part_id, head)?;
+    let (max_pages, _) = slab_limits();
+    if !chain.live && slab_chain_has_room(chain.sealed, chain.pages, count as i32, max_pages) {
+        return Ok(Opened::Slab(Box::new(OpenSlab { part, chain })));
+    }
+    Ok(if head == INVALID_BLOCK_NUMBER { Opened::No(SIFT_L0_NO_ROOM) } else { Opened::Full(head) })
 }
 
 /// Adds rows to the slab of a partition, and says whether all were, or why not. `stored` counts those from the first on
 /// that are there, whatever the answer, and also when an error follows.
-pub(crate) unsafe fn slab_append(
-    rel: *mut HostRel,
+pub(crate) fn slab_append(
+    rel: &HostRel,
     range: &PartRange,
     rows: &Rows,
-    spec: *const CSiftPartSpec,
     bounds: &CL0Bounds,
     stored: &mut usize,
 ) -> Result<c_int, SiftError> {
-    unsafe {
-        let (part_id, lo, hi) = (range.part_id, range.key_lo.as_ptr(), range.key_hi.as_ptr());
-        let batches = slab_batches(rows)?.unwrap_or_default();
-        if batches.is_empty() || batches.iter().any(|batch| batch.len() > SIFT_L0_SLAB_ROOM) {
-            return Ok(SIFT_L0_NO_ROOM);
-        }
-        let shards = batches.iter().all(|batch| batch.len() <= SIFT_L0_GC_MAX_BYTES);
-        let mut left = &batches[..];
-        let mut slab = loop {
-            check_interrupts()?;
-            if shards {
-                let recs: Vec<&[u8]> = left.iter().map(|batch| &**batch).collect();
-                let mut applied = 0;
-                let hot = hot_write(rel, part_id, (lo, hi), false, bounds, &recs, &mut applied);
-                *stored += recs[..applied].iter().map(|batch| batch_rows(batch)).sum::<usize>();
-                left = &left[applied..];
-                if let Some(done) = l0_hot_result(hot?).filter(|_| left.is_empty() || *stored == 0) {
-                    return Ok(done);
-                }
-            }
-            match open_slab(rel, range, left.len(), shards, left.len() < batches.len())? {
-                Opened::Slab(slab) => break slab,
-                Opened::Hot => {}
-                Opened::Full(head) => sift_r3_l0_slab_flush_at(rel, part_id, lo, spec, head, &mut false)?,
-                Opened::No(reason) => return Ok(reason),
-            }
-        };
-        let is_first = slab.chain.tail == INVALID_BLOCK_NUMBER;
-        let OpenSlab { entry, tail, chain, .. } = &mut *slab;
-        slab_commit_batches(rel, lo, entry, tail, left, bounds, chain, stored)?;
-        let limit = slab_flush_rows();
-        let overdue = slab_watchdog_due(chain.rows, chain.pages, chain.sealed, limit);
-        drop(slab);
-        if is_first || overdue {
-            sift_r3_l0_slab_request_flush_ex(rel, part_id, lo, overdue)?;
-        }
-        Ok(SIFT_L0_APPENDED)
+    let batches = slab_batches(rows)?.unwrap_or_default();
+    if batches.is_empty() || batches.iter().any(|batch| batch.len() > SIFT_L0_SLAB_ROOM) {
+        return Ok(SIFT_L0_NO_ROOM);
     }
+    let shards = batches.iter().all(|batch| batch.len() <= SIFT_L0_GC_MAX_BYTES);
+    let mut left = &batches[..];
+    let mut slab = loop {
+        check_interrupts()?;
+        if shards {
+            let recs: Vec<&[u8]> = left.iter().map(|batch| &**batch).collect();
+            let mut applied = 0;
+            let hot = hot_write(rel, range, false, Some(bounds), &recs, &mut applied);
+            *stored += recs[..applied].iter().map(|batch| batch_rows(batch)).sum::<usize>();
+            left = &left[applied..];
+            if let Some(done) = l0_hot_result(hot?).filter(|_| left.is_empty() || *stored == 0) {
+                return Ok(done);
+            }
+        }
+        match open_slab(rel, range, left.len(), shards, left.len() < batches.len())? {
+            Opened::Slab(slab) => break slab,
+            Opened::Hot => {}
+            Opened::Full(head) => drop(flush_slab(rel, range.part_id, &range.key_lo, head)?),
+            Opened::No(reason) => return Ok(reason),
+        }
+    };
+    let is_first = slab.chain.tail == INVALID_BLOCK_NUMBER;
+    let OpenSlab { part, chain } = &mut *slab;
+    slab_commit_batches(rel, &part.entry, &mut part.tail, left, bounds, chain, stored)?;
+    let overdue = slab_watchdog_due(chain.rows, chain.pages, chain.sealed, slab_flush_rows());
+    drop(slab);
+    if is_first || overdue {
+        request_slab_flush(rel, range.part_id, &range.key_lo, overdue)?;
+    }
+    Ok(SIFT_L0_APPENDED)
 }
 
 pub(crate) use crate::f2::storage::l0::ops::pg::slab::slab_append_deleting;

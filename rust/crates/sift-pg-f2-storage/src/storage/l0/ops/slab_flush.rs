@@ -1,21 +1,35 @@
-use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
-use crate::f2::storage::l0::ops::hot::{hot_flush_impl, lock_range_impl};
-use crate::f2::storage::l0::ops::shard_dir::walk::SlabKind;
-use crate::f2::storage::l0::ops::{
-    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0,
-    SIFT_L0B_HAS_TIME1, SIFT_L0B_NONEMPTY, SIZEOF_SIFT_CELL, cell_i, cell_isnull, cell_tag, sift_f2_spec_key_sig,
-    sift_l0_bounds_contains, sift_r3_l0_bound_set_tid, sift_r3_l0_manifest_find_key_try,
-    sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try, sift_r3_l0_note_slab_flush,
-    sift_r3_l0_part_tail_read_try, sift_r3_l0_part_tail_widen_bounds_try, sift_r3_l0_post_flush_try,
-    sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_slab_flush_cold_try, spec_kinds, spec_ncols, spec_nsort,
-    spec_time_cols,
-};
-use crate::f2::storage::l0::uniq::pe_part_id;
-use core::ffi::c_void;
+//! Writes the slab of a partition as a part, and keeps what the manifest knows of the keys and times of a slab.
+
 use core::ptr;
+
 use sift_abi::HostRel;
+use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_l0::rows::batch::Pick;
+use sift_f2_l0::staged::PartRange;
+use sift_f2_manifest::{BoundBytes, SiftPartitionEntry, l0_bounds_contains};
 use sift_host::SiftError;
-use sift_pg_base::pg::{LockMode, PartLock};
+use sift_pg_base::pg::{HeldHeavyLock, LockMode, PartLock};
+use sift_pg_table::rows::new_rows;
+
+use crate::abi::sift_types::CSiftPartSpec;
+use crate::f2::manifest::mf::rt_read::lock_part_inner;
+use crate::f2::manifest::mf::rt_tail::widen_l0_bounds;
+use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+use crate::f2::storage::granule::part::write_abi::SIFT_CELL_INT;
+use crate::f2::storage::l0::ops::hot::{lock_range, route};
+use crate::f2::storage::l0::ops::pg::heads::{part_of_key, part_tail};
+use crate::f2::storage::l0::ops::pg::l0::{after_slab_flush, note_slab_flush, pace_pay, slab_flush_prepare};
+use crate::f2::storage::l0::ops::pg::l0_hot::store_spec;
+use crate::f2::storage::l0::ops::pg::l0_hot_flush::flush_dir;
+use crate::f2::storage::l0::ops::shard_dir::walk::SlabKind;
+use crate::f2::storage::l0::ops::slab::{read_slab, slab_publish};
+use crate::f2::storage::l0::ops::stage::flush_rows::ScratchTopCx;
+use crate::f2::storage::l0::ops::{
+    CL0Bounds, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_L0B_HAS_KEYS, SIFT_L0B_HAS_TIME0, SIFT_L0B_HAS_TIME1,
+    SIFT_L0B_NONEMPTY, SIZEOF_SIFT_CELL, cell_i, cell_isnull, cell_tag, sift_f2_spec_key_sig, sift_r3_l0_bound_set_tid,
+    spec_kinds, spec_ncols, spec_nsort, spec_time_cols,
+};
+
 pub unsafe fn sift_l0_bounds_set_keys(b: &mut CL0Bounds, key_sig: u32, lo: *const u8, hi: *const u8) {
     unsafe {
         b.flags |= SIFT_L0B_HAS_KEYS;
@@ -84,162 +98,102 @@ pub unsafe fn sift_l0_bounds_from_cells(
         b
     }
 }
-pub unsafe fn sift_r3_l0_slab_flush_available(
-    rel: *mut HostRel,
-    entry: *const c_void,
-    out: &mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::ZERO);
-        let mut tv = [0u64; 36];
-        sift_r3_l0_part_tail_read_try(rel, entry.cast(), &mut l0_head, &mut bounds, tv.as_mut_ptr().cast())?;
-        if l0_head == INVALID_BLOCK_NUMBER {
-            *out = true;
-            return Ok(());
-        }
-        let pid = pe_part_id(entry.cast());
-        let got = PartLock::Flush.of(&*rel, pid).try_acquire(LockMode::EXCLUSIVE)?;
-        if got {
-            PartLock::Flush.of(&*rel, pid).release(LockMode::EXCLUSIVE);
-        }
-        *out = got;
-        Ok(())
-    }
+
+/// Whether a flush of the slab of the partition would start now.
+pub(crate) fn slab_is_free(rel: &HostRel, entry: &SiftPartitionEntry) -> Result<bool, SiftError> {
+    Ok(part_tail(rel, entry)?.l0_head == INVALID_BLOCK_NUMBER
+        || PartLock::Flush.of(rel, entry.part_id).try_hold(LockMode::EXCLUSIVE)?.is_some())
 }
-pub unsafe fn sift_r3_l0_slab_flush_cold(
-    rel: *mut HostRel,
+
+/// Writes the chain at `head` as a part. The caller holds the partition. A maintenance step that had written `started`
+/// bytes at its start does so only when it has room for the part. Returns whether it did.
+pub(crate) fn flush_cold(
+    rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    key_lo: &BoundBytes,
+    spec: &CSiftPartSpec,
     head: u32,
-    started: *const u64,
-    out: &mut bool,
-) -> Result<(), SiftError> {
-    *out = unsafe { sift_r3_l0_slab_flush_cold_try(rel, part_id, key_lo, spec, head, started)? };
-    Ok(())
-}
-pub(super) fn read_part_tail(
-    rel: *mut HostRel,
-    entry: *const c_void,
-    head: &mut u32,
-    bounds: &mut CL0Bounds,
-    tv: *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe { sift_r3_l0_part_tail_read_try(rel, entry.cast(), head, bounds, tv.cast()) }
-}
-pub unsafe fn sift_r3_l0_slab_flush_at(
-    rel: *mut HostRel,
-    mut part_id: u64,
-    mut key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
-    expect_head: u32,
-    out: *mut bool,
-) -> Result<(), SiftError> {
+    started: Option<u64>,
+) -> Result<bool, SiftError> {
+    // SAFETY: the relation is open and `spec` that of its parts.
     unsafe {
-        let (skip, started, active) = sift_r3_l0_slab_flush_at_prep_try(rel, part_id)?;
-        if skip {
-            *out = false;
-            return Ok(());
-        }
-        let admission: *const u64 = if active { &started } else { ptr::null() };
-        let (start_lo, requested, mut first_seen) = (key_lo, part_id, expect_head);
-        let mut entry = [0u64; 24];
-        let head: u32;
-        loop {
-            sift_r3_l0_manifest_lock_part_try(rel, &mut part_id, &mut key_lo, entry.as_mut_ptr().cast())?;
-            let (mut l0_head, mut bounds) = (INVALID_BLOCK_NUMBER, CL0Bounds::ZERO);
-            let mut tv = [0u64; 36];
-            if let Err(e) =
-                read_part_tail(rel, entry.as_ptr().cast(), &mut l0_head, &mut bounds, tv.as_mut_ptr().cast())
-            {
-                PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
-                return Err(e);
-            }
-            if l0_head != INVALID_BLOCK_NUMBER && (first_seen == INVALID_BLOCK_NUMBER || l0_head == first_seen) {
-                let got_flush = match PartLock::Flush.of(&*rel, part_id).try_acquire(LockMode::EXCLUSIVE) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
-                        return Err(e.into());
-                    }
-                };
-                if got_flush {
-                    head = l0_head;
-                    break;
-                }
-            }
-            PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
-            if l0_head == INVALID_BLOCK_NUMBER || (first_seen != INVALID_BLOCK_NUMBER && l0_head != first_seen) {
-                *out = false;
-                return Ok(());
-            }
-            first_seen = l0_head;
-            PartLock::Flush.of(&*rel, part_id).acquire(LockMode::EXCLUSIVE)?;
-            PartLock::Flush.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
-            key_lo = start_lo;
-            part_id = requested;
-        }
-        let body_res = (|| -> Result<bool, SiftError> {
-            let kind = SlabKind::of(&*rel, part_id as u32, head)?;
-            let flushed = if kind.directory {
-                hot_flush_impl(rel, part_id, key_lo, spec, head, admission)?
-            } else {
-                sift_r3_l0_slab_flush_cold_try(rel, part_id, key_lo, spec, head, admission)?
-            };
-            if flushed {
-                sift_r3_l0_note_slab_flush(kind.refs);
-                sift_r3_l0_manifest_find_key_try(rel, key_lo, entry.as_mut_ptr().cast())?;
-            }
-            Ok(flushed)
-        })();
-        if PartLock::Change.of(&*rel, part_id).held(LockMode::EXCLUSIVE) {
-            PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
-        }
-        PartLock::Flush.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
-        let flushed = body_res?;
-        crate::storage::root::pg_prims::pace_pay()?;
-        if !flushed {
-            *out = false;
-            return Ok(());
-        }
-        sift_r3_l0_post_flush_try(rel, entry.as_ptr().cast())?;
-        *out = true;
-        Ok(())
+        let _scratch = ScratchTopCx::enter(sift_r3_mcxt_current(), c"sift l0 slab flush".as_ptr())?;
+        let mut rows = new_rows(spec)?;
+        let read = read_slab(rel, part_id, head, spec, ptr::null_mut(), &Pick::default(), Some(&mut rows))?;
+        slab_publish(rel, part_id, key_lo, spec, &mut rows, read.gone, &read.pages, started)
     }
 }
-pub(crate) fn hot_widen_bounds_impl(
-    rel: *mut HostRel,
+
+/// The partition that has the key, held against changes and other flushes, with the block of its slab. `None` when it
+/// has no slab, or another one than the first that was seen there, which is `expected` when that is a block.
+fn lock_to_flush(
+    rel: &HostRel,
     part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    dir: u32,
-    bounds: *const CL0Bounds,
-) -> Result<bool, SiftError> {
-    unsafe {
-        if bounds.is_null() {
+    key_lo: &BoundBytes,
+    mut expected: u32,
+) -> Result<Option<(SiftPartitionEntry, HeldHeavyLock, HeldHeavyLock, u32)>, SiftError> {
+    loop {
+        let mut locked = part_id;
+        let (entry, change) = lock_part_inner(rel, &mut locked, key_lo)?;
+        let head = part_tail(rel, &entry)?.l0_head;
+        if head == INVALID_BLOCK_NUMBER || (expected != INVALID_BLOCK_NUMBER && head != expected) {
+            return Ok(None);
+        }
+        if let Some(flush) = PartLock::Flush.of(rel, locked).try_hold(LockMode::EXCLUSIVE)? {
+            return Ok(Some((entry, change, flush, head)));
+        }
+        expected = head;
+        drop(change);
+        drop(PartLock::Flush.of(rel, locked).hold(LockMode::EXCLUSIVE)?);
+    }
+}
+
+/// Writes the slab of the partition with this key as a part, unless it is no longer the one at `expected`, which can be
+/// the invalid block for any. Returns whether it did.
+pub(crate) fn flush_slab(rel: &HostRel, part_id: u64, key_lo: &BoundBytes, expected: u32) -> Result<bool, SiftError> {
+    let (must_wait, started) = slab_flush_prepare(rel, part_id)?;
+    if must_wait {
+        return Ok(false);
+    }
+    let Some((mut entry, change, flush, head)) = lock_to_flush(rel, part_id, key_lo, expected)? else {
+        return Ok(false);
+    };
+    let (part_id, key_lo, spec, mut change) = (entry.part_id, entry.key_lo, store_spec(rel)?, Some(change));
+    let kind = SlabKind::of(rel, part_id as u32, head)?;
+    let flushed = if kind.directory {
+        flush_dir(rel, part_id, &key_lo, spec, head, started, &mut change)?
+    } else {
+        flush_cold(rel, part_id, &key_lo, spec, head, started)?
+    };
+    if flushed {
+        note_slab_flush(kind.refs);
+        entry = part_of_key(rel, &key_lo)?;
+    }
+    drop(change);
+    drop(flush);
+    pace_pay()?;
+    if flushed {
+        after_slab_flush(rel, &entry)?;
+    }
+    Ok(flushed)
+}
+
+/// Makes the manifest say that the slab at `dir` can have what is in `bounds`. Returns whether the partition still has
+/// this slab.
+pub(crate) fn widen_bounds(rel: &HostRel, range: &PartRange, dir: u32, bounds: &CL0Bounds) -> Result<bool, SiftError> {
+    if let Some(entry) = route(rel, range)? {
+        let tail = part_tail(rel, &entry)?;
+        if tail.l0_head == dir && l0_bounds_contains(&tail.l0_bounds, bounds) {
             return Ok(true);
         }
-        let mut entry = [0u64; 24];
-        let mut tv = [0u64; 36];
-        let (mut l0_head, mut cur_b) = (INVALID_BLOCK_NUMBER, CL0Bounds::ZERO);
-        let ok = sift_r3_l0_manifest_route_check_try(rel, part_id, key_lo, key_hi, entry.as_mut_ptr().cast())?;
-        if ok {
-            read_part_tail(rel, entry.as_ptr().cast(), &mut l0_head, &mut cur_b, tv.as_mut_ptr().cast())?;
-            if l0_head == dir && sift_l0_bounds_contains((&raw const cur_b).cast(), bounds.cast()) {
-                return Ok(true);
-            }
-        }
-        if !lock_range_impl(rel, part_id, key_lo, key_hi, entry.as_mut_ptr().cast())? {
-            return Ok(false);
-        }
-        let res = (|| -> Result<bool, SiftError> {
-            read_part_tail(rel, entry.as_ptr().cast(), &mut l0_head, &mut cur_b, tv.as_mut_ptr().cast())?;
-            if l0_head == dir {
-                sift_r3_l0_part_tail_widen_bounds_try(rel, entry.as_ptr().cast(), tv.as_ptr().cast(), bounds)?;
-            }
-            Ok(l0_head == dir)
-        })();
-        PartLock::Change.of(&*rel, part_id).release(LockMode::EXCLUSIVE);
-        res
     }
+    let Some((_lock, entry)) = lock_range(rel, range)? else {
+        return Ok(false);
+    };
+    let mut tail = part_tail(rel, &entry)?;
+    let same = tail.l0_head == dir;
+    if same {
+        widen_l0_bounds(rel, &entry, &mut tail, bounds)?;
+    }
+    Ok(same)
 }

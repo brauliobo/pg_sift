@@ -45,6 +45,7 @@ backend_global!(isolation_level -> i32, XactIsoLevel);
 backend_global!(top_transaction_context -> pg::MemoryContext, TopTransactionContext);
 backend_global!(current_memory_context -> pg::MemoryContext, CurrentMemoryContext);
 
+backend_state!(recovery_in_progress() -> bool, pg::RecoveryInProgress());
 backend_state!(current_command_id() -> u32, pg::GetCurrentCommandId(false));
 backend_state!(current_subxact() -> u32, pg::GetCurrentSubTransactionId());
 backend_state!(in_parallel_mode() -> bool, pg::IsInParallelMode());

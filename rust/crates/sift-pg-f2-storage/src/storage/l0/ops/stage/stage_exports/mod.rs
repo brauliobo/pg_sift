@@ -6,6 +6,12 @@ pub use self::tail::{
     sift_r3_stage_holds_in, sift_r3_stage_rows_among, sift_r3_stage_stream_dead,
 };
 use super::*;
+use core::ffi::c_void;
+use sift_host::pg_consts::{
+    SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT,
+    XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE,
+};
+use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe extern "C" fn sift_stage_epoch() -> u64 {
     STAGE_EPOCH.load(Ordering::Relaxed)
 }
@@ -29,77 +35,86 @@ pub unsafe extern "C" fn sift_stage_rows(rel: *mut HostRel) -> u64 {
 pub unsafe extern "C" fn sift_stage_has_pending(rel: *mut HostRel) -> bool {
     unsafe { stage_of(rel).as_ref().is_some_and(|st| stage_holds(st)) }
 }
-pub unsafe extern "C" fn sift_r3_stage_xact_cb(kind: c_int, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            if kind == 1 {
-                sift_r3_stg_push_active_snap_try()?;
-                let res = (|| -> Result<(), SiftError> {
-                    for st in stages() {
-                        let rel = if stage_holds(st) { sift_r3_stg_stage_rel_open_try(st)? } else { ptr::null_mut() };
-                        let step = if !rel.is_null() && !sift_r3_stg_quarantine_skips(rel.cast()) {
-                            flush_rows_and_deletes_impl(rel.cast(), st, true, true)
-                        } else {
-                            sift_r3_stage_drain_updates(ptr::null_mut(), st)
-                        };
-                        if !rel.is_null() {
-                            sift_r3_stg_rel_close(rel.cast());
-                        }
-                        step?;
-                    }
-                    Ok(())
-                })();
-                sift_r3_stg_pop_active_snap();
-                return res;
+/// Writes what all stages hold back, before the transaction ends.
+unsafe fn write_all_at_end() -> Result<(), SiftError> {
+    for st in stages() {
+        // SAFETY: the stages live until the end of the transaction.
+        unsafe {
+            let drain = || sift_r3_stage_drain_updates(ptr::null_mut(), st);
+            if stage_holds(st) {
+                with_stage_rel(st, |rel| flush_rows_and_deletes_impl(rel.as_ptr(), st, true, true), drain)?;
+            } else {
+                drain()?;
             }
-            if kind == 2 {
-                for st in stages() {
+        }
+    }
+    Ok(())
+}
+unsafe fn on_xact_event(event: c_int) -> Result<(), SiftError> {
+    match event {
+        XACT_EVENT_PRE_COMMIT | XACT_EVENT_PRE_PREPARE => {
+            push_transaction_snapshot()?;
+            // SAFETY: the transaction still runs.
+            let written = unsafe { write_all_at_end() };
+            return pop_snapshot().and(written);
+        }
+        XACT_EVENT_ABORT | XACT_EVENT_PARALLEL_ABORT => {
+            for st in stages() {
+                // SAFETY: the stage lives until its context goes, after this call.
+                unsafe {
                     if rows_of(st).parts().iter().any(|part| has_wide(&part.rows)) {
                         sift_fsm_note_orphans(&(*st).locator);
                     }
                 }
             }
-            stages().into_iter().for_each(|st| host_mem_set(st, 0));
-            STAGES.with(|c| c.borrow_mut().clear());
-            sift_r3_stg_update_pool_reset();
-            STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
-            Ok(())
-        })
+        }
+        XACT_EVENT_COMMIT | XACT_EVENT_PREPARE | XACT_EVENT_PARALLEL_COMMIT => {}
+        _ => return Ok(()),
+    }
+    // SAFETY: as above.
+    stages().into_iter().for_each(|st| unsafe { host_mem_set(st, 0) });
+    STAGES.with(|c| c.borrow_mut().clear());
+    updates::reset_pool();
+    STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
+    Ok(())
+}
+unsafe fn on_sub_end(is_commit: bool, sub: u32, parent: u32) -> Result<(), SiftError> {
+    // SAFETY: the stages live until the end of the transaction.
+    unsafe {
+        for st in stages() {
+            if (*st).sub_max >= sub {
+                note_sub_scan();
+                let staged = rows_of(st);
+                staged.settle()?;
+                if !is_commit && staged.parts().iter().any(|part| has_wide_of(&part.rows, sub)) {
+                    sift_fsm_note_orphans(&(*st).locator);
+                }
+                staged.end_sub(sub, is_commit.then_some(parent))?;
+                let heir = if is_commit { parent } else { 0 };
+                sift_stage_updates_end_sub(st, sub, heir);
+                sift_r3_stage_del_end_sub(st, sub, heir)?;
+                (*st).sub_max = parent;
+            }
+            sift_cdi_cache_staged_changed(st);
+            if !is_commit {
+                sift_cdi_cache_sub_aborted(st.cast());
+            }
+            if !(*st).host_stage.is_null() {
+                let event = if is_commit { SIFT_STAGE_SUB_COMMIT } else { SIFT_STAGE_SUB_ABORT };
+                sift_r3_stg_host_event_try(ptr::null_mut(), st, event, sub, parent)?;
+            }
+        }
+        Ok(())
     }
 }
-pub unsafe extern "C" fn sift_r3_stage_subxact_cb(
-    is_commit: bool,
-    my_subid: u32,
-    parent_subid: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            for st in stages() {
-                if (*st).sub_max >= my_subid {
-                    sift_r3_stg_note_sub_scan();
-                    let staged = rows_of(st);
-                    staged.settle()?;
-                    if !is_commit && staged.parts().iter().any(|part| has_wide_of(&part.rows, my_subid)) {
-                        sift_fsm_note_orphans(&(*st).locator);
-                    }
-                    staged.end_sub(my_subid, is_commit.then_some(parent_subid))?;
-                    let parent = if is_commit { parent_subid } else { 0 };
-                    sift_stage_updates_end_sub(st, my_subid, parent);
-                    sift_r3_stage_del_end_sub(st, my_subid, parent)?;
-                    (*st).sub_max = parent_subid;
-                }
-                sift_cdi_cache_staged_changed(st);
-                if !is_commit {
-                    sift_cdi_cache_sub_aborted(st.cast());
-                }
-                if !(*st).host_stage.is_null() {
-                    let event = if is_commit { SIFT_STAGE_SUB_COMMIT } else { SIFT_STAGE_SUB_ABORT };
-                    sift_r3_stg_host_event_try(ptr::null_mut(), st, event, my_subid, parent_subid)?;
-                }
-            }
-            Ok(())
-        })
+unsafe extern "C" fn stages_at_xact(event: c_int, _: *mut c_void) {
+    // SAFETY: PostgreSQL calls this on the backend thread.
+    unsafe { pg_global::result(|| on_xact_event(event)) };
+}
+unsafe extern "C" fn stages_at_sub(event: c_int, sub: u32, parent: u32, _: *mut c_void) {
+    if matches!(event, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {
+        // SAFETY: as above.
+        unsafe { pg_global::result(|| on_sub_end(event == SUBXACT_EVENT_COMMIT_SUB, sub, parent)) };
     }
 }
 pub unsafe fn sift_r3_stage_discard(rel: *mut HostRel) -> Result<(), SiftError> {
@@ -134,6 +149,7 @@ pub unsafe fn sift_r3_stage_get(
                 flush_rows_and_deletes_impl(rel, st, false, true)?;
                 drop_stage(st)?;
             }
+            STAGES_END.with(|known| call_at_end(known, Some(stages_at_xact), Some(stages_at_sub)))?;
             let nst = sift_r3_stg_alloc_new_try(rel, spec.cast())?;
             STAGES.with(|c| c.borrow_mut().push(nst));
             STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
@@ -165,10 +181,7 @@ pub unsafe fn sift_r3_stage_add(
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             if by.provisional && (*st).row_source == SIFT_STAGE_HEAP_REFS {
-                let wm = sift_r3_stg_work_mem_bytes();
-                sift_r3_stg_update_pool_set_budget((wm / 4) as usize);
-                sift_r3_stage_queue_update(st, sift_r3_stg_update_pool_ptr(), tid, by)?;
-                return Ok(());
+                return sift_r3_stage_queue_update(st, tid, by);
             }
             let head = RowHead { tid, xmin: by.xid, cmin: by.cid, subxid: by.sub };
             stage_row_impl(rel, st, &*key.cast(), head, cells.cast(), elem.cast(), by.row_bounds)

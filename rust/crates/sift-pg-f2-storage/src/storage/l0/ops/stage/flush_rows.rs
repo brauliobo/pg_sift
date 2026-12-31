@@ -2,18 +2,17 @@
 
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_pg_base::pg::{LockMode, PartLock};
-use sift_pg_base::zero::FromZeros;
 
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_alloc::BudgetVec;
 use sift_f2_l0::del_route::SIFT_BULK_DEL_MIN;
 use sift_f2_l0::l0_stage_algo::stage_subxid_runs;
+use sift_f2_l0::l0_wire::{L0HeapRef, SIFT_L0_HREF_WIRE_SIZE};
 use sift_f2_l0::rows::{RowHead, Rows};
 use sift_f2_l0::staged::{PartRange, StagedPart};
 use sift_host::SiftError;
-use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_base::pg::{LockMode, PgMcxtGuard};
 use sift_pg_sys::pg;
 use sift_pg_table::rows::new_rows;
 use sift_pg_table::types::CTxnStage;
@@ -24,31 +23,28 @@ use super::runs::{DelRun, sort_dels};
 use super::{free_parts, part_of, rows_of, sift_r3_stg_bulk_budget};
 use crate::f2::consts::SIFT_L0_MICRO_MIN;
 use crate::f2::manifest::fsm::rt_sweep::note_orphans;
+use crate::f2::manifest::mf::io::split_lock;
 use crate::f2::storage::abi::base::{CPartDesc, CPendDelRec, sift_f2d_mcxt_create};
 use crate::f2::storage::abi::consts::SIFT_L0_TO_L1_DIRECT_ROWS;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::abi::structs::CSiftPartitionEntry;
-use crate::f2::storage::build::bl::bl_dsm_fail;
 use crate::f2::storage::build::compact_hooks::{
     sift_f2d_compact_release_outputs_quiet, sift_f2d_compact_release_outputs_try,
 };
+use crate::f2::storage::build::du::mf_find_entry_inner;
 use crate::f2::storage::common::{corrupt_err, pg_mcxt_delete};
-use crate::f2::storage::l0::del::del_manifest_find_entry;
-use crate::f2::storage::l0::ops::hot::{sift_l0_hot_active, sift_r3_l0_lock_range};
-use crate::f2::storage::l0::ops::href::{sift_r3_l0_href_append, sift_r3_l0_href_append_deleting};
-use crate::f2::storage::l0::ops::pg::href::stage_values;
-use crate::f2::storage::l0::ops::pg::stage::{
-    count_deletes, forget_route, sift_r3_sf_manifest_commit_add_try, sift_r3_sf_note_direct_l1,
-    sift_r3_sf_note_flushes_try, sift_r3_sf_phase_visit, sift_r3_sf_post_part_flushed_try, sift_r3_sf_split_lock_try,
-    sift_r3_sf_test_route_moved, top_xid,
+use crate::f2::storage::l0::ops::hot::{is_hot, lock_range};
+use crate::f2::storage::l0::ops::href::{append_refs, append_refs_deleting};
+use crate::f2::storage::l0::ops::pg::calls::{
+    self, L0Event, count_deletes, note, sift_r3_sf_phase_visit, test_fails, top_xid,
 };
+use crate::f2::storage::l0::ops::pg::href::stage_values;
+use crate::f2::storage::l0::ops::pg::stage::{note_part_flushed, sift_r3_sf_manifest_commit_add_try};
 use crate::f2::storage::l0::ops::slab::{slab_append, slab_append_deleting};
 use crate::f2::storage::l0::ops::{
     CL0Bounds, CStageDel, SIFT_L0_APPENDED, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_STAGE_HEAP_REFS, SIFT_STAGE_VALUES,
     sift_r3_l0_mem_release_os,
 };
 use crate::f2::storage::l0::rows::{release_wide, spill_wide, write_l0_part};
-use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::pg::externs::sift_r3_host_mcxt_allocated;
 
@@ -81,22 +77,6 @@ impl Drop for ScratchTopCx {
     }
 }
 
-/// Keeps partitions from being split or merged.
-struct SplitLock(*mut HostRel);
-
-impl SplitLock {
-    unsafe fn take(rel: *mut HostRel) -> Result<Self, SiftError> {
-        unsafe { sift_r3_sf_split_lock_try(rel, true)? };
-        Ok(Self(rel))
-    }
-}
-
-impl Drop for SplitLock {
-    fn drop(&mut self) {
-        let _ = unsafe { sift_r3_sf_split_lock_try(self.0, false) };
-    }
-}
-
 /// How the rows of a part were written.
 #[derive(Copy, Clone, Debug)]
 pub(super) struct Written {
@@ -123,12 +103,13 @@ unsafe fn fused_records(
     run: Option<&DelRun>,
 ) -> Result<Option<BudgetVec<CPendDelRec>>, SiftError> {
     unsafe {
-        let is_fused = |run: &&DelRun| {
-            rows.len() < SIFT_L0_FUSE_ROWS && run.range.len() < SIFT_BULK_DEL_MIN && !sift_l0_hot_active(rel, part_id)
-        };
-        let Some(run) = run.filter(is_fused) else {
+        let is_small = |run: &&DelRun| rows.len() < SIFT_L0_FUSE_ROWS && run.range.len() < SIFT_BULK_DEL_MIN;
+        let Some(run) = run.filter(is_small) else {
             return Ok(None);
         };
+        if is_hot(&*rel, part_id)? {
+            return Ok(None);
+        }
         Ok(Some(run.records(dels_of(st), Some(top_xid()?), rows.budget())?))
     }
 }
@@ -147,14 +128,13 @@ unsafe fn store<T>(
         return written;
     }
     let runs = stage_subxid_runs(&rows.subxids()[..stored]);
-    // SAFETY: the name is a constant.
-    if unsafe { bl_dsm_fail(c"stage_keep_stored") } {
+    if test_fails(c"stage_keep_stored") {
         rows.clear_tag(SIFT_COLTAG_WIDE_BLOB, 0..rows.len());
     } else {
         rows.drop_first(stored);
     }
     // SAFETY: the caller has the relation open.
-    let noted = unsafe { sift_r3_sf_post_part_flushed_try(rel, compressed, &runs) };
+    let noted = unsafe { note_part_flushed(rel, compressed, &runs) };
     written.and_then(|written| noted.map(|()| written))
 }
 
@@ -170,19 +150,15 @@ unsafe fn write_part(
         let spec = &(*st).spec;
         let mut part = write_l0_part(&*rel, range.part_id, spec, rows, (*st).bulk_rows > 0, None)?;
         if compressed {
-            sift_r3_sf_note_direct_l1();
+            note(L0Event::DirectL1);
         }
         let publish = |part: &mut CPartDesc, committed: &mut bool| -> Result<Option<bool>, SiftError> {
-            let (mut now, mut locked) = (CSiftPartitionEntry::new_zeroed(), false);
-            let (lo, hi) = (range.key_lo.as_ptr(), range.key_hi.as_ptr());
-            sift_r3_l0_lock_range(rel, range.part_id, lo, hi, (&raw mut now).cast(), &mut locked)?;
-            if !locked {
+            let Some((_lock, _)) = lock_range(&*rel, range)? else {
                 sift_f2d_compact_release_outputs_try(rel, range.part_id, ptr::from_mut(part).cast(), 1)?;
                 return Ok(None);
-            }
-            let _lock = PartLock::Change.of(&*rel, range.part_id).adopt(LockMode::EXCLUSIVE);
-            sift_r3_sf_manifest_commit_add_try(rel, range.part_id, lo, part, sift_f2_spec_key_sig(spec), committed)
-                .map(Some)
+            };
+            let (lo, key_sig) = (range.key_lo.as_ptr(), sift_f2_spec_key_sig(spec));
+            sift_r3_sf_manifest_commit_add_try(rel, range.part_id, lo, part, key_sig, committed).map(Some)
         };
         let mut committed = false;
         let published = publish(&mut part, &mut committed);
@@ -207,7 +183,7 @@ unsafe fn write_spilled(
     run: Option<&DelRun>,
 ) -> Result<Written, SiftError> {
     unsafe {
-        if sift_r3_sf_test_route_moved() {
+        if test_fails(c"stage_route_moved") {
             return Ok(Written::as_slab(SIFT_L0_MOVED));
         }
         let goes_to_slab =
@@ -215,15 +191,15 @@ unsafe fn write_spilled(
         if goes_to_slab {
             rows.sort()?;
             if let Some(recs) = fused_records(rel, st, range.part_id, rows, run)? {
-                let append =
-                    |rows: &mut Rows, stored: &mut usize| slab_append_deleting(rel, range, rows, bounds, &recs, stored);
+                let append = |rows: &mut Rows, stored: &mut usize| {
+                    slab_append_deleting(&*rel, range, rows, bounds, &recs, stored)
+                };
                 let done = store(rel, rows, false, append)?;
                 if done != SIFT_L0_NO_ROOM {
                     return Ok(Written { deletes: done == SIFT_L0_APPENDED, ..Written::as_slab(done) });
                 }
             }
-            let append =
-                |rows: &mut Rows, stored: &mut usize| slab_append(rel, range, rows, &(*st).spec, bounds, stored);
+            let append = |rows: &mut Rows, stored: &mut usize| slab_append(&*rel, range, rows, bounds, stored);
             let done = store(rel, rows, false, append)?;
             if done != SIFT_L0_NO_ROOM {
                 return Ok(Written::as_slab(done));
@@ -257,41 +233,31 @@ unsafe fn write_refs(
     run: Option<&DelRun>,
 ) -> Result<Written, SiftError> {
     unsafe {
-        let mut refs = BudgetVec::new(rows.budget())?;
-        refs.reserve_exact(rows.len())?;
-        for (&tid, &xmin) in rows.tids().iter().zip(rows.xmins()) {
-            refs.push(CL0HeapRef { ctid: CItemPointerData::from_u64(tid), xmin, flags: 0 })?;
-        }
-        let (lo, hi, count) = (range.key_lo.as_ptr(), range.key_hi.as_ptr(), refs.len() as u32);
-        let mut done = SIFT_L0_NO_ROOM;
+        let refs = refs_of(rows)?;
         if let Some(recs) = fused_records(rel, st, range.part_id, rows, run)? {
-            let (dels, ndels) = (recs.as_ptr().cast(), recs.len() as i32);
-            store(rel, rows, false, |_, stored| {
-                sift_r3_l0_href_append_deleting(
-                    rel,
-                    range.part_id,
-                    lo,
-                    hi,
-                    refs.as_ptr(),
-                    count,
-                    bounds,
-                    dels,
-                    ndels,
-                    stored,
-                    &mut done,
-                )
-            })?;
+            let append =
+                |_: &mut Rows, stored: &mut usize| append_refs_deleting(&*rel, range, &refs, bounds, &recs, stored);
+            let done = store(rel, rows, false, append)?;
             if done != SIFT_L0_NO_ROOM {
                 return Ok(Written { deletes: done == SIFT_L0_APPENDED, ..Written::as_slab(done) });
             }
         }
-        let (spec, flush_cold) = (&raw const (*st).spec, (*st).bulk_rows == 0);
-        store(rel, rows, false, |_, stored| {
-            let refs = refs.as_ptr();
-            sift_r3_l0_href_append(rel, range.part_id, lo, hi, refs, count, spec, bounds, flush_cold, stored, &mut done)
-        })?;
-        Ok(Written::as_slab(done))
+        let flush_cold = (*st).bulk_rows == 0;
+        let append = |_: &mut Rows, stored: &mut usize| append_refs(&*rel, range, &refs, bounds, flush_cold, stored);
+        Ok(Written::as_slab(store(rel, rows, false, append)?))
     }
+}
+
+/// The references to the rows of a heap, as a slab has them.
+fn refs_of(rows: &Rows) -> Result<BudgetVec<u8>, SiftError> {
+    let mut refs = BudgetVec::new(rows.budget())?;
+    refs.reserve_exact(rows.len() * SIFT_L0_HREF_WIRE_SIZE)?;
+    for (&tid, &xmin) in rows.tids().iter().zip(rows.xmins()) {
+        let mut bytes = [0; SIFT_L0_HREF_WIRE_SIZE];
+        L0HeapRef { block: (tid >> 16) as u32, offset: tid as u16, flags: 0, xmin }.encode(&mut bytes);
+        refs.extend_from_slice(&bytes)?;
+    }
+    Ok(refs)
 }
 
 /// Writes the rows that heap references stand for, as many at a time as memory allows, and forgets the references of
@@ -391,7 +357,7 @@ unsafe fn write_parts(
                 return Ok(false);
             }
             if let Some(run) = run.filter(|_| written.deletes) {
-                count_deletes(run.range.len())?;
+                count_deletes(run.range.len());
                 dels_of(st)[run.range].iter_mut().for_each(|del| del._pad0 = 1);
             }
             if maint {
@@ -422,7 +388,7 @@ unsafe fn drop_done_dels(st: *mut CTxnStage) {
 unsafe fn reroute(rel: *mut HostRel, st: *mut CTxnStage) -> Result<(), SiftError> {
     unsafe {
         sift_r3_sf_phase_visit(4);
-        forget_route(st)?;
+        (*st).routing.forget();
         let mut parts = rows_of(st).take();
         let moved = parts.iter_mut().try_for_each(|part| {
             let mut count = 0;
@@ -457,7 +423,7 @@ unsafe fn move_rows(
             let at = part_of(rel, st, &key)?;
             rows_of(st).push(at, head, key, &rows.row(row))?;
             *count = row + 1;
-            if *count == 1 && bl_dsm_fail(c"stage_reroute") {
+            if *count == 1 && test_fails(c"stage_reroute") {
                 return Err(SiftError::limit(
                     "sift test: rows were moved in part (stage_reroute)",
                     "Reset sift.test_dsm_fail.",
@@ -549,7 +515,7 @@ unsafe fn write_or_reroute(
         if at_end {
             drop_done_dels(st);
         }
-        let _lock = SplitLock::take(rel)?;
+        let _lock = split_lock(&*rel).hold(LockMode::SHARE)?;
         reroute(rel, st)?;
         if write_parts(rel, st, at_end, flushed)? {
             return Ok(());
@@ -568,11 +534,11 @@ unsafe fn note_flushes(rel: *mut HostRel, flushed: &[PartRange]) -> Result<(), S
         }
         let mut entries = Vec::with_capacity(flushed.len());
         for part in flushed {
-            let mut entry = CSiftPartitionEntry::new_zeroed();
-            if del_manifest_find_entry(&*rel, part.part_id, part.key_lo.as_ptr(), (&raw mut entry).cast())? {
+            let (found, _, entry) = mf_find_entry_inner(&*rel, part.part_id, part.key_lo.as_ptr())?;
+            if found {
                 entries.push(entry);
             }
         }
-        sift_r3_sf_note_flushes_try(rel, entries.as_ptr(), entries.len() as i32)
+        calls::note_flushes(&*rel, &entries)
     }
 }

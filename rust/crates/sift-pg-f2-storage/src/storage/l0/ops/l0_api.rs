@@ -1,13 +1,15 @@
-use crate::f2::storage::l0::ops::hot::sift_r3_l0_lock_range;
+use crate::f2::manifest::mf::rt_read::route_check_inner;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabWalk};
-use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
+use crate::f2::storage::l0::ops::slab_flush::flush_slab;
 use crate::f2::storage::l0::ops::xlog::{l0_describe, l0_redo};
 use core::ffi::{c_char, c_void};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_manifest::BoundBytes;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg::wal::{WalRecord, WalText};
+use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_sys::pg::XLogReaderState;
 pub unsafe extern "C" fn sift_l0_xlog_redo(r: *mut XLogReaderState) {
     // SAFETY: PostgreSQL passes the reader at the record to replay; only plain values are alive when the error is raised.
@@ -20,16 +22,20 @@ pub unsafe extern "C" fn sift_l0_xlog_desc(buf: *mut sift_abi::ffi::CStringInfoD
         pg_global::result(|| text.push(&l0_describe(record.data())));
     }
 }
+/// Writes the slab of a partition as a part. Raises an error of the server when that fails.
+///
+/// # Safety
+/// `key_lo` points to a key.
 pub unsafe fn sift_l0_slab_flush_at(
     rel: &sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
     expect_head: u32,
 ) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |ok| {
-            sift_r3_l0_slab_flush_at(rel.as_ptr(), part_id, key_lo, spec, expect_head, ok)
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), false, |flushed| {
+            *flushed = flush_slab(rel, part_id, &*key_lo.cast(), expect_head)?;
+            Ok(())
         })
     }
 }
@@ -37,9 +43,9 @@ pub unsafe fn sift_l0_slab_flush(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
     key_lo: *const u8,
-    spec: *const sift_pg_base::abi::CSiftPartSpec,
+    _spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> bool {
-    unsafe { sift_l0_slab_flush_at(&*rel, part_id, key_lo, spec, INVALID_BLOCK_NUMBER) }
+    unsafe { sift_l0_slab_flush_at(&*rel, part_id, key_lo, INVALID_BLOCK_NUMBER) }
 }
 pub unsafe fn sift_l0_slab_is_dir(rel: *mut sift_abi::HostRel, part_id: u64, blk: u32) -> bool {
     unsafe {
@@ -65,6 +71,10 @@ pub unsafe extern "C" fn sift_l0_dir_pages(
         });
     }
 }
+/// Locks the partition when it still has this range. `e` gets the one that `key_lo` goes to.
+///
+/// # Safety
+/// `key_lo` points to a key and `key_hi` to one or nowhere, and `e` to room for an entry.
 pub unsafe fn sift_l0_lock_range(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -73,8 +83,16 @@ pub unsafe fn sift_l0_lock_range(
     e: *mut c_void,
 ) -> bool {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel, false, |ok| {
-            sift_r3_l0_lock_range(rel, part_id, key_lo, key_hi, e, ok)
+        sift_pg_base::pg::frame::pg_result_out(rel, false, |same| {
+            let lock = PartLock::Change.of(&*rel, part_id).hold(LockMode::EXCLUSIVE)?;
+            let key_hi = key_hi.cast::<BoundBytes>().as_ref();
+            let (entry, is_same) = route_check_inner(&*rel, part_id, &*key_lo.cast(), key_hi)?;
+            e.cast::<sift_f2_manifest::SiftPartitionEntry>().write(entry);
+            if is_same {
+                lock.keep();
+            }
+            *same = is_same;
+            Ok(())
         })
     }
 }

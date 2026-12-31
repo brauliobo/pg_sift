@@ -27,6 +27,7 @@ rs_safe fn sift_lease_page_drain(loc: &sift_shm::RelFileLocator, pages: &mut [u3
 rs_safe fn sift_lease_page_fill(pages: &[u32]) -> usize;
 rs_safe fn sift_lease_page_recovered();
 rs_safe fn sift_lease_page_room(loc: &sift_shm::RelFileLocator) -> Result<Option<bool>, SiftError>;
+rs_safe fn lease_generations_take(loc: &sift_shm::RelFileLocator, n: u64) -> Result<Option<u64>, SiftError>;
 rs_safe fn lease_pages_take(loc: &sift_shm::RelFileLocator, pages: &mut [u32]) -> Result<bool, SiftError>;
 rs_safe fn sift_lease_retired_drain(loc: &sift_shm::RelFileLocator, pages: &mut [u32; 32]) -> Result<Option<usize>, SiftError>;
 #[cfg(feature = "testing")]

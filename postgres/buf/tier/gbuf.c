@@ -111,7 +111,7 @@ PG_FUNCTION_INFO_V1(sift_approx_percentile);
 PG_FUNCTION_INFO_V1(sift_approx_quantiles);
 PG_FUNCTION_INFO_V1(sift_proj_handler);
 
-#define sift_rs_approx_quantile_sql ((Datum (*)(FunctionCallInfo fcinfo, bool scalar)) sift_vtbl_f2_storage_host_pg[277])
+#define sift_rs_approx_quantile_sql ((Datum (*)(FunctionCallInfo fcinfo, bool scalar)) sift_vtbl_f2_storage_host_pg[275])
 Datum sift_approx_percentile(PG_FUNCTION_ARGS) { return sift_rs_approx_quantile_sql(fcinfo, true); }
 Datum sift_approx_quantiles(PG_FUNCTION_ARGS) { return sift_rs_approx_quantile_sql(fcinfo, false); }
 
@@ -134,9 +134,9 @@ sift_proj_handler(PG_FUNCTION_ARGS) {
 
 #ifdef SIFT_TESTING
 extern const void *sift_proj_test_reloptions(const relopt_parse_elt **tab, int *n);
-#define sift_rs_vac_remap_stats_take ((void (*)(uint64 *checks_out, uint64 *dv_reads_out)) sift_vtbl_f2_storage_host_pg[304])
-#define sift_r3_uniq_shm_test_active ((SiftStatus (*)(int64 *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[272])
-#define sift_r3_uniq_shm_test_sweep ((SiftStatus (*)(int stripe, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[273])
+#define sift_rs_vac_remap_stats_take ((void (*)(uint64 *checks_out, uint64 *dv_reads_out)) sift_vtbl_f2_storage_host_pg[302])
+#define sift_r3_uniq_shm_test_active ((SiftStatus (*)(int64 *out, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[270])
+#define sift_r3_uniq_shm_test_sweep ((SiftStatus (*)(int stripe, SiftErrBuf *err)) sift_vtbl_f2_storage_host_pg[271])
 #define sift_rs_test_uniq_shm_fill ((int32 (*)(int32 stripe, int32 n, uint32 xid)) sift_vtbl_f2_storage_host_pg_testing[13])
 #define sift_rs_test_uniq_shm_reserve_one ((bool (*)(int32 stripe, uint32 xid)) sift_vtbl_f2_storage_host_pg_testing[14])
 const void *
@@ -532,17 +532,6 @@ st_op_core(uint32 op, StorageAccess *r) {
 			SiftCombArena ar = {.pool = &gc->pool, .slots = (char *) gc->slots, .stride = sizeof(SiftL0GcSlot)};
 			StL0Adapter ad = {.fn = (SiftL0GcApplyFn) r->result, .ctx = r->source};
 			sift_comb_submit(&ar, &sift_part_stripes()[r->oid], &st_l0_ops, &ad, ST_M(SiftCombHdr, r->context), (Size) r->value);
-		}
-		else if (k == 10) {
-			const SiftL0PageIO *io = ST_C(SiftL0PageIO, r->relation);
-			BlockNumber blk = r->oid;
-			if (r->mode == 0)
-				io->release(io->ctx, &blk, 1);
-			else {
-				const char *pg = io->read_lock(io->ctx, blk, SIFT_PT_L0_SLAB);
-				r->value = SIFT_L0_SL(pg)->chain_rows;
-				io->read_unlock(io->ctx, blk);
-			}
 		}
 	}
 }

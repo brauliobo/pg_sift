@@ -705,11 +705,11 @@ sift_rowbuf_visit_top_tag(const SiftRowBuf *rb, uint8 tag, int r0, int r1, SiftR
 				visit(rb, c, r, arg);
 	}
 }
-#define sift_rowbuf_new ((SiftRowBuf *(*)(const SiftPartSpec *spec)) sift_vtbl_f2_storage_host_pg[275])
+#define sift_rowbuf_new ((SiftRowBuf *(*)(const SiftPartSpec *spec)) sift_vtbl_f2_storage_host_pg[273])
 extern void sift_rowbuf_add(SiftRowBuf *rb, uint64 tid, uint32 xmin, uint32 cmin, SubTransactionId subxid, const uint8 *key, const SiftCell *cells, const SiftCell *const *elem);
 typedef struct SiftColRemap SiftColRemap;
-#define sift_rowbuf_cell ((SiftCell (*)(const SiftRowBuf *rb, int c, int r)) sift_vtbl_f2_storage_host_pg[274])
-#define sift_rowbuf_sort ((bool (*)(SiftRowBuf *rb, const SiftPartSpec *spec)) sift_vtbl_f2_storage_host_pg[276])
+#define sift_rowbuf_cell ((SiftCell (*)(const SiftRowBuf *rb, int c, int r)) sift_vtbl_f2_storage_host_pg[272])
+#define sift_rowbuf_sort ((bool (*)(SiftRowBuf *rb, const SiftPartSpec *spec)) sift_vtbl_f2_storage_host_pg[274])
 typedef struct SiftClusterGate
 {
 	uint32		probes;

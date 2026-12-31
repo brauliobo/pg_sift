@@ -50,6 +50,8 @@ pub struct IndexShape {
     pub nulls_not_distinct: bool,
     /// Whether writers must insert into it.
     pub ready: bool,
+    /// Whether queries may use it.
+    pub valid: bool,
 }
 
 /// What the running transaction has made of a relation.
@@ -258,6 +260,7 @@ impl RelFields for HostRel {
             unique: at.indisunique,
             nulls_not_distinct: at.indnullsnotdistinct,
             ready: at.indisready,
+            valid: at.indisvalid,
         })
     }
 

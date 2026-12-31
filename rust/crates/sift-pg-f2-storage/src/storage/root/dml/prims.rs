@@ -1,4 +1,5 @@
 use crate::f2::storage::l0::ops::shard_dir::walk::slab_rows;
+use crate::f2::storage::l0::ops::slab_flush::flush_slab;
 use core::ffi::{c_int, c_void};
 #[cfg(feature = "testing")]
 use sift_pg_base::pg::frame::global as pg_global;
@@ -49,16 +50,8 @@ pub(super) unsafe fn sift_f2s3_wr_settle_entry_try(
 ) -> Result<bool, SiftError> {
     unsafe {
         if action == 0 {
-            let mut ok = false;
-            crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at(
-                rel.as_ptr(),
-                (*e).part_id,
-                (*e).key_lo.as_ptr(),
-                spec,
-                sift_abi::pg::INVALID_BLOCK_NUMBER,
-                &mut ok,
-            )?;
-            Ok(ok)
+            let key_lo = &*(&raw const (*e).key_lo).cast();
+            flush_slab(rel, (*e).part_id, key_lo, sift_abi::pg::INVALID_BLOCK_NUMBER)
         } else if action == 1 {
             let mut n = 0;
             crate::f2::storage::l0::del::sift_r3_del_bulk_try(

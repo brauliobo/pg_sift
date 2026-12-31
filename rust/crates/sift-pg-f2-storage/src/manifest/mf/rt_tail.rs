@@ -680,66 +680,62 @@ pub(crate) fn update_in_place_inner(
         sift_mf_pg_write_part_tail_xlog_try(rel, raw_buf, c_rec_ptr)
     }
 }
-pub unsafe extern "C" fn sift_part_tail_widen_l0_bounds(
-    rel: *mut sift_abi::HostRel,
-    entry: *const SiftPartitionEntry,
-    tv: *mut CSiftPartTailView,
-    add: *const SiftL0Bounds,
-) {
-    unsafe {
-        pg_call_res(rel, || {
-            let (ent, view, add_b) = (&*entry, &mut *tv, &*add);
-            let fmt_minor = if view.tail_blk != INVALID_BLOCK_NUMBER && view.tail_ver < SIFT_PART_TAIL_VER {
-                let m = sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| {
-                    sift_f2_pg_col_meta_read_try(rel, output, eb)
-                })?;
-                m.common.format_minor
-            } else {
-                SIFT_F2_FMT_2_3
-            };
-            let Some((next, in_place)) = eval_widen_l0_bounds(
-                is_tail_backed(ent),
-                view.l0_head,
-                view.tail_blk,
-                view.tail_ver,
-                fmt_minor,
-                &view.l0_bounds,
-                add_b,
-            ) else {
-                return Ok(());
-            };
-            if in_place {
-                update_in_place_inner(
-                    &*rel,
-                    ent.part_id,
-                    view.tail_blk,
-                    false,
-                    INVALID_BLOCK_NUMBER,
-                    0,
-                    0,
-                    false,
-                    INVALID_BLOCK_NUMBER,
-                    0,
-                    0,
-                    false,
-                    None,
-                    true,
-                    Some(next),
-                )?;
-                view.l0_bounds = next;
-                view.tail_seq += 1;
-            } else {
-                let edit = CSiftManifestEdit {
-                    part_id: ent.part_id,
-                    key_lo: ent.key_lo.as_ptr(),
-                    set_l0_bounds: true,
-                    new_l0_bounds: next,
-                    ..CSiftManifestEdit::default()
-                };
-                let _ = manifest_commit_inner(&*rel, &edit)?;
-                view.l0_bounds = next;
-            }
-            Ok(())
-        });
+/// Widens the bounds of the rows in the row buffer of a partition by `add`, in the tail page and in `view`.
+pub(crate) fn widen_l0_bounds(
+    rel: &sift_abi::HostRel,
+    entry: &SiftPartitionEntry,
+    view: &mut CSiftPartTailView,
+    add: &SiftL0Bounds,
+) -> Result<(), SiftError> {
+    let fmt_minor = if view.tail_blk != INVALID_BLOCK_NUMBER && view.tail_ver < SIFT_PART_TAIL_VER {
+        // SAFETY: the relation is open.
+        let meta = sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
+            sift_f2_pg_col_meta_read_try(rel.as_ptr(), output, eb)
+        })?;
+        meta.common.format_minor
+    } else {
+        SIFT_F2_FMT_2_3
+    };
+    let Some((next, in_place)) = eval_widen_l0_bounds(
+        is_tail_backed(entry),
+        view.l0_head,
+        view.tail_blk,
+        view.tail_ver,
+        fmt_minor,
+        &view.l0_bounds,
+        add,
+    ) else {
+        return Ok(());
+    };
+    if in_place {
+        update_in_place_inner(
+            rel,
+            entry.part_id,
+            view.tail_blk,
+            false,
+            INVALID_BLOCK_NUMBER,
+            0,
+            0,
+            false,
+            INVALID_BLOCK_NUMBER,
+            0,
+            0,
+            false,
+            None,
+            true,
+            Some(next),
+        )?;
+        view.tail_seq += 1;
+    } else {
+        let edit = CSiftManifestEdit {
+            part_id: entry.part_id,
+            key_lo: entry.key_lo.as_ptr(),
+            set_l0_bounds: true,
+            new_l0_bounds: next,
+            ..CSiftManifestEdit::default()
+        };
+        manifest_commit_inner(rel, &edit)?;
     }
+    view.l0_bounds = next;
+    Ok(())
 }

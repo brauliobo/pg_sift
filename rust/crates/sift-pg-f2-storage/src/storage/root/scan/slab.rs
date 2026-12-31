@@ -19,7 +19,7 @@ use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionE
 use crate::f2::storage::granule::part::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
 use crate::f2::storage::l0::gbuf::pin_cache::sift_r3_gbuf_single_row;
 use crate::f2::storage::l0::ops::slab::read_slab;
-use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
+use crate::f2::storage::l0::ops::slab_flush::flush_slab;
 use crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_flush;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
 use crate::f2::storage::l0::rows::lend;
@@ -160,9 +160,10 @@ pub(super) unsafe fn slab_flush_part_rs(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let spec = slab_reads(store)?.spec;
-        sift_r3_l0_slab_flush_at(rel, (*e).part_id, (*e).key_lo.as_ptr(), spec, INVALID_BLOCK_NUMBER, ok_out)
+        slab_reads(store)?;
+        *ok_out = flush_slab(&*rel, (*e).part_id, &*(&raw const (*e).key_lo).cast(), INVALID_BLOCK_NUMBER)?;
     }
+    Ok(())
 }
 sift_pg_base::pg_status! {
     fn f2e_slab_plan(rel: *mut HostRel, cx: *mut sift_abi::HostMemCtx, matches: *mut c_void, arg: *mut c_void, plan: *mut *mut c_void);

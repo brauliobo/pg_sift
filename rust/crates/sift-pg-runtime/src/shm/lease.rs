@@ -479,15 +479,24 @@ pub fn sift_lease_gen_cursor(loc: &RelFileLocator) -> Result<u64, SiftError> {
     cursor(LeaseKind::Generation, loc)
 }
 
+/// The first of `n` numbers in a row, when a chunk has as many left.
+fn take_numbers(kind: LeaseKind, loc: &RelFileLocator, n: u64) -> Result<Option<u64>, SiftError> {
+    let Some(lease) = lease_table()?.and_then(|table| table.find(loc)) else {
+        return Ok(None);
+    };
+    Ok(lease.slot.chunk(kind).take(n, n).filter(|_| lease.is_current()).map(|(first, _)| first))
+}
+
+pub fn lease_generations_take(loc: &RelFileLocator, n: u64) -> Result<Option<u64>, SiftError> {
+    take_numbers(LeaseKind::Generation, loc, n)
+}
+
 /// # Safety
 /// `loc` and `first` must be valid.
 pub unsafe extern "C" fn sift_lease_take_try(kind: u32, loc: *const RelFileLocator, n: u64, first: *mut u64) -> bool {
     let take = |found: &mut bool| {
         // SAFETY: the caller passes a live locator.
-        let Some(lease) = lease_table()?.and_then(|table| table.find(unsafe { &*loc })) else {
-            return Ok(());
-        };
-        if let Some((number, _)) = lease.slot.chunk(kind.into()).take(n, n).filter(|_| lease.is_current()) {
+        if let Some(number) = take_numbers(kind.into(), unsafe { &*loc }, n)? {
             // SAFETY: the caller passes the place for the number.
             unsafe { *first = number };
             *found = true;

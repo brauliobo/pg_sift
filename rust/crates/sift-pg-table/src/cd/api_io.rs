@@ -188,13 +188,13 @@ pub unsafe fn sift_col_delta_mapcache_get(
     }
 }
 pub unsafe extern "C" fn sift_col_delta_stage_event(
-    r: *mut c_void,
+    r: *mut sift_abi::HostRel,
     st: *mut crate::types::CTxnStage,
     ev: c_int,
     sub: u32,
     par: u32,
 ) {
-    unsafe { crate::common::tbl_pg_void(r.cast(), || sift_rs_col_delta_stage_event(r.cast(), st, ev, sub, par)) };
+    unsafe { crate::common::tbl_pg_void(r, || sift_rs_col_delta_stage_event(r, st, ev, sub, par)) };
 }
 pub unsafe fn sift_col_delta_gc(r: *mut c_void, p: u64, k: *const u8, fx: CFullTransactionId) -> CSiftColDeltaGc {
     unsafe {

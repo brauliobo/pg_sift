@@ -234,20 +234,17 @@ pub unsafe fn cd_txn_stage_get_host(ts: *mut u8) -> *mut u8 {
 }
 
 #[inline]
-pub unsafe fn cd_txn_stage_set_host(
-    ts: *mut u8,
+pub fn cd_txn_stage_set_host(
+    ts: &mut crate::types::CTxnStage,
     host_stage: *mut u8,
-    event: *mut u8,
-    holds_in: *const u8,
+    event: Option<crate::types::StageEventFn>,
+    holds_in: Option<crate::types::StageHoldsFn>,
     stage_only: bool,
 ) {
-    unsafe {
-        let f = &mut *ts.cast::<crate::types::CTxnStage>();
-        f.host_stage = host_stage.cast();
-        if !stage_only {
-            f.host_event = event.cast();
-            f.host_holds_in = holds_in.cast();
-        }
+    ts.host_stage = host_stage;
+    if !stage_only {
+        ts.host_event = event;
+        ts.host_holds_in = holds_in;
     }
 }
 

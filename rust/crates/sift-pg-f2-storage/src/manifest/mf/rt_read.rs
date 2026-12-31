@@ -1,6 +1,6 @@
 use crate::f2::manifest::edit::{Lock, PgBuf};
 use crate::manifest::CSiftPartTailView;
-use crate::manifest::core::{sift_manifest_contains, sift_manifest_overlaps};
+use crate::manifest::core::sift_manifest_overlaps;
 #[cfg(feature = "testing")]
 use crate::manifest::mf::io::sift_test_manifest_dir_visits;
 #[cfg(feature = "testing")]
@@ -21,7 +21,7 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
-use sift_f2_manifest::bounds::BoundBytes;
+use sift_f2_manifest::bounds::{BoundBytes, bound_contains};
 use sift_f2_manifest::partlist_stream::{
     EntryVisitor, find_key_at_with, pack_due_with, read_leaf_from_with, visit_range_with,
 };
@@ -378,52 +378,37 @@ pub(crate) unsafe fn sift_manifest_find_key_ver(
 pub unsafe fn sift_manifest_find_key(rel: &sift_abi::HostRel, key: *const u8, out: *mut SiftPartitionEntry) {
     let _ = unsafe { sift_manifest_find_key_ver(rel, key, out) };
 }
-pub unsafe extern "C" fn sift_manifest_route(
-    rel: *mut sift_abi::HostRel,
-    route: *mut CSiftManifestRoute,
-    key: *const u8,
-) -> *const SiftPartitionEntry {
-    unsafe {
-        pg_call_res(rel, || {
-            let r = &mut *route;
-            if r.entry.part_id != 0 {
-                if sift_manifest_contains(r.entry.key_lo.as_ptr(), r.entry.key_hi.as_ptr(), key) {
-                    return Ok(&raw const r.entry);
-                }
-                sift_route_stats.misses += 1;
-            }
-            let (ver, ent) = find_key_ver_inner(&*rel, key.cast::<BoundBytes>().as_ref(), true)?;
-            r.entry = ent;
-            r.version = ver;
-            Ok(&raw const r.entry)
-        })
+/// The partition of `key`, which is often the one that `route` has from the key before.
+pub(crate) fn route_inner<'r>(
+    rel: &sift_abi::HostRel,
+    route: &'r mut CSiftManifestRoute,
+    key: &BoundBytes,
+) -> Result<&'r SiftPartitionEntry, SiftError> {
+    let has_entry = route.entry.part_id != 0;
+    if !has_entry || !bound_contains(&route.entry.key_lo, &route.entry.key_hi, key) {
+        if has_entry {
+            // SAFETY: only the backend thread counts.
+            unsafe { sift_route_stats.misses += 1 };
+        }
+        (route.version, route.entry) = find_key_ver_inner(rel, Some(key), true)?;
     }
+    Ok(&route.entry)
 }
-pub unsafe extern "C" fn sift_manifest_route_check(
-    rel: *mut sift_abi::HostRel,
+/// The partition of the key `lo` now, and whether it is still `part_id` with the range `lo` to `hi`.
+pub(crate) fn route_check_inner(
+    rel: &sift_abi::HostRel,
     part_id: u64,
-    lo: *const u8,
-    hi: *const u8,
-    out: *mut SiftPartitionEntry,
-) -> bool {
-    pg_call_res(rel, || {
-        let lo_b = unsafe { &*lo.cast::<BoundBytes>() };
-        let (_, ent) = find_key_ver_inner(unsafe { &*rel }, Some(lo_b), true)?;
-        unsafe {
-            *out = ent;
-            sift_route_stats.checks += 1;
-        }
-        let hi_ok = match unsafe { hi.cast::<BoundBytes>().as_ref() } {
-            None => ent.key_hi == ZERO_BOUND,
-            Some(h) => ent.key_hi == *h,
-        };
-        if ent.part_id == part_id && ent.key_lo == *lo_b && hi_ok {
-            Ok(true)
-        } else {
-            unsafe { sift_route_stats.moved += 1 };
-            Ok(false)
-        }
-    })
+    lo: &BoundBytes,
+    hi: Option<&BoundBytes>,
+) -> Result<(SiftPartitionEntry, bool), SiftError> {
+    let (_, entry) = find_key_ver_inner(rel, Some(lo), true)?;
+    let same = entry.part_id == part_id && entry.key_lo == *lo && entry.key_hi == *hi.unwrap_or(&ZERO_BOUND);
+    // SAFETY: only the backend thread counts.
+    unsafe {
+        sift_route_stats.checks += 1;
+        sift_route_stats.moved += u64::from(!same);
+    }
+    Ok((entry, same))
 }
 pub unsafe extern "C" fn sift_manifest_find_entry_ver(
     rel: *mut sift_abi::HostRel,
@@ -492,23 +477,6 @@ pub fn lock_part_inner(
         ent = find_key_ver_inner(rel, Some(key), false)?.1;
     }
     Ok((ent, lock))
-}
-pub unsafe extern "C" fn sift_manifest_lock_part(
-    rel: *mut sift_abi::HostRel,
-    part_id: *mut u64,
-    key_lo: *mut *const u8,
-    entry: *mut SiftPartitionEntry,
-) {
-    pg_call_res(rel, || {
-        let key = unsafe { *(*key_lo).cast::<BoundBytes>() };
-        let (ent, lock) = lock_part_inner(unsafe { &*rel }, unsafe { &mut *part_id }, &key)?;
-        lock.keep();
-        unsafe {
-            *entry = ent;
-            *key_lo = (*entry).key_lo.as_ptr();
-        }
-        Ok(())
-    });
 }
 pub unsafe extern "C" fn sift_manifest_lock_pair(rel: *mut sift_abi::HostRel, a: u64, b: u64, acquire: bool) {
     pg_call_res(rel, || {

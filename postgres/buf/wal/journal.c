@@ -491,14 +491,6 @@ SiftStatus sift_jrnl_fetch(Relation heap, ItemPointer tid, HeapTuple tup, Buffer
 		*found = heap_fetch(heap, SnapshotAny, tup, buf, false);
 	); }
 
-static inline void
-sift_manifest_route_reset(SiftManifestRoute *route)
-{
-	route->entry.part_id = 0;
-}
-
-
-static bool bl_stage_cbs_reg, bl_layout_cbs_reg;
 static BlockNumber
 bl_next_blk(ReadStream *s pg_attribute_unused(), void *arg, void *pb pg_attribute_unused())
 {
@@ -506,329 +498,208 @@ bl_next_blk(ReadStream *s pg_attribute_unused(), void *arg, void *pb pg_attribut
 			   ? ((BlHrefCur *) arg)->blks[((BlHrefCur *) arg)->bpos++]
 			   : InvalidBlockNumber;
 }
-static void
-bl_stage_subxact_fn(SubXactEvent ev, SubTransactionId m, SubTransactionId p, void *a pg_attribute_unused())
+/* Adds `batch` to the slab in `buf` and logs that. The buffer is locked, and both were checked against its page. */
+void
+sift_l0_log_append(Relation rel, Buffer buf, void *rec, uint32 rec_len, bool is_new, char *batch, uint32 batch_len)
 {
-	if (ev == SUBXACT_EVENT_ABORT_SUB || ev == SUBXACT_EVENT_COMMIT_SUB)
-		SIFT_RS_CALL(NULL, sift_r3_stage_subxact_cb(ev == SUBXACT_EVENT_COMMIT_SUB, m, p, &_sift_eb));
+	Page		page = BufferGetPage(buf);
+
+	START_CRIT_SECTION();
+	sift_rs_l0_apply_page(page, rec, batch);
+	MarkBufferDirty(buf);
+	if (RelationNeedsWAL(rel)) {
+		XLogBeginInsert();
+		XLogRegisterData(rec, rec_len);
+		XLogRegisterBuffer(0, buf, is_new ? REGBUF_WILL_INIT : REGBUF_STANDARD);
+		XLogRegisterBufData(0, batch, batch_len);
+		PageSetLSN(page, XLogInsert(BL_RMGR_ID, BL_XLOG_L0_APPEND));
+	}
+	END_CRIT_SECTION();
 }
-static void bl_layout_xact_fn(XactEvent ev, void *a pg_attribute_unused()) { if (sift_xact_is_end(ev)) sift_r3_sf_layout_on_xact_end(); }
-static void
-bl_layout_subxact_fn(SubXactEvent ev, SubTransactionId m, SubTransactionId p, void *a pg_attribute_unused())
+/* Opens a cursor over the rows of the heap of `index`; its blocks, when given, are read in their order. With `any` it finds
+ * the rows of the running transaction, else those that `snap` sees, or without one those that a vacuum keeps. */
+BlHrefCur *
+sift_href_open(Relation index, Snapshot snap, bool any, const bool *want_att, BlockNumber *blks, uint32 nblks,
+			   Datum **values, bool **isnull)
 {
-	if (ev == SUBXACT_EVENT_ABORT_SUB || ev == SUBXACT_EVENT_COMMIT_SUB)
-		sift_r3_sf_layout_on_subxact(ev == SUBXACT_EVENT_COMMIT_SUB, m, p);
+	BlHrefCur  *c = palloc0_object(BlHrefCur);
+	int			natts = index->rd_index->indnatts;
+
+	c->heap = table_open(index->rd_index->indrelid, AccessShareLock);
+	c->iinfo = BuildIndexInfo(index);
+	c->estate = CreateExecutorState();
+	*values = c->values = palloc_array(Datum, natts);
+	*isnull = c->isnull = palloc_array(bool, natts);
+	c->held = InvalidBuffer;
+	c->pruned = want_att != NULL;
+	if (c->pruned)
+		memcpy(c->want_att, want_att, sizeof(c->want_att));
+	if (!any && !snap)
+		InitNonVacuumableSnapshot(c->nonvac, GlobalVisTestFor(c->heap));
+	c->snap = any ? SnapshotAny : snap ? snap : &c->nonvac;
+	c->slot = table_slot_create(c->heap, NULL);
+	c->is_heap = c->heap->rd_rel->relam == HEAP_TABLE_AM_OID;
+	if (blks && c->is_heap) {
+		c->blks = blks;
+		c->nblks = nblks;
+		if (nblks >= 4)
+			c->stream = read_stream_begin_relation(READ_STREAM_DEFAULT, NULL, c->heap, MAIN_FORKNUM, bl_next_blk, c, 0);
+	}
+	else if (blks)
+		c->fetch = sift_table_index_fetch_begin(c->heap);
+	return c;
 }
-static void
-bl_stage_xact_fn(XactEvent ev, void *a pg_attribute_unused()) {
-	int			k = ev == XACT_EVENT_PRE_COMMIT || ev == XACT_EVENT_PRE_PREPARE ? 1 : (ev == XACT_EVENT_ABORT || ev == XACT_EVENT_PARALLEL_ABORT ? 2 : (ev == XACT_EVENT_COMMIT || ev == XACT_EVENT_PREPARE || ev == XACT_EVENT_PARALLEL_COMMIT ? 3 : 0));
-	if (k > 0)
-		SIFT_RS_CALL(NULL, sift_r3_stage_xact_cb(k, &_sift_eb));
+
+void
+sift_href_close(BlHrefCur *c)
+{
+	ExecDropSingleTupleTableSlot(c->slot);
+	if (BufferIsValid(c->held))
+		ReleaseBuffer(c->held);
+	if (c->stream)
+		read_stream_end(c->stream);
+	if (c->fetch)
+		table_index_fetch_end(c->fetch);
+	FreeExecutorState(c->estate);
+	table_close(c->heap, AccessShareLock);
+	pfree(c);
 }
+
+/* Goes to the row at `ctid`, and says whether the running transaction wrote it. */
+bool
+sift_href_fetch_own(BlHrefCur *c, const ItemPointerData *ctid)
+{
+	ItemPointerData tid = *ctid;
+	HeapTuple	t;
+	bool		own, should_free;
+
+	if (!table_tuple_fetch_row_version(c->heap, &tid, SnapshotAny, c->slot))
+		return false;
+	t = ExecFetchSlotHeapTuple(c->slot, false, &should_free);
+	own = !HeapTupleHeaderXminInvalid(t->t_data) &&
+		TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetRawXmin(t->t_data));
+	if (should_free)
+		heap_freetuple(t);
+	return own;
+}
+
 static void
-bl_op_l0_stage(uint32 op, StageRows *r) {
-	int32		k = r->kind, s = r->mode;
-	Relation	rel = (Relation) r->relation;
-	if (op == 4) {
-		if (k == 0) {
-			if (s == 0) {
-				Buffer		buf = (Buffer) r->result_code;
-				Page		pg = BufferGetPage(buf);
-				START_CRIT_SECTION();
-				sift_rs_l0_apply_page(pg, r->rows, BL_C(char, r->page));
-				MarkBufferDirty(buf);
-				if (RelationNeedsWAL(rel)) {
-					XLogBeginInsert();
-					XLogRegisterData(BL_M(char, r->rows), (uint32) r->oid);
-					XLogRegisterBuffer(0, buf, r->count ? REGBUF_WILL_INIT : REGBUF_STANDARD);
-					XLogRegisterBufData(0, BL_M(char, r->page), r->block);
-					PageSetLSN(pg, XLogInsert(BL_RMGR_ID, BL_XLOG_L0_APPEND));
-				}
-				END_CRIT_SECTION();
-			}
-		}
-		else if (k == 1) {
-			if (s == 6) {
-				ResourceOwner sv = CurrentResourceOwner;
-				PG_TRY();
-				{
-					CurrentResourceOwner = TopTransactionResourceOwner;
-					sift_spool_write(BL_M(SiftSpool, r->relation), r->rows, (Size) r->value);
-				}
-				PG_FINALLY();
-				{
-					CurrentResourceOwner = sv;
-				}
-				PG_END_TRY();
-			}
-			else
-				s == 0	 ? (void) (r->result_code = rel->rd_rel->relkind != RELKIND_INDEX ||
-														get_rel_relam(rel->rd_index->indrelid) != HEAP_TABLE_AM_OID
-													? SIFT_STAGE_VALUES
-													: (!rel->rd_index->indisvalid ? SIFT_STAGE_HEAP_VALUES
-																				  : SIFT_STAGE_HEAP_REFS))
-				: s == 1 ? (void) (r->page = (void *) sift_manifest_route(rel, r->rows, BL_C(uint8, r->page)))
-				: s == 2 ? (void) (r->result_code = sift_manifest_route_check(rel, r->value, BL_C(uint8, r->rows),
-																		  BL_C(uint8, r->page),
-																		  BL_M(SiftPartitionEntry, r->buffer)))
-				: s == 3 ? sift_cdi_restore_updates(rel, BL_M(SiftTxnStage, r->rows))
-				: s == 4 ? (void) (r->rows = bms_add_member(BL_M(Bitmapset, r->relation), r->result_code))
-				: s == 5 ? (void) (r->rows = sift_spool_pool(BL_M(SiftSpoolPool, r->relation)))
-				: s == 7
-					? sift_manifest_lock_part(rel, &r->value, (const uint8 **) &r->rows,
-											  BL_M(SiftPartitionEntry, r->page))
-					: sift_part_tail_widen_l0_bounds(rel, BL_C(SiftPartitionEntry, r->rows),
-													 BL_M(SiftPartTailView, r->page), BL_C(SiftL0Bounds, r->buffer));
-		}
-		else if (k == 2) {
-			if (s == 0) {
-				SIFT_INVARIANT(!RecoveryInProgress(), "sift: a micro-slab is flushed on a primary, a standby reads it in memory (col/f2/f2_slab_view.h)");
-				SIFT_F2_GATE(SIFT_F2_GATE_SLAB_FLUSH);
-				sift_col_meta_maybe_upgrade_24(rel);
-				r->size = sift_maint_step_bytes();
-				r->count = sift_maint_step_active();
-				r->result_code = sift_maint_step_spent(sift_f2_step_budget());
-			}
-			else if (s == 3) {
-#ifdef SIFT_TESTING
-				SiftCombQueue *q = &sift_part_stripes()[sift_part_shard_stripe(&rel->rd_locator, r->value, r->oid & SIFT_L0_GC_SHARD_MASK)];
-				for (int i = 0; i < 5000; i++) {
-					if (pg_atomic_read_u32(&q->test_gathering) != 0 && (!r->result_code || pg_atomic_read_u32(&q->wait_head) != SIFT_COMB_NONE))
-						break;
-					CHECK_FOR_INTERRUPTS();
-					pg_usleep(1000);
-				}
-#endif
-			}
-			else if (s == 5)
-				ereport(FATAL, (errcode(ERRCODE_ADMIN_SHUTDOWN), errmsg("sift: the backend exits holding the entry of partition %llu (test)", (unsigned long long) r->value)));
-			else
-				s == 1	 ? sift_f2_pace_pay()
-				: s == 2 ? (sift_pend_del_request_ready(rel, BL_C(SiftPartitionEntry, r->rows)->part_id,
-														BL_C(SiftPartitionEntry, r->rows)->key_lo),
-							sift_f2_maint_note_flushes(rel, BL_C(SiftPartitionEntry, r->rows), 1))
-				: s == 4 ? sift_derived_request_for_base_part(
-							   rel,
-							   r->result_code == 2 ? (SIFT_BASE_COMPRESSED | SIFT_BASE_REBUILT)
-											   : (r->result_code > 0 ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_PUBLISHED),
-							   0)
-				: s == 6 ? sift_f2_maint_request_settle(rel, r->value, BL_C(uint8, r->rows))
-						 : (void) (r->result_code == 0	 ? (SIFT_F2_GATE(SIFT_F2_GATE_HOT_FLUSH), 0)
-								   : r->result_code == 1 ? (SIFT_F2_GATE(SIFT_F2_GATE_HOT_FLUSH_PREPARE), 0)
-								   : r->result_code == 2 ? (SIFT_F2_GATE(SIFT_F2_GATE_L0_SHARD), 0)
-													 : (SIFT_F2_GATE(SIFT_F2_GATE_HOT_SEAL), 0));
-		}
-		else if (k == 4) {
-			const SiftL0PageIO *io = BL_C(SiftL0PageIO, r->relation);
-			if (s == 5)
-				((SiftL0AnchorFn) r->relation)(r->rows, r->oid, (SiftL0Totals){.pages = r->block, .rows = r->value});
-			else if (s <= 12)
-				s == 6	  ? (void) (r->oid = io->alloc(io->ctx))
-				: s == 7  ? (void) (r->count = io->alloc_pooled(io->ctx, BL_M(BlockNumber, r->rows), r->result_code))
-				: s == 8  ? io->record_begin(io->ctx)
-				: s == 9  ? (void) (r->rows = io->record_page(io->ctx, r->oid, (SiftPageType) r->block,
-															  r->result_code != 0))
-				: s == 10 ? io->record_done(io->ctx)
-				: s == 11
-					? io->record_abort(io->ctx)
-					: (void) (r->rows = (void *) io->read_lock(io->ctx, r->oid, (SiftPageType) r->block));
-			else
-				BL_M(SiftTxnStage, r->rows)->host_event(rel, BL_M(SiftTxnStage, r->rows), (SiftStageEvent) r->result_code, r->oid, r->block);
-		}
+href_row_info(HeapTupleHeader row, bool *frozen, CommandId *cmin)
+{
+	*frozen = HeapTupleHeaderXminFrozen(row);
+	*cmin = TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetRawXmin(row)) ? HeapTupleHeaderGetCmin(row) : 0;
+}
+
+/* Pins the block of the heap that has `tid`, the next one of the stream when there is one. */
+static void
+href_hold_block(BlHrefCur *c, BlockNumber blk)
+{
+	if (BufferIsValid(c->held) && BufferGetBlockNumber(c->held) == blk)
+		return;
+	if (!c->stream) {
+		c->held = ReleaseAndReadBuffer(c->held, c->heap, blk);
 		return;
 	}
-	if (k == 0) {
-		if (s == 0) {
-			BlHrefCur  *c = palloc0(sizeof(*c));
-			Snapshot	sn = (Snapshot) r->rows;
-			*c = (BlHrefCur){.heap = table_open(rel->rd_index->indrelid, AccessShareLock),
-							 .iinfo = BuildIndexInfo(rel),
-							 .estate = CreateExecutorState(),
-							 .values = palloc_array(Datum, rel->rd_index->indnatts),
-							 .isnull = palloc_array(bool, rel->rd_index->indnatts),
-							 .held = InvalidBuffer,
-							 .pruned = r->count != 0};
-			c->snap = r->result_code ? SnapshotAny : (sn ? sn : (InitNonVacuumableSnapshot(c->nonvac, GlobalVisTestFor(c->heap)), &c->nonvac));
-			c->slot = table_slot_create(c->heap, NULL);
-			c->is_heap = c->heap->rd_rel->relam == HEAP_TABLE_AM_OID;
-			if (r->page)
-				memcpy(c->want_att, r->page, sizeof(c->want_att));
-			if (r->buffer)
-				c->is_heap
-					? (c->blks = BL_M(BlockNumber, r->buffer), c->nblks = r->oid,
-					   (void) (c->stream = c->nblks >= 4
-											   ? read_stream_begin_relation(READ_STREAM_DEFAULT, NULL, c->heap,
-																			MAIN_FORKNUM, bl_next_blk, c, 0)
-											   : NULL))
-					: (void) (c->fetch = sift_table_index_fetch_begin(c->heap));
-			r->source = c;
-			r->target = c->values;
-			r->entry = c->isnull;
-		}
-		else if (s == 1) {
-			BlHrefCur  *c = BL_M(BlHrefCur, r->relation);
-			ExecDropSingleTupleTableSlot(c->slot);
-			if (BufferIsValid(c->held))
-				ReleaseBuffer(c->held);
-			if (c->stream)
-				read_stream_end(c->stream);
-			if (c->fetch)
-				table_index_fetch_end(c->fetch);
-			FreeExecutorState(c->estate);
-			table_close(c->heap, AccessShareLock);
-			pfree(c);
-		}
-		else if (s == 2) {
-			BlHrefCur  *c = BL_M(BlHrefCur, r->relation);
-			ItemPointerData tid = *BL_C(ItemPointerData, r->rows);
-			bool		ag = false, ad = false, sf;
-			if (r->result_code) {
-				r->count = 0;
-				if (table_tuple_fetch_row_version(c->heap, &tid, SnapshotAny, c->slot)) {
-					HeapTuple	t = ExecFetchSlotHeapTuple(c->slot, false, &sf);
-					r->count = !HeapTupleHeaderXminInvalid(t->t_data) && TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetRawXmin(t->t_data));
-					if (sf)
-						heap_freetuple(t);
-				}
-			}
-			else if (c->is_heap) {
-				bool		found;
-				TransactionId xmin = InvalidTransactionId;
-				if (!BufferIsValid(c->held) || BufferGetBlockNumber(c->held) != ItemPointerGetBlockNumber(&tid)) {
-					if (c->stream)
-						while (!BufferIsValid(c->held) || BufferGetBlockNumber(c->held) != ItemPointerGetBlockNumber(&tid)) {
-							if (BufferIsValid(c->held))
-								ReleaseBuffer(c->held);
-							c->held = read_stream_next_buffer(c->stream, NULL);
-							SIFT_INVARIANT(BufferIsValid(c->held), "the read stream of the heap blocks ended before the references did");
-						}
-					else
-						c->held = ReleaseAndReadBuffer(c->held, c->heap, ItemPointerGetBlockNumber(&tid));
-				}
-				LockBuffer(c->held, BUFFER_LOCK_SHARE);
-				found = heap_hot_search_buffer(&tid, c->heap, c->held, c->snap, &c->htup, &ad, true);
-				if (found) {
-					r->detail = HeapTupleHeaderXminFrozen(c->htup.t_data);
-					r->oid = TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetRawXmin(c->htup.t_data)) ? HeapTupleHeaderGetCmin(c->htup.t_data) : 0;
-					xmin = HeapTupleHeaderGetXmin(c->htup.t_data);
-				}
-				LockBuffer(c->held, BUFFER_LOCK_UNLOCK);
-				if (found) {
-					if (IsMVCCSnapshot(c->snap))
-						PredicateLockTID(c->heap, &c->htup.t_self, c->snap, xmin);
-					ExecStoreBufferHeapTuple(&c->htup, c->slot, c->held);
-				}
-				r->count = found;
-			}
-			else if ((r->count = table_index_fetch_tuple(c->fetch, &tid, c->snap, c->slot, &ag, &ad))) {
-				HeapTuple	h = ExecFetchSlotHeapTuple(c->slot, false, &sf);
-				r->detail = HeapTupleHeaderXminFrozen(h->t_data);
-				r->oid = TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetRawXmin(h->t_data)) ? HeapTupleHeaderGetCmin(h->t_data) : 0;
-				if (sf)
-					heap_freetuple(h);
-			}
-		}
-		else if (s == 3) {
-			BlHrefCur  *c = BL_M(BlHrefCur, r->relation);
-			ExprContext *ec = GetPerTupleExprContext(c->estate);
-			ec->ecxt_scantuple = c->slot;
-			if (!c->pruned)
-				FormIndexDatum(c->iinfo, c->slot, c->estate, c->values, c->isnull);
-			else {
-				IndexInfo  *ii = c->iinfo;
-				ListCell   *lc;
-				if (ii->ii_Expressions != NIL && ii->ii_ExpressionsState == NIL)
-					ii->ii_ExpressionsState = ExecPrepareExprList(ii->ii_Expressions, c->estate);
-				lc = list_head(ii->ii_ExpressionsState);
-				for (int i = 0; i < ii->ii_NumIndexAttrs; i++) {
-					int			kc = ii->ii_IndexAttrNumbers[i];
-					if (kc == 0) {
-						ExprState  *es = (ExprState *) lfirst(lc);
-						lc = lnext(ii->ii_ExpressionsState, lc);
-						c->values[i] = c->want_att[i] ? ExecEvalExpr(es, ec, &c->isnull[i]) : (c->isnull[i] = true, (Datum) 0);
-					}
-					else
-						c->values[i] = c->want_att[i] ? slot_getattr(c->slot, kc, &c->isnull[i]) : (c->isnull[i] = true, (Datum) 0);
-				}
-			}
-		}
-		else
-			s == 4	 ? ResetExprContext(GetPerTupleExprContext(BL_M(BlHrefCur, r->relation)->estate))
-			: s == 5 ? (void) (r->result_code ? sift_f2_maint_wake : sift_f2_maint_request)(
-						   rel, SIFT_MK_SLAB_FLUSH, r->value, BL_C(uint8, r->rows))
-			: s == 6 ? sift_blk_cover(rel, BL_C(BlockNumber, r->rows), r->result_code)
-			: s == 8 ? sift_fsm_release_unpublished_blocks(rel, BL_C(BlockNumber, r->rows), BL_M(int, r->page))
-			: s == 9 ? ((void) sift_fsm_track_alloc(rel),
-						(void) (r->count =
-									sift_lease_page_take(&rel->rd_locator, BL_M(BlockNumber, r->rows), r->result_code)))
-					 : (void) (r->count =
-								   sift_blk_covered(rel, BL_C(BlockNumber, r->rows), r->result_code) &&
-								   sift_lease_take_try(SIFT_LEASE_GEN, &rel->rd_locator, r->result_code, &r->value));
-	}
-	else if (k == 1) {
-		if (s == 0) {
-			FullTransactionId h = sift_horizon(rel);
-			FullTransactionIdRetreat(&h);
-			(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, h);
-		}
-		else if (s == 2) {
-			Buffer		b = r->result_code == 0 ? sift_blk_new(rel, r->oid) : sift_blk_read(rel, r->oid, r->result_code == 1 ? SIFT_BUF_LOCK_SHARE : SIFT_BUF_LOCK_EXCLUSIVE);
-			if (r->count != 0)
-				sift_page_expect(rel, BufferGetPage(b), r->oid, (SiftPageType) r->part_id, 0, r->block);
-			r->detail = (int) b;
-			r->rows = BufferGetPage(b);
-		}
-		else if (s == 3)
-			r->result_code == 0	  ? (void) (*BL_M(SiftXlog, r->rows) = sift_xlog_start(rel))
-			: r->result_code == 1 ? (void) (r->page = sift_xlog_register(BL_M(SiftXlog, r->rows), (Buffer) r->count,
-																	 r->detail ? GENERIC_XLOG_FULL_IMAGE : 0))
-			: r->result_code == 2 ? sift_xlog_done(BL_M(SiftXlog, r->rows))
-			: r->result_code == 3 ? sift_xlog_finish(BL_M(SiftXlog, r->rows))
-			: r->result_code == 4 ? sift_xlog_release(BL_M(SiftXlog, r->rows))
-							  : sift_xlog_abort(BL_M(SiftXlog, r->rows));
-		else
-			s == 4	  ? sift_pacer_note_rel_write(RelationGetRelid(rel), r->value)
-			: s == 9  ? (void) (r->oid = sift_pend_del_wait_reason(rel, false))
-			: s == 10 ? sift_pend_del_request_ready(rel, r->value, BL_C(uint8, r->rows))
-					  : sift_pend_del_request_ready_at(rel, BL_C(SiftPartitionEntry, r->rows),
-													   BL_C(SiftPartTailView, r->page), r->count != 0);
-	}
-	else if (k == 2) {
-		if (s == 4 || s == 5) {
-			sift_xact_touch();
-			if (s == 4 && !bl_stage_cbs_reg)
-				(sift_xact_callback(bl_stage_xact_fn, NULL), sift_subxact_callback(bl_stage_subxact_fn, NULL), (void) (bl_stage_cbs_reg = true));
-			else if (s == 5 && !bl_layout_cbs_reg)
-				(sift_xact_callback(bl_layout_xact_fn, NULL), sift_subxact_callback(bl_layout_subxact_fn, NULL), (void) (bl_layout_cbs_reg = true));
-			r->rows = (void *) &sift_route_stats;
-		}
-		else
-			s == 0	 ? CheckForSerializableConflictIn(rel, NULL, r->oid)
-			: s == 1 ? (void) (r->rows = relation_open(r->oid, RowExclusiveLock))
-			: s == 2 ? PushActiveSnapshot(GetTransactionSnapshot())
-			: s == 3 ? (void) (r->rows = try_relation_open(r->oid, RowExclusiveLock))
-			: s == 6 ? (void) (r->oid = RelidByRelfilenumber(r->block, r->part_id))
-			: s == 7 ? relation_close(rel, RowExclusiveLock)
-					 : (void) (r->oid = GetTopTransactionId());
-	}
-	else if (k == 3) {
-		if (s == 2) {
-			sift_phase_visit(sift_resource_id(col_derived_demand, flushed_rows_visits, count));
-			for (int i = 0; i < r->count; i++)
-				sift_derived_queue_change(rel, r->result_code ? SIFT_BASE_COMPRESSED : SIFT_BASE_L0_ROWS, BL_C(uint32, r->rows)[i], BL_C(int, r->page)[i], false);
-		}
-		else
-			s == 0	 ? sift_manifest_route_reset(&BL_M(SiftTxnStage, r->relation)->routing)
-			: s == 3 ? sift_f2_maint_note_flushes(rel, BL_C(SiftPartitionEntry, r->rows), r->result_code)
-			: s == 4
-				? (void) (*BL_M(SiftPartSpec, r->page) =
-							  sift_part_spec_clone_options(BL_C(SiftPartSpec, r->rows), (MemoryContext) r->relation))
-			: s == 6	 ? (void) (sift_route_stats.deletes += r->value)
-			: r->result_code ? LockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ShareLock)
-						 : UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ShareLock);
+	while (!BufferIsValid(c->held) || BufferGetBlockNumber(c->held) != blk) {
+		if (BufferIsValid(c->held))
+			ReleaseBuffer(c->held);
+		c->held = read_stream_next_buffer(c->stream, NULL);
+		SIFT_INVARIANT(BufferIsValid(c->held), "the read stream of the heap blocks ended before the references did");
 	}
 }
 
+/* Goes to the row at `ctid`, and says whether the snapshot of the cursor sees it. `cmin` is 0 for rows of others. */
+bool
+sift_href_fetch(BlHrefCur *c, const ItemPointerData *ctid, bool *frozen, CommandId *cmin)
+{
+	ItemPointerData tid = *ctid;
+	bool		found, again = false, all_dead = false;
+	TransactionId xmin = InvalidTransactionId;
 
-BL_OP_WRAP(sift_pg_f2_bl_op4, StageRows, bl_op_l0_stage(4, r))
-BL_OP_WRAP(sift_pg_f2_bl_op5, StageRows, bl_op_l0_stage(5, r))
+	if (!c->is_heap) {
+		HeapTuple	t;
+		bool		should_free;
+
+		if (!table_index_fetch_tuple(c->fetch, &tid, c->snap, c->slot, &again, &all_dead))
+			return false;
+		t = ExecFetchSlotHeapTuple(c->slot, false, &should_free);
+		href_row_info(t->t_data, frozen, cmin);
+		if (should_free)
+			heap_freetuple(t);
+		return true;
+	}
+	href_hold_block(c, ItemPointerGetBlockNumber(&tid));
+	LockBuffer(c->held, BUFFER_LOCK_SHARE);
+	found = heap_hot_search_buffer(&tid, c->heap, c->held, c->snap, &c->htup, &all_dead, true);
+	if (found) {
+		href_row_info(c->htup.t_data, frozen, cmin);
+		xmin = HeapTupleHeaderGetXmin(c->htup.t_data);
+	}
+	LockBuffer(c->held, BUFFER_LOCK_UNLOCK);
+	if (!found)
+		return false;
+	if (IsMVCCSnapshot(c->snap))
+		PredicateLockTID(c->heap, &c->htup.t_self, c->snap, xmin);
+	ExecStoreBufferHeapTuple(&c->htup, c->slot, c->held);
+	return true;
+}
+
+/* Computes the columns of the index for the row that was fetched last. */
+void
+sift_href_project(BlHrefCur *c)
+{
+	ExprContext *ec = GetPerTupleExprContext(c->estate);
+	IndexInfo  *ii = c->iinfo;
+	ListCell   *lc;
+
+	ec->ecxt_scantuple = c->slot;
+	if (!c->pruned) {
+		FormIndexDatum(ii, c->slot, c->estate, c->values, c->isnull);
+		return;
+	}
+	if (ii->ii_Expressions != NIL && ii->ii_ExpressionsState == NIL)
+		ii->ii_ExpressionsState = ExecPrepareExprList(ii->ii_Expressions, c->estate);
+	lc = list_head(ii->ii_ExpressionsState);
+	for (int i = 0; i < ii->ii_NumIndexAttrs; i++) {
+		int			attno = ii->ii_IndexAttrNumbers[i];
+		ExprState  *es = NULL;
+
+		if (attno == 0) {
+			es = (ExprState *) lfirst(lc);
+			lc = lnext(ii->ii_ExpressionsState, lc);
+		}
+		c->isnull[i] = true;
+		c->values[i] = (Datum) 0;
+		if (c->want_att[i])
+			c->values[i] = es ? ExecEvalExpr(es, ec, &c->isnull[i]) : slot_getattr(c->slot, attno, &c->isnull[i]);
+	}
+}
+
+void
+sift_href_reset(BlHrefCur *c)
+{
+	ResetExprContext(GetPerTupleExprContext(c->estate));
+}
+
+#ifdef SIFT_TESTING
+/* Waits until a backend collects what writers of the shard queue, and with `second` until one of them has. */
+void
+sift_test_shard_wait(Relation rel, uint64 part_id, uint32 shard, bool second)
+{
+	SiftCombQueue *q = &sift_part_stripes()[sift_part_shard_stripe(&rel->rd_locator, part_id, shard & SIFT_L0_GC_SHARD_MASK)];
+
+	for (int i = 0; i < 5000; i++) {
+		if (pg_atomic_read_u32(&q->test_gathering) != 0 && (!second || pg_atomic_read_u32(&q->wait_head) != SIFT_COMB_NONE))
+			break;
+		CHECK_FOR_INTERRUPTS();
+		pg_usleep(1000);
+	}
+}
+
+void
+sift_test_hot_exit(uint64 part_id)
+{
+	ereport(FATAL, (errcode(ERRCODE_ADMIN_SHUTDOWN),
+					errmsg("sift: the backend exits holding the entry of partition %llu (test)", (unsigned long long) part_id)));
+}
+#endif

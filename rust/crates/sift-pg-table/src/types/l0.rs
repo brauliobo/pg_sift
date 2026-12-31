@@ -70,12 +70,21 @@ pub struct CStageDel {
 }
 sift_pg_base::from_zeros!(CStageDel);
 const _: () = assert!(core::mem::size_of::<crate::types::CStageDel>() == 72);
+/// Tells the table what becomes of the rows that it staged: the relation, the stage, the event and its two numbers.
+pub type StageEventFn = unsafe extern "C" fn(*mut sift_abi::HostRel, *mut CTxnStage, c_int, u32, u32);
+/// Whether what the table staged has a row with an address in a range.
+pub type StageHoldsFn = unsafe extern "C" fn(*const crate::types::CSiftColDeltaStage, u64, u64) -> bool;
 /// The partition a key was last found in.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftManifestRoute {
     pub entry: sift_f2_manifest::wire::SiftPartitionEntry,
     pub version: u64,
+}
+impl CSiftManifestRoute {
+    pub fn forget(&mut self) {
+        self.entry.part_id = 0;
+    }
 }
 /// What a transaction holds back of a relation; `SiftTxnStage` in C.
 #[repr(C)]
@@ -97,8 +106,8 @@ pub struct CTxnStage {
     pub dels_disordered: bool,
     pub cd_cache: *mut c_void,
     pub host_stage: *mut u8,
-    pub host_event: *mut u8,
-    pub host_holds_in: *const u8,
+    pub host_event: Option<StageEventFn>,
+    pub host_holds_in: Option<StageHoldsFn>,
     pub bulk_rows: u32,
     pub bulk_budget: u64,
     pub host_pending: u32,

@@ -22,7 +22,6 @@ use crate::f2::storage::l0::del::pg::{
     SIFT_BUDGET_MAINT_MEM, WALK_MAX, pd_hdr, pend_del_append_inner, write_chain_pages_inner,
 };
 use crate::f2::storage::l0::del::{CPartTailViewBuf, CPartitionEntryBuf, SIFT_PEND_DEL_SETTLED};
-use crate::f2::storage::l0::ops::sift_r3_l0_lock_range;
 use crate::host::{sift_mem_end, sift_mem_used, sift_rs_r3_mem_init};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -246,17 +245,6 @@ pub(crate) unsafe fn sift_r3_del_guard_finish(guard: *mut c_void, committed: boo
         sift_host_free(guard);
     }
 }
-pub(crate) unsafe fn sift_r3_del_l0_lock_range_try(
-    rel: &HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    key_hi: *const u8,
-    entry_out: *mut CSiftPartitionEntry,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_l0_lock_range(rel.as_ptr(), part_id, key_lo, key_hi, entry_out.cast(), ok_out) }
-}
-
 pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
     rel: &HostRel,
     part_id: u64,

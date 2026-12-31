@@ -1,13 +1,14 @@
 use crate::f2::consts::RELKIND_INDEX;
-use crate::f2::storage::abi::base::{CColDef, CRelFileLocator};
-use crate::f2::storage::abi::consts::{INDEX_MAX_KEYS, SIFT_L0_GC_SHARD_MASK};
+use crate::f2::storage::abi::base::CColDef;
+#[cfg(feature = "testing")]
+use crate::f2::storage::abi::base::CRelFileLocator;
+use crate::f2::storage::abi::consts::INDEX_MAX_KEYS;
 use crate::f2::storage::abi::structs::CSiftColSchema;
 #[cfg(feature = "testing")]
 use crate::f2::storage::l0::uniq::shm::uniq_shm_reserve;
 #[cfg(feature = "testing")]
 use crate::f2::storage::l0::uniq::{CItemPointerData, CUniqKey};
 use crate::f2::storage::root::stor::{ColumnProjection, StorageAccess, StoreLayout, stor_mcxt_alloc_zero};
-use crate::host::sift_part_shard_stripe;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use sift_abi::HostRel;
@@ -67,90 +68,6 @@ pub unsafe fn sift_f2d_make_strinfo_bytes_try(data: *const u8, len: c_int) -> Re
     unsafe { r.open_result()? };
     Ok(r.result)
 }
-const SIFT_L0_GC_PAYLOAD_OFF: usize = 128;
-pub(crate) struct CL0GcReq {
-    locator: CRelFileLocator,
-    shard_id: u16,
-    part_id: u64,
-    expect_slab_blk: u32,
-    rec_bytes: u32,
-    rec: *const c_void,
-}
-impl CL0GcReq {
-    pub(crate) fn new(
-        locator: CRelFileLocator,
-        part_id: u64,
-        shard_id: u16,
-        expect_slab_blk: u32,
-        rec: *const c_void,
-        rec_bytes: u32,
-    ) -> Self {
-        Self { locator, shard_id, part_id, expect_slab_blk, rec_bytes, rec }
-    }
-}
-#[repr(C)]
-struct CL0GcSlotHdr {
-    state: u32,
-    next: u32,
-    procno: i32,
-    result: u32,
-    out: u64,
-    slab_bytes: u32,
-    shard_id: u16,
-    _pad: u16,
-    locator: CRelFileLocator,
-    _pad0: u32,
-    part_id: u64,
-    expect_slab_blk: u32,
-    _pad1: u32,
-}
-const _: () = assert!(size_of::<CL0GcSlotHdr>() == 64);
-pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
-    gc: *mut c_void,
-    req: &CL0GcReq,
-    apply: *const c_void,
-    ctx: *mut c_void,
-) -> Result<u32, SiftError> {
-    unsafe {
-        let total = SIFT_L0_GC_PAYLOAD_OFF + (req.rec_bytes as usize);
-        let mut buf = vec![0u64; total.div_ceil(8)];
-        let buf_bytes = buf.as_mut_ptr().cast::<u8>();
-        let hdr = &mut *buf.as_mut_ptr().cast::<CL0GcSlotHdr>();
-        hdr.procno = crate::f2::storage::root::stor::stor_sift_globals().xid as i32;
-        hdr.slab_bytes = req.rec_bytes;
-        hdr.shard_id = req.shard_id;
-        hdr.locator = req.locator;
-        hdr.part_id = req.part_id;
-        hdr.expect_slab_blk = req.expect_slab_blk;
-        if req.rec_bytes > 0 {
-            {
-                sift_pg_base::guard::copy_opt(
-                    req.rec.cast::<u8>(),
-                    buf_bytes.add(SIFT_L0_GC_PAYLOAD_OFF),
-                    req.rec_bytes as usize,
-                );
-            }
-        }
-        let stripe = {
-            sift_part_shard_stripe(
-                (&raw const req.locator),
-                req.part_id,
-                u32::from(req.shard_id) & SIFT_L0_GC_SHARD_MASK as u32,
-            )
-        };
-        let mut r = StorageAccess {
-            context: buf_bytes.cast(),
-            result: crate::host::input_ptr(apply),
-            source: ctx.cast(),
-            ..StorageAccess::new(9, 0, gc)
-        };
-        r.oid = stripe;
-        r.value = total as u64;
-        { r.open_result() }?;
-        let out_hdr = &*buf.as_ptr().cast::<CL0GcSlotHdr>();
-        Ok(out_hdr.result)
-    }
-}
 pub unsafe fn sift_f2d_part_stripe_lock(stripe: u32) {
     let mut r = StoreLayout { kind: 4, mode: 1, oid: stripe, ..Default::default() };
     unsafe { r.inspect() };
@@ -158,18 +75,6 @@ pub unsafe fn sift_f2d_part_stripe_lock(stripe: u32) {
 pub unsafe fn sift_f2d_part_stripe_unlock(stripe: u32) {
     let mut r = StoreLayout { kind: 4, oid: stripe, ..Default::default() };
     unsafe { r.inspect() };
-}
-pub unsafe fn sift_f2d_l0_slab_chain_rows_try(
-    io: *const c_void,
-    blk: u32,
-    rows_out: *mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let mut r = StorageAccess { oid: blk, ..StorageAccess::new(10, 1, io) };
-        { r.open_result() }?;
-        *rows_out = r.value;
-        Ok(())
-    }
 }
 #[repr(C)]
 pub(crate) struct UniqFilterPgCtx {

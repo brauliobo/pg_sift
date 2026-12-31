@@ -2,7 +2,7 @@ use crate::abi::consts::{SIFT_FORMAT2_MAJOR, SIFT_PART_ID_ANY};
 use crate::f2::manifest::edit::{PgBuf, PgXlog};
 use crate::manifest::CSiftExtent;
 use crate::manifest::core_io::{
-    sift_rs_f2_max_block_no, sift_rs_f2_meta_seal, sift_rs_ios_next_range, sift_rs_ios_next_req, sift_rs_ios_seek_range,
+    sift_rs_f2_meta_seal, sift_rs_ios_next_range, sift_rs_ios_next_req, sift_rs_ios_seek_range,
 };
 use crate::manifest::core_walk_meta::{
     sift_rs_f2_check_page_expect, sift_rs_f2_validate_store_meta, sift_rs_ios_mode_policy,
@@ -327,25 +327,21 @@ pub unsafe extern "C" fn sift_blk_new(rel: *mut sift_abi::HostRel, blk: u32) -> 
     pg_call_res(rel, || blk_new_inner(unsafe { &*rel }, blk))
 }
 pub unsafe extern "C" fn sift_blk_covered(rel: *mut sift_abi::HostRel, blks: *const u32, n: c_int) -> bool {
-    if n == 0 {
-        return true;
-    }
-    pg_call_res(rel, || {
-        let last = unsafe { sift_rs_f2_max_block_no(opt_slice(blks, n.max(0) as usize), n) };
-        Ok(last < rel_nblocks(unsafe { &*rel })?)
-    })
+    pg_call_res(rel, || unsafe { blocks_exist(&*rel, opt_slice(blks, n.max(0) as usize)) })
+}
+/// Whether the file reaches as far as each of `blks`.
+pub(crate) fn blocks_exist(rel: &sift_abi::HostRel, blks: &[u32]) -> Result<bool, SiftError> {
+    blks.iter().max().map_or(Ok(true), |&last| Ok(last < rel_nblocks(rel)?))
 }
 pub unsafe extern "C" fn sift_blk_cover(rel: *mut sift_abi::HostRel, blks: *const u32, n: c_int) {
-    if n == 0 {
-        return;
+    pg_call_res(rel, || unsafe { cover_blocks(&*rel, opt_slice(blks, n.max(0) as usize)) });
+}
+/// Extends the file as far as the last of `blks`.
+pub(crate) fn cover_blocks(rel: &sift_abi::HostRel, blks: &[u32]) -> Result<(), SiftError> {
+    match blks.iter().max() {
+        Some(&last) if last >= rel_nblocks(rel)? => sift_f2r_pg_extend_zeroed_release_try(rel, last + 1),
+        _ => Ok(()),
     }
-    pg_call_res(rel, || {
-        let last = unsafe { sift_rs_f2_max_block_no(opt_slice(blks, n.max(0) as usize), n) };
-        if last >= rel_nblocks(unsafe { &*rel })? {
-            unsafe { sift_f2r_pg_extend_zeroed_release_try(&*rel, last + 1) }?;
-        }
-        Ok(())
-    });
 }
 pub unsafe fn sift_blk_extend_logged(rel: &sift_abi::HostRel, nblocks: u32) {
     pg_call_res(rel.as_ptr(), || {

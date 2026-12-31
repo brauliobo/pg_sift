@@ -1,6 +1,5 @@
 10	block	dml_tuple_update_try
 12	block	make_gq_shift
-9	block	xid_fxid_at
 1	const	ACCESS_EXCL_LOCK
 1	const	ARR_OID_INT4
 1	const	ARR_OID_INT8
@@ -40,6 +39,7 @@
 1	const	SIFT_ROWLOCK_BUCKETS
 1	const	SIFT_ROWLOCK_PARTITIONS
 1	const	SIFT_SKIP_VACUUM
+1	const	SIFT_SKIP_WRITE
 1	const	SIFT_TBL_F2_MAX_COLS
 1	const	SIFT_TBL_F2_MAX_COLS_DEFAULT
 1	const	SIFT_XID_CACHE_SIZE

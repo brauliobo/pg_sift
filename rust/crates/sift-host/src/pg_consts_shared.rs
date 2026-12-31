@@ -238,6 +238,7 @@ pub const SIFT_MK_COMPACT_L2: i32 = 11;
 pub const SIFT_PARTENTRY_HAS_COL_DELTA: u32 = 32;
 pub const SIFT_PART_CHANGE: i32 = 20986;
 pub const SIFT_PART_COMPACT: i32 = 20988;
+pub const SIFT_PART_FLUSH: i32 = 20987;
 pub const SIFT_PART_ID_ANY: u32 = u32::MAX;
 pub const SIFT_PART_TAIL_VER: u16 = 2;
 pub const SIFT_PAR_FILTER_NONE: u32 = 0;

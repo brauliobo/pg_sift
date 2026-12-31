@@ -11,7 +11,7 @@ use crate::f2::storage::abi::consts::{
     SIFT_BUILD_MAX_PARTS, SIFT_BUILD_SAMPLE_RANGES, SIFT_BUILD_SAMPLE_ROWS, SIFT_COMPAT_TRACK_DELETES,
     SIFT_F2_PHASE_SAMPLE, SIFT_META_FLAG_AUTO_PENDING, SIFT_META_FLAG_UNKEYED,
 };
-use crate::f2::storage::build::bl::{BuildIndex, BuildMetadata, StageRows};
+use crate::f2::storage::build::bl::{BuildIndex, BuildMetadata};
 use crate::f2::storage::build::core::build::exports::sift_r3_f2_build_begin;
 use crate::f2::storage::build::core::build::{CBuildSample, CColSample, CEpochSink, CIndexBuildResult};
 use crate::f2::storage::build::core::par::sift_r3_f2_build_workers;
@@ -19,6 +19,7 @@ use crate::f2::storage::build::core::{CBuildPtr, CManifestEdit};
 use crate::f2::storage::codec::p1::CF2Rel;
 use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
 use crate::f2::storage::l0::gbuf::pin_cache::sift_f2_gbuf_forget;
+use crate::f2::storage::l0::ops::pg::calls::{BaseChange, request_derived};
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_discard;
 use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows};
 use crate::f2::storage::l0::uniq::cache::sift_uniq_filters_forget;
@@ -429,8 +430,7 @@ pub unsafe fn sift_r3_bld_ambuild_epilogue_try(
         let mut nw: c_int = 0;
         sift_r3_bld_info_flags(info, &mut uniq, &mut conc, &mut nw);
         if !conc {
-            let mut dr = StageRows { result_code: 2, ..StageRows::new(2, 4, index) };
-            dr.append_result()?;
+            request_derived(&*index, BaseChange::REBUILT)?;
         }
         Ok(())
     }

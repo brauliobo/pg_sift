@@ -355,10 +355,10 @@ pub unsafe fn cdf_stage_rs(
         }
         unsafe {
             crate::leaf::cd_txn_stage_set_host(
-                txn.cast(),
+                &mut *txn,
                 cd_p.cast(),
-                (sift_col_delta_stage_event as *mut u8).cast(),
-                (sift_col_delta_stage_holds_in as *const u8).cast(),
+                Some(sift_col_delta_stage_event),
+                Some(sift_col_delta_stage_holds_in),
                 false,
             );
         }
@@ -404,7 +404,7 @@ pub unsafe fn cdf_finish_rs(txn: *mut crate::types::CTxnStage) -> Result<(), Sif
     unsafe {
         let host = crate::leaf::cd_txn_stage_get_host(txn.cast());
         sift_col_delta_stage_free(host.cast());
-        crate::leaf::cd_txn_stage_set_host(txn.cast(), ptr::null_mut(), ptr::null_mut(), ptr::null(), true);
+        crate::leaf::cd_txn_stage_set_host(&mut *txn, ptr::null_mut(), None, None, true);
     }
     sift_mem_trim_if_free(128 * 1024);
     Ok(())

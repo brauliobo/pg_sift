@@ -28,7 +28,7 @@ pub const SIFT_L0_SLAB_ROOM: usize = SIFT_PAGE_PAYLOAD - SIFT_L0_SLAB_HDR_SIZE; 
 
 pub const SIFT_L0_SHARD_ABS_MAX: usize = 8;
 pub const SIFT_L0_SHARD_DIR_SIZE: usize = 152;
-pub(crate) const SIFT_L0_DIR_HEAPREF: u16 = 1;
+pub const SIFT_L0_DIR_HEAPREF: u16 = 1;
 pub(crate) const SIFT_L0_DIR_PD_PAGES: u16 = 2;
 
 pub const SIFT_L0_FLUSH_NONE: u32 = 0;
@@ -103,7 +103,7 @@ impl L0SlabPageHeader {
     }
 
     #[inline]
-    pub(crate) const fn is_sealed(&self) -> bool {
+    pub const fn is_sealed(&self) -> bool {
         (self.flags & SIFT_L0_SLAB_SEALED) != 0
     }
 
@@ -163,7 +163,7 @@ impl Default for L0ShardDirData {
 
 impl L0ShardDirData {
     #[inline]
-    pub(crate) const fn is_heapref(&self) -> bool {
+    pub const fn is_heapref(&self) -> bool {
         (self.dir_flags & SIFT_L0_DIR_HEAPREF) != 0
     }
 

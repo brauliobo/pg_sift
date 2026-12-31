@@ -612,8 +612,8 @@ uint64 sift_pdl_compact_globals(const void *p0) {
 }
 uint64 * sift_pdl_request_keys(void) { return &sift_derived_request_keys; }
 #endif
-#define sift_rs_tier_sql_clear_policy ((bool (*)(Oid relid)) sift_vtbl_f2_storage_host_pg[300])
-#define sift_rs_tier_sql_status ((void (*)(ReturnSetInfo *rsi)) sift_vtbl_f2_storage_host_pg[301])
+#define sift_rs_tier_sql_clear_policy ((bool (*)(Oid relid)) sift_vtbl_f2_storage_host_pg[298])
+#define sift_rs_tier_sql_status ((void (*)(ReturnSetInfo *rsi)) sift_vtbl_f2_storage_host_pg[299])
 SiftStatus sift_f2c_par_read_wide(SharedFileSet *fs, uint32 share, uint32 n, SiftExtent *dst, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY({

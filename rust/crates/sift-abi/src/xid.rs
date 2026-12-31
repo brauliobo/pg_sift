@@ -46,6 +46,16 @@ pub const fn fxid_is_normal(fxid: u64) -> bool {
     xid_is_normal(fxid as u32)
 }
 
+/// The transaction before `fxid`, past the special ones, which every epoch would have again.
+#[inline]
+pub const fn fxid_before(fxid: u64) -> u64 {
+    let mut before = fxid.wrapping_sub(1);
+    while before >= FIRST_NORMAL_XID as u64 && (before as u32) < FIRST_NORMAL_XID {
+        before -= 1;
+    }
+    before
+}
+
 /// The older of two full transaction ids. A frozen or missing id never hides a normal one.
 #[inline]
 pub const fn fxid_older(a: u64, b: u64) -> u64 {
