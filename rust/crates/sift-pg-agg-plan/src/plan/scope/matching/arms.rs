@@ -20,10 +20,11 @@ use sift_host::pg_consts::JOIN_SEMI;
 use sift_vec::scope_plan::{ST_FROMEXPR, ST_JOINEXPR, ST_OPEXPR, ST_PARAM, ST_RTREF, ST_SUBLINK, ST_VAR};
 
 const JOIN_HAS_ALIAS: u64 = 256;
-const ANY_SUBLINK: u64 = 2;
-const PARAM_SUBLINK: u64 = 2;
-const RTE_CTE: u64 = 3;
-const RTE_SELF_REFERENCE: u64 = 64;
+const OF_ANY: u64 = sift_pg_sys::pg::SubLinkType::ANY_SUBLINK.0 as u64;
+const FROM_SUBLINK: u64 = sift_pg_sys::pg::ParamKind::PARAM_SUBLINK.0 as u64;
+/// Bits of the first word of [`scope_pg::range_entry`].
+const ENTRY_CTE: u64 = 3;
+const ENTRY_SELF_REFERENCE: u64 = 64;
 
 /// The relations and conditions of a join tree of inner joins and at most one semi join.
 #[derive(Debug, Default)]
@@ -101,13 +102,13 @@ fn single_column(query: *mut PgNode, table: u32, att: i16) -> Result<Option<(i32
 /// The outer side of `integer = ANY (sub-select)`, 0 when `sublink` is another form.
 pub fn any_sublink_lhs(sublink: u64) -> Result<u64, SiftError> {
     let (kind, test, select) = nodes::sublink(sublink);
-    if kind != ANY_SUBLINK || select.is_null() || tag(test)? != ST_OPEXPR || !is_int_eq_op(test)? {
+    if kind != OF_ANY || select.is_null() || tag(test)? != ST_OPEXPR || !is_int_eq_op(test)? {
         return Ok(0);
     }
     let args = nodes::op_expr_fields(test)?.0;
     let (left, right) = (strip_relabel(list_first(args)?)?, strip_relabel(list_nth(args, 1)?)?);
     for (output, outer) in [(right, left), (left, right)] {
-        if output.0 == ST_PARAM && nodes::param_kind(output.1) == PARAM_SUBLINK {
+        if output.0 == ST_PARAM && nodes::param_kind(output.1) == FROM_SUBLINK {
             return Ok(outer.1);
         }
     }
@@ -228,8 +229,8 @@ fn unfiltered_cte(plan: &CScopePlan) -> Result<bool, SiftError> {
     let rte = scope_pg::range_entry(rte_fetch(plan.root.cast(), rti as u32)?)?.0;
     Ok(filter == 0
         && scope_pg::relation_shape(pairs)?.3 != 0
-        && rte & 0xF == RTE_CTE
-        && rte & RTE_SELF_REFERENCE == 0
+        && rte & 0xF == ENTRY_CTE
+        && rte & ENTRY_SELF_REFERENCE == 0
         && nodes::rel_security_ok(plan.root.cast(), pairs)? != 0)
 }
 
