@@ -44,6 +44,7 @@ SELECT callback, cbp_outcome(q, callback) AS fails, cbp_outcome(q) = cbp_outcome
 -- the steps of a parallel aggregate run on worker threads: the error of the query is the panic, not the state of the worker
 SET max_parallel_workers_per_gather = 2;
 SET sift.agg_force = on;
+SET work_mem = '16MB';
 SET parallel_setup_cost = 10000000;
 SET parallel_tuple_cost = 10000000;
 SELECT callback, cbp_outcome(q, callback) AS fails, cbp_outcome(q) = cbp_outcome(q) AS answers_after
@@ -55,6 +56,7 @@ FROM unnest('{op_p1,op_p2,group_phase2}'::text[]) callback, (VALUES ('SELECT id,
  op_p2        | XX000 injected fault in op_p2        | t
 (3 rows)
 
+RESET work_mem;
 RESET sift.agg_force;
 RESET parallel_setup_cost;
 RESET parallel_tuple_cost;
