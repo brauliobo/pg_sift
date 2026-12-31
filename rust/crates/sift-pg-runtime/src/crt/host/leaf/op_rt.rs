@@ -1,11 +1,11 @@
 use crate::abi::consts::{SIFT_PART_APPEND_SLOTS, SIFT_PART_LOCK_STRIPES};
 use crate::abi::pg_types;
-use crate::crt::errctx_extlock;
+use crate::crt::errctx_extlock::{self, CCheck};
 use crate::crt::host::leaf::queries;
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    CErrorDataHead, CSiftCheck, CSiftOwnerSql, FreeErrorData, INT8ARRAYOID, MemoryContextDelete, SIFT_CHECK_WHOLE,
-    SPI_OK_SELECT, sift_catalog, sift_pg_tranche_new, sift_pg_tranche_register,
+    CSiftOwnerSql, INT8ARRAYOID, MemoryContextDelete, SIFT_CHECK_WHOLE, SPI_OK_SELECT, sift_catalog,
+    sift_pg_tranche_new, sift_pg_tranche_register,
 };
 use crate::crt::host::shm;
 use crate::crt::host::{ERRCODE_NULL_NOT_ALLOWED, pg_err};
@@ -17,6 +17,9 @@ use core::ffi::{c_char, c_int, c_void};
 use core::{mem, ptr};
 use sift_f2_fsm::wire;
 use sift_host::SiftError;
+use sift_pg_base::cstr::cstring_lossy;
+use sift_pg_base::pg::index_entries::{indexes_of, stray_entries};
+use sift_pg_base::pg::{LockMode, OpenRel, PgError, RegisteredSnap, RelFields, SqlState};
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 struct CSiftXlStructReuse {
@@ -162,22 +165,37 @@ pub(crate) unsafe fn part_lock_acq(
     unsafe { pg::sift_crt_pg_lock_partition(a_p0.cast(), a_u0, a_u1, a_i0, a_i1) }
 }
 pub(crate) unsafe fn check_put_prob(
-    a_p0: *mut u8,
-    a_p1: *mut sift_abi::PgErrorData,
-    a_u0: u64,
+    ck: &CCheck,
+    segment: u64,
+    message: *const c_char,
+    detail: *const c_char,
 ) -> Result<(), SiftError> {
     unsafe {
-        let ck = &*a_p0.cast::<CSiftCheck>();
-        let ed = &*a_p1.cast::<CErrorDataHead>();
-        let seg = a_u0;
-        let d2 = pg::sift_crt_pg_cstring_text(ed.message.cast())?;
-        let d3 = if !ed.detail.is_null() { pg::sift_crt_pg_cstring_text(ed.detail.cast())? } else { 0 };
-        let vals: [usize; 4] = [ck.relid as usize, seg as usize, d2, d3];
-        let nulls = [false, seg == SIFT_CHECK_WHOLE, false, ed.detail.is_null()];
-        let res = crate::crt::host::crt_put_srf_row(ck.rows.cast(), &vals, &nulls);
-        FreeErrorData(a_p1);
-        res
+        let text = pg::sift_crt_pg_cstring_text(message.cast())?;
+        let more = if detail.is_null() { 0 } else { pg::sift_crt_pg_cstring_text(detail.cast())? };
+        let nulls = [false, segment == SIFT_CHECK_WHOLE, false, detail.is_null()];
+        crate::crt::host::crt_put_srf_row(ck.rows.cast(), &[ck.relid as usize, segment as usize, text, more], &nulls)
     }
+}
+/// Describes the indexes with entries of deleted rows, which lead a query to a row that is gone, or to the one that has
+/// its row id now.
+fn stray_indexes(relid: u32) -> Result<Vec<[String; 2]>, SiftError> {
+    let (table, snapshot) = (OpenRel::table(relid, LockMode::ACCESS_SHARE)?, RegisteredSnap::latest()?);
+    let mut found = Vec::new();
+    for index in indexes_of(&table)? {
+        let (stray, name) = (stray_entries(&table, &index, &snapshot)?, index.name());
+        let ((block, offset), entries) = (stray.first, if stray.count == 1 { "entry" } else { "entries" });
+        if stray.count != 0 {
+            let message =
+                format!("index \"{name}\" has {} {entries} of deleted rows: REINDEX is required", stray.count);
+            let detail = format!(
+                "One leads to ({block},{offset}), where the table has no row or one with another key. REINDEX the other \
+                 indexes of the table too: an entry whose row id is not used again yet is not found."
+            );
+            found.push([message, detail]);
+        }
+    }
+    Ok(found)
 }
 pub(crate) unsafe fn check_dispatch_rel(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> Result<(), SiftError> {
     unsafe {
@@ -185,7 +203,19 @@ pub(crate) unsafe fn check_dispatch_rel(a_p0: *mut u8, a_u0: u64, a_u1: u64) -> 
         let am = queries::relid_relam(relid);
         let cat = &*sift_catalog();
         if am == cat.tbl_am {
-            pg::sift_crt_pg_check_table(a_p0.cast(), a_u0)
+            pg::sift_crt_pg_check_table(a_p0.cast(), a_u0)?;
+            for [message, detail] in if a_u1 != 0 { stray_indexes(relid)? } else { Vec::new() } {
+                let Some(ck) = a_p0.cast::<CCheck>().as_mut() else {
+                    return Err(PgError::new(SqlState::new(b"XX002"), message).detail(detail).into());
+                };
+                if ck.nproblems >= ck.max_problems {
+                    break;
+                }
+                let (message, detail) = (cstring_lossy(message), cstring_lossy(detail));
+                check_put_prob(ck, SIFT_CHECK_WHOLE, message.as_ptr(), detail.as_ptr())?;
+                ck.nproblems += 1;
+            }
+            Ok(())
         } else if crate::crt::host::pg_syms::sift_am_oid_is_derived(am) {
             pg::sift_crt_pg_check_derived(a_p0.cast(), a_u0)
         } else if am == cat.col_am {
@@ -199,8 +229,7 @@ pub(crate) unsafe fn check_one_exec(a_p0: *mut u8, a_u0: u64, a_u1: u64, a_i0: i
     unsafe {
         let (fc, relid, heapall, max_problems) = (a_p0, a_u0 as u32, a_u1 != 0, a_i0 as i32);
         let rsi = pg::sift_crt_pg_init_srf(fc.cast())?;
-        let ck = &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CSiftCheck>() as u64)?
-            .cast::<CSiftCheck>();
+        let ck = &mut *pg::sift_crt_pg_alloc_zero(ptr::null_mut(), mem::size_of::<CCheck>() as u64)?.cast::<CCheck>();
         (ck.relid, ck.rows, ck.max_problems, ck.cx) =
             (relid, rsi.cast(), max_problems, crate::crt::host::pg_syms::CurrentMemoryContext);
         let scratch = pg::sift_crt_pg_create_allocset(ck.cx, c"sift check".as_ptr())?;

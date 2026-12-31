@@ -104,14 +104,6 @@ pub(crate) struct CSiftParWorker {
     pub restored: bool,
 }
 #[repr(C)]
-pub(crate) struct CSiftCheck {
-    pub relid: u32,
-    pub rows: *mut sift_pg_sys::pg::Tuplestorestate,
-    pub desc: *mut sift_abi::PgTupleDesc,
-    pub max_problems: c_int,
-    pub cx: *mut sift_abi::HostMemCtx,
-}
-#[repr(C)]
 pub(crate) struct CSiftOwnerSql {
     pub sql: *const c_char,
     pub nargs: c_int,

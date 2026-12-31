@@ -250,7 +250,12 @@ super::host_fns! { unsafe
         pg::sift_crt_pg_run_step(step, arg.cast(), err_cx.cast(), &mut edata, &mut sqlerrcode)?;
         Ok((edata, sqlerrcode))
     };
-    pub(crate) fn sift_r3_host_check_put_problem_and_free(ck: *mut CCheck, segment: u64, edata: *mut PgErrorData) -> Result<(), SiftError> => op_rt::check_put_prob(ck.cast(), edata, segment);
+    pub(crate) fn sift_r3_host_check_put_problem_and_free(ck: *mut CCheck, segment: u64, edata: *mut PgErrorData) -> Result<(), SiftError> => {
+        let ed = &*edata.cast::<super::pg_syms::CErrorDataHead>();
+        op_rt::check_put_prob(&*ck, segment, ed.message.cast(), ed.detail.cast())?;
+        super::pg_syms::FreeErrorData(edata);
+        Ok(())
+    };
     pub(crate) fn sift_r3_host_check_rethrow_edata(edata: *mut PgErrorData) -> Result<(), SiftError> => pg::sift_crt_pg_rethrow(edata);
     pub(crate) fn sift_r3_host_check_dispatch_rel(ck: *mut CCheck, relid: u32, heapallindexed: bool, err: &mut SiftErrBuf) -> SiftStatus => super::write_res(err, op_rt::check_dispatch_rel(ck.cast(), u64::from(relid), u64::from(heapallindexed)));
 }

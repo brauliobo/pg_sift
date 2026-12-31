@@ -50,6 +50,8 @@ mod guard;
 mod heavy_lock;
 #[cfg(feature = "host-pg")]
 pub mod index_am;
+#[cfg(feature = "host-pg")]
+pub mod index_entries;
 mod leaf;
 #[cfg(feature = "host-pg")]
 pub mod list;

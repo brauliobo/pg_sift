@@ -104,8 +104,10 @@ pub unsafe fn slot_getsomeattrs(slot: *mut TupleTableSlot, attnum: i32) {
         return;
     }
     // SAFETY: Caller guarantees `slot` is live and `attnum` is in range.
-    if i32::from(unsafe { pg_slot_nvalid(slot) }) < attnum {
-        unsafe { externs::slot_getsomeattrs_int(slot, attnum as c_int) };
+    unsafe {
+        if i32::from(pg_slot_nvalid(slot)) < attnum {
+            externs::slot_getsomeattrs_int(slot, attnum as c_int);
+        }
     }
 }
 

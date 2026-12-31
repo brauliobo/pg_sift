@@ -20,11 +20,12 @@ unsafe fn take_palloc_string(ptr: *mut c_char) -> Option<String> {
     if ptr.is_null() {
         return None;
     }
-    // SAFETY: `ptr` is non-null and NUL-terminated per caller contract.
-    let s = unsafe { crate::cstr::cstr_lossy(ptr) }.into_owned();
-    // SAFETY: `ptr` was allocated with `palloc` by PostgreSQL.
-    unsafe { externs::pfree(ptr.cast::<u8>()) };
-    Some(s)
+    // SAFETY: `ptr` is a NUL-terminated string that PostgreSQL allocated with `palloc`, per caller contract.
+    unsafe {
+        let s = crate::cstr::cstr_lossy(ptr).into_owned();
+        externs::pfree(ptr.cast::<u8>());
+        Some(s)
+    }
 }
 
 /// Returns the commutator operator OID for `opno`, or `InvalidOid` (0).

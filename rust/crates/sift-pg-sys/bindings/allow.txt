@@ -348,6 +348,7 @@ FormData_pg_attribute
 FormData_pg_class
 FormData_pg_index
 FormData_pg_statistic
+FormIndexDatum
 ForwardScanDirection
 FreeAccessStrategy
 FreeErrorData
@@ -577,6 +578,7 @@ MCXT_ALLOC_HUGE
 MCXT_ALLOC_NO_OOM
 MCXT_ALLOC_ZERO
 MULTIEXPR_SUBLINK
+MakePerTupleExprContext
 MakeSingleTupleTableSlot
 MarkBufferDirty
 MaterialPath
@@ -1276,6 +1278,7 @@ datumGetSize
 datumIsEqual
 datumRestore
 datumSerialize
+datum_image_eq
 datum_to_json
 days
 debug_parallel_query
@@ -1466,6 +1469,7 @@ index_beginscan
 index_bulk_delete
 index_can_return
 index_close
+index_deform_tuple
 index_endscan
 index_form_tuple
 index_getnext_slot

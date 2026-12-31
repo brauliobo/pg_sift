@@ -6417,6 +6417,7 @@ unsafe extern "C-unwind" {
     pub fn GenericXLogFinish(state: *mut GenericXLogState) -> XLogRecPtr;
     pub fn GenericXLogAbort(state: *mut GenericXLogState);
     pub fn index_form_tuple(tupleDescriptor: TupleDesc, values: *const Datum, isnull: *const bool) -> IndexTuple;
+    pub fn index_deform_tuple(tup: IndexTuple, tupleDescriptor: TupleDesc, values: *mut Datum, isnull: *mut bool);
     pub fn hash_bytes(k: *const ::core::ffi::c_uchar, keylen: ::core::ffi::c_int) -> uint32;
     pub fn hash_bytes_extended(k: *const ::core::ffi::c_uchar, keylen: ::core::ffi::c_int, seed: uint64) -> uint64;
     pub fn hash_bytes_uint32_extended(k: uint32, seed: uint64) -> uint64;
@@ -6710,6 +6711,13 @@ unsafe extern "C-unwind" {
     ) -> XLogRedoAction;
     pub fn make_const(pstate: *mut ParseState, aconst: *mut A_Const) -> *mut Const;
     pub fn BuildIndexInfo(index: Relation) -> *mut IndexInfo;
+    pub fn FormIndexDatum(
+        indexInfo: *mut IndexInfo,
+        slot: *mut TupleTableSlot,
+        estate: *mut EState,
+        values: *mut Datum,
+        isnull: *mut bool,
+    );
     pub fn IndexGetRelation(indexId: Oid, missing_ok: bool) -> Oid;
     pub fn ReindexIsProcessingHeap(heapOid: Oid) -> bool;
     pub fn ReindexIsProcessingIndex(indexOid: Oid) -> bool;
@@ -6866,6 +6874,7 @@ unsafe extern "C-unwind" {
     pub fn CreateStandaloneExprContext() -> *mut ExprContext;
     pub fn FreeExprContext(econtext: *mut ExprContext, isCommit: bool);
     pub fn ReScanExprContext(econtext: *mut ExprContext);
+    pub fn MakePerTupleExprContext(estate: *mut EState) -> *mut ExprContext;
     pub fn ExecGetResultType(planstate: *mut PlanState) -> TupleDesc;
     pub fn ExplainPropertyList(qlabel: *const ::core::ffi::c_char, data: *mut List, es: *mut ExplainState);
     pub fn ExplainPropertyListNested(qlabel: *const ::core::ffi::c_char, data: *mut List, es: *mut ExplainState);
@@ -7725,6 +7734,7 @@ unsafe extern "C-unwind" {
     pub fn datumGetSize(value: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> Size;
     pub fn datumCopy(value: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> Datum;
     pub fn datumIsEqual(value1: Datum, value2: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> bool;
+    pub fn datum_image_eq(value1: Datum, value2: Datum, typByVal: bool, typLen: ::core::ffi::c_int) -> bool;
     pub fn datumEstimateSpace(value: Datum, isnull: bool, typByVal: bool, typLen: ::core::ffi::c_int) -> Size;
     pub fn datumSerialize(
         value: Datum,
