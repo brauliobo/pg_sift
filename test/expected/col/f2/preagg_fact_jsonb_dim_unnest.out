@@ -142,9 +142,7 @@ BEGIN
     RETURN QUERY SELECT p_case, (has_idx AND (zscan OR NOT p_require_zero) AND has_stored AND diff_cnt = 0), zscan, has_stored, diff_cnt;
 END;
 $$;
-SELECT * FROM pg_temp.verify_query(
-    'A1_map_group_by',
-    $q$
+SELECT $q$
     SELECT (f.doc2 ->> 'k') AS dk,
            round(avg((r.v #>> '{}')::float8)::numeric, 6) AS avg_v,
            count(DISTINCT f.id) AS cnt_id,
@@ -154,14 +152,21 @@ SELECT * FROM pg_temp.verify_query(
     WHERE f.ent_id BETWEEN 1 AND 12
       AND f.dt >= DATE '2025-02-01' AND f.dt < DATE '2025-11-01'
     GROUP BY 1
-    $q$,
-    'preagg_map', false
-);
+    $q$ AS map_group_by \gset
+SELECT * FROM pg_temp.verify_query('A1_map_group_by', :'map_group_by', 'preagg_map', false);
      case_id     | ok | zero_scan | stored | diffs 
 -----------------+----+-----------+--------+-------
  A1_map_group_by | t  | t         | t      |     0
 (1 row)
 
+SET work_mem = '64kB';
+SELECT * FROM pg_temp.verify_query('A1_map_spill_64', :'map_group_by', 'preagg_map', false);
+     case_id     | ok | zero_scan | stored | diffs 
+-----------------+----+-----------+--------+-------
+ A1_map_spill_64 | t  | t         | t      |     0
+(1 row)
+
+RESET work_mem;
 SELECT * FROM pg_temp.verify_query(
     'A2_map_where_eq',
     $q$

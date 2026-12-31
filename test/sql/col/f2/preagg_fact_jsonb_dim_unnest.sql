@@ -149,9 +149,7 @@ BEGIN
 END;
 $$;
 
-SELECT * FROM pg_temp.verify_query(
-    'A1_map_group_by',
-    $q$
+SELECT $q$
     SELECT (f.doc2 ->> 'k') AS dk,
            round(avg((r.v #>> '{}')::float8)::numeric, 6) AS avg_v,
            count(DISTINCT f.id) AS cnt_id,
@@ -161,9 +159,11 @@ SELECT * FROM pg_temp.verify_query(
     WHERE f.ent_id BETWEEN 1 AND 12
       AND f.dt >= DATE '2025-02-01' AND f.dt < DATE '2025-11-01'
     GROUP BY 1
-    $q$,
-    'preagg_map', false
-);
+    $q$ AS map_group_by \gset
+SELECT * FROM pg_temp.verify_query('A1_map_group_by', :'map_group_by', 'preagg_map', false);
+SET work_mem = '64kB';
+SELECT * FROM pg_temp.verify_query('A1_map_spill_64', :'map_group_by', 'preagg_map', false);
+RESET work_mem;
 
 SELECT * FROM pg_temp.verify_query(
     'A2_map_where_eq',

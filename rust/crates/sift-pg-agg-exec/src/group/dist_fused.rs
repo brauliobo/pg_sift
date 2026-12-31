@@ -53,31 +53,30 @@ unsafe fn fused_try_add_batch(
     n: u32,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
-        let ds = &mut (*set).dstate;
+        if fused_moved(set, f) {
+            return Ok(0);
+        }
+        let ds = &(*set).dstate;
         let fd_slot = ds.fused.add(f as usize);
-        let fmoved = ds.fused_moved;
+        let moved = ds.fused_moved.add(f as usize);
         let self_bytes = if !(*fd_slot).is_null() { sift_fused_bytes((*fd_slot).cast()) } else { 0 };
         let avail = avail_dist_budget(g, self_bytes);
         if (*fd_slot).is_null() {
             if avail < 4096 {
-                *fmoved.add(f as usize) = true;
-            } else {
-                crate::leaf::dist_tiered::dt_fused_create((*g).cx, avail, fd_slot)?;
+                *moved = true;
+                return Ok(0);
             }
+            crate::leaf::dist_tiered::dt_fused_create((*g).cx, avail, fd_slot)?;
         } else {
             sift_fused_set_budget((*fd_slot).cast(), avail);
         }
-        if !fused_moved(set, f) {
-            let mut done = 0u32;
-            crate::leaf::dist_tiered::dt_fused_add_batch(*fd_slot, gids, vals, masks, n, &mut done)?;
-            if done == n {
-                return Ok(n);
-            }
+        let mut done = 0;
+        crate::leaf::dist_tiered::dt_fused_add_batch(*fd_slot, gids, vals, masks, n, &mut done)?;
+        if done != n {
             crate::leaf::dist_tiered::dt_fused_flush_to_dist(g, set, f)?;
-            *fmoved.add(f as usize) = true;
-            return Ok(done);
+            *moved = true;
         }
-        Ok(0)
+        Ok(done)
     }
 }
 unsafe fn fused_flush_tile(
@@ -405,7 +404,7 @@ pub(crate) unsafe fn group_dist_fused_merge_batch(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::group::dist_tiered::try_ensure_fused_arrays(g, set)?;
-        let done = if !fused_moved(set, f) { fused_try_add_batch(g, set, f, gids, vals, masks, n)? } else { 0 };
+        let done = fused_try_add_batch(g, set, f, gids, vals, masks, n)?;
         if done < n {
             let avail = avail_dist_budget(g, 0);
             let mut fs = ptr::null_mut();
