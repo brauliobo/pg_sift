@@ -309,13 +309,10 @@ pub(crate) unsafe fn dsm_host_create_entry(
     if seg.is_null() {
         return Ok((ptr::null_mut(), shortage));
     }
-    let mut r = EntrySegmentPin::default();
-    r.b0 = true;
-    r.b1 = true;
-    r.init = Some(init);
-    r.users = &raw mut e.users;
-    r.p4 = seg;
-    if let Err(err) = unsafe { r.try_call() } {
+    let mut setup = EntrySegmentPin { b0: true, init: Some(init), p4: seg, ..Default::default() };
+    let mut pin = EntrySegmentPin { b0: true, b1: true, users: &raw mut e.users, p4: seg, ..Default::default() };
+    // SAFETY: the segment is mapped; a table that could not be set up is not pinned and goes with its mapping.
+    if let Err(err) = unsafe { setup.try_call().and_then(|()| pin.try_call()) } {
         unsafe { dsm_detach(seg) };
         return Err(err);
     }

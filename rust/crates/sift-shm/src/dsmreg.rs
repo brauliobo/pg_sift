@@ -42,7 +42,7 @@ pub struct DsmDirEnt {
 #[repr(C)]
 #[derive(Debug)]
 pub struct DsmDir {
-    pub magic: u32,
+    pub magic: AtomicU32,
     pub pad: u32,
     pub ent: [DsmDirEnt; DSM_DIR_ENTRIES],
 }
@@ -81,7 +81,6 @@ pub fn cbuf_copy(dst: &mut [u8], src: &[u8]) {
 impl DsmDir {
     /// Initializes a freshly allocated shared directory segment.
     pub fn init(&mut self) {
-        self.magic = DSM_DIR_MAGIC;
         self.pad = 0;
         for e in &mut self.ent {
             e.name = [0u8; DSM_NAME_LEN];
@@ -90,6 +89,17 @@ impl DsmDir {
             e.handle = DSM_HANDLE_INVALID;
             e.users.store(0, Ordering::Relaxed);
         }
+        self.magic.store(DSM_DIR_MAGIC, Ordering::Release);
+    }
+
+    /// Whether the directory was set up to the end by a library that uses this layout.
+    pub fn is_ready(&self) -> bool {
+        self.magic.load(Ordering::Acquire) == DSM_DIR_MAGIC
+    }
+
+    /// Whether nobody has set up the directory to the end: the segment starts as zeros and [`Self::init`] writes the magic last.
+    pub fn is_unfinished(&self) -> bool {
+        self.magic.load(Ordering::Acquire) == 0
     }
 
     /// Finds an active entry matching `(name, build)` and optional `size`

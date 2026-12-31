@@ -8,9 +8,8 @@ use sift_pg_base::guard::write_error;
 pub use sift_pg_table::types::SiftDsmInitFn;
 use sift_shm::SIFT_DSM_CODE_ID_BYTES;
 use sift_shm::dsmreg::{
-    DSM_DIR_ENTRIES, DSM_DIR_MAGIC, DSM_DIR_WARM_BITS, DSM_DIR_WARM_DSA, DSM_DIR_WARM_LEDGER, DSM_DYN_MAX,
-    DSM_HANDLE_INVALID, DSM_NAME_LEN, DsmDir, DsmDirEnt, DsmDynBytes, cbuf_bytes, cbuf_copy, dyn_bytes_lookup,
-    test_dsm_fail_matches,
+    DSM_DIR_ENTRIES, DSM_DIR_WARM_BITS, DSM_DIR_WARM_DSA, DSM_DIR_WARM_LEDGER, DSM_DYN_MAX, DSM_HANDLE_INVALID,
+    DSM_NAME_LEN, DsmDir, DsmDirEnt, DsmDynBytes, cbuf_bytes, cbuf_copy, dyn_bytes_lookup, test_dsm_fail_matches,
 };
 const WHY_BAD_DIR: &[u8] = b"the directory of the shared tables is not one this library can read\0";
 const WHY_DIR_FULL: &[u8] = b"the directory of the shared tables is full\0";
@@ -80,7 +79,7 @@ pub(crate) unsafe fn sift_rs_dsm_dir_init(dir: *mut DsmDir) {
     if dir.is_null() {
         return;
     }
-    unsafe { (&mut *dir).init() };
+    sift_pg_base::ffi_catch_keep!((), unsafe { (&mut *dir).init() });
 }
 pub(crate) unsafe fn sift_rs_dsm_test_fails(name: *const c_char) -> bool {
     unsafe {
@@ -125,8 +124,18 @@ fn dir_get() -> Result<*mut DsmDir, SiftError> {
     if d.is_null() {
         return Ok(ptr::null_mut());
     }
-    if unsafe { &*d }.magic == DSM_DIR_MAGIC {
-        return Ok(d);
+    // SAFETY: the segment stays mapped for the life of the backend, and only the holder of the exclusive lock sets it up.
+    unsafe {
+        if (*d).is_unfinished() {
+            sift_dsm_host_addin_lock(true);
+            if (*d).is_unfinished() {
+                (*d).init();
+            }
+            sift_dsm_host_addin_unlock();
+        }
+        if (*d).is_ready() {
+            return Ok(d);
+        }
     }
     DSM_LOCAL.with(|c| {
         c.borrow_mut().set_why(cbuf_bytes(WHY_BAD_DIR), None);
@@ -549,9 +558,7 @@ pub(crate) unsafe fn sift_rs_dsm_test_magic(
         Err(e) => return unsafe { write_error(err, &e) },
     };
     unsafe {
-        let dir = &mut *d;
-        *was_out = dir.magic;
-        dir.magic = magic;
+        *was_out = (*d).magic.swap(magic, Ordering::AcqRel);
         *ok_out = true;
     }
     SiftStatus::Ok

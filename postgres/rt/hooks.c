@@ -620,11 +620,13 @@ SIFT_PG_LEAF(sift_entry_pg_segment_pin, (bool arg_b0, void *arg_p4, void *arg_p1
 	dsm_segment *seg = arg_p4;
 	if (arg_p1 != NULL)
 		SIFT_DSM_INIT_CALL((SiftDsmInit) arg_p1, dsm_segment_address(seg));
-	on_dsm_detach(seg, release_users, PointerGetDatum(arg_p2));
-	dsm_pin_mapping(seg);
-	pg_atomic_fetch_add_u32((pg_atomic_uint32 *) arg_p2, 1);
-	if (arg_b1)
-		dsm_pin_segment(seg);
+	else {
+		on_dsm_detach(seg, release_users, PointerGetDatum(arg_p2));
+		dsm_pin_mapping(seg);
+		pg_atomic_fetch_add_u32((pg_atomic_uint32 *) arg_p2, 1);
+		if (arg_b1)
+			dsm_pin_segment(seg);
+	}
 	if (arg_b0)
 		MemoryContextSwitchTo(old);
 } SIFT_PG_END

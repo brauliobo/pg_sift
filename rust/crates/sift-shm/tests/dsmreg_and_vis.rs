@@ -3,8 +3,8 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use sift_shm::dsmreg::{
-    DSM_DIR_ENTRIES, DSM_DIR_MAGIC, DSM_DIR_WARM_DSA, DSM_DIR_WARM_LEDGER, DSM_DYN_MAX, DSM_HANDLE_INVALID,
-    DSM_NAME_LEN, DsmDir, DsmDirEnt, DsmDynBytes, cbuf_bytes, cbuf_copy, dyn_bytes_lookup, test_dsm_fail_matches,
+    DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DIR_WARM_LEDGER, DSM_DYN_MAX, DSM_HANDLE_INVALID, DSM_NAME_LEN, DsmDir,
+    DsmDirEnt, DsmDynBytes, cbuf_bytes, cbuf_copy, dyn_bytes_lookup, test_dsm_fail_matches,
 };
 use sift_shm::vis::{
     VM_VISIBLE_BITS, VisPageCache, VmPass, mask_past_heap, set_bit_range, vm_bytes_to_pagemask, vm_slice_allvisible,
@@ -12,7 +12,7 @@ use sift_shm::vis::{
 
 fn zero_dir() -> Box<DsmDir> {
     let mut dir = Box::new(DsmDir {
-        magic: 0,
+        magic: AtomicU32::new(0),
         pad: 0,
         ent: std::array::from_fn(|_| DsmDirEnt {
             name: [0; _],
@@ -22,6 +22,7 @@ fn zero_dir() -> Box<DsmDir> {
             users: AtomicU32::new(0),
         }),
     });
+    assert!(dir.is_unfinished() && !dir.is_ready());
     dir.init();
     dir
 }
@@ -29,7 +30,7 @@ fn zero_dir() -> Box<DsmDir> {
 #[test]
 fn dsmreg_init_find_claim_reap_and_warm() {
     let mut dir = zero_dir();
-    assert_eq!(dir.magic, DSM_DIR_MAGIC);
+    assert!(dir.is_ready() && !dir.is_unfinished());
     assert_eq!(dir.claim_slot(DSM_DIR_ENTRIES), Some((0, None)));
 
     cbuf_copy(&mut dir.ent[0].name, b"leaf_cache");
