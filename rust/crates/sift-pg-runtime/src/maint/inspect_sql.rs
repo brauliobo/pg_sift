@@ -7,6 +7,7 @@ use super::{
     sift_cache_total_bytes, sift_may_read_stats, sift_vm_rmgr_active,
 };
 use crate::abi::consts::REGCLASSOID;
+use crate::crt::host::cache_prog::sift_r3_host_prog_phase_count;
 use crate::crt::memtrack::{sift_mem_heap_free_bytes, sift_mem_maint_kb, sift_mem_rss_anon_bytes, sift_mem_trim_os};
 use crate::crt::progress::sift_progress_last;
 use crate::crt::progress_sql::sift_progress_sum;
@@ -108,6 +109,7 @@ pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
     if h.is_null() {
         return;
     }
+    let phase_count = sift_r3_host_prog_phase_count();
     unsafe {
         let hist = &*h;
         let ent = &mut *e;
@@ -116,7 +118,7 @@ pub unsafe fn host_fill_progress(rel: u32, e: *mut CMaintHistoryEntry) {
             if r.rel != rel || (ent.started_at != 0 && r.started < ent.started_at) {
                 continue;
             }
-            if r.phase == 135 {
+            if r.phase == phase_count {
                 let s = sift_progress_sum(&*r);
                 let is_scan = CStr::from_ptr(r.label.as_ptr()).to_bytes() == b"scan";
                 if is_scan {
