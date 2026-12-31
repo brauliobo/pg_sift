@@ -47,7 +47,6 @@ ile_leaves! {
     member_column(input: *mut sift_abi::PgNode, attno: u64, column: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::json(5, input, attno, column.cast_mut(), 0, 0, 0);
     virtual_column(attno: u64, kind: u64, oid: u32, index: u64, column: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::json(6, attno, kind, u64::from(oid), index, column.cast_mut(), 0);
     constant_value(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> => native::const_value(node);
-    json_flags(node: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::json_flags(node as *mut _);
     json_args(node: *const sift_abi::PgNode, left: *const sift_abi::PgNode, right: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::jsonpath(3, node.cast_mut(), left as *mut _, right as *mut _);
     json_arg(node: *const sift_abi::PgNode, arg: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::jsonpath(2, node.cast_mut(), arg as *mut _, ptr::null_mut());
     free(pointer: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::free(pointer as *mut _);

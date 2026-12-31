@@ -106,7 +106,6 @@ pub(super) fn bitmap_bool(arg0: impl HostWord, arg1: impl HostWord, arg2: impl H
     })
 }
 leaf!(sift_ile_body(arg0: Ptr), err; body_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_bytes(arg0: Ptr), err; bytes_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_card(arg0: Ptr, arg1: u64); card_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_catalog(), err; catalog_raw -> LeafOutput = |out| out);
 leaf!(
@@ -128,7 +127,6 @@ leaf!(
     close_raw -> LeafOutput = |out| out
 );
 leaf!(sift_ile_coercion(arg0: Ptr); coercion_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_const_info(arg0: Ptr); const_info_raw -> LeafOutput = |out| out);
 #[inline]
 pub(super) fn const_string_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
     unsafe {
@@ -246,14 +244,12 @@ leaf!(
     jsonpath_bool -> bool = |out| out[0] != 0;
     jsonpath_raw -> LeafOutput = |out| out
 );
-leaf!(sift_ile_json_flags(arg0: Ptr), err; json_flags -> u64 = |out| out[0]);
 leaf!(
     sift_ile_make(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg6: Ptr, arg7: u64, arg8: Ptr), err;
     make -> u64 = |out| out[0];
     make_ptr -> Ptr = |out| out[0] as Ptr;
     make_raw -> LeafOutput = |out| out
 );
-leaf!(sift_ile_map(arg0: Ptr, arg1: u64), err; map_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_notnull(arg0: u64, arg1: u64), err; notnull_bool -> bool = |out| out[0] != 0);
 leaf!(
     sift_ile_operand(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: Ptr), err;
@@ -271,7 +267,6 @@ leaf!(
     opfamily_member -> u64 = |out| out[0]
 );
 leaf!(sift_ile_opname(arg0: u64), err; opname_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_packed(arg0: u64), err; packed_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_param(arg0: Ptr, arg1: Ptr, arg2: Ptr), err; param_raw -> LeafOutput = |out| out);
 leaf!(
     sift_ile_parameter(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
@@ -407,7 +402,6 @@ leaf!(
 );
 leaf!(sift_ile_subtransaction(arg0: Ptr, arg1: Ptr), err; subtransaction_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_superset(arg0: u64, arg1: Ptr, arg2: Ptr), err; superset -> u64 = |out| out[0]);
-leaf!(sift_ile_text(arg0: Ptr), err; text_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_type_cache(arg0: u64), err; type_cache_raw -> LeafOutput = |out| out);
 leaf!(
     sift_ile_type_info(arg0: u64, arg1: u64), err;
@@ -419,7 +413,6 @@ leaf!(
     unpack -> u64 = |out| out[0];
     unpack_ptr -> Ptr = |out| out[0] as Ptr
 );
-leaf!(sift_ile_uuid(arg0: u64), err; uuid_ptr -> Ptr = |out| out[0] as Ptr);
 #[inline]
 pub(super) fn var_ptr(
     arg0: impl HostWord,

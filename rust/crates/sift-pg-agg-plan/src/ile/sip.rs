@@ -273,11 +273,10 @@ unsafe fn sip_build(
                 if gw[1] == 0 {
                     let d = gw[0];
                     if typid == TEXTOID || typid == VARCHAROID {
-                        let tw = native::packed_raw(d)?;
-                        let h = sip_hash_text(opt_slice(u64_ptr(tw[0]), tw[1] as usize));
+                        let h = crate::ile::pg::with_packed_bytes(d as usize, sip_hash_text)?;
                         sift_sip_insert_hash(sip.cast(), h);
                     } else if typid == UUIDOID {
-                        let up = native::uuid_ptr(d)?.cast::<u8>();
+                        let up = sift_pg_sys::pg::DatumGetPointer::<u8>(d as usize);
                         let h = sift_ht::hash_bytes(opt_slice(up, UUID_LEN));
                         sift_sip_insert_hash(sip.cast(), h);
                     } else {

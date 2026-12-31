@@ -261,10 +261,16 @@ pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut sift_abi::Pg
         let prune_l = native::unpack_ptr(2, s as *mut sift_abi::PgNode, ptr::null_mut(), 0)?;
         let marker_l = native::unpack_ptr(4, sp.marker.cast(), ptr::null_mut(), 0)?;
         let route_l = native::unpack_ptr(6, sp.route.cast(), ptr::null_mut(), 0)?;
-        let map_const = if sp.part_atts.is_empty() {
-            ptr::null_mut()
+        let ab = mem::size_of_val::<[i16]>(&sp.part_atts);
+        let map_const = if ab > 0 {
+            use sift_pg_sys::pg as sys;
+            let len = i32::try_from(ab).map_err(|_| SiftError::invariant("partition attribute map is too large"))?;
+            sift_pg_base::pg::guard(|| {
+                let map = sys::cstring_to_text_with_len(sp.part_atts.as_ptr().cast(), len);
+                sys::makeConst(sift_abi::pg::BYTEAOID, -1, 0, -1, map as usize, false, false).cast()
+            })?
         } else {
-            native::map_ptr(sp.part_atts.as_ptr() as *mut _, mem::size_of_val::<[i16]>(&sp.part_atts) as u64)?
+            ptr::null_mut()
         };
         list_make_ptrs(&[
             ints,
@@ -349,12 +355,17 @@ pub(crate) fn spec_unpack_impl(
         let natts = parts.len() * tail[0].max(0) as usize;
         let map_c = list_nth(l.cast(), 20);
         if !map_c.is_null() {
-            let mw = native::bytes_raw(map_c)?;
-            if mw[1] as usize != natts * mem::size_of::<i16>() {
-                return Err(SiftError::invariant("invalid Sift partition attribute map length"));
-            }
-            let atts = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_zeroed_slice::<i16>(natts)?;
-            sift_pg_base::guard::copy_opt(u64_ptr::<u8>(mw[0]), atts.as_mut_ptr().cast(), mem::size_of_val(atts));
+            let map = sift_pg_base::pg::planner::live::<sift_pg_sys::pg::Const, _>(map_c)?;
+            let datum = map.value().ok_or_else(|| SiftError::invariant("partition attribute map is non-null"))?;
+            let ab = natts * mem::size_of::<i16>();
+            let atts = crate::ile::pg::with_packed_bytes(datum, |bytes| -> Result<_, SiftError> {
+                if bytes.len() != ab {
+                    return Err(SiftError::invariant("invalid Sift partition attribute map length"));
+                }
+                let pa = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_zeroed_slice::<i16>(natts)?;
+                sift_pg_base::guard::copy_opt(bytes.as_ptr(), pa.as_mut_ptr().cast::<u8>(), ab);
+                Ok(pa)
+            })??;
             s.part_atts = CountedArray::from_slice(atts)?;
         }
         s.par_strategy = tail[1];

@@ -86,8 +86,8 @@ fn is_safe_divisor(name: &str, args: List<'_>) -> bool {
 fn json_path_raises(args: List<'_>) -> Found {
     let (path, vars, silent) = (item(args, 1), item(args, 2), item(args, 3));
     let is_object = match vars {
-        Some(node) => match constant(vars) {
-            Some(vars) => vars.constisnull() || leaf::json_flags(raw(Some(node)))? & 1 != 0,
+        Some(_) => match constant(vars) {
+            Some(vars) => vars.constisnull() || crate::ile::pg::json_root(vars)? & sys::JB_FOBJECT as u32 != 0,
             None => false,
         },
         None => true,
@@ -150,7 +150,7 @@ fn jsonb_item_raises(expr: Expr<'_>) -> Found {
     let kind = exprs::type_of(expr)?;
     let Some(node) = expr.filter(|_| kind == JSONBOID) else { return Ok(!gives_json(kind, true)) };
     if let Some(value) = node.cast::<sys::Const>() {
-        return Ok(!value.constisnull() && leaf::json_flags(raw(expr))? & 2 == 0);
+        return Ok(!value.constisnull() && crate::ile::pg::json_root(value)? & sys::JB_FSCALAR as u32 == 0);
     }
     if let Some(case) = node.cast::<sys::CaseExpr>() {
         for when in case.args().of::<sys::CaseWhen>() {

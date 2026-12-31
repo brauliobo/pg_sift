@@ -5,7 +5,7 @@ use crate::guard::cstr_or_empty;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
-    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_QUERY, list_first, list_len, node_tag, pg_free, u64_ptr,
+    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_QUERY, list_first, list_len, node_tag, u64_ptr,
 };
 use crate::plan::bridge::ast_helpers::collect_subqueries_impl;
 use crate::plan::host::client::{bitmap, fd_get, fd_set_ptr};
@@ -14,10 +14,10 @@ use crate::plan::host::pg::bms_free;
 use crate::plan::host::{client, pg};
 use crate::plan::join::pg::u64_p;
 use crate::plan::qual::jsonb::eval::doc_chain;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
-use sift_abi::pg::{JSONBOID, TEXTOID};
+use sift_abi::pg::JSONBOID;
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -91,13 +91,11 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
             35 => {
                 let n = pg_fields::strip(a as *const _).cast::<PgNode>();
-                if !n.is_null() && node_tag(n.cast_const().cast()) == TAG_CONST {
-                    let kv = pg_fields::const_info(n.cast_const());
-                    if (kv >> 32) == 0 && (kv as u32) == TEXTOID {
-                        let s = native::text_ptr(n.cast())?.cast::<c_char>();
-                        out[0] = u64::from(cstr_or_empty(s) == cstr_or_empty(u64_ptr(b)));
-                        pg_free(s.cast())?;
-                    }
+                if let Some(value) = sift_pg_base::pg::borrow::PgRef::<sift_pg_sys::Node>::from_raw(n.cast())
+                    .and_then(|expr| expr.cast::<sift_pg_sys::pg::Const>())
+                    && let Some(text) = sift_pg_base::pg::exprs::text(value)?
+                {
+                    out[0] = u64::from(text == cstr_or_empty(u64_ptr(b)));
                 }
             }
             36 => {

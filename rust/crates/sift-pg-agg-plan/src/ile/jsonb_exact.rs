@@ -544,17 +544,10 @@ impl JsonbExactHost for IleExactBridge {
         Ok((w[0], w[1] as i64 as i16))
     }
     fn make_text_const_path(&mut self, const_node: PgPtr) -> Result<PgPtr, SiftError> {
-        if node_tag(u64_ptr(const_node)) != TAG_CONST {
-            return Ok(0);
-        }
-        let kv = pg_fields::const_info(const_node as *const _);
-        if (kv >> 32) != 0 || kv as u32 != TEXTOID {
-            return Ok(0);
-        }
-        let cs = native::text_ptr(const_node as *mut _)?;
-        let s = native::string_ptr(cs as *mut _)?;
-        crate::ile::pg::pg_free(cs)?;
-        Ok(u64_p(list_append(ptr::null_mut(), s)?))
+        let expr = unsafe { sift_pg_base::pg::borrow::PgRef::<sift_pg_sys::Node>::from_raw(u64_ptr(const_node)) };
+        let Some(value) = expr.and_then(|expr| expr.cast::<sift_pg_sys::pg::Const>()) else { return Ok(0) };
+        let Some(path) = sift_pg_base::pg::exprs::text_node(value)? else { return Ok(0) };
+        Ok(u64_p(list_append(ptr::null_mut(), path.as_ptr().cast())?))
     }
     fn schema_covers_path(&mut self, cx: PgPtr, att: i16, path: PgPtr, is_srf: bool) -> Result<bool, SiftError> {
         let c = unsafe { &*u64_ptr::<CExactQueryCx>(cx) };

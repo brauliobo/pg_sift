@@ -84,6 +84,31 @@ where
 }
 /* ---- Shared AST / List / Catalog convenience wrappers ---- */
 #[inline]
+pub(super) unsafe fn with_packed_bytes<T>(value: sys::Datum, read: impl FnOnce(&[u8]) -> T) -> Result<T, SiftError> {
+    let raw = sys::DatumGetPointer(value);
+    let packed = guard(|| unsafe { sys::pg_detoast_datum_packed(raw) })?;
+    let bytes = unsafe {
+        crate::guard::opt_slice(sys::VARDATA_ANY(packed.cast()).cast(), sys::VARSIZE_ANY_EXHDR(packed.cast()))
+    };
+    let result = read(bytes);
+    if packed != raw {
+        guard(|| unsafe { sys::pfree(packed.cast()) })?;
+    }
+    Ok(result)
+}
+
+pub(super) fn json_root(value: PgRef<'_, sys::Const>) -> Result<u32, SiftError> {
+    let datum = value.value().filter(|_| value.consttype() == sift_abi::pg::JSONBOID)
+        .ok_or_else(|| SiftError::invariant("expected a non-null JSONB constant"))?;
+    let raw = sys::DatumGetPointer(datum);
+    let json = guard(|| unsafe { sys::pg_detoast_datum(raw) })?;
+    let header = unsafe { (*json.cast::<sys::Jsonb>()).root.header };
+    if json != raw {
+        guard(|| unsafe { sys::pfree(json.cast()) })?;
+    }
+    Ok(header)
+}
+
 pub fn list_len(l: *const sift_abi::PgNode) -> i32 {
     if l.is_null() {
         return 0;
