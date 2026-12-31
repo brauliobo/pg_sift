@@ -2,3 +2,4 @@ sift-pg-agg-plan	sift-pg-runtime	blocks+56 functions+3 av+14 ax+1 extern_c+9 raw
 sift-simd	sift-pg-bm25	blocks+5 functions+4
 sift-simd	sift-pg-core	out_param+3
 sift-pg-base	sift-pg-f2-storage	blocks+13 raw_ptr+2
+sift-sqlite	sift-pg-bm25	extern_c+5
