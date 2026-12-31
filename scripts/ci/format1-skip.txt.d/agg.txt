@@ -240,3 +240,5 @@ installcheck-agg/scope/union_semi_probe_via_key_and_blks
 # Format 2 derived sift_preagg live-delta & col_delta unlock tests (eda1f5604d, f83827fcd2).
 installcheck-agg/preagg/delta_broad_two_level_and_dist
 installcheck-agg/preagg/unmaintained_delta_unlocks
+# The key order and the time slices of a sift_table are options of Format 2.
+installcheck-agg/par/cancel_at_end
