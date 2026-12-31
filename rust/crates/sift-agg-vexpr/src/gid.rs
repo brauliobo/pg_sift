@@ -3,26 +3,29 @@ use sift_vec::VEC_LEN;
 pub const SMALL_N: usize = 128;
 const SMALL_LINEAR: usize = 8;
 
-pub fn map_slots<T>(
-    slots: &[*mut T],
+/// Numbers the distinct `slots` in the order they are first seen. `address` spreads them over the table.
+pub fn map_slots<S: Copy + Eq>(
+    slots: &[S],
     rows: &[u16],
     gid_by_row: &mut [u32],
-    unique: &mut [*mut T],
+    unique: &mut [S],
     counts: &mut [i64],
+    address: impl Fn(S) -> usize,
 ) -> usize {
     if slots.len() <= SMALL_N {
-        map_with_capacity::<_, { 2 * SMALL_N }>(slots, rows, gid_by_row, unique, counts)
+        map_with_capacity::<_, { 2 * SMALL_N }>(slots, rows, gid_by_row, unique, counts, address)
     } else {
-        map_with_capacity::<_, { 2 * VEC_LEN }>(slots, rows, gid_by_row, unique, counts)
+        map_with_capacity::<_, { 2 * VEC_LEN }>(slots, rows, gid_by_row, unique, counts, address)
     }
 }
 
-fn map_with_capacity<T, const CAP: usize>(
-    slots: &[*mut T],
+fn map_with_capacity<S: Copy + Eq, const CAP: usize>(
+    slots: &[S],
     rows: &[u16],
     gid_by_row: &mut [u32],
-    unique: &mut [*mut T],
+    unique: &mut [S],
     counts: &mut [i64],
+    address: impl Fn(S) -> usize,
 ) -> usize {
     let mut ng = 0;
     let mut start = 0;
@@ -48,7 +51,7 @@ fn map_with_capacity<T, const CAP: usize>(
     }
     let capacity = (2 * slots.len()).next_power_of_two().max(32);
     let shift = 64 - capacity.ilog2();
-    let hash = |slot: *mut T| (((slot.addr() >> 4) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> shift) as usize;
+    let hash = |slot: S| (((address(slot) >> 4) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> shift) as usize;
     let mut table = [u16::MAX; CAP];
     let table = &mut table[..capacity];
     for (id, &slot) in unique[..ng].iter().enumerate() {

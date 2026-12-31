@@ -43,7 +43,7 @@ pub(crate) unsafe fn sift_rs_group_compact_gid_fold(
         let mut imn_buf = [0i64; VEC_LEN];
         let mut imx_buf = [0i64; VEC_LEN];
         let mut n_fb = 0usize;
-        let ng = map_slots(cslots, gsel_s, gid_buf, uniq_buf, &mut all_cnt_buf);
+        let ng = map_slots(cslots, gsel_s, gid_buf, uniq_buf, &mut all_cnt_buf, <*mut _>::addr);
         let gid_by_row = gid_buf.as_ptr();
         let (uniq, all_cnt) = (&uniq_buf[..ng], &all_cnt_buf[..ng]);
         let exact_float = sift_agg_exact_float.load(core::sync::atomic::Ordering::Relaxed);

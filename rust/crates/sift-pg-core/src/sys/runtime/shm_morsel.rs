@@ -24,10 +24,10 @@ pub unsafe fn morsel_queue<'a>(head: *const MorselHead) -> MorselQueue<'a> {
     unsafe { morsel_queue_sized(head, (*head).n_parts()) }
 }
 
-pub unsafe extern "C" fn sift_morsel_claim(head: *const MorselHead, participant: u32, out: *mut Morsel) -> bool {
+pub unsafe extern "C" fn sift_morsel_claim(head: *const MorselHead, participant: u32, m: *mut Morsel) -> bool {
     let claimed = unsafe { morsel_queue(head) }.claim(participant);
-    if let Some(m) = claimed {
-        unsafe { out.write(m) };
+    if let Some(run) = claimed {
+        unsafe { m.write(run) };
     }
     claimed.is_some()
 }

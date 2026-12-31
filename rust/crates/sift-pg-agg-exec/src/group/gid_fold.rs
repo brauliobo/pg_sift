@@ -348,7 +348,14 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                 && vec_ok;
             if use_gid && !mapped {
                 let len = usize::from(n);
-                ng = map_slots(gslots, &g.sel[..len], &mut gid_by_row_buf, &mut uniq_buf, &mut all_cnt_buf);
+                ng = map_slots(
+                    gslots,
+                    &g.sel[..len],
+                    &mut gid_by_row_buf,
+                    &mut uniq_buf,
+                    &mut all_cnt_buf,
+                    <*mut _>::addr,
+                );
                 set.last_ng = ng as u16;
                 set.last_n = n;
                 mapped = true;
