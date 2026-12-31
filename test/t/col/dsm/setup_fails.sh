@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # The setup of shared memory that fails in one session leaves nothing that another session could take for a table: the directory of the shared tables gets its magic last, so the next session
 # sets it up again, and a table enters the directory, and its segment is pinned, only after its setup. The first session of the server fails the setup of the directory, then that of the row locks.
+# Only tables of Format 2 lock rows in shared memory.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 plan 7
 
 node_init sf 91 "autovacuum = off
 dynamic_shared_memory_type = mmap
 sift.async_maintenance = off
+sift.test_create_format1 = off
 sift.test_callback_fault = sift_rs_dsm_dir_init"
 node_start sf || bail "start failed"
 D=$(dir sf)
