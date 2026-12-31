@@ -2,11 +2,12 @@
 
 use super::{Found, Query};
 use crate::hooks::{agg_fn_raises, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe};
-use crate::ile::bounds::{int_const_in_impl, iso_date_cast_bounds_impl};
-use crate::ile::key_rels::{Expr, raw};
+use crate::ile::bounds::{cast_dates, is_constant_in};
+use crate::ile::key_rels::Expr;
 use crate::ile::leaf;
 use crate::plan::consts::{F_AVG_FLOAT4, F_AVG_FLOAT8, F_SUM_FLOAT8_OID as F_SUM_FLOAT8, F_SUM_NUMERIC};
 use sift_abi::pg::{DATEOID, FIRST_NORMAL_OID, TEXTOID, VARHDRSZ};
+use sift_agg_exec::bounds::Range;
 use sift_agg_vexpr::agg_root::agg_json_value_type_safe as gives_json;
 use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::exprs;
@@ -52,7 +53,7 @@ fn set_operation_raises(node: Expr<'_>) -> Found {
 pub(in crate::ile) fn frame_raises(options: i32, ends: [Expr<'_>; 2]) -> Found {
     let is_range = options & sys::FRAMEOPTION_RANGE != 0;
     for end in ends.into_iter().flatten() {
-        if is_range || !int_const_in_impl(raw(Some(end)), 0, i64::MAX, false)? {
+        if is_range || !is_constant_in(Some(end), Range::new(0, i64::MAX), false) {
             return Ok(true);
         }
     }
@@ -75,7 +76,7 @@ pub(in crate::ile) fn sorts_raise(query: Query<'_>) -> Found {
         || set_operation_raises(query.set_operations())?)
 }
 pub(in crate::ile) fn limit_raises(limit: Expr<'_>) -> Found {
-    Ok(limit.is_some() && !int_const_in_impl(raw(limit), 0, i64::MAX, true)?)
+    Ok(limit.is_some() && !is_constant_in(limit, Range::new(0, i64::MAX), true))
 }
 /// Whether the query is an aggregate over all of its rows.
 pub(in crate::ile) fn gives_one_row(query: Query<'_>) -> bool {
@@ -91,7 +92,7 @@ pub(in crate::ile) fn gives_one_row(query: Query<'_>) -> bool {
 }
 
 pub(super) fn cast_raises(cast: PgRef<'_, sys::CoerceViaIO>) -> Found {
-    if cast.resulttype() == DATEOID && iso_date_cast_bounds_impl(raw(Some(cast.node())))?.is_some() {
+    if cast.resulttype() == DATEOID && cast_dates(cast.node())?.is_some() {
         return Ok(false);
     }
     Ok(cast.resulttype() != TEXTOID || !is_builtin_scalar(exprs::type_of(cast.arg())?)?)

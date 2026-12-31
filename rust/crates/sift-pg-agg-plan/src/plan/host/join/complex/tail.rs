@@ -649,21 +649,6 @@ pub fn group_spill_cost(a: *mut PgNode, b: u64, value0: u64) -> Result<u64, Sift
         })
     }?)
 }
-pub fn interval_day_bounds(a: *mut PgNode, b: *mut PgNode, value0: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
-    let (mut lo, mut hi) = (0i64, 0i64);
-    let ok = unsafe {
-        pg_try_call(|| {
-            u64::from(ext::agg_interval_day_bounds(
-                a.cast(),
-                b.cast(),
-                value0.cast(),
-                (&raw mut lo).cast(),
-                (&raw mut hi).cast(),
-            ))
-        })
-    }?;
-    Ok((ok, lo as u64, hi as u64))
-}
 pub fn base_lead_att(
     a: *mut PgNode,
     b: *mut PgNode,

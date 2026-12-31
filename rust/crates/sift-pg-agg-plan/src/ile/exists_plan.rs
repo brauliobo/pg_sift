@@ -31,6 +31,7 @@ use crate::plan::unnest::jsonb::{unnest_array_ok_inner, unnest_exists_rte_inner}
 use core::ffi::c_void;
 use core::{mem, ptr};
 use sift_abi::PgList;
+use sift_abi::pg::DATEOID;
 use sift_host::SiftError;
 use sift_ht::exists_driver::{
     EX_REFUSE_CHILD_UNAVAIL, EX_REFUSE_DIM_BUDGET, EX_REFUSE_DIM_RAISE, EX_REFUSE_FILTER_RAISE, EX_REFUSE_MAX_DIMS,
@@ -43,9 +44,9 @@ use sift_ht::exists_plan::{
 };
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::planner;
+use sift_pg_base::pg::{exprs, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
-use sift_pg_sys::pg as sys;
+use sift_pg_sys::{Node, pg as sys};
 pub fn exists_subplan_impl(clause: *const sift_abi::PgNode) -> Result<*const sift_abi::PgNode, SiftError> {
     if !clause.is_null()
         && node_tag(clause) == TAG_SUBPLAN
@@ -672,19 +673,20 @@ pub(crate) fn main_dims_meta(
                 if all_ok {
                     for row in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(vlists.cast()) } {
                         let c = list_nth(row, col);
-                        let dw = native::literal_raw(c as *mut _, 6, 1082)?;
-                        let fl = dw[1];
-                        let empty = (fl & 1) != 0;
-                        let lo_inf = (fl & 2) != 0;
-                        let hi_inf = (fl & 8) != 0;
+                        // SAFETY: the cell belongs to the query, which is live.
+                        let cell = unsafe { PgRef::<Node>::from_raw(c.cast()) }.and_then(PgRef::cast);
+                        let Some(range) = cell.map_or(Ok(None), |cell| exprs::range(cell, DATEOID))? else {
+                            return Err(SiftError::invariant("a checked cell is a range of dates"));
+                        };
+                        let day = |end: Option<exprs::RangeEnd>| end.map_or(0, |end| end.value as i32);
                         ranges.push(ExDateRangeIr {
-                            empty,
-                            lo_inf,
-                            lo_inc: (fl & 4) != 0,
-                            hi_inf,
-                            hi_inc: (fl & 16) != 0,
-                            lo: if empty || lo_inf { 0 } else { dw[2] as i32 },
-                            hi: if empty || hi_inf { 0 } else { dw[3] as i32 },
+                            empty: range.is_empty,
+                            lo_inf: range.low.is_none(),
+                            lo_inc: range.low.is_some_and(|end| end.inclusive),
+                            hi_inf: range.high.is_none(),
+                            hi_inc: range.high.is_some_and(|end| end.inclusive),
+                            lo: day(range.low),
+                            hi: day(range.high),
                         });
                     }
                 }

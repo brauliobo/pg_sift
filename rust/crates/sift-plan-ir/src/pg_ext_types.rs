@@ -183,14 +183,6 @@ pub struct ApTimestampBounds {
 
 #[repr(C)]
 #[derive(Debug, Default)]
-pub struct ApIntervalBounds {
-    pub ok: u64,
-    pub lo: i64,
-    pub hi: i64,
-}
-
-#[repr(C)]
-#[derive(Debug, Default)]
 pub struct ApNumericKey {
     pub key: u64,
     pub lo: i64,

@@ -3,6 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::ile::bounds::Facts;
 use crate::ile::jsonb;
 use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
@@ -17,6 +18,7 @@ use std::collections::BTreeSet;
 use crate::plan::cte::fold::fold_expression;
 use sift_abi::pg::{DATEOID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_plan_ir::cte::body_driver::{CalEndpointStep, CteBodyHost, EvalColStep};
 use sift_plan_ir::cte::hoist_driver::run_body_only_hoist_where_raises;
 use sift_plan_ir::cte::projection_driver::run_projects_after_join;
@@ -268,11 +270,11 @@ impl CteBodyHost for PgCteHost {
             if expressions::operator_function(opno)? as u32 == F_DATE_PL_INTERVAL && p_list_len(args) == 2 {
                 let a1 = p_list_nth(args, 1);
                 if node_tags(a1).1 == NK_CONST && read::const_isnull(a1) == 0 {
-                    let b = pg::interval_bounds(a1)?;
-                    if b.ok != 0 {
+                    // SAFETY: the interval belongs to the query, which is live.
+                    let interval = unsafe { PgRef::from_raw(a1.cast_const().cast()) };
+                    if let Some(days) = Facts::NONE.interval_days(interval)? {
                         out.kind = 3;
-                        out.val = b.lo;
-                        out.val2 = b.hi;
+                        (out.val, out.val2) = (days.low, days.high);
                         out.child = PgPtr::new(p_list_nth(args, 0));
                     }
                 }

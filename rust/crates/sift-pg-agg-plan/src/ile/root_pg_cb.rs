@@ -62,7 +62,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                     let o0 = pg_fields::operator(a as *const _);
                     let opno = o0 & 0xffff_ffff;
                     let args = pg_fields::op_args(a as *const _);
-                    out[0] = leaf::operator_function(opno)?;
+                    out[0] = sift_pg_base::pg::exprs::function_of(opno as u32, 0)?.into();
                     out[1] = opno;
                     out[2] = pg_fields::op_collation(a as *const _);
                     out[3] = 0;

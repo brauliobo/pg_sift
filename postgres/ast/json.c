@@ -27,7 +27,6 @@
 #include "core/ffi.h"
 #include "core/runtime.h"
 #include "postgres/ffi.h"
-void sift_fields_current_date(const SQLValueFunction *node, uint64 *out) { out[0] = (node->op == SVFOP_CURRENT_DATE); }
 void sift_query_fields(const Query *node, uint64 *out) {
 	out[0] = (uint64) (uintptr_t) (node->cteList);
 	out[1] = (uint64) (uintptr_t) (node->rtable);

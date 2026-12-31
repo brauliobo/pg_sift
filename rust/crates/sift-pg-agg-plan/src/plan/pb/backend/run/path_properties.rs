@@ -1,13 +1,16 @@
 use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
+use crate::ile::bounds::Facts;
+use crate::ile::pg::list_append;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::{invoke, pg};
 use crate::plan::pb::backend::run::*;
 use crate::plan::tail::plan::place_date_shift_keys;
+use sift_agg_exec::bounds::Range;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::pg::borrow::PgRef;
-use sift_pg_base::pg::pg_try_call;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_base::pg::{exprs, pg_try_call};
 use sift_pg_sys::pg::{get_am_name, pnstrdup};
 pub(crate) struct WhyRow {
     pub(crate) store: *mut sift_abi::PgNode,
@@ -528,24 +531,21 @@ pub(crate) fn in_date_range(
     low: *mut sift_abi::PgNode,
     high: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(unsafe {
-        pg_try_call(|| {
-            u64::from(agg_date_in_range(
-                value.cast(),
-                (bounds[0] as u64) as i32,
-                (bounds[1] as u64) as i32,
-                false,
-                low.cast(),
-                high.cast(),
-            ))
-        })
-    }?)
+    // SAFETY: the expression, the conditions and the range table belong to the query, which is live.
+    let (date, facts) = unsafe {
+        let [date, quals] = [value, low].map(|node| PgRef::from_raw(node.cast_const().cast()));
+        (date, Facts { quals, entries: PgListRef::from_raw(high.cast_const().cast()), queries: PgListRef::NIL })
+    };
+    Ok(facts.has_date_in(date, Range::new(bounds[0].into(), bounds[1].into()), false)?.into())
 }
 pub(crate) fn append_quals(
     left: *mut sift_abi::PgNode,
     right: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe { agg_append_and_quals(left.cast(), right.cast()) }.map(|p| p.cast::<sift_abi::PgNode>())?)
+    let mut items = Vec::new();
+    // SAFETY: the conditions belong to the query, which is live.
+    exprs::conjuncts(unsafe { PgRef::from_raw(right.cast_const().cast()) }, &mut items);
+    items.into_iter().try_fold(left, |list, item| Ok(list_append(list.cast(), item.as_ptr().cast())?.cast()))
 }
 pub(crate) fn refuse_init_pg() -> Result<(), SiftError> {
     op_d(1, 5, crate::plan::host::operations::ApPlanHooks::default())?;

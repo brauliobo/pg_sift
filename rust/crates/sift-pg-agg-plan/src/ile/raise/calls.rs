@@ -2,6 +2,7 @@
 
 use super::names::Scope;
 use super::{Found, Item, Query, RaiseWalk, support};
+use crate::ile::bounds::Facts;
 use crate::ile::{leaf, native};
 use crate::ile_pg_entry;
 use crate::plan::node::RECORDOID;
@@ -132,9 +133,11 @@ impl<'a> RaiseWalk<'a> {
         let queries = self.visible_queries();
         let nodes: Vec<_> = queries.iter().map(|query| query.node()).collect();
         Ok(Scope {
-            quals: self.quals.filter(|_| self.active.is_empty() && self.queries.len() == self.base_queries),
-            entries: queries.last().map_or(PgListRef::NIL, |query| query.rtable()),
-            queries: exprs::list_of(&nodes)?,
+            facts: Facts {
+                quals: self.quals.filter(|_| self.active.is_empty() && self.queries.len() == self.base_queries),
+                entries: queries.last().map_or(PgListRef::NIL, |query| query.rtable()),
+                queries: exprs::list_of(&nodes)?,
+            },
             ignore_bc_trunc: self.flags.ignore_bc_trunc,
         })
     }

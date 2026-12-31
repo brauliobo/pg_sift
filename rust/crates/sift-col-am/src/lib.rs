@@ -5,7 +5,6 @@
 //! SQL dispatch (`src/col/am/`).
 
 pub mod am_orch;
-pub mod bounds_eval;
 pub mod cluster;
 pub mod col_names_orch;
 pub mod dictcache;

@@ -144,11 +144,9 @@ SiftStatus sift_ile_parameter(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3
 	); }
 SiftStatus sift_ile_expression(void *arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) {
 	if (arg1 != 2 && arg1 != 13) {
-		out[0] = arg1 == 6 ? IsTransactionState()
-			: arg1 == 7 ? bms_is_subset(P(const Bitmapset, arg0), P(const Bitmapset, arg2))
+		out[0] = arg1 == 7 ? bms_is_subset(P(const Bitmapset, arg0), P(const Bitmapset, arg2))
 			: arg1 == 8 ? bms_is_empty(P(const Bitmapset, arg0))
 			: arg1 == 9 ? list_member_int(P(const List, arg0), (int) arg2)
-			: arg1 == 14 ? is_andclause(P(const void, arg0))
 			: U(get_tle_by_resno(P(List, arg0), (AttrNumber) arg2));
 		return SIFT_STATUS_OK;
 	}

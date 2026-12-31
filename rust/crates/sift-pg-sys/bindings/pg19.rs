@@ -70,7 +70,6 @@ opaque!(
     PortalData,
     ProjectionInfo,
     PublicationDesc,
-    RangeType,
     RawStmt,
     RelAggInfo,
     ReorderBuffer,
@@ -2475,7 +2474,9 @@ pub struct MinMaxExpr {
     pub args: *mut List,
     pub location: ParseLoc,
 }
-impl SQLValueFunctionOp {}
+impl SQLValueFunctionOp {
+    pub const SVFOP_CURRENT_DATE: SQLValueFunctionOp = SQLValueFunctionOp(0);
+}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct SQLValueFunctionOp(pub ::core::ffi::c_uint);
@@ -6350,6 +6351,12 @@ pub struct TypeCacheEntry {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct RangeType {
+    pub vl_len_: int32,
+    pub rangetypid: Oid,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct RangeBound {
     pub val: Datum,
     pub infinite: bool,
@@ -8096,6 +8103,7 @@ unsafe extern "C-unwind" {
     pub fn numeric_float8_no_overflow(fcinfo: FunctionCallInfo) -> Datum;
     pub fn format_type_be(type_oid: Oid) -> *mut ::core::ffi::c_char;
     pub fn quote_literal_cstr(rawstr: *const ::core::ffi::c_char) -> *mut ::core::ffi::c_char;
+    pub fn GetSQLCurrentDate() -> DateADT;
     pub static months: [*const ::core::ffi::c_char; 0usize];
     pub static days: [*const ::core::ffi::c_char; 0usize];
     pub fn date2j(year: ::core::ffi::c_int, month: ::core::ffi::c_int, day: ::core::ffi::c_int) -> ::core::ffi::c_int;
@@ -8202,6 +8210,13 @@ unsafe extern "C-unwind" {
     pub fn free_attstatsslot(sslot: *mut AttStatsSlot);
     pub fn get_namespace_name(nspid: Oid) -> *mut ::core::ffi::c_char;
     pub fn lookup_type_cache(type_id: Oid, flags: ::core::ffi::c_int) -> *mut TypeCacheEntry;
+    pub fn range_deserialize(
+        typcache: *mut TypeCacheEntry,
+        range: *const RangeType,
+        lower: *mut RangeBound,
+        upper: *mut RangeBound,
+        empty: *mut bool,
+    );
     pub fn make_range(
         typcache: *mut TypeCacheEntry,
         lower: *mut RangeBound,
@@ -8389,27 +8404,47 @@ pub const FLOAT8ARRAYOID: Oid = 1022;
 pub const FLOAT8OID: Oid = 701;
 pub const FRAMEOPTION_RANGE: i32 = 2;
 pub const FUNC_MAX_ARGS: i32 = 100;
+pub const F_CHARACTER_LENGTH_TEXT: Oid = 1369;
+pub const F_CHAR_LENGTH_TEXT: Oid = 1381;
 pub const F_COUNT_: Oid = 2803;
 pub const F_COUNT_ANY: Oid = 2147;
+pub const F_DATERANGE_DATE_DATE: Oid = 3941;
+pub const F_DATERANGE_DATE_DATE_TEXT: Oid = 3942;
 pub const F_DATE_GT: Oid = 1089;
 pub const F_DATE_LT: Oid = 1087;
+pub const F_DATE_TIMESTAMP: Oid = 2029;
+pub const F_DATE_TIMESTAMPTZ: Oid = 1178;
 pub const F_DATE_TRUNC_TEXT_TIMESTAMP: Oid = 2020;
 pub const F_DATE_TRUNC_TEXT_TIMESTAMPTZ: Oid = 1217;
+pub const F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT: Oid = 1284;
+pub const F_ELEM_CONTAINED_BY_RANGE: Oid = 3860;
 pub const F_EQSEL: Oid = 101;
+pub const F_EXTRACT_TEXT_DATE: Oid = 6199;
 pub const F_FLOAT8GT: Oid = 297;
 pub const F_FLOAT8LT: Oid = 295;
 pub const F_FLOAT8_FLOAT4: Oid = 311;
+pub const F_GENERATE_SERIES_INT4_INT4: Oid = 1067;
+pub const F_GENERATE_SERIES_INT4_INT4_INT4: Oid = 1066;
+pub const F_GENERATE_SERIES_INT8_INT8: Oid = 1069;
+pub const F_GENERATE_SERIES_INT8_INT8_INT8: Oid = 1068;
 pub const F_INT2GT: Oid = 146;
 pub const F_INT2LT: Oid = 64;
 pub const F_INT4EQ: Oid = 65;
 pub const F_INT4GT: Oid = 147;
 pub const F_INT4LT: Oid = 66;
+pub const F_INT4_INT2: Oid = 313;
+pub const F_INT4_NUMERIC: Oid = 1744;
 pub const F_INT8GT: Oid = 470;
 pub const F_INT8LT: Oid = 469;
+pub const F_INT8_INT2: Oid = 754;
+pub const F_INT8_INT4: Oid = 481;
 pub const F_JSONB_ARRAY_LENGTH: Oid = 3207;
 pub const F_JSONB_OBJECT_FIELD_TEXT: Oid = 3214;
 pub const F_JSONB_OUT: Oid = 3804;
 pub const F_JSON_BUILD_OBJECT_ANY: Oid = 3200;
+pub const F_LENGTH_BPCHAR: Oid = 1318;
+pub const F_LENGTH_TEXT: Oid = 1317;
+pub const F_OCTET_LENGTH_TEXT: Oid = 1374;
 pub const F_PERCENTILE_CONT_FLOAT8_FLOAT8: Oid = 3974;
 pub const F_PERCENTILE_DISC_FLOAT8_ANYELEMENT: Oid = 3972;
 pub const F_RANGE_CONTAINED_BY: Oid = 3861;
@@ -8419,6 +8454,8 @@ pub const F_RANGE_OVERLAPS: Oid = 3857;
 pub const F_ROW_NUMBER: Oid = 3100;
 pub const F_STRING_AGG_TEXT_TEXT: Oid = 3538;
 pub const F_TEXTOUT: Oid = 47;
+pub const F_TIMESTAMPTZ_DATE: Oid = 1174;
+pub const F_TIMESTAMP_DATE: Oid = 2024;
 pub const F_TSVECTOROUT: Oid = 3611;
 pub const F_UNNEST_ANYARRAY: Oid = 2331;
 pub const F_VARCHAROUT: Oid = 1047;
@@ -8935,6 +8972,7 @@ layout!(JsonbValue, 32, 8, [type_ 0, val 8]);
 layout!(JsonPath, 8, 4, [vl_len_ 0, header 4, data 8]);
 layout!(AttStatsSlot, 64, 8, [staop 0, stacoll 4, valuetype 8, values 16, nvalues 24, numbers 32, nnumbers 40, values_arr 48, numbers_arr 56]);
 layout!(TypeCacheEntry, 496, 8, [type_id 0, type_id_hash 4, typlen 8, typbyval 10, typalign 11, typstorage 12, typtype 13, typrelid 16, typsubscript 20, typelem 24, typarray 28, typcollation 32, btree_opf 36, btree_opintype 40, hash_opf 44, hash_opintype 48, eq_opr 52, lt_opr 56, gt_opr 60, cmp_proc 64, hash_proc 68, hash_extended_proc 72, eq_opr_finfo 80, cmp_proc_finfo 128, hash_proc_finfo 176, hash_extended_proc_finfo 224, tupDesc 272, tupDesc_identifier 280, rngelemtype 288, rng_opfamily 296, rng_collation 300, rng_cmp_proc_finfo 304, rng_canonical_finfo 352, rng_subdiff_finfo 400, rngtype 448, domainBaseType 456, domainBaseTypmod 460, domainData 464, flags 472, enumData 480, nextDomain 488]);
+layout!(RangeType, 8, 4, [vl_len_ 0, rangetypid 4]);
 layout!(RangeBound, 16, 8, [val 0, infinite 8, inclusive 9, lower 10]);
 layout!(EstimationInfo, 4, 4, [flags 0]);
 layout!(VariableStatData, 48, 8, [var 0, rel 8, statsTuple 16, freefunc 24, vartype 32, atttype 36, atttypmod 40, isunique 44, acl_ok 45]);

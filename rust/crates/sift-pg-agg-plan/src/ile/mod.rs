@@ -1,6 +1,5 @@
 use sift_pg_base::pg::frame::global as pg_global;
-pub mod bounds;
-pub mod bounds_exists;
+pub(crate) mod bounds;
 pub mod dim_keys;
 pub mod exists_plan;
 mod exists_raise;
@@ -45,10 +44,9 @@ macro_rules! ile_pg_entry {
     };
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_ile: sift_pg_base::FnTable<47> = sift_pg_base::FnTable([
-    bounds_exists::agg_date_in_range as *const (),
-    bounds_exists::agg_int_const_in as *const (),
-    bounds_exists::agg_interval_day_bounds as *const (),
+pub static sift_vtbl_agg_plan_ile: sift_pg_base::FnTable<46> = sift_pg_base::FnTable([
+    bounds::agg_date_in_range as *const (),
+    bounds::agg_int_const_in as *const (),
     safety::agg_rte_raises_itself as *const (),
     safety::agg_type_user_compared as *const (),
     host_spec::sift_agg_spec_of_source as *const (),

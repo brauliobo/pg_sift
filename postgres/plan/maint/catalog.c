@@ -155,7 +155,6 @@ SiftStatus sift_ile_guc(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) 
 				   : arg0 == 2 ? agg_coll_det((Oid)arg1)
 							   : sift_agg_type_native((Oid)arg1)));
 	); }
-SiftStatus sift_ile_funcname(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(get_func_name((Oid)arg0)))); }
 SiftStatus sift_ile_atttype(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Oid a = InvalidOid, b = InvalidOid;
 		int32 m = -1;
@@ -374,7 +373,6 @@ SiftStatus sift_ile_setting(uint64 arg0, uint64 arg1, List *arg2, const Query *a
 	); }
 SiftStatus sift_ile_body(FuncExpr *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(ile_sql_body_queries(arg0)))); }
 SiftStatus sift_ile_predicate(uint64 arg1, uint64 arg2, uint64 arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (DatumGetBool(OidFunctionCall1Coll((Oid)arg1, (Oid)arg2, ObjectIdGetDatum((Oid)arg3))))); }
-SiftStatus sift_ile_opcode(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (get_opcode((Oid)arg0))); }
 SiftStatus sift_ile_opfamily_member(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (get_opfamily_member((Oid)arg0, (Oid)arg1, (Oid)arg2, (int16)arg3))); }
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE

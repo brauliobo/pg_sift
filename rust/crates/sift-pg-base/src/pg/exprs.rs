@@ -3,9 +3,10 @@
 use super::borrow::{PgListRef, PgOidList, PgRef};
 use super::planner::{live, raw, raw_list, raw_node};
 use super::{externs, guard};
-use core::ffi::c_int;
+use crate::guard::opt_slice;
+use core::ffi::{CStr, c_int};
 use core::ptr;
-use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, TEXTOID};
+use sift_abi::pg::{BOOLOID, INT2OID, INT4OID, INT8OID, INTERVALOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_sys::Node;
 use sift_pg_sys::pg::{self as sys, NodeTag};
@@ -64,7 +65,7 @@ pub fn text(constant: PgRef<'_, sys::Const>) -> Result<Option<String>, SiftError
     // SAFETY: the call gives the bytes of the packed value, which lives in the current memory context.
     let bytes = unsafe {
         let start = externs::sift_f2e_pg_varlena_bytes(packed.cast(), &raw mut len);
-        crate::guard::opt_slice(start.cast::<u8>(), len as usize)
+        opt_slice(start.cast::<u8>(), len as usize)
     };
     Ok(Some(String::from_utf8_lossy(bytes).into_owned()))
 }
@@ -201,4 +202,93 @@ pub fn check_stack() -> Result<(), SiftError> {
 pub fn in_parallel_mode() -> Result<bool, SiftError> {
     // SAFETY: the call reads only the state of this backend.
     Ok(guard(|| unsafe { sys::IsInParallelMode() })?)
+}
+
+/// Whether two expressions are the same but for their place in the text of the query.
+pub fn equal(a: Option<Expr<'_>>, b: Option<Expr<'_>>) -> Result<bool, SiftError> {
+    // SAFETY: the expressions are live, or null.
+    Ok(guard(|| unsafe { sys::equal(raw_node(a).cast(), raw_node(b).cast()) })?)
+}
+/// `None` when there is no such function.
+pub fn function_name(function: u32) -> Result<Option<String>, SiftError> {
+    // SAFETY: the catalog lookup takes any OID and gives a new string, or null.
+    unsafe {
+        let name = guard(|| sys::get_func_name(function))?;
+        let owned = (!name.is_null()).then(|| CStr::from_ptr(name).to_string_lossy().into_owned());
+        if owned.is_some() {
+            guard(|| sys::pfree(name.cast()))?;
+        }
+        Ok(owned)
+    }
+}
+/// The date of `CURRENT_DATE`; `None` outside a transaction.
+pub fn current_date() -> Result<Option<i32>, SiftError> {
+    // SAFETY: the calls read only the state of this backend.
+    Ok(guard(|| unsafe { sys::IsTransactionState().then(|| sys::GetSQLCurrentDate()) })?)
+}
+/// `None` for NULL and for a constant of another type.
+pub fn interval(constant: PgRef<'_, sys::Const>) -> Option<sys::Interval> {
+    let value = constant.value().filter(|_| constant.consttype() == INTERVALOID)?;
+    // SAFETY: a value of this type points to an interval, which lives with the constant.
+    Some(unsafe { *(value as *const sys::Interval) })
+}
+
+/// An end of a range; its value has the type of the elements.
+#[derive(Clone, Copy, Debug)]
+pub struct RangeEnd {
+    pub value: sys::Datum,
+    pub inclusive: bool,
+}
+/// The ends of a range; `None` for one that is not bounded.
+#[derive(Clone, Copy, Debug)]
+pub struct RangeEnds {
+    pub is_empty: bool,
+    pub low: Option<RangeEnd>,
+    pub high: Option<RangeEnd>,
+}
+/// The value of a constant range of elements of type `element`; `None` for NULL and for a constant of another type.
+pub fn range(constant: PgRef<'_, sys::Const>, element: u32) -> Result<Option<RangeEnds>, SiftError> {
+    let Some(value) = constant.value() else { return Ok(None) };
+    // SAFETY: the type cache tells that the value is a range of these elements, which are passed by value or copied.
+    let ends = guard(|| unsafe {
+        let kind = sys::lookup_type_cache(constant.consttype(), sys::TYPECACHE_RANGE_INFO as c_int);
+        if (*kind).rngelemtype.is_null() || (*(*kind).rngelemtype).type_id != element {
+            return None;
+        }
+        let mut is_empty = false;
+        let mut low = sys::RangeBound { val: 0, infinite: false, inclusive: false, lower: true };
+        let mut high = sys::RangeBound { lower: false, ..low };
+        let range = sys::pg_detoast_datum(value as *mut _).cast();
+        sys::range_deserialize(kind, range, &raw mut low, &raw mut high, &raw mut is_empty);
+        Some((is_empty, [low, high]))
+    })?;
+    let end = |end: sys::RangeBound| (!end.infinite).then_some(RangeEnd { value: end.val, inclusive: end.inclusive });
+    Ok(ends.map(|(is_empty, [low, high])| RangeEnds { is_empty, low: end(low), high: end(high) }))
+}
+/// The items of a constant array of integers; `None` for NULL and for a constant of another type.
+pub fn integer_items(constant: PgRef<'_, sys::Const>) -> Result<Option<Vec<Option<i64>>>, SiftError> {
+    let Some(value) = constant.value() else { return Ok(None) };
+    // SAFETY: the catalog lookup takes any OID.
+    let kind = guard(|| unsafe { sys::get_element_type(constant.consttype()) })?;
+    let read: fn(sys::Datum) -> i64 = match kind {
+        INT2OID => |item| i64::from(item as i16),
+        INT4OID => |item| i64::from(item as i32),
+        INT8OID => |item| item as i64,
+        _ => return Ok(None),
+    };
+    let (mut items, mut nulls, mut count) = (ptr::null_mut(), ptr::null_mut(), 0);
+    // SAFETY: the value is an array of this type; the call gives two new arrays with an item for each of its own.
+    unsafe {
+        guard(|| {
+            let array = sys::pg_detoast_datum(value as *mut _).cast();
+            sys::deconstruct_array_builtin(array, kind, &raw mut items, &raw mut nulls, &raw mut count);
+        })?;
+        let (values, is_null) = (opt_slice(items, count as usize), opt_slice(nulls, count as usize));
+        let owned = values.iter().zip(is_null).map(|(&item, &is_null)| (!is_null).then(|| read(item))).collect();
+        guard(|| {
+            sys::pfree(items.cast());
+            sys::pfree(nulls.cast());
+        })?;
+        Ok(Some(owned))
+    }
 }

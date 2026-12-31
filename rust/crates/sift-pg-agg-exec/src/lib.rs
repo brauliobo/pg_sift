@@ -96,8 +96,6 @@ pub use crate::par::keytab as par_keytab;
 #[cfg(feature = "host-pg")]
 pub use crate::par::plan as par_plan;
 #[cfg(feature = "host-pg")]
-pub use crate::scan::bounds;
-#[cfg(feature = "host-pg")]
 pub use crate::scan::gather;
 pub use crate::vexpr::agg_kern as kern;
 #[cfg(feature = "host-pg")]

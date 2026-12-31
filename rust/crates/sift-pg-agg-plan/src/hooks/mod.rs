@@ -62,7 +62,6 @@ mod stream;
 mod sys;
 mod table;
 mod vector_exec;
-mod vector_exec_bounds;
 mod vector_exec_sip;
 mod vector_exec_vexpr;
 pub use crate::hooks::exec_window::*;
@@ -92,7 +91,6 @@ pub use stream::*;
 pub use sys::*;
 pub use table::*;
 pub use vector_exec::*;
-pub use vector_exec_bounds::*;
 pub use vector_exec_sip::*;
 pub use vector_exec_vexpr::*;
 #[derive(Clone, Copy, Debug)]

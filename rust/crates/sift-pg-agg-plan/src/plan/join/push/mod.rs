@@ -1,6 +1,7 @@
 #[cfg(feature = "host-pg")]
 pub mod exec;
 use crate::abi::consts::BTEQUAL_STRATEGY;
+use crate::ile::bounds::Facts;
 use crate::plan::abi::star::{SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI};
 use crate::plan::consts::INDEX_VAR;
 use crate::plan::consts::{
@@ -644,8 +645,14 @@ impl ExprMutate for StripNowCtx {
                     let parse = join_host::structs::planner(root.cast())?[0];
                     let rtable = crate::pg::node_ptr(join_host::structs::query_flags(parse)?[1]);
                     let plist = list_make_ptrs(&[parse])?;
-                    let iv = join_host::complex::tail::interval_day_bounds(iv_arg.cast(), rtable, plist)?;
-                    if iv.0 != 0 && push_now_ts_bounds_ok(kind == 2, now_ts, iv.1 as i64, iv.2 as i64) {
+                    // SAFETY: the interval, the range table and the list belong to the query, which is live.
+                    let (interval, entries, queries) = unsafe {
+                        let [entries, queries] =
+                            [rtable, plist.cast()].map(|list| PgListRef::from_raw(list.cast_const().cast()));
+                        (PgRef::from_raw(iv_arg.cast()), entries, queries)
+                    };
+                    let days = Facts { quals: None, entries, queries }.interval_days(interval)?;
+                    if days.is_some_and(|days| push_now_ts_bounds_ok(kind == 2, now_ts, days.low, days.high)) {
                         let ty = join_host::complex::type_layout(OID_TIMESTAMPTZ)?;
                         return join_host::make_const(OID_TIMESTAMPTZ, ty.0, now_ts as u64, ty.1).map(|v| u64_p(v[0]));
                     }

@@ -9,8 +9,6 @@ use crate::hooks::{
     cachebudget_ops_sift_cache_delete_context as sift_cache_delete_context, rel_secured, score_exprs,
     sift_cache_register, sift_stats_refusal, sift_xact_touch,
 };
-use crate::ile::bounds::agg_append_and_quals;
-use crate::ile::bounds_exists::agg_date_in_range;
 use crate::pg::externs::{appendBinaryStringInfo, get_rel_name};
 use crate::plan::cte::exports::{
     sift_agg_inline_laterals, sift_agg_inline_mappings, sift_agg_place_dimension_unnests,

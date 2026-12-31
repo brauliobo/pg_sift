@@ -656,11 +656,6 @@ AP_PG_CALL(sift_ap_evaluate_step, (uint64 flags, int64 temporal, void *start, vo
 		out->node = makeConst(num ? NUMERICOID : c0->consttype, -1, InvalidOid, num ? -1 : sizeof(Timestamp), cx.nxt, false, !num);
 		out->next = num ? 0 : (uint64) DatumGetTimestamp(cx.nxt);
 	})
-AP_PG_CALL(sift_ap_interval_bounds, (void *node, ApIntervalBounds *out, SiftErrBuf *err),
-	int64		lo = 0, hi = 0;
-	out->ok = agg_interval_day_bounds((Node *) node, NIL, NIL, &lo, &hi);
-	out->lo = lo;
-	out->hi = hi)
 AP_PG_CALL(
 	sift_ap_numeric_key, (uint64 value, uint64 nearest, int64 digits, ApNumericKey *out, SiftErrBuf *err),
 	out->lo = digits;

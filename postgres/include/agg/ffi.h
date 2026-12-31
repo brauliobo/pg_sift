@@ -194,8 +194,7 @@ extern void sift_agg_fifo_put(SiftAggFifo *f, TupleDesc desc, const Datum *value
 extern TupleTableSlot *sift_agg_fifo_get(SiftAggFifo *f, TupleTableSlot *slot);
 extern void sift_agg_fifo_clear(SiftAggFifo *f);
 extern bool agg_int_const_in(Node *n, int64 lo, int64 hi, bool null_ok);
-extern bool agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals, List *rtable);
-extern bool agg_interval_day_bounds(Node *n, List *rtable, List *queries, int64 *min_days, int64 *max_days);
+extern bool agg_date_in_range(Node *n, int32 lo, int32 hi);
 extern void sift_agg_live_register(void);
 #define sift_agg_pct_positions ((void (*)(double fraction, int64 n, int64 *lo, int64 *hi)) sift_vtbl_agg_exec_host_pg[57])
 static inline bool
@@ -392,7 +391,7 @@ extern bool sift_agg_json_check_vatt_safe(const AggPlan *p, int attno);
 extern Node *sift_agg_strip_safe_json_casts(AggPlan *p, Node *node);
 #define sift_agg_jsonb_srf_want_type ((const char *(*)(Oid funcid)) sift_vtbl_agg_plan_host_pg[144])
 extern PGDLLIMPORT const CustomScanMethods sift_agg_sip_plan_methods;
-#define sift_agg_sip_rel_paths ((void (*)(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)) sift_vtbl_agg_plan_ile[34])
+#define sift_agg_sip_rel_paths ((void (*)(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)) sift_vtbl_agg_plan_ile[33])
 extern Plan *sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 extern int sift_agg_sip_read_attrs(Relation heap, const List *exprs, Index relid, AttrNumber *atts);
 extern CustomScan *sift_agg_sip_plan_init(RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, const CustomScanMethods *methods, int priv_a, int priv_b);

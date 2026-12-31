@@ -20,13 +20,12 @@ use sift_pg_base::pg::exprs;
 use sift_pg_base::pg::tree::any_child;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::Node;
-use sift_pg_sys::pg::{self as sys, NodeTag};
+use sift_pg_sys::pg::{self as sys, F_INT4_NUMERIC, NodeTag};
 
 const INT2ARRAYOID: u32 = 1005;
 const FLOAT8ARRAYOID: u32 = 1022;
 const COMPOSITE: u64 = b'c' as u64;
 const MAX_TYPE_DEPTH: i32 = 8;
-const F_INT4_NUMERIC: u32 = 1744;
 const F_INT2_NUMERIC: u32 = 1783;
 /// The operators that match a regular expression; the last four ignore case.
 const MATCHES: [&str; 8] = [
@@ -45,8 +44,11 @@ type List<'a> = PgListRef<'a, Node>;
 fn is_of_user(function: u64) -> bool {
     function >= u64::from(FIRST_NORMAL_OID)
 }
+fn function_of(operator: u64) -> Result<u32, SiftError> {
+    exprs::function_of(operator as u32, 0)
+}
 fn is_user_operator(operator: u64) -> Found {
-    Ok(is_of_user(operator) || (operator != 0 && is_of_user(leaf::operator_function(operator)?)))
+    Ok(is_of_user(operator) || (operator != 0 && is_of_user(function_of(operator)?.into())))
 }
 pub(in crate::ile) fn is_user_range(kind: u32) -> Found {
     if kind < FIRST_NORMAL_OID {
@@ -190,9 +192,7 @@ pub(in crate::ile) fn joins_by_user(family: u32, left: u32, right: u32) -> Found
     let equal = native::opfamily_member(group, left, right, BTEQUAL_STRATEGY)?;
     if equal != 0 {
         let hashes = native::operators_raw(0, equal, 0, 0, 0)?;
-        if is_of_user(leaf::operator_function(equal)?)
-            || (hashes[0] != 0 && hashes[1..3].iter().any(|&f| is_of_user(f)))
-        {
+        if is_of_user(function_of(equal)?.into()) || (hashes[0] != 0 && hashes[1..3].iter().any(|&f| is_of_user(f))) {
             return Ok(true);
         }
     }
@@ -255,7 +255,7 @@ impl<'a> RaiseWalk<'a> {
             if native::operators_raw(0, u64::from(call.opno()), 0, 0, 0)?[0] == 0 || equal[0] == 0 {
                 continue;
             }
-            let (function, collation) = (leaf::operator_function(equal[1])? as u32, call.inputcollid());
+            let (function, collation) = (function_of(equal[1])?, call.inputcollid());
             if self.hash_raises(call.opno(), [left, right], collation)?
                 || self.support_raises(function, exprs::list_of(&[right, right])?, BOOLOID, collation)?
             {

@@ -849,59 +849,11 @@ sift_ile_transitions(uint64 arg0, uint64 arg1, Timestamp *arg2, uint64 arg3, uin
 		(void)0;
 	); }
 
-SiftStatus sift_ile_literal(const Const *arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		{
-			if (arg1 == 4) {
-				Jsonb *j = DatumGetJsonbP(arg0->constvalue);
-				uint64 fl = (uint64)JB_ROOT_IS_OBJECT(j) | ((uint64)JB_ROOT_IS_SCALAR(j) << 1);
-				{
-					out[0] = (((Pointer)j != DatumGetPointer(arg0->constvalue) ? (pfree(j), fl) : fl));
-					goto done;
-				}
-			}
-			if (arg1 == 6) {
-				RangeType *r = DatumGetRangeTypeP(arg0->constvalue);
-				TypeCacheEntry *tc = lookup_type_cache(RangeTypeGetOid(r), TYPECACHE_RANGE_INFO);
-				RangeBound lo, hi;
-				bool em = false;
-				if (!tc || !tc->rngelemtype || tc->rngelemtype->type_id != (Oid)arg2) {
-					out[0] = (0);
-					goto done;
-				}
-				{
-					out[0] = (range_deserialize(tc, r, &lo, &hi, &em),
-							  p4(out, 1,
-								 (uint64)em | ((uint64)lo.infinite << 1) | ((uint64)lo.inclusive << 2) |
-									 ((uint64)hi.infinite << 3) | ((uint64)hi.inclusive << 4) |
-									 ((uint64)(!em && !lo.infinite && (Oid)arg2 == DATEOID &&
-											   DATE_NOT_FINITE(DatumGetDateADT(lo.val)))
-									  << 5) |
-									 ((uint64)(!em && !hi.infinite && (Oid)arg2 == DATEOID &&
-											   DATE_NOT_FINITE(DatumGetDateADT(hi.val)))
-									  << 6),
-								 (uint64)lo.val, (uint64)hi.val));
-					goto done;
-				}
-			}
-			{
-				out[0] = (arg1 == 0	  ? p3(out, (uint64)(int64)DatumGetDateADT(arg0->constvalue),
-										   DATE_IS_NOBEGIN(DatumGetDateADT(arg0->constvalue)),
-										   DATE_IS_NOEND(DatumGetDateADT(arg0->constvalue)))
-						  : arg1 == 1 ? p2(out, (uint64)DatumGetTimestamp(arg0->constvalue),
-										   TIMESTAMP_NOT_FINITE(DatumGetTimestamp(arg0->constvalue)))
-						  : arg1 == 2 ? p4(out, INTERVAL_NOT_FINITE(DatumGetIntervalP(arg0->constvalue)),
-										   (uint64)(int64)DatumGetIntervalP(arg0->constvalue)->month,
-										   (uint64)(int64)DatumGetIntervalP(arg0->constvalue)->day,
-										   (uint64)DatumGetIntervalP(arg0->constvalue)->time)
-						  : arg1 == 3 ? p2(out, !DATE_NOT_FINITE(GetSQLCurrentDate()),
-										   (uint64)(int64)GetSQLCurrentDate())
-									  : p2(out, U(VARDATA_ANY(DatumGetTextPP(arg0->constvalue))),
-										   (uint64)VARSIZE_ANY_EXHDR(DatumGetTextPP(arg0->constvalue))));
-				goto done;
-			}
-		}
-	done:
-		(void)0;
+SiftStatus sift_ile_json_flags(const Const *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
+		Jsonb *j = DatumGetJsonbP(arg0->constvalue);
+		out[0] = (uint64)JB_ROOT_IS_OBJECT(j) | ((uint64)JB_ROOT_IS_SCALAR(j) << 1);
+		if ((Pointer)j != DatumGetPointer(arg0->constvalue))
+			pfree(j);
 	); }
 SiftStatus sift_ile_bytes(void *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const struct varlena *v = (const struct varlena *)DatumGetByteaPP(P(const Const, arg0)->constvalue);
@@ -925,10 +877,3 @@ SiftStatus sift_ile_const_info(const Const *arg0, uint64 *out) {
 }
 SiftStatus sift_ile_text(const Const *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(TextDatumGetCString(arg0->constvalue)))); }
 SiftStatus sift_ile_uuid(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(DatumGetUUIDP((Datum)arg0)->data))); }
-SiftStatus sift_ile_time_limits(uint64 *out) {
-	out[0] = (p6(out, (uint64)(int64)(DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE),
-				 (uint64)(int64)(DATE_END_JULIAN - POSTGRES_EPOCH_JDATE - 1),
-				 (uint64)(int64)(TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1), (uint64)USECS_PER_DAY,
-				 (uint64)MIN_TIMESTAMP, (uint64)END_TIMESTAMP));
-	return SIFT_STATUS_OK;
-}

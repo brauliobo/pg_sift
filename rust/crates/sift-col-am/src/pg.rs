@@ -3,9 +3,7 @@
 pub use sift_abi::pg::BOOLOID;
 
 pub(crate) const BT_EQ: i32 = 3;
-pub(crate) const BT_GE: i32 = 4;
 pub(crate) const BT_GT: i32 = 5;
-pub(crate) const BT_LE: i32 = 2;
 pub(crate) const BT_LT: i32 = 1;
 pub use sift_abi::pg::DATEOID;
 

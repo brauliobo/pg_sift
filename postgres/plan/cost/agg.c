@@ -308,7 +308,7 @@ SiftStatus sift_pg_f2agg_agg_node_alone(void *p_0, bool *b_0, SiftErrBuf *err) {
 SiftStatus sift_pg_f2agg_agg_cells_pgexpr_ok(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = sift_agg_cells_pgexpr_ok((const Node *) p_0))); }
 SiftStatus sift_pg_f2agg_agg_coll_det(uint32 w_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_coll_det((Oid) w_1))); }
 SiftStatus sift_pg_f2agg_contain_var_clause(void *p_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = contain_var_clause((Node *) p_0))); }
-SiftStatus sift_pg_f2agg_agg_date_in_range(void *p_0, int64 i_0, int64 i_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_date_in_range((Node *) p_0, i_0, i_1, false, NULL, NIL))); }
+SiftStatus sift_pg_f2agg_agg_date_in_range(void *p_0, int64 i_0, int64 i_1, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*b_0) = agg_date_in_range((Node *) p_0, i_0, i_1))); }
 SiftStatus sift_pg_f2agg_make_ands_implicit(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = make_ands_implicit(canonicalize_qual((Expr *) (*p_0), true)))); }
 SiftStatus sift_pg_f2agg_search_sys_cache3(uint32 w_1, int32 s_0, double *f_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		AttStatsSlot slot;

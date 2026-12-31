@@ -1,5 +1,4 @@
 #[cfg(feature = "host-pg")]
-pub mod bounds;
 #[cfg(feature = "host-pg")]
 pub mod col;
 #[cfg(feature = "host-pg")]

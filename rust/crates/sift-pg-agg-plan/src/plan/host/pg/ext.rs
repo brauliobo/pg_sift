@@ -2,10 +2,10 @@ use super::*;
 use core::ffi::c_void;
 pub(crate) use sift_plan_ir::pg_ext_types::{
     ApAggregate, ApAttrType, ApClass, ApColumnStats, ApConstant, ApConstraint, ApDisabled, ApDouble,
-    ApEqualityOperator, ApEvalValue, ApExpressionInfo, ApHashOperators, ApIndex, ApInteger, ApIntervalBounds,
-    ApJoinSupport, ApJsonSizes, ApNumericKey, ApPageCosts, ApPathArgs, ApPathNext, ApPathPrefix, ApProcedure,
-    ApQualCost, ApRangeBounds, ApRangeDates, ApRecordValue, ApRestrictionStats, ApSortCost, ApSortOperators,
-    ApTimestampBounds, ApTransaction, ApTypeLayout, ApVariableRange,
+    ApEqualityOperator, ApEvalValue, ApExpressionInfo, ApHashOperators, ApIndex, ApInteger, ApJoinSupport, ApJsonSizes,
+    ApNumericKey, ApPageCosts, ApPathArgs, ApPathNext, ApPathPrefix, ApProcedure, ApQualCost, ApRangeBounds,
+    ApRangeDates, ApRecordValue, ApRestrictionStats, ApSortCost, ApSortOperators, ApTimestampBounds, ApTransaction,
+    ApTypeLayout, ApVariableRange,
 };
 pg_call!(expression_info, sift_ap_expression_info, (node: Ptr), ApExpressionInfo);
 pg_call!(type_layout, sift_ap_type_layout, (oid:u32), ApTypeLayout);
@@ -199,7 +199,6 @@ pg_call!(truncate_date, sift_ap_truncate_date, (unit:u64, date:i64), i64);
 pg_call!(timestamp_bounds, sift_ap_timestamp_bounds, (kind:u64, unit:Ptr, step:Ptr, start:i64, end:i64), ApTimestampBounds);
 pg_call!(evaluate_node, sift_ap_evaluate_node, (kind:i64, node:Ptr), ApEvaluation);
 pg_call!(evaluate_step, sift_ap_evaluate_step, (flags:u64, temporal:i64, start:Ptr, end:Ptr, step:Ptr), ApStep);
-pg_call!(interval_bounds, sift_ap_interval_bounds, (node:Ptr), ApIntervalBounds);
 pg_call!(numeric_key, sift_ap_numeric_key, (value:u64, nearest:u64, digits:i64), ApNumericKey);
 pg_call!(range_empty, sift_ap_range_empty, (value:u64), u64);
 pg_call!(make_range, sift_ap_make_range, (cache:Ptr, lower:u64, upper:u64, flags:u64), u64);

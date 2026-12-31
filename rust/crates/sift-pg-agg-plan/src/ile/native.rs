@@ -128,17 +128,6 @@ leaf!(
     close_raw -> LeafOutput = |out| out
 );
 leaf!(sift_ile_coercion(arg0: Ptr); coercion_raw -> LeafOutput = |out| out);
-#[inline]
-pub(super) fn commute(arg0: impl HostWord) -> Result<u64, SiftError> {
-    Ok(match arg0.word() {
-        1 => 5,
-        2 => 4,
-        3 => 3,
-        4 => 2,
-        5 => 1,
-        _ => 0,
-    })
-}
 leaf!(sift_ile_compare(function: Ptr, operand: u64, value: u64), err;);
 leaf!(sift_ile_const_info(arg0: Ptr); const_info_raw -> LeafOutput = |out| out);
 #[inline]
@@ -207,7 +196,6 @@ leaf!(
 leaf!(sift_ile_family(arg0: u64), err; family -> u64 = |out| out[0]);
 leaf!(sift_ile_family_contains(arg0: u64, arg1: u64), err; family_contains_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_free(arg0: Ptr), err; free -> u64 = |out| out[0]);
-leaf!(sift_ile_funcname(arg0: u64), err; funcname_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_guc(arg0: u64, arg1: u64), err; guc -> u64 = |out| out[0]; guc_bool -> bool = |out| out[0] != 0);
 #[inline]
 pub(super) fn hash(arg0: Ptr) -> Result<u64, SiftError> {
@@ -259,11 +247,7 @@ leaf!(
     jsonpath_bool -> bool = |out| out[0] != 0;
     jsonpath_raw -> LeafOutput = |out| out
 );
-leaf!(
-    sift_ile_literal(arg0: Ptr, arg1: u64, arg2: u64), err;
-    literal -> u64 = |out| out[0];
-    literal_raw -> LeafOutput = |out| out
-);
+leaf!(sift_ile_json_flags(arg0: Ptr), err; json_flags -> u64 = |out| out[0]);
 leaf!(
     sift_ile_make(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg6: Ptr, arg7: u64, arg8: Ptr), err;
     make -> u64 = |out| out[0];
@@ -272,7 +256,6 @@ leaf!(
 );
 leaf!(sift_ile_map(arg0: Ptr, arg1: u64), err; map_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_notnull(arg0: u64, arg1: u64), err; notnull_bool -> bool = |out| out[0] != 0);
-leaf!(sift_ile_opcode(arg0: u64), err; opcode -> u64 = |out| out[0]; opcode_raw -> LeafOutput = |out| out);
 leaf!(
     sift_ile_operand(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: Ptr), err;
     operand -> u64 = |out| out[0];
@@ -427,7 +410,6 @@ leaf!(
 leaf!(sift_ile_subtransaction(arg0: Ptr, arg1: Ptr), err; subtransaction_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_superset(arg0: u64, arg1: Ptr, arg2: Ptr), err; superset -> u64 = |out| out[0]);
 leaf!(sift_ile_text(arg0: Ptr), err; text_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_time_limits(); time_limits_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_timestamp(arg0: u64), err; timestamp_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_transitions(arg0: u64, arg1: u64, arg2: Ptr, arg3: u64), err; transitions -> u64 = |out| out[0]);
 leaf!(sift_ile_type_cache(arg0: u64), err; type_cache_raw -> LeafOutput = |out| out);
@@ -514,9 +496,6 @@ pub(super) fn plain_var_ptr(arg0: *const sift_abi::PgNode) -> Result<Ptr, SiftEr
 }
 pub(super) fn string_value_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
     Ok(unsafe { sys::pg_str_value(arg0.cast()).cast() })
-}
-pub(super) fn nulling_rels(node: u64) -> Result<u64, SiftError> {
-    Ok(unsafe { u64_p(sys::pg_var_nulling(node as *const _)) })
 }
 pub(super) fn clamp_rows(rows: f64) -> f64 {
     unsafe { externs::clamp_row_est(rows) }

@@ -26,7 +26,6 @@ macro_rules! pg_fields {
         )*
     };
 }
-fields!(current_date, sift_fields_current_date, 1);
 fields!(query, sift_query_fields, 8);
 fields!(planner, sift_fields_planner, 8);
 fields!(relation, sift_fields_relation, 6);

@@ -576,12 +576,6 @@ typedef struct ApStep
 	void *node;
 	uint64 next;
 } ApStep;
-typedef struct ApIntervalBounds
-{
-	uint64 ok;
-	int64 lo;
-	int64 hi;
-} ApIntervalBounds;
 typedef struct ApNumericKey
 {
 	uint64 key;
@@ -596,7 +590,6 @@ extern SiftStatus sift_ap_truncate_date(uint64 unit, int64 date, int64 *out, Sif
 extern SiftStatus sift_ap_timestamp_bounds(uint64 kind, void *unit, void *step, int64 start, int64 end, ApTimestampBounds *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_evaluate_node(int64 kind, void *node, ApEvaluation *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_evaluate_step(uint64 flags, int64 temporal, void *start, void *end, void *step, ApStep *out, SiftErrBuf *err);
-extern SiftStatus sift_ap_interval_bounds(void *node, ApIntervalBounds *out, SiftErrBuf *err);
 extern SiftStatus sift_ap_numeric_key(uint64 value, uint64 nearest, int64 digits, ApNumericKey *out, SiftErrBuf *err);
 typedef struct ApRangeBounds
 {
