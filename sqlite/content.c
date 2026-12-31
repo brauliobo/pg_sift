@@ -106,6 +106,40 @@ fetch_text(SqVtab *vt, int64_t id)
 	return cstring_to_text_with_len(buf.data, buf.len);
 }
 
+/* The text of a document for the searches of rust/crates/sift-sqlite/src/sys/search.rs: returns its length, and copies it when there is room */
+size_t
+sq_row_text(SqVtab *vt, SiftKey key, char *dst, size_t room, SqFailure *failure)
+{
+	MemoryContext old = sq_enter();
+	size_t volatile len = 0;
+
+	SQ_TRY();
+	{
+		text	   *t = fetch_text(vt, sq_key_rowid(key));
+
+		len = VARSIZE_ANY_EXHDR(t);
+		if (len <= room)
+			memcpy(dst, VARDATA_ANY(t), len);
+	}
+	SQ_CATCH();
+	sq_failure_keep(failure);
+	SQ_END();
+	sq_leave(old);
+	return len;
+}
+
+/* What a search of the segments the table has now needs. The caller has loaded the directory and written the buffer */
+void
+sq_search_call(SqVtab *vt, const SqQuery *queries, int n, SqSearchCall *call)
+{
+	const SiftDirSnapshot *dir = sq_store_dir(vt->st);
+
+	*call = (SqSearchCall) {.vt = vt, .st = vt->st, .segs = dir->segs, .nsegs = dir->nsegs, .queries = queries, .nqueries = n,
+		.name = vt->name, .stemmer = vt->opts.stemmer, .fields = vt->opts.fields, .budget = (size_t) work_mem * 1024, .blocks = sq_store_hw(vt->st),
+		.parallel = vt->parallel, .prefix_len = vt->opts.base.prefix_index, .case_fold = vt->opts.base.case_folding,
+		.accent_fold = vt->opts.base.accent_folding, .keyword = vt->opts.base.analyzer == SIFT_ANALYZER_KEYWORD};
+}
+
 char *
 sq_vt_doc_text(SqVtab *vt, int64_t rowid, int col, int *len)
 {

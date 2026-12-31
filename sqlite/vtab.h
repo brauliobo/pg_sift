@@ -58,6 +58,40 @@ struct SqVtab
 	SqVtab	   *next;
 };
 
+typedef struct SqQuery
+{
+	const char *text;
+	int			len;
+} SqQuery;
+
+/* rust/crates/sift-sqlite/src/sys/search.rs: the matches of queries, in rowid order or only their number */
+typedef struct SqSearch SqSearch;
+
+typedef struct SqSearchCall
+{
+	SqVtab	   *vt;
+	SqStore    *st;
+	const SiftSegEntry *segs;
+	size_t		nsegs;
+	const SqQuery *queries;
+	size_t		nqueries;
+	const char *name;
+	const char *stemmer;
+	const char *fields;
+	size_t		budget;
+	uint32		blocks;
+	int			parallel;
+	int			prefix_len;
+	bool		case_fold;
+	bool		accent_fold;
+	bool		keyword;
+} SqSearchCall;
+
+extern void sq_search_call(SqVtab *vt, const SqQuery *queries, int n, SqSearchCall *call);
+extern SiftKey sq_search_cursor(SqSearch **search, const SqSearchCall *call, SqFailure *failure);
+extern uint64 sq_search_count(const SqSearchCall *call, uint32 *next, uint32 end, uint64 *count, SqFailure *failure);
+extern bool sq_count_in_parallel(const SqSearchCall *call, uint64 *count, SqFailure *failure);
+
 typedef struct SqHit
 {
 	int64_t		rowid;
@@ -73,13 +107,11 @@ typedef struct SqCursor
 	SiftIndexState *state;
 	SiftPlan   *plan;
 	SiftRanker *ranker;
-	SiftMatchIter *iter;
-	SiftQuery **qs;						/* the analyzed MATCH queries */
+	SqSearch   *search;
+	SqQuery    *texts;					/* the MATCH queries */
+	SiftQuery **qs;						/* analyzed, for a ranked scan and for sift_highlight and sift_snippet */
 	int			nqs;
 	struct SqMatchIndex *mi;			/* what sift_highlight and sift_snippet look tokens up in, made by the first call of the scan */
-	SiftPageMatch pm;
-	uint64		left[SIFT_OFFMASK_WORDS];	/* unreported offsets of pm */
-	bool		have_pm;
 	SqHit	   *hits;					/* a ranked scan that ran on worker threads: its result */
 	int64_t		nhits,
 				hitpos;
@@ -104,6 +136,9 @@ extern SiftAnalyzer *sq_vt_analyzer(SqVtab *vt);
 /* The text of column col (-1: all columns joined by a space) of the document, NULL when the table keeps none */
 extern char *sq_vt_doc_text(SqVtab *vt, int64_t rowid, int col, int *len);
 
+/* cursor.c */
+extern void sq_analyze_queries(SqCursor *c);
+
 /* auxfn.c */
 extern int	sq_aux_init(sqlite3 *db, SqConn *conn);
 /* rust/crates/sift-sqlite/src/sys/engine.rs */
@@ -112,16 +147,8 @@ extern int	sq_aux_find_function(sqlite3_vtab *pVtab, int nArg, const char *zName
 								 void (**pxFunc) (sqlite3_context *, int, sqlite3_value **), void **ppArg);
 
 /* pscan.c */
-typedef struct SqQuery
-{
-	const char *text;
-	int			len;
-} SqQuery;
-
 extern int	sq_par_available(SqVtab *vt, SiftPlan *plan, const SqQuery *q, int nq);
 /* plan: the bound plan of the query, which every participant scores from (exported, not bound again) */
 extern SqHit *sq_par_rank(SqVtab *vt, const SiftPlan *plan, const SqQuery *q, int nq, int64_t k, int64_t *nhits);
-extern bool sq_par_count_pays(const SiftQuery *q);
-extern int64_t sq_par_count(SqVtab *vt, const SqQuery *q, int nq);
 
 #endif							/* SQVTAB_H */

@@ -97,24 +97,28 @@ fn_count(sqlite3_context *ctx, int argc, sqlite3_value **argv)
 	SQ_TRY();
 	{
 		const char *q = (const char *) sqlite3_value_text(argv[1]);
-		SiftIndexState *state;
-		SiftQuery  *qs[1];
-		SiftPlan   *plan;
-		SiftVis		vis;
+		SqQuery		query = {q ? q : "", sqlite3_value_bytes(argv[1])};
+		SqFailure	failure = {0};
+		SqSearchCall call;
 
 		if (!vt->in_txn)
 			sq_store_refresh(vt->st, true);
 		sq_vt_flush(vt, false);
-		state = sift_state_open(sq_store_rel(vt->st), CurrentMemoryContext);
-		qs[0] = sift_state_query(state, q ? q : "", sqlite3_value_bytes(argv[1]));
-		plan = sift_plan_bind(state, qs, 1, 0);
-		if (sq_par_count_pays(qs[0]) && sq_par_available(vt, plan, &(SqQuery) {q ? q : "", sqlite3_value_bytes(argv[1])}, 1))
-			n = sq_par_count(vt, &(SqQuery) {q ? q : "", sqlite3_value_bytes(argv[1])}, 1);
-		else
+		sq_search_call(vt, &query, 1, &call);
+		n = sq_search_count(&call, NULL, 0, NULL, &failure);
+		sq_failure_check(&failure);
+		if ((uint64) n == UINT64_MAX)
 		{
-			memset(&vis, 0, sizeof(vis));
-			vis.use_vm = true;
-			n = sift_eval_count(plan, &vis, sq_vt_verify, vt);
+			uint64		total = 0;
+
+			if (!sq_count_in_parallel(&call, &total, &failure))
+			{
+				sq_failure_check(&failure);
+				call.parallel = 1;
+				total = sq_search_count(&call, NULL, 0, NULL, &failure);
+			}
+			sq_failure_check(&failure);
+			n = (int64) total;
 		}
 	}
 	SQ_CATCH();

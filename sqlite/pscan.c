@@ -123,12 +123,14 @@ typedef struct Scan
 	SqVtab	   *vt;
 	const SqQuery *q;
 	int			nq;
-	int64_t		k;						/* ranked: > 0; count: 0 */
+	int64_t		k;
+	const SqSearchCall *call;			/* a count, else a ranked scan */
+	uint32		next;					/* the first superblock that no participant of a count has taken */
 	SiftPar		par;
 	SqHit	  **hits;					/* per participant: what it emitted */
 	int64_t	   *nhits;
-	int64_t		count;
-	char	   *err;
+	uint64		count;
+	SqFailure	failure;
 	pthread_mutex_t lock;
 } Scan;
 
@@ -174,49 +176,6 @@ rank_part(Scan *s, int idx)
 	sift_rank_end(r);
 }
 
-static void
-count_part(Scan *s, int idx)
-{
-	SiftIndexState *state = sift_state_open(sq_store_rel(s->vt->st), CurrentMemoryContext);
-	SiftPlan   *plan = sift_plan_bind(state, parse(s, state), s->nq, 0);
-	SiftVis		vis;
-	int64_t		n;
-
-	memset(&vis, 0, sizeof(vis));
-	vis.use_vm = true;
-	n = sift_eval_count_ranges(plan, &vis, no_text, NULL, sift_par_next_range, &s->par);
-	__atomic_fetch_add(&s->count, n, __ATOMIC_RELAXED);
-}
-
-static void
-participant(void *arg, int idx)
-{
-	Scan	   *s = arg;
-	MemoryContext old = sq_enter();
-	SqStore    *prev = sq_store_enter(s->vt->st);
-	bool		failed = false;
-
-	SQ_TRY();
-	{
-		if (s->k > 0)
-			rank_part(s, idx);
-		else
-			count_part(s, idx);
-	}
-	SQ_CATCH();
-	failed = true;
-	SQ_END();
-	if (failed)
-	{
-		pthread_mutex_lock(&s->lock);
-		if (s->err == NULL)
-			s->err = strdup(sq_errmsg());
-		pthread_mutex_unlock(&s->lock);
-	}
-	sq_store_leave(prev);
-	sq_leave(old);
-}
-
 /* The superblocks the keys of the directory live in */
 static uint32
 superblocks(const SqStore *st)
@@ -227,6 +186,34 @@ superblocks(const SqStore *st)
 	for (int i = 0; i < d->nsegs; i++)
 		nsb = Max(nsb, d->segs[i].sb_hi + 1);
 	return nsb;
+}
+
+static void
+participant(void *arg, int idx)
+{
+	Scan	   *s = arg;
+	MemoryContext old = sq_enter();
+	SqStore    *prev = sq_store_enter(s->vt->st);
+	SqFailure	failure = {0};
+
+	SQ_TRY();
+	{
+		if (s->call)
+			sq_search_count(s->call, &s->next, superblocks(s->vt->st), &s->count, &failure);
+		else
+			rank_part(s, idx);
+	}
+	SQ_CATCH();
+	sq_failure_keep(&failure);
+	SQ_END();
+	if (failure.text[0])
+	{
+		pthread_mutex_lock(&s->lock);
+		s->failure = failure;
+		pthread_mutex_unlock(&s->lock);
+	}
+	sq_store_leave(prev);
+	sq_leave(old);
 }
 
 /* The bind every participant of a ranked scan scores from: statistics and directory as of now, whoever runs it */
@@ -254,24 +241,18 @@ scan_start(Scan *s, SqVtab *vt, const SqQuery *q, int nq, int64_t k, const SiftP
 	sift_par_init(s->par.sh, n - 1, superblocks(vt->st));
 	s->hits = calloc(n, sizeof(SqHit *));
 	s->nhits = calloc(n, sizeof(int64_t));
-	if (k > 0)
-		export_bind(s, plan);
+	export_bind(s, plan);
 }
 
 static void
 scan_run(Scan *s)
 {
-	char	   *err;
-
 	sq_store_set_shared(s->vt->st, true);
 	run_all(participant, s, Min(s->vt->parallel, PAR_MAX));
 	sq_store_set_shared(s->vt->st, false);
-	err = s->err;
-	if (err)
-	{
+	if (s->failure.text[0])
 		sq_store_recover(s->vt->st);
-		elog(ERROR, "%s", err);
-	}
+	sq_failure_check(&s->failure);
 }
 
 static void
@@ -282,27 +263,10 @@ scan_free(Scan *s)
 	free(s->hits);
 	sift_par_free(s->par.sh, s->par.area);
 	free(s->nhits);
-	free(s->err);
 	pthread_mutex_destroy(&s->lock);
 }
 
 /* ---------- entry points ---------- */
-
-/* Counting is bitmap arithmetic, microseconds: only a phrase, which decodes positions, takes long enough to share */
-static bool
-has_phrase(const SiftQNode *n)
-{
-	for (int i = 0; n->kind != SQ_PHRASE && i < n->nchild; i++)
-		if (has_phrase(n->child[i]))
-			return true;
-	return n->kind == SQ_PHRASE;
-}
-
-bool
-sq_par_count_pays(const SiftQuery *q)
-{
-	return has_phrase(q->root);
-}
 
 /* Postings a query reads below which handing the work to threads costs more than it saves */
 int
@@ -341,21 +305,26 @@ sq_par_rank(SqVtab *vt, const SiftPlan *plan, const SqQuery *q, int nq, int64_t 
 	return all;
 }
 
-int64_t
-sq_par_count(SqVtab *vt, const SqQuery *q, int nq)
+/* False when the pages do not fit the cache, so that threads cannot share them */
+bool
+sq_count_in_parallel(const SqSearchCall *call, uint64 *count, SqFailure *failure)
 {
-	Scan		s;
-	int64_t		n;
+	SqVtab	   *vt = call->vt;
+	Scan		s = {.vt = vt, .call = call, .lock = PTHREAD_MUTEX_INITIALIZER};
+	bool volatile fits = true;
 
-	scan_start(&s, vt, q, nq, 0, NULL);
-	vt->par_scans++;
 	SQ_TRY();
-	scan_run(&s);
+	{
+		fits = sq_store_preload(vt->st);
+		if (fits)
+		{
+			vt->par_scans++;
+			scan_run(&s);
+			*count = s.count;
+		}
+	}
 	SQ_CATCH();
-	scan_free(&s);
-	sq_error_rethrow();
+	sq_failure_keep(failure);
 	SQ_END();
-	n = s.count;
-	scan_free(&s);
-	return n;
+	return fits;
 }

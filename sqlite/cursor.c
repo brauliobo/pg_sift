@@ -117,13 +117,13 @@ cursor_reset(SqCursor *c)
 	c->state = NULL;
 	c->plan = NULL;
 	c->ranker = NULL;
-	c->iter = NULL;
+	sq_search_cursor(&c->search, NULL, NULL);
+	c->texts = NULL;
 	c->qs = NULL;
 	c->nqs = 0;
 	c->mi = NULL;
 	c->hits = NULL;
 	c->nhits = c->hitpos = 0;
-	c->have_pm = false;
 	sqlite3_finalize(c->rows);
 	c->rows = NULL;
 	if (c->row)
@@ -177,33 +177,13 @@ ranked_next(SqCursor *c)
 static void
 iter_next(SqCursor *c)
 {
-	for (;;)
-	{
-		while (c->have_pm)
-		{
-			int			w = 0,
-						off;
+	SqFailure	failure = {0};
+	SiftKey		key = sq_search_cursor(&c->search, NULL, &failure);
 
-			while (w < SIFT_OFFMASK_WORDS && c->left[w] == 0)
-				w++;
-			if (w == SIFT_OFFMASK_WORDS)
-				break;
-			off = w * 64 + pg_rightmost_one_pos64(c->left[w]) + 1;
-			c->left[w] &= c->left[w] - 1;
-			c->rowid = sq_rowid(c->pm.blk, off);
-			if (c->pm.recheck && !sift_page_sure(&c->pm, off) &&
-				!sift_plan_recheck(c->plan, fetch_text(c->vt, c->rowid)))
-				continue;
-			return;
-		}
-		c->have_pm = sift_iter_next(c->iter, &c->pm);
-		if (!c->have_pm)
-		{
-			c->eof = true;
-			return;
-		}
-		memcpy(c->left, c->pm.offmask, sizeof(c->left));
-	}
+	sq_failure_check(&failure);
+	c->eof = key == 0;
+	if (!c->eof)
+		c->rowid = sq_key_rowid(key);
 }
 
 static void
@@ -241,6 +221,16 @@ ranked_limit(int idx, int *a, sqlite3_value **argv)
 	return sq_rank_rows(limit, offset);
 }
 
+/* The queries for the scan and the functions that still run in the old engine, made in the cursor's memory */
+void
+sq_analyze_queries(SqCursor *c)
+{
+	c->state = sift_state_open(sq_store_rel(c->vt->st), c->cx);
+	c->qs = palloc(c->nqs * sizeof(SiftQuery *));
+	for (int i = 0; i < c->nqs; i++)
+		c->qs[i] = sift_state_query(c->state, c->texts[i].text, c->texts[i].len);
+}
+
 static void
 start_match(SqCursor *c, int idx, sqlite3_value **argv)
 {
@@ -248,38 +238,45 @@ start_match(SqCursor *c, int idx, sqlite3_value **argv)
 	int			nmatch = idx >> IDX_NSHIFT,
 				a = nmatch;
 
-	SqQuery    *texts = palloc(nmatch * sizeof(SqQuery));
-
-	c->state = sift_state_open(sq_store_rel(vt->st), c->cx);
-	c->qs = palloc(nmatch * sizeof(SiftQuery *));
+	c->texts = palloc(nmatch * sizeof(SqQuery));
 	c->nqs = nmatch;
 	for (int i = 0; i < nmatch; i++)
 	{
 		const char *q = (const char *) sqlite3_value_text(argv[i]);
+		int			len = sqlite3_value_bytes(argv[i]);
 
-		texts[i] = (SqQuery) {q ? q : "", sqlite3_value_bytes(argv[i])};
-		c->qs[i] = sift_state_query(c->state, texts[i].text, texts[i].len);
+		char	   *text = palloc(len + 1);
+
+		memcpy(text, q ? q : "", len);
+		text[len] = '\0';
+		c->texts[i] = (SqQuery) {text, len};
 	}
-	c->plan = sift_plan_bind(c->state, c->qs, nmatch, (idx & IDX_RANK) ? SIFT_BIND_SCORE : 0);
 	if (idx & IDX_RANK)
 	{
 		int64_t		k = ranked_limit(idx, &a, argv);
 
+		sq_analyze_queries(c);
+		c->plan = sift_plan_bind(c->state, c->qs, nmatch, SIFT_BIND_SCORE);
 		c->mode = SC_RANK;
 		if (k == 0)
 		{
 			c->eof = true;
 			return;
 		}
-		if (k > 0 && sq_par_available(vt, c->plan, texts, nmatch))
-			c->hits = sq_par_rank(vt, c->plan, texts, nmatch, k, &c->nhits);
+		if (k > 0 && sq_par_available(vt, c->plan, c->texts, nmatch))
+			c->hits = sq_par_rank(vt, c->plan, c->texts, nmatch, k, &c->nhits);
 		if (c->hits == NULL)
 			c->ranker = sift_rank_begin(c->plan, k, sq_vt_verify, vt);
 		ranked_next(c);
 	}
 	else
 	{
-		c->iter = sift_iter_begin(c->plan);
+		SqFailure	failure = {0};
+		SqSearchCall call;
+
+		sq_search_call(vt, c->texts, nmatch, &call);
+		sq_search_cursor(&c->search, &call, &failure);
+		sq_failure_check(&failure);
 		c->mode = SC_ITER;
 		iter_next(c);
 	}

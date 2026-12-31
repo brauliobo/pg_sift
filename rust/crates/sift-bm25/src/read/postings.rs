@@ -170,6 +170,11 @@ impl<B> fmt::Debug for Postings<B> {
 }
 
 impl<B: ByteSource> Postings<B> {
+    /// Lets go of pinned pages. The postings stay where they are.
+    pub fn release(&mut self) {
+        self.bytes.release();
+    }
+
     /// `bytes` is the stream of the segment, at whose `post_off` the postings of the term start.
     pub fn new(mut bytes: B, info: TermInfo) -> Result<Self, SiftError> {
         let TermInfo { meta: ref term, inline_positions } = info;

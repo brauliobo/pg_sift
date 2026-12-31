@@ -99,7 +99,8 @@ impl TableFunction for FacetTable {
     type Rows = FacetRows;
 
     fn rows(&self, arguments: &Arguments<'_>) -> Result<FacetRows, String> {
-        let call = self.tables.facet_call(arguments.text(0), arguments.text(1), arguments.text(2))?;
+        let call = self.tables.facet_call(self.connection, arguments.text(0), arguments.text(1), arguments.text(2));
+        let call = call.map_err(|error| error.to_string())?;
         let limit = arguments.integer(3).and_then(|limit| usize::try_from(limit).ok());
         let with_nulls = arguments.integer(4).is_some_and(|nulls| nulls != 0);
         let found = self.count(&call, limit, with_nulls).map_err(|error| error.to_string())?;

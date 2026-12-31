@@ -156,7 +156,7 @@ pub struct Facets {
     pub counted: u64,
 }
 
-fn check_budget(bytes: usize, budget: usize) -> Result<(), SiftError> {
+pub(crate) fn check_budget(bytes: usize, budget: usize) -> Result<(), SiftError> {
     if bytes <= budget {
         return Ok(());
     }

@@ -6,7 +6,7 @@ use sift_abi::engine::CSiftSegEntry;
 use sift_f1_store::live::{LiveRun, RankLive, RegionLive, region_dirty_start};
 use sift_f1_store::store_host_wire_types::SIFT_PT_LIVE;
 use sift_host::{BlockNo, SiftError};
-use sift_page::{PageAt, PageId, PageSource, PinnedPage, SIFT_PAGE_PAYLOAD, StreamReader, payload};
+use sift_page::{ByteSource, PageAt, PageId, PageSource, PinnedPage, SIFT_PAGE_PAYLOAD, StreamReader, payload};
 
 use super::docs::{DocBuffers, SbDocs};
 use super::meta::SegmentMeta;
@@ -29,6 +29,9 @@ pub trait Liveness {
     fn retain(&mut self, sb: u32, pages: &PageMask, rows: &mut [OffsetMask]) -> Result<(), SiftError>;
 
     fn dead_docs(&mut self) -> Result<u64, SiftError>;
+
+    /// Lets go of pinned pages.
+    fn release(&mut self) {}
 }
 
 struct LivePages<S> {
@@ -182,6 +185,12 @@ impl<S: PageSource + Clone, M: Deref<Target = SegmentMeta>> Liveness for StoredL
             Layout::Ranks { live, .. } => live.ndead()?.into(),
             Layout::Regions(live) => live.header.ndead.into(),
         })
+    }
+
+    fn release(&mut self) {
+        if let Layout::Ranks { stream, .. } = &mut self.layout {
+            stream.release();
+        }
     }
 }
 

@@ -215,6 +215,18 @@ impl<S: PageSource + Clone> Cursor<S> {
         Ok(self.at.set(found))
     }
 
+    /// Lets go of pinned pages. The cursor stays where it is.
+    pub(super) fn release(&mut self) {
+        match &mut self.kind {
+            Kind::Everything | Kind::Wide(_) => {}
+            Kind::Any(cursors, _) => cursors.iter_mut().for_each(Self::release),
+            Kind::All(all) => {
+                all.terms.iter_mut().for_each(|term| term.postings.release());
+                all.others.iter_mut().chain(&mut all.without).for_each(Self::release);
+            }
+        }
+    }
+
     /// Leaves the phrases that every document must have to `check_phrases`.
     pub(super) const fn defer_phrases(&mut self) {
         if let Kind::All(all) = &mut self.kind {

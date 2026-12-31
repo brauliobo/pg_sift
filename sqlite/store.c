@@ -643,15 +643,10 @@ ReadBuffer(Relation rel, BlockNumber blkno)
 	return slot_data(st, s) + (size_t) (blkno % st->P) * SQ_PAGE;
 }
 
-void
-sq_unpin(Buffer buf)
+static void
+unpin(SqStore *st, Buffer buf)
 {
-	SqStore    *st = cur_store;
-	SqSlot	   *sl;
-
-	if (buf == NULL)
-		return;
-	sl = &st->cache->slot[slot_index(st, buf)];
+	SqSlot	   *sl = &st->cache->slot[slot_index(st, buf)];
 	if (__atomic_load_n(&sl->pins, __ATOMIC_RELAXED) > 0)
 	{
 		__atomic_fetch_sub(&sl->pins, 1, __ATOMIC_RELEASE);
@@ -660,6 +655,35 @@ sq_unpin(Buffer buf)
 		__atomic_fetch_sub(&st->npinned, 1, __ATOMIC_RELAXED);
 		__atomic_store_n(&st->cache->all_held, false, __ATOMIC_RELAXED);
 	}
+}
+
+void
+sq_unpin(Buffer buf)
+{
+	if (buf != NULL)
+		unpin(cur_store, buf);
+}
+
+/* A page for the searches of rust/crates/sift-sqlite/src/sys/search.rs, which no error may jump over; NULL when failure is set */
+const char *
+sq_page_pin(SqStore *st, uint32 blkno, SqFailure *failure)
+{
+	Buffer volatile buf = NULL;
+
+	SQ_TRY();
+	buf = ReadBuffer(&st->rel, blkno);
+	SQ_CATCH();
+	sq_failure_keep(failure);
+	if (!st->shared)
+		close_blobs(st);
+	SQ_END();
+	return buf;
+}
+
+void
+sq_page_unpin(SqStore *st, const char *page)
+{
+	unpin(st, (Buffer) page);
 }
 
 BlockNumber

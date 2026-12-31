@@ -419,6 +419,8 @@ cursor_index(SqCursor *c)
 	{
 		MemoryContext old = MemoryContextSwitchTo(c->cx);
 
+		if (c->qs == NULL)
+			sq_analyze_queries(c);
 		c->mi = match_index(c->qs, c->nqs);
 		MemoryContextSwitchTo(old);
 	}

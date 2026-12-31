@@ -1,44 +1,44 @@
-//! Temporary: what the C half of the extension still does for a call of `sift_facets`. It goes when the search is Rust.
+//! Temporary: what the C half of the extension still does for a call of `sift_facets`. It goes when the directory of a table is Rust.
 
 use core::cell::UnsafeCell;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr::{null, null_mut};
+use core::ffi::{c_char, c_int};
+use core::ptr::null;
 use std::ffi::CString;
 
 use sift_abi::engine::CSiftSegEntry;
+use sift_host::SiftError;
 
-use super::{Connection, api, error_text, slice_at, text_at};
+use super::search::{QueryText, SearchCall};
+use super::{Connection, Failure, api, slice_at, text_at};
 use crate::facet_table::FacetTable;
 use crate::facets::Matches;
 
-/// `SqFacetInput` of `sqlite/auxfn_facets.c`.
+/// `SqFacetInput` of `sqlite/auxfn_facets.c`, which makes it.
 #[repr(C)]
-struct FacetInput {
-    context: *mut c_void,
+struct FacetInput<'c> {
+    search: SearchCall<'c>,
+    query: QueryText,
+    query_schema: *const c_char,
     schema: *const c_char,
     table: *const c_char,
     segments: *const CSiftSegEntry,
     segment_count: usize,
-    pages: *const u32,
-    rows: *const u32,
-    page_count: usize,
-    budget: usize,
     content: [u64; 2],
+    query_chunk_bytes: u32,
     chunk_bytes: u32,
     blocks: u32,
-    error: [u8; 1024],
 }
 
 unsafe extern "C" {
-    fn sq_facet_input(
-        tables: &SqConn,
+    fn sq_facet_input<'c>(
+        tables: &'c SqConn,
         table: *const c_char,
         facet: *const c_char,
         query: *const c_char,
         query_len: c_int,
-        input: &mut FacetInput,
-    ) -> bool;
-    fn sq_facet_input_free(input: &mut FacetInput);
+        input: &mut FacetInput<'c>,
+        failure: &mut Failure,
+    );
 }
 
 /// `SqConn` of `sqlite/vtab.h`.
@@ -69,64 +69,61 @@ pub(crate) struct FacetCall {
 impl Tables {
     pub(crate) fn facet_call(
         self,
+        connection: Connection<'_>,
         table: Option<&[u8]>,
         facet: Option<&[u8]>,
         query: Option<&[u8]>,
-    ) -> Result<FacetCall, String> {
-        let name = |name: Option<&[u8]>| name.map(CString::new).transpose().map_err(|_| "a name with a zero byte");
+    ) -> Result<FacetCall, SiftError> {
+        let name = |name: Option<&[u8]>| {
+            name.map(CString::new).transpose().map_err(|_| SiftError::invalid("a name with a zero byte"))
+        };
         let (table, facet) = (name(table)?, name(facet)?);
         let pointer = |name: &Option<CString>| name.as_ref().map_or(null(), |name| name.as_ptr());
         let (text, len) = query.map_or((null(), 0), |query| (query.as_ptr().cast(), query.len()));
-        let len = c_int::try_from(len).map_err(|_| "the query is too long")?;
-        let mut input = FacetInput::EMPTY;
-        // SAFETY: the names end with a zero, the query has `len` bytes, and the function catches its errors.
-        let found = unsafe { sq_facet_input(self.0, pointer(&table), pointer(&facet), text, len, &mut input) };
-        if found { Ok(input.copied()) } else { Err(error_text(&input.error)) }
+        let len = c_int::try_from(len).map_err(|_| SiftError::invalid("the query is too long"))?;
+        let (mut input, mut failure) = (FacetInput::EMPTY, Failure::NONE);
+        // SAFETY: the names end with a zero, and the query has `len` bytes.
+        unsafe { sq_facet_input(self.0, pointer(&table), pointer(&facet), text, len, &mut input, &mut failure) };
+        failure.check()?;
+        input.facet_call(connection)
     }
 }
 
-impl FacetInput {
+impl FacetInput<'_> {
     const EMPTY: Self = Self {
-        context: null_mut(),
+        search: SearchCall::EMPTY,
+        query: QueryText::EMPTY,
+        query_schema: null(),
         schema: null(),
         table: null(),
         segments: null(),
         segment_count: 0,
-        pages: null(),
-        rows: null(),
-        page_count: 0,
-        budget: 0,
         content: [0; 2],
+        query_chunk_bytes: 0,
         chunk_bytes: 0,
         blocks: 0,
-        error: [0; 1024],
     };
 
-    fn copied(&self) -> FacetCall {
-        // SAFETY: the pointers are null, or `sq_facet_input` set them with their counts and they live until the input is dropped.
-        let (schema, table, segments, pages, rows) = unsafe {
-            let (pages, rows) = (slice_at(self.pages, self.page_count), slice_at(self.rows, self.page_count));
-            (text_at(self.schema), text_at(self.table), slice_at(self.segments, self.segment_count), pages, rows)
+    fn facet_call(&self, connection: Connection<'_>) -> Result<FacetCall, SiftError> {
+        // SAFETY: `sq_facet_input` set the pointers, and the names end with a zero.
+        let (query_schema, schema, table, segments) = unsafe {
+            (
+                text_at(self.query_schema),
+                text_at(self.schema),
+                text_at(self.table),
+                slice_at(self.segments, self.segment_count),
+            )
         };
-        let mut matches = Matches::default();
-        pages.iter().zip(rows).for_each(|(&page, &row)| matches.add(page, row));
-        FacetCall {
+        Ok(FacetCall {
             schema,
             table,
             segments: segments.to_vec(),
-            matches,
-            budget: self.budget,
+            matches: self.search.matches(connection, &query_schema, self.query_chunk_bytes as usize)?,
+            budget: self.search.budget,
             content: self.content,
             chunk_bytes: self.chunk_bytes as usize,
             blocks: self.blocks,
-        }
-    }
-}
-
-impl Drop for FacetInput {
-    fn drop(&mut self) {
-        // SAFETY: what `sq_facet_input` made is freed once.
-        unsafe { sq_facet_input_free(self) };
+        })
     }
 }
 

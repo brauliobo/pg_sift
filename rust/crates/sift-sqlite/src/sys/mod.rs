@@ -5,6 +5,7 @@ mod api;
 mod chunks;
 pub(crate) mod engine;
 mod merge;
+mod search;
 mod table_function;
 
 use core::cell::UnsafeCell;
@@ -143,9 +144,4 @@ impl Failure {
     fn check(&self) -> Result<(), SiftError> {
         if self.text[0] == 0 { Ok(()) } else { Err(self.error()) }
     }
-}
-
-/// The text that a C function left in its buffer for errors.
-fn error_text(error: &[u8; 1024]) -> String {
-    CStr::from_bytes_until_nul(error).unwrap_or_default().to_string_lossy().into_owned()
 }

@@ -201,6 +201,15 @@ where
         self.postings
     }
 
+    /// Lets go of pinned pages, for a host that keeps none between two calls. The search stays where it is.
+    pub fn release(&mut self) {
+        for part in &mut self.parts {
+            part.segment.release();
+            part.live.release();
+            part.found.iter_mut().chain(part.sure.iter_mut().flatten()).for_each(Cursor::release);
+        }
+    }
+
     /// Whether an open document matches, from its text.
     pub fn confirms(&mut self, text: &[u8]) -> Result<bool, SiftError> {
         Document::read(text, &self.analyzer)?.confirms(&mut self.query)
