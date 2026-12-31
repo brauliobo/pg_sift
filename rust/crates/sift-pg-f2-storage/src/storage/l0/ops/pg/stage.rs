@@ -219,15 +219,16 @@ pub unsafe fn sift_r3_sf_note_direct_l1() {
     unsafe { BuildRuntime::run(1, 5) };
 }
 
+/// Commits a part, and says whether the relation is a table. `committed` also holds after an error that follows it.
 pub unsafe fn sift_r3_sf_manifest_commit_add_try(
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
     d: *const CPartDesc,
     key_sig: u32,
-) -> Result<(bool, bool), SiftError> {
+    committed: &mut bool,
+) -> Result<bool, SiftError> {
     unsafe {
-        let mut committed = false;
         let is_table = stor_rel_info(rel, ptr::null_mut()).result_code != RELKIND_INDEX;
         let mut edit = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
         edit.part_id = part_id;
@@ -235,9 +236,9 @@ pub unsafe fn sift_r3_sf_manifest_commit_add_try(
         edit.add_parts = d.cast();
         edit.nadd = 1;
         edit.key_sig = key_sig;
-        edit.committed = &mut committed;
+        edit.committed = committed;
         manifest_commit_inner(rel, &edit)?;
-        Ok((committed, is_table))
+        Ok(is_table)
     }
 }
 /// Tells the readers of derived data about rows written, by subtransaction.

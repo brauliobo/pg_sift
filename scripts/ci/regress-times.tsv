@@ -2889,6 +2889,7 @@ table/f2/promote_open_cursor	0.44
 table/f2/rename_column_options	0.02
 table/f2/returning_old	0.14
 table/f2/row_pack	6.91
+table/f2/rows_stored_once	2.40
 table/f2/rowlock_spill	13.73
 table/f2/sample_rescan	1.45
 table/f2/scan_pacer	0.25

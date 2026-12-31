@@ -24,7 +24,7 @@ use crate::f2::storage::l0::ops::{
     CStageDel, PartLock, SIFT_L0_MOVED, sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_try,
     sift_r3_l0_mem_release_os,
 };
-use crate::f2::storage::l0::rows::{host_of, note_orphans, release_wide};
+use crate::f2::storage::l0::rows::{host_of, note_orphans};
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
 use crate::f2::storage::l0::uniq::{
     CRelFileLocator, sift_r3_uniq_cur_subxid, sift_r3_uniq_rel_locator, sift_r3_uniq_top_xact_cx,
@@ -196,10 +196,7 @@ pub(super) unsafe fn bulk_check(rel: *mut HostRel, st: *mut CTxnStage, at: usize
         }
         let written = {
             let _scratch = ScratchTopCx::enter(sift_r3_uniq_top_xact_cx(), c"sift stage bulk flush".as_ptr())?;
-            write_part_rows(rel, st, victim, None).inspect_err(|_| {
-                release_wide(rel, &mut rows_of(st).part_mut(victim).rows);
-                note_orphans(rel);
-            })?
+            write_part_rows(rel, st, victim, None).inspect_err(|_| note_orphans(rel))?
         };
         if written.done == SIFT_L0_MOVED {
             sift_r3_stage_flush_rows(rel, st, false)?;

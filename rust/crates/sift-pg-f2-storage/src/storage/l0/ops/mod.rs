@@ -162,17 +162,17 @@ pub unsafe fn sift_r3_l0_manifest_find_key_try(
 ) -> Result<(), SiftError> {
     unsafe { crate::f2::storage::l0::del::sift_r3_del_manifest_find_key_try(rel, key_lo, entry_buf.cast()) }
 }
+pub(crate) use crate::f2::storage::l0::ops::pg::l0::hot_write_shard;
 pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0_cdi_restore_updates_try, sift_r3_l0_hot_flush_body_try, sift_r3_l0_hot_flush_post_try,
     sift_r3_l0_hot_my_shard, sift_r3_l0_hot_partition_is_hot, sift_r3_l0_hot_peek_head_try,
     sift_r3_l0_hot_settle_body_try, sift_r3_l0_hot_table_hot, sift_r3_l0_hot_table_try_c,
-    sift_r3_l0_hot_test_fatal_try, sift_r3_l0_hot_write_batches_try, sift_r3_l0_hot_write_refs_try,
-    sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try, sift_r3_l0_manifest_route_try,
-    sift_r3_l0_note_slab_flush, sift_r3_l0_part_lock_acquire_try, sift_r3_l0_part_tail_read_try,
-    sift_r3_l0_part_tail_widen_bounds_try, sift_r3_l0_phase_visit, sift_r3_l0_post_flush_try,
-    sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_spool_close, sift_r3_l0_spool_pool_try, sift_r3_l0_spool_read_try,
-    sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try, sift_r3_l0_stage_row_source_try,
-    sift_r3_l0_xlog_append_try,
+    sift_r3_l0_hot_test_fatal_try, sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_check_try,
+    sift_r3_l0_manifest_route_try, sift_r3_l0_note_slab_flush, sift_r3_l0_part_lock_acquire_try,
+    sift_r3_l0_part_tail_read_try, sift_r3_l0_part_tail_widen_bounds_try, sift_r3_l0_phase_visit,
+    sift_r3_l0_post_flush_try, sift_r3_l0_slab_flush_at_prep_try, sift_r3_l0_spool_close, sift_r3_l0_spool_pool_try,
+    sift_r3_l0_spool_read_try, sift_r3_l0_spool_rewind_try, sift_r3_l0_spool_write_top_try,
+    sift_r3_l0_stage_row_source_try, sift_r3_l0_xlog_append_try,
 };
 #[inline]
 pub unsafe fn sift_r3_l0_fsm_note_orphans(rel: *mut HostRel) {

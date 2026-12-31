@@ -26,6 +26,7 @@
 10	fn	sample_ndv
 9	fn	stage_del_hash_probe
 9	fn	tid_ht_build
+6	fn	truncate
 5	fn	zone_ordered_range
 6	struct	CDvCoverage
 8	struct	CDvDeltaChunkHdr

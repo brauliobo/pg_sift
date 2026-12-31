@@ -49,6 +49,16 @@ impl ArrayOp for Truncate {
     }
 }
 
+pub(super) struct DropFirst(pub usize);
+impl ArrayOp for DropFirst {
+    type Fail = Infallible;
+    fn apply<T: Copy>(&mut self, array: &mut BudgetVec<T>) -> Result<(), Infallible> {
+        array.copy_within(self.0.., 0);
+        array.truncate(array.len() - self.0);
+        Ok(())
+    }
+}
+
 pub(super) struct SwapRemove(pub usize);
 impl ArrayOp for SwapRemove {
     type Fail = Infallible;

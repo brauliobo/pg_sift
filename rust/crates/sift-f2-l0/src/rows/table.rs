@@ -8,7 +8,7 @@ use sift_host::SiftError;
 
 use crate::rows::arena::{Arena, Span};
 use crate::rows::cell::{Cell, ColumnSource, RowSource};
-use crate::rows::column::{ArrayOp, Column, Gather, Keep, Reserve, SwapRemove, Truncate};
+use crate::rows::column::{ArrayOp, Column, DropFirst, Gather, Keep, Reserve, SwapRemove, Truncate};
 use crate::rows::layout::{Group, Layout, RowKey};
 use crate::wire::INVALID_XID;
 
@@ -452,6 +452,23 @@ impl Rows {
             }
         }
         let Ok(()) = self.each_row_array(&mut Truncate(len));
+    }
+
+    /// Drops the first `count` rows, all of them with their bytes. It takes no memory, so it cannot fail.
+    pub fn drop_first(&mut self, count: usize) {
+        if count >= self.len() {
+            return self.clear();
+        }
+        let layout = Rc::clone(&self.layout);
+        for (group, starts) in layout.groups().iter().zip(&mut self.starts) {
+            let gone = starts[count];
+            let Ok(()) = DropFirst(count).apply(starts);
+            starts.iter_mut().for_each(|start| *start -= gone);
+            for &col in &group.members {
+                let Ok(()) = self.columns[col].each_array(&mut DropFirst(gone as usize));
+            }
+        }
+        let Ok(()) = self.each_row_array(&mut DropFirst(count));
     }
 
     /// Drops all rows with their bytes, and keeps the slots.

@@ -137,7 +137,7 @@ unsafe fn slab_add_page(
     pid: u64,
     c: &mut SlabChain,
     rec: *const c_char,
-    committed: &mut bool,
+    stored: &mut usize,
 ) -> Result<(), SiftError> {
     unsafe {
         let m = crate::f2::storage::l0::del::pg::meta_new_inner(rel, guard.cast())?;
@@ -193,7 +193,7 @@ unsafe fn slab_add_page(
         if !c.reverse {
             crate::f2::storage::build::bl::bl_guard_cmd(guard, ptr::null_mut(), 1, false);
             crate::f2::storage::build::bl::bl_guard_cmd(guard, rel, 0, false);
-            *committed = true;
+            *stored += b_nrows as usize;
         }
 
         crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 4, 0, false)?;
@@ -211,7 +211,7 @@ unsafe fn slab_place_or_add(
     c: &mut SlabChain,
     rec: *const c_char,
     anchor: u32,
-    committed: &mut bool,
+    stored: &mut usize,
 ) -> Result<(), SiftError> {
     unsafe {
         let b_nrows = u32::from(l0_batch_rows(rec));
@@ -254,7 +254,7 @@ unsafe fn slab_place_or_add(
                 crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 2, 0, false)?;
             }
             if !c.reverse || c.tail == anchor {
-                *committed = true;
+                *stored += b_nrows as usize;
             }
         } else {
             if buf != 0 {
@@ -262,7 +262,7 @@ unsafe fn slab_place_or_add(
             }
             {
                 crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 5, 0, false)?;
-                slab_add_page(x, guard, rel, pid, c, rec, committed)?;
+                slab_add_page(x, guard, rel, pid, c, rec, stored)?;
             }
         }
         c.rows += b_nrows;
@@ -270,7 +270,13 @@ unsafe fn slab_place_or_add(
     }
 }
 
-/// Writes batches at the end of `chain`, in new pages where they are needed. The caller holds the partition.
+pub(crate) fn batch_rows(batch: &[u8]) -> usize {
+    // SAFETY: a batch begins with its header.
+    unsafe { l0_batch_rows(batch.as_ptr().cast()) as usize }
+}
+
+/// Writes batches at the end of `chain`, in new pages where they are needed, and adds the rows that are readable to
+/// `stored`, also when an error follows. The caller holds the partition.
 pub(crate) unsafe fn slab_commit_batches(
     rel: *mut HostRel,
     key_lo: *const u8,
@@ -279,7 +285,7 @@ pub(crate) unsafe fn slab_commit_batches(
     batches: &[BudgetVec<u8>],
     bounds: &CL0Bounds,
     chain: &mut SlabChain,
-    committed: &mut bool,
+    stored: &mut usize,
 ) -> Result<(), SiftError> {
     unsafe {
         let (part_id, anchor) = (entry.part_id, chain.tail);
@@ -293,10 +299,10 @@ pub(crate) unsafe fn slab_commit_batches(
             )?;
         }
         let (guard, x, holdoff) = slab_guard_setup(rel)?;
-        let mut published = false;
+        let (mut published, mut placed) = (false, 0);
         let run = (|| {
             for batch in batches {
-                slab_place_or_add(x, guard, rel, part_id, chain, batch.as_ptr().cast(), anchor, committed)?;
+                slab_place_or_add(x, guard, rel, part_id, chain, batch.as_ptr().cast(), anchor, &mut placed)?;
             }
             let bytes = batches.iter().map(|batch| batch.len() as u64).sum();
             StageRows { value: bytes, ..StageRows::new(1, 4, rel) }.flush_result()?;
@@ -311,19 +317,21 @@ pub(crate) unsafe fn slab_commit_batches(
             }
             Ok(())
         })();
-        slab_guard_teardown(guard, x, holdoff, published, committed, run.is_err());
+        slab_guard_teardown(guard, x, holdoff, published, run.is_err());
+        *stored += if published { batches.iter().map(|batch| batch_rows(batch)).sum() } else { placed };
         run
     }
 }
 
 /// Adds rows to the slab of a partition together with deletes, in one record, and says whether they were, or why not.
+/// `stored` counts the rows that are there, also when an error follows.
 pub(crate) unsafe fn slab_append_deleting(
     rel: *mut HostRel,
     range: &PartRange,
     rows: &Rows,
     bounds: &CL0Bounds,
     dels: &[CPendDelRec],
-    committed: &mut bool,
+    stored: &mut usize,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let (part_id, key_lo) = (range.part_id, range.key_lo.as_ptr());
@@ -392,13 +400,18 @@ pub(crate) unsafe fn slab_append_deleting(
                 edit.new_pend_del_recs = dels.len() as u64;
             }
             bl_xlog_cmd(rel, x, 2, 0, false)?;
-            *committed |= !edit.set_l0_slab;
+            if !edit.set_l0_slab {
+                *stored = rows.len();
+            }
             if edit.set_l0_slab || edit.set_pend_del {
                 part_tail_commit_heads_inner(rel, &entry, &tail, &edit)?;
             }
             Ok::<_, SiftError>(())
         })();
-        slab_guard_teardown(guard, x, holdoff, published, committed, run.is_err());
+        slab_guard_teardown(guard, x, holdoff, published, run.is_err());
+        if published && edit.set_l0_slab {
+            *stored = rows.len();
+        }
         run?;
         if !fused {
             return Ok(SIFT_L0_NO_ROOM);

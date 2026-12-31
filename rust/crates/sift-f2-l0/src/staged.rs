@@ -226,15 +226,27 @@ impl StagedRows {
         if let Some(at) = self.find(&range) {
             return Ok(at);
         }
+        Ok(self.add(StagedPart::new(range, rows()?)?))
+    }
+
+    fn add(&mut self, part: StagedPart) -> usize {
         let at = self.parts.len();
-        self.parts.push(StagedPart::new(range, rows()?)?);
+        self.parts.push(part);
         if self.parts.len() * 2 > self.places.len() {
             self.places = vec![0; (self.parts.len() * 4).max(16).next_power_of_two()];
             (0..at).for_each(|before| self.place(before));
         }
         self.place(at);
         self.recount(at);
-        Ok(at)
+        at
+    }
+
+    /// Gives back a part that [`StagedRows::take`] took and that has no dropped rows. The rows of its range may then lie
+    /// in two parts.
+    pub fn put_back(&mut self, part: StagedPart) {
+        self.tids = TidRange(self.tids.0.min(part.tids.0), self.tids.1.max(part.tids.1));
+        self.add(StagedPart { counted: (0, 0), ..part });
+        self.indexed = false;
     }
 
     /// Adds a row to part `at`.
@@ -281,9 +293,21 @@ impl StagedRows {
         Ok(dropped)
     }
 
-    /// Drops the first `count` rows of part `at`, which has no dropped ones.
-    pub fn forget(&mut self, at: usize, count: usize) -> Result<(), SiftError> {
-        self.drop_if(at, |_, row| row < count).map(drop)
+    /// Drops the first `count` rows of part `at`, which has no dropped ones, except those at the addresses `left`.
+    pub fn forget(&mut self, at: usize, count: usize, left: &[u64]) -> Result<(), SiftError> {
+        if !left.is_empty() {
+            return self.drop_if(at, |rows, row| row < count && !left.contains(&rows.tids()[row])).map(drop);
+        }
+        self.write_part(at, |part| part.rows.drop_first(count));
+        Ok(())
+    }
+
+    /// Lends part `at` to `write`, which takes the rows away that it writes.
+    pub fn write_part<T>(&mut self, at: usize, write: impl FnOnce(&mut StagedPart) -> T) -> T {
+        let written = write(&mut self.parts[at]);
+        self.recount(at);
+        self.indexed = false;
+        written
     }
 
     /// Takes the dropped rows out of the parts.

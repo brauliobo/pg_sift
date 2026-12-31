@@ -1,13 +1,10 @@
 use crate::f2::manifest::fsm::rt_release::release_inner;
-use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows};
 pub use crate::f2::storage::l0::del::pend::CMetaNew;
-use crate::f2::storage::l0::gc_retire::sift_l0_gc_submit;
-use crate::f2::storage::l0::ops::shard_dir::{CL0PageIO, sift_r3_l0_shard_apply};
-use crate::f2::storage::l0::uniq::CL0HeapRef;
+use crate::f2::storage::l0::ops::shard_dir::CL0PageIO;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_page_init_part;
-use crate::f2::storage::root::stor::{CL0GcReq, stor_globals};
+use crate::f2::storage::root::stor::stor_globals;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -355,27 +352,6 @@ pub unsafe fn sift_r3_l0h_io_rdlock_try(
 pub unsafe fn sift_r3_l0h_io_rdunlock(io: *const CL0PageIO, blk: u32) {
     let mut r = BuildRuntime { kind: 2, mode: 4, state: crate::host::input_ptr(io), oid: blk, ..Default::default() };
     unsafe { r.inspect() };
-}
-
-pub unsafe fn sift_r3_l0h_gc_submit_href_try(
-    gc: *mut c_void,
-    ctx: *const c_void,
-    loc: *const CRelFileLocator,
-    part_id: u64,
-    shard_id: u16,
-    anchor: u32,
-    refs: *const CL0HeapRef,
-    bytes: u32,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let req = CL0GcReq::new(unsafe { *loc }, part_id, shard_id, anchor, refs.cast(), bytes);
-    unsafe extern "C" fn apply_cb(c: *mut c_void, items: *const *mut c_void, n: u32) {
-        unsafe {
-            pg_result(ptr::null_mut(), || sift_r3_l0_shard_apply(c, items, n));
-        }
-    }
-    *out = unsafe { sift_l0_gc_submit(gc, &req, (apply_cb as *const u8).cast(), ctx.cast_mut()) };
-    Ok(())
 }
 
 sift_pg_base::from_zeros!(CHrefIo);

@@ -218,6 +218,8 @@ pub unsafe fn sift_r3_l0h_note_cold_href_flush() {
     unsafe { r.inspect() };
 }
 
+/// Adds references at the end of a chain and returns its last page. `stored` counts those that are readable, also
+/// when an error follows.
 pub unsafe fn sift_r3_l0h_append_chain_try(
     rel: *mut HostRel,
     entry_raw: *const sift_f2_manifest::SiftPartitionEntry,
@@ -227,11 +229,10 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
     refs: *const CL0HeapRef,
     n: u32,
     bounds: *const CL0Bounds,
-    tail_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+    stored: &mut usize,
+) -> Result<u32, SiftError> {
     unsafe {
-        let res = (|| -> Result<(), SiftError> {
+        {
             let entry = &*entry_raw;
             let tv = &mut *tv_raw;
             if head != INVALID_BLOCK_NUMBER && !bounds.is_null() {
@@ -259,14 +260,14 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                     sift_r3_l0h_io_rec_done_try(&h.io)?;
                     if k < n {
                         let mut tb: u32 = INVALID_BLOCK_NUMBER;
-                        { sift_r3_l0_href_chain_append(&h.io, first_b, refs.add(k as usize), n - k, &mut tb) }?;
+                        { sift_r3_l0_href_chain_append(&h.io, first_b, refs.add(k as usize), n - k, &mut 0, &mut tb) }?;
                         tb
                     } else {
                         first_b
                     }
                 } else {
                     let mut tb: u32 = INVALID_BLOCK_NUMBER;
-                    { sift_r3_l0_href_chain_append(&h.io, head, refs, n, &mut tb) }?;
+                    { sift_r3_l0_href_chain_append(&h.io, head, refs, n, stored, &mut tb) }?;
                     tb
                 };
                 if tail != head {
@@ -287,22 +288,18 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
 
                     edit_set_l0_bounds(&mut edit, head != INVALID_BLOCK_NUMBER, Some(tv), bounds);
 
-                    part_tail_commit_heads_inner(rel, entry, tv, &edit)?;
+                    let mut published = false;
+                    edit.committed = &mut published;
+                    let committed = part_tail_commit_heads_inner(rel, entry, tv, &edit);
+                    if published {
+                        *stored = n as usize;
+                    }
+                    committed?;
                 }
                 Ok(tail)
             })();
-            match run {
-                Ok(t) => {
-                    *tail_out = t;
-                    Ok(())
-                }
-                Err(e) => {
-                    sift_fsm_note_orphans((&raw const loc));
-                    Err(e)
-                }
-            }
-        })();
-        unit_to_status(res, err)
+            run.inspect_err(|_| sift_fsm_note_orphans(&raw const loc))
+        }
     }
 }
 pub(crate) unsafe fn edit_set_l0_bounds(
@@ -398,14 +395,7 @@ pub(crate) unsafe fn slab_guard_setup(rel: *mut HostRel) -> Result<(*mut u8, *mu
     let ho = stor_globals().part_id;
     Ok((guard, x, ho))
 }
-pub(crate) unsafe fn slab_guard_teardown(
-    guard: *mut u8,
-    x: *mut u8,
-    ho: u32,
-    published: bool,
-    committed: *mut bool,
-    failed: bool,
-) {
+pub(crate) unsafe fn slab_guard_teardown(guard: *mut u8, x: *mut u8, ho: u32, published: bool, failed: bool) {
     unsafe {
         if failed {
             let mut cr = BuildRuntime { kind: 2, mode: 7, state: x.cast(), ..Default::default() };
@@ -418,14 +408,9 @@ pub(crate) unsafe fn slab_guard_teardown(
 
             ar.inspect();
         }
-        if published && !committed.is_null() {
-            *committed = true;
-        }
-        {
-            crate::f2::storage::build::bl::bl_guard_cmd(guard, ptr::null_mut(), 2, published);
-            sift_host_free(x);
-            sift_host_free(guard);
-        }
+        crate::f2::storage::build::bl::bl_guard_cmd(guard, ptr::null_mut(), 2, published);
+        sift_host_free(x);
+        sift_host_free(guard);
     }
 }
 pub(crate) unsafe fn slab_pdel_place(
@@ -519,6 +504,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
     bounds: *const CL0Bounds,
     dels: *const c_void,
     ndel: c_int,
+    stored: &mut usize,
     out: *mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -653,11 +639,17 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 }
 
                 crate::f2::storage::build::bl::bl_xlog_cmd(rel, x, 2, 0, false)?;
+                if !edit.set_l0_slab {
+                    *stored = n as usize;
+                }
                 if edit.set_l0_slab || edit.set_pend_del {
                     part_tail_commit_heads_inner(rel, &e, &tv, &edit)?;
                 }
                 Ok(())
             })();
+            if published {
+                *stored = n as usize;
+            }
             if let Err(err_v) = run {
                 let mut z = [0u8; 80];
                 let mut cr = BuildRuntime { kind: 2, mode: 7, state: z.as_mut_ptr().cast(), ..Default::default() };

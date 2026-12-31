@@ -540,7 +540,6 @@
 13	fn	sift_r3_granule_filter_compressed_live
 6	fn	sift_r3_kll_sql_can_sketch
 8	fn	sift_r3_kll_sql_heap_qualname
-17	fn	sift_r3_l0_hot_refs
 4	fn	sift_r3_l0_hot_test_fatal_try
 4	fn	sift_r3_l0_note_slab_flush
 6	fn	sift_r3_l0_part_lock_release
@@ -721,7 +720,6 @@
 8	struct	CKeyPred
 5	struct	CKeySpec
 5	struct	CL0HeapRef
-7	struct	CL0ShardCtx
 11	struct	CListCubeGroup
 5	struct	CListEnum
 6	struct	CListLookupSource
@@ -985,6 +983,7 @@
 1	text	Part % is in object storage and the tier directory has no li
 1	text	REINDEX the index to rebuild it in Format 2.3.
 1	text	Remove the table from logical publications or use DELETE to
+1	text	Reset sift.test_dsm_fail.
 1	text	Reset sift.test_dsm_fail.
 1	text	Reset sift.test_dsm_fail.
 1	text	Run sift.upgrade_table(\"%\").

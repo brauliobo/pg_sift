@@ -1,24 +1,21 @@
 mod dir;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::granule::part::write_abi::xid_is_normal;
-use crate::f2::storage::l0::ops::hot::{lock_range_impl, sift_r3_l0_hot_refs, sift_r3_l0_lock_busy, sift_r3_l0_settle};
+use crate::f2::storage::l0::ops::hot::{hot_write, lock_range_impl, sift_r3_l0_lock_busy, sift_r3_l0_settle};
 use crate::f2::storage::l0::ops::shard_dir::CL0PageIO;
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabPage;
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::slab_flush_rows;
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_GC_APPLIED, SIFT_L0_HOT, SIFT_L0_NOT_HOT, SIFT_L0_REFUSED,
-    SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_PT_L0_SLAB,
-    SIZEOF_L0_SLAB_HDR,
+    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_HOT, SIFT_L0_NOT_HOT, SIFT_L0_REFUSED, SIFT_L0_SLAB_HEAPREF,
+    SIFT_L0_SLAB_MAGIC, SIFT_L0_SLAB_REV, SIFT_L0_SLAB_SEALED, SIFT_PT_L0_SLAB, SIZEOF_L0_SLAB_HDR,
 };
-use crate::f2::storage::l0::uniq::{CL0HeapRef, CRelFileLocator, SIFT_L0_HEAPREF_CAP};
+use crate::f2::storage::l0::uniq::{CL0HeapRef, SIFT_L0_HEAPREF_CAP};
 use crate::f2::storage::part::base::format_abi::{
     sift_r3_pf_page_data, sift_r3_pf_page_seal, sift_r3_pf_page_set_used,
 };
-pub use crate::storage::l0::ops::href::dir::{
-    sift_r3_l0_href_append, sift_r3_l0_href_append_deleting, sift_r3_l0_href_submit,
-};
-use core::ffi::{c_char, c_int, c_void};
+pub use crate::storage::l0::ops::href::dir::{sift_r3_l0_href_append, sift_r3_l0_href_append_deleting};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::xid::fxid_older;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -41,11 +38,11 @@ pub const SIFT_L0_APPENDED: c_int = 0;
 pub const SIFT_L0_NO_ROOM: c_int = 1;
 pub const SIFT_L0_MOVED: c_int = 2;
 pub use crate::f2::storage::l0::ops::pg::slab::{
-    sift_r3_l0h_append_chain_try, sift_r3_l0h_append_deleting_try, sift_r3_l0h_gc_submit_href_try,
-    sift_r3_l0h_io_alloc_try, sift_r3_l0h_io_rdlock_try, sift_r3_l0h_io_rdunlock, sift_r3_l0h_io_rec_begin_try,
-    sift_r3_l0h_io_rec_done_try, sift_r3_l0h_io_rec_page_try, sift_r3_l0h_next_fxid, sift_r3_l0h_note_cold_href_flush,
-    sift_r3_l0h_request_flush_try, sift_r3_l0h_seal_if_full_try, sift_r3_l0h_spare_abort, sift_r3_l0h_spare_fill_try,
-    sift_r3_l0h_spare_release_try, sift_r3_l0h_xid_fxid_at,
+    sift_r3_l0h_append_chain_try, sift_r3_l0h_append_deleting_try, sift_r3_l0h_io_alloc_try, sift_r3_l0h_io_rdlock_try,
+    sift_r3_l0h_io_rdunlock, sift_r3_l0h_io_rec_begin_try, sift_r3_l0h_io_rec_done_try, sift_r3_l0h_io_rec_page_try,
+    sift_r3_l0h_next_fxid, sift_r3_l0h_note_cold_href_flush, sift_r3_l0h_request_flush_try,
+    sift_r3_l0h_seal_if_full_try, sift_r3_l0h_spare_abort, sift_r3_l0h_spare_fill_try, sift_r3_l0h_spare_release_try,
+    sift_r3_l0h_xid_fxid_at,
 };
 /// Whether the last page of a chain takes `n` more references.
 pub(crate) fn href_chain_takes(rel: &HostRel, part_id: u32, tail: u32, n: u32) -> Result<bool, SiftError> {
@@ -145,9 +142,11 @@ pub unsafe fn sift_r3_l0_href_chain_append(
     mut tail: u32,
     mut refs: *const CL0HeapRef,
     mut n: u32,
+    stored: &mut usize,
     out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
+        let first = tail;
         while n > 0 {
             let pg_r = sift_r3_l0h_io_rdlock_try(io, tail, SIFT_PT_L0_SLAB)?;
             let sl = &*sift_r3_pf_page_data(pg_r.cast_mut()).cast::<L0SlabPageHeader>();
@@ -166,7 +165,7 @@ pub unsafe fn sift_r3_l0_href_chain_append(
                 sift_r3_l0h_io_alloc_try(io, slot)?;
             }
             sift_r3_l0h_io_rec_begin_try(io)?;
-            let mut last_blk = tail;
+            let (mut last_blk, mut on_tail) = (tail, 0);
             let mut last = ptr::null_mut();
             if !tail_sealed {
                 last = sift_r3_l0h_io_rec_page_try(io, tail, SIFT_PT_L0_SLAB, false)?;
@@ -176,6 +175,7 @@ pub unsafe fn sift_r3_l0_href_chain_append(
                 }
                 refs = refs.add(take as usize);
                 n -= take;
+                on_tail = take as usize;
             }
             let mut used = 0usize;
             while n > 0 && used < nfresh {
@@ -197,6 +197,9 @@ pub unsafe fn sift_r3_l0_href_chain_append(
                 last_blk = nb;
             }
             sift_r3_l0h_io_rec_done_try(io)?;
+            if tail == first {
+                *stored = on_tail;
+            }
             tail = last_blk;
         }
         *out = tail;

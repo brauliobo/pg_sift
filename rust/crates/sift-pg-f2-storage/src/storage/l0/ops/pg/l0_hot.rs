@@ -11,12 +11,9 @@ use crate::f2::storage::build::core::CManifestEdit;
 use crate::f2::storage::build::du::mf_find_entry_inner;
 use crate::f2::storage::compact::runner::vac::maint_api::sift_maint_page_write_cost;
 use crate::f2::storage::l0::gc_retire::CL0ShardDirData as GcL0ShardDirData;
-use crate::f2::storage::l0::gc_retire::{
-    sift_l0_dir_totals, sift_l0_gc_lock_shards, sift_l0_gc_submit, sift_l0_gc_unlock_shards,
-};
+use crate::f2::storage::l0::gc_retire::{sift_l0_dir_totals, sift_l0_gc_lock_shards, sift_l0_gc_unlock_shards};
 use crate::f2::storage::l0::ops::href::{
-    sift_r3_l0_href_submit, sift_r3_l0h_request_flush_try, sift_r3_l0h_spare_abort, sift_r3_l0h_spare_fill_try,
-    sift_r3_l0h_spare_release_try,
+    sift_r3_l0h_request_flush_try, sift_r3_l0h_spare_abort, sift_r3_l0h_spare_fill_try, sift_r3_l0h_spare_release_try,
 };
 use crate::f2::storage::l0::ops::href_fetch::sift_r3_l0h_href_io_init;
 use crate::f2::storage::l0::ops::pg::l0::L0ShardCtx;
@@ -36,10 +33,12 @@ use crate::f2::storage::l0::ops::{
     SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_HEAPREF, SIFT_L0_SLAB_SEALED, SIFT_L0_SLAB_SHARD_DIR,
     SIFT_L0_SLAB_WATCHDOG_PAGES, SIFT_PT_L0_SLAB,
 };
-use crate::f2::storage::l0::uniq::CL0HeapRef;
-use crate::f2::storage::root::stor::{CL0GcReq, PartitionTier, stor_globals, stor_rel_info, stor_store_info};
+use crate::f2::storage::root::stor::{
+    CL0GcReq, PartitionTier, sift_f2d_l0_gc_submit_try, stor_globals, stor_rel_info, stor_store_info,
+};
 use crate::f2::storage::store::store_open_impl;
 use crate::storage::l0::ops::pg::l0::{sift_r3_l0_hot_table_try_c, sift_r3_l0_part_lock_acquire_try};
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -463,26 +462,28 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
         })()
     }
 }
-unsafe fn hot_write_common<F>(
+/// Gives `recs`, batches of rows or with [`SIFT_L0_GC_SHARD_HEAPREF`] in `shard` of references, one after the other to a
+/// shard, and says how the last one ended. `applied` counts those that are stored, also when an error follows.
+pub(crate) unsafe fn hot_write_shard(
+    t: *mut c_void,
+    shm: *mut c_void,
     rel: *mut HostRel,
     part_id: u64,
     key_lo: *const u8,
-    shm: *mut c_void,
-    committed: *mut bool,
-    submit_fn: F,
-) -> Result<u32, SiftError>
-where
-    F: FnOnce(&mut CHrefIo, &mut L0ShardCtx, &CRelFileLocator) -> Result<u32, SiftError>,
-{
+    shard: u16,
+    dir: u32,
+    recs: &[&[u8]],
+    applied: &mut usize,
+) -> Result<u32, SiftError> {
     unsafe {
         let mut h = CHrefIo::zeroed();
         let ho = stor_globals().part_id;
 
         sift_r3_l0h_href_io_init((&raw mut h).cast(), rel, part_id as u32);
-        let mut c = L0ShardCtx {
+        let ctx = L0ShardCtx {
             io: &raw const h.io,
             shm: shm.cast(),
-            committed,
+            applied: Cell::new(false),
             leader_procno: crate::f2::storage::root::stor::stor_sift_globals().xid as i32,
             flush_now_pages: if crate::host::sift_maint_here_available() {
                 SIFT_L0_SLAB_ADAPT_MAX_PAGES
@@ -495,122 +496,65 @@ where
         stor_rel_info(rel, (&raw mut loc).cast());
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let run = (|| -> Result<u32, SiftError> {
-            let result = submit_fn(&mut h, &mut c, &loc)?;
-            { sift_r3_l0h_spare_release_try((&raw mut h).cast()) }?;
+            wait_for_other_writers(rel, part_id, shard, (&raw mut h).cast())?;
+            let waits_next = bl_dsm_fail(c"l0_shard_wait_next");
+            let mut result = SIFT_L0_GC_APPLIED;
+            while let Some(rec) = recs.get(*applied) {
+                if waits_next && *applied > 0 {
+                    hot_gate(2)?;
+                }
+                let req = CL0GcReq::new(loc, part_id, shard, dir, rec.as_ptr().cast(), rec.len() as u32);
+                let apply = (sift_l0_shard_apply_cb as *const u8).cast();
+                ctx.applied.set(false);
+                let submitted = sift_f2d_l0_gc_submit_try(t, &req, apply, (&raw const ctx).cast_mut().cast());
+                *applied +=
+                    usize::from(ctx.applied.get() || submitted.as_ref().is_ok_and(|&r| r == SIFT_L0_GC_APPLIED));
+                result = submitted?;
+                match result {
+                    SIFT_L0_GC_APPLIED => {}
+                    SIFT_L0_GC_NO_PAGES => sift_r3_l0h_spare_fill_try((&raw mut h).cast())?,
+                    _ => break,
+                }
+            }
+            sift_r3_l0h_spare_release_try((&raw mut h).cast())?;
             if result == SIFT_L0_GC_APPLIED {
                 flush_if_wanted(rel, part_id, key_lo, shm.cast())?;
             }
             Ok(result)
         })();
         drop(_mcxt);
-        match run {
-            Ok(rv) => Ok(rv),
-            Err(e) => {
-                sift_r3_l0h_spare_abort((&raw mut h).cast(), ho);
-                sift_fsm_note_orphans(&raw const loc);
-                Err(e)
-            }
+        run.inspect_err(|_| {
+            sift_r3_l0h_spare_abort((&raw mut h).cast(), ho);
+            sift_fsm_note_orphans(&raw const loc);
+        })
+    }
+}
+
+/// Lets a test have several writers in a shard at the same time.
+unsafe fn wait_for_other_writers(
+    rel: *mut HostRel,
+    part_id: u64,
+    shard: u16,
+    h: *mut CHrefIo,
+) -> Result<(), SiftError> {
+    unsafe {
+        let (leads, follows) = (bl_dsm_fail(c"l0_shard_wait_leader"), bl_dsm_fail(c"l0_shard_wait_follower"));
+        if leads {
+            sift_r3_l0h_spare_fill_try(h.cast())?;
         }
-    }
-}
-
-pub unsafe fn sift_r3_l0_hot_write_refs_try(
-    t: *mut c_void,
-    shm: *mut c_void,
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    shard: u32,
-    dir: u32,
-    refs: *const CL0HeapRef,
-    n: u32,
-    applied: *mut u32,
-) -> Result<u32, SiftError> {
-    unsafe {
-        hot_write_common(rel, part_id, key_lo, shm, ptr::null_mut(), |h, c, loc| {
-            let mut result: u32 = SIFT_L0_GC_APPLIED;
-            loop {
-                let (done, mut part) = (*applied, 0u32);
-                sift_r3_l0_href_submit(
-                    t,
-                    (c as *mut L0ShardCtx).cast(),
-                    loc as *const CRelFileLocator,
-                    part_id,
-                    shard,
-                    dir,
-                    refs.add(done as usize),
-                    n - done,
-                    &mut part,
-                    &mut result,
-                )?;
-                *applied += part;
-                if result != SIFT_L0_GC_NO_PAGES {
-                    break;
-                }
-                sift_r3_l0h_spare_fill_try((h as *mut CHrefIo).cast())?;
-            }
-            Ok(result)
-        })
-    }
-}
-
-pub unsafe fn sift_r3_l0_hot_write_batches_try(
-    t: *mut c_void,
-    shm: *mut c_void,
-    rel: *mut HostRel,
-    part_id: u64,
-    key_lo: *const u8,
-    shard: u32,
-    dir: u32,
-    recs: *const *const c_void,
-    nrecs: u32,
-    applied: *mut u32,
-    committed: *mut bool,
-) -> Result<u32, SiftError> {
-    unsafe {
-        hot_write_common(rel, part_id, key_lo, shm, committed, |h, c, loc| {
-            let mut result: u32 = SIFT_L0_GC_APPLIED;
-            let wl = bl_dsm_fail(c"l0_shard_wait_leader");
-            let wf = bl_dsm_fail(c"l0_shard_wait_follower");
-            if wl || wf {
-                if wl {
-                    sift_r3_l0h_spare_fill_try((h as *mut CHrefIo).cast())?;
-                }
-                hot_gate(2)?;
-                if wf {
-                    let mut wr = StageRows {
-                        result_code: i32::from(bl_dsm_fail(c"l0_shard_wait_follower_2")),
-                        value: part_id,
-                        oid: shard & SIFT_L0_GC_SHARD_MASK as u32,
-                        ..StageRows::new(2, 3, rel)
-                    };
-                    wr.append_result()?;
-                }
-            }
-            while *applied < nrecs {
-                let rec = *recs.add(*applied as usize);
-                let rh = sift_pg_base::guard::opt_slice(rec.cast::<u8>(), 8);
-                let rec_bytes = u32::from_le_bytes([rh[4], rh[5], rh[6], rh[7]]);
-                let req = CL0GcReq::new(*loc, part_id, shard as u16, dir, rec, rec_bytes);
-                result = sift_l0_gc_submit(
-                    t,
-                    &req,
-                    (sift_l0_shard_apply_cb as *const u8).cast(),
-                    (c as *mut L0ShardCtx).cast(),
-                );
-                if result == SIFT_L0_GC_NO_PAGES {
-                    sift_r3_l0h_spare_fill_try((h as *mut CHrefIo).cast())?;
-                } else if result == SIFT_L0_GC_APPLIED {
-                    *applied += 1;
-                    if !committed.is_null() {
-                        *committed = true;
-                    }
-                } else {
-                    break;
-                }
-            }
-            Ok(result)
-        })
+        if leads || follows {
+            hot_gate(2)?;
+        }
+        if follows {
+            let mut wait = StageRows {
+                result_code: i32::from(bl_dsm_fail(c"l0_shard_wait_follower_2")),
+                value: part_id,
+                oid: u32::from(shard & SIFT_L0_GC_SHARD_MASK as u16),
+                ..StageRows::new(2, 3, rel)
+            };
+            wait.append_result()?;
+        }
+        Ok(())
     }
 }
 unsafe extern "C" fn sift_l0_shard_apply_cb(ctx: *mut c_void, items: *const *mut c_void, n: u32) {

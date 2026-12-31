@@ -6,7 +6,7 @@ use crate::c::{sift_host_buf_read, sift_host_buf_release};
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::granule::part::write_abi::CPartAdmission;
 use crate::f2::storage::l0::delvec::CChainStamp;
-use crate::f2::storage::l0::ops::hot::{sift_r3_l0_hot_batches, sift_r3_l0_lock_busy, sift_r3_l0_settle};
+use crate::f2::storage::l0::ops::hot::{hot_write, sift_r3_l0_lock_busy, sift_r3_l0_settle};
 use crate::f2::storage::l0::ops::href::{
     SIFT_L0_APPENDED, SIFT_L0_GC_MAX_BYTES, SIFT_L0_MOVED, SIFT_L0_NO_ROOM, SIFT_L0_SLAB_FLUSH_ROWS,
 };
@@ -16,11 +16,11 @@ use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabWalk, slab_rows
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::slab_flush_rows;
 use crate::f2::storage::l0::ops::{
-    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_GC_APPLIED, SIFT_L0_HOT, SIFT_L0_HOT_MOVED, SIFT_L0_NOT_HOT,
-    SIFT_L0_OTHER_KIND, SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES, SIFT_L0_SLAB_WATCHDOG_PAGES,
+    CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_HOT, SIFT_L0_REFUSED, SIFT_L0_SLAB_ADAPT_MAX_PAGES,
+    SIFT_L0_SLAB_WATCHDOG_PAGES,
 };
 use crate::f2::storage::part::base::format_exports::sift_r3_part_admission_accept;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::{HostBuf, HostRel, SIFT_BUF_LOCK_SHARE, SIFT_RS_BLCKSZ};
 use sift_f2_l0::l0_wire::{
@@ -76,14 +76,6 @@ pub(crate) fn chain_to_append(rel: &HostRel, part_id: u32, head: u32) -> Result<
         chain.rows = chain.rows.saturating_add(u32::from(header.page_rows));
     }
     Ok(chain)
-}
-fn hot_result_to_append(hot: u32) -> Option<c_int> {
-    match hot {
-        SIFT_L0_GC_APPLIED => Some(SIFT_L0_APPENDED),
-        SIFT_L0_HOT_MOVED => Some(SIFT_L0_MOVED),
-        SIFT_L0_OTHER_KIND => Some(SIFT_L0_NO_ROOM),
-        _ => None,
-    }
 }
 /// How many pages and rows a slab may grow to before it is sealed.
 pub(crate) fn slab_limits() -> (u32, u32) {

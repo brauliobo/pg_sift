@@ -163,8 +163,7 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
     req: &CL0GcReq,
     apply: *const c_void,
     ctx: *mut c_void,
-    res_out: *mut u32,
-) -> Result<(), SiftError> {
+) -> Result<u32, SiftError> {
     unsafe {
         let total = SIFT_L0_GC_PAYLOAD_OFF + (req.rec_bytes as usize);
         let mut buf = vec![0u64; total.div_ceil(8)];
@@ -202,8 +201,7 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
         r.value = total as u64;
         { r.open_result() }?;
         let out_hdr = &*buf.as_ptr().cast::<CL0GcSlotHdr>();
-        *res_out = out_hdr.result;
-        Ok(())
+        Ok(out_hdr.result)
     }
 }
 pub unsafe fn sift_f2d_part_stripe_lock(stripe: u32) {

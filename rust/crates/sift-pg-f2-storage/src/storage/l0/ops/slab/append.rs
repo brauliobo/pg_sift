@@ -1,4 +1,5 @@
 use crate::f2::storage::l0::ops::slab_flush_rows;
+use sift_f2_l0::l0_wire::l0_hot_result;
 use sift_f2_l0::rows::Rows;
 use sift_f2_l0::staged::PartRange;
 use sift_f2_manifest::SiftPartitionEntry;
@@ -11,7 +12,7 @@ use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::f2::storage::l0::ops::PartLock;
 use crate::f2::storage::l0::ops::hot::lock_range_impl;
-use crate::f2::storage::l0::ops::pg::slab::slab_commit_batches;
+use crate::f2::storage::l0::ops::pg::slab::{batch_rows, slab_commit_batches};
 use crate::f2::storage::l0::ops::pg::stage::sift_r3_sf_note_direct_l1;
 use crate::f2::storage::l0::rows::{slab_batches, write_l0_part};
 
@@ -111,15 +112,15 @@ unsafe fn open_slab(
     }
 }
 
-/// Adds rows to the slab of a partition, and says whether they were, or why not. Those that were `committed` stay
-/// there even after an error.
+/// Adds rows to the slab of a partition, and says whether all were, or why not. `stored` counts those from the first on
+/// that are there, whatever the answer, and also when an error follows.
 pub(crate) unsafe fn slab_append(
     rel: *mut HostRel,
     range: &PartRange,
     rows: &Rows,
     spec: *const CSiftPartSpec,
     bounds: &CL0Bounds,
-    committed: &mut bool,
+    stored: &mut usize,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let (part_id, lo, hi) = (range.part_id, range.key_lo.as_ptr(), range.key_hi.as_ptr());
@@ -131,29 +132,13 @@ pub(crate) unsafe fn slab_append(
         let mut left = &batches[..];
         let mut slab = loop {
             check_interrupts()?;
-            let started = left.len() < batches.len();
             if shards {
-                let recs: Vec<*const c_void> = left.iter().map(|batch| batch.as_ptr().cast()).collect();
-                let (mut applied, mut hot) = (0, SIFT_L0_NOT_HOT);
-                let count = recs.len() as u32;
-                let applied_to = &raw mut applied;
-                sift_r3_l0_hot_batches(
-                    rel,
-                    part_id,
-                    lo,
-                    hi,
-                    recs.as_ptr(),
-                    count,
-                    bounds,
-                    applied_to,
-                    committed,
-                    &mut hot,
-                )?;
-                left = &left[applied as usize..];
-                if left.is_empty() {
-                    return Ok(SIFT_L0_APPENDED);
-                }
-                if let Some(done) = hot_result_to_append(hot).filter(|_| !started && applied == 0) {
+                let recs: Vec<&[u8]> = left.iter().map(|batch| &**batch).collect();
+                let mut applied = 0;
+                let hot = hot_write(rel, part_id, (lo, hi), false, bounds, &recs, &mut applied);
+                *stored += recs[..applied].iter().map(|batch| batch_rows(batch)).sum::<usize>();
+                left = &left[applied..];
+                if let Some(done) = l0_hot_result(hot?).filter(|_| left.is_empty() || *stored == 0) {
                     return Ok(done);
                 }
             }
@@ -166,7 +151,7 @@ pub(crate) unsafe fn slab_append(
         };
         let is_first = slab.chain.tail == INVALID_BLOCK_NUMBER;
         let OpenSlab { entry, tail, chain, .. } = &mut *slab;
-        slab_commit_batches(rel, lo, entry, tail, left, bounds, chain, committed)?;
+        slab_commit_batches(rel, lo, entry, tail, left, bounds, chain, stored)?;
         let limit = slab_flush_rows();
         let overdue = slab_watchdog_due(chain.rows, chain.pages, chain.sealed, limit);
         drop(slab);

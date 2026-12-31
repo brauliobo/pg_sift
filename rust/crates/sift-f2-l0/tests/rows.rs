@@ -81,6 +81,23 @@ fn a_dropped_row_takes_its_elements_along() {
 }
 
 #[test]
+fn the_first_rows_go_with_their_elements() {
+    let mut rows = three_rows();
+    rows.drop_first(0);
+    assert_eq!(rows.tids(), [30, 10, 20]);
+    rows.drop_first(1);
+    assert_eq!((rows.tids(), rows.starts(0)), (&[10, 20][..], &[0, 0, 1][..]));
+    assert_eq!(floats(&rows), [Some(Value::Float(3.0))]);
+    assert_eq!(rows.cell(1, 1).value, Some(Value::Text(b"five")));
+    push(&mut rows, 40, 3, 7, b"seven", &[4.0]).unwrap();
+    rows.drop_first(2);
+    assert_eq!((rows.tids(), rows.starts(0)), (&[40][..], &[0, 1][..]));
+    assert_eq!((floats(&rows), rows.cell(1, 0).value), (vec![Some(Value::Float(4.0))], Some(Value::Text(b"seven"))));
+    rows.drop_first(2);
+    assert_eq!((rows.len(), floats(&rows).len()), (0, 0));
+}
+
+#[test]
 fn a_row_with_other_elements_leaves_those_of_its_neighbors() {
     let mut rows = three_rows();
     let bytes = rows.mem_bytes();

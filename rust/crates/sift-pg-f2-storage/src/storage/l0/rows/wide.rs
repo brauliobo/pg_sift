@@ -58,7 +58,7 @@ pub unsafe fn spill_wide(rel: *mut HostRel, rows: &mut Rows) -> Result<(), SiftE
 }
 
 /// Leaves the pages of the wide values to whoever has the rows now.
-pub fn disown_wide(rows: &mut Rows) {
+fn disown_wide(rows: &mut Rows) {
     rows.clear_tag(SIFT_COLTAG_WIDE_BLOB, 0..rows.len());
 }
 

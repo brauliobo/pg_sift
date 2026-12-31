@@ -26,15 +26,11 @@ use crate::f2::storage::build::granule_hooks::{
 };
 use crate::f2::storage::build::hooks::{sift_f2d_l0_dir_read_try, sift_f2d_l0_gc_init, sift_f2d_part_shard_stripe};
 use crate::f2::storage::root::stor::{
-    CL0GcReq, sift_f2d_l0_gc_submit_try, sift_f2d_l0_slab_chain_rows_try, sift_f2d_part_stripe_lock,
-    sift_f2d_part_stripe_unlock,
+    sift_f2d_l0_slab_chain_rows_try, sift_f2d_part_stripe_lock, sift_f2d_part_stripe_unlock,
 };
 /* ---- 1. l0/group_commit.c ---- */
 pub unsafe extern "C" fn sift_l0_gc_init(gc: *mut SiftL0GroupCommit) {
     unsafe { sift_f2d_l0_gc_init(gc.cast()) };
-}
-pub(crate) unsafe fn sift_l0_gc_submit(gc: *mut c_void, req: &CL0GcReq, apply: *const c_void, ctx: *mut c_void) -> u32 {
-    unsafe { pg_global::result_out(0, |out| sift_f2d_l0_gc_submit_try(gc, req, apply, ctx, out)) }
 }
 pub unsafe fn sift_l0_gc_lock_shards(
     _gc: *mut c_void,

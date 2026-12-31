@@ -153,10 +153,47 @@ fn written_parts_give_their_bytes_back() {
     assert!(freed > 0);
     assert_eq!((stage.staged.len(), stage.staged.parts()[0].rows.len()), (50, 0));
     assert_eq!(stage.held.get(), 7 + stage.staged.mem_bytes() as u64);
-    stage.staged.forget(1, 20).unwrap();
+    stage.staged.forget(1, 20, &[]).unwrap();
     assert_eq!(stage.staged.len(), 30);
     let taken = stage.staged.take();
     assert_eq!((taken.len(), taken[1].rows.len(), stage.staged.len(), stage.held.get()), (2, 30, 0, 7));
     drop(stage.staged);
     assert_eq!(stage.held.get(), 7);
+}
+
+#[test]
+fn rows_that_were_written_are_forgotten_and_the_others_found() {
+    let mut stage = Stage::new(true);
+    for tid in 0..30 {
+        stage.push(tid % 2, (tid, 1, 3));
+    }
+    assert!(stage.staged.holds_in(0, 0).unwrap());
+    stage.staged.write_part(0, |part| part.rows.drop_first(5));
+    stage.model.0[0].drain(..5);
+    stage.check();
+    stage.staged.forget(1, 10, &[3, 7, 29]).unwrap();
+    stage.model.0[1].retain(|row| [3, 7].contains(&row.0) || row.0 > 20);
+    stage.check();
+    stage.staged.forget(1, 2, &[]).unwrap();
+    stage.model.0[1].drain(..2);
+    stage.check();
+    stage.check_rows();
+}
+
+#[test]
+fn a_part_that_is_put_back_has_its_rows_again() {
+    let mut stage = Stage::new(true);
+    for tid in 0..30 {
+        stage.push(tid % 2, (tid, 1, 3));
+    }
+    let mut taken = stage.staged.take();
+    let mut before = std::mem::take(&mut stage.model.0);
+    taken[1].rows.drop_first(4);
+    before[1].drain(..4);
+    stage.push(1, (1, 1, 3));
+    stage.staged.put_back(taken.remove(1));
+    stage.model.0.push(before.remove(1));
+    stage.check();
+    stage.check_rows();
+    assert!(stage.staged.holds_in(29, 29).unwrap() && !stage.staged.holds_in(28, 28).unwrap());
 }

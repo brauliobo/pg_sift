@@ -75,6 +75,7 @@ TESTING_REGRESS += table/f2/prepare_failed_rowlocks
 TESTING_REGRESS += table/f2/prewhere_wide_scan
 TESTING_REGRESS += table/f2/promote_open_cursor
 TESTING_REGRESS += table/f2/row_pack
+TESTING_REGRESS += table/f2/rows_stored_once
 TESTING_REGRESS += table/f2/sample_rescan
 TESTING_REGRESS += table/f2/scan_pacer
 TESTING_REGRESS += table/f2/scope_excl_added_column

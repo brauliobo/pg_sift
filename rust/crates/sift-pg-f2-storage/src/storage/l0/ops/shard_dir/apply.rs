@@ -3,29 +3,21 @@ use crate::abi::consts::SIFT_COMB_APPLIED;
 use crate::f2::consts::SIFT_L0_GC_SHARD_MASK;
 use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
 use crate::f2::storage::l0::ops::href::{SIFT_L0_GC_SHARD_HEAPREF, sift_l0_href_add, sift_l0_href_fxid};
+use crate::f2::storage::l0::ops::pg::l0::{
+    L0ShardCtx, sift_r3_l0s_io_alloc_pooled_try, sift_r3_l0s_io_rec_abort_try, sift_r3_l0s_test_rotate_fail_try,
+};
 use crate::f2::storage::l0::ops::slab_flush_rows;
 use crate::f2::storage::l0::ops::{SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_L0_GC_STALE};
 use crate::guard::opt_slice;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::SIFT_RS_BLCKSZ;
+use sift_f2_l0::l0_ops_shard_dir_apply_records::LaneState;
 use sift_f2_l0::l0_wire::{
     L0SlabPageHeader, SIFT_L0_FLUSH_RUNNING, SIFT_L0_HEAPREF_CAP, raw_page_free, shard_dir_flush_want,
     shard_slab_add_batch_raw, shard_slab_format_raw,
 };
 use sift_host::SiftError;
-#[repr(C)]
-struct CL0ShardCtx {
-    io: *const CL0PageIO,
-    shm: *mut CL0ShardShm,
-    committed: *mut bool,
-    leader_procno: i32,
-    flush_now_pages: u32,
-}
-use crate::f2::storage::l0::ops::pg::l0::{
-    sift_r3_l0s_io_alloc_pooled_try, sift_r3_l0s_io_rec_abort_try, sift_r3_l0s_test_rotate_fail_try,
-};
-use sift_f2_l0::l0_ops_shard_dir_apply_records::LaneState;
 #[inline]
 unsafe fn slot_slab_bytes(slot: *const u8) -> u32 {
     unsafe { slot.add(24).cast::<u32>().read_unaligned() }
@@ -100,7 +92,7 @@ pub(crate) unsafe fn shard_apply_impl(
     n: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (c, items) = (&*ctx.cast::<CL0ShardCtx>(), opt_slice(items_ptr, n as usize));
+        let (c, items) = (&*ctx.cast::<L0ShardCtx>(), opt_slice(items_ptr, n as usize));
         if items.is_empty() {
             return Ok(());
         }
@@ -169,8 +161,8 @@ pub(crate) unsafe fn shard_apply_impl(
             for &it in &items[from..ln.done] {
                 slot_set_result(it.cast(), SIFT_L0_GC_APPLIED);
                 slot_publish_applied(it.cast());
-                if !c.committed.is_null() && slot_procno(it.cast()) == c.leader_procno {
-                    *c.committed = true;
+                if slot_procno(it.cast()) == c.leader_procno {
+                    c.applied.set(true);
                 }
             }
             if !ln.slab_full {

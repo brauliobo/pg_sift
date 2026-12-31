@@ -2,48 +2,8 @@ use crate::f2::storage::l0::ops::shard_dir::walk::SlabKind;
 use crate::storage::l0::ops::PartLock;
 use crate::storage::l0::ops::href::*;
 use crate::storage::l0::ops::slab_flush::read_part_tail;
-pub unsafe fn sift_r3_l0_href_submit(
-    gc: *mut c_void,
-    ctx: *const c_void,
-    loc: *const CRelFileLocator,
-    part_id: u64,
-    shard: u32,
-    anchor: u32,
-    refs: *const CL0HeapRef,
-    n: u32,
-    applied: &mut u32,
-    out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let max_refs = (SIFT_L0_GC_MAX_BYTES / core::mem::size_of::<CL0HeapRef>()) as u32;
-    *applied = 0;
-    let mut done = 0u32;
-    while n > done {
-        let take = (n - done).min(max_refs);
-        let mut result = 0u32;
-        unsafe {
-            sift_r3_l0h_gc_submit_href_try(
-                gc,
-                ctx,
-                loc,
-                part_id,
-                (shard as u16) | SIFT_L0_GC_SHARD_HEAPREF,
-                anchor,
-                refs.add(done as usize),
-                take * 12,
-                &mut result,
-            )
-        }?;
-        if result != SIFT_L0_GC_APPLIED {
-            *out = result;
-            return Ok(());
-        }
-        done += take;
-        *applied = done;
-    }
-    *out = SIFT_L0_GC_APPLIED;
-    Ok(())
-}
-
+/// Adds references to the slab of a partition; `out` says whether they were, or why not. `stored` counts those that
+/// are there, also when an error follows.
 pub unsafe fn sift_r3_l0_href_append(
     rel: *mut sift_abi::HostRel,
     part_id: u64,
@@ -54,6 +14,7 @@ pub unsafe fn sift_r3_l0_href_append(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     bounds: &CL0Bounds,
     flush_cold: bool,
+    stored: &mut usize,
     out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -68,10 +29,13 @@ pub unsafe fn sift_r3_l0_href_append(
         let mut eb = SiftErrBuf::default();
         let lock = loop {
             sift_pg_base::host_result!(sift_host_check_interrupts())?;
-            let mut applied = 0u32;
             let mut hot = SIFT_L0_NOT_HOT;
             if hot_ok {
-                sift_r3_l0_hot_refs(rel, part_id, key_lo, key_hi, refs, n, bounds, &mut applied, &mut hot)?;
+                let refs = opt_slice(refs.cast::<u8>(), n as usize * size_of::<CL0HeapRef>());
+                let mut applied = 0;
+                let written = hot_write(rel, part_id, (key_lo, key_hi), true, bounds, &[refs], &mut applied);
+                *stored = applied * n as usize;
+                hot = written?;
             }
             let mut res = 0;
             if sift_r3_l0h_hot_result(hot, &mut res) {
@@ -115,8 +79,7 @@ pub unsafe fn sift_r3_l0_href_append(
             return Ok(());
         };
         let first = head == INVALID_BLOCK_NUMBER;
-        let mut tail = INVALID_BLOCK_NUMBER;
-        let rc = sift_r3_l0h_append_chain_try(
+        let tail = sift_r3_l0h_append_chain_try(
             rel,
             entry.as_ptr().cast(),
             tv.as_mut_ptr().cast(),
@@ -125,10 +88,8 @@ pub unsafe fn sift_r3_l0_href_append(
             refs,
             n,
             bounds,
-            &mut tail,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(rc, &eb)?;
+            stored,
+        )?;
         let mut watchdog = false;
         let rc = sift_r3_l0h_seal_if_full_try(rel, part_id, tail, &mut watchdog, &mut eb);
         drop(lock);

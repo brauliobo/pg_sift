@@ -136,13 +136,12 @@ unsafe fn open_cur_state(
         })
     }
 }
-/// Appends the rows that the references from `first` on stand for, until `rows` takes `budget` bytes, and returns the
+/// Appends the rows that references stand for, until `rows` takes `budget` bytes, and returns the
 /// first reference left. Rows that are gone from the heap are passed over.
 pub unsafe fn stage_values(
     index: *mut HostRel,
     spec: &CSiftPartSpec,
     refs: &Rows,
-    first: usize,
     budget: usize,
     rows: &mut Rows,
 ) -> Result<usize, SiftError> {
@@ -153,7 +152,7 @@ pub unsafe fn stage_values(
             StageRows::op(2, 2).flush_result()?;
         }
         let mut take_rows = || {
-            for next in first..refs.len() {
+            for next in 0..refs.len() {
                 if rows.mem_bytes() >= budget {
                     return Ok(next);
                 }

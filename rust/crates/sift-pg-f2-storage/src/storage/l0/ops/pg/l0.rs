@@ -6,6 +6,7 @@ use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail, bl_pha
 use crate::f2::storage::l0::ops::shard_dir::{CL0Flush, CL0PageIO, CL0ShardShm};
 use crate::f2::storage::l0::ops::{CL0Bounds, CL0Totals, CXlL0Append, SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK};
 use crate::f2::storage::root::stor::{PartitionTier, StoreLayout};
+use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, Ordering};
@@ -40,12 +41,12 @@ pub struct HotFlushCtx {
     pub started: u64,
     pub stamp: DirFlushStamp,
 }
-#[repr(C)]
 #[derive(Debug)]
 pub struct L0ShardCtx {
     pub io: *const CL0PageIO,
     pub shm: *mut CL0ShardShm,
-    pub committed: *mut bool,
+    /// The batch of the leader itself is stored, whatever becomes of the others.
+    pub applied: Cell<bool>,
     pub leader_procno: i32,
     pub flush_now_pages: u32,
 }
