@@ -383,10 +383,18 @@ pub unsafe fn cdf_subxact_rs(
     crate::leaf::cd_visit_n(20, 1);
     let cd_p = crate::leaf::cd_stage_get_cd(txn)?.cast::<CSiftColDeltaStage>();
     if commit {
-        unsafe { sift_col_delta_stage_promote_sub(cd_p, sub, par) };
+        unsafe {
+            sift_col_delta_stage_promote_sub(cd_p, sub, par);
+            let half_moved = &mut (*cd_p).half_moved;
+            *half_moved = if *half_moved == sub { par } else { *half_moved };
+        }
     } else {
-        unsafe { sift_col_delta_stage_drop_sub(cd_p, sub) };
-        let bytes = unsafe { (*cd_p).bytes };
+        let bytes = unsafe {
+            sift_col_delta_stage_drop_sub(cd_p, sub);
+            let half_moved = &mut (*cd_p).half_moved;
+            *half_moved = if *half_moved >= sub { 0 } else { *half_moved };
+            (*cd_p).bytes
+        };
         if bytes == 0 {
             unsafe { crate::leaf::cd_txn_stage_pending_op(txn.cast(), 0, 0) };
         }
@@ -403,6 +411,14 @@ pub unsafe fn cdf_finish_rs(txn: *mut crate::types::CTxnStage) -> Result<(), Sif
     sift_mem_trim_if_free(128 * 1024);
     Ok(())
 }
+fn half_moved_error(name: &str) -> SiftError {
+    crate::common::raise_pg_err(
+        crate::common::TABLE_ERR_SERIALIZATION_FAILURE,
+        &format!("sift: a statement failed while it moved changed rows of \"{name}\" to new versions"),
+        None,
+        Some("Roll back to a savepoint from before those rows were changed, or run the transaction again."),
+    )
+}
 pub unsafe fn cdf_flush_rs(
     rel: *mut HostRel,
     txn: *mut crate::types::CTxnStage,
@@ -413,6 +429,10 @@ pub unsafe fn cdf_flush_rs(
     let cd = unsafe { &mut *crate::leaf::cd_stage_get_cd(txn)?.cast::<CSiftColDeltaStage>() };
     if cd.flushing {
         return Ok(());
+    }
+    if cd.half_moved != 0 {
+        let name = unsafe { crate::common::cstr_str(sift_pg_base::pg::externs::sift_r3_host_rel_name(rel)) };
+        return Err(half_moved_error(name));
     }
     if at_end {
         let top_xid = crate::leaf::lock_top_xid().unwrap_or(0) as u32;
@@ -425,11 +445,14 @@ pub unsafe fn cdf_flush_rs(
     let sc = crate::leaf::alloc_mcxt(top.cast(), c"sift column delta flush")?;
     let _cal_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sc.cast()) };
     cd.flushing = true;
-    let res = (|| -> Result<(), SiftError> {
-        let st = store_open_impl(rel)?;
-        let next = unsafe { sift_f2d_read_next_fxid() };
-        unsafe { sift_rs_col_delta_flush_stage_loop(rel, st, txn, ptr::from_mut(cd).cast(), pr, next) }
-    })();
+    let res = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let st = store_open_impl(rel)?;
+            let next = sift_f2d_read_next_fxid();
+            sift_rs_col_delta_flush_stage_loop(rel, st, txn, ptr::from_mut(cd).cast(), pr, next)
+        })
+    }
+    .flatten();
     cd.flushing = false;
     drop(_cal_mcxt);
     unsafe { crate::leaf::cd_mcxt_delete_release(sc.cast()) };

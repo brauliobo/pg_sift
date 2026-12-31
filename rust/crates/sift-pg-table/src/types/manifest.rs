@@ -172,6 +172,8 @@ pub struct CSiftColDeltaStage {
     pub tids_cap: u32,
     pub tids_n: u32,
     pub flushing: bool,
+    /// The outermost subtransaction of the changes that a flush began to move to new row versions and did not finish, or 0.
+    pub half_moved: u32,
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

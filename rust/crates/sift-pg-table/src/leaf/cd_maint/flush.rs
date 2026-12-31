@@ -146,6 +146,9 @@ fn cdf_append_locked(
         Ok(rem)
     }
 }
+fn outermost_sub<'a>(items: impl Iterator<Item = &'a crate::types::CSiftStageColDelta>) -> u32 {
+    items.filter(|item| !item.rec.is_null()).map(|item| item.subxid).min().unwrap_or(0)
+}
 fn cdf_table_fallback(
     rel: *mut sift_abi::HostRel,
     store_p: *mut crate::types::CSiftF2Store,
@@ -501,12 +504,15 @@ pub unsafe fn cdf_flush_part_try(
                 excl_res?;
                 if let Some(sp) = fallback_lo {
                     lo = sp;
+                    let run = &opt_slice(ord, hi as usize)[lo as usize..];
+                    cd.half_moved = outermost_sub(run.iter().map(|&at| &*cd.items.add(at as usize)));
                     if is_idx {
                         sift_cdi_fallback(rel, cd_p.cast(), ord, lo, hi);
                     } else {
                         cdf_table_fallback(rel, store_p, cd, ord, lo, hi)?;
                     }
                     sift_rs_cdf_release_run(cd_p.cast(), ord, lo, hi)?;
+                    cd.half_moved = 0;
                     *mo = 0;
                     done_early = true;
                     break;
