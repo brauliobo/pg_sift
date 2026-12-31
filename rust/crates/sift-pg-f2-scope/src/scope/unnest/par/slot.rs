@@ -15,6 +15,7 @@ pub(super) const STRING_BLOCK: usize = 64 << 10;
 pub(super) const CHUNK_STR_BYTES: usize = 1 << 20;
 pub(super) const MAX_UNNEST_COLUMNS: usize = 16;
 pub(super) const MAX_UNNEST_ELEMENTS: usize = 16;
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct UnParSlotKexpr {
     pub active: bool,

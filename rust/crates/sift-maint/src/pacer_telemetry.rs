@@ -49,6 +49,7 @@ pub struct PacerDbSlot {
     pub w: PacerWorker,
 }
 
+#[repr(C)]
 #[derive(Debug, Default)]
 pub struct PacerRelWrite {
     pub lock: AtomicBool,

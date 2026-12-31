@@ -209,6 +209,7 @@ pub unsafe fn sift_agg_star_pin_begin(
     }
 }
 /* ---- 2. SiftParUnnest ---- */
+#[repr(C)]
 #[derive(Debug)]
 struct UnnestSlot {
     words: *mut u8,

@@ -174,6 +174,7 @@ impl<'a> Chunk<'a> {
 
 /// Appends blocks to the shared partitions for one participant. It owns the chunks it took from
 /// the pool, so a byte range is reserved and written exactly once.
+#[repr(C)]
 #[derive(Debug)]
 pub struct ChunkWriter<'a> {
     coord: ParCoord<'a>,

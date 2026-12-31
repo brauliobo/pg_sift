@@ -34,6 +34,7 @@ impl GroupRef {
         }
     }
 }
+#[repr(C)]
 pub(super) struct SegCountState {
     pub(super) next: *const SiftF1UnitSinkC,
     pub(super) group: GroupRef,
@@ -80,6 +81,7 @@ impl SegCountState {
     }
 }
 /* ---- RollupState (replaces C SiftF1Rollup) ---- */
+#[repr(C)]
 pub(super) struct RollupState {
     need: SiftSrcRollupNeedC,
     nkeys: usize,

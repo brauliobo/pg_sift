@@ -37,6 +37,7 @@ pub fn reserve(head: &AtomicU64, len: u32, payload_max: u32) -> Result<(u32, u32
 }
 
 /// Chunks one participant took from the shared pool and has not used yet.
+#[repr(C)]
 #[derive(Debug, Default)]
 pub struct ChunkPool {
     next: u32,

@@ -116,6 +116,7 @@ pub(crate) struct TidTable {
     leases: [CShmTidLease; SIFT_SHM_TID_LEASES],
 }
 
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 struct UnleasedEntry {
     locator: RelFileLocator,

@@ -36,6 +36,7 @@ pub struct DictAcc {
     pub fsum: *mut f64,
     pub fexact: *mut Acc,
 }
+#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct DictWorker {
     pub n_active: u8,

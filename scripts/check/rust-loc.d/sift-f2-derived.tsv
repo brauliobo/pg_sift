@@ -1,1 +1,2 @@
-7934
+7935
++1	bug fix: the state of a schedule walk gets the fixed layout its holder has

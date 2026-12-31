@@ -3,8 +3,11 @@
 import tempfile
 from pathlib import Path
 
+from rust_abi_layout import layout_selftest
+
 def run_selftest(run_check, scratch_dir):
     with tempfile.TemporaryDirectory(prefix="rust-abi-selftest-", dir=scratch_dir) as td:
+        layout_selftest(Path(td) / "layout")
         root = Path(td); (root / "src").mkdir(parents=True); (root / "rust/crates/demo/src").mkdir(parents=True)
         (root / "src/demo.h").write_text(
             "#ifndef DEMO_H\n#define DEMO_H\n#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n"

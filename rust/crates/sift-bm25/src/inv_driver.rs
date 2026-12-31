@@ -67,6 +67,7 @@ pub struct SpillRunMeta {
 }
 
 /// Complete safe inverted-buffer engine (`SiftInvBuf`).
+#[repr(C)]
 #[derive(Debug)]
 pub struct InvDriver {
     pub budget: usize,

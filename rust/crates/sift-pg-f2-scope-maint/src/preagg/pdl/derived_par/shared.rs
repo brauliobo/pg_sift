@@ -28,6 +28,7 @@ const FILE_SET_BYTES: usize = 52;
 const SPILLED: u64 = u64::MAX;
 
 /// What the leader decided before it started the workers.
+#[repr(C)]
 #[derive(Copy, Clone, Default)]
 pub(super) struct BuildConfig {
     pub(super) base: u32,
@@ -56,6 +57,7 @@ impl BuildConfig {
 }
 
 /// Claims and totals the participants add to.
+#[repr(C)]
 #[derive(Default)]
 pub(super) struct Progress {
     next: AtomicU32,

@@ -48,6 +48,7 @@ pub struct SiftCPaggSpecHeadC {
     pub lookup_pct: u8,
     pub pres: [bool; SIFT_COL_MAX_COLS],
 }
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct KtMeas {
     nn: u32,

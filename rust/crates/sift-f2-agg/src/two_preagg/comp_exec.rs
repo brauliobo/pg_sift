@@ -23,6 +23,7 @@ pub const STWO_AGG_DIST_ATTR: u8 = 11;
 
 /// Open-addressed granule membership set keyed by `(relid, part_gen, granule)` with
 /// `TWO_GRAN_WHOLE_PART` matching every granule in a part.
+#[repr(C)]
 #[derive(Debug, Default)]
 pub struct TwoGranSet {
     entries: HashSet<(u32, u64, u32)>,

@@ -12,6 +12,7 @@ truth compiled from src/**/*.h, src/**/*.c, and PostgreSQL server headers:
   4. `extern "C"` function signatures (C<->Rust imports & exports): parameter count,
      return type, and parameter ABI class/width/signedness/pointer/struct-size.
   5. Trampoline calls (`tfn`/`try_fn`/`tf!`) vs the C `case` that casts the pointer (rust_abi_tramp.py).
+  6. Structs by value inside a `#[repr(C)]` struct: each has a `repr` of its own (rust_abi_layout.py).
 
 A header that does not compile alone is probed after the includes that precede it in the
 files that include it. A C-named constant or struct that still yields no value is a finding.
@@ -26,6 +27,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rust_abi_layout import check_layout
 from rust_abi_includes import callback_prototypes, c_header_bases, c_inc_args, include_contexts, scan_c_source_files, scan_includes
 from pg_leaves import c_leaves, rust_leaves
 from rust_abi_selftest import run_selftest
@@ -966,6 +968,7 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
     if check_sigs: findings.extend(sig_findings)
     tramp_findings, n_tramps = check_trampolines(root, sys.modules[__name__])
     findings.extend(tramp_findings)
+    findings.extend(check_layout(rust_dir))
     stale = sorted(k for k in (allow - used_allow) if check_sigs or not k[0].startswith("sig_"))
     return findings, stale, {"consts": n_consts, "structs": n_structs, "fields": n_fields, "headers": len(all_hdrs), "sigs": n_sigs, "sig_mismatches": len(sig_findings), "tramps": n_tramps}
 

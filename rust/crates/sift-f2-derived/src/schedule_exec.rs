@@ -50,6 +50,7 @@ pub enum ScheduleVisitAction {
 }
 
 /// Running state of `visit_parts` in `schedule.c`.
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct ScheduleVisitState {
     pub limit: u64,

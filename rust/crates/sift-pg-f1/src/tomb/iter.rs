@@ -31,6 +31,7 @@ fn record_len(head: &[CSiftTomb]) -> Result<usize, SiftError> {
 }
 
 /// Every entry of the log, ordered by key and then by age.
+#[repr(C)]
 #[derive(Debug)]
 pub(crate) struct TombWalk {
     log: *const CSiftTombLog,

@@ -48,6 +48,7 @@ use crate::common::{vec_is_nan as vec_nan_at, vec_is_valid as vec_valid_at};
 use crate::consts::FMGR_INFO_SIZE;
 use crate::views::VecView;
 use crate::win::partsort_exec::vec_state_at;
+#[repr(C)]
 #[derive(Copy, Clone)]
 struct RegroupSpec {
     ncols: c_int,
