@@ -6,12 +6,17 @@
   pg-own.py --selftest
 
 function: an item of an `extern` block that is neither of our own C code, of a compression library (OWN) nor of the C library (LIBC). type: a #[repr(C)] type named like one of the bindings, also
-behind an affix (AFFIX) or without its last `Data`; the layouts of our own structs do not count. constant: a `const` with such a name, also behind a prefix (SIFT_PG_, PG_, SIFT_, HOST_).
+behind an affix (AFFIX) or without its last `Data`; the layouts of our own structs do not count. constant: a `const` with such a name, also behind a prefix (SIFT_PG_, PG_, SIFT_, HOST_),
+in a crate that depends on sift-pg-sys or sift-pg-base: the others are built without PostgreSQL and keep constants of their own.
 """
 import collections
 import re
 import sys
+import tempfile
 from pathlib import Path
+
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / "bench/steps")]
+import tmpfs  # noqa: E402,F401  (tempfile on tmpfs)
 
 ROOT = Path(__file__).resolve().parents[2]
 LIST = Path(__file__).with_suffix(".tsv")
@@ -65,9 +70,12 @@ def count(root):
     crates = root / "rust/crates"
     known = names(path.read_text() for path in sorted((crates / "sift-pg-sys/bindings").glob("pg*.rs")))
     found = collections.Counter()
-    for path in crates.glob("*/src/**/*.rs"):
-        if path.relative_to(crates).parts[0] not in ("sift-pg-sys", "sift-mariadb"):
-            found.update(declared(path.read_text(), *known))
+    for crate in crates.iterdir():
+        if crate.name in ("sift-pg-sys", "sift-mariadb") or not (crate / "Cargo.toml").exists():
+            continue
+        linked = re.search(r"^sift-pg-(?:sys|base)\b", (crate / "Cargo.toml").read_text(), re.M)
+        for path in crate.glob("src/**/*.rs"):
+            found.update(row for row in declared(path.read_text(), *known) if linked or row[0] != "constant")
     return found
 
 
@@ -99,6 +107,14 @@ def selftest():
     for text, want in cases.items():
         got = declared(text, *known)
         assert got == want, (text, got, want)
+    with tempfile.TemporaryDirectory() as root:
+        source = 'const NoLock: i32 = 0;\nunsafe extern "C" {\n    fn palloc();\n}'
+        files = {"sift-pg-sys/bindings/pg18.rs": "pub const NoLock: i32 = 0;", "a/Cargo.toml": "[dependencies]\nsift-pg-base.workspace = true", "b/Cargo.toml": "[dependencies]", "a/src/x.rs": source, "b/src/x.rs": source}
+        for name, text in files.items():
+            path = Path(root, "rust/crates", name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        assert count(Path(root)) == {("constant", "NoLock"): 1, ("function", "palloc"): 2}, count(Path(root))
     one = collections.Counter({("function", "palloc"): 1})
     assert grown(one, collections.Counter()) and not grown(one, one) and not grown(collections.Counter(), one)
 
