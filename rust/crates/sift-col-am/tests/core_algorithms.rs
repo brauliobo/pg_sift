@@ -297,3 +297,28 @@ fn shape_plans_and_dictcache_state() {
     assert_eq!(dc.detach_by_id(id1, true), (0x1000, false));
     assert_eq!(dc.unpin(id1, || 44), 0x1000);
 }
+
+#[test]
+fn dictionary_cache_counts_growth_and_gives_everything_back() {
+    let mut dc = DictCacheState::new();
+    let key = DictKey { spc_oid: 1, db_oid: 2, rel_number: 3, gen_id: 10, ..DictKey::default() };
+    let id = dc.insert_pinned(key, 0x1000, 0x2000, 512, 10);
+    dc.asks.entry(key).or_default().asks = 1;
+    assert_eq!(dc.grow(id, 88), Some((0x1000, 600)));
+    assert_eq!(dc.cache_bytes, 600);
+    assert_eq!(dc.grow(id + 1, 88), None);
+    assert_eq!(dc.unpin(id, || 11), 0);
+    assert_eq!(dc.evict_all(), vec![0x1000]);
+    assert_eq!((dc.cache_bytes, dc.entries.capacity(), dc.by_rel.capacity(), dc.asks.capacity()), (0, 0, 0, 0));
+}
+
+#[test]
+fn dictionary_cache_looks_once_at_each_directory_version() {
+    let mut dc = DictCacheState::new();
+    let loc = |rel_number| RelLoc { spc_oid: 1, db_oid: 2, rel_number };
+    assert!(dc.is_newer(loc(3), 7, 2, || 0));
+    assert!(!dc.is_newer(loc(3), 7, 2, || 1));
+    assert!(dc.is_newer(loc(3), 8, 2, || 1));
+    assert!(dc.is_newer(loc(4), 1, 2, || 2));
+    assert!(dc.is_newer(loc(3), 8, 2, || 1));
+}

@@ -182,14 +182,14 @@ DO $$ BEGIN FOR i IN 1..100 LOOP EXECUTE format('CREATE TABLE ix%s (id int, k te
 	EXECUTE format('CREATE INDEX ix%s_col ON ix%s USING sift_col (id, k)', i, i); END LOOP; END $$;
 SET enable_seqscan = off;
 DO $$ DECLARE n int; BEGIN FOR i IN 1..100 LOOP EXECUTE format('SELECT count(*) FROM ix%s WHERE k = ''k3''', i) INTO n; END LOOP; END $$;
-SELECT count(*) AS tables_held FROM pg_backend_memory_contexts WHERE name IN ('sift quarantine flags', 'sift column dictionaries', 'sift column dictionaries by index');
+SELECT count(*) AS tables_held FROM pg_backend_memory_contexts WHERE name = 'sift quarantine flags';
  tables_held 
 -------------
-           3
+           1
 (1 row)
 
 DISCARD ALL;
-SELECT count(*) AS tables_after_discard FROM pg_backend_memory_contexts WHERE name IN ('sift quarantine flags', 'sift column dictionaries', 'sift column dictionaries by index', 'sift column dictionary asks');
+SELECT count(*) AS tables_after_discard FROM pg_backend_memory_contexts WHERE name = 'sift quarantine flags';
  tables_after_discard 
 ----------------------
                     0

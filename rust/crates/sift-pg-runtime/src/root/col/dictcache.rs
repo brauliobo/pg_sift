@@ -4,14 +4,13 @@ pub(super) use crate::crt::host::cache_prog::{
 use core::ffi::c_void;
 #[cfg(feature = "testing")]
 use core::mem;
-use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::{AtomicBool, Ordering};
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 pub use sift_col_am::dictcache::{AskEnt, DictCacheState, DictKey, RelLoc};
 use std::collections::HashSet;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 #[cfg(feature = "testing")]
 #[repr(C)]
 #[derive(Debug)]
@@ -51,8 +50,8 @@ pub static sift_stream_dict_stats: SiftStreamDictStats =
     SiftStreamDictStats { parsed: AtomicU64::new(0), live: AtomicU64::new(0), peak: AtomicU64::new(0) };
 static STATE: OnceLock<Mutex<DictCacheState>> = OnceLock::new();
 pub(super) static RELATIONS_CHANGED: AtomicBool = AtomicBool::new(false);
-pub(super) fn state() -> &'static Mutex<DictCacheState> {
-    STATE.get_or_init(|| Mutex::new(DictCacheState::new()))
+pub(super) fn cache() -> MutexGuard<'static, DictCacheState> {
+    STATE.get_or_init(|| Mutex::new(DictCacheState::new())).lock().unwrap_or_else(PoisonError::into_inner)
 }
 pub(super) use crate::col::types::{
     sift_flip7_dc_alloc_bisect, sift_flip7_dc_alloc_bisect_slots, sift_flip7_dc_alloc_lens,
@@ -64,219 +63,132 @@ pub(super) use crate::col::types::{
 pub(super) use crate::crt::cachebudget_evict::sift_cache_cx_bytes;
 pub(super) use crate::crt::cachebudget_evict::{sift_cache_budget_explicit, sift_cache_limit_bytes, sift_cache_tick};
 pub(super) use crate::crt::cachebudget_ops::sift_cache_delete_context;
-use sift_pg_f2_storage::manifest::legacy_r3::fm::sift_r3_cache_create_context_in_try;
 unsafe extern "C" fn on_relcache_changed() {
     RELATIONS_CHANGED.store(true, Ordering::Release);
 }
-pub(super) unsafe extern "C" fn on_unpin(ent_id: u64) {
-    let delete_cx = state().lock().map_or(0, |mut st| st.unpin(ent_id, || sift_cache_tick()));
-    if delete_cx != 0 {
-        unsafe { sift_cache_delete_context(delete_cx as *mut HostMemCtx) };
-    }
-}
-unsafe extern "C" fn dict_oldest_cb(_ctx: *mut c_void) -> u64 {
-    state().lock().map_or(u64::MAX, |st| st.oldest_tick())
-}
-unsafe extern "C" fn dict_evict_one_cb(_ctx: *mut c_void) -> bool {
-    let cx = state().lock().map_or(0, |mut st| st.evict_one());
+/// Deletes the context of an entry that left the cache. 0 is none.
+pub(super) fn delete_context(cx: usize) {
     if cx != 0 {
+        // SAFETY: the cache owned the context, and gave it up with the entry.
         unsafe { sift_cache_delete_context(cx as *mut HostMemCtx) };
     }
+}
+fn is_too_large(size: usize) -> bool {
+    size > sift_cache_limit_bytes() / 2
+}
+pub(super) fn has_room(size: usize) -> bool {
+    !is_too_large(size) && unsafe { sift_cache_room(size) }
+}
+/// Counts what a cached entry grew by, and gives it up when the budget has no room for that.
+pub(super) fn settle_growth(id: u64, bytes: usize) {
+    let Some((cx, size)) = cache().grow(id, bytes) else { return };
+    unsafe { sift_cache_resync_context(cx as *mut HostMemCtx) };
+    if !is_too_large(size) && unsafe { sift_cache_commit() } {
+        return;
+    }
+    let (cx, is_unused) = cache().detach_by_id(id, true);
+    if is_unused {
+        delete_context(cx);
+    } else if cx != 0 {
+        unsafe { sift_cache_retire_context(cx as *mut HostMemCtx) };
+    }
+}
+unsafe extern "C" fn on_unpin(ent_id: u64) {
+    let cx = cache().unpin(ent_id, || sift_cache_tick());
+    delete_context(cx);
+}
+unsafe extern "C" fn dict_oldest_cb(_ctx: *mut c_void) -> u64 {
+    cache().oldest_tick()
+}
+unsafe extern "C" fn dict_evict_one_cb(_ctx: *mut c_void) -> bool {
+    let cx = cache().evict_one();
+    delete_context(cx);
     cx != 0
 }
 unsafe extern "C" fn dict_evict_all_cb(_ctx: *mut c_void) {
-    let cxs = state().lock().map_or_else(|_| Vec::new(), |mut st| st.evict_all());
-    for cx in cxs {
-        unsafe { sift_cache_delete_context(cx as *mut HostMemCtx) };
-    }
+    let evicted = cache().evict_all();
+    evicted.into_iter().for_each(delete_context);
 }
 unsafe extern "C" fn dict_bytes_cb(_ctx: *mut c_void) -> usize {
-    let cx = state().lock().map_or(0, |st| st.cache_cx);
+    let cx = cache().cache_cx;
     if cx == 0 { 0 } else { unsafe { sift_cache_cx_bytes(cx as *mut HostMemCtx) } }
 }
 pub(super) unsafe extern "C" fn dict_cached_built_cb(_d: *mut c_void, arg: *mut c_void) {
-    let ent_id = arg.addr() as u64;
-    let (cx, stale, old_size) = {
-        let Ok(st) = state().lock() else {
-            return;
-        };
-        match st.by_id.get(&ent_id) {
-            Some(e) => (e.cx, e.stale, e.size),
-            None => return,
-        }
-    };
-    if stale || cx == 0 {
+    let id = arg.addr() as u64;
+    let Some((cx, size)) = cache().by_id.get(&id).filter(|e| !e.stale && e.cx != 0).map(|e| (e.cx, e.size)) else {
         return;
-    }
-    let now = unsafe { sift_flip7_dc_mem_allocated(cx as *mut HostMemCtx) };
-    let new_size = if now > old_size {
-        if let Ok(mut st) = state().lock() {
-            let delta = st.by_id.get_mut(&ent_id).map(|e| {
-                if !e.stale && now > e.size {
-                    let d = now - e.size;
-                    e.size = now;
-                    (d, e.size)
-                } else {
-                    (0, e.size)
-                }
-            });
-            match delta {
-                Some((d, sz)) => {
-                    st.cache_bytes = st.cache_bytes.wrapping_add(d);
-                    sz
-                }
-                None => return,
-            }
-        } else {
-            return;
-        }
-    } else {
-        old_size
     };
-    unsafe { sift_cache_resync_context(cx as *mut HostMemCtx) };
-    let over = new_size > sift_cache_limit_bytes() / 2 || !unsafe { sift_cache_commit() };
-    if over {
-        let (det_cx, do_del) = state().lock().map_or((0, false), |mut st| st.detach_by_id(ent_id, true));
-        if det_cx != 0 {
-            if do_del {
-                unsafe { sift_cache_delete_context(det_cx as *mut HostMemCtx) };
-            } else {
-                unsafe { sift_cache_retire_context(det_cx as *mut HostMemCtx) };
-            }
-        }
-    }
+    let now = unsafe { sift_flip7_dc_mem_allocated(cx as *mut HostMemCtx) };
+    settle_growth(id, now.saturating_sub(size));
 }
 pub(super) fn ensure_init() -> *mut HostMemCtx {
-    unsafe {
-        let (mut cache_cx, mut need_dict_cx, mut need_by_rel_cx) = state().lock().map_or((0, false, false), |st| {
-            if st.registered { (st.cache_cx, st.dict_table_cx == 0, st.by_rel_table_cx == 0) } else { (0, true, true) }
-        });
-        if cache_cx == 0 {
-            let cx = sift_flip7_dc_register(
-                dict_oldest_cb,
-                dict_evict_one_cb,
-                dict_evict_all_cb,
-                dict_bytes_cb,
-                on_relcache_changed,
-            );
-            if cx.is_null() {
-                return ptr::null_mut();
-            }
-            if let Ok(mut st) = state().lock() {
-                st.cache_cx = cx as usize;
-                st.registered = true;
-                need_dict_cx = st.dict_table_cx == 0;
-                need_by_rel_cx = st.by_rel_table_cx == 0;
-            }
-            cache_cx = cx as usize;
-        }
-        let parent = cache_cx as *mut HostMemCtx;
-        let init_sub = |need: bool, name: &core::ffi::CStr, is_by_rel: bool| {
-            if !need {
-                return;
-            }
-            let mut eb = SiftErrBuf::default();
-            let cx = sift_r3_cache_create_context_in_try(parent, name.as_ptr(), &mut eb);
-            if !cx.is_null()
-                && let Ok(mut st) = state().lock()
-            {
-                let slot = if is_by_rel { &mut st.by_rel_table_cx } else { &mut st.dict_table_cx };
-                if *slot == 0 {
-                    *slot = cx as usize;
-                }
-            }
-        };
-        init_sub(need_dict_cx, c"sift column dictionaries", false);
-        init_sub(need_by_rel_cx, c"sift column dictionaries by index", true);
-        parent
+    let kept = cache().cache_cx;
+    if kept != 0 {
+        return kept as *mut HostMemCtx;
     }
+    let cx = unsafe {
+        sift_flip7_dc_register(dict_oldest_cb, dict_evict_one_cb, dict_evict_all_cb, dict_bytes_cb, on_relcache_changed)
+    };
+    cache().cache_cx = cx as usize;
+    cx
 }
 pub(super) fn find_and_pin(key: &DictKey, mcxt: *mut HostMemCtx) -> Option<*mut c_void> {
-    let found = state()
-        .lock()
-        .ok()
-        .and_then(|mut st| st.pin_lookup(key, || sift_cache_tick()).map(|(id, obj)| (id, obj as *mut u8)));
+    let found = cache().pin_lookup(key, || sift_cache_tick());
     unsafe { sift_flip7_dc_note_hit(found.is_some()) };
-    if let Some((id, obj)) = found {
-        unsafe { sift_flip7_dc_pin_register(mcxt, id, on_unpin) };
-        Some(obj.cast())
-    } else {
-        None
-    }
+    let (id, obj) = found?;
+    unsafe { sift_flip7_dc_pin_register(mcxt, id, on_unpin) };
+    Some(obj as *mut c_void)
 }
+/// Drops the entry of `key`. False when it is in use.
 pub(super) fn vacate_key(key: &DictKey) -> bool {
     let cx = {
-        let Ok(mut st) = state().lock() else {
-            return false;
-        };
-        let Some(&id) = st.entries.get(key) else {
-            return true;
-        };
+        let mut st = cache();
+        let Some(&id) = st.entries.get(key) else { return true };
         if st.by_id.get(&id).is_some_and(|e| e.pins > 0) {
             return false;
         }
         st.unlink_and_drop_id(id)
     };
-    if cx != 0 {
-        unsafe { sift_cache_delete_context(cx as *mut HostMemCtx) };
-    }
+    delete_context(cx);
     true
 }
+/// Keeps `obj` with its context, pinned in `mcxt` unless that is null. None when the budget has no room for it;
+/// the context then belongs to `mcxt`, or to the current one.
 pub(super) fn insert_entry(
     key: DictKey,
     cx: *mut HostMemCtx,
     obj: *mut c_void,
     size: usize,
     mcxt: *mut HostMemCtx,
-) -> (u64, bool) {
+) -> Option<u64> {
+    let cache_cx = ensure_init();
+    if cache_cx.is_null() {
+        return None;
+    }
+    let tick = sift_cache_tick();
+    let id = cache().insert_pinned(key, cx as usize, obj as usize, size, tick);
     unsafe {
-        let cache_cx = ensure_init();
-        if cache_cx.is_null() {
-            return (0, true);
-        }
-        let tick = sift_cache_tick();
-        let id = match state().lock() {
-            Ok(mut st) => st.insert_pinned(key, cx as usize, obj as usize, size, tick),
-            Err(_) => return (0, true),
-        };
         sift_cache_adopt_in(cx, cache_cx);
         if !sift_cache_commit() {
-            if let Ok(mut st) = state().lock() {
-                if let Some(e) = st.by_id.get_mut(&id) {
-                    e.pins = 0;
-                }
-                let _ = st.detach_by_id(id, false);
-                st.by_id.remove(&id);
-            }
-            let parent = if mcxt.is_null() { sift_flip7_dc_cur_mcxt() } else { mcxt };
-            sift_cache_adopt_in(cx, parent);
-            return (id, true);
+            cache().unlink_and_drop_id(id);
+            sift_cache_adopt_in(cx, if mcxt.is_null() { sift_flip7_dc_cur_mcxt() } else { mcxt });
+            return None;
         }
         if !mcxt.is_null() {
             sift_flip7_dc_pin_register(mcxt, id, on_unpin);
-        } else if let Ok(mut st) = state().lock()
-            && let Some(e) = st.by_id.get_mut(&id)
-        {
-            e.pins = 0;
-            let pair = (e.used, e.seq);
-            st.eligible.insert(pair, id);
+            return Some(id);
         }
-        (id, false)
     }
+    let mut st = cache();
+    if let Some(e) = st.by_id.get_mut(&id) {
+        e.pins = 0;
+        let order = (e.used, e.seq);
+        st.eligible.insert(order, id);
+    }
+    Some(id)
 }
-pub(super) fn obj_keep(key: DictKey, cx: *mut HostMemCtx, obj: *mut c_void, mcxt: *mut HostMemCtx) {
-    let size = unsafe { sift_flip7_dc_mem_allocated(cx) };
-    let _ = ensure_init();
-    let limit = sift_cache_limit_bytes();
-    if !vacate_key(&key) || size > limit / 2 {
-        return;
-    }
-    if !unsafe { sift_cache_room(size) } {
-        return;
-    }
-    let _ = insert_entry(key, cx, obj, size, mcxt);
-}
-pub(super) fn drop_rel_unpinned(loc: RelLoc, keep: Option<&HashSet<u64>>) -> Vec<usize> {
-    state().lock().map_or_else(|_| Vec::new(), |mut st| st.drop_rel_unpinned(loc, keep))
+pub(super) fn drop_rel_unpinned(loc: RelLoc, keep: Option<&HashSet<u64>>) {
+    let dropped = cache().drop_rel_unpinned(loc, keep);
+    dropped.into_iter().for_each(delete_context);
 }
 pub(super) use crate::col::pg_prim::sift_cpg_mcxt_current as sift_flip7_dc_cur_mcxt;

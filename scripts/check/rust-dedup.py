@@ -46,7 +46,7 @@ XID_ORDER_RE = re.compile(
     r"|\bfn\s+(?!\w*mxid)\w*(?:precedes|follows)\w*\(\s*\w+: u32,\s*\w+: u32,?\s*\)"
 )
 XID_ORDER_HOME = "sift-abi/src/xid.rs"
-SERIAL_COUNTERS = {"sift-pg-runtime/src/root/col/dictcache_api.rs", "sift-pg-runtime/src/shm/retired.rs"}
+SERIAL_COUNTERS = {"sift-col-am/src/dictcache.rs", "sift-pg-runtime/src/shm/retired.rs"}
 
 
 def local_xid_orders(file_texts):

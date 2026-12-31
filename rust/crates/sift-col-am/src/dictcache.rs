@@ -56,14 +56,10 @@ pub struct DictCacheState {
     pub eligible: BTreeMap<(u64, u64), u64>,
     pub asks: HashMap<DictKey, AskEnt>,
     pub retire_memo: Vec<(RelLoc, u32)>,
-    pub retire_ring: usize,
     pub cache_cx: usize,
-    pub dict_table_cx: usize,
-    pub by_rel_table_cx: usize,
     pub cache_bytes: usize,
     pub next_id: u64,
     pub next_seq: u64,
-    pub registered: bool,
 }
 
 impl DictCacheState {
@@ -75,15 +71,39 @@ impl DictCacheState {
             eligible: BTreeMap::new(),
             asks: HashMap::new(),
             retire_memo: Vec::new(),
-            retire_ring: 0,
             cache_cx: 0,
-            dict_table_cx: 0,
-            by_rel_table_cx: 0,
             cache_bytes: 0,
             next_id: 1,
             next_seq: 1,
-            registered: false,
         }
+    }
+
+    pub fn is_registered(&self) -> bool {
+        self.cache_cx != 0
+    }
+
+    /// Accounts for `bytes` more in entry `id`. Returns its context and its new size.
+    pub fn grow(&mut self, id: u64, bytes: usize) -> Option<(usize, usize)> {
+        let e = self.by_id.get_mut(&id)?;
+        e.size = e.size.wrapping_add(bytes);
+        self.cache_bytes = self.cache_bytes.wrapping_add(bytes);
+        Some((e.cx, e.size))
+    }
+
+    /// Whether a directory of `version` was not yet looked at for `loc`. The oldest answers give way in `slot`.
+    pub fn is_newer(&mut self, loc: RelLoc, version: u32, kept: usize, slot: impl FnOnce() -> usize) -> bool {
+        if let Some((_, seen)) = self.retire_memo.iter_mut().find(|(r, _)| *r == loc) {
+            if (version.wrapping_sub(*seen) as i32) <= 0 {
+                return false;
+            }
+            *seen = version;
+            return true;
+        }
+        if self.retire_memo.len() < kept {
+            self.retire_memo.resize(kept, (RelLoc { spc_oid: 0, db_oid: 0, rel_number: 0 }, 0));
+        }
+        self.retire_memo[slot() % kept] = (loc, version);
+        true
     }
 
     pub(crate) fn bump_seq(&mut self) -> u64 {
@@ -162,16 +182,10 @@ impl DictCacheState {
                 out.push(cx);
             }
         }
-        self.asks.clear();
+        self.asks = HashMap::new();
         if self.entries.is_empty() {
-            if self.dict_table_cx != 0 {
-                out.push(self.dict_table_cx);
-                self.dict_table_cx = 0;
-            }
-            if self.by_rel_table_cx != 0 {
-                out.push(self.by_rel_table_cx);
-                self.by_rel_table_cx = 0;
-            }
+            self.entries = HashMap::new();
+            self.by_rel = HashMap::new();
         }
         out
     }
