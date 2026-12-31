@@ -30,6 +30,7 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::wire::SiftColMetaPageData;
+use sift_f2_part::f2_check::encode_int_key_bound;
 use sift_host::SiftError;
 use sift_pg_base::pg::{LockMode, PartLock};
 static F2_KINDS: [i32; F2_NCOLS] =
@@ -102,6 +103,9 @@ pub fn encode_key(v: i64) -> [u8; SIFT_BOUND_BYTES] {
     out[0] = 1;
     out[1..9].copy_from_slice(&u.to_be_bytes());
     out
+}
+pub fn encode_row_key(v: i64, tid: u64) -> [u8; SIFT_BOUND_BYTES] {
+    encode_int_key_bound(&[Some(v)], &[], Some(tid))
 }
 pub fn decode_key(k: &[u8]) -> Option<i64> {
     if k.len() < 9 || k[0] == 0 {

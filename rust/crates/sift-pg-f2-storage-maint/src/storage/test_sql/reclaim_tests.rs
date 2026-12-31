@@ -15,7 +15,7 @@ use crate::f2::storage::l0::ops::stage_exports::{
 use crate::f2::storage::part::vis::sift_rs_part_count_visible;
 use crate::f2::storage::root::pg_prims::mf_read_range;
 use crate::f2::storage::test_sql::common::{
-    CPlanSnap, col_meta_read, dir_rows_vec, dv_read_stream_rs, encode_key, find_gen_rs, find_parts_rs, gen_row,
+    CPlanSnap, col_meta_read, dir_rows_vec, dv_read_stream_rs, encode_row_key, find_gen_rs, find_parts_rs, gen_row,
     make_test_spec, make_tid, open_idx_share_nolock, part_dict_load_rs, part_dicts_rs, part_l0_head_rs,
     part_open_desc_rs, part_open_rs, part_pd_head_rs, pend_del_read_chain_rs, plan_cache_get_rs, xmin_of_rs,
 };
@@ -63,14 +63,15 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
             cells[1].slen = sv.len() as u32;
             cells[2].i = mv;
             cells[3].i = dv;
-            let key = encode_key(k);
+            let tid = make_tid(tid_base, i);
+            let key = encode_row_key(k, tid);
             let by = CStageBy { xid: xmin, sub: sub_xid, ..CStageBy::default() };
             crate::guard::call_host(|eb| {
                 sift_r3_stage_add(SiftR3StageAddArgs {
                     rel: rel.raw(),
                     st: stage_ptr,
                     key: key.as_ptr(),
-                    tid: make_tid(tid_base, i),
+                    tid,
                     by,
                     cells: cells.as_ptr().cast(),
                     elem: ptr::null(),

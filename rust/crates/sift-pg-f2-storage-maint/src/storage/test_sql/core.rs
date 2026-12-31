@@ -9,8 +9,8 @@ use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
 use crate::f2::storage::l0::rowbuf::buf_granule::{RowBufGuard, sift_r3_rowbuf_add, sift_rowbuf_rows};
 use crate::f2::storage::test_sql::common::{
-    CPlanSnap, F2_NCOLS, arg_bound_rs, col_meta_read, encode_key, find_gen_rs, find_parts_rs, gen_row, make_test_spec,
-    make_tid, manifest_new_gen, open_idx_share_nolock, part_open_rs, part_read_sec_rs, part_section_rs,
+    CPlanSnap, F2_NCOLS, arg_bound_rs, col_meta_read, encode_key, encode_row_key, find_gen_rs, find_parts_rs, gen_row,
+    make_test_spec, make_tid, manifest_new_gen, open_idx_share_nolock, part_open_rs, part_read_sec_rs, part_section_rs,
     part_write_rows_rs, part_write_rs, xmin_of_rs,
 };
 use crate::f2::storage::test_sql::host::{
@@ -379,8 +379,9 @@ fn write_rows(
             cells[2].isnull = mn;
             cells[2].i = mv;
             cells[3].i = dv;
-            let key = encode_key(k);
-            sift_r3_rowbuf_add(rb.0, make_tid(tid_base, i), xmin, 0, 0, key.as_ptr(), cells.as_ptr(), ptr::null())?;
+            let tid = make_tid(tid_base, i);
+            let key = encode_row_key(k, tid);
+            sift_r3_rowbuf_add(rb.0, tid, xmin, 0, 0, key.as_ptr(), cells.as_ptr(), ptr::null())?;
         }
         let _ = crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.0.cast(), (&raw const spec).cast());
         let mut cols: [CColIn; F2_NCOLS] = sift_pg_base::zero::FromZeros::new_zeroed();

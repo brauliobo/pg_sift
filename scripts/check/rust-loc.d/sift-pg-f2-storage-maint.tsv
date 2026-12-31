@@ -1,1 +1,2 @@
-18496
+18502
++6	bug fix: test functions write part keys with their row ids

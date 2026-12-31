@@ -10,7 +10,7 @@ use crate::f2::storage::l0::ops::stage_exports::{
     sift_r3_stage_delete_spec_abort, sift_r3_stage_flush, sift_r3_stage_get,
 };
 use crate::f2::storage::test_sql::common::{
-    encode_key, make_test_spec, make_tid, open_idx_share_nolock, part_l0_head_rs, part_tail_read_rs,
+    encode_row_key, make_test_spec, make_tid, open_idx_share_nolock, part_l0_head_rs, part_tail_read_rs,
     partentry_is_tail_backed, read_all_partitions,
 };
 use crate::f2::storage::test_sql::host::{
@@ -142,8 +142,9 @@ pub fn sql_stage_spec_abort(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                 let b = if !arr.is_null() { (*arr.offset(-1)).xmax } else { 0 };
                 (arr, b)
             };
-            let key = encode_key(i64::from(i));
-            { sift_r3_stage_delete_spec_abort(stage_ptr, key.as_ptr(), make_tid(tid_base, i)) }?;
+            let tid = make_tid(tid_base, i);
+            let key = encode_row_key(i64::from(i), tid);
+            { sift_r3_stage_delete_spec_abort(stage_ptr, key.as_ptr(), tid) }?;
             let hit = {
                 !array.is_null()
                     && array == (*stage_ptr).dels
