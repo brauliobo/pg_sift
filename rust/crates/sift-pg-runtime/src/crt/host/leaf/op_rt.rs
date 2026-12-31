@@ -199,7 +199,8 @@ fn index_faults(table: &HostRel, index: &HostRel, snapshot: &HostSnap) -> Result
 }
 /// Describes the indexes that lead a query to a row that is gone, to the one that has its address now, or past a row.
 fn unsound_indexes(relid: u32) -> Result<Vec<[String; 2]>, SiftError> {
-    let (table, snapshot) = (OpenRel::table(relid, LockMode::ACCESS_SHARE)?, RegisteredSnap::latest()?);
+    let (table, snapshot) =
+        (OpenRel::<sift_pg_base::pg::TableRel>::open(relid, LockMode::ACCESS_SHARE)?, RegisteredSnap::latest()?);
     let mut found = Vec::new();
     for index in btrees_of(&table)? {
         let ([stray, lacking], name) = (index_faults(&table, &index, &snapshot)?, index.name());

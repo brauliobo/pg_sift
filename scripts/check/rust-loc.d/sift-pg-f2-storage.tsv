@@ -1,4 +1,4 @@
-200681
+200712
 +2	bug fix: free the lists of a failed combined publication, and keep the commit flag of a manifest batch in the batch
 +12	align preagg stored read cost with PG cost units
 +1	bug fix: test builds stop a pool worker that uses state of the backend thread
@@ -10,3 +10,4 @@
 +10	bug fix: free the large values of a failed statement at once
 +103	bug fix: hoist column slices out of rowbuf clustering and sort comparisons
 +65	bug fix: hoist column slices and kind dispatch out of granule sizing and zone maps
++31	check: tell copies of a row from different rows at one address

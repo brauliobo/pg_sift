@@ -6,7 +6,7 @@ use sift_abi::{HostRel, HostSnap};
 use sift_pg_sys::pg::{self, InterruptPending, ItemPointerData, Relation, ScanDirection};
 
 use super::borrow::PgOidList;
-use super::{LockMode, OpenRel, PgError, TableRows, guard};
+use super::{IndexRel, LockMode, OpenRel, PgError, TableRows, guard};
 
 /// Rows or entries of an index with the same fault.
 #[derive(Clone, Copy, Debug, Default)]
@@ -27,11 +27,11 @@ const fn address(row: ItemPointerData) -> u64 {
 }
 
 /// Opens the btree indexes of a table that queries can use.
-pub fn btrees_of(table: &HostRel) -> Result<Vec<OpenRel>, PgError> {
+pub fn btrees_of(table: &HostRel) -> Result<Vec<OpenRel<IndexRel>>, PgError> {
     // SAFETY: a `&HostRel` is an open relation; the list belongs to the current memory context.
     let list = guard(|| unsafe { PgOidList::from_raw(pg::RelationGetIndexList(table.as_ptr().cast())) })?;
     let mut indexes =
-        list.iter().map(|index| OpenRel::index(index, LockMode::ACCESS_SHARE)).collect::<Result<Vec<_>, _>>()?;
+        list.iter().map(|index| OpenRel::<IndexRel>::open(index, LockMode::ACCESS_SHARE)).collect::<Result<Vec<_>, _>>()?;
     indexes.retain(|index| {
         let index: Relation = index.as_ptr().cast();
         // SAFETY: the index is open.
