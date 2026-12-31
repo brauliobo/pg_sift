@@ -151,7 +151,9 @@ unsafe fn probe_hashed<const N: usize>(d: &CSiftStarDim, p: &CSiftStarProbe, mat
         hits
     }
 }
+/// Aligned for the string views that are read from `word` in place.
 #[derive(Copy, Clone)]
+#[repr(C, align(16))]
 struct ProbeMemoKey<const N: usize, const W: usize> {
     word: [[u64; W]; N],
     nulls: u32,
