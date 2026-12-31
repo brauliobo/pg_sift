@@ -70,7 +70,7 @@ pub static sift_vtbl_f1_host: sift_pg_base::FnTable<54> = sift_pg_base::FnTable(
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<109> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<108> = sift_pg_base::FnTable([
     crate::keycols::pg_sample::keycols_col_stats as *const (),
     crate::leaf::reader_vtables::sift_b3_f1_close as *const (),
     crate::leaf::reader_vtables::sift_b3_f1_granules as *const (),
@@ -170,7 +170,6 @@ pub static sift_vtbl_f1_host_pg: sift_pg_base::FnTable<109> = sift_pg_base::FnTa
     crate::dml::load_exec::sift_tbl_load_ring_worker_rs as *const (),
     crate::dml::load_exec::sift_tbl_load_worker_rs as *const (),
     crate::dml::vac_exec::sift_tbl_maintain as *const (),
-    crate::dml::core_orch::sift_tbl_page_rec as *const (),
     crate::dml::core_fetch::sift_tbl_refresh as *const (),
     crate::dml::core_fetch::sift_tbl_refresh_full as *const (),
     crate::dml::vac_copy::sift_tbl_relation_copy_for_cluster_rs as *const (),

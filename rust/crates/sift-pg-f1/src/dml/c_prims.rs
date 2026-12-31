@@ -1,4 +1,4 @@
-pub(crate) use crate::abi::sift_types::{CSiftColVerSum, CSiftTblScanState};
+pub(crate) use crate::abi::sift_types::CSiftTblScanState;
 use crate::common::host_out;
 pub(crate) use crate::pg::externs::{MemoryContextMemAllocated, sift_host_pg_mcxt_create_small};
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
@@ -147,15 +147,6 @@ pub(crate) mod col_off {
     pub const SEG_NSB: usize = 312;
     pub const SEG_SBDIR: usize = 320;
     pub const SBDIR_ELEM: usize = 32;
-    pub const BATCH_NROWS: usize = 20;
-    pub const BATCH_KEYS: usize = 32;
-    pub const BATCH_HASVER: usize = 42;
-    pub const BATCH_XMIN: usize = 48;
-    pub const BATCH_CMIN: usize = 56;
-    pub const ROW_SIZE: usize = 32;
-    pub const ROW_TID: usize = 0;
-    pub const ROW_VAL: usize = 16;
-    pub const ROW_ELEM: usize = 24;
     pub const VAL_SIZE: usize = 48;
     pub const VAL_V: usize = 0;
     pub const VAL_ISNULL: usize = 24;
@@ -223,7 +214,6 @@ pub mod scan_off {
     pub const SCAN_CURV: usize = 4320;
     pub const SCAN_COPY: usize = 4328;
     pub const SCAN_NROWS: usize = 4336;
-    pub const SCAN_REC: usize = 4344;
     pub const SCAN_DIR: usize = 4352;
     pub const SCAN_G: usize = 4360;
     pub const SCAN_WANT: usize = 4368;

@@ -1,8 +1,10 @@
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
-use crate::dml::aux_bulk::{bulk_begin_rs, bulk_copy_rs, bulk_finish_rs, bulk_tuple_rs, key_order_rs};
+use crate::dml::aux_bulk::key_order_rs;
+use crate::dml::bulk::BulkWriter;
 use crate::dml::c_prims::{rd_at, rel_off, wr_at};
 use crate::dml::core::{ensure_init_rs, fetch_row_rs, free_row_rs, refresh_rs};
-use crate::dml::core_orch::{tbl_rel_impl, zero_row_ver};
+use crate::dml::core_orch::tbl_rel_impl;
+use crate::dml::heap_tuple::TupleRef;
 use crate::dml::leaf::{Q_F1_VAC_FIELDS, SIFT_TBL_KEY_MAX, key_tid};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::scan::exec::scan_next_stored_rs;
@@ -45,7 +47,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                 refresh_rs(old_table, old_st.cast())?;
                 sync_all_tombs(old_table, &oracle)?;
                 let mut keep = |rv: &CSiftTblRowVer| counter.classify(&mut oracle, rv.key, rv.flags, rv.xmin);
-                let mut bulk = bulk_begin_rs(new_table, new_st.cast())?;
+                let mut bulk = BulkWriter::begin(new_table, new_st.cast())?;
                 let mut att = [0i16; SIFT_TBL_KEY_MAX];
                 let mode = if !old_index.is_null() {
                     if tbl_q(Q_F1_VAC_FIELDS, old_index.cast(), ptr::null(), 9) != 0 { 1 } else { 2 }
@@ -56,7 +58,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                 if mode == 1 {
                     let sort = crate::table::f2::pg::cluster_sort(old_table.cast(), old_index.cast())?;
                     let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
-                    let mut rv = zero_row_ver();
+                    let mut rv = CSiftTblRowVer::default();
                     while scan_next_stored_rs(scan.cast(), &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
@@ -71,7 +73,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                             break;
                         }
                         crate::table::f2::leaf_fast::check_interrupts()?;
-                        bulk_tuple_rs(&mut bulk, tup.cast())?;
+                        bulk.add_tuple(TupleRef::new(tup)?)?;
                     }
                     crate::table::f2::pg::end_sort(sort)?;
                 } else if mode == 2 {
@@ -82,12 +84,12 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                             break;
                         }
                         crate::table::f2::leaf_fast::check_interrupts()?;
-                        let mut rv = zero_row_ver();
+                        let mut rv = CSiftTblRowVer::default();
                         if !fetch_row_rs(old_table, old_st.cast(), key_tid(tid_a.key), &mut rv)? {
                             continue;
                         }
                         if keep(&rv)? {
-                            bulk_tuple_rs(&mut bulk, rv.tuple.cast())?;
+                            bulk.add_tuple(TupleRef::new(rv.tuple)?)?;
                         }
                         free_row_rs(&mut rv);
                     }
@@ -98,7 +100,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     let sort = ks.sort;
                     let in_slot = ks.slot;
                     let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
-                    let mut rv = zero_row_ver();
+                    let mut rv = CSiftTblRowVer::default();
                     while scan_next_stored_rs(scan.cast(), &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
@@ -114,26 +116,26 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                             break;
                         }
                         crate::table::f2::leaf_fast::check_interrupts()?;
-                        let r = bulk_tuple_rs(&mut bulk, gt.tuple.cast());
+                        let r = TupleRef::new(gt.tuple).and_then(|tuple| bulk.add_tuple(tuple));
                         if gt.owned {
                             heap_freetuple(gt.tuple.cast());
                         }
                         r?;
                     }
                     crate::table::f2::tuple::drop_sort(sort, out_slot.cast())?;
-                } else if !bulk_copy_rs(&mut bulk, old_table.cast(), old_st.cast(), &mut keep)? {
+                } else if !bulk.copy_from(old_table, old_st.cast(), &mut keep)? {
                     let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
-                    let mut rv = zero_row_ver();
+                    let mut rv = CSiftTblRowVer::default();
                     while scan_next_stored_rs(scan.cast(), &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
-                            bulk_tuple_rs(&mut bulk, rv.tuple.cast())?;
+                            bulk.add_tuple(TupleRef::new(rv.tuple)?)?;
                         }
                         free_row_rs(&mut rv);
                     }
                     crate::table::f2::pg::finish_scan(scan, ptr::null_mut())?;
                 }
-                bulk_finish_rs(bulk)
+                bulk.finish()
             })();
             *num_tuples = counter.num_tuples;
             *tups_vacuumed = counter.tups_vacuumed;

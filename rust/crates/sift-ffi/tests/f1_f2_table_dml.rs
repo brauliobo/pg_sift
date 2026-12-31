@@ -2,7 +2,7 @@
 //! - F1 tombstone DVEC (`sift_dv_*`)
 //! - F1 dirchain parts (`sift_rs_f1_dirchain_parts`)
 //! - F2 `vac_order` (`sift_vac_order_chunks`) and VM bitmap mark (`sift_rs_vm_words_mark`)
-//! - F1 table `page_rec` and `vers_rowver`
+//! - F1 table `vers_rowver`
 
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
@@ -13,12 +13,10 @@ use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 use std::cell::Cell;
 
-use sift_abi::{HostMemCtx, HostMemTracker, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf};
 use sift_f1_store::dirchain::ChainRef;
 use sift_f1_store::tomb::SiftTombKind;
-use sift_f1_store::wire::SiftPageType;
 use sift_pg_f1::dml::store_ks::{CSiftDirPart, sift_rs_f1_dirchain_parts};
-use sift_pg_f1::dml::table::{CSiftTblVerPage, sift_rs_f1_tbl_page_rec, sift_rs_f1_vers_rowver};
 use sift_pg_f1::dml::tomb_dv::{
     CSiftDvDesc, CSiftDvRec, CSiftTomb, SiftDvEncodeArgs, sift_dv_count, sift_dv_decode, sift_dv_encode,
     sift_dv_head_rows, sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows, sift_dv_slots_of,
@@ -256,45 +254,4 @@ fn f2_vac_order_and_vm_words_mark() {
     // SAFETY: `vm_words` has 1021 words.
     unsafe { sift_rs_vm_words_mark(vm_words.as_mut_ptr(), 0, 1, 2) };
     assert_eq!(vm_words[0], (1u64 << 2) | (1u64 << 4));
-}
-
-#[test]
-fn f1_table_page_rec_and_vers_rowver() {
-    // Format 1 table `page_rec` + `vers_rowver`
-    let mut page = [0u8; SIFT_RS_BLCKSZ];
-    let special = (SIFT_RS_BLCKSZ - 16) as u16;
-    page[14..16].copy_from_slice(&special.to_le_bytes()); // pd_upper != 0
-    page[16..18].copy_from_slice(&special.to_le_bytes()); // pd_special
-    let op = special as usize;
-    page[op..op + 2].copy_from_slice(&(SiftPageType::WbufData as u16).to_le_bytes());
-    page[op + 8..op + 16].copy_from_slice(&55u64.to_le_bytes()); // gen = 55
-    page[24 + 4..24 + 6].copy_from_slice(&2u16.to_le_bytes()); // nrows = 2
-    let slot_val = 600u16;
-    page[24 + 16..24 + 18].copy_from_slice(&slot_val.to_le_bytes()); // slot[0] = 600
-    page[24 + 600 + 14..24 + 600 + 16].copy_from_slice(&16u16.to_le_bytes()); // inline_len = 16
-
-    let mut rec_ptr: *const u8 = ptr::null();
-    let mut eb = SiftErrBuf::default();
-    // SAFETY: `page` is 8 KiB.
-    let st = unsafe { sift_rs_f1_tbl_page_rec(page.as_ptr(), 55, 1, &mut rec_ptr, &mut eb) };
-    assert_eq!(st, SiftStatus::Ok);
-    assert_eq!(rec_ptr, page.as_ptr().wrapping_add(24 + 600));
-
-    // Misaligned slot must return ErrCorruptOtherData.
-    page[24 + 16..24 + 18].copy_from_slice(&601u16.to_le_bytes());
-    // SAFETY: `page` is 8 KiB.
-    let st_bad = unsafe { sift_rs_f1_tbl_page_rec(page.as_ptr(), 55, 1, &mut rec_ptr, &mut eb) };
-    assert_eq!(st_bad, SiftStatus::ErrCorruptOtherData);
-
-    // `sift_rs_f1_vers_rowver`
-    let xmins = [100u32, 200, 300];
-    let cmins = [1u32, 2, 3];
-    let mut offmask = [0u64; 8];
-    offmask[0] = (1u64 << 0) | (1u64 << 4) | (1u64 << 10); // offsets 1, 5, 11
-    let vp = CSiftTblVerPage { xmin: xmins.as_ptr(), cmin: cmins.as_ptr(), first: 0, _pad: 0, offmask };
-    let mut xm = 0u32;
-    let mut cm = 0u32;
-    // SAFETY: `vp` points to valid `xmins`/`cmins`.
-    unsafe { sift_rs_f1_vers_rowver(&vp, 11, &mut xm, &mut cm) };
-    assert_eq!((xm, cm), (300, 3));
 }

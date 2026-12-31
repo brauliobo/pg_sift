@@ -6,6 +6,7 @@ use sift_pg_sys::pg::{ReleaseBuffer, UnlockReleaseBuffer};
 pub(crate) mod prelude {
     pub(crate) use crate::common::LockedBuf;
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET};
+    pub(crate) use crate::store::dir_edit::update_dir;
     pub(crate) use crate::store::host::{
         CSiftXlog, LockBuffer, MAX_GENERIC_XLOG_PAGES, PG_BUF_EXCL, PG_BUF_SHARE, PG_ELEVEL_ERROR,
         PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, SIFT_PT_LIVE, SIFT_PT_SEGHEADER, buf_page_info, page_init_img,
@@ -13,12 +14,10 @@ pub(crate) mod prelude {
         try_raise_seg_corrupt, try_read_buf, try_read_checked_buf, try_xlog_abort, try_xlog_finish, try_xlog_register,
         try_xlog_start,
     };
-    pub(crate) use crate::store::ops::CSiftDirChange;
     pub(crate) use crate::store::ops::CSiftDirSnapshot;
     pub(crate) use crate::store::types::CSiftSegEntry;
-    pub(crate) use crate::store::upd_run::try_dir_update;
     pub(crate) use crate::table::col::live::{SiftSegEntryC, dir_clear_order_rs};
-    pub(crate) use core::ffi::{c_int, c_void};
+    pub(crate) use core::ffi::c_int;
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
     pub(crate) use sift_abi::align::align8_u64;
@@ -401,24 +400,6 @@ pub(crate) fn live2_write_run_rs(
     }
     e.end(true)
 }
-pub(crate) unsafe extern "C" fn live_set_dirty_cb(
-    _m: *mut sift_abi::handles::SiftMetaPageData,
-    d: *mut sift_abi::handles::SiftDirectoryData,
-    _x: *mut c_void,
-    arg: *mut c_void,
-) {
-    unsafe {
-        let target = ptr::read_unaligned(arg.cast::<u64>());
-        let dir = d.cast::<crate::store::types::CSiftF1DirHeader>();
-        let nsegs = crate::store::types::CSiftF1DirHeader::nsegs(dir) as usize;
-        let segs = crate::store::types::CSiftF1DirHeader::segs_mut_ptr::<CSiftSegEntry>(dir);
-        for i in 0..nsegs {
-            if (*segs.add(i)).generation == target {
-                (*segs.add(i)).flags |= SIFT_SEG_DIRTY;
-            }
-        }
-    }
-}
 /* ---- Direct C-ABI exports (`src/core/f1/page.h`) ---- */
 pub unsafe fn sift_seg_read_header_used(
     index: *mut sift_abi::HostRel,
@@ -463,15 +444,9 @@ pub unsafe extern "C" fn sift_seg_mark_dirty(index: *mut sift_abi::HostRel, entr
         if (e.flags & SIFT_SEG_DIRTY) != 0 {
             return;
         }
-        let mut g = e.generation;
+        let generation = e.generation;
         pg_result(index, || {
-            let chg = CSiftDirChange {
-                fn_cb: Some(live_set_dirty_cb),
-                arg: ptr::from_mut(&mut g).cast(),
-                extra: INVALID_BUFFER,
-                ..CSiftDirChange::default()
-            };
-            try_dir_update(index, &chg)
+            update_dir(index, 0, |dir| dir.generation_mut(generation).for_each(|s| s.flags |= SIFT_SEG_DIRTY))
         });
         e.flags |= SIFT_SEG_DIRTY;
     }

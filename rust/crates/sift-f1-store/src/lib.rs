@@ -7,7 +7,6 @@ pub mod build_pg_ops_records;
 pub mod conn_keys_probe_records;
 pub mod core_store_card_wire_types;
 pub mod dml_leaf_abi_types;
-pub mod dml_promote_gscan_wire_types;
 pub mod dml_scan_reader_abi_types;
 pub mod engine_planner_wire_types;
 pub mod keycols_cube_records;

@@ -87,7 +87,6 @@ opaque!(
     Sharedsort,
     SnapBuild,
     TBMIterateResult,
-    TM_FailureData,
     TM_IndexDeleteOp,
     TU_UpdateIndexes,
     TidStore,
@@ -3017,6 +3016,14 @@ impl TM_Result {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct TM_Result(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct TM_FailureData {
+    pub ctid: ItemPointerData,
+    pub xmax: TransactionId,
+    pub cmax: CommandId,
+    pub traversed: bool,
+}
 pub type IndexBuildCallback = ::core::option::Option<
     unsafe extern "C-unwind" fn(
         index: Relation,
@@ -7779,6 +7786,7 @@ layout!(SysScanDescData, 48, 8, [heap_rel 0, irel 8, scan 16, iscan 24, snapshot
 layout!(SharedInvalRelcacheMsg, 12, 4, [id 0, dbId 4, relId 8]);
 layout!(TupleTableSlot, 64, 8, [type_ 0, tts_flags 4, tts_nvalid 6, tts_ops 8, tts_tupleDescriptor 16, tts_values 24, tts_isnull 32, tts_mcxt 40, tts_tid 48, tts_tableOid 56]);
 layout!(TupleTableSlotOps, 104, 8, [base_slot_size 0, init 8, release 16, clear 24, getsomeattrs 32, getsysattr 40, is_current_xact_tuple 48, materialize 56, copyslot 64, get_heap_tuple 72, get_minimal_tuple 80, copy_heap_tuple 88, copy_minimal_tuple 96]);
+layout!(TM_FailureData, 20, 4, [ctid 0, xmax 8, cmax 12, traversed 16]);
 layout!(TableAmRoutine, 368, 8, [type_ 0, slot_callbacks 8, scan_begin 16, scan_end 24, scan_rescan 32, scan_getnextslot 40, scan_set_tidrange 48, scan_getnextslot_tidrange 56, parallelscan_estimate 64, parallelscan_initialize 72, parallelscan_reinitialize 80, index_fetch_begin 88, index_fetch_reset 96, index_fetch_end 104, index_fetch_tuple 112, tuple_fetch_row_version 120, tuple_tid_valid 128, tuple_get_latest_tid 136, tuple_satisfies_snapshot 144, index_delete_tuples 152, tuple_insert 160, tuple_insert_speculative 168, tuple_complete_speculative 176, multi_insert 184, tuple_delete 192, tuple_update 200, tuple_lock 208, finish_bulk_insert 216, relation_set_new_filelocator 224, relation_nontransactional_truncate 232, relation_copy_data 240, relation_copy_for_cluster 248, relation_vacuum 256, scan_analyze_next_block 264, scan_analyze_next_tuple 272, index_build_range_scan 280, index_validate_scan 288, relation_size 296, relation_needs_toast_table 304, relation_toast_am 312, relation_fetch_toast_slice 320, relation_estimate_size 328, scan_bitmap_next_block 336, scan_bitmap_next_tuple 344, scan_sample_next_block 352, scan_sample_next_tuple 360]);
 layout!(shm_toc_estimator, 16, 8, [space_for_chunks 0, number_of_keys 8]);
 layout!(MultiXactMember, 8, 4, [xid 0, status 4]);

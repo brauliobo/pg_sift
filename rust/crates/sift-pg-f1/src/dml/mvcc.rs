@@ -4,7 +4,7 @@ use core::cell::RefCell;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
-use sift_table_f1::mvcc::{DelState, VerState};
+use sift_table_f1::mvcc::{DelState, VerState, VerSum};
 use std::collections::HashMap;
 const SIFT_TBL_HOPS_MAX: usize = 65536;
 const SIFT_CHAIN_TRIES: usize = 1_048_576;
@@ -15,9 +15,7 @@ use crate::abi::consts_shared::{SNAPSHOT_ANY, SNAPSHOT_DIRTY};
 const SNAPSHOT_NON_VACUUMABLE: i32 = 6;
 const DIRTY_XID_ABORTED: i32 = 3;
 const DIRTY_XID_RUNNING: i32 = 5;
-pub use crate::abi::sift_types::CSiftColVerSum;
 use crate::table::leaf::SIFT_XSTAT_SELF;
-const _: () = assert!(size_of::<CSiftColVerSum>() == 16);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTblRowVer {
@@ -33,6 +31,22 @@ pub struct CSiftTblRowVer {
     pub tuple: *mut sift_abi::handles::HeapTupleData,
 }
 const _: () = assert!(size_of::<CSiftTblRowVer>() == 40);
+impl Default for CSiftTblRowVer {
+    fn default() -> Self {
+        Self {
+            key: 0,
+            wbuf: false,
+            _pad0: [0; 3],
+            xmin: 0,
+            cmin: 0,
+            flags: 0,
+            _pad1: [0; 2],
+            token: 0,
+            _pad2: 0,
+            tuple: core::ptr::null_mut(),
+        }
+    }
+}
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftTblDel {
@@ -180,13 +194,12 @@ pub unsafe fn sift_tbl_inserted_visible(
         }
     }
 }
-pub unsafe fn sift_tbl_ver_state(
-    rel: *mut sift_abi::HostRel,
-    snapshot: *mut sift_abi::HostSnap,
-    sum_ptr: *const CSiftColVerSum,
-) -> i32 {
+/// What a snapshot makes of the inserts of a unit.
+///
+/// # Safety
+/// `rel` is open; `snapshot` is null or live.
+pub(crate) unsafe fn ver_state(rel: *mut sift_abi::HostRel, snapshot: *mut sift_abi::HostSnap, sum: &VerSum) -> i32 {
     unsafe {
-        let sum = &*sum_ptr;
         if !sum.any {
             return VerState::All as i32;
         }
@@ -201,18 +214,7 @@ pub unsafe fn sift_tbl_ver_state(
         if sift_t1_xid_is_current(sum.xmin_lo) {
             return if sum.cmin_hi < curcid { VerState::All as i32 } else { VerState::Rows as i32 };
         }
-        let rv = CSiftTblRowVer {
-            key: 0,
-            wbuf: false,
-            _pad0: [0; 3],
-            xmin: sum.xmin_lo,
-            cmin: 0,
-            flags: 0,
-            _pad1: [0; 2],
-            token: 0,
-            _pad2: 0,
-            tuple: ptr::null_mut(),
-        };
+        let rv = CSiftTblRowVer { xmin: sum.xmin_lo, ..Default::default() };
         let mut dead = false;
         if sift_tbl_inserted_visible(snapshot, &rv, &mut dead) {
             return VerState::All as i32;
@@ -361,21 +363,6 @@ pub(crate) fn sift_rs_f1_tbl_key_ooo_pct(units: i64, point: f64) -> f64 {
         raw.clamp(0.0, 100.0)
     } else {
         0.0
-    }
-}
-pub(crate) fn sift_rs_f1_tbl_vers_bsearch(sbs: &[u32], nsb: u32, sb: u32, u_out: &mut u32) -> bool {
-    if nsb == 0 || sbs.is_empty() {
-        return false;
-    }
-    let slice = sbs;
-    if sb < slice[0] || sb > slice[slice.len() - 1] {
-        return false;
-    }
-    if let Ok(idx) = slice.binary_search(&sb) {
-        *u_out = idx as u32;
-        true
-    } else {
-        false
     }
 }
 const _: u32 = FROZEN_XID;

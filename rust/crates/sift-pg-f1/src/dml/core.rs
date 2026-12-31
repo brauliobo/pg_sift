@@ -1,23 +1,24 @@
 use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, EXCLUSIVE_LOCK};
 use crate::dml::c_prims::{dir_off, ptr_at, rd_at, rel_off, sift_dir_version, sift_key_from_tid, wr_at};
 use crate::dml::common::{OVF_PAYLOAD, REL_TGT_BLK, active_lock_reload_dir, active_unlock};
-use crate::dml::core_orch::{sift_tbl_page_rec, tbl_rel_impl};
+use crate::dml::core_orch::tbl_rel_impl;
 #[cfg(feature = "testing")]
 use crate::dml::leaf::{BLCKSZ, SIFT_TBL_WBUF_MIN_KB};
 use crate::dml::leaf::{
-    CSiftTblRec, CSiftTblSeg, Q_F1_DIR_FIELDS, Q_F1_GUC_VAL, SIFT_COL_FORMAT_WIDE_ROWS, SIFT_PT_WBUFDATA,
-    SIFT_PT_WBUFHEADER, SIFT_SEG_IMMUTABLE, SIFT_SEG_WBUF_OPEN, SIFT_TBL_MAX_OFF, SIFT_TBL_META_FLAG,
-    SIFT_TBL_OPT_BACKPRESSURE, SIFT_TBL_OPT_INLINE_PROMOTE, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT, SIFT_TBL_PAGE_OVFDATA,
-    SIFT_TBL_PAGE_SEALED, SIFT_TBL_PAGE_TAIL, SIFT_TBL_REC_OVF, SIFT_TBL_ROOM_STEPS, SIFT_TBL_SEG_WBUF,
-    SIFT_TBL_SETTLE_STEPS, SIFT_TBL_VBLOCKS_SB, key_tid,
+    CSiftTblRec, CSiftTblSeg, Q_F1_DIR_FIELDS, Q_F1_GUC_VAL, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_SEG_IMMUTABLE,
+    SIFT_SEG_WBUF_OPEN, SIFT_TBL_MAX_OFF, SIFT_TBL_META_FLAG, SIFT_TBL_OPT_BACKPRESSURE, SIFT_TBL_OPT_INLINE_PROMOTE,
+    SIFT_TBL_OPT_WRITE_BUFFER_LIMIT, SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_PAGE_SEALED, SIFT_TBL_PAGE_TAIL, SIFT_TBL_REC_OVF,
+    SIFT_TBL_ROOM_STEPS, SIFT_TBL_SEG_WBUF, SIFT_TBL_SETTLE_STEPS, SIFT_TBL_VBLOCKS_SB, key_tid, wbuf_page_id,
 };
-use crate::dml::load_ring::{CDirChange, SIFT_ACTIVE_LOCK_BLKNO};
+use crate::dml::load_ring::SIFT_ACTIVE_LOCK_BLKNO;
 use crate::dml::maint_orch::settle_rs;
 use crate::dml::vac_exec::{auto_defrag_tick_rs, settle_async_rs};
 use crate::host::{sift_cdict_retire, sift_extension_unlock};
-use crate::lane::lane::{sift_lane_init_header, sift_lane_init_page, sift_lane_swap_active};
-use crate::store::entry::{sift_alloc_page, sift_dir_reload, sift_store_check_page, sift_store_new_gen};
+use crate::lane::lane::{sift_lane_init_header, sift_lane_init_page};
+use crate::store::dir_edit::update_dir;
+use crate::store::entry::{sift_alloc_page, sift_dir_reload, sift_store_new_gen};
 use crate::store::host::SIFT_DIRECTORY_BLKNO;
+use crate::store::pages::{change_page, f1_pages, read_page};
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{
@@ -36,9 +37,10 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::pg::pages::PgPages;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 use sift_table_f1::relcache::{match_wbuf_gens, plan_append_rec};
-use sift_table_f1::wbuf::{WbufHeader, init_data_page, write_buffer_capacity};
+use sift_table_f1::wbuf::{RecEdit, WbufHeader, edit_page_rec, init_data_page, write_buffer_capacity};
 /// Page offset of the tail of lane 0, the only lane of a table write buffer.
 const WBUF_TAIL_OFF: usize = SIFT_PAGE_DATA_OFFSET + 12;
 const REL_TGT_GEN: usize = 440;
@@ -49,69 +51,15 @@ unsafe extern "C" {
     static sift_tbl_init_gate: c_int;
     static sift_tbl_seal_gate: c_int;
 }
-#[repr(C)]
-struct WbSwapArg {
-    sealed: u64,
-    fresh: CSiftSegEntry,
-    next_vblock: u64,
-}
 struct WbLink {
     flags: u16,
     vblock: u32,
     header: WbufHeader,
 }
-unsafe extern "C" fn tbl_init_dir_cb(
-    m: *mut sift_abi::handles::SiftMetaPageData,
-    d: *mut sift_abi::handles::SiftDirectoryData,
-    _x: *mut c_void,
-    arg: *mut c_void,
-) {
-    unsafe {
-        let fl: u32 = rd_at(m, 20);
-        wr_at(m, 20, fl | SIFT_TBL_META_FLAG);
-        let n: c_int = rd_at(d, 4);
-        let entry = *arg.cast::<CSiftSegEntry>();
-        let segs: *mut CSiftSegEntry = ptr_at(d.cast(), 8).cast();
-        opt_slice_mut(segs, (n as usize) + 1)[n as usize] = entry;
-        wr_at(d, 4, n + 1);
-    }
-}
 unsafe fn init_data_page_rs(p: *mut c_void, vb: u32, fl: u16) {
     unsafe {
         sift_lane_init_page(p.cast(), TBL_PAGE_INIT as usize);
         init_data_page(&mut *p.cast(), vb, fl);
-    }
-}
-unsafe extern "C" fn swap_wbuf_cb(
-    m: *mut sift_abi::handles::SiftMetaPageData,
-    d: *mut sift_abi::handles::SiftDirectoryData,
-    _x: *mut c_void,
-    arg: *mut c_void,
-) {
-    unsafe {
-        let w = &*arg.cast::<WbSwapArg>();
-        sift_lane_swap_active(d.cast(), w.sealed, (&raw const w.fresh));
-        wr_at::<u64>(m, 40, w.next_vblock);
-    }
-}
-pub(super) unsafe extern "C" fn set_wide_fmt_cb(
-    _m: *mut sift_abi::handles::SiftMetaPageData,
-    d: *mut sift_abi::handles::SiftDirectoryData,
-    _x: *mut c_void,
-    arg: *mut c_void,
-) {
-    unsafe {
-        if arg.is_null() {
-            return;
-        }
-        let g = core::ptr::read_unaligned(arg.cast::<u64>());
-        let n: c_int = rd_at(d, 4);
-        let segs: *mut CSiftSegEntry = ptr_at(d.cast(), 8).cast();
-        for s in opt_slice_mut(segs, n.max(0) as usize) {
-            if s.generation == g {
-                s.format = SIFT_COL_FORMAT_WIDE_ROWS as u8;
-            }
-        }
     }
 }
 unsafe extern "C" fn link_wb_cb(c: *mut c_void, n: *mut c_void, h: *mut c_void, arg: *mut c_void) {
@@ -205,11 +153,10 @@ pub(crate) fn ensure_init_rs(rel: *mut sift_abi::HostRel) -> Result<(), SiftErro
             if unsafe { sift_tomb_find_seg(dnow.cast()) }.is_null() {
                 let mut tb = CSiftSegEntry::default();
                 crate::table::f2::pg::tomb_segment(rel, (&raw mut tb).cast(), 0, SIFT_SEG_WBUF_OPEN as i32)?;
-                let ch = CDirChange::new(tbl_init_dir_cb, (&raw mut tb).cast(), 1);
-                crate::table::f2::pg::dir_update(
-                    rel,
-                    (&raw const ch).cast::<sift_abi::handles::SiftDirChange>().cast_mut(),
-                )?;
+                update_dir(rel, 1, |dir| {
+                    dir.meta.flags |= SIFT_TBL_META_FLAG;
+                    dir.push(tb);
+                })?;
             }
             Ok(())
         })();
@@ -321,27 +268,26 @@ pub(crate) fn nvblocks_rs(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError>
     let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
     Ok(tbl_q(Q_F1_DIR_FIELDS, dir, ptr::null(), 1))
 }
-pub(crate) fn wbuf_page_rs(rel: *mut sift_abi::HostRel, seg: *mut CSiftTblSeg, idx: u32) -> Result<u32, SiftError> {
-    let seg_r = unsafe { &mut *seg };
-    if idx >= seg_r.npages {
-        let (hdr, gen_id) = (seg_r.hdr, seg_r.gen_id);
-        let buf = crate::table::f2::pg::read_locked(rel, hdr, BUFFER_LOCK_SHARE)?;
-        let res = (|| -> Result<(), SiftError> {
-            unsafe { sift_store_check_page(rel, buf, u32::from(SIFT_PT_WBUFHEADER), gen_id) };
-            let pg = crate::table::f2::pg::buffer_page(buf)?.page;
-            // SAFETY: the buffer is pinned and share-locked until the closure returns.
-            let page: &PageBytes = unsafe { &*pg.cast() };
-            let header = WbufHeader::read(page)?;
-            seg_r.npages = header.npages;
-            for (slot, blk) in seg_r.page.iter_mut().zip(header.blocks(page)) {
-                *slot = blk;
-            }
-            Ok(())
-        })();
-        unsafe { UnlockReleaseBuffer(buf) };
-        res?;
+/// Reads the list of the data pages again.
+pub(crate) fn load_wbuf_rs(pages: &PgPages<'_>, seg: &mut CSiftTblSeg) -> Result<(), SiftError> {
+    seg.npages = read_page(pages, seg.hdr, seg.header_id(), |page| {
+        let header = WbufHeader::read(page)?;
+        seg.page.iter_mut().zip(header.blocks(page)).for_each(|(slot, blk)| *slot = blk);
+        Ok(header.npages)
+    })?;
+    Ok(())
+}
+/// The block of data page `idx`, or no block when the write buffer has fewer pages.
+pub(crate) fn wbuf_page_rs(pages: &PgPages<'_>, seg: &mut CSiftTblSeg, idx: u32) -> Result<u32, SiftError> {
+    if idx >= seg.npages {
+        load_wbuf_rs(pages, seg)?;
     }
-    Ok(if idx < seg_r.npages { seg_r.page[idx as usize] } else { INVALID_BLOCK_NUMBER })
+    Ok(if idx < seg.npages { seg.page[idx as usize] } else { INVALID_BLOCK_NUMBER })
+}
+/// # Safety
+/// `st` is the live state of a table, and nobody else uses its write buffers during the lifetime.
+pub(crate) unsafe fn st_wbufs<'a>(st: *mut sift_abi::HostTableState) -> &'a mut [CSiftTblSeg] {
+    unsafe { opt_slice_mut(rd_at(st, rel_off::WBUF), rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize) }
 }
 pub(crate) fn rec_flag_rs(
     rel: *mut sift_abi::HostRel,
@@ -350,40 +296,19 @@ pub(crate) fn rec_flag_rs(
     set: u16,
     clear: u16,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let vb = u64::from(tid.block());
-        let nwbuf = rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize;
-        let wbuf: *mut CSiftTblSeg = rd_at(st, rel_off::WBUF);
-        for seg in opt_slice_mut(wbuf, nwbuf) {
-            let (vbase, vcap, gen_id) = (seg.vbase, u64::from(seg.vcap), seg.gen_id);
-            if vb < vbase || vb >= vbase + vcap {
-                continue;
-            }
-            let blk = wbuf_page_rs(rel, seg, (vb - vbase) as u32)?;
-            if blk == INVALID_BLOCK_NUMBER {
-                break;
-            }
-            let buf = crate::table::f2::pg::read_locked(rel, blk, BUFFER_LOCK_EXCLUSIVE)?;
-            let res = (|| -> Result<(), SiftError> {
-                sift_store_check_page(rel, buf, u32::from(SIFT_PT_WBUFDATA), gen_id);
-                let pg = crate::table::f2::pg::buffer_page(buf)?.page as *const u8;
-                if !sift_tbl_page_rec(pg.cast(), gen_id, u32::from(tid.ip_posid)).is_null() {
-                    let mut xs = [0u8; 80];
-                    crate::table::f2::pg::xlog_start(rel, xs.as_mut_ptr().cast())?;
-                    let p = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, buf)?;
-                    let off_slot: u16 = rd_at(p, SIFT_PAGE_DATA_OFFSET + 16 + (usize::from(tid.ip_posid) - 1) * 2);
-                    let rec =
-                        &mut *ptr_at(p.cast(), SIFT_PAGE_DATA_OFFSET + usize::from(off_slot)).cast::<CSiftTblRec>();
-                    rec.flags = (rec.flags | set) & !clear;
-                    crate::table::f2::pg::xlog_finish(xs.as_mut_ptr().cast())?;
-                }
-                Ok(())
-            })();
-            UnlockReleaseBuffer(buf);
-            return res;
-        }
-        Ok(())
+    let vb = u64::from(tid.block());
+    // SAFETY: `st` is the state of the open relation `rel`.
+    let (pages, segs) = unsafe { (f1_pages(rel), st_wbufs(st.cast())) };
+    let Some(seg) = segs.iter_mut().find(|seg| seg.holds(vb)) else {
+        return Ok(());
+    };
+    let blk = wbuf_page_rs(&pages, seg, (vb - seg.vbase) as u32)?;
+    if blk == INVALID_BLOCK_NUMBER {
+        return Ok(());
     }
+    change_page(&pages, blk, wbuf_page_id(seg.gen_id), |page| {
+        edit_page_rec(page, seg.gen_id, tid.ip_posid, |rec| Ok(Some(RecEdit::Flags((rec.flags | set) & !clear))))
+    })
 }
 fn create_wbuf_rs(
     rel: *mut sift_abi::HostRel,
@@ -483,12 +408,10 @@ fn create_wbuf_rs(
                 fresh.header_blk = hb_blk;
                 fresh.sb_lo = (vbase / align) as u32;
                 fresh.sb_hi = ((vbase + u64::from(vcap)) / align - 1) as u32;
-                let mut arg = WbSwapArg { sealed: act_gen, fresh, next_vblock: vbase + u64::from(vcap) };
-                let ch = CDirChange::new(swap_wbuf_cb, (&raw mut arg).cast(), 1);
-                crate::table::f2::pg::dir_update(
-                    rel,
-                    (&raw const ch).cast::<sift_abi::handles::SiftDirChange>().cast_mut(),
-                )?;
+                update_dir(rel, 1, |dir| {
+                    dir.swap_active(act_gen, fresh);
+                    dir.meta.sum_dl = vbase + u64::from(vcap);
+                })?;
                 Ok((db_blk, vbase as u32, gen_id))
             })();
             let _ = crate::table::f2::pg::unlock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
@@ -529,15 +452,12 @@ pub(crate) fn close_wbuf_rs(
     let Some((_, act_gen, _, _)) = find_open_wbuf(dir) else {
         return Ok(());
     };
-    let nwbuf = unsafe { rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize };
-    let wbuf: *mut CSiftTblSeg = unsafe { rd_at(st, rel_off::WBUF) };
-    for seg in unsafe { opt_slice_mut(wbuf, nwbuf) } {
-        if seg.gen_id == act_gen {
-            seg.npages = 0;
-            let _ = wbuf_page_rs(rel, seg, 0)?;
-            if seg.npages < minpages {
-                return Ok(());
-            }
+    // SAFETY: `st` is the state of the open relation `rel`.
+    let (pages, segs) = unsafe { (f1_pages(rel), st_wbufs(st)) };
+    for seg in segs.iter_mut().filter(|seg| seg.gen_id == act_gen) {
+        load_wbuf_rs(&pages, seg)?;
+        if seg.npages < minpages {
+            return Ok(());
         }
     }
     let _ = create_wbuf_rs(rel, st, act_gen, 0)?;
@@ -755,8 +675,8 @@ pub(crate) fn append_rs(
 }
 use crate::abi::consts::{SIFT_PAGE_DATA_OFFSET, TBL_PAGE_INIT};
 pub(crate) use crate::dml::core_fetch::{
-    fetch_lazy_rs, fetch_row_impl, fetch_row_rs, fetch_tuple_rs, free_row_rs, read_wbuf_page_copy_rs, rec_tuple_rs,
-    rowver_init, rowver_tuple_rs, slot_locate_rs, store_tuple_free_rs, write_overflow_rs,
+    fetch_lazy_rs, fetch_row_rs, fetch_tuple_rs, free_row_rs, read_wbuf_page_copy_rs, rec_row, rec_version,
+    slot_locate_rs, store_tuple_free_rs, write_overflow_rs,
 };
 pub(super) fn tid_exhausted(rel: *mut sift_abi::HostRel) -> SiftError {
     let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };

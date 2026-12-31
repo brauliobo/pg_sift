@@ -20,9 +20,9 @@ extern void (*const sift_vtbl_runtime_maint[])(void);
 extern void (*const sift_vtbl_table_am[])(void);
 #define agg_explain_begin ((void (*)(void)) sift_vtbl_agg_plan_host_pg[0])
 #define agg_explain_take ((List * (*)(void)) sift_vtbl_agg_plan_host_pg[2])
-#define alloc_blocks ((BlockNumber (*)(Relation index, Buffer metabuf, uint32 want, uint32 min, uint32 *got)) sift_vtbl_f1_store[25])
-#define alloc_blocks_below ((BlockNumber (*)(Relation index, Buffer metabuf, uint32 want, uint32 min, BlockNumber limit, uint32 *got)) sift_vtbl_f1_store[26])
-#define lock_meta ((Buffer (*)(Relation index, int mode)) sift_vtbl_f1_store[23])
+#define alloc_blocks ((BlockNumber (*)(Relation index, Buffer metabuf, uint32 want, uint32 min, uint32 *got)) sift_vtbl_f1_store[24])
+#define alloc_blocks_below ((BlockNumber (*)(Relation index, Buffer metabuf, uint32 want, uint32 min, BlockNumber limit, uint32 *got)) sift_vtbl_f1_store[25])
+#define lock_meta ((Buffer (*)(Relation index, int mode)) sift_vtbl_f1_store[22])
 #define sift_agg_fuse_run_active ((bool (*)(void)) sift_vtbl_agg_plan_host_pg[101])
 #define sift_agg_fuse_run_enter ((void (*)(SiftAggFuseRunScope *scope, const EState *estate, bool bounded)) sift_vtbl_agg_plan_host_pg[102])
 #define sift_agg_fuse_run_leave ((void (*)(const SiftAggFuseRunScope *scope)) sift_vtbl_agg_plan_host_pg[103])
@@ -70,5 +70,5 @@ extern void (*const sift_vtbl_table_am[])(void);
 #define sift_vis_begin ((void (*)(SiftVis *v, Relation heap, Snapshot snapshot, Relation index, uint32 dir_version)) sift_vtbl_runtime_csys[18])
 #define sift_vis_end ((void (*)(SiftVis *v)) sift_vtbl_runtime_csys[15])
 #define sift_vis_fetch ((bool (*)(SiftVis *v, ItemPointer tid, TupleTableSlot *slot)) sift_vtbl_runtime_csys[20])
-#define store_update ((void (*)(Relation index, const SiftDirChange *chg, bool publish, SiftWriteTarget *published)) sift_vtbl_f1_store[24])
+#define store_update ((void (*)(Relation index, const SiftDirChange *chg, bool publish, SiftWriteTarget *published)) sift_vtbl_f1_store[23])
 #endif

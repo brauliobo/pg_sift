@@ -9,6 +9,7 @@ use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_f1_col::sample_sets::{arr_set_insert, cube_set_insert, rows_pair_count_cells};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftColSample;
+use sift_pg_base::cstr::cstr_bytes;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
@@ -171,8 +172,7 @@ unsafe fn array_columns(index: *mut HostRel) -> Result<Vec<ArrayColumn>, SiftErr
             }
             let name = attribute.4.cast::<c_char>();
             let element = guard(|| {
-                if !sift_flip7_types_is_array(type_id) || CStr::from_ptr(quote_identifier(name)) != CStr::from_ptr(name)
-                {
+                if !sift_flip7_types_is_array(type_id) || cstr_bytes(quote_identifier(name)) != cstr_bytes(name) {
                     return InvalidOid;
                 }
                 get_element_type(type_id)

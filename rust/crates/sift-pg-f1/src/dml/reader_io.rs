@@ -6,14 +6,16 @@ use crate::dml::c_prims::{
     CSiftColVecRaw, col_off, dir_off, mcxt_create_default, mcxt_reset, ptr_at, rd_at, rel_off, sift_col_bit_test,
     src_off, wr_at,
 };
-use crate::dml::core::{refresh_rs, wbuf_page_rs};
-use crate::dml::core_orch::{sift_tbl_vers_sb, tbl_rel_impl};
+use crate::dml::core::{load_wbuf_rs, refresh_rs, st_wbufs};
+use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::leaf::{CSiftTblSeg, SIFT_COL_MAX_COLS, SIFT_SB_PAGES, SIFT_SRC_CAL, SIFT_SRC_PAD};
 use crate::dml::reader_exec::{SiftF1TblRs, TblPartRs};
 use crate::dml::scan::exec::filter_page_vers_rs;
 use crate::dml::seg_layout::{layout_of_rs, pagg_spec_rs};
+use crate::dml::versions::SegmentVersions;
 use crate::pagg::reader_preagg::sift_src_preagg_spec;
 use crate::scan::unit::seg::sift_col_unit_stored;
+use crate::store::pages::f1_pages;
 use crate::store_run::sel::{sift_src_vtype_size, sift_srcsel_rows_left};
 use crate::table::col::ktab::sift_ktab_spec;
 use crate::table::common::{cstr_str, pg_alloc_in, tbl_pg_val, tbl_pg_void};
@@ -46,7 +48,7 @@ pub(crate) unsafe extern "C" fn rdr_vis_sb_cb(arg: *mut c_void, sb: u32, pm: *mu
     let hi_key = u64::from(sb + 1) * (u64::from(SIFT_SB_PAGES) << 16) - 1;
     let pl = (sb < t.wbuf_lo || sb > t.wbuf_hi)
         && !unsafe { sift_tomb_any(tomb_ptr.cast(), lo_key, hi_key) }
-        && unsafe { sift_tbl_vers_sb(t.rel, t.snapshot, t.vers.cast(), sb) } == SIFT_TBL_VER_ALL;
+        && unsafe { (*t.vers.cast::<SegmentVersions>()).superblock_state(t.snapshot, sb) } == SIFT_TBL_VER_ALL;
     unsafe {
         sift_pg_base::guard::opt_slice_mut(pm, SIFT_PAGEMASK_WORDS).fill(if pl { u64::MAX } else { 0 });
     }
@@ -594,12 +596,9 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut sift_abi::HostRel, o
             let vcaps = opt_slice(wbuf, nwbuf).iter().map(|s| s.vcap);
             let exact_frac = exact_share(vcaps, dead, nunits, u64::from(SIFT_SB_PAGES));
             refresh_rs(rel, tr.cast())?;
-            let nwbuf2 = rd_at::<c_int>(tr, rel_off::NWBUF).max(0) as usize;
-            let wbuf2: *mut CSiftTblSeg = rd_at(tr, rel_off::WBUF);
             let mut pages = 0.0f64;
-            for seg in opt_slice_mut(wbuf2, nwbuf2) {
-                seg.npages = 0;
-                let _ = wbuf_page_rs(rel, seg, 0)?;
+            for seg in st_wbufs(tr.cast()) {
+                load_wbuf_rs(&f1_pages(rel), seg)?;
                 pages += f64::from(seg.npages);
             }
             let nblks = (crate::table::f2::pg::blocks(rel)? as u64).max(1) as f64;

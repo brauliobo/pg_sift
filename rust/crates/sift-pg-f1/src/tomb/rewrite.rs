@@ -5,9 +5,9 @@ use crate::store::host::{InspectLimits, StoreCallback, StoreWal};
 use crate::tomb::ops::prelude::*;
 use crate::tomb::ops::{
     CSiftTombAppend, SIFT_F2_FMT_2_4, SIFT_FORMAT_MINOR_PJDIR_CRC, SIFT_TOMB_DIR_LANE, SIFT_TOMB_HDR_OFF,
-    SIFT_TOMB_HDR_SIZE, SIFT_TOMB_JOURNAL_FIRST, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT, TombSwap, jdir_checked,
-    jpages_store_rs, read_tomb_head, store_meta_minor_rs, store_meta_upgrade_minor_rs, tomb_corrupt_rs, tomb_ents_ptr,
-    tomb_hdr_ptr, tomb_page_ptr,
+    SIFT_TOMB_HDR_SIZE, SIFT_TOMB_JOURNAL_FIRST, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT, jdir_checked, jpages_store_rs,
+    read_tomb_head, store_meta_minor_rs, store_meta_upgrade_minor_rs, tomb_corrupt_rs, tomb_ents_ptr, tomb_hdr_ptr,
+    tomb_page_ptr,
 };
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
@@ -355,24 +355,6 @@ pub(crate) unsafe fn f1tw_rewrite_finish_hdr_rs(
         ..CSiftSegEntry::default()
     })
 }
-pub(crate) unsafe extern "C" fn swap_tomb_cb(
-    _m: *mut sift_abi::handles::SiftMetaPageData,
-    d: *mut sift_abi::handles::SiftDirectoryData,
-    _x: *mut c_void,
-    a: *mut c_void,
-) {
-    unsafe {
-        let s = &*(a.cast::<TombSwap>());
-        let dir = d.cast::<crate::store::types::CSiftF1DirHeader>();
-        let nsegs = crate::store::types::CSiftF1DirHeader::nsegs(dir) as usize;
-        let segs = crate::store::types::CSiftF1DirHeader::segs_mut_ptr::<CSiftSegEntry>(dir);
-        for i in 0..nsegs {
-            if (*segs.add(i)).generation == s.old_gen {
-                *segs.add(i) = s.fresh;
-            }
-        }
-    }
-}
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
     rel: *mut sift_abi::HostRel,
@@ -387,7 +369,6 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
         #[cfg(feature = "testing")]
         let hold_start = crate::store::host::GetCurrentTimestamp();
         let (old_seg, fresh_seg, known, init_from) = (*old, *fresh, (*t).last, (*t).lastcnt);
-        let mut sw = TombSwap { old_gen: old_seg.generation, fresh: fresh_seg };
         let mut tb = known;
         let mut from = init_from;
         if tb == INVALID_BLOCK_NUMBER {
@@ -420,7 +401,7 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
             }
             tb = tp.next;
             UnlockReleaseBuffer(b);
-            ttail = tomb_append_seg_rs(rel, ptr::null_mut(), &sw.fresh, ttail, pg_buf.as_ptr(), m as i32)?;
+            ttail = tomb_append_seg_rs(rel, ptr::null_mut(), &fresh_seg, ttail, pg_buf.as_ptr(), m as i32)?;
             ntail += m as u32;
             from = 0;
         }
@@ -447,15 +428,9 @@ pub(crate) unsafe fn f1tw_rewrite_drain_and_publish_rs(
         let mut relext = Vec::with_capacity(nbuilt.max(0) as usize + text.len());
         relext.extend_from_slice(sift_pg_base::guard::opt_slice(built, nbuilt.max(0) as usize));
         relext.extend_from_slice(&text);
-        let chg = CSiftDirChange {
-            fn_cb: Some(swap_tomb_cb),
-            arg: ptr::from_mut(&mut sw).cast(),
-            release: relext.as_ptr(),
-            nrelease: relext.len() as i32,
-            extra: INVALID_BUFFER,
-            ..CSiftDirChange::default()
-        };
-        try_dir_update(rel, &chg)?;
+        update_dir_release(rel, 0, &relext, |dir| {
+            dir.generation_mut(old_seg.generation).for_each(|s| *s = fresh_seg);
+        })?;
         unlock_page(rel, SIFT_TOMB_LOCK_BLKNO, true);
         #[cfg(feature = "testing")]
         {

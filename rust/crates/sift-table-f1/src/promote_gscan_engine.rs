@@ -1,141 +1,17 @@
 #![forbid(unsafe_code)]
 
-//! Safe Rust orchestration engines for:
-//! - Format 1 sealed write-buffer promotion (`promote_sealed`, `sift_tbl_settle`),
-//!   direct-to-group bulk copy (`sift_tbl_bulk_copy`), and verify (`tbl_verify_run`)
-//!   in `src/table/f1/aux_pg.c`;
-//! - Format 1 group-scan forward/backward unit navigation, lazy unit listing,
-//!   and windowed vector management (`SiftTblGroupScan`) in `src/table/f1/gscan_reader_pg.c`.
+//! Order of the segments of a Format 1 bulk copy, and the forward and backward steps of a group scan.
 
-use crate::gcache_engine::{F1FateMemo, PromoteCheckOutcome, SIFT_SB_PAGES};
+use sift_abi::engine::CSiftSegEntry;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 
-pub(crate) const SIFT_SEG_WBUF_SEALED: u8 = 3;
-pub const SIFT_TBL_SEG_WBUF: u32 = 0x0100;
-
-/// Minimal segment entry metadata for Format 1 directory orchestration.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct F1DirSegMeta {
-    pub index: usize,
-    pub gen_id: u64,
-    pub kind: u8,
-    pub flags: u32,
-    pub sb_lo: u32,
-    pub sb_hi: u32,
-    pub format: u32,
-}
-
-/// Page record tuple `(off, flags, xmin, cmin)` returned by `read_sealed_page_recs`.
-pub(crate) type SealedRecTuple = (u16, u16, u32, u32);
-/// Decoded sealed page metadata `(vblock, records)`.
-pub type SealedPageRecs = (u32, Vec<SealedRecTuple>);
-
-/// Host abstraction for Format 1 `promote_sealed` / `bulk_copy` / `verify`.
-pub trait F1AuxHost {
-    type Err;
-
-    fn flag_and_load_sealed(&mut self, seg_idx: usize) -> Result<u32, Self::Err>;
-    fn read_sealed_page_recs(&mut self, seg_idx: usize, page_idx: u32) -> Result<Option<SealedPageRecs>, Self::Err>;
-    fn xid_aborted(&mut self, xid: u32) -> bool;
-    fn promote_begin_seg(&mut self, seg_idx: usize, npages: u32, unfrozen: bool) -> Result<(), Self::Err>;
-    fn promote_emit_row(
-        &mut self,
-        seg_idx: usize,
-        vblock: u32,
-        off: u16,
-        frozen: bool,
-        xmin: u32,
-        cmin: u32,
-        new_sb: Option<u32>,
-    ) -> Result<(), Self::Err>;
-    fn promote_finish_seg(&mut self, seg_idx: usize) -> Result<(), Self::Err>;
-    fn check_interrupts(&mut self) -> Result<(), Self::Err>;
-}
-
-/// Runs the full two-pass `promote_sealed` state machine in `#![forbid(unsafe_code)]` Rust.
-pub fn run_promote_sealed<H: F1AuxHost>(
-    host: &mut H,
-    segs: &[F1DirSegMeta],
-    oldest: u32,
-    vacuum: bool,
-    pressure: bool,
-) -> Result<i32, H::Err> {
-    let mut promoted = 0i32;
-    for seg in segs {
-        if seg.kind != SIFT_SEG_WBUF_SEALED || (seg.flags & SIFT_TBL_SEG_WBUF) == 0 {
-            continue;
-        }
-        let npages = host.flag_and_load_sealed(seg.index)?;
-        let mut fm = F1FateMemo::default();
-        let mut unf = false;
-        let mut wait = false;
-        for p in (0..npages).rev() {
-            if wait {
-                break;
-            }
-            let Some((_, recs)) = host.read_sealed_page_recs(seg.index, p)? else {
-                continue;
-            };
-            for &(_off, flags, xmin, _cmin) in &recs {
-                match fm.check_pass1(flags, xmin, oldest, vacuum, pressure, |x| host.xid_aborted(x)) {
-                    PromoteCheckOutcome::Ok => {}
-                    PromoteCheckOutcome::MarkUnfrozen => unf = true,
-                    PromoteCheckOutcome::MustWait => {
-                        wait = true;
-                        break;
-                    }
-                }
-            }
-        }
-        if wait {
-            continue;
-        }
-        host.promote_begin_seg(seg.index, npages, unf)?;
-        let mut fm2 = F1FateMemo::default();
-        let mut cur_sb = u32::MAX;
-        for p in 0..npages {
-            let Some((vb, recs)) = host.read_sealed_page_recs(seg.index, p)? else {
-                continue;
-            };
-            for &(off, flags, xmin, cmin) in &recs {
-                let f = fm2.eval(flags, xmin, oldest, vacuum, |x| host.xid_aborted(x));
-                if f == 1 {
-                    continue;
-                }
-                host.check_interrupts()?;
-                let sb = (u64::from(vb) / SIFT_SB_PAGES) as u32;
-                let new_sb = if sb != cur_sb {
-                    cur_sb = sb;
-                    Some(sb)
-                } else {
-                    None
-                };
-                host.promote_emit_row(seg.index, vb, off, f == 0, xmin, cmin, new_sb)?;
-            }
-        }
-        host.promote_finish_seg(seg.index)?;
-        promoted += 1;
-    }
-    Ok(promoted)
-}
-
-/// Filters and sorts immutable segment indices by `sb_lo` for `sift_tbl_bulk_copy`.
+/// The immutable segments in the order of their rows.
 #[must_use]
-pub fn plan_bulk_copy_segments(segs: &[F1DirSegMeta]) -> Vec<usize> {
-    let mut imm: Vec<&F1DirSegMeta> = segs.iter().filter(|s| s.kind == SIFT_SEG_IMMUTABLE).collect();
+pub fn plan_bulk_copy_segments(segs: &[CSiftSegEntry]) -> Vec<&CSiftSegEntry> {
+    let mut imm: Vec<&CSiftSegEntry> = segs.iter().filter(|s| s.kind == SIFT_SEG_IMMUTABLE).collect();
     sift_host::sort::sort_by_key(&mut imm[..], |s| s.sb_lo);
-    imm.into_iter().map(|s| s.index).collect()
+    imm
 }
-
-/// Filters immutable segment indices for `tbl_verify_run`.
-#[must_use]
-pub fn plan_verify_segments(segs: &[F1DirSegMeta]) -> Vec<(usize, u64)> {
-    segs.iter().filter(|s| s.kind == SIFT_SEG_IMMUTABLE).map(|s| (s.index, s.gen_id)).collect()
-}
-
-// ============================================================================
-// 2. Group-Scan Forward/Backward Unit Navigation (`gscan_reader_pg.c`)
-// ============================================================================
 
 /// One enumerated unit `(src, sb, ordinal)` in range order.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -148,12 +24,13 @@ pub struct F1UnitRef {
 /// Host abstraction for `SiftTblGroupScan` unit navigation.
 pub trait F1GScanNavHost {
     type Err;
+    type Row;
 
     fn col_begin(&mut self, src: i32, sb_lo: u32, sb_hi: u32) -> Result<(), Self::Err>;
     fn col_next(&mut self, src: i32) -> Result<Option<u32>, Self::Err>;
     fn unit_start(&mut self, src: i32) -> Result<u32, Self::Err>;
     fn unit_gone_err(&mut self, ordinal: u32, sb: u32) -> Self::Err;
-    fn read_rowver(&mut self, idx: u32) -> Result<(), Self::Err>;
+    fn read_row(&mut self, idx: u32) -> Result<Self::Row, Self::Err>;
 }
 
 /// Complete forward/backward unit navigation state replacing `cur`, `begun`,
@@ -272,17 +149,16 @@ impl F1GScanNav {
         Ok(())
     }
 
-    pub fn step_prev<H: F1GScanNavHost>(&mut self, host: &mut H) -> Result<bool, H::Err> {
+    pub fn step_prev<H: F1GScanNavHost>(&mut self, host: &mut H) -> Result<Option<H::Row>, H::Err> {
         loop {
             if self.in_unit && self.i > 1 {
                 self.i -= 1;
-                host.read_rowver(self.i - 1)?;
-                return Ok(true);
+                return host.read_row(self.i - 1).map(Some);
             }
             self.ensure_units(host)?;
             if self.uidx <= 0 {
                 self.in_unit = false;
-                return Ok(false);
+                return Ok(None);
             }
             let target = (self.uidx - 1) as usize;
             self.goto_unit(host, target)?;
@@ -290,16 +166,16 @@ impl F1GScanNav {
         }
     }
 
-    pub fn step_next<H: F1GScanNavHost>(&mut self, host: &mut H) -> Result<bool, H::Err> {
+    pub fn step_next<H: F1GScanNavHost>(&mut self, host: &mut H) -> Result<Option<H::Row>, H::Err> {
         while !self.in_unit || self.i >= self.n {
             if !self.next_unit(host)? {
                 self.in_unit = false;
-                return Ok(false);
+                return Ok(None);
             }
         }
-        host.read_rowver(self.i)?;
+        let row = host.read_row(self.i)?;
         self.i += 1;
-        Ok(true)
+        Ok(Some(row))
     }
 
     #[must_use]

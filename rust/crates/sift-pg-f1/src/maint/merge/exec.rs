@@ -14,7 +14,7 @@ use crate::consts::{
 use crate::core::batch::sift_cbatch_create;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::core::xstamp::{SiftXStampC, sift_xstamp_union};
-pub(crate) use crate::dml::core_orch::SIFT_SB_PAGES;
+pub(crate) use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::guard::run_ffi;
 use crate::keycols::report::sift_rs_col_pagg_rewrite;
 use crate::leaf::helpers::create_context;

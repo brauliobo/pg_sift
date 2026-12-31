@@ -44,18 +44,6 @@ pub(crate) unsafe fn cpg_palloc_typed<T>(cx: *mut HostMemCtx, count: usize, zero
     .map(|raw| raw.cast())
 }
 #[inline]
-pub(crate) unsafe fn cpg_grow_huge(cur: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        if cur.is_null() {
-            host_out(ptr::null_mut(), |raw, err| {
-                crate::col::pg_prim::sift_cpg_palloc(ptr::null_mut(), bytes, false, raw, err)
-            })
-        } else {
-            crate::common::regrow_huge_in(ptr::null_mut(), cur.cast(), bytes).map(|p| p.cast())
-        }
-    }
-}
-#[inline]
 pub(crate) fn b2_start_xact_open_index(oid: u64, lockmode: i64) -> Result<*mut c_void, SiftError> {
     pg::run(|err| unsafe { pg::raw::set_current_statement_start_timestamp(err) })?;
     let oc = pg::run(|err| unsafe { pg::raw::try_open_index(oid, lockmode, err) })?;

@@ -12,7 +12,6 @@ pub(super) use crate::leaf::segment_callbacks::{
 use crate::seg::core::{cseg_live_impl, cseg_unit_fill_impl, cseg_unit_impl, cseg_unit_view_impl, unit_dirty_impl};
 use crate::seg::dict::{cseg_dict_impl, cseg_dict_release_impl};
 use crate::seg::dict_exports::sift_rs_cseg_dict_stream;
-pub use crate::seg::vers_live::SiftColVerSumC;
 use crate::seg::vers_live::{sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit, vers_units_impl};
 use crate::seg::{SiftColSegmentC, seg_corrupt};
 use crate::table::col::dict::SiftCDictC;
@@ -95,8 +94,7 @@ pub(crate) unsafe fn decode_unit_impl(
             cseg_dict_release_impl(seg)?;
         }
         if want.is_null() && seg_has_vers(s) {
-            let mut sum = SiftColVerSumC::default();
-            sift_rs_cseg_ver_sum(seg, u, &mut sum as *mut SiftColVerSumC)?;
+            let sum = sift_rs_cseg_ver_sum(seg, u)?;
             if sum.any {
                 let mut xm = vec![0u32; r.nrows as usize];
                 let mut cm = vec![0u32; r.nrows as usize];

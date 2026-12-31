@@ -1,10 +1,10 @@
 use crate::dml::c_prims::{ptr_at, rd_at, rel_off, scan_off, sift_key_from_tid, wr_at};
 use crate::dml::core::{fetch_lazy_rs, fetch_tuple_rs, free_row_rs, nvblocks_rs, refresh_rs, store_tuple_free_rs};
-use crate::dml::core_orch::{tbl_rel_impl, zero_row_ver};
+use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::fetch::{sift_rs_f1_build_chain, sift_rs_f1_index_delete_tuples, sift_rs_f1_scan_analyze_blk};
 use crate::dml::gscan_exec::{GscanState, gscan_want_rs};
 use crate::dml::leaf::{Q_F1_GUC_VAL, SIFT_TBL_MAX_OFF, key_tid};
-use crate::dml::mvcc::sift_tbl_visible;
+use crate::dml::mvcc::{CSiftTblRowVer, sift_tbl_visible};
 use crate::dml::scan::exec::{
     F1BuildCtxRs, F1FetchCtxRs, fetch_visible_rs, scan_store_rs, sift_tbl_scan_begin, sift_tbl_scan_end,
 };
@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_tbl_tuple_satisfies_snapshot(
             sift_tomb_sync(rel, tomb_ptr.cast());
             let tid_p = ptr_at(slot.cast(), scan_off::slot_tid()).cast::<CItemPointerData>();
             let tid_u64 = sift_key_from_tid(tid_p);
-            let mut rv = zero_row_ver();
+            let mut rv = CSiftTblRowVer::default();
             if !fetch_lazy_rs(rel, st.cast(), key_tid(tid_u64), &mut rv)? {
                 return Ok(false);
             }
@@ -241,7 +241,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
             let mut reltuples = 0.0f64;
             let loop_res: Result<(), SiftError> = (|| -> Result<(), SiftError> {
                 loop {
-                    let mut rv = zero_row_ver();
+                    let mut rv = CSiftTblRowVer::default();
                     let mut found = false;
                     sift_rs_f1_scan_next_ver(rs.cast(), scan.cast(), (&raw mut rv), &mut found)?;
                     if !found {
@@ -271,7 +271,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                         continue;
                     }
                     if chain == 2 {
-                        let mut lrv = zero_row_ver();
+                        let mut lrv = CSiftTblRowVer::default();
                         lrv.key = last;
                         fetch_tuple_rs(table_rel.cast(), st, key_tid(last), &mut lrv)?;
                         store_tuple_free_rs(slot.cast(), lrv.tuple.cast())?;

@@ -1,9 +1,6 @@
 use crate::common::host_out;
 use crate::core::batch::sift_cbatch_reset;
 use crate::core::batch_copy::sift_cbatch_row;
-use crate::dml::c_prims::ptr_at;
-use crate::dml::core::wbuf_page_rs;
-use crate::dml::leaf::CSiftTblSeg;
 use crate::guard::call_host;
 use crate::host::{sift_rs_r3_check_step, sift_rs_r3_extension_lock, sift_rs_r3_meta_resolve_major};
 use crate::keycols::sift_rs_col_key_attr;
@@ -21,7 +18,7 @@ use crate::scan::source::ops::{
     sift_rs_col_close, sift_rs_col_next, sift_rs_col_open_table, sift_rs_col_sel_all,
 };
 use crate::seg::core::{cseg_close_impl, cseg_live_impl, cseg_open_impl};
-use crate::seg::core_exports::{sift_rs_cseg_page_rows, sift_rs_cseg_unit_keys};
+use crate::seg::core_exports::sift_rs_cseg_unit_keys;
 use crate::seg::maint_exports::{sift_rs_cseg_bulkdelete, sift_rs_cseg_decode_unit};
 use crate::seg::maint_verify::sift_rs_cseg_verify;
 use crate::seg::pagg::{cseg_cube_impl, sift_rs_cseg_preagg_bytes};
@@ -56,16 +53,15 @@ macro_rules! stor_fns {
 
 stor_fns! {
     pub direct_stor_op(rel: *mut sift_abi::HostRel) -> u16 => host_out(0, |out, err| sift_rs_r3_meta_resolve_major(rel, out, err));
-    pub reset_segment(relation: *mut sift_abi::HostRel, segment: *mut CSiftTblSeg) -> () => { (*segment).npages = 0; wbuf_page_rs(relation.cast(), segment, 0).map(|_| {}) };
     pub check_step(check: *mut c_void, callback: *mut c_void, context: *mut sift_abi::HostMemCtx, step: u64) -> u64 => {
         let step_fn: unsafe extern "C" fn(*mut c_void) = *(&raw const callback).cast();
         host_out(false, |out, err| sift_rs_r3_check_step(check.cast(), step, step_fn, context.cast(), out, err)).map(u64::from)
     };
     pub extension_lock(relation: *mut sift_abi::HostRel) -> () => call_host(|eb| sift_rs_r3_extension_lock(relation.cast(), eb));
-    pub colw_begin(format: i64, wt: *mut sift_abi::HostWriteTarget, schema: *const sift_abi::handles::SiftColSchema, pol: *const c_void, parent: *mut sift_abi::HostMemCtx, seg_gen: u64, budget: u64) -> u64 => {
+    pub colw_begin(format: i64, wt: *mut sift_abi::HostWriteTarget, schema: *const sift_abi::handles::SiftColSchema, pol: *const c_void, parent: *mut sift_abi::HostMemCtx, seg_gen: u64, budget: usize) -> *mut crate::seg_write::ColSegWriter => {
         let mut out = ptr::null_mut();
-        sift_rs_colw_begin(wt.cast(), seg_gen, schema.cast(), pol.cast(), format as c_int, parent, budget as usize, &mut out)?;
-        Ok(out as usize as u64)
+        sift_rs_colw_begin(wt.cast(), seg_gen, schema.cast(), pol.cast(), format as c_int, parent, budget, &mut out)?;
+        Ok(out)
     };
     pub colw_add(w: *mut crate::seg_write::ColSegWriter, b: *const crate::core::SiftColBatchC) -> () => sift_rs_colw_add(w, b);
     pub colw_finish(w: *mut crate::seg_write::ColSegWriter, entry: *mut crate::bm25::SiftSegEntry) -> () => sift_rs_colw_finish(w, entry);
@@ -75,7 +71,7 @@ stor_fns! {
         cseg_open_impl(relation.cast(), entry, cx)
     };
     pub cseg_close(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> () => cseg_close_impl(seg);
-    pub cseg_ver_sum(seg: *mut sift_pg_col::host::types::SiftColSegmentC, sum: *mut crate::seg::vers_live::SiftColVerSumC, u: u64) -> () => sift_rs_cseg_ver_sum(seg, u as u32, sum);
+    pub cseg_ver_sum(seg: *mut sift_pg_col::host::types::SiftColSegmentC, u: u32) -> sift_table_f1::mvcc::VerSum => sift_rs_cseg_ver_sum(seg, u);
     pub cseg_ver_unit(seg: *mut sift_pg_col::host::types::SiftColSegmentC, xmin: *mut u32, cmin: *mut u32, u: u64) -> () => sift_rs_cseg_ver_unit(seg, u as u32, xmin, cmin);
     pub cseg_verify(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> u64 => sift_pg_base::guard::result_out(0u64, |out| sift_rs_cseg_verify(seg, out));
     pub col_open_table(rel: *mut sift_abi::HostRel, schema: *const sift_abi::handles::SiftColSchema, dir: *mut c_void, layouts: *const c_void, vis: *const c_void, mcxt: *mut sift_abi::HostMemCtx, heap_sbs: u64) -> u64 =>
@@ -118,11 +114,6 @@ stor_fns! {
     pub col_key_attr(heap: *mut sift_abi::HostRel, attno: i16, schema: *const sift_abi::handles::SiftColSchema, column: *const crate::table::col::api::SiftColDef) -> bool =>
         sift_pg_base::guard::result_out(false, |output| sift_rs_col_key_attr(heap, attno, schema.cast(), column, output));
     pub cseg_preagg_bytes(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> u64 => sift_pg_base::guard::result_out(0u64, |out| sift_rs_cseg_preagg_bytes(seg, out));
-    pub cseg_page_rows(seg: *mut sift_pg_col::host::types::SiftColSegmentC, page: *mut u8, unit: u32, block: u32) -> bool => {
-        let first = ptr_at(page.cast(), 16).cast::<u32>();
-        let offset = ptr_at(page.cast(), 24).cast::<u64>();
-        sift_pg_base::guard::result_out(false, |output| sift_rs_cseg_page_rows(seg, unit, block, first, offset, output))
-    };
     pub cseg_kinds_exact(seg: *mut sift_pg_col::host::types::SiftColSegmentC) -> u64 => cseg_kinds_exact_impl(seg).map(u64::from);
     pub cseg_decode_unit(seg: *mut sift_pg_col::host::types::SiftColSegmentC, dst: *mut u8, u: u64) -> () => sift_rs_cseg_decode_unit(seg, u as u32, dst.cast(), ptr::null(), ptr::null(), ptr::null_mut());
     pub cseg_leaf_stats(col: i64, seg: *mut sift_pg_col::host::types::SiftColSegmentC, acc: *mut crate::seg::SiftColLeafStatsC) -> () => sift_rs_cseg_leaf_stats(seg, col as c_int, acc);

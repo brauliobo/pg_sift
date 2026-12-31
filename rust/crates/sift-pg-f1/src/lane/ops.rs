@@ -4,7 +4,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::consts::{SIFT_BLCKSZ, SIFT_LANES, SIFT_PAGE_DATA_OFFSET};
     pub(crate) use crate::host::sift_warn_due;
     pub(crate) use crate::lane::lane::{
-        CSiftWbufHeaderData, sift_lane_init_header, sift_lane_init_page, sift_lane_npages, sift_lane_swap_active,
+        CSiftWbufHeaderData, sift_lane_init_header, sift_lane_init_page, sift_lane_npages,
     };
     pub(crate) use crate::store::freelist_ops::{sift_rs_f1_alloc_extent, try_alloc_page};
     pub(crate) use crate::store::host::{
@@ -16,10 +16,9 @@ pub(crate) mod prelude {
         try_raise_ereport, try_raise_store_corrupt, try_read_buf, try_read_buf_full, try_read_checked_buf,
         try_rel_nblocks, try_xlog_edit_one, try_xlog_finish, try_xlog_register, try_xlog_start, unlock_page,
     };
-    pub(crate) use crate::store::ops::{CSiftDirChange, CSiftDirSnapshot, sift_dir_free, try_dir_read};
+    pub(crate) use crate::store::ops::{CSiftDirSnapshot, sift_dir_free, try_dir_read};
     pub(crate) use crate::store::store::try_store_new_gen;
     pub(crate) use crate::store::types::CSiftSegEntry;
-    pub(crate) use crate::store::upd_run::try_dir_update;
     pub(crate) use core::ffi::{c_char, c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;
@@ -50,12 +49,6 @@ pub(crate) struct CSiftLanePageHead {
     pub next: u32,
     pub nrecs: u16,
     pub flags: u16,
-}
-#[repr(C)]
-pub(crate) struct LaneSwapArg {
-    pub(crate) sealed: u64,
-    pub(crate) fresh: CSiftSegEntry,
-    pub(crate) hash: u32,
 }
 #[repr(C)]
 pub(crate) struct CSiftWbufSummaryData {
@@ -270,36 +263,6 @@ pub(crate) fn last_failure_str(snap: *const CSiftDirSnapshot) -> Option<String> 
         } else {
             None
         }
-    }
-}
-pub(crate) unsafe extern "C" fn swap_active_cb(
-    _m: *mut sift_abi::handles::SiftMetaPageData,
-    d: *mut sift_abi::handles::SiftDirectoryData,
-    _x: *mut c_void,
-    a: *mut c_void,
-) {
-    unsafe {
-        let s = &*(a.cast::<LaneSwapArg>());
-        sift_lane_swap_active(d.cast(), s.sealed, &s.fresh);
-    }
-}
-pub(crate) unsafe extern "C" fn open_first_cb(
-    m: *mut sift_abi::handles::SiftMetaPageData,
-    d: *mut sift_abi::handles::SiftDirectoryData,
-    x: *mut c_void,
-    a: *mut c_void,
-) {
-    unsafe {
-        let dir = d.cast::<crate::store::types::CSiftF1DirHeader>();
-        let nsegs = crate::store::types::CSiftF1DirHeader::nsegs(dir) as usize;
-        let segs_ptr = crate::store::types::CSiftF1DirHeader::segs_mut_ptr::<CSiftSegEntry>(dir);
-        let segs = sift_pg_base::guard::opt_slice(segs_ptr, nsegs);
-        if !segs_have_layout(segs) {
-            let s = &*(a.cast::<LaneSwapArg>());
-            let meta = m.cast::<crate::store::types::CSiftF1MetaPage>();
-            ptr::write_unaligned(&raw mut (*meta).analyzer_hash, s.hash);
-        }
-        swap_active_cb(m, d, x, a);
     }
 }
 pub(crate) fn new_wbuf_seg_rs(

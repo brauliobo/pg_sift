@@ -1,4 +1,5 @@
 pub mod abi;
+pub(crate) mod dir_edit;
 pub mod dirchain;
 pub mod dirchain_memo;
 pub mod dirchain_write;
@@ -14,6 +15,8 @@ pub mod inspect;
 pub mod inspect_maint;
 pub mod inspect_ops;
 pub mod ops;
+#[cfg(feature = "host-pg")]
+pub(crate) mod pages;
 pub mod relation_hooks;
 pub mod relocate;
 pub mod shims;
@@ -30,7 +33,7 @@ pub mod store;
 pub use directory_exports as store_abi2;
 pub mod types;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_store: sift_pg_base::FnTable<38> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_store: sift_pg_base::FnTable<37> = sift_pg_base::FnTable([
     directory_exports::sift_dir_free as *const (),
     directory_exports::sift_dir_pin as *const (),
     directory_exports::sift_dir_version_peek as *const (),
@@ -49,7 +52,6 @@ pub static sift_vtbl_f1_store: sift_pg_base::FnTable<38> = sift_pg_base::FnTable
     eng_tbl::sift_col_track_made as *const (),
     eng_tbl::sift_col_track_made_before as *const (),
     eng_tbl::sift_tbl_load_vblock_in as *const (),
-    eng_tbl::sift_tbl_lock_page as *const (),
     eng_tbl::sift_tbl_net_refresh as *const (),
     space_ops::sift_maint_file_is_new as *const (),
     space_ops::sift_maint_online_fallback as *const (),

@@ -7,6 +7,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
+use sift_pg_base::cstr::cstr_lossy;
 use sift_pg_base::pg::externs::sift_catalog_write_ok;
 use sift_pg_base::pg::{ColumnStats, guard};
 use sift_pg_col::types::sift_flip7_types_is_array;
@@ -116,7 +117,8 @@ unsafe fn quoted(lookup: impl FnOnce() -> *const c_char) -> Result<String, SiftE
     if name.is_null() {
         return Err(SiftError::invariant("the catalog has no name for an open table"));
     }
-    Ok(unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned())
+    // SAFETY: the catalog names end in a zero byte.
+    Ok(unsafe { cstr_lossy(name) }.into_owned())
 }
 pub(crate) unsafe fn sift_r3_kc_analyze_if_unknown(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {

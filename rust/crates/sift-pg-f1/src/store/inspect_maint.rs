@@ -1,3 +1,4 @@
+use crate::store::dir_edit::update_dir;
 use crate::store::host::{InspectRuntime, StoreCatalog, StoreColumn, StoreLock};
 use crate::store::inspect_ops::status_put;
 use crate::store::space_relocation::prelude::*;
@@ -185,24 +186,11 @@ pub(crate) unsafe fn insp_prog_rs(idx: *mut sift_abi::HostRel, promote: bool) ->
     };
     Ok(total)
 }
-pub(crate) unsafe extern "C" fn stamp_q_cb(
-    m: *mut sift_abi::handles::SiftMetaPageData,
-    _d: *mut sift_abi::handles::SiftDirectoryData,
-    _x: *mut c_void,
-    _a: *mut c_void,
-) {
-    unsafe {
-        let mp = m.cast::<crate::store::types::CSiftF1MetaPage>();
-        let p = &raw mut (*mp).flags;
-        ptr::write_unaligned(p, ptr::read_unaligned(p) | SIFT_META_QUARANTINED);
-    }
-}
 pub(crate) fn insp_q_mark_rs(rel: *mut sift_abi::HostRel, already: bool) -> Result<(), SiftError> {
     if already {
         return Ok(());
     }
-    let chg = CSiftDirChange { fn_cb: Some(stamp_q_cb), extra: INVALID_BUFFER, ..CSiftDirChange::default() };
-    try_dir_update(rel, &chg)
+    update_dir(rel, 0, |dir| dir.meta.flags |= SIFT_META_QUARANTINED)
 }
 pub(crate) unsafe fn insp_long_words_rs(rel: *mut sift_abi::HostRel) -> Result<i64, SiftError> {
     let s = try_dir_read(rel, true, ptr::null())?;

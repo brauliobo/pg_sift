@@ -2,19 +2,17 @@
 //! `vac_engine`, `gcache_engine`, `promote_gscan_engine`, `scan_engine`,
 //! and `core_gscan_engine`.
 
+use sift_abi::engine::CSiftSegEntry;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
-use sift_table_f1::promote_gscan_engine::{
-    F1DirSegMeta, F1GScanNav, F1GScanNavHost, SIFT_TBL_SEG_WBUF, plan_bulk_copy_segments, plan_verify_segments,
-};
+use sift_table_f1::promote_gscan_engine::{F1GScanNav, F1GScanNavHost, plan_bulk_copy_segments};
+use sift_table_f1::relcache::PageVersions;
 
 #[test]
 fn f1_promote_gscan_nav_and_plans() {
-    let segs = vec![
-        F1DirSegMeta { index: 0, gen_id: 1, kind: SIFT_SEG_IMMUTABLE, flags: 0, sb_lo: 0, sb_hi: 0, format: 6 },
-        F1DirSegMeta { index: 1, gen_id: 2, kind: 2, flags: SIFT_TBL_SEG_WBUF, sb_lo: 1, sb_hi: 1, format: 6 },
-    ];
-    assert_eq!(plan_bulk_copy_segments(&segs), vec![0]);
-    assert_eq!(plan_verify_segments(&segs), vec![(0, 1)]);
+    let seg = |generation, kind, sb_lo| CSiftSegEntry { generation, kind, sb_lo, ..CSiftSegEntry::default() };
+    let segs = [seg(1, SIFT_SEG_IMMUTABLE, 4), seg(2, 2, 1), seg(3, SIFT_SEG_IMMUTABLE, 0)];
+    let order: Vec<u64> = plan_bulk_copy_segments(&segs).iter().map(|s| s.generation).collect();
+    assert_eq!(order, [3, 1]);
 
     struct MockNav {
         sbs: Vec<u32>,
@@ -23,6 +21,7 @@ fn f1_promote_gscan_nav_and_plans() {
     }
     impl F1GScanNavHost for MockNav {
         type Err = ();
+        type Row = u32;
         fn col_begin(&mut self, _src: i32, _sb_lo: u32, _sb_hi: u32) -> Result<(), ()> {
             self.idx = 0;
             Ok(())
@@ -39,18 +38,28 @@ fn f1_promote_gscan_nav_and_plans() {
             Ok(2)
         }
         fn unit_gone_err(&mut self, _ordinal: u32, _sb: u32) {}
-        fn read_rowver(&mut self, idx: u32) -> Result<(), ()> {
+        fn read_row(&mut self, idx: u32) -> Result<u32, ()> {
             self.read_idx.push(idx);
-            Ok(())
+            Ok(idx)
         }
     }
     let mut nav = F1GScanNav::new(1);
     nav.set_range(0, 10);
     let mut host = MockNav { sbs: vec![0], idx: 0, read_idx: Vec::new() };
-    assert!(nav.step_next(&mut host).unwrap());
+    assert_eq!(nav.step_next(&mut host), Ok(Some(0)));
     assert_eq!(nav.last_row_idx(), 0);
-    assert!(nav.step_next(&mut host).unwrap());
+    assert_eq!(nav.step_next(&mut host), Ok(Some(1)));
     assert_eq!(nav.last_row_idx(), 1);
-    assert!(!nav.step_next(&mut host).unwrap());
+    assert_eq!(nav.step_next(&mut host), Ok(None));
     assert_eq!(host.read_idx, vec![0, 1]);
+}
+
+#[test]
+fn page_versions_name_the_insert_of_each_row() {
+    let (xmin, cmin) = ([100, 200, 300], [1, 2, 3]);
+    let mut offmask = [0u64; 8];
+    offmask[0] = 1 | (1 << 4) | (1 << 10);
+    let versions = PageVersions { xmin: &xmin, cmin: &cmin, first: 0, offmask };
+    assert_eq!([1, 2, 5, 11, 12].map(|off| versions.of(off)), [(100, 1), (0, 0), (200, 2), (300, 3), (0, 0)]);
+    assert_eq!(PageVersions::default().of(1), (0, 0));
 }

@@ -4,7 +4,7 @@
 //! & windowing, reader multi-part merge, freeze XID memo, and bulk-load registry
 //! (`src/table/f1/{core_pg,tbl_core_pg_ext,gscan_reader_pg,tbl_gscan_reader_pg_ext,seg_load_pg,tbl_seg_load_pg_ext}.c`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 pub const SIFT_TBL_DEL_NONE: i32 = 0;
 pub const SIFT_TBL_DEL_SELF: i32 = 1;
@@ -182,25 +182,6 @@ impl F1XidFinalMemo {
             self.is_final = precedes(xid, self.oldest) && did_commit(xid);
         }
         self.is_final
-    }
-}
-
-/// Applies `freeze_groups_swap` flags/reserved updates to a directory's segment arrays.
-pub fn apply_freeze_groups(
-    frozen_gens: &[u64],
-    seg_gens: &[u64],
-    seg_formats: &[u32],
-    seg_flags: &mut [u32],
-    seg_reserved: &mut [u32],
-) {
-    let set: HashSet<u64> = frozen_gens.iter().copied().collect();
-    for i in 0..seg_gens.len() {
-        if set.contains(&seg_gens[i]) {
-            if seg_formats[i] < SIFT_COL_FORMAT_VERS {
-                seg_reserved[i] = 0;
-            }
-            seg_flags[i] &= !SIFT_SEG_VERS;
-        }
     }
 }
 

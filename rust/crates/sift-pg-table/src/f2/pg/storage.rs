@@ -152,11 +152,6 @@ pg_call!(load_vblock(
     in_block: u32,
     in_number: i32
 ) -> LoadVblock { ok: bool, generation: u64 } => sift_table_pg_load_vblock);
-pg_call!(lock_segment(
-    in_relation: *mut sift_abi::HostRel,
-    sifttblseg: *mut SiftTblSeg,
-    in_number: u32
-) -> i32 => sift_table_pg_lock_segment);
 pg_call!(schema_create(
     in_parent: *mut sift_abi::HostMemCtx,
     siftcoldef: *mut sift_abi::ffi::CSiftColDef,

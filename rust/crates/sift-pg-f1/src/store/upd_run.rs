@@ -1,3 +1,4 @@
+use crate::store::dir_edit::{DirEdit, DirMutator};
 use crate::store::host::{InspectLimits, InspectRuntime, StoreCallback, StoreGate, StoreLock};
 use crate::store::ops::prelude::*;
 use crate::store::ops::{
@@ -8,7 +9,7 @@ use crate::store::ops::{
     SIFT_SEG_VERS, dir_is_chained, dir_ptr, dir_used, meta_extended, meta_ptr, try_inval_mapping, try_lock_dir,
     try_lock_meta,
 };
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg_leaf;
 fn meta_check_fields(m: &[u8; SIFT_META_SIZE]) -> (u32, u32, u32, u64) {
     let u32_at = |o: usize| u32::from_ne_bytes(m[o..o + 4].try_into().unwrap_or([0; 4]));
@@ -18,6 +19,7 @@ fn meta_check_fields(m: &[u8; SIFT_META_SIZE]) -> (u32, u32, u32, u64) {
 pub(crate) fn try_store_update(
     index: *mut sift_abi::HostRel,
     chg: &CSiftDirChange,
+    edit: Option<DirMutator<'_>>,
     publish: bool,
     published: *mut c_void,
 ) -> Result<(), SiftError> {
@@ -166,8 +168,14 @@ pub(crate) fn try_store_update(
                 cleanup_scratch(&mut parts, edir, eold, erel, &echain);
                 return Err(e);
             }
-            let edir_nsegs = i32::from(ptr::read_unaligned(edir.add(4).cast::<u16>()));
             let edir_segs = edir.add(8).cast::<CSiftSegEntry>();
+            if let Some(edit) = edit {
+                let room = opt_slice_mut(edir_segs, ecap.max(0) as usize);
+                let mut dir = DirEdit::new(&mut *meta_ptr(mp).cast(), room, enold.max(0) as usize);
+                edit(&mut dir);
+                ptr::write_unaligned(edir.add(4).cast::<u16>(), dir.len() as u16);
+            }
+            let edir_nsegs = i32::from(ptr::read_unaligned(edir.add(4).cast::<u16>()));
             if edir_nsegs > ecap {
                 let _ = try_xlog_abort(&mut xs);
                 cleanup_scratch(&mut parts, edir, eold, erel, &echain);
@@ -393,7 +401,7 @@ pub(crate) fn try_store_update(
     }
 }
 pub(crate) fn try_dir_update(index: *mut sift_abi::HostRel, chg: &CSiftDirChange) -> Result<(), SiftError> {
-    try_store_update(index, chg, true, ptr::null_mut())
+    try_store_update(index, chg, None, true, ptr::null_mut())
 }
 pub fn dir_update_rs(index: *mut sift_abi::HostRel, chg: &CSiftDirChange, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { crate::guard::run_ffi(err, || try_dir_update(index, chg)) }

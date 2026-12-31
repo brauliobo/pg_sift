@@ -1,17 +1,13 @@
 use crate::abi::consts::{
     ACCESS_SHARE_LOCK, MAX_BLOCK_NUMBER, NO_LOCK, PG_NOTICE, SHARE_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_CHECK_WHOLE,
-    SIFT_MAINT_LOCK_BLKNO, SIFT_PAGE_DATA_OFFSET,
+    SIFT_MAINT_LOCK_BLKNO,
 };
 use crate::abi::consts_shared::ACL_MAINTAIN;
-pub(crate) use crate::dml::aux_promote::{
-    aux_io_impl, bulk_begin_rs, bulk_copy_rs, bulk_finish_rs, bulk_tuple_rs, maint_op_impl, scan_wbuf_page_rows,
-    wbuf_batch_rs,
-};
-use crate::dml::aux_promote::{dir_seg_metas_vec, seg_page_rs};
+use crate::dml::bulk::{scan_wbuf_page_rows, seg_page_rs};
 use crate::dml::c_prims::{
     col_off, dir_off, emit_pg_msg, mcxt_create_default, mcxt_create_small, mcxt_delete, ptr_at, rd_at, rel_off,
 };
-use crate::dml::core::{refresh_full_rs, refresh_rs, wbuf_page_rs};
+use crate::dml::core::{load_wbuf_rs, refresh_full_rs, refresh_rs};
 use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::gcache::{
     sift_rs_f1_pwb_finish_page, sift_rs_f1_pwb_merge, sift_rs_f1_pwb_needs_page, sift_rs_f1_pwb_retain,
@@ -21,10 +17,13 @@ use crate::dml::leaf::{
     SIFT_TBL_KEY_DECAY_PCT, SIFT_TBL_KEY_MAX, SIFT_TBL_OPT_KEY_ORDER, SIFT_TBL_SEG_TOMB, SIFT_TBL_SEG_WBUF,
 };
 use crate::dml::mvcc::sift_rs_f1_tbl_key_ooo_pct;
+use crate::dml::seal::RowShredder;
 use crate::dml::seg_layout::{layout_of_rs, schema_of_rs, seg_is_unfrozen};
+use crate::dml::seg_maint::dir_segs;
 use crate::dml::vac_exec::maintain_rs;
 use crate::host::{sift_errctx_pop, sift_errctx_push_diagnostic};
 use crate::seg::zone_prune::sift_col_leaf_stats_init;
+use crate::store::pages::f1_pages;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::f1_opt_str_rs;
 use crate::table::common::{
@@ -43,7 +42,7 @@ use sift_abi::pg::INVALID_OID;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_table_f1::wbuf::path_zones_key;
+use sift_table_f1::wbuf::{page_nrows, path_zones_key};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -459,7 +458,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                             if (u32::from(e.flags) & SIFT_TBL_SEG_WBUF as u32) != 0 {
                                 let mut seg =
                                     CSiftTblSeg { gen_id: e.generation, hdr: e.header_blk, ..Default::default() };
-                                crate::dml::stor_direct::reset_segment(rel.cast(), (&raw mut seg).cast())?;
+                                load_wbuf_rs(&f1_pages(rel), &mut seg)?;
                                 v[3] = (seg.npages as usize) * BLCKSZ;
                                 v[4] = e.sb_lo as usize;
                                 v[5] = e.sb_hi as usize;
@@ -623,9 +622,9 @@ pub(crate) fn path_stats_rs(
         return Ok(());
     }
     refresh_rs(rel, st)?;
-    let dir: *const c_void = unsafe { rd_at(st, rel_off::DIR) };
-    let metas = dir_seg_metas_vec(dir);
-    let key = path_zones_key(&metas);
+    // SAFETY: `st` is the live state of `rel`.
+    let segs = unsafe { dir_segs(st) }.to_vec();
+    let key = path_zones_key(segs.iter());
     let total_bytes = nc * col_off::LEAF_STATS_SIZE;
     let cached = PLS_CACHE.with(|m| {
         let map = m.borrow();
@@ -641,15 +640,10 @@ pub(crate) fn path_stats_rs(
             unsafe { sift_col_leaf_stats_init(p.cast()) };
         }
         let lcols: *const u8 = unsafe { rd_at(schema, col_off::SCHEMA_COLS) };
-        let dir_segs: *const CSiftSegEntry = unsafe { ptr_at(dir.cast(), dir_off::SEGS).cast() };
-        for i in 0..metas.len() {
-            if metas[i].kind != SIFT_SEG_IMMUTABLE {
-                continue;
-            }
+        for seg in segs.iter().filter(|seg| seg.kind == SIFT_SEG_IMMUTABLE) {
             let tmp = mcxt_create_small(ptr::null_mut(), c"sift_table path stats")?;
             let step: Result<(), SiftError> = (|| {
-                let e = unsafe { dir_segs.add(i) };
-                let s = crate::dml::stor_direct::cseg_open(rel.cast(), e.cast(), tmp)?;
+                let s = crate::dml::stor_direct::cseg_open(rel.cast(), ptr::from_ref(seg).cast(), tmp)?;
                 let sres: Result<(), SiftError> = (|| {
                     let s_sc: *const c_void = unsafe { rd_at(s, col_off::SEG_SCHEMA) };
                     let s_nc = unsafe { rd_at::<c_int>(s_sc, col_off::SCHEMA_NCOLS).max(0) as usize };
@@ -701,6 +695,8 @@ pub(crate) fn path_stats_rs(
     let nwbuf = unsafe { rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize };
     let wbuf: *mut CSiftTblSeg = unsafe { rd_at(st, rel_off::WBUF) };
     let rcx = mcxt_create_small(ptr::null_mut(), c"sift_table path ovf")?;
+    // SAFETY: `rel` is open with its layout, and the context goes after the last row.
+    let (pages, mut rows) = unsafe { (f1_pages(rel), RowShredder::new(rel, l, rcx)?) };
     let mut copy = [0u8; BLCKSZ];
     let mut povf = vec![false; nc.max(1)];
     let mut pjnull = vec![false; nc.max(1)];
@@ -710,21 +706,21 @@ pub(crate) fn path_stats_rs(
         for i in 0..nwbuf {
             let mut seg = unsafe { *wbuf.add(i) };
             live.push(seg.gen_id);
-            seg.npages = 0;
-            let _ = wbuf_page_rs(rel, &mut seg, 0)?;
+            load_wbuf_rs(&pages, &mut seg)?;
             for p in 0..seg.npages {
-                if !seg_page_rs(rel, &mut seg, p, copy.as_mut_ptr())? {
+                if !seg_page_rs(&pages, &mut seg, p, &mut copy)? {
                     continue;
                 }
-                let nr: u16 = unsafe { rd_at(copy.as_ptr(), SIFT_PAGE_DATA_OFFSET + 4) };
+                let nr = page_nrows(&copy);
                 if !sift_rs_f1_pwb_needs_page(st, seg.gen_id, p, nr, nc as c_int) {
                     continue;
                 }
                 povf.fill(false);
                 pjnull.fill(false);
-                scan_wbuf_page_rows(rel, l, &copy, rcx, seg.gen_id, (seg.vbase + u64::from(p)) as u32, |row| {
-                    let vals_p: *const u8 = unsafe { rd_at(row, col_off::ROW_VAL) };
-                    let elem_p: *const *const u8 = unsafe { rd_at(row, col_off::ROW_ELEM) };
+                let vblock = (seg.vbase + u64::from(p)) as u32;
+                scan_wbuf_page_rows(&mut rows, &pages, &copy, seg.gen_id, vblock, |row| {
+                    let vals_p: *const u8 = row.val.cast();
+                    let elem_p: *const *const u8 = row.elem.cast();
                     for c in 0..nc {
                         let cd = unsafe { cols_base.add(c * col_off::DEF_SIZE) };
                         let attno: i16 = unsafe { rd_at(cd, col_off::DEF_ATTNO) };

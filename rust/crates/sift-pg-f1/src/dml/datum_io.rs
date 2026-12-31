@@ -138,10 +138,9 @@ pub(crate) fn row_in_rs(
     l: *const CSiftTblLayout,
     desc: *mut sift_abi::PgTupleDesc,
     tid: CItemPointerData,
-    values: *const usize,
-    isnull: *const bool,
-    row: *mut c_void,
-) -> Result<(), SiftError> {
+    values: &[usize],
+    isnull: &[bool],
+) -> Result<SiftColRowC, SiftError> {
     unsafe {
         let lr = &*l;
         let schema = &*lr.schema.cast::<SiftColSchema>();
@@ -150,13 +149,12 @@ pub(crate) fn row_in_rs(
             pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<SiftColValueC>(), true)?.cast::<SiftColValueC>();
         let elem_arr = pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<*mut SiftColValueC>(), true)?
             .cast::<*mut SiftColValueC>();
-        *row.cast::<SiftColRowC>() = SiftColRowC { tid, ncols: schema.ncols, val: val_arr, elem: elem_arr };
+        let mut row = SiftColRowC { tid, ncols: schema.ncols, val: val_arr, elem: elem_arr };
         let sv = crate::abi::F1SchemaView::from_ref(schema);
         let val_sl = opt_slice_mut(val_arr, nc);
         let na = lr.natts.max(0) as usize;
         let leaf_sl = opt_slice(lr.leaf, na + 1);
-        let isnull_sl = opt_slice(isnull, na);
-        let values_sl = opt_slice(values, na);
+        let (isnull_sl, values_sl) = (&isnull[..na], &values[..na]);
         let mut exc: Vec<u8> = Vec::new();
         for a in 1..=lr.natts {
             let leaf_i = leaf_sl[a as usize];
@@ -231,9 +229,9 @@ pub(crate) fn row_in_rs(
         if !lr.shred.is_null() {
             crate::table::f2::pg::shred_row(
                 lr.shred.cast(),
-                values.cast::<u64>().cast_mut(),
-                isnull.cast_mut(),
-                row.cast(),
+                values.as_ptr().cast::<u64>().cast_mut(),
+                isnull.as_ptr().cast_mut(),
+                (&raw mut row).cast(),
                 lr.first.cast(),
             )?;
         }
@@ -246,6 +244,6 @@ pub(crate) fn row_in_rs(
             exc_v.v = ep as usize;
             exc_v.len = exc.len() as u32;
         }
-        Ok(())
+        Ok(row)
     }
 }

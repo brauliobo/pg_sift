@@ -6,6 +6,7 @@ use crate::tomb::ops::{
 };
 use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
 use sift_abi::handles::SiftDirSnapshot;
+use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
@@ -117,35 +118,11 @@ pub unsafe extern "C" fn sift_tomb_set_keys(
         });
     }
 }
-pub(crate) unsafe extern "C" fn set_tomb_fmt_cb(
-    _m: *mut sift_abi::handles::SiftMetaPageData,
-    d: *mut sift_abi::handles::SiftDirectoryData,
-    _x: *mut c_void,
-    a: *mut c_void,
-) {
-    unsafe {
-        let fmt = *(a.cast::<u8>());
-        let dir = d.cast::<crate::store::types::CSiftF1DirHeader>();
-        let nsegs = crate::store::types::CSiftF1DirHeader::nsegs(dir) as usize;
-        let segs = crate::store::types::CSiftF1DirHeader::segs_mut_ptr::<CSiftSegEntry>(dir);
-        for i in 0..nsegs {
-            let e = &mut *segs.add(i);
-            if e.kind == sift_f1_store::dir_substrate::wire::SiftSegKind::Tomb as u8
-                || (e.flags & SIFT_TBL_SEG_TOMB) != 0
-            {
-                e.format = e.format.max(fmt);
-            }
-        }
-    }
-}
-pub(crate) fn tomb_set_format_rs(rel: *mut sift_abi::HostRel, mut fmt: u8) -> Result<(), SiftError> {
-    let chg = CSiftDirChange {
-        fn_cb: Some(set_tomb_fmt_cb),
-        arg: ptr::from_mut(&mut fmt).cast(),
-        extra: INVALID_BUFFER,
-        ..CSiftDirChange::default()
-    };
-    try_dir_update(rel, &chg)
+pub(crate) fn tomb_set_format_rs(rel: *mut sift_abi::HostRel, fmt: u8) -> Result<(), SiftError> {
+    let is_tomb = |s: &CSiftSegEntry| s.kind == SiftSegKind::Tomb as u8 || (s.flags & SIFT_TBL_SEG_TOMB) != 0;
+    update_dir(rel, 0, |dir| {
+        dir.segs_mut().iter_mut().filter(|s| is_tomb(s)).for_each(|s| s.format = s.format.max(fmt));
+    })
 }
 pub unsafe fn sift_tomb_set_format(rel: *mut sift_abi::HostRel, fmt: u8) {
     unsafe { pg_result(rel, || tomb_set_format_rs(rel, fmt)) };

@@ -4,9 +4,11 @@ use sift_abi::bytes::{PageBytes, put_u16_at, put_u32_at, put_u64_at, u16_at, u32
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f1_store::enc::{SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_REC_OVF};
 use sift_f1_store::wire::SiftPageType;
-use sift_host::SiftError;
+use sift_host::{SiftError, SiftErrorKind};
 use sift_table_f1::relcache::find_page_rec_offset;
-use sift_table_f1::wbuf::{TBL_PAGE_INIT, WbufHeader, init_data_page, relocate_data_page};
+use sift_table_f1::wbuf::{
+    RecEdit, TBL_PAGE_INIT, WbufHeader, edit_page_rec, init_data_page, page_rec, page_recs, relocate_data_page,
+};
 
 const HDR: usize = 128;
 const DATA: usize = 24;
@@ -113,4 +115,39 @@ fn data_page_relocation_moves_overflow_blocks() {
     let mut counts_too_many = data_page(40, 40, 0, 0);
     put_u16_at(&mut counts_too_many, DATA + 4, u16::MAX);
     assert!(moved(counts_too_many, aux).is_err());
+}
+
+#[test]
+fn rows_show_their_tuple_or_their_overflow() {
+    let inline = data_page(8, 8, 0, 0);
+    let rec = page_rec(&inline, GENERATION, 1).unwrap().unwrap();
+    assert_eq!((rec.off, rec.head.len, rec.is_dead(), rec.tuple()), (1, 8, false, Ok(&[0u8; 8][..])));
+    assert_eq!(page_recs(&inline, GENERATION).count(), 1);
+
+    let chained = data_page(20_000, 0, SIFT_TBL_REC_OVF, 700);
+    assert_eq!(page_rec(&chained, GENERATION, 1).unwrap().unwrap().tuple(), Err(700));
+}
+
+#[test]
+fn a_misplaced_row_is_corruption() {
+    let mut page = data_page(8, 8, 0, 0);
+    let slot = u16_at(&page, DATA + 16);
+    put_u16_at(&mut page, DATA + 16, slot + 1);
+    assert!(
+        matches!(page_rec(&page, GENERATION, 1), Err(e) if matches!(e.kind(), SiftErrorKind::CorruptOtherData { .. }))
+    );
+}
+
+#[test]
+fn row_edits_touch_one_field() {
+    let mut page = data_page(8, 8, 0, 0);
+    let before = page;
+    assert!(edit_page_rec(&mut page, GENERATION, 1, |rec| Ok(Some(RecEdit::Flags(rec.flags | 1)))).unwrap());
+    assert!(page_rec(&page, GENERATION, 1).unwrap().unwrap().is_dead());
+    assert!(edit_page_rec(&mut page, GENERATION, 1, |_| Ok(Some(RecEdit::Flags(0)))).unwrap());
+    assert_eq!(page, before);
+    assert!(edit_page_rec(&mut page, GENERATION, 1, |_| Ok(Some(RecEdit::Xmin(2)))).unwrap());
+    assert_eq!(page_rec(&page, GENERATION, 1).unwrap().unwrap().head.xmin, 2);
+    assert!(!edit_page_rec(&mut page, GENERATION, 1, |_| Ok(None)).unwrap());
+    assert!(!edit_page_rec(&mut page, GENERATION, 5, |_| Ok(Some(RecEdit::Flags(1)))).unwrap());
 }

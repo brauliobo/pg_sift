@@ -4,22 +4,25 @@ use crate::dml::core::append_rs;
 #[cfg(feature = "testing")]
 use crate::dml::core::close_wbuf_rs;
 use crate::dml::core::{ensure_init_rs, fetch_lazy_rs, free_row_rs, refresh_rs};
-use crate::dml::core_orch::{SIFT_TBL_ACT_INSERT, sift_tbl_rel_invalidate, tbl_rel_impl, zero_row_ver};
+use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::gscan_exec::{GscanState, group_locate_rs, gscan_fill_rs, gscan_ref_rs, gscan_unref_rs};
 use crate::dml::leaf::{BLCKSZ, Q_F1_GUC_VAL, Q_F1_XID_OP, SIFT_TBL_OPT_BULK_GROUPS, key_tid, tid_key};
 use crate::dml::load_exec::{load_finish_rs, load_row_rs, load_wanted_rs};
+use crate::dml::mvcc::CSiftTblRowVer;
 #[cfg(feature = "testing")]
 use crate::dml::seg_layout::bulk_refusal_rs;
 use crate::dml::seg_layout::{layout_check_rs, layout_ready_rs};
+use crate::dml::table::sift_rs_f1_relcache_mark_invalid;
 use crate::pg::externs::heap_free_minimal_tuple;
 use crate::table::am::leaf::{detoast_slot_tuple_rs, slot_values_free_rs, slot_values_rs};
 use crate::table::am::opts::f1_opt_bool_rs;
-use crate::table::am::wal::{sift_tbl_check_publication, sift_tbl_log_change};
+use crate::table::am::wal::{check_publication_res, log_change};
 use crate::table::common::{
     TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_SERIALIZATION_FAILURE, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr,
     tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, pfree, tbl_q, tbl_q_cstr};
+use crate::table::leaf::dml::SIFT_TBL_ACT_INSERT;
 use crate::tomb::entry::{sift_tomb_find, sift_tomb_sync};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -188,7 +191,7 @@ fn slot_getsysattr_impl(sl: *mut sift_abi::HostSlot, attnum: c_int, isnull: *mut
     let res: Result<usize, SiftError> = (|| {
         let st = tbl_rel_impl(rel.cast())?;
         refresh_rs(rel.cast(), st.cast())?;
-        let mut rv = zero_row_ver();
+        let mut rv = CSiftTblRowVer::default();
         if !fetch_lazy_rs(rel.cast(), st.cast(), ip, &mut rv)? {
             let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.cast(), ptr::null(), 0)) };
             return Err(raise_pg_err(
@@ -360,7 +363,7 @@ fn insert_one_rs(
     let st = tbl_rel_impl(rel)?;
     ensure_init_rs(rel)?;
     layout_ready_rs(rel, st.cast())?;
-    let logical = unsafe { sift_tbl_check_publication(rel) };
+    let logical = unsafe { check_publication_res(rel) }?;
     crate::table::f2::pg::check_conflict(rel, ptr::null_mut(), u32::MAX)?;
     let (mt, free_mt) = detoast_slot_tuple_rs(rel, sl.cast())?;
     let xmin = if (opt & TABLE_INSERT_FROZEN) != 0 { FROZEN_XID } else { crate::table::f2::pg::current_xid()? };
@@ -378,7 +381,7 @@ fn insert_one_rs(
         wr_at(sl, scan_off::slot_table_oid(), relid);
     }
     if logical && tok == 0 {
-        unsafe { sift_tbl_log_change(rel, SIFT_TBL_ACT_INSERT as i32, mt.cast(), ptr::null_mut()) };
+        unsafe { log_change(rel, SIFT_TBL_ACT_INSERT as i32, mt.cast(), ptr::null_mut()) }?;
     }
     if free_mt {
         unsafe { heap_free_minimal_tuple(mt.cast()) };
@@ -513,7 +516,7 @@ pub unsafe extern "C" fn sift_rs_f1_tbl_new_loc(
 pub unsafe extern "C" fn sift_rs_f1_tbl_trunc(rel: *mut sift_abi::HostRel) {
     unsafe {
         tbl_pg_void(rel, || crate::table::f2::pg::truncate(rel).map(|_| ()));
-        sift_tbl_rel_invalidate(rel);
+        sift_rs_f1_relcache_mark_invalid(crate::pg::externs::sift_r3_host_rel_oid(rel));
     }
 }
 #[unsafe(no_mangle)]

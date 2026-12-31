@@ -1,12 +1,12 @@
 use crate::bm25::caches_api::sift_merge_pick;
 use crate::consts::SIFT_MERGE_FANIN;
-use crate::dml::c_prims::{CSiftColVerSum, col_off, dir_off, mcxt_delete, mcxt_reset, ptr_at, rd_at, rel_off};
+use crate::dml::c_prims::{col_off, dir_off, mcxt_delete, mcxt_reset, ptr_at, rd_at, rel_off};
 use crate::dml::core::{dir_pressure_rs, refresh_rs};
-use crate::dml::core_gscan::{sift_rs_f1_freeze_apply, sift_rs_f1_xid_final};
+use crate::dml::core_gscan::sift_rs_f1_xid_final;
 use crate::dml::gscan_exec::schema_of_rs as gscan_schema_of_rs;
 use crate::dml::leaf::{
-    CSiftTblAbortScan, CSiftTblKeyRuns, SIFT_COL_UNIT_MAX_ROWS, SIFT_SEG_DIRTY, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE,
-    SIFT_TBL_OPT_DEAD_REWRITE_PCT, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT,
+    CSiftTblAbortScan, CSiftTblKeyRuns, SIFT_COL_FORMAT_VERS, SIFT_COL_UNIT_MAX_ROWS, SIFT_SEG_DIRTY,
+    SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SIFT_SEG_VERS, SIFT_TBL_OPT_DEAD_REWRITE_PCT, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT,
 };
 use crate::dml::maint_load::{
     freeze_pick_adjacent, freeze_pick_smallest, sift_rs_f1_freeze_dead_better, unit_aborted_runs, unit_has_aborted,
@@ -24,14 +24,9 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 const NWORDS_UNIT: usize = SIFT_COL_UNIT_MAX_ROWS.div_ceil(512) * 8;
-use crate::dml::load_ring::CDirChange;
+use crate::store::dir_edit::update_dir;
 use sift_abi::xid::xid_precedes;
 use sift_pg_table::f2::leaf_fast::SIFT_TBL_COALESCE;
-#[repr(C)]
-struct CFreezeArg {
-    gens: *const u64,
-    n: c_int,
-}
 #[repr(C)]
 struct CXidFinal {
     oldest: u32,
@@ -50,56 +45,16 @@ struct CMergePolicy {
 unsafe extern "C" fn no_dead_cb(_rel: *mut c_void, _e: *const CSiftSegEntry) -> bool {
     false
 }
-unsafe extern "C" fn freeze_swap_cb(
-    _m: *mut sift_abi::handles::SiftMetaPageData,
-    d: *mut sift_abi::handles::SiftDirectoryData,
-    _x: *mut c_void,
-    arg: *mut c_void,
-) {
-    sift_pg_base::ffi_catch_keep!((), {
-        unsafe {
-            let fa = &*arg.cast::<CFreezeArg>();
-            let nsegs = rd_at::<c_int>(d, 4).max(0) as usize;
-            if nsegs == 0 {
-                return;
-            }
-            let segs = ptr_at(d.cast(), 8).cast::<CSiftSegEntry>();
-            let mut sgens = vec![0u64; nsegs];
-            let mut sfmts = vec![0u32; nsegs];
-            let mut sflgs = vec![0u32; nsegs];
-            let mut sresv = vec![0u32; nsegs];
-            for (i, e) in opt_slice(segs, nsegs).iter().enumerate() {
-                sgens[i] = e.generation;
-                sfmts[i] = u32::from(e.format);
-                sflgs[i] = u32::from(e.flags);
-                sresv[i] = e.reserved;
-            }
-            sift_rs_f1_freeze_apply(
-                fa.gens,
-                fa.n,
-                sgens.as_ptr(),
-                sfmts.as_ptr(),
-                sflgs.as_mut_ptr(),
-                sresv.as_mut_ptr(),
-                nsegs as i32,
-            );
-            for i in 0..nsegs {
-                let e = &mut *segs.add(i);
-                e.flags = sflgs[i] as u16;
-                e.reserved = sresv[i];
-            }
-        }
-    })
-}
 #[inline]
 pub(crate) unsafe fn dir_segs<'a>(st: *mut sift_abi::HostTableState) -> &'a [CSiftSegEntry] {
+    unsafe { segs_of(rd_at(st, rel_off::DIR)) }
+}
+/// # Safety
+/// `dir` is a directory that nobody changes during the lifetime.
+pub(crate) unsafe fn segs_of<'a>(dir: *const c_void) -> &'a [CSiftSegEntry] {
     unsafe {
-        let dir: *mut c_void = rd_at(st, rel_off::DIR);
         let n = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
-        {
-            let ptr: *const CSiftSegEntry = ptr_at(dir.cast(), dir_off::SEGS).cast();
-            crate::guard::opt_slice(ptr, n)
-        }
+        opt_slice(ptr_at(dir.cast(), dir_off::SEGS).cast(), n)
     }
 }
 pub(crate) fn drop_dead_groups_rs(
@@ -227,9 +182,8 @@ pub(crate) fn freeze_groups_rs(
                         if !fin {
                             break;
                         }
-                        let mut sum = CSiftColVerSum::default();
+                        let sum = crate::dml::stor_direct::cseg_ver_sum(seg, u)?;
                         let dirty = crate::table::f2::pg::segment_dirty(seg.cast(), u)?;
-                        crate::dml::stor_direct::cseg_ver_sum(seg, (&raw mut sum).cast(), u64::from(u))?;
                         let nrows: u32 = rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM), 4);
                         let mut has_live = !dirty;
                         if !has_live {
@@ -240,11 +194,8 @@ pub(crate) fn freeze_groups_rs(
                         if !sum.any || !has_live {
                             continue;
                         }
-                        let frozen_rows: bool = rd_at(&raw const sum, 1);
-                        let xmin_lo: u32 = rd_at(&raw const sum, 4);
-                        let xmin_hi: u32 = rd_at(&raw const sum, 8);
-                        if !frozen_rows && xmin_lo == xmin_hi {
-                            fin = sift_rs_f1_xid_final((&raw mut m).cast(), xmin_lo, 0);
+                        if !sum.frozen_rows && sum.xmin_lo == sum.xmin_hi {
+                            fin = sift_rs_f1_xid_final((&raw mut m).cast(), sum.xmin_lo, 0);
                             continue;
                         }
                         unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
@@ -264,12 +215,14 @@ pub(crate) fn freeze_groups_rs(
         }
         let n = gens.len() as i32;
         if n > 0 {
-            let mut fa = CFreezeArg { gens: gens.as_ptr(), n };
-            let ch = CDirChange::new(freeze_swap_cb, (&raw mut fa).cast(), 0);
-            crate::table::f2::pg::dir_update(
-                rel,
-                (&raw const ch).cast::<sift_abi::handles::SiftDirChange>().cast_mut(),
-            )?;
+            update_dir(rel, 0, |dir| {
+                for s in dir.segs_mut().iter_mut().filter(|s| gens.contains(&s.generation)) {
+                    if s.format < SIFT_COL_FORMAT_VERS {
+                        s.reserved = 0;
+                    }
+                    s.flags &= !SIFT_SEG_VERS;
+                }
+            })?;
             refresh_rs(rel, st)?;
         }
         Ok(n)
@@ -305,8 +258,7 @@ pub(crate) fn aborted_runs_rs(
                         while scan.unit < nsb {
                             let u = scan.unit;
                             scan.unit += 1;
-                            let mut sum = CSiftColVerSum::default();
-                            crate::dml::stor_direct::cseg_ver_sum(seg, (&raw mut sum).cast(), u64::from(u))?;
+                            let sum = crate::dml::stor_direct::cseg_ver_sum(seg, u)?;
                             if sum.any {
                                 let nrows: u32 = rd_at(sbdir.add(u as usize * col_off::SBDIR_ELEM), 4);
                                 unit_versions(seg, u, &mut xm, &mut cm, &mut live)?;
@@ -398,8 +350,7 @@ pub(crate) fn group_live_rows_rs(
                             let nsb: u32 = rd_at(seg, col_off::SEG_NSB);
                             let sbdir: *const u8 = rd_at(seg, col_off::SEG_SBDIR);
                             for u in 0..nsb {
-                                let mut sum = CSiftColVerSum::default();
-                                crate::dml::stor_direct::cseg_ver_sum(seg, (&raw mut sum).cast(), u64::from(u))?;
+                                let sum = crate::dml::stor_direct::cseg_ver_sum(seg, u)?;
                                 crate::dml::stor_direct::cseg_live(seg, live.as_mut_ptr().cast(), u64::from(u))?;
                                 if sum.any {
                                     crate::dml::stor_direct::cseg_ver_unit(

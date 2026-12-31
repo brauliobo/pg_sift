@@ -1,16 +1,14 @@
-use crate::abi::consts::{
-    ACCESS_SHARE_LOCK, EXCLUSIVE_LOCK, NO_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_PAGE_DATA_OFFSET, SIFT_WK_TBL_SETTLE,
-};
+use crate::abi::consts::{ACCESS_SHARE_LOCK, EXCLUSIVE_LOCK, NO_LOCK, SHARE_UPDATE_EXCLUSIVE_LOCK, SIFT_WK_TBL_SETTLE};
 use crate::dml::aux_bulk::key_order_vacuum_rs;
 use crate::dml::c_prims::{dir_off, emit_pg_msg, ptr_at, rd_at, rel_off, wr_at};
-use crate::dml::core::{close_wbuf_rs, dir_pressure_rs, maint_lock_rs, refresh_rs, wbuf_page_rs};
-use crate::dml::core_orch::{sift_tbl_page_rec, tbl_rel_impl};
+use crate::dml::core::{close_wbuf_rs, dir_pressure_rs, load_wbuf_rs, maint_lock_rs, refresh_rs, st_wbufs};
+use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::leaf::{
-    BLCKSZ, CSiftTblAbortScan, CSiftTblKeyRuns, CSiftTblMaintain, CSiftTblRec, CSiftTblSeg, DEFRAG_IDLE_TRIES,
+    BLCKSZ, CSiftTblAbortScan, CSiftTblKeyRuns, CSiftTblMaintain, CSiftTblSeg, DEFRAG_IDLE_TRIES,
     DEFRAG_RELOCATE_BYTES, DEFRAG_TRIES, Q_F1_GUC_VAL, Q_F1_VAC_FIELDS, SIFT_SB_PAGES, SIFT_SEG_WBUF_SEALED,
     SIFT_TBL_OPT_ASYNC_PROMOTE, SIFT_TBL_OPT_AUTO_DEFRAG, SIFT_TBL_OPT_AUTO_DEFRAG_BUDGET,
     SIFT_TBL_OPT_AUTO_DEFRAG_COALESCE, SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT, SIFT_TBL_OPT_AUTO_DEFRAG_INDEXES,
-    SIFT_TBL_PAGE_OVFDATA, SIFT_TBL_SEG_WBUF, SIFT_TBL_SETTLE_STEPS, VACUUM_CLOSE_PAGES,
+    SIFT_TBL_SEG_WBUF, SIFT_TBL_SETTLE_STEPS, VACUUM_CLOSE_PAGES, wbuf_page_id,
 };
 use crate::dml::maint_load::sift_rs_f1_vac_dead_over;
 use crate::dml::maint_orch::{promote_rs, settle_rs};
@@ -26,6 +24,7 @@ use crate::dml::vac::{
 };
 use crate::host::{sift_mem_trim_os, sift_scans_paid};
 use crate::pg::externs::IsInParallelMode;
+use crate::store::pages::{change_page, f1_pages};
 use crate::store::space_ops::{sift_maint_cut_nowait, sift_maint_space_worth};
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
@@ -36,11 +35,12 @@ use crate::tomb::iter::sift_tomb_walk_end;
 use crate::tomb::tomb::{sift_tomb_over, sift_tomb_pressure};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::bytes::PageBytes;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_sys::pg::UnlockReleaseBuffer;
 use sift_table_f1::relcache::{F1AutoDefragTickInput, F1AutoDefragWatermark, eval_auto_defrag_tick};
 use sift_table_f1::vac_engine::{F1VacBatch, FROZEN_XID, SIFT_TBL_REC_DEAD, WbufRecAction};
+use sift_table_f1::wbuf::{RecEdit, edit_page_rec, is_overflow_page, page_nrows, page_vblock};
 use std::ffi::CString;
 const SIFT_WORKER_LOCK_BLKNO: u64 = 3;
 const SIFT_WK_TBL_MAINT: i64 = 7;
@@ -143,6 +143,28 @@ fn merge_steps_rs(
     sift_rs_f1_maint_merge_done(bytes, cap);
     Ok(steps)
 }
+/// Marks the dead rows of a data page and freezes the old ones; true when it changed the page.
+fn vacuum_wbuf_page(
+    page: &mut PageBytes,
+    generation: u64,
+    batch: &mut F1VacBatch,
+    oracle: &mut VacOracle,
+) -> Result<bool, SiftError> {
+    if is_overflow_page(page) {
+        return Ok(false);
+    }
+    let (vblock, mut changed) = (page_vblock(page), false);
+    for off in 1..=page_nrows(page) {
+        changed |= edit_page_rec(page, generation, off, |rec| {
+            Ok(match batch.eval_wbuf_record(oracle, vblock, off, rec.flags, rec.xmin)? {
+                WbufRecAction::Unchanged => None,
+                WbufRecAction::MarkDead => Some(RecEdit::Flags(rec.flags | SIFT_TBL_REC_DEAD)),
+                WbufRecAction::FreezeXmin => Some(RecEdit::Xmin(FROZEN_XID)),
+            })
+        })?;
+    }
+    Ok(changed)
+}
 fn relation_vacuum_rs(
     rel: *mut sift_abi::HostRel,
     params: *mut c_void,
@@ -171,51 +193,16 @@ fn relation_vacuum_rs(
         if unsafe { rd_at::<bool>(st, rel_off::INITIALIZED) } {
             // SAFETY: `rel` is open and `oracle` was made from its state.
             unsafe { sync_all_tombs(rel, &oracle)? };
-            let nwbuf = unsafe { rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize };
-            let wbuf: *const CSiftTblSeg = unsafe { rd_at(st, rel_off::WBUF) };
-            for i in 0..nwbuf {
-                let mut seg = unsafe { *wbuf.add(i) };
-                seg.npages = 0;
-                let _ = wbuf_page_rs(rel, &mut seg, 0)?;
-                for p in 0..seg.npages {
+            // SAFETY: `st` is the state of the open relation `rel`.
+            let (pages, wbufs) = unsafe { (f1_pages(rel), st_wbufs(st.cast()).to_vec()) };
+            for mut seg in wbufs {
+                load_wbuf_rs(&pages, &mut seg)?;
+                for &blk in &seg.page[..seg.npages as usize] {
                     crate::table::f2::leaf_fast::check_interrupts()?;
                     batch_drain_full_rs(rel, st.cast(), &mut batch, irel.cast(), nindexes, istat, bstrategy)?;
-                    let buf = crate::table::f2::pg::lock_segment(rel, (&raw mut seg).cast(), p)?;
-                    let mut xs = [0u8; 80];
-                    let p_res: Result<(), SiftError> = (|| {
-                        crate::table::f2::pg::xlog_start(rel, xs.as_mut_ptr().cast())?;
-                        let page = crate::table::f2::pg::xlog_register(xs.as_mut_ptr().cast(), 0, buf)?;
-                        let flags: u16 = unsafe { rd_at(page, SIFT_PAGE_DATA_OFFSET + 6) };
-                        let mut ch = false;
-                        if (flags & SIFT_TBL_PAGE_OVFDATA) == 0 {
-                            let nr: u16 = unsafe { rd_at(page, SIFT_PAGE_DATA_OFFSET + 4) };
-                            let vb: u32 = unsafe { rd_at(page, SIFT_PAGE_DATA_OFFSET + 8) };
-                            let pgen: u64 = unsafe { rd_at(page, BLCKSZ - 8) };
-                            for off in 1..=u32::from(nr) {
-                                let rec = unsafe { sift_tbl_page_rec(page.cast(), pgen, off) }
-                                    .cast::<CSiftTblRec>()
-                                    .cast_mut();
-                                // SAFETY: a non-null record lies in the page copy that `xlog_register` gave out.
-                                let Some(rec) = (unsafe { rec.as_mut() }) else {
-                                    continue;
-                                };
-                                match batch.eval_wbuf_record(&mut oracle, vb, off as u16, rec.flags, rec.xmin)? {
-                                    WbufRecAction::Unchanged => continue,
-                                    WbufRecAction::MarkDead => rec.flags |= SIFT_TBL_REC_DEAD,
-                                    WbufRecAction::FreezeXmin => rec.xmin = FROZEN_XID,
-                                }
-                                ch = true;
-                            }
-                        }
-                        let _ = if ch {
-                            crate::table::f2::pg::xlog_finish(xs.as_mut_ptr().cast())
-                        } else {
-                            crate::table::f2::pg::xlog_abort(xs.as_mut_ptr().cast())
-                        }?;
-                        Ok(())
-                    })();
-                    unsafe { UnlockReleaseBuffer(buf) };
-                    p_res?;
+                    change_page(&pages, blk, wbuf_page_id(seg.gen_id), |page| {
+                        vacuum_wbuf_page(page, seg.gen_id, &mut batch, &mut oracle)
+                    })?;
                     crate::table::f2::pg::vacuum_delay()?;
                 }
             }

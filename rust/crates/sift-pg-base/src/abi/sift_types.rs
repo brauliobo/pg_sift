@@ -3,7 +3,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
 use sift_abi::acc::Acc;
 use sift_abi::col::{SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_VARLENA};
-pub use sift_host::sift_abi_types::{CSiftCatalog, CSiftColVerSum, CSiftMaintOptions, CTimeStride, SiftChunkRef};
+pub use sift_host::sift_abi_types::{CSiftCatalog, CSiftMaintOptions, CTimeStride, SiftChunkRef};
 /// C-ABI mirror of `SiftGranuleDict` (`src/core/scan_types.h`, 40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

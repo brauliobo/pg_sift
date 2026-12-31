@@ -5,19 +5,15 @@ use crate::dml::c_prims::{
     mcxt_delete, mcxt_reg_cb, mcxt_reset, ptr_at, rd_at, rel_off, scan_off, wr_at,
 };
 use crate::dml::core::{
-    fetch_lazy_rs, fetch_tuple_rs, free_row_rs, refresh_rs, rowver_init, rowver_tuple_rs, slot_locate_rs,
-    store_tuple_free_rs,
+    fetch_lazy_rs, fetch_tuple_rs, free_row_rs, load_wbuf_rs, rec_row, rec_version, refresh_rs, slot_locate_rs,
+    st_wbufs, store_tuple_free_rs,
 };
-use crate::dml::core_orch::{
-    sift_tbl_page_rec, sift_tbl_vers_build, sift_tbl_vers_page, sift_tbl_vers_sb, tbl_rel_impl, zero_row_ver,
-};
+use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::fetch::sift_rs_f1_fetch_visible;
 use crate::dml::gscan_exec::{
     GscanState, gscan_begin_rs, gscan_cursor_rs, gscan_end_rs, gscan_tuple_rs, gscan_want_rs,
 };
-use crate::dml::leaf::{
-    BLCKSZ, CSiftTblRec, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, key_tid, tid_key,
-};
+use crate::dml::leaf::{BLCKSZ, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, key_tid, tid_key};
 use crate::dml::mvcc::{
     CSiftTblDel, CSiftTblRowVer, sift_tbl_chain_skip, sift_tbl_del_state, sift_tbl_deleted_by_self, sift_tbl_hot_next,
     sift_tbl_inserted_visible, sift_tbl_visible, sift_tbl_xid_removable,
@@ -26,9 +22,10 @@ use crate::dml::scan::{
     sift_rs_f1_scan_close_state, sift_rs_f1_scan_free, sift_rs_f1_scan_in_groups, sift_rs_f1_scan_new,
     sift_rs_f1_scan_next_ver, sift_rs_f1_scan_open_state,
 };
-use crate::dml::table::CSiftTblVerPage;
 use crate::dml::vac_exec::{auto_defrag_tick_rs, scan_note_rs};
+use crate::dml::versions::SegmentVersions;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
+use crate::store::pages::f1_pages;
 use crate::store::types::CSiftSegEntry;
 use crate::table::common::{
     TABLE_ERR_INTERNAL, pg_alloc_in, raise_pg_err, tbl_pg_cptr, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
@@ -40,11 +37,14 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 use sift_maint::tomb::SNAPSHOT_MVCC;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_f1::read_plan::{offmask_count, offmask_subtract};
+use sift_table_f1::relcache::PageVersions;
+use sift_table_f1::wbuf::page_rec;
 use std::cell::RefCell;
 const SIFT_TBL_VER_ROWS: c_int = 2;
 const SIFT_TBL_DEL_DELETED: c_int = 3;
@@ -99,6 +99,13 @@ fn dir_bytes_rs(dir: *const c_void) -> usize {
 fn par_segs_at(dir_len: usize) -> usize {
     maxalign(scan_off::par(scan_off::PAR_DATA) + dir_len)
 }
+/// The copy of a data page that a scan reads.
+///
+/// # Safety
+/// `scan` is a live scan, and nobody else uses its page copy during the lifetime.
+pub(crate) unsafe fn scan_copy<'a>(scan: *mut c_void) -> &'a mut PageBytes {
+    unsafe { &mut *rd_at::<*mut PageBytes>(scan, scan_off::scan(scan_off::SCAN_COPY)) }
+}
 #[inline]
 pub(crate) fn seg_map_rs<'a>(map: &'a mut CSiftTblSeg, seg: &CSiftTblScanSeg) -> &'a mut CSiftTblSeg {
     if map.gen_id != seg.generation {
@@ -116,21 +123,18 @@ fn snap_segs_rs(
     segs: *mut CSiftTblScanSeg,
     map: &mut CSiftTblSeg,
 ) -> Result<u32, SiftError> {
-    let nwbuf = unsafe { rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize };
-    let wbuf: *const CSiftTblSeg = unsafe { rd_at(st, rel_off::WBUF) };
-    let wbuf_sl = unsafe { opt_slice(wbuf, nwbuf) };
-    let segs_sl = unsafe { opt_slice_mut(segs, nwbuf) };
-    let mut pages = 0u32;
-    for i in (0..nwbuf).rev() {
-        let w = &wbuf_sl[i];
-        let s = CSiftTblScanSeg { generation: w.gen_id, hdr: w.hdr, vbase: w.vbase, vcap: w.vcap as u16, npages: 0 };
-        segs_sl[i] = s;
-        let m = seg_map_rs(map, &s);
-        crate::dml::stor_direct::reset_segment(rel.cast(), (m as *mut CSiftTblSeg).cast())?;
-        segs_sl[i].npages = m.npages as u16;
-        pages += m.npages;
+    // SAFETY: `st` is the state of the open relation `rel`, and `segs` has room for its write buffers.
+    let (pages, wbufs) = unsafe { (f1_pages(rel), st_wbufs(st.cast_mut())) };
+    let segs = unsafe { opt_slice_mut(segs, wbufs.len()) };
+    let mut total = 0;
+    for (w, seg) in wbufs.iter().zip(segs).rev() {
+        *seg = CSiftTblScanSeg { generation: w.gen_id, hdr: w.hdr, vbase: w.vbase, vcap: w.vcap as u16, npages: 0 };
+        let m = seg_map_rs(map, seg);
+        load_wbuf_rs(&pages, m)?;
+        seg.npages = m.npages as u16;
+        total += m.npages;
     }
-    Ok(pages)
+    Ok(total)
 }
 unsafe extern "C" fn par_xact_end_cb(_ev: c_int, _arg: *mut c_void) {
     PAR_IMAGES.with(|q| q.borrow_mut().clear());
@@ -436,11 +440,13 @@ fn scan_version_tuple_rs(
         let g: *mut GscanState = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_G)) };
         return gscan_tuple_rs(g);
     }
-    let rec: *const CSiftTblRec = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_REC)) };
     let cur: *const CSiftTblScanSeg = unsafe { rd_at(s, scan_off::scan(scan_off::SCAN_CUR)) };
-    let cur_gen = unsafe { (&*cur).generation };
+    // SAFETY: the scan keeps `rel` open, and owns the page copy and the segment it read it from.
+    let (pages, copy, generation) = unsafe { (f1_pages(rel), scan_copy(s), (*cur).generation) };
     let tid = key_tid(rv.key);
-    rowver_tuple_rs(rel, rv, rec, cur_gen, tid)?;
+    let rec = page_rec(copy, generation, tid.ip_posid)?
+        .ok_or_else(|| SiftError::invariant("the scan holds the page of its current row"))?;
+    *rv = rec_row(&pages, tid, &rec, generation)?;
     Ok(rv.tuple.cast())
 }
 pub(crate) fn scan_store_rs(
@@ -546,7 +552,7 @@ pub(crate) fn fetch_version_rs(
     if unsafe { sift_tbl_deleted_by_self(st, snap, tid_key(tid)) } {
         return Ok((false, false));
     }
-    let mut rv = zero_row_ver();
+    let mut rv = CSiftTblRowVer::default();
     if !fetch_lazy_rs(rel, st, tid, &mut rv)? {
         return Ok((false, true));
     }
@@ -620,23 +626,21 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_tuple(
         })
     }
 }
-#[repr(C)]
-struct VblockTestRs {
+struct VblockTestRs<'p> {
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
     snap: *mut sift_abi::HostSnap,
-    copy: *mut u8,
-    gen_id: u64,
-    vp: CSiftTblVerPage,
+    page: Option<(&'p PageBytes, u64)>,
+    versions: PageVersions<'p>,
     chain: bool,
 }
-fn chain_visible_rs(t: &VblockTestRs, mut key: u64) -> Result<bool, SiftError> {
+fn chain_visible_rs(t: &VblockTestRs<'_>, mut key: u64) -> Result<bool, SiftError> {
     let tomb_ptr = unsafe { ptr_at(t.st.cast(), rel_off::TOMB) };
     let mut succ = 0u64;
     while t.chain && unsafe { sift_tomb_has_hot(tomb_ptr.cast()) } && unsafe { sift_tbl_hot_next(t.st, key, &mut succ) }
     {
         key = unsafe { sift_tbl_chain_skip(t.rel, t.st, t.snap, succ, ptr::null_mut()) };
-        let mut rv = zero_row_ver();
+        let mut rv = CSiftTblRowVer::default();
         if !fetch_lazy_rs(t.rel, t.st, key_tid(key), &mut rv)? {
             continue;
         }
@@ -650,23 +654,17 @@ fn chain_visible_rs(t: &VblockTestRs, mut key: u64) -> Result<bool, SiftError> {
 }
 unsafe extern "C" fn vblock_tid_visible_cb(arg: *mut c_void, tid: *mut CItemPointerData) -> bool {
     unsafe {
-        let t = &*arg.cast::<VblockTestRs>();
+        let t = &*arg.cast::<VblockTestRs<'_>>();
         let ip = *tid;
         tbl_pg_val(t.rel, || {
-            if !t.copy.is_null() {
-                let rec = sift_tbl_page_rec(t.copy, t.gen_id, u32::from(ip.ip_posid)).cast::<CSiftTblRec>();
-                if !rec.is_null() {
-                    let mut rv = zero_row_ver();
-                    rowver_init(&mut rv, ip, &*rec);
-                    if sift_tbl_visible(t.rel, t.st, t.snap, &rv) {
-                        return Ok(true);
-                    }
-                }
-                return chain_visible_rs(t, tid_key(ip));
+            if let Some((page, generation)) = t.page {
+                let rec = page_rec(page, generation, ip.ip_posid)?;
+                let seen = rec.is_some_and(|r| sift_tbl_visible(t.rel, t.st, t.snap, &rec_version(ip, &r.head)));
+                return Ok(seen || chain_visible_rs(t, tid_key(ip))?);
             }
-            let mut rv = zero_row_ver();
+            let mut rv = CSiftTblRowVer::default();
             rv.key = tid_key(ip);
-            crate::dml::table::sift_rs_f1_vers_rowver(&t.vp, u32::from(ip.ip_posid), &mut rv.xmin, &mut rv.cmin);
+            (rv.xmin, rv.cmin) = t.versions.of(u32::from(ip.ip_posid));
             Ok(sift_tbl_visible(t.rel, t.st, t.snap, &rv) || chain_visible_rs(t, rv.key)?)
         })
     }
@@ -685,20 +683,20 @@ pub(crate) fn filter_page_vers_rs(
         rel,
         st: s.st.cast(),
         snap: s.snapshot,
-        copy: if loaded.ok { copy.as_mut_ptr() } else { ptr::null_mut() },
-        gen_id: loaded.generation,
-        vp: CSiftTblVerPage { xmin: ptr::null(), cmin: ptr::null(), first: 0, _pad: 0, offmask: [0; 8] },
+        page: loaded.ok.then_some((&copy, loaded.generation)),
+        versions: PageVersions::default(),
         chain,
     };
-    if t.copy.is_null() {
+    if t.page.is_none() {
         unsafe {
-            let state = sift_tbl_vers_sb(rel, s.snapshot, s.vers.cast(), vblock / SIFT_SB_PAGES);
+            let versions = &mut *s.vers.cast::<SegmentVersions>();
+            let state = versions.superblock_state(s.snapshot, vblock / SIFT_SB_PAGES);
             if state == SIFT_TBL_VER_NONE {
                 sift_pg_base::zero::zero_slice(offmask, SIFT_OFFMASK_WORDS);
                 return Ok(0);
             }
             if state == SIFT_TBL_VER_ROWS {
-                sift_tbl_vers_page(s.vers.cast(), vblock, &mut t.vp);
+                t.versions = versions.page(vblock)?;
             } else if !chain && rd_at::<c_int>(s.snapshot, 0) == SNAPSHOT_MVCC && !isolation_is_serializable() {
                 let want = offmask_count(opt_slice(offmask, SIFT_OFFMASK_WORDS));
                 if want >= 16 {
@@ -760,7 +758,7 @@ pub unsafe extern "C" fn sift_tbl_filter_page(
                     wbuf: wb.cast(),
                     nwbuf: nw,
                     _pad: 0,
-                    vers: sift_tbl_vers_build(rel, st, dir, f.cxt),
+                    vers: SegmentVersions::build(rel, st, dir, f.cxt)?.cast(),
                     snapshot: snap,
                 };
                 f.vend = if rd_at::<bool>(st, rel_off::INITIALIZED) {

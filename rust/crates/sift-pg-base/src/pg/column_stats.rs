@@ -1,13 +1,15 @@
 //! What ANALYZE recorded about a column.
 
 use core::ffi::c_int;
-use core::mem::MaybeUninit;
 use sift_pg_sys::pg::{
     self, AttStatsSlot, Datum, FormData_pg_statistic, GETSTRUCT, HeapTuple, Int16GetDatum, InvalidOid,
     ObjectIdGetDatum, Relation, RelationGetDescr, SysCacheIdentifier, TupleDescAttr,
 };
 
 use super::{PgError, guard};
+use crate::zero::FromZeros;
+
+crate::from_zeros!(AttStatsSlot, pg::HeapTupleData);
 
 #[derive(Clone, Copy, Debug)]
 pub struct ColumnStats {
@@ -77,14 +79,14 @@ unsafe fn read_slot<T>(
     flags: c_int,
     read: impl FnOnce(&AttStatsSlot) -> Option<T>,
 ) -> Option<T> {
-    let mut slot = MaybeUninit::uninit();
-    // SAFETY: get_attstatsslot fills the slot when it returns true.
+    let mut slot = AttStatsSlot::new_zeroed();
+    // SAFETY: the caller has a guard and a row of the catalog.
     unsafe {
-        if !pg::get_attstatsslot(slot.as_mut_ptr(), tuple, kind, InvalidOid, flags) {
+        if !pg::get_attstatsslot(&raw mut slot, tuple, kind, InvalidOid, flags) {
             return None;
         }
-        let value = read(slot.assume_init_ref());
-        pg::free_attstatsslot(slot.as_mut_ptr());
+        let value = read(&slot);
+        pg::free_attstatsslot(&raw mut slot);
         value
     }
 }

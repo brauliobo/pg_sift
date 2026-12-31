@@ -2,21 +2,24 @@ use crate::abi::consts::{SCV_CODE, SCV_I32, SCV_I64};
 use crate::common::align8 as maxalign;
 use crate::consts::{CASHOID, SCL_SCALAR, SCV_F64, SIFT_SRCZONE_MAX};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcLeafC};
-use crate::dml::aux_bulk::wbuf_batch_rs;
+use crate::dml::bulk::wbuf_batch;
 use crate::dml::c_prims::{
     CSiftColUnitRaw, CSiftColVisibility, CSiftTblScanState, box_in_mcxt, col_off, dir_off, mcxt_create_default,
     mcxt_delete, ptr_at, rd_at, rel_off, src_off, wr_at,
 };
+use crate::dml::core::load_wbuf_rs;
 use crate::dml::core::refresh_rs;
 use crate::dml::core_gscan::sift_rs_f1_reader_pick_part;
-use crate::dml::core_orch::{sift_tbl_vers_build, tbl_rel_impl};
+use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::leaf::{CSiftTblSeg, SIFT_SB_PAGES, SIFT_SEG_IMMUTABLE, SIFT_SRC_MAX_RDIMS};
 use crate::dml::reader_io::{rdr_vis_pg_cb, rdr_vis_sb_cb, unit_part_col};
 use crate::dml::seg_layout::{layout_of_rs, schema_of_rs};
 use crate::dml::vac_exec::{auto_defrag_tick_rs, scan_note_rs};
+use crate::dml::versions::SegmentVersions;
 use crate::host::sift_col_def_typid;
 use crate::reader::sift_f1_units_pruned;
 use crate::scan::source::ops::sift_col_heap_sbs;
+use crate::store::pages::f1_pages;
 use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::sift_srcsel_rows_left;
 use crate::table::col::api::SiftColSchema;
@@ -230,11 +233,11 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                         sift_pg_base::guard::copy_opt(swb, wb.as_mut_ptr(), nw);
                     }
                     for s in &mut wb {
-                        crate::dml::stor_direct::reset_segment(heap.cast(), (s as *mut CSiftTblSeg).cast())?;
+                        load_wbuf_rs(&f1_pages(heap), s)?;
                     }
                     (d.cast(), wb)
                 };
-                let vers = sift_tbl_vers_build(heap, st.cast(), dir, mcxt);
+                let vers: *mut c_void = SegmentVersions::build(heap, st.cast(), dir, mcxt)?.cast();
                 let mut wbuf_lo = u32::MAX;
                 let mut wbuf_hi = 0u32;
                 for s in &wbuf {
@@ -500,8 +503,8 @@ fn begin_window_rs(t: &mut SiftF1TblRs, sb_lo: u32) -> Result<(), SiftError> {
     let fed = t.wb.iter().any(|&(sb, _)| sb == sb_lo);
     if has_wb && !fed {
         let cx = mcxt_create_default(t.cxt)?;
-        let wb_ptr = if t.wbuf.is_empty() { ptr::null_mut() } else { t.wbuf.as_mut_ptr() };
-        let batch = wbuf_batch_rs(t.rel, t.st, wb_ptr, t.wbuf.len() as c_int, sb_lo, cx)?;
+        // SAFETY: the reader keeps its table open, with the state of it.
+        let batch = unsafe { wbuf_batch(t.rel, t.st, &mut t.wbuf, sb_lo, cx) }?;
         let mut b_arr = [batch];
         let _ = crate::dml::stor_direct::col_add_batches(1, t.parts[0].src, b_arr.as_mut_ptr().cast())?;
         t.wb.push((sb_lo, cx.cast()));

@@ -1,6 +1,6 @@
 pub(crate) use crate::abi::consts::{SIFT_COL_MAX_COLS, SIFT_DIR_POLICY_MAX, SIFT_PAGEMASK_WORDS, SIFT_PT_WBUFDATA};
 pub(crate) use crate::consts::SIFT_COL_IDXPAD;
-pub(crate) use crate::dml::core_orch::SIFT_SB_PAGES;
+pub(crate) const SIFT_SB_PAGES: u32 = crate::core::SIFT_SB_PAGES as u32;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CItemPointerData;
 pub(crate) use sift_abi::format::{SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
@@ -8,6 +8,7 @@ pub(crate) use sift_abi::pg::BLCKSZ;
 pub(crate) use sift_col_api::format::SIFT_COL_UNIT_MAX_ROWS;
 pub(crate) use sift_f1_store::dml_leaf_consts::*;
 pub(crate) use sift_f1_store::enc::SIFT_TBL_MAX_WBUF_PAGES;
+use sift_page::PageId;
 #[cfg(feature = "testing")]
 pub(crate) const SIFT_TBL_WBUF_MIN_KB: c_int = 2048;
 pub(crate) use crate::abi::bm::SIFT_COL_FORMAT_VERS;
@@ -30,6 +31,17 @@ pub struct CSiftTblSeg {
     pub vcap: u32,
     pub npages: u32,
     pub page: [u32; SIFT_TBL_MAX_WBUF_PAGES],
+}
+impl CSiftTblSeg {
+    pub const fn holds(&self, vblock: u64) -> bool {
+        self.vbase <= vblock && vblock < self.vbase + self.vcap as u64
+    }
+    pub(crate) const fn header_id(&self) -> PageId {
+        PageId::new(SIFT_PT_WBUFHEADER, self.gen_id)
+    }
+}
+pub(crate) const fn wbuf_page_id(generation: u64) -> PageId {
+    PageId::new(SIFT_PT_WBUFDATA, generation)
 }
 impl Default for CSiftTblSeg {
     fn default() -> Self {
@@ -58,38 +70,6 @@ pub struct CSiftTblLayout {
     pub _pad1: u32,
     pub shred: *mut c_void,
     pub first: *mut c_int,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSealWriter {
-    pub rel: *mut sift_abi::HostRel,
-    pub l: *const CSiftTblLayout,
-    pub policy: *const c_void,
-    pub cxt: *mut sift_abi::HostMemCtx,
-    pub batch: *mut c_void,
-    pub wt: *mut c_void,
-    pub w: *mut c_void,
-    pub expect: u64,
-    pub format: c_int,
-    pub _pad: u32,
-    pub budget: usize,
-}
-impl Default for CSealWriter {
-    fn default() -> Self {
-        Self {
-            rel: core::ptr::null_mut(),
-            l: core::ptr::null(),
-            policy: core::ptr::null(),
-            cxt: core::ptr::null_mut(),
-            batch: core::ptr::null_mut(),
-            wt: core::ptr::null_mut(),
-            w: core::ptr::null_mut(),
-            expect: 0,
-            format: 0,
-            _pad: 0,
-            budget: 0,
-        }
-    }
 }
 #[inline]
 pub(crate) fn tid_key(tid: CItemPointerData) -> u64 {

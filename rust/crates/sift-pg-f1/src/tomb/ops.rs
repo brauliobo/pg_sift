@@ -10,6 +10,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::lane::ops::{
         lane_grow_rs, lane_hdr_ptr, lane_head_ptr, lane_lock_tail_rs, lane_read_header_rs, try_lane_read_locked,
     };
+    pub(crate) use crate::store::dir_edit::{update_dir, update_dir_release};
     pub(crate) use crate::store::freelist_ops::try_alloc_page;
     pub(crate) use crate::store::host::{
         PG_BUF_EXCL, PG_BUF_SHARE, SIFT_METAPAGE_BLKNO, SIFT_PT_WBUFDATA, SIFT_PT_WBUFHEADER, SIFT_TOMB_LOCK_BLKNO,
@@ -18,10 +19,9 @@ pub(crate) mod prelude {
         try_xlog_edit_one, try_xlog_edit_two, try_xlog_finish, try_xlog_register, try_xlog_start, unlock_page,
         visit_phase,
     };
-    pub(crate) use crate::store::ops::{CSiftDirChange, CSiftDirSnapshot, try_dir_reload, try_meta_update};
+    pub(crate) use crate::store::ops::{CSiftDirSnapshot, try_dir_reload, try_meta_update};
     pub(crate) use crate::store::store::try_store_new_gen;
     pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
-    pub(crate) use crate::store::upd_run::try_dir_update;
     pub(crate) use crate::tomb::abi::{
         CHotLink, CSiftTombKeys, CSiftTombLog, CSiftTombPageRead, CTombHdrInfo, CTombSortRunCur, CTombSortRunSet,
     };
@@ -92,11 +92,6 @@ pub(crate) struct CSiftTombHdr {
 }
 const _: () = assert!(size_of::<CSiftTombHdr>() == SIFT_TOMB_HDR_SIZE);
 const _: () = assert!(size_of::<CSiftTombAppend>() == 12);
-#[repr(C)]
-pub(crate) struct TombSwap {
-    pub(crate) old_gen: u64,
-    pub(crate) fresh: CSiftSegEntry,
-}
 #[inline]
 pub(crate) unsafe fn tomb_hdr_ptr(page: *mut u8) -> *mut CSiftTombHdr {
     unsafe { page.add(SIFT_PAGE_DATA_OFFSET + SIFT_TOMB_HDR_OFF).cast() }

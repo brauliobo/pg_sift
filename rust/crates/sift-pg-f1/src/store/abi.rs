@@ -1,3 +1,4 @@
+use crate::store::dir_edit::update_dir;
 use crate::store::directory_exports::sift_dir_free;
 use crate::store::fl::try_freelist_walk;
 use crate::store::ops::prelude::*;
@@ -6,7 +7,7 @@ use crate::store::ops::{
     SIFT_META_OFF_FL_HEAD, SIFT_META_OFF_FLAGS, SIFT_META_OFF_HWM, SIFT_META_OFF_MINOR, SIFT_META_OFF_NEXT_GEN,
     dir_is_chained, dir_ptr, fl_used, try_dir_read, try_lock_dir_alone, try_lock_meta, try_meta_update,
 };
-use crate::store::upd_run::{try_dir_update, try_store_update};
+use crate::store::upd_run::try_store_update;
 use sift_abi::bytes::{put_u32_at, put_u64_at, u64_at};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
@@ -351,25 +352,8 @@ pub(crate) unsafe fn f1c_meta_upgrade_bm25_f21_rs(
     try_meta_update(index, stamp_f21_cb, ptr::from_mut(&mut a).cast())?;
     Ok(a.changed)
 }
-pub(crate) unsafe extern "C" fn rekey_cb(
-    m: *mut sift_abi::handles::SiftMetaPageData,
-    _d: *mut sift_abi::handles::SiftDirectoryData,
-    _x: *mut c_void,
-    arg: *mut c_void,
-) {
-    unsafe {
-        let mp = m.cast::<crate::store::types::CSiftF1MetaPage>();
-        ptr::write_unaligned(&raw mut (*mp).analyzer_hash, ptr::read_unaligned(arg.cast::<u32>()));
-    }
-}
-pub(crate) fn f1c_rekey_layout_rs(index: *mut sift_abi::HostRel, mut hash: u32) -> Result<(), SiftError> {
-    let chg = CSiftDirChange {
-        fn_cb: Some(rekey_cb),
-        arg: ptr::from_mut(&mut hash).cast(),
-        extra: INVALID_BUFFER,
-        ..CSiftDirChange::default()
-    };
-    try_dir_update(index, &chg)
+pub(crate) fn f1c_rekey_layout_rs(index: *mut sift_abi::HostRel, hash: u32) -> Result<(), SiftError> {
+    update_dir(index, 0, |dir| dir.meta.analyzer_hash = hash)
 }
 pub(crate) unsafe fn f1c_new_gen_rs(index: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
     let mb = LockedBuf::new(try_lock_meta(index, PG_BUF_EXCL as i32)?, ptr::null_mut());
@@ -434,7 +418,7 @@ pub unsafe extern "C" fn store_update(
     publish: bool,
     published: *mut c_void,
 ) {
-    unsafe { pg_result(index, || try_store_update(index, &*chg, publish, published)) };
+    unsafe { pg_result(index, || try_store_update(index, &*chg, None, publish, published)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dir_update(index: *mut sift_abi::HostRel, chg: *const CSiftDirChange) {

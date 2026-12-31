@@ -25,6 +25,7 @@ sift-alloc.workspace = true
 sift-host.workspace = true
 sift-pg-base.workspace = true
 sift-pg-sys.workspace = true
+sift-page.workspace = true
 sift-pg-core.workspace = true
 sift-pg-agg-exec.workspace = true
 sift-pg-table.workspace = true

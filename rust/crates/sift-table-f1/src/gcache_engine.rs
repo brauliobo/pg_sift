@@ -8,6 +8,7 @@ pub(crate) use crate::core_gscan_engine::SIFT_SB_PAGES;
 pub use crate::core_gscan_engine::SIFT_TBL_MAX_OFF;
 use sift_abi::xid::xid_is_normal;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::mvcc::VerSum;
 use sift_f1_store::enc::SIFT_TBL_MAX_WBUF_PAGES;
@@ -52,7 +53,7 @@ pub struct F1FetchSlot {
 pub struct F1GroupCache {
     pub schemas_by_gen: HashMap<u64, usize>,
     pub schemas_by_hash: HashMap<u64, usize>,
-    pub ver_groups: HashMap<u64, F1VerGroup>,
+    pub ver_groups: HashMap<u64, Rc<F1VerGroup>>,
     pub path_key: Option<u64>,
     pub path_ncols: usize,
     pub path_wbuf: HashMap<u64, F1PathWbuf>,
@@ -98,12 +99,14 @@ impl F1GroupCache {
     }
 
     #[must_use]
-    pub fn ver_group(&self, gen_id: u64) -> Option<&F1VerGroup> {
+    pub fn ver_group(&self, gen_id: u64) -> Option<&Rc<F1VerGroup>> {
         self.ver_groups.get(&gen_id)
     }
 
-    pub fn insert_ver_group(&mut self, vg: F1VerGroup) {
-        self.ver_groups.insert(vg.gen_id, vg);
+    pub fn insert_ver_group(&mut self, vg: F1VerGroup) -> Rc<F1VerGroup> {
+        let vg = Rc::new(vg);
+        self.ver_groups.insert(vg.gen_id, Rc::clone(&vg));
+        vg
     }
 
     pub fn retain_ver_groups(&mut self, live_gens: &[u64]) {

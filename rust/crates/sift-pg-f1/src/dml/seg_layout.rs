@@ -6,7 +6,6 @@ use crate::dml::c_prims::{col_off, mcxt_create_small, mcxt_delete, rd_at, rel_of
 use crate::dml::common::sift_col_format_minor;
 use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::gscan_exec::schema_of_rs as gscan_schema_of_rs;
-pub(crate) use crate::dml::leaf::CSealWriter;
 use crate::dml::leaf::{
     CSiftTblLayout, SIFT_COL_FORMAT_VERS, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SEG_VERS, SIFT_TBL_LOOKUP_PCT,
     SIFT_TBL_OPT_COMPRESSION, SIFT_TBL_OPT_DICT_LOOKUP, SIFT_TBL_OPT_KEY_TABLE,
@@ -16,7 +15,6 @@ pub(crate) use crate::dml::seg_maint::{
 };
 use crate::host::{sift_col_shred_leaf, sift_col_type_of_oid};
 use crate::pagg::opt::{sift_cpagg_spec_calendar, sift_cpagg_spec_default};
-use crate::store::entry::sift_store_new_gen;
 use crate::table::am::leaf::sift_cat_oid_rs;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_str_rs};
 use crate::table::am::router::sift_tbl_is_f2;
@@ -339,40 +337,6 @@ pub(crate) fn pagg_spec_rs(
         }
     }
     Ok(())
-}
-pub(crate) fn seal_flush_rs(sw: &mut CSealWriter) -> Result<(), SiftError> {
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(sw.cxt) };
-    let res = (|| -> Result<(), SiftError> {
-        let nrows: u32 = unsafe { rd_at(sw.batch, col_off::BATCH_NROWS) };
-        if nrows > 0 {
-            if sw.w.is_null() {
-                let schema: *const c_void = unsafe { rd_at(sw.l, 0) };
-                let wt = crate::table::f2::pg::write_begin(sw.rel, 1)?;
-                crate::table::f2::pg::write_expect(wt.cast(), sw.expect)?;
-                let gen_id = unsafe { sift_store_new_gen(sw.rel) };
-                let w = core::ptr::with_exposed_provenance_mut::<crate::seg_write::ColSegWriter>(
-                    crate::dml::stor_direct::colw_begin(
-                        i64::from(sw.format),
-                        wt.cast(),
-                        schema.cast(),
-                        sw.policy,
-                        sw.cxt,
-                        gen_id,
-                        sw.budget as u64,
-                    )? as usize,
-                );
-                let mut sp = vec![0u8; 3512];
-                pagg_spec_rs(sw.rel, schema.cast(), sp.as_mut_ptr().cast())?;
-                crate::dml::stor_direct::colw_set_preagg(w.cast(), sp.as_mut_ptr().cast())?;
-                sw.wt = wt.cast();
-                sw.w = w.cast();
-            }
-            crate::dml::stor_direct::colw_add(sw.w.cast(), sw.batch.cast())?;
-        }
-        Ok(())
-    })();
-    drop(_old_mcxt);
-    res
 }
 pub(crate) fn layout_of_rs(
     rel: *mut HostRel,

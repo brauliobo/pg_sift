@@ -1,16 +1,17 @@
 pub(crate) use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::abi::consts::{EXCLUSIVE_LOCK, SHARE_LOCK};
-use crate::core::batch::{sift_cbatch_create, sift_cbatch_reset};
-use crate::dml::c_prims::{mcxt_create_small, mcxt_delete, mcxt_reset, ptr_at, rd_at, rel_off, wr_at};
+use crate::dml::c_prims::{ptr_at, rd_at, rel_off, wr_at};
 use crate::dml::core::dir_backpressure_rs;
 use crate::dml::core_orch::tbl_rel_impl;
+use crate::dml::heap_tuple::TupleRef;
 use crate::dml::leaf::{
     LOAD_MAX_GROUPS, LOAD_MAX_UNITS, LOAD_PARALLEL_BYTES, LOAD_PUBLISH, LOAD_RING_ROOM, LOAD_RING_UNITS, LOAD_SBS,
     Q_F1_GUC_VAL, SIFT_SB_PAGES, SIFT_TBL_MAX_OFF, SIFT_TBL_VBLOCKS_SB,
 };
 use crate::dml::maint_load::{sift_rs_f1_load_ring_nslots, sift_rs_f1_load_share_units};
-use crate::dml::seg_layout::{CSealWriter, layout_of_rs, layout_policy_rs, seal_flush_rs, tbl_col_format_rs};
+use crate::dml::seal::{RowSource, SealSpec, Sealer};
 use crate::host::{sift_mem_budget_bytes, sift_wait_event};
+use crate::store::dir_edit::update_dir;
 use crate::store::entry::sift_dir_reload;
 use crate::store::types::CSiftSegEntry;
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
@@ -20,7 +21,9 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::HeapTupleData;
 pub const SIFT_LOAD_LOCK_BLKNO: u64 = 5;
 pub const SIFT_ACTIVE_LOCK_BLKNO: u64 = 2;
 const SIFT_WAIT_LOAD_RING: c_int = 3;
@@ -141,96 +144,12 @@ pub(crate) struct LoadRingLeader {
     pub seq: u32,
     pub segs: Vec<CSiftSegEntry>,
 }
-#[repr(C)]
-pub(crate) struct CDirChange {
-    pub fn_cb: unsafe extern "C" fn(
-        *mut sift_abi::handles::SiftMetaPageData,
-        *mut sift_abi::handles::SiftDirectoryData,
-        *mut c_void,
-        *mut c_void,
-    ),
-    pub arg: *mut c_void,
-    pub release: *const c_void,
-    pub nrelease: c_int,
-    pub extra: c_int,
-    pub immediate: bool,
-    pub _pad0: [u8; 3],
-    pub nadd: c_int,
-    pub chain_below: u32,
-    pub chain_below_mode: c_int,
-    pub chain_deferred: *mut bool,
-}
-impl CDirChange {
-    pub(crate) fn new(
-        fn_cb: unsafe extern "C" fn(
-            *mut sift_abi::handles::SiftMetaPageData,
-            *mut sift_abi::handles::SiftDirectoryData,
-            *mut c_void,
-            *mut c_void,
-        ),
-        arg: *mut c_void,
-        nadd: c_int,
-    ) -> Self {
-        Self {
-            fn_cb,
-            arg,
-            release: ptr::null(),
-            nrelease: 0,
-            extra: 0,
-            immediate: false,
-            _pad0: [0; 3],
-            nadd,
-            chain_below: 0,
-            chain_below_mode: 0,
-            chain_deferred: ptr::null_mut(),
-        }
-    }
-}
-#[repr(C)]
-pub(crate) struct CPublished {
-    pub segs: *const CSiftSegEntry,
-    pub n: c_int,
-}
-pub(crate) unsafe extern "C" fn load_pub_cb(
-    m: *mut sift_abi::handles::SiftMetaPageData,
-    d: *mut sift_abi::handles::SiftDirectoryData,
-    _x: *mut c_void,
-    arg: *mut c_void,
-) {
-    unsafe {
-        let p = &*arg.cast::<CPublished>();
-        let nsegs = rd_at::<c_int>(d, 4);
-        let segs = ptr_at(d.cast(), 8).cast::<CSiftSegEntry>();
-        let mut ndocs: u64 = rd_at(m, 32);
-        let mut sum_dl: u64 = rd_at(m, 40);
-        let pn = p.n.max(0) as usize;
-        let dst = opt_slice_mut(segs.add(nsegs as usize), pn);
-        for (dst_s, &s) in dst.iter_mut().zip(opt_slice(p.segs, pn)) {
-            *dst_s = s;
-            ndocs += s.ndocs;
-            sum_dl += s.sum_dl;
-        }
-        wr_at(d, 4, nsegs + p.n);
-        wr_at(m, 32, ndocs);
-        wr_at(m, 40, sum_dl);
-    }
-}
-pub(crate) unsafe extern "C" fn reserve_vb_cb(
-    m: *mut sift_abi::handles::SiftMetaPageData,
-    _d: *mut sift_abi::handles::SiftDirectoryData,
-    _x: *mut c_void,
-    arg: *mut c_void,
-) {
-    unsafe {
-        if arg.is_null() {
-            return;
-        }
-        let end = core::ptr::read_unaligned(arg.cast::<u64>());
-        let cur: u64 = rd_at(m, 40);
-        if end > cur {
-            wr_at(m, 40, end);
-        }
-    }
+/// Adds the written groups of a load to the directory.
+pub(crate) fn publish_groups(rel: *mut sift_abi::HostRel, segs: &[CSiftSegEntry]) -> Result<(), SiftError> {
+    update_dir(rel, segs.len(), |dir| {
+        dir.publish(segs);
+        dir.meta.sum_dl += segs.iter().map(|s| s.sum_dl).sum::<u64>();
+    })
 }
 #[inline]
 pub(crate) unsafe fn ring_slot(rg: *mut CLoadRing, idx: usize) -> *mut CLoadSlot {
@@ -255,113 +174,49 @@ pub(crate) fn ring_room_rs(st: *mut sift_abi::HostTableState, pending: c_int) ->
         !dir_backpressure_rs(st) && nsegs + pending + LOAD_RING_ROOM <= max_segs
     }
 }
-pub(crate) fn load_write_group_rs(
+/// Writes group `g` of the rows of a load into a segment.
+///
+/// # Safety
+/// `rel` is open, and `rows` holds the rows that `r` describes.
+pub(crate) unsafe fn load_write_group_rs(
     r: &CLoadRun,
     rows: *const u8,
     rel: *mut sift_abi::HostRel,
     g: c_int,
-    seg_out: &mut CSiftSegEntry,
-) -> Result<(), SiftError> {
+) -> Result<CSiftSegEntry, SiftError> {
     let st = tbl_rel_impl(rel)?;
-    let l = layout_of_rs(rel, st.cast())?;
-    let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
-    let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
-    let cx = crate::table::f2::pg::alloc_context(ptr::null_mut(), true)?;
-    let rowcx = mcxt_create_small(cx.cast(), c"sift_table load row")?;
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
-    let res = (|| -> Result<(), SiftError> {
-        let schema: *const c_void = unsafe { rd_at(l, 0) };
-        let pol = layout_policy_rs(rel, l.cast())?;
-        let batch = unsafe { sift_cbatch_create(cx.cast(), schema.cast()) };
-        let budget = load_budget();
-        let mut sw = CSealWriter {
-            rel,
-            l: l,
-            policy: pol,
-            cxt: cx.cast(),
-            batch: batch.cast(),
-            wt: ptr::null_mut(),
-            w: ptr::null_mut(),
-            expect: (LOAD_SBS as u64) * (r.limit_kb as u64) * 1024,
-            format: tbl_col_format_rs(r.vers),
-            _pad: 0,
-            budget,
-        };
-        let mut values = vec![0u64; natts.max(1)];
-        let mut isnull = vec![false; natts.max(1)];
-        #[cfg(feature = "testing")]
-        crate::table::f2::pg::phase_wait(SIFT_TEST_PHASE_TBL_LOAD as i32)?;
-        let u_start = (g * r.per) as usize;
-        let u_end = (r.units as usize).min(((g + 1) * r.per) as usize);
-        for u in u_start..u_end {
-            let vblock = r.first + (u as u64) * u64::from(SIFT_TBL_VBLOCKS_SB);
-            let mut p = unsafe { rows.add(r.uoff[u]) };
-            crate::table::f2::leaf_fast::check_interrupts()?;
-            unsafe { sift_cbatch_reset(sw.batch.cast(), (vblock / u64::from(SIFT_SB_PAGES)) as u32) };
-            for n in 0..r.urows[u] {
-                let (rec, tup_hdr) = unsafe { (&*p.cast::<CLoadRec>(), p.add(size_of::<CLoadRec>())) };
-                let tup_len = rec.len - size_of::<CLoadRec>() as u32;
-                #[repr(C)]
-                struct HeapTupleDataRs {
-                    t_len: u32,
-                    t_self: CItemPointerData,
-                    _pad: u16,
-                    t_table_oid: u32,
-                    t_data: *mut c_void,
-                }
-                let mut htd = HeapTupleDataRs {
-                    t_len: tup_len,
-                    t_self: CItemPointerData::new(0, 0),
-                    _pad: 0,
-                    t_table_oid: 0,
-                    t_data: tup_hdr.cast::<core::ffi::c_void>().cast_mut(),
-                };
-                let tid = CItemPointerData::new(
-                    (vblock + u64::from(n / SIFT_TBL_MAX_OFF)) as u32,
-                    (n % SIFT_TBL_MAX_OFF + 1) as u16,
-                );
-                let mut col_row = [0u8; 32];
-                let step = (|| -> Result<(), SiftError> {
-                    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(rowcx) };
-                    crate::table::f2::tuple::deform_heap(
-                        (&raw mut htd).cast(),
-                        desc.cast(),
-                        values.as_mut_ptr().cast(),
-                        isnull.as_mut_ptr().cast(),
-                    )?;
-                    crate::dml::datum_io::row_in_rs(
-                        l,
-                        desc.cast(),
-                        tid,
-                        values.as_ptr().cast(),
-                        isnull.as_ptr(),
-                        col_row.as_mut_ptr().cast(),
-                    )?;
-                    if r.vers {
-                        crate::table::f2::pg::batch_version(
-                            sw.batch.cast(),
-                            col_row.as_mut_ptr().cast(),
-                            r.xid,
-                            rec.cid,
-                        )?;
-                    } else {
-                        let _ = crate::table::f2::pg::batch_add(sw.batch.cast(), col_row.as_mut_ptr().cast())?;
-                    }
-                    Ok(())
-                })();
-                let _ = mcxt_reset(rowcx);
-                step?;
-                p = unsafe { p.add(maxalign(rec.len as usize)) };
-            }
-            seal_flush_rs(&mut sw)?;
+    let spec = SealSpec { vers: r.vers, expect: (LOAD_SBS as u64) * (r.limit_kb as u64) * 1024, budget: load_budget() };
+    // SAFETY: the caller keeps `rel` open.
+    let mut out = unsafe { Sealer::new(rel, st.cast(), spec) }?;
+    #[cfg(feature = "testing")]
+    crate::table::f2::pg::phase_wait(SIFT_TEST_PHASE_TBL_LOAD as i32)?;
+    let (first, end) = ((g * r.per) as usize, r.units.min((g + 1) * r.per) as usize);
+    for u in first..end {
+        let vblock = r.first + (u as u64) * u64::from(SIFT_TBL_VBLOCKS_SB);
+        crate::table::f2::leaf_fast::check_interrupts()?;
+        out.begin_superblock((vblock / u64::from(SIFT_SB_PAGES)) as u32)?;
+        // SAFETY: the unit starts here, and every row says where the next one is.
+        let mut at = unsafe { rows.add(r.uoff[u]) };
+        for n in 0..r.urows[u] {
+            // SAFETY: `at` is at a row of the unit: its header and then the tuple.
+            let (rec, data) = unsafe { (&*at.cast::<CLoadRec>(), at.add(size_of::<CLoadRec>())) };
+            let mut tuple = HeapTupleData {
+                t_len: rec.len - size_of::<CLoadRec>() as u32,
+                t_data: data.cast_mut().cast(),
+                ..HeapTupleData::new_zeroed()
+            };
+            let tid = CItemPointerData::new(
+                (vblock + u64::from(n / SIFT_TBL_MAX_OFF)) as u32,
+                (n % SIFT_TBL_MAX_OFF + 1) as u16,
+            );
+            // SAFETY: the tuple lives until the row was added.
+            let row = RowSource::Tuple(unsafe { TupleRef::new(&raw mut tuple) }?);
+            out.add(tid, row, r.vers.then_some((r.xid, rec.cid)))?;
+            // SAFETY: as above.
+            at = unsafe { at.add(maxalign(rec.len as usize)) };
         }
-        crate::dml::stor_direct::colw_finish(sw.w.cast(), core::ptr::from_mut(seg_out).cast())?;
-        crate::table::f2::pg::write_finish(sw.wt.cast())?;
-        Ok(())
-    })();
-    drop(_old_mcxt);
-    let _ = mcxt_delete(cx.cast());
-    res
+    }
+    out.finish()?.ok_or_else(|| SiftError::invariant("a group of a load has rows"))
 }
 pub(crate) fn ring_claim_rs(rg: *mut CLoadRing) -> Option<(*mut CLoadSlot, c_int)> {
     unsafe {
@@ -390,9 +245,8 @@ pub(crate) fn ring_write_rs(
     let rows = unsafe { ring_slot_rows(rg, idx) };
     let sl = unsafe { &mut *sl_ptr };
     let run = sl.run;
-    let mut seg = CSiftSegEntry::default();
-    load_write_group_rs(&run, rows, rel, g, &mut seg)?;
-    sl.segs[g as usize] = seg;
+    // SAFETY: the slot was filled before the claim, and the load keeps `rel` open.
+    sl.segs[g as usize] = unsafe { load_write_group_rs(&run, rows, rel, g) }?;
     let done = sl.done.fetch_add(1, Ordering::AcqRel) + 1;
     let need = ((sl.claim.load(Ordering::Acquire) >> 8) & 0xff) as u32;
     if done == need {
@@ -472,12 +326,7 @@ pub(crate) fn ring_publish_inline_rs(
             let _ = crate::table::f2::pg::unlock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
             pub_ok = false;
         } else {
-            let mut pb = CPublished { segs: rl.segs.as_ptr(), n: rl.segs.len() as c_int };
-            let ch = CDirChange::new(load_pub_cb, (&raw mut pb).cast(), pb.n);
-            let upd = crate::table::f2::pg::dir_update(
-                rel,
-                (&raw const ch).cast::<sift_abi::handles::SiftDirChange>().cast_mut(),
-            );
+            let upd = publish_groups(rel, &rl.segs);
             let _ = crate::table::f2::pg::unlock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
             upd?;
             rl.segs.clear();
@@ -573,9 +422,7 @@ fn take_shared_groups(
             if g >= ng {
                 break;
             }
-            let mut out_seg = CSiftSegEntry::default();
-            load_write_group_rs(&sh.run, sh_ptr.add(1).cast(), rel, g, &mut out_seg)?;
-            parts[g as usize] = out_seg;
+            parts[g as usize] = load_write_group_rs(&sh.run, sh_ptr.add(1).cast(), rel, g)?;
         }
         Ok(())
     }
@@ -626,7 +473,7 @@ pub(crate) fn par_run_groups_rs(
         }
         if !ran_par {
             for g in 0..ng {
-                load_write_group_rs(r, rows.as_ptr(), rel, g, &mut segs[g as usize])?;
+                segs[g as usize] = load_write_group_rs(r, rows.as_ptr(), rel, g)?;
             }
         }
         Ok(segs)

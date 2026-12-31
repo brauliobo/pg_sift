@@ -55,18 +55,6 @@ pub unsafe extern "C" fn sift_tbl_load_vblock_in(
         })
     }
 }
-pub unsafe extern "C" fn sift_tbl_lock_page(rel: *mut sift_abi::HostRel, seg: *const CSiftTblSeg, idx: u32) -> i32 {
-    unsafe {
-        let s = &*seg;
-        let blk = s.page[idx as usize];
-        sift_pg_base::pg::frame::pg_result_out(rel, INVALID_BUFFER, |buf| {
-            let (b, _) =
-                crate::store::host::try_read_checked_buf(rel, blk, PG_BUF_EXCL, SIFT_PT_WBUFDATA as u32, s.gen_id)?;
-            *buf = b;
-            Ok(())
-        })
-    }
-}
 pub unsafe extern "C" fn sift_tbl_net_refresh(rel: *mut sift_abi::HostRel, st_rel: *mut SiftTblRel) {
     if unsafe { RecoveryInProgress() } || rel_info(rel).is_temp {
         return;

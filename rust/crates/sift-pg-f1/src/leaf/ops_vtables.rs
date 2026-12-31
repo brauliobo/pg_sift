@@ -322,7 +322,7 @@ pub static sift_tbl_f1_ops: F1TableFormatOpsC = F1TableFormatOpsC {
         (crate::dml::scan::exec::sift_tbl_filter_page as *const u8).cast(),
         ptr::null(), // fetch_order
         (crate::dml::core_fetch::sift_tbl_nvblocks as *const u8).cast(),
-        (crate::dml::core_orch::sift_tbl_f1_chain_end as *const u8).cast(),
+        (crate::dml::modify::sift_tbl_f1_chain_end as *const u8).cast(),
         (crate::dml::aux_bulk::sift_tbl_f1_check as *const u8).cast(),
         ptr::null(), // dropping
     ],

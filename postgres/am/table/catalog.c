@@ -336,9 +336,6 @@ SiftStatus sift_table_pg_load_vblock(Relation in_relation, SiftTblSeg *tblseg, P
 		*out_generation = gen;
 		*out_ok = ok;
 	); }
-SiftStatus sift_table_pg_lock_segment(Relation in_relation, const SiftTblSeg *sifttblseg, uint32 in_number, Buffer *out_value, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(*out_value = sift_tbl_lock_page(in_relation, sifttblseg, in_number));
-}
 SiftStatus sift_table_pg_schema_create(MemoryContext in_parent, const SiftColDef *siftcoldef, int in_number, SiftColSchema **out_value, SiftErrBuf *err) {
 	SIFT_LEAF_TRY(*out_value = sift_cschema_create(in_parent, siftcoldef, in_number));
 }

@@ -10,7 +10,6 @@ use core::ptr;
 use sift_abi::bytes::u32_at;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f1_store::dir_substrate::wire::SiftSegKind;
 use sift_host::SiftError;
 const EDIT_HEAD_FRAGS: usize = 6;
 const EDIT_APPEND_FRAGS: usize = 4;
@@ -56,21 +55,6 @@ pub unsafe fn sift_lane_init_header(page: *mut u8, generation: u64, first: u32, 
 pub unsafe extern "C" fn sift_lane_npages(hdr: *const CSiftWbufHeaderData) -> u32 {
     let h = unsafe { &*hdr };
     h.lanes.iter().map(|l| l.npages).sum()
-}
-pub unsafe fn sift_lane_swap_active(dir: *mut u8, sealed: u64, fresh: *const CSiftSegEntry) {
-    unsafe {
-        let nsegs_p = dir.add(4).cast::<u16>();
-        let nsegs = usize::from(ptr::read_unaligned(nsegs_p));
-        let segs = dir.add(8).cast::<CSiftSegEntry>();
-        for i in 0..nsegs {
-            let s = &mut *segs.add(i);
-            if s.generation == sealed {
-                s.kind = SiftSegKind::WbufSealed as u8;
-            }
-        }
-        *segs.add(nsegs) = *fresh;
-        *nsegs_p = (nsegs + 1) as u16;
-    }
 }
 pub unsafe extern "C" fn sift_rs_f1_edit_regions(
     page: *const u8,

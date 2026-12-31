@@ -1,79 +1,12 @@
-use super::core_orch::{
-    CF1CoreOp, SIFT_TBL_ACT_INSERT, SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC, SIFT_TOMB_LOCK, TM_OK, TM_UPDATED,
-    TUPLE_LOCK_FLAG_FIND_LAST_VERSION, core_op, tbl_rel_impl, tomb_claim_rs, zero_row_ver,
-};
+use crate::dml::core::{dir_pressure_rs, maint_lock_rs};
 use crate::dml::core_gscan::sift_rs_f1_load_reg_find;
-use crate::dml::mvcc::CSiftTblDel;
-use crate::dml::promote_gscan::{CF1DirSegMeta, sift_rs_f1_promote_sealed};
-use crate::table::common::{TABLE_ERR_SERIALIZATION_FAILURE, raise_pg_err, tbl_pg_val, tbl_pg_void};
-use core::ffi::{c_int, c_void};
+use crate::dml::load_exec::{load_publish_c_rs, load_refused_c_rs};
+use crate::dml::promote::promote_sealed;
+use crate::dml::seg_maint::{freeze_groups_rs, merge_rs};
+use crate::table::common::{tbl_pg_val, tbl_pg_void};
+use core::ffi::c_int;
 use core::ptr;
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::handles::TmFailureData;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
-#[derive(Copy, Clone, Debug)]
-pub struct CF1MaintOp {
-    pub p0: *mut c_void,
-    pub p1: *mut c_void,
-    pub p2: *mut c_void,
-    pub u64_0: u64,
-    pub u32_0: u32,
-    pub i0: c_int,
-    pub b0: bool,
-    pub b1: bool,
-    pub _pad: [u8; 2],
-}
-impl Default for CF1MaintOp {
-    fn default() -> Self {
-        Self {
-            p0: ptr::null_mut(),
-            p1: ptr::null_mut(),
-            p2: ptr::null_mut(),
-            u64_0: 0,
-            u32_0: 0,
-            i0: 0,
-            b0: false,
-            b1: false,
-            _pad: [0; 2],
-        }
-    }
-}
-use crate::dml::aux_bulk::maint_op_impl as maint_op;
-fn promote_sealed_impl(
-    rel: *mut sift_abi::HostRel,
-    st: *mut sift_abi::HostTableState,
-    oldest: u32,
-    vacuum: bool,
-) -> Result<c_int, SiftError> {
-    let mut prep = CF1MaintOp { p0: rel.cast(), p1: st.cast(), ..Default::default() };
-    maint_op(1, &mut prep)?;
-    let pctx = prep.p0;
-    let metas = prep.p1.cast::<CF1DirSegMeta>();
-    let (nsegs, pressure) = (prep.i0, prep.b0);
-    let mut promoted: c_int = 0;
-    let res = unsafe {
-        sift_rs_f1_promote_sealed(
-            pctx,
-            opt_slice(metas, nsegs.max(0) as usize),
-            oldest,
-            vacuum,
-            pressure,
-            &mut promoted,
-        )
-    };
-    let mut fin = CF1MaintOp {
-        p0: rel.cast(),
-        p1: st.cast(),
-        p2: pctx,
-        u64_0: metas as usize as u64,
-        i0: promoted,
-        ..Default::default()
-    };
-    let _ = maint_op(2, &mut fin);
-    res?;
-    Ok(promoted)
-}
 fn with_f1_maint_lock(
     rel: *mut sift_abi::HostRel,
     st: *mut sift_abi::HostTableState,
@@ -81,14 +14,12 @@ fn with_f1_maint_lock(
     wait: bool,
     f: impl FnOnce() -> Result<c_int, SiftError>,
 ) -> Result<c_int, SiftError> {
-    let mut lio = CF1MaintOp { p0: rel.cast(), p1: st.cast(), u32_0: oldest, b0: wait, ..Default::default() };
-    maint_op(3, &mut lio)?;
-    if !lio.b1 {
+    if !maint_lock_rs(rel, st, wait, oldest)? {
         return Ok(0);
     }
     let res = f();
-    let mut uio = CF1MaintOp { p0: rel.cast(), ..Default::default() };
-    let _ = maint_op(4, &mut uio);
+    // SAFETY: this backend took the maintenance lock of the open relation above.
+    unsafe { crate::table::f2::pg::sift_table_pg_maint_unlock(rel) };
     res
 }
 pub(crate) fn promote_rs(
@@ -97,7 +28,10 @@ pub(crate) fn promote_rs(
     oldest: u32,
     vacuum: bool,
 ) -> Result<c_int, SiftError> {
-    with_f1_maint_lock(rel, st, oldest, vacuum, || promote_sealed_impl(rel, st, oldest, vacuum))
+    with_f1_maint_lock(rel, st, oldest, vacuum, || {
+        // SAFETY: `rel` is open, with `st` as its state.
+        unsafe { promote_sealed(rel, st, oldest, vacuum) }
+    })
 }
 pub(crate) fn settle_rs(
     rel: *mut sift_abi::HostRel,
@@ -107,10 +41,16 @@ pub(crate) fn settle_rs(
     steps: c_int,
 ) -> Result<c_int, SiftError> {
     with_f1_maint_lock(rel, st, oldest, wait, || {
-        let p = promote_sealed_impl(rel, st, oldest, false)?;
-        let mut fio = CF1MaintOp { p0: rel.cast(), p1: st.cast(), u32_0: oldest, i0: steps, ..Default::default() };
-        maint_op(5, &mut fio)?;
-        Ok(p)
+        // SAFETY: `rel` is open, with `st` as its state.
+        let promoted = unsafe { promote_sealed(rel, st, oldest, false) }?;
+        freeze_groups_rs(rel, st, oldest)?;
+        for _ in 0..steps {
+            if !dir_pressure_rs(st) || merge_rs(rel, st, oldest)? == 0 {
+                break;
+            }
+            crate::table::f2::leaf_fast::check_interrupts()?;
+        }
+        Ok(promoted)
     })
 }
 pub unsafe fn sift_tbl_promote(
@@ -123,114 +63,11 @@ pub unsafe fn sift_tbl_promote(
 }
 pub fn sift_tbl_bulk_load_pending(relid: u32) -> bool {
     let ld = sift_rs_f1_load_reg_find(relid);
-    if ld.is_null() {
-        return false;
-    }
-    unsafe {
-        tbl_pg_val(ptr::null_mut(), || {
-            let mut io = CF1MaintOp { p0: ld, ..Default::default() };
-            maint_op(6, &mut io)?;
-            Ok(!io.b0)
-        })
-    }
+    !ld.is_null() && !load_refused_c_rs(ld.cast())
 }
 pub fn sift_tbl_bulk_load_publish(relid: u32) {
     let ld = sift_rs_f1_load_reg_find(relid);
-    if ld.is_null() {
-        return;
-    }
-    unsafe {
-        tbl_pg_void(ptr::null_mut(), || {
-            let mut io = CF1MaintOp { p0: ld, ..Default::default() };
-            maint_op(7, &mut io)
-        });
-    }
-}
-#[allow(clippy::too_many_arguments)]
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
-    rel: *mut sift_abi::HostRel,
-    tid: *mut CItemPointerData,
-    _snap: *mut sift_abi::HostSnap,
-    slot: *mut sift_abi::HostSlot,
-    cid: u32,
-    _mode: c_int,
-    wp: c_int,
-    fl: u8,
-    tmfd: *mut TmFailureData,
-) -> c_int {
-    unsafe {
-        tbl_pg_val(rel, || {
-            let st = tbl_rel_impl(rel)?;
-            let mut tio = CF1CoreOp { p0: tmfd.cast(), b0: false, ..Default::default() };
-            core_op(25, &mut tio)?;
-            loop {
-                let mut del = CSiftTblDel::default();
-                let mut rv = zero_row_ver();
-                let res = tomb_claim_rs(rel, st.cast(), tid, cid, true, wp, true, tmfd.cast(), &mut del, &mut rv)?;
-                if res == TM_UPDATED && (fl & TUPLE_LOCK_FLAG_FIND_LAST_VERSION) != 0 {
-                    let mut cio = CF1CoreOp { p0: tmfd.cast(), p1: tid.cast(), ..Default::default() };
-                    core_op(26, &mut cio)?;
-                    if cio.i0 == 1 {
-                        return Err(raise_pg_err(
-                            TABLE_ERR_SERIALIZATION_FAILURE,
-                            "tuple to be locked was already moved to another partition due to concurrent update",
-                            None,
-                            None,
-                        ));
-                    }
-                    if cio.i0 == 2 {
-                        return Err(raise_pg_err(
-                            TABLE_ERR_SERIALIZATION_FAILURE,
-                            "could not serialize access due to concurrent update",
-                            None,
-                            None,
-                        ));
-                    }
-                    continue;
-                }
-                if res != TM_OK {
-                    return Ok(res);
-                }
-                let mut fio = CF1CoreOp {
-                    p0: rel.cast(),
-                    p1: st,
-                    p2: tid.cast(),
-                    p3: slot.cast(),
-                    u32_0: cid,
-                    i0: SIFT_TOMB_LOCK as i32,
-                    b0: !del.self_locked,
-                    u64_0: (&raw mut rv) as usize as u64,
-                    ..Default::default()
-                };
-                core_op(27, &mut fio)?;
-                return Ok(TM_OK);
-            }
-        })
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_tbl_f1_complete_spec_rs(
-    rel: *mut sift_abi::HostRel,
-    slot: *mut sift_abi::HostSlot,
-    _tok: u32,
-    ok: bool,
-) {
-    unsafe {
-        tbl_pg_void(rel, || {
-            let st = tbl_rel_impl(rel)?;
-            let mut io = CF1CoreOp {
-                p0: rel.cast(),
-                p1: st,
-                p2: slot.cast(),
-                u32_0: if ok { 0 } else { u32::from(SIFT_TBL_REC_DEAD) },
-                u32_1: if ok { u32::from(SIFT_TBL_REC_SPEC) } else { 0 },
-                i0: SIFT_TBL_ACT_INSERT as i32,
-                b0: ok,
-                ..Default::default()
-            };
-            core_op(28, &mut io)?;
-            Ok(())
-        });
+    if !ld.is_null() {
+        unsafe { tbl_pg_void(ptr::null_mut(), || load_publish_c_rs(ld)) };
     }
 }

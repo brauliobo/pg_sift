@@ -126,8 +126,8 @@ extern void sift_tomb_init(SiftTombLog *t, MemoryContext cxt, SiftDirSnapshot **
 extern const SiftSegEntry *sift_tomb_find_seg(const SiftDirSnapshot *dir);
 extern SiftSegEntry sift_tomb_new_segment(Relation rel, SiftSegKind kind, uint8 format);
 extern void sift_tomb_forget(SiftTombLog *t);
-#define sift_tomb_sync ((void (*)(Relation rel, SiftTombLog *t)) sift_vtbl_f1_host_pg[106])
-#define sift_tomb_sync_header ((void (*)(Relation rel, SiftTombLog *t)) sift_vtbl_f1_host_pg[107])
+#define sift_tomb_sync ((void (*)(Relation rel, SiftTombLog *t)) sift_vtbl_f1_host_pg[105])
+#define sift_tomb_sync_header ((void (*)(Relation rel, SiftTombLog *t)) sift_vtbl_f1_host_pg[106])
 extern uint64 sift_tomb_entries(Relation rel, const SiftDirSnapshot *dir);
 extern void sift_tomb_set_chan(Relation rel, SiftTombLog *t, const SiftTombChan *c);
 extern void sift_tomb_set_keys(Relation rel, SiftTombLog *t, const SiftTombKeys *k);
@@ -193,7 +193,7 @@ typedef struct SiftTombKeyWalk
 extern void sift_tomb_key_begin(SiftTombKeyWalk *w, const SiftTombLog *t, uint64 key, MemoryContext cxt);
 extern const SiftTomb *sift_tomb_key_next(SiftTombKeyWalk *w);
 extern void sift_tomb_key_end(SiftTombKeyWalk *w);
-#define sift_tomb_hot_pred ((bool (*)(const SiftTombLog *t, uint64 key, uint64 *pred)) sift_vtbl_f1_host_pg[105])
+#define sift_tomb_hot_pred ((bool (*)(const SiftTombLog *t, uint64 key, uint64 *pred)) sift_vtbl_f1_host_pg[104])
 static inline const uint64 *
 sift_tomb_hot_roots(const SiftTombLog *t, const uint64 *tag, int n, uint64 *out)
 {

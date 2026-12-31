@@ -1,9 +1,10 @@
 use crate::lane::ops::prelude::*;
 use crate::lane::ops::{
-    LaneSwapArg, SIFT_META_OFF_ANALYZER_HASH, SIFT_WARN_BUFFER_OPEN, f1lt_flag_chains_rs, find_kind, lane_hdr_ptr,
-    lane_head_ptr, lane_read_header_rs, lane_step_rs, last_failure_str, links_to_rs, new_wbuf_seg_rs, open_first_cb,
-    segs_have_layout, swap_active_cb, try_lane_read_locked,
+    SIFT_META_OFF_ANALYZER_HASH, SIFT_WARN_BUFFER_OPEN, f1lt_flag_chains_rs, find_kind, lane_hdr_ptr, lane_head_ptr,
+    lane_read_header_rs, lane_step_rs, last_failure_str, links_to_rs, new_wbuf_seg_rs, segs_have_layout,
+    try_lane_read_locked,
 };
+use crate::store::dir_edit::{DirEdit, update_dir};
 use crate::store::host::{InspectLimits, StoreCallback, StoreWal};
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
@@ -18,25 +19,12 @@ fn publish_wbuf_swap(
     hdrsize: usize,
     format: u16,
     flags: u16,
-    cb: unsafe extern "C" fn(
-        *mut sift_abi::handles::SiftMetaPageData,
-        *mut sift_abi::handles::SiftDirectoryData,
-        *mut c_void,
-        *mut c_void,
-    ),
-    arg: &mut LaneSwapArg,
+    edit: impl Fn(&mut DirEdit<'_>, CSiftSegEntry),
 ) -> Result<(), SiftError> {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            arg.fresh = new_wbuf_seg_rs(index, hdrsize, format, flags)?;
-            let chg = CSiftDirChange {
-                fn_cb: Some(cb),
-                arg: ptr::from_mut(arg).cast(),
-                nadd: 1,
-                extra: INVALID_BUFFER,
-                ..CSiftDirChange::default()
-            };
-            try_dir_update(index, &chg)
+            let fresh = new_wbuf_seg_rs(index, hdrsize, format, flags)?;
+            update_dir(index, 1, |dir| edit(dir, fresh))
         })();
         if res.is_err() {
             unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
@@ -60,7 +48,6 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
     unsafe {
         let snap = lock_active_read_dir(index)?;
         let mut sealed = CSiftSegEntry::default();
-        let mut arg = LaneSwapArg { sealed: 0, fresh: CSiftSegEntry::default(), hash: 0 };
         if let Some(act) = find_kind(snap, SiftSegKind::WbufOpen as u8) {
             let hdr = match lane_read_header_rs(index, &act) {
                 Ok(h) => h,
@@ -91,8 +78,9 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
                 let cap = crate::store::store::sift_dir_cap((*snap).meta.as_ptr().cast());
                 if nsegs < cap {
                     sealed = act;
-                    arg.sealed = act.generation;
-                    publish_wbuf_swap(index, snap, hdrsize, format, flags, swap_active_cb, &mut arg)?;
+                    publish_wbuf_swap(index, snap, hdrsize, format, flags, |dir, fresh| {
+                        dir.swap_active(act.generation, fresh);
+                    })?;
                 } else if force && sift_warn_due(index, SIFT_WARN_BUFFER_OPEN as i32) {
                     let why = last_failure_str(snap);
                     let rname = rel_name_string(index);
@@ -107,7 +95,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
             }
         }
         unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);
-        if arg.sealed != 0 {
+        if sealed.generation != 0 {
             if let Err(e) = f1lt_flag_chains_rs(index, &sealed, false) {
                 sift_dir_free(snap);
                 return Err(e);
@@ -118,7 +106,7 @@ pub(crate) unsafe fn f1lt_seal_open_rs(
             }
         }
         sift_dir_free(snap);
-        Ok(arg.sealed)
+        Ok(sealed.generation)
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -178,8 +166,12 @@ pub(crate) unsafe fn f1lt_lane_refresh_rs(
                 let cap2 = crate::store::store::sift_dir_cap((*s2).meta.as_ptr().cast());
                 room = n2 < cap2;
                 if room {
-                    let mut a = LaneSwapArg { sealed: 0, fresh: CSiftSegEntry::default(), hash };
-                    publish_wbuf_swap(index, s2, hdrsize, format, flags, open_first_cb, &mut a)?;
+                    publish_wbuf_swap(index, s2, hdrsize, format, flags, |dir, fresh| {
+                        if !segs_have_layout(dir.segs()) {
+                            dir.meta.analyzer_hash = hash;
+                        }
+                        dir.swap_active(0, fresh);
+                    })?;
                 }
             }
             unlock_page(index, SIFT_ACTIVE_LOCK_BLKNO as u32, true);

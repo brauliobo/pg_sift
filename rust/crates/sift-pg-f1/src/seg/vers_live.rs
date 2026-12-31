@@ -21,19 +21,9 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_table_f1::mvcc::VerSum;
 const BOFF_WIN: u32 = 256;
 use crate::abi::consts::MAX_ALLOC_SIZE;
-/// C-ABI mirror of `SiftColVerSum` (20 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftColVerSumC {
-    pub any: bool,
-    pub frozen_rows: bool,
-    pub _pad: [u8; 2],
-    pub xmin_lo: u32,
-    pub xmin_hi: u32,
-    pub cmin_hi: u32,
-}
 /* ---------- vers.c ---------- */
 #[inline]
 fn vers_tag(seg: &SiftColSegmentC) -> bool {
@@ -107,33 +97,24 @@ pub unsafe fn sift_rs_cseg_ver_range(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_cseg_ver_sum(
-    seg: *mut SiftColSegmentC,
-    u: u32,
-    sum: *mut SiftColVerSumC,
-) -> Result<(), SiftError> {
+/// # Safety
+/// `seg` is an open segment and `u` one of its units.
+pub unsafe fn sift_rs_cseg_ver_sum(seg: *mut SiftColSegmentC, u: u32) -> Result<VerSum, SiftError> {
+    // SAFETY: the caller passes an open segment.
     unsafe {
-        let out = &mut *sum;
-        *out = SiftColVerSumC::default();
         let s = &*seg;
         if vers_tag(s) {
-            out.any = true;
-            out.xmin_lo = s.entry.reserved;
-            out.xmin_hi = s.entry.reserved;
-            out.cmin_hi = (&*s.hdr).sum_dl as u32;
-            return Ok(());
+            let xid = s.entry.reserved;
+            let cmin_hi = (&*s.hdr).sum_dl as u32;
+            return Ok(VerSum { any: true, frozen_rows: false, xmin_lo: xid, xmin_hi: xid, cmin_hi });
         }
         if !sift_cseg_vers(s) {
-            return Ok(());
+            return Ok(VerSum::default());
         }
-        let vu_base = vers_units_impl(seg)?;
-        let vu = &opt_slice(vu_base, s.nsb as usize)[u as usize];
-        out.any = (vu.flags & VU_VEC) != 0;
-        out.frozen_rows = (vu.flags & VU_VEC) == 0 || (vu.flags & VU_FROZEN) != 0;
-        out.xmin_lo = vu.xmin_lo;
-        out.xmin_hi = vu.xmin_hi;
-        out.cmin_hi = vu.cmin_hi;
-        Ok(())
+        let vu = &opt_slice(vers_units_impl(seg)?, s.nsb as usize)[u as usize];
+        let any = (vu.flags & VU_VEC) != 0;
+        let frozen_rows = !any || (vu.flags & VU_FROZEN) != 0;
+        Ok(VerSum { any, frozen_rows, xmin_lo: vu.xmin_lo, xmin_hi: vu.xmin_hi, cmin_hi: vu.cmin_hi })
     }
 }
 pub unsafe fn sift_rs_cseg_ver_unit(

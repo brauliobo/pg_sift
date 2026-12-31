@@ -29,7 +29,7 @@ pub(crate) mod prelude {
     };
     pub(crate) use crate::store::entry::sift_dirchain_parts;
     pub(crate) use crate::store::host::{
-        GetCurrentCommandId, GetCurrentTimestamp, MemoryContextDelete, MemoryContextReset, PG_BUF_EXCL, PG_BUF_SHARE,
+        GetCurrentCommandId, GetCurrentTimestamp, MemoryContextDelete, MemoryContextReset, PG_BUF_SHARE,
         PG_ELEVEL_ERROR, PG_ERRCODE_PROGRAM_LIMIT_EXCEEDED, RecoveryInProgress, SIFT_PT_WBUFDATA,
         STORE_ACCESS_SHARE_LOCK, STORE_NO_LOCK, current_mcxt, raise_ereport, rel_info, rel_name_string,
         relid_is_sift_table_op, sift_cseg_close, sift_stat_add, sift_wt_abort, switch_mcxt,
@@ -45,7 +45,7 @@ pub(crate) mod prelude {
     pub(crate) use core::ptr;
 
     pub(crate) use sift_abi::col::SIFT_COLS_STR;
-    pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
+    pub(crate) use sift_abi::pg::INVALID_BLOCK_NUMBER;
     pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SiftSegKind};
     pub(crate) use sift_pg_base::pg::frame::pg_rs_call;

@@ -41,18 +41,6 @@ pub struct CSiftMaintOptions {
     pub wal_rate: c_int,
 }
 
-/// C-ABI mirror of `SiftColVerSum` (`src/col/f1/portable.h`, 16 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftColVerSum {
-    pub any: bool,
-    pub frozen_rows: bool,
-    pub _pad: [u8; 2],
-    pub xmin_lo: u32,
-    pub xmin_hi: u32,
-    pub cmin_hi: u32,
-}
-
 /// C-ABI mirror of `SiftTimeStride` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

@@ -593,6 +593,7 @@ dependencies = [
  "sift-host",
  "sift-keystore",
  "sift-maint",
+ "sift-page",
  "sift-pg-agg-exec",
  "sift-pg-base",
  "sift-pg-bm25",

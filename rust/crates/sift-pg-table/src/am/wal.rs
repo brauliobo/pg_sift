@@ -187,28 +187,30 @@ pub unsafe extern "C" fn sift_tbl_log_key(
 ) {
     unsafe { tbl_pg_void(rel, || log_key_impl(rel, op, newrow.cast(), key.cast())) };
 }
-pub unsafe fn sift_tbl_log_change(
+/// Writes a change of a row for logical decoding.
+///
+/// # Safety
+/// `rel` is open; `newrow` and `old` are null or tuples of it.
+pub unsafe fn log_change(
     rel: *mut HostRel,
     op: c_int,
     newrow: *mut sift_abi::handles::MinimalTupleData,
     old: *mut sift_abi::handles::HeapTupleData,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        tbl_pg_void(rel, || {
-            let mut key = ptr::null_mut();
-            let mut should_free = false;
-            if !old.is_null() {
-                let (k, sf) = identity_tuple_rs(rel, old.cast(), false)?;
-                key = k;
-                should_free = sf;
-            }
-            let res = log_key_impl(rel, op, newrow.cast(), key.cast());
-            if should_free && !key.is_null() {
-                heap_freetuple(key.cast());
-            }
-            res
-        })
-    };
+        let mut key = ptr::null_mut();
+        let mut should_free = false;
+        if !old.is_null() {
+            let (k, sf) = identity_tuple_rs(rel, old.cast(), false)?;
+            key = k;
+            should_free = sf;
+        }
+        let res = log_key_impl(rel, op, newrow.cast(), key.cast());
+        if should_free && !key.is_null() {
+            heap_freetuple(key.cast());
+        }
+        res
+    }
 }
 pub extern "C" fn sift_tbl_wal_rm_identify(info: u8) -> *const c_char {
     sift_rs_tbl_wal_identify(info)

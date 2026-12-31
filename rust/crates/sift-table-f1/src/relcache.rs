@@ -306,10 +306,8 @@ pub fn check_minimal_tuple(tuple: &[u8]) -> Result<(), SiftError> {
     Ok(())
 }
 
-/// Computes the index into a `SiftTblVerPage`'s `(xmin, cmin)` arrays for
-/// 1-based TID offset `off`, returning `None` if `off` is absent from `offmask`.
-#[must_use]
-pub fn vers_offmask_rank(offmask: &[u64; SIFT_OFFMASK_WORDS], first: u32, off: u32) -> Option<usize> {
+/// The place of offset `off` in the arrays of its unit; `None` when the block has no row there.
+fn vers_offmask_rank(offmask: &[u64; SIFT_OFFMASK_WORDS], first: u32, off: u32) -> Option<usize> {
     if off == 0 {
         return None;
     }
@@ -327,6 +325,24 @@ pub fn vers_offmask_rank(offmask: &[u64; SIFT_OFFMASK_WORDS], first: u32, off: u
         rank += (offmask[word] & ((1u64 << rem) - 1)).count_ones();
     }
     Some((first + rank) as usize)
+}
+
+/// The insert versions of the rows of one block.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PageVersions<'v> {
+    pub xmin: &'v [u32],
+    pub cmin: &'v [u32],
+    pub first: u32,
+    pub offmask: [u64; SIFT_OFFMASK_WORDS],
+}
+
+impl PageVersions<'_> {
+    /// The transaction and command that inserted the row at `off`; zeros when it is visible to all.
+    #[must_use]
+    pub fn of(&self, off: u32) -> (u32, u32) {
+        let at = vers_offmask_rank(&self.offmask, self.first, off);
+        at.and_then(|i| Some((*self.xmin.get(i)?, *self.cmin.get(i)?))).unwrap_or_default()
+    }
 }
 
 /// Maps each new write-buffer generation to its index in `old_gens` (`-1` if new).

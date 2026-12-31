@@ -1,5 +1,4 @@
 use crate::dml::fetch::{sift_rs_f1_latest_tid, sift_rs_f1_scan_analyze_tup};
-use crate::dml::promote_gscan::sift_rs_f1_gnav_step;
 use crate::dml::scan::{
     sift_rs_f1_scan_getnextslot, sift_rs_f1_scan_sample_blk, sift_rs_f1_scan_sample_tup, sift_rs_f1_scan_set_tidrange,
 };
@@ -25,7 +24,6 @@ impl Default for CF1ScanHostOp {
         Self { p0: ptr::null_mut(), p1: ptr::null_mut(), p2: ptr::null_mut(), u64_0: 0, i0: 0, b0: false, _pad: [0; 3] }
     }
 }
-use crate::dml::gscan_exec::{GscanState, gscan_rel_nav_rs};
 use crate::dml::leaf::Q_F1_SCAN_FIELDS;
 use crate::dml::scan::io::scan_host_op_impl;
 use crate::table::f2::leaf::tbl_q_ptr;
@@ -34,27 +32,6 @@ fn scan_rel_rs(scan: *mut sift_abi::HostIndexScan) -> (*mut c_void, *mut c_void)
     (tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 7), tbl_q_ptr(Q_F1_SCAN_FIELDS, scan.cast(), ptr::null(), 4))
 }
 use self::scan_host_op_impl as scan_host_op;
-/* ---- SiftTblGroupScan navigation ---- */
-pub(crate) unsafe fn sift_tbl_gscan_seek_end(g: *mut GscanState) {
-    unsafe {
-        let (rel, nav) = gscan_rel_nav_rs(&mut *g);
-        let _ = rs_out(rel, false, |out, eb| {
-            crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav.cast(), g, 0, ptr::null_mut(), out))
-        });
-    }
-}
-pub(crate) unsafe fn sift_tbl_gscan_next(g: *mut GscanState, rv: *mut c_void) -> bool {
-    unsafe {
-        let (rel, nav) = gscan_rel_nav_rs(&mut *g);
-        rs_out(rel, false, |out, eb| crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav.cast(), g, 1, rv, out)))
-    }
-}
-pub(crate) unsafe fn sift_tbl_gscan_prev(g: *mut GscanState, rv: *mut c_void) -> bool {
-    unsafe {
-        let (rel, nav) = gscan_rel_nav_rs(&mut *g);
-        rs_out(rel, false, |out, eb| crate::guard::run_ffi(eb, || sift_rs_f1_gnav_step(nav.cast(), g, 2, rv, out)))
-    }
-}
 /* ---- F1 TableScanDesc entrypoints ---- */
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tbl_scan_set_tidrange(
