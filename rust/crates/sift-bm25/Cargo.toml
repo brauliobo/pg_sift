@@ -13,3 +13,5 @@ workspace = true
 sift-abi = { workspace = true }
 sift-f1-store = { workspace = true }
 sift-host = { workspace = true }
+sift-page = { workspace = true }
+sift-simd = { workspace = true }

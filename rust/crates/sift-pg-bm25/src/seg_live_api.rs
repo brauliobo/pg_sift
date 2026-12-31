@@ -1,5 +1,4 @@
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
-use crate::dispatch::seg::seg_sink_term;
 use crate::host::{alloc_cur_pair, unwrap_or_raise};
 use crate::liveness::{
     seg_live_mask_rs, seg_live_rank_rs, seg_live_rows_rs, seg_lookup_rs, seg_page_live_rs, sift_rs_r3_count_dead,
@@ -76,15 +75,10 @@ pub(crate) unsafe fn seg_live_cursor_new_rs(
 pub unsafe fn sift_seg_live_rows(seg: &mut CSiftSegment, sb: u32, legacy: &mut SiftGrp) -> *const SiftGrp {
     unwrap_or_raise(unsafe { seg_live_rows_rs(seg, sb, legacy) })
 }
-pub unsafe extern "C" fn sift_seg_live_mask(seg: *mut CSiftSegment, sb: u32, page: c_int, mask: *mut u64) -> c_int {
+pub unsafe fn sift_seg_live_mask(seg: *mut CSiftSegment, sb: u32, page: c_int, mask: *mut u64) -> c_int {
     unwrap_or_raise(unsafe { seg_live_mask_rs(&mut *seg, sb, page, mask) })
 }
-pub unsafe extern "C" fn sift_seg_page_live(
-    seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
-    page: c_int,
-    live: *mut u64,
-) {
+pub unsafe fn sift_seg_page_live(seg: *mut CSiftSegment, dc: *const CSiftDocChunk, page: c_int, live: *mut u64) {
     unwrap_or_raise(unsafe { seg_page_live_rs(&mut *seg, &*dc, page as usize, live) });
 }
 pub unsafe fn sift_seg_lookup(
@@ -116,28 +110,8 @@ pub unsafe fn sift_seg_readers(budget: usize, depth: c_int) -> *mut c_void {
     unsafe { checked_call(|eb| sift_rs_r3_seg_readers(budget, depth, (&raw mut p).cast(), eb)) };
     p
 }
-pub unsafe extern "C" fn sift_seg_stream(
-    seg: *mut CSiftSegment,
-    budget: usize,
-    sink: *const CSiftSegSink,
-    arg: *mut c_void,
-) {
+pub unsafe fn sift_seg_stream(seg: *mut CSiftSegment, budget: usize, sink: *const CSiftSegSink, arg: *mut c_void) {
     unsafe { checked_call(|eb| sift_rs_r3_seg_stream(seg, budget, sink, arg, eb)) };
-}
-/// Shows every term of the segment, in order, to the `term` function of the sink.
-///
-/// # Safety
-/// `seg` must be an open segment, `sink` have a `term` function, and `arg` be what it expects.
-pub unsafe extern "C" fn sift_seg_terms(seg: *mut CSiftSegment, sink: *const CSiftSegSink, arg: *mut c_void) {
-    // SAFETY: as above; `scan` and `seg_sink_term` return the errors that the function raises.
-    let scanned = unsafe {
-        (*sink).term.map_or(Ok(()), |show| {
-            (*seg).dict_mut().scan(None, None, |term, info| {
-                seg_sink_term(show, arg, term.as_ptr(), term.len() as c_int, info).map(|()| true)
-            })
-        })
-    };
-    unwrap_or_raise(scanned);
 }
 pub unsafe extern "C" fn sift_seg_cursor(
     seg: *mut CSiftSegment,

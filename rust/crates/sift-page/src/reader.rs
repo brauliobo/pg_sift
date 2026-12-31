@@ -36,6 +36,20 @@ pub trait ByteSource {
     }
 }
 
+impl<B: ByteSource> ByteSource for &mut B {
+    fn len(&self) -> u64 {
+        (**self).len()
+    }
+
+    fn read(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
+        (**self).read(off, dst)
+    }
+
+    fn release(&mut self) {
+        (**self).release();
+    }
+}
+
 impl ByteSource for &[u8] {
     fn len(&self) -> u64 {
         <[u8]>::len(self) as u64

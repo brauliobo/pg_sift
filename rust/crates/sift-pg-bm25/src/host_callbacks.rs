@@ -15,7 +15,7 @@ pub static sift_vtbl_bm25_kernels: sift_pg_base::FnTable<13> = sift_pg_base::FnT
     crate::kernels::sift_kernels_init as *const (),
 ]);
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<87> = sift_pg_base::FnTable([
+pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<80> = sift_pg_base::FnTable([
     crate::analyze::sift_analyze_begin as *const (),
     crate::analyze_api::sift_analyze_doc as *const (),
     crate::analyze_api::sift_analyze_next as *const (),
@@ -42,7 +42,6 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<87> = sift_pg_base::FnTabl
     crate::bmw128::sift_live2_bounds_checksum as *const (),
     crate::caches_api::sift_merge_pick as *const (),
     crate::caches_api::sift_merge_pick_dead as *const (),
-    crate::seg_live_api::sift_seg_terms as *const (),
     crate::par_api::sift_par_attach as *const (),
     crate::par_api::sift_par_collect as *const (),
     crate::par_api::sift_par_estimate as *const (),
@@ -84,15 +83,9 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<87> = sift_pg_base::FnTabl
     crate::livestream::sift_seg_cursor_close as *const (),
     crate::seg_live_api::sift_seg_cursor_doc as *const (),
     crate::seg_live_api::sift_seg_delete_key as *const (),
-    crate::seg_api::sift_seg_docs_next as *const (),
     crate::seg_live_api::sift_seg_live_docs as *const (),
-    crate::seg_live_api::sift_seg_live_mask as *const (),
     crate::seg_live_api::sift_seg_live_rank as *const (),
     crate::seg_api::sift_seg_open as *const (),
-    crate::seg_api::sift_seg_page as *const (),
-    crate::seg_live_api::sift_seg_page_live as *const (),
-    crate::seg_api::sift_seg_sb_dirty as *const (),
-    crate::seg_live_api::sift_seg_stream as *const (),
     crate::walk_api::sift_seg_walk as *const (),
     crate::seg_api::sift_segw_add_docs as *const (),
     crate::seg_api::sift_segw_begin as *const (),

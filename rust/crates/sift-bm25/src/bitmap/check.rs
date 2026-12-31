@@ -104,7 +104,7 @@ pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
             let lows_len = ef_lows(cnt, l);
             let highs_len = ef_highs(u1 + 1, cnt, l);
             if blob.len() - pos < lows_len + highs_len {
-                return corrupt("LIST block overruns the blob");
+                return corrupt(crate::damage::LIST_BLOCK_OVERRUNS_THE_BLOB);
             }
             let lows = &blob[pos..pos + lows_len];
             let highs = &blob[pos + lows_len..pos + lows_len + highs_len];
@@ -112,7 +112,7 @@ pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
                 return corrupt("LIST block high bits do not count its postings");
             }
             if !ef_block_ok(lows, highs, u1 + 1, cnt, l) {
-                return corrupt("LIST block postings are not strictly increasing");
+                return corrupt(crate::damage::LIST_BLOCK_POSTINGS_ARE_NOT_STRICTLY_INCREASING);
             }
             pos += lows_len + highs_len;
             prev += d + u1;
@@ -168,7 +168,7 @@ pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
             let b0 = read_u32(base_off + 4 * g);
             let b1 = read_u32(base_off + 4 * (g + 1));
             if lo > hi || hi > plen || hi - lo > u64::from(u32::MAX) || b1 <= b0 || b1 > n {
-                return corrupt("GROUPED group extents are out of order");
+                return corrupt(crate::damage::GROUPED_GROUP_EXTENTS_ARE_OUT_OF_ORDER);
             }
             let cnt = b1 - b0;
             let gp = &payload[lo as usize..hi as usize];
@@ -177,7 +177,7 @@ pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
             } else if (ctype & 0x80) != 0 {
                 let es = if w <= 32 { 2usize } else { 4usize };
                 if gp.len() != (cnt as usize) * es {
-                    return corrupt("GROUPED array group has the wrong size");
+                    return corrupt(crate::damage::GROUPED_ARRAY_GROUP_HAS_THE_WRONG_SIZE);
                 }
                 let mut prev_e = 0u32;
                 for i in 0..cnt as usize {
@@ -188,7 +188,7 @@ pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
                     };
                     let (pg, o) = if es == 2 { (e >> 8, e & 0xFF) } else { (e >> 16, e & 0xFFFF) };
                     if (o as usize) >= 8 * w || (pg as usize) >= SIFT_GROUP_PAGES {
-                        return corrupt("GROUPED array entry lies outside its page bitmap");
+                        return corrupt(crate::damage::GROUPED_ARRAY_ENTRY_LIES_OUTSIDE_ITS_PAGE_BITMAP);
                     }
                     if i > 0 && e <= prev_e {
                         return corrupt("GROUPED array entries are not strictly increasing");
@@ -197,11 +197,11 @@ pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
                 }
             } else {
                 if gp.len() < 32 {
-                    return corrupt("GROUPED bitmap group is shorter than its page mask");
+                    return corrupt(crate::damage::GROUPED_BITMAP_GROUP_IS_SHORTER_THAN_ITS_PAGE_MASK);
                 }
                 let np = popcount(&gp[..32]) as usize;
                 if gp.len() - 32 != np * w {
-                    return corrupt("GROUPED bitmap group does not match its page mask");
+                    return corrupt(crate::damage::GROUPED_BITMAP_GROUP_DOES_NOT_MATCH_ITS_PAGE_MASK);
                 }
                 let mut bits = 0u64;
                 for row in gp[32..].chunks_exact(w) {
@@ -225,11 +225,11 @@ pub fn check_blob(blob: &[u8]) -> Result<(), SiftError> {
 fn check_packed(p: &[u8], n: u32, w: usize) -> Result<(), SiftError> {
     let corrupt = |m: &str| Err(SiftError::corrupt_data(m));
     if p.len() < 33 {
-        return corrupt("GROUPED packed group has the wrong size");
+        return corrupt(crate::damage::GROUPED_PACKED_GROUP_HAS_THE_WRONG_SIZE);
     }
     let ob = u32::from(p[0]);
     if ob == 0 || (ob as usize) > 8 * w || ob > 16 || p.len() != packed_bytes(n, ob) {
-        return corrupt("GROUPED packed group has the wrong size");
+        return corrupt(crate::damage::GROUPED_PACKED_GROUP_HAS_THE_WRONG_SIZE);
     }
     let offs_len = ((n as u64) * (ob as u64)).div_ceil(8) as usize;
     let offs = &p[33..33 + offs_len];
@@ -244,7 +244,7 @@ fn check_packed(p: &[u8], n: u32, w: usize) -> Result<(), SiftError> {
         np += u32::from((last[i >> 3] >> (i & 7)) & 1);
     }
     if np != pages {
-        return corrupt("GROUPED packed group does not match its page mask");
+        return corrupt(crate::damage::GROUPED_PACKED_GROUP_DOES_NOT_MATCH_ITS_PAGE_MASK);
     }
     let mut k = false;
     let mut prev = 0u32;
@@ -294,14 +294,14 @@ pub(crate) fn decode_keylist(blob: &[u8]) -> Result<Vec<SiftTid>, SiftError> {
         pos += ulen;
         let x0 = prev.saturating_add(d);
         if u1 + 1 < u64::from(cnt) || x0.saturating_add(u1) >= lim {
-            return Err(SiftError::corrupt_data("LIST block header is out of bounds"));
+            return Err(SiftError::corrupt_data(crate::damage::LIST_BLOCK_HEADER_IS_OUT_OF_BOUNDS));
         }
         let u = u1 + 1;
         let l = ef_l(u, cnt);
         let lows_len = ef_lows(cnt, l);
         let highs_len = ef_highs(u, cnt, l);
         if blob.len() - pos < lows_len + highs_len {
-            return Err(SiftError::corrupt_data("LIST block overruns the blob"));
+            return Err(SiftError::corrupt_data(crate::damage::LIST_BLOCK_OVERRUNS_THE_BLOB));
         }
         ef_decode(
             x0,

@@ -104,9 +104,10 @@ extern SiftAnalyzer *sq_vt_analyzer(SqVtab *vt);
 /* The text of column col (-1: all columns joined by a space) of the document, NULL when the table keeps none */
 extern char *sq_vt_doc_text(SqVtab *vt, int64_t rowid, int col, int *len);
 
-/* auxfn.c, auxfn_facets.c */
+/* auxfn.c */
 extern int	sq_aux_init(sqlite3 *db, SqConn *conn);
-extern int	sq_facets_init(sqlite3 *db, SqConn *conn);
+/* rust/crates/sift-sqlite/src/sys/engine.rs */
+extern int	sq_facets_init(const sqlite3_api_routines *api, sqlite3 *db, SqConn *conn);
 extern int	sq_aux_find_function(sqlite3_vtab *pVtab, int nArg, const char *zName,
 								 void (**pxFunc) (sqlite3_context *, int, sqlite3_value **), void **ppArg);
 

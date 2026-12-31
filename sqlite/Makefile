@@ -19,7 +19,9 @@ include ../scripts/build/flags.mk
 B ?= build
 SIFT_SRCDIR := $(abspath ..)
 SIFT_OUT := $(abspath $(B))
-SIFT_RUST_HOST_FEATURE := host-embed
+SIFT_RUST_HOST_FEATURE := extension
+SIFT_RUST_CRATE := sift-sqlite
+SIFT_RUST_ARCHIVE := libsift_sqlite.a
 include ../scripts/build/rust.mk
 .DEFAULT_GOAL := all
 # The release version: the repository tag without the "v" (scripts/package/sqlite.sh checks that VERSION matches the tag)

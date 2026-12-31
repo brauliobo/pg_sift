@@ -589,6 +589,6 @@ sq_aux_init(sqlite3 *db, SqConn *conn)
 	if (rc == SQLITE_OK)
 		rc = sqlite3_create_function(db, "sift_snippet_text", 7, SQLITE_UTF8, conn, fn_snippet_text, NULL, NULL);
 	if (rc == SQLITE_OK)
-		rc = sq_facets_init(db, conn);
+		rc = sq_facets_init(sqlite3_api, db, conn);
 	return rc;
 }

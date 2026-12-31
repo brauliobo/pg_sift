@@ -161,7 +161,7 @@ pub unsafe fn sift_rs_r3_seg_open(
                 || s[SIFT_SEC_DICT].off != s[SIFT_SEC_POSTINGS].off + s[SIFT_SEC_POSTINGS].len
                 || h.dictroot_off + u64::from(h.dictroot_n) * (size_of::<u64>() as u64) > size
             {
-                return Err(seg_corrupt_err(seg, c"Sections do not tile the stream."));
+                return Err(seg_corrupt_err(seg, sift_bm25::damage::SECTIONS));
             }
             let format = crate::dict::DictFormat {
                 fst: seg.fmt >= SIFT_SEGFMT_F21,

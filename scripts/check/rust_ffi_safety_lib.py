@@ -704,8 +704,8 @@ def scan_rust_safety(root):
                 "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
             })
 
-        # (w) raw Box::from_raw outside sift-pg-base/src/guard.rs and the module that keeps the state of a function in the MariaDB server
-        if not rel.endswith(("sift-pg-base/src/guard.rs", "sift-mariadb/src/server/function.rs")):
+        # (w) raw Box::from_raw outside sift-pg-base/src/guard.rs and the modules that keep the state of a function in the MariaDB server and of a table in SQLite
+        if not rel.endswith(("sift-pg-base/src/guard.rs", "sift-mariadb/src/server/function.rs", "sift-sqlite/src/sys/table_function.rs")):
             for m in BOX_FROM_RAW_RE.finditer(prod):
                 audit["box_from_raw"].append({
                     "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),

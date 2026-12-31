@@ -1,0 +1,39 @@
+[package]
+name = "sift-sqlite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[features]
+# The entry points that the C half calls, and today's engine, which needs the C of sqlite/ and sqlite/host/: what `make -C sqlite` builds.
+extension = ["dep:old-engine"]
+simd-none = ["old-engine?/simd-none"]
+
+[dependencies]
+sift-abi.workspace = true
+sift-bm25.workspace = true
+sift-host.workspace = true
+sift-page.workspace = true
+old-engine = { package = "sift-ffi", path = "../sift-ffi", optional = true, default-features = false, features = ["host-embed"] }
+
+[dev-dependencies]
+sift-f1-store.workspace = true
+
+# The interface of SQLite: `src/sys` is the only module that allows unsafe code.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
+elided_lifetimes_in_paths = "warn"
+unused_must_use = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"

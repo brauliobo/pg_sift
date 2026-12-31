@@ -71,7 +71,7 @@ def count(root):
     known = names(path.read_text() for path in sorted((crates / "sift-pg-sys/bindings").glob("pg*.rs")))
     found = collections.Counter()
     for crate in crates.iterdir():
-        if crate.name in ("sift-pg-sys", "sift-mariadb") or not (crate / "Cargo.toml").exists():
+        if crate.name in ("sift-pg-sys", "sift-mariadb", "sift-sqlite") or not (crate / "Cargo.toml").exists():
             continue
         linked = re.search(r"^sift-pg-(?:sys|base)\b", (crate / "Cargo.toml").read_text(), re.M)
         for path in crate.glob("src/**/*.rs"):

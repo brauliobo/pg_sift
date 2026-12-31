@@ -176,6 +176,7 @@ CHECKS+=(
 	'rust-ffi-safety	python3 -I scripts/check/rust-ffi-safety.py --selftest && python3 -I scripts/check/rust-ffi-safety.py'
 	'rust-abi	python3 -I scripts/check/rust-abi.py --selftest && python3 -I scripts/check/rust-abi.py'
 	'c-raises	python3 -I scripts/check/c-raises.py --selftest && python3 -I scripts/check/c-raises.py'
+	'rust-host-edges	scripts/check/rust-host-edges.sh --selftest && scripts/check/rust-host-edges.sh'
 	'rust-iface	python3 -I scripts/check/rust-iface.py --selftest && python3 -I scripts/check/rust-iface.py'
 	'pg-own	python3 -I scripts/check/pg-own.py --selftest && python3 -I scripts/check/pg-own.py'
 	'pg-ports	python3 -I scripts/check/pg-ports.py --selftest && python3 -I scripts/check/pg-ports.py'

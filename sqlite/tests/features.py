@@ -454,6 +454,69 @@ class Facets(TmpDb):
         with self.assertRaises(sqlite3.Error):
             db.execute("SELECT * FROM sift_facets('nope', 'nope2', 'x')").fetchall()
 
+    def test_facets_follow_every_change(self):
+        """The pages of a facet table are kept between calls: nothing that changes the table may leave an old answer."""
+        db, other = connect(self.path), None
+        db.isolation_level = None
+        db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none)')
+        db.execute("CREATE VIRTUAL TABLE cat USING sift(c, analyzer='keyword', stemmer=none, positions=0)")
+        db.execute('CREATE TABLE plain(id INTEGER PRIMARY KEY, c TEXT)')
+        for i in range(1, 601):
+            db.execute("INSERT INTO t(rowid, body) VALUES (?, 'common')", (i,))
+        name = 'cat'
+
+        def write(connection, sql, *args):
+            connection.execute(sql.format(name), args)
+            connection.execute(sql.format('plain').replace('rowid', 'id'), args)
+
+        def check(connection, step):
+            want = connection.execute('SELECT c, count(*) n FROM plain GROUP BY c ORDER BY n DESC, c').fetchall()
+            for _ in range(2):
+                got = connection.execute("SELECT value, n FROM sift_facets('t', ?, 'common')", (name,)).fetchall()
+                self.assertEqual(got, want, step)
+
+        db.execute('BEGIN')
+        for i in range(1, 601):
+            write(db, 'INSERT INTO {}(rowid, c) VALUES (?, ?)', i, 'v%d' % (i % 7))
+        check(db, 'insert, not committed')
+        db.execute('COMMIT')
+        check(db, 'commit')
+        write(db, 'DELETE FROM {} WHERE rowid % 5 = 0')
+        check(db, 'delete')
+        db.execute('BEGIN')
+        write(db, 'DELETE FROM {} WHERE rowid % 3 = 0')
+        check(db, 'delete, not committed')
+        db.execute('SAVEPOINT s')
+        write(db, "UPDATE {} SET c = 'new' WHERE rowid % 4 = 1")
+        check(db, 'update after a savepoint')
+        db.execute('ROLLBACK TO s')
+        check(db, 'rollback to the savepoint')
+        write(db, "INSERT INTO {}(rowid, c) VALUES (3, 'again')")
+        check(db, 'insert after the rollback')
+        db.execute('ROLLBACK')
+        check(db, 'rollback')
+        write(db, "INSERT INTO {}(rowid, c) VALUES (5, 'other')")
+        check(db, 'insert after the rollback of all')
+        other = connect(self.path)
+        other.isolation_level = None
+        check(other, 'second connection')
+        write(other, 'DELETE FROM {} WHERE rowid % 2 = 0')
+        check(other, 'delete by the second connection')
+        check(db, 'delete by the second connection, seen by the first')
+        db.execute("INSERT INTO cat(cat) VALUES ('optimize')")
+        check(db, 'merge')
+        check(other, 'merge, seen by the second connection')
+        db.execute('ALTER TABLE cat RENAME TO kind')
+        name = 'kind'
+        check(db, 'rename')
+        db.execute('DROP TABLE kind')
+        db.execute("CREATE VIRTUAL TABLE kind USING sift(c, analyzer='keyword', stemmer=none, positions=0)")
+        db.execute('DELETE FROM plain')
+        write(db, "INSERT INTO {}(rowid, c) VALUES (1, 'only')")
+        check(db, 'a new table of the same name')
+        other.close()
+        db.close()
+
     def test_facets_stay_within_work_mem(self):
         """The values counted, the pages with a match and the rows of the answer are held in all: up to sift_work_mem() kB, or the call fails naming it.
         A value shared by the rows of several superblocks is counted from the batches of its postings."""

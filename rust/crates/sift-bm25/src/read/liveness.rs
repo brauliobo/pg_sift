@@ -1,0 +1,256 @@
+use core::fmt;
+
+use sift_abi::bytes::{u32_at, u64_at};
+use sift_abi::engine::CSiftSegEntry;
+use sift_f1_store::live::{LiveRun, RankLive, RegionLive, region_dirty_start};
+use sift_f1_store::store_host_wire_types::SIFT_PT_LIVE;
+use sift_host::{BlockNo, SiftError};
+use sift_page::{PageAt, PageId, PageSource, PinnedPage, SIFT_PAGE_PAYLOAD, StreamReader, payload};
+
+use super::docs::{DocBuffers, SbDocs};
+use super::meta::SegmentMeta;
+use crate::abi_consts::SIFT_SEG_DIRTY;
+use crate::bitmap::pages_count;
+use crate::seg_abi_consts::SIFT_SEGFMT_LIVEROWS;
+use crate::segment::masks::{OffsetMask, PageMask, has_page, pages_before, pages_of};
+use crate::{SIFT_OFFMASK_WORDS, SIFT_SB_PAGES};
+
+const REGION_HEAD: usize = 40;
+const REGION_MAX: usize = REGION_HEAD + SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * 8;
+const HEADER_BYTES: u64 = 48;
+
+/// Which stored documents still count.
+pub trait Liveness {
+    /// No document of the superblock is dead, so its rows need no `retain`.
+    fn is_clean(&mut self, sb: u32) -> Result<bool, SiftError>;
+
+    /// Clears the dead documents in `rows`, the masks of the pages set in `pages`, in page order.
+    fn retain(&mut self, sb: u32, pages: &PageMask, rows: &mut [OffsetMask]) -> Result<(), SiftError>;
+
+    fn dead_docs(&mut self) -> Result<u64, SiftError>;
+}
+
+struct LivePages<S> {
+    source: S,
+    first: u32,
+    npages: u32,
+    id: PageId,
+}
+
+impl<S: PageSource> LivePages<S> {
+    fn with_page<T>(&self, page: u32, read: impl FnOnce(&[u8]) -> Result<T, SiftError>) -> Result<T, SiftError> {
+        let block = self.first.checked_add(page).filter(|_| page < self.npages);
+        let block = block.ok_or_else(|| self.corrupt(format!("LIVE page {page} of {}.", self.npages)))?;
+        let at = PageAt::main(block);
+        let pinned = self.source.pin(at)?;
+        let result = payload(BlockNo::new(block), &*pinned.read()?, self.id).and_then(read);
+        result.map_err(|found| self.source.refuse(Some(at), self.id, found))
+    }
+}
+
+impl<S: PageSource> LiveRun for LivePages<S> {
+    fn npages(&self) -> u32 {
+        self.npages
+    }
+
+    fn read(&mut self, mut off: u64, mut dst: &mut [u8]) -> Result<(), SiftError> {
+        while !dst.is_empty() {
+            let (page, at) = (off / SIFT_PAGE_PAYLOAD as u64, (off % SIFT_PAGE_PAYLOAD as u64) as usize);
+            let (now, later) = dst.split_at_mut(dst.len().min(SIFT_PAGE_PAYLOAD - at));
+            self.with_page(u32::try_from(page).unwrap_or(u32::MAX), |used| {
+                let bytes = used.get(at..at + now.len());
+                let short = || SiftError::corrupt_index(format!("LIVE page {page} holds {} bytes.", used.len()));
+                now.copy_from_slice(bytes.ok_or_else(short)?);
+                Ok(())
+            })?;
+            off += now.len() as u64;
+            dst = later;
+        }
+        Ok(())
+    }
+
+    fn written(&mut self) -> Result<u64, SiftError> {
+        let last = self.npages.saturating_sub(1);
+        self.with_page(last, |used| Ok(u64::from(last) * SIFT_PAGE_PAYLOAD as u64 + used.len() as u64))
+    }
+
+    fn corrupt(&self, detail: String) -> SiftError {
+        self.source.refuse(None, self.id, SiftError::corrupt_index(detail))
+    }
+}
+
+enum Layout<S: PageSource> {
+    Clean,
+    Ranks { live: RankLive<LivePages<S>>, stream: Box<StreamReader<S>>, docs: DocBuffers },
+    Regions(RegionLive<LivePages<S>>),
+}
+
+/// The liveness a segment stores itself, as it is when the search begins.
+pub struct StoredLiveness<'m, S: PageSource> {
+    meta: &'m SegmentMeta,
+    layout: Layout<S>,
+    dirty: Vec<u8>,
+    loaded: Option<u32>,
+    region: Vec<u8>,
+    bits: Vec<u64>,
+}
+
+impl<S: PageSource> fmt::Debug for StoredLiveness<'_, S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StoredLiveness").field("generation", &self.meta.header.generation).finish_non_exhaustive()
+    }
+}
+
+impl<'m, S: PageSource + Clone> StoredLiveness<'m, S> {
+    pub fn new(source: S, meta: &'m SegmentMeta, entry: &CSiftSegEntry) -> Result<Self, SiftError> {
+        let header = &meta.header;
+        let mut live =
+            Self { meta, layout: Layout::Clean, dirty: Vec::new(), loaded: None, region: Vec::new(), bits: Vec::new() };
+        if entry.flags & SIFT_SEG_DIRTY == 0 {
+            return Ok(live);
+        }
+        let superblocks = header.sb_hi - header.sb_lo + 1;
+        let run = LivePages {
+            source: source.clone(),
+            first: header.live_first,
+            npages: header.live_npages,
+            id: PageId::new(SIFT_PT_LIVE as u16, header.generation),
+        };
+        live.dirty.resize(superblocks.div_ceil(8) as usize, 0);
+        live.layout = if meta.format < SIFT_SEGFMT_LIVEROWS {
+            let mut ranks = RankLive::open(run, superblocks, header.ndocs)?;
+            ranks.dirty(&mut live.dirty)?;
+            let stream = Box::new(super::segment::stream_of(source, header)?);
+            Layout::Ranks { live: ranks, stream, docs: DocBuffers::default() }
+        } else {
+            let mut regions = RegionLive::open(run, superblocks, header.ndocs)?;
+            if meta.fields.is_some() != (region_dirty_start(&regions.header) != HEADER_BYTES) {
+                return Err(regions.run.corrupt(crate::damage::FIELD_SUMS.to_string_lossy().into_owned()));
+            }
+            regions.dirty(&mut live.dirty)?;
+            Layout::Regions(regions)
+        };
+        Ok(live)
+    }
+
+    /// The position of a superblock in the liveness run, when the segment covers it.
+    fn slot(&self, sb: u32) -> Option<u32> {
+        let header = &self.meta.header;
+        (header.sb_lo..=header.sb_hi).contains(&sb).then(|| sb - header.sb_lo)
+    }
+}
+
+impl<S: PageSource + Clone> Liveness for StoredLiveness<'_, S> {
+    fn is_clean(&mut self, sb: u32) -> Result<bool, SiftError> {
+        let byte = |slot: u32| self.dirty.get(slot as usize / 8).is_some_and(|byte| byte >> (slot % 8) & 1 != 0);
+        Ok(!self.slot(sb).is_some_and(byte))
+    }
+
+    fn retain(&mut self, sb: u32, pages: &PageMask, rows: &mut [OffsetMask]) -> Result<(), SiftError> {
+        let slot = self.slot(sb);
+        match &mut self.layout {
+            Layout::Clean => Ok(()),
+            Layout::Regions(live) => {
+                if self.loaded != Some(sb) {
+                    self.loaded = None;
+                    load_region(live, slot, &mut self.region)?;
+                    self.loaded = Some(sb);
+                }
+                keep_region(&self.region, *pages, rows);
+                Ok(())
+            }
+            Layout::Ranks { live, stream, docs } => {
+                let Some(docs) = SbDocs::load(self.meta, &mut **stream, docs, sb)?.filter(|docs| docs.sb == sb) else {
+                    rows.fill(OffsetMask::default());
+                    return Ok(());
+                };
+                self.bits.clear();
+                self.bits.extend(live.bits(docs.rank_base, docs.ndocs)?);
+                keep_ranks(&self.bits, docs.pages(), docs.rows(), *pages, rows);
+                Ok(())
+            }
+        }
+    }
+
+    fn dead_docs(&mut self) -> Result<u64, SiftError> {
+        Ok(match &mut self.layout {
+            Layout::Clean => 0,
+            Layout::Ranks { live, .. } => live.ndead()?.into(),
+            Layout::Regions(live) => live.header.ndead.into(),
+        })
+    }
+}
+
+/// Reads the live rows of a superblock: width, page count, page mask, then a mask of that width for each page.
+fn load_region<R: LiveRun>(live: &mut RegionLive<R>, slot: Option<u32>, region: &mut Vec<u8>) -> Result<(), SiftError> {
+    region.clear();
+    let Some(slot) = slot else {
+        return Ok(());
+    };
+    let range = live.region(slot)?;
+    let len = range.end - range.start;
+    if len == 0 {
+        return Ok(());
+    }
+    if !(REGION_HEAD as u64..=REGION_MAX as u64).contains(&len) {
+        return Err(live.run.corrupt(crate::damage::LIVE_ROWS_LENGTH.to_string_lossy().into_owned()));
+    }
+    region.resize(len as usize, 0);
+    live.run.read(range.start, region)?;
+    let (width, count) = (u32_at(region, 0) as usize, u32_at(region, 4) as usize);
+    let sound = (8..=SIFT_OFFMASK_WORDS * 8).contains(&width)
+        && width % 8 == 0
+        && (1..=SIFT_SB_PAGES).contains(&count)
+        && region.len() == REGION_HEAD + count * width
+        && count == pages_count(&region_pages(region)) as usize;
+    if !sound {
+        return Err(live.run.corrupt(crate::damage::LIVE_ROWS_HEADER.to_string_lossy().into_owned()));
+    }
+    Ok(())
+}
+
+fn region_pages(region: &[u8]) -> PageMask {
+    core::array::from_fn(|w| u64_at(region, 8 + 8 * w))
+}
+
+fn keep_region(region: &[u8], pages: PageMask, rows: &mut [OffsetMask]) {
+    if region.is_empty() {
+        return rows.fill(OffsetMask::default());
+    }
+    let (width, live) = (u32_at(region, 0) as usize, region_pages(region));
+    for (page, row) in pages_of(pages).zip(rows) {
+        let stored = has_page(&live, page).then(|| &region[REGION_HEAD + pages_before(&live, page) * width..][..width]);
+        let stored = stored.unwrap_or_default();
+        for (w, word) in row.iter_mut().enumerate() {
+            *word &= if w * 8 < stored.len() { u64_at(stored, w * 8) } else { 0 };
+        }
+    }
+}
+
+/// `bits` has a bit for each stored document of the superblock, in page and row order.
+fn keep_ranks(bits: &[u64], stored: &PageMask, stored_rows: &[OffsetMask], pages: PageMask, rows: &mut [OffsetMask]) {
+    let mut wanted = rows.iter_mut();
+    let mut rank = 0;
+    for page in 0..SIFT_SB_PAGES {
+        let mut row = if has_page(&pages, page) { wanted.next() } else { None };
+        let stored =
+            if has_page(stored, page) { stored_rows[pages_before(stored, page)] } else { OffsetMask::default() };
+        for (w, &word) in stored.iter().enumerate() {
+            if let Some(row) = &mut row {
+                row[w] &= live_of(bits, rank, word);
+            }
+            rank += word.count_ones() as usize;
+        }
+    }
+}
+
+/// The documents of `word` whose bits, counted from `rank`, are set.
+fn live_of(bits: &[u64], mut rank: usize, mut word: u64) -> u64 {
+    let mut live = 0;
+    while word != 0 {
+        live |= (word & word.wrapping_neg()) * (bits[rank / 64] >> (rank % 64) & 1);
+        rank += 1;
+        word &= word - 1;
+    }
+    live
+}

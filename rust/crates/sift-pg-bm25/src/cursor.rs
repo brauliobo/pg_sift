@@ -47,7 +47,7 @@ impl GroupBuilder {
         unsafe {
             if pg != self.last {
                 if self.last != u32::MAX && pg < self.last {
-                    return Err(c"postings of a group are not in page order".as_ptr());
+                    return Err(sift_bm25::damage::GROUP_ORDER.as_ptr());
                 }
                 self.flush();
                 self.cur = 0;

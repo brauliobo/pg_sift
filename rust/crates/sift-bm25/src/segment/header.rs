@@ -102,7 +102,7 @@ impl SegmentHeader {
             )));
         }
         if !self.sections_tile(stream_len) {
-            return Err(SiftError::corrupt_index("Sections do not tile the stream."));
+            return Err(SiftError::corrupt_index(crate::damage::SECTIONS.to_string_lossy()));
         }
         Ok(())
     }

@@ -62,8 +62,8 @@ BOUNDARY_HEADER = "# per crate: safe functions that dereference a raw pointer pa
 POINTER_VERSION = "# rust pointer casts baseline v1"
 BASELINE_VERSION = "# rust clones baseline v1"
 PG_ENTRY_RE = re.compile(r"#\[pg_entry\b[^\]]*\]\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?fn\s+(\w+)")
-ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg", "sift-pg-f2-storage-maint", "sift-pg-f2-scope-maint", "sift-pg-agg-plan-cold", "sift-simd", "sift-shm", "sift-mariadb"})
-PG_CRATES = ALLOWED_UNSAFE_CRATES - {"sift-simd", "sift-shm", "sift-mariadb"}
+ALLOWED_UNSAFE_CRATES = frozenset({"sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg", "sift-pg-f2-storage-maint", "sift-pg-f2-scope-maint", "sift-pg-agg-plan-cold", "sift-simd", "sift-shm", "sift-mariadb", "sift-sqlite"})
+PG_CRATES = ALLOWED_UNSAFE_CRATES - {"sift-simd", "sift-shm", "sift-mariadb", "sift-sqlite"}
 # Permanent anti-regression ratchet ceilings (never raise; only lower).
 THREAD_LOCAL_CEILING = 31
 PG_PANIC_CEILING = 1

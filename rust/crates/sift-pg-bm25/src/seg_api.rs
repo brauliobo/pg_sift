@@ -2,8 +2,8 @@ use crate::host::unwrap_or_raise;
 use crate::query_api::checked_call;
 use crate::seg_abi::{CDocMap, CSiftAttrBlock, CSiftAttrSrc, CSiftDocChunk, CSiftScoreRef, CSiftSegment};
 use crate::segment::{
-    docmap_rs, indexed_rs, loaded_rs, seg_docs_next_rs, seg_page_rs, seg_sb_dirty_rs, sift_rs_r3_seg_attr_ncols,
-    sift_rs_r3_seg_block_attr, sift_rs_r3_seg_open,
+    docmap_rs, indexed_rs, loaded_rs, seg_docs_next_rs, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr,
+    sift_rs_r3_seg_open,
 };
 use crate::writer::{
     CSiftSegmentWriter, sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_adopt_fst, sift_rs_r3_segw_adopt_range,
@@ -147,23 +147,11 @@ pub unsafe extern "C" fn loaded(seg: *mut CSiftSegment, dc: *const CSiftDocChunk
 pub unsafe extern "C" fn indexed(seg: *mut CSiftSegment, dc: *const CSiftDocChunk) -> *mut CDocMap {
     unwrap_or_raise(unsafe { indexed_rs(&mut *seg, &*dc) })
 }
-pub unsafe extern "C" fn sift_seg_docs_next(seg: *mut CSiftSegment, sb: u32, dc: *mut CSiftDocChunk) -> bool {
+pub unsafe fn sift_seg_docs_next(seg: *mut CSiftSegment, sb: u32, dc: *mut CSiftDocChunk) -> bool {
     unwrap_or_raise(unsafe { seg_docs_next_rs(&mut *seg, sb, &mut *dc) })
 }
 pub unsafe fn sift_seg_docs(seg: *mut CSiftSegment, sb: u32, dc: &mut CSiftDocChunk) -> bool {
     unsafe { sift_seg_docs_next(seg, sb, dc) && (*dc).sb == sb }
-}
-pub unsafe extern "C" fn sift_seg_sb_dirty(seg: *mut CSiftSegment, sb: u32) -> bool {
-    unwrap_or_raise(unsafe { seg_sb_dirty_rs(&mut *seg, sb) })
-}
-pub unsafe extern "C" fn sift_seg_page(
-    seg: *mut CSiftSegment,
-    dc: *const CSiftDocChunk,
-    page: c_int,
-    present: *mut u64,
-    dl: *mut *const u16,
-) -> bool {
-    unwrap_or_raise(unsafe { seg_page_rs(&mut *seg, &*dc, page as usize, present, dl) })
 }
 pub unsafe fn sift_seg_attr_ncols(seg: *mut CSiftSegment) -> c_int {
     let mut n: c_int = 0;

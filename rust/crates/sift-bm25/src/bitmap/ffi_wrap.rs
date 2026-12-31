@@ -122,7 +122,7 @@ pub fn chunk_decode_array_into(
         let (pg, o) = decode_array_entry(entries, k, w);
         if pg != last {
             if last != u32::MAX && pg < last {
-                return Err(c"postings of a group are not in page order");
+                return Err(crate::damage::GROUP_ORDER);
             }
             if w <= 8 && last != u32::MAX {
                 stn(&mut buf[(r - 1) * w..r * w], w, cur);

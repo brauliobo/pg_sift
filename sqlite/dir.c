@@ -14,6 +14,13 @@ sq_store_hw(const SqStore *st)
 	return st->hw;
 }
 
+void
+sq_store_content(const SqStore *st, uint64 content[2])
+{
+	content[0] = (uint64) st->serial << 32 | st->epoch;
+	content[1] = (uint64) st->dir->version << 32 | st->lversion;
+}
+
 const SiftDirSnapshot *
 sq_store_dir(const SqStore *st)
 {

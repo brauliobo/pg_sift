@@ -36,7 +36,7 @@ pub(crate) unsafe fn live2_rs(seg: &mut CSiftSegment) -> Result<*mut CLive2, Sif
             || (seg.fmt >= SIFT_SEGFMT_F21 && nfields > 0);
         let dirty_off = live2_dirty_start(&l2.h);
         if has_fl != (dirty_off != size_of::<CSiftLive2HeaderData>() as u64) {
-            return Err(seg_corrupt_err(seg, c"The liveness field sums do not match segment format."));
+            return Err(seg_corrupt_err(seg, sift_bm25::damage::FIELD_SUMS));
         }
         seg.l2 = raw;
         Ok(seg.l2)
@@ -72,7 +72,7 @@ pub(crate) unsafe fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<*c
             let r_sz = size_of::<CSiftLive2RegionData>() as u64;
             let max_len = r_sz + (SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * size_of::<u64>()) as u64;
             if len < r_sz || len > max_len {
-                return Err(seg_corrupt_err(seg, c"Live rows region has invalid length."));
+                return Err(seg_corrupt_err(seg, sift_bm25::damage::LIVE_ROWS_LENGTH));
             }
             let need = (len as usize) + 24;
             host_ensure_aligned_buf(seg.mcxt, &mut l2.rbuf, &mut l2.rcap, need, 4096, SIFT_SIMD_ALIGN)?;
@@ -90,7 +90,7 @@ pub(crate) unsafe fn live2_rows_rs(seg: &mut CSiftSegment, sb: u32) -> Result<*c
                 || len != r_sz + u64::from(r.np) * u64::from(r.w)
                 || r.np != pc_pages
             {
-                return Err(seg_corrupt_err(seg, c"Live rows region header is inconsistent."));
+                return Err(seg_corrupt_err(seg, sift_bm25::damage::LIVE_ROWS_HEADER));
             }
             l2.grp = SiftGrp {
                 gid: sb,

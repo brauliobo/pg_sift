@@ -76,6 +76,8 @@ extern bool sq_store_refresh(SqStore *st, bool changed_only);
 extern const SiftDirSnapshot *sq_store_dir(const SqStore *st);
 extern uint64 sq_store_new_gen(SqStore *st);
 extern BlockNumber sq_store_hw(const SqStore *st);
+/* Names what the pages hold now: every commit, edit, rollback and reload gives another value */
+extern void sq_store_content(const SqStore *st, uint64 content[2]);
 extern BlockNumber sq_wt_first(const SiftWriteTarget *wt);
 
 /* Reads and writes the persistent settings of <t>_config */

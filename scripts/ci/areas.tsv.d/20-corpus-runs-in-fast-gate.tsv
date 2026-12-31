@@ -1,5 +1,5 @@
 # corpus runs in fast-gate lanes 1/6 (release and Format 1) and assertion shard a (lanes 1,6,8)
 ^(scripts/run/corpus(-local)?\.sh|test/corpus/)	^(fast-gate-release|compat-f1-fast-gate|fast-gate-assert-[16])$
 ^scripts/(run/replication|check/portable)\.sh$	gh:replication|gh:sqlite|gh:mariadb
-^(sqlite/|packaging/sqlite/|scripts/package/sqlite\.sh|scripts/build/docker-cpus\.sh)	gh:sqlite
+^(sqlite/|rust/crates/sift-sqlite/|scripts/gen/sqlite_api\.py$|packaging/sqlite/|scripts/package/sqlite\.sh|scripts/build/docker-cpus\.sh)	gh:sqlite
 ^(mariadb/|rust/crates/sift-mariadb/|scripts/build/mariadb-bindings\.py$|packaging/mariadb/|scripts/package/mariadb\.sh|scripts/build/docker-cpus\.sh)	gh:mariadb

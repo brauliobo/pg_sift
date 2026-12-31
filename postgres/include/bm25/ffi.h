@@ -94,7 +94,7 @@ extern PGDLLIMPORT int sift_test_build_worker_postings;
 #endif
 typedef bool (*SiftToastRead)(void *arg, uint8 *dst, int len);
 typedef void (*SiftToastWrite)(void *arg, const uint8 *src, int len);
-#define sift_toast_decode ((bool (*)(ToastCompressionId codec, int len, uint8 *history, uint8 *chunk, SiftToastRead read, void *input, SiftToastWrite write, void *output)) sift_vtbl_bm25_host[86])
+#define sift_toast_decode ((bool (*)(ToastCompressionId codec, int len, uint8 *history, uint8 *chunk, SiftToastRead read, void *input, SiftToastWrite write, void *output)) sift_vtbl_bm25_host[79])
 #ifdef SIFT_TESTING
 #define SIFT_FACET_STATS(X) \
 	X(binds) X(chunks) X(dict_chunks) X(superblocks) X(opens) X(docs) X(terms) \
