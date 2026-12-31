@@ -179,6 +179,7 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
     pub fn sift_manifest_new_gen(rel: *mut HostRel, n: u32) -> u64;
+    pub fn sift_catalog() -> *const crate::abi::sift_types::CSiftCatalog;
     pub fn sift_catalog_write_ok() -> bool;
     pub fn sift_pg_raise_status(frame: *mut SiftFfiFrame, st: SiftStatus, err: *const SiftErrBuf) -> !;
     pub fn sift_shm_first(name: *const c_char, reason: *const c_char) -> bool;

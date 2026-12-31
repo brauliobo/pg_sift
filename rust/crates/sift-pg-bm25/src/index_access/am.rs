@@ -28,7 +28,7 @@ struct KeyScan(Option<std::vec::IntoIter<u64>>);
 
 #[pg_entry(relation = index)]
 pub fn sift_ambeginscan(index: &HostRel, keys: i32, _order_bys: i32) -> Result<StartedScan, PgError> {
-    StartedScan::new(index, keys, KeyScan::default())
+    StartedScan::new(index.narrow()?, keys, KeyScan::default())
 }
 
 #[pg_entry]

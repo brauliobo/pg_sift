@@ -10,7 +10,7 @@ use sift_pg_sys::pg::{
 use crate::{guard::opt_slice, zero::zero_slice};
 
 use super::{
-    McxtOps, McxtRef, Pg, PgError, PgOwned,
+    IndexRel, McxtOps, McxtRef, Pg, PgError, PgOwned, RelFields, TableRel,
     entry::{CallScope, FromPg, IntoPg},
     guard,
 };
@@ -34,7 +34,7 @@ impl StartedScan {
     /// Creates the descriptor with `state` behind it, in a memory context of its own: one statement can start
     /// a scan for every row. [`IndexScan::end`] drops the state, or else the memory context that is current now.
     /// The scan cannot order its rows by an operator.
-    pub fn new<T: 'static>(index: &HostRel, keys: i32, state: T) -> Result<Self, PgError> {
+    pub fn new<T: 'static>(index: &IndexRel, keys: i32, state: T) -> Result<Self, PgError> {
         // SAFETY: the index is open, and the guard catches an error of the allocations.
         let (scan, context) = guard(|| unsafe {
             let context = pg::AllocSetContextCreateInternal(
@@ -91,16 +91,16 @@ impl IndexScan<'_> {
     }
 
     #[inline]
-    pub fn index(&self) -> Result<&HostRel, PgError> {
+    pub fn index(&self) -> Result<&IndexRel, PgError> {
         // SAFETY: a scan keeps its index open.
-        unsafe { <&HostRel>::from_pg(self.desc().indexRelation, &CallScope) }
+        unsafe { <&HostRel>::from_pg(self.desc().indexRelation, &CallScope) }?.narrow()
     }
 
     /// The table. A bitmap scan has none.
     #[inline]
-    pub fn heap(&self) -> Result<&HostRel, PgError> {
+    pub fn heap(&self) -> Result<&TableRel, PgError> {
         // SAFETY: a scan that names its table keeps it open.
-        unsafe { <&HostRel>::from_pg(self.desc().heapRelation, &CallScope) }
+        unsafe { <&HostRel>::from_pg(self.desc().heapRelation, &CallScope) }?.narrow()
     }
 
     pub fn keys(&self) -> &[ScanKeyData] {

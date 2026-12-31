@@ -16,8 +16,9 @@ use sift_pg_sys::pg::{
 use std::time::Instant;
 
 use super::{
-    IndexScan, LockMode, McxtOps, McxtRef, OnRelation, OpenRel, Pg, PgError, PgMemCtx, PgOwned, PgVec, RegisteredSnap,
-    RelFields, SnapFields, SqlCall, SqlState, StartedScan,
+    ColumnIndex, IndexRel, IndexScan, LockMode, McxtOps, McxtRef, OnRelation, OpenRel, Pg, PgError, PgMemCtx, PgOwned,
+    PgVec, RegisteredSnap, RelFields, RelKind, SiftTable, SnapFields, SqlCall, SqlState, StartedScan, TableRel,
+    TextIndex,
     borrow::PgRef,
     budget::backend_budget,
     build::{OwnedTupleSlot, PgListBuf, PgSetBuf, SlotKind},
@@ -150,7 +151,7 @@ fn owned_state() -> Result<bool, PgError> {
 fn scan_state(index: u32) -> Result<bool, PgError> {
     let start = DROPS.load(Ordering::Relaxed);
     let dropped = || DROPS.load(Ordering::Relaxed) - start;
-    let index = &*OpenRel::index(index, LockMode::ACCESS_SHARE)?;
+    let index = &*OpenRel::<IndexRel>::open(index, LockMode::ACCESS_SHARE)?;
     let started = |context: &PgMemCtx<'_>| {
         let scan = context.mcxt().switch(|| StartedScan::new(index, 1, Counted))?;
         // SAFETY: the context of the scan outlives its use.
@@ -471,17 +472,20 @@ fn entry_arguments() -> Result<bool, PgError> {
 /// A system table and its first index through the owners of a relation and a snapshot.
 fn open_relations() -> Result<bool, PgError> {
     const PG_CLASS_OID_INDEX: u32 = 2662;
-    let table = OpenRel::table(PG_CLASS, LockMode::ACCESS_SHARE)?;
-    let index = OpenRel::index(PG_CLASS_OID_INDEX, LockMode::ACCESS_SHARE)?;
+    let table = OpenRel::<TableRel>::open(PG_CLASS, LockMode::ACCESS_SHARE)?;
+    let index = OpenRel::<IndexRel>::open(PG_CLASS_OID_INDEX, LockMode::ACCESS_SHARE)?;
     let fields = table.oid() == PG_CLASS
         && (table.kind(), index.kind()) == (b'r', b'i')
         && table.name() == "pg_class"
         && (table.indexed_table(), index.indexed_table()) == (None, Some(PG_CLASS))
         && table.locator() != index.locator()
         && table.blocks()? > 0;
-    let refused = OpenRel::table(PG_CLASS_OID_INDEX, LockMode::ACCESS_SHARE).is_err()
-        && OpenRel::existing(1, LockMode::ACCESS_SHARE)?.is_none()
-        && OpenRel::any(1, LockMode::ACCESS_SHARE).is_err();
+    let refused = OpenRel::<TableRel>::open(PG_CLASS_OID_INDEX, LockMode::ACCESS_SHARE).is_err()
+        && index.narrow::<ColumnIndex>().is_err()
+        && table.narrow::<IndexRel>().is_err()
+        && table.narrow::<SiftTable>().is_err()
+        && OpenRel::<HostRel>::existing(1, LockMode::ACCESS_SHARE)?.is_none()
+        && OpenRel::<HostRel>::open(1, LockMode::ACCESS_SHARE).is_err();
     let snapshot = RegisteredSnap::latest()?;
     let frozen = [snapshot.is_running(2)?, snapshot.register()?.is_running(2)?];
     Ok(fields && refused && frozen == [false, false])
@@ -512,7 +516,7 @@ fn built_values(calls: Calls) -> Result<bool, PgError> {
     set.remove(64)?;
     let refused = set.insert(u32::MAX).is_err();
     let members = refused && set.set().contains(200) && set.into_set().iter().eq([3, 200]);
-    let table = OpenRel::table(PG_CLASS, LockMode::ACCESS_SHARE)?;
+    let table = OpenRel::<TableRel>::open(PG_CLASS, LockMode::ACCESS_SHARE)?;
     let slots = {
         let slot = OwnedTupleSlot::for_table(cx, &table)?;
         // SAFETY: the open table keeps its descriptor.
@@ -522,6 +526,16 @@ fn built_values(calls: Calls) -> Result<bool, PgError> {
         failed && slot.is_empty() && slot.column_count() > 30 && slot.same_columns(&kept) && !slot.same_kind(&kept)
     };
     Ok(nil && numbers && typed && members && slots)
+}
+
+/// The kinds that accept the relation: 1 index, 2 table, 4 `sift`, 8 `sift_col`, 16 `sift_table`.
+fn kinds(oid: u32) -> Result<i64, PgError> {
+    fn is<R: RelKind>(rel: &HostRel, bit: i64) -> i64 {
+        rel.narrow::<R>().map_or(0, |_| bit)
+    }
+    let rel = &*OpenRel::<HostRel>::open(oid, LockMode::ACCESS_SHARE)?;
+    let ours = is::<TextIndex>(rel, 4) | is::<ColumnIndex>(rel, 8) | is::<SiftTable>(rel, 16);
+    Ok(is::<IndexRel>(rel, 1) | is::<TableRel>(rel, 2) | ours)
 }
 
 fn allocated() -> i64 {
@@ -638,6 +652,7 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
             crate::guard::call_host(|err| unsafe { sift_test_fail_and_clean_up(err) })?;
             0
         }
+        48 => kinds(calls.arg as u32)?,
         20 => Err(PgError::new(SqlState::new(b"22012"), "made in Rust").detail("a detail").hint("a hint"))?,
         21 => Err(PgError::from(SiftError::limit("too many", "Use fewer.")).context("while counting"))?,
         27 => i64::from(scan_state(calls.arg as u32)?),

@@ -67,6 +67,8 @@ pub mod planner;
 #[cfg(feature = "host-pg")]
 mod rel;
 #[cfg(feature = "host-pg")]
+mod rel_kind;
+#[cfg(feature = "host-pg")]
 pub(crate) mod report;
 #[cfg(feature = "host-pg")]
 pub mod scan;
@@ -131,6 +133,11 @@ pub use mem::{checked_array_bytes, checked_grow_cap, zero_grown_tail};
 pub use owned::PgOwned;
 #[cfg(feature = "host-pg")]
 pub use rel::{OpenRel, RelFields};
+#[cfg(feature = "host-pg")]
+pub use rel_kind::{
+    AccessMethod, Column, ColumnIndex, IndexRel, Ours, Preagg, PreaggIndex, Projection, ProjectionIndex, RelKind,
+    Scope, ScopeIndex, SiftTable, Table, TableRel, Text, TextIndex,
+};
 #[cfg(feature = "host-pg")]
 pub use scan::{IndexScan, NewKeys, StartedScan, TidBitmap};
 #[cfg(feature = "host-pg")]

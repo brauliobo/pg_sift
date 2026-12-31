@@ -86,6 +86,19 @@ SELECT sift._test_guard(25);
 SELECT sift._test_guard(2) AS usable;
 SELECT sift._test_guard(41) AS relations;
 SELECT sift._test_guard(46) AS built_values;
+-- The kinds that accept a relation. A partitioned index of ours has no storage: it is an index and nothing more.
+CREATE TABLE kind_heap (id int);
+CREATE INDEX kind_btree ON kind_heap (id);
+CREATE INDEX kind_text ON kind_heap USING sift (id);
+CREATE INDEX kind_column ON kind_heap USING sift_col (id);
+CREATE TABLE kind_ours (id int) USING sift_table;
+CREATE VIEW kind_view AS SELECT id FROM kind_heap;
+CREATE TABLE kind_parts (id int) PARTITION BY RANGE (id);
+CREATE INDEX kind_parts_column ON kind_parts USING sift_col (id);
+SELECT rel, sift._test_guard(48, arg => rel::regclass::oid::int4) AS kinds
+FROM unnest(ARRAY['kind_btree', 'kind_column', 'kind_heap', 'kind_ours', 'kind_parts', 'kind_parts_column', 'kind_text', 'kind_view']) rel
+ORDER BY rel COLLATE "C";
+DROP TABLE kind_heap, kind_ours, kind_parts CASCADE;
 SELECT sift._test_guard(26);
 SELECT sift._test_guard(2) AS usable;
 

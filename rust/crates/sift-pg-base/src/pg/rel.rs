@@ -8,7 +8,8 @@ use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_sys::pg::{self, ForkNumber, LOCKMODE, Oid, Relation};
 
-use super::{LockMode, PgError, SqlState, guard};
+use super::rel_kind::narrow;
+use super::{LockMode, PgError, RelKind, guard};
 
 /// What we ask an open relation. A `&HostRel` is one that stays open while the reference lives.
 pub trait RelFields {
@@ -22,6 +23,8 @@ pub trait RelFields {
     fn indexed_table(&self) -> Option<u32>;
     /// The length of the main fork in pages.
     fn blocks(&self) -> Result<u32, PgError>;
+    /// The same relation as one of the kind `R`, or the error 42809 for a relation of another kind.
+    fn narrow<R: RelKind>(&self) -> Result<&R, PgError>;
 }
 
 impl RelFields for HostRel {
@@ -68,31 +71,27 @@ impl RelFields for HostRel {
         // SAFETY: as above.
         guard(|| unsafe { pg::RelationGetNumberOfBlocksInFork(self.as_ptr().cast(), ForkNumber::MAIN_FORKNUM) })
     }
+
+    #[inline]
+    fn narrow<R: RelKind>(&self) -> Result<&R, PgError> {
+        narrow(self)
+    }
 }
 
-/// A relation that this value opened. Drop closes it and releases its lock.
+/// A relation of the kind `R` that this value opened. Drop closes it and releases its lock.
 ///
 /// It belongs to the current transaction. The functions that end a transaction are `unsafe`, and their
 /// caller promises that no such value is left.
 #[derive(Debug)]
-pub struct OpenRel {
+pub struct OpenRel<R: RelKind = HostRel> {
     rel: NonNull<HostRel>,
     unlock: LockMode,
-    backend: PhantomData<*mut ()>,
+    kind: PhantomData<(R, *mut ())>,
 }
 
-impl OpenRel {
-    /// Opens a table, a view or a partitioned table. An index is refused.
-    pub fn table(oid: u32, lock: LockMode) -> Result<Self, PgError> {
-        Self::of_kind(oid, lock, "is not a table", |kind| !matches!(kind, b'i' | b'I' | b'c'))
-    }
-
-    /// Opens an index. Any other relation is refused.
-    pub fn index(oid: u32, lock: LockMode) -> Result<Self, PgError> {
-        Self::of_kind(oid, lock, "is not an index", |kind| matches!(kind, b'i' | b'I'))
-    }
-
-    pub fn any(oid: u32, lock: LockMode) -> Result<Self, PgError> {
+impl<R: RelKind> OpenRel<R> {
+    /// Opens a relation. One of another kind is closed again and refused.
+    pub fn open(oid: u32, lock: LockMode) -> Result<Self, PgError> {
         Self::opened(pg::relation_open, oid, lock)?
             .ok_or_else(|| sift_host::SiftError::invariant(format!("relation {oid} was not opened")).into())
     }
@@ -130,15 +129,6 @@ impl OpenRel {
         NonNull::new(rel).map(|rel| Self { rel, unlock: LockMode::NO_LOCK, backend: PhantomData })
     }
 
-    /// PostgreSQL raises for a wrong kind after it has opened the relation, which then stays open. Here it is closed.
-    fn of_kind(oid: u32, lock: LockMode, wrong: &str, right: impl Fn(u8) -> bool) -> Result<Self, PgError> {
-        let rel = Self::any(oid, lock)?;
-        if right(rel.kind()) {
-            return Ok(rel);
-        }
-        Err(PgError::new(SqlState::new(b"42809"), format!("relation \"{}\" {wrong}", rel.name())))
-    }
-
     fn opened(
         with: unsafe extern "C-unwind" fn(Oid, LOCKMODE) -> Relation,
         oid: u32,
@@ -146,21 +136,25 @@ impl OpenRel {
     ) -> Result<Option<Self>, PgError> {
         // SAFETY: the functions above take any object id, and raise for one that they refuse.
         let rel = guard(|| unsafe { with(oid, lock.as_raw()) })?;
-        Ok(NonNull::new(rel.cast()).map(|rel| Self { rel, unlock: lock, backend: PhantomData }))
+        let Some(rel) = NonNull::new(rel.cast()) else { return Ok(None) };
+        let open = Self { rel, unlock: lock, kind: PhantomData };
+        // SAFETY: `open` holds the relation open, and closes it when the kind is refused.
+        narrow::<R>(unsafe { rel.as_ref() })?;
+        Ok(Some(open))
     }
 }
 
-impl Deref for OpenRel {
-    type Target = HostRel;
+impl<R: RelKind> Deref for OpenRel<R> {
+    type Target = R;
 
     #[inline]
-    fn deref(&self) -> &HostRel {
-        // SAFETY: this value holds the relation open.
-        unsafe { self.rel.as_ref() }
+    fn deref(&self) -> &R {
+        // SAFETY: this value holds the relation open, and `opened` has checked its kind.
+        unsafe { self.rel.cast().as_ref() }
     }
 }
 
-impl Drop for OpenRel {
+impl<R: RelKind> Drop for OpenRel<R> {
     fn drop(&mut self) {
         // SAFETY: this value owns one open of the relation, and closing what is open raises nothing.
         unsafe { pg::relation_close(self.rel.as_ptr().cast(), self.unlock.as_raw()) }
