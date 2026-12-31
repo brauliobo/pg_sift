@@ -4,8 +4,7 @@ pub(super) use super::absorb_rt::sift_pg_f2_store_open;
 pub(super) use super::build_rt::{sift_f2s_input_buildable, sift_f2s_prepare_table_build, sift_scope_storage_build};
 pub(super) use super::cur_rt::{
     sift_f2s_checkpoint_changed, sift_f2s_delta_only, sift_f2s_fresh_snapshot, sift_f2s_named_rows,
-    sift_f2s_pair_journals_current, sift_f2s_pairs_unchanged, sift_f2s_scope_tables_lock_nowait,
-    sift_f2s_scope_tables_unlock,
+    sift_f2s_pair_journals_current, sift_f2s_pairs_unchanged,
 };
 use super::cur_twohop::SCOPE_ROOT_CACHE;
 pub(super) use super::io_api::{sift_scope_dj_read_hdr, sift_scope_plan_synopsis_read_meta};
@@ -30,6 +29,8 @@ pub(super) use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan};
 pub(super) use crate::scope::store::cow::api::{
     sift_scope_cow_link, sift_scope_cow_needs_repack, sift_scope_cow_open, sift_scope_cow_repack,
 };
+use crate::scope::store::pg::pg_try_copy;
+use crate::scope::store::pg::probe::input_locks::InputLocks;
 pub(super) use crate::scope::store::refresh::main_rt::sift_scope_storage_refresh;
 pub(super) use crate::scope::store::rt::*;
 pub(super) use crate::scope::store::types::CManifestRead;
@@ -555,11 +556,12 @@ pub(crate) unsafe fn sift_scope_am_pairs_changed_nowait(
     ledger: *const CDerivedLedger,
 ) -> bool {
     unsafe {
-        let mut locks = ptr::null_mut();
-        let changed = sift_f2s_scope_tables_lock_nowait(index, 0, &mut locks)
-            && scope_pairs_refresh_needed(index, ledger, false, false);
-        sift_f2s_scope_tables_unlock(locks.cast());
-        changed
+        crate::pg_result_val(index, || {
+            let Some(_locks) = InputLocks::of_scope(&*index, 0)? else {
+                return Ok(false);
+            };
+            pg_try_copy(|| scope_pairs_refresh_needed(index, ledger, false, false))
+        })
     }
 }
 pub unsafe extern "C" fn sift_rs_scope_hash_options(

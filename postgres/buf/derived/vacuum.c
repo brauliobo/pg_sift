@@ -133,10 +133,6 @@ static void pg_pred_free(void *a)
 	FreeExecutorState(es);
 }
 static bool w5b_journal_row(void *arg, TupleTableSlot *slot) { return sift_rs_f2b_journal_row_cb(arg, slot); }
-static bool f2s_lock_oid_nowait(Oid oid)
-{
-	return ConditionalLockRelationOid(oid, AccessShareLock);
-}
 static Relation f2s_table_open_fact_nowait(Relation rel)
 {
 	Oid			heap_oid = sift_scope_fact_oid(rel);
@@ -200,7 +196,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_try_index_open_nowait(uint64 u1, void **out_p0, S
 PG_LEAF(SiftStatus sift_f2s_pg_scope_fact_oid(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = sift_scope_fact_oid((Relation) p0);)
 #ifdef SIFT_TESTING
 #endif
-PG_LEAF(SiftStatus sift_f2s_pg_f2s_lock_oid_nowait(uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) f2s_lock_oid_nowait((Oid) u1);)
 PG_LEAF(SiftStatus sift_f2s_pg_conn_relation_oid(void *p0, void *p1, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) sift_conn_relation_oid((Oid) u1, (const char *) p0, (const char *) p1, NoLock, true);)
 PG_LEAF(SiftStatus sift_f2s_pg_relid_relam(uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) sift_relid_relam((Oid) u1);)
 PG_LEAF(SiftStatus sift_f2s_pg_derived_base_oid(void *p0, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) sift_derived_base_oid((Relation) p0, (Oid) u1);)

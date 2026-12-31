@@ -17,10 +17,11 @@ use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
 use crate::scope::store::ckpt_diff_rt::sift_f2b_hook_checkpoint_diff_free;
 use crate::scope::store::cow::api::sift_f2_scope_open_ref;
 use crate::scope::store::lineage::api::sift_f2s_checkpoint_diff;
-use crate::scope::store::pg::sift_pg_w5b_derived_lock_inputs;
+use crate::scope::store::pg::pg_try_copy;
+use crate::scope::store::pg::probe::input_locks::InputLocks;
 use crate::scope::store::pg::{
     sift_pg_w5b_maint_snap, sift_pg_w5b_mcxt_reg_cb, sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed,
-    sift_pg_w5b_scope_tables_lock_nowait, sift_pg_w5b_scope_tables_unlock, sift_pg_w5b_snap_fields,
+    sift_pg_w5b_snap_fields,
 };
 use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
 use crate::scope::store::types::sift_pg_rel_locator_copy;
@@ -519,32 +520,38 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
         ok
     }
 }
-pub(crate) unsafe fn sift_f2s_scope_tables_lock_nowait(rel: *mut HostRel, ord: i32, locks: &mut *mut c_void) -> bool {
-    let mut locked = false;
-    unsafe { crate::pg_result(rel, || sift_pg_w5b_scope_tables_lock_nowait(rel, ord, locks, &mut locked)) };
-    locked
-}
+/// Locks the inputs of a stored summary without waiting, `false` when one is busy. `locks` keeps them until
+/// [`sift_f2s_scope_tables_unlock`].
+///
+/// # Safety
+/// The relation is an index with a stored aggregate or scope summary on the table.
 pub(crate) unsafe fn sift_derived_lock_inputs(
     heap: *mut HostRel,
     index: *mut HostRel,
     locks: &mut *mut c_void,
 ) -> bool {
-    let mut locked = false;
-    unsafe { crate::pg_result(index, || sift_pg_w5b_derived_lock_inputs(heap, index, locks, &mut locked)) };
-    locked
+    // SAFETY: the caller answers for the relations.
+    let held = unsafe { crate::pg_result_val(index, || InputLocks::of_derived(&*heap, &*index)) };
+    *locks = held.map_or(ptr::null_mut(), |held| Box::into_raw(Box::new(held)).cast());
+    !locks.is_null()
 }
-pub(crate) unsafe fn sift_f2s_scope_tables_unlock(locks: *mut sift_abi::PgList) {
-    unsafe { sift_pg_w5b_scope_tables_unlock(locks.cast()) };
+/// # Safety
+/// The locks are null or those of one call of [`sift_derived_lock_inputs`], and nothing uses them after this.
+pub(crate) unsafe fn sift_f2s_scope_tables_unlock(locks: *mut c_void) {
+    if !locks.is_null() {
+        // SAFETY: the caller gives the locks back once.
+        drop(unsafe { Box::from_raw(locks.cast::<InputLocks>()) });
+    }
 }
 pub unsafe extern "C" fn sift_f2_scope_current_nowait(rel: *mut HostRel, ord: i32, current: *mut bool) -> bool {
     unsafe {
-        let mut locks = ptr::null_mut();
-        let locked = sift_f2s_scope_tables_lock_nowait(rel, ord, &mut locks);
-        if locked {
-            *current = sift_f2_scope_current(rel, ord);
-        }
-        sift_f2s_scope_tables_unlock(locks.cast());
-        locked
+        crate::pg_result_val(rel, || {
+            let Some(_locks) = InputLocks::of_scope(&*rel, ord)? else {
+                return Ok(false);
+            };
+            *current = pg_try_copy(|| sift_f2_scope_current(rel, ord))?;
+            Ok(true)
+        })
     }
 }
 pub unsafe extern "C" fn sift_f2s_readiness(rel: *mut HostRel, snap: *mut sift_abi::HostSnap) -> i32 {

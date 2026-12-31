@@ -38,7 +38,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_table_open_collect_derived_vec(u1: u64, out_p0: *mut *mut sift_abi::HostRel);
     pub(super) fn sift_f2s_pg_try_index_open_nowait(u1: u64, out_p0: *mut *mut sift_abi::HostRel);
     pub(super) fn sift_f2s_pg_scope_fact_oid(p0: *mut sift_abi::HostRel, out_u1: *mut u64);
-    pub(super) fn sift_f2s_pg_f2s_lock_oid_nowait(u1: u64, out_u2: *mut u64);
     pub(super) fn sift_f2s_pg_conn_relation_oid(p0: *const core::ffi::c_char, p1: *const core::ffi::c_char, u1: u64, out_u2: *mut u64);
     pub(super) fn sift_f2s_pg_relid_relam(u1: u64, out_u2: *mut u64);
     pub(super) fn sift_f2s_pg_derived_base_oid(p0: *mut sift_abi::HostRel, u1: u64, out_u2: *mut u64);

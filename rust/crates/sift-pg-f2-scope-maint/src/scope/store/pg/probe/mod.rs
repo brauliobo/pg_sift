@@ -1,4 +1,5 @@
 use sift_pg_base::zero::FromZeros;
+pub(crate) mod input_locks;
 pub mod journal;
 pub(crate) mod key_index;
 pub(crate) mod key_probe;
@@ -6,7 +7,7 @@ pub(crate) mod one_hop;
 pub(crate) mod pair_scan;
 use crate::host::{p_bms_free, p_bms_members, p_list_free};
 use crate::scope::store::cfg::structs::{CScopeCfgFull, CScopeKeyDecl};
-use crate::scope::store::pg::phase_stats::{gate_scope_deltas, sift_pg_rel_oid, sift_pg_w5b_rel_is_scope_am};
+use crate::scope::store::pg::phase_stats::gate_scope_deltas;
 use crate::scope::store::pg::{access, host_try_copy};
 use crate::scope::store::pg::{reads, storage};
 use crate::scope::store::{mem_replace, pairs_probe};
@@ -41,13 +42,6 @@ pub(crate) struct ScopeSpecsPrefix {
     pub n: i32,
     pub _pad: i32,
     pub s: [*const ScopeSpecFull; 4],
-}
-#[repr(C)]
-pub(crate) struct ListLookupDeclPrefix {
-    pub(crate) list_path: *mut c_char,
-    pub(crate) fk: *mut c_char,
-    pub(crate) schema: [*mut c_char; 2],
-    pub(crate) relation: [*mut c_char; 2],
 }
 #[derive(Copy, Clone)]
 pub(crate) struct AttrMeta {
@@ -161,161 +155,6 @@ pub(crate) unsafe fn sift_pg_w5b_deltas_clear_ex(
     })?;
     *clear_out = a_u4 == 0;
     Ok(())
-}
-/* ---- Scope / Derived Conditional Table & Index Locking ---- */
-pub(crate) unsafe fn lock_nowait_push(oid: u32, locks: *mut *mut c_void) -> Result<bool, sift_host::SiftError> {
-    let mut a_u2: u64 = 0;
-    sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_f2s_lock_oid_nowait(u64::from(oid), &raw mut a_u2, err)
-    })?;
-    if a_u2 == 0 {
-        return Ok(false);
-    }
-    if let Err(e) = sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_lappend_oid(locks.cast(), u64::from(oid), err)
-    }) {
-        unsafe { sift_pg_sys::pg::UnlockRelationOid(oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK) };
-        return Err(e);
-    }
-    Ok(true)
-}
-pub(crate) unsafe fn lock_inputs_vec(
-    mut tables: Vec<u32>,
-    mut indexes: Vec<u32>,
-    locks: *mut *mut c_void,
-) -> Result<bool, sift_host::SiftError> {
-    tables.sort_unstable();
-    tables.dedup();
-    for &oid in &tables {
-        if !unsafe { lock_nowait_push(oid, locks)? } {
-            return Ok(false);
-        }
-        let Some(rel) = OpenRel::existing(oid, LockMode::NO_LOCK)? else {
-            return Ok(false);
-        };
-        for index in index_oids(&rel)? {
-            let mut derived = 0;
-            // SAFETY: the function takes any object id.
-            sift_pg_base::guard::call_host(|err| unsafe {
-                storage::sift_f2s_pg_am_oid_is_derived(u64::from(index), &raw mut derived, err)
-            })?;
-            if derived == 0 {
-                indexes.push(index);
-            }
-        }
-    }
-    indexes.sort_unstable();
-    for &oid in &indexes {
-        if !unsafe { lock_nowait_push(oid, locks)? } {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-pub(crate) unsafe fn push_input_table(
-    tables: &mut Vec<u32>,
-    fact: u32,
-    schema: *const c_char,
-    name: *const c_char,
-) -> Result<(), sift_host::SiftError> {
-    let mut a_u2: u64 = 0;
-    sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_conn_relation_oid(schema.cast(), name.cast(), u64::from(fact), &raw mut a_u2, err)
-    })?;
-    let oid = a_u2 as u32;
-    if oid != 0 && !tables.contains(&oid) {
-        tables.push(oid);
-    }
-    Ok(())
-}
-pub(crate) unsafe fn lock_scope_tables_inner(
-    rel: *mut HostRel,
-    ord: i32,
-    locks: *mut *mut c_void,
-) -> Result<bool, sift_host::SiftError> {
-    let Some(specs) = (unsafe { scope_specs(rel).as_ref() }) else {
-        return Ok(true);
-    };
-    if ord >= specs.n {
-        return Ok(true);
-    }
-    let s = unsafe { &*specs.s[ord as usize] };
-    let mut fa_u1: u64 = 0;
-    sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_scope_fact_oid(rel.cast(), &raw mut fa_u1, err)
-    })?;
-    let fact = fa_u1 as u32;
-    let mut tables = vec![fact];
-    unsafe { push_input_table(&mut tables, fact, s.rel.schema, s.rel.name)? };
-    if !s.joined.is_null() {
-        let j = unsafe { &*s.joined };
-        unsafe { push_input_table(&mut tables, fact, j.schema, j.name)? };
-    }
-    if !s.via.is_null() {
-        let v = unsafe { &*s.via };
-        unsafe { push_input_table(&mut tables, fact, v.schema, v.name)? };
-    }
-    unsafe { lock_inputs_vec(tables, Vec::new(), locks) }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w5b_scope_tables_lock_nowait(
-    rel: *mut HostRel,
-    ord: i32,
-    locks: *mut *mut c_void,
-    locked_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    *locked_out = unsafe { lock_scope_tables_inner(rel, ord, locks)? };
-    Ok(())
-}
-pub(crate) unsafe fn sift_pg_w5b_derived_lock_inputs(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    locks: *mut *mut c_void,
-    locked_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if sift_pg_w5b_rel_is_scope_am(index) {
-            return sift_pg_w5b_scope_tables_lock_nowait(index, 0, locks, locked_out);
-        }
-        let fact = sift_pg_rel_oid(heap);
-        let mut ba_u2: u64 = 0;
-        sift_pg_base::guard::call_host(|err| {
-            storage::sift_f2s_pg_derived_base_oid(heap.cast(), u64::from(sift_pg_rel_oid(index)), &raw mut ba_u2, err)
-        })?;
-        let base = ba_u2 as u32;
-        let mut tables = Vec::new();
-        let mut indexes = Vec::new();
-        if base != 0 && base != fact {
-            indexes.push(base);
-        }
-        let (_, preagg_am) = crate::scope::store::pg::pg_catalog_ams()?;
-        let mut ra_u2: u64 = 0;
-        sift_pg_base::guard::call_host(|err| {
-            storage::sift_f2s_pg_relid_relam(u64::from(sift_pg_rel_oid(index)), &raw mut ra_u2, err)
-        })?;
-        if ra_u2 as u32 == preagg_am {
-            let mut la_p1 = ptr::null_mut();
-            sift_pg_base::guard::call_host(|err| {
-                storage::sift_f2s_pg_list_lookup_option(index.cast(), &raw mut la_p1, err)
-            })?;
-            if !la_p1.is_null() {
-                let d = &*la_p1.cast::<ListLookupDeclPrefix>();
-                push_input_table(&mut tables, fact, d.schema[0], d.relation[0])?;
-                push_input_table(&mut tables, fact, d.schema[1], d.relation[1])?;
-            }
-        }
-        *locked_out = lock_inputs_vec(tables, indexes, locks)?;
-        Ok(())
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_pg_w5b_scope_tables_unlock(locks: *mut c_void) {
-    unsafe {
-        for oid in sift_pg_base::pg::ast::list_iter_oid(locks.cast()) {
-            sift_pg_sys::pg::UnlockRelationOid(oid, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
-        }
-        p_list_free(locks.cast());
-    }
 }
 /* ---- Pair Relations / Keymap Open / Build Pairs Leads ---- */
 /// A relation with the pairs of two columns, and the unique index of these pairs.
