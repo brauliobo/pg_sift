@@ -39,7 +39,7 @@ use crate::index_access::unique::UniqueBuilder;
 use crate::index_access::{pg_call, pg_ereport, status_from_err, with_mcxt};
 use crate::seg_abi::{CSiftScoreRef, SIFT_ATTR_MAXCOLS};
 use crate::{SiftAnalyzerConfig, SiftSegEntry};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -51,6 +51,8 @@ use sift_bm25::build_plan::{
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::pg_entry;
+use sift_pg_base::sys::pg;
 const KNOB_CREATE_FORMAT1: c_int = 6;
 const KNOB_PAGE_TEXT: c_int = 7;
 const UNIQUE_PARTITIONS: usize = 8;
@@ -627,33 +629,38 @@ fn ambuild_impl(
     }
 }
 /* ---- Direct C-linkage entrypoints (non-dlsym) + worker entrypoint ---- */
-pub unsafe extern "C" fn sift_ambuild(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-) -> *mut sift_abi::handles::IndexBuildResult {
+/// # Safety
+/// Only PostgreSQL may call this, with open relations and the live build information of the index.
+pub unsafe extern "C-unwind" fn sift_ambuild(
+    heap: pg::Relation,
+    index: pg::Relation,
+    info: *mut pg::IndexInfo,
+) -> *mut pg::IndexBuildResult {
+    let (heap, index, info) = (heap.cast(), index.cast(), info.cast());
     pg_call(index, || ambuild_impl(heap, index, info)).cast()
 }
-pub unsafe extern "C" fn sift_ambuildempty(index: *mut HostRel) {
+#[pg_entry(relation = index)]
+pub fn sift_ambuildempty(index: &HostRel) -> Result<(), SiftError> {
+    let index = index.as_ptr();
+    let mut cfg = crate::index_access::zeroed_analyzer_cfg();
+    // SAFETY: PostgreSQL keeps the index open for the call, and the write target is finished before it ends.
     unsafe {
-        pg_call(index, || {
-            let mut cfg = crate::index_access::zeroed_analyzer_cfg();
-            (bm25a_analyzer_cfg_from_index_try(index, &mut cfg))?;
-            let mut wt = ptr::null_mut();
-            (build_wt_begin_rs(index, true, 0, cfg.hash, cfg.tsconfig.as_ptr(), &mut wt))?;
-            bm25a_build_wt_finish_try(wt)
-        });
+        bm25a_analyzer_cfg_from_index_try(index, &mut cfg)?;
+        let mut wt = ptr::null_mut();
+        build_wt_begin_rs(index, true, 0, cfg.hash, cfg.tsconfig.as_ptr(), &mut wt)?;
+        bm25a_build_wt_finish_try(wt)
     }
 }
-pub extern "C" fn sift_ambuildphasename(phase: i64) -> *mut c_char {
-    match build_phase_name(phase) {
-        Some("initializing") => c"initializing".as_ptr().cast_mut(),
-        Some("scanning table") => c"scanning table".as_ptr().cast_mut(),
-        Some("spilling runs") => c"spilling runs".as_ptr().cast_mut(),
-        Some("merging runs") => c"merging runs".as_ptr().cast_mut(),
-        Some("writing segments") => c"writing segments".as_ptr().cast_mut(),
-        _ => ptr::null_mut(),
-    }
+#[pg_entry]
+pub fn sift_ambuildphasename(phase: i64) -> Result<Option<&'static CStr>, SiftError> {
+    Ok(match build_phase_name(phase) {
+        Some("initializing") => Some(c"initializing"),
+        Some("scanning table") => Some(c"scanning table"),
+        Some("spilling runs") => Some(c"spilling runs"),
+        Some("merging runs") => Some(c"merging runs"),
+        Some("writing segments") => Some(c"writing segments"),
+        _ => None,
+    })
 }
 pub unsafe extern "C" fn sift_rs_bm25a_build_worker(
     seg: *mut sift_abi::handles::DsmSegment,

@@ -30,6 +30,8 @@ pub mod frame;
 pub mod gateway;
 #[cfg(feature = "host-pg")]
 mod guard;
+#[cfg(feature = "host-pg")]
+pub mod index_am;
 mod leaf;
 #[cfg(feature = "host-pg")]
 pub mod list;

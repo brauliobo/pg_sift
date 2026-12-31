@@ -27,12 +27,12 @@ const NO_ROW: ItemPointerData = ItemPointerData { ip_blkid: BlockIdData { bi_hi:
 struct KeyScan(Option<std::vec::IntoIter<u64>>);
 
 #[pg_entry(relation = index)]
-pub(crate) fn sift_ambeginscan(index: &HostRel, keys: i32, _order_bys: i32) -> Result<StartedScan, PgError> {
+pub fn sift_ambeginscan(index: &HostRel, keys: i32, _order_bys: i32) -> Result<StartedScan, PgError> {
     StartedScan::new(index, keys, KeyScan::default())
 }
 
 #[pg_entry]
-pub(crate) fn sift_amrescan(
+pub fn sift_amrescan(
     mut scan: IndexScan<'_>,
     keys: NewKeys<'_>,
     _key_count: i32,
@@ -45,7 +45,7 @@ pub(crate) fn sift_amrescan(
 }
 
 #[pg_entry]
-pub(crate) fn sift_amgettuple(mut scan: IndexScan<'_>, _direction: ScanDirection) -> Result<bool, PgError> {
+pub fn sift_amgettuple(mut scan: IndexScan<'_>, _direction: ScanDirection) -> Result<bool, PgError> {
     if scan.state::<KeyScan>()?.0.is_none() {
         let rows = in_work_context(|_| unique::rows_with_key(&scan))?;
         scan.state::<KeyScan>()?.0 = Some(rows.into_iter());
@@ -59,18 +59,16 @@ pub(crate) fn sift_amgettuple(mut scan: IndexScan<'_>, _direction: ScanDirection
 }
 
 #[pg_entry]
-pub(crate) fn sift_amgetbitmap(mut scan: IndexScan<'_>, mut bitmap: TidBitmap<'_>) -> Result<i64, PgError> {
-    // SAFETY: reads the clock.
-    let began = unsafe { bm25a_now_us() };
+pub fn sift_amgetbitmap(mut scan: IndexScan<'_>, mut bitmap: TidBitmap<'_>) -> Result<i64, PgError> {
+    let began = bm25a_now_us();
     let found = in_work_context(|work| search(&mut scan, &mut bitmap, work));
-    // SAFETY: as above.
-    let elapsed = unsafe { bm25a_now_us() } - began;
+    let elapsed = bm25a_now_us() - began;
     let noted = guard(|| crate::bm25::sift_pacer_note_foreground(elapsed));
     found.and_then(|rows| noted.map(|()| rows))
 }
 
 #[pg_entry]
-pub(crate) fn sift_amendscan(mut scan: IndexScan<'_>) -> Result<(), PgError> {
+pub fn sift_amendscan(mut scan: IndexScan<'_>) -> Result<(), PgError> {
     scan.end::<KeyScan>()
 }
 

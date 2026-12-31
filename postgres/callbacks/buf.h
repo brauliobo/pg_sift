@@ -563,5 +563,5 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_worker_paced ((bool (*)(void)) sift_vtbl_runtime_crt[59])
 #define sift_xid_cache_status ((SiftXidStatus (*)(SiftXidCache *c, TransactionId xid)) sift_vtbl_runtime_crt[61])
 #define sift_xid_horizon_init ((void (*)(SiftXidHorizonCache *c, FullTransactionId horizon)) sift_vtbl_runtime_crt[62])
-#define zone_is_utc ((bool (*)(const pg_tz *tz)) sift_vtbl_runtime_host_pg[117])
+#define zone_is_utc ((bool (*)(const pg_tz *tz)) sift_vtbl_runtime_host_pg[116])
 #endif

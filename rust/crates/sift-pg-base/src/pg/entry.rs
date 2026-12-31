@@ -85,12 +85,24 @@ macro_rules! plain {
 }
 
 plain!(bool, i8, i16, i32, i64, u8, u16, u32, u64, usize, f32, f64, ScanDirection);
+#[cfg(not(feature = "pg17"))]
+plain!(sift_pg_sys::pg::CompareType);
 
 impl IntoPg for () {
     type Raw = ();
 
     #[inline]
     fn into_pg(self) {}
+}
+
+/// A text that PostgreSQL only reads. `None` is a null pointer.
+impl IntoPg for Option<&'static core::ffi::CStr> {
+    type Raw = *mut core::ffi::c_char;
+
+    #[inline]
+    fn into_pg(self) -> *mut core::ffi::c_char {
+        self.map_or(core::ptr::null_mut(), |text| text.as_ptr().cast_mut())
+    }
 }
 
 impl IntoPg for (bool, u64) {

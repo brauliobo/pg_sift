@@ -498,7 +498,7 @@ pub fn statement_start() -> Result<(), SiftError> {
 }
 pub use sift_pg_base::pg::check_interrupts;
 pub fn timestamp() -> Result<u64, SiftError> {
-    unsafe { Ok(GetCurrentTimestamp() as u64) }
+    Ok(GetCurrentTimestamp() as u64)
 }
 pub fn subtransaction() -> Result<u64, SiftError> {
     unsafe { Ok(u64::from(GetCurrentSubTransactionId())) }

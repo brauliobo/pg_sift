@@ -87,7 +87,7 @@ pub(crate) unsafe fn space_move_rs(
 }
 fn begin_space_step(written: &mut u64) -> (i64, CSiftSegEntry) {
     *written = 0;
-    (unsafe { GetCurrentTimestamp() }, CSiftSegEntry::default())
+    (GetCurrentTimestamp(), CSiftSegEntry::default())
 }
 unsafe fn log_space_step(
     rel: *mut sift_abi::HostRel,

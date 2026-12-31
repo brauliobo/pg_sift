@@ -1,6 +1,6 @@
 use sift_pg_base::zero::FromZeros;
-pub(crate) mod am;
-pub(crate) mod build;
+pub mod am;
+pub mod build;
 pub(crate) mod custom_scan;
 pub(crate) mod doc;
 pub(crate) mod facet;

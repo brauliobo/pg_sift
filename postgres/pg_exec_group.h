@@ -184,13 +184,6 @@ extern Node *sift_pg_append_part_prune(const PlannedStmt *stmt, const Plan *plan
 #include "bm25/query/query.h"
 #define PG_TRY_LEAF(err, body) \
 	do { SiftStatus _st; SIFT_HOST_TRY((err), _st) { body; } SIFT_HOST_CATCH(); return _st; } while (0)
-typedef struct Bm25aScanKey
-{
-	AttrNumber attno;
-	uint16 strategy;
-	bool is_null;
-	Datum arg;
-} Bm25aScanKey;
 typedef struct Bm25aIndexInfo
 {
 	Oid relid, heap_relid;

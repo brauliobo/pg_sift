@@ -10,6 +10,8 @@ mod bm25_host_table;
 mod col;
 #[cfg(any(feature = "host-embed", feature = "testing"))]
 mod embed_regex;
+#[cfg(feature = "host-pg")]
+pub mod entries;
 mod f1_host_table;
 pub mod f2;
 #[cfg(feature = "host-pg")]

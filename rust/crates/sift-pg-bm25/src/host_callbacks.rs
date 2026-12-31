@@ -106,20 +106,10 @@ pub static sift_vtbl_bm25_host: sift_pg_base::FnTable<87> = sift_pg_base::FnTabl
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<33> = sift_pg_base::FnTable([
+pub static sift_vtbl_bm25_host_pg: sift_pg_base::FnTable<23> = sift_pg_base::FnTable([
     crate::planner_maintenance::hook_callbacks::bm25_heap_check_tramp_rs as *const (),
     crate::planner_maintenance::hook_callbacks::bm25_returning_lookup_rs as *const (),
     crate::planner_maintenance::exports::bm25_wbuf_dsm_init_cb as *const (),
-    crate::index_access::am::sift_ambeginscan as *const (),
-    crate::index_access::build::sift_ambuild as *const (),
-    crate::index_access::build::sift_ambuildempty as *const (),
-    crate::index_access::build::sift_ambuildphasename as *const (),
-    crate::planner_maintenance::exports_plan::sift_amcostestimate as *const (),
-    crate::index_access::am::sift_amendscan as *const (),
-    crate::index_access::am::sift_amgetbitmap as *const (),
-    crate::index_access::am::sift_amgettuple as *const (),
-    crate::planner_maintenance::exports::sift_aminsert as *const (),
-    crate::index_access::am::sift_amrescan as *const (),
     crate::index_access::funcs::sift_bm25_call_quiet as *const (),
     crate::index_access::doc::sift_bm25_keys_doc as *const (),
     crate::entry::doc_api::sift_bm25_unique_terms as *const (),

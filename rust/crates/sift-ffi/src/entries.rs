@@ -1,0 +1,53 @@
+//! What PostgreSQL gets from the library, wired from the crates that implement it.
+
+use sift_pg_base::pg::index_am::{IndexAmHandle, NO_INDEX_AM};
+use sift_pg_base::pg::{PgError, SqlCall, pg_entry};
+use sift_pg_base::sys::pg::IndexAmRoutine;
+#[cfg(not(feature = "pg17"))]
+use sift_pg_base::sys::pg::{CompareType, InvalidStrategy, StrategyNumber};
+use sift_pg_bm25::index_access::{am, build};
+use sift_pg_bm25::planner_maintenance::{exports, exports_plan};
+
+const STRATEGY_KEY_EQUAL: u16 = 3;
+
+const TEXT_INDEX: IndexAmRoutine = IndexAmRoutine {
+    amstrategies: STRATEGY_KEY_EQUAL,
+    amcanunique: true,
+    amcanmulticol: true,
+    amcanbuildparallel: true,
+    amcaninclude: true,
+    amusemaintenanceworkmem: true,
+    ambuild: Some(build::sift_ambuild),
+    ambuildempty: Some(build::sift_ambuildempty),
+    aminsert: Some(exports::sift_aminsert),
+    ambulkdelete: Some(exports::sift_ambulkdelete),
+    amvacuumcleanup: Some(exports::sift_amvacuumcleanup),
+    amcostestimate: Some(exports_plan::sift_amcostestimate),
+    amoptions: Some(crate::sys::crt::catalog_callbacks::sift_rs_amoptions),
+    ambuildphasename: Some(build::sift_ambuildphasename),
+    amvalidate: Some(text_index_validate),
+    ambeginscan: Some(am::sift_ambeginscan),
+    amrescan: Some(am::sift_amrescan),
+    amgettuple: Some(am::sift_amgettuple),
+    amgetbitmap: Some(am::sift_amgetbitmap),
+    amendscan: Some(am::sift_amendscan),
+    #[cfg(not(feature = "pg17"))]
+    amtranslatecmptype: Some(text_index_strategy),
+    ..NO_INDEX_AM
+};
+
+#[pg_entry(sql)]
+pub fn sift_handler(_call: SqlCall<'_>) -> Result<IndexAmHandle, PgError> {
+    IndexAmHandle::new(&TEXT_INDEX)
+}
+
+#[pg_entry]
+fn text_index_validate(_operator_class: u32) -> Result<bool, PgError> {
+    Ok(true)
+}
+
+#[cfg(not(feature = "pg17"))]
+#[pg_entry]
+fn text_index_strategy(comparison: CompareType, _family: u32) -> Result<StrategyNumber, PgError> {
+    Ok(if comparison == CompareType::COMPARE_EQ { STRATEGY_KEY_EQUAL } else { InvalidStrategy })
+}

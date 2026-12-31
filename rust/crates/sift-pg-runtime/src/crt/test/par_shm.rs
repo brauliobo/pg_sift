@@ -409,7 +409,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             if a.p0.is_null() {
                 return Err(ct_err("sift test: the maintenance queue is not there"));
             }
-            let start = unsafe { GetCurrentTimestamp() };
+            let start = GetCurrentTimestamp();
             for n in 0..iters {
                 if what == 0 {
                     a.n1 = 1;
@@ -424,7 +424,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
                     pg_f1_check_int()?;
                 }
             }
-            Ok(Some((unsafe { GetCurrentTimestamp() } - start) as u64))
+            Ok(Some((GetCurrentTimestamp() - start) as u64))
         }
         75 => {
             let claimed = test_claim_lease()?;

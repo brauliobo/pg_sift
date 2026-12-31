@@ -126,9 +126,12 @@ pub unsafe extern "C" fn sift_relopt_removed_notice(name: *const c_char) {
         unsafe { core_ereport(PG_NOTICE, 0, &msg, Some(&hint), None) };
     }
 }
-pub unsafe extern "C" fn sift_rs_amoptions(reloptions: u64, validate: bool) -> *mut c_void {
+pub unsafe extern "C-unwind" fn sift_rs_amoptions(
+    reloptions: sift_pg_base::sys::pg::Datum,
+    validate: bool,
+) -> *mut sift_pg_base::sys::pg::bytea {
     let mut r = EntryReloptions::default();
-    r.u64s_0 = reloptions;
+    r.u64s_0 = reloptions as u64;
     r.b0 = validate;
     unsafe {
         pg_global::call(|err| r.call(err));

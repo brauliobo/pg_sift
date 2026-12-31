@@ -250,7 +250,7 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_worker_register ((bool (*)(SiftWorkerKind kind, const char *subject, Datum main_arg)) sift_vtbl_runtime_crt_host[108])
 #define unclaim ((void (*)(Relation index, uint64 gen)) sift_vtbl_bm25_planner_maintenance_exports[2])
 #define xtime_bound ((int (*)(Oid coltype, Oid argtype, Datum d, int *strat, int64 *v)) sift_vtbl_col_am[14])
-#define zone_cover ((void (*)(ZoneOff *z, int64 lo, int64 hi)) sift_vtbl_runtime_host_pg[116])
-#define zone_is_utc ((bool (*)(const pg_tz *tz)) sift_vtbl_runtime_host_pg[117])
+#define zone_cover ((void (*)(ZoneOff *z, int64 lo, int64 hi)) sift_vtbl_runtime_host_pg[115])
+#define zone_is_utc ((bool (*)(const pg_tz *tz)) sift_vtbl_runtime_host_pg[116])
 #define zone_open ((ZoneOff * (*)(MemoryContext cxt, const pg_tz *tz)) sift_vtbl_runtime_host_pg[2])
 #endif

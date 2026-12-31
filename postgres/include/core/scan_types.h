@@ -652,7 +652,6 @@ extern void sift_inspect_maintain_table_acl(Relation rel);
 extern const SiftInspectOps *sift_meta_inspect_ops(SiftMetaPeek peek, bool table);
 extern const SiftInspectOps *sift_meta_quarantine_ops(SiftMetaPeek peek);
 struct SiftAnalyzerConfig;
-extern PGDLLEXPORT Datum sift_handler(PG_FUNCTION_ARGS);
 extern Datum sift_result_row(FunctionCallInfo fcinfo, Datum *values, bool *nulls);
 extern PGDLLEXPORT Datum sift_match(PG_FUNCTION_ARGS);			/* (text, text) bool */
 extern PGDLLEXPORT Datum sift_match_idx(PG_FUNCTION_ARGS);		/* (text, text, oid) bool */

@@ -588,7 +588,7 @@ typedef struct SiftMultiRange
 	uint64		len;
 } SiftMultiRange;
 extern uint64 sift_sr_prefetch_multi(const SiftMultiRange *ranges, int n);
-#define sift_sr_ahead ((void (*)(SiftStreamReader *sr, SiftSrAheadFn next, void *arg, uint64 upto)) sift_vtbl_runtime_host_pg[108])
+#define sift_sr_ahead ((void (*)(SiftStreamReader *sr, SiftSrAheadFn next, void *arg, uint64 upto)) sift_vtbl_runtime_host_pg[107])
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_ahead_cold;
 extern uint64 sift_test_sr_demand;

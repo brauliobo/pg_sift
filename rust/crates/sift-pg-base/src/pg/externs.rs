@@ -79,7 +79,7 @@ unsafe extern "C" {
     pub fn get_op_opfamily_strategy(opno: u32, opfamily: u32) -> c_int;
     pub fn GetSessionUserId() -> u32;
     pub fn GetCurrentSubTransactionId() -> u32;
-    pub fn GetCurrentTimestamp() -> i64;
+    pub safe fn GetCurrentTimestamp() -> i64;
     pub fn GetCurrentCommandId(used: bool) -> u32;
     pub fn RecoveryInProgress() -> bool;
     pub fn IsTransactionState() -> bool;

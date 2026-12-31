@@ -206,7 +206,7 @@ pub(crate) fn sift_f2_pg_recovery() -> bool {
 }
 #[inline]
 pub(crate) fn sift_f2_pg_now_us() -> i64 {
-    unsafe { GetCurrentTimestamp() }
+    GetCurrentTimestamp()
 }
 #[inline]
 pub(crate) fn sift_f2_pg_top_fxid() -> u64 {

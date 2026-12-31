@@ -635,7 +635,7 @@ pub unsafe fn sift_r3_gpu_pid_gone(pid: i32) -> bool {
     rc != 0 && std::io::Error::last_os_error().raw_os_error().unwrap_or(0) == crate::shared::f2::storage::ESRCH
 }
 pub unsafe fn sift_r3_gpu_now_us() -> u64 {
-    unsafe { crate::pg::externs::GetCurrentTimestamp() as u64 }
+    crate::pg::externs::GetCurrentTimestamp() as u64
 }
 pub unsafe fn sift_r3_gpu_my_proc(pid_out: &mut i32, procno_out: &mut i32) {
     unsafe {

@@ -14,8 +14,8 @@ use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BufFileReadExact, BufFileSeek, EXCLUSIVE_LOCK,
     ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit, FreeExecutorState, GetTransactionSnapshot, LockTuple,
     OidOutputFunctionCall, PushActiveSnapshot, RelationGetNumberOfBlocksInFork, TUPLESORT_RANDOMACCESS, UnlockTuple,
-    XactLockTableWait, deconstruct_array, get_typlenbyvalalign, pg_class_aclcheck,
-    sift_rel_must_exist, table_close, table_open, tuplesort_begin_datum,
+    XactLockTableWait, deconstruct_array, get_typlenbyvalalign, pg_class_aclcheck, sift_rel_must_exist, table_close,
+    table_open, tuplesort_begin_datum,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;

@@ -8,6 +8,7 @@ use crate::planner_maintenance::plan::{build, path};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftDirSnapshot;
+use sift_pg_base::sys::pg;
 /// C-ABI mirror of `ScoreRefs` (`src/bm25/ffi.h`).
 #[repr(C)]
 #[derive(Debug)]
@@ -131,7 +132,7 @@ bm25_exports! {
     pub unsafe extern "C" fn sift_maintenance_busy(index: *mut sift_abi::HostRel) -> bool => val(index, false, seg_sql::maintenance_busy(index));
 }
 bm25_exports! {
-    pub unsafe extern "C" fn sift_amcostestimate(root: *mut sift_abi::HostPlannerInfo, path: *mut sift_abi::handles::IndexPath, loop_count: f64, st: *mut f64, tot: *mut f64, sel: *mut f64, cor: *mut f64, pg: *mut f64) => void(ptr::null_mut(), { [*st, *tot, *sel, *cor, *pg] = path::amcostestimate(root, path.cast(), loop_count)?; Ok(()) });
+    pub unsafe extern "C-unwind" fn sift_amcostestimate(root: *mut pg::PlannerInfo, index_path: *mut pg::IndexPath, loop_count: f64, startup: *mut f64, total: *mut f64, selectivity: *mut f64, correlation: *mut f64, pages: *mut f64) => void(ptr::null_mut(), { [*startup, *total, *selectivity, *correlation, *pages] = path::amcostestimate(root.cast(), index_path.cast(), loop_count)?; Ok(()) });
     pub unsafe extern "C" fn sift_finish_plan(stmt: *mut sift_abi::handles::PlannedStmt, scans: bool) => void(ptr::null_mut(), plan::finish_plan(stmt.cast(), scans));
     pub unsafe extern "C" fn sift_bm25_stats_snap(index: *mut sift_abi::HostRel, snap: *const SiftDirSnapshot, st: *mut CSiftIndexStats) => void(index, seg_sql::bm25_stats_snap(index, snap.cast(), st));
     pub unsafe extern "C" fn sift_bm25_stats(index: *mut sift_abi::HostRel, st: *mut CSiftIndexStats) => void(index, seg_sql::bm25_stats(index, st));

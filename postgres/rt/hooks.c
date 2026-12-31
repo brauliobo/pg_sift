@@ -62,7 +62,6 @@
 #include "col/ffi.h"
 #include "postgres/callbacks/rt.h"
 PG_MODULE_MAGIC_EXT(.name = "pg_sift", .version = SIFT_BUILD_ID);
-PG_FUNCTION_INFO_V1(sift_handler);
 PG_FUNCTION_INFO_V1(sift_match);
 PG_FUNCTION_INFO_V1(sift_match_idx);
 PG_FUNCTION_INFO_V1(sift_match_support);
@@ -128,8 +127,7 @@ static int	test_masks = 0;
 StaticAssertDecl(sizeof(QuarEntry) == 264 && offsetof(QuarEntry, reason) == 44 && offsetof(QuarEntry, refused_scans) == 256, "QuarEntry ABI");
 StaticAssertDecl(BLCKSZ - MAXALIGN(SizeOfPageHeaderData) == 8168 && SIFT_OFFMASK_WORDS == 8 && offsetof(SiftVis, heap_pages) + sizeof(int64) == sizeof(SiftVis), "SiftVis ABI");
 extern Datum sift_rs_core_cb(uint32 id, void *a, uint64 b);
-#define sift_rs_amoptions ((bytea *(*)(Datum reloptions, bool validate)) sift_vtbl_runtime_host_pg[87])
-#define sift_rs_vis_stream_next ((SiftStatus (*)(SiftVis *v, BlockNumber *out_blk, uint64 *out_seq, SiftErrBuf *err)) sift_vtbl_runtime_host_pg[106])
+#define sift_rs_vis_stream_next ((SiftStatus (*)(SiftVis *v, BlockNumber *out_blk, uint64 *out_seq, SiftErrBuf *err)) sift_vtbl_runtime_host_pg[105])
 static const relopt_parse_elt sift_relopt_tab[] = {
 	SIFT_MAINT_RELOPTS,
 	{"k1", RELOPT_TYPE_REAL, offsetof(SiftOptions, k1)}, {"b", RELOPT_TYPE_REAL, offsetof(SiftOptions, b)},
@@ -142,10 +140,6 @@ static const relopt_parse_elt sift_relopt_tab[] = {
 	{"dead_rewrite_pct", RELOPT_TYPE_INT, offsetof(SiftOptions, dead_rewrite_pct)}, {"vacuum_truncate", RELOPT_TYPE_BOOL, offsetof(SiftOptions, vacuum_truncate)},
 };
 static relopt_kind sift_relopt_kind;
-static bool sift_amvalidate(Oid o pg_attribute_unused()) { return true; }
-#if PG_VERSION_NUM >= 180000
-static StrategyNumber sift_amtranslatecmptype(CompareType c, Oid o pg_attribute_unused()) { return c == COMPARE_EQ ? SIFT_STRATEGY_KEY_EQUAL : InvalidStrategy; }
-#endif
 static void dir_init_cb(SIFT_DSM_INIT_ARGS) { sift_rs_core_cb(2, ptr, 0); }
 static void qset_init_cb(SIFT_DSM_INIT_ARGS) { sift_rs_core_cb(3, ptr, 0); }
 static void quar_init_cb(SIFT_DSM_INIT_ARGS) { sift_rs_core_cb(4, ptr, 0); }
@@ -672,30 +666,6 @@ Datum sift_result_row(FunctionCallInfo fcinfo, Datum *values, bool *nulls) {
 	TupleDesc	td;
 	SIFT_INVARIANT(get_call_result_type(fcinfo, NULL, &td) == TYPEFUNC_COMPOSITE, "return type must be a row type");
 	return HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(td), values, nulls));
-}
-Datum sift_handler(PG_FUNCTION_ARGS)
-{
-	IndexAmRoutine *am = sift_am_routine(SIFT_STRATEGY_KEY_EQUAL, 0, false);
-	am->amparallelvacuumoptions = 0;
-	am->amcaninclude = am->amcanmulticol = am->amcanunique = true;
-	am->ambuild = sift_ambuild;
-	am->ambuildempty = sift_ambuildempty;
-	am->aminsert = sift_aminsert;
-	am->ambulkdelete = sift_ambulkdelete;
-	am->amvacuumcleanup = sift_amvacuumcleanup;
-	am->amcostestimate = sift_amcostestimate;
-	am->amoptions = sift_rs_amoptions;
-	am->ambuildphasename = sift_ambuildphasename;
-	am->amvalidate = sift_amvalidate;
-	am->ambeginscan = sift_ambeginscan;
-	am->amrescan = sift_amrescan;
-	am->amgetbitmap = sift_amgetbitmap;
-	am->amgettuple = sift_amgettuple;
-#if PG_VERSION_NUM >= 180000
-	am->amtranslatecmptype = sift_amtranslatecmptype;
-#endif
-	am->amendscan = sift_amendscan;
-	PG_RETURN_POINTER(am);
 }
 Datum sift_quarantine_rows(PG_FUNCTION_ARGS) { return sift_rs_core_cb(10, fcinfo, 0); }
 Datum sift_meta_quarantined(PG_FUNCTION_ARGS) { PG_RETURN_BOOL(sift_rs_core_cb(11, NULL, PG_GETARG_OID(0)) != 0); }

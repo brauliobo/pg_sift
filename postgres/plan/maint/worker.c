@@ -427,9 +427,9 @@ AP_PG_CALL(sift_ap_invoke_ptr_u32_bool_int_ptr, (void * fn_ptr, uint32 x0, bool 
 AP_PG_CALL(sift_ap_invoke_void_ptr_bool_int, (void * fn_ptr, void * x0, bool x1, int x2, uint64 *out, SiftErrBuf *err), *out=AP_V0(((void (*) (void *, bool, int)) fn_ptr)(x0, x1, x2)))
 AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_u32_ptr,
 		   (void * fn_ptr, void * x0, void * x1, uint32 x2, void * x3, void **out, SiftErrBuf *err), *out = ((void *(*) (void *, void *, uint32, void *)) fn_ptr)(x0, x1, x2, x3))
-#define sift_rs_maint_vaccleanup_body_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[103])
-#define sift_rs_maint_online_fallback_body ((void (*)(const SiftMaintOps *ops, Relation index, int elevel)) sift_vtbl_runtime_host_pg[92])
-#define sift_rs_maint_rel_vac_wait_body ((void (*)(SiftMaintShmem *m, Oid relid)) sift_vtbl_runtime_host_pg[98])
+#define sift_rs_maint_vaccleanup_body_cb ((void (*)(void *arg)) sift_vtbl_runtime_host_pg[102])
+#define sift_rs_maint_online_fallback_body ((void (*)(const SiftMaintOps *ops, Relation index, int elevel)) sift_vtbl_runtime_host_pg[91])
+#define sift_rs_maint_rel_vac_wait_body ((void (*)(SiftMaintShmem *m, Oid relid)) sift_vtbl_runtime_host_pg[97])
 SiftStatus sift_pg_maint_index_get_relation(int64 i_1, uint64 u_1, uint64 *u_2, uint64 *u_3, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Oid			heap = IndexGetRelation((Oid) u_1, true);
 		LOCKMODE	mode = (LOCKMODE) i_1;

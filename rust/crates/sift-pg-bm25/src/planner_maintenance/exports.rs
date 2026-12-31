@@ -5,9 +5,9 @@ use crate::guard::run_ffi;
 use crate::pg::frame::{pg_rs_call, pg_rs_call_out};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::ffi::CItemPointerData;
 use sift_f2_wire::page::{PgPageHeader, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
+use sift_pg_base::sys::pg;
 #[inline]
 unsafe fn page_data_used(page: *mut PgPageHeader) -> (*mut u8, usize) {
     unsafe {
@@ -54,21 +54,18 @@ pub static sift_vtbl_bm25_planner_maintenance_exports: sift_pg_base::FnTable<3> 
     unclaim as *const (),
 ]);
 macro_rules! bm25_exports {
-    ($($(#[$m:meta])* $v:vis unsafe extern "C" fn $n:ident($($a:ident: $t:ty),* $(,)?) => void($rel:expr, $b:expr);)*) => {
-        $($(#[$m])* $v unsafe extern "C" fn $n($($a: $t),*) { unsafe { call_void($rel, || $b) } })*
+    ($($(#[$m:meta])* $v:vis unsafe $(extern $abi:literal)? fn $n:ident($($a:ident: $t:ty),* $(,)?) => void($rel:expr, $b:expr);)*) => {
+        $($(#[$m])* $v unsafe $(extern $abi)? fn $n($($a: $t),*) { unsafe { call_void($rel, || $b) } })*
     };
-    ($($(#[$m:meta])* $v:vis unsafe extern "C" fn $n:ident($($a:ident: $t:ty),* $(,)?) -> $r:ty => val($rel:expr, $init:expr, $b:expr);)*) => {
-        $($(#[$m])* $v unsafe extern "C" fn $n($($a: $t),*) -> $r { unsafe { call_val($rel, $init, || $b) } })*
-    };
-    ($($(#[$m:meta])* $v:vis unsafe fn $n:ident($($a:ident: $t:ty),* $(,)?) -> $r:ty => val($rel:expr, $init:expr, $b:expr);)*) => {
-        $($(#[$m])* $v unsafe fn $n($($a: $t),*) -> $r { unsafe { call_val($rel, $init, || $b) } })*
+    ($($(#[$m:meta])* $v:vis unsafe $(extern $abi:literal)? fn $n:ident($($a:ident: $t:ty),* $(,)?) -> $r:ty => val($rel:expr, $init:expr, $b:expr);)*) => {
+        $($(#[$m])* $v unsafe $(extern $abi)? fn $n($($a: $t),*) -> $r { unsafe { call_val($rel, $init, || $b) } })*
     };
 }
 pub(super) use bm25_exports;
 bm25_exports! {
     #[unsafe(no_mangle)] pub unsafe extern "C" fn sift_wbuf_seal(index: *mut sift_abi::HostRel, force: bool) -> u64 => val(index, 0, wbuf::wbuf_seal(index, force));
     #[unsafe(no_mangle)] pub unsafe extern "C" fn sift_wbuf_seal_vacuum(index: *mut sift_abi::HostRel) -> u64 => val(index, 0, wbuf::wbuf_seal_vacuum(index));
-    pub unsafe extern "C" fn sift_aminsert(index: *mut sift_abi::HostRel, values: *mut usize, isnull: *mut bool, ht_ctid: *mut CItemPointerData, heap: *mut sift_abi::HostRel, check_unique: c_int, _index_unchanged: bool, index_info: *mut sift_abi::PgIndexInfo) -> bool => val(index, false, { wbuf::aminsert( index, values.cast(), isnull.cast(), ht_ctid.cast(), heap, index_info.cast(), i64::from(check_unique), ) });
+    pub unsafe extern "C-unwind" fn sift_aminsert(index: pg::Relation, values: *mut pg::Datum, nulls: *mut bool, row: pg::ItemPointer, heap: pg::Relation, check_unique: pg::IndexUniqueCheck, _unchanged: bool, info: *mut pg::IndexInfo) -> bool => val(index.cast(), false, wbuf::aminsert(index.cast(), values.cast(), nulls.cast(), row.cast(), heap.cast(), info.cast(), i64::from(check_unique.0)));
     pub unsafe extern "C" fn sift_wbuf_has_docs(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry) -> bool => val(index, false, wread::wbuf_has_docs(index, &*entry));
     pub unsafe extern "C" fn sift_wbuf_bulkdelete(index: *mut sift_abi::HostRel, entry: *const SiftSegEntry, cb: RowIsDead, cbstate: *mut c_void, stats: *mut sift_abi::handles::IndexBulkDeleteResult) -> i64 => val(index, 0, { wread::wbuf_bulkdelete(index, &*entry, DeadRows(cb, cbstate), stats.cast()) });
     #[unsafe(no_mangle)] pub unsafe extern "C" fn claim(index: *mut sift_abi::HostRel, seg_gen: u64, wait: bool) -> bool => val(index, false, step::claim(index, seg_gen, wait));
@@ -93,4 +90,16 @@ bm25_exports! {
     #[unsafe(no_mangle)] unsafe extern "C" fn bm25_stage_subxact(commit: bool, abort: bool, mine: u32, parent: u32) => void(ptr::null_mut(), { wbuf::stage_subxact(abort, commit, mine, parent); Ok(()) });
     #[unsafe(no_mangle)] unsafe extern "C" fn bm25_rel_paths(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelOptInfo, rti: u32, rte: *mut sift_abi::handles::RangeTblEntry) => void(ptr::null_mut(), { super::plan::set_rel_pathlist(root, rel, rti, rte.cast()) });
     #[unsafe(no_mangle)] unsafe extern "C" fn bm25_join_paths(root: *mut sift_abi::HostPlannerInfo, join: *mut sift_abi::HostRelOptInfo, outer: *mut sift_abi::HostRelOptInfo, inner: *mut sift_abi::HostRelOptInfo, kind: i32, extra: *mut sift_abi::handles::JoinPathExtraData) => void(ptr::null_mut(), { super::plan::set_join_pathlist(root, join.cast(), outer, inner, kind, extra.cast()) });
+}
+unsafe extern "C-unwind" {
+    pub fn sift_ambulkdelete(
+        info: *mut pg::IndexVacuumInfo,
+        stats: *mut pg::IndexBulkDeleteResult,
+        callback: pg::IndexBulkDeleteCallback,
+        callback_state: *mut c_void,
+    ) -> *mut pg::IndexBulkDeleteResult;
+    pub fn sift_amvacuumcleanup(
+        info: *mut pg::IndexVacuumInfo,
+        stats: *mut pg::IndexBulkDeleteResult,
+    ) -> *mut pg::IndexBulkDeleteResult;
 }

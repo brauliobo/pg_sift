@@ -218,8 +218,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             let (_, _, nargs) = fc_arg(fc, 0)?;
             let part_id = if nargs > 6 { fc_i64(fc, 6)? as u64 } else { 0 };
             let delay_ms = fc_i32(fc, 4)?;
-            let not_before =
-                if delay_ms > 0 { (unsafe { GetCurrentTimestamp() }) + i64::from(delay_ms) * 1000 } else { 0 };
+            let not_before = if delay_ms > 0 { GetCurrentTimestamp() + i64::from(delay_ms) * 1000 } else { 0 };
             let mut req = CSiftMaintReq::default();
             req.set(
                 db,

@@ -49,11 +49,11 @@ extern void bm25_stage_subxact(bool commit, bool aborting, uint32 mine, uint32 p
 extern int32 bm25_run_step(Relation index, bool propagate, StepFn fn, const void *arg, ErrorData **rethrow);
 extern void bm25_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte);
 extern void bm25_join_paths(PlannerInfo *root, RelOptInfo *join, RelOptInfo *outer, RelOptInfo *inner, JoinType kind, JoinPathExtraData *extra);
-#define sift_rs_bm25_sql_entry ((SiftStatus (*)(int32 id, FunctionCallInfo fcinfo, uint64 *out, bool *isnull, SiftErrBuf *err)) sift_vtbl_bm25_host_pg[19])
-#define sift_rs_bm25_merge_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_bm25_host_pg[17])
-#define sift_rs_bm25_upper_paths ((void (*)(PlannerInfo *r, int st, RelOptInfo *in, RelOptInfo *out, void *ex, int qlevel, bool is_base_rel)) sift_vtbl_bm25_host_pg[21])
-#define sift_rs_bm25_score_planner_prep ((void (*)(Query *parse, bool enable_scan, bool has_am)) sift_vtbl_bm25_host_pg[18])
-#define sift_rs_bm25_stage_xact ((void (*)(int kind, int *speculating)) sift_vtbl_bm25_host_pg[20])
+#define sift_rs_bm25_sql_entry ((SiftStatus (*)(int32 id, FunctionCallInfo fcinfo, uint64 *out, bool *isnull, SiftErrBuf *err)) sift_vtbl_bm25_host_pg[9])
+#define sift_rs_bm25_merge_worker ((void (*)(dsm_segment *seg, shm_toc *toc)) sift_vtbl_bm25_host_pg[7])
+#define sift_rs_bm25_upper_paths ((void (*)(PlannerInfo *r, int st, RelOptInfo *in, RelOptInfo *out, void *ex, int qlevel, bool is_base_rel)) sift_vtbl_bm25_host_pg[11])
+#define sift_rs_bm25_score_planner_prep ((void (*)(Query *parse, bool enable_scan, bool has_am)) sift_vtbl_bm25_host_pg[8])
+#define sift_rs_bm25_stage_xact ((void (*)(int kind, int *speculating)) sift_vtbl_bm25_host_pg[10])
 #define bm25_wbuf_dsm_init_cb ((void (*)(void *base, Size stride)) sift_vtbl_bm25_host_pg[2])
 extern void bm25_bd_imm_cb(Relation i, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *s, IndexBulkDeleteResult *st);
 extern void bm25_refresh_dead_cb(Relation i);
