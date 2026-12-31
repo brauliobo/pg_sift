@@ -156,7 +156,7 @@ pub unsafe fn eval_derived_dim(
     let dd = unsafe { &*ext.derived.add(slot) };
     let m = sc.meta();
     let n = dd.ninputs.max(0) as usize;
-    unsafe { crate::scope::exec::run::pg::two_slot_op(dd.slot.cast(), -1, 0, 0)? };
+    unsafe { crate::scope::exec::run::pg::two_slot_op(&mut *dd.slot.cast(), -1, 0, 0)? };
     for &inp in unsafe { opt_slice(dd.inputs, n) } {
         let d = inp.dim as usize;
         let dv = keys[dim_slot[d] as usize];
@@ -166,10 +166,10 @@ pub unsafe fn eval_derived_dim(
         }
         let (val, isnull) = unsafe { dim_input_datum(sc, inp.dim, inp.in_type, dv)? };
         if !isnull {
-            unsafe { crate::scope::exec::run::pg::two_slot_op(dd.slot.cast(), inp.dim, 0, val as i64)? };
+            unsafe { crate::scope::exec::run::pg::two_slot_op(&mut *dd.slot.cast(), inp.dim, 0, val as i64)? };
         }
     }
-    unsafe { crate::scope::exec::run::pg::two_slot_op(dd.slot.cast(), 0, 1, 0)? };
+    unsafe { crate::scope::exec::run::pg::two_slot_op(&mut *dd.slot.cast(), 0, 1, 0)? };
     let (mut res, isnull) = unsafe { crate::scope::exec::run::pg::eval_expr(&mut *dd.state, &mut *dd.ectx)? };
     let grp = unsafe { &*ext.groups.add(slot) };
     if !isnull && !grp.typbyval {

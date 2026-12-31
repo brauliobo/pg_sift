@@ -7,7 +7,7 @@ use crate::scope::exec::run::pg::{
 use crate::scope::leaf::call_host_init;
 use crate::scope::store::open::{KeyCodes, OpenRequest, OpenScope, PlannedMaps, ScopeRead, sift_f2_scope_plan_keymap};
 use crate::shared::CScopeSpec;
-use core::ffi::c_void;
+
 use core::ptr;
 use sift_abi::{HostRel, HostSlot, HostSnap, PgCustomScanState, PgExecutorState, PgExprContext};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
@@ -133,13 +133,13 @@ impl Drop for BtreeCursor {
 }
 
 #[inline]
-pub unsafe fn btree_eq_col(cd: Datum, slot: &HostSlot, att: i32) -> Result<bool, SiftError> {
-    unsafe { btree_cursor_matches(cd, ptr::from_ref(slot).cast_mut().cast(), (att as isize as *mut c_void).cast()) }
+pub unsafe fn btree_eq_col(cd: Datum, slot: &mut HostSlot, att: i32) -> Result<bool, SiftError> {
+    unsafe { btree_cursor_matches(cd, slot, att) }
 }
 
 #[inline]
-pub unsafe fn two_slot_op(slot: *mut sift_abi::HostSlot, i0: i32, i1: i32, k0: i64) -> Result<(), SiftError> {
-    unsafe { slot_step(slot.cast(), i0, i1, k0) }
+pub unsafe fn two_slot_op(slot: &mut HostSlot, i0: i32, i1: i32, k0: i64) -> Result<(), SiftError> {
+    unsafe { slot_step(ptr::from_mut(slot).cast(), i0, i1, k0) }
 }
 
 #[inline]

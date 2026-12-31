@@ -698,14 +698,14 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
                 raw_val,
                 |rv| {
                     let (dd, grp) = (&*st.dim_ext.derived, &*st.dim_ext.groups);
-                    two_slot_op(dd.slot.cast(), -1, 0, 0)?;
+                    two_slot_op(&mut *dd.slot.cast(), -1, 0, 0)?;
                     for &inp in crate::guard::opt_slice(dd.inputs, dd.ninputs.max(0) as usize) {
                         let (val, n) = raw_dim_to_datum(env.dim_kind, rv, inp.in_type, env.dim_dict, &mut to_text)?;
                         if !n {
-                            two_slot_op(dd.slot.cast(), inp.dim, 0, val as i64)?;
+                            two_slot_op(&mut *dd.slot.cast(), inp.dim, 0, val as i64)?;
                         }
                     }
-                    two_slot_op(dd.slot.cast(), 0, 1, 0)?;
+                    two_slot_op(&mut *dd.slot.cast(), 0, 1, 0)?;
                     let (mut res, isnull) = eval_expr(&mut *dd.state, &mut *dd.ectx)?;
                     if !isnull && !grp.typbyval {
                         res = datum_copy(res, false, grp.typlen)?.0;

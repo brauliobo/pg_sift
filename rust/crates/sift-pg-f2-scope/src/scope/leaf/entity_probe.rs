@@ -106,9 +106,15 @@ pub(crate) unsafe fn btree_cursor_eval(
     let ev = res?;
     Ok((ev.value0 as usize, ev.flag0))
 }
-pub(crate) unsafe fn btree_cursor_matches(d0: Datum, p0: *mut u8, p1: *mut u8) -> Result<bool, SiftError> {
-    let att = p1 as isize as i32;
-    let ga = call_host_init(leaf::custom_scan::SlotGetattr::new(att, p0.cast()), |req, e| unsafe { req.call(e) })?;
+pub(crate) unsafe fn btree_cursor_matches(
+    d0: Datum,
+    slot: &mut sift_abi::HostSlot,
+    att: i32,
+) -> Result<bool, SiftError> {
+    let ga =
+        call_host_init(leaf::custom_scan::SlotGetattr::new(att, core::ptr::from_mut(slot).cast()), |req, e| unsafe {
+            req.call(e)
+        })?;
     if ga.flag0 {
         return Ok(false);
     }
