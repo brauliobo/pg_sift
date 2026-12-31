@@ -152,7 +152,7 @@ pub unsafe fn sift_f2_slot_mark_written(s: *mut c_void, cid: u32) {
     ss.sys_snap = act.p1;
     ss.sys_cid = act.a;
 }
-pub unsafe fn sift_f2_slot_note_epq_ack(s: *mut c_void, l: *const RelFileLocator, t: u64, c: u32) {
+pub unsafe fn sift_f2_slot_note_epq_ack(s: *mut c_void, l: RelFileLocator, t: u64, c: u32) {
     unsafe {
         let Ok(si) = slot_info(s) else { return };
         if !si.b0 {
@@ -160,7 +160,7 @@ pub unsafe fn sift_f2_slot_note_epq_ack(s: *mut c_void, l: *const RelFileLocator
         }
         let ss = &mut *si.p2.cast::<SlotStateRs>();
         ss.epq_acked = true;
-        ss.epq_loc = *l;
+        ss.epq_loc = l;
         ss.epq_tid = t;
         ss.epq_cid = c;
     }

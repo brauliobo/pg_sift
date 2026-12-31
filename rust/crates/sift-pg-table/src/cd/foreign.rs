@@ -259,10 +259,7 @@ pub unsafe fn sift_rs_foreign_set_host_ops(ops: *const CForeignHostOps) {
     let val = unsafe { ops.as_ref() }.copied();
     FOREIGN_HOST.with(|c| c.set(val));
 }
-pub unsafe fn sift_col_delta_foreign_forget(loc: *const RelFileLocator) {
-    let Some(&target) = (unsafe { loc.as_ref() }) else {
-        return;
-    };
+pub fn sift_col_delta_foreign_forget(target: RelFileLocator) {
     let host = FOREIGN_HOST.with(Cell::get);
     FOREIGN.with(|cell| {
         let mut fc = cell.borrow_mut();

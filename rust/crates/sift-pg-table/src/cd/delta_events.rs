@@ -40,11 +40,9 @@ use sift_table_f2::col_delta::watch_exec::run_walk_reverse;
 /* =========================================================================
  * 3. EPQ, Watch, Walk-Reverse, FoldIdx, Foreign direct C-ABI exports
  * ========================================================================= */
-pub unsafe fn sift_epq_ack_record(loc: *const RelFileLocator, tid: u64, cid: u32, seen: &CSiftColDeltaLast) {
-    unsafe {
-        cd_epq_arm_xact();
-        let _ = sift_rs_epq_ack_record(loc, tid, cid, seen);
-    }
+pub fn sift_epq_ack_record(loc: RelFileLocator, tid: u64, cid: u32, seen: CSiftColDeltaLast) {
+    cd_epq_arm_xact();
+    let _ = sift_rs_epq_ack_record(loc, tid, cid, seen);
 }
 pub unsafe fn sift_epq_ack_on_mvcc_fetch(rel: *mut sift_abi::HostRel, snap: *mut sift_abi::HostSnap, tid: u64) {
     let mut cid = 0u32;

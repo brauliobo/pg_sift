@@ -65,9 +65,6 @@ pub unsafe fn fi_view(s_raw: *mut CSiftRowLockShmLayout, out_p: *mut CFastLayout
         };
     }
 }
-pub unsafe fn fi_stripe_of(loc: *const RelFileLocator, key: u64) -> u32 {
-    unsafe { sift_esc_stripe_of(loc, key) }
-}
 pub fn fi_xid_is_current(xid: u32) -> bool {
     (unsafe { sift_f2_pg_xid_flags(xid) } & 1) != 0
 }
@@ -227,7 +224,7 @@ pub unsafe fn lrow_fetch_and_ack_try(
         && sift_epq_ack_scope_id() == 0
     {
         let loc = t1_rel_loc(rel);
-        unsafe { sift_f2_slot_note_epq_ack(slot.cast(), ptr::from_ref(&loc), pk, cid) };
+        unsafe { sift_f2_slot_note_epq_ack(slot.cast(), loc, pk, cid) };
     }
     let mut info = CSiftF2PgIo { p1: slot.cast(), ..Default::default() };
     d2_op(1, &mut info)?;
@@ -497,13 +494,4 @@ pub fn esc_page_unlock(db: u32, r: u32, blk: u32, mode: c_int) {
 }
 pub fn esc_xact_wait_try(xid: u32) -> Result<(), sift_host::SiftError> {
     crate::leaf::lock_xact_wait(xid)
-}
-pub unsafe fn esc_release_cb_try(
-    cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
-    loc: *const RelFileLocator,
-    pid: u64,
-    sub: u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { cb(loc, pid, sub) };
-    Ok(())
 }

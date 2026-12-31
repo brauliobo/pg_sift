@@ -47,10 +47,7 @@ pub fn sift_rs_vm_merge_ranges(ranges: &mut [CSiftVmClearRange], n: c_int) -> c_
 pub fn sift_rs_vm_clear_batch_invalidate() {
     VM_CLEAR.with(|cell| cell.borrow_mut().invalidate_batch());
 }
-pub unsafe fn sift_rs_vm_clear_batch_hit(locator: *const RelFileLocator, xid: u64, vblock: u32) -> bool {
-    let Some(&loc) = (unsafe { locator.as_ref() }) else {
-        return false;
-    };
+pub fn sift_rs_vm_clear_batch_hit(loc: RelFileLocator, xid: u64, vblock: u32) -> bool {
     VM_CLEAR.with(|cell| cell.borrow_mut().batch_hit(loc, xid, vblock))
 }
 pub fn sift_rs_vm_clear_batch_mark(vblock: u32) {
@@ -134,7 +131,7 @@ pub unsafe fn sift_tbl_vm_clear(rel: *mut sift_abi::HostRel, vblock: u32) {
             vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 0)?;
             let stripe = (vblock >> 11) & (SIFT_VM_LOCK_SLOTS - 1);
             vm_lock_writer(rel, stripe)?;
-            if sift_rs_vm_clear_batch_hit(&loc, xid, vblock) {
+            if sift_rs_vm_clear_batch_hit(loc, xid, vblock) {
                 return Ok(());
             }
             vmc_clear_one_try(rel, vblock, &mut xid, &mut loc, 1)?;

@@ -6,8 +6,7 @@ use crate::common::{
 use crate::leaf::lock::CTmFailureData;
 use crate::lock::esc_ops::{esc_before_row_lock_impl, esc_promote_impl, sift_esc_should_escalate};
 use crate::lock::tier1::{
-    sift_rowlock_release_new, sift_rowlock_release_tier1, sift_tbl_rowlock_lower, tbl_rowlock_acquire_impl,
-    tbl_rowlock_mark_updated_impl,
+    sift_rowlock_release_new, sift_tbl_rowlock_lower, tbl_rowlock_acquire_impl, tbl_rowlock_mark_updated_impl,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -87,7 +86,7 @@ impl RowLockCtx<'_> {
     ) -> Result<c_int, sift_host::SiftError> {
         unsafe {
             let mut lr = CSiftRowLockResult { result: TM_OK, ..Default::default() };
-            let should_esc = sift_esc_should_escalate(loc, part_id, self.mode, false);
+            let should_esc = sift_esc_should_escalate(*loc, part_id, self.mode, false);
             if !should_esc {
                 lr = tbl_rowlock_acquire_impl(self.rel, tid, part_id, self.mode)?;
                 *took = lr;
@@ -102,7 +101,6 @@ impl RowLockCtx<'_> {
                 self.rel,
                 (part_id, nparts),
                 (self.mode, self.wait_policy, lr.stripe_full),
-                sift_rowlock_release_tier1,
                 &mut escalated,
                 reread,
                 self.tmfd,
@@ -120,7 +118,6 @@ impl RowLockCtx<'_> {
                 self.rel,
                 (part_id, nparts),
                 (self.mode, self.wait_policy, true),
-                sift_rowlock_release_tier1,
                 &mut escalated,
                 reread,
                 self.tmfd,

@@ -8,9 +8,9 @@ use crate::lock::esc::{
     sift_fast_intent_conflict, sift_fast_intent_release_all, sift_fast_intent_restore, sift_fast_intent_set,
     sift_r3_esc_backend_cache_kb, sift_r3_esc_dir_overflow_inc_and_log, sift_r3_esc_max_locks_per_xact,
     sift_r3_esc_page_lock_try, sift_r3_esc_page_unlock, sift_r3_esc_prepared_epoch_inc, sift_r3_esc_rel_ids,
-    sift_r3_esc_release_cb_try, sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit, sift_r3_esc_xact_wait_try,
-    sift_xact_touch,
+    sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit, sift_r3_esc_xact_wait_try, sift_xact_touch,
 };
+use crate::lock::tier1::sift_rowlock_release_tier1;
 use core::ffi::c_int;
 use sift_pg_base::c::sift_host_limit_get;
 use sift_pg_sys::pg::GetCurrentTransactionId;
@@ -235,13 +235,7 @@ fn esc_allow_rel_whole_local(nparts: u32, stripe_full: bool, pglm: bool) -> bool
         unsafe { sift_host_limit_get(c"rowlock_escalate_at".as_ptr(), i64::from(SIFT_ROWLOCK_ESCALATE_AT)) } as u32;
     lim < SIFT_ROWLOCK_ESCALATE_AT && nparts <= 1
 }
-pub unsafe fn sift_esc_should_escalate(
-    loc: *const RelFileLocator,
-    part_id: u64,
-    mode: c_int,
-    stripe_full: bool,
-) -> bool {
-    let locator = unsafe { *loc };
+pub fn sift_esc_should_escalate(locator: RelFileLocator, part_id: u64, mode: c_int, stripe_full: bool) -> bool {
     let (pglm, rl, pl) = ESC.with(|cell| {
         let st = cell.borrow();
         let ri = st.lock_idx.get(&(locator, SIFT_ESC_PART_ALL)).copied();
@@ -316,7 +310,6 @@ pub unsafe fn esc_promote_impl(
     rel: *mut sift_abi::HostRel,
     part_info: (u64, u32),
     lock_req: (c_int, c_int, bool),
-    release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
     escalated_out: &mut bool,
     reread_out: *mut bool,
     tmfd: &mut crate::leaf::lock::CTmFailureData,
@@ -397,18 +390,16 @@ pub unsafe fn esc_promote_impl(
         for a in absorb_args {
             let _ = dir_apply(crate::lock::esc::DirOp::Remove, &a);
         }
-        sift_r3_esc_release_cb_try(release_cb, &t_loc, t_pid, sub)?;
+        sift_rowlock_release_tier1(t_loc, t_pid, sub);
         *escalated_out = true;
         *reread_out = true;
         Ok(TM_OK)
     }
 }
-pub unsafe fn sift_esc_pre_prepare(release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32)) {
-    unsafe { tbl_pg_void(core::ptr::null_mut(), || esc_pre_prepare_impl(release_cb)) };
+pub fn sift_esc_pre_prepare() {
+    unsafe { tbl_pg_void(core::ptr::null_mut(), esc_pre_prepare_impl) };
 }
-fn esc_pre_prepare_impl(
-    release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
-) -> Result<(), sift_host::SiftError> {
+fn esc_pre_prepare_impl() -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut budget = sift_r3_esc_max_locks_per_xact().max(0) as u32;
         let nlocks = ESC.with(|c| c.borrow().locks.len());
@@ -442,7 +433,7 @@ fn esc_pre_prepare_impl(
                         st.locks[ri].n_esc_parts += 1;
                     });
                     publish_lock(i);
-                    sift_r3_esc_release_cb_try(release_cb, &l.loc, l.part_id, sub)?;
+                    sift_rowlock_release_tier1(l.loc, l.part_id, sub);
                 }
             }
         }

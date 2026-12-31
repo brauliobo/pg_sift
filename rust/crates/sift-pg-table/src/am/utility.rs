@@ -90,56 +90,39 @@ pub fn defer_derived_drain() -> Vec<u32> {
     UTIL.with(|cell| cell.borrow_mut().deferred.finish().into_iter().map(|id| id.0).collect())
 }
 /* ---- Concurrent validation build registry ---- */
-pub unsafe fn sift_rs_util_val_remember(
+pub fn sift_rs_util_val_remember(
     handle: *mut c_void,
     portal: *mut c_void,
     heap: u32,
     index: u32,
-    heap_file: *const RelFileLocator,
-    index_file: *const RelFileLocator,
+    heap_file: RelFileLocator,
+    index_file: RelFileLocator,
 ) {
-    unsafe {
-        let (Some(&hf), Some(&ixf)) = (heap_file.as_ref(), index_file.as_ref()) else {
-            return;
-        };
-        UTIL.with(|cell| {
-            cell.borrow_mut().validations.push(ValidationEntry {
-                handle,
-                portal,
-                heap,
-                index,
-                heap_file: hf,
-                index_file: ixf,
-            });
-        });
-    }
+    UTIL.with(|cell| {
+        cell.borrow_mut().validations.push(ValidationEntry { handle, portal, heap, index, heap_file, index_file });
+    });
 }
-pub unsafe fn sift_rs_util_val_find(
+pub fn sift_rs_util_val_find(
     portal: *mut c_void,
     heap: u32,
     index: u32,
-    heap_file: *const RelFileLocator,
-    index_file: *const RelFileLocator,
+    heap_file: RelFileLocator,
+    index_file: RelFileLocator,
 ) -> *mut c_void {
-    unsafe {
-        let (Some(&hf), Some(&ixf)) = (heap_file.as_ref(), index_file.as_ref()) else {
-            return ptr::null_mut();
-        };
-        UTIL.with(|cell| {
-            let st = cell.borrow();
-            st.validations
-                .iter()
-                .rev()
-                .find(|e| {
-                    e.portal == portal
-                        && e.heap == heap
-                        && e.index == index
-                        && loc_eq(e.heap_file, hf)
-                        && loc_eq(e.index_file, ixf)
-                })
-                .map_or(ptr::null_mut(), |e| e.handle)
-        })
-    }
+    UTIL.with(|cell| {
+        let st = cell.borrow();
+        st.validations
+            .iter()
+            .rev()
+            .find(|e| {
+                e.portal == portal
+                    && e.heap == heap
+                    && e.index == index
+                    && loc_eq(e.heap_file, heap_file)
+                    && loc_eq(e.index_file, index_file)
+            })
+            .map_or(ptr::null_mut(), |e| e.handle)
+    })
 }
 pub fn sift_rs_util_val_forget(handle: *mut c_void) {
     UTIL.with(|cell| {
@@ -271,7 +254,7 @@ pub unsafe extern "C" fn sift_concurrent_validation_remember(
                 return Ok(());
             };
             let handle = val_alloc_leaf(scan.cast())?;
-            sift_rs_util_val_remember(handle, portal, h_oid, i_oid, &hf, &ixf);
+            sift_rs_util_val_remember(handle, portal, h_oid, i_oid, hf, ixf);
             Ok(())
         })
     };
@@ -285,7 +268,7 @@ pub unsafe extern "C" fn sift_concurrent_validation_start(
             let Some((portal, h_oid, i_oid, hf, ixf)) = fetch_val_key(heap, index) else {
                 return Ok(false);
             };
-            let handle = sift_rs_util_val_find(portal, h_oid, i_oid, &hf, &ixf);
+            let handle = sift_rs_util_val_find(portal, h_oid, i_oid, hf, ixf);
             if handle.is_null() {
                 return Ok(false);
             }
@@ -314,7 +297,7 @@ pub unsafe extern "C" fn sift_tbl_val_validate_scan(
     unsafe {
         tbl_pg_void(heap, || {
             let ((portal, h_oid, i_oid, hf, ixf), _) = validation_key(heap, index);
-            let handle = sift_rs_util_val_find(portal, h_oid, i_oid, &hf, &ixf);
+            let handle = sift_rs_util_val_find(portal, h_oid, i_oid, hf, ixf);
             val_run_scan_leaf(heap, index, info.cast(), snapshot, state.cast(), handle)
         })
     };

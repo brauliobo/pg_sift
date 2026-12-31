@@ -60,9 +60,8 @@ pub unsafe fn sift_rs_vm_recycle_resv_floor_snap(snap: *const CSiftVblkRelPool, 
         *f = pool.clamp_resv_floor(*f);
     }
 }
-pub unsafe fn sift_rs_vm_resv_clear(loc: *const RelFileLocator, token: u64) {
-    let loc_opt = unsafe { loc.as_ref() }.copied();
-    ACTIVE_RESV.with(|cell| cell.borrow_mut().clear(loc_opt, token));
+pub fn sift_rs_vm_resv_clear(loc: RelFileLocator, token: u64) {
+    ACTIVE_RESV.with(|cell| cell.borrow_mut().clear(Some(loc), token));
 }
 pub fn sift_rs_vm_resv_clear_db(db: u32) {
     ACTIVE_RESV.with(|cell| cell.borrow_mut().clear_db(db));
@@ -114,7 +113,7 @@ unsafe extern "C" fn push_batch_mutate_cb(val: *mut c_void, _created: bool, arg:
 pub fn sift_tbl_vm_recycle_exit_cb() {
     let (mut loc, mut tok) = (RelFileLocator::default(), 0u64);
     if sift_rs_vm_resv_take_exit(&mut loc, &mut tok) {
-        unsafe { sift_tbl_vm_recycle_confirm(&loc, tok) };
+        sift_tbl_vm_recycle_confirm(loc, tok);
     }
 }
 pub unsafe fn sift_tbl_vm_recycle_pop(
@@ -144,8 +143,8 @@ pub unsafe fn sift_tbl_vm_recycle_pop(
         arg.out
     }
 }
-pub unsafe fn sift_tbl_vm_recycle_confirm(loc: *const RelFileLocator, mut resv_token: u64) {
-    if resv_token == 0 || loc.is_null() {
+pub fn sift_tbl_vm_recycle_confirm(loc: RelFileLocator, mut resv_token: u64) {
+    if resv_token == 0 {
         return;
     }
     unsafe {
@@ -153,8 +152,8 @@ pub unsafe fn sift_tbl_vm_recycle_confirm(loc: *const RelFileLocator, mut resv_t
         if !vmr_attach(false) {
             return;
         }
-        let h = vm_recycle_hash64(*loc);
-        let _ = vmr_mutate(loc, h, false, confirm_mutate_cb, (&raw mut resv_token).cast());
+        let h = vm_recycle_hash64(loc);
+        let _ = vmr_mutate(&loc, h, false, confirm_mutate_cb, (&raw mut resv_token).cast());
     }
 }
 pub unsafe fn sift_tbl_vm_recycle_gen(rel: *mut sift_abi::HostRel) -> u64 {
@@ -197,7 +196,7 @@ pub unsafe extern "C" fn sift_tbl_vm_recycle_drop_rel(loc: *const RelFileLocator
         return;
     }
     unsafe {
-        sift_rs_vm_resv_clear(loc, 0);
+        sift_rs_vm_resv_clear(*loc, 0);
         if vmr_attach(false) {
             vmr_delete(loc, vm_recycle_hash64(*loc));
         }

@@ -228,8 +228,8 @@ pub unsafe fn sift_rs_f2_gcache_row_pack_block(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2_gcache_forget(locator: *const RelFileLocator) {
-    let loc = to_loc(unsafe { *locator });
+pub fn sift_rs_f2_gcache_forget(locator: RelFileLocator) {
+    let loc = to_loc(locator);
     let (gs, fs, bs) = GC.with(|c| {
         let mut st = c.borrow_mut();
         (

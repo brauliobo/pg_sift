@@ -21,7 +21,7 @@ pub use crate::lock::touched::{
     sift_touched_trim,
 };
 use core::cell::Cell;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::xid::xid_precedes;
 pub use sift_pg_base::pg::externs::{GetCurrentSubTransactionId, TransactionIdIsCurrentTransactionId};
@@ -451,20 +451,13 @@ pub fn settle_one(
         settled
     }
 }
-#[repr(C)]
-#[derive(Debug)]
-pub struct SpillSettleArg {
-    pub commit: bool,
-    pub keep_staged: bool,
-    pub esc_loc: *const RelFileLocator,
-}
 pub unsafe fn settle_batch(
     rows: *mut crate::leaf::lock::CSiftRowLockTable,
     recs: &[CSiftTouched],
     commit: bool,
     keep_staged: bool,
     mut settled: Option<&mut [bool]>,
-    esc_loc: *const RelFileLocator,
+    esc_loc: Option<RelFileLocator>,
 ) {
     unsafe {
         let n = recs.len();
@@ -508,7 +501,7 @@ pub unsafe fn settle_batch(
                 if let Some(ref mut s) = settled {
                     s[idx] = done;
                 }
-                if done && !esc_loc.is_null() {
+                if done && esc_loc.is_some() {
                     if let Some((_, cnt)) = rel_counts.iter_mut().find(|(p, _)| *p == t.part_id) {
                         *cnt += 1;
                     } else {
@@ -518,9 +511,9 @@ pub unsafe fn settle_batch(
             }
             sift_rowlock_finish_deferred(rows, si_i32);
             stripe_unlock(rows, si_i32);
-            if !esc_loc.is_null() {
+            if let Some(loc) = esc_loc {
                 for &(part_id, cnt) in &rel_counts {
-                    sift_esc_note_tier1_release(esc_loc, part_id, cnt);
+                    sift_esc_note_tier1_release(loc, part_id, cnt);
                 }
             }
             if commit {
@@ -531,15 +524,5 @@ pub unsafe fn settle_batch(
                 }
             }
         }
-    }
-}
-pub unsafe extern "C" fn spill_settle_cb(recs: *const CSiftTouched, n: u32, arg: *mut c_void) {
-    unsafe {
-        let rows = ROWS_TBL.get();
-        if rows.is_null() || recs.is_null() || n == 0 {
-            return;
-        }
-        let (slice, a) = (sift_pg_base::guard::opt_slice(recs, n as usize), &*arg.cast::<SpillSettleArg>());
-        settle_batch(rows, slice, a.commit, a.keep_staged, None, a.esc_loc);
     }
 }

@@ -10,17 +10,17 @@ use crate::lock::ovf::{
 use crate::lock::row::CSiftRowLockResult;
 use crate::lock::tier1_settle::{
     GetCurrentSubTransactionId, LW_EXCLUSIVE, Outside, ROWS_TBL, SETTLE_WINDOW, SIFT_MOVED_PARTITIONS_TID,
-    SIFT_ROWLOCK_STAGED_CAP, SpillSettleArg, TransactionIdIsCurrentTransactionId, is_idle, key_of, provide_outside,
-    reap_prepared, resolve_updater, settle_batch, settle_one, sift_ask_committed, sift_ask_gone, sift_ask_must,
-    sift_ask_running, sift_esc_drop_db, sift_esc_drop_rel, sift_esc_note_tier1_acquire, sift_esc_note_tier1_release,
+    SIFT_ROWLOCK_STAGED_CAP, TransactionIdIsCurrentTransactionId, is_idle, key_of, provide_outside, reap_prepared,
+    resolve_updater, settle_batch, settle_one, sift_ask_committed, sift_ask_gone, sift_ask_must, sift_ask_running,
+    sift_esc_drop_db, sift_esc_drop_rel, sift_esc_note_tier1_acquire, sift_esc_note_tier1_release,
     sift_esc_rel_is_escalated, sift_hold_add, sift_hold_ask, sift_hold_asks, sift_hold_conflict, sift_hold_done,
     sift_hold_drop, sift_hold_held_mode, sift_hold_mode, sift_hold_set_mode, sift_mx_free, sift_mx_has,
     sift_mx_held_mode, sift_r3_t1_cur_fxid, sift_r3_t1_grow_lock, sift_r3_t1_hold_do_try, sift_r3_t1_mx_read_try,
     sift_r3_t1_rel_loc, sift_r3_t1_spec_range_key, sift_r3_t1_spin_backoff, sift_r3_t1_stripe_of,
     sift_r3_t1_top_fxid_at, sift_rowlock_range_bounds, sift_rowlock_spill_consume_batches, sift_rowlock_spill_has_runs,
     sift_touched_add, sift_touched_add_by, sift_touched_at, sift_touched_forget, sift_touched_remove,
-    sift_touched_staged_count, sift_touched_sub_of, sift_touched_trim, sift_xact_touch, slot_for_write,
-    spill_settle_cb, stripe_unlock, tier1_if_exists, tier1_ready, unheld, updater_of,
+    sift_touched_staged_count, sift_touched_sub_of, sift_touched_trim, sift_xact_touch, slot_for_write, stripe_unlock,
+    tier1_if_exists, tier1_ready, unheld, updater_of,
 };
 use crate::lock::tier1_xact::sweep_all;
 use core::ffi::c_int;
@@ -495,43 +495,30 @@ pub unsafe fn sift_rowlock_release_new(rel: *mut sift_abi::HostRel, tid: u64, pa
             let _ = settle_one(rows, &t, false, false);
         }
         sift_touched_forget(&t.key, t.xid);
-        sift_esc_note_tier1_release(&loc, part_id, 1);
+        sift_esc_note_tier1_release(loc, part_id, 1);
     }
 }
-pub unsafe extern "C" fn sift_rowlock_release_tier1(loc: *const RelFileLocator, part_id: u64, subxid: u32) {
-    unsafe {
-        let rows = ROWS_TBL.get();
-        let mut n = 0u32;
-        let at = sift_touched_sub_of(loc, part_id, subxid, &mut n);
-        let total = n as usize;
-        if total > 0 {
-            let at_slice = sift_pg_base::guard::opt_slice(at, total);
-            let cap = SETTLE_WINDOW.min(total);
-            let mut recs = vec![crate::common::CSiftTouched::default(); cap];
-            let mut settled = vec![false; cap];
-            for lo in (0..total).step_by(cap) {
-                let w = cap.min(total - lo);
-                for (j, slot) in recs.iter_mut().enumerate().take(w) {
-                    let pos = at_slice[lo + j];
-                    *slot = sift_touched_at(pos);
-                }
-                if !rows.is_null() {
-                    settle_batch(rows, &recs[..w], false, true, Some(&mut settled[..w]), ptr::null());
-                }
-                for (j, &was_settled) in settled.iter().enumerate().take(w) {
-                    if was_settled {
-                        let pos = at_slice[lo + j];
-                        sift_esc_note_tier1_release(loc, sift_touched_at(pos).part_id, 1);
-                        let _ = sift_touched_remove(pos);
-                    }
-                }
-            }
+pub fn sift_rowlock_release_tier1(loc: RelFileLocator, part_id: u64, subxid: u32) {
+    let rows = ROWS_TBL.get();
+    let mut settled = vec![false; SETTLE_WINDOW];
+    for window in sift_touched_sub_of(loc, part_id, subxid).chunks(SETTLE_WINDOW) {
+        let recs: Vec<CSiftTouched> = window.iter().map(|&pos| sift_touched_at(pos)).collect();
+        settled.fill(false);
+        if !rows.is_null() {
+            unsafe { settle_batch(rows, &recs, false, true, Some(&mut settled[..recs.len()]), None) };
         }
-        sift_pg_base::guard::free_opt(at);
-        if sift_rowlock_spill_has_runs() {
-            let mut a = SpillSettleArg { commit: false, keep_staged: true, esc_loc: loc };
-            sift_rowlock_spill_consume_batches(loc, part_id, subxid, spill_settle_cb, (&raw mut a).cast());
+        for (&pos, _) in window.iter().zip(&settled).filter(|(_, settled)| **settled) {
+            sift_esc_note_tier1_release(loc, sift_touched_at(pos).part_id, 1);
+            let _ = sift_touched_remove(pos);
         }
-        sift_touched_trim();
     }
+    if sift_rowlock_spill_has_runs() {
+        let mut settle = |recs: &[CSiftTouched]| {
+            if !rows.is_null() {
+                unsafe { settle_batch(rows, recs, false, true, None, Some(loc)) };
+            }
+        };
+        sift_rowlock_spill_consume_batches(Some(loc), part_id, subxid, &mut settle);
+    }
+    sift_touched_trim();
 }

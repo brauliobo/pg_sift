@@ -59,9 +59,8 @@ pub use crate::leaf::lock::{
     esc_page_lock_try as sift_r3_esc_page_lock_try, esc_page_unlock as sift_r3_esc_page_unlock,
     esc_prepared_epoch_inc as sift_r3_esc_prepared_epoch_inc,
     esc_prepared_epoch_read as sift_r3_esc_prepared_epoch_read, esc_rel_ids as sift_r3_esc_rel_ids,
-    esc_release_cb_try as sift_r3_esc_release_cb_try, esc_reset_txn_cx as sift_r3_esc_reset_txn_cx,
-    esc_temp_file_limit as sift_r3_esc_temp_file_limit, esc_xact_wait_try as sift_r3_esc_xact_wait_try,
-    lock_2pc_present as sift_lock_2pc_present, sift_rowlock_txn_cx,
+    esc_reset_txn_cx as sift_r3_esc_reset_txn_cx, esc_temp_file_limit as sift_r3_esc_temp_file_limit,
+    esc_xact_wait_try as sift_r3_esc_xact_wait_try, lock_2pc_present as sift_lock_2pc_present, sift_rowlock_txn_cx,
 };
 #[inline]
 pub const fn intent_modes(mode: c_int) -> CSiftEscModes {
@@ -130,8 +129,9 @@ pub fn sift_lock_shm_attach() -> Result<RowLockShm, SiftError> {
 pub fn sift_lock_shm_find() -> Result<RowLockShm, SiftError> {
     attach_shm_impl(false)
 }
-pub unsafe fn sift_esc_stripe_of(loc: *const RelFileLocator, part_id: u64) -> u32 {
-    let h = unsafe { hash_bytes(opt_slice(loc.cast(), core::mem::size_of::<RelFileLocator>())) };
+pub fn sift_esc_stripe_of(loc: &RelFileLocator, part_id: u64) -> u32 {
+    // SAFETY: the bytes of a value that `loc` borrows; the record has no padding.
+    let h = hash_bytes(unsafe { opt_slice(ptr::from_ref(loc).cast(), size_of::<RelFileLocator>()) });
     pg_hash_combine(h, (part_id ^ (part_id >> 32)) as u32) % SIFT_ESC_STRIPES as u32
 }
 pub fn dir_apply(op: DirOp, a: &DirArg) -> bool {
@@ -321,8 +321,7 @@ pub fn sift_esc_note_tier1_acquire(loc: &RelFileLocator, part_id: u64, mode: c_i
         st.locks[ri].held_max = st.locks[ri].held_max.max(m);
     });
 }
-pub unsafe fn sift_esc_note_tier1_release(loc: *const RelFileLocator, part_id: u64, count: u32) {
-    let locator = unsafe { *loc };
+pub fn sift_esc_note_tier1_release(locator: RelFileLocator, part_id: u64, count: u32) {
     ESC.with(|cell| {
         let mut st = cell.borrow_mut();
         if let Some(&pi) = st.lock_idx.get(&(locator, part_id)) {

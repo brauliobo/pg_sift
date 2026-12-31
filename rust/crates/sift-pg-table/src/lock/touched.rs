@@ -2,7 +2,6 @@ use crate::common::CSiftTouched;
 use crate::host_helpers::{host_alloc, host_free};
 use core::cell::{Cell, RefCell};
 use core::mem::{align_of, size_of};
-use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_shm::RelFileLocator;
@@ -284,24 +283,9 @@ pub fn sift_touched_sub_first(sub: u32) -> i32 {
         tbl.find_sub(sub).map(|p| tbl.subs[p].head).unwrap_or(-1)
     })
 }
-pub unsafe fn sift_touched_sub_of(loc: *const RelFileLocator, part_id: u64, sub: u32, n_out: &mut u32) -> *mut u32 {
-    unsafe {
-        *n_out = 0;
-        let Some(&loc_ref) = loc.as_ref() else {
-            return ptr::null_mut();
-        };
-        let indices = TOUCHED.with(|cell| cell.borrow().collect_sub_of(loc_ref, part_id, sub));
-        if indices.is_empty() {
-            return ptr::null_mut();
-        }
-        let buf = host_alloc(ptr::null_mut(), indices.len() * 4, 4, false).cast::<u32>();
-        if buf.is_null() {
-            return ptr::null_mut();
-        }
-        sift_pg_base::guard::write_slice(buf, indices.as_ref());
-        *n_out = indices.len() as u32;
-        buf
-    }
+/// Where the rows of a partition stand that the subtransaction `sub` touched.
+pub fn sift_touched_sub_of(loc: RelFileLocator, part_id: u64, sub: u32) -> Vec<u32> {
+    TOUCHED.with(|cell| cell.borrow().collect_sub_of(loc, part_id, sub))
 }
 pub type RetagCb = unsafe fn(t: *const CSiftTouched, parent: u32);
 pub unsafe fn sift_touched_promote(sub: u32, parent: u32, retag: Option<RetagCb>) {

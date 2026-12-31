@@ -31,16 +31,8 @@ pub fn sift_rs_epq_scope_clear(scope_id: u64) {
 pub fn sift_rs_epq_scope_gone(scope_id: u64, prev_scope_id: u64) {
     EPQ.with(|cell| cell.borrow_mut().scope_gone(scope_id, prev_scope_id));
 }
-pub unsafe fn sift_rs_epq_ack_record(
-    loc: *const RelFileLocator,
-    tid: u64,
-    cid: u32,
-    seen: *const CSiftColDeltaLast,
-) -> bool {
-    let (Some(&l), Some(&s)) = (unsafe { (loc.as_ref(), seen.as_ref()) }) else {
-        return false;
-    };
-    EPQ.with(|cell| cell.borrow_mut().record(l, tid, cid, s.into()))
+pub fn sift_rs_epq_ack_record(loc: RelFileLocator, tid: u64, cid: u32, seen: CSiftColDeltaLast) -> bool {
+    EPQ.with(|cell| cell.borrow_mut().record(loc, tid, cid, seen.into()))
 }
 pub unsafe fn sift_epq_ack_matches(
     loc: *const RelFileLocator,
@@ -53,15 +45,12 @@ pub unsafe fn sift_epq_ack_matches(
     };
     EPQ.with(|cell| cell.borrow().matches(l, tid, cid, la.into()))
 }
-fn drop_ack_entry(loc: *const RelFileLocator, tid: u64, cid: u32, unscoped: bool) {
-    let Some(&l) = (unsafe { loc.as_ref() }) else {
-        return;
-    };
-    EPQ.with(|cell| cell.borrow_mut().drop_ack(l, tid, cid, unscoped));
+fn drop_ack_entry(loc: RelFileLocator, tid: u64, cid: u32, unscoped: bool) {
+    EPQ.with(|cell| cell.borrow_mut().drop_ack(loc, tid, cid, unscoped));
 }
-pub fn sift_epq_ack_drop(loc: *const RelFileLocator, tid: u64, cid: u32) {
+pub fn sift_epq_ack_drop(loc: RelFileLocator, tid: u64, cid: u32) {
     drop_ack_entry(loc, tid, cid, false);
 }
 pub fn sift_epq_ack_drop_unscoped(loc: &RelFileLocator, tid: u64, cid: u32) {
-    drop_ack_entry(loc, tid, cid, true);
+    drop_ack_entry(*loc, tid, cid, true);
 }

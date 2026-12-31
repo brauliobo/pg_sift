@@ -256,12 +256,12 @@ fn dml_tid_refill(rel: *mut HostRel, p: &mut CSiftTblTidPool, vb: u64, mn: u64) 
         p.next_off = 1;
         unsafe {
             sift_tbl_vm_lease_set(rel, p.next_vblock);
-            sift_tbl_vm_recycle_confirm(&sloc, tok);
+            sift_tbl_vm_recycle_confirm(sloc, tok);
         }
         return Ok(false);
     }
     if tok != 0 {
-        unsafe { sift_tbl_vm_recycle_confirm(&sloc, tok) };
+        sift_tbl_vm_recycle_confirm(sloc, tok);
     }
     let mut io = CSiftF2PgIo { p0: rel.cast(), u0: vb, u1: mn, ..Default::default() };
     d_op(5, &mut io)?;

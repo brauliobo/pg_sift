@@ -4,7 +4,6 @@ use crate::leaf::{
     lock_spill_rewind,
 };
 use core::cell::RefCell;
-use core::ffi::c_void;
 use core::mem::size_of;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -165,15 +164,14 @@ fn next_merged_key(
 }
 
 fn dispatch_batch(
-    fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
-    arg: *mut c_void,
+    each: &mut dyn FnMut(&[CSiftTouched]),
     batch: &mut Vec<CSiftTouched>,
     aborting: bool,
 ) -> Result<bool, SiftError> {
     if batch.is_empty() {
         return Ok(true);
     }
-    let res = unsafe { sift_pg_base::pg::pg_try_call(|| fn_ptr(batch.as_ptr(), batch.len() as u32, arg)) };
+    let res = unsafe { sift_pg_base::pg::pg_try_call(|| each(batch)) };
     batch.clear();
     match res {
         Ok(()) => Ok(true),
@@ -196,104 +194,96 @@ fn append_keep(
     Ok(())
 }
 
-pub unsafe fn sift_rs_rowlock_spill_merge_batches(
-    loc: *const RelFileLocator,
+pub fn sift_rs_rowlock_spill_merge_batches(
+    loc: Option<RelFileLocator>,
     part_id: u64,
     subxid: u32,
     aborting: bool,
-    fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
-    arg: *mut c_void,
+    each: &mut dyn FnMut(&[CSiftTouched]),
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
-        if runs.is_empty() {
-            return Ok(true);
-        }
-        let filter_loc = loc.as_ref().copied();
-        let (mut cursors, mut ok) = init_cursors(&runs, aborting)?;
-        let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
-        let mut prev = None;
-        while ok {
-            match next_merged_key(&mut cursors, aborting, &mut prev)? {
-                Some((false, _)) => ok = false,
-                Some((true, rec)) => {
-                    if spill::spill_rec_matches(&rec, filter_loc, part_id, subxid) {
-                        if batch.len() >= SIFT_SPILL_BATCH {
-                            ok = dispatch_batch(fn_ptr, arg, &mut batch, aborting)?;
-                        }
-                        if ok {
-                            batch.push(CSiftTouched::from(rec));
-                        }
+    let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
+    if runs.is_empty() {
+        return Ok(true);
+    }
+    let (mut cursors, mut ok) = init_cursors(&runs, aborting)?;
+    let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
+    let mut prev = None;
+    while ok {
+        match next_merged_key(&mut cursors, aborting, &mut prev)? {
+            Some((false, _)) => ok = false,
+            Some((true, rec)) => {
+                if spill::spill_rec_matches(&rec, loc, part_id, subxid) {
+                    if batch.len() >= SIFT_SPILL_BATCH {
+                        ok = dispatch_batch(each, &mut batch, aborting)?;
+                    }
+                    if ok {
+                        batch.push(CSiftTouched::from(rec));
                     }
                 }
-                None => break,
             }
+            None => break,
         }
-        if ok {
-            ok = dispatch_batch(fn_ptr, arg, &mut batch, aborting)?;
-        }
-        Ok(ok)
     }
+    if ok {
+        ok = dispatch_batch(each, &mut batch, aborting)?;
+    }
+    Ok(ok)
 }
 
-pub unsafe fn sift_rs_rowlock_spill_consume_batches(
-    loc: *const RelFileLocator,
+pub fn sift_rs_rowlock_spill_consume_batches(
+    loc: Option<RelFileLocator>,
     part_id: u64,
     subxid: u32,
-    fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
-    arg: *mut c_void,
+    each: &mut dyn FnMut(&[CSiftTouched]),
 ) -> Result<(), SiftError> {
-    unsafe {
-        let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
-        if runs.is_empty() {
-            return Ok(());
-        }
-        let filter_loc = loc.as_ref().copied();
-        let (mut keep_bf, mut keep_nrecs) = (core::ptr::null_mut(), 0u32);
-        let res: Result<(), SiftError> = (|| {
-            let (mut cursors, _) = init_cursors(&runs, false)?;
-            let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
-            let mut keep_buf = Vec::with_capacity(SIFT_SPILL_READ_BUF);
-            let mut prev = None;
-            while let Some((_, rec)) = next_merged_key(&mut cursors, false, &mut prev)? {
-                if spill::spill_rec_matches(&rec, filter_loc, part_id, subxid) {
-                    if batch.len() >= SIFT_SPILL_BATCH {
-                        let _ = dispatch_batch(fn_ptr, arg, &mut batch, false)?;
-                    }
-                    batch.push(CSiftTouched::from(rec));
-                } else {
-                    keep_buf.push(CSiftTouched::from(rec));
-                    if keep_buf.len() >= SIFT_SPILL_READ_BUF {
-                        append_keep(&mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
-                    }
-                }
-            }
-            let _ = dispatch_batch(fn_ptr, arg, &mut batch, false)?;
-            append_keep(&mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
-            Ok(())
-        })();
-        if let Err(e) = res {
-            if !keep_bf.is_null() {
-                spill_close_file(keep_bf);
-            }
-            return Err(e);
-        }
-        if keep_nrecs == 0 {
-            sift_rs_rowlock_spill_reset();
-        } else {
-            for r in &runs {
-                if !r.file.is_null() {
-                    spill_close_file(r.file);
-                }
-            }
-            SPILL.with(|cell| {
-                let mut st = cell.borrow_mut();
-                st.runs.clear();
-                st.runs.push(SpillRun { file: keep_bf, nrecs: keep_nrecs });
-            });
-        }
-        Ok(())
+    let runs: Vec<SpillRun> = SPILL.with(|cell| cell.borrow().runs.clone());
+    if runs.is_empty() {
+        return Ok(());
     }
+    let (mut keep_bf, mut keep_nrecs) = (core::ptr::null_mut(), 0u32);
+    let res: Result<(), SiftError> = (|| {
+        let (mut cursors, _) = init_cursors(&runs, false)?;
+        let mut batch = Vec::with_capacity(SIFT_SPILL_BATCH);
+        let mut keep_buf = Vec::with_capacity(SIFT_SPILL_READ_BUF);
+        let mut prev = None;
+        while let Some((_, rec)) = next_merged_key(&mut cursors, false, &mut prev)? {
+            if spill::spill_rec_matches(&rec, loc, part_id, subxid) {
+                if batch.len() >= SIFT_SPILL_BATCH {
+                    let _ = dispatch_batch(each, &mut batch, false)?;
+                }
+                batch.push(CSiftTouched::from(rec));
+            } else {
+                keep_buf.push(CSiftTouched::from(rec));
+                if keep_buf.len() >= SIFT_SPILL_READ_BUF {
+                    append_keep(&mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
+                }
+            }
+        }
+        let _ = dispatch_batch(each, &mut batch, false)?;
+        append_keep(&mut keep_bf, &mut keep_buf, &mut keep_nrecs)?;
+        Ok(())
+    })();
+    if let Err(e) = res {
+        if !keep_bf.is_null() {
+            spill_close_file(keep_bf);
+        }
+        return Err(e);
+    }
+    if keep_nrecs == 0 {
+        sift_rs_rowlock_spill_reset();
+    } else {
+        for r in &runs {
+            if !r.file.is_null() {
+                spill_close_file(r.file);
+            }
+        }
+        SPILL.with(|cell| {
+            let mut st = cell.borrow_mut();
+            st.runs.clear();
+            st.runs.push(SpillRun { file: keep_bf, nrecs: keep_nrecs });
+        });
+    }
+    Ok(())
 }
 
 pub fn sift_rs_rowlock_spill_reset() {

@@ -68,8 +68,8 @@ unsafe fn forget_file(rel: *mut HostRel) {
     let sloc = crate::leaf::rel_locator(rel);
     unsafe {
         sift_f2_forget_file(rel);
-        sift_f2_gcache_forget(&sloc);
-        sift_col_delta_foreign_forget(&sloc);
+        sift_f2_gcache_forget(sloc);
+        sift_col_delta_foreign_forget(sloc);
         sift_tbl_vm_recycle_drop_rel(&sloc);
     }
 }

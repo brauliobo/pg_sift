@@ -8,7 +8,7 @@ use core::ptr;
 use core::sync::atomic::AtomicU32;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
-use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
+use std::alloc::{Layout, alloc, alloc_zeroed};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_pg_table::am::col_opts::{
@@ -168,15 +168,7 @@ fn lock_spec_touched_spill_and_mxid() {
         assert_eq!(sift_touched_staged_count(), 1);
         assert_eq!(sift_touched_sub_first(2), 1);
 
-        let mut nsub = 0u32;
-        let arr = sift_touched_sub_of(&loc, 0, 2, &mut nsub);
-        assert_eq!(nsub, 1);
-        assert!(!arr.is_null());
-        assert_eq!(*arr, 1);
-        let Ok(layout) = Layout::from_size_align(4, 8) else {
-            panic!("invalid layout");
-        };
-        dealloc(arr.cast::<u8>(), layout);
+        assert_eq!(sift_touched_sub_of(loc, 0, 2), [1]);
 
         fn retag_noop(_t: *const CSiftTouched, _parent: u32) {}
         sift_touched_promote(2, 1, Some(retag_noop));
@@ -241,15 +233,15 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
     let seen = CSiftColDeltaLast { found: true, xid: 55, cid: 3 };
     // SAFETY: valid pointers.
     unsafe {
-        assert!(sift_rs_epq_ack_record(&loc, 10, 1, &seen));
+        assert!(sift_rs_epq_ack_record(loc, 10, 1, seen));
         assert!(sift_epq_ack_matches(&loc, 10, 1, &seen));
         let sc = sift_rs_epq_scope_alloc();
         let prev = sift_rs_epq_scope_enter(sc);
         assert_eq!(sift_epq_ack_scope_id(), sc);
         assert!(!sift_epq_ack_matches(&loc, 10, 1, &seen));
-        let _ = sift_rs_epq_ack_record(&loc, 10, 1, &seen);
+        let _ = sift_rs_epq_ack_record(loc, 10, 1, seen);
         assert!(sift_epq_ack_matches(&loc, 10, 1, &seen));
-        sift_epq_ack_drop(&loc, 10, 1);
+        sift_epq_ack_drop(loc, 10, 1);
         assert!(!sift_epq_ack_matches(&loc, 10, 1, &seen));
         sift_rs_epq_scope_leave(sc, prev);
         sift_epq_ack_drop_unscoped(&loc, 10, 1);
@@ -344,7 +336,7 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
         }
         sift_rs_foreign_scan_writers((1u64 << 16) | 2, count_cb, (&mut seen_count as *mut u32).cast::<c_void>());
         assert_eq!(seen_count, 1);
-        sift_col_delta_foreign_forget(&loc);
+        sift_col_delta_foreign_forget(loc);
     }
 }
 
@@ -394,7 +386,7 @@ fn foreign_log_drops_frozen_records_at_any_transaction_age() {
         }
         assert_eq!(runs(tx_xmin + 1), 0, "oldest running transaction {tx_xmin}");
         // SAFETY: `loc` is live.
-        unsafe { sift_col_delta_foreign_forget(&loc) };
+        sift_col_delta_foreign_forget(loc);
     }
 }
 
@@ -434,11 +426,11 @@ fn vm_vac_col_am_wal_and_utility() {
     unsafe {
         assert_eq!(sift_rs_vm_merge_ranges(opt_slice_mut(ranges.as_mut_ptr(), 2), 2), 1);
         assert_eq!(ranges[0], CSiftVmClearRange { lo: 1, hi: 8 });
-        assert!(!sift_rs_vm_clear_batch_hit(&loc, 10, 33));
+        assert!(!sift_rs_vm_clear_batch_hit(loc, 10, 33));
         sift_rs_vm_clear_batch_mark(33);
-        assert!(sift_rs_vm_clear_batch_hit(&loc, 10, 33));
+        assert!(sift_rs_vm_clear_batch_hit(loc, 10, 33));
         sift_rs_vm_clear_batch_invalidate();
-        assert!(!sift_rs_vm_clear_batch_hit(&loc, 10, 33));
+        assert!(!sift_rs_vm_clear_batch_hit(loc, 10, 33));
         let cnt = COrphanCount { orphans: AtomicU32::new(0), swept: AtomicU32::new(0), made: 42 };
         sift_rs_vm_orphan_add_val(&cnt);
         let mut seen = CSiftVmOrphanSeen::default();
@@ -453,7 +445,6 @@ fn vm_vac_col_am_wal_and_utility() {
     let mut items = [CSiftKeyOrderItem { name: ptr::null_mut(), flags: 0 }; 8];
     let mut nitems = 0;
     let mut syn_err: *const c_char = ptr::null();
-    let mut eb = SiftErrBuf::default();
     // SAFETY: valid C strings and output buffers.
     unsafe {
         assert!(
@@ -505,11 +496,8 @@ fn vm_vac_col_am_wal_and_utility() {
     // Utility state machines
     let fake_h = 0x1000usize as *mut c_void;
     let fake_p = 0x2000usize as *mut c_void;
-    // SAFETY: valid locator pointers.
-    unsafe {
-        sift_rs_util_val_remember(fake_h, fake_p, 1, 2, &loc, &loc);
-        assert_eq!(sift_rs_util_val_find(fake_p, 1, 2, &loc, &loc), fake_h);
-        sift_rs_util_val_forget(fake_h);
-        assert!(sift_rs_util_val_find(fake_p, 1, 2, &loc, &loc).is_null());
-    }
+    sift_rs_util_val_remember(fake_h, fake_p, 1, 2, loc, loc);
+    assert_eq!(sift_rs_util_val_find(fake_p, 1, 2, loc, loc), fake_h);
+    sift_rs_util_val_forget(fake_h);
+    assert!(sift_rs_util_val_find(fake_p, 1, 2, loc, loc).is_null());
 }

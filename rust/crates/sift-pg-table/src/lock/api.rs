@@ -36,30 +36,28 @@ pub unsafe fn sift_touched_add_by(k: *const RowLockKey, part_id: u64, xid: u32, 
 pub unsafe fn sift_touched_add(k: &RowLockKey, part_id: u64) -> bool {
     unsafe { sift_touched_add_by(k, part_id, GetCurrentTransactionId(), GetCurrentSubTransactionId()) }
 }
-pub unsafe fn sift_rowlock_spill_merge_batches(
-    loc: *const RelFileLocator,
+pub fn sift_rowlock_spill_merge_batches(
+    loc: Option<RelFileLocator>,
     part_id: u64,
     subxid: u32,
     aborting: bool,
-    fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
-    arg: *mut c_void,
+    each: &mut dyn FnMut(&[CSiftTouched]),
 ) -> bool {
     unsafe {
         crate::common::tbl_pg_val(ptr::null_mut(), || {
-            sift_rs_rowlock_spill_merge_batches(loc, part_id, subxid, aborting, fn_ptr, arg)
+            sift_rs_rowlock_spill_merge_batches(loc, part_id, subxid, aborting, each)
         })
     }
 }
-pub unsafe fn sift_rowlock_spill_consume_batches(
-    loc: *const RelFileLocator,
+pub fn sift_rowlock_spill_consume_batches(
+    loc: Option<RelFileLocator>,
     part_id: u64,
     subxid: u32,
-    fn_ptr: unsafe extern "C" fn(*const CSiftTouched, u32, *mut c_void),
-    arg: *mut c_void,
+    each: &mut dyn FnMut(&[CSiftTouched]),
 ) {
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
-            sift_rs_rowlock_spill_consume_batches(loc, part_id, subxid, fn_ptr, arg)
+            sift_rs_rowlock_spill_consume_batches(loc, part_id, subxid, each)
         });
     }
 }

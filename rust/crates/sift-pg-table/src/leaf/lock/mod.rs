@@ -22,7 +22,7 @@ use crate::leaf::{
     sift_f2_pg_point, sift_f2_pg_snap_info, sift_f2_pg_snap_set_dirty, sift_f2_pg_top_xact_cx, sift_f2_pg_xid_flags,
 };
 use crate::lock::api::sift_tbl_rowlock_probe_staged;
-use crate::lock::esc::{sift_esc_prepared_locks_possible, sift_esc_stripe_of};
+use crate::lock::esc::sift_esc_prepared_locks_possible;
 use crate::lock::held::{ExclusiveEntry, SharedEntry};
 use crate::lock::mxid::{sift_rs_lock_2pc_mode, sift_rs_mx_status_of};
 use crate::lock::ovf_hash::CStripeView;

@@ -38,7 +38,7 @@ unsafe fn layout_view(s: *mut CSiftRowLockShmLayout) -> CFastLayoutView {
 }
 #[inline]
 unsafe fn stripe_of(loc: *const RelFileLocator, part_id: u64) -> usize {
-    (unsafe { sift_fi_host_stripe_of(loc, lock_key(part_id)) } as usize) & (SIFT_ESC_STRIPES - 1)
+    (unsafe { sift_esc_stripe_of(&*loc, lock_key(part_id)) } as usize) & (SIFT_ESC_STRIPES - 1)
 }
 #[inline]
 fn proc_active(p: &CFastProc) -> bool {
@@ -280,7 +280,7 @@ pub unsafe fn sift_fast_intent_conflict(
 }
 unsafe fn holder_in_the_way(v: &CFastLayoutView, loc: *const RelFileLocator, part_id: u64, want: CEscModes) -> u32 {
     unsafe {
-        let si = (sift_fi_host_stripe_of(loc, part_id) as usize) & (SIFT_ESC_STRIPES - 1);
+        let si = (sift_esc_stripe_of(&*loc, part_id) as usize) & (SIFT_ESC_STRIPES - 1);
         let cap = v.esc_buckets as usize;
         let mut hits: Vec<u32> = Vec::new();
         let target_loc = *loc;
@@ -412,7 +412,7 @@ use crate::table::leaf::lock::{
     fi_coarse_conflicts as sift_fi_host_coarse_conflicts, fi_esc_buckets_default as sift_fi_host_esc_buckets_default,
     fi_intent_conflicts as sift_fi_host_intent_conflicts, fi_layout_buckets as sift_fi_host_layout_buckets,
     fi_layout_size as sift_fi_host_layout_size, fi_nprocs as sift_fi_host_nprocs,
-    fi_stripe_of as sift_fi_host_stripe_of, fi_test_esc_buckets as sift_fi_host_test_esc_buckets,
-    fi_view as sift_fi_host_view, fi_xid_in_progress as sift_fi_host_xid_in_progress,
-    fi_xid_is_current as sift_fi_host_xid_is_current,
+    fi_test_esc_buckets as sift_fi_host_test_esc_buckets, fi_view as sift_fi_host_view,
+    fi_xid_in_progress as sift_fi_host_xid_in_progress, fi_xid_is_current as sift_fi_host_xid_is_current,
 };
+use crate::table::lock::esc::sift_esc_stripe_of;

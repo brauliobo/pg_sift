@@ -31,7 +31,6 @@ use core::ffi::{c_int, c_void};
 use core::fmt::Write as _;
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::ffi::CRelFileLocator as RelFileLocator;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{FROZEN_XID, INVALID_BLOCK_NUMBER};
 use sift_host::SiftError;
@@ -43,6 +42,7 @@ use sift_pg_base::host_result;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::TransactionIdDidAbort;
+use sift_shm::RelFileLocator;
 #[repr(C)]
 #[derive(Copy, Clone, Default)]
 struct CRowVerEntry {
@@ -348,7 +348,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                     }
                     if r.verdict.acked {
                         let rloc = rel_locator(io.p0.cast())?;
-                        sift_epq_ack_drop((&raw const rloc).cast(), io.u64_0, io.u32_0);
+                        sift_epq_ack_drop(rloc, io.u64_0, io.u32_0);
                     }
                 } else {
                     unsafe { sift_f2_gbuf_unref(loc.gb) };
@@ -364,7 +364,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                 unsafe { sift_f2_gbuf_unref(loc.gb) };
                 if last.found {
                     let rloc = rel_locator(io.p0.cast())?;
-                    unsafe { sift_epq_ack_record((&raw const rloc).cast(), io.u64_0, io.u32_0, &last) };
+                    sift_epq_ack_record(rloc, io.u64_0, io.u32_0, last);
                 }
                 io.b0 = last.found;
             }

@@ -8,31 +8,19 @@ use crate::lock::ovf::{
     sift_rowlock_area_map, sift_rowlock_area_mapped, sift_rowlock_chunks_release, sift_rowlock_find,
     sift_rowlock_kept_at_end, sift_rowlock_stripe_acquire, sift_rowlock_sweep,
 };
-use crate::lock::tier1::sift_rowlock_release_tier1;
 use crate::lock::tier1_settle::{
-    LW_EXCLUSIVE, ROWS_TBL, SETTLE_WINDOW, SIFT_ROWLOCK_PARTITIONS, SpillSettleArg,
-    TransactionIdIsCurrentTransactionId, XACT_EVENT_PRE_PREPARE, abort_sweep, reclaimable, settle_batch, settle_one,
-    sift_esc_note_tier1_release, sift_esc_prepared, sift_esc_subxact_event, sift_esc_xact_end, sift_hold_drop,
-    sift_hold_mode, sift_hold_set_mode, sift_lock_2pc_mark_prepared, sift_lock_2pc_prepare_row,
-    sift_r3_t1_oldest_needed, sift_r3_t1_point_prepare_rows, sift_r3_t1_stripe_cond_acquire, sift_r3_t1_stripe_empty,
-    sift_r3_t1_stripe_of, sift_r3_t1_xact_xmin, sift_rowlock_spill_has_runs, sift_rowlock_spill_merge_batches,
-    sift_rowlock_spill_reset, sift_touched_at, sift_touched_count, sift_touched_promote, sift_touched_remove,
-    sift_touched_reset, sift_touched_sub_close, sift_touched_sub_first, spill_settle_cb, stripe_unlock,
+    LW_EXCLUSIVE, ROWS_TBL, SETTLE_WINDOW, SIFT_ROWLOCK_PARTITIONS, TransactionIdIsCurrentTransactionId,
+    XACT_EVENT_PRE_PREPARE, abort_sweep, reclaimable, settle_batch, settle_one, sift_esc_note_tier1_release,
+    sift_esc_prepared, sift_esc_subxact_event, sift_esc_xact_end, sift_hold_drop, sift_hold_mode, sift_hold_set_mode,
+    sift_lock_2pc_mark_prepared, sift_lock_2pc_prepare_row, sift_r3_t1_oldest_needed, sift_r3_t1_point_prepare_rows,
+    sift_r3_t1_stripe_cond_acquire, sift_r3_t1_stripe_empty, sift_r3_t1_stripe_of, sift_r3_t1_xact_xmin,
+    sift_rowlock_spill_has_runs, sift_rowlock_spill_merge_batches, sift_rowlock_spill_reset, sift_touched_at,
+    sift_touched_count, sift_touched_promote, sift_touched_remove, sift_touched_reset, sift_touched_sub_close,
+    sift_touched_sub_first, stripe_unlock,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_table_f2::lock::RowLockEntry;
-unsafe extern "C" fn spill_prepare_cb(recs: *const CSiftTouched, n: u32, _arg: *mut c_void) {
-    unsafe {
-        if recs.is_null() || n == 0 {
-            return;
-        }
-        let slice = sift_pg_base::guard::opt_slice(recs, n as usize);
-        for r in slice {
-            sift_lock_2pc_prepare_row(r);
-        }
-    }
-}
 pub fn sweep_all(drop_entry: &mut dyn FnMut(&mut RowLockEntry) -> bool) {
     let rows = ROWS_TBL.get();
     if rows.is_null() {
@@ -98,7 +86,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
         }
         if event == XACT_EVENT_PRE_PREPARE {
             {
-                sift_esc_pre_prepare(sift_rowlock_release_tier1);
+                sift_esc_pre_prepare();
                 sift_r3_t1_point_prepare_rows();
                 let n = sift_touched_count();
                 for i in 0..n {
@@ -106,8 +94,9 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
                     sift_lock_2pc_prepare_row(&t);
                 }
                 if sift_rowlock_spill_has_runs() {
-                    let _ =
-                        sift_rowlock_spill_merge_batches(ptr::null(), 0, 0, false, spill_prepare_cb, ptr::null_mut());
+                    let _ = sift_rowlock_spill_merge_batches(None, 0, 0, false, &mut |rows| {
+                        rows.iter().for_each(|t| sift_lock_2pc_prepare_row(t))
+                    });
                 }
                 sift_esc_prepared();
             }
@@ -129,13 +118,13 @@ pub unsafe extern "C" fn sift_tbl_rowlock_xact_callback(event: c_int, _arg: *mut
                     for (j, slot) in recs.iter_mut().enumerate().take(w) {
                         *slot = sift_touched_at((base + j) as u32);
                     }
-                    settle_batch(rows, &recs[..w], commit, false, Some(&mut settled[..w]), ptr::null());
+                    settle_batch(rows, &recs[..w], commit, false, Some(&mut settled[..w]), None);
                 }
             }
             if sift_rowlock_spill_has_runs() {
-                let mut a = SpillSettleArg { commit, keep_staged: false, esc_loc: ptr::null() };
-                if !sift_rowlock_spill_merge_batches(ptr::null(), 0, 0, !commit, spill_settle_cb, (&raw mut a).cast())
-                    && !commit
+                if !sift_rowlock_spill_merge_batches(None, 0, 0, !commit, &mut |recs| {
+                    settle_batch(rows, recs, commit, false, None, None)
+                }) && !commit
                 {
                     sweep_all(&mut abort_sweep);
                 }
@@ -192,7 +181,7 @@ pub unsafe extern "C" fn sift_tbl_rowlock_subxact_cb(event: c_int, mysubid: u32,
                 if !rows.is_null() {
                     let _ = settle_one(rows, &t, false, false);
                 }
-                sift_esc_note_tier1_release(&t.key.locator, t.part_id, 1);
+                sift_esc_note_tier1_release(t.key.locator, t.part_id, 1);
             }
             sift_touched_sub_close(mysubid);
         }
