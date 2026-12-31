@@ -170,7 +170,8 @@ pub(crate) unsafe fn try_call_dist_put(
         dist_add_raw(d.cast(), slot, buf.cast(), len)
     }
 }
-pub unsafe fn sift_r3_dist_hash_budget() -> u64 {
+pub fn sift_r3_dist_hash_budget() -> u64 {
+    // SAFETY: only this backend writes its settings.
     unsafe { get_hash_memory_limit() as u64 }
 }
 pub unsafe fn sift_r3_dist_genkeys_is(gkeys: *const c_void, k: i32) -> bool {

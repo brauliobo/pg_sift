@@ -8,7 +8,7 @@
 #![cfg(feature = "host-pg")]
 
 use crate::plan::cte::leaf;
-use crate::plan::host::rewrite::{catalog, throwing};
+use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{fields, invoke};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -34,7 +34,6 @@ use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::set;
 use crate::plan::join::search::exports::join_has_custom_path;
 use crate::plan::pb::exports::card::sift_agg_distinct_sort_cost;
 
@@ -462,18 +461,6 @@ pub unsafe fn sift_agg_stage_target(
 ) {
     let t = nodes::upper_target(root.cast(), u64::from(stage));
     set::rel_target(output_rel.cast(), t);
-}
-
-pub unsafe extern "C" fn sift_agg_collect_params(n: *mut c_void, out: *mut *mut c_void) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            let mut l = *out;
-            collect_params_impl(n.cast(), &mut *(&raw mut l).cast())?;
-            *out = l;
-            Ok(false)
-        })
-    }
 }
 
 pub unsafe extern "C" fn sift_agg_spec_collect_params(spec: *const CSiftAggSpec, out: *mut *mut c_void) {

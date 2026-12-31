@@ -66,7 +66,6 @@ pub enum AstBridgeOp {
     RemapColsOk = 86,
     FilterDimKeysUnique = 87,
     KeysQueryBuild = 88,
-    KeysOrderApply = 89,
     FactFilteredRows = 90,
     VarNumDistinct = 91,
 }
@@ -469,18 +468,6 @@ impl<T: AstRpcTransport> LateralKeysHost for T {
     ) -> Result<PgPtr, Self::Err> {
         let args = [root, rels, quals, cols, map.as_ptr() as u64];
         self.call1(AstBridgeOp::KeysQueryBuild as u32, args.as_ptr() as u64, 0, 0)
-    }
-    fn keys_order_apply(
-        &mut self,
-        q: PgPtr,
-        cols: PgPtr,
-        keys: PgPtr,
-        probes: PgPtr,
-        scan: PgPtr,
-    ) -> Result<(), Self::Err> {
-        let args = [q, cols, keys, probes, scan];
-        let _ = self.call1(AstBridgeOp::KeysOrderApply as u32, args.as_ptr() as u64, 0, 0)?;
-        Ok(())
     }
     fn fact_filtered_rows(&mut self, root: PgPtr, fact: PgPtr) -> Result<f64, Self::Err> {
         Ok(f64::from_bits(self.call1(AstBridgeOp::FactFilteredRows as u32, root, fact, 0)?))

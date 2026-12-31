@@ -92,7 +92,7 @@ pub unsafe fn sift_rs_scope_plan_order_target_plan(
         Ok(())
     }
 }
-pub unsafe fn reset_plan_spec(plan: &mut CScopePlan, ord: c_int) {
+pub fn reset_plan_spec(plan: &mut CScopePlan, ord: c_int) {
     let key_type = plan.spec.key_type;
     let relid = tail::relation_info(plan.irel.cast()).map_or(0, |r| r[0] as u32);
     let summary_oid =
@@ -218,7 +218,7 @@ fn compile_scope(
 ) -> Result<bool, SiftError> {
     let reset = |plan: &mut CScopePlan| {
         (plan.nlookup_rels, plan.lookup_rels) = lookups;
-        unsafe { reset_plan_spec(plan, ord) };
+        reset_plan_spec(plan, ord);
     };
     reset(plan);
     if !scope_matches(plan, ord)? || !plan_pairs_groups_ok(plan)? {

@@ -28,13 +28,13 @@ rust/crates/sift-pg-agg-exec/src/win/spill_run.rs	2
 rust/crates/sift-pg-agg-exec/src/win/winx_glue.rs	2
 rust/crates/sift-pg-agg-plan/src/ile/lat_keys.rs	1
 rust/crates/sift-pg-agg-plan/src/ile/lat_memo.rs	1
-rust/crates/sift-pg-agg-plan/src/ile/leaf.rs	2
+rust/crates/sift-pg-agg-plan/src/ile/leaf.rs	1
 rust/crates/sift-pg-agg-plan/src/ile/periodic_text.rs	2
 rust/crates/sift-pg-agg-plan/src/ile/pg.rs	1
 rust/crates/sift-pg-agg-plan/src/ile/safety.rs	1
 rust/crates/sift-pg-agg-plan/src/ile/safety_host.rs	1
 rust/crates/sift-pg-agg-plan/src/pg.rs	1
-rust/crates/sift-pg-agg-plan/src/plan/bridge/ast_helpers.rs	10
+rust/crates/sift-pg-agg-plan/src/plan/bridge/ast_helpers.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/bridge/ir.rs	25
 rust/crates/sift-pg-agg-plan/src/plan/bridge/pg/mod.rs	23
 rust/crates/sift-pg-agg-plan/src/plan/bridge/pt/mod.rs	4
@@ -125,7 +125,7 @@ rust/crates/sift-pg-agg-plan/src/plan/qual/batch_pipe.rs	6
 rust/crates/sift-pg-agg-plan/src/plan/qual/clause.rs	2
 rust/crates/sift-pg-agg-plan/src/plan/qual/contains.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/qual/exports.rs	1
-rust/crates/sift-pg-agg-plan/src/plan/qual/filter.rs	8
+rust/crates/sift-pg-agg-plan/src/plan/qual/filter.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/qual/index_quals.rs	17
 rust/crates/sift-pg-agg-plan/src/plan/qual/jsonb/eval.rs	4
 rust/crates/sift-pg-agg-plan/src/plan/qual/jsonb/mod.rs	4

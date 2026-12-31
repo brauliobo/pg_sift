@@ -497,10 +497,10 @@ fn const_key_grouping(ref_id: u32, c: *const sift_abi::PgNode) -> Result<*mut si
 pub fn all_rewrite_ext(_: u32, a: u64, b: u64, _: u64, _: i32, _: &[u64], _: &[i32]) -> Result<[u64; 4], SiftError> {
     Ok([u64::from(rel_att_notnull(a as *const sift_abi::PgNode, b as i16)?), 0, 0, 0])
 }
-pub(super) fn export_agg_kind_takes(k: u32, t: u32) -> Result<u64, SiftError> {
+pub(crate) fn export_agg_kind_takes(k: u32, t: u32) -> Result<u64, SiftError> {
     agg_kind_takes_rs(k, t).map(u64::from)
 }
-pub(super) fn export_normal_cost(l: *mut sift_abi::HostRelOptInfo, k: f64) -> Result<f64, SiftError> {
+pub(crate) fn export_normal_cost(l: *mut sift_abi::HostRelOptInfo, k: f64) -> Result<f64, SiftError> {
     Ok(normal_cost_rs(l, k))
 }
 pub(super) fn export_tid_qual(p: *mut sift_abi::PgNode, ri: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -509,12 +509,12 @@ pub(super) fn export_tid_qual(p: *mut sift_abi::PgNode, ri: *mut sift_abi::PgNod
 pub(super) fn export_float_factor_sum(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     float_factor_sum_rs(a).map(u64::from)
 }
-pub(super) fn export_agg_kind(a: *mut sift_abi::PgNode, k: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+pub(crate) fn export_agg_kind(a: *mut sift_abi::PgNode, k: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     agg_kind_rs(a, k.cast()).map(u64::from)
 }
-pub(super) fn export_agg_kind_const(a: *mut sift_abi::PgNode, g: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+pub(crate) fn export_agg_kind_const(a: *mut sift_abi::PgNode, g: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     agg_kind_with_const_rs(a, g).map(u64::from)
 }
-pub(super) fn export_agg_kind_takes_col(a: *mut sift_abi::PgNode, c: bool) -> Result<u64, SiftError> {
+pub(crate) fn export_agg_kind_takes_col(a: *mut sift_abi::PgNode, c: bool) -> Result<u64, SiftError> {
     agg_kind_takes_col_rs(a, c).map(u64::from)
 }

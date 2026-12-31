@@ -7,22 +7,20 @@ pub mod join_inputs;
 use super::{bridge, pb_cb, u2p};
 use crate::abi::consts::{PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM};
 use crate::hooks::{sift_store_ops_for_oid, zone_is_utc};
-use crate::ile::call_raises;
 use crate::ile::call_raises_ops::{btree_pair_user_proc_impl, type_user_compared_impl};
-use crate::ile::host_spec;
-use crate::ile::safety::{agg_planned_rinfos_may_raise, agg_rinfos_may_raise};
-use crate::ile::safety_pred;
+use crate::ile::safety::agg_planned_rinfos_may_raise;
+use crate::ile::{call_raises, host_spec, safety_pred};
 use crate::plan::abi::unnest::CSiftAggCol;
 use crate::plan::host::client::{
-    arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, list_length, node_tags, pull_vars, read,
+    arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_batch, fd_set_ptr, field_pointer, list_length, list_node,
+    node_tags, pull_vars, read,
 };
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::join::search::exports::{
     join_is_sip_path, join_need_block, join_own_paths, join_pair_expr, join_path_raises, join_rels_have_index,
-    join_scan_path, join_subquery_blocking, join_whole_input_block, sift_agg_join_whole_input,
+    join_scan_path, join_subquery_blocking, join_whole_input_block,
 };
 use crate::plan::node::datum;
 use crate::plan::pb::exports::join::sift_agg_resolve_tz;

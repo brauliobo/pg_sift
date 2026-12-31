@@ -1,8 +1,9 @@
 #![cfg(feature = "host-pg")]
 pub use super::topn_cost::rows_add_impl;
 use super::topn_cost::{heap_fetch_cost, offset_rows, rows_path, rows_scan_target};
-use crate::hooks::sift_agg_proj_sort_offered;
-use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr, sift_store_order_ops};
+use crate::hooks::{
+    sift_agg_proj_sort_offered, sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr, sift_store_order_ops,
+};
 use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::keys_src::{sift_agg_source_scan_price, sift_agg_table_qual_cost};
 use crate::ile::safety::agg_planned_qual_may_raise;
@@ -27,14 +28,13 @@ use crate::plan::cte::cols_api;
 use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::{FD_SIFTORDEROPS_LEAD_ATT, FD_SIFTORDEROPS_WALK_ROWS};
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::snapshot;
-use crate::plan::host::{invoke, rewrite as nodes};
+use crate::plan::host::{invoke, rewrite as nodes, snapshot};
 use crate::plan::join::pg::{p_u64, u64_pm};
 use crate::plan::join::plan::lookup::sift_agg_join_rows_paths;
 use crate::plan::join::search::exports::{agg_spec_ext, join_cut_rels};
 use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
-use crate::plan::pb::cost_scan::sift_agg_scan_cost;
-use crate::plan::pb::exports::card::{sift_agg_clause_prune, sift_agg_scan_price, sift_agg_spec_ncols_read};
+use crate::plan::pb::cost_scan::{scan_cost, spec_ncols_read_rs};
+use crate::plan::pb::exports::card::{sift_agg_clause_prune, sift_agg_scan_price};
 use crate::plan::pb::exports::sift_agg_arm_refused_by;
 use crate::plan::qual::exports::{sift_agg_json_type_clash, sift_agg_values_exact};
 use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
@@ -361,19 +361,10 @@ fn rows_table_scan(p: *mut CAggPlan, relid: u32, k: u32, scan: &mut f64) -> Resu
         row_frac: f64::from_bits(invoke::f64_u32(sift_agg_rel_row_frac as *mut sift_abi::PgNode, u64::from(ap.relid))?),
         groups: f64::from(k),
         f_join: 0.0,
-        ncols_read: invoke::int_ptr(
-            sift_agg_spec_ncols_read as *mut sift_abi::PgNode,
-            (&raw const ap.spec) as *mut sift_abi::PgNode,
-        )? as i64 as i32,
+        ncols_read: spec_ncols_read_rs(&raw const ap.spec)?,
         natts: ((r0[0] >> 32) & 0xFFFF) as i16 as i32,
     };
-    let mut open = 0.0f64;
-    let _ = invoke::void_ptr_ptr_ptr(
-        sift_agg_scan_cost as *mut sift_abi::PgNode,
-        (&raw const in_c) as *mut sift_abi::PgNode,
-        (&raw mut open).cast(),
-        ptr::from_mut(scan).cast(),
-    )?;
+    *scan = scan_cost(&in_c).total;
     Ok(true)
 }
 fn rows_rel_path(

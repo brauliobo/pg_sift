@@ -1,8 +1,10 @@
 use super::native;
 use super::safety::{index_complete_impl, query_has_rls_root_impl, rel_security_ok_impl};
 use super::util::{sift_agg_rel_owned, sift_agg_rel_row_frac};
-use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
-use crate::hooks::{pg_fields, sift_rs_table_spec_prune_adjust};
+use crate::abi::consts::{
+    ACCESS_SHARE_LOCK, NO_LOCK, RELKIND_MATVIEW, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, RTE_RELATION,
+};
+use crate::hooks::{pg_fields, sift_rs_table_spec_prune_adjust, sift_store_order_ops};
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SEQ_SCAN, list_len, node_tag, pg_alloc_in, pg_globals, u64_ptr,
@@ -11,6 +13,13 @@ use crate::ile_pg_entry;
 use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::SIFT_OPEN_OPS;
 use crate::plan::host::client::bitmap;
+use crate::plan::pb::cost_scan::{open_cost_rs, scan_cost, spec_ncols_read_rs};
+use crate::plan::pb::cost_share::off_key_sel_rs;
+use crate::plan::pb::price::table_prune_rs;
+use crate::plan::pb::price_bytes::{export_in_lists_cost, scan_price_rs};
+use crate::plan::pb::range::range_join_prune_rs;
+use crate::plan::qual::batch::bq_runs_pg;
+use crate::plan::rewrites::plan::index_owned_impl;
 use core::ffi::{c_int, c_void};
 use core::{mem, ptr};
 use sift_abi::{HostRelOptInfo, PgList};
@@ -19,8 +28,11 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_agg_exec::shared::fields;
 pub use sift_pg_agg_exec::shared::ile_keys_src::CSiftAggRelSource;
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::{pg_try_call, planner};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::Node;
 /* ---- 1. source_rel ---- */
 pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     let col_am = native::catalog_raw()?[1] as u32;
@@ -69,7 +81,7 @@ pub fn rel_has_source_impl(
     }
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
     for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
-        if native::scan_cost_bool(0, item, ptr::null_mut(), 0, 0, 0, 0)? {
+        if index_owned_impl(item.cast())? {
             return Ok(true);
         }
     }
@@ -80,7 +92,7 @@ pub fn base_rel_ok_impl(
     rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<bool, SiftError> {
     let rw = fields::relation((rel).cast());
-    let r2 = native::join_path_raw(0, rel, 0, 0, 0, 0, 0, 0, 0)?;
+    let r2 = native::rel_facts_raw(rel)?;
     if rw[0] != 0 || rw[1] != 0 || r2[5] != 0 || query_has_rls_root_impl(root)? || !rel_security_ok_impl(root, rel)? {
         return Ok(false);
     }
@@ -124,7 +136,7 @@ fn tbl_scan_price(
     cols: *const sift_abi::PgBitmapset,
 ) -> Result<(f64, f64), SiftError> {
     let rw = native::rel_info_raw(rel as *mut _)?;
-    let r2 = native::join_path_raw(0, rel, 0, 0, 0, 0, 0, 0, 0)?;
+    let r2 = native::rel_facts_raw(rel)?;
     let lead = table_lead_impl(relid)?;
     let g = pg_globals()?;
     let open = SIFT_OPEN_OPS * g.cpu_operator_cost;
@@ -141,8 +153,7 @@ fn tbl_scan_price(
         ncols_read: bitmap(cols).count() as i32,
         natts: r2[0] as i32,
     };
-    let res = native::scan_cost_raw(1, (&raw const ci) as *mut sift_abi::PgNode, ptr::null_mut(), 0, 0, 0, 0)?;
-    Ok((open, f64::from_bits(res[1])))
+    Ok((open, scan_cost(&ci).total))
 }
 pub(super) fn source_price(
     root: *mut sift_abi::HostPlannerInfo,
@@ -160,8 +171,12 @@ pub(super) fn source_price(
         }
         tbl_scan_price(root, rel, sr.reloid, cols.cast())
     } else {
-        let w = native::scan_cost_raw(2, root, rel, sr.ix, i64::from(key) as u64, 0, u64::from(filter_only))?;
-        Ok((f64::from_bits(w[0]), f64::from_bits(w[1])))
+        let price = |rel: *mut sift_abi::HostRelOptInfo| scan_price_rs(root, rel, sr.ix.cast(), key, ptr::null());
+        if !filter_only {
+            return price(rel.cast());
+        }
+        // SAFETY: the relation is live while it is priced.
+        planner::without_targets(unsafe { planner::live(rel)? }, |rel| price(rel.as_ptr().cast_mut().cast()))
     }
 }
 pub unsafe extern "C" fn sift_agg_source_scan_price(
@@ -193,10 +208,11 @@ fn table_qual_cost_impl(
     leaf::init_table((&raw mut inp).cast(), heap)?;
     leaf::close_table(heap, NO_LOCK as u64)?;
     let mut per = 0.0f64;
-    for cl in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((vqual).cast()) } {
-        if native::scan_cost_bool(7, (&raw const inp) as *mut sift_abi::PgNode, cl, 0, 0, 0, 0)? {
-            let qc = native::scan_cost_raw(3, cl, root.cast(), 0, 0, 0, 0)?;
-            per += f64::from_bits(qc[1]);
+    // SAFETY: the planner state and its clauses are live.
+    let (root, clauses) = unsafe { (planner::live(root)?, PgListRef::<Node>::from_raw(vqual.cast())) };
+    for clause in clauses.iter().flatten() {
+        if bq_runs_pg((&raw const inp).cast(), clause.as_ptr().cast())? {
+            per += planner::eval_cost(root, clause)?.1;
         }
     }
     Ok(per)
@@ -215,18 +231,10 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
             let sp = &*spec;
             let lead = table_lead_impl(relid)?;
             let rw = native::rel_info_raw(rel as *mut _)?;
-            let r2 = native::join_path_raw(0, rel, 0, 0, 0, 0, 0, 0, 0)?;
+            let r2 = native::rel_facts_raw(rel)?;
             let g = pg_globals()?;
             let mut ci = CSiftAggCostIn {
-                open: native::scan_cost_f64(
-                    5,
-                    1,
-                    root.cast(),
-                    rel,
-                    spec as *mut sift_abi::PgNode,
-                    u64::from(relid),
-                    0,
-                )?,
+                open: open_cost_rs(root, rel.cast(), spec.cast(), relid, true)?,
                 qual_row: table_qual_cost_impl(root, relid, sp.vqual.cast())?,
                 tuples: f64::from_bits(rw[4]),
                 rows: f64::from_bits(rw[5]),
@@ -235,30 +243,18 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
                 row_frac: sift_agg_rel_row_frac(relid),
                 groups,
                 f_join: 0.0,
-                ncols_read: leaf::columns_read(spec.cast())? as i32,
+                ncols_read: spec_ncols_read_rs(spec)?,
                 natts: r2[0] as i32,
             };
             let granules = (ci.tuples.max(1.0) / g.granule_rows).ceil().max(1.0);
             let mut jrs = 1.0f64;
             if !sp.ext.is_null() {
                 if (*sp.ext).ndims > 0 {
-                    jrs = native::scan_cost_f64(
-                        5,
-                        2,
-                        root.cast(),
-                        rel,
-                        spec as *mut sift_abi::PgNode,
-                        granules.to_bits(),
-                        0,
-                    )?;
-                    ci.qual_row += native::scan_cost_f64(5, 3, crate::pg::node_ptr(rw[6]), 0, 0, 0, 0)?;
+                    jrs = range_join_prune_rs(root, rel.cast(), ptr::null(), spec, ptr::null(), granules)?;
+                    ci.qual_row += export_in_lists_cost(ptr::null_mut(), crate::pg::node_ptr(rw[6]))?;
                 }
             }
-            let off_sel = if sp.key_runs > 0.0 {
-                native::scan_cost_f64(5, 4, root.cast(), rel, i64::from(lead) as u64, jrs.to_bits(), 0)?
-            } else {
-                1.0
-            };
+            let off_sel = if sp.key_runs > 0.0 { off_key_sel_rs(root, rel.cast(), lead, jrs)? } else { 1.0 };
             sift_rs_table_spec_prune_adjust(sift_pg_agg_exec::group::keys_src::SiftRsTableSpecPruneAdjustArgs {
                 tuples: ci.tuples,
                 granules,
@@ -269,9 +265,8 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
                 f_prune_io: &mut ci.f_prune,
                 rows_io: &mut ci.rows,
             });
-            let res = native::scan_cost_raw(1, (&raw const ci) as *mut sift_abi::PgNode, ptr::null_mut(), 0, 0, 0, 0)?;
-            *startup = f64::from_bits(res[0]);
-            *total = f64::from_bits(res[1]);
+            let cost = scan_cost(&ci);
+            (*startup, *total) = (cost.startup, cost.total);
             Ok(())
         })
     }
@@ -316,7 +311,7 @@ pub(crate) fn rel_sources(
                 break;
             }
             let ix = item;
-            if !native::scan_cost_bool(0, ix, ptr::null_mut(), 0, 0, 0, 0)? {
+            if !index_owned_impl(ix.cast())? {
                 continue;
             }
             let ixoid = native::index_info_raw(ix as *mut _)?[1] as u32;
@@ -471,13 +466,17 @@ pub unsafe extern "C" fn sift_agg_rescan_propagate(node: *mut sift_abi::PgNode) 
     })
 }
 pub use super::unique_key::*;
-use crate::abi::consts::{RELKIND_MATVIEW, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, RTE_RELATION};
 pub use crate::abi::sift_types::CSiftAggKey;
 pub(super) fn source_usable(source: &CSiftAggRelSource) -> Result<bool, SiftError> {
     Ok(source.is_table || index_complete_impl(source.ix.cast())?)
 }
 fn table_lead_impl(relid: u32) -> Result<i16, SiftError> {
-    Ok(native::scan_cost(4, u64::from(relid), ptr::null_mut(), 0, 0, 0, 0)? as i64 as i16)
+    // SAFETY: a store gives static operations, or none.
+    let ops =
+        unsafe { sift_store_order_ops(relid, true).cast::<sift_pg_agg_exec::abi::win_topn::CSiftOrderOps>().as_ref() };
+    let Some(lead) = ops.and_then(|ops| ops.lead_att) else { return Ok(0) };
+    // SAFETY: the operation takes the oid of any table of its store.
+    unsafe { pg_try_call(|| lead(relid, true) as i16) }
 }
 pub(crate) fn plan_bind_impl(
     p: *mut sift_abi::PgNode,
@@ -487,7 +486,7 @@ pub(crate) fn plan_bind_impl(
     native::json_bool(9, p, s as *mut sift_abi::PgNode, rel, 0, 0, 0)
 }
 fn prune_fraction(root: *mut sift_abi::HostPlannerInfo, relation: &[u64; 8], lead: i16) -> Result<f64, SiftError> {
-    native::scan_cost_f64(5, 0, root.cast(), relation[0], relation[6], i64::from(lead) as u64, 0)
+    table_prune_rs(root, relation[0] as u32, u64_ptr(relation[6]), lead)
 }
 pub unsafe fn sift_agg_rel_scannable(relid: u32) -> bool {
     ile_pg_entry!(false, { rel_scannable_impl(relid) })

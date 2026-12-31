@@ -1,9 +1,8 @@
 use super::native;
 use crate::abi::consts::UPPERREL_GROUP_AGG;
-use crate::hooks::pg_fields;
-use crate::hooks::{sift_agg_forced, sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno};
 use crate::hooks::{
-    sift_rs_gj_bits_close, sift_rs_gj_bits_drop_mem, sift_rs_gj_bits_get, sift_rs_gj_bits_open, sift_rs_gj_bits_set,
+    pg_fields, sift_agg_forced, sift_rs_gj_bits_close, sift_rs_gj_bits_drop_mem, sift_rs_gj_bits_get,
+    sift_rs_gj_bits_open, sift_rs_gj_bits_set, sift_rs_hash_combine64, sift_rs_live_outer_flags, sift_rs_store_attno,
 };
 use crate::ile::leaf;
 use crate::ile::pg::{
@@ -21,6 +20,7 @@ use sift_abi::handles::{Path, SiftAggSource, SiftAggVexpr, SiftCardStatsView};
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
+use sift_pg_base::pg::planner;
 use sift_pg_base::{guard, host_result};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const CSTRINGOID: u32 = 2275;
@@ -96,7 +96,8 @@ pub(crate) fn force_price_impl(p: *mut sift_abi::PgNode) -> Result<(), SiftError
     } else {
         (sift_agg_forced(sc), sift_agg_forced(tc))
     };
-    leaf::path_cost(p, ns, nt)?;
+    // SAFETY: the planner keeps the path.
+    planner::set_costs(unsafe { planner::live(p)? }, ns, nt);
     Ok(())
 }
 pub unsafe extern "C" fn sift_agg_force_price(p: *mut Path) {

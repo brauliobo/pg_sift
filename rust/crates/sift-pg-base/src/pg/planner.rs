@@ -1,0 +1,438 @@
+//! Safe calls of the PostgreSQL planner.
+
+use super::borrow::{PgListRef, PgRef};
+use super::guard;
+use core::ffi::{CStr, c_int, c_void};
+use core::mem::MaybeUninit;
+use core::ptr;
+use sift_host::SiftError;
+use sift_pg_sys::{Node, pg as sys};
+
+type Clauses<'a> = PgListRef<'a, Node>;
+type Root<'a> = PgRef<'a, sys::PlannerInfo>;
+
+pub fn bitmap_entries_in_work_mem() -> Result<f64, SiftError> {
+    // SAFETY: only this backend writes its settings.
+    Ok(guard(|| unsafe { sys::bitmap_entries_in_work_mem() })?)
+}
+
+/// SAFETY: as `PgRef::from_raw`. A null pointer is an error: the planner always sets the object.
+pub unsafe fn live<'a, T, U>(object: *const U) -> Result<PgRef<'a, T>, SiftError> {
+    // SAFETY: the caller gives a readable object of this type.
+    unsafe { PgRef::from_raw(object.cast()) }.ok_or_else(|| SiftError::invariant("the planner has no such object"))
+}
+fn raw<T>(object: PgRef<'_, T>) -> *mut T {
+    object.as_ptr().cast_mut()
+}
+fn raw_list(list: Clauses<'_>) -> *mut sys::List {
+    list.as_ptr().cast_mut().cast()
+}
+
+pub fn final_relation<'a>(root: Root<'a>, choose: bool) -> Result<PgRef<'a, sys::RelOptInfo>, SiftError> {
+    // SAFETY: the planner makes the relation when it has none, and keeps it as long as its state.
+    unsafe {
+        live(guard(|| {
+            let rel = sys::fetch_upper_rel(raw(root), sys::UpperRelationKind::UPPERREL_FINAL, ptr::null_mut());
+            if choose {
+                sys::set_cheapest(rel);
+            }
+            rel
+        })?)
+    }
+}
+pub fn final_paths<'a>(root: Root<'a>) -> Result<PgListRef<'a, Node>, SiftError> {
+    let rel = final_relation(root, false)?;
+    // SAFETY: the relation and its paths are live with the planner state.
+    Ok(unsafe { PgListRef::from_raw((*rel.as_ptr()).pathlist.cast()) })
+}
+pub fn final_path<'a>(root: Root<'a>, choose: bool) -> Result<Option<PgRef<'a, sys::Path>>, SiftError> {
+    let rel = final_relation(root, choose)?;
+    // SAFETY: the relation and its paths are live with the planner state.
+    Ok(unsafe { PgRef::from_raw((*rel.as_ptr()).cheapest_total_path) })
+}
+pub fn entry_name(entry: PgRef<'_, sys::RangeTblEntry>) -> &CStr {
+    // SAFETY: every range table entry has a name, which lives as long as the entry.
+    unsafe { CStr::from_ptr((*(*entry.as_ptr()).eref).aliasname) }
+}
+/// Plans `query`, which must be its own copy: planning changes it.
+pub fn plan_subquery<'a>(
+    parent: Root<'a>,
+    query: PgRef<'_, sys::Query>,
+    name: &CStr,
+) -> Result<PgRef<'a, sys::PlannerInfo>, SiftError> {
+    // SAFETY: both are live, and the new planner state lives in the context of its parent.
+    unsafe { live(guard(|| sys::plan_subquery(raw(parent), raw(query), name))?) }
+}
+pub fn output_param(root: Root<'_>, kind: u32, collation: u32) -> Result<*mut sys::Param, SiftError> {
+    // SAFETY: the planner state is live.
+    Ok(guard(|| unsafe { sys::SS_make_initplan_output_param(raw(root), kind, -1, collation) })?)
+}
+pub fn add_array_init_plan(root: Root<'_>, subroot: Root<'_>, param: PgRef<'_, sys::Param>) -> Result<(), SiftError> {
+    let path = final_path(subroot, false)?.ok_or_else(|| SiftError::invariant("a planned subquery has no path"))?;
+    // SAFETY: both planner states are live; the new init plan is the last of the list.
+    Ok(guard(|| unsafe {
+        sys::SS_make_initplan_from_plan(raw(root), raw(subroot), sys::create_plan(raw(subroot), raw(path)), raw(param));
+        let plans = (*root.as_ptr()).init_plans;
+        let last = (*sys::list_nth_cell(plans, (*plans).length as usize - 1)).ptr_value;
+        (*last.cast::<sys::SubPlan>()).subLinkType = sys::SubLinkType::ARRAY_SUBLINK;
+    })?)
+}
+pub fn copied_permissions(root: Root<'_>, rte: PgRef<'_, sys::RangeTblEntry>) -> Result<*mut sys::List, SiftError> {
+    // SAFETY: the range table entry has the permission index of the query of the planner state.
+    Ok(guard(|| unsafe {
+        if (*rte.as_ptr()).perminfoindex == 0 {
+            return ptr::null_mut();
+        }
+        let info = sys::getRTEPermissionInfo((*(*root.as_ptr()).parse).rteperminfos, raw(rte));
+        sys::lappend(ptr::null_mut(), sys::copyObjectImpl(info.cast()))
+    })?)
+}
+
+/// Adds the index paths of `rel`; true when they needed the scan kinds switched on.
+pub fn add_index_paths(
+    root: Root<'_>,
+    rel: PgRef<'_, sys::RelOptInfo>,
+    every_kind_disabled: bool,
+) -> Result<bool, SiftError> {
+    let forced = sys::DISABLED_PATHS_COST_MORE && every_kind_disabled;
+    let allow = |on| {
+        // SAFETY: only this backend writes its settings.
+        unsafe { (sys::enable_indexscan, sys::enable_bitmapscan, sys::enable_indexonlyscan) = (on, on, on) }
+    };
+    if forced {
+        allow(true);
+    }
+    // SAFETY: the planner state and the relation are live.
+    let added = guard(|| unsafe { sys::create_index_paths(raw(root), raw(rel)) });
+    if forced {
+        allow(false);
+    }
+    added?;
+    Ok(forced)
+}
+pub fn seqscan_path(root: Root<'_>, rel: PgRef<'_, sys::RelOptInfo>) -> Result<*mut sys::Path, SiftError> {
+    // SAFETY: the planner state and the relation are live.
+    Ok(guard(|| unsafe { sys::create_seqscan_path(raw(root), raw(rel), ptr::null_mut(), 0) })?)
+}
+pub fn costs_less(a: PgRef<'_, sys::Path>, b: PgRef<'_, sys::Path>) -> Result<bool, SiftError> {
+    // SAFETY: both paths are live.
+    Ok(guard(|| unsafe { sys::compare_path_costs(raw(a), raw(b), sys::CostSelector::TOTAL_COST) < 0 })?)
+}
+pub fn nestloop_path(
+    root: Root<'_>,
+    join: PgRef<'_, sys::RelOptInfo>,
+    outer: PgRef<'_, sys::Path>,
+    inner: PgRef<'_, sys::Path>,
+) -> Result<*mut sys::NestPath, SiftError> {
+    // SAFETY: all are live, and a path has a relation; the two structs are plain C data.
+    Ok(guard(|| unsafe {
+        let (join_relids, outer_rel, inner_rel) =
+            ((*join.as_ptr()).relids, (*outer.as_ptr()).parent, (*inner.as_ptr()).parent);
+        let (mut special, mut extra) =
+            (MaybeUninit::<sys::SpecialJoinInfo>::zeroed(), MaybeUninit::<sys::JoinPathExtraData>::zeroed());
+        let (special, extra) = (special.as_mut_ptr(), extra.as_mut_ptr());
+        sys::init_dummy_sjinfo(special, (*outer_rel).relids, (*inner_rel).relids);
+        (*extra).sjinfo = special;
+        (*extra).restrictlist =
+            sys::generate_join_implied_equalities(raw(root), join_relids, (*outer_rel).relids, inner_rel, special);
+        let joins = sys::list_concat_copy((*outer_rel).joininfo, (*inner_rel).joininfo);
+        for clause in sys::foreach::<sys::RestrictInfo>(joins) {
+            if sys::bms_is_subset((*clause).required_relids, join_relids) {
+                (*extra).restrictlist = sys::list_append_unique_ptr((*extra).restrictlist, clause.cast());
+            }
+        }
+        sys::create_inner_nestloop_path(raw(root), raw(join), raw(outer), raw(inner), extra)
+    })?)
+}
+pub fn nestloop_allowed(join: PgRef<'_, sys::RelOptInfo>) -> bool {
+    // SAFETY: the relation is live.
+    unsafe { sys::nestloop_allowed(join.as_ptr()) }
+}
+/// SAFETY: the sets must be live and null or Bitmapsets.
+pub unsafe fn implied_equalities(
+    root: Root<'_>,
+    join: *mut sys::Bitmapset,
+    outer: *mut sys::Bitmapset,
+    inner: PgRef<'_, sys::RelOptInfo>,
+) -> Result<*mut sys::List, SiftError> {
+    // SAFETY: the caller gives live sets.
+    Ok(guard(|| unsafe { sys::generate_join_implied_equalities(raw(root), join, outer, raw(inner), ptr::null_mut()) })?)
+}
+/// The distinct rows of the sorted `path`, projected to `target`.
+pub fn distinct_projection(
+    root: Root<'_>,
+    path: PgRef<'_, sys::Path>,
+    columns: usize,
+    groups: f64,
+    target: PgRef<'_, sys::PathTarget>,
+) -> Result<*mut sys::Path, SiftError> {
+    let rel = final_relation(root, false)?;
+    // SAFETY: all are live.
+    Ok(guard(|| unsafe {
+        let unique = sys::create_sorted_unique_path(raw(root), raw(rel), raw(path), columns as c_int, groups);
+        sys::create_projection_path(raw(root), raw(rel), unique, raw(target)).cast()
+    })?)
+}
+pub fn workers(rel: PgRef<'_, sys::RelOptInfo>, pages: u32) -> Result<i32, SiftError> {
+    // SAFETY: the relation is live, and only this backend writes its settings.
+    Ok(guard(|| unsafe {
+        sys::compute_parallel_worker(raw(rel), f64::from(pages.max(1)), -1.0, sys::max_parallel_workers_per_gather)
+    })?)
+}
+pub fn add_partial_path(
+    rel: PgRef<'_, sys::RelOptInfo>,
+    path: PgRef<'_, sys::Path>,
+    workers: i32,
+) -> Result<(), SiftError> {
+    // SAFETY: both are live, and the relation takes the path.
+    Ok(guard(|| unsafe {
+        let made = &mut *raw(path);
+        (made.parallel_aware, made.parallel_safe, made.parallel_workers) = (true, true, workers);
+        sys::add_partial_path(raw(rel), made);
+    })?)
+}
+
+pub fn set_costs(path: PgRef<'_, sys::Path>, startup: f64, total: f64) {
+    // SAFETY: the path is live, and nothing else holds a reference to its fields.
+    unsafe { ((*raw(path)).startup_cost, (*raw(path)).total_cost) = (startup, total) }
+}
+pub fn set_rows(rel: PgRef<'_, sys::RelOptInfo>, rows: f64) {
+    // SAFETY: the relation is live, and nothing else holds a reference to its fields.
+    unsafe { (*raw(rel)).rows = rows }
+}
+pub fn set_subroot(rel: PgRef<'_, sys::RelOptInfo>, subroot: Root<'_>) {
+    // SAFETY: the relation is live, and the planner states of one statement live equally long.
+    unsafe { (*raw(rel)).subroot = raw(subroot) }
+}
+
+pub fn array_len(array: PgRef<'_, sys::ArrayType>) -> Result<i32, SiftError> {
+    // SAFETY: the dimensions of an array follow its header.
+    Ok(guard(|| unsafe { sys::ArrayGetNItems((*array.as_ptr()).ndim, array.as_ptr().add(1).cast()) })?)
+}
+pub fn selectivity(root: Root<'_>, clauses: Clauses<'_>, relid: u32) -> Result<f64, SiftError> {
+    let kind = sys::JoinType::JOIN_INNER;
+    // SAFETY: the planner state and the clauses are live.
+    Ok(guard(|| unsafe {
+        sys::clauselist_selectivity(raw(root), raw_list(clauses), relid as c_int, kind, ptr::null_mut())
+    })?)
+}
+/// How many distinct values the statistics give; 0 when they are needed and absent, or only a default.
+pub fn known_distinct_values(root: Root<'_>, expr: PgRef<'_, Node>, analyzed: bool) -> Result<f64, SiftError> {
+    distinct_values(root, expr, analyzed).map(|(values, default)| if default { 0.0 } else { values })
+}
+/// How many distinct values the planner expects, with its default when it has no statistics.
+pub fn expected_distinct_values(root: Root<'_>, expr: PgRef<'_, Node>) -> Result<f64, SiftError> {
+    distinct_values(root, expr, false).map(|(values, _)| values)
+}
+fn distinct_values(root: Root<'_>, expr: PgRef<'_, Node>, analyzed: bool) -> Result<(f64, bool), SiftError> {
+    // SAFETY: the planner state and the expression are live; the examined struct is plain C data.
+    Ok(guard(|| unsafe {
+        let mut seen = MaybeUninit::<sys::VariableStatData>::zeroed();
+        let (seen, mut default) = (seen.as_mut_ptr(), false);
+        sys::examine_variable(raw(root), raw(expr).cast(), 0, seen);
+        let known = !analyzed || !(*seen).statsTuple.is_null();
+        let values = if known { sys::get_variable_numdistinct(seen, &raw mut default) } else { 0.0 };
+        if let (false, Some(free)) = ((*seen).statsTuple.is_null(), (*seen).freefunc) {
+            free((*seen).statsTuple);
+        }
+        (values, default)
+    })?)
+}
+/// The cost of evaluating `clause`: once, and for each row.
+pub fn eval_cost(root: Root<'_>, clause: PgRef<'_, Node>) -> Result<(f64, f64), SiftError> {
+    // SAFETY: the planner state and the clause are live.
+    Ok(guard(|| unsafe {
+        let mut cost = sys::QualCost { startup: 0.0, per_tuple: 0.0 };
+        sys::cost_qual_eval_node(&raw mut cost, raw(clause).cast(), raw(root));
+        (cost.startup, cost.per_tuple)
+    })?)
+}
+pub fn implies(clauses: Clauses<'_>, predicate: Clauses<'_>) -> Result<bool, SiftError> {
+    // SAFETY: both lists are live.
+    Ok(guard(|| unsafe { sys::predicate_implied_by(raw_list(predicate), raw_list(clauses), false) })?)
+}
+pub fn strict_vars(clause: PgRef<'_, Node>) -> Result<*mut sys::List, SiftError> {
+    // SAFETY: the clause is live.
+    Ok(guard(|| unsafe { sys::find_nonnullable_vars(raw(clause).cast()) })?)
+}
+
+pub fn empty_target() -> Result<PgRef<'static, sys::PathTarget>, SiftError> {
+    // SAFETY: the new target lives in the planner context.
+    unsafe { live(guard(|| sys::create_empty_pathtarget())?) }
+}
+pub fn add_to_target(target: PgRef<'_, sys::PathTarget>, expr: PgRef<'_, Node>) -> Result<(), SiftError> {
+    // SAFETY: both are live, and the target takes the expression.
+    Ok(guard(|| unsafe { sys::add_column_to_pathtarget(raw(target), raw(expr).cast(), 0) })?)
+}
+pub fn add_new_to_target(target: PgRef<'_, sys::PathTarget>, expr: PgRef<'_, Node>) -> Result<(), SiftError> {
+    // SAFETY: both are live, and the target takes the expression.
+    Ok(guard(|| unsafe { sys::add_new_column_to_pathtarget(raw(target), raw(expr).cast()) })?)
+}
+pub fn cost_target(root: Root<'_>, target: PgRef<'_, sys::PathTarget>) -> Result<(), SiftError> {
+    // SAFETY: both are live.
+    guard(|| unsafe { sys::set_pathtarget_cost_width(raw(root), raw(target)) })?;
+    Ok(())
+}
+pub fn range_ref(rti: u32) -> Result<*mut sys::RangeTblRef, SiftError> {
+    // SAFETY: the new node is zeroed, as every node starts.
+    Ok(guard(|| unsafe {
+        let node = sys::newNode::<sys::RangeTblRef>(sys::NodeTag::T_RangeTblRef);
+        (*node).rtindex = rti as c_int;
+        node
+    })?)
+}
+pub fn custom_scan(
+    rel: PgRef<'_, sys::RelOptInfo>,
+    path: PgRef<'_, sys::CustomPath>,
+    targets: Clauses<'_>,
+    clauses: Clauses<'_>,
+    methods: PgRef<'_, sys::CustomScanMethods>,
+) -> Result<*mut sys::CustomScan, SiftError> {
+    // SAFETY: all are live, and the methods are static; the new node is zeroed, as every node starts.
+    Ok(guard(|| unsafe {
+        let quals = sys::extract_actual_clauses(raw_list(clauses), false);
+        let node = sys::newNode::<sys::CustomScan>(sys::NodeTag::T_CustomScan);
+        let (scan, path) = (&mut *node, &*path.as_ptr());
+        scan.scan.plan.targetlist = raw_list(targets);
+        scan.scan.plan.qual = quals;
+        scan.scan.plan.parallel_aware = path.path.parallel_aware;
+        scan.scan.plan.parallel_safe = path.path.parallel_safe;
+        scan.scan.scanrelid = (*rel.as_ptr()).relid;
+        scan.flags = path.flags;
+        scan.custom_private = path.custom_private;
+        scan.methods = methods.as_ptr();
+        node
+    })?)
+}
+/// Makes the plan depend on the relations at 0 and 2 of the first private list of `path`.
+pub fn add_plan_relations(root: Root<'_>, path: PgRef<'_, sys::CustomPath>) -> Result<(), SiftError> {
+    // SAFETY: both are live, and the first private item is a list of integers.
+    Ok(guard(|| unsafe {
+        let private = (*path.as_ptr()).custom_private;
+        if private.is_null() {
+            return;
+        }
+        let words = (*sys::list_nth_cell(private, 0)).ptr_value.cast::<sys::List>();
+        if !words.is_null() && (*words).length > 2 {
+            let glob = (*root.as_ptr()).glob;
+            for word in [0, 2] {
+                let relation = (*sys::list_nth_cell(words, word)).int_value as u32;
+                (*glob).relationOids = sys::lappend_oid((*glob).relationOids, relation);
+            }
+        }
+    })?)
+}
+/// Runs `use_copy` with a copy of `rel` that reads no columns.
+pub fn without_targets<R>(
+    rel: PgRef<'_, sys::RelOptInfo>,
+    use_copy: impl FnOnce(PgRef<'_, sys::RelOptInfo>) -> Result<R, SiftError>,
+) -> Result<R, SiftError> {
+    // SAFETY: both structs are plain C data, and the copy keeps the pointers of a live relation.
+    unsafe {
+        let (mut copy, mut target) = (ptr::read(rel.as_ptr()), MaybeUninit::<sys::PathTarget>::zeroed());
+        copy.reltarget = target.as_mut_ptr();
+        use_copy(live(&raw const copy)?)
+    }
+}
+/// Runs `use_copy` with a copy of `root` whose function range table entry `rti` calls nothing.
+pub fn without_functions<R>(
+    root: Root<'_>,
+    rti: u32,
+    rte: PgRef<'_, sys::RangeTblEntry>,
+    use_copy: impl FnOnce(Root<'_>) -> Result<R, SiftError>,
+) -> Result<R, SiftError> {
+    // SAFETY: the structs are plain C data, the copies keep the pointers of live ones, and `rti` is in the range table.
+    unsafe {
+        let (mut copy, mut query) = (ptr::read(root.as_ptr()), ptr::read((*root.as_ptr()).parse));
+        query.rtable = guard(|| {
+            let quiet = sys::copyObjectImpl(rte.as_ptr().cast()).cast::<sys::RangeTblEntry>();
+            (*quiet).functions = ptr::null_mut();
+            let rtable = sys::list_copy(query.rtable);
+            (*sys::list_nth_cell(rtable, rti as usize - 1)).ptr_value = quiet.cast();
+            rtable
+        })?;
+        copy.parse = &raw mut query;
+        use_copy(live(&raw const copy)?)
+    }
+}
+/// SAFETY: `run` must accept `arg` when `context` is reset or deleted.
+pub unsafe fn call_at_reset(
+    context: PgRef<'_, sys::MemoryContextData>,
+    run: unsafe extern "C-unwind" fn(*mut c_void),
+    arg: *mut c_void,
+) -> Result<(), SiftError> {
+    // SAFETY: the context is live, and the callback lives in it.
+    Ok(guard(|| unsafe {
+        let size = size_of::<sys::MemoryContextCallback>();
+        let callback = sys::MemoryContextAllocZero(raw(context), size).cast::<sys::MemoryContextCallback>();
+        ((*callback).func, (*callback).arg) = (Some(run), arg);
+        sys::MemoryContextRegisterResetCallback(raw(context), callback);
+    })?)
+}
+
+/// How many index entries `keys` finds: measured for a few keys spread over the array, and `cutoff` when they find more than `limit`.
+#[expect(clippy::too_many_arguments)]
+pub fn sampled_entries(
+    relid: u32,
+    index: u32,
+    keys: PgRef<'_, sys::ArrayType>,
+    operator: u32,
+    collation: u32,
+    cutoff: f64,
+    samples: i32,
+    limit: f64,
+) -> Result<f64, SiftError> {
+    // SAFETY: the planner holds a lock on the table, and the array is live.
+    Ok(guard(|| unsafe {
+        if !sys::ActiveSnapshotSet() || samples <= 0 {
+            return cutoff;
+        }
+        let lock = sys::AccessShareLock;
+        let (kind, mut values, mut nulls, mut count) =
+            (sys::lookup_type_cache((*keys.as_ptr()).elemtype, 0), ptr::null_mut(), ptr::null_mut(), 0);
+        sys::deconstruct_array(
+            raw(keys),
+            (*kind).type_id,
+            c_int::from((*kind).typlen),
+            (*kind).typbyval,
+            (*kind).typalign,
+            &raw mut values,
+            &raw mut nulls,
+            &raw mut count,
+        );
+        if count <= 0 {
+            return 0.0;
+        }
+        let (heap, index) = (sys::table_open(relid, sys::NoLock), sys::index_open(index, lock));
+        let scan = sys::begin_index_scan(heap, index, sys::GetActiveSnapshot(), 1);
+        let mut entries = 0.0;
+        for sample in 0..i64::from(samples) {
+            let at = ((2 * sample + 1) * i64::from(count) / (2 * i64::from(samples))) as usize;
+            if entries > limit || *nulls.add(at) {
+                continue;
+            }
+            let mut key = MaybeUninit::<sys::ScanKeyData>::zeroed();
+            let equal = sys::BTEqualStrategyNumber as u16;
+            let function = sys::get_opcode(operator);
+            sys::ScanKeyEntryInitialize(
+                key.as_mut_ptr(),
+                0,
+                1,
+                equal,
+                (*kind).type_id,
+                collation,
+                function,
+                *values.add(at),
+            );
+            sys::index_rescan(scan, key.as_mut_ptr(), 1, ptr::null_mut(), 0);
+            while entries <= limit && !sys::index_getnext_tid(scan, sys::ScanDirection::ForwardScanDirection).is_null()
+            {
+                entries += 1.0;
+            }
+        }
+        sys::index_endscan(scan);
+        sys::index_close(index, lock);
+        sys::table_close(heap, sys::NoLock);
+        if entries > limit { cutoff } else { entries * f64::from(count) / f64::from(samples) }
+    })?)
+}

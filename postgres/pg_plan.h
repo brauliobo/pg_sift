@@ -40,7 +40,7 @@ typedef struct S1Io
 	uint64		out[4];
 } S1Io;
 #include "postgres/requests.h"
-#define sift_rs_s1_call ((SiftStatus (*)(uint32 entry, S1Io *io, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[385])
+#define sift_rs_s1_call ((SiftStatus (*)(uint32 entry, S1Io *io, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[365])
 typedef struct ApPlannerSettings
 {
 	void *current_context;

@@ -45,7 +45,7 @@ macro_rules! ile_pg_entry {
     };
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_agg_plan_ile: sift_pg_base::FnTable<52> = sift_pg_base::FnTable([
+pub static sift_vtbl_agg_plan_ile: sift_pg_base::FnTable<49> = sift_pg_base::FnTable([
     bounds_exists::agg_date_in_range as *const (),
     bounds_exists::agg_int_const_in as *const (),
     bounds_exists::agg_interval_day_bounds as *const (),
@@ -67,8 +67,6 @@ pub static sift_vtbl_agg_plan_ile: sift_pg_base::FnTable<52> = sift_pg_base::FnT
     safety::agg_query_has_rls as *const (),
     safety::agg_rel_security_ok as *const (),
     safety::agg_relid_has_rls as *const (),
-    safety::agg_rinfos_may_raise as *const (),
-    safety::agg_rte_has_rls as *const (),
     safety::agg_sort_raises as *const (),
     safety::agg_window_frame_raises as *const (),
     safety_pred::agg_index_col as *const (),
@@ -79,7 +77,6 @@ pub static sift_vtbl_agg_plan_ile: sift_pg_base::FnTable<52> = sift_pg_base::FnT
     safety_pred::agg_node_has_param as *const (),
     safety_pred::agg_node_null_on_null as *const (),
     safety_pred::agg_op_strategy as *const (),
-    safety_pred::agg_planned_query_may_raise as *const (),
     safety_pred::agg_planned_virtual_expr_may_raise_opt as *const (),
     safety_pred::agg_unplanned_node_may_raise as *const (),
     sip_plan::sift_agg_sip_begin_attrs as *const (),

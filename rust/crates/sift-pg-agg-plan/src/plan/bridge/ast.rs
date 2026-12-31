@@ -129,7 +129,6 @@ macro_rules! impl_lateral_keys_host_forward {
             remap_columns_ok(n: u64, map: &[u32]) -> (u64, bool);
             filter_dim_keys_unique(root: u64, rel: u64, have: u64, semi: bool, plain: bool) -> bool;
             keys_query_build(root: u64, rels: u64, quals: u64, cols: u64, map: &[u32]) -> u64;
-            keys_order_apply(q: u64, cols: u64, keys: u64, probes: u64, scan: u64) -> ();
             fact_filtered_rows(root: u64, fact: u64) -> f64;
             var_num_distinct(root: u64, var: u64) -> f64;
             }

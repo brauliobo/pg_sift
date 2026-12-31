@@ -24,7 +24,8 @@ use sift_plan_ir::flat_rewrite_driver::{
 };
 use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 
-use crate::ile::unique_key::sift_agg_unique_key;
+use crate::abi::consts::INDEX_MAX_KEYS;
+use crate::ile::unique_key::unique_index_on;
 use crate::plan::abi::rewrite::{
     CSiftAggKey, QTW_DONT_COPY_QUERY, QTW_IGNORE_CTE_SUBQUERIES, RELKIND_RELATION, REWRITE_TAG_AGGREF as TAG_AGGREF,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_SUBLINK as TAG_SUBLINK,
@@ -555,14 +556,7 @@ impl FlatRewriteHost for PlIrHost {
                 null_safe: false,
             });
         }
-        Ok(invoke::bool_u32_u32_int_int_ptr(
-            sift_agg_unique_key as *mut sift_abi::PgNode,
-            u64::from(relid),
-            1,
-            keys.len() as u64,
-            0,
-            keys.as_ptr() as *mut sift_abi::PgNode,
-        )? != 0)
+        unique_index_on(relid, 1, keys.len(), 0, &keys, ptr::null(), INDEX_MAX_KEYS as i32)
     }
 
     fn tlist_empty_agg_kind(&mut self, s: PgPtr) -> Result<(bool, bool), SiftError> {

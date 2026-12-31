@@ -13,7 +13,7 @@ struct WindowBounds {
     hi: Vec<WindowBoundItem>,
 }
 
-pub(super) unsafe fn window_bound(node: *const PgNode, strat: i32) -> WindowBoundItem {
+pub(super) fn window_bound(node: *const PgNode, strat: i32) -> WindowBoundItem {
     if node_tags(node, false).1 != 7 {
         return WindowBoundItem { strat, ..Default::default() };
     }
@@ -46,7 +46,7 @@ unsafe fn collect_window_bounds(plan: &CScopePlan) -> WindowBounds {
     for _ in 0..periods {
         for (strategies, nodes, items) in [(lower, &mut lo, &mut bounds.lo), (upper, &mut hi, &mut bounds.hi)] {
             for (&strategy, node) in strategies.iter().zip(nodes) {
-                items.push(unsafe { window_bound(node, strategy) });
+                items.push(window_bound(node, strategy));
             }
         }
     }

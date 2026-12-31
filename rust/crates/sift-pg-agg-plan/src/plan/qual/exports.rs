@@ -48,9 +48,6 @@ pub unsafe extern "C" fn sift_agg_bq_clause_stage(
 pub unsafe extern "C" fn sift_agg_bq_vx_stable(inp: *const sift_abi::PgNode, quals: *const sift_abi::PgNode) -> bool {
     unsafe { s1_pg_call(false, || batch::bq_vx_stable(inp.cast(), quals.cast())) }
 }
-pub unsafe extern "C" fn sift_agg_bq_runs_pg(inp: *const sift_abi::PgNode, clause: *const sift_abi::PgNode) -> bool {
-    unsafe { s1_pg_call(false, || batch::bq_runs_pg(inp.cast(), clause)) }
-}
 pub unsafe extern "C" fn sift_agg_bq_pg_clauses(
     ix: *const sift_abi::PgNode,
     vqual: *const sift_abi::PgNode,

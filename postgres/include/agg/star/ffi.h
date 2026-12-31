@@ -242,8 +242,8 @@ typedef struct SiftScopeWeights
 	uint32		nsorted;
 } SiftScopeWeights;
 #include "agg/accumulator.h"
-#define sift_agg_scope_fold ((void (*)(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)) sift_vtbl_agg_plan_host_pg[239])
-#define sift_agg_scope_emit ((void (*)(const SiftScopeWeights *w, const SiftVec *member, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args, SiftAggBatchFn emit, void *arg)) sift_vtbl_agg_plan_host_pg[238])
+#define sift_agg_scope_fold ((void (*)(const SiftScopeWeights *w, const SiftVec *member, SiftAggGroup *group, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)) sift_vtbl_agg_plan_host_pg[223])
+#define sift_agg_scope_emit ((void (*)(const SiftScopeWeights *w, const SiftVec *member, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args, SiftAggBatchFn emit, void *arg)) sift_vtbl_agg_plan_host_pg[222])
 typedef struct ScopeDimRel
 {
 	RelOptInfo *rel;
@@ -329,7 +329,7 @@ typedef struct ScopePlan
 	int8		lc_col_str[SCOPE_MAX_LC_COLS];
 	int8		lc_col_val[SCOPE_MAX_LC_COLS];
 } ScopePlan;
-#define sift_agg_scope_runtime_stable_expr ((bool (*)(Node *r)) sift_vtbl_agg_plan_host_pg[251])
+#define sift_agg_scope_runtime_stable_expr ((bool (*)(Node *r)) sift_vtbl_agg_plan_host_pg[235])
 struct ArrayType;
 struct SiftAggScanSrc;
 extern Bitmapset *sift_agg_scope_parts_kept(const CustomScan *cs, PlanState *ps, int eflags);
@@ -358,7 +358,7 @@ typedef struct SiftScopeInputLayout
 	SiftScopeSlice expr_scan_params;	/* trailing scan params when sp->scan */
 	int			n_exprs;
 } SiftScopeInputLayout;
-#define sift_agg_scope_input_layout ((void (*)(const ScopeSpec *sp, int n_ps, int n_exprs, SiftScopeInputLayout *out)) sift_vtbl_agg_plan_host_pg[240])
+#define sift_agg_scope_input_layout ((void (*)(const ScopeSpec *sp, int n_ps, int n_exprs, SiftScopeInputLayout *out)) sift_vtbl_agg_plan_host_pg[224])
 typedef struct ScopeShow
 {
 	Relation	rel;
@@ -395,7 +395,7 @@ typedef struct SiftScopeUnionProbe
 	bool		leg1_ok;
 } SiftScopeUnionProbe;
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_union_semi_probe_methods;
-#define sift_agg_union_semi_probe_paths ((void (*)(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)) sift_vtbl_agg_plan_host_pg[285])
+#define sift_agg_union_semi_probe_paths ((void (*)(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)) sift_vtbl_agg_plan_host_pg[267])
 typedef struct SiftRsRtiSpan
 {
 	uint32		off;
@@ -431,9 +431,9 @@ typedef enum ScopeTimeGrain
 	SCOPE_GRAIN_QUARTER = 3,
 	SCOPE_GRAIN_WEEK = 4
 } ScopeTimeGrain;
-#define sift_agg_scope_scalar_dim ((int (*)(const ScopePlan *p, const Node *n, SiftScopeLayoutDimKind *kind_out)) sift_vtbl_agg_plan_host_pg[252])
-#define sift_agg_scope_add_dim_filter ((bool (*)(ScopePlan *p, ScopeDimFilter flt)) sift_vtbl_agg_plan_host_pg[236])
-#define sift_agg_scope_const_lists_equal ((bool (*)(const List *a, const List *b)) sift_vtbl_agg_plan_host_pg[237])
+#define sift_agg_scope_scalar_dim ((int (*)(const ScopePlan *p, const Node *n, SiftScopeLayoutDimKind *kind_out)) sift_vtbl_agg_plan_host_pg[236])
+#define sift_agg_scope_add_dim_filter ((bool (*)(ScopePlan *p, ScopeDimFilter flt)) sift_vtbl_agg_plan_host_pg[220])
+#define sift_agg_scope_const_lists_equal ((bool (*)(const List *a, const List *b)) sift_vtbl_agg_plan_host_pg[221])
 typedef struct SiftAggMarker
 {
 	int			ord;			/* the scope the marker reads (-1: none) */
@@ -473,7 +473,7 @@ typedef struct SiftAggScopeRoute
 extern double sift_agg_scope_plan_route_share(const struct AggPlan *p, double join_share);
 extern List *sift_agg_scope_route_pack(const SiftAggScopeRoute *r);
 extern SiftAggScopeRoute *sift_agg_scope_route_unpack(const List *l);
-#define sift_agg_scope_route_same ((bool (*)(const SiftAggScopeRoute *a, const SiftAggScopeRoute *b)) sift_vtbl_agg_plan_host_pg[248])
+#define sift_agg_scope_route_same ((bool (*)(const SiftAggScopeRoute *a, const SiftAggScopeRoute *b)) sift_vtbl_agg_plan_host_pg[232])
 extern int sift_agg_route_keys(Oid type, Datum value, int64 *stack, int capacity, int64 **out);
 extern bool sift_agg_defer_route_init;
 extern void sift_agg_scope_route_begin(SiftAggSpec *spec, PlanState *ps, int eflags);

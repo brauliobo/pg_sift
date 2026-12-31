@@ -126,6 +126,42 @@ fn sets_give_their_members_in_order() {
 }
 
 #[test]
+fn sets_compare_across_words() {
+    #[repr(C)]
+    struct Set<const N: usize>(pg::NodeTag, i32, [usize; N]);
+    let long = Set(pg::NodeTag::T_Bitmapset, 2, [1 << 3, 1 << 6]);
+    let short = Set(pg::NodeTag::T_Bitmapset, 1, [1 << 3]);
+    let other = Set(pg::NodeTag::T_Bitmapset, 1, [1 << 4]);
+    let column =
+        |set: *const core::ffi::c_void| pg::Var { varnullingrels: set.cast_mut().cast(), ..blank(pg::NodeTag::T_Var) };
+    let columns = [
+        column(ptr::from_ref(&long).cast()),
+        column(ptr::from_ref(&short).cast()),
+        column(ptr::from_ref(&other).cast()),
+        column(ptr::null()),
+    ];
+    let [long, short, other, empty] =
+        columns.each_ref().map(|var| node(var).cast::<pg::Var>().unwrap().varnullingrels());
+    assert!(long.contains(3) && long.contains(70) && !long.contains(6) && !long.contains(500));
+    assert!(long.overlaps(short) && short.overlaps(long) && !long.overlaps(other) && !long.overlaps(empty));
+    assert!(empty.is_empty() && !short.is_empty() && !empty.contains(0));
+}
+
+#[test]
+fn relations_are_found_by_their_index() {
+    let rel = pg::RelOptInfo { relid: 2, ..blank(pg::NodeTag::T_RelOptInfo) };
+    let mut cells = [ptr::null_mut(), ptr::null_mut(), ptr::from_ref(&rel).cast_mut()];
+    let root = pg::PlannerInfo {
+        simple_rel_array: cells.as_mut_ptr(),
+        simple_rel_array_size: 3,
+        ..blank(pg::NodeTag::T_PlannerInfo)
+    };
+    let root = node(&root).cast::<pg::PlannerInfo>().unwrap();
+    assert_eq!(root.rel(2).map(|rel| rel.relid()), Some(2));
+    assert!([0, 1, 3, u32::MAX].iter().all(|&rti| root.rel(rti).is_none()));
+}
+
+#[test]
 fn cell_kinds_follow_the_list_tag() {
     let oids = [Cell(16_u32), Cell(u32::MAX)];
     let oids = list(OID_LIST, &oids);

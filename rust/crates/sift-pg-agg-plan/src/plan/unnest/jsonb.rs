@@ -10,15 +10,12 @@ use crate::plan::consts::{
     F_JSONB_OBJECT_FIELD, F_UNNEST_ANYARRAY, SAGG_E_EACH, SAGG_E_EACH_TEXT, SAGG_E_OBJECT_KEYS, SAGG_E_UNNEST,
 };
 use crate::plan::unnest::elements::members_rte_inner;
-use crate::plan::unnest::host::{TAG_SUBSCRIPTING, requests};
 use crate::plan::unnest::host::{
-    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
-    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_VAR as TAG_VAR,
-};
-use crate::plan::unnest::host::{
-    bms_equal, bms_is_empty, bms_make_singleton, cb_finish, check_stack_and_interrupts, expr_type, get_element_type,
-    get_opcode, lappend, lappend_int, lappend_oid, list_first, list_len, list_nth, make_string_cstr, mutator_recurse,
-    node_inspect, pg_copy, pg_equal, pull_varnos, text_datum_to_cstr,
+    TAG_SUBSCRIPTING, UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV,
+    UNNEST_TAG_VAR as TAG_VAR, bms_equal, bms_is_empty, bms_make_singleton, cb_finish, check_stack_and_interrupts,
+    expr_type, get_element_type, get_opcode, lappend, lappend_int, lappend_oid, list_first, list_len, list_nth,
+    make_string_cstr, mutator_recurse, node_inspect, pg_copy, pg_equal, pull_varnos, requests, text_datum_to_cstr,
 };
 use crate::plan::unnest::host_plan::{rel_info, rte_fetch};
 pub use crate::plan::unnest::jsonb_seed::{
@@ -27,7 +24,7 @@ pub use crate::plan::unnest::jsonb_seed::{
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::handles::{Expr, RangeTblEntry, SubPlan};
+use sift_abi::handles::Expr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID, VARCHAROID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -206,13 +203,6 @@ pub fn unnest_array_ok_inner(
     }
     bms_equal(pull_varnos(root, e.cast())?.cast(), bms_make_singleton(fact_id)?.cast())
 }
-pub unsafe extern "C" fn sift_agg_unnest_array_ok(
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *const sift_abi::HostRelOptInfo,
-    e: *const Expr,
-) -> bool {
-    pg_call_ret(false, || unnest_array_ok_inner(root, fact.cast(), e.cast()))
-}
 pub fn unnest_rte_joined_inner(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut sift_abi::HostRel,
@@ -312,13 +302,6 @@ pub fn unnest_exists_rte_inner(
     let mut ctx = OuterTermsCtx { par_param: sp.ptrs[1], args: sp.ptrs[2], ok: true };
     let array = outer_terms_node(list_first(fe.ptrs[0].cast())?, &mut ctx)?;
     Ok(ctx.ok && unnest_rte_function_inner(rtf_ptr.cast(), array.cast_const().cast(), out)?)
-}
-pub unsafe extern "C" fn sift_agg_unnest_exists_rte(
-    rte: *const RangeTblEntry,
-    sp: *const SubPlan,
-    out: *mut CSiftAggElemRte,
-) -> bool {
-    pg_call_ret(false, || unsafe { unnest_exists_rte_inner(rte.cast(), sp.cast(), &mut *out) })
 }
 pub unsafe fn seed_recordset(
     p: &CAggPlan,

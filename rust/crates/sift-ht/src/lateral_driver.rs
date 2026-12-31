@@ -31,6 +31,16 @@ pub struct LatConjunctInfo {
     pub gate_lifted: LatPtr,
 }
 
+/// An equality between a column of the subquery and an expression of the outer query.
+#[derive(Copy, Clone, Debug)]
+pub struct LatTie {
+    pub key: LatPtr,
+    pub probe: LatPtr,
+    pub opno: u32,
+    pub collid: u32,
+    pub null_safe: bool,
+}
+
 /// Extracted `native_scan` & `lateral_dim` metadata.
 #[derive(Clone, Debug, Default)]
 pub struct LatDimProbeMeta {
@@ -81,14 +91,9 @@ pub trait LatPlanHost {
     fn where_conjuncts(&mut self) -> Result<Vec<LatConjunctInfo>, SiftError>;
     fn commit_ties(
         &mut self,
-        keys: &[LatPtr],
-        probes: &[LatPtr],
-        colls: &[u32],
-        ops: &[u32],
-        null_safe: &[bool],
+        ties: &[LatTie],
         rest: &[LatPtr],
-        gates: &[LatPtr],
-        gate_quals: &[LatPtr],
+        gates: &[(LatPtr, LatPtr)],
         need_gate_key: bool,
     ) -> Result<(), SiftError>;
     fn unread_meta(&mut self) -> Result<LatUnreadMeta, SiftError>;
@@ -117,38 +122,22 @@ pub fn lat_run_join_dim<H: LatPlanHost>(h: &mut H, at: i32, check_raise: bool) -
         return Ok(false);
     }
     let conjs = h.where_conjuncts()?;
-    let (mut keys, mut probes, mut rest, mut gates, mut gate_quals) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut colls, mut ops, mut null_safe) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut ties, mut rest, mut gates) = (Vec::new(), Vec::new(), Vec::new());
     for c in conjs {
+        let tie = |key, probe| LatTie { key, probe, opno: c.opno, collid: c.collid, null_safe: c.null_safe };
         match lat_classify_qual(&c.ir) {
             LAT_Q_REST => rest.push(c.qual),
-            LAT_Q_GATE => {
-                gates.push(c.gate_lifted);
-                gate_quals.push(c.qual);
-            }
-            LAT_Q_TIE_0 => {
-                keys.push(c.key0);
-                probes.push(c.probe0);
-                colls.push(c.collid);
-                ops.push(c.opno);
-                null_safe.push(c.null_safe);
-            }
-            LAT_Q_TIE_1 => {
-                keys.push(c.key1);
-                probes.push(c.probe1);
-                colls.push(c.collid);
-                ops.push(c.opno);
-                null_safe.push(c.null_safe);
-            }
+            LAT_Q_GATE => gates.push((c.gate_lifted, c.qual)),
+            LAT_Q_TIE_0 => ties.push(tie(c.key0, c.probe0)),
+            LAT_Q_TIE_1 => ties.push(tie(c.key1, c.probe1)),
             _ => return Ok(false),
         }
     }
-    let (ties_ok, need_gate_key) = lat_ties_finalize(keys.len(), gates.len());
+    let (ties_ok, need_gate_key) = lat_ties_finalize(ties.len(), gates.len());
     if !ties_ok {
         return Ok(false);
     }
-    h.commit_ties(&keys, &probes, &colls, &ops, &null_safe, &rest, &gates, &gate_quals, need_gate_key)?;
+    h.commit_ties(&ties, &rest, &gates, need_gate_key)?;
     let um = h.unread_meta()?;
     let unread = lat_unread_left(LatUnreadLeftArgs {
         mode: um.mode,
@@ -162,7 +151,7 @@ pub fn lat_run_join_dim<H: LatPlanHost>(h: &mut H, at: i32, check_raise: bool) -
         sub_bad: um.sub_bad,
     });
     let dm = h.dim_probe_meta()?;
-    let nkeys = if need_gate_key { 1 } else { keys.len() as i32 };
+    let nkeys = if need_gate_key { 1 } else { ties.len() as i32 };
     let ord = lat_native_order(LatNativeOrderArgs {
         scan_kind: dm.scan_kind,
         forward: dm.forward,

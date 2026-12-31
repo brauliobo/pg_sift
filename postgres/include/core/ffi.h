@@ -663,7 +663,7 @@ typedef struct SiftMaintOps
 	void		(*relocated) (Relation index, uint64 old_gen, uint64 new_gen, uint64 recut);	/* NULL: nothing; the space step wrote a segment again under a new generation with the same units, before its switch (recut: the units a testing build says the move cut again) */
 	bool		(*rewrite_all) (const char *why);	/* NULL: every reason rewrites all the segments; else false when the reason is met by promoting the write buffer and the merges of the policy */
 } SiftMaintOps;
-#define sift_mops_register ((void (*)(const SiftMaintOps *ops)) sift_vtbl_agg_plan_host_pg[356])
+#define sift_mops_register ((void (*)(const SiftMaintOps *ops)) sift_vtbl_agg_plan_host_pg[336])
 extern void sift_bm25_maint_init(void);
 extern void sift_mops_after_seal(const SiftMaintOps *ops, Relation index, bool allow_self_promote);
 extern void sift_maint_after_seal(Relation index, bool allow_self_promote);
@@ -804,7 +804,7 @@ extern bool sift_quarantine_skips(Relation index, SiftQuarSkip kind);
 extern bool sift_quarantine_run(Relation index, SiftQuarSkip kind, SiftGuarded fn, void *arg);
 extern void sift_quarantine_net(Relation index, uint32 meta_flags);
 extern void sift_quarantine_main(Datum main_arg);
-#define sift_qset_add ((void (*)(const RelFileLocator *loc)) sift_vtbl_agg_plan_host_pg[362])
+#define sift_qset_add ((void (*)(const RelFileLocator *loc)) sift_vtbl_agg_plan_host_pg[342])
 #define QUAR_ENTRIES	1024
 #define QUAR_HASH_SLOTS (2 * QUAR_ENTRIES)
 #define QUAR_LOCAL		8

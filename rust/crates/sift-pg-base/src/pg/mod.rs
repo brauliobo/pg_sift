@@ -37,6 +37,8 @@ pub mod owned;
 #[cfg(feature = "host-pg")]
 pub mod pages;
 #[cfg(feature = "host-pg")]
+pub mod planner;
+#[cfg(feature = "host-pg")]
 pub(crate) mod report;
 #[cfg(feature = "host-pg")]
 pub mod scratch;

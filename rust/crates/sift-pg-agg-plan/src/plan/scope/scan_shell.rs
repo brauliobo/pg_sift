@@ -91,12 +91,12 @@ pub unsafe extern "C" fn sift_rs_plan_jpar_guard_exit() {
 pub unsafe fn sift_jpar_dsm_estimate(est_build_bytes: u64, nworkers: c_int) -> usize {
     let npart = (nworkers + 1).max(1) as u32;
     let hdr = join_dsm_bytes() as usize;
-    let budget = unsafe { sift_hash_budget() };
+    let budget = sift_hash_budget();
     hdr + sift_rs_jpar_buf_cap(est_build_bytes, budget, npart) as usize
 }
 pub unsafe fn sift_jpar_dsm_init(coordinate: *mut sift_abi::PgNode, est_build_bytes: u64, nworkers: c_int) {
     let npart = (nworkers + 1).max(1) as u32;
-    let cap = sift_rs_jpar_buf_cap(est_build_bytes, unsafe { sift_hash_budget() }, npart);
+    let cap = sift_rs_jpar_buf_cap(est_build_bytes, sift_hash_budget(), npart);
     let args = [cap, u64::from(npart)];
     let _ = join_dsm_init(coordinate.cast_const(), args.as_ptr().cast());
 }
@@ -114,7 +114,7 @@ pub unsafe fn sift_jpar_worker_work_mem(dsm: *const sift_abi::PgNode) -> u64 {
         let _ = join_dsm_fields(dsm, info.as_mut_ptr().cast());
         info[0] as u32
     };
-    sift_rs_jpar_worker_budget(unsafe { sift_hash_budget() }, npart)
+    sift_rs_jpar_worker_budget(sift_hash_budget(), npart)
 }
 pub unsafe fn sift_jpar_attach(dsm: *mut sift_abi::PgNode, attached: &mut bool) -> c_int {
     *attached = true;

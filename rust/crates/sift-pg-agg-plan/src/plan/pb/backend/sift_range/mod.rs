@@ -10,16 +10,17 @@ use crate::hooks::{
     sift_agg_preagg_granule_cells, sift_agg_unforced, sift_argext_aggref_dir, sift_dkey_datum_type,
     sift_mstats_hash_bytes, sift_store_ops_for_oid, sift_store_ops_may_own, sift_tbl_is_f1_oid, sift_text_bytes_equal,
 };
-use crate::ile::host_spec;
 use crate::ile::keys_src::sift_agg_table_lead;
-use crate::ile::safety::agg_rte_has_rls;
-use crate::ile::safety_pred;
+use crate::ile::safety::root_rte_has_rls_impl;
 use crate::ile::unique_key::sift_agg_rel_unique_in_bound;
 use crate::ile::util::{sift_agg_index_addr_frac, sift_agg_rel_card_view};
+use crate::ile::{host_spec, safety_pred};
 use crate::plan::bridge::pt;
 use crate::plan::cost::model::sift_card_mean;
-use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, list_length, list_ptr, node_tags, read};
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
+use crate::plan::host::client::{
+    arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length, list_node, list_ptr, node_tags,
+    read,
+};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::pack;
 use crate::plan::host::{inspect, operations, pg};
@@ -533,7 +534,7 @@ pub fn external_param(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(safety_pred::node_has_extern_param_impl(node)?))
 }
 pub fn rte_has_rls(root: *mut sift_abi::HostPlannerInfo, rte: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe { pg_try_call(|| u64::from(agg_rte_has_rls(root.cast(), rte.cast()))) }
+    root_rte_has_rls_impl(root, rte).map(u64::from)
 }
 fn unique_bound(rel: *mut sift_abi::HostRelOptInfo, rows: &mut u32) -> Result<u64, SiftError> {
     unsafe { sift_agg_rel_unique_in_bound((rel).cast_const().cast(), (ptr::from_mut(rows)).cast()) }.map(u64::from)

@@ -2,11 +2,10 @@ use crate::plan::abi::join::{
     CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS,
 };
 use crate::plan::host::join as join_host;
-use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     bms_copy, bms_del, bms_from_u32s, bms_is_member, bms_is_subset, bms_members, bms_num_members, bms_overlap,
     bms_singleton, bms_union, list_append, list_concat_copy, list_first, list_len, list_member_ptr, list_nth, p_u64,
-    pg_call_ret, pg_copy_object, pg_cost_gucs, pg_equal, pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info,
+    pg_copy_object, pg_cost_gucs, pg_equal, pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info, u64_p,
 };
 use crate::plan::join::push;
 use crate::plan::join::search::exports::{join_dim_rel_ok, join_dim_rel_readable};
@@ -50,13 +49,6 @@ pub fn join_add_dim(
     sh.dim[idx] = dim;
     sh.nd += 1;
     Ok(true)
-}
-pub unsafe extern "C" fn sift_agg_join_add_dim(
-    sh: *mut CSiftAggJoinShape,
-    rels: *mut sift_abi::PgBitmapset,
-    mode: u32,
-) -> bool {
-    pg_call_ret(false, || join_add_dim(unsafe { &mut *sh }, rels.cast(), mode))
 }
 pub fn join_make_dims(root: *mut PgNode, base: *mut PgNode, sh: &mut CSiftAggJoinShape) -> Result<bool, SiftError> {
     let r1 = join_host::structs::planner_relids_ptrs(root);

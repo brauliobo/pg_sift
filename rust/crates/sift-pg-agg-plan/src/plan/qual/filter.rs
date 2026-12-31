@@ -14,6 +14,7 @@ use crate::plan::cte::cols_api;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{invoke, rewrite as nodes};
+use crate::plan::join::pg::u64_p;
 use crate::plan::qual::exports::sift_agg_json_doc_att;
 use crate::plan::qual::index_quals::{idx_var_rs, present_leaf_rs, ql_ext_dispatch};
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
@@ -230,23 +231,25 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
 pub unsafe extern "C" fn sift_agg_index_qual(p: *mut CAggPlan, clause: *mut c_void) -> *mut c_void {
     unsafe { run_pg(ptr::null_mut(), || (index_qual_impl(p, (clause) as usize as u64)).map(|p| p.cast())) }
 }
+pub(crate) fn guarded_qual_impl(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *const sift_abi::PgNode,
+    ri: *const sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    if ri.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    let cl = crate::pg::node_ptr(nodes::restriction((ri.cast_mut()) as usize as u64)[0]);
+    if tag_of(cl) != TAG_CASE_EXPR {
+        return Ok(cl);
+    }
+    run_ql(40, &[u64_p(root), u64_p(rel), u64_p(ri)])
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_guarded_qual(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const c_void,
     ri: *const c_void,
 ) -> *mut c_void {
-    if ri.is_null() {
-        return ptr::null_mut();
-    }
-    let cl = crate::pg::node_ptr(nodes::restriction((ri.cast_mut()) as usize as u64)[0]);
-    if tag_of(cl) != TAG_CASE_EXPR {
-        return cl.cast();
-    }
-    unsafe {
-        run_pg(ptr::null_mut(), || {
-            (run_ql(40, &[(root) as usize as u64, (rel.cast_mut()) as usize as u64, (ri.cast_mut()) as usize as u64]))
-                .map(|p| p.cast())
-        })
-    }
+    unsafe { run_pg(ptr::null_mut(), || guarded_qual_impl(root, rel.cast(), ri.cast()).map(|p| p.cast())) }
 }

@@ -134,12 +134,7 @@ pub trait LateralMemoHost: PgAstHost {
     fn call_superset(&mut self, build_sup: PgPtr, sup_arg: PgPtr, have: PgPtr) -> Result<PgPtr, Self::Err>;
     fn copy_in_cxt(&mut self, cxt: PgPtr, q: PgPtr, attrs: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err>;
     fn rtf_has_deferred_loc(&mut self, functions: PgPtr) -> Result<bool, Self::Err>;
-    fn plan_keyed_once(
-        &mut self,
-        root: PgPtr,
-        kq: PgPtr,
-        aliasname: PgPtr,
-    ) -> Result<(bool, LatKeyedPlanSnap), Self::Err>;
+    fn plan_keyed_once(&mut self, root: PgPtr, kq: PgPtr, entry: PgPtr) -> Result<(bool, LatKeyedPlanSnap), Self::Err>;
     fn path_has_func_scan(&mut self, path: PgPtr) -> Result<bool, Self::Err>;
     fn copy_obj(&mut self, node: PgPtr) -> Result<PgPtr, Self::Err>;
     fn fence_deferred_keys_on(&mut self, kq_fenced: PgPtr) -> Result<bool, Self::Err>;
@@ -283,7 +278,7 @@ pub struct MemoPlanKeyedArgs<'a> {
     pub kq: PgPtr,
     pub keys: PgPtr,
     pub attrs: PgPtr,
-    pub aliasname: PgPtr,
+    pub entry: PgPtr,
     pub build_sup: PgPtr,
     pub sup_arg: PgPtr,
 }
@@ -324,11 +319,11 @@ pub fn memo_plan_keyed<H: LateralMemoHost>(
 
     let kq_key = h.copy_obj(args.kq)?;
     args.reg.note_keyed_plan();
-    let (mut ok, mut plan) = h.plan_keyed_once(args.root, args.kq, args.aliasname)?;
+    let (mut ok, mut plan) = h.plan_keyed_once(args.root, args.kq, args.entry)?;
     if ok && keys_has_deferred_srf(h, args.keys)? && h.path_has_func_scan(plan.outerjoinpath)? {
         let kq_fenced = h.copy_obj(kq_key)?;
         if h.fence_deferred_keys_on(kq_fenced)? {
-            let (fok, fplan) = h.plan_keyed_once(args.root, kq_fenced, args.aliasname)?;
+            let (fok, fplan) = h.plan_keyed_once(args.root, kq_fenced, args.entry)?;
             ok = fok;
             plan = fplan;
         }

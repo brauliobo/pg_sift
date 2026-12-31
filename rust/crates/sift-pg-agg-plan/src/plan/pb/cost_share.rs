@@ -1,4 +1,3 @@
-use super::backend;
 use super::backend::query;
 use super::card::const_array_len_rs;
 use super::cost::{
@@ -6,12 +5,13 @@ use super::cost::{
 };
 use super::price::{index_prune_rs, lead_heap_att_rs};
 use super::{
-    PB_TAG_SAOP as TAG_SAOP, bms_is_member, bms_iter, list_first, list_len, list_member_ptr, list_nth, node_tag,
-    pg_copy_object, pg_lappend,
+    PB_TAG_SAOP as TAG_SAOP, backend, bms_is_member, bms_iter, list_first, list_len, list_member_ptr, list_nth,
+    node_tag, pg_copy_object, pg_lappend,
 };
-use crate::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
-use crate::plan::consts::{F_EQSEL, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE};
-use crate::plan::consts::{TAG_CONST, TAG_OPEXPR};
+use crate::plan::consts::{
+    F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, LIMIT_OPTION_COUNT, RELOPT_BASEREL, RELOPT_JOINREL, RTE_CTE, TAG_CONST,
+    TAG_OPEXPR,
+};
 use crate::plan::host::pg;
 use crate::plan::pb::range::range_join_strip_var;
 use core::ffi::c_int;
@@ -188,7 +188,7 @@ fn off_key_quals(rel: *mut sift_abi::HostRelOptInfo, lead: i16) -> Result<*mut s
     }
     Ok(rest)
 }
-pub(super) fn off_key_sel_rs(
+pub(crate) fn off_key_sel_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     lead: i16,

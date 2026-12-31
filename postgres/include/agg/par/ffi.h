@@ -577,7 +577,7 @@ sift_agg_datebin(const SiftAggBin *bin)
 	return (SiftDateBin) {.stride_us = bin->stride_us,.origin = bin->origin,.date_source = bin->date_source,
 		.out_date = bin->out_date,.stride_status = bin->status};
 }
-#define sift_datebin_raise ((void (*)(SiftDateBinStatus s)) sift_vtbl_agg_plan_host_pg[324])
+#define sift_datebin_raise ((void (*)(SiftDateBinStatus s)) sift_vtbl_agg_plan_host_pg[304])
 typedef struct SiftWinCarry SiftWinCarry;
 extern void sift_win_carry_put(SiftWinCarry *c, const SiftAggBatch *b);
 typedef struct SiftWinPsKey

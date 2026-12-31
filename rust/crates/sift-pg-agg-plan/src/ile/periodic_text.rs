@@ -1,12 +1,11 @@
 use super::native;
 use super::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
-use crate::abi::consts::{ACCESS_SHARE_LOCK, PARAM_EXTERN, RELKIND_INDEX};
-use crate::hooks::pg_fields;
+use crate::abi::consts::{ACCESS_SHARE_LOCK, BT_EQUAL_STRATEGY, PARAM_EXTERN, RELKIND_INDEX};
 use crate::hooks::{
-    SiftRsPeriodicWindowsRangesArgs, sift_rs_periodic_field_window, sift_rs_periodic_span_ok,
-    sift_rs_periodic_to_char_window, sift_rs_periodic_windows_ranges,
+    SiftRsPeriodicWindowsRangesArgs, pg_fields, sift_rs_agg_search_key_first_cmp, sift_rs_periodic_field_window,
+    sift_rs_periodic_span_ok, sift_rs_periodic_to_char_window, sift_rs_periodic_windows_ranges,
+    sift_rs_text_recheck_page, sift_rs_text_union_pick,
 };
-use crate::hooks::{sift_rs_agg_search_key_first_cmp, sift_rs_text_recheck_page, sift_rs_text_union_pick};
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_PARAM, TAG_VAR, copy_object, expr_type,
@@ -15,16 +14,15 @@ use crate::ile::pg::{
 use crate::ile_pg_entry;
 use crate::plan::consts::{
     F_DATE_PART_TEXT_TIMESTAMP, F_DATE_PART_TEXT_TIMESTAMPTZ, F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ,
-    OR_EXPR,
+    OR_EXPR, SIFT_BIND_SCORE,
 };
 use crate::plan::host::client;
 use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic;
 use core::{mem, ptr};
-use sift_abi::PgList;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_misc;
@@ -32,12 +30,13 @@ use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet, PeriodicHo
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::planner;
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
+use sift_pg_bm25::planner_maintenance::plan_match::match_clause;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_TO_CHAR_TIMESTAMPTZ_TEXT: u32 = 1770;
 const F_TO_CHAR_TIMESTAMP_TEXT: u32 = 2049;
-use crate::abi::consts::BT_EQUAL_STRATEGY;
-use crate::plan::consts::SIFT_BIND_SCORE;
 /* ---- 1. Periodic calendar ranges ---- */
 struct PeriodicStep {
     f: *mut sift_abi::PgNode,
@@ -350,10 +349,11 @@ pub unsafe extern "C" fn sift_agg_text_match(
                 for ix in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) {
                     let ixw = native::index_info_raw(ix as *mut _)?;
                     if text_index_ok(ix)? && leaf::relation_kind(ixw[1])? == u64::from(RELKIND_INDEX) {
-                        let mw = native::match_raw(branch as *mut _, ix as *mut _)?;
-                        if mw[0] != 0 && text_query_given(u64_ptr(mw[1]))? {
+                        if let Some(query) = match_clause(branch as *mut _, ix as *mut _)?
+                            && text_query_given(query)?
+                        {
                             found = ix;
-                            q = u64_ptr(mw[1]);
+                            q = query;
                             break;
                         }
                     }
@@ -375,7 +375,7 @@ fn text_clause_impl(rel: *mut sift_abi::PgNode, ri: *mut sift_abi::PgNode) -> Re
     let clause = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
     for ix in unsafe { list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
         let ixw = native::index_info_raw(ix as *mut _)?;
-        if ixw[0] == cat[0] && (ixw[5] & 1) == 0 && native::match_raw(clause as *mut _, ix as *mut _)?[0] != 0 {
+        if ixw[0] == cat[0] && (ixw[5] & 1) == 0 && match_clause(clause as *mut _, ix as *mut _)?.is_some() {
             return Ok(true);
         }
     }
@@ -467,7 +467,8 @@ pub unsafe fn sift_agg_search_key_first(
     if !by_key {
         return Ok(false);
     }
-    let sel = native::selectivity_f64(root as *mut _, own as *mut _, u64::from(relid))?;
+    // SAFETY: the planner state and its clauses are live.
+    let sel = unsafe { planner::selectivity(planner::live(root)?, PgListRef::from_raw(own.cast()), relid)? };
     Ok(sift_rs_agg_search_key_first_cmp(tuples, sel, postings))
 }
 /* ---- BM25 text execution state ---- */

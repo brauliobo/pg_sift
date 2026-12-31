@@ -4,7 +4,9 @@ use super::safety::{
     aggref_raises_impl, node_may_raise_impl, planned_expr_may_raise_impl, query_expr_may_raise_impl,
     query_qual_may_raise_impl,
 };
-use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
+use crate::abi::consts::{
+    ACCESS_SHARE_LOCK, NO_LOCK, RELKIND_PARTITIONED_TABLE, RTE_SUBQUERY, SAGG_E_RECORDSET, TEXTARRAYOID,
+};
 use crate::guard::opt_slice;
 use crate::hooks::{pg_children_iter, pg_fields};
 use crate::ile::leaf;
@@ -32,12 +34,12 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
+use sift_pg_base::pg::planner;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const JSONB_EXACT_TAG_BOOLEANTEST: i32 = 8;
 const TAG_SET_COMBINE_STMT: i32 = 41;
 const SET_COMBINE_UNION: u64 = 1;
 use super::jsonb::*;
-use crate::abi::consts::{RELKIND_PARTITIONED_TABLE, RTE_SUBQUERY, SAGG_E_RECORDSET, TEXTARRAYOID};
 /* ---- 2. jsonb_exact & jsonb_exact_safe ---- */
 fn has_non_zero_cost(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
@@ -522,7 +524,8 @@ impl JsonbExactHost for IleExactBridge {
                 TEXTARRAYOID => {
                     let raw = leaf::constant_value(crate::pg::node_ptr(n))?;
                     let aw = native::array_raw(raw)?;
-                    is_empty_text_array = leaf::array_length(aw[0])? == 0;
+                    is_empty_text_array =
+                        unsafe { planner::array_len(planner::live(crate::pg::node_ptr(aw[0]))?)? } == 0;
                     if aw[1] != 0 {
                         crate::ile::pg::pg_free(u64_ptr(aw[0]))?;
                     }

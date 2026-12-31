@@ -8,8 +8,10 @@ use crate::ile_pg_entry;
 use crate::plan::abi::join::{CSiftAggElemRte, CSiftAggExistsTestDim, CSiftAggJoinShape};
 use crate::plan::bridge::ast::{PgAstBridge, impl_lateral_keys_host_forward, impl_pg_ast_host_forward};
 use crate::plan::host::client::bitmap;
+use crate::plan::host::join::structs::path_whole_sub;
 use crate::plan::join::pg::u64_p;
-use core::ffi::{c_char, c_int, c_void};
+use crate::plan::qual::filter::guarded_qual_impl;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::pg::{INT4OID, INT8OID, JSONBOID, TEXTOID};
@@ -21,10 +23,10 @@ use sift_col_am::bounds_eval::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::pg::planner;
 const BOUNDS_EXISTS_TAG_MEMOIZE_PATH: i32 = 72;
 use super::bounds::IleBoundsHost;
-use crate::abi::consts::{BMS_SINGLETON, SAGG_E_RECORDSET};
-use crate::abi::consts::{RTE_FUNCTION, RTE_VALUES};
+use crate::abi::consts::{BMS_SINGLETON, RTE_FUNCTION, RTE_VALUES, SAGG_E_RECORDSET};
 pub fn int_op_overflows_impl(
     name: &str,
     args: *mut sift_abi::PgNode,
@@ -164,10 +166,12 @@ fn same_srf_contract(outer: &CSiftAggElemRte, inner: &CSiftAggElemRte) -> Result
     Ok(true)
 }
 fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftError> {
-    let mut p =
-        native::checked_ptr(2, crate::pg::node_ptr(keys_root), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?;
+    // SAFETY: the planned keys keep their planner state.
+    let keys_root = unsafe { planner::live(crate::pg::node_ptr(keys_root))? };
+    let mut p: *mut sift_abi::PgNode =
+        planner::final_path(keys_root, false)?.map_or(ptr::null_mut(), |path| path.as_ptr().cast_mut().cast());
     while !p.is_null() {
-        let w = native::checked_ptr(0, p, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?;
+        let w = crate::pg::node_ptr(path_whole_sub(p, 0)?);
         if w.is_null() {
             break;
         }
@@ -179,7 +183,7 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
     if p.is_null() || node_tag(p) != TAG_NEST_PATH {
         return Ok(false);
     }
-    let npw = native::checked_raw(3, p, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?;
+    let npw = native::join_inputs_raw(p)?;
     if npw[0] != 0 || npw[1] != 0 {
         return Ok(false);
     }
@@ -187,10 +191,10 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
     let outer = u64_ptr::<c_void>(npw[3]);
     while !inn.is_null() {
         if node_tag(inn.cast_const().cast()) == BOUNDS_EXISTS_TAG_MEMOIZE_PATH {
-            inn = u64_ptr(native::checked_raw(3, inn.cast(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?[0]);
+            inn = u64_ptr(native::join_inputs_raw(inn.cast())?[0]);
             continue;
         }
-        let w = native::checked_ptr(0, inn.cast(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?;
+        let w = crate::pg::node_ptr(path_whole_sub(inn.cast(), 0)?);
         if w.is_null() {
             break;
         }
@@ -199,10 +203,8 @@ fn elem_last_in_keys_plan(keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftErr
     if inn.is_null() || outer.is_null() {
         return Ok(false);
     }
-    let in_relids = crate::pg::u64_ptr::<sift_abi::PgBitmapset>(
-        native::checked_raw(3, inn.cast(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?[1],
-    );
-    let out_relids = native::checked_raw(3, outer.cast(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut())?[1];
+    let in_relids = crate::pg::u64_ptr::<sift_abi::PgBitmapset>(native::join_inputs_raw(inn.cast())?[1]);
+    let out_relids = native::join_inputs_raw(outer.cast())?[1];
     if in_relids.is_null() || out_relids == 0 {
         return Ok(false);
     }
@@ -236,16 +238,8 @@ impl ExistsRaiseHost for IleExistsBridge {
         Ok((s1, s2, s1_parse, u64_p(kld_tl)))
     }
     fn expr_typeof_checked(&mut self, root: PgPtr, fact: PgPtr, arg: PgPtr, want: &str) -> Result<bool, SiftError> {
-        let mut buf = Vec::with_capacity(want.len() + 1);
-        buf.extend_from_slice(want.as_bytes());
-        buf.push(0);
-        native::checked_bool(
-            4,
-            crate::pg::node_ptr(root),
-            fact as *mut _,
-            crate::pg::node_ptr(arg),
-            buf.as_ptr() as *mut sift_abi::PgNode,
-        )
+        let relid = native::rel_info_raw(fact as *mut _)?[0] as u32;
+        sift_agg_vexpr::jsonb_check::expr_typeof_checked(&mut PgAstBridge, root, relid, 1, arg, want)
     }
     fn exists_shape_snap(&mut self, root: PgPtr, sh: PgPtr) -> Result<ExistsShapeSnap, SiftError> {
         unsafe {
@@ -323,8 +317,8 @@ impl ExistsRaiseHost for IleExistsBridge {
         if rw[0] != RTE_VALUES {
             return Ok(false);
         }
-        let alias = native::rte_alias(u64_p(rte))?.cast::<c_char>();
-        Ok(cstr_ref(alias) == Some("_sift_ub"))
+        // SAFETY: the range table entry of the planner is live.
+        Ok(planner::entry_name(unsafe { planner::live(rte)? }) == c"_sift_ub")
     }
     fn is_test_dim_elem(&mut self, sh: PgPtr, rel: PgPtr) -> Result<bool, SiftError> {
         let tds = unsafe { (*u64_ptr::<CSiftAggJoinShape>(sh)).test_dims };
@@ -346,13 +340,11 @@ impl ExistsRaiseHost for IleExistsBridge {
         let riw = native::restriction_raw(ri as *mut _)?;
         let is_this = this_sp != 0
             && (riw[0] == this_sp
-                || native::checked(
-                    1,
-                    crate::pg::node_ptr(root),
-                    fact as *mut _,
+                || u64_p(guarded_qual_impl(
+                    crate::pg::node_ptr(root).cast(),
+                    crate::pg::node_ptr(fact),
                     crate::pg::node_ptr(ri),
-                    ptr::null_mut(),
-                )? == this_sp);
+                )?) == this_sp);
         let is_clone = (riw[6] & 8) != 0;
         let pushed = (riw[6] & 4) != 0;
         Ok((is_this || is_clone, pushed, is_this, riw[1]))
@@ -387,7 +379,12 @@ impl ExistsRaiseHost for IleExistsBridge {
         planned_expr_may_raise_impl(u64_ptr(subroot), u64_ptr(node))
     }
     fn keys_copy_without_fn_raises(&mut self, keys_root: PgPtr, fn_rti: u32, fn_rte: PgPtr) -> Result<bool, SiftError> {
-        native::may_raise_bool(keys_root as *mut _, u64::from(fn_rti), fn_rte as *mut _)
+        // SAFETY: the planned keys keep their planner state and its range table.
+        let (keys_root, fn_rte) =
+            unsafe { (planner::live(crate::pg::node_ptr(keys_root))?, planner::live(crate::pg::node_ptr(fn_rte))?) };
+        planner::without_functions(keys_root, fn_rti, fn_rte, |root| {
+            planned_query_may_raise_impl(root.as_ptr().cast_mut().cast())
+        })
     }
     fn elem_last_in_keys_plan(&mut self, keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftError> {
         elem_last_in_keys_plan(keys_root, fn_rti)

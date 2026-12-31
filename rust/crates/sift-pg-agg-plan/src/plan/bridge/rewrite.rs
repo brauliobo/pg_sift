@@ -32,14 +32,13 @@ pub use crate::ile::lat_plan::sift_agg_lateral_adopt;
 pub use crate::ile::periodic_text::{sift_agg_search_key_first, sift_agg_text_clause, sift_agg_text_match};
 pub use crate::ile::safety::{
     agg_planned_qual_may_raise, agg_query_has_rls, agg_query_reads_rls, agg_rel_security_ok, agg_relid_has_rls,
-    agg_rte_has_rls,
 };
 pub use crate::ile::safety_pred::{
     agg_index_complete, agg_node_has_extern_param, agg_node_has_param, agg_node_may_raise, agg_node_null_on_null,
     agg_op_strategy, agg_planned_expr_may_raise, agg_planned_virtual_expr_may_raise, agg_query_aggs_may_raise,
     agg_type_equal_image, initplan_ok,
 };
-pub use crate::ile::unique_key::{sift_agg_unique_key, sift_agg_unique_key_under};
+pub use crate::ile::unique_key::sift_agg_unique_key;
 pub use crate::ile::util::{sift_agg_force_price, sift_agg_rel_owned, sift_agg_rel_row_frac, sift_agg_rel_sorted_by};
 pub use crate::pg::p2u;
 pub use crate::pg::u64_ptr as u2p;
@@ -61,11 +60,11 @@ pub use crate::plan::node::misc::sift_agg_numeric_paths;
 pub use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 pub use crate::plan::order::latest::{sift_agg_grouped_topk, sift_agg_topk_limit};
 pub use crate::plan::pb::core::sift_agg_cold_share;
-pub use crate::plan::pb::cost_scan::{sift_agg_scan_cost, sift_agg_topk_offset_cost};
+pub use crate::plan::pb::cost_scan::sift_agg_topk_offset_cost;
 pub use crate::plan::pb::exports::card::{
     sift_agg_aggs_row_cost, sift_agg_clause_prune, sift_agg_compile_text, sift_agg_distinct_sort_cost,
     sift_agg_open_cost, sift_agg_quals_sel, sift_agg_reads_other_score, sift_agg_reported_groups, sift_agg_scan_price,
-    sift_agg_score_col, sift_agg_source_group_path, sift_agg_spec_ncols_read, sift_agg_text_qual,
+    sift_agg_score_col, sift_agg_source_group_path, sift_agg_text_qual,
 };
 pub use crate::plan::pb::exports::join::{sift_agg_marker_joins, sift_agg_marker_take, sift_agg_tests_contains_quals};
 pub use crate::plan::pb::exports::{

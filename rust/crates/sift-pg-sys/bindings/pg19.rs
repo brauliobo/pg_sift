@@ -31,7 +31,6 @@ opaque!(
     DecodedXLogRecord,
     DomainConstraintCache,
     EPQState,
-    EquivalenceMember,
     ErrorSaveContext,
     ExecRowMark,
     ExpandedObjectHeader,
@@ -1083,6 +1082,7 @@ impl NodeTag {
     pub const T_IndexOptInfo: NodeTag = NodeTag(272);
     pub const T_JoinDomain: NodeTag = NodeTag(275);
     pub const T_EquivalenceClass: NodeTag = NodeTag(276);
+    pub const T_EquivalenceMember: NodeTag = NodeTag(277);
     pub const T_PathKey: NodeTag = NodeTag(278);
     pub const T_PathTarget: NodeTag = NodeTag(280);
     pub const T_ParamPathInfo: NodeTag = NodeTag(281);
@@ -4259,6 +4259,12 @@ pub struct CustomScanState {
     pub slotOps: *const TupleTableSlotOps,
 }
 pub type Relids = *mut Bitmapset;
+impl CostSelector {
+    pub const TOTAL_COST: CostSelector = CostSelector(1);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct CostSelector(pub ::core::ffi::c_uint);
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct QualCost {
@@ -4269,6 +4275,7 @@ impl UpperRelationKind {
     pub const UPPERREL_GROUP_AGG: UpperRelationKind = UpperRelationKind(2);
     pub const UPPERREL_DISTINCT: UpperRelationKind = UpperRelationKind(5);
     pub const UPPERREL_ORDERED: UpperRelationKind = UpperRelationKind(6);
+    pub const UPPERREL_FINAL: UpperRelationKind = UpperRelationKind(7);
 }
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -4583,6 +4590,18 @@ pub struct EquivalenceClass {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct EquivalenceMember {
+    pub type_: NodeTag,
+    pub em_expr: *mut Expr,
+    pub em_relids: Relids,
+    pub em_is_const: bool,
+    pub em_is_child: bool,
+    pub em_datatype: Oid,
+    pub em_jdomain: *mut JoinDomain,
+    pub em_parent: *mut EquivalenceMember,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct PathKey {
     pub type_: NodeTag,
     pub pk_eclass: *mut EquivalenceClass,
@@ -4850,6 +4869,23 @@ pub struct JoinPathExtraData {
     pub param_source_rels: Relids,
     pub pgs_mask: uint64,
     pub ojrelids: Relids,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct JoinCostWorkspace {
+    pub disabled_nodes: ::core::ffi::c_int,
+    pub startup_cost: Cost,
+    pub total_cost: Cost,
+    pub run_cost: Cost,
+    pub inner_run_cost: Cost,
+    pub inner_rescan_run_cost: Cost,
+    pub outer_rows: Cardinality,
+    pub inner_rows: Cardinality,
+    pub outer_skip_rows: Cardinality,
+    pub inner_skip_rows: Cardinality,
+    pub numbuckets: ::core::ffi::c_int,
+    pub numbatches: ::core::ffi::c_int,
+    pub inner_rows_total: Cardinality,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -5750,6 +5786,19 @@ pub struct EstimationInfo {
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct VariableStatData {
+    pub var: *mut Node,
+    pub rel: *mut RelOptInfo,
+    pub statsTuple: HeapTuple,
+    pub freefunc: ::core::option::Option<unsafe extern "C-unwind" fn(tuple: HeapTuple)>,
+    pub vartype: Oid,
+    pub atttype: Oid,
+    pub atttypmod: int32,
+    pub isunique: bool,
+    pub acl_ok: bool,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct SortSupportData {
     pub ssup_cxt: MemoryContext,
     pub ssup_collation: Oid,
@@ -5895,6 +5944,15 @@ unsafe extern "C-unwind" {
     pub fn index_open(relationId: Oid, lockmode: LOCKMODE) -> Relation;
     pub fn try_index_open(relationId: Oid, lockmode: LOCKMODE) -> Relation;
     pub fn index_close(relation: Relation, lockmode: LOCKMODE);
+    pub fn index_beginscan(
+        heapRelation: Relation,
+        indexRelation: Relation,
+        snapshot: Snapshot,
+        instrument: *mut IndexScanInstrumentation,
+        nkeys: ::core::ffi::c_int,
+        norderbys: ::core::ffi::c_int,
+        flags: uint32,
+    ) -> IndexScanDesc;
     pub fn index_rescan(
         scan: IndexScanDesc,
         keys: ScanKey,
@@ -6193,6 +6251,7 @@ unsafe extern "C-unwind" {
     pub fn dsa_get_total_size(area: *mut dsa_area) -> usize;
     pub fn tbm_add_tuples(tbm: *mut TIDBitmap, tids: *const ItemPointerData, ntids: ::core::ffi::c_int, recheck: bool);
     pub fn tbm_add_page(tbm: *mut TIDBitmap, pageno: BlockNumber);
+    pub fn tbm_calculate_entries(maxbytes: Size) -> ::core::ffi::c_int;
     pub fn table_open(relationId: Oid, lockmode: LOCKMODE) -> Relation;
     pub fn try_table_open(relationId: Oid, lockmode: LOCKMODE) -> Relation;
     pub fn table_close(relation: Relation, lockmode: LOCKMODE);
@@ -6370,6 +6429,7 @@ unsafe extern "C-unwind" {
     );
     pub fn array_iterate(iterator: ArrayIterator, value: *mut Datum, isnull: *mut bool) -> bool;
     pub fn array_free_iterator(iterator: ArrayIterator);
+    pub fn ArrayGetNItems(ndim: ::core::ffi::c_int, dims: *const ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn GetDefaultOpClass(type_id: Oid, am_id: Oid) -> Oid;
     pub fn get_index_am_oid(amname: *const ::core::ffi::c_char, missing_ok: bool) -> Oid;
     pub fn get_table_am_oid(amname: *const ::core::ffi::c_char, missing_ok: bool) -> Oid;
@@ -6723,6 +6783,7 @@ unsafe extern "C-unwind" {
     pub fn is_parallel_safe(root: *mut PlannerInfo, node: *mut Node) -> bool;
     pub fn contain_nonstrict_functions(clause: *mut Node) -> bool;
     pub fn contain_leaked_vars(clause: *mut Node) -> bool;
+    pub fn find_nonnullable_vars(clause: *mut Node) -> *mut List;
     pub fn pull_paramids(expr: *mut Expr) -> *mut Bitmapset;
     pub static mut disable_cost: Cost;
     pub static mut max_parallel_workers_per_gather: ::core::ffi::c_int;
@@ -6742,7 +6803,17 @@ unsafe extern "C-unwind" {
         root: *mut PlannerInfo,
     ) -> f64;
     pub fn cost_bitmap_tree_node(path: *mut Path, cost: *mut Cost, selec: *mut Selectivity);
+    pub fn initial_cost_nestloop(
+        root: *mut PlannerInfo,
+        workspace: *mut JoinCostWorkspace,
+        jointype: JoinType,
+        enable_mask: uint64,
+        outer_path: *mut Path,
+        inner_path: *mut Path,
+        extra: *mut JoinPathExtraData,
+    );
     pub fn cost_qual_eval(cost: *mut QualCost, quals: *mut List, root: *mut PlannerInfo);
+    pub fn cost_qual_eval_node(cost: *mut QualCost, qual: *mut Node, root: *mut PlannerInfo);
     pub fn set_pathtarget_cost_width(root: *mut PlannerInfo, target: *mut PathTarget) -> *mut PathTarget;
     pub fn compute_bitmap_pages(
         root: *mut PlannerInfo,
@@ -6806,8 +6877,16 @@ unsafe extern "C-unwind" {
     pub fn contain_var_clause(node: *mut Node) -> bool;
     pub fn contain_vars_of_level(node: *mut Node, levelsup: ::core::ffi::c_int) -> bool;
     pub fn pull_var_clause(node: *mut Node, flags: ::core::ffi::c_int) -> *mut List;
+    pub fn compare_path_costs(path1: *mut Path, path2: *mut Path, criterion: CostSelector) -> ::core::ffi::c_int;
+    pub fn set_cheapest(parent_rel: *mut RelOptInfo);
     pub fn add_path(parent_rel: *mut RelOptInfo, new_path: *mut Path);
     pub fn add_partial_path(parent_rel: *mut RelOptInfo, new_path: *mut Path);
+    pub fn create_seqscan_path(
+        root: *mut PlannerInfo,
+        rel: *mut RelOptInfo,
+        required_outer: Relids,
+        parallel_workers: ::core::ffi::c_int,
+    ) -> *mut Path;
     pub fn create_gather_path(
         root: *mut PlannerInfo,
         rel: *mut RelOptInfo,
@@ -6824,6 +6903,18 @@ unsafe extern "C-unwind" {
         pathkeys: *mut List,
         required_outer: Relids,
     ) -> *mut SubqueryScanPath;
+    pub fn create_nestloop_path(
+        root: *mut PlannerInfo,
+        joinrel: *mut RelOptInfo,
+        jointype: JoinType,
+        workspace: *mut JoinCostWorkspace,
+        extra: *mut JoinPathExtraData,
+        outer_path: *mut Path,
+        inner_path: *mut Path,
+        restrict_clauses: *mut List,
+        pathkeys: *mut List,
+        required_outer: Relids,
+    ) -> *mut NestPath;
     pub fn create_projection_path(
         root: *mut PlannerInfo,
         rel: *mut RelOptInfo,
@@ -6845,6 +6936,7 @@ unsafe extern "C-unwind" {
     ) -> *mut RelOptInfo;
     pub fn find_base_rel(root: *mut PlannerInfo, relid: ::core::ffi::c_int) -> *mut RelOptInfo;
     pub fn find_join_rel(root: *mut PlannerInfo, relids: Relids) -> *mut RelOptInfo;
+    pub fn fetch_upper_rel(root: *mut PlannerInfo, kind: UpperRelationKind, relids: Relids) -> *mut RelOptInfo;
     pub static mut min_parallel_table_scan_size: ::core::ffi::c_int;
     pub static mut set_rel_pathlist_hook: set_rel_pathlist_hook_type;
     pub static mut set_join_pathlist_hook: set_join_pathlist_hook_type;
@@ -6854,6 +6946,15 @@ unsafe extern "C-unwind" {
         index_pages: f64,
         max_workers: ::core::ffi::c_int,
     ) -> ::core::ffi::c_int;
+    pub fn create_index_paths(root: *mut PlannerInfo, rel: *mut RelOptInfo);
+    pub fn init_dummy_sjinfo(sjinfo: *mut SpecialJoinInfo, left_relids: Relids, right_relids: Relids);
+    pub fn generate_join_implied_equalities(
+        root: *mut PlannerInfo,
+        join_relids: Relids,
+        outer_relids: Relids,
+        inner_rel: *mut RelOptInfo,
+        sjinfo: *mut SpecialJoinInfo,
+    ) -> *mut List;
     pub fn build_expression_pathkey(
         root: *mut PlannerInfo,
         expr: *mut Expr,
@@ -6864,6 +6965,7 @@ unsafe extern "C-unwind" {
     pub fn make_pathkeys_for_sortclauses(root: *mut PlannerInfo, sortclauses: *mut List, tlist: *mut List)
     -> *mut List;
     pub fn has_useful_pathkeys(root: *mut PlannerInfo, rel: *mut RelOptInfo) -> bool;
+    pub fn create_plan(root: *mut PlannerInfo, best_path: *mut Path) -> *mut Plan;
     pub fn record_plan_function_dependency(root: *mut PlannerInfo, funcid: Oid);
     pub static mut planner_hook: planner_hook_type;
     pub static mut create_upper_paths_hook: create_upper_paths_hook_type;
@@ -6874,14 +6976,42 @@ unsafe extern "C-unwind" {
         boundParams: ParamListInfo,
         es: *mut ExplainState,
     ) -> *mut PlannedStmt;
+    pub fn subquery_planner(
+        glob: *mut PlannerGlobal,
+        parse: *mut Query,
+        plan_name: *mut ::core::ffi::c_char,
+        parent_root: *mut PlannerInfo,
+        alternative_root: *mut PlannerInfo,
+        hasRecursion: bool,
+        tuple_fraction: f64,
+        setops: *mut SetOperationStmt,
+    ) -> *mut PlannerInfo;
     pub fn mark_partial_aggref(agg: *mut Aggref, aggsplit: AggSplit);
+    pub fn choose_plan_name(
+        glob: *mut PlannerGlobal,
+        name: *const ::core::ffi::c_char,
+        always_number: bool,
+    ) -> *mut ::core::ffi::c_char;
     pub fn restriction_is_securely_promotable(restrictinfo: *mut RestrictInfo, rel: *mut RelOptInfo) -> bool;
     pub fn extract_actual_clauses(restrictinfo_list: *mut List, pseudoconstant: bool) -> *mut List;
+    pub fn SS_make_initplan_output_param(
+        root: *mut PlannerInfo,
+        resulttype: Oid,
+        resulttypmod: int32,
+        resultcollation: Oid,
+    ) -> *mut Param;
+    pub fn SS_make_initplan_from_plan(
+        root: *mut PlannerInfo,
+        subroot: *mut PlannerInfo,
+        plan: *mut Plan,
+        prm: *mut Param,
+    );
     pub fn tlist_member(node: *mut Expr, targetlist: *mut List) -> *mut TargetEntry;
     pub fn make_pathtarget_from_tlist(tlist: *mut List) -> *mut PathTarget;
     pub fn copy_pathtarget(src: *mut PathTarget) -> *mut PathTarget;
     pub fn create_empty_pathtarget() -> *mut PathTarget;
     pub fn add_column_to_pathtarget(target: *mut PathTarget, expr: *mut Expr, sortgroupref: Index);
+    pub fn add_new_column_to_pathtarget(target: *mut PathTarget, expr: *mut Expr);
     pub fn get_aggregate_argtypes(aggref: *mut Aggref, inputTypes: *mut Oid) -> ::core::ffi::c_int;
     pub fn resolve_aggregate_transtype(
         aggfuncid: Oid,
@@ -7380,6 +7510,13 @@ unsafe extern "C-unwind" {
     ) -> *mut ::core::ffi::c_char;
     pub fn deparse_context_for(aliasname: *const ::core::ffi::c_char, relid: Oid) -> *mut List;
     pub fn set_deparse_context_plan(dpcontext: *mut List, plan: *mut Plan, ancestors: *mut List) -> *mut List;
+    pub fn examine_variable(
+        root: *mut PlannerInfo,
+        node: *mut Node,
+        varRelid: ::core::ffi::c_int,
+        vardata: *mut VariableStatData,
+    );
+    pub fn get_variable_numdistinct(vardata: *mut VariableStatData, isdefault: *mut bool) -> f64;
     pub fn estimate_array_length(root: *mut PlannerInfo, arrayexpr: *mut Node) -> f64;
     pub fn estimate_num_groups(
         root: *mut PlannerInfo,
@@ -7475,6 +7612,7 @@ pub const BOOLOID: Oid = 16;
 pub const BPCHAROID: Oid = 1042;
 pub const BRIN_AM_OID: Oid = 3580;
 pub const BTEQUALIMAGE_PROC: i32 = 4;
+pub const BTEqualStrategyNumber: i32 = 3;
 pub const BTORDER_PROC: i32 = 1;
 pub const BTREE_AM_OID: Oid = 403;
 pub const BYTEAOID: Oid = 17;
@@ -7613,6 +7751,8 @@ pub const NUMERICOID: Oid = 1700;
 pub const NoLock: i32 = 0;
 pub const OIDOID: Oid = 26;
 pub const OUTER_VAR: i32 = -2;
+pub const PGS_CONSIDER_NONPARTIAL: i32 = 262144;
+pub const PGS_NESTLOOP_PLAIN: i32 = 256;
 pub const PG_CACHE_LINE_SIZE: i32 = 128;
 pub const PG_CATALOG_NAMESPACE: i32 = 11;
 pub const PG_INT64_MIN: i64 = -9223372036854775808;
@@ -7922,6 +8062,7 @@ layout!(RelOptInfo, 504, 8, [type_ 0, reloptkind 4, relids 8, rows 16, consider_
 layout!(IndexOptInfo, 192, 8, [type_ 0, indexoid 4, reltablespace 8, rel 16, pages 24, tuples 32, tree_height 40, ncolumns 44, nkeycolumns 48, indexkeys 56, indexcollations 64, opfamily 72, opcintype 80, sortopfamily 88, reverse_sort 96, nulls_first 104, opclassoptions 112, canreturn 120, relam 128, indexprs 136, indpred 144, indextlist 152, indrestrictinfo 160, predOK 168, unique 169, nullsnotdistinct 170, immediate 171, disabled 172, hypothetical 173, amcanorderbyop 174, amoptionalkey 175, amsearcharray 176, amsearchnulls 177, amhasgettuple 178, amhasgetbitmap 179, amcanparallel 180, amcanmarkpos 181, amcostestimate 184]);
 layout!(JoinDomain, 16, 8, [type_ 0, jd_relids 8]);
 layout!(EquivalenceClass, 96, 8, [type_ 0, ec_opfamilies 8, ec_collation 16, ec_childmembers_size 20, ec_members 24, ec_childmembers 32, ec_sources 40, ec_derives_list 48, ec_derives_hash 56, ec_relids 64, ec_has_const 72, ec_has_volatile 73, ec_broken 74, ec_sortref 76, ec_min_security 80, ec_max_security 84, ec_merged 88]);
+layout!(EquivalenceMember, 48, 8, [type_ 0, em_expr 8, em_relids 16, em_is_const 24, em_is_child 25, em_datatype 28, em_jdomain 32, em_parent 40]);
 layout!(PathKey, 32, 8, [type_ 0, pk_eclass 8, pk_opfamily 16, pk_cmptype 20, pk_nulls_first 24]);
 layout!(PathTarget, 48, 8, [type_ 0, exprs 8, sortgrouprefs 16, cost 24, width 40, has_volatile_expr 44]);
 layout!(ParamPathInfo, 40, 8, [type_ 0, ppi_req_outer 8, ppi_rows 16, ppi_clauses 24, ppi_serials 32]);
@@ -7946,6 +8087,7 @@ layout!(AppendRelInfo, 56, 8, [type_ 0, parent_relid 4, child_relid 8, parent_re
 layout!(PlaceHolderInfo, 48, 8, [type_ 0, phid 4, ph_var 8, ph_eval_at 16, ph_lateral 24, ph_needed 32, ph_width 40]);
 layout!(SemiAntiJoinFactors, 16, 8, [outer_match_frac 0, match_count 8]);
 layout!(JoinPathExtraData, 72, 8, [restrictlist 0, mergeclause_list 8, inner_unique 16, sjinfo 24, semifactors 32, param_source_rels 48, pgs_mask 56, ojrelids 64]);
+layout!(JoinCostWorkspace, 96, 8, [disabled_nodes 0, startup_cost 8, total_cost 16, run_cost 24, inner_run_cost 32, inner_rescan_run_cost 40, outer_rows 48, inner_rows 56, outer_skip_rows 64, inner_skip_rows 72, numbuckets 80, numbatches 84, inner_rows_total 88]);
 layout!(ValidateIndexState, 32, 8, [tuplesort 0, htups 8, itups 16, tups_inserted 24]);
 layout!(QueryCompletion, 16, 8, [commandTag 0, nprocessed 8]);
 layout!(_DestReceiver, 40, 8, [receiveSlot 0, rStartup 8, rShutdown 16, rDestroy 24, mydest 32]);
@@ -7989,6 +8131,7 @@ layout!(JsonPath, 8, 4, [vl_len_ 0, header 4, data 8]);
 layout!(TypeCacheEntry, 496, 8, [type_id 0, type_id_hash 4, typlen 8, typbyval 10, typalign 11, typstorage 12, typtype 13, typrelid 16, typsubscript 20, typelem 24, typarray 28, typcollation 32, btree_opf 36, btree_opintype 40, hash_opf 44, hash_opintype 48, eq_opr 52, lt_opr 56, gt_opr 60, cmp_proc 64, hash_proc 68, hash_extended_proc 72, eq_opr_finfo 80, cmp_proc_finfo 128, hash_proc_finfo 176, hash_extended_proc_finfo 224, tupDesc 272, tupDesc_identifier 280, rngelemtype 288, rng_opfamily 296, rng_collation 300, rng_cmp_proc_finfo 304, rng_canonical_finfo 352, rng_subdiff_finfo 400, rngtype 448, domainBaseType 456, domainBaseTypmod 460, domainData 464, flags 472, enumData 480, nextDomain 488]);
 layout!(RangeBound, 16, 8, [val 0, infinite 8, inclusive 9, lower 10]);
 layout!(EstimationInfo, 4, 4, [flags 0]);
+layout!(VariableStatData, 48, 8, [var 0, rel 8, statsTuple 16, freefunc 24, vartype 32, atttype 36, atttypmod 40, isunique 44, acl_ok 45]);
 layout!(SortSupportData, 64, 8, [ssup_cxt 0, ssup_collation 8, ssup_reverse 12, ssup_nulls_first 13, ssup_attno 14, ssup_extra 16, comparator 24, abbreviate 32, abbrev_converter 40, abbrev_abort 48, abbrev_full_comparator 56]);
 layout!(SortCoordinateData, 16, 8, [isWorker 0, nParticipants 4, sharedsort 8]);
-nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, BitmapHeapPath T_BitmapHeapPath, SubqueryScanPath T_SubqueryScanPath, CustomPath T_CustomPath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, SortPath T_SortPath, GroupingSetsPath T_GroupingSetsPath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
+nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, BitmapHeapPath T_BitmapHeapPath, SubqueryScanPath T_SubqueryScanPath, CustomPath T_CustomPath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, SortPath T_SortPath, GroupingSetsPath T_GroupingSetsPath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);

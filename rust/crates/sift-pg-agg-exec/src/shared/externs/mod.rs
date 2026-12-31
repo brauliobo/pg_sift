@@ -116,7 +116,6 @@ unsafe extern "C" {
         out: *mut u64,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(crate) fn sift_ile_cost_params(out: *mut u64) -> SiftStatus;
 }
 #[cfg(feature = "host-pg")]
 mod two;

@@ -14,6 +14,7 @@ use crate::ile::leaf;
 use crate::ile::pg::{get_base_type, list_first, list_nth, list_nth_int, pg_alloc_in, u64_ptr};
 use crate::ile_pg_entry;
 use core::ffi::{c_int, c_void};
+use core::sync::atomic::AtomicU64;
 use core::{mem, ptr};
 use sift_abi::pg::{INT2OID, INT8OID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID};
 use sift_host::SiftError;
@@ -23,7 +24,7 @@ use sift_pg_agg_abi::f1_abi_src::{SiftAggInColC, SiftAggInputC};
 use sift_pg_agg_abi::f1_abi_ws::SiftParPlanC;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Default)]
 struct CSipParDsm {
     nrefs: u32,
     ref_bytes: u32,
@@ -32,7 +33,7 @@ struct CSipParDsm {
     refs_off: usize,
     staged_off: usize,
     next_unit: u64,
-    counters: [u64; 4],
+    counters: [AtomicU64; 4],
 }
 use sift_pg_agg_abi::f2::agg_scan_batch::CSiftSourceParState;
 #[inline]
@@ -302,7 +303,8 @@ fn sip_flush_par(st: &mut RsSipState) {
     if st.dsm.is_null() || st.stats_flushed {
         return;
     }
-    unsafe { sift_rs_sip_flush_stats((*st.dsm).counters.as_mut_ptr(), &st.stats) };
+    // SAFETY: the segment stays attached as long as the state points to it.
+    sift_rs_sip_flush_stats(unsafe { &(*st.dsm).counters }, &st.stats);
     st.stats_flushed = true;
 }
 fn sip_key_input(
@@ -694,7 +696,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_reinit(
                 leaf::delete_context(cx)?;
                 sip_bind_dsm(st, dsm);
                 (*dsm).next_unit = 0;
-                (*dsm).counters = [0; 4];
+                (*dsm).counters = Default::default();
                 st.has_par_totals = false;
                 Ok(())
             })
@@ -730,7 +732,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_shutdown(node: *mut sift_abi::PgCustom
                 return Ok(());
             }
             sip_flush_par(st);
-            sift_rs_sip_load_totals((*st.dsm).counters.as_ptr(), &mut st.par_totals);
+            sift_rs_sip_load_totals(&(*st.dsm).counters, &mut st.par_totals);
             st.has_par_totals = true;
             sip_release_reset(st)?;
             Ok(())

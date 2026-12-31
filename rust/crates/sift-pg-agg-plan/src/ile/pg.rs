@@ -2,13 +2,17 @@ use crate::guard::run_ffi;
 use crate::hooks::pg_fields;
 use crate::ile::{leaf, native};
 use crate::plan::host::client;
-use crate::plan::host::client::{fd_ptr, fd_set_ptr};
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::join::pg::u64_p;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_agg_exec::abi::inline::sift_f2_granule_rows;
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::{guard, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 pub(crate) use sift_plan_ir::ile_pg_consts::*;
 pub type IleMutCb = unsafe extern "C" fn(
     node: *mut sift_abi::PgNode,
@@ -18,6 +22,7 @@ pub type IleMutCb = unsafe extern "C" fn(
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
 unsafe extern "C" {
+    static sift_planning_without_sift_agg: bool;
     fn sift_ile_tree_mutate(
         node: *mut sift_abi::PgNode,
         is_query: bool,
@@ -145,20 +150,20 @@ pub fn pg_free(p: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 }
 #[inline]
 pub fn pg_globals() -> Result<PgGlobals, SiftError> {
-    let w = native::cost_params_raw()?;
-    let [cpu_operator_cost, cpu_tuple_cost, seq_page_cost, granule_rows] = [w[0], w[1], w[2], w[3]].map(f64::from_bits);
-    let flag = |bit: u32| (w[4] & (1u64 << bit)) != 0;
-    Ok(PgGlobals {
-        cpu_operator_cost,
-        cpu_tuple_cost,
-        seq_page_cost,
-        granule_rows,
-        enable_indexscan: flag(0),
-        enable_bitmapscan: flag(1),
-        enable_indexonlyscan: flag(2),
-        parallel_leader_participation: flag(3),
-        planning_without_sift_agg: flag(4),
-        max_parallel_workers_per_gather: (w[4] >> 32) as u32 as i32,
+    // SAFETY: only this backend writes its settings.
+    Ok(unsafe {
+        PgGlobals {
+            cpu_operator_cost: sys::cpu_operator_cost,
+            cpu_tuple_cost: sys::cpu_tuple_cost,
+            seq_page_cost: sys::seq_page_cost,
+            granule_rows: f64::from(sift_f2_granule_rows()),
+            enable_indexscan: sys::enable_indexscan,
+            enable_bitmapscan: sys::enable_bitmapscan,
+            enable_indexonlyscan: sys::enable_indexonlyscan,
+            parallel_leader_participation: sys::parallel_leader_participation,
+            planning_without_sift_agg: sift_planning_without_sift_agg,
+            max_parallel_workers_per_gather: sys::max_parallel_workers_per_gather,
+        }
     })
 }
 #[derive(Copy, Clone, Debug)]
@@ -215,10 +220,12 @@ pub fn make_subquery_dim_rel(
     root: *mut sift_abi::HostPlannerInfo,
     template: *const sift_abi::PgNode,
     relid: u32,
-    target: *mut sift_abi::PgNode,
+    target: PgRef<'_, sys::PathTarget>,
     sub: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    leaf::cost_target(root, target)?;
+    // SAFETY: the planner state is live.
+    planner::cost_target(unsafe { planner::live(root)? }, target)?;
+    let target = target.as_ptr().cast_mut().cast::<sift_abi::PgNode>();
     native::make_ptr(8, 6, template.cast_mut(), u64::from(relid), 1, target, sub, 0, core::ptr::null_mut())
 }
 #[inline]
@@ -227,7 +234,6 @@ pub unsafe fn index_opt_keys<'a>(ptr: u64, len: usize) -> &'a [i32] {
 }
 pub use crate::plan::consts::TAG_LIST_INT as TAG_LIST;
 pub use crate::plan::consts::TAG_SUBLINK_INT as TAG_SUBLINK;
-use crate::plan::host::client::{fd_get, fd_set};
 use crate::plan::host::fields::*;
 pub(super) fn remap_var(var: *mut sift_abi::PgNode, relation: Option<u64>, attribute: Option<u64>, level: Option<u64>) {
     if let Some(id) = relation {
@@ -302,3 +308,20 @@ pub const TAG_BOOLEXPR: i32 = sift_pg_base::abi::consts::TAG_BOOLEXPR_WORD as i3
 pub const TAG_NULLTEST: i32 = sift_pg_base::abi::consts::TAG_NULLTEST_WORD as i32;
 pub const TAG_AGGREF: i32 = sift_pg_base::abi::consts::TAG_AGGREF_WORD as i32;
 pub const TAG_COALESCE: i32 = sift_pg_base::abi::consts::TAG_COALESCE_WORD as i32;
+/// Appends `expr` as the next column; `name` is null or a string that lives as long as the list.
+pub fn add_target(
+    targets: &mut *mut sift_abi::PgNode,
+    expr: *mut sift_abi::PgNode,
+    name: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    crate::plan::host::inlines::sift_agg_tlist_add(targets, expr, name, false)
+}
+pub fn add_named_target(
+    targets: &mut *mut sift_abi::PgNode,
+    expr: *mut sift_abi::PgNode,
+    name: &str,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    // SAFETY: the name is a live string of this length.
+    let name = guard(|| unsafe { sys::pnstrdup(name.as_ptr().cast(), name.len()) })?;
+    add_target(targets, expr, name.cast())
+}

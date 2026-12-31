@@ -21,7 +21,7 @@ pub struct CLatKeyedPlan {
 pub fn lat_memo_with_reg<R>(f: impl FnOnce(&mut LateralMemoRegistry) -> R) -> R {
     LAT_MEMO.with(|m| f(&mut m.borrow_mut()))
 }
-pub extern "C" fn sift_rs_lat_memo_gone(glob: *mut c_void) {
+pub(crate) unsafe extern "C-unwind" fn sift_rs_lat_memo_gone(glob: *mut c_void) {
     LAT_MEMO.with(|m| m.borrow_mut().remove_glob(glob as u64));
 }
 #[cfg(feature = "testing")]

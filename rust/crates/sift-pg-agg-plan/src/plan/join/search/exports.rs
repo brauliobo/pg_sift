@@ -2,20 +2,20 @@ use super::{HOST, JoinExtCtx, PgJoinHost};
 use crate::plan::abi::join::CSiftAggJoinShape;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::{
-    OID_DATE, OID_TIMESTAMP, SIFT_AGG_ARM_SINGLE, list_append, list_len, list_make_ptrs, p_u64, pc_u64, pg_call,
-    pg_call_ret, pg_cost_gucs, pg_var_info, u64_p, u64_pm,
+    OID_DATE, OID_TIMESTAMP, SIFT_AGG_ARM_SINGLE, list_append, list_len, list_make_ptrs, p_u64, pg_call, pg_call_ret,
+    pg_cost_gucs, pg_var_info, u64_p, u64_pm,
 };
 use crate::plan::join::search::ext::pairs;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::PgNode;
-use sift_abi::handles::{EquivalenceClass, OpExpr, Path, RestrictInfo};
+use sift_abi::handles::EquivalenceClass;
 use sift_col_api::agg_join::host::JoinHost;
 use sift_col_api::agg_join::rels::{note_try_fact_call, test_try_fact_calls};
-use sift_col_api::agg_join::{common, dim_guard_tree, empty_reads};
-use sift_col_api::agg_join::{join_path, period, raise_order, raise_order_cut};
-use sift_col_api::agg_join::{seed, td_order};
+use sift_col_api::agg_join::{
+    common, dim_guard_tree, empty_reads, join_path, period, raise_order, raise_order_cut, seed, td_order,
+};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi;
 #[derive(Copy, Clone, Default)]
@@ -325,9 +325,6 @@ pub(crate) fn join_first_quals(root: *mut u8, fact: *mut u8) -> Result<u64, Sift
     join_host::fix_ops(p_u64(quals))?;
     Ok(quals)
 }
-pub extern "C" fn sift_agg_key_types_agree(f: u32, d: u32, c: u32) -> bool {
-    pg_call_ret(false, || join_key_types_agree(f, d, c))
-}
 pub extern "C" fn sift_agg_ec_equates(ec: *const EquivalenceClass) -> bool {
     let ec: *const u8 = ec.cast();
     pg_call_ret(false, || join_ec_equates(u64_p(ec)))
@@ -335,22 +332,6 @@ pub extern "C" fn sift_agg_ec_equates(ec: *const EquivalenceClass) -> bool {
 pub fn sift_agg_std_ec_ops(ec: *const EquivalenceClass) -> bool {
     let ec: *const u8 = ec.cast();
     pg_call_ret(false, || join_std_ec_ops(u64_p(ec)))
-}
-pub extern "C" fn sift_agg_dim_rel_ok(r: *mut c_void, rel: *mut sift_abi::HostRel, nd: c_int) -> bool {
-    pg_call_ret(false, || join_dim_rel_ok(u64_pm(r), u64_pm(rel), nd))
-}
-pub unsafe extern "C" fn sift_agg_join_key_op(ri: *const RestrictInfo, null_safe: *mut bool) -> *const OpExpr {
-    let ri: *const u8 = ri.cast();
-    pg_call_ret(ptr::null(), || {
-        let ov = {
-            let (op, ns) = common::join_key_op(&HOST, u64_p(ri), !null_safe.is_null())?;
-            [op, u64::from(ns)]
-        };
-        if !null_safe.is_null() {
-            unsafe { *null_safe = ov[1] != 0 };
-        }
-        Ok(pc_u64(ov[0]))
-    })
 }
 pub(crate) fn join_rels_have_index(
     root: *mut sift_abi::PgNode,
@@ -485,10 +466,6 @@ pub(crate) fn join_whole_input_block(
 }
 pub(crate) fn join_subquery_blocking(r: *mut sift_abi::PgNode, p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     sift_col_api::agg_join::pairs::subquery_blocking(&HOST, u64_pm(r), u64_pm(p))
-}
-pub extern "C" fn sift_agg_join_whole_input(p: *mut Path) -> *mut Path {
-    let p: *mut u8 = p.cast();
-    pg_call_ret(ptr::null_mut(), || Ok(p_u64(join_host::subpath(p.cast(), 0)?[0])))
 }
 pub(crate) fn join_own_paths(
     r: *mut sift_abi::PgNode,

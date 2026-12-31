@@ -4,18 +4,15 @@ use crate::plan::abi::join::SIFT_STAR_MAX_KEYS;
 pub use crate::plan::consts::{
     OID_BOOL, OID_DATE, OID_INT4, OID_INT8, OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ,
 };
-use crate::plan::host::{join as join_host, snapshot};
-use crate::plan::join::{asof_exec, batch_agg, batch_pipe, hash_exec, lookup_found};
-use crate::plan::join::{push, shared_dim};
+use crate::plan::host::{client, join as join_host, snapshot};
+use crate::plan::join::{asof_exec, batch_agg, batch_pipe, hash_exec, lookup_found, push, shared_dim};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SIFT_VEC_WORDS;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_abi::{PgList, PgNode};
+use sift_abi::{HostRel, PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::raw_enum;
+use sift_pg_base::{host_result, raw_enum};
 pub const OID_INT4RANGE: u32 = 3904;
 pub use crate::plan::consts::{OID_DATERANGE, OID_TSRANGE, OID_TSTZRANGE};
 pub const OID_INT8RANGE: u32 = 3926;
@@ -28,7 +25,10 @@ pub use crate::plan::consts::{
 };
 pub use crate::plan::consts::{SVD_ARITH, SVD_NUM_EXPR};
 pub use sift_abi::pg::FIRST_NORMAL_OID;
-pub use sift_plan_ir::join_pg_wire_types::{CSiftLookupReads, PgCostGucs, SAGG_RCAT_EVAL_ORDER, TEXT_EQUAL_OP};
+pub use sift_plan_ir::join_pg_wire_types::{
+    CSiftLookupReads, PgCostGucs, SAGG_RCAT_BUDGET, SAGG_RCAT_CHILD_UNAVAIL, SAGG_RCAT_EVAL_ORDER, SAGG_RCAT_SHAPE,
+    TEXT_EQUAL_OP,
+};
 /// C-ABI mirror of `SiftAggGuardDim` (`src/agg/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -139,7 +139,6 @@ pub fn u64_pm<T>(p: *mut T) -> u64 {
 }
 pub use crate::pg::u64_const as pc_u64;
 pub use crate::pg::u64_ptr as p_u64;
-use crate::plan::host::client;
 pub use crate::plan::scope::pg::{
     bms_add, bms_copy, bms_del, bms_equal, bms_free, bms_intersect, bms_is_subset, bms_overlap, bms_union,
     lappend as list_append, lappend_int as list_append_int, list_concat, list_concat_copy, list_copy, list_free,

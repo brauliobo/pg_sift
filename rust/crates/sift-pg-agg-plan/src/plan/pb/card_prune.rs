@@ -379,7 +379,7 @@ pub(super) fn rel_paths_rs(
     backend::sift_range::index_paths::add_relation_paths(root.cast(), rel, rte.cast(), rti as u64)?;
     Ok(())
 }
-pub(super) fn export_const_array_len(e: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+pub(crate) fn export_const_array_len(e: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(const_array_len_rs(e)? as u64)
 }
 pub(super) fn export_card_query(

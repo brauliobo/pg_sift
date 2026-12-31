@@ -1,4 +1,4 @@
-use crate::plan::host::invoke;
+use crate::plan::host::{inspect, invoke, operations, pg};
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
 mod exists;
@@ -6,7 +6,6 @@ mod unnest;
 pub use crate::hooks::{sift_conn_probe_batch, sift_conn_probe_begin};
 pub use crate::hooks::{sift_jrnl_changed, sift_jrnl_inserted_rows, sift_jrnl_vouches};
 use crate::plan::cte::cols_api;
-use crate::plan::host::{inspect, operations, pg};
 use core::ptr;
 pub use exists::*;
 pub use unnest::*;
@@ -32,15 +31,14 @@ pub use crate::ile::exists_split::{
     sift_agg_exists_test_dim_of,
 };
 pub use crate::ile::host_spec::{sift_agg_ext_new, sift_agg_spec_pack, sift_agg_spec_unpack};
-pub use crate::ile::jsonb::{sift_agg_jsonb_expr_typeof_checked, sift_agg_strip_safe_json_casts};
+pub use crate::ile::jsonb::sift_agg_strip_safe_json_casts;
 pub use crate::ile::jsonb_exact::{sift_agg_test_dim_keys_exact_safe, sift_agg_unnest_tests_exact_safe};
 pub use crate::ile::keys_src::{
     sift_agg_plan_scan_quals, sift_agg_rel_scannable, sift_agg_rescan_child, sift_agg_source_enter,
     sift_agg_table_spec_cost,
 };
 pub use crate::ile::safety::{
-    agg_planned_qual_may_raise, agg_planned_rinfos_may_raise, agg_query_has_rls, agg_rel_security_ok,
-    agg_rinfos_may_raise, agg_rte_has_rls, agg_sort_raises,
+    agg_planned_qual_may_raise, agg_planned_rinfos_may_raise, agg_query_has_rls, agg_rel_security_ok, agg_sort_raises,
 };
 pub use crate::ile::safety_pred::{
     agg_node_may_raise, agg_node_null_on_null, agg_planned_expr_may_raise, agg_query_aggs_may_raise, initplan_of,
@@ -49,7 +47,6 @@ pub use crate::ile::unique_key::sift_agg_rel_unique_on;
 pub use crate::ile::util::{
     sift_agg_rel_open, sift_agg_rel_ordered, sift_agg_rel_owned, sift_agg_rel_sorted_by, sift_agg_session_dependent,
 };
-pub use crate::plan::bridge::ast_helpers::sift_agg_plain_var;
 pub use crate::plan::bridge::shells::{CSiftGraceJoin, sift_asof_close};
 pub use crate::plan::bridge::shells_spill::{sift_gjoin_create, sift_gjoin_free, sift_gjoin_set_filter};
 pub use crate::plan::cte::exports::{
@@ -82,25 +79,24 @@ pub use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 pub use crate::plan::pb::exports::card::{
     sift_agg_agg_cost, sift_agg_aggs_row_cost, sift_agg_base_lead_att, sift_agg_cte_root, sift_agg_dim_cost,
     sift_agg_join_dim_always_read, sift_agg_join_key_share, sift_agg_join_path_always_read_first, sift_agg_key_skew,
-    sift_agg_lead_heap_att, sift_agg_quals_sel, sift_agg_read_cost, sift_agg_reads_other_score, sift_agg_series_quals,
-    sift_agg_series_rte, sift_agg_series_seed,
+    sift_agg_lead_heap_att, sift_agg_quals_sel, sift_agg_reads_other_score, sift_agg_series_quals, sift_agg_series_rte,
+    sift_agg_series_seed,
 };
 pub use crate::plan::pb::exports::join::{
     sift_agg_join_dim_raises, sift_agg_join_fact_probe_quals, sift_agg_join_memoize_params_may_raise,
     sift_agg_stat_int_span,
 };
 pub use crate::plan::pb::exports::{
-    sift_agg_arm_refused_cat, sift_agg_arm_refused_rows, sift_agg_group_exprs_of, sift_agg_group_spill_cost,
-    sift_agg_lookup_keys_guess,
+    sift_agg_arm_refused_rows, sift_agg_group_exprs_of, sift_agg_group_spill_cost, sift_agg_lookup_keys_guess,
 };
 pub use crate::plan::pb::join_star::sift_agg_series_cost;
-pub use crate::plan::qual::filter::{sift_agg_doc_present_var, sift_agg_guarded_qual};
+pub use crate::plan::qual::filter::sift_agg_doc_present_var;
 pub use crate::plan::rewrites::partition::sift_agg_partitioned_rel_ok;
 pub use crate::plan::rewrites::path_build::{
     sift_agg_explain_count, sift_agg_explain_index, sift_agg_spec_collect_params,
 };
 pub use crate::plan::rewrites::plan::{sift_agg_compile_on, sift_agg_index_owned};
-pub use crate::plan::s1::exports::{sift_agg_pgexpr_item, sift_agg_pgexpr_plan_ok};
+pub use crate::plan::s1::exports::sift_agg_pgexpr_item;
 pub use crate::plan::scope::route_plan::{sift_agg_scope_route_build, sift_agg_scope_route_explain};
 pub use crate::plan::scope::scan_shell::{
     sift_jpar_buf_append, sift_jpar_dsm_estimate, sift_jpar_dsm_init, sift_jpar_dsm_reinit, sift_jpar_finish_stats,
@@ -191,7 +187,7 @@ pub fn catalog() -> Result<[u64; 4], SiftError> {
 }
 pub fn budgets(a: u64) -> Result<[u64; 4], SiftError> {
     return Ok([
-        crate::plan::host::inlines::sift_hash_budget()?,
+        crate::hooks::sift_r3_dist_hash_budget(),
         crate::plan::host::inlines::sift_work_budget(),
         if a != 0 { crate::plan::host::invoke::u64_int(sift_agg_star_budget as *mut PgNode, a)? } else { 0 },
         0,
@@ -396,7 +392,7 @@ pub fn planned_query_has_outer_refs(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety_pred::planned_query_has_outer_refs_impl(a.cast())?))
 }
 pub fn pgexpr_plan_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(unsafe { pg_try_call(|| u64::from(sift_agg_pgexpr_plan_ok(a.cast(), b.cast()))) }?)
+    crate::plan::expr::compile::pgexpr_plan_ok(a.cast(), b).map(u64::from)
 }
 pub fn spec_unpack(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     crate::ile::host_spec::spec_unpack_impl(a.cast(), b.cast()).map(|p| p.cast())
@@ -537,17 +533,7 @@ pub fn jsonb_expr_typeof_checked(
     value1: u64,
     value2: *mut PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(unsafe {
-        pg_try_call(|| {
-            u64::from(sift_agg_jsonb_expr_typeof_checked(
-                a.cast(),
-                b.cast(),
-                (value0) as u32,
-                crate::pg::node_ptr(value1).cast(),
-                value2.cast(),
-            ))
-        })
-    }?)
+    crate::ile::jsonb::planned_expr_typeof_checked(a.cast(), b, value0 as u32, value1, value2.cast()).map(u64::from)
 }
 pub fn strip_safe_json_casts(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     crate::ile::jsonb::strip_safe_json_casts(a, b).map(|n| n as usize as u64)

@@ -1,5 +1,6 @@
 use super::*;
 use crate::hooks::pg_fields;
+use crate::plan::join::search::exports::join_key_types_agree;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 impl IleLatHost<'_> {
     pub(super) fn pack_side(
@@ -32,8 +33,7 @@ impl IleLatHost<'_> {
             let pv = native::plain_var_ptr(p as *mut _)?;
             probe = if !pv.is_null() { pv } else { p };
             lok = ok;
-            agr = ok
-                && native::upper_bool(19, u64::from(expr_type(probe)?), u64::from(kty), u64::from(icoll), 0, 0, 0, 0)?;
+            agr = ok && join_key_types_agree(expr_type(probe)?, kty, icoll)?;
         }
         Ok((
             LatSideIr {

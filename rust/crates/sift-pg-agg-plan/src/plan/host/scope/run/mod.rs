@@ -121,7 +121,7 @@ use crate::plan::expr::coalesce::sift_agg_derive_vec_typed;
 use crate::plan::expr::lower::sift_agg_vec_type;
 use crate::plan::ir::extract_grain::sift_agg_compile_fact_source;
 use crate::plan::order::osa::sift_agg_osa_shippable;
-use crate::plan::pb::exports::{sift_agg_agg_kind, sift_agg_group_exprs_of};
+use crate::plan::pb::exports::sift_agg_group_exprs_of;
 use crate::plan::qual::exports::sift_agg_rel_leaves;
 use crate::plan::qual::granule_bounds::sift_agg_param_value;
 use crate::plan::rewrites::offset_sums::sift_agg_derive_of;
@@ -661,7 +661,7 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
                 fd_set(ar.cast(), FD_AGGREF_AGGFILTER, 0);
             }
             let mut k: u32 = 0;
-            a.action = unsafe { pg_try_call(|| u64::from(sift_agg_agg_kind(ar.cast(), (&raw mut k).cast()))) }?;
+            a.action = u64::from(crate::plan::pb::rules_cte::export_agg_kind(ar.cast(), (&raw mut k).cast())? != 0);
             a.lookup = u64::from(k);
             Ok(true)
         }

@@ -81,8 +81,8 @@ pub unsafe extern "C" fn sift_par_get_bind(a0: *const SiftPar, a1: *mut usize) -
 }
 pub use sift_pg_bm25::par_api::{sift_par_init, sift_par_reinit, sift_par_set_bind};
 pub use sift_pg_bm25::pg_b::exports_plan::{
-    is_partition, rel_secured, scan_limit, score_exprs, score_outputs, sift_is_score_expr, sift_match_clause,
-    sift_query_estimate, sorted_by_score,
+    is_partition, rel_secured, scan_limit, score_exprs, score_outputs, sift_is_score_expr, sift_query_estimate,
+    sorted_by_score,
 };
 pub unsafe extern "C" fn sift_plan_recheck(a0: *mut SiftPlan, a1: *mut sift_abi::handles::Varlena) -> bool {
     unsafe { sift_pg_bm25::phrase_api::sift_plan_recheck(a0.cast(), a1) }

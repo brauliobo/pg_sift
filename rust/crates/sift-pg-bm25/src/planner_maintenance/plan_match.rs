@@ -103,7 +103,7 @@ fn unwrap_promotable_clause(
     }
     Ok(Some((idx, ci)))
 }
-pub(crate) fn match_clause(
+pub fn match_clause(
     clause: *mut sift_abi::PgNode,
     index: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<Option<*mut sift_abi::PgNode>, SiftError> {

@@ -1,8 +1,11 @@
-use crate::hooks::{sift_agg_group_update_cells, sift_agg_pipe_cells, sift_scope_members};
-use crate::hooks::{sift_scope_changed, sift_scope_take};
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
-use crate::plan::host::inlines;
-use crate::plan::host::{invoke, pg};
+use crate::hooks::{
+    cachebudget_evict_sift_cache_tick as sift_cache_tick, group_filter_invalidate,
+    runtime_ext_sift_mem_allocset_exact_create as sift_mem_allocset_exact_create, sift_agg_group_takes_cells,
+    sift_agg_group_update_cells, sift_agg_par_run, sift_agg_pipe_cells, sift_agg_pipe_new, sift_agg_pipe_run,
+    sift_agg_pipe_semi, sift_agg_scope_member_key, sift_scope_changed, sift_scope_members, sift_scope_take,
+};
+use crate::plan::host::client::{fd_addr, fd_batch, fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, struct_size};
+use crate::plan::host::{inlines, invoke, pg};
 use sift_abi::PgNode;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::get_func_rettype;
@@ -10,7 +13,6 @@ use sift_pg_sys::pg::get_func_rettype;
 mod join_exec;
 pub mod scope_join;
 use super::u2p;
-use crate::plan::host::client::{fd_addr, fd_batch, fd_get, fd_set, struct_size};
 use crate::plan::host::fields::*;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -24,11 +26,6 @@ pub struct ScopeShow {
     d: i64,
     e: *const c_void,
 }
-use crate::hooks::{
-    cachebudget_evict_sift_cache_tick as sift_cache_tick, group_filter_invalidate,
-    runtime_ext_sift_mem_allocset_exact_create as sift_mem_allocset_exact_create, sift_agg_group_takes_cells,
-    sift_agg_par_run, sift_agg_pipe_new, sift_agg_pipe_run, sift_agg_pipe_semi, sift_agg_scope_member_key,
-};
 use crate::plan::bridge::shells::sift_star_probe;
 use crate::plan::fuse::show::{sift_agg_scope_show, sift_agg_scope_show_scan};
 use crate::plan::group::node::{
@@ -45,8 +42,8 @@ use crate::plan::pb::exports::join::sift_agg_json_exception_read;
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::s1::exports::{
     sift_agg_clause_bind, sift_agg_clause_make_exec, sift_agg_clause_make_params, sift_agg_pgexpr_derive,
-    sift_agg_pgexpr_eval, sift_agg_pgexpr_exec, sift_agg_pgexpr_item, sift_agg_pgexpr_of, sift_agg_pgexpr_open,
-    sift_agg_pgexpr_plan_ok, sift_agg_pgexpr_renumber, sift_agg_pgexpr_vars, sift_agg_pgexpr_vec_type,
+    sift_agg_pgexpr_eval, sift_agg_pgexpr_item, sift_agg_pgexpr_of, sift_agg_pgexpr_open, sift_agg_pgexpr_renumber,
+    sift_agg_pgexpr_vars, sift_agg_pgexpr_vec_type,
 };
 use crate::plan::scope::route_plan::sift_agg_scope_router;
 use crate::plan::star::run_exports::{sift_agg_star_attach, sift_agg_star_dim};
@@ -268,8 +265,8 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
         5 => {
             unsafe { pg_try_call(|| sift_agg_pgexpr_derive(p0.cast(), p1.cast(), p2.cast(), p3.cast())) }?;
         }
-        6 => a.u64s[0] = unsafe { pg_try_call(|| u64::from(sift_agg_pgexpr_plan_ok(p0.cast(), p1.cast()))) }?,
-        7 => a.u64s[0] = unsafe { pg_try_call(|| u64::from(sift_agg_pgexpr_exec(p0.cast()))) }?,
+        6 => a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_plan_ok(p0.cast(), p1.cast())?),
+        7 => a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_exec_ptr(p0.cast())?),
         8 => {
             a.u64s[0] = unsafe {
                 pg_try_call(|| {

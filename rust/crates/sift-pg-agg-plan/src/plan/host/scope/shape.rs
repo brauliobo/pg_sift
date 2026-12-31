@@ -1,48 +1,42 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
-use crate::hooks::sift_col_eq_pred;
-use crate::hooks::{sift_dkey_datum_type, sift_store_ops_for_oid, sift_text_bytes_equal};
-use crate::ile::call_raises_ops::agg_type_user_compared;
+use crate::hooks::{sift_col_eq_pred, sift_dkey_datum_type, sift_store_ops_for_oid, sift_text_bytes_equal};
 use crate::ile::exists_split::{
     sift_agg_exists_filters_late, sift_agg_exists_split_values, sift_agg_exists_test_dim_of,
     sift_agg_exists_test_dim_of_sp,
 };
-use crate::ile::host_spec;
 use crate::ile::jsonb::{sift_agg_has_jsonb_srf, sift_agg_quiet_param, sift_agg_strip_safe_json_casts};
 use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
 use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_rel_sources_alloc};
-use crate::ile::safety::{agg_aggref_raises, agg_aggref_trans_raises};
+use crate::ile::safety::agg_aggref_trans_raises;
 use crate::ile::unique_key::{sift_agg_rel_unique_on, sift_agg_unique_key};
+use crate::ile::{host_spec, safety_pred};
 use crate::plan::abi::rewrite::CAggPlan;
-use crate::plan::bridge::ast_helpers::sift_agg_single_rel_query;
+use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::shells_spill::{sift_agg_elems_rte, sift_agg_elems_seed};
 use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_column_rs};
 use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
 use crate::plan::fuse::exec_safety::{agg_lookup_skip_unsafe, sift_agg_subplan_is_quiet};
-use crate::plan::host::client::{fd_addr, fd_get, read, struct_size};
-use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
+use crate::plan::host::client::{fd_addr, fd_get, fd_ptr, fd_set_ptr, field_pointer, list_node, read, struct_size};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::extern_param;
 use crate::plan::host::{inspect, invoke, pg};
+use crate::plan::join::pg::u64_p;
 use crate::plan::join::search::exports::placeholder_is_expr;
 use crate::plan::node::datum::{sift_agg_key_generic, type_generic};
 use crate::plan::pb::exports::card::{
     sift_cte_resolve_values_rtes, sift_gset_having_safe, sift_gset_strip_bounded_arith,
 };
-use crate::plan::pb::exports::join::{sift_agg_scope_spec_unpack, sift_agg_tests_split};
-use crate::plan::pb::exports::{
-    sift_agg_arm_refused_rows, sift_agg_const_array_len, sift_agg_plan_query_ok, sift_agg_refuse,
-};
+use crate::plan::pb::exports::join::sift_agg_tests_split;
+use crate::plan::pb::exports::{sift_agg_arm_refused_rows, sift_agg_plan_query_ok, sift_agg_refuse};
 use crate::plan::pb::refuse;
 use crate::plan::qual::exports::{sift_agg_doc_chain, sift_agg_json_member, sift_agg_json_text_unambiguous};
-use crate::plan::qual::filter::{sift_agg_doc_present_var, sift_agg_guarded_qual};
+use crate::plan::qual::filter::{guarded_qual_impl, sift_agg_doc_present_var};
 use crate::plan::qual::scan_bounds::{
     sift_agg_cells_month_key_ok, sift_agg_cells_vqual_dict_var, sift_agg_table_elems_seed, sift_agg_two_const_double,
 };
-use crate::plan::s1::exports::{
-    sift_agg_case_count_pred, sift_agg_pgexpr_exec, sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts,
-};
+use crate::plan::s1::exports::{sift_agg_case_count_pred, sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts};
 use crate::plan::spill::ht::genkey_supported;
 use crate::plan::star::columns;
 use crate::plan::tail::key_push::sift_agg_distinct_tests;
@@ -54,7 +48,7 @@ use crate::plan::unnest::exists::plan::sift_agg_unnest_test_vatt;
 use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use safety_pred::{agg_query_dropped_may_raise, agg_query_has_outer_refs, agg_unplanned_node_may_raise};
+use safety_pred::{agg_query_dropped_may_raise, agg_query_has_outer_refs};
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
@@ -192,7 +186,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 )?;
                 a.rows = d;
             }
-            4 => a.action = unsafe { pg_try_call(|| (sift_agg_const_array_len(a.root.cast())) as i64 as u64) }?,
+            4 => a.action = (crate::plan::pb::card_prune::export_const_array_len(a.root.cast())? as u32) as i64 as u64,
             5 => {
                 a.action = crate::plan::host::invoke::bool_int_ptr_ptr_ptr(
                     sift_col_eq_pred as *mut sift_abi::PgNode,
@@ -305,14 +299,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     a.action =
                         unsafe { sift_agg_exists_filters_late((p0).cast_const().cast(), p1.cast()) }.map(u64::from)?
                 }
-                44 => {
-                    a.root = unsafe {
-                        pg_try_call(|| {
-                            (sift_agg_guarded_qual(p0.cast(), p1.cast(), p2.cast())).cast::<sift_abi::PgNode>()
-                        })
-                    }?
-                    .cast()
-                }
+                44 => a.root = guarded_qual_impl(p0.cast(), p1.cast(), p2.cast())?.cast(),
                 45 => a.root = (pair(sift_agg_strip_safe_json_casts as *mut _)?).cast(),
                 48 => a.action = unsafe { pg_try_call(|| u64::from(sift_agg_json_text_unambiguous(p0.cast()))) }?,
                 49 => {
@@ -338,15 +325,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     a.root =
                         (crate::plan::host::invoke::ptr_ptr(sift_agg_distinct_tests as *mut PgNode, p0.cast())?).cast()
                 }
-                54 => {
-                    a.root = (unsafe {
-                        pg_try_call(|| {
-                            (sift_agg_single_rel_query(p0.cast(), p1.cast(), p2.cast(), p3.cast()))
-                                .cast::<sift_abi::PgNode>()
-                        })
-                    }?)
-                    .cast()
-                }
+                54 => a.root = single_rel_query_impl(p0.cast(), p1.cast(), u64_p(p2), p3.cast())?.cast(),
                 58 => a.action = unsafe { pg_try_call(|| u64::from(sift_text_bytes_equal((a.type_id) as u32))) }?,
                 59 => a.action = u64::from(crate::plan::node::datum::type_native(a.type_id as u32)?),
                 60 => a.action = unsafe { pg_try_call(|| u64::from(sift_agg_key_generic(p0.cast(), p1.cast()))) }?,
@@ -423,9 +402,8 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
             } else if is_sc && !cp.is_null() {
                 let scs = list_node(cp.cast(), 0);
                 for i_item in unsafe { list_iter_ptr::<sift_abi::PgNode>(scs.cast()) } {
-                    let us = unsafe {
-                        pg_try_call(|| (sift_agg_scope_spec_unpack(i_item.cast())).cast::<sift_abi::PgNode>())
-                    }?;
+                    let us = (crate::plan::pb::range_win::scope_spec_unpack_rs(i_item.cast_const().cast())?)
+                        .cast::<sift_abi::PgNode>();
                     let rid = fd_get(us, FD_SCOPESPEC_RELID);
                     if rid != 0 {
                         let h = unsafe { pg_try_call(|| (IndexGetRelation((rid) as u32, false)) as u64) }?;
@@ -472,4 +450,3 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
     }
     Ok(true)
 }
-use crate::ile::safety_pred;

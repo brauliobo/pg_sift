@@ -4,7 +4,7 @@
 //!
 //! 100% `#![forbid(unsafe_code)]`.
 
-use crate::ast::{EK_VAR, PgAstHost, PgPtr, RTEK_CTE, RTEK_FUNCTION, RTEK_RELATION, RTEK_SUBQUERY, RTEK_VALUES};
+use crate::ast::{PgAstHost, PgPtr, RTEK_CTE, RTEK_FUNCTION, RTEK_RELATION, RTEK_SUBQUERY, RTEK_VALUES};
 use crate::pipe::{JMODE_INNER_EQUI, JMODE_RANGE_SEMI, JMODE_RANGE_SMALL, JMODE_SEMI_EQUI, mode_preserves_dim};
 
 pub(crate) const DEFAULT_NUM_DISTINCT: f64 = 200.0;
@@ -94,15 +94,6 @@ pub trait LateralKeysHost: PgAstHost {
         map: &[u32],
     ) -> Result<PgPtr, Self::Err>;
 
-    fn keys_order_apply(
-        &mut self,
-        q: PgPtr,
-        cols: PgPtr,
-        keys: PgPtr,
-        probes: PgPtr,
-        scan: PgPtr,
-    ) -> Result<(), Self::Err>;
-
     fn fact_filtered_rows(&mut self, root: PgPtr, fact: PgPtr) -> Result<f64, Self::Err>;
     fn var_num_distinct(&mut self, root: PgPtr, var: PgPtr) -> Result<f64, Self::Err>;
 }
@@ -110,30 +101,6 @@ pub trait LateralKeysHost: PgAstHost {
 const JOIN_INNER: i32 = 0;
 const JOIN_FULL: i32 = 2;
 const JOIN_SEMI: i32 = 4;
-
-/// Implements `sift_agg_outer_cols_match`.
-pub fn outer_cols_match<H: PgAstHost>(h: &mut H, cols: PgPtr, probes: PgPtr) -> Result<bool, H::Err> {
-    let nc = h.list_len(cols)?;
-    if nc == 0 {
-        return Ok(false);
-    }
-    let np = h.list_len(probes)?;
-    let mut pvars = Vec::with_capacity(np);
-    for p in h.list_items(probes)? {
-        if h.expr_kind(p)? != EK_VAR {
-            return Ok(false);
-        }
-        let vi = h.var_info(p)?;
-        pvars.push((vi.varno, vi.varattno));
-    }
-    for c in h.list_items(cols)? {
-        let vi = h.var_info(c)?;
-        if !pvars.iter().any(|&(vn, va)| vn == vi.varno && va == vi.varattno) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
 
 fn filter_rte_ok<H: LateralKeysHost>(h: &mut H, root: PgPtr, rte: PgPtr) -> Result<bool, H::Err> {
     let ri = h.rte_info(root, rte)?;
@@ -682,16 +649,4 @@ pub fn keys_query<H: LateralKeysHost>(
         }
     }
     h.keys_query_build(root, rels, quals, cols, &map)
-}
-
-/// Implements `sift_agg_keys_order`.
-pub fn keys_order<H: LateralKeysHost>(
-    h: &mut H,
-    q: PgPtr,
-    cols: PgPtr,
-    keys: PgPtr,
-    probes: PgPtr,
-    scan: PgPtr,
-) -> Result<(), H::Err> {
-    h.keys_order_apply(q, cols, keys, probes, scan)
 }

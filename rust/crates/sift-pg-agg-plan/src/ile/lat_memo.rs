@@ -1,24 +1,25 @@
 use super::lat_keys::subquery_rte_impl;
 use super::native;
-use crate::abi::consts::RTE_SUBQUERY;
+use crate::abi::consts::{RTE_CTE, RTE_FUNCTION, RTE_SUBQUERY};
 use crate::hooks::{pg_children_iter, pg_fields};
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_AGGREF, TAG_CUSTOM_PATH, TAG_FUNCEXPR, TAG_NEST_PATH, TAG_PLACEHOLDER_VAR, TAG_PROJECTION_PATH,
-    TAG_SUBLINK, TAG_VAR, TAG_WINFUNC, copy_object, list_append, list_first, list_len, node_tag, tree_mutate, u64_ptr,
+    TAG_SUBLINK, TAG_VAR, TAG_WINFUNC, add_named_target, copy_object, list_append, list_first, list_len, node_tag,
+    raise_cte_level, remap_var, set_join_quals, tree_mutate, u64_ptr,
 };
-use crate::ile::pg::{raise_cte_level, remap_var, set_join_quals};
 use crate::plan::bridge::ast::{PgAstBridge, impl_pg_ast_host_forward};
+use crate::plan::bridge::ast_helpers::make_query_impl;
 use crate::plan::dim::lateral_memo::{CLatDimPlan, CLatKeyedPlan, lat_memo_with_reg, sift_rs_lat_memo_gone};
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::{fd_get, fd_set};
+use crate::plan::host::client::{fd_get, fd_set, fd_set_ptr};
 use crate::plan::host::fields::{
     FD_FUNCEXPR_LOCATION, FD_QUERY_JOINTREE, FD_QUERY_LIMITOFFSET, FD_QUERY_RTABLE, FD_QUERY_RTEPERMINFOS,
     FD_QUERY_TARGETLIST, FD_RANGETBLENTRY_FUNCTIONS, FD_TARGETENTRY_EXPR,
 };
 use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::u64_p;
-use core::ffi::{c_char, c_void};
+use crate::plan::pb::read_plan::export_probe_run_cost;
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::pg::INT8OID;
@@ -28,7 +29,9 @@ use sift_agg_vexpr::lateral_memo::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::pg::{guard, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
+use sift_pg_sys::pg as sys;
 const LAT_MEMO_TAG_HASH_PATH: i32 = 74;
 const LAT_MEMO_TAG_MERGE_PATH: i32 = 75;
 /// C-ABI mirror of `SiftAggLatLevels` (`src/agg/ffi.h`).
@@ -161,7 +164,7 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut sub_rtes: *mut PgList = ptr::null_mut();
     let mut sub_from: *mut PgList = ptr::null_mut();
     let mut lat_rtes: *mut PgList = ptr::null_mut();
-    let mut out_from = list_append(ptr::null_mut(), native::upper_ptr(16, 1, 0, 0, 0, 0, 0, 0)?)?;
+    let mut out_from = list_append(ptr::null_mut(), planner::range_ref(1)?.cast())?;
     for (idx, rte) in
         unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rtable.cast()) }.take(n).enumerate()
     {
@@ -172,21 +175,21 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
             lat_set = native::change_ptr(lat_set, 2, i as u64, 0)?;
             lat_rtes = list_append(lat_rtes, rte)?;
             lat_map[i] = 1 + (list_len(lat_rtes.cast()) as u32);
-            out_from = list_append(out_from, native::upper_ptr(16, u64::from(lat_map[i]), 0, 0, 0, 0, 0, 0)?)?;
+            out_from = list_append(out_from, planner::range_ref(lat_map[i])?.cast())?;
         } else {
             if rw[0] == RTE_CTE {
                 raise_cte_level(rte, 1);
             }
             sub_rtes = list_append(sub_rtes, rte)?;
             base_map[i] = list_len(sub_rtes.cast()) as u32;
-            sub_from = list_append(sub_from, native::upper_ptr(16, u64::from(base_map[i]), 0, 0, 0, 0, 0, 0)?)?;
+            sub_from = list_append(sub_from, planner::range_ref(base_map[i])?.cast())?;
         }
     }
     if sub_rtes.is_null() || lat_rtes.is_null() {
         return Ok(false);
     }
     let kperms = fields::query((keys).cast())[2];
-    let sub = native::upper_ptr(14, sub_rtes, kperms, sub_from, 0, 0, 0, 0)?;
+    let sub = make_query_impl(sub_rtes.cast(), kperms, sub_from.cast(), 0, ptr::null_mut())?;
     let kquals = crate::pg::node_ptr(native_ast::quals(keys.cast()));
     let conjs = u64_ptr::<sift_abi::PgNode>(native_ast::implicit(kquals.cast_const())?);
     let mut sub_quals: *mut PgList = ptr::null_mut();
@@ -220,7 +223,7 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     set_join_quals(sub, sq_node.cast());
     let zero_c = native::constant_ptr(u64::from(INT8OID), -1i32 as i64 as u64, 0, 8, 0, 0, 1)?;
     fd_set_ptr(sub, FD_QUERY_LIMITOFFSET, zero_c);
-    let mut sub_tl: *mut PgList = ptr::null_mut();
+    let mut sub_tl: *mut sift_abi::PgNode = ptr::null_mut();
     let mut mutate_outer = |node: *mut PgList| -> Result<*mut sift_abi::PgNode, SiftError> {
         tree_mutate(node.cast(), false, 0, |cur| {
             if node_tag(cur) != TAG_VAR {
@@ -253,8 +256,8 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
                     let vc = pg_fields::var_collation(cur.cast());
                     if found_resno == 0 {
                         let mv = native::var_ptr(u64::from(sub_vno), i64::from(vatt) as u64, vt, vtm, vc, 0)?;
-                        let nm = format!("c{}\0", list_len(sub_tl.cast()) + 1);
-                        let te = leaf::append_named_target((&raw mut sub_tl).cast(), mv, &nm)?;
+                        let nm = format!("c{}", list_len(sub_tl.cast()) + 1);
+                        let te = add_named_target(&mut sub_tl, mv, &nm)?;
                         found_resno = ((pg_fields::target_info(te.cast()) >> 33) & 0xffff) as i16;
                     }
                     return Ok(MutAction::Replace(native::var_ptr(1, i64::from(found_resno) as u64, vt, vtm, vc, 0)?));
@@ -298,12 +301,20 @@ impl_pg_ast_host_forward!(IleMemoBridge);
 impl LateralMemoHost for IleMemoBridge {
     fn root_glob_cxt(&mut self, root: PgPtr) -> Result<(PgPtr, PgPtr), SiftError> {
         let glob = fields::planner(crate::pg::u64_const::<sift_abi::PgNode>(root).cast())[2];
-        let cxt = leaf::chunk_context(glob)?;
+        // SAFETY: the planner allocated its global state.
+        let cxt = guard(|| unsafe { sys::GetMemoryChunkContext(crate::pg::node_ptr(glob).cast()) })?.expose_provenance()
+            as u64;
         Ok((glob, cxt))
     }
     fn register_glob_cb(&mut self, glob: PgPtr, cxt: PgPtr) -> Result<(), SiftError> {
-        native::upper(3, cxt, sift_rs_lat_memo_gone as *const (), glob, 0, 0, 0, 0)?;
-        Ok(())
+        // SAFETY: the callback reads only the address, and the context holds the global state.
+        unsafe {
+            planner::call_at_reset(
+                planner::live(crate::pg::node_ptr(cxt))?,
+                sift_rs_lat_memo_gone,
+                crate::pg::node_ptr(glob).cast(),
+            )
+        }
     }
     fn call_superset(&mut self, build_sup: PgPtr, sup_arg: PgPtr, have: PgPtr) -> Result<PgPtr, SiftError> {
         if build_sup == 0 {
@@ -334,20 +345,23 @@ impl LateralMemoHost for IleMemoBridge {
         }
         Ok(false)
     }
-    fn plan_keyed_once(
-        &mut self,
-        root: PgPtr,
-        kq: PgPtr,
-        aliasname: PgPtr,
-    ) -> Result<(bool, LatKeyedPlanSnap), SiftError> {
-        let planned = leaf::plan_subquery(root, kq, aliasname)?;
-        let fw = native::upper_raw(4, planned, 1, 0, 0, 0, 0, 0)?;
-        let fp = crate::pg::node_ptr(fw[2]);
+    fn plan_keyed_once(&mut self, root: PgPtr, kq: PgPtr, entry: PgPtr) -> Result<(bool, LatKeyedPlanSnap), SiftError> {
+        // SAFETY: the planner state, the new query and the entry it is named after are live.
+        let planned = unsafe {
+            planner::plan_subquery(
+                planner::live(crate::pg::node_ptr(root))?,
+                planner::live(crate::pg::node_ptr(kq))?,
+                planner::entry_name(planner::live(crate::pg::node_ptr(entry))?),
+            )?
+        };
+        let fp: *mut sift_abi::PgNode =
+            planner::final_path(planned, true)?.map_or(ptr::null_mut(), |path| path.as_ptr().cast_mut().cast());
+        let planned = u64_p(planned.as_ptr());
         let loop_p =
             if node_tag(fp) == TAG_PROJECTION_PATH { crate::pg::node_ptr(native::path_info_raw(fp)?[1]) } else { fp };
         if node_tag(loop_p) == TAG_NEST_PATH {
             let lw = native::path_info_raw(loop_p)?;
-            let run = native::upper_f64(23, lw[5], 0, 0, 0, 0, 0, 0)?;
+            let run = export_probe_run_cost(crate::pg::node_ptr(lw[5]))?;
             if run >= 0.0 {
                 return Ok((
                     true,
@@ -465,7 +479,7 @@ pub fn lateral_memo_plan_keyed_impl(
     kq: *mut sift_abi::PgNode,
     keys: *const sift_abi::PgNode,
     attrs: *const sift_abi::PgNode,
-    aliasname: *const c_char,
+    entry: *const sift_abi::PgNode,
     build_sup: *const sift_abi::PgNode,
     sup_arg: *mut sift_abi::PgNode,
     out: *mut CLatKeyedPlan,
@@ -479,7 +493,7 @@ pub fn lateral_memo_plan_keyed_impl(
                 kq: u64_p(kq),
                 keys: u64_p(keys),
                 attrs: u64_p(attrs),
-                aliasname: u64_p(aliasname),
+                entry: u64_p(entry),
                 build_sup: u64_p(build_sup),
                 sup_arg: u64_p(sup_arg),
             },
@@ -503,7 +517,6 @@ pub fn lateral_memo_plan_keyed_impl(
     Ok(true)
 }
 /* ---- 2. exists_rel (`sift_agg_exists_plain_rel_dim`) ---- */
-use crate::abi::consts::{RTE_CTE, RTE_FUNCTION};
 fn outer_join_tree(out_from: *mut PgList, out_quals: *mut PgList) -> Result<*mut sift_abi::PgNode, SiftError> {
     let oq_node = if out_quals.is_null() {
         ptr::null_mut()

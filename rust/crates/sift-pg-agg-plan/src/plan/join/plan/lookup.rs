@@ -1,12 +1,12 @@
 use super::*;
-use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
+use crate::plan::abi::join::{CSiftAggJoinShape, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::host::{client, fields, join as join_host};
-use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
-    bms_free, bms_is_member, bms_members, bms_num_members, list_append, list_len, pg_call, pg_call_ret, pg_expr_type,
-    pg_node_tag, pg_plain_var, pg_pull_varnos, pg_var_info,
+    bms_free, bms_is_member, bms_members, bms_num_members, list_append, list_len, pg_call, pg_expr_type, pg_node_tag,
+    pg_plain_var, pg_pull_varnos, pg_var_info, u64_p,
 };
+use crate::plan::join::plan::join_role;
 use crate::plan::join::push::push_small_side;
 use crate::plan::join::search::exports::{
     JoinAddResultArgs, date_ts_pair, join_add_result, join_charge_and_lift, join_collect_lateral, join_cut_rels,
@@ -20,10 +20,9 @@ use crate::plan::join::shape::{
 };
 use crate::plan::rewrites::partition::{FactPaths, fact_paths};
 use crate::plan::star::plan::{StarOutput, StarQuery, project_payload};
-use core::ffi::c_int;
 use core::ptr;
 use sift_cost::join_plan::{
-    ROLE_FACT, ROLE_NONE, join_add_total_cost, join_int_key, join_key_prune_eligible, validate_join_shape,
+    ROLE_FACT, join_add_total_cost, join_int_key, join_key_prune_eligible, validate_join_shape,
 };
 use sift_cost::star::plan::star_allow_row_tests;
 use sift_host::SiftError;
@@ -447,39 +446,6 @@ fn try_facts(root: *mut sift_abi::PgNode, output_rel: *mut sift_abi::PgNode, js:
     bms_free(lat_fns)?;
     bms_free(lat_non_subq)?;
     res
-}
-pub extern "C" fn sift_agg_join_role(sh: *const CSiftAggJoinShape, v: *const sift_abi::PgNode) -> c_int {
-    pg_call_ret(ROLE_NONE, || join_role(sh.cast(), v.cast_mut()))
-}
-pub extern "C" fn sift_agg_join_expr_role(sh: *const CSiftAggJoinShape, e: *const sift_abi::PgNode) -> c_int {
-    pg_call_ret(ROLE_NONE, || expr_role_impl(unsafe { &*sh }, e.cast_mut(), false))
-}
-pub unsafe extern "C" fn sift_agg_join_add_key_expr_mode(
-    d: *mut CSiftAggJoinDim,
-    probe: *const sift_abi::PgNode,
-    key: *const sift_abi::PgNode,
-    kexpr: *const sift_abi::PgNode,
-    opno: u32,
-    inputcollid: u32,
-    null_safe: bool,
-) -> bool {
-    pg_call_ret(false, || {
-        add_key_expr_mode(
-            unsafe { &mut *d },
-            probe.cast_mut(),
-            key.cast_mut(),
-            kexpr.cast_mut(),
-            opno,
-            inputcollid,
-            null_safe,
-        )
-    })
-}
-pub extern "C" fn sift_agg_join_unique_on_keys(
-    root: *mut sift_abi::HostPlannerInfo,
-    d: *const CSiftAggJoinDim,
-) -> bool {
-    pg_call_ret(false, || unique_on_keys(root.cast(), d as *mut sift_abi::PgNode))
 }
 pub extern "C" fn sift_agg_join_rows_paths(
     root: *mut sift_abi::HostPlannerInfo,

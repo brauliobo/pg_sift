@@ -41,8 +41,8 @@ static inline void sift_bytes_init(SiftBytes *b, MemoryContext cx) {
 	memset(b, 0, sizeof(*b));
 	b->cx = cx;
 }
-#define sift_rs_pl_rest_ds_add_var ((void (*)(AggPlan *p, Expr *e)) sift_vtbl_agg_plan_host_pg[374])
-#define sift_rs_pl_rest_ds_has_var ((bool (*)(const AggPlan *p, const Expr *e)) sift_vtbl_agg_plan_host_pg[375])
+#define sift_rs_pl_rest_ds_add_var ((void (*)(AggPlan *p, Expr *e)) sift_vtbl_agg_plan_host_pg[354])
+#define sift_rs_pl_rest_ds_has_var ((bool (*)(const AggPlan *p, const Expr *e)) sift_vtbl_agg_plan_host_pg[355])
 static SiftAggInput ap_input(const AggPlan *plan) {
 const AggPlan *p = plan;
 				SiftAggInput bi = {.indexoid = p->relid, .is_table = p->is_table, .nkeys = p->is_table ? p->sch.natts : 0, .part_att = p->tab_att};
@@ -147,12 +147,6 @@ AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_ptr_i16_ptr_ptr_ptr,
 		   (void *fn_ptr, void *x0, void *x1, void *x2, int16 x3, void *x4, void *x5, void *x6, uint64 *out, SiftErrBuf *err),
 		   *out = AP_V0(((void (*)(void *, void *, void *, int16, void *, void *, void *)) fn_ptr)(x0, x1, x2, x3,
 																								   x4, x5, x6)))
-AP_PG_CALL(sift_ap_invoke_bool_u32_u32_int_int_ptr,
-		   (void * fn_ptr, uint32 x0, uint32 x1, int x2, int x3, void * x4, uint64 *out, SiftErrBuf *err),
-		   *out=((bool (*) (uint32, uint32, int, int, void *)) fn_ptr)(x0, x1, x2, x3, x4))
-AP_PG_CALL(sift_ap_invoke_bool_u32_u32_int_ptr_ptr,
-		   (void * fn_ptr, uint32 x0, uint32 x1, int x2, void * x3, void * x4, uint64 *out, SiftErrBuf *err),
-		   *out=((bool (*) (uint32, uint32, int, void *, void *)) fn_ptr)(x0, x1, x2, x3, x4))
 AP_PG_CALL(sift_ap_invoke_bool_ptr_ptr_u32_ptr_ptr,
 		   (void * fn_ptr, void * x0, void * x1, uint32 x2, void * x3, void * x4, uint64 *out, SiftErrBuf *err),
 		   *out=((bool (*) (void *, void *, uint32, void *, void *)) fn_ptr)(x0, x1, x2, x3, x4))

@@ -721,9 +721,6 @@ pub fn sift_int_pair(a: u64, b: u64) -> bool {
 pub fn is_parallel_worker() -> Result<bool, SiftError> {
     Ok(unsafe { sift_pg_base::pg::externs::sift_pg_is_parallel_worker() })
 }
-pub fn sift_hash_budget() -> Result<u64, SiftError> {
-    Ok(unsafe { hooks::sift_r3_dist_hash_budget() })
-}
 pub fn sift_vn_rewrite_aggs(e: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(unsafe { pg_try_call(|| (exports::sift_vn_rewrite_aggs_opts(e.cast(), true)).cast::<sift_abi::PgNode>()) }?)
 }

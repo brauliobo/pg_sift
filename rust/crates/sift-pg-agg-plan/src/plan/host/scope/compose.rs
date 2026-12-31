@@ -10,7 +10,6 @@ use crate::plan::host::fields::*;
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use crate::plan::qual::exports::sift_agg_rel_leaves;
-use crate::plan::s1::exports::sift_agg_strip_zero_interval;
 use crate::plan::scope::col_keys::sift_keymap_type;
 use crate::plan::scope::dim_compose::dimension_groups::sift_agg_scope_expr_hashable_det;
 use core::ptr;
@@ -86,8 +85,8 @@ pub fn scope_catalog(a: &mut crate::plan::host::operations::ApScopeCatalog) -> R
             45 => u64::from(crate::ile::safety::rinfos_may_raise_impl(p0.cast())?),
             46 => unsafe { pg_try_call(|| u64::from(lut_subplan_ok(p0.cast(), p1.cast()))) }?,
             _ => {
-                (unsafe { pg_try_call(|| (sift_agg_strip_zero_interval(p0.cast())).cast::<sift_abi::PgNode>()) }?)
-                    as usize as u64
+                ((crate::plan::expr::compile::strip_zero_interval(p0.cast())?).cast::<sift_abi::PgNode>()) as usize
+                    as u64
             }
         };
         return Ok(true);

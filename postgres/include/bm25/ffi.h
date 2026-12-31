@@ -168,10 +168,8 @@ extern Node *sift_create_scan_state(CustomScan *cscan);
 extern int64 sift_attr_datum(Oid type, Datum d);
 extern Datum sift_attr_to_datum(Oid type, int64 value);
 extern bool sift_index_matches_key(IndexOptInfo *index, Node *expr);
-extern bool sift_match_clause(Node *clause, IndexOptInfo *index, Expr **query);
 #define sift_bm25_call_quiet ((bool (*)(Oid fid, List *args, const Query *in)) sift_vtbl_bm25_host_pg[16])
 extern void sift_finish_plan(PlannedStmt *stmt, bool scans);
-extern bool sift_bm25_scans_only(Path *path);
 extern bool sift_is_score_expr(Node *expr, Index relid, bool *is_max);
 extern bool rel_secured(PlannerInfo *root, RelOptInfo *rel);
 extern uint64 sift_planner_epoch;
@@ -184,7 +182,6 @@ extern bool score_walker(Node *node, ScoreRefs *refs);
 extern bool reads_score_of(Node *node, Index relid);
 extern List *score_exprs(PlannerInfo *root, RelOptInfo *rel);
 extern List *score_outputs(PlannerInfo *root, RelOptInfo *rel, List *tlist);
-extern double sift_dict_cost(IndexOptInfo *index, List *queries);
 #include "access/heapam.h"
 #include "access/parallel.h"
 #include "catalog/index.h"

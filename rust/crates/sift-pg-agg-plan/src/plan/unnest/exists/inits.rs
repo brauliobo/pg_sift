@@ -9,22 +9,18 @@ use crate::plan::unnest::exists::lookup::{
     fn_rte_ok, initplan_of, is_text_type, join_op_ok, lk_rte_ok, lookup_var_of, make_array_saop, op_strict,
     query_has_tablesample, subroot_of, try_rewrite_join,
 };
-use crate::plan::unnest::host::{TAG_ALTSUBPLAN, TAG_RELABELTYPE, requests};
 use crate::plan::unnest::host::{
-    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_JOINEXPR as TAG_JOINEXPR, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
-    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_QUERY as TAG_QUERY, UNNEST_TAG_RTR as TAG_RTR,
-    UNNEST_TAG_SUBLINK as TAG_SUBLINK, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR,
-};
-use crate::plan::unnest::host::{
-    bms_equal, bms_make_singleton, cb_finish, check_stack_and_interrupts, contain_volatile, get_commutator, lappend,
-    list_concat, list_first, list_len, list_make1, list_make2, list_member_int, list_nth, list_set_nth,
-    make_ands_explicit, make_ands_implicit, make_const, mutator_recurse, node_children, node_inspect, pg_copy,
-    pull_var_clause, pull_varnos_of_level, text_bytes_equal,
+    TAG_ALTSUBPLAN, TAG_RELABELTYPE, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_JOINEXPR as TAG_JOINEXPR,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_QUERY as TAG_QUERY,
+    UNNEST_TAG_RTR as TAG_RTR, UNNEST_TAG_SUBLINK as TAG_SUBLINK, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
+    UNNEST_TAG_VAR as TAG_VAR, bms_equal, bms_make_singleton, cb_finish, check_stack_and_interrupts, contain_volatile,
+    get_commutator, lappend, list_concat, list_first, list_len, list_make1, list_make2, list_member_int, list_nth,
+    list_set_nth, make_ands_explicit, make_ands_implicit, make_const, mutator_recurse, node_children, node_inspect,
+    pg_copy, pull_var_clause, pull_varnos_of_level, requests, text_bytes_equal,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::handles::SubPlan;
 use sift_abi::pg::INT8OID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -435,9 +431,6 @@ pub fn exists_has_subplan_param_inner(
         Ok(false)
     }
     walk(n.cast(), par_param.cast_const().cast())
-}
-pub unsafe extern "C" fn sift_agg_exists_has_subplan_param(n: *const sift_abi::PgNode, sp: *const SubPlan) -> bool {
-    pg_call_ret(false, || exists_has_subplan_param_inner(n.cast(), sp.cast()))
 }
 fn outer_exec_param(root: *mut sift_abi::HostPlannerInfo, paramid: i32) -> Result<bool, SiftError> {
     let mut pr = requests::PlannerInfo::default();

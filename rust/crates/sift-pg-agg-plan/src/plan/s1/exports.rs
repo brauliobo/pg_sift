@@ -100,12 +100,6 @@ pub unsafe extern "C" fn sift_agg_case_count_pred(
 pub unsafe extern "C" fn sift_agg_strip_zero_interval(e: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     unsafe { s1_pg_call(ptr::null(), || s1_expr::strip_zero_interval(e)) }
 }
-pub unsafe extern "C" fn sift_agg_pgexpr_plan_ok(
-    root: *mut sift_abi::HostPlannerInfo,
-    e: *const sift_abi::PgNode,
-) -> bool {
-    unsafe { s1_pg_call(false, || s1_expr::pgexpr_plan_ok(root, e)) }
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_vars(
     e: *const c_void,

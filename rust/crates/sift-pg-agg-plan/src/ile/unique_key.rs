@@ -1,7 +1,8 @@
 use super::keys_src::*;
 use super::native;
-use crate::abi::consts::{ACCESS_SHARE_LOCK, INDEX_MAX_KEYS};
-use crate::abi::consts::{PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION, RTE_RESULT};
+use crate::abi::consts::{
+    ACCESS_SHARE_LOCK, INDEX_MAX_KEYS, PARAM_EXTERN, RELKIND_MATVIEW, RELKIND_RELATION, RTE_RELATION, RTE_RESULT,
+};
 use crate::guard::opt_slice;
 use crate::hooks::pg_fields;
 use crate::ile::leaf;
@@ -17,8 +18,14 @@ use sift_abi::PgList;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_host::SiftError;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
+use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::planner;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 /* ---- 2. unique_key ---- */
+fn implied_by(predicate: *const sift_pg_sys::List, clauses: *const sift_pg_sys::List) -> Result<bool, SiftError> {
+    // SAFETY: the index and its relation keep both lists.
+    unsafe { planner::implies(PgListRef::from_raw(clauses), PgListRef::from_raw(predicate)) }
+}
 pub fn att_not_null_impl(relid: u32, att: c_int) -> Result<bool, SiftError> {
     native::notnull_bool(u64::from(relid), att as i64 as u64)
 }
@@ -56,7 +63,8 @@ pub unsafe fn sift_agg_var_nonnull(
             let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
             for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
                 let cl = native::restriction_raw(item)?[0];
-                let nnv = native::scan_cost_ptr(9, cl, ptr::null_mut(), 0, 0, 0, 0)?;
+                // SAFETY: the restriction keeps its clause.
+                let nnv = planner::strict_vars(unsafe { planner::live(crate::pg::node_ptr(cl))? })?;
                 if native::change_bool(nnv, 6, v.cast_mut(), 0)? {
                     return Ok(true);
                 }
@@ -124,7 +132,7 @@ pub fn unique_index_on(
             && nkeyatts > 0
             && nkeyatts <= max_keys
             && (fl & 32) != 0
-            && (pred.is_null() || native::scan_cost_bool(8, pred, quals as *mut sift_abi::PgNode, 0, 0, 0, 0)?);
+            && (pred.is_null() || implied_by(pred.cast(), quals.cast())?);
         if usable {
             let exprs = native::relation_ptr(4, idx, 0)?;
             if !exprs.is_null() {
@@ -203,41 +211,33 @@ pub unsafe extern "C" fn sift_agg_unique_column(relid: u32, attno: i16, opno: u3
         unique_index_on(relid, 1, 1, 0, &k, ptr::null(), 1)
     })
 }
-pub unsafe extern "C" fn sift_agg_unique_key_under(
-    relid: u32,
-    varno: u32,
-    nkey: c_int,
-    keys: *const CSiftAggKey,
-    quals: *const PgList,
-) -> bool {
-    ile_pg_entry!(false, {
-        let nk = (nkey.max(0) as usize).min(SIFT_AGG_UNIQUE_KEYS);
-        let mut all = unsafe { opt_slice(keys, nk) }.to_vec();
-        for op in unsafe { list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
-            let Some((a0, a1, mut opno, ic)) = opexpr_binary(op) else {
-                continue;
-            };
-            let mut e = pg_fields::strip(a0.cast());
-            let mut c = pg_fields::strip(a1.cast());
-            if !e.is_null() && node_tag(e) == TAG_CONST {
-                mem::swap(&mut e, &mut c);
-                opno = native_ast::commutator(u32::from(opno))? as u32;
-            }
-            if all.len() < SIFT_AGG_UNIQUE_KEYS
-                && !c.is_null()
-                && node_tag(c) == TAG_CONST
-                && (pg_fields::const_info(c.cast()) >> 32) == 0
-                && opno != 0
-                && !e.is_null()
-                && node_tag(e) != TAG_CONST
-                && native_ast::volatile(e.cast())? == 0
-            {
-                all.push(CSiftAggKey { expr: e.cast(), opno, collid: ic, null_safe: false });
-            }
+pub fn unique_key_under(relid: u32, varno: u32, keys: &[CSiftAggKey], quals: *const PgList) -> Result<bool, SiftError> {
+    let mut all = keys[..keys.len().min(SIFT_AGG_UNIQUE_KEYS)].to_vec();
+    for op in unsafe { list_iter_ptr::<sift_abi::PgNode>((quals).cast()) } {
+        let Some((a0, a1, mut opno, ic)) = opexpr_binary(op) else {
+            continue;
+        };
+        let mut e = pg_fields::strip(a0.cast());
+        let mut c = pg_fields::strip(a1.cast());
+        if !e.is_null() && node_tag(e) == TAG_CONST {
+            mem::swap(&mut e, &mut c);
+            opno = native_ast::commutator(u32::from(opno))? as u32;
         }
-        unique_index_on(relid, varno, all.len(), 0, &all, quals, INDEX_MAX_KEYS as i32)
-    })
+        if all.len() < SIFT_AGG_UNIQUE_KEYS
+            && !c.is_null()
+            && node_tag(c) == TAG_CONST
+            && (pg_fields::const_info(c.cast()) >> 32) == 0
+            && opno != 0
+            && !e.is_null()
+            && node_tag(e) != TAG_CONST
+            && native_ast::volatile(e.cast())? == 0
+        {
+            all.push(CSiftAggKey { expr: e.cast(), opno, collid: ic, null_safe: false });
+        }
+    }
+    unique_index_on(relid, varno, all.len(), 0, &all, quals, INDEX_MAX_KEYS as i32)
 }
+
 pub fn rel_unique_on_impl(rel: *const sift_abi::PgNode, keys: &[CSiftAggKey]) -> Result<bool, SiftError> {
     let rw = native::rel_info_raw(rel as *mut _)?;
     let relid = rw[0] as u32;
@@ -271,9 +271,9 @@ pub fn rel_unique_on_impl(rel: *const sift_abi::PgNode, keys: &[CSiftAggKey]) ->
         }
     }
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-    let nn_atts = native::join_path_raw(0, rel.cast_mut(), 0, 0, 0, 0, 0, 0, 0)?[1];
+    let nn_atts = native::rel_facts_raw(rel.cast_mut())?[1];
     for ix in unsafe { list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
-        let iw = native::join_path_raw(1, ix, 0, 0, 0, 0, 0, 0, 0)?;
+        let iw = native::index_facts_raw(ix)?;
         let fl = iw[0];
         let nk = iw[1] as usize;
         let pred = u64_ptr::<c_void>(iw[2]);
@@ -281,7 +281,7 @@ pub fn rel_unique_on_impl(rel: *const sift_abi::PgNode, keys: &[CSiftAggKey]) ->
         if (fl & 1) == 0 || (fl & 2) == 0 || (fl & 4) != 0 || nk == 0 {
             continue;
         }
-        if !pred.is_null() && !native::scan_cost_bool(8, pred, clauses, 0, 0, 0, 0)? {
+        if !pred.is_null() && !implied_by(pred.cast(), clauses.cast())? {
             continue;
         }
         let nnd = (fl & 8) != 0;
@@ -435,7 +435,7 @@ pub unsafe fn sift_agg_rel_unique_in_bound(
         if ustate == 0 {
             ustate = -1;
             for item in unsafe { list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
-                let iw = native::join_path_raw(1, item, 0, 0, 0, 0, 0, 0, 0)?;
+                let iw = native::index_facts_raw(item)?;
                 if (iw[0] & 1) != 0 && (iw[0] & 2) != 0 && (iw[0] & 4) == 0 && iw[1] > 0 {
                     ustate = 1;
                     break;
@@ -461,7 +461,8 @@ pub unsafe fn sift_agg_rel_unique_in_bound(
         let n = if (pg_fields::const_info(c.cast()) >> 32) == 0 {
             let raw = leaf::constant_value(c)?;
             let aw = native::array_raw(raw)?;
-            let cnt = leaf::array_length(aw[0])? as u32;
+            // SAFETY: the constant is an array.
+            let cnt = planner::array_len(unsafe { planner::live(crate::pg::node_ptr(aw[0]))? })? as u32;
             if aw[1] != 0 {
                 pg_free(u64_ptr(aw[0]))?;
             }

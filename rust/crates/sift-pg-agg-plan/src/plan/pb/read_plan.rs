@@ -1,4 +1,3 @@
-use super::backend;
 use super::backend::query;
 use super::misc_plan::has_agg_spec_rs;
 use super::read::{clamp_row_est, dim_price, pg_cost_params, probe_run_cost_rs};
@@ -8,14 +7,14 @@ use super::{
     PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN, PB_TAG_LIMIT as TAG_LIMIT, PB_TAG_MATERIAL as TAG_MATERIAL,
     PB_TAG_MERGE_APPEND as TAG_MERGE_APPEND, PB_TAG_NESTLOOP as TAG_NESTLOOP, PB_TAG_SORT as TAG_SORT,
     PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, PB_TAG_UNIQUE as TAG_UNIQUE, TAG_BITMAP_INDEX_SCAN, TAG_CTE_SCAN,
-    TAG_FUNCTION_SCAN, TAG_HASHJOIN, TAG_MEMOIZE, TAG_MERGEJOIN, TAG_RESULT, bms_is_empty, list_first, list_len,
-    list_nth, node_tag, pg_mcxt_delete,
+    TAG_FUNCTION_SCAN, TAG_HASHJOIN, TAG_MEMOIZE, TAG_MERGEJOIN, TAG_RESULT, backend, bms_is_empty, list_first,
+    list_len, list_nth, node_tag, pg_mcxt_delete,
 };
 use crate::plan::consts::{
     BTREE_AM_OID, F_JSONB_ARRAY_ELEMENTS, F_JSONB_ARRAY_ELEMENTS_TEXT, F_JSONB_EACH, F_JSONB_EACH_TEXT,
     F_JSONB_TO_RECORDSET, INNER_VAR, JOIN_INNER, JOIN_SEMI, OUTER_VAR, RTE_FUNCTION, SIFT_SUBSELECT_RUN_OPS,
+    TAG_OPEXPR, TAG_VAR,
 };
-use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
 use crate::plan::host::pg;
 use core::ptr;
 use sift_cost::{
@@ -504,7 +503,7 @@ pub fn plan_no_costlier_plain_rs(
     }
     Ok(ok)
 }
-pub(super) fn export_probe_run_cost(i: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
+pub(crate) fn export_probe_run_cost(i: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
     Ok(probe_run_cost_rs(i)?)
 }
 fn strip_pg17_disable_cost(cost: f64) -> f64 {

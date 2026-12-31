@@ -6,12 +6,11 @@ use super::cost_scan::{open_cost_rs, range_prune_rs};
 use super::cost_share::off_key_prune_rs;
 use super::price::{f_prune, index_view, lead_heap_att_rs, stats_parts};
 use super::range::range_join_prune_rs;
-use super::{PB_TAG_SAOP as TAG_SAOP, backend};
 use super::{
-    TAG_RINFO, bms_is_member, bms_iter, list_first, list_iter_ptr, list_nth, node_tag, pg_copy_object, pg_expr_walk,
-    pg_lappend,
+    PB_TAG_SAOP as TAG_SAOP, TAG_RINFO, backend, bms_is_member, bms_iter, list_first, list_iter_ptr, list_nth,
+    node_tag, pg_copy_object, pg_expr_walk, pg_lappend,
 };
-use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
+use crate::plan::consts::{FIRST_LOW_INVALID_HEAP_ATT, SIFT_OPEN_OPS, TAG_OPEXPR, TAG_VAR};
 use crate::plan::cost::model::{SiftCardStatsView, SiftCostInputs};
 use crate::plan::host::pg;
 use crate::plan::pb::core::{sift_agg_choose_workers, snapshot_cost_params};
@@ -28,7 +27,6 @@ use sift_plan_ir::PgCostParams;
 const SIFT_WORD_BYTES: f64 = 8.0;
 const SIFT_ITEM_PTR_BYTES: f64 = 6.0;
 use crate::abi::consts::SIFT_AGG_ELEM_VATT;
-use crate::plan::consts::{FIRST_LOW_INVALID_HEAP_ATT, SIFT_OPEN_OPS};
 const SIFT_RANGE_IMAGE_ROW_OPS: f64 = 6.0;
 const SIFT_ARRAY_INTERN_OPS: f64 = 45.0;
 const SIFT_ARRAY_IMAGE_ROW_OPS: f64 = 3.0;
@@ -574,7 +572,7 @@ pub fn agg_cost_rs(
     unsafe { sift_agg_price_cost(&raw const price, groups, &raw mut st, &raw mut tot) };
     Ok((st, tot))
 }
-pub(super) fn scan_price_rs(
+pub(crate) fn scan_price_rs(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
     ix: *const sift_abi::HostIndexOptInfo,
@@ -624,7 +622,7 @@ pub(super) fn scan_price_rs(
     }
     Ok((open, total))
 }
-pub(super) fn export_in_lists_cost(
+pub(crate) fn export_in_lists_cost(
     ix: *mut sift_abi::HostIndexOptInfo,
     cl: *mut sift_abi::PgNode,
 ) -> Result<f64, SiftError> {

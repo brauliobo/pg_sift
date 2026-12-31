@@ -1,4 +1,5 @@
 use super::*;
+use crate::ile::safety::rinfos_may_raise_impl;
 use crate::ile::safety_pred;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::{host_op, new_node};
@@ -17,7 +18,7 @@ pub(crate) fn blocking_path(
     nb: bool,
 ) -> Result<BlockingStep, sift_host::SiftError> {
     let pt = node_tags(p, false).3;
-    let wi = unsafe { pg_try_call(|| (sift_agg_join_whole_input(p.cast())).cast::<sift_abi::PgNode>()) }?;
+    let wi = crate::pg::node_ptr(crate::plan::host::join::subpath(p, 0)?[0]);
     if join_is_sip_path(p)? {
         return Ok(BlockingStep::No);
     }
@@ -79,7 +80,7 @@ pub(crate) fn dimension_quals(
 ) -> Result<bool, sift_host::SiftError> {
     let on = fd_ptr(d, FD_SIFTAGGJOINDIM_ON);
     let nk = fd_get(d, FD_SIFTAGGJOINDIM_NKEYS);
-    let mut rz = unsafe { pg_try_call(|| u64::from(agg_rinfos_may_raise(on.cast()))) }? != 0
+    let mut rz = rinfos_may_raise_impl(on.cast())?
         && unsafe { pg_try_call(|| u64::from(agg_planned_rinfos_may_raise(rt.cast(), on.cast()))) }? != 0;
     let probes = fd_addr(d, FD_SIFTAGGJOINDIM_PROBE);
     for k in 0..nk as i64 {

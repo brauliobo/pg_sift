@@ -1,9 +1,8 @@
 use super::bounds::{int_const_in_impl, iso_date_cast_bounds_impl};
 use super::native;
-use crate::abi::consts::RTE_RELATION;
-use crate::hooks::pg_fields;
+use crate::abi::consts::{AGGKIND_NORMAL, RLS_ENABLED, RTE_RELATION};
 use crate::hooks::{
-    agg_fn_raises, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe, sift_rs_rls_memo_evict,
+    agg_fn_raises, pg_fields, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe, sift_rs_rls_memo_evict,
     sift_rs_rls_memo_get, sift_rs_rls_memo_put,
 };
 use crate::ile::leaf;
@@ -20,13 +19,14 @@ use sift_agg_vexpr::agg_root::agg_json_value_type_safe as json_value_type_safe;
 use sift_col_am::agg_heavy::tree::query_has_rls;
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::pg::planner;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const FRAMEOPTION_RANGE: u32 = 0x0000_0002;
 const TYPTYPE_BASE: u64 = b'b' as u64;
 const TYPTYPE_RANGE: u64 = b'r' as u64;
-use crate::abi::consts::RLS_ENABLED;
 const RLS_NONE: u64 = 0;
 use crate::plan::consts::{F_AVG_FLOAT4, F_AVG_FLOAT8, F_SUM_FLOAT8_OID as F_SUM_FLOAT8, F_SUM_NUMERIC};
+use sift_pg_sys::pg as sys;
 const F_AVG_NUMERIC: u32 = 2103;
 const F_JSON_AGG: u32 = 3175;
 const F_JSON_AGG_STRICT: u32 = 6276;
@@ -272,7 +272,7 @@ fn row_security_enabled_cached(rid: u32, uid: u32) -> Result<bool, SiftError> {
     Ok(enabled)
 }
 
-unsafe extern "C" fn rls_memo_cb(arg: *mut sift_abi::PgNode) {
+unsafe extern "C-unwind" fn rls_memo_cb(arg: *mut c_void) {
     sift_rs_rls_memo_evict(arg.cast_const().cast());
 }
 pub(crate) fn rte_has_rls_cached(
@@ -342,9 +342,6 @@ pub fn root_rte_has_rls_impl(
     }
     rte_has_rls_impl(parse.cast_const().cast(), rte, true)
 }
-pub unsafe extern "C" fn agg_rte_has_rls(root: *mut sift_abi::HostPlannerInfo, rte: *const sift_abi::PgNode) -> bool {
-    ile_pg_entry!(true, { root_rte_has_rls_impl(root, rte) })
-}
 pub fn rel_security_ok_impl(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -383,7 +380,11 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
     }
     let host = super::safety_host::RlsSafetyHost::new();
     has = query_has_rls(&host, parse as usize as u64)?;
-    leaf::memoize_rls(root, (rls_memo_cb as *const ()) as *mut sift_abi::PgNode)?;
+    // SAFETY: the callback reads only the address of the planner state, which its context holds.
+    unsafe {
+        let context = planner::live((*root.cast::<sys::PlannerInfo>()).planner_cxt)?;
+        planner::call_at_reset(context, rls_memo_cb, root.cast())?;
+    }
     sift_rs_rls_memo_put(root.cast(), parse.cast(), has);
     Ok(has)
 }
@@ -460,9 +461,6 @@ pub fn rinfos_may_raise_impl(rinfos: *const PgList) -> Result<bool, SiftError> {
     }
     Ok(r)
 }
-pub unsafe extern "C" fn agg_rinfos_may_raise(rinfos: *const PgList) -> bool {
-    ile_pg_entry!(true, { rinfos_may_raise_impl(rinfos) })
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn agg_planned_qual_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
@@ -504,7 +502,6 @@ pub fn initplan_of_impl(
     Ok(ptr::null_mut())
 }
 pub use super::safety_pred::*;
-use crate::abi::consts::AGGKIND_NORMAL;
 pub fn agg_query_reads_rls(q: *const sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, { query_reads_rls_impl(q) })
 }

@@ -2,7 +2,7 @@ use super::bounds::int_const_in_impl;
 use super::call_raises::{hashed_test_may_raise_impl, inner_quals_impl, sublink_accumulates_arrays_impl};
 use super::native;
 use super::safety_host::IleSafetyHost;
-use crate::abi::consts::RTE_RELATION;
+use crate::abi::consts::{AGGKIND_NORMAL, ARRAY_SUBLINK, PARAM_EXEC, PARAM_EXTERN, RTE_RELATION};
 use crate::hooks::{pg_children_iter, pg_fields};
 use crate::ile::leaf;
 use crate::ile::pg::{
@@ -26,12 +26,11 @@ const INNER_VAR_SPECIAL_LO: u32 = 65000;
 const SAFETY_PRED_TAG_GROUPINGFUNC: i32 = 23;
 const RAISE_OUTER_CTES: u32 = 1;
 const RAISE_UNRUN: u32 = 2;
-const RAISE_UNPLANNED: u32 = 4;
+pub(crate) const RAISE_UNPLANNED: u32 = 4;
 const RAISE_VIRTUAL_TOP: u32 = 8;
 const RAISE_IGNORE_BC_TRUNC: u32 = 16;
 const RAISE_ROOT_QUALS: u32 = 32;
 use super::safety::*;
-use crate::abi::consts::{AGGKIND_NORMAL, ARRAY_SUBLINK, PARAM_EXEC, PARAM_EXTERN};
 pub unsafe fn initplan_of(root: *mut sift_abi::HostPlannerInfo, prm: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
     ile_pg_entry!(ptr::null_mut(), { initplan_of_impl(root, prm) })
 }
@@ -576,9 +575,6 @@ pub fn planned_query_may_raise_impl(root: *mut sift_abi::HostPlannerInfo) -> Res
         u64_ptr(rw[1]),
     )
 }
-pub unsafe extern "C" fn agg_planned_query_may_raise(root: *mut sift_abi::HostPlannerInfo) -> bool {
-    ile_pg_entry!(true, { planned_query_may_raise_impl(root) })
-}
 fn aggs_rwalk(n: *mut sift_abi::PgNode, q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
@@ -716,7 +712,7 @@ pub fn outer_refs_node_impl(n: *const sift_abi::PgNode, d: c_int) -> Result<bool
 pub fn list_to_u64s(l: *const PgList) -> Result<Vec<u64>, SiftError> {
     Ok(crate::plan::host::client::ptr_list_vec(l))
 }
-fn run_node_raises(flags: u32, node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+pub(crate) fn run_node_raises(flags: u32, node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     run_raises(ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &[], &[], 0, flags, node)
 }
 pub(crate) fn node_nonstrict_impl(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {

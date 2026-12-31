@@ -1,6 +1,6 @@
 #include "postgres/pg_storage.h"
 #include "postgres/callbacks/plan.h"
-#define sift_agg_in_lists_cost ((Cost (*)(const IndexOptInfo *ix, const List *clauses)) sift_vtbl_agg_plan_host_pg[120])
+#define sift_agg_in_lists_cost ((Cost (*)(const IndexOptInfo *ix, const List *clauses)) sift_vtbl_agg_plan_host_pg[115])
 extern void						  sift_f2s3_ord_withhold_rs(PlannerInfo *root, RelOptInfo *rel);
 extern void						  sift_f2s3_ord_pathlist_rs(PlannerInfo *root, RelOptInfo *rel);
 static set_rel_pathlist_hook_type prev_pathlist_hook;

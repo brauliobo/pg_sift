@@ -2,8 +2,10 @@ use super::backend::query;
 use super::card_prune::{card_prune_rs, card_shape_prune_rs};
 use super::cost::card_group_estimate_rs;
 use super::rules::tid_bounds_rs;
-use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_SAOP as TAG_SAOP, backend};
-use super::{bms_iter, list_first, list_len, list_nth, node_tag, pg_lappend, pg_list_free};
+use super::{
+    PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_SAOP as TAG_SAOP, backend, bms_iter, list_first, list_len, list_nth,
+    node_tag, pg_lappend, pg_list_free,
+};
 use crate::plan::consts::{
     AND_EXPR, F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, OR_EXPR, SELF_ITEM_POINTER_ATTNO, TAG_CONST, TAG_NULLTEST,
     TAG_OPEXPR, TAG_PARAM, TAG_VAR,
@@ -284,7 +286,7 @@ sift_pg_base::pg_backend_local! {
     static TBL_PRUNE_MEMO: RefCell<([TblPruneMemo; 8], usize)> =
         RefCell::new(([TblPruneMemo::default(); 8], 0));
 }
-pub(super) fn table_prune_rs(
+pub(crate) fn table_prune_rs(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
     clauses: *const sift_abi::PgList,

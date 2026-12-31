@@ -92,16 +92,6 @@ pub unsafe extern "C" fn sift_agg_json_float_int(ty: u32, f: f64, o: *mut u64) -
 pub unsafe extern "C" fn sift_agg_json_float_int_raise(ty: u32, f: f64) {
     planner_entry(|| crate::plan::pb::qual_fuse::export_json_float_int_raise(ty, f))
 }
-pub unsafe extern "C" fn sift_agg_range_join_prune(
-    r: *mut sift_abi::HostPlannerInfo,
-    l: *mut sift_abi::HostRelOptInfo,
-    ix: *mut sift_abi::HostIndexOptInfo,
-    s: *mut sift_abi::handles::SiftAggSpec,
-    v: *mut sift_abi::handles::SiftCardStatsView,
-    gr: f64,
-) -> f64 {
-    planner_entry(|| crate::plan::pb::range::range_join_prune_rs(r.cast(), l, ix, s.cast(), v.cast(), gr))
-}
 pub unsafe fn sift_agg_range_join_list_vals(
     r: *mut sift_abi::PgNode,
     t: *mut sift_abi::PgNode,

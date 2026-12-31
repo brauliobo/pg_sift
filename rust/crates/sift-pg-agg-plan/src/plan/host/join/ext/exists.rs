@@ -1,6 +1,6 @@
 use super::*;
 use crate::plan::join::pg::u64_p;
-use sift_pg_base::pg::pg_try_call;
+use crate::plan::qual::filter::guarded_qual_impl;
 pub fn exists_split_else(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     // SAFETY: `a` is a live `CSiftAggExistsSplit` pointer from the planner.
     Ok(crate::ile::exists_split::split_else_impl(unsafe { &*a.cast() })?.cast_mut())
@@ -19,9 +19,7 @@ pub fn guarded_qual(
     b: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(u64_p(unsafe {
-        pg_try_call(|| (sift_agg_guarded_qual(a.cast(), b.cast(), value0.cast())).cast::<sift_abi::PgNode>())
-    }?))
+    Ok(u64_p(guarded_qual_impl(a.cast(), b, value0)?))
 }
 pub fn exists_main_unique(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::exists_split::exists_main_unique_impl(a.cast(), unsafe { &*b.cast() })?))

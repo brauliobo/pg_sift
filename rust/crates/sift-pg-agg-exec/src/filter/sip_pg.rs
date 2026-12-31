@@ -223,57 +223,28 @@ pub unsafe fn sift_rs_sip_dsm_layout(
     }
     typealign(MAXALIGN, staged_off + staged_sz)
 }
-pub unsafe fn sift_rs_sip_flush_stats(dsm_counters: *mut u64, local: &CSiftSipStats) {
-    let (atomics, st) = unsafe {
-        (
-            {
-                let ptr: *const AtomicU64 = dsm_counters.cast();
-                crate::guard::opt_slice(ptr, 4)
-            },
-            local,
-        )
-    };
-    atomics[0].fetch_add(st.granules_probed, Ordering::Relaxed);
-    atomics[1].fetch_add(st.granules_pruned, Ordering::Relaxed);
-    atomics[2].fetch_add(st.rows_in, Ordering::Relaxed);
-    atomics[3].fetch_add(st.rows_out, Ordering::Relaxed);
+pub fn sift_rs_sip_flush_stats(counters: &[AtomicU64; 4], local: &CSiftSipStats) {
+    let local = [local.granules_probed, local.granules_pruned, local.rows_in, local.rows_out];
+    for (counter, value) in counters.iter().zip(local) {
+        counter.fetch_add(value, Ordering::Relaxed);
+    }
 }
-pub unsafe fn sift_rs_sip_load_totals(dsm_counters: *const u64, out: *mut CSiftSipStats) {
-    let (atomics, dst) = unsafe {
-        (
-            {
-                let ptr: *const AtomicU64 = dsm_counters.cast();
-                crate::guard::opt_slice(ptr, 4)
-            },
-            &mut *out,
-        )
-    };
-    dst.granules_probed = atomics[0].load(Ordering::Acquire);
-    dst.granules_pruned = atomics[1].load(Ordering::Acquire);
-    dst.rows_in = atomics[2].load(Ordering::Acquire);
-    dst.rows_out = atomics[3].load(Ordering::Acquire);
+pub fn sift_rs_sip_load_totals(counters: &[AtomicU64; 4], out: &mut CSiftSipStats) {
+    [out.granules_probed, out.granules_pruned, out.rows_in, out.rows_out] =
+        counters.each_ref().map(|counter| counter.load(Ordering::Acquire));
 }
 pub fn sift_rs_sip_same_domain(a: u32, b: u32, bytes_eq: bool) -> bool {
     let ints = matches!(a, INT2OID | INT4OID | INT8OID) && matches!(b, INT2OID | INT4OID | INT8OID);
     let texts = matches!(a, TEXTOID | VARCHAROID) && matches!(b, TEXTOID | VARCHAROID);
     ints || (texts && bytes_eq) || (a == b && matches!(a, DATEOID | TIMESTAMPOID | TIMESTAMPTZOID | UUIDOID))
 }
-pub unsafe fn sift_rs_sip_kept_share(
-    dim_tuples: f64,
-    keys: f64,
-    kept: f64,
-    mut osel: f64,
-    has_others: bool,
-    top_excess_out: &mut f64,
-) -> f64 {
-    let k = keys.max(1.0);
-    let per_key = (dim_tuples / k).max(1.0);
-    if has_others && osel > 0.0 && dim_tuples > 0.0 {
-        osel = osel.max(1.0 / dim_tuples.max(1.0));
+/// The share of the rows of a key that the other filters of the dimension keep.
+pub fn sift_rs_sip_kept_share(dim_tuples: f64, keys: f64, mut others: f64, has_others: bool) -> f64 {
+    let per_key = (dim_tuples / keys.max(1.0)).max(1.0);
+    if has_others && others > 0.0 && dim_tuples > 0.0 {
+        others = others.max(1.0 / dim_tuples.max(1.0));
     }
-    let share = if osel >= 1.0 { 1.0 } else { -(per_key * (-osel).ln_1p()).exp_m1() };
-    unsafe { sift_pg_base::guard::write_opt(top_excess_out, share) };
-    kept * share
+    if others >= 1.0 { 1.0 } else { -(per_key * (-others).ln_1p()).exp_m1() }
 }
 pub fn sift_rs_sip_par_div(nworkers: c_int, leader_participation: bool) -> f64 {
     let nw = f64::from(nworkers);

@@ -2,21 +2,20 @@ use super::backend::query;
 use super::{
     PB_TAG_BITMAP_HEAP_PATH as TAG_BITMAP_HEAP_PATH, PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
     PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN, PB_TAG_INDEX_PATH as TAG_INDEX_PATH,
-    PB_TAG_LIMIT_PATH as TAG_LIMIT_PATH, PB_TAG_PROJ_PATH as TAG_PROJ_PATH, PB_TAG_SORT_PATH as TAG_SORT_PATH, backend,
-};
-use super::{
-    TAG_MATERIAL_PATH, TAG_RESULT, TAG_RINFO, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, bms_membership, node_tag,
+    PB_TAG_LIMIT_PATH as TAG_LIMIT_PATH, PB_TAG_PROJ_PATH as TAG_PROJ_PATH, PB_TAG_SORT_PATH as TAG_SORT_PATH,
+    TAG_MATERIAL_PATH, TAG_RESULT, TAG_RINFO, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, backend, bms_membership, node_tag,
     pg_expr_walk,
 };
 pub use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::{
-    BMS_SINGLETON, BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, SAGG_SRC_ATTR, SAGG_SRC_DIM, SIFT_OPEN_OPS, SVD_PG_EXPR,
-    TAG_FUNCEXPR, TAG_OPEXPR,
+    BMS_SINGLETON, BT_EQUAL_STRAT, FIRST_LOW_INVALID_HEAP_ATT, INDEX_VAR_WORD as INDEX_VAR, SAGG_SRC_ATTR,
+    SAGG_SRC_DIM, SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID, SIFT_OPEN_OPS, SVD_PG_EXPR, TAG_FUNCEXPR, TAG_OPEXPR,
 };
 use crate::plan::host::pg;
 use crate::plan::pb::core::snapshot_cost_params;
 use core::ptr;
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING, SAGG_SUM_DISTINCT};
+use sift_cost::model::CostPair;
 use sift_cost::{
     agg_scan_cost_exact, distinct_sort_cost, key_pg_ndv, open_cost_exact, topk_offset_cost, two_dim_floor_extra,
     two_shared_savings,
@@ -30,31 +29,22 @@ pub extern "C" fn sift_agg_topk_offset_cost(n: f64, k: f64, page: f64) -> f64 {
     let p = PgCostParams::from(snapshot_cost_params());
     topk_offset_cost(n, k, page, &p)
 }
-pub unsafe extern "C" fn sift_agg_scan_cost(inp: *const CSiftAggCostIn, startup: *mut f64, total: *mut f64) {
-    unsafe {
-        let i = &*inp;
-        let p = PgCostParams::from(snapshot_cost_params());
-        let cp = agg_scan_cost_exact(
-            i.open,
-            i.qual_row,
-            i.tuples,
-            i.rows,
-            i.pages,
-            i.f_prune,
-            i.row_frac,
-            i.groups,
-            i.f_join,
-            i.ncols_read,
-            i.natts,
-            &p,
-        );
-        if !startup.is_null() {
-            *startup = cp.startup;
-        }
-        if !total.is_null() {
-            *total = cp.total;
-        }
-    }
+pub(crate) fn scan_cost(i: &CSiftAggCostIn) -> CostPair {
+    let p = PgCostParams::from(snapshot_cost_params());
+    agg_scan_cost_exact(
+        i.open,
+        i.qual_row,
+        i.tuples,
+        i.rows,
+        i.pages,
+        i.f_prune,
+        i.row_frac,
+        i.groups,
+        i.f_join,
+        i.ncols_read,
+        i.natts,
+        &p,
+    )
 }
 pub fn range_prune_rs(indexoid: u32, quals: *const sift_abi::PgList) -> Result<f64, SiftError> {
     if quals.is_null() {
@@ -78,7 +68,6 @@ pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Resul
 }
 const SIFT_DISTINCT_ROW_OPS: f64 = 3.0;
 const SIFT_GEN_STATE_OPS: f64 = 3.5;
-use crate::plan::consts::{INDEX_VAR_WORD as INDEX_VAR, SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID};
 fn bms_add_att(bms: *mut sift_abi::PgBitmapset, attno: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
     if attno <= 0 {
         return Ok(bms.cast());
@@ -102,7 +91,7 @@ fn pull_attnos_into(
     }
     pg::bms_union(cols.cast(), a)
 }
-pub(super) fn spec_ncols_read_rs(spec: *const CSiftAggSpec) -> Result<i32, SiftError> {
+pub(crate) fn spec_ncols_read_rs(spec: *const CSiftAggSpec) -> Result<i32, SiftError> {
     if spec.is_null() {
         return Ok(0);
     }

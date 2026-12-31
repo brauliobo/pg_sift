@@ -1,9 +1,10 @@
 #![cfg(feature = "host-pg")]
+use crate::abi::consts::INDEX_MAX_KEYS;
 use crate::hooks::sift_agg_forced;
 use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::ile::host_spec;
 use crate::ile::safety_pred::agg_query_aggs_may_raise;
-use crate::ile::unique_key::sift_agg_unique_key;
+use crate::ile::unique_key::unique_index_on;
 use crate::plan::abi::rewrite::{
     CSiftAggKey, RELOPT_UPPER_REL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
     REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH, REWRITE_TAG_RELABEL as TAG_RELABEL,
@@ -326,14 +327,7 @@ fn pg_hooks_ext(
             let eo = nodes::operator(cp);
             let key =
                 CSiftAggKey { expr: bp.cast(), opno: eo[0] as u32, collid: (eo[2] >> 32) as u32, null_safe: false };
-            out[0] = invoke::bool_u32_u32_int_int_ptr(
-                sift_agg_unique_key as *mut sift_abi::PgNode,
-                a,
-                1,
-                1,
-                0,
-                (&raw const key) as *mut sift_abi::PgNode,
-            )?;
+            out[0] = u64::from(unique_index_on(a as u32, 1, 1, 0, &[key], ptr::null(), INDEX_MAX_KEYS as i32)?);
         }
         9 => {
             let (cnt, eqc, ckey, prest, crest) = (

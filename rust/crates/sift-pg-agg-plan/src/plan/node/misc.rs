@@ -3,10 +3,9 @@
 //! OSA mode/ship (replaces `src/host_pg/agg_exec_misc.c`).
 use sift_pg_base::pg::ast::list_iter_int;
 
-use crate::hooks::pg_fields;
+use crate::hooks::{agg_preagg_star_ok_inner, agg_spec_cubeable_inner, pg_fields, sift_agg_pgexpr_item};
 use crate::plan::abi::unnest::PROVOLATILE_VOLATILE;
-use crate::plan::node::ca;
-use crate::plan::node::snapshot;
+use crate::plan::node::{ca, snapshot};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_agg_abi::core_expr_str;
@@ -22,8 +21,6 @@ use super::{
     INT2OID, INT4OID, INT8OID, NUMERICOID, RECORDOID, SAGG_AVG, SAGG_SRC_ATTR, SAGG_SUM, SVD_PG_EXPR, pg_alloc_cx,
     pg_bms_add, pg_free, pg_lappend, pg_lappend_oid, pg_list_len, pg_list_nth, rs_out, rs_void,
 };
-use crate::hooks::sift_agg_pgexpr_item;
-use crate::hooks::{agg_preagg_star_ok_inner, agg_spec_cubeable_inner};
 use crate::plan::group::root::{builtin_cache_lookup, builtin_cache_store};
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::core_cube_approx::CSiftAggLinear;
@@ -109,14 +106,6 @@ pub unsafe fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
 }
 
 /* ---- 2. Lateral RTE registration (agg/ffi.h) ---- */
-
-pub unsafe extern "C" fn sift_agg_lateral_register(
-    root: *mut sift_abi::HostPlannerInfo,
-    dim: *mut c_void,
-    plan: *mut c_void,
-) {
-    rs_void(|| ca::register_dim(root.cast(), dim.cast(), plan.cast()));
-}
 
 /* ---- 3. Window EXPLAIN tlist rewrite (agg/win/ffi.h) ---- */
 

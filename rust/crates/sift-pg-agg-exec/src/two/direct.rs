@@ -1,3 +1,4 @@
+use crate::abi::inline::sift_f2_granule_rows;
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     c_try, fast_clear, fast_item, fast_length, mcxt_alloc_aligned, mcxt_alloc0, mcxt_create_small, mcxt_cur,
@@ -12,7 +13,7 @@ use crate::guard::call_host;
 use crate::host::sift_mem_allocset_create;
 use crate::leaf::{sift_r3_th_store_slot, spine_rows_equal};
 use crate::pg::externs::MemoryContextReset;
-use crate::shared::externs::{sift_ile_coercion, sift_ile_cost_params, sift_ile_state};
+use crate::shared::externs::{sift_ile_coercion, sift_ile_state};
 use crate::shared::plan::consts::{TAG_BOOLEXPR, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_VAR};
 use crate::shared::plan::pb_gsets::F_FLOAT8EQ;
 use crate::shared::plan::qual_jsonb::{TAG_CASEEXPR, TAG_COALESCE, TAG_COERCEVIAIO};
@@ -49,9 +50,7 @@ const BIN_PRED_NE: i32 = 7;
 const HTAG_SUBQUERY_SCAN: u64 = 81;
 #[inline]
 pub(super) fn granule_rows() -> Result<f64, SiftError> {
-    let mut costs = [0; 6];
-    call_host(|_| unsafe { sift_ile_cost_params(costs.as_mut_ptr()) })?;
-    Ok(f64::from_bits(costs[3]))
+    Ok(f64::from(sift_f2_granule_rows()))
 }
 fn plan_field(node: u64, field: u64) -> Result<u64, SiftError> {
     let mut fields = [0; 4];

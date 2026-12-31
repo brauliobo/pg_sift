@@ -109,10 +109,7 @@ fn index_work(indexoid: u32, tablespace: u32, queries: *mut sift_abi::PgList) ->
         known: true,
     })
 }
-pub(crate) fn dict_cost(
-    index: *mut sift_abi::HostIndexOptInfo,
-    queries: *mut sift_abi::PgList,
-) -> Result<f64, SiftError> {
+pub fn dict_cost(index: *mut sift_abi::HostIndexOptInfo, queries: *mut sift_abi::PgList) -> Result<f64, SiftError> {
     let idx = crate::planner_maintenance::plan::ast::idx_info(index);
     Ok(index_work(idx.oid as u32, idx.tablespace as u32, queries)?.dict_cost)
 }

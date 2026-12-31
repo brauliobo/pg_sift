@@ -2,7 +2,10 @@
 
 pub const TEXT_EQUAL_OP: u32 = 98;
 
+pub const SAGG_RCAT_SHAPE: u32 = 0;
 pub const SAGG_RCAT_EVAL_ORDER: u32 = 1;
+pub const SAGG_RCAT_BUDGET: u32 = 2;
+pub const SAGG_RCAT_CHILD_UNAVAIL: u32 = 3;
 
 /// C-ABI mirror of `SiftLookupReads` (`src/agg/expr/pg.h`).
 #[repr(C)]

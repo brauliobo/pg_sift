@@ -1,8 +1,10 @@
 use super::*;
+use crate::plan::consts::AGG_REFUSE_JOIN;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::inlines::scalar_op;
-use crate::plan::host::snapshot;
-use crate::plan::host::{invoke, operations, pg};
+use crate::plan::host::{invoke, operations, pg, snapshot};
+use crate::plan::join::pg::SAGG_RCAT_EVAL_ORDER;
+use crate::plan::pb::refuse::export_arm_refused_cat;
 use core::ptr;
 use sift_pg_base::pg::pg_try_call;
 pub fn scope_route_explain_choice(a: u64, b: u64, value0: u64, value1: u64) -> Result<u64, SiftError> {
@@ -103,7 +105,7 @@ pub fn spec_collect_params(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -
     Ok(0)
 }
 pub fn arm_refused_cat(a: *mut sift_abi::PgNode, value1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe { pg_try_call(|| sift_agg_arm_refused_cat(a.cast(), (12) as u32, (1) as u32, value1.cast())) }?;
+    export_arm_refused_cat(a, value1, AGG_REFUSE_JOIN, SAGG_RCAT_EVAL_ORDER)?;
     Ok(0)
 }
 pub fn spec_free(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {

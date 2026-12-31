@@ -8,7 +8,6 @@ use crate::bm25::{
 };
 use crate::host::rs_register_drop;
 use crate::index_access::host::ranges::bm25a_extract_tsort_bytea_put_try;
-use crate::planner_maintenance::exports_plan::sift_bm25_scans_only;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, BufferGetBlockNumber, GetTransactionSnapshot, PushActiveSnapshot,
     adjust_appendrel_attrs_multilevel, bm25_pg_start_xact_cmd, bm25_pg_tbm_calculate_entries, bms_add_member,
@@ -21,6 +20,7 @@ use crate::planner_maintenance::pg_syms::{
     InitMaterializedSRF, MemoryContextMemAllocated, TIDOID, cstring_to_text, index_open, palloc, sift_rel_must_exist,
 };
 use crate::planner_maintenance::plan::ast::list_iter;
+use crate::planner_maintenance::plan::bm25_scans_only;
 #[cfg(feature = "testing")]
 use core::ffi::c_char;
 use core::ffi::{c_int, c_void};
@@ -75,7 +75,7 @@ fn ensure_join_sources(rt: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources
                 continue;
             }
             for p in list_iter(ri.paths) {
-                if sift_bm25_scans_only(p.cast()) {
+                if bm25_scans_only(p.cast())? {
                     scored = lappend(scored, r.cast());
                     break;
                 }
@@ -89,8 +89,8 @@ fn ensure_join_sources(rt: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources
         rs_register_drop(planner_cxt, rt.cast(), clear_js_cache);
         let entry = JoinSourcesCache { root: rt, scored, op_rels: op_rels.cast(), aggregate };
         JS_CACHE.with(|cell| *cell.borrow_mut() = Some(entry));
-        entry
-    })
+        Ok(entry)
+    })?
 }
 pub(super) struct BufferOptions {
     pub narrow: bool,

@@ -97,14 +97,6 @@ pub unsafe extern "C" fn sift_agg_arm_used(lv: c_int, ar: *mut core::ffi::c_char
 pub unsafe extern "C" fn sift_agg_arm_refused_by(ar: *mut c_void, w: u32, dt: *mut c_void) {
     planner_entry(|| refuse::export_arm_refused_by(ar.cast(), dt.cast(), w))
 }
-pub unsafe extern "C" fn sift_agg_arm_refused_cat(
-    ar: *mut sift_abi::PgNode,
-    w: u32,
-    ct: u32,
-    dt: *mut sift_abi::PgNode,
-) {
-    planner_entry(|| refuse::export_arm_refused_cat(ar.cast(), dt.cast(), w, ct))
-}
 pub unsafe extern "C" fn sift_agg_arms_save() -> *mut sift_abi::PgNode {
     planner_entry(|| Ok(refuse::arms_save_rs())).cast()
 }

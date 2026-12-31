@@ -219,11 +219,9 @@ typedef int SiftTamOptions;
 #if PG_VERSION_NUM >= 190000
 typedef UniquePath SiftSortedUniquePath;
 #define sift_is_sorted_unique_path(p)	IsA(p, UniquePath)
-#define sift_create_sorted_unique_path(root, rel, subpath, ncols, ngroups)	create_unique_path((root), (rel), (subpath), (ncols), (ngroups))
 #else
 typedef UpperUniquePath SiftSortedUniquePath;
 #define sift_is_sorted_unique_path(p)	IsA(p, UpperUniquePath)
-#define sift_create_sorted_unique_path(root, rel, subpath, ncols, ngroups)	create_upper_unique_path((root), (rel), (subpath), (ncols), (ngroups))
 #endif
 #if PG_VERSION_NUM >= 180000
 #define sift_attr_is_virtual(att)	((att)->attgenerated == ATTRIBUTE_GENERATED_VIRTUAL)
@@ -266,12 +264,6 @@ sift_cost_internal_sort(Path *path, PlannerInfo *root, Cost cost, double rows, i
 	path->total_cost -= sift_sort_disabled_cost();
 #endif
 }
-#if PG_VERSION_NUM >= 190000
-#define sift_subquery_planner(glob, query, parent, name) \
-	subquery_planner((glob), (query), choose_plan_name((glob), (name), false), (parent), NULL, false, 0.0, NULL)
-#else
-#define sift_subquery_planner(glob, query, parent, name)	subquery_planner((glob), (query), (parent), false, 0.0, NULL)
-#endif
 #if PG_VERSION_NUM >= 190000
 #define sift_vis_removable_xid(state, xid)	GlobalVisTestIsRemovableXid((state), (xid), true)
 #else
@@ -346,17 +338,12 @@ sift_plain_index_scans_restore(RelOptInfo *rel pg_attribute_unused(), uint64 sav
 }
 #endif
 #if PG_VERSION_NUM >= 190000
-#define sift_nestloop_allowed(joinrel)	(((joinrel)->pgs_mask & PGS_NESTLOOP_PLAIN) != 0)
-#define sift_initial_cost_nestloop(root, ws, joinrel, outer, inner, extra) \
-	((extra)->pgs_mask = (joinrel)->pgs_mask, initial_cost_nestloop((root), (ws), JOIN_INNER, PGS_NESTLOOP_PLAIN | PGS_CONSIDER_NONPARTIAL, (outer), (inner), (extra)))
 #define SIFT_NESTLOOP_MATERIALIZE_MASK	(PGS_NESTLOOP_MATERIALIZE | PGS_CONSIDER_NONPARTIAL)
 #define sift_nestloop_materialize_allowed(extra)	(((extra)->pgs_mask & SIFT_NESTLOOP_MATERIALIZE_MASK) == SIFT_NESTLOOP_MATERIALIZE_MASK)
 #define sift_create_material_path(rel, subpath)	create_material_path((rel), (subpath), true)
 #define sift_initial_cost_materialized_nestloop(root, ws, jointype, outer, inner, extra) \
 	initial_cost_nestloop((root), (ws), (jointype), SIFT_NESTLOOP_MATERIALIZE_MASK, (outer), (inner), (extra))
 #else
-#define sift_nestloop_allowed(joinrel)	enable_nestloop
-#define sift_initial_cost_nestloop(root, ws, joinrel, outer, inner, extra)	initial_cost_nestloop((root), (ws), JOIN_INNER, (outer), (inner), (extra))
 #define sift_nestloop_materialize_allowed(extra)	enable_material
 #define sift_create_material_path(rel, subpath)	create_material_path((rel), (subpath))
 #define sift_initial_cost_materialized_nestloop(root, ws, jointype, outer, inner, extra)	initial_cost_nestloop((root), (ws), (jointype), (outer), (inner), (extra))

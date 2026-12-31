@@ -4,10 +4,12 @@
 
 use crate::plan::cte::tree::WalkCtrl;
 use crate::plan::host::invoke;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{set, throwing};
 use core::ffi::{c_char, c_void};
 use sift_abi::PgList;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::{Node, pg as sys};
 
 use sift_host::SiftError;
 use sift_planner::analytical_plan::is_pg_count_agg;
@@ -19,19 +21,18 @@ use crate::hooks::{sift_agg_pgexpr_item, sift_agg_preagg_has_elem_distinct};
 use crate::plan::abi::rewrite::{
     CAggPlan, QTW_DONT_COPY_QUERY, QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE,
     QTW_IGNORE_RT_SUBQUERIES, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_NESTLOOP as TAG_NESTLOOP,
-    REWRITE_TAG_PHV as TAG_PHV, REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RELABEL as TAG_RELABEL,
-    REWRITE_TAG_RTR as TAG_RTR, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN,
-    REWRITE_TAG_VAR as TAG_VAR, SAGG_J_LEFT_EQUI, SAGG_SRC_ELEM, SVD_PG_EXPR, TAG_BOOL_EXPR, TAG_GROUPING_FUNC,
-    TAG_SETOP, TYPECACHE_EQ_OPR, TYPECACHE_HASH_PROC, TYPECACHE_LT_OPR,
+    REWRITE_TAG_PHV as TAG_PHV, REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RTR as TAG_RTR,
+    REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, REWRITE_TAG_VAR as TAG_VAR,
+    SAGG_J_LEFT_EQUI, SAGG_SRC_ELEM, SVD_PG_EXPR, TAG_BOOL_EXPR, TAG_GROUPING_FUNC, TAG_SETOP, TYPECACHE_EQ_OPR,
+    TYPECACHE_HASH_PROC, TYPECACHE_LT_OPR,
 };
 use crate::plan::bridge::pg::{
-    bms_is_empty, bms_union, copy_object, expr_type_mod_coll, lappend, list_len, list_make1, list_make1_oid, list_nth,
-    list_to_vec, make_arg_list, make_from_expr, make_null_const, make_rtr, rt_fetch, rte_kids, run_pg, tag_of,
+    bms_union, copy_object, expr_type_mod_coll, lappend, list_len, list_make1, list_make1_oid, list_nth, list_to_vec,
+    make_arg_list, make_from_expr, make_null_const, make_rtr, rt_fetch, rte_kids, run_pg, tag_of,
 };
 use crate::plan::consts::{SAGG_E_EACH, SAGG_E_EACH_TEXT};
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::set;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
 
 pub fn base_type_oid(oid: u32) -> Result<u32, SiftError> {
@@ -147,18 +148,24 @@ pub fn add_sort_clause_impl(
     crate::plan::bridge::pg::make_sgc_node(sref, ops)
 }
 
-pub fn plain_var_impl(mut n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    while !n.is_null() {
-        let t = tag_of(n);
-        if t == TAG_RELABEL {
-            n = crate::pg::node_ptr(nodes::relabel(n)[0]);
-        } else if t == TAG_PHV && bms_is_empty(nodes::placeholder(n)[2]) {
-            n = crate::pg::node_ptr(nodes::placeholder(n)[0]);
+/// The column of this query that `node` only relabels.
+pub fn plain_var(mut node: PgRef<'_, Node>) -> Option<PgRef<'_, sys::Var>> {
+    loop {
+        node = if let Some(relabel) = node.cast::<sys::RelabelType>() {
+            relabel.arg()?
+        } else if let Some(held) = node.cast::<sys::PlaceHolderVar>()
+            && held.phnullingrels().is_empty()
+        {
+            held.phexpr()?
         } else {
-            break;
+            return node.cast::<sys::Var>().filter(|var| var.varlevelsup() == 0);
         }
     }
-    if !n.is_null() && tag_of(n) == TAG_VAR && (nodes::var(n)[2] as u32) == 0 { n } else { core::ptr::null_mut() }
+}
+pub fn plain_var_impl(n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    // SAFETY: the planner keeps the expression.
+    let node = unsafe { PgRef::from_raw(n.cast_const().cast()) };
+    node.and_then(plain_var).map_or(core::ptr::null_mut(), |var| var.as_ptr().cast_mut().cast())
 }
 
 pub fn has_outer_vars_impl(n: *mut sift_abi::PgNode, allowed: i32) -> Result<bool, SiftError> {
@@ -589,10 +596,6 @@ pub(super) fn collect_node_tag(
     Ok(())
 }
 
-pub unsafe fn sift_agg_plain_var(n: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
-    plain_var_impl(n.cast_mut())
-}
-
 pub unsafe extern "C" fn sift_agg_case_when(
     cond: *mut sift_abi::PgNode,
     e: *mut sift_abi::PgNode,
@@ -616,26 +619,6 @@ pub unsafe extern "C" fn sift_agg_make_query(
     }
 }
 
-pub unsafe extern "C" fn sift_agg_single_rel_query(
-    rte: *mut sift_abi::PgNode,
-    perminfos: *mut sift_abi::PgNode,
-    quals: *mut sift_abi::PgNode,
-    tlist: *mut PgList,
-) -> *mut sift_abi::PgNode {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(core::ptr::null_mut(), || single_rel_query_impl(rte, perminfos, (quals) as usize as u64, tlist.cast()))
-    }
-}
-
-pub unsafe extern "C" fn sift_agg_sort_clause(
-    q: *mut sift_abi::PgNode,
-    tle: *mut sift_abi::PgNode,
-) -> *mut sift_abi::PgNode {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { run_pg(core::ptr::null_mut(), || sort_clause_impl(q, tle)) }
-}
-
 pub unsafe extern "C" fn sift_agg_add_sort_clause(
     tle: *mut sift_abi::PgNode,
     tlist: *mut PgList,
@@ -645,19 +628,10 @@ pub unsafe extern "C" fn sift_agg_add_sort_clause(
     unsafe { crate::pg::node_ptr(run_pg(0u64, || add_sort_clause_impl(tle, tlist.cast(), need_lt))) }
 }
 
-pub unsafe extern "C" fn sift_agg_collect_queries_walker(
-    n: *mut sift_abi::PgNode,
-    out: *mut *mut sift_abi::PgNode,
-) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            let mut l = *out;
-            collect_node_tag(n, TAG_QUERY, None, &mut l)?;
-            *out = l;
-            Ok(false)
-        })
-    }
+pub fn collect_subqueries_impl(query: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut out = core::ptr::null_mut();
+    collect_node_tag(query, TAG_QUERY, Some(QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES), &mut out)?;
+    Ok(out)
 }
 
 pub fn collect_sublinks_impl(n: *mut sift_abi::PgNode, mode: i32) -> Result<*mut sift_abi::PgNode, SiftError> {

@@ -6,11 +6,11 @@ use super::{op_d, op_e, u2p};
 use crate::hooks::{
     is_partition, scan_limit, score_exprs, sift_agg_par_distinct_why, sift_agg_par_fit_workers,
     sift_agg_par_participants, sift_col_rel, sift_hybrid_a_accept, sift_hybrid_a_bridge, sift_hybrid_end,
-    sift_is_score_expr, sift_iter_end, sift_iter_next, sift_match_clause, sift_par_estimate, sift_plan_bind,
-    sift_plan_bind_bridge, sift_plan_dir_version, sift_plan_docs, sift_plan_est_postings, sift_query_estimate,
-    sift_rank_end, sift_state_close, sift_state_query, sift_store_bool_qual, sift_store_ops_for_oid,
-    sift_store_ops_may_own, sift_store_table_qual, sift_vis_begin, sift_vis_blocks_allvisible, sift_vis_end,
-    sift_vis_filter_page, sorted_by_score,
+    sift_is_score_expr, sift_iter_end, sift_iter_next, sift_par_estimate, sift_plan_bind, sift_plan_bind_bridge,
+    sift_plan_dir_version, sift_plan_docs, sift_plan_est_postings, sift_query_estimate, sift_rank_end,
+    sift_state_close, sift_state_query, sift_store_bool_qual, sift_store_ops_for_oid, sift_store_ops_may_own,
+    sift_store_table_qual, sift_vis_begin, sift_vis_blocks_allvisible, sift_vis_end, sift_vis_filter_page,
+    sorted_by_score,
 };
 use crate::ile::keys_src::sift_agg_table_lead;
 use crate::ile::periodic_text::sift_agg_search_key_first;
@@ -151,19 +151,6 @@ pub fn volatile(a0: *mut sift_abi::PgNode, a1: u64) -> Result<(u64, u64, u64), S
     };
     out[0] = (value?) as usize as u64;
     Ok((out[0], out[1], out[2]))
-}
-pub fn match_clause(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
-    let mut q = ptr::null_mut::<sift_abi::PgNode>();
-    let ok = crate::pg::node_ptr(invoke::bool_ptr_ptr_ptr(
-        sift_match_clause as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        (&raw mut q).cast(),
-    )?);
-    Ok((ok, q.cast()))
 }
 pub fn const_isnull(a2: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let mut out = [0u64; 4];

@@ -1,7 +1,6 @@
-use super::backend;
 use super::backend::query;
-use super::cstr_opt;
 use super::refuse_why::{explain_take_rs, report_arm};
+use super::{backend, cstr_opt};
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
 use core::ops::{Deref, DerefMut};
@@ -405,7 +404,15 @@ pub(super) fn export_arm_refused_rows(
     }
 }
 
-pub(super) fn export_arm_refused_cat(
+/// Notes why the aggregate of one relation is not taken.
+pub(crate) fn single_refused(why: u32, category: u32, detail: &str) -> Result<(), SiftError> {
+    if touch_arms()? {
+        REFUSE.with(|r| r.borrow_mut().tracker.record_refused_cat("single", why, Some(detail), category));
+    }
+    Ok(())
+}
+
+pub(crate) fn export_arm_refused_cat(
     ar: *mut sift_abi::PgNode,
     dt: *mut sift_abi::PgNode,
     w: u32,

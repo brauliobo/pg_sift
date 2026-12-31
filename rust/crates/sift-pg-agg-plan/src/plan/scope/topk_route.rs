@@ -26,7 +26,7 @@ fn compile_topk(plan: &mut CScopePlan, target: *mut PgNode, limit: c_int, offset
     scope_open_rs(ptr::from_mut(plan).cast())?;
     let mut found = false;
     for ord in 0..summary::scope_count(ptr::from_mut(plan).cast())? as c_int {
-        unsafe { reset_plan_spec(plan, ord) };
+        reset_plan_spec(plan, ord);
         plan.spec.topk = true;
         plan.fact_tlist = ptr::null_mut();
         if !scope_matches(plan, ord)? || !key_filter(plan)? || !key_bound(plan)? {
@@ -121,7 +121,7 @@ fn routed_scope(
     scope_open_rs(ptr::from_mut(plan).cast())?;
     let mut routed = None;
     for ord in 0..summary::scope_count(ptr::from_mut(plan).cast())? as c_int {
-        unsafe { reset_plan_spec(plan, ord) };
+        reset_plan_spec(plan, ord);
         let direct = scope_matches(plan, ord)?
             && is_int_oid(plan.spec.key_type)
             && fact_attno(plan, plan.layout.member_col)? == fact_att

@@ -11,7 +11,7 @@ unsafe fn bound_expr_day(exprs: *const sift_pg_sys::List, idx: usize, strat: i32
     let Some(e) = (unsafe { sift_pg_base::pg::ast::list_nth::<sift_abi::PgNode>(exprs, idx) }) else {
         return None;
     };
-    let b = unsafe { window_bound(e.cast_const(), strat) };
+    let b = window_bound(e.cast_const(), strat);
     if !b.is_const || b.is_null {
         return None;
     }

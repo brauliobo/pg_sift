@@ -94,7 +94,7 @@ fn reads_max_score(relid: u32, scores: *mut sift_abi::PgList) -> Result<bool, Si
     Ok(false)
 }
 
-pub(crate) fn bm25_scans_only(mut path: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+pub fn bm25_scans_only(mut path: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     loop {
         let pi = node_inspect(path);
         if pi.tag == NT_PROJECTIONPATH {

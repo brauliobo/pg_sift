@@ -17,19 +17,8 @@ pub unsafe fn sift_agg_join_key_share(
     }
     share
 }
-pub unsafe extern "C" fn sift_agg_off_key_sel(
-    r: *mut sift_abi::PgNode,
-    l: *mut sift_abi::HostRelOptInfo,
-    ld: i16,
-    cp: f64,
-) -> f64 {
-    planner_entry(|| crate::plan::pb::cost_share::off_key_sel_rs(r.cast(), l, ld, cp))
-}
 pub unsafe extern "C" fn sift_agg_card_leaf(ix: *mut sift_abi::HostIndexOptInfo, c: c_int) -> c_int {
     (planner_entry(|| crate::plan::pb::cost_share::export_card_leaf(ix, c))) as i32
-}
-pub unsafe extern "C" fn sift_agg_spec_ncols_read(s: *mut sift_abi::PgNode) -> c_int {
-    (planner_entry(|| crate::plan::pb::cost_scan::spec_ncols_read_rs(s.cast_const().cast()).map(i64::from))) as i32
 }
 pub unsafe extern "C" fn sift_agg_quals_sel(
     r: *mut sift_abi::HostPlannerInfo,
@@ -110,22 +99,12 @@ pub unsafe extern "C" fn sift_agg_scan_price(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_probe_run_cost(i: *mut sift_abi::PgNode) -> f64 {
-    planner_entry(|| crate::plan::pb::read_plan::export_probe_run_cost(i))
-}
 pub unsafe extern "C" fn sift_agg_dim_cost(
     r: *mut sift_abi::PgNode,
     c: *mut sift_abi::PgNode,
     f: *mut sift_abi::HostRelOptInfo,
 ) -> f64 {
     planner_entry(|| crate::plan::pb::read_plan::export_dim_cost(r, c, f))
-}
-pub unsafe extern "C" fn sift_agg_read_cost(
-    r: *mut sift_abi::PgNode,
-    c: *mut sift_abi::PgNode,
-    f: *mut sift_abi::HostRelOptInfo,
-) -> f64 {
-    planner_entry(|| crate::plan::pb::read_plan::export_read_cost(r, c, f))
 }
 pub unsafe extern "C" fn cte_runs_agg_scan(s: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| crate::plan::pb::cte::cte_runs_agg_scan_rs(s))
@@ -191,14 +170,6 @@ pub unsafe extern "C" fn sift_agg_semi_paths(
 ) {
     planner_entry(|| crate::plan::pb::join_star::semi_paths_rs(r.cast(), j.cast(), o, i, u64::from(jt), ex.cast()))
 }
-#[unsafe(no_mangle)]
-pub static sift_fn_tbl_4_part2: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([
-    sift_agg_off_key_sel as *const (),
-    sift_agg_spec_ncols_read as *const (),
-    sift_agg_in_lists_cost as *const (),
-    sift_agg_probe_run_cost as *const (),
-    sift_agg_read_cost as *const (),
-]);
 pub unsafe fn sift_agg_cte_root(
     r: *mut sift_abi::PgNode,
     t: *mut sift_abi::PgNode,

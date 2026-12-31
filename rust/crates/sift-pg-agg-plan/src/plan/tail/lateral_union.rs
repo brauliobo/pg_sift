@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::safety_pred;
-use crate::ile::unique_key::sift_agg_unique_key_under;
+use crate::ile::unique_key::unique_key_under;
 use crate::plan::abi::rewrite::{
     CSiftAggKey, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_AGGREF as TAG_AGGREF,
     REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_VAR as TAG_VAR, TAG_OPER_EXPR, TYPECACHE_EQ_OPR,
@@ -19,7 +19,7 @@ use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::cte::exports::sift_cte_cols_read;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{fields, invoke, rewrite as nodes};
+use crate::plan::host::{fields, rewrite as nodes};
 use crate::plan::join::pg::u64_p;
 use crate::plan::tail::key_push_filter::key_sublink_impl;
 use core::ffi::{c_char, c_void};
@@ -376,14 +376,7 @@ fn lp_ext_dispatch(
                     };
                     let q_quals = make_ands_implicit((read::from_quals(read::query_jointree(ap))).cast())?;
                     let all_q = list_concat(list_copy(crate::pg::node_ptr(in_u64[0]))?, q_quals)?;
-                    out[0] = invoke::bool_u32_u32_int_ptr_ptr(
-                        sift_agg_unique_key_under as *mut PgNode,
-                        r0[1],
-                        u64::from(lno),
-                        1,
-                        (&raw const key) as *mut sift_abi::PgNode,
-                        all_q,
-                    )?;
+                    out[0] = u64::from(unique_key_under(r0[1] as u32, lno, &[key], all_q.cast())?);
                 }
             }
         }

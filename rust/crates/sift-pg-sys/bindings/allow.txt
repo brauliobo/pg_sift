@@ -31,6 +31,7 @@ AlternativeSubPlan
 Append
 AppendRelInfo
 ArrayExpr
+ArrayGetNItems
 ArrayIteratorData
 ArrayMetaState
 ArrayType
@@ -45,6 +46,7 @@ BOOLOID
 BPCHAROID
 BRIN_AM_OID
 BTEQUALIMAGE_PROC
+BTEqualStrategyNumber
 BTORDER_PROC
 BTREE_AM_OID
 BUFFER_LOCK_EXCLUSIVE
@@ -226,6 +228,7 @@ EXISTS_SUBLINK
 EXPR_SUBLINK
 EnterParallelMode
 EquivalenceClass
+EquivalenceMember
 ErrorContextCallback
 ErrorData
 EstimateSnapshotSpace
@@ -473,6 +476,7 @@ JOIN_SEMI
 JSONBOID
 JSONPATH_LAX
 Join
+JoinCostWorkspace
 JoinDomain
 JoinExpr
 JoinPath
@@ -616,6 +620,8 @@ PGC_S_OVERRIDE
 PGC_S_USER
 PGC_USERSET
 PGIOAlignedBlock
+PGS_CONSIDER_NONPARTIAL
+PGS_NESTLOOP_PLAIN
 PG_CACHE_LINE_SIZE
 PG_CATALOG_NAMESPACE
 PG_INT64_MIN
@@ -816,6 +822,8 @@ SPI_connect
 SPI_execute_with_args
 SPI_finish
 SQLValueFunction
+SS_make_initplan_from_plan
+SS_make_initplan_output_param
 SUBXACT_EVENT_ABORT_SUB
 SUBXACT_EVENT_COMMIT_SUB
 SUBXACT_EVENT_START_SUB
@@ -890,6 +898,7 @@ TIMESTAMPTZOID
 TIMESTAMP_END_JULIAN
 TIMETZOID
 TOAST_PGLZ_COMPRESSION_ID
+TOTAL_COST
 TTSOpsMinimalTuple
 TTSOpsVirtual
 TTS_FLAG_EMPTY
@@ -957,6 +966,7 @@ UNIQUE_CHECK_YES
 UNITS
 UNKNOWNOID
 UPPERREL_DISTINCT
+UPPERREL_FINAL
 UPPERREL_GROUP_AGG
 UPPERREL_ORDERED
 USECS_PER_DAY
@@ -991,6 +1001,7 @@ VacuumUpdateCosts
 ValidateIndexState
 ValuesScan
 Var
+VariableStatData
 WARNING
 WJB_BEGIN_ARRAY
 WJB_BEGIN_OBJECT
@@ -1037,6 +1048,7 @@ _PG_init
 aclcheck_error
 addRTEPermissionInfo
 add_column_to_pathtarget
+add_new_column_to_pathtarget
 add_partial_path
 add_path
 adjust_appendrel_attrs_multilevel
@@ -1095,11 +1107,13 @@ checkExprHasSubLink
 check_enable_rls
 check_functions_in_node
 check_stack_depth
+choose_plan_name
 clamp_row_est
 clause_selectivity
 clauselist_selectivity
 cluster
 compareJsonbContainers
+compare_path_costs
 compute_bitmap_pages
 compute_parallel_worker
 construct_array
@@ -1119,15 +1133,21 @@ copyObjectImpl
 copy_pathtarget
 cost_bitmap_tree_node
 cost_qual_eval
+cost_qual_eval_node
 cpu_index_tuple_cost
 cpu_operator_cost
 cpu_tuple_cost
 create_empty_pathtarget
 create_gather_path
+create_index_paths
+create_nestloop_path
+create_plan
 create_projection_path
+create_seqscan_path
 create_subqueryscan_path
 create_unique_path
 create_upper_paths_hook
+create_upper_unique_path
 creating_extension
 cstring_to_text
 cstring_to_text_with_len
@@ -1195,6 +1215,7 @@ estimate_expression_value
 estimate_num_groups
 eval_const_expressions
 evaluate_expr
+examine_variable
 exprCollation
 exprInputCollation
 exprType
@@ -1203,10 +1224,12 @@ expression_returns_set
 expression_tree_mutator_impl
 expression_tree_walker_impl
 extract_actual_clauses
+fetch_upper_rel
 find_all_inheritors
 find_base_rel
 find_inheritance_children
 find_join_rel
+find_nonnullable_vars
 find_option
 fix_opfuncids
 float4
@@ -1228,6 +1251,7 @@ free_attrmap
 func_parallel
 func_strict
 func_volatile
+generate_join_implied_equalities
 genericcostestimate
 get
 getBaseType
@@ -1292,6 +1316,7 @@ get_typlen
 get_typlenbyval
 get_typlenbyvalalign
 get_typtype
+get_variable_numdistinct
 getmissingattr
 guc_malloc
 has_privs_of_role
@@ -1318,6 +1343,7 @@ heap_freetuple
 heap_getsysattr
 heap_tuple_from_minimal_tuple
 hot_standby_feedback
+index_beginscan
 index_can_return
 index_close
 index_endscan
@@ -1329,6 +1355,8 @@ index_open
 index_pages_fetched
 index_rescan
 initStringInfo
+init_dummy_sjinfo
+initial_cost_nestloop
 int2in
 int32
 int4in
@@ -1550,6 +1578,7 @@ seq_page_cost
 session_timezone
 set
 set_bit
+set_cheapest
 set_deparse_context_plan
 set_join_pathlist_hook
 set_opfuncid
@@ -1580,6 +1609,7 @@ stringToNode
 stringToQualifiedNameList
 string_hash
 strip_implicit_coercions
+subquery_planner
 superuser
 systable_beginscan
 systable_endscan
@@ -1589,6 +1619,7 @@ table_open
 table_slot_create
 tbm_add_page
 tbm_add_tuples
+tbm_calculate_entries
 temp_file_limit
 text
 text_format
