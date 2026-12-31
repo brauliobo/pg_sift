@@ -1,4 +1,6 @@
+use crate::f2::storage::common::raw_slice;
 use crate::storage::build::stream::*;
+use sift_f2_part::point_dir::{point_hash_bytes, point_hash_i64};
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 fn stream_skip_finish_impl(w: &CStreamWriterPtr, aux: *const c_void, out: &mut CPartBuf) -> Result<bool, SiftError> {
@@ -249,9 +251,9 @@ fn stream_point_add_impl(w: &CStreamWriterPtr, g: u32, gcols: *const CColIn, cnt
                     *w.pt_mem_used() += add_bytes;
                 }
                 let h = if c.kind == SIFT_CELL_INT as i32 {
-                    sift_sbbf_hash_i64(*c.i.add(r))
+                    point_hash_i64(*c.i.add(r))
                 } else {
-                    sift_sbbf_hash_bytes((*c.s.add(r)).cast(), *c.slen.add(r))
+                    point_hash_bytes(raw_slice((*c.s.add(r)).cast::<u8>(), *c.slen.add(r) as usize))
                 };
                 *pc.hashes.add(pc.n as usize) = h;
                 *pc.refs.add(pc.n as usize) = (g << SIFT_POINT_ROW_BITS) | (r as u32);
