@@ -1,5 +1,6 @@
 //! Granule maps, dictionary code maps and run plans that a part merge derives from its sources.
 
+use sift_abi::ffi::CSiftGranuleState;
 use sift_f2_preagg::merge_plan::{
     SIFT_CLNG_GRAN_COL_LINEAGE, SIFT_CLNG_GRAN_DV_EXCISED, SIFT_CLNG_GRAN_EXACT, compose_dict_remap,
     kway_merge_dict_order, retain_selected_rows, validate_col_lineage_granules,
@@ -124,6 +125,8 @@ fn corrections_report_strings_that_the_dictionary_lacks() {
 struct Stored {
     granules: u32,
     missing: Vec<(u64, u32)>,
+    /// Rows of the sources were deleted after the records were made.
+    deleted: bool,
 }
 
 impl MergeRunHost for Stored {
@@ -138,16 +141,28 @@ impl MergeRunHost for Stored {
     fn check_lookup_slot(&mut self, _: usize, _: u32) -> Result<i32, SiftError> {
         Ok(0)
     }
-    fn check_cd_folded(&mut self, _: usize, _: u32, _: u32, _: u32, _: u32, _: bool) -> Result<bool, SiftError> {
-        Ok(true)
+    fn check_cd_folded(&mut self, _: usize, _: u32, _: u32, _: u32, _: u32, aligned: bool) -> Result<bool, SiftError> {
+        Ok(aligned || !self.deleted)
     }
     fn check_dict_remap(&mut self, _: u32) -> Result<Option<bool>, SiftError> {
         Ok(Some(false))
     }
 }
 
+fn source(src_gen: u64) -> CSiftCompactLineageSrc {
+    CSiftCompactLineageSrc { src_gen, ngranules: 2, ..CSiftCompactLineageSrc::default() }
+}
+
 fn plan(host: &mut Stored, gmap: &[CSiftCompactLineageGran]) -> Option<Vec<(u32, u32, bool)>> {
-    let src = |src_gen| CSiftCompactLineageSrc { src_gen, ngranules: 2, ..CSiftCompactLineageSrc::default() };
+    plan_folded(host, &[source(7), source(8)], gmap, &[])
+}
+
+fn plan_folded(
+    host: &mut Stored,
+    sources: &[CSiftCompactLineageSrc],
+    gmap: &[CSiftCompactLineageGran],
+    folded: &[CSiftGranuleState],
+) -> Option<Vec<(u32, u32, bool)>> {
     let opts = MergeRunPlanOpts {
         has_lookup: false,
         has_corrs_complete: false,
@@ -155,17 +170,30 @@ fn plan(host: &mut Stored, gmap: &[CSiftCompactLineageGran]) -> Option<Vec<(u32,
         spec_att_bloom: 1,
         write_ceiling: i32::MAX,
     };
-    let runs = build_gran_runs(host, &[src(7), src(8)], gmap, None, None, opts).unwrap_or_else(|e| panic!("{e:?}"));
+    let runs = build_gran_runs(host, sources, gmap, None, folded, opts).unwrap_or_else(|e| panic!("{e:?}"));
     runs.map(|runs| runs.iter().map(|r| (r.out_gran, r.span, r.dirty)).collect())
 }
 
 #[test]
 fn run_plan_carries_stored_granules_and_builds_the_rest() {
     let gmap: Vec<_> = concat_lineage_gmap(&[2, 2], 4).unwrap().collect();
-    let mut host = Stored { granules: 2, missing: Vec::new() };
+    let mut host = Stored { granules: 2, missing: Vec::new(), deleted: false };
     assert_eq!(plan(&mut host, &gmap), Some(vec![(0, 2, false), (2, 2, false)]));
     host.missing = vec![(8, 0), (8, 1)];
     assert_eq!(plan(&mut host, &gmap), Some(vec![(0, 2, false), (2, 2, true)]));
     host.missing.extend([(7, 0), (7, 1)]);
     assert_eq!(plan(&mut host, &gmap), None, "nothing to carry");
+}
+
+#[test]
+fn run_plan_builds_the_granules_whose_deletes_were_merged_away() {
+    let gmap: Vec<_> = concat_lineage_gmap(&[2, 2], 4).unwrap().collect();
+    let deletes = |src_gen| CSiftCompactLineageSrc { dv_gen: 5, ndead: 1, ..source(src_gen) };
+    let states = |slots: &[u32]| -> Vec<_> {
+        slots.iter().map(|&slot| CSiftGranuleState { slot, flags: 1, ..Default::default() }).collect()
+    };
+    let mut host = Stored { granules: 2, missing: Vec::new(), deleted: true };
+    let mut runs = |slots: &[u32]| plan_folded(&mut host, &[deletes(7), deletes(8)], &gmap, &states(slots));
+    assert_eq!(runs(&[3]), Some(vec![(0, 2, false), (2, 1, false), (3, 1, true)]));
+    assert_eq!(runs(&[1, 2]), Some(vec![(0, 1, false), (1, 1, true), (2, 1, true), (3, 1, false)]));
 }

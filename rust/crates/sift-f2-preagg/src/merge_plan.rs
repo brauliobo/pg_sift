@@ -2,10 +2,11 @@
 //! NULL-safe dictionary matching, k-way dictionary sort/merge, and contrib-patch
 //! helpers (`src/col/f2/preagg/{merge_runs,merge_index,build_index,build_write_ranges,build_index_cd,merge,contrib_patch}.c`).
 
-pub use crate::cd_stamp::SIFT_GSTATE_HAS_DV;
 pub use crate::freshness::SIFT_DERIVED_BATCH_CD;
 use crate::ops_abi_types::PreaggRange;
 use core::cmp::{Ordering, Reverse};
+use sift_abi::ffi::CSiftGranuleState;
+use sift_f2_wire::abi_consts::shared::SIFT_GSTATE_HAS_DV;
 use sift_f2_wire::abi_structs_abi_types::CSiftCompactLineageGran;
 use std::collections::BinaryHeap;
 
@@ -36,7 +37,7 @@ pub const fn is_gran_dv_clean(
     rec_src_dv_gen: u64,
     rec_src_ndead: u32,
     gran_flags: u32,
-    folded_entry_flags: Option<u16>,
+    folded: Option<&CSiftGranuleState>,
 ) -> bool {
     if rec_src_dv_gen != 0 || rec_src_ndead != 0 {
         return false;
@@ -44,12 +45,10 @@ pub const fn is_gran_dv_clean(
     if (gran_flags & SIFT_CLNG_GRAN_DV_EXCISED) != 0 {
         return false;
     }
-    if let Some(ff) = folded_entry_flags
-        && (ff & SIFT_GSTATE_HAS_DV) != 0
-    {
-        return false;
+    match folded {
+        Some(state) => state.flags & SIFT_GSTATE_HAS_DV == 0,
+        None => true,
     }
-    true
 }
 
 /// Rewrite/slice eligibility decision for one contiguous exact run in

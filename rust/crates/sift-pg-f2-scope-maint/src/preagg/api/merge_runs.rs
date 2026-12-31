@@ -42,7 +42,7 @@ use crate::shared::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::ffi::CSiftGranuleDesc;
+use sift_abi::ffi::{CSiftGranuleDesc, CSiftGranuleState};
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_f2_derived::lookup::{MergeSlotAction, SIFT_LDEP_HDR_BYPASS_ONLY, decide_merge_slot_rdep};
 use sift_f2_preagg::merge_plan::validate_col_lineage_granules;
@@ -107,24 +107,18 @@ pub unsafe fn sift_merge_gran_dv_clean(
     gmap: &[CSiftCompactLineageGran],
     out_gran: u32,
     folded_gs: *const super::abi::CGranuleStateSec,
-    src_gran_idx: u32,
+    slot: u32,
 ) -> bool {
     unsafe {
         let r = &*r;
-        let gs = folded_gs;
-        let count = gs.as_ref().map_or(0, |gs| gs.count);
-        let has_folded = !gs.is_null() && src_gran_idx < count;
-        let folded_flags = if has_folded {
-            let ents = gs.add(1).cast::<super::abi::CGranuleState>();
-            (*ents.add(src_gran_idx as usize)).flags
-        } else {
-            0
-        };
+        let folded = folded_gs
+            .as_ref()
+            .and_then(|gs| CSiftGranuleState::find(opt_slice(folded_gs.add(1).cast(), gs.count as usize), slot));
         sift_f2_preagg::merge_plan::is_gran_dv_clean(
             r.link.src_dv_gen,
             r.link.src_ndead,
             gmap[out_gran as usize].flags,
-            has_folded.then_some(folded_flags),
+            folded,
         )
     }
 }
@@ -190,11 +184,7 @@ pub(super) unsafe fn plan_gran_runs<'a>(
     unsafe {
         crate::pg_result_val(index, || {
             let (cspec, lin_ref) = (&*spec, &*lin);
-            let states = folded_gs.as_ref().map(|gs| {
-                opt_slice(core::ptr::from_ref(gs).add(1).cast::<super::abi::CGranuleState>(), gs.count as usize)
-            });
-            let folded_flags =
-                states.map(|s| s.iter().map(|e| e.flags).collect::<Vec<u16>>()).filter(|f| !f.is_empty());
+            let folded = folded_gs.as_ref().map_or(&[][..], |gs| opt_slice(folded_gs.add(1).cast(), gs.count as usize));
             let opts = MergeRunPlanOpts {
                 has_lookup: !cspec.lookup.decl.is_null(),
                 has_corrs_complete: corrs.as_ref().is_some_and(|c| c.complete),
@@ -217,7 +207,7 @@ pub(super) unsafe fn plan_gran_runs<'a>(
                 opt_slice(lin_ref.sources, lin_ref.hdr.nsources as usize),
                 gmap,
                 (!lin_ref.gran_att_bloom.is_null()).then(|| opt_slice(lin_ref.gran_att_bloom, gmap.len())),
-                folded_flags.as_deref(),
+                folded,
                 opts,
             )?;
             let Some(planned) = planned else {

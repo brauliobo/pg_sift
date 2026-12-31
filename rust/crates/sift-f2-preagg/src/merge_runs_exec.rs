@@ -8,6 +8,7 @@ pub use crate::merge_plan::{
     SIFT_CLNG_GRAN_COL_LINEAGE, SIFT_CLNG_GRAN_DV_EXCISED, SIFT_CLNG_GRAN_EXACT, SIFT_DERIVED_BASE_DICT_REF,
     SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_UNSETTLED_DV,
 };
+use sift_abi::ffi::CSiftGranuleState;
 use sift_f2_wire::abi_structs_abi_types::{CSiftCompactLineageGran, CSiftCompactLineageSrc};
 use sift_host::SiftError;
 
@@ -101,12 +102,12 @@ fn gran_clean<H: MergeRunHost>(
     out_gran: u32,
     src_base: u32,
     sg: u32,
-    folded_flags: Option<&[u16]>,
+    folded: &[CSiftGranuleState],
     dv_miss: bool,
 ) -> Result<bool, SiftError> {
     if dv_miss {
-        let f = folded_flags.and_then(|s| s.get((src_base + sg) as usize).copied());
-        if !is_gran_dv_clean(rec.src_dv_gen, rec.src_ndead, gmap[out_gran as usize].flags, f) {
+        let folded = CSiftGranuleState::find(folded, src_base + sg);
+        if !is_gran_dv_clean(rec.src_dv_gen, rec.src_ndead, gmap[out_gran as usize].flags, folded) {
             return Ok(false);
         }
     }
@@ -155,7 +156,7 @@ pub fn build_gran_runs<H: MergeRunHost>(
     sources: &[CSiftCompactLineageSrc],
     gmap: &[CSiftCompactLineageGran],
     gran_att_bloom: Option<&[u64]>,
-    folded_flags: Option<&[u16]>,
+    folded: &[CSiftGranuleState],
     opts: MergeRunPlanOpts,
 ) -> Result<Option<Vec<PlannedGranRun>>, SiftError> {
     let ng = gmap.len() as u32;
@@ -277,7 +278,7 @@ pub fn build_gran_runs<H: MergeRunHost>(
                     == 0
             {
                 let first_ok =
-                    gran_clean(host, rec_slot, &r, si, gmap, g, src_gran_base[si as usize], sg, folded_flags, dv_miss)?;
+                    gran_clean(host, rec_slot, &r, si, gmap, g, src_gran_base[si as usize], sg, folded, dv_miss)?;
                 let mut sub = 1u32;
                 for s in 1..span {
                     if gran_clean(
@@ -289,7 +290,7 @@ pub fn build_gran_runs<H: MergeRunHost>(
                         g + s,
                         src_gran_base[si as usize],
                         sg + s,
-                        folded_flags,
+                        folded,
                         dv_miss,
                     )? != first_ok
                     {

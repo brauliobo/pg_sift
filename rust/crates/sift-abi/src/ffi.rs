@@ -342,6 +342,13 @@ no_padding!(
     align 8: u32, u32, u64, u64, u64, u64, u32, u32, u32, u32
 );
 
+impl CSiftGranuleState {
+    /// The state of the granule at `slot`. A granule without deletes and column changes has none.
+    pub fn find(states: &[Self], slot: u32) -> Option<&Self> {
+        states.binary_search_by_key(&slot, |state| state.slot).ok().map(|at| &states[at])
+    }
+}
+
 /// C-ABI mirror of `SiftPartEscEntry` (`table/f2/lock/esc.h`).
 #[repr(C, align(64))]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash)]
