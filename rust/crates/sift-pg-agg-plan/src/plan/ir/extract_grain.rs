@@ -221,7 +221,8 @@ pub fn date_trunc_unit(node: *const sift_abi::PgNode) -> Result<Option<i64>, sif
     let mut stride = 0;
     // SAFETY: `name` is the string that the server just made, freed once here.
     let known = unsafe {
-        let known = sift_rs_date_trunc_unit(name, cstr_len(name), &raw mut stride);
+        let len = if name.is_null() { 0 } else { CStr::from_ptr(name).to_bytes().len() };
+        let known = sift_rs_date_trunc_unit(name, len, &raw mut stride);
         sift_host_free(name);
         known
     };

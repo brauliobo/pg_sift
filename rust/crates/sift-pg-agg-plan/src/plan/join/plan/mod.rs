@@ -63,30 +63,27 @@ pub fn shape_ir_basic(sh: &CSiftAggJoinShape) -> Result<JoinShapeIr, SiftError> 
         dims,
     })
 }
-pub fn join_role(sh_ptr: *const sift_abi::PgNode, v: *const sift_abi::PgNode) -> Result<i32, SiftError> {
-    unsafe {
-        let sh = &*sh_ptr.cast::<CSiftAggJoinShape>();
-        let varno = pg_var_info(v)?.0;
-        let fact_id = (join_host::structs::relation(sh.fact.cast())?[0] >> 32) as u32;
-        if varno == fact_id {
-            return Ok(ROLE_FACT);
-        }
-        if !sh.elem.is_null() && varno == (join_host::structs::relation(sh.elem.cast())?[0] >> 32) as u32 {
+pub fn join_role(sh: &CSiftAggJoinShape, v: *const sift_abi::PgNode) -> Result<i32, SiftError> {
+    let varno = pg_var_info(v)?.0;
+    let fact_id = (join_host::structs::relation(sh.fact.cast())?[0] >> 32) as u32;
+    if varno == fact_id {
+        return Ok(ROLE_FACT);
+    }
+    if !sh.elem.is_null() && varno == (join_host::structs::relation(sh.elem.cast())?[0] >> 32) as u32 {
+        return Ok(ROLE_ELEM);
+    }
+    for td_ptr in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggExistsTestDim>(sh.test_dims.cast()) } {
+        let elem_rel = unsafe { (*td_ptr).elem_rel };
+        if !elem_rel.is_null() && varno == (join_host::structs::relation(elem_rel.cast())?[0] >> 32) as u32 {
             return Ok(ROLE_ELEM);
         }
-        for td_ptr in sift_pg_base::pg::ast::list_iter_ptr::<CSiftAggExistsTestDim>(sh.test_dims.cast()) {
-            let td = &*td_ptr;
-            if !td.elem_rel.is_null() && varno == (join_host::structs::relation(td.elem_rel.cast())?[0] >> 32) as u32 {
-                return Ok(ROLE_ELEM);
-            }
-        }
-        for i in 0..sh.nd.max(0) as usize {
-            if bms_is_member(sh.dim[i].rels, varno)? {
-                return Ok(i as i32);
-            }
-        }
-        Ok(ROLE_NONE)
     }
+    for i in 0..sh.nd.max(0) as usize {
+        if bms_is_member(sh.dim[i].rels, varno)? {
+            return Ok(i as i32);
+        }
+    }
+    Ok(ROLE_NONE)
 }
 pub fn expr_role_impl(sh: &CSiftAggJoinShape, e: *mut sift_abi::PgNode, single: bool) -> Result<i32, SiftError> {
     let agg_win = !single && (join_host::agg(e)? != 0 || join_host::window(e)? != 0);
@@ -162,7 +159,7 @@ fn dim_key_of(
     let d = expr_role_impl(sh, e, false)?;
     let pv = pg_plain_var(e)?;
     if !pv.is_null() {
-        return Ok((join_role(ptr::from_ref(sh).cast(), pv)?, pv, ptr::null_mut()));
+        return Ok((join_role(sh, pv)?, pv, ptr::null_mut()));
     }
     if d < 0 || join_host::ext::pgexpr_plan_ok(ptr::null_mut(), e)? == 0 || expr_role_impl(sh, e, true)? != d {
         return Ok((ROLE_NONE, ptr::null_mut(), ptr::null_mut()));
@@ -551,8 +548,7 @@ pub fn join_clauses(root: *mut sift_abi::PgNode, base: u64, sh: &mut CSiftAggJoi
     }
     Ok(true)
 }
-pub fn unique_on_keys(root: *mut sift_abi::PgNode, d_ptr: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let d = unsafe { &*d_ptr.cast::<CSiftAggJoinDim>() };
+pub fn unique_on_keys(root: *mut sift_abi::PgNode, d: &CSiftAggJoinDim) -> Result<bool, SiftError> {
     let nk = d.nkeys.max(0) as usize;
     let mut keys = [CSiftAggKey::default(); SIFT_STAR_MAX_KEYS];
     let krel_bms = bms_singleton(d.key_relid)?;

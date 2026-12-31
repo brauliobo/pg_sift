@@ -562,7 +562,7 @@ impl ExistsPlanHost for IleExHost<'_> {
                 let nv = viter.len() as u32;
                 for v in viter {
                     let vv = pg_fields::var_info(v.cast());
-                    let role = join_role(ptr::from_ref(&*self.sh).cast(), v)?;
+                    let role = join_role(&*self.sh, v)?;
                     vars.push(ExProbeVarIr {
                         varno: (vv & 0xffff) as u32,
                         varattno: ((vv >> 16) & 0xffff) as i16,
@@ -685,7 +685,7 @@ pub(crate) fn main_dims_meta(
         }
         let (mut ku, mut ru) = (false, false);
         if mode == EX_J_INNER_EQUI || mode == EX_J_LEFT_EQUI {
-            ku = jd.key_relid != 0 && unique_on_keys(root.cast(), ptr::from_ref(jd).cast_mut().cast())?;
+            ku = jd.key_relid != 0 && unique_on_keys(root.cast(), jd)?;
             if !ku && sing && rw[0] == u64::from(RTE_RELATION) {
                 let nk = jd.nkeys.clamp(0, 8) as usize;
                 let mut ks = Vec::with_capacity(nk);

@@ -2,9 +2,9 @@ use crate::plan::abi::join::CSiftAggJoinDim;
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
-    ExprCbHeader, OID_BOOL, OID_DATERANGE, OID_INT4, OID_INT4RANGE, OID_INT8RANGE, OID_TSRANGE, OID_TSTZRANGE,
-    list_append, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag,
-    pg_strip_relabel, pg_var_info,
+    ExprCbHeader, ExprMutate, OID_BOOL, OID_DATERANGE, OID_INT4, OID_INT4RANGE, OID_INT8RANGE, OID_TSRANGE,
+    OID_TSTZRANGE, list_append, list_len, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_expr_type,
+    pg_node_tag, pg_strip_relabel, pg_var_info,
 };
 use crate::plan::join::search::HOST;
 use core::ffi::c_void;
@@ -26,63 +26,65 @@ struct SubstCx {
     row: *mut u8,
     ok: bool,
 }
-pub fn cb_mutate_subst_vars(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64, SiftError> {
-    unsafe {
-        let cx = &mut *ctx.cast::<SubstCx>();
-        if n == 0 || !cx.ok {
-            return Ok(0);
-        }
-        let tag = pg_node_tag(p_u64(n))?;
-        if matches!(tag, 33 | 11 | 8 | 3) {
-            cx.ok = false;
-            return Ok(0);
-        }
-        if tag == 1 {
-            let (varno, mut attno, _, varlevelsup, _, _, _) = pg_var_info(p_u64(n))?;
-            let mut val = ptr::null_mut::<c_void>();
-            if varno == cx.rti && varlevelsup == 0 {
-                for &q in guard::opt_slice(cx.queries, cx.nqueries) {
-                    let tlist = join_host::structs::query_flags(q)?[2];
-                    let te = join_host::tle_by_resno(tlist, attno as u64)?;
-                    if te.is_null() {
-                        attno = 0;
-                        break;
-                    }
-                    let ti = join_host::structs::target(te)?;
-                    if ti[2] != 0 {
-                        attno = 0;
-                        break;
-                    }
-                    if pg_node_tag(p_u64(ti[0]))? != 1 {
-                        val = p_u64(ti[0]);
-                        break;
-                    }
-                    attno = pg_var_info(p_u64(ti[0]))?.1;
-                }
-                if val.is_null() && attno >= 1 {
-                    val = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(cx.row.cast(), (attno - 1) as usize)
-                        .unwrap_or(ptr::null_mut());
-                }
+impl ExprMutate for SubstCx {
+    fn step(&mut self, n: u64) -> Result<u64, SiftError> {
+        unsafe {
+            let cx = self;
+            if n == 0 || !cx.ok {
+                return Ok(0);
             }
-            if val.is_null() {
+            let tag = pg_node_tag(p_u64(n))?;
+            if matches!(tag, 33 | 11 | 8 | 3) {
                 cx.ok = false;
                 return Ok(0);
             }
-            return pg_copy_object(val.cast());
+            if tag == 1 {
+                let (varno, mut attno, _, varlevelsup, _, _, _) = pg_var_info(p_u64(n))?;
+                let mut val = ptr::null_mut::<c_void>();
+                if varno == cx.rti && varlevelsup == 0 {
+                    for &q in guard::opt_slice(cx.queries, cx.nqueries) {
+                        let tlist = join_host::structs::query_flags(q)?[2];
+                        let te = join_host::tle_by_resno(tlist, attno as u64)?;
+                        if te.is_null() {
+                            attno = 0;
+                            break;
+                        }
+                        let ti = join_host::structs::target(te)?;
+                        if ti[2] != 0 {
+                            attno = 0;
+                            break;
+                        }
+                        if pg_node_tag(p_u64(ti[0]))? != 1 {
+                            val = p_u64(ti[0]);
+                            break;
+                        }
+                        attno = pg_var_info(p_u64(ti[0]))?.1;
+                    }
+                    if val.is_null() && attno >= 1 {
+                        val = sift_pg_base::sys::pg_list_nth_ptr::<c_void>(cx.row.cast(), (attno - 1) as usize)
+                            .unwrap_or(ptr::null_mut());
+                    }
+                }
+                if val.is_null() {
+                    cx.ok = false;
+                    return Ok(0);
+                }
+                return pg_copy_object(val.cast());
+            }
+            join_host::mutate(n, ptr::from_mut(cx).cast(), 0, &[]).map(|out| out[0])
         }
-        join_host::mutate(n, ptr::from_mut(cx).cast(), 0, &[]).map(|out| out[0])
     }
 }
 fn fold_row(tmpl: &SubstCx, expr: u64) -> Result<*mut u8, SiftError> {
     let mut cx = SubstCx {
-        hdr: ExprCbHeader { step: cb_mutate_subst_vars },
+        hdr: ExprCbHeader::for_mutate::<SubstCx>(),
         rti: tmpl.rti,
         queries: tmpl.queries,
         nqueries: tmpl.nqueries,
         row: tmpl.row,
         ok: true,
     };
-    let sub = cb_mutate_subst_vars((&raw mut cx).cast(), expr)?;
+    let sub = cx.step(expr)?;
     if !cx.ok || sub == 0 || join_host::has_vars(sub)? != 0 || join_host::volatile(sub)? != 0 {
         return Ok(ptr::null_mut());
     }
@@ -363,7 +365,7 @@ pub(crate) fn handle_dg_ext(
                     out[0] = res as i64 as u64;
                 } else if c == 10 || c == 11 {
                     let cx = SubstCx {
-                        hdr: ExprCbHeader { step: cb_mutate_subst_vars },
+                        hdr: ExprCbHeader::for_mutate::<SubstCx>(),
                         rti: in_i32[0] as u32,
                         queries: in_u64.as_ptr(),
                         nqueries: in_u64.len(),

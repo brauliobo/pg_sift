@@ -220,8 +220,8 @@ fn refuse_eval_order(msg: &CStr) -> Result<(), SiftError> {
 pub(crate) fn join_refuse_unread_lookup() -> Result<(), SiftError> {
     refuse_eval_order(c"a lookup that may raise, which PostgreSQL may not run")
 }
-pub(crate) fn join_test_dims_reordered(_p: *mut u8, sh: *mut u8) -> Result<bool, SiftError> {
-    let td_bad = unsafe { (&*sh.cast::<CSiftAggJoinShape>()).td_bad };
+pub(crate) fn join_test_dims_reordered(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {
+    let td_bad = sh.td_bad;
     if td_bad {
         refuse_eval_order(c"EXISTS test dimension error-order proof failed")?;
     }

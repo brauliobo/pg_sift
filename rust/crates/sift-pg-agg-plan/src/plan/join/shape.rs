@@ -200,7 +200,7 @@ fn fill_probe_atts(
             let (vno, vatt, _, _, _, _, _) = pg_var_info(p)?;
             pv[d] = vno;
             pa[d] = vatt;
-            pr[d] = crate::plan::join::plan::join_role(ptr::from_ref(sh).cast(), p)?;
+            pr[d] = crate::plan::join::plan::join_role(sh, p)?;
         }
         if let Some(ref mut r_out) = rels_opt {
             r_out[d] = jd.rel.cast();
@@ -646,11 +646,10 @@ fn rows_dim_ok(root: *mut PgNode, sh: &CSiftAggJoinShape, d: &CSiftAggJoinDim) -
     let mut of_fact = d.nkeys > 0 && bms_num_members(d.rels)? == 1;
     for k in 0..d.nkeys.max(0) as usize {
         let probe = pg_plain_var(d.probe[k].cast())?;
-        of_fact &= d.kexpr[k].is_null()
-            && !probe.is_null()
-            && crate::plan::join::plan::join_role(ptr::from_ref(sh).cast(), probe)? == ROLE_FACT;
+        of_fact &=
+            d.kexpr[k].is_null() && !probe.is_null() && crate::plan::join::plan::join_role(sh, probe)? == ROLE_FACT;
     }
-    let unique = || crate::plan::join::plan::unique_on_keys(root, ptr::from_ref(d).cast_mut().cast());
+    let unique = || crate::plan::join::plan::unique_on_keys(root, d);
     Ok(of_fact || (d.key_relid != 0 && unique()?))
 }
 pub fn join_rows_shape_ok(root: *mut PgNode, sh: &CSiftAggJoinShape) -> Result<bool, SiftError> {

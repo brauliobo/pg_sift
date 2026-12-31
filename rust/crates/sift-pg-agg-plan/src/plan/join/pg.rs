@@ -56,29 +56,33 @@ pub struct CSiftAggFoundStats {
     pub why: *const c_char,
 }
 pub use crate::abi::sift_types::CSiftAggKey;
-pub fn mcxt_create_small(parent: *mut sift_abi::HostMemCtx, name: &'static CStr) -> Result<*mut PgNode, SiftError> {
-    Ok(unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(parent, name) }?.cast())
+pub fn mcxt_create_small(
+    parent: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>,
+    name: &'static CStr,
+) -> Result<*mut PgNode, SiftError> {
+    Ok(unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(parent.as_ptr(), name) }?.cast())
 }
-pub fn mcxt_reset(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
-    if !cx.is_null() {
-        unsafe { host_mcxt_reset(cx) }?;
+pub fn mcxt_reset(cx: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>>) -> Result<(), SiftError> {
+    if let Some(c) = cx {
+        unsafe { host_mcxt_reset(c.as_ptr()) }?;
     }
     Ok(())
 }
-pub fn mcxt_delete(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
-    if !cx.is_null() {
-        unsafe { host_mcxt_delete(cx) }?;
+pub fn mcxt_delete(cx: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>>) -> Result<(), SiftError> {
+    if let Some(c) = cx {
+        unsafe { host_mcxt_delete(c.as_ptr()) }?;
     }
     Ok(())
 }
 pub fn pump_pipe_batch<F>(
-    node: *mut PgNode,
+    node_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
     out: &mut batch_pipe::CSiftPipeBatch,
     mut next_slot: F,
 ) -> Result<u64, SiftError>
 where
     F: FnMut(u64) -> Result<*mut PgNode, SiftError>,
 {
+    let node = node_r.as_ptr().cast::<PgNode>();
     unsafe {
         let ecxt = u64_p(join_host::structs::tail::plan_state(node)?.3);
         let ps1 = join_host::structs::tail::state_exprs(node, 0)?;
@@ -93,7 +97,9 @@ where
                 continue;
             }
             let proj = if !ps1[2].is_null() { join_host::project(ps1[2])? } else { slot };
-            batch_pipe::pipe_batch_append_slot(out, proj)?;
+            if let Some(proj_r) = sift_pg_base::pg::borrow::PgRef::from_raw(proj.cast()) {
+                batch_pipe::pipe_batch_append_slot(out, proj_r)?;
+            }
         }
         if out.nrows == 0 {
             return Ok(0);
@@ -135,7 +141,18 @@ pub fn list_make_ints(items: &[i32]) -> Result<u64, SiftError> {
     join_host::complex::make_ints(&vals).map(|v| u64_p(v[0]))
 }
 pub fn bms_members(bms: *mut PgNode) -> Result<Vec<u32>, SiftError> {
-    Ok(unsafe { sift_pg_base::pg::ast::bms_iter(bms.cast()) }.map(|m| m as u32).collect())
+    Ok(crate::plan::bridge::pg_ast::bms_members(sift_plan_ir::pg_ast::PgPtr::new(bms.cast())))
+}
+pub fn unpack_cscan_args(
+    node_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    a_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    b_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+) -> (*mut PgNode, *mut PgNode, *mut PgNode) {
+    (
+        node_r.as_ptr().cast::<PgNode>(),
+        a_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<PgNode>()),
+        b_r.map_or(ptr::null_mut(), |r| r.as_ptr().cast::<PgNode>()),
+    )
 }
 pub fn bms_from_u32s(ids: &[u32]) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
     let vals: Vec<u64> = ids.iter().map(|&x| u64::from(x)).collect();
@@ -246,12 +263,12 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
                 (custom_plans).cast::<c_void>(),
             );
             type PlanPathFn = fn(
-                *mut PgNode,
-                *mut PgNode,
-                *mut PgNode,
-                *mut PgNode,
-                *mut PgNode,
-                *mut PgNode,
+                sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+                Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+                sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+                sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+                sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+                sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
             ) -> Result<*mut PgNode, SiftError>;
             let f: Option<PlanPathFn> = match JoinScan::from_raw(kind) {
                 Some(JoinScan::Hash) => Some(hash_exec::join_plan_path),
@@ -260,9 +277,20 @@ pub unsafe extern "C" fn sift_rs_join_cscan_plan(
                 Some(JoinScan::Push) => Some(push::exec::push_plan_path),
                 _ => None,
             };
-            let plan = match f {
-                Some(f) => f(r.cast(), rl.cast(), b.cast(), tl.cast(), cl.cast(), cp.cast())?,
-                None => ptr::null_mut(),
+            let plan = match (
+                f,
+                sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(b.cast()),
+            ) {
+                (Some(f), Some(rr), Some(br)) => f(
+                    rr,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(rl.cast()),
+                    br,
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(tl.cast()),
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(cl.cast()),
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(cp.cast()),
+                )?,
+                _ => ptr::null_mut(),
             };
             if !out.is_null() {
                 *out = plan.cast();
@@ -283,17 +311,22 @@ pub unsafe extern "C" fn sift_rs_join_cscan_exec(
 ) -> SiftStatus {
     unsafe {
         run_ffi(err, || {
-            let (n, pa, pb) = (node, a, b);
+            let Some(nr) = sift_pg_base::pg::borrow::PgRef::from_raw(node.cast()) else {
+                sift_pg_base::guard::write_opt(out, ptr::null_mut());
+                return Ok(());
+            };
+            let (pa, pb) = (
+                sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(b.cast()),
+            );
             let Some(op) = JoinScanStep::from_raw(op) else {
                 return Err(SiftError::invariant(format!("unknown join scan step {op}")));
             };
             let val = match JoinScan::from_raw(kind) {
-                Some(JoinScan::Hash) => hash_exec::join_cscan_exec(op, n.cast(), pa.cast(), pb.cast(), flags)?,
-                Some(JoinScan::Asof) => asof_exec::exec::asof_cscan_exec(op, n.cast(), pa.cast(), pb.cast(), flags)?,
-                Some(JoinScan::Aggregate) => {
-                    batch_agg::exec::bagg_cscan_exec(op, n.cast(), pa.cast(), pb.cast(), flags)?
-                }
-                Some(JoinScan::Push) => push::exec::push_cscan_exec(op, n.cast(), pa.cast(), pb.cast(), flags)?,
+                Some(JoinScan::Hash) => hash_exec::join_cscan_exec(op, nr, pa, pb, flags)?,
+                Some(JoinScan::Asof) => asof_exec::exec::asof_cscan_exec(op, nr, pa, pb, flags)?,
+                Some(JoinScan::Aggregate) => batch_agg::exec::bagg_cscan_exec(op, nr, pa, pb, flags)?,
+                Some(JoinScan::Push) => push::exec::push_cscan_exec(op, nr, pa, pb, flags)?,
                 _ => ptr::null_mut(),
             };
             sift_pg_base::guard::write_opt(out, val.cast());
@@ -312,25 +345,27 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
     unsafe {
         run_ffi(err, || {
             let val = match JoinCallback::from_raw(kind) {
-                Some(JoinCallback::FilterPair) => hash_exec::cb_gjoin_filter(ctx.cast(), a.cast())?,
+                Some(JoinCallback::FilterPair) => hash_exec::cb_gjoin_filter(&mut *ctx.cast(), &*a.cast())?,
                 Some(JoinCallback::BuildParallel) => {
-                    hash_exec::cb_jpar_build(ctx.cast(), !a.is_null(), b.cast())?;
+                    hash_exec::cb_jpar_build(&mut *ctx.cast(), !a.is_null(), &mut *b.cast())?;
                     0
                 }
-                Some(JoinCallback::NextAsofBatch) => asof_exec::exec::cb_dim_next(ctx.cast(), a.cast())?,
+                Some(JoinCallback::NextAsofBatch) => asof_exec::exec::cb_dim_next(&mut *ctx.cast(), &mut *a.cast())?,
                 Some(JoinCallback::RetainAsofRow) => {
-                    asof_exec::exec::cb_dim_retain(ctx.cast(), u64_p(a))?;
+                    asof_exec::exec::cb_dim_retain(&mut *ctx.cast(), u64_p(a))?;
                     0
                 }
-                Some(JoinCallback::NextPushedRow) => push::exec::cb_push_group_next(ctx.cast(), a.cast())?,
-                Some(JoinCallback::NextJoinBatch) => hash_exec::cb_join_batch_next(ctx.cast(), a.cast())?,
+                Some(JoinCallback::NextPushedRow) => push::exec::cb_push_group_next(&*ctx.cast(), a.cast())?,
+                Some(JoinCallback::NextJoinBatch) => hash_exec::cb_join_batch_next(&mut *ctx.cast(), &mut *a.cast())?,
                 Some(JoinCallback::ResetJoinBatch) => {
-                    hash_exec::cb_join_batch_reset(ctx.cast())?;
+                    hash_exec::cb_join_batch_reset(&mut *ctx.cast())?;
                     0
                 }
-                Some(JoinCallback::NextAggregateBatch) => batch_agg::exec::cb_bagg_batch_next(ctx.cast(), a.cast())?,
+                Some(JoinCallback::NextAggregateBatch) => {
+                    batch_agg::exec::cb_bagg_batch_next(&mut *ctx.cast(), &mut *a.cast())?
+                }
                 Some(JoinCallback::ResetAggregateBatch) => {
-                    batch_agg::exec::cb_bagg_batch_reset(ctx.cast())?;
+                    batch_agg::exec::cb_bagg_batch_reset(&mut *ctx.cast())?;
                     0
                 }
                 Some(JoinCallback::ResetPlanRelations) => {
@@ -342,12 +377,15 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                     0
                 }
                 Some(JoinCallback::ForgetSharedDimension) => {
-                    shared_dim::shared_dim_forget(ctx.cast());
+                    if let Some(sd) = ctx.cast::<shared_dim::CSiftAggSharedDim>().as_ref() {
+                        shared_dim::shared_dim_forget(sd);
+                    }
                     0
                 }
-                Some(JoinCallback::MutateExpression) => expr_step(ctx.cast(), u64_pm(a))?,
-                Some(JoinCallback::WalkExpression) => expr_step(ctx.cast(), u64_pm(a))?,
-                Some(JoinCallback::WalkLookupReads) => lookup_found::cb_lookup_reads_walk(ctx.cast(), a.cast())?,
+                Some(JoinCallback::MutateExpression | JoinCallback::WalkExpression) => {
+                    ((*ctx.cast::<ExprCbHeader>()).step)(ctx.cast(), u64_pm(a))?
+                }
+                Some(JoinCallback::WalkLookupReads) => lookup_found::cb_lookup_reads_walk(&mut *ctx.cast(), a.cast())?,
                 _ => 0,
             };
             sift_pg_base::guard::write_opt(out, val);
@@ -355,14 +393,31 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
         })
     }
 }
-pub type ExprStep = fn(*mut PgNode, u64) -> Result<u64, SiftError>;
+pub type ExprStep = unsafe fn(*mut PgNode, u64) -> Result<u64, SiftError>;
+pub trait ExprWalk: Sized {
+    fn step(&mut self, n: u64) -> Result<bool, SiftError>;
+}
+pub trait ExprMutate: Sized {
+    fn step(&mut self, n: u64) -> Result<u64, SiftError>;
+}
 #[repr(C)]
 #[derive(Debug)]
 pub struct ExprCbHeader {
     pub step: ExprStep,
 }
-unsafe fn expr_step(ctx: *mut PgNode, node: u64) -> Result<u64, SiftError> {
-    unsafe { ((*ctx.cast::<ExprCbHeader>()).step)(ctx, node) }
+impl ExprCbHeader {
+    pub const fn for_walk<T: ExprWalk>() -> Self {
+        unsafe fn tramp<T: ExprWalk>(ctx: *mut PgNode, n: u64) -> Result<u64, SiftError> {
+            unsafe { (&mut *ctx.cast::<T>()).step(n).map(u64::from) }
+        }
+        Self { step: tramp::<T> }
+    }
+    pub const fn for_mutate<T: ExprMutate>() -> Self {
+        unsafe fn tramp<T: ExprMutate>(ctx: *mut PgNode, n: u64) -> Result<u64, SiftError> {
+            unsafe { (&mut *ctx.cast::<T>()).step(n) }
+        }
+        Self { step: tramp::<T> }
+    }
 }
 pub fn list_make_ptrs(items: &[u64]) -> Result<*mut PgNode, SiftError> {
     join_host::complex::make_list(items).map(|v| v[0])

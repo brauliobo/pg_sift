@@ -4,7 +4,7 @@ use crate::plan::ir::shape_refuse::{SiftJoinShape, sift_shape_build_bytes, sift_
 use crate::plan::join::batch_agg;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
-    CSiftAggExistsSplit, ExprCbHeader, INDEX_VAR, OID_BOOL, SIFT_AGG_XFLAG_VATT, bms_equal, list_append,
+    CSiftAggExistsSplit, ExprCbHeader, ExprMutate, INDEX_VAR, OID_BOOL, SIFT_AGG_XFLAG_VATT, bms_equal, list_append,
     list_make_ints, list_make_ptrs, p_u64, pc_u64, pg_copy_object, pg_cost_gucs, pg_equal, pg_expr_type_mod_coll,
     pg_node_tag, pg_pull_varnos, pg_var_info,
 };
@@ -106,50 +106,59 @@ fn pair_make_var(p: *mut u8, n: *mut u8, src: *mut u8) -> Result<*mut u8, SiftEr
     .map(|out| out[0])
     .map(|p| p.cast())
 }
-pub fn cb_mutate_pair_var(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64, SiftError> {
-    let c = unsafe { &mut *ctx.cast::<PairCtx>() };
-    if n == 0 || !c.ok {
-        return Ok(n);
-    }
-    let ov = {
-        let (act, repl) =
-            pairs::pair_var_step(&HOST, u64_p(c.p), c.root, n, (c.in_sub as u64) as i32, (c.in_short as u64) as i32)?;
-        [act as u64, repl]
-    };
-    match ov[0] {
-        0 => Ok(n),
-        1 => {
-            c.ok = false;
-            Ok(n)
+impl ExprMutate for PairCtx {
+    fn step(&mut self, n: u64) -> Result<u64, SiftError> {
+        let c = self;
+        if n == 0 || !c.ok {
+            return Ok(n);
         }
-        2 => Ok(ov[1]),
-        3 => {
-            c.in_sub += 1;
-            let res = join_host::mutate(n, ptr::from_mut(c).cast(), 0, &[]).map(|out| out[0]);
-            c.in_sub -= 1;
-            res
+        let ov = {
+            let (act, repl) = pairs::pair_var_step(
+                &HOST,
+                u64_p(c.p),
+                c.root,
+                n,
+                (c.in_sub as u64) as i32,
+                (c.in_short as u64) as i32,
+            )?;
+            [act as u64, repl]
+        };
+        match ov[0] {
+            0 => Ok(n),
+            1 => {
+                c.ok = false;
+                Ok(n)
+            }
+            2 => Ok(ov[1]),
+            3 => {
+                c.in_sub += 1;
+                let res = join_host::mutate(n, ptr::from_mut(c).cast(), 0, &[]).map(|out| out[0]);
+                c.in_sub -= 1;
+                res
+            }
+            4 => c.step(ov[1]),
+            5 => {
+                let is_ptr = (&raw mut c.in_short).cast::<c_void>();
+                join_host::mutate(n, ptr::from_mut(c).cast(), 3, &[p_u64(c.root), is_ptr.cast()]).map(|out| out[0])
+            }
+            _ => join_host::mutate(n, ptr::from_mut(c).cast(), 0, &[]).map(|out| out[0]),
         }
-        4 => cb_mutate_pair_var(ctx, ov[1]),
-        5 => {
-            let is_ptr = (&raw mut c.in_short).cast::<c_void>();
-            join_host::mutate(n, ptr::from_mut(c).cast(), 3, &[p_u64(c.root), is_ptr.cast()]).map(|out| out[0])
-        }
-        _ => join_host::mutate(n, ptr::from_mut(c).cast(), 0, &[]).map(|out| out[0]),
     }
 }
 pub(crate) fn pair_expr(p: *mut u8, e: *mut u8) -> Result<u64, SiftError> {
     let root = join_host::structs::tail::aggregate_plan(p.cast())?[0];
     let mut ctx =
-        PairCtx { hdr: ExprCbHeader { step: cb_mutate_pair_var }, p: p.cast(), root, in_sub: 0, in_short: 0, ok: true };
+        PairCtx { hdr: ExprCbHeader::for_mutate::<PairCtx>(), p: p.cast(), root, in_sub: 0, in_short: 0, ok: true };
     let start = if join_host::ext::plan_unnest_keys(p.cast())? != 0 {
         join_host::ext::plan_json_vars(p.cast(), e.cast())?
     } else {
         e.cast()
     };
-    let out = cb_mutate_pair_var((&raw mut ctx).cast(), u64_p(start))?;
+    let out = ctx.step(u64_p(start))?;
     Ok(if ctx.ok { out } else { 0 })
 }
-pub(crate) fn handle_pairs_ext(op: u32, a: *mut u8, b: *mut u8, c: i32, in_u64: &[u64]) -> Result<[u64; 4], SiftError> {
+pub(crate) fn handle_pairs_ext(op: u32, a_raw: u64, b_raw: u64, c: i32, in_u64: &[u64]) -> Result<[u64; 4], SiftError> {
+    let (a, b): (*mut u8, *mut u8) = (p_u64(a_raw), p_u64(b_raw));
     unsafe {
         let mut out = [0u64; 4];
         match op {

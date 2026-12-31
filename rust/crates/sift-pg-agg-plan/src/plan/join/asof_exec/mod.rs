@@ -184,172 +184,172 @@ pub fn sift_agg_asof_paths(
     extra: *mut sift_pg_sys::pg::JoinPathExtraData,
 ) {
     let extra: *mut sift_abi::PgNode = extra.cast();
-    unsafe {
-        pg_call(|| {
-            let (r, jr, or, ir, ex) = (
-                root.cast::<c_void>(),
-                joinrel.cast::<c_void>(),
-                outerrel.cast::<c_void>(),
-                innerrel.cast::<c_void>(),
-                extra,
-            );
-            let gucs = pg_cost_gucs()?;
-            let r0 = join_host::structs::planner(r.cast())?;
-            let q0 = join_host::structs::query_flags(r0[0])?;
-            let fact = join_host::structs::relation_paths_ptrs(or.cast())[2];
-            let or0 = join_host::structs::relation(or.cast())?;
-            let ir0 = join_host::structs::relation(ir.cast())?;
-            let ir3 = join_host::structs::relation_subquery_ptrs(ir.cast());
-            let subroot = ir3[0];
-            let fact_param = !fact.is_null() && join_host::complex::tail::path_info(fact)?[3] != 0;
-            let lat_ov = bms_overlap(u64_p(ir3[1]), or0[1])?;
-            let fail = u32::from(!gucs.sift_enable_agg)
-                | (u32::from((q0[0] & 0xff) != 1) << 1)
-                | (u32::from(((q0[0] >> 14) & 1) != 0) << 2)
-                | (u32::from(fact.is_null()) << 3)
-                | (u32::from(fact_param) << 4)
-                | (u32::from((ir0[0] & 0xff) != 0) << 5)
-                | (u32::from(subroot.is_null()) << 6)
-                | (u32::from(!lat_ov) << 7)
-                | (u32::from(((or0[0] >> 16) & 1) != 0) << 8);
-            if !asof_plan_gate_ok(fail) {
+    pg_call(|| {
+        let (r, jr, or, ir, ex) = (
+            root.cast::<c_void>(),
+            joinrel.cast::<c_void>(),
+            outerrel.cast::<c_void>(),
+            innerrel.cast::<c_void>(),
+            extra,
+        );
+        let gucs = pg_cost_gucs()?;
+        let r0 = join_host::structs::planner(r.cast())?;
+        let q0 = join_host::structs::query_flags(r0[0])?;
+        let fact = join_host::structs::relation_paths_ptrs(or.cast())[2];
+        let or0 = join_host::structs::relation(or.cast())?;
+        let ir0 = join_host::structs::relation(ir.cast())?;
+        let ir3 = join_host::structs::relation_subquery_ptrs(ir.cast());
+        let subroot = ir3[0];
+        let fact_param = !fact.is_null() && join_host::complex::tail::path_info(fact)?[3] != 0;
+        let lat_ov = bms_overlap(u64_p(ir3[1]), or0[1])?;
+        let fail = u32::from(!gucs.sift_enable_agg)
+            | (u32::from((q0[0] & 0xff) != 1) << 1)
+            | (u32::from(((q0[0] >> 14) & 1) != 0) << 2)
+            | (u32::from(fact.is_null()) << 3)
+            | (u32::from(fact_param) << 4)
+            | (u32::from((ir0[0] & 0xff) != 0) << 5)
+            | (u32::from(subroot.is_null()) << 6)
+            | (u32::from(!lat_ov) << 7)
+            | (u32::from(((or0[0] >> 16) & 1) != 0) << 8);
+        if !asof_plan_gate_ok(fail) {
+            return Ok(());
+        }
+        let ir_id = (ir0[0] >> 32) as u32;
+        let rte0 = join_host::complex::tail::planner_rte_info(r.cast(), u64::from(ir_id))?;
+        if (rte0.0 & 0xff) != 1 {
+            return Ok(());
+        }
+        let subq = join_host::complex::tail::rte_children(r.cast(), u64::from(ir_id))?.0;
+        let mut id = Idiom {
+            shape: FromZeros::new_zeroed(),
+            dim_k: ptr::null_mut(),
+            dim_ts: ptr::null_mut(),
+            fact_k: ptr::null_mut(),
+            fact_ts: ptr::null_mut(),
+            payload: ptr::null_mut(),
+            projected: ptr::null_mut(),
+            sub_attno: ptr::null_mut(),
+        };
+        id.shape.join_type = match jointype {
+            1 => SSJ_LEFT,
+            0 => SSJ_INNER,
+            _ => SSJ_FULL,
+        };
+        id.shape.on_true = join_host::structs::tail::join_extra(ex)?[0] == 0 && ir0[2] == 0;
+        let drte0 = join_host::complex::tail::planner_rte_info(subroot, 1)?;
+        let mut spec = SiftAsofSpec::default();
+        let fact_pt = join_host::structs::tail::path_keys(fact)?[0];
+        let ok_shape = describe(or.cast(), subq, &mut id)?
+            && unsafe { sift_shape_asof(&id.shape, &mut spec) } == 0
+            && join_host::ext::root_rte_has_rls(subroot, crate::pg::node_ptr(drte0.3))? == 0
+            && target_has(fact_pt, u64_p(id.fact_k))?
+            && target_has(fact_pt, u64_p(id.fact_ts))?;
+        if !ok_shape {
+            return Ok(());
+        }
+        let jr_exprs = crate::pg::node_ptr(join_host::structs::relation(jr.cast())?[3]);
+        let nsub = list_len(id.sub_attno.cast())?;
+        for e in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>((jr_exprs).cast()) } {
+            if pg_node_tag(e.cast())? != 1 {
                 return Ok(());
             }
-            let ir_id = (ir0[0] >> 32) as u32;
-            let rte0 = join_host::complex::tail::planner_rte_info(r.cast(), u64::from(ir_id))?;
-            if (rte0.0 & 0xff) != 1 {
+            let (vno, vatt, _, lvl, _, _, _) = pg_var_info(e.cast())?;
+            if lvl != 0 {
                 return Ok(());
             }
-            let subq = join_host::complex::tail::rte_children(r.cast(), u64::from(ir_id))?.0;
-            let mut id = Idiom {
-                shape: FromZeros::new_zeroed(),
-                dim_k: ptr::null_mut(),
-                dim_ts: ptr::null_mut(),
-                fact_k: ptr::null_mut(),
-                fact_ts: ptr::null_mut(),
-                payload: ptr::null_mut(),
-                projected: ptr::null_mut(),
-                sub_attno: ptr::null_mut(),
-            };
-            id.shape.join_type = match jointype {
-                1 => SSJ_LEFT,
-                0 => SSJ_INNER,
-                _ => SSJ_FULL,
-            };
-            id.shape.on_true = join_host::structs::tail::join_extra(ex)?[0] == 0 && ir0[2] == 0;
-            let drte0 = join_host::complex::tail::planner_rte_info(subroot, 1)?;
-            let mut spec = SiftAsofSpec::default();
-            let fact_pt = join_host::structs::tail::path_keys(fact)?[0];
-            let ok_shape = describe(or.cast(), subq, &mut id)?
-                && sift_shape_asof(&id.shape, &mut spec) == 0
-                && join_host::ext::root_rte_has_rls(subroot, crate::pg::node_ptr(drte0.3))? == 0
-                && target_has(fact_pt, u64_p(id.fact_k))?
-                && target_has(fact_pt, u64_p(id.fact_ts))?;
-            if !ok_shape {
+            if vno == ir_id {
+                if vatt < 1 || (vatt as usize) > nsub || list_nth_int(id.sub_attno.cast(), (vatt - 1) as usize)? == 0 {
+                    return Ok(());
+                }
+                id.projected = list_append_unique_ptr(id.projected, list_nth(id.payload, (vatt - 1) as usize)?.cast())?;
+            } else if !target_has(fact_pt, u64_p(e))? {
                 return Ok(());
             }
-            let jr_exprs = crate::pg::node_ptr(join_host::structs::relation(jr.cast())?[3]);
-            let nsub = list_len(id.sub_attno.cast())?;
-            for e in sift_pg_base::pg::ast::list_iter_ptr::<c_void>((jr_exprs).cast()) {
-                if pg_node_tag(e.cast())? != 1 {
-                    return Ok(());
-                }
-                let (vno, vatt, _, lvl, _, _, _) = pg_var_info(e.cast())?;
-                if lvl != 0 {
-                    return Ok(());
-                }
-                if vno == ir_id {
-                    if vatt < 1
-                        || (vatt as usize) > nsub
-                        || list_nth_int(id.sub_attno.cast(), (vatt - 1) as usize)? == 0
-                    {
-                        return Ok(());
-                    }
-                    id.projected =
-                        list_append_unique_ptr(id.projected, list_nth(id.payload, (vatt - 1) as usize)?.cast())?;
-                } else if !target_has(fact_pt, u64_p(e))? {
-                    return Ok(());
-                }
-            }
-            let (mut host_oid, mut host_is_table, mut found_host) = (0u32, false, false);
-            let mut inp: CSiftAggInput = FromZeros::new_zeroed();
-            if join_host::ext::rel_ordered(drte0.1, 1)? != 0 {
-                let tbl = join_host::open_table(drte0.1)?;
-                join_host::ext::tail::input_init_table((&raw mut inp).cast(), tbl)?;
-                join_host::close_table(tbl, sift_pg_base::pg::LockMode::NO_LOCK)?;
-                found_host = sorted_input(&mut inp, &id, drte0.1 as u32, true)?;
-                host_oid = drte0.1 as u32;
-                host_is_table = true;
-            }
-            let dim_rel = join_host::base_rel(subroot, 1)?;
-            if !found_host {
-                let ixs = join_host::structs::relation_subquery_ptrs(dim_rel)[2];
-                for ix in sift_pg_base::pg::ast::list_iter_ptr::<c_void>((ixs).cast()) {
-                    let ix0 = join_host::structs::tail::index(ix.cast())?;
-                    if ((ix0[2] >> 32) & 3) == 0 && join_host::ext::rel_ordered(ix0[0], 0)? != 0 {
-                        join_host::ext::tail::input_init_info((&raw mut inp).cast(), ix.cast())?;
-                        if sorted_input(&mut inp, &id, ix0[0] as u32, false)? {
-                            found_host = true;
-                            host_oid = ix0[0] as u32;
-                            host_is_table = false;
-                            break;
-                        }
+        }
+        let (mut host_oid, mut host_is_table, mut found_host) = (0u32, false, false);
+        let mut inp: CSiftAggInput = FromZeros::new_zeroed();
+        if join_host::ext::rel_ordered(drte0.1, 1)? != 0 {
+            let tbl = join_host::open_table(drte0.1)?;
+            join_host::ext::tail::input_init_table((&raw mut inp).cast(), tbl)?;
+            join_host::close_table(tbl, sift_pg_base::pg::LockMode::NO_LOCK)?;
+            found_host = sorted_input(&mut inp, &id, drte0.1 as u32, true)?;
+            host_oid = drte0.1 as u32;
+            host_is_table = true;
+        }
+        let dim_rel = join_host::base_rel(subroot, 1)?;
+        if !found_host {
+            let ixs = join_host::structs::relation_subquery_ptrs(dim_rel)[2];
+            for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<c_void>((ixs).cast()) } {
+                let ix0 = join_host::structs::tail::index(ix.cast())?;
+                if ((ix0[2] >> 32) & 3) == 0 && join_host::ext::rel_ordered(ix0[0], 0)? != 0 {
+                    join_host::ext::tail::input_init_info((&raw mut inp).cast(), ix.cast())?;
+                    if sorted_input(&mut inp, &id, ix0[0] as u32, false)? {
+                        found_host = true;
+                        host_oid = ix0[0] as u32;
+                        host_is_table = false;
+                        break;
                     }
                 }
             }
-            if !found_host {
-                return Ok(());
-            }
-            let f1 = join_host::structs::tail::path_costs(fact)?;
-            let dim_tuples = f64::from_bits(join_host::structs::relation_size(dim_rel)?[1]);
-            let jr_rows = f64::from_bits(join_host::structs::relation_size(jr.cast())?[0]);
-            let (startup, total) = asof_plan_costs(
-                f64::from_bits(f1[0]),
-                f64::from_bits(f1[2]),
-                dim_tuples,
-                jr_rows,
-                gucs.cpu_operator_cost,
-                gucs.cpu_tuple_cost,
-                gucs.cpu_index_tuple_cost,
-            );
-            let or_id = or0[0] >> 32;
-            let lookahead = (or0[0] & 0xff) == 0 && or0[2] == 0 && {
-                let orte = crate::pg::node_ptr(join_host::complex::tail::planner_rte_info(r.cast(), or_id)?.3);
-                join_host::ext::rte_stored(orte)? != 0 && join_host::ext::root_rte_has_rls(r.cast(), orte)? == 0
-            };
-            let head = list_make_ints(&[
-                spec.dir,
-                i32::from(spec.strict),
-                i32::from(jointype == 1),
-                host_oid as i32,
-                ir_id as i32,
-                i32::from(host_is_table),
-            ])?;
-            let vars = list_make_ptrs(&[u64_p(id.dim_k), u64_p(id.dim_ts), u64_p(id.fact_k), u64_p(id.fact_ts)])?;
-            let la_node = join_host::make_integer(u64::from(lookahead))?;
-            let priv_l = list_make_ptrs(&[head, u64_p(vars), u64_p(id.sub_attno), la_node])?;
-            let cpaths = list_make_ptrs(&[u64_p(fact)])?;
-            let cp = join_host::complex::tail::cost_join_cb(
-                jr.cast(),
-                startup.to_bits(),
-                total.to_bits(),
-                jr_rows.to_bits(),
-                priv_l,
-                cpaths,
-            )?;
-            join_host::add_path(jr.cast(), cp)?;
-            Ok(())
-        });
-    }
+        }
+        if !found_host {
+            return Ok(());
+        }
+        let f1 = join_host::structs::tail::path_costs(fact)?;
+        let dim_tuples = f64::from_bits(join_host::structs::relation_size(dim_rel)?[1]);
+        let jr_rows = f64::from_bits(join_host::structs::relation_size(jr.cast())?[0]);
+        let (startup, total) = asof_plan_costs(
+            f64::from_bits(f1[0]),
+            f64::from_bits(f1[2]),
+            dim_tuples,
+            jr_rows,
+            gucs.cpu_operator_cost,
+            gucs.cpu_tuple_cost,
+            gucs.cpu_index_tuple_cost,
+        );
+        let or_id = or0[0] >> 32;
+        let lookahead = (or0[0] & 0xff) == 0 && or0[2] == 0 && {
+            let orte = crate::pg::node_ptr(join_host::complex::tail::planner_rte_info(r.cast(), or_id)?.3);
+            join_host::ext::rte_stored(orte)? != 0 && join_host::ext::root_rte_has_rls(r.cast(), orte)? == 0
+        };
+        let head = list_make_ints(&[
+            spec.dir,
+            i32::from(spec.strict),
+            i32::from(jointype == 1),
+            host_oid as i32,
+            ir_id as i32,
+            i32::from(host_is_table),
+        ])?;
+        let vars = list_make_ptrs(&[u64_p(id.dim_k), u64_p(id.dim_ts), u64_p(id.fact_k), u64_p(id.fact_ts)])?;
+        let la_node = join_host::make_integer(u64::from(lookahead))?;
+        let priv_l = list_make_ptrs(&[head, u64_p(vars), u64_p(id.sub_attno), la_node])?;
+        let cpaths = list_make_ptrs(&[u64_p(fact)])?;
+        let cp = join_host::complex::tail::cost_join_cb(
+            jr.cast(),
+            startup.to_bits(),
+            total.to_bits(),
+            jr_rows.to_bits(),
+            priv_l,
+            cpaths,
+        )?;
+        join_host::add_path(jr.cast(), cp)?;
+        Ok(())
+    });
 }
 pub fn asof_plan_path(
-    root: *mut sift_abi::PgNode,
-    _rel: *mut sift_abi::PgNode,
-    best: *mut sift_abi::PgNode,
-    tlist: *mut sift_abi::PgNode,
-    _clauses: *mut sift_abi::PgNode,
-    custom_plans: *mut sift_abi::PgNode,
+    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    _rel: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+    best_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    tlist_r: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    _clauses: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    custom_plans_r: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let (root, best, tlist, custom_plans) = (
+        root_r.as_ptr().cast::<sift_abi::PgNode>(),
+        best_r.as_ptr().cast::<sift_abi::PgNode>(),
+        tlist_r.as_ptr().cast::<sift_abi::PgNode>(),
+        custom_plans_r.as_ptr().cast::<sift_abi::PgNode>(),
+    );
     let cp = join_host::ext::tail::custom_path(best)?;
     let priv_l = crate::pg::node_ptr(cp[2]);
     let head = list_first(priv_l.cast())?.cast::<c_void>();
@@ -373,12 +373,12 @@ pub fn asof_plan_path(
         child_resno(ftl, u64_p(ft))?,
         dkv.2 as i32,
         dtv.2 as i32,
-        list_len(tlist.cast())? as i32,
+        tlist_r.len() as i32,
     ])?;
     let mut ints = list_concat(list_copy(head.cast())?, tail_ints)?;
     let ir_id = list_nth_int(head.cast(), 4)? as u32;
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::HostIndexOptInfo>((tlist).cast()) } {
-        let te_expr = join_host::structs::target_fields(item.cast()).0;
+    for item in tlist_r.iter().flatten() {
+        let te_expr = join_host::structs::target_fields(item.as_ptr().cast()).0;
         let (vno, vatt, _, _, _, _, _) = pg_var_info(te_expr)?;
         let pair = if vno == ir_id {
             list_make_ints(&[1, list_nth_int(sub_attno.cast(), (vatt - 1) as usize)?])?

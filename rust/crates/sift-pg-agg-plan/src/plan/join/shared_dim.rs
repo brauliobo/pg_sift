@@ -6,8 +6,8 @@ use crate::plan::consts::{
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
-    ExprCbHeader, bms_add, bms_free, bms_is_subset, list_append, list_concat_copy, list_len, list_make_ptrs, list_nth,
-    pg_call_ret, pg_copy_object, pg_node_tag, pg_node_to_string, pg_var_info,
+    ExprCbHeader, ExprMutate, bms_add, bms_free, bms_is_subset, list_append, list_concat_copy, list_len,
+    list_make_ptrs, list_nth, pg_call_ret, pg_copy_object, pg_node_tag, pg_node_to_string, pg_var_info,
 };
 use crate::plan::star::exec::sift_star_dim_view;
 use core::cell::RefCell;
@@ -19,7 +19,6 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
-use sift_pg_base::guard;
 use sift_pg_sys::pg::PlanState;
 use sift_planner::join::shared_dim::{
     SHARED_DIM_MAX_KEYS, SHARED_DIM_MAX_PAY, SharedDimCache, SharedDimOpenResult, SharedDimShape,
@@ -83,11 +82,8 @@ pub struct CSiftAggSharedDim {
     id: u64,
     cx: u64,
 }
-pub fn shared_dim_forget(arg: *mut CSiftAggSharedDim) {
-    if arg.is_null() {
-        return;
-    }
-    let id = unsafe { (*arg).id };
+pub fn shared_dim_forget(arg: &CSiftAggSharedDim) {
+    let id = arg.id;
     if id != 0 {
         SHARED_DIMS.with(|cell| cell.borrow_mut().remove(id));
     }
@@ -110,85 +106,88 @@ impl RewriteCtx {
         tlist: *mut sift_abi::PgNode,
         inner: *mut sift_abi::PgNode,
     ) -> Self {
-        Self { hdr: ExprCbHeader { step: cb_mutate_rewrite_expr }, params, tlist, inner, rti, mode, ok: true }
+        Self { hdr: ExprCbHeader::for_mutate::<Self>(), params, tlist, inner, rti, mode, ok: true }
     }
 }
-pub(crate) fn cb_mutate_rewrite_expr(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64, SiftError> {
-    let c = unsafe { &mut *ctx.cast::<RewriteCtx>() };
-    if n == 0 || !c.ok {
-        return Ok(0);
-    }
-    let tag = pg_node_tag(crate::pg::node_ptr(n))?;
-    if tag == 1 {
-        let va = pg_var_info(crate::pg::node_ptr(n))?;
-        if c.mode >= 3 {
-            let tl = if c.mode == 3 {
-                c.tlist
-            } else {
-                let inner_plan = join_host::structs::tail::plan_state(c.inner.cast())?.1;
-                join_host::structs::tail::plan(inner_plan)?.1.cast()
+impl ExprMutate for RewriteCtx {
+    fn step(&mut self, n: u64) -> Result<u64, SiftError> {
+        let c = self;
+        if n == 0 || !c.ok {
+            return Ok(0);
+        }
+        let tag = pg_node_tag(crate::pg::node_ptr(n))?;
+        if tag == 1 {
+            let va = pg_var_info(crate::pg::node_ptr(n))?;
+            if c.mode >= 3 {
+                let tl = if c.mode == 3 {
+                    c.tlist
+                } else {
+                    let inner_plan = join_host::structs::tail::plan_state(c.inner.cast())?.1;
+                    join_host::structs::tail::plan(inner_plan)?.1.cast()
+                };
+                let matched = if c.mode == 3 { va.3 == 0 && va.0 == c.rti } else { va.0 == INNER_VAR };
+                if !matched {
+                    return pg_copy_object(crate::pg::node_ptr(n));
+                }
+                let tlen = list_len(tl.cast())? as i32;
+                if va.1 < 1 || i32::from(va.1) > tlen {
+                    c.ok = false;
+                    return Ok(0);
+                }
+                let te = list_nth(tl.cast(), (va.1 - 1) as usize)?.cast::<sift_abi::PgNode>();
+                let res = join_host::structs::target_fields(te.cast()).0;
+                if c.mode == 3 {
+                    return pg_copy_object(res);
+                }
+                let (res2, base) = resolve_subquery(c.inner.cast(), res)?;
+                if res2.is_null() {
+                    c.ok = false;
+                    return Ok(0);
+                }
+                let base_plan = join_host::structs::tail::plan_state(base)?.1;
+                let scanrelid = join_host::structs::tail::scan(base_plan)?.1 as u32;
+                let mut rn = RewriteCtx::new(0, scanrelid, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+                let out = rewrite_expr(u64_p(res2), &mut rn)?;
+                c.ok = rn.ok;
+                return Ok(out);
+            }
+            let (nv, valid) = rewrite_var_rule(c.mode, va.0, c.rti, va.3, va.1, OUTER_VAR, INNER_VAR, INDEX_VAR);
+            c.ok &= valid;
+            return join_host::complex::copy_var_with_varno(
+                crate::pg::node_ptr(n),
+                u64::from(nv),
+                u64::from(c.mode == 0),
+                u64::from(c.mode != 0),
+            )
+            .map(|v| u64_p(v[0]));
+        }
+        if c.mode != 3 && tag == 3 {
+            let p35 = join_host::structs::parameter(n, ptr::null_mut())?;
+            let pkind = (p35[0] & 0xffff_ffff) as u32;
+            let pid = (p35[0] >> 32) as i32;
+            let mut pnos = [0i32; 64];
+            let p_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(c.params.cast()) };
+            let np_all = p_iter.len().min(64);
+            for (slot, nlp) in pnos[..np_all].iter_mut().zip(p_iter) {
+                *slot = join_host::structs::tail::nestloop_param(nlp)?.0 as c_int;
+            }
+            if c.mode == 0 || c.mode == 4 {
+                c.ok = false;
+                return Ok(0);
+            }
+            let Some(npid) = rewrite_param_rule(c.mode, pkind == 0, pkind == 1, pid, &pnos[..np_all]) else {
+                c.ok = false;
+                return Ok(0);
             };
-            let matched = if c.mode == 3 { va.3 == 0 && va.0 == c.rti } else { va.0 == INNER_VAR };
-            if !matched {
-                return pg_copy_object(crate::pg::node_ptr(n));
-            }
-            let tlen = list_len(tl.cast())? as i32;
-            if va.1 < 1 || i32::from(va.1) > tlen {
-                c.ok = false;
-                return Ok(0);
-            }
-            let te = list_nth(tl.cast(), (va.1 - 1) as usize)?.cast::<sift_abi::PgNode>();
-            let res = join_host::structs::target_fields(te.cast()).0;
-            if c.mode == 3 {
-                return pg_copy_object(res);
-            }
-            let (res2, base) = resolve_subquery(c.inner.cast(), res)?;
-            if res2.is_null() {
-                c.ok = false;
-                return Ok(0);
-            }
-            let base_plan = join_host::structs::tail::plan_state(base)?.1;
-            let scanrelid = join_host::structs::tail::scan(base_plan)?.1 as u32;
-            let mut rn = RewriteCtx::new(0, scanrelid, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-            let out = rewrite_expr(u64_p(res2), &mut rn)?;
-            c.ok = rn.ok;
-            return Ok(out);
+            return join_host::complex::copy_param_with_id(crate::pg::node_ptr(n), npid as i64 as u64)
+                .map(|v| u64_p(v[0]));
         }
-        let (nv, valid) = rewrite_var_rule(c.mode, va.0, c.rti, va.3, va.1, OUTER_VAR, INNER_VAR, INDEX_VAR);
-        c.ok &= valid;
-        return join_host::complex::copy_var_with_varno(
-            crate::pg::node_ptr(n),
-            u64::from(nv),
-            u64::from(c.mode == 0),
-            u64::from(c.mode != 0),
-        )
-        .map(|v| u64_p(v[0]));
-    }
-    if c.mode != 3 && tag == 3 {
-        let p35 = join_host::structs::parameter(n, ptr::null_mut())?;
-        let pkind = (p35[0] & 0xffff_ffff) as u32;
-        let pid = (p35[0] >> 32) as i32;
-        let mut pnos = [0i32; 64];
-        let p_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(c.params.cast()) };
-        let np_all = p_iter.len().min(64);
-        for (slot, nlp) in pnos[..np_all].iter_mut().zip(p_iter) {
-            *slot = join_host::structs::tail::nestloop_param(nlp)?.0 as c_int;
-        }
-        if c.mode == 0 || c.mode == 4 {
+        if c.mode != 3 && (tag == 8 || tag == 9 || (c.mode != 0 && tag == 10) || (c.mode == 2 && tag == 30)) {
             c.ok = false;
             return Ok(0);
         }
-        let Some(npid) = rewrite_param_rule(c.mode, pkind == 0, pkind == 1, pid, &pnos[..np_all]) else {
-            c.ok = false;
-            return Ok(0);
-        };
-        return join_host::complex::copy_param_with_id(crate::pg::node_ptr(n), npid as i64 as u64).map(|v| u64_p(v[0]));
+        join_host::mutate(n, ptr::from_mut(c).cast(), 0, &[]).map(|v| v[0])
     }
-    if c.mode != 3 && (tag == 8 || tag == 9 || (c.mode != 0 && tag == 10) || (c.mode == 2 && tag == 30)) {
-        c.ok = false;
-        return Ok(0);
-    }
-    join_host::mutate(n, ctx.cast(), 0, &[]).map(|v| v[0])
 }
 fn plain_projection(plan: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let tl = join_host::structs::tail::plan(plan)?.1;
@@ -315,7 +314,10 @@ fn canon_scan(
     }
     Ok(true)
 }
-pub extern "C" fn sift_dimcache_keyed_identity(scan: *const PlanState, params: *const sift_abi::PgList) -> *mut c_char {
+pub unsafe extern "C" fn sift_dimcache_keyed_identity(
+    scan: *const PlanState,
+    params: *const sift_abi::PgList,
+) -> *mut c_char {
     pg_call_ret(ptr::null_mut(), || {
         let ps = scan.cast_mut();
         let prms = params.cast_mut();
@@ -347,11 +349,14 @@ pub extern "C" fn sift_dimcache_keyed_identity(scan: *const PlanState, params: *
         Ok(dup.cast())
     })
 }
-fn canon_nest_params(buf: &mut String, params: *mut sift_abi::PgNode, c: &mut RewriteCtx) -> Result<bool, SiftError> {
-    let iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(params.cast()) };
-    let _ = write!(buf, ":{}", iter.len());
-    for nlp in iter {
-        let pval = join_host::structs::tail::nestloop_param(nlp)?.1;
+fn canon_nest_params(
+    buf: &mut String,
+    params: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    c: &mut RewriteCtx,
+) -> Result<bool, SiftError> {
+    let _ = write!(buf, ":{}", params.len());
+    for nlp in params.iter().flatten() {
+        let pval = join_host::structs::tail::nestloop_param(nlp.as_ptr().cast())?.1;
         if !canon_node(buf, pval, c)? {
             return Ok(false);
         }
@@ -446,7 +451,9 @@ fn plan_canon_str_cx(ps: *mut sift_abi::PgNode, cx: &mut CanonCtx, buf: &mut Str
             if ptag == 7 {
                 let nparams = j95.2;
                 inner.params = list_concat_copy(cx.params, nparams)?;
-                if !canon_nest_params(buf, crate::pg::node_ptr(nparams), &mut c)? {
+                let np_list =
+                    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(crate::pg::node_ptr(nparams).cast()) };
+                if !canon_nest_params(buf, np_list, &mut c)? {
                     return Ok(false);
                 }
             } else {
@@ -606,7 +613,8 @@ fn nestloop_open(
     let mut oslots = RewriteCtx::new(1, 0, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
     let outer_plan = join_host::structs::tail::plan_state(outer)?.1;
     let outer_ext = join_host::structs::tail::plan_children(outer_plan)?[2];
-    let ok = canon_nest_params(&mut buf, crate::pg::node_ptr(nl95.2), &mut oslots)?
+    let np_list = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(crate::pg::node_ptr(nl95.2).cast()) };
+    let ok = canon_nest_params(&mut buf, np_list, &mut oslots)?
         && plan_canon_str_cx(outer, &mut cx, &mut buf)?
         && canon_scan(&mut buf, leaf_plan, leaf_estate, &mut c)?
         && canon_node(&mut buf, u64_p(leaf78.2), &mut c)?
@@ -619,19 +627,15 @@ fn nestloop_open(
     Ok(Some((key_out, pay_out, buf)))
 }
 pub fn sift_agg_shared_dim_open(
-    ps_ptr: *const sift_pg_sys::pg::PlanState,
-    xd_ptr: *const CSiftAggXDim,
-    sh_ptr: *const CSiftStarShape,
-    dim_out: *mut CSiftStarDim,
-    hit_out: *mut bool,
+    ps_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlanState>,
+    xd: &CSiftAggXDim,
+    sh: &CSiftStarShape,
+    dim_out: &mut CSiftStarDim,
+    hit_out: &mut bool,
 ) -> Result<*mut CSiftAggSharedDim, SiftError> {
     unsafe {
-        guard::write_opt(hit_out, false);
-        if ps_ptr.is_null() || xd_ptr.is_null() || sh_ptr.is_null() || dim_out.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let (xd, sh) = (&*xd_ptr, &*sh_ptr);
-        let ps = ps_ptr.cast_mut();
+        *hit_out = false;
+        let ps = ps_r.as_ptr();
         let ps82 = join_host::structs::tail::plan_state(ps.cast())?;
         let plan = ps82.1;
         let estate = ps82.2;
@@ -709,7 +713,7 @@ pub fn sift_agg_shared_dim_open(
                 SharedDimOpenResult::NotShareable => {}
                 SharedDimOpenResult::Hit { id, pay_of } => {
                     if let Some(src_dim) = store.get_dim(id) {
-                        sift_star_dim_view(dim_out, src_dim, sh_ptr, pay_of.as_ptr());
+                        sift_star_dim_view(dim_out, src_dim, sh, pay_of.as_ptr());
                         is_hit = true;
                     }
                 }
@@ -718,7 +722,7 @@ pub fn sift_agg_shared_dim_open(
                 }
             }
         });
-        guard::write_opt(hit_out, is_hit);
+        *hit_out = is_hit;
         if out_id == 0 {
             return Ok(ptr::null_mut());
         }
@@ -734,17 +738,11 @@ pub fn sift_agg_shared_dim_open(
         Ok(h_ptr.cast())
     }
 }
-pub fn sift_agg_shared_dim_cx(h: *const CSiftAggSharedDim) -> *mut sift_abi::HostMemCtx {
-    if h.is_null() {
-        return ptr::null_mut();
-    }
-    unsafe { crate::pg::node_ptr((*h).cx).cast() }
+pub fn sift_agg_shared_dim_cx(h: &CSiftAggSharedDim) -> *mut sift_abi::HostMemCtx {
+    crate::pg::node_ptr(h.cx).cast()
 }
-pub fn sift_agg_shared_dim_publish(h: *mut CSiftAggSharedDim, dim: *const CSiftStarDim) {
-    if h.is_null() || dim.is_null() {
-        return;
-    }
-    let (id, d) = unsafe { ((*h).id, *dim) };
+pub fn sift_agg_shared_dim_publish(h: &CSiftAggSharedDim, dim: &CSiftStarDim) {
+    let (id, d) = (h.id, *dim);
     if id != 0 {
         SHARED_DIMS.with(|cell| {
             let mut store = cell.borrow_mut();
@@ -754,19 +752,16 @@ pub fn sift_agg_shared_dim_publish(h: *mut CSiftAggSharedDim, dim: *const CSiftS
         });
     }
 }
-pub fn sift_agg_shared_dim_abort(h: *mut CSiftAggSharedDim) {
+pub fn sift_agg_shared_dim_abort(h: &CSiftAggSharedDim) {
     unsafe {
-        if h.is_null() {
-            return;
-        }
-        let cx = crate::pg::u64_ptr::<sift_abi::HostMemCtx>((*h).cx);
+        let cx = crate::pg::u64_ptr::<sift_abi::HostMemCtx>(h.cx);
         if !cx.is_null() {
             sift_r3_host_mcxt_delete(cx);
         }
     }
 }
 fn rewrite_expr(n: u64, c: &mut RewriteCtx) -> Result<u64, SiftError> {
-    cb_mutate_rewrite_expr(ptr::from_mut(c).cast(), n)
+    c.step(n)
 }
 fn preserves_dim(mode: u32) -> bool {
     matches!(mode, SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI)

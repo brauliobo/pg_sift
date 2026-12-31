@@ -201,7 +201,11 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 }
             }
             33 => {
-                out[0] = crate::plan::join::plan::join_role(p_u64(a), p_u64(b))? as i64 as u64;
+                out[0] = if let Some(sh) = pc_u64::<CSiftAggJoinShape>(a).as_ref() {
+                    crate::plan::join::plan::join_role(sh, p_u64(b))? as i64 as u64
+                } else {
+                    (-3i64) as u64
+                };
             }
             34 => {
                 out[0] = if a != 0 {

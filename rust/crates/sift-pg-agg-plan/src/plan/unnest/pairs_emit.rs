@@ -460,7 +460,7 @@ unsafe fn pair_buf_flush_cb(
             sift_pg_base::guard::copy_opt(pidx, em.pidx, m as usize);
             sift_pg_base::guard::copy_opt(eidx, em.eidx, m as usize);
             emit_pairs_inner(c.em, c.fact, ev, m)?;
-            crate::plan::join::pg::mcxt_reset((&*c.buf).str_cx.cast())?;
+            crate::plan::join::pg::mcxt_reset(sift_pg_base::pg::borrow::PgRef::from_raw((&*c.buf).str_cx.cast()))?;
             Ok(())
         })
     }
@@ -545,7 +545,7 @@ pub unsafe fn sift_un_pair_buf_free(buf: *mut CSiftUnPairBuf) {
         r.i32s[0] = 14;
         r.arg0 = buffer.own.cast();
         r.execute()?;
-        crate::plan::join::pg::mcxt_delete(buffer.str_cx.cast())?;
+        crate::plan::join::pg::mcxt_delete(sift_pg_base::pg::borrow::PgRef::from_raw(buffer.str_cx.cast()))?;
         *buf = CSiftUnPairBuf {
             rs: ptr::null_mut(),
             own: ptr::null_mut(),

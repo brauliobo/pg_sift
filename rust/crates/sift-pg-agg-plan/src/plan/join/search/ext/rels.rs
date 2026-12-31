@@ -183,11 +183,12 @@ fn build_bounds_range_ast(
 pub(crate) fn handle_period_ext(
     ctx: JoinExtCtx<'_>,
     op: u32,
-    a: *mut u8,
+    a_raw: u64,
     b: u64,
     c: i32,
     in_u64: &[u64],
 ) -> Result<[u64; 4], SiftError> {
+    let a: *mut u8 = p_u64(a_raw);
     unsafe {
         let mut out = [0u64; 4];
         match op {
@@ -283,27 +284,32 @@ fn setop_is_union_all(n: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-fn nonjunk_tle_nth(tlist: *mut u8, nth: i32) -> Result<*mut u8, SiftError> {
+fn nonjunk_tle_nth(
+    tlist: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    nth: i32,
+) -> Result<*mut u8, SiftError> {
     let mut k = 0i32;
-    for tle in unsafe { super::super::list_iter::<c_void>(tlist.cast()) } {
-        if join_host::structs::target(tle.cast())?[2] == 0 {
+    for tle in tlist.iter().flatten() {
+        if join_host::structs::target(tle.as_ptr().cast())?[2] == 0 {
             k += 1;
             if k == nth {
-                return Ok(tle.cast());
+                return Ok(tle.as_ptr().cast());
             }
         }
     }
     Ok(ptr::null_mut())
 }
-fn pk_lead_matches_expr(pathkeys: *mut u8, expr: *mut u8) -> Result<bool, SiftError> {
-    if pathkeys.is_null() || expr.is_null() {
+fn pk_lead_matches_expr(
+    pathkeys: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+    expr: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>>,
+) -> Result<bool, SiftError> {
+    let Some(expr) = expr else {
         return Ok(false);
-    }
-    let pk = unsafe { super::super::list_first::<c_void>(pathkeys.cast()) };
-    if pk.is_null() {
+    };
+    let Some(pk) = pathkeys.iter().flatten().next() else {
         return Ok(false);
-    }
-    let ec = join_host::pathkey_pk_eclass(pk.cast())?;
+    };
+    let ec = join_host::pathkey_pk_eclass(pk.as_ptr().cast())?;
     if ec.is_null() {
         return Ok(true);
     }
@@ -312,7 +318,7 @@ fn pk_lead_matches_expr(pathkeys: *mut u8, expr: *mut u8) -> Result<bool, SiftEr
         return Ok(true);
     }
     for em in unsafe { super::super::list_iter::<c_void>(p_u64(eci[1])) } {
-        if pg_equal(p_u64(join_host::structs::member(em.cast())?[0]), expr.cast())? {
+        if pg_equal(p_u64(join_host::structs::member(em.cast())?[0]), expr.as_ptr().cast())? {
             return Ok(true);
         }
     }
@@ -422,17 +428,20 @@ fn td_upper_useful_paths(root: u64, upper: u64) -> Result<u64, SiftError> {
     }
     let mut ctle_expr = ptr::null_mut::<c_void>();
     if want_col > 0 {
-        let ctle = nonjunk_tle_nth(p_u64(q0[2]), want_col)?;
+        let ctle = nonjunk_tle_nth(unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(q0[2])) }, want_col)?;
         if ctle.is_null() {
             return Ok(gp);
         }
         ctle_expr = p_u64(join_host::structs::target(ctle.cast())?[0]);
     }
     let mut kept = 0u64;
+    let ctle_ref = unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ctle_expr.cast()) };
     for p in unsafe { super::super::list_iter::<c_void>(gp_list) } {
-        let pk = p_u64::<u8>(join_host::structs::tail::path_keys(p.cast())?[3]);
+        let pk = unsafe {
+            sift_pg_base::pg::borrow::PgListRef::from_raw(p_u64(join_host::structs::tail::path_keys(p.cast())?[3]))
+        };
         if (join_host::compare_paths(p.cast(), cheapest.cast(), 0, &[])?[0] as i64) <= 0
-            || (want_col > 0 && pk_lead_matches_expr(pk, ctle_expr.cast())?)
+            || (want_col > 0 && pk_lead_matches_expr(pk, ctle_ref)?)
         {
             kept = list_append(kept, u64_p(p))?;
         }

@@ -168,11 +168,11 @@ impl JoinHost for PgJoinHost<'_> {
     ) -> Result<[u64; 4], Self::Error> {
         match op {
             121..=125 => rels::handle_rels_ext(op, p_u64(a), b, c),
-            160..=169 => rels::handle_period_ext(self.ctx, op, p_u64(a), b, c, in_u64),
-            180..=191 => pairs::handle_pairs_ext(op, p_u64(a), p_u64(b), c, in_u64),
-            200..=212 => seed::handle_seed_ext(op, p_u64(a), b, c, in_u64),
+            160..=169 => rels::handle_period_ext(self.ctx, op, a, b, c, in_u64),
+            180..=191 => pairs::handle_pairs_ext(op, a, b, c, in_u64),
+            200..=212 => seed::handle_seed_ext(op, a, b, c, in_u64),
             220..=226 => rels::handle_td_ext(op, a, b, c, in_u64, in_i32, io_u8),
-            240..=255 => ro::handle_ro_ext(op, p_u64(a), b, c, in_u64),
+            240..=255 => ro::handle_ro_ext(op, a, b, c, in_u64),
             260..=269 => pairs::handle_jp_ext(op, a, b, c, in_u64, in_i32),
             280..=288 => dg::handle_dg_ext(op, a, b, c, in_u64, in_i32, io_u8),
             300..=307 => seed::handle_er_ext(op, p_u64(a), p_u64(b), c, in_u64, in_i32),

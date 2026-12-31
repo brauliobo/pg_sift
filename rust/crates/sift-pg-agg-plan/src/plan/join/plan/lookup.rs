@@ -58,7 +58,7 @@ fn pushes_semi_keys(root: *mut sift_abi::PgNode, sh: &CSiftAggJoinShape, rows: b
     let class = join_host::ext::aggregate_class(u64::from(typid), 0)?[0] as u32;
     let parse = join_host::structs::planner(root)?[0];
     Ok(join_int_key(class, typid)
-        && join_role(ptr::from_ref(sh).cast(), probe)? == ROLE_FACT
+        && join_role(sh, probe)? == ROLE_FACT
         && !date_ts_pair(typid, pg_var_info(d.key[0].cast())?.2)
         && (join_host::structs::query_flags(parse)?[0] >> 8) & 1 != 0
         && join_host::structs::relation(d.rel.cast())?[0] & 0xff == 0
@@ -354,7 +354,17 @@ impl FactPaths for JoinStmt<'_> {
                 children = list_append(children, u64_p(child))?;
                 let x = (*ap).spec.ext;
                 let found = !(*ap).is_table
-                    && sift_agg_found_planned(root.cast(), (*ap).ops, (*ap).relid, x, d as i32, child.cast())?;
+                    && match (
+                        sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()),
+                        sift_pg_base::pg::borrow::PgRef::from_raw((*ap).ops),
+                        x.as_ref(),
+                        sift_pg_base::pg::borrow::PgRef::from_raw(child.cast()),
+                    ) {
+                        (Some(rr), Some(ops_r), Some(xr), Some(cr)) => {
+                            sift_agg_found_planned(rr, ops_r, (*ap).relid, xr, d as i32, cr)?
+                        }
+                        _ => false,
+                    };
                 let dense = !x.is_null() && (&(*x).dim)[d].span > 0.0;
                 lookup[d] = join_dim_lookup_cost(root, sh, js.input_rel, d, found, dense)?;
                 xt0 += lookup[d].0;

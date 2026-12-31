@@ -129,7 +129,7 @@ pub unsafe extern "C" fn sift_ca_agg_exec(node: *mut sift_abi::PgCustomScanState
 pub unsafe extern "C" fn sift_ca_agg_batch_next(ctx: *mut c_void, out: *mut CSiftPipeBatch) -> bool {
     unsafe {
         rs_out(|| {
-            sift_pipe_batch_reset(out);
+            sift_pipe_batch_reset(&mut *out);
             while usize::from((&*out).nrows) < SIFT_VEC_LEN {
                 let slot = sift_ca_agg_exec(ctx.cast());
                 if !slot_has_row(slot.cast()) {

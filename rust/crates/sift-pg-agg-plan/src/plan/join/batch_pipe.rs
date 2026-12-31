@@ -267,16 +267,19 @@ pub fn pipe_batch_init(
     }
     Ok(())
 }
+#[allow(clippy::too_many_arguments)]
 pub fn batch_put_value(
     vtype: u32,
-    data: *mut sift_abi::PgNode,
+    data_r: sift_pg_base::pg::borrow::PgRef<'_, u8>,
     r: u16,
     d: u64,
     typid: u32,
     typbyval: bool,
     typlen: i16,
-    cx: *mut sift_abi::PgNode,
+    cx_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostMemCtx>>,
 ) -> Result<(), SiftError> {
+    let data = data_r.as_ptr().cast::<sift_abi::PgNode>();
+    let cx = cx_r.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
     unsafe {
         let idx = usize::from(r);
         if vtype == SVEC_DATUM {
@@ -315,7 +318,11 @@ pub fn batch_put_value(
         Ok(())
     }
 }
-pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub fn pipe_batch_append_slot(
+    b: &mut CSiftPipeBatch,
+    slot_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+) -> Result<(), SiftError> {
+    let slot = slot_r.as_ptr().cast::<sift_abi::PgNode>();
     unsafe {
         let r = b.nrows;
         if usize::from(r) >= SIFT_VEC_LEN {
@@ -330,16 +337,18 @@ pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: *mut sift_abi::PgNod
             let (is_null, val) = (nulls[c], vals[c] as u64);
             if !is_null {
                 crate::guard::opt_slice_mut(b.col[c].valid_mut_ptr(), SIFT_VEC_WORDS)[ri >> 6] |= 1u64 << (ri & 63);
-                batch_put_value(
-                    b.col[c].ty(),
-                    b.col[c].data_mut_ptr().cast(),
-                    r,
-                    val,
-                    b.typid[c],
-                    b.typbyval[c],
-                    b.typlen[c],
-                    b.batch_cx.cast(),
-                )?;
+                if let Some(data_r) = sift_pg_base::pg::borrow::PgRef::from_raw(b.col[c].data_mut_ptr().cast()) {
+                    batch_put_value(
+                        b.col[c].ty(),
+                        data_r,
+                        r,
+                        val,
+                        b.typid[c],
+                        b.typbyval[c],
+                        b.typlen[c],
+                        sift_pg_base::pg::borrow::PgRef::from_raw(b.batch_cx),
+                    )?;
+                }
             }
         }
         (*b.sel).mask[ri >> 6] |= 1u64 << (ri & 63);
@@ -348,7 +357,14 @@ pub fn pipe_batch_append_slot(b: &mut CSiftPipeBatch, slot: *mut sift_abi::PgNod
     }
 }
 pub unsafe extern "C" fn sift_pipe_batch_append_slot(b: *mut CSiftPipeBatch, slot: *mut sift_abi::HostSlot) {
-    pg_call(|| pipe_batch_append_slot(unsafe { &mut *b }, slot.cast()));
+    pg_call(|| {
+        if let (Some(br), Some(sr)) =
+            (unsafe { b.as_mut() }, unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(slot.cast()) })
+        {
+            pipe_batch_append_slot(br, sr)?;
+        }
+        Ok(())
+    });
 }
 fn slot_col(b: &CSiftPipeBatch, row: u16, c: usize) -> Result<(usize, bool), SiftError> {
     let d = join_host::complex::tail::vec_datum_res(
@@ -397,24 +413,25 @@ struct OuterColsCtx {
     hdr: ExprCbHeader,
     cols: u64,
 }
-pub fn cb_walk_outer_cols(ctx: *mut sift_abi::PgNode, node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    if node.is_null() {
-        return Ok(false);
-    }
-    let c = unsafe { &mut *ctx.cast::<OuterColsCtx>() };
-    if pg_node_tag(node)? == 1 {
-        let (varno, varattno, _, _, _, _, _) = pg_var_info(node)?;
-        if varno == OUTER_VAR && varattno > 0 {
-            c.cols = bms_add(c.cols, i32::from(varattno) - 1)?;
+impl crate::plan::join::pg::ExprWalk for OuterColsCtx {
+    fn step(&mut self, n: u64) -> Result<bool, SiftError> {
+        let node: *mut sift_abi::PgNode = p_u64(n);
+        if node.is_null() {
+            return Ok(false);
         }
-        return Ok(false);
+        if pg_node_tag(node)? == 1 {
+            let (varno, varattno, _, _, _, _, _) = pg_var_info(node)?;
+            if varno == OUTER_VAR && varattno > 0 {
+                self.cols = bms_add(self.cols, i32::from(varattno) - 1)?;
+            }
+            return Ok(false);
+        }
+        Ok(join_host::mutate(n, core::ptr::from_mut(self).cast(), 1, &[])?[0] != 0)
     }
-    Ok(join_host::mutate(u64_p(node), core::ptr::from_mut(c).cast(), 1, &[])?[0] != 0)
 }
 pub fn batch_outer_cols(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut ctx =
-        OuterColsCtx { hdr: ExprCbHeader { step: |c, n| cb_walk_outer_cols(c, p_u64(n)).map(u64::from) }, cols: 0 };
-    cb_walk_outer_cols((&raw mut ctx).cast(), expr)?;
+    let mut ctx = OuterColsCtx { hdr: ExprCbHeader::for_walk::<OuterColsCtx>(), cols: 0 };
+    crate::plan::join::pg::ExprWalk::step(&mut ctx, u64_p(expr))?;
     Ok(crate::pg::node_ptr(ctx.cols))
 }
 pub fn pipe_batch_eval_filters(
@@ -455,10 +472,15 @@ pub fn pipe_batch_eval_filters(
 }
 pub fn batch_puller_init(
     p: &mut CSiftBatchPuller,
-    estate: *mut sift_abi::PgExecutorState,
-    ps: *mut sift_abi::PgNode,
-    cx: *mut sift_abi::PgNode,
+    estate_r: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgExecutorState>,
+    ps_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    cx_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
 ) -> Result<(), SiftError> {
+    let (estate, ps, cx) = (
+        estate_r.as_ptr(),
+        ps_r.as_ptr().cast::<sift_abi::PgNode>(),
+        cx_r.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr),
+    );
     unsafe {
         let unwrapped = unwrap_passthrough(ps)?;
         *p = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -482,7 +504,9 @@ pub fn batch_puller_init(
                         join_host::context_zero(cx, size_of::<CSiftBatchPuller>() as u64)?.cast();
                     crate::guard::opt_slice_mut(p.arm_pullers, nplans)[i] = ap;
                     let arm_ps = crate::guard::opt_slice(p.union_arms, nplans)[i];
-                    batch_puller_init(&mut *ap, estate, arm_ps.cast(), cx)?;
+                    if let Some(arm_r) = sift_pg_base::pg::borrow::PgRef::from_raw(arm_ps.cast()) {
+                        batch_puller_init(&mut *ap, estate_r, arm_r, cx_r)?;
+                    }
                 }
             }
         }
@@ -534,7 +558,9 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
                 p.eof = true;
                 break;
             }
-            pipe_batch_append_slot(out, s.0)?;
+            if let Some(sr) = sift_pg_base::pg::borrow::PgRef::from_raw(s.0.cast()) {
+                pipe_batch_append_slot(out, sr)?;
+            }
         }
         if out.nrows == 0 {
             return Ok(false);
@@ -562,10 +588,9 @@ pub fn batch_puller_reset(p: &mut CSiftBatchPuller) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_pipe_batch_reset(b: *mut CSiftPipeBatch) {
+pub fn sift_pipe_batch_reset(batch: &mut CSiftPipeBatch) {
     unsafe {
         pg_call(|| {
-            let batch = &mut *b;
             batch.nrows = 0;
             let sel = &mut *batch.sel;
             sel.n_raw = 0;
@@ -582,27 +607,25 @@ pub unsafe fn sift_pipe_batch_reset(b: *mut CSiftPipeBatch) {
                 batch.col[c].dense = true;
                 batch.col[c].clear_sel();
             }
-            mcxt_reset(batch.batch_cx)?;
+            mcxt_reset(sift_pg_base::pg::borrow::PgRef::from_raw(batch.batch_cx))?;
             Ok(())
         });
     }
 }
-pub unsafe fn pipe_batch_free(b: *mut CSiftPipeBatch) -> Result<(), SiftError> {
+pub fn pipe_batch_free(batch: &mut CSiftPipeBatch) -> Result<(), SiftError> {
     unsafe {
-        let batch = &mut *b;
-        mcxt_delete(batch.batch_cx)?;
+        mcxt_delete(sift_pg_base::pg::borrow::PgRef::from_raw(batch.batch_cx))?;
         for c in 0..batch.ncols as usize {
             host_free_ptr(batch.data[c]);
         }
         host_free_ptr(batch.valid);
         host_free_ptr(batch.sel);
-        *b = sift_pg_base::zero::FromZeros::new_zeroed();
+        *batch = sift_pg_base::zero::FromZeros::new_zeroed();
         Ok(())
     }
 }
-pub unsafe fn sift_pipe_batch_finalize(b: &mut CSiftPipeBatch) {
+pub fn sift_pipe_batch_finalize(batch: &mut CSiftPipeBatch) {
     unsafe {
-        let batch = &mut *b;
         let n = batch.nrows;
         let nwords = usize::from(n).div_ceil(64);
         let sel = &mut *batch.sel;
@@ -627,38 +650,33 @@ pub unsafe fn sift_pipe_batch_finalize(b: &mut CSiftPipeBatch) {
         }
     }
 }
-pub unsafe fn batch_puller_free(p: *mut CSiftBatchPuller) {
+pub fn batch_puller_free(puller: &mut CSiftBatchPuller) {
     unsafe {
-        let puller = &mut *p;
         if !puller.arm_pullers.is_null() {
             for &arm in guard::opt_slice(puller.arm_pullers, puller.narms.max(0) as usize) {
                 if !arm.is_null() {
-                    batch_puller_free(arm);
+                    batch_puller_free(&mut *arm);
                     host_free_ptr(arm);
                 }
             }
             host_free_ptr(puller.arm_pullers);
         }
-        *p = sift_pg_base::zero::FromZeros::new_zeroed();
+        *puller = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
-pub unsafe fn batch_emitter_reset(e: &mut CSiftBatchEmitter) {
-    unsafe {
-        e.pos = 0;
-        e.have_batch = false;
-        if e.initialized {
-            sift_pipe_batch_reset(&mut e.batch);
-        }
+pub fn batch_emitter_reset(e: &mut CSiftBatchEmitter) {
+    e.pos = 0;
+    e.have_batch = false;
+    if e.initialized {
+        sift_pipe_batch_reset(&mut e.batch);
     }
 }
-pub unsafe fn batch_emitter_free(e: *mut CSiftBatchEmitter) -> Result<(), SiftError> {
-    unsafe {
-        if (*e).initialized {
-            pipe_batch_free(&mut (*e).batch)?;
-        }
-        *e = sift_pg_base::zero::FromZeros::new_zeroed();
-        Ok(())
+pub fn batch_emitter_free(e: &mut CSiftBatchEmitter) -> Result<(), SiftError> {
+    if e.initialized {
+        pipe_batch_free(&mut e.batch)?;
     }
+    *e = sift_pg_base::zero::FromZeros::new_zeroed();
+    Ok(())
 }
 
 sift_pg_base::from_zeros!(CSiftBatchPuller);

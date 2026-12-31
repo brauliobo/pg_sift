@@ -350,81 +350,11 @@ fn ql_ext_tail(
                 out[0] = u64::from(ok);
             }
         }
-<<<<<<< HEAD
         916 => match c {
             0 => {
                 let hz = !ap.ops.is_null() && nodes::store_ops(ap.ops.cast())[0] != 0;
                 let pc = (nodes::restriction(b)[1] & 1) != 0;
                 *out = [(ap.root) as usize as u64, (ap.rel) as usize as u64, u64::from(pc) | (u64::from(hz) << 1), 0];
-=======
-        916 => {
-            let ap = unsafe { &mut *p_ptr };
-            match c {
-                0 => {
-                    let hz = !ap.ops.is_null() && nodes::store_ops(ap.ops.cast())[0] != 0;
-                    let pc = (nodes::restriction(b)[1] & 1) != 0;
-                    *out =
-                        [(ap.root) as usize as u64, (ap.rel) as usize as u64, u64::from(pc) | (u64::from(hz) << 1), 0];
-                }
-                1 => out[0] = (tests_bool_qual_impl(p_ptr, b)?) as usize as u64,
-                2 => {
-                    let qt = tag_of(b_p);
-                    let arg = if qt == TAG_NULL_TEST {
-                        read::null_arg(b_p)
-                    } else if qt == TAG_OPER_EXPR {
-                        list_first((read::op_args(b_p)).cast())?.cast::<c_void>()
-                    } else if qt == TAG_SAOP {
-                        list_first(crate::pg::node_ptr(nodes::comparison(b_p)[2]))?.cast::<c_void>()
-                    } else {
-                        ptr::null_mut()
-                    };
-                    if !ap.index.is_null() && !arg.is_null() && tag_of(arg.cast()) == TAG_VAR {
-                        let va = read::var_attno(arg) as i64 as i32;
-                        let nk = ((nodes::index(ap.index.cast())[1] >> 16) & 0xFFFF) as i32;
-                        if va >= 1 && va <= nk {
-                            ap.key_quals = lappend(ap.key_quals.cast(), in_u64[0])?.cast();
-                        }
-                    }
-                    ap.spec.indexqual = (list_concat(ap.spec.indexqual.cast(), crate::pg::node_ptr(in_u64[1]))?).cast();
-                }
-                3 | 4 => {
-                    let is_u = has_unnest_seed(ap);
-                    let hd = ap.is_table
-                        && is_u
-                        && throwing::subplans(b_p)? == 0
-                        && !crate::ile::safety::has_any_param_impl(b_p.cast())?;
-                    let tjson = !ap.ops.is_null() && ((nodes::features(ap.ops.cast())[0] >> 2) & 1) != 0;
-                    let skip =
-                        c == 4 || hd || (ap.is_table && !tjson) || crate::plan::cte::cols::plan_unnest_keys_rs(a_p)?;
-                    if !skip {
-                        let rel = plan_rel_impl(ap)?;
-                        out[0] =
-                            (crate::plan::qual::jsonb::eval::json_qual((&raw const rel).cast(), b_p)?) as usize as u64;
-                    }
-                    out[1] = u64::from(hd);
-                }
-                5 => ap.spec.jsonqual = lappend(ap.spec.jsonqual.cast(), b)?.cast(),
-                6 => out[0] = u64::from(unsafe { sift_agg_text_clause(ap.rel.cast(), b_p.cast()) }?),
-                7 => ap.batch_quals = lappend(ap.batch_quals.cast(), b)?.cast(),
-                8 => ap.heap_rows = true,
-                9 => {
-                    let mut rest = 0u64;
-                    out[0] = (unsafe { sift_agg_tests_contains_quals(a_p.cast(), b_p.cast(), (&raw mut rest).cast()) }?
-                        .cast::<PgNode>()) as usize as u64;
-                    out[1] = rest;
-                }
-                10 => {
-                    let rel = plan_rel_impl(ap)?;
-                    let ts = crate::plan::qual::contains::contains_quals((&raw const rel).cast(), b_p)?;
-                    out[0] = (ts) as usize as u64;
-                    if ts.is_null() {
-                        out[1] = cols_api::plan_json_vars_or_test_rs(a_p, b, true, true)?;
-                    }
-                }
-                11 => ap.spec.indexqual = (list_concat(ap.spec.indexqual.cast(), b_p)?).cast(),
-                12 => ap.spec.indexqual = lappend(ap.spec.indexqual.cast(), b)?.cast(),
-                _ => {}
->>>>>>> 5cd9a02c7 (plan: rewrites: replace raw pointer parameters with typed refs and lists)
             }
             1 => out[0] = (tests_bool_qual_impl(p_ptr, b)?) as usize as u64,
             2 => {
@@ -456,7 +386,7 @@ fn ql_ext_tail(
                 let tjson = !ap.ops.is_null() && ((nodes::features(ap.ops.cast())[0] >> 2) & 1) != 0;
                 let skip = c == 4 || hd || (ap.is_table && !tjson) || crate::plan::cte::cols::plan_unnest_keys_rs(a_p)?;
                 if !skip {
-                    let rel = plan_rel_impl(p_ptr)?;
+                    let rel = plan_rel_impl(ap)?;
                     out[0] = (crate::plan::qual::jsonb::eval::json_qual((&raw const rel).cast(), b_p)?) as usize as u64;
                 }
                 out[1] = u64::from(hd);
@@ -472,7 +402,7 @@ fn ql_ext_tail(
                 out[1] = rest;
             }
             10 => {
-                let rel = plan_rel_impl(p_ptr)?;
+                let rel = plan_rel_impl(ap)?;
                 let ts = crate::plan::qual::contains::contains_quals((&raw const rel).cast(), b_p)?;
                 out[0] = (ts) as usize as u64;
                 if ts.is_null() {

@@ -229,16 +229,6 @@ pub fn scan_end(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<
     r.state;
     Ok(())
 }
-pub fn shared_dim_open(
-    a0: *const sift_abi::PgNode,
-    a1: *const sift_abi::PgNode,
-    a2: *const sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-) -> Result<(u64, u64), SiftError> {
-    let mut ld = false;
-    let r = sift_agg_shared_dim_open(a0.cast(), a1.cast(), a2.cast(), a3.cast(), &raw mut ld)?;
-    Ok((r as usize as u64, u64::from(ld)))
-}
 pub fn aggstarrun_ps_fields(a0: *mut sift_abi::PgNode, a1: u64) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
@@ -418,16 +408,6 @@ pub fn found_flat_map(a0: u64, a1: *mut sift_abi::PgNode) -> Result<*mut sift_ab
 pub fn star_dim_add(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr(sift_star_dim_add as *mut sift_abi::PgNode, a0, a1)?)
 }
-pub fn found_open(
-    a0: *const sift_abi::PgNode,
-    a1: *const sift_abi::PgNode,
-    a2: u64,
-    a3: *mut sift_abi::PgNode,
-    a4: *mut sift_abi::PgNode,
-    a5: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(sift_agg_found_open(a0.cast(), a1.cast(), a2 as i32, a3.cast(), a4.cast(), a5.cast())?.cast())
-}
 pub fn dimcache_try(
     a0: *mut sift_abi::PgNode,
     a1: *const sift_abi::PgNode,
@@ -435,13 +415,6 @@ pub fn dimcache_try(
     a3: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(unsafe { sift_dimcache_try(a0.cast(), a1.cast(), a2.cast(), a3.cast()) }?.cast())
-}
-pub fn shared_dim_abort(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    sift_agg_shared_dim_abort(a0.cast());
-    Ok(())
-}
-pub fn shared_dim_cx(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(sift_agg_shared_dim_cx(a0.cast()).cast())
 }
 pub fn star_take_row(
     a0: *mut sift_abi::PgNode,
@@ -466,10 +439,6 @@ pub fn add_dimension_row(dim: *mut sift_abi::PgNode, row: *mut sift_abi::PgNode)
 }
 pub fn star_dim_free(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(sift_star_dim_free as *mut sift_abi::PgNode, a0)?;
-    Ok(())
-}
-pub fn shared_dim_publish(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    sift_agg_shared_dim_publish(a0.cast(), a1.cast());
     Ok(())
 }
 pub fn star_dim_peak_extra(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -498,9 +467,6 @@ pub fn budget_room(a0: *mut sift_abi::PgNode, a1: u64) -> Result<u64, SiftError>
 }
 pub fn star_intersect_empty(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(unsafe { sift_star_intersect_empty(a0.cast()) }))
-}
-pub fn found_serves(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(sift_agg_found_serves(a0.cast(), a1.cast())?))
 }
 pub fn found_column(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::found_column(a0, a1)?;

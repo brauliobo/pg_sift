@@ -74,10 +74,10 @@ pub unsafe extern "C" fn sift_agg_star_fact(
         s1_pg_call((), || {
             let r = &mut *r;
             r.set_fact_src(src);
-            if star_leaves::found_serves(spec as *mut sift_abi::PgNode, fact as *mut sift_abi::PgNode)? != 0 {
-                r.fact = *fact;
-            }
             let (sp, f) = (&*spec, &*fact);
+            if crate::plan::join::lookup_found::sift_agg_found_serves(sp, f)? {
+                r.fact = *f;
+            }
             if !f.heap.is_null() && !sp.ext.is_null() {
                 let x = &*sp.ext;
                 if x.ndims == 1

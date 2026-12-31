@@ -6,7 +6,7 @@ use core::ffi::c_char;
 fn dim_flat_bytes(r: &CSiftAggStarRun, d: usize) -> u64 {
     let f = r.found(d);
     if !f.is_null() {
-        return unsafe { sift_agg_found_flat_bytes(f.cast()) };
+        return sift_agg_found_flat_bytes(unsafe { &*f.cast() });
     }
     let dim = &r.dim[d];
     if !dim.lazy.is_null() { 0 } else { sift_star_dim_flat_bytes(dim) }

@@ -10,8 +10,8 @@ use crate::plan::consts::{
 use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
-    CSiftAggKey, ExprCbHeader, bms_is_member, bms_members, bms_num_members, list_first, list_len, list_make_ptrs,
-    list_member_oid, list_nth, pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag, pg_var_info,
+    CSiftAggKey, ExprCbHeader, ExprMutate, bms_is_member, bms_members, bms_num_members, list_first, list_len,
+    list_make_ptrs, list_member_oid, list_nth, pg_copy_object, pg_cost_gucs, pg_expr_type, pg_node_tag, pg_var_info,
 };
 use crate::plan::pb::cost;
 use crate::plan::scope::route_cache::CSiftAggScopeRoute;
@@ -218,12 +218,16 @@ fn compile_fact(
     Ok(ok)
 }
 fn add_push_path(
-    root: *mut sift_abi::HostPlannerInfo,
+    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostPlannerInfo>,
     j: &PushJoin,
-    out: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgNode,
-    ix: *mut sift_abi::HostIndexOptInfo,
+    out_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    extra_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    ix_r: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::HostIndexOptInfo>>,
 ) -> Result<(), SiftError> {
+    let root = root_r.as_ptr();
+    let out: *mut sift_abi::PgNode = out_r.as_ptr().cast();
+    let extra: *mut sift_abi::PgNode = extra_r.as_ptr().cast();
+    let ix = ix_r.map_or(ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
     unsafe {
         let mut spec: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         let (mut scan_tlist, mut int_col) = (0u64, 0i32);
@@ -566,66 +570,72 @@ struct StripNowCtx {
     hdr: ExprCbHeader,
     root: *mut c_void,
 }
-pub fn cb_mutate_strip_safe_now(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64, SiftError> {
-    if n == 0 {
-        return Ok(0);
-    }
-    let root = unsafe { (*ctx.cast::<StripNowCtx>()).root };
-    let tag = pg_node_tag(crate::pg::node_ptr(n))?;
-    let (fid, args) = if tag == 4 {
-        let opno = join_host::structs::operator(crate::pg::node_ptr(n))?[0];
-        let fid = join_host::structs::operator_info(opno, ptr::null_mut())?[0] as u32;
-        (fid, join_host::op_args(crate::pg::node_ptr(n))?)
-    } else if tag == 5 {
-        let f34 = join_host::structs::function(crate::pg::node_ptr(n))?;
-        ((f34[0] & 0xffff_ffff) as u32, crate::pg::node_ptr(f34[2]))
-    } else {
-        (0u32, ptr::null_mut())
-    };
-    let kind = push_now_ts_op_kind(fid, list_len(args.cast())? as i32);
-    if kind != 0 {
-        let mut ts_arg = list_nth(args.cast(), usize::from(kind == 3))?.cast::<sift_abi::PgNode>();
-        let iv_arg = list_nth(args.cast(), usize::from(kind != 3))?.cast::<sift_abi::PgNode>();
-        while !ts_arg.is_null() && pg_node_tag(ts_arg.cast())? == 6 {
-            ts_arg = crate::pg::node_ptr(join_host::relabeltype_arg(ts_arg.cast())?).cast();
+impl ExprMutate for StripNowCtx {
+    fn step(&mut self, n: u64) -> Result<u64, SiftError> {
+        if n == 0 {
+            return Ok(0);
         }
-        let ts_ok = if !ts_arg.is_null() && pg_node_tag(ts_arg.cast())? == 5 {
-            let f34 = join_host::structs::function(ts_arg.cast())?;
-            push_now_fn_ok((f34[0] & 0xffff_ffff) as u32, f34[1] as i32)
-        } else if !ts_arg.is_null() && pg_node_tag(ts_arg.cast())? == 32 {
-            join_host::sqlvaluefunction_op(ts_arg.cast())? != 0
+        let root = self.root;
+        let tag = pg_node_tag(crate::pg::node_ptr(n))?;
+        let (fid, args) = if tag == 4 {
+            let opno = join_host::structs::operator(crate::pg::node_ptr(n))?[0];
+            let fid = join_host::structs::operator_info(opno, ptr::null_mut())?[0] as u32;
+            (fid, join_host::op_args(crate::pg::node_ptr(n))?)
+        } else if tag == 5 {
+            let f34 = join_host::structs::function(crate::pg::node_ptr(n))?;
+            ((f34[0] & 0xffff_ffff) as u32, crate::pg::node_ptr(f34[2]))
         } else {
-            false
+            (0u32, ptr::null_mut())
         };
-        if ts_ok {
-            let tx = join_host::complex::transaction_info(0)?;
-            let now_ok = tx.2 != 0;
-            let now_ts = tx.3 as i64;
-            if now_ok {
-                let parse = join_host::structs::planner(root.cast())?[0];
-                let rtable = crate::pg::node_ptr(join_host::structs::query_flags(parse)?[1]);
-                let plist = list_make_ptrs(&[parse])?;
-                let iv = join_host::complex::tail::interval_day_bounds(iv_arg.cast(), rtable, plist)?;
-                if iv.0 != 0 && push_now_ts_bounds_ok(kind == 2, now_ts, iv.1 as i64, iv.2 as i64) {
-                    let ty = join_host::complex::type_layout(OID_TIMESTAMPTZ)?;
-                    return join_host::make_const(OID_TIMESTAMPTZ, ty.0, now_ts as u64, ty.1).map(|v| u64_p(v[0]));
+        let kind = push_now_ts_op_kind(fid, list_len(args.cast())? as i32);
+        if kind != 0 {
+            let mut ts_arg = list_nth(args.cast(), usize::from(kind == 3))?.cast::<sift_abi::PgNode>();
+            let iv_arg = list_nth(args.cast(), usize::from(kind != 3))?.cast::<sift_abi::PgNode>();
+            while !ts_arg.is_null() && pg_node_tag(ts_arg.cast())? == 6 {
+                ts_arg = crate::pg::node_ptr(join_host::relabeltype_arg(ts_arg.cast())?).cast();
+            }
+            let ts_ok = if !ts_arg.is_null() && pg_node_tag(ts_arg.cast())? == 5 {
+                let f34 = join_host::structs::function(ts_arg.cast())?;
+                push_now_fn_ok((f34[0] & 0xffff_ffff) as u32, f34[1] as i32)
+            } else if !ts_arg.is_null() && pg_node_tag(ts_arg.cast())? == 32 {
+                join_host::sqlvaluefunction_op(ts_arg.cast())? != 0
+            } else {
+                false
+            };
+            if ts_ok {
+                let tx = join_host::complex::transaction_info(0)?;
+                let now_ok = tx.2 != 0;
+                let now_ts = tx.3 as i64;
+                if now_ok {
+                    let parse = join_host::structs::planner(root.cast())?[0];
+                    let rtable = crate::pg::node_ptr(join_host::structs::query_flags(parse)?[1]);
+                    let plist = list_make_ptrs(&[parse])?;
+                    let iv = join_host::complex::tail::interval_day_bounds(iv_arg.cast(), rtable, plist)?;
+                    if iv.0 != 0 && push_now_ts_bounds_ok(kind == 2, now_ts, iv.1 as i64, iv.2 as i64) {
+                        let ty = join_host::complex::type_layout(OID_TIMESTAMPTZ)?;
+                        return join_host::make_const(OID_TIMESTAMPTZ, ty.0, now_ts as u64, ty.1).map(|v| u64_p(v[0]));
+                    }
                 }
             }
         }
+        join_host::mutate(n, ptr::from_mut(self).cast(), 0, &[]).map(|v| v[0])
     }
-    join_host::mutate(n, ctx, 0, &[]).map(|v| v[0])
 }
-fn fact_rinfos_may_raise(root: *mut sift_abi::PgNode, rinfos: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let mut ctx = StripNowCtx { hdr: ExprCbHeader { step: cb_mutate_strip_safe_now }, root: root.cast() };
-    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rinfos.cast()) } {
-        let r48 = join_host::structs::restriction(ri, 0)?;
+fn fact_rinfos_may_raise(
+    root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Node>,
+    rinfos: sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::pg::Node>,
+) -> Result<bool, SiftError> {
+    let root: *mut sift_abi::PgNode = root_r.as_ptr().cast();
+    let mut ctx = StripNowCtx { hdr: ExprCbHeader::for_mutate::<StripNowCtx>(), root: root.cast() };
+    for ri in rinfos.iter().flatten() {
+        let r48 = join_host::structs::restriction(ri.as_ptr().cast(), 0)?;
         let pseudoconst = ((r48[1] >> 3) & 1) != 0;
         if pseudoconst {
             continue;
         }
         let clause = r48[0];
         if join_host::ext::planned_qual_may_raise(root, clause)? != 0 {
-            let stripped = cb_mutate_strip_safe_now((&raw mut ctx).cast(), clause)?;
+            let stripped = ctx.step(clause)?;
             if join_host::ext::planned_qual_may_raise(root, stripped)? != 0 {
                 return Ok(true);
             }
@@ -694,10 +704,19 @@ pub(crate) fn join_push_paths_impl(
             semi_rhs: ptr::null_mut(),
             rows: input_rows,
         };
-        let fact_rinfos = crate::pg::node_ptr(join_host::structs::relation(fact)?[2]);
+        let fact_rinfos_ptr = crate::pg::node_ptr(join_host::structs::relation(fact)?[2]);
+        let (fact_rinfos, root_n) = unsafe {
+            (
+                sift_pg_base::pg::borrow::PgListRef::from_raw(fact_rinfos_ptr.cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(r.cast()),
+            )
+        };
+        let Some(root_n) = root_n else {
+            return Ok(());
+        };
         if !plain_table(r.cast(), fact)?
             || join_host::ext::reads_other_score(r.cast(), u64::from(fi))? != 0
-            || fact_rinfos_may_raise(r.cast(), fact_rinfos)?
+            || fact_rinfos_may_raise(root_n, fact_rinfos)?
             || !push_small_side(r.cast(), dim)?
             || !find_join(r.cast(), &mut j)?
         {
@@ -732,10 +751,21 @@ pub(crate) fn join_push_paths_impl(
             let g = skew_charge(r.cast(), fact, j.fact_attno, dim, input_rows)?;
             charge_probes(fact, g, &mut charged, orel.cast())?;
         }
-        add_push_path(r.cast(), &j, orel.cast(), ex.cast(), ptr::null_mut())?;
-        let ixs = join_host::structs::relation_subquery_ptrs(fact)[2];
-        for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::HostIndexOptInfo>(ixs.cast()) } {
-            add_push_path(r.cast(), &j, orel.cast(), ex.cast(), ix)?;
+        let (rr, or, er, ixs_list) = unsafe {
+            (
+                sift_pg_base::pg::borrow::PgRef::from_raw(r),
+                sift_pg_base::pg::borrow::PgRef::from_raw(orel.cast()),
+                sift_pg_base::pg::borrow::PgRef::from_raw(ex.cast()),
+                sift_pg_base::pg::borrow::PgListRef::<sift_abi::HostIndexOptInfo>::from_raw(
+                    join_host::structs::relation_subquery_ptrs(fact)[2].cast(),
+                ),
+            )
+        };
+        if let (Some(rr), Some(or), Some(er)) = (rr, or, er) {
+            add_push_path(rr, &j, or, er, None)?;
+            for ix in ixs_list.iter().flatten() {
+                add_push_path(rr, &j, or, er, Some(ix))?;
+            }
         }
     }
     Ok(())

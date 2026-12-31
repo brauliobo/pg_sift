@@ -112,7 +112,7 @@ fn clause_has_later_dim(
     let mut roles = Vec::with_capacity(viter.len());
     for v in viter {
         let vno = (pg_fields::var_info(v.cast()) & 0xffff) as u32;
-        let r = if vno == relid { at } else { join_role(ptr::from_ref(sh).cast(), v)? };
+        let r = if vno == relid { at } else { join_role(sh, v)? };
         roles.push(r);
     }
     Ok(exists_rel_has_later_dim(&roles, at))
