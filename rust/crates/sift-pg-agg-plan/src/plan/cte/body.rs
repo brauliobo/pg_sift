@@ -59,7 +59,7 @@ impl CteBodyHost for PgCteHost {
             resolved
         };
         let rest = expressions::copy_node(PgPtr::new(chk_body))?.node();
-        strip_sublinks(rest.cast(), false)?;
+        strip_sublinks(PgPtr::new(rest), false)?;
         for &f in &[FD_Q_TLIST, FD_Q_WCLAUSE, FD_Q_GCLAUSE, FD_Q_DCLAUSE, FD_Q_SCLAUSE, FD_Q_HAVING] {
             fd_set(rest, f, 0);
         }
@@ -104,7 +104,7 @@ impl CteBodyHost for PgCteHost {
         if client::node_tags(expr.node(), false).1 == NK_AGGREF && client::fd_get(expr.node(), FD_AGG_LVLSUP) == 0 {
             let l3 = p_list_of(&[
                 PgPtr::new(client::fd_ptr(expr.node(), FD_AGG_DIRECTARGS)),
-                PgPtr::new(read::agg_args(expr.node()).cast()),
+                PgPtr::new(read::agg_args(expr.node())),
                 PgPtr::new(client::fd_ptr(expr.node(), FD_AGG_FILTER)),
             ])?;
             let raises = checks::query_expr_raises(body, PgPtr::new(l3))? != 0;
@@ -191,7 +191,7 @@ impl CteBodyHost for PgCteHost {
     }
 
     fn cols_read(&mut self, q: PgPtr, rti: u32, all: bool, used: PgPtr) -> Result<(bool, BTreeSet<i32>), SiftError> {
-        let (members, all) = child_cols_read(q.cast(), rti, all, used.cast(), ptr::null_mut(), false)?;
+        let (members, all) = child_cols_read(q, rti, all, used, PgPtr::default(), false)?;
         let cols = take_members(self, PgPtr::new(members), |member| member as i32);
         Ok((all, cols))
     }
@@ -341,7 +341,7 @@ impl CteBodyHost for PgCteHost {
         if checks::query_qual_raises(q, key)? == 0 {
             return Ok(true);
         }
-        if let Some(input) = remap_reader_expr(key.node(), body.node(), rti, 0, true)? {
+        if let Some(input) = remap_reader_expr(key, body, rti, 0, true)? {
             return Ok(checks::query_expr_raises(body, input)? == 0);
         }
         Ok(false)

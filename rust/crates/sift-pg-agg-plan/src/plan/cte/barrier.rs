@@ -26,8 +26,8 @@ use std::collections::BTreeSet;
 impl CteBarrierHost for PgCteHost {
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let mut out = Vec::new();
-        collect_and_clauses(quals.node(), &mut out)?;
-        Ok(out.into_iter().map(PgPtr::new).collect())
+        collect_and_clauses(quals, &mut out)?;
+        Ok(out)
     }
     fn op_info(&mut self, expr: PgPtr) -> Result<BarrierOpInfo, SiftError> {
         let p = expr.node();
@@ -157,6 +157,6 @@ impl CteBarrierHost for PgCteHost {
         run_cte_inlined(self, cte)
     }
     fn remap_reader_expr(&mut self, clause: PgPtr, q: PgPtr, rti: u32) -> Result<Option<PgPtr>, SiftError> {
-        remap_reader_expr(clause.cast(), q.cast(), rti, 0, false)
+        remap_reader_expr(clause, q, rti, 0, false)
     }
 }

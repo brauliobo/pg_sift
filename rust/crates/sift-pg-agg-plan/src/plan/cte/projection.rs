@@ -154,7 +154,7 @@ impl CteProjectionHost for PgCteHost {
         Ok(out)
     }
     fn cols_read(&mut self, q: PgPtr, rti: u32) -> Result<(bool, BTreeSet<i16>), SiftError> {
-        let (members, all) = child_cols_read(q.cast(), rti, true, ptr::null_mut(), ptr::null_mut(), false)?;
+        let (members, all) = child_cols_read(q, rti, true, PgPtr::default(), PgPtr::default(), false)?;
         let cols = crate::plan::cte::body::take_members(self, PgPtr::new(members), |member| member as i16);
         Ok((all, cols))
     }
@@ -168,7 +168,7 @@ impl CteProjectionHost for PgCteHost {
             && expressions::has_window(PgPtr::new(p))? == 0)
     }
     fn replace_te_with_null(&mut self, te: PgPtr) -> Result<(), SiftError> {
-        let nc = make_null_const_like(read::tle_expr(te.node()))?;
+        let nc = make_null_const_like(PgPtr::new(read::tle_expr(te.node())))?;
         client::fd_set_ptr(te.cast(), FD_TE_EXPR, nc);
         Ok(())
     }

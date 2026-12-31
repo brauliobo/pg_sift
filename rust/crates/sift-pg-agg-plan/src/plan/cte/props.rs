@@ -64,19 +64,19 @@ impl CtePropsSeriesHost for PgCteHost {
         if !gs || (na != 2 && na != 3) {
             return Ok(None);
         }
-        let Some(a0) = fold_values_expr(p_list_nth(args, 0))? else {
+        let Some(a0) = fold_values_expr(PgPtr::new(p_list_nth(args, 0)))? else {
             return Ok(None);
         };
-        let Some(a1) = fold_values_expr(p_list_nth(args, 1))? else {
+        let Some(a1) = fold_values_expr(PgPtr::new(p_list_nth(args, 1)))? else {
             return Ok(None);
         };
         let a2 = if na == 3 {
-            let Some(v) = fold_values_expr(p_list_nth(args, 2))? else {
+            let Some(v) = fold_values_expr(PgPtr::new(p_list_nth(args, 2)))? else {
                 return Ok(None);
             };
             v
         } else {
-            ptr::null_mut::<PgNode>()
+            PgPtr::default()
         };
         let fn_kind = if fid == F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL {
             1
@@ -85,7 +85,7 @@ impl CtePropsSeriesHost for PgCteHost {
         } else {
             0
         };
-        Ok(Some(SeriesFnArgs { fn_kind, lo: PgPtr::new(a0), hi: PgPtr::new(a1), step: PgPtr::new(a2) }))
+        Ok(Some(SeriesFnArgs { fn_kind, lo: a0, hi: a1, step: a2 }))
     }
     fn const_series_info(&mut self, n: PgPtr) -> Result<SeriesConstInfo, SiftError> {
         let mut out = SeriesConstInfo::default();
@@ -386,7 +386,10 @@ impl CtePropsHost for PgCteHost {
         }
         let rd_fn = fd_ptr(rd_rtf, FD_RTF_EXPR);
         let er_fn = fd_ptr(er_rtf, FD_RTF_EXPR);
-        if node_tags(rd_fn).1 != NK_FUNC || node_tags(er_fn).1 != NK_FUNC || !no_sql_func(rfns)? || !no_sql_func(ffns)?
+        if node_tags(rd_fn).1 != NK_FUNC
+            || node_tags(er_fn).1 != NK_FUNC
+            || !no_sql_func(PgPtr::new(rfns))?
+            || !no_sql_func(PgPtr::new(ffns))?
         {
             return Ok(false);
         }
@@ -398,8 +401,7 @@ impl CtePropsHost for PgCteHost {
         {
             return Ok(false);
         }
-        let Some(rem) = remap_reader_expr(read::func_args(rd_fn).cast(), body.cast(), reader_varno, depth, false)?
-        else {
+        let Some(rem) = remap_reader_expr(PgPtr::new(read::func_args(rd_fn)), body, reader_varno, depth, false)? else {
             return Ok(false);
         };
         let (fok, rem_f) = run_fold_consts(self, rem, 2, 0)?;
@@ -484,10 +486,10 @@ impl CtePropsHost for PgCteHost {
         fn_val: PgPtr,
         row: PgPtr,
     ) -> Result<Option<PgPtr>, SiftError> {
-        series_subst_mutator(expr.cast(), varno, keep_varno, fn_varno, fn_ptr.cast(), fn_val.node(), row.cast())
+        series_subst_mutator(expr, varno, keep_varno, fn_varno, fn_ptr, fn_val, row)
     }
     fn fold_values_expr(&mut self, expr: PgPtr) -> Result<Option<PgPtr>, SiftError> {
-        Ok(fold_values_expr(expr.node())?.map(|p| PgPtr::new(p)))
+        fold_values_expr(expr)
     }
     fn contain_var_clause(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
         Ok(expressions::has_vars(expr)? != 0)

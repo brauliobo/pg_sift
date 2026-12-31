@@ -125,7 +125,7 @@ pub fn sift_cte_cols_read(
     all: bool,
     u: Option<PgRef<'_, PgNode>>,
 ) -> Result<(*mut PgNode, bool), SiftError> {
-    child_cols_read(opt_ptr(q), rti, all, opt_ptr(u), ptr::null_mut(), false)
+    child_cols_read(opt_pg(q), rti, all, opt_pg(u), PgPtr::default(), false)
 }
 pub unsafe extern "C" fn sift_cte_float_agg_ok(a: *mut sift_abi::PgNode, q: *mut sift_abi::PgNode, qa: bool) -> bool {
     planner_entry(|| run_float_agg_ok(&mut PgCteHost, from_ptr(a), from_ptr(q), qa))

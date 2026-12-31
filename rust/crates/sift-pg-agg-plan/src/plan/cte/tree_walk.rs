@@ -2,6 +2,7 @@
 
 #![cfg(feature = "host-pg")]
 
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::cte::leaf::{NK_QUERY, NK_RTE};
 use crate::plan::host::pg;
 use core::ptr;
@@ -9,6 +10,7 @@ use sift_abi::PgNode;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use sift_host::SiftError;
+use sift_plan_ir::pg_ast::PgPtr;
 
 /// What a `walk_expr` visitor answers per node (`AP_WALK_*` in `agg_plan_pg_ast.c`).
 #[repr(u32)]
@@ -74,7 +76,7 @@ unsafe extern "C-unwind" fn visit_dyn(node: *mut PgNode, cx: *mut PgNode) -> u32
 #[cold]
 #[inline(never)]
 fn deep_expr_fallback(
-    node: *mut PgNode,
+    node: PgPtr,
     skip_const_list: bool,
     target: u64,
     f: WalkFn<'_>,
@@ -82,7 +84,7 @@ fn deep_expr_fallback(
 ) -> bool {
     let mut dcx = DynVisitor { f, err: None };
     let res = match catch_unwind(AssertUnwindSafe(|| {
-        pg::deep_expr_children(node, visit_dyn as *mut PgNode, (&raw mut dcx).cast(), skip_const_list, target)
+        pg::deep_expr_children(node.node(), visit_dyn as *mut PgNode, (&raw mut dcx).cast(), skip_const_list, target)
     })) {
         Ok(r) => r,
         Err(panic) => resume_unwind(panic),
@@ -104,12 +106,12 @@ fn deep_expr_fallback(
 /// Runs `cx.v` over an expression tree directly in Rust for all common AST nodes,
 /// using `host::client::try_visit_expr_children` with no `catch_unwind`
 /// inside the recursion (the single outer `catch_unwind` lives in `deep_walk_with`).
-fn deep_walk_rs<V: WalkVisitor>(node: *mut PgNode, depth: u32, cx: &mut DeepWalkState<V>) -> bool {
+fn deep_walk_rs<V: WalkVisitor>(node: PgPtr, depth: u32, cx: &mut DeepWalkState<V>) -> bool {
     if node.is_null() {
         return false;
     }
-    let (raw_tag, ast, _, _, _) = crate::plan::host::client::node_tags(node, false);
-    if ast == 46 && cx.skip_const_list && crate::plan::host::rewrite::throwing::is_const_list(node) {
+    let (raw_tag, ast, _, _, _) = crate::plan::host::client::node_tags(node.node(), false);
+    if ast == 46 && cx.skip_const_list && crate::plan::host::rewrite::throwing::is_const_list(node.node()) {
         return false;
     }
     let should_visit = if cx.target == 0 || ast == NK_QUERY || ast == NK_RTE {
@@ -122,7 +124,7 @@ fn deep_walk_rs<V: WalkVisitor>(node: *mut PgNode, depth: u32, cx: &mut DeepWalk
         u64::from(if code == 0 { 99 } else { code }) == cx.target
     };
     if should_visit {
-        match cx.v.visit_tagged(node, ast) {
+        match cx.v.visit_tagged(node.node(), ast) {
             Ok(WalkCtrl::Stop) => return true,
             Ok(WalkCtrl::Skip) => return false,
             Ok(WalkCtrl::Recurse) => {}
@@ -134,11 +136,11 @@ fn deep_walk_rs<V: WalkVisitor>(node: *mut PgNode, depth: u32, cx: &mut DeepWalk
     }
     if depth <= 64 {
         let next = depth + 1;
-        if let Ok(Some(hit)) =
-            crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(node, false, |child| {
-                Ok(deep_walk_rs(child, next, cx))
-            })
-        {
+        if let Ok(Some(hit)) = crate::plan::host::client::try_visit_expr_children::<core::convert::Infallible>(
+            node.node(),
+            false,
+            |child| Ok(deep_walk_rs(PgPtr::new(child), next, cx)),
+        ) {
             return hit;
         }
     }
@@ -148,7 +150,8 @@ fn deep_walk_rs<V: WalkVisitor>(node: *mut PgNode, depth: u32, cx: &mut DeepWalk
 
 /// Pure-Rust equivalent of PostgreSQL `query_tree_walker_impl` + `range_table_walker_impl`
 /// for `CMD_SELECT` queries without `GROUP` RTEs (falling back to C for DML/DDL/GROUP RTE).
-fn walk_query_rs<V: WalkVisitor>(q: *mut PgNode, flags: i32, cx: &mut DeepWalkState<V>) -> Option<bool> {
+fn walk_query_rs<V: WalkVisitor>(q: PgPtr, flags: i32, cx: &mut DeepWalkState<V>) -> Option<bool> {
+    let q = q.node();
     use crate::plan::consts::{
         QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT, QTW_IGNORE_JOINALIASES_INT, QTW_IGNORE_RANGE_TABLE_INT,
         QTW_IGNORE_RT_SUBQUERIES_INT,
@@ -167,7 +170,7 @@ fn walk_query_rs<V: WalkVisitor>(q: *mut PgNode, flags: i32, cx: &mut DeepWalkSt
     macro_rules! walk {
         ($n:expr) => {{
             let child: *mut PgNode = ($n).cast();
-            if !child.is_null() && deep_walk_rs(child, 1, cx) {
+            if !child.is_null() && deep_walk_rs(PgPtr::new(child), 1, cx) {
                 return Some(true);
             }
         }};
@@ -245,7 +248,7 @@ fn walk_query_rs<V: WalkVisitor>(q: *mut PgNode, flags: i32, cx: &mut DeepWalkSt
 #[cold]
 #[inline(never)]
 fn deep_query_fallback(
-    node: *mut PgNode,
+    node: PgPtr,
     flags: i32,
     target: u64,
     skip_const_list: bool,
@@ -253,7 +256,7 @@ fn deep_query_fallback(
 ) -> Result<bool, SiftError> {
     let mut dcx = DynVisitor { f, err: None };
     let hit = match catch_unwind(AssertUnwindSafe(|| {
-        pg::deep_query(node, visit_dyn as *mut PgNode, (&raw mut dcx).cast(), skip_const_list, target, flags)
+        pg::deep_query(node.node(), visit_dyn as *mut PgNode, (&raw mut dcx).cast(), skip_const_list, target, flags)
     })) {
         Ok(res) => res?,
         Err(panic) => resume_unwind(panic),
@@ -276,6 +279,7 @@ pub(crate) fn deep_walk_with<V: WalkVisitor>(
     if node.is_null() {
         return Ok(false);
     }
+    let node_p = PgPtr::new(node);
     let target_ast = match target {
         1 => 1,   // Query
         10 => 6,  // Var
@@ -294,20 +298,20 @@ pub(crate) fn deep_walk_with<V: WalkVisitor>(
         err: None,
     };
     let Some(flags) = flags else {
-        let hit = deep_walk_rs(node, 0, &mut cx);
+        let hit = deep_walk_rs(node_p, 0, &mut cx);
         return match cx.err {
             Some(e) => Err(e),
             None => Ok(hit),
         };
     };
-    if let Some(hit) = walk_query_rs(node, flags, &mut cx) {
+    if let Some(hit) = walk_query_rs(node_p, flags, &mut cx) {
         return match cx.err {
             Some(e) => Err(e),
             None => Ok(hit),
         };
     }
     let mut cb = |n: *mut PgNode| cx.v.visit(n);
-    deep_query_fallback(node, flags, target, skip_const_list, &mut cb)
+    deep_query_fallback(node_p, flags, target, skip_const_list, &mut cb)
 }
 
 /// Runs `f` over a tree: pure Rust for expression trees and SELECT queries,

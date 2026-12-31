@@ -235,7 +235,7 @@ fn output_of(s: PgPtr, rte: PgPtr, e: PgPtr, name: &str) -> Result<i16, SiftErro
             at += 1;
         }
     }
-    let te = make_tle(expressions::copy_node(e)?.node(), (at + 1) as i16, Some(name), false)?;
+    let te = make_tle(expressions::copy_node(e)?, (at + 1) as i16, Some(name), false)?;
     let new_tl = expressions::insert(PgPtr::new(tlist), at as u64, PgPtr::new(te))?.node();
     fd_set_ptr(s.node(), FD_Q_TLIST, new_tl);
     let eref = fd_ptr(rte.node(), FD_RTE_EREF);
@@ -293,7 +293,7 @@ fn gate_each_expr(elem_rti: u32, dim_rti: u32, e: PgPtr) -> Result<PgPtr, SiftEr
 }
 
 fn reads_walk_rec(node: PgPtr, rti: u32, jrti: u32, around: PgPtr, level: i32) -> Result<bool, SiftError> {
-    crate::plan::cte::tree::walk_with_depth(node.node(), level, QTW_IGNORE_JOINALIASES, &mut |n, d| {
+    crate::plan::cte::tree::walk_with_depth(node, level, QTW_IGNORE_JOINALIASES, &mut |n, d| {
         if node_tags(n).1 == NK_VAR {
             let vno = read::var_no(n) as u32;
             let hit = read::var_levelsup(n) as i32 == d
@@ -412,7 +412,7 @@ impl PgAstHost for LatHost {
                         let orig = read::tle_expr(te);
                         let hoisted = hoist_mut(PgPtr::new(orig), c as u32, PgPtr::new(sub), PgPtr::new(rte))?;
                         cols[(idx - 1) as usize] = PgPtr::new(checks::case_when(found, hoisted.node())?);
-                        fd_set_ptr(te, FD_TE_EXPR, make_null_const_like(orig)?);
+                        fd_set_ptr(te, FD_TE_EXPR, make_null_const_like(PgPtr::new(orig))?);
                     }
                 } else {
                     let sub_quals = fd_ptr(fd_ptr(sub, FD_Q_JOINTREE), FD_FROM_QUALS);
@@ -464,7 +464,7 @@ impl PgAstHost for LatHost {
                     let valid = jsonb::unnest_rte_function_inner(arg(1).cast(), arg(2).cast(), &mut ur)?;
                     if valid {
                         let l2 = p_list_of(&[
-                            PgPtr::new(read::query_target_list(a_ptr).cast()),
+                            PgPtr::new(read::query_target_list(a_ptr)),
                             PgPtr::new(fd_ptr(a_ptr, FD_Q_HAVING)),
                         ])?;
                         let cast = walk_expr(l2, false, &mut |n| {

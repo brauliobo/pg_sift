@@ -20,7 +20,7 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
         }
         let qp = crate::pg::u64_ptr::<c_void>(q);
         Ok(QueryHead {
-            flags: pack_qflags_rs(PgPtr::new(qp.cast())),
+            flags: pack_qflags_rs(PgPtr::new(qp)),
             rtable: u64_p(read::query_rtable(qp)),
             jointree: u64_p(read::query_jointree(qp)),
             tlist: u64_p(read::query_target_list(qp)),

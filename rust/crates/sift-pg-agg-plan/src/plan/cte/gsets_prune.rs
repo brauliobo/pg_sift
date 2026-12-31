@@ -111,7 +111,7 @@ fn strip_nulling_field(node: PgPtr, lvl_fd: u16, null_fd: u16, group_rti: i32, d
     Ok(())
 }
 fn strip_group_nulling_walk(node: PgPtr, group_rti: i32, depth: i32) -> Result<(), SiftError> {
-    crate::plan::cte::tree::walk_with_depth(node.node(), depth, 0, &mut |n, d| {
+    crate::plan::cte::tree::walk_with_depth(node, depth, 0, &mut |n, d| {
         let (_, k, _) = node_tags(n.cast());
         if k == NK_VAR {
             strip_nulling_field(PgPtr::new(n), FD_VAR_LVLSUP, FD_VAR_NULLING, group_rti, d)?;
@@ -174,7 +174,7 @@ impl GsetHost for PgCteHost {
             && fd_get(p, FD_Q_DCLAUSE) == 0
             && fd_get(p, FD_Q_HAS_DIST_ON) == 0
             && checks::having_safe(p.cast())? != 0
-            && !pg_contain_volatile(PgPtr::new(read::query_target_list(p).cast()))?
+            && !pg_contain_volatile(PgPtr::new(read::query_target_list(p)))?
             && !(fd_get(p, FD_Q_HAS_WIN) != 0 && window_clauses_volatile(q)?)
             && checks::sorts_raise(PgPtr::new(p))? == 0
         {
@@ -191,7 +191,7 @@ impl GsetHost for PgCteHost {
                 FD_Q_HAVING,
                 expressions::copy_node(PgPtr::new(fd_ptr(p, FD_Q_HAVING).cast::<PgNode>()))?.cast::<sift_abi::PgNode>(),
             );
-            pe = !postagg_raises(chk.cast(), false, false, true)?;
+            pe = !postagg_raises(PgPtr::new(chk), false, false, true)?;
             pg::free(chk)?;
         }
         Ok((qs, ps, pe))

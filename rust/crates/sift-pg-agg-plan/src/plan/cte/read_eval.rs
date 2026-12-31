@@ -336,7 +336,7 @@ impl CteReadEvalHost for PgCteHost {
         let chk = expressions::copy_node(f)?.node();
         let tail = expressions::copy_tail(stack, 1)?.node();
         jsonb::strip_srfs(chk, tail, owner.node(), body.node(), name.node())?;
-        strip_sublinks(chk, true)?;
+        strip_sublinks(PgPtr::new(chk), true)?;
         let raw_tlist = read::query_target_list(chk).cast::<PgNode>();
         let raw_having = fd_ptr(chk, FD_Q_HAVING);
         let mut stripped = false;
@@ -438,7 +438,7 @@ impl CteReadEvalHost for PgCteHost {
         Ok(out)
     }
     fn te_kept_and_expr(&self, te: PgPtr, all: bool, used: PgPtr) -> (bool, PgPtr) {
-        (cte_kept(te.cast(), all, used.cast()), PgPtr::new(read::tle_expr(te.node())))
+        (cte_kept(te, all, used), PgPtr::new(read::tle_expr(te.node())))
     }
     fn te_by_resno(&self, tlist: PgPtr, attno: i16) -> PgPtr {
         PgPtr::new(
@@ -451,7 +451,7 @@ impl CteReadEvalHost for PgCteHost {
         (read::tle_resjunk(te.node()) != 0, PgPtr::new(read::tle_expr(te.node())))
     }
     fn cte_body_may_raise_pg(&mut self, chk: PgPtr) -> Result<bool, SiftError> {
-        body_may_raise(chk.node())
+        body_may_raise(chk)
     }
     fn has_any_sublink_in_expr(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
         expr_probe_rs(expr, 1, 0, 0)

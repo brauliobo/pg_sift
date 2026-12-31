@@ -107,7 +107,7 @@ fn expr_nonnull_rs(n: PgPtr, input: PgPtr) -> Result<bool, SiftError> {
             } else {
                 ptr::null_mut()
             };
-            return expr_nonnull_rs(PgPtr::new(read::tle_expr(te).cast()), PgPtr::new(child));
+            return expr_nonnull_rs(PgPtr::new(read::tle_expr(te)), PgPtr::new(child));
         }
     }
     Ok(false)

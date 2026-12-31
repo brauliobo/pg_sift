@@ -46,7 +46,7 @@ fn outer_ref_walk(
     depth: i32,
 ) -> Result<bool, SiftError> {
     let qf = if !owner.is_null() { QTW_EXAMINE_RTES_BEFORE } else { 0 };
-    crate::plan::cte::tree::walk_with_depth(node.node(), depth, qf, &mut |n, d| {
+    crate::plan::cte::tree::walk_with_depth(node, depth, qf, &mut |n, d| {
         let (_, k, _) = node_tags(n.cast());
         if (k == NK_VAR && (read::var_levelsup(n) as i32) > d)
             || (k == NK_PHV && (fd_get(n, FD_PHV_LVLSUP) as i32) > d)
@@ -302,7 +302,7 @@ impl CteHoistHost for PgCteHost {
             cmods = expressions::append_int(PgPtr::new(cmods), ti[1])?.node();
             ccolls = expressions::append_oid(PgPtr::new(ccolls), ti[2])?.node();
             let v = crate::pg::node_ptr(make_var(1, attno, ti[0] as u32, ti[1] as i32, ti[2] as u32, 0)?);
-            let te = make_tle(v, attno, Some(&cname), false)?;
+            let te = make_tle(PgPtr::new(v), attno, Some(&cname), false)?;
             tlist = p_lappend(tlist, te)?;
         }
         fd_set_ptr(cte, FD_CTE_COLNAMES, cnames);

@@ -247,7 +247,7 @@ impl CteScanHost for PgCteHost {
         let raises = if node_tags(cteq).1 == NK_QUERY {
             let parents = pg_list_from(outer.iter().rev().copied())?.cast::<sift_abi::PgNode>();
             let chk = resolve_values_rtes_rs(cteq, parents)?.cast::<sift_abi::PgNode>();
-            let r = body_may_raise(chk.cast())?;
+            let r = body_may_raise(PgPtr::new(chk))?;
             p_list_free(parents);
             r
         } else {

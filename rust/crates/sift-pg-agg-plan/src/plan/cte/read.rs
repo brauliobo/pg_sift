@@ -339,7 +339,14 @@ impl PgAstHost for ReadHost {
             211 => {
                 let all = in_u64.first().copied().unwrap_or(0) != 0;
                 let guar = in_u64.get(1).copied().unwrap_or(0) != 0;
-                let (bms, aout) = child_cols_read(a_ptr, c as u32, all, b_ptr, self.folded_cache, guar)?;
+                let (bms, aout) = child_cols_read(
+                    PgPtr::new(a_ptr),
+                    c as u32,
+                    all,
+                    PgPtr::new(b_ptr),
+                    PgPtr::new(self.folded_cache),
+                    guar,
+                )?;
                 out[0] = u64_p(bms);
                 out[1] = u64::from(aout);
             }

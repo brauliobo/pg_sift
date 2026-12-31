@@ -51,7 +51,7 @@ impl CteFoldHost for PgCteHost {
         Ok(planner_replaces(p.cast())?
             || checks::outer_refs(PgPtr::new(p), depth as i64 as u64)? != 0
             || pg_contain_volatile(n)?
-            || !no_sql_func(p.cast())?)
+            || !no_sql_func(n)?)
     }
     fn has_user_func(&mut self, n: PgPtr, stop_at_query: bool) -> Result<bool, SiftError> {
         let jbo = pg::lookup_procedure(0)?.json_builder as u32;
@@ -103,7 +103,7 @@ impl CteFoldHost for PgCteHost {
     fn query_fold_list3(&mut self, q: PgPtr) -> Result<PgPtr, SiftError> {
         let p = q.node();
         Ok(PgPtr::new(p_list_of(&[
-            PgPtr::new(read::query_target_list(p).cast()),
+            PgPtr::new(read::query_target_list(p)),
             PgPtr::new(fd_ptr(p, FD_Q_JOINTREE)),
             PgPtr::new(fd_ptr(p, FD_Q_HAVING)),
         ])?))
@@ -203,16 +203,16 @@ impl CteFoldHost for PgCteHost {
             let tail = expressions::copy_tail(PgPtr::new(ctx.stack_list), 1)?.node();
             jsonb::strip_srfs(c, tail, ctx.owner, ctx.body, ctx.name_ptr)?;
             fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<PgNode>());
-            strip_sublinks(c, true)?;
+            strip_sublinks(PgPtr::new(c), true)?;
             c
         } else {
             let c = expressions::alloc_zero(q_sz)?;
             expressions::copy_bytes(c, f.node(), q_sz)?;
             fd_set_ptr(c, FD_Q_CTES, ptr::null_mut::<PgNode>());
             if has_dummy_rte {
-                let dummy = dummy_cte_rte(ptr::null_mut())?;
+                let dummy = dummy_cte_rte(PgPtr::default())?;
                 let mut rt = ptr::null_mut();
-                for r in p_list_vec(PgPtr::new(read::query_rtable(f.node()).cast())) {
+                for r in p_list_vec(PgPtr::new(read::query_rtable(f.node()))) {
                     let rk = read::rte_kind(r.node());
                     let replace = rk == PG_RTE_SUBQUERY || (rk == PG_RTE_CTE && fd_get(r.node(), FD_RTE_SELF_REF) == 0);
                     rt = p_lappend(rt, if replace { dummy } else { r.node() })?;
@@ -256,7 +256,7 @@ impl CteFoldHost for PgCteHost {
             return Ok(true);
         }
         let l5 = p_list_of(&[
-            PgPtr::new(read::query_rtable(chk.node()).cast()),
+            PgPtr::new(read::query_rtable(chk.node())),
             PgPtr::new(client::fd_ptr(chk.node(), FD_Q_JOINTREE)),
             PgPtr::new(client::fd_ptr(chk.node(), FD_Q_SETOPS)),
             PgPtr::new(lo),
@@ -276,7 +276,7 @@ impl CteFoldHost for PgCteHost {
         if !skip_tlist && checks::sorts_raise(chk)? != 0 {
             return Ok(true);
         }
-        postagg_raises(chk.node(), skip_tlist, rest_only, float_fold)
+        postagg_raises(chk, skip_tlist, rest_only, float_fold)
     }
     fn cleanup_own_raises_chk(
         &mut self,

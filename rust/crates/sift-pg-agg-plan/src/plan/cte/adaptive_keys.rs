@@ -183,7 +183,7 @@ fn make_route_cte(route_name: &str, key_cte: PgPtr, key_name: &str, threshold: i
     let krte = make_cte_rte_from_query(key_name, key_q, 2)?;
     let probe_q = select_from(krte)?.node();
     let c1 = make_int_const(INT4OID, true, 1)?;
-    fd_set_ptr(probe_q, FD_Q_TLIST, p_lappend(ptr::null_mut(), make_tle(c1, 1, None, false)?)?);
+    fd_set_ptr(probe_q, FD_Q_TLIST, p_lappend(ptr::null_mut(), make_tle(PgPtr::new(c1), 1, None, false)?)?);
     fd_set_ptr(probe_q, FD_Q_LIMIT_OFF, make_int_const(INT8OID, false, threshold)?);
     fd_set(probe_q, FD_Q_LIMIT_OPT, PG_LIMIT_COUNT);
     let sl = expressions::new_sublink()?.node();
@@ -194,7 +194,7 @@ fn make_route_cte(route_name: &str, key_cte: PgPtr, key_name: &str, threshold: i
     fd_set(route_q, FD_Q_CMD_TYPE, PG_CMD_SELECT);
     fd_set(route_q, FD_Q_HAS_SUBLINKS, 1);
     fd_set_ptr(route_q, FD_Q_JOINTREE, expressions::from_expr(Default::default(), Default::default())?.node());
-    fd_set_ptr(route_q, FD_Q_TLIST, p_lappend(ptr::null_mut(), make_tle(sl, 1, Some("use_scan"), false)?)?);
+    fd_set_ptr(route_q, FD_Q_TLIST, p_lappend(ptr::null_mut(), make_tle(PgPtr::new(sl), 1, Some("use_scan"), false)?)?);
     let rcte = expressions::new_cte()?.node();
     let rnm = with_cstr(route_name, |s| expressions::copy_string(s.cast()))?;
     fd_set_ptr(rcte, FD_CTE_NAME, rnm);
@@ -222,7 +222,7 @@ fn make_route_sublink(route_name: &str) -> Result<PgPtr, SiftError> {
     fd_set_ptr(rte, FD_RTE_COLCOLLS, expressions::append_oid(Default::default(), 0)?.node());
     let sub = select_from(PgPtr::new(rte))?.node();
     let v = crate::pg::node_ptr(make_var(1, 1, BOOLOID, -1, 0, 0)?);
-    fd_set_ptr(sub, FD_Q_TLIST, p_lappend(ptr::null_mut(), make_tle(v, 1, Some("use_scan"), false)?)?);
+    fd_set_ptr(sub, FD_Q_TLIST, p_lappend(ptr::null_mut(), make_tle(PgPtr::new(v), 1, Some("use_scan"), false)?)?);
     let sl = expressions::new_sublink()?.node();
     fd_set(sl, FD_SL_TYPE, PG_SL_EXPR);
     fd_set_ptr(sl, FD_SL_SUBSELECT, sub);

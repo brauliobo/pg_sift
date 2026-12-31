@@ -13,7 +13,7 @@ impl pg::CteRead for PgCteHost {
     fn query_head(&self, q: u64) -> Result<[u64; 4], Self::Error> {
         let qp = crate::pg::u64_ptr::<c_void>(q);
         Ok([
-            pack_qflags_rs(PgPtr::new(qp.cast())),
+            pack_qflags_rs(PgPtr::new(qp)),
             u64_p(read::query_rtable(qp)),
             u64_p(read::query_jointree(qp)),
             u64_p(read::query_target_list(qp)),

@@ -289,9 +289,9 @@ impl PgAstHost for SeriesHost {
                 })?);
             }
             303 => {
-                if let Some(f) = fold_values_expr(a_ptr)? {
+                if let Some(f) = fold_values_expr(PgPtr::new(a_ptr))? {
                     out[0] = 1;
-                    out[1] = u64_p(f);
+                    out[1] = u64_p(f.node());
                 }
             }
             304 => {
@@ -362,13 +362,13 @@ impl PgAstHost for SeriesHost {
                         Some(PgPtr::new(read::tle_expr(a_ptr)))
                     } else {
                         series_subst_mutator(
-                            read::tle_expr(a_ptr),
+                            PgPtr::new(read::tle_expr(a_ptr)),
                             c as u32,
                             keep_v,
                             0,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            row,
+                            PgPtr::default(),
+                            PgPtr::default(),
+                            PgPtr::new(row),
                         )?
                     };
                     if let Some(ex) = expr {

@@ -74,7 +74,7 @@ pub unsafe extern "C" fn probe_once_relation_stats(
 /// Test builds put an invalid address where PostgreSQL may leave garbage: a hook that reads it crashes every time.
 #[cfg(feature = "testing")]
 mod poison {
-    use super::{FD_VSD_REL, PgNode, PgPtr, fd_set_ptr};
+    use super::{FD_VSD_REL, NodePtr, PgNode, PgPtr, fd_set_ptr};
     use crate::plan::cte::leaf::fd_ptr;
     use core::ptr;
 

@@ -35,7 +35,7 @@ impl CteJoinPinHost for PgCteHost {
     fn body_raises_non_union(&mut self, q: PgPtr, ancestors: &[PgPtr]) -> Result<bool, SiftError> {
         let anc_list = pg_list_from(ancestors.iter().copied())?.node();
         let resolved = crate::plan::cte::engines::resolve_values_rtes_rs(q.cast(), anc_list.cast())?.cast::<c_void>();
-        let raises = body_may_raise(resolved.cast())?
+        let raises = body_may_raise(PgPtr::new(resolved))?
             && !run_values_query_quiet_direct(
                 (q.node()) as usize as u64,
                 crate::plan::host::client::ptr_list_slice(anc_list.cast()),
