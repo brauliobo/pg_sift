@@ -103,8 +103,9 @@ unsafe extern "C" fn store_gf_load_whole(ctx: *mut c_void, _g: u32, dense: bool,
                 .map(|k| {
                     let pcol = phys_preds[k].col;
                     let c = pcol + 1;
-                    let already =
-                        !gb.chunk_slices.is_null() && pcol >= 0 && !(*gb.chunk_slices.add(c as usize)).is_null();
+                    let already = !gb.chunk_slices.get().is_null()
+                        && pcol >= 0
+                        && !(*gb.chunk_slices.get().add(c as usize)).is_null();
                     if !decided[k] && !exceptions[k] && cf_ok[k] && pcol >= 0 && !already {
                         let cref = &*chunks_base.add(c as usize);
                         PredChunkCand { chunk_idx: c, off: cref.off, len: cref.len, eligible: true }
@@ -113,7 +114,7 @@ unsafe extern "C" fn store_gf_load_whole(ctx: *mut c_void, _g: u32, dense: bool,
                     }
                 })
                 .collect();
-            let Some(want) = plan_whole_granule_chunks(&cands, gb.gran_base, gb.prefix_len, dense) else {
+            let Some(want) = plan_whole_granule_chunks(&cands, gb.gran_base.get(), gb.prefix_len.get(), dense) else {
                 return false;
             };
             if want.is_empty() {

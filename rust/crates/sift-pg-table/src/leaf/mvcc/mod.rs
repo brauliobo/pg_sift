@@ -190,7 +190,7 @@ unsafe fn dirty_dead_res(
             let dptr: *const sift_pg_base::abi::sift_types::CSiftPartDesc =
                 (&(*g.pin).desc as *const crate::types::CPartDesc).cast();
             if dvd_part_takes(&*dptr) {
-                (*g.pin).dv_current = false;
+                (*g.pin).dv_current.set(false);
             }
         }
         let dvg = if g.pin.is_null() { ptr::null() } else { pin_dv_granule_res((*v).rel, g.pin.cast(), g.granule_id)? };

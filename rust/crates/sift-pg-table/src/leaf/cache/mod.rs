@@ -302,7 +302,7 @@ unsafe fn pin_key_base(rel: *mut HostRel, pin: *mut u8, uc: &mut bool, rh: *mut 
         let mut cloc = CRelFileLocator::default();
         sift_f2_pg_rel_info(rel, &mut cloc, ptr::null_mut(), rh, ptr::null_mut());
         let p = &*pin.cast::<CSiftF2PartPin>();
-        *uc = p.uncached;
+        *uc = p.uncached.get();
         let loc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
         (loc, p.part_gen, p.desc.header_blk)
     }

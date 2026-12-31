@@ -36,7 +36,7 @@ pub use self::sift_cache_commit as sift_r3_gb_cache_commit;
 pub use self::sift_cache_resync_context as sift_r3_gb_cache_resync_cx;
 pub use self::sift_cache_room as sift_r3_gb_cache_room;
 pub use self::sift_f2_pin_uncache as sift_r3_gb_pin_uncache;
-pub use sift_pg_table::types::{CGbufPtr, CPinPtr};
+pub use sift_pg_table::types::{CSiftF2GranuleBuf, CSiftF2PartPin};
 #[inline]
 pub unsafe fn sift_cache_delete_cx_raw(cx: *mut sift_abi::HostMemCtx) {
     unsafe { sift_cache_delete_context(cx) };

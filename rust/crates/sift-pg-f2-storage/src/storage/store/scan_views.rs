@@ -27,7 +27,7 @@ use sift_pg_base::{pg::mem::palloc_as, zero::FromZeros};
 fn leaf_has_col_delta(p: *const CSiftStorePart, leaf: usize) -> bool {
     unsafe {
         let gb = &*(*(*p).r).gb;
-        if gb.patch.is_null() || gb.patch_arg.is_null() {
+        if gb.patch.is_none() || gb.patch_arg.is_null() {
             return false;
         }
         let gm = &*gb.patch_arg.cast::<CSiftColDeltaGranMap>();
@@ -218,7 +218,7 @@ fn sparse_decoded_view(
     unsafe {
         let (s, o, gb, gcx) = (&*(*p).s, &*(*(*p).s).o, &*(*(*p).r).gb, (*(*p).r).gcx);
         let want_codes =
-            kind as u32 == SIFT_CELL_STR && !o.dict_leaves.is_null() && *o.dict_leaves.add(leaf) && gb.patch.is_null();
+            kind as u32 == SIFT_CELL_STR && !o.dict_leaves.is_null() && *o.dict_leaves.add(leaf) && gb.patch.is_none();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         let res = (|| -> Result<CColView, SiftError> {
             let cdef = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s.store).schema)

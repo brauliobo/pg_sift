@@ -24,7 +24,7 @@ use crate::lock::api::sift_tbl_rowlock_peek;
 use crate::lock::row::CItemPointer;
 use crate::row::orch::{CRowOp, sift_row_dead_to_all, sift_row_state_result};
 use crate::row::state::SiftRowStateC;
-use crate::types::{CGbufPtr, CSiftF2Loc, CSiftF2PartPin, CSiftPart, CSiftTblVis};
+use crate::types::{CSiftF2GranuleBuf, CSiftF2Loc, CSiftPart, CSiftTblVis};
 #[cfg(feature = "testing")]
 use core::ffi::c_char;
 use core::ffi::{c_int, c_void};
@@ -77,35 +77,35 @@ unsafe fn read_state_inner(
     rs: &mut SiftRowStateC,
 ) -> Result<(), SiftError> {
     *rs = crate::row::state::SiftRowStateC::default();
-    let gb = CGbufPtr(loc.gb.cast());
+    let gb = unsafe { &*loc.gb.cast::<CSiftF2GranuleBuf>() };
     rs.found = true;
     rs.part_id = loc.entry.part_id;
     unsafe {
-        let is_frozen = *gb.is_all_frozen_mut();
-        let is_single = *gb.is_single_xact_mut();
+        let is_frozen = gb.is_all_frozen;
+        let is_single = gb.is_single_xact;
         if is_frozen {
             rs.xmin = FROZEN_XID;
-            rs.cmin = if is_single { *gb.single_cmin_mut() } else { 0 };
+            rs.cmin = if is_single { gb.single_cmin } else { 0 };
         } else if is_single {
-            rs.xmin = *gb.single_xmin_mut();
-            rs.cmin = *gb.single_cmin_mut();
+            rs.xmin = gb.single_xmin;
+            rs.cmin = gb.single_cmin;
         } else {
-            let vers = (*loc.gb.cast::<crate::types::CSiftF2GranuleBuf>()).vers.cast::<CRowVerEntry>();
+            let vers = gb.vers.cast::<CRowVerEntry>();
             let v = *vers.add(usize::from(loc.row));
             rs.xmin = v.xmin;
             rs.cmin = v.cmin;
         }
-        let pin = gb.pin().0.cast::<CSiftF2PartPin>();
+        let pin = gb.pin;
         if !pin.is_null() {
             let d = &(*pin).desc;
             if d.dv_blk != INVALID_BLOCK_NUMBER
                 && (u32::from(d.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0
                 && u64::from_ne_bytes(d._rest[0..8].try_into().unwrap_or([0; 8])) > 0
             {
-                (*pin).dv_current = false;
+                (*pin).dv_current.set(false);
             }
             let mut dvg = ptr::null();
-            sift_r3_pin_dv_granule(rel, pin.cast(), gb.granule_id(), &mut dvg)?;
+            sift_r3_pin_dv_granule(rel, pin.cast(), gb.granule_id, &mut dvg)?;
             if !dvg.is_null() {
                 let mut dead = false;
                 let e = sift_dv_find(dvg, loc.row, &mut dead);

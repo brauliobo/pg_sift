@@ -225,14 +225,14 @@ impl<'a> TableScanView<'a> {
         let nrows = usize::from(gb.nrows);
         let ncols = usize::from(gb.ncols);
         let ht_len =
-            if gb.tid_ht.is_null() || gb.tid_ht_mask == 0 { 0 } else { (gb.tid_ht_mask as usize).saturating_add(1) };
+            if gb.tid_ht.get().is_null() || gb.tid_ht_mask.get() == 0 { 0 } else { gb.tid_ht_mask.get() as usize + 1 };
         Self {
             raw: gb,
             granule_id: gb.granule_id,
             nrows,
             ncols,
             // SAFETY: caller guarantees `tids` is valid for `nrows` when non-null.
-            tids: unsafe { opt_slice(gb.tids, nrows) },
+            tids: unsafe { opt_slice(gb.tids.get(), nrows) },
             // SAFETY: caller guarantees `vers` is valid for `nrows` when non-null.
             vers: unsafe { opt_slice(gb.vers, nrows) },
             // SAFETY: caller guarantees `col_decoded` is valid for `ncols` when non-null.
@@ -248,7 +248,7 @@ impl<'a> TableScanView<'a> {
             // SAFETY: caller guarantees `col_isnull` is valid for `ncols` when non-null.
             col_isnull: unsafe { opt_slice(gb.col_isnull, ncols) },
             // SAFETY: caller guarantees `tid_ht` is valid for `tid_ht_mask + 1` when non-null.
-            tid_ht: unsafe { opt_slice(gb.tid_ht, ht_len) },
+            tid_ht: unsafe { opt_slice(gb.tid_ht.get(), ht_len) },
         }
     }
 

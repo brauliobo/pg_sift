@@ -13,7 +13,7 @@ use crate::f2::storage::granule::part::read_exports::{
 use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids;
 use crate::f2::storage::granule::part::{CLazyGranule, SEC_ZONES, part_ngranules};
 use crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_free;
-use crate::f2::storage::l0::gbuf::CPinPtr;
+use crate::f2::storage::l0::gbuf::CSiftF2PartPin;
 use crate::f2::storage::l0::gbuf::gbuf::sift_f2_pin_tidx;
 use crate::f2::storage::l0::gbuf::pin_cache::{sift_f2_pin_open, sift_f2_pin_release};
 use crate::f2::storage::l0::uniq::{
@@ -600,8 +600,8 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 }
             }
             let pin = sift_f2_pin_hold((sift_f2_pin_open(rel, w.store, d, part_id as u32)).cast());
-            let pp = CPinPtr(pin.cast());
-            let part = pp.part();
+            let pp = &*pin.cast::<CSiftF2PartPin>();
+            let part = pp.part;
             let ng = part_ngranules(part.cast());
             let has_cd = *tv.add(217).cast::<bool>();
             let mut ok = true;
@@ -623,7 +623,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     index: crate::host::input_ptr(e),
                     predicate: crate::host::input_ptr(tv),
                     context: q.snap.cast(),
-                    value: pp.part_gen(),
+                    value: pp.part_gen,
                     size: plan_manifest_ver(w.view),
                     offset: bloom,
                     oid: ng,
@@ -704,7 +704,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     let masks = { stor_mcxt_alloc_zero(plan_cx, (ng.max(1) as usize) * size_of::<*mut u64>())? }
                         .cast::<*mut u64>();
                     let tidx = sift_f2_pin_tidx(rel, pin);
-                    let gdir = pp.gdir();
+                    let gdir = pp.gdir;
                     for g in 0..ng {
                         if !{ sift_f2d_pdel_idx_may_hit(w.cur_pdel, (tidx.byte_add((g as usize) * 24)).cast()) } {
                             continue;
@@ -736,8 +736,8 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 }
                 o.pin = pin.cast();
                 o.pin_slot = pslot.cast();
-                o.part = part;
-                o.gdir = pp.gdir();
+                o.part = part.cast();
+                o.gdir = pp.gdir;
                 o.part_id = part_id as u32;
                 o.part_gen = (*d).part_gen;
                 o.ng = ng;

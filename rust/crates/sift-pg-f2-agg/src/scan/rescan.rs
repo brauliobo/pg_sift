@@ -484,7 +484,7 @@ pub(crate) unsafe fn rescan_part_ok_impl(
         }
         let (uncached, col_map, rp) = {
             let fp = &*f2_part_pin;
-            (fp.uncached, fp.col_map, fp.rescan.cast::<SiftRescanPart>())
+            (fp.uncached.get(), fp.col_map, fp.rescan.cast::<SiftRescanPart>())
         };
         if uncached || !col_map.is_null() {
             return false;
@@ -648,7 +648,7 @@ pub(crate) unsafe fn rescan_granule_impl(
         let sc = &mut *sc_ptr;
         let (uncached, mut rp_raw) = {
             let fp = &*f2_part_pin;
-            (fp.uncached, fp.rescan.cast::<SiftRescanPart>())
+            (fp.uncached.get(), fp.rescan.cast::<SiftRescanPart>())
         };
         if rp_raw.is_null() {
             let pin_cx = (&*f2_part_pin).cx;

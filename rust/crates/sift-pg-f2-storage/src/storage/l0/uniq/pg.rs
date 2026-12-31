@@ -8,7 +8,7 @@ use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::du::{DeleteMetadata, UniqueIndex, reset_mcxt};
 use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::granule::part::part_ngranules;
-use crate::f2::storage::l0::gbuf::CPinPtr;
+use crate::f2::storage::l0::gbuf::CSiftF2PartPin;
 use crate::f2::storage::l0::uniq::parts::sift_r3_uniq_parts_prune;
 use crate::f2::storage::l0::uniq::shm::{
     sift_r3_uniq_shm_probe, sift_uniq_key_add, sift_uniq_key_begin, sift_uniq_shm_release,
@@ -578,9 +578,9 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
         let mut pt = PartTags { tag: tags_buf, n: 0, cap };
         let mut room = true;
         let loop_res = (|| -> Result<(), SiftError> {
-            let pp = CPinPtr(pin.cast());
-            let part = pp.part();
-            let gdir = pp.gdir();
+            let pp = &*pin.cast::<CSiftF2PartPin>();
+            let part = pp.part;
+            let gdir = pp.gdir;
             let ng = part_ngranules(part.cast());
             for g in 0..ng {
                 if !room {
@@ -631,8 +631,8 @@ pub unsafe fn sift_r3_uniq_read_part_sec_try(
             UniqueIndex { heap: crate::host::input_ptr(d), oid: partition_id as u32, ..UniqueIndex::new(8, 0, index) };
         pr.publish_result()?;
         let pin = pr.key;
-        let pp = CPinPtr(pin.cast());
-        let mut sr = UniqueIndex { kind: 11, index: index.cast(), heap: (pp.part()).cast(), ..Default::default() };
+        let pp = &*pin.cast::<CSiftF2PartPin>();
+        let mut sr = UniqueIndex { kind: 11, index: index.cast(), heap: (pp.part).cast(), ..Default::default() };
         let sres = sr.publish_result();
         let _ = UniqueIndex::new(9, 0, pin).publish_result();
         sres?;

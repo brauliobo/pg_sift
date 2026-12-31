@@ -321,7 +321,7 @@ pub unsafe fn sift_col_delta_patch_widened(
         return;
     };
     let mut it: CSiftColDeltaPatchIter = FromZeros::new_zeroed();
-    let arg = if !view.raw.patch.is_null() { view.raw.patch_arg.cast() } else { ptr::null() };
+    let arg = if view.raw.patch.is_some() { view.raw.patch_arg.cast() } else { ptr::null() };
     unsafe { sift_col_delta_patches_of(&mut it, arg, attnum) };
     let mut eb = SiftErrBuf::default();
     loop {

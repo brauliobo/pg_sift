@@ -372,7 +372,7 @@ pub(crate) unsafe fn pr_rows_try(
         let df = &raw const schema_cols[lf];
         if kd == SIFT_CELL_STR {
             let mut done = false;
-            if gb.patch.is_null() {
+            if gb.patch.is_none() {
                 let mut cd = vec![0u32; nrows];
                 let mut nl = vec![false; nrows];
                 let mut tg = vec![0u8; nrows];

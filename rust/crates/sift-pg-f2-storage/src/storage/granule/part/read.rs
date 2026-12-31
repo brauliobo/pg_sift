@@ -15,7 +15,7 @@ use crate::f2::storage::granule::part::{
 };
 use crate::f2::storage::l0::del::delete::{sift_r3_del_part_read_sec_bytes_try, sift_r3_del_part_section};
 use crate::f2::storage::l0::gbuf::{
-    CByteRange, CPinPtr, sift_r3_gb_cache_commit, sift_r3_gb_cache_resync_cx, sift_r3_gb_cache_room,
+    CByteRange, CSiftF2PartPin, sift_r3_gb_cache_commit, sift_r3_gb_cache_resync_cx, sift_r3_gb_cache_room,
     sift_r3_gb_pin_uncache,
 };
 use core::ffi::{c_char, c_int, c_void};
@@ -115,7 +115,7 @@ pub(super) fn read_str_dict(
         let offsets = (e.n as usize + 1) * 4;
         let bytes = offsets + len + 1;
         let pin = part_pin(part);
-        if !pin.is_null() && dst == CPinPtr(pin.cast()).cx().cast() && !sift_r3_gb_cache_room(bytes) {
+        if !pin.is_null() && dst == (*pin.cast::<CSiftF2PartPin>()).cx.cast() && !sift_r3_gb_cache_room(bytes) {
             sift_r3_gb_pin_uncache(pin.cast());
         }
         let buf = alloc_in(dst, bytes, false)?.cast::<c_char>();

@@ -195,7 +195,7 @@ pub unsafe fn sift_f2d_pin_open_scan_try(
 pub unsafe fn sift_f2d_pin_sync_growth(pin: *mut CSiftF2PartPin) {
     unsafe {
         let p = &*pin;
-        if !p.uncached {
+        if !p.uncached.get() {
             let mut eb = SiftErrBuf::default();
             let _ = crate::host::sift_rs_r3_cache_resync_context(p.cx, &mut eb);
             let mut ok = false;

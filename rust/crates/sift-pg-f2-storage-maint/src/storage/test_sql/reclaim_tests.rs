@@ -6,7 +6,7 @@ use crate::f2::storage::l0::del::route_slab::sift_r3_del_route;
 use crate::f2::storage::l0::delvec::CDvMark;
 use crate::f2::storage::l0::delvec::dv_exports::sift_r3_dv_image_read;
 use crate::f2::storage::l0::delvec::v2_append::{sift_r3_dv_prepare_delta, sift_r3_dv_write_delta};
-use crate::f2::storage::l0::gbuf::{CGbufPtr, sift_f2_pin_tidx};
+use crate::f2::storage::l0::gbuf::{CSiftF2GranuleBuf, sift_f2_pin_tidx};
 use crate::f2::storage::l0::ops::CStageBy;
 use crate::f2::storage::l0::ops::slab::read_slab;
 use crate::f2::storage::l0::ops::stage_exports::{
@@ -391,7 +391,9 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 for pd in pdescs {
                     let pin = pin_part(&rel, store, pd, pid)?;
                     let pin_ref = &*pin;
-                    let is_lazy = pin_ref.tidx.is_null() && pin_ref.dv_cx.is_null() && (&*pin_ref.part).dicts.is_null();
+                    let is_lazy = pin_ref.tidx.get().is_null()
+                        && pin_ref.dv_cx.get().is_null()
+                        && (&*pin_ref.part).dicts.is_null();
                     lazy &= is_lazy;
                     let mut tc = requests::TakeTable {
                         window: (win).cast(),
@@ -469,14 +471,14 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                     .run()?;
                     let gb = gc.buffer;
                     let gb_res = (|| -> Result<bool, SiftError> {
-                        let gptr = CGbufPtr(gb.cast::<u8>());
-                        let (view, gdesc) = (gptr.view(), *gptr.gdesc());
+                        let gptr = &*gb.cast::<CSiftF2GranuleBuf>();
+                        let (view, gdesc) = (&raw const gptr.view, gptr.gdesc);
                         let mut vals = vec![0i64; SIFT_GRANULE_ROWS];
                         let mut nulls = vec![false; SIFT_GRANULE_ROWS];
                         { sift_rs_granule_ints(view, 0, vals.as_mut_ptr(), nulls.as_mut_ptr()) }?;
                         let pin_ref = &*pin;
                         let part_ptr = pin_ref.part;
-                        let has_loaded = !(&*part_ptr).dicts.is_null() || !pin_ref.tidx.is_null();
+                        let has_loaded = !(&*part_ptr).dicts.is_null() || !pin_ref.tidx.get().is_null();
                         if has_loaded {
                             return Err(err_msg("a numeric granule read loaded dictionary or TID metadata"));
                         }

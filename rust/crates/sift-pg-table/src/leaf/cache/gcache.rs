@@ -242,7 +242,7 @@ pub unsafe fn gc_g_drop_entry(e_raw: *mut u8, gb: *mut u8) {
         dlist_delete(&mut e.hold.node);
         let g = &mut *gb.cast::<CSiftF2GranuleBuf>();
         g.cache_hold = ptr::null_mut();
-        g.on_idle = ptr::null();
+        g.on_idle = None;
         g.cache_entry = ptr::null_mut();
         g.cached = false;
         sift_f2_gbuf_unref(gb.cast());
@@ -256,13 +256,11 @@ pub unsafe fn gc_g_bytes(gb_p: *const u8) -> usize {
         if !g.cx.is_null() {
             return sift_f2_gbuf_bytes(gb_p.cast());
         }
-        let data_len =
-            u32::from_ne_bytes([g._gdesc_pad[32], g._gdesc_pad[33], g._gdesc_pad[34], g._gdesc_pad[35]]) as usize;
         let ncols = usize::from(g.ncols);
         let nrows = usize::from(g.nrows);
         let mut n = size_of::<CSiftF2GranuleBuf>()
-            + data_len
-            + if !g.tids.is_null() { nrows * 8 } else { 0 }
+            + g.gdesc.data_len as usize
+            + if !g.tids.get().is_null() { nrows * 8 } else { 0 }
             + if !g.vers.is_null() { nrows * 8 } else { 0 };
         let col_decoded = sift_pg_base::guard::opt_slice(g.col_decoded, ncols);
         let col_i = sift_pg_base::guard::opt_slice(g.col_i, ncols);
@@ -330,8 +328,8 @@ pub unsafe fn gc_g_adopt_and_attach_try(k: &GKey, gb: *mut u8, eo: &mut *mut u8)
 pub unsafe fn gc_g_set_idle_cb(e: *mut u8, gb: *mut u8) {
     unsafe {
         let g = &mut *gb.cast::<CSiftF2GranuleBuf>();
-        g.cache_entry = e;
-        g.on_idle = f2_gc_idle_cb as *const u8;
+        g.cache_entry = e.cast();
+        g.on_idle = Some(f2_gc_idle_cb);
     }
 }
 pub unsafe fn gc_g_release_hold(e_raw: *mut u8) {
@@ -349,7 +347,7 @@ pub unsafe fn gc_g_release_hold(e_raw: *mut u8) {
 }
 pub unsafe fn gc_g_refcnt(gb: *const u8) -> i64 {
     let g = unsafe { &*gb.cast::<CSiftF2GranuleBuf>() };
-    i64::from(g.refcnt)
+    i64::from(g.refcnt.get())
 }
 pub fn gc_f_init() {
     let cx = init_cache_kind(c"sift cache f2 table frames", &GC_F_KIND.0, true);

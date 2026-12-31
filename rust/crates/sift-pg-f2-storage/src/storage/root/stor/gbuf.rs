@@ -205,7 +205,8 @@ pub unsafe extern "C" fn sift_f2_pin_hold(pin: *mut SiftF2PartPin) -> *mut SiftF
 pub unsafe fn sift_f2_pin_hold_ref(pin: *mut SiftF2PartPin) -> *mut c_void {
     unsafe {
         resowner_op(pin.cast(), false, 2);
-        (*pin.cast::<CSiftF2PartPin>()).refcnt += 1;
+        let held = &(*pin.cast::<CSiftF2PartPin>()).refcnt;
+        held.set(held.get() + 1);
         sift_f2_pin_hold(pin).cast()
     }
 }
@@ -450,7 +451,7 @@ pub unsafe fn sift_r3_gb_pin_build_try(
             pin.tid_min = tmin;
             pin.tid_max = tmax;
             pin.desc = *d;
-            pin.dv_blk = INVALID_BLOCK_NUMBER;
+            pin.dv_blk.set(INVALID_BLOCK_NUMBER);
             Ok(pin_ptr)
         })();
         drop(_mcxt);
@@ -506,18 +507,18 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
         let part_id = e.cast::<u64>().read_unaligned() as u32;
         sift_f2d_rel_locator(rel, &raw mut pin.locator);
         pin.part_id = part_id;
-        pin.refcnt = 1;
+        pin.refcnt.set(1);
         pin.ext_holds = 1;
-        pin.uncached = true;
-        pin.lru_tick = sift_cache_tick();
+        pin.uncached.set(true);
+        pin.lru_tick.set(sift_cache_tick());
         pin.cx = pin_cx;
         dlist_init_h(&raw mut pin.holds as *mut DListHead);
         stor_mcxt_reg_cb(pin_cx, (sift_r3_pin_gone_cb as *mut u8).cast(), pin_ptr.cast(), (&raw mut pin.gone).cast())?;
         pin.desc.header_blk = l0_head;
         (*(&raw mut pin.desc).cast::<crate::f2::storage::abi::structs::CSiftPartDesc>()).ext_flags = SIFT_PART_EXT_SLAB;
         pin.desc.dv_blk = INVALID_BLOCK_NUMBER;
-        pin.dv_blk = INVALID_BLOCK_NUMBER;
-        pin.dv_current = true;
+        pin.dv_blk.set(INVALID_BLOCK_NUMBER);
+        pin.dv_current.set(true);
         pin.tid_min = tid;
         pin.tid_max = tid;
         gb.refcnt = 1;
@@ -577,7 +578,7 @@ unsafe fn gbuf_make_inner(
             gb.cx = cx;
             gb.store = if lazy { ptr::null_mut() } else { store.cast() };
             pin_slot_attach(pin_ptr.cast(), &raw mut gb.pin_slot, (&raw mut gb.pin).cast());
-            pin.refcnt += 1;
+            pin.refcnt.set(pin.refcnt.get() + 1);
             pin.ext_holds += 1;
             stor_mcxt_reg_cb(cx, (sift_r3_gbuf_gone_cb as *mut u8).cast(), gb_ptr.cast(), ptr::null_mut())?;
             gb.gid = g;

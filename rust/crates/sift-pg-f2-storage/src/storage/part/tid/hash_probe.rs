@@ -149,7 +149,7 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
         let state = &*pin;
         let (mut d, denied) = (state.tdir.cast::<CTidDir>(), state.tdir_denied);
         if d.is_null() && make && !denied {
-            let (part, gdir, uncached) = (state.part, state.gdir.cast_const(), state.uncached);
+            let (part, gdir, uncached) = (state.part, state.gdir.cast_const(), state.uncached.get());
             let ng = (&*part).hdr.ngranules;
             let rows: u64 =
                 sift_pg_base::guard::opt_slice(gdir, ng as usize).iter().map(|gd| u64::from(gd.nrows)).sum();

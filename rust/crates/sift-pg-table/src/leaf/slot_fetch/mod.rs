@@ -40,7 +40,7 @@ use crate::leaf::{
 use crate::row::orch::{sift_row_dead_to_all, sift_row_pack_holds, sift_row_pack_row, sift_row_sysattr_read};
 use crate::row::pack_read::sift_row_pack_cell;
 use crate::types::{
-    CGranuleDesc, CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartitionEntry, CSiftTblVis,
+    CSiftF2GranuleBuf, CSiftF2Loc, CSiftF2PartPin, CSiftF2Store, CSiftPartitionEntry, CSiftTblVis,
     sift_host_mcxt_register_cb,
 };
 use core::cell::RefCell;

@@ -156,7 +156,7 @@ unsafe extern "C" fn pg_visit_cb(
                 if !gm.is_null() {
                     sift_col_delta_part_map_hold_in(pl.patch_cx, pm.cast());
                 }
-                let tids_sorted = g.tids_sorted;
+                let tids_sorted = g.tids_sorted.get();
                 let mut rows = vec![0u16; SIFT_GRANULE_ROWS];
                 let mut offs = vec![0u16; SIFT_GRANULE_ROWS];
                 let nh = sift_rs_f2_page_filter_rows(

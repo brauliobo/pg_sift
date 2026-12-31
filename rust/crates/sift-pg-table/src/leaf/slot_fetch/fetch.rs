@@ -262,7 +262,7 @@ fn ft_attempt(
         sift_f2_pg_snap_info(s, &mut stype, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let mut row = if !f.gb.is_null() && stype == SNAPSHOT_MVCC && !f.vis.serializable {
             let g = &*f.gb;
-            let gd = &*g._gdesc_pad.as_ptr().cast::<CGranuleDesc>();
+            let gd = &g.gdesc;
             if tid >= gd.tid_min && tid <= gd.tid_max { sift_f2_gbuf_row_of(f.gb.cast(), tid) } else { -1 }
         } else {
             -1
