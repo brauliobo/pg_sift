@@ -439,10 +439,9 @@ SiftStatus sift_f2s3_tail_scope_root_read_try(Relation rel, const SiftPart *part
 		*count_out = 0;
 		(void) sift_scope_root_read(rel, part, root_sec, chunks_out, count_out);
 	); }
-SiftStatus sift_tail_relist_begin(Relation rel, bool *epoch, uint32 *key_sig, SiftErrBuf *err) { SIFT_LEAF_TRY(
+SiftStatus sift_tail_relist_begin(Relation rel, bool *epoch, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		sift_horizon_vacuum_read_begin(rel);
 		*epoch = sift_struct_epoch_enter(rel);
-		*key_sig = sift_f2_spec_key_sig(&sift_f2_store_open(rel)->spec);
 	); }
 void sift_tail_relist_end(Relation rel, bool epoch) {
 	if (epoch)

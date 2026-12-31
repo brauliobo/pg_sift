@@ -125,13 +125,12 @@ pub unsafe fn sift_f2s3_tail_mf_relist_try(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
     version: u64,
+    key_sig: u32,
     committed_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *committed_out = false;
-        let mut key_sig = 0;
-        let epoch =
-            sift_pg_base::guard::host_out(false, |output, eb| sift_tail_relist_begin(rel, output, &mut key_sig, eb))?;
+        let epoch = sift_pg_base::guard::host_out(false, |output, eb| sift_tail_relist_begin(rel, output, eb))?;
         let mut guard = RelistGuard { rel, batch: ptr::null_mut(), epoch, active: true };
         let (cur_ver, now) = find_key_ver_inner(rel, Some(&(*e).key_lo), true)?;
         if now.part_id == (*e).part_id && now.key_lo == (*e).key_lo && cur_ver == version {
@@ -196,6 +195,6 @@ pub unsafe fn tail_dv_copy_rs(
     }
 }
 sift_pg_base::pg_extern! {
-    fn sift_tail_relist_begin(rel: *mut sift_abi::HostRel, epoch: *mut bool, key_sig: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
+    fn sift_tail_relist_begin(rel: *mut sift_abi::HostRel, epoch: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
     fn sift_tail_relist_end(rel: *mut sift_abi::HostRel, epoch: bool);
 }

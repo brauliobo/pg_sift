@@ -17,6 +17,7 @@ use self::prims::{
 use self::rehome::run_rehome_impl;
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
+use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::f2::storage::root::pg_prims::{pace_pay, sift_f2_pg_horizon_vac_begin_try, vac_delay_point};
 use crate::guard::{opt_slice, run_ffi};
 use crate::host::{
@@ -122,7 +123,7 @@ impl<'t> Host<'t> for RelocateHost {
         Ok(())
     }
     fn rehome(&mut self) -> Result<(bool, bool), SiftError> {
-        unsafe { run_rehome_impl(self.rel) }
+        unsafe { run_rehome_impl(self.rel, sift_f2_spec_key_sig(&raw const (*self.store).spec)) }
     }
     fn open_pass(&mut self) -> Result<(), SiftError> {
         unsafe {

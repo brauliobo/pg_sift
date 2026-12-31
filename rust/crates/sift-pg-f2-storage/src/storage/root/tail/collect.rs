@@ -435,15 +435,25 @@ pub(super) unsafe fn tail_collect(
         Ok(t)
     }
 }
-pub(super) unsafe fn tail_relist(rel: *mut HostRel, e: &CSiftPartitionEntry, version: u64) -> Result<bool, SiftError> {
+pub(super) unsafe fn tail_relist(
+    rel: *mut HostRel,
+    e: &CSiftPartitionEntry,
+    version: u64,
+    key_sig: u32,
+) -> Result<bool, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(4);
         let mut committed = false;
-        (sift_f2s3_tail_mf_relist_try(rel, e, version, &mut committed))?;
+        (sift_f2s3_tail_mf_relist_try(rel, e, version, key_sig, &mut committed))?;
         Ok(committed)
     }
 }
-pub(super) unsafe fn tail_rehome_manifest(rel: *mut HostRel, lo: u32, t: &CTail) -> Result<bool, SiftError> {
+pub(super) unsafe fn tail_rehome_manifest(
+    rel: *mut HostRel,
+    lo: u32,
+    t: &CTail,
+    key_sig: u32,
+) -> Result<bool, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(5);
         let mut relist_reserved = false;
@@ -467,7 +477,7 @@ pub(super) unsafe fn tail_rehome_manifest(rel: *mut HostRel, lo: u32, t: &CTail)
                     relist_reserved = true;
                 }
                 let ver = meta_manifest_version(rel)?;
-                if !tail_relist(rel, e, ver)? {
+                if !tail_relist(rel, e, ver, key_sig)? {
                     return Ok(false);
                 }
             } else {
