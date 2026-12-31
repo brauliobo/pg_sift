@@ -283,4 +283,4 @@ postgres/rt/sql.c	callback	crt_per_node_hook crt_per_plan_hook
 postgres/rt/sql.c	loop	sift_crt_pg_limit_defaults sift_crt_pg_parallel_init sift_crt_pg_quarantine sift_crt_pg_reserve_blocks
 postgres/rt/sql.c	write	sift_crt_pg_record_reuse
 postgres/rt/inval.c	allocate loop	sift_crt_pg_invalidations
-postgres/rt/inval.c	loop	sift_crt_pg_scan_indexes
+postgres/rt/inval.c	allocate loop*2	sift_crt_pg_retired_indexes

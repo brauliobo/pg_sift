@@ -226,7 +226,7 @@ pg_ret_actions! {
     sift_crt_pg_register_worker(p0: *mut core::ffi::c_char, p1: *mut core::ffi::c_char, p2: *mut u8, u0: u64, u1: u64);
     sift_crt_pg_check_maintain(u0: u64, u1: u64);
     sift_crt_pg_invalidations(out_p0: *mut *mut u32);
-    sift_crt_pg_scan_indexes(p0: *mut sift_abi::HostRel, p1: *mut u64, u0: u64, i1: i64);
+    sift_crt_pg_retired_indexes(heap: u32, xid: u32, out_p0: *mut *mut u32);
     sift_crt_pg_class_info(u0: u64, u3: u64, out_p0: *mut *mut ArrayType, out_u1: *mut u64, out_u2: *mut u64);
     sift_crt_pg_index_list(p0: *mut sift_abi::HostRel, out_p0: *mut *mut u32);
     sift_crt_pg_index_options(p0: *mut sift_abi::HostRel, p2: *mut u8, out_p1: *mut *mut u8, out_p2: *mut *mut u8, out_u0: *mut u64);

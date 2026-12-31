@@ -1,20 +1,19 @@
 use super::cb_sql::PREV_OA_HOOK;
 use super::pg_syms::{
-    ACCESS_SHARE_LOCK, BTREE_AM_OID, CSiftAnalyzerConfig, CSiftMaintOptions, DEPENDENCY_NORMAL, INDEX_RELATION_ID,
-    IsTransactionState, NO_LOCK, OAT_DROP, OAT_POST_ALTER, OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY,
-    RELATION_RELATION_ID, SUBXACT_EVENT_ABORT_SUB, SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT,
-    XACT_EVENT_PARALLEL_ABORT, XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
-    XACT_EVENT_PREPARE, get_rel_relkind, pfree, relation_close, sift_am_oid_is_derived, sift_async_maintenance,
-    sift_catalog, sift_col_alter_check, sift_col_is_index_oid, sift_col_ric_record, sift_col_track_dropping,
-    sift_db_has_extension, sift_derived_allows_async_refresh, sift_derived_options_async_refresh,
-    sift_keystore_follow_owner, sift_lane_alter_refuse, sift_list_lookup_reset, sift_maint_rel_vacuum_begin,
-    sift_maint_rel_vacuum_end, sift_maint_table, smgrGetPendingDeletes, table_close,
+    BTREE_AM_OID, CSiftAnalyzerConfig, CSiftMaintOptions, DEPENDENCY_NORMAL, NO_LOCK, OAT_DROP, OAT_POST_ALTER,
+    OAT_POST_CREATE, PERFORM_DELETION_CONCURRENTLY, RELATION_RELATION_ID, SUBXACT_EVENT_ABORT_SUB,
+    SUBXACT_EVENT_COMMIT_SUB, XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PARALLEL_ABORT,
+    XACT_EVENT_PARALLEL_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE, XACT_EVENT_PREPARE, pfree,
+    relation_close, sift_am_oid_is_derived, sift_async_maintenance, sift_catalog, sift_col_alter_check,
+    sift_col_is_index_oid, sift_col_ric_record, sift_col_track_dropping, sift_db_has_extension,
+    sift_derived_allows_async_refresh, sift_derived_options_async_refresh, sift_keystore_follow_owner,
+    sift_lane_alter_refuse, sift_list_lookup_reset, sift_maint_rel_vacuum_begin, sift_maint_rel_vacuum_end,
+    sift_maint_table, smgrGetPendingDeletes,
 };
 use super::worker_par;
 use super::{io_meta, pg};
 use crate::abi::pg_types::{CDependEdge, CObjectAccessDrop};
 use crate::crt::dispatch::{sift_xact_keep_for_statement, sift_xact_touch};
-use crate::crt::host::misc;
 use crate::f1::ks::rel::sift_drop_stats;
 use crate::f1::store::entry::sift_store_meta_peek;
 use crate::shm::maint::claim::sift_maint_rel_purge;
@@ -24,131 +23,118 @@ use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
+use sift_abi::HostRel;
+use sift_abi::pg::FIRST_NORMAL_XID;
+use sift_host::SiftError;
+use sift_host::sift_abi_types::CSiftCatalog;
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::guard;
 use sift_pg_sys::pg::{CommandCounterIncrement, IndexGetRelation, LogAccessExclusiveLock};
-fn scan_index_oids(heapoid: u32, mut pred: impl FnMut(u32) -> bool) -> bool {
+enum Oids {
+    /// The indexes of a table.
+    Indexes(u32),
+    /// The relations that this transaction changed.
+    Changed,
+    /// The indexes of a table that this transaction retired.
+    Retired { heap: u32, xid: u32 },
+}
+fn list(wanted: Oids) -> Result<Vec<u32>, SiftError> {
+    let mut oids = ptr::null_mut();
     unsafe {
-        let Ok(h) = super::open_relation(heapoid, NO_LOCK) else {
-            return false;
-        };
-        if h.is_null() {
-            return false;
-        }
-        let mut la_p0 = h;
-        let n = pg::sift_crt_pg_index_list(la_p0.cast(), (&raw mut la_p0).cast()).unwrap_or(0) as usize;
-        let mut found = false;
-        if n > 0 && !la_p0.is_null() {
-            for &id in {
-                let ptr: *const u32 = la_p0.cast();
-                sift_pg_base::guard::opt_slice(ptr, n)
-            } {
-                if pred(id) {
-                    found = true;
-                    break;
-                }
+        let count = match wanted {
+            Oids::Indexes(table) => {
+                let heap: *mut HostRel = super::open_relation(table, NO_LOCK)?.cast();
+                let count = pg::sift_crt_pg_index_list(heap, &mut oids)?;
+                guard(|| relation_close(heap, NO_LOCK))?;
+                count
             }
-            pfree(la_p0.cast());
+            Oids::Changed => pg::sift_crt_pg_invalidations(&mut oids)?,
+            Oids::Retired { heap, xid } => pg::sift_crt_pg_retired_indexes(heap, xid, &mut oids)?,
+        };
+        let listed = sift_pg_base::guard::opt_slice(oids, count as usize).to_vec();
+        if !oids.is_null() {
+            guard(|| pfree(oids.cast()))?;
         }
-        relation_close(h.cast(), NO_LOCK);
-        found
+        Ok(listed)
     }
 }
-fn has_index_am(heapoid: u32, am: u32) -> bool {
-    scan_index_oids(heapoid, |id| crate::crt::host::leaf::queries::relid_relam(id) == am)
+fn access_method(relid: u32) -> Result<u32, SiftError> {
+    Ok(guard(|| crate::crt::host::leaf::queries::relid_relam(relid))?)
 }
-fn has_col_deps(target: u32) -> bool {
-    let mut sc = [0u64; 4];
-    let mut e = CDependEdge { rel: 0, rel_subid: 0, other_subid: 0, deptype: 0 };
+fn has_index_am(heapoid: u32, am: u32) -> Result<bool, SiftError> {
+    for id in list(Oids::Indexes(heapoid))? {
+        if access_method(id)? == am {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+fn has_col_deps(target: u32) -> Result<bool, SiftError> {
+    let mut scan = [0u64; 4];
+    let mut edge = CDependEdge { rel: 0, rel_subid: 0, other_subid: 0, deptype: 0 };
     let mut found = false;
     unsafe {
-        misc::sift_depend_scan_begin(sc.as_mut_ptr().cast(), RELATION_RELATION_ID, target, true);
-        while !found && misc::sift_depend_scan_next(sc.as_mut_ptr().cast(), (&raw mut e).cast()) {
-            found = e.deptype == DEPENDENCY_NORMAL && e.rel_subid == 0 && sift_col_is_index_oid(e.rel);
+        let at = scan.as_mut_ptr().cast();
+        pg::sift_crt_pg_depend_begin(at, RELATION_RELATION_ID.into(), target.into(), 1)?;
+        while !found && pg::sift_crt_pg_depend_next(at, (&raw mut edge).cast())? != 0 {
+            found =
+                edge.deptype == DEPENDENCY_NORMAL && edge.rel_subid == 0 && guard(|| sift_col_is_index_oid(edge.rel))?;
         }
-        misc::sift_depend_scan_end(sc.as_mut_ptr().cast());
+        pg::sift_crt_pg_depend_end(at)?;
     }
-    found
+    Ok(found)
 }
-fn btree_col_deps(heapoid: u32, ixoid: u32) -> bool {
-    has_col_deps(heapoid)
-        || has_col_deps(ixoid)
-        || scan_index_oids(heapoid, |id| {
-            crate::crt::host::leaf::queries::relid_relam(id) == BTREE_AM_OID && has_col_deps(id)
-        })
+fn btree_col_deps(heapoid: u32, ixoid: u32) -> Result<bool, SiftError> {
+    if has_col_deps(heapoid)? || has_col_deps(ixoid)? {
+        return Ok(true);
+    }
+    for id in list(Oids::Indexes(heapoid))? {
+        if access_method(id)? == BTREE_AM_OID && has_col_deps(id)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
+/// Whether a query on a standby can still read storage of ours through this retired index.
+fn serves_stored_data(heap: u32, index: u32, cat: &CSiftCatalog) -> Result<bool, SiftError> {
+    let am = access_method(index)?;
+    Ok(am == cat.col_am
+        || am == cat.am
+        || access_method(heap)? == cat.tbl_am
+        || (am == BTREE_AM_OID && btree_col_deps(heap, index)?)
+        || has_index_am(heap, cat.col_am)?
+        || has_index_am(heap, cat.am)?)
+}
+/// Before a commit: a table whose index this transaction retired gets a lock record, so that standbys cancel
+/// the queries that still use the index.
 pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) {
-    sift_pg_base::ffi_catch_or!((), {
-        unsafe {
-            let fxid = super::pg_syms::GetTopFullTransactionIdIfAny();
-            let xid = (fxid & 0xFFFF_FFFF) as u32;
-            if ev != XACT_EVENT_PRE_COMMIT || xid < 3 || !sift_db_has_extension() {
-                return;
+    if ev != XACT_EVENT_PRE_COMMIT {
+        return;
+    }
+    unsafe {
+        pg_global::result(|| {
+            let xid = super::pg_syms::GetTopFullTransactionIdIfAny() as u32;
+            if xid < FIRST_NORMAL_XID || !guard(|| sift_db_has_extension())? {
+                return Ok(());
             }
-            let mut ia_p0 = core::ptr::null_mut();
-            let Ok(ia_ret) = pg::sift_crt_pg_invalidations(&mut ia_p0) else {
-                return;
-            };
-            if ia_ret == 0 || ia_p0.is_null() {
-                return;
+            let mut heaps = list(Oids::Changed)?;
+            if heaps.is_empty() {
+                return Ok(());
             }
-            let raw_oids = {
-                let ptr: *const u32 = ia_p0.cast();
-                sift_pg_base::guard::opt_slice(ptr, ia_ret as usize)
-            };
-            let mut stack_heaps = [0u32; 64];
-            let mut nheaps = 0usize;
-            let mut overflow_heaps = std::vec::Vec::new();
-            for &o in raw_oids {
-                if stack_heaps[..nheaps].contains(&o) || overflow_heaps.contains(&o) {
-                    continue;
-                }
-                if nheaps < stack_heaps.len() {
-                    stack_heaps[nheaps] = o;
-                    nheaps += 1;
-                } else {
-                    overflow_heaps.push(o);
-                }
-            }
-            pfree(ia_p0.cast());
-            if nheaps == 0 {
-                return;
-            }
-            let cat = &*sift_catalog();
-            let Ok(idxs) = super::open_table(INDEX_RELATION_ID, ACCESS_SHARE_LOCK) else {
-                return;
-            };
-            if idxs.is_null() {
-                return;
-            }
-            let mut buf = [0u64; 128];
-            for h in stack_heaps[..nheaps].iter().copied().chain(overflow_heaps.iter().copied()) {
-                let n = pg::sift_crt_pg_scan_indexes(idxs.cast(), buf.as_mut_ptr().cast(), u64::from(h), 64)
-                    .unwrap_or(0) as usize;
-                let mut found = false;
-                for k in 0..n {
-                    let ix_oid = (buf[k * 2] & 0xFFFF_FFFF) as u32;
-                    let indislive = (buf[k * 2] >> 32) != 0;
-                    let xmin = buf[k * 2 + 1] as u32;
-                    let am = crate::crt::host::leaf::queries::relid_relam(ix_oid);
-                    if !indislive
-                        && xmin == xid
-                        && (am == cat.col_am
-                            || am == cat.am
-                            || crate::crt::host::leaf::queries::relid_relam(h) == cat.tbl_am
-                            || (am == BTREE_AM_OID && btree_col_deps(h, ix_oid))
-                            || has_index_am(h, cat.col_am)
-                            || has_index_am(h, cat.am))
-                    {
-                        found = true;
+            heaps.sort_unstable();
+            heaps.dedup();
+            let cat = &*guard(|| sift_catalog())?;
+            for heap in heaps {
+                for index in list(Oids::Retired { heap, xid })? {
+                    if serves_stored_data(heap, index, cat)? {
+                        guard(|| LogAccessExclusiveLock(super::pg_syms::MyDatabaseId, heap))?;
                         break;
                     }
                 }
-                if found {
-                    LogAccessExclusiveLock(super::pg_syms::MyDatabaseId, h);
-                }
             }
-            table_close(idxs.cast(), ACCESS_SHARE_LOCK);
-        }
-    })
+            Ok(())
+        })
+    };
 }
 pub(crate) unsafe extern "C" fn forget_del_files(ev: c_int, _arg: *mut c_void) {
     unsafe {
@@ -193,6 +179,22 @@ pub(crate) unsafe extern "C" fn forget_sub_files(ev: c_int, sub: u32, parent: u3
         worker_par::sift_crt_ops_subxact_files(true, sub, parent);
     }
 }
+struct ClassRow {
+    am: u32,
+    kind: u8,
+    temp: bool,
+    options: *mut u8,
+}
+/// The row of a relation in pg_class, as this command sees it; none when it is gone.
+fn class_row(relid: u32, with_options: bool) -> Result<Option<ClassRow>, SiftError> {
+    let mut options = ptr::null_mut();
+    let (mut am, mut kinds) = (0u64, 0u64);
+    let found =
+        unsafe { pg::sift_crt_pg_class_info(relid.into(), with_options.into(), &mut options, &mut am, &mut kinds)? };
+    let [kind, persistence, ..] = kinds.to_le_bytes();
+    let row = ClassRow { am: am as u32, kind, temp: persistence == b't', options: options.cast() };
+    Ok((found != 0).then_some(row))
+}
 pub(crate) unsafe extern "C" fn object_access(
     access: c_int,
     class_id: u32,
@@ -201,137 +203,102 @@ pub(crate) unsafe extern "C" fn object_access(
     arg: *mut c_void,
 ) {
     unsafe {
-        super::cache_prog::sift_r3_host_phase_visit(28);
-        if let Some(f) = PREV_OA_HOOK.with(Cell::get) {
-            f(access, class_id, object_id, sub_id, arg);
-        }
-        if access == OAT_POST_CREATE && class_id == RELATION_RELATION_ID && sub_id == 0 && sift_db_has_extension() {
-            sift_col_ric_record(object_id, (*sift_catalog()).col_am);
-        }
-        if (access != OAT_DROP && access != OAT_POST_ALTER)
-            || class_id != RELATION_RELATION_ID
-            || sub_id != 0
-            || !sift_db_has_extension()
-        {
-            return;
-        }
-        let cat = &*sift_catalog();
-        let mut la_p0 = core::ptr::null_mut();
-        let mut la_u1: u64 = 0;
-        let mut la_u2: u64 = 0;
-        let la_u3: u64 = u64::from(access == OAT_POST_ALTER);
-        if pg::sift_crt_pg_class_info(u64::from(object_id), la_u3, &mut la_p0, &mut la_u1, &mut la_u2).unwrap_or(0) == 0
-        {
-            return;
-        }
-        let relam = la_u1 as u32;
-        let rk = (la_u2 & 0xFF) as u8;
-        let pers = ((la_u2 >> 8) & 0xFF) as u8;
-        let table = rk == b'r' || rk == b'm';
-        let temp = pers == b't';
-        let is_index = rk == b'i';
-        let col = is_index && relam == cat.col_am;
-        let preagg = is_index && relam == cat.preagg_am;
-        let ours = is_index && (col || relam == cat.am || sift_am_oid_is_derived(relam));
-        let stored = ours || (table && relam == cat.tbl_am);
-        let before = if ours && access == OAT_POST_ALTER { la_p0 } else { ptr::null_mut() };
-        if stored {
-            sift_xact_touch();
-        }
-        if access == OAT_DROP {
-            if col {
-                let d = &*arg.cast::<CObjectAccessDrop>();
-                sift_drop_stats.owners.fetch_add(1, Ordering::Relaxed);
-                sift_col_track_dropping(
-                    object_id,
-                    IndexGetRelation(object_id, false),
-                    (d.dropflags & PERFORM_DELETION_CONCURRENTLY) != 0,
-                );
+        pg_global::result(|| {
+            super::cache_prog::sift_r3_host_phase_visit(28);
+            if let Some(previous) = PREV_OA_HOOK.with(Cell::get) {
+                guard(|| previous(access, class_id, object_id, sub_id, arg))?;
             }
+            let known = matches!(access, OAT_POST_CREATE | OAT_DROP | OAT_POST_ALTER);
+            if !known || class_id != RELATION_RELATION_ID || sub_id != 0 || !guard(|| sift_db_has_extension())? {
+                return Ok(());
+            }
+            let cat = &*guard(|| sift_catalog())?;
+            if access == OAT_POST_CREATE {
+                guard(|| sift_col_ric_record(object_id, cat.col_am))?;
+                return Ok(());
+            }
+            let Some(row) = class_row(object_id, access == OAT_POST_ALTER)? else {
+                return Ok(());
+            };
+            let table = row.kind == b'r' || row.kind == b'm';
+            let ours = row.kind == b'i'
+                && (row.am == cat.col_am || row.am == cat.am || guard(|| sift_am_oid_is_derived(row.am))?);
+            let stored = ours || (table && row.am == cat.tbl_am);
             if stored {
-                let m = sift_maint_table();
-                if !m.is_null() {
-                    sift_maint_rel_purge(m, super::pg_syms::MyDatabaseId, object_id);
+                sift_xact_touch();
+            }
+            if access == OAT_DROP {
+                if ours && row.am == cat.col_am {
+                    let concurrent = (*arg.cast::<CObjectAccessDrop>()).dropflags & PERFORM_DELETION_CONCURRENTLY != 0;
+                    sift_drop_stats.owners.fetch_add(1, Ordering::Relaxed);
+                    guard(|| sift_col_track_dropping(object_id, IndexGetRelation(object_id, false), concurrent))?;
                 }
+                let maintenance = guard(|| sift_maint_table())?;
+                if stored && !maintenance.is_null() {
+                    guard(|| sift_maint_rel_purge(maintenance, super::pg_syms::MyDatabaseId, object_id))?;
+                }
+                if stored && table {
+                    guard(|| sift_tbl_dropping(object_id, row.temp))?;
+                }
+                return Ok(());
             }
-            if table && stored {
-                sift_tbl_dropping(object_id, temp);
+            if table && has_index_am(object_id, cat.col_am)? {
+                guard(|| sift_keystore_follow_owner(object_id))?;
             }
-            return;
-        }
-        if table && has_index_am(object_id, cat.col_am) {
-            sift_keystore_follow_owner(object_id);
-        }
-        if !ours {
-            return;
-        }
-        CommandCounterIncrement();
-        let mut la2_p0 = core::ptr::null_mut();
-        let mut la2_u1: u64 = 0;
-        let mut la2_u2: u64 = 0;
-        if pg::sift_crt_pg_class_info(u64::from(object_id), 1, &mut la2_p0, &mut la2_u1, &mut la2_u2).unwrap_or(0) == 0
-        {
-            return;
-        }
-        let after = la2_p0;
-        let same = if before.is_null() || after.is_null() {
-            before == after
-        } else {
-            let vb = (core::ptr::read_unaligned(before.cast::<u32>()) >> 2) as usize;
-            let va = (core::ptr::read_unaligned(after.cast::<u32>()) >> 2) as usize;
-            vb == va
-                && sift_pg_base::guard::opt_slice(before.cast::<u8>(), vb)
-                    == sift_pg_base::guard::opt_slice(after.cast::<u8>(), va)
+            if ours { index_altered(object_id, &row, cat) } else { Ok(()) }
+        })
+    };
+}
+/// After ALTER INDEX: checks changed options, and stops or restarts the maintenance they turn off or on.
+unsafe fn index_altered(relid: u32, before: &ClassRow, cat: &CSiftCatalog) -> Result<(), SiftError> {
+    unsafe {
+        guard(|| CommandCounterIncrement())?;
+        let Some(after) = class_row(relid, true)? else {
+            return Ok(());
         };
-        if same {
-            return;
-        }
-        let Ok(idx) = pg::sift_crt_pg_open_relation(u64::from(object_id), i64::from(NO_LOCK)) else {
-            return;
+        let bytes = |options: *mut u8| {
+            let words: *const u32 = options.cast();
+            words.as_ref().map(|header| sift_pg_base::guard::opt_slice(options, (header >> 2) as usize))
         };
-        if idx.is_null() {
-            return;
+        if bytes(before.options) == bytes(after.options) {
+            return Ok(());
         }
-        let mut ma_u0: u64 = 0;
-        let mut ma_p1 = core::ptr::null_mut();
-        let mut ma_p2: *mut u8 = before.cast();
-        let enabled = pg::sift_crt_pg_index_options(idx.cast(), ma_p2.cast(), &mut ma_p1, &mut ma_p2, &mut ma_u0)
-            .unwrap_or(0)
-            != 0;
-        let old = ma_p1;
-        let rd_opts = ma_p2;
-        let idx_am = ma_u0 as u32;
-        let derived = sift_am_oid_is_derived(idx_am);
-        let ar = !derived || sift_derived_options_async_refresh(rd_opts.cast());
-        let war = !derived || sift_derived_options_async_refresh(old.cast());
-        let dis = !enabled || (derived && (!sift_derived_allows_async_refresh(idx.cast()) || (war && !ar)));
-        let old_enabled = !old.is_null() && (*old.cast::<CSiftMaintOptions>()).enabled;
-        let wdis = !old.is_null() && (!old_enabled || !war);
-        if col {
-            sift_col_alter_check(idx.cast(), before as usize);
-        } else if preagg {
-            sift_list_lookup_reset(idx.cast(), before as u64);
-        } else if idx_am == cat.am {
-            let mut cfg = core::mem::MaybeUninit::<CSiftAnalyzerConfig>::zeroed();
-            let _ = pg::sift_crt_pg_analyzer_config(idx.cast(), cfg.as_mut_ptr().cast());
-            let cfg_hash = (*cfg.as_ptr()).hash;
-            let mut h = 0u32;
-            let mut fl = 0u32;
-            if sift_store_meta_peek(idx.cast(), &mut h, &mut fl) && h != cfg_hash {
-                sift_lane_alter_refuse(idx.cast(), c"analyzer options".as_ptr());
-            }
+        let index: *mut HostRel = super::open_relation(relid, NO_LOCK)?.cast();
+        let (mut am, mut old, mut new) = (0u64, ptr::null_mut(), ptr::null_mut());
+        let enabled = pg::sift_crt_pg_index_options(index, before.options, &mut old, &mut new, &mut am)? != 0;
+        let am = am as u32;
+        let derived = guard(|| sift_am_oid_is_derived(am))?;
+        let refreshes = !derived || sift_derived_options_async_refresh(new.cast());
+        let refreshed = !derived || sift_derived_options_async_refresh(old.cast());
+        let allowed = !derived || guard(|| sift_derived_allows_async_refresh(index))?;
+        let was_enabled = old.cast::<CSiftMaintOptions>().as_ref().is_none_or(|options| options.enabled && refreshed);
+        if am == cat.col_am {
+            guard(|| sift_col_alter_check(index, before.options as usize))?;
+        } else if am == cat.preagg_am {
+            guard(|| sift_list_lookup_reset(index, before.options as u64))?;
+        } else if am == cat.am {
+            let mut config = core::mem::MaybeUninit::<CSiftAnalyzerConfig>::zeroed();
+            pg::sift_crt_pg_analyzer_config(index, config.as_mut_ptr().cast())?;
+            let (wanted, mut stored, mut flags) = ((*config.as_ptr()).hash, 0u32, 0u32);
+            guard(|| {
+                if sift_store_meta_peek(index, &mut stored, &mut flags) && stored != wanted {
+                    sift_lane_alter_refuse(index, c"analyzer options".as_ptr());
+                }
+            })?;
         }
-        if dis {
-            if sift_maint_rel_vacuum_begin(object_id, true) {
-                sift_maint_rel_vacuum_end(object_id, true, true);
-            }
-        } else if wdis && sift_async_maintenance {
-            io_meta::sift_meta_restart_maintenance(idx.cast(), col);
+        if !enabled || !allowed || (refreshed && !refreshes) {
+            guard(|| {
+                if sift_maint_rel_vacuum_begin(relid, true) {
+                    sift_maint_rel_vacuum_end(relid, true, true);
+                }
+            })?;
+        } else if !was_enabled && sift_async_maintenance {
+            guard(|| io_meta::sift_meta_restart_maintenance(index, am == cat.col_am))?;
         }
-        relation_close(idx.cast(), NO_LOCK);
+        guard(|| relation_close(index, NO_LOCK))?;
+        Ok(())
     }
 }
 pub(crate) fn index_retire_begin() {
     sift_xact_keep_for_statement(Some(index_retire_xact));
-    let _ = (IsTransactionState, get_rel_relkind);
 }

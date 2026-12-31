@@ -102,22 +102,31 @@ SiftStatus sift_crt_pg_invalidations(void **out_p0, uint64 *out_ret, SiftErrBuf 
 			pfree(ms);
 		*out_ret = (*out_p0 = out, (uint64) k); CRT_FINISH
 }
-SiftStatus sift_crt_pg_scan_indexes(Relation p0, void *p1, uint64 u0, int64 i1, uint64 *out_ret, SiftErrBuf *err)
+/* The indexes of a table that the running transaction `xid` made dead: *out_ret of them, in a palloc'd array. */
+SiftStatus sift_crt_pg_retired_indexes(Oid heap, TransactionId xid, void **out_p0, uint64 *out_ret, SiftErrBuf *err)
 {
-	CRT_TRY ScanKeyData k;
+	CRT_TRY Relation indexes = table_open(IndexRelationId, AccessShareLock);
+		ScanKeyData k;
 		SysScanDesc sc;
 		HeapTuple t;
-		uint64 *out = p1;
-		int n = 0;
-		ScanKeyInit(&k, Anum_pg_index_indrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum((Oid) u0));
-		sc = systable_beginscan(p0, IndexIndrelidIndexId, true, SnapshotSelf, 1, &k);
-		while (HeapTupleIsValid(t = systable_getnext(sc)) && n < (int) i1) {
+		List	   *oids = NIL;
+		ListCell   *lc;
+		Oid		   *out = NULL;
+		int			n = 0;
+		ScanKeyInit(&k, Anum_pg_index_indrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(heap));
+		sc = systable_beginscan(indexes, IndexIndrelidIndexId, true, SnapshotSelf, 1, &k);
+		while (HeapTupleIsValid(t = systable_getnext(sc))) {
 			Form_pg_index ix = (Form_pg_index) GETSTRUCT(t);
-			out[n * 2] = ((uint64) ix->indislive << 32) | ix->indexrelid;
-			out[n * 2 + 1] = HeapTupleHeaderGetXmin(t->t_data);
-			n++;
+			if (!ix->indislive && HeapTupleHeaderGetXmin(t->t_data) == xid)
+				oids = lappend_oid(oids, ix->indexrelid);
 		}
-		*out_ret = (systable_endscan(sc), (uint64) n); CRT_FINISH
+		systable_endscan(sc);
+		table_close(indexes, AccessShareLock);
+		if (oids != NIL)
+			out = palloc_array(Oid, list_length(oids));
+		foreach (lc, oids)
+			out[n++] = lfirst_oid(lc);
+		*out_ret = (*out_p0 = out, (uint64) n); CRT_FINISH
 }
 CRT_BEGIN(SiftStatus sift_crt_pg_parallel_launch(ParallelContext *pcxt, uint64 *out_ret, SiftErrBuf *err))
 	LaunchParallelWorkers(pcxt);

@@ -111,10 +111,10 @@ sift-pg-f2-storage-maint extern_c 95
 sift-pg-f2-storage-maint many_args 33
 sift-pg-f2-storage-maint out_param 45
 sift-pg-f2-storage-maint raw_ptr 554
-sift-pg-runtime extern_c 741
+sift-pg-runtime extern_c 739
 sift-pg-runtime many_args 26
 sift-pg-runtime out_param 132
-sift-pg-runtime raw_ptr 1916
+sift-pg-runtime raw_ptr 1914
 sift-pg-table extern_c 359
 sift-pg-table many_args 32
 sift-pg-table out_param 313
