@@ -117,7 +117,7 @@ pub(crate) fn group_fetch_rs(
         }
         if !lazy {
             unit_load_rs(gs, k, sb)?;
-            rv.tuple = row_tuple_rs(gs, pos, key_tid(rv.key))?.into_raw();
+            rv.tuple = Some(row_tuple_rs(gs, pos, key_tid(rv.key))?);
         }
         Ok(true)
     })();

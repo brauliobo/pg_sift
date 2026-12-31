@@ -1,7 +1,7 @@
 //! An open table of Format 1 together with its state in this backend.
 use crate::abi::consts::EXCLUSIVE_LOCK;
 use crate::c::sift_host_limit_get;
-use crate::dml::core::{append, free_row_rs, rec_flag, refresh};
+use crate::dml::core::{append, rec_flag, refresh};
 use crate::dml::core_fetch::{fetch_row, fetch_tuple};
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
 use crate::dml::leaf::key_tid;
@@ -104,9 +104,7 @@ impl<'r> F1Table<'r> {
         Ok(fetch_row(self.host(), self.st, tid, &mut row, true)?.then_some(row))
     }
     pub(crate) fn exists(&mut self, key: u64) -> Result<bool, SiftError> {
-        let mut row = self.find(key_tid(key))?;
-        row.iter_mut().for_each(free_row_rs);
-        Ok(row.is_some())
+        Ok(self.find(key_tid(key))?.is_some())
     }
     /// Reads the tuple of a row that `find` found.
     pub(crate) fn read_tuple(&mut self, tid: CItemPointerData, row: &mut CSiftTblRowVer) -> Result<(), SiftError> {
@@ -139,12 +137,12 @@ impl<'r> F1Table<'r> {
         // SAFETY: the name is a C string.
         let tries = unsafe { sift_host_limit_get(c"chain_tries".as_ptr(), CHAIN_TRIES) }.max(1);
         for _ in 0..tries {
-            let Some(mut row) = self.find(key_tid(key))? else {
+            let Some(row) = self.find(key_tid(key))? else {
                 return Ok(ends);
             };
             let inserted = if row.xmin == 0 { FROZEN_XID } else { row.xmin };
             let ends = ends.get_or_insert(ChainEnds { inserted: (inserted, row.cmin), ended: (0, 0) });
-            free_row_rs(&mut row);
+            drop(row);
             let del = self.deletion(key)?;
             match eval_chain_end_step(del.state as i32, del.hot, del.xid, del.cid, del.succ) {
                 ChainEndAction::Follow { next_key, xmax, cmax } => (key, ends.ended) = (next_key, (xmax, cmax)),

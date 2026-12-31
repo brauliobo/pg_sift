@@ -18,6 +18,7 @@ impl<'t> TupleRef<'t> {
     }
 }
 /// A heap tuple that is freed when dropped.
+#[repr(transparent)]
 #[derive(Debug)]
 pub(crate) struct HeapTuple(NonNull<HeapTupleData>);
 impl HeapTuple {
@@ -52,10 +53,6 @@ impl HeapTuple {
             (&raw mut tuple.t_self).cast::<CItemPointerData>().write(tid);
             tuple.t_tableOid = relid.into();
         }
-    }
-    /// Hands the tuple over to the caller, who frees it.
-    pub(crate) fn into_raw(self) -> *mut HeapTupleData {
-        core::mem::ManuallyDrop::new(self).0.as_ptr()
     }
 }
 impl Drop for HeapTuple {

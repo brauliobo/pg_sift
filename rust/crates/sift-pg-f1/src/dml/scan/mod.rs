@@ -339,7 +339,7 @@ pub(super) fn rv_to_c(r: &F1RowVerMeta) -> CSiftTblRowVer {
         _pad1: [0; 2],
         token: r.token,
         _pad2: 0,
-        tuple: ptr::null_mut(),
+        tuple: None,
     }
 }
 #[cfg(feature = "host-pg")]

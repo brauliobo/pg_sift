@@ -17,7 +17,7 @@ use crate::table::common::{
     TABLE_ERR_DATA_CORRUPTED, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED, TABLE_ERR_SERIALIZATION_FAILURE, cstr_str,
     raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
-use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, heap_freetuple, tbl_q, tbl_q_cstr};
+use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, tbl_q, tbl_q_cstr};
 use core::ptr;
 use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CItemPointerData;
@@ -160,14 +160,7 @@ pub(crate) fn rec_row(
     let rv = rec_version(tid, &rec.head);
     let mut tuple = rec_tuple(pages, rec, generation, rv.key)?;
     tuple.place(tid, tbl_q(Q_REL_OID, pages.rel().as_raw().cast(), ptr::null(), 0) as u32);
-    Ok(CSiftTblRowVer { tuple: tuple.into_raw().cast(), ..rv })
-}
-pub(crate) fn free_row_rs(rv: &mut CSiftTblRowVer) {
-    if !rv.tuple.is_null() {
-        // SAFETY: `rv.tuple` was palloc'd as a `HeapTuple`.
-        unsafe { heap_freetuple(rv.tuple.cast()) };
-        rv.tuple = ptr::null_mut();
-    }
+    Ok(CSiftTblRowVer { tuple: Some(tuple), ..rv })
 }
 pub(crate) fn store_tuple_free_rs(slot: &mut HostSlot, tup: HeapTuple) -> Result<(), SiftError> {
     slot_store_tuple_rs(slot, tup.as_data())
@@ -196,8 +189,9 @@ pub(crate) fn fetch_row(
             let found = read_page(&pages, blk, wbuf_page_id(generation), |page| {
                 page_rec(page, generation, tid.ip_posid)?.map(|rec| rec_row(&pages, tid, &rec, generation)).transpose()
             })?;
-            *rv = found.unwrap_or(*rv);
-            return Ok(found.is_some());
+            let Some(row) = found else { return Ok(false) };
+            *rv = row;
+            return Ok(true);
         }
         if retry == 0 && (vb >= st.dir_next_vb() || !st.initialized.get()) {
             refresh(rel, st)?;
@@ -213,7 +207,7 @@ pub(crate) fn fetch_tuple(
     tid: CItemPointerData,
     rv: &mut CSiftTblRowVer,
 ) -> Result<(), SiftError> {
-    if rv.tuple.is_null() && !fetch_row(rel, st, tid, rv, false)? {
+    if rv.tuple.is_none() && !fetch_row(rel, st, tid, rv, false)? {
         // SAFETY: `rel` is open.
         let rname = unsafe { cstr_str(tbl_q_cstr(Q_REL_NAME, rel.as_ptr().cast(), ptr::null(), 0)) };
         let (block, pos) = (tid.block(), tid.ip_posid);

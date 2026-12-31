@@ -1,4 +1,4 @@
-use crate::dml::core::{free_row_rs, nvblocks_rs, store_tuple_free_rs};
+use crate::dml::core::{nvblocks_rs, store_tuple_free_rs};
 use crate::dml::fetch::{BuildRules, IndexedAs};
 use crate::dml::gscan_exec::gscan_want_rs;
 use crate::dml::leaf::{Q_F1_GUC_VAL, SIFT_TBL_MAX_OFF, key_tid};
@@ -68,11 +68,11 @@ pub unsafe extern "C" fn sift_tbl_tuple_satisfies_snapshot(
                 bi_lo: pg_tid.ip_blkid.bi_lo,
                 ip_posid: pg_tid.ip_posid,
             };
-            let Some(mut row) = table.find(tid)? else {
+            let Some(row) = table.find(tid)? else {
                 return Ok(false);
             };
             let seen = table.sees(&*snap, &row)?;
-            free_row_rs(&mut row);
+            drop(row);
             Ok(seen)
         })
     }

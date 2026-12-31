@@ -14,7 +14,7 @@ use std::collections::HashMap;
 const SIFT_TBL_HOPS_MAX: usize = 65536;
 const SIFT_CHAIN_TRIES: usize = 1_048_576;
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug, Default)]
 pub struct CSiftTblRowVer {
     pub key: u64,
     pub wbuf: bool,
@@ -25,30 +25,15 @@ pub struct CSiftTblRowVer {
     pub _pad1: [u8; 2],
     pub token: u32,
     pub _pad2: u32,
-    pub tuple: *mut sift_pg_base::sys::pg::HeapTupleData,
+    pub(crate) tuple: Option<crate::dml::heap_tuple::HeapTuple>,
 }
 const _: () = assert!(size_of::<CSiftTblRowVer>() == 40);
-impl Default for CSiftTblRowVer {
-    fn default() -> Self {
-        Self {
-            key: 0,
-            wbuf: false,
-            _pad0: [0; 3],
-            xmin: 0,
-            cmin: 0,
-            flags: 0,
-            _pad1: [0; 2],
-            token: 0,
-            _pad2: 0,
-            tuple: core::ptr::null_mut(),
-        }
-    }
-}
 impl CSiftTblRowVer {
+    pub(crate) fn tuple_ref(&self) -> Result<crate::dml::heap_tuple::TupleRef<'_>, SiftError> {
+        self.tuple.as_ref().map(|t| t.as_ref()).ok_or_else(|| SiftError::invariant("a stored row without its tuple"))
+    }
     pub(crate) fn take_tuple(&mut self) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
-        let raw = core::mem::replace(&mut self.tuple, core::ptr::null_mut());
-        // SAFETY: `self.tuple` holds an owned palloc'd `HeapTuple` cleared above so it is freed once.
-        unsafe { crate::dml::heap_tuple::HeapTuple::from_raw(raw) }
+        self.tuple.take().ok_or_else(|| SiftError::invariant("a stored row without its tuple"))
     }
 }
 /// What the tombstones of a row say about its deletion.

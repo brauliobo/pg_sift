@@ -2,7 +2,7 @@ use crate::abi::consts::TABLE_INSERT_FROZEN;
 use crate::dml::c_prims::scan_off;
 #[cfg(feature = "testing")]
 use crate::dml::core::close_wbuf;
-use crate::dml::core::{append, ensure_init_rs, free_row_rs, refresh};
+use crate::dml::core::{append, ensure_init_rs, refresh};
 use crate::dml::core_fetch::fetch_row;
 use crate::dml::core_orch::tbl_rel;
 use crate::dml::gscan_exec::{ScanPin, group_locate_rs, gscan_fill_rs};
@@ -252,7 +252,6 @@ fn slot_getsysattr_impl(sl: &mut HostSlot, attnum: c_int, isnull: &mut bool) -> 
                 Some("A concurrent merge or defrag replaced the rows it reads: retry the statement."),
             ));
         }
-        free_row_rs(&mut rv);
         let mut table = F1Table::with_state(rel_ref, st);
         table.sync_tombs()?;
         let (txid, tcid) = table.log().find(tid_key(ip))?.last().map_or((0, 0), |last| (last.xid, last.cid));

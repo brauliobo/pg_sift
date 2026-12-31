@@ -1,6 +1,6 @@
 //! Follows the versions of single rows of Format 1: for index scans, index builds and the deletion of index entries.
 use crate::dml::am_slot::slot_is_lazy_rs;
-use crate::dml::core::{free_row_rs, slot_locate_rs, store_tuple_free_rs};
+use crate::dml::core::{slot_locate_rs, store_tuple_free_rs};
 use crate::dml::leaf::{key_tid, tid_key};
 use crate::dml::mvcc::{CSiftTblRowVer, Insert, insert_of};
 use crate::dml::open_table::F1Table;
@@ -76,10 +76,10 @@ impl F1Table<'_> {
         if !self.sees(snap, &row)? {
             let rel = self.host();
             let dead = insert_of(snap, &row)? == Insert::Dead || self.deletion(row.key)?.removable(rel)?;
-            free_row_rs(&mut row);
+            drop(row);
             return Ok((false, dead));
         }
-        if row.tuple.is_null() && slot_is_lazy_rs(Some(slot)) && slot_locate_rs(slot, self.host(), self.f1_rel(), tid)?
+        if row.tuple.is_none() && slot_is_lazy_rs(Some(slot)) && slot_locate_rs(slot, self.host(), self.f1_rel(), tid)?
         {
             return Ok((true, false));
         }
@@ -156,12 +156,12 @@ impl F1Table<'_> {
         rules: BuildRules<'_>,
     ) -> Result<ChainEntry, SiftError> {
         run_build_chain(first.key, |key| {
-            let mut row = if key == first.key { None } else { self.find(key_tid(key))? };
+            let row = if key == first.key { None } else { self.find(key_tid(key))? };
             let verdict = match row.as_ref().or((key == first.key).then_some(first)) {
                 Some(row) => build_verdict(self, row, rules)?,
                 None => 0,
             };
-            row.iter_mut().for_each(free_row_rs);
+
             Ok((verdict, self.hot_next(key)?))
         })
     }

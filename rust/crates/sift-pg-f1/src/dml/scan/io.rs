@@ -1,6 +1,6 @@
 use crate::dml::am_slot::{slot_is_lazy_rs, slot_store_group_rs, slot_store_tuple_rs};
 use crate::dml::c_prims::mcxt_reset;
-use crate::dml::core::{free_row_rs, nvblocks_rs, rec_row, rec_version, store_tuple_free_rs};
+use crate::dml::core::{nvblocks_rs, rec_row, rec_version, store_tuple_free_rs};
 use crate::dml::core_fetch::fetch_row;
 use crate::dml::gscan_exec::{GscanState, gscan_block_rs, gscan_plain_rs, gscan_range_rs};
 use crate::dml::heap_tuple::HeapTuple;
@@ -152,8 +152,8 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         let mut table = self.scan.table();
         let hot_skip = chain && table.log().hot_pred(rv.key)?.is_some();
         if !hot_skip && table.sees(self.scan.snap_ref(), &rv)? {
-            let mut row = rec_row(&pages, tid, &rec, gen_id)?;
-            return Ok((!row.tuple.is_null()).then(|| row.take_tuple()).transpose()?);
+            let row = rec_row(&pages, tid, &rec, gen_id)?;
+            return Ok(row.tuple);
         }
         Ok(None)
     }
@@ -182,9 +182,8 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         let mut rv = CSiftTblRowVer::default();
         if fetch_row(table.host(), table.f1_rel(), key_tid(key), &mut rv, false)? {
             if table.sees(self.scan.snap_ref(), &rv)? {
-                return Ok((!rv.tuple.is_null()).then(|| rv.take_tuple()).transpose()?);
+                return Ok(rv.tuple);
             }
-            free_row_rs(&mut rv);
         }
         Ok(None)
     }
@@ -324,8 +323,8 @@ impl F1ScanHost for PgF1ScanHost<'_> {
             return Ok(None);
         };
         if self.scan.table().sees(snap_self(), &rec_version(tid, &rec.head))? {
-            let mut row = rec_row(&pages, tid, &rec, generation)?;
-            return Ok(Some((!row.tuple.is_null()).then(|| row.take_tuple()).transpose()?));
+            let row = rec_row(&pages, tid, &rec, generation)?;
+            return Ok(Some(row.tuple));
         }
         Ok(Some(None))
     }
@@ -340,7 +339,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
             _pad1: [0; 2],
             token: 0,
             _pad2: 0,
-            tuple: ptr::null_mut(),
+            tuple: None,
         };
         self.scan.table().sees(snap_self(), &rv)
     }

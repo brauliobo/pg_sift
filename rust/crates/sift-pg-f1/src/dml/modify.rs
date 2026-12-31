@@ -1,7 +1,7 @@
 //! Deletes, updates and locks single rows of a table.
 use crate::abi::consts::{SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC, SIFT_TOMB_UPDATE};
 use crate::consts::SIFT_TOMB_LOCK;
-use crate::dml::core::{free_row_rs, store_tuple_free_rs};
+use crate::dml::core::store_tuple_free_rs;
 use crate::dml::leaf::{SIFT_TBL_OPT_HOT_UPDATE, key_tid, tid_key};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::open_table::{F1Table, TombStamp};
@@ -55,7 +55,7 @@ fn report(failure: &mut TM_FailureData, tid: CItemPointerData, xmax: u32, cmax: 
     failure.cmax = cmax;
 }
 fn release(t: &mut F1Table<'_>, tid: CItemPointerData, row: &mut CSiftTblRowVer) -> Result<(), SiftError> {
-    free_row_rs(row);
+    drop(row.tuple.take());
     t.unlock_row(tid)
 }
 fn refusal(sqlstate: c_int, message: &str) -> SiftError {
@@ -158,7 +158,7 @@ fn delete(
     if published {
         t.read_tuple(tid, row)?;
         // SAFETY: the table is open, and the row has its tuple.
-        unsafe { log_change(t.rel(), SIFT_TBL_ACT_DELETE as i32, ptr::null_mut(), row.tuple) }?;
+        unsafe { log_change(t.rel(), SIFT_TBL_ACT_DELETE as i32, ptr::null_mut(), row.tuple_ref()?.as_ptr()) }?;
     }
     host::count_delete(t.rel())
 }
@@ -210,7 +210,8 @@ fn is_hot(
     }
     t.read_tuple(tid, row)?;
     let attrs = indexed.attrs.cast();
-    Ok(crate::table::f2::tuple::hot_unchanged(t.rel(), attrs, row.tuple.cast(), new.as_ptr().cast())? != 0)
+    Ok(crate::table::f2::tuple::hot_unchanged(t.rel(), attrs, row.tuple_ref()?.as_ptr().cast(), new.as_ptr().cast())?
+        != 0)
 }
 /// Appends the row of `slot` as the successor of `old`; true when the indexes need no entry.
 fn update(
@@ -231,7 +232,7 @@ fn update(
     if published {
         t.read_tuple(old, row)?;
         // SAFETY: the table is open, and both tuples live.
-        unsafe { log_change(t.rel(), SIFT_TBL_ACT_UPDATE as i32, new.as_ptr(), row.tuple) }?;
+        unsafe { log_change(t.rel(), SIFT_TBL_ACT_UPDATE as i32, new.as_ptr(), row.tuple_ref()?.as_ptr()) }?;
     }
     drop(new);
     // SAFETY: `slot` is a live `TupleTableSlot` and `t.rel()` is open.

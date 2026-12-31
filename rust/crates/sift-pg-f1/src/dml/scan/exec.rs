@@ -5,7 +5,7 @@ use crate::dml::c_prims::{
     CSiftTblScanState, dir_off, emit_pg_msg, isolation_is_serializable, mcxt_create_default, mcxt_create_small,
     mcxt_delete, mcxt_reg_cb, mcxt_reset,
 };
-use crate::dml::core::{free_row_rs, load_wbuf_rs, rec_row, rec_version, refresh, store_tuple_free_rs};
+use crate::dml::core::{load_wbuf_rs, rec_row, rec_version, refresh, store_tuple_free_rs};
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
 use crate::dml::gscan_exec::{GscanState, gscan_begin_rs, gscan_cursor_rs, gscan_tuple_rs, gscan_want_rs};
 use crate::dml::leaf::{BLCKSZ, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, key_tid, tid_key};
@@ -424,17 +424,12 @@ pub(crate) fn scan_store_rs(
         store_tuple_free_rs(slot, tup)
     }
 }
-pub(crate) fn scan_next_stored_rs(s: &mut SiftTblScan, rv: &mut CSiftTblRowVer) -> Result<bool, SiftError> {
+pub(crate) fn scan_next_stored_rs(s: &mut SiftTblScan) -> Result<Option<CSiftTblRowVer>, SiftError> {
     s.in_context(|s| {
-        let found = s.run_engine(None, None, |eng, host| eng.next_version(host))?;
-        if let Some(meta) = found {
-            *rv = rv_to_c(&meta);
-            let in_groups = s.in_groups();
-            rv.tuple = scan_version_tuple_rs(s, in_groups, rv)?.into_raw();
-            Ok(true)
-        } else {
-            Ok(false)
-        }
+        let Some(meta) = s.run_engine(None, None, |eng, host| eng.next_version(host))? else { return Ok(None) };
+        let mut rv = rv_to_c(&meta);
+        rv.tuple = Some(scan_version_tuple_rs(s, s.in_groups(), &mut rv)?);
+        Ok(Some(rv))
     })
 }
 /* ---- Index fetch, visibility filter, chains, tuple ops ---- */
@@ -544,9 +539,9 @@ impl VblockTestRs<'_> {
                 break;
             };
             key = self.table.chain_skip(self.snap, succ)?.0;
-            if let Some(mut row) = self.table.find(key_tid(key))? {
+            if let Some(row) = self.table.find(key_tid(key))? {
                 let seen = self.table.sees(self.snap, &row)?;
-                free_row_rs(&mut row);
+                drop(row);
                 if seen {
                     return Ok(true);
                 }

@@ -615,7 +615,7 @@ pub(crate) fn append(
     }
 }
 pub(crate) use crate::dml::core_fetch::{
-    free_row_rs, read_wbuf_page_copy_rs, rec_row, rec_version, slot_locate_rs, store_tuple_free_rs, write_overflow_rs,
+    read_wbuf_page_copy_rs, rec_row, rec_version, slot_locate_rs, store_tuple_free_rs, write_overflow_rs,
 };
 pub(super) fn tid_exhausted(rel: &HostRel) -> SiftError {
     // SAFETY: `rel` is open.

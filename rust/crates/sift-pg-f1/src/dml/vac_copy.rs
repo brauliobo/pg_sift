@@ -1,7 +1,7 @@
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::dml::aux_bulk::key_order_rs;
 use crate::dml::bulk::BulkWriter;
-use crate::dml::core::{ensure_init_rs, free_row_rs, refresh};
+use crate::dml::core::{ensure_init_rs, refresh};
 use crate::dml::core_fetch::fetch_row;
 use crate::dml::core_orch::tbl_rel;
 use crate::dml::heap_tuple::TupleRef;
@@ -60,13 +60,11 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                 if mode == 1 {
                     let sort = crate::table::f2::pg::cluster_sort(old_table.cast(), old_index.cast())?;
                     let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
-                    let mut rv = CSiftTblRowVer::default();
-                    while scan_next_stored_rs(SiftTblScan::from_raw(scan), &mut rv)? {
+                    while let Some(rv) = scan_next_stored_rs(SiftTblScan::from_raw(scan))? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
-                            crate::table::f2::pg::put_tuple(sort, rv.tuple.cast())?;
+                            crate::table::f2::pg::put_tuple(sort, rv.tuple_ref()?.as_ptr().cast())?;
                         }
-                        free_row_rs(&mut rv);
                     }
                     crate::table::f2::pg::finish_scan(scan, sort)?;
                     loop {
@@ -91,9 +89,8 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                             continue;
                         }
                         if keep(&rv)? {
-                            bulk.add_tuple(TupleRef::from_ref(&*rv.tuple.cast()))?;
+                            bulk.add_tuple(rv.tuple_ref()?)?;
                         }
-                        free_row_rs(&mut rv);
                     }
                     crate::table::f2::pg::end_index_scan(iscan)?;
                 } else if (mode & 15) == 3 {
@@ -101,13 +98,15 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     let ks = crate::table::f2::tuple::sort_keys(nk, old_table.cast(), att.as_mut_ptr().cast())?;
                     let (sort, in_slot) = (ks.sort, ks.slot);
                     let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
-                    let mut rv = CSiftTblRowVer::default();
-                    while scan_next_stored_rs(SiftTblScan::from_raw(scan), &mut rv)? {
+                    while let Some(rv) = scan_next_stored_rs(SiftTblScan::from_raw(scan))? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
-                            crate::table::f2::pg::put_slot(sort.cast(), in_slot.cast(), rv.tuple.cast())?;
+                            crate::table::f2::pg::put_slot(
+                                sort.cast(),
+                                in_slot.cast(),
+                                rv.tuple_ref()?.as_ptr().cast(),
+                            )?;
                         }
-                        free_row_rs(&mut rv);
                     }
                     let out_slot =
                         crate::table::f2::tuple::sort_finish(old_table.cast(), scan.cast(), sort, in_slot.cast())?;
@@ -126,13 +125,11 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     crate::table::f2::tuple::drop_sort(sort, out_slot.cast())?;
                 } else if !bulk.copy_from(&*old_table, old_st, &mut keep)? {
                     let scan = crate::table::f2::pg::begin_scan(old_table.cast(), ptr::null_mut(), false)?;
-                    let mut rv = CSiftTblRowVer::default();
-                    while scan_next_stored_rs(SiftTblScan::from_raw(scan), &mut rv)? {
+                    while let Some(rv) = scan_next_stored_rs(SiftTblScan::from_raw(scan))? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
-                            bulk.add_tuple(TupleRef::from_ref(&*rv.tuple.cast()))?;
+                            bulk.add_tuple(rv.tuple_ref()?)?;
                         }
-                        free_row_rs(&mut rv);
                     }
                     crate::table::f2::pg::finish_scan(scan, ptr::null_mut())?;
                 }
