@@ -119,6 +119,33 @@ impl CSiftSaltedHT {
         // SAFETY: `hash` allocates and initializes the control bytes together with `capacity`.
         unsafe { sift_pg_base::guard::opt_slice(self.ctrl, len) }
     }
+    #[inline]
+    pub(super) fn ctrl_mut(&mut self) -> &mut [u8] {
+        let len = if self.ctrl.is_null() { 0 } else { self.capacity as usize + SIFT_HT_GROUP_WIDTH };
+        // SAFETY: as in `ctrl`, and the table is borrowed for writing.
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.ctrl, len) }
+    }
+    #[inline]
+    pub(super) fn ext_slab_mut(&mut self) -> &mut [u8] {
+        let len = if self.ext_slab.is_null() { 0 } else { self.ext_cap as usize * self.ext_stride as usize };
+        // SAFETY: `hash` allocates and zeroes `ext_slab` together with `ext_cap` and `ext_stride`.
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.ext_slab, len) }
+    }
+    /// The wide key bytes of an occupied slot of this table, or empty if inline.
+    ///
+    /// # Safety
+    /// `slot` must be an occupied slot of this table.
+    #[inline]
+    pub(super) unsafe fn wide_key_bytes<'a>(&'a self, slot: &'a CSiftAggSlot64) -> &'a [u8] {
+        if !self.key_is_wide {
+            return &[];
+        }
+        unsafe {
+            let wk = crate::abi::pg_leaves::u64_p::<crate::abi::inline::WideKeyHdr>(slot.key[0]).cast_const();
+            let bytes = wk.cast::<u8>().add(size_of::<crate::abi::inline::WideKeyHdr>());
+            sift_pg_base::guard::opt_slice(bytes, (*wk).len as usize)
+        }
+    }
     /// The first occupied slot from `pos` on, or `capacity`.
     #[inline]
     pub fn next_occupied(&self, pos: u32) -> u32 {

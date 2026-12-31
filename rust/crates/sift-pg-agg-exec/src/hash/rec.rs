@@ -18,19 +18,7 @@ use crate::consts::SIFT_REC_OWN;
 const REC_HDR_SIZE: usize = 8;
 const REC_STATE_FIXED: usize = REC_HDR_SIZE + size_of::<CSiftAggSlot64>(); // 72
 const REC_DIST_FIXED: usize = REC_HDR_SIZE + 8 + 16 + 8; // 40
-#[inline]
-fn slot_key_bytes(ht: &CSiftSaltedHT, s: &CSiftAggSlot64) -> (*const u8, u32) {
-    unsafe {
-        if !ht.key_is_wide {
-            return (ptr::null(), 0);
-        }
-        let wk = crate::abi::pg_leaves::u64_p::<u32>(s.key[0]).cast_const();
-        let klen = *wk;
-        let kb = wk.cast::<u8>().add(4);
-        (kb, klen)
-    }
-}
-fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftError> {
+unsafe fn rec_buf_reserve(b: &mut CSiftRecBuf, len: usize) -> Result<(), SiftError> {
     unsafe {
         if len <= b.cap as usize {
             return Ok(());
@@ -65,8 +53,8 @@ unsafe fn build_state(
 ) -> Result<u32, SiftError> {
     unsafe {
         let sr = &*s;
-        let (kb, klen) = slot_key_bytes(ht, sr);
-        let len = align_up(REC_STATE_FIXED + (ht.ext_stride as usize) + (klen as usize), 8);
+        let kb = ht.wide_key_bytes(sr);
+        let len = align_up(REC_STATE_FIXED + (ht.ext_stride as usize) + kb.len(), 8);
         rec_buf_reserve(b, len)?;
         let buf = sift_pg_base::guard::opt_slice_mut(b.p, len);
         buf.fill(0);
@@ -75,7 +63,7 @@ unsafe fn build_state(
         cur.put_u32(REC_STATE);
         cur.put_pod(sr);
         if ht.key_is_wide {
-            buf[REC_HDR_SIZE + 8..REC_HDR_SIZE + 16].copy_from_slice(&u64::from(klen).to_ne_bytes());
+            buf[REC_HDR_SIZE + 8..REC_HDR_SIZE + 16].copy_from_slice(&(kb.len() as u64).to_ne_bytes());
         }
         let mut at = REC_STATE_FIXED;
         if ht.ext_stride != 0 {
@@ -87,9 +75,7 @@ unsafe fn build_state(
             }
             at += stride;
         }
-        if klen > 0 && !kb.is_null() {
-            buf[at..at + klen as usize].copy_from_slice(sift_pg_base::guard::opt_slice(kb, klen as usize));
-        }
+        buf[at..at + kb.len()].copy_from_slice(kb);
         Ok(len as u32)
     }
 }
@@ -102,28 +88,20 @@ unsafe fn build_distinct(
     bytes: &[u8],
 ) -> Result<u32, SiftError> {
     unsafe {
-        let (kb, klen) = slot_key_bytes(ht, sr);
-        let len = align_up(REC_DIST_FIXED + (klen as usize) + bytes.len(), 8);
+        let kb = ht.wide_key_bytes(sr);
+        let len = align_up(REC_DIST_FIXED + kb.len() + bytes.len(), 8);
         rec_buf_reserve(b, len)?;
-        sift_pg_base::guard::opt_slice_mut(b.p, len).fill(0);
-        let mut at = b.p;
-        sift_pg_base::guard::copy_opt((len as u32).to_ne_bytes().as_ptr(), at, 4);
-        sift_pg_base::guard::copy_opt(kind.to_ne_bytes().as_ptr(), at.add(4), 4);
-        at = at.add(REC_HDR_SIZE);
-        sift_pg_base::guard::copy_opt(sr.hash64.to_ne_bytes().as_ptr(), at, 8);
-        at = at.add(8);
-        sift_pg_base::guard::copy_opt(sr.key.as_ptr().cast::<u8>(), at, 16);
-        if ht.key_is_wide {
-            let klen64 = u64::from(klen);
-            sift_pg_base::guard::copy_opt(klen64.to_ne_bytes().as_ptr(), at, 8);
-        }
-        at = at.add(16);
-        sift_pg_base::guard::copy_opt(v.to_ne_bytes().as_ptr(), at, 8);
-        at = at.add(8);
-        if klen > 0 && !kb.is_null() {
-            sift_pg_base::guard::copy_opt(kb, at, klen as usize);
-        }
-        sift_pg_base::guard::write_slice(at.add(klen as usize), bytes);
+        let buf = sift_pg_base::guard::opt_slice_mut(b.p, len);
+        buf.fill(0);
+        let mut cur = crate::common::ByteCursor::new(buf);
+        cur.put_u32(len as u32);
+        cur.put_u32(kind);
+        cur.put_u64(sr.hash64);
+        cur.put_u64(if ht.key_is_wide { kb.len() as u64 } else { sr.key[0] });
+        cur.put_u64(sr.key[1]);
+        cur.put_u64(v);
+        cur.put_bytes(kb);
+        cur.put_bytes(bytes);
         Ok(len as u32)
     }
 }

@@ -6,7 +6,7 @@ use crate::abi::vec::{
 use crate::c::sift_host_free;
 use crate::consts::{SIFT_AGG_MAX_KEYS, SIFT_PACK_MAX_KEYS};
 use crate::hash::table::{
-    InsertKey, copy_key, ht_probe_insert, ht_probe_insert_with, reserve_batch, sift_ht_use_simd, upsert_lenpfx_lazy,
+    InsertKey, ht_probe_insert, ht_probe_insert_with, reserve_batch, sift_ht_use_simd, upsert_lenpfx_lazy,
 };
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::agg_kern::sift_aggk_hash_str_batch;
@@ -263,7 +263,7 @@ unsafe fn write_len_bytes(
     unsafe {
         ptr::write_unaligned((*buf).add(*at).cast::<u32>(), slen);
         if slen > 0 {
-            copy_key(src, (*buf).add(*at + 4), slen as usize);
+            sift_pg_base::guard::copy_opt(src, (*buf).add(*at + 4), slen as usize);
         }
     }
     *at = need;

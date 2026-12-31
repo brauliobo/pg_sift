@@ -365,7 +365,6 @@ const TABLE_PUT_OOM: u8 = 2;
 #[inline(always)]
 fn table_put_fast_in(
     f: &mut CSiftFusedDistinct,
-    tab: *mut FusedSlot,
     mask_cap: usize,
     grow_limit: usize,
     gid: u32,
@@ -373,6 +372,7 @@ fn table_put_fast_in(
     mask: u64,
     h: u64,
 ) -> u8 {
+    let tab = f.tab;
     let gid1 = gid.wrapping_add(1);
     let mut pos = (h as usize) & mask_cap;
     // SAFETY: `tab` covers `mask_cap + 1` valid `FusedSlot`s (power-of-two cap, >= 30% empty).
@@ -400,8 +400,8 @@ fn table_put_fast_in(
 
 #[inline(always)]
 fn table_put_fast(f: &mut CSiftFusedDistinct, gid: u32, val: u64, mask: u64, h: u64, grow_limit: usize) -> bool {
-    let (tab, mask_cap) = (f.tab, f.cap - 1);
-    table_put_fast_in(f, tab, mask_cap, grow_limit, gid, val, mask, h) != TABLE_PUT_OOM
+    let mask_cap = f.cap - 1;
+    table_put_fast_in(f, mask_cap, grow_limit, gid, val, mask, h) != TABLE_PUT_OOM
 }
 
 #[inline(always)]
@@ -569,7 +569,7 @@ pub unsafe extern "C" fn sift_fused_add_batch(
                     let mk = *mp.add(i);
                     if mk != 0 {
                         let (gid, val, h) = (*gp.add(i), *vp.add(i), *hashes_ptr.add(i));
-                        let st = table_put_fast_in(fd, tab, mask_cap, grow_limit, gid, val, mk, h);
+                        let st = table_put_fast_in(fd, mask_cap, grow_limit, gid, val, mk, h);
                         if st != TABLE_PUT_OK {
                             if st == TABLE_PUT_OOM {
                                 if let Some(st) = fd.stats.as_mut() {

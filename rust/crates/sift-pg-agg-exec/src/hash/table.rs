@@ -95,11 +95,12 @@ fn ht_new_gen(ht: &mut CSiftSaltedHT) {
 }
 #[inline]
 fn ctrl_set(ht: &mut CSiftSaltedHT, i: u32, salt: u8) {
-    unsafe {
-        *ht.ctrl.add(i as usize) = salt;
-        if (i as usize) < SIFT_HT_GROUP_WIDTH {
-            *ht.ctrl.add(ht.capacity as usize + i as usize) = salt;
-        }
+    let cap = ht.capacity as usize;
+    let idx = i as usize;
+    let ctrl = ht.ctrl_mut();
+    ctrl[idx] = salt;
+    if idx < SIFT_HT_GROUP_WIDTH {
+        ctrl[cap + idx] = salt;
     }
 }
 fn ht_arena_clear(ht: &mut CSiftSaltedHT) {
@@ -224,24 +225,13 @@ fn ht_ext_new(ht: &mut CSiftSaltedHT) -> Result<u32, SiftError> {
         ext_resize(ht, next)?;
     }
     let idx = ht.ext_used;
-    unsafe {
-        sift_pg_base::guard::opt_slice_mut(
-            ht.ext_slab.add((idx as usize) * (ht.ext_stride as usize)),
-            ht.ext_stride as usize,
-        )
-        .fill(0);
-    }
+    let stride = ht.ext_stride as usize;
+    ht.ext_slab_mut()[(idx as usize) * stride..][..stride].fill(0);
     ht.ext_used += 1;
     Ok(idx)
 }
-unsafe fn ht_arena_put(
-    ht: &mut CSiftSaltedHT,
-    key: *const u8,
-    len: u32,
-    tail: *const u8,
-    tail_len: u32,
-) -> Result<*mut WideKeyHdr, SiftError> {
-    let total = (len as usize) + (tail_len as usize);
+fn ht_arena_put(ht: &mut CSiftSaltedHT, key: &[u8], tail: &[u8]) -> Result<*mut WideKeyHdr, SiftError> {
+    let total = key.len() + tail.len();
     let need = align_up(WIDE_KEY_BYTES_OFF + total, 8);
     let mut chunk = ht.arena.cast::<HtChunkHdr>();
     unsafe {
@@ -258,88 +248,18 @@ unsafe fn ht_arena_put(
         let dst_bytes = chunk.cast::<u8>().add(size_of::<HtChunkHdr>() + (*chunk).used);
         let dst = dst_bytes.cast::<WideKeyHdr>();
         (*dst).len = total as u32;
-        let payload = dst_bytes.add(WIDE_KEY_BYTES_OFF);
-        if len > 0 && !key.is_null() {
-            copy_key(key, payload, len as usize);
-        }
-        if tail_len > 0 && !tail.is_null() {
-            copy_key(tail, payload.add(len as usize), tail_len as usize);
-        }
+        let payload = sift_pg_base::guard::opt_slice_mut(dst_bytes.add(WIDE_KEY_BYTES_OFF), total);
+        payload[..key.len()].copy_from_slice(key);
+        payload[key.len()..].copy_from_slice(tail);
         (*chunk).used += need;
         ht.arena_used += need as u64;
         Ok(dst)
-    }
-}
-#[inline(always)]
-pub(crate) unsafe fn copy_key(src: *const u8, dst: *mut u8, len: usize) {
-    unsafe {
-        let pair = |width: usize| {
-            sift_pg_base::guard::copy_opt(src, dst, width);
-            sift_pg_base::guard::copy_opt(src.add(len - width), dst.add(len - width), width);
-        };
-        match len {
-            0 => (),
-            1 => *dst = *src,
-            2..=3 => pair(2),
-            4..=7 => pair(4),
-            8..=15 => pair(8),
-            16..=32 => pair(16),
-            _ => sift_pg_base::guard::copy_opt(src, dst, len),
-        }
     }
 }
 #[derive(Copy, Clone)]
 pub(crate) enum InsertKey {
     Inline([u64; 2]),
     Wide(*const u8, u32, *const u8, u32, u64),
-}
-#[inline(always)]
-unsafe fn eq_pair<T: Copy + PartialEq>(a: *const u8, b: *const u8, len: usize) -> bool {
-    let sz = size_of::<T>();
-    unsafe {
-        (ptr::read_unaligned(a.cast::<T>()) == ptr::read_unaligned(b.cast::<T>()))
-            & (ptr::read_unaligned(a.add(len - sz).cast::<T>()) == ptr::read_unaligned(b.add(len - sz).cast::<T>()))
-    }
-}
-#[inline(always)]
-unsafe fn eq32(a: *const u8, b: *const u8) -> bool {
-    unsafe {
-        let x0 = ptr::read_unaligned(a.cast::<u128>()) ^ ptr::read_unaligned(b.cast::<u128>());
-        let x1 = ptr::read_unaligned(a.add(16).cast::<u128>()) ^ ptr::read_unaligned(b.add(16).cast::<u128>());
-        (x0 | x1) == 0
-    }
-}
-#[inline(always)]
-unsafe fn key_eq(a: *const u8, b: *const u8, len: usize) -> bool {
-    unsafe {
-        match len {
-            8 => ptr::read_unaligned(a.cast::<u64>()) == ptr::read_unaligned(b.cast::<u64>()),
-            16 => ptr::read_unaligned(a.cast::<u128>()) == ptr::read_unaligned(b.cast::<u128>()),
-            24 => {
-                (ptr::read_unaligned(a.cast::<u128>()) == ptr::read_unaligned(b.cast::<u128>()))
-                    & (ptr::read_unaligned(a.add(16).cast::<u64>()) == ptr::read_unaligned(b.add(16).cast::<u64>()))
-            }
-            0 => true,
-            1 => *a == *b,
-            2..=3 => eq_pair::<u16>(a, b, len),
-            4..=7 => eq_pair::<u32>(a, b, len),
-            9..=15 => eq_pair::<u64>(a, b, len),
-            17..=32 => eq_pair::<u128>(a, b, len),
-            33..=64 => eq32(a, b) && eq32(a.add(len - 32), b.add(len - 32)),
-            _ => {
-                let mut off = 0usize;
-                while off + 16 <= len {
-                    if ptr::read_unaligned(a.add(off).cast::<u128>()) != ptr::read_unaligned(b.add(off).cast::<u128>())
-                    {
-                        return false;
-                    }
-                    off += 16;
-                }
-                ptr::read_unaligned(a.add(len - 16).cast::<u128>())
-                    == ptr::read_unaligned(b.add(len - 16).cast::<u128>())
-            }
-        }
-    }
 }
 #[cold]
 #[inline(never)]
@@ -365,7 +285,14 @@ fn ht_insert_miss(
         let key = match k {
             InsertKey::Inline(inl) => inl,
             InsertKey::Wide(bytes, len, tail, tail_len, nulls) => {
-                [ht_arena_put(ht, bytes, len, tail, tail_len)? as usize as u64, nulls]
+                let key_s =
+                    if len == 0 || bytes.is_null() { &[] } else { sift_pg_base::guard::opt_slice(bytes, len as usize) };
+                let tail_s = if tail_len == 0 || tail.is_null() {
+                    &[]
+                } else {
+                    sift_pg_base::guard::opt_slice(tail, tail_len as usize)
+                };
+                [ht_arena_put(ht, key_s, tail_s)? as usize as u64, nulls]
             }
         };
         let ext_idx = if ht.ext_stride == 0 {
@@ -464,11 +391,20 @@ pub(crate) unsafe fn ht_probe_insert_with<const CHECK_GROW: bool, const USE_SIMD
                             if s_r.key[1] != nulls {
                                 false
                             } else {
-                                let wk = crate::abi::pg_leaves::u64_p::<WideKeyHdr>(s_r.key[0]).cast_const();
-                                let at = wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF);
-                                (*wk).len == len + tail_len
-                                    && key_eq(at, bytes, len as usize)
-                                    && (tail_len == 0 || key_eq(at.add(len as usize), tail, tail_len as usize))
+                                let stored = ht.wide_key_bytes(s_r);
+                                let key_s = if len == 0 || bytes.is_null() {
+                                    &[]
+                                } else {
+                                    sift_pg_base::guard::opt_slice(bytes, len as usize)
+                                };
+                                let tail_s = if tail_len == 0 || tail.is_null() {
+                                    &[]
+                                } else {
+                                    sift_pg_base::guard::opt_slice(tail, tail_len as usize)
+                                };
+                                stored.len() == key_s.len() + tail_s.len()
+                                    && stored[..key_s.len()] == *key_s
+                                    && stored[key_s.len()..] == *tail_s
                             }
                         }
                     };
@@ -541,7 +477,7 @@ pub unsafe fn sift_ht_clear(ht: *mut CSiftSaltedHT) {
         let t = &mut *ht;
         ht_free_sets(t);
         ht_new_gen(t);
-        sift_pg_base::guard::opt_slice_mut(t.ctrl, (t.capacity as usize) + SIFT_HT_GROUP_WIDTH).fill(0);
+        t.ctrl_mut().fill(0);
         (t.count, t.ext_used) = (0, 0);
         ht_arena_clear(t);
     }
@@ -626,17 +562,19 @@ pub(crate) unsafe fn upsert_lenpfx_lazy(
     unsafe {
         #[cfg(target_arch = "x86_64")]
         if len <= 32 && sift_ht_use_simd.load(Ordering::Relaxed) {
-            let pp = p.cast::<u8>();
-            sse2_first_group_hit!(&*ht, hash, |s| {
+            let bytes = if len == 0 || p.is_null() {
+                &[]
+            } else {
+                sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize)
+            };
+            let ht_r = &*ht;
+            sse2_first_group_hit!(ht_r, hash, |s| {
                 let s = &*s;
                 if s.key[1] != 0 {
                     false
                 } else {
-                    let wk = crate::abi::pg_leaves::u64_p::<WideKeyHdr>(s.key[0]).cast_const();
-                    let at = wk.cast::<u8>().add(WIDE_KEY_BYTES_OFF);
-                    (*wk).len == len + 4
-                        && ptr::read_unaligned(at.cast::<u32>()) == len
-                        && key_eq(at.add(4), pp, len as usize)
+                    let stored = ht_r.wide_key_bytes(s);
+                    stored.len() == bytes.len() + 4 && stored[..4] == len.to_ne_bytes() && stored[4..] == *bytes
                 }
             });
         }
