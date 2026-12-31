@@ -79,56 +79,80 @@ fn hll_kernels_parity_and_roundtrip() {
         Err(p) => p.into_inner(),
     };
     let det = detect_cpu();
-    let mut lens: Vec<usize> = EDGE_LENS.to_vec();
-    lens.push(16384); // HLL p=14 dense register size
+    let mut lens: Vec<usize> = (0..=130).collect();
+    lens.extend_from_slice(&[255, 256, 1025, 16384]); // includes HLL p=14 dense register size
 
     for n in lens {
         let mut s = 0x60000 + n as u64;
-        let a: Vec<u8> = (0..n).map(|i| if i % 4 == 0 { 0 } else { (rng_u64(&mut s) % 52) as u8 }).collect();
-        let b: Vec<u8> = (0..n).map(|i| if i % 5 == 0 { 0 } else { (rng_u64(&mut s) % 52) as u8 }).collect();
+        let off = n % 7;
+        let mut a_buf = vec![0xFFu8; n + off];
+        let mut b_buf = vec![0xFFu8; n + off];
+        for i in 0..n {
+            a_buf[off + i] = if i % 4 == 0 {
+                0
+            } else if i % 17 == 1 {
+                0xFF // exercises high-bit masking in pack_6bit
+            } else {
+                (rng_u64(&mut s) % 64) as u8
+            };
+            b_buf[off + i] = if i % 5 == 0 { 0 } else { (rng_u64(&mut s) % 64) as u8 };
+        }
+        let a = &a_buf[off..];
+        let b = &b_buf[off..];
+        let a_masked: Vec<u8> = a.iter().map(|&x| x & 0x3F).collect();
 
-        let mut merged_sc = a.clone();
-        hll::hll_merge_max_scalar(&mut merged_sc, &b);
-        let zeros_sc = hll::hll_count_zeros_scalar(&a);
+        let mut merged_sc = a.to_vec();
+        hll::hll_merge_max_scalar(&mut merged_sc, b);
+        let zeros_sc = hll::hll_count_zeros_scalar(a);
 
         let plen = (n * 6).div_ceil(8);
-        let mut packed_sc = vec![0xAAu8; plen];
-        hll::hll_pack_6bit_scalar(&mut packed_sc, &a);
+        let mut packed_sc_buf = vec![0xAAu8; plen + off];
+        let packed_sc = &mut packed_sc_buf[off..];
+        hll::hll_pack_6bit_scalar(packed_sc, a);
         let mut unpacked_sc = vec![0xFFu8; n];
-        hll::hll_unpack_6bit_scalar(&mut unpacked_sc, &packed_sc);
-        assert_eq!(unpacked_sc, a, "hll pack/unpack roundtrip n={n}");
+        hll::hll_unpack_6bit_scalar(&mut unpacked_sc, packed_sc);
+        assert_eq!(unpacked_sc, a_masked, "hll pack/unpack roundtrip n={n}");
 
-        let mut mp6_sc = b.clone();
-        hll::hll_merge_packed6_scalar(&mut mp6_sc, &packed_sc);
-        assert_eq!(mp6_sc, merged_sc, "hll_merge_packed6 vs merge_max n={n}");
+        let mut mp6_sc = b.to_vec();
+        hll::hll_merge_packed6_scalar(&mut mp6_sc, packed_sc);
+        let mut merged_masked_sc = a_masked.clone();
+        hll::hll_merge_max_scalar(&mut merged_masked_sc, b);
+        assert_eq!(mp6_sc, merged_masked_sc, "hll_merge_packed6 vs merge_max n={n}");
 
         // Dynamic rebind Scalar vs Auto
         rebind_mode(SimdMode::Scalar);
-        let mut dyn_sc = a.clone();
-        hll::hll_merge_max(&mut dyn_sc, &b);
+        let mut dyn_sc = a.to_vec();
+        hll::hll_merge_max(&mut dyn_sc, b);
         assert_eq!(dyn_sc, merged_sc);
-        assert_eq!(hll::hll_count_zeros(&a), zeros_sc);
+        assert_eq!(hll::hll_count_zeros(a), zeros_sc);
 
         rebind_mode(SimdMode::Auto);
-        let mut dyn_auto = a.clone();
-        hll::hll_merge_max(&mut dyn_auto, &b);
+        let mut dyn_auto = a.to_vec();
+        hll::hll_merge_max(&mut dyn_auto, b);
         assert_eq!(dyn_auto, merged_sc);
-        assert_eq!(hll::hll_count_zeros(&a), zeros_sc);
+        assert_eq!(hll::hll_count_zeros(a), zeros_sc);
+        let mut packed_auto = vec![0xAAu8; plen];
+        hll::hll_pack_6bit(&mut packed_auto, a);
+        assert_eq!(packed_auto, packed_sc);
+        let mut mp6_auto = b.to_vec();
+        hll::hll_merge_packed6(&mut mp6_auto, packed_sc);
+        assert_eq!(mp6_auto, mp6_sc);
 
         #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
         {
             if det.detected >= SIFT_SIMD_AVX2 {
-                let mut merged_v = a.clone();
-                let mut packed_v = vec![0xAAu8; plen];
+                let mut merged_v = a.to_vec();
+                let mut packed_v_buf = vec![0xAAu8; plen + off];
+                let packed_v = &mut packed_v_buf[off..];
                 let mut unpacked_v = vec![0xFFu8; n];
-                let mut mp6_v = b.clone();
+                let mut mp6_v = b.to_vec();
                 // SAFETY: `det.detected >= SIFT_SIMD_AVX2`.
                 let zeros_v = unsafe {
-                    hll::hll_merge_max_avx2(&mut merged_v, &b);
-                    let z = hll::hll_count_zeros_avx2(&a);
-                    hll::hll_pack_6bit_avx2(&mut packed_v, &a);
-                    hll::hll_unpack_6bit_avx2(&mut unpacked_v, &packed_v);
-                    hll::hll_merge_packed6_avx2(&mut mp6_v, &packed_v);
+                    hll::hll_merge_max_avx2(&mut merged_v, b);
+                    let z = hll::hll_count_zeros_avx2(a);
+                    hll::hll_pack_6bit_avx2(packed_v, a);
+                    hll::hll_unpack_6bit_avx2(&mut unpacked_v, packed_v);
+                    hll::hll_merge_packed6_avx2(&mut mp6_v, packed_v);
                     z
                 };
                 assert_eq!(merged_v, merged_sc, "hll_merge_max avx2 n={n}");
@@ -138,11 +162,11 @@ fn hll_kernels_parity_and_roundtrip() {
                 assert_eq!(mp6_v, mp6_sc, "hll_merge_packed6 avx2 n={n}");
             }
             if det.detected >= SIFT_SIMD_AVX512 {
-                let mut merged_v = a.clone();
+                let mut merged_v = a.to_vec();
                 // SAFETY: `det.detected >= SIFT_SIMD_AVX512`.
                 let zeros_v = unsafe {
-                    hll::hll_merge_max_avx512(&mut merged_v, &b);
-                    hll::hll_count_zeros_avx512(&a)
+                    hll::hll_merge_max_avx512(&mut merged_v, b);
+                    hll::hll_count_zeros_avx512(a)
                 };
                 assert_eq!(merged_v, merged_sc);
                 assert_eq!(zeros_v, zeros_sc);

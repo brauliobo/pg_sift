@@ -86,6 +86,26 @@ pub fn hll_merge_packed6_scalar(dst: &mut [u8], packed: &[u8]) {
 // Packed 6-bit blocks
 // ---------------------------------------------------------------------------
 
+/// Packs `IN` registers per step into `OUT` bytes, leaving the remaining registers to `hll_pack_6bit_scalar`.
+#[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[inline(always)]
+fn pack6_blocks<const IN: usize, const OUT: usize>(
+    dst: &mut [u8],
+    src: &[u8],
+    mut block: impl FnMut(&mut [u8; OUT], &[u8; IN]),
+) {
+    let (src_blocks, _) = src.as_chunks::<IN>();
+    let (dst_blocks, _) = dst.as_chunks_mut::<OUT>();
+    let n = src_blocks.len().min(dst_blocks.len());
+    for (d, s) in dst_blocks[..n].iter_mut().zip(&src_blocks[..n]) {
+        block(d, s);
+    }
+    let done = n * IN;
+    if done < src.len() {
+        hll_pack_6bit_scalar(&mut dst[n * OUT..], &src[done..]);
+    }
+}
+
 /// Unpacks `OUT` registers per step from the `OUT * 3 / 4` packed bytes at the head of a `READ`-byte load, and
 /// leaves the registers past the last full step to `tail`.
 #[cfg(all(not(feature = "simd-none"), any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -211,11 +231,10 @@ pub fn hll_count_zeros_avx512(regs: &[u8]) -> u32 {
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 #[inline(never)]
 #[target_feature(enable = "avx2,bmi1,bmi2,popcnt")]
-pub unsafe fn hll_pack_6bit_avx2(dst: &mut [u8], src: &[u8]) {
+pub fn hll_pack_6bit_avx2(dst: &mut [u8], src: &[u8]) {
     use core::arch::x86_64::{
-        __m256i, _mm_cvtsi128_si64, _mm_extract_epi32, _mm256_and_si256, _mm256_castsi256_si128,
-        _mm256_extracti128_si256, _mm256_loadu_si256, _mm256_or_si256, _mm256_set1_epi32, _mm256_setr_epi8,
-        _mm256_shuffle_epi8, _mm256_srli_epi32,
+        _mm_cvtsi128_si64, _mm_extract_epi32, _mm256_and_si256, _mm256_castsi256_si128, _mm256_extracti128_si256,
+        _mm256_or_si256, _mm256_set1_epi32, _mm256_setr_epi8, _mm256_shuffle_epi8, _mm256_srli_epi32,
     };
     let shuf = _mm256_setr_epi8(
         0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -1, -1, -1, -1, 0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, -1, -1, -1, -1,
@@ -225,11 +244,8 @@ pub unsafe fn hll_pack_6bit_avx2(dst: &mut [u8], src: &[u8]) {
     let m2 = _mm256_set1_epi32(0x003F_0000);
     let m3 = _mm256_set1_epi32(0x3F00_0000);
 
-    let mut i = 0usize;
-    let mut o = 0usize;
-    while i + 32 <= src.len() && o + 24 <= dst.len() {
-        // SAFETY: `i + 32 <= src.len()` guarantees 32 bytes are readable in `src`.
-        let w = unsafe { _mm256_loadu_si256(src.as_ptr().add(i).cast::<__m256i>()) };
+    pack6_blocks(dst, src, |d: &mut [u8; 24], s: &[u8; 32]| {
+        let w = load256(s);
         let p0 = _mm256_and_si256(w, m0);
         let p1 = _mm256_srli_epi32::<2>(_mm256_and_si256(w, m1));
         let p2 = _mm256_srli_epi32::<4>(_mm256_and_si256(w, m2));
@@ -237,21 +253,11 @@ pub unsafe fn hll_pack_6bit_avx2(dst: &mut [u8], src: &[u8]) {
         let pk = _mm256_shuffle_epi8(_mm256_or_si256(_mm256_or_si256(p0, p1), _mm256_or_si256(p2, p3)), shuf);
         let lo = _mm256_castsi256_si128(pk);
         let hi = _mm256_extracti128_si256::<1>(pk);
-        let lo0 = _mm_cvtsi128_si64(lo) as u64;
-        let lo1 = _mm_extract_epi32::<2>(lo) as u32;
-        let hi0 = _mm_cvtsi128_si64(hi) as u64;
-        let hi1 = _mm_extract_epi32::<2>(hi) as u32;
-
-        dst[o..o + 8].copy_from_slice(&lo0.to_le_bytes());
-        dst[o + 8..o + 12].copy_from_slice(&lo1.to_le_bytes());
-        dst[o + 12..o + 20].copy_from_slice(&hi0.to_le_bytes());
-        dst[o + 20..o + 24].copy_from_slice(&hi1.to_le_bytes());
-        i += 32;
-        o += 24;
-    }
-    if i < src.len() {
-        hll_pack_6bit_scalar(&mut dst[o..], &src[i..]);
-    }
+        d[0..8].copy_from_slice(&(_mm_cvtsi128_si64(lo) as u64).to_le_bytes());
+        d[8..12].copy_from_slice(&(_mm_extract_epi32::<2>(lo) as u32).to_le_bytes());
+        d[12..20].copy_from_slice(&(_mm_cvtsi128_si64(hi) as u64).to_le_bytes());
+        d[20..24].copy_from_slice(&(_mm_extract_epi32::<2>(hi) as u32).to_le_bytes());
+    });
 }
 
 /// # Safety
@@ -306,39 +312,28 @@ pub fn hll_count_zeros_neon(regs: &[u8]) -> u32 {
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 #[inline(never)]
 #[target_feature(enable = "neon")]
-pub unsafe fn hll_pack_6bit_neon(dst: &mut [u8], src: &[u8]) {
+pub fn hll_pack_6bit_neon(dst: &mut [u8], src: &[u8]) {
     use core::arch::aarch64::{
-        vandq_u32, vdupq_n_u32, vgetq_lane_u32, vgetq_lane_u64, vld1q_u8, vorrq_u32, vqtbl1q_u8, vreinterpretq_u8_u32,
+        vandq_u32, vdupq_n_u32, vgetq_lane_u32, vgetq_lane_u64, vorrq_u32, vqtbl1q_u8, vreinterpretq_u8_u32,
         vreinterpretq_u32_u8, vreinterpretq_u64_u8, vshrq_n_u32,
     };
-    static SHUF: [u8; 16] = [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 255, 255, 255, 255];
-    // SAFETY: `SHUF` has 16 bytes.
-    let shuf = unsafe { vld1q_u8(SHUF.as_ptr()) };
+    const SHUF: [u8; 16] = [0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 255, 255, 255, 255];
+    let shuf = load_u8(&SHUF);
     let m0 = vdupq_n_u32(0x0000_003F);
     let m1 = vdupq_n_u32(0x0000_3F00);
     let m2 = vdupq_n_u32(0x003F_0000);
     let m3 = vdupq_n_u32(0x3F00_0000);
 
-    let mut i = 0usize;
-    let mut o = 0usize;
-    while i + 16 <= src.len() && o + 12 <= dst.len() {
-        // SAFETY: `i + 16 <= src.len()`.
-        let w = unsafe { vreinterpretq_u32_u8(vld1q_u8(src.as_ptr().add(i))) };
+    pack6_blocks(dst, src, |d: &mut [u8; 12], s: &[u8; 16]| {
+        let w = vreinterpretq_u32_u8(load_u8(s));
         let p0 = vandq_u32(w, m0);
         let p1 = vshrq_n_u32::<2>(vandq_u32(w, m1));
         let p2 = vshrq_n_u32::<4>(vandq_u32(w, m2));
         let p3 = vshrq_n_u32::<6>(vandq_u32(w, m3));
         let pk = vqtbl1q_u8(vreinterpretq_u8_u32(vorrq_u32(vorrq_u32(p0, p1), vorrq_u32(p2, p3))), shuf);
-        let lo0 = vgetq_lane_u64::<0>(vreinterpretq_u64_u8(pk));
-        let lo1 = vgetq_lane_u32::<2>(vreinterpretq_u32_u8(pk));
-        dst[o..o + 8].copy_from_slice(&lo0.to_le_bytes());
-        dst[o + 8..o + 12].copy_from_slice(&lo1.to_le_bytes());
-        i += 16;
-        o += 12;
-    }
-    if i < src.len() {
-        hll_pack_6bit_scalar(&mut dst[o..], &src[i..]);
-    }
+        d[0..8].copy_from_slice(&vgetq_lane_u64::<0>(vreinterpretq_u64_u8(pk)).to_le_bytes());
+        d[8..12].copy_from_slice(&vgetq_lane_u32::<2>(vreinterpretq_u32_u8(pk)).to_le_bytes());
+    });
 }
 
 /// # Safety
