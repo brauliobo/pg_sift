@@ -21,7 +21,7 @@ name: ci
 # and dispatch runs all of them (scripts/ci/jobs.sh, format_checks). sift.test_create_format1 exists only in the testing flavor that the shards install.
 # The `musl` job builds the library in postgres:18-alpine (no GNU IFUNC: a library with an IFUNC symbol or an IRELATIVE relocation fails at dlopen) and runs scripts/check/no-ifunc.sh on it and packaging/smoke.sql.
 # The `cassert` job is PostgreSQL 18 built with assertions, on the regression tests that run workers (`ASSERT_JOBS` of scripts/ci/affected.sh), for a pull request that
-# changes a source that starts workers or handles snapshots (`ASSERT_MARK`) or carries the label `assertions`; a push and a dispatch run the family in three shards on Format 2.0 and one on Format 1.0.
+# changes a source that starts workers or handles snapshots (`ASSERT_MARK`) or carries the label `assertions`; a push and a dispatch run the family in two shards on Format 2.0 and one on Format 1.0.
 # The shards share the server and extension artifacts from `cassert-build`.
 # Build once, test thin: each PostgreSQL major and architecture calls ci-pg-build.yml then ci-pg-test.yml (`pg17-build`/`pg17`, `pg18-build`/`pg18`+`pg18-upgrade`, `pg19-build`/`pg19`, `pg-arm-build`/`pg-arm`) so each entry builds and fails independently while pg18-upgrade/pg19 can reuse pg17/pg18 testing; each build stage compiles the flavors of the entry once (scripts/ci/build.sh: the test library and the release library,
 # each on a runner of its own, on every core, through ccache and lld) into one archive each, and whose test shards install them without compiling (a shallow checkout; the compiler, the tag history and the compiler
@@ -394,7 +394,7 @@ jobs:
 
   pg17:
     name: pg17-x86_64
-    needs: [changes, pg17-build]
+    needs: [changes, pg17-build, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg17-build.result == 'success' && needs.changes.outputs.pg17_tests != '[]' }}
     uses: ./.github/workflows/ci-pg-test.yml
     with:
@@ -430,7 +430,7 @@ jobs:
 
   pg19:
     name: pg19-x86_64
-    needs: [changes, pg19-build]
+    needs: [changes, pg19-build, pg18-build]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.pg19-build.result == 'success' && needs.changes.outputs.pg19_tests != '[]' && needs.changes.outputs.pg19_prev == '' }}
     uses: ./.github/workflows/ci-pg-test.yml
     with:
@@ -545,7 +545,7 @@ jobs:
 
   cassert:
     name: PostgreSQL 18 (assertions)${{ matrix.format == 1 && ' Format 1' || '' }}${{ matrix.n > 1 && format(' ({0}/{1})', matrix.shard, matrix.n) || '' }}
-    needs: [changes, cassert-build]
+    needs: [changes, cassert-build, pg18-build]
     if: ${{ !cancelled() && needs.cassert-build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40

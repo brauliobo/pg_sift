@@ -33,7 +33,7 @@ build_matrix() {
 							+ runs(19; 2; {jobs: $cjobs, only: $compat, format: 2})
 							+ runs(18; 2; {jobs: $cjobs, only: $compatarm, arm: true, format: 2})
 						else [] end) else [] end),
-			 cassert: (if $pg == "true" then runs(18; 3; {jobs: $cassertjobs, format: 2}) + (if $f1 == "true" then runs(18; 2; {jobs: $cassertjobs, format: 1}) else [] end) else [] end)}
+			 cassert: (if $pg == "true" then runs(18; 2; {jobs: $cassertjobs, format: 2}) + (if $f1 == "true" then runs(18; 1; {jobs: $cassertjobs, format: 1}) else [] end) else [] end)}
 		end)
 		| def keep: select(($versions == "" or ((.pg | tostring) as $p | ($versions | split(" ") | index($p)) != null)) and ((.format | tostring) as $f | ($formats | split(" ") | index($f)) != null));
 		.tests |= (map(keep | select($arm != "false" or (.arm | not))) | map(. + {bin: ("pg\(.pg)-\(if .arm then "arm64" else "x86_64" end)")}))

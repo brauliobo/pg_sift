@@ -1,7 +1,8 @@
-tap-shell-quarantine/standby	26	26	26	26
-tap-shell-quarantine/restart	4	4	4	4
-tap-shell-quarantine/txstate	4	4	4	4
-tap-shell-quarantine/concurrent	3	3	3	3
-tap-shell-quarantine/held_tombs	1	1	1	1
-tap-shell-quarantine/restart_reason	1	1	1	1
-tap-shell-quarantine/slots	1	1	1	1
+tap-shell-quarantine/standby	27	27	27	27
+tap-shell-quarantine/restart	7	7	7	7
+tap-shell-quarantine/txstate	7	7	7	7
+tap-shell-quarantine/concurrent	5	5	5	5
+tap-shell-quarantine/held_tombs	2	2	2	2
+tap-shell-quarantine/restart_reason	2	2	2	2
+tap-shell-quarantine/slots	2	2	2	2
+tap-shell-quarantine/lookup_preagg_standby	24	24	24	24

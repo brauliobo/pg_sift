@@ -45,7 +45,7 @@ REGRESS_SETUP_SECS=0.1    # the seconds the runner spends around each test: its 
 REGRESS_BATCH_OVERHEAD=2   # the seconds a batch spends outside its tests: the database, the leak and leftover checks (scripts/pgtest.sh regress)
 declare -A W_PLAN=()   # weights set by the plan, including regression batches packed from measured test times
 # the lanes of the fast gate with assertions, each a job of the pool with a server of its own, and their measured seconds (lane 5 runs regression tests, which are the batches of these shards)
-ASSERT_GATE_LANES=([1]=135 [2]=150 [3]=95 [4]=300 [6]=165 [7]=225 [8]=200 [9]=155 [10]=225)
+ASSERT_GATE_LANES=([1]=73 [2]=66 [3]=116 [4]=112 [6]=76 [7]=91 [8]=87 [9]=76 [10]=72)
 for lane in "${!ASSERT_GATE_LANES[@]}"; do W_PLAN[fast-gate-assert-$lane]=${ASSERT_GATE_LANES[lane]}; done
 # Locally (no staged prebuilt root), tools-build and isa-baseline compile/scan instead of checking a prebuilt stamp: schedule them early so they do not form a single-lane tail.
 if [[ -z ${SIFT_PREBUILT_ROOT:-} ]]; then W_PLAN[tools-build]=35 W_PLAN[isa-baseline]=8; fi

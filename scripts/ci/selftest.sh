@@ -720,8 +720,8 @@ if [[ $MODE == --selftest ]]; then
 			(( empty == 0 )) || { echo "FAIL: formats: $empty of the $n shards of the quick plan of Format $fmt on $fl have no job"; bad=1; }
 			(( hi * 100 <= lo * 105 )) || { echo "FAIL: formats: the $n shards of the quick plan of Format $fmt on $fl are unbalanced by the weights (heaviest $hi s, lightest $lo s)"; bad=1; }
 		done
-		# Assertions F2 (3 shards) and F1 (1 or 2 shards) stay balanced within 5% with no empty shard.
-		for spec in 2:3 1:2 1:1; do
+		# Assertions F2 (2 shards) and F1 (1 shard) stay balanced within 5% with no empty shard.
+		for spec in 2:2 1:1; do
 			fmt=${spec%:*} n=${spec#*:}
 			read -r lo hi empty < <(
 				out=$(env SIFT_FORMAT="$fmt" SIFT_CI_PG_MAJOR=18 FLAVOUR=18 SIFT_CI_ASSERT=1 SIFT_CI_AFFECTED="$ASSERT_JOBS" SIFT_CI_SHARD="all/$n" "$0" --plan quick) || exit 1

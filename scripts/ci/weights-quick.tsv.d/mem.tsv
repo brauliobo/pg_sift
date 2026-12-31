@@ -1,8 +1,8 @@
-tap-shell-mem/slope-1	74	74	74	74
-tap-shell-mem/slope-4	38	38	38	38
-tap-shell-mem/slope_order	30	30	30	30
-tap-shell-mem/idle_series	29	29	29	29
-tap-shell-mem/slope-2	29	29	29	29
-tap-shell-mem/slope-3	21	21	21	21
-tap-shell-mem/slope_exact	12	12	12	12
-tap-shell-mem/budget	4	4	4	4
+tap-shell-mem/slope-1	124	124	124	124
+tap-shell-mem/slope-4	102	102	102	102
+tap-shell-mem/slope_order	75	75	75	75
+tap-shell-mem/idle_series	40	40	40	40
+tap-shell-mem/slope-2	106	106	106	106
+tap-shell-mem/slope-3	108	108	108	108
+tap-shell-mem/slope_exact	48	48	48	48
+tap-shell-mem/budget	7	7	7	7
