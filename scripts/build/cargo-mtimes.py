@@ -9,9 +9,11 @@ still matches lets Cargo skip unchanged crates while guaranteeing any modified
 file keeps its fresh mtime and is recompiled.
 """
 import filecmp
+import glob
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 
@@ -59,6 +61,40 @@ def save_mtimes(root, target_dir):
         json.dump(entries, fh, separators=(",", ":"))
     os.replace(tmp, out)
     print(f"cargo-mtimes: saved {len(entries)} file mtimes to {out}")
+
+
+def newest_only(groups):
+    """Deletes every path of each group but the one written last."""
+    dropped = 0
+    for paths in groups.values():
+        for path in sorted(paths, key=lambda p: os.stat(p).st_mtime_ns)[:-1]:
+            shutil.rmtree(path)
+            dropped += 1
+    return dropped
+
+
+def trim(target_dir):
+    """Cargo keeps the crates of every set of flags, features and dependencies it ever built, and a saved target directory grows with each: this leaves the profiles
+    that hold the archive of this build and, of each unit in them, what was built last."""
+    archives = glob.glob(f"{target_dir}/*/libsift_rs.a") + glob.glob(f"{target_dir}/*/*/libsift_rs.a")
+    if not archives:
+        return
+    profiles, dropped = {os.path.dirname(a) for a in archives}, 0
+    for build in glob.glob(f"{target_dir}/*/build") + glob.glob(f"{target_dir}/*/*/build"):
+        profile = os.path.dirname(build)
+        # build scripts and procedural macros of a build for a named target are in the directory of the profile without it
+        if profile not in profiles and not any(os.path.basename(p) == os.path.basename(profile) for p in profiles):
+            shutil.rmtree(profile)
+            dropped += 1
+            continue
+        units, incremental = {}, {}
+        for unit in glob.glob(f"{build}/*/*"):
+            names = tuple(sorted(os.path.basename(f) for f in glob.glob(f"{unit}/fingerprint/*.json")))
+            units.setdefault((os.path.dirname(unit), names), []).append(unit)
+        for state in glob.glob(f"{profile}/incremental/*"):
+            incremental.setdefault(state.rsplit("-", 1)[0], []).append(state)
+        dropped += newest_only(units) + newest_only(incremental)
+    print(f"cargo-mtimes: dropped {dropped} directories of earlier builds")
 
 
 def restore_mtimes(root, target_dir):
@@ -132,6 +168,22 @@ def selftest():
         adopt_mtimes(d, donor)
         assert os.stat(f1).st_mtime_ns == new_ns
         assert os.stat(f2).st_mtime_ns > new_ns
+        def unit(path, name, age):
+            os.makedirs(f"{tdir}/{path}/fingerprint")
+            open(f"{tdir}/{path}/fingerprint/{name}.json", "w").close()
+            os.utime(f"{tdir}/{path}", ns=(old_ns + age, old_ns + age))
+
+        for path, name, age in (("p/build/a/old", "lib-a", 1), ("p/build/a/new", "lib-a", 2), ("p/build/a/script", "run-build-script", 0), ("p/build/b/one", "lib-b", 0), ("q/build/a/x", "lib-a", 9)):
+            unit(path, name, age)
+        for state, age in (("a-1", 1), ("a-2", 2), ("b-1", 0)):
+            os.makedirs(f"{tdir}/p/incremental/{state}")
+            os.utime(f"{tdir}/p/incremental/{state}", ns=(old_ns + age, old_ns + age))
+        trim(tdir)
+        assert os.path.isdir(f"{tdir}/q"), "a directory without the archive of a build is left alone"
+        open(f"{tdir}/p/libsift_rs.a", "w").close()
+        trim(tdir)
+        left = sorted(os.path.relpath(p, tdir) for p in glob.glob(f"{tdir}/*/build/*/*") + glob.glob(f"{tdir}/*/incremental/*"))
+        assert left == ["p/build/a/new", "p/build/a/script", "p/build/b/one", "p/incremental/a-2", "p/incremental/b-1"], left
     print("cargo-mtimes selftest: ok")
 
 
@@ -144,6 +196,7 @@ def main():
         sys.exit(2)
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     if sys.argv[1] == "--save":
+        trim(sys.argv[2])
         save_mtimes(root, sys.argv[2])
     elif sys.argv[1] == "--adopt":
         adopt_mtimes(root, sys.argv[2])
