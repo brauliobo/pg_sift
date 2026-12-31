@@ -23,7 +23,7 @@ unsafe fn rewrite_granule_run(
     dir: *const CSiftGranuleDesc,
     lin: *const CSiftCompactLineageView,
     previous: *const SiftDerivedLedger,
-    corrs: *const CTransformPreaggCorrs,
+    corrs: *const CSiftTransformPreaggCorrs,
     run: *const CMergeGranRun,
     build: *mut SiftDerivedBuildPrefix,
     guard: *mut sift_abi::HostBuildGuard,
@@ -145,7 +145,7 @@ unsafe fn rewrite_granule_run(
                     dicts.base,
                     run.span,
                     true,
-                    corrs.cast(),
+                    corrs,
                     &[flt],
                 );
                 let Some(corrected) = corrected else { break 'work };
@@ -427,7 +427,7 @@ struct RewriteStageCtx {
     dir: *const CSiftGranuleDesc,
     lin: *const CSiftCompactLineageView,
     previous: *const SiftDerivedLedger,
-    corrs: *const CTransformPreaggCorrs,
+    corrs: *const CSiftTransformPreaggCorrs,
     build: *mut SiftDerivedBuildPrefix,
     runs: *mut [CMergeGranRun],
 }
@@ -517,7 +517,7 @@ unsafe fn relink_granules(
     lin: *const CSiftCompactLineageView,
     folded_gs: *const c_void,
     relevant_fold: bool,
-    corrs: *const CTransformPreaggCorrs,
+    corrs: *const CSiftTransformPreaggCorrs,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
@@ -533,17 +533,8 @@ unsafe fn relink_granules(
         if !spec_ref.lookup.decl.is_null() {
             sift_merge_lookup_plan_begin(&mut lplan, index, spec.cast(), previous, build);
         }
-        let runs = plan_gran_runs(
-            index,
-            spec.cast(),
-            lin,
-            gmap,
-            folded_gs.cast(),
-            relevant_fold,
-            corrs.cast(),
-            previous,
-            &mut lplan,
-        );
+        let runs =
+            plan_gran_runs(index, spec.cast(), lin, gmap, folded_gs.cast(), relevant_fold, corrs, previous, &mut lplan);
         sift_merge_lookup_plan_end(&mut lplan);
         let Some(runs) = runs else {
             return false;
@@ -681,7 +672,7 @@ pub(crate) unsafe fn relink_or_lookup_merge(
     lin: &CSiftCompactLineageView,
     folded_gs: *const c_void,
     relevant_fold: bool,
-    corrs_buf: &CTransformPreaggCorrs,
+    corrs_buf: &CSiftTransformPreaggCorrs,
     have_corrs: bool,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,

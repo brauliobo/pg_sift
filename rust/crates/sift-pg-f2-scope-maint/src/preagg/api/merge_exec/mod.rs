@@ -1,4 +1,4 @@
-use super::super::corr::{SiftPreaggCorrFilterC, SiftTransformCorrectionC, sift_preagg_apply_corrections};
+use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
 use super::super::derived_ledger_api::sift_derived_append;
 use super::super::dict::dict_enc_strings;
 use super::super::distinct::SiftDictEnc;
@@ -8,7 +8,7 @@ use super::super::sift_preagg_refresh_stats;
 use super::CPreaggMergePart;
 use super::abi::{
     CDerivedBase, CDerivedPredicate, CMergeLookupSources, CPart, CPreaggIndexSpec, CPreaggPartInput,
-    CTransformPreaggCorrs, derived_build_guard_ptr, record_payload_slot,
+    derived_build_guard_ptr, record_payload_slot,
 };
 use super::build_read::{sift_preagg_index_dictionary, sift_preagg_physical_columns, sift_preagg_read_granule};
 use super::engine_v2::{sift_preagg_part_open, sift_preagg_part_open_section};
@@ -39,7 +39,7 @@ use crate::host::{
     sift_derived_list_skip_granule, sift_part_section,
 };
 use crate::preagg::derived::abi::{SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart};
-use crate::shared::{CPartIn, CPreaggPart, CSecInput, CSiftCompactLineageView};
+use crate::shared::{CPartIn, CPreaggPart, CSecInput, CSiftCompactLineageView, CSiftTransformPreaggCorrs};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -167,7 +167,10 @@ unsafe fn union_dictionary(
     }
 }
 /// Interns the strings of `corrs` that the dictionaries lack; returns false if one cannot be interned.
-unsafe fn intern_corr_strings(ctx: &mut CorrDictExtendCtx, corrs: &CTransformPreaggCorrs) -> Result<bool, SiftError> {
+unsafe fn intern_corr_strings(
+    ctx: &mut CorrDictExtendCtx,
+    corrs: &CSiftTransformPreaggCorrs,
+) -> Result<bool, SiftError> {
     unsafe {
         let spec = &*ctx.spec;
         let mut strings: Vec<Option<Vec<&[u8]>>> = vec![None; spec.plan.ncols.max(0) as usize];
@@ -176,7 +179,7 @@ unsafe fn intern_corr_strings(ctx: &mut CorrDictExtendCtx, corrs: &CTransformPre
                 *slot = (*ctx.dicts.add(leaf as usize)).as_ref().map(|d| dict_enc_strings(d));
             }
         }
-        let rows = opt_slice(corrs.corrs.cast::<SiftTransformCorrectionC>(), corrs.ncorrs as usize);
+        let rows = opt_slice(corrs.corrs, corrs.ncorrs as usize);
         let spans: Vec<(u32, u32)> = rows.iter().map(|c| (c.payload_off, c.payload_len)).collect();
         let payload = opt_slice(corrs.payload.cast_const(), corrs.payload_bytes as usize);
         for (leaf, s) in find_missing_corr_dict_strings(&spans, payload, &strings) {
@@ -193,7 +196,7 @@ unsafe fn extend_dicts_with_corrs(
     inputs: *mut PreaggMergeInput,
     n: usize,
     dicts: *mut *mut SiftDictEnc,
-    corrs: *const CTransformPreaggCorrs,
+    corrs: *const CSiftTransformPreaggCorrs,
 ) -> bool {
     unsafe {
         if corrs.is_null() || (*corrs).ncorrs == 0 {
@@ -270,7 +273,7 @@ pub(super) unsafe fn merge_opened_parts(
     src_parts: *const *const sift_pg_col::host::types::CSiftPart,
     src_nrows: *const u64,
     n: c_int,
-    corrs: *const CTransformPreaggCorrs,
+    corrs: *const CSiftTransformPreaggCorrs,
     corr_filters: *const SiftPreaggCorrFilterC,
     ncorr_filters: c_int,
     rollup_tags: *const u16,
@@ -373,7 +376,7 @@ pub(super) unsafe fn merge_opened_parts(
                 dictionaries.base,
                 ngranules,
                 by_granule,
-                corrs.cast(),
+                corrs,
                 filters,
             )
         };

@@ -1,15 +1,6 @@
-use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
-use crate::f2::preagg::common::host_alloc_array;
-use crate::f2::preagg::pdl::preagg::{sift_host_preagg_check_interrupts, sift_host_preagg_mem_commit};
-use crate::host::{sift_granule_state_read, sift_part_decoded_size};
-use sift_abi::handles::*;
-#[inline]
-unsafe fn sift_transform_preagg_corrs_free(corrs: *mut CTransformPreaggCorrs) {
-    unsafe { crate::host::sift_transform_preagg_corrs_free(corrs.cast()) }
-}
 use super::super::corr::SiftPreaggCorrFilterC;
 use super::super::derived_ledger_api::{sift_derived_append, sift_derived_get, sift_derived_record};
-use super::abi::{CDerivedBase, CPart, CPreaggIndexSpec, CTransformPreaggCorrs};
+use super::abi::{CDerivedBase, CPart, CPreaggIndexSpec};
 use super::cd_stamp::sift_preagg_cd_folded_matches;
 use super::contrib_tree::sift_preagg_record_mergeable;
 use super::delta_merge::sift_preagg_plan_keeps_fact_lists;
@@ -20,23 +11,31 @@ use crate::f2::consts::{
     SIFT_CLNG_DELTA_FOLDED, SIFT_CLNG_WHOLE_PARTS, SIFT_F24_LOGICAL_LINEAGE, SIFT_PREAGG_GLOBAL, SIFT_PSTREAM_EXTREMA,
 };
 use crate::f2::preagg::api::am::sift_col_meta_read;
+use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
+use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
     MemoryContextDelete, MemoryContextReset, SIFT_CLNG_GRANULE_CONCAT, SIFT_DERIVED_BASE_DICT_REF,
     SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_GLOBAL_MEMBER, SIFT_DERIVED_GRANULE_LINKS, SIFT_DERIVED_HAS_WHERE_EXC,
     SIFT_DERIVED_PART_ID, SIFT_DERIVED_PART_PARTIALS, SIFT_DERIVED_SRC_PATCHED, SIFT_DERIVED_UNSETTLED_DV,
     SIFT_PREAGG_GRANULE, SIFT_PREAGG_PART, SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED,
 };
+use crate::f2::preagg::pdl::preagg::{sift_host_preagg_check_interrupts, sift_host_preagg_mem_commit};
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
-use crate::host::{host_alloc_bytes, sift_part_section};
+use crate::host::{
+    host_alloc_bytes, sift_part_section, sift_transform_preagg_corrs_free, sift_transform_read_preagg_corrs,
+};
+use crate::host::{sift_granule_state_read, sift_part_decoded_size};
 use crate::preagg::derived::abi::{
     SiftDerivedBuildPrefix, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart,
 };
 use crate::preagg::derived::budget::sift_derived_progress_copied;
-use crate::shared::CSiftCompactLineageView;
+use crate::shared::{CSiftCompactLineageView, CSiftTransformPreaggCorrs};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::handles::*;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::spool::{sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_rewind};
 pub unsafe extern "C" fn sift_preagg_index_merge(
     heap: *mut sift_abi::HostRel,
@@ -87,15 +86,10 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         if relevant_fold && folded_gs.is_null() {
             return false;
         }
-        let mut corrs_buf = CTransformPreaggCorrs::default();
+        let mut corrs_buf = CSiftTransformPreaggCorrs::new_zeroed();
         let f24 = (sift_col_meta_read(base_rel).compat_flags & SIFT_F24_LOGICAL_LINEAGE) != 0;
-        let have_corrs = f24
-            && crate::host::sift_transform_read_preagg_corrs(
-                base_rel.cast(),
-                part.cast(),
-                previous.cast(),
-                (&raw mut corrs_buf).cast(),
-            );
+        let have_corrs =
+            f24 && sift_transform_read_preagg_corrs(base_rel.cast(), part.cast(), previous.cast(), &raw mut corrs_buf);
         let corrs_complete = have_corrs && corrs_buf.complete;
         let corrs_max_seq = if have_corrs { corrs_buf.max_seq } else { 0 };
         let use_relink = by_granule

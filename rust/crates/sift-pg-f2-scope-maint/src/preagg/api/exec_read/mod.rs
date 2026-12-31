@@ -45,7 +45,7 @@ use super::super::sift_preagg_refresh_stats;
 use super::abi::{
     CArrayLayout, CColDeltaGranMap, CColDeltaPatch, CCorrRowBuf, CDerivedBase, CDerivedPredicate, CDv, CDvGran,
     CF2Store, CGranuleDict, CGranuleView, CPart, CPreaggDvState, CPreaggIndexSpec, CPreaggPartInput, CRowBuf, CStrCell,
-    CTransformPreaggCorrs, granule_hdr_chunk,
+    granule_hdr_chunk,
 };
 use super::build_read::{sift_preagg_physical_columns, sift_preagg_want_predicate};
 use super::stream_img::sift_preagg_image_codes;
@@ -68,7 +68,7 @@ use crate::host::{
     sift_granule_state_digest_col_patch, sift_granule_state_digest_finish, sift_rowbuf_rows,
 };
 use crate::preagg::derived::abi::SiftDerivedBuildPrefix;
-use crate::shared::{CColIn, CPreaggGran, SiftPartDesc};
+use crate::shared::{CColIn, CPreaggGran, CSiftTransformPreaggCorrs, SiftPartDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
 use core::ptr;

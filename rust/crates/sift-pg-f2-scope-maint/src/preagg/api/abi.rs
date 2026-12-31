@@ -85,21 +85,6 @@ const _: () = assert!(size_of::<CDvGranuleEntry>() == 24);
 pub use crate::shared::CGranuleState;
 const _: () = assert!(size_of::<CGranuleState>() == 56);
 const _: () = assert!(offset_of!(CGranuleState, flags) == 4);
-/// C-ABI mirror of `SiftTransformPreaggCorrs` (`src/col/f2/journal.h`, 48 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CTransformPreaggCorrs {
-    pub complete: bool,
-    pub _pad0: [u8; 7],
-    pub max_seq: u64,
-    pub ncorrs: u32,
-    pub _pad1: u32,
-    pub corrs: *mut c_void,
-    pub payload: *mut u8,
-    pub payload_bytes: u32,
-    pub _pad2: u32,
-}
-const _: () = assert!(size_of::<CTransformPreaggCorrs>() == 48);
 /// C-ABI mirror of `SiftCorrRowBuf` (`src/col/f2/compact/corr_row.h`, 48 bytes).
 pub use crate::shared::CCorrRowBuf;
 const _: () = assert!(size_of::<CCorrRowBuf>() == 48);

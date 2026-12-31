@@ -553,7 +553,7 @@ pub(crate) unsafe fn patch_cd_section_exec(
 ) -> bool {
     unsafe {
         if corr.ncorrs > 0 {
-            let corrs = CTransformPreaggCorrs {
+            let corrs = CSiftTransformPreaggCorrs {
                 complete: true,
                 _pad0: [0; 7],
                 max_seq: 0,
@@ -580,7 +580,7 @@ pub(crate) unsafe fn patch_cd_section_exec(
                 ptr::null(),
                 ngranules,
                 by_granule,
-                (&raw const corrs).cast(),
+                &raw const corrs,
                 &[flt],
             );
             (*out_data, *out_len) = corrected.unwrap_or((ptr::null_mut(), 0));

@@ -183,7 +183,7 @@ pub(super) unsafe fn plan_gran_runs<'a>(
     gmap: &[CSiftCompactLineageGran],
     folded_gs: *const super::abi::CGranuleStateSec,
     relevant_fold: bool,
-    corrs: *const super::abi::CTransformPreaggCorrs,
+    corrs: *const crate::shared::CSiftTransformPreaggCorrs,
     previous: *const SiftDerivedLedger,
     lplan: &mut CMergeLookupPlan,
 ) -> Option<&'a mut [CMergeGranRun]> {

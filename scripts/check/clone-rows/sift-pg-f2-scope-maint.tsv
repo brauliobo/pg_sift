@@ -4,7 +4,7 @@
 12	block	patch_desc_section
 12	block	read_excl_month_range_stored
 10	block	refresh_try_delta_journal
-8	block	sift_rs_derived_read_epoch_tree_io
+10	block	sift_rs_derived_read_epoch_tree_io
 8	block	sift_rs_f2a_em_slot_add_row
 13	block	sift_rs_f2a_scope_key_gross_cube
 15	block	sift_rs_f2a_scope_load_l1_node_state
@@ -49,7 +49,6 @@
 1	const	SIFT_BRIDGE_MAX_HOPS
 1	const	SIFT_CFAM_CAL_DAY
 1	const	SIFT_CFAM_CAL_MONTH
-1	const	SIFT_CONTRIB_FANOUT
 1	const	SIFT_CRC32C_POLY
 1	const	SIFT_DERIVED_ASYNC
 1	const	SIFT_DERIVED_PART_1TO1
@@ -60,7 +59,6 @@
 1	const	SIFT_F24_LDEP_V2
 1	const	SIFT_F2S_DIM_STR_MAX
 1	const	SIFT_F2S_NEED_MEAS
-1	const	SIFT_GSTATE_HDR_APPLIED
 1	const	SIFT_LINEAGE_VERSION
 1	const	SIFT_LOOKUP_BUSY
 1	const	SIFT_LOOKUP_OK
@@ -108,10 +106,8 @@
 1	const	V4_LEAF_LZ4_CAP
 5	enum	OldMember
 12	fn	add_cube
-5	fn	alloc_c_str
 3	fn	bit_get
 9	fn	block_end
-16	fn	borrow_one_dict
 4	fn	bridge_reap_dead_builds
 17	fn	build_all
 9	fn	c_layout_to_rust
@@ -159,10 +155,8 @@
 14	fn	fold_raw_for_merge
 2	fn	folded
 20	fn	footer_read
-14	fn	from
 10	fn	from_days
 3	fn	from_pr_wire
-3	fn	from_wire_epoch
 3	fn	fuse_pm_view
 14	fn	get_var_bits
 7	fn	gf2_matrix_times
@@ -185,7 +179,6 @@
 11	fn	ixscan_key_code
 11	fn	ixscan_key_datum
 3	fn	join_sec_within
-3	fn	kb_to_c
 8	fn	kept_gen_cb
 5	fn	l1_can_serve
 8	fn	leaf_bin_merge
@@ -200,7 +193,6 @@
 6	fn	memo_invalidate_cb
 3	fn	memo_oldest_cb
 10	fn	merge_day_time
-8	fn	merge_guard_cb
 9	fn	merge_leaf_bounds
 3	fn	mm_clear
 23	fn	mpost_validate_block
@@ -211,8 +203,6 @@
 10	fn	open_temp_mcxt
 8	fn	out_has_mark_reused
 10	fn	pag_date_month
-13	fn	part_dict_entries
-15	fn	part_dict_to_vec
 22	fn	part_read_gran_ptr
 4	fn	payload_pages
 5	fn	pkat_cb
@@ -358,7 +348,6 @@
 13	fn	sift_mpost_refresh_merge
 55	fn	sift_opt_get_dim_sparse
 10	fn	sift_part_read_granule_into
-10	fn	sift_part_read_granule_into
 15	fn	sift_pck2_overlay_pairmap
 14	fn	sift_pg_base_readiness_eval
 15	fn	sift_pg_bridge_pin_rel
@@ -382,12 +371,11 @@
 14	fn	sift_pg_scan_build_try_preagg
 15	fn	sift_pg_scan_parts_add
 14	fn	sift_pg_scope_am_ref_header
-16	fn	sift_pg_scope_dirty_fast
+15	fn	sift_pg_scope_dirty_fast
 21	fn	sift_pg_scope_key_datum
 12	fn	sift_pg_source_next
 16	fn	sift_pg_split_ident
 21	fn	sift_pg_transform_find_lineage_ref
-16	fn	sift_pg_transform_part_blocks
 13	fn	sift_pg_v3_all_pair_edits
 16	fn	sift_pg_v3_load_pairs
 13	fn	sift_pg_v3_prebuilt_open
@@ -407,11 +395,10 @@
 10	fn	sift_preagg_gran_read_projected_owned
 15	fn	sift_preagg_gran_wire_len
 11	fn	sift_preagg_same_cube
-95	fn	sift_preagg_try_fold_cd_delta
+92	fn	sift_preagg_try_fold_cd_delta
 26	fn	sift_preagg_v2_add_selected
 12	fn	sift_preagg_v2_remap_images
 6	fn	sift_preagg_want_predicate
-48	fn	sift_rs_derived_v2_v3_dir_write
 9	fn	sift_rs_f2a_dayblock_unpack_mask
 14	fn	sift_rs_f2a_join_bloom_union_fits
 15	fn	sift_rs_f2a_pcontrib_read_hdr
@@ -463,7 +450,6 @@
 20	fn	to_chunk_wire
 4	fn	to_ref_ids
 3	fn	to_span_bounds
-8	fn	to_wire_branch
 14	fn	try_mark_opt_reused
 9	fn	try_with_gone
 9	fn	try_with_hot
@@ -491,7 +477,7 @@
 16	struct	CPdlDvHeaderData
 15	struct	CPdlPathSpec
 11	struct	CPdlPaths
-10	struct	CPreaggMergePart
+7	struct	CPreaggMergePart
 5	struct	CPreaggSoaSample
 6	struct	CPreaggVisibleParts
 15	struct	CProbeEnv
@@ -540,10 +526,7 @@
 6	struct	CSiftSlabExact
 6	struct	CTailShrinkResult
 9	struct	CacheKind
-6	struct	DerivedBranchEntry
 5	struct	DerivedRepackSet
-11	struct	DerivedRootV3
-7	struct	DerivedRootV4
 5	struct	F2aRemapSrcC
 5	struct	KeyExclAccC
 6	struct	ManifestReadC
@@ -556,10 +539,8 @@
 5	struct	SiftCachePin
 8	struct	SiftCacheSlot
 10	struct	SiftCell
-9	struct	SiftCompactLineageSrcC
 7	struct	SiftCondLiteral
 6	struct	SiftDerivedIoHostC
-5	struct	SiftDerivedPreReclaim
 7	struct	SiftDerivedPredicateC
 14	struct	SiftListLookupDecl
 11	struct	SiftMpostAccC
@@ -571,12 +552,10 @@
 10	struct	SiftPreaggCondSecHdr
 6	struct	SiftPreaggCondStreamDesc
 8	struct	SiftPreaggCondTerm
-10	struct	SiftPreaggContribChildC
 17	struct	SiftPreaggCostSynopsisHdrC
 6	struct	SiftPreaggDirtyRange
 11	struct	SiftPreaggDistIter
 9	struct	SiftPreaggDistinct
-5	struct	SiftPreaggKeyBoundC
 6	struct	SiftPreaggMergeDictsC
 11	struct	SiftPreaggPartView
 5	struct	SiftPreaggPathMeasure
@@ -598,7 +577,6 @@
 9	struct	SiftScopePreaggCellC
 27	struct	SiftScopeRowsFullC
 7	struct	SiftScopeSecEntryC
-5	struct	SiftSplitClaimC
 6	struct	SlabSlot
 19	struct	TransformEventHdr
 6	struct	VariantExcEntry

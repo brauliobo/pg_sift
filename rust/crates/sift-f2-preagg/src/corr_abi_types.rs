@@ -2,23 +2,6 @@
 
 use core::mem::size_of;
 
-/// C-ABI mirror of `SiftTransformCorrection` in `src/col/f2/journal.h` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftTransformCorrectionC {
-    pub consumer_identity: u64,
-    pub source_gen: u64,
-    pub src_granule: u32,
-    pub dst_idx: u32,
-    pub dst_granule: u32,
-    pub kind: u16,
-    pub flags: u16,
-    pub payload_off: u32,
-    pub payload_len: u32,
-}
-
-const _: () = assert!(size_of::<SiftTransformCorrectionC>() == 40);
-
 /// C-ABI mirror of `SiftPreaggCorrFilter` in `src/col/f2/journal.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -55,8 +38,8 @@ pub struct SiftPreaggCostSynopsisCubeC {
 
 const _: () = assert!(size_of::<SiftPreaggCostSynopsisCubeC>() == 64);
 
-impl From<&SiftTransformCorrectionC> for crate::corr_apply::CorrRecord {
-    fn from(c: &SiftTransformCorrectionC) -> Self {
+impl From<&sift_f2_wire::transform_log::SiftTransformCorrection> for crate::corr_apply::CorrRecord {
+    fn from(c: &sift_f2_wire::transform_log::SiftTransformCorrection) -> Self {
         Self {
             source_gen: c.source_gen,
             src_granule: c.src_granule,

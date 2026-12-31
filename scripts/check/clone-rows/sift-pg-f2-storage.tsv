@@ -283,7 +283,6 @@
 31	fn	emit_row_from_snap
 18	fn	empty_batch
 17	fn	encode_aos_cell
-5	fn	encode_measure_aos
 8	fn	enter
 5	fn	entry
 4	fn	entry_idle
@@ -529,9 +528,7 @@
 11	fn	sift_r3_cfstr_bits_live_in
 10	fn	sift_r3_chunk_strs_own
 7	fn	sift_r3_del_note_flushes_try
-11	fn	sift_r3_derived_carry_records_try
 12	fn	sift_r3_derived_gran_rec_try
-14	fn	sift_r3_derived_next_record_try
 14	fn	sift_r3_derived_read_lineage_try
 13	fn	sift_r3_dict_code
 16	fn	sift_r3_dict_pred_prepare
@@ -802,7 +799,6 @@
 7	struct	CSiftTransformDirEntry
 5	struct	CSiftTransformDirHdr
 5	struct	CSiftTransformOutEntry
-11	struct	CSiftTransformPreaggCorrs
 11	struct	CSiftTransformRoot
 9	struct	CSiftU64Set
 6	struct	CSiftU64SetPrefix

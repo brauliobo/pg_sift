@@ -9,9 +9,7 @@ use crate::preagg::derived::abi::SiftDerivedLinkHeader;
 use crate::shared::CSiftTransformPreaggCorrs;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-pub use sift_f2_preagg::corr_abi_types::{
-    SiftPreaggCorrFilterC, SiftPreaggCostSynopsisCubeC, SiftTransformCorrectionC,
-};
+pub use sift_f2_preagg::corr_abi_types::{SiftPreaggCorrFilterC, SiftPreaggCostSynopsisCubeC};
 use sift_f2_preagg::corr_apply::{
     ApplyCorrectionsSectionArgs, ContribPatchPart, CorrFilter, CorrRecord, apply_corrections_section,
     patch_contrib_sections,
@@ -91,7 +89,7 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
             let ncols = spec.plan.ncols.max(0) as usize;
             let dicts: Vec<_> =
                 opt_slice(dicts, ncols).iter().map(|d| d.as_ref().map(|d| dict_enc_strings(d))).collect();
-            let rows = opt_slice(corrs.corrs.cast::<SiftTransformCorrectionC>(), corrs.ncorrs as usize);
+            let rows = opt_slice(corrs.corrs, corrs.ncorrs as usize);
             let rows: Vec<CorrRecord> = rows.iter().map(CorrRecord::from).collect();
             let filters: Vec<CorrFilter> = filters.iter().map(CorrFilter::from).collect();
             copy_section(apply_corrections_section(ApplyCorrectionsSectionArgs {

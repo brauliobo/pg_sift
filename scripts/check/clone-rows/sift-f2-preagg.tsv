@@ -145,11 +145,9 @@
 19	fn	decode_u64_stream_or_zero
 3	fn	dict_bsearch_bytes
 4	fn	elem_group_leaf
-3	fn	encode_into
 4	fn	encode_into
 4	fn	encode_into
 6	fn	encode_into
-7	fn	encode_into
 11	fn	ensure_aos_bins
 16	fn	ensure_bins_flat
 7	fn	ensure_meas
@@ -174,15 +172,12 @@
 4	fn	skip_sub_vec
 10	fn	unpack_measures_into_aos
 19	struct	CCubeDescV2
-5	struct	CDerivedPreReclaim
 7	struct	CPdlDependEdge
 8	struct	CPdlMetaPeek
 11	struct	CPdlPreaggIndexOptions
 8	struct	CTailCoarse
 5	struct	CdDigest
-5	struct	ContribBucket
 9	struct	CorrFilter
-5	struct	LineageGranMeta
 18	struct	PreaggCubeDesc
 6	struct	PreaggDistRef
 5	struct	PreaggGranCount
@@ -190,24 +185,19 @@
 5	struct	PreaggPathMeasure
 9	struct	PreaggSecHdr
 6	struct	PreaggSketchSpec
-6	struct	SiftCompactLineageGranC
-7	struct	SiftDerivedEpoch
 8	struct	SiftDerivedGranDeps
 7	struct	SiftDerivedLinkEntry
 12	struct	SiftDerivedLinkHeader
-5	struct	SiftDerivedResumeCursor
 12	struct	SiftGranuleStateC
 7	struct	SiftGranuleStateHeaderC
 9	struct	SiftLookupDepsHdr
 15	struct	SiftLookupDepsSlot
-5	struct	SiftPreaggCdDigestC
 7	struct	SiftPreaggCellCountsHdr
 14	struct	SiftPreaggCostSynopsisCubeC
 20	struct	SiftPreaggCubeMeta
 11	struct	SiftPreaggFamilyMetaHdr
 5	struct	SiftPreaggGranCount
 9	struct	SiftPreaggSecHdr
-11	struct	SiftTransformCorrectionC
 6	struct	SoaReuseResult
 1	text	Too many dimensions in grouping set.
 1	text	aos buffer allocation failed

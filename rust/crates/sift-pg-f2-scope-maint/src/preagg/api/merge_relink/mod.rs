@@ -4,8 +4,8 @@ use super::super::distinct::SiftDictEnc;
 use super::super::merge::SiftPreaggMergeDictsC;
 use super::CPreaggMergePart;
 use super::abi::{
-    CDerivedBase, CMergeLookupSources, CPart, CPreaggIndexSpec, CTransformPreaggCorrs, apply_lookup_cert,
-    derived_build_guard_ptr, preagg_batch_target, record_payload_range, record_payload_slot, record_range_contains,
+    CDerivedBase, CMergeLookupSources, CPart, CPreaggIndexSpec, apply_lookup_cert, derived_build_guard_ptr,
+    preagg_batch_target, record_payload_range, record_payload_slot, record_range_contains,
 };
 use super::build_idx::{sift_dicts_section, sift_preagg_build_range};
 use super::build_read::sift_preagg_index_dictionary;
@@ -49,7 +49,7 @@ use crate::preagg::lookup::read_api::{
 };
 use crate::shared::{
     CDerivedListBuildView, CDerivedListHdr, CPartIn, CPreaggPart, CSecInput, CSiftCompactLineageGran,
-    CSiftCompactLineageView, SiftPartDesc,
+    CSiftCompactLineageView, CSiftTransformPreaggCorrs, SiftPartDesc,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
