@@ -260,10 +260,11 @@ fn rw_ext_dispatch(
         }
         612 => {
             if let Some(rc) = rc
-                && !rc.d_out.is_null()
-                && sift_vn_derive_of(a_p.cast(), b_p.cast(), rc.d_out.cast())?
+                // SAFETY: `rc.d_out` is null or a live `CSiftAggDerive` out buffer.
+                && let Some(d_out) = unsafe { rc.d_out.as_mut() }
+                && sift_vn_derive_of(a_p.cast(), b_p.cast(), d_out)?
             {
-                unsafe { (*rc.d_out).kind = SVD_NUM_EXPR };
+                d_out.kind = SVD_NUM_EXPR;
                 out[0] = 1;
             }
         }

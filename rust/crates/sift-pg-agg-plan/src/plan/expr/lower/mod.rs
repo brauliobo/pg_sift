@@ -25,8 +25,10 @@ use sift_pg_agg_abi::core_vexpr::CSiftVexprNode;
 pub use sift_pg_agg_abi::input::{CSiftAggInMask, CSiftAggInput};
 use sift_pg_agg_abi::vector::CSiftVec;
 use sift_pg_agg_exec::shared::externs::vector as vx;
-pub use sift_pg_agg_exec::shared::plan::expr_lower::SIFT_AGG_MAX_MASKS;
+use sift_pg_agg_exec::shared::plan::expr_lower::SIFT_AGG_MAX_MASKS;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
+use sift_pg_sys::pg::Node;
 use sift_vec::VEC_WORDS;
 #[derive(Copy, Clone, Debug)]
 pub struct VxInspect {
@@ -46,7 +48,9 @@ pub struct VxInspect {
     pub catalog: bool,
 }
 
-pub fn vx_inspect(expr: *const sift_abi::PgNode) -> Result<VxInspect, SiftError> {
+pub fn vx_inspect(expr: PgRef<'_, sift_abi::PgNode>) -> Result<VxInspect, SiftError> {
+    let expr_p = expr.as_ptr();
+    // SAFETY: `expr` is a live PostgreSQL expression node.
     unsafe {
         use crate::plan::host::{client, fields, inlines, pg as hpg};
         use sift_pg_base::pg::{externs, pg_try_call, server};
@@ -59,7 +63,7 @@ pub fn vx_inspect(expr: *const sift_abi::PgNode) -> Result<VxInspect, SiftError>
         let (mut args, mut arg, mut fallback) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         let mut name: *const c_char = ptr::null();
 
-        let e = expr.cast::<sys::Node>();
+        let e = expr_p.cast::<sys::Node>();
         let l = sys::pg_layout();
         let tag = sys::pg_node_tag(e);
         if tag == l.t_restrictinfo {
@@ -83,7 +87,7 @@ pub fn vx_inspect(expr: *const sift_abi::PgNode) -> Result<VxInspect, SiftError>
         } else if tag == l.t_param {
             let pt = u64::from(sys::pg_param_type(e.cast()));
             kind = 4;
-            detail = i64::from(client::fd_get(expr.cast(), fields::FD_PARAM_PARAMTYPMOD) as i32);
+            detail = i64::from(client::fd_get(expr_p.cast(), fields::FD_PARAM_PARAMTYPMOD) as i32);
             typid = pt;
             base = inlines::sift_base_type(pt)?;
         } else if tag == l.t_relabeltype {
@@ -215,24 +219,27 @@ pub fn vx_inspect(expr: *const sift_abi::PgNode) -> Result<VxInspect, SiftError>
 }
 
 #[inline]
-pub fn vx_input_holds(input: *mut CSiftAggInput, attno: i32, cls: u32) -> Result<bool, SiftError> {
+pub fn vx_input_holds(input: &mut CSiftAggInput, attno: i32, cls: u32) -> Result<bool, SiftError> {
     let mut ok = false;
+    // SAFETY: `input` is a live `CSiftAggInput`.
     sift_pg_base::guard::call_host(|_| unsafe {
-        vx::sift_vx_holds(input.cast(), i64::from(attno), u64::from(cls), &raw mut ok)
+        vx::sift_vx_holds((input as *mut CSiftAggInput).cast(), i64::from(attno), u64::from(cls), &raw mut ok)
     })?;
     Ok(ok)
 }
 
 #[inline]
-pub fn vx_numeric_copy(cx: *mut HostMemCtx, datum: u64) -> Result<u64, SiftError> {
+pub fn vx_numeric_copy(cx: PgRef<'_, HostMemCtx>, datum: u64) -> Result<u64, SiftError> {
     let mut out = datum;
-    unsafe { sift_pg_base::host_result!(vx::sift_vx_copy(cx.cast(), datum, &raw mut out))? };
+    // SAFETY: `cx` is a live PostgreSQL `MemoryContext`.
+    unsafe { sift_pg_base::host_result!(vx::sift_vx_copy(cx.as_ptr().cast(), datum, &raw mut out))? };
     Ok(out)
 }
 
 #[inline]
 pub fn vx_numeric_scale(datum: u64, special_in: bool, pow10: i64) -> Result<(bool, bool, c_int, i64), SiftError> {
     let (mut special, mut scale, mut result, mut failed) = (special_in, 0i64, 0i64, false);
+    // SAFETY: `sift_vx_scale` inspects the numeric datum and writes stack out-parameters.
     unsafe {
         sift_pg_base::host_result!(vx::sift_vx_scale(
             datum,
@@ -248,16 +255,19 @@ pub fn vx_numeric_scale(datum: u64, special_in: bool, pow10: i64) -> Result<(boo
 
 #[inline]
 pub fn vx_param_eval(
-    p: *const sift_abi::PgNode,
-    params: *mut sift_abi::PgNode,
-    estate: *mut sift_abi::PgNode,
+    p: PgRef<'_, sift_abi::PgNode>,
+    params: Option<PgRef<'_, sift_abi::PgNode>>,
+    estate: Option<PgRef<'_, sift_abi::PgNode>>,
 ) -> Result<(bool, bool, u64), SiftError> {
     let (mut found, mut isnull, mut val) = (false, false, 0u64);
+    let params_p = params.map_or(ptr::null_mut(), PgRef::as_ptr);
+    let estate_p = estate.map_or(ptr::null_mut(), PgRef::as_ptr);
+    // SAFETY: `p`, `params_p`, and `estate_p` are live PG handles (or null for optional params/estate).
     unsafe {
         sift_pg_base::host_result!(vx::sift_vx_param(
-            p as *mut _,
-            params.cast(),
-            estate.cast(),
+            p.as_ptr().cast(),
+            params_p.cast(),
+            estate_p.cast(),
             &raw mut found,
             &raw mut isnull,
             &raw mut val,
@@ -268,15 +278,17 @@ pub fn vx_param_eval(
 
 #[inline]
 pub fn vx_zone_resolve(
-    keep: *mut HostMemCtx,
-    name: *const c_char,
+    keep: PgRef<'_, HostMemCtx>,
+    name: Option<&CStr>,
     explicit: bool,
 ) -> Result<(bool, bool, *mut sift_abi::PgNode), SiftError> {
     let (mut found, mut utc, mut zone) = (false, false, ptr::null_mut::<sift_abi::PgNode>());
+    let name_p = name.map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut());
+    // SAFETY: `keep` is a live `MemoryContext` and `name_p` is null or NUL-terminated.
     unsafe {
         sift_pg_base::host_result!(vx::sift_vx_zone(
-            keep.cast(),
-            name.cast_mut(),
+            keep.as_ptr().cast(),
+            name_p,
             explicit,
             &raw mut found,
             &raw mut utc,
@@ -288,64 +300,66 @@ pub fn vx_zone_resolve(
 
 #[inline]
 pub fn vx_date_coerced(
-    expr: *const sift_abi::PgNode,
+    expr: PgRef<'_, sift_abi::PgNode>,
     allow_tz: bool,
-) -> Result<(u32, *mut sift_abi::PgNode), SiftError> {
+) -> Result<(u32, Option<PgRef<'_, sift_abi::PgNode>>), SiftError> {
     let (mut typid, mut arg) = (0u64, ptr::null_mut::<sift_abi::PgNode>());
+    // SAFETY: `expr` is a live PostgreSQL expression node.
     unsafe {
-        sift_pg_base::host_result!(
-            vx::sift_vx_date(expr.cast_mut(), allow_tz, &raw mut typid, (&raw mut arg).cast(),)
-        )?;
+        sift_pg_base::host_result!(vx::sift_vx_date(
+            expr.as_ptr().cast(),
+            allow_tz,
+            &raw mut typid,
+            (&raw mut arg).cast(),
+        ))?;
+        Ok((typid as u32, PgRef::from_raw(arg)))
     }
-    Ok((typid as u32, arg))
 }
 
 #[inline]
-pub fn vx_unwrap_const(expr: *const sift_abi::PgNode) -> Result<Option<(u64, bool)>, SiftError> {
+pub fn vx_unwrap_const(expr: PgRef<'_, sift_abi::PgNode>) -> Result<Option<(u64, bool)>, SiftError> {
     let (mut found, mut val, mut isnull) = (false, 0u64, false);
+    // SAFETY: `expr` is a live PostgreSQL expression node.
     sift_pg_base::guard::call_host(|_| unsafe {
-        vx::sift_vx_constant(expr.cast_mut(), &raw mut found, &raw mut val, &raw mut isnull)
+        vx::sift_vx_constant(expr.as_ptr().cast(), &raw mut found, &raw mut val, &raw mut isnull)
     })?;
     Ok(found.then_some((val, isnull)))
 }
 
 #[inline]
-pub fn vx_list_nth(list: *const sift_abi::PgList, idx: c_int) -> Result<*const sift_abi::PgNode, SiftError> {
-    Ok(unsafe { sift_pg_base::pg::ast::list_nth::<sift_abi::PgNode>(list.cast(), idx as usize) }
-        .unwrap_or(ptr::null_mut())
-        .cast_const())
-}
-
-#[inline]
-pub fn vx_case_when_nth(
-    list: *mut sift_abi::PgNode,
+pub fn vx_case_when_nth<'a>(
+    list: PgRef<'_, sift_abi::PgNode>,
     idx: c_int,
-) -> Result<(*const sift_abi::PgNode, *const sift_abi::PgNode), SiftError> {
+) -> Result<(Option<PgRef<'a, sift_abi::PgNode>>, Option<PgRef<'a, sift_abi::PgNode>>), SiftError> {
     let (mut cond, mut res) = (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>());
+    // SAFETY: `list` is a live `CaseWhen` list.
     sift_pg_base::guard::call_host(|_| unsafe {
-        vx::sift_vx_when(list.cast(), i64::from(idx), (&raw mut cond).cast(), (&raw mut res).cast())
+        vx::sift_vx_when(list.as_ptr().cast(), i64::from(idx), (&raw mut cond).cast(), (&raw mut res).cast())
     })?;
-    Ok((cond.cast_const().cast(), res.cast_const().cast()))
+    // SAFETY: `cond` and `res` are child expression nodes of the live `CaseWhen`.
+    Ok(unsafe { (PgRef::from_raw(cond), PgRef::from_raw(res)) })
 }
 
 #[inline]
 pub fn vx_qual_prepass(
-    keep: *mut HostMemCtx,
-    clause: *mut sift_abi::PgNode,
-    params: *mut sift_abi::PgNode,
-    out: *mut sift_abi::PgNode,
+    keep: PgRef<'_, HostMemCtx>,
+    clause: PgRef<'_, sift_abi::PgNode>,
+    params: Option<PgRef<'_, sift_abi::PgNode>>,
+    out: &mut string_lowering::CSiftAggVexprFull,
     relid: u32,
-    input: u64,
+    input: &mut CSiftAggInput,
 ) -> Result<bool, SiftError> {
     let mut added = false;
+    let params_p = params.map_or(ptr::null_mut(), PgRef::as_ptr);
+    // SAFETY: `keep`, `clause`, `params_p`, `out`, and `input` are live handles for compilation.
     unsafe {
         sift_pg_base::host_result!(vx::sift_vx_bounds(
-            keep.cast(),
-            clause.cast(),
-            params.cast(),
-            out.cast(),
+            keep.as_ptr().cast(),
+            clause.as_ptr().cast(),
+            params_p.cast(),
+            (out as *mut string_lowering::CSiftAggVexprFull).cast(),
             u64::from(relid),
-            input,
+            crate::plan::join::pg::u64_pm(input),
             &raw mut added,
         ))?;
     }
@@ -353,27 +367,28 @@ pub fn vx_qual_prepass(
 }
 
 #[inline]
-pub fn vx_text_const(expr: *const sift_abi::PgNode) -> Result<Option<*const c_char>, SiftError> {
+pub fn vx_text_const<'a>(expr: PgRef<'_, sift_abi::PgNode>) -> Result<Option<&'a CStr>, SiftError> {
     let (mut ok, mut res) = (false, ptr::null_mut::<sift_abi::PgNode>());
+    // SAFETY: `expr` is a live PostgreSQL expression node.
     unsafe {
-        sift_pg_base::host_result!(vx::sift_vx_cstring(expr.cast_mut(), &raw mut ok, (&raw mut res).cast(),))?;
+        sift_pg_base::host_result!(vx::sift_vx_cstring(expr.as_ptr().cast(), &raw mut ok, (&raw mut res).cast(),))?;
+        Ok((ok && !res.is_null()).then(|| CStr::from_ptr(res.cast::<c_char>())))
     }
-    Ok((ok && !res.is_null()).then_some(res.cast::<c_char>().cast_const()))
 }
 #[inline]
 pub unsafe fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {
     if p.is_null() {
         return None;
     }
+    // SAFETY: caller guarantees `p` is a NUL-terminated C string.
     unsafe { CStr::from_ptr(p) }.to_str().ok()
 }
 pub fn input_add_inner(
-    input: *mut CSiftAggInput,
+    inp: &mut CSiftAggInput,
     attno: i16,
     mut col: CSiftAggInCol,
     cls: u32,
 ) -> Result<c_int, SiftError> {
-    let inp = unsafe { &mut *input };
     let i = input_col(inp.is_table, inp.nkeys, &inp.keys, attno);
     if i < 0 {
         return Ok(-1);
@@ -388,7 +403,7 @@ pub fn input_add_inner(
     if ncols >= SIFT_AGG_MAX_COLS {
         return Ok(-1);
     }
-    if !vx_input_holds(input.cast(), i32::from(col.attno), cls)? {
+    if !vx_input_holds(inp, i32::from(col.attno), cls)? {
         return Ok(-1);
     }
     inp.col[ncols] = col;
@@ -452,12 +467,14 @@ pub unsafe fn sift_rs_vexpr_input_add(
     mode: u8,
     slot_out: *mut c_int,
 ) -> Result<(), sift_host::SiftError> {
+    // SAFETY: caller passes a live `CSiftAggInput` pointer.
+    let inp = unsafe { &mut *input };
     let slot = match mode {
         0 => {
             if let Some((vtype, prec, scale)) = agg_vec_type_decode(base_oid, typmod) {
                 let cls = sift_agg_vexpr::vexpr_plan::agg_class_of(base_oid);
                 input_add_inner(
-                    input,
+                    inp,
                     attno,
                     CSiftAggInCol {
                         typid: base_oid,
@@ -475,7 +492,7 @@ pub unsafe fn sift_rs_vexpr_input_add(
         1 => {
             if base_oid == PG_TEXTOID || base_oid == PG_VARCHAROID {
                 input_add_inner(
-                    input,
+                    inp,
                     attno,
                     CSiftAggInCol { typid: base_oid, r#type: SVEC_STRVIEW, ..CSiftAggInCol::default() },
                     SAGG_C_TEXT,
@@ -488,7 +505,7 @@ pub unsafe fn sift_rs_vexpr_input_add(
             let mut s = -1;
             if let Some((vtype, prec, scale, cls)) = plan_value_vec(base_oid, typmod) {
                 s = input_add_inner(
-                    input,
+                    inp,
                     attno,
                     CSiftAggInCol {
                         typid: base_oid,
@@ -504,7 +521,7 @@ pub unsafe fn sift_rs_vexpr_input_add(
                 s
             } else {
                 input_add_inner(
-                    input,
+                    inp,
                     attno,
                     CSiftAggInCol {
                         typid: base_oid,
@@ -517,6 +534,7 @@ pub unsafe fn sift_rs_vexpr_input_add(
             }
         }
     };
+    // SAFETY: `slot_out` is null or a valid out-pointer.
     if let Some(o) = unsafe { slot_out.as_mut() } {
         *o = slot;
     }
@@ -558,7 +576,19 @@ pub unsafe fn sift_rs_vexpr_compile(
     out: *mut sift_abi::PgNode,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let ok = conv::compile_single(keep, expr, relid, params, input, out)?;
+    // SAFETY: caller passes live PG context, optional expression/params, input, and output pointers.
+    let ok = unsafe {
+        let keep_r = PgRef::from_raw(keep).ok_or_else(|| SiftError::invalid("sift: null vexpr context"))?;
+        conv::compile_single(
+            keep_r,
+            PgRef::from_raw(expr),
+            relid,
+            PgRef::from_raw(params),
+            &mut *input,
+            &mut *out.cast(),
+        )?
+    };
+    // SAFETY: `ok_out` is null or a valid out-pointer.
     if let Some(o) = unsafe { ok_out.as_mut() } {
         *o = ok;
     }
@@ -574,7 +604,13 @@ pub unsafe fn sift_rs_vexpr_quals(
     out: *mut sift_abi::PgNode,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    let ok = conv::compile_quals(keep, clauses, nclauses, relid, params, input, out)?;
+    // SAFETY: caller passes live PG context, clause list, optional params, input, and output pointers.
+    let ok = unsafe {
+        let keep_r = PgRef::from_raw(keep).ok_or_else(|| SiftError::invalid("sift: null vexpr context"))?;
+        let cl = PgListRef::<Node>::from_raw(clauses.cast());
+        conv::compile_quals(keep_r, cl, nclauses, relid, PgRef::from_raw(params), &mut *input, &mut *out.cast())?
+    };
+    // SAFETY: `ok_out` is null or a valid out-pointer.
     if let Some(o) = unsafe { ok_out.as_mut() } {
         *o = ok;
     }

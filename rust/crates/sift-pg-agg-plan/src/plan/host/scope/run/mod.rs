@@ -457,15 +457,17 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
             } else {
                 let sp = fd_addr(p.cast(), FD_AGGPLAN_SPEC);
                 let pgx = fd_addr(sp, FD_SIFTAGGSPEC_PGEXPR);
+                // SAFETY: `a.input` and `pgx` point to live `CSiftAggDerive` and `spec.pgexpr` slot.
+                let (d_ref, items_ref) = unsafe { (&mut *a.input.cast(), &mut *pgx.cast::<*mut sift_abi::PgNode>()) };
                 pgexpr_derive_of(
                     rt_p.cast(),
                     (&raw const rs).cast(),
                     read::relopt_relid(rl) as u32,
                     a.context.cast(),
                     a.flags != 0,
-                    a.input.cast(),
-                    &raw mut rtype,
-                    pgx.cast(),
+                    d_ref,
+                    Some(&mut rtype),
+                    items_ref,
                 )?
             };
             a.action = u64::from(ok);

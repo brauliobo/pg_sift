@@ -56,10 +56,12 @@ pub fn planner_settings(
         let lk = fd_get(sp, FD_SIFTAGGSPEC_LOCK_K);
         let ext = fd_ptr(sp, FD_SIFTAGGSPEC_EXT);
         let ex_fl = (g0.flags & (1 << 3)) != 0;
+        // SAFETY: `sp` is a live `CSiftAggSpec` from `hyb_scratch_ptrs`.
+        let sp_ref = unsafe { &*sp.cast() };
         let par_sp = (lk as i64) <= 0
             && ext.is_null()
-            && crate::plan::expr::compile::spec_serial_why(a0.cast(), sp.cast())?.is_null()
-            && !(ex_fl && crate::plan::expr::compile::has_float_sum_avg(sp.cast())?)
+            && crate::plan::expr::compile::spec_serial_why(a0.cast(), sp_ref)?.is_null()
+            && !(ex_fl && crate::plan::expr::compile::has_float_sum_avg(sp_ref)?)
             && invoke::ptr_ptr(sift_agg_par_distinct_why as *mut sift_abi::PgNode, sp)?.is_null();
         let ok = g0.max_workers > 0
             && spar

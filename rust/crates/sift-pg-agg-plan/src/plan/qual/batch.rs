@@ -157,7 +157,7 @@ fn pgqual_open_expr(
         *slot = CSiftAggPgIn { typid: vt, scale: sc };
     }
     let renum = pgexpr_renumber(e, SIFT_AGG_BQ_RELID, 0, vars.cast())?;
-    crate::plan::expr::compile::pgexpr_open(cx.as_ptr(), ps, crate::pg::node_ptr(renum), n as c_int, pin.as_ptr())
+    crate::plan::expr::compile::pgexpr_open(cx, ps, crate::pg::node_ptr(renum), &pin[..n])
 }
 fn pgqual_conj(quals: *mut PgNode) -> Result<(*mut PgList, *mut PgList), SiftError> {
     let cp = ast::copy_list(quals)?.cast::<PgList>();

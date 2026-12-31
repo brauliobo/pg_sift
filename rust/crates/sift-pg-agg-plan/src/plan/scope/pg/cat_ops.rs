@@ -198,8 +198,9 @@ pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Resu
         let ip = if !ix.is_null() { unsafe { sift_agg_index_parts((ix).cast()) }?.to_bits() } else { 0.0f64.to_bits() };
         return Ok([bo.to_bits(), bs.to_bits(), agg_c.to_bits(), ip]);
     }
+    // SAFETY: `ss` is a live `CSiftAggSpec` from the scope state.
     let ser_ok = fd_ptr(ss, FD_SIFTAGGSPEC_EXT).is_null()
-        && crate::plan::expr::compile::spec_serial_why(rt.cast(), ss.cast())?.is_null();
+        && unsafe { crate::plan::expr::compile::spec_serial_why(rt.cast(), &*ss.cast()) }?.is_null();
     let pmok = fd_get(field_pointer(rt, FD_PLANNERINFO_GLOB), FD_PLANNERGLOBAL_PARALLELMODEOK) != 0;
     let cpar = fd_get(fact, FD_RELOPTINFO_CONSIDER_PARALLEL) != 0;
     let ps = pmok && cpar && ser_ok;

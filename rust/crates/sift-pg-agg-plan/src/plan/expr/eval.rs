@@ -19,6 +19,7 @@ use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec, CSiftVecPar
 use sift_pg_base::abi::sift_types::SiftGranuleDict;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_base::pg::borrow::PgRef;
 
 sift_pg_base::pg_status! {
     fn sift_pgexpr_eval_mask(x: *mut CSiftAggPgExpr, inputs: *const *const CSiftVec, result: *mut sift_abi::HostMemCtx, mask: *const u64, first: c_int, nw: c_int);
@@ -73,18 +74,27 @@ impl<'a> Evaluation<'a> {
     fn typlen(&self) -> i64 {
         i64::from(self.x.eval_typlen)
     }
-    fn eval_mask(&mut self, mask: &[u64], first: u16, cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
+    fn eval_mask(
+        &mut self,
+        mask: &[u64],
+        first: u16,
+        cx: Option<PgRef<'_, sift_abi::HostMemCtx>>,
+    ) -> Result<(), SiftError> {
         let (inputs, words) = (self.inputs.as_ptr(), mask.len() as c_int);
+        let cx_p = cx.map_or(ptr::null_mut(), PgRef::as_ptr);
         // SAFETY: `new` requires live inputs, and the mask selects rows of one batch.
         sift_pg_base::pg::pg_try(|eb| unsafe {
-            sift_pgexpr_eval_mask(self.x, inputs, cx, mask.as_ptr(), first.into(), words, eb)
+            sift_pgexpr_eval_mask(self.x, inputs, cx_p, mask.as_ptr(), first.into(), words, eb)
         })
     }
     fn eval_and_store(&mut self, r: u16) -> Result<(), SiftError> {
-        self.eval_mask(&[1], r, self.x.result_cx)
+        // SAFETY: `self.x.result_cx` is null or a live PostgreSQL `MemoryContext`.
+        let cx = unsafe { PgRef::from_raw(self.x.result_cx) };
+        self.eval_mask(&[1], r, cx)
     }
     fn eval_for_cache(&mut self, r: u16) -> Result<(u64, bool, usize), SiftError> {
-        let cx = self.cache().map_or(ptr::null_mut(), |c| c.context());
+        // SAFETY: the cache context is live for the lifetime of `self.x`.
+        let cx = self.cache().and_then(|c| unsafe { PgRef::from_raw(c.context()) });
         self.eval_mask(&[1], r, cx)?;
         let (val, isnull) = (self.eval_row_val(r), self.eval_row_is_null(r));
         let bytes = if self.x.eval_byval || isnull { 0 } else { executor::datum_size(val, 0, self.typlen())? as usize };
@@ -171,7 +181,8 @@ impl<'a> Evaluation<'a> {
         Ok(())
     }
 }
-fn bit(bits: *const u64, r: u16) -> bool {
+fn vec_bit(v: &CSiftVec, is_nan: bool, r: u16) -> bool {
+    let bits = if is_nan { v.nan_ptr() } else { v.valid_mut_ptr() };
     // SAFETY: a bitmap of a vector is null or has a bit for each row of a batch.
     !bits.is_null() && unsafe { *bits.add(usize::from(r / 64)) } >> (r % 64) & 1 != 0
 }
@@ -191,7 +202,9 @@ impl ExprEvalHost for Evaluation<'_> {
         Ok((self.eval_row_val(r), self.eval_row_is_null(r), 0))
     }
     fn eval_rows_mask(&mut self, mask: &[u64], nw: usize) -> Result<(), SiftError> {
-        self.eval_mask(&mask[..nw], 0, self.x.result_cx)
+        // SAFETY: `self.x.result_cx` is null or a live PostgreSQL `MemoryContext`.
+        let cx = unsafe { PgRef::from_raw(self.x.result_cx) };
+        self.eval_mask(&mask[..nw], 0, cx)
     }
     fn set_eval_row(&mut self, r: u16, val: u64, isnull: bool) {
         self.x.vals[usize::from(r)] = val as usize;
@@ -204,10 +217,10 @@ impl ExprEvalHost for Evaluation<'_> {
     }
     fn vec_valid_at(&self, in_idx: usize, r: u16) -> bool {
         let v = self.input(in_idx);
-        v.all_valid || bit(v.valid_mut_ptr(), r)
+        v.all_valid || vec_bit(v, false, r)
     }
     fn vec_nan_at(&self, in_idx: usize, r: u16) -> bool {
-        bit(self.input(in_idx).nan_ptr(), r)
+        vec_bit(self.input(in_idx), true, r)
     }
     fn vec_valid_word(&self, in_idx: usize, w: usize) -> u64 {
         let v = self.input(in_idx);

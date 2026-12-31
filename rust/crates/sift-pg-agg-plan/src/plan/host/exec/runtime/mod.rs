@@ -240,7 +240,8 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
     a.u64s[0] = u64::from(a.u32s[0]);
     let [p0, p1, p2, p3, p4] = [a.arg0, a.arg1, a.arg2, a.arg3, a.arg4].map(|p| p);
     match k {
-        0 => a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_vec_type_pub(p0.cast(), p1.cast())?),
+        // SAFETY: host request carries live `CSiftAggSpec` and `CSiftAggDerive` pointers.
+        0 => a.u64s[0] = u64::from(unsafe { crate::plan::expr::compile::pgexpr_vec_type(&*p0.cast(), &*p1.cast()) }?),
         1 => {
             unsafe { pg_try_call(|| sift_agg_pgexpr_item(p0.cast(), p1.cast(), p2.cast())) }?;
         }

@@ -50,8 +50,8 @@ pub(crate) unsafe fn sift_agg_derive_vec_type(spec: *const CSiftAggSpec, d: *con
     unsafe { sift_pg_agg_plan::plan::s1::exports::sift_agg_derive_vec_type(spec.cast(), d.cast()) }
 }
 #[inline]
-pub(crate) unsafe fn sift_agg_spec_pg_inputs(spec: *const CSiftAggSpec) -> c_int {
-    sift_pg_agg_plan::plan::s1::exports::sift_agg_spec_pg_inputs(spec.cast())
+pub(crate) fn sift_agg_spec_pg_inputs(spec: &CSiftAggSpec) -> c_int {
+    sift_pg_agg_plan::plan::s1::exports::sift_agg_spec_pg_inputs(spec)
 }
 pub(crate) use sift_pg_f2_scope::scope::unnest::run::host::sift_agg_key_takes_nan;
 #[inline]
