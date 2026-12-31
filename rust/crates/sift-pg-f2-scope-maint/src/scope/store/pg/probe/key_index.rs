@@ -21,7 +21,12 @@ pub(crate) fn leading_column(index: &HostRel) -> Option<(i16, bool)> {
 
 /// The index to look up `key` with: valid, sorted by `key` first, and with the rows of the index `btree` of the pairs.
 /// One that also has `cover` is better, because it needs no table row.
-pub(crate) fn key_index(rel: &HostRel, btree: u32, key: i16, cover: i16) -> Result<Option<OpenRel<IndexRel>>, SiftError> {
+pub(crate) fn key_index(
+    rel: &HostRel,
+    btree: u32,
+    key: i16,
+    cover: i16,
+) -> Result<Option<OpenRel<IndexRel>>, SiftError> {
     let attr = AttrMeta::of(rel, key)?;
     let equality = PairColumn::equality_function(attr)?;
     let leads = |index: &HostRel| {

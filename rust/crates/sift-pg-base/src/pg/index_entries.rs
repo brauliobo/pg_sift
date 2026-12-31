@@ -30,8 +30,10 @@ const fn address(row: ItemPointerData) -> u64 {
 pub fn btrees_of(table: &HostRel) -> Result<Vec<OpenRel<IndexRel>>, PgError> {
     // SAFETY: a `&HostRel` is an open relation; the list belongs to the current memory context.
     let list = guard(|| unsafe { PgOidList::from_raw(pg::RelationGetIndexList(table.as_ptr().cast())) })?;
-    let mut indexes =
-        list.iter().map(|index| OpenRel::<IndexRel>::open(index, LockMode::ACCESS_SHARE)).collect::<Result<Vec<_>, _>>()?;
+    let mut indexes = list
+        .iter()
+        .map(|index| OpenRel::<IndexRel>::open(index, LockMode::ACCESS_SHARE))
+        .collect::<Result<Vec<_>, _>>()?;
     indexes.retain(|index| {
         let index: Relation = index.as_ptr().cast();
         // SAFETY: the index is open.
