@@ -123,7 +123,7 @@ pub unsafe fn hybrid_visible_batch_impl(
         return Ok(());
     }
     let mut allvis = vec![0u64; m.div_ceil(64) + 1];
-    unsafe { hooks::vis_blocks_allvisible(vis.cast(), blocks.as_ptr(), m as u32, allvis.as_mut_ptr()) }?;
+    unsafe { hooks::vis_blocks_allvisible(vis.cast(), &blocks, &mut allvis) }?;
     if vm_trusted != 0 {
         let trusted = exec::accepts_key(vm_trusted, vm_arg)? != 0;
         if !trusted {
@@ -151,7 +151,7 @@ pub unsafe fn hybrid_visible_batch_impl(
                 offmask[idx >> 6] |= 1u64 << (idx & 63);
             }
         }
-        unsafe { hooks::vis_filter_page(vis.cast(), blk, offmask.as_mut_ptr()) }?;
+        unsafe { hooks::vis_filter_page(vis.cast(), blk, &mut offmask) }?;
         for &(_, r) in group {
             let off = (tids[r] & 0xFFFF) as u32;
             let keep = if off > 0 && off <= max_off {

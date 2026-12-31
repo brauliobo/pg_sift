@@ -1,7 +1,8 @@
 use core::ffi::{c_char, c_void};
-#[cfg(feature = "host-pg")]
 use sift_abi::handles::{SegGOrdHead, SiftAggStarRun, SiftColPred, SiftColSegment, SiftColValue, SiftMetaPageData};
 use sift_abi::{SiftErrBuf, SiftStatus};
+#[cfg(feature = "host-pg")]
+use sift_host::SiftError;
 #[cfg(feature = "host-pg")]
 use sift_pg_base::sys::pg::OpExpr;
 use std::sync::OnceLock;
@@ -264,11 +265,11 @@ c_safe fn sift_api_shrink_blocked_by(shrink_blocked: u16) -> *const c_char;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_inspect_set_busy(space: *mut CApiSpace, busy: bool);
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_vis_begin(v: *mut CSiftVis, heap: *mut HostRel, snapshot: *mut sift_abi::HostSnap, index: *mut HostRel, dir_version: u32, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn vis_begin(v: *mut CSiftVis, heap: *mut HostRel, snapshot: *mut sift_abi::HostSnap, index: *mut HostRel, dir_version: u32) -> Result<(), SiftError>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_vis_blocks_allvisible(v: *mut CSiftVis, blocks: *const u32, n: u32, bits: *mut u64, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn vis_visible_blocks(v: *mut CSiftVis, blocks: &[u32], bits: &mut [u64]) -> Result<(), SiftError>;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_vis_range_allvisible(v: *mut CSiftVis, lo: u32, hi: u32, out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus;
+rs_unsafe fn vis_range_visible(v: *mut CSiftVis, lo: u32, hi: u32) -> Result<bool, SiftError>;
 #[cfg(feature = "host-pg")]
 c_unsafe fn sift_maint_unlock(index: *mut HostRel);
 #[cfg(feature = "host-pg")]

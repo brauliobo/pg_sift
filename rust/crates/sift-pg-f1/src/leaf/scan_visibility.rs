@@ -10,7 +10,6 @@ use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::unit::sift_rs_cunit_keyed_load;
 use crate::core::{SiftCChunkC, SiftCUnitViewC, SiftColBatchC};
 use crate::dml::tomb_dv::CSiftDvRec;
-use crate::host::{sift_rs_vis_blocks_allvisible, sift_rs_vis_range_allvisible};
 use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use crate::leaf::rollup_callbacks::{sift_col_hf_asked, sift_col_hf_taken};
@@ -423,30 +422,6 @@ pub(crate) unsafe fn tomb_deleted_in_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { hf_tomb_call(src_p, first, nblocks, lacking, false, out, err) }
-}
-pub(crate) unsafe fn vis_range_av_try(
-    src_p: *mut crate::abi::src::SiftColSourceC,
-    lo: u32,
-    hi: u32,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let vis = &raw mut (*src_p).vis;
-        sift_rs_vis_range_allvisible(vis, lo, hi, out, err)
-    }
-}
-pub(crate) unsafe fn vis_blocks_av_try(
-    src_p: *mut crate::abi::src::SiftColSourceC,
-    blocks: *const u32,
-    n: u32,
-    bits: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let vis = &raw mut (*src_p).vis;
-        sift_rs_vis_blocks_allvisible(vis, blocks, n, bits, err)
-    }
 }
 pub(crate) unsafe fn cunit_keyed_load_try(v: *const SiftCUnitViewC, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { sift_rs_cunit_keyed_load(v.cast_mut(), err) }

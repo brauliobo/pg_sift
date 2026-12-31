@@ -10,7 +10,7 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn store_table_col_exact(schema: *const core::ffi::c_void, attno: i16) -> Result<bool, sift_host::SiftError>;
     [unsafe ] unsafe fn vis_end(v: *mut sift_abi::handles::SiftVis) -> Result<(), sift_host::SiftError>;
     [unsafe ] unsafe fn vis_begin(v: *mut sift_abi::handles::SiftVis, heap: *mut sift_abi::HostRel, snapshot: *mut sift_abi::HostSnap, index: *mut sift_abi::HostRel, dir_version: u32) -> Result<(), sift_host::SiftError>;
-    [unsafe ] unsafe fn vis_blocks_allvisible(v: *mut sift_abi::handles::SiftVis, blocks: *const u32, n: u32, bits: *mut u64) -> Result<(), sift_host::SiftError>;
-    [unsafe extern "C" ] unsafe fn sift_vis_fetch(v: *mut sift_abi::handles::SiftVis, tid: *mut core::ffi::c_void, slot: *mut sift_abi::HostSlot) -> bool;
-    [unsafe ] unsafe fn vis_filter_page(v: *mut sift_abi::handles::SiftVis, blk: u32, offmask: *mut u64) -> Result<(), sift_host::SiftError>;
+    [unsafe ] unsafe fn vis_blocks_allvisible(v: *mut sift_abi::handles::SiftVis, blocks: &[u32], bits: &mut [u64]) -> Result<(), sift_host::SiftError>;
+    [unsafe ] unsafe fn sift_vis_fetch(v: *mut sift_abi::handles::SiftVis, tid: *mut core::ffi::c_void, slot: *mut sift_abi::HostSlot) -> bool;
+    [unsafe ] unsafe fn vis_filter_page(v: *mut sift_abi::handles::SiftVis, blk: u32, rows: &mut [u64; sift_abi::format::SIFT_OFFMASK_WORDS]) -> Result<(), sift_host::SiftError>;
 }

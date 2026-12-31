@@ -15,7 +15,7 @@ pub(crate) use crate::leaf::scan_visibility::{
     dir_bytes, dir_copy_try, dir_read_segs_try, dir_read_try, dvec_open_try, gkept_fail_hook_try, gkept_register,
     gkept_stat_bump, hf_deleted_pg_try, hf_on_pg_try, hf_open_pg_try, hf_stamped_pg, jitter, mcxt_parent, open_pg_try,
     open_table_pg_try, pred_is_bound, read_fail_hook_try, rel_locator_from_src, seg_xstamp, sr_ahead_attach,
-    test_no_roots, tomb_deleted_in_try, vis_blocks_av_try, vis_has_heap, vis_range_av_try, vis_sb_mask_try,
+    test_no_roots, tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
 };
 pub(crate) use crate::leaf::scope_pairs::{
     scope_columns_try, scope_groups_try, scope_key_pairs_try, scope_members_try,

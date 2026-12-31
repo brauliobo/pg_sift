@@ -84,9 +84,7 @@ pg_services! {
     sift_pg_runtime::csys::dsmreg_entry => [sift_dsm_unmap],
     sift_pg_runtime::csys::shm_dsmreg => [sift_dsm_why],
     sift_pg_runtime::csys::sql_api => [sift_api_shrink_blocked_by, sift_inspect_set_busy],
-    sift_pg_runtime::csys::vis => [
-        sift_rs_vis_begin, sift_rs_vis_blocks_allvisible, sift_rs_vis_range_allvisible,
-    ],
+    sift_pg_runtime::csys::vis_entry => [vis_begin, vis_range_visible, vis_visible_blocks],
     sift_pg_runtime::maint::core => [sift_maint_unlock],
     sift_pg_runtime::maint::pace_crash => [sift_maint_standby_info],
     sift_pg_runtime::maint::pacer => [sift_pacer_note_lock_yield],

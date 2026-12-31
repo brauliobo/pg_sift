@@ -1,9 +1,6 @@
 use super::{INVALID_BLOCK_NUMBER, corrupt_err};
 use crate::f2::manifest::CSiftExtent;
-use crate::host::{
-    sift_rs_vis_blocks_allvisible, sift_rs_vis_filter_page, sift_rs_vis_range_allvisible, sift_rs_vis_stream_begin,
-    sift_vis_stream_end,
-};
+use crate::host::{sift_vis_stream_end, vis_filter_page, vis_range_visible, vis_stream, vis_visible_blocks};
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::{Ordering, fence};
 use sift_abi::HostRel;
@@ -13,7 +10,6 @@ use sift_f2_manifest::io::{SIFT_EXTLIST_CAP, format_extlist_page};
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftVis;
-use sift_pg_base::host_result;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftVisF2Guard {
@@ -186,9 +182,7 @@ unsafe fn filter_run(v: *mut CSiftVis, tids: *const u64, cand: &[(u32, u16)], se
             }
             offmask[(off - 1) / 64] |= 1u64 << ((off - 1) % 64);
         }
-        let _: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-            sift_rs_vis_filter_page(v, blk, offmask.as_mut_ptr(), output, eb)
-        })?;
+        vis_filter_page(v, blk, &mut offmask)?;
         for &(_, row) in cand {
             let off = ((*tids.add(usize::from(row))) & 0xFFFF) as usize;
             if ((offmask[(off - 1) / 64] >> ((off - 1) % 64)) & 1) == 0 {
@@ -213,9 +207,7 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
     unsafe {
         let vis_ptr = v.cast::<CSiftVis>();
         let guard = &mut *g;
-        let range_av = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_rs_vis_range_allvisible(vis_ptr, (tid_min >> 16) as u32, (tid_max >> 16) as u32, output, eb)
-        })?;
+        let range_av = vis_range_visible(vis_ptr, (tid_min >> 16) as u32, (tid_max >> 16) as u32)?;
         let fast_ok = if range_av { vis_f2_current_inner(guard)? } else { false };
         let nwords = usize::from(nrows).div_ceil(64);
         if !fast_ok {
@@ -233,7 +225,7 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
             cand.sort_unstable();
             let blks: Vec<u32> = cand.iter().map(|c| c.0).collect();
             let mut bits = vec![0u64; cand.len().div_ceil(64) + 1];
-            host_result!(sift_rs_vis_blocks_allvisible(vis_ptr, blks.as_ptr(), blks.len() as u32, bits.as_mut_ptr()))?;
+            vis_visible_blocks(vis_ptr, &blks, &mut bits)?;
             if !vis_f2_current_inner(guard)? {
                 for w in &mut bits[..cand.len().div_ceil(64)] {
                     *w = 0;
@@ -248,7 +240,7 @@ pub unsafe fn sift_rs_vis_f2_granule_filter(
             let own_stream = (*vis_ptr).stream.is_null() && dirty.len() > 1;
             let mut db = DirtyBlocks { blks: dirty.as_ptr(), n: dirty.len() as c_int, i: 0 };
             if own_stream {
-                sift_pg_base::host_result!(sift_rs_vis_stream_begin(vis_ptr, dirty_next, (&raw mut db).cast(), false))?;
+                vis_stream(vis_ptr, dirty_next, (&raw mut db).cast(), false)?;
             }
             let mut run_res = Ok(());
             let mut i = 0usize;

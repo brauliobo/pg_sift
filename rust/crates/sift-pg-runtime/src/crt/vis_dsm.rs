@@ -16,7 +16,6 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::sys::crt_entry::*;
 use sift_pg_agg_exec::abi::pg_sys::dsm_find_mapping;
 use sift_pg_base::cstr::cstring_lossy;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::guard;
 use sift_pg_sys::pg::{IndexFetchTableData, ReleaseBuffer, dsm_unpin_segment};
 #[cfg(feature = "testing")]
@@ -75,12 +74,6 @@ use crate::pg::externs::sift_shm_first;
 /* ---- Visibility host helpers (replaces src/host_pg/core_vis_pg.c) ---- */
 pub(crate) fn vis_host_release_buf(buf: i32) {
     unsafe { ReleaseBuffer(buf) };
-}
-pub(crate) unsafe fn vis_host_fetch_reset(fetch: *mut IndexFetchTableData) {
-    unsafe { pg_global::call(|eb| sift_vis_host_fetch_reset(fetch, eb)) };
-}
-pub(crate) unsafe fn vis_host_fetch_end(fetch: *mut IndexFetchTableData) {
-    unsafe { pg_global::call(|eb| sift_vis_host_fetch_end(fetch, eb)) };
 }
 pub(crate) unsafe fn vis_host_test_pause(err: *mut SiftErrBuf) -> SiftStatus {
     #[cfg(feature = "testing")]

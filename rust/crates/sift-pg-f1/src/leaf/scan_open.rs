@@ -8,7 +8,7 @@ use crate::core::misc_state::SiftKeyRangeC;
 use crate::core::unit_read::sift_rs_cunit_keys;
 use crate::core::{SiftCChunkC, SiftCUnitViewC, SiftColBatchC};
 use crate::dml::tomb_dv::CSiftDvRec;
-use crate::host::sift_rs_vis_begin;
+use crate::host::vis_begin;
 use crate::leaf::helpers::cpg_out;
 use crate::leaf::pg;
 use crate::leaf::rollup_callbacks::sift_col_segments_opened;
@@ -469,7 +469,7 @@ pub(crate) unsafe fn open_pg_try(
                 }
                 sift_col_segments_opened += i64::from(src.nseg);
                 sift_rs_col_dv_open(src_ptr.cast())?;
-                sift_pg_base::host_result!(sift_rs_vis_begin(&raw mut src.vis, heap, snapshot, ptr::null_mut(), 0))?;
+                vis_begin(&raw mut src.vis, heap, snapshot, ptr::null_mut(), 0)?;
                 jitter();
                 pg::vis(src_ptr.cast());
                 if !leader_end {

@@ -15,8 +15,7 @@ use crate::scan::{
     cseg_gorder_info_try, cseg_gorder_strkeys_try, cseg_keyed, cseg_ktab_try, cseg_page_mask_try, cseg_page_masks_try,
     cseg_super_at, cseg_super_fan, cseg_super_of, cseg_super_range, cseg_unit_fill_try, cseg_unit_sb,
     cunit_keyed_load_try, dir_read_segs_try, hf_deleted_pg_try, hf_on_pg_try, hf_open_pg_try, hf_stamped_pg, jitter,
-    result_to_status, sb_pages, seg_xstamp, status_out, tomb_deleted_in_try, vis_blocks_av_try, vis_has_heap,
-    vis_range_av_try, vis_sb_mask_try,
+    result_to_status, sb_pages, seg_xstamp, status_out, tomb_deleted_in_try, vis_has_heap, vis_sb_mask_try,
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftCDictC, SiftColValueC};
@@ -339,9 +338,7 @@ unsafe fn col_range_allvisible_impl(
     hi: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut av = false;
-        host_result!(vis_range_av_try(src, lo, hi, &mut av))?;
-        if av {
+        if crate::host::vis_range_visible(&raw mut (*src).vis, lo, hi)? {
             return Ok(true);
         }
         if !hf_seg_impl(src, seg)? {
@@ -362,7 +359,9 @@ pub(crate) unsafe fn col_blocks_allvisible_impl(
     bits: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        host_result!(vis_blocks_av_try(src, blocks, n, bits))?;
+        let words = sift_pg_base::guard::opt_slice_mut(bits, (n as usize).div_ceil(64));
+        let list = sift_pg_base::guard::opt_slice(blocks, n as usize);
+        crate::host::vis_visible_blocks(&raw mut (*src).vis, list, words)?;
         if hf_seg_impl(src, seg)? {
             for i in 0..n {
                 if !bit_test(bits, i) && !col_hf_block_any_impl(src, *blocks.add(i as usize))? {

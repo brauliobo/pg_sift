@@ -15,7 +15,7 @@ use crate::f2::storage::test_sql::host::{
     err_msg, err_param, pg_xact_ctx, srf_begin, srf_put,
 };
 use crate::f2::storage::test_sql::requests;
-use crate::host::{sift_meta_memo_inval, sift_rs_vis_begin, sift_vis_end};
+use crate::host::{sift_meta_memo_inval, sift_vis_end, vis_begin};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -339,9 +339,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let guard_ptr = vc.guard;
     let vis_ptr = vc.visibility;
     let heap_pages_off = vc.heap_pages_offset as usize;
-    crate::guard::call_host(|eb| unsafe {
-        sift_rs_vis_begin(vis_ptr.cast(), heap.raw(), snap, ptr::null_mut(), 0, eb)
-    })?;
+    unsafe { vis_begin(vis_ptr.cast(), heap.raw(), snap, ptr::null_mut(), 0) }?;
     let res = (|| -> Result<u64, SiftError> {
         unsafe {
             let mut visible = 0u64;
