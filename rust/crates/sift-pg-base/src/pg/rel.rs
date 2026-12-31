@@ -1,12 +1,11 @@
 //! An open relation. PostgreSQL rebuilds its relation cache entry in place, so every read returns a copy.
 
-use core::ffi::CStr;
 use core::marker::PhantomData;
 use core::ops::Deref;
 use core::ptr::NonNull;
 use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
-use sift_pg_sys::pg::{self, ForkNumber, LOCKMODE, Oid, Relation};
+use sift_pg_sys::pg::{self, ForkNumber, LOCKMODE, NameData, Oid, RelFileLocator, Relation, RelationData};
 
 use super::rel_kind::narrow;
 use super::{LockMode, PgError, RelKind, guard};
@@ -27,28 +26,55 @@ pub trait RelFields {
     fn narrow<R: RelKind>(&self) -> Result<&R, PgError>;
 }
 
+/// What an open relation says about itself, copied.
+pub(super) struct RelInfo {
+    oid: u32,
+    kind: u8,
+    pub(super) method: u32,
+    name: NameData,
+    at: RelFileLocator,
+    table: Option<u32>,
+}
+
+impl RelInfo {
+    #[inline(always)]
+    pub(super) fn of(rel: &HostRel) -> Self {
+        // SAFETY: a `&HostRel` is an open relation. It has its row of pg_class, only an index has a row of pg_index, and
+        // the reads end here.
+        unsafe {
+            let data = rel.as_ptr().cast::<RelationData>();
+            let (class, index) = ((*data).rd_rel, sift_pg_sys::pg_relation_index(data.cast()));
+            Self {
+                oid: (*data).rd_id,
+                kind: (*class).relkind as u8,
+                method: (*class).relam,
+                name: (*class).relname,
+                at: (*data).rd_locator,
+                table: (!index.is_null()).then(|| sift_pg_sys::pg_pg_index_indrelid(index)),
+            }
+        }
+    }
+}
+
 impl RelFields for HostRel {
     #[inline]
     fn oid(&self) -> u32 {
-        // SAFETY: a `&HostRel` is an open relation, and the read ends here.
-        unsafe { pg::RelationGetRelid(self.as_ptr().cast()) }
+        RelInfo::of(self).oid
     }
 
     #[inline]
     fn kind(&self) -> u8 {
-        // SAFETY: as above; an open relation has its row of pg_class.
-        unsafe { (*(*self.as_ptr().cast::<pg::RelationData>()).rd_rel).relkind as u8 }
+        RelInfo::of(self).kind
     }
 
     fn name(&self) -> String {
-        // SAFETY: as above; a name ends with a zero byte and is copied.
-        unsafe { CStr::from_ptr(pg::RelationGetRelationName(self.as_ptr().cast())) }.to_string_lossy().into_owned()
+        let name = RelInfo::of(self).name.data.map(|c| c as u8);
+        String::from_utf8_lossy(name.split(|&c| c == 0).next().unwrap_or_default()).into_owned()
     }
 
     #[inline]
     fn locator(&self) -> CRelFileLocator {
-        // SAFETY: as above.
-        let at = unsafe { (*self.as_ptr().cast::<pg::RelationData>()).rd_locator };
+        let at = RelInfo::of(self).at;
         CRelFileLocator { spc_oid: at.spcOid, db_oid: at.dbOid, rel_number: at.relNumber }
     }
 
@@ -60,15 +86,11 @@ impl RelFields for HostRel {
 
     #[inline]
     fn indexed_table(&self) -> Option<u32> {
-        // SAFETY: as above; only an index has a row of pg_index.
-        unsafe {
-            let index = sift_pg_sys::pg_relation_index(self.as_ptr().cast());
-            (!index.is_null()).then(|| sift_pg_sys::pg_pg_index_indrelid(index))
-        }
+        RelInfo::of(self).table
     }
 
     fn blocks(&self) -> Result<u32, PgError> {
-        // SAFETY: as above.
+        // SAFETY: the relation is open.
         guard(|| unsafe { pg::RelationGetNumberOfBlocksInFork(self.as_ptr().cast(), ForkNumber::MAIN_FORKNUM) })
     }
 

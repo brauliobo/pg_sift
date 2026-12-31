@@ -5,9 +5,9 @@ use core::marker::PhantomData;
 use core::ops::Deref;
 use sift_abi::HostRel;
 use sift_host::sift_abi_types::CSiftCatalog;
-use sift_pg_sys::pg::RelationData;
 
 use super::externs::sift_catalog;
+use super::rel::RelInfo;
 use super::{PgError, RelFields, SqlState, guard};
 
 /// A reference type for relations of one kind.
@@ -46,18 +46,17 @@ unsafe impl RelKind for IndexRel {
     }
 }
 
-/// A table, a materialized view or a TOAST table: a relation with a table access method.
+/// A table, a materialized view or a TOAST table. A table access method keeps its rows.
 #[repr(transparent)]
 #[derive(Debug)]
 pub struct TableRel(HostRel);
 
-// SAFETY: transparent, and PostgreSQL replaces the access method of an open table only by another one.
+// SAFETY: transparent, and an open relation does not change its kind to one without rows.
 unsafe impl RelKind for TableRel {
     const WRONG: &'static str = "is not a table";
 
     fn holds(rel: &HostRel) -> Result<bool, PgError> {
-        // SAFETY: a `&HostRel` is an open relation, and the read ends here.
-        Ok(unsafe { !(*rel.as_ptr().cast::<RelationData>()).rd_tableam.is_null() })
+        Ok(matches!(rel.kind(), b'r' | b't' | b'm'))
     }
 }
 
@@ -86,9 +85,7 @@ unsafe impl<A: AccessMethod> RelKind for Ours<A> {
 
     fn holds(rel: &HostRel) -> Result<bool, PgError> {
         let method = A::oid(&catalog()?);
-        // SAFETY: a `&HostRel` is an open relation, which has its row of pg_class, and the read ends here.
-        let own = unsafe { (*(*rel.as_ptr().cast::<RelationData>()).rd_rel).relam };
-        Ok(method != 0 && own == method && rel.kind() != b'I' && A::Kind::holds(rel)?)
+        Ok(method != 0 && RelInfo::of(rel).method == method && rel.kind() != b'I' && A::Kind::holds(rel)?)
     }
 }
 
