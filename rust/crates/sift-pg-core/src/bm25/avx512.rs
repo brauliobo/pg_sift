@@ -45,29 +45,38 @@ fn hsum_u64x8(v: __m512i) -> u64 {
     }
 }
 #[inline(always)]
-unsafe fn ldb_512(p: *const u8, n: u32) -> __m512i {
-    unsafe { if p.is_null() { _mm512_setzero_si512() } else { _mm512_maskz_loadu_epi8(bz64(n), p.cast()) } }
+unsafe fn ldb_512(s: &[u8]) -> __m512i {
+    unsafe {
+        if s.is_empty() {
+            _mm512_setzero_si512()
+        } else {
+            _mm512_maskz_loadu_epi8(bz64(s.len() as u32), s.as_ptr().cast())
+        }
+    }
 }
 #[inline(always)]
-unsafe fn and_wide_inline_avx512(d: *mut u8, a: *const u8, b: *const u8, w: u32) -> bool {
+unsafe fn and_wide_inline_avx512(d: &mut [u8], a: &[u8], b: &[u8]) -> bool {
     unsafe {
-        let k = bz64(w / 8) as __mmask8;
-        let x = _mm512_and_si512(_mm512_maskz_loadu_epi64(k, a.cast()), _mm512_maskz_loadu_epi64(k, b.cast()));
-        _mm512_mask_storeu_epi64(d.cast(), k, x);
+        let k = bz64((d.len() / 8) as u32) as __mmask8;
+        let x = _mm512_and_si512(
+            _mm512_maskz_loadu_epi64(k, a.as_ptr().cast()),
+            _mm512_maskz_loadu_epi64(k, b.as_ptr().cast()),
+        );
+        _mm512_mask_storeu_epi64(d.as_mut_ptr().cast(), k, x);
         _mm512_test_epi64_mask(x, x) != 0
     }
 }
 #[inline(always)]
-unsafe fn or_wide_inline_avx512(d: *mut u8, a: *const u8, wa: u32, b: *const u8, wb: u32, w: u32) {
+unsafe fn or_wide_inline_avx512(d: &mut [u8], a: &[u8], b: &[u8]) {
     unsafe {
-        _mm512_mask_storeu_epi8(d.cast(), bz64(w), _mm512_or_si512(ldb_512(a, wa), ldb_512(b, wb)));
+        _mm512_mask_storeu_epi8(d.as_mut_ptr().cast(), bz64(d.len() as u32), _mm512_or_si512(ldb_512(a), ldb_512(b)));
     }
 }
 #[inline(always)]
-unsafe fn andnot_wide_inline_avx512(d: *mut u8, a: *const u8, b: *const u8, wb: u32, w: u32) -> bool {
+unsafe fn andnot_wide_inline_avx512(d: &mut [u8], a: &[u8], b: &[u8]) -> bool {
     unsafe {
-        let x = _mm512_andnot_si512(ldb_512(b, wb), ldb_512(a, w));
-        _mm512_mask_storeu_epi8(d.cast(), bz64(w), x);
+        let x = _mm512_andnot_si512(ldb_512(b), ldb_512(a));
+        _mm512_mask_storeu_epi8(d.as_mut_ptr().cast(), bz64(d.len() as u32), x);
         _mm512_test_epi64_mask(x, x) != 0
     }
 }
@@ -386,7 +395,7 @@ unsafe extern "C" fn bm25_and2_avx512(
                 _ => {}
             }
         }
-        grp_and2_inline(&*a, &*b, m, o, buf, |d, x, y, w| and_wide_inline_avx512(d, x, y, w));
+        grp_and2_inline(&*a, &*b, m, o, buf, |d, x, y| and_wide_inline_avx512(d, x, y));
     }
 }
 #[inline(never)]
@@ -398,8 +407,8 @@ unsafe extern "C" fn bm25_or2_avx512(a: *const SiftGrp, b: *const SiftGrp, o: *m
         if let Some(width) = common_width(&*a, &*b) {
             narrow_binary!(width, or2, a, b, o, buf);
         }
-        grp_or2_inline(&*a, &*b, o, buf, |d, x, wx, y, wy, w| {
-            or_wide_inline_avx512(d, x, wx, y, wy, w);
+        grp_or2_inline(&*a, &*b, o, buf, |d, x, y| {
+            or_wide_inline_avx512(d, x, y);
         });
     }
 }
@@ -412,7 +421,7 @@ unsafe extern "C" fn bm25_andnot_avx512(a: *const SiftGrp, b: *const SiftGrp, o:
         if let Some(width) = common_width(&*a, &*b) {
             narrow_binary!(width, andnot, a, b, o, buf);
         }
-        grp_andnot_inline(&*a, &*b, o, buf, |d, x, y, wy, w| andnot_wide_inline_avx512(d, x, y, wy, w));
+        grp_andnot_inline(&*a, &*b, o, buf, |d, x, y| andnot_wide_inline_avx512(d, x, y));
     }
 }
 #[inline(never)]
@@ -454,7 +463,7 @@ unsafe extern "C" fn bm25_count_mask_avx512(g: *const SiftGrp, m: *const u64) ->
             2 => n16::count_mask(g, m),
             4 => n32::count_mask(g, m),
             8 => n64::count_mask(g, m),
-            _ => grp_count_mask_inline(group, m, |p, n| bm25_popcount_avx512(p, n)),
+            _ => grp_count_mask_inline(group, m, |s| sift_simd::bits::bits_count_bytes_avx512(s)),
         }
     }
 }
