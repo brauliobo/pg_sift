@@ -35,6 +35,37 @@ fn wide_codec_decimal_and_numimg_order_roundtrip() {
 }
 
 #[test]
+fn numimg_digits_rejects_special_and_truncated_images() {
+    let mut dig = [0u8; 16];
+
+    for special in [b"NaN".as_slice(), b"Infinity".as_slice(), b"-Infinity".as_slice()] {
+        let (img, _) = numimg_from_text(special).unwrap();
+        assert_eq!(numimg_digits(&img, &mut dig), NumImgDigits::InvalidOrSpecial);
+        let mut with_extra = img.clone();
+        with_extra.push(0);
+        assert_eq!(numimg_digits(&with_extra, &mut dig), NumImgDigits::InvalidOrSpecial);
+    }
+
+    let (zero, _) = numimg_from_text(b"0.00").unwrap();
+    assert_eq!(numimg_digits(&zero, &mut dig), NumImgDigits::Zero);
+    assert_eq!(numimg_digits(&[zero[0], 0], &mut dig), NumImgDigits::InvalidOrSpecial);
+
+    assert_eq!(numimg_digits(&[], &mut dig), NumImgDigits::InvalidOrSpecial);
+    let (pos, _) = numimg_from_text(b"12.34").unwrap();
+    for len in 0..5 {
+        assert_eq!(numimg_digits(&pos[..len], &mut dig), NumImgDigits::InvalidOrSpecial, "pos len={len}");
+    }
+    let (neg, _) = numimg_from_text(b"-12.34").unwrap();
+    for len in 0..neg.len() {
+        assert_eq!(numimg_digits(&neg[..len], &mut dig), NumImgDigits::InvalidOrSpecial, "neg len={len}");
+    }
+    for img in [&pos, &neg] {
+        let mut short = [0u8; 2];
+        assert_eq!(numimg_digits(img, &mut short), NumImgDigits::InvalidOrSpecial);
+    }
+}
+
+#[test]
 fn choices_logic_paths_notice_and_caps_formatting() {
     use sift_f1_col::choices_logic::{
         CHOICE_ADVICE, CHOICE_AUTO, ChoiceSummaryItem, after_auto, choice_kind_bit, filter_point_tid_list,

@@ -338,18 +338,17 @@ pub enum NumImgDigits {
 /// Extracts decimal digits (`0..=9`) of a finite numeric image into `dig_out`.
 #[must_use]
 pub fn numimg_digits(img: &[u8], dig_dst: &mut [u8]) -> NumImgDigits {
-    if img.is_empty() {
-        return NumImgDigits::InvalidOrSpecial;
-    }
-    if img[0] == SIFT_NIMG_ZERO {
-        return if img.len() == 1 { NumImgDigits::Zero } else { NumImgDigits::InvalidOrSpecial };
-    }
     let Some(info) = img_parse(img) else {
         return NumImgDigits::InvalidOrSpecial;
     };
+    match info.kind {
+        SIFT_NIMG_ZERO => return NumImgDigits::Zero,
+        SIFT_NIMG_NEG | SIFT_NIMG_POS => {}
+        _ => return NumImgDigits::InvalidOrSpecial,
+    }
     let end = img.len() - usize::from(info.kind == SIFT_NIMG_NEG);
     let np = (end - 4) as u32;
-    if (2 * np as usize) > dig_dst.len() {
+    if (np as usize) > dig_dst.len() / 2 {
         return NumImgDigits::InvalidOrSpecial;
     }
     for k in 0..(np as usize) {
