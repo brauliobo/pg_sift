@@ -1,17 +1,17 @@
 use super::native;
-use super::sip_plan::{sift_agg_sip_begin_attrs, sip_add_key_col_impl, sip_covered_impl};
-use super::util::{rel_par_plan_impl, sift_agg_rel_open};
-use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
-use crate::abi::consts::{SIFT_SBBF_BLOCK_BYTES, SIFT_SIP_HDR_BYTES};
-use crate::abi::consts::{SIFT_SIP_PRIV_DIM_QUALS, SIFT_SIP_PRIV_FACT_QUALS, UUID_LEN};
-use crate::guard::opt_slice;
-use crate::hooks::sift_sip_insert_hash;
+use super::sip_plan::{sip_add_key_col_impl, sip_begin_attrs_vec, sip_covered_slice};
+use super::util::{rel_open_impl, rel_par_plan_impl};
+use crate::abi::consts::{
+    ACCESS_SHARE_LOCK, NO_LOCK, SIFT_SBBF_BLOCK_BYTES, SIFT_SIP_HDR_BYTES, SIFT_SIP_PRIV_DIM_QUALS,
+    SIFT_SIP_PRIV_FACT_QUALS, UUID_LEN,
+};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::{
     sift_agg_sip_add_key, sift_agg_sip_finish, sift_agg_sip_start, sift_rs_agg_sip_wrap, sift_rs_sip_dsm_layout,
-    sift_rs_sip_flush_stats, sift_rs_sip_load_totals, sift_rs_sip_next_active_row,
+    sift_rs_sip_flush_stats, sift_rs_sip_load_totals, sift_rs_sip_next_active_row, sift_sip_insert_hash,
 };
 use crate::ile::leaf;
-use crate::ile::pg::{get_base_type, list_first, list_nth, list_nth_int, pg_alloc_in, u64_ptr};
+use crate::ile::pg::{get_base_type, list_first, list_nth, list_nth_int, u64_ptr};
 use crate::ile_pg_entry;
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::AtomicU64;
@@ -22,7 +22,10 @@ use sift_pg_agg_abi::core_sip::CSiftSipStats;
 use sift_pg_agg_abi::core_sip_pg::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_agg_abi::f1_abi_src::{SiftAggInColC, SiftAggInputC};
 use sift_pg_agg_abi::f1_abi_ws::SiftParPlanC;
+use sift_pg_agg_abi::f2::agg_scan_batch::CSiftSourceParState;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
 use sift_pg_base::zero::FromZeros;
+
 #[repr(C)]
 #[derive(Default)]
 struct CSipParDsm {
@@ -35,7 +38,7 @@ struct CSipParDsm {
     next_unit: u64,
     counters: [AtomicU64; 4],
 }
-use sift_pg_agg_abi::f2::agg_scan_batch::CSiftSourceParState;
+
 #[inline]
 fn empty_par_state() -> CSiftSourceParState {
     CSiftSourceParState {
@@ -47,17 +50,16 @@ fn empty_par_state() -> CSiftSourceParState {
         next_unit: ptr::null_mut(),
     }
 }
+
 struct RsSipState {
-    own: *mut sift_abi::PgNode,
     priv_list: *mut sift_abi::PgList,
     dimqual: *mut sift_abi::PgNode,
-    attnos: *mut i16,
-    nattrs: c_int,
-    slots: *mut c_int,
-    cols: *mut SiftAggInColC,
+    attnos: Vec<i16>,
+    slots: Vec<c_int>,
+    cols: Vec<SiftAggInColC>,
     fetches: u64,
-    fvals: *mut usize,
-    fnull: *mut bool,
+    fvals: Vec<usize>,
+    fnull: Vec<bool>,
     cx: *mut sift_abi::PgNode,
     par_cx: *mut sift_abi::HostMemCtx,
     sip: *mut sift_abi::PgNode,
@@ -79,19 +81,19 @@ struct RsSipState {
     b: CSiftAggBatch,
     pos: u16,
 }
+
 impl RsSipState {
-    fn new_empty() -> Self {
+    fn new(priv_list: *mut sift_abi::PgList, dimqual: *mut sift_abi::PgNode, attnos: Vec<i16>) -> Self {
+        let na = attnos.len();
         Self {
-            own: ptr::null_mut(),
-            priv_list: ptr::null_mut(),
-            dimqual: ptr::null_mut(),
-            attnos: ptr::null_mut(),
-            nattrs: 0,
-            slots: ptr::null_mut(),
-            cols: ptr::null_mut(),
+            priv_list,
+            dimqual,
+            attnos,
+            slots: Vec::new(),
+            cols: Vec::new(),
             fetches: 0,
-            fvals: ptr::null_mut(),
-            fnull: ptr::null_mut(),
+            fvals: vec![0; na],
+            fnull: vec![false; na],
             cx: ptr::null_mut(),
             par_cx: ptr::null_mut(),
             sip: ptr::null_mut(),
@@ -131,67 +133,69 @@ impl RsSipState {
         }
     }
 }
-unsafe extern "C" fn drop_sip_state_mem(p: *mut c_void) {
-    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsSipState>()) };
-}
+
 /* ---- Shared public SIP helpers ---- */
-pub fn sip_emit_row_impl(
+#[allow(clippy::too_many_arguments)]
+unsafe fn sip_emit_row_slices(
     slot: *mut sift_abi::HostSlot,
     src: *mut CSiftAggSource,
-    b: *const CSiftAggBatch,
-    pos: *mut u16,
-    attnos: *const i16,
-    nattrs: c_int,
-    fvals: *mut usize,
-    fnull: *mut bool,
-    slots: *const c_int,
-    cols: *const SiftAggInColC,
+    b: &CSiftAggBatch,
+    pos: &mut u16,
+    attnos: &[i16],
+    fvals: &mut [usize],
+    fnull: &mut [bool],
+    covered: Option<(&[c_int], &[SiftAggInColC])>,
     per_tuple_mcx: *mut sift_abi::HostMemCtx,
-    fetches: *mut u64,
+    fetches: &mut u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
+    // SAFETY: `b`, `src`, `slot`, and `per_tuple_mcx` are live execution handles.
     unsafe {
-        let br = &*b;
-        let r = sift_rs_sip_next_active_row(br.n, br.mask, pos);
+        let r = sift_rs_sip_next_active_row(b.n, b.mask, pos);
         if r < 0 {
             return Ok(ptr::null_mut());
         }
-        let na = nattrs.max(0) as usize;
-        if !slots.is_null() {
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tuple_mcx);
-            let res = (|| -> Result<(), SiftError> {
-                let (sl_s, col_s) = (opt_slice(slots, na), opt_slice(cols, na));
+        let na = attnos.len();
+        if let Some((sl_s, col_s)) = covered {
+            McxtRef::from_raw(per_tuple_mcx).switch(|| -> Result<(), SiftError> {
                 for i in 0..na {
-                    let vec_p = br.col.add(sl_s[i] as usize);
+                    let vec_p = b.col.add(sl_s[i] as usize);
                     let fv = native::bind(
                         5,
                         vec_p as *mut sift_abi::PgNode,
                         r as u64,
                         u64::from(col_s[i].typid),
                         i64::from(col_s[i].scale) as u64,
-                        fnull.add(i).cast(),
+                        ptr::from_mut(&mut fnull[i]).cast(),
                         ptr::null_mut(),
                     )?;
-                    *fvals.add(i) = fv as usize;
+                    fvals[i] = fv as usize;
                 }
                 Ok(())
-            })();
-            drop(_old_mcxt);
-            res?;
+            })?;
         } else {
-            let ok = if br.tag.is_null() {
+            let ok = if b.tag.is_null() {
                 false
             } else {
-                let tag = *br.tag.add(r as usize);
-                ((*src).fetch)(src, tag, attnos, nattrs, fvals, fnull)
+                let tag = *b.tag.add(r as usize);
+                ((*src).fetch)(src, tag, attnos.as_ptr(), na as c_int, fvals.as_mut_ptr(), fnull.as_mut_ptr())
             };
             if !ok {
                 return Err(SiftError::invariant("a row of the filtered scan has no columns to fetch"));
             }
             *fetches += 1;
         }
-        native::slot_ptr(7, slot.cast(), attnos, fvals.cast(), fnull as *mut _, na as u64)
+        native::slot_ptr(
+            7,
+            slot.cast(),
+            attnos.as_ptr(),
+            fvals.as_mut_ptr().cast(),
+            fnull.as_mut_ptr().cast(),
+            na as u64,
+        )
     }
 }
+
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_agg_sip_emit_row(
     slot: *mut sift_abi::HostSlot,
     src: *mut CSiftAggSource,
@@ -207,17 +211,33 @@ pub unsafe extern "C" fn sift_agg_sip_emit_row(
     fetches: *mut u64,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
-        (sip_emit_row_impl(slot, src, b, pos, attnos, nattrs, fvals, fnull, slots, cols, per_tuple_mcx, fetches))
+        let na = nattrs.max(0) as usize;
+        // SAFETY: C caller provides valid pointers matching `nattrs`.
+        unsafe {
+            let covered = (!slots.is_null()).then(|| (opt_slice(slots, na), opt_slice(cols, na)));
+            sip_emit_row_slices(
+                slot,
+                src,
+                &*b,
+                &mut *pos,
+                opt_slice(attnos, na),
+                opt_slice_mut(fvals, na),
+                opt_slice_mut(fnull, na),
+                covered,
+                per_tuple_mcx,
+                &mut *fetches,
+            )
             .map(|p| p.cast())
+        }
     })
 }
+
 /* ---- SIP CustomScan executor callbacks ---- */
 fn sip_hash_text(data: &[u8]) -> u64 {
-    let bytes = data;
-    let h = sift_ht::hash_lenpfx(bytes);
-    sift_ht::hash1(h)
+    sift_ht::hash1(sift_ht::hash_lenpfx(data))
 }
-fn sip_build(
+
+unsafe fn sip_build(
     st: &RsSipState,
     css: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
@@ -225,6 +245,7 @@ fn sip_build(
     key_type: u32,
     max_bytes: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
+    // SAFETY: `css`, `estate`, `cxt`, and `st.priv_list`/`st.dimqual` are live PG executor handles.
     unsafe {
         let ints = list_first(st.priv_list.cast());
         let dim_oid = list_nth_int(ints.cast(), 2) as u32;
@@ -241,14 +262,13 @@ fn sip_build(
         let dw = native::close_raw(4, dim, 0)?;
         let at_oid = native::close_raw(5, dw[2], i64::from(key_att) as u64)?[0] as u32;
         let typid = get_base_type(at_oid)?;
-        let per_tuple = native::custom_state_ptr(ec.cast(), 4, ptr::null_mut())?;
+        let per_tuple = McxtRef::from_raw(native::custom_state_ptr(ec.cast(), 4, ptr::null_mut())?.cast());
         while native::slot_bool(2, scan, slot, ptr::null_mut(), ptr::null_mut(), 0)? {
             if !native::slot_bool(3, ec.cast(), slot, st.dimqual, ptr::null_mut(), 0)? {
                 leaf::reset_tuple(ec.cast_const().cast())?;
                 continue;
             }
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(per_tuple.cast());
-            let res = (|| -> Result<(), SiftError> {
+            per_tuple.switch(|| -> Result<(), SiftError> {
                 let gw = native::slot_raw(4, slot, i64::from(key_att) as u64, ptr::null_mut(), ptr::null_mut(), 0)?;
                 if gw[1] == 0 {
                     let d = gw[0];
@@ -272,9 +292,7 @@ fn sip_build(
                     }
                 }
                 Ok(())
-            })();
-            drop(_old_mcxt);
-            res?;
+            })?;
             leaf::reset_tuple(ec.cast_const().cast())?;
         }
         leaf::end_scan(slot.cast(), scan)?;
@@ -283,7 +301,9 @@ fn sip_build(
         Ok(sip.cast())
     }
 }
-fn sip_bind_dsm(st: &mut RsSipState, dsm: *mut CSipParDsm) {
+
+unsafe fn sip_bind_dsm(st: &mut RsSipState, dsm: *mut CSipParDsm) {
+    // SAFETY: `dsm` points to an initialized DSM segment live until parallel shutdown.
     unsafe {
         let d = &mut *dsm;
         let base = dsm.cast::<u8>();
@@ -299,6 +319,7 @@ fn sip_bind_dsm(st: &mut RsSipState, dsm: *mut CSipParDsm) {
         };
     }
 }
+
 fn sip_flush_par(st: &mut RsSipState) {
     if st.dsm.is_null() || st.stats_flushed {
         return;
@@ -307,6 +328,7 @@ fn sip_flush_par(st: &mut RsSipState) {
     sift_rs_sip_flush_stats(unsafe { &(*st.dsm).counters }, &st.stats);
     st.stats_flushed = true;
 }
+
 fn sip_key_input(
     st: &RsSipState,
     css: *mut sift_abi::PgNode,
@@ -338,83 +360,80 @@ fn sip_key_input(
     let mv = native::var_ptr(u64::from(fact_rti), i64::from(fact_key) as u64, key_typid, (-1i32) as i64 as u64, 0, 0)?;
     sip_add_key_col_impl(inp, mv)
 }
-fn sip_run(
+
+unsafe fn sip_run(
     st: &mut RsSipState,
     css: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let ints = list_first(st.priv_list.cast());
-        let pushed = list_nth(st.priv_list.cast(), SIFT_SIP_PRIV_FACT_QUALS);
-        let src_oid = list_nth_int(ints.cast(), 0) as u32;
-        let fact_rti = list_nth_int(ints.cast(), 1) as u32;
-        let covered_flag = list_nth_int(ints.cast(), 8) != 0;
-        let mut inp: SiftAggInputC = FromZeros::new_zeroed();
-        let slot = sip_key_input(st, css, estate, st.dsm.is_null(), &mut inp)?;
-        let esw = native::custom_state_raw(estate.cast(), 3, ptr::null_mut())?;
-        st.cx = native::reset_ptr(0, esw[0], 0)?;
-        if covered_flag {
-            let na = st.nattrs.max(1) as usize;
-            st.slots = pg_alloc_in(st.cx.cast(), na * mem::size_of::<c_int>(), false)?.cast();
-            st.cols = pg_alloc_in(st.cx.cast(), na * mem::size_of::<SiftAggInColC>(), false)?.cast();
-            let cur_rel = u64_ptr::<c_void>(native::custom_state_raw(css, 0, ptr::null_mut())?[2]);
-            let cur_oid = native::close_raw(4, cur_rel, 0)?[0] as u32;
-            if !sip_covered_impl(&mut inp, fact_rti, cur_oid, st.attnos, st.nattrs, st.slots)? {
-                return Err(SiftError::invariant(format!(
-                    "relation {src_oid} does not give the columns its plan reads from it"
-                )));
-            }
-            for i in 0..(st.nattrs.max(0) as usize) {
-                let sidx = *st.slots.add(i) as usize;
-                *st.cols.add(i) = inp.col[sidx];
-            }
+    let ints = list_first(st.priv_list.cast());
+    let pushed = list_nth(st.priv_list.cast(), SIFT_SIP_PRIV_FACT_QUALS);
+    let src_oid = list_nth_int(ints.cast(), 0) as u32;
+    let fact_rti = list_nth_int(ints.cast(), 1) as u32;
+    let covered_flag = list_nth_int(ints.cast(), 8) != 0;
+    let mut inp: SiftAggInputC = FromZeros::new_zeroed();
+    let slot = sip_key_input(st, css, estate, st.dsm.is_null(), &mut inp)?;
+    let esw = native::custom_state_raw(estate.cast(), 3, ptr::null_mut())?;
+    st.cx = native::reset_ptr(0, esw[0], 0)?;
+    if covered_flag {
+        let na = st.attnos.len();
+        st.slots = vec![0; na];
+        let cur_rel = u64_ptr::<c_void>(native::custom_state_raw(css, 0, ptr::null_mut())?[2]);
+        let cur_oid = native::close_raw(4, cur_rel, 0)?[0] as u32;
+        if !sip_covered_slice(&mut inp, fact_rti, cur_oid, &st.attnos, &mut st.slots)? {
+            return Err(SiftError::invariant(format!(
+                "relation {src_oid} does not give the columns its plan reads from it"
+            )));
         }
-        let mut quals_buf = [0u64; 5202]; // >= sizeof(SiftAggVexpr) (41616 bytes)
-        let compiled = slot >= 0
-            && native::bind_bool(
-                4,
-                st.cx,
-                pushed,
-                u64::from(fact_rti),
-                esw[2],
-                (&raw mut inp).cast(),
-                quals_buf.as_mut_ptr().cast(),
-            )?;
-        if !compiled {
-            return Err(SiftError::invariant(format!("the filtered scan of relation {src_oid} is not compiled")));
-        }
-        if st.dsm.is_null() {
-            let budget = leaf::sip_budget()?;
-            st.sip = sip_build(st, css, estate, st.cx, inp.col[slot as usize].r#type as u32, budget)?;
-        }
-        st.stats = CSiftSipStats::default();
-        st.stats_flushed = false;
-        st.ran = true;
-        if native::explain_bool(4, st.sip, 0, 0, 0)? {
-            return Ok(());
-        }
-        inp.sip = st.sip.cast_const().cast();
-        inp.sip_slot = slot;
-        inp.sip_stats = (&raw mut st.stats).cast();
-        if !st.dsm.is_null() {
-            inp.par = (&raw const st.par_state).cast();
-        }
-        let inner = sift_agg_rel_open(
-            estate,
-            &inp,
-            if pushed.is_null() { ptr::null() } else { quals_buf.as_ptr().cast() },
-            false,
-        )
-        .cast::<CSiftAggSource>();
-        let wrapped = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_rs_agg_sip_wrap(st.cx.cast(), inner, st.sip.cast_const().cast(), slot, &mut st.stats, output, eb)
-        })?;
-        st.src = wrapped;
-        Ok(())
+        st.cols = st.slots.iter().map(|&sidx| inp.col[sidx as usize]).collect();
+    } else {
+        st.slots.clear();
+        st.cols.clear();
     }
+    let mut quals_buf = [0u64; 5202]; // >= sizeof(SiftAggVexpr) (41616 bytes)
+    let compiled = slot >= 0
+        && native::bind_bool(
+            4,
+            st.cx,
+            pushed,
+            u64::from(fact_rti),
+            esw[2],
+            (&raw mut inp).cast(),
+            quals_buf.as_mut_ptr().cast(),
+        )?;
+    if !compiled {
+        return Err(SiftError::invariant(format!("the filtered scan of relation {src_oid} is not compiled")));
+    }
+    if st.dsm.is_null() {
+        let budget = leaf::sip_budget()?;
+        // SAFETY: `css`, `estate`, and `st.cx` are live PG handles.
+        st.sip = unsafe { sip_build(st, css, estate, st.cx, inp.col[slot as usize].r#type as u32, budget)? };
+    }
+    st.stats = CSiftSipStats::default();
+    st.stats_flushed = false;
+    st.ran = true;
+    if native::explain_bool(4, st.sip, 0, 0, 0)? {
+        return Ok(());
+    }
+    inp.sip = st.sip.cast_const().cast();
+    inp.sip_slot = slot;
+    inp.sip_stats = (&raw mut st.stats).cast();
+    if !st.dsm.is_null() {
+        inp.par = (&raw const st.par_state).cast();
+    }
+    let inner =
+        rel_open_impl(estate, &inp, if pushed.is_null() { ptr::null() } else { quals_buf.as_ptr().cast() }, false)?
+            .cast::<CSiftAggSource>();
+    // SAFETY: `st.cx`, `inner`, `st.sip`, and `st.stats` are live for the scan lifetime.
+    st.src = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_rs_agg_sip_wrap(st.cx.cast(), inner, st.sip.cast_const().cast(), slot, &mut st.stats, output, eb)
+    })?;
+    Ok(())
 }
-fn sip_release(st: &mut RsSipState) -> Result<(), SiftError> {
+
+unsafe fn sip_release(st: &mut RsSipState) -> Result<(), SiftError> {
     if !st.src.is_null() {
+        // SAFETY: `st.src` was opened by `sift_rs_agg_sip_wrap` and has not been closed.
         unsafe { ((*st.src).close)(st.src) };
     }
     if !st.cx.is_null() {
@@ -425,141 +444,150 @@ fn sip_release(st: &mut RsSipState) -> Result<(), SiftError> {
         st.sip = ptr::null_mut();
     }
     st.cx = ptr::null_mut();
-    st.slots = ptr::null_mut();
-    st.cols = ptr::null_mut();
+    st.slots.clear();
+    st.cols.clear();
     st.in_batch = false;
     st.ran = false;
     Ok(())
 }
+
 pub unsafe extern "C" fn sift_ile_sip_begin(
     node: *mut sift_abi::PgCustomScanState,
     estate: *mut sift_abi::PgExecutorState,
     _eflags: c_int,
 ) {
     let node = node.cast::<c_void>();
-    unsafe {
-        ile_pg_entry!((), {
-            let csw = native::custom_state_raw(node.cast(), 0, ptr::null_mut())?;
-            let cs = u64_ptr::<c_void>(csw[1]);
-            let cur_rel = u64_ptr::<c_void>(csw[2]);
-            let priv_l = u64_ptr::<c_void>(csw[6]);
-            let qcx = crate::pg::node_ptr(native::custom_state_raw(estate.cast(), 3, ptr::null_mut())?[0]);
-            let mut st = Box::new(RsSipState::new_empty());
-            st.priv_list = priv_l.cast();
-            let dim_q = list_nth(priv_l.cast_const().cast(), SIFT_SIP_PRIV_DIM_QUALS);
-            st.dimqual = native::custom_state_ptr(dim_q, 5, ptr::null_mut())?;
-            sift_agg_sip_begin_attrs(cur_rel, cs, &mut st.attnos, &mut st.nattrs, &mut st.fvals, &mut st.fnull);
-            let raw = Box::into_raw(st);
-            let own =
-                native::owned_ptr(qcx, raw as *mut _, (drop_sip_state_mem as *const ()) as *mut sift_abi::PgNode, 0)?;
-            (*raw).own = own;
-            leaf::set_scan(node.cast(), raw.cast())?;
-            Ok(())
-        })
-    }
+    ile_pg_entry!((), {
+        let csw = native::custom_state_raw(node.cast(), 0, ptr::null_mut())?;
+        let cs = u64_ptr::<c_void>(csw[1]);
+        let cur_rel = u64_ptr::<c_void>(csw[2]);
+        let priv_l = u64_ptr::<c_void>(csw[6]);
+        let qcx = crate::pg::node_ptr(native::custom_state_raw(estate.cast(), 3, ptr::null_mut())?[0]);
+        let dim_q = list_nth(priv_l.cast_const().cast(), SIFT_SIP_PRIV_DIM_QUALS);
+        let dimqual = native::custom_state_ptr(dim_q, 5, ptr::null_mut())?;
+        let attnos = sip_begin_attrs_vec(cur_rel, cs)?;
+        let st = RsSipState::new(priv_l.cast(), dimqual, attnos);
+        // SAFETY: `qcx` is the query memory context from `estate`.
+        let owned = unsafe { McxtRef::from_raw(qcx.cast()) }.own(st)?;
+        leaf::set_scan(node.cast(), owned.as_opaque().cast())?;
+        Ok(())
+    })
 }
 pub unsafe extern "C" fn sift_ile_sip_next(ss: *mut sift_pg_sys::pg::ScanState) -> *mut sift_abi::HostSlot {
     let ss = ss.cast::<c_void>();
     ile_pg_entry!(ptr::null_mut(), {
         let csw = native::custom_state_raw(ss.cast(), 0, ptr::null_mut())?;
-        let st = unsafe { &mut *u64_ptr::<RsSipState>(csw[0]) };
-        let estate = u64_ptr::<c_void>(csw[3]);
-        let scan_slot = u64_ptr::<c_void>(csw[4]);
-        let per_tuple = native::custom_state_ptr(crate::pg::node_ptr(csw[5]), 4, ptr::null_mut())?;
-        if !st.ran {
-            sip_run(st, ss.cast(), estate.cast())?;
-        }
-        while !st.src.is_null() {
-            if !st.in_batch {
-                if !unsafe { ((*st.src).next)(st.src, &mut st.b) } {
-                    sip_flush_par(st);
-                    return Ok(ptr::null_mut());
+        // SAFETY: `csw[0]` holds the `PgOwned<RsSipState>` installed by `sift_ile_sip_begin`.
+        unsafe {
+            let mut owned = PgOwned::<RsSipState>::from_opaque(u64_ptr(csw[0]))?;
+            let st = owned.get().ok_or_else(|| SiftError::invariant("sip state already closed"))?;
+            let estate = u64_ptr::<c_void>(csw[3]);
+            let scan_slot = u64_ptr::<c_void>(csw[4]);
+            let per_tuple = native::custom_state_ptr(crate::pg::node_ptr(csw[5]), 4, ptr::null_mut())?;
+            if !st.ran {
+                sip_run(st, ss.cast(), estate.cast())?;
+            }
+            while !st.src.is_null() {
+                if !st.in_batch {
+                    if !((*st.src).next)(st.src, &mut st.b) {
+                        sip_flush_par(st);
+                        return Ok(ptr::null_mut());
+                    }
+                    st.in_batch = true;
+                    st.pos = 0;
                 }
-                st.in_batch = true;
-                st.pos = 0;
+                let covered = (!st.cols.is_empty()).then_some((st.slots.as_slice(), st.cols.as_slice()));
+                let res = sip_emit_row_slices(
+                    scan_slot.cast(),
+                    st.src,
+                    &st.b,
+                    &mut st.pos,
+                    &st.attnos,
+                    &mut st.fvals,
+                    &mut st.fnull,
+                    covered,
+                    per_tuple.cast(),
+                    &mut st.fetches,
+                )?;
+                if !res.is_null() {
+                    return Ok(res.cast());
+                }
+                st.in_batch = false;
             }
-            let res = sip_emit_row_impl(
-                scan_slot.cast(),
-                st.src,
-                &st.b,
-                &mut st.pos,
-                st.attnos,
-                st.nattrs,
-                st.fvals,
-                st.fnull,
-                st.slots,
-                st.cols,
-                per_tuple.cast(),
-                &mut st.fetches,
-            )?;
-            if !res.is_null() {
-                return Ok(res.cast());
-            }
-            st.in_batch = false;
+            sip_flush_par(st);
+            Ok(ptr::null_mut())
         }
-        sip_flush_par(st);
-        Ok(ptr::null_mut())
     })
 }
-fn sip_release_reset(st: &mut RsSipState) -> Result<(), SiftError> {
-    sip_release(st)?;
+
+unsafe fn sip_release_reset(st: &mut RsSipState) -> Result<(), SiftError> {
+    // SAFETY: caller owns live `st`.
+    unsafe { sip_release(st)? };
     st.dsm = ptr::null_mut();
     st.sip = ptr::null_mut();
     st.par_state = empty_par_state();
     Ok(())
 }
+
 pub unsafe extern "C" fn sift_ile_sip_end(node: *mut sift_abi::PgCustomScanState) {
-    unsafe {
-        ile_pg_entry!((), {
-            let rsp = u64_ptr::<RsSipState>(native::custom_state_raw(node.cast(), 0, ptr::null_mut())?[0]);
-            if rsp.is_null() {
-                return Ok(());
+    ile_pg_entry!((), {
+        let rsp = u64_ptr::<c_void>(native::custom_state_raw(node.cast(), 0, ptr::null_mut())?[0]);
+        if rsp.is_null() {
+            return Ok(());
+        }
+        // SAFETY: `rsp` holds the `PgOwned<RsSipState>` installed by `sift_ile_sip_begin`.
+        unsafe {
+            let owned = PgOwned::<RsSipState>::from_opaque(rsp)?;
+            if let Some(mut st) = owned.take() {
+                sip_release_reset(&mut st)?;
+                if !st.par_cx.is_null() {
+                    leaf::delete_context(st.par_cx.cast())?;
+                    st.par_cx = ptr::null_mut();
+                }
             }
-            let st = &mut *rsp;
-            sip_release_reset(st)?;
-            if !st.par_cx.is_null() {
-                leaf::delete_context(st.par_cx.cast())?;
-                st.par_cx = ptr::null_mut();
-            }
-            if !st.own.is_null() {
-                leaf::disown(st.own)?;
-            }
-            leaf::set_scan(node.cast(), ptr::null_mut())?;
-            sift_pg_base::guard::drop_raw_box(rsp);
-            Ok(())
-        })
-    }
+        }
+        leaf::set_scan(node.cast(), ptr::null_mut())?;
+        Ok(())
+    })
 }
+
 pub unsafe extern "C" fn sift_ile_sip_rescan(node: *mut sift_abi::PgCustomScanState) {
     let node = node.cast::<c_void>();
     ile_pg_entry!((), {
-        let rsp = u64_ptr::<RsSipState>(native::custom_state_raw(node.cast(), 0, ptr::null_mut())?[0]);
+        let rsp = u64_ptr::<c_void>(native::custom_state_raw(node.cast(), 0, ptr::null_mut())?[0]);
         if !rsp.is_null() {
-            let st = unsafe { &mut *rsp };
-            st.stats_flushed = false;
-            sip_release(st)?;
+            // SAFETY: `rsp` holds the `PgOwned<RsSipState>` installed by `sift_ile_sip_begin`.
+            unsafe {
+                let mut owned = PgOwned::<RsSipState>::from_opaque(rsp)?;
+                if let Some(st) = owned.get() {
+                    st.stats_flushed = false;
+                    sip_release(st)?;
+                }
+            }
         }
         leaf::rescan_custom(node.cast_const().cast())?;
         Ok(())
     })
 }
+
 pub unsafe extern "C" fn sift_ile_sip_par_estimate(
     node: *mut sift_abi::PgCustomScanState,
     _pcxt: *mut sift_pg_sys::pg::ParallelContext,
 ) -> usize {
-    unsafe {
-        let node = node.cast::<c_void>();
-        ile_pg_entry!(0, {
-            let csw = native::custom_state_raw(node.cast(), 0, ptr::null_mut())?;
-            if csw[7] == 0 {
-                return Ok(0);
-            }
-            let st = &mut *u64_ptr::<RsSipState>(csw[0]);
+    let node = node.cast::<c_void>();
+    ile_pg_entry!(0, {
+        let csw = native::custom_state_raw(node.cast(), 0, ptr::null_mut())?;
+        if csw[7] == 0 {
+            return Ok(0);
+        }
+        // SAFETY: `csw[0]` holds a live `PgOwned<RsSipState>`; `par_cx` is created under `qcx`.
+        unsafe {
+            let mut owned = PgOwned::<RsSipState>::from_opaque(u64_ptr(csw[0]))?;
+            let st = owned.get().ok_or_else(|| SiftError::invariant("sip state already closed"))?;
             let estate = u64_ptr::<c_void>(csw[3]);
             let qcx = native::custom_state_raw(estate.cast(), 3, ptr::null_mut())?[0];
             st.par_cx = native::reset_ptr(0, qcx, 1)?.cast();
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.par_cx);
-            let res = (|| -> Result<usize, SiftError> {
+            McxtRef::from_raw(st.par_cx).switch(|| -> Result<usize, SiftError> {
                 let mut inp: SiftAggInputC = FromZeros::new_zeroed();
                 let slot = sip_key_input(st, node.cast(), estate.cast(), true, &mut inp)?;
                 if slot < 0 {
@@ -596,12 +624,11 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(
                 st.dsm_refs_off = layout.refs_off;
                 st.dsm_staged_off = layout.staged_off;
                 Ok(layout.total)
-            })();
-            drop(_old_mcxt);
-            res
-        })
-    }
+            })
+        }
+    })
 }
+
 pub unsafe extern "C" fn sift_ile_sip_par_init(
     node: *mut sift_abi::PgCustomScanState,
     _pcxt: *mut sift_pg_sys::pg::ParallelContext,
@@ -613,9 +640,11 @@ pub unsafe extern "C" fn sift_ile_sip_par_init(
         if csw[7] == 0 {
             return Ok(());
         }
-        let st = unsafe { &mut *u64_ptr::<RsSipState>(csw[0]) };
-        let dsm = coord.cast::<CSipParDsm>();
+        // SAFETY: `csw[0]` holds a live `PgOwned<RsSipState>`; `coord` has room for `sift_ile_sip_par_estimate`.
         unsafe {
+            let mut owned = PgOwned::<RsSipState>::from_opaque(u64_ptr(csw[0]))?;
+            let st = owned.get().ok_or_else(|| SiftError::invariant("sip state already closed"))?;
+            let dsm = coord.cast::<CSipParDsm>();
             *dsm = CSipParDsm::default();
             (*dsm).nrefs = st.par_plan.nrefs as u32;
             (*dsm).ref_bytes = st.par_plan.ref_bytes as u32;
@@ -639,34 +668,36 @@ pub unsafe extern "C" fn sift_ile_sip_par_init(
                     ((*dsm).nstaged as usize) * mem::size_of::<u64>(),
                 );
             }
-        }
-        sip_bind_dsm(st, dsm);
-        if !st.par_cx.is_null() {
-            leaf::delete_context(st.par_cx.cast())?;
-            st.par_cx = ptr::null_mut();
+            sip_bind_dsm(st, dsm);
+            if !st.par_cx.is_null() {
+                leaf::delete_context(st.par_cx.cast())?;
+                st.par_cx = ptr::null_mut();
+            }
         }
         Ok(())
     })
 }
+
 pub unsafe extern "C" fn sift_ile_sip_par_reinit(
     node: *mut sift_abi::PgCustomScanState,
     _pcxt: *mut sift_pg_sys::pg::ParallelContext,
     coord: *mut c_void,
 ) {
     let node = node.cast::<c_void>();
-    unsafe {
-        ile_pg_entry!((), {
-            let csw = native::custom_state_raw(node.cast(), 0, ptr::null_mut())?;
-            if csw[7] == 0 {
-                return Ok(());
-            }
-            let st = &mut *u64_ptr::<RsSipState>(csw[0]);
+    ile_pg_entry!((), {
+        let csw = native::custom_state_raw(node.cast(), 0, ptr::null_mut())?;
+        if csw[7] == 0 {
+            return Ok(());
+        }
+        // SAFETY: `csw[0]` holds a live `PgOwned<RsSipState>`; `coord` holds an initialized `CSipParDsm`.
+        unsafe {
+            let mut owned = PgOwned::<RsSipState>::from_opaque(u64_ptr(csw[0]))?;
+            let st = owned.get().ok_or_else(|| SiftError::invariant("sip state already closed"))?;
             let dsm = coord.cast::<CSipParDsm>();
             let estate = u64_ptr::<c_void>(csw[3]);
             let shared = (coord.cast::<u8>().add((*dsm).sip_off)).cast::<c_void>();
             let sw = native::explain_raw(5, shared, 0, 0, 0)?;
-            let sh_blocks = sw[0] as u32;
-            let sh_ktype = sw[1] as u32;
+            let (sh_blocks, sh_ktype) = (sw[0] as u32, sw[1] as u32);
             let cx = native::reset_ptr(1, 1, 0)?;
             let sip = sip_build(
                 st,
@@ -690,10 +721,11 @@ pub unsafe extern "C" fn sift_ile_sip_par_reinit(
             (*dsm).next_unit = 0;
             (*dsm).counters = Default::default();
             st.has_par_totals = false;
-            Ok(())
-        })
-    }
+        }
+        Ok(())
+    })
 }
+
 pub unsafe extern "C" fn sift_ile_sip_par_worker(
     node: *mut sift_abi::PgCustomScanState,
     _toc: *mut c_void,
@@ -703,20 +735,30 @@ pub unsafe extern "C" fn sift_ile_sip_par_worker(
     ile_pg_entry!((), {
         let csw = native::custom_state_raw(node.cast(), 0, ptr::null_mut())?;
         if csw[7] != 0 {
-            let st = unsafe { &mut *u64_ptr::<RsSipState>(csw[0]) };
-            sip_bind_dsm(st, coord.cast());
+            // SAFETY: `csw[0]` holds a live `PgOwned<RsSipState>` and `coord` is a live DSM segment.
+            unsafe {
+                let mut owned = PgOwned::<RsSipState>::from_opaque(u64_ptr(csw[0]))?;
+                if let Some(st) = owned.get() {
+                    sip_bind_dsm(st, coord.cast());
+                }
+            }
         }
         Ok(())
     })
 }
+
 pub unsafe extern "C" fn sift_ile_sip_par_shutdown(node: *mut sift_abi::PgCustomScanState) {
-    unsafe {
-        ile_pg_entry!((), {
-            let rsp = u64_ptr::<RsSipState>(native::custom_state_raw(node.cast(), 0, ptr::null_mut())?[0]);
-            if rsp.is_null() {
+    ile_pg_entry!((), {
+        let rsp = u64_ptr::<c_void>(native::custom_state_raw(node.cast(), 0, ptr::null_mut())?[0]);
+        if rsp.is_null() {
+            return Ok(());
+        }
+        // SAFETY: `rsp` holds a live `PgOwned<RsSipState>`; `st.dsm` is live until shutdown completes.
+        unsafe {
+            let mut owned = PgOwned::<RsSipState>::from_opaque(rsp)?;
+            let Some(st) = owned.get() else {
                 return Ok(());
-            }
-            let st = &mut *rsp;
+            };
             if st.dsm.is_null() {
                 return Ok(());
             }
@@ -724,10 +766,11 @@ pub unsafe extern "C" fn sift_ile_sip_par_shutdown(node: *mut sift_abi::PgCustom
             sift_rs_sip_load_totals(&(*st.dsm).counters, &mut st.par_totals);
             st.has_par_totals = true;
             sip_release_reset(st)?;
-            Ok(())
-        })
-    }
+        }
+        Ok(())
+    })
 }
+
 pub unsafe extern "C" fn sift_ile_sip_explain(
     node: *mut sift_abi::PgCustomScanState,
     _ancestors: *mut sift_abi::PgList,
@@ -735,8 +778,10 @@ pub unsafe extern "C" fn sift_ile_sip_explain(
 ) {
     let node = node.cast::<c_void>();
     ile_pg_entry!((), {
-        let rsp = u64_ptr::<RsSipState>(native::custom_state_raw(node.cast(), 0, ptr::null_mut())?[0]);
-        let st = unsafe { &*rsp };
+        let rsp = u64_ptr::<c_void>(native::custom_state_raw(node.cast(), 0, ptr::null_mut())?[0]);
+        // SAFETY: `rsp` holds a live `PgOwned<RsSipState>`.
+        let mut owned = unsafe { PgOwned::<RsSipState>::from_opaque(rsp)? };
+        let st = owned.get().ok_or_else(|| SiftError::invariant("sip state already closed"))?;
         let ss = if st.has_par_totals { &st.par_totals } else { &st.stats };
         let ints = list_first(st.priv_list.cast());
         let src_oid = list_nth_int(ints.cast(), 0) as u32;

@@ -1,6 +1,6 @@
 use super::native;
 use super::safety::{index_complete_impl, query_has_rls_root_impl, rel_security_ok_impl};
-use super::util::{sift_agg_rel_owned, sift_agg_rel_row_frac};
+use super::util::{rel_owned_impl, rel_row_frac_impl};
 use crate::abi::consts::{
     ACCESS_SHARE_LOCK, NO_LOCK, RELKIND_MATVIEW, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, RTE_RELATION,
 };
@@ -70,7 +70,7 @@ fn rel_is_tbl(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::HostRelO
     let rti = native::rel_info_raw(rel as *mut _)?[0];
     let rte = native::rte_ptr(root as *mut _, rti)?;
     let oid = pg_fields::relid(rte.cast()) as u32;
-    Ok(unsafe { sift_agg_rel_owned(oid, true) })
+    rel_owned_impl(oid, true)
 }
 pub fn rel_has_source_impl(
     root: *mut sift_abi::HostPlannerInfo,
@@ -147,7 +147,7 @@ fn tbl_scan_price(
         rows: f64::from_bits(rw[5]),
         pages: f64::from(rw[1] as u32),
         f_prune: prune_fraction(root, &rw, lead)?,
-        row_frac: unsafe { sift_agg_rel_row_frac(relid) },
+        row_frac: rel_row_frac_impl(relid)?,
         groups: 1.0,
         f_join: 0.0,
         ncols_read: bitmap(cols).count() as i32,
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_agg_table_spec_cost(
                 rows: f64::from_bits(rw[5]),
                 pages: f64::from(rw[1] as u32),
                 f_prune: prune_fraction(root, &rw, lead)?,
-                row_frac: sift_agg_rel_row_frac(relid),
+                row_frac: rel_row_frac_impl(relid)?,
                 groups,
                 f_join: 0.0,
                 ncols_read: spec_ncols_read_rs(spec)?,
@@ -283,50 +283,67 @@ pub unsafe fn sift_agg_rel_sources_alloc(
         Ok(sources)
     })
 }
+pub(super) fn rel_sources_vec(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<Vec<CSiftAggRelSource>, SiftError> {
+    let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
+    let cap = (1 + list_len(ixs.cast_const().cast())).max(1) as usize;
+    let mut out = Vec::with_capacity(cap);
+    let rti = native::rel_info_raw(rel as *mut _)?[0] as u32;
+    let rte = native::rte_ptr(root as *mut _, u64::from(rti))?;
+    let heapoid = pg_fields::relid(rte.cast()) as u32;
+    if rel_is_tbl(root, rel)? {
+        let heap = native::close_ptr(0, u64::from(heapoid), ACCESS_SHARE_LOCK as u64)?;
+        let mut dst = CSiftAggRelSource {
+            reloid: heapoid,
+            heapoid,
+            is_table: true,
+            scan_relid: rti,
+            ix: ptr::null_mut(),
+            part_att: ptr::null(),
+            input: FromZeros::new_zeroed(),
+        };
+        leaf::init_table((&raw mut dst.input).cast(), heap)?;
+        leaf::close_table(heap, NO_LOCK as u64)?;
+        out.push(dst);
+    }
+    // SAFETY: `ixs` is null or a live PostgreSQL `List` of `IndexOptInfo` nodes.
+    for ix in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(ixs.cast()) } {
+        if out.len() == cap {
+            break;
+        }
+        if !index_owned_impl(ix.cast())? {
+            continue;
+        }
+        let ixoid = native::index_info_raw(ix as *mut _)?[1] as u32;
+        let mut dst = CSiftAggRelSource {
+            reloid: ixoid,
+            heapoid,
+            is_table: false,
+            scan_relid: rti,
+            ix: ix.cast(),
+            part_att: ptr::null(),
+            input: FromZeros::new_zeroed(),
+        };
+        leaf::init_index((&raw mut dst.input).cast(), ix)?;
+        out.push(dst);
+    }
+    Ok(out)
+}
 pub(crate) fn rel_sources(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
 ) -> Result<(*mut CSiftAggRelSource, usize), SiftError> {
-    unsafe {
-        let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-        let cap = (1 + list_len(ixs.cast_const().cast())).max(1) as usize;
-        let out =
-            pg_alloc_in(ptr::null_mut(), cap * mem::size_of::<CSiftAggRelSource>(), true)?.cast::<CSiftAggRelSource>();
-        let rti = native::rel_info_raw(rel as *mut _)?[0] as u32;
-        let rte = native::rte_ptr(root as *mut _, u64::from(rti))?;
-        let heapoid = pg_fields::relid(rte.cast()) as u32;
-        let mut n = 0usize;
-        if rel_is_tbl(root, rel)? {
-            let heap = native::close_ptr(0, u64::from(heapoid), ACCESS_SHARE_LOCK as u64)?;
-            let dst = &mut *out.add(n);
-            dst.reloid = heapoid;
-            dst.heapoid = heapoid;
-            dst.is_table = true;
-            dst.scan_relid = rti;
-            leaf::init_table((&raw mut dst.input).cast(), heap)?;
-            leaf::close_table(heap, NO_LOCK as u64)?;
-            n += 1;
-        }
-        for item in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) {
-            if n == cap {
-                break;
-            }
-            let ix = item;
-            if !index_owned_impl(ix.cast())? {
-                continue;
-            }
-            let ixoid = native::index_info_raw(ix as *mut _)?[1] as u32;
-            let dst = &mut *out.add(n);
-            dst.reloid = ixoid;
-            dst.heapoid = heapoid;
-            dst.is_table = false;
-            dst.scan_relid = rti;
-            dst.ix = ix.cast();
-            leaf::init_index((&raw mut dst.input).cast(), ix)?;
-            n += 1;
-        }
-        Ok((out, n))
+    let sources = rel_sources_vec(root, rel)?;
+    let n = sources.len();
+    let out =
+        pg_alloc_in(ptr::null_mut(), n.max(1) * mem::size_of::<CSiftAggRelSource>(), true)?.cast::<CSiftAggRelSource>();
+    if n > 0 {
+        // SAFETY: `out` was just allocated with room for `n` `CSiftAggRelSource` elements.
+        unsafe { sift_pg_base::guard::opt_slice_mut(out, n).copy_from_slice(&sources) };
     }
+    Ok((out, n))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_source_open(

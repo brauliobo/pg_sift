@@ -123,16 +123,14 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
         return Ok(false);
     }
     let heap = native::close_ptr(0, u64::from(heapoid), NO_LOCK as u64)?;
-    let hnatts = (native::close_raw(4, heap, 0)?[1] as i32).max(1) as usize;
-    let mut atts = vec![0i16; hnatts];
-    let mut cslots = vec![0i32; hnatts];
-    let mut cin = source.input;
     let actual_br = native::clauses_ptr(raw_list(clauses).cast())?;
     let mut read_l = list_append(ptr::null_mut(), rt_exprs.cast())?;
     read_l = list_append(read_l, actual_br)?;
-    let nc = sip_read_attrs_impl(heap.cast(), read_l, rel_relid, atts.as_mut_ptr())?;
+    let atts = sip_read_attrs_vec(heap.cast(), read_l, rel_relid)?;
     leaf::close_table(heap, NO_LOCK as u64)?;
-    let mut cover = sip_covered_impl(&mut cin, rel_relid, heapoid, atts.as_ptr(), nc, cslots.as_mut_ptr())?;
+    let mut cslots = vec![0i32; atts.len()];
+    let mut cin = source.input;
+    let mut cover = sip_covered_slice(&mut cin, rel_relid, heapoid, &atts, &mut cslots)?;
     let fk_att = j.fact_key.varattno();
     let price = |filter_only| keys_src::source_price(root, rel, source, fk_att, filter_only);
     let (cover_open, mut cover_scan) = if cover { price(false)? } else { (0.0, 0.0) };
@@ -356,9 +354,7 @@ fn sip_try_join(
     if j.kept > SIFT_AGG_SIP_DIM_KEEP {
         return Ok(false);
     }
-    let (sources, count) = keys_src::rel_sources(root, rel.cast())?;
-    // SAFETY: the two describe one array, made by the call.
-    for source in unsafe { crate::guard::opt_slice(sources, count) } {
+    for source in &keys_src::rel_sources_vec(root, rel.cast())? {
         if keys_src::source_usable(source)? && sip_path(planner, fact, source, &j)? {
             return Ok(true);
         }
@@ -529,27 +525,31 @@ pub unsafe extern "C" fn sift_agg_sip_plan_path(
         sip_scan(rel, best, tlist, clauses, (&raw const sift_agg_sip_plan_methods).cast(), quals)
     })
 }
-pub fn sip_read_attrs_impl(
+pub(super) fn sip_read_attrs_vec(
     heap: *mut sift_abi::HostRel,
     exprs: *const PgList,
     relid: u32,
-    atts: *mut i16,
-) -> Result<c_int, SiftError> {
+) -> Result<Vec<i16>, SiftError> {
     let fl_low = native::constants_raw()?[0] as i64 as i32;
     let attrs = native::attributes_ptr(exprs as *mut _, u64::from(relid), ptr::null_mut())?;
     let rw = native::close_raw(4, heap, 0)?;
     let natts = rw[1] as i32;
     let desc = rw[2];
     let whole_row = native::bitmap_bool(attrs, 1, (-fl_low) as i64 as u64)?;
-    let mut n = 0i32;
+    let mut out = Vec::with_capacity(natts.max(0) as usize);
     for a in 1..=natts {
         let aw = native::close_raw(5, desc, a as u64)?;
         if aw[1] == 0 && (whole_row || native::bitmap_bool(attrs, 1, (a - fl_low) as i64 as u64)?) {
-            unsafe { *atts.add(n as usize) = a as i16 };
-            n += 1;
+            out.push(a as i16);
         }
     }
-    Ok(n)
+    Ok(out)
+}
+pub(super) fn sip_begin_attrs_vec(rel: *mut c_void, cs: *const c_void) -> Result<Vec<i16>, SiftError> {
+    let csw = native::custom_state_raw(cs as *mut sift_abi::PgNode, 2, ptr::null_mut())?;
+    let mut exprs = list_append(ptr::null_mut(), u64_ptr(csw[0]))?;
+    exprs = list_append(exprs, u64_ptr(csw[1]))?;
+    sip_read_attrs_vec(rel.cast(), exprs, csw[2] as u32)
 }
 pub unsafe extern "C" fn sift_agg_sip_read_attrs(
     heap: *mut sift_abi::HostRel,
@@ -557,7 +557,12 @@ pub unsafe extern "C" fn sift_agg_sip_read_attrs(
     relid: u32,
     atts: *mut i16,
 ) -> c_int {
-    ile_pg_entry!(0, { sip_read_attrs_impl(heap, exprs, relid, atts) })
+    ile_pg_entry!(0, {
+        let out = sip_read_attrs_vec(heap, exprs, relid)?;
+        // SAFETY: C caller provides `atts` with room for at least `natts` elements.
+        unsafe { guard::opt_slice_mut(atts, out.len()).copy_from_slice(&out) };
+        Ok(out.len() as c_int)
+    })
 }
 pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
     rel: *mut c_void,
@@ -568,18 +573,16 @@ pub unsafe extern "C" fn sift_agg_sip_begin_attrs(
     fnull: *mut *mut bool,
 ) {
     ile_pg_entry!((), {
-        let rw = native::close_raw(4, rel, 0)?;
-        let max_a = (rw[1] as i32).max(1) as usize;
-        let a_ptr = pg_alloc_in(ptr::null_mut(), max_a * mem::size_of::<i16>(), false)?.cast::<i16>();
-        let csw = native::custom_state_raw(cs as *mut sift_abi::PgNode, 2, ptr::null_mut())?;
-        let mut exprs = list_append(ptr::null_mut(), u64_ptr(csw[0]))?;
-        exprs = list_append(exprs, u64_ptr(csw[1]))?;
-        let na = sip_read_attrs_impl(rel.cast(), exprs, csw[2] as u32, a_ptr)?;
-        let fv = pg_alloc_in(ptr::null_mut(), (na.max(1) as usize) * mem::size_of::<usize>(), false)?.cast::<usize>();
-        let fn_p = pg_alloc_in(ptr::null_mut(), (na.max(1) as usize) * mem::size_of::<bool>(), false)?.cast::<bool>();
+        let out = sip_begin_attrs_vec(rel, cs)?;
+        let na = out.len();
+        let a_ptr = pg_alloc_in(ptr::null_mut(), na.max(1) * mem::size_of::<i16>(), false)?.cast::<i16>();
+        let fv = pg_alloc_in(ptr::null_mut(), na.max(1) * mem::size_of::<usize>(), false)?.cast::<usize>();
+        let fn_p = pg_alloc_in(ptr::null_mut(), na.max(1) * mem::size_of::<bool>(), false)?.cast::<bool>();
+        // SAFETY: `a_ptr` has room for `na` elements; C caller provides writable output pointers.
         unsafe {
+            guard::opt_slice_mut(a_ptr, na).copy_from_slice(&out);
             *attnos = a_ptr;
-            *nattrs = na;
+            *nattrs = na as c_int;
             *fvals = fv;
             *fnull = fn_p;
         }
@@ -598,27 +601,23 @@ pub fn sip_add_key_col_impl(inp: *mut SiftAggInputC, v: *const sift_abi::PgNode)
     };
     Ok(native::bind(sub, inp.cast(), v.cast_mut(), 0, 0, ptr::null_mut(), ptr::null_mut())? as i64 as i32)
 }
-pub fn sip_covered_impl(
-    inp: *mut SiftAggInputC,
+pub(super) fn sip_covered_slice(
+    inp: &mut SiftAggInputC,
     relid: u32,
     heapoid: u32,
-    atts: *const i16,
-    n: c_int,
-    slots: *mut c_int,
+    atts: &[i16],
+    slots: &mut [c_int],
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let mut with = *inp;
-        let na = n.max(0) as usize;
-        for (i, &att) in guard::opt_slice(atts, na).iter().enumerate() {
-            let aw = native::atttype_raw(u64::from(heapoid), i64::from(att) as u64)?;
-            let mv = native::var_ptr(u64::from(relid), i64::from(att) as u64, aw[0], aw[1], aw[2], 0)?;
-            let s = sip_add_key_col_impl(&mut with, mv)?;
-            *slots.add(i) = s;
-            if s < 0 {
-                return Ok(false);
-            }
+    let mut with = *inp;
+    for (slot, &att) in slots.iter_mut().zip(atts.iter()) {
+        let aw = native::atttype_raw(u64::from(heapoid), i64::from(att) as u64)?;
+        let mv = native::var_ptr(u64::from(relid), i64::from(att) as u64, aw[0], aw[1], aw[2], 0)?;
+        let s = sip_add_key_col_impl(&mut with, mv)?;
+        *slot = s;
+        if s < 0 {
+            return Ok(false);
         }
-        *inp = with;
-        Ok(true)
     }
+    *inp = with;
+    Ok(true)
 }

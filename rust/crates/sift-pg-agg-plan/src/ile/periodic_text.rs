@@ -1,5 +1,5 @@
 use super::native;
-use super::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
+use super::util::{rel_card_leaf_impl, rel_card_view_impl};
 use crate::abi::consts::{ACCESS_SHARE_LOCK, BT_EQUAL_STRATEGY, PARAM_EXTERN, RELKIND_INDEX};
 use crate::hooks::{
     pg_fields, sift_rs_agg_search_key_first_cmp, sift_rs_periodic_field_window, sift_rs_periodic_span_ok,
@@ -28,10 +28,9 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_misc;
 use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet, PeriodicHostOps};
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
-use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::ast::list_iter_ptr;
 use sift_pg_base::pg::borrow::PgListRef;
-use sift_pg_base::pg::planner;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, planner};
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_pg_bm25::planner_maintenance::plan_match::match_clause;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -58,22 +57,21 @@ unsafe extern "C" fn per_step_cmp_cb(ctx: *mut c_void, x: i64, out: *mut c_int, 
     }
 }
 unsafe fn per_win_step(
-    ctx: *mut sift_abi::PgNode,
+    s: &PeriodicStep,
     win: c_int,
     val: i64,
     next: u64,
     out: &mut i64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let s = &*ctx.cast::<PeriodicStep>();
-        let mut o = [0u64; 8];
-        let st = native::sift_ile_step(u64::from(s.ttype), win as i64 as u64, val as u64, next, o.as_mut_ptr(), err);
-        if st == SiftStatus::Ok {
-            *out = o[0] as i64;
-        }
-        st
+    let mut o = [0u64; 8];
+    // SAFETY: `native::sift_ile_step` writes result word 0 and reports errors in `err`.
+    let st =
+        unsafe { native::sift_ile_step(u64::from(s.ttype), win as i64 as u64, val as u64, next, o.as_mut_ptr(), err) };
+    if st == SiftStatus::Ok {
+        *out = o[0] as i64;
     }
+    st
 }
 unsafe extern "C" fn per_wstart_cb(
     ctx: *mut c_void,
@@ -82,7 +80,8 @@ unsafe extern "C" fn per_wstart_cb(
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { per_win_step(ctx.cast(), win, x, 0, &mut *(out), &mut *err) }
+    // SAFETY: `sift_agg_periodic_ranges` passes `&PeriodicStep` and writable `out`/`err`.
+    unsafe { per_win_step(&*ctx.cast::<PeriodicStep>(), win, x, 0, &mut *out, &mut *err) }
 }
 unsafe extern "C" fn per_wnext_cb(
     ctx: *mut c_void,
@@ -91,7 +90,8 @@ unsafe extern "C" fn per_wnext_cb(
     out: *mut i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { per_win_step(ctx.cast(), win, ws, 1, &mut *(out), &mut *err) }
+    // SAFETY: `sift_agg_periodic_ranges` passes `&PeriodicStep` and writable `out`/`err`.
+    unsafe { per_win_step(&*ctx.cast::<PeriodicStep>(), win, ws, 1, &mut *out, &mut *err) }
 }
 unsafe extern "C" fn per_reset_cb(ctx: *mut c_void) {
     let s = unsafe { &*ctx.cast::<PeriodicStep>() };
@@ -221,11 +221,11 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             if is_table {
                 return Ok(false);
             }
-            let view = sift_agg_rel_card_view(indexoid, false);
+            let view = rel_card_view_impl(indexoid, false)?;
             if view.is_null() {
                 return Ok(false);
             }
-            let leaf = sift_agg_rel_card_leaf(indexoid, c_int::from(col_attno) - 1);
+            let leaf = rel_card_leaf_impl(indexoid, c_int::from(col_attno) - 1)?;
             if leaf < 0 {
                 return Ok(false);
             }
@@ -259,7 +259,6 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 pg_alloc_in(keep, (256 + 2) * mem::size_of::<CSiftAggRange>(), false)?.cast::<CSiftAggRange>();
             *out = CSiftAggRangeSet { nranges: 0, range: ranges_ptr, periodic: true };
             let calls_cx = native::reset_ptr(1, 0, 0)?;
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(calls_cx.cast());
             let mut step = PeriodicStep { f: f_copy, ttype, operand, calls: calls_cx };
             let hops = PeriodicHostOps {
                 ctx: (&raw mut step).cast::<c_void>(),
@@ -268,8 +267,9 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 window_next: per_wnext_cb,
                 reset_calls: per_reset_cb,
             };
-            let run_res = sift_rs_periodic_windows_ranges(&hops, win, slot, min_i64, max_i64, &cuts, &mut *out);
-            drop(_old_mcxt);
+            let run_res = McxtRef::from_raw(calls_cx.cast()).switch(|| {
+                sift_rs_periodic_windows_ranges(&hops, win, slot, min_i64, max_i64, &cuts, &mut *out)
+            });
             let _ = leaf::delete_context(calls_cx);
             run_res
         })
@@ -455,7 +455,6 @@ pub unsafe fn sift_agg_search_key_first(
 }
 /* ---- BM25 text execution state ---- */
 struct RsAggText {
-    own: *mut sift_abi::PgNode,
     cx: *mut sift_abi::PgNode,
     tmp: *mut sift_abi::PgNode,
     index: *mut HostRel,
@@ -475,9 +474,6 @@ struct RsAggText {
     estate: *mut sift_abi::PgExecutorState,
     slot: *mut sift_abi::PgNode,
 }
-unsafe extern "C" fn drop_agg_text_mem(ptr: *mut c_void) {
-    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<RsAggText>()) };
-}
 fn empty_page_match() -> CSiftPageMatch {
     CSiftPageMatch {
         blk: 0,
@@ -487,31 +483,32 @@ fn empty_page_match() -> CSiftPageMatch {
         recheck: false,
     }
 }
-struct TextRecheckCtx {
-    t: *mut RsAggText,
+struct TextRecheckCtx<'a> {
+    t: &'a RsAggText,
     plan: *mut sift_abi::PgNode,
 }
 unsafe fn text_row_cb(arg: *mut c_void, blk: u32, off: c_int, ok_out: *mut bool, err: *mut SiftErrBuf) -> SiftStatus {
+    // SAFETY: `text_arm_next` passes `&TextRecheckCtx` live for `sift_rs_text_recheck_page`.
     unsafe {
-        let rc = &*arg.cast::<TextRecheckCtx>();
-        let t = &*rc.t;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.tmp.cast());
+        let rc = &*arg.cast::<TextRecheckCtx<'_>>();
+        let t = rc.t;
         let mut ro = [0u64; 8];
-        let st = native::sift_ile_visibility(
-            1,
-            (t.vis) as usize as u64,
-            t.heap.cast(),
-            t.index.cast(),
-            t.info,
-            t.slot,
-            t.estate.cast(),
-            u64::from(blk),
-            off as u64,
-            rc.plan as *mut _,
-            ro.as_mut_ptr(),
-            err,
-        );
-        drop(_mcxt);
+        let st = McxtRef::from_raw(t.tmp.cast()).switch(|| {
+            native::sift_ile_visibility(
+                1,
+                (t.vis) as usize as u64,
+                t.heap.cast(),
+                t.index.cast(),
+                t.info,
+                t.slot,
+                t.estate.cast(),
+                u64::from(blk),
+                off as u64,
+                rc.plan as *mut _,
+                ro.as_mut_ptr(),
+                err,
+            )
+        });
         let mut dummy = [0u64; 8];
         let _ = native::sift_ile_reset(2, (t.tmp) as usize as u64, 0, dummy.as_mut_ptr(), err);
         if st == SiftStatus::Ok {
@@ -524,9 +521,14 @@ fn text_arm_next(t: &mut RsAggText, i: usize) -> Result<(), SiftError> {
     let has = native::rank_bool(6, t.iters[i], (&raw mut t.arm_pm[i]).cast(), 0, 0)?;
     t.arm_has[i] = has;
     if has && t.arm_pm[i].recheck {
-        let mut rc = TextRecheckCtx { t: ptr::from_mut(t), plan: t.plans[i] };
-        let pm = &raw mut t.arm_pm[i];
-        unsafe { sift_pg_base::host_result!(sift_rs_text_recheck_page(pm, (&raw mut rc).cast(), text_row_cb)) }?;
+        let mut pm = t.arm_pm[i];
+        let mut rc = TextRecheckCtx { t, plan: t.plans[i] };
+        // SAFETY: `rc` and `pm` live for the duration of `sift_rs_text_recheck_page`.
+        let res = unsafe {
+            sift_pg_base::host_result!(sift_rs_text_recheck_page(&mut pm, (&raw mut rc).cast(), text_row_cb))
+        };
+        t.arm_pm[i] = pm;
+        res?;
     }
     Ok(())
 }
@@ -536,6 +538,7 @@ unsafe extern "C" fn text_rank_verify(
     want_doc: bool,
     doc: *mut *mut c_void,
 ) -> bool {
+    // SAFETY: `sift_agg_text_open` passes `&RsAggText` (pinned in `PgOwned`) as `arg`.
     unsafe {
         ile_pg_entry!(false, {
             if !want_doc {
@@ -543,21 +546,20 @@ unsafe extern "C" fn text_rank_verify(
                 return Ok(true);
             }
             let t = &*arg.cast::<RsAggText>();
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(t.tmp.cast());
-            let res = native::visibility_raw(
-                2,
-                t.vis,
-                t.heap.cast(),
-                t.index.cast(),
-                t.slot,
-                t.estate.cast(),
-                tid.cast(),
-                t.info,
-                0,
-                core::ptr::null_mut(),
-            );
-            drop(_old_mcxt);
-            let w = res?;
+            let w = McxtRef::from_raw(t.tmp.cast()).switch(|| {
+                native::visibility_raw(
+                    2,
+                    t.vis,
+                    t.heap.cast(),
+                    t.index.cast(),
+                    t.slot,
+                    t.estate.cast(),
+                    tid.cast(),
+                    t.info,
+                    0,
+                    core::ptr::null_mut(),
+                )
+            })?;
             if w[0] == 0 {
                 leaf::reset_context(t.tmp)?;
                 *doc = ptr::null_mut();
@@ -569,6 +571,7 @@ unsafe extern "C" fn text_rank_verify(
     }
 }
 unsafe extern "C" fn text_union_next(arg: *mut c_void, key: *mut u64, score: *mut f32) -> bool {
+    // SAFETY: `sift_agg_text_chunk` passes `&mut RsAggText` as `arg`.
     unsafe {
         ile_pg_entry!(false, {
             *score = 0.0;
@@ -582,7 +585,7 @@ unsafe extern "C" fn text_union_next(arg: *mut c_void, key: *mut u64, score: *mu
                     t.arm_has.as_ptr(),
                     t.arm_pm.as_ptr(),
                     &mut t.page,
-                    opt_slice_mut(matched.as_mut_ptr(), (n as i32).max(0) as usize),
+                    &mut matched[..n],
                     &mut nm,
                 );
                 if !ok {
@@ -599,6 +602,7 @@ unsafe extern "C" fn text_union_next(arg: *mut c_void, key: *mut u64, score: *mu
 }
 unsafe extern "C" fn text_scored_next(arg: *mut c_void, key: *mut u64, score: *mut f32) -> bool {
     ile_pg_entry!(false, {
+        // SAFETY: `sift_agg_text_chunk` passes `&mut RsAggText` as `arg`.
         let t = unsafe { &mut *arg.cast::<RsAggText>() };
         if t.rank.is_null() {
             return Ok(false);
@@ -643,19 +647,19 @@ pub unsafe fn sift_agg_text_open(
     parent: *mut sift_abi::HostMemCtx,
 ) -> *mut sift_abi::PgNode {
     let parent: *mut sift_abi::PgNode = parent.cast();
+    // SAFETY: caller provides live `spec`, `heap`, `snap`, and `parent` context.
     unsafe {
         ile_pg_entry!(ptr::null_mut(), {
             let cx = native::reset_ptr(0, parent, 2)?;
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-            let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+            let cx_ref = McxtRef::from_raw(cx.cast());
+            cx_ref.switch(|| -> Result<*mut sift_abi::PgNode, SiftError> {
                 let sp = &*spec;
                 let index = native::close_ptr(2, u64::from(sp.text_indexoid), ACCESS_SHARE_LOCK as u64)?;
                 leaf::count_scan(index)?;
                 let ist = native::rank_ptr(0, index, cx, 0, 0)?;
                 let narms = list_len(sp.text_queries.cast_const().cast()).max(0) as usize;
                 let scored = native::rank_bool(1, spec as *mut sift_abi::PgNode, core::ptr::null_mut(), 0, 0)?;
-                let t = Box::new(RsAggText {
-                    own: ptr::null_mut(),
+                let t = RsAggText {
                     cx,
                     tmp: ptr::null_mut(),
                     index: index.cast(),
@@ -674,12 +678,10 @@ pub unsafe fn sift_agg_text_open(
                     info: ptr::null_mut(),
                     estate: ptr::null_mut(),
                     slot: ptr::null_mut(),
-                });
-                let raw = Box::into_raw(t);
-                let own =
-                    native::owned_ptr(cx, raw as *mut _, (drop_agg_text_mem as *const ()) as *mut sift_abi::PgNode, 0)?;
-                let tr = &mut *raw;
-                tr.own = own;
+                };
+                let mut owned = cx_ref.own(t)?;
+                let opaque = owned.as_opaque();
+                let tr = owned.get().ok_or_else(|| SiftError::invariant("agg text state missing"))?;
                 if scored {
                     if narms != 1 {
                         return Err(SiftError::invariant("sift agg text score requires a single query arm"));
@@ -695,7 +697,7 @@ pub unsafe fn sift_agg_text_open(
                             4,
                             plan,
                             (text_rank_verify as *const ()) as *mut sift_abi::PgNode,
-                            raw.cast::<c_void>(),
+                            ptr::from_mut(tr).cast::<c_void>(),
                             0,
                         )?;
                     }
@@ -717,10 +719,8 @@ pub unsafe fn sift_agg_text_open(
                     }
                 }
                 tr.run = native::rank_ptr(7, cx, core::ptr::null_mut(), 0, 0)?;
-                Ok(raw.cast())
-            })();
-            drop(_old_mcxt);
-            res
+                Ok(opaque.cast())
+            })
         })
     }
 }
@@ -729,15 +729,17 @@ pub unsafe extern "C" fn sift_agg_text_chunk(
     bridge: *mut *const sift_abi::handles::SiftTidBridge,
 ) -> bool {
     let bridge: *mut *const sift_abi::PgNode = bridge.cast();
+    // SAFETY: `arg` was returned by `sift_agg_text_open` (`PgOwned<RsAggText>`); `bridge` is writable.
     unsafe {
         ile_pg_entry!(false, {
-            let t = &mut *arg.cast::<RsAggText>();
+            let mut owned = PgOwned::<RsAggText>::from_opaque(arg)?;
+            let t = owned.get().ok_or_else(|| SiftError::invariant("agg text state already closed"))?;
             let next_fn = if t.scored {
                 text_scored_next as *mut sift_abi::PgNode
             } else {
                 text_union_next as *mut sift_abi::PgNode
             };
-            if !native::rank_bool(8, t.run, next_fn, arg, u64::from(t.scored))? {
+            if !native::rank_bool(8, t.run, next_fn, ptr::from_mut(t).cast::<c_void>(), u64::from(t.scored))? {
                 return Ok(false);
             }
             let br = native::rank_ptr(9, t.run, core::ptr::null_mut(), 0, 0)?;
@@ -747,15 +749,16 @@ pub unsafe extern "C" fn sift_agg_text_chunk(
     }
 }
 pub unsafe fn sift_agg_text_close(ptr: *mut sift_abi::PgNode) {
+    // SAFETY: `ptr` was returned by `sift_agg_text_open` (`PgOwned<RsAggText>`); ownership ends here.
     unsafe {
         ile_pg_entry!((), {
             if ptr.is_null() {
                 return Ok(());
             }
-            let t = &*ptr.cast::<RsAggText>();
-            if !t.own.is_null() {
-                leaf::disown(t.own)?;
-            }
+            let owned = PgOwned::<RsAggText>::from_opaque(ptr.cast())?;
+            let Some(t) = owned.take() else {
+                return Ok(());
+            };
             if !t.rank.is_null() {
                 native::visibility(
                     3,
@@ -799,7 +802,7 @@ pub unsafe fn sift_agg_text_close(ptr: *mut sift_abi::PgNode) {
                 core::ptr::null_mut(),
             )?;
             let (index, cx) = (t.index, t.cx);
-            sift_pg_base::guard::drop_raw_box(ptr.cast::<RsAggText>());
+            drop(t);
             leaf::close_index(index.cast(), ACCESS_SHARE_LOCK as u64)?;
             leaf::delete_context(cx)?;
             Ok(())

@@ -20,7 +20,7 @@ use sift_abi::handles::{SiftAggSource, SiftAggVexpr, SiftCardStatsView};
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
-use sift_pg_base::pg::planner;
+use sift_pg_base::pg::{McxtOps, McxtRef, planner};
 use sift_pg_base::{guard, host_result};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg::Path;
@@ -31,10 +31,10 @@ struct CSiftGjBits {
     rs: *mut sift_abi::PgNode,
 }
 pub unsafe fn sift_gj_bits_open(cx: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    // SAFETY: caller provides a live PostgreSQL memory context `cx`.
     unsafe {
         ile_pg_entry!(ptr::null_mut(), {
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-            let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+            McxtRef::from_raw(cx.cast()).switch(|| -> Result<*mut sift_abi::PgNode, SiftError> {
                 let b = pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftGjBits>(), true)?.cast::<CSiftGjBits>();
                 let rs = Box::into_raw(sift_rs_gj_bits_open()?);
                 let own = native::owned_ptr(
@@ -46,13 +46,12 @@ pub unsafe fn sift_gj_bits_open(cx: *mut sift_abi::PgNode) -> *mut sift_abi::PgN
                 (*b).rs = rs.cast();
                 (*b).own = own;
                 Ok(b.cast())
-            })();
-            drop(_old_mcxt);
-            res
+            })
         })
     }
 }
 pub unsafe fn sift_gj_bits_get(b: *mut sift_abi::PgNode, ord: u64) -> bool {
+    // SAFETY: `b` was returned by `sift_gj_bits_open` and lives for this call.
     unsafe {
         ile_pg_entry!(false, {
             let rs = (*b.cast::<CSiftGjBits>()).rs;
@@ -61,6 +60,7 @@ pub unsafe fn sift_gj_bits_get(b: *mut sift_abi::PgNode, ord: u64) -> bool {
     }
 }
 pub unsafe fn sift_gj_bits_set(b: *mut sift_abi::PgNode, ord: u64) {
+    // SAFETY: `b` was returned by `sift_gj_bits_open` and lives for this call.
     unsafe {
         ile_pg_entry!((), {
             let rs = (*b.cast::<CSiftGjBits>()).rs;
@@ -69,6 +69,7 @@ pub unsafe fn sift_gj_bits_set(b: *mut sift_abi::PgNode, ord: u64) {
     }
 }
 pub unsafe fn sift_gj_bits_close(b: *mut sift_abi::PgNode) {
+    // SAFETY: `b` was returned by `sift_gj_bits_open` and ownership ends here.
     unsafe {
         ile_pg_entry!((), {
             let (own, rs) = {
@@ -220,14 +221,15 @@ pub(crate) fn rel_card_leaf_impl(indexoid: u32, col: i32) -> Result<i32, SiftErr
 pub unsafe fn sift_agg_rel_card_leaf(indexoid: u32, col: c_int) -> c_int {
     ile_pg_entry!(-1, { rel_card_leaf_impl(indexoid, col) })
 }
+pub(crate) fn rel_row_frac_impl(relid: u32) -> Result<f64, SiftError> {
+    let ops = store_ops_for_oid(relid, true)?;
+    if ops.is_null() {
+        return Ok(0.0);
+    }
+    native::store_stats_f64(4, ops, u64::from(relid), 1, 0, 0, 0)
+}
 pub unsafe extern "C" fn sift_agg_rel_row_frac(relid: u32) -> f64 {
-    ile_pg_entry!(0.0, {
-        let ops = store_ops_for_oid(relid, true)?;
-        if ops.is_null() {
-            return Ok(0.0);
-        }
-        native::store_stats_f64(4, ops, u64::from(relid), 1, 0, 0, 0)
-    })
+    ile_pg_entry!(0.0, { rel_row_frac_impl(relid) })
 }
 pub fn sift_agg_index_addr_frac(indexoid: u32) -> Result<f64, sift_host::SiftError> {
     let ops = store_ops_for_oid(indexoid, false)?;
@@ -236,6 +238,23 @@ pub fn sift_agg_index_addr_frac(indexoid: u32) -> Result<f64, sift_host::SiftErr
     }
     native::store_stats_f64(4, ops, u64::from(indexoid), 0, 1, 0, 0)
 }
+pub(crate) fn rel_open_impl(
+    estate: *mut sift_abi::PgExecutorState,
+    inp: &SiftAggInputC,
+    quals: *const SiftAggVexpr,
+    sorted: bool,
+) -> Result<*mut SiftAggSource, SiftError> {
+    Ok(native::store_stats_ptr(
+        5,
+        u64::from(inp.indexoid),
+        u64::from(inp.is_table),
+        estate,
+        ptr::from_ref(inp).cast_mut().cast::<sift_abi::PgNode>(),
+        quals.cast_mut(),
+        u64::from(sorted),
+    )?
+    .cast())
+}
 pub unsafe extern "C" fn sift_agg_rel_open(
     estate: *mut sift_abi::PgExecutorState,
     inp: *const SiftAggInputC,
@@ -243,17 +262,8 @@ pub unsafe extern "C" fn sift_agg_rel_open(
     sorted: bool,
 ) -> *mut SiftAggSource {
     ile_pg_entry!(ptr::null_mut(), {
-        let i = unsafe { &*inp };
-        Ok(native::store_stats_ptr(
-            5,
-            u64::from(i.indexoid),
-            u64::from(i.is_table),
-            estate,
-            inp as *mut sift_abi::PgNode,
-            quals.cast_mut(),
-            u64::from(sorted),
-        )?
-        .cast())
+        // SAFETY: C caller provides a valid `SiftAggInputC`.
+        rel_open_impl(estate, unsafe { &*inp }, quals, sorted)
     })
 }
 pub fn rel_par_ok_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
@@ -265,15 +275,14 @@ pub fn rel_par_ok_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
 }
 pub fn rel_par_plan_impl(
     estate: *mut sift_abi::PgExecutorState,
-    inp: *const SiftAggInputC,
+    inp: &SiftAggInputC,
     out: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let i = unsafe { &*inp };
-    let ops = store_ops_for_oid(i.indexoid, i.is_table)?;
+    let ops = store_ops_for_oid(inp.indexoid, inp.is_table)?;
     if ops.is_null() || !native::store_stats_bool(6, ops, 0, 0, 0, 0, 0)? {
-        return Err(SiftError::invariant(format!("relation {} has no parallel source planner", i.indexoid)));
+        return Err(SiftError::invariant(format!("relation {} has no parallel source planner", inp.indexoid)));
     }
-    native::store_stats(7, ops, estate, inp as *mut sift_abi::PgNode, out, 0, 0)?;
+    native::store_stats(7, ops, estate, ptr::from_ref(inp).cast_mut().cast::<sift_abi::PgNode>(), out, 0, 0)?;
     Ok(())
 }
 /* ---- node_hash & list_hash ---- */
