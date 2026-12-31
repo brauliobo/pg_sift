@@ -2,7 +2,6 @@
 use crate::hooks::sift_gtopk_row_bytes;
 use crate::hooks::{sift_agg_par_add_rows, sift_agg_par_rows_serial_why, sift_agg_pgexpr_item, sift_agg_topn_desc};
 use crate::ile::host_spec;
-use crate::ile::util::{sift_agg_force_price, sift_agg_rel_sorted_by};
 use crate::plan::abi::rewrite::{
     CAggPlan, F_EQSEL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_VAR as TAG_VAR, SAGG_SRC_ATTR, SIFT_AGG_ROWS_ALL,
     SIFT_ROWS_MORSELS, SVD_PG_EXPR, TAG_OPER_EXPR, agg_kind_reads_column, agg_spec_rows_fetch, zero_col,
@@ -16,8 +15,6 @@ use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::ir::emit_cost::sift_agg_plan_bound_scan;
-use crate::plan::pb::core::sift_agg_cold_share;
-use crate::plan::pb::cost_scan::sift_agg_topk_offset_cost;
 use crate::plan::rewrites::path_build::make_path_impl;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_cost;
 use core::ffi::{c_int, c_void};
@@ -69,7 +66,7 @@ pub fn heap_fetch_cost(rel: *mut sift_abi::PgNode, rows: f64) -> Result<f64, Sif
     let spc_rnd = f64::from_bits(catalog::page_costs(r2[2] >> 32)?);
     let pages = r2[3] as f64;
     let fc = crate::plan::pb::read::sift_agg_fetch_cost(false);
-    let cold = f64::from_bits(invoke::f64_f64(sift_agg_cold_share as *mut sift_abi::PgNode, pages.to_bits())?);
+    let cold = crate::plan::pb::core::sift_agg_cold_share(pages);
     Ok(rows * fc + cold * rows.min(pages) * spc_rnd)
 }
 fn fetch_cost(p: &CAggPlan, rows: f64) -> Result<f64, SiftError> {
@@ -131,13 +128,7 @@ fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let mut atts: [c_int; 2] = [lead, a1];
-    Ok(invoke::bool_u32_bool_ptr_int(
-        sift_agg_rel_sorted_by as *mut sift_abi::PgNode,
-        u64::from(p.relid),
-        u64::from(p.is_table),
-        atts.as_mut_ptr().cast(),
-        2,
-    )? != 0)
+    crate::ile::util::rel_sorted_by_impl(p.relid, p.is_table, atts.as_mut_ptr().cast(), 2)
 }
 use super::topn_rows::sort_exprs_cost;
 pub fn offset_rows(q: *mut sift_abi::PgNode) -> f64 {
@@ -178,12 +169,7 @@ fn rows_order_cost(p: &CAggPlan, bound: f64, kept: f64, fed: f64, page: f64) -> 
         return Ok(f64::from_bits(s.0));
     }
     let hc = topn_heap_cost(worst_first(p)?, cpu_op, bound, fed);
-    let off_c = f64::from_bits(invoke::f64_f64_f64_f64(
-        sift_agg_topk_offset_cost as *mut sift_abi::PgNode,
-        fed.to_bits(),
-        bound.to_bits(),
-        page.to_bits(),
-    )?);
+    let off_c = crate::plan::pb::cost_scan::sift_agg_topk_offset_cost(fed, bound, page);
     Ok(hc.max(cpu_op * fed * (page + 1.0).log2() + off_c))
 }
 pub fn rows_path(
@@ -284,7 +270,7 @@ pub fn rows_path(
             )?
             .cast()
         };
-        let _ = invoke::void_ptr(sift_agg_force_price as *mut sift_abi::PgNode, path)?;
+        crate::ile::util::force_price_impl(path)?;
         let pk = host_spec::spec_pack_impl(&raw const ap.spec)?;
         set::custom_private(path, list_make3(pk, ap.scan_tlist.cast(), ptr::null_mut())?);
         rows_sorted(root.cast(), ap.out.cast(), path, sz3)

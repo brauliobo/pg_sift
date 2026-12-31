@@ -29,9 +29,7 @@ pub struct ScopeShow {
 }
 use crate::plan::bridge::shells::sift_star_probe;
 use crate::plan::fuse::show::{sift_agg_scope_show, sift_agg_scope_show_scan};
-use crate::plan::group::node::{
-    sift_agg_group_finish, sift_agg_group_free, sift_agg_group_new, sift_agg_group_next, sift_agg_group_update,
-};
+use crate::plan::group::node::sift_agg_group_update;
 use crate::plan::host::externs::{
     CreateStandaloneExprContext, ExecPrepareExpr, ScanKeyInit, getTypeInputInfo, index_getnext_slot, index_rescan,
     tuplestore_tuple_count,
@@ -44,7 +42,6 @@ use crate::plan::qual::exports::sift_agg_qual_scankeys;
 use crate::plan::s1::exports::{
     sift_agg_clause_bind, sift_agg_clause_make_params, sift_agg_pgexpr_derive, sift_agg_pgexpr_eval,
     sift_agg_pgexpr_item, sift_agg_pgexpr_of, sift_agg_pgexpr_open, sift_agg_pgexpr_renumber, sift_agg_pgexpr_vars,
-    sift_agg_pgexpr_vec_type,
 };
 use crate::plan::scope::route_plan::sift_agg_scope_router;
 use crate::plan::star::run_exports::sift_agg_star_attach;
@@ -243,7 +240,7 @@ pub(crate) fn vector_expr(a: &mut requests::VectorExpr) -> Result<(), SiftError>
     a.u64s[0] = u64::from(a.u32s[0]);
     let [p0, p1, p2, p3, p4] = [a.arg0, a.arg1, a.arg2, a.arg3, a.arg4].map(|p| p);
     match k {
-        0 => a.u64s[0] = crate::plan::host::invoke::u32_ptr_ptr(sift_agg_pgexpr_vec_type as *mut PgNode, p0, p1)?,
+        0 => a.u64s[0] = u64::from(crate::plan::expr::compile::pgexpr_vec_type_pub(p0.cast(), p1.cast())?),
         1 => {
             unsafe { pg_try_call(|| sift_agg_pgexpr_item(p0.cast(), p1.cast(), p2.cast())) }?;
         }

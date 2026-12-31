@@ -21,7 +21,6 @@ use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::pb::exports::join::sift_agg_tests_contains_quals;
-use crate::plan::qual::exports::sift_agg_json_presence;
 use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::rewrites::flat::run_key_eq;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
@@ -176,11 +175,7 @@ fn presence_qual(p: *mut CAggPlan, c: *mut sift_abi::PgNode) -> Result<*mut sift
         read::var_attno(arg) as i64 as i32
     } else {
         let rel = plan_rel_impl(p)?;
-        invoke::int_ptr_ptr(
-            sift_agg_json_presence as *mut sift_abi::PgNode,
-            (&raw const rel) as *mut sift_abi::PgNode,
-            arg.cast(),
-        )? as i64 as i32
+        crate::plan::qual::jsonb::eval::json_presence((&raw const rel).cast_mut().cast(), arg.cast())?
     };
     if attno == 0 {
         return Ok(ptr::null_mut());

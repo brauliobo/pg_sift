@@ -1,5 +1,4 @@
 #![cfg(feature = "host-pg")]
-use crate::ile::safety::agg_op_strategy;
 use crate::plan::abi::rewrite::{
     AGG_CMP_NE, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_ARRAY_EXPR as TAG_ARRAY_EXPR,
     REWRITE_TAG_BOOL_TEST as TAG_BOOL_TEST, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
@@ -365,10 +364,7 @@ fn lu_ext_dispatch(
                 if neg != 0 {
                     let lt = expr_type_mod_coll(list_first(e_args)?.cast())?.0;
                     let hj = catalog::operator_strategy(u64::from(neg), 0, u64::from(lt))?.3 != 0;
-                    let ne =
-                        invoke::int_u32_u32(agg_op_strategy as *mut sift_abi::PgNode, u64::from(opno), u64::from(lt))?
-                            as i64 as i32
-                            == AGG_CMP_NE;
+                    let ne = crate::ile::safety::op_strategy_impl(opno, lt)? == AGG_CMP_NE;
                     out[0] = u64::from(hj || ne);
                 }
             }

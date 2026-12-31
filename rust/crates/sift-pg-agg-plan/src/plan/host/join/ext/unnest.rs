@@ -141,7 +141,12 @@ pub fn plan_unnest_keys(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::cte::cols::plan_unnest_keys_rs(a)?))
 }
 pub fn plan_json_vars(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_bool(sift_agg_plan_json_vars as *mut sift_abi::PgNode, a, b, 0)?)
+    Ok(crate::pg::node_ptr(crate::plan::cte::cols_api::plan_json_vars_or_test_rs(
+        a,
+        (b) as usize as u64,
+        false,
+        false,
+    )?))
 }
 pub fn each_value_read(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr(sift_agg_each_value_read as *mut sift_abi::PgNode, a, b)?)

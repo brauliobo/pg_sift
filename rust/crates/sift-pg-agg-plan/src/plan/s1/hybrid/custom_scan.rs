@@ -58,8 +58,8 @@ pub fn planner_settings(
         let ex_fl = (g0.flags & (1 << 3)) != 0;
         let par_sp = (lk as i64) <= 0
             && ext.is_null()
-            && invoke::ptr_ptr_ptr(sift_agg_spec_serial_why as *mut sift_abi::PgNode, a0, sp)?.is_null()
-            && !(ex_fl && invoke::bool_ptr(sift_agg_has_float_sum_avg as *mut sift_abi::PgNode, sp)? != 0)
+            && crate::plan::expr::compile::spec_serial_why(a0.cast(), sp.cast())?.is_null()
+            && !(ex_fl && crate::plan::expr::compile::has_float_sum_avg(sp.cast())?)
             && invoke::ptr_ptr(sift_agg_par_distinct_why as *mut sift_abi::PgNode, sp)?.is_null();
         let ok = g0.max_workers > 0
             && spar

@@ -6,7 +6,7 @@ use crate::hooks::{
     sift_agg_part_prune_start_share, sift_col_rel,
 };
 use crate::ile::keys_src::{sift_agg_source_enter, sift_agg_table_spec_cost};
-use crate::ile::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
+use crate::ile::util::sift_agg_rel_card_view;
 use crate::plan::cost::model::sift_card_scope_rows;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, struct_size};
 use crate::plan::host::client::{fd_ptr, field_pointer};
@@ -14,12 +14,9 @@ use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
 use crate::plan::host::{inlines, snapshot};
 use crate::plan::host::{invoke, pg};
-use crate::plan::pb::core::sift_agg_cold_share;
 use crate::plan::pb::exports::card::{
     sift_agg_aggs_row_cost, sift_agg_index_parts, sift_agg_parts_open_cost, sift_agg_scan_price,
 };
-use crate::plan::pb::exports::sift_agg_group_spill_cost;
-use crate::plan::s1::exports::sift_agg_spec_serial_why;
 use crate::plan::star::run_exports::sift_agg_star_dim_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -189,13 +186,12 @@ pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Resu
         let agg_c = if g(2) != 0 {
             f64::from_bits(unsafe { sift_agg_aggs_row_cost((rt).cast(), (ss).cast()) }?.to_bits())
                 * f64::from_bits(g(1))
-                + f64::from_bits(invoke::f64_ptr_f64_f64_ptr(
-                    sift_agg_group_spill_cost as *mut sift_abi::PgNode,
-                    ss,
-                    g(0),
-                    g(1),
+                + crate::plan::pb::cost_share::export_group_spill_cost(
+                    ss.cast(),
                     (&raw mut nd).cast(),
-                )?)
+                    f64::from_bits(g(0)),
+                    f64::from_bits(g(1)),
+                )?
         } else {
             0.0
         };
@@ -203,7 +199,7 @@ pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Resu
         return Ok([bo.to_bits(), bs.to_bits(), agg_c.to_bits(), ip]);
     }
     let ser_ok = fd_ptr(ss, FD_SIFTAGGSPEC_EXT).is_null()
-        && invoke::ptr_ptr_ptr(sift_agg_spec_serial_why as *mut sift_abi::PgNode, rt, ss)?.is_null();
+        && crate::plan::expr::compile::spec_serial_why(rt.cast(), ss.cast())?.is_null();
     let pmok = fd_get(field_pointer(rt, FD_PLANNERINFO_GLOB), FD_PLANNERGLOBAL_PARALLELMODEOK) != 0;
     let cpar = fd_get(fact, FD_RELOPTINFO_CONSIDER_PARALLEL) != 0;
     let ps = pmok && cpar && ser_ok;
@@ -232,7 +228,7 @@ pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Resu
     } else {
         0.0f64.to_bits()
     };
-    let cs = invoke::f64_f64(sift_agg_cold_share as *mut sift_abi::PgNode, (g(1) as f64).to_bits())?;
+    let cs = crate::plan::pb::core::sift_agg_cold_share(g(1) as f64).to_bits();
     Ok([oc, cs, u64::from(ps) | (pw << 1), u64::from(ser_ok)])
 }
 pub fn scope_pack_sjs(a: *mut sift_abi::PgNode, in_u64: &[*mut sift_abi::PgNode; 9]) -> Result<[u64; 4], SiftError> {
@@ -253,9 +249,7 @@ pub fn rel_card_view(relid: u64, is_table: bool, member: u64, distinct: bool) ->
     let tlr = fd_get(v, FD_SIFTCARDSTATSVIEW_TOTAL_LIVE_ROWS);
     let mut out = [(v) as usize as u64, (tg & 0xFFFF_FFFF) | ((ns & 0xFFFF_FFFF) << 32), tlr, 0];
     if member != 0 {
-        let lf =
-            invoke::int_u32_int(sift_agg_rel_card_leaf as *mut sift_abi::PgNode, relid, (member as i64 - 1) as u64)?
-                as i64;
+        let lf = crate::ile::util::rel_card_leaf_impl(relid as u32, (member as i64 - 1) as i32)? as i64;
         if lf >= 0 {
             let cs = inlines::sift_card_col(v, lf as u32 as u64)?;
             if !cs.is_null() {

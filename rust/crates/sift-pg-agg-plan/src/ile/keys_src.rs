@@ -470,7 +470,7 @@ pub use crate::abi::sift_types::CSiftAggKey;
 pub(super) fn source_usable(source: &CSiftAggRelSource) -> Result<bool, SiftError> {
     Ok(source.is_table || index_complete_impl(source.ix.cast())?)
 }
-fn table_lead_impl(relid: u32) -> Result<i16, SiftError> {
+pub(crate) fn table_lead_impl(relid: u32) -> Result<i16, SiftError> {
     // SAFETY: a store gives static operations, or none.
     let ops =
         unsafe { sift_store_order_ops(relid, true).cast::<sift_pg_agg_exec::abi::win_topn::CSiftOrderOps>().as_ref() };

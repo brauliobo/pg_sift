@@ -308,7 +308,7 @@ pub(super) fn export_hybrid_par_can_par(
 ) -> Result<u64, SiftError> {
     hybrid_par_can_parallel_rs(r.cast(), l, dj, rk, k, ks, qs.cast(), ql.cast(), cl.cast()).map(u64::from)
 }
-pub(super) fn export_text_qual_of(
+pub(crate) fn export_text_qual_of(
     cl: *mut sift_abi::PgNode,
     q: *mut sift_abi::PgNode,
     co: *mut sift_abi::PgNode,

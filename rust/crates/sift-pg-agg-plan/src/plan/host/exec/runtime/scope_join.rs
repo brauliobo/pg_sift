@@ -541,30 +541,24 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
             } else {
                 a.action = match b {
                     0 => {
-                        (unsafe {
-                            pg_try_call(|| {
-                                (sift_agg_group_new(p0.cast(), scope_in_p(ctx, 0).cast(), scope_in_p(ctx, 1).cast()))
-                                    .cast::<PgNode>()
-                            })
-                        }?) as usize as u64
+                        let (cx, desc) = (scope_in_p(ctx, 0).cast(), scope_in_p(ctx, 1).cast());
+                        (unsafe { crate::plan::group::driver::lifecycle::group_new_run(p0.cast(), cx, desc, 0, true) }?)
+                            as usize as u64
                     }
                     1 => {
-                        unsafe { pg_try_call(|| sift_agg_group_finish(p0.cast())) }?;
+                        unsafe { crate::plan::group::driver::lifecycle::group_finish_run(p0.cast()) }?;
                         0
                     }
                     2 => {
-                        unsafe { pg_try_call(|| sift_agg_group_free(p0.cast())) }?;
+                        unsafe { crate::plan::group::driver::lifecycle::group_free_run(p0.cast()) }?;
                         0
                     }
-                    3 => unsafe {
-                        pg_try_call(|| {
-                            u64::from(sift_agg_group_next(
-                                p0.cast(),
-                                scope_in_p(ctx, 0).cast(),
-                                scope_in_p(ctx, 1).cast(),
-                            ))
-                        })
-                    }?,
+                    3 => {
+                        let (values, nulls) = (scope_in_p(ctx, 0).cast(), scope_in_p(ctx, 1).cast());
+                        u64::from(unsafe {
+                            crate::plan::group::driver::lifecycle::group_next_run(p0.cast(), values, nulls)
+                        }?)
+                    }
                     5 => {
                         let in_p = |k| crate::pg::node_ptr(in_u(k));
                         invoke::void_ptr_ptr_ptr_ptr(

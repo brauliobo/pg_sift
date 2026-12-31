@@ -22,12 +22,9 @@ pub struct ApLit {
     b: bool,
 }
 use crate::hooks::{sift_store_ops_any, sift_store_ops_for_oid, sift_vexpr_ctx_new};
-use crate::ile::safety::agg_node_has_param;
 use crate::ile::util::sift_agg_input_holds;
 use crate::plan::expr::lower::{sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_input_init_info};
 use crate::plan::pb::exports::join::{sift_agg_calendar_step, sift_agg_step_open};
-use crate::plan::pb::exports::sift_text_qual_of;
-use crate::plan::qual::exports::sift_agg_qual_private_strategy;
 pub fn index_key_columns(a0: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarPlan::default();
@@ -91,7 +88,7 @@ pub fn text_qual_of(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result
         let mut col: *const PgNode = ptr::null();
 
         let dst = if !a2.is_null() { a2 } else { qbuf.as_mut_ptr().cast() };
-        let ok = invoke::bool_ptr_u32_ptr_ptr(sift_text_qual_of as *mut PgNode, a1, 1, dst, (&raw mut col).cast())?;
+        let ok = crate::plan::pb::misc_plan::export_text_qual_of(a1, dst.cast(), (&raw mut col).cast(), 1)?;
         if ok == 0 {
             return {
                 out[0] = (-1i64) as u64;
@@ -108,13 +105,8 @@ pub fn qual_text_qual_of(a0: *mut PgNode) -> Result<u64, SiftError> {
 
     let mut qbuf = [0u64; 16];
     let mut col: *const PgNode = ptr::null();
-    let is_tq = invoke::bool_ptr_u32_ptr_ptr(
-        sift_text_qual_of as *mut PgNode,
-        a0,
-        1,
-        qbuf.as_mut_ptr().cast(),
-        (&raw mut col).cast(),
-    )?;
+    let is_tq =
+        crate::plan::pb::misc_plan::export_text_qual_of(a0, qbuf.as_mut_ptr().cast(), (&raw mut col).cast(), 1)?;
     if is_tq != 0 {
         return {
             out[0] = 0;
@@ -203,7 +195,7 @@ pub fn op_args(
         let opno = fd_get(a2, FD_OPEXPR_OPNO);
         let coll = fd_get(a2, FD_OPEXPR_INPUTCOLLID);
         let opf = arr_rw(field_pointer(a1, FD_RELATIONDATA_RD_OPFAMILY), 4, (vatt - 1) as u64, false, 0);
-        let strat = invoke::int_u32_u32(sift_agg_qual_private_strategy as *mut PgNode, opno, opf)?;
+        let strat = crate::plan::qual::batch::qual_private_strategy_rs(opno as u32, opf as u32)? as i64 as u64;
         let aty = pg::expression_info(arg.cast())?;
         let k = u2p(a3 + (i1 as u64) * sk_sz);
         unsafe { sift_pg_base::guard::opt_slice_mut(k.cast::<u8>(), sk_sz as usize).fill(0) };
@@ -391,7 +383,7 @@ pub fn pipe_column(a0: *mut PgNode, a1: u64, a2: *mut PgNode, a3: *mut PgNode) -
     Ok(op_d(10, ap)?.plan.cast())
 }
 pub fn node_has_param(a0: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(agg_node_has_param as *mut PgNode, a0)?)
+    Ok(u64::from(crate::ile::safety::has_any_param_impl(a0)?))
 }
 pub fn aggsplitquals_text(a0: u64) -> Result<*mut PgNode, SiftError> {
     Ok(fd_ptr(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT))

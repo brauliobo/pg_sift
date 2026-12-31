@@ -2,7 +2,6 @@
 use crate::hooks::{sift_col_numeric_key_fits, xtime_pair};
 use crate::hooks::{sift_store_table_operand_exact, xtime_bound};
 use crate::ile::periodic_text::{sift_agg_text_clause, sift_agg_text_match};
-use crate::ile::safety::initplan_ok;
 use crate::plan::abi::rewrite::{
     BOOLEAN_EQUAL_OP, CAggPlan, COL_STRAT_LIKE, COL_STRAT_NOT_LIKE, DATEVAL_NOBEGIN, DT_NOBEGIN,
     PVC_RECURSE_PLACEHOLDERS, RELOPT_BASEREL, REWRITE_TAG_ALT_SUBPLAN as TAG_ALT_SUBPLAN,
@@ -27,7 +26,7 @@ use crate::plan::host::{fields, invoke, rewrite as nodes};
 use crate::plan::pb::exports::card::{sift_agg_compile_text, sift_agg_text_qual};
 use crate::plan::pb::exports::join::{sift_agg_marker_joins, sift_agg_marker_take, sift_agg_tests_contains_quals};
 use crate::plan::pb::exports::sift_agg_tid_qual;
-use crate::plan::qual::exports::{sift_agg_json_doc_att, sift_agg_qual_private_strategy, sift_agg_rel_leaves};
+use crate::plan::qual::exports::{sift_agg_json_doc_att, sift_agg_rel_leaves};
 use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::qual::predicate_map::sift_agg_numeric_typmod_scale;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
@@ -189,7 +188,7 @@ fn unsafe_initplan_walk(n: *mut PgNode, root: *mut PgNode) -> Result<bool, SiftE
                     list_iter_ptr::<PgNode>(crate::pg::u64_const::<PgList>(nodes::planner_params(r.cast())[2]).cast())
                 } {
                     if list_member_int(nodes::subplan_inputs(crate::plan::join::pg::u64_p(sp))[2], pid)? {
-                        return Ok(invoke::bool_ptr_ptr(initplan_ok as *mut PgNode, r, n)? == 0);
+                        return Ok(!crate::ile::safety::initplan_ok_impl(r.cast(), n)?);
                     }
                 }
                 r = read::planner_parent(r).cast();
@@ -570,12 +569,7 @@ pub fn ql_ext_dispatch(
                 let tm = expr_type_mod_coll(cn)?.1;
                 let ps =
                     if fam != 0 { catalog::operator_strategy(u64::from(opno), u64::from(fam), 0)?.0 as i32 } else { 0 };
-                let pr = if fam != 0 {
-                    invoke::int_u32_u32(sift_agg_qual_private_strategy as *mut PgNode, u64::from(opno), u64::from(fam))?
-                        as i64 as i32
-                } else {
-                    0
-                };
+                let pr = if fam != 0 { crate::plan::qual::batch::qual_private_strategy_rs(opno, fam)? } else { 0 };
                 let eff = if ps != 0 { ps } else { pr };
                 let on_const_nn = tag_of(on) == TAG_CONST && ((nodes::constant(on)[2] >> 32) & 1) == 0;
                 let lk = (eff == COL_STRAT_LIKE || eff == COL_STRAT_NOT_LIKE)

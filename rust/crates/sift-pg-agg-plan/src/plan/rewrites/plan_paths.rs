@@ -27,9 +27,7 @@ use crate::plan::join::push::join_push_paths_impl;
 use crate::plan::join::search::exports::join_rels_have_index;
 use crate::plan::node::misc::numeric_paths;
 use crate::plan::pb::exports::card::{sift_agg_aggs_row_cost, sift_agg_reported_groups, sift_agg_source_group_path};
-use crate::plan::pb::exports::{
-    sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows, sift_agg_refuse,
-};
+use crate::plan::pb::exports::{sift_agg_arm_plan_note, sift_agg_arm_priced_spill, sift_agg_arm_refused_rows};
 use crate::plan::pb::refuse;
 use crate::plan::rewrites::partition::partition_paths_impl;
 use crate::plan::rewrites::plan::outputs_as_written_impl;
@@ -166,13 +164,12 @@ pub fn add_join_path_impl(
             let tsel = crate::plan::pb::cost_scan::quals_sel_rs(root.cast(), ap.text_quals.cast(), relid as i32)?;
             if sift_agg_search_key_first((root).cast(), (rel).cast(), tuples * tsel).map(u64::from)? != 0 {
                 let msg = b"a scan of a btree on the other conditions reads fewer rows than the scan walks postings\0";
-                let _ = invoke::void_ptr_u32_ptr_f64_f64(
-                    sift_agg_refuse as *mut sift_abi::PgNode,
-                    SIFT_AGG_ARM_SEARCH.as_ptr() as *mut sift_abi::PgNode,
-                    u64::from(AGG_REFUSE_COST),
-                    msg.as_ptr() as *mut sift_abi::PgNode,
-                    0.0f64.to_bits(),
-                    (-1.0f64).to_bits(),
+                crate::plan::pb::refuse::export_agg_refuse(
+                    SIFT_AGG_ARM_SEARCH.as_ptr().cast_mut().cast(),
+                    msg.as_ptr().cast_mut().cast(),
+                    AGG_REFUSE_COST,
+                    0.0,
+                    -1.0,
                 )?;
                 return Ok(());
             }
@@ -446,13 +443,12 @@ pub fn scan_paths_impl(
     let srcs = srcs.cast::<sift_abi::PgNode>();
     let nsrc = nsrc as c_int;
     if nsrc == 0 {
-        let _ = invoke::void_ptr_u32_ptr_f64_f64(
-            sift_agg_refuse as *mut sift_abi::PgNode,
-            SIFT_AGG_ARM_SINGLE.as_ptr() as *mut sift_abi::PgNode,
-            u64::from(AGG_REFUSE_NO_SOURCE),
+        crate::plan::pb::refuse::export_agg_refuse(
+            SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut().cast(),
             ptr::null_mut(),
-            0.0f64.to_bits(),
-            (-1.0f64).to_bits(),
+            AGG_REFUSE_NO_SOURCE,
+            0.0f64,
+            -1.0,
         )?;
     } else if !extra.is_null() && (nodes::planner_global(root.cast())[0] >> 32) as i32 > 0 {
         price_distinct_sorts_impl(root, output_rel)?;

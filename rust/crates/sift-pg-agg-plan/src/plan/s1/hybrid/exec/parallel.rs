@@ -231,14 +231,15 @@ pub fn group_new(
     a3: *mut sift_abi::PgNode,
     a4: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_ptr(sift_agg_group_new as *mut sift_abi::PgNode, a2, a3, a4)?)
+    Ok(unsafe { crate::plan::group::driver::lifecycle::group_new_run(a2.cast(), a3.cast(), a4, 0, true) }?
+        .cast::<sift_abi::PgNode>())
 }
 pub fn group_finish(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_agg_group_finish as *mut sift_abi::PgNode, a2)?;
+    unsafe { crate::plan::group::driver::lifecycle::group_finish_run(a2.cast()) }?;
     Ok(())
 }
 pub fn group_free(a2: u64) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_agg_group_free as *mut sift_abi::PgNode, crate::pg::node_ptr(a2))?;
+    unsafe { crate::plan::group::driver::lifecycle::group_free_run(crate::pg::node_ptr(a2).cast()) }?;
     Ok(())
 }
 pub fn state_query(

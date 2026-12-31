@@ -19,10 +19,9 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::consts::{F_DATE_PL_INTERVAL, F_ELEM_CONTAINED_BY_RANGE};
 use crate::plan::host::client::read;
+use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::pb::exports::sift_agg_union_day_shifts;
-use crate::plan::pb::misc_plan::sift_is_agg_scan_excl_join_filter;
 use crate::plan::qual::filter::conjuncts_impl;
 use core::ffi::c_void;
 use core::{mem, ptr};
@@ -553,7 +552,7 @@ fn check_unsafe_union_scan(
     let t = tag_of(p);
     let is_scan = matches!(t, 37 | 81..=88);
     if is_scan {
-        let excl = !baseline && invoke::bool_ptr(sift_is_agg_scan_excl_join_filter as *mut sift_abi::PgNode, p)? != 0;
+        let excl = !baseline && crate::plan::pb::misc_plan::is_agg_scan_excl_join_filter_rs(p);
         let scanrelid = nodes::scan(p.cast())[0] as u32;
         let in_rels = !excl
             && scanrelid > 0

@@ -299,7 +299,7 @@ pub(super) fn export_card_group_est(
 ) -> Result<f64, SiftError> {
     Ok(card_group_estimate_rs(r.cast(), l, ix, g.cast(), rw)?)
 }
-pub(super) fn export_group_spill_cost(
+pub(crate) fn export_group_spill_cost(
     s: *mut sift_abi::PgNode,
     nb: *mut f64,
     g: f64,

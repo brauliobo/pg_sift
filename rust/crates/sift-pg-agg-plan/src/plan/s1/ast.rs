@@ -1,6 +1,5 @@
 use super::{op_d, u2p};
 use crate::hooks::sift_agg_osa_eligible;
-use crate::ile::safety::{initplan_ok, lut_subplan_ok};
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::cols_api;
 use crate::plan::cte::exports::sift_agg_plan_read_column;
@@ -11,8 +10,7 @@ use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{copy_string, new_node, pack};
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, pg};
-use crate::plan::node::datum::{sift_agg_key_generic, sift_agg_result_vec_type};
-use crate::plan::node::explain::sift_agg_deparse_planning;
+use crate::plan::node::datum::sift_agg_key_generic;
 use crate::plan::pb::exports::sift_agg_float_factor_sum;
 use crate::plan::tail::rows_out::placeholder_strip_strict;
 use core::ffi::c_void;
@@ -95,7 +93,7 @@ pub fn make_function(a0: u64, a1: u64, a2: *mut sift_abi::PgNode) -> Result<u64,
 }
 pub fn type_native(a0: u64) -> Result<(u64, u64), SiftError> {
     let nat = u64::from(crate::plan::node::datum::type_native(a0 as u32)?);
-    Ok((nat, if nat != 0 { invoke::u32_u32(sift_agg_result_vec_type as *mut sift_abi::PgNode, a0)? } else { 0 }))
+    Ok((nat, if nat != 0 { u64::from(crate::plan::node::datum::result_vec_type(a0 as u32)?) } else { 0 }))
 }
 pub fn type_layout(a0: u64) -> Result<u64, SiftError> {
     let ap = pg::type_layout(a0 as u32)?;
@@ -347,12 +345,7 @@ pub fn record_function_dependency(a0: u64, a1: u64) -> Result<(), SiftError> {
 }
 pub fn deparse_planning(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
     let value: Result<*mut sift_abi::PgNode, SiftError> = {
-        let dep = invoke::ptr_ptr_ptr_bool(
-            sift_agg_deparse_planning as *mut sift_abi::PgNode,
-            crate::pg::node_ptr(a0),
-            crate::pg::node_ptr(a1),
-            1,
-        )?;
+        let dep = crate::plan::node::ca::deparse(true, crate::pg::node_ptr(a0).cast(), crate::pg::node_ptr(a1).cast())?;
         let s1 =
             if dep.is_null() { "" } else { unsafe { core::ffi::CStr::from_ptr(dep.cast()) }.to_str().unwrap_or("") };
         let s2 = if a2 == 0 { "" } else { unsafe { sift_pg_base::guard::cstr_or_empty(u2p(a2).cast()) } };
@@ -644,7 +637,7 @@ pub fn next(a0: *mut sift_abi::PgNode, i1: i64) -> Result<u64, SiftError> {
     Ok(crate::plan::host::client::bitmap(a0.cast()).next((i1) as i32) as u64)
 }
 pub fn plan_init_is_simple(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(initplan_ok as *mut sift_abi::PgNode, a0, a1)
+    crate::ile::safety::initplan_ok_impl(a0.cast(), a1).map(u64::from)
 }
 pub fn bms_intersect(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::bms_intersect(a0, a1)
@@ -690,7 +683,7 @@ pub fn relabel_type(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a0, FD_RELABELTYPE_RESULTTYPE))
 }
 pub fn subplan_init_is_simple(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(lut_subplan_ok as *mut sift_abi::PgNode, a0, a1)
+    crate::ile::safety::subplan_ok_impl(a0.cast(), a1).map(u64::from)
 }
 pub fn is_parallel_safe(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     pg::parallel_safe(a0, a1)

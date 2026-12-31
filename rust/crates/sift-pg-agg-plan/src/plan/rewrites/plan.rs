@@ -26,7 +26,7 @@ use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::join::search::exports::agg_spec_ext;
 use crate::plan::pb::exports::{
-    sift_agg_arm_used, sift_agg_const_key_groupings, sift_agg_const_keys_as_written, sift_agg_const_keys_output,
+    sift_agg_const_key_groupings, sift_agg_const_keys_as_written, sift_agg_const_keys_output,
 };
 use crate::plan::pb::rules_cte::const_keys_number;
 use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
@@ -34,7 +34,7 @@ use crate::plan::rewrites::path_build::{postgres_join_path_impl, spec_collect_pa
 pub use crate::plan::rewrites::plan_compile::*;
 pub use crate::plan::rewrites::plan_compile::{compile_agg_native_impl, compile_sort_key_impl, plan_rel_impl};
 pub use crate::plan::rewrites::plan_paths::*;
-use crate::plan::s1::exports::{sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts};
+use crate::plan::s1::exports::sift_vn_rewrite_target_opts;
 use crate::plan::spill::ht::genkey_supported;
 use crate::plan::star::payload::group_key_resno;
 use crate::plan::tail::order_paths::free_spec_pub;
@@ -164,7 +164,7 @@ pub fn outputs_as_written_impl(p: *const CAggPlan, having: *mut sift_abi::PgNode
         && pg_equal(sift_vn_rewrite_target_opts(target.cast(), !ap.no_rewrite)?, t_exprs.cast())?
         && (ap.no_rewrite
             || having.is_null()
-            || pg_equal(invoke::ptr_ptr_bool(sift_vn_rewrite_aggs_opts as *mut sift_abi::PgNode, having, 1)?, having)?))
+            || pg_equal(crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(having, true)?, having)?))
 }
 pub fn compile_head_impl(
     p: *mut CAggPlan,
@@ -289,11 +289,7 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             let sp = &mut *spec;
             let q_lvl = ((nodes::planner_global(ru.cast())[1] >> 8) & 0xFFFF_FFFF) as i32;
             let arm = if sp.rows { SIFT_AGG_ARM_TOPN } else { SIFT_AGG_ARM_SINGLE };
-            let _ = invoke::void_int_ptr(
-                sift_agg_arm_used as *mut sift_abi::PgNode,
-                q_lvl as u64,
-                arm.as_ptr() as *mut sift_abi::PgNode,
-            )?;
+            crate::plan::pb::refuse::export_arm_used(arm.as_ptr().cast_mut().cast(), q_lvl as i32)?;
             let par_aware = ((b0[0] >> 16) & 1) != 0;
             let par_safe = ((b0[0] >> 17) & 1) != 0;
             let mut tl = crate::plan::expr::compile::vn_rewrite_tlist_opts_impl(tlist, !par_aware)?;
@@ -351,10 +347,9 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
                 custom_plans.cast(),
                 if sp.rows { methods.ordered.cast() } else { methods.scan.cast() },
             );
-            let mut qual = invoke::ptr_ptr_bool(
-                sift_vn_rewrite_aggs_opts as *mut sift_abi::PgNode,
+            let mut qual = crate::plan::expr::compile::vn_rewrite_aggs_opts_impl(
                 list_nth(crate::pg::node_ptr(b2[2]), 2)?.cast(),
-                u64::from(!par_aware),
+                !par_aware,
             )?;
             tl = sift_agg_const_keys_output(ru.cast(), (tl).cast(), scan_tlist.cast(), (&raw mut qual).cast())
                 .map(|p| p.cast::<sift_abi::PgNode>())?;

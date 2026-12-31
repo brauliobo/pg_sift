@@ -176,7 +176,7 @@ pub fn budgets(a: u64) -> Result<[u64; 4], SiftError> {
     return Ok([
         crate::hooks::sift_r3_dist_hash_budget(),
         crate::plan::host::inlines::sift_work_budget(),
-        if a != 0 { crate::plan::host::invoke::u64_int(sift_agg_star_budget as *mut PgNode, a)? } else { 0 },
+        if a != 0 { crate::plan::star::run::star_budget_for(a as i32)? } else { 0 },
         0,
     ]);
 }
@@ -565,7 +565,8 @@ pub fn group_new_within(
     value1: *mut PgNode,
     value2: u64,
 ) -> Result<*mut PgNode, SiftError> {
-    Ok(crate::plan::host::invoke::ptr_ptr_ptr_ptr_u64(sift_agg_group_new_within as *mut PgNode, a, b, value1, value2)?)
+    Ok(unsafe { crate::plan::group::driver::lifecycle::group_new_run(a.cast(), b.cast(), value1, value2, false) }?
+        .cast::<sift_abi::PgNode>())
 }
 pub fn order_next(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok(unsafe { pg_try_call(|| u64::from(sift_agg_order_next(a.cast(), b.cast()))) }?)

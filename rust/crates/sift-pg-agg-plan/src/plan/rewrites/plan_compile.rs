@@ -49,9 +49,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
 use crate::plan::pb::exports::card::sift_agg_score_col;
-use crate::plan::pb::exports::{
-    sift_agg_agg_kind, sift_agg_agg_kind_with_constant, sift_agg_kind_takes, sift_agg_kind_takes_col,
-};
+use crate::plan::pb::exports::{sift_agg_agg_kind_with_constant, sift_agg_kind_takes_col};
 use crate::plan::rewrites::offset_sums::{
     affine_of_impl, count_counts_rows_impl, count_present_vars_impl, date_trunc_bin_impl, distinct_key_of_row_impl,
 };
@@ -143,11 +141,7 @@ fn compile_distinct_row(p: *mut CAggPlan, row: *mut sift_abi::PgNode, g: &mut CS
     for &e in leaf::p_list_slice(args) {
         let col = if n == 0 { &mut g.arg } else { &mut g.xcol[n - 1] };
         if !cols_api::plan_column_rs(p.cast(), e, true, ptr::from_mut(col).cast())?
-            || invoke::bool_u32_u32(
-                sift_agg_kind_takes as *mut sift_abi::PgNode,
-                u64::from(SAGG_COUNT_DISTINCT),
-                u64::from(col.typid),
-            )? == 0
+            || crate::plan::pb::rules_cte::export_agg_kind_takes(SAGG_COUNT_DISTINCT, col.typid)? == 0
             || invoke::bool_u32_u32_bool(
                 sift_agg_col_order_ok as *mut sift_abi::PgNode,
                 u64::from(col.typid),
@@ -262,7 +256,7 @@ fn agg_kind_of(p: *const CAggPlan, unfiltered: *mut sift_abi::PgNode, g: &mut CS
     if unsafe { sift_agg_agg_kind_with_constant((unfiltered).cast(), (ptr::from_mut(g)).cast()) }.map(u64::from)? != 0 {
         return Ok(true);
     }
-    if invoke::bool_ptr_ptr(sift_agg_agg_kind as *mut sift_abi::PgNode, unfiltered, (&raw mut g.kind).cast())? == 0 {
+    if crate::plan::pb::rules_cte::export_agg_kind(unfiltered, (&raw mut g.kind).cast())? == 0 {
         return Ok(false);
     }
     // SAFETY: `p` is valid.
@@ -280,12 +274,7 @@ fn agg_kind_of(p: *const CAggPlan, unfiltered: *mut sift_abi::PgNode, g: &mut CS
     {
         let a0_e = read::tle_expr(list_first((read::agg_args(unfiltered)).cast())?.cast::<c_void>()).cast::<c_void>();
         let bt = base_type_oid(expr_type_mod_coll(a0_e.cast())?.0)?;
-        if invoke::bool_u32_u32(
-            sift_agg_kind_takes as *mut sift_abi::PgNode,
-            u64::from(SAGG_COUNT_ROWS),
-            u64::from(bt),
-        )? != 0
-        {
+        if crate::plan::pb::rules_cte::export_agg_kind_takes(SAGG_COUNT_ROWS, bt)? != 0 {
             g.kind = SAGG_COUNT_ROWS;
         }
     }

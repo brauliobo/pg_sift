@@ -12,10 +12,8 @@ use crate::hooks::{
     sift_store_table_qual, sift_vis_begin, sift_vis_blocks_allvisible, sift_vis_end, sift_vis_filter_page,
     sorted_by_score,
 };
-use crate::ile::keys_src::sift_agg_table_lead;
 use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::plan::bridge::pg::planner;
-use crate::plan::group::node::{sift_agg_group_finish, sift_agg_group_free, sift_agg_group_new, sift_agg_group_next};
 use crate::plan::host::client::{fd_get, fd_set, list_ptr, node_tags, read};
 use crate::plan::host::client::{fd_ptr, field_pointer};
 use crate::plan::host::externs::sift_ap_s1_cb;
@@ -25,13 +23,11 @@ use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, pg};
 use crate::plan::join::search::exports::sift_query_touches_sift;
 use crate::plan::par::coord::sift_agg_par_count_distinct;
-use crate::plan::pb::exports::card::{sift_agg_index_prune, sift_agg_table_prune};
+use crate::plan::pb::exports::card::sift_agg_index_prune;
 use crate::plan::pb::exports::{
-    sift_agg_plan_shape, sift_agg_refuse, sift_hybrid_par_add_partial, sift_hybrid_par_can_parallel,
-    sift_hybrid_par_shape_ok,
+    sift_agg_plan_shape, sift_hybrid_par_add_partial, sift_hybrid_par_can_parallel, sift_hybrid_par_shape_ok,
 };
 use crate::plan::rewrites::path_build::{sift_agg_add_path, sift_agg_make_parallel_path, sift_agg_make_path};
-use crate::plan::s1::exports::{sift_agg_has_float_sum_avg, sift_agg_spec_serial_why};
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
@@ -408,8 +404,8 @@ pub fn pushdown_estimate(
     f: &mut [f64; 4],
 ) -> Result<(), SiftError> {
     let s = if !a4.is_null() {
-        let ld = invoke::i16_u32(sift_agg_table_lead as *mut sift_abi::PgNode, a3)?;
-        invoke::f64_ptr_u32_ptr_i16(sift_agg_table_prune as *mut sift_abi::PgNode, a0, a1 as usize as u64, a2, ld)?
+        let ld = crate::ile::keys_src::table_lead_impl(a3 as u32)?;
+        crate::plan::pb::price::table_prune_rs(a0.cast(), a1 as usize as u32, a2.cast(), ld)?.to_bits()
     } else {
         unsafe { sift_agg_index_prune((a0).cast(), (a1).cast(), crate::pg::node_ptr(a3).cast(), (a2).cast()) }?
             .to_bits()
@@ -436,14 +432,15 @@ pub fn store_table_qual(
     invoke::ptr_ptr_ptr(sift_store_table_qual as *mut sift_abi::PgNode, a0, a1)
 }
 pub fn refuse() -> Result<(), SiftError> {
-    invoke::void_ptr_u32_ptr_f64_f64(
-        sift_agg_refuse as *mut sift_abi::PgNode,
-        c"search".as_ptr() as *mut sift_abi::PgNode,
+    crate::plan::pb::refuse::export_agg_refuse(
+        c"search".as_ptr().cast_mut().cast(),
+        c"a scan of a btree on the other conditions reads fewer rows than the scan walks postings"
+            .as_ptr()
+            .cast_mut()
+            .cast(),
         11,
-        c"a scan of a btree on the other conditions reads fewer rows than the scan walks postings".as_ptr()
-            as *mut sift_abi::PgNode,
-        0.0f64.to_bits(),
-        (-1.0f64).to_bits(),
+        0.0f64,
+        -1.0,
     )?;
     Ok(())
 }

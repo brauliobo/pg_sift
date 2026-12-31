@@ -320,7 +320,7 @@ pub(super) fn export_refusals_begin() -> Result<(), SiftError> {
     Ok(())
 }
 
-pub(super) fn export_agg_refuse(
+pub(crate) fn export_agg_refuse(
     ar: *mut sift_abi::PgNode,
     dt: *mut sift_abi::PgNode,
     w: u32,
@@ -364,7 +364,7 @@ pub(super) fn export_arm_cand_refused(
     }
 }
 
-pub(super) fn export_arm_used(ar: *mut sift_abi::PgNode, lv: c_int) -> Result<(), SiftError> {
+pub(crate) fn export_arm_used(ar: *mut sift_abi::PgNode, lv: c_int) -> Result<(), SiftError> {
     if !touch_arms()? {
         return Ok(());
     }
@@ -379,7 +379,7 @@ pub(super) fn export_arm_used(ar: *mut sift_abi::PgNode, lv: c_int) -> Result<()
     Ok(())
 }
 
-pub(super) fn export_arm_refused_by(
+pub(crate) fn export_arm_refused_by(
     ar: *mut sift_abi::PgNode,
     dt: *mut sift_abi::PgNode,
     w: u32,

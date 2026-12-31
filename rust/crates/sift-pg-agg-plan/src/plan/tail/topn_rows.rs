@@ -33,8 +33,7 @@ use crate::plan::join::plan::lookup::join_rows_paths;
 use crate::plan::join::search::exports::{agg_spec_ext, join_cut_rels};
 use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 use crate::plan::pb::cost_scan::{scan_cost, spec_ncols_read_rs};
-use crate::plan::pb::exports::card::{sift_agg_clause_prune, sift_agg_scan_price};
-use crate::plan::pb::exports::sift_agg_arm_refused_by;
+use crate::plan::pb::exports::card::sift_agg_scan_price;
 use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
 use crate::plan::rewrites::partition::{add_rows_partition_paths_impl, partitioned_rel_ok_impl};
 use crate::plan::rewrites::plan::index_owned_impl;
@@ -350,12 +349,7 @@ fn rows_table_scan(p: *mut CAggPlan, relid: u32, k: u32, scan: &mut f64) -> Resu
         tuples: f64::from_bits(r3[1]),
         rows: f64::from_bits(r3[0]),
         pages: r2[3] as f64,
-        f_prune: f64::from_bits(invoke::f64_ptr_ptr_i16(
-            sift_agg_clause_prune as *mut sift_abi::PgNode,
-            root.cast(),
-            crate::pg::node_ptr(r0[3]),
-            i64::from(lead) as u64,
-        )?),
+        f_prune: crate::plan::pb::price::clause_prune_rs(root.cast(), crate::pg::node_ptr(r0[3]).cast(), lead as i16)?,
         row_frac: f64::from_bits(invoke::f64_u32(sift_agg_rel_row_frac as *mut sift_abi::PgNode, u64::from(ap.relid))?),
         groups: f64::from(k),
         f_join: 0.0,
@@ -451,11 +445,10 @@ pub fn add_rows_paths_impl(
     let b = |bit: u32| ((f >> bit) & 1) != 0;
     if b(13) && b(14) && ((b(12) && !b(5)) || b(8)) {
         let msg = b"the query has DISTINCT or a set operation\0";
-        let _ = invoke::void_ptr_u32_ptr(
-            sift_agg_arm_refused_by as *mut sift_abi::PgNode,
-            SIFT_AGG_ARM_TOPN.as_ptr() as *mut sift_abi::PgNode,
-            u64::from(AGG_REFUSE_TOPN_SHAPE),
-            msg.as_ptr() as *mut sift_abi::PgNode,
+        crate::plan::pb::refuse::export_arm_refused_by(
+            SIFT_AGG_ARM_TOPN.as_ptr().cast_mut().cast(),
+            msg.as_ptr().cast_mut().cast(),
+            AGG_REFUSE_TOPN_SHAPE,
         )?;
         return Ok(());
     }

@@ -85,7 +85,8 @@ pub fn scan_range_quals(
 }
 pub fn slot_info(a2: *mut sift_abi::PgNode, a3: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let ap = pg::slot_info(a3, 0)?;
-    invoke::bool_ptr_ptr_ptr(sift_agg_group_next as *mut sift_abi::PgNode, a2, ap.values, ap.nulls)
+    unsafe { crate::plan::group::driver::lifecycle::group_next_run(a2.cast(), ap.values.cast(), ap.nulls.cast()) }
+        .map(u64::from)
 }
 pub fn add_scan_stats(a0: *mut sift_abi::PgNode, a2: u64) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];

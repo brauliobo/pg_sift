@@ -5,8 +5,8 @@
 #![cfg(feature = "host-pg")]
 
 use crate::plan::cte::{cols_api, tree};
+use crate::plan::host::fields;
 use crate::plan::host::rewrite::{catalog, throwing};
-use crate::plan::host::{fields, invoke};
 use core::ffi::c_void;
 use core::{mem, ptr};
 
@@ -18,7 +18,6 @@ use crate::plan::tail::plan::{rows_dim_wide_ref_slot_rs, rows_upsert_col_key_rs,
 use sift_pg_agg_abi::agg::CSiftAggRowOut;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 
-use crate::ile::safety::agg_node_null_on_null;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_AGGREGATE, AGG_REFUSE_TOPN_SHAPE, CAggPlan, FIRST_LOW_INVALID_HEAP_ATTNO, RELKIND_RELATION,
     RELOPT_BASEREL, REWRITE_TAG_FROM_EXPR as TAG_FROM_EXPR, REWRITE_TAG_JOIN_EXPR as TAG_JOIN_EXPR,
@@ -36,9 +35,7 @@ use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
 use crate::plan::join::search::exports::{join_in_target, placeholder_is_expr};
-use crate::plan::node::explain::sift_agg_deparse_planning;
 use crate::plan::pb::exports::card::sift_agg_score_col;
-use crate::plan::pb::exports::sift_agg_arm_refused_by;
 use crate::plan::rewrites::plan_compile::{compile_agg_native_impl, compile_sort_key_impl, plan_rel_impl};
 use crate::plan::star::columns;
 
@@ -163,11 +160,10 @@ fn rows_out_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_i32: &[i32]
                 let w0 = nodes::window_function(a);
                 if b == 0 {
                     let msg = b"a window has PARTITION BY, ORDER BY or a frame that is not all the rows\0";
-                    let _ = invoke::void_ptr_u32_ptr(
-                        sift_agg_arm_refused_by as *mut sift_abi::PgNode,
-                        SIFT_AGG_ARM_TOPN.as_ptr() as *mut sift_abi::PgNode,
-                        u64::from(AGG_REFUSE_TOPN_SHAPE),
-                        msg.as_ptr() as *mut sift_abi::PgNode,
+                    crate::plan::pb::refuse::export_arm_refused_by(
+                        SIFT_AGG_ARM_TOPN.as_ptr().cast_mut().cast(),
+                        msg.as_ptr().cast_mut().cast(),
+                        AGG_REFUSE_TOPN_SHAPE,
                     )?;
                     return Ok(out);
                 }
@@ -175,11 +171,10 @@ fn rows_out_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_i32: &[i32]
                 if ((w0[1] >> 32) & 1) == 0 {
                     let fnm = crate::pg::node_ptr(catalog::function_info(fnoid)?.0);
                     let msg = catalog::format_string(fnm)?;
-                    let _ = invoke::void_ptr_u32_ptr(
-                        sift_agg_arm_refused_by as *mut sift_abi::PgNode,
-                        SIFT_AGG_ARM_TOPN.as_ptr() as *mut sift_abi::PgNode,
-                        u64::from(AGG_REFUSE_TOPN_SHAPE),
-                        msg,
+                    crate::plan::pb::refuse::export_arm_refused_by(
+                        SIFT_AGG_ARM_TOPN.as_ptr().cast_mut().cast(),
+                        msg.cast(),
+                        AGG_REFUSE_TOPN_SHAPE,
                     )?;
                     return Ok(out);
                 }
@@ -187,11 +182,10 @@ fn rows_out_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_i32: &[i32]
                 if !compile_agg_native_impl(p, ag)? {
                     let fnm = crate::pg::node_ptr(catalog::function_info(fnoid)?.0);
                     let msg = catalog::pg_try_cat_format_string(fnm)?;
-                    let _ = invoke::void_ptr_u32_ptr(
-                        sift_agg_arm_refused_by as *mut sift_abi::PgNode,
-                        SIFT_AGG_ARM_TOPN.as_ptr() as *mut sift_abi::PgNode,
-                        u64::from(AGG_REFUSE_AGGREGATE),
-                        msg,
+                    crate::plan::pb::refuse::export_arm_refused_by(
+                        SIFT_AGG_ARM_TOPN.as_ptr().cast_mut().cast(),
+                        msg.cast(),
+                        AGG_REFUSE_AGGREGATE,
                     )?;
                     return Ok(out);
                 }
@@ -200,7 +194,7 @@ fn rows_out_ext(p: *mut CAggPlan, a: u64, b: u64, c: u64, d: i32, in_i32: &[i32]
                 let named = crate::pg::node_ptr(copy_object(ag)?);
                 let vnos = throwing::varnos(ap.root.cast(), ag, u64::MAX)?;
                 let desc = if !bms_is_subset(vnos.cast(), crate::pg::u64_ptr::<sift_abi::PgBitmapset>(rel0[1]))? {
-                    invoke::ptr_ptr_ptr_bool(sift_agg_deparse_planning as *mut sift_abi::PgNode, ap.root.cast(), ag, 1)?
+                    crate::plan::node::ca::deparse(true, ap.root.cast(), ag.cast())?
                 } else {
                     let _ = throwing::change_vars(named, rel0[0] & 0xFFFF)?;
                     throwing::deparse(named, relid)?
@@ -454,7 +448,7 @@ fn nonstrict_below_join_walk(n: *mut sift_abi::PgNode) -> Result<bool, SiftError
     }
     if ph_below_join(n) {
         let pe = crate::pg::node_ptr(nodes::placeholder(n)[0]);
-        return Ok(invoke::bool_ptr(agg_node_null_on_null as *mut sift_abi::PgNode, pe)? == 0);
+        return Ok(!crate::ile::safety::node_null_on_null_impl(pe)?);
     }
     for k in expr_kids(n, false)? {
         if nonstrict_below_join_walk(k)? {
