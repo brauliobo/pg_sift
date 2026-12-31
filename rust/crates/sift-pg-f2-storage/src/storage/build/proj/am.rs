@@ -9,9 +9,9 @@ use crate::f2::storage::l0::rowbuf::{CPartSpec, rowbuf_new_named_impl};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
+use sift_abi::heap::{heapify, sift_down};
 use sift_f2_l0::proj_algo::{
-    ProjRunMergeHeap, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode, proj_merge_lineage_ok,
-    proj_part_reusable,
+    proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode, proj_merge_lineage_ok, proj_part_reusable,
 };
 use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
@@ -131,6 +131,9 @@ fn spool_read_bytes(
     buf.resize(len as usize, 0);
     spool_read(sp, buf)?;
     Ok((buf.as_ptr().cast::<c_char>(), len))
+}
+fn run_before(runs: &[SpilledRun], a: usize, b: usize) -> bool {
+    (&runs[a].key, runs[a].tid) < (&runs[b].key, runs[b].tid)
 }
 fn run_read_row(run: &mut SpilledRun, kinds: &[c_int]) -> Result<bool, SiftError> {
     if run.pos >= run.nrows {
@@ -331,22 +334,22 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
                 }
                 let nc = kinds.len();
-                let mut heap_m = ProjRunMergeHeap::with_runs(runs.len());
+                let mut heap = Vec::with_capacity(runs.len());
                 for (i, run) in runs.iter_mut().enumerate() {
                     run.cells = vec![CCell::default(); nc];
                     run.str_bufs = vec![Vec::new(); nc];
                     sift_r3_pa_spool_rewind_try(run.spool.cast())?;
                     if run_read_row(run, &kinds)? {
-                        heap_m.push_initial(i, run.key, run.tid);
+                        heap.push(i);
                     } else {
                         run.close();
                     }
                 }
-                heap_m.build();
+                heapify(&mut heap, |&a, &b| run_before(&runs, a, b));
                 let run_mem = (runs.len() as u64).saturating_mul(8192);
                 let base_merge = if tight_mem { budget / 3 } else { budget };
                 let merge_budget = base_merge.saturating_sub(run_mem).max(budget / 4);
-                while let Some(idx) = heap_m.peek_min() {
+                while let Some(&idx) = heap.first() {
                     let rowbuf = &*rows;
                     if rowbuf.n > 0 && rowbuf.mem_bytes >= merge_budget {
                         flush_rows_buf(index, layout, source, &mut rows, &mut part_writer, &mut part_gen, budget)?;
@@ -359,12 +362,11 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                         run.key.as_ptr(),
                         run.cells.as_ptr(),
                     )?;
-                    if run_read_row(run, &kinds)? {
-                        heap_m.update_head(run.key, run.tid);
-                    } else {
+                    if !run_read_row(run, &kinds)? {
                         run.close();
-                        heap_m.pop_head();
+                        heap.swap_remove(0);
                     }
+                    sift_down(&mut heap, 0, |&a, &b| run_before(&runs, a, b));
                 }
                 runs.clear();
                 sift_r3_pa_mem_release(budget);

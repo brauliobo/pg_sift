@@ -8,6 +8,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostScope;
+use sift_abi::heap::{sift_down, sift_up};
 const ADDED_MAX_MAX: usize = 4096;
 const SIFT_F2S_OWN_IN_MAX: usize = 65536;
 #[repr(C)]
@@ -160,35 +161,13 @@ pub unsafe fn sift_rs_f2b_added_keyset(
 }
 /* ---- 2. added.c ---- */
 fn heap_offer(h: &mut Vec<i64>, cap: usize, t: i64) {
-    if h.len() == cap {
-        if t <= h[0] {
-            return;
-        }
-        let mut i = 0usize;
-        loop {
-            let mut c = 2 * i + 1;
-            if c >= h.len() {
-                break;
-            }
-            if c + 1 < h.len() && h[c + 1] < h[c] {
-                c += 1;
-            }
-            if h[c] >= t {
-                break;
-            }
-            h[i] = h[c];
-            i = c;
-        }
-        h[i] = t;
-        return;
+    if h.len() < cap {
+        h.push(t);
+        sift_up(h, i64::lt);
+    } else if t > h[0] {
+        h[0] = t;
+        sift_down(h, 0, i64::lt);
     }
-    h.push(t);
-    let mut i = h.len() - 1;
-    while i > 0 && h[(i - 1) / 2] > t {
-        h[i] = h[(i - 1) / 2];
-        i = (i - 1) / 2;
-    }
-    h[i] = t;
 }
 pub unsafe fn sift_rs_f2b_added_null_time(
     sc: *mut HostScope,

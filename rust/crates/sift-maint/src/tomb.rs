@@ -366,45 +366,6 @@ pub const fn tomb_chan_same(
         && (old_base == new_base || new_base == FROZEN_XID)
 }
 
-/// Binary min-heap operations over run indices ordered by `(head_key(run), run)`.
-pub fn run_heap_sift_down(heap: &mut [u32], mut idx: usize, mut key_of: impl FnMut(u32) -> u64) {
-    let n = heap.len();
-    loop {
-        let left = 2 * idx + 1;
-        if left >= n {
-            break;
-        }
-        let right = left + 1;
-        let mut best = left;
-        if right < n {
-            let kl = key_of(heap[left]);
-            let kr = key_of(heap[right]);
-            if kr < kl || (kr == kl && heap[right] < heap[left]) {
-                best = right;
-            }
-        }
-        let ki = key_of(heap[idx]);
-        let kb = key_of(heap[best]);
-        if kb < ki || (kb == ki && heap[best] < heap[idx]) {
-            heap.swap(idx, best);
-            idx = best;
-        } else {
-            break;
-        }
-    }
-}
-
-/// Heapifies `heap` in place using `run_heap_sift_down`.
-pub fn run_heap_build(heap: &mut [u32], mut key_of: impl FnMut(u32) -> u64) {
-    let n = heap.len();
-    if n <= 1 {
-        return;
-    }
-    for i in (0..(n / 2)).rev() {
-        run_heap_sift_down(heap, i, &mut key_of);
-    }
-}
-
 /// Checks whether a chain walk exceeded the safe cycle bound (`steps > 1024 && steps > nblocks`).
 pub const fn chain_step_is_cycle(steps: u32, nblocks: u32, floor: u32) -> bool {
     steps > floor && steps > nblocks

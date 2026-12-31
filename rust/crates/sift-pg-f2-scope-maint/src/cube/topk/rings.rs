@@ -3,6 +3,7 @@ use super::monthmap::{
     monthmap_nmonths_inner,
 };
 use super::*;
+use sift_abi::heap::{sift_down, sift_up, sort_heap};
 pub unsafe fn sift_rs_f2a_scope_monthmap_granules(
     m: *const crate::cube::abi::SiftScopeMetaC,
     r: &SiftScopeL2RootC,
@@ -21,59 +22,21 @@ struct NewestSet<'a> {
 }
 impl<'a> NewestSet<'a> {
     #[inline]
-    fn cmp_item(a: &SiftScopeNewestC, b: &SiftScopeNewestC) -> i32 {
-        sift_newest_cmp(a, b)
-    }
-    fn sift_up(&mut self, mut i: usize) {
-        while i > 0 {
-            let p = (i - 1) / 2;
-            if Self::cmp_item(&self.e[i], &self.e[p]) < 0 {
-                self.e.swap(i, p);
-                i = p;
-            } else {
-                break;
-            }
-        }
-    }
-    fn sift_down_len(slice: &mut [SiftScopeNewestC], mut i: usize) {
-        let n = slice.len();
-        loop {
-            let l = 2 * i + 1;
-            let r = l + 1;
-            let mut m = i;
-            if l < n && Self::cmp_item(&slice[l], &slice[m]) < 0 {
-                m = l;
-            }
-            if r < n && Self::cmp_item(&slice[r], &slice[m]) < 0 {
-                m = r;
-            }
-            if m == i {
-                return;
-            }
-            slice.swap(i, m);
-            i = m;
-        }
+    fn older(a: &SiftScopeNewestC, b: &SiftScopeNewestC) -> bool {
+        sift_newest_cmp(a, b) < 0
     }
     fn offer(&mut self, c: SiftScopeNewestC) {
         if self.n < self.e.len() {
-            let idx = self.n;
-            self.e[idx] = c;
+            self.e[self.n] = c;
             self.n += 1;
-            self.sift_up(idx);
-        } else if self.n > 0 && Self::cmp_item(&c, &self.e[0]) > 0 {
+            sift_up(&mut self.e[..self.n], Self::older);
+        } else if self.n > 0 && Self::older(&self.e[0], &c) {
             self.e[0] = c;
-            Self::sift_down_len(&mut self.e[..self.n], 0);
+            sift_down(&mut self.e[..self.n], 0, Self::older);
         }
     }
     fn finish(&mut self) {
-        let mut n = self.n;
-        while n > 1 {
-            let top = self.e[0];
-            self.e[0] = self.e[n - 1];
-            Self::sift_down_len(&mut self.e[..n - 1], 0);
-            self.e[n - 1] = top;
-            n -= 1;
-        }
+        sort_heap(&mut self.e[..self.n], Self::older);
     }
 }
 #[inline]
@@ -129,7 +92,7 @@ unsafe fn scan_months(
                     },
                     |set, row| {
                         if scope_month_of(row.time) == bucket.month_id
-                            && bound.is_none_or(|b| NewestSet::cmp_item(&row, b) < 0)
+                            && bound.is_none_or(|b| NewestSet::older(&row, b))
                         {
                             set.offer(row);
                         }
@@ -248,7 +211,7 @@ unsafe fn ring_walk(
                 rows.as_mut_ptr(),
             )?;
             for &row in &rows[..nr as usize] {
-                if bound.is_none_or(|b| NewestSet::cmp_item(&row, b) < 0) {
+                if bound.is_none_or(|b| NewestSet::older(&row, b)) {
                     set.offer(row);
                 }
             }

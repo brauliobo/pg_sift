@@ -23,6 +23,7 @@ use crate::table::col::dict::SiftColValueC;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::heap::{heapify, sift_down};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -362,23 +363,6 @@ unsafe fn cursor_head(src: *mut crate::abi::src::SiftColSourceC, c: *mut ColCurs
         true
     }
 }
-fn heap_sift_down(a: &mut [u64], mut i: usize) {
-    let n = a.len();
-    loop {
-        let l = 2 * i + 1;
-        if l >= n {
-            break;
-        }
-        let r = l + 1;
-        let smallest = if r < n && a[r] < a[l] { r } else { l };
-        if a[smallest] < a[i] {
-            a.swap(i, smallest);
-            i = smallest;
-        } else {
-            break;
-        }
-    }
-}
 unsafe fn cursor_heap_top(src: *mut crate::abi::src::SiftColSourceC) -> Result<(), SiftError> {
     unsafe {
         let chead_p = &raw mut (*src).chead;
@@ -401,9 +385,7 @@ unsafe fn cursor_heap_top(src: *mut crate::abi::src::SiftColSourceC) -> Result<(
                 }
             }
             let slice = crate::guard::opt_slice_mut(chead, (*nchead).max(0) as usize);
-            for i in (0..slice.len() / 2).rev() {
-                heap_sift_down(slice, i);
-            }
+            heapify(slice, u64::lt);
             *hvalid = true;
         } else if *hstale {
             let i = (*chead as u32) as usize;
@@ -413,9 +395,7 @@ unsafe fn cursor_heap_top(src: *mut crate::abi::src::SiftColSourceC) -> Result<(
                 *nchead -= 1;
                 *chead = *chead.add(*nchead as usize);
             }
-            if *nchead > 0 {
-                heap_sift_down(crate::guard::opt_slice_mut(chead, (*nchead).max(0) as usize), 0);
-            }
+            sift_down(crate::guard::opt_slice_mut(chead, (*nchead).max(0) as usize), 0, u64::lt);
         }
         *hstale = false;
         Ok(())

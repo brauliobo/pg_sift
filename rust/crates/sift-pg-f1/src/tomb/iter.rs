@@ -11,9 +11,10 @@ use crate::tomb::tomb::as_tomb_slice;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::heap::{heapify, try_sift_down};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_maint::tomb::{SIFT_TOMB_CAP, SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY, run_heap_build, run_heap_sift_down};
+use sift_maint::tomb::{SIFT_TOMB_CAP, SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
 use sift_maint::tomb_alg::find_tomb_run;
 use sift_pg_base::host_result;
 /* ---- Iterators (`iter.c`) ---- */
@@ -168,7 +169,7 @@ pub(crate) unsafe fn sift_rs_f1_tomb_walk_begin(w: *mut CSiftTombWalk, t: *mut C
         }
         if wk.nheap > 1 {
             let hsl = opt_slice_mut(heap, wk.nheap as usize);
-            run_heap_build(hsl, |r| keys_cache[r as usize]);
+            heapify(hsl, |&a, &b| (keys_cache[a as usize], a) < (keys_cache[b as usize], b));
         }
         Ok(())
     }
@@ -206,22 +207,9 @@ fn tomb_walk_next_inner(w: &mut CSiftTombWalk) -> Result<*mut CSiftTomb, SiftErr
         }
         if w.nheap > 1 {
             let hsl = opt_slice_mut(w.heap, w.nheap as usize);
-            let mut err_seen: Option<SiftError> = None;
-            run_heap_sift_down(hsl, 0, |r| {
-                if err_seen.is_some() {
-                    return u64::MAX;
-                }
-                match walk_head_key(w.cur, r) {
-                    Ok(k) => k,
-                    Err(e) => {
-                        err_seen = Some(e);
-                        u64::MAX
-                    }
-                }
-            });
-            if let Some(e) = err_seen {
-                return Err(e);
-            }
+            try_sift_down(hsl, 0, |&a, &b| {
+                Ok::<_, SiftError>((walk_head_key(w.cur, a)?, a) < (walk_head_key(w.cur, b)?, b))
+            })?;
         }
         Ok(&mut w.copy)
     }

@@ -15,28 +15,8 @@ pub struct TailRow {
 }
 
 #[inline]
-const fn tail_newer(a: TailRow, b: TailRow) -> bool {
-    if a.time != b.time { a.time > b.time } else { a.row > b.row }
-}
-
-fn sift_down_oldest(h: &mut [TailRow], mut at: usize) {
-    let n = h.len();
-    let v = h[at];
-    loop {
-        let mut c = 2 * at + 1;
-        if c >= n {
-            break;
-        }
-        if c + 1 < n && tail_newer(h[c], h[c + 1]) {
-            c += 1;
-        }
-        if !tail_newer(v, h[c]) {
-            break;
-        }
-        h[at] = h[c];
-        at = c;
-    }
-    h[at] = v;
+fn tail_older(a: &TailRow, b: &TailRow) -> bool {
+    (a.time, a.row) < (b.time, b.row)
 }
 
 /// Selects up to `max` newest non-null `(val[i], i)` rows, returned newest-first.
@@ -55,28 +35,16 @@ pub fn select_tail_ring_topk(vals: &[i64], nulls: &[u8], max: usize, out: &mut [
         }
         let cand = TailRow { time: val, row: i as u32 };
         if heap.len() < cap {
-            let mut at = heap.len();
             heap.push(cand);
-            while at > 0 && tail_newer(heap[(at - 1) / 2], cand) {
-                heap[at] = heap[(at - 1) / 2];
-                at = (at - 1) / 2;
-            }
-            heap[at] = cand;
-        } else if tail_newer(cand, heap[0]) {
+            sift_up(&mut heap, tail_older);
+        } else if tail_older(&heap[0], &cand) {
             heap[0] = cand;
-            sift_down_oldest(&mut heap, 0);
+            sift_down(&mut heap, 0, tail_older);
         }
     }
-    let n = heap.len();
-    for k in (1..=n).rev() {
-        out[k - 1] = heap[0];
-        let last = heap[k - 1];
-        heap[0] = last;
-        if k > 1 {
-            sift_down_oldest(&mut heap[..k - 1], 0);
-        }
-    }
-    n
+    sort_heap(&mut heap, tail_older);
+    out[..heap.len()].copy_from_slice(&heap);
+    heap.len()
 }
 
 /// Collects non-null member IDs, sorts ascending, and deduplicates in place.
@@ -142,6 +110,7 @@ pub struct LeafShapeAcc {
 }
 
 use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_KEY_ALL_ABSENT, SIFT_ZONE_KEY_ALL_PRESENT, SIFT_ZONE_NONE};
+use sift_abi::heap::{sift_down, sift_up, sort_heap};
 
 impl LeafShapeAcc {
     /// Folds one granule zone into the accumulator (matches `include_zone` / `sift_f2s_leaf_shape`).

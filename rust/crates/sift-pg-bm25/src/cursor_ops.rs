@@ -260,7 +260,7 @@ impl CurHost for FfiCurHost {
         unsafe { (*Self::cur_ref(id).u.op.hp) as usize }
     }
     fn or_heap_sift_down(&mut self, id: usize, hlen: usize, i: usize) {
-        unsafe { sift_rs_or_sift_down(Self::cur_ref(id).u.op.hp, hlen as i32, i as i32) };
+        unsafe { sift_rs_or_sift_down(Self::cur_ref(id).u.op.hp, hlen, i) };
     }
     fn or_heap_park_top(&mut self, id: usize, new_hlen: usize) {
         unsafe {

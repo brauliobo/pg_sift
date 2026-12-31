@@ -4,6 +4,7 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::heap::{heapify, sift_down};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::shm::bm25_eval_par::{
@@ -333,23 +334,8 @@ unsafe fn par_src_refill(
         Ok(n > 0)
     }
 }
-fn heap_sift_down(heap: &mut [usize], mut i: usize, srcs: &[ParMergeSrc]) {
-    let n = heap.len();
-    loop {
-        let l = 2 * i + 1;
-        if l >= n {
-            break;
-        }
-        let (r, mut best) = (l + 1, l);
-        if r < n && par_hit_before(srcs[heap[r]].cur(), srcs[heap[l]].cur()) {
-            best = r;
-        }
-        if !par_hit_before(srcs[heap[best]].cur(), srcs[heap[i]].cur()) {
-            break;
-        }
-        heap.swap(i, best);
-        i = best;
-    }
+fn src_before(srcs: &[ParMergeSrc], a: usize, b: usize) -> bool {
+    par_hit_before(srcs[a].cur(), srcs[b].cur())
 }
 pub(crate) unsafe fn par_merge_stream_res(
     par: *mut CSiftPar,
@@ -401,11 +387,7 @@ pub(crate) unsafe fn par_merge_stream_res(
             }
         }
         if err_res.is_ok() {
-            let mut idx = heap.len() / 2;
-            while idx > 0 {
-                idx -= 1;
-                heap_sift_down(&mut heap, idx, &srcs);
-            }
+            heapify(&mut heap, |&a, &b| src_before(&srcs, a, b));
             while !heap.is_empty() {
                 let top = heap[0];
                 let h = *srcs[top].cur();
@@ -421,19 +403,16 @@ pub(crate) unsafe fn par_merge_stream_res(
                     break;
                 }
                 match par_src_refill(par, &mut srcs[top], self_next, self_arg, self_buf) {
-                    Ok(true) => heap_sift_down(&mut heap, 0, &srcs),
+                    Ok(true) => {}
                     Ok(false) => {
-                        let last = heap.pop().unwrap_or(0);
-                        if !heap.is_empty() {
-                            heap[0] = last;
-                            heap_sift_down(&mut heap, 0, &srcs);
-                        }
+                        heap.swap_remove(0);
                     }
                     Err(e) => {
                         err_res = Err(e);
                         break;
                     }
                 }
+                sift_down(&mut heap, 0, |&a, &b| src_before(&srcs, a, b));
             }
         }
         par_stream_set_done(sh);

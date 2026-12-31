@@ -18,9 +18,9 @@ pub mod source_merge;
 
 pub use frontier::{
     FrontierBound, FrontierGran, FrontierPart, OrdWin, PrefetchSpans, RescanBound, attr_num64_scale, dyn_int_range,
-    live_rows_mask, ord_cur_granule_lookup, ord_fan_in_window, ord_heap_heapify, ord_heap_sift_down, ord_req_keep,
-    ord_row_cmp_keys, range_bound_limits, rescan_rows_window, router_is_sparse, sort_frontier_grans,
-    sort_frontier_parts, store_attr_leaves, table_dict_leaves_mask,
+    live_rows_mask, ord_cur_granule_lookup, ord_fan_in_window, ord_req_keep, ord_row_cmp_keys, range_bound_limits,
+    rescan_rows_window, router_is_sparse, sort_frontier_grans, sort_frontier_parts, store_attr_leaves,
+    table_dict_leaves_mask,
 };
 pub use sink_pull::{
     SIFT_COLTAG_ARRAY, SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_JNULL, SIFT_COLTAG_NONE, SIFT_COLTAG_NUMBER,

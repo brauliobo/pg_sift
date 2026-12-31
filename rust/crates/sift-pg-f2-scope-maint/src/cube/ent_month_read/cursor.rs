@@ -444,41 +444,6 @@ impl EmSecCur {
 }
 
 #[inline]
-fn em_secheap_before(cur: &[EmSecCur], a: usize, b: usize) -> bool {
+pub(super) fn em_secheap_before(cur: &[EmSecCur], a: usize, b: usize) -> bool {
     em_key_cmp(&cur[a].k, &cur[b].k) == Ordering::Less
-}
-
-pub(super) fn em_secheap_push(heap: &mut Vec<usize>, val: usize, cur: &[EmSecCur]) {
-    let mut i = heap.len();
-    heap.push(val);
-    while i > 0 {
-        let p = (i - 1) / 2;
-        if em_secheap_before(cur, heap[i], heap[p]) {
-            heap.swap(i, p);
-            i = p;
-        } else {
-            break;
-        }
-    }
-}
-
-pub(super) fn em_secheap_sift_down(heap: &mut [usize], mut i: usize, cur: &[EmSecCur]) {
-    let n = heap.len();
-    loop {
-        let l = 2 * i + 1;
-        if l >= n {
-            break;
-        }
-        let r = l + 1;
-        let mut best = l;
-        if r < n && em_secheap_before(cur, heap[r], heap[l]) {
-            best = r;
-        }
-        if em_secheap_before(cur, heap[best], heap[i]) {
-            heap.swap(i, best);
-            i = best;
-        } else {
-            break;
-        }
-    }
 }

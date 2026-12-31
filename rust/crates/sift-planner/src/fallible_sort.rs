@@ -1,6 +1,8 @@
 //! Pure-Rust fallible introsort (insertion + median-of-three quicksort + heapsort)
 //! and two-way merge kernels shared by `SiftBlockSort` and `Sift Sort`.
 
+use sift_abi::heap::{try_heapify, try_sort_heap};
+
 /// Fallible introsort with optional cooperative cancellation check `stopped`.
 pub fn fallible_introsort_stoppable<T, E, Cmp, Stop>(
     slice: &mut [T],
@@ -42,44 +44,6 @@ where
     Ok(())
 }
 
-fn sift_down<T, E, Cmp>(slice: &mut [T], n: usize, mut i: usize, cmp: &mut Cmp) -> Result<(), E>
-where
-    Cmp: FnMut(&T, &T) -> Result<i32, E>,
-{
-    loop {
-        let mut largest = i;
-        let l = 2 * i + 1;
-        let r = l + 1;
-        if l < n && cmp(&slice[l], &slice[largest])? > 0 {
-            largest = l;
-        }
-        if r < n && cmp(&slice[r], &slice[largest])? > 0 {
-            largest = r;
-        }
-        if largest == i {
-            break;
-        }
-        slice.swap(i, largest);
-        i = largest;
-    }
-    Ok(())
-}
-
-fn heapsort<T, E, Cmp>(slice: &mut [T], cmp: &mut Cmp) -> Result<(), E>
-where
-    Cmp: FnMut(&T, &T) -> Result<i32, E>,
-{
-    let n = slice.len();
-    for i in (0..(n / 2)).rev() {
-        sift_down(slice, n, i, cmp)?;
-    }
-    for i in (1..n).rev() {
-        slice.swap(0, i);
-        sift_down(slice, i, 0, cmp)?;
-    }
-    Ok(())
-}
-
 fn introsort_impl<T, E, Cmp, Stop>(
     mut slice: &mut [T],
     mut depth: i32,
@@ -95,7 +59,9 @@ where
             return Ok(());
         }
         if depth <= 0 {
-            return heapsort(slice, cmp);
+            let mut after = |a: &T, b: &T| Ok(cmp(a, b)? > 0);
+            try_heapify(slice, &mut after)?;
+            return try_sort_heap(slice, after);
         }
         depth -= 1;
         let last = slice.len() - 1;

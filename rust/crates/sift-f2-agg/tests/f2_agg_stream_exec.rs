@@ -2,10 +2,9 @@
 
 use sift_f2_agg::scan::{
     FrontierBound, FrontierGran, FrontierPart, PrefetchSpans, RescanBound, attr_num64_scale, dyn_int_range,
-    init_live_mask, jtype_name, live_any, live_rows_mask, live_slice_any, ord_fan_in_window, ord_heap_heapify,
-    ord_heap_sift_down, poison_parents_from_exc, pull_gen_skipped, push_unique_leaf, range_bound_limits,
-    rescan_rows_window, router_is_sparse, sort_frontier_grans, sort_frontier_parts, store_attr_leaves,
-    table_dict_leaves_mask,
+    init_live_mask, jtype_name, live_any, live_rows_mask, live_slice_any, ord_fan_in_window, poison_parents_from_exc,
+    pull_gen_skipped, push_unique_leaf, range_bound_limits, rescan_rows_window, router_is_sparse, sort_frontier_grans,
+    sort_frontier_parts, store_attr_leaves, table_dict_leaves_mask,
 };
 use sift_f2_agg::two_preagg::{
     InjKeyCell, InjKeySet, MvccEntryVerdict, SlabPullColKey, common_grouping_key_mask, eval_mvcc_cache_entry,
@@ -115,25 +114,12 @@ fn sink_pull_bitmasks_jtype_and_parent_poisoning() {
 }
 
 #[test]
-fn ord_stream_heap_budget_router_and_injective_set() {
+fn ord_stream_budget_router_and_injective_set() {
     assert!(ord_fan_in_window(4096, 612, 48, 4).is_some());
     assert_eq!(ord_fan_in_window(64, 612, 48, 100), None);
     assert!(router_is_sparse(100, 1000));
     assert!(router_is_sparse(300, 3000));
     assert!(!router_is_sparse(300, 1000));
-
-    let keys = [40i32, 10, 30, 20, 50];
-    let mut heap = [0i32, 1, 2, 3, 4];
-    ord_heap_heapify(&mut heap, |a, b| keys[a as usize] < keys[b as usize]);
-    let mut popped = Vec::new();
-    let mut len = heap.len();
-    while len > 0 {
-        popped.push(keys[heap[0] as usize]);
-        len -= 1;
-        heap[0] = heap[len];
-        ord_heap_sift_down(&mut heap[..len], 0, |a, b| keys[a as usize] < keys[b as usize]);
-    }
-    assert_eq!(popped, vec![10, 20, 30, 40, 50]);
 
     assert_eq!(common_grouping_key_mask(&[0b111, 0b101]), 0b101);
     let mut set = InjKeySet::with_capacity(8, 2);

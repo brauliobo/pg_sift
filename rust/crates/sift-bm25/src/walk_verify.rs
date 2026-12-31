@@ -9,6 +9,7 @@ use crate::dict::{
 use crate::varint::align4;
 use core::cmp::Ordering;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
+use sift_abi::heap::{sift_down, sift_up};
 use sift_abi::varint::varint_len;
 
 use crate::bitmap::{tid_blk, tid_gid};
@@ -84,8 +85,8 @@ fn bound_entry_ord(a: &CLive2BoundEntry, b: &CLive2BoundEntry) -> Ordering {
 }
 
 #[inline]
-fn cand_score_ord(a: &BoundCand, b: &BoundCand) -> Ordering {
-    b.score.cmp(&a.score).then_with(|| bound_entry_ord(&a.ent, &b.ent))
+fn worse(a: &BoundCand, b: &BoundCand) -> bool {
+    b.score.cmp(&a.score).then_with(|| bound_entry_ord(&a.ent, &b.ent)).is_gt()
 }
 
 /// Top-K bound override candidate collector (`sift_seg_refresh_bounds`).
@@ -108,42 +109,11 @@ impl BoundHeap {
         }
         if self.heap.len() < self.max_cand {
             self.heap.push(c);
-            let mut pos = self.heap.len() - 1;
-            while pos > 0 {
-                let parent = (pos - 1) >> 1;
-                if cand_score_ord(&c, &self.heap[parent]) != Ordering::Greater {
-                    break;
-                }
-                self.heap[pos] = self.heap[parent];
-                pos = parent;
-            }
-            self.heap[pos] = c;
-            return;
+            sift_up(&mut self.heap, worse);
+        } else if worse(&self.heap[0], &c) {
+            self.heap[0] = c;
+            sift_down(&mut self.heap, 0, worse);
         }
-        if cand_score_ord(&self.heap[0], &c) != Ordering::Greater {
-            return;
-        }
-        let mut pos = 0usize;
-        let n = self.heap.len();
-        while pos * 2 + 1 < n {
-            let left = pos * 2 + 1;
-            let mut worst = pos;
-            if cand_score_ord(&self.heap[left], &c) == Ordering::Greater {
-                worst = left;
-            }
-            if left + 1 < n {
-                let cur_worst = if worst == pos { &c } else { &self.heap[worst] };
-                if cand_score_ord(&self.heap[left + 1], cur_worst) == Ordering::Greater {
-                    worst = left + 1;
-                }
-            }
-            if worst == pos {
-                break;
-            }
-            self.heap[pos] = self.heap[worst];
-            pos = worst;
-        }
-        self.heap[pos] = c;
     }
 
     #[must_use]

@@ -1,3 +1,5 @@
+use sift_abi::heap::{sift_down, sift_up, sort_heap};
+
 pub(crate) const SIFT_KERN_UB_SLACK: f64 = 1.0 / 4096.0;
 pub(crate) const SIFT_KERN_UB_SLACK_TERM: f64 = 1.0 / 1_048_576.0;
 
@@ -132,62 +134,19 @@ pub fn tf_encode_slice(
     }
 }
 
-/// Restores min-heap invariant on `hits` starting at index `i` (worst hit at root).
-pub(crate) fn topk_sift_down_by<T: Copy>(hits: &mut [T], mut i: usize, better: impl Fn(&T, &T) -> bool) {
-    let n = hits.len();
-    if i >= n {
-        return;
-    }
-    let x = hits[i];
-    let top = i;
-    loop {
-        let mut c = 2 * i + 1;
-        if c >= n {
-            break;
-        }
-        if c + 1 < n && better(&hits[c], &hits[c + 1]) {
-            c += 1;
-        }
-        hits[i] = hits[c];
-        i = c;
-    }
-    while i > top {
-        let p = (i - 1) / 2;
-        if !better(&hits[p], &x) {
-            break;
-        }
-        hits[i] = hits[p];
-        i = p;
-    }
-    hits[i] = x;
-}
-
 /// Pushes `entry` into an in-place min-heap slice `hits` of capacity `k`.
 pub fn topk_push_by<T: Copy>(hits: &mut [T], n: &mut usize, k: usize, entry: T, better: impl Fn(&T, &T) -> bool) {
     if *n == k {
         hits[0] = entry;
-        topk_sift_down_by(&mut hits[..k], 0, better);
+        sift_down(&mut hits[..k], 0, |a, b| better(b, a));
         return;
     }
-    let mut i = *n;
+    hits[*n] = entry;
     *n += 1;
-    while i > 0 {
-        let p = (i - 1) / 2;
-        if !better(&hits[p], &entry) {
-            break;
-        }
-        hits[i] = hits[p];
-        i = p;
-    }
-    hits[i] = entry;
+    sift_up(&mut hits[..*n], |a, b| better(b, a));
 }
 
 /// Heapsorts `hits` in place into best-first order according to `better`.
 pub fn topk_sort_by<T: Copy>(hits: &mut [T], better: impl Fn(&T, &T) -> bool) {
-    let mut i = hits.len();
-    while i > 1 {
-        i -= 1;
-        hits.swap(0, i);
-        topk_sift_down_by(&mut hits[..i], 0, &better);
-    }
+    sort_heap(hits, |a, b| better(b, a));
 }

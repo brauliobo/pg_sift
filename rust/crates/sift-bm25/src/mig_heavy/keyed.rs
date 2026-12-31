@@ -4,6 +4,7 @@
 //! the ranker scores just those, and they come back ordered by keys, score and entry.
 
 use core::cmp::Ordering;
+use sift_abi::heap::{try_heapify, try_sift_down, try_sift_up, try_sort_heap};
 
 use sift_host::SiftError;
 
@@ -46,56 +47,6 @@ pub trait KeyedHost {
     fn rank_end(&mut self) -> Result<(), SiftError>;
 }
 
-fn sift_down<T: Copy>(
-    heap: &mut [T],
-    mut at: usize,
-    cmp: &mut impl FnMut(T, T) -> Result<Ordering, SiftError>,
-) -> Result<(), SiftError> {
-    while 2 * at + 1 < heap.len() {
-        let mut child = 2 * at + 1;
-        if child + 1 < heap.len() && cmp(heap[child + 1], heap[child])?.is_gt() {
-            child += 1;
-        }
-        if !cmp(heap[child], heap[at])?.is_gt() {
-            break;
-        }
-        heap.swap(at, child);
-        at = child;
-    }
-    Ok(())
-}
-
-fn sift_up<T: Copy>(
-    heap: &mut [T],
-    mut at: usize,
-    cmp: &mut impl FnMut(T, T) -> Result<Ordering, SiftError>,
-) -> Result<(), SiftError> {
-    while at > 0 {
-        let parent = (at - 1) / 2;
-        if !cmp(heap[at], heap[parent])?.is_gt() {
-            break;
-        }
-        heap.swap(at, parent);
-        at = parent;
-    }
-    Ok(())
-}
-
-/// Ascending heap sort under a comparison that can fail.
-fn try_sort<T: Copy>(
-    items: &mut [T],
-    cmp: &mut impl FnMut(T, T) -> Result<Ordering, SiftError>,
-) -> Result<(), SiftError> {
-    for at in (0..items.len() / 2).rev() {
-        sift_down(items, at, cmp)?;
-    }
-    for end in (1..items.len()).rev() {
-        items.swap(0, end);
-        sift_down(&mut items[..end], 0, cmp)?;
-    }
-    Ok(())
-}
-
 /// The best rows so far as a heap with the worst keys at the top, and how many entries are tied with those.
 struct KeyTop<R> {
     heap: Vec<KeyedRow<R>>,
@@ -113,8 +64,7 @@ impl<R: Copy> KeyTop<R> {
         if self.heap.len() < kheld {
             let row = Self::keep(h, self.heap.len() + 1, tid)?;
             self.heap.push(row);
-            let last = self.heap.len() - 1;
-            return sift_up(&mut self.heap, last, &mut |a, b| h.compare(a.row, b.row));
+            return try_sift_up(&mut self.heap, |a, b| Ok(h.compare(a.row, b.row)?.is_gt()));
         }
         let worst = self.heap[0];
         match h.compare_candidate(worst.row)? {
@@ -133,7 +83,7 @@ impl<R: Copy> KeyTop<R> {
     fn replace_worst<H: KeyedHost<Row = R>>(&mut self, h: &mut H, tid: u64) -> Result<(), SiftError> {
         let worst = self.heap[0];
         self.heap[0] = Self::keep(h, self.heap.len() + 1, tid)?;
-        sift_down(&mut self.heap, 0, &mut |a, b| h.compare(a.row, b.row))?;
+        try_sift_down(&mut self.heap, 0, |a, b| Ok::<_, SiftError>(h.compare(a.row, b.row)?.is_gt()))?;
         if h.compare(worst.row, self.heap[0].row)?.is_eq() {
             self.add_tie(h, worst.tid)?;
         } else if self.ties > 0 {
@@ -218,10 +168,11 @@ pub fn keyed_round<H: KeyedHost>(h: &mut H, kheld: usize) -> Result<KeyedRound<H
     if !rows.is_empty() {
         score_rows(h, &mut rows, ties)?;
     }
-    try_sort(&mut rows, &mut |a, b| {
-        let keys = h.compare(a.row, b.row)?;
-        Ok(if precedes(keys, a.score, a.tid, b.score, b.tid) { Ordering::Less } else { Ordering::Greater })
-    })?;
+    let mut after = |a: &KeyedRow<_>, b: &KeyedRow<_>| {
+        Ok::<_, SiftError>(!precedes(h.compare(a.row, b.row)?, a.score, a.tid, b.score, b.tid))
+    };
+    try_heapify(&mut rows, &mut after)?;
+    try_sort_heap(&mut rows, after)?;
     let complete = seen == rows.len() as u64 + ties;
     Ok(KeyedRound { rows, ties, complete })
 }

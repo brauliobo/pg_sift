@@ -2,10 +2,6 @@
 //! carried-lineage deduplication, and column-selection algorithms
 //! (`src/col/f2/proj/{scan,am}.c`).
 
-use core::cmp::Ordering;
-
-use crate::wire::SIFT_BOUND_BYTES;
-
 /// Initial progressive decode window size (`PROJ_WIN_FIRST`).
 pub(crate) const PROJ_WIN_FIRST: i32 = 64;
 
@@ -57,57 +53,6 @@ pub fn next_window_bounds(backward: bool, lo: u16, hi: u16, gn: u16, nwin: i32) 
 pub const fn window_use_point_decode(lo: u16, hi: u16, gn: u16) -> bool {
     let span = hi.saturating_sub(lo) as i32;
     span <= PROJ_POINT_ROWS_MAX && span < gn as i32
-}
-
-/// Compares two spilled projection run heads by `(key[40], tid)`.
-#[inline]
-pub(crate) fn proj_run_cmp(
-    a_key: &[u8; SIFT_BOUND_BYTES],
-    a_tid: u64,
-    b_key: &[u8; SIFT_BOUND_BYTES],
-    b_tid: u64,
-) -> Ordering {
-    a_key.cmp(b_key).then_with(|| a_tid.cmp(&b_tid))
-}
-
-/// Restores min-heap property in `heap` starting at `start`, where each heap
-/// element is an index into parallel `keys` and `tids` arrays.
-pub fn proj_heap_sift_down(heap: &mut [i32], keys: &[[u8; SIFT_BOUND_BYTES]], tids: &[u64], mut i: usize) {
-    let n = heap.len();
-    let is_better = |cand_idx: usize, cur_idx: usize| -> bool {
-        let ci = cand_idx;
-        let bi = cur_idx;
-        ci < keys.len()
-            && bi < keys.len()
-            && ci < tids.len()
-            && bi < tids.len()
-            && proj_run_cmp(&keys[ci], tids[ci], &keys[bi], tids[bi]) == Ordering::Less
-    };
-    loop {
-        let l = 2 * i + 1;
-        let r = l + 1;
-        let mut best = i;
-        if l < n && is_better(heap[l] as usize, heap[best] as usize) {
-            best = l;
-        }
-        if r < n && is_better(heap[r] as usize, heap[best] as usize) {
-            best = r;
-        }
-        if best == i {
-            break;
-        }
-        heap.swap(i, best);
-        i = best;
-    }
-}
-
-/// Builds a min-heap in place over `heap`.
-pub fn proj_heap_build(heap: &mut [i32], keys: &[[u8; SIFT_BOUND_BYTES]], tids: &[u64]) {
-    let mut i = heap.len() / 2;
-    while i > 0 {
-        i -= 1;
-        proj_heap_sift_down(heap, keys, tids, i);
-    }
 }
 
 /// Sorts `(derived_gen, orig_index)` pairs ascending by `derived_gen` and returns
@@ -372,55 +317,6 @@ impl ProjCursorState {
         } else {
             self.r = if self.backward { (hi as i32) - 1 } else { lo as i32 };
             self.r0 = 0;
-        }
-    }
-}
-
-/// Safe min-heap for k-way merging spilled projection runs by `(key[40], tid)`.
-#[derive(Clone, Debug, Default)]
-pub struct ProjRunMergeHeap {
-    keys: Vec<[u8; SIFT_BOUND_BYTES]>,
-    tids: Vec<u64>,
-    heap: Vec<i32>,
-}
-
-impl ProjRunMergeHeap {
-    pub fn with_runs(nruns: usize) -> Self {
-        Self { keys: vec![[0u8; SIFT_BOUND_BYTES]; nruns], tids: vec![0u64; nruns], heap: Vec::with_capacity(nruns) }
-    }
-
-    pub fn push_initial(&mut self, run_idx: usize, key: [u8; SIFT_BOUND_BYTES], tid: u64) {
-        self.keys[run_idx] = key;
-        self.tids[run_idx] = tid;
-        self.heap.push(run_idx as i32);
-    }
-
-    pub fn build(&mut self) {
-        proj_heap_build(&mut self.heap, &self.keys, &self.tids);
-    }
-
-    #[inline]
-    pub fn peek_min(&self) -> Option<usize> {
-        self.heap.first().map(|&idx| idx as usize)
-    }
-
-    pub fn update_head(&mut self, key: [u8; SIFT_BOUND_BYTES], tid: u64) {
-        if let Some(&idx) = self.heap.first() {
-            let u = idx as usize;
-            self.keys[u] = key;
-            self.tids[u] = tid;
-            proj_heap_sift_down(&mut self.heap, &self.keys, &self.tids, 0);
-        }
-    }
-
-    pub fn pop_head(&mut self) {
-        if self.heap.is_empty() {
-            return;
-        }
-        let last = self.heap.pop().unwrap_or(0);
-        if !self.heap.is_empty() {
-            self.heap[0] = last;
-            proj_heap_sift_down(&mut self.heap, &self.keys, &self.tids, 0);
         }
     }
 }

@@ -6,8 +6,10 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_abi::heap::{try_sift_down, try_sift_up};
 use sift_host::SiftError;
 pub use sift_pg_base::abi::agg_types::CSiftAggTopKItem;
+use sift_pg_base::guard::opt_slice_mut;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 struct TopRow {
@@ -91,6 +93,12 @@ fn rows_cmp(t: &CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<i32, SiftError> {
     }
     Ok(0)
 }
+fn row_after(t: &CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<bool, SiftError> {
+    rows_cmp(t, a, b).map(|c| c > 0)
+}
+unsafe fn restore_top(t: &CSiftGTopK, n: usize) -> Result<(), SiftError> {
+    try_sift_down(unsafe { opt_slice_mut(t.rows, n) }, 0, |a, b| row_after(t, a, b))
+}
 pub unsafe fn grow_pg_array<T>(
     cx: *mut HostMemCtx,
     ptr: &mut *mut T,
@@ -102,61 +110,6 @@ pub unsafe fn grow_pg_array<T>(
     *ptr = p.cast();
     *cap = new_cap;
     Ok(())
-}
-fn heap_cmp_gt(t: &mut CSiftGTopK, a: &TopRow, b: &TopRow) -> Result<bool, SiftError> {
-    rows_cmp(t, a, b).map(|c| c > 0)
-}
-fn sift_with_hole(
-    t: &mut CSiftGTopK,
-    mut idx: usize,
-    mut step: impl FnMut(&mut CSiftGTopK, usize, &TopRow) -> Result<Option<usize>, SiftError>,
-) -> Result<(), SiftError> {
-    unsafe {
-        let item = *t.rows.add(idx);
-        let result = loop {
-            match step(t, idx, &item) {
-                Ok(Some(next)) => {
-                    *t.rows.add(idx) = *t.rows.add(next);
-                    idx = next;
-                }
-                Ok(None) => break Ok(()),
-                Err(e) => break Err(e),
-            }
-        };
-        *t.rows.add(idx) = item;
-        result
-    }
-}
-fn sift_up(t: &mut CSiftGTopK, idx: usize) -> Result<(), SiftError> {
-    unsafe {
-        sift_with_hole(t, idx, |t, cur, item| {
-            if cur == 0 {
-                return Ok(None);
-            }
-            let parent = (cur - 1) >> 1;
-            let p = *t.rows.add(parent);
-            Ok(heap_cmp_gt(t, item, &p)?.then_some(parent))
-        })
-    }
-}
-fn sift_down(t: &mut CSiftGTopK, idx: usize, n: usize) -> Result<(), SiftError> {
-    unsafe {
-        sift_with_hole(t, idx, |t, cur, item| {
-            let left = (cur << 1) + 1;
-            if left >= n {
-                return Ok(None);
-            }
-            let (right, mut best) = (left + 1, left);
-            if right < n {
-                let (lv, rv) = (*t.rows.add(left), *t.rows.add(right));
-                if heap_cmp_gt(t, &rv, &lv)? {
-                    best = right;
-                }
-            }
-            let bv = *t.rows.add(best);
-            Ok(heap_cmp_gt(t, &bv, item)?.then_some(best))
-        })
-    }
 }
 unsafe fn fill_row(
     t: &mut CSiftGTopK,
@@ -235,8 +188,7 @@ unsafe fn ties_put(t: &mut CSiftGTopK, values: *const u64, isnull: *const bool, 
             }
         }
         *t.rows = fresh;
-        let n = t.n as usize;
-        sift_down(t, 0, n)?;
+        restore_top(t, t.n as usize)?;
         let new_worst = *t.rows;
         match rows_cmp(t, &old, &new_worst) {
             Ok(0) => tie_add(t, old),
@@ -396,11 +348,11 @@ pub unsafe fn sift_rs_gtopk_put(t: &mut CSiftGTopK, values: *const u64, isnull: 
                 let nr = resize(t.rows.cast(), ncap * size_of::<TopRow>())?;
                 t.rows = nr.cast();
             }
-            let (idx, mut row) = (t.n as usize, TopRow::default());
+            let mut row = TopRow::default();
             fill_row(t, &mut row, values, isnull, total)?;
-            *t.rows.add(idx) = row;
+            *t.rows.add(t.n as usize) = row;
             t.n += 1;
-            return sift_up(t, idx);
+            return try_sift_up(opt_slice_mut(t.rows, t.n as usize), |a, b| row_after(t, a, b));
         }
         if t.ties {
             return ties_put(t, values, isnull, total);
@@ -408,8 +360,7 @@ pub unsafe fn sift_rs_gtopk_put(t: &mut CSiftGTopK, values: *const u64, isnull: 
         let mut root = *t.rows;
         fill_row(t, &mut root, values, isnull, total)?;
         *t.rows = root;
-        let n = t.n as usize;
-        sift_down(t, 0, n)
+        restore_top(t, t.n as usize)
     }
 }
 pub unsafe fn sift_rs_gtopk_finish(t: &mut CSiftGTopK) -> Result<(), SiftError> {
@@ -421,7 +372,7 @@ pub unsafe fn sift_rs_gtopk_finish(t: &mut CSiftGTopK) -> Result<(), SiftError> 
         while n > 1 {
             check_interrupts()?;
             ptr::swap(t.rows, t.rows.add(n - 1));
-            sift_down(t, 0, n - 1)?;
+            restore_top(t, n - 1)?;
             n -= 1;
         }
     }

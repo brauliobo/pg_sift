@@ -13,6 +13,7 @@ use crate::plan::consts::SEEK_SET;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::heap::{try_heapify, try_sift_down};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
@@ -295,27 +296,8 @@ unsafe fn mrun_cmp(s: &mut CSiftBlockSort, ia: u32, ib: u32) -> Result<i32, Sift
         })
     }
 }
-unsafe fn heap_sift_down(s: &mut CSiftBlockSort, mut i: u32) -> Result<(), SiftError> {
-    unsafe {
-        let heap = opt_slice_mut(s.heap, s.heap_n as usize);
-        while 2 * i + 1 < s.heap_n {
-            let l = 2 * i + 1;
-            let (r, mut best) = (l + 1, l);
-            if r < s.heap_n {
-                let (hr, hl) = (heap[r as usize], heap[l as usize]);
-                if mrun_cmp(s, hr, hl)? < 0 {
-                    best = r;
-                }
-            }
-            let (hi_val, hb_val) = (heap[i as usize], heap[best as usize]);
-            if mrun_cmp(s, hi_val, hb_val)? <= 0 {
-                break;
-            }
-            heap.swap(i as usize, best as usize);
-            i = best;
-        }
-        Ok(())
-    }
+unsafe fn restore_heap_top(s: &mut CSiftBlockSort) -> Result<(), SiftError> {
+    unsafe { try_sift_down(opt_slice_mut(s.heap, s.heap_n as usize), 0, |&a, &b| Ok(mrun_cmp(s, a, b)? < 0)) }
 }
 pub unsafe fn heap_init_runs(s: &mut CSiftBlockSort, nruns: u32) -> Result<(), SiftError> {
     unsafe {
@@ -346,11 +328,7 @@ pub unsafe fn heap_init_runs(s: &mut CSiftBlockSort, nruns: u32) -> Result<(), S
                 s.heap_n += 1;
             }
         }
-        let mut i = s.heap_n / 2;
-        while i > 0 {
-            heap_sift_down(s, i - 1)?;
-            i -= 1;
-        }
+        try_heapify(opt_slice_mut(s.heap, s.heap_n as usize), |&a, &b| Ok::<_, SiftError>(mrun_cmp(s, a, b)? < 0))?;
         let _ = bsort_memory(s);
         Ok(())
     }
@@ -376,13 +354,13 @@ pub unsafe fn heap_next_row(s: &mut CSiftBlockSort) -> Result<Option<(*const u8,
             let r = s.heap_top_run;
             s.heap_pop_pending = false;
             if mrun_advance(s, r as usize)? {
-                heap_sift_down(s, 0)?;
+                restore_heap_top(s)?;
             } else {
                 s.heap_n -= 1;
                 if s.heap_n > 0 {
                     let heap = opt_slice_mut(s.heap, s.nmruns as usize);
                     heap[0] = heap[s.heap_n as usize];
-                    heap_sift_down(s, 0)?;
+                    restore_heap_top(s)?;
                 }
             }
         }

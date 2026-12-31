@@ -22,9 +22,8 @@ use sift_f2_l0::p1_observe::{
     tags_have_exc, xorshift64,
 };
 use sift_f2_l0::proj_algo::{
-    next_window_bounds, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode, proj_heap_build,
-    proj_heap_sift_down, proj_leaves_unique, proj_mark_read_columns, proj_oid_fixed_orderable, win_width, window_rows,
-    window_use_point_decode,
+    next_window_bounds, proj_carried_sort_unique, proj_cell_hdr, proj_cell_hdr_decode, proj_leaves_unique,
+    proj_mark_read_columns, proj_oid_fixed_orderable, win_width, window_rows, window_use_point_decode,
 };
 use sift_f2_l0::rowbuf_algo::{
     apply_perm_copy, build_generic_perm, build_int_keyed_perm, cmp_nulls, first_key_image_int, gather_elem_spans,
@@ -59,21 +58,6 @@ fn proj_algo_window_heap_and_validation() {
     assert_eq!(next_window_bounds(true, 100, 100, 1000, 1), (0, 100));
     assert!(window_use_point_decode(0, 64, 1000));
     assert!(!window_use_point_decode(0, 1000, 1000));
-
-    let mut k0 = [0u8; SIFT_BOUND_BYTES];
-    let mut k1 = [0u8; SIFT_BOUND_BYTES];
-    let mut k2 = [0u8; SIFT_BOUND_BYTES];
-    k0[0] = 30;
-    k1[0] = 10;
-    k2[0] = 10;
-    let keys = [k0, k1, k2];
-    let tids = [100u64, 50, 25];
-    let mut heap = [0, 1, 2];
-    proj_heap_build(&mut heap, &keys, &tids);
-    assert_eq!(heap[0], 2);
-    heap[0] = heap[2];
-    proj_heap_sift_down(&mut heap[..2], &keys, &tids, 0);
-    assert_eq!(heap[0], 1);
 
     let mut pairs = [(30, 0), (10, 1), (20, 2)];
     assert!(proj_carried_sort_unique(&mut pairs));

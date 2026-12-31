@@ -1,5 +1,6 @@
-use super::cursor::{EmSecCur, em_secheap_push, em_secheap_sift_down};
+use super::cursor::{EmSecCur, em_secheap_before};
 use super::*;
+use sift_abi::heap::{sift_down, sift_up};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 
@@ -7,15 +8,10 @@ use sift_pg_base::zero::FromZeros;
 unsafe fn advance_secheap(heap: &mut Vec<usize>, cur: &mut [EmSecCur], idx: usize) -> Result<(), SiftError> {
     unsafe {
         cur[idx].next()?;
-        if cur[idx].valid {
-            em_secheap_sift_down(heap, 0, cur);
-        } else {
-            let last = heap.pop().unwrap_or(0);
-            if !heap.is_empty() {
-                heap[0] = last;
-                em_secheap_sift_down(heap, 0, cur);
-            }
+        if !cur[idx].valid {
+            heap.swap_remove(0);
         }
+        sift_down(heap, 0, |&a, &b| em_secheap_before(cur, a, b));
         Ok(())
     }
 }
@@ -164,7 +160,8 @@ unsafe fn em_merge_sections_impl(
             }
             cur[s].next()?;
             if cur[s].valid {
-                em_secheap_push(&mut heap, s, &cur);
+                heap.push(s);
+                sift_up(&mut heap, |&a, &b| em_secheap_before(&cur, a, b));
             }
         }
         if heap.is_empty() {

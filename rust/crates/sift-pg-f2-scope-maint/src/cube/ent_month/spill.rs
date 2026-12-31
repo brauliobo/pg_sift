@@ -1,5 +1,6 @@
 use super::run_writer::EmRunWriter;
 use super::*;
+use sift_abi::heap::{sift_down, sift_up};
 use sift_pg_base::zero::FromZeros;
 pub(crate) fn sort_slots_by_key(a: &mut SiftEntityMonthAccC) {
     unsafe {
@@ -175,37 +176,8 @@ impl EmCursor {
         }
     }
 }
-fn em_heap_push(heap: &mut Vec<usize>, val: usize, cur: &[EmCursor]) {
-    let mut i = heap.len();
-    heap.push(val);
-    while i > 0 {
-        let p = (i - 1) / 2;
-        if em_key_cmp(&cur[heap[i]].k, &cur[heap[p]].k) == Ordering::Less {
-            heap.swap(i, p);
-            i = p;
-        } else {
-            break;
-        }
-    }
-}
-fn em_heap_sift_down(heap: &mut [usize], mut i: usize, cur: &[EmCursor]) {
-    let n = heap.len();
-    loop {
-        let l = 2 * i + 1;
-        if l >= n {
-            break;
-        }
-        let (r, mut best) = (l + 1, l);
-        if r < n && em_key_cmp(&cur[heap[r]].k, &cur[heap[l]].k) == Ordering::Less {
-            best = r;
-        }
-        if em_key_cmp(&cur[heap[best]].k, &cur[heap[i]].k) == Ordering::Less {
-            heap.swap(i, best);
-            i = best;
-        } else {
-            break;
-        }
-    }
+fn em_before(cur: &[EmCursor], a: usize, b: usize) -> bool {
+    em_key_cmp(&cur[a].k, &cur[b].k).is_lt()
 }
 pub(super) enum EmSink<'a> {
     Run(&'a mut EmRunWriter),
@@ -244,7 +216,8 @@ pub(super) unsafe fn em_merge(
                 break;
             }
             if cur[r].valid {
-                em_heap_push(&mut heap, r, &cur);
+                heap.push(r);
+                sift_up(&mut heap, |&a, &b| em_before(&cur, a, b));
             }
         }
         if status.is_ok() && has_mem {
@@ -254,7 +227,8 @@ pub(super) unsafe fn em_merge(
                 if ar.shape.nmeas > 0 { mem_leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>() } else { ptr::null_mut() };
             status = cur[mr].next();
             if status.is_ok() && cur[mr].valid {
-                em_heap_push(&mut heap, mr, &cur);
+                heap.push(mr);
+                sift_up(&mut heap, |&a, &b| em_before(&cur, a, b));
             }
         }
         let (mut nout, mut ok) = (0u32, true);
@@ -290,15 +264,10 @@ pub(super) unsafe fn em_merge(
                 if status.is_err() {
                     break;
                 }
-                if cur[r].valid {
-                    em_heap_sift_down(&mut heap, 0, &cur);
-                } else {
-                    let last = heap.pop().unwrap_or(0);
-                    if !heap.is_empty() {
-                        heap[0] = last;
-                        em_heap_sift_down(&mut heap, 0, &cur);
-                    }
+                if !cur[r].valid {
+                    heap.swap_remove(0);
                 }
+                sift_down(&mut heap, 0, |&a, &b| em_before(&cur, a, b));
             }
             if status.is_ok() {
                 match sink {

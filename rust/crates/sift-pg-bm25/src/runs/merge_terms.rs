@@ -7,6 +7,7 @@ use crate::views::RunReaderView;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
+use sift_abi::heap::{sift_down, sift_up};
 use sift_abi::pg::BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
@@ -28,41 +29,8 @@ fn out_begin_term_rs(mo: &mut CMergeOut, bt: &mut CBatch, term: &[u8], df: u64) 
     }
     Ok(())
 }
-unsafe fn act_down(act: &mut [*mut CRunReader], n: usize, mut i: usize) {
-    unsafe {
-        let x = act[i];
-        let xk = (*x).pkey;
-        loop {
-            let mut c = 2 * i + 1;
-            if c >= n {
-                break;
-            }
-            if c + 1 < n && (*act[c + 1]).pkey < (*act[c]).pkey {
-                c += 1;
-            }
-            if (*act[c]).pkey >= xk {
-                break;
-            }
-            act[i] = act[c];
-            i = c;
-        }
-        act[i] = x;
-    }
-}
-unsafe fn act_up(act: &mut [*mut CRunReader], mut i: usize) {
-    unsafe {
-        let x = act[i];
-        let xk = (*x).pkey;
-        while i > 0 {
-            let p = (i - 1) / 2;
-            if (*act[p]).pkey <= xk {
-                break;
-            }
-            act[i] = act[p];
-            i = p;
-        }
-        act[i] = x;
-    }
+fn key_before(a: &*mut CRunReader, b: &*mut CRunReader) -> bool {
+    unsafe { (**a).pkey < (**b).pkey }
 }
 fn merge_posting_rs(bt: &mut CBatch, r: &mut CRunReader, buf: &mut [u8]) -> Result<(), SiftError> {
     unsafe {
@@ -115,8 +83,8 @@ unsafe fn merge_postings_rs(
                 r.pkey = 0;
                 if post_next_rs(r)? {
                     act[live] = r;
-                    act_up(act, live);
                     live += 1;
+                    sift_up(&mut act[..live], key_before);
                 }
             }
             if live == 0 {
@@ -144,9 +112,7 @@ unsafe fn merge_postings_rs(
                     break;
                 }
             }
-            if live > 0 {
-                act_down(act, live, 0);
-            }
+            sift_down(&mut act[..live], 0, key_before);
             check_interrupts_err()?;
         }
     }

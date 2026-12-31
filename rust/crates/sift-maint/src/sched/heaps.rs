@@ -127,32 +127,3 @@ pub fn heap_remove_slice<T: HeapSlot>(slots: &mut [T], kind: HeapKind, heap: &mu
         heap_sift_down(slots, kind, heap, last, pos);
     }
 }
-
-/// Generic frontier binary-heap sift-down after popping root.
-#[inline]
-pub fn frontier_sift_down_by<F>(pos: &mut [usize], len: usize, last: usize, cmp: F)
-where
-    F: Fn(usize, usize) -> bool,
-{
-    let mut k = 0usize;
-    loop {
-        let l = (k << 1) + 1;
-        let r = l + 1;
-        let mut best = k;
-        if l < len && cmp(pos[l], last) {
-            best = l;
-        }
-        if r < len {
-            let cmp_idx = if best == k { last } else { pos[best] };
-            if cmp(pos[r], cmp_idx) {
-                best = r;
-            }
-        }
-        if best == k {
-            break;
-        }
-        pos[k] = pos[best];
-        k = best;
-    }
-    pos[k] = last;
-}

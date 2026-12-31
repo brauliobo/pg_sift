@@ -1,4 +1,5 @@
 use crate::common::{PG_MAX_ALLOC_SIZE, host_alloc_in, host_free_ptr, pg_f8_cmp};
+use crate::guard::opt_slice_mut;
 pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_topk_mem_alloc, sift_f2e_pg_topk_mem_end, sift_f2e_pg_topk_mem_new, sift_f2e_pg_topk_mem_pressure,
     sift_f2e_pg_topk_mem_would_exceed,
@@ -7,6 +8,7 @@ use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::heap::{sift_down, sift_up};
 use sift_host::SiftError;
 use sift_pg_agg_exec::f2_proj::{
     CSiftCell, CSiftProjColumns, CSiftProjSpec, SIFT_CELL_F8, SIFT_CELL_STR, SIFT_PROJ_MAX_COLS,
@@ -163,19 +165,9 @@ pub unsafe extern "C" fn sift_rs_proj_merge_push(
         if mr.n >= mr.cap || mr.head.is_null() {
             return;
         }
-        let h = Head { src, tid, row };
-        let mut i = mr.n as usize;
+        mr.head.add(mr.n as usize).write(Head { src, tid, row });
         mr.n += 1;
-        while i > 0 {
-            let p = (i - 1) / 2;
-            let parent = *mr.head.add(p);
-            if !head_before(mr, &h, &parent) {
-                break;
-            }
-            *mr.head.add(i) = parent;
-            i = p;
-        }
-        *mr.head.add(i) = h;
+        sift_up(opt_slice_mut(mr.head, mr.n as usize), |a, b| head_before(mr, a, b));
     }
 }
 pub unsafe extern "C" fn sift_rs_proj_merge_step(m: *mut SiftProjMerge, src_out: *mut CSiftProjStream) -> c_int {
@@ -211,34 +203,14 @@ pub unsafe extern "C" fn sift_rs_proj_merge_advance(
         if mr.n <= 0 || mr.head.is_null() {
             return;
         }
-        let mut h = *mr.head;
         if has_row {
-            h.tid = tid;
-            h.row = row;
+            (*mr.head).tid = tid;
+            (*mr.head).row = row;
         } else {
             mr.n -= 1;
-            h = *mr.head.add(mr.n as usize);
+            *mr.head = *mr.head.add(mr.n as usize);
         }
-        let n = mr.n as usize;
-        let mut i = 0usize;
-        loop {
-            let mut child = i * 2 + 1;
-            if child >= n {
-                break;
-            }
-            if child + 1 < n && head_before(mr, &*mr.head.add(child + 1), &*mr.head.add(child)) {
-                child += 1;
-            }
-            let ch = *mr.head.add(child);
-            if !head_before(mr, &ch, &h) {
-                break;
-            }
-            *mr.head.add(i) = ch;
-            i = child;
-        }
-        if n > 0 {
-            *mr.head.add(i) = h;
-        }
+        sift_down(opt_slice_mut(mr.head, mr.n as usize), 0, |a, b| head_before(mr, a, b));
     }
 }
 pub unsafe extern "C" fn sift_rs_proj_merge_take(
@@ -306,34 +278,6 @@ fn kept_cmp(t: &SiftProjTopK, a: &Kept, b: &Kept) -> i32 {
 fn kept_worse(t: &SiftProjTopK, a: &Kept, b: &Kept) -> bool {
     kept_cmp(t, a, b) > 0
 }
-fn kept_heap_sift_down(heap: &mut [Kept], t: &SiftProjTopK) {
-    let mut i = 0;
-    loop {
-        let mut child = i * 2 + 1;
-        if child >= heap.len() {
-            break;
-        }
-        if child + 1 < heap.len() && kept_worse(t, &heap[child + 1], &heap[child]) {
-            child += 1;
-        }
-        if !kept_worse(t, &heap[child], &heap[i]) {
-            break;
-        }
-        heap.swap(i, child);
-        i = child;
-    }
-}
-fn kept_heap_sift_up(heap: &mut [Kept], t: &SiftProjTopK) {
-    let mut i = heap.len() - 1;
-    while i > 0 {
-        let parent = (i - 1) / 2;
-        if !kept_worse(t, &heap[i], &heap[parent]) {
-            break;
-        }
-        heap.swap(i, parent);
-        i = parent;
-    }
-}
 unsafe fn kept_copy(
     t: &SiftProjTopK,
     tid: u64,
@@ -350,7 +294,7 @@ unsafe fn kept_copy(
         let ncols = t.ncols.max(0) as usize;
         sift_pg_base::guard::copy_opt(row, cell, ncols);
         let mut next = cell.add(ncols).cast::<u8>();
-        for dst in crate::guard::opt_slice_mut(cell, ncols) {
+        for dst in opt_slice_mut(cell, ncols) {
             dst.xp = ptr::null();
             dst.xplen = 0;
             if !dst.isnull && !dst.s.is_null() {
@@ -457,13 +401,13 @@ pub(crate) unsafe fn sift_proj_topk_add(
         unsafe { tr.kept.add(tr.n as usize).write(copied) };
         tr.n += 1;
     }
-    let heap = unsafe { crate::guard::opt_slice_mut(tr.kept, tr.n as usize) };
+    let heap = unsafe { opt_slice_mut(tr.kept, tr.n as usize) };
     if replace {
         let old = core::mem::replace(&mut heap[0], copied);
         unsafe { host_free_ptr(old.cell) };
-        kept_heap_sift_down(heap, tr);
+        sift_down(heap, 0, |a, b| kept_worse(tr, a, b));
     } else {
-        kept_heap_sift_up(heap, tr);
+        sift_up(heap, |a, b| kept_worse(tr, a, b));
     }
     tr.over = unsafe { sift_f2e_pg_topk_mem_pressure(tr.mem_handle.cast(), true) } == SIFT_MEM_HARD as u32;
     Ok(!tr.over)
@@ -525,7 +469,7 @@ pub unsafe fn sift_proj_topk_stream(t: *mut SiftProjTopK) -> CSiftProjStream {
                 if tr.n > 1 && !tr.kept.is_null() {
                     let spec = tr.spec;
                     let cols = tr.cols;
-                    let slice_kept = sift_pg_base::guard::opt_slice_mut(tr.kept, tr.n as usize);
+                    let slice_kept = opt_slice_mut(tr.kept, tr.n as usize);
                     sift_host::sort::sort_unstable_by(&mut slice_kept[..], &mut |a, b| {
                         let c = proj_order_cmp(&*spec, &*cols, a.cell, b.cell);
                         match c.cmp(&0) {

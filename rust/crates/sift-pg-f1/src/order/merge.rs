@@ -18,6 +18,7 @@ use crate::table::col::api::SiftColSchema;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::heap::{heapify, sift_down, sift_up};
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 const SORT_CHUNK_ROWS: u32 = 4096;
@@ -274,46 +275,8 @@ impl MergeSrc {
             colsort_done_impl(self.sorter.cast())
         }
     }
-    fn sift_up_with(buf: &mut [usize], mut i: usize, before: impl Fn(usize, usize) -> bool) {
-        let x = buf[i];
-        while i > 0 {
-            let p = (i - 1) / 2;
-            if !before(x, buf[p]) {
-                break;
-            }
-            buf[i] = buf[p];
-            i = p;
-        }
-        buf[i] = x;
-    }
-    fn sift_down_with(buf: &mut [usize], mut i: usize, before: impl Fn(usize, usize) -> bool) {
-        let x = buf[i];
-        let n = buf.len();
-        loop {
-            let mut c = 2 * i + 1;
-            if c >= n {
-                break;
-            }
-            if c + 1 < n && before(buf[c + 1], buf[c]) {
-                c += 1;
-            }
-            if !before(buf[c], x) {
-                break;
-            }
-            buf[i] = buf[c];
-            i = c;
-        }
-        buf[i] = x;
-    }
-    fn heap_sift_up(&mut self, i: usize) {
-        let inputs = &self.inputs_vec;
-        let ctx = &self.ctx;
-        Self::sift_up_with(&mut self.heap, i, |a, b| Self::in_before_of(inputs, ctx, a, b));
-    }
-    fn heap_sift_down(&mut self, i: usize) {
-        let inputs = &self.inputs_vec;
-        let ctx = &self.ctx;
-        Self::sift_down_with(&mut self.heap, i, |a, b| Self::in_before_of(inputs, ctx, a, b));
+    fn restore_top(&mut self) {
+        sift_down(&mut self.heap, 0, |&a, &b| Self::in_before_of(&self.inputs_vec, &self.ctx, a, b));
     }
     fn in_before_of(inputs: &[MergeIn], ctx: &OrderCtxC, a: usize, b: usize) -> bool {
         let (ia, ib) = (&inputs[a], &inputs[b]);
@@ -326,14 +289,6 @@ impl MergeSrc {
     fn wait_before_of(inputs: &[MergeIn], a: usize, b: usize) -> bool {
         let ord = unsafe { sift_r3_ord_bound_order(&inputs[a].head, &inputs[b].head) };
         if ord != 0 { ord < 0 } else { a < b }
-    }
-    fn wait_sift_up(&mut self, i: usize) {
-        let inputs = &self.inputs_vec;
-        Self::sift_up_with(&mut self.wait, i, |a, b| Self::wait_before_of(inputs, a, b));
-    }
-    fn wait_sift_down(&mut self, i: usize) {
-        let inputs = &self.inputs_vec;
-        Self::sift_down_with(&mut self.wait, i, |a, b| Self::wait_before_of(inputs, a, b));
     }
     unsafe fn wait_add(&mut self, idx: usize) -> Result<(), SiftError> {
         unsafe {
@@ -357,9 +312,8 @@ impl MergeSrc {
                 self.inputs_vec[idx].done = true;
                 return Ok(());
             }
-            let pos = self.wait.len();
             self.wait.push(idx);
-            self.wait_sift_up(pos);
+            sift_up(&mut self.wait, |&a, &b| Self::wait_before_of(&self.inputs_vec, a, b));
             Ok(())
         }
     }
@@ -374,17 +328,12 @@ impl MergeSrc {
                         return Ok(());
                     }
                 }
-                if let Some(last) = self.wait.pop()
-                    && !self.wait.is_empty()
-                {
-                    self.wait[0] = last;
-                    self.wait_sift_down(0);
-                }
+                self.wait.swap_remove(0);
+                sift_down(&mut self.wait, 0, |&a, &b| Self::wait_before_of(&self.inputs_vec, a, b));
                 self.load_chunk(idx)?;
                 if !self.inputs_vec[idx].done {
-                    let pos = self.heap.len();
                     self.heap.push(idx);
-                    self.heap_sift_up(pos);
+                    sift_up(&mut self.heap, |&a, &b| Self::in_before_of(&self.inputs_vec, &self.ctx, a, b));
                 }
             }
             Ok(())
@@ -418,11 +367,7 @@ impl MergeSrc {
                         self.heap.push(idx);
                     }
                 }
-                if self.heap.len() > 1 {
-                    for i in (0..self.heap.len() / 2).rev() {
-                        self.heap_sift_down(i);
-                    }
-                }
+                heapify(&mut self.heap, |&a, &b| Self::in_before_of(&self.inputs_vec, &self.ctx, a, b));
             }
             let best_idx = loop {
                 self.wake_inputs()?;
@@ -446,12 +391,8 @@ impl MergeSrc {
                 }
                 cseg_dict_release_impl(self.inputs_vec[bidx].seg)?;
                 self.inputs_vec[bidx].done = true;
-                if let Some(last) = self.heap.pop()
-                    && !self.heap.is_empty()
-                {
-                    self.heap[0] = last;
-                    self.heap_sift_down(0);
-                }
+                self.heap.swap_remove(0);
+                self.restore_top();
             };
             let r = {
                 let inp = &mut self.inputs_vec[best_idx];
@@ -464,15 +405,9 @@ impl MergeSrc {
                 self.load_chunk(best_idx)?;
             }
             if self.inputs_vec[best_idx].done {
-                if let Some(last) = self.heap.pop()
-                    && !self.heap.is_empty()
-                {
-                    self.heap[0] = last;
-                    self.heap_sift_down(0);
-                }
-            } else if !self.heap.is_empty() {
-                self.heap_sift_down(0);
+                self.heap.swap_remove(0);
             }
+            self.restore_top();
             Ok(Some(r))
         }
     }

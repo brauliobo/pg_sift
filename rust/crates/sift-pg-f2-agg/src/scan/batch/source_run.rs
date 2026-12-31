@@ -13,6 +13,7 @@ use sift_abi::SiftStatus;
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
 use sift_abi::col::SIFT_COLTAG_UNSURE;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
+use sift_abi::heap::{sift_down, sift_up};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, NUMERICOID};
 use sift_f2_agg::scan::source_merge::{compare_sort_keys, slice_bitmask_words};
 use sift_host::SiftError;
@@ -97,39 +98,6 @@ fn cur_before(st: &CSiftF2Store, a: &Cursor, b: &Cursor) -> bool {
         compare_sort_keys(&st.spec.sort_flags[..nk], &an[..nk], &av[..nk], &bn[..nk], &bv[..nk]) < 0
     }
 }
-fn cur_heap_push(st: &CSiftF2Store, heap: &mut [*mut Cursor], val: *mut Cursor) {
-    let Some(last) = heap.last_mut() else {
-        return;
-    };
-    *last = val;
-    let mut idx = heap.len() - 1;
-    while idx > 0 {
-        let parent = (idx - 1) / 2;
-        if unsafe { cur_before(st, &*heap[idx], &*heap[parent]) } {
-            heap.swap(idx, parent);
-            idx = parent;
-        } else {
-            break;
-        }
-    }
-}
-fn cur_heap_sift_down(st: &CSiftF2Store, heap: &mut [*mut Cursor], mut idx: usize) {
-    let len = heap.len();
-    loop {
-        let l = 2 * idx + 1;
-        if l >= len {
-            break;
-        }
-        let r = l + 1;
-        let best = if r < len && unsafe { cur_before(st, &*heap[r], &*heap[l]) } { r } else { l };
-        if unsafe { cur_before(st, &*heap[best], &*heap[idx]) } {
-            heap.swap(idx, best);
-            idx = best;
-        } else {
-            break;
-        }
-    }
-}
 unsafe fn cursor_start(s: &mut JoinSrc, part: *mut sift_abi::handles::SiftPart) -> Result<(), SiftError> {
     unsafe {
         let c_ptr = host_alloc_in(s.run_cx, size_of::<Cursor>(), 8, true).cast::<Cursor>();
@@ -145,7 +113,8 @@ unsafe fn cursor_start(s: &mut JoinSrc, part: *mut sift_abi::handles::SiftPart) 
         }
         if cursor_advance(c)? {
             s.nheap += 1;
-            cur_heap_push(&*s.store, opt_slice_mut(s.heap_of, s.nheap as usize), c_ptr);
+            *s.heap_of.add(s.nheap as usize - 1) = c_ptr;
+            sift_up(opt_slice_mut(s.heap_of, s.nheap as usize), |&a, &b| cur_before(&*s.store, &*a, &*b));
         }
         Ok(())
     }
@@ -198,9 +167,7 @@ unsafe fn merge_pop(s: &mut JoinSrc) -> Result<(), SiftError> {
             s.nheap -= 1;
             heap[0] = heap[s.nheap as usize];
         }
-        if s.nheap > 0 {
-            cur_heap_sift_down(&*s.store, &mut heap[..s.nheap as usize], 0);
-        }
+        sift_down(&mut heap[..s.nheap as usize], 0, |&a, &b| cur_before(&*s.store, &*a, &*b));
         Ok(())
     }
 }

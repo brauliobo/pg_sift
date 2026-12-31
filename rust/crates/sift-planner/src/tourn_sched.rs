@@ -3,6 +3,7 @@
 
 use core::cmp::Ordering;
 use core::mem::size_of;
+use sift_abi::heap::{sift_down, sift_up};
 
 pub(crate) const TOURN_MAX_KEYS: usize = 4;
 pub(crate) const TOURN_NO_TIE: u8 = 0xFF;
@@ -144,6 +145,17 @@ pub(crate) fn keys_cmp(spec: &SiftTournSpec, a: &SiftTopNWinRow, b: &SiftTopNWin
 }
 
 #[inline]
+fn tok_before(key: SiftTournKey, comparisons: &mut u64, a: &SiftTopNSchedTok, b: &SiftTopNSchedTok) -> bool {
+    *comparisons += 1;
+    if a.null_prio != b.null_prio {
+        return a.null_prio > b.null_prio;
+    }
+    if a.null_prio == 1 && a.best_val != b.best_val {
+        return if key.desc { a.best_val > b.best_val } else { a.best_val < b.best_val };
+    }
+    (a.kind, a.part_slot, a.local_g) < (b.kind, b.part_slot, b.local_g)
+}
+
 pub fn row_cmp(spec: &SiftTournSpec, a: &SiftTopNWinRow, b: &SiftTopNWinRow) -> Ordering {
     keys_cmp(spec, a, b).then_with(|| a.tid.cmp(&b.tid))
 }
@@ -283,20 +295,6 @@ impl TournamentCore {
         }
     }
 
-    fn tok_before(&mut self, a: &SiftTopNSchedTok, b: &SiftTopNSchedTok) -> bool {
-        self.st.frontier_comparisons += 1;
-        if a.null_prio != b.null_prio {
-            return a.null_prio > b.null_prio;
-        }
-        if a.null_prio == 1 && a.best_val != b.best_val {
-            return if self.spec.keys[0].desc { a.best_val > b.best_val } else { a.best_val < b.best_val };
-        }
-        if a.kind != b.kind {
-            return a.kind < b.kind;
-        }
-        if a.part_slot != b.part_slot { a.part_slot < b.part_slot } else { a.local_g < b.local_g }
-    }
-
     #[inline]
     pub fn frontier_tokens(&self) -> u32 {
         (self.sched.len() as u32) + self.depth
@@ -306,90 +304,20 @@ impl TournamentCore {
         if self.depth != 0 && self.frontier_tokens() >= self.sched_cap_limit {
             return false;
         }
-        let base = self.sched_base;
         self.sched.push(tok);
-        let mut i = self.sched.len() - 1 - base;
-        while i > 0 {
-            let parent = (i - 1) / 2;
-            let ptok = self.sched[base + parent];
-            if !self.tok_before(&tok, &ptok) {
-                break;
-            }
-            self.sched[base + i] = ptok;
-            i = parent;
-        }
-        self.sched[base + i] = tok;
+        let (key, comparisons) = (self.spec.keys[0], &mut self.st.frontier_comparisons);
+        sift_up(&mut self.sched[self.sched_base..], |a, b| tok_before(key, comparisons, a, b));
         self.st.frontier_pushes += 1;
         self.st.frontier_tokens = self.st.frontier_tokens.max(self.frontier_tokens());
         true
     }
 
     pub fn sched_pop(&mut self) -> SiftTopNSchedTok {
-        let base = self.sched_base;
-        let top = self.sched[base];
-        let Some(last) = self.sched.pop() else {
-            return top;
-        };
-        let n = self.sched.len() - base;
-        let mut i = 0usize;
-        loop {
-            let mut c = 2 * i + 1;
-            if c >= n {
-                break;
-            }
-            if c + 1 < n {
-                let left = self.sched[base + c];
-                let right = self.sched[base + c + 1];
-                if self.tok_before(&right, &left) {
-                    c += 1;
-                }
-            }
-            let child = self.sched[base + c];
-            if !self.tok_before(&child, &last) {
-                break;
-            }
-            self.sched[base + i] = child;
-            i = c;
-        }
-        if n > 0 {
-            self.sched[base + i] = last;
-        }
+        let top = self.sched.swap_remove(self.sched_base);
+        let (key, comparisons) = (self.spec.keys[0], &mut self.st.frontier_comparisons);
+        sift_down(&mut self.sched[self.sched_base..], 0, |a, b| tok_before(key, comparisons, a, b));
         self.st.frontier_pops += 1;
         top
-    }
-
-    fn win_up(&mut self, mut i: usize, row: SiftTopNWinRow) {
-        let spec = self.spec;
-        while i > 0 {
-            let parent = (i - 1) / 2;
-            if row_cmp(&spec, &row, &self.win[parent]) != Ordering::Greater {
-                break;
-            }
-            self.win[i] = self.win[parent];
-            i = parent;
-        }
-        self.win[i] = row;
-    }
-
-    fn win_down(&mut self, row: SiftTopNWinRow) {
-        let spec = self.spec;
-        let n = self.win.len();
-        let mut i = 0usize;
-        loop {
-            let mut c = 2 * i + 1;
-            if c >= n {
-                break;
-            }
-            if c + 1 < n && row_cmp(&spec, &self.win[c + 1], &self.win[c]) == Ordering::Greater {
-                c += 1;
-            }
-            if row_cmp(&spec, &self.win[c], &row) != Ordering::Greater {
-                break;
-            }
-            self.win[i] = self.win[c];
-            i = c;
-        }
-        self.win[i] = row;
     }
 
     fn tie_add_in_mem(&mut self, row: SiftTopNWinRow) -> TieEffect {
@@ -417,9 +345,8 @@ impl TournamentCore {
             if self.win.is_empty() {
                 self.win.reserve_exact(self.k as usize);
             }
-            let idx = self.win.len();
             self.win.push(row);
-            self.win_up(idx, row);
+            sift_up(&mut self.win, |a, b| row_cmp(&self.spec, a, b).is_gt());
             let pub_th = if (self.win.len() as u64) == self.k { Some(self.current_theta_goodness()) } else { None };
             return (true, pub_th, TieEffect::None);
         }
@@ -434,8 +361,8 @@ impl TournamentCore {
             let eff = self.tie_add_in_mem(row);
             return (true, None, eff);
         }
-        let evicted = self.win[0];
-        self.win_down(row);
+        let evicted = core::mem::replace(&mut self.win[0], row);
+        sift_down(&mut self.win, 0, |a, b| row_cmp(&self.spec, a, b).is_gt());
         let eff = if self.spec.with_ties {
             if keys_cmp(&self.spec, &self.win[0], &evicted) == Ordering::Equal {
                 self.tie_add_in_mem(evicted)

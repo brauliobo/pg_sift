@@ -262,46 +262,6 @@ pub const fn ord_fan_in_window(work_mem_kb: usize, metadata: usize, stride: usiz
     None
 }
 
-/// Sifts `heap[pos]` down in a binary min-heap ordered by `before(&a, &b)`
-/// (`SIFT_DEFINE_HEAP(ord_heap)` in `ord_stream.c`).
-#[inline]
-pub fn ord_heap_sift_down<F>(heap: &mut [i32], mut pos: usize, mut before: F)
-where
-    F: FnMut(i32, i32) -> bool,
-{
-    let n = heap.len();
-    loop {
-        let left = 2 * pos + 1;
-        if left >= n {
-            break;
-        }
-        let right = left + 1;
-        let best = if right < n && before(heap[right], heap[left]) { right } else { left };
-        if !before(heap[best], heap[pos]) {
-            break;
-        }
-        heap.swap(pos, best);
-        pos = best;
-    }
-}
-
-/// Floyd's bottom-up heapify over `heap` ordered by `before(&a, &b)`.
-#[inline]
-pub fn ord_heap_heapify<F>(heap: &mut [i32], mut before: F)
-where
-    F: FnMut(i32, i32) -> bool,
-{
-    let n = heap.len();
-    if n < 2 {
-        return;
-    }
-    let mut i = n / 2;
-    while i > 0 {
-        i -= 1;
-        ord_heap_sift_down(heap, i, &mut before);
-    }
-}
-
 /// Returns `true` when a scope router's mask is sparse enough to switch visibility
 /// tracking to sparse mode (`agg/scan_plan.c:prepare_index_plan`).
 #[inline]

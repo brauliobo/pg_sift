@@ -18,6 +18,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::{SVEC_DATUM, SVEC_STRVIEW};
+use sift_abi::heap::{heapify, sift_down};
 use sift_abi::pg::{NUMERICOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftStrView;
@@ -568,23 +569,6 @@ unsafe fn run_live_row(s: &mut CF2Src, r: &mut F2Run) -> Result<bool, SiftError>
         }
     }
 }
-fn heap_sift_down(s: &CF2Src, heap: &mut [c_int], mut idx: usize) {
-    let len = heap.len();
-    loop {
-        let l = 2 * idx + 1;
-        if l >= len {
-            break;
-        }
-        let r = l + 1;
-        let best = if r < len && cmp_runs(s, heap[r], heap[l]) { r } else { l };
-        if cmp_runs(s, heap[best], heap[idx]) {
-            heap.swap(idx, best);
-            idx = best;
-        } else {
-            break;
-        }
-    }
-}
 unsafe fn merge_next(s: &mut CF2Src) -> Result<c_int, SiftError> {
     unsafe {
         let mut n: c_int = 0;
@@ -609,9 +593,7 @@ unsafe fn merge_next(s: &mut CF2Src) -> Result<c_int, SiftError> {
             }
             let nh = s.nheap as usize;
             let heap = &mut heap_buf[..nh];
-            for idx in (0..(nh / 2)).rev() {
-                heap_sift_down(s, heap, idx);
-            }
+            heapify(heap, |&a, &b| cmp_runs(s, a, b));
             s.heap_ready = true;
         }
         while (n as usize) < VEC_LEN && s.nheap > 0 {
@@ -641,9 +623,7 @@ unsafe fn merge_next(s: &mut CF2Src) -> Result<c_int, SiftError> {
                 s.nheap -= 1;
                 heap[0] = heap[s.nheap as usize];
             }
-            if s.nheap > 0 {
-                heap_sift_down(s, &mut heap[..s.nheap as usize], 0);
-            }
+            sift_down(&mut heap[..s.nheap as usize], 0, |&a, &b| cmp_runs(s, a, b));
         }
         if s.nheap == 0 {
             s.nruns = 0;

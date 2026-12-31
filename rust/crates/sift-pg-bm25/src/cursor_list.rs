@@ -8,6 +8,7 @@ use super::{
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_abi::heap::{heapify, sift_down};
 use sift_pg_core::bm25::simd::SiftGrp;
 unsafe fn ef_hdr(
     p: *const u8,
@@ -542,25 +543,11 @@ fn or_cur_gid(k: &SiftCur) -> i64 {
         _ => i64::MAX,
     }
 }
-unsafe fn sift_down(heap: &mut [*mut SiftCur], mut idx: usize) {
-    let gid = |p: *mut SiftCur| or_cur_gid(unsafe { &*p });
-    loop {
-        let mut child = idx * 2 + 1;
-        if child >= heap.len() {
-            break;
-        }
-        if child + 1 < heap.len() && gid(heap[child + 1]) < gid(heap[child]) {
-            child += 1;
-        }
-        if gid(heap[child]) >= gid(heap[idx]) {
-            break;
-        }
-        heap.swap(idx, child);
-        idx = child;
-    }
+fn or_cur_before(a: &*mut SiftCur, b: &*mut SiftCur) -> bool {
+    unsafe { or_cur_gid(&**a) < or_cur_gid(&**b) }
 }
-pub unsafe fn sift_rs_or_sift_down(hp: *mut *mut SiftCur, n: c_int, i: c_int) {
-    unsafe { sift_down(opt_slice_mut(hp, n.max(0) as usize), i.max(0) as usize) }
+pub unsafe fn sift_rs_or_sift_down(hp: *mut *mut SiftCur, n: usize, i: usize) {
+    sift_down(unsafe { opt_slice_mut(hp, n) }, i, or_cur_before);
 }
 pub unsafe fn sift_rs_or_heap_build(hp: *mut *mut SiftCur, kid: *const *mut SiftCur, k: c_int) -> c_int {
     let mut n = 0usize;
@@ -573,10 +560,7 @@ pub unsafe fn sift_rs_or_heap_build(hp: *mut *mut SiftCur, kid: *const *mut Sift
                 n += 1;
             }
         }
-        let heap = &mut hp_sl[..n];
-        for idx in (0..n / 2).rev() {
-            sift_down(heap, idx);
-        }
+        heapify(&mut hp_sl[..n], or_cur_before);
     }
     n as i32
 }

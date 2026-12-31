@@ -3,8 +3,8 @@
 //! (`CAdmission`), frontier min-heap (`HeapFrontier`), and open-addressed
 //! database/claim lookup helpers (`#![forbid(unsafe_code)]`).
 
-use crate::sched::heaps::frontier_sift_down_by;
 use crate::types::{MAINT_DEFER_STARVE_US, MAX_WORKERS};
+use sift_abi::heap::{sift_down, sift_up};
 use sift_shm::{fmix32, fmix64, fold64};
 
 pub const PICK_CLAIM_SLOTS: usize = 4 * MAX_WORKERS;
@@ -112,17 +112,9 @@ impl<'a> HeapFrontierCore<'a> {
             self.overflowed = true;
             return;
         }
-        let mut k = self.len;
+        self.pos[self.len] = hpos;
         self.len += 1;
-        while k > 0 {
-            let p = (k - 1) >> 1;
-            if !better(self.h[hpos], self.h[self.pos[p]]) {
-                break;
-            }
-            self.pos[k] = self.pos[p];
-            k = p;
-        }
-        self.pos[k] = hpos;
+        sift_up(&mut self.pos[..self.len], |&a, &b| better(self.h[a], self.h[b]));
     }
 
     pub fn pop_by(&mut self, better: impl Fn(u16, u16) -> bool) -> Option<usize> {
@@ -131,11 +123,8 @@ impl<'a> HeapFrontierCore<'a> {
         }
         let top = self.pos[0];
         self.len -= 1;
-        let last = self.pos[self.len];
-        if self.len > 0 {
-            let h = self.h;
-            frontier_sift_down_by(&mut self.pos, self.len, last, |a, b| better(h[a], h[b]));
-        }
+        self.pos[0] = self.pos[self.len];
+        sift_down(&mut self.pos[..self.len], 0, |&a, &b| better(self.h[a], self.h[b]));
         self.push_by((top << 1) + 1, &better);
         self.push_by((top << 1) + 2, &better);
         Some(self.h[top] as usize)
