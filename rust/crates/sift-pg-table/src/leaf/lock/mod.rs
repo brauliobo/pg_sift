@@ -49,13 +49,13 @@ use crate::host::dsm_host_code_id as sift_dsm_host_code_id;
 use crate::host::{sift_r3_host_horizon_removable, sift_shm_host_lwlock_try, sift_shm_host_mcxt_delete};
 use sift_pg_base::abi::consts_shared::{SIFT_ESC_STRIPES, SIFT_FAST_SHARDS};
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct CTmFailureData {
-    ctid: CItemPointer,
+    pub(crate) ctid: CItemPointer,
     _pad0: u16,
-    xmax: u32,
-    cmax: u32,
-    traversed: bool,
+    pub(crate) xmax: u32,
+    pub(crate) cmax: u32,
+    pub(crate) traversed: bool,
     _pad1: [u8; 3],
 }
 #[repr(C, align(128))]
@@ -273,15 +273,15 @@ pub fn lock_2pc_acquire_try(dbid: u32, relid: u32, tid: u64, lockmode: c_int, fi
 pub fn lock_2pc_present(dbid: u32, relid: u32) -> bool {
     lock_2pc_present_host(dbid, relid)
 }
-pub unsafe fn lock_2pc_probe(
+pub fn lock_2pc_probe(
     dbid: u32,
     relid: u32,
     tid: u64,
     mode: c_int,
-    tmfd: *mut CTmFailureData,
+    tmfd: &mut CTmFailureData,
 ) -> Result<c_int, SiftError> {
     let lm = sift_rs_lock_2pc_mode(mode);
-    Ok(if lock_2pc_probe_host(dbid, relid, tid, lm, tmfd.cast())? { TM_BEING_MODIFIED } else { TM_OK })
+    Ok(if lock_2pc_probe_host(dbid, relid, tid, lm, ptr::from_mut(tmfd).cast())? { TM_BEING_MODIFIED } else { TM_OK })
 }
 pub unsafe fn wait_staged(rel: *mut HostRel, tid: u64, snap: *mut sift_abi::HostSnap) -> bool {
     let mut xmin = 0u32;

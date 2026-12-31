@@ -19,7 +19,6 @@ use crate::host::{
 use crate::leaf::cache::find_pending_delete;
 use crate::leaf::cd_exec::{CSiftColDeltaOps as CColDeltaOps, CSiftColDeltaWriters as CColDeltaWriters};
 use crate::leaf::cd_exec::{sift_col_delta_ops_init, sift_col_delta_writers_of};
-use crate::leaf::lock::{lrow_tmfd_set_ctid, lrow_tmfd_set_mod};
 use crate::lock::api::sift_tbl_rowlock_peek;
 use crate::lock::row::CItemPointer;
 use crate::row::orch::{CRowOp, sift_row_dead_to_all, sift_row_state_result};
@@ -204,7 +203,7 @@ unsafe extern "C" fn row_cb_locked(rel: *mut HostRel, tid: u64, loc: *const c_vo
             if r.raised {
                 let mut rs = crate::row::state::SiftRowStateC::default();
                 read_state_inner(rel, tid, &*loc.cast(), &mut rs)?;
-                r.verdict.result = sift_row_state_result(&rs, r.cid, r.tmfd, tid);
+                r.verdict.result = sift_row_state_result(&rs, r.cid, &mut *r.tmfd, tid);
             }
             if r.verdict.result == TM_OK && !r.snap.is_null() {
                 sift_tbl_cd_modify_verdict_into(
@@ -216,8 +215,9 @@ unsafe extern "C" fn row_cb_locked(rel: *mut HostRel, tid: u64, loc: *const c_vo
                     (&raw mut r.verdict).cast(),
                 );
                 if r.verdict.result != TM_OK {
-                    lrow_tmfd_set_mod(r.tmfd, r.verdict.xmax, r.verdict.cmax);
-                    lrow_tmfd_set_ctid(r.tmfd, CItemPointer::unpack(tid));
+                    let failure = &mut *r.tmfd;
+                    (failure.xmax, failure.cmax) = (r.verdict.xmax, r.verdict.cmax);
+                    failure.ctid = CItemPointer::unpack(tid);
                 }
             }
             Ok(())
@@ -337,7 +337,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
                 if !io.b0 && io.p3.is_null() {
                     io.i0 = TM_OK;
                 } else {
-                    unsafe { lrow_tmfd_set_ctid(r.tmfd, CItemPointer::unpack(io.u64_0)) };
+                    unsafe { (*r.tmfd).ctid = CItemPointer::unpack(io.u64_0) };
                     io.i0 = TM_DELETED;
                 }
             } else {

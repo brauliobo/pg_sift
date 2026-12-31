@@ -60,8 +60,8 @@ pub use crate::leaf::lock::{
     esc_prepared_epoch_inc as sift_r3_esc_prepared_epoch_inc,
     esc_prepared_epoch_read as sift_r3_esc_prepared_epoch_read, esc_rel_ids as sift_r3_esc_rel_ids,
     esc_release_cb_try as sift_r3_esc_release_cb_try, esc_reset_txn_cx as sift_r3_esc_reset_txn_cx,
-    esc_temp_file_limit as sift_r3_esc_temp_file_limit, esc_tmfd_set_xmax as sift_r3_esc_tmfd_set_xmax,
-    esc_xact_wait_try as sift_r3_esc_xact_wait_try, lock_2pc_present as sift_lock_2pc_present, sift_rowlock_txn_cx,
+    esc_temp_file_limit as sift_r3_esc_temp_file_limit, esc_xact_wait_try as sift_r3_esc_xact_wait_try,
+    lock_2pc_present as sift_lock_2pc_present, sift_rowlock_txn_cx,
 };
 #[inline]
 pub const fn intent_modes(mode: c_int) -> CSiftEscModes {

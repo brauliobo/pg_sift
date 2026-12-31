@@ -93,35 +93,6 @@ pub fn fi_coarse_conflicts(want: CEscModes, held_mode: u32) -> bool {
     lock_modes_conflict(want.row, hr) || lock_modes_conflict(want.key, hk)
 }
 /* ---- Lock-row helpers ---- */
-pub unsafe fn lrow_tmfd_zero(tmfd: *mut CTmFailureData) {
-    unsafe { sift_pg_base::guard::opt_slice_mut(tmfd.cast::<u8>(), core::mem::size_of::<CTmFailureData>()).fill(0) };
-}
-pub(crate) unsafe fn lrow_tmfd_set_upd_del(tmfd: *mut CTmFailureData, tid: u64, xmax: u32) {
-    let t = unsafe { &mut *tmfd };
-    t.ctid = CItemPointer::unpack(tid);
-    t.xmax = xmax;
-}
-pub(crate) unsafe fn lrow_tmfd_set_mod(tmfd: *mut CTmFailureData, xmax: u32, cmax: u32) {
-    let t = unsafe { &mut *tmfd };
-    t.xmax = xmax;
-    t.cmax = cmax;
-}
-pub(crate) unsafe fn lrow_tmfd_xmax(tmfd: *const CTmFailureData) -> u32 {
-    let t = unsafe { &*tmfd };
-    t.xmax
-}
-pub(crate) unsafe fn lrow_tmfd_ctid(tmfd: *const CTmFailureData) -> CItemPointer {
-    let t = unsafe { &*tmfd };
-    t.ctid
-}
-pub(crate) unsafe fn lrow_tmfd_set_ctid(tmfd: *mut CTmFailureData, ctid: CItemPointer) {
-    let t = unsafe { &mut *tmfd };
-    t.ctid = ctid;
-}
-pub(crate) unsafe fn lrow_tmfd_set_traversed(tmfd: *mut CTmFailureData, tr: bool) {
-    let t = unsafe { &mut *tmfd };
-    t.traversed = tr;
-}
 pub fn lrow_ctid_moved_parts(ctid: CItemPointer) -> bool {
     ctid.blkid_hi == 0xFFFF && ctid.blkid_lo == 0xFFFF && ctid.posid == 0xFFFD
 }
@@ -144,7 +115,7 @@ pub unsafe fn lrow_state_and_res_try(
     tid: u64,
     initial: *const c_void,
     cid: u32,
-    tmfd: *mut CTmFailureData,
+    tmfd: &mut CTmFailureData,
     part_id: &mut u64,
     res: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
@@ -167,7 +138,7 @@ pub unsafe fn lrow_2pc_probe_try(
     relid: u32,
     tid: u64,
     mode: c_int,
-    tmfd: *mut CTmFailureData,
+    tmfd: &mut CTmFailureData,
     res: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
@@ -183,7 +154,7 @@ pub unsafe fn lrow_locked_result_try(
     cid: u32,
     raised: bool,
     delta_snap: *mut c_void,
-    tmfd: *mut CTmFailureData,
+    tmfd: &mut CTmFailureData,
     locked: *mut c_void,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe { row_locked_result_inner(rel, tid, cid, raised, delta_snap, tmfd, locked) }
@@ -526,10 +497,6 @@ pub fn esc_page_unlock(db: u32, r: u32, blk: u32, mode: c_int) {
 }
 pub fn esc_xact_wait_try(xid: u32) -> Result<(), sift_host::SiftError> {
     crate::leaf::lock_xact_wait(xid)
-}
-pub unsafe fn esc_tmfd_set_xmax(tmfd: *mut CTmFailureData, xmax: u32) {
-    let t = unsafe { &mut *tmfd };
-    t.xmax = xmax;
 }
 pub unsafe fn esc_release_cb_try(
     cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),

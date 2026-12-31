@@ -8,8 +8,8 @@ use crate::lock::esc::{
     sift_fast_intent_conflict, sift_fast_intent_release_all, sift_fast_intent_restore, sift_fast_intent_set,
     sift_r3_esc_backend_cache_kb, sift_r3_esc_dir_overflow_inc_and_log, sift_r3_esc_max_locks_per_xact,
     sift_r3_esc_page_lock_try, sift_r3_esc_page_unlock, sift_r3_esc_prepared_epoch_inc, sift_r3_esc_rel_ids,
-    sift_r3_esc_release_cb_try, sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit, sift_r3_esc_tmfd_set_xmax,
-    sift_r3_esc_xact_wait_try, sift_xact_touch,
+    sift_r3_esc_release_cb_try, sift_r3_esc_reset_txn_cx, sift_r3_esc_temp_file_limit, sift_r3_esc_xact_wait_try,
+    sift_xact_touch,
 };
 use core::ffi::c_int;
 use sift_pg_base::c::sift_host_limit_get;
@@ -122,7 +122,7 @@ fn take_intent(
     mode: c_int,
     wait_policy: c_int,
     reread: &mut bool,
-    tmfd: *mut crate::leaf::lock::CTmFailureData,
+    tmfd: &mut crate::leaf::lock::CTmFailureData,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         let want = intent_modes(mode);
@@ -161,7 +161,7 @@ fn take_intent(
         let r = take_modes(&l_snap, want, wait_policy, reread)?;
         if r != TM_OK {
             let xmax = conflicting_xid(&l_snap.loc, l_snap.part_id, want);
-            sift_r3_esc_tmfd_set_xmax(tmfd, xmax);
+            tmfd.xmax = xmax;
             return Ok(r);
         }
         ESC.with(|cell| {
@@ -179,7 +179,7 @@ pub unsafe fn esc_before_row_lock_impl(
     wait_policy: c_int,
     covered_out: &mut bool,
     reread_out: *mut bool,
-    tmfd: *mut crate::leaf::lock::CTmFailureData,
+    tmfd: &mut crate::leaf::lock::CTmFailureData,
 ) -> Result<c_int, sift_host::SiftError> {
     unsafe {
         sift_xact_touch();
@@ -319,7 +319,7 @@ pub unsafe fn esc_promote_impl(
     release_cb: unsafe extern "C" fn(*const RelFileLocator, u64, u32),
     escalated_out: &mut bool,
     reread_out: *mut bool,
-    tmfd: *mut crate::leaf::lock::CTmFailureData,
+    tmfd: &mut crate::leaf::lock::CTmFailureData,
 ) -> Result<c_int, sift_host::SiftError> {
     let (part_id, nparts) = part_info;
     let (mode, wait_policy, stripe_full) = lock_req;
@@ -368,7 +368,7 @@ pub unsafe fn esc_promote_impl(
         if r != TM_OK {
             let t_snap = ESC.with(|c| c.borrow().locks[t_idx]);
             let xmax = conflicting_xid(&t_snap.loc, t_snap.part_id, coarse_modes(esc_mode));
-            sift_r3_esc_tmfd_set_xmax(tmfd, xmax);
+            tmfd.xmax = xmax;
             *escalated_out = false;
             *reread_out = reread;
             return Ok(r);

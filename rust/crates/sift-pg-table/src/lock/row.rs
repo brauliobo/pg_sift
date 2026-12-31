@@ -3,6 +3,7 @@ use crate::common::{
     TM_BEING_MODIFIED, TM_DELETED, TM_OK, TM_SELF_MODIFIED, TM_UPDATED, cstr_str, raise_pg_err, tbl_pg_val,
     tbl_pg_void,
 };
+use crate::leaf::lock::CTmFailureData;
 use crate::lock::esc_ops::{esc_before_row_lock_impl, esc_promote_impl, sift_esc_should_escalate};
 use crate::lock::tier1::{
     sift_rowlock_release_new, sift_rowlock_release_tier1, sift_tbl_rowlock_lower, tbl_rowlock_acquire_impl,
@@ -58,27 +59,26 @@ use crate::leaf::lock::esc_rel_ids as sift_r3_esc_rel_ids;
 use crate::leaf::lock::{
     lrow_2pc_probe_try, lrow_ctid_moved_parts, lrow_cur_xid_try, lrow_drop_overflow_try, lrow_fetch_and_ack_try,
     lrow_isolation_xact_snap, lrow_latest_snap_try, lrow_locked_result_try, lrow_part_count_try, lrow_stage_flush_try,
-    lrow_state_and_res_try, lrow_tmfd_ctid, lrow_tmfd_set_ctid, lrow_tmfd_set_mod, lrow_tmfd_set_traversed,
-    lrow_tmfd_set_upd_del, lrow_tmfd_xmax, lrow_tmfd_zero, lrow_xact_wait_try,
+    lrow_state_and_res_try, lrow_xact_wait_try,
 };
-fn tier1_result(lr: &CSiftRowLockResult, tid: u64, tmfd: *mut crate::leaf::lock::CTmFailureData) -> c_int {
+fn tier1_result(lr: &CSiftRowLockResult, tid: u64, tmfd: &mut CTmFailureData) -> c_int {
     if lr.result == TM_UPDATED || lr.result == TM_DELETED {
         let t = if lr.result == TM_UPDATED { lr.updated_tid } else { tid };
-        unsafe { lrow_tmfd_set_upd_del(tmfd, t, lr.xid) };
+        (tmfd.ctid, tmfd.xmax) = (CItemPointer::unpack(t), lr.xid);
     } else if lr.result == TM_BEING_MODIFIED || lr.result == TM_SELF_MODIFIED {
-        unsafe { lrow_tmfd_set_mod(tmfd, lr.xid, lr.cid) };
+        (tmfd.xmax, tmfd.cmax) = (lr.xid, lr.cid);
     }
     lr.result
 }
-struct RowLockCtx {
+struct RowLockCtx<'a> {
     rel: *mut sift_abi::HostRel,
     mode: c_int,
     wait_policy: c_int,
-    tmfd: *mut crate::leaf::lock::CTmFailureData,
+    tmfd: &'a mut CTmFailureData,
 }
-impl RowLockCtx {
+impl RowLockCtx<'_> {
     fn lock_entry_or_partition(
-        &self,
+        &mut self,
         loc: &RelFileLocator,
         tid: u64,
         part_id: u64,
@@ -128,7 +128,7 @@ impl RowLockCtx {
         }
     }
     fn lock_held(
-        &self,
+        &mut self,
         part_id: u64,
         tid: u64,
         reread: &mut bool,
@@ -159,7 +159,7 @@ impl RowLockCtx {
         }
     }
     fn lock_row(
-        &self,
+        &mut self,
         tid: u64,
         snap: *mut sift_abi::HostSnap,
         cid: u32,
@@ -171,7 +171,7 @@ impl RowLockCtx {
         unsafe {
             let waiting_for = CItemPointer::unpack(tid);
             let delta_snap = if judge_delta && self.mode != LOCK_TUPLE_KEY_SHARE { snap } else { ptr::null_mut() };
-            lrow_tmfd_zero(self.tmfd);
+            *self.tmfd = CTmFailureData::default();
             *waited = false;
             loop {
                 sift_pg_base::pg::check_interrupts()?;
@@ -199,7 +199,7 @@ impl RowLockCtx {
                     return Ok(res);
                 }
                 *waited = true;
-                let xmax = lrow_tmfd_xmax(self.tmfd);
+                let xmax = self.tmfd.xmax;
                 lrow_xact_wait_try(xmax, self.rel, waiting_for)?;
             }
         }
@@ -224,7 +224,7 @@ fn drop_holder(
 }
 #[derive(Debug)]
 pub struct RowLockModifyOut<'a0> {
-    pub tmfd: *mut crate::leaf::lock::CTmFailureData,
+    pub tmfd: &'a0 mut CTmFailureData,
     pub initial: *const c_void,
     pub waited: &'a0 mut bool,
     pub locked: *mut c_void,
@@ -232,7 +232,7 @@ pub struct RowLockModifyOut<'a0> {
 impl<'a0> RowLockModifyOut<'a0> {
     #[inline(always)]
     pub fn new(
-        tmfd: *mut crate::leaf::lock::CTmFailureData,
+        tmfd: &'a0 mut CTmFailureData,
         initial: *const c_void,
         waited: &'a0 mut bool,
         locked: *mut c_void,
@@ -260,7 +260,7 @@ pub unsafe fn sift_tbl_f2_lock_for_modify(
             };
             let mut w = false;
             let wp = if wait { LOCK_WAIT_BLOCK } else { LOCK_WAIT_ERROR };
-            let ctx = RowLockCtx { rel, mode, wait_policy: wp, tmfd: out.tmfd };
+            let mut ctx = RowLockCtx { rel, mode, wait_policy: wp, tmfd: out.tmfd };
             let res = ctx.lock_row(tid, eff_snap, cid, true, out.initial, &mut w, out.locked)?;
             *out.waited = w;
             Ok(res)
@@ -290,7 +290,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
     mode: c_int,
     wait_policy: c_int,
     flags: u8,
-    tmfd: *mut crate::leaf::lock::CTmFailureData,
+    tmfd: *mut CTmFailureData,
 ) -> c_int {
     unsafe {
         tbl_pg_val(rel, || {
@@ -298,12 +298,12 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
             let mut cur = *tid;
             let mut traversed = false;
             let mut at_latest = false;
-            let ctx = RowLockCtx { rel, mode, wait_policy, tmfd };
+            let mut ctx = RowLockCtx { rel, mode, wait_policy, tmfd: &mut *tmfd };
             loop {
                 let mut waited = false;
                 let res =
                     ctx.lock_row(cur.pack(), snapshot, cid, !at_latest, ptr::null(), &mut waited, ptr::null_mut())?;
-                lrow_tmfd_set_traversed(tmfd, traversed);
+                ctx.tmfd.traversed = traversed;
                 if res == TM_BEING_MODIFIED && wait_policy == LOCK_WAIT_SKIP {
                     return Ok(TM_WOULD_BLOCK);
                 }
@@ -316,7 +316,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
                         None,
                     ));
                 }
-                let tmfd_ctid = lrow_tmfd_ctid(tmfd);
+                let tmfd_ctid = ctx.tmfd.ctid;
                 let iso_xact = lrow_isolation_xact_snap();
                 if res == TM_UPDATED
                     && ((flags & TUPLE_LOCK_FLAG_FIND_LAST_VERSION) != 0 || (!iso_xact && tmfd_ctid.eq_ip(cur)))
@@ -345,7 +345,7 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_lock(
                 if res == TM_OK {
                     let _ = TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS;
                     lrow_fetch_and_ack_try(rel, cur, snapshot, slot, cid, at_latest, flags)?;
-                    lrow_tmfd_set_ctid(tmfd, cur);
+                    ctx.tmfd.ctid = cur;
                     *tid = cur;
                 }
                 return Ok(res);

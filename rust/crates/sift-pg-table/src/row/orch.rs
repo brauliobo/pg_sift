@@ -1,7 +1,6 @@
 use crate::common::{rs_out, tbl_pg_val, tbl_pg_void};
 use crate::f2::api_dml_scan::item_ptr_bound_pack;
 use crate::f2::leaf::{Q_ROW_SCAN_REL, Q_ROW_SCAN_SNAP, tbl_q_ptr, xid_status_flags};
-use crate::leaf::lock::{lrow_tmfd_set_ctid, lrow_tmfd_set_mod};
 use crate::lock::row::CItemPointer;
 use crate::row::leaf::row_op_impl;
 use crate::row::pack::{
@@ -286,49 +285,47 @@ pub unsafe extern "C" fn sift_tbl_f2_tuple_get_latest_tid(scan: *mut sift_abi::P
         });
     }
 }
-pub unsafe fn sift_row_state_result(
-    rs: *const SiftRowStateC,
+pub fn sift_row_state_result(
+    rs: &SiftRowStateC,
     cid: u32,
-    tmfd: *mut crate::leaf::lock::CTmFailureData,
+    tmfd: &mut crate::leaf::lock::CTmFailureData,
     tid: u64,
 ) -> c_int {
-    unsafe {
-        let s = *rs;
-        let flags = if s.found { xid_status_flags(s.xmin, s.xmax) } else { 0 };
-        let xmin_cur = (flags & 1) != 0;
-        let xmin_ip = (flags & 2) != 0;
-        let xmin_com = (flags & 4) != 0;
-        let xmax_cur = (flags & 8) != 0;
-        let xmax_ip = (flags & 16) != 0;
-        let (mut out_xmax, mut out_cmax, mut out_ctid) = (0u32, 0u32, 0u64);
-        let res = sift_rs_row_state_judge(SiftRsRowStateJudgeArgs {
-            rs: &*rs,
-            cid,
-            tid,
-            xmin_is_cur: xmin_cur,
-            xmin_in_prog: xmin_ip,
-            xmin_committed: xmin_com,
-            xmax_is_cur: xmax_cur,
-            xmax_in_prog: xmax_ip,
-            out_xmax: &mut out_xmax,
-            out_cmax: &mut out_cmax,
-            out_ctid: &mut out_ctid,
-        });
-        if res == PG_TM_SELF_MODIFIED
-            || res == PG_TM_BEING_MODIFIED
-            || res == PG_TM_UPDATED
-            || res == PG_TM_DELETED
-            || (res == PG_TM_INVISIBLE && s.xmax != 0 && xmax_cur)
-        {
-            if out_xmax != 0 {
-                lrow_tmfd_set_mod(tmfd, out_xmax, out_cmax);
-            }
-            if res == PG_TM_UPDATED || (res == PG_TM_DELETED && s.found) {
-                lrow_tmfd_set_ctid(tmfd, CItemPointer::unpack(out_ctid));
-            }
+    let s = *rs;
+    let flags = if s.found { xid_status_flags(s.xmin, s.xmax) } else { 0 };
+    let xmin_cur = (flags & 1) != 0;
+    let xmin_ip = (flags & 2) != 0;
+    let xmin_com = (flags & 4) != 0;
+    let xmax_cur = (flags & 8) != 0;
+    let xmax_ip = (flags & 16) != 0;
+    let (mut out_xmax, mut out_cmax, mut out_ctid) = (0u32, 0u32, 0u64);
+    let res = sift_rs_row_state_judge(SiftRsRowStateJudgeArgs {
+        rs,
+        cid,
+        tid,
+        xmin_is_cur: xmin_cur,
+        xmin_in_prog: xmin_ip,
+        xmin_committed: xmin_com,
+        xmax_is_cur: xmax_cur,
+        xmax_in_prog: xmax_ip,
+        out_xmax: &mut out_xmax,
+        out_cmax: &mut out_cmax,
+        out_ctid: &mut out_ctid,
+    });
+    if res == PG_TM_SELF_MODIFIED
+        || res == PG_TM_BEING_MODIFIED
+        || res == PG_TM_UPDATED
+        || res == PG_TM_DELETED
+        || (res == PG_TM_INVISIBLE && s.xmax != 0 && xmax_cur)
+    {
+        if out_xmax != 0 {
+            (tmfd.xmax, tmfd.cmax) = (out_xmax, out_cmax);
         }
-        res
+        if res == PG_TM_UPDATED || (res == PG_TM_DELETED && s.found) {
+            tmfd.ctid = CItemPointer::unpack(out_ctid);
+        }
     }
+    res
 }
 pub unsafe fn row_locked_result_inner(
     rel: *mut sift_abi::HostRel,
@@ -336,13 +333,13 @@ pub unsafe fn row_locked_result_inner(
     cid: u32,
     raised: bool,
     delta_snapshot: *mut c_void,
-    tmfd: *mut crate::leaf::lock::CTmFailureData,
+    tmfd: &mut crate::leaf::lock::CTmFailureData,
     locked: *mut c_void,
 ) -> Result<c_int, SiftError> {
     let mut io = CRowOp {
         p0: rel.cast(),
         p1: delta_snapshot,
-        p2: tmfd.cast(),
+        p2: ptr::from_mut(tmfd).cast(),
         p3: locked,
         u64_0: tid,
         u32_0: cid,

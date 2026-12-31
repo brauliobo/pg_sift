@@ -99,7 +99,7 @@ pub unsafe fn dml_tuple_delete_try(
             wait,
             sn.cast(),
             cid,
-            RowLockModifyOut::new(tf, ptr::null(), &mut wt, ptr::from_mut(&mut loc).cast()),
+            RowLockModifyOut::new(&mut *tf, ptr::null(), &mut wt, ptr::from_mut(&mut loc).cast()),
         );
         if res == TM_OK {
             if !cr.is_null() && dml_cc_fails(rel, tid, cr.cast())? {
@@ -238,7 +238,7 @@ pub unsafe fn dml_tuple_update_try(
                             sn.cast(),
                             cid,
                             RowLockModifyOut::new(
-                                tf,
+                                &mut *tf,
                                 ptr::from_ref(&loc_copy).cast(),
                                 &mut wt,
                                 ptr::from_mut(&mut loc).cast(),
@@ -256,7 +256,7 @@ pub unsafe fn dml_tuple_update_try(
                     wait,
                     sn.cast(),
                     cid,
-                    RowLockModifyOut::new(tf, ptr::null(), &mut wt, ptr::from_mut(&mut loc).cast()),
+                    RowLockModifyOut::new(&mut *tf, ptr::null(), &mut wt, ptr::from_mut(&mut loc).cast()),
                 );
             }
             if res == TM_OK && !cr.is_null() && dml_cc_fails(rel, ot, cr.cast())? {
