@@ -163,6 +163,7 @@ pub(crate) unsafe fn emit_grand_total(
         }
         Ok(())
     });
+    let st = unsafe { state_tail(st_ref) };
     st.period = saved_period;
     st.sc = saved_sc;
     res

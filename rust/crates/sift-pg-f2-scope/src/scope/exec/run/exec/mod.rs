@@ -37,6 +37,7 @@ unsafe fn nested_const(list: Option<&sift_abi::PgList>, row: i32, col: i32) -> (
 }
 
 pub unsafe fn dim_push_row(
+    sp: &CScopeSpec,
     st_ref: &mut sift_abi::PgCustomScanState,
     v: &mut [Datum],
     n: &mut [bool],
@@ -44,7 +45,6 @@ pub unsafe fn dim_push_row(
     let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
-        let sp = &*st.spec;
         let spec = SpecView::new(sp);
         let lists = spec.lists();
         let cols = spec.cols();
@@ -89,7 +89,7 @@ pub unsafe fn emit_zero_row(
                 n[i] = true;
             }
         }
-        dim_push_row(st_ref, &mut v, &mut n)
+        dim_push_row(sp, st_ref, &mut v, &mut n)
     }
 }
 
@@ -174,7 +174,7 @@ unsafe fn emit_dim_bucket_row(
                 n[i] = dn;
             }
         }
-        dim_push_row(st_ref, &mut v, &mut n)
+        dim_push_row(sp, st_ref, &mut v, &mut n)
     }
 }
 
@@ -287,7 +287,7 @@ pub unsafe fn emit_lookup_bucket(
                 }
             }
         }
-        dim_push_row(st_ref, &mut v, &mut n)
+        dim_push_row(sp, st_ref, &mut v, &mut n)
     }
 }
 
@@ -344,7 +344,7 @@ pub unsafe fn bin_band_emit_total_row(
                 }
             }
         }
-        dim_push_row(st_ref, &mut v, &mut n)
+        dim_push_row(sp, st_ref, &mut v, &mut n)
     }
 }
 
@@ -403,7 +403,7 @@ pub unsafe fn bin_band_emit_leaf(
                     }
                 }
             }
-            dim_push_row(st_ref, &mut v, &mut n)?;
+            dim_push_row(sp, st_ref, &mut v, &mut n)?;
             emitted = true;
         }
         if (sp.gset_flags & SCOPE_GSET_BAND_ROLLUP) != 0 {
@@ -528,7 +528,7 @@ pub unsafe fn emit_map_each_group(
                 v[i] = merged_keys as Datum;
             }
         }
-        dim_push_row(st_ref, &mut v, &mut n)?;
+        dim_push_row(sp, st_ref, &mut v, &mut n)?;
         Ok(true)
     }
 }
@@ -554,6 +554,9 @@ pub unsafe fn emit_row(
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
         let sc = st.sc.as_ref();
+        let window = st.w_cur.as_ref();
+        let row_cx = st.row_cx;
+        let mut inexact = st.inexact;
         let d1m = if let Some(merge) = st.merge.as_ref() {
             merge.dset1_meas()
         } else {
@@ -563,10 +566,10 @@ pub unsafe fn emit_row(
         let kr_nulls_s = opt_slice(st.cur_kr_nulls, nkr);
         let kr_vals_s = opt_slice(st.cur_kr_vals, nkr);
         if sp.map_each {
-            return crate::f2::scope::exec::map_each::sift_rs_scope_map_each_emit(
+            let result = crate::f2::scope::exec::map_each::sift_rs_scope_map_each_emit(
                 sc,
                 sp,
-                st.w_cur.as_ref(),
+                window,
                 st.time_grain,
                 d1m,
                 key,
@@ -577,8 +580,12 @@ pub unsafe fn emit_row(
                 row_keys(st, sp, c),
                 st.member_key_datum,
                 st_ref,
-                &mut st.inexact,
+                &mut inexact,
             );
+            if inexact {
+                state_tail(st_ref).inexact = true;
+            }
+            return result;
         }
         if sp.nbin_bands > 0 {
             if c.row_count == 0 {
@@ -611,8 +618,8 @@ pub unsafe fn emit_row(
         if st.period >= 0 && sp.nperiods > 0 && (sp.gset_flags & SCOPE_GSET_GRAND_TOTAL) != 0 && c.row_count > 0 {
             crate::scope::exec::run::gsets::grand_record_cube(c)?;
         }
-        let reset_row = sift_pg_base::pg::mcxt_current() != st.row_cx;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
+        let reset_row = sift_pg_base::pg::mcxt_current() != row_cx;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
         let res = (|| -> Result<(), SiftError> {
             let spec = SpecView::new(sp);
             let lists = spec.lists();
@@ -625,18 +632,7 @@ pub unsafe fn emit_row(
                 let (mut dval, mut is_dist) = (0u64, false);
                 if ci >= 0 {
                     let call = &sp_aggs[ci as usize];
-                    if !scope_col_check(
-                        sc,
-                        sp,
-                        st.w_cur.as_ref(),
-                        st.time_grain,
-                        month,
-                        call,
-                        c,
-                        d1m,
-                        &mut dval,
-                        &mut is_dist,
-                    )? {
+                    if !scope_col_check(sc, sp, window, st.time_grain, month, call, c, d1m, &mut dval, &mut is_dist)? {
                         st.inexact = true;
                         return Ok(());
                     }
@@ -679,7 +675,7 @@ pub unsafe fn emit_row(
         })();
         drop(_mcxt);
         if reset_row {
-            pg_mcxt_reset(st.row_cx);
+            pg_mcxt_reset(row_cx);
         }
         res
     }
@@ -717,7 +713,9 @@ pub unsafe fn add_row(
         let Some(sc) = st.sc.as_ref() else {
             return Err(SiftError::invariant("a scope row was added while no summary is read"));
         };
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
+        let row_cx = st.row_cx;
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(row_cx);
+        let mut inexact = st.inexact;
         let res = (|| -> Result<(), SiftError> {
             let datum = if sp.by_member {
                 key as Datum
@@ -726,33 +724,34 @@ pub unsafe fn add_row(
             } else {
                 0
             };
+            let (dx, ext) = (st.dx, st.dim_ext);
             if sp.nlookups > 0 {
                 crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_emit(
                     sp,
                     sc,
-                    Some(&st.dx),
-                    Some(&st.dim_ext),
+                    Some(&dx),
+                    Some(&ext),
                     c,
                     datum,
                     month,
                     st.time_grain,
                     st_ref,
-                    &mut st.inexact,
+                    &mut inexact,
                 )
             } else if sp.has_dim_usage {
-                let ext_ref = st.dim_ext.use_ext.then_some(&st.dim_ext);
-                let g = if st.dim_ext.use_ext { st.time_grain } else { sift_f2_agg::scope::exec::GRAIN_MONTH };
+                let ext_ref = ext.use_ext.then_some(&ext);
+                let g = if ext.use_ext { st.time_grain } else { sift_f2_agg::scope::exec::GRAIN_MONTH };
                 crate::f2::scope::exec::dimension_filter::sift_rs_scope_dim_emit_common(
                     sp,
                     sc,
-                    Some(&st.dx),
+                    Some(&dx),
                     ext_ref,
                     c,
                     datum,
                     month,
                     g,
                     st_ref,
-                    &mut st.inexact,
+                    &mut inexact,
                 )
             } else if let Some(merge) = st.merge.as_mut() {
                 merge.add(datum, month, sp, sc.dset_filter_meas(), c)
@@ -761,7 +760,10 @@ pub unsafe fn add_row(
             }
         })();
         drop(_mcxt);
-        pg_mcxt_reset(st.row_cx);
+        pg_mcxt_reset(row_cx);
+        if inexact {
+            state_tail(st_ref).inexact = true;
+        }
         res
     }
 }

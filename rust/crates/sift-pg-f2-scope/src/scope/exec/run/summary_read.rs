@@ -161,7 +161,7 @@ pub(super) unsafe fn lc_emit_group(
                     n[i] = true;
                 }
             }
-            dim_push_row(st_ref, &mut v, &mut n)
+            dim_push_row(sp, st_ref, &mut v, &mut n)
         })();
         drop(_mcxt);
         pg_mcxt_reset(row_cx);
