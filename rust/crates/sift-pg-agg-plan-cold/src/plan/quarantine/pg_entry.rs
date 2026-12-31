@@ -290,16 +290,19 @@ fn qset_ensure_dsa_lock(q: &mut CSiftQSet) {
     if QSET_TRANCHE_REG.get() {
         return;
     }
-    let tranche = unsafe { sift_tranche_shared(c"sift_qset".as_ptr()) };
-    let mut spins = 0u32;
-    while q.dsa_state.load(Ordering::Acquire) != 2 {
-        if q.dsa_state.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_ok() {
-            q.tranche = tranche;
-            unsafe { LWLockInitialize(q.dsa_lock.as_mut_ptr().cast(), tranche) };
-            q.dsa_state.store(2, Ordering::Release);
-            break;
+    // SAFETY: registers shared tranche and initializes `q.dsa_lock` once via `dsa_state` CAS.
+    unsafe {
+        let tranche = sift_tranche_shared(c"sift_qset".as_ptr());
+        let mut spins = 0u32;
+        while q.dsa_state.load(Ordering::Acquire) != 2 {
+            if q.dsa_state.compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire).is_ok() {
+                q.tranche = tranche;
+                LWLockInitialize(q.dsa_lock.as_mut_ptr().cast(), tranche);
+                q.dsa_state.store(2, Ordering::Release);
+                break;
+            }
+            sift_shm_host_backoff_no_cfi(&mut spins);
         }
-        unsafe { sift_shm_host_backoff_no_cfi(&mut spins) };
     }
     QSET_TRANCHE_REG.set(true);
 }
@@ -307,43 +310,37 @@ fn qset_map(q: &mut CSiftQSet, create: bool) {
     if !QSET_DSA.get().is_null() {
         return;
     }
-    unsafe { sift_shm_host_lwlock_acq(q.dsa_lock.as_mut_ptr().cast(), false) };
-    let mut h = q.area_handle;
-    unsafe { sift_shm_host_lwlock_rel(q.dsa_lock.as_mut_ptr().cast()) };
+    let mut h = {
+        // SAFETY: `q.dsa_lock` was initialized by `qset_ensure_dsa_lock`.
+        let _lock = unsafe { LwLockGuard::acquire(q.dsa_lock.as_mut_ptr().cast(), false) };
+        q.area_handle
+    };
     if h.is_none() && !create {
         return;
     }
     let mut cx = QSET_MIRROR_CX.get();
     if cx.is_null() {
+        // SAFETY: creates the backend cache mirror memory context.
         cx = unsafe { cache_create_context(c"sift cache quarantine mirror".as_ptr()).cast() };
         QSET_MIRROR_CX.set(cx);
     }
     let mut mine = ptr::null_mut();
     if h.is_none() {
-        let mut created_dsa = ptr::null_mut();
-        let mut mine_h = 0u32;
-        unsafe {
-            pg_global::result(|| {
-                let (d, mh) = entry_pg_quarantine_area(cx.cast(), ptr::null_mut(), true, q.tranche, 0, false, false)?;
-                created_dsa = d;
-                mine_h = mh;
-                Ok(())
-            });
-        }
+        let (created_dsa, mine_h) = pg_try(|| unsafe {
+            entry_pg_quarantine_area(cx.cast(), ptr::null_mut(), true, q.tranche, 0, false, false)
+        });
         mine = created_dsa;
-        unsafe { sift_shm_host_lwlock_acq(q.dsa_lock.as_mut_ptr().cast(), true) };
-        h = q.area_handle;
-        if h.is_none() {
-            unsafe {
-                pg_global::result(|| {
-                    entry_pg_quarantine_area(cx.cast(), mine, false, 0, 0, true, false)?;
-                    Ok(())
-                });
+        {
+            // SAFETY: `q.dsa_lock` was initialized by `qset_ensure_dsa_lock`.
+            let _lock = unsafe { LwLockGuard::acquire(q.dsa_lock.as_mut_ptr().cast(), true) };
+            h = q.area_handle;
+            if h.is_none() {
+                let _ = pg_try(|| unsafe { entry_pg_quarantine_area(cx.cast(), mine, false, 0, 0, true, false) });
+                q.area_handle = NonZeroU32::new(mine_h);
             }
-            q.area_handle = NonZeroU32::new(mine_h);
         }
-        unsafe { sift_shm_host_lwlock_rel(q.dsa_lock.as_mut_ptr().cast()) };
         if h.is_some() {
+            // SAFETY: `mine` was created above and another backend won the race to publish `area_handle`.
             unsafe { sift_shm_host_dsa_detach(mine.cast()) };
         }
     }
@@ -351,14 +348,8 @@ fn qset_map(q: &mut CSiftQSet, create: bool) {
         Some(handle) => (ptr::null_mut(), handle.get()),
         None => (mine, 0),
     };
-    let mut mapped_dsa = ptr::null_mut();
-    unsafe {
-        pg_global::result(|| {
-            let (d, _) = entry_pg_quarantine_area(cx.cast(), attach_dsa, false, 0, attach_h, false, true)?;
-            mapped_dsa = d;
-            Ok(())
-        });
-    }
+    let (mapped_dsa, _) =
+        pg_try(|| unsafe { entry_pg_quarantine_area(cx.cast(), attach_dsa, false, 0, attach_h, false, true) });
     QSET_DSA.set(mapped_dsa.cast());
 }
 pub unsafe fn quar_host_qset_lock(
@@ -366,6 +357,7 @@ pub unsafe fn quar_host_qset_lock(
     exclusive: bool,
     create: bool,
 ) -> *mut sift_abi::PgNode {
+    // SAFETY: `q_raw` is a valid `CSiftQSet` pointer from `quar_host_qset_view`.
     unsafe {
         let q = &mut *q_raw.cast::<CSiftQSet>();
         qset_ensure_dsa_lock(q);
@@ -377,16 +369,15 @@ pub unsafe fn quar_host_qset_lock(
             if !dsa.is_null() || q.area_handle.is_none() {
                 return dsa;
             }
-            {
-                sift_shm_host_lwlock_rel(q.dsa_lock.as_mut_ptr().cast());
-                sift_shm_host_backoff_no_cfi(&mut spins);
-            }
+            sift_shm_host_lwlock_rel(q.dsa_lock.as_mut_ptr().cast());
+            sift_shm_host_backoff_no_cfi(&mut spins);
         }
     }
 }
 pub unsafe extern "C" fn sift_qset_add(loc: *const RelFileLocator) {
-    if !unsafe { sift_rs_qset_add(loc) } {
-        unsafe {
+    // SAFETY: C entry point called with a valid `RelFileLocator` pointer.
+    unsafe {
+        if !sift_rs_qset_add(loc) {
             core_ereport(
                 PG_ERROR,
                 ERRCODE_OUT_OF_MEM,
@@ -506,12 +497,13 @@ pub unsafe fn quar_host_peek(index: *mut HostRel) -> Result<(u32, u32, bool), si
     let (u0, u1, b0, _) = unsafe { entry_pg_meta_format(index, false) }?;
     Ok((u0, u1, b0))
 }
-pub unsafe fn flags_lru_ptr() -> *mut SiftCacheLru {
+pub(crate) fn flags_lru_ptr() -> *mut SiftCacheLru {
     FLAGS_LRU.with(|lru| {
         let lp = lru.get();
         if !FLAGS_LRU_INIT.get() {
             FLAG_KIND.with(|fk| {
                 let kp = fk.get();
+                // SAFETY: backend-local single-threaded initialization of `FLAGS_LRU` / `FLAG_KIND`.
                 unsafe {
                     if let (Some(k), Some(l)) = (sift_pg_base::opt_mut(kp), sift_pg_base::opt_mut(lp)) {
                         k.ctx = lp.cast();
@@ -525,6 +517,7 @@ pub unsafe fn flags_lru_ptr() -> *mut SiftCacheLru {
     })
 }
 pub unsafe fn flag_forget_rs(arg: *mut CFlagForget) {
+    // SAFETY: `arg` is a `CFlagForget` callback registered on the index's memory context.
     unsafe {
         let Some(f) = sift_pg_base::opt_ref(arg) else {
             return;
@@ -538,12 +531,15 @@ pub unsafe fn flag_forget_rs(arg: *mut CFlagForget) {
     }
 }
 pub fn quar_host_on_corruption() -> c_int {
+    // SAFETY: `sift_on_corruption` is a plain GUC `c_int` backend global.
     unsafe { sift_on_corruption }
 }
 pub fn quar_host_has_top_xid() -> bool {
+    // SAFETY: `GetTopTransactionIdIfAny` is a read-only PostgreSQL backend query.
     unsafe { GetTopTransactionIdIfAny() != 0 }
 }
-pub unsafe fn is_parallel_worker() -> bool {
+pub fn is_parallel_worker() -> bool {
+    // SAFETY: `ParallelWorkerNumber` is a plain `c_int` backend global.
     unsafe { ParallelWorkerNumber >= 0 }
 }
 pub fn sift_quar_entries() -> c_int {
