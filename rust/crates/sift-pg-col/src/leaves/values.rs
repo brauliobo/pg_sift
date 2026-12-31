@@ -5,9 +5,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_cm_dc_pin_register(mcxt: Handle, ent_id: u64, unpin_cb: Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_dc_register(p0: Handle, p1: Handle, p2: Handle, p3: Handle, p4: Handle, out: *mut Handle, eb: ErrorBuf) -> Status;
     pub fn sift_cm_dc_rel_exists(spc_oid: u64, rel_number: u64, out: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_jb_get_key(cont: Handle, key: Handle, len: i64, jbv_buf: Handle, p3: Handle, out: *mut bool, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_jb_iter_init(cont: Handle, out: *mut Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_jb_iter_next(it_io: Handle, jbv_buf: Handle, p2: Handle, out: *mut i64, eb: ErrorBuf) -> Status;
     pub fn sift_cm_jsonb_desc_attr_info(typid: u64) -> bool;
     pub fn sift_cm_jsonb_present_mask(info: u64, col: i64, out: *mut bool);
     pub fn sift_cm_jsonb_shred_ensure(p1: Handle, p0: Handle, eb: ErrorBuf) -> Status;

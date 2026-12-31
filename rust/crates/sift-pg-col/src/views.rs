@@ -170,6 +170,26 @@ impl<'a> ShredSpecView<'a> {
             Some(unsafe { Self::from_ref(&*spec) })
         }
     }
+
+    /// Returns the column indices belonging to group `g`, or an empty slice if out of bounds.
+    #[inline]
+    pub fn group_cols(&self, g: usize) -> &'a [core::ffi::c_int] {
+        let Some(gd) = self.groups.get(g) else {
+            return &[];
+        };
+        // SAFETY: `ShredSpecView::from_ref` guarantees every group's `cols` is valid for `ncols`.
+        unsafe { opt_slice(gd.cols, gd.ncols.max(0) as usize) }
+    }
+
+    /// Returns the child group indices of group `g`, or an empty slice if out of bounds.
+    #[inline]
+    pub fn group_children(&self, g: usize) -> &'a [core::ffi::c_int] {
+        let Some(gd) = self.groups.get(g) else {
+            return &[];
+        };
+        // SAFETY: `ShredSpecView::from_ref` guarantees every group's `children` is valid for `nchildren`.
+        unsafe { opt_slice(gd.children, gd.nchildren.max(0) as usize) }
+    }
 }
 
 /// Borrowed view over a [`CSiftShredNode`] tree node and its members slice.
@@ -184,8 +204,8 @@ impl<'a> ShredNodeView<'a> {
     /// Constructs a borrowed view over `node`.
     ///
     /// # Safety
-    /// `node.members` must be null or valid for `node.nmembers.max(0)` items, and `node.elem`
-    /// null or valid for `'a`.
+    /// `node.members` must be null or valid for `node.nmembers.max(0)` items (each with valid
+    /// `key[..len]` and `node` pointers), and `node.elem` null or valid for `'a`.
     #[inline]
     pub unsafe fn from_ref(node: &'a CSiftShredNode) -> Self {
         Self {
@@ -209,5 +229,26 @@ impl<'a> ShredNodeView<'a> {
             // SAFETY: caller guarantees `node` is valid for `'a`.
             Some(unsafe { Self::from_ref(&*node) })
         }
+    }
+
+    /// Returns the key bytes of member `idx` of this object node.
+    #[inline]
+    pub fn member_key(&self, idx: usize) -> Option<&'a [u8]> {
+        let m = self.members.get(idx)?;
+        // SAFETY: `ShredNodeView::from_ref` guarantees member keys are valid for `m.len` bytes.
+        Some(unsafe { opt_slice(m.key.cast::<u8>(), m.len.max(0) as usize) })
+    }
+
+    /// Binary-searches `self.members` (sorted by `(len, bytes)`) for `key`.
+    pub fn find_member(&self, key: &[u8]) -> Option<&'a CSiftShredMember> {
+        let idx = self
+            .members
+            .binary_search_by(|m| {
+                // SAFETY: `ShredNodeView::from_ref` guarantees member keys are valid for `m.len` bytes.
+                let mb = unsafe { opt_slice(m.key.cast::<u8>(), m.len.max(0) as usize) };
+                mb.len().cmp(&key.len()).then_with(|| mb.cmp(key))
+            })
+            .ok()?;
+        self.members.get(idx)
     }
 }

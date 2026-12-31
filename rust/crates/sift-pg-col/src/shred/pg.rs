@@ -1,29 +1,26 @@
-use crate::host::sys::sift_col_numeric_key_exact;
 use crate::shred::abi::{
     CSiftShred, SIFT_SHRED_ASTEXT, SIFT_SHRED_FLOAT4, SIFT_SHRED_FLOAT8, SIFT_SHRED_INT2, SIFT_SHRED_INT8,
-    SIFT_SHRED_SKIP, SIFT_SHRED_STOP, SIFT_SHRED_T_LEAF,
 };
-use crate::shred::core::{
-    shred_begin_impl, shred_bool_impl, shred_enter_impl, shred_finish_impl, shred_key_impl, shred_null_impl,
-    shred_number_i64_impl, shred_number_impl, shred_number_range_impl, shred_string_impl, shred_value_f64_impl,
+use crate::shred::core::{ShredKeyAction, ShredTarget};
+use crate::shred::host::{
+    HostFree, JbContainer, JbNumeric, JbVal, sift_r3_arr_iter_begin, sift_r3_arr_iter_end, sift_r3_arr_iter_next,
+    sift_r3_check_stack_depth, sift_r3_int8_out,
 };
-use crate::shred::exports::{
-    sift_shred_full, sift_shred_leave, sift_shred_object_key, sift_shred_object_keys, sift_shred_target,
-};
-use crate::shred::recheck::{CSiftShredRecheck, recheck_settle_impl, recheck_value_impl};
+use crate::shred::recheck::CSiftShredRecheck;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID, TEXTOID, VARCHAROID};
 use sift_host::SiftError;
-use sift_pg_base::sys::pg::{JsonbValue, NumericData};
-use sift_pg_core::c::sift_host_free;
+use sift_pg_base::guard::{host_out, opt_slice};
 use sift_shred::dec::f8_exact_int;
+
 const LOOKUP_RATIO: u32 = 3;
 pub const JBV_NULL: c_int = 0;
 pub const JBV_STRING: c_int = 1;
 pub const JBV_NUMERIC: c_int = 2;
 pub const JBV_BOOL: c_int = 3;
 pub const JBV_BINARY: c_int = 0x12;
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CR3JsonbVal {
@@ -32,6 +29,7 @@ pub struct CR3JsonbVal {
     pub ptr: *const c_void,
     pub len: c_int,
 }
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CR3ArrElem {
@@ -42,29 +40,18 @@ pub struct CR3ArrElem {
     pub str_len: c_int,
     pub str_free_ptr: *mut c_void,
 }
-use crate::common::{WJB_ELEM, WJB_KEY};
-use crate::shred::host::{
-    sift_r3_arr_iter_begin, sift_r3_arr_iter_end, sift_r3_arr_iter_next, sift_r3_int8_out, sift_r3_jb_get_key,
-    sift_r3_jb_init_binary_val, sift_r3_numeric_float8, sift_r3_numeric_scale,
-};
-pub use crate::shred::host::{
-    sift_r3_check_stack_depth, sift_r3_jb_container_is_array, sift_r3_jb_container_size, sift_r3_jb_iter_free,
-    sift_r3_jb_iter_init, sift_r3_jb_iter_next, sift_r3_jb_root_info, sift_r3_numeric_out,
-};
-const JBV_SCRATCH_WORDS: usize = 8;
+
 #[inline]
 fn check_interrupts() -> Result<(), SiftError> {
     sift_pg_base::pg::check_interrupts()
 }
-fn numeric_fast_float(num: *const NumericData, scale: c_int, f4: bool) -> Option<f64> {
+
+fn numeric_fast_float(num: JbNumeric<'_>, scale: c_int, f4: bool) -> Option<f64> {
     const POWERS: [f64; 16] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
     if scale < 0 || scale > if f4 { 10 } else { 15 } {
         return None;
     }
-    let mut v = 0i64;
-    if !unsafe { sift_col_numeric_key_exact(scale, num as usize, &mut v) } {
-        return None;
-    }
+    let v = num.exact_i64(scale)?;
     if f4 {
         if !(-16_777_216..=16_777_216).contains(&v) {
             return None;
@@ -77,294 +64,237 @@ fn numeric_fast_float(num: *const NumericData, scale: c_int, f4: bool) -> Option
         Some((v as f64) / POWERS[scale as usize])
     }
 }
-unsafe fn walk_number(sh: *mut CSiftShred, num: *const NumericData) -> Result<(), SiftError> {
-    unsafe {
-        let mut col = 0;
-        if sift_shred_target(sh, &mut col) != SIFT_SHRED_T_LEAF {
-            return shred_number_impl(sh, ptr::null(), 0);
-        }
-        let spec = &*(&*sh).spec;
-        let ty = sift_pg_base::guard::opt_slice(spec.cols, spec.ncols.max(0) as usize)[col as usize].ty;
-        let scale =
-            if (SIFT_SHRED_INT2..=SIFT_SHRED_FLOAT8).contains(&ty) { sift_r3_numeric_scale(num.cast())? } else { 0 };
-        let datum = num as usize;
-        if (SIFT_SHRED_INT2..=SIFT_SHRED_INT8).contains(&ty) {
-            let mut i = 0i64;
-            if scale != 0 {
-                shred_number_impl(sh, ptr::null(), 0)
-            } else if !sift_col_numeric_key_exact(0, datum, &mut i) {
-                shred_number_range_impl(sh)
-            } else {
-                shred_number_i64_impl(sh, i)
-            }
-        } else if (ty == SIFT_SHRED_FLOAT4 || ty == SIFT_SHRED_FLOAT8)
-            && let Some(f) = numeric_fast_float(num, scale, ty == SIFT_SHRED_FLOAT4)
-        {
-            shred_value_f64_impl(sh, f)
-        } else if ty == SIFT_SHRED_FLOAT8 {
-            let f = sift_pg_base::guard::host_out(0.0f64, |output, eb| sift_r3_numeric_float8(num.cast(), output, eb))?;
-            let mut i = 0i64;
-            if !f.is_finite() || (f8_exact_int(f) && !sift_col_numeric_key_exact(0, datum, &mut i)) {
-                shred_number_range_impl(sh)
-            } else {
-                shred_value_f64_impl(sh, if f == 0.0 { 0.0 } else { f })
-            }
-        } else if ty == SIFT_SHRED_FLOAT4 {
-            let mut i = 0i64;
-            if sift_col_numeric_key_exact(0, datum, &mut i) {
-                shred_value_f64_impl(sh, f64::from(i as f32))
-            } else {
-                walk_number_text(sh, num)
-            }
-        } else if ty == SIFT_SHRED_ASTEXT {
-            walk_number_text(sh, num)
+
+fn walk_number(sh: &mut CSiftShred, num: JbNumeric<'_>) -> Result<(), SiftError> {
+    let ShredTarget::Leaf(col) = sh.target() else {
+        return sh.number(None);
+    };
+    let ty = sh.spec().cols.get(col).map_or(0, |c| c.ty);
+    let scale = if (SIFT_SHRED_INT2..=SIFT_SHRED_FLOAT8).contains(&ty) { num.scale()? } else { 0 };
+    if (SIFT_SHRED_INT2..=SIFT_SHRED_INT8).contains(&ty) {
+        if scale != 0 {
+            sh.number(None)
+        } else if let Some(i) = num.exact_i64(0) {
+            sh.number_i64(i)
         } else {
-            shred_number_impl(sh, ptr::null(), 0)
+            sh.number_range()
         }
+    } else if (ty == SIFT_SHRED_FLOAT4 || ty == SIFT_SHRED_FLOAT8)
+        && let Some(f) = numeric_fast_float(num, scale, ty == SIFT_SHRED_FLOAT4)
+    {
+        sh.value_f64(f)
+    } else if ty == SIFT_SHRED_FLOAT8 {
+        let f = num.to_f64()?;
+        if !f.is_finite() || (f8_exact_int(f) && num.exact_i64(0).is_none()) {
+            sh.number_range()
+        } else {
+            sh.value_f64(if f == 0.0 { 0.0 } else { f })
+        }
+    } else if ty == SIFT_SHRED_FLOAT4 {
+        if let Some(i) = num.exact_i64(0) {
+            sh.value_f64(f64::from(i as f32))
+        } else {
+            num.with_text(|bytes| sh.number(Some(bytes)))?
+        }
+    } else if ty == SIFT_SHRED_ASTEXT {
+        num.with_text(|bytes| sh.number(Some(bytes)))?
+    } else {
+        sh.number(None)
     }
 }
-unsafe fn walk_number_text(sh: *mut CSiftShred, num: *const NumericData) -> Result<(), SiftError> {
-    unsafe {
-        let text =
-            sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| sift_r3_numeric_out(num.cast(), output, eb))?;
-        let len = sift_pg_base::cstr::cstr_bytes(text).len() as i32;
-        let res = shred_number_impl(sh, text, len);
-        sift_host_free(text);
-        res
-    }
-}
-unsafe fn lookup_members(
-    sh: *mut CSiftShred,
-    c: *const c_void,
-    nkeys: c_int,
-    rc: *mut CSiftShredRecheck,
+
+fn lookup_members(
+    sh: &mut CSiftShred,
+    cont: JbContainer<'_>,
+    nkeys: usize,
+    mut rc: Option<&mut CSiftShredRecheck>,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut jbv_buf = [0u64; JBV_SCRATCH_WORDS];
-        for i in 0..nkeys {
-            check_interrupts()?;
-            let mut len = 0;
-            let key = sift_shred_object_key(sh, i, &mut len);
-            let mut val = CR3JsonbVal { ty: 0, boolean: false, ptr: ptr::null(), len: 0 };
-            if !sift_r3_jb_get_key(c, key, len, jbv_buf.as_mut_ptr().cast(), &mut val)? {
+    for i in 0..nkeys {
+        check_interrupts()?;
+        let val = {
+            let Some(kbytes) = sh.object_key(i) else {
                 continue;
-            }
-            shred_key_impl(sh, key, len)?;
-            walk_value(sh, jbv_buf.as_ptr().cast(), &val, rc)?;
+            };
+            let Some(val) = cont.get_key(kbytes)? else {
+                continue;
+            };
+            val
+        };
+        sh.select_object_key(i);
+        walk_value(sh, val, rc.as_deref_mut())?;
+    }
+    Ok(())
+}
+
+fn walk_object(
+    sh: &mut CSiftShred,
+    cont: JbContainer<'_>,
+    mut rc: Option<&mut CSiftShredRecheck>,
+) -> Result<(), SiftError> {
+    let nkeys = sh.object_keys_count();
+    if nkeys > 0 && (cont.len() as u32) > LOOKUP_RATIO.saturating_mul(nkeys as u32) {
+        return lookup_members(sh, cont, nkeys, rc);
+    }
+    for entry in cont.object_iter()? {
+        let (key, val) = entry?;
+        check_interrupts()?;
+        let act = sh.key(key)?;
+        if act == ShredKeyAction::Skip {
+            continue;
         }
-        Ok(())
+        walk_value(sh, val, rc.as_deref_mut())?;
+        if act == ShredKeyAction::Stop {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+fn walk_array(
+    sh: &mut CSiftShred,
+    cont: JbContainer<'_>,
+    mut rc: Option<&mut CSiftShredRecheck>,
+) -> Result<(), SiftError> {
+    for val in cont.array_iter() {
+        let val = val?;
+        check_interrupts()?;
+        walk_value(sh, val, rc.as_deref_mut())?;
+        if sh.is_full() {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+struct LeaveGuard<'a>(&'a mut CSiftShred);
+impl Drop for LeaveGuard<'_> {
+    fn drop(&mut self) {
+        self.0.leave();
     }
 }
-struct JbIterGuard(*mut c_void);
-impl JbIterGuard {
-    fn open(c: *const c_void) -> Result<Self, SiftError> {
-        Ok(Self(unsafe { sift_r3_jb_iter_init(c) }?))
-    }
-    fn next(&mut self, buf: &mut [u64; JBV_SCRATCH_WORDS], val: &mut CR3JsonbVal) -> Result<c_int, SiftError> {
-        unsafe { sift_r3_jb_iter_next(&mut self.0, buf.as_mut_ptr().cast(), val) }
-    }
-    fn disarm(&mut self) {
-        self.0 = ptr::null_mut();
+
+fn walk_plain(sh: &mut CSiftShred, v: JbVal<'_>, rc: Option<&mut CSiftShredRecheck>) -> Result<(), SiftError> {
+    match v {
+        JbVal::Null => sh.null(),
+        JbVal::Bool(b) => sh.bool_val(b),
+        JbVal::String(s) => sh.string(s),
+        JbVal::Numeric(num) => walk_number(sh, num),
+        JbVal::Binary(cont) => {
+            let is_array = cont.is_array();
+            if !sh.enter(is_array)? {
+                return Ok(());
+            }
+            let guard = LeaveGuard(sh);
+            sift_r3_check_stack_depth()?;
+            if is_array { walk_array(guard.0, cont, rc) } else { walk_object(guard.0, cont, rc) }
+        }
     }
 }
-impl Drop for JbIterGuard {
+
+fn walk_value(sh: &mut CSiftShred, v: JbVal<'_>, rc: Option<&mut CSiftShredRecheck>) -> Result<(), SiftError> {
+    let jbv = v.to_pg_jbv();
+    sh.with_event(&jbv, |sh| {
+        if let Some(rc) = rc {
+            if !rc.value(sh, v)? {
+                walk_plain(sh, v, Some(rc))?;
+            }
+            rc.settle(sh);
+            Ok(())
+        } else {
+            walk_plain(sh, v, None)
+        }
+    })
+}
+
+pub(crate) fn shred_value_rc(
+    sh: &mut CSiftShred,
+    cont: JbContainer<'_>,
+    rc: Option<&mut CSiftShredRecheck>,
+) -> Result<(), SiftError> {
+    let val = if cont.is_scalar() { cont.extract_scalar()? } else { JbVal::Binary(cont) };
+    walk_value(sh, val, rc)
+}
+
+pub unsafe fn sift_rs_shred_value_rc(
+    sh: &mut CSiftShred,
+    jb: *const c_void,
+    rc: Option<&mut CSiftShredRecheck>,
+) -> Result<(), SiftError> {
+    // SAFETY: caller guarantees `jb` is a valid detoasted PostgreSQL `Jsonb *`.
+    let cont = unsafe { JbContainer::from_pg_jsonb(jb) }?;
+    shred_value_rc(sh, cont, rc)
+}
+
+pub unsafe fn sift_rs_shred_jsonb(sh: &mut CSiftShred, jb: *const c_void) -> Result<(), SiftError> {
+    sh.begin()?;
+    // SAFETY: caller guarantees `jb` is a valid detoasted PostgreSQL `Jsonb *`.
+    unsafe { sift_rs_shred_value_rc(sh, jb, None) }?;
+    sh.finish()
+}
+
+struct ArrIterGuard(*mut c_void);
+impl Drop for ArrIterGuard {
     fn drop(&mut self) {
         if !self.0.is_null() {
-            unsafe { sift_r3_jb_iter_free(self.0) };
+            // SAFETY: `self.0` was created by `sift_r3_arr_iter_begin`.
+            unsafe { sift_r3_arr_iter_end(self.0) };
         }
     }
 }
-fn empty_jbv() -> CR3JsonbVal {
-    CR3JsonbVal { ty: 0, boolean: false, ptr: ptr::null(), len: 0 }
-}
-unsafe fn walk_object(sh: *mut CSiftShred, c: *const c_void, rc: *mut CSiftShredRecheck) -> Result<(), SiftError> {
-    unsafe {
-        let nkeys = sift_shred_object_keys(sh);
-        let csize = sift_r3_jb_container_size(c);
-        if nkeys > 0 && csize > LOOKUP_RATIO.saturating_mul(nkeys as u32) {
-            return lookup_members(sh, c, nkeys, rc);
-        }
-        let mut it = JbIterGuard::open(c)?;
-        let mut k_buf = [0u64; JBV_SCRATCH_WORDS];
-        let mut v_buf = [0u64; JBV_SCRATCH_WORDS];
-        let mut kv = empty_jbv();
-        let mut vv = empty_jbv();
-        let _ = it.next(&mut v_buf, &mut vv)?;
-        loop {
-            let tok = it.next(&mut k_buf, &mut kv)?;
-            if tok != WJB_KEY {
-                it.disarm();
-                break;
-            }
-            check_interrupts()?;
-            let act = shred_key_impl(sh, kv.ptr.cast(), kv.len)?;
-            let _ = it.next(&mut v_buf, &mut vv)?;
-            if act == SIFT_SHRED_SKIP {
-                continue;
-            }
-            walk_value(sh, v_buf.as_ptr().cast(), &vv, rc)?;
-            if act == SIFT_SHRED_STOP {
-                return Ok(());
-            }
-        }
-        Ok(())
+
+pub unsafe fn sift_rs_shred_array(sh: &mut CSiftShred, arr: *const c_void) -> Result<(), SiftError> {
+    if !sh.enter(true)? {
+        return Ok(());
     }
-}
-unsafe fn walk_array(sh: *mut CSiftShred, c: *const c_void, rc: *mut CSiftShredRecheck) -> Result<(), SiftError> {
-    unsafe {
-        let mut it = JbIterGuard::open(c)?;
-        let mut v_buf = [0u64; JBV_SCRATCH_WORDS];
-        let mut vv = empty_jbv();
-        let _ = it.next(&mut v_buf, &mut vv)?;
-        loop {
-            let tok = it.next(&mut v_buf, &mut vv)?;
-            if tok != WJB_ELEM {
-                it.disarm();
-                break;
-            }
-            check_interrupts()?;
-            (walk_value(sh, v_buf.as_ptr().cast(), &vv, rc))?;
-            if sift_shred_full(sh) {
-                return Ok(());
-            }
+    let sh_guard = LeaveGuard(sh);
+    let (mut elem_oid, mut it_raw) = (0u32, ptr::null_mut());
+    // SAFETY: caller guarantees `arr` is a valid detoasted PostgreSQL `ArrayType *`.
+    unsafe { sift_pg_base::host_result!(sift_r3_arr_iter_begin(arr, &mut elem_oid, &mut it_raw,)) }?;
+    let it = ArrIterGuard(it_raw);
+    while !sh_guard.0.is_full() {
+        let mut elem = CR3ArrElem {
+            isnull: false,
+            is_int: false,
+            ival: 0,
+            str_ptr: ptr::null(),
+            str_len: 0,
+            str_free_ptr: ptr::null_mut(),
+        };
+        // SAFETY: `it.0` is an open array iterator for `elem_oid`.
+        let has_next =
+            host_out(false, |output, eb| unsafe { sift_r3_arr_iter_next(it.0, elem_oid, &mut elem, output, eb) })?;
+        if !has_next {
+            break;
         }
-        Ok(())
-    }
-}
-unsafe fn walk_plain(sh: *mut CSiftShred, v: &CR3JsonbVal, rc: *mut CSiftShredRecheck) -> Result<(), SiftError> {
-    unsafe {
-        match v.ty {
-            JBV_NULL => shred_null_impl(sh),
-            JBV_BOOL => shred_bool_impl(sh, v.boolean),
-            JBV_STRING => shred_string_impl(sh, v.ptr.cast(), v.len),
-            JBV_NUMERIC => walk_number(sh, v.ptr.cast()),
-            JBV_BINARY => {
-                let is_array = sift_r3_jb_container_is_array(v.ptr);
-                if !shred_enter_impl(sh, is_array)? {
-                    return Ok(());
-                }
-                if let Err(e) = sift_r3_check_stack_depth() {
-                    sift_shred_leave(sh);
-                    return Err(e);
-                }
-                let res = if is_array { walk_array(sh, v.ptr, rc) } else { walk_object(sh, v.ptr, rc) };
-                sift_shred_leave(sh);
-                res
+        check_interrupts()?;
+        if elem.isnull {
+            sh_guard.0.null()?;
+        } else if elem.is_int {
+            let is_astext = matches!(
+                sh_guard.0.target(),
+                ShredTarget::Leaf(col) if sh_guard.0.spec().cols.get(col).is_some_and(|c| c.ty == SIFT_SHRED_ASTEXT)
+            );
+            if is_astext {
+                // SAFETY: `sift_r3_int8_out` formats `elem.ival` into a `palloc`'d C string.
+                let text = HostFree(host_out(ptr::null_mut(), |output, eb| unsafe {
+                    sift_r3_int8_out(elem.ival, output, eb)
+                })?);
+                // SAFETY: `text.0` is a valid NUL-terminated string until `text` drops.
+                let bytes = unsafe { sift_pg_base::cstr::cstr_bytes(text.0) };
+                sh_guard.0.number(Some(bytes))?;
+            } else {
+                sh_guard.0.number_i64(elem.ival)?;
             }
-            other => Err(SiftError::invariant(format!("sift shred: unexpected jsonb value type {other}"))),
-        }
-    }
-}
-unsafe fn walk_value(
-    sh: *mut CSiftShred,
-    jbv_raw: *const JsonbValue,
-    v: &CR3JsonbVal,
-    rc: *mut CSiftShredRecheck,
-) -> Result<(), SiftError> {
-    unsafe {
-        (*sh).ev = jbv_raw.cast();
-        if rc.is_null() {
-            walk_plain(sh, v, ptr::null_mut())
         } else {
-            if !recheck_value_impl(sh, v, &mut *rc)? {
-                walk_plain(sh, v, rc)?;
-            }
-            recheck_settle_impl(sh, rc);
-            Ok(())
+            let _free = HostFree(elem.str_free_ptr);
+            // SAFETY: `elem.str_ptr` is valid for `elem.str_len` bytes until `_free` drops.
+            let bytes = unsafe { opt_slice(elem.str_ptr.cast::<u8>(), elem.str_len.max(0) as usize) };
+            sh_guard.0.string(bytes)?;
         }
     }
+    Ok(())
 }
-pub unsafe fn sift_rs_shred_value_rc(
-    sh: *mut CSiftShred,
-    jb: *const c_void,
-    rc: *mut CSiftShredRecheck,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (mut is_scalar, mut cont, mut cont_len) = (false, ptr::null(), 0);
-        sift_r3_jb_root_info(jb, &mut is_scalar, &mut cont, &mut cont_len);
-        if is_scalar {
-            let mut it = JbIterGuard::open(cont)?;
-            let mut v_buf = [0u64; JBV_SCRATCH_WORDS];
-            let mut vv = empty_jbv();
-            let _ = it.next(&mut v_buf, &mut vv)?;
-            let _ = it.next(&mut v_buf, &mut vv)?;
-            walk_value(sh, v_buf.as_ptr().cast(), &vv, rc)?;
-            let _ = it.next(&mut v_buf, &mut vv)?;
-            it.disarm();
-            return Ok(());
-        }
-        let mut jbv_buf = [0u64; JBV_SCRATCH_WORDS];
-        let v = CR3JsonbVal { ty: JBV_BINARY, boolean: false, ptr: cont, len: cont_len };
-        sift_r3_jb_init_binary_val(jbv_buf.as_mut_ptr().cast(), cont, cont_len);
-        walk_value(sh, jbv_buf.as_ptr().cast(), &v, rc)
-    }
-}
-pub unsafe fn sift_rs_shred_jsonb(sh: *mut CSiftShred, jb: *const c_void) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        shred_begin_impl(sh)?;
-        sift_rs_shred_value_rc(sh, jb, ptr::null_mut())?;
-        shred_finish_impl(sh)
-    }
-}
-pub unsafe fn sift_rs_shred_array(sh: *mut CSiftShred, arr: *const c_void) -> Result<(), SiftError> {
-    unsafe {
-        if !shred_enter_impl(sh, true)? {
-            return Ok(());
-        }
-        let (mut elem_oid, mut it) = (0u32, ptr::null_mut());
-        if let Err(e) = sift_pg_base::host_result!(sift_r3_arr_iter_begin(arr, &mut elem_oid, &mut it,)) {
-            sift_shred_leave(sh);
-            return Err(e);
-        }
-        let res = (|| -> Result<(), SiftError> {
-            while !sift_shred_full(sh) {
-                let mut elem = CR3ArrElem {
-                    isnull: false,
-                    is_int: false,
-                    ival: 0,
-                    str_ptr: ptr::null(),
-                    str_len: 0,
-                    str_free_ptr: ptr::null_mut(),
-                };
-                let has_next = sift_pg_base::guard::host_out(false, |output, eb| {
-                    sift_r3_arr_iter_next(it, elem_oid, &mut elem, output, eb)
-                })?;
-                if !has_next {
-                    break;
-                }
-                check_interrupts()?;
-                if elem.isnull {
-                    shred_null_impl(sh)?;
-                } else if elem.is_int {
-                    let mut col = 0;
-                    let is_astext = sift_shred_target(sh, &mut col) == SIFT_SHRED_T_LEAF
-                        && (*(*(*sh).spec).cols.add(col as usize)).ty == SIFT_SHRED_ASTEXT;
-                    if is_astext {
-                        let text = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                            sift_r3_int8_out(elem.ival, output, eb)
-                        })?;
-                        let len = sift_pg_base::cstr::cstr_bytes(text).len() as i32;
-                        let r = shred_number_impl(sh, text, len);
-                        sift_host_free(text);
-                        r?;
-                    } else {
-                        shred_number_i64_impl(sh, elem.ival)?;
-                    }
-                } else {
-                    let r = shred_string_impl(sh, elem.str_ptr, elem.str_len);
-                    if !elem.str_free_ptr.is_null() {
-                        sift_host_free(elem.str_free_ptr);
-                    }
-                    r?;
-                }
-            }
-            Ok(())
-        })();
-        sift_r3_arr_iter_end(it);
-        sift_shred_leave(sh);
-        res
-    }
-}
+
 pub extern "C" fn sift_shred_array_elem_ok(elem: u32) -> bool {
     matches!(elem, TEXTOID | VARCHAROID | INT2OID | INT4OID | INT8OID)
 }

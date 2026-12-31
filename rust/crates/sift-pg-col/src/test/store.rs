@@ -11,7 +11,8 @@ use crate::pg_prim::{
     sift_cpg_index_close, sift_cpg_int8_array_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_rel_close,
     sift_cpg_rel_nblocks, sift_cpg_set_fn_extra, sift_cpg_srf_put,
 };
-use crate::shred::exports::{sift_rs_shred_create, sift_shred_free};
+use crate::shred::abi::CSiftShred;
+use crate::shred::exports::sift_shred_free;
 use crate::shred::pg::sift_rs_shred_jsonb;
 use crate::test::misc::TEST_ROW_EXCL as ROW_EXCL;
 use crate::test::misc::{
@@ -598,9 +599,7 @@ pub(super) fn shred_count(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, Sift
             let sh = {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(fn_mcxt);
                 let spec = sift_shred_spec_parse(stxt_p);
-                let mut sh = ptr::null_mut();
-                (sift_rs_shred_create(spec, ptr::null(), false, &mut sh))?;
-                sh
+                CSiftShred::create(spec, None, false)?.into_raw()
             };
             if extra.is_null() {
                 let b = Box::into_raw(Box::new(CountCacheRs { spec: stxt.to_owned(), sh }));
@@ -615,8 +614,8 @@ pub(super) fn shred_count(fcinfo: &sift_abi::HostCallInfo) -> Result<usize, Sift
         } else {
             extra
         };
-        (sift_rs_shred_jsonb((*cc).sh, jb))?;
-        Ok((sift_rs_test_shred_count_vals(&*(*cc).sh)) as usize)
+        sift_rs_shred_jsonb(&mut *(*cc).sh, jb)?;
+        Ok(sift_rs_test_shred_count_vals(&*(*cc).sh) as usize)
     }
 }
 pub(super) fn fold_result(

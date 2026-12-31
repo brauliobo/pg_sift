@@ -474,16 +474,6 @@ static void flip7_shred_keys_at_exit(int c, Datum a) {
 	dlist_foreach(it, &flip7_live_shred_keys)
 		sift_shred_reset_keys(dlist_container(Flip7ShredKeysCleanup, link, it.cur)->shred);
 }
-static void decode_jbv(const JsonbValue *v, CR3JsonbVal *o) {
-	*o = (CR3JsonbVal){(int) v->type, v->type == jbvBool && v->val.boolean,
-					   v->type == jbvString	   ? (const void *) v->val.string.val
-					   : v->type == jbvNumeric ? (const void *) v->val.numeric
-					   : v->type == jbvBinary  ? (const void *) v->val.binary.data
-											   : NULL,
-					   v->type == jbvString	  ? v->val.string.len
-					   : v->type == jbvBinary ? v->val.binary.len
-											  : 0};
-}
 const char *sift_shred_pay_jsonb(const void *ev, uint32 *len) {
 	Jsonb *jb = JsonbValueToJsonb((JsonbValue *) ev);
 	*len = VARSIZE(jb);
@@ -535,17 +525,6 @@ SiftStatus sift_r3_arr_iter_next(void *it, uint32 elem_oid, void *out, bool *has
 	});
 }
 SiftStatus sift_r3_int8_out(int64 v, void **out, SiftErrBuf *err) { CF_TRY(err, ((*out = DatumGetCString(DirectFunctionCall1(int8out, Int64GetDatum(v)))))); }
-SiftStatus sift_cm_jb_get_key(void *cont, void *key, int64 len, void *jbv_buf, void *p3, bool *result_out, SiftErrBuf *eb) {
-	CF_TRY(eb, ((*result_out = getKeyJsonValueFromContainer((JsonbContainer *) cont, key, len, jbv_buf) != NULL),
-				*result_out ? (decode_jbv(jbv_buf, p3), 0) : 0));
-}
-SiftStatus sift_cm_jb_iter_init(void *cont, void **result_out, SiftErrBuf *eb) { CF_TRY(eb, (*result_out = JsonbIteratorInit((JsonbContainer *) cont))); }
-SiftStatus sift_cm_jb_iter_next(void *it_io, void *jbv_buf, void *p2, int64 *result_out, SiftErrBuf *eb) {
-	CF_TRY(eb, JsonbIterator *it = *(void **) it_io;
-	JsonbIteratorToken tok = JsonbIteratorNext(&it, jbv_buf, true);
-		   (*(void **) it_io = it), (*result_out = (int) tok),
-		   (tok == WJB_KEY || tok == WJB_VALUE || tok == WJB_ELEM ? (decode_jbv(jbv_buf, p2), 0) : 0));
-}
 SiftStatus sift_cm_jsonb_shred_ensure(void *p1, void *p0, SiftErrBuf *eb)
 {
 	CF_TRY(
