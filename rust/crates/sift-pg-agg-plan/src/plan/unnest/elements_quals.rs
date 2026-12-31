@@ -218,7 +218,7 @@ pub unsafe fn elem_qual_inner(
         Ok(ptr::null_mut())
     }
 }
-fn elem_cols_mut_node(n: *mut sift_abi::PgNode, ctx: *mut CAggPlan) -> Result<*mut sift_abi::PgNode, SiftError> {
+unsafe fn elem_cols_mut_node(n: *mut sift_abi::PgNode, ctx: *mut CAggPlan) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         if n.is_null() {
             return Ok(ptr::null_mut());
@@ -245,8 +245,8 @@ unsafe extern "C" fn elem_cols_mut_cb(
     unsafe { cb_finish(|| elem_cols_mut_node(n.cast(), ctx.cast()).map(|p| p.cast()), n.cast(), st, err) }
 }
 unsafe fn elem_pg_step(p: &mut CAggPlan, clause: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut_clause = elem_cols_mut_node(clause, p)?;
     unsafe {
+        let mut_clause = elem_cols_mut_node(clause, p)?;
         let mut r1 = requests::VectorExpr::default();
         r1.i32s[0] = 6;
         r1.arg0 = p.root.cast();

@@ -147,11 +147,16 @@ impl_pg_ast_host_forward!(OrderBridge<'_>);
 impl JsonOrderHost for OrderBridge<'_> {
     fn plan_meta(&mut self, _p: PgPtr) -> Result<JsonOrderPlanMeta, Self::Err> {
         let plan = self.1;
-        // SAFETY: `plan` is live for the call.
-        let jf = unsafe { sift_json_order_flags(self.plan_ptr().cast()) };
         let s = &plan.spec;
-        // SAFETY: `plan.xseed` and `s.ext` are null or point to live planner state.
-        let (xs, x) = unsafe { (plan.xseed.as_ref(), s.ext.as_ref()) };
+        // SAFETY: `plan`, `plan.rel`, `plan.xseed`, and `s.ext` are live planner state for the call.
+        let (jf, xs, x, base_rinfos) = unsafe {
+            (
+                sift_json_order_flags(self.plan_ptr().cast()),
+                plan.xseed.as_ref(),
+                s.ext.as_ref(),
+                u64_p(pg::pg_relopt_baserestrictinfo(plan.rel.cast())),
+            )
+        };
         Ok(JsonOrderPlanMeta {
             nkeys: s.keys.len(),
             naggs: s.calls.len(),
@@ -178,8 +183,7 @@ impl JsonOrderHost for OrderBridge<'_> {
             vqual_list: (s.vqual) as usize as u64,
             filter_list: (s.filter) as usize as u64,
             pgexpr_list: (s.pgexpr) as usize as u64,
-            // SAFETY: `plan.rel` is a live `RelOptInfo`.
-            base_rinfos: unsafe { u64_p(pg::pg_relopt_baserestrictinfo(plan.rel.cast())) },
+            base_rinfos,
             ext_kexpr: (x.map_or(ptr::null_mut(), |e| e.kexpr)) as usize as u64,
             ext_resid: (x.map_or(ptr::null_mut(), |e| e.resid)) as usize as u64,
             ext_jexpr: (x.map_or(ptr::null_mut(), |e| e.jexpr)) as usize as u64,
@@ -227,9 +231,17 @@ impl JsonOrderHost for OrderBridge<'_> {
     }
     fn rcol_read_info(&mut self, _p: PgPtr, i: usize) -> Result<(i32, bool, bool), Self::Err> {
         let sp = &self.1.spec;
-        // SAFETY: `sp.ext` is live whenever `plan_meta` reported `ext_nrcol > 0`.
-        let x = unsafe { &*sp.ext };
-        let col = x.rcol[i];
+        // SAFETY: `sp.ext` and `self.1` are live whenever `plan_meta` reported `ext_nrcol > 0`.
+        let (x, col, grp_kind) = unsafe {
+            let x = &*sp.ext;
+            let col = x.rcol[i];
+            let grp_kind = if col.jmember > 0 && col.jleaf > 0 {
+                sift_json_order_group(self.plan_ptr().cast(), col.jleaf)
+            } else {
+                false
+            };
+            (x, col, grp_kind)
+        };
         let att = (i as i32) + 1;
         let mut in_join = self.has_var_attno((x.resid) as usize as u64, att)?
             || self.has_var_attno((x.jexpr) as usize as u64, att)?
@@ -240,12 +252,6 @@ impl JsonOrderHost for OrderBridge<'_> {
             }
             in_join = self.has_var_attno((x.on[d]) as usize as u64, att)?;
         }
-        let grp_kind = if col.jmember > 0 && col.jleaf > 0 {
-            // SAFETY: `self.1` is live for the call.
-            unsafe { sift_json_order_group(self.plan_ptr().cast(), col.jleaf) }
-        } else {
-            false
-        };
         Ok((self.col_read(&col)?, in_join, grp_kind))
     }
     fn ext_on_list(&mut self, _p: PgPtr, d: usize) -> Result<PgPtr, Self::Err> {

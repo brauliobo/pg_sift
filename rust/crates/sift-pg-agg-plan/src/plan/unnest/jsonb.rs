@@ -241,27 +241,23 @@ struct OuterTermsCtx {
     args: *mut c_void,
     ok: bool,
 }
-fn outer_terms_node(n: *mut sift_abi::PgNode, ctx: *mut OuterTermsCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe {
-        if n.is_null() {
-            return Ok(ptr::null_mut());
-        }
-
-        let c = &mut *ctx;
-        let ni = node_inspect(n.cast())?;
-        if ni.tag == TAG_PARAM {
-            for (id, arg) in crate::plan::unnest::host::list_ints(c.par_param.cast())
-                .zip(crate::plan::unnest::host::list_ptrs(c.args.cast()))
-            {
-                if ni.i32s[0] == PARAM_EXEC && ni.i32s[1] == id {
-                    return pg_copy(arg);
-                }
-            }
-            c.ok = false;
-            return Ok(n.cast());
-        }
-        mutator_recurse(n.cast(), (outer_terms_cb as *mut u8).cast(), ctx.cast())
+fn outer_terms_node(n: *mut sift_abi::PgNode, c: &mut OuterTermsCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
+    if n.is_null() {
+        return Ok(ptr::null_mut());
     }
+    let ni = node_inspect(n.cast())?;
+    if ni.tag == TAG_PARAM {
+        for (id, arg) in crate::plan::unnest::host::list_ints(c.par_param.cast())
+            .zip(crate::plan::unnest::host::list_ptrs(c.args.cast()))
+        {
+            if ni.i32s[0] == PARAM_EXEC && ni.i32s[1] == id {
+                return pg_copy(arg);
+            }
+        }
+        c.ok = false;
+        return Ok(n.cast());
+    }
+    mutator_recurse(n.cast(), (outer_terms_cb as *mut u8).cast(), ptr::from_mut(c).cast())
 }
 unsafe extern "C" fn outer_terms_cb(
     n: *mut sift_abi::PgNode,
@@ -269,7 +265,9 @@ unsafe extern "C" fn outer_terms_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    unsafe { cb_finish(|| outer_terms_node(n.cast(), ctx.cast()).map(|p| p.cast()), n.cast(), st, err) }
+    unsafe {
+        cb_finish(|| outer_terms_node(n.cast(), &mut *ctx.cast::<OuterTermsCtx>()).map(|p| p.cast()), n.cast(), st, err)
+    }
 }
 pub fn unnest_exists_rte_inner(
     rte_ptr: *const sift_abi::PgNode,

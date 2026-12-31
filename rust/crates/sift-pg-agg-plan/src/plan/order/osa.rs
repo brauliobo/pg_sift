@@ -156,22 +156,22 @@ pub unsafe fn mode_take_count_res(
     count: i64,
 ) -> Result<bool, SiftError> {
     let raw = ga_mode_info(ga.cast())?.arg1;
-    // SAFETY: `raw` was returned by `agg_mode_new` (`PgOwned<RsAggMode>`).
-    let kept = unsafe {
-        let mut owned = PgOwned::<RsAggMode>::from_opaque(raw.cast())?;
-        let m = owned.get().ok_or_else(|| SiftError::invariant("mode state already freed"))?;
-        let mut ctx = ModeCtx { meta: m.meta, agen: ptr::null_mut(), ga, accs: &[] };
-        m.tbl.count_pair(&mut ctx, sid, value as u64, count)?
-    };
-    if kept {
-        return Ok(true);
+    // SAFETY: `raw` was returned by `agg_mode_new` (`PgOwned<RsAggMode>`) and `ga` holds it.
+    unsafe {
+        let kept = {
+            let mut owned = PgOwned::<RsAggMode>::from_opaque(raw.cast())?;
+            let m = owned.get().ok_or_else(|| SiftError::invariant("mode state already freed"))?;
+            let mut ctx = ModeCtx { meta: m.meta, agen: ptr::null_mut(), ga, accs: &[] };
+            m.tbl.count_pair(&mut ctx, sid, value as u64, count)?
+        };
+        if kept {
+            return Ok(true);
+        }
+        let msg = b"sift: mode() moved to a tuplesort";
+        sift_host_log(0, msg.as_ptr(), msg.len());
+        mode_spill_res(ga)?;
+        Ok(false)
     }
-    let msg = b"sift: mode() moved to a tuplesort";
-    // SAFETY: `msg` is a static UTF-8 slice valid for `msg.len()` bytes.
-    unsafe { sift_host_log(0, msg.as_ptr(), msg.len()) };
-    // SAFETY: `ga` holds a live `RsAggMode` handle.
-    unsafe { mode_spill_res(ga)? };
-    Ok(false)
 }
 
 pub unsafe fn agg_mode_finish(

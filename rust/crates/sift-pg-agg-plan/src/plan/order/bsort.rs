@@ -1,4 +1,4 @@
-use super::bsort_merge::MergeRun;
+use super::bsort_merge::BsortRun;
 use super::bsort_sort::bsort_sort_in_memory;
 pub use crate::abi::consts::SIFT_PAR_MAX_THREADS;
 use crate::plan::order::host::{
@@ -50,7 +50,7 @@ pub(super) struct BlockSort {
     pub(super) row_bytes: u32,
     pub(super) spilled_bytes: u64,
     pub(super) total_rows: u64,
-    pub(super) mruns: Vec<MergeRun>,
+    pub(super) mruns: Vec<BsortRun>,
     pub(super) heap: Vec<u32>,
     pub(super) heap_pop_pending: bool,
     pub(super) heap_top_run: u32,
@@ -72,7 +72,7 @@ impl BlockSort {
     }
 
     fn vec_bytes(&self) -> u64 {
-        let mruns_bytes: usize = self.mruns.capacity() * size_of::<MergeRun>()
+        let mruns_bytes: usize = self.mruns.capacity() * size_of::<BsortRun>()
             + self.mruns.iter().map(|r| r.buf.capacity() + r.cur_row.capacity()).sum::<usize>();
         (self.entries.capacity() * size_of::<BsEntry>()
             + self.arena.capacity()
@@ -109,10 +109,10 @@ impl BlockSort {
         blen_flags: u32,
         bk0: u64,
     ) -> Result<i32, SiftError> {
+        let anull = alen_flags & BSORT_K0_NULL_FLAG != 0;
+        let bnull = blen_flags & BSORT_K0_NULL_FLAG != 0;
         if self.is_tuple {
             let key = &self.first_key;
-            let anull = alen_flags & BSORT_K0_NULL_FLAG != 0;
-            let bnull = blen_flags & BSORT_K0_NULL_FLAG != 0;
             if key.i32_key || key.i64_key || key.unsigned_key {
                 let order = if anull || bnull {
                     (anull ^ key.nulls_first).cmp(&(bnull ^ key.nulls_first))
@@ -130,9 +130,11 @@ impl BlockSort {
                     return Ok(order as i32);
                 }
             }
-            let mut c: c_int = 0;
-            // SAFETY: `self.tuple_ctx` is initialized in `self.cx`, and `a`/`b` hold valid MinimalTuples.
-            unsafe {
+        }
+        // SAFETY: `tuple_ctx` or `raw_cmp`/`raw_arg` was validated at creation; `a`/`b` are valid row slices.
+        unsafe {
+            if self.is_tuple {
+                let mut c: c_int = 0;
                 host_result!(sift_pg_agg_abi::externs::sift_tgv_bsort_tuple_cmp(
                     self.tuple_ctx,
                     a.as_ptr(),
@@ -143,14 +145,12 @@ impl BlockSort {
                     bnull,
                     &mut c,
                 ))?;
+                return Ok(c);
             }
-            return Ok(c);
+            Ok(self
+                .raw_cmp
+                .map_or(0, |cmp| cmp(a.as_ptr(), a.len() as u32, ak0, b.as_ptr(), b.len() as u32, bk0, self.raw_arg)))
         }
-        let Some(cmp) = self.raw_cmp else {
-            return Ok(0);
-        };
-        // SAFETY: `raw_cmp` and `raw_arg` were validated at creation; `a`/`b` are valid byte slices.
-        Ok(unsafe { cmp(a.as_ptr(), a.len() as u32, ak0, b.as_ptr(), b.len() as u32, bk0, self.raw_arg) })
     }
 
     fn run_room(&mut self, aligned: u64) -> Result<(), SiftError> {

@@ -114,24 +114,25 @@ impl BlockSort {
     }
 
     pub(super) unsafe fn get_slot(&mut self, forward: bool, slot: *mut HostSlot) -> Result<bool, SiftError> {
-        // SAFETY: caller provides a valid `slot`.
-        unsafe { sift_apc_bsort_clear_slot(slot) };
-        let Some(r) = self.next_row_dir(forward)? else {
-            return Ok(false);
-        };
-        match r {
-            RowRef::Out(_) => {}
-            RowRef::Arena(off, len) => {
-                resize_row_buffer(&mut self.out_buf, len);
-                self.out_buf[..len].copy_from_slice(&self.arena[off..off + len]);
+        // SAFETY: caller provides a valid `slot`; `self.out_buf` holds an aligned MinimalTuple.
+        unsafe {
+            sift_apc_bsort_clear_slot(slot);
+            let Some(r) = self.next_row_dir(forward)? else {
+                return Ok(false);
+            };
+            match r {
+                RowRef::Out(_) => {}
+                RowRef::Arena(off, len) => {
+                    resize_row_buffer(&mut self.out_buf, len);
+                    self.out_buf[..len].copy_from_slice(&self.arena[off..off + len]);
+                }
+                RowRef::Merge(idx, len) => {
+                    resize_row_buffer(&mut self.out_buf, len);
+                    self.out_buf[..len].copy_from_slice(&self.mruns[idx].cur_row[..len]);
+                }
             }
-            RowRef::Merge(idx, len) => {
-                resize_row_buffer(&mut self.out_buf, len);
-                self.out_buf[..len].copy_from_slice(&self.mruns[idx].cur_row[..len]);
-            }
+            sift_apc_bsort_store_slot(slot, self.out_buf.as_ptr());
         }
-        // SAFETY: `self.out_buf` holds an aligned MinimalTuple until the next cursor step; `slot` is valid.
-        unsafe { sift_apc_bsort_store_slot(slot, self.out_buf.as_ptr()) };
         Ok(true)
     }
 

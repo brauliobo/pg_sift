@@ -315,7 +315,10 @@ unsafe fn res_col(c: &mut TestResCtx, n: *mut sift_abi::PgNode) -> Result<c_int,
         Ok(idx as c_int)
     }
 }
-fn run_res_mutator(mut n: *mut sift_abi::PgNode, ctx: *mut TestResCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
+unsafe fn run_res_mutator(
+    mut n: *mut sift_abi::PgNode,
+    ctx: *mut TestResCtx,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let c = &mut *ctx;
         if n.is_null() || !c.ok {
@@ -475,7 +478,8 @@ unsafe fn compile_test_clauses(
                 requests::PlanAction { arg0: ptr::from_mut(p).cast(), arg1: ri.ptrs[0].cast(), ..Default::default() }
                     .execute(29)?
                     .arg0;
-            let e = run_res_mutator(jc, &mut ctx)?;
+            // SAFETY: `jc` and `ctx` hold live planner state for the duration of the walk.
+            let e = unsafe { run_res_mutator(jc, &mut ctx)? };
             if !ctx.ok {
                 return Ok(ptr::null_mut());
             }

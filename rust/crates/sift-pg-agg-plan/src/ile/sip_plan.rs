@@ -472,7 +472,7 @@ fn sip_rel_paths_body(root: Root<'_>, fact: Rel<'_>) -> Result<(), SiftError> {
     Ok(())
 }
 /// The scan of `best`, with the parameters of the clause lists that its private list has at `quals`.
-fn sip_scan(
+unsafe fn sip_scan(
     rel: *mut c_void,
     best: *mut c_void,
     tlist: *mut PgList,
@@ -506,7 +506,7 @@ pub unsafe extern "C" fn sift_agg_sip_plan_init(
     priv_b: c_int,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
-        sip_scan(rel, best, tlist, clauses, methods, [priv_a, priv_b].map(|item| item as usize))
+        unsafe { sip_scan(rel, best, tlist, clauses, methods, [priv_a, priv_b].map(|item| item as usize)) }
     })
 }
 #[unsafe(no_mangle)]
@@ -520,9 +520,11 @@ pub unsafe extern "C" fn sift_agg_sip_plan_path(
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
         // SAFETY: PostgreSQL passes its planner state and the path that `sip_path` made.
-        unsafe { planner::add_plan_relations(planner::live(root)?, planner::live(best)?)? };
-        let quals = [SIFT_SIP_PRIV_FACT_QUALS as usize, SIFT_SIP_PRIV_DIM_QUALS as usize];
-        sip_scan(rel, best, tlist, clauses, (&raw const sift_agg_sip_plan_methods).cast(), quals)
+        unsafe {
+            planner::add_plan_relations(planner::live(root)?, planner::live(best)?)?;
+            let quals = [SIFT_SIP_PRIV_FACT_QUALS as usize, SIFT_SIP_PRIV_DIM_QUALS as usize];
+            sip_scan(rel, best, tlist, clauses, (&raw const sift_agg_sip_plan_methods).cast(), quals)
+        }
     })
 }
 pub(super) fn sip_read_attrs_vec(

@@ -15,7 +15,7 @@ use sift_planner::sort_layout::{
 };
 
 #[derive(Debug)]
-pub(super) struct MergeRun {
+pub(super) struct BsortRun {
     pub(super) run: BsRun,
     pub(super) buf: Vec<u8>,
     pub(super) buf_pos: usize,
@@ -251,7 +251,7 @@ impl BlockSort {
             let tape = self.tape.as_ref().ok_or_else(|| SiftError::invariant("missing spill tape"))?;
             let run: BsRun = tape.headers.read_one()?;
             self.stats.read += BsRun::LEN as u64;
-            self.mruns.push(MergeRun {
+            self.mruns.push(BsortRun {
                 run,
                 buf: vec![0u8; stride],
                 buf_pos: 0,

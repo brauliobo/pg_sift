@@ -421,7 +421,10 @@ struct ElemReadsCtx<'a> {
     p: &'a mut CAggPlan,
     in_short: c_int,
 }
-fn elem_reads_mut_node(n: *mut sift_abi::PgNode, c: &mut ElemReadsCtx<'_>) -> Result<*mut sift_abi::PgNode, SiftError> {
+unsafe fn elem_reads_mut_node(
+    n: *mut sift_abi::PgNode,
+    c: &mut ElemReadsCtx<'_>,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     if n.is_null() || node_inspect(n.cast())?.tag == TAG_VAR {
         return Ok(n.cast());
     }
@@ -473,10 +476,12 @@ pub(crate) unsafe fn elem_reads_as_vars_impl(
     e: *mut sift_pg_sys::pg::Expr,
 ) -> Result<*mut sift_pg_sys::pg::Expr, SiftError> {
     // SAFETY: caller provides a live `CAggPlan`.
-    let p = unsafe { &mut *p };
-    if p.elem_rel.is_null() {
-        return Ok(e);
+    unsafe {
+        let p = &mut *p;
+        if p.elem_rel.is_null() {
+            return Ok(e);
+        }
+        let mut ctx = ElemReadsCtx { p, in_short: 0 };
+        elem_reads_mut_node(e.cast(), &mut ctx).map(|p| p.cast())
     }
-    let mut ctx = ElemReadsCtx { p, in_short: 0 };
-    elem_reads_mut_node(e.cast(), &mut ctx).map(|p| p.cast())
 }

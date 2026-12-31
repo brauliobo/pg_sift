@@ -91,54 +91,51 @@ unsafe fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Res
     let gucs = pg_gucs()?;
     let half_hash = gucs.value0 / 2;
     let half_kb = (gucs.index0 / 2).max(0) as u64;
-    // SAFETY: `qcx` is the live query memory context from `exec_slot_meta`.
-    unsafe { McxtRef::from_raw(qcx.cast::<HostMemCtx>()) }.switch(|| -> Result<(), SiftError> {
-        st.cx = pg_mcxt_create(0, qcx.cast(), c"sift agg first")?;
-        // SAFETY: `st.cx` was just created as a live child of `qcx`.
-        unsafe { McxtRef::from_raw(st.cx) }.switch(|| {
-            st.first = crate::plan::node::direct::first_new(
-                st.cx.cast(),
-                desc,
-                (&raw const st.keys) as *mut sift_abi::PgNode,
-                half_hash,
-            )?;
-            Ok(())
-        })
-    })?;
-    loop {
-        let row = ca::rescan_node(false, false, true, node.cast(), st.child, ptr::null_mut())?;
-        if !slot_has_row(row.cast()) {
-            break;
-        }
-        sift_pg_base::pg::check_interrupts()?;
-        // SAFETY: `ptm` is the live per-tuple memory context from `exec_slot_meta`.
-        unsafe { McxtRef::from_raw(ptm.cast::<HostMemCtx>()) }
-            .switch(|| crate::plan::node::direct::first_offer(st.first, row))?;
-        crate::plan::node::reset_expr(ec)?;
-    }
-    if st.keys.nsort > 0 {
-        // SAFETY: `st.cx` is the live first-state memory context created above.
-        unsafe { McxtRef::from_raw(st.cx) }.switch(|| -> Result<(), SiftError> {
-            let group = ca::scan_slot(false, desc, 0)?;
-            st.sorted = ca::rescan_op(
-                if st.bound > 0 { i64::from(st.bound) } else { -1 },
-                st.cx.cast(),
-                desc,
-                (&raw const st.keys) as *mut sift_abi::PgNode,
-                7,
-                half_kb * 1024,
-            )?;
-            while crate::plan::node::direct::first_next(st.first, group)? {
-                crate::plan::node::direct::bsort_put_slot(st.sorted, group)?;
-            }
-            crate::plan::dim::keyed::drop_slot(group.cast())?;
-            // SAFETY: `st.first` is live until freed on the next line.
-            st.done = unsafe { *sift_agg_first_stats(st.first) };
-            // SAFETY: `st.first` was allocated by `first_new` and is cleared right after.
-            unsafe { sift_agg_first_free(st.first) };
-            st.first = ptr::null_mut();
-            crate::plan::node::direct::bsort_finish(st.sorted)
+    // SAFETY: `qcx`, `ptm`, `st.cx`, and `st.first` are live PG executor contexts/handles for the scan.
+    unsafe {
+        McxtRef::from_raw(qcx.cast::<HostMemCtx>()).switch(|| -> Result<(), SiftError> {
+            st.cx = pg_mcxt_create(0, qcx.cast(), c"sift agg first")?;
+            McxtRef::from_raw(st.cx).switch(|| {
+                st.first = crate::plan::node::direct::first_new(
+                    st.cx.cast(),
+                    desc,
+                    (&raw const st.keys) as *mut sift_abi::PgNode,
+                    half_hash,
+                )?;
+                Ok(())
+            })
         })?;
+        loop {
+            let row = ca::rescan_node(false, false, true, node.cast(), st.child, ptr::null_mut())?;
+            if !slot_has_row(row.cast()) {
+                break;
+            }
+            sift_pg_base::pg::check_interrupts()?;
+            McxtRef::from_raw(ptm.cast::<HostMemCtx>())
+                .switch(|| crate::plan::node::direct::first_offer(st.first, row))?;
+            crate::plan::node::reset_expr(ec)?;
+        }
+        if st.keys.nsort > 0 {
+            McxtRef::from_raw(st.cx).switch(|| -> Result<(), SiftError> {
+                let group = ca::scan_slot(false, desc, 0)?;
+                st.sorted = ca::rescan_op(
+                    if st.bound > 0 { i64::from(st.bound) } else { -1 },
+                    st.cx.cast(),
+                    desc,
+                    (&raw const st.keys) as *mut sift_abi::PgNode,
+                    7,
+                    half_kb * 1024,
+                )?;
+                while crate::plan::node::direct::first_next(st.first, group)? {
+                    crate::plan::node::direct::bsort_put_slot(st.sorted, group)?;
+                }
+                crate::plan::dim::keyed::drop_slot(group.cast())?;
+                st.done = *sift_agg_first_stats(st.first);
+                sift_agg_first_free(st.first);
+                st.first = ptr::null_mut();
+                crate::plan::node::direct::bsort_finish(st.sorted)
+            })?;
+        }
     }
     st.ran = true;
     Ok(())

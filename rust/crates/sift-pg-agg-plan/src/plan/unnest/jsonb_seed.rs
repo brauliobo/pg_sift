@@ -81,7 +81,7 @@ pub unsafe fn unnest_doc_leaf_inner(p: &CAggPlan, rte: &CSiftAggElemRte, leaf: &
         Ok(rte.key.is_null() || *leaf >= 0)
     }
 }
-fn fn_seed(
+unsafe fn fn_seed(
     p: &CAggPlan,
     rte: &CSiftAggElemRte,
     e: &mut CSiftAggXElem,
@@ -360,7 +360,7 @@ pub unsafe fn each_kind_slot_inner(p: &CAggPlan, n: *const sift_abi::PgNode) -> 
         Ok(sift_rs_un_each_kind_slot(&mut (*p.xseed).elem))
     }
 }
-fn value_column(p: &mut CAggPlan, e: *const sift_pg_sys::pg::Expr) -> Result<Option<CSiftAggCol>, SiftError> {
+unsafe fn value_column(p: &mut CAggPlan, e: *const sift_pg_sys::pg::Expr) -> Result<Option<CSiftAggCol>, SiftError> {
     unsafe {
         let Some(x) = p.xseed.as_mut() else {
             return Ok(None);
