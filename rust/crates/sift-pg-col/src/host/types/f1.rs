@@ -487,7 +487,7 @@ pub struct CSiftDvRec {
     pub cid: u32,
     pub desc: CSiftDvDesc,
     pub bitmap: bool,
-    pub data: [u8; 4039],
+    pub data: [u8; sift_f1_store::tomb::SIFT_DV_DATA_MAX],
 }
 sift_pg_base::from_zeros!(CSiftDvRec);
 /// C-ABI mirror of `SiftCStrSet` in `src/col/f1/ctest.c`.

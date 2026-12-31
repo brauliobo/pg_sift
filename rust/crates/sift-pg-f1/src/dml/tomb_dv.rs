@@ -20,6 +20,7 @@ const _: () = assert!(offset_of!(CSiftTomb, seq) == 28);
 pub use sift_pg_col::host::types::{CSiftDvDesc, CSiftDvRec};
 const _: () = assert!(size_of::<CSiftDvDesc>() == SIFT_DV_SLOT_BYTES);
 const _: () = assert!(size_of::<CSiftDvRec>() == 4072);
+const _: () = assert!(SIFT_DV_DATA_MAX == 4032);
 const _: () = assert!(offset_of!(CSiftDvRec, desc) == 16);
 const _: () = assert!(offset_of!(CSiftDvRec, bitmap) == 32);
 const _: () = assert!(offset_of!(CSiftDvRec, data) == 33);
