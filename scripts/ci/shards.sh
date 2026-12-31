@@ -14,7 +14,7 @@ COMPAT_SHARD_JOBS='^tap-(shell-)?compat/'
 HEAVY_JOBS='^(fast-gate-assert-|fast-gate-release|compat-f1-fast-gate|difftest|hardened|fuzz|release-library-regress|tap-shell-col/f2/stream_budget$|tap-shell-core/load_|tap-shell-mem/slope-)'
 # Jobs that assert pg_sift is not in shared_preload_libraries stay on odd (1-based) shards
 # (0-based k % 2 == 0), because CI enables SIFT_PG_PRELOAD=1 on even PG18 x86 shards.
-NO_PRELOAD_JOBS='^(installcheck-batch-nopreload|plan-gate-table$|tap-shell-core/install_notice$|tap-shell-agg/first_statement$|tap-shell-table/copy_first_statement$)'
+NO_PRELOAD_JOBS='^(installcheck-batch-nopreload|plan-gate-table$|tap-shell-col/build/exact_memory$|tap-shell-core/install_notice$|tap-shell-core/sb_mask_small$|tap-shell-agg/first_statement$|tap-shell-mem/budget$|tap-shell-table/copy_first_statement$)'
 # shard_loads N: SHARD_OF[job] (0-based shard) and LOAD[k], placing exclusive jobs before balancing the pool
 declare -A SHARD_OF
 shard_loads() {
@@ -34,7 +34,7 @@ shard_loads() {
 	if (( pool >= 4 )); then
 		while read -r line; do
 			id=${line#* }; k=0
-			(( LOAD[1] < LOAD[0] )) && k=1
+			[[ $id =~ $NO_PRELOAD_JOBS ]] || { (( LOAD[1] < LOAD[0] )) && k=1; }
 			SHARD_OF[$id]=$k LOAD[k]=$(( LOAD[k] + ${line% *} ))
 		done < <(for id in ${J_ID[@]+"${J_ID[@]}"}; do
 			[[ -v SHARD_OF[$id] ]] && continue
