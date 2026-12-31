@@ -511,9 +511,11 @@ LOCKTAG_RELATION_EXTEND
 LOG
 LP_NORMAL
 LWLock
+LWLockAcquire
 LWLockConditionalAcquire
 LWLockInitialize
 LWLockPadded
+LWLockRelease
 LW_EXCLUSIVE
 LW_SHARED
 LaunchParallelWorkers

@@ -29,7 +29,6 @@ use sift_f2_fsm::wire::{
 };
 use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 use sift_host::SiftError;
-use sift_shm::RelFileLocator;
 const SIFT_FSM_SMALL_SLAB_LIMIT: u32 = 3;
 const SIFT_FSM_SMALL_META_RESERVE: u32 = 8;
 const SIFT_FSM_META_RESERVE: u32 = 16;
@@ -173,10 +172,9 @@ pub unsafe fn sift_fsm_meta_has_spare(rel: *mut sift_abi::HostRel) -> bool {
 pub(crate) fn slab_drain_pool_inner(c: &CFsmCtx) -> Result<(), SiftError> {
     unsafe {
         let mut pages = [0u32; SIFT_FSM_POOL_SPAN as usize];
-        let loc = sift_f2_pg_rel_locator(c.rel).cast::<RelFileLocator>();
-        let n = sift_lease_page_drain(loc, pages.as_mut_ptr());
+        let n = sift_lease_page_drain(&*sift_f2_pg_rel_locator(c.rel).cast(), &mut pages);
         if n > 0 {
-            slab_mark_inner(c.rel, pages.as_ptr(), n, true)?;
+            slab_mark_inner(c.rel, pages.as_ptr(), n as i32, true)?;
         }
         Ok(())
     }

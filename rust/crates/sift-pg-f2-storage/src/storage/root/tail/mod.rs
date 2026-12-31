@@ -98,7 +98,7 @@ impl<'t> Host<'t> for RelocateHost {
     }
     fn gen_floor(&mut self) -> Result<u64, SiftError> {
         let s = self.snap()?;
-        let cursor = unsafe { sift_lease_gen_cursor((&raw const s.locator).cast()) };
+        let cursor = unsafe { sift_lease_gen_cursor(&*(&raw const s.locator).cast()) };
         Ok(s.next_gen.min(cursor))
     }
     fn nblocks(&mut self) -> Result<u32, SiftError> {

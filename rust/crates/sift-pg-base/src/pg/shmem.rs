@@ -1,0 +1,121 @@
+use core::cell::{Cell, UnsafeCell};
+use core::ffi::c_int;
+use core::marker::PhantomData;
+use core::ops::{Deref, DerefMut};
+
+use sift_pg_sys::pg::{LWLock, LWLockAcquire, LWLockConditionalAcquire, LWLockInitialize, LWLockMode, LWLockRelease};
+
+crate::pg_backend_local! {
+    static HELD: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Locks that one process may hold through [`ShmGuard`]s. PostgreSQL raises an error at 200, so taking
+/// a lock below this limit cannot fail.
+const MAX_HELD: u32 = 160;
+
+/// A value in shared memory with the PostgreSQL lock that protects it. Only a guard gives access.
+#[repr(C)]
+pub struct ShmLock<T> {
+    lock: UnsafeCell<LWLock>,
+    value: UnsafeCell<T>,
+}
+
+impl<T> core::fmt::Debug for ShmLock<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("ShmLock")
+    }
+}
+
+impl<T> ShmLock<T> {
+    /// Makes the lock ready to use and lets `fill` change the value.
+    ///
+    /// # Safety
+    /// `at` must point to writable memory that no other process uses yet and that holds a valid `T`.
+    pub unsafe fn init(at: *mut Self, tranche: c_int, fill: impl FnOnce(&mut T)) {
+        // SAFETY: the caller passes memory of its own.
+        unsafe {
+            LWLockInitialize((&raw mut (*at).lock).cast(), tranche);
+            fill(&mut *(*at).value.get());
+        }
+    }
+
+    /// Waits for the lock.
+    #[inline]
+    pub fn lock(&self) -> ShmGuard<'_, T> {
+        let guard = self.count();
+        // SAFETY: this is the backend thread and it holds fewer locks than PostgreSQL allows.
+        unsafe { LWLockAcquire(self.lock.get(), LWLockMode::LW_EXCLUSIVE) };
+        guard
+    }
+
+    /// Takes the lock if nobody holds it.
+    #[inline]
+    pub fn try_lock(&self) -> Option<ShmGuard<'_, T>> {
+        let guard = self.count();
+        // SAFETY: as in `lock`.
+        if unsafe { LWLockConditionalAcquire(self.lock.get(), LWLockMode::LW_EXCLUSIVE) } {
+            return Some(guard);
+        }
+        core::mem::forget(guard);
+        HELD.with(|held| held.set(held.get() - 1));
+        None
+    }
+
+    #[inline]
+    fn count(&self) -> ShmGuard<'_, T> {
+        HELD.with(|held| {
+            assert!(held.get() < MAX_HELD, "too many shared memory locks");
+            held.set(held.get() + 1);
+        });
+        ShmGuard { lock: self, backend_only: PhantomData }
+    }
+}
+
+/// The value of a [`ShmLock`] while this process holds the lock.
+#[derive(Debug)]
+pub struct ShmGuard<'a, T> {
+    lock: &'a ShmLock<T>,
+    backend_only: PhantomData<*mut ()>,
+}
+
+impl<T> Deref for ShmGuard<'_, T> {
+    type Target = T;
+
+    #[inline]
+    fn deref(&self) -> &T {
+        // SAFETY: the lock is held until this guard is dropped.
+        unsafe { &*self.lock.value.get() }
+    }
+}
+
+impl<T> DerefMut for ShmGuard<'_, T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: the lock is held exclusively until this guard is dropped.
+        unsafe { &mut *self.lock.value.get() }
+    }
+}
+
+impl<T> Drop for ShmGuard<'_, T> {
+    #[inline]
+    fn drop(&mut self) {
+        // SAFETY: `lock` and `try_lock` took it. PostgreSQL releases it by itself only at the end of a
+        // transaction that failed, when no Rust frame of the statement is left.
+        unsafe { LWLockRelease(self.lock.lock.get()) };
+        HELD.with(|held| held.set(held.get() - 1));
+    }
+}
+
+/// A value that starts at a cache line of its own, so that processes do not slow each other down.
+#[repr(C, align(128))]
+#[derive(Debug)]
+pub struct CacheLine<T>(pub T);
+
+impl<T> Deref for CacheLine<T> {
+    type Target = T;
+
+    #[inline]
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}

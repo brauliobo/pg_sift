@@ -51,7 +51,7 @@ pub(crate) unsafe fn sift_f2i_pg_space_extras(rel: *mut HostRel, shrink_blocked:
     unsafe {
         (
             crate::host::sift_api_shrink_blocked_by(shrink_blocked),
-            crate::host::sift_lease_vblock_cursor(sift_f2_pg_rel_locator(rel).cast()),
+            crate::host::sift_lease_vblock_cursor(&*sift_f2_pg_rel_locator(rel).cast()),
         )
     }
 }

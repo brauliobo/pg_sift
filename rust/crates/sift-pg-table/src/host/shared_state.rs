@@ -6,12 +6,7 @@ use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CRelFileLocator;
 host_table! {
 sys_b SysBHost;
-rs_unsafe fn sift_rs_shm_tid_lease_floor(
-    locator: *const sift_shm::RelFileLocator,
-    next_vblock: u64,
-    floor: *mut u64,
-    interrupted_out: *mut bool,
-) -> bool;
+rs_safe fn sift_rs_shm_tid_lease_floor(loc: &sift_shm::RelFileLocator, next_vblock: u64) -> Option<u64>;
 c_unsafe fn sift_shm_dhash_attach(loc: *mut sift_abi::handles::SiftShmDHashLocal, ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, create: bool, ctx_name: *const c_char) -> bool;
 c_unsafe fn sift_shm_dhash_ctrl_init(ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, tranche: c_int, key_size: u32, val_size: u32);
 rs_unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const c_void, hash: u64) -> bool;
@@ -62,16 +57,9 @@ rs_safe fn sift_shm_manifest_register_invalidator(
     on_db: Option<InvalidateDbFn>,
 );
 c_unsafe fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize);
-rs_unsafe fn sift_shm_tid_lease_acquire(
-    locator: *const sift_shm::RelFileLocator,
-    seq: *mut u64,
-) -> i32;
-rs_safe fn sift_shm_tid_lease_release(slot: i32, seq: u64);
-rs_unsafe fn sift_shm_tid_vm_changes(
-    locator: *const sift_shm::RelFileLocator,
-    stripe: u32,
-    record: bool,
-) -> u64;
+rs_safe fn sift_shm_tid_lease_acquire(loc: &sift_shm::RelFileLocator) -> Option<(i32, u64)>;
+rs_safe fn sift_shm_tid_lease_release(id: (i32, u64));
+rs_safe fn sift_shm_tid_vm_changes(loc: &sift_shm::RelFileLocator, stripe: u32, record: bool) -> u64;
 c_unsafe fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel, urgent_freeze: bool) -> u64;
 c_unsafe fn sift_struct_epoch_hold(rel: *mut sift_abi::HostRel, owner: *mut sift_abi::HostMemCtx) -> bool;
 c_safe fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void);

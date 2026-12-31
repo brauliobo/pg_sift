@@ -242,10 +242,8 @@ pub unsafe fn vm_io_try(
                     })?,
                     4 => sift_tbl_vm_recycle_drain_runs(rel),
                     5 => {
-                        let mut fl = 0u64;
-                        let mut interrupted = false;
-                        io.b0 = sift_rs_shm_tid_lease_floor(&sloc, io.a, &mut fl, &mut interrupted);
-                        io.b = fl;
+                        let floor = sift_rs_shm_tid_lease_floor(&sloc, io.a);
+                        (io.b0, io.b) = (floor.is_some(), floor.unwrap_or(0));
                     }
                     6 => {
                         let mut fl = io.a;
@@ -584,9 +582,7 @@ mod test_vm_lease {
     extern "C" fn unfill_cb(_c: c_int, _a: usize) {
         LEASE_FILL.with(|cell| {
             let mut st = cell.borrow_mut();
-            while let Some((slot, seq)) = st.filled.pop() {
-                sift_shm_tid_lease_release(slot, seq);
-            }
+            st.filled.drain(..).rev().for_each(sift_shm_tid_lease_release);
         });
         sift_tid_dyn_test_disable(false);
     }
@@ -611,12 +607,10 @@ mod test_vm_lease {
                     while st.filled.len() < lim {
                         let loc =
                             RelFileLocator { spc_oid: 1, db_oid: 2, rel_number: 4_000_000 + st.filled.len() as u32 };
-                        let mut seq = 0u64;
-                        let slot = unsafe { sift_shm_tid_lease_acquire(&loc, &mut seq) };
-                        if slot < 0 {
+                        let Some(lease) = sift_shm_tid_lease_acquire(&loc) else {
                             break;
-                        }
-                        st.filled.push((slot, seq));
+                        };
+                        st.filled.push(lease);
                     }
                     unsafe { *out_nfilled = st.filled.len() as i32 };
                 });

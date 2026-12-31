@@ -1,0 +1,325 @@
+//! Maps the shared memory of the leases into this process. Everything behind these references is atomic or locked.
+
+use crate::abi::consts::SIFT_TID_DYN_SHARDS;
+use crate::common::DsaAttachReq;
+use crate::crt::host::leaf::queries::{init_dhash_ctrl, shm_dhash_attach};
+use crate::crt::host::pg;
+use crate::crt::host::pg_syms::{
+    MemoryContextDelete, dsa_detach, dsa_get_total_size, shm_layouts, sift_dsm_try, sift_pg_tranche_new,
+    sift_pg_tranche_register,
+};
+use crate::csys::shm_dsmreg::sift_dsm_note_mapped_bytes;
+use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free};
+use crate::shm::dhash::CDHashLocal;
+use crate::shm::lease::{LeaseHead, LeaseSlot, LeaseTable, sift_lease_slot_count};
+use crate::shm::quar_qset::INVALID_DSA_POINTER;
+use crate::shm::retired::Overflow;
+use crate::shm::tid::{CHUNK_SLOTS, CShmTidLease, TidChunks, TidTable};
+use core::cell::{Cell, UnsafeCell};
+use core::ffi::{CStr, c_int, c_void};
+use core::ptr::{self, NonNull};
+use core::sync::atomic::{AtomicU32, Ordering};
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::shmem::ShmLock;
+use sift_pg_base::zero::zero_slice;
+use sift_shm::RelFileLocator;
+
+const LINE: usize = 128;
+const TID_CHUNKS: &CStr = c"sift_shm_tid_dyn_1";
+
+/// `None` until the first use, then the memory, or `None` in it when the server has no room for it.
+type Mapped<T> = Cell<Option<Option<T>>>;
+
+sift_pg_base::pg_backend_local! {
+    static TID_TABLE: Mapped<&'static TidTable> = const { Cell::new(None) };
+    static TID_DYNAMIC: Mapped<&'static TidDynamic> = const { Cell::new(None) };
+    static TID_AREA: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
+    static TID_AREA_CONTEXT: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
+    static TID_EXIT_REGISTERED: Cell<bool> = const { Cell::new(false) };
+    static LEASE_TABLE: Mapped<LeaseTable> = const { Cell::new(None) };
+    static RETIRED_OVERFLOW: UnsafeCell<CDHashLocal> = const {
+        UnsafeCell::new(CDHashLocal {
+            ctrl: ptr::null_mut(),
+            area: ptr::null_mut(),
+            area_cx: ptr::null_mut(),
+            exit_registered: false,
+        })
+    };
+}
+
+fn once<T: Copy>(mapped: &Mapped<T>, map: impl FnOnce() -> Option<T>) -> Option<T> {
+    mapped.get().unwrap_or_else(|| {
+        mapped.set(Some(None));
+        let value = map();
+        mapped.set(Some(value));
+        value
+    })
+}
+
+fn aligned(at: *mut u8) -> *mut u8 {
+    at.map_addr(|addr| addr.next_multiple_of(LINE))
+}
+
+/// Shared memory that starts with a value of this type.
+///
+/// # Safety
+/// `init` must make a valid value from zeroed memory of `bytes()` bytes, and all that later uses find in it.
+unsafe trait Segment: Sized {
+    fn bytes() -> usize {
+        size_of::<Self>()
+    }
+
+    /// # Safety
+    /// `at` must point to zeroed memory of `bytes()` bytes that no other process uses yet.
+    unsafe fn init(at: *mut Self);
+}
+
+unsafe extern "C" fn init_segment<T: Segment>(at: *mut c_void, _arg: *mut c_void) {
+    let at = aligned(at.cast());
+    // SAFETY: the registry passes the new segment, which `segment` asked for with this size.
+    unsafe {
+        zero_slice(at, T::bytes());
+        T::init(at.cast());
+    }
+}
+
+/// The segment of `T`, made if it is new. It stays mapped until the process ends.
+fn segment<T: Segment>(name: &CStr) -> Option<NonNull<T>> {
+    // SAFETY: the registry calls `init_segment` once, before any other process can map the segment.
+    let at = unsafe { sift_dsm_try(name.as_ptr(), T::bytes() + LINE, init_segment::<T>) };
+    NonNull::new(aligned(at.cast()).cast())
+}
+
+// SAFETY: every field is atomic, and zero bytes are a table without leases.
+unsafe impl Segment for TidTable {
+    unsafe fn init(_at: *mut Self) {}
+}
+
+pub(crate) fn tid_table() -> Option<&'static TidTable> {
+    TID_TABLE.with(|mapped| {
+        once(mapped, || {
+            // SAFETY: the segment holds a valid table, and it stays mapped.
+            segment::<TidTable>(c"sift_shm_tid_lease_1").map(|at| unsafe { at.as_ref() })
+        })
+    })
+}
+
+fn lease_slots() -> usize {
+    // SAFETY: a setting of the server, read on the backend thread.
+    sift_lease_slot_count(unsafe { pg::sift_crt_pg_max_backends() } as i32) as usize
+}
+
+/// What follows the head of the lease segment: the slots and the hash table of the retired pools.
+fn lease_parts(head: *mut LeaseHead) -> (*mut LeaseSlot, *mut u8) {
+    const { assert!(size_of::<LeaseHead>().is_multiple_of(LINE) && size_of::<LeaseSlot>().is_multiple_of(LINE)) };
+    let slots = head.wrapping_add(1).cast::<LeaseSlot>();
+    (slots, slots.wrapping_add(lease_slots()).cast())
+}
+
+// SAFETY: the size covers the head, the slots and the hash table that `init` makes.
+unsafe impl Segment for LeaseHead {
+    fn bytes() -> usize {
+        size_of::<Self>() + lease_slots() * size_of::<LeaseSlot>() + shm_layouts().dhash_ctrl_sz
+    }
+
+    unsafe fn init(head: *mut Self) {
+        let (slots, overflow) = lease_parts(head);
+        // SAFETY: the caller passes the new segment of this size.
+        unsafe {
+            let tranche = sift_pg_tranche_new(c"sift_shm_lease".as_ptr());
+            LeaseTable::init(head, slots, lease_slots(), tranche);
+            init_dhash_ctrl(overflow.cast(), tranche, size_of::<RelFileLocator>() as u32, size_of::<Overflow>() as u32);
+        }
+    }
+}
+
+pub(crate) fn lease_table() -> Option<LeaseTable> {
+    LEASE_TABLE.with(|mapped| {
+        once(mapped, || {
+            let head = segment::<LeaseHead>(c"sift_shm_lease_4")?;
+            let (slots, overflow) = lease_parts(head.as_ptr());
+            // SAFETY: `init` made these parts, and they stay mapped. The number of backends is fixed while
+            // the server runs, so every process finds the same parts.
+            let (head, slots) = unsafe { (head.as_ref(), opt_slice(slots, lease_slots())) };
+            // SAFETY: names the lock tranche in this process.
+            unsafe { sift_pg_tranche_register(head.tranche, c"sift_shm_lease".as_ptr()) };
+            Some(LeaseTable { head, slots, overflow })
+        })
+    })
+}
+
+/// The hash table for pools that found no room, or null when it cannot be used.
+pub(crate) fn retired_overflow(ctrl: *mut u8, create: bool) -> *mut CDHashLocal {
+    let local = RETIRED_OVERFLOW.with(UnsafeCell::get);
+    let request = [ctrl, ptr::null_mut::<u8>()];
+    // SAFETY: `ctrl` is part of the lease segment, and the state of this process stays where it is.
+    let attached = unsafe { shm_dhash_attach(local.cast(), request.as_ptr().cast(), i64::from(create)) };
+    if attached != 0 { local } else { ptr::null_mut() }
+}
+
+#[repr(C)]
+#[derive(Debug)]
+struct AreaUsers {
+    pinned: bool,
+    users: u32,
+}
+const _: () = assert!(core::mem::offset_of!(AreaUsers, users) == 4);
+
+/// `SiftShmDsa` of C, which attaches the area.
+#[repr(C, align(128))]
+#[derive(Debug)]
+struct AreaState {
+    handle: AtomicU32,
+    state: ShmLock<AreaUsers>,
+}
+
+#[repr(C)]
+#[derive(Debug)]
+struct TidDynamic {
+    tranche: c_int,
+    area: AreaState,
+    shards: [TidChunks; SIFT_TID_DYN_SHARDS],
+}
+
+// SAFETY: `init` makes every lock ready, and zero bytes are valid for the rest.
+unsafe impl Segment for TidDynamic {
+    unsafe fn init(at: *mut Self) {
+        // SAFETY: the caller passes the new segment.
+        unsafe {
+            (*at).tranche = sift_pg_tranche_new(c"sift_shm_tid_dyn".as_ptr());
+            ShmLock::init(&raw mut (*at).area.state, (*at).tranche, |_| ());
+            for i in 0..SIFT_TID_DYN_SHARDS {
+                TidChunks::init(&raw mut (*at).shards[i], (*at).tranche);
+            }
+        }
+    }
+}
+
+fn tid_dynamic() -> Option<&'static TidDynamic> {
+    TID_DYNAMIC.with(|mapped| {
+        once(mapped, || {
+            // SAFETY: the segment holds a valid value, and it stays mapped.
+            let dynamic = unsafe { segment::<TidDynamic>(TID_CHUNKS)?.as_ref() };
+            // SAFETY: names the lock tranche in this process.
+            unsafe { sift_pg_tranche_register(dynamic.tranche, c"sift_shm_tid_dyn".as_ptr()) };
+            Some(dynamic)
+        })
+    })
+}
+
+/// The memory in which shards allocate chunks of leases. A chunk is freed only when no process is left.
+#[derive(Debug)]
+pub(crate) struct TidArea {
+    area: *mut u8,
+    dynamic: &'static TidDynamic,
+}
+
+impl TidArea {
+    pub(crate) fn attach(create: bool) -> Option<Self> {
+        let dynamic = tid_dynamic()?;
+        let mut area = TID_AREA.with(Cell::get);
+        if area.is_null() {
+            let mut context = TID_AREA_CONTEXT.with(Cell::get);
+            let mut registered = TID_EXIT_REGISTERED.with(Cell::get);
+            let mut local = area;
+            let request = DsaAttachReq {
+                shared: (&raw const dynamic.area).cast_mut().cast(),
+                tranche: dynamic.tranche,
+                local: (&raw mut local).cast(),
+                cx: (&raw mut context).cast(),
+                registered: &raw mut registered,
+                create,
+                keep: false,
+                ctx_name: c"sift shm tid dyn area".as_ptr(),
+                test_name: c"tid_dyn_area".as_ptr(),
+                leave: leave_area_cb,
+                arg: 0,
+            };
+            // SAFETY: the request points to live values, and the shared state has the layout of C.
+            area = unsafe { pg::sift_crt_pg_attach_dsa((&raw const request).cast(), ptr::null()) };
+            TID_AREA.with(|cell| cell.set(local));
+            TID_AREA_CONTEXT.with(|cell| cell.set(context));
+            TID_EXIT_REGISTERED.with(|cell| cell.set(registered));
+        }
+        (!area.is_null()).then_some(Self { area, dynamic })
+    }
+
+    /// The chunks of a shard, also without the memory that holds them.
+    pub(crate) fn chunks(shard: usize) -> Option<&'static TidChunks> {
+        tid_dynamic()?.shards.get(shard)
+    }
+
+    pub(crate) fn shard(&self, shard: usize) -> &'static TidChunks {
+        &self.dynamic.shards[shard]
+    }
+
+    /// The chunk at a pointer that a [`TidChunks`] holds.
+    pub(crate) fn chunk(&self, pointer: u64) -> &'static [CShmTidLease; CHUNK_SLOTS] {
+        // SAFETY: only `new_chunk` makes these pointers. The chunk has room for the leases after the next
+        // line, is zeroed, and stays until the last process has left.
+        unsafe { &*aligned(sift_shm_host_dsa_addr(self.area.cast(), pointer).cast()).cast() }
+    }
+
+    pub(crate) fn new_chunk(&self) -> Option<(u64, &'static [CShmTidLease; CHUNK_SLOTS])> {
+        let bytes = size_of::<[CShmTidLease; CHUNK_SLOTS]>() + LINE;
+        // SAFETY: the area is attached.
+        let pointer = unsafe { sift_shm_host_dsa_alloc_zero_nooom(self.area.cast(), bytes) };
+        (pointer != INVALID_DSA_POINTER).then(|| (pointer, self.chunk(pointer)))
+    }
+
+    pub(crate) fn note_size(&self) {
+        // SAFETY: the area is attached.
+        unsafe { sift_dsm_note_mapped_bytes(TID_CHUNKS.as_ptr(), dsa_get_total_size(self.area.cast()) as u64) };
+    }
+
+    fn detach(self) {
+        let context = TID_AREA_CONTEXT.with(|cell| cell.replace(ptr::null_mut()));
+        TID_AREA.with(|cell| cell.set(ptr::null_mut()));
+        // SAFETY: this process attached the area in this context and forgets both here.
+        unsafe {
+            dsa_detach(self.area.cast());
+            if !context.is_null() {
+                MemoryContextDelete(context.cast());
+            }
+        }
+    }
+}
+
+unsafe extern "C" fn leave_area_cb(_code: c_int, _arg: usize) {
+    leave_area();
+}
+
+/// Detaches at the end of the process. The last one frees the chunks, while no shard can add one.
+fn leave_area() {
+    let area = TID_AREA.with(Cell::get);
+    let Some(dynamic) = TID_DYNAMIC.with(Cell::get).flatten().filter(|_| !area.is_null()) else {
+        return;
+    };
+    let area = TidArea { area, dynamic };
+    {
+        let mut state = dynamic.area.state.lock();
+        if state.users > 1 || state.pinned {
+            state.users -= 1;
+            area.detach();
+            return;
+        }
+    }
+    let growing: Vec<_> = dynamic.shards.iter().map(TidChunks::stop_growing).collect();
+    let mut state = dynamic.area.state.lock();
+    state.users = state.users.saturating_sub(1);
+    let last = state.users == 0 && !state.pinned;
+    if last {
+        for pointer in dynamic.shards.iter().flat_map(|chunks| chunks.take_all()) {
+            // SAFETY: no process uses the chunk any more, and its pointer is gone.
+            unsafe { sift_shm_host_dsa_free(area.area.cast(), pointer) };
+        }
+        dynamic.area.handle.store(0, Ordering::Relaxed);
+    }
+    area.detach();
+    drop(state);
+    drop(growing);
+    if last {
+        // SAFETY: notes that the segment has no memory behind it.
+        unsafe { sift_dsm_note_mapped_bytes(TID_CHUNKS.as_ptr(), 0) };
+    }
+}

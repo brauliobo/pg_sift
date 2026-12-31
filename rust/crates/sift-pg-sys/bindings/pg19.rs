@@ -7266,7 +7266,9 @@ unsafe extern "C-unwind" {
     pub fn ConditionVariableCancelSleep() -> bool;
     pub fn ConditionVariablePrepareToSleep(cv: *mut ConditionVariable);
     pub fn ConditionVariableBroadcast(cv: *mut ConditionVariable);
+    pub fn LWLockAcquire(lock: *mut LWLock, mode: LWLockMode) -> bool;
     pub fn LWLockConditionalAcquire(lock: *mut LWLock, mode: LWLockMode) -> bool;
+    pub fn LWLockRelease(lock: *mut LWLock);
     pub fn LWLockInitialize(lock: *mut LWLock, tranche_id: ::core::ffi::c_int);
     pub static mut max_wal_senders: ::core::ffi::c_int;
     pub fn tuplestore_begin_heap(

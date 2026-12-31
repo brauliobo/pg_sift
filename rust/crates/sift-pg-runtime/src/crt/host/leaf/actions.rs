@@ -343,17 +343,6 @@ pub(crate) unsafe fn filter_build(a_p0: *mut u8, a_p1: *mut u8, a_u0: u64) -> Re
     }
 }
 
-pub(crate) unsafe fn shm_lease_grow_try(
-    a_p0: *mut u8,
-    a_p1: *mut u8,
-    a_p2: *mut u8,
-    a_u0: u64,
-    a_i0: i64,
-) -> Result<(u64, u64), SiftError> {
-    let mut u1 = 0u64;
-    let ret = unsafe { pg::sift_crt_pg_grow_lease(a_p0.cast(), a_p1.cast(), a_p2.cast(), a_u0, a_i0, &mut u1)? };
-    Ok((ret, u1))
-}
 pub(crate) unsafe fn shm_test_epoch_leave(a_u0: u64) -> Result<(), SiftError> {
     unsafe {
         let rel = crate::crt::host::open_relation(a_u0 as u32, ACCESS_SHARE_LOCK)?;

@@ -22,16 +22,16 @@ rs_unsafe fn sift_shm_dhash_pin_or_insert(
     created: *mut bool,
 ) -> bool;
 rs_unsafe fn sift_shm_dhash_unpin(loc: *mut CDHashLocal, pin: *mut CDHashPin);
-rs_unsafe fn sift_lease_gen_cursor(loc: *const sift_shm::RelFileLocator) -> u64;
-rs_unsafe fn sift_lease_page_drain(loc: *const sift_shm::RelFileLocator, blks: *mut u32) -> i32;
-rs_unsafe fn sift_lease_page_fill(blks: *const u32, n: i32) -> i32;
+rs_safe fn sift_lease_gen_cursor(loc: &sift_shm::RelFileLocator) -> u64;
+rs_safe fn sift_lease_page_drain(loc: &sift_shm::RelFileLocator, pages: &mut [u32; 32]) -> usize;
+rs_safe fn sift_lease_page_fill(pages: &[u32]) -> usize;
 rs_safe fn sift_lease_page_recovered();
-rs_unsafe fn sift_lease_page_room(loc: *const sift_shm::RelFileLocator, lost: *mut bool) -> bool;
-c_unsafe fn sift_lease_page_take(loc: *const sift_shm::RelFileLocator, blks: *mut u32, n: i32) -> bool;
-rs_unsafe fn sift_lease_retired_drain(loc: *const sift_shm::RelFileLocator, pages: *mut u32) -> i32;
+rs_safe fn sift_lease_page_room(loc: &sift_shm::RelFileLocator) -> Option<bool>;
+rs_safe fn lease_pages_take(loc: &sift_shm::RelFileLocator, pages: &mut [u32]) -> bool;
+rs_safe fn sift_lease_retired_drain(loc: &sift_shm::RelFileLocator, pages: &mut [u32; 32]) -> Option<usize>;
 #[cfg(feature = "testing")]
-rs_unsafe fn sift_lease_test_evict(loc: *const sift_shm::RelFileLocator) -> i32;
-rs_unsafe fn sift_lease_vblock_cursor(loc: *const sift_shm::RelFileLocator) -> u64;
+rs_safe fn sift_lease_test_evict(loc: &sift_shm::RelFileLocator) -> i32;
+rs_safe fn sift_lease_vblock_cursor(loc: &sift_shm::RelFileLocator) -> u64;
 c_unsafe fn sift_shm_manifest_invalidate(locator: *const sift_shm::RelFileLocator);
 rs_safe fn sift_shm_manifest_register_invalidator(
     on_rel: core::option::Option<unsafe extern "C" fn(*const sift_shm::RelFileLocator)>,

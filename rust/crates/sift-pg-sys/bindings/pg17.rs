@@ -6142,7 +6142,9 @@ unsafe extern "C-unwind" {
         timeout: ::core::ffi::c_long,
         wait_event_info: uint32,
     ) -> ::core::ffi::c_int;
+    pub fn LWLockAcquire(lock: *mut LWLock, mode: LWLockMode) -> bool;
     pub fn LWLockConditionalAcquire(lock: *mut LWLock, mode: LWLockMode) -> bool;
+    pub fn LWLockRelease(lock: *mut LWLock);
     pub fn LWLockInitialize(lock: *mut LWLock, tranche_id: ::core::ffi::c_int);
     pub fn GetCurrentTimestamp() -> TimestampTz;
     pub fn TimestampDifferenceExceeds(

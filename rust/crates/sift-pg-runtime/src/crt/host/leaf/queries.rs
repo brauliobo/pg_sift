@@ -1,50 +1,27 @@
-use crate::abi::consts::{
-    SIFT_DHASH_SHARDS, SIFT_LEASE_CLAIM_SHARDS, SIFT_LEASE_SLOTS, SIFT_RETIRED_SHARDS, SIFT_SHM_MANIFEST_SLOTS,
-    SIFT_SHM_TID_LEASES, SIFT_SHM_TID_UNLEASED, SIFT_TID_DYN_MAX_CHUNKS, SIFT_TID_DYN_SHARDS,
-};
+use crate::abi::consts::SIFT_DHASH_SHARDS;
 use crate::abi::sift_types::CAdmitLedger;
 use crate::common;
 use crate::crt::dispatch::{sift_xact_callback, sift_xact_touch};
 use crate::crt::host::cb_sql::{comb_lead_exit_cb, lease_fill_exit_cb, shm_budget_xact_cb};
-use crate::crt::host::leaf::queries;
 use crate::crt::host::pg;
-use crate::crt::host::pg_syms::{
-    LWLockInitialize, MemoryContextDelete, before_shmem_exit, dsa_detach, dsa_get_total_size, shm_layouts,
-    sift_dsm_try, sift_pg_tranche_new, sift_pg_tranche_register,
-};
+use crate::crt::host::pg_syms::{LWLockInitialize, before_shmem_exit, shm_layouts, sift_dsm_try};
 use crate::crt::host::shm_budget;
-use crate::crt::host::{sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel};
 #[cfg(feature = "testing")]
 use crate::crt::vis_dsm;
 use crate::csys::dsmreg_entry::sift_dsm_try_warm;
-use crate::csys::shm_dsmreg::sift_dsm_note_mapped_bytes;
 use crate::shm::combiner;
 use crate::shm::dhash::{CDHashCtrlView, CDHashShardView};
-use crate::shm::lease::{CLeaseSlotView, sift_lease_slot_count};
 use crate::shm::manifest_epoch::CBackendReaderView;
-use crate::shm::retired::CRetiredPoolsView;
-use crate::shm::tid::{CShmTidLease, CTidDynShardView, CTidIdxView, CTidTableView};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use core::{mem, ptr};
 use sift_abi::ffi::CRelFileLocator;
-use sift_pg_base::pg::externs;
 use sift_pg_sys::pg::MyProcNumber;
 #[inline]
 pub(crate) fn type_align(align: usize, ptr: *mut u8) -> *mut u8 {
     let a = align.max(1);
     (((ptr as usize) + (a - 1)) & !(a - 1)) as *mut u8
-}
-#[repr(C, align(128))]
-struct CVmChanges {
-    n: AtomicU64,
-}
-#[repr(C)]
-struct CTidTable {
-    vm_changes: [CVmChanges; SIFT_SHM_MANIFEST_SLOTS],
-    unleased: [AtomicU32; SIFT_SHM_TID_UNLEASED],
-    lease: [CShmTidLease; SIFT_SHM_TID_LEASES],
 }
 #[repr(C, align(128))]
 struct CBackendReaders {
@@ -60,28 +37,6 @@ struct CBackendReaders {
 struct CStructEpochs {
     clock: AtomicU64,
 }
-#[repr(C, align(128))]
-struct CDsaCtrl {
-    handle: u32,
-    lock: [u8; 16], // LWLock
-    pinned: bool,
-    _pad: [u8; 3],
-    users: u32,
-}
-#[repr(C, align(128))]
-struct CTidDynShard {
-    grow_lock: [u8; 16], // LWLock
-    nchunks: AtomicU32,
-    _pad: u32,
-    chunk_dp: [AtomicU64; SIFT_TID_DYN_MAX_CHUNKS],
-}
-#[repr(C)]
-struct CTidDynCtrl {
-    tranche: c_int,
-    dsa: CDsaCtrl,
-    shard: [CTidDynShard; SIFT_TID_DYN_SHARDS],
-}
-static PENDING_LEASE_NSLOTS: AtomicU32 = AtomicU32::new(SIFT_LEASE_SLOTS as u32);
 static EPOCH_LISTENER_ID: AtomicI32 = AtomicI32::new(-1);
 struct ShmSlot<T> {
     ptr: Cell<*mut T>,
@@ -112,13 +67,7 @@ unsafe extern "C" fn zero_aligned_init<T>(ptr: *mut c_void, _arg: *mut c_void) {
     }
 }
 sift_pg_base::pg_backend_local! {
-    static TID_TABLE: ShmSlot<CTidTable> = const { ShmSlot::new() };
     static EPOCHS_TBL: ShmSlot<u8> = const { ShmSlot::new() };
-    static LEASE_TBL: ShmSlot<u8> = const { ShmSlot::new() };
-    static DYN_CTRL: ShmSlot<CTidDynCtrl> = const { ShmSlot::new() };
-    static DYN_AREA: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
-    static DYN_CX: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
-    static DYN_EXIT_REG: Cell<bool> = const { Cell::new(false) };
     static ADMIT_LEDGER: ShmSlot<CAdmitLedger> = const { ShmSlot::new() };
     static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };
     static COMB_EXIT_REG: Cell<bool> = const { Cell::new(false) };
@@ -146,41 +95,13 @@ unsafe extern "C" fn epoch_xact_cb(ev: c_int, _arg: *mut c_void) {
         crate::crt::host::shm::sift_crt_struct_epoch_clear();
     }
 }
-unsafe extern "C" fn lease_table_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe {
-        let l = shm_layouts();
-        let nslots = PENDING_LEASE_NSLOTS.load(Ordering::Relaxed) as usize;
-        let base = type_align(l.cache_line, ptr.cast()).cast::<u8>();
-        let bytes = l.lease_tbl_sz + nslots.saturating_sub(SIFT_LEASE_SLOTS) * l.lease_slot_sz;
-        sift_pg_base::zero::zero_slice(base, bytes);
-        let tranche = sift_pg_tranche_new(c"sift_shm_lease".as_ptr());
-        base.cast::<c_int>().write_unaligned(tranche);
-        base.add(4).cast::<u32>().write_unaligned(nslots as u32);
-        LWLockInitialize(base.add(8).cast(), tranche);
-        for i in 0..SIFT_LEASE_CLAIM_SHARDS {
-            LWLockInitialize(base.add(l.lease_claim_off + i * l.claim_shard_sz).cast(), tranche);
-        }
-        LWLockInitialize(base.add(l.lease_tid_idx_off + l.tid_idx_unleased_lock_off).cast(), tranche);
-        init_retired_pools(base.add(l.lease_retired_off).cast(), tranche);
-        for i in 0..nslots {
-            let sp = if i < SIFT_LEASE_SLOTS {
-                base.add(l.lease_slot_off + i * l.lease_slot_sz)
-            } else {
-                base.add(l.lease_extra_off + (i - SIFT_LEASE_SLOTS) * l.lease_slot_sz)
-            };
-            let mut v = [ptr::null_mut::<c_void>(); 13];
-            pg::sift_crt_pg_lease_fields(sp.cast(), v.as_mut_ptr().cast());
-            LWLockInitialize(v[4].cast(), tranche);
-        }
-    }
-}
 #[repr(C)]
 struct DhashCtrlHead {
     tranche: c_int,
     key_size: u32,
     val_size: u32,
 }
-unsafe fn init_dhash_ctrl(ctrl: *mut u8, tranche: c_int, key_sz: u32, val_sz: u32) {
+pub(crate) unsafe fn init_dhash_ctrl(ctrl: *mut u8, tranche: c_int, key_sz: u32, val_sz: u32) {
     unsafe {
         let l = shm_layouts();
         sift_pg_base::zero::zero_slice(ctrl.cast::<u8>(), l.dhash_ctrl_sz);
@@ -191,106 +112,6 @@ unsafe fn init_dhash_ctrl(ctrl: *mut u8, tranche: c_int, key_sz: u32, val_sz: u3
         for s in 0..SIFT_DHASH_SHARDS {
             let sh = ctrl.cast::<u8>().add(l.dhash_shard_off + s * l.dhash_shard_sz);
             LWLockInitialize(sh.cast(), tranche);
-        }
-    }
-}
-unsafe fn init_retired_pools(pools: *mut u8, tranche: c_int) {
-    unsafe {
-        let l = shm_layouts();
-        let base = pools.cast::<u8>();
-        sift_pg_base::zero::zero_slice(base, l.retired_sz);
-        for s in 0..SIFT_RETIRED_SHARDS {
-            LWLockInitialize(base.add(s * l.retired_shard_sz).cast(), tranche);
-        }
-        init_dhash_ctrl(base.add(l.retired_ovf_off).cast(), tranche, 12, 136);
-        let slots = base.add(l.retired_slot_off);
-        let slot_sz = 12 + 4 + 4 + 32 * 4; // `RelFileLocator(12) + int n(4) + uint32 stamp(4) + BlockNumber[32](128)` = 148
-        for i in 0..1024usize {
-            *slots.add(i * slot_sz + 12).cast::<c_int>() = -1;
-        }
-    }
-}
-unsafe extern "C" fn dyn_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe {
-        let c = type_align(128, ptr.cast()).cast::<CTidDynCtrl>();
-        sift_pg_base::zero::zero_slice(c, 1);
-        let ctrl = &mut *c;
-        ctrl.tranche = sift_pg_tranche_new(c"sift_shm_tid_dyn".as_ptr());
-        LWLockInitialize((&raw mut ctrl.dsa.lock).cast(), ctrl.tranche);
-        for sh in &mut ctrl.shard {
-            LWLockInitialize((&raw mut sh.grow_lock).cast(), ctrl.tranche);
-        }
-    }
-}
-fn dyn_ctrl_get() -> *mut CTidDynCtrl {
-    DYN_CTRL.with(|s| {
-        s.get_or_init(|| unsafe {
-            let raw = sift_dsm_try(c"sift_shm_tid_dyn_1".as_ptr(), mem::size_of::<CTidDynCtrl>() + 128, dyn_init);
-            if raw.is_null() {
-                return ptr::null_mut();
-            }
-            let c = type_align(128, raw.cast()).cast::<CTidDynCtrl>();
-            sift_pg_tranche_register((&*c).tranche, c"sift_shm_tid_dyn".as_ptr());
-            c
-        })
-    })
-}
-pub(crate) fn tid_dyn_on_exit() {
-    let area = DYN_AREA.with(Cell::get);
-    let cx = DYN_CX.with(Cell::get);
-    let c = DYN_CTRL.with(ShmSlot::get);
-    if area.is_null() || c.is_null() {
-        return;
-    }
-    unsafe {
-        let ctrl = &mut *c;
-        sift_shm_host_lwlock_acq((&raw mut ctrl.dsa.lock).cast(), true);
-        if ctrl.dsa.users > 1 || ctrl.dsa.pinned {
-            ctrl.dsa.users -= 1;
-            dsa_detach(area.cast());
-            DYN_AREA.with(|cell| cell.set(ptr::null_mut()));
-            if !cx.is_null() {
-                MemoryContextDelete(cx.cast());
-                DYN_CX.with(|cell| cell.set(ptr::null_mut()));
-            }
-            sift_shm_host_lwlock_rel((&raw mut ctrl.dsa.lock).cast());
-            return;
-        }
-        sift_shm_host_lwlock_rel((&raw mut ctrl.dsa.lock).cast());
-        for sh in &mut ctrl.shard {
-            sift_shm_host_lwlock_acq((&raw mut sh.grow_lock).cast(), true);
-        }
-        sift_shm_host_lwlock_acq((&raw mut ctrl.dsa.lock).cast(), true);
-        let mut cleared = false;
-        if ctrl.dsa.users > 0 {
-            ctrl.dsa.users -= 1;
-        }
-        if ctrl.dsa.users == 0 && !ctrl.dsa.pinned {
-            for sh in &mut ctrl.shard {
-                let nc = sh.nchunks.load(Ordering::Relaxed) as usize;
-                for dp_atom in sh.chunk_dp.iter().take(nc.min(SIFT_TID_DYN_MAX_CHUNKS)) {
-                    let dp = dp_atom.swap(0, Ordering::AcqRel);
-                    if dp != 0 {
-                        externs::sift_shm_host_dsa_free(area.cast(), dp);
-                    }
-                }
-                sh.nchunks.store(0, Ordering::Release);
-            }
-            ctrl.dsa.handle = 0;
-            cleared = true;
-        }
-        dsa_detach(area.cast());
-        DYN_AREA.with(|cell| cell.set(ptr::null_mut()));
-        if !cx.is_null() {
-            MemoryContextDelete(cx.cast());
-            DYN_CX.with(|cell| cell.set(ptr::null_mut()));
-        }
-        sift_shm_host_lwlock_rel((&raw mut ctrl.dsa.lock).cast());
-        for sh in ctrl.shard.iter_mut().rev() {
-            sift_shm_host_lwlock_rel((&raw mut sh.grow_lock).cast());
-        }
-        if cleared {
-            sift_dsm_note_mapped_bytes(c"sift_shm_tid_dyn_1".as_ptr(), 0);
         }
     }
 }
@@ -312,23 +133,6 @@ unsafe extern "C" fn shm_exit_trampoline(code: c_int, arg: usize) {
 }
 unsafe extern "C" fn dhash_exit_cb(_code: c_int, arg: usize) {
     unsafe { crate::shm::dhash::sift_shm_dhash_detach(arg as *mut _) };
-}
-unsafe extern "C" fn dyn_exit_cb(_code: c_int, _arg: usize) {
-    tid_dyn_on_exit();
-}
-pub(crate) fn shm_tid_reg() -> *mut u8 {
-    TID_TABLE
-        .with(|s| {
-            s.get_or_init(|| unsafe {
-                let raw = sift_dsm_try(
-                    c"sift_shm_tid_lease_1".as_ptr(),
-                    mem::size_of::<CTidTable>() + 128,
-                    zero_aligned_init::<CTidTable>,
-                );
-                if raw.is_null() { ptr::null_mut() } else { type_align(128, raw.cast()).cast() }
-            })
-        })
-        .cast()
 }
 pub(crate) fn shm_ledger_get() -> *mut u8 {
     ADMIT_LEDGER
@@ -502,7 +306,7 @@ pub(crate) unsafe fn shm_comb_qinit(p0: *mut u8, i0: i64) -> u64 {
 pub(crate) unsafe fn shm_comb_gather(_arena: *const combiner::CCombArena, p1: *const u8) -> u64 {
     unsafe {
         #[cfg(feature = "testing")]
-        externs::sift_test_phase_wait(65);
+        sift_pg_base::pg::externs::sift_test_phase_wait(65);
         let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_queue_fields(p1.cast(), o.as_mut_ptr().cast());
         #[cfg(feature = "testing")]
@@ -533,7 +337,7 @@ pub(crate) unsafe fn shm_comb_gather(_arena: *const combiner::CCombArena, p1: *c
                         {
                             break;
                         }
-                        crate::crt::host::sift_shm_host_backoff_no_cfi(&mut spins);
+                        crate::pg::externs::sift_shm_host_backoff_no_cfi(&mut spins);
                     }
                     active.store(0, Ordering::Release);
                 }
@@ -558,220 +362,12 @@ pub(crate) fn shm_comb_reg_exit() -> u64 {
         0
     }
 }
-pub(crate) unsafe fn shm_ret_view(p0: *mut u8, p1: *mut u8) -> u64 {
-    unsafe {
-        let l = shm_layouts();
-        let base = p0;
-        let out = &mut *p1.cast::<CRetiredPoolsView>();
-        out.count = base.add(l.retired_count_off).cast();
-        out.overflow_count = base.add(l.retired_ovf_count_off).cast();
-        out.overflow_ctrl = base.add(l.retired_ovf_off).cast();
-        out.slots = base.add(l.retired_slot_off).cast();
-        0
-    }
-}
-pub(crate) unsafe fn shm_ret_shard(p0: *mut u8, p1: *mut u8, i0: i64) -> u64 {
-    unsafe {
-        let l = shm_layouts();
-        let sh = p0.add((i0 as usize) * l.retired_shard_sz);
-        let ptrs = sift_pg_base::guard::opt_slice_mut(p1.cast::<*mut u8>(), 2);
-        if ptrs.len() < 2 {
-            return 0;
-        }
-        ptrs[0] = sh.cast();
-        ptrs[1] = sh.add(l.lwlock_sz).cast();
-        0
-    }
-}
-pub(crate) unsafe fn shm_ret_ovf_attach(p0: *const u8, i0: i64) -> *mut u8 {
-    unsafe {
-        let l = shm_layouts();
-        let ctrl = p0.cast_mut().cast::<u8>().add(l.retired_ovf_off).cast::<c_void>();
-        sift_pg_base::pg_backend_local! {
-            static RET_OVF_LOC: core::cell::UnsafeCell<crate::shm::dhash::CDHashLocal> =
-                const { core::cell::UnsafeCell::new(crate::shm::dhash::CDHashLocal {
-                    ctrl: ptr::null_mut(),
-                    area: ptr::null_mut(),
-                    area_cx: ptr::null_mut(),
-                    exit_registered: false,
-                }) };
-        }
-        let loc_ptr = RET_OVF_LOC.with(|c| c.get());
-        let pair = [ctrl, ptr::null_mut()];
-        if queries::shm_dhash_attach(loc_ptr.cast(), pair.as_ptr().cast(), i0) != 0 {
-            loc_ptr.cast()
-        } else {
-            core::ptr::null_mut::<c_void>().cast()
-        }
-    }
-}
-pub(crate) fn shm_lease_reg() -> *mut u8 {
-    LEASE_TBL.with(|s| {
-        s.get_or_init(|| unsafe {
-            let max_be = pg::sift_crt_pg_max_backends() as i32;
-            let nslots = sift_lease_slot_count(max_be);
-            PENDING_LEASE_NSLOTS.store(nslots, Ordering::Relaxed);
-            let l = shm_layouts();
-            let bytes =
-                l.lease_tbl_sz + (nslots as usize).saturating_sub(SIFT_LEASE_SLOTS) * l.lease_slot_sz + l.cache_line;
-            let raw = sift_dsm_try(c"sift_shm_lease_3".as_ptr(), bytes, lease_table_init);
-            if raw.is_null() {
-                return ptr::null_mut();
-            }
-            let base = type_align(l.cache_line, raw.cast());
-            let tranche = *base.cast::<c_int>();
-            sift_pg_tranche_register(tranche, c"sift_shm_lease".as_ptr());
-            base
-        })
-    })
-}
-pub(crate) unsafe fn shm_lease_nslots(p0: *const u8) -> u64 {
-    unsafe { u64::from(p0.cast::<u8>().add(4).cast::<u32>().read_unaligned()) }
-}
-pub(crate) unsafe fn shm_lease_slot_at(p0: *mut u8, i0: i64) -> *mut u8 {
-    unsafe {
-        let l = shm_layouts();
-        let idx = i0 as usize;
-        if idx < SIFT_LEASE_SLOTS {
-            p0.add(l.lease_slot_off + idx * l.lease_slot_sz)
-        } else {
-            p0.add(l.lease_extra_off + (idx - SIFT_LEASE_SLOTS) * l.lease_slot_sz)
-        }
-    }
-}
-pub(crate) unsafe fn shm_lease_slot_v(p0: *const u8, p1: *mut u8) -> u64 {
-    unsafe {
-        let mut v = [ptr::null_mut::<c_void>(); 13];
-        pg::sift_crt_pg_lease_fields(p0.cast(), v.as_mut_ptr().cast());
-        let out = &mut *p1.cast::<CLeaseSlotView>();
-        out.raw = v[0].cast();
-        out.seq = v[1].cast();
-        out.locator = v[2].cast();
-        out.live = v[3].cast();
-        out.lock = v[4];
-        out.gen_cur = v[5].cast();
-        out.gen_end = v[6].cast();
-        out.vb_cur = v[7].cast();
-        out.vb_end = v[8].cast();
-        out.pool_word = v[9].cast();
-        out.pool_filling = v[10].cast();
-        out.pool_page = v[11].cast();
-        out.tick = v[12].cast();
-        0
-    }
-}
-pub(crate) unsafe fn shm_lease_claim_lk(p0: *const u8, i0: i64) -> *mut u8 {
-    unsafe {
-        let l = shm_layouts();
-        (p0.cast_mut().cast::<u8>().add(l.lease_claim_off + (i0 as usize) * l.claim_shard_sz).cast::<c_void>()).cast()
-    }
-}
-pub(crate) unsafe fn shm_lease_ret_ptr(p0: *const u8) -> *mut u8 {
-    unsafe {
-        let l = shm_layouts();
-        p0.cast_mut().cast::<u8>().add(l.lease_retired_off).cast::<c_void>().cast()
-    }
-}
 pub(crate) fn shm_lease_fill_exit() -> u64 {
     unsafe {
         if !LEASE_FILL_REG.with(Cell::get) {
             LEASE_FILL_REG.with(|c| c.set(true));
             shm_budget::sift_shm_register_before_exit(lease_fill_exit_cb, 0);
         }
-        0
-    }
-}
-pub(crate) fn shm_lease_ret_pause() -> u64 {
-    0
-}
-pub(crate) unsafe fn shm_tid_tbl_v(p0: *mut u8) -> u64 {
-    unsafe {
-        let t = queries::shm_tid_reg().cast::<CTidTable>();
-        if t.is_null() {
-            return 0;
-        }
-        let tbl = &mut *t;
-        let out = &mut *p0.cast::<CTidTableView>();
-        out.vm_changes = (&raw mut tbl.vm_changes).cast();
-        out.vm_changes_stride = mem::size_of::<CVmChanges>();
-        out.unleased = (&raw mut tbl.unleased).cast();
-        out.lease = (&raw mut tbl.lease).cast();
-        1
-    }
-}
-pub(crate) unsafe fn shm_tid_idx_v(p0: *mut u8) -> u64 {
-    unsafe {
-        let lt = queries::shm_lease_reg().cast::<u8>();
-        if lt.is_null() {
-            return 0;
-        }
-        let l = shm_layouts();
-        let tidx = lt.add(l.lease_tid_idx_off);
-        let out = &mut *p0.cast::<CTidIdxView>();
-        out.overflow = tidx.cast();
-        out.home_shard = tidx.add(128 * 4).cast();
-        out.unleased_lock = tidx.add(l.tid_idx_unleased_lock_off).cast();
-        out.unleased_total = tidx.add(l.tid_idx_unleased_total_off).cast();
-        out.unleased_overflow = tidx.add(l.tid_idx_unleased_ovf_off).cast();
-        out.unleased_used = tidx.add(l.tid_idx_unleased_used_off).cast();
-        out.unleased = tidx.add(l.tid_idx_unleased_off).cast();
-        1
-    }
-}
-pub(crate) fn shm_tid_dyn_ready() -> u64 {
-    u64::from(!dyn_ctrl_get().is_null())
-}
-pub(crate) fn shm_tid_dyn_area(i0: i64) -> *mut u8 {
-    unsafe {
-        let cur = DYN_AREA.with(Cell::get);
-        if !cur.is_null() {
-            return cur;
-        }
-        let c = dyn_ctrl_get();
-        if c.is_null() {
-            return core::ptr::null_mut();
-        }
-        let mut local = DYN_AREA.with(Cell::get);
-        let mut cx = DYN_CX.with(Cell::get);
-        let mut reg = DYN_EXIT_REG.with(Cell::get);
-        let ctrl = &mut *c;
-        let req = common::DsaAttachReq {
-            shared: (&raw mut ctrl.dsa).cast(),
-            tranche: ctrl.tranche,
-            local: (&raw mut local).cast(),
-            cx: (&raw mut cx).cast(),
-            registered: &raw mut reg,
-            create: i0 != 0,
-            keep: false,
-            ctx_name: c"sift shm tid dyn area".as_ptr(),
-            test_name: c"tid_dyn_area".as_ptr(),
-            leave: dyn_exit_cb,
-            arg: 0,
-        };
-        let a = pg::sift_crt_pg_attach_dsa((&raw const req).cast(), ptr::null());
-        DYN_AREA.with(|cell| cell.set(local));
-        DYN_CX.with(|cell| cell.set(cx));
-        DYN_EXIT_REG.with(|cell| cell.set(reg));
-        a
-    }
-}
-pub(crate) unsafe fn shm_tid_dyn_sh_v(p0: *mut u8, i0: i64) -> u64 {
-    unsafe {
-        let c = dyn_ctrl_get();
-        if c.is_null() {
-            return 0;
-        }
-        let sh = &mut (&mut *c).shard[i0 as usize];
-        let out = &mut *p0.cast::<CTidDynShardView>();
-        out.grow_lock = (&raw mut sh.grow_lock).cast();
-        out.nchunks = &raw mut sh.nchunks;
-        out.chunk_dp = sh.chunk_dp.as_mut_ptr();
-        1
-    }
-}
-pub(crate) unsafe fn shm_tid_dyn_note(p0: *mut u8) -> u64 {
-    unsafe {
-        sift_dsm_note_mapped_bytes(c"sift_shm_tid_dyn_1".as_ptr(), dsa_get_total_size(p0.cast()) as u64);
         0
     }
 }

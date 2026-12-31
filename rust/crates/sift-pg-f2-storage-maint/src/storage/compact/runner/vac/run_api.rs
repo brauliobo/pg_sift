@@ -472,7 +472,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             let mut vac_read = false;
             let mut loc = CRelFileLocator::default();
             sift_f2d_rel_locator(rel, &mut loc);
-            let pass_gen_floor = meta_before.next_gen.min(sift_lease_gen_cursor((&raw const loc).cast()));
+            let pass_gen_floor = meta_before.next_gen.min(sift_lease_gen_cursor(&*(&raw const loc).cast()));
             let budget = if full { u64::MAX } else { sift_vacuum_rewrite_budget(false) };
             let horizon = pg_try(move || sift_standby_safe_horizon(rel, false))?;
             let cut_raw = sift_f2_rel_cut(f.cast());

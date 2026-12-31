@@ -27,7 +27,6 @@ SIFT_CACHE_MAX_KINDS	the table of the kinds of cache that register with the back
 SIFT_MEM_MAX_BLOCK	the largest block (256 kB) a transient allocation of a tracked context takes, so that freeing it returns whole blocks to the allocator
 SIFT_UNIQUE_LOCK_SLOTS	the virtual page locks of the keys of a unique index (core/part_lock.h): the hash of a key is taken modulo it, so two keys may share a lock and wait for each other; no count is refused
 SIFT_SHM_MANIFEST_SLOTS	the slots of the manifest registry (core/shm/manifest.h): an index the registry has no slot for is read from its pages, and the least used slot is given up; no count is refused
-SIFT_RETIRED_SLOTS	the slots of the retired lease pool table (core/shm/lease_retired.h): evicts empty (n=0) entries first and falls back to orphan notes when full; no write is refused
 SIFT_F2_MAX_RANGES	key ranges of one predicate that the zones of a part prune: a speed threshold, the rows are the same
 SIFT_FUSE_MAX_SPANS	disjoint lead-key spans of a shared scan: arms beyond the capacity take another scan
 SIFT_PARTDIR_MAX_LEVEL	the levels of the partition directory above its leaves (core/manifest.h): a bound of the page layout, millions of partitions away

@@ -34,8 +34,8 @@
 1	const	SIFT_SEGHDR_EXTENTS_OFF
 1	const	SIFT_SEGHDR_NEXTENTS_OFF
 1	const	SIFT_TIDB_POINT_MAX
-1	const	SIFT_TID_SHARDS
-1	const	SIFT_UNLEASED_CAP
+1	const	TID_AREA_CONTEXT
+1	const	TID_SHARDS
 1	const	VM_MAPSIZE
 1	const	WORKER_REFUSED_PTR
 1	const	WORKER_SLOTS_PTR
@@ -57,7 +57,6 @@
 3	fn	dsm_host_addin_lock
 5	fn	dsm_host_addin_unlock
 7	fn	dsm_host_raise_invariant
-6	fn	dyn_ctrl_get
 3	fn	from
 7	fn	has_lower_claim
 10	fn	hash_search
@@ -70,7 +69,6 @@
 6	fn	job_prepare
 1	fn	keep_datum_result
 6	fn	leaf_find
-9	fn	load_loc_relaxed
 33	fn	mutate_impl
 3	fn	on_unpin
 9	fn	par_cv_prep
@@ -158,7 +156,6 @@
 21	fn	sift_shm_dhash_delete_if
 10	fn	sift_shm_dhash_lookup_copy
 8	fn	sift_shm_exit_after_connect
-7	fn	sift_shm_tid_lease_wake
 3	fn	sift_sql_host_raise_bm25_no_parts
 4	fn	sift_store_host_raise_no_owner
 11	fn	sift_store_immutable_extents
@@ -169,13 +166,11 @@
 12	fn	sift_try_open_listed
 12	fn	sift_undepend
 3	fn	slot_disc_val
-8	fn	slot_forget
 8	fn	slot_is_derived_incr
 10	fn	step_progress_current
-5	fn	store_loc_relaxed
-5	fn	store_loc_relaxed
 7	fn	strip_relabel
 3	fn	table_const_type
+4	fn	tid_dynamic
 10	fn	vac_lock_held
 10	fn	with_scan_leader
 6	fn	write_out_res
@@ -191,7 +186,6 @@
 7	struct	CCombOps
 6	struct	CConstInfoOut
 6	struct	CDirectoryHead
-7	struct	CDsaCtrl
 6	struct	CExtra
 10	struct	CFcShmViewOut
 5	struct	CFreeExtent
@@ -207,7 +201,6 @@
 10	struct	CParPace
 5	struct	CPartResult
 14	struct	CRefusalNoteView
-6	struct	CRetiredPool
 6	struct	CSaopInspectOut
 11	struct	CSiftAnalyzerConfig
 7	struct	CSiftArgState
@@ -221,9 +214,6 @@
 8	struct	CStoreMemoEnv
 24	struct	CStoreOps
 10	struct	CStructEpochStats
-5	struct	CTidDynShardView
-9	struct	CTidIdxView
-5	struct	CTidTable
 13	struct	CZoneOps
 5	struct	LeaseLocKey
 8	struct	SiftCDictCacheStats

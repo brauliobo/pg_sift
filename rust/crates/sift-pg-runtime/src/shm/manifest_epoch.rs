@@ -49,7 +49,7 @@ pub fn sift_shm_manifest_register_drop(on_rel: Option<InvalidateRelFn>, on_db: O
 }
 unsafe fn dispatch_rel(locator: *const RelFileLocator, committed_drop: bool) {
     unsafe {
-        sift_lease_invalidate(locator);
+        sift_lease_invalidate(&*locator);
         let snapshot = INVALIDATORS.with(|cell| {
             let tbl = cell.borrow();
             (tbl.entries, tbl.len)

@@ -27,7 +27,7 @@ use crate::f2::manifest::pg_io::{
 };
 use crate::f2::manifest::{CSiftExtent, CSiftFsmStats};
 use crate::host::{
-    sift_lease_page_drain, sift_lease_page_fill, sift_lease_page_recovered, sift_lease_page_room, sift_lease_page_take,
+    lease_pages_take, sift_lease_page_drain, sift_lease_page_fill, sift_lease_page_recovered, sift_lease_page_room,
     sift_lease_retired_drain,
 };
 use core::ffi::c_int;
@@ -247,17 +247,13 @@ fn meta_pool_reclaim_retired(
     pages: &mut [u32; SIFT_FSM_POOL_SPAN as usize],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let loc = sift_f2_pg_rel_locator(rel).cast::<RelFileLocator>();
+        let loc = *sift_f2_pg_rel_locator(rel).cast::<RelFileLocator>();
         let mut recovered = false;
-        loop {
-            let n = sift_lease_retired_drain(loc, pages.as_mut_ptr());
-            if n < 0 {
-                break;
-            }
+        while let Some(n) = sift_lease_retired_drain(&loc, pages) {
             if n > 0 {
                 sift_fsm_track_alloc(rel);
             }
-            free_meta_batch_inner(rel, &pages[..n as usize])?;
+            free_meta_batch_inner(rel, &pages[..n])?;
             recovered = true;
         }
         Ok(recovered)
@@ -267,14 +263,12 @@ fn meta_pool_refill(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
     unsafe {
         let mut pages = [0u32; SIFT_FSM_POOL_SPAN as usize];
         let loc_rs = sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>();
-        let loc_l = loc_rs.cast::<RelFileLocator>();
         if !sift_rs_fsm_meta_pool_should_refill(loc_rs, META_POOL_RETRY_EVERY) {
             return Ok(false);
         }
-        let mut pool_lost = false;
-        if !(sift_lease_page_room(loc_l, &mut pool_lost)) {
+        let Some(pool_lost) = sift_lease_page_room(&*loc_rs.cast::<RelFileLocator>()) else {
             return Ok(false);
-        }
+        };
         let res: Result<i32, SiftError> = (|| {
             let recovered = pool_lost && meta_pool_reclaim_retired(rel, &mut pages)?;
             if recovered {
@@ -292,15 +286,14 @@ fn meta_pool_refill(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
         let n = match res {
             Ok(n) => n,
             Err(e) => {
-                {
-                    let _ = sift_lease_page_fill(ptr::null(), 0);
-                }
+                sift_lease_page_fill(&[]);
                 return Err(e);
             }
         };
-        let kept = sift_lease_page_fill(pages.as_ptr(), n);
-        if kept < n {
-            free_meta_batch_inner(rel, &pages[kept as usize..n as usize])?;
+        let pages = &pages[..n.max(0) as usize];
+        let kept = sift_lease_page_fill(pages);
+        if kept < pages.len() {
+            free_meta_batch_inner(rel, &pages[kept..])?;
         }
         sift_rs_fsm_meta_pool_set_dry(loc_rs, kept == 0);
         Ok(kept > 0)
@@ -309,11 +302,10 @@ fn meta_pool_refill(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
 pub(crate) fn meta_pool_drain_inner(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
         let mut pages = [0u32; SIFT_FSM_POOL_SPAN as usize];
-        let loc = sift_f2_pg_rel_locator(rel).cast::<RelFileLocator>();
-        let n = sift_lease_page_drain(loc, pages.as_mut_ptr());
+        let n = sift_lease_page_drain(&*sift_f2_pg_rel_locator(rel).cast(), &mut pages);
         if n > 0 {
             sift_fsm_track_alloc(rel);
-            free_meta_batch_inner(rel, &pages[..n as usize])?;
+            free_meta_batch_inner(rel, &pages[..n])?;
         }
         let _ = meta_pool_reclaim_retired(rel, &mut pages)?;
         Ok(())
@@ -326,17 +318,16 @@ pub(crate) fn alloc_meta_page_top_inner(rel: *mut sift_abi::HostRel) -> Result<u
     unsafe {
         sift_fsm_track_alloc(rel);
         let loc_rs = sift_f2_pg_rel_locator(rel).cast::<CRsRelLocator>();
-        let loc_l = loc_rs.cast::<RelFileLocator>();
-        let mut blk = INVALID_BLOCK_NUMBER;
+        let loc = *loc_rs.cast::<RelFileLocator>();
+        let mut page = [INVALID_BLOCK_NUMBER];
         if !sift_fsm_meta_move_active(rel)
-            && (sift_lease_page_take(loc_l, &mut blk, 1)
-                || (meta_pool_refill(rel)? && sift_lease_page_take(loc_l, &mut blk, 1)))
+            && (lease_pages_take(&loc, &mut page) || (meta_pool_refill(rel)? && lease_pages_take(&loc, &mut page)))
         {
-            return Ok(blk);
+            return Ok(page[0]);
         }
         let mut cg = CtxGuard(ctx_open_shared_inner(rel)?);
         let mut grew = false;
-        blk = alloc_meta_page_inner(&mut cg.0, &mut grew)?;
+        let blk = alloc_meta_page_inner(&mut cg.0, &mut grew)?;
         drop(cg);
         if grew {
             sift_rs_fsm_meta_pool_set_dry(loc_rs, false);

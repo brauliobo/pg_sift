@@ -33,8 +33,7 @@ pub(crate) use crate::common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 pub(crate) use crate::pg::externs::{
     sift_fc_host_my_pid, sift_par_host_pfree, sift_r3_host_alloc_exact_cx, sift_r3_host_check_interrupts,
     sift_r3_host_now_us, sift_r3_host_recovery_in_progress, sift_r3_host_rel_name, sift_r3_host_rel_oid,
-    sift_shm_host_backoff_no_cfi, sift_shm_host_lwlock_acq, sift_shm_host_lwlock_rel, sift_shm_host_spin_lock,
-    sift_shm_host_spin_unlock,
+    sift_shm_host_lwlock_rel, sift_shm_host_spin_lock, sift_shm_host_spin_unlock,
 };
 use core::ffi::{c_char, c_int};
 use core::ptr;
@@ -186,7 +185,7 @@ pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<111> = sift_pg_base
     shm_budget::sift_shm_server_memory_limit as *const (),
     shm_budget::sift_shm_server_memory_used as *const (),
     shm::sift_comb_submit as *const (),
-    shm::sift_lease_take as *const (),
+    crate::shm::lease::sift_lease_take as *const (),
     shm::sift_shm_dhash_attach as *const (),
     shm::sift_shm_dhash_ctrl_init as *const (),
     shm::sift_shm_registry as *const (),

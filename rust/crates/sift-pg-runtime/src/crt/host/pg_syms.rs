@@ -138,34 +138,10 @@ pub(crate) struct CArgState {
     pub val: usize,
 }
 pub(crate) fn shm_layouts() -> ShmLayouts {
-    let mut raw = [0usize; 24];
+    let mut raw = [0usize; 4];
     unsafe { pg::sift_crt_pg_shm_layout(raw.as_mut_ptr().cast()) };
-    ShmLayouts {
-        lwlock_sz: raw[0],
-        dhash_ctrl_sz: raw[1],
-        dhash_shard_off: raw[2],
-        dhash_shard_sz: raw[3],
-        retired_sz: raw[4],
-        retired_count_off: raw[5],
-        retired_ovf_count_off: raw[6],
-        retired_ovf_off: raw[7],
-        retired_slot_off: raw[8],
-        retired_shard_sz: raw[9],
-        lease_tbl_sz: raw[10],
-        lease_slot_sz: raw[11],
-        lease_slot_off: raw[12],
-        lease_claim_off: raw[13],
-        lease_retired_off: raw[14],
-        lease_tid_idx_off: raw[15],
-        lease_extra_off: raw[16],
-        tid_idx_unleased_lock_off: raw[17],
-        tid_idx_unleased_total_off: raw[18],
-        tid_idx_unleased_ovf_off: raw[19],
-        tid_idx_unleased_used_off: raw[20],
-        tid_idx_unleased_off: raw[21],
-        cache_line: raw[22].max(64),
-        claim_shard_sz: raw[23],
-    }
+    let [lwlock_sz, dhash_ctrl_sz, dhash_shard_off, dhash_shard_sz] = raw;
+    ShmLayouts { lwlock_sz, dhash_ctrl_sz, dhash_shard_off, dhash_shard_sz }
 }
 pub(crate) type SiftDsmInitFn = crate::csys::shm_dsmreg::SiftDsmInitFn;
 unsafe extern "C" {

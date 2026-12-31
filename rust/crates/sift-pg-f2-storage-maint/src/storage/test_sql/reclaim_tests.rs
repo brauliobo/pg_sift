@@ -515,6 +515,6 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
 pub fn sql_f2_lease_evict(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ACCESS_SHARE, LOCK_ACCESS_SHARE)?;
     let info = rel_info(rel.raw(), false)?;
-    let evicted = unsafe { sift_lease_test_evict(info.locator_ptr.cast()) };
+    let evicted = unsafe { sift_lease_test_evict(&*info.locator_ptr.cast()) };
     Ok(SqlRet::i32(evicted))
 }

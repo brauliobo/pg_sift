@@ -247,10 +247,7 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
         if limit == 0 || vmr_rel_loc_temp(rel, &mut loc) {
             return;
         }
-        let (mut now_floor, mut interrupted) = (limit, false);
-        if sift_rs_shm_tid_lease_floor(&loc, limit, &mut now_floor, &mut interrupted) {
-            limit = limit.min(now_floor);
-        }
+        limit = sift_rs_shm_tid_lease_floor(&loc, limit).unwrap_or(limit);
         if limit == 0 || sift_tbl_vm_recycle_gen(rel) != pop_gen_start {
             return;
         }

@@ -58,6 +58,7 @@
 28	fn	from_u8
 8	fn	is_subset
 8	fn	join_for_clauses
+11	fn	load_join_dim_info
 11	fn	own_paths
 17	fn	path_info
 4	fn	path_raises_lookup

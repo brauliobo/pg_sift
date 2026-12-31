@@ -165,7 +165,7 @@ pub extern "C" fn sift_tbl_vm_clear_release_cb(is_top_level: bool) {
         let mut s = 0u32;
         while mask != 0 {
             if (mask & 1) != 0 {
-                let _ = unsafe { sift_shm_tid_vm_changes(&loc, s, true) };
+                let _ = sift_shm_tid_vm_changes(&loc, s, true);
             }
             s += 1;
             mask >>= 1;

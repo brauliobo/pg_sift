@@ -483,21 +483,6 @@ CRT_BEGIN(SiftStatus sift_crt_pg_apply_batch(void *p0, void *p1, void *p2, uint6
 	} PG_END_TRY();
 	*out_ret = ok;
 CRT_END
-CRT_BEGIN(SiftStatus sift_crt_pg_grow_lease(SiftLeaseGrow p0, void *p1, SiftMetaLeaseSlot *p2, uint64 u0, int64 i0, uint64 *out_u1, uint64 *out_ret, SiftErrBuf *err))
-	uint64 g = 0, first = 0;
-	uint32 ho = InterruptHoldoffCount;
-	PG_TRY(); {
-		first = (p0)(p1, u0, &g);
-	} PG_CATCH(); {
-		if (i0 != 0) {
-			InterruptHoldoffCount = Max(InterruptHoldoffCount, ho + 1);
-			LWLockRelease(&p2->lock);
-		}
-		PG_RE_THROW();
-	} PG_END_TRY();
-	*out_u1 = g;
-	*out_ret = first;
-CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_form_tuple(FunctionCallInfo p0, Datum *p1, bool *p2, TupleDesc *p3,
 											 uint64 *out_ret, SiftErrBuf *err),
 		   *out_ret = (get_call_result_type(p0, NULL, p3),
@@ -750,20 +735,8 @@ CRT_READ(uint64 sift_crt_pg_queue_fields(SiftCombQueue *p0, const void *p1))
 #endif
 	return (memcpy((void *) p1, o, sizeof(o)), (uint64) 0);
 }
-CRT_READ(uint64 sift_crt_pg_lease_fields(SiftMetaLeaseSlot *p0, const void *p1))
-	SiftMetaLeaseSlot *s = p0;
-	void *o[13] = {s, &s->seq, &s->locator, &s->live, &s->lock, &s->gen_cur, &s->gen_end, &s->vb_cur, &s->vb_end, &s->pool.word, &s->pool.filling, s->pool.page, &s->tick};
-	return (memcpy((void *) p1, o, sizeof(o)), (uint64) 0);
-}
 CRT_READ(uint64 sift_crt_pg_shm_layout(const void *p1))
-	size_t o[24] = {
-		sizeof(LWLock), sizeof(SiftShmDHashCtrl), offsetof(SiftShmDHashCtrl, shard), sizeof(SiftShmDHashShard),
-			sizeof(SiftRetiredPools), offsetof(SiftRetiredPools, count), offsetof(SiftRetiredPools, overflow_count), offsetof(SiftRetiredPools, overflow),
-			offsetof(SiftRetiredPools, slot), sizeof(SiftRetiredShard), sizeof(SiftMetaLeaseTable), sizeof(SiftMetaLeaseSlot),
-			offsetof(SiftMetaLeaseTable, slot), offsetof(SiftMetaLeaseTable, claim), offsetof(SiftMetaLeaseTable, retired), offsetof(SiftMetaLeaseTable, tid_idx),
-			offsetof(SiftMetaLeaseTable, extra), offsetof(SiftTidLeaseIdx, unleased_lock), offsetof(SiftTidLeaseIdx, unleased_total), offsetof(SiftTidLeaseIdx, unleased_overflow),
-			offsetof(SiftTidLeaseIdx, unleased_used), offsetof(SiftTidLeaseIdx, unleased), PG_CACHE_LINE_SIZE, sizeof(SiftLeaseClaimShard)
-	};
+	size_t o[4] = {sizeof(LWLock), sizeof(SiftShmDHashCtrl), offsetof(SiftShmDHashCtrl, shard), sizeof(SiftShmDHashShard)};
 	return (memcpy((void *) p1, o, sizeof(o)), (uint64) 0);
 }
 CRT_QUERY(void sift_crt_pg_set_latch(int procno), SetLatch(&ProcGlobal->allProcs[procno].procLatch);)

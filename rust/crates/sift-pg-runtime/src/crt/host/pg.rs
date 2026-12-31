@@ -6,9 +6,9 @@ use sift_abi::handles::{
     MaintainResult, PGIOAlignedBlock, ParallelContext, PartRow, PlanState, Query, ReturnSetInfo, SiftApiRel,
     SiftApiSpace, SiftArgState, SiftBoundValue, SiftCacheKind, SiftCheck, SiftCombHdr, SiftCombQueue,
     SiftCrtDsaAttachReq, SiftDependEdge, SiftDependScan, SiftDirSnapshot, SiftExtentList, SiftFacetRecheck,
-    SiftMaintClaim, SiftMetaLeaseSlot, SiftMetaReads, SiftOwnerSql, SiftParBarrier, SiftPhaseInputs, SiftRefusalNote,
-    SiftResource, SiftShmDHashCtrl, SiftStoreSchema, StatusRow, TBMPrivateIterator, TIDBitmap, TableScanDescData,
-    WalUsage, XLogReaderState,
+    SiftMaintClaim, SiftMetaReads, SiftOwnerSql, SiftParBarrier, SiftPhaseInputs, SiftRefusalNote, SiftResource,
+    SiftShmDHashCtrl, SiftStoreSchema, StatusRow, TBMPrivateIterator, TIDBitmap, TableScanDescData, WalUsage,
+    XLogReaderState,
 };
 sift_pg_base::pg_extern! {
     pub(super) fn sift_crt_pg_error_context(what: *const c_char, name: *const c_char, segmented: bool, segment: u64);
@@ -245,7 +245,6 @@ pg_ret_actions! {
     sift_crt_pg_reuse_data(p0: *mut XLogReaderState, out_p1: *mut *mut core::ffi::c_char, out_u0: *mut u64);
     sift_crt_pg_epoch_hold(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::HostMemCtx);
     sift_crt_pg_apply_batch(p0: *mut u8, p1: *mut u8, p2: *mut SiftCombHdr, u0: u64, out_p3: *mut *mut PgErrorData);
-    sift_crt_pg_grow_lease(p0: *mut u8, p1: *mut u8, p2: *mut SiftMetaLeaseSlot, u0: u64, i0: i64, out_u1: *mut u64);
     sift_crt_pg_form_tuple(p0: *mut sift_abi::HostCallInfo, p1: *mut u64, p2: *mut bool, p3: *mut sift_abi::PgTupleDesc);
     sift_crt_pg_limit_defaults(p0: *mut SiftResource, p1: *mut SiftPhaseInputs);
     sift_crt_pg_reserve_below(p0: *mut sift_abi::HostRel, u0: u64, u1: u64, u2: u64, i1: i64, out_u3: *mut u64);
@@ -344,7 +343,6 @@ pg_queries! {
     sift_crt_pg_dhash_fields(p0: *const SiftShmDHashCtrl, p1: *const u8);
     sift_crt_pg_release_view(index: *mut sift_abi::HostRel, snap: *mut SiftDirSnapshot);
     sift_crt_pg_queue_fields(p0: *const SiftCombQueue, p1: *const u8);
-    sift_crt_pg_lease_fields(p0: *const SiftMetaLeaseSlot, p1: *const u8);
     sift_crt_pg_shm_layout(p1: *const u8);
     sift_crt_pg_rel_info(oid: u32, fields: *mut u64);
     sift_crt_pg_quarantine(p1: *const u64);

@@ -107,7 +107,7 @@ fn sync_idle() {
 }
 fn release_shm(l: &VmLease) {
     if l.slot >= 0 {
-        sift_shm_tid_lease_release(l.slot, l.seq);
+        sift_shm_tid_lease_release((l.slot, l.seq));
     }
     if l.counted {
         let _ = sift_shm_tid_unleased(&l.loc, -1);
@@ -253,7 +253,7 @@ pub unsafe fn sift_tbl_vm_lease_wake(rel: *mut sift_abi::HostRel, store: *mut si
         });
         if let Some((slot, seq)) = wake_info {
             sift_xact_touch();
-            if sift_shm_tid_lease_wake(slot, seq) {
+            if sift_shm_tid_lease_wake((slot, seq)) {
                 VM_LEASES.with(|cell| {
                     let mut st = cell.borrow_mut();
                     if let Some(l) = st.map.get_mut(&k) {
@@ -325,8 +325,7 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
                     sift_pg_vml_reset_run(ev.relid, &ev.loc);
                     release_shm(&ev);
                 }
-                let mut seq = 0u64;
-                let slot = sift_shm_tid_lease_acquire(&loc, &mut seq);
+                let (slot, seq) = sift_shm_tid_lease_acquire(&loc).unwrap_or((-1, 0));
                 let counted = if slot < 0 { sift_shm_tid_unleased(&loc, 1) } else { false };
                 VM_LEASES.with(|cell| {
                     let mut st = cell.borrow_mut();

@@ -5,6 +5,8 @@
 //! Pure `#![forbid(unsafe_code)]` shared-memory, slot-math, and visibility
 //! abstractions shared by `sift-quarantine`, `sift-maint`, and `sift-pg-runtime`.
 
+use core::sync::atomic::{AtomicU32, Ordering};
+
 pub mod budget;
 pub mod dsmreg;
 pub mod morsel;
@@ -47,6 +49,26 @@ impl RelFileLocator {
     pub const fn hash64(self) -> u64 {
         let x = ((self.spc_oid as u64) << 32) | (self.db_oid as u64);
         fmix64(fold64(x, self.rel_number as u64))
+    }
+}
+
+/// A [`RelFileLocator`] in shared memory. Readers check a sequence number to see that its parts belong together.
+#[repr(C)]
+#[derive(Debug, Default)]
+pub struct AtomicLocator([AtomicU32; 3]);
+
+impl AtomicLocator {
+    #[inline]
+    pub fn load(&self) -> RelFileLocator {
+        let [spc_oid, db_oid, rel_number] = [0, 1, 2].map(|i: usize| self.0[i].load(Ordering::Relaxed));
+        RelFileLocator { spc_oid, db_oid, rel_number }
+    }
+
+    #[inline]
+    pub fn store(&self, loc: RelFileLocator) {
+        self.0[0].store(loc.spc_oid, Ordering::Relaxed);
+        self.0[1].store(loc.db_oid, Ordering::Relaxed);
+        self.0[2].store(loc.rel_number, Ordering::Relaxed);
     }
 }
 
