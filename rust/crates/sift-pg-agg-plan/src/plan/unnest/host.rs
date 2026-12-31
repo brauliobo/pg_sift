@@ -167,15 +167,26 @@ pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {
     Ok(r.execute(34)?.u64s[0] != 0)
 }
 /* ---- Shared callback, AST mutation, memory, array & JSONB helpers ---- */
-#[inline]
-pub unsafe fn cb_finish<T>(res: Result<T, SiftError>, fallback: T, st: *mut SiftStatus, err: *mut SiftErrBuf) -> T {
-    match res {
-        Ok(v) => v,
-        Err(e) => {
-            unsafe {
-                *st = sift_pg_base::guard::write_error(err, &e);
+/// Runs the body of a callback that reports through `st` and `err`. An error or a panic of `body` gives `fallback`.
+pub unsafe fn cb_finish<T>(
+    body: impl FnOnce() -> Result<T, SiftError>,
+    fallback: T,
+    st: *mut SiftStatus,
+    err: *mut SiftErrBuf,
+) -> T {
+    let mut out = None;
+    unsafe {
+        let status = crate::guard::run_ffi(err, || {
+            sift_pg_base::fault::visit(core::any::type_name_of_val(&body));
+            out = Some(body()?);
+            Ok(())
+        });
+        match out {
+            Some(value) if status.is_ok() => value,
+            _ => {
+                *st = status;
+                fallback
             }
-            fallback
         }
     }
 }

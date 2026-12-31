@@ -116,7 +116,7 @@ sift_pg_base::pg_backend_local! {
 }
 
 unsafe extern "C" fn em_day_memo_invalidate_cb(hashvalue: u32) {
-    crate::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         EM_DAY_MEMO.with(|cache| {
             cache.borrow_mut().invalidate(hashvalue);
         });

@@ -199,8 +199,7 @@ unsafe extern "C" fn strip_subplans_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let res = strip_subplans_node(n.cast());
-    unsafe { cb_finish((res).map(|p| p.cast()), n.cast(), st, err) }
+    unsafe { cb_finish(|| strip_subplans_node(n.cast()).map(|p| p.cast()), n.cast(), st, err) }
 }
 pub fn cells_pgexpr_ok_inner(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if e.is_null() || contain_volatile(e)? {

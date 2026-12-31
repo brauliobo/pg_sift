@@ -386,12 +386,7 @@ unsafe extern "C" fn res_mutator_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-        unsafe {
-            let res = run_res_mutator(n.cast(), ctx.cast());
-            cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
-        }
-    })
+    unsafe { cb_finish(|| run_res_mutator(n.cast(), ctx.cast()).map(|p| p.cast()), n.cast(), st, err) }
 }
 pub unsafe extern "C" fn sift_agg_unnest_test_elem_col(
     p: *const CAggPlan,

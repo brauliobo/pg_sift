@@ -207,6 +207,7 @@ pub unsafe fn run<T, F: FnOnce() -> Result<T, PgError>>(relation: *mut HostRel, 
     unsafe fn call<T, F: FnOnce() -> Result<T, PgError>>(state: *mut ()) -> Result<(), PgError> {
         // SAFETY: `state` is the value below, used by this one call.
         let state = unsafe { &mut *state.cast::<EntryCall<T, F>>() };
+        crate::fault::visit(core::any::type_name::<F>());
         state.out = state.body.take().map(|body| body()).transpose()?;
         Ok(())
     }

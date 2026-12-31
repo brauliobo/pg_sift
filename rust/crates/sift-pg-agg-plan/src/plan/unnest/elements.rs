@@ -466,12 +466,7 @@ unsafe extern "C" fn elem_reads_mut_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-        unsafe {
-            let res = elem_reads_mut_node(n.cast(), ctx.cast());
-            cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
-        }
-    })
+    unsafe { cb_finish(|| elem_reads_mut_node(n.cast(), ctx.cast()).map(|p| p.cast()), n.cast(), st, err) }
 }
 pub unsafe extern "C" fn sift_agg_elem_reads_as_vars(
     p: *mut CAggPlan,

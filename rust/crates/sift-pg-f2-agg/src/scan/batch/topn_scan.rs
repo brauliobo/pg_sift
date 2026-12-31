@@ -220,114 +220,112 @@ unsafe fn sparse_rows(
     }
 }
 pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, tok: *const c_void) {
-    sift_pg_base::ffi_catch_or!((), {
-        unsafe {
-            pg_global::call(|eb| {
-                let res = (|| -> Result<(), SiftError> {
-                    let s = &*src.cast::<TopSrc>();
-                    let tk = &*tok.cast::<CSiftTopNSchedTok>();
-                    sift_pg_base::pg::error::pg_try(|e| sift_host_pg_mcxt_reset(s.gcx, e))?;
-                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.gcx);
-                    let mut g = CF2AggGran::default();
-                    let mut pass: *mut u64 = ptr::null_mut();
-                    if c_int::from(tk.kind) == TOPN_L0_SLAB {
-                        let Some(plan) = crate::views::PlanView::from_raw((*s.c).plan) else {
-                            return Ok(());
-                        };
-                        let slot = tk.part_slot as usize;
-                        let l0_head = plan.tail(slot).map_or(INVALID_BLOCK_NUMBER, |tv| tv.l0_head);
-                        let px = pending(s, slot)?;
-                        if let Some(part_e) = plan.partition(slot) {
-                            if let Some(gran) = sift_r3_rs_f2agg_slab(
-                                s.c,
-                                ptr::from_ref(part_e),
-                                l0_head,
-                                px,
-                                false,
-                                &s.leaves[..s.nleaves.max(0) as usize],
-                            )? {
-                                g = gran;
-                            }
+    unsafe {
+        pg_global::call(|eb| {
+            let res = (|| -> Result<(), SiftError> {
+                let s = &*src.cast::<TopSrc>();
+                let tk = &*tok.cast::<CSiftTopNSchedTok>();
+                sift_pg_base::pg::error::pg_try(|e| sift_host_pg_mcxt_reset(s.gcx, e))?;
+                let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.gcx);
+                let mut g = CF2AggGran::default();
+                let mut pass: *mut u64 = ptr::null_mut();
+                if c_int::from(tk.kind) == TOPN_L0_SLAB {
+                    let Some(plan) = crate::views::PlanView::from_raw((*s.c).plan) else {
+                        return Ok(());
+                    };
+                    let slot = tk.part_slot as usize;
+                    let l0_head = plan.tail(slot).map_or(INVALID_BLOCK_NUMBER, |tv| tv.l0_head);
+                    let px = pending(s, slot)?;
+                    if let Some(part_e) = plan.partition(slot) {
+                        if let Some(gran) = sift_r3_rs_f2agg_slab(
+                            s.c,
+                            ptr::from_ref(part_e),
+                            l0_head,
+                            px,
+                            false,
+                            &s.leaves[..s.nleaves.max(0) as usize],
+                        )? {
+                            g = gran;
                         }
-                        let _ = drop_worse_than_theta(s, t, &g, g.live);
-                        let nu = g.n.max(0) as usize;
-                        if live_rows_collect(opt_slice(g.live, nu.div_ceil(64)), nu, None, SIFT_POINT_ROWS_MAX) > 0 {
-                            pass = host_alloc_in(s.gcx, nu.div_ceil(64).max(1) * size_of::<u64>(), 8, false).cast();
-                            if eval_rows_impl(&mut *s.ev, &g, g.live, pass)? == 0 {
-                                pass = ptr::null_mut();
-                            }
-                        }
-                    } else {
-                        let mut st: CF2AggGranState = FromZeros::new_zeroed();
-                        sift_r3_rs_f2agg_granule_begin(&mut *s.c, s.current.part, tk.local_g, &mut st)?;
-                        let had_tid = !st.gran.tid.is_null();
-                        let nu = st.gran.n.max(0) as usize;
-                        let mut nlive =
-                            live_rows_collect(opt_slice(st.gran.live, nu.div_ceil(64)), nu, None, SIFT_POINT_ROWS_MAX);
-                        if nlive > 0 {
-                            (*sift_tourn_stats(t)).key_rows += nu as u64;
-                        }
-                        let (mut th, mut th_null) = (0i64, false);
-                        if nlive > 0 && sift_tourn_theta(t, &mut th, &mut th_null) {
-                            sift_r3_rs_f2agg_granule_views_rows(&*s.c, &mut st, &s.key_leaf[..1], ptr::null(), 0)?;
-                            nlive -= drop_worse_than_theta(s, t, &st.gran, st.gran.live);
-                        }
-                        if nlive > 0 {
-                            let mut arows = [0u16; SIFT_POINT_ROWS_MAX];
-                            if s.n_eval_leaves > 0 {
-                                let (rptr, rcnt, _) = sparse_rows(st.gran.live, nu, nlive, &mut arows);
-                                sift_r3_rs_f2agg_granule_views_rows(
-                                    &*s.c,
-                                    &mut st,
-                                    &s.leaves[..s.n_eval_leaves as usize],
-                                    rptr,
-                                    rcnt,
-                                )?;
-                            }
-                            pass = host_alloc_in(s.gcx, nu.div_ceil(64).max(1) * size_of::<u64>(), 8, false).cast();
-                            let mut npass = eval_rows_impl(&mut *s.ev, &st.gran, st.gran.live, pass)?;
-                            if npass > 0 && !had_tid {
-                                let (rptr, rcnt, _) = sparse_rows(pass, nu, npass, &mut arows);
-                                sift_r3_rs_f2agg_granule_tids_rows(&*s.c, &mut st, rptr, rcnt)?;
-                                npass = vet_granule(s.c, s.current.part, st.gran.tid, st.gran.n, pass)?;
-                            }
-                            if npass > 0 {
-                                let (rptr, rcnt, sp) = sparse_rows(pass, nu, npass, &mut arows);
-                                sift_r3_rs_f2agg_granule_views_rows(
-                                    &*s.c,
-                                    &mut st,
-                                    &s.key_leaf[..s.spec.nkeys as usize],
-                                    rptr,
-                                    rcnt,
-                                )?;
-                                if s.spec.nkeys > 1 {
-                                    (*sift_tourn_stats(t)).secondary_rows_decoded +=
-                                        if sp { u64::from(npass) } else { nu as u64 };
-                                }
-                            } else {
-                                pass = ptr::null_mut();
-                            }
-                        }
-                        g = st.gran;
                     }
-                    if !pass.is_null() {
-                        offer_rows(
-                            s,
-                            t,
-                            &g,
-                            pass,
-                            tk.part_slot,
-                            if c_int::from(tk.kind) == TOPN_L0_SLAB { 0 } else { tk.local_g },
-                        )?;
-                    } else {
-                        (crate::host().sift_progress_inputs)(topn_expand_phase(), g.n.max(0) as u32);
+                    let _ = drop_worse_than_theta(s, t, &g, g.live);
+                    let nu = g.n.max(0) as usize;
+                    if live_rows_collect(opt_slice(g.live, nu.div_ceil(64)), nu, None, SIFT_POINT_ROWS_MAX) > 0 {
+                        pass = host_alloc_in(s.gcx, nu.div_ceil(64).max(1) * size_of::<u64>(), 8, false).cast();
+                        if eval_rows_impl(&mut *s.ev, &g, g.live, pass)? == 0 {
+                            pass = ptr::null_mut();
+                        }
                     }
-                    Ok(())
-                })();
-                result_to_status(eb, res)
-            });
-        }
-    })
+                } else {
+                    let mut st: CF2AggGranState = FromZeros::new_zeroed();
+                    sift_r3_rs_f2agg_granule_begin(&mut *s.c, s.current.part, tk.local_g, &mut st)?;
+                    let had_tid = !st.gran.tid.is_null();
+                    let nu = st.gran.n.max(0) as usize;
+                    let mut nlive =
+                        live_rows_collect(opt_slice(st.gran.live, nu.div_ceil(64)), nu, None, SIFT_POINT_ROWS_MAX);
+                    if nlive > 0 {
+                        (*sift_tourn_stats(t)).key_rows += nu as u64;
+                    }
+                    let (mut th, mut th_null) = (0i64, false);
+                    if nlive > 0 && sift_tourn_theta(t, &mut th, &mut th_null) {
+                        sift_r3_rs_f2agg_granule_views_rows(&*s.c, &mut st, &s.key_leaf[..1], ptr::null(), 0)?;
+                        nlive -= drop_worse_than_theta(s, t, &st.gran, st.gran.live);
+                    }
+                    if nlive > 0 {
+                        let mut arows = [0u16; SIFT_POINT_ROWS_MAX];
+                        if s.n_eval_leaves > 0 {
+                            let (rptr, rcnt, _) = sparse_rows(st.gran.live, nu, nlive, &mut arows);
+                            sift_r3_rs_f2agg_granule_views_rows(
+                                &*s.c,
+                                &mut st,
+                                &s.leaves[..s.n_eval_leaves as usize],
+                                rptr,
+                                rcnt,
+                            )?;
+                        }
+                        pass = host_alloc_in(s.gcx, nu.div_ceil(64).max(1) * size_of::<u64>(), 8, false).cast();
+                        let mut npass = eval_rows_impl(&mut *s.ev, &st.gran, st.gran.live, pass)?;
+                        if npass > 0 && !had_tid {
+                            let (rptr, rcnt, _) = sparse_rows(pass, nu, npass, &mut arows);
+                            sift_r3_rs_f2agg_granule_tids_rows(&*s.c, &mut st, rptr, rcnt)?;
+                            npass = vet_granule(s.c, s.current.part, st.gran.tid, st.gran.n, pass)?;
+                        }
+                        if npass > 0 {
+                            let (rptr, rcnt, sp) = sparse_rows(pass, nu, npass, &mut arows);
+                            sift_r3_rs_f2agg_granule_views_rows(
+                                &*s.c,
+                                &mut st,
+                                &s.key_leaf[..s.spec.nkeys as usize],
+                                rptr,
+                                rcnt,
+                            )?;
+                            if s.spec.nkeys > 1 {
+                                (*sift_tourn_stats(t)).secondary_rows_decoded +=
+                                    if sp { u64::from(npass) } else { nu as u64 };
+                            }
+                        } else {
+                            pass = ptr::null_mut();
+                        }
+                    }
+                    g = st.gran;
+                }
+                if !pass.is_null() {
+                    offer_rows(
+                        s,
+                        t,
+                        &g,
+                        pass,
+                        tk.part_slot,
+                        if c_int::from(tk.kind) == TOPN_L0_SLAB { 0 } else { tk.local_g },
+                    )?;
+                } else {
+                    (crate::host().sift_progress_inputs)(topn_expand_phase(), g.n.max(0) as u32);
+                }
+                Ok(())
+            })();
+            result_to_status(eb, res)
+        });
+    }
 }
 pub(super) unsafe extern "C" fn top_fetch_cb(
     src: *mut c_void,

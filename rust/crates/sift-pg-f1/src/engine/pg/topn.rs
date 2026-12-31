@@ -209,33 +209,31 @@ unsafe extern "C" fn topn_fetches_tramp(src: *mut c_void) -> u64 {
     unsafe { (&*src.cast::<TopNSrc>()).fetched }
 }
 unsafe extern "C" fn topn_scan_tramp(src: *mut c_void, t: *mut c_void, _tok: *const c_void) {
-    sift_pg_base::ffi_catch_or!((), {
-        unsafe {
-            pg_global::result(|| {
-                let s = &*src.cast::<TopNSrc>();
-                let nk = s.w.nkeys as usize;
-                let wn = s.w.n as usize;
-                let tids = opt_slice(s.w.tid, wn);
-                let nuls = opt_slice(s.w.nul, wn * nk);
-                let vals = opt_slice(s.w.val, wn * nk);
-                for (i, &tid) in tids.iter().enumerate() {
-                    let mut row = CSiftTopNWinRow::default();
-                    row.tid = tid;
-                    for j in 0..nk {
-                        let at = i * nk + j;
-                        let nul = nuls[at];
-                        row.nulls |= u8::from(nul) << j;
-                        if !nul {
-                            let rik = pg::int_key(s.typid[j], vals[at] as u64)?;
-                            row.key[j] = rik;
-                        }
+    unsafe {
+        pg_global::result(|| {
+            let s = &*src.cast::<TopNSrc>();
+            let nk = s.w.nkeys as usize;
+            let wn = s.w.n as usize;
+            let tids = opt_slice(s.w.tid, wn);
+            let nuls = opt_slice(s.w.nul, wn * nk);
+            let vals = opt_slice(s.w.val, wn * nk);
+            for (i, &tid) in tids.iter().enumerate() {
+                let mut row = CSiftTopNWinRow::default();
+                row.tid = tid;
+                for j in 0..nk {
+                    let at = i * nk + j;
+                    let nul = nuls[at];
+                    row.nulls |= u8::from(nul) << j;
+                    if !nul {
+                        let rik = pg::int_key(s.typid[j], vals[at] as u64)?;
+                        row.key[j] = rik;
                     }
-                    let _ro = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 4, p0: t, p1: ptr::from_ref(&row).cast_mut(), b0: false).try_run()?;
                 }
-                Ok(())
-            });
-        }
-    })
+                let _ro = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 4, p0: t, p1: ptr::from_ref(&row).cast_mut(), b0: false).try_run()?;
+            }
+            Ok(())
+        });
+    }
 }
 unsafe extern "C" fn topn_fetch_tramp(
     src: *mut c_void,
@@ -245,48 +243,46 @@ unsafe extern "C" fn topn_fetch_tramp(
     values: *mut u64,
     isnull: *mut bool,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
-        let mut out = false;
-        unsafe {
-            pg_global::result(|| {
-                let s = &mut *src.cast::<TopNSrc>();
-                let w = &*w;
-                let (n, mut keyed) = (n as usize, 0usize);
-                let att_sl = opt_slice(attnos, n);
-                let val_sl = opt_slice_mut(values, n);
-                let nul_sl = opt_slice_mut(isnull, n);
-                for (idx, &a) in att_sl.iter().enumerate() {
-                    let found_j = (0..s.nkeys).find(|&j| s.att[j] == a && s.typid[j] != TEXTOID);
-                    let Some(j) = found_j else { break };
-                    let nul = ((w.nulls >> j) & 1) != 0;
-                    nul_sl[idx] = nul;
-                    val_sl[idx] = if nul { 0 } else { sift_abi::datum::from_int(s.typid[j], w.key[j]) as u64 };
-                    keyed = idx + 1;
-                }
-                if keyed == n {
-                    out = true;
-                    return Ok(());
-                }
-                let td = key_to_tid_d(w.tid);
-                let blk = (u32::from(td.bi_hi) << 16) | u32::from(td.bi_lo);
-                let rf = pg_leaf!(RootPage; i32s_0: 9, p0: s.fetch, p1: s.snapshot, p2: s.slot, u32s_0: blk, u32s_1: u32::from(td.ip_posid)).try_run()?;
-                if !rf.b0 {
-                    out = false;
-                    return Ok(());
-                }
-                s.fetched += 1;
-                for i in 0..n {
-                    let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: s.slot, i32s_2: i32::from(att_sl[i]));
-                    rg.try_call()?;
-                    val_sl[i] = rg.u64s_0;
-                    nul_sl[i] = rg.b0;
-                }
+    let mut out = false;
+    unsafe {
+        pg_global::result(|| {
+            let s = &mut *src.cast::<TopNSrc>();
+            let w = &*w;
+            let (n, mut keyed) = (n as usize, 0usize);
+            let att_sl = opt_slice(attnos, n);
+            let val_sl = opt_slice_mut(values, n);
+            let nul_sl = opt_slice_mut(isnull, n);
+            for (idx, &a) in att_sl.iter().enumerate() {
+                let found_j = (0..s.nkeys).find(|&j| s.att[j] == a && s.typid[j] != TEXTOID);
+                let Some(j) = found_j else { break };
+                let nul = ((w.nulls >> j) & 1) != 0;
+                nul_sl[idx] = nul;
+                val_sl[idx] = if nul { 0 } else { sift_abi::datum::from_int(s.typid[j], w.key[j]) as u64 };
+                keyed = idx + 1;
+            }
+            if keyed == n {
                 out = true;
-                Ok(())
-            });
-        }
-        out
-    })
+                return Ok(());
+            }
+            let td = key_to_tid_d(w.tid);
+            let blk = (u32::from(td.bi_hi) << 16) | u32::from(td.bi_lo);
+            let rf = pg_leaf!(RootPage; i32s_0: 9, p0: s.fetch, p1: s.snapshot, p2: s.slot, u32s_0: blk, u32s_1: u32::from(td.ip_posid)).try_run()?;
+            if !rf.b0 {
+                out = false;
+                return Ok(());
+            }
+            s.fetched += 1;
+            for i in 0..n {
+                let mut rg = pg_leaf!(RootPage; i32s_0: 10, p0: s.slot, i32s_2: i32::from(att_sl[i]));
+                rg.try_call()?;
+                val_sl[i] = rg.u64s_0;
+                nul_sl[i] = rg.b0;
+            }
+            out = true;
+            Ok(())
+        });
+    }
+    out
 }
 unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
     unsafe {

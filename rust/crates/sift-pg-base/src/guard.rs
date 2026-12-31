@@ -803,7 +803,11 @@ macro_rules! ffi_guard {
 #[macro_export]
 macro_rules! ffi_catch_or {
     ($fallback:expr, $body:expr) => {{
-        ::std::panic::catch_unwind(::core::panic::AssertUnwindSafe(|| $body)).unwrap_or_else(|payload| {
+        ::std::panic::catch_unwind(::core::panic::AssertUnwindSafe(|| {
+            $crate::fault_point!();
+            $body
+        }))
+        .unwrap_or_else(|payload| {
             $crate::guard::drop_payload(payload);
             $fallback
         })

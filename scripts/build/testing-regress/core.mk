@@ -12,6 +12,7 @@ TESTING_REGRESS += core/cache_discard_all
 TESTING_REGRESS += core/cache_eviction_safety
 TESTING_REGRESS += core/cache_pin_reuse
 TESTING_REGRESS += core/cache_stats
+TESTING_REGRESS += core/callback_panics
 TESTING_REGRESS += core/errors_hints
 TESTING_REGRESS += core/ext_recreate
 TESTING_REGRESS += core/extlock_errors

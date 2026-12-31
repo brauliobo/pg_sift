@@ -291,59 +291,57 @@ unsafe extern "C" fn poat_cb(a: *mut c_void, pos: u64) -> u32 {
     }
 }
 unsafe extern "C" fn plb_cb(a: *mut c_void, m: i64) -> u32 {
-    sift_pg_base::ffi_catch_or!(0, {
-        let p = a.cast::<PPages>();
-        Phase::LowerBound.visit();
-        let mut res = 0u32;
-        unsafe {
-            pg_global::result(|| {
-                let mut f = 0u32;
-                #[cfg(feature = "testing")]
-                let st_r = (*p).reqs;
-                let top = (*p).top;
-                for lv in (0..=top).rev() {
-                    let lvu = lv as usize;
-                    let hi = (F2B_FAN as u32).min((*p).cnt[lvu] - f);
-                    let blk_no = (*p).base[lvu] + u64::from(f / (F2B_FAN as u32));
-                    let pg = if lv > 0 {
-                        let p_ref = &*p;
-                        let file = p_ref.mem.file;
-                        let mut last_v = p_ref.last[lvu];
-                        let mut fence = p_ref.fences[lvu];
-                        prb(&mut *p, file, blk_no, &mut last_v, &mut fence)?;
-                        let p_ref = &mut *p;
-                        p_ref.last[lvu] = last_v;
-                        p_ref.fences[lvu] = fence;
-                        &raw const p_ref.fences[lvu]
-                    } else {
-                        prcb(p, &raw mut (*p).mem, blk_no)?
-                    };
+    let p = a.cast::<PPages>();
+    Phase::LowerBound.visit();
+    let mut res = 0u32;
+    unsafe {
+        pg_global::result(|| {
+            let mut f = 0u32;
+            #[cfg(feature = "testing")]
+            let st_r = (*p).reqs;
+            let top = (*p).top;
+            for lv in (0..=top).rev() {
+                let lvu = lv as usize;
+                let hi = (F2B_FAN as u32).min((*p).cnt[lvu] - f);
+                let blk_no = (*p).base[lvu] + u64::from(f / (F2B_FAN as u32));
+                let pg = if lv > 0 {
+                    let p_ref = &*p;
+                    let file = p_ref.mem.file;
+                    let mut last_v = p_ref.last[lvu];
+                    let mut fence = p_ref.fences[lvu];
+                    prb(&mut *p, file, blk_no, &mut last_v, &mut fence)?;
                     let p_ref = &mut *p;
-                    #[cfg(feature = "testing")]
-                    if !p_ref.probe.quiet {
-                        p_ref.mp = p_ref.mp.max((p_ref.reqs - st_r) as u32);
-                    }
-                    let mut ids = [0i64; F2B_FAN];
-                    let sp_arr = (*pg).raw.as_ptr().cast::<SiftScopeMemberSpanC>();
-                    let sp_arr_s = sift_pg_base::guard::opt_slice(sp_arr, hi as usize);
-                    for k in 0..(hi as usize) {
-                        ids[k] = sp_arr_s[k].id;
-                    }
-                    f += sift_rs_f2b_pair_pages_bsearch(&ids[..hi as usize], m);
-                    if f == p_ref.cnt[lvu] {
-                        res = p_ref.sref.nmembers;
-                        return Ok(());
-                    }
-                    if lv > 0 {
-                        f *= F2B_FAN as u32;
-                    }
+                    p_ref.last[lvu] = last_v;
+                    p_ref.fences[lvu] = fence;
+                    &raw const p_ref.fences[lvu]
+                } else {
+                    prcb(p, &raw mut (*p).mem, blk_no)?
+                };
+                let p_ref = &mut *p;
+                #[cfg(feature = "testing")]
+                if !p_ref.probe.quiet {
+                    p_ref.mp = p_ref.mp.max((p_ref.reqs - st_r) as u32);
                 }
-                res = f;
-                Ok(())
-            });
-        }
-        res
-    })
+                let mut ids = [0i64; F2B_FAN];
+                let sp_arr = (*pg).raw.as_ptr().cast::<SiftScopeMemberSpanC>();
+                let sp_arr_s = sift_pg_base::guard::opt_slice(sp_arr, hi as usize);
+                for k in 0..(hi as usize) {
+                    ids[k] = sp_arr_s[k].id;
+                }
+                f += sift_rs_f2b_pair_pages_bsearch(&ids[..hi as usize], m);
+                if f == p_ref.cnt[lvu] {
+                    res = p_ref.sref.nmembers;
+                    return Ok(());
+                }
+                if lv > 0 {
+                    f *= F2B_FAN as u32;
+                }
+            }
+            res = f;
+            Ok(())
+        });
+    }
+    res
 }
 unsafe extern "C" fn pcls_cb(a: *mut crate::scope::store::structs::CScopeParts) {
     unsafe {

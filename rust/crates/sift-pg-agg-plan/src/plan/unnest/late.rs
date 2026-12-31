@@ -62,12 +62,7 @@ unsafe extern "C" fn to_exec_mut_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-        unsafe {
-            let res = to_exec(n.cast(), ctx.cast());
-            cb_finish((res).map(|p| p.cast()), n, st, err)
-        }
-    })
+    unsafe { cb_finish(|| to_exec(n.cast(), ctx.cast()).map(|p| p.cast()), n, st, err) }
 }
 fn reads_late(n: *mut sift_abi::PgNode, p: &mut CAggPlan) -> Result<bool, SiftError> {
     if n.is_null() {

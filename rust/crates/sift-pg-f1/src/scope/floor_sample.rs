@@ -81,7 +81,7 @@ pub unsafe extern "C" fn sift_rs_scope_floor_put_cb(
     meta: *mut sift_abi::handles::SiftMetaPageData,
     fs: *const SiftScopeStampsC,
 ) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let fr = &*fs;
             for s in 0..(fr.n as usize) {

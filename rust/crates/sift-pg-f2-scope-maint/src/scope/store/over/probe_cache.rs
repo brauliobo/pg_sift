@@ -451,7 +451,7 @@ unsafe extern "C" fn probe_evict_all_cb(_ctx: *mut c_void) {
     });
 }
 pub extern "C" fn sift_rs_f2b_probe_cache_inval(hash: u32) {
-    crate::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         PROBE.with(|c| {
             if let Ok(mut st) = c.try_borrow_mut() {
                 st.map.retain(|_, e| hash != 0 && e.rel_hash != hash && e.ix_hash != hash);

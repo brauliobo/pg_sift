@@ -166,7 +166,7 @@ fn cmp_str_ref(a: &CSiftStrRef, b: &CSiftStrRef) -> i32 {
     }
 }
 unsafe extern "C" fn row_better(va: *const c_void, vb: *const c_void, ctx: *const c_void) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let (sp, a, b) = (&*ctx.cast::<CSiftParRowsSpec>(), &*va.cast::<RowEnt>(), &*vb.cast::<RowEnt>());
             let ak = if !a.candidate.is_null() { a.candidate } else { a.keys.as_ptr() };

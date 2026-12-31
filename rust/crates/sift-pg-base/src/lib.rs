@@ -12,6 +12,7 @@ pub mod c;
 pub mod callback;
 pub mod cpu;
 pub mod cstr;
+pub mod fault;
 pub mod guard;
 mod host_table;
 pub mod kept;

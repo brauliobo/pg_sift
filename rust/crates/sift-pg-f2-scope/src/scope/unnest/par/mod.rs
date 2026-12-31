@@ -373,7 +373,7 @@ unsafe extern "C" fn grp_emit_cb(ctx: *mut c_void, worker: i32, row: *const crat
     }
 }
 unsafe extern "C" fn op_feed_cb(ctx: *mut c_void, item: u32) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         let r = unsafe { &mut *ctx.cast::<UnParState>() };
         if r.cb_err.is_some() {
             return false;
@@ -403,7 +403,7 @@ unsafe extern "C" fn op_release_cb(ctx: *mut c_void, item: u32) {
     })
 }
 unsafe extern "C" fn op_fallback_cb(ctx: *mut c_void, item: u32) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let r = &mut *ctx.cast::<UnParState>();
             let at = (item as usize) % r.nslots;

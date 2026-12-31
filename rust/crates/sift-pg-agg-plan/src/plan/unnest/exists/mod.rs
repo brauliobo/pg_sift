@@ -715,10 +715,7 @@ unsafe extern "C" fn bind_case_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    unsafe {
-        let res = bind_case_node(n.cast(), ctx.cast());
-        cb_finish((res).map(|p| p.cast()), n, st, err)
-    }
+    unsafe { cb_finish(|| bind_case_node(n.cast(), ctx.cast()).map(|p| p.cast()), n, st, err) }
 }
 pub unsafe fn exists_quals(p: &mut CAggPlan, b: &mut TestBuilt) -> Result<bool, SiftError> {
     unsafe {

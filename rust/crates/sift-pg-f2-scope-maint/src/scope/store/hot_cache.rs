@@ -459,7 +459,7 @@ unsafe extern "C" fn head_inval_hit(s: *const SiftCacheSlot, arg: *const c_void)
     !h.has_relhash || hash == 0 || h.relhash == hash
 }
 unsafe extern "C" fn hot_invalidate_cb(hashvalue: u32) {
-    crate::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         let _ = try_with_hot(|st| {
             for i in 0..HOT_SUB_SLOTS {
                 let s = st.sub_slots[i];

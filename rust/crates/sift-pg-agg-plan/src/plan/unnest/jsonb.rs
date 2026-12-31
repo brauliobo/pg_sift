@@ -277,10 +277,7 @@ unsafe extern "C" fn outer_terms_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), unsafe {
-        let res = outer_terms_node(n.cast(), ctx.cast());
-        cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
-    })
+    unsafe { cb_finish(|| outer_terms_node(n.cast(), ctx.cast()).map(|p| p.cast()), n.cast(), st, err) }
 }
 pub fn unnest_exists_rte_inner(
     rte_ptr: *const sift_abi::PgNode,

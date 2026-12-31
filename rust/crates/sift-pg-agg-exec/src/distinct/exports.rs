@@ -159,7 +159,7 @@ pub unsafe extern "C" fn dist_packed_cmp(
     _bk0: u64,
     arg: *mut c_void,
 ) -> c_int {
-    sift_pg_base::ffi_catch_or!(0, {
+    sift_pg_base::ffi_catch_keep!(0, {
         let (d, sa, sb) = unsafe {
             (
                 &*arg.cast::<RsDistinct>(),

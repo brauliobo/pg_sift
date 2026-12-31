@@ -113,7 +113,10 @@ fn settle_kept(st: SiftStatus, err: Option<&mut SiftErrBuf>) -> SiftStatus {
 #[macro_export]
 macro_rules! ffi_catch_keep {
     ($fallback:expr, $body:expr) => {
-        match ::std::panic::catch_unwind(::core::panic::AssertUnwindSafe(|| $body)) {
+        match ::std::panic::catch_unwind(::core::panic::AssertUnwindSafe(|| {
+            $crate::fault_point!();
+            $body
+        })) {
             Ok(value) => value,
             Err(_) => {
                 $crate::kept::keep_last();

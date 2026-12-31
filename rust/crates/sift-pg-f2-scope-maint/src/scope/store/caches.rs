@@ -182,7 +182,7 @@ unsafe extern "C" fn memo_bytes_cb(_ctx: *mut c_void) -> usize {
     )
 }
 unsafe extern "C" fn memo_invalidate_cb(_hash: u32) {
-    crate::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         let _ = try_with_memo(|st| {
             unsafe { sift_pin_cache_drop_all((&raw mut *st.cache).cast()) };
         });

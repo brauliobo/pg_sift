@@ -261,57 +261,55 @@ unsafe extern "C" fn part_offer_cb(
     handled
 }
 unsafe extern "C" fn zone_offer_cb(arg: *mut c_void, d: *const CSiftPartDesc, zone: *const CSiftF2PartZone) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
-        let mut handled = false;
-        unsafe {
-            pg_global::call(|eb| {
-                let res = (|| -> Result<(), SiftError> {
-                    let s = arg.cast::<CAggScan>();
-                    let sr = &mut *s;
-                    if !sr.minmax_only || sr.visible_part != d.cast() || !part_whole(sr) {
-                        return Ok(());
-                    }
-                    let dr = &*d;
-                    let zones = opt_slice(zone, sr.ncols.max(0) as usize);
-                    for (i, z) in zones.iter().enumerate() {
-                        let col = sr.cols.add(i);
-                        let buf = call_eb(|e| ensure_col_buf(s, col, &mut *e))?;
-                        let v = &mut (&mut *col).vec;
-                        v.data = buf.cast();
-                        ptr::write_unaligned(buf.cast::<i64>(), z.min);
-                        ptr::write_unaligned(buf.cast::<i64>().add(1), z.max);
-                        v.r#type = SVEC_I64;
-                        v.valid = ptr::null_mut();
-                        v.nan = ptr::null();
-                        v.all_valid = true;
-                        v.len = 2;
-                        v.dense = true;
-                        v.sel = ptr::null_mut();
-                    }
-                    sr.bs.mask.fill(0);
-                    sr.bs.mask[0] = 3;
-                    sr.bs.n_raw = 2;
-                    sr.bs.n_active = 2;
-                    sr.bs.all_active = true;
-                    sr.bs.has_sel = false;
-                    call_eb(|e| {
-                        leaf::preaggregate::agg_group_update(
-                            sr.group,
-                            (&raw mut sr.bs).cast(),
-                            sr.keyvec.cast(),
-                            sr.argvec.cast(),
-                            e,
-                        );
-                    })?;
-                    (&mut *sr.stats).rows += dr.nrows;
-                    handled = true;
-                    Ok(())
-                })();
-                result_to_status(eb, res)
-            });
-        }
-        handled
-    })
+    let mut handled = false;
+    unsafe {
+        pg_global::call(|eb| {
+            let res = (|| -> Result<(), SiftError> {
+                let s = arg.cast::<CAggScan>();
+                let sr = &mut *s;
+                if !sr.minmax_only || sr.visible_part != d.cast() || !part_whole(sr) {
+                    return Ok(());
+                }
+                let dr = &*d;
+                let zones = opt_slice(zone, sr.ncols.max(0) as usize);
+                for (i, z) in zones.iter().enumerate() {
+                    let col = sr.cols.add(i);
+                    let buf = call_eb(|e| ensure_col_buf(s, col, &mut *e))?;
+                    let v = &mut (&mut *col).vec;
+                    v.data = buf.cast();
+                    ptr::write_unaligned(buf.cast::<i64>(), z.min);
+                    ptr::write_unaligned(buf.cast::<i64>().add(1), z.max);
+                    v.r#type = SVEC_I64;
+                    v.valid = ptr::null_mut();
+                    v.nan = ptr::null();
+                    v.all_valid = true;
+                    v.len = 2;
+                    v.dense = true;
+                    v.sel = ptr::null_mut();
+                }
+                sr.bs.mask.fill(0);
+                sr.bs.mask[0] = 3;
+                sr.bs.n_raw = 2;
+                sr.bs.n_active = 2;
+                sr.bs.all_active = true;
+                sr.bs.has_sel = false;
+                call_eb(|e| {
+                    leaf::preaggregate::agg_group_update(
+                        sr.group,
+                        (&raw mut sr.bs).cast(),
+                        sr.keyvec.cast(),
+                        sr.argvec.cast(),
+                        e,
+                    );
+                })?;
+                (&mut *sr.stats).rows += dr.nrows;
+                handled = true;
+                Ok(())
+            })();
+            result_to_status(eb, res)
+        });
+    }
+    handled
 }
 pub unsafe extern "C" fn sift_f2_agg_fold_slice(
     s: *mut CAggScan,

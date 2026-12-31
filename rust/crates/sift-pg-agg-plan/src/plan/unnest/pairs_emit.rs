@@ -280,36 +280,34 @@ unsafe extern "C" fn reach_late_cb(
     keyvec: *const *mut CSiftVec,
     argvec: *const *mut CSiftVec,
 ) {
-    sift_pg_base::ffi_catch_or!((), {
-        pg_call(|| unsafe {
-            let lp = &*arg.cast::<LatePair>();
-            if (*bs).n_active == 0 {
-                return Ok(());
-            }
-            let em = &*lp.em;
-            late_probe_check_inner(em.probe.cast(), em.econtext, lp.member, lp.err.cast())?;
-            let Some(pipe) = UnnestPipeView::new(em).pipe() else {
-                return Ok(());
-            };
-            let mut r = requests::PipeExec::default();
-            if !pipe.sink.is_null() {
-                r.i32s[0] = 8;
-                r.arg0 = pipe.sink as *mut sift_abi::PgNode;
-                r.arg1 = pipe.sink_arg.cast();
-                r.arg2 = bs as *mut sift_abi::PgNode;
-                r.arg3 = keyvec as *mut sift_abi::PgNode;
-                r.arg4 = argvec as *mut sift_abi::PgNode;
-            } else {
-                r.i32s[0] = 7;
-                r.arg0 = pipe.group.cast();
-                r.arg1 = bs as *mut sift_abi::PgNode;
-                r.arg2 = keyvec as *mut sift_abi::PgNode;
-                r.arg3 = argvec as *mut sift_abi::PgNode;
-            }
-            r.execute()?;
-            Ok(())
-        });
-    })
+    pg_call(|| unsafe {
+        let lp = &*arg.cast::<LatePair>();
+        if (*bs).n_active == 0 {
+            return Ok(());
+        }
+        let em = &*lp.em;
+        late_probe_check_inner(em.probe.cast(), em.econtext, lp.member, lp.err.cast())?;
+        let Some(pipe) = UnnestPipeView::new(em).pipe() else {
+            return Ok(());
+        };
+        let mut r = requests::PipeExec::default();
+        if !pipe.sink.is_null() {
+            r.i32s[0] = 8;
+            r.arg0 = pipe.sink as *mut sift_abi::PgNode;
+            r.arg1 = pipe.sink_arg.cast();
+            r.arg2 = bs as *mut sift_abi::PgNode;
+            r.arg3 = keyvec as *mut sift_abi::PgNode;
+            r.arg4 = argvec as *mut sift_abi::PgNode;
+        } else {
+            r.i32s[0] = 7;
+            r.arg0 = pipe.group.cast();
+            r.arg1 = bs as *mut sift_abi::PgNode;
+            r.arg2 = keyvec as *mut sift_abi::PgNode;
+            r.arg3 = argvec as *mut sift_abi::PgNode;
+        }
+        r.execute()?;
+        Ok(())
+    });
 }
 unsafe fn emit_late_pair_inner(
     em_ptr: *const CSiftUnEmit,

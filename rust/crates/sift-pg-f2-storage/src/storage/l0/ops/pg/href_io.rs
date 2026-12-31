@@ -57,7 +57,7 @@ fn fresh_idx(h: &CHrefIo, blk: u32) -> Option<usize> {
     None
 }
 unsafe extern "C" fn rs_href_alloc(ctx: *mut c_void) -> u32 {
-    sift_pg_base::ffi_catch_or!(0, unsafe {
+    sift_pg_base::ffi_catch_keep!(0, unsafe {
         let h = &mut *ctx.cast::<CHrefIo>();
         let res = crate::f2::storage::l0::del::pg::meta_new_inner(h.rel, ptr::null_mut());
         let m = match res {
@@ -76,7 +76,7 @@ unsafe extern "C" fn rs_href_alloc(ctx: *mut c_void) -> u32 {
     })
 }
 unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c_int) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
+    sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
             let h = &mut *ctx.cast::<CHrefIo>();
             if h.nspare >= n {
@@ -145,7 +145,7 @@ unsafe extern "C" fn rs_href_abort(ctx: *mut c_void) {
     unsafe { r.inspect() };
 }
 unsafe extern "C" fn rs_href_page(ctx: *mut c_void, blk: u32, ptype: u16, full: bool) -> *mut c_char {
-    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
+    sift_pg_base::ffi_catch_keep!(core::ptr::null_mut(), {
         unsafe {
             let h = &mut *ctx.cast::<CHrefIo>();
             let xn = h.x.n.max(0) as usize;
@@ -194,7 +194,7 @@ unsafe extern "C" fn rs_href_page(ctx: *mut c_void, blk: u32, ptype: u16, full: 
     })
 }
 unsafe extern "C" fn rs_href_done(ctx: *mut c_void) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let h = &mut *ctx.cast::<CHrefIo>();
             let mut r = StageRows { result_code: 3, rows: (&raw mut h.x).cast(), ..StageRows::new(1, 3, h.rel) };

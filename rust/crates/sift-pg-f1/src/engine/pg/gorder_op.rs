@@ -136,29 +136,26 @@ unsafe extern "C" fn head_offer_tramp(
     src: *mut c_void,
     unit: *const SiftSrcUnitC,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
-        let mut out = false;
-        unsafe {
-            pg_global::result(|| {
-                let h = &mut *arg.cast::<HeadSink>();
-                let mut ents: [SiftCHeadEntC; SIFT_CRUN_HEAD_MAX as usize] =
-                    sift_pg_base::zero::FromZeros::new_zeroed();
-                let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 13, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), i32s_3: h.leaf, b1: h.desc, u32s_0: h.want, p3: ents.as_mut_ptr()).try_run()?;
-                if !r.b0 {
-                    out = false;
-                    return Ok(());
-                }
-                let isnull = false;
-                for i in 0..h.want as usize {
-                    let _rp = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: h.rows, p1: ptr::addr_of!(ents[i].key).cast_mut(), p2: ptr::from_ref(&isnull).cast_mut(), u64s_0: ents[i].addr, b1: true).try_run()?;
-                }
-                (&mut *h.stats).run_heads += 1;
-                out = true;
-                Ok(())
-            });
-        }
-        out
-    })
+    let mut out = false;
+    unsafe {
+        pg_global::result(|| {
+            let h = &mut *arg.cast::<HeadSink>();
+            let mut ents: [SiftCHeadEntC; SIFT_CRUN_HEAD_MAX as usize] = sift_pg_base::zero::FromZeros::new_zeroed();
+            let r = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 13, p0: rd.cast_mut(), p1: src, p2: unit.cast_mut(), i32s_3: h.leaf, b1: h.desc, u32s_0: h.want, p3: ents.as_mut_ptr()).try_run()?;
+            if !r.b0 {
+                out = false;
+                return Ok(());
+            }
+            let isnull = false;
+            for i in 0..h.want as usize {
+                let _rp = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 4, i32s_2: 3, p0: h.rows, p1: ptr::addr_of!(ents[i].key).cast_mut(), p2: ptr::from_ref(&isnull).cast_mut(), u64s_0: ents[i].addr, b1: true).try_run()?;
+            }
+            (&mut *h.stats).run_heads += 1;
+            out = true;
+            Ok(())
+        });
+    }
+    out
 }
 pub(crate) unsafe fn begin_walk(
     sh: &SiftF1GWalkShapeC,

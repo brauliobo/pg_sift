@@ -24,7 +24,11 @@ unsafe extern "C" {
 /// Runs `f` below a frame. A panic becomes the error of the call, so that the frame is always popped.
 #[inline]
 fn catch_panic(eb: &mut SiftErrBuf, f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> SiftStatus {
-    std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| f(eb))).unwrap_or_else(|payload| panicked(eb, payload))
+    std::panic::catch_unwind(core::panic::AssertUnwindSafe(|| {
+        crate::fault::visit(core::any::type_name_of_val(&f));
+        f(eb)
+    }))
+    .unwrap_or_else(|payload| panicked(eb, payload))
 }
 
 #[cold]
@@ -102,7 +106,10 @@ pub unsafe fn pg_rs_call_out<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus
             let ctx = &mut *data.cast::<OutCall<T, F>>();
             (core::mem::ManuallyDrop::take(&mut ctx.f), &mut ctx.out)
         };
-        catch_panic(eb, |eb| func(out, eb))
+        catch_panic(eb, |eb| {
+            crate::fault::visit(core::any::type_name::<F>());
+            func(out, eb)
+        })
     }
     let mut ctx = OutCall { out, f: core::mem::ManuallyDrop::new(f) };
     // SAFETY: `pg_rs_call_raw` guarantees `f` returns before any PG error raise.
@@ -134,15 +141,6 @@ pub unsafe fn pg_result_out<T, F: FnOnce(&mut T) -> Result<(), sift_host::SiftEr
     };
     // SAFETY: the caller upholds the frame contract.
     unsafe { entry::run(rel, body) }
-}
-
-/// Raises the panic that a callback of this thread kept, if any.
-///
-/// # Safety
-/// As [`pg_rs_call_or`].
-pub unsafe fn raise_kept() {
-    // SAFETY: the caller upholds the frame contract.
-    unsafe { pg_result(ptr::null_mut(), || Ok(())) };
 }
 
 /// Backend operations without a relation to attach to a PostgreSQL error.

@@ -419,6 +419,18 @@ pub(crate) fn init_limits() {
             Some(crate::crt::host::cb_sql::limits_assign_cb),
             None,
         );
+        DefineCustomStringVariable(
+            c"sift.test_callback_fault".as_ptr(),
+            c"Testing: the Rust callback with this name panics.".as_ptr(),
+            ptr::null(),
+            sift_pg_base::fault::SETTING.as_ptr(),
+            c"".as_ptr(),
+            PGC_USERSET,
+            GUC_NOT_IN_SAMPLE,
+            None,
+            None,
+            None,
+        );
     }
 }
 pub(crate) fn init_workers() {

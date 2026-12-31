@@ -322,86 +322,84 @@ unsafe extern "C" fn top_device_cb(src: *mut c_void, dev: *const CSiftAggTopNDev
     unsafe { (&mut *src.cast::<TopSrc>()).dev = *dev };
 }
 unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
-    sift_pg_base::ffi_catch_or!((), {
-        unsafe {
-            pg_global::call(|eb| {
-                let res = (|| -> Result<(), SiftError> {
-                    let s = &mut *src.cast::<TopSrc>();
-                    let c_ctx = &*s.c;
-                    let Some(plan) = crate::views::PlanView::from_raw(c_ctx.plan) else {
-                        return Ok(());
+    unsafe {
+        pg_global::call(|eb| {
+            let res = (|| -> Result<(), SiftError> {
+                let s = &mut *src.cast::<TopSrc>();
+                let c_ctx = &*s.c;
+                let Some(plan) = crate::views::PlanView::from_raw(c_ctx.plan) else {
+                    return Ok(());
+                };
+                let c_index = c_ctx.index;
+                let cap = sift_pg_topn_phase_and_cap(0);
+                pg_try(|e| leaf::preaggregate::tourn_page_frontier(t, cap, e))?;
+                let (pp, ptp, gr) = topn_frontier_pages(cap, SIFT_SOURCE_PAGE_PARTS);
+                (s.part_page, s.partition_page, s.granules) = (pp, ptp, gr);
+                offer_device(s, t)?;
+                let nparts = plan.npartitions();
+                for (i, part_e) in plan.partitions().iter().enumerate() {
+                    let mut tv_local: CSiftPartTailView = FromZeros::new_zeroed();
+                    let tvp = if let Some(tv) = plan.tail(i) {
+                        ptr::from_ref(tv)
+                    } else {
+                        pg_try(|e| {
+                            leaf::preaggregate::part_tail_read(
+                                c_index.cast(),
+                                crate::common::host_arg(ptr::from_ref(part_e)),
+                                (&raw mut tv_local).cast(),
+                                e,
+                            )
+                        })?;
+                        ptr::addr_of!(tv_local)
                     };
-                    let c_index = c_ctx.index;
-                    let cap = sift_pg_topn_phase_and_cap(0);
-                    pg_try(|e| leaf::preaggregate::tourn_page_frontier(t, cap, e))?;
-                    let (pp, ptp, gr) = topn_frontier_pages(cap, SIFT_SOURCE_PAGE_PARTS);
-                    (s.part_page, s.partition_page, s.granules) = (pp, ptp, gr);
-                    offer_device(s, t)?;
-                    let nparts = plan.npartitions();
-                    for (i, part_e) in plan.partitions().iter().enumerate() {
-                        let mut tv_local: CSiftPartTailView = FromZeros::new_zeroed();
-                        let tvp = if let Some(tv) = plan.tail(i) {
-                            ptr::from_ref(tv)
-                        } else {
-                            pg_try(|e| {
-                                leaf::preaggregate::part_tail_read(
-                                    c_index.cast(),
-                                    crate::common::host_arg(ptr::from_ref(part_e)),
-                                    (&raw mut tv_local).cast(),
-                                    e,
-                                )
-                            })?;
-                            ptr::addr_of!(tv_local)
-                        };
-                        if eval_slab_wanted(s.ev, tvp) && eval_entry_meets_keys(s.ev, ptr::from_ref(part_e)) {
-                            let _ = tourn_push(t, TOPN_L0_SLAB, i as u32, 0, 0, ptr::null(), ptr::null())?;
-                        }
-                        if (i + 1) % (s.partition_page as usize) == 0 {
-                            tourn_run(t, src)?;
-                        }
+                    if eval_slab_wanted(s.ev, tvp) && eval_entry_meets_keys(s.ev, ptr::from_ref(part_e)) {
+                        let _ = tourn_push(t, TOPN_L0_SLAB, i as u32, 0, 0, ptr::null(), ptr::null())?;
                     }
-                    tourn_run(t, src)?;
-                    for i in 0..nparts {
-                        let (Some(part_e), Some(list)) = (plan.partition(i), plan.partlist(i)) else {
-                            continue;
-                        };
-                        let e = ptr::from_ref(part_e);
-                        let mut flags = time_flags(s, e)?;
-                        if i > 0 && i % (s.partition_page as usize) == 0 {
-                            tourn_run(t, src)?;
-                        }
+                    if (i + 1) % (s.partition_page as usize) == 0 {
+                        tourn_run(t, src)?;
+                    }
+                }
+                tourn_run(t, src)?;
+                for i in 0..nparts {
+                    let (Some(part_e), Some(list)) = (plan.partition(i), plan.partlist(i)) else {
+                        continue;
+                    };
+                    let e = ptr::from_ref(part_e);
+                    let mut flags = time_flags(s, e)?;
+                    if i > 0 && i % (s.partition_page as usize) == 0 {
+                        tourn_run(t, src)?;
+                    }
 
-                        let ev_win = ptr::from_ref(&(&*s.ev).win);
-                        let meets_t = sift_r3_rs_f2agg_entry_meets_time(&*s.c, e, ev_win.cast())?;
-                        if !eval_entry_meets_keys(s.ev, e) || !meets_t {
-                            (&mut *s.ev).skips.partitions += 1;
-                            continue;
-                        }
-                        if list.nparts == 0 {
-                            flags = 0;
-                        } else if s.time_slot[0] >= 0 || (s.spec.nkeys > 1 && s.time_slot[1] >= 0) {
-                            for d in opt_slice(list.parts, list.nparts.max(0) as usize) {
-                                flags &= u32::from(d.flags);
-                            }
-                        }
-                        let mut k0 = lead_bound(s, 0, &part_e.key_lo, &part_e.key_hi);
-                        if !k0.known {
-                            k0 = time_bound(s, 0, flags, &part_e.time_min, &part_e.time_max);
-                        }
-                        let k1 = if s.spec.nkeys > 1 {
-                            time_bound(s, 1, flags, &part_e.time_min, &part_e.time_max)
-                        } else {
-                            UNKNOWN_BOUND
-                        };
-                        let k1p = if s.spec.nkeys > 1 { &k1 } else { ptr::null() };
-                        let _ = tourn_push(t, STOK_PARTITION, i as u32, 0, 0, &k0, k1p)?;
+                    let ev_win = ptr::from_ref(&(&*s.ev).win);
+                    let meets_t = sift_r3_rs_f2agg_entry_meets_time(&*s.c, e, ev_win.cast())?;
+                    if !eval_entry_meets_keys(s.ev, e) || !meets_t {
+                        (&mut *s.ev).skips.partitions += 1;
+                        continue;
                     }
-                    Ok(())
-                })();
-                result_to_status(eb, res)
-            });
-        }
-    })
+                    if list.nparts == 0 {
+                        flags = 0;
+                    } else if s.time_slot[0] >= 0 || (s.spec.nkeys > 1 && s.time_slot[1] >= 0) {
+                        for d in opt_slice(list.parts, list.nparts.max(0) as usize) {
+                            flags &= u32::from(d.flags);
+                        }
+                    }
+                    let mut k0 = lead_bound(s, 0, &part_e.key_lo, &part_e.key_hi);
+                    if !k0.known {
+                        k0 = time_bound(s, 0, flags, &part_e.time_min, &part_e.time_max);
+                    }
+                    let k1 = if s.spec.nkeys > 1 {
+                        time_bound(s, 1, flags, &part_e.time_min, &part_e.time_max)
+                    } else {
+                        UNKNOWN_BOUND
+                    };
+                    let k1p = if s.spec.nkeys > 1 { &k1 } else { ptr::null() };
+                    let _ = tourn_push(t, STOK_PARTITION, i as u32, 0, 0, &k0, k1p)?;
+                }
+                Ok(())
+            })();
+            result_to_status(eb, res)
+        });
+    }
 }
 #[inline]
 fn part_k0(s: &TopSrc, d: &CSiftPartDesc, clean: u32) -> CSiftTournBound {

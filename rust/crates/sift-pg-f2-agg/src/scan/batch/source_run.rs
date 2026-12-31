@@ -350,52 +350,50 @@ pub(super) unsafe fn batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
     }
 }
 unsafe extern "C" fn par_gran_sink_cb(arg: *mut c_void, b: *const F2ScanBatch) {
-    sift_pg_base::ffi_catch_or!((), {
-        unsafe {
-            pg_global::call(|eb| {
-                let res = (|| -> Result<(), SiftError> {
-                    let Some(bv) = crate::views::ScanBatchView::from_raw(b) else {
-                        return Ok(());
-                    };
-                    let s = &mut *arg.cast::<JoinSrc>();
-                    let bn = bv.n();
-                    let words = bn.div_ceil(64).max(1);
-                    let gcx = s.gran.cx;
-                    s.par_tag = host_alloc_in(gcx, bn.max(1) * size_of::<u64>(), 8, false).cast::<u64>();
-                    let bm_bytes = words * size_of::<u64>();
-                    for i in 0..(s.in_r.ncols.max(0) as usize) {
-                        let w = src_col_width(s.in_r.col[i].r#type);
-                        s.gran.data[i] = host_alloc_in(gcx, bn.max(1) * w, SIFT_VEC_ALIGN, true).cast();
-                        s.gran.valid[i] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
-                        s.gran.nan[i] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
-                        s.gran.has_nan[i] = false;
+    unsafe {
+        pg_global::call(|eb| {
+            let res = (|| -> Result<(), SiftError> {
+                let Some(bv) = crate::views::ScanBatchView::from_raw(b) else {
+                    return Ok(());
+                };
+                let s = &mut *arg.cast::<JoinSrc>();
+                let bn = bv.n();
+                let words = bn.div_ceil(64).max(1);
+                let gcx = s.gran.cx;
+                s.par_tag = host_alloc_in(gcx, bn.max(1) * size_of::<u64>(), 8, false).cast::<u64>();
+                let bm_bytes = words * size_of::<u64>();
+                for i in 0..(s.in_r.ncols.max(0) as usize) {
+                    let w = src_col_width(s.in_r.col[i].r#type);
+                    s.gran.data[i] = host_alloc_in(gcx, bn.max(1) * w, SIFT_VEC_ALIGN, true).cast();
+                    s.gran.valid[i] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
+                    s.gran.nan[i] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
+                    s.gran.has_nan[i] = false;
+                }
+                for m in 0..(s.in_r.nmasks.max(0) as usize) {
+                    s.gran.mbits[m] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
+                    s.gran.mvalid[m] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
+                }
+                let mut n = 0usize;
+                let gran_ptr = &raw mut s.gran;
+                let par_tag = opt_slice_mut(s.par_tag, bn);
+                for r in 0..bn {
+                    if !bv.is_live(r) {
+                        continue;
                     }
-                    for m in 0..(s.in_r.nmasks.max(0) as usize) {
-                        s.gran.mbits[m] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
-                        s.gran.mvalid[m] = host_alloc_in(gcx, bm_bytes, 8, true).cast();
+                    put_row_cols(s, &mut *gran_ptr, bv.views_ptr(), r, n)?;
+                    if let Some(slot) = par_tag.get_mut(n) {
+                        *slot = bv.tid(r).unwrap_or(0);
                     }
-                    let mut n = 0usize;
-                    let gran_ptr = &raw mut s.gran;
-                    let par_tag = opt_slice_mut(s.par_tag, bn);
-                    for r in 0..bn {
-                        if !bv.is_live(r) {
-                            continue;
-                        }
-                        put_row_cols(s, &mut *gran_ptr, bv.views_ptr(), r, n)?;
-                        if let Some(slot) = par_tag.get_mut(n) {
-                            *slot = bv.tid(r).unwrap_or(0);
-                        }
-                        n += 1;
-                    }
-                    s.par_nrows = n as c_int;
-                    s.par_pos = 0;
-                    Ok(())
-                })();
-                let _ = SiftStatus::Ok;
-                result_to_status(eb, res)
-            });
-        }
-    })
+                    n += 1;
+                }
+                s.par_nrows = n as c_int;
+                s.par_pos = 0;
+                Ok(())
+            })();
+            let _ = SiftStatus::Ok;
+            result_to_status(eb, res)
+        });
+    }
 }
 pub(super) unsafe fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
     unsafe {

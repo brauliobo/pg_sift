@@ -333,7 +333,7 @@ pub(crate) unsafe extern "C" fn xact_entry(ev: c_int, _arg: *mut c_void) {
         sift_pg_base::kept::discard();
     } else {
         // SAFETY: PostgreSQL called this function, and it holds only plain values.
-        unsafe { sift_pg_base::pg::frame::raise_kept() };
+        unsafe { sift_pg_base::pg::frame::global::result(|| Ok(())) };
     }
 }
 pub(crate) unsafe extern "C" fn subxact_entry(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {

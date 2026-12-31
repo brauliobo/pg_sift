@@ -164,7 +164,7 @@ pub unsafe fn sift_agg_rows_key(r: *const CSiftAggRows, key: i32, isnull: *mut b
     }
 }
 pub unsafe extern "C" fn sift_rs_rows_datum_value_cb(ctx: *mut c_void, item: i32, isnull: *mut bool) -> u64 {
-    sift_pg_base::ffi_catch_or!(0, {
+    sift_pg_base::ffi_catch_keep!(0, {
         unsafe {
             let c = &*ctx.cast::<DatumCand>();
             let tk = (*(*c.r).spec).topk_item[item as usize];

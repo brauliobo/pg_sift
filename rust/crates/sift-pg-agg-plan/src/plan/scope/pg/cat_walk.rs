@@ -37,7 +37,7 @@ pub unsafe extern "C" fn reads_rel_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    unsafe { crate::plan::unnest::host::cb_finish(reads_rel(n.cast(), &mut *ctx.cast()), true, st, err) }
+    unsafe { crate::plan::unnest::host::cb_finish(|| reads_rel(n.cast(), &mut *ctx.cast()), true, st, err) }
 }
 #[derive(Debug)]
 pub struct SublinkIdCtx {
@@ -65,7 +65,7 @@ pub unsafe extern "C" fn sublink_id_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    unsafe { crate::plan::unnest::host::cb_finish(sublink_id(n.cast(), &mut *ctx.cast()), true, st, err) }
+    unsafe { crate::plan::unnest::host::cb_finish(|| sublink_id(n.cast(), &mut *ctx.cast()), true, st, err) }
 }
 #[derive(Debug)]
 pub struct VarMutCtx {
@@ -138,7 +138,9 @@ pub unsafe extern "C" fn var_mut_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    unsafe { crate::plan::unnest::host::cb_finish(var_mut(n.cast(), &mut *ctx.cast()).map(|p| p.cast()), n, st, err) }
+    unsafe {
+        crate::plan::unnest::host::cb_finish(|| var_mut(n.cast(), &mut *ctx.cast()).map(|p| p.cast()), n, st, err)
+    }
 }
 pub fn match_lax_jsonpath_filter(jp_datum: u64, vars_node: u64, out: &mut [u64; 4]) -> Result<u64, SiftError> {
     let mut vars = ptr::null_mut();

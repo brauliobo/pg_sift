@@ -541,41 +541,37 @@ unsafe extern "C" fn single_key_filter_mut_cb(
     st: *mut sift_abi::SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut sift_abi::PgNode {
-    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-        use sift_pg_agg_plan::plan::unnest::host::{
-            UNNEST_TAG_VAR, cb_finish, make_var, mutator_recurse, node_inspect,
-        };
-        unsafe {
-            let res = (|| -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
-                if n.is_null() {
-                    return Ok(ptr::null_mut());
-                }
-                let ni = node_inspect(n.cast())?;
-                if ni.tag == UNNEST_TAG_VAR {
-                    let mc = &*ctx;
-                    let col = sift_pg_f2_scope::scope::unnest::run::host::sift_agg_spec_vatt_col(
-                        mc.orig_spec,
-                        ni.i32s[1],
+    use sift_pg_agg_plan::plan::unnest::host::{UNNEST_TAG_VAR, cb_finish, make_var, mutator_recurse, node_inspect};
+    unsafe {
+        let body = || -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+            if n.is_null() {
+                return Ok(ptr::null_mut());
+            }
+            let ni = node_inspect(n.cast())?;
+            if ni.tag == UNNEST_TAG_VAR {
+                let mc = &*ctx;
+                let col = sift_pg_f2_scope::scope::unnest::run::host::sift_agg_spec_vatt_col(
+                    mc.orig_spec,
+                    ni.i32s[1],
+                    ni.u32s[0],
+                    0,
+                );
+                if col_is_single_key_val(&col, mc.val_jleaf, mc.target_jmember) {
+                    return make_var(
+                        ni.i32s[0] as u32,
+                        sift_pg_base::abi::consts::SIFT_AGG_ELEM_VATT + 1,
                         ni.u32s[0],
-                        0,
+                        ni.i32s[3],
+                        ni.u32s[1],
+                        ni.i32s[2] as u32,
                     );
-                    if col_is_single_key_val(&col, mc.val_jleaf, mc.target_jmember) {
-                        return make_var(
-                            ni.i32s[0] as u32,
-                            sift_pg_base::abi::consts::SIFT_AGG_ELEM_VATT + 1,
-                            ni.u32s[0],
-                            ni.i32s[3],
-                            ni.u32s[1],
-                            ni.i32s[2] as u32,
-                        );
-                    }
-                    return Ok(n);
                 }
-                mutator_recurse(n.cast(), (single_key_filter_mut_cb as *mut u8).cast(), ctx.cast())
-            })();
-            cb_finish(res, n.cast(), st, err)
-        }
-    })
+                return Ok(n);
+            }
+            mutator_recurse(n.cast(), (single_key_filter_mut_cb as *mut u8).cast(), ctx.cast())
+        };
+        cb_finish(body, n.cast(), st, err)
+    }
 }
 
 /// Execution-time bridge for a non-unnest `SingleKeyMapSpec` query whose planner selected a

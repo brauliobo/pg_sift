@@ -1,0 +1,77 @@
+-- A callback that panics fails its query with the text of the panic: it gives no answer with rows missing, no false report of a damaged index and no crash, and the session goes on.
+SET client_min_messages = warning;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+CREATE TABLE cbp (id int PRIMARY KEY, grp int NOT NULL, v float8, doc jsonb, items jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO cbp SELECT i, i % 7, (i * 37) % 1009, jsonb_build_object('a', i % 5, 'b', i % 3), jsonb_build_array(jsonb_build_object('code', chr(97 + i % 3), 'score', i % 11)) FROM generate_series(1, 20000) i;
+CREATE INDEX cbp_col ON cbp USING sift_col (id, grp, v, doc, items) WITH (paths = 'doc.* float8, items[]{code text, score int4}');
+VACUUM (FREEZE, ANALYZE) cbp;
+CREATE FUNCTION cbp_outcome(q text, fault text DEFAULT '') RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r text;
+BEGIN
+	PERFORM set_config('sift.test_callback_fault', fault, true);
+	EXECUTE 'SELECT md5(string_agg(x::text, '','' ORDER BY x::text)) FROM (' || q || ') x' INTO r;
+	RETURN r;
+EXCEPTION WHEN OTHERS THEN
+	RETURN SQLSTATE || ' ' || coalesce(substring(SQLERRM FROM 'injected.*'), SQLERRM);
+END $$;
+CREATE TABLE cbp_query (callback text PRIMARY KEY, q text);
+CREATE TABLE cbp_map (raw text, grp int, name text);
+INSERT INTO cbp_map SELECT k, g, k || g % 2 FROM unnest('{a,b}'::text[]) k, generate_series(0, 6) g;
+ANALYZE cbp_map;
+INSERT INTO cbp_query VALUES
+	('strip_nulling_cb', 'SELECT c.grp, count(*) FROM cbp c WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(c.items) e(code text, score int) JOIN cbp_map m ON m.raw = e.code WHERE m.name = ''a1'') GROUP BY 1'),
+	('top_scan_cb', 'SELECT id, v FROM cbp ORDER BY v DESC, id LIMIT 20'),
+	('top_seed_cb', 'SELECT id, v FROM cbp ORDER BY v DESC, id LIMIT 20'),
+	('elem_cols_mut_cb', 'SELECT kv.key, count(*) FROM cbp c, jsonb_each(c.doc) kv WHERE kv.key NOT LIKE ''x%'' GROUP BY 1'),
+	('sift_f2s3_chk_heap_mark_rs', 'SELECT sift.col_verify(''cbp_col'', true)');
+SELECT callback, cbp_outcome(q, callback) AS fails, cbp_outcome(q) = cbp_outcome(q) AS answers_after FROM cbp_query ORDER BY callback;
+          callback          |                       fails                        | answers_after 
+----------------------------+----------------------------------------------------+---------------
+ elem_cols_mut_cb           | XX000 injected fault in elem_cols_mut_cb           | t
+ sift_f2s3_chk_heap_mark_rs | XX000 injected fault in sift_f2s3_chk_heap_mark_rs | t
+ strip_nulling_cb           | XX000 injected fault in strip_nulling_cb           | t
+ top_scan_cb                | XX000 injected fault in top_scan_cb                | t
+ top_seed_cb                | XX000 injected fault in top_seed_cb                | t
+(5 rows)
+
+-- before the commit a callback may fail the transaction; while the transaction ends it may not, or the abort would start again and again
+\set VERBOSITY sqlstate
+SELECT pg_backend_pid() AS pid \gset
+CREATE TABLE cbp_dirty (id int PRIMARY KEY, grp int, doc jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO cbp_dirty SELECT i, i % 10, jsonb_build_object('v', i % 17 + 0.5) FROM generate_series(1, 2000) i;
+CREATE INDEX cbp_dirty_col ON cbp_dirty USING sift_col (id, grp, doc) WITH (paths = 'doc.v float8');
+SET sift.test_callback_fault = 'rs_href_page';
+UPDATE cbp_dirty SET doc = '{"v": "x"}' WHERE grp = 9 AND id % 50 = 9;
+ERROR:  XX000
+RESET sift.test_callback_fault;
+SELECT count(*) AS written, pg_backend_pid() = :pid AS same_backend FROM cbp_dirty WHERE doc ->> 'v' = 'x';
+ written | same_backend 
+---------+--------------
+       0 | t
+(1 row)
+
+SET sift.test_callback_fault = 'index_retire_xact';
+DROP INDEX cbp_col;
+ERROR:  XX000
+RESET sift.test_callback_fault;
+SELECT to_regclass('cbp_col') IS NOT NULL AS rolled_back, pg_backend_pid() = :pid AS same_backend;
+ rolled_back | same_backend 
+-------------+--------------
+ t           | t
+(1 row)
+
+SET sift.test_callback_fault = 'sift_tbl_rowlock_xact_callback';
+SELECT count(*) FROM cbp;
+ERROR:  XX000
+RESET sift.test_callback_fault;
+SELECT pg_backend_pid() = :pid AS same_backend;
+ same_backend 
+--------------
+ t
+(1 row)
+
+\set VERBOSITY default
+DROP TABLE cbp, cbp_query, cbp_map, cbp_dirty;
+DROP FUNCTION cbp_outcome(text, text);

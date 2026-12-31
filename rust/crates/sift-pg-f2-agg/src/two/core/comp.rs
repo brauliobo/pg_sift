@@ -38,7 +38,7 @@ unsafe extern "C" fn gran_set_gone(arg: *mut c_void) {
 }
 pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_void {
     let mut out = ptr::null_mut();
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         let mut bx = Box::new(TwoGranSetBox {
             cb: CMemoryContextCallback { func: Some(gran_set_gone), arg: ptr::null_mut(), next: ptr::null_mut() },
             inner: TwoGranSet::new(),

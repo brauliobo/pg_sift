@@ -123,15 +123,7 @@ unsafe extern "C" fn tablesample_walk_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> bool {
-    sift_pg_base::ffi_catch_or!(false, {
-        unsafe {
-            let res = run_tablesample_walk(n.cast(), ctx.cast());
-            res.unwrap_or_else(|e| {
-                *st = sift_pg_base::guard::write_error(err, &e);
-                true
-            })
-        }
-    })
+    unsafe { cb_finish(|| run_tablesample_walk(n.cast(), ctx.cast()), true, st, err) }
 }
 pub fn query_has_tablesample(
     q: *mut sift_abi::handles::Query,
@@ -249,12 +241,7 @@ unsafe extern "C" fn strip_nulling_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    sift_pg_base::ffi_catch_or!(core::ptr::null_mut(), {
-        unsafe {
-            let res = run_strip_nulling(n.cast(), ctx.cast());
-            cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
-        }
-    })
+    unsafe { cb_finish(|| run_strip_nulling(n.cast(), ctx.cast()).map(|p| p.cast()), n.cast(), st, err) }
 }
 fn clause_null_on_rel(expr: *const sift_abi::PgNode, lk_rti: u32) -> Result<bool, SiftError> {
     if expr.is_null() {

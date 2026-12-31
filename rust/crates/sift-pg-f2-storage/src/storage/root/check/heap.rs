@@ -187,7 +187,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_mark_rs(
     live: *const u64,
     n: c_int,
 ) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         let len = usize::try_from(n).unwrap_or(0);
         let words = len.div_ceil(64);
         let (tr, ts, lb) =
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_mark_rs(
 }
 pub unsafe extern "C" fn sift_f2s3_chk_heap_tid_step_rs(tracker: *mut c_void, tid: u64) -> u8 {
     let mut act = 0u8;
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         act = unsafe { (*tracker.cast::<HeapTidTracker>()).check_heap_tid(tid) } as u8;
     });
     act
@@ -208,7 +208,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_slice_rs(
     n_out: *mut c_int,
 ) {
     unsafe {
-        sift_pg_base::ffi_catch_or!((), {
+        sift_pg_base::ffi_catch_keep!((), {
             let sl = (*tracker.cast::<HeapTidTracker>()).sort_recheck();
             *tids_out = sl.as_ptr();
             *n_out = sl.len() as i32;
@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_slice_rs(
     }
 }
 pub unsafe extern "C" fn sift_f2s3_chk_heap_recheck_clear_rs(tracker: *mut c_void) {
-    sift_pg_base::ffi_catch_or!((), {
+    sift_pg_base::ffi_catch_keep!((), {
         unsafe { (*tracker.cast::<HeapTidTracker>()).clear_recheck() };
     });
 }

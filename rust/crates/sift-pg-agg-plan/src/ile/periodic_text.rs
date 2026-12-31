@@ -45,17 +45,17 @@ struct PeriodicStep {
     calls: *mut sift_abi::PgNode,
 }
 unsafe extern "C" fn per_step_cmp_cb(ctx: *mut c_void, x: i64, out: *mut c_int, err: *mut SiftErrBuf) -> SiftStatus {
-    sift_pg_base::ffi_catch_or!(sift_abi::SiftStatus::ErrPanic, {
-        unsafe {
+    unsafe {
+        crate::guard::run_ffi(err, || {
             let s = &*ctx.cast::<PeriodicStep>();
             let mut o = [0u64; 8];
-            let st = native::sift_ile_compare(s.f as *mut _, s.operand, x as u64, o.as_mut_ptr(), err);
-            if st == SiftStatus::Ok {
-                *out = o[0] as i64 as i32;
-            }
-            st
-        }
-    })
+            crate::guard::call_host(|eb| {
+                native::sift_ile_compare(s.f as *mut _, s.operand, x as u64, o.as_mut_ptr(), eb)
+            })?;
+            *out = o[0] as i64 as i32;
+            Ok(())
+        })
+    }
 }
 unsafe fn per_win_step(
     ctx: *mut sift_abi::PgNode,
