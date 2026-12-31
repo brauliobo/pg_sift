@@ -39,6 +39,7 @@ use crate::plan::unnest::plan_cost::unnest_upper_paths_impl;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
 use sift_planner::analytical_plan::{single_adjust_dead_dim_cost, single_format_lacks, single_prune_share_ppm};
 use sift_vec::cte_plan::plan::{join_path_finalize_costs, join_path_group_counts, scale_preagg_extra_total};
@@ -180,7 +181,15 @@ pub fn add_join_path_impl(
         } else if postgres {
             let inp = if !ap.pg_input.is_null() { ap.pg_input } else { rel };
             let tgt = crate::pg::node_ptr(nodes::relation_target(out_rel.cast())[0]);
-            postgres_path_for(root, inp.cast(), out_rel.cast(), tgt, having, groups, false)?
+            postgres_path_for(
+                PgRef::from_raw(root.cast()),
+                PgRef::from_raw(inp.cast()),
+                PgRef::from_raw(out_rel.cast()),
+                PgRef::from_raw(tgt.cast()),
+                PgRef::from_raw(having.cast()),
+                groups,
+                false,
+            )?
         } else {
             ptr::null_mut()
         };
@@ -204,14 +213,14 @@ pub fn add_join_path_impl(
         };
         let gm = snapshot::plan_methods().group;
         let cp = make_path_impl(
-            out_rel.cast(),
-            gm.cast(),
+            PgRef::from_raw(out_rel.cast()),
+            PgRef::from_raw(gm.cast()),
             0.0,
             0.0,
             rep_g * h_sel,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            cpaths,
+            PgListRef::from_raw(ptr::null()),
+            PgListRef::from_raw(ptr::null()),
+            PgListRef::from_raw(cpaths.cast()),
         )?;
         crate::plan::scope::route_plan::plan::route_attach_impl(p.cast())?;
         let mut agg_rows = input_rows;
@@ -470,7 +479,9 @@ pub fn scan_paths_impl(
             -1.0,
         )?;
     } else if !extra.is_null() && (nodes::planner_global(root.cast())[0] >> 32) as i32 > 0 {
-        price_distinct_sorts_impl(root, output_rel)?;
+        price_distinct_sorts_impl(unsafe { PgRef::from_raw(root.cast()) }, unsafe {
+            PgRef::from_raw(output_rel.cast())
+        })?;
     }
     for i in 0..nsrc {
         let sp = nodes::source_at(srcs, i as u64);
@@ -663,9 +674,13 @@ pub fn upper_paths_impl(
         let ps = read::relopt_scheme(input_rel);
         let inh = !ps.is_null() && ((nodes::rte(catalog::planner_rte(ir0[0] & 0xFFFF, root)?)[0] >> 16) & 1) != 0;
         if inh {
-            partition_paths_impl(root, input_rel, output_rel, extra, unsafe {
-                sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast())
-            })?;
+            partition_paths_impl(
+                unsafe { PgRef::from_raw(root.cast()) },
+                unsafe { PgRef::from_raw(input_rel.cast()) },
+                unsafe { PgRef::from_raw(output_rel.cast()) },
+                unsafe { PgRef::from_raw(extra.cast()) },
+                unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast()) },
+            )?;
         } else {
             // SAFETY: caller provides live PG planner handles.
             unsafe {

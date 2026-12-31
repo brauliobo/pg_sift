@@ -521,7 +521,12 @@ fn try_fact(
     js.sh = &raw const sh;
     js.merged = &merged;
     js.only_dims = sh.elem.is_null() && sh.splits.is_null() && sh.test_dims.is_null();
-    fact_paths(root.cast(), fact, output_rel, &js)
+    fact_paths(
+        unsafe { PgRef::from_raw(root.cast()) },
+        unsafe { PgRef::from_raw(fact.cast()) },
+        unsafe { PgRef::from_raw(output_rel.cast()) },
+        &js,
+    )
 }
 fn try_facts(
     root_r: PgRef<'_, sys::Node>,

@@ -49,6 +49,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_pg_base::guard;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, pg_try_call};
 use sift_plan_ir::pg_ast::PgPtr;
 fn rows_keys(ap: &mut CAggPlan) -> Result<bool, SiftError> {
@@ -452,12 +453,17 @@ pub fn add_rows_paths_impl(
     if unsafe { rel.cast::<sift_pg_sys::pg::RelOptInfo>().as_ref() }.is_some_and(projection_scan_offered) {
         return Ok(());
     }
-    if partitioned_rel_ok_impl(root, rel.cast())? {
+    if partitioned_rel_ok_impl(unsafe { PgRef::from_raw(root.cast()) }, unsafe { PgRef::from_raw(rel.cast()) })? {
         if b(3) {
             return Ok(());
         }
         set::rel_target(output_rel, nodes::upper_target(root, snapshot::planner_constants().ordered));
-        return add_rows_partition_paths_impl(root, rel.cast(), output_rel, k);
+        return add_rows_partition_paths_impl(
+            unsafe { PgRef::from_raw(root.cast()) },
+            unsafe { PgRef::from_raw(rel.cast()) },
+            unsafe { PgRef::from_raw(output_rel.cast()) },
+            k,
+        );
     }
     if !crate::ile::keys_src::base_rel_ok_impl(root.cast(), rel)? {
         return Ok(());

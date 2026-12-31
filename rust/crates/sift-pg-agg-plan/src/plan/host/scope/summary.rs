@@ -22,6 +22,7 @@ use crate::plan::rewrites::partition::sift_agg_leaf_attno_of;
 use crate::plan::scope::route_cache::sift_agg_scope_route_free;
 use core::ffi::c_void;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {
     static sift_agg_scope_why_subselect: *const core::ffi::c_char;
@@ -188,8 +189,12 @@ pub fn top_attno_of(
     value1: u64,
     value2: u64,
 ) -> Result<u64, SiftError> {
-    Ok(crate::plan::rewrites::partition::top_attno_of_impl(target.cast(), value0.cast(), value1 as u32, value2 as i16)?
-        as i64 as u64)
+    Ok(crate::plan::rewrites::partition::top_attno_of_impl(
+        unsafe { PgRef::from_raw(target.cast()) },
+        unsafe { PgRef::from_raw(value0.cast()) },
+        value1 as u32,
+        value2 as i16,
+    )? as i64 as u64)
 }
 pub fn scope_index_advice(
     target: *mut sift_abi::PgNode,

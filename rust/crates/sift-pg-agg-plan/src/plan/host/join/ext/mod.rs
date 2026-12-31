@@ -1,6 +1,7 @@
 use crate::plan::fuse::api::group_order_may_raise;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use sift_abi::PgNode;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 mod exists;
 mod unnest;
@@ -531,7 +532,10 @@ pub fn plan_fact_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::pb::core::plan_fact_ok_rs(a.cast(), b.cast())?))
 }
 pub fn partitioned_rel_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::rewrites::partition::partitioned_rel_ok_impl(a, b)?))
+    Ok(u64::from(crate::plan::rewrites::partition::partitioned_rel_ok_impl(
+        unsafe { PgRef::from_raw(a.cast()) },
+        unsafe { PgRef::from_raw(b.cast()) },
+    )?))
 }
 pub fn plan_query_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::pb::core::plan_query_ok_rs(a.cast(), b.cast())?))

@@ -325,7 +325,10 @@ pub unsafe extern "C" fn sift_rs_pl_rest_plan_path(
             }
             set::scan_flags(cs, b2[3], u64::from(par_safe));
             let mut cexprs = ptr::null_mut::<sift_abi::PgNode>();
-            spec_collect_params_impl(&*spec, &mut *(&raw mut cexprs).cast())?;
+            spec_collect_params_impl(&*spec, &mut |v| {
+                cexprs = crate::plan::bridge::pg::lappend(cexprs.cast(), v.as_ptr() as u64)?.cast();
+                Ok(())
+            })?;
             set::scan_exprs(cs, cexprs.cast());
             let mut cpriv = spec_l.cast::<c_void>();
             let p0 = nodes::planner(ru.cast());

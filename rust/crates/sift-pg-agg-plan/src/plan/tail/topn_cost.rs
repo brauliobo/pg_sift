@@ -26,6 +26,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::pg_try_call;
 use sift_plan_ir::pg_ast::PgPtr;
 pub(crate) fn rows_sorted(root: PgPtr, out_rel: PgPtr, path: PgPtr, tie_rows: f64) -> Result<PgPtr, SiftError> {
@@ -234,7 +235,18 @@ pub(crate) fn rows_path(
         dims_total,
     );
     let gm = snapshot::plan_methods().group;
-    let path = make_path_impl(ap.out.cast(), gm.cast(), pr1, pr2, sz1, order, ptr::null_mut(), dims.node())?;
+    let path = unsafe {
+        make_path_impl(
+            PgRef::from_raw(ap.out.cast()),
+            PgRef::from_raw(gm.cast()),
+            pr1,
+            pr2,
+            sz1,
+            PgListRef::from_raw(order.cast()),
+            PgListRef::from_raw(ptr::null()),
+            PgListRef::from_raw(dims.cast()),
+        )
+    }?;
     let has_morsels = !ap.ops.is_null() && ((nodes::features(ap.ops.cast())[1] as u8) & SIFT_ROWS_MORSELS) != 0;
     // SAFETY: `ap.spec.ext` is null or a live `CSiftAggExt`.
     let not_unnest = unsafe { ap.spec.ext.as_ref() }.is_none_or(|x| !x.unnest);

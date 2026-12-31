@@ -244,8 +244,17 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
     priv_l = list_append(priv_l, pushed.cast())?;
     priv_l = list_append(priv_l, dcl.cast())?;
     let sip_path = |total, rows| {
-        let (methods, none) = ((&raw const sift_agg_sip_path_methods).cast(), ptr::null_mut());
-        make_path_impl(rel.cast(), methods, open + dim_cost, total, rows, none, priv_l.cast(), none)
+        let (methods, none) = (&raw const sift_agg_sip_path_methods, ptr::null_mut::<sift_abi::PgList>());
+        make_path_impl(
+            unsafe { PgRef::from_raw(rel.cast()) },
+            unsafe { PgRef::from_raw(methods.cast()) },
+            open + dim_cost,
+            total,
+            rows,
+            unsafe { PgListRef::from_raw(none.cast()) },
+            unsafe { PgListRef::from_raw(priv_l.cast()) },
+            unsafe { PgListRef::from_raw(none.cast()) },
+        )
     };
     add_path(rel.cast(), sip_path(total, rows)?)?;
     if fact.consider_parallel()
@@ -487,9 +496,12 @@ unsafe fn sip_scan(
             planner::custom_scan(planner::live(rel)?, planner::live(best)?, targets, clauses, planner::live(methods)?)?;
         let private = (*scan).custom_private.cast();
         if list_len(private) as usize > quals[0].max(quals[1]) {
-            let mut params = ptr::null_mut();
+            let mut params = ptr::null_mut::<sift_abi::PgNode>();
             for item in quals {
-                collect_params_impl(list_nth(private, item as i32), &mut params)?;
+                collect_params_impl(PgRef::from_raw((list_nth(private, item as i32)).cast()), &mut |v| {
+                    params = crate::plan::bridge::pg::lappend(params, v.as_ptr() as u64)?;
+                    Ok(())
+                })?;
             }
             (*scan).custom_exprs = params.cast();
         }

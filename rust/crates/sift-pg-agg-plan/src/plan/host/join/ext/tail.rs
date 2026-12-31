@@ -100,7 +100,10 @@ pub fn spec_collect_params(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -
         let out = b.cast::<*mut core::ffi::c_void>();
         let mut l = *out;
         if let Some(sp) = a.cast::<sift_pg_agg_abi::agg::CSiftAggSpec>().as_ref() {
-            crate::plan::rewrites::path_build::spec_collect_params_impl(sp, &mut *(&raw mut l).cast())?;
+            crate::plan::rewrites::path_build::spec_collect_params_impl(sp, &mut |v| {
+                l = crate::plan::bridge::pg::lappend(l.cast(), v.as_ptr() as u64)?.cast();
+                Ok(())
+            })?;
         }
         *out = l;
     }
