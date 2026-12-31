@@ -5,8 +5,8 @@ use super::source_run::{batch_fill, par_batch_fill};
 use crate::common::{call_eb, err_status, host_alloc_in, result_to_status};
 use crate::proj::host_store::sift_r3_rs_f2_store_par_plan;
 use crate::scan::fill::pg_scan::{
-    ScanRelation, get_typlenbyval_pg, pg_estate_info, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete,
-    sift_pg_scan_rel_meta, src_fetch_tid_attrs, src_index_par_plan,
+    ScanRelation, get_typlenbyval_pg, pg_estate_info, sift_f2agg_mcxt_create, sift_pg_scan_rel_meta,
+    src_fetch_tid_attrs, src_index_par_plan,
 };
 use crate::scan::fill::scan::setup::f2_type_bare_bytes;
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, SIFT_VEC_PAD};
@@ -204,7 +204,7 @@ unsafe extern "C" fn src_close_cb(base: *mut CSiftAggSource) {
                 ScanRelation::Table.close((*s).heap, false, eb);
             }
             ScanRelation::Relation.close((*s).rel, false, eb);
-            let _ = sift_host_pg_mcxt_delete((*s).cx, eb);
+            crate::leaf::pg_context::sift_f2as_pg_mcxt_delete((*s).cx, eb);
             err_status(eb)
         });
     }

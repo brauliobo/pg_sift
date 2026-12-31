@@ -1,5 +1,4 @@
 use crate::abi::bm::{SIFT_CGORD_HDR, sift_r3_mcxt_create};
-use crate::common::host_out;
 use crate::common::{align8, align8_u64};
 use crate::host::{
     sift_cseg_dict_nokeep, sift_cseg_dict_peek, sift_cseg_dict_spent, sift_cseg_gordh_find, sift_cseg_gordh_grew,
@@ -72,9 +71,7 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
                 return Ok(Some(g));
             }
         }
-        let cx = host_out(ptr::null_mut(), |output, err| {
-            sift_r3_mcxt_create(s.mcxt, c"sift cache segment order head".as_ptr(), true, output, err)
-        })?;
+        let cx = sift_r3_mcxt_create(s.mcxt, c"sift cache segment order head", true)?;
         let raw: *mut u8 = host_alloc(cx, SIFT_CGORD_HDR as usize, 8, false).cast();
         sift_r3_sr_point(seg);
         seg_read_impl(seg, gr.at, SIFT_CGORD_HDR as usize, raw)?;

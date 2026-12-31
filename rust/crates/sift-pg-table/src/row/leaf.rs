@@ -39,9 +39,9 @@ use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_base::abi::consts_shared::SEC_GRANULES;
 use sift_pg_base::abi::consts_shared::SEC_ROW_PACK;
-use sift_pg_base::guard::{call_host, host_out};
+use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::TransactionIdDidAbort;
 #[repr(C)]
@@ -447,7 +447,7 @@ pub(crate) unsafe fn index_delete_tuples_inner(rel: *mut HostRel, delstate: *mut
         Ok(())
     })();
     unsafe { sift_horizon_read_unguard(rel, guarded) };
-    let _ = call_host(|eb| unsafe { sift_host_pg_mcxt_delete(cx.cast(), eb) });
+    let _ = unsafe { host_mcxt_delete(cx.cast()) };
     scan_res?;
 
     let (mut horizon, mut final_n) = (0u32, 0i32);
@@ -509,7 +509,7 @@ pub unsafe extern "C" fn sift_test_f2_row_pack_parts_rs(relid: u32) -> *mut c_ch
                 }
                 Ok(())
             })();
-            let _ = call_host(|eb| sift_host_pg_mcxt_delete(cx, eb));
+            let _ = host_mcxt_delete(cx);
             let _ = crate::f2::pg::close_relation(rel, 1);
             res?;
             pg_strdup_in(ptr::null_mut(), out.as_bytes())

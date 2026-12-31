@@ -7,8 +7,7 @@ use crate::common::{call_eb, host_alloc_in};
 use crate::scan::batch::member_match_rust;
 use crate::scan::fill::pg_scan::{
     mem_jb_array_layout_from_lengths, mem_jb_make_array_length_expr, sf_json_array_length_raise,
-    sf_json_exception_raise, sf_json_float_int_raise, sift_f2agg_mcxt_create, sift_host_pg_mcxt_reset,
-    sift_pg_sf_stat_op,
+    sf_json_exception_raise, sf_json_float_int_raise, sift_f2agg_mcxt_create, sift_pg_sf_stat_op,
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
@@ -19,6 +18,7 @@ use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::pg::{JSONBOID, TEXTOID};
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftVec;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 use sift_pg_f2_storage::storage::granule::vec::layout::sift_array_layout_runs;
 use sift_pg_f2_storage::storage::leaf;
@@ -34,7 +34,7 @@ unsafe fn map_layout_for(
         let g = &*views.add(group_leaf as usize);
         if s.map_lay_views != views {
             if !s.map_lay_cx.is_null() {
-                sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(s.map_lay_cx, eb))?;
+                host_mcxt_reset(s.map_lay_cx)?;
             }
             s.map_lay_views = views;
             s.map_lay_n = 0;

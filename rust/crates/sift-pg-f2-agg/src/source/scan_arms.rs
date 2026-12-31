@@ -1,4 +1,4 @@
-use crate::common::{call_eb, err_status, finish_out, host_alloc_in, result_to_status, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, err_status, finish_out, host_alloc_in, result_to_status};
 use crate::consts::{AGG_SCAN_SIZE, SPO_IN};
 use crate::leaf::pg::{
     CF2Batch, CSiftStoreScanOpts, sift_f2as_pg_agg_arms_batch_ctrl, sift_f2as_pg_agg_arms_consume_run,
@@ -30,6 +30,7 @@ use sift_pg_agg_plan::plan::consts::SIFT_CLAUSE_MAX_PREDS;
 use sift_pg_base::abi::consts::{SPO_GT, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL};
 use sift_pg_base::abi::consts_shared::SPK_INT;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::consts::{SPO_EQ, SPO_GE, SPO_LE, SPO_LT};
 use sift_pg_f2_storage::storage::abi::base::{CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
@@ -82,7 +83,7 @@ pub unsafe extern "C" fn sift_r3_rs_arms_mask(
             let mut raises: *mut *mut u64 = ptr::null_mut();
             arms_select(a.n, scan, &*live.cast(), a.n_live);
             if !scan.batch_cx.is_null() {
-                sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(scan.batch_cx, eb))?;
+                host_mcxt_reset(scan.batch_cx)?;
             }
             let preds = predicates(&*gate.cast());
             let argvec = scan.argvec.cast::<*const CSiftVec>();

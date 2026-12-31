@@ -13,7 +13,7 @@ use super::pg::{
     sift_f2pg_two_make_slot, sift_f2pg_two_mcxt_alloc, sift_f2pg_two_open_eev, sift_f2pg_two_tupdesc_atttypid,
     sift_f2pg_two_type_info,
 };
-use crate::common::{call_eb, finish_out, sift_host_pg_mcxt_delete};
+use crate::common::{call_eb, finish_out};
 use crate::preagg::dist::sift_agg_preagg_dim_filter_ok;
 use crate::preagg::elem_month::sift_agg_preagg_star_vec_type;
 use core::ffi::{c_int, c_void};
@@ -30,7 +30,7 @@ use sift_pg_agg_exec::expr_str::CSiftAggCol;
 pub(super) use sift_pg_agg_plan::plan::consts::SSC_STR;
 use sift_pg_agg_plan::plan::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::scope::unnest::where_eval::sift_f2_unnest_nn_elem;
 #[inline]
@@ -543,10 +543,10 @@ pub unsafe fn sift_rs_two_preagg_spine_close(ctx: *mut CTwoPreaggCtx, err: *mut 
             }
             res = res.and(sift_f2pg_two_drop_slot_cx(cr.sp.probe_slot, cr.sp.spine_cx, ptr::null_mut()));
             if !cr.sp.batch_cx.is_null() {
-                res = res.and(pg_try(|eb| sift_host_pg_mcxt_delete(cr.sp.batch_cx, eb)));
+                res = res.and(host_mcxt_delete(cr.sp.batch_cx));
             }
             if !cr.sp.probe_cache_cx.is_null() {
-                res = res.and(pg_try(|eb| sift_host_pg_mcxt_delete(cr.sp.probe_cache_cx, eb)));
+                res = res.and(host_mcxt_delete(cr.sp.probe_cache_cx));
             }
             res
         })

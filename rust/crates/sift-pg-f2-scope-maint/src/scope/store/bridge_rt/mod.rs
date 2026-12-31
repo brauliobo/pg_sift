@@ -1,12 +1,11 @@
 use super::INVALID_BLOCK_NUMBER;
 use super::cur_rt::sift_f2s_meta_map;
-use super::pg_leaf::{sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
+use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::slot_rt::sift_f2s_gen_map_find;
 use crate::c::sift_host_free;
 use crate::scope::store::Phase;
 use crate::scope::store::abi::{CExtVec, SIFT_BRIDGE_MAX_HOPS};
 use crate::scope::store::build_cur::{sift_rs_f2b_bridge_propagate_named, sift_rs_f2b_extents_overlap};
-use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
 use crate::scope::store::lineage::api::{sift_f2s_foreach_summary, sift_f2s_lineage_prune};
 use crate::scope::store::pg::{
     sift_pg_horizon_vac_begin, sift_pg_rel_locator, sift_pg_w6a_bridge_cv_broadcast, sift_pg_w6a_bridge_lock,
@@ -25,6 +24,7 @@ use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::format::SIFT_PART_FLAG_PACKED_SLOT;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 pub mod bridge_lifecycle;
 pub use self::bridge_lifecycle::*;
 pub(super) const SIFT_BRIDGE_MAX_EXTENTS: usize = 1024;
@@ -247,9 +247,9 @@ pub(super) unsafe fn bridge_input_extents(
                     crate::pg_result(rel, || sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks));
                 }
             }
-            pg_rs_call(rel, |eb| sift_host_pg_mcxt_reset(cx, eb));
+            crate::pg_result(rel, || host_mcxt_reset(cx));
         }
-        pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx, eb));
+        crate::pg_result(rel, || host_mcxt_delete(cx));
         ok
     }
 }
@@ -581,7 +581,7 @@ pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
     unsafe {
         crate::scope::store::types::sift_pg_horizon_vac_end(rel);
         drop(old);
-        pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx.cast(), eb));
+        crate::pg_result(rel, || host_mcxt_delete(cx.cast()));
     }
     if all_read {
         unsafe {

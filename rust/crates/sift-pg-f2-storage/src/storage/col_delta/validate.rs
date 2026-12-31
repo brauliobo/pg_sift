@@ -10,7 +10,7 @@ use crate::f2::storage::col_delta::{
     sift_cd_pg_move_deleted_try, sift_cd_pg_part_tail_read_captured_try, sift_cd_pg_store_spec_try,
     sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write, sift_cd_pg_validate_consts,
     sift_cd_pg_validate_locate_try, sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init,
-    sift_host_pg_mcxt_create_small, sift_r3_host_alloc_exact_cx,
+    sift_r3_host_alloc_exact_cx,
 };
 use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_delete};
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
@@ -510,8 +510,7 @@ unsafe fn locate_member_cb(
 pub unsafe extern "C" fn sift_cdi_validation_begin(snapshot: *mut sift_abi::HostSnap) -> *mut SiftCdiValidation {
     run_pg_out(ptr::null_mut(), ptr::null_mut(), || unsafe {
         let cur = sift_cd_pg_mcxt_op(0, ptr::null_mut());
-        let mut cx = ptr::null_mut();
-        sift_pg_base::host_result!(sift_host_pg_mcxt_create_small(cur, c"sift validation remaps".as_ptr(), &mut cx))?;
+        let cx = sift_pg_base::pg::mcxt::mcxt_create_small(cur, c"sift validation remaps")?;
         let visit = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
             sift_r3_host_alloc_exact_cx(cx, c"sift f2 visit".as_ptr(), out, eb)
         })

@@ -9,6 +9,7 @@ use sift_abi::handles::{
 use sift_abi::{
     HostCallInfo, HostMemCtx, HostPlannerInfo, HostRelOptInfo, PgExecutorState, PgTupleDesc, SiftErrBuf, SiftStatus,
 };
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::sys::pg::{HeapTupleData, ParallelContext, RangeTblEntry, ReturnSetInfo};
 
@@ -77,19 +78,10 @@ pub(super) fn check_output_info(oid: i32) -> TestResult<u32> {
     Ok(out as u32)
 }
 pub(super) fn check_mcxt_create() -> TestResult<*mut HostMemCtx> {
-    let mut ctx = ptr::null_mut();
-    call_host(|err| unsafe {
-        sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small(
-            sift_pg_base::pg::mcxt_current(),
-            c"sift test ctx".as_ptr(),
-            &mut ctx,
-            err,
-        )
-    })?;
-    Ok(ctx)
+    unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(ptr::null_mut(), c"sift test ctx") }
 }
 pub(super) fn check_mcxt_delete(ctx: *mut HostMemCtx) -> TestResult<()> {
-    call_host(|err| unsafe { sift_pg_base::pg::externs::sift_host_pg_mcxt_delete(ctx, err) })
+    unsafe { host_mcxt_delete(ctx) }
 }
 pub(super) fn check_zone() -> TestResult<*mut ZoneOff> {
     let mut out = ptr::null_mut();

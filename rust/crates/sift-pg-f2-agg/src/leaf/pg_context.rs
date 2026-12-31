@@ -84,7 +84,11 @@ pub unsafe fn sift_r3_pg_mcxt_create(
     r_ptr2.cast()
 }
 pub unsafe fn sift_f2as_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) {
-    let _ = unsafe { crate::common::sift_host_pg_mcxt_delete(cx, err) };
+    unsafe {
+        if let Err(e) = sift_pg_base::pg::mcxt::host_mcxt_delete(cx) {
+            sift_pg_base::guard::write_error(err, &e);
+        }
+    }
 }
 pub unsafe fn sift_r3_pg_cache_delete_context(cx: *mut HostMemCtx, err: *mut SiftErrBuf) {
     let _ = unsafe { scan::sift_pg_f2scan_cache_delete_context(cx.cast(), err) };

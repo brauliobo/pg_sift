@@ -1,8 +1,5 @@
-use crate::abi::bm::{
-    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_si_init,
-};
-use crate::common::host_out;
-use crate::common::{check_host_st, zero_si};
+use crate::abi::bm::{sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_si_init};
+use crate::common::zero_si;
 use crate::core::SIFT_COL_UNIT_MAX_ROWS;
 use crate::pagg::read::sift_cpagg_elem_cube;
 use crate::pagg::types::SiftCAggC;
@@ -21,6 +18,7 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 /* ---------- FFI entrypoints for seg/net.c ---------- */
 pub unsafe fn sift_rs_cseg_live_dead(
     seg: *mut SiftColSegmentC,
@@ -151,20 +149,16 @@ pub unsafe fn sift_rs_cseg_net_build(
         let mut blobs: Vec<u8> = Vec::new();
         let mut cube = zero_si();
         let mut ecube = zero_si();
-        let mut eb = SiftErrBuf::default();
         let cur = sift_r3_mcxt_current();
-        let cx = host_out(ptr::null_mut(), |output, err| {
-            sift_r3_mcxt_create(cur, c"sift_col net unit".as_ptr(), false, output, err)
-        })?;
+        let cx = sift_r3_mcxt_create(cur, c"sift_col net unit", false)?;
         let init_res = (|| -> Result<(), SiftError> {
             sift_r3_si_init(cur, &mut cube)?;
             sift_r3_si_init(cur, &mut ecube)?;
             Ok(())
         })();
         if let Err(e) = init_res {
-            let mut eb2 = SiftErrBuf::default();
             {
-                let _ = sift_r3_mcxt_delete(cx, &mut eb2);
+                pg_mcxt_delete(cx);
                 host_free(cube.data);
                 host_free(ecube.data);
             }
@@ -186,9 +180,9 @@ pub unsafe fn sift_rs_cseg_net_build(
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
                     net_unit(seg, u as u32, live.as_ptr(), ndead, &mut cube, &mut ecube, &mut ua)
                 };
-                let reset_st = sift_r3_mcxt_reset(cx, &mut eb);
+                let reset_res = sift_pg_base::pg::mcxt::host_mcxt_reset(cx);
                 let ok = ok_res?;
-                check_host_st(reset_st, &eb)?;
+                reset_res?;
                 if !ok {
                     continue;
                 }
@@ -209,9 +203,8 @@ pub unsafe fn sift_rs_cseg_net_build(
             }
             Ok(())
         })();
-        let mut eb2 = SiftErrBuf::default();
         {
-            let _ = sift_r3_mcxt_delete(cx, &mut eb2);
+            pg_mcxt_delete(cx);
             host_free(cube.data);
             host_free(ecube.data);
         }

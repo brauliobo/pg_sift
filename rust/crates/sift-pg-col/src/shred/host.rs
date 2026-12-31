@@ -97,16 +97,10 @@ pub unsafe fn sift_r3_shred_ctx_create(
         .map(|p| p.cast())
 }
 pub unsafe fn sift_r3_shred_ctx_delete(cx: *mut HostMemCtx) {
-    if !cx.is_null() {
-        let mut eb = SiftErrBuf::default();
-        let _ = unsafe { crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut eb) };
-    }
+    unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx) };
 }
 pub unsafe fn sift_r3_memctx_reset(cx: *mut HostMemCtx) {
-    if !cx.is_null() {
-        let mut eb = SiftErrBuf::default();
-        let _ = unsafe { crate::pg_prim::sift_host_pg_mcxt_reset(cx, &mut eb) };
-    }
+    unsafe { sift_pg_base::pg::mcxt::pg_mcxt_reset(cx) };
 }
 pub unsafe fn sift_r3_shred_call_pay_fn(pay_fn: PayFn, ev: *const c_void) -> Result<(*const c_char, u32), SiftError> {
     unsafe {

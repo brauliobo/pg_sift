@@ -71,7 +71,7 @@ pub(super) unsafe extern "C" fn route_ambuildphasename(phase: i64) -> *mut c_cha
     // SAFETY: returns phase name string for build phase `phase`.
     unsafe { pg_global::result_out(ptr::null_mut(), |out| sift_rs_col_route_ambuildphasename(phase, out)) }
 }
-pub(super) unsafe extern "C" fn col_amvalidate(_opclassoid: u32) -> bool {
+pub(super) extern "C" fn col_amvalidate(_opclassoid: u32) -> bool {
     true
 }
 unsafe extern "C" fn validate_option<const ID: c_int>(v: *const c_char) {

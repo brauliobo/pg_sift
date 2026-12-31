@@ -1,6 +1,7 @@
 use super::*;
 use crate::f2::scope::store::common::mcxt_create_switch;
 use crate::scope::store::refresh::budget::CSiftScopeRefreshBudget;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 #[cfg(feature = "testing")]
 use sift_pg_sys::pg::GetMemoryChunkSpace;
@@ -45,7 +46,7 @@ pub(super) unsafe fn build_summary_parts(
                 });
                 sift_f2s_maps_infer((&raw mut fscan).cast(), core::ptr::from_mut(cfg).cast(), (&raw mut maps).cast());
                 sift_f2s_cursor_close((&raw mut fscan).cast());
-                pg_rs_call(rel.cast(), |eb| sift_host_pg_mcxt_delete(fscan.cx, eb));
+                crate::pg_result(rel.cast(), || host_mcxt_delete(fscan.cx));
             }
         } else if par.is_null()
             || !sift_f2s_maps_possible(store.cast(), core::ptr::from_ref(cfg).cast())
@@ -214,7 +215,7 @@ pub(super) unsafe fn build_storage_summary(
             spm_free(pairs);
         }
         sift_f2s_cursor_close((&raw mut scan).cast());
-        pg_rs_call(storage.base.cast(), |eb| sift_host_pg_mcxt_delete(scan.cx, eb));
+        crate::pg_result(storage.base.cast(), || host_mcxt_delete(scan.cx));
         sift_pg_w6b_mem_end(&mut envelope);
         built_ref
     }
@@ -317,7 +318,7 @@ pub(crate) unsafe fn sift_f2s_build_scratch(
         let built_ref = one(heap, rel, store, base, mr, snap);
         {
             drop(old);
-            pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx.cast(), eb));
+            crate::pg_result(rel, || host_mcxt_delete(cx.cast()));
             crate::host::sift_mem_trim_os();
         }
         built_ref

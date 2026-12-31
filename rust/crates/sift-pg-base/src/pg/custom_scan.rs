@@ -313,7 +313,7 @@ unsafe extern "C-unwind" fn next<N: CustomNode>(ss: *mut ScanState) -> *mut Tupl
     }
 }
 
-unsafe extern "C-unwind" fn accept(_: *mut ScanState, _: *mut TupleTableSlot) -> bool {
+extern "C-unwind" fn accept(_: *mut ScanState, _: *mut TupleTableSlot) -> bool {
     true
 }
 

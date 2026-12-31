@@ -3,7 +3,7 @@ use super::cache::{
     two_preagg_shared_reset_cache,
 };
 use super::run::*;
-use crate::common::{call_eb, closed, finish_out, sift_host_pg_mcxt_delete};
+use crate::common::{call_eb, closed, finish_out};
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::sink::core::sift_r3_rs_pull_begin;
 use crate::sink::granule::sift_r3_rs_pull_next;
@@ -39,6 +39,7 @@ use sift_pg_agg_exec::abi::spec::CSiftAggSpec;
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_f2_scope::scope::unnest::run::{sift_rs_unnest_batch, sift_rs_unnest_pull_end};
 use sift_pg_f2_storage::storage::leaf::custom_scan::{
     agg_star_open_raw, derived_list_unlock, preagg_stored_close_list,
@@ -336,7 +337,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                 Ok((runs, ctxs, cache_cx, span_cx, part_mem))
             })() {
                 Ok(v) => v,
-                Err(e) => return closed(Err(e), pg_try(|eb| sift_host_pg_mcxt_delete(sh_cx, eb))),
+                Err(e) => return closed(Err(e), host_mcxt_delete(sh_cx)),
             };
             let mut allow_bail_all = true;
             let mut served = Vec::with_capacity(n);
@@ -758,7 +759,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
             }
             (crate::host().sift_mem_end)((&raw mut sh.part_mem).cast());
             drop(sh);
-            if let Err(e) = pg_try(|eb| sift_host_pg_mcxt_delete(sh_cx, eb))
+            if let Err(e) = host_mcxt_delete(sh_cx)
                 && cl_res.is_ok()
             {
                 cl_res = Err(e);

@@ -2,8 +2,8 @@ use super::SEC_SCOPE_HDR;
 use super::ctree_flip::{sift_rs_f2b_ctree_populate_reader, sift_rs_f2b_ctree_validate_hdr};
 use super::pack_open::sift_rs_f2b_ctree_open;
 use super::pg_leaf::{
-    sift_f2b_hook_ctree_packed_read, sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_corrupt,
-    sift_pg_part_open, sift_pg_part_section, sift_pg_part_set_read_page_if_unset, sift_pg_rel_locator_hash,
+    sift_f2b_hook_ctree_packed_read, sift_host_current_mcxt, sift_pg_corrupt, sift_pg_part_open, sift_pg_part_section,
+    sift_pg_part_set_read_page_if_unset, sift_pg_rel_locator_hash,
 };
 use crate::c::sift_host_free;
 use crate::f2::consts::{SEC_SCOPE_COW_DIR, SEC_SCOPE_ROOT, SIFT_SMETA_OPEN_NO_CACHE_PUT};
@@ -26,6 +26,7 @@ use core::ptr;
 use sift_abi::ffi::CSiftManifestScopeRef;
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use std::ffi::CString;
 /* ---- pack & chunk_tree_open ---- */
 unsafe extern "C" fn ctree_close_cb(_arg: *mut c_void) {}
@@ -83,7 +84,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_open_part_run(
         if ok {
             (*m.cast::<SiftScopeMetaC>()).owner = cx;
         } else {
-            sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_delete(cx, err))?;
+            host_mcxt_delete(cx)?;
         }
         *ok_out = ok;
         Ok(())

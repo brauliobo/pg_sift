@@ -1,9 +1,5 @@
-use super::error::pg_try;
-use super::externs::{
-    CurrentMemoryContext, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextReset, sift_host_pg_mcxt_delete,
-    sift_host_pg_mcxt_reset,
-};
-use super::{Pg, PgError, guard};
+use super::externs::{CurrentMemoryContext, MemoryContextDelete, MemoryContextMemAllocated, MemoryContextReset};
+use super::{McxtOps, Pg, PgError, guard};
 use core::{
     ffi::{CStr, c_void},
     marker::PhantomData,
@@ -175,28 +171,34 @@ pub unsafe fn host_mcxt_reset(cx: *mut HostMemCtx) -> Result<(), SiftError> {
     if cx.is_null() {
         return Ok(());
     }
-    pg_try(|eb| unsafe { sift_host_pg_mcxt_reset(cx, eb) })
+    Ok(guard(|| unsafe { MemoryContextReset(cx) })?)
 }
 #[inline]
 pub unsafe fn host_mcxt_delete(cx: *mut HostMemCtx) -> Result<(), SiftError> {
     if cx.is_null() {
         return Ok(());
     }
-    pg_try(|eb| unsafe { sift_host_pg_mcxt_delete(cx, eb) })
+    Ok(guard(|| unsafe { MemoryContextDelete(cx) })?)
 }
 #[inline]
 pub unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
-    if !cx.is_null() {
-        let mut eb = sift_abi::SiftErrBufUninit::new();
-        let _ = unsafe { sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr()) };
-    }
+    let _ = unsafe { host_mcxt_reset(cx) };
 }
 #[inline]
 pub unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
-    if !cx.is_null() {
-        let mut eb = sift_abi::SiftErrBufUninit::new();
-        let _ = unsafe { sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr()) };
-    }
+    let _ = unsafe { host_mcxt_delete(cx) };
+}
+/// A small context below the current one.
+pub fn mcxt_create_small_here(name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> {
+    // SAFETY: no parent is given.
+    unsafe { mcxt_create_small(core::ptr::null_mut(), name) }
+}
+/// A small context below `parent`, or below the current one when `parent` is null.
+///
+/// # Safety
+/// A `parent` that is not null is a live context.
+pub unsafe fn mcxt_create_small(parent: *mut HostMemCtx, name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> {
+    Ok(PgMemCtx::small(unsafe { McxtRef::from_raw(parent) }, name)?.into_raw())
 }
 pub fn pg_alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = sift_abi::SiftErrBuf::default();

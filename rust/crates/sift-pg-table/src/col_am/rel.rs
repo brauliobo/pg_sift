@@ -8,7 +8,7 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::SiftColDef;
-use sift_pg_base::host_result;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::quarantine::CQuarShmView;
 use std::collections::HashMap;
@@ -225,10 +225,10 @@ pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftE
             (st.plan_memo, dcx, ccx)
         });
         if !cx.is_null() {
-            host_result!(sift_r3_rel_delete_mcxt_try(cx))?;
+            host_mcxt_delete(cx)?;
         }
         if !dirty_rel_cx.is_null() {
-            host_result!(sift_r3_rel_reset_mcxt_try(dirty_rel_cx))?;
+            host_mcxt_reset(dirty_rel_cx)?;
             PLAN_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 st.rel_cache.clear();
@@ -236,7 +236,7 @@ pub unsafe fn sift_rs_col_plan_end(started: bool) -> Result<(), sift_host::SiftE
             });
         }
         if !dirty_cache_cx.is_null() {
-            host_result!(sift_r3_rel_reset_mcxt_try(dirty_cache_cx))?;
+            host_mcxt_reset(dirty_cache_cx)?;
             PLAN_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 st.cache_seq = st.cache_seq.wrapping_add(1);
@@ -321,7 +321,7 @@ pub unsafe fn sift_rs_col_plan_cache_memo(
                     cell.borrow_mut().cache_cx = cx;
                 });
             } else if need_reset {
-                host_result!(sift_r3_rel_reset_mcxt_try(cx))?;
+                host_mcxt_reset(cx)?;
                 PLAN_STATE.with(|cell| {
                     let mut st = cell.borrow_mut();
                     st.cache_seq = st.cache_seq.wrapping_add(1);
@@ -404,7 +404,7 @@ pub unsafe fn sift_rs_col_plan_rel(
         }
         if need_reset && !can_store {
             let existing = PLAN_STATE.with(|cell| cell.borrow().rel_cache_cx);
-            host_result!(sift_r3_rel_reset_mcxt_try(existing))?;
+            host_mcxt_reset(existing)?;
             PLAN_STATE.with(|cell| {
                 let mut st = cell.borrow_mut();
                 st.rel_cache.clear();
@@ -425,7 +425,7 @@ pub unsafe fn sift_rs_col_plan_rel(
                 new_cx
             } else if need_reset {
                 let existing = PLAN_STATE.with(|cell| cell.borrow().rel_cache_cx);
-                host_result!(sift_r3_rel_reset_mcxt_try(existing))?;
+                host_mcxt_reset(existing)?;
                 PLAN_STATE.with(|cell| {
                     let mut st = cell.borrow_mut();
                     st.rel_cache.clear();
@@ -490,6 +490,3 @@ pub unsafe fn sift_rs_col_plan_rel(
     }
 }
 use crate::types::{sift_cpg_mcxt_current as sift_r3_rel_current_mcxt, sift_cpg_rel_oid};
-use sift_pg_base::pg::externs::{
-    sift_host_pg_mcxt_delete as sift_r3_rel_delete_mcxt_try, sift_host_pg_mcxt_reset as sift_r3_rel_reset_mcxt_try,
-};

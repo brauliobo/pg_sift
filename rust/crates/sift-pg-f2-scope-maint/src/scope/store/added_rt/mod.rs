@@ -33,9 +33,8 @@ use crate::f2::cube::overlay::{
 };
 use crate::scope::store::delta::rt::{
     SIFT_F2S_SRC_CACHED_SLAB, SIFT_F2S_SRC_PART, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH,
-    sift_host_pg_mcxt_reset, sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in, sift_pg_f2_rel_key_info,
-    sift_pg_over_cached_slab_cells, sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store,
-    sift_pg_over_pairs_get, sift_pg_rowbuf_copy_cells,
+    sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in, sift_pg_f2_rel_key_info, sift_pg_over_cached_slab_cells,
+    sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store, sift_pg_over_pairs_get, sift_pg_rowbuf_copy_cells,
 };
 use crate::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest};
@@ -44,6 +43,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CRelFileLocator;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
 fn merge_added_cube(
     sc: &ScopeHandle,
@@ -733,7 +733,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
                 out_cx,
             );
             drop(_mcxt);
-            let r2 = sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_reset(cx, err));
+            let r2 = host_mcxt_reset(cx);
             return r1.and(r2);
         }
         if (g0.src & SIFT_F2S_SRC_PART) == 0 {
@@ -758,7 +758,7 @@ pub(crate) unsafe fn sift_f2b_hook_added_cells_group(
         let r1 =
             sift_rs_f2b_granule_cells(p, slot_ptr.cast(), g0.g, pk.as_ptr(), cnt, as_rows, leaves, nl, cells, out_cx);
         drop(_mcxt);
-        let r2 = sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_reset(cx, err));
+        let r2 = host_mcxt_reset(cx);
         r1.and(r2)
     }
 }

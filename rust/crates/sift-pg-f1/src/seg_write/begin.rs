@@ -18,7 +18,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_colw_begin(
@@ -35,9 +34,7 @@ pub unsafe fn sift_rs_colw_begin(
         if schema.is_null() || out.is_null() {
             return Err(invalid_err("sift_colw_begin: null argument"));
         }
-        let mcxt = host_out(ptr::null_mut(), |output, err| {
-            sift_r3_mcxt_create(parent, c"sift col segment writer".as_ptr(), true, output, err)
-        })?;
+        let mcxt = sift_r3_mcxt_create(parent, c"sift col segment writer", true)?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let res = (|| -> Result<*mut ColSegWriter, SiftError> {
             sift_host_pin_heap();
@@ -54,7 +51,7 @@ pub unsafe fn sift_rs_colw_begin(
                 (c"sift col writer dict", &mut dcxt),
                 (c"sift col writer points", &mut pcxt),
             ] {
-                host_result!(sift_r3_mcxt_create(mcxt, name.as_ptr(), true, dst))?;
+                *dst = sift_r3_mcxt_create(mcxt, name, true)?;
             }
             let sw = host_out(ptr::null_mut(), |output, err| sift_r3_sw_begin(wt, seg_gen, output, err))?;
             let (

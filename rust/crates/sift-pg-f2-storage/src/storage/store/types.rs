@@ -543,15 +543,7 @@ impl StoreMcxtGuard {
         parent: *mut sift_abi::HostMemCtx,
         name: &'static core::ffi::CStr,
     ) -> Result<Self, SiftError> {
-        let mut cx = core::ptr::null_mut();
-        unsafe {
-            sift_pg_base::host_result!(crate::f2::storage::col_delta::sift_host_pg_mcxt_create_small(
-                context_or_current(parent),
-                name.as_ptr(),
-                &mut cx
-            ))
-        }?;
-        Ok(Self::owned(cx))
+        unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(parent, name) }.map(Self::owned)
     }
     pub fn switch_to(&mut self) {
         self.prev = Some(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.cx) });

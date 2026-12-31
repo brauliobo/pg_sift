@@ -3,7 +3,7 @@ use super::ent_rt::sift_f2s_decode_cols;
 use super::hooks_exec2::sift_rs_f2b_match_member_batch;
 use super::mem_replace::{sift_rs_f2b_mem_bytes, sift_rs_f2b_mem_hold, sift_rs_f2b_mem_release};
 use super::ops_api::{sift_f2s_mem_bytes, sift_f2s_mem_hold, sift_f2s_mem_release};
-use super::pg_leaf::{sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
+use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::slot_abi::{CScopeRowsFull, sift_pg_w5a_part_overlaps, sift_pg_w5a_store_time_cols, slot_part_open};
 use super::slot_meta_rt::{sift_f2s_granule_excl, sift_f2s_slot_gdir, sift_f2s_slot_phys, sift_f2s_slot_zone};
 use super::structs::CScopeParts;
@@ -23,6 +23,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_NONE};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -331,10 +332,10 @@ unsafe fn members_cubes_scan_inner(
                     }
                 }
                 drop(_mcxt);
-                crate::call_host_ptr(|eb| crate::scope::store::delta::rt::sift_host_pg_mcxt_reset(cx, eb))?;
+                host_mcxt_reset(cx)?;
             }
         }
-        crate::call_host_ptr(|eb| sift_host_pg_mcxt_delete(cx, eb))?;
+        host_mcxt_delete(cx)?;
         if !mem.is_null() {
             sift_f2s_mem_release(mem.cast());
         }

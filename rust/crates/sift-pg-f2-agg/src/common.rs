@@ -119,7 +119,6 @@ sift_pg_base::pg_extern! {
 }
 pub(crate) use sift_pg_base::pg::externs::{TransactionIdDidCommit, get_rel_relkind, pfree};
 pub(crate) use sift_pg_base::pg::externs::{bms_is_member, sift_f2agg_mcxt_create};
-pub use sift_pg_base::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 pub(crate) use sift_pg_col::am::tramps_b::sift_col_index_stale;
 #[inline]
 pub(crate) fn call_eb<T>(f: impl FnOnce(*mut SiftErrBuf) -> T) -> Result<T, sift_host::SiftError> {

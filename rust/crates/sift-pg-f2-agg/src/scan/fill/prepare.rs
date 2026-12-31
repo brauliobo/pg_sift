@@ -4,7 +4,7 @@ use super::{
     ensure_col_buf, ensure_col_leaves_impl, fill_one_col_impl, fill_scan_tidvec, raise_at_impl,
 };
 use crate::common::{call_eb, result_to_status};
-use crate::scan::fill::pg_scan::{sift_host_pg_mcxt_reset, sift_pg_sf_quals_read, sift_pg_sf_stat_op};
+use crate::scan::fill::pg_scan::{sift_pg_sf_quals_read, sift_pg_sf_stat_op};
 use crate::scan::fill::scan::filter::{cut_equi_filter_impl, pipe_raise_row_impl};
 use crate::source::pred::CColView;
 use core::ffi::c_int;
@@ -19,6 +19,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::filter_eval::{sift_clause_pred_reach, sift_clause_union_rows};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_WORDS;
 #[inline]
@@ -195,7 +196,7 @@ pub(crate) unsafe fn fold_prepare_impl(
         ) = {
             let sr = &mut *s;
             if !sr.batch_cx.is_null() {
-                sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(sr.batch_cx, eb))?;
+                host_mcxt_reset(sr.batch_cx)?;
             }
             sr.read_again.fill(0);
             sr.doc_cache = ptr::null_mut();

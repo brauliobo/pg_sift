@@ -3,7 +3,7 @@ use super::build_rt::{sift_f2s_decide, sift_f2s_spec_init, use_l1_meas_only};
 use super::ops_api::sift_f2s_mem_open;
 use super::pair_pages_rt::{sift_f2s_pair_attach, sift_f2s_pair_share};
 use super::pairs_probe::sift_f2s_pair_bytes;
-use super::pg_leaf::{sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
+use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::storage_api::{sift_f2s_build_pairs, sift_f2s_key_map};
 use super::structs::CScopeParts;
 use crate::c::sift_host_free;
@@ -29,6 +29,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::fuse_plan::{compute_flush_order, fuse_header_layout, plan_dim_pack_layout};
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{FileSet, ParallelContext};
 mod fused_build_finish;
@@ -392,7 +393,7 @@ unsafe fn fuse_decide_inner(
             false
         };
         drop(old);
-        crate::call_host_ptr(|eb| sift_host_pg_mcxt_delete(dcx.cast(), eb))?;
+        host_mcxt_delete(dcx.cast())?;
         if !packed {
             return Ok(false);
         }

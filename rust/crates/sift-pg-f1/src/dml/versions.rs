@@ -1,5 +1,5 @@
 //! The insert versions of rows in segments that are not frozen yet.
-use crate::dml::c_prims::{mcxt_create_small, rd_at, rel_off};
+use crate::dml::c_prims::{mcxt_create_small_here, rd_at, rel_off};
 use crate::dml::gcache::with_gcache;
 use crate::dml::leaf::SIFT_SB_PAGES;
 use crate::dml::mvcc::unit_inserts;
@@ -8,7 +8,6 @@ use crate::dml::seg_maint::segs_of;
 use crate::dml::segment::OpenSegment;
 use crate::store::types::CSiftSegEntry;
 use core::ffi::c_void;
-use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, HostTableState};
 use sift_host::SiftError;
 use sift_pg_base::pg::PgMemCtx;
@@ -38,7 +37,7 @@ fn is_unfrozen(s: &CSiftSegEntry) -> bool {
 /// # Safety
 /// `rel` is open.
 unsafe fn read_group(rel: *mut HostRel, entry: &CSiftSegEntry) -> Result<F1VerGroup, SiftError> {
-    let cx = mcxt_create_small(ptr::null_mut(), c"sift_table versions")?;
+    let cx = mcxt_create_small_here(c"sift_table versions")?;
     // SAFETY: the context is new, and the segment closes before it is deleted.
     let (_own, mut seg) = unsafe { (PgMemCtx::from_owned(cx), OpenSegment::open(rel, entry, cx)?) };
     let sbs: Vec<u32> = seg.units().iter().map(|u| u.id).collect();

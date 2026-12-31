@@ -16,7 +16,6 @@ use crate::scope::store::cow::root::{
     CScopeChunkExtent, sift_rs_f2b_cow_root_crc, sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_root_read,
     sift_rs_f2b_write_object, sift_rs_f2b_write_root_header,
 };
-use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
 use crate::scope::store::hooks_exec2::sift_rs_f2b_cow_unretained_extents;
 use crate::scope::store::io_api::sift_f2s_unnamed_written;
 use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_part};
@@ -38,6 +37,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 /* ---- Direct Rust implementations of cow_root_ffi hooks ---- */
 pub(crate) unsafe fn sift_f2b_hook_cow_obj_init(
     obj: *mut CScopeObjectOutput,
@@ -199,7 +199,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
                 })?;
             } else {
                 rd.part = ptr::null_mut();
-                crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(rd.cx, err))?;
+                host_mcxt_reset(rd.cx)?;
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(rd.cx);
             let ex_c = CScopeChunkExtent {
@@ -530,7 +530,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
                 if dnb > 0 {
                     all.extend_from_slice(sift_pg_base::guard::opt_slice(dt, dnb.max(0) as usize));
                 }
-                status = crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(cx, err));
+                status = host_mcxt_reset(cx);
                 if status.is_err() {
                     break;
                 }

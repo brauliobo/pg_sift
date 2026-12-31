@@ -1,11 +1,12 @@
 use super::layout::ScanState;
-use crate::common::{err_failed, host_alloc_in, sift_f2e_pg_pdel_idx_has, sift_host_pg_mcxt_delete};
+use crate::common::{err_failed, host_alloc_in, sift_f2e_pg_pdel_idx_has};
 use crate::leaf::pg::{
     CF2Batch, CSiftLazyGranule, SIFT_COL_TID_IDX, sift_f2agg_mcxt_create, sift_f2as_pg_call_f2_sink,
     sift_f2as_pg_dv_mask64, sift_f2as_pg_err_raise, sift_f2as_pg_gran_read, sift_f2as_pg_lazy_gran_load,
     sift_f2as_pg_lazy_gran_open, sift_f2as_pg_part_tail_read_ver, sift_f2as_pg_pfree, sift_f2as_pg_pin_aux,
     sift_f2as_pg_pin_exc, sift_r3_pg_cache_delete_context,
 };
+use crate::leaf::pg_context::sift_f2as_pg_mcxt_delete;
 use crate::scan::verdict::sift_f2_row_verdict;
 use crate::source::pred::eval::sift_f2_undecided;
 use crate::source::pred::{CColView, V_MAYBE, V_NO, V_YES};
@@ -390,7 +391,7 @@ pub(crate) unsafe fn rescan_end_impl(s: *mut c_void, err: &mut SiftErrBuf) {
         }
         let state = &mut *s.cast::<ScanState>();
         if let Some(sc) = state.rescan.as_ref() {
-            sift_host_pg_mcxt_delete(sc.cx, err);
+            sift_f2as_pg_mcxt_delete(sc.cx, err);
             state.rescan = ptr::null_mut::<SiftRescanScan>();
         }
     }
@@ -530,7 +531,7 @@ unsafe fn fill_granule(
         }
         let tmp_cx = sift_f2agg_mcxt_create(ptr::null_mut(), c"sift f2 rescan decode".as_ptr(), err);
         if err_failed(err) || tmp_cx.is_null() {
-            sift_host_pg_mcxt_delete(cx, err);
+            sift_f2as_pg_mcxt_delete(cx, err);
             return ptr::null_mut();
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp_cx);
@@ -581,16 +582,16 @@ unsafe fn fill_granule(
         }
         drop(_old_mcxt);
         if err_failed(err) {
-            sift_host_pg_mcxt_delete(tmp_cx, err);
-            sift_host_pg_mcxt_delete(cx, err);
+            sift_f2as_pg_mcxt_delete(tmp_cx, err);
+            sift_f2as_pg_mcxt_delete(cx, err);
             return ptr::null_mut();
         }
         let gr_ptr = (host_alloc_in(cx, size_of::<RcGranule>(), 8, true)).cast::<RcGranule>();
         if gr_ptr.is_null() {
             if !tmp_cx.is_null() {
-                sift_host_pg_mcxt_delete(tmp_cx, err);
+                sift_f2as_pg_mcxt_delete(tmp_cx, err);
             }
-            sift_host_pg_mcxt_delete(cx, err);
+            sift_f2as_pg_mcxt_delete(cx, err);
             return ptr::null_mut();
         }
         let gr = &mut *gr_ptr;
@@ -600,9 +601,9 @@ unsafe fn fill_granule(
         gr.leaves = sift_r3_pg_bms_copy(cx, sc.leaves, err);
         if err_failed(err) {
             if !tmp_cx.is_null() {
-                sift_host_pg_mcxt_delete(tmp_cx, err);
+                sift_f2as_pg_mcxt_delete(tmp_cx, err);
             }
-            sift_host_pg_mcxt_delete(cx, err);
+            sift_f2as_pg_mcxt_delete(cx, err);
             return ptr::null_mut();
         }
         let tv = opt_slice(tids, nu);
@@ -616,10 +617,10 @@ unsafe fn fill_granule(
             ok = col_keep(cx, rc, opt_slice(vals.add(i * nu), nu), opt_slice(nulls.add(i * nu), nu));
         }
         if !tmp_cx.is_null() {
-            sift_host_pg_mcxt_delete(tmp_cx, err);
+            sift_f2as_pg_mcxt_delete(tmp_cx, err);
         }
         if !ok {
-            sift_host_pg_mcxt_delete(cx, err);
+            sift_f2as_pg_mcxt_delete(cx, err);
             return ptr::null_mut();
         }
         gr_ptr
@@ -692,7 +693,7 @@ pub(crate) unsafe fn rescan_granule_impl(
                     rp.slot[slot_idx].cx = ptr::null_mut();
                     sift_r3_pg_cache_delete_context(old_cx, err);
                     if err_failed(err) {
-                        sift_host_pg_mcxt_delete(gr_val.cx, err);
+                        sift_f2as_pg_mcxt_delete(gr_val.cx, err);
                         return;
                     }
                 }
@@ -706,7 +707,7 @@ pub(crate) unsafe fn rescan_granule_impl(
         let gr_cols = opt_slice(gr_copy.col, nleaf);
         let Some(key_col) = gr_cols.get(sc.key_pos as usize) else {
             if !kept {
-                sift_host_pg_mcxt_delete(gr_copy.cx, err);
+                sift_f2as_pg_mcxt_delete(gr_copy.cx, err);
             }
             return;
         };
@@ -764,7 +765,7 @@ pub(crate) unsafe fn rescan_granule_impl(
             !err_failed(err) && !dg.is_null() && sift_f2as_pg_dv_mask64(dg, snap, dead.as_mut_ptr(), err) > 0;
         if err_failed(err) {
             if !kept {
-                sift_host_pg_mcxt_delete(gr_copy.cx, err);
+                sift_f2as_pg_mcxt_delete(gr_copy.cx, err);
             }
             return;
         }
@@ -818,7 +819,7 @@ pub(crate) unsafe fn rescan_granule_impl(
             sift_f2as_pg_call_f2_sink(s, &batch, err);
         }
         if !kept {
-            sift_host_pg_mcxt_delete(gr_copy.cx, err);
+            sift_f2as_pg_mcxt_delete(gr_copy.cx, err);
         }
     }
 }

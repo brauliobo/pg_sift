@@ -270,7 +270,7 @@
 4	fn	sift_f2a_scpool_write_init
 18	fn	sift_f2a_scsort_init_time
 8	fn	sift_f2a_sec_call_read
-23	fn	sift_f2b_dim_granule
+22	fn	sift_f2b_dim_granule
 11	fn	sift_f2b_hook_cow_plan_read_packed
 17	fn	sift_f2b_hook_delta_key_ctx
 7	fn	sift_f2b_hook_dim_repalloc

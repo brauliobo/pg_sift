@@ -1,6 +1,6 @@
 use super::fused_dist::{FusedDistGroup, build_fused_dist_groups};
 use super::par::{TwoFoldGran, two_agg_desc_at, two_preagg_cell_accs_with_descs, two_preagg_scale_accs};
-use crate::common::{err_failed, result_to_status, sift_host_pg_mcxt_reset};
+use crate::common::{err_failed, result_to_status};
 use crate::preagg::dist::sift_agg_preagg_dist_dvals_grow;
 use crate::preagg::elem::dicts::put_dict_vals;
 use crate::preagg::elem::sift_agg_preagg_dict_str_vec;
@@ -115,7 +115,9 @@ impl RsTwoFoldHost<'_> {
     pub(super) unsafe fn batch_reset_impl(&mut self) {
         unsafe {
             if !self.ctx.sp.batch_cx.is_null() {
-                let _ = sift_host_pg_mcxt_reset(self.ctx.sp.batch_cx, self.err);
+                if let Err(e) = sift_pg_base::pg::mcxt::host_mcxt_reset(self.ctx.sp.batch_cx) {
+                    sift_pg_base::guard::write_error(self.err, &e);
+                }
             }
             for c in 0..((&*self.ctx.u).nel.max(0) as usize) {
                 opt_slice_mut(self.ctx.ev[c].valid, TWO_VEC_WORDS).fill(0);

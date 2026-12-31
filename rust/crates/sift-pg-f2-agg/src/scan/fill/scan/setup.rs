@@ -3,8 +3,7 @@ use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JVIRT_VATT, SIFT_COL_A
 pub(crate) use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SVD_PG_EXPR};
 use crate::scan::fill::member::{member_end_impl, member_new_impl};
 use crate::scan::fill::pg_scan::{
-    get_typlenbyval_pg, pg_mcxt_create_exact, scan_open_bq, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete,
-    sift_pg_scan_rel_meta,
+    get_typlenbyval_pg, pg_mcxt_create_exact, scan_open_bq, sift_f2agg_mcxt_create, sift_pg_scan_rel_meta,
 };
 use crate::scan::fill::scan::filter::filter_proof_setup_impl;
 use crate::scan::fill::scan::pipe_setup::{planned_col_slots, setup_derived, setup_pipe};
@@ -34,6 +33,7 @@ use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::leaf;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -604,7 +604,7 @@ pub(crate) unsafe fn scan_end_impl(s: *mut CAggScan) -> Result<(), SiftError> {
         let sr = &mut *s;
         member_end_impl(sr)?;
         if !sr.cx.is_null() {
-            pg_try(|eb| sift_host_pg_mcxt_delete(sr.cx, eb))?;
+            host_mcxt_delete(sr.cx)?;
         }
         Ok(())
     }

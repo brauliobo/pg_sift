@@ -62,7 +62,5 @@ pub(crate) use crate::leaf::segment_callbacks::{
     sift_r3_si_init, sift_r3_sw_begin, sift_r3_sw_finish, sift_r3_sw_write, sift_r3_sw_write_file,
     sift_r3_wt_write_seghdr,
 };
-pub use crate::pg::externs::sift_host_pg_mcxt_delete as sift_r3_mcxt_delete;
-pub use crate::pg::externs::sift_host_pg_mcxt_reset as sift_r3_mcxt_reset;
 pub use crate::seg::zone_prune::{sift_lst_leaf, sift_lst_nsample, sift_lst_sampled};
 pub const SEG_HDR_EXTENTS_OFF: usize = offset_of!(SiftSegHeaderDataC, _flex_pad);

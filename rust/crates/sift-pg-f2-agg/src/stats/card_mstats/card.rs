@@ -5,10 +5,7 @@ use super::{CF2CardMStatsSrc, F2ColCardStats, card_fill_col_stats_impl, card_fol
 use crate::abi_readers::{part_hdr_dims, sec_len};
 use crate::common::{call_eb, host_alloc_in};
 pub(super) use crate::consts::SIFT_AGG_CARD_PARTS;
-use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, ScanRelation, mcxt_cur, sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete,
-    sift_pg_scan_rel_meta, sift_pg_sf_stat_op,
-};
+use crate::scan::fill::pg_scan::{CF2ScanRelMeta, ScanRelation, mcxt_cur, sift_pg_scan_rel_meta, sift_pg_sf_stat_op};
 use crate::stats::card_shm::{
     CCardShmKey, CSiftPlanCardPart, CSiftSampleGranule, card_shm_load_impl, card_shm_make_key_impl, card_shm_store_impl,
 };
@@ -331,11 +328,7 @@ unsafe fn build_view(
     nsampled: &mut c_int,
 ) -> Result<*mut SiftCardStatsView, sift_host::SiftError> {
     unsafe {
-        let mut work = ptr::null_mut();
-        let cur_cx = mcxt_cur();
-        call_eb(|eb| {
-            let _ = sift_host_pg_mcxt_create_small(cur_cx, c"sift card view".as_ptr(), &mut work, eb);
-        })?;
+        let work = sift_pg_base::pg::mcxt::mcxt_create_small(ptr::null_mut(), c"sift card view")?;
         let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work);
         let res = (|| -> Result<*mut SiftCardStatsView, sift_host::SiftError> {
             let live = plan.total_rows.saturating_sub(plan.total_dead);
@@ -477,9 +470,7 @@ unsafe fn build_view(
             Ok(ptr::addr_of_mut!(fv.view))
         })();
         drop(old_mcxt);
-        let del = call_eb(|eb| {
-            let _ = sift_host_pg_mcxt_delete(work, eb);
-        });
+        let del = sift_pg_base::pg::mcxt::host_mcxt_delete(work);
         let v = res?;
         del?;
         Ok(v)

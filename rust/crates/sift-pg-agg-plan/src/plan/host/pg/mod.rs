@@ -201,7 +201,7 @@ pg_direct!(pub(crate) huge_zero(context: Ptr, bytes: u64) -> Ptr => externs::Mem
 pg_nothrow!(pub allocated(context: Ptr, recurse: u64) -> u64 => externs::MemoryContextMemAllocated(resolve_mcxt(context), recurse != 0) as u64);
 pg_direct!(pub small_context(context: Ptr, label: ConstPtr) -> Ptr => server::AllocSetContextCreateInternal(resolve_mcxt(context), label.cast(), 0, 1024, 8 * 1024).cast());
 unsafe extern "C" {
-    #[link_name = "sift_pg_mcxt_chunk_ctx"]
+    #[link_name = "GetMemoryChunkContext"]
     fn sift_ap_chunk_context(p: Ptr) -> Ptr;
 }
 pub(crate) fn chunk_context(p: Ptr) -> Ptr {

@@ -25,6 +25,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_core::abi::SiftColDef;
 unsafe fn raise_jsonb_needs_paths(att_name: *const c_char) -> Result<(), SiftError> {
     let nm = unsafe { sift_pg_base::cstr::cstr_lossy(att_name) };
@@ -333,8 +334,7 @@ pub unsafe fn sift_r3_rel_rekey_run_try(
             }
             Ok(false)
         })();
-        let mut deb = SiftErrBuf::default();
-        let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
+        pg_mcxt_delete(cx);
         let rekeyed = run?;
         host_result!(access::sift_cm_invalidate(index.as_ptr().cast()))?;
         Ok(rekeyed)

@@ -2,7 +2,7 @@ use crate::abi::bm::SIFT_COL_FORMAT_CALENDAR;
 use crate::abi::consts::{RELATION_RELATION_ID, SIFT_FORMAT_MAJOR};
 use crate::codec_policy::sift_cc_policy_for_columns;
 use crate::col::shred::pg::sift_shred_array_elem_ok;
-use crate::dml::c_prims::{col_off, mcxt_create_small, mcxt_delete, rd_at, rel_off, wr_at};
+use crate::dml::c_prims::{col_off, mcxt_create_small_here, mcxt_delete, rd_at, rel_off, wr_at};
 use crate::dml::common::sift_col_format_minor;
 use crate::dml::core_orch::tbl_rel_impl;
 use crate::dml::gscan_exec::schema_of_rs as gscan_schema_of_rs;
@@ -371,7 +371,7 @@ pub(crate) fn layout_ready_rs(rel: *mut HostRel, st: *mut sift_abi::HostTableSta
     Ok(())
 }
 pub(crate) fn layout_check_rs(rel: *mut HostRel) -> Result<(), SiftError> {
-    let cx = mcxt_create_small(ptr::null_mut(), c"sift_table layout check")?;
+    let cx = mcxt_create_small_here(c"sift_table layout check")?;
     let paths = declared_paths_rs(rel, 0, ptr::null())?;
     let r = layout_build_rs(rel, cx, paths.as_deref()).map(|_| ());
     let _ = mcxt_delete(cx);
@@ -390,7 +390,7 @@ pub(crate) fn schema_of_rs(
 pub unsafe extern "C" fn sift_tbl_f1_paths_check(rel: *mut HostRel, attno: i16, spec: *const c_char) {
     unsafe {
         tbl_pg_void(rel, || {
-            let cx = mcxt_create_small(ptr::null_mut(), c"sift_table paths layout")?;
+            let cx = mcxt_create_small_here(c"sift_table paths layout")?;
             let paths = declared_paths_rs(rel, attno, spec)?;
             let r = layout_build_rs(rel, cx, paths.as_deref()).map(|_| ());
             let _ = mcxt_delete(cx);
@@ -436,7 +436,7 @@ pub unsafe extern "C" fn sift_table_paths_check_rs(fcinfo: *mut sift_abi::HostCa
                     ));
                 }
                 if !spec_p.is_null() && *spec_p != 0 {
-                    let cx = mcxt_create_small(ptr::null_mut(), c"sift_table paths check")?;
+                    let cx = mcxt_create_small_here(c"sift_table paths check")?;
                     let r2 = (|| -> Result<(), SiftError> {
                         let ad = crate::table::f2::pg::shred_create(
                             cx.cast(),

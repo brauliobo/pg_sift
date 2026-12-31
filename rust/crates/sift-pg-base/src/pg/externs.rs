@@ -136,14 +136,6 @@ unsafe extern "C" {
         child: Option<unsafe extern "C" fn()>,
     ) -> c_int;
     pub fn kill(pid: c_int, sig: c_int) -> c_int;
-    pub fn sift_host_pg_mcxt_create_small(
-        parent: *mut HostMemCtx,
-        name: *const c_char,
-        out: *mut *mut HostMemCtx,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_host_pg_mcxt_reset(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_host_pg_mcxt_delete(cx: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_r3_host_rel_name(rel: *mut HostRel) -> *const c_char;
     pub fn sift_r3_host_rel_oid(rel: *mut HostRel) -> u32;
     pub fn sift_r3_host_now_us() -> i64;

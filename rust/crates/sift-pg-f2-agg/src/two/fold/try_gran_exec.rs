@@ -1,6 +1,6 @@
 use super::par::{two_preagg_batch_add, two_preagg_batch_is_sync, two_preagg_batch_sel_scratch};
 use super::par_batch::{two_preagg_batch_acquire_cx, two_preagg_batch_return_cx};
-use crate::common::{call_eb, finish_out, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, finish_out};
 use crate::map::cohort_kmap::two_preagg_filter_cells;
 use crate::preagg::dist::{
     sift_agg_preagg_dist3_cells_ok, sift_agg_preagg_elem_cal_ok, sift_agg_preagg_elem_post_vis_ok,
@@ -35,6 +35,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_preagg::comp_exec::STWO_AGG_BIN_COUNT;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_dead_rows;
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
@@ -262,7 +263,7 @@ unsafe fn two_preagg_try_cube(
             }
         }
         let gran_cx = if sync {
-            sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(ctx.gran_scratch_cx, eb))?;
+            host_mcxt_reset(ctx.gran_scratch_cx)?;
             ctx.gran_scratch_cx
         } else {
             two_preagg_batch_acquire_cx(ctx)?

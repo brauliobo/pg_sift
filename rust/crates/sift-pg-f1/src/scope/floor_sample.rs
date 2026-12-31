@@ -1,9 +1,8 @@
 use crate::abi::bm::{
     SIFT_COL_FORMAT_PRESENCE, SIFT_SCOPE_JOURNALS, SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SiftConnStampC,
-    sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
+    sift_r3_mcxt_create, sift_r3_mcxt_current,
 };
 use crate::bm25::SiftSegEntry;
-use crate::common::host_out;
 use crate::scope::SiftScopeStampsC;
 use crate::scope::fill::{
     SiftRsScopeFillExpandArgs, SiftScopeFillHeadC, sift_rs_scope_fill_begin, sift_rs_scope_fill_end,
@@ -14,6 +13,7 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::pg::{TableRows, guard};
 use sift_pg_sys::pg::{GetTransactionSnapshot, RegisterSnapshot, UnregisterSnapshot};
 const SCOPE_SAMPLE_MIN_BLOCKS: u32 = 2048;
@@ -150,7 +150,7 @@ pub unsafe fn sift_scope_floor_raise(
 pub(crate) fn create_temp_mcxt(name: &'static core::ffi::CStr) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
         let cur = sift_r3_mcxt_current();
-        host_out(ptr::null_mut(), |output, err| sift_r3_mcxt_create(cur, name.as_ptr(), false, output, err))
+        sift_r3_mcxt_create(cur, name, false)
     }
 }
 pub(crate) fn with_switched_mcxt<T>(
@@ -162,8 +162,7 @@ pub(crate) fn with_switched_mcxt<T>(
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = f(cx);
         drop(_old_mcxt);
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_r3_mcxt_delete(cx, &mut eb);
+        pg_mcxt_delete(cx);
         res
     }
 }
@@ -313,7 +312,7 @@ pub unsafe fn sift_rs_scope_precheck(heap: *mut HostRel, index: *mut HostRel) ->
             Ok(closed?)
         })();
         drop(_old_mcxt);
-        let _ = sift_r3_mcxt_delete(cx, &mut eb);
+        pg_mcxt_delete(cx);
         res
     }
 }

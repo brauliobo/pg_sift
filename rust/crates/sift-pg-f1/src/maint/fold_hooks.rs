@@ -5,8 +5,7 @@ use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact, sift_cpg_buffile_seek,
     sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_create,
     sift_cpg_mcxt_current, sift_cpg_mem_budget, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_table_close,
-    sift_cpg_table_open, sift_cpg_xid_state, sift_host_buffile_write, sift_host_pg_mcxt_delete,
-    sift_host_pg_mcxt_reset,
+    sift_cpg_table_open, sift_cpg_xid_state, sift_host_buffile_write,
 };
 use crate::common::host_out;
 use crate::dml::tomb_dv::sift_dv_decode;
@@ -35,6 +34,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 const B2_SEG_TOMB: u8 = 4;
 #[repr(C)]
 struct Fold {
@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_r3_fold_clear(st_p: *mut c_void, n: u32) -> Result<(),
                     let _ = host_result!(sift_rs_cseg_close(seg));
                     r?;
                     f.removed += rem as u64;
-                    let _ = host_result!(sift_host_pg_mcxt_reset(scx));
+                    let _ = host_mcxt_reset(scx);
                 } else if !pg::test_mutant() {
                     let mut rem = 0i64;
                     host_result!(sift_rs_cwbuf_bulkdelete(
@@ -269,7 +269,7 @@ pub(crate) unsafe fn sift_r3_fold_clear(st_p: *mut c_void, n: u32) -> Result<(),
             }
             Ok(())
         })();
-        let _ = host_result!(sift_host_pg_mcxt_delete(scx));
+        let _ = host_mcxt_delete(scx);
         sift_cpg_dir_free(snap);
         res
     }
@@ -307,7 +307,7 @@ pub(crate) unsafe fn sift_r3_fold_end(st_p: *mut c_void, dropped: bool) -> Resul
         if !f.spill.is_null() {
             host_result!(sift_cpg_buffile_close(f.spill.cast()))?;
         }
-        host_result!(sift_host_pg_mcxt_delete(f.cxt))?;
+        host_mcxt_delete(f.cxt)?;
         host_result!(sift_cpg_maint_unlock(index))?;
         Ok(total)
     }

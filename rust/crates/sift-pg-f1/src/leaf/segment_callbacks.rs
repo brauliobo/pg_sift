@@ -14,7 +14,6 @@ use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::frame::{CSiftFfiFrame, sift_ffi_frame_pop, sift_ffi_frame_push};
 use sift_pg_core::sys::root::extent::SiftExtent;
 pub(crate) const SIFT_LIVE_HDR_BYTES: u64 = 8;
-pub(crate) use crate::pg::externs::sift_host_pg_mcxt_create_small;
 pub(crate) use sift_pg_base::pg::externs::sift_pg_raise_status;
 unsafe extern "C" {
     pub(crate) fn sift_f1b1_seg_corrupt_raise(rel: *mut HostRel, seg_gen: u64, msg: *const c_char) -> !;
@@ -169,17 +168,15 @@ pub unsafe extern "C" fn sift_rs_b1_cb_u64(
 }
 pub(crate) unsafe fn sift_r3_mcxt_create(
     parent: *mut HostMemCtx,
-    name: *const c_char,
+    name: &'static core::ffi::CStr,
     small: bool,
-    out: *mut *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     unsafe {
         if small {
-            return sift_host_pg_mcxt_create_small(parent, name, out, err);
+            return sift_pg_base::pg::mcxt::mcxt_create_small(parent, name);
         }
-        let call = pg::raw::mem_allocset_create(parent.cast(), name.cast(), err);
-        cpg_out(call, out, |c| core::ptr::with_exposed_provenance_mut::<HostMemCtx>(c as usize))
+        let made = pg::run(|eb| pg::raw::mem_allocset_create(parent.cast(), name.as_ptr().cast(), eb))?;
+        Ok(core::ptr::with_exposed_provenance_mut(made as usize))
     }
 }
 pub(crate) unsafe fn sift_r3_si_init(

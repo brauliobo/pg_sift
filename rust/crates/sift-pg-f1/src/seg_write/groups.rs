@@ -1,9 +1,9 @@
 use crate::abi::bm::{
     SIFT_COL_MAX_COLS, SIFT_COLD_SCOPE, SIFT_PAGG_KEYGROUP_MINMAX_GROUPS, SIFT_PAGG_KEYGROUP_PERMILLE,
     SIFT_SUPER_KEY_ROWS, SIFT_SUPER_MAX_FAN, SIFT_SUPER_MIN_FAN, sift_r3_mcxt_create, sift_r3_mcxt_current,
-    sift_r3_mcxt_reset, sift_r3_si_init,
+    sift_r3_si_init,
 };
-use crate::common::{check_host_st, zero_si};
+use crate::common::zero_si;
 use crate::core::f1_limit;
 use crate::pagg::build::sift_cpagg_cube;
 use crate::pagg::read::sift_cpagg_decode;
@@ -19,10 +19,9 @@ use crate::table::col::runs::SiftCPaggColC;
 use crate::table::host_helpers::{host_alloc, host_free, host_realloc, si_append, si_pad, si_reset};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 const KG_ROWS_MIN: u32 = 1024;
 #[inline]
@@ -209,7 +208,7 @@ fn kg_begin(w: &mut ColSegWriter) -> Result<bool, SiftError> {
         *g.cubeoff = 0;
         g.setsoff = host_alloc(w.mcxt, (cap + 1) * size_of::<u64>(), 8, false).cast();
         *g.setsoff = 0;
-        host_result!(sift_r3_mcxt_create(w.mcxt, c"sift col key groups".as_ptr(), false, &mut g.cx))?;
+        g.cx = sift_r3_mcxt_create(w.mcxt, c"sift col key groups", false)?;
         sift_r3_si_init(w.mcxt, &mut g.cube)?;
         sift_r3_si_init(w.mcxt, &mut g.sets)?;
         w.kg = Some(g);
@@ -482,7 +481,6 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
                 return Ok(());
             }
             if g.nunits >= SIFT_SUPER_MIN_FAN {
-                let mut eb = SiftErrBuf::default();
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(g.cx);
                 let inner_res = (|| -> Result<(), SiftError> {
                     let mut sis = [zero_si(); 5];
@@ -504,9 +502,9 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
                     Ok(())
                 })();
                 drop(_old_mcxt);
-                let st = sift_r3_mcxt_reset(g.cx, &mut eb);
+                let reset_res = sift_pg_base::pg::mcxt::host_mcxt_reset(g.cx);
                 inner_res?;
-                check_host_st(st, &eb)?;
+                reset_res?;
             }
             kg_reset(&mut g);
             Ok(())

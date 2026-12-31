@@ -2,7 +2,7 @@ use super::decode::{
     ColPlan, DecodedCol, DecodedElem, ElemPlan, TargetVal, build_col_plan, col_matches, decode_col,
     get_or_open_lookup_cache, read_col_nulls, resolve_target, str_cell_bytes,
 };
-use crate::common::{err_failed, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete};
+use crate::common::{err_failed, sift_f2agg_mcxt_create};
 use crate::consts::{
     SIFT_DERIVED_LEAF_BASE, SIFT_GVIS_HEAP, SIFT_GVIS_SETTLED, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64,
 };
@@ -653,7 +653,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
         })();
 
         drop(_old_cx_mcxt);
-        let _ = sift_host_pg_mcxt_delete(tmp_cx, err);
+        crate::leaf::pg_context::sift_f2as_pg_mcxt_delete(tmp_cx, err);
         if !ok || err_failed(err) {
             return false;
         }

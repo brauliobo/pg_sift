@@ -1,7 +1,7 @@
 //! Copies rows of a table into new segments, in the order they come in.
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::core::batch::SiftColRowC;
-use crate::dml::c_prims::{dir_off, mcxt_create_default, mcxt_create_small, rd_at, rel_off};
+use crate::dml::c_prims::{dir_off, mcxt_create_default, mcxt_create_small_here, rd_at, rel_off};
 use crate::dml::core::{load_wbuf_rs, read_wbuf_page_copy_rs, rec_version, refresh_rs, st_wbufs, wbuf_page_rs};
 use crate::dml::heap_tuple::TupleRef;
 use crate::dml::leaf::{
@@ -235,7 +235,7 @@ pub(crate) unsafe fn wbuf_batch(
     cx: *mut HostMemCtx,
 ) -> Result<*mut SiftColBatchC, SiftError> {
     let layout: *const CSiftTblLayout = layout_of_rs(rel, st)?;
-    let row_cx = mcxt_create_small(ptr::null_mut(), c"sift_table batch")?;
+    let row_cx = mcxt_create_small_here(c"sift_table batch")?;
     // SAFETY: the caller keeps `rel` open with its layout, and the row context is new.
     let (_own, pages, mut rows, schema) = unsafe {
         let own = PgMemCtx::from_owned(row_cx);

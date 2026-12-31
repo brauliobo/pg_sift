@@ -1,5 +1,6 @@
 use crate::scope::store::structs::CScopeSlot;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 mod summary_build;
 pub use self::summary_build::*;
@@ -15,8 +16,7 @@ pub(super) use super::open::sift_f2s_storage_cfg;
 pub(super) use super::ops_api::{sift_f2s_list_cube_attach, sift_f2s_mem_open, sift_f2s_part_shape};
 pub(super) use super::pack_open::CSiftManifestScopeRef;
 pub(super) use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_col_meta_read_tail, sift_pg_mcxt_create,
-    sift_pg_part_read_sec_bytes,
+    sift_host_current_mcxt, sift_pg_col_meta_read_tail, sift_pg_mcxt_create, sift_pg_part_read_sec_bytes,
 };
 pub(super) use super::scan_storage::{sift_f2s_cursor_source, sift_f2s_release_made_quiet};
 pub(super) use super::slot_abi::{sift_pg_w5a_corrupt, sift_pg_w5a_part_section};
@@ -487,7 +487,7 @@ pub(crate) unsafe fn sift_f2s_input_buildable(
             ok = sift_f2s_parts_exact(&*sift_f2s_cursor_part((&raw mut scan).cast(), i));
         }
         sift_f2s_cursor_close((&raw mut scan).cast());
-        pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(scan.cx, eb));
+        crate::pg_result(rel, || host_mcxt_delete(scan.cx));
         ok && if !cfg.owner.is_null() {
             sift_f2s_cfg_deltas_clear(rel, store.cast(), cfg_ptr, ptr::null(), mr.version)
         } else {

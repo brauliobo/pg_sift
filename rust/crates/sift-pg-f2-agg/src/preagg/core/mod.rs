@@ -1,4 +1,5 @@
 use sift_abi::handles::{AggVisMap, SiftAggGroup, SiftAggStarRun, SiftAggVet};
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 pub mod abi;
 pub(crate) mod cost;
 pub mod cost_memo;
@@ -13,7 +14,7 @@ pub mod source_ledger;
 pub(crate) mod source_live;
 pub(crate) mod stored;
 pub(crate) mod stored_live;
-use crate::common::{host_free_ptr, sift_host_pg_mcxt_delete};
+use crate::common::host_free_ptr;
 use crate::preagg::dist::bind::sift_agg_preagg_find_cal_dim;
 use crate::preagg::elem::dicts::sift_agg_preagg_find_dist;
 use crate::preagg::elem::range::sift_agg_preagg_range_month_aligned;
@@ -57,7 +58,6 @@ use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
 use sift_pg_agg_plan::plan::group::root::{sift_rs_stats_rollup_advice, sift_rs_stats_rollup_needs_advice};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::path::sift_preagg_dimension_kind;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use stored::close_stored_inner;
@@ -328,7 +328,7 @@ pub(crate) unsafe fn preagg_end_inner(pa: *mut CSiftAggPreagg) -> Result<(), Sif
         let mut first_err = reported.and(totals).and(stored).err();
         for cx in [par.pcx_alt, par.pcx, par.gcx] {
             if !cx.is_null()
-                && let Err(e) = pg_try(|eb| sift_host_pg_mcxt_delete(cx, eb))
+                && let Err(e) = host_mcxt_delete(cx)
                 && first_err.is_none()
             {
                 first_err = Some(e);

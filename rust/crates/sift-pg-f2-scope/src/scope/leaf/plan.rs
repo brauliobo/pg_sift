@@ -1,7 +1,7 @@
 use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::run::abi::{CSiftScopeDerivedDim, CSiftScopeDerivedInput};
-use crate::host::{pg_mcxt_alloc, pg_mcxt_current, sift_host_pg_mcxt_delete};
+use crate::host::{pg_mcxt_alloc, pg_mcxt_current};
 use crate::scope::leaf::call_host_init;
 use crate::shared::SIFT_MEM_GEN_BLOCK;
 use core::ffi::c_int;
@@ -10,6 +10,7 @@ use core::ptr;
 use sift_abi::pg::INT4OID;
 use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_f2_storage::storage::leaf;
 pub(crate) unsafe fn open_relation(oid: u32, f0: bool, f1: bool) -> Result<*mut u8, SiftError> {
     unsafe {
@@ -270,7 +271,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                     let sb = match sb {
                         Ok(v) => v,
                         Err(e) => {
-                            sift_host_pg_mcxt_delete(scx, ptr::null_mut());
+                            pg_mcxt_delete(scx);
                             return Err(e);
                         }
                     };
@@ -289,7 +290,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                             |req, e| req.call(e),
                         )
                     };
-                    sift_host_pg_mcxt_delete(scx, ptr::null_mut());
+                    pg_mcxt_delete(scx);
                     read_res?;
                     if r.total > r.limit {
                         return Ok(None);
@@ -343,7 +344,7 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
                 leaf::primitives::MemUsed::new(memory).query();
                 leaf::primitives::MemEnd::new(memory).query();
                 mcxt.take();
-                sift_host_pg_mcxt_delete(cx, ptr::null_mut());
+                pg_mcxt_delete(cx);
                 inner
             })();
             if !is_table {

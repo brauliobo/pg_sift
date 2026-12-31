@@ -1,4 +1,3 @@
-use crate::common::sift_host_pg_mcxt_delete;
 use crate::consts::SEC_ZONES;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::preagg::filter::{CFilterAggBindInfo, CFilterPredInfo, SiftPreaggFcols};
@@ -16,6 +15,7 @@ use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_f2_storage::storage::abi::consts::{SIFT_VEC_ALIGN, SIFT_VEC_PAD};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColValue, SiftZone};
 use sift_pg_f2_storage::storage::leaf;
@@ -375,7 +375,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
         Ok((sampled, residual))
     })();
     drop(_mcxt);
-    let deleted = pg_try(|eb| unsafe { sift_host_pg_mcxt_delete(scratch, eb) });
+    let deleted = unsafe { host_mcxt_delete(scratch) };
     let (sampled, residual) = counts?;
     deleted?;
     Ok(if sampled == 0 { 1.0 } else { (residual as f64) / (sampled as f64) })

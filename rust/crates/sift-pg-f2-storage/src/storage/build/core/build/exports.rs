@@ -42,8 +42,7 @@ pub unsafe fn sift_r3_f2_build_begin(
         *b.field::<*const CF2Rel>(16) = f;
         let spec = &*f2rel_spec(f);
         *b_keys_cover_order(b) = spec.nsort <= (SIFT_BOUND_COMPS as c_int) && spec_int_keys(spec) == spec.nsort;
-        let mut rcx = ptr::null_mut();
-        sift_pg_base::host_result!(sift_r3_bld_small_allocset_try(b.cx(), c"sift f2 build row".as_ptr(), &mut rcx))?;
+        let rcx = sift_pg_base::pg::mcxt::mcxt_create_small(b.cx(), c"sift f2 build row")?;
         *b_rowcxt(b) = rcx.cast();
         *b_cells(b) = scope_alloc(((*f).ncols as usize) * core::mem::size_of::<CSiftCell>(), true)?.cast();
         *b_elem(b) = scope_alloc(((*f).ncols as usize) * 8, true)?.cast();

@@ -20,7 +20,7 @@ use super::source::{
 };
 use super::stored_live::{fill_live_checks, fold_derived};
 use crate::common::DateBounds;
-use crate::common::{call_eb, closed, host_free_ptr, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, closed, host_free_ptr};
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, sift_agg_preagg_cube_is_day_for_leaf, sift_agg_preagg_cube_is_month_for_leaf,
     sift_agg_preagg_find_date_span,
@@ -42,7 +42,7 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
 use sift_pg_agg_plan_cold::plan::maint::inspect::sift_maint_rel_obs_note_preagg;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
 use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
@@ -175,7 +175,7 @@ unsafe fn tracked_part_visible(par: &mut CSiftAggPreagg, desc: *const SiftPartDe
             return Ok(false);
         };
         let vet_snap = vet.snap;
-        pg_try(|eb| sift_host_pg_mcxt_reset(par.gcx, eb))?;
+        host_mcxt_reset(par.gcx)?;
         let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(par.gcx);
         let vis_res = (|| -> Result<bool, SiftError> {
             let mut part = ptr::null_mut();

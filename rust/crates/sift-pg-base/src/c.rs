@@ -20,7 +20,7 @@ pub unsafe fn sift_host_free<T>(ptr: *mut T) {
     unsafe { sift_host_free(ptr.cast()) }
 }
 unsafe extern "C" {
-    pub fn sift_host_interrupt_pending() -> bool;
+    pub safe fn sift_host_interrupt_pending() -> bool;
     pub fn sift_host_check_interrupts(err: *mut SiftErrBuf) -> SiftStatus;
     pub fn sift_host_alloc(
         cx: *mut HostMemCtx,
@@ -85,7 +85,7 @@ unsafe extern "C" {
     pub fn sift_host_buffile_close(f: *mut HostBufFile);
     pub fn sift_host_hash_bytes(data: *const u8, len: usize) -> u32;
     pub fn sift_host_hash_bytes_ext(data: *const u8, len: usize, seed: u64) -> u64;
-    pub fn sift_host_hash_u32_ext(k: u32, seed: u64) -> u64;
+    pub safe fn sift_host_hash_u32_ext(k: u32, seed: u64) -> u64;
     pub fn sift_host_colz_available(alg: u8) -> bool;
     pub fn sift_host_colz_bound(alg: u8, len: usize) -> usize;
     pub fn sift_host_stringinfo_append(
@@ -149,7 +149,7 @@ pub struct CAbiHost;
 impl Host for CAbiHost {
     #[inline]
     fn interrupt_pending(&self) -> bool {
-        unsafe { sift_host_interrupt_pending() }
+        sift_host_interrupt_pending()
     }
     fn check_interrupts_slow(&self) -> Result<(), SiftError> {
         c_try(|eb| unsafe { sift_host_check_interrupts(eb) })
@@ -187,7 +187,7 @@ impl Host for CAbiHost {
     }
     #[inline]
     fn hash_u32_ext(&self, k: u32, seed: u64) -> u64 {
-        unsafe { sift_host_hash_u32_ext(k, seed) }
+        sift_host_hash_u32_ext(k, seed)
     }
     fn lz4_compress(&self, src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError> {
         let mut out_len = 0usize;

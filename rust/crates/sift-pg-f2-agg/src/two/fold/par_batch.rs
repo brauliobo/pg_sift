@@ -1,6 +1,6 @@
 use super::par::*;
 use super::try_gran::{two_preagg_emit_reduced, two_preagg_fold_dist};
-use crate::common::{call_eb, closed, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, closed};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::two::core::abi::{
     CMemoryContextCallback, CTwoKeyValue, CTwoPreaggCtx, TWO_AGGA_SUM_F64_ROW, TWO_DIST_BINS, TWO_MAX_AGGS,
@@ -28,6 +28,7 @@ use sift_f2_agg::two_preagg::par_reduce::{can_worker_reduce_keys, two_preagg_gra
 use sift_f2_agg::two_preagg::worker_pool::TwoParWorkerState;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::agg_pwt_ffi::inline_helpers::fold_error;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
@@ -165,7 +166,7 @@ pub(crate) unsafe fn two_preagg_batch_acquire_cx(ctx: &mut CTwoPreaggCtx) -> Res
         if !ctx.batch.is_null() {
             let batch = &mut *ctx.batch.cast::<TwoPreaggBatchBox>();
             if let Some(cx) = batch.cx_pool.pop() {
-                sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(cx, eb))?;
+                host_mcxt_reset(cx)?;
                 return Ok(cx);
             }
         }
@@ -184,7 +185,7 @@ pub(crate) unsafe fn two_preagg_batch_return_cx(ctx: &mut CTwoPreaggCtx, cx: *mu
                 return Ok(());
             }
         }
-        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_delete(cx, eb))
+        host_mcxt_delete(cx)
     }
 }
 unsafe fn release_gran(batch: &mut TwoPreaggBatchBox, f_ptr: *mut TwoFoldGran) -> Result<(), SiftError> {
@@ -212,7 +213,7 @@ unsafe fn release_gran(batch: &mut TwoPreaggBatchBox, f_ptr: *mut TwoFoldGran) -
             batch.cx_pool.push(f.cx);
             return Ok(());
         }
-        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_delete(f.cx, eb))
+        host_mcxt_delete(f.cx)
     }
 }
 unsafe fn merge_gran(

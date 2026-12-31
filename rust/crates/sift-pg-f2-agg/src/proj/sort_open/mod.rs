@@ -1,7 +1,7 @@
 pub mod plan;
 pub(crate) mod plan_compile;
 pub(crate) mod spec;
-use crate::common::{PG_MAX_ALLOC_SIZE, call_eb, host_alloc_in, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::common::{PG_MAX_ALLOC_SIZE, call_eb, host_alloc_in};
 use crate::proj::heap::HeapRows;
 use crate::proj::merge::{HEAD_BYTES, Merge, Order, Source};
 use crate::proj::sort_exec::ext::*;
@@ -22,6 +22,7 @@ use sift_pg_agg_exec::f2_proj::{
 };
 use sift_pg_base::c::sift_host_check_interrupts;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_base::pg::{McxtOps, McxtRef};
 #[inline]
 const fn part_has_time(d: &CSiftPartDesc, slot: i32) -> bool {
@@ -204,11 +205,11 @@ unsafe fn drain_parts_topk(
                 if !part_res? {
                     return Ok(false);
                 }
-                pg_try(|eb| sift_host_pg_mcxt_reset(part_cx, eb))?;
+                host_mcxt_reset(part_cx)?;
             }
             Ok(true)
         })();
-        let del = pg_try(|eb| sift_host_pg_mcxt_delete(part_cx, eb));
+        let del = host_mcxt_delete(part_cx);
         let ok = body?;
         del?;
         Ok(ok)
@@ -414,7 +415,7 @@ unsafe fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapR
             if !drain_parts_topk(s, heap, q, &preds_vec, nproj, first_kind)? {
                 return Ok(false);
             }
-            pg_try(|eb| sift_host_pg_mcxt_delete(s.seek_cx, eb))?;
+            host_mcxt_delete(s.seek_cx)?;
             s.seek_cx = ptr::null_mut();
             s.add_kept(heap)?;
             return Ok(true);
@@ -432,7 +433,7 @@ unsafe fn open_streams(s: &mut SortScan, q: &CSiftAggProjQuery, heap: &mut HeapR
         if s.held_bytes(true) > sift_r3_pg_mem_work_half() {
             return Ok(false);
         }
-        pg_try(|eb| sift_host_pg_mcxt_delete(s.seek_cx, eb))?;
+        host_mcxt_delete(s.seek_cx)?;
         s.seek_cx = ptr::null_mut();
         if !scan_rest_into_topk(s, heap, skip, nskip, &leaves, nleaves)? {
             return Ok(false);

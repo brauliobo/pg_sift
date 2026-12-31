@@ -26,13 +26,13 @@ $(foreach t,$(F2_TESTS),$(eval XFLAGS_$(t) = $(XFLAGS_BASE)))
 XFLAGS_col/f2/tier_policy += -Wno-format-truncation
 SCOPE_CUBE_BASE = $(F2_CUBE_READ)
 
-LIB_col/f2/build/stream_row_elems = postgres/am/col/segments.c postgres/buf/store/build.c postgres/buf/tier/gbuf.c postgres/am/col/granule.c postgres/buf/page/write.c postgres/mem/context.c
+LIB_col/f2/build/stream_row_elems = postgres/am/col/segments.c postgres/buf/store/build.c postgres/buf/tier/gbuf.c postgres/am/col/granule.c postgres/buf/page/write.c
 
-LIB_col/f2/build/stage_claims = postgres/am/col/segments.c postgres/buf/store/build.c postgres/buf/tier/gbuf.c postgres/buf/page/pin.c $(PDL_BRIDGE) postgres/buf/wal/xlog.c postgres/am/col/granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c postgres/buf/store/access.c postgres/buf/wal/redo.c postgres/rt/hooks.c postgres/rt/session.c postgres/rt/sql.c postgres/buf/page/write.c postgres/mem/context.c
+LIB_col/f2/build/stage_claims = postgres/am/col/segments.c postgres/buf/store/build.c postgres/buf/tier/gbuf.c postgres/buf/page/pin.c $(PDL_BRIDGE) postgres/buf/wal/xlog.c postgres/am/col/granule.c host_pg/col_granule_ext.c host_pg/col_granule_core.c postgres/buf/store/access.c postgres/buf/wal/redo.c postgres/rt/hooks.c postgres/rt/session.c postgres/rt/sql.c postgres/buf/page/write.c
 
 LIB_col/f2/preagg/wire_compat = $(PREAGG_BUILD)
 LIB_col/f2/preagg/v2_soa_fact = $(PREAGG_BUILD)
-LIB_col/f2/build_summary = postgres/am/col/segments.c postgres/buf/store/build.c postgres/am/col/granule.c postgres/mem/context.c
+LIB_col/f2/build_summary = postgres/am/col/segments.c postgres/buf/store/build.c postgres/am/col/granule.c
 
 
 TESTS += col/f2/sip_cost

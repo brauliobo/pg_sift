@@ -422,13 +422,11 @@ pub(crate) fn gscan_begin_rs(
             arg: (&raw mut *vis_arg).cast(),
             stream: ptr::null(),
         };
-        let rowcxt = mcxt_create_small(cxt.cast(), c"sift_table group row")?;
+        let small = |name| unsafe { mcxt_create_small(cxt.cast(), name) };
+        let rowcxt = small(c"sift_table group row")?;
         let unitcxt = crate::table::f2::pg::alloc_context(cxt, !point)?;
-        let wincxt = if point {
-            mcxt_create_small(cxt.cast(), c"sift_table group window")?
-        } else {
-            crate::table::f2::pg::window_context(cxt)?.cast()
-        };
+        let wincxt =
+            if point { small(c"sift_table group window")? } else { crate::table::f2::pg::window_context(cxt)?.cast() };
         let natts = crate::table::f2::leaf_fast::natts(desc)? as usize;
         let win_rows =
             sift_rs_f1_gscan_win_rows(point, sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1) as u64, natts as c_int);

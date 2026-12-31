@@ -98,7 +98,7 @@ pub(crate) unsafe fn sift_r3_sort_pg_next(
         let _ = sift_colrow_unpack(q.add(8).cast(), schema, in_row);
         drop(_old_mcxt);
         crate::common::host_out((), |_, err| sift_rs_cbatch_add_ver(b, in_row, ver[0], ver[1], err))?;
-        crate::common::host_out((), |_, err| crate::abi::bm::sift_r3_mcxt_reset(rcx, err))?;
+        sift_pg_base::pg::mcxt::host_mcxt_reset(rcx)?;
     }
     Ok(true)
 }

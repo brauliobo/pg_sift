@@ -15,13 +15,14 @@ use super::plan_lookup::{
     CSiftAggAggPrice, CSiftAggScopeRoute, load_cand_lookup, lookup_dims_cover, lookup_rels_match, plan_cand_get,
     save_cand, spec_uses_no_lookup_elem_keys,
 };
-use crate::common::{call_eb, closed, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, closed};
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_f2_agg::preagg::source_rank::{preagg_base_scan_rows, preagg_cand_beats_best, preagg_cand_matches_query};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut sift_abi::HostRelOptInfo,
@@ -281,7 +282,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                     if scratch.is_null() {
                         scratch = call_eb(|eb| sift_f2agg_mcxt_create(old_cx, c"sift preagg plan".as_ptr(), eb))?;
                     } else {
-                        pg_try(|eb| sift_host_pg_mcxt_reset(scratch, eb))?;
+                        host_mcxt_reset(scratch)?;
                     }
                     let mut scratch_mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(scratch));
                     let mut probe = *sr;
@@ -497,7 +498,7 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 Ok(best.rows)
             })();
             if !scratch.is_null() {
-                body = closed(body, pg_try(|eb| sift_host_pg_mcxt_delete(scratch, eb)));
+                body = closed(body, host_mcxt_delete(scratch));
             }
             if base != heap {
                 body = closed(body, pp_index_close(base.cast(), NO_LOCK));

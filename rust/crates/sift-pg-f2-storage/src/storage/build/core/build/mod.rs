@@ -219,7 +219,6 @@ fn b_tiny(b: CBuildPtr) -> *mut bool {
 fn b_stage_stats(b: CBuildPtr) -> *mut c_void {
     unsafe { b.field(8312) }
 }
-pub use crate::pg::externs::sift_host_pg_mcxt_create_small as sift_r3_bld_small_allocset_try;
 #[inline]
 pub fn sift_r3_bld_lwlock_acquire(lock: *mut c_void) {
     crate::f2::storage::l0::uniq::sift_r3_uniq_lwlock_acq(lock, true);

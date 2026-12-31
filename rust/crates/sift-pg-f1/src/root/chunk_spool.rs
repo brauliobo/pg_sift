@@ -4,7 +4,6 @@ use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact, sift_cpg_buffile_seek,
     sift_cpg_buffile_tell, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_mcxt_disarm_drop,
     sift_cpg_mcxt_mem_alloc, sift_cpg_pfree, sift_cpg_strinfo_enlarge, sift_cpg_strinfo_init, sift_host_buffile_write,
-    sift_host_pg_mcxt_reset,
 };
 use crate::common::host_out;
 use crate::core::batch::{SiftColRowRefC, sift_cbatch_create, sift_cbatch_release, sift_cbatch_reset};
@@ -294,8 +293,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
         }
     }
     fn reset_write_cxt(&mut self) {
-        let mut eb = SiftErrBuf::uninit_header();
-        let _ = unsafe { sift_host_pg_mcxt_reset(self.0.data, eb.as_mut_ptr()) };
+        unsafe { sift_pg_base::pg::mcxt::pg_mcxt_reset(self.0.data) };
         self.0.batch = ptr::null_mut();
         self.0.rd.clear();
     }

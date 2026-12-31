@@ -19,7 +19,6 @@ use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeShapeC};
 use crate::f2::scope::common::SIFT_F2S_EXCL_SLOTS;
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::{CF2Store, CPreaggCubesPrefix, sift_pg_preagg_part_open};
-use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
 use crate::scope::store::dims::ent_slot::{sift_rs_f2b_extract_replaced_rows, sift_rs_f2b_match_single_day_meas};
 use crate::scope::store::dims::slot_ent::sift_rs_f2b_single_day_time;
 use crate::scope::store::over::core::CSiftMeasMask;
@@ -35,6 +34,7 @@ use sift_abi::handles::{SiftScopeDayTable, SiftScopeDictMap, SiftScopeMonthTable
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::col_delta::srv_scan::part_deltas;
 use sift_pg_f2_storage::storage::col_delta::view::{GranuleDeltas, PartDeltas};
@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
                 if s.count != 0 {
                     sift_pg_w5a_note_window(s.scan.cast());
                 }
-                sift_pg_base::guard::call_host(|eb| sift_host_pg_mcxt_reset(s.window, eb))?;
+                host_mcxt_reset(s.window)?;
                 s.zones = ptr::null_mut();
                 s.first = g;
                 s.count = (s.end - g).min(SLOT_BATCH_MAX_GRANS as u32);

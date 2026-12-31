@@ -1,3 +1,4 @@
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 mod parallel_build_worker;
 pub use self::parallel_build_worker::*;
@@ -9,9 +10,7 @@ pub(super) use super::open::sift_f2s_storage_cfg;
 pub(super) use super::ops_api::{sift_f2s_list_cube_attach, sift_f2s_mem_open};
 pub(super) use super::pair_pages_rt::{sift_f2s_pair_attach, sift_f2s_pair_share};
 pub(super) use super::pairs_probe::sift_f2s_pair_bytes;
-pub(super) use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_allocated, sift_pg_mcxt_create,
-};
+pub(super) use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_allocated, sift_pg_mcxt_create};
 pub(super) use super::scan_storage::sift_f2s_cursor_source;
 pub(super) use super::spill_handoff::{sift_handoff_writer_init, sift_handoff_writer_set_budget};
 pub(super) use super::storage_api::{sift_f2s_cursor_close, sift_f2s_cursor_part, sift_f2s_scan};
@@ -605,7 +604,7 @@ pub(super) unsafe fn participate(
         }
         close_probe(&pm);
         cx_mcxt.take();
-        pg_rs_call(storage.summaries.cast(), |e| sift_host_pg_mcxt_delete(cx, e));
+        crate::pg_result(storage.summaries.cast(), || host_mcxt_delete(cx));
     }
 }
 pub(super) unsafe fn open_merge_readers(

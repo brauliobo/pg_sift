@@ -1,6 +1,6 @@
 use crate::abi::bm::{
     SIFT_COL_FORMAT_ROOT, SIFT_COL_FORMAT_RUNS, SIFT_COL_FORMAT_SETS, SIFT_CPOINT_RECLEN, SIFT_SEC_DICT,
-    SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete,
+    SIFT_SEC_DICTIDX, SetsHeaderC, SetsLeafC, sift_r3_mcxt_create, sift_r3_mcxt_current,
 };
 use crate::pagg::types::SiftCHistDimC;
 use crate::seg::core::seg_read_impl;
@@ -10,8 +10,8 @@ use crate::table::col::runs::SiftCRunC;
 use crate::table::host_helpers::host_alloc;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 /* ---------- test.c (testing feature only) ---------- */
 pub(crate) unsafe fn sift_rs_cseg_test_super_span(
@@ -139,9 +139,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
         let map: *mut u8 = host_alloc(ptr::null_mut(), sec_len as usize, 1, false).cast();
         sift_pg_base::zero::fill_bytes(map, 1, sec_len as usize);
         let cur = sift_r3_mcxt_current();
-        let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
-            sift_r3_mcxt_create(cur, c"key table damage map".as_ptr(), true, cx, eb)
-        })?;
+        let cx = sift_r3_mcxt_create(cur, c"key table damage map", true)?;
         let res = (|| -> Result<(), SiftError> {
             let mut buf = vec![0u8; sec_len as usize];
             seg_read_impl(seg, base_off, sec_len as usize, buf.as_mut_ptr())?;
@@ -166,8 +164,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
             }
             Ok(())
         })();
-        let mut eb2 = SiftErrBuf::default();
-        let _ = sift_r3_mcxt_delete(cx, &mut eb2);
+        pg_mcxt_delete(cx);
         res?;
         *off = base_off;
         *len = sec_len;

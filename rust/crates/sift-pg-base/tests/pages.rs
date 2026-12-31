@@ -1,7 +1,7 @@
 #![cfg(all(feature = "host-pg", feature = "testing"))]
 
-#[path = "common/no_server.rs"]
-mod no_server;
+#[path = "common/no_report.rs"]
+mod no_report;
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -41,9 +41,10 @@ unsafe extern "C-unwind" fn sift_guard(
 }
 
 #[unsafe(no_mangle)]
-extern "C-unwind" fn sift_host_pg_mcxt_delete(_: *mut c_void, _: *mut c_void) -> SiftStatus {
-    SiftStatus::Ok
-}
+extern "C-unwind" fn MemoryContextReset(_: *mut c_void) {}
+
+#[unsafe(no_mangle)]
+extern "C-unwind" fn MemoryContextDelete(_: *mut c_void) {}
 
 #[repr(transparent)]
 struct Shared<T>(T);

@@ -1,6 +1,6 @@
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE};
 use crate::bm25::SiftSegEntry;
-use crate::common::{check_host_st, host_out};
+use crate::common::check_host_st;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::maint::sift_rs_cseg_find_live;
@@ -158,9 +158,8 @@ impl SiftColDeadRs {
         Ok((self.n as u64) >= thresh)
     }
     fn write_records(&self) -> Result<Option<Vec<u64>>, SiftError> {
-        let tmp_mcxt: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
-            crate::abi::bm::sift_r3_mcxt_create(self.cxt, c"sift dead addresses lookup".as_ptr(), false, output, err)
-        })?;
+        let tmp_mcxt: *mut HostMemCtx =
+            unsafe { crate::abi::bm::sift_r3_mcxt_create(self.cxt, c"sift dead addresses lookup", false) }?;
         let mut locked = false;
         let mut snap_out: *mut sift_abi::HostSnap = ptr::null_mut();
         let mut segs_out: *mut TrackSegInfoC = ptr::null_mut();
@@ -281,10 +280,11 @@ pub unsafe fn sift_rs_col_dead_begin(
 ) -> Result<(), SiftError> {
     unsafe {
         let init = sift_r3_dv_init(index, old_rel)?;
-        let cxt = host_out(ptr::null_mut(), |output, heb| {
-            let cur = sift_pg_agg_exec::sift_host_current_mcxt();
-            crate::abi::bm::sift_r3_mcxt_create(cur, c"sift dead addresses".as_ptr(), false, output, heb)
-        })?;
+        let cxt = crate::abi::bm::sift_r3_mcxt_create(
+            sift_pg_agg_exec::sift_host_current_mcxt(),
+            c"sift dead addresses",
+            false,
+        )?;
         let state = Box::new(SiftColDeadRs {
             index,
             log,

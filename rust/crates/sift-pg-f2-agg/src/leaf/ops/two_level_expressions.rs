@@ -1,4 +1,3 @@
-use crate::common::sift_host_pg_mcxt_reset;
 use crate::consts::{F2_MAX_SCAN_BOUNDS, SIFT_MEM_MAX_BLOCK};
 use crate::map::cohort_kmap::{bounds_date_range, sift_rs_two_whole_month_days};
 use crate::preagg::elem_month::CSiftF2GranOffer;
@@ -510,10 +509,7 @@ pub(crate) unsafe fn sift_f2pg_two_eval_expr(
                 d = dc.value0;
             }
             if !pgr.result_cx.is_null() {
-                pg_try(|eb| {
-                    sift_host_pg_mcxt_reset(pgr.result_cx, eb);
-                    sift_abi::SiftStatus::Ok
-                })?;
+                sift_pg_base::pg::mcxt::host_mcxt_reset(pgr.result_cx)?;
             }
             if !put_vec.is_null() && !nl {
                 sift_pg_agg_plan::plan::node::datum::sift_agg_vec_put_datum(put_vec, put_n, put_typid, d as usize);

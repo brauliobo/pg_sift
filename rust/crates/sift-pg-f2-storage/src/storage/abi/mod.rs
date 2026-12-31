@@ -218,7 +218,7 @@ pub unsafe fn sift_f2_pg_next_full_xid() -> u64 {
     unsafe { crate::pg::externs::ReadNextFullTransactionId() }
 }
 #[cfg(feature = "host-pg")]
-pub use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_raise_status};
+pub use crate::pg::externs::sift_pg_raise_status;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) unsafe fn sift_granule_open_part(

@@ -1,6 +1,6 @@
 use super::derived::*;
 use super::derived_bind::bind_cubes;
-use crate::common::{call_eb, sift_host_pg_mcxt_reset};
+use crate::common::call_eb;
 use crate::preagg::dist::{sift_agg_preagg_elem_cal_ok, sift_agg_preagg_pred_bind_alloc};
 use crate::preagg::elem::{
     sift_agg_preagg_preds_pass_or_partial, sift_agg_preagg_preds_unusable_in_part_ex, sift_agg_preagg_rebind_list_dicts,
@@ -33,6 +33,7 @@ use sift_f2_agg::two_preagg::derived_bind::{
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::soa_pack::SiftPreaggGranNulls;
@@ -72,7 +73,7 @@ unsafe fn bind_payload(
             two_preagg_batch_flush_rs(ctx)?;
         }
         detach_derived_cubes(ctx, false)?;
-        pg_try(|eb| sift_host_pg_mcxt_reset(ctx.payload_cx, eb))?;
+        host_mcxt_reset(ctx.payload_cx)?;
         let offer = &*o;
         let rel = stored.as_ref().map_or(offer.rel, |s| s.index);
         let (part, mut derived, mut pp) = {
@@ -153,7 +154,7 @@ unsafe fn bind_payload(
                 cand = c.next;
             }
         } else {
-            pg_try(|eb| sift_host_pg_mcxt_reset(ctx.pcx, eb))?;
+            host_mcxt_reset(ctx.pcx)?;
             ctx.match_rows = ptr::null_mut();
             ctx.match_cap = 0;
             ctx.derived_cubes = ptr::null_mut();

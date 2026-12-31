@@ -2,10 +2,9 @@ use crate::abi::bm::{
     HLL_MAGIC, LST_MAGIC, LstHeaderC, LstLeafC, PAGG_MAGIC, RUNS_MAGIC, SETS_MAGIC, SIFT_COL_FORMAT_KEYGROUPS,
     SIFT_COL_FORMAT_KINDS, SIFT_SUPER_MAX_FAN, SUPER_KMAGIC, SUPER_MAGIC, SetsHeaderC, SetsLeafC, SiftSectionRefC,
     SuperHeaderC, VERS_MAGIC, VersHeaderC, VersUnitC, ZONES_MAGIC, ZoneArraysC, sift_lst_leaf, sift_lst_nsample,
-    sift_lst_sampled, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_si_init,
-    sift_r3_sw_write, sift_sw_tell,
+    sift_lst_sampled, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_si_init, sift_r3_sw_write, sift_sw_tell,
 };
-use crate::common::{align8, host_out, zero_si};
+use crate::common::{align8, zero_si};
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_JNULL, SIFT_COLZ_OVERFLOW, SIFT_PAGEMASK_WORDS, SiftCZoneC, f1_limit};
 use crate::pagg::super_leaf::{sift_cpagg_super_cube, sift_cpagg_super_leaf};
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC, SiftCSuperLeafC};
@@ -18,9 +17,9 @@ use crate::table::host_helpers::{host_alloc, host_free};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 #[inline]
 fn super_leaf_ok(def: &SiftColDef) -> bool {
     def.store == SIFT_COLS_INT || def.store == SIFT_COLS_STR
@@ -160,15 +159,12 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
         let nsu = nsb.div_ceil(fan);
         let ncols = (*w.schema).ncols as usize;
         let nleaf = opt_slice((*w.schema).cols, ncols).iter().filter(|d| super_leaf_ok(d)).count() as u32;
-        let cx = host_out(ptr::null_mut(), |output, err| {
-            sift_r3_mcxt_create(w.mcxt, c"sift col superunits".as_ptr(), false, output, err)
-        })?;
+        let cx = sift_r3_mcxt_create(w.mcxt, c"sift col superunits", false)?;
         let mut cdir = vec![0u64; (nsu as usize) + 1];
         let mut cubes = zero_si();
         let cur = sift_r3_mcxt_current();
         if let Err(error) = sift_r3_si_init(cur, &mut cubes) {
-            let mut eb2 = SiftErrBuf::default();
-            sift_r3_mcxt_delete(cx, &mut eb2);
+            pg_mcxt_delete(cx);
             return Err(error);
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
@@ -205,8 +201,7 @@ fn build_super(w: &mut ColSegWriter, out: &mut Vec<u8>) -> Result<bool, SiftErro
             Ok(())
         })();
         drop(_old_mcxt);
-        let mut eb2 = SiftErrBuf::default();
-        let _ = sift_r3_mcxt_delete(cx, &mut eb2);
+        pg_mcxt_delete(cx);
         if let Err(e) = merge_res {
             host_free(cubes.data);
             return Err(e);

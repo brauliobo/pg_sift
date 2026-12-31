@@ -69,9 +69,7 @@ pub(crate) use crate::preagg::core::host::pg_mcxt_create_exact;
 use core::ptr;
 pub(crate) use leaf::pg_mcxt_current as mcxt_cur;
 pub(crate) use leaf::pg_mcxt_mem_allocated as mcxt_allocated;
-pub(crate) use sift_pg_base::pg::externs::{
-    sift_f2agg_mcxt_create, sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
-};
+pub(crate) use sift_pg_base::pg::externs::sift_f2agg_mcxt_create;
 use sift_pg_f2_storage::storage::leaf;
 pub(crate) unsafe fn get_typlenbyval_pg(typid: u32, typlen: *mut i16, typbyval: *mut bool, err: *mut SiftErrBuf) {
     let mut length = 0;

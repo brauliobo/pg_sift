@@ -1,6 +1,4 @@
-use crate::abi::bm::{
-    SIFT_COL_CUT_MAX, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_mcxt_delete, sift_r3_si_init,
-};
+use crate::abi::bm::{SIFT_COL_CUT_MAX, sift_r3_mcxt_create, sift_r3_mcxt_current, sift_r3_si_init};
 use crate::common::{host_out, zero_si};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
@@ -14,6 +12,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 const RANGE_SAMPLE_KEYS: usize = 65_536;
 const RANGE_SLACK: f64 = 2.0;
@@ -143,7 +142,7 @@ pub(crate) unsafe fn colsort_begin_impl(
         })?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let res = (|| -> Result<*mut c_void, SiftError> {
-            sift_pg_base::host_result!(sift_r3_mcxt_create(cx, c"sift_col merge sort row".as_ptr(), true, &mut rcx))?;
+            rcx = sift_r3_mcxt_create(cx, c"sift_col merge sort row", true)?;
             pg_ts = sift_r3_sort_pg_begin(cx, nleaf, work_kb)?;
             let mut buf = zero_si();
             sift_r3_si_init(cx, &mut buf)?;
@@ -174,7 +173,7 @@ pub(crate) unsafe fn colsort_begin_impl(
         })();
         drop(_old_mcxt);
         if res.is_err() {
-            let _ = sift_r3_mcxt_delete(cx, ptr::null_mut());
+            pg_mcxt_delete(cx);
         }
         res
     }

@@ -293,10 +293,13 @@ pub(crate) unsafe fn f2_mcxt_create(
                 &mut context,
                 err,
             ),
-            _ => {
-                let cx = if parent.is_null() { sift_pg_base::pg::mcxt_current() } else { parent };
-                sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small(cx, name.as_ptr(), &mut context, err)
-            }
+            _ => match sift_pg_base::pg::mcxt::mcxt_create_small(parent, name) {
+                Ok(cx) => {
+                    context = cx.cast();
+                    SiftStatus::Ok
+                }
+                Err(e) => sift_pg_base::guard::write_error(err, &e),
+            },
         }
     };
     context.cast()

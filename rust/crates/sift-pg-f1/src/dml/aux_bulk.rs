@@ -5,7 +5,7 @@ use crate::abi::consts::{
 use crate::abi::consts_shared::ACL_MAINTAIN;
 use crate::dml::bulk::{scan_wbuf_page_rows, seg_page_rs};
 use crate::dml::c_prims::{
-    col_off, dir_off, emit_pg_msg, mcxt_create_default, mcxt_create_small, mcxt_delete, ptr_at, rd_at, rel_off,
+    col_off, dir_off, emit_pg_msg, mcxt_create_default, mcxt_create_small_here, mcxt_delete, ptr_at, rd_at, rel_off,
 };
 use crate::dml::core::{load_wbuf_rs, refresh_full_rs, refresh_rs};
 use crate::dml::core_orch::tbl_rel_impl;
@@ -636,12 +636,11 @@ pub(crate) fn path_stats_rs(
     } else {
         let mut buf = vec![0u8; total_bytes];
         for i in 0..nc {
-            let p = unsafe { buf.as_mut_ptr().add(i * col_off::LEAF_STATS_SIZE) };
-            unsafe { sift_col_leaf_stats_init(p.cast()) };
+            unsafe { sift_col_leaf_stats_init(buf.as_mut_ptr().add(i * col_off::LEAF_STATS_SIZE).cast()) };
         }
         let lcols: *const u8 = unsafe { rd_at(schema, col_off::SCHEMA_COLS) };
         for seg in segs.iter().filter(|seg| seg.kind == SIFT_SEG_IMMUTABLE) {
-            let tmp = mcxt_create_small(ptr::null_mut(), c"sift_table path stats")?;
+            let tmp = mcxt_create_small_here(c"sift_table path stats")?;
             let step: Result<(), SiftError> = (|| {
                 let s = crate::dml::stor_direct::cseg_open(rel.cast(), ptr::from_ref(seg).cast(), tmp)?;
                 let sres: Result<(), SiftError> = (|| {
@@ -694,7 +693,7 @@ pub(crate) fn path_stats_rs(
     }
     let nwbuf = unsafe { rd_at::<c_int>(st, rel_off::NWBUF).max(0) as usize };
     let wbuf: *mut CSiftTblSeg = unsafe { rd_at(st, rel_off::WBUF) };
-    let rcx = mcxt_create_small(ptr::null_mut(), c"sift_table path ovf")?;
+    let rcx = mcxt_create_small_here(c"sift_table path ovf")?;
     // SAFETY: `rel` is open with its layout, and the context goes after the last row.
     let (pages, mut rows) = unsafe { (f1_pages(rel), RowShredder::new(rel, l, rcx)?) };
     let mut copy = [0u8; BLCKSZ];

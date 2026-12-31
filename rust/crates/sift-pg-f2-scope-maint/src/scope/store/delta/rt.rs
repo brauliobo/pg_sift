@@ -6,7 +6,6 @@ use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeNeedMaskC};
 use crate::f2::cube::cube::{sift_scube_bytes, sift_scube_copy};
 use crate::host::maxalign;
 pub use crate::host::sift_cache_room;
-pub(crate) use crate::pg::externs::sift_host_pg_mcxt_reset;
 use crate::scope::store::caches::CGonePartsKey;
 use crate::scope::store::over::core::CSiftMeasMask;
 pub(crate) use crate::scope::store::pg::{

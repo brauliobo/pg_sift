@@ -11,11 +11,11 @@ use crate::scope::store::chunk::cow_plan::{cow_dir_write_cost_rs, sift_rs_f2b_co
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, range_within};
 use crate::scope::store::delta::journal::sift_rs_f2b_dj_read_hdr;
 use crate::scope::store::pg_leaf::{
-    PartHdrPrefix, count_cow_bytes, sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_call_sec_read_raw,
-    sift_pg_derived_append, sift_pg_frozen_fxid, sift_pg_maint_can_write_since, sift_pg_maint_objects,
-    sift_pg_manifest_new_gen, sift_pg_mcxt_create, sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc,
-    sift_pg_part_read_sec, sift_pg_part_read_sec_bytes, sift_pg_part_section, sift_pg_part_set_read_page_if_unset,
-    sift_pg_part_write_cost, sift_pg_part_write_one, sift_pg_seg_corrupt, sift_pg_uncommitted_track_part,
+    PartHdrPrefix, count_cow_bytes, sift_host_current_mcxt, sift_pg_call_sec_read_raw, sift_pg_derived_append,
+    sift_pg_frozen_fxid, sift_pg_maint_can_write_since, sift_pg_maint_objects, sift_pg_manifest_new_gen,
+    sift_pg_mcxt_create, sift_pg_part_header_blk, sift_pg_part_open, sift_pg_part_open_desc, sift_pg_part_read_sec,
+    sift_pg_part_read_sec_bytes, sift_pg_part_section, sift_pg_part_set_read_page_if_unset, sift_pg_part_write_cost,
+    sift_pg_part_write_one, sift_pg_seg_corrupt, sift_pg_uncommitted_track_part,
 };
 use crate::scope::store::scan_storage::sift_rs_f2b_write_sections;
 use crate::scope::store::{
@@ -31,6 +31,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 
 pub(crate) unsafe fn enter_mcxt(
     name: *const c_char,
@@ -438,7 +439,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_repack_run(
             sift_rs_f2b_write_sections(rel, 0, secs.as_ptr(), 2, new_gen, nrows, root.cast(), &mut sref)
         })();
         drop(prev);
-        let del_res = crate::call_host_ptr(|err| sift_host_pg_mcxt_delete(cx, err));
+        let del_res = host_mcxt_delete(cx);
         res.and(del_res)
     }
 }

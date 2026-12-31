@@ -22,7 +22,7 @@ use crate::scope::store::Phase;
 use crate::scope::store::cfg::structs::{
     CScopeCfgFull, base_measures_of, sift_pg_f2_delta_attnum, sift_pg_slot_phys_direct,
 };
-use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
+use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::types::{CGenMap, CManifestRead, sift_pg_meta_map};
@@ -33,6 +33,7 @@ use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::col_delta::view::GranuleDeltas;
 pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
@@ -304,7 +305,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                         mv_res?;
                     }
                 }
-                sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_reset(cx, err))?;
+                host_mcxt_reset(cx)?;
             }
             Ok(())
         })();

@@ -2,8 +2,8 @@
 use crate::cube::abi::*;
 use crate::f2::cube::abi::pg::{cube, cube_reads};
 use crate::f2::cube::palloc;
-pub use crate::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use core::ptr;
+use sift_pg_base::pg::mcxt::{pg_mcxt_delete, pg_mcxt_reset};
 #[inline]
 pub unsafe fn sift_f2a_bytes_read(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -652,8 +652,7 @@ pub unsafe fn sift_f2a_meta_overlay_info(
 pub unsafe fn sift_f2a_mcxt_delete(cx: *mut HostMemCtx) {
     unsafe {
         if !cx.is_null() {
-            let mut eb = SiftErrBuf::uninit_header();
-            let _ = sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr());
+            pg_mcxt_delete(cx);
         }
     }
 }
@@ -661,8 +660,7 @@ pub unsafe fn sift_f2a_mcxt_delete(cx: *mut HostMemCtx) {
 pub unsafe fn sift_f2a_mcxt_reset(cx: *mut HostMemCtx) {
     unsafe {
         if !cx.is_null() {
-            let mut eb = SiftErrBuf::uninit_header();
-            let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
+            pg_mcxt_reset(cx);
         }
     }
 }

@@ -6,9 +6,7 @@ use super::ent_rt::sift_f2s_parts_new;
 use super::hot_cache::{register_pin_cache_kind, sift_cache_adopt, sift_cache_commit, sift_cache_delete_context};
 use super::open::add_named_parts;
 use super::pack_open::CSiftManifestScopeRef;
-use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create, sift_pg_part_read_sec_bytes,
-};
+use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create, sift_pg_part_read_sec_bytes};
 use super::route_reader::{
     sift_rs_f2b_route_reader_bind, sift_rs_f2b_route_reader_free, sift_rs_f2b_route_reader_open,
     sift_rs_f2b_route_reader_read,
@@ -43,13 +41,14 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_ZONE_NONE;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::page::crc32c;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 mod member_router;
 pub mod pck2_cache;
@@ -302,8 +301,7 @@ pub(super) unsafe fn route_meta_acquire(
     drop(_mcxt);
     if !ok {
         unsafe {
-            let mut eb = SiftErrBuf::default();
-            let _ = sift_host_pg_mcxt_delete(cx, &mut eb);
+            pg_mcxt_delete(cx);
             crate::pg_result(rel, || sift_pg_w5a_corrupt(rel, c"The summary of scope is damaged.".as_ptr()));
         }
     }
@@ -515,7 +513,6 @@ pub(super) unsafe fn with_scope_meta(
             sift_pg_w4_horizon_end(rel.cast());
         }
         drop(_mcxt);
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_host_pg_mcxt_delete(scratch, &mut eb);
+        pg_mcxt_delete(scratch);
     }
 }

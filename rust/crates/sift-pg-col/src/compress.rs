@@ -36,7 +36,7 @@ struct ZstdOutBuffer {
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     fn sift_host_codec_context() -> *mut HostMemCtx;
-    fn LZ4_compressBound(input_size: c_int) -> c_int;
+    safe fn LZ4_compressBound(input_size: c_int) -> c_int;
     fn LZ4_compress_default(src: *const u8, dst: *mut u8, src_size: c_int, dst_capacity: c_int) -> c_int;
     fn LZ4_compress_HC(
         src: *const u8,
@@ -325,8 +325,7 @@ pub extern "C" fn sift_colz_bound(alg: c_int, n: usize) -> usize {
     {
         if alg == c_int::from(SIFT_CC_ALG_LZ4) {
             if n <= LZ4_MAX_INPUT_SIZE {
-                // SAFETY: `n <= LZ4_MAX_INPUT_SIZE <= i32::MAX`.
-                let b = unsafe { LZ4_compressBound(n as c_int) };
+                let b = LZ4_compressBound(n as c_int);
                 return if b > 0 { b as usize } else { 0 };
             }
             return 0;

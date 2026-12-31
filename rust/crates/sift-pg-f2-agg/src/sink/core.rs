@@ -1,4 +1,4 @@
-use crate::common::{call_eb, err_status, finish_out, host_alloc_in, result_to_status, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, err_status, finish_out, host_alloc_in, result_to_status};
 use crate::leaf::pg::{
     RELKIND_INDEX, sift_f2agg_mcxt_create, sift_f2as_pg_err_raise, sift_f2as_pg_rel_kind, sift_f2as_pg_xid_cache_init,
     sift_r3_pg_cache_delete_context,
@@ -21,6 +21,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::f2_proj::SIFT_CELL_INT;
 use sift_pg_agg_exec::{CSiftVec, SVEC_STRVIEW};
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_vec::{VEC_ALIGN, VEC_LEN, VEC_PAD, VEC_WORDS};
 static LAST_GCX_GEN: AtomicU64 = AtomicU64::new(0);
 static INDEX_HOST: CSiftF2PullHost =
@@ -251,7 +252,7 @@ pub(crate) unsafe fn pull_reset_granule_impl(p: *mut c_void) -> Result<(), sift_
     unsafe {
         pull_close_cursors(p)?;
         let gcx = pull_field::<*mut HostMemCtx>(p, OFF_GCX);
-        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(gcx, eb))?;
+        host_mcxt_reset(gcx)?;
         let gcx_gen = LAST_GCX_GEN.fetch_add(1, Ordering::Relaxed) + 1;
         *pull_field_mut::<u64>(p, OFF_GCX_GEN) = gcx_gen;
         let spec = pull_spec(p);

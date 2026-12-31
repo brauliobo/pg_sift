@@ -55,8 +55,7 @@ impl ClusterHost for PartEncoder<'_> {
     }
 
     fn hash_number(&self, low: u32, high: u64) -> u64 {
-        // SAFETY: it only computes.
-        unsafe { sift_host_hash_u32_ext(low, high) }
+        sift_host_hash_u32_ext(low, high)
     }
 
     fn encoded_bytes(&self, rows: &Rows, cols: &[usize], picks: &[usize]) -> Result<u64, SiftError> {

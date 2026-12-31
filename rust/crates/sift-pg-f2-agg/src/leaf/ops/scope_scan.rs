@@ -1,9 +1,9 @@
-use crate::common::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::consts::SIFT_SERVE_DELTA_CUBE;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_pg_agg_plan::plan::scope::plan_path::CSiftScopeInputLayout;
+use sift_pg_base::pg::mcxt::{pg_mcxt_delete, pg_mcxt_reset};
 use sift_pg_f2_scope::scope::common::Datum;
 use sift_pg_f2_scope::scope::exec::run::abi::{CScopeStateTail, SCOPE_COL_KEY};
 use sift_pg_f2_storage::storage::leaf;
@@ -259,7 +259,7 @@ fn scope_reset(st: &mut CScopeStateTail) {
             let _a = leaf::primitives::MemEnd::new((&raw mut st.mt).cast()).query();
         }
 
-        sift_host_pg_mcxt_reset(st.rcx, ptr::null_mut());
+        pg_mcxt_reset(st.rcx);
         if !st.km.is_null() {
             let _a = leaf::custom_scan::KeymapForget::new(st.km.cast()).query();
         }
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn sift_rs_scope_end(node: *mut sift_abi::PgCustomScanStat
             let _e = leaf::custom_scan::ExecEndNode::new(child.cast()).query();
         }
 
-        sift_host_pg_mcxt_delete(st.rcx, ptr::null_mut());
+        pg_mcxt_delete(st.rcx);
         if !st.rel.is_null() {
             let _cl = leaf::primitives::RelationClose::new(st.rel.cast()).query();
         }

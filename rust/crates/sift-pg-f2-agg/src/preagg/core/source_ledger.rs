@@ -14,7 +14,7 @@ use super::source::{
     derived_granule_span, derived_is_slice, derived_payload_base_granule, derived_payload_slot, preagg_dv_current,
 };
 use crate::abi_readers::gds_nrows;
-use crate::common::{call_eb, host_free_ptr, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, host_free_ptr};
 use crate::preagg::elem::preds::sift_agg_preagg_pred_on_dim;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
@@ -29,6 +29,7 @@ use sift_f2_agg::preagg::source_rank::{
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_f2_scope::preagg::derived::abi::{SiftDerivedLinkHeader, SiftDerivedRecord};
 use sift_pg_f2_scope::preagg::derived::demand::sift_derived_same_base;
 use sift_pg_f2_storage::storage::abi::SiftPartDesc;
@@ -340,7 +341,7 @@ pub(crate) unsafe fn stored_close_inner(stored: *mut CSiftPreaggStored) -> Resul
         let mut first_err = None;
         for cx in [dv_cx, cd_cx] {
             if !cx.is_null()
-                && let Err(e) = pg_try(|eb| sift_host_pg_mcxt_delete(cx, eb))
+                && let Err(e) = host_mcxt_delete(cx)
                 && first_err.is_none()
             {
                 first_err = Some(e);
@@ -460,7 +461,7 @@ pub(crate) unsafe fn stored_cd_inner(
         if sr.cd_part_gen == rr.link.derived_gen {
             return Ok(sr.cd);
         }
-        pg_try(|eb| sift_host_pg_mcxt_reset(sr.cd_cx, eb))?;
+        host_mcxt_reset(sr.cd_cx)?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.cd_cx);
         let cd_res = (|| -> Result<*const c_void, SiftError> {
             let part = open_derived_part(sr.index, &rr.part)?;
@@ -498,7 +499,7 @@ unsafe fn stored_dv(
             sr.dv_cx =
                 call_eb(|eb| sift_f2agg_mcxt_create(sr.open_cx, c"sift packed preagg delete vector".as_ptr(), eb))?;
         } else {
-            pg_try(|eb| sift_host_pg_mcxt_reset(sr.dv_cx, eb))?;
+            host_mcxt_reset(sr.dv_cx)?;
         }
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sr.dv_cx);
         let dv_res = (|| -> Result<*const c_void, SiftError> {

@@ -3,7 +3,6 @@ use sift_abi::{HostCallInfo, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 pub use sift_pg_base::pg::pg_try_eb;
 use sift_pg_base::pg::{RelFields, externs as pg_externs, server as pg_server};
 use sift_pg_base::sys as pg_sys;
-pub use sift_pg_core::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 
 sift_pg_base::pg_plain_fns! {
     pub sift_cpg_mcxt_mem_alloc(cx: *mut HostMemCtx) -> usize => pg_externs::MemoryContextMemAllocated(cx, false);
@@ -156,8 +155,6 @@ unsafe extern "C" {
         nrel: c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    #[link_name = "sift_pg_pfree_if"]
-    pub fn sift_cpg_pfree(p: *mut c_void);
     pub fn sift_cpg_buffile_tell(f: *mut sift_abi::HostBufFile, fileno: *mut c_int, off: *mut i64);
     pub fn sift_cpg_buffile_read_maybe_eof(
         f: *mut sift_abi::HostBufFile,
@@ -313,4 +310,11 @@ pub(crate) unsafe fn init_srf(
     fcinfo: *mut HostCallInfo,
 ) -> Result<*mut sift_pg_base::sys::pg::ReturnSetInfo, sift_host::SiftError> {
     sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| unsafe { sift_cpg_srf_init(fcinfo, output, eb) })
+}
+/// # Safety
+/// `p` is null or a chunk that no owner or borrow holds.
+pub unsafe fn sift_cpg_pfree(p: *mut c_void) {
+    if !p.is_null() {
+        unsafe { sift_pg_sys::pg::pfree(p) };
+    }
 }

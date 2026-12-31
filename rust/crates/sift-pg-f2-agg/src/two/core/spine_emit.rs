@@ -12,7 +12,7 @@ use super::pg::{
     two_slot_set_str, two_slot_store_virtual,
 };
 use super::spine::*;
-use crate::common::{call_eb, sift_host_pg_mcxt_reset};
+use crate::common::call_eb;
 use crate::preagg::dist::{
     sift_agg_preagg_find_dim_kind, sift_agg_preagg_read_zones, sift_agg_preagg_zone_const_part_ok,
 };
@@ -38,6 +38,7 @@ use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_agg_plan::plan::star::probe::sift_star_gather_datum;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
@@ -661,7 +662,7 @@ pub(crate) unsafe fn two_preagg_probe_spine_cached(
         }
         sift_f2pg_two_rstat_inc(17, 1);
         if ctx.sp.probe_rows_n >= TWO_SPINE_CACHE_MAX_ROWS {
-            pg_try(|eb| sift_host_pg_mcxt_reset(ctx.sp.probe_cache_cx, eb))?;
+            host_mcxt_reset(ctx.sp.probe_cache_cx)?;
             ctx.sp.probe_cache = call_eb(|eb| {
                 sift_f2pg_two_mcxt_alloc(
                     ctx.sp.probe_cache_cx,

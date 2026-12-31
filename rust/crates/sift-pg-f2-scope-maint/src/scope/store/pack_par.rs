@@ -66,7 +66,7 @@ impl PackQueue {
         if self.stop.load(Ordering::Relaxed) {
             return None;
         }
-        if thread == 0 && self.check_irq.load(Ordering::Relaxed) && unsafe { sift_host_interrupt_pending() } {
+        if thread == 0 && self.check_irq.load(Ordering::Relaxed) && sift_host_interrupt_pending() {
             self.stop.store(true, Ordering::Relaxed);
             return None;
         }
@@ -115,7 +115,7 @@ impl PackQueue {
             }
             // If interrupts are held off, InterruptPending remains set after
             // check_interrupts(); disable early-stop so remaining items finish.
-            if unsafe { sift_host_interrupt_pending() } {
+            if sift_host_interrupt_pending() {
                 self.check_irq.store(false, Ordering::Relaxed);
             }
         }

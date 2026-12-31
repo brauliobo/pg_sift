@@ -1,5 +1,5 @@
 use crate::dml::c_prims::{
-    MemoryContextMemAllocated, col_off, dir_off, mcxt_create_small, mcxt_delete, rd_at, rel_off, sift_dir_version,
+    MemoryContextMemAllocated, col_off, dir_off, mcxt_create_small_here, mcxt_delete, rd_at, rel_off, sift_dir_version,
     sift_key_to_tid,
 };
 use crate::dml::gcache::{
@@ -43,7 +43,7 @@ pub(crate) fn schema_of_rs(
         if !cached.is_null() {
             return Ok(cached);
         }
-        let cx = mcxt_create_small(ptr::null_mut(), c"sift_table segment layout")?;
+        let cx = mcxt_create_small_here(c"sift_table segment layout")?;
         let res = (|| -> Result<*const c_void, SiftError> {
             let seg = crate::dml::stor_direct::cseg_open(rel.cast(), seg_entry.cast(), cx)?;
             let step = (|| -> Result<*const c_void, SiftError> {

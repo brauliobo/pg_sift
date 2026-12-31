@@ -11,7 +11,6 @@ use crate::host::{
     pipe_is_pure, pipe_run_host, pipe_run_host_finish, pipe_run_host_unmatched, sift_agg_result_vec_type,
     sift_agg_type_native, sift_agg_vec_fclause, sift_rs_pipe_run_pure, sift_series_expand, sift_series_in,
 };
-use crate::pg::externs::sift_host_pg_mcxt_delete;
 use crate::pipe::payload::sift_agg_pipe_pairs_of;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::shared::plan::join_series::CSiftSeriesIn;
@@ -27,7 +26,7 @@ use sift_agg_vexpr::pipe::{
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::host_result;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 use sift_planner::join::exec::CSiftSeriesCursor;
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -623,7 +622,7 @@ pub unsafe extern "C" fn sift_agg_pipe_eval_expr(p: *mut CSiftAggPipe, b: *mut C
             let ke = direct::key_expr_new(tmp.cast(), ptr::null_mut(), (*(*p).spec).ext, e.cast())?;
             direct::key_expr_derive(p, ke, b, (*b).bs).map(|_| ())
         })();
-        let del_res = host_result!(sift_host_pg_mcxt_delete(tmp));
+        let del_res = host_mcxt_delete(tmp);
         eval_res?;
         del_res
     });

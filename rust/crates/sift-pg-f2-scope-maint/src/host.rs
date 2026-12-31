@@ -356,7 +356,6 @@ pub use sift_pg_agg_plan_cold::plan::maint::inspect::{
 };
 pub use sift_pg_agg_plan_cold::plan::maint::scheduler::sift_maint_workers_disabled;
 pub use sift_pg_agg_plan_cold::plan::quarantine::orch::{sift_index_known_out, sift_quarantine_planned};
-pub use sift_pg_base::pg::externs::sift_host_pg_mcxt_delete;
 pub use sift_pg_col::am::tramps_c::{sift_col_options_preagg, sift_ixscan_end};
 pub use sift_pg_col::compress::{
     sift_colz_available, sift_colz_cctx_release, sift_colz_compress, sift_colz_decompress,

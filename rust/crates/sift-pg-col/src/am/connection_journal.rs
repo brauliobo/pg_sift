@@ -15,6 +15,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 
 pub unsafe fn cm_in_service_major(idx: &HostRel) -> Result<u16, SiftError> {
     unsafe {
@@ -169,8 +170,7 @@ pub unsafe fn sift_r3_conn_jrnl_unchanged_try(
             )?;
             Ok(why == SIFT_CONN_OK)
         })();
-        let mut deb = SiftErrBuf::default();
-        let _ = crate::pg_prim::sift_host_pg_mcxt_delete(cx, &mut deb);
+        pg_mcxt_delete(cx);
         res
     }
 }

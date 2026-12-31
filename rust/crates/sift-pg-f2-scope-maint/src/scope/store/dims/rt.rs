@@ -11,7 +11,7 @@ use crate::scope::store::cfg::structs::{
     sift_pg_granule_strs, sift_pg_list_has_int, sift_pg_part_dict_load, sift_pg_slot_leaf_exact,
     sift_pg_slot_phys_direct, sift_pg_store_is_table,
 };
-use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
+use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::dim_infer::{CDimInfer, CDimPart, sift_rs_f2b_dims_append, sift_rs_f2b_dims_infer};
 use crate::scope::store::dims::ent_slot::sift_rs_f2b_dim_kex_selective;
 use crate::scope::store::dims::p1::{
@@ -41,6 +41,7 @@ use sift_abi::ffi::CSiftGranuleDesc;
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
 const F2B_DIM_PART_SKIP: u8 = 0;
 const F2B_DIM_PART_UNREADABLE: u8 = 1;
@@ -115,7 +116,7 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
         *n = 0;
         *readable = false;
         let r = &mut *r_ptr;
-        crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(r.scratch, err))?;
+        host_mcxt_reset(r.scratch)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.scratch);
         let res = (|| -> Result<(), sift_host::SiftError> {
             let scan = &mut *r.scan;
@@ -224,7 +225,7 @@ pub(crate) unsafe fn sift_f2b_dim_granule(
     *cells = ptr::null();
     *n = 0;
     let r = unsafe { &mut *r_ptr };
-    crate::call_host_ptr(|err| unsafe { sift_host_pg_mcxt_reset(r.scratch, err) })?;
+    unsafe { host_mcxt_reset(r.scratch) }?;
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.scratch) };
     let status = (|| -> Result<(), sift_host::SiftError> {
         let ncols = unsafe { (*r.part).hdr.ncols } as usize;
@@ -274,7 +275,7 @@ pub(crate) unsafe fn sift_f2b_dim_stored_str(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let r = &mut *r_ptr;
-        crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(r.scratch, err))?;
+        host_mcxt_reset(r.scratch)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(r.scratch);
         let (mut owned, mut out_s) = (ptr::null_mut::<c_char>(), ptr::null::<c_char>());
         let rs = sift_rs_f2a_scope_dict_get((*r.resident).meta.cast(), code, len, &mut owned, &mut out_s);

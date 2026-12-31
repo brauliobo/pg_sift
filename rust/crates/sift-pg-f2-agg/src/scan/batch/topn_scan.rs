@@ -5,7 +5,7 @@ use super::topn::{
     part_of, pending, push_granule,
 };
 use crate::common::{err_status, host_alloc_in, result_to_status};
-use crate::scan::fill::pg_scan::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_phase_and_cap};
+use crate::scan::fill::pg_scan::sift_pg_topn_phase_and_cap;
 use crate::source::table_arms::{
     f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule_begin,
     sift_r3_rs_f2agg_granule_tids_rows, sift_r3_rs_f2agg_granule_views_rows, sift_r3_rs_f2agg_slab,
@@ -23,6 +23,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::win_plan_ffi::CSiftTopNWinRow;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 use sift_pg_f2_storage::storage::leaf;
@@ -225,7 +226,7 @@ pub(super) unsafe extern "C" fn top_scan_cb(src: *mut c_void, t: *mut c_void, to
             let res = (|| -> Result<(), SiftError> {
                 let s = &*src.cast::<TopSrc>();
                 let tk = &*tok.cast::<CSiftTopNSchedTok>();
-                sift_pg_base::pg::error::pg_try(|e| sift_host_pg_mcxt_reset(s.gcx, e))?;
+                host_mcxt_reset(s.gcx)?;
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(s.gcx);
                 let mut g = CF2AggGran::default();
                 let mut pass: *mut u64 = ptr::null_mut();
@@ -350,7 +351,7 @@ pub(super) unsafe extern "C" fn top_close_cb(src: *mut c_void) {
         let s = src.cast::<TopSrc>();
         pg_global::call(|eb| {
             sift_r3_rs_f2agg_end((*s).c.cast(), eb);
-            let _ = sift_host_pg_mcxt_delete((*s).cx, eb);
+            crate::leaf::pg_context::sift_f2as_pg_mcxt_delete((*s).cx, eb);
             err_status(eb)
         });
     }

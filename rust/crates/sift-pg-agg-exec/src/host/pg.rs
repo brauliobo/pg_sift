@@ -41,10 +41,6 @@ pub unsafe fn mcxt_pfree(ptr: *mut u8) {
     }
 }
 sift_pg_base::pg_extern! {
-    #[link_name = "sift_pg_mcxt_reset_if"]
-    pub fn sift_ord_reset(cx: *mut sift_abi::HostMemCtx);
-    #[link_name = "sift_pg_mcxt_delete_if"]
-    pub fn sift_ord_delete(cx: *mut sift_abi::HostMemCtx);
     #[link_name = "MemoryContextMemAllocated"]
     pub fn sift_ord_ctx_mem(cx: *mut sift_abi::HostMemCtx, recurse: bool) -> u64;
     pub fn sift_ord_work_mem_bytes() -> usize;
@@ -55,10 +51,9 @@ sift_pg_base::pg_extern! {
 pub use sift_ord_buffile_create as ord_buffile_create;
 pub use sift_ord_buffile_tell as ord_buffile_tell;
 pub use sift_ord_ctx_mem as ord_ctx_mem;
-pub use sift_ord_delete as mcxt_delete;
 pub use sift_ord_phase_visit as ord_phase_visit;
-pub use sift_ord_reset as mcxt_reset;
 pub use sift_ord_work_mem_bytes as ord_work_mem_bytes;
+pub use sift_pg_base::pg::mcxt::{mcxt_delete, mcxt_reset};
 #[inline]
 pub unsafe fn explain_group(
     open: bool,

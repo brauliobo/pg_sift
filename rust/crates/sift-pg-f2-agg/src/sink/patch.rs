@@ -1,4 +1,4 @@
-use crate::common::{call_eb, host_alloc_in, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, host_alloc_in};
 use crate::leaf::pg::{
     CSiftPlanPartList, CSiftTidIndexEntry, SIFT_PAR_PART_L0_SLAB, cd_patch_iter_empty, cd_patch_next, key_row_present,
     pdel_may_hit, sift_f2as_pg_cache_stats_pop, sift_f2as_pg_cache_stats_push, sift_f2as_pg_call_gran_sink,
@@ -30,6 +30,7 @@ use sift_pg_agg_exec::CSiftVec;
 use sift_pg_agg_exec::f2_bridge_stream::{CSiftF2Pull, sift_f2_pull_put_nan};
 use sift_pg_agg_exec::f2_proj::CSiftCell;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::manifest::col_delta_idx::sift_rs_cdi_walk_group;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{
     CSiftColDeltaGranMap, CSiftColDeltaPartMap, sift_col_delta_patches_all, sift_col_delta_patches_of,
@@ -172,7 +173,7 @@ pub(crate) unsafe fn pull_begin_part(p: *mut CSiftF2Pull) -> Result<(), SiftErro
     unsafe {
         pull_release_pin(p.cast())?;
         let pcx = pf::<*mut HostMemCtx>(p, OFF_PCX);
-        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(pcx, eb))?;
+        host_mcxt_reset(pcx)?;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(pcx);
         let stats_cache = p.byte_add(OFF_STATS + STAT_CACHE).cast();
         let prev_cache = sift_f2as_pg_cache_stats_push(stats_cache);
@@ -269,7 +270,7 @@ pub(crate) unsafe fn pull_begin_entry(
 ) -> Result<(), SiftError> {
     unsafe {
         let ecx = pf::<*mut HostMemCtx>(p, OFF_ECX);
-        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(ecx, eb))?;
+        host_mcxt_reset(ecx)?;
         let (parts_arr, tails_arr, lists_arr) = (
             plan.partitions.cast::<CSiftPartitionEntry>(),
             plan.tails.cast::<CSiftPartTailView>(),
@@ -317,7 +318,7 @@ pub(crate) unsafe fn pull_unit_impl(
         *pf_mut::<u32>(pull, OFF_L0_HEAD) = part_ref.l0_head;
         if !same_entry {
             let ecx = pf::<*mut HostMemCtx>(pull, OFF_ECX);
-            sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(ecx, eb))?;
+            host_mcxt_reset(ecx)?;
             let (ue, utv) = (&*unit_e_ptr, &*unit_tv_ptr);
             let px = pending_head(pull, ecx, ue.part_id, utv.pd_head)?;
             *pf_mut::<*const HostPendingIndex>(pull, OFF_PX) = px;

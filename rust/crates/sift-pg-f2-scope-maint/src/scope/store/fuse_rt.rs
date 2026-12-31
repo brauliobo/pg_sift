@@ -3,7 +3,7 @@ use super::pairs_probe::{
     CSiftScopeMergeSrc, CSiftScopePartMapEntry, sift_rs_f2b_fuse_build_part_map, sift_rs_f2b_fuse_parts_gen_map,
     sift_rs_f2b_fuse_srcs_close, sift_rs_f2b_fuse_srcs_open,
 };
-use super::pg_leaf::{debug1_str, enter_temp_mcxt, sift_host_pg_mcxt_delete, sift_pg_invariant_fail};
+use super::pg_leaf::{debug1_str, enter_temp_mcxt, sift_pg_invariant_fail};
 use super::spill_handoff::{sift_rs_f2b_lz4r_close, sift_rs_f2b_lz4r_open, sift_rs_f2b_lz4r_read};
 use crate::abi::consts::INVALID_DSA_POINTER;
 use crate::c::sift_host_free;
@@ -25,6 +25,7 @@ use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 /// Exact C ABI mirror of `SiftScopeMergeJob` (88 bytes).
 #[repr(C)]
 struct CScopeMergeJob {
@@ -202,11 +203,7 @@ unsafe fn fuse_finish_cx(
     unsafe {
         let r1 = sift_rs_f2b_fuse_srcs_close(srcs, Some(close_bf_normal));
         drop(prev);
-        let r2 = if release_os {
-            sift_pg_mem_delete_release(scx)
-        } else {
-            sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_delete(scx, err))
-        };
+        let r2 = if release_os { sift_pg_mem_delete_release(scx) } else { host_mcxt_delete(scx) };
         r1.and(r2)
     }
 }

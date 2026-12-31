@@ -8,7 +8,6 @@ use crate::abi::bm::{
 };
 pub use crate::abi::consts_shared::{SIFT_COL_FORMAT_MAX_READ, SIFT_COL_FORMAT_MIN_READ};
 use crate::bm25::SiftSegEntry;
-use crate::common::host_out;
 use crate::common::{align8, align8_u64};
 use crate::core::unit::sift_cunit_head_need;
 use crate::core::unit_read::sift_cunit_parse_head;
@@ -332,9 +331,7 @@ pub(crate) unsafe fn cseg_open_impl(
                 ptr::null()
             };
             if head.is_null() {
-                let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
-                    sift_r3_mcxt_create(mcxt, c"sift cache segment head".as_ptr(), true, output, err)
-                })?;
+                let cx: *mut HostMemCtx = sift_r3_mcxt_create(mcxt, c"sift cache segment head", true)?;
                 let hd = head_read(seg, cx)?;
                 (&mut *hd).mirror_sound = pvr.mirror_sound;
                 if head_cached() {

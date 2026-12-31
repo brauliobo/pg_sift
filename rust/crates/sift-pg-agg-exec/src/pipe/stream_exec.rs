@@ -5,7 +5,6 @@ use crate::abi::vec::{CSiftBatchSel, SVEC_I64};
 use crate::common::{pg_alloc_in, pg_run_void};
 use crate::guard::opt_slice;
 use crate::host::{sift_agg_input_bind, sift_col_nan_numeric, sift_rs_stream_build_spec};
-use crate::pg::externs::sift_host_pg_mcxt_delete;
 use crate::pipe::sql_host::{
     stream_advance, stream_average_datum, stream_begin_fifo, stream_begin_run, stream_close_source, stream_end_fifo,
     stream_explain, stream_fifo_next, stream_filter_batch, stream_key_datum, stream_next_batch,
@@ -27,6 +26,7 @@ use core::ptr;
 use sift_agg_vexpr::ast::PgAstHost;
 use sift_agg_vexpr::stream::{StreamDatumPlan, fill_stream_batch_sel, plan_stream_datum};
 use sift_host::SiftError;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub const PRIV_INTS: usize = 0;
 pub const PRIV_TLIST: usize = 1;
@@ -517,7 +517,7 @@ unsafe fn stream_release_rs(
         if !st.cx.is_null() {
             let cx = st.cx;
             st.cx = ptr::null_mut();
-            sift_pg_base::host_result!(sift_host_pg_mcxt_delete(cx.cast()))?;
+            host_mcxt_delete(cx.cast())?;
         }
         let mut a2 =
             SiftCoreBArgs { p0: node.cast(), p1: (&raw mut st.fifo).cast::<c_void>(), ..SiftCoreBArgs::default() };

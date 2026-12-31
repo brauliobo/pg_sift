@@ -21,7 +21,7 @@ use super::source_live::{
     sift_preagg_record_section, stored_granule_why_inner, stored_scan_inner,
 };
 use super::stored::{merge_delta_stats, note_preagg_fallback};
-use crate::common::{call_eb, closed, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, closed};
 use crate::preagg::cells::sift_agg_preagg_fold_cells;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::filter::zone::sift_agg_preagg_residual_empty;
@@ -41,6 +41,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftDeltaStats;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_storage::manifest::col_delta_overlay::iter::sift_col_delta_gran_map;
@@ -602,7 +603,7 @@ pub(super) unsafe fn fold_derived(
         if pb.residual_fclause_mask != 0 && !sift_agg_preagg_residual_empty(pa.cast(), pb_ptr.cast(), offer)? {
             return Ok(false);
         }
-        pg_try(|eb| sift_host_pg_mcxt_reset(par.gcx, eb))?;
+        host_mcxt_reset(par.gcx)?;
         let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(par.gcx);
         let mut cost: CSiftDeltaStats = FromZeros::new_zeroed();
         let fold_res = (|| -> Result<bool, SiftError> {

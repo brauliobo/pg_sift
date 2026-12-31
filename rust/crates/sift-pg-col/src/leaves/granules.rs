@@ -10,7 +10,7 @@ unsafe extern "C" {
 }
 sift_pg_base::pg_extern! {
     pub fn sift_cm_alloc_aligned(bytes: u64, u1: u64, out: *mut Handle, eb: ErrorBuf) -> Status;
-    #[link_name = "sift_pg_mcxt_chunk_ctx"]
+    #[link_name = "GetMemoryChunkContext"]
     pub fn sift_cm_col_rel_rowcxt(r_ptr: Handle) -> Handle;
     pub fn sift_cm_fold_arm(arms: *const SiftAggScanArm, i0: i64, common: *const SiftSrcFoldArgs, open_fn: SiftSrcOpen, open_arg: *mut SiftSrcOpenArg, eb: ErrorBuf) -> Status;
     pub fn sift_cm_fold_arm_count(cohort: *mut SiftAggFuseCohort) -> i64;

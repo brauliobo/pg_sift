@@ -1,4 +1,4 @@
-use crate::common::{call_eb, host_alloc_in, sift_f2e_pg_pdel_idx_has, sift_host_pg_mcxt_delete};
+use crate::common::{call_eb, host_alloc_in, sift_f2e_pg_pdel_idx_has};
 use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
 use crate::leaf::pg::{
     CF2AggGran, CF2AggGranState, CSiftTidIndexEntry, SIFT_COL_TID_IDX, cd_patch_iter_empty, cd_patch_next,
@@ -23,6 +23,7 @@ use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_f2_agg::scan::live_rows_mask;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::manifest::col_delta_idx::sift_rs_cdi_walk_group;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaGranMap, sift_col_delta_patches_all};
@@ -478,7 +479,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
 pub(crate) unsafe fn sift_r3_rs_f2agg_part_close(p: *mut CF2AggPart) -> Result<(), SiftError> {
     if let Some(part) = unsafe { p.as_ref() } {
         let cx = part.cx;
-        sift_pg_base::pg::error::pg_try(|eb| unsafe { sift_host_pg_mcxt_delete(cx, eb) })?;
+        unsafe { host_mcxt_delete(cx) }?;
     }
     Ok(())
 }

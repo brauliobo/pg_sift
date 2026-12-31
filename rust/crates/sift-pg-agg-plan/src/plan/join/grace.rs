@@ -225,7 +225,7 @@ pub fn gj_hash(level: u32, key: &[u8]) -> u64 {
 }
 #[inline]
 pub fn check_interrupt() -> Result<(), SiftError> {
-    if unsafe { sift_host_interrupt_pending() } { check_interrupts() } else { Ok(()) }
+    if sift_host_interrupt_pending() { check_interrupts() } else { Ok(()) }
 }
 #[inline]
 pub unsafe fn alloc_huge_checked(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {

@@ -1,8 +1,7 @@
 use super::pack_open::sift_rs_f2b_scope_open_part;
 use super::pg_leaf::{
-    PartHdrPrefix, sift_host_pg_mcxt_delete, sift_pg_bms_add_member, sift_pg_col_meta_caps,
-    sift_pg_col_meta_tail_apply, sift_pg_page_col_meta, sift_pg_part_section, sift_pg_rel_and_store_meta,
-    sift_pg_seg_corrupt,
+    PartHdrPrefix, sift_pg_bms_add_member, sift_pg_col_meta_caps, sift_pg_col_meta_tail_apply, sift_pg_page_col_meta,
+    sift_pg_part_section, sift_pg_rel_and_store_meta, sift_pg_seg_corrupt,
 };
 use super::plan_synopsis::{CPlanSynopsisBuildRaw, CPlanSynopsisKeyRow, CScopePlanSynopsis};
 use super::{INVALID_BLOCK_NUMBER, SIFT_SCOPE_CHUNK_BYTES};
@@ -37,6 +36,7 @@ use sift_f2_wire::synopses::{
     SIFT_SSYN_HAS_BASE_BINS, SIFT_SSYN_HAS_DSETS, SIFT_SSYN_HAS_EM_DAY_MASKS, SIFT_SSYN_HAS_ENTITY_MONTH,
     SiftScopeLayoutRollup, SiftScopePlanSynopsisHdr,
 };
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 const SIFT_META_TAIL_SYNOPSIS_MASK: u64 = (1u64 << 53) | (1u64 << 60) | (1u64 << 61);
 pub(crate) use sift_pg_f2_storage::host::CScopeLayoutDim;
 #[repr(C)]
@@ -289,7 +289,7 @@ pub(crate) unsafe fn syn_collect(
         })();
         let close_res = sift_rs_f2a_scope_meta_close(&mut meta);
         drop(_mcxt);
-        let del_res = sift_pg_base::guard::call_host(|err| sift_host_pg_mcxt_delete(scratch, err));
+        let del_res = host_mcxt_delete(scratch);
         keys_res?;
         close_res?;
         del_res

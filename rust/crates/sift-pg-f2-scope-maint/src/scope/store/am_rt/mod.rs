@@ -12,9 +12,7 @@ pub(super) use super::io_api::{sift_scope_dj_read_hdr, sift_scope_plan_synopsis_
 pub(super) use super::open::sift_f2s_storage_cfg;
 pub(super) use super::ops_api::{sift_f2s_input_slice_budget, sift_f2s_mem_open, sift_f2s_plan_deltas_unread};
 pub(super) use super::pack_open::CSiftManifestScopeRef;
-pub(super) use super::pg_leaf::{
-    sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_col_meta_read_tail, sift_pg_mcxt_create,
-};
+pub(super) use super::pg_leaf::{sift_host_current_mcxt, sift_pg_col_meta_read_tail, sift_pg_mcxt_create};
 pub(super) use super::slot_abi::{CPlanSnapshot, sift_pg_w5a_part_section};
 pub(super) use super::slot_meta_rt::sift_f2s_parts_in_manifest;
 pub(super) use super::storage_api::sift_scope_storage_open;
@@ -44,6 +42,7 @@ pub(super) use core::ptr;
 pub(super) use sift_abi::SiftErrBuf;
 pub(super) use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(super) use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 pub(super) use std::collections::HashMap;
 #[inline]
 pub(super) fn summary_ref(record: &CDerivedRecord) -> CSiftManifestScopeRef {
@@ -73,7 +72,7 @@ pub(super) unsafe fn read_col_meta(rel: *mut sift_abi::HostRel) -> SiftColMetaPa
 }
 #[inline]
 pub(super) unsafe fn delete_mcxt(rel: *mut sift_abi::HostRel, cx: *mut sift_abi::HostMemCtx) {
-    unsafe { pg_rs_call(rel, |eb| sift_host_pg_mcxt_delete(cx, eb)) };
+    unsafe { crate::pg_result(rel, || host_mcxt_delete(cx)) };
 }
 unsafe fn cached_scope_root(
     index: *mut sift_abi::HostRel,

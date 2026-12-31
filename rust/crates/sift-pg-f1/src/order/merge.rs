@@ -1,4 +1,4 @@
-use crate::abi::bm::{SiftMemTrackerC, sift_r3_mcxt_delete, sift_r3_mcxt_reset};
+use crate::abi::bm::SiftMemTrackerC;
 use crate::bm25::SiftSegEntry;
 use crate::common::host_out;
 use crate::core::SiftColBatchC;
@@ -18,9 +18,10 @@ use crate::table::col::api::SiftColSchema;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::HostMemCtx;
 use sift_abi::heap::{heapify, sift_down, sift_up};
-use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::pg::mcxt::{pg_mcxt_delete, pg_mcxt_reset};
 const SORT_CHUNK_ROWS: u32 = 4096;
 unsafe extern "C" {
     #[cfg(feature = "testing")]
@@ -90,7 +91,6 @@ impl MergeSrc {
     }
     unsafe fn load_chunk(&mut self, idx: usize) -> Result<(), SiftError> {
         unsafe {
-            let mut eb = SiftErrBuf::default();
             loop {
                 let prev = self.inputs_vec[idx].chunk;
                 let cur = self.chunk_get();
@@ -154,7 +154,7 @@ impl MergeSrc {
                     Ok(())
                 })();
                 drop(_old_mcxt);
-                let _ = sift_r3_mcxt_reset(self.scratch, &mut eb);
+                pg_mcxt_reset(self.scratch);
                 res?;
                 let nr = (*b).nrows as usize;
                 self.inputs_vec[idx].chunk = Some(cur);
@@ -229,7 +229,6 @@ impl MergeSrc {
     }
     unsafe fn sort_fill(&mut self) -> Result<(), SiftError> {
         unsafe {
-            let mut eb = SiftErrBuf::default();
             for idx in 0..self.inputs_vec.len() {
                 if self.inputs_vec[idx].keyed || self.inputs_vec[idx].sorted {
                     continue;
@@ -266,7 +265,7 @@ impl MergeSrc {
                         Ok(())
                     })();
                     drop(_old_mcxt);
-                    let _ = sift_r3_mcxt_reset(self.scratch, &mut eb);
+                    pg_mcxt_reset(self.scratch);
                     res?;
                 }
                 self.inputs_vec[idx].done = true;
@@ -445,7 +444,6 @@ pub(crate) unsafe fn colk_merge_rs(
 ) -> Result<c_int, SiftError> {
     unsafe {
         let ctx = OrderCtxC { schema, leaf, nleaf };
-        let mut eb = SiftErrBuf::default();
         let scratch = host_out(ptr::null_mut(), |scratch, eb| {
             crate::abi::ws::allocset_create(cx, c"sift_col merge unit".as_ptr(), scratch, eb)
         })?;
@@ -565,7 +563,7 @@ pub(crate) unsafe fn colk_merge_rs(
                 unit_base,
             )
         })();
-        let _ = sift_r3_mcxt_delete(scratch, &mut eb);
+        pg_mcxt_delete(scratch);
         res
     }
 }

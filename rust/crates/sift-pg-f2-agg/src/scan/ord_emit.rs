@@ -1,5 +1,5 @@
 use super::layout::{OrderedCursor, OrderedScan, ScanState};
-use crate::common::{call_eb, host_alloc_in, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, host_alloc_in};
 use crate::consts::OFF_ORDROW_RET;
 use crate::leaf::pg::{
     sift_f2as_pg_cdi_map_patch, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_lazy_gran_open, sift_f2as_pg_ord_form_tuple,
@@ -15,6 +15,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostF2Scan;
 use sift_host::SiftError;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_payloads, sift_f2_decode_view};
 pub(crate) unsafe fn ord_emit_row_impl(
     scan: *mut HostF2Scan,
@@ -71,7 +72,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
             let mat_lg = &raw mut ordered.mat_lg;
             let mat_v = (&raw mut ordered.mat_v).cast();
             if !ordered.mat_valid || ordered.mat_part_gen != pgen || ordered.mat_g != g {
-                sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(ordered.mat_cx, eb))?;
+                host_mcxt_reset(ordered.mat_cx)?;
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ordered.mat_cx);
                 call_eb(|eb| {
                     sift_f2as_pg_lazy_gran_open(

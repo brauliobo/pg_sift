@@ -1,5 +1,5 @@
 use super::layout::{OrderedCursor, OrderedScan, ScanState};
-use crate::common::{call_eb, host_alloc_in, host_realloc_ptr, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, host_alloc_in, host_realloc_ptr};
 use crate::consts::OFF_ORDROW_RET;
 use crate::leaf::pg::{
     CF2Batch, sift_f2agg_mcxt_create, sift_f2as_pg_col_rel, sift_f2as_pg_f2_rel, sift_f2as_pg_frontier_scan_span,
@@ -18,6 +18,7 @@ use core::ptr;
 use sift_abi::format::{SIFT_KEY_DESC, SIFT_KEY_NULLS_FIRST};
 use sift_f2_agg::scan::{OrdWin, push_unique_leaf};
 use sift_host::SiftError;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::consts::{SIFT_F2_MAX_RANGES, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_LT};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::part::prune::{
@@ -338,9 +339,9 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         let ordered = &mut *os.cast::<OrderedScan>();
         ordered.mat_valid = false;
         if !ordered.mat_cx.is_null() {
-            sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(ordered.mat_cx, eb))?;
+            host_mcxt_reset(ordered.mat_cx)?;
         }
-        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(ordered.pcx, eb))?;
+        host_mcxt_reset(ordered.pcx)?;
         ordered.ncur = 0;
         ordered.nheap = 0;
         ordered.last = -1;

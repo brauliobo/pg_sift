@@ -15,6 +15,7 @@ use sift_abi::format::{SIFT_ZONE_FLOAT, SIFT_ZONE_HAS_NAN, SIFT_ZONE_NONE, SIFT_
 use sift_f2_l0::rows::Rows;
 use sift_f2_l0::rows::batch::Pick;
 use sift_host::SiftError;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_table::rows::new_rows;
 /// Mirror of `SiftF2PinSlot` (`src/col/f2/part/ffi.h`, 32 bytes).
 #[repr(C)]
@@ -38,15 +39,11 @@ use sift_abi::pg::{INT4OID as PG_INT4OID, TEXTOID as PG_TEXTOID, VARCHAROID as P
 const PG_DATEOID: u32 = 1082;
 const PG_TIMESTAMPOID: u32 = 1114;
 const PG_TIMESTAMPTZOID: u32 = 1184;
-use self::{abi_mcxt_delete as sift_host_pg_mcxt_delete, abi_mcxt_reset as sift_host_pg_mcxt_reset};
 use crate::abi::SIFT_BUDGET_WORK_MEM;
 pub(super) use crate::f2::consts::{SEC_PREAGG, SIFT_SMETA_OPEN_LAZY_TOPK};
 use crate::f2::manifest::core_f2_dsm_rt::sift_standby_recycled_attach;
 pub use crate::f2::storage::abi::sift_f2st_phase_visit;
-use crate::f2::storage::abi::{
-    sift_granule_open_part, sift_host_pg_mcxt_delete as abi_mcxt_delete, sift_host_pg_mcxt_reset as abi_mcxt_reset,
-    sift_part_granule_dir,
-};
+use crate::f2::storage::abi::{sift_granule_open_part, sift_part_granule_dir};
 use crate::f2::storage::build::scan::op_dispatch::CItemPointer;
 use crate::host::{
     sift_cache_adopt, sift_cache_adopt_in, sift_cache_commit, sift_cache_resync_context, sift_cache_room,
@@ -502,10 +499,10 @@ pub(super) fn att_bloom(
     unsafe { pg_try(move || super::types::sift_store_att_bloom(rel, entry.cast(), tail.cast(), part, version, bloom)) }
 }
 pub(super) fn delete_context(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_host_pg_mcxt_delete(cx)) }?;
+    unsafe { host_mcxt_delete(cx) }?;
     Ok(())
 }
 pub(super) fn reset_context(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_host_pg_mcxt_reset(cx)) }?;
+    unsafe { host_mcxt_reset(cx) }?;
     Ok(())
 }

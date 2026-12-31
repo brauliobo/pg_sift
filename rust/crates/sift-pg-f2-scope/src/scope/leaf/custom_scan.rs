@@ -1,7 +1,7 @@
 use crate::abi::consts::SIFT_BUDGET_WORK_MEM;
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::run::abi::CScopeStateTail;
-use crate::host::{pg_mcxt_alloc, pg_pfree, sift_host_pg_mcxt_delete};
+use crate::host::{pg_mcxt_alloc, pg_pfree};
 use crate::scope::leaf::call_host_init;
 use crate::shared::INT4_LESS_OP;
 use core::ffi::{c_char, c_void};
@@ -138,7 +138,7 @@ pub(crate) unsafe fn f2s_pg_merge_op(
                     leaf::custom_scan::FreeTupleDesc::new(r.desc.cast()).query();
                 }
             }
-            unsafe { sift_host_pg_mcxt_delete(r.cx, ptr::null_mut()) };
+            unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(r.cx) };
         }
         return Ok(());
     }

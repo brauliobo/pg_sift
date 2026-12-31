@@ -60,9 +60,6 @@ extern void sift_pg_attach_report(SiftErrBuf *err, const ErrorData *report, Memo
 extern void __attribute__((noreturn)) sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err);
 extern SiftStatus sift_host_mcxt_register_cb(MemoryContext cx, MemoryContextCallbackFunction func, void *arg, SiftErrBuf *err);
 extern SysScanDesc sift_host_oid_scan_begin(Oid relid, Oid idxid, AttrNumber attnum, Oid key_oid, Relation *cat_out);
-extern SiftStatus sift_host_pg_mcxt_reset(MemoryContext cx, SiftErrBuf *err);
-extern SiftStatus sift_host_pg_mcxt_delete(MemoryContext cx, SiftErrBuf *err);
-extern SiftStatus sift_host_pg_mcxt_create_small(MemoryContext parent, const char *name, MemoryContext *out, SiftErrBuf *err);
 extern bool sift_pg_mxid_precedes(MultiXactId a, MultiXactId b);
 extern void sift_pg_lock_buffer(Buffer buffer, int mode);
 extern int sift_pg_tranche_new(const char *name);

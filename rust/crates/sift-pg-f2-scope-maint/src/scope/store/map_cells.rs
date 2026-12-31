@@ -40,7 +40,6 @@ use super::query_rt::{
     sift_f2b_hook_leaf_store_kind, sift_f2b_hook_map_part_code_get, sift_f2b_hook_map_part_dict_code,
     sift_f2b_hook_map_strings_get_or_init, sift_f2b_hook_scope_cells_run_group, sift_f2b_hook_string_bucket,
 };
-pub use crate::pg::externs::sift_host_pg_mcxt_delete;
 /* ---- 1. map_dispatch.c ---- */
 pub unsafe fn sift_rs_f2b_map_strings(
     p: &crate::scope::store::structs::CScopeParts,

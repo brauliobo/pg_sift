@@ -4,9 +4,7 @@ use super::bridge::{
 };
 use super::{source_cmp_rows_rust, source_cover_rust, source_fill_col_rust, source_fill_mask_rust};
 use crate::common::{call_eb, err_status, host_alloc_in, host_free_ptr, result_to_status};
-use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_scan_rel_meta,
-};
+use crate::scan::fill::pg_scan::{CF2ScanRelMeta, sift_f2agg_mcxt_create, sift_pg_scan_rel_meta};
 use crate::source::datum_sink::sift_r3_rs_f2_index_datum;
 use crate::source::table_arms::{
     f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time, sift_r3_rs_f2agg_fetch,
@@ -27,6 +25,7 @@ use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::part::prune::{SiftRsF2GranuleSpansArgs, sift_rs_f2_granule_spans};
@@ -40,7 +39,7 @@ unsafe fn read_run_granule(s: &mut CF2Src, r: &mut F2Run, cx: *mut HostMemCtx, g
 }
 unsafe fn run_next_granule(s: &mut CF2Src, r: &mut F2Run) -> Result<bool, SiftError> {
     unsafe {
-        pg_try(|eb| sift_host_pg_mcxt_reset(r.cx, eb))?;
+        host_mcxt_reset(r.cx)?;
         r.pos = 0;
         if r.part.is_null() {
             let prev_g = r.g;
@@ -110,13 +109,11 @@ pub(super) unsafe fn run_close(s: &CF2Src, r: &mut F2Run) -> Result<(), SiftErro
         }
         r.sip_zones = ptr::null_mut();
         if !r.cx.is_null() {
-            let cx_res = pg_try(|eb| {
-                if r.cx == s.gran_cx {
-                    sift_host_pg_mcxt_reset(s.gran_cx, eb)
-                } else {
-                    sift_host_pg_mcxt_delete(r.cx, eb)
-                }
-            });
+            let cx_res = if r.cx == s.gran_cx {
+                sift_pg_base::pg::mcxt::host_mcxt_reset(s.gran_cx)
+            } else {
+                sift_pg_base::pg::mcxt::host_mcxt_delete(r.cx)
+            };
             r.cx = ptr::null_mut();
             res = res.and(cx_res);
         }
@@ -180,12 +177,12 @@ unsafe fn partition_open(s: &mut CF2Src) -> Result<bool, SiftError> {
                 s.skips.partitions += 1;
                 continue;
             }
-            pg_try(|eb| sift_host_pg_mcxt_reset(s.part_cx, eb))?;
+            host_mcxt_reset(s.part_cx)?;
             if !s.run_cx.is_null() {
-                pg_try(|eb| sift_host_pg_mcxt_reset(s.run_cx, eb))?;
+                host_mcxt_reset(s.run_cx)?;
             }
             if !s.gran_cx.is_null() {
-                pg_try(|eb| sift_host_pg_mcxt_reset(s.gran_cx, eb))?;
+                host_mcxt_reset(s.gran_cx)?;
             }
             s.nruns = 0;
             s.heap_ready = false;
@@ -338,7 +335,7 @@ pub(super) unsafe fn fill_rows(
 }
 pub(super) unsafe fn batch_reset(s: &mut CF2Src) -> Result<(), SiftError> {
     unsafe {
-        pg_try(|eb| sift_host_pg_mcxt_reset(s.batch_cx, eb))?;
+        host_mcxt_reset(s.batch_cx)?;
         s.batch_why = SIFT_VET_VM;
         s.batch_vet = true;
         for i in 0..(s.in_r.ncols.max(0) as usize) {
@@ -448,8 +445,8 @@ unsafe fn slice_next(s: &mut CF2Src) -> Result<c_int, SiftError> {
             };
             if !r.opened {
                 ensure_run_gran_cx(s, c"sift f2 agg run".as_ptr(), c"sift f2 agg granule".as_ptr())?;
-                pg_try(|eb| sift_host_pg_mcxt_reset(s.gran_cx, eb))?;
-                pg_try(|eb| sift_host_pg_mcxt_reset(s.run_cx, eb))?;
+                host_mcxt_reset(s.gran_cx)?;
+                host_mcxt_reset(s.run_cx)?;
                 run_open(s, r, s.run_cx, s.gran_cx)?;
                 let _ = run_next_granule(s, r)?;
             }
@@ -477,7 +474,7 @@ unsafe fn par_next_granule(s: &mut CF2Src) -> Result<bool, SiftError> {
             let e = par_part_entry(pr);
             if !s.par_have_px || s.par_px_part != pr.part_id {
                 par_run_close(s)?;
-                pg_try(|eb| sift_host_pg_mcxt_reset(s.part_cx, eb))?;
+                host_mcxt_reset(s.part_cx)?;
                 let _old_mcxt = PgMcxtGuard::switch(s.part_cx);
                 let px = sift_r3_rs_f2agg_pending(&*s.c, pr.part_id, pr.pd_head)?;
                 s.par_px = px;
@@ -486,7 +483,7 @@ unsafe fn par_next_granule(s: &mut CF2Src) -> Result<bool, SiftError> {
             }
             if (pr.hdr.flags & SIFT_PAR_PART_L0_SLAB) != 0 {
                 par_run_close(s)?;
-                pg_try(|eb| sift_host_pg_mcxt_reset(s.gran_cx, eb))?;
+                host_mcxt_reset(s.gran_cx)?;
                 {
                     let _old_mcxt = PgMcxtGuard::switch(s.gran_cx);
                     s.par_e = e;
@@ -510,7 +507,7 @@ unsafe fn par_next_granule(s: &mut CF2Src) -> Result<bool, SiftError> {
             }
             if !s.par_run.opened || s.par_d.part_gen != pr.desc.part_gen || s.par_e.part_id != pr.part_id {
                 par_run_close(s)?;
-                pg_try(|eb| sift_host_pg_mcxt_reset(s.run_cx, eb))?;
+                host_mcxt_reset(s.run_cx)?;
                 s.par_e = e;
                 s.par_d = *(&raw const pr.desc).cast();
                 let _old_mcxt = PgMcxtGuard::switch(s.run_cx);
@@ -525,7 +522,7 @@ unsafe fn par_next_granule(s: &mut CF2Src) -> Result<bool, SiftError> {
                 s.skips.granules += 1;
                 continue;
             }
-            pg_try(|eb| sift_host_pg_mcxt_reset(s.gran_cx, eb))?;
+            host_mcxt_reset(s.gran_cx)?;
             let r_ptr = &raw mut s.par_run;
             read_run_granule(s, &mut *r_ptr, s.gran_cx, g)?;
             s.par_run.pos = 0;
@@ -702,7 +699,7 @@ pub(super) unsafe extern "C" fn bridge_close_cb(base: *mut CSiftAggSource) {
         crate::preagg::core::host::run_pg_res((), || {
             let run = if s.par.is_null() { Ok(()) } else { par_run_close(s) };
             let ended = call_eb(|eb| sift_r3_rs_f2agg_end(s.c.cast(), &mut *eb));
-            let deleted = pg_try(|eb| sift_host_pg_mcxt_delete(s.cx, eb));
+            let deleted = host_mcxt_delete(s.cx);
             run.and(ended.map(drop)).and(deleted)
         });
     }

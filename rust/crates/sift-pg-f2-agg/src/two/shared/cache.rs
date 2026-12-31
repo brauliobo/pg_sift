@@ -1,4 +1,4 @@
-use crate::common::{call_eb, err_failed, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, err_failed};
 use crate::consts::SIFT_PART_READ_PAGE_SZ;
 use crate::preagg::cells::CSiftPreaggDistRef;
 use crate::preagg::elem::sift_agg_preagg_cell_range_matches;
@@ -27,6 +27,7 @@ use sift_f2_agg::two_preagg::shared_coord::{SharedGranKey, SharedPartKey, Shared
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggGran, CPreaggPart, CPreaggSpan};
@@ -304,7 +305,7 @@ pub(crate) unsafe fn two_preagg_bind_part(
         } else {
             two_preagg_batch_flush_rs(ctx)?;
         }
-        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(ctx.part_cx, eb))?;
+        host_mcxt_reset(ctx.part_cx)?;
         let (offer, mut len) = (&*o, 0u64);
         ctx.exceptions = call_eb(|eb| {
             sift_f2e_pg_read_sec_in_cx(offer.rel, offer.part.cast(), TWO_SEC_VARIANT_EXC, ctx.part_cx, &mut len, eb)
@@ -461,7 +462,7 @@ pub(crate) unsafe fn two_preagg_shared_reset_cache(sh: &mut TwoSharedScanState) 
             |p| two_shared_dim_unref(p as *mut TwoSharedDim),
             |p| two_shared_dist_unref(p as *mut TwoSharedDist),
         );
-        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(sh.cache_cx, eb))
+        host_mcxt_reset(sh.cache_cx)
     }
 }
 pub(crate) unsafe fn two_preagg_shared_flush_all(shared_p: *mut TwoSharedScanState) -> Result<(), SiftError> {

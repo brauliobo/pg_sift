@@ -1,7 +1,7 @@
 pub(super) use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::am::relation_access::{NO_LOCK, cm_rel_info, sift_cpg_get_attnum, sift_r3_proj_quote_ident};
 use crate::leaves::access;
-use crate::pg_prim::{sift_cpg_get_attname, sift_host_pg_mcxt_delete};
+use crate::pg_prim::sift_cpg_get_attname;
 pub(super) use crate::scope::declaration::NOTICE_ELEVEL;
 use crate::scope::declaration::read_spec;
 pub(super) use crate::track::hear::{ACCESS_EXCLUSIVE_LOCK, SHARE_ROW_EXCLUSIVE_LOCK};
@@ -12,6 +12,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use std::format;
 pub(super) fn sc_attnames2(relid: u32, a1: i16, a2: i16) -> Result<(*mut c_char, *mut c_char), SiftError> {
     unsafe {
@@ -50,7 +51,7 @@ pub(super) unsafe fn resolve_tagatt_rs(owner: u32, heap: &HostRel, index: &HostR
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             journal_tagatt(owner, heap, index)
         };
-        host_result!(sift_host_pg_mcxt_delete(cx))?;
+        host_mcxt_delete(cx)?;
         att
     }
 }

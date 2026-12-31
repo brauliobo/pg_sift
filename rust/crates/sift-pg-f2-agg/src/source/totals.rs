@@ -12,7 +12,7 @@ use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID,
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_takes_cells;
-use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_col::host::types::CVariantExcSummary;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_agg_totals_set_group(t: *mut SiftAggTotals, g: *mut c_
 unsafe fn bind_part(t: &mut SiftAggTotals, or: &CSiftF2GranOffer) -> Result<bool, SiftError> {
     unsafe {
         totals_phase_visit(3);
-        crate::common::call_eb(|eb| crate::common::sift_host_pg_mcxt_reset(t.pcx, eb))?;
+        host_mcxt_reset(t.pcx)?;
         t.bound = true;
         t.bound_gen = crate::abi_readers::desc_part_gen(or.desc.cast());
         t.usable = false;
@@ -449,8 +449,7 @@ pub(crate) unsafe fn sift_agg_totals_end(t: *mut SiftAggTotals) -> Result<(), Si
             return Ok(());
         }
         let tr = &*t;
-        let deleted =
-            if tr.pcx.is_null() { Ok(()) } else { pg_try(|eb| crate::common::sift_host_pg_mcxt_delete(tr.pcx, eb)) };
+        let deleted = if tr.pcx.is_null() { Ok(()) } else { host_mcxt_delete(tr.pcx) };
         host_free_ptr(tr.agg_kinds);
         host_free_ptr(tr.leaf);
         host_free_ptr(tr.at);

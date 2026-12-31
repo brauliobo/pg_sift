@@ -1,5 +1,5 @@
 use super::layout::ScanState;
-use crate::common::{call_eb, host_alloc_in, result_to_status, sift_host_pg_mcxt_reset};
+use crate::common::{call_eb, host_alloc_in, result_to_status};
 use crate::consts::{SCANKEY_SIZE, SIFT_GVIS_HEAP};
 use crate::leaf::pg::{
     sift_f2as_pg_am_endscan_free, sift_f2as_pg_am_replay_check, sift_f2as_pg_call_gran_sink, sift_f2as_pg_err_raise,
@@ -25,6 +25,7 @@ use sift_pg_agg_exec::f2_prefetch::{sift_pf_survivor_spans, sift_pf_window_wante
 use sift_pg_agg_exec::f2_proj::CSiftPartDesc;
 use sift_pg_agg_plan::plan::qual::adaptive::sift_afilt_dense;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::consts::SEC_ZONES;
 use sift_pg_f2_storage::storage::abi::base::CGranuleDesc;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
@@ -144,7 +145,7 @@ pub(crate) unsafe fn scan_amrescan_impl(
             scan_sort_end_impl(s)?;
             let state = &mut *s.cast::<ScanState>();
             let cx = state.cx;
-            sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(cx, eb))?;
+            host_mcxt_reset(cx)?;
             let (hdr, itupdesc, want, project, ord_off, rescans, rescan) =
                 (state.hdr, state.itupdesc, state.want, state.project, state.ord_off, state.rescans, state.rescan);
             sift_pg_base::guard::opt_slice_mut(s.cast::<u8>(), F2_SCAN_SIZE).fill(0);

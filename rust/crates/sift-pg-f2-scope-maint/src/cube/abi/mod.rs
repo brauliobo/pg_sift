@@ -66,7 +66,7 @@ use core::ffi::{c_char, c_void};
 pub use sift_abi::format::SIFT_GRANULE_ROWS;
 pub use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 pub use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 pub use sift_f2_cube::abi_consts::*;
 pub use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP, SIFT_SLA_SUMSQ_OVF};
 pub use sift_f2_wire::meas_mask::SIFT_SCOPE_MEAS_CAP;

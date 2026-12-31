@@ -1,5 +1,4 @@
 use crate::abi::bm::sift_r3_mcxt_create;
-use crate::common::host_out;
 use crate::host::sift_cseg_dict_peek;
 #[cfg(feature = "testing")]
 use crate::seg::dict::sift_stream_dict_count;
@@ -117,9 +116,7 @@ pub unsafe fn sift_rs_cseg_dict_stream(
                         return Ok(());
                     }
                 }
-                let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
-                    sift_r3_mcxt_create(s.mcxt, c"sift_col stream dictionary".as_ptr(), false, output, err)
-                })?;
+                let cx: *mut HostMemCtx = sift_r3_mcxt_create(s.mcxt, c"sift_col stream dictionary", false)?;
                 opt_slice_mut(pv.stream_cx, ncols)[c] = cx;
                 opt_slice_mut(pv.dict, ncols)[c] = dict_load_impl(seg, col, cx)?;
                 #[cfg(feature = "testing")]

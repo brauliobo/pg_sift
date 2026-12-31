@@ -1,4 +1,4 @@
-use super::pg_leaf::{sift_host_current_mcxt, sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
+use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::sibling_preagg::{sift_rs_f2b_preagg_measures_to_leaves, sift_rs_f2b_sibling_scope_eligible};
 use super::structs::{CScopeParts, CScopeSlot};
 use crate::c::sift_host_free;
@@ -428,7 +428,7 @@ pub(crate) unsafe fn sift_f2s_sibling_preagg_close(sp_ptr: *mut CSiblingPreagg) 
             sift_pg_w4_preagg_close(&mut cands_s[i].stored);
         }
         let cx = sp.cx;
-        pg_global::call(|eb| sift_host_pg_mcxt_delete(cx, eb));
+        pg_global::result(|| sift_pg_base::pg::mcxt::host_mcxt_delete(cx));
     }
 }
 pub(crate) unsafe fn sift_f2s_preagg_measures_to_leaves(

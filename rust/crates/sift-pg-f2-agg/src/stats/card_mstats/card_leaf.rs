@@ -6,10 +6,7 @@ use super::card::{
 use crate::abi_readers::{part_hdr_dims, sec_len};
 use crate::common::{call_eb, host_alloc_in};
 use crate::consts::CARD_HIST_BUCKETS;
-use crate::scan::fill::pg_scan::{
-    ScanRelation, mcxt_cur, sift_f2e_pg_part_read_sec, sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete,
-    sift_pg_scan_rel_meta,
-};
+use crate::scan::fill::pg_scan::{ScanRelation, sift_f2e_pg_part_read_sec, sift_pg_scan_rel_meta};
 use crate::stats::card_shm::card_shm_update_col_impl;
 use crate::stats::colstat::CRelFileLocator;
 use core::ffi::c_int;
@@ -409,11 +406,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
         pg_global::result(|| {
             let rel = call_eb(|eb| ScanRelation::Relation.open(fv.relid, eb))?;
             let step_res = (|| -> Result<(), sift_host::SiftError> {
-                let mut work = ptr::null_mut();
-                let cur_cx = mcxt_cur();
-                call_eb(|eb| {
-                    let _ = sift_host_pg_mcxt_create_small(cur_cx, c"sift card leaf".as_ptr(), &mut work, eb);
-                })?;
+                let work = sift_pg_base::pg::mcxt::mcxt_create_small(ptr::null_mut(), c"sift card leaf")?;
                 let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work);
                 let inner = (|| -> Result<(), sift_host::SiftError> {
                     if fv.needs_chosen {
@@ -461,9 +454,7 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                     Ok(())
                 })();
                 drop(old_mcxt);
-                let del = call_eb(|eb| {
-                    let _ = sift_host_pg_mcxt_delete(work, eb);
-                });
+                let del = sift_pg_base::pg::mcxt::host_mcxt_delete(work);
                 inner?;
                 del
             })();

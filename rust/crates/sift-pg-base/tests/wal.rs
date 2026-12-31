@@ -1,5 +1,8 @@
 #![cfg(all(feature = "host-pg", feature = "testing"))]
 
+#[path = "common/no_server.rs"]
+mod no_server;
+
 use core::cell::{Cell, RefCell, UnsafeCell};
 use core::ffi::c_void;
 use core::{mem, ptr};
@@ -44,11 +47,6 @@ unsafe extern "C-unwind" fn sift_guard(
 #[unsafe(no_mangle)]
 extern "C-unwind" fn sift_caught_to_status(_: *const c_void, _: *mut c_void) -> SiftStatus {
     SiftStatus::ErrLimit
-}
-
-#[unsafe(no_mangle)]
-extern "C-unwind" fn sift_host_pg_mcxt_delete(_: *mut c_void, _: *mut c_void) -> SiftStatus {
-    SiftStatus::Ok
 }
 
 #[repr(transparent)]

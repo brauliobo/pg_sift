@@ -4,7 +4,6 @@ use crate::abi::bm::{
     sift_r3_mcxt_create,
 };
 use crate::common::align8_u64;
-use crate::common::host_out;
 use crate::core::ctest::{COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, SiftCTestC};
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, bit_test};
 use crate::host::{sift_cseg_sets_find, sift_cseg_sets_keep};
@@ -151,7 +150,7 @@ pub(super) unsafe fn create_small_mcxt(
     parent: *mut HostMemCtx,
     name: &'static core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    host_out(ptr::null_mut(), |output, err| unsafe { sift_r3_mcxt_create(parent, name.as_ptr(), true, output, err) })
+    unsafe { sift_r3_mcxt_create(parent, name, true) }
 }
 pub(super) unsafe fn pagg_sub_span(
     seg: *mut SiftColSegmentC,

@@ -65,7 +65,7 @@ impl RowShredder {
     ) -> Result<Self, SiftError> {
         let desc = crate::table::f2::leaf_fast::relation_desc(rel).cast();
         let natts = (crate::table::f2::leaf_fast::natts(desc)? as usize).max(1);
-        let cx = mcxt_create_small(parent, c"sift_table row")?;
+        let cx = unsafe { mcxt_create_small(parent, c"sift_table row") }?;
         Ok(Self { layout, desc, cx, values: vec![0; natts], nulls: vec![false; natts] })
     }
     /// Shows the row `tid` to `each`. What it points to is gone when this returns.

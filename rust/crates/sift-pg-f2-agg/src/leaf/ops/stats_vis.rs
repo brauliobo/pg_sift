@@ -1,4 +1,3 @@
-use crate::common::sift_host_pg_mcxt_delete;
 use crate::consts::{HEAP_TABLE_AM_OID, SIFT_COL_SYNOPSIS_MAX_COLS, SIFT_CSYN_ALL_PARTS};
 use crate::preagg::core::abi::CSiftPlanPartList;
 use crate::stats::card_mstats::{CSiftCardJoint, F2ColCardStats};
@@ -12,6 +11,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::{pg_mcxt_alloc, pg_mcxt_current};
 
@@ -344,7 +344,7 @@ pub(crate) unsafe fn sift_f2e_pg_syn_can_refresh(rel: *mut HostRel) -> Result<bo
 pub(crate) unsafe fn sift_f2e_pg_syn_finish_build(scratch: *mut HostMemCtx, guard: Option<PgMcxtGuard>) {
     drop(guard);
     unsafe {
-        sift_host_pg_mcxt_delete(scratch.cast(), ptr::null_mut());
+        pg_mcxt_delete(scratch.cast());
     }
 }
 

@@ -225,7 +225,7 @@ impl Default for ScopeSpecInfo {
 }
 #[inline]
 pub fn check_interrupts_rs() -> Result<(), sift_host::SiftError> {
-    if unsafe { crate::c::sift_host_interrupt_pending() } {
+    if crate::c::sift_host_interrupt_pending() {
         sift_pg_base::pg::error::check_interrupts()?;
     }
     Ok(())

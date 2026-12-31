@@ -9,10 +9,7 @@ pub(super) use super::topn_abi::{
 pub use super::topn_abi::{CSiftAggTopNSource, CSiftAggTopNSpec};
 use super::topn_scan::{top_close_cb, top_expand_cb, top_fetch_cb, top_frontier_next_cb, top_scan_cb};
 use crate::common::{call_eb, host_alloc_in, result_to_status};
-use crate::scan::fill::pg_scan::{
-    mcxt_allocated, pg_estate_info, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
-    sift_pg_topn_phase_and_cap,
-};
+use crate::scan::fill::pg_scan::{mcxt_allocated, pg_estate_info, sift_f2agg_mcxt_create, sift_pg_topn_phase_and_cap};
 use crate::source::store_prune::sift_store_gen_skipped;
 use crate::source::table_arms::{
     sift_r3_rs_f2agg_begin, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_entry_meets_time, sift_r3_rs_f2agg_granule,
@@ -40,6 +37,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
@@ -289,10 +287,10 @@ unsafe fn offer_device(s: &mut TopSrc, t: *mut c_void) -> Result<(), SiftError> 
                 };
                 let part = parts[pidx];
                 cur_slot = part.slot;
-                pg_try(|eb| sift_host_pg_mcxt_reset(s.gcx, eb))?;
+                host_mcxt_reset(s.gcx)?;
                 let _old_mcxt = PgMcxtGuard::switch(s.gcx);
                 if at.is_none_or(|a| a.part_gen != cr.part_gen) {
-                    pg_try(|eb| sift_host_pg_mcxt_reset(s.pcx, eb))?;
+                    host_mcxt_reset(s.pcx)?;
                     let _pcx_mcxt = PgMcxtGuard::switch(s.pcx);
                     s.px = pending(s, part.slot as usize)?;
                     let _ = part_of(s, part.slot, part.idx)?;
@@ -313,7 +311,7 @@ unsafe fn offer_device(s: &mut TopSrc, t: *mut c_void) -> Result<(), SiftError> 
                 leaf::preaggregate::tourn_offer(t, crate::common::host_arg((&raw const row)), &mut offered, eb)
             })?;
         }
-        pg_try(|eb| sift_host_pg_mcxt_reset(s.pcx, eb))?;
+        host_mcxt_reset(s.pcx)?;
         s.current.part = ptr::null_mut();
         Ok(())
     }
@@ -476,7 +474,7 @@ pub(super) unsafe fn expand_partition(s: &mut TopSrc, t: *mut c_void, pi: u32) -
                 tourn_run(t, s_ptr)?;
             }
         }
-        pg_try(|eb| sift_host_pg_mcxt_reset(s.pcx, eb))
+        host_mcxt_reset(s.pcx)
     }
 }
 pub unsafe extern "C" fn sift_f2_agg_topn_open(
@@ -526,7 +524,7 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                         {
                             call_eb(|e| sift_r3_rs_f2agg_end(s.c.cast(), &mut *e))?;
                             drop(_old_mcxt);
-                            return pg_try(|e| sift_host_pg_mcxt_delete(cx, e));
+                            return host_mcxt_delete(cx);
                         }
                         let did = c_int::from(d.id);
                         s.key_leaf[k] = did;

@@ -19,7 +19,7 @@ use super::{
     bind_cube, col_def_info, preagg_begin_inner, preagg_dict_dim, preagg_end_inner, sift_preagg_note_miss,
 };
 use crate::abi_readers::part_hdr_dims;
-use crate::common::{call_eb, sift_host_pg_mcxt_reset};
+use crate::common::call_eb;
 use crate::preagg::cells::sift_agg_preagg_fold_cells;
 use crate::preagg::count::sift_agg_preagg_count;
 use crate::preagg::elem::dicts::{sift_agg_preagg_dim_dicts, sift_agg_preagg_dist_dict};
@@ -47,6 +47,7 @@ use sift_pg_agg_exec::compat::execution_kernels::group_cells::sift_agg_group_tak
 use sift_pg_agg_exec::misc::sift_agg_exact_float;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_scope::preagg::delta::SiftPreaggReadsC;
 use sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_excl_rows;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
@@ -215,7 +216,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
         if if !record.is_null() { par.stored_quals_unusable } else { par.quals_unusable } {
             return Ok(false);
         }
-        pg_try(|eb| sift_host_pg_mcxt_reset(par.pcx, eb))?;
+        host_mcxt_reset(par.pcx)?;
         let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(par.pcx);
         let bind_res = (|| -> Result<bool, SiftError> {
             let pb = &mut par.pb;
@@ -470,7 +471,7 @@ unsafe fn read_and_fold_inner(
     unsafe {
         let par = &mut *pa;
         let or = &*o;
-        pg_try(|eb| sift_host_pg_mcxt_reset(par.gcx, eb))?;
+        host_mcxt_reset(par.gcx)?;
         let old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(par.gcx);
         let res = (|| -> Result<bool, SiftError> {
             let pb = &par.pb;

@@ -1,5 +1,4 @@
 use super::super::INVALID_BLOCK_NUMBER;
-use super::super::pg_leaf::sift_host_pg_mcxt_delete;
 use super::super::slot_rt::sift_f2s_gen_map_put;
 use super::*;
 use crate::scope::store::Phase;
@@ -19,9 +18,10 @@ use crate::scope::store::types::CGenMap;
 use crate::shared::SiftPartDesc;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftStatus};
 use sift_f2_scope_store::cur_twohop_exec::{BridgeLookupRec, walk_bridge_coverage};
 use sift_host::SiftError;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 pub(crate) unsafe fn sift_f2s_bridge_prune_shm(rel: *mut HostRel) {
     let prev = BRIDGE_SKIP_LINEAGE.with(|c| c.replace(true));
     struct Reset(bool);
@@ -243,8 +243,7 @@ pub(crate) unsafe fn sift_f2s_bridge_deletes(
             Ok(true)
         })();
         drop(old);
-        let mut eb2 = SiftErrBuf::default();
-        let _ = sift_host_pg_mcxt_delete(cx.cast(), &mut eb2);
+        pg_mcxt_delete(cx.cast());
         crate::pg_result_val(rel, || res)
     }
 }

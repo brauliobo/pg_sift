@@ -1,7 +1,7 @@
 #![cfg(all(feature = "host-pg", feature = "testing"))]
 
-#[path = "common/no_server.rs"]
-mod no_server;
+#[path = "common/no_report.rs"]
+mod no_report;
 
 use core::{
     cell::{Cell, RefCell},
@@ -109,9 +109,6 @@ extern "C" fn sift_host_free(ptr: *mut u8) {
 }
 
 #[unsafe(no_mangle)]
-static mut sift_in_destructor: bool = false;
-
-#[unsafe(no_mangle)]
 extern "C" fn sift_host_mcxt_register_cb(
     context: *mut HostMemCtx,
     release: Release,
@@ -138,7 +135,7 @@ unsafe extern "C-unwind" fn sift_guard(
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn sift_host_pg_mcxt_reset(context: *mut HostMemCtx, _: *mut SiftErrBuf) -> SiftStatus {
+extern "C" fn MemoryContextReset(context: *mut HostMemCtx) {
     let pop = || {
         CALLBACKS.with_borrow_mut(|all| {
             let at = all.iter().rposition(|(owner, ..)| *owner == context)?;
@@ -158,13 +155,12 @@ extern "C" fn sift_host_pg_mcxt_reset(context: *mut HostMemCtx, _: *mut SiftErrB
             keep
         });
     });
-    SiftStatus::Ok
 }
 
 #[unsafe(no_mangle)]
-extern "C" fn sift_host_pg_mcxt_delete(context: *mut HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus {
+extern "C" fn MemoryContextDelete(context: *mut HostMemCtx) {
     DELETED.set(DELETED.get() + 1);
-    sift_host_pg_mcxt_reset(context, err)
+    MemoryContextReset(context);
 }
 
 /// Restores the entry context on error, as `PG_TRY` with a quiet catch does.

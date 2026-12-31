@@ -3,7 +3,7 @@ use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_dir_free, sift_cpg_index_close, sift_cpg_lock_page, sift_cpg_log_maint, sift_cpg_maint_lock,
     sift_cpg_maint_unlock, sift_cpg_mcxt_current, sift_cpg_now_ts, sift_cpg_palloc, sift_cpg_pfree,
-    sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_xid_state, sift_host_pg_mcxt_delete,
+    sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_xid_state,
 };
 use crate::common::host_out;
 use crate::dml::tomb_dv::{sift_dv_decode, sift_dv_rekey_slots};
@@ -22,6 +22,7 @@ use core::ptr;
 use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_clear, sift_bound_pack};
 use std::ffi::{c_char, c_int, c_void};
 #[repr(C)]
@@ -292,7 +293,7 @@ pub(crate) unsafe fn reap_overflow_end(state: *mut c_void) {
         let Some(h) = sift_pg_base::guard::take_raw_box(state.cast::<HeapDeadRs>()) else {
             return;
         };
-        let _ = host_result!(sift_host_pg_mcxt_delete(h.scx));
+        let _ = host_mcxt_delete(h.scx);
         crate::col::pg_prim::sift_cpg_slot_drop(h.slot);
         let _ = pg::run(|eb| pg::raw::table_index_fetch_end(h.scan.cast(), eb));
         sift_cpg_pfree(h.ord.cast());

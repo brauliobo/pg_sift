@@ -7,7 +7,6 @@ use super::structs::CScopeSlot;
 use super::{INVALID_BLOCK_NUMBER, SIFT_PAGE_PAYLOAD};
 use crate::scope::store::Phase;
 use crate::scope::store::chunk::cow::sift_f2b_hook_scope_write;
-use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
 use crate::scope::store::types::{
     CManifestRead, CScopeCursor, CScopeGranSource, CScopeInput, CScopeInputPart, CScopePartMapEntry, CScopePartSource,
     CSourcePage, sift_pg_buffile_close, sift_pg_buffile_read_exact, sift_pg_buffile_write,
@@ -267,9 +266,9 @@ unsafe fn release_cursor_part(s: &mut CScopeCursor) -> Result<(), sift_host::Sif
                 let used = sift_pg_mcxt_allocated(s.cx) as usize;
                 s.peak = s.peak.max(used);
             }
-            let st = sift_host_pg_mcxt_reset(s.cx, err);
+            let res = sift_pg_base::pg::mcxt::host_mcxt_reset(s.cx);
             s.part = ptr::null_mut();
-            return st;
+            return res.map_or_else(|e| sift_pg_base::guard::write_error(err, &e), |()| SiftStatus::Ok);
         }
         SiftStatus::Ok
     })

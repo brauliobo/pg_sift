@@ -9,7 +9,7 @@ use crate::leaves::{granules, testing};
 use crate::pg_prim::{
     sift_cpg_arg_i32, sift_cpg_arg_i64, sift_cpg_arg_oid, sift_cpg_f8_datum, sift_cpg_fn_extra, sift_cpg_fn_mcxt,
     sift_cpg_index_close, sift_cpg_int8_array_datum, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_rel_close,
-    sift_cpg_rel_nblocks, sift_cpg_set_fn_extra, sift_cpg_srf_put, sift_host_pg_mcxt_delete,
+    sift_cpg_rel_nblocks, sift_cpg_set_fn_extra, sift_cpg_srf_put,
 };
 use crate::shred::exports::{sift_rs_shred_create, sift_shred_free};
 use crate::shred::pg::sift_rs_shred_jsonb;
@@ -29,6 +29,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::CallArgs;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_core::sys::runtime::cpu_api::{sift_cpu, sift_simd_level_name};
 pub(super) fn run_store_alloc_cache(
     sub: i64,
@@ -138,7 +139,7 @@ pub(super) fn run_store_alloc_cache(
                 }?;
                 Ok(mc_res)
             })();
-            let dr = unsafe { host_result!(sift_host_pg_mcxt_delete(cx)) };
+            let dr = unsafe { host_mcxt_delete(cx) };
             let bytes = r?;
             dr?;
             Ok(bytes as usize)

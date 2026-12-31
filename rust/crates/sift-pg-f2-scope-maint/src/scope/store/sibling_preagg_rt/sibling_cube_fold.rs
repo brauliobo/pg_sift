@@ -7,7 +7,7 @@ use crate::f2::cube::abi::SiftScopePreaggCellC;
 use crate::scope::store::cfg::structs::{
     CPartDict, sift_pg_part_dict_load, sift_pg_slot_leaf_exact, sift_pg_slot_phys_direct,
 };
-use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
+use crate::scope::store::delta::rt::sift_pg_over_slot_part;
 use crate::scope::store::dims::decode_rt::sift_f2s_dim_canon_str;
 use crate::scope::store::list::lineage::sift_rs_f2b_preagg_step_gran;
 use crate::scope::store::pg::sift_pg_w4_derived_granule_span;
@@ -21,6 +21,7 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 pub(super) unsafe fn leaf_direct_exact(
     p: &CScopeParts,
     s: *mut CScopeSlot,
@@ -290,7 +291,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                 if !got || (base_bytes > 0 && preagg_bytes >= base_bytes) {
                     continue;
                 }
-                sift_pg_base::guard::call_host(|eb| sift_host_pg_mcxt_reset(sp.read_cx, eb))?;
+                host_mcxt_reset(sp.read_cx)?;
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sp.read_cx);
                 let mut all_grans: Vec<(*mut SiftScopePreaggCellC, u32)> = Vec::new();
                 let mut total_cells = 0u64;

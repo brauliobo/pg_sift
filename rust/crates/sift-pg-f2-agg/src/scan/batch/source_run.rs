@@ -1,7 +1,7 @@
 use super::bridge::{agg_in_vec, morsel_next_impl};
 use super::source::{Cursor, HeapVet, JoinSrc, SrcCols, src_col_width};
 use crate::common::{call_eb, host_alloc_in, result_to_status};
-use crate::scan::fill::pg_scan::{pg_list_len, pg_list_nth, sift_host_pg_mcxt_reset};
+use crate::scan::fill::pg_scan::{pg_list_len, pg_list_nth};
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, text_view_at};
 use crate::source::datum_sink::sift_r3_rs_f2_table_datum;
 use crate::source::pred::CColView;
@@ -20,6 +20,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_f2_storage::manifest::core_ext_vis::{sift_rs_vis_f2_desc, sift_vis_f2_begin};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
@@ -123,7 +124,7 @@ unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
     unsafe {
         let cur_len = pg_list_len(s.run.cast()) as c_int;
         if s.next_part == cur_len {
-            sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(s.run_cx, eb))?;
+            host_mcxt_reset(s.run_cx)?;
             let mut run = s.scan;
             sift_pg_base::pg::error::pg_try(|eb| leaf::preaggregate::f2_store_scan_next_run(&mut run, s.sorted, eb))?;
             s.run = run.cast();
@@ -292,7 +293,7 @@ unsafe fn put_row_cols(
 }
 unsafe fn batch_start(s: &mut JoinSrc) -> Result<(), SiftError> {
     unsafe {
-        sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(s.out.cx, eb))?;
+        host_mcxt_reset(s.out.cx)?;
         for i in 0..(s.in_r.ncols.max(0) as usize) {
             sift_pg_base::guard::opt_slice_mut(s.out.valid[i], VEC_WORDS).fill(0);
             sift_pg_base::guard::opt_slice_mut(s.out.nan[i], VEC_WORDS).fill(0);
@@ -405,7 +406,7 @@ pub(super) unsafe fn par_batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError>
             }
             s.par_nrows = 0;
             s.par_pos = 0;
-            sift_pg_base::pg::error::pg_try(|eb| sift_host_pg_mcxt_reset(s.gran.cx, eb))?;
+            host_mcxt_reset(s.gran.cx)?;
             let s_ptr = ptr::from_mut(s).cast();
             sift_pg_base::pg::error::pg_try(|eb| {
                 leaf::preaggregate::f2_store_scan_morsel(

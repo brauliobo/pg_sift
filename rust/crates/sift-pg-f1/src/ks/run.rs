@@ -37,10 +37,8 @@ use crate::col::ks::{
     sift_ks_repalloc_try,
 };
 pub(crate) use crate::col::ks::{sift_ks_cdict_info, sift_ks_dir_free, sift_ks_visit};
-use crate::pg::externs::sift_host_pg_mcxt_delete;
 pub(crate) unsafe fn sift_ks_mcxt_delete(cx: *mut HostMemCtx) {
-    let mut eb = SiftErrBuf::uninit_header();
-    let _ = unsafe { sift_host_pg_mcxt_delete(cx, eb.as_mut_ptr()) };
+    unsafe { sift_pg_base::pg::mcxt::pg_mcxt_delete(cx) };
 }
 pub(crate) fn rel_name(rel: *mut HostRel) -> String {
     let (mut oid, mut file) = (0u32, 0u32);

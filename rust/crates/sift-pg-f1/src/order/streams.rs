@@ -1,9 +1,8 @@
 use crate::abi::bm::{
     SIFT_COL_CUT_MAX, SIFT_COL_FORMAT_KEYED, SIFT_SEG_BYKEY, SIFT_SEG_BYTID, SIFT_SEG_KEYED, sift_r3_mcxt_create,
-    sift_r3_mcxt_current, sift_r3_mcxt_delete,
+    sift_r3_mcxt_current,
 };
 use crate::bm25::SiftSegEntry;
-use crate::common::host_out;
 use crate::core::SIFT_SB_PAGES;
 use crate::core::batch::{sift_cbatch_create, sift_cbatch_reset};
 use crate::order::sift_colk_row_cmp;
@@ -15,6 +14,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use std::sync::Mutex;
 const PROBE_CACHE: usize = 32;
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -158,10 +158,7 @@ pub unsafe fn sift_rs_colk_streams(
     out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let probe_cx = host_out(ptr::null_mut(), |probe_cx, eb| {
-            sift_r3_mcxt_create(cx, c"sift_col order probe".as_ptr(), false, probe_cx, eb)
-        })?;
+        let probe_cx = sift_r3_mcxt_create(cx, c"sift_col order probe", false)?;
         let leaf_sl = if nleaf == 0 { &[][..] } else { crate::guard::opt_slice(leaf, nleaf.max(0) as usize) };
         let res = (|| -> Result<bool, SiftError> {
             let mut sorted = false;
@@ -202,7 +199,7 @@ pub unsafe fn sift_rs_colk_streams(
             }
             Ok(sorted)
         })();
-        let _ = sift_r3_mcxt_delete(probe_cx, &mut eb);
+        pg_mcxt_delete(probe_cx);
         let sorted = res?;
         *out = sorted;
         Ok(())
@@ -218,12 +215,9 @@ pub unsafe fn sift_rs_colk_recorded(
     unsafe {
         let _f = || {
             let mut cut = [0; SIFT_COL_CUT_MAX];
-            let mut eb = SiftErrBuf::default();
             let ncut = sift_r3_ord_index_cut(index, cut.as_mut_ptr())?;
             let cur = sift_r3_mcxt_current();
-            let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
-                sift_r3_mcxt_create(cur, c"sift_col merge cut".as_ptr(), true, output, err)
-            })?;
+            let cx: *mut HostMemCtx = sift_r3_mcxt_create(cur, c"sift_col merge cut", true)?;
             let res = (|| -> Result<bool, SiftError> {
                 let cut_sl = &cut[..(ncut as usize)];
                 for i in 0..(n as usize) {
@@ -236,7 +230,7 @@ pub unsafe fn sift_rs_colk_recorded(
                 }
                 Ok(true)
             })();
-            let _ = sift_r3_mcxt_delete(cx, &mut eb);
+            pg_mcxt_delete(cx);
             let recorded = res?;
             *out = recorded;
             Ok(())

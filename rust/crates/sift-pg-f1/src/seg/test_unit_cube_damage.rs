@@ -1,4 +1,4 @@
-use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_host_pg_mcxt_reset};
+use crate::col::pg_prim::sift_cpg_mcxt_current;
 use crate::consts::{SIFT_COL_PAD, SIFT_COLENC_STRS, SIFT_PAGG_CAL};
 use crate::core::chunk::{sift_cchunk_parse, sift_rs_cchunk_strs};
 use crate::core::chunk_dec::sift_rs_cchunk_decode;
@@ -17,10 +17,11 @@ use crate::table::col::api::{SiftColSchema, cschema_serialize_vec, sift_cschema_
 use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_JNULL;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::mcxt::pg_mcxt_reset;
 use sift_pg_base::zero::FromZeros;
 const DAMAGE_POSITIONS: u32 = 600;
 use crate::seg::test_set_damage::TEST_VALS;
@@ -88,9 +89,8 @@ pub unsafe extern "C" fn sift_test_cube_damage(
         let (orig, r) = (crate::guard::opt_slice(blob, len_u), &mut *r);
         let mut copy = vec![0u8; len_u];
         let mut h: SiftCHistC = FromZeros::new_zeroed();
-        let mut eb = SiftErrBuf::uninit_header();
         r.blobs += 1;
-        let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
+        pg_mcxt_reset(cx);
         if sift_cpagg_decode(sc, opt_slice(blob, len as usize), len, cx, &raw mut h) {
             let hv = h;
             r.intact += 1;
@@ -104,7 +104,7 @@ pub unsafe extern "C" fn sift_test_cube_damage(
         }
         let eff_elen = if eblob.is_null() { 0 } else { elen };
         for l in 0..len {
-            let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
+            pg_mcxt_reset(cx);
             copy[..l as usize].copy_from_slice(&orig[..l as usize]);
             r.cut += 1;
             if sift_cpagg_decode(sc, opt_slice(copy.as_ptr(), l as usize), l, cx, &raw mut h) {
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_test_cube_damage(
                     continue;
                 }
                 copy[i] = vbyte;
-                let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
+                pg_mcxt_reset(cx);
                 r.damaged += 1;
                 if !spec.is_null() {
                     r.census_odd += census_odd_units(sc, spec, copy.as_ptr(), len, eblob, eff_elen);
@@ -161,15 +161,14 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
             let orig = crate::guard::opt_slice(blob, len_u).to_vec();
             let mut copy = vec![0u8; len_u];
             let mut ro: SiftCRollupC = FromZeros::new_zeroed();
-            let mut eb = SiftErrBuf::uninit_header();
             let r = &mut *r;
             r.blobs += 1;
-            let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
+            pg_mcxt_reset(cx);
             if sift_cpagg_rollup_decode(sc, orig.as_ptr(), len, cx, &raw mut ro) {
                 r.intact += 1;
             }
             for l in 0..len {
-                let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
+                pg_mcxt_reset(cx);
                 copy[..l as usize].copy_from_slice(&orig[..l as usize]);
                 r.cut += 1;
                 if sift_cpagg_rollup_decode(sc, copy.as_ptr(), l, cx, &raw mut ro) {
@@ -183,7 +182,7 @@ pub unsafe fn sift_rs_test_unit_cube_damage(
                         continue;
                     }
                     copy[i] = vbyte;
-                    let _ = sift_host_pg_mcxt_reset(cx, eb.as_mut_ptr());
+                    pg_mcxt_reset(cx);
                     r.damaged += 1;
                     if sift_cpagg_rollup_decode(sc, copy.as_ptr(), len, cx, &raw mut ro) {
                         r.accepted += 1;
@@ -254,8 +253,7 @@ fn chunk_read(d: &mut UnitDmgState, c: &SiftCChunkC) -> Result<(), SiftError> {
 }
 fn damage_read(d: &mut UnitDmgState, p: &[u8], orig: &SiftColSchema) -> bool {
     unsafe {
-        let mut eb = SiftErrBuf::uninit_header();
-        let _ = sift_host_pg_mcxt_reset(d.cx, eb.as_mut_ptr());
+        pg_mcxt_reset(d.cx);
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(d.cx);
         d.sound = true;
         let res = (|| -> Result<bool, SiftError> {

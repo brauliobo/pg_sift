@@ -6,7 +6,6 @@ use crate::abi::bm::{
     SIFT_CPOINT_VERSION_ROWS, SIFT_SEC_DICT, SIFT_SEG_KEYED, sift_r3_mcxt_create,
 };
 use crate::common::align8_u64;
-use crate::common::host_out;
 use crate::host::{sift_cseg_pts_find, sift_cseg_pts_keep};
 use crate::seg::core::seg_read_impl;
 use crate::seg::{
@@ -340,9 +339,7 @@ pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<*
         }
         pv.point_bytes = end - first - pv.gorder_bytes;
         if head_cached() {
-            let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
-                sift_r3_mcxt_create(s.mcxt, c"sift cache segment points".as_ptr(), true, output, err)
-            })?;
+            let cx: *mut HostMemCtx = sift_r3_mcxt_create(s.mcxt, c"sift cache segment points", true)?;
             let p: *mut SegPtsC = host_alloc(cx, size_of::<SegPtsC>(), 8, false).cast();
             let pt_copy: *mut PointLeafC = host_alloc(cx, ncols.max(1) * size_of::<PointLeafC>(), 8, false).cast();
             sift_pg_base::guard::copy_opt(pv.pt, pt_copy, ncols);

@@ -1,10 +1,7 @@
 use crate::c::{sift_host_limit_get, sift_host_mem_budget_bytes};
 use crate::f2::consts::{VALIDATE_QUEUE_BYTES, VALIDATE_STORE_KB};
 use crate::f2::storage::abi::consts::VALIDATE_BLOCKS_PER_WORD;
-use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::build::core::build::{
-    SIFT_BUDGET_MAINT_MEM, sift_r3_bld_progress_build_count, sift_r3_bld_small_allocset_try,
-};
+use crate::f2::storage::build::core::build::{SIFT_BUDGET_MAINT_MEM, sift_r3_bld_progress_build_count};
 use crate::f2::storage::build::core::par::{
     CParLeader, CParWorker, sift_r3_par_common_init, sift_r3_par_cv_cancel_sleep, sift_r3_par_end,
     sift_r3_par_enter_try, sift_r3_par_spin_acquire, sift_r3_par_spin_init, sift_r3_par_spin_release,
@@ -276,12 +273,7 @@ unsafe fn validate_parallel(
         let mut c = CCandidateRows { cx: ptr::null_mut(), peak: 0, rows: ptr::null_mut(), desc: ptr::null_mut() };
         let par_res = (|| -> Result<(), SiftError> {
             let claims = sh_ptr.byte_add(offset).cast::<CValidationPlan>();
-            let cur_cx = sift_r3_mcxt_current();
-            sift_pg_base::host_result!(sift_r3_bld_small_allocset_try(
-                cur_cx,
-                c"sift validation candidates".as_ptr(),
-                &mut c.cx
-            ))?;
+            c.cx = sift_pg_base::pg::mcxt::mcxt_create_small(ptr::null_mut(), c"sift validation candidates")?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(c.cx);
             let cres = sift_r3_val_cands_begin_try(c.cx, VALIDATE_STORE_PAYLOAD_KB);
             c.peak = sift_r3_p1_ctx_mem_allocated(c.cx);

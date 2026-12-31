@@ -3,7 +3,7 @@ use super::super::build_rt::{sift_f2s_decide, sift_f2s_parts_rows, sift_f2s_spec
 use super::super::ent_cb_rt::sift_f2s_source;
 use super::super::ent_rt::{sift_f2s_leaf_direct, sift_f2s_leaf_shape, sift_f2s_parts_add, sift_f2s_parts_new};
 use super::super::pack_open::CSiftManifestScopeRef;
-use super::super::pg_leaf::{sift_host_pg_mcxt_delete, sift_pg_mcxt_create};
+use super::super::pg_leaf::sift_pg_mcxt_create;
 use super::super::slot_meta_rt::{sift_f2s_parts_in_manifest, sift_f2s_parts_of_manifest};
 use super::super::storage_api::{
     sift_f2s_commit_scopes, sift_f2s_fuse_parts_gen_map, sift_f2s_fuse_srcs_close, sift_f2s_fuse_srcs_open,
@@ -38,7 +38,7 @@ use sift_f2_scope_store::fuse_plan::{
     FuseSpecHoldCheck, fuse_can_use_phase3_shards, fuse_spec_holds, verify_fuse_parts_covered,
 };
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::pg_rs_call;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::zero::FromZeros;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_f2_scope_fuse_part(
@@ -87,7 +87,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_part(
             }
         }
         drop(old);
-        pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(cx.cast(), eb));
+        crate::pg_result(fz.index, || host_mcxt_delete(cx.cast()));
     }
 }
 pub(super) fn builders_close(fz: &mut CF2ScopeFuse, unwind: bool) {
@@ -105,7 +105,7 @@ pub(super) fn builders_close(fz: &mut CF2ScopeFuse, unwind: bool) {
             }
         }
         sift_pg_w6b_mem_end(&mut fz.mem);
-        pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(bcx, eb));
+        crate::pg_result(fz.index, || host_mcxt_delete(bcx));
     }
 }
 pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
@@ -153,7 +153,7 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_flush(fz_ptr: *mut CF2ScopeFuse) {
             }
             sift_pg_w6b_write_barrier();
             *fuse_lens(fz.h).add((s * stride + fz.who) as usize) = disk_len;
-            pg_rs_call(fz.index, |eb| sift_host_pg_mcxt_delete(fcx.cast(), eb));
+            crate::pg_result(fz.index, || host_mcxt_delete(fcx.cast()));
         }
         builders_close(fz, false);
     }
@@ -399,7 +399,7 @@ unsafe fn fuse_finish_inner(fz_ptr: *mut CF2ScopeFuse, flags: u8) -> Result<u32,
                 close_probe(&pm);
             }
             drop(prev);
-            crate::call_host_ptr(|eb| sift_host_pg_mcxt_delete(scx, eb))?;
+            host_mcxt_delete(scx)?;
             if (held & (1u32 << s)) == 0 {
                 objs_drop(fz, s);
                 with_refreshes(|r| r.fused_declined += 1);
@@ -512,7 +512,7 @@ unsafe fn fuse_finish_inner(fz_ptr: *mut CF2ScopeFuse, flags: u8) -> Result<u32,
             }
             peak = peak.max(super::super::pg_leaf::sift_pg_mcxt_allocated(mcx.cast()));
             drop(mold);
-            crate::call_host_ptr(|eb| sift_host_pg_mcxt_delete(mcx.cast(), eb))?;
+            host_mcxt_delete(mcx.cast())?;
             with_refreshes(|r| {
                 r.fused_sources = r.fused_sources.max(srcs.nsrc);
                 r.merge_peak_bytes = r.merge_peak_bytes.max(peak as i64);
@@ -546,12 +546,12 @@ unsafe fn fuse_finish_inner(fz_ptr: *mut CF2ScopeFuse, flags: u8) -> Result<u32,
             refs.push(built_ref);
             fused |= 1u32 << fs.ord;
             drop(prev);
-            crate::call_host_ptr(|eb| sift_host_pg_mcxt_delete(scx, eb))?;
+            host_mcxt_delete(scx)?;
         }
         let _ = sift_f2s_commit_scopes(fz.index, refs.as_mut_ptr(), refs.len() as i32, ptr::null_mut());
         with_refreshes(|r| r.fused += refs.len() as i32);
         drop(old);
-        crate::call_host_ptr(|eb| sift_host_pg_mcxt_delete(cx, eb))?;
+        host_mcxt_delete(cx)?;
         let _ = sift_pg_w6b_fsm_note_orphans;
         Ok(fused)
     }

@@ -1,9 +1,12 @@
-//! For a test program without a server, where no error of PostgreSQL can come up.
+//! For a test program without a server: it makes no memory context, and no error of PostgreSQL can come up.
+
+#[path = "no_report.rs"]
+mod no_report;
 
 use core::ffi::c_void;
 
 #[unsafe(no_mangle)]
-extern "C" fn sift_pg_attach_report(_err: *mut c_void, _report: *const c_void, _parent: *mut c_void) {
+extern "C" fn MemoryContextReset(_context: *mut c_void) {
     std::process::abort();
 }
 

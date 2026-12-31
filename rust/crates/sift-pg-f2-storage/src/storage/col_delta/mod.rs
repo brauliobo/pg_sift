@@ -157,7 +157,6 @@ pub(crate) unsafe fn sift_col_delta_ops_make(
 }
 pub use crate::f2::storage::common::check_interrupts;
 pub use crate::pg::externs::{sift_f2_inval_hits, sift_r3_host_alloc_exact_cx};
-pub use sift_pg_base::pg::externs::sift_host_pg_mcxt_create_small;
 pub use sift_pg_table::types::sift_host_mcxt_register_cb;
 #[inline]
 pub fn run_pg<F: FnOnce() -> Result<(), SiftError>>(rel: *mut HostRel, f: F) {

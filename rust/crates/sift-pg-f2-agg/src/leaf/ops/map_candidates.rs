@@ -14,6 +14,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::pg::pg_special_vars;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;
@@ -216,12 +217,12 @@ pub(crate) unsafe fn sift_pg_map_close_owned_pgexpr(pg_v: *mut c_void) {
             a.call(ptr::null_mut());
         }
         if !pg.result_cx.is_null() {
-            crate::common::sift_host_pg_mcxt_delete(pg.result_cx, ptr::null_mut());
+            pg_mcxt_delete(pg.result_cx);
         }
         if !pg.val_cache.is_null() {
             let ccx = (*pg.val_cache).context();
             if !ccx.is_null() {
-                crate::common::sift_host_pg_mcxt_delete(ccx, ptr::null_mut());
+                pg_mcxt_delete(ccx);
             }
         }
     }

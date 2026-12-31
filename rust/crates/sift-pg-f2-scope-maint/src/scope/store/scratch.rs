@@ -1,6 +1,5 @@
 use super::pg_leaf::sift_pg_mcxt_create;
 use super::structs::CScopeParts;
-use crate::scope::store::delta::rt::sift_host_pg_mcxt_reset;
 use core::cell::Cell;
 use core::ffi::{CStr, c_char};
 use core::ptr;
@@ -8,6 +7,7 @@ use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::call_host;
 use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 /// A memory context below that of the scope, made when it is first needed.
 #[derive(Debug)]
 pub(crate) struct ScopeCx(Cell<*mut HostMemCtx>);
@@ -24,7 +24,7 @@ impl ScopeCx {
     pub(crate) fn reset(&self, parts: &CScopeParts, name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> {
         let cx = self.get(parts, name)?;
         // SAFETY: only `get` sets the context, to one that lives as long as the scope.
-        call_host(|err| unsafe { sift_host_pg_mcxt_reset(cx, err) })?;
+        unsafe { host_mcxt_reset(cx) }?;
         Ok(cx)
     }
 }

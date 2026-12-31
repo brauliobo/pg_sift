@@ -76,7 +76,7 @@ pub(crate) fn zeroed_analyzer_cfg() -> crate::SiftAnalyzerConfig {
 }
 #[inline]
 pub(crate) fn check_interrupts() -> Result<(), SiftError> {
-    if unsafe { crate::c::sift_host_interrupt_pending() } {
+    if crate::c::sift_host_interrupt_pending() {
         unsafe { sift_pg_base::host_result!(crate::index_access::host::system::bm25a_check_interrupts_try()) }?;
     }
     Ok(())

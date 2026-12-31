@@ -8,7 +8,7 @@ use crate::f2::cube::abi::{SiftScopeCubeAccC, SiftScopeOwnersC, SiftScopeReadMas
 use crate::f2::cube::cube::{sift_rs_f2a_scube_add_row, sift_scube_free};
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_key_of, sift_rs_f2a_spm_next, sift_rs_f2a_spm_owners};
 pub(crate) use crate::f2::scope::common::{SIFT_PART_READ_PAGE_SIZE, SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_MEAS_CAP};
-use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_pairs_get, sift_pg_over_slot_part};
+use crate::scope::store::delta::rt::{sift_pg_over_pairs_get, sift_pg_over_slot_part};
 use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftPendDelIndex, CSiftScopeNewest, CSiftScopeOwners};
 pub(crate) use crate::scope::store::pg::{
     sift_pg_granule_decode_col, sift_pg_granule_open_cols, sift_pg_leaf_store_kind, sift_pg_over_decode_rows,
@@ -26,6 +26,7 @@ use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::{HostMemCtx, SiftStatus};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use std::ffi::CString;
 /// Prefix of `SiftScopeMapMeasures` (`uint16 n; uint16 built_n; SiftScopeMapMeasure entry[...]`).
 #[repr(C)]
@@ -417,7 +418,7 @@ pub(crate) unsafe fn sift_f2b_hook_scope_cells_run_group(
         let p_ptr = sc.entity.arg;
         let (mut slot, mut g) = (ptr::null_mut(), 0u32);
         sift_pg_over_slot_of(&*p_ptr, (**ord).gidx, &mut slot, &mut g)?;
-        crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(cx, err))?;
+        host_mcxt_reset(cx)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let st = { sift_rs_f2b_granule_cells(&*p_ptr, slot, g, ord, cnt, rows, leaves, nl, cells, out_cx) };
         drop(_mcxt);

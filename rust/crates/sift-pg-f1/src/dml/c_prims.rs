@@ -1,6 +1,5 @@
 pub(crate) use crate::abi::sift_types::CSiftTblScanState;
-use crate::common::host_out;
-pub(crate) use crate::pg::externs::{MemoryContextMemAllocated, sift_host_pg_mcxt_create_small};
+pub(crate) use crate::pg::externs::MemoryContextMemAllocated;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 pub(crate) use crate::store::abi::sift_dir_version;
 use core::ffi::{c_int, c_void};
@@ -46,13 +45,7 @@ pub unsafe fn sift_key_from_tid(tid: *const CItemPointerData) -> u64 {
 pub unsafe fn sift_key_to_tid(key: u64, tid: *mut CItemPointerData) {
     unsafe { *tid = CItemPointerData::new((key >> 16) as u32, key as u16) };
 }
-#[inline]
-pub(crate) fn mcxt_create_small(parent: *mut HostMemCtx, name: &core::ffi::CStr) -> Result<*mut HostMemCtx, SiftError> {
-    let out: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
-        sift_host_pg_mcxt_create_small(parent, name.as_ptr(), output, err)
-    })?;
-    Ok(out)
-}
+pub(crate) use sift_pg_base::pg::mcxt::{mcxt_create_small, mcxt_create_small_here};
 #[inline]
 pub(crate) fn mcxt_create_default(parent: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
     Ok(crate::table::f2::pg::alloc_context(parent.cast(), true)?.cast())

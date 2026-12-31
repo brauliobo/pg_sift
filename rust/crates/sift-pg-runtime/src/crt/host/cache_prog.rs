@@ -13,7 +13,6 @@ use crate::crt::host::leaf::q;
 use crate::crt::progress::{CBoundValue, CProgressRow, CProgressShm, CRelStartInfo, SlockT};
 use crate::crt::progress_ops::sift_rs_r3_progress_set_waiting;
 use crate::crt::vis_dsm;
-use crate::pg::externs::sift_host_pg_mcxt_create_small;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem;
 use core::ptr;
@@ -99,9 +98,7 @@ pub(crate) unsafe fn sift_r3_host_cache_create_slab(slot_size: usize) -> Result<
 pub(crate) unsafe fn sift_r3_host_cache_create_retired() -> Result<*mut HostMemCtx, SiftError> {
     const NAME: &CStr = c"SiftCacheRetiredContext";
     let top = unsafe { q::mcxt_parent(ptr::null(), 1).cast::<c_void>() };
-    let mut cx = ptr::null_mut();
-    unsafe { sift_pg_base::host_result!(sift_host_pg_mcxt_create_small(top.cast(), NAME.as_ptr(), &mut cx))? };
-    Ok(cx)
+    unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(top.cast(), NAME) }
 }
 pub(crate) use crate::crt::host::leaf::q::prog_reg_hooks as sift_r3_host_prog_register_hooks;
 pub(crate) unsafe fn sift_r3_host_prog_phase_total_for(index: *mut HostRel, phase: *const c_char) -> CBoundValue {

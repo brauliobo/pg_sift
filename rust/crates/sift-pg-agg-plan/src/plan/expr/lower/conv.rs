@@ -5,7 +5,6 @@ use super::{
     vx_list_nth, vx_numeric_copy, vx_numeric_scale, vx_param_eval, vx_qual_prepass, vx_text_const,
 };
 use crate::c::sift_host_limit_get;
-use crate::pg::externs::sift_host_pg_mcxt_create_small;
 use crate::plan::consts::{SVX_CONST, SVX_NULL};
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
@@ -444,9 +443,7 @@ fn start_ctx(
 ) -> Result<ConvCtx, SiftError> {
     unsafe {
         sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), core::mem::size_of::<CSiftAggVexprFull>()).fill(0);
-        let cxt = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_host_pg_mcxt_create_small(ptr::null_mut(), c"sift agg vexpr nodes".as_ptr(), output, eb)
-        })?;
+        let cxt = sift_pg_base::pg::mcxt::mcxt_create_small(ptr::null_mut(), c"sift agg vexpr nodes")?;
         Ok(ConvCtx {
             cxt,
             keep,

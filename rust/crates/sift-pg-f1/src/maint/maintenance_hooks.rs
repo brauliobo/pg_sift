@@ -6,7 +6,7 @@ pub(super) use crate::abi::consts::{
 use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::{
     sift_cpg_index_close, sift_cpg_log_maint, sift_cpg_mcxt_create, sift_cpg_mcxt_current, sift_cpg_now_ts,
-    sift_cpg_rel_indrelid, sift_cpg_table_close, sift_cpg_table_open, sift_cpg_wt_finish, sift_host_pg_mcxt_delete,
+    sift_cpg_rel_indrelid, sift_cpg_table_close, sift_cpg_table_open, sift_cpg_wt_finish,
 };
 pub(super) use crate::col::track::hear::SHARE_ROW_EXCLUSIVE_LOCK;
 use crate::core::SiftColBatchC;
@@ -43,6 +43,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::{CString, c_char, c_int, c_void};
 pub(super) const B2_SEG_ROOTS: u16 = 0x0004;
@@ -280,7 +281,7 @@ pub(crate) unsafe fn dv_settle_end_rs(st_p: *mut DvSettleC) -> Result<(), sift_h
         let st_r = &*st_p;
         let (rs, cxt) = (st_r.rs, st_r.cxt);
         sift_pg_base::host_result!(sift_rs_dv_settle_free(rs.cast()))?;
-        sift_pg_base::host_result!(sift_host_pg_mcxt_delete(cxt))
+        host_mcxt_delete(cxt)
     }
 }
 pub(crate) unsafe fn col_net_write_rs(

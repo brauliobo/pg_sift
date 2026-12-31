@@ -28,5 +28,4 @@ crate::agg_plan_hooks! {
     [unsafe extern "C" ] unsafe fn sift_mstats_hash_bytes(p: *const core::ffi::c_void, len: u32) -> u64;
     [unsafe extern "C" ] unsafe fn sift_table_scope_option(rel: *mut sift_abi::HostRel) -> *const core::ffi::c_char;
 }
-pub use sift_pg_base::pg::externs::{sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 pub use sift_pg_base::pg::mcxt::{pg_alloc_cur, pg_alloc_in, pg_mcxt_delete, pg_mcxt_reset};

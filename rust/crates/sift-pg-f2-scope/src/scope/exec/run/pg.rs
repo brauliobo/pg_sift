@@ -23,6 +23,7 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgCustomScanState, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 
@@ -37,10 +38,7 @@ pub const PV_TWO_STAGE: u32 = 7;
 pub const PV_TWO_EMIT: u32 = 8;
 pub const PV_TWO_TARGET: u32 = 9;
 
-pub use crate::pg::externs::{
-    sift_f2agg_mcxt_create, sift_f2e_pg_collation_deterministic, sift_f2e_pg_varlena_bytes, sift_host_pg_mcxt_delete,
-    sift_host_pg_mcxt_reset,
-};
+pub use crate::pg::externs::{sift_f2agg_mcxt_create, sift_f2e_pg_collation_deterministic, sift_f2e_pg_varlena_bytes};
 
 #[inline]
 pub unsafe fn state_tail<'a>(st: *mut PgCustomScanState) -> &'a mut CScopeStateTail {
@@ -62,12 +60,12 @@ pub unsafe fn pg_mcxt_create(parent: *mut HostMemCtx, name: *const c_char) -> Re
 
 #[inline]
 pub unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
-    let _ = crate::call_host_ptr(|eb| unsafe { sift_host_pg_mcxt_reset(cx, eb) });
+    let _ = unsafe { host_mcxt_reset(cx) };
 }
 
 #[inline]
 pub unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
-    let _ = crate::call_host_ptr(|eb| unsafe { sift_host_pg_mcxt_delete(cx, eb) });
+    let _ = unsafe { host_mcxt_delete(cx) };
 }
 
 #[inline]

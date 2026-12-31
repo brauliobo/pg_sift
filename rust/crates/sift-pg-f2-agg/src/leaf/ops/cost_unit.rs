@@ -1,4 +1,4 @@
-use crate::common::{closed, sift_host_pg_mcxt_delete};
+use crate::common::closed;
 use crate::consts::{SIFT_DERIVED_READY, SIFT_PAR_PART_L0_SLAB, SIFT_PSYN_HAS_CUBE_STATS, SIFT_PSYN_HAS_FAMILY_META};
 use crate::preagg::cost_hdr::CPreaggCubeStatsCache;
 use crate::scan::unit_zones::{CSiftUnitZone, sift_rs_unit_zone_apply_patch, sift_rs_unit_zone_from_granule};
@@ -13,6 +13,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::error::pg_try;
+use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_f2_scope::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use sift_pg_f2_storage::consts::SIFT_DERIVED_GLOBAL_GEN;
 use sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap;
@@ -161,7 +162,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
             }
             Ok(())
         })();
-        let del_res = pg_try(|eb| sift_host_pg_mcxt_delete(scratch, eb));
+        let del_res = host_mcxt_delete(scratch);
         res.and(del_res)
     }
 }
@@ -291,7 +292,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
             }
             Ok(has)
         })();
-        let del_res = pg_try(|eb| sift_host_pg_mcxt_delete(scratch, eb));
+        let del_res = host_mcxt_delete(scratch);
         let _ug = leaf::preaggregate::HorizonReadUnguard::new(guarded, index.cast()).query();
         let has = res?;
         del_res?;

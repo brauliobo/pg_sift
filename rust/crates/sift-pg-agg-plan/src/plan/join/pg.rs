@@ -1,5 +1,4 @@
 use crate::guard::run_ffi;
-use crate::pg::externs::sift_host_pg_mcxt_create_small;
 use crate::plan::abi::join::SIFT_STAR_MAX_KEYS;
 pub use crate::plan::consts::{
     OID_BOOL, OID_DATE, OID_INT4, OID_INT8, OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ,
@@ -12,7 +11,8 @@ use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{HostRel, PgList, PgNode, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::{host_result, raw_enum};
+use sift_pg_base::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
+use sift_pg_base::raw_enum;
 pub const OID_INT4RANGE: u32 = 3904;
 pub use crate::plan::consts::{OID_DATERANGE, OID_TSRANGE, OID_TSTZRANGE};
 pub const OID_INT8RANGE: u32 = 3926;
@@ -68,21 +68,18 @@ pub struct CSiftAggFoundStats {
     pub why: *const c_char,
 }
 pub use crate::abi::sift_types::CSiftAggKey;
-pub fn mcxt_create_small(parent: *mut sift_abi::HostMemCtx, name: &CStr) -> Result<*mut PgNode, SiftError> {
-    let out: *mut sift_abi::HostMemCtx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_host_pg_mcxt_create_small(parent, name.as_ptr(), ptr::from_mut(output), eb)
-    })?;
-    Ok(out.cast())
+pub fn mcxt_create_small(parent: *mut sift_abi::HostMemCtx, name: &'static CStr) -> Result<*mut PgNode, SiftError> {
+    Ok(unsafe { sift_pg_base::pg::mcxt::mcxt_create_small(parent, name) }?.cast())
 }
 pub fn mcxt_reset(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
     if !cx.is_null() {
-        unsafe { host_result!(crate::pg::externs::sift_host_pg_mcxt_reset(cx)) }?;
+        unsafe { host_mcxt_reset(cx) }?;
     }
     Ok(())
 }
 pub fn mcxt_delete(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
     if !cx.is_null() {
-        unsafe { host_result!(crate::pg::externs::sift_host_pg_mcxt_delete(cx)) }?;
+        unsafe { host_mcxt_delete(cx) }?;
     }
     Ok(())
 }
