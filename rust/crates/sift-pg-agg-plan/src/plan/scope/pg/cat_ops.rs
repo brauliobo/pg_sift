@@ -8,7 +8,7 @@ use crate::ile::keys_src::sift_agg_source_enter;
 use crate::ile::util::sift_agg_rel_card_view;
 use crate::plan::cost::model::sift_card_scope_rows;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, struct_size};
-use crate::plan::host::client::{fd_ptr, field_pointer};
+use crate::plan::host::client::fd_ptr;
 use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines;
@@ -171,20 +171,6 @@ pub fn card_scope_rows(a: *mut sift_abi::PgNode, in_u64: &[*mut sift_abi::PgNode
         ])
     }
 }
-pub fn set_aggplan_spec_fields(
-    a: *mut sift_abi::PgNode,
-    in_u64: &[*mut sift_abi::PgNode; 9],
-) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| in_u64[i] as usize as u64;
-    {
-        let ext = field_pointer(fd_addr(a, FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT);
-        let xd = fd_addr(ext, FD_SIFTAGGEXT_DIM).wrapping_byte_add((g(0) * struct_size(SZ_SIFTAGGXDIM)) as usize);
-        fd_set(xd, FD_SIFTAGGXDIM_SCOPE_SUMMARY_OID, g(1));
-        fd_set(xd, FD_SIFTAGGXDIM_SCOPE_ORD, g(2));
-        fd_set(xd, FD_SIFTAGGXDIM_SCOPE_KEYS, g(3));
-        Ok([0; 4])
-    }
-}
 pub fn aggspec_route_fields(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let rt = fd_get(a, FD_SIFTAGGSPEC_ROUTE);
     let mk = fd_ptr(a, FD_SIFTAGGSPEC_MARKER);
@@ -225,44 +211,6 @@ pub fn star_dim_try(a: *mut sift_abi::PgNode, in_u64: &[u64; 9]) -> Result<[u64;
         let nex = fd_get(d, FD_SIFTSTARDIM_NEXACT);
         let kc0 = arr_rw(fd_addr(d, FD_SIFTSTARDIM_SHAPE_KCLS), 4, 0, false, 0);
         Ok([u64::from(kc0 == 0 && ns == 0 && dts == 0 && ddts == 0 && ex != 0), ex, nex, 0])
-    }
-}
-pub fn aggplan_spec_fields(a: *const sift_abi::PgNode, in_u64: &[u64; 9]) -> Result<[u64; 4], SiftError> {
-    let g = |i: usize| in_u64[i];
-    {
-        let ext = field_pointer(fd_addr(a.cast_mut(), FD_AGGPLAN_SPEC), FD_SIFTAGGSPEC_EXT);
-        let di = if g(0) == 0 { g(1) } else { g(1) >> 16 };
-        let xd = fd_addr(ext, FD_SIFTAGGEXT_DIM).wrapping_byte_add((di * struct_size(SZ_SIFTAGGXDIM)) as usize);
-        if g(0) == 0 {
-            let nk = fd_get(xd, FD_SIFTAGGXDIM_NKEYS);
-            let np = fd_get(xd, FD_SIFTAGGXDIM_NPAY);
-            let md = fd_get(xd, FD_SIFTAGGXDIM_MODE);
-            let fr = fd_get(xd, FD_SIFTAGGXDIM_FIRST_ROW);
-            let pr = fd_get(xd, FD_SIFTAGGXDIM_PROBED);
-            let so = fd_get(xd, FD_SIFTAGGXDIM_SCOPE_SUMMARY_OID);
-            let nd = fd_get(ext, FD_SIFTAGGEXT_NDIMS);
-            let qf = fd_get(ext, FD_SIFTAGGEXT_QUALS_FIRST);
-            let on_i = arr_rw(fd_addr(ext, FD_SIFTAGGEXT_ON), 8, di, false, 0);
-            Ok([
-                (nk & 0xFFFF)
-                    | ((np & 0xFFFF) << 16)
-                    | ((md & 0xFF) << 32)
-                    | (u64::from(fr != 0) << 40)
-                    | (u64::from(pr != 0) << 41),
-                on_i,
-                so,
-                (nd & 0xFFFF_FFFF) | (u64::from(qf != 0) << 32),
-            ])
-        } else {
-            let kk = g(1) & 0xFFFF;
-            let fs = arr_rw(fd_addr(xd, FD_SIFTAGGXDIM_FSRC), 4, kk, false, 0);
-            let fa = arr_rw(fd_addr(xd, FD_SIFTAGGXDIM_FATT), 4, kk, false, 0) & 0xFFFF;
-            let kc = arr_rw(fd_addr(xd, FD_SIFTAGGXDIM_KCOL), 2, kk, false, 0) & 0xFFFF;
-            let kx = arr_rw(fd_addr(xd, FD_SIFTAGGXDIM_KX), 4, kk, false, 0);
-            let kr = arr_rw(fd_addr(xd, FD_SIFTAGGXDIM_KRES), 4, kk, false, 0);
-            let ft = arr_rw(fd_addr(xd, FD_SIFTAGGXDIM_FTYPE), 4, kk, false, 0);
-            Ok([fs | (fa << 16) | (kc << 32), kx | (kr << 32), ft, 0])
-        }
     }
 }
 pub fn relation_blocks(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {

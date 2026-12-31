@@ -295,28 +295,6 @@ pub unsafe fn card_scope_rows(a: *mut sift_abi::PgNode, key: *mut sift_abi::PgNo
     let mut exact = false;
     unsafe { sift_card_scope_rows(a.cast(), key.cast(), count, &raw mut exact) }
 }
-pub fn set_plan_spec_fields(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    let mut args = [core::ptr::null_mut(); 9];
-    args[..4].copy_from_slice(&[
-        crate::pg::node_ptr(value0).cast(),
-        crate::pg::node_ptr(value1).cast(),
-        crate::pg::node_ptr(value2).cast(),
-        value3.cast(),
-    ]);
-    cat_ops::set_aggplan_spec_fields(a, &args)?;
-    Ok(())
-}
-pub fn set_aggplan_spec_key_share_fields(a: *mut sift_abi::PgNode, value0: u64, value1: u64) -> Result<(), SiftError> {
-    fd_set(a, FD_AGGPLAN_SPEC_KEY_SHARE, value0);
-    fd_set(a, FD_AGGPLAN_SPEC_KEY_RUNS, value1);
-    Ok(())
-}
 pub fn array_sort_keys(a: u64, b: u64, value0: *mut sift_abi::PgNode, value1: u64) -> Result<(u64, u64), SiftError> {
     unsafe {
         let mut out = [0u64; 4];
@@ -613,14 +591,6 @@ pub fn set_grouppathextradata_havingqual(value1: *mut sift_abi::PgNode, value2: 
 }
 pub fn distinct_key_of_row(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     summary::distinct_key_of_row(a, value0)
-}
-pub fn set_aggplan_route_why(a: u64, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    fd_set_ptr(u2p(a), FD_AGGPLAN_ROUTE_WHY, value0);
-    Ok(())
-}
-pub fn set_aggplan_spec_route(a: u64, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    fd_set_ptr(u2p(a), FD_AGGPLAN_SPEC_ROUTE, value0);
-    Ok(())
 }
 pub fn text_with_len(a: *mut sift_abi::PgNode, value0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     pg::text_with_len(a, value0 as i64)

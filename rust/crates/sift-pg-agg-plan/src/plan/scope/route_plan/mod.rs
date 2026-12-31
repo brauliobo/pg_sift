@@ -19,7 +19,7 @@ use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, cstr_to_pg, expr_eq, guc_snapshot, lappend,
     list_append_unique_oid, list_first, list_len, list_make1, list_member_oid, list_nth, list_oids, p2u,
-    pg_alloc_typed, pg_free, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
+    pg_alloc_typed, pg_free, scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::route_cache::{
     CSiftAggScopeRoute, scope_route_cache_clear_cx, scope_route_cache_get, scope_route_cache_put,
@@ -34,7 +34,6 @@ use sift_scope_plan::route_plan::{ROUTE_SHARE_MAX, RouteWhyCode, card_route_shar
 use sift_vec::scope_plan::rewrite_keyrels::{run_scope_placed, run_stmt_has};
 use sift_vec::scope_plan::route_engine::{
     combine_route_chain_shares, route_cand_insert_slot, route_price_join_share, route_why_text, routing_key_ok,
-    run_route_attach,
 };
 use sift_vec::scope_plan::route_share::run_route_same;
 use std::ffi::CString;

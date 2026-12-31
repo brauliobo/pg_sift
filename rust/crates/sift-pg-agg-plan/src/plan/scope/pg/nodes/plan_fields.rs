@@ -97,41 +97,6 @@ pub fn custompath_custom_paths_fields(a: *mut sift_abi::PgNode) -> Result<(u64, 
     );
     Ok((out[0], out[1], out[2]))
 }
-pub fn aggplan_spec_route_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    let rt = fd_get(n.cast(), FD_AGGPLAN_SPEC_ROUTE);
-    let ops = fd_get(n.cast(), FD_AGGPLAN_OPS);
-    let rid = fd_get(n.cast(), FD_AGGPLAN_RELID);
-    let tbl = fd_get(n.cast(), FD_AGGPLAN_IS_TABLE);
-    let np = fd_get(n.cast(), FD_AGGPLAN_SPEC_NPARTS);
-    let root = fd_get(n.cast(), FD_AGGPLAN_ROOT);
-    Ok((rt, ops, rid | (u64::from(tbl != 0) << 32) | ((np & 0xFFFF_FFFF) << 33), root))
-}
-pub fn aggplan_rel_fields(a: u64) -> Result<[u64; 4], SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    let out = fd_batch(n.cast(), [FD_AGGPLAN_REL, FD_AGGPLAN_INDEX, FD_AGGPLAN_OUT, FD_AGGPLAN_ELEM_REL]);
-    Ok(out)
-}
-pub fn aggplan_spec_ext_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    let out = fd_batch(
-        n.cast(),
-        [FD_AGGPLAN_SPEC_EXT, FD_AGGPLAN_DIM_RELS, FD_AGGPLAN_SPEC_KEY_SHARE, FD_AGGPLAN_SPEC_KEY_RUNS],
-    );
-    Ok((out[0], out[1], out[2], out[3]))
-}
-pub fn plan_spec_fields(a: u64, b: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    let args = [0, b, 0, 0, 0, 0, 0, 0, 0];
-    let out = cat_ops::aggplan_spec_fields(n, &args)?;
-    Ok((out[0], out[1], out[2], out[3]))
-}
-pub fn plan_spec_ext_fields(a: u64, b: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    let args = [1, b, 0, 0, 0, 0, 0, 0, 0];
-    let out = cat_ops::aggplan_spec_fields(n, &args)?;
-    Ok((out[0], out[1], out[2]))
-}
 pub fn plan_lefttree_fields(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let n = a as *const sift_abi::PgNode;
     let lt = fd_get(n, FD_PLAN_LEFTTREE);

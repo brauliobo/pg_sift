@@ -49,7 +49,6 @@ pub trait ScopeHost {
 }
 pub(crate) const SN_FROMEXPR: i32 = 13;
 pub(crate) const SN_OPEXPR: i32 = 1;
-pub(crate) const SN_PARAM: i32 = 20;
 pub(crate) const SN_SCALAR_ARRAY_OP: i32 = 15;
 pub(crate) const SN_SUBLINK: i32 = 16;
 pub(crate) const SN_TLE: i32 = 11;
@@ -101,17 +100,9 @@ pub(crate) const SE_TYPE_MOD_COLL: i32 = 0;
 pub(crate) const SE_EQUAL: i32 = 1;
 pub(crate) const SE_ANDS_IMPLICIT: i32 = 3;
 pub(crate) const SE_ANDS_EXPLICIT: i32 = 4;
-pub(crate) const SE_CONTAIN_VAR: i32 = 6;
 pub(crate) const SE_CONTAIN_VOLATILE: i32 = 7;
-pub(crate) const SE_CONTAIN_SUBPLANS: i32 = 8;
 pub(crate) const SE_CONTAIN_VARS_LVL1: i32 = 9;
 pub(crate) const SE_ELEM_ARRAY_TYPE: i32 = 21;
-pub(crate) const SE_PLAIN_VAR: i32 = 26;
-
-/// Integer type predicate shared across scope planner modules.
-pub(crate) const fn is_int_type(t: u32) -> bool {
-    t == OID_INT2 || t == OID_INT4 || t == OID_INT8
-}
 
 pub trait ScopeHostExt: ScopeHost {
     /// Equivalence class `i` of `ecs` as `(class, flags, members)`.
@@ -198,44 +189,3 @@ pub trait ScopeHostExt: ScopeHost {
 }
 
 impl<T: ScopeHost> ScopeHostExt for T {}
-
-/// Shared `FromExpr` / `RangeTblRef` / `JoinExpr` tree flattener parameterized by a
-/// join-node handler closure (used by both `cover_engine` and `route_engine`).
-pub(crate) fn flatten_join_tree<H: ScopeHost, F>(
-    h: &H,
-    n: u64,
-    rtis: &mut u64,
-    quals: &mut u64,
-    on_join: &mut F,
-) -> Result<bool, H::Error>
-where
-    F: FnMut(&H, [u64; 4], &mut u64, &mut u64) -> Result<bool, H::Error>,
-{
-    if n == 0 {
-        return Ok(false);
-    }
-    let tag = h.stag(n)?;
-    if tag == ST_RTREF {
-        let rti = h.snode(n, 14)?[0] as i32;
-        *rtis = h.slist_concat(*rtis, h.slist_make1_int(rti)?)?;
-        return Ok(true);
-    }
-    if tag == ST_FROMEXPR {
-        let fe = h.snode(n, 13)?;
-        if fe[1] != 0 {
-            let qs = h.sexpr_u64(SE_ANDS_IMPLICIT, fe[1], 0)?;
-            *quals = h.slist_concat(*quals, qs)?;
-        }
-        for child in h.slist_items(fe[0])? {
-            if !flatten_join_tree(h, child, rtis, quals, on_join)? {
-                return Ok(false);
-            }
-        }
-        return Ok(true);
-    }
-    if tag == ST_JOINEXPR {
-        let jf = h.snode(n, 19)?;
-        return on_join(h, jf, rtis, quals);
-    }
-    Ok(false)
-}
