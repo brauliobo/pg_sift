@@ -26,7 +26,7 @@ def ensure_sift_rs(repo_root):
     lib = os.path.join(repo_root, "rust", "target", "sift-bench", "libsift_rs.a")
     if not os.path.isfile(lib):
         subprocess.run([
-            "cargo", "build", "--manifest-path", os.path.join(repo_root, "rust", "Cargo.toml"),
+            os.path.join(repo_root, "scripts", "build", "rust-queue.sh"), "run", "cargo", "build", "--manifest-path", os.path.join(repo_root, "rust", "Cargo.toml"),
             "-p", "sift-ffi", "--lib", "--locked", "--profile", "sift-bench",
             "--no-default-features", "--features", "host-embed",
         ], check=True)

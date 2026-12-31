@@ -6,6 +6,8 @@
 #   A build starts when the available memory covers its peak, what the running builds may still take and a reserve for everything else. A head that waited two minutes
 #   lets up to three builds with a smaller peak pass.
 #   The place is a lock of the shell that runs cargo: a killed build releases it and no process of the build inherits it.
+#   rust-queue.sh run CMD...   any other build in the same queue: cargo check, test or clippy, or a script that builds. cargo test holds its place while it compiles, not while
+#                              the tests run; pgtest.sh other than install holds none; make and pgtest.sh install queue themselves in a checkout with this file
 #   rust-queue.sh --status     who runs and who waits
 #   rust-queue.sh --selftest
 reserve_mb=6144 patience=${SIFT_RUST_PATIENCE:-120}
@@ -106,18 +108,18 @@ claim() {
 	exec 9<>"$locks/build-$free.lock"
 	flock -n 9 || return 1
 	echo "$$ $mine" >"$locks/build-$free.lock"
-	echo "$$ $EPOCHSECONDS $checkout" >"$queue/run.$free"
+	echo "$$ $EPOCHSECONDS $checkout $what" >"$queue/run.$free"
 	rm -f "$queue/high.$$" "$ticket"
 	[[ -z $passing ]] || echo passed >>"$passing"
 	if [[ $class == first ]]; then streak=$((streak + 1)); else streak=0; fi
 	echo "$streak" >"$queue/streak"
 }
 
-# admit ROOT LIB: returns when the build of LIB in the checkout ROOT may start, holding descriptor 9
+# admit ROOT LIB [PEAK COMMAND]: returns when the build of LIB in the checkout ROOT, or COMMAND, may start, holding descriptor 9
 admit() {
 	[[ $builds != 0 && -z ${CI:-} && -r $proc/meminfo ]] || return 0
-	local checkout=${1##*/} class=other mine number=0 ticket told=
-	mine=$(peak_mb "$1" "${2:-}")
+	local checkout=${1##*/} class=other mine number=0 ticket told= what=${4:-}
+	mine=${3:-$(peak_mb "$1" "${2:-}")}
 	[[ ! -r ${SIFT_RUST_FIRST:-} ]] || ! grep -qxF -- "$checkout" "$SIFT_RUST_FIRST" || class=first
 	mkdir -p "$queue"
 	exec 8>"$queue/mutex"
@@ -125,7 +127,7 @@ admit() {
 	[[ ! -s $queue/number ]] || number=$(<"$queue/number")
 	echo $((number + 1)) >"$queue/number"
 	printf -v ticket '%s/wait.%s.%010d.%d.%s' "$queue" "$class" "$number" $$ "$(born $$)"
-	echo "$EPOCHSECONDS $mine $checkout" >"$ticket"
+	echo "$EPOCHSECONDS $mine $checkout${what:+ $what}" >"$ticket"
 	until claim; do
 		exec 8>&- 9>&-
 		[[ -n $told ]] || echo "rust-build: waiting for one of $builds builds and for memory (scripts/build/rust-queue.sh --status)" >&2
@@ -137,27 +139,95 @@ admit() {
 
 release() { rm -f "$queue/high.$$"; exec 9>&-; }
 
+# what runs under a place is told that it has one: SIFT_RUST_BUILDS=0
+run() {
+	local root i jobs=0 peak=6144 kind=script status=0 what args=("$@") compile=("$@")
+	if [[ $builds == 0 || -n ${CI:-} ]] || ((BASH_VERSINFO[0] < 5)) || ! command -v flock >/dev/null; then exec "$@"; fi
+	root=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
+	for ((i = 0; i < $#; i++)); do
+		case ${args[i]##*/} in
+			cargo) kind=cargo; break ;;
+			make) kind=install; break ;;
+			pgtest.sh) [[ ${args[i + 1]:-} == install ]] || exec "$@"; kind=install; break ;;
+			bash|sh|zsh|*.sh) break ;;
+		esac
+	done
+	[[ $kind != install || ! -e $root/scripts/build/rust-queue.sh ]] || exec "$@"
+	[[ ! " $* " =~ \ -j\ ?([0-9]+)\  ]] || jobs=${BASH_REMATCH[1]}
+	if [[ $kind == cargo ]]; then
+		# measured: 2.3 GiB for a cold check and 3.1 GiB for tests, with two jobs
+		((jobs >= 1 && jobs <= 4)) && peak=4096 || peak=8192
+		[[ ${args[i + 1]:-} != +* ]] || i=$((i + 1))
+		[[ ${args[i + 1]:-} != miri ]] || i=$((i + 1))
+		if [[ ${args[i + 1]:-} == test && ! " $* " =~ \ --(no-run|doc|help)\  ]]; then kind=test compile=("${args[@]:0:i + 2}" --no-run "${args[@]:i + 2}"); fi
+	elif [[ $kind == install ]] && edited "$root" "$root/rust/target/sift-opt/libsift_rs.a"; then
+		peak=4096
+	fi
+	what=${*//$'\n'/ }
+	admit "$root" '' "$peak" ": ${what:0:160}"
+	if [[ $kind == test ]]; then exec 5>&1 >&2; fi
+	SIFT_RUST_BUILDS=0 "${compile[@]}" 9>&- || status=$?
+	release
+	[[ $kind == test && $status == 0 ]] || exit "$status"
+	exec "$@" >&5 5>&-
+}
+
 status() {
 	mkdir -p "$queue"
-	local i pid peak owner since checkout class ticket running= n=0
+	local i pid peak owner since checkout what class ticket running= n=0
 	for ((i = 0; i < builds; i++)); do
 		[[ -e $locks/build-$i.lock ]] && ! flock -n "$locks/build-$i.lock" true || continue
 		read -r pid peak <"$locks/build-$i.lock" || :
 		# a build of an older checkout holds the place without a record: the one here is of an earlier build
-		read -r owner since checkout <"$queue/run.$i" && [[ $owner == "$pid" ]] || since= checkout='an older checkout'
+		read -r owner since checkout what <"$queue/run.$i" && [[ $owner == "$pid" ]] || since= what= checkout='an older checkout'
 		running+=" ${pid:--$i}:${peak:-2048}"
-		echo "runs   ${since:+$((EPOCHSECONDS - since))s }$checkout, pid ${pid:--}, peak ${peak:--} MB, may still take $(owed_mb "${pid:--$i}:${peak:-2048}") MB"
+		echo "runs   ${since:+$((EPOCHSECONDS - since))s }$checkout, pid ${pid:--}, peak ${peak:--} MB, may still take $(owed_mb "${pid:--$i}:${peak:-2048}") MB$what"
 	done 2>/dev/null
 	while IFS= read -r ticket; do
-		read -r since peak checkout <"$ticket"
+		read -r since peak checkout what <"$ticket"
 		class=${ticket##*/wait.}
-		echo "waits  $((n += 1)). $((EPOCHSECONDS - since))s $checkout (${class%%.*}), needs $((peak + reserve_mb)) MB beside them"
+		echo "waits  $((n += 1)). $((EPOCHSECONDS - since))s $checkout (${class%%.*}), needs $((peak + reserve_mb)) MB beside them$what"
 	done < <(waiting first; waiting other)
 	awk -v owed="$(owed_mb $running)" '$1 == "MemAvailable:" { printf "memory %d MB available, %d MB still to be taken by the running builds\n", $2 / 1024, owed }' "$proc/meminfo"
 }
 
+# a command given to run: what holds a place, for how long and with which peak
+run_selftest() {
+	local tree=$t/lane place='flock -n "$XDG_CACHE_HOME/sift-rust/build-0.lock" true && place=free || place=held'
+	export SIFT_RUST_BUILDS=1 PATH=$t/bin:$PATH
+	mkdir -p "$t/bin" "$tree/scripts/build"
+	git init -q "$tree"
+	printf '#!/usr/bin/env bash\n%s\necho "$place cargo $*" >>"%s/calls"\n[[ $* != *broken* ]]\n' "$place" "$t" >"$t/bin/cargo"
+	printf '#!/usr/bin/env bash\n%s\necho "$place ${0##*/} $* ${SIFT_RUST_BUILDS}" >>"%s/calls"\n' "$place" "$t" | tee "$tree/scripts/pgtest.sh" >"$t/bin/make"
+	chmod +x "$t"/bin/* "$tree/scripts/pgtest.sh"
+	calls() { # WANTED COMMAND...
+		local want=$1; shift; : >"$t/calls"
+		(cd "$tree" && timeout 20 "$self" run "$@" 2>/dev/null) || :
+		[[ $(paste -sd'|' "$t/calls") == "$want" ]] || fail "run $*: $(paste -sd'|' "$t/calls"), not $want"
+	}
+	memory 60000
+	calls 'held cargo check -j4 -p a' nice cargo check -j4 -p a
+	calls 'held cargo +x test --no-run -p a -- --nocapture|free cargo +x test -p a -- --nocapture' cargo +x test -p a -- --nocapture
+	calls 'held cargo +n miri test --no-run -p a|free cargo +n miri test -p a' cargo +n miri test -p a
+	calls 'held cargo test --no-run broken' cargo test broken
+	calls 'held cargo test --no-run -p a' cargo test --no-run -p a
+	calls 'free pgtest.sh tap a 1' scripts/pgtest.sh tap a
+	calls 'held pgtest.sh install 0' scripts/pgtest.sh install
+	calls 'held make -j4 0' sh -c "'$self' run make -j4"
+	touch "$tree/scripts/build/rust-queue.sh"
+	calls 'free pgtest.sh install 1' scripts/pgtest.sh install
+	calls 'free make -j4 1' make -j4
+	! (cd "$tree" && "$self" run cargo check broken) || fail "run loses the status of its command"
+	exec 6>"$locks/build-0.lock"; flock 6
+	(cd "$tree" && exec "$self" run cargo check -j4 -p a 6>&-) 2>/dev/null &
+	until (($(tickets) == 1)); do :; done
+	"$self" --status 6>&- | grep 'waits  1. .* lane (other), needs 10240 MB.*: cargo check -j4 -p a$' >/dev/null || fail "a check does not wait with its own peak and command"
+	exec 6>&-
+	wait
+}
+
 selftest() (
-	self=$(realpath "$0") t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+	self=$(realpath "$0") t=$(mktemp -d); trap 'kill $(jobs -p) 2>/dev/null || :; rm -rf "$t"' EXIT
 	export XDG_CACHE_HOME=$t SIFT_RUST_PROC=$t/proc SIFT_RUST_FIRST=$t/names SIFT_RUST_POLL=0.05 SIFT_RUST_PATIENCE=0 SIFT_RUST_BUILDS=1 CARGO_BUILD_JOBS=4
 	unset CI MAKEFLAGS
 	. "$self"
@@ -232,14 +302,16 @@ selftest() (
 	"$self" --status >"$t/status" 6>&-
 	grep -q '^runs   an older checkout, pid 70, peak 6000 MB' "$t/status" && grep -q '^memory 60000 MB available' "$t/status" || fail "the status is wrong: $(<"$t/status")"
 	exec 6>&-
+	run_selftest
 	echo "rust-queue selftest: ok"
 )
 
 if ! (return 0 2>/dev/null); then
 	set -euo pipefail
+	if [[ ${1:-} == run && $# -gt 1 ]]; then run "${@:2}"; exit; fi
 	case ${1:-} in
 		--status) status ;;
 		--selftest) if command -v flock >/dev/null && [[ -r /proc/self/stat ]]; then selftest; else echo "rust-queue selftest: skipped without flock and /proc"; fi ;;
-		*) echo "usage: rust-queue.sh --status | --selftest" >&2; exit 2 ;;
+		*) echo "usage: rust-queue.sh run CMD... | --status | --selftest" >&2; exit 2 ;;
 	esac
 fi

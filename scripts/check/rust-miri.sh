@@ -35,7 +35,7 @@ if [[ ${1:-} == --selftest ]]; then
 fi
 MIRIFLAGS=$(flags "${1:-}")
 export MIRIFLAGS
-cargo +nightly miri test --manifest-path rust/Cargo.toml --locked -j4 --no-fail-fast ${packages[@]+"${packages[@]}"} ${tests[@]+"${tests[@]}"} || {
+scripts/build/rust-queue.sh run cargo +nightly miri test --manifest-path rust/Cargo.toml --locked -j4 --no-fail-fast ${packages[@]+"${packages[@]}"} ${tests[@]+"${tests[@]}"} || {
 	echo "Fix the invalid access or aliasing at its source. Keep strict provenance and both borrow models enabled." >&2
 	exit 1
 }
