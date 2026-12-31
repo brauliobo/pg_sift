@@ -24,6 +24,7 @@ use sift_abi::pg::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXElem;
 use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, CSiftVecParts};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[derive(Copy, Clone, Debug)]
 pub struct RecFnView {
     pub ncols: *mut c_int,
@@ -107,105 +108,108 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
 ) -> *mut sift_abi::handles::SiftAggRecFn {
     pg_call_ret(ptr::null_mut(), || unsafe {
         let e = &*e_ptr;
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-            let ord_slot = elem_ord_slot(e);
-            let mut kind_slot: c_int = -1;
-            let mut desc_natts: c_int = 0;
-            let mut has_late = false;
-            sift_rs_un_recfn_layout(SiftRsUnRecfnLayoutArgs {
-                fn_kind: e.r#fn,
-                ncols: e.ncols,
-                ord_slot,
-                col_types: e.col_type.as_ptr(),
-                col_kinds: e.col_kind.as_ptr(),
-                kind_slot_out: &mut kind_slot,
-                desc_natts_out: &mut desc_natts,
-                has_late_out: &mut has_late,
-            });
-            let mut ar = requests::RecordFunction::default();
-            ar.i32s[0] = 0;
-            ar.i32s[1] = desc_natts;
-            let f = ar.execute()?.arg0;
-            let rv = recfn_view(f)?;
-            *rv.ncols = e.ncols;
-            *rv.ord_slot = ord_slot;
-            *rv.kind_slot = kind_slot;
-            *rv.r#fn = e.r#fn;
-            *rv.vread = e.vread;
-            *rv.has_late = has_late;
-            if e.r#fn >= SAGG_E_EACH {
-                td_init_entry(f, 1, c"key".as_ptr(), TEXTOID, 0)?;
-                td_init_entry(f, 2, c"value".as_ptr(), if e.r#fn == SAGG_E_EACH { JSONBOID } else { TEXTOID }, 0)?;
-            }
-            if e.r#fn == SAGG_E_MEMBERS {
-                td_init_entry(f, 1, c"value".as_ptr(), JSONBOID, 0)?;
-            }
-            let (mut c, mut dc) = (0, 0);
-            for item in crate::plan::unnest::host::list_ptrs(names.cast()) {
-                let s = node_inspect(item)?.cstr;
-                if c == ord_slot {
-                    c += 1;
-                    continue;
+        McxtRef::from_raw(cx)
+            .switch(|| -> Result<*mut sift_abi::PgNode, SiftError> {
+                let ord_slot = elem_ord_slot(e);
+                let mut kind_slot: c_int = -1;
+                let mut desc_natts: c_int = 0;
+                let mut has_late = false;
+                sift_rs_un_recfn_layout(SiftRsUnRecfnLayoutArgs {
+                    fn_kind: e.r#fn,
+                    ncols: e.ncols,
+                    ord_slot,
+                    col_types: e.col_type.as_ptr(),
+                    col_kinds: e.col_kind.as_ptr(),
+                    kind_slot_out: &mut kind_slot,
+                    desc_natts_out: &mut desc_natts,
+                    has_late_out: &mut has_late,
+                });
+                let mut ar = requests::RecordFunction::default();
+                ar.i32s[0] = 0;
+                ar.i32s[1] = desc_natts;
+                let f = ar.execute()?.arg0;
+                let rv = recfn_view(f)?;
+                *rv.ncols = e.ncols;
+                *rv.ord_slot = ord_slot;
+                *rv.kind_slot = kind_slot;
+                *rv.r#fn = e.r#fn;
+                *rv.vread = e.vread;
+                *rv.has_late = has_late;
+                if e.r#fn >= SAGG_E_EACH {
+                    td_init_entry(f, 1, c"key".as_ptr(), TEXTOID, 0)?;
+                    td_init_entry(f, 2, c"value".as_ptr(), if e.r#fn == SAGG_E_EACH { JSONBOID } else { TEXTOID }, 0)?;
                 }
                 if e.r#fn == SAGG_E_MEMBERS {
-                    let slen = sift_pg_base::cstr::cstr_bytes(s).len() as i32;
-                    let mut tr = requests::Datum::default();
-                    tr.i32s[0] = 3;
-                    tr.i32s[1] = slen;
-                    tr.arg0 = s as *mut sift_abi::PgNode;
-                    let txt = tr.execute()?.arg0;
-                    crate::guard::opt_slice_mut(rv.member, e.ncols as usize)[c as usize] = txt;
-                    let mut dr = requests::Datum::default();
-                    dr.i32s[0] = 5;
-                    dr.u64s[0] = (txt) as usize as u64;
-                    let det = dr.execute()?;
-                    crate::guard::opt_slice_mut(rv.mkey, e.ncols as usize)[c as usize] = det.arg0.cast();
-                    crate::guard::opt_slice_mut(rv.mkeylen, e.ncols as usize)[c as usize] = det.u32s[0] as c_int;
-                } else {
-                    let typ = if e.col_kind[c as usize] { JSONBOID } else { e.col_type[c as usize] };
-                    let coll =
-                        if agg_class_of_oid(e.col_type[c as usize]) == SAGG_C_TEXT { DEFAULT_COLLATION_OID } else { 0 };
-                    td_init_entry(f, dc + 1, s, typ, coll)?;
-                    dc += 1;
+                    td_init_entry(f, 1, c"value".as_ptr(), JSONBOID, 0)?;
                 }
-                c += 1;
-            }
-            for ci in 0..e.ncols as usize {
-                let t = e.col_type[ci];
-                crate::guard::opt_slice_mut(rv.r#type, e.ncols as usize)[ci] = t;
-                if t != 0 {
-                    let (len, bv, _) = get_typlenbyvalalign(t)?;
-                    crate::guard::opt_slice_mut(rv.typlen, e.ncols as usize)[ci] = len;
-                    crate::guard::opt_slice_mut(rv.typbyval, e.ncols as usize)[ci] = bv;
+                let (mut c, mut dc) = (0, 0);
+                for item in crate::plan::unnest::host::list_ptrs(names.cast()) {
+                    let s = node_inspect(item)?.cstr;
+                    if c == ord_slot {
+                        c += 1;
+                        continue;
+                    }
+                    if e.r#fn == SAGG_E_MEMBERS {
+                        let slen = sift_pg_base::cstr::cstr_bytes(s).len() as i32;
+                        let mut tr = requests::Datum::default();
+                        tr.i32s[0] = 3;
+                        tr.i32s[1] = slen;
+                        tr.arg0 = s as *mut sift_abi::PgNode;
+                        let txt = tr.execute()?.arg0;
+                        crate::guard::opt_slice_mut(rv.member, e.ncols as usize)[c as usize] = txt;
+                        let mut dr = requests::Datum::default();
+                        dr.i32s[0] = 5;
+                        dr.u64s[0] = (txt) as usize as u64;
+                        let det = dr.execute()?;
+                        crate::guard::opt_slice_mut(rv.mkey, e.ncols as usize)[c as usize] = det.arg0.cast();
+                        crate::guard::opt_slice_mut(rv.mkeylen, e.ncols as usize)[c as usize] = det.u32s[0] as c_int;
+                    } else {
+                        let typ = if e.col_kind[c as usize] { JSONBOID } else { e.col_type[c as usize] };
+                        let coll = if agg_class_of_oid(e.col_type[c as usize]) == SAGG_C_TEXT {
+                            DEFAULT_COLLATION_OID
+                        } else {
+                            0
+                        };
+                        td_init_entry(f, dc + 1, s, typ, coll)?;
+                        dc += 1;
+                    }
+                    c += 1;
                 }
-                crate::guard::opt_slice_mut(rv.present, e.ncols as usize)[ci] = e.col_kind[ci];
-                if sift_agg_elem_late(e_ptr, ci as c_int) {
-                    let mut ir = requests::RecordFunction::default();
-                    ir.i32s[0] = 2;
-                    ir.i32s[1] = ci as i32;
-                    ir.u32s[0] = t;
-                    ir.arg0 = f;
-                    ir.execute()?;
+                for ci in 0..e.ncols as usize {
+                    let t = e.col_type[ci];
+                    crate::guard::opt_slice_mut(rv.r#type, e.ncols as usize)[ci] = t;
+                    if t != 0 {
+                        let (len, bv, _) = get_typlenbyvalalign(t)?;
+                        crate::guard::opt_slice_mut(rv.typlen, e.ncols as usize)[ci] = len;
+                        crate::guard::opt_slice_mut(rv.typbyval, e.ncols as usize)[ci] = bv;
+                    }
+                    crate::guard::opt_slice_mut(rv.present, e.ncols as usize)[ci] = e.col_kind[ci];
+                    if sift_agg_elem_late(e_ptr, ci as c_int) {
+                        let mut ir = requests::RecordFunction::default();
+                        ir.i32s[0] = 2;
+                        ir.i32s[1] = ci as i32;
+                        ir.u32s[0] = t;
+                        ir.arg0 = f;
+                        ir.execute()?;
+                    }
                 }
-            }
-            let mut fr = requests::RecordFunction::default();
-            fr.i32s[0] = 3;
-            fr.arg0 = f;
-            if e.r#fn >= SAGG_E_EACH {
-                fr.u32s[0] = if e.vread >= SAGG_V_CAST {
-                    sift_rs_un_recfn_cast_fn(e.vread, e.col_type[1])
-                } else {
-                    F_JSONB_EXTRACT_PATH_TEXT
-                };
-                fr.i32s[1] = i32::from(e.r#fn == SAGG_E_EACH && e.vread == SAGG_V_TEXT);
-            }
-            fr.u32s[1] = if e.r#fn == SAGG_E_MEMBERS { F_JSONB_ARRAY_ELEMENTS } else { sift_agg_elem_fn_oid(e.r#fn) };
-            fr.execute()?;
-            Ok(f)
-        })();
-        drop(_old_mcxt);
-        res.map(|p| p.cast())
+                let mut fr = requests::RecordFunction::default();
+                fr.i32s[0] = 3;
+                fr.arg0 = f;
+                if e.r#fn >= SAGG_E_EACH {
+                    fr.u32s[0] = if e.vread >= SAGG_V_CAST {
+                        sift_rs_un_recfn_cast_fn(e.vread, e.col_type[1])
+                    } else {
+                        F_JSONB_EXTRACT_PATH_TEXT
+                    };
+                    fr.i32s[1] = i32::from(e.r#fn == SAGG_E_EACH && e.vread == SAGG_V_TEXT);
+                }
+                fr.u32s[1] =
+                    if e.r#fn == SAGG_E_MEMBERS { F_JSONB_ARRAY_ELEMENTS } else { sift_agg_elem_fn_oid(e.r#fn) };
+                fr.execute()?;
+                Ok(f)
+            })
+            .map(|p| p.cast())
     })
 }
 unsafe fn put_cell(
@@ -315,8 +319,7 @@ unsafe fn recfn_next_inner(
         } else {
             ts_cnt.min(u64::from(max)) as u32
         };
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let res = (|| -> Result<u32, SiftError> {
+        McxtRef::from_raw(cx).switch(|| -> Result<u32, SiftError> {
             for c in 0..ncols {
                 let ct = types[c];
                 let vtype = sift_rs_un_recfn_col_type(ct);
@@ -517,9 +520,7 @@ unsafe fn recfn_next_inner(
                 er.execute()?;
             }
             Ok(k)
-        })();
-        drop(_old_mcxt);
-        res
+        })
     }
 }
 pub unsafe extern "C" fn sift_agg_recfn_next(
@@ -799,8 +800,7 @@ pub unsafe fn recfn_values_inner(
         } else {
             0
         };
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let res = (|| -> Result<(), SiftError> {
+        McxtRef::from_raw(cx).switch(|| -> Result<(), SiftError> {
             let ev = crate::guard::opt_slice_mut(ev, *rv.ncols as usize);
             let words = crate::guard::opt_slice(keep, n.div_ceil(64) as usize);
             let errors = crate::guard::opt_slice_mut(late, n as usize);
@@ -816,9 +816,7 @@ pub unsafe fn recfn_values_inner(
                 }
             }
             Ok(())
-        })();
-        drop(_old_mcxt);
-        res
+        })
     }
 }
 pub unsafe extern "C" fn sift_agg_recfn_values(

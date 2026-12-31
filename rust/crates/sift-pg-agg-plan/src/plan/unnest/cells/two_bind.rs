@@ -411,11 +411,12 @@ pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
         if lookup.key_mask != (1u32 << (dim.nkeys as u32)) - 1 {
             return Ok(());
         }
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
         let mut scan: CSiftTwoDeadLookupPlan = sift_pg_base::zero::FromZeros::new_zeroed();
-        let ok_res = inspect_dead_dim_plan(ps.cast(), fact.cast(), &mut scan);
-        drop(_old_mcxt);
-        if !ok_res? {
+        let ok = {
+            use sift_pg_base::pg::{McxtOps, McxtRef};
+            McxtRef::from_raw(cx).switch(|| inspect_dead_dim_plan(ps.cast(), fact.cast(), &mut scan))?
+        };
+        if !ok {
             return Ok(());
         }
         let uks: Vec<i32> = crate::plan::unnest::host::list_ints(scan.unique_keys.cast()).collect();

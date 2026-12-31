@@ -29,7 +29,7 @@ use sift_agg_vexpr::lateral_memo::{
 };
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
-use sift_pg_base::pg::{guard, planner};
+use sift_pg_base::pg::{McxtOps, McxtRef, guard, planner};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_pg_sys::pg as sys;
 const LAT_MEMO_TAG_HASH_PATH: i32 = 74;
@@ -323,14 +323,12 @@ impl LateralMemoHost for IleMemoBridge {
         leaf::build_superset(build_sup, crate::pg::node_ptr(have), crate::pg::node_ptr(sup_arg))
     }
     fn copy_in_cxt(&mut self, cxt: PgPtr, q: PgPtr, attrs: PgPtr) -> Result<(PgPtr, PgPtr), SiftError> {
-        let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(u64_ptr(cxt)) };
-        let res = (|| -> Result<(PgPtr, PgPtr), SiftError> {
+        // SAFETY: `cxt` is the live planner memory context from `root_glob_cxt`.
+        unsafe { McxtRef::from_raw(u64_ptr(cxt)) }.switch(|| {
             let cq = copy_object(u64_ptr(q))?;
             let ca = leaf::copy_bitmap(attrs)?;
             Ok((u64_p(cq), ca))
-        })();
-        drop(_old_mcxt);
-        res
+        })
     }
     fn rtf_has_deferred_loc(&mut self, functions: PgPtr) -> Result<bool, SiftError> {
         for item in

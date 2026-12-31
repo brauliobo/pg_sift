@@ -31,6 +31,7 @@ use sift_pg_agg_abi::exec_unnest_plan::CSiftUnEmit;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_DERIVE;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 pub unsafe fn emit_arith_pairs_inner(em: &CSiftUnEmit, k: c_int, m: u32) -> Result<(), SiftError> {
     let view = UnnestPipeView::new(em);
     let Some(spec) = view.spec() else {
@@ -470,15 +471,15 @@ unsafe fn pair_buf_copy_cb(arg: *mut c_void, col: c_int, orig: u64, out: *mut u6
     unsafe {
         crate::guard::run_ffi(err, || {
             let c = &*arg.cast::<PairBufCtx<'_>>();
-            let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*c.buf).str_cx);
-            let mut dr = requests::Datum::default();
-            dr.i32s[0] = 0;
-            dr.u64s[0] = orig;
-            dr.i32s[1] = 0;
-            dr.i32s[2] = i32::from((*c.buf).typlen[col as usize]);
-            let copied = dr.execute();
-            drop(_old_mcxt);
-            *out = copied?.u64s[0];
+            let copied = McxtRef::from_raw((*c.buf).str_cx).switch(|| {
+                let mut dr = requests::Datum::default();
+                dr.i32s[0] = 0;
+                dr.u64s[0] = orig;
+                dr.i32s[1] = 0;
+                dr.i32s[2] = i32::from((*c.buf).typlen[col as usize]);
+                dr.execute()
+            })?;
+            *out = copied.u64s[0];
             Ok(())
         })
     }

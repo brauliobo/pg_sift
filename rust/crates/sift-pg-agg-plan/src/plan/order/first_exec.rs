@@ -12,6 +12,7 @@ use sift_abi::{HostMemCtx, PgList};
 use sift_host::SiftError;
 use sift_pg_agg_abi::exec_first_exec::CSiftAggFirstStats;
 use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::pg::{Plan, ScanState};
 unsafe extern "C" fn first_qcx_drop_cb(arg: *mut c_void) {
     FIRST_STATES.with(|m| m.borrow_mut().remove(&(arg as usize)));
@@ -62,7 +63,8 @@ pub unsafe extern "C" fn sift_ca_first_begin(
         Ok(())
     });
 }
-fn first_release(st: &mut FirstExecState) {
+unsafe fn first_release(st: &mut FirstExecState) {
+    // SAFETY: `st` holds handles allocated in `first_run` that are released once here.
     unsafe {
         if !st.first.is_null() {
             sift_agg_first_free(st.first);
@@ -80,7 +82,7 @@ fn first_release(st: &mut FirstExecState) {
         st.emitted = 0;
     }
 }
-fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(), SiftError> {
+unsafe fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(), SiftError> {
     let n0 = crate::plan::node::snapshot::scan_node(node.cast())?;
     let estate = n0.estate;
     let scan_slot = n0.slot;
@@ -89,35 +91,34 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
     let gucs = pg_gucs()?;
     let half_hash = gucs.value0 / 2;
     let half_kb = (gucs.index0 / 2).max(0) as u64;
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(qcx.cast::<HostMemCtx>()) };
-    let setup_res: Result<(), SiftError> = (|| {
+    // SAFETY: `qcx` is the live query memory context from `exec_slot_meta`.
+    unsafe { McxtRef::from_raw(qcx.cast::<HostMemCtx>()) }.switch(|| -> Result<(), SiftError> {
         st.cx = pg_mcxt_create(0, qcx.cast(), c"sift agg first")?;
-        let _st_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.cx) };
-        st.first = crate::plan::node::direct::first_new(
-            st.cx.cast(),
-            desc,
-            (&raw const st.keys) as *mut sift_abi::PgNode,
-            half_hash,
-        )?;
-        Ok(())
-    })();
-    drop(_old_mcxt);
-    setup_res?;
+        // SAFETY: `st.cx` was just created as a live child of `qcx`.
+        unsafe { McxtRef::from_raw(st.cx) }.switch(|| {
+            st.first = crate::plan::node::direct::first_new(
+                st.cx.cast(),
+                desc,
+                (&raw const st.keys) as *mut sift_abi::PgNode,
+                half_hash,
+            )?;
+            Ok(())
+        })
+    })?;
     loop {
         let row = ca::rescan_node(false, false, true, node.cast(), st.child, ptr::null_mut())?;
         if !slot_has_row(row.cast()) {
             break;
         }
         sift_pg_base::pg::check_interrupts()?;
-        let _old2_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(ptm.cast::<HostMemCtx>()) };
-        let ores = crate::plan::node::direct::first_offer(st.first, row);
-        drop(_old2_mcxt);
-        ores?;
+        // SAFETY: `ptm` is the live per-tuple memory context from `exec_slot_meta`.
+        unsafe { McxtRef::from_raw(ptm.cast::<HostMemCtx>()) }
+            .switch(|| crate::plan::node::direct::first_offer(st.first, row))?;
         crate::plan::node::reset_expr(ec)?;
     }
     if st.keys.nsort > 0 {
-        let _old3_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(st.cx) };
-        let sres: Result<(), SiftError> = (|| {
+        // SAFETY: `st.cx` is the live first-state memory context created above.
+        unsafe { McxtRef::from_raw(st.cx) }.switch(|| -> Result<(), SiftError> {
             let group = ca::scan_slot(false, desc, 0)?;
             st.sorted = ca::rescan_op(
                 if st.bound > 0 { i64::from(st.bound) } else { -1 },
@@ -131,13 +132,13 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
                 crate::plan::node::direct::bsort_put_slot(st.sorted, group)?;
             }
             crate::plan::dim::keyed::drop_slot(group.cast())?;
+            // SAFETY: `st.first` is live until freed on the next line.
             st.done = unsafe { *sift_agg_first_stats(st.first) };
+            // SAFETY: `st.first` was allocated by `first_new` and is cleared right after.
             unsafe { sift_agg_first_free(st.first) };
             st.first = ptr::null_mut();
             crate::plan::node::direct::bsort_finish(st.sorted)
-        })();
-        drop(_old3_mcxt);
-        sres?;
+        })?;
     }
     st.ran = true;
     Ok(())
@@ -158,10 +159,9 @@ pub unsafe extern "C" fn sift_ca_first_next(ss: *mut ScanState) -> *mut sift_abi
                 }
                 crate::plan::node::clear_slot(slot.cast())?;
                 if st.sorted.is_null() {
-                    let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.cx);
-                    let nres = crate::plan::node::direct::first_next(st.first, slot);
-                    drop(_old_mcxt);
-                    return Ok(if nres? { slot } else { ptr::null_mut() });
+                    let has_next =
+                        McxtRef::from_raw(st.cx).switch(|| crate::plan::node::direct::first_next(st.first, slot))?;
+                    return Ok(if has_next { slot } else { ptr::null_mut() });
                 }
                 if st.bound > 0 && st.emitted == st.bound {
                     return Ok(ptr::null_mut());
@@ -189,7 +189,8 @@ pub unsafe extern "C" fn sift_ca_first_end(node: *mut sift_abi::PgCustomScanStat
         let Some(mut st) = FIRST_STATES.with(|m| m.borrow_mut().remove(&(node as usize))) else {
             return Ok(());
         };
-        first_release(&mut st);
+        // SAFETY: `st` was removed from `FIRST_STATES` and owns its live PG resources.
+        unsafe { first_release(&mut st) };
         ca::rescan_node(false, true, false, node.cast(), st.child, ptr::null_mut())?;
         Ok(())
     });
@@ -198,7 +199,8 @@ pub unsafe extern "C" fn sift_ca_first_rescan(node: *mut sift_abi::PgCustomScanS
     rs_void(|| {
         FIRST_STATES.with(|m| {
             if let Some(st) = m.borrow_mut().get_mut(&(node as usize)) {
-                first_release(st);
+                // SAFETY: `st` holds live PG resources from `first_run`.
+                unsafe { first_release(st) };
                 st.done = CSiftAggFirstStats::default();
             }
         });
