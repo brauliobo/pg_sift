@@ -109,7 +109,7 @@ unsafe fn read_dlp_mvcc_info(dlp: *const c_void, snap: *const sift_abi::HostSnap
     }
 }
 pub unsafe fn sift_agg_preagg_open_cost(rel: *const sift_abi::HostRel, open_cost: f64) -> f64 {
-    let cpu_op = unsafe { sift_f2as_pg_cpu_operator_cost() };
+    let cpu_op = sift_f2as_pg_cpu_operator_cost();
     let rows = if rel.is_null() { 0.0 } else { unsafe { sift_pg_sys::pg_relopt_rows(rel.cast()) } };
     let extra = if open_cost > SIFT_CACHED_OPEN_OPS * cpu_op && rows < 256.0 { open_cost } else { 0.0 };
     PART_OPEN_COST * cpu_op + extra

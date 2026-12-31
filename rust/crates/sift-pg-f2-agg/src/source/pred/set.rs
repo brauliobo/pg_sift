@@ -320,7 +320,7 @@ pub unsafe fn sift_f2_icontains_utf8(collid: u32, nd: *const CSiftLikeNeedle, s:
         if ndr.len == 0 {
             return true;
         }
-        ask_collation(|eb| sift_f2e_pg_icontains_utf8(collid, ndr.bytes, ndr.len, s, len, eb))
+        run_pg_res(false, || call_eb(|eb| sift_f2e_pg_icontains_utf8(collid, ndr.bytes, ndr.len, s, len, eb)))
     }
 }
 unsafe fn str_contains(ps: *mut CSiftPredSet, p: &SiftColPred, s: *const c_char, len: u32) -> bool {
@@ -334,7 +334,7 @@ unsafe fn str_icontains(ps: *mut CSiftPredSet, p: &SiftColPred, s: *const c_char
     unsafe {
         let mut tmp = CSiftLikeNeedle::zero();
         let nd = pred_needle(ps, p, true, &mut tmp);
-        if p.collid == 0 || ctype_is_c(p.collid) {
+        if p.collid == 0 || run_pg_res(false, || ctype_is_c(p.collid)) {
             return sift_like_find(nd.cast(), s.cast::<u8>(), len as usize) >= 0;
         }
         let lv = sift_like_test(nd.cast(), s.cast::<u8>(), len) as u32;

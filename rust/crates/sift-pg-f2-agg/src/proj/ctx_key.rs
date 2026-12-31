@@ -272,14 +272,18 @@ pub(crate) fn sift_agg_proj_query_pred(p: &CSiftProjPred) -> CSiftAggProjPred {
     CSiftAggProjPred { leaf: pr.leaf, op, nvals: pr.nvals, sel }
 }
 /* ---- proj/key.c ---- */
-pub extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: bool) -> bool {
+pub unsafe extern "C" fn sift_proj_type_supported(typid: u32, collid: u32, ordered: bool) -> bool {
     unsafe {
         match typid {
             TEXTOID | VARCHAROID => {
                 if collid == 0 {
                     return false;
                 }
-                if ordered { sift_f2e_pg_collate_is_c(collid) } else { collation_deterministic(collid) }
+                if ordered {
+                    sift_f2e_pg_collate_is_c(collid)
+                } else {
+                    crate::preagg::core::host::run_pg_res(false, || collation_deterministic(collid))
+                }
             }
             BPCHAROID => false,
             _ => true,
@@ -321,7 +325,7 @@ pub(crate) unsafe fn sift_r3_rs_proj_pred_of_key(
             return Ok(false);
         }
         if kc == ProjKeyClass::Text {
-            if meta.collation == 0 || !collation_deterministic(meta.collation) {
+            if meta.collation == 0 || !collation_deterministic(meta.collation)? {
                 return Ok(false);
             }
             if st != BTEQUAL_STRAT && st != COL_STRAT_NE as u16 && !sift_f2e_pg_collate_is_c(meta.collation) {

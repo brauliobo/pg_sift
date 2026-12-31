@@ -8,6 +8,7 @@ use crate::source::predicate_sets::{
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int};
 use core::ptr;
+use sift_host::SiftError;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred};
 pub unsafe fn sift_f2_collation_undecided(p: *const SiftColPred) -> bool {
     unsafe {
@@ -18,7 +19,8 @@ pub unsafe fn sift_f2_collation_undecided(p: *const SiftColPred) -> bool {
         if pr.collid == 0 {
             return false;
         }
-        !collation_deterministic(pr.collid) || (col_pred_is_bound(pr.op) && !sift_f2e_pg_collate_is_c(pr.collid))
+        !run_pg_res(false, || collation_deterministic(pr.collid))
+            || (col_pred_is_bound(pr.op) && !sift_f2e_pg_collate_is_c(pr.collid))
     }
 }
 pub fn sift_f2_leaf_type(d: &SiftColDef) -> u8 {
@@ -111,22 +113,22 @@ const fn col_def_array_image(d: &SiftColDef) -> bool {
 const fn f2_card_lane(d: &SiftColDef) -> bool {
     d.col_type == SIFT_COLT_VARLENA && d.lane == 1 && (d.flags & SIFT_COLD_SHAPE) == 0
 }
-fn ext_decided(d: &SiftColDef, p: &SiftColPred) -> bool {
+fn ext_decided(d: &SiftColDef, p: &SiftColPred) -> Result<bool, SiftError> {
     unsafe {
         if p.op == SIFT_COL_CMP_ARR_OVERLAP || p.op == SIFT_COL_CMP_ARR_CONTAINS {
             if !col_def_array_image(d) {
-                return false;
+                return Ok(false);
             }
-            return p.collid == 0 || collation_deterministic(p.collid);
+            return Ok(p.collid == 0 || collation_deterministic(p.collid)?);
         }
         if p.op == SIFT_COL_CMP_IIN {
             if d.store != SIFT_COLS_STR || d.lanes > 1 || d.lane != 0 {
-                return false;
+                return Ok(false);
             }
             if p.collid != 0 {
-                let ok = collation_deterministic(p.collid) && collation_ascii_lower(p.collid);
+                let ok = collation_deterministic(p.collid)? && collation_ascii_lower(p.collid)?;
                 if !ok {
-                    return false;
+                    return Ok(false);
                 }
             }
             if p.nvals > 0 && !p.vals.is_null() {
@@ -134,30 +136,30 @@ fn ext_decided(d: &SiftColDef, p: &SiftColPred) -> bool {
                 for vj in vals {
                     if !vj.isnull && vj.len > 0 {
                         if sift_like_has_high(vj.v.s.cast::<u8>(), vj.len as usize) {
-                            return false;
+                            return Ok(false);
                         }
                     }
                 }
             }
-            return true;
+            return Ok(true);
         }
         if d.store != SIFT_COLS_STR || d.lanes > 1 || d.lane != 0 || p.collid == 0 {
-            return false;
+            return Ok(false);
         }
-        collation_deterministic(p.collid)
-            && collation_ascii_lower(p.collid)
-            && !sift_like_has_high((*p.vals).v.s.cast::<u8>(), (*p.vals).len as usize)
+        Ok(collation_deterministic(p.collid)?
+            && collation_ascii_lower(p.collid)?
+            && !sift_like_has_high((*p.vals).v.s.cast::<u8>(), (*p.vals).len as usize))
     }
 }
-fn icontains_undecided(p: &SiftColPred) -> bool {
+fn icontains_undecided(p: &SiftColPred) -> Result<bool, SiftError> {
     unsafe {
-        if p.collid == 0 || !collation_deterministic(p.collid) {
-            return true;
+        if p.collid == 0 || !collation_deterministic(p.collid)? {
+            return Ok(true);
         }
-        if ctype_is_c(p.collid) {
-            return false;
+        if ctype_is_c(p.collid)? {
+            return Ok(false);
         }
-        !collation_ascii_lower(p.collid) || sift_like_has_high((*p.vals).v.s.cast::<u8>(), (*p.vals).len as usize)
+        Ok(!collation_ascii_lower(p.collid)? || sift_like_has_high((*p.vals).v.s.cast::<u8>(), (*p.vals).len as usize))
     }
 }
 pub unsafe fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> bool {
@@ -170,7 +172,7 @@ pub unsafe fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> 
         }
         let (dr, pr) = (&*d, &*p);
         if pr.op >= SIFT_COL_CMP_IPREFIX {
-            return !ext_decided(dr, pr);
+            return run_pg_res(false, || Ok(!ext_decided(dr, pr)?));
         }
         if dr.col_type == SIFT_COLT_OTHER {
             return pr.op != SIFT_COL_CMP_ISNULL && pr.op != SIFT_COL_CMP_NOTNULL;
@@ -185,7 +187,7 @@ pub unsafe fn sift_f2_undecided(d: *const SiftColDef, p: *const SiftColPred) -> 
             return true;
         }
         if pr.op == SIFT_COL_CMP_ICONTAINS {
-            if icontains_undecided(pr) {
+            if run_pg_res(false, || icontains_undecided(pr)) {
                 return true;
             }
         }

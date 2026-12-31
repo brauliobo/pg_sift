@@ -319,7 +319,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
     }
 }
 /* ---- Small / Plan / Store-schema leaves ---- */
-pub unsafe fn sift_f2as_pg_cpu_operator_cost() -> f64 {
+pub fn sift_f2as_pg_cpu_operator_cost() -> f64 {
     cbs_ext().cpu_operator
 }
 pub unsafe fn sift_f2as_pg_price_preagg_setup(
