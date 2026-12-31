@@ -1,7 +1,6 @@
 //! Heap tuples that rows of a table are read into.
 use crate::dml::leaf::Q_F1_TUP_FIELDS;
 use crate::table::f2::leaf::{heap_freetuple, tbl_q};
-use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
@@ -9,13 +8,13 @@ use sift_pg_sys::pg::HeapTupleData;
 use sift_table_f1::relcache::check_minimal_tuple;
 /// A heap tuple that somebody else keeps.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct TupleRef<'t>(NonNull<HeapTupleData>, PhantomData<&'t HeapTupleData>);
+pub(crate) struct TupleRef<'t>(&'t HeapTupleData);
 impl<'t> TupleRef<'t> {
     pub(crate) const fn from_ref(tuple: &'t HeapTupleData) -> Self {
-        Self(NonNull::from_ref(tuple), PhantomData)
+        Self(tuple)
     }
     pub(crate) const fn as_ptr(self) -> *mut HeapTupleData {
-        self.0.as_ptr()
+        ptr::from_ref(self.0).cast_mut()
     }
 }
 /// A heap tuple that is freed when dropped.
@@ -36,7 +35,7 @@ impl HeapTuple {
         NonNull::new(tuple.cast()).map(Self).ok_or_else(|| SiftError::invariant("a minimal tuple expands to a tuple"))
     }
     pub(crate) fn as_ref(&self) -> TupleRef<'_> {
-        TupleRef(self.0, PhantomData)
+        TupleRef(self.as_data())
     }
     pub(crate) const fn as_data(&self) -> &HeapTupleData {
         // SAFETY: this value owns a live `HeapTupleData`.

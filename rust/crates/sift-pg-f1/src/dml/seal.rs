@@ -45,6 +45,9 @@ impl<'a> RowDatums<'a> {
     pub(crate) const unsafe fn new(values: &'a [usize], nulls: &'a [bool]) -> Self {
         Self { values, nulls }
     }
+    pub(crate) const fn slices(self) -> (&'a [usize], &'a [bool]) {
+        (self.values, self.nulls)
+    }
 }
 /// Turns rows of a table into rows of a column batch, in a memory context that is emptied after each.
 #[derive(Debug)]
@@ -102,7 +105,7 @@ impl RowShredder {
         };
         // SAFETY: `self.layout` and `self.desc` stay live for the lifetime of this `RowShredder`.
         let (layout, desc) = unsafe { (&*self.layout, &*self.desc) };
-        each(&mut row_in_rs(layout, desc, tid, row.values, row.nulls)?)
+        each(&mut row_in_rs(layout, desc, tid, row)?)
     }
 }
 /// What a [`Sealer`] writes.

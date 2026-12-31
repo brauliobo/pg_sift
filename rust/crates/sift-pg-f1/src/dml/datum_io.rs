@@ -1,6 +1,7 @@
 use crate::abi::consts::UUID_LEN;
 use crate::core::batch::SiftColRowC;
 use crate::dml::leaf::CSiftTblLayout;
+use crate::dml::seal::RowDatums;
 use crate::host::{sift_col_leaf_store, sift_col_numeric_scale};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
@@ -74,20 +75,27 @@ pub(crate) fn image_datum_rs(attbyval: bool, attlen: i16, src: &[u8]) -> Result<
     buf[..n].copy_from_slice(&src[..n]);
     Ok(sift_abi::datum::from_len(attlen, i64::from_le_bytes(buf)) as u64)
 }
-fn image_of_rs(attbyval: bool, attlen: i16, d: u64) -> Result<(*const u8, u32), SiftError> {
-    if attbyval {
-        let b = pg_alloc_in(ptr::null_mut(), size_of::<usize>(), false)?;
-        let bytes = d.to_ne_bytes();
-        let n = (attlen.max(0) as usize).min(8);
-        // SAFETY: `b` was allocated for `size_of::<usize>() >= n` writable bytes.
-        unsafe { opt_slice_mut(b, n) }.copy_from_slice(&bytes[..n]);
-        return Ok((b.cast_const(), attlen as u32));
+impl<'a> RowDatums<'a> {
+    fn image(&self, index: usize, attr: &TupleAttr) -> Result<&[u8], SiftError> {
+        let d = self.slices().0[index];
+        let len = attr.length as i16;
+        if attr.byval != 0 {
+            let bytes = d.to_ne_bytes();
+            let n = (len.max(0) as usize).min(bytes.len());
+            let dst = pg_alloc_in(ptr::null_mut(), bytes.len(), false)?;
+            // SAFETY: the current row context retains the allocated image until the row is consumed.
+            let image = unsafe { opt_slice_mut(dst, n) };
+            image.copy_from_slice(&bytes[..n]);
+            return Ok(image);
+        }
+        if len > 0 {
+            // SAFETY: this non-null fixed-width datum belongs to the live row.
+            return Ok(unsafe { opt_slice(ptr::with_exposed_provenance(d), len as usize) });
+        }
+        let det = crate::table::f2::pg::packed_value(d)?;
+        // SAFETY: the packed image lives in the row context or the original datum.
+        Ok(unsafe { opt_slice(det.data.cast(), det.length) })
     }
-    if attlen > 0 {
-        return Ok((core::ptr::with_exposed_provenance::<u8>(d as usize), attlen as u32));
-    }
-    let det = crate::table::f2::pg::packed_value(d as usize)?;
-    Ok((det.data as *const u8, det.length as u32))
 }
 pub(crate) fn value_out_rs(
     desc: &sift_abi::PgTupleDesc,
@@ -141,9 +149,9 @@ pub(crate) fn row_in_rs(
     lr: &CSiftTblLayout,
     desc: &sift_abi::PgTupleDesc,
     tid: CItemPointerData,
-    values: &[usize],
-    isnull: &[bool],
+    datums: RowDatums<'_>,
 ) -> Result<SiftColRowC, SiftError> {
+    let (values, isnull) = datums.slices();
     let desc_ptr = ptr::from_ref(desc).cast_mut();
     // SAFETY: `lr.schema` is the live `SiftColSchema` owned by the table layout.
     let schema = unsafe { &*lr.schema.cast::<SiftColSchema>() };
@@ -170,7 +178,7 @@ pub(crate) fn row_in_rs(
         }
         let def = &sv.cols()[leaf_i as usize];
         let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(a), desc_ptr)?;
-        let (attlen, attbyval) = (ai.length as i16, ai.byval != 0);
+        let attlen = ai.length as i16;
         let d = values_sl[(a - 1) as usize] as u64;
         let mut fits = true;
         match def.store {
@@ -209,23 +217,21 @@ pub(crate) fn row_in_rs(
                 }
             }
             _ => {
-                let (sp, slen) = image_of_rs(attbyval, attlen, d)?;
-                v.v = sp as usize;
-                v.len = slen;
+                let image = datums.image((a - 1) as usize, &ai)?;
+                v.v = image.as_ptr() as usize;
+                v.len = image.len() as u32;
             }
         }
         if !fits {
-            let (sp, slen) = image_of_rs(attbyval, attlen, d)?;
+            let image = datums.image((a - 1) as usize, &ai)?;
+            let slen = image.len() as u32;
             v.isnull = true;
             v.overflow = true;
             v.tag = SIFT_COLTAG_UNKNOWN;
             v.len = slen;
             exc.extend_from_slice(&(a as u16).to_ne_bytes());
             exc.extend_from_slice(&slen.to_ne_bytes());
-            if slen > 0 {
-                // SAFETY: `image_of_rs` returned `slen` readable bytes at `sp`.
-                exc.extend_from_slice(unsafe { opt_slice(sp, slen as usize) });
-            }
+            exc.extend_from_slice(image);
         }
     }
     if !lr.shred.is_null() {

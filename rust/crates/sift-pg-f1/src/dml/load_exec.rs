@@ -540,13 +540,13 @@ pub(crate) fn load_wanted_rs(rel: &HostRel, st: &F1TblRel, frozen: bool) -> Resu
 pub(crate) fn load_row_rs(
     rel: &HostRel,
     st: &F1TblRel,
-    vals_usize: &[usize],
-    isnull_sl: &[bool],
+    row: RowDatums<'_>,
     cid: u32,
     tid_out: &mut CItemPointerData,
 ) -> Result<(), SiftError> {
     let rel_ptr = rel.as_ptr();
     let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
+    let (vals_usize, isnull_sl) = row.slices();
     with_load_state(relid, |ld| {
         let lg = load_groups_rs(rel, st);
         let datasize = crate::table::f2::pg::data_size(
@@ -578,8 +578,6 @@ pub(crate) fn load_row_rs(
             let version = if ld.run.vers { Some((crate::table::f2::pg::current_xid()? as u32, cid)) } else { None };
             let out = ld.out.as_mut().ok_or_else(|| SiftError::invariant("segment writer not initialized"))?;
             out.reopened(rel);
-            // SAFETY: caller gives valid datums for one row of `rel`.
-            let row = unsafe { RowDatums::new(vals_usize, isnull_sl) };
             if ld.n == 0 {
                 out.begin_superblock((vb / u64::from(SIFT_SB_PAGES)) as u32)?;
             }

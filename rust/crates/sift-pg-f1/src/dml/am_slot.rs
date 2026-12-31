@@ -452,7 +452,9 @@ fn insert_bulk_rs(rel: &HostRel, sl: &mut HostSlot, cid: u32, opt: c_int, has_bu
         (opt_slice(vp, natts), opt_slice(tts_isnull, natts))
     };
     let mut tid = CItemPointerData::default();
-    let res = load_row_rs(rel, st, vals_sl, isnull_sl, cid, &mut tid);
+    // SAFETY: the slot owns these datums until slot_values_free_rs below.
+    let row = unsafe { crate::dml::seal::RowDatums::new(vals_sl, isnull_sl) };
+    let res = load_row_rs(rel, st, row, cid, &mut tid);
     slot_values_free_rs(desc, ptr::from_mut(sl), vals);
     res?;
     let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
