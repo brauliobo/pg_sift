@@ -3,4 +3,5 @@
 ^scripts/mem/rss-peak\.py$	^tap-shell-(col/f2/stream_budget)$
 ^test/t/(crash_scenarios\.bash|lib/crash_scenarios\.bash|fault_matrix\.tsv)$|^(test/t/fault/matrix\.tsv)$	^tap-shell-(fault/.*|col/crash_matrix)|{ci}
 ^scripts/compat/(old-lib\.sh$|old-cache\.sh$|old-lib-patches/)	^tap-shell-compat/old_lib_refusal-[0-9]+$
+^scripts/compat/(part-fixtures\.(sh|sql)|part-pages\.py)$	{compat}
 ^(bench/scaling/|scripts/run/scaling-gate\.sh$)	^tap-shell-(core/scaling_slope)$
