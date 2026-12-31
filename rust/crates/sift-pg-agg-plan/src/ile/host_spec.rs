@@ -236,7 +236,7 @@ pub(crate) fn spec_pack_impl(s: *const CSiftAggSpec) -> Result<*mut sift_abi::Pg
         let buf = pack_spec_core_ints(PackSpecCoreIntsArgs {
             relid: sp.relid,
             is_table: sp.is_table,
-            keys: cast_slice::<_, SpecCol>(sp.key, sp.nkeys.max(0) as usize),
+            keys: cast_slice::<_, SpecCol>(sp.keys.as_ptr(), sp.keys.len()),
             aggs: cast_slice::<_, SpecCall>(sp.agg, sp.naggs.max(0) as usize),
             set_masks: opt_slice(sp.set_mask, sp.nsets.max(0) as usize),
             funcs: opt_slice(funcs_ptr, sp.nfuncs.max(0) as usize),
@@ -311,7 +311,6 @@ pub(crate) fn spec_unpack_impl(
         let counts = spec_unpack_counts(&buf);
         let s = &mut *sp;
         s.relid = buf.first().copied().unwrap_or(0) as u32;
-        s.nkeys = counts.0;
         s.naggs = counts.1;
         s.is_table = buf.get(3).copied().unwrap_or(0) != 0;
         s.nsets = counts.2;
@@ -320,7 +319,8 @@ pub(crate) fn spec_unpack_impl(
         let alloc_arr = |count: i32, elem_size: usize| -> Result<*mut sift_abi::PgNode, SiftError> {
             pg_alloc_in(ptr::null_mut(), (count.max(1) as usize) * elem_size, true)
         };
-        s.key = alloc_arr(s.nkeys, mem::size_of::<CSiftAggCol>())?.cast();
+        let keys = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut())
+            .alloc_zeroed_slice::<CSiftAggCol>(counts.0.max(0) as usize)?;
         s.agg = alloc_arr(s.naggs, mem::size_of::<CSiftAggCall>())?.cast();
         s.set_mask = alloc_arr(s.nsets, mem::size_of::<u32>())?.cast();
         s.func = alloc_arr(s.nfuncs, mem::size_of::<SpecFunc>())?.cast();
@@ -331,7 +331,7 @@ pub(crate) fn spec_unpack_impl(
         let funcs_ptr: *mut SpecFunc = s.func.cast();
         let at = unpack_spec_core_ints(UnpackSpecCoreIntsArgs {
             inp: &buf,
-            keys: cast_slice_mut::<_, SpecCol>(s.key, s.nkeys.max(0) as usize),
+            keys: cast_slice_mut::<_, SpecCol>(keys.as_mut_ptr(), keys.len()),
             aggs: cast_slice_mut::<_, SpecCall>(s.agg, s.naggs.max(0) as usize),
             set_masks: opt_slice_mut(s.set_mask, s.nsets.max(0) as usize),
             funcs: opt_slice_mut(funcs_ptr, s.nfuncs.max(0) as usize),
@@ -386,7 +386,7 @@ pub(crate) fn spec_unpack_impl(
         s.vqual_prune_n = dtail[5];
         s.prune_share_ppm = dtail[6];
         let n = buf.len();
-        let nk = s.nkeys.max(0) as usize;
+        let nk = keys.len();
         let na = s.naggs.max(0) as usize;
         let nf = s.nfcols.max(0) as usize;
         let fast_tail = at < n
@@ -395,12 +395,14 @@ pub(crate) fn spec_unpack_impl(
             && buf[at + 1 + nk + na + nf + 11] == 0
             && buf[at + 1 + nk + na + nf + 12] == 0;
         if fast_tail {
-            let mut p = at + 1;
-            s.nderive = 0;
-            for k in opt_slice_mut(s.key, nk) {
-                k.derive = buf[p];
-                p += 1;
+            for (key, derive) in keys.iter_mut().zip(&buf[at + 1..]) {
+                key.derive = *derive;
             }
+        }
+        s.keys = sift_pg_base::abi::counted::CountedArray::from_slice(keys)?;
+        if fast_tail {
+            let mut p = at + 1 + nk;
+            s.nderive = 0;
             for a in opt_slice_mut(s.agg, na) {
                 a.arg.derive = buf[p];
                 p += 1;
@@ -533,10 +535,14 @@ fn mutate_src_vars(
         Ok(MutAction::Replace(cp))
     })
 }
-fn visit_spec_cols_mut(s: &mut CSiftAggSpec, mut f: impl FnMut(&mut CSiftAggCol) -> bool) -> bool {
+fn visit_spec_cols_mut(
+    keys: &mut [CSiftAggCol],
+    s: &mut CSiftAggSpec,
+    mut f: impl FnMut(&mut CSiftAggCol) -> bool,
+) -> bool {
     unsafe {
         let mut all = true;
-        for c in opt_slice_mut(s.key, s.nkeys.max(0) as usize) {
+        for c in keys {
             all &= f(c);
         }
         for a in opt_slice_mut(s.agg, s.naggs.max(0) as usize) {
@@ -582,14 +588,15 @@ pub unsafe extern "C" fn sift_agg_spec_of_source(spec: *const CSiftAggSpec, sour
             own.vqual = mutate_src_vars(sp.vqual.cast(), sp, source, table, index_var)?.cast();
             own.fact_quals = mutate_src_vars(sp.fact_quals.cast(), sp, source, table, index_var)?.cast();
             if table {
-                own.key = pg_dup_array(own.key, own.nkeys)?;
+                let keys = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_slice(&own.keys)?;
                 own.agg = pg_dup_array(own.agg, own.naggs)?;
-                visit_spec_cols_mut(own, |c| {
+                visit_spec_cols_mut(keys, own, |c| {
                     if c.src == SAGG_SRC_ATTR {
                         c.attno = i32::from(spec_source_attno(sp, source, c.attno as i16));
                     }
                     true
                 });
+                own.keys = sift_pg_base::abi::counted::CountedArray::from_slice(keys)?;
                 own.indexqual = mutate_src_vars(own.indexqual.cast(), sp, source, table, index_var)?.cast();
                 own.filter = mutate_src_vars(own.filter.cast(), sp, source, table, index_var)?.cast();
                 let mut pgx: *mut PgList = ptr::null_mut();
@@ -617,7 +624,7 @@ pub unsafe fn sift_agg_spec_renames(spec: *const CSiftAggSpec) -> Result<bool, s
         && s.jsonqual.is_null()
         && s.jmembers.is_null()
         && s.text_indexoid == 0
-        && visit_spec_cols_mut(&mut s, |c| c.jleaf == 0 && c.jmember == 0))
+        && visit_spec_cols_mut(&mut s.keys.to_vec(), &mut s, |c| c.jleaf == 0 && c.jmember == 0))
 }
 #[inline]
 pub fn xdim_key_col_impl(xd: &CSiftAggXDim, k: usize) -> Result<CSiftAggCol, SiftError> {

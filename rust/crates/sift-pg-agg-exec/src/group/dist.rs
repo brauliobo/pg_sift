@@ -213,7 +213,7 @@ pub(crate) unsafe fn group_key_equal(set: *const CAggSet, a: &[u8], b: &[u8]) ->
                 }
                 continue;
             }
-            let typid = (*(*g.spec).key.add(k as usize)).typid;
+            let typid = (&*g.spec).keys[k as usize].typid;
             let len = if agg_class_of_oid(typid) == SAGG_C_TEXT {
                 let len = pa.cast::<u32>().read_unaligned();
                 if len != pb.cast::<u32>().read_unaligned() {

@@ -82,13 +82,13 @@ fn push_out(p: *mut CAggPlan, ro: CSiftAggRowOut, entry: u64) -> Result<bool, Si
 
 fn add_dim_key(p: *mut CAggPlan, col: CSiftAggCol, from: u32, entry: u64) -> Result<bool, SiftError> {
     // SAFETY: `p` is valid.
-    let k = rows_upsert_dim_key_rs(unsafe { &mut (*p).spec }, &col);
+    let k = rows_upsert_dim_key_rs(unsafe { &mut (*p).spec }, &col)?;
     if k >= 0 { push_out(p, CSiftAggRowOut { from, at: k }, entry) } else { Ok(false) }
 }
 
 fn push_col_key(p: *mut CAggPlan, col: &CSiftAggCol, allow_insert: bool, entry: u64) -> Result<bool, SiftError> {
     // SAFETY: `p` is valid.
-    let k = rows_upsert_col_key_rs(unsafe { &mut (*p).spec }, col, allow_insert);
+    let k = rows_upsert_col_key_rs(unsafe { &mut (*p).spec }, col, allow_insert)?;
     if k >= 0 { push_out(p, CSiftAggRowOut { from: SAGG_OUT_KEY, at: k }, entry) } else { Ok(false) }
 }
 

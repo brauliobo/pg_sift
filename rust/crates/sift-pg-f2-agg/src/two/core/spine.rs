@@ -207,7 +207,7 @@ pub(crate) unsafe fn two_preagg_find_month_leaf(u: *const CTwoUnRun, ext: *const
             if e.month_date_rcol >= 0 && ur.x.as_ref().is_some_and(|x| e.month_date_rcol < x.nrcol) {
                 return col_leaf(ucols, (&*ur.pipe).rslot[e.month_date_rcol as usize]);
             }
-            for k_i in opt_slice(spec.key, spec.nkeys.max(0) as usize) {
+            for k_i in &*spec.keys {
                 if k_i.derive > 0 {
                     let dk = (k_i.derive - 1) as usize;
                     let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
@@ -223,7 +223,7 @@ pub(crate) unsafe fn two_preagg_find_month_leaf(u: *const CTwoUnRun, ext: *const
             }
             return -1;
         }
-        for (i, &slot) in opt_slice((&*ur.pipe).key_slot, spec.nkeys.max(0) as usize).iter().enumerate() {
+        for (i, &slot) in opt_slice((&*ur.pipe).key_slot, spec.keys.len()).iter().enumerate() {
             if agg_key_bin(spec, i as i32).is_some() {
                 return col_leaf(ucols, slot);
             }
@@ -386,7 +386,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                 return Ok(());
             };
             let outer = &*cr.outer_spec;
-            let nkeys = outer.nkeys as usize;
+            let nkeys = outer.keys.len();
             cr.sp.hash = ext.spine_hash;
             if !cr.sp.hash.is_null() {
                 cr.sp.probe_slot = sift_f2pg_two_make_slot(ext.arm_desc.cast())?.cast();
@@ -470,7 +470,7 @@ pub unsafe extern "C" fn sift_rs_two_preagg_spine_init(
                 cr.sp.entity_raw_leaf =
                     if (&*pipe.dim[ed]).shape.nkeys > 0 { col_leaf(ucols, pipe.fslot[ed][0]) } else { -1 };
             }
-            let key_slots = opt_slice(pipe.key_slot, (&*cr.inner_spec).nkeys.max(0) as usize);
+            let key_slots = opt_slice(pipe.key_slot, (&*cr.inner_spec).keys.len());
             let init_key_attr_or_jexpr = |cr: &mut CTwoPreaggCtx,
                                           kp: CSiftTwoKeyPlan,
                                           raw_leaf: &mut c_int,

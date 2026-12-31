@@ -114,7 +114,7 @@ pub fn group_spill_cost_rs(
             let mut ndvs = Vec::with_capacity(nkeys as usize);
             let mut all_ok = true;
             let sp_ref = &*spec.cast::<CSiftAggSpec>();
-            for &k in opt_slice(sp_ref.key, nkeys.max(0) as usize) {
+            for &k in &*sp_ref.keys {
                 if k.src != 0 || k.derive != 0 || (k.attno <= 0 && k.jleaf <= 0) {
                     all_ok = false;
                     break;

@@ -186,7 +186,7 @@ pub unsafe fn sift_rs_group_decode_keys_direct(
         let g = &*g_raw;
         let spec = &*g.spec;
         let set = &*set_raw;
-        let (keys, packed, wide, nk) = (spec.key, set.packed, set.wide, set.nk as usize);
+        let (keys, packed, wide, nk) = (spec.keys.as_ptr(), set.packed, set.wide, set.nk as usize);
         let mut pg_n = 0usize;
         if packed {
             for (i, &k) in set.kidx[..nk].iter().enumerate() {

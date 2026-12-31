@@ -410,8 +410,8 @@ unsafe fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> 
                 return Ok(());
             }
         }
-        let spec_keys = opt_slice(spec.key, spec.nkeys.max(0) as usize);
-        let bspec_keys = opt_slice(bspec.key, bspec.nkeys.max(0) as usize);
+        let spec_keys = &*spec.keys;
+        let bspec_keys = &*bspec.keys;
         for (k, sk) in spec_keys.iter().enumerate() {
             let ab = spec_key_bin(spec, k as c_int);
             let Some(j) = bspec_keys.iter().enumerate().position(|(j, bk)| {

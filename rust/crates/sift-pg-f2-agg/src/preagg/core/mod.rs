@@ -224,8 +224,8 @@ pub(crate) unsafe fn preagg_begin_inner(
         par.vis = vis;
         par.stats = stats;
         par.agg_leaf = pg_alloc_cur((sr.naggs.max(1) as usize) * size_of::<c_int>(), false).cast();
-        for i in 0..(sr.nkeys.max(0) as usize) {
-            let k = &*sr.key.add(i);
+        for i in 0..sr.keys.len() {
+            let k = &sr.keys[i];
             let ty = k.typid;
             if k.src == SAGG_SRC_DIM {
                 par.key_leaf[i] = -1;
@@ -262,7 +262,7 @@ pub(crate) unsafe fn preagg_begin_inner(
         par.gcx = mcxt_create_exact_rs(cur_cx, c"sift agg preagg granule".as_ptr())?;
         let kb = &mut *pg_alloc_cur(size_of::<abi::CKeyBatch>(), true).cast::<abi::CKeyBatch>();
         par.kb = ptr::from_mut(kb).cast();
-        for i in 0..(sr.nkeys.max(0) as usize) {
+        for i in 0..sr.keys.len() {
             let sz = SIFT_VEC_LEN * vec_cell_size(par.key_type[i]) + SIFT_VEC_PAD;
             kb.data[i] = alloc_aligned_rs(sz, SIFT_VEC_ALIGN)?.cast();
             let bin = pp_agg_key_bin(spec.cast(), i as u64)?;
@@ -399,8 +399,8 @@ pub(crate) unsafe fn bind_cube(
         if !sift_agg_preagg_scope_bind(sr.scope_weights, o, cd, sleaf, pbr.scope.as_mut_ptr().cast()) {
             return Ok(-1);
         }
-        for i in 0..(sr.nkeys.max(0) as usize) {
-            let key = &*sr.key.add(i);
+        for i in 0..sr.keys.len() {
+            let key = &sr.keys[i];
             if key.src == SAGG_SRC_DIM {
                 pbr.key_dim[i] = -2;
                 pbr.key_scale[i] = 0;

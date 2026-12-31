@@ -39,7 +39,7 @@ pub(crate) unsafe fn two_outer_plan_meta(
     let plan = unsafe { &*p.plan };
     let spec = unsafe { &*plan.outer };
     *meta = COuterPlanMeta::default();
-    meta.outer_nkeys = spec.nkeys;
+    meta.outer_nkeys = spec.keys.count();
     meta.outer_naggs = spec.naggs;
     meta.narms = plan.arms.len() as i32;
     meta.nout = plan.nout as i32;
@@ -59,7 +59,7 @@ pub(crate) unsafe fn two_outer_plan_meta(
         meta.spine_proj_keys = sp.proj_keys.as_ptr();
         meta.spine_proj_valid = sp.proj_valid.as_ptr();
     }
-    for (k, key_c) in unsafe { opt_slice(spec.key, spec.nkeys.max(0) as usize) }.iter().enumerate() {
+    for (k, key_c) in spec.keys.iter().enumerate() {
         meta.outer_key_type[k] = key_c.typid;
         meta.key_source[k] = p.key_source[k];
     }
@@ -107,13 +107,13 @@ impl OuterOutputs {
     pub(crate) unsafe fn for_plan(p: &StreamOuterPlan) -> Box<[Self]> {
         let plan = unsafe { &*p.plan };
         let base = plan.base_spec();
-        let base_keys = unsafe { opt_slice(base.key, base.nkeys.max(0) as usize) };
+        let base_keys = &*base.keys;
         plan.arms
             .iter()
             .map(|arm| {
                 let nkeys_arm = unsafe {
                     let st = &*arm.state;
-                    (&*st.spec).nkeys
+                    (&*st.spec).keys.count()
                 };
                 let mut out = Self {
                     values: [0; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS],
@@ -226,7 +226,7 @@ unsafe fn build_kvecs(
     unsafe {
         let plan = &*p.plan;
         let s = &*plan.outer;
-        let s_keys = opt_slice(s.key, s.nkeys.max(0) as usize);
+        let s_keys = &*s.keys;
         assert!(n <= VEC_LEN);
         for (k, sk) in s_keys.iter().enumerate() {
             let t = sk.typid;
@@ -417,7 +417,7 @@ pub(crate) unsafe fn two_outer_emit_table(
         let p = &*p_raw;
         let plan = &*p.plan;
         let s = &*plan.outer;
-        let nkeys = s.nkeys.max(0) as usize;
+        let nkeys = s.keys.len();
         let sc = match scratch {
             Some(sc) if sc.storage.len() >= nkeys * VEC_LEN => sc,
             slot => slot.insert(Box::new(OuterKvecScratch::new(nkeys))),
@@ -546,7 +546,7 @@ pub(crate) unsafe fn two_par_plan_info(
     let outer = unsafe { &*plan.outer };
     *out = CStreamParPlanInfo::default();
     out.narms = plan.arms.len() as i32;
-    out.nkeys = spec.nkeys;
+    out.nkeys = spec.keys.count();
     out.naggs = spec.naggs;
     out.base_id = plan.base().id;
     out.nroots = plan.nroots as i32;
@@ -578,7 +578,7 @@ pub(crate) unsafe fn two_par_plan_info(
     if let Some(op) = op_raw {
         out.outer_disjoint = op.disjoint;
     }
-    for (k, kc) in unsafe { opt_slice(spec.key, spec.nkeys.max(0) as usize) }.iter().enumerate() {
+    for (k, kc) in spec.keys.iter().enumerate() {
         out.key_typid[k] = kc.typid;
     }
     out.roots = plan.roots;
@@ -673,11 +673,7 @@ pub(crate) unsafe fn two_par_eval_filters(
         }
         let id_k = plan.base().id as usize;
         let id_v = &*opt_slice(keys, id_k + 1)[id_k];
-        let id_type = if ((coded >> id_k) & 1) != 0 {
-            UN_OID_INT8
-        } else {
-            opt_slice(spec.key, spec.nkeys.max(0) as usize)[id_k].typid
-        };
+        let id_type = if ((coded >> id_k) & 1) != 0 { UN_OID_INT8 } else { spec.keys[id_k].typid };
         let nraw = usize::from(bs.n_raw);
         let rows_s = opt_slice_mut(rows_out, nraw);
         let fstart_s = opt_slice_mut(fstart_out, nraw + 1);

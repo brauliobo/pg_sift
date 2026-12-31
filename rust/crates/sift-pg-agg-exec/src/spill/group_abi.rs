@@ -132,8 +132,8 @@ pub(super) unsafe fn calls(spec: &CSiftAggSpec) -> &[CSiftAggCall] {
     unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }
 }
 #[inline]
-pub unsafe fn key_typid(spec: *const CSiftAggSpec, k: i32) -> u32 {
-    unsafe { (*(*spec).key.add(k as usize)).typid }
+pub fn key_typid(spec: &CSiftAggSpec, k: i32) -> u32 {
+    spec.keys[k as usize].typid
 }
 pub(crate) use crate::common::ht_bytes;
 pub use crate::group::dist_tiered::sift_ht_ext_ptr as ht_ext;

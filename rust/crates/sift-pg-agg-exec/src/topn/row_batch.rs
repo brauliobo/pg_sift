@@ -207,7 +207,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                         attno[i] = node_fields(0, expr.cast())?[1] as i64 as i16;
                     } else if out.from == SAGG_OUT_DIM_HEAP {
                         let vf = node_fields(0, expr.cast())?;
-                        let d = (*spec.key.add(out.at as usize)).dim as usize;
+                        let d = spec.keys[out.at as usize].dim as usize;
                         has_dim_heap = true;
                         attno[i] = vf[1] as i64 as i16;
                         dim_of_out[i] = d as i32;

@@ -243,7 +243,7 @@ unsafe fn add_col(
 pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
     unsafe {
         let (spec, x) = (&*u.spec, &*u.x);
-        for (i, k) in opt_slice(spec.key, spec.nkeys.max(0) as usize).iter().enumerate() {
+        for (i, k) in spec.keys.iter().enumerate() {
             if k.src == UN_SRC_ATTR && k.derive == 0 {
                 let mo = spec_key_bin(spec, i as i32).is_some();
                 let tn = sift_agg_key_takes_nan(u.spec, i as i32);

@@ -383,7 +383,7 @@ pub unsafe extern "C" fn sift_agg_rows_totals_new(cx: *mut HostMemCtx, spec: *co
             let totals = mcxt_alloc0(cx, size_of::<CSiftAggSpec>())?.cast::<CSiftAggSpec>();
             sift_pg_base::guard::copy_opt(spec, totals, 1);
             let totals = &mut *totals;
-            totals.nkeys = 0;
+            totals.keys = Default::default();
             totals.rows = false;
             totals.topk = 0;
             let spec = &*spec;
@@ -633,12 +633,12 @@ pub(super) unsafe fn new_fold(
                 };
                 inp.data = mcxt_alloc_aligned(cx, VEC_LEN * cell_sz + VEC_PAD, VEC_ALIGN, true)?;
             }
-            let nk = sp.nkeys.max(1) as usize;
+            let nk = sp.keys.len().max(1);
             let nv = sp.vectors().max(1);
             f.keyvec = mcxt_alloc0(cx, nk * size_of::<*mut u8>())?.cast();
             f.argvec = mcxt_alloc0(cx, nv * size_of::<*mut u8>())?.cast();
-            for i in 0..(sp.nkeys.max(0) as usize) {
-                let att = (*sp.key.add(i)).attno;
+            for i in 0..sp.keys.len() {
+                let att = sp.keys[i].attno;
                 *f.keyvec.add(i) = f.vec.add((att - 1) as usize).cast();
             }
             for j in 0..(sp.naggs.max(0) as usize) {

@@ -294,9 +294,9 @@ fn lookup_attr_excluded(spec: &CSiftAggSpec, c: &CSiftAggCol) -> bool {
         return false;
     }
     unsafe {
-        if spec.nkeys > 0 {
-            let ent = usize::from(spec.nkeys > 1 && (*spec.key).src == SAGG_SRC_DIM);
-            let k = &*spec.key.add(ent);
+        if spec.keys.count() > 0 {
+            let ent = usize::from(spec.keys.count() > 1 && spec.keys[0].src == SAGG_SRC_DIM);
+            let k = &spec.keys[ent];
             if k.src == SAGG_SRC_ATTR && k.derive == 0 && k.jleaf == 0 && k.attno == c.attno {
                 return true;
             }
@@ -429,8 +429,8 @@ pub(super) unsafe fn spec_uses_no_lookup_elem_keys(
         return Ok(true);
     }
     unsafe {
-        for i in 0..(spec.nkeys.max(0) as usize) {
-            let k = &*spec.key.add(i);
+        for i in 0..spec.keys.len() {
+            let k = &spec.keys[i];
             if (k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == SIFT_AGG_JOINED_DIM)
                 || lookup_col_match(spec, pc, ptr::null(), k, cand_leaf_is_key, false, false)
             {
@@ -456,8 +456,8 @@ pub(super) unsafe fn lookup_dims_cover(
             return Ok(true);
         };
         let jlen = pg_list_len(x.jexpr.cast());
-        for i in 0..(spec.nkeys.max(0) as usize) {
-            let k = &*spec.key.add(i);
+        for i in 0..spec.keys.len() {
+            let k = &spec.keys[i];
             if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == SIFT_AGG_JOINED_DIM {
                 if k.slot >= 0
                     && k.slot < jlen

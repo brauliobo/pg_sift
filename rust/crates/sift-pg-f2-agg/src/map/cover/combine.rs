@@ -147,7 +147,7 @@ pub(super) unsafe fn bind_payload_cb_rs(
                 ptr::addr_of_mut!(mr.pb.pbind).cast(),
                 mr.has_count_rows,
                 rpay,
-                (*mr.spec).nkeys,
+                (*mr.spec).keys.count(),
                 ptr::null_mut(),
                 &mut mr.match_rows,
                 &mut mr.match_cap,

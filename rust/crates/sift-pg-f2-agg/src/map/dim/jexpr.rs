@@ -311,8 +311,8 @@ pub(super) unsafe fn init_jexpr(m: *mut CMapPreagg, err: *mut SiftErrBuf) -> boo
             mr.dim_ctx.has_ldim_derive = true;
             mr.dim_ctx.njexpr += 1;
         }
-        let nkeys = spec.nkeys.clamp(0, SIFT_AGG_MAX_KEYS as c_int) as usize;
-        for (i, k) in sift_pg_base::guard::opt_slice(spec.key, nkeys).iter().enumerate() {
+        let nkeys = spec.keys.count().clamp(0, SIFT_AGG_MAX_KEYS as c_int) as usize;
+        for (i, k) in spec.keys[..nkeys].iter().enumerate() {
             if k.derive > 0 && !mr.dim_ctx.derive_on[(k.derive - 1) as usize] {
                 for j in 0..(mr.dim_ctx.njexpr.max(0) as usize) {
                     if !mr.dim_ctx.jexpr[j].is_jexpr && mr.dim_ctx.jexpr[j].idx == k.derive - 1 {

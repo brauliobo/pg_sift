@@ -78,17 +78,17 @@ fn spec_hatt(sp: &CSiftAggSpec, attno: i32) -> Result<i16, SiftError> {
         Ok(unsafe { c_try(|| sift_pwt_index_att(sp.relid, attno))? } as i16)
     }
 }
-unsafe fn is_key_col(sp: &CSiftAggSpec, ha: i16) -> Result<bool, SiftError> {
+fn is_key_col(sp: &CSiftAggSpec, ha: i16) -> Result<bool, SiftError> {
     if ha <= 0 {
         return Ok(false);
     }
-    unsafe {
-        for k in opt_slice(sp.key, sp.nkeys.max(0) as usize) {
-            if k.derive == 0 && spec_hatt(sp, i32::from(k.attno))? == ha {
-                return Ok(true);
-            }
+
+    for k in &*sp.keys {
+        if k.derive == 0 && spec_hatt(sp, i32::from(k.attno))? == ha {
+            return Ok(true);
         }
     }
+
     Ok(false)
 }
 pub unsafe fn read_rows(
@@ -193,7 +193,7 @@ pub unsafe fn cold_ns(
 ) -> Result<f64, SiftError> {
     unsafe {
         let sp = &*sp;
-        for k in opt_slice(sp.key, sp.nkeys.max(0) as usize) {
+        for k in &*sp.keys {
             let cns = col_ns(sp, k, 1.0, 0.0) - if k.derive > 0 { 40.0 } else { 0.0 };
             if cns > 0.0 {
                 let is_small_dict = if k.derive == 0 {
@@ -270,7 +270,7 @@ pub unsafe fn scan_ms_of(
                 tq += if groups <= DICT_MAX && is_key_col(sp_r, a)? { 5.0 } else { 30.0 };
             }
         }
-        for k in opt_slice(sp_r.key, sp_r.nkeys.max(0) as usize) {
+        for k in &*sp_r.keys {
             ns += col_ns(sp_r, k, tk, 10.0);
             if sift_agg_key_generic(sp, k) {
                 ens += 80.0;
@@ -278,8 +278,8 @@ pub unsafe fn scan_ms_of(
         }
         for a in opt_slice(sp_r.agg, sp_r.naggs.max(0) as usize) {
             let d = is_distinct_kind(a.kind);
-            ns += col_ns(sp_r, &a.arg, if d { 4.0 } else { 80.0 }, if sp_r.nkeys == 0 { 2.0 } else { 8.0 })
-                + if d { if sp_r.nkeys == 0 { 12.0 } else { 8.0 } } else { 0.0 };
+            ns += col_ns(sp_r, &a.arg, if d { 4.0 } else { 80.0 }, if sp_r.keys.count() == 0 { 2.0 } else { 8.0 })
+                + if d { if sp_r.keys.count() == 0 { 12.0 } else { 8.0 } } else { 0.0 };
         }
         if let Some(x) = sp_r.ext.as_ref() {
             if x.unnest && !x.elem.semi {
@@ -335,7 +335,7 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
             return false;
         };
         if (x.ndims as usize) > SIFT_STAR_MAX_DIMS
-            || (sp_r.nkeys as usize) > SIFT_AGG_MAX_KEYS
+            || sp_r.keys.len() > SIFT_AGG_MAX_KEYS
             || (sp_r.naggs as usize) > SIFT_PAR_WORD_AGGS
         {
             return false;
@@ -365,7 +365,7 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
         }
         let mut kc = [0u32; SIFT_AGG_MAX_KEYS];
         let mut kb = [false; SIFT_AGG_MAX_KEYS];
-        for (i, k) in opt_slice(sp_r.key, sp_r.nkeys.max(0) as usize).iter().enumerate() {
+        for (i, k) in sp_r.keys.iter().enumerate() {
             let c = crate::common::agg_class_of_oid(k.typid);
             kc[i] = u32::from(matches!(c, SAGG_C_TEXT | SAGG_C_I32 | SAGG_C_I64 | SAGG_C_BOOL));
             kb[i] = sift_agg_key_generic(sp, k) || k.derive > 0;
@@ -388,7 +388,7 @@ unsafe fn unnest_threads_ok(sp: *const CSiftAggSpec) -> bool {
             x.elem.r#fn,
             dis,
             sp_r.naggs,
-            sp_r.nkeys,
+            sp_r.keys.count(),
             SIFT_PAR_WORD_AGGS as i32,
             max_keys,
             x.ndims,

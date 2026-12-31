@@ -101,7 +101,7 @@ pub unsafe fn sift_agg_group_bulk_begin(g_raw: *mut CSiftAggGroup, records: u64)
         let set0_nk = (*g.set).nk;
         (g, spec, set0_nk)
     };
-    let nkeys = spec.nkeys;
+    let nkeys = spec.keys.count();
     let naggs = spec.naggs;
     if !g.bulk.is_null()
         || spec.nsets != 0
@@ -117,7 +117,7 @@ pub unsafe fn sift_agg_group_bulk_begin(g_raw: *mut CSiftAggGroup, records: u64)
         return false;
     }
     for k in 0..(nkeys as usize) {
-        let cls = agg_class_of_oid(unsafe { (*spec.key.add(k)).typid });
+        let cls = agg_class_of_oid(spec.keys[k].typid);
         if cls != SAGG_C_I32 && cls != SAGG_C_I64 {
             return false;
         }

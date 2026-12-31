@@ -185,7 +185,7 @@ pub(crate) unsafe fn map_plan_calendar_ok_rs(
             ptr::addr_of_mut!(mr.part_preds).cast(),
             mr.has_count_rows,
             rpay,
-            (*mr.spec).nkeys,
+            (*mr.spec).keys.count(),
             ptr::null_mut(),
             &mut mr.match_rows,
             &mut mr.match_cap,

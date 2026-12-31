@@ -93,10 +93,10 @@ pub(crate) unsafe fn sift_agg_map_dim_build_keys(m: *mut CMapPreagg, n: u32) {
         let em = &(*mr.u).em;
         let p = &*em.pipe;
         let spec = &*mr.spec;
-        let nkeys = spec.nkeys.max(0) as usize;
+        let nkeys = spec.keys.len();
         let key_slots = opt_slice(p.key_slot, nkeys);
         let keyvecs = sift_pg_base::guard::opt_slice_mut(mr.keyvec, nkeys);
-        for (i, k) in opt_slice(spec.key, nkeys).iter().enumerate() {
+        for (i, k) in spec.keys.iter().enumerate() {
             let slot_vec = if mr.rpay[i] >= 0 {
                 mr.rvec[i].len = n as u16;
                 ptr::addr_of_mut!(mr.rvec[i])

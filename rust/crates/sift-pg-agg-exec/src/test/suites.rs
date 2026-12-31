@@ -616,8 +616,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo) -> TestResult<(u64, bool)> {
             a.arg.typid = INT8OID;
             a.restype = INT8OID;
         }
-        spec.nkeys = i32::from(keyed);
-        spec.key = key_col.as_mut_ptr();
+        spec.keys = sift_pg_base::abi::counted::CountedArray::from_slice(&key_col[..usize::from(keyed)])?;
         spec.naggs = naggs as i32;
         spec.agg = aggs.as_mut_ptr();
         let g = check_group((&raw mut spec).cast())?.cast::<c_void>();

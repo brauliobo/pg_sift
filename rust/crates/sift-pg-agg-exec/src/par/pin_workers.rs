@@ -220,16 +220,16 @@ pub unsafe fn sift_rs_par_ts_shape(
             || s.naggs < 1
             || s.naggs > SIFT_PAR_WORD_AGGS as i32
             || s.topk != 0
-            || s.nkeys < 1
-            || s.nkeys > max_keys
+            || s.keys.count() < 1
+            || s.keys.count() > max_keys
         {
             return false;
         }
         let sh = &mut *sh_out;
         let leaves = crate::guard::opt_slice_mut(leaves_out, SIFT_TS_LEAVES_MAX);
         let nl = &mut *nleaves_out;
-        let keys = opt_slice(s.key, s.nkeys.max(0) as usize);
-        sh.nk = s.nkeys;
+        let keys = &*s.keys;
+        sh.nk = s.keys.count();
         for (i, c) in keys.iter().enumerate() {
             let cl = agg_class_of_oid(c.typid);
             if !ts_plain(c) || (cl != SAGG_C_I32 && cl != SAGG_C_I64) || sift_agg_key_generic(sp, c) {

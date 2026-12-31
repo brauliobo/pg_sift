@@ -179,7 +179,7 @@ pub(super) unsafe fn check_inner_joins_common(
             if let Some(dim) = t.rdim.as_ref().filter(|d| d.nrng > 1) {
                 let (outer, ext) = (&*t.outer_spec, &*t.ext);
                 let mut mask = 0u32;
-                for i in 0..(outer.nkeys.max(0) as usize) {
+                for i in 0..outer.keys.len() {
                     if ext.keys[i].kind == STWO_KEY_RDIM_PAY {
                         mask |= 1u32 << (ext.keys[i].idx as u32);
                     }
@@ -261,7 +261,7 @@ pub(super) fn check_key_plan(
             return Some(kb);
         }
         if kp.kind == STWO_KEY_ATTR {
-            let ik = &opt_slice(inner.key, inner.nkeys.max(0) as usize)[kp.idx as usize];
+            let ik = &inner.keys[kp.idx as usize];
             let leaf = if ik.jleaf > 0 {
                 ik.jleaf - 1
             } else if ik.attno >= 1 && ik.attno <= store.natts {
@@ -348,7 +348,7 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
         mm_set(&mut tp.measures, u32::from(lm.avg_slot));
         tp.list_need_mask |= 1u32 << u32::from(lm.avg_slot);
         let outer_aggs = opt_slice(outer.agg, outer.naggs.max(0) as usize);
-        let inner_keys = opt_slice(inner.key, inner.nkeys.max(0) as usize);
+        let inner_keys = &*inner.keys;
         let att_first = opt_slice(store.att_first, store.natts.max(0) as usize + 1);
         for (j, oa) in outer_aggs.iter().enumerate() {
             let am = &ext.base.agg[j];
@@ -418,7 +418,7 @@ pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, S
                 let cls = agg_class_of_oid(oa.arg.typid);
                 if am.has_bin
                     || am.inner_key < 0
-                    || am.inner_key >= inner.nkeys
+                    || am.inner_key >= inner.keys.count()
                     || (cls != SAGG_C_I32 && cls != SAGG_C_I64)
                 {
                     return Ok(false);

@@ -83,7 +83,7 @@ pub(crate) unsafe fn map_cell_dims_rs(
                 rdim,
                 mr.period_row,
                 mr.rpay.as_ptr(),
-                (*mr.spec).nkeys,
+                (*mr.spec).keys.count(),
                 mr.rvec.as_mut_ptr(),
                 mr.rvalid.as_mut_ptr(),
                 n,

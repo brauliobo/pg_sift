@@ -154,7 +154,7 @@ pub(crate) unsafe fn compute_arm_proj_masks(
             }
         }
         if !ctx.outer_spec.is_null() {
-            let nkeys = (*ctx.outer_spec).nkeys.clamp(0, TWO_MAX_KEYS as c_int) as usize;
+            let nkeys = (*ctx.outer_spec).keys.count().clamp(0, TWO_MAX_KEYS as c_int) as usize;
             for i in 0..nkeys {
                 mark_dim(&mut m.dim_mask, ctx.pb.attr_dim[i], ndims);
             }

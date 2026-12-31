@@ -9,8 +9,10 @@ use core::{
     ptr,
 };
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::pg::entry::{CallScope, FromPgSlice};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgBox, PgMemCtx, PgOwned, PgSlice, PgVec, guard, mcxt_current, pg_try_call};
+use sift_pg_base::zero::FromZeros;
 use std::{
     alloc::{Layout, alloc, alloc_zeroed, dealloc},
     panic::{AssertUnwindSafe, catch_unwind},
@@ -335,6 +337,35 @@ fn vector_drops_each_value_once() {
         }
         assert_eq!(units.len(), 9);
         assert!(PgVec::<u8>::new_in(cx).into_slice().unwrap().is_empty());
+    });
+}
+
+#[test]
+fn counted_array_matches_c_and_leaves_copies_alone() {
+    #[repr(C)]
+    struct CPair {
+        count: i32,
+        items: *const u16,
+    }
+    with_context(|context| {
+        let cx = context.mcxt();
+        let empty = CountedArray::<u16>::new_zeroed();
+        assert_eq!((&*empty, empty.count()), (&[][..], 0));
+        let mut grown = empty;
+        // SAFETY: nothing reads the arrays after the context ends.
+        unsafe {
+            grown.push(cx, 7).unwrap();
+            let shared = grown;
+            grown.push(cx, 8).unwrap();
+            assert_eq!((&*shared, &*grown), (&[7][..], &[7, 8][..]));
+            FAIL_ALLOC.set(true);
+            assert!(grown.push(cx, 9).is_err());
+        }
+        assert_eq!(&*grown, &[7, 8]);
+        assert_eq!((size_of::<CountedArray<u16>>(), align_of::<CountedArray<u16>>()), (size_of::<CPair>(), 8));
+        // SAFETY: both types hold an int and then a pointer.
+        let pair = unsafe { &*ptr::from_ref(&grown).cast::<CPair>() };
+        assert_eq!((pair.count, pair.items), (2, grown.as_ptr()));
     });
 }
 

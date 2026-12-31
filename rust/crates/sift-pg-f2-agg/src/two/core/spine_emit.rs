@@ -316,7 +316,7 @@ pub unsafe fn sift_rs_two_preagg_const_keys(ctx: *mut CTwoPreaggCtx, err: *mut S
             };
             let outer_p = cr.outer_spec;
             let outer = &*outer_p;
-            let outer_keys = opt_slice(outer.key, outer.nkeys.max(0) as usize);
+            let outer_keys = &*outer.keys;
             for (i, ok_i) in outer_keys.iter().enumerate() {
                 let kp = ext.keys[i];
                 if kp.kind == TWO_KEY_CONST {
@@ -361,7 +361,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
     unsafe {
         let (ext_p, outer_p) = (ctx.ext, ctx.outer_spec);
         let (ext, outer) = (&*ext_p, &*outer_p);
-        let outer_keys = opt_slice(outer.key, outer.nkeys.max(0) as usize);
+        let outer_keys = &*outer.keys;
         for (i, ok_i) in outer_keys.iter().enumerate() {
             if ((staged >> (i as u32)) & 1) != 0 {
                 continue;
@@ -435,7 +435,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
                 (&*(&*ctx.u).pipe).dim[ctx.range_dim as usize].cast(),
                 ctx.period_row,
                 ctx.rpay.as_ptr(),
-                outer.nkeys,
+                outer.keys.count(),
                 ctx.rvec.as_mut_ptr(),
                 ctx.rvalid.as_mut_ptr(),
                 n,

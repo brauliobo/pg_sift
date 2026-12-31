@@ -79,7 +79,7 @@ pub unsafe extern "C" fn sift_agg_spec_count_only(spec: *const CSiftAggSpec) -> 
         let naggs = s.naggs.max(0) as usize;
         let calls = opt_slice(s.agg, naggs);
         let pairs: Vec<(u32, i32)> = calls.iter().map(|c| (c.kind, c.fclause)).collect();
-        spec_count_only(s.nkeys, s.nsets, s.nbins, s.nfilters, &pairs)
+        spec_count_only(s.keys.count(), s.nsets, s.nbins, s.nfilters, &pairs)
     }
 }
 pub unsafe extern "C" fn sift_agg_group_add_rows(g: *mut CSiftAggGroup, n: u64) {

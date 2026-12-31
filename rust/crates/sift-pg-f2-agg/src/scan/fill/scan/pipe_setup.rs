@@ -67,8 +67,8 @@ pub(crate) unsafe fn setup_derived(s: *mut CAggScan, first: *const c_int, header
             let esz = if dr.kind == SVD_NUM_EXPR { SIZEOF_SIFT_I256 } else { size_of::<CSiftStrView>() };
             sift_vx_out_init_sized(ptr::addr_of_mut!(dv.out_vec).cast(), ptr::null_mut(), esz);
         }
-        for i in 0..(spec.nkeys.max(0) as usize) {
-            let drv = (*spec.key.add(i)).derive;
+        for i in 0..spec.keys.len() {
+            let drv = spec.keys[i].derive;
             if drv > 0 {
                 *sr.keyvec.add(i) = ptr::addr_of_mut!((*sr.derived.add((drv - 1) as usize)).out_vec);
             }
@@ -139,9 +139,9 @@ pub(crate) unsafe fn setup_pipe(
         for i in 0..(x.nrcol.max(0) as usize) {
             pr.rslot[i] = slot_of(s, first, &x.rcol[i], false, headerless)?;
         }
-        for i in 0..(spec.nkeys.max(0) as usize) {
+        for i in 0..spec.keys.len() {
             let takes = sift_agg_key_takes_nan(spec, i as i32);
-            *pr.key_slot.add(i) = slot_of(s, first, &*spec.key.add(i), takes, headerless)?;
+            *pr.key_slot.add(i) = slot_of(s, first, &spec.keys[i], takes, headerless)?;
         }
         for b in 0..(sr.nbins.max(0) as usize) {
             *pr.key_slot.add((*sr.bins.add(b)).key as usize) = nbin + b as i32;
@@ -175,8 +175,8 @@ pub(crate) unsafe fn planned_col_slots(s: &CAggScan, first: *const c_int) -> Res
         let x = spec.ext;
         let nvec = spec.vectors();
         let mut n: c_int = 0;
-        for i in 0..(spec.nkeys.max(0) as usize) {
-            n += col_slots(s, first, &*spec.key.add(i))?;
+        for i in 0..spec.keys.len() {
+            n += col_slots(s, first, &spec.keys[i])?;
         }
         for v in 0..nvec {
             let vc = sift_agg_vec_col(spec, v as i32);

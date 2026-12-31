@@ -160,7 +160,7 @@ pub use crate::host::{
 pub use crate::host::{sift_star_lazy_same, sift_star_lazy_same_pay};
 #[inline]
 pub(crate) fn stream_rank(spec: &CSiftAggSpec) -> c_int {
-    unsafe { (&*spec.ext).ndims * 33 + spec.nkeys }
+    unsafe { (&*spec.ext).ndims * 33 + spec.keys.count() }
 }
 #[inline]
 pub(crate) unsafe fn same_scan_exprs(a: *mut sift_abi::PgList, b: *mut sift_abi::PgList) -> bool {
@@ -457,7 +457,7 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
             return false;
         }
     }
-    for c in unsafe { sift_pg_base::guard::opt_slice(spec.key, spec.nkeys.max(0) as usize) } {
+    for c in &*spec.keys {
         let t = c.typid;
         let det = unsafe { t_pg_node_pred(core::ptr::with_exposed_provenance(c.collid as usize), ptr::null(), 8) };
         if !det
@@ -635,17 +635,21 @@ pub(crate) unsafe fn two_stream_arm_inner(
             u_pg_node_unpack(expr, false, &mut ni);
             if ni.kind == UN_NODE_CONST {
                 arm.out[i] = StreamOutput { slot: -1, constant: expr.cast() };
-            } else if ni.kind == UN_NODE_VAR && ni.i1 == UN_INDEX_VAR && ni.i2 > 0 && ni.i2 <= spec.nkeys + spec.naggs {
+            } else if ni.kind == UN_NODE_VAR
+                && ni.i1 == UN_INDEX_VAR
+                && ni.i2 > 0
+                && ni.i2 <= spec.keys.count() + spec.naggs
+            {
                 arm.out[i] = StreamOutput { slot: ni.i2 - 1, constant: ptr::null() };
             } else {
                 return Ok(());
             }
         }
         arm.id = arm.out[(id_attno - 1) as usize].slot;
-        if arm.id < 0 || arm.id >= spec.nkeys {
+        if arm.id < 0 || arm.id >= spec.keys.count() {
             return Ok(());
         }
-        let id = &opt_slice(spec.key, spec.nkeys as usize)[arm.id as usize];
+        let id = &spec.keys[arm.id as usize];
         for ag in opt_slice(spec.agg, spec.naggs as usize) {
             if ag.kind == sift_abi::agg::SAGG_COUNT && !agg_col_same(&ag.arg, id) {
                 return Ok(());
@@ -668,7 +672,7 @@ pub(crate) fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {
         let (b, bp) = (&*bs.sources, &*bs.spec);
         let br = bp.route.cast::<CSiftAggScopeRoute>().as_ref();
         let b_star = br.is_some_and(|r| r.keys.is_null());
-        let base_id_col = &opt_slice(bp.key, bp.nkeys as usize)[plan.base().id as usize];
+        let base_id_col = &bp.keys[plan.base().id as usize];
         let bp_ext = &*bp.ext;
         let narms = plan.arms.len();
         for a in 0..narms {
@@ -693,7 +697,7 @@ pub(crate) fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {
             };
             let same_src =
                 s.heap == b.heap && s.index == b.index && same_spec_rows(p, bp) && s_star == b_star && route_eq;
-            let arm_id_col = &opt_slice(p.key, p.nkeys as usize)[plan.arms[a].id as usize];
+            let arm_id_col = &p.keys[plan.arms[a].id as usize];
             if !same_src
                 || p.naggs != bp.naggs
                 || p.nfcols != bp.nfcols

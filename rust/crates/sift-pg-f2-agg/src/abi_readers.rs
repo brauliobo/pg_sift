@@ -252,7 +252,7 @@ pub(crate) unsafe fn spec_count_star_simple(spec_p: *const CSiftAggSpec, constan
     use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
     *constant_groups_out = s.constant_groups;
-    if s.nkeys != 0 || s.naggs != 1 || !s.vqual.is_null() || !s.ext.is_null() {
+    if s.keys.count() != 0 || s.naggs != 1 || !s.vqual.is_null() || !s.ext.is_null() {
         return false;
     }
     let a0 = unsafe { &*s.agg };
@@ -271,7 +271,7 @@ pub(crate) unsafe fn totals_spec_header(
     *constant_groups_out = s.constant_groups;
     s.naggs > 0
         && s.vqual.is_null()
-        && s.nkeys == 0
+        && s.keys.count() == 0
         && s.nsets == 0
         && s.nbins == 0
         && s.nfilters == 0
@@ -308,7 +308,7 @@ pub(crate) unsafe fn colstat_spec_info(spec_p: *const CSiftAggSpec, out: &mut co
     let s = unsafe { &*spec_p.cast::<CSiftAggSpec>() };
     let plain = s.naggs > 0
         && s.vqual.is_null()
-        && s.nkeys == 0
+        && s.keys.count() == 0
         && s.nsets == 0
         && s.nbins == 0
         && s.nfilters == 0
@@ -400,7 +400,7 @@ pub(crate) unsafe fn cells_star_key_info(
     unsafe {
         use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
         let spec = *pa_p.cast::<*const CSiftAggSpec>();
-        let k = &*(*spec).key.add(i as usize);
+        let k = &(&*spec).keys[i as usize];
         *dim_out = k.dim;
         *slot_out = k.slot;
     }

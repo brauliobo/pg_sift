@@ -97,7 +97,7 @@ pub(crate) fn spec_ncols_read_rs(spec: *const CSiftAggSpec) -> Result<i32, SiftE
     }
     let sp = unsafe { &*spec };
     let mut cols: *mut sift_abi::PgBitmapset = ptr::null_mut();
-    for &k in unsafe { sift_pg_base::guard::opt_slice(sp.key, sp.nkeys.max(0) as usize) } {
+    for &k in &*sp.keys {
         cols = bms_add_att(cols, k.attno)?.cast();
     }
     for &ag in unsafe { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
@@ -168,10 +168,10 @@ pub fn spec_cols_keys_derive_rs(
     }
     let mut read: *mut sift_abi::PgBitmapset = ptr::null_mut();
     let mut measure_leaves: *mut sift_abi::PgBitmapset = ptr::null_mut();
-    let nk = sp.nkeys.max(0) as usize;
+    let nk = sp.keys.len();
     let na = sp.naggs.max(0) as usize;
     for i in 0..(nk + na) {
-        let c: CSiftAggCol = if i < nk { unsafe { *sp.key.add(i) } } else { unsafe { (*sp.agg.add(i - nk)).arg } };
+        let c: CSiftAggCol = if i < nk { sp.keys[i] } else { unsafe { (*sp.agg.add(i - nk)).arg } };
         if c.jleaf > 0 {
             measure_leaves = bms_add_member_raw(measure_leaves, c.jleaf - 1)?.cast();
         } else if c.attno > 0 {
@@ -179,7 +179,7 @@ pub fn spec_cols_keys_derive_rs(
         }
     }
     let mut keys: *mut sift_abi::PgBitmapset = ptr::null_mut();
-    for &k in unsafe { sift_pg_base::guard::opt_slice(sp.key, nk) } {
+    for &k in &sp.keys[..nk] {
         if k.jleaf == 0 && k.attno > 0 {
             keys = bms_add_att(keys, k.attno)?.cast();
         }

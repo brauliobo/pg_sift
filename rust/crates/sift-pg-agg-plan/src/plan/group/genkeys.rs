@@ -203,9 +203,9 @@ pub fn genkeys_new_res(
 ) -> Result<*mut RsAggGenKeys, SiftError> {
     unsafe {
         let spec = &*spec_ptr;
-        let nkeys = spec.nkeys.max(0) as usize;
+        let nkeys = spec.keys.len();
         let mut g: Option<Box<RsAggGenKeys>> = None;
-        let keys = sift_pg_base::guard::opt_slice(spec.key, nkeys);
+        let keys = &*spec.keys;
         for (i, col) in keys.iter().enumerate() {
             let b = base_type(col.typid)?;
             let text_by_coll =
@@ -270,7 +270,7 @@ pub fn genkeys_new_res(
         };
         let (raw, owned) = sift_pg_base::pg::mcxt::pg_own_box(cx, *gk)?;
         let state = &mut *raw;
-        state.spec.key = state.key_cols.as_mut_ptr();
+        state.spec.keys = sift_pg_base::abi::counted::CountedArray::from_slice(&state.key_cols[..state.nkeys])?;
         state.owned = owned;
         Ok(raw)
     }

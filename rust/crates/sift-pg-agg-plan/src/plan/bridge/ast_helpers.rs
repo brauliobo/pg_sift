@@ -486,9 +486,8 @@ pub fn mapped_distinct_cells_impl(p: *const CAggPlan) -> Result<bool, SiftError>
                 }
             }
         }
-        for i in 0..ap.spec.nkeys as usize {
-            let key_p = ap.spec.key.add(i);
-            if col_only_elem_slot0_impl(&raw const ap.spec, key_p, true)? {
+        for key in &*ap.spec.keys {
+            if col_only_elem_slot0_impl(&raw const ap.spec, key, true)? {
                 return Ok(false);
             }
         }

@@ -333,7 +333,7 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                 return false;
             }
         }
-        for (i, k) in opt_slice(outer.key, outer.nkeys.max(0) as usize).iter().enumerate() {
+        for (i, k) in outer.keys.iter().enumerate() {
             if ext.keys[i].kind == TWO_KEY_ATTR
                 && !bind_attr_key(
                     o,

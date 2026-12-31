@@ -406,19 +406,16 @@ pub unsafe extern "C" fn sift_agg_explain_group_keys(
             let spec = &*spec_ptr;
             let (_, tlist, _) = snapshot::custom_scan(css.cast())?;
             let dpctx = ca::context(true, es.cast(), css.cast(), ancestors.cast(), 0)?;
-            explain_text(es, "Strategy", if spec.nkeys == 0 { "Plain" } else { "Hashed" })?;
-            let nkeys = spec.nkeys.max(0) as usize;
-            if spec.affine || pg_list_len(tlist.cast())? < nkeys {
+            explain_text(es, "Strategy", if spec.keys.is_empty() { "Plain" } else { "Hashed" })?;
+            if spec.affine || pg_list_len(tlist.cast())? < spec.keys.len() {
                 return Ok(());
             }
             let oid0 = spec_part_oid(spec, 0);
             let tbl0 = spec_part_is_table(spec, 0);
             let mut keys = ptr::null_mut();
-            for (i, tle) in
-                sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tlist.cast()).take(nkeys).enumerate()
-            {
+            let targets = sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tlist.cast());
+            for (i, (col, tle)) in spec.keys.iter().zip(targets).enumerate() {
                 let e = pg_fields::target_expr(tle as *const _);
-                let col = &opt_slice(spec.key, spec.nkeys as usize)[i];
                 let mut comp = col.derive > 0;
                 for bin in spec.bin.iter().take(spec.nbins.max(0) as usize) {
                     if !comp && bin.key == i as i32 {

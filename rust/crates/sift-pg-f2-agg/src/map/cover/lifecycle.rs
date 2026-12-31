@@ -115,8 +115,8 @@ pub unsafe fn sift_rs_map_preagg_begin(
                         break;
                     }
                 }
-                let nkeys = sr.nkeys.clamp(0, SIFT_AGG_MAX_KEYS as c_int) as usize;
-                for (i, k) in sift_pg_base::guard::opt_slice(sr.key, nkeys).iter().enumerate() {
+                let nkeys = sr.keys.count().clamp(0, SIFT_AGG_MAX_KEYS as c_int) as usize;
+                for (i, k) in sr.keys[..nkeys].iter().enumerate() {
                     mr.rpay[i] = if mr.range_dim >= 0 && k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == mr.range_dim
                     {
                         k.slot

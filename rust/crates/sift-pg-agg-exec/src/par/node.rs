@@ -480,7 +480,7 @@ unsafe fn estimate_shape(
             np,
             rn,
             sp.naggs,
-            sp.nkeys,
+            sp.keys.count(),
             sift_agg_par_count_distinct(pn.spec.cast()),
             sift_agg_par_dist_lean(pn.spec),
             size_of::<CSiftAggRecHdr>(),

@@ -116,7 +116,7 @@ unsafe fn agg_gpu_agg_inner(
             (&*spec, &mut *gpu)
         };
         let mut keys_plain = true;
-        for k in sift_pg_base::guard::opt_slice(sp.key, sp.nkeys.max(0) as usize) {
+        for k in &*sp.keys {
             keys_plain &= k.derive == 0 && k.jleaf == 0;
         }
         let mut aggs_plain = true;
@@ -145,7 +145,7 @@ unsafe fn agg_gpu_agg_inner(
         g.q.heap = if !index.is_null() { heap } else { ptr::null_mut() };
         g.q.snap = snap;
         g.q.spec = spec;
-        g.q.est_groups = if sp.nkeys == 0 {
+        g.q.est_groups = if sp.keys.count() == 0 {
             1.0
         } else if sp.groups_est > 0 {
             f64::from(sp.groups_est)
@@ -177,7 +177,7 @@ unsafe fn agg_gpu_agg_inner(
         }
         for i in 0..sp.nbins.max(0) as usize {
             let b = sp.bin[i];
-            let k = &*sp.key.add(b.key as usize);
+            let k = &sp.keys[b.key as usize];
             let mut base = 0i64;
             if !{ sift_rs_gpu_bin_base(b.date_source, b.stride_us, b.origin, &mut base) } {
                 return Ok(ptr::null_mut());
@@ -204,8 +204,8 @@ unsafe fn agg_gpu_agg_inner(
             }
             g.in_arr[i].col = sl;
         }
-        for i in 0..sp.nkeys.max(0) as usize {
-            let att = (*sp.key.add(i)).attno;
+        for i in 0..sp.keys.len() {
+            let att = sp.keys[i].attno;
             if g.slot_of_attno(c_int::from(att)) < 0 {
                 return Ok(ptr::null_mut());
             }
@@ -221,7 +221,7 @@ unsafe fn agg_gpu_agg_inner(
         let mut items = [CGpuTopkItem::default(); 2];
         for (i, item) in items.iter_mut().enumerate().take(ntk) {
             let it = sp.topk_item[i];
-            let agg = it.pos - sp.nkeys;
+            let agg = it.pos - sp.keys.count();
             let (mut ordering_ok, mut collid_valid_c, mut strategy) = (false, false, 0);
             crate::guard::call_host(|eb| {
                 crate::shared::externs::sift_gpu_pg_order(
@@ -235,7 +235,7 @@ unsafe fn agg_gpu_agg_inner(
             })?;
             let key_is_text = agg < 0
                 && it.pos >= 0
-                && sift_agg_vexpr::vexpr_plan::agg_class_of((*sp.key.add(it.pos as usize)).typid) == SAGG_C_TEXT;
+                && sift_agg_vexpr::vexpr_plan::agg_class_of(sp.keys[it.pos as usize].typid) == SAGG_C_TEXT;
             *item = CGpuTopkItem {
                 pos: it.pos,
                 agg_kind: if agg >= 0 && agg < sp.naggs { (*sp.agg.add(agg as usize)).kind } else { 0 },
@@ -248,7 +248,16 @@ unsafe fn agg_gpu_agg_inner(
         }
         let mut tk = CGpuVkTopk::default();
 
-        sift_rs_gpu_device_topk(having, sp.topk, sp.ntopk, sp.nkeys, sp.naggs, items.as_ptr(), ntk as c_int, &mut tk);
+        sift_rs_gpu_device_topk(
+            having,
+            sp.topk,
+            sp.ntopk,
+            sp.keys.count(),
+            sp.naggs,
+            items.as_ptr(),
+            ntk as c_int,
+            &mut tk,
+        );
 
         let mut comp_bytes = [0u8; 8];
         comp_bytes[..4].copy_from_slice(&tk.comp[0].to_ne_bytes());

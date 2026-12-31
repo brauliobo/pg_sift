@@ -114,7 +114,7 @@ pub(crate) fn unnest_floor_groups_impl(p: &CAggPlan, input_rows: f64) -> Result<
         let spec = &p.spec;
         let view = &*v;
         let stats = crate::guard::opt_slice(view.cols, view.ncols as usize);
-        for k in crate::guard::opt_slice(spec.key, spec.nkeys as usize) {
+        for k in &*spec.keys {
             let idx_leaf = if k.src == SAGG_SRC_ATTR && ix_oid != 0 {
                 let mut lr = requests::PlanOutput::default();
                 lr.i32s[0] = 10;
@@ -191,7 +191,7 @@ pub unsafe fn unnest_pairs_cost_inner(
         let spec = &p.spec;
         let mut heavy = 0i32;
         let mut fused_cols = 0i32;
-        if spec.nkeys > 0 {
+        if spec.keys.count() > 0 {
             let aggs = crate::guard::opt_slice(spec.agg, spec.naggs as usize);
             for (j, a) in aggs.iter().enumerate() {
                 if distinct_fusable(a) {

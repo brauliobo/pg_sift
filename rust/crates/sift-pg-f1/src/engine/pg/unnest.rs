@@ -107,7 +107,7 @@ unsafe fn cube_sink(
 unsafe fn counted_element(spec: &CSiftAggSpec, ext: &CSiftAggExt) -> Result<*const c_void, SiftError> {
     unsafe {
         let test = &ext.test[0];
-        let plain = spec.nkeys == 0
+        let plain = spec.keys.count() == 0
             && spec.naggs == 1
             && (*spec.agg).kind == SAGG_COUNT_STAR
             && (*spec.agg).fclause == 0

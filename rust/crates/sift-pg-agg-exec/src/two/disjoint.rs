@@ -36,11 +36,11 @@ unsafe fn spine_key_in_common_inputs(
     sk_norm: *const c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
-        for k in 0..spec.nkeys {
+        for k in 0..spec.keys.count() {
             if ((common_mask >> k) & 1) == 0 {
                 continue;
             }
-            let ck = &*spec.key.add(k as usize);
+            let ck = &spec.keys[k as usize];
             if c_int::from(ck.attno) < 1 || c_int::from(ck.attno) > nin {
                 continue;
             }
@@ -150,7 +150,7 @@ pub unsafe fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -
             *arm_id_attnos = pg_lappend_int(*arm_id_attnos, id)?;
         }
         let spec = &*t.spec;
-        if t.narms <= 1 || spec.nkeys == 0 {
+        if t.narms <= 1 || spec.keys.count() == 0 {
             return Ok(ptr::null_mut());
         }
         let common_mask = sift_rs_two_common_key_mask(t.spec);
@@ -169,8 +169,8 @@ pub unsafe fn two_disjoint_arms(t: &CTwoPlan, arm_id_attnos: &mut *mut PgList) -
         let mut key_att = [0i16; SIFT_AGG_MAX_KEYS];
         let mut key_coll = [0u32; SIFT_AGG_MAX_KEYS];
         let mut nvalid = 0usize;
-        for k in 0..spec.nkeys {
-            let ok = &*spec.key.add(k as usize);
+        for k in 0..spec.keys.count() {
+            let ok = &spec.keys[k as usize];
             if ((common_mask >> k) & 1) == 0 || c_int::from(ok.attno) < 1 || c_int::from(ok.attno) > nin {
                 continue;
             }
@@ -318,7 +318,10 @@ pub unsafe fn two_find_per_gran_pair(
 ) -> Result<bool, SiftError> {
     unsafe {
         let sp = &*spec;
-        if pg_bms_num_members(non_disjoint) != 2 || !{ pg_bms_is_subset(non_disjoint, eligible) } || sp.nkeys == 0 {
+        if pg_bms_num_members(non_disjoint) != 2
+            || !{ pg_bms_is_subset(non_disjoint, eligible) }
+            || sp.keys.count() == 0
+        {
             return Ok(false);
         }
         let x0 = pg_bms_next_member(non_disjoint, -1);
@@ -327,7 +330,7 @@ pub unsafe fn two_find_per_gran_pair(
         if common_mask == 0 || !{ exec_spine_keys_in_common(sp, inputs, dims, ndims, dim_kind, common_mask) }? {
             return Ok(false);
         }
-        let nk = (sp.nkeys.max(0) as usize).min(SIFT_AGG_MAX_KEYS);
+        let nk = sp.keys.len().min(SIFT_AGG_MAX_KEYS);
         let mut k0_kinds = [0u8; SIFT_AGG_MAX_KEYS];
         let mut k1_kinds = [0u8; SIFT_AGG_MAX_KEYS];
         let mut k0_idx = [0; SIFT_AGG_MAX_KEYS];
@@ -367,12 +370,12 @@ pub unsafe fn two_find_per_gran_pair(
             x0,
             x1,
             common_mask,
-            &k0_kinds[..sp.nkeys as usize],
-            &k0_idx[..sp.nkeys as usize],
-            &k0_null[..sp.nkeys as usize],
-            &k1_kinds[..sp.nkeys as usize],
-            &k1_idx[..sp.nkeys as usize],
-            &k1_null[..sp.nkeys as usize],
+            &k0_kinds[..sp.keys.len()],
+            &k0_idx[..sp.keys.len()],
+            &k0_null[..sp.keys.len()],
+            &k1_kinds[..sp.keys.len()],
+            &k1_idx[..sp.keys.len()],
+            &k1_null[..sp.keys.len()],
             a0_out,
             a1_out,
             sub_ecol_out,

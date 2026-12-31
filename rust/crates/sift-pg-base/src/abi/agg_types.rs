@@ -4,6 +4,7 @@
 use crate::abi::consts::{
     SIFT_PROJ_LAYOUT_MAX, SIFT_PROJ_MAX_COLS, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS, SIFT_STAR_MAX_PAY,
 };
+use crate::abi::counted::CountedArray;
 use crate::abi::sift_types::CSiftPartSpec;
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int, c_void};
@@ -364,8 +365,7 @@ pub struct CSiftAggSpec {
     pub parts_removed: c_int,
     pub parts_none: bool,
     pub part_finish: bool,
-    pub nkeys: c_int,
-    pub key: *mut CSiftAggCol,
+    pub keys: CountedArray<CSiftAggCol>,
     pub naggs: c_int,
     pub agg: *mut CSiftAggCall,
     pub nsets: c_int,

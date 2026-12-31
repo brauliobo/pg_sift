@@ -85,13 +85,13 @@ impl<'a> PreaggSpec<'a> {
     pub(super) unsafe fn from_raw(spec: *const sift_abi::handles::SiftAggSpec) -> Self {
         unsafe {
             let sp = &*spec.cast::<CSiftAggSpec>();
-            let nk = (sp.nkeys.max(0) as usize).min(SIFT_PREAGG_MAX_DIMS);
+            let nk = sp.keys.len().min(SIFT_PREAGG_MAX_DIMS);
             let na = (sp.naggs.max(0) as usize).min(SIFT_PREAGG_MAX_MEAS);
             let info = spec_info(
                 sp,
                 sp.route.cast::<CAggScopeRoute>().as_ref(),
                 sp.ext.as_ref(),
-                sift_pg_base::guard::opt_slice(sp.key, nk),
+                &sp.keys[..nk],
                 sift_pg_base::guard::opt_slice(sp.agg, na),
             );
             Self { spec: sp, info }
@@ -133,7 +133,7 @@ fn spec_info(
         && sp.indexqual.is_null()
         && sp.jsonqual.is_null()
         && sp.marker.is_null();
-    o.nkeys = sp.nkeys;
+    o.nkeys = sp.keys.count();
     o.nfcols = if sp.nfilters > 0 { sp.nfcols } else { 0 };
     o.naggs = sp.naggs;
     let nbins = (sp.nbins.max(0) as usize).min(sp.bin.len());

@@ -212,11 +212,11 @@ pub fn resolve_sub_var(
     if inner_var.tag != TAG_VAR || inner_var.i32s[0] != INDEX_VAR || inner_var.i32s[1] < 1 {
         return Ok(None);
     }
-    if inner_var.i32s[1] <= inner.nkeys {
+    if inner_var.i32s[1] <= inner.keys.count() {
         return Ok(Some((true, inner_var.i32s[1] - 1, sub_attno)));
     }
-    if inner_var.i32s[1] <= inner.nkeys + inner.naggs {
-        return Ok(Some((false, inner_var.i32s[1] - 1 - inner.nkeys, sub_attno)));
+    if inner_var.i32s[1] <= inner.keys.count() + inner.naggs {
+        return Ok(Some((false, inner_var.i32s[1] - 1 - inner.keys.count(), sub_attno)));
     }
     Ok(None)
 }
@@ -451,8 +451,8 @@ pub unsafe fn two_inner_ok(
         let mut ext_derive_mask = 0u32;
         let mut jexpr_keys: *mut sift_abi::PgNode = ptr::null_mut();
         let mut covered_jexprs: *mut sift_abi::PgNode = ptr::null_mut();
-        for i in 0..inner.nkeys {
-            let k = &crate::guard::opt_slice(inner.key, inner.nkeys as usize)[i as usize];
+        for i in 0..inner.keys.count() {
+            let k = &inner.keys[i as usize];
             if k.derive != 0 {
                 if !allow_ext || k.derive > inner.nderive || k.derive > 32 {
                     return Ok(false);
@@ -673,7 +673,7 @@ pub fn inner_id_col(
     if !is_key {
         return Ok(None);
     }
-    Ok(Some(unsafe { crate::guard::opt_slice(inner.key, inner.nkeys as usize)[idx as usize] }))
+    Ok(Some(inner.keys[idx as usize]))
 }
 pub fn case_count_pred(
     expr: *const sift_abi::PgNode,

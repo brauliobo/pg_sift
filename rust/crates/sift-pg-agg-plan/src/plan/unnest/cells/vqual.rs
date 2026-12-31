@@ -312,7 +312,7 @@ pub unsafe fn sift_agg_elem_filter_only(
         let spec = &*spec_ptr;
         let mut other = elem_eval_cols_inner(ee.cast())?;
         let mut only = 0u64;
-        for key in crate::guard::opt_slice(spec.key, spec.nkeys as usize) {
+        for key in &*spec.keys {
             col_dims(spec, key, &mut other)?;
         }
         for k in 0..spec.nderive as usize {
@@ -353,11 +353,11 @@ pub unsafe fn elem_cells_ok_f2_inner(
         if ok && kdim >= 0 {
             *dims |= 1u64;
         }
-        for i in 0..spec.nkeys {
+        for i in 0..spec.keys.count() {
             if !ok {
                 break;
             }
-            let k = &crate::guard::opt_slice(spec.key, spec.nkeys as usize)[i as usize];
+            let k = &spec.keys[i as usize];
             let act = sift_rs_un_cells_classify_key(SiftRsUnCellsClassifyKeyArgs {
                 k,
                 allow_month,

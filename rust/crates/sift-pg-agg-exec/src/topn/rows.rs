@@ -95,7 +95,7 @@ pub const fn one_key(spec: &CSiftAggSpec) -> bool {
 unsafe fn by_code(spec: &CSiftAggSpec) -> bool {
     unsafe {
         let tk0 = spec.topk_item[0];
-        let key0 = &*spec.key.add(tk0.pos as usize);
+        let key0 = &spec.keys[tk0.pos as usize];
         key0.derive == 0
             && key0.src != SAGG_SRC_DIM
             && text_type(key0.typid)
@@ -110,7 +110,7 @@ pub unsafe fn sift_agg_rows_code_key(spec: *const CSiftAggSpec, k: i32) -> bool 
             return false;
         }
         let tk0 = spec.topk_item[0];
-        agg_col_same(&*spec.key.add(k as usize), &*spec.key.add(tk0.pos as usize))
+        agg_col_same(&spec.keys[k as usize], &spec.keys[tk0.pos as usize])
     }
 }
 pub unsafe fn sift_agg_rows_coded_out(r: *const CSiftAggRows) -> u64 {
@@ -179,7 +179,7 @@ unsafe fn rows_keep(r: &mut CSiftAggRows) -> Result<(), SiftError> {
         if r.sort.is_null() {
             return sift_rs_topk_run_put(&mut *r.run, r.values.as_ptr(), r.isnull.as_ptr());
         }
-        let n = (*r.spec).nkeys + 1;
+        let n = (*r.spec).keys.count() + 1;
         sift_r3_rows_sort_put(r.sort.cast(), r.in_slot.cast(), n, r.values.as_ptr(), r.isnull.as_ptr())
     }
 }
@@ -197,7 +197,7 @@ pub unsafe fn sift_rs_agg_rows_new(
         let spec_ref = &*spec;
         r.spec = spec;
         let tk0 = spec_ref.topk_item[0];
-        let key0 = &*spec_ref.key.add(tk0.pos as usize);
+        let key0 = &spec_ref.keys[tk0.pos as usize];
         r.bounded = !spec_ref.rows_unbounded
             && key0.derive == 0
             && key0.src == SAGG_SRC_ATTR
@@ -251,7 +251,7 @@ pub unsafe fn sift_rs_agg_rows_put(
             }
         }
         let r = &mut *r_ptr;
-        let nkeys = (*r.spec).nkeys as usize;
+        let nkeys = (&*r.spec).keys.len();
         sift_pg_base::guard::copy_opt(values, r.values.as_mut_ptr(), nkeys);
         sift_pg_base::guard::copy_opt(isnull, r.isnull.as_mut_ptr(), nkeys);
         r.values[nkeys] = tid | r.source;
@@ -269,7 +269,7 @@ pub unsafe fn sift_rs_agg_rows_update(
         let bs = &*bs_ptr;
         let sel = crate::views::SelView::new(bs);
         let n_raw = sel.n_raw();
-        let nkeys = (*(*r_ptr).spec).nkeys as usize;
+        let nkeys = (&*(*r_ptr).spec).keys.len();
         let kvecs = crate::guard::opt_slice(keyvec, nkeys);
         let tids = crate::guard::opt_slice(tid, n_raw);
         let tk0 = (*(*r_ptr).spec).topk_item[0];
@@ -329,7 +329,7 @@ pub unsafe fn sift_rs_agg_rows_update(
                 r.bound.active = has_w && (!worst_null || r.bound.nulls_first);
                 r.bound.worst_null = worst_null;
                 if r.bound.active && !worst_null {
-                    let typid = (*(*r.spec).key.add(tk0.pos as usize)).typid;
+                    let typid = (&*r.spec).keys[tk0.pos as usize].typid;
                     r.bound.value = bound_value(typid, worst);
                 }
             }
@@ -349,7 +349,7 @@ pub unsafe fn sift_rs_agg_rows_put_raw(
     unsafe {
         let tmp = (*r_ptr).tmp;
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp);
-        let (nkeys, keys) = ((*(*r_ptr).spec).nkeys as usize, (*(*r_ptr).spec).key);
+        let (nkeys, keys) = ((&*(*r_ptr).spec).keys.len(), (*(*r_ptr).spec).keys.as_ptr());
         let keys_s = crate::guard::opt_slice(keys, nkeys);
         let isnull_s = crate::guard::opt_slice(isnull, nkeys);
         let str_s = crate::guard::opt_slice(str_p, nkeys);
@@ -407,7 +407,7 @@ pub unsafe fn sift_agg_rows_end(r_ptr: *mut CSiftAggRows) {
 }
 pub unsafe fn sift_rs_agg_rows_next(r: &mut CSiftAggRows, source: *mut u32, tid: *mut u64) -> Result<bool, SiftError> {
     unsafe {
-        let nkeys = (*r.spec).nkeys as usize;
+        let nkeys = (&*r.spec).keys.len();
         let got = if r.sort.is_null() {
             sift_rs_topk_run_next(r.run, r.values.as_mut_ptr(), r.isnull.as_mut_ptr())?
         } else {

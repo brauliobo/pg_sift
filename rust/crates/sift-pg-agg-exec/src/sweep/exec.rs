@@ -458,7 +458,7 @@ pub unsafe fn sift_agg_dist_sweep(
     unsafe {
         pwt_pg_entry(|| {
             let sp = &*spec;
-            let any_gen = opt_slice(sp.key, sp.nkeys.max(0) as usize).iter().any(|k| sift_agg_key_generic(spec, k));
+            let any_gen = sp.keys.iter().any(|k| sift_agg_key_generic(spec, k));
             let j = if nsources == 1 && !(*src).index.is_null() {
                 sift_rs_sweep_dist_agg(spec.cast(), !sp.ext.is_null(), sp.par_strategy, any_gen)
             } else {

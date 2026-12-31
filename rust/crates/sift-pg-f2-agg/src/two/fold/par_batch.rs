@@ -38,19 +38,19 @@ fn can_worker_reduce(ctx: &CTwoPreaggCtx, key_mask: u32) -> bool {
             || !ctx.sp.hash.is_null()
             || spec.nsets > 1
             || ctx.sp.lookup_expand != 0
-            || spec.nkeys >= 32
+            || spec.keys.count() >= 32
             || (spec.naggs as usize) > TWO_MAX_AGGS
         {
             return false;
         }
-        let nk = spec.nkeys.max(0) as usize;
+        let nk = spec.keys.len();
         let full_mask = if nk == 0 { 0 } else { (1u32 << nk) - 1 };
         if key_mask != full_mask {
             return false;
         }
         let mut ktypes = [0u32; TWO_MAX_KEYS];
         let mut colls = [0u32; TWO_MAX_KEYS];
-        for (i, k) in opt_slice(spec.key, nk).iter().enumerate() {
+        for (i, k) in spec.keys[..nk].iter().enumerate() {
             ktypes[i] = (&*ctx.keyvec[i]).r#type;
             colls[i] = k.collid;
         }
@@ -92,7 +92,7 @@ pub(crate) unsafe fn two_preagg_batch_init(ctx: *mut CTwoPreaggCtx) {
             let can_reduce = threads >= 2 && can_worker_reduce(cr, key_mask);
             let mut key_type = [0u8; TWO_MAX_KEYS];
             if can_reduce {
-                let nk = outer.nkeys.clamp(0, TWO_MAX_KEYS as c_int) as usize;
+                let nk = outer.keys.count().clamp(0, TWO_MAX_KEYS as c_int) as usize;
                 for i in 0..nk {
                     key_type[i] = (&*cr.keyvec[i]).r#type as u8;
                 }

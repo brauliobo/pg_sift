@@ -163,7 +163,7 @@ fn make_collect_desc(tp: &TwoScopePlan, period_row: u32, month_bucket: i32) -> T
             }
         }
     };
-    add_binds(&tp.kbind[..(outer.nkeys.max(0) as usize)]);
+    add_binds(&tp.kbind[..outer.keys.len()]);
     add_binds(&tp.skbind[..(ext.n_spine_keys.max(0) as usize)]);
     d
 }

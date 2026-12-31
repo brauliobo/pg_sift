@@ -109,7 +109,7 @@ unsafe fn two_map_agg(
                 return Ok(true);
             }
             if is_key {
-                let ik = &crate::guard::opt_slice(inner.key, inner.nkeys as usize)[idx as usize];
+                let ik = &inner.keys[idx as usize];
                 if ik.src == SAGG_SRC_ELEM {
                     am.src = STWO_AGG_DIM_COUNT;
                     am.ecol = ik.slot;
@@ -162,7 +162,7 @@ unsafe fn two_map_agg(
                 }
                 return Ok(true);
             }
-            let ik = &crate::guard::opt_slice(inner.key, inner.nkeys as usize)[idx as usize];
+            let ik = &inner.keys[idx as usize];
             if !is_key
                 || ik.src != SAGG_SRC_ATTR
                 || !matches!(cls, SAGG_C_I32 | SAGG_C_I64 | SAGG_C_TEXT)
@@ -267,7 +267,7 @@ unsafe fn two_map_key(
     unsafe {
         let inner = &*inner_ptr;
         let outer = outer_ptr.as_ref();
-        let ok = outer.map(|s| &crate::guard::opt_slice(s.key, s.nkeys as usize)[key_idx as usize]);
+        let ok = outer.map(|s| &s.keys[key_idx as usize]);
         let has_bin = outer.is_some_and(|s| key_bin_idx(s, key_idx).is_some());
         *kp = CSiftTwoKeyPlan::default();
         if allow_ext && allow_spine_var && is_spine_only_expr(in_expr)? {
@@ -306,7 +306,7 @@ unsafe fn two_map_key(
             return Ok(false);
         }
         kp.attno = sub_attno as i16;
-        let ik = &crate::guard::opt_slice(inner.key, inner.nkeys as usize)[idx as usize];
+        let ik = &inner.keys[idx as usize];
         let is_generic = ok.is_some_and(|o| o.scale == SIFT_AGG_SCALE_DATUM)
             || ok.map_or(Ok(false), |o| agg_key_generic(outer_ptr, o))?
             || agg_key_generic(inner_ptr, ik)?;
@@ -451,7 +451,7 @@ fn spine_key_in_outer(
         return Ok(-1);
     }
     let olen = list_len(outer_inputs.cast())?;
-    let keys = unsafe { crate::guard::opt_slice(outer.key, outer.nkeys as usize) };
+    let keys = &*outer.keys;
     for (i, key) in keys.iter().enumerate() {
         let attno = key.attno;
         if attno >= 1
@@ -510,8 +510,8 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         let mut inner_cov = TwoCover { elem: inner_elem_dims, ..TwoCover::default() };
         let (mut outer_cov, mut common_outer_cov) = (TwoCover::default(), TwoCover::default());
         let rdim = sift_agg_cells_range_dim(inner.ext);
-        for i in 0..inner.nkeys {
-            let ik = &crate::guard::opt_slice(inner.key, inner.nkeys as usize)[i as usize];
+        for i in 0..inner.keys.count() {
+            let ik = &inner.keys[i as usize];
             if rdim >= 0 && ik.src == SAGG_SRC_DIM && ik.dim == rdim {
                 inner_cov.rdim |= 1u32 << (ik.slot as u32);
             } else if ik.derive == 0
@@ -543,8 +543,8 @@ pub unsafe extern "C" fn sift_agg_two_ext_plan_f2(
         }
         let olen = list_len(outer_inputs.cast())?;
         let mut outer_month_idx = -1;
-        for i in 0..outer.nkeys {
-            let ok = &crate::guard::opt_slice(outer.key, outer.nkeys as usize)[i as usize];
+        for i in 0..outer.keys.count() {
+            let ok = &outer.keys[i as usize];
             if ok.attno < 1 || ok.attno > olen {
                 return Ok(false);
             }

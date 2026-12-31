@@ -69,7 +69,7 @@ impl Cand {
     unsafe fn value(&mut self, pos: usize) -> Result<(u64, bool), SiftError> {
         unsafe {
             let spec = &*(*self.g).spec;
-            let nk = spec.nkeys as usize;
+            let nk = spec.keys.len();
             if pos < nk {
                 let bit = 1u32 << pos;
                 if self.keys_done & bit == 0 {
@@ -93,7 +93,7 @@ impl Cand {
             self.keys(!self.keys_done)?;
             let spec = &*(*self.g).spec;
             for j in 0..spec.naggs as usize {
-                self.value(spec.nkeys as usize + j)?;
+                self.value(spec.keys.len() + j)?;
             }
         }
         Ok(())
@@ -165,7 +165,7 @@ impl GroupOffer {
                 }
             }
             let g = &*self.g;
-            sift_pg_base::guard::opt_slice_mut(r.isnull, (*g.spec).nkeys.max(0) as usize).fill(true);
+            sift_pg_base::guard::opt_slice_mut(r.isnull, (&*g.spec).keys.len()).fill(true);
             let mut c = Cand {
                 g: self.g,
                 set: g.set,
@@ -265,7 +265,7 @@ pub unsafe fn sift_rs_topk_run_new(
         r.desc = desc.cast();
         (r.natts, r.tmp) = sift_r3_topk_run_init_pg(cx, desc)?;
         r.count_agg = -1;
-        let (ntopk, nkeys) = (spec_ref.ntopk, spec_ref.nkeys);
+        let (ntopk, nkeys) = (spec_ref.ntopk, spec_ref.keys.count());
         let tk0 = spec_ref.topk_item[0];
         if ntopk > 0 && tk0.pos >= nkeys && (tk0.sortop == INT8_LT_OPERATOR || tk0.sortop == INT8_GT_OPERATOR) {
             let agg_idx = (tk0.pos - nkeys) as usize;

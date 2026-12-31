@@ -86,8 +86,8 @@ pub unsafe extern "C" fn sift_gpu_units(
             let us = mcxt_alloc0(cx, size_of::<CSiftGpuUnitsFull>())?.cast::<CSiftGpuUnitsFull>();
             let mut text_key = false;
             if !q.spec.is_null() {
-                for i in 0..((*q.spec).nkeys as usize) {
-                    let att = (*(*q.spec).key.add(i)).attno;
+                for i in 0..(&*q.spec).keys.len() {
+                    let att = (&*q.spec).keys[i].attno;
                     if gpu_slot_is_text(q, query_slot(q, att)) {
                         text_key = true;
                         break;

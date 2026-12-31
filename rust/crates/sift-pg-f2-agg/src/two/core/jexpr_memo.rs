@@ -414,7 +414,7 @@ impl PeriodRowCache {
     pub(crate) unsafe fn new(ctx: &CTwoPreaggCtx) -> Self {
         let mut rpay_mask = 0u32;
         if ctx.range_dim >= 0 {
-            let nkeys = unsafe { (*ctx.outer_spec).nkeys.max(0) as usize };
+            let nkeys = unsafe { (&*ctx.outer_spec).keys.len() };
             for i in 0..nkeys.min(TWO_MAX_KEYS).min(32) {
                 if ctx.rpay[i] >= 0 {
                     rpay_mask |= 1u32 << (i as u32);

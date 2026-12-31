@@ -41,7 +41,7 @@ use crate::plan::tail::order_paths::free_spec_pub;
 use crate::plan::tail::rows_out::{placeholder_key_impl, rows_window_aggs_impl};
 use crate::plan::unnest::exists::inits::sift_agg_exists_adopt_inits;
 use core::ffi::c_void;
-use core::{mem, ptr};
+use core::ptr;
 use sift_abi::PgList;
 use sift_abi::agg::SAGG_C_DATUM;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -56,7 +56,7 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<
         let q1 = nodes::grouping(parse);
         let sets = q1[1] != 0;
         let glen = list_len(group_exprs);
-        ap.spec.key = palloc((glen * 2).max(1) as usize * mem::size_of::<CSiftAggCol>())?.cast();
+        let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
         ap.key_bit = palloc(glen.max(1) as usize * 4)?.cast();
         for (idx, out_e) in sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(group_exprs.cast()).enumerate() {
             *ap.key_bit.add(idx) = -1;
@@ -70,13 +70,12 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<
             ap.jexpr_order = group_key_resno(ap.root.cast(), idx)?;
             let (ph_ok, e, unm) = placeholder_key_impl(p, out_e)?;
             ap.unmatched_null = unm;
-            let k_ptr = ap.spec.key.add(ap.spec.nkeys as usize);
+            let mut key = CSiftAggCol::default();
             let ok = ph_ok
                 && ((tag_of(e) == TAG_CONST && sets)
-                    || ((ap.spec.nkeys as usize) < SIFT_AGG_MAX_KEYS
-                        && compile_sort_key_impl(p, e, k_ptr)?
-                        && (agg_col_class(&*k_ptr) != SAGG_C_DATUM
-                            || genkey_supported(base_type_oid((*k_ptr).typid)?)?)));
+                    || (ap.spec.keys.len() < SIFT_AGG_MAX_KEYS
+                        && compile_sort_key_impl(p, e, &raw mut key)?
+                        && (agg_col_class(&key) != SAGG_C_DATUM || genkey_supported(base_type_oid(key.typid)?)?)));
             ap.unmatched_null = false;
             if !ok {
                 return Ok(agg_refused_at(ap, AGG_REFUSE_KEY, e.cast()));
@@ -84,8 +83,8 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<
             let bit = if tag_of(e) == TAG_CONST && sets {
                 -2
             } else {
-                let n = ap.spec.nkeys;
-                ap.spec.nkeys += 1;
+                let n = ap.spec.keys.count();
+                ap.spec.keys.push(planner, key)?;
                 n
             };
             *ap.key_bit.add(idx) = bit;
@@ -96,7 +95,7 @@ fn compile_keys(p: *mut CAggPlan, group_exprs: *mut sift_abi::PgNode) -> Result<
         let nconst = invoke::int_ptr_int(sift_agg_const_keys_number as *mut sift_abi::PgNode, p.cast(), glen as u64)?
             as i64 as i32;
         let (ok, cg) = compile_keys_finish(
-            ap.spec.nkeys,
+            ap.spec.keys.count(),
             nconst,
             q1[0] != 0,
             sets,

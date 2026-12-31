@@ -148,8 +148,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
             key_col.typid = typid;
             spec.relid = relid;
             spec.is_table = is_table;
-            spec.nkeys = 1;
-            spec.key = key_col_ptr;
+            spec.keys = sift_pg_base::abi::counted::CountedArray::from_slice(core::slice::from_ref(key_col))?;
             spec.rows = true;
             spec.topk = k as u32;
             spec.ntopk = 1;
@@ -295,8 +294,6 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
             }
             spec.relid = relid;
             spec.is_table = is_table;
-            spec.nkeys = nkeys;
-            spec.key = key_cols_ptr;
             spec.naggs = 1;
             spec.agg = agg_call_ptr;
             spec.ext = x_ptr;
@@ -314,6 +311,7 @@ pub(crate) unsafe fn sift_cpg_test_f1_unnest_exec(
                 key_cols[at].typid = x.elem.col_type[c];
                 at += 1;
             }
+            spec.keys = sift_pg_base::abi::counted::CountedArray::from_slice(key_cols)?;
             let mut tps = [0u32; 4];
             for (dst, kc) in tps.iter_mut().zip(key_cols.iter()) {
                 *dst = kc.typid;

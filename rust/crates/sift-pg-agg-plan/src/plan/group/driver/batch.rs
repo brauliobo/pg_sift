@@ -92,7 +92,7 @@ pub unsafe fn grouped_slots_inner(
 ) -> Result<*const u64, SiftError> {
     unsafe {
         let (grp, st) = (&mut *g, &mut *set);
-        let keys = sift_pg_base::guard::opt_slice(keyvec, (&*grp.spec).nkeys as usize);
+        let keys = sift_pg_base::guard::opt_slice(keyvec, (&*grp.spec).keys.len());
         let k0_ptr = keys[st.kidx[0] as usize];
         let k0 = &*k0_ptr;
         if st.wide && st.nk == 1 && k0.r#type == SVEC_DICT32 {
@@ -197,7 +197,7 @@ unsafe fn batch_rows_inner(
     keyvec: *const *mut CSiftVec,
 ) -> u16 {
     unsafe {
-        let k0_ptr = sift_pg_base::guard::opt_slice(keyvec, (&*g.spec).nkeys as usize)[set.kidx[0] as usize];
+        let k0_ptr = sift_pg_base::guard::opt_slice(keyvec, (&*g.spec).keys.len())[set.kidx[0] as usize];
         let k0 = &*k0_ptr;
         if !set_locked(set) {
             return (aggk().mask_to_sel16)(g.sel.as_mut_ptr(), bs.mask.as_ptr(), bs.n_raw);
@@ -363,7 +363,7 @@ pub fn pack_plan_set(spec: &CSiftAggSpec, set: &mut CAggSet) -> bool {
         let mut width = [0u8; SIFT_AGG_MAX_KEYS];
         let mut sign = [false; SIFT_AGG_MAX_KEYS];
         for i in 0..nk {
-            let typid = sift_pg_base::guard::opt_slice(spec.key, spec.nkeys as usize)[set.kidx[i] as usize].typid;
+            let typid = spec.keys[set.kidx[i] as usize].typid;
             let (w, s) = group_pack_oid_width(typid);
             width[i] = w;
             sign[i] = s;

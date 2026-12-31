@@ -39,7 +39,7 @@ pub unsafe fn sift_rs_two_common_key_mask(spec: *const CSiftAggSpec) -> u32 {
     }
     let (nkeys, masks) = unsafe {
         let sp = &*spec;
-        (sp.nkeys, opt_slice(sp.set_mask, sp.nsets.max(0) as usize))
+        (sp.keys.count(), opt_slice(sp.set_mask, sp.nsets.max(0) as usize))
     };
     two_common_key_mask(nkeys, masks)
 }
@@ -325,8 +325,8 @@ pub unsafe fn sift_rs_two_plan_header_ok(
     two_plan_header_ok(
         allow_ext,
         o.naggs,
-        o.nkeys,
-        i.nkeys,
+        o.keys.count(),
+        i.keys.count(),
         o.nfilters,
         o.nbins,
         o.nfuncs,

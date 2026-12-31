@@ -210,12 +210,12 @@ unsafe fn spine_build(
                         sm.src_const[a][s] = outer_datum_word(ct, ci.val);
                     }
                 } else {
-                    let arm_nkeys = (*(*arm.state).spec).nkeys;
+                    let arm_nkeys = (*(*arm.state).spec).keys.count();
                     if o.slot < 0 || o.slot >= arm_nkeys {
                         return Ok(());
                     }
                     let j = arm.key[o.slot as usize];
-                    let bk = &*base.key.add(j as usize);
+                    let bk = &base.keys[j as usize];
                     if fixed {
                         if !is_outer_fixed_type(bk.typid) {
                             return Ok(());
@@ -249,7 +249,7 @@ unsafe fn spine_build(
                 }
             }
         }
-        for k in 0..(spec.nkeys.max(0) as usize) {
+        for k in 0..spec.keys.len() {
             if ((out.spine_keys >> k) & 1) != 0 {
                 sm.proj_slot[k] = sm.nproj as i8;
                 sm.nproj += 1;
@@ -295,10 +295,10 @@ unsafe fn spine_build(
                 if can_match {
                     spine_ht_insert(&mut sm.ht, sm.ht_mask, &sm.join_keys[jbase..jbase + nsk], jv, r);
                 }
-                for k in 0..(spec.nkeys.max(0) as usize) {
+                for k in 0..spec.keys.len() {
                     let ps = sm.proj_slot[k];
                     if ps >= 0 {
-                        let sk = &*spec.key.add(k);
+                        let sk = &spec.keys[k];
                         let mut d = 0usize;
                         let mut nonnull = false;
                         crate::call_host_ptr(|err| {
@@ -364,7 +364,7 @@ pub(crate) unsafe fn spine_probe(
                 }
             } else {
                 let su = src as usize;
-                let t = if ((sm.coded_keys >> s) & 1) != 0 { UN_OID_INT8 } else { (*base.key.add(su)).typid };
+                let t = if ((sm.coded_keys >> s) & 1) != 0 { UN_OID_INT8 } else { base.keys[su].typid };
                 svals[s] = if !direct_words.is_null() {
                     *direct_words.add(su)
                 } else {
@@ -391,7 +391,7 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
         *out_opt = None;
         let spec = &*plan.outer;
         let base = plan.base_spec();
-        if spec.nkeys == 0
+        if spec.keys.count() == 0
             || spec.nsets != 0
             || spec.naggs > STREAM_OUTER_AGGS as c_int
             || spec.nfilters != 0
@@ -420,7 +420,7 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
             averages: 0,
         };
         let mut mixed_nonfixed_const = false;
-        for (k, sk) in sift_pg_base::guard::opt_slice(spec.key, spec.nkeys as usize).iter().enumerate() {
+        for (k, sk) in spec.keys.iter().enumerate() {
             let t = sk.typid;
             let att = sk.attno - 1;
             if !t_pg_node_pred(core::ptr::with_exposed_provenance(sk.collid as usize), ptr::null(), 8)
@@ -491,12 +491,12 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
                     has_const = true;
                     continue;
                 }
-                let arm_nkeys = (*(*arm.state).spec).nkeys;
+                let arm_nkeys = (*(*arm.state).spec).keys.count();
                 if v.slot >= arm_nkeys {
                     return Ok(());
                 }
                 let j = arm.key[v.slot as usize];
-                if (source >= 0 && source != j) || (*base.key.add(j as usize)).typid != t {
+                if (source >= 0 && source != j) || base.keys[j as usize].typid != t {
                     return Ok(());
                 }
                 source = j;

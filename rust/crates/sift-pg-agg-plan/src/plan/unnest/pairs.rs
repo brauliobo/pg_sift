@@ -265,7 +265,7 @@ pub unsafe extern "C" fn sift_un_setup(
             ar.execute()?;
         }
         let pipe = &mut *em.pipe.cast::<CSiftAggPipe>();
-        let keys = opt_slice(spec.key, spec.nkeys as usize);
+        let keys = &*spec.keys;
         let key_slots = opt_slice_mut(pipe.key_slot, keys.len());
         for (i, slot) in key_slots.iter_mut().enumerate() {
             *slot = un_slot_of(em, layout, &keys[i], key_bin_idx(spec, i as c_int).is_some())?;
@@ -331,7 +331,7 @@ pub unsafe extern "C" fn sift_un_setup(
             let m = em.months.cast::<SiftUnMonths>();
             for b in 0..spec.nbins as usize {
                 let k = spec.bin[b].key as usize;
-                let slot = opt_slice(pipe.key_slot, spec.nkeys as usize)[k];
+                let slot = opt_slice(pipe.key_slot, spec.keys.len())[k];
                 if slot >= 0 && slot < em.ncols {
                     let col = &mut *SiftUnMonths::col_ptr(m, slot as usize);
                     if !col.data.is_null() {
@@ -574,11 +574,11 @@ pub unsafe fn late_row_gate_inner(
             }
             sift_pg_base::guard::write_opt(lazy_out, true);
         }
-        for k in 0..spec.nkeys as usize {
+        for k in 0..spec.keys.len() {
             if col >= 0 {
                 break;
             }
-            col = slot_raising(di, opt_slice(pipe.key_slot, spec.nkeys as usize)[k], read);
+            col = slot_raising(di, opt_slice(pipe.key_slot, spec.keys.len())[k], read);
         }
         for j in 0..fvec {
             if col >= 0 {

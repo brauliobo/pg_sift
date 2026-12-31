@@ -375,7 +375,7 @@ pub(crate) unsafe fn two_preagg_scale_accs(ctx: &CTwoPreaggCtx, acc: *mut Acc, m
 }
 pub(super) fn native_keys(ctx: &CTwoPreaggCtx) -> u32 {
     unsafe {
-        let nk = (&*ctx.outer_spec).nkeys.clamp(0, TWO_MAX_KEYS as i32) as usize;
+        let nk = (&*ctx.outer_spec).keys.count().clamp(0, TWO_MAX_KEYS as i32) as usize;
         let mut ext_kinds = [0u8; TWO_MAX_KEYS];
         let mut ext_dims = [0i32; TWO_MAX_KEYS];
         let ext = ctx.ext.as_ref();
@@ -623,7 +623,7 @@ fn worker_reduce_gran(batch: &TwoPreaggBatchBox, worker_idx: usize, f: &mut TwoF
     unsafe {
         let ctx = &*batch.ctx;
         let outer = &*ctx.outer_spec;
-        let nk = outer.nkeys.max(0) as usize;
+        let nk = outer.keys.len();
         let na = outer.naggs.max(0) as usize;
         let (ns, nc) = (f.nsel as usize, f.gran.ncells as usize);
         if ns == 0 || worker_idx >= batch.workers.len() {

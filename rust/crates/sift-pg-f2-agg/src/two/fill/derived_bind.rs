@@ -157,7 +157,7 @@ unsafe fn bind_aggs(
         let naggs = plan.naggs.max(0) as usize;
         let outer_aggs = opt_slice((&*ctx.outer_spec).agg, naggs);
         let ucols = opt_slice(u.cols, u.ncols.max(0) as usize);
-        let key_slots = opt_slice((&*u.pipe).key_slot, ispec.nkeys.max(0) as usize);
+        let key_slots = opt_slice((&*u.pipe).key_slot, ispec.keys.len());
         for (j, oa) in outer_aggs.iter().enumerate() {
             let am = &plan.agg[j];
             let src = am.src as u8;

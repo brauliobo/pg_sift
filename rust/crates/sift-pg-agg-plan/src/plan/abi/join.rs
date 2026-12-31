@@ -5,7 +5,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 pub unsafe fn visit_spec_base_cols(s: &CSiftAggSpec, mut f: impl FnMut(&CSiftAggCol)) {
     unsafe {
-        for c in opt_slice(s.key, s.nkeys.max(0) as usize) {
+        for c in &*s.keys {
             f(c);
         }
         for a in opt_slice(s.agg, s.naggs.max(0) as usize) {

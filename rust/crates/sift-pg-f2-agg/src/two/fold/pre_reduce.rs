@@ -264,7 +264,7 @@ unsafe fn build_pre_reduce_plan(host: &mut RsTwoFoldHost<'_>, nsel: usize, has_p
             }
         }
         let ldims = if ctx.ext.is_null() { 0 } else { (*ctx.ext).lookup_dims };
-        let nkeys = spec.nkeys.max(0) as usize;
+        let nkeys = spec.keys.len();
         let mut used_dim_mask = 0u16;
         for i in 0..nkeys {
             if !ctx.ext.is_null() {

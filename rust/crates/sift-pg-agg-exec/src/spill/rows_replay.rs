@@ -146,7 +146,7 @@ unsafe fn batch_run(g: *mut CSiftAggGroup, rs: &mut AggRows) -> Result<(), sift_
         if rs.n == 0 {
             return Ok(());
         }
-        let nkeys = (*(*g).spec).nkeys.max(0) as usize;
+        let nkeys = (&*(*g).spec).keys.len();
         let nslots = rs.nslots.max(0) as usize;
         let slots = opt_slice_mut(rs.slot, nslots);
         let keyvec = opt_slice_mut(rs.keyvec, nkeys);

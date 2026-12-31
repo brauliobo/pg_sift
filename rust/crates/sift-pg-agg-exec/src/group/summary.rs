@@ -130,7 +130,7 @@ pub unsafe fn sift_agg_group_mode(g_raw: *const CSiftAggGroup) -> *const c_char 
         let g = &*g_raw.cast::<CSiftAggGroup>();
         (g, &*g.spec)
     };
-    if spec.nkeys == 0 {
+    if spec.keys.count() == 0 {
         c"Global accumulator".as_ptr()
     } else if g.used_twolevel {
         c"Two-level hash table".as_ptr()

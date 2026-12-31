@@ -71,8 +71,8 @@ fn key_has_bin(spec: &CSiftAggSpec, key_idx: c_int) -> bool {
 }
 fn spec_reads_score(spec: &CSiftAggSpec) -> bool {
     unsafe {
-        if spec.nkeys > 0 && !spec.key.is_null() {
-            let keys = crate::guard::opt_slice(spec.key, spec.nkeys.max(0) as usize);
+        if !spec.keys.is_empty() {
+            let keys = &*spec.keys;
             if keys.iter().any(|k| k.attno == SIFT_AGG_SCORE_ATTNO) {
                 return true;
             }
@@ -235,10 +235,10 @@ pub unsafe fn agg_preagg_star_ok_inner(spec: *const CSiftAggSpec) -> bool {
 unsafe fn key_cubeable(spec: *const CSiftAggSpec, i: c_int, paths: bool, sets: bool) -> bool {
     unsafe {
         let sp = &*spec;
-        if i < 0 || i >= sp.nkeys || sp.key.is_null() {
+        if i < 0 || i >= sp.keys.count() {
             return false;
         }
-        let k = &*sp.key.add(i as usize);
+        let k = &sp.keys[i as usize];
         let cls = agg_class(k.typid);
         if !sets && key_has_bin(sp, i) {
             return false;
@@ -313,10 +313,10 @@ pub unsafe fn agg_spec_cubeable_inner(spec: *const CSiftAggSpec, sketches: bool,
         let Some(sp) = spec.as_ref() else {
             return false;
         };
-        if sp.naggs == 0 && (!sets || sp.nkeys == 0) {
+        if sp.naggs == 0 && (!sets || sp.keys.count() == 0) {
             return false;
         }
-        for i in 0..sp.nkeys {
+        for i in 0..sp.keys.count() {
             if !key_cubeable(spec, i, paths, sets) {
                 return false;
             }

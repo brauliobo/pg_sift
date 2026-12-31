@@ -450,16 +450,16 @@ unsafe fn grp_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParS
             let aggs = opt_slice(sp.agg, sp.naggs.max(0) as usize);
             let mut ok = sp.topk > 0 && !sp.having && !has_ovf && sp.topk <= SIFT_PAR_GROUP_TOPK_MAX && sp.ntopk >= 1;
             if ok {
-                let met = i32::from(sp.topk_item[0].pos >= sp.nkeys);
-                ok = sp.ntopk <= met + sp.nkeys;
+                let met = i32::from(sp.topk_item[0].pos >= sp.keys.count());
+                ok = sp.ntopk <= met + sp.keys.count();
                 sh.gs.topk = sp.topk as u16;
                 sh.gs.order = SIFT_PAR_GROUP_BY_KEY;
                 if ok && met != 0 {
                     let it = &sp.topk_item[0];
-                    if it.pos >= sp.nkeys + sp.naggs {
+                    if it.pos >= sp.keys.count() + sp.naggs {
                         ok = false;
                     } else {
-                        let a_idx = (it.pos - sp.nkeys) as usize;
+                        let a_idx = (it.pos - sp.keys.count()) as usize;
                         let a = &aggs[a_idx];
                         let word: i32 = aggs[..a_idx].iter().map(grp_agg_words).sum();
                         if a.kind == sift_abi::agg::SAGG_COUNT_STAR {

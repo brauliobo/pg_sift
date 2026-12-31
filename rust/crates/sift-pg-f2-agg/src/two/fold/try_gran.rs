@@ -120,7 +120,7 @@ impl RsTwoFoldHost<'_> {
             for c in 0..((&*self.ctx.u).nel.max(0) as usize) {
                 opt_slice_mut(self.ctx.ev[c].valid, TWO_VEC_WORDS).fill(0);
             }
-            for i in 0..((&*self.ctx.outer_spec).nkeys.max(0) as usize) {
+            for i in 0..(&*self.ctx.outer_spec).keys.len() {
                 if !self.ctx.kv_buf[i].valid.is_null() {
                     opt_slice_mut(self.ctx.kv_buf[i].valid, TWO_VEC_WORDS).fill(0);
                 }
@@ -139,7 +139,7 @@ impl RsTwoFoldHost<'_> {
             for c in 0..((&*self.ctx.u).nel.max(0) as usize) {
                 self.ctx.ev[c].len = n as u16;
             }
-            for i in 0..((&*self.ctx.outer_spec).nkeys.max(0) as usize) {
+            for i in 0..(&*self.ctx.outer_spec).keys.len() {
                 (&mut *self.ctx.keyvec[i]).len = n as u16;
             }
             *bs = FromZeros::new_zeroed();
@@ -158,7 +158,7 @@ impl RsTwoFoldHost<'_> {
     ) -> Result<(), SiftError> {
         unsafe {
             let f = &*self.f;
-            let nkeys = (&*self.ctx.outer_spec).nkeys.max(0) as usize;
+            let nkeys = (&*self.ctx.outer_spec).keys.len();
             let nc = f.gran.ncells as usize;
             let mut staged = if !f.keys.is_null() { f.key_mask } else { 0 };
             if staged != 0 {
@@ -365,7 +365,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
     fn copy_reduced_group(&mut self, g: u32, n: u32) {
         unsafe {
             let outer = &*self.ctx.outer_spec;
-            let (nkeys, naggs) = (outer.nkeys.max(0) as usize, outer.naggs.max(0) as usize);
+            let (nkeys, naggs) = (outer.keys.len(), outer.naggs.max(0) as usize);
             let kv = opt_slice(self.red_valid, (g as usize) + 1).get(g as usize).copied().unwrap_or(0);
             for i in 0..nkeys {
                 if ((kv >> (i as u32)) & 1) != 0 {
@@ -531,7 +531,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             }
             let vals = self.cur_vals.add(val_off as usize);
             if take > 1 {
-                let nkeys = (&*self.ctx.outer_spec).nkeys.max(0) as usize;
+                let nkeys = (&*self.ctx.outer_spec).keys.len();
                 for k in 0..nkeys {
                     let v = &mut *self.ctx.keyvec[k];
                     if !get_valid_bit(v.valid, n) {
@@ -737,7 +737,7 @@ impl<'a> RsTwoFoldHost<'a> {
         };
         let period_cache = unsafe { PeriodRowCache::new(ctx) };
         let (need_elem_mask, shared_dim_mask) = unsafe {
-            let nkeys = (&*ctx.outer_spec).nkeys.max(0) as usize;
+            let nkeys = (&*ctx.outer_spec).keys.len();
             let nel = (&*ctx.u).nel.max(0) as usize;
             let mut sd_mask = 0u32;
             let staged = if let Some(fr) = f.as_ref() {

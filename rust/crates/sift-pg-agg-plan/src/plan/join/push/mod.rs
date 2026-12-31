@@ -235,7 +235,7 @@ fn add_push_path(
         {
             return Ok(());
         }
-        let groups = if spec.nkeys == 0 {
+        let groups = if spec.keys.count() == 0 {
             1.0
         } else {
             let gexprs = join_host::ext::group_exprs_of(root.cast())?.cast::<sift_abi::PgList>();

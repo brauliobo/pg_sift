@@ -442,7 +442,6 @@ pub const fn plain_agg_col(attno: i32, typid: u32, scale: i32) -> CSiftAggCol {
         jtype: false,
         jsonb_cast: false,
         jint: false,
-        _pad0: 0,
         src: 0,
         dim: 0,
         slot: 0,

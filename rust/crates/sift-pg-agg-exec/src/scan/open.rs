@@ -1,5 +1,4 @@
 use crate::abi::spec::CSiftAggSpec;
-use crate::common::opt_slice;
 use crate::host::{sift_agg_pgexpr_item, sift_agg_vec_col};
 use crate::par::wordsink::SAGG_SRC_ATTR;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
@@ -58,7 +57,7 @@ pub unsafe fn sift_agg_spec_batch_fits(s: *const CSiftAggSpec, cap: c_int) -> bo
     unsafe {
         let spec = &*s;
         let mut bc = BatchColSet::new(cap as usize);
-        let keys = opt_slice(spec.key, spec.nkeys.max(0) as usize);
+        let keys = &*spec.keys;
         for k in keys {
             push_batch_col(&mut bc, spec, *k);
         }
@@ -115,7 +114,7 @@ pub unsafe fn sift_agg_open_scan_ok(s: *const CSiftAggSpec) -> bool {
         {
             return false;
         }
-        let keys = opt_slice(spec.key, spec.nkeys.max(0) as usize);
+        let keys = &*spec.keys;
         for k in keys {
             if !open_scan_col_ok(k.attno, k.src, k.jleaf, k.derive, k.typid) {
                 return false;
@@ -181,7 +180,7 @@ pub unsafe fn sift_rs_open_scan_bind_slots(
     }
     unsafe {
         let sp = &*spec;
-        for (i, k) in opt_slice(sp.key, sp.nkeys.max(0) as usize).iter().enumerate() {
+        for (i, k) in sp.keys.iter().enumerate() {
             let sl = col_slot(cols, ncols, k);
             if sl < 0 {
                 return false;

@@ -518,7 +518,7 @@ impl HybPlanHost for S1HybPlanHost {
             reads_score,
             score_outside: sc_out,
             or_cols_ok: or_ok,
-            nkeys: sp.nkeys,
+            nkeys: sp.keys.count(),
             nsets: sp.nsets,
         })
     }

@@ -215,7 +215,7 @@ pub(crate) unsafe fn sift_f2e_pg_patch_check_view(
     let fcol_dim: *const c_int = a1.arg7.cast();
     out.patch_attnum_bloom = oa.value0;
     out.patch_attno = oa.arg4.cast();
-    out.nkeys = sp.nkeys;
+    out.nkeys = sp.keys.count();
     out.key_leaf = core::ptr::with_exposed_provenance::<c_int>(a2.value0 as usize);
     out.naggs = sp.naggs;
     out.agg_leaf = core::ptr::with_exposed_provenance::<c_int>(a2.value1 as usize);

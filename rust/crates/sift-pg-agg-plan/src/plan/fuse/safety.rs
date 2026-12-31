@@ -178,7 +178,7 @@ impl PgFuseHost {
         if self.expr_bad(1, core::ptr::null(), s.ord_expr.cast())? {
             return Ok(true);
         }
-        let keys = unsafe { opt_slice(s.key, s.nkeys.max(0) as usize) };
+        let keys = &*s.keys;
         for i in 0..s.nord.clamp(0, 12) as usize {
             let pos = s.ord[i].pos;
             let key_typid = if pos >= 0 && (pos as usize) < keys.len() { keys[pos as usize].typid } else { 0 };

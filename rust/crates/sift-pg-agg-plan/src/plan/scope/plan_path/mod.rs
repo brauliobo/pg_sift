@@ -41,7 +41,7 @@ use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostPlannerInfo, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggCol, CSiftAggSpec};
+use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_scope_plan::plan_core::{rows_counted_ok, summary_shape_ok, topk_shape_ok, validate_topk_tie};
 use sift_scope_plan::spec;
 use sift_vec::scope_plan::path_engine::{
@@ -569,8 +569,7 @@ fn topk_output(pl: &mut CScopePlan, target: *mut sift_abi::PgNode) -> Result<boo
         pl.scan_spec = FromZeros::new_zeroed();
         let _ = exec::set_aggspec_relid((&raw mut pl.scan_spec).cast(), relid)?;
         pl.scan_spec.is_table = pl.index.is_null();
-        let capacity = exprs_iter.len().max(1);
-        pl.scan_spec.key = pg_alloc_typed::<CSiftAggCol>(capacity, true)?;
+        let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
         for e in exprs_iter {
             let is_key = key_var(pl, u2p(e))?;
             let is_var = tag(e)? == 1;
@@ -602,13 +601,11 @@ fn topk_output(pl: &mut CScopePlan, target: *mut sift_abi::PgNode) -> Result<boo
                     what = dwhat;
                 }
             }
-            if pl.scan_spec.nkeys == SIFT_AGG_MAX_KEYS {
+            if pl.scan_spec.keys.count() == SIFT_AGG_MAX_KEYS {
                 return Ok(false);
             }
             let ety = expr_type_mod_coll(e)?.0;
-            crate::guard::opt_slice_mut(pl.scan_spec.key.cast_mut(), capacity)[pl.scan_spec.nkeys as usize] =
-                plain_agg_col(what, ety, 0);
-            pl.scan_spec.nkeys += 1;
+            pl.scan_spec.keys.push(planner, plain_agg_col(what, ety, 0))?;
             let _ = tail::target_list_add((&raw mut pl.fact_tlist).cast(), copy_obj(e)?)?;
         }
         pl.spec.ntopk_dims = pl.ndim_rels;

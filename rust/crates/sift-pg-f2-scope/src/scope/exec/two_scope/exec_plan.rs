@@ -64,7 +64,7 @@ unsafe fn eligible_impl(inner_spec: *const CSiftAggSpec) -> Result<bool, SiftErr
                 return Ok(false);
             }
         }
-        for kc in sift_pg_base::guard::opt_slice(s.key, s.nkeys.max(0) as usize) {
+        for kc in &*s.keys {
             if kc.src == SAGG_SRC_ELEM || (kc.src == SAGG_SRC_DIM && kc.dim == SIFT_AGG_JOINED_DIM) {
                 return Ok(false);
             }
@@ -255,8 +255,8 @@ unsafe fn level_impl(
                 return Ok(false);
             }
             let (outer, ext) = (&*outer_spec, &*ext_p);
-            for i in 0..(outer.nkeys.max(0) as usize) {
-                let k_oid = (*outer.key.add(i)).typid;
+            for i in 0..outer.keys.len() {
+                let k_oid = outer.keys[i].typid;
                 let Some(kb) = check_key_plan(&mut tp, &ext.keys[i], k_oid, !spine_hash.is_null()) else {
                     return Ok(false);
                 };

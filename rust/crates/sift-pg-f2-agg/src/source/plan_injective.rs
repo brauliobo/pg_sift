@@ -245,7 +245,7 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
             } else {
                 !0u32
             };
-            let keys = sift_pg_base::guard::opt_slice(agg_spec.key, agg_spec.nkeys.max(0) as usize);
+            let keys = &*agg_spec.keys;
             let mut kidx = [0usize; SIFT_AGG_MAX_KEYS];
             let mut nk = 0usize;
             let mut need_drv = [false; SIFT_AGG_MAX_DERIVE];

@@ -29,7 +29,7 @@ fn unpack_orderable_spec(priv_list: u64) -> Result<*mut CSiftAggSpec, SiftError>
         host_spec::spec_unpack_impl(list_first(crate::pg::node_ptr(priv_list))?, ptr::null_mut())?.cast();
     let sp = unsafe { &*s };
     let (pavgs, hnum) = unsafe { (sift_agg_spec_path_avgs(s), sift_agg_has_numeric_paths(s)) };
-    if sp.topk > 0 || sp.rows || sp.lock_k > 0 || sp.par_strategy != 0 || sp.nkeys == 0 || pavgs > 0 || hnum {
+    if sp.topk > 0 || sp.rows || sp.lock_k > 0 || sp.par_strategy != 0 || sp.keys.count() == 0 || pavgs > 0 || hnum {
         free_spec_pub(s)?;
         return Ok(ptr::null_mut());
     }
@@ -138,7 +138,7 @@ pub fn free_spec_pub(s: *mut CSiftAggSpec) -> Result<(), SiftError> {
             sp.part_index.cast::<c_void>(),
             sp.part_attno.cast::<c_void>(),
             sp.part_is_table.cast::<c_void>(),
-            sp.key.cast::<c_void>(),
+            if sp.keys.is_empty() { ptr::null_mut() } else { sp.keys.as_ptr().cast_mut().cast::<c_void>() },
             sp.agg.cast::<c_void>(),
             sp.set_mask.cast::<c_void>(),
             sp.func,
@@ -191,7 +191,7 @@ fn order_ext(
                 b.any_expr = false;
                 sp.nord = 0;
                 sp.ord_expr = ptr::null_mut();
-                out = [1, scan_tlist as usize as u64, sp.nkeys as u64, 0];
+                out = [1, scan_tlist as usize as u64, sp.keys.count() as u64, 0];
             }
             2 => {
                 free_spec_pub(b.s)?;
@@ -394,7 +394,7 @@ pub fn order_paths_impl(root: *mut sift_abi::PgNode, out_rel: *mut sift_abi::PgN
                     continue;
                 }
                 for (k, &te) in scan_tl.iter().enumerate() {
-                    if k as i32 >= sp.nkeys {
+                    if k as i32 >= sp.keys.count() {
                         break;
                     }
                     let tex = (read::tle_expr(te)).cast::<c_void>();

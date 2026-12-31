@@ -62,13 +62,13 @@ fn sort_desc(item: &CSiftAggTopKItem) -> Result<bool, SiftError> {
 pub(crate) fn rows_shape(spec: &CSiftAggSpec) -> Result<SiftF1GWalkShapeC, SiftError> {
     let item = &spec.topk_item[0];
     Ok(SiftF1GWalkShapeC {
-        nkeys: spec.nkeys,
-        key: spec.key,
+        nkeys: spec.keys.count(),
+        key: spec.keys.as_ptr(),
         lead: item.pos,
         collid: item.collid,
         desc: sort_desc(item)?,
         nulls_first: item.nulls_first,
-        ties: spec.nkeys > 1 || spec.topk_ties,
+        ties: spec.keys.count() > 1 || spec.topk_ties,
         rows: u64::from(spec.topk),
         skip: spec.skip_rows,
         clauses: ptr::null_mut(),
@@ -455,13 +455,13 @@ pub(crate) unsafe fn finish_order(
     };
     let fold = unsafe { crate::engine::pg::hyb_scope::create_fold(cx, c"sift f1 rows fold", &mut a)? };
     emit.fold.set(fold);
-    let spec_keys = unsafe { opt_slice(spec.key, spec.nkeys.max(0) as usize) };
+    let spec_keys = &*spec.keys;
     let k0 = &spec_keys[spec.topk_item[0].pos as usize];
     let mut hs_box: Option<Box<HeadSink>> = None;
     if totals.is_null() && star.is_null() && next_chunk == 0 {
         let filtered = if is_table { !unsafe { (&*quals).clauses.is_null() } } else { nkeys > 0 };
         if !filtered
-            && spec.nkeys == 1
+            && spec.keys.count() == 1
             && k0.jleaf == 0
             && int_key_type(k0.typid)
             && spec.nderive == 0

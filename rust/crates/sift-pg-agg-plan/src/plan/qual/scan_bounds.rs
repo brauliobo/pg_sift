@@ -341,7 +341,9 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
 pub unsafe extern "C" fn sift_agg_cells_month_key_ok(spec: *const CSiftAggSpec, key_idx: c_int) -> bool {
     unsafe {
         let plan = &*spec;
-        let k = sift_pg_base::guard::opt_slice(plan.key, plan.nkeys as usize)[key_idx as usize];
+        let Some(k) = plan.keys.get(key_idx as usize) else {
+            return false;
+        };
         let (has_bin, status_ok, origin, stride_ok) = match sift_agg_key_bin(spec.cast(), key_idx) {
             None => (false, false, 0, false),
             Some((st, origin, stride_ok)) => (true, st == SDB_OK as i32, origin, stride_ok),

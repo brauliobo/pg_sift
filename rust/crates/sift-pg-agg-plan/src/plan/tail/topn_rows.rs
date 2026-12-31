@@ -18,7 +18,7 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::pg::{
     bms_membership, bms_singleton_member, expr_type_mod_coll, lappend, list_copy_head, list_first, list_len, list_nth,
-    list_ptrs, palloc, run_pg, tag_of,
+    list_ptrs, run_pg, tag_of,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::u2p;
@@ -46,11 +46,11 @@ use crate::plan::tail::topk_hooks::{rows_count_of_impl, rows_k_of_impl};
 use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_seed;
 use crate::plan::unnest::plan::sift_agg_unnest_ready;
 use core::ffi::c_void;
-use core::{mem, ptr};
+use core::ptr;
 use sift_cost::plan_cost::{RowsIndexWalkCostArgs, rows_index_walk_cost, rows_limit_skip_check, rows_served_asks};
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
-use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
+use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 use sift_pg_base::guard;
@@ -64,16 +64,16 @@ fn rows_keys(p: *mut CAggPlan) -> Result<bool, SiftError> {
         if list_len(sc.cast()) > max_items {
             return Ok(false);
         }
-        ap.spec.key = palloc(SIFT_AGG_MAX_KEYS * mem::size_of::<CSiftAggCol>())?.cast();
+        let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
         let has_win = ((q0[0] >> 3) & 1) != 0;
         let q0_3 = crate::pg::node_ptr(q0[3]);
         for sgc in list_ptrs(sc.cast()) {
             let sgc_u = crate::plan::join::pg::u64_p(sgc);
             let e = throwing::sort_expression(sgc_u, q0_3)?;
-            let k_ptr = ap.spec.key.add(ap.spec.nkeys as usize);
+            let mut key = CSiftAggCol::default();
             if tag_of(e) == TAG_CONST
-                || !compile_sort_key_impl(p, e, k_ptr)?
-                || (ap.spec.ntopk == 0 && !has_win && (*k_ptr).attno == SIFT_AGG_SCORE_ATTNO)
+                || !compile_sort_key_impl(p, e, &raw mut key)?
+                || (ap.spec.ntopk == 0 && !has_win && key.attno == SIFT_AGG_SCORE_ATTNO)
             {
                 ap.spec.topk_ties = ap.spec.ntopk > 0;
                 return Ok(ap.spec.topk_ties);
@@ -81,12 +81,12 @@ fn rows_keys(p: *mut CAggPlan) -> Result<bool, SiftError> {
             let sg = nodes::sort_group(sgc_u);
             let idx = ap.spec.ntopk as usize;
             ap.spec.topk_item[idx] = CSiftAggTopKItem {
-                pos: ap.spec.nkeys,
+                pos: ap.spec.keys.count(),
                 sortop: sg[2] as u32,
                 collid: expr_type_mod_coll(e)?.2,
                 nulls_first: (sg[3] & 1) != 0,
             };
-            ap.spec.nkeys += 1;
+            ap.spec.keys.push(planner, key)?;
             ap.spec.ntopk += 1;
         }
         ap.spec.topk_ties = ((q0[0] >> 19) & 1) != 0;
@@ -209,7 +209,7 @@ fn rows_quiet(p: *mut CAggPlan) -> Result<bool, SiftError> {
             }
             14 => {
                 let q = crate::pg::node_ptr(nodes::planner(ap.root.cast())[0]);
-                let lead = unsafe { *ap.spec.key.add(ap.spec.topk_item[0].pos as usize) };
+                let lead = ap.spec.keys[ap.spec.topk_item[0].pos as usize];
                 let sorted = list_copy_head(read::query_sort_clause(q).cast(), ap.spec.ntopk)?;
                 let r0 = nodes::relation(ap.rel.cast());
                 let jrow = !ap.spec.ext.is_null() && unsafe { (*ap.spec.ext).jexpr_row };

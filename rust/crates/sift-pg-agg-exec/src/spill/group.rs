@@ -106,7 +106,7 @@ pub unsafe fn group_slot_keys(
                 if ((key_nulls >> i) & 1) != 0 {
                     continue;
                 }
-                if sift_r3_sp_agg_class(key_typid(g.spec, k)) == (SAGG_C_TEXT as i32) {
+                if sift_r3_sp_agg_class(key_typid(&*g.spec, k)) == (SAGG_C_TEXT as i32) {
                     let mut n = 0u32;
                     sift_pg_base::guard::copy_opt(p, (&raw mut n).cast::<u8>(), 4);
                     *str_in.add(k as usize) = SiftAggStrIn { p: p.add(4).cast::<c_char>(), len: n };
@@ -245,7 +245,7 @@ pub(crate) unsafe fn group_keys_take(
             let idx = k as usize;
             if is_generic(&*g, k) {
                 key[idx] = c_try(|| crate::host::sift_agg_genkeys_get((*g).gkeys, k, &mut at))?;
-            } else if sift_r3_sp_agg_class((*(*(*g).spec).key.add(idx)).typid) == SAGG_C_TEXT as i32 {
+            } else if sift_r3_sp_agg_class((&*(*g).spec).keys[idx].typid) == SAGG_C_TEXT as i32 {
                 let len = at.cast::<u32>().read_unaligned();
                 strings[idx] = SiftAggStrIn { p: at.add(4), len };
                 at = at.add(4 + len as usize);

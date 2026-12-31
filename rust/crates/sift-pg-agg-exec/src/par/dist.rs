@@ -44,7 +44,7 @@ const fn maxalign(n: usize) -> usize {
 pub unsafe fn sift_agg_par_dist_lean(spec: *const CSiftAggSpec) -> bool {
     unsafe {
         let sp = &*spec;
-        for k in opt_slice(sp.key, sp.nkeys.max(0) as usize) {
+        for k in &*sp.keys {
             if sift_agg_key_generic(spec, k) {
                 return false;
             }

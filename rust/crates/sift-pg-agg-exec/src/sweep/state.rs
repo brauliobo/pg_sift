@@ -48,12 +48,12 @@ unsafe fn lead_value(bin: *const u8, v: i64) -> Option<i64> {
 unsafe fn wide_sweep_key(spec: *const u8) -> bool {
     unsafe {
         let sp = &*spec.cast::<CSiftAggSpec>();
-        if sp.nkeys > SIFT_PACK_MAX_KEYS as i32 {
+        if sp.keys.count() > SIFT_PACK_MAX_KEYS as i32 {
             return true;
         }
         let mut bytes = 0u32;
-        for i in 0..(sp.nkeys as usize) {
-            let t = (*sp.key.add(i)).typid;
+        for i in 0..sp.keys.len() {
+            let t = sp.keys[i].typid;
             let w = u32::from(int_width_of_oid(t));
             if w == 0 {
                 return true;
@@ -287,9 +287,9 @@ pub unsafe fn sift_rs_sweep_dist_agg(
     if !ok {
         return -1;
     }
-    let nkeys = spec.nkeys as usize;
+    let nkeys = spec.keys.len();
     for i in 0..nkeys {
-        let cls = agg_class_of_oid(unsafe { (*spec.key.add(i)).typid });
+        let cls = agg_class_of_oid(spec.keys[i].typid);
         if cls != SAGG_C_I32 && cls != SAGG_C_I64 {
             return -1;
         }

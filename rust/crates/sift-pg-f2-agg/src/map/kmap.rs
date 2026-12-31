@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_agg_map_ldim_distinct_ok(m: *const CMapPreagg) -> bool
         }
         let mut pay = [0usize; SIFT_STAR_MAX_PAY];
         let mut np = 0usize;
-        let keys = opt_slice(spec.key, spec.nkeys.max(0) as usize);
+        let keys = &*spec.keys;
         for (i, k) in keys.iter().enumerate() {
             if spec.nsets > 0 && ((common_mask >> i) & 1) == 0 {
                 continue;
@@ -326,7 +326,7 @@ fn collect_kmap_keys(mr: &CMapPreagg, kidx: &mut [usize; SIFT_AGG_MAX_KEYS]) -> 
             common_mask &= sm;
         }
         let mut nk = 0usize;
-        let keys = opt_slice(spec.key, spec.nkeys.max(0) as usize);
+        let keys = &*spec.keys;
         for (i, k) in keys.iter().enumerate() {
             if spec.nsets > 0 && ((common_mask >> i) & 1) == 0 {
                 continue;
@@ -445,7 +445,7 @@ pub(crate) unsafe fn map_dim_kmap_gran_injective_rs(
                                 rmd,
                                 mr.has_count_rows,
                                 mr.dist_rpay.as_ptr(),
-                                (*mr.spec).nkeys,
+                                (*mr.spec).keys.count(),
                                 mr.match_rows,
                                 &mut cmatch,
                             )

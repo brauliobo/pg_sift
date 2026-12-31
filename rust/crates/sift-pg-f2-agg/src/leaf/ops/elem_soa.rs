@@ -234,21 +234,21 @@ pub(crate) unsafe fn sift_f2e_pg_granule_cell_inputs(
     let view = if view_p.is_null() { None } else { Some(unsafe { &*view_p.cast::<CSiftCardStatsViewPrefix>() }) };
     let spec = if spec_p.is_null() { None } else { Some(unsafe { &*spec_p.cast::<CSiftAggSpec>() }) };
     *total_live_out = view.map_or(0, |v| v.total_live_rows);
-    *nkeys_out = spec.map_or(0, |s| s.nkeys);
+    *nkeys_out = spec.map_or(0, |s| s.keys.count());
     *n_out = 0;
     *joints_out = view.map_or(ptr::null(), |v| v.joints);
     *njoints_out = view.map_or(0, |v| v.n_joints);
     let (Some(v), Some(sp)) = (view, spec) else {
         return Ok(());
     };
-    if sp.nkeys == 0 || ix_p.is_null() || v.total_live_rows == 0 {
+    if sp.keys.count() == 0 || ix_p.is_null() || v.total_live_rows == 0 {
         return Ok(());
     }
     let ix_m = ix_p.cast_mut();
     let view_m = view_p.cast_mut();
     let leaves_sl = unsafe { opt_slice_mut(leaves_out, SIFT_CARD_MAX_PREDS) };
     let ndvs_sl = unsafe { opt_slice_mut(ndvs_out, SIFT_CARD_MAX_PREDS) };
-    let keys_sp = unsafe { opt_slice(sp.key, sp.nkeys.max(0) as usize) };
+    let keys_sp = &*sp.keys;
     let mut nk = 0usize;
     for key in keys_sp {
         if nk >= SIFT_CARD_MAX_PREDS {

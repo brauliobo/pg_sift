@@ -66,7 +66,7 @@ pub unsafe extern "C" fn sift_agg_par_distinct_why(sp: *const CSiftAggSpec) -> *
             ht |= agg_has_record_tail(&*a);
         }
         let max_d = sift_host_limit_get(c"par_dist".as_ptr(), u16::MAX as i64) as u32;
-        sift_rs_par_distinct_why(nd, ht, sp.nkeys, sp.nsets, max_d)
+        sift_rs_par_distinct_why(nd, ht, sp.keys.count(), sp.nsets, max_d)
     }
 }
 unsafe fn stmt_ser_why(
@@ -553,7 +553,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 pairs: 0.0,
                 topk: sp.topk,
                 values: false,
-                nkeys: sp.nkeys,
+                nkeys: sp.keys.count(),
             };
             pk.serial_ms = pk.scan_ms
                 + if groups >= COLD_GROUPS { pk.rows * cold_ns(root, rel.cast(), &raw const sp)? / 1e6 } else { 0.0 };
@@ -584,7 +584,7 @@ pub unsafe extern "C" fn sift_agg_par_add_path(
                 has_distinct: pk.values,
                 force: sift_agg_par_min_rows == 0,
                 max_workers: max_w,
-                nkeys: sp.nkeys,
+                nkeys: sp.keys.count(),
                 nsets: sp.nsets,
                 _pad0: [0; 8],
                 est_rows: rel_rows,

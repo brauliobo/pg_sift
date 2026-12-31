@@ -137,12 +137,12 @@ unsafe fn plan_source(
 pub unsafe fn par_keys_of(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CParShape) -> bool {
     unsafe {
         let (spec, sh) = (&*sp, &mut *sh);
-        sh.nk = spec.nkeys;
+        sh.nk = spec.keys.count();
         let max_keys = sift_host_limit_get(c"par_group_keys".as_ptr(), SIFT_PAR_GROUP_MAX_KEYS as i64) as i32;
-        if spec.nkeys > max_keys {
+        if spec.keys.count() > max_keys {
             return false;
         }
-        let keys = opt_slice(spec.key, spec.nkeys.max(0) as usize);
+        let keys = &*spec.keys;
         for (i, k) in keys.iter().enumerate() {
             let cls = agg_class_of_oid(k.typid);
             let is_text = cls == SAGG_C_TEXT;
@@ -302,7 +302,7 @@ pub unsafe fn sift_rs_par_grp_shape_core(
 ) -> bool {
     unsafe {
         let (spec, sh) = (&*sp, &mut *sh);
-        if !par_spec_base_ok(spec) || spec.naggs < 1 || spec.nkeys < 1 || !par_keys_of(sp, first, sh) {
+        if !par_spec_base_ok(spec) || spec.naggs < 1 || spec.keys.count() < 1 || !par_keys_of(sp, first, sh) {
             return false;
         }
         let (mut has_int, mut has_ovf) = (false, false);

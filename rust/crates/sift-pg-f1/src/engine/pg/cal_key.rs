@@ -111,7 +111,7 @@ unsafe fn cal_key_open_impl(
 ) -> Result<*mut SiftF1CalKeyC, SiftError> {
     unsafe {
         let spec = &*spec_p;
-        let key = &*spec.key;
+        let key = &spec.keys[0];
         let bin = sift_agg_key_bin_ptr(spec, 0);
         let d_idx = key.derive;
         let d = if d_idx > 0 { ptr::from_ref(&spec.derive[(d_idx - 1) as usize]) } else { ptr::null() };

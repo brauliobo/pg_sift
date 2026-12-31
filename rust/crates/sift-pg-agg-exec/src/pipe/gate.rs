@@ -28,7 +28,7 @@ pub unsafe fn sift_rs_pipe_bind_cells(
         let Some(spec) = pv.spec() else {
             return false;
         };
-        let nkeys = spec.nkeys.max(0) as usize;
+        let nkeys = spec.keys.len();
         let nvec = spec.vectors();
         let fact_s = opt_slice(fact, pv.nfact());
         let key_slots = pv.key_slots();

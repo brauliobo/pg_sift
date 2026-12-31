@@ -349,7 +349,7 @@ pub unsafe fn group_compact_key_datums_rs(
     unsafe {
         let (g_r, set_r) = (&*g, &*set);
         let c = &*set_r.cmp;
-        let keys = opt_slice((*g_r.spec).key, (*g_r.spec).nkeys.max(0) as usize);
+        let keys = &*(*g_r.spec).keys;
         for (i, &ki) in set_r.kidx[..set_r.nk as usize].iter().enumerate() {
             let k = ki as usize;
             if ((want >> k) & 1) == 0 {

@@ -636,7 +636,7 @@ fn compile_bin(p: *mut CAggPlan, e: *mut sift_abi::PgNode, k: *mut CSiftAggCol) 
         let ap = unsafe { &mut *p };
         let idx = ap.spec.nbins as usize;
         ap.spec.bin[idx] = CSiftAggBin {
-            key: ap.spec.nkeys,
+            key: ap.spec.keys.count(),
             stride_us: trunc_us,
             origin: 0,
             date_source,
@@ -695,7 +695,7 @@ fn compile_bin(p: *mut CAggPlan, e: *mut sift_abi::PgNode, k: *mut CSiftAggCol) 
     let ap = unsafe { &mut *p };
     let idx = ap.spec.nbins as usize;
     ap.spec.bin[idx] =
-        CSiftAggBin { key: ap.spec.nkeys, stride_us, origin, date_source: false, out_date: false, status };
+        CSiftAggBin { key: ap.spec.keys.count(), stride_us, origin, date_source: false, out_date: false, status };
     ap.spec.nbins += 1;
     Ok(true)
 }
@@ -707,18 +707,18 @@ pub fn affine_key(p: *mut CAggPlan, e: u64) -> Result<bool, SiftError> {
     let ap = unsafe { &mut *p };
     let gsets = read::query_grouping_sets(crate::pg::node_ptr(nodes::planner(ap.root.cast())[0])).cast::<c_void>();
     let base_ok = !v.is_null()
-        && ap.spec.nkeys > 0
+        && ap.spec.keys.count() > 0
         && gsets.is_null()
         && cols_api::plan_column_rs(p.cast(), v, false, (&raw mut base).cast())?;
-    let (k0_att, k0_der, k0_typ) = if ap.spec.nkeys > 0 {
-        let k0 = unsafe { *ap.spec.key };
+    let (k0_att, k0_der, k0_typ) = if ap.spec.keys.count() > 0 {
+        let k0 = ap.spec.keys[0];
         (k0.attno, k0.derive, k0.typid)
     } else {
         (0, 0, 0)
     };
     let (ok, lo, hi) = affine_key_prepare(AffineKeyPrepareArgs {
         has_var: !v.is_null(),
-        nkeys: ap.spec.nkeys,
+        nkeys: ap.spec.keys.count(),
         has_sets: !gsets.is_null(),
         base_ok,
         base_attno: base.attno,

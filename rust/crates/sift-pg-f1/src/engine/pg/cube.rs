@@ -93,7 +93,7 @@ unsafe fn cube_extract_body(
         || !a.star.is_null()
         || !a.gate.is_null()
         || a.stats.is_null()
-        || spec.nkeys > 2
+        || spec.keys.count() > 2
         || !unsafe { sift_agg_spec_cube_aggs(a.spec.cast(), true) }
     {
         return Ok(false);
@@ -118,16 +118,16 @@ unsafe fn cube_extract_body(
         }
         out.group = a.group;
         out.stats = a.stats;
-        out.nkeys = spec.nkeys;
+        out.nkeys = spec.keys.count();
         out.dist_leaf = -1;
         out.offer_tramp = cube_offer_tramp;
-        if spec.nkeys == 1 && !sift_agg_key_cubeable(a.spec.cast(), 0) {
+        if spec.keys.count() == 1 && !sift_agg_key_cubeable(a.spec.cast(), 0) {
             out.cal_key = (sift_f1_cal_key_open(cx, spec, lay, &mut out.key_leaf[0])).cast();
             if out.cal_key.is_null() {
                 return Ok(false);
             }
         } else {
-            for (i, k) in (opt_slice(spec.key, spec.nkeys.max(0) as usize)).iter().enumerate() {
+            for (i, k) in spec.keys.iter().enumerate() {
                 let l = sift_f1_att_leaf(lay, k.attno);
                 let cls = sift_agg_class(k.typid) as u32;
                 out.key_text[i] = cls == SAGG_C_TEXT;
@@ -164,7 +164,7 @@ unsafe fn cube_extract_body(
                     lin: lin_p,
                 };
                 if dst.sketch {
-                    if spec.nkeys > 0 || !leaf_plain(l) || !pa.hll[((*l).id) as usize] {
+                    if spec.keys.count() > 0 || !leaf_plain(l) || !pa.hll[((*l).id) as usize] {
                         return Ok(false);
                     }
                     continue;
@@ -206,7 +206,7 @@ unsafe fn cube_extract_body(
                         return Ok(false);
                     }
                     *agg_text.add(j) = lref.vtype == SCV_CODE;
-                    if spec.nkeys > 0 {
+                    if spec.keys.count() > 0 {
                         if !(lref.id == out.key_leaf[0] && out.cal_key.is_null()) {
                             return Ok(false);
                         }
@@ -222,7 +222,7 @@ unsafe fn cube_extract_body(
                 if (dst.linear && !leaf_int(l)) || ((ac.kind == SAGG_SUM || ac.kind == SAGG_AVG) && cls == SAGG_C_F64) {
                     return Ok(false);
                 }
-                if spec.nkeys > 0 && !l.is_null() && (*l).id == out.key_leaf[0] && ac.kind != SAGG_COUNT {
+                if spec.keys.count() > 0 && !l.is_null() && (*l).id == out.key_leaf[0] && ac.kind != SAGG_COUNT {
                     return Ok(false);
                 }
                 if matches!(ac.kind, SAGG_MIN | SAGG_MAX | SAGG_SUM | SAGG_AVG) && cls == SAGG_C_TEXT {

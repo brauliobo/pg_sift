@@ -92,10 +92,10 @@ pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -
         || !sp.jsonqual.is_null()
         || sp.text_indexoid != 0
         || sp.naggs < 0
-        || (sp.naggs == 0 && sp.nkeys == 0)
+        || (sp.naggs == 0 && sp.keys.count() == 0)
         || sp.naggs > SIFT_PAR_WORD_AGGS as c_int
         || sp.topk != 0
-        || sp.nkeys > max_keys
+        || sp.keys.count() > max_keys
         || x.series.lo > 0
         || x.elem.semi
         || !x.resid.is_null()
@@ -107,9 +107,9 @@ pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -
         return None;
     }
     *sh = FromZeros::new_zeroed();
-    sh.nk = sp.nkeys;
+    sh.nk = sp.keys.count();
     let mut plan = UnParPlan {
-        nk: sp.nkeys as usize,
+        nk: sp.keys.len(),
         nsum: 0,
         naggs: sp.naggs as usize,
         strs_mask: 0,
@@ -174,8 +174,8 @@ pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -
             plan.parent_dim_mask |= 1u32 << d;
         }
     }
-    let key_slots = unsafe { opt_slice(p.key_slot, sp.nkeys as usize) };
-    for (i, c) in unsafe { opt_slice(sp.key, sp.nkeys as usize) }.iter().enumerate() {
+    let key_slots = unsafe { opt_slice(p.key_slot, sp.keys.len()) };
+    for (i, c) in sp.keys.iter().enumerate() {
         let cls = agg_class_of_oid(c.typid);
         if unsafe { sift_agg_key_generic(u.spec, c) } {
             return None;
@@ -253,7 +253,7 @@ pub(super) fn build_par_plan(u_ptr: *const CUnRun, sh: &mut CSiftParWordShape) -
             return None;
         }
     }
-    sh.gs.nk = sp.nkeys.max(1) as u8;
+    sh.gs.nk = sp.keys.count().max(1) as u8;
     sh.gs.nsum = sh.nsum as u8;
     plan.nsum = sh.nsum as usize;
     plan.strs_mask = u64::from(sh.gs.strs);

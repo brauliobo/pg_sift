@@ -266,9 +266,7 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
         let has_group = !sift_pg_base::sys::pg_query_group_clause(parse).is_null();
         let pgc = sift_pg_base::sys::pg_planner_groups(t.root.cast());
         let nge = list_len(t.group_exprs);
-        let key_raw =
-            crate::common::pg_alloc_bytes(ptr::null_mut(), (nge.max(1) as usize) * size_of::<CSiftAggCol>(), 0, true)?;
-        (*t.spec).key = key_raw.cast::<CSiftAggCol>();
+        let planner = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
         t.sorted = !sets && has_sort;
         let mut pgc_it = crate::abi::pg_leaves::list_iter_ptr::<u8>(pgc.cast());
         for e in crate::abi::pg_leaves::list_iter_ptr::<u8>(t.group_exprs.cast()).take(nge as usize) {
@@ -277,12 +275,12 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
             if non_null_constant && !sets {
                 continue;
             }
-            let nkeys = (*t.spec).nkeys;
+            let nkeys = (*t.spec).keys.count();
             let ok = if (nkeys as usize) < SIFT_AGG_MAX_KEYS && cell_expr_ok(t, e.cast())? {
                 let k = input_col(t, e.cast())?;
                 let supported = super::ops::key_supported(k.typid, k.collid, k.scale as i16)?;
                 if supported {
-                    *(*t.spec).key.add(nkeys as usize) = k;
+                    (*t.spec).keys.push(planner, k)?;
                     true
                 } else {
                     false
@@ -295,15 +293,13 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
                 return refused(t, AGG_REFUSE_KEY, &format!("the outer key {knum} is not one the node groups by"));
             }
 
-            (*t.spec).nkeys += 1;
-
             super::ops::add_target(&mut t.scan_tlist, e.cast())?;
             if let Some(sgc) = pgc_it.next() {
                 let nf = sift_pg_base::sys::pg_sgc_nulls_first(sgc.cast());
                 let sortop = sift_pg_base::sys::pg_sgc_sortop(sgc.cast());
                 t.sorted &= sortop != 0;
                 let (_, _, _, coll) = pg_expr_type_info(e)?;
-                let mut item = pg_lappend_int(ptr::null_mut(), (*t.spec).nkeys)?;
+                let mut item = pg_lappend_int(ptr::null_mut(), (*t.spec).keys.count())?;
                 item = pg_lappend_int(item, sortop as c_int)?;
                 item = pg_lappend_int(item, coll as c_int)?;
                 item = pg_lappend_int(item, c_int::from(nf))?;
@@ -311,7 +307,7 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan) -> Result<bool, SiftError> {
             }
         }
 
-        (*t.spec).constant_groups = (*t.spec).nkeys == 0 && has_group && !sets;
+        (*t.spec).constant_groups = (*t.spec).keys.count() == 0 && has_group && !sets;
         Ok(true)
     }
 }

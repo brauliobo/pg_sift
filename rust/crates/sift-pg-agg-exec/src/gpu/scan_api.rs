@@ -496,7 +496,7 @@ fn fill_cfg(
         let s = q.spec.as_ref();
         if let Some(sp) = s {
             for (b, slot) in bin_slots.iter_mut().enumerate().take(sp.nbins.max(0) as usize) {
-                let k = (*sp.key.add(sp.bin[b].key as usize)).attno;
+                let k = sp.keys[sp.bin[b].key as usize].attno;
                 *slot = query_slot(q, c_int::from(k));
             }
         }
@@ -522,7 +522,7 @@ fn fill_cfg(
             nbins: s.map_or(0, |sp| sp.nbins),
             bin_slots: bin_slots.as_ptr(),
             affine: s.is_some_and(|sp| sp.affine),
-            aff_slot: s.filter(|sp| sp.affine).map_or(-1, |sp| query_slot(q, c_int::from((*sp.key).attno))),
+            aff_slot: s.filter(|sp| sp.affine).map_or(-1, |sp| query_slot(q, c_int::from(sp.keys[0].attno))),
             aff_lo: s.map_or(0, |sp| sp.aff_lo),
             aff_hi: s.map_or(0, |sp| sp.aff_hi),
             job_nkeys: h.jobs[0].nkeys,

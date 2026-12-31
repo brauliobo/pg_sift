@@ -397,7 +397,7 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
             || sr.affine
             || sr.tid_range
             || !sr.indexqual.is_null()
-            || (sr.naggs == 0 && sr.nkeys == 0)
+            || (sr.naggs == 0 && sr.keys.count() == 0)
             || xr.ntests != 0
             || xr.elem.left
             || xr.elem.semi
@@ -465,8 +465,8 @@ pub(crate) unsafe fn map_list_lookup_init_rs(
         }
         dims |= ext.mapped_notnull_elem_mask | ext.mapped_null_elem_mask | ext.mapped_elem_where_cols;
         let (mut key_lookup_dims, mut has_month) = (0u32, false);
-        for i in 0..(sr.nkeys.max(0) as usize) {
-            let k = &*sr.key.add(i);
+        for i in 0..sr.keys.len() {
+            let k = &sr.keys[i];
             let no_bin = map_key_bin(&*spec, i as c_int).is_null();
             if rdim >= 0
                 && k.derive == 0

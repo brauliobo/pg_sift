@@ -281,7 +281,7 @@ pub unsafe fn sift_rs_un_computes_only_months(spec: *const CSiftAggSpec) -> bool
     unsafe {
         let s = &*spec;
         let bins = &s.bin[..s.nbins.clamp(0, 32) as usize];
-        let keys = opt_slice(s.key, s.nkeys.max(0) as usize);
+        let keys = &*s.keys;
         let derives = &s.derive[..s.nderive.clamp(0, 64) as usize];
         for b in bins {
             let kidx = b.key as usize;
@@ -518,7 +518,7 @@ pub unsafe fn sift_rs_un_cells_spec_header_ok(
             sp.tid_range,
             !sp.indexqual.is_null(),
             sp.naggs,
-            sp.nkeys,
+            sp.keys.count(),
             has_ext,
             unnest,
             group_leaf,
@@ -592,7 +592,7 @@ pub unsafe fn sift_rs_exec_init_path_avg_probe(
         let mut p = *sp;
         p.agg = aggs_out;
         p.naggs = n as i32;
-        p.nkeys = 0;
+        p.keys = Default::default();
         p.nbins = 0;
         p.nsets = 0;
         p.ntopk = 0;

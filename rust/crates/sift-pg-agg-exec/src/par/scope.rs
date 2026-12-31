@@ -86,7 +86,7 @@ pub unsafe extern "C" fn sift_agg_par_shareable(sp: *const CSiftAggSpec) -> bool
                     return Ok(false);
                 }
             }
-            for k in opt_slice(s.key, s.nkeys.max(0) as usize) {
+            for k in &*s.keys {
                 if sift_agg_key_generic(sp, k) {
                     return Ok(false);
                 }

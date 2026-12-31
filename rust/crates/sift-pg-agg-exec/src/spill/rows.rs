@@ -19,7 +19,7 @@ unsafe fn rows_of(g: *mut CSiftAggGroup) -> Result<*mut AggRows, sift_host::Sift
             return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::Invariant { msg }));
         }
         let spec = (*g).spec;
-        let nkeys = (*spec).nkeys;
+        let nkeys = (*spec).keys.count();
         let nvec = sift_r3_rw_spec_nvec(spec.cast());
         let nslots = nkeys + nvec;
         let (mut rs_void, mut cx, mut slot_p) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
@@ -169,7 +169,7 @@ unsafe fn put_row(
         put_bytes(rec, &0u32.to_ne_bytes())?;
         put_bytes(rec, &s.to_ne_bytes())?;
         put_bytes(rec, &hash.to_ne_bytes())?;
-        let nkeys = (*g.spec).nkeys;
+        let nkeys = (*g.spec).keys.count();
         for i in 0..rs.nslots {
             let v = if i < nkeys { *keyvec.add(i as usize) } else { *argvec.add((i - nkeys) as usize) };
             if v.is_null() {

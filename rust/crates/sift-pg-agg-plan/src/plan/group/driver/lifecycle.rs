@@ -69,7 +69,7 @@ pub unsafe fn group_new_run(
             grp.may_overflow |= group_call_may_overflow(sp.agg.add(j).cast());
             grp.merge_raises |= merge_may_raise(call.kind, call.arg.typid, exact_float());
         }
-        let all = all_keys_mask(sp.nkeys);
+        let all = all_keys_mask(sp.keys.count());
         for s in 0..(grp.nsets.max(0) as usize) {
             let set_ptr = grp.set.add(s);
             let st = &mut *set_ptr;
@@ -77,19 +77,14 @@ pub unsafe fn group_new_run(
                 if sp.nsets == 0 { all } else { sift_pg_base::guard::opt_slice(sp.set_mask, sp.nsets as usize)[s] };
             st.owner = g;
             st.mask = mask;
-            for i in 0..(sp.nkeys.max(0) as usize) {
+            for i in 0..sp.keys.len() {
                 if ((mask >> i) & 1) != 0 {
                     st.kidx[st.nk as usize] = i as i32;
                     st.nk += 1;
                 }
             }
             st.packed = pack_plan_set(sp, st);
-            st.wide = !st.packed
-                && (st.nk > 1
-                    || (st.nk == 1
-                        && is_text_oid(
-                            sift_pg_base::guard::opt_slice(sp.key, sp.nkeys as usize)[st.kidx[0] as usize].typid,
-                        )));
+            st.wide = !st.packed && (st.nk > 1 || (st.nk == 1 && is_text_oid(sp.keys[st.kidx[0] as usize].typid)));
             st.plain_row = !sp.constant_groups;
             let mut sa = CGrpArgs { g, set: set_ptr, ..CGrpArgs::default() };
             host_set_init_alloc(&mut sa)?;
@@ -199,7 +194,7 @@ pub(crate) unsafe fn tables_next_inner(
     unsafe {
         let grp = &mut *g;
         let spec = &*grp.spec;
-        let nkeys = spec.nkeys.max(0) as usize;
+        let nkeys = spec.keys.len();
         let naggs = spec.naggs.max(0) as usize;
         loop {
             while grp.cur < grp.nsets {

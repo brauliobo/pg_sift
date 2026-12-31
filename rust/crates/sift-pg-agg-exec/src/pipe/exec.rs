@@ -203,7 +203,7 @@ pub unsafe fn bind_batch_vecs(p: &mut CSiftAggPipe, b: &mut CSiftAggPipeBatch) {
         let Some(sp) = pv.spec() else {
             return;
         };
-        let nkeys = sp.nkeys.max(0) as usize;
+        let nkeys = sp.keys.len();
         let key_slots = pv.key_slots();
         let nvec = sp.vectors();
         let arg_slots = pv.arg_slots(nvec);
@@ -414,10 +414,9 @@ pub unsafe extern "C" fn sift_agg_key_takes_nan(spec: *const CSiftAggSpec, i: c_
         if sp.rows {
             return true;
         }
-        let typid = (*sp.key.add(i as usize)).typid;
         let mut base = 0u32;
         pg_run_void(|| {
-            base = pg_base_type(typid)?;
+            base = pg_base_type(sp.keys[i as usize].typid)?;
             Ok(())
         });
         base == NUMERICOID
@@ -522,7 +521,7 @@ pub unsafe fn pipe_new_inner(
                 r_typbyval[s] = by_value;
             }
         }
-        let nkeys = (sp.nkeys.max(0) as usize).max(1);
+        let nkeys = sp.keys.len().max(1);
         let nvec = sp.vectors().max(1);
         pr.key_slot = pg_alloc_in::<c_int>(cx.cast(), nkeys, 0, false)?;
         pr.arg_slot = pg_alloc_in::<c_int>(cx.cast(), nvec, 0, false)?;
@@ -592,7 +591,7 @@ pub unsafe extern "C" fn sift_agg_pipe_clone(
         cr.part = pr.part;
         cr.fslot = pr.fslot;
         let sp = &*pr.spec;
-        let nkeys = (sp.nkeys.max(0) as usize).max(1);
+        let nkeys = sp.keys.len().max(1);
         let nvec = sp.vectors().max(1);
         sift_pg_base::guard::copy_opt(pr.key_slot, cr.key_slot, nkeys);
         sift_pg_base::guard::copy_opt(pr.arg_slot, cr.arg_slot, nvec);

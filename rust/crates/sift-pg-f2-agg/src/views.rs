@@ -225,7 +225,7 @@ impl<'a> ParView<'a> {
 
     #[inline]
     pub fn key_leaves(&self) -> &'a [c_int] {
-        let nkeys = self.spec.map_or(0, |s| (s.nkeys.max(0) as usize).min(self.raw.key_leaf.len()));
+        let nkeys = self.spec.map_or(0, |s| s.keys.len().min(self.raw.key_leaf.len()));
         &self.raw.key_leaf[..nkeys]
     }
 

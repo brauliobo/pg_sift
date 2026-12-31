@@ -169,7 +169,7 @@ pub(crate) unsafe fn batch_reset_impl(m: *mut CMapPreagg) {
             sift_pg_base::guard::opt_slice_mut(*u.em.out_valid.add(slot), VEC_WORDS).fill(0);
         }
         if mr.use_month_cells {
-            let nkeys = (*mr.spec).nkeys.max(0) as usize;
+            let nkeys = (&*mr.spec).keys.len();
             for i in 0..nkeys.min(SIFT_AGG_MAX_KEYS) {
                 if mr.rpay[i] >= 0 {
                     mr.rvec[i].all_valid = false;

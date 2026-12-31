@@ -355,9 +355,9 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                 mr.dim_ctx.kdim_req = req;
             }
         }
-        let nkeys = spec.nkeys.clamp(0, SIFT_AGG_MAX_KEYS as i32) as usize;
+        let nkeys = spec.keys.count().clamp(0, SIFT_AGG_MAX_KEYS as i32) as usize;
         let key_slots = opt_slice(pipe.key_slot, nkeys);
-        for (i, k) in opt_slice(spec.key, nkeys).iter().enumerate() {
+        for (i, k) in spec.keys[..nkeys].iter().enumerate() {
             if let Some(bin) = map_key_bin(spec, i as i32).as_ref() {
                 let ks = key_slots[i] as usize;
                 mr.month_key_idx = i as i32;
@@ -458,7 +458,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                 ptr::null(),
             );
         }
-        for (i, k) in opt_slice(spec.key, nkeys).iter().enumerate() {
+        for (i, k) in spec.keys[..nkeys].iter().enumerate() {
             if k.derive == 0
                 && k.src == SAGG_SRC_ATTR
                 && !sift_pg_map_cells_month_key_ok(mr.spec, i as i32)
@@ -497,7 +497,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
                 return false;
             }
             mr.dim_ctx.ldim_req = lreq;
-            for k in opt_slice(spec.key, nkeys) {
+            for k in &spec.keys[..nkeys] {
                 if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == mr.dim_ctx.ldim {
                     mr.dim_ctx.ldim_pay_used |= 1u32 << (k.slot as u32);
                 }
@@ -540,7 +540,7 @@ pub(crate) unsafe fn map_dim_init_rs(m: *mut CMapPreagg, err: *mut SiftErrBuf) -
         }
         if mr.dim_ctx.kdim >= 0 {
             let npay = ux.dim[mr.dim_ctx.kdim as usize].npay;
-            for k in opt_slice(spec.key, nkeys) {
+            for k in &spec.keys[..nkeys] {
                 if k.derive == 0 && k.src == SAGG_SRC_DIM && k.dim == mr.dim_ctx.kdim {
                     if k.slot < 0 || k.slot >= SIFT_STAR_MAX_PAY as i32 || k.slot >= npay {
                         return false;

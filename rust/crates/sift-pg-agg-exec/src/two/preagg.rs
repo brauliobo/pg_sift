@@ -98,8 +98,8 @@ unsafe fn two_spine_unique_for_outer(st: &CTwoStateTail, hash: *mut CTwoHash) ->
         let mut exprs: *mut PgList = ptr::null_mut();
         let mut colls = [0u32; SIFT_AGG_MAX_KEYS];
         let mut n = 0usize;
-        for k in 0..spec.nkeys {
-            let key = &*spec.key.add(k as usize);
+        for k in 0..spec.keys.count() {
+            let key = &spec.keys[k as usize];
             if key.derive != 0
                 || c_int::from(key.attno) < 1
                 || c_int::from(key.attno) > nin

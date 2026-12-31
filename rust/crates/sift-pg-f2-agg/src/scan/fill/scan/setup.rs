@@ -369,9 +369,9 @@ unsafe fn setup_spec(s: *mut CAggScan, first: *const c_int, headerless: bool) ->
         let x = spec.ext;
         let fvec = spec.filter_vec();
         let nvec = spec.vectors();
-        let keyvec = opt_slice_mut(keyvec_ptr, spec.nkeys.max(0) as usize);
+        let keyvec = opt_slice_mut(keyvec_ptr, spec.keys.len());
         let argvec = opt_slice_mut(argvec_ptr, nvec);
-        for (i, &kcol) in opt_slice(spec.key, spec.nkeys.max(0) as usize).iter().enumerate() {
+        for (i, &kcol) in spec.keys.iter().enumerate() {
             if reads_fact(&kcol) && !sourceless(&*s, &kcol)? {
                 let k_ok = x.is_null() && (!spec.rows || sift_agg_rows_code_key(spec, i as c_int));
                 let takes_nan = sift_agg_key_takes_nan(spec, i as c_int);
@@ -562,7 +562,7 @@ pub(crate) unsafe fn scan_setup_impl(
         sr.cols_cap = planned_col_slots(sr, first)?;
         sr.cols = host_alloc_in(ptr::null_mut(), (sr.cols_cap.max(1) as usize) * size_of::<CAggCol>(), 8, true)
             .cast::<CAggCol>();
-        sr.keyvec = host_alloc_in(ptr::null_mut(), (spec.nkeys.max(1) as usize) * size_of::<*mut CSiftVec>(), 8, true)
+        sr.keyvec = host_alloc_in(ptr::null_mut(), spec.keys.len().max(1) * size_of::<*mut CSiftVec>(), 8, true)
             .cast::<*mut CSiftVec>();
         sr.argvec =
             host_alloc_in(ptr::null_mut(), nvec.max(1) * size_of::<*mut CSiftVec>(), 8, true).cast::<*mut CSiftVec>();

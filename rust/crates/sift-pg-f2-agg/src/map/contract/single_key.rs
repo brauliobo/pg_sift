@@ -164,7 +164,7 @@ pub(crate) unsafe fn detect_single_key_map_spec(
                 return None;
             }
         }
-        for k in sift_pg_base::guard::opt_slice(sr.key, sr.nkeys.max(0) as usize) {
+        for k in &*sr.keys {
             if !collect_col(k) {
                 return None;
             }

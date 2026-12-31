@@ -200,7 +200,7 @@ pub(crate) unsafe fn two_preagg_month_matches(
             d,
             true,
             ctx.rpay.as_ptr(),
-            (&*ctx.outer_spec).nkeys,
+            (&*ctx.outer_spec).keys.count(),
             rows,
             nmatch,
         ) && *nmatch > 0

@@ -118,7 +118,7 @@ unsafe fn keys_label(t: *const CTwoPlan) -> Result<*mut u8, SiftError> {
     let mut keys: *mut u8 = ptr::null_mut();
     unsafe {
         let t = &*t;
-        let nk = (*t.spec).nkeys;
+        let nk = (*t.spec).keys.count();
         for te in list_iter_ptr::<u8>(t.scan_tlist.cast()).take(nk as usize) {
             let e = stripped(u64_p(node_fields(8, te)?[0]))?;
             let c = arm_col(&*(t), &*(t.arm), e)?;
@@ -143,7 +143,7 @@ unsafe fn keys_label(t: *const CTwoPlan) -> Result<*mut u8, SiftError> {
 unsafe fn outer_key(t: *const CTwoPlan, a: &CTwoArm, g: *mut u8) -> Result<bool, SiftError> {
     unsafe {
         let t = &*t;
-        let nk = (*t.spec).nkeys;
+        let nk = (*t.spec).keys.count();
         let sg = stripped(g)?;
         for te in list_iter_ptr::<u8>(t.scan_tlist.cast()).take(nk as usize) {
             let e = stripped(u64_p(node_fields(8, te)?[0]))?;
@@ -277,7 +277,7 @@ pub(super) unsafe fn sift_two_labels(t: *const CTwoPlan) -> Result<*mut sift_abi
         let cl = c_try(|| makeString(cl_s))?;
         let mut al: *mut u8 = ptr::null_mut();
         let t = &*t;
-        let nk = (*t.spec).nkeys as usize;
+        let nk = (&*t.spec).keys.len();
         let na = (*t.spec).naggs as usize;
         for te in list_iter_ptr::<u8>(t.scan_tlist.cast()).skip(nk).take(na) {
             let expr: *mut u8 = u64_p(node_fields(8, te)?[0]);

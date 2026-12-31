@@ -132,7 +132,7 @@ pub(crate) unsafe fn filter_proof_setup_impl(s: *mut CAggScan) -> Result<(), Sif
                 c.non_filter_use = true;
             }
         }
-        for &kv in opt_slice(sr.keyvec, spec.nkeys.max(0) as usize) {
+        for &kv in opt_slice(sr.keyvec, spec.keys.len()) {
             mark_vec_non_filter(sr, kv);
         }
         for bn in opt_slice(sr.bins, sr.nbins.max(0) as usize) {
@@ -558,7 +558,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 lazy_jexpr = true;
             }
         }
-        for &ks in opt_slice(p.key_slot, spec.nkeys.max(0) as usize) {
+        for &ks in opt_slice(p.key_slot, spec.keys.len()) {
             if gcol >= 0 {
                 break;
             }

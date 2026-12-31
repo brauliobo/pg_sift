@@ -3,6 +3,9 @@ use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::{invoke, pg};
 use crate::plan::pb::backend::run::*;
+use crate::plan::tail::plan::place_date_shift_keys;
+use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::{get_am_name, pnstrdup};
 pub(crate) struct WhyRow {
@@ -449,24 +452,21 @@ pub(crate) fn place_keys(
     if r.action == 0 {
         return Ok(false);
     }
-    let mut add_base = false;
-    let mut add_shift = false;
-    let ok = unsafe {
-        crate::plan::tail::plan::sift_rs_pt_date_shift_place_keys(
-            r.query.cast(),
-            r.sql.cast(),
-            r.hook & 1 != 0,
-            r.statement.cast(),
-            r.hook & 2 != 0,
-            &raw mut add_base,
-            &raw mut add_shift,
-        )
+    // SAFETY: the plan hook answers with the spec and the columns of the plan it was asked about, or null.
+    let placed = unsafe {
+        let (Some(spec), Some(base_col)) =
+            (r.query.cast::<CSiftAggSpec>().as_mut(), r.sql.cast::<CSiftAggCol>().as_ref())
+        else {
+            return Ok(false);
+        };
+        let shift_col = r.statement.cast::<CSiftAggCol>().as_ref();
+        place_date_shift_keys(spec, base_col, r.hook & 1 != 0, shift_col, r.hook & 2 != 0)?
     };
-    if ok {
+    if let Some((add_base, add_shift)) = placed {
         let mask = u64::from(add_base) | (u64::from(add_shift) << 1);
         op_d(4, 0, args().with_u(&[0, 0, 1, mask]))?;
     }
-    Ok(ok)
+    Ok(placed.is_some())
 }
 pub(crate) fn shift_date(
     base: *mut sift_abi::PgNode,

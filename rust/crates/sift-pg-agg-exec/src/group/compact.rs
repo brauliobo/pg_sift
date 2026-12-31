@@ -105,7 +105,7 @@ pub(crate) unsafe fn cmp_find(c: &mut CSiftCompact, h: u64, key: *const u64) -> 
     }
 }
 #[inline]
-unsafe fn key_plan(spec: &CSiftAggSpec, set: &CAggSet, c: &mut CSiftCompact) -> bool {
+fn key_plan(spec: &CSiftAggSpec, set: &CAggSet, c: &mut CSiftCompact) -> bool {
     c.strk = -1;
     if set.packed {
         c.pack = set.pack;
@@ -115,7 +115,7 @@ unsafe fn key_plan(spec: &CSiftAggSpec, set: &CAggSet, c: &mut CSiftCompact) -> 
     let nk = set.nk as usize;
     if !set.wide {
         c.kw = 1;
-        let t = unsafe { (*spec.key.add(set.kidx[0] as usize)).typid };
+        let t = spec.keys[set.kidx[0] as usize].typid;
         return int_width_of_oid(t) != 0;
     }
     if nk == 1 {
@@ -127,7 +127,7 @@ unsafe fn key_plan(spec: &CSiftAggSpec, set: &CAggSet, c: &mut CSiftCompact) -> 
         return false;
     }
     for i in 0..nk {
-        let t = unsafe { (*spec.key.add(set.kidx[i] as usize)).typid };
+        let t = spec.keys[set.kidx[i] as usize].typid;
         if agg_class_of_oid(t) == SAGG_C_TEXT && c.strk < 0 {
             c.strk = i as i32;
         } else if int_width_of_oid(t) == 0 && t != NUMERICOID {
@@ -151,7 +151,7 @@ unsafe fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, c: &mut CSiftCompact) -
         c.nsum += words;
         c.sum32 |= words == 2 && (a.kind == SAGG_SUM || a.kind == SAGG_AVG);
     }
-    if !unsafe { key_plan(spec, set, c) } || !cmp_layout(c, false, CMP_MAX_WORDS as i32) {
+    if !key_plan(spec, set, c) || !cmp_layout(c, false, CMP_MAX_WORDS as i32) {
         return false;
     }
     let groups_est = u64::from(spec.groups_est);

@@ -23,12 +23,12 @@ pub unsafe fn group_derive_init(g_raw: *mut CSiftAggGroup) {
             let spec = &*g.spec;
             (g, spec)
         };
-        let nkeys = spec.nkeys as usize;
+        let nkeys = spec.keys.len();
         let nderive = spec.nderive as usize;
         let nvec = spec.vectors() as i32;
         let mut open = [false; SIFT_AGG_MAX_DERIVE];
         for i in 0..nkeys {
-            let d = (*spec.key.add(i)).derive;
+            let d = spec.keys[i].derive;
             if d > 0 {
                 open[(d - 1) as usize] = true;
             }

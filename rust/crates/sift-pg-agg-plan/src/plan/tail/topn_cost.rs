@@ -103,7 +103,7 @@ fn worst_first(p: &CAggPlan) -> Result<bool, SiftError> {
     } else {
         0
     };
-    let a1 = if p.spec.ntopk > 0 { unsafe { (*p.spec.key.add(p.spec.topk_item[0].pos as usize)).attno } } else { 0 };
+    let a1 = if p.spec.ntopk > 0 { p.spec.keys[p.spec.topk_item[0].pos as usize].attno } else { 0 };
     if lead <= 0 || a1 <= 0 || a1 == lead {
         return Ok(false);
     }
@@ -153,8 +153,8 @@ pub fn offset_rows(q: *mut sift_abi::PgNode) -> f64 {
 }
 fn rows_order_cost(p: &CAggPlan, bound: f64, kept: f64, fed: f64, page: f64) -> Result<f64, SiftError> {
     let (mut width, mut copied) = (8i32, 0usize);
-    for i in 0..p.spec.nkeys as usize {
-        let typ = unsafe { (*p.spec.key.add(i)).typid };
+    for i in 0..p.spec.keys.len() {
+        let typ = p.spec.keys[i].typid;
         let ti = catalog::type_layout(u64::from(typ))?;
         let avg = ti.3 as i64 as i32;
         width += avg;
@@ -166,7 +166,7 @@ fn rows_order_cost(p: &CAggPlan, bound: f64, kept: f64, fed: f64, page: f64) -> 
     let cpu_op = settings.operator_cost;
     let wm = settings.work_mem as u64;
     let budget = snapshot::planner_settings().work_budget as f64;
-    if kept * (sift_gtopk_row_bytes(p.spec.nkeys + 1, copied) as f64) > budget {
+    if kept * (sift_gtopk_row_bytes(p.spec.keys.count() + 1, copied) as f64) > budget {
         let s = catalog::sort_cost(
             p.root.cast(),
             0.0f64.to_bits(),
@@ -359,8 +359,8 @@ pub fn rows_scan_target(
         return Ok(nodes::relation_target(rel)[0]);
     }
     let mut exprs = ptr::null_mut::<sift_abi::PgNode>();
-    for i in 0..sp.nkeys as usize {
-        rows_target_add(rel, ix.cast(), unsafe { *sp.key.add(i) }, unsafe { &mut *(&raw mut exprs).cast() })?;
+    for i in 0..sp.keys.len() {
+        rows_target_add(rel, ix.cast(), sp.keys[i], unsafe { &mut *(&raw mut exprs).cast() })?;
     }
     for &a in unsafe { guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
         if agg_kind_reads_column(a.kind) {

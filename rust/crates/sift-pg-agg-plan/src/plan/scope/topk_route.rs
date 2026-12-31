@@ -52,7 +52,7 @@ fn compile_topk(plan: &mut CScopePlan, target: *mut PgNode, limit: c_int, offset
     plan.spec.topk = found;
     plan.spec.limit = limit;
     plan.spec.offset = offset;
-    plan.spec.ncols = plan.scan_spec.nkeys;
+    plan.spec.ncols = plan.scan_spec.keys.count();
     Ok(found)
 }
 fn add_topk_paths(

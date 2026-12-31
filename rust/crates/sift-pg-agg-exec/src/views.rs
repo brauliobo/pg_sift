@@ -557,7 +557,7 @@ impl<'a> PipeView<'a> {
 
     #[inline]
     pub fn key_slots(&self) -> &'a [i32] {
-        let n = self.spec().map_or(0, |s| s.nkeys.max(0) as usize);
+        let n = self.spec().map_or(0, |s| s.keys.len());
         unsafe { opt_slice(self.raw.key_slot, n) }
     }
 

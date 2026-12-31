@@ -49,7 +49,7 @@ pub(crate) unsafe fn ts_fold_output(
         let plan = &*plan_raw;
         let arm = &plan.arms[arm_idx as usize];
         let arm_spec = &*(&*arm.state).spec;
-        let nkeys = arm_spec.nkeys;
+        let nkeys = arm_spec.keys.count();
         let key_s = opt_slice(key, SIFT_AGG_MAX_KEYS);
         let agg_s = opt_slice(agg, STREAM_MAX_AGGS);
         let mut values = [0usize; SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS];
@@ -151,8 +151,8 @@ pub(crate) unsafe fn ts_emit_par_row(
 ) {
     unsafe {
         let spec = (&*plan_raw).base_spec();
-        let nkeys = spec.nkeys.max(0) as usize;
-        let spec_keys = opt_slice(spec.key, nkeys);
+        let nkeys = spec.keys.len();
+        let spec_keys = &*spec.keys;
         let keys_s = opt_slice(keys, nkeys);
         let words_s = opt_slice(words, nkeys);
         let out_s = opt_slice_mut(out, nkeys);
@@ -185,9 +185,9 @@ pub(crate) unsafe fn ts_finalize_cell(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = (&*plan_raw).base_spec();
-        let nkeys = spec.nkeys.max(0) as usize;
+        let nkeys = spec.keys.len();
         let naggs = spec.naggs.max(0) as usize;
-        let spec_keys = opt_slice(spec.key, nkeys);
+        let spec_keys = &*spec.keys;
         let spec_aggs = opt_slice(spec.agg, naggs);
         let ckeys = opt_slice(cell_keys, nkeys);
         let cacc = opt_slice(cell_acc, naggs);
@@ -260,8 +260,8 @@ pub(crate) unsafe fn ts_serial_rows(
         let (plan, bs) = (&*plan_raw, &*bs_raw);
         let spec = plan.base_spec();
         let naggs = spec.naggs.max(0) as usize;
-        let nkeys = spec.nkeys.max(0) as usize;
-        let spec_keys = opt_slice(spec.key, nkeys);
+        let nkeys = spec.keys.len();
+        let spec_keys = &*spec.keys;
         let spec_aggs = opt_slice(spec.agg, naggs);
         let keys_s = opt_slice(keys, nkeys);
         let args_s = opt_slice(args, naggs);
@@ -392,11 +392,7 @@ pub(crate) unsafe fn ts_first_row_id(
         if let Some(r) = first_r {
             let id = plan.base().id as usize;
             let spec = plan.base_spec();
-            let typid = if ((coded >> id) & 1) != 0 {
-                UN_OID_INT8
-            } else {
-                opt_slice(spec.key, spec.nkeys.max(0) as usize)[id].typid
-            };
+            let typid = if ((coded >> id) & 1) != 0 { UN_OID_INT8 } else { spec.keys[id].typid };
             let kv = &*opt_slice(keys, id + 1)[id];
             let v = vec_valid_at(kv, r);
             *id_valid = v;
@@ -418,7 +414,7 @@ unsafe fn stable_spine_keys(plan: &StreamPlan, spine_keys: *const sift_abi::PgLi
             let att = (vi.i2 - 1) as usize;
             for arm in &plan.arms {
                 let out = &arm.out[att];
-                let arm_nkeys = (&*(&*arm.state).spec).nkeys;
+                let arm_nkeys = (&*(&*arm.state).spec).keys.count();
                 if out.constant.is_null() && (out.slot >= arm_nkeys || ((coded >> arm.key[out.slot as usize]) & 1) == 0)
                 {
                     return false;
@@ -468,7 +464,7 @@ pub(crate) unsafe fn ts_scan_driver(
         let run_res = (|| -> Result<(), sift_host::SiftError> {
             let codes = t_pg_genkeys_new(scan_cx, ast.spec)?;
             let mut coded = 0u32;
-            let base_nkeys = (&*ast.spec).nkeys.max(0) as usize;
+            let base_nkeys = (&*ast.spec).keys.len();
             if !codes.is_null() {
                 for k in 0..base_nkeys {
                     if sift_agg_genkeys_is(codes.cast(), k as c_int) {

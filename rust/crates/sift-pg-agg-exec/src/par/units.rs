@@ -97,23 +97,21 @@ unsafe fn units_arena(u: *mut UnitsHdr) -> *mut CSiftSpoolArena {
     unsafe { u.add(1).cast() }
 }
 fn spec_zord(sp: &CSiftAggSpec) -> Result<Option<(bool, bool, i16)>, SiftError> {
-    unsafe {
-        if !sp.rows || (sp.par_strategy as u32) != SAGG_P_ROWS || sp.rows_unbounded || sp.ntopk <= 0 {
-            return Ok(None);
-        }
-        let k0 = &*sp.key.add(sp.topk_item[0].pos as usize);
-        if k0.derive != 0
-            || k0.src != SAGG_SRC_ATTR
-            || k0.jmember > 0
-            || k0.attno <= 0
-            || !sift_rs_par_zone_bound_type(k0.typid)
-        {
-            return Ok(None);
-        }
-        let ordering = ordering_op_properties(sp.topk_item[0].sortop)?;
-        let desc = ordering.is_some_and(|(_, _, strategy)| strategy == SIFT_CMP_GT);
-        Ok(Some((desc, sp.topk_item[0].nulls_first, k0.attno as i16)))
+    if !sp.rows || (sp.par_strategy as u32) != SAGG_P_ROWS || sp.rows_unbounded || sp.ntopk <= 0 {
+        return Ok(None);
     }
+    let k0 = &sp.keys[sp.topk_item[0].pos as usize];
+    if k0.derive != 0
+        || k0.src != SAGG_SRC_ATTR
+        || k0.jmember > 0
+        || k0.attno <= 0
+        || !sift_rs_par_zone_bound_type(k0.typid)
+    {
+        return Ok(None);
+    }
+    let ordering = ordering_op_properties(sp.topk_item[0].sortop)?;
+    let desc = ordering.is_some_and(|(_, _, strategy)| strategy == SIFT_CMP_GT);
+    Ok(Some((desc, sp.topk_item[0].nulls_first, k0.attno as i16)))
 }
 unsafe extern "C" fn write_page_cb(arg: *mut c_void, pg: *const CSiftParPlan) {
     unsafe {

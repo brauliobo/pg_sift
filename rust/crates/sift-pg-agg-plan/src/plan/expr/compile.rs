@@ -509,8 +509,8 @@ pub fn spec_serial_why(
             }
         }
         if distinct {
-            for i in 0..(s.nkeys.max(0) as usize) {
-                if ast::key_generic(s_ptr as *mut sift_abi::PgNode, s.key.add(i).cast())? != 0 {
+            for key in &*s.keys {
+                if ast::key_generic(s_ptr as *mut sift_abi::PgNode, ptr::from_ref(key).cast_mut().cast())? != 0 {
                     return Ok(WHY_GENERIC_DIST.as_ptr());
                 }
             }

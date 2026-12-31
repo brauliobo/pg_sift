@@ -332,8 +332,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
                 }
             }
         }
-        let nkeys = sr.nkeys.max(0) as usize;
-        for (i, k) in sift_pg_base::guard::opt_slice(sr.key, nkeys).iter().enumerate() {
+        for (i, k) in sr.keys.iter().enumerate() {
             if !map_key_bin(&*spec, i as c_int).is_null() {
                 break;
             }
@@ -380,7 +379,7 @@ pub(crate) unsafe fn map_cube_req_dims_ok_rs(
                 }
             }
         }
-        for (i, k) in sift_pg_base::guard::opt_slice(sr.key, nkeys).iter().enumerate() {
+        for (i, k) in sr.keys.iter().enumerate() {
             if k.derive == 0 && k.src == SAGG_SRC_ATTR && !sift_pg_map_cells_month_key_ok(spec, i as c_int) {
                 let leaf = spec_col_leaf(sr, sch, first, k);
                 let is_str = agg_class_for_oid(k.typid) == SAGG_C_TEXT;
@@ -652,14 +651,13 @@ pub(crate) unsafe fn sift_rs_map_preagg_plan_match(
                             && fc.jleaf == sk.value_leaf + 1
                             && fc.jmember == sk.jmember
                     });
-                    let val_in_group_key =
-                        sift_pg_base::guard::opt_slice(sr.key, sr.nkeys.max(0) as usize).iter().any(|k| {
-                            k.src == SAGG_SRC_ATTR
-                                && k.derive == 0
-                                && !k.jtype
-                                && k.jleaf == sk.value_leaf + 1
-                                && k.jmember == sk.jmember
-                        });
+                    let val_in_group_key = sr.keys.iter().any(|k| {
+                        k.src == SAGG_SRC_ATTR
+                            && k.derive == 0
+                            && !k.jtype
+                            && k.jleaf == sk.value_leaf + 1
+                            && k.jmember == sk.jmember
+                    });
                     let dims = 1u64 | if has_val_fcol || val_in_group_key { 2u64 } else { 0u64 };
                     let fonly = if has_val_fcol && !val_in_group_key { 2u64 } else { 0u64 };
                     let naggs = sr.naggs.max(0) as usize;

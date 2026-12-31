@@ -100,9 +100,9 @@ pub unsafe fn topk_run(
             opt_slice(cols, lfu + 1)[lfu].scale as i32
         };
         let mut patched = sp.tie_col > 0 && is_patched(first_of(sp.tie_col));
-        let nk = scan_spec.nkeys.max(0) as usize;
+        let nk = scan_spec.keys.len();
         let nd = sp.ntopk_dims.max(0) as usize;
-        let scan_keys = opt_slice(scan_spec.key, nk);
+        let scan_keys = &scan_spec.keys[..nk];
         let topk_dims = opt_slice(sp.topk_dims, nd);
         let mut leaves: Vec<i32> = Vec::with_capacity(nk + nd + 3);
         for kc in scan_keys {

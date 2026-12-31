@@ -42,10 +42,10 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
             let Some(topk_items) = spec.topk_item.get(..ntopk) else {
                 return Ok(());
             };
-            if topk_items.is_empty() || topk_items.iter().any(|item| item.pos >= spec.nkeys) {
+            if topk_items.is_empty() || topk_items.iter().any(|item| item.pos >= spec.keys.count()) {
                 return Ok(());
             }
-            let keys = slice_i32(spec.key, spec.nkeys);
+            let keys = slice_i32(spec.keys.as_ptr(), spec.keys.count());
             let oid0 = spec_part_oid(spec, 0);
             let tbl0 = spec_part_is_table(spec, 0);
             let mut labels = ptr::null_mut();

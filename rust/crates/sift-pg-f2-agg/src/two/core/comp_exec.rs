@@ -143,7 +143,7 @@ unsafe fn cell_shift_safe(
                 rm_dim,
                 true,
                 ctx.rpay.as_ptr(),
-                (&*ctx.outer_spec).nkeys,
+                (&*ctx.outer_spec).keys.count(),
                 ctx.match_rows,
                 &mut nm,
             ) {
@@ -190,7 +190,7 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
             !sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, offer.g, zl)
                 && zone_key_ok(o, ctx.pcx, zl, z, zd, ptr::null())
         };
-        let nkeys = (&*ctx.outer_spec).nkeys as usize;
+        let nkeys = (&*ctx.outer_spec).keys.len();
         for i in 0..nkeys {
             let mut z = ctx.pb.attr_zones[i];
             let mut zd = ctx.pb.attr_zones_done[i];

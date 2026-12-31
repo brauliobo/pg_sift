@@ -457,7 +457,7 @@ pub fn agg_price_rs(
     let nparts = sp.nparts as i64;
     let key_runs = sp.key_runs as i64;
     let mut n_datum_keys = 0i64;
-    for &kc in unsafe { sift_pg_base::guard::opt_slice(sp.key, sp.nkeys.max(0) as usize) } {
+    for &kc in &*sp.keys {
         let is_datum = kc.scale == -1 || kc.typid == 3802; // SIFT_AGG_SCALE_DATUM || JSONBOID
         if is_datum {
             n_datum_keys += 1;

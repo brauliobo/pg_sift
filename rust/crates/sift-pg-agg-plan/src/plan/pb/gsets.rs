@@ -291,7 +291,7 @@ pub(super) fn index_advice_rs(
         let is_index = rmeta.has_index;
         let heapoid = if is_index { rmeta.index_relid } else { base_oid };
         let ctx = group::deparse_context(heapoid as u64)?;
-        let nkeys = sp.nkeys;
+        let nkeys = sp.keys.count();
         let naggs = sp.naggs;
         let fact_quals = sp.fact_quals;
         let mut keys = String::new();
@@ -303,7 +303,7 @@ pub(super) fn index_advice_rs(
             buf.push_str(item);
         };
         for i in 0..nkeys {
-            let col = *sp.key.add(i as usize);
+            let col = sp.keys[i as usize];
             if col.derive > 0 || col.jleaf > 0 {
                 return Ok(ptr::null_mut());
             }

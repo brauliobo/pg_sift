@@ -163,8 +163,8 @@ pub fn order_items_impl(
             if pos < 0 || sortop == 0 {
                 return Ok(false);
             }
-            if pos < sp.nkeys {
-                let kp = sp.key.add(pos as usize);
+            if pos < sp.keys.count() {
+                let kp = ptr::from_ref(&sp.keys[pos as usize]).cast_mut();
                 if invoke::bool_ptr_ptr(sift_agg_key_generic as *mut sift_abi::PgNode, s.cast(), kp.cast())? != 0 {
                     return Ok(false);
                 }

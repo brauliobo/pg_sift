@@ -283,7 +283,7 @@ pub unsafe fn sift_rs_group_bulk_settle(g: *mut CSiftAggGroup, err: &mut SiftErr
         let n = sift_rs_group_bulk_view(g.cast(), &mut keys, &mut nulls, &mut accs);
         let result = (|| {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*g).cx);
-            let (calls, naggs, nkeys) = (spec.agg, spec.naggs as usize, spec.nkeys as usize);
+            let (calls, naggs, nkeys) = (spec.agg, spec.naggs as usize, spec.keys.len());
             for r in 0..n as usize {
                 let null_mask = *nulls.add(r);
                 let state = rec_state_rs(g, keys.add(r * nkeys), ptr::null(), null_mask)?;
@@ -324,11 +324,11 @@ pub unsafe fn sift_rs_group_bulk_next(
             if nul {
                 *values.add(k) = 0;
             } else {
-                (int_datum((*spec.key.add(k)).typid, *key.add(k)).map(|v| *values.add(k) = v))?;
+                (int_datum(spec.keys[k].typid, *key.add(k)).map(|v| *values.add(k) = v))?;
             }
         }
         for j in 0..spec.naggs as usize {
-            let dst = spec.nkeys as usize + j;
+            let dst = spec.keys.len() + j;
             (sift_rs_group_agg_datum(g, spec.agg.add(j), acc.add(j), set.mask, values.add(dst), isnull.add(dst)))?;
         }
         *got_out = true;

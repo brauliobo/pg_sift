@@ -384,7 +384,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
         {
             return false;
         }
-        let outer_keys_sl = opt_slice(outer.key, outer.nkeys.max(0) as usize);
+        let outer_keys_sl = &*outer.keys;
         let month_kidx: c_int = cells.month_key_idx;
         for (i, k) in outer_keys_sl.iter().enumerate() {
             let ke: c_int = cells.key_ecol[i];
@@ -450,7 +450,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
                 state_m.cal_typid = DATEOID;
                 state_m.cal_date_source = true;
             } else {
-                let in_keys_sl = opt_slice(inner.key, inner.nkeys.max(0) as usize);
+                let in_keys_sl = &*inner.keys;
                 let nbins = inner.nbins.max(0) as usize;
                 for (i, ik) in in_keys_sl.iter().enumerate() {
                     if let Some(bin) = inner.bin[..nbins].iter().find(|b| b.key == i as c_int) {

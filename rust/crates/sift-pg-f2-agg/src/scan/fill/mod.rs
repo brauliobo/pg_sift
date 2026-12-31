@@ -442,7 +442,7 @@ pub(crate) unsafe fn cols_setup_impl(s: *mut CAggScan) -> Result<(), SiftError> 
         let sr = &mut *s;
         let spec = &*sr.spec;
         let fvec = spec.filter_vec();
-        for &kv in opt_slice(sr.keyvec, spec.nkeys.max(0) as usize) {
+        for &kv in opt_slice(sr.keyvec, spec.keys.len()) {
             promote_vec_stage(sr, kv, SAGG_STAGE_GROUP_FILTER);
         }
         for &av in opt_slice(sr.argvec.add(fvec), spec.nfcols.max(0) as usize) {

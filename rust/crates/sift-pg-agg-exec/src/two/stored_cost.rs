@@ -33,7 +33,7 @@ fn star_keeps_fact(mode: u32) -> bool {
 }
 fn two_gen_can_spill(spec: &CSiftAggSpec) -> Result<bool, SiftError> {
     unsafe {
-        if spec.nkeys == 0 {
+        if spec.keys.count() == 0 {
             return Ok(false);
         }
         for s in 0..(spec.nsets as usize) {
@@ -99,7 +99,7 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
             return Ok(true);
         }
         let keyed_sets = if (*spec).nsets == 0 {
-            i32::from((*spec).nkeys > 0)
+            i32::from((*spec).keys.count() > 0)
         } else {
             let mut ks = 0i32;
             for s in 0..((*spec).nsets as usize) {
@@ -108,8 +108,8 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
             ks
         };
         let mut has_gen_key = false;
-        for i in 0..((*spec).nkeys as usize) {
-            has_gen_key |= sift_agg_key_generic(spec, (*spec).key.add(i));
+        for i in 0..(&*spec).keys.len() {
+            has_gen_key |= sift_agg_key_generic(spec, (*spec).keys.as_ptr().add(i));
         }
         let mut has_dist = false;
         for j in 0..((*spec).naggs as usize) {
@@ -135,8 +135,8 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
         }
         let mut keys =
             [CTwoGenKeyMeta { is_generic: false, is_text: false, typbyval: true, avg_width: 0 }; SIFT_AGG_MAX_KEYS];
-        for i in 0..((*spec).nkeys as usize) {
-            let k = (*spec).key.add(i);
+        for i in 0..(&*spec).keys.len() {
+            let k = (*spec).keys.as_ptr().add(i);
             let e = list_nth_ptr((*t).inputs, i32::from((*k).attno) - 1);
             let typid = c_try(|| getBaseType(exprType(e.cast())))?;
             let is_gen = sift_agg_key_generic(spec, k);
@@ -155,7 +155,7 @@ pub(super) unsafe fn sift_two_gen_fits(t: *const CTwoPlan, cells: f64, groups: f
             cells,
             groups,
             avail,
-            &keys[..(*spec).nkeys.max(0) as usize],
+            &keys[..(&*spec).keys.len()],
         ))
     }
 }

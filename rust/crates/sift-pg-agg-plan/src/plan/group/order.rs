@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
                 has_text_index: sp.text_indexoid != 0,
                 nsets: sp.nsets,
                 first_pos: first.pos,
-                nkeys: sp.nkeys,
+                nkeys: sp.keys.count(),
                 has_first_expr: !first_expr.is_null(),
                 groups_est: f64::from(sp.groups_est),
                 sweep_group_bytes: SWEEP_GROUP_BYTES,
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
                 return SiftStatus::Ok;
             }
             let mut lead = CSiftAggSweepLead::default();
-            let key_ptr = sp.key.add(first.pos.max(0) as usize);
+            let key_ptr = ptr::from_ref(&sp.keys[first.pos.max(0) as usize]);
             if !sift_agg_sweep_lead_col(spec.cast(), key_ptr.cast(), first.pos, &mut lead) {
                 return SiftStatus::Ok;
             }

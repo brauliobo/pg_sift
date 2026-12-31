@@ -475,7 +475,7 @@ pub(crate) unsafe fn sift_agg_map_cell_month_matches(
             rmd,
             mr.has_count_rows,
             rpay,
-            (*mr.spec).nkeys,
+            (*mr.spec).keys.count(),
             mr.match_rows,
             cmatch,
         ) && *cmatch > 0

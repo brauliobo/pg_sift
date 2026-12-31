@@ -348,7 +348,7 @@ pub(crate) unsafe fn count_only_impl(a: &SiftSrcFoldArgsC, scan: *const SiftF1Sc
             || !a.gate.is_null()
             || a.stats.is_null()
             || !sift_agg_spec_cubeable(a.spec.cast(), false, false, false)
-            || spec.nkeys != 0
+            || spec.keys.count() != 0
             || spec.constant_groups
             || spec.vqual_prune_n != list_len(spec.vqual.cast())
             || spec.naggs != 1

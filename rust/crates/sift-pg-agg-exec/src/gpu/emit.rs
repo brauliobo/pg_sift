@@ -357,7 +357,7 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
         let q = &*q_raw.cast::<CSiftGpuQuery>();
         (&mut *e, q, &mut *job_raw.cast::<CSiftVkJob>(), &*q.spec)
     };
-    let (nkeys, naggs, nsets) = (spec.nkeys, spec.naggs, spec.nsets);
+    let (nkeys, naggs, nsets) = (spec.keys.count(), spec.naggs, spec.nsets);
     if nsets > 0 || nkeys > SIFT_VK_MAXKEYS as i32 || naggs > SIFT_VK_MAXAGGS as i32 || naggs == 0 {
         return c"grouping sets, or more keys or aggregates than the device holds".as_ptr();
     }
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn sift_gpu_emit_agg(
         }
     }
     job.naggs = na;
-    for (i, col) in unsafe { sift_pg_base::guard::opt_slice(spec.key, nkeys.max(0) as usize) }.iter().enumerate() {
+    for (i, col) in spec.keys.iter().enumerate() {
         let (attno, typid, kp) = (col.attno, col.typid, q.key[i]);
         let slot = if kp.is_null() { query_slot(q, attno) } else { -1 };
         b.key_slot[i] = slot;

@@ -192,7 +192,7 @@ unsafe fn pre_checks_rs(
                 mr.month_leaf,
                 mr.has_count_rows,
                 rpay,
-                (*mr.spec).nkeys,
+                (*mr.spec).keys.count(),
                 ptr::addr_of_mut!(mr.pb.pbind).cast(),
                 ptr::addr_of_mut!(mr.pb.eb).cast(),
                 &mut mr.use_vq_cells,
@@ -354,7 +354,7 @@ unsafe fn fold_with_ctx_rs(
             }
         } else {
             let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
-            let nkeys = (*mr.spec).nkeys;
+            let nkeys = (*mr.spec).keys.count();
             for p in 0..nmatch {
                 let pr = *match_rows.add(p as usize);
                 mr.period_row = pr;

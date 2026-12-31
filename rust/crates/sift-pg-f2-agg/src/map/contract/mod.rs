@@ -635,7 +635,6 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
         let val_jleaf = sk.value_leaf + 1;
         let naggs = sr.naggs.max(0) as usize;
         let nfcols = (sr.nfcols.max(0) as usize).min(sr.fcol.len());
-        let nkeys = sr.nkeys.max(0) as usize;
         let mut val_attno: c_int = 0;
         let mut ref_typids: Vec<u32> = Vec::new();
         let mut collect_ref = |c: &CSiftAggCol| -> bool {
@@ -659,7 +658,7 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
                 return ptr::null();
             }
         }
-        for k in opt_slice(sr.key, nkeys) {
+        for k in &*sr.keys {
             if !collect_ref(k) {
                 return ptr::null();
             }
@@ -733,20 +732,19 @@ pub unsafe fn sift_pg_map_single_key_bridge_spec(
             }
             ns.agg = new_aggs;
         }
-        if nkeys > 0 {
-            let new_keys = host_alloc_in(ptr::null_mut::<HostMemCtx>(), nkeys * size_of::<CSiftAggCol>(), 8, false)
-                .cast::<CSiftAggCol>();
-            if new_keys.is_null() {
-                return ptr::null();
+        let context = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut());
+        let Ok(new_keys) = context.alloc_slice(&sr.keys) else {
+            return ptr::null();
+        };
+        for k in &mut *new_keys {
+            if col_is_single_key_val(k, val_jleaf, sk.jmember) {
+                *k = elem_val_col(k.typid);
             }
-            sift_pg_base::guard::copy_opt(sr.key, new_keys, nkeys);
-            for k in sift_pg_base::guard::opt_slice_mut(new_keys, nkeys) {
-                if col_is_single_key_val(k, val_jleaf, sk.jmember) {
-                    *k = elem_val_col(k.typid);
-                }
-            }
-            ns.key = new_keys;
         }
+        let Ok(new_keys) = sift_pg_base::abi::counted::CountedArray::from_slice(new_keys) else {
+            return ptr::null();
+        };
+        ns.keys = new_keys;
         for fc in &mut ns.fcol[..nfcols] {
             if col_is_single_key_val(fc, val_jleaf, sk.jmember) {
                 *fc = elem_val_col(fc.typid);

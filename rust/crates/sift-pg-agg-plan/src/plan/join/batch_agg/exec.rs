@@ -354,11 +354,9 @@ pub fn bagg_cscan_exec(
             st.naggs = naggs;
             pipe_batch_init(&mut st.in_batch, qcx.cast(), rdesc)?;
             batch_puller_init(&mut st.puller, a.cast(), child, qcx.cast())?;
-            st.spec.nkeys = nkeys as c_int;
             st.spec.naggs = naggs as c_int;
             st.spec.groups_est = groups_est;
-            st.spec.key =
-                join_host::context_zero(ptr::null_mut(), (nkeys.max(1) * size_of::<CSiftAggCol>()) as u64)?.cast();
+            let executor = unsafe { sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()) };
             st.spec.agg =
                 join_host::context_zero(ptr::null_mut(), (naggs.max(1) * size_of::<CSiftAggCall>()) as u64)?.cast();
             for (k, item) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(keys_in.cast()) }
@@ -372,13 +370,16 @@ pub fn bagg_cscan_exec(
                 let (scale, attno) =
                     setup_col(st, false, k, qcx.cast(), 0, typid, dres, expr.cast(), ptr::null_mut(), false)?;
                 unsafe {
-                    crate::guard::opt_slice_mut(st.spec.key, nkeys)[k] = CSiftAggCol {
-                        attno: i32::from(attno),
-                        typid,
-                        scale: i32::from(scale),
-                        collid: coll,
-                        ..FromZeros::new_zeroed()
-                    };
+                    st.spec.keys.push(
+                        executor,
+                        CSiftAggCol {
+                            attno: i32::from(attno),
+                            typid,
+                            scale: i32::from(scale),
+                            collid: coll,
+                            ..FromZeros::new_zeroed()
+                        },
+                    )?;
                 }
             }
             for (j, item) in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(aggs_in.cast()) }

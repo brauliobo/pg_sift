@@ -337,12 +337,12 @@ unsafe fn emit_one_target(
     unsafe {
         f2s_pg_phase_visit(PV_TWO_TARGET);
         let (outer, ext) = (&*tp.outer_spec, &*tp.ext);
-        let nkeys = outer.nkeys.max(0) as usize;
+        let nkeys = outer.keys.len();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx);
         let fill_res = (|| -> Result<(), SiftError> {
             for i in 0..nkeys {
                 let kp = &ext.keys[i];
-                let ktype = (*outer.key.add(i)).typid;
+                let ktype = outer.keys[i].typid;
                 *kv_buf[i].valid = 0;
                 kv_buf[i].len = 1;
                 if kp.kind == STWO_KEY_SPINE && !sp.is_null() {
@@ -449,7 +449,7 @@ pub unsafe fn two_scope_emit_groups(
         f2s_pg_phase_visit(PV_TWO_EMIT);
         tp.stage.rewind()?;
         let (outer, ext) = (&*tp.outer_spec, &*tp.ext);
-        let nkeys = outer.nkeys.max(0) as usize;
+        let nkeys = outer.keys.len();
         let naggs = outer.naggs.max(0) as usize;
         let mut acc_plans = Vec::with_capacity(naggs);
         for j in 0..naggs {
@@ -465,7 +465,7 @@ pub unsafe fn two_scope_emit_groups(
         let mut spine_expr: Vec<*mut c_void> = vec![ptr::null_mut(); nkeys.max(1)];
         let elem_sz = size_of::<CSiftStrView>().max(size_of::<i64>());
         for i in 0..nkeys {
-            let k_oid = (*outer.key.add(i)).typid;
+            let k_oid = outer.keys[i].typid;
             let typid = two_base_type(k_oid)?;
             let vt = if ext.keys[i].kind == STWO_KEY_MONTH {
                 SVEC_I32

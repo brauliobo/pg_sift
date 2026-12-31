@@ -427,7 +427,7 @@ pub(crate) unsafe fn dict_emit_pairs_inner(
         let mut pre_mask = u.parent_match_mask;
         let pipe = &mut *u.pipe;
         if dm.direct_sink && !pipe.sink.is_null() && pre_mask == 0 && dm.dim_mask == 0 {
-            let nkeys = spec.nkeys.max(0) as usize;
+            let nkeys = spec.keys.len();
             let key_slots = opt_slice(pipe.key_slot, nkeys);
             let keyvecs = opt_slice_mut(pipe.keyvec, nkeys);
             for (kv, &ksl) in keyvecs.iter_mut().zip(key_slots) {

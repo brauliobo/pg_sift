@@ -77,7 +77,7 @@ unsafe fn table_rows_ok(p: &CAggPlan) -> Result<bool, SiftError> {
         if s.nbins > 0 && !p.jb_exact_values() {
             return Ok(false);
         }
-        for key in crate::guard::opt_slice(s.key, s.nkeys as usize) {
+        for key in &*s.keys {
             if table_datum(key) {
                 return Ok(false);
             }
@@ -95,7 +95,7 @@ unsafe fn any_col(p: &CAggPlan, test: fn(&CAggPlan, &CSiftAggCol) -> bool) -> Re
     let read_passes = |c: &CSiftAggCol| c.derive == 0 && test(p, c);
     unsafe {
         let s = &p.spec;
-        for key in crate::guard::opt_slice(s.key, s.nkeys as usize) {
+        for key in &*s.keys {
             if read_passes(key) {
                 return Ok(true);
             }

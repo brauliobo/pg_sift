@@ -317,16 +317,16 @@ unsafe fn rows_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CPar
             || spec.nfilters != 0
             || spec.lock_k != 0
             || spec.affine
-            || spec.nkeys < 1
-            || spec.nkeys > max_keys
-            || spec.ntopk != spec.nkeys
+            || spec.keys.count() < 1
+            || spec.keys.count() > max_keys
+            || spec.ntopk != spec.keys.count()
             || spec.topk_ties
             || spec.topk < 1
             || spec.topk > max_k
         {
             return false;
         }
-        let keys = opt_slice(spec.key, spec.nkeys.max(0) as usize);
+        let keys = &*spec.keys;
         for (i, c) in keys.iter().enumerate() {
             let it = &spec.topk_item[i];
             let cl = agg_class_of_oid(c.typid);
@@ -346,7 +346,7 @@ unsafe fn rows_shape(sp: *const CSiftAggSpec, first: *const c_int, sh: *mut CPar
             }
             (*sh).rkey_at[i] = at;
         }
-        (*sh).rs.nkeys = spec.nkeys as u8;
+        (*sh).rs.nkeys = spec.keys.count() as u8;
         (*sh).rs.k = spec.topk as u16;
         true
     }
