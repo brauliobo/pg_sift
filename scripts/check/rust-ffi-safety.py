@@ -42,6 +42,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lint_file_cache import apply_nice, selftest as cache_selftest
 from rust_ratchet import selftest as ratchet_selftest, write_rows
 from rust_ffi_safety_lib import (
     CVOID_BASELINE_REL,
@@ -166,9 +167,23 @@ def print_audit(gates, audit, elapsed):
 
 
 def run_selftest():
+    cache_selftest()
     scratch = "/dev/shm" if os.path.isdir("/dev/shm") else None
+    old_cache = os.environ.get("SIFT_LINT_CACHE")
     with tempfile.TemporaryDirectory(prefix="rust-ffi-safety-selftest-", dir=scratch) as td:
         root = Path(td)
+        os.environ["SIFT_LINT_CACHE"] = str(root / ".cache")
+        try:
+            return _run_selftest_cases(root)
+        finally:
+            if old_cache is None:
+                os.environ.pop("SIFT_LINT_CACHE", None)
+            else:
+                os.environ["SIFT_LINT_CACHE"] = old_cache
+
+
+def _run_selftest_cases(root):
+    if True:
         ratchet_selftest(root)
         (root / "rust/crates/sift-ffi/src").mkdir(parents=True)
         (root / "rust/crates/sift-core/src").mkdir(parents=True)
@@ -659,6 +674,7 @@ def run_selftest():
 
 
 def main():
+    apply_nice(10)
     ap = argparse.ArgumentParser(description="Static FFI-boundary memory-safety verifier and UB audit.")
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--audit", action="store_true")

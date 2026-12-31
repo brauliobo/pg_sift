@@ -335,63 +335,49 @@ def scan_rs_extra_ub(prod, rel, crate, line_of, audit):
                 break
 
 
-def scan_c_stats_hook_uninit(pg_dir, root, strip_c, line_index):
+def scan_c_stats_hook_uninit_text(clean, rel, line_of):
     """(af) Flag reads of uninitialized VariableStatData->rel inside C stats hooks."""
     hits = []
-    if not pg_dir.is_dir():
+    if not STATS_HOOK_C_RE.search(clean):
         return hits
-    for c_path in sorted(pg_dir.rglob("*.c")):
-        rel = c_path.relative_to(root).as_posix()
-        clean = strip_c(c_path.read_text(encoding="utf-8", errors="ignore"))
-        if not STATS_HOOK_C_RE.search(clean):
+    for m in re.finditer(r"\b\w*stats_hook\w*\s*\([^)]*VariableStatData\s*\*\s*(\w+)\s*\)\s*\{", clean):
+        var = m.group(1)
+        end_b = _find_balanced(clean, m.end() - 1)
+        if end_b < 0:
             continue
-        line_of = line_index(clean)
-        for m in re.finditer(r"\b\w*stats_hook\w*\s*\([^)]*VariableStatData\s*\*\s*(\w+)\s*\)\s*\{", clean):
-            var = m.group(1)
-            end_b = _find_balanced(clean, m.end() - 1)
-            if end_b < 0:
-                continue
-            body = clean[m.end():end_b]
-            for rm in re.finditer(rf"\b{re.escape(var)}\s*->\s*rel\b", body):
-                hits.append({
-                    "file": rel, "crate": "postgres", "line": line_of(m.end() + rm.start()),
-                    "detail": f"stats hook reads uninitialized output field `{var}->rel`",
-                })
+        body = clean[m.end():end_b]
+        for rm in re.finditer(rf"\b{re.escape(var)}\s*->\s*rel\b", body):
+            hits.append({
+                "file": rel, "crate": "postgres", "line": line_of(m.end() + rm.start()),
+                "detail": f"stats hook reads uninitialized output field `{var}->rel`",
+            })
     return hits
 
 
-def scan_c_memory_safety(c_dirs, root, strip_c, line_index):
-    """(ao)-(ap), (au) Flag raw `* sizeof` in C allocations and banned unsafe C APIs in postgres/ and include/."""
+def scan_c_memory_safety_text(clean, rel, line_of):
+    """(ao)-(ap), (au) Flag raw `* sizeof` in C allocations and banned unsafe C APIs in one C/H file."""
     raw_mul_hits, unsafe_api_hits, old_guards = [], [], []
-    for c_dir in c_dirs:
-        if not c_dir.is_dir():
+    crate = rel.split("/", 1)[0]
+    for m in C_ALLOC_FN_RE.finditer(clean):
+        end = _find_balanced(clean, m.end() - 1, "(", ")")
+        if end < 0:
             continue
-        for pat in ("*.c", "*.h"):
-            for p in sorted(c_dir.rglob(pat)):
-                rel = p.relative_to(root).as_posix()
-                crate = rel.split("/", 1)[0]
-                clean = strip_c(p.read_text(encoding="utf-8", errors="ignore"))
-                line_of = line_index(clean)
-                for m in C_ALLOC_FN_RE.finditer(clean):
-                    end = _find_balanced(clean, m.end() - 1, "(", ")")
-                    if end < 0:
-                        continue
-                    args = clean[m.end():end]
-                    if C_RAW_MUL_SIZEOF_RE.search(args):
-                        fn_name = m.group(0).rstrip("(").strip()
-                        one = " ".join(args.split())[:80]
-                        raw_mul_hits.append({
-                            "file": rel, "crate": crate, "line": line_of(m.start()),
-                            "detail": f"{fn_name}({one})",
-                        })
-                for m in C_BANNED_UNSAFE_API_RE.finditer(clean):
-                    unsafe_api_hits.append({
-                        "file": rel, "crate": crate, "line": line_of(m.start()),
-                        "detail": m.group(0).strip(),
-                    })
-                for m in OLD_GUARD_C_RE.finditer(clean):
-                    if not clean[max(0, m.start() - 8):m.start()].rstrip().endswith("define"):
-                        old_guards.append({"file": rel, "crate": crate, "line": line_of(m.start()), "detail": OLD_GUARD_DETAIL})
+        args = clean[m.end():end]
+        if C_RAW_MUL_SIZEOF_RE.search(args):
+            fn_name = m.group(0).rstrip("(").strip()
+            one = " ".join(args.split())[:80]
+            raw_mul_hits.append({
+                "file": rel, "crate": crate, "line": line_of(m.start()),
+                "detail": f"{fn_name}({one})",
+            })
+    for m in C_BANNED_UNSAFE_API_RE.finditer(clean):
+        unsafe_api_hits.append({
+            "file": rel, "crate": crate, "line": line_of(m.start()),
+            "detail": m.group(0).strip(),
+        })
+    for m in OLD_GUARD_C_RE.finditer(clean):
+        if not clean[max(0, m.start() - 8):m.start()].rstrip().endswith("define"):
+            old_guards.append({"file": rel, "crate": crate, "line": line_of(m.start()), "detail": OLD_GUARD_DETAIL})
     return raw_mul_hits, unsafe_api_hits, old_guards
 
 

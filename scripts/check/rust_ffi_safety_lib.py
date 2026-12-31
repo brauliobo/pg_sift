@@ -1,9 +1,11 @@
 """Core scanner and ratchet helpers for scripts/check/rust-ffi-safety.py."""
 
 import bisect
-import re
 from collections import Counter, defaultdict
+from pathlib import Path
+import re
 
+from lint_file_cache import map_files
 from rust_ffi_safety_ub import (
     DECLARATION_CRATE,
     FORBID_UNSAFE_RE,
@@ -14,12 +16,26 @@ from rust_ffi_safety_ub import (
     scan_guards,
     scan_shared_cells,
     scan_frozen_handles,
-    scan_c_memory_safety,
-    scan_c_stats_hook_uninit,
+    scan_c_memory_safety_text,
+    scan_c_stats_hook_uninit_text,
     scan_rs_extra_ub,
 )
 
 from rust_ratchet import growth, read_rows
+
+_HERE = Path(__file__).resolve().parent
+TOOL_FILES = (
+    _HERE / "rust-ffi-safety.py",
+    _HERE / "rust_ffi_safety_lib.py",
+    _HERE / "rust_ffi_safety_ub.py",
+    _HERE / "rust_ratchet.py",
+)
+C_DEFINE_MACRO_RE = re.compile(r"(?m)^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(?:\([^)]*\))?[ \t]+(.+)$")
+C_FN_DEF_RE = re.compile(r"(?m)^([A-Za-z_][^\n;{}]*\b([A-Za-z_]\w*)\s*\([^;{}]*\))\s*\{")
+C_R3_FN_RE = re.compile(r"\bR3_FN\s*\([^,]+,\s*([A-Za-z_]\w*)\s*,\s*\([^)]*\)\s*\)\s*\{")
+EXTERN_FN_DECL_RE = re.compile(
+    r'((?:#\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)\s*\('
+)
 
 C_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 C_STR_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
@@ -409,18 +425,8 @@ def find_drop_across_diverge(clean, rel, crate, line_of):
     return hits
 
 
-def discover_try_macros(c_dirs):
-    """Find all C macros in postgres/ and include/ whose expansion invokes SIFT_HOST_TRY / PG_TRY."""
-    macro_bodies = {}
-    for c_dir in c_dirs:
-        if not c_dir.is_dir():
-            continue
-        for pat in ("*.h", "*.c"):
-            for p in sorted(c_dir.rglob(pat)):
-                raw = p.read_text(encoding="utf-8", errors="ignore")
-                joined = re.sub(r"\\\r?\n", " ", raw)
-                for m in re.finditer(r"(?m)^[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(?:\([^)]*\))?[ \t]+(.+)$", joined):
-                    macro_bodies.setdefault(m.group(1), []).append(m.group(2))
+def build_try_re(macro_bodies):
+    """Build regex matching all C macros whose expansion invokes SIFT_HOST_TRY / PG_TRY."""
     try_names = {"SIFT_HOST_TRY", "PG_TRY", "SIFT_PG_TRY_QUIET", "SIFT_SHM_TRY"}
     for _ in range(4):
         added = False
@@ -434,50 +440,316 @@ def discover_try_macros(c_dirs):
     return re.compile(r"\b(?:" + "|".join(sorted(try_names)) + r")\b")
 
 
-def scan_c_definitions(pg_dir, root):
-    """Index non-static C function definitions in postgres/**/*.c (name -> list of (file, line, body))."""
-    c_defs = defaultdict(list)
-    fn_re = re.compile(r"(?m)^([A-Za-z_][^\n;{}]*\b([A-Za-z_]\w*)\s*\([^;{}]*\))\s*\{")
-    r3_fn_re = re.compile(r"\bR3_FN\s*\([^,]+,\s*([A-Za-z_]\w*)\s*,\s*\([^)]*\)\s*\)\s*\{")
-    for p in sorted(pg_dir.rglob("*.c")):
-        rel = p.relative_to(root).as_posix()
-        clean = strip_c(p.read_text(encoding="utf-8", errors="ignore"))
-        line_of = line_index(clean)
-        for m in r3_fn_re.finditer(clean):
+def scan_one_c_file(rel, raw_bytes):
+    """Pure per-file scanner for one postgres/ or include/ C/H file."""
+    raw = raw_bytes.decode("utf-8", errors="ignore")
+    clean = strip_c(raw)
+    line_of = line_index(clean)
+    raw_mul, unsafe_api, old_guards = scan_c_memory_safety_text(clean, rel, line_of)
+    is_pg = rel.startswith("postgres/")
+    is_c = rel.endswith(".c")
+    banned_c_str = [
+        {"file": rel, "crate": "postgres", "line": line_of(m.start()), "detail": m.group(0).strip()}
+        for m in BANNED_C_STR_FN_RE.finditer(clean)
+    ] if is_pg else []
+    stats_hook = scan_c_stats_hook_uninit_text(clean, rel, line_of) if (is_pg and is_c) else []
+    joined = re.sub(r"\\\r?\n", " ", raw)
+    macro_defs = [(m.group(1), m.group(2)) for m in C_DEFINE_MACRO_RE.finditer(joined)]
+    c_defs = []
+    if is_pg and is_c:
+        def add_def(name, start, body_start, end):
+            body = clean[body_start:end]
+            d_hits = sorted({dm.group(0).split("(")[0].strip() for dm in C_DIRECT_ERR_RE.finditer(body)})
+            p_hits = sorted({pm.group(0).split("(")[0].strip() for pm in C_PG_THROW_RE.finditer(body)})
+            if "MCXT_ALLOC_NO_OOM" in body:
+                p_hits = [h for h in p_hits if h != "MemoryContextAllocExtended"]
+            c_defs.append((name, line_of(start), d_hits, p_hits, body if (d_hits or p_hits) else None))
+
+        for m in C_R3_FN_RE.finditer(clean):
             end = find_balanced(clean, m.end() - 1)
             if end > 0:
-                c_defs[m.group(1)].append((rel, line_of(m.start()), clean[m.end():end]))
-        for m in fn_re.finditer(clean):
+                add_def(m.group(1), m.start(), m.end(), end)
+        for m in C_FN_DEF_RE.finditer(clean):
             hdr, name = m.group(1), m.group(2)
             if re.search(r"\bstatic\b", hdr) or name in ("if", "for", "while", "switch", "R3_FN"):
                 continue
             end = find_balanced(clean, m.end() - 1)
             if end > 0:
-                c_defs[name].append((rel, line_of(m.start()), clean[m.end():end]))
-    return c_defs
+                add_def(name, m.start(), m.end(), end)
+    return (rel, raw_mul, unsafe_api, old_guards, banned_c_str, stats_hook, macro_defs, c_defs)
 
 
-def scan_banned_c_str_fns(pg_dir, root):
-    """Gate (v): ban sprintf/strcpy/strcat/gets in postgres/ C and header sources."""
-    hits = []
-    if not pg_dir.is_dir():
-        return hits
-    for pat in ("*.c", "*.h"):
-        for p in sorted(pg_dir.rglob(pat)):
-            rel = p.relative_to(root).as_posix()
-            clean = strip_c(p.read_text(encoding="utf-8", errors="ignore"))
-            line_of = line_index(clean)
-            for m in BANNED_C_STR_FN_RE.finditer(clean):
-                hits.append({
-                    "file": rel,
-                    "crate": "postgres",
-                    "line": line_of(m.start()),
-                    "detail": m.group(0).strip(),
+def scan_one_rs_file(rel, raw_bytes):
+    """Pure per-file scanner for one rust/crates/**/*.rs file."""
+    parts = rel.split("/")[2:]
+    crate = parts[0]
+    raw = raw_bytes.decode("utf-8", errors="ignore")
+    clean = strip_rs(raw)
+    line_of = line_index(clean)
+
+    gates = defaultdict(list)
+    audit = defaultdict(list)
+
+    for m in OFFSET_HELPER_RE.finditer(clean):
+        gates["offset_helper"].append({
+            "file": rel, "line": line_of(m.start()),
+            "detail": f"replace {m.group()} with typed fields or bounded slices",
+        })
+    if len(parts) < 2 or parts[1] != "src":
+        return (crate, dict(gates), {}, (0, 0, 0, 0, 0, 0, 0, 0), (), False)
+
+    lines = clean.splitlines()
+    imported_syms = set()
+
+    # Locate extern "..." { ... } block spans (for static mut & C import extraction)
+    extern_spans = []
+    for em in EXTERN_BLOCK_RE.finditer(clean):
+        end = find_balanced(clean, em.end() - 1)
+        if end > 0:
+            extern_spans.append((em.start(), end))
+            if crate in FFI_CRATES:
+                body = clean[em.end():end]
+                pos = 0
+                for fm in EXTERN_FN_DECL_RE.finditer(body):
+                    if fm.start() < pos:
+                        continue
+                    cp = find_balanced(body, fm.end() - 1, "(", ")")
+                    if cp < 0:
+                        continue
+                    semi = body.find(";", cp)
+                    if semi < 0:
+                        continue
+                    lm = re.search(r'link_name\s*=\s*"([^"]+)"', raw[em.end() + fm.start():em.end() + fm.end()])
+                    sym = lm.group(1) if lm else fm.group(2)
+                    imported_syms.add(sym)
+                    pos = semi + 1
+
+    # (a) transmute / transmute_copy
+    for m in TRANSMUTE_RE.finditer(clean):
+        gates["transmute"].append({"file": rel, "line": line_of(m.start()), "detail": m.group(0).strip()})
+
+    # (e) indexed bag[] slot access (permanently banned = 0)
+    for m in BAG_SLOT_RE.finditer(clean):
+        gates["bag_slot"].append({"file": rel, "line": line_of(m.start()), "detail": f"banned indexed bag slot `{m.group(0)}`: use a named typed field"})
+
+    # (g) untyped PG FFI integer literals / pg_off:: (permanently banned = 0)
+    for m in UNTYPED_PG_FFI_INT_RE.finditer(clean):
+        gates["untyped_pg_ffi_int"].append({"file": rel, "line": line_of(m.start()), "detail": f"banned untyped PG FFI int `{m.group(0).strip()}`: use sift_pg_base::pg::{{SysCacheId,LockMode,BufferLock,BudgetKind}} or pg_layout()"})
+
+    # (f) *c_void pointer count per crate (ratcheted against scripts/check/rust-cvoid.baseline)
+    cvoid_count = len(CVOID_PTR_RE.findall(clean))
+
+    # (b) raw byte-offset read_at / write_at pointer helpers
+    for m in READ_WRITE_AT_RE.finditer(clean):
+        cp = find_balanced(clean, m.end() - 1, "(", ")")
+        if cp < 0:
+            continue
+        params = clean[m.end():cp]
+        if m.group(1) or "*const" in params or "*mut" in params:
+            gates["raw_read_write_at"].append({
+                "file": rel, "line": line_of(m.start()), "detail": f"fn {m.group(2)}({params.strip()[:60]})",
+            })
+
+    # (d) Rust-owned static mut (outside extern "..." { ... })
+    for m in STATIC_MUT_DECL_RE.finditer(clean):
+        if not any(s <= m.start() <= e for s, e in extern_spans):
+            gates["rust_static_mut"].append({"file": rel, "line": line_of(m.start()), "detail": m.group(1)})
+
+    # Memory-safety hardening gates (h)-(u) over non-test source code
+    prod = strip_cfg_test(clean)
+    prod_lines = prod.splitlines()
+
+    # (h) mem::zeroed
+    for m in MEM_ZEROED_RE.finditer(prod):
+        audit["mem_zeroed"].append({
+            "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0),
+        })
+
+    # (i) hardcoded numeric .byte_add(<digits> / .byte_offset(<digits> (excluding sift-pg-sys layout accessors)
+    if crate != "sift-pg-sys":
+        for m in LITERAL_BYTE_ADD_RE.finditer(prod):
+            audit["literal_byte_add"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0),
+            })
+
+    # (j) Vec::set_len: unsafe, so a file without `unsafe` can only mean File::set_len
+    for m in VEC_SET_LEN_RE.finditer(prod) if "unsafe" in prod else ():
+        audit["vec_set_len"].append({
+            "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0),
+        })
+
+    # (k) unaligned int/float pointer cast derefs
+    for pos, snippet in find_unaligned_int_cast_derefs(prod):
+        audit["unaligned_int_cast_deref"].append({
+            "file": rel, "crate": crate, "line": line_of(pos), "detail": snippet,
+        })
+
+    # (l) Drop allocations across diverging PG raise calls
+    drop_hits = find_drop_across_diverge(prod, rel, crate, line_of)
+    if drop_hits:
+        audit["drop_across_diverge"].extend(drop_hits)
+
+    # (m)-(p) Zero get_unchecked, MaybeUninit::assume_init*, ptr::write_bytes, aligned ptr::read/write on cast
+    for key, pat in (
+        ("get_unchecked", GET_UNCHECKED_RE),
+        ("assume_init", ASSUME_INIT_RE),
+        ("ptr_write_bytes", PTR_WRITE_BYTES_RE),
+    ):
+        for m in pat.finditer(prod):
+            audit[key].append({"file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0)})
+    if not (rel.endswith("sift-pg-base/src/guard.rs") or rel.endswith("sift-pg-base/src/pg/frame.rs")):
+        for m in ALIGNED_PTR_RW_CAST_RE.finditer(prod):
+            audit["aligned_ptr_rw_cast"].append({"file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0)})
+
+    # (r) raw copy_nonoverlapping outside sift-pg-base/src/guard.rs
+    if not rel.endswith("sift-pg-base/src/guard.rs"):
+        for m in COPY_NONOVERLAPPING_RE.finditer(prod):
+            audit["raw_copy_nonoverlapping"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
+            })
+
+    # (s) unguarded CStr::from_ptr( without nearby is_null() / c"..." / .as_ptr()
+    for m in CSTR_FROM_PTR_RE.finditer(prod):
+        ln = line_of(m.start())
+        ctx = "\n".join(prod_lines[max(0, ln - 13):ln])
+        if not CSTR_GUARD_RE.search(ctx):
+            audit["unguarded_cstr_from_ptr"].append({
+                "file": rel, "crate": crate, "line": ln, "detail": "CStr::from_ptr without nearby null guard",
+            })
+
+    # (t) raw mcxt_switch / MemoryContextSwitchTo outside sift-pg-base/src/pg/{mcxt,try_call}.rs
+    if not (crate == "sift-pg-sys" or rel.endswith("sift-pg-base/src/pg/mcxt.rs") or rel.endswith("sift-pg-base/src/pg/try_call.rs")):
+        for m in RAW_MCXT_SWITCH_RE.finditer(prod):
+            audit["raw_mcxt_switch"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
+            })
+
+    # (u) hand-rolled `while lo < hi` binary search
+    for m in WHILE_BSEARCH_RE.finditer(prod):
+        audit["while_bsearch"].append({
+            "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
+        })
+
+    # (w) raw Box::from_raw outside sift-pg-base/src/guard.rs and the modules that keep the state of a function in the MariaDB server and of a table in SQLite
+    if not rel.endswith(("sift-pg-base/src/guard.rs", "sift-mariadb/src/server/function.rs", "sift-sqlite/src/sys/table_function.rs")):
+        for m in BOX_FROM_RAW_RE.finditer(prod):
+            audit["box_from_raw"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
+            })
+
+    # (x) inline opt_slice(_mut)(...cast::<T>()) with align > 1 type T
+    for m in OPT_SLICE_CALL_RE.finditer(prod):
+        call = prod[m.start():find_balanced(prod, m.end() - 1, "(", ")") + 1]
+        if CAST_GT1_RE.search(call):
+            audit["opt_slice_cast_gt1"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": " ".join(call.split())[:64],
+            })
+
+    # (y) manual bms_next(_member)(...) loops outside sift-pg-base/src/pg/ast.rs
+    if not rel.endswith("sift-pg-base/src/pg/ast.rs") and crate != "sift-pg-sys":
+        for m in MANUAL_BMS_NEXT_RE.finditer(prod):
+            audit["manual_bms_next"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
+            })
+
+    # (z) deleted lcall! macro invocations
+    for m in LCALL_MACRO_RE.finditer(prod):
+        audit["lcall_macro"].append({
+            "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
+        })
+
+    # (aa)-(af) additional avoidable-unsafe & UB gates + per-crate unsafe counts
+    scan_rs_extra_ub(prod, rel, crate, line_of, audit)
+    scan_dropped_pg_errors(prod, rel, crate, line_of, audit)
+    scan_guards(prod, rel, crate, line_of, audit)
+    scan_shared_cells(prod, rel, crate, line_of, audit)
+    scan_frozen_handles(prod, rel, crate, line_of, audit)
+    nb, nf = count_unsafe_in_prod(prod)
+    forbid_unsafe = bool(rel.endswith(f"{crate}/src/lib.rs") and FORBID_UNSAFE_RE.search(prod))
+
+    opt_slice_calls = 0
+    frp_total = 0
+    frp_guarded = 0
+    guarded_exports = 0
+    unguarded_exports = 0
+
+    if crate in FFI_CRATES:
+        # (c) &'static mut returned by fn in FFI crates
+        for m in STATIC_MUT_RET_RE.finditer(clean):
+            cp = find_balanced(clean, m.end() - 1, "(", ")")
+            if cp < 0:
+                continue
+            tail_m = re.match(r"\s*->\s*([^{;]+)", clean[cp + 1:cp + 200])
+            if tail_m and re.search(r"&\s*'static\s+mut\b", tail_m.group(1)):
+                ret_ty = re.sub(r"\s+", " ", tail_m.group(1).strip())
+                gates["static_mut_ret"].append({
+                    "file": rel, "line": line_of(m.start()),
+                    "detail": f"fn {m.group(1)} -> {ret_ty}",
                 })
-    return hits
+
+        # (e1)/(q) opt_slice vs raw slice::from_raw_parts(_mut)
+        is_raw_slice_prim = rel.endswith("sift-pg-base/src/guard.rs") or rel.endswith("sift-pg-sys/src/host.rs")
+        if not is_raw_slice_prim:
+            opt_slice_calls = len(OPT_SLICE_RE.findall(clean))
+            for m in FROM_RAW_RE.finditer(prod):
+                frp_total += 1
+                ln = line_of(m.start())
+                audit["raw_from_raw_parts"].append({
+                    "file": rel, "crate": crate, "line": ln,
+                    "detail": "from_raw_parts_mut" if m.group(1) else "from_raw_parts",
+                })
+                ctx = "\n".join(lines[max(0, ln - 13):ln])
+                if NULL_LEN_GUARD_RE.search(ctx):
+                    frp_guarded += 1
+                else:
+                    audit["from_raw_parts_unguarded"].append({
+                        "file": rel, "line": ln, "detail": "from_raw_parts_mut" if m.group(1) else "from_raw_parts",
+                    })
+
+        # (e3) unguarded #[unsafe(no_mangle)] extern "C" fn with panicking ops / slice indexing
+        for m in NO_MANGLE_FN_RE.finditer(clean):
+            attrs, name = m.group(1), m.group(2)
+            if "no_mangle" not in attrs and "export_name" not in attrs:
+                continue
+            cp = find_balanced(clean, m.end() - 1, "(", ")")
+            if cp < 0:
+                continue
+            brace = clean.find("{", cp)
+            if brace < 0 or brace - cp > 200:
+                continue
+            end_b = find_balanced(clean, brace)
+            if end_b < 0:
+                continue
+            body = clean[brace:end_b + 1]
+            if FFI_GUARD_RE.search(body):
+                guarded_exports += 1
+                continue
+            unguarded_exports += 1
+            ln = line_of(m.start())
+            p_ops = [pm.group(0).rstrip("([{").strip() for pm in PANIC_OP_RE.finditer(body)]
+            if p_ops:
+                audit["unguarded_exports_panic_ops"].append({
+                    "file": rel, "line": ln, "fn": name, "ops": sorted(set(p_ops)),
+                })
+            else:
+                idx_hits = []
+                for im in SLICE_INDEX_RE.finditer(body):
+                    ident, inner = im.group(1), im.group(2).strip()
+                    if ident in ("let", "mut", "const", "type", "return", "pub", "as", "in", "match", "if", "else"):
+                        continue
+                    if ";" in inner:
+                        continue
+                    idx_hits.append(f"{ident}[{inner[:24]}]")
+                if idx_hits:
+                    audit["unguarded_exports_indexing"].append({
+                        "file": rel, "line": ln, "fn": name, "count": len(idx_hits),
+                    })
+
+    counts = (cvoid_count, nb, nf, opt_slice_calls, frp_total, frp_guarded, guarded_exports, unguarded_exports)
+    return (crate, dict(gates), dict(audit), counts, tuple(sorted(imported_syms)), forbid_unsafe)
 
 
-def scan_rust_safety(root):
+def scan_rust_safety(root, use_cache=True):
     rust_dir = root / "rust" / "crates"
     pg_dir = root / "postgres"
     inc_dir = root / "include"
@@ -494,11 +766,6 @@ def scan_rust_safety(root):
         "unsafe_ratchet": [],
         "forbid_unsafe_floor": [],
     }
-    cvoid_counts = Counter()
-    unsafe_blocks = Counter()
-    unsafe_fns = Counter()
-    forbid_crates = set()
-    c_raw_mul_alloc, c_banned_unsafe_api, old_guards = scan_c_memory_safety((pg_dir, inc_dir), root, strip_c, line_index)
     audit = {
         "opt_slice_calls": 0,
         "from_raw_parts_total": 0,
@@ -525,7 +792,7 @@ def scan_rust_safety(root):
         "unguarded_cstr_from_ptr": [],
         "raw_mcxt_switch": [],
         "while_bsearch": [],
-        "banned_c_str_fn": scan_banned_c_str_fns(pg_dir, root),
+        "banned_c_str_fn": [],
         "box_from_raw": [],
         "opt_slice_cast_gt1": [],
         "manual_bms_next": [],
@@ -535,308 +802,105 @@ def scan_rust_safety(root):
         "unwrap_expect_panic": [],
         "list_items_self_recursion": [],
         "pg_own_box_drop_mismatch": [],
-        "pg_hook_uninit_vardata_rel": scan_c_stats_hook_uninit(pg_dir, root, strip_c, line_index),
+        "pg_hook_uninit_vardata_rel": [],
         "try_status_macro": [],
         "pg_op_dispatch": [],
         "status_of_calls": [],
         "while_idx_loop": [],
         "req_macro": [],
         "res_sift_status": [],
-        "c_raw_mul_alloc": c_raw_mul_alloc,
-        "c_banned_unsafe_api": c_banned_unsafe_api,
+        "c_raw_mul_alloc": [],
+        "c_banned_unsafe_api": [],
         "option_raw_ptr_some_null": [],
         "host_out_ptr_autoderef_cast": [],
         "cstring_as_ptr_dangling": [],
         "dropped_pg_error": [],
-        "old_guard": old_guards,
+        "old_guard": [],
         "guard_owned_local": [],
         "shared_cell": [],
         "frozen_handle": [],
     }
-    imported_c_syms = defaultdict(set)
+
+    c_items = []
+    for c_dir in (pg_dir, inc_dir):
+        if not c_dir.is_dir():
+            continue
+        for pat in ("*.c", "*.h"):
+            for p in sorted(c_dir.rglob(pat)):
+                c_items.append((p.relative_to(root).as_posix(), p))
+
+    macro_bodies = defaultdict(list)
+    c_defs = defaultdict(list)
+    for rel, raw_mul, unsafe_api, old_guards, banned_c_str, stats_hook, mdefs, fdefs in map_files(
+        "rust-ffi-safety-c", TOOL_FILES, c_items, scan_one_c_file, use_cache=use_cache, pool_min=128
+    ):
+        if raw_mul:
+            audit["c_raw_mul_alloc"].extend(raw_mul)
+        if unsafe_api:
+            audit["c_banned_unsafe_api"].extend(unsafe_api)
+        if old_guards:
+            audit["old_guard"].extend(old_guards)
+        if banned_c_str:
+            audit["banned_c_str_fn"].extend(banned_c_str)
+        if stats_hook:
+            audit["pg_hook_uninit_vardata_rel"].extend(stats_hook)
+        for nm, body in mdefs:
+            macro_bodies[nm].append(body)
+        for nm, line, d_hits, p_hits, body in fdefs:
+            c_defs[nm].append((rel, line, d_hits, p_hits, body))
 
     if not rust_dir.is_dir():
         return gates, audit
 
-    for rs_path in sorted(rust_dir.rglob("*.rs")):
-        parts = rs_path.relative_to(rust_dir).parts
-        crate = parts[0]
-        rel = rs_path.relative_to(root).as_posix()
-        raw = rs_path.read_text(encoding="utf-8", errors="ignore")
-        clean = strip_rs(raw)
-        line_of = line_index(clean)
-        for m in OFFSET_HELPER_RE.finditer(clean):
-            gates["offset_helper"].append({
-                "file": rel, "line": line_of(m.start()),
-                "detail": f"replace {m.group()} with typed fields or bounded slices",
-            })
-        if len(parts) < 2 or parts[1] != "src":
-            continue
-        lines = clean.splitlines()
+    cvoid_counts = Counter()
+    unsafe_blocks = Counter()
+    unsafe_fns = Counter()
+    forbid_crates = set()
+    imported_c_syms = defaultdict(set)
 
-        # Locate extern "..." { ... } block spans (for static mut & C import extraction)
-        extern_spans = []
-        for em in EXTERN_BLOCK_RE.finditer(clean):
-            end = find_balanced(clean, em.end() - 1)
-            if end > 0:
-                extern_spans.append((em.start(), end))
-                if crate in FFI_CRATES:
-                    body = clean[em.end():end]
-                    pos = 0
-                    for fm in re.finditer(
-                        r'((?:#\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)\s*\(',
-                        body,
-                    ):
-                        if fm.start() < pos:
-                            continue
-                        cp = find_balanced(body, fm.end() - 1, "(", ")")
-                        if cp < 0:
-                            continue
-                        semi = body.find(";", cp)
-                        if semi < 0:
-                            continue
-                        lm = re.search(r'link_name\s*=\s*"([^"]+)"', raw[em.end() + fm.start():em.end() + fm.end()])
-                        sym = lm.group(1) if lm else fm.group(2)
-                        imported_c_syms[sym].add(rel)
-                        pos = semi + 1
-
-        # (a) transmute / transmute_copy
-        for m in TRANSMUTE_RE.finditer(clean):
-            gates["transmute"].append({"file": rel, "line": line_of(m.start()), "detail": m.group(0).strip()})
-
-        # (e) indexed bag[] slot access (permanently banned = 0)
-        for m in BAG_SLOT_RE.finditer(clean):
-            gates["bag_slot"].append({"file": rel, "line": line_of(m.start()), "detail": f"banned indexed bag slot `{m.group(0)}`: use a named typed field"})
-
-        # (g) untyped PG FFI integer literals / pg_off:: (permanently banned = 0)
-        for m in UNTYPED_PG_FFI_INT_RE.finditer(clean):
-            gates["untyped_pg_ffi_int"].append({"file": rel, "line": line_of(m.start()), "detail": f"banned untyped PG FFI int `{m.group(0).strip()}`: use sift_pg_base::pg::{{SysCacheId,LockMode,BufferLock,BudgetKind}} or pg_layout()"})
-
-        # (f) *c_void pointer count per crate (ratcheted against scripts/check/rust-cvoid.baseline)
-        cvoid_counts[crate] += len(CVOID_PTR_RE.findall(clean))
-
-        # (b) raw byte-offset read_at / write_at pointer helpers
-        for m in READ_WRITE_AT_RE.finditer(clean):
-            cp = find_balanced(clean, m.end() - 1, "(", ")")
-            if cp < 0:
-                continue
-            params = clean[m.end():cp]
-            if m.group(1) or "*const" in params or "*mut" in params:
-                gates["raw_read_write_at"].append({
-                    "file": rel, "line": line_of(m.start()), "detail": f"fn {m.group(2)}({params.strip()[:60]})",
-                })
-
-        # (d) Rust-owned static mut (outside extern "..." { ... })
-        for m in STATIC_MUT_DECL_RE.finditer(clean):
-            if not any(s <= m.start() <= e for s, e in extern_spans):
-                gates["rust_static_mut"].append({"file": rel, "line": line_of(m.start()), "detail": m.group(1)})
-
-        # Memory-safety hardening gates (h)-(u) over non-test source code
-        prod = strip_cfg_test(clean)
-        prod_lines = prod.splitlines()
-
-        # (h) mem::zeroed
-        for m in MEM_ZEROED_RE.finditer(prod):
-            audit["mem_zeroed"].append({
-                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0),
-            })
-
-        # (i) hardcoded numeric .byte_add(<digits> / .byte_offset(<digits> (excluding sift-pg-sys layout accessors)
-        if crate != "sift-pg-sys":
-            for m in LITERAL_BYTE_ADD_RE.finditer(prod):
-                audit["literal_byte_add"].append({
-                    "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0),
-                })
-
-        # (j) Vec::set_len: unsafe, so a file without `unsafe` can only mean File::set_len
-        for m in VEC_SET_LEN_RE.finditer(prod) if "unsafe" in prod else ():
-            audit["vec_set_len"].append({
-                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0),
-            })
-
-        # (k) unaligned int/float pointer cast derefs
-        for pos, snippet in find_unaligned_int_cast_derefs(prod):
-            audit["unaligned_int_cast_deref"].append({
-                "file": rel, "crate": crate, "line": line_of(pos), "detail": snippet,
-            })
-
-        # (l) Drop allocations across diverging PG raise calls
-        audit["drop_across_diverge"].extend(find_drop_across_diverge(prod, rel, crate, line_of))
-
-        # (m)-(p) Zero get_unchecked, MaybeUninit::assume_init*, ptr::write_bytes, aligned ptr::read/write on cast
-        for key, pat in (
-            ("get_unchecked", GET_UNCHECKED_RE),
-            ("assume_init", ASSUME_INIT_RE),
-            ("ptr_write_bytes", PTR_WRITE_BYTES_RE),
-        ):
-            for m in pat.finditer(prod):
-                audit[key].append({"file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0)})
-        if not (rel.endswith("sift-pg-base/src/guard.rs") or rel.endswith("sift-pg-base/src/pg/frame.rs")):
-            for m in ALIGNED_PTR_RW_CAST_RE.finditer(prod):
-                audit["aligned_ptr_rw_cast"].append({"file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0)})
-
-        # (r) raw copy_nonoverlapping outside sift-pg-base/src/guard.rs
-        if not rel.endswith("sift-pg-base/src/guard.rs"):
-            for m in COPY_NONOVERLAPPING_RE.finditer(prod):
-                audit["raw_copy_nonoverlapping"].append({
-                    "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
-                })
-
-        # (s) unguarded CStr::from_ptr( without nearby is_null() / c"..." / .as_ptr()
-        for m in CSTR_FROM_PTR_RE.finditer(prod):
-            ln = line_of(m.start())
-            ctx = "\n".join(prod_lines[max(0, ln - 13):ln])
-            if not CSTR_GUARD_RE.search(ctx):
-                audit["unguarded_cstr_from_ptr"].append({
-                    "file": rel, "crate": crate, "line": ln, "detail": "CStr::from_ptr without nearby null guard",
-                })
-
-        # (t) raw mcxt_switch / MemoryContextSwitchTo outside sift-pg-base/src/pg/{mcxt,try_call}.rs
-        if not (crate == "sift-pg-sys" or rel.endswith("sift-pg-base/src/pg/mcxt.rs") or rel.endswith("sift-pg-base/src/pg/try_call.rs")):
-            for m in RAW_MCXT_SWITCH_RE.finditer(prod):
-                audit["raw_mcxt_switch"].append({
-                    "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
-                })
-
-        # (u) hand-rolled `while lo < hi` binary search
-        for m in WHILE_BSEARCH_RE.finditer(prod):
-            audit["while_bsearch"].append({
-                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
-            })
-
-        # (w) raw Box::from_raw outside sift-pg-base/src/guard.rs and the modules that keep the state of a function in the MariaDB server and of a table in SQLite
-        if not rel.endswith(("sift-pg-base/src/guard.rs", "sift-mariadb/src/server/function.rs", "sift-sqlite/src/sys/table_function.rs")):
-            for m in BOX_FROM_RAW_RE.finditer(prod):
-                audit["box_from_raw"].append({
-                    "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
-                })
-
-        # (x) inline opt_slice(_mut)(...cast::<T>()) with align > 1 type T
-        for m in OPT_SLICE_CALL_RE.finditer(prod):
-            call = prod[m.start():find_balanced(prod, m.end() - 1, "(", ")") + 1]
-            if CAST_GT1_RE.search(call):
-                audit["opt_slice_cast_gt1"].append({
-                    "file": rel, "crate": crate, "line": line_of(m.start()), "detail": " ".join(call.split())[:64],
-                })
-
-        # (y) manual bms_next(_member)(...) loops outside sift-pg-base/src/pg/ast.rs
-        if not rel.endswith("sift-pg-base/src/pg/ast.rs") and crate != "sift-pg-sys":
-            for m in MANUAL_BMS_NEXT_RE.finditer(prod):
-                audit["manual_bms_next"].append({
-                    "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
-                })
-
-        # (z) deleted lcall! macro invocations
-        for m in LCALL_MACRO_RE.finditer(prod):
-            audit["lcall_macro"].append({
-                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0).strip(),
-            })
-
-        # (aa)-(af) additional avoidable-unsafe & UB gates + per-crate unsafe counts
-        scan_rs_extra_ub(prod, rel, crate, line_of, audit)
-        scan_dropped_pg_errors(prod, rel, crate, line_of, audit)
-        scan_guards(prod, rel, crate, line_of, audit)
-        scan_shared_cells(prod, rel, crate, line_of, audit)
-        scan_frozen_handles(prod, rel, crate, line_of, audit)
-        nb, nf = count_unsafe_in_prod(prod)
+    rs_items = [(p.relative_to(root).as_posix(), p) for p in sorted(rust_dir.rglob("*.rs"))]
+    for (rel, _), (crate, f_gates, f_audit, counts, imp_syms, forbid_unsafe) in zip(
+        rs_items,
+        map_files("rust-ffi-safety-rs", TOOL_FILES, rs_items, scan_one_rs_file, use_cache=use_cache),
+    ):
+        for k, v in f_gates.items():
+            gates[k].extend(v)
+        for k, v in f_audit.items():
+            audit[k].extend(v)
+        cvoid, nb, nf, opt_slice, frp_total, frp_guarded, guarded_exp, unguarded_exp = counts
+        if cvoid:
+            cvoid_counts[crate] += cvoid
         if nb:
             unsafe_blocks[crate] += nb
         if nf:
             unsafe_fns[crate] += nf
-        if rel.endswith(f"{crate}/src/lib.rs") and FORBID_UNSAFE_RE.search(prod):
+        if opt_slice:
+            audit["opt_slice_calls"] += opt_slice
+        if frp_total:
+            audit["from_raw_parts_total"] += frp_total
+        if frp_guarded:
+            audit["from_raw_parts_guarded"] += frp_guarded
+        if guarded_exp:
+            audit["guarded_exports_total"] += guarded_exp
+        if unguarded_exp:
+            audit["unguarded_exports_total"] += unguarded_exp
+        for sym in imp_syms:
+            imported_c_syms[sym].add(rel)
+        if forbid_unsafe:
             forbid_crates.add(crate)
-
-        if crate not in FFI_CRATES:
-            continue
-
-        # (c) &'static mut returned by fn in FFI crates
-        for m in STATIC_MUT_RET_RE.finditer(clean):
-            cp = find_balanced(clean, m.end() - 1, "(", ")")
-            if cp < 0:
-                continue
-            tail_m = re.match(r"\s*->\s*([^{;]+)", clean[cp + 1:cp + 200])
-            if tail_m and re.search(r"&\s*'static\s+mut\b", tail_m.group(1)):
-                ret_ty = re.sub(r"\s+", " ", tail_m.group(1).strip())
-                gates["static_mut_ret"].append({
-                    "file": rel, "line": line_of(m.start()),
-                    "detail": f"fn {m.group(1)} -> {ret_ty}",
-                })
-
-        # (e1)/(q) opt_slice vs raw slice::from_raw_parts(_mut)
-        is_raw_slice_prim = rel.endswith("sift-pg-base/src/guard.rs") or rel.endswith("sift-pg-sys/src/host.rs")
-        if not is_raw_slice_prim:
-            audit["opt_slice_calls"] += len(OPT_SLICE_RE.findall(clean))
-            for m in FROM_RAW_RE.finditer(prod):
-                audit["from_raw_parts_total"] += 1
-                ln = line_of(m.start())
-                audit["raw_from_raw_parts"].append({
-                    "file": rel, "crate": crate, "line": ln,
-                    "detail": "from_raw_parts_mut" if m.group(1) else "from_raw_parts",
-                })
-                ctx = "\n".join(lines[max(0, ln - 13):ln])
-                if NULL_LEN_GUARD_RE.search(ctx):
-                    audit["from_raw_parts_guarded"] += 1
-                else:
-                    audit["from_raw_parts_unguarded"].append({
-                        "file": rel, "line": ln, "detail": "from_raw_parts_mut" if m.group(1) else "from_raw_parts",
-                    })
-
-        # (e3) unguarded #[unsafe(no_mangle)] extern "C" fn with panicking ops / slice indexing
-        for m in NO_MANGLE_FN_RE.finditer(clean):
-            attrs, name = m.group(1), m.group(2)
-            if "no_mangle" not in attrs and "export_name" not in attrs:
-                continue
-            cp = find_balanced(clean, m.end() - 1, "(", ")")
-            if cp < 0:
-                continue
-            brace = clean.find("{", cp)
-            if brace < 0 or brace - cp > 200:
-                continue
-            end_b = find_balanced(clean, brace)
-            if end_b < 0:
-                continue
-            body = clean[brace:end_b + 1]
-            if FFI_GUARD_RE.search(body):
-                audit["guarded_exports_total"] += 1
-                continue
-            audit["unguarded_exports_total"] += 1
-            ln = line_of(m.start())
-            p_ops = [pm.group(0).rstrip("([{").strip() for pm in PANIC_OP_RE.finditer(body)]
-            if p_ops:
-                audit["unguarded_exports_panic_ops"].append({
-                    "file": rel, "line": ln, "fn": name, "ops": sorted(set(p_ops)),
-                })
-            else:
-                idx_hits = []
-                for im in SLICE_INDEX_RE.finditer(body):
-                    ident, inner = im.group(1), im.group(2).strip()
-                    if ident in ("let", "mut", "const", "type", "return", "pub", "as", "in", "match", "if", "else"):
-                        continue
-                    if ";" in inner:
-                        continue
-                    idx_hits.append(f"{ident}[{inner[:24]}]")
-                if idx_hits:
-                    audit["unguarded_exports_indexing"].append({
-                        "file": rel, "line": ln, "fn": name, "count": len(idx_hits),
-                    })
 
     # (e2) C functions imported by FFI crates whose C definition throws without SIFT_HOST_TRY / PG_TRY
     if pg_dir.is_dir() and imported_c_syms:
-        try_re = discover_try_macros((pg_dir, inc_dir))
-        c_defs = scan_c_definitions(pg_dir, root)
+        try_re = build_try_re(macro_bodies)
         for sym in sorted(imported_c_syms):
             defs = c_defs.get(sym)
             if not defs:
                 continue
             audit["c_hooks_checked"] += 1
-            for cfile, cline, body in defs:
-                if try_re.search(body):
+            for cfile, cline, d_hits, p_hits, body in defs:
+                if body is None or try_re.search(body):
                     continue
                 importers = sorted(imported_c_syms[sym])
-                d_hits = sorted({m.group(0).split("(")[0].strip() for m in C_DIRECT_ERR_RE.finditer(body)})
-                p_hits = sorted({m.group(0).split("(")[0].strip() for m in C_PG_THROW_RE.finditer(body)})
-                if "MCXT_ALLOC_NO_OOM" in body:
-                    p_hits = [h for h in p_hits if h != "MemoryContextAllocExtended"]
                 if d_hits:
                     audit["c_hooks_direct_err"].append({
                         "symbol": sym, "c_file": cfile, "c_line": cline,
