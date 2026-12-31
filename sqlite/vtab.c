@@ -262,7 +262,7 @@ free_vtab(SqVtab *vt)
 	if (vt->st)
 		sq_store_free(vt->st);
 	if (vt->pend)
-		sq_inv_free(vt->pend);
+		sq_inv_free(&vt->pend);
 	if (vt->acx)
 		MemoryContextDelete(vt->acx);
 	for (int i = 0; i < vt->ncols; i++)
@@ -392,7 +392,6 @@ sqConnect(sqlite3 *db, void *aux, int argc, const char *const *argv, sqlite3_vta
 		sqlite3_free(fields);
 	}
 	vt->st = sq_store_new(db, vt->schema, vt->name, &vt->opts, vt->chunk_bytes, vt->cache_kib);
-	vt->pend = sq_inv_new(vt->opts.base.positions);
 	vt->next = vt->conn->tables;
 	vt->conn->tables = vt;
 	rc = declare(vt, pzErr);
@@ -560,7 +559,7 @@ sqRollback(sqlite3_vtab *pVtab)
 	SqVtab	   *vt = (SqVtab *) pVtab;
 	TRY_BEGIN(vt)
 	{
-		sq_inv_clear(vt->pend);
+		sq_inv_clear(&vt->pend);
 		sq_store_rollback(vt->st, true);
 		vt->in_txn = false;
 	}
@@ -591,7 +590,7 @@ sqRollbackTo(sqlite3_vtab *pVtab, int n)
 	SqVtab	   *vt = (SqVtab *) pVtab;
 	TRY_BEGIN(vt)
 	{
-		sq_inv_clear(vt->pend);
+		sq_inv_clear(&vt->pend);
 		sq_store_rollback(vt->st, false);
 	}
 	TRY_END(vt)

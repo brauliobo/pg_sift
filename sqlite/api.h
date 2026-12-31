@@ -151,23 +151,47 @@ extern void sq_store_seg_rows(const SqStore *st, const SiftSegEntry *e, int64_t 
 extern bool sq_store_rows_between(SqStore *st, int64_t lo, int64_t hi, int64_t *count, int64_t *bytes);
 extern int64_t sq_store_rows_total(SqStore *st);
 
-/* ---------- build.c ---------- */
+/* ---------- build.c (rust/crates/sift-sqlite/src/write.rs) ---------- */
 
 typedef struct SqInv SqInv;
 
-extern SqInv *sq_inv_new(bool positions);
-extern void sq_inv_free(SqInv *inv);
-extern bool sq_inv_empty(const SqInv *inv);
-extern uint64 sq_inv_postings(const SqInv *inv);
-/* the bytes of the buffer, from which it is written as a segment whatever pending_postings says */
+typedef struct SqAddCall
+{
+	const uint8 *text;
+	size_t		len;
+	const char *stemmer;
+	const char *fields;
+	int			prefix_len;
+	bool		case_fold;
+	bool		accent_fold;
+	bool		keyword;
+	bool		positions;
+} SqAddCall;
+
+enum
+{
+	SQ_INV_FREE = 0,
+	SQ_INV_CLEAR = 1,
+	SQ_INV_EMPTY = 2,
+	SQ_INV_POSTINGS = 3,
+	SQ_INV_BYTES = 4,
+	SQ_INV_REMOVE = 5,
+	SQ_INV_ADD = 6
+};
+
+extern uint64 sq_inv_op(SqInv **inv, int op, SiftKey key, const SqAddCall *add, SqFailure *failure);
+
 #define SQ_INV_BYTES	((uint64) 128 << 20)
-extern uint64 sq_inv_bytes(const SqInv *inv);
-extern void sq_inv_add(SqInv *inv, SiftKey key, const SiftTermFreq *terms, int nterms, uint32 dl);
-extern bool sq_inv_remove(SqInv *inv, SiftKey key);
-extern void sq_inv_clear(SqInv *inv);
+
+static inline void sq_inv_free(SqInv **inv) { sq_inv_op(inv, SQ_INV_FREE, 0, NULL, NULL); }
+static inline bool sq_inv_empty(SqInv **inv) { return sq_inv_op(inv, SQ_INV_EMPTY, 0, NULL, NULL) != 0; }
+static inline uint64 sq_inv_postings(SqInv **inv) { return sq_inv_op(inv, SQ_INV_POSTINGS, 0, NULL, NULL); }
+static inline uint64 sq_inv_bytes(SqInv **inv) { return sq_inv_op(inv, SQ_INV_BYTES, 0, NULL, NULL); }
+static inline bool sq_inv_remove(SqInv **inv, SiftKey key) { return sq_inv_op(inv, SQ_INV_REMOVE, key, NULL, NULL) != 0; }
+static inline void sq_inv_clear(SqInv **inv) { sq_inv_op(inv, SQ_INV_CLEAR, 0, NULL, NULL); }
 
 /* Writes the live content of inv as one new segment and publishes it */
-extern void sq_inv_write(SqInv *inv, SqStore *st);
+extern void sq_inv_write(SqInv **inv, SqStore *st);
 
 /* Clears the liveness bit of key in whichever segment holds it; true when it was live */
 extern bool sq_delete_key(SqStore *st, SiftKey key);

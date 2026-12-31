@@ -152,7 +152,7 @@ fn_stat(sqlite3_context *ctx, int argc, sqlite3_value **argv)
 						  (unsigned long long) s.bytes_total, sq_store_chunk_bytes(vt->st), s.slots,
 						  (unsigned long long) s.cached_bytes, (unsigned long long) s.hits, (unsigned long long) s.misses,
 						  (unsigned long long) s.evictions, s.pinned, (unsigned long long) s.pin_leaks,
-						  (unsigned long long) sq_inv_postings(vt->pend), (unsigned long long) vt->par_scans);
+						  (unsigned long long) sq_inv_postings(&vt->pend), (unsigned long long) vt->par_scans);
 	sqlite3_result_text(ctx, msg, -1, sqlite3_free);
 }
 

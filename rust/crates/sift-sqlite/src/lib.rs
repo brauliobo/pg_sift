@@ -11,3 +11,4 @@ pub mod search;
 pub mod store;
 #[cfg(feature = "extension")]
 mod sys;
+pub mod write;

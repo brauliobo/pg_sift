@@ -12,8 +12,8 @@ const FIELDS: usize = 0;
 const TEMPORARY_DIR: &str = "/tmp";
 
 #[derive(Copy, Clone, Debug)]
-struct Work {
-    budget: usize,
+pub(crate) struct Work {
+    pub(crate) budget: usize,
 }
 
 impl Workspace for Work {

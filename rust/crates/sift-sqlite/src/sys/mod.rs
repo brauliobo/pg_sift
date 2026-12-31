@@ -7,6 +7,7 @@ pub(crate) mod engine;
 mod merge;
 mod search;
 mod table_function;
+mod write;
 
 use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int};

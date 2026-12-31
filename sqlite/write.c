@@ -35,9 +35,8 @@ static void
 index_doc(SqVtab *vt, sqlite3_int64 rowid, sqlite3_value **cols)
 {
 	StringInfoData buf;
-	SiftTermFreq *terms;
-	uint32		dl;
-	int			n;
+	SqFailure	failure = {0};
+	SqAddCall	call;
 
 	initStringInfo(&buf);
 	for (int i = 0; i < vt->ncols; i++)
@@ -46,10 +45,13 @@ index_doc(SqVtab *vt, sqlite3_int64 rowid, sqlite3_value **cols)
 			appendStringInfoChar(&buf, SIFT_FIELD_SEP);
 		appendBinaryStringInfo(&buf, sqlite3_value_text(cols[i]), sqlite3_value_bytes(cols[i]));
 	}
-	n = sift_analyze_doc(sq_vt_analyzer(vt), buf.data, buf.len, &terms, &dl);
-	sq_inv_add(vt->pend, sq_key(rowid), terms, n, dl);
-	sift_analyzer_reset(sq_vt_analyzer(vt));
+	call = (SqAddCall) {.text = (const uint8 *) buf.data, .len = buf.len, .stemmer = vt->opts.stemmer, .fields = vt->opts.fields,
+		.prefix_len = vt->opts.base.prefix_index, .case_fold = vt->opts.base.case_folding,
+		.accent_fold = vt->opts.base.accent_folding, .keyword = vt->opts.base.analyzer == SIFT_ANALYZER_KEYWORD,
+		.positions = vt->opts.base.positions};
+	sq_inv_op(&vt->pend, SQ_INV_ADD, sq_key(rowid), &call, &failure);
 	pfree(buf.data);
+	sq_failure_check(&failure);
 }
 
 /* ---------- segments: flush, merge ---------- */
@@ -101,14 +103,14 @@ optimize(SqVtab *vt)
 void
 sq_vt_flush(SqVtab *vt, bool automerge)
 {
-	if (!sq_inv_empty(vt->pend))
+	if (!sq_inv_empty(&vt->pend))
 	{
 		if (sq_store_dir(vt->st)->nsegs >= SIFT_DIR_POLICY_MAX - 1 && merge_steps(vt, 1) == 0)
 			optimize(vt);
-		sq_inv_write(vt->pend, vt->st);
+		sq_inv_write(&vt->pend, vt->st);
 	}
 	else
-		sq_inv_clear(vt->pend);
+		sq_inv_clear(&vt->pend);
 	sq_store_flush_pages(vt->st);
 	if (automerge && vt->automerge >= 2)
 		merge_steps(vt, INT64_MAX);
@@ -222,7 +224,7 @@ index_remove(SqVtab *vt, sqlite3_int64 rowid)
 {
 	SiftKey		key = sq_key(rowid);
 
-	if (!sq_inv_remove(vt->pend, key))
+	if (!sq_inv_remove(&vt->pend, key))
 		sq_delete_key(vt->st, key);
 }
 
@@ -242,7 +244,7 @@ rebuild(SqVtab *vt)
 	sqlite3_stmt *q;
 	SiftDirSnapshot *dir;
 
-	sq_inv_clear(vt->pend);
+	sq_inv_clear(&vt->pend);
 	sq_store_flush_pages(vt->st);
 	dir = sift_dir_copy(sq_store_dir(vt->st));
 	for (int i = 0; i < dir->nsegs; i++)
@@ -257,7 +259,7 @@ rebuild(SqVtab *vt)
 			cols[i] = sqlite3_column_value(q, i + 1);
 		check_rowid(sqlite3_column_int64(q, 0));
 		index_doc(vt, sqlite3_column_int64(q, 0), cols);
-		if (((int64_t) sq_inv_postings(vt->pend) > vt->pending_postings || sq_inv_bytes(vt->pend) > SQ_INV_BYTES))
+		if (((int64_t) sq_inv_postings(&vt->pend) > vt->pending_postings || sq_inv_bytes(&vt->pend) > SQ_INV_BYTES))
 			sq_vt_flush(vt, false);
 	}
 	sqlite3_finalize(q);
@@ -460,7 +462,7 @@ delete_all(SqVtab *vt)
 {
 	SiftDirSnapshot *dir = sift_dir_copy(sq_store_dir(vt->st));
 
-	sq_inv_clear(vt->pend);
+	sq_inv_clear(&vt->pend);
 	for (int i = 0; i < dir->nsegs; i++)
 		sq_store_retire(vt->st, dir->segs[i].gen);
 	free(dir);
@@ -547,7 +549,7 @@ insert_doc(SqVtab *vt, sqlite3_int64 oldid, sqlite3_value *newid, sqlite3_value 
 		*rowid = sqlite3_value_int64(newid);
 	check_rowid(*rowid);
 	index_doc(vt, *rowid, cols);
-	if (((int64_t) sq_inv_postings(vt->pend) > vt->pending_postings || sq_inv_bytes(vt->pend) > SQ_INV_BYTES))
+	if (((int64_t) sq_inv_postings(&vt->pend) > vt->pending_postings || sq_inv_bytes(&vt->pend) > SQ_INV_BYTES))
 		sq_vt_flush(vt, false);
 }
 
