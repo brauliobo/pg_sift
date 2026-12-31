@@ -143,6 +143,13 @@ def _read_bytes(item):
     return Path(item).read_bytes()
 
 
+_WORKER_FN = None
+
+
+def _run_worker(rel, raw):
+    return _WORKER_FN(rel, raw)
+
+
 def map_files(lint_name, tool_files, items, compute_fn, *,
               use_cache=True, pool_min=64, max_workers=MAX_WORKERS, shards=DEFAULT_SHARDS):
     """Compute `compute_fn(rel_path, raw_bytes)` for each `(rel_path, source)` in `items`.
@@ -201,13 +208,25 @@ def map_files(lint_name, tool_files, items, compute_fn, *,
     if misses:
         workers = min(max_workers, os.cpu_count() or 1) if len(misses) >= pool_min else 1
         if workers > 1:
+            global _WORKER_FN
+            use_fork = True
             try:
                 ctx = multiprocessing.get_context("fork")
             except ValueError:
                 ctx = multiprocessing.get_context()
+                use_fork = False
             chunk = max(1, min(32, len(misses) // (workers * 4) or 1))
-            with ctx.Pool(workers) as pool:
-                computed = pool.starmap(compute_fn, [(rel, raw) for _, rel, raw, _, _ in misses], chunksize=chunk)
+            work = [(rel, raw) for _, rel, raw, _, _ in misses]
+            if use_fork:
+                _WORKER_FN = compute_fn
+                try:
+                    with ctx.Pool(workers) as pool:
+                        computed = pool.starmap(_run_worker, work, chunksize=chunk)
+                finally:
+                    _WORKER_FN = None
+            else:
+                with ctx.Pool(workers) as pool:
+                    computed = pool.starmap(compute_fn, work, chunksize=chunk)
         else:
             computed = [compute_fn(rel, raw) for _, rel, raw, _, _ in misses]
 

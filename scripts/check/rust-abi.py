@@ -26,12 +26,23 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lint_file_cache import apply_nice, cache_enabled, map_files
 from rust_abi_layout import check_layout
 from rust_abi_includes import callback_prototypes, c_header_bases, scan_c_source_files
 from pg_leaves import c_leaves, rust_leaves
 from rust_abi_probe import FLEXIBLE, probe_c_ground_truth
 from rust_abi_selftest import run_selftest
 from rust_abi_tramp import check_trampolines, leaf_imports
+
+_HERE = Path(__file__).resolve().parent
+TOOL_FILES = (
+    _HERE / "rust-abi.py",
+    _HERE / "rust_abi_includes.py",
+    _HERE / "rust_abi_layout.py",
+    _HERE / "rust_abi_probe.py",
+    _HERE / "rust_abi_tramp.py",
+    _HERE / "pg_leaves.py",
+)
 
 ALLOW_FILE = "scripts/check/rust-abi.allow"
 SKIP_CFG_FEATURES = frozenset({"testing", "sb-shift-3"})
@@ -226,31 +237,45 @@ def parse_c_struct_fields(body):
         elif depth == 0: stmt.append(c)
     return fields
 
-def scan_c_headers(src_dir):
+def _scan_c_header_file(rel, raw):
+    macros, enums, structs = [], [], []
+    text = raw.decode("utf-8", errors="ignore")
+    for m in C_DEFINE_RE.finditer(re.sub(r"\\\r?\n", " ", text)):
+        name, rhs = m.group(1), strip_c(m.group(2)).strip()
+        if (not rhs or rhs.startswith(('"', "'", 'L"', "{", "extern ", "static ", "typedef ", "struct ", "union ", "enum "))
+                or any(tok in rhs for tok in ("{", ";", "->"))): continue
+        if name not in macros: macros.append(name)
+    clean = strip_c(text)
+    for em in C_ENUM_RE.finditer(clean):
+        for item in em.group(1).split(","):
+            if (im := re.match(r"\s*([A-Z][A-Z0-9_]*)\b", item)) and im.group(1) not in enums: enums.append(im.group(1))
+    for sm in C_STRUCT_RE.finditer(clean):
+        is_td, kind, tag = bool(sm.group(1)), sm.group(2), sm.group(3)
+        if (close := find_balanced(clean, sm.end() - 1)) < 0: continue
+        fields = parse_c_struct_fields(clean[sm.end():close])
+        tail_m = C_TAIL_RE.match(clean[close + 1:close + 200])
+        td_name = tail_m.group(1) if (is_td and tail_m) else None
+        if td_name: structs.append((td_name, True, kind == "union", fields))
+        if tag and tag != td_name: structs.append((tag, False, kind == "union", fields))
+    return rel, macros, enums, structs
+
+
+def scan_c_headers(src_dir, use_cache=True):
     macros, enums, structs, header_bytes = defaultdict(list), defaultdict(list), defaultdict(list), {}
     pg_inc_dir = src_dir.parent / "postgres" / "include"
+    items = []
     for base, rel_base in c_header_bases(src_dir):
-     for path in sorted(base.rglob("*.h")):
-        if base == src_dir.parent / "postgres" and pg_inc_dir in path.parents: continue
-        raw = path.read_bytes(); rel = path.relative_to(rel_base).as_posix(); header_bytes[rel] = raw
-        text = raw.decode("utf-8", errors="ignore")
-        for m in C_DEFINE_RE.finditer(re.sub(r"\\\r?\n", " ", text)):
-            name, rhs = m.group(1), strip_c(m.group(2)).strip()
-            if (not rhs or rhs.startswith(('"', "'", 'L"', "{", "extern ", "static ", "typedef ", "struct ", "union ", "enum "))
-                    or any(tok in rhs for tok in ("{", ";", "->"))): continue
+        for path in sorted(base.rglob("*.h")):
+            if base == src_dir.parent / "postgres" and pg_inc_dir in path.parents: continue
+            raw = path.read_bytes(); rel = path.relative_to(rel_base).as_posix(); header_bytes[rel] = raw
+            items.append((rel, raw))
+    for rel, f_macros, f_enums, f_structs in map_files("rust-abi-chdr", TOOL_FILES, items, _scan_c_header_file, use_cache=use_cache, pool_min=128):
+        for name in f_macros:
             if rel not in macros[name]: macros[name].append(rel)
-        clean = strip_c(text)
-        for em in C_ENUM_RE.finditer(clean):
-            for item in em.group(1).split(","):
-                if (im := re.match(r"\s*([A-Z][A-Z0-9_]*)\b", item)) and rel not in enums[im.group(1)]: enums[im.group(1)].append(rel)
-        for sm in C_STRUCT_RE.finditer(clean):
-            is_td, kind, tag = bool(sm.group(1)), sm.group(2), sm.group(3)
-            if (close := find_balanced(clean, sm.end() - 1)) < 0: continue
-            fields = parse_c_struct_fields(clean[sm.end():close])
-            tail_m = C_TAIL_RE.match(clean[close + 1:close + 200])
-            td_name = tail_m.group(1) if (is_td and tail_m) else None
-            if td_name: structs[td_name].append((rel, True, kind == "union", fields))
-            if tag and tag != td_name: structs[tag].append((rel, False, kind == "union", fields))
+        for name in f_enums:
+            if rel not in enums[name]: enums[name].append(rel)
+        for sname, is_td, is_u, fields in f_structs:
+            structs[sname].append((rel, is_td, is_u, fields))
     return macros, enums, structs, header_bytes
 
 def parse_rs_fields(body):
@@ -283,70 +308,82 @@ def scan_rs_extern_fns(clean, rel, crate, nls):
         items.append((kind, rel, crate, line_of(fm.start()), em.group(1) if em else fm.group(2), clean[fm.end():cp], tail[2:].strip() if tail.startswith("->") else "()"))
     return items
 
-def scan_rust_workspace(rust_dir):
+def _scan_one_rs_abi_file(rel, raw_bytes):
+    parts = rel.split("/")[2:]
+    if len(parts) < 2: return (), (), (), (), (), ()
+    crate, in_src = parts[0], parts[1] == "src"
+    consts, aliases, structs, enums, asserts, sigs = [], [], [], [], [], []
+    raw = raw_bytes.decode("utf-8", errors="ignore"); clean = strip_rs(raw)
+    nls = [i for i, ch in enumerate(clean) if ch == "\n"]
+    line_of, lines = lambda pos: bisect.bisect_right(nls, pos) + 1, raw.splitlines()
+    skip_spans = [(c.start(), eb) for c in re.finditer(r'#\[\s*cfg\s*\(\s*feature\s*=\s*"([^"]+)"\s*\)\s*\]\s*const\s+_\s*:\s*\(\)\s*=\s*\{', clean)
+                  if c.group(1) in SKIP_CFG_FEATURES and (eb := find_balanced(clean, c.end() - 1)) > 0]
+    in_skip = lambda pos, line: has_skipped_cfg(lines, line) or any(s <= pos <= e for s, e in skip_spans)
+    for am in RS_ASSERT_SIZE_RE.finditer(clean):
+        ln = line_of(am.start())
+        if not in_skip(am.start(), ln): asserts.append((am.group(1), rel, crate, ln, am.group(2), None, am.group(3).strip()))
+    for am in RS_ASSERT_OFF_RE.finditer(clean):
+        ln = line_of(am.start())
+        if not in_skip(am.start(), ln): asserts.append(("offset_of", rel, crate, ln, am.group(1), am.group(2).removeprefix("r#"), am.group(3).strip()))
+    if not in_src: return consts, aliases, structs, enums, asserts, sigs
+    expanded = rust_leaves(clean)
+    sigs.extend(scan_rs_extern_fns(expanded, rel, crate, [m.start() for m in re.finditer("\n", expanded)] if expanded is not clean else nls))
+    file_refs = [h.removeprefix("src/") for h in C_HDR_REF_RE.findall(raw[:4000])]
+    impls = [(im.end() - 1, cl, im.group(1)) for im in re.finditer(r"\bimpl(?:<[^>]*>)?\s+(?:[A-Za-z_]\w*::)*([A-Za-z_]\w*)(?:<[^>]*>)?\s*\{", clean) if (cl := find_balanced(clean, im.end() - 1)) > 0]
+    for cm in RS_CONST_RE.finditer(clean):
+        name, ty, expr = cm.group(1), cm.group(2).split("::")[-1], cm.group(3).strip()
+        if ty not in NUMERIC_TYPES or has_skipped_cfg(lines, line := line_of(cm.start())): continue
+        owner = next((ow for s, e, ow in impls if s < cm.start() < e), None)
+        near_refs = [h.removeprefix("src/") for h in C_HDR_REF_RE.findall("\n".join(lines[max(0, line - 9):line]))]
+        consts.append((rel, crate, line, owner, name, ty, re.sub(r"\s+", " ", expr), near_refs + file_refs))
+    for tm in RS_TYPE_ALIAS_RE.finditer(clean): aliases.append((crate, rel, tm.group(1), re.sub(r"\s+", " ", tm.group(2).strip())))
+    for em in RS_ENUM_RE.finditer(clean): enums.append((crate, rel, em.group(2), em.group(1)))
+    for sm in RS_STRUCT_RE.finditer(clean):
+        rargs, vis, kind, name, gen, opener = sm.group(2), bool(sm.group(3)), sm.group(4), sm.group(5), bool(sm.group(6)), sm.group(7)
+        is_c, is_tr = bool(re.search(r"\bC\b", rargs)), bool(re.search(r"\btransparent\b", rargs))
+        if not (is_c or is_tr) or has_skipped_cfg(lines, line := line_of(sm.start())): continue
+        am, pm = re.search(r"\balign\s*\(\s*(\d+)\s*\)", rargs), re.search(r"\bpacked(?:\s*\(\s*(\d+)\s*\))?", rargs)
+        doc_lines, idx = [], line - 2
+        while idx >= 0 and len(doc_lines) < 10:
+            st = lines[idx].strip()
+            if st.startswith("///"): doc_lines.append(st); idx -= 1
+            elif st.startswith("#["): idx -= 1
+            else: break
+        doc = "\n".join(reversed(doc_lines))
+        is_sub, is_pre, c_name, c_hdr = bool(RS_SUBMEMBER_RE.search(doc)), bool(RS_PREFIX_RE.search(doc)), None, None
+        if not is_sub:
+            if (mm := RS_MIRROR_RE.search(doc)): c_name, c_hdr = mm.group(1) or mm.group(2) or mm.group(4), mm.group(3) or mm.group(5)
+            if c_hdr is None and (hm := C_HDR_REF_RE.search(doc)): c_hdr = hm.group(1)
+            if c_hdr: c_hdr = c_hdr.removeprefix("src/")
+        fields = []
+        if opener == "{":
+            if (close := find_balanced(clean, sm.end() - 1)) > 0: fields = parse_rs_fields(clean[sm.end():close])
+        elif (close := clean.find(")", sm.end())) > 0:
+            inner = re.sub(r"^(?:pub(?:\([^)]*\))?\s+)", "", clean[sm.end():close].strip()).rstrip(",")
+            if inner: fields = [("0", re.sub(r"\s+", " ", inner))]
+        structs.append({
+            "file": rel, "crate": crate, "line": line, "name": name, "vis": vis, "kind": kind,
+            "is_transparent": is_tr, "explicit_align": int(am.group(1)) if am else None,
+            "packed": int(pm.group(1)) if (pm and pm.group(1)) else (1 if pm else None),
+            "generic": gen, "fields": fields, "c_name": c_name, "c_hdr": c_hdr,
+            "is_prefix": is_pre, "is_submember": is_sub, "hdr_refs": file_refs,
+        })
+    return consts, aliases, structs, enums, asserts, sigs
+
+
+def scan_rust_workspace(rust_dir, use_cache=True):
     consts, aliases, structs, enums, asserts, sigs = [], [], [], [], [], []
     crates_dir = rust_dir / "crates"
     if not crates_dir.is_dir(): return consts, aliases, structs, enums, asserts, sigs
-    for rs_path in sorted(crates_dir.rglob("*.rs")):
-        rel = rs_path.relative_to(rust_dir.parent).as_posix()
-        parts = rs_path.relative_to(crates_dir).parts
-        if len(parts) < 2: continue
-        crate, in_src = parts[0], parts[1] == "src"
-        raw = rs_path.read_text(encoding="utf-8", errors="ignore"); clean = strip_rs(raw)
-        nls = [i for i, ch in enumerate(clean) if ch == "\n"]
-        line_of, lines = lambda pos: bisect.bisect_right(nls, pos) + 1, raw.splitlines()
-        skip_spans = [(c.start(), eb) for c in re.finditer(r'#\[\s*cfg\s*\(\s*feature\s*=\s*"([^"]+)"\s*\)\s*\]\s*const\s+_\s*:\s*\(\)\s*=\s*\{', clean)
-                      if c.group(1) in SKIP_CFG_FEATURES and (eb := find_balanced(clean, c.end() - 1)) > 0]
-        in_skip = lambda pos, line: has_skipped_cfg(lines, line) or any(s <= pos <= e for s, e in skip_spans)
-        for am in RS_ASSERT_SIZE_RE.finditer(clean):
-            ln = line_of(am.start())
-            if not in_skip(am.start(), ln): asserts.append((am.group(1), rel, crate, ln, am.group(2), None, am.group(3).strip()))
-        for am in RS_ASSERT_OFF_RE.finditer(clean):
-            ln = line_of(am.start())
-            if not in_skip(am.start(), ln): asserts.append(("offset_of", rel, crate, ln, am.group(1), am.group(2).removeprefix("r#"), am.group(3).strip()))
-        if not in_src: continue
-        expanded = rust_leaves(clean)
-        sigs.extend(scan_rs_extern_fns(expanded, rel, crate, [m.start() for m in re.finditer("\n", expanded)] if expanded is not clean else nls))
-        file_refs = [h.removeprefix("src/") for h in C_HDR_REF_RE.findall(raw[:4000])]
-        impls = [(im.end() - 1, cl, im.group(1)) for im in re.finditer(r"\bimpl(?:<[^>]*>)?\s+(?:[A-Za-z_]\w*::)*([A-Za-z_]\w*)(?:<[^>]*>)?\s*\{", clean) if (cl := find_balanced(clean, im.end() - 1)) > 0]
-        for cm in RS_CONST_RE.finditer(clean):
-            name, ty, expr = cm.group(1), cm.group(2).split("::")[-1], cm.group(3).strip()
-            if ty not in NUMERIC_TYPES or has_skipped_cfg(lines, line := line_of(cm.start())): continue
-            owner = next((ow for s, e, ow in impls if s < cm.start() < e), None)
-            near_refs = [h.removeprefix("src/") for h in C_HDR_REF_RE.findall("\n".join(lines[max(0, line - 9):line]))]
-            consts.append((rel, crate, line, owner, name, ty, re.sub(r"\s+", " ", expr), near_refs + file_refs))
-        for tm in RS_TYPE_ALIAS_RE.finditer(clean): aliases.append((crate, rel, tm.group(1), re.sub(r"\s+", " ", tm.group(2).strip())))
-        for em in RS_ENUM_RE.finditer(clean): enums.append((crate, rel, em.group(2), em.group(1)))
-        for sm in RS_STRUCT_RE.finditer(clean):
-            rargs, vis, kind, name, gen, opener = sm.group(2), bool(sm.group(3)), sm.group(4), sm.group(5), bool(sm.group(6)), sm.group(7)
-            is_c, is_tr = bool(re.search(r"\bC\b", rargs)), bool(re.search(r"\btransparent\b", rargs))
-            if not (is_c or is_tr) or has_skipped_cfg(lines, line := line_of(sm.start())): continue
-            am, pm = re.search(r"\balign\s*\(\s*(\d+)\s*\)", rargs), re.search(r"\bpacked(?:\s*\(\s*(\d+)\s*\))?", rargs)
-            doc_lines, idx = [], line - 2
-            while idx >= 0 and len(doc_lines) < 10:
-                st = lines[idx].strip()
-                if st.startswith("///"): doc_lines.append(st); idx -= 1
-                elif st.startswith("#["): idx -= 1
-                else: break
-            doc = "\n".join(reversed(doc_lines))
-            is_sub, is_pre, c_name, c_hdr = bool(RS_SUBMEMBER_RE.search(doc)), bool(RS_PREFIX_RE.search(doc)), None, None
-            if not is_sub:
-                if (mm := RS_MIRROR_RE.search(doc)): c_name, c_hdr = mm.group(1) or mm.group(2) or mm.group(4), mm.group(3) or mm.group(5)
-                if c_hdr is None and (hm := C_HDR_REF_RE.search(doc)): c_hdr = hm.group(1)
-                if c_hdr: c_hdr = c_hdr.removeprefix("src/")
-            fields = []
-            if opener == "{":
-                if (close := find_balanced(clean, sm.end() - 1)) > 0: fields = parse_rs_fields(clean[sm.end():close])
-            elif (close := clean.find(")", sm.end())) > 0:
-                inner = re.sub(r"^(?:pub(?:\([^)]*\))?\s+)", "", clean[sm.end():close].strip()).rstrip(",")
-                if inner: fields = [("0", re.sub(r"\s+", " ", inner))]
-            structs.append({
-                "file": rel, "crate": crate, "line": line, "name": name, "vis": vis, "kind": kind,
-                "is_transparent": is_tr, "explicit_align": int(am.group(1)) if am else None,
-                "packed": int(pm.group(1)) if (pm and pm.group(1)) else (1 if pm else None),
-                "generic": gen, "fields": fields, "c_name": c_name, "c_hdr": c_hdr,
-                "is_prefix": is_pre, "is_submember": is_sub, "hdr_refs": file_refs,
-            })
+    root = rust_dir.parent
+    items = [(p.relative_to(root).as_posix(), p) for p in sorted(crates_dir.rglob("*.rs"))]
+    for c, a, s, e, asr, sg in map_files("rust-abi-rs", TOOL_FILES, items, _scan_one_rs_abi_file, use_cache=use_cache):
+        if c: consts.extend(c)
+        if a: aliases.extend(a)
+        if s: structs.extend(s)
+        if e: enums.extend(e)
+        if asr: asserts.extend(asr)
+        if sg: sigs.extend(sg)
     return consts, aliases, structs, enums, asserts, sigs
 
 def cast_value(val, ty):
@@ -544,20 +581,63 @@ def resolve_all_rust(consts, aliases, structs, enums):
         if not changed: break
     return cvals, slays, mk_const, mk_lay, (a_file, a_crate, a_glob, er_file, er_crate, er_glob, l_file, l_crate, l_glob)
 
-def scan_c_sigs(src_dir, c_struct_sizes, extra=()):
-    c_typedefs, c_enums, c_structs_set, cleaned_files = {}, set(), set(), []
+def _parse_c_sig_stmt(s, allow_def=False):
+    s = re.sub(r"\s+", " ", s).strip()
+    if not s or "(" not in s: return None
+    is_def = s.endswith("{}")
+    if is_def:
+        if not allow_def: return None
+        s = s[:-2].strip()
+    s = re.sub(r"\s*(?:__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)|pg_attribute_\w+(?:\s*\((?:[^()]|\([^()]*\))*\))?)\s*$", "", s).strip()
+    if not s.endswith(")") or re.match(r"^(?:typedef|return|if|for|while|switch|else|do|case|goto)\b", s) or re.search(r"\bstatic\b", s): return None
+    depth, end_p, start_p = 0, len(s) - 1, -1
+    for idx in range(end_p, -1, -1):
+        if s[idx] == ")": depth += 1
+        elif s[idx] == "(":
+            depth -= 1
+            if depth == 0: start_p = idx; break
+    if start_p <= 0 or not (m := re.match(r"^(.+?)\b([A-Za-z_]\w*)$", s[:start_p].strip())): return None
+    ret_str, name = re.sub(r"\s+", " ", C_SIG_KW.sub(" ", m.group(1))).strip(), m.group(2)
+    if not ret_str or (not is_def and "=" in ret_str) or name in ("if", "for", "while", "switch", "return", "sizeof", "StaticAssertDecl", "_Static_assert", "PG_FUNCTION_INFO_V1"): return None
+    pstr = s[start_p + 1:end_p].strip()
+    params = () if pstr in ("", "void") else tuple(split_top(pstr))
+    return name, ret_str, params
+
+
+def _scan_c_sig_file(rel, raw_bytes):
+    raw = callback_prototypes(raw_bytes.decode("utf-8", errors="ignore"))
+    clean = re.sub(r"(?m)^[ \t]*#[^\n]*", "", re.sub(r"\\\r?\n", " ", strip_c(raw)))
+    f_enums = [m.group(1) for m in re.finditer(r"\btypedef\s+enum(?:\s+\w+)?\s*\{[^}]*\}\s*([A-Za-z_]\w*)\s*;", clean, re.S)]
+    f_enums += [m.group(1) for m in re.finditer(r"\benum\s+([A-Za-z_]\w*)\s*\{", clean)]
+    flat = strip_c_blocks(c_leaves(clean))
+    f_typedefs = []
+    for m in re.finditer(r"\btypedef\s+([^;{}]+?)(?:\s+|(?<=\*))([A-Za-z_]\w*)\s*;", flat):
+        if "(" not in (rhs := re.sub(r"\s+", " ", m.group(1).strip())): f_typedefs.append((m.group(2), rhs))
+    for m in re.finditer(r"\btypedef\s+[^;{}]*\(\s*\*\s*([A-Za-z_]\w*)\s*\)\s*\([^;]*\)\s*;", flat): f_typedefs.append((m.group(1), "void *"))
+    f_structs = [m.group(2) for m in re.finditer(r"\btypedef\s+(struct|union)(?:\s+\w+)?\s*\{\}\s*([A-Za-z_]\w*)\s*;", flat)]
+    stmts = []
+    if not rel.endswith(".c"):
+        for stmt in flat.split(";"):
+            if (r := _parse_c_sig_stmt(stmt, False)): stmts.append(r)
+    else:
+        for piece in re.split(r"(?<=;)|(?<=\{\})", flat):
+            piece = piece.strip()
+            if piece.endswith(";") and re.match(r"^(?:extern|PGDLLIMPORT)\b", piece):
+                if (r := _parse_c_sig_stmt(piece[:-1], False)): stmts.append(r)
+            elif piece.endswith("{}"):
+                if (r := _parse_c_sig_stmt(piece, True)): stmts.append(r)
+    return rel, f_enums, f_typedefs, f_structs, stmts
+
+
+def scan_c_sigs(src_dir, c_struct_sizes, extra=(), use_cache=True):
+    c_typedefs, c_enums, c_structs_set = {}, set(), set()
     sources = scan_c_source_files(src_dir)
-    for rel, raw in [*sources, *extra]:
-        raw = callback_prototypes(raw)
-        clean = re.sub(r"(?m)^[ \t]*#[^\n]*", "", re.sub(r"\\\r?\n", " ", strip_c(raw)))
-        for m in re.finditer(r"\btypedef\s+enum(?:\s+\w+)?\s*\{[^}]*\}\s*([A-Za-z_]\w*)\s*;", clean, re.S): c_enums.add(m.group(1))
-        for m in re.finditer(r"\benum\s+([A-Za-z_]\w*)\s*\{", clean): c_enums.add(m.group(1))
-        flat = strip_c_blocks(c_leaves(clean))
-        for m in re.finditer(r"\btypedef\s+([^;{}]+?)(?:\s+|(?<=\*))([A-Za-z_]\w*)\s*;", flat):
-            if "(" not in (rhs := re.sub(r"\s+", " ", m.group(1).strip())): c_typedefs[m.group(2)] = rhs
-        for m in re.finditer(r"\btypedef\s+[^;{}]*\(\s*\*\s*([A-Za-z_]\w*)\s*\)\s*\([^;]*\)\s*;", flat): c_typedefs[m.group(1)] = "void *"
-        for m in re.finditer(r"\btypedef\s+(struct|union)(?:\s+\w+)?\s*\{\}\s*([A-Za-z_]\w*)\s*;", flat): c_structs_set.add(m.group(2))
-        cleaned_files.append((rel.endswith(".c"), rel, flat))
+    items = [(rel, raw.encode("utf-8", errors="ignore")) for rel, raw in (*sources, *extra)]
+    parsed = map_files("rust-abi-csigs", TOOL_FILES, items, _scan_c_sig_file, use_cache=use_cache, pool_min=128)
+    for _rel, f_enums, f_typedefs, f_structs, _stmts in parsed:
+        c_enums.update(f_enums)
+        for k, v in f_typedefs: c_typedefs[k] = v
+        c_structs_set.update(f_structs)
 
     c_struct_tag = lambda nm: f"struct:{nm}:{c_struct_sizes[nm]}" if nm in c_struct_sizes else f"struct:{nm}"
 
@@ -578,39 +658,10 @@ def scan_c_sigs(src_dir, c_struct_sizes, extra=()):
         if t in c_typedefs and c_typedefs[t] != t: return classify_c(c_typedefs[t], False, depth + 1)
         return c_struct_tag(t) if (t in c_structs_set or t in c_struct_sizes) else f"unknown:{t}"
 
-    def parse_stmt(s, allow_def=False):
-        s = re.sub(r"\s+", " ", s).strip()
-        if not s or "(" not in s: return None
-        is_def = s.endswith("{}")
-        if is_def:
-            if not allow_def: return None
-            s = s[:-2].strip()
-        s = re.sub(r"\s*(?:__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)|pg_attribute_\w+(?:\s*\((?:[^()]|\([^()]*\))*\))?)\s*$", "", s).strip()
-        if not s.endswith(")") or re.match(r"^(?:typedef|return|if|for|while|switch|else|do|case|goto)\b", s) or re.search(r"\bstatic\b", s): return None
-        depth, end_p, start_p = 0, len(s) - 1, -1
-        for idx in range(end_p, -1, -1):
-            if s[idx] == ")": depth += 1
-            elif s[idx] == "(":
-                depth -= 1
-                if depth == 0: start_p = idx; break
-        if start_p <= 0 or not (m := re.match(r"^(.+?)\b([A-Za-z_]\w*)$", s[:start_p].strip())): return None
-        ret_str, name = re.sub(r"\s+", " ", C_SIG_KW.sub(" ", m.group(1))).strip(), m.group(2)
-        if not ret_str or (not is_def and "=" in ret_str) or name in ("if", "for", "while", "switch", "return", "sizeof", "StaticAssertDecl", "_Static_assert", "PG_FUNCTION_INFO_V1"): return None
-        pstr = s[start_p + 1:end_p].strip()
-        return name, classify_c(ret_str, False), ([] if pstr in ("", "void") else [classify_c(p, True) for p in split_top(pstr)])
-
     c_sigs = defaultdict(list)
-    for is_c, rel, flat in cleaned_files:
-        if not is_c:
-            for stmt in flat.split(";"):
-                if (r := parse_stmt(stmt, False)): c_sigs[r[0]].append((rel, r[1], r[2]))
-        else:
-            for piece in re.split(r"(?<=;)|(?<=\{\})", flat):
-                piece = piece.strip()
-                if piece.endswith(";") and re.match(r"^(?:extern|PGDLLIMPORT)\b", piece):
-                    if (r := parse_stmt(piece[:-1], False)): c_sigs[r[0]].append((rel, r[1], r[2]))
-                elif piece.endswith("{}"):
-                    if (r := parse_stmt(piece, True)): c_sigs[r[0]].append((rel, r[1], r[2]))
+    for rel, _fe, _ft, _fs, stmts in parsed:
+        for name, ret_str, params in stmts:
+            c_sigs[name].append((rel, classify_c(ret_str, False), [classify_c(p, True) for p in params]))
     return c_sigs
 
 def abi_types_compat(rt, ct):
@@ -622,11 +673,11 @@ def abi_types_compat(rt, ct):
         return not (len(rp) >= 3 and len(cp) >= 3) or rp[2] == cp[2]
     return False
 
-def check_signatures(src_dir, rs_sigs, rs_meta, c_structs, allow, used_allow):
+def check_signatures(src_dir, rs_sigs, rs_meta, c_structs, allow, used_allow, use_cache=True):
     a_file, a_crate, a_glob, er_file, er_crate, er_glob, l_file, l_crate, l_glob = rs_meta
     c_st_sizes = {}
     for (_, sn), (sz, _, _) in c_structs.items(): c_st_sizes.setdefault(sn, sz)
-    c_sigs = scan_c_sigs(src_dir, c_st_sizes)
+    c_sigs = scan_c_sigs(src_dir, c_st_sizes, use_cache=use_cache)
 
     def classify_rs(tstr, cr, fl, depth=0):
         if depth > 8: return "unknown"
@@ -711,8 +762,8 @@ def same_field(rust, c):
 
 def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
     src_dir, rust_dir, allow = root / "src", root / "rust", load_allowlist(allow_path)
-    c_macros, c_enums, c_st_idx, hdr_bytes = scan_c_headers(src_dir)
-    rs_consts, rs_aliases, rs_structs, rs_enums, rs_asserts, rs_sigs = scan_rust_workspace(rust_dir)
+    c_macros, c_enums, c_st_idx, hdr_bytes = scan_c_headers(src_dir, use_cache=use_cache)
+    rs_consts, rs_aliases, rs_structs, rs_enums, rs_asserts, rs_sigs = scan_rust_workspace(rust_dir, use_cache=use_cache)
     cvals, slays, mk_const, mk_lay, rs_meta = resolve_all_rust(rs_consts, rs_aliases, rs_structs, rs_enums)
     need_m, need_e, need_s, pg_syms = defaultdict(set), defaultdict(set), defaultdict(dict), {}
     for i, (_, _, _, ow, nm, _, _, _) in enumerate(rs_consts):
@@ -812,15 +863,16 @@ def run_check(root, allow_path=None, use_cache=True, check_sigs=False):
         elif not is_pre and kind == "align_of" and val != cal: rec("assert_align", fl, line, f"{stn} (C: {cn})", val, cal, f"src/{hdr}")
         elif kind == "offset_of" and fld in cofs and val != cofs[fld][0]: rec("assert_offset", fl, line, f"{stn}.{fld} (C: {cn}.{fld})", val, cofs[fld][0], f"src/{hdr}")
 
-    sig_findings, n_sigs = check_signatures(src_dir, rs_sigs, rs_meta, c_structs, allow, used_allow)
+    sig_findings, n_sigs = check_signatures(src_dir, rs_sigs, rs_meta, c_structs, allow, used_allow, use_cache=use_cache)
     if check_sigs: findings.extend(sig_findings)
-    tramp_findings, n_tramps = check_trampolines(root, sys.modules[__name__])
+    tramp_findings, n_tramps = check_trampolines(root, sys.modules[__name__], use_cache=use_cache)
     findings.extend(tramp_findings)
-    findings.extend(check_layout(rust_dir))
+    findings.extend(check_layout(rust_dir, use_cache=use_cache))
     stale = sorted(k for k in (allow - used_allow) if check_sigs or not k[0].startswith("sig_"))
     return findings, stale, {"consts": n_consts, "structs": n_structs, "fields": n_fields, "headers": len(all_hdrs), "sigs": n_sigs, "sig_mismatches": len(sig_findings), "tramps": n_tramps}
 
 def main():
+    apply_nice(10)
     ap = argparse.ArgumentParser(description="Verify C<->Rust ABI constants, structs, and extern C signatures.")
     for fl, hlp in (("--selftest", "run self-test suite"), ("--no-cache", "ignore disk cache"),
                     ("--sigs", "enforce extern C signature checks"), ("--report", "Markdown table"), ("--json", "JSON output")):

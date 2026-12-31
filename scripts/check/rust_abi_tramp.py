@@ -12,6 +12,20 @@ import bisect, re, subprocess
 from collections import defaultdict
 from pathlib import Path
 
+from lint_file_cache import map_files
+
+_HERE = Path(__file__).resolve().parent
+TOOL_FILES = (_HERE / "rust_abi_tramp.py", _HERE / "rust-abi.py")
+RS_STRIP_RE = re.compile(r'r(#*)"(?s:.*?)"\1|"(?:\\.|[^"\\])*"|//[^\n]*|/\*(?:[^*]|\*(?!/))*\*/')
+RS_PRIM_ABI_TRAMP = {
+    "()": "void", "c_void": "void", "!": "void", "bool": "bool", "c_char": "c_char",
+    "i8": "i8", "c_schar": "i8", "u8": "u8", "c_uchar": "u8", "i16": "i16", "c_short": "i16",
+    "u16": "u16", "c_ushort": "u16", "i32": "i32", "c_int": "i32", "u32": "u32", "c_uint": "u32",
+    "i64": "i64", "c_long": "i64", "c_longlong": "i64", "u64": "u64", "c_ulong": "u64", "c_ulonglong": "u64",
+    "isize": "isize", "usize": "usize", "f32": "f32", "c_float": "f32", "f64": "f64", "c_double": "f64",
+    "SiftStatus": "SiftStatus", "FullTransactionId": "u64", "CFullTransactionId": "u64",
+}
+
 TARGETS_FILE = "scripts/check/rust-abi.targets"
 ABI_CLASS = {
     **dict.fromkeys(("i32", "u32", "enum", "SiftStatus"), "int32"), **dict.fromkeys(("i64", "u64", "isize", "usize", "ptr"), "int64"),
@@ -24,15 +38,22 @@ CALL_RE = re.compile(r"(?<![\w.])(tfn|try_fn|tf!|sift_ap_try_fn)\s*\(")
 CAST_HEAD_RE = re.compile(r"\(([A-Za-z0-9_ \*]+?)\s*\(\*\)\s*\(")
 ARG_RE = re.compile(r"\bAP_P\((\d+)\)|\ba\[(\d+)\]")
 
-def pg_declarations(src_dir):
+def _run_pg_cpp(meta, code_bytes):
+    pg_inc, cpp_str = meta.split("\0", 1)
+    cpp = cpp_str.split("\x1f") if cpp_str else []
+    out = subprocess.run(["cc", "-E", "-P", "-w", f"-I{pg_inc}", *cpp, "-x", "c", "-"], input=code_bytes.decode("utf-8"), capture_output=True, text=True, check=True).stdout
+    return re.sub(r"__attribute__\s*\(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)", "", out.replace("[[nodiscard]]", ""))
+
+
+def pg_declarations(src_dir, use_cache=True):
     """The PostgreSQL headers the sources include, preprocessed into one text."""
     pg_inc = subprocess.check_output(["pg_config", "--includedir-server"], text=True).strip()
     cpp = subprocess.check_output(["pg_config", "--cppflags"], text=True).split()
     names = {m for p in src_dir.rglob("*.[ch]") for m in re.findall(r'^#[ \t]*include[ \t]+["<]([\w/]+\.h)[">]', p.read_text(errors="ignore"), re.M)}
     headers = ["postgres.h"] + sorted(n for n in names - {"postgres.h"} if "/" in n or n in ("fmgr.h", "miscadmin.h", "pgstat.h", "varatt.h", "funcapi.h"))
     code = "".join(f'#include "{h}"\n' for h in headers if Path(pg_inc, h).is_file())
-    out = subprocess.run(["cc", "-E", "-P", "-w", f"-I{pg_inc}", *cpp, "-x", "c", "-"], input=code, capture_output=True, text=True, check=True).stdout
-    return re.sub(r"__attribute__\s*\(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)", "", out.replace("[[nodiscard]]", ""))
+    meta = f"{pg_inc}\0{'\x1f'.join(cpp)}"
+    return map_files("rust-abi-pgdecls", TOOL_FILES, [(meta, code.encode("utf-8"))], _run_pg_cpp, use_cache=use_cache, pool_min=100)[0]
 
 def scan_cases(src_dir, h):
     """sig -> (file, line, ret, params, arity, float slots); ret/params are None for a case that never calls `fn`."""
@@ -122,19 +143,93 @@ def load_targets(path):
     rows = (line.split("\t") for line in path.read_text().splitlines() if line.strip() and not line.startswith("#"))
     return {(r[0], r[1], r[2]): r[3].split(",") for r in rows}
 
+def _find_balanced_tramp(text, open_idx, op="{", cl="}"):
+    depth, i, n = 0, open_idx, len(text)
+    while i < n:
+        c = text[i]
+        if c == op:
+            depth += 1
+        elif c == cl:
+            depth -= 1
+            if depth == 0:
+                return i
+        elif c == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+        i += 1
+    return -1
+
+
+def _split_top_tramp(s, sep=","):
+    parts, cur, dp, db, da = [], [], 0, 0, 0
+    for i, ch in enumerate(s):
+        if ch in "([":
+            dp += ch == "("; db += ch == "["
+        elif ch in ")]":
+            dp -= ch == ")"; db -= ch == "]"
+        elif ch == "<":
+            da += 1
+        elif ch == ">" and not (i > 0 and s[i - 1] == "-"):
+            da = max(0, da - 1)
+        elif ch == sep and dp == db == da == 0:
+            parts.append("".join(cur).strip()); cur = []; continue
+        cur.append(ch)
+    if "".join(cur).strip():
+        parts.append("".join(cur).strip())
+    return parts
+
+
+def _scan_tramp_rs_file(rel, raw_bytes):
+    raw = raw_bytes.decode("utf-8", errors="ignore")
+    text = RS_STRIP_RE.sub(lambda m: "\n" * m.group(0).count("\n") if m.group(0)[0] == "/" else m.group(0), raw)
+    rust_fns = []
+    if 'extern "C' in text:
+        def classify(t):
+            t = t.strip()
+            if t.startswith(RS_POINTER):
+                return "ptr"
+            return RS_PRIM_ABI_TRAMP.get(t.split("::")[-1], f"unknown:{t}")
+        for m in re.finditer(r'extern\s+"C(?:-unwind)?"\s+fn\s+(\w+)\s*\(', text):
+            close = _find_balanced_tramp(text, m.end() - 1, "(", ")")
+            ret = re.match(r"\s*->\s*([^{;]+)", text[close + 1:])
+            params = [classify(p.split(":", 1)[1]) for p in _split_top_tramp(text[m.end():close]) if ":" in p]
+            rust_fns.append((m.group(1), classify(ret.group(1) if ret else "()"), params))
+    field_ids = [(m[1], int(m[2])) for m in re.finditer(r"\bconst (FD_\w+): u16 = (\d+);", text)] if "FD_" in text else []
+    renamed, calls = [], []
+    if "tfn" in text or "try_fn" in text or "tf!" in text:
+        nls = [i for i, ch in enumerate(text) if ch == "\n"]
+        for m in re.finditer(r"\b(?:tfn|try_fn) as \w+", text):
+            renamed.append((bisect.bisect_right(nls, m.start()) + 1, m[0]))
+        fns = [m.start() for m in re.finditer(r"\bfn\s+\w+|\bmacro_rules!\s*\w+", text)]
+        for m in CALL_RE.finditer(text):
+            if re.search(r"\bfn\s+$", text[max(0, m.start() - 8):m.start()]):
+                continue
+            pos = m.start()
+            parts = split_args(text[m.end():_find_balanced_tramp(text, m.end() - 1, "(", ")")])
+            args = parts[2:] if m[1] == "tf!" else None
+            start = fns[bisect.bisect_right(fns, pos) - 1] if fns and fns[0] < pos else 0
+            scope = text[start:pos]
+            forwards = (parts[0] == "sig" and re.match(r"fn (?:tfn|try_fn)\b", scope)) or (parts[0] == "$sig" and scope.startswith("macro_rules! tf"))
+            if forwards:
+                continue
+            calls.append((bisect.bisect_right(nls, pos) + 1, scope, parts, args))
+    return rel, rust_fns, field_ids, renamed, calls
+
+
 class Resolver:
-    def __init__(self, root, h, rs_texts):
+    def __init__(self, root, h, rust_fns, field_ids, use_cache=True):
         self.h, self.src = h, root / "src"
         self.cases, self.dups = scan_cases(self.src, h)
-        pg = pg_declarations(self.src)
+        pg = pg_declarations(self.src, use_cache=use_cache)
         self.fields, self.types = field_table(self.src, h), function_types(self.src, h, pg)
         decls = [f"{ret} __tramp_{sig}({params});" for sig, (_, _, ret, params, _, _) in self.cases.items() if ret is not None]
         self.aliases = {name: f"__type_{i}" for i, name in enumerate(self.types)}
         decls += [f"{ret} {self.aliases[name]}({params});" for name, (ret, params) in self.types.items()]
-        self.sigs = h.scan_c_sigs(self.src, {}, [("pg.c", pg), ("tramp.h", "\n".join(decls))])
-        self.rust = rust_functions(rs_texts)
+        self.sigs = h.scan_c_sigs(self.src, {}, [("pg.c", pg), ("tramp.h", "\n".join(decls))], use_cache=use_cache)
+        self.rust = rust_fns
         self.targets, self.used_targets = load_targets(root / TARGETS_FILE), set()
-        self.field_ids = {m[1]: int(m[2]) for text, _ in rs_texts for m in re.finditer(r"\bconst (FD_\w+): u16 = (\d+);", text)}
+        self.field_ids = field_ids
 
     def signatures(self, alias):
         return [(ret, params) for _, ret, params in self.sigs.get(alias, ())]
@@ -224,29 +319,33 @@ def check_call(res, rel, scope, parts, args):
             if all(errs): out.append((f"sig {sig} {label}", errs[0], f"{sigs[0][0]} ({', '.join(sigs[0][1])})"))
     return out
 
-def check_trampolines(root, h):
+def check_trampolines(root, h, use_cache=True):
     """Findings and the number of checked calls; `h` is the rust-abi.py parsing toolbox."""
     crates = [root / "rust/crates" / name / "src" for name in ("sift-ffi", "sift-pg-runtime", "sift-pg-col", "sift-pg-f2-storage", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi")]
     if not any(crate.is_dir() for crate in crates): return [], 0
-    files = [(p.relative_to(root).as_posix(), h.strip_rs(p.read_text(errors="ignore"))) for crate in crates for p in sorted(crate.rglob("*.rs"))]
-    res = Resolver(root, h, [(text, h) for _, text in files])
+    items = [(p.relative_to(root).as_posix(), p) for crate in crates for p in sorted(crate.rglob("*.rs"))]
+    parsed = map_files("rust-abi-tramp-rs", TOOL_FILES, items, _scan_tramp_rs_file, use_cache=use_cache)
+    rust_fns = defaultdict(list)
+    field_ids = {}
+    for _rel, f_fns, f_ids, _ren, _calls in parsed:
+        for fn_name, ret, params in f_fns:
+            rust_fns[fn_name].append((ret, params))
+        for k, v in f_ids:
+            field_ids[k] = v
+    res = Resolver(root, h, rust_fns, field_ids, use_cache=use_cache)
     findings, checked = [], 0
 
     def rec(fl, line, sym, rv, cv):
         findings.append({"kind": "tramp", "file": fl, "line": line, "symbol": sym, "rust": cv, "c": rv, "header": "postgres/*try_fn*"})
 
     for fl, line, sig in res.dups: rec(fl, line, f"case {sig}", "one case per signature", "duplicate")
-    for rel, text in files:
-        nls = [i for i, ch in enumerate(text) if ch == "\n"]
-        for m in re.finditer(r"\b(?:tfn|try_fn) as \w+", text): rec(rel, bisect.bisect_right(nls, m.start()) + 1, m[0], "no renamed trampoline", m[0])
-        fns = [m.start() for m in re.finditer(r"\bfn\s+\w+|\bmacro_rules!\s*\w+", text)]
-        for pos, parts, args in call_sites(h, text):
-            start = fns[bisect.bisect_right(fns, pos) - 1] if fns and fns[0] < pos else 0
-            scope = text[start:pos]
-            forwards = (parts[0] == "sig" and re.match(r"fn (?:tfn|try_fn)\b", scope)) or (parts[0] == "$sig" and scope.startswith("macro_rules! tf"))
-            if forwards: continue
+    for rel, _f_fns, _f_ids, renamed, calls in parsed:
+        for ln, txt in renamed:
+            rec(rel, ln, txt, "no renamed trampoline", txt)
+        for ln, scope, parts, args in calls:
             checked += 1
-            for sym, want, got in check_call(res, rel, scope, parts, args): rec(rel, bisect.bisect_right(nls, pos) + 1, sym, want, got)
+            for sym, want, got in check_call(res, rel, scope, parts, args):
+                rec(rel, ln, sym, want, got)
     for stale in sorted(set(res.targets) - res.used_targets): rec(TARGETS_FILE, 0, " ".join(stale), "a call that needs it", "stale entry")
     return findings, checked
 

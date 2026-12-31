@@ -11,22 +11,22 @@ import argparse
 import array
 import collections
 import gc
-import hashlib
+from hashlib import blake2b
 import multiprocessing
 import os
 import pathlib
 import pickle
 import re
-import stat
 import subprocess
 import sys
 import time
 import zlib
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from lint_file_cache import apply_nice, cache_dir, cache_enabled, map_files, tool_digest  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-CACHE = pathlib.Path(os.environ.get("XDG_CACHE_HOME") or pathlib.Path.home() / ".cache") / "sift-clones"
-TOOL = pathlib.Path(__file__).read_bytes() + sys.version.encode()
-BATCHES, CACHE_DAYS = 256, 3
+TOOL_FILES = (pathlib.Path(__file__).resolve(),)
 SOURCES = ("rust/crates", "postgres", "include", "sqlite", "mariadb", "tools")
 SKIPPED = re.compile(r"(^|/)(tests?|benches|fuzz)/|_tests?\.(rs|c)$|/tests?\.rs$|^rust/crates/sift-pg-sys/bindings/")
 K, MIN_TOKENS, MIN_DISTINCT, COMMON, BLOCK_LINES, GAP, SHAPE = 10, 12, 4, 60, 12, 40, 0.5001
@@ -146,7 +146,7 @@ def functions(path, text):
         if len(code) < (6 if lines >= 10 else MIN_TOKENS) or match[2] in ("if", "while", "for", "switch"):
             continue
         keys = array.array("L", (zlib.crc32(code[i:i + K]) if len(set(code[i:i + K])) >= MIN_DISTINCT else 0 for i in anchors if i + K <= len(code)))
-        grams = frozenset(zlib.crc32(code[i:i + 5]) for i in range(len(code) - 4))
+        grams = array.array("L", {zlib.crc32(code[i:i + 5]) for i in range(len(code) - 4)})
         yield Function(path, match[2], start, start + match.group().count("\n"), lines, code, at, anchors[:len(keys)], (keys, grams), frozenset(names))
 
 
@@ -176,23 +176,38 @@ def items(path, raw, text, texts):
             yield Item(kind, (body.lower(), ), path, body[:60], raw.count("\n", 0, pos) + 1, word.count("\n") + 1)
 
 
+def _func_sig(f):
+    h = blake2b(digest_size=12)
+    h.update(f.path.encode("utf-8"))
+    h.update(b"\0")
+    h.update(f.name.encode("utf-8"))
+    h.update(f"\0{f.start}\0{f.end}\0{f.lines}\0".encode("utf-8"))
+    h.update(f.text)
+    h.update(b"\0")
+    h.update(f.at.tobytes())
+    h.update(b"\0")
+    h.update(f.anchors.tobytes())
+    h.update(b"\0")
+    h.update("\0".join(sorted(f.names)).encode("utf-8"))
+    return (f.path, f.start, h.digest())
+
+
+def _lex_one_file(path, raw_bytes):
+    raw = raw_bytes.decode("utf-8", errors="replace")
+    texts = []
+    text = ATTR.sub(blank, mask(raw, texts))
+    funcs = list(functions(path, text))
+    return [tuple(f) for f in funcs], [tuple(i) for i in items(path, raw, text, texts)], [_func_sig(f) for f in funcs]
+
+
 def lex(batch):
-    """The functions and items of some files, from the cache when neither the files nor this tool changed."""
-    batch = [(path, raw if isinstance(raw, str) else raw.read_text(encoding="utf-8", errors="replace")) for path, raw in batch]
-    digest = hashlib.sha256(TOOL)
-    for path, raw in batch:
-        digest.update(f"{path}\0{len(raw)}\0{raw}".encode("utf-8", "replace"))
-    cached = CACHE / digest.hexdigest()
-    if cached.exists():
-        os.utime(cached)
-        return pickle.loads(cached.read_bytes())
-    result = lex_files(batch)
-    tmp = CACHE / ".tmp"
-    tmp.mkdir(parents=True, exist_ok=True)
-    fresh = tmp / f"{cached.name}.{os.getpid()}"
-    fresh.write_bytes(pickle.dumps(result, protocol=5))
-    fresh.replace(cached)
-    return result
+    """The functions and items of some files, from the per-file cache when unchanged."""
+    results = map_files("clones-lex", TOOL_FILES, batch, _lex_one_file)
+    found, parts = [], []
+    for f, p, _ in results:
+        found.extend(f)
+        parts.extend(p)
+    return found, parts
 
 
 def lex_files(batch):
@@ -224,40 +239,37 @@ def sources(rev, root=ROOT):
     return files
 
 
-def batches(files):
-    """By the hash of the path, so that a change moves no other file to another batch."""
-    bins = collections.defaultdict(list)
-    for path, raw in files:
-        bins[zlib.crc32(path.encode()) % BATCHES].append((path, raw))
-    return list(bins.values())
-
-
-def drop_old_cache():
-    cutoff = time.time() - CACHE_DAYS * 86400
-    for folder in (CACHE, CACHE / ".tmp"):
-        for path in folder.glob("*"):
-            try:
-                st = path.stat()
-                if not stat.S_ISDIR(st.st_mode) and st.st_mtime < cutoff:
-                    path.unlink()
-            except FileNotFoundError:
-                pass
-
-
 def jaccard(a, b):
     shared = len(a & b)
     return shared / (len(a) + len(b) - shared) if shared else 0.0
 
 
+_GRAM_SETS = {}
+
+
+def _gram_set(fn):
+    g = fn.grams[1]
+    if isinstance(g, frozenset):
+        return g
+    key = id(fn)
+    s = _GRAM_SETS.get(key)
+    if s is None:
+        s = frozenset(g)
+        _GRAM_SETS[key] = s
+    return s
+
+
 def similarity(a, b):
     """0 when the two functions are not copies of each other."""
-    small, large = sorted((len(a.text), len(b.text)))
+    la, lb = len(a.text), len(b.text)
+    small, large = (la, lb) if la <= lb else (lb, la)
     if large > 3 * small:
         return 0.0
-    shape, shared = jaccard(a.grams[1], b.grams[1]), len(a.names & b.names)
-    names = jaccard(a.names, b.names)
     if a.text == b.text and (a.names == b.names or small >= 40):
         return 1.0
+    shared = len(a.names & b.names)
+    names = shared / (len(a.names) + len(b.names) - shared) if shared else 0.0
+    shape = jaccard(_gram_set(a), _gram_set(b))
     if small < MIN_TOKENS:
         return (shape + names) / 2 if names >= 0.5 and shape >= 0.7 else 0.0
     if shape >= (0.6 if small >= 80 else 0.7 if small >= 40 else 0.85) and len(set(a.text)) > (7 if small >= 40 else 3) and min(a.lines, b.lines) >= 8:
@@ -320,6 +332,37 @@ def match(bounds):
     return pairs, parts
 
 
+def _match_dirty(indices, dirty_set):
+    pairs, parts = [], []
+    for me in indices:
+        a = FUNCTIONS[me]
+        seeds, near = collections.defaultdict(list), collections.Counter()
+        for key, i in zip(a.grams[0], a.anchors):
+            for other, j in INDEX.get(key, ()):
+                if other != me and (other not in dirty_set or other < me):
+                    seeds[other].append((i, j))
+        for name in a.names:
+            near.update(NAMES.get(name, ()))
+        chosen = {other for other, count in near.items() if other != me and (other not in dirty_set or other < me) and count >= 2}
+        chosen.update(other for other in TITLES.get(plain(a.name), ()) if other != me and (other not in dirty_set or other < me))
+        chosen.update(other for other in TEXTS.get(a.text, ()) if other != me and (other not in dirty_set or other < me))
+        chosen.update(seeds)
+        for other in chosen:
+            if me > other:
+                hi, lo, fa, fb = me, other, a, FUNCTIONS[other]
+                s = seeds.get(other)
+            else:
+                hi, lo, fa, fb = other, me, FUNCTIONS[other], a
+                s_raw = seeds.get(other)
+                s = [(j, i) for i, j in s_raw] if s_raw else None
+            score = similarity(fa, fb)
+            if score >= 0.4:
+                pairs.append((score, hi, lo))
+            elif s and len(s) >= 2 and fa.lines >= BLOCK_LINES and fb.lines >= BLOCK_LINES:
+                parts += [(shape, hi, x, y, lo, u, v) for shape, x, y, u, v in blocks(fa, fb, s)]
+    return pairs, parts
+
+
 def build_index(found):
     index, names, titles, texts = (collections.defaultdict(list) for _ in range(4))
     for me, f in enumerate(found):
@@ -330,8 +373,14 @@ def build_index(found):
                 index[key].append((me, i))
         for name in f.names:
             names[name].append(me)
+    over = (
+        frozenset(k for k, v in index.items() if len(v) > COMMON),
+        frozenset(k for k, v in names.items() if len(v) > COMMON),
+        frozenset(k for k, v in titles.items() if len(v) > COMMON),
+        frozenset(k for k, v in texts.items() if len(v) > 5 * COMMON),
+    )
     return ({k: v for k, v in index.items() if 1 < len(v) <= COMMON}, {k: v for k, v in names.items() if 1 < len(v) <= COMMON},
-            {k: v for k, v in titles.items() if 1 < len(v) <= COMMON}, {k: v for k, v in texts.items() if 1 < len(v) <= 5 * COMMON})
+            {k: v for k, v in titles.items() if 1 < len(v) <= COMMON}, {k: v for k, v in texts.items() if 1 < len(v) <= 5 * COMMON}, over)
 
 
 def function_groups(found, pairs):
@@ -409,28 +458,122 @@ def saved(group):
     return round(sum(score * lines for score, lines, *_ in group) - max(score * lines for score, lines, *_ in group))
 
 
+def _snap_path():
+    return cache_dir() / f"clones-match-{tool_digest('clones-match', TOOL_FILES)[:6].hex()}.pack"
+
+
+def _load_snap(path):
+    try:
+        magic, sigs, over, pairs, parts = pickle.loads(path.read_bytes())
+        if magic == b"CSM1" and isinstance(sigs, set):
+            return sigs, over, pairs, parts
+    except Exception:
+        pass
+    return None
+
+
+def _save_snap(path, sigs, over, pairs, parts):
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{path.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp")
+        tmp.write_bytes(pickle.dumps((b"CSM1", sigs, over, pairs, parts), protocol=5))
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
 def find(rev=None, root=ROOT, note=lambda text: None):
     global FUNCTIONS, INDEX, NAMES, TITLES, TEXTS
-    jobs = min(8, os.cpu_count() or 1)
+    apply_nice(10)
+    jobs = min(4, os.cpu_count() or 1)
     gc.disable()
-    drop_old_cache()
-    fork = multiprocessing.get_context("fork")
     files = sources(rev, root)
-    with fork.Pool(jobs) as pool:
-        results = pool.map(lex, batches(files), 1)
-    FUNCTIONS = sorted((Function(*f) for r in results for f in r[0]), key=lambda f: (f.path, f.start))
+    results = map_files("clones-lex", TOOL_FILES, files, _lex_one_file)
+    func_rows = sorted(
+        ((Function(*f), sig) for r in results for f, sig in zip(r[0], r[2])),
+        key=lambda row: (row[0].path, row[0].start),
+    )
+    FUNCTIONS = [f for f, _ in func_rows]
+    sigs = [sig for _, sig in func_rows]
     parts = sorted((Item(*i) for r in results for i in r[1]), key=lambda i: (i.path, i.start, i.name))
     note(f"{len(FUNCTIONS)} functions, {len(parts)} other items")
-    INDEX, NAMES, TITLES, TEXTS = build_index(FUNCTIONS)
-    note("index built")
-    step = 500
-    with fork.Pool(jobs) as pool:
-        results = pool.map(match, [(i, min(i + step, len(FUNCTIONS))) for i in range(0, len(FUNCTIONS), step)], 1)
+
+    pairs, block_parts = None, None
+    use_snap = cache_enabled() and len(FUNCTIONS) >= 1000
+    snap_path = _snap_path() if use_snap else None
+    snap = _load_snap(snap_path) if use_snap else None
+    cur_sig_set = set(sigs) if snap is not None else None
+    if snap is not None and cur_sig_set == snap[0]:
+        _snap_sigs, _snap_over, snap_pairs, snap_parts = snap
+        sig_to_idx = {s: idx for idx, s in enumerate(sigs)}
+        pairs = [(sc, sig_to_idx[ka], sig_to_idx[kb]) for sc, ka, kb in snap_pairs]
+        block_parts = [(sh, sig_to_idx[ka], x, y, sig_to_idx[kb], u, v) for sh, ka, x, y, kb, u, v in snap_parts]
+        note("index skipped (snapshot hit)")
+    else:
+        INDEX, NAMES, TITLES, TEXTS, over = build_index(FUNCTIONS)
+        note("index built")
+        if snap is not None:
+            snap_sigs, snap_over, snap_pairs, snap_parts = snap
+            sig_to_idx = {s: idx for idx, s in enumerate(sigs)}
+            flip_i = over[0] ^ snap_over[0]
+            flip_n = over[1] ^ snap_over[1]
+            flip_t = over[2] ^ snap_over[2]
+            flip_x = over[3] ^ snap_over[3]
+            dirty = set()
+            for idx, (f, sig) in enumerate(zip(FUNCTIONS, sigs)):
+                if (sig not in snap_sigs
+                        or (flip_i and any(k in flip_i for k in f.grams[0]))
+                        or (flip_n and not f.names.isdisjoint(flip_n))
+                        or (flip_t and plain(f.name) in flip_t)
+                        or (flip_x and f.text in flip_x)):
+                    dirty.add(idx)
+            if len(dirty) < len(FUNCTIONS) // 5:
+                pairs = [
+                    (sc, ia, ib)
+                    for sc, ka, kb in snap_pairs
+                    if (ia := sig_to_idx.get(ka)) is not None and (ib := sig_to_idx.get(kb)) is not None
+                    and ia not in dirty and ib not in dirty
+                ]
+                block_parts = [
+                    (sh, ia, x, y, ib, u, v)
+                    for sh, ka, x, y, kb, u, v in snap_parts
+                    if (ia := sig_to_idx.get(ka)) is not None and (ib := sig_to_idx.get(kb)) is not None
+                    and ia not in dirty and ib not in dirty
+                ]
+                if dirty:
+                    _GRAM_SETS.clear()
+                    d_pairs, d_parts = _match_dirty(sorted(dirty), dirty)
+                    _GRAM_SETS.clear()
+                    pairs.extend(d_pairs)
+                    block_parts.extend(d_parts)
+                    if len(dirty) > 500:
+                        _save_snap(
+                            snap_path, cur_sig_set, over,
+                            [(sc, sigs[a], sigs[b]) for sc, a, b in pairs],
+                            [(sh, sigs[a], x, y, sigs[b], u, v) for sh, a, x, y, b, u, v in block_parts],
+                        )
+    if pairs is None:
+        _GRAM_SETS.clear()
+        step = 500
+        if len(FUNCTIONS) < 1000 or jobs <= 1:
+            m_results = [match((0, len(FUNCTIONS)))]
+        else:
+            fork = multiprocessing.get_context("fork")
+            with fork.Pool(jobs) as pool:
+                m_results = pool.map(match, [(i, min(i + step, len(FUNCTIONS))) for i in range(0, len(FUNCTIONS), step)], 1)
+        _GRAM_SETS.clear()
+        pairs = [p for r in m_results for p in r[0]]
+        block_parts = [p for r in m_results for p in r[1]]
+        if use_snap:
+            _save_snap(
+                snap_path, set(sigs), over,
+                [(sc, sigs[a], sigs[b]) for sc, a, b in pairs],
+                [(sh, sigs[a], x, y, sigs[b], u, v) for sh, a, x, y, b, u, v in block_parts],
+            )
     note("pairs matched")
-    pairs = [p for r in results for p in r[0]]
     groups = [("fn", g) for g in function_groups(FUNCTIONS, [p for p in pairs if p[0] != SHAPE])]
     groups += [("shape", g) for g in function_groups(FUNCTIONS, [p for p in pairs if p[0] == SHAPE])]
-    groups += [("block", g) for g in block_groups(FUNCTIONS, [p for r in results for p in r[1]])]
+    groups += [("block", g) for g in block_groups(FUNCTIONS, block_parts)]
     groups += [(kind, [(1.0, i.lines, i.path, i.start, i.name) for i in rows]) for kind, rows in item_groups(parts) if len(rows) > 1]
     gc.enable()
     groups = [(kind, sorted(g, key=lambda place: (-place[0] * place[1], place[2:]))) for kind, g in groups]
@@ -438,12 +581,15 @@ def find(rev=None, root=ROOT, note=lambda text: None):
 
 
 def main():
+    apply_nice(10)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--rev")
+    parser.add_argument("--root", type=pathlib.Path, default=None)
     parser.add_argument("--tsv", type=pathlib.Path)
     parser.add_argument("--md", type=pathlib.Path)
     args, begin = parser.parse_args(), time.monotonic()
-    groups = find(args.rev, note=lambda text: print(f"{time.monotonic() - begin:5.1f} s  {text}", file=sys.stderr))
+    root = args.root.resolve() if args.root else ROOT
+    groups = find(args.rev, root=root, note=lambda text: print(f"{time.monotonic() - begin:5.1f} s  {text}", file=sys.stderr))
     count, rows = collections.Counter(), []
     lines = collections.Counter()
     for kind, group in groups:

@@ -30,8 +30,9 @@
 """
 
 import argparse
+from array import array
+from bisect import bisect_right
 from collections import defaultdict
-from multiprocessing import Pool
 import os
 from pathlib import Path
 import re
@@ -39,9 +40,16 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lint_file_cache import apply_nice, map_files  # noqa: E402
 from rust_ratchet import over  # noqa: E402
+
+_HERE = Path(__file__).resolve().parent
+TOOL_FILES = (_HERE / "rust-hygiene.py", _HERE / "rust_ratchet.py")
+C_SYM_COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+C_SYM_WORD_RE = re.compile(r"\b[A-Za-z_]\w*\b")
 
 GENERATED_BINDINGS = "rust/crates/sift-pg-sys/bindings/"
 LOC_LIMIT, WINDOW, MIN_LINES, FUNC_MIN = 1000, 55, 10, 45
@@ -116,7 +124,10 @@ class Source:
             for table, body in re.findall(r"pub static (sift_vtbl_\w+):[^;]+?\(\[(.*?)\]\);", text, re.S)
             for slot, function in enumerate(re.findall(r"(\w+)\s+as\s+\*const", body))
         }
-        self.path, norm, self.lines, self.words, self.anchors = path, [], [], [], []
+        self._words = []
+        self._words_packed = None
+        self._lines = []
+        self.path, norm, self.anchors, self.anchor_lines = path, [], [], []
         self.nlines, self.cfg_test_lines, self.has_forbid_unsafe = len(text.splitlines()), [], False
         self.indexed_slots = []
         self.zero_extended = [text.count("\n", 0, m.start()) + 1 for m in ZERO_EXTENDED_RE.finditer(text)]
@@ -180,8 +191,9 @@ class Source:
                 elif INLINE_ATTR_RE.match(attr):
                     pending_inline = True
             else:
-                if not self.lines or self.lines[-1] != line:
+                if not self._lines or self._lines[-1] != line:
                     self.anchors.append(len(norm))
+                    self.anchor_lines.append(line)
                 if pending_repr_c or pending_no_mangle or pending_export is not None or pending_inline:
                     tok_attrs[len(norm)] = (pending_repr_c, pending_no_mangle, pending_export, pending_inline)
                     pending_repr_c, pending_no_mangle, pending_export, pending_inline = False, False, None, False
@@ -189,19 +201,107 @@ class Source:
                        "s" if kind in ("s", "rs") else "'" if kind == "lt" else
                        kind if kind in ("q", "n") else word)
                 norm.append(tok)
-                self.lines.append(line)
-                self.words.append(word)
+                self._lines.append(line)
+                self._words.append(word)
                 if kind in ("s", "rs"):
                     line += word.count("\n")
         self.inline_40_count = 0
         self.norm = "".join(norm)
         self._scan_abi_and_ffi(tok_attrs, is_abi, is_ffi)
-        for _name, start, end, fn_tok in self._functions_with_tok():
+        self._funcs = []
+        for name, start, end, fn_tok in self._functions_with_tok():
+            self._funcs.append((name, start, end))
             if fn_tok in self.inline_fn_tokens:
                 lo, hi = self.span(start, end)
                 if hi - lo + 1 >= 40:
                     self.inline_40_count += 1
+        self._nested_funcs = self._functions_with_tok(nested=True)
         self._scan_value_uses()
+        self.pg_ptr_u64_lines = [
+            self._lines[i] for i, w in enumerate(self._words)
+            if w == "struct" and self._words[i + 1:i + 3] == ["PgPtr", "("] and "u64" in self._words[i + 3:i + 5]
+        ]
+        self.pointer_cast_lines = list(pointer_casts(self))
+        self.pointer_use_sites = list(pointer_uses(self))
+        bodies = iter(self._funcs)
+        body = next(bodies, None)
+        ba = array("I")
+        for a in self.anchors:
+            while body and body[2] < a + WINDOW:
+                body = next(bodies, None)
+            if body and body[1] < a:
+                ba.append(a)
+        self.body_anchors = ba
+
+    @property
+    def lines(self):
+        if self._lines is None:
+            out = []
+            anchors, alines, n = self.anchors, self.anchor_lines, len(self.norm)
+            for idx, a in enumerate(anchors):
+                end = anchors[idx + 1] if idx + 1 < len(anchors) else n
+                out.extend([alines[idx]] * (end - a))
+            self._lines = out
+        return self._lines
+
+    @property
+    def words(self):
+        if self._words is None:
+            packed = self._words_packed
+            if isinstance(packed, bytes):
+                self._words = zlib.decompress(packed).decode("utf-8").split("\0") if packed else []
+            else:
+                self._words = list(packed)
+        return self._words
+
+    def to_cached(self):
+        words = self._words
+        if not words:
+            wpack = b""
+        elif any("\0" in w for w in words):
+            wpack = tuple(words)
+        else:
+            wpack = zlib.compress("\0".join(words).encode("utf-8"), 1)
+        al_type = "H" if self.nlines < 65535 else "I"
+        return (
+            self.path, self.callbacks, self.norm,
+            array("I", self.anchors), array(al_type, self.anchor_lines), self.body_anchors,
+            self.nlines, self.cfg_test_lines, self.has_forbid_unsafe,
+            self.indexed_slots, self.zero_extended, self.ignored,
+            self.abi_pub_consts, self.abi_pub_structs,
+            self.local_consts, self.local_repr_c_structs,
+            self.ffi_exports, self.extern_c_imports,
+            self.c_functions, self.pg_entries,
+            self.private_c_functions, self.unverified_exports,
+            self.value_uses, self.aliases, self.retired_dispatchers,
+            self.thread_local_count, self.pg_panic_count, self.inline_40_count,
+            self._funcs, self._nested_funcs,
+            self.pg_ptr_u64_lines, self.pointer_cast_lines, self.pointer_use_sites,
+            wpack,
+        )
+
+    @classmethod
+    def from_cached(cls, rec):
+        self = cls.__new__(cls)
+        (
+            self.path, self.callbacks, self.norm,
+            self.anchors, self.anchor_lines, self.body_anchors,
+            self.nlines, self.cfg_test_lines, self.has_forbid_unsafe,
+            self.indexed_slots, self.zero_extended, self.ignored,
+            self.abi_pub_consts, self.abi_pub_structs,
+            self.local_consts, self.local_repr_c_structs,
+            self.ffi_exports, self.extern_c_imports,
+            self.c_functions, self.pg_entries,
+            self.private_c_functions, self.unverified_exports,
+            self.value_uses, self.aliases, self.retired_dispatchers,
+            self.thread_local_count, self.pg_panic_count, self.inline_40_count,
+            self._funcs, self._nested_funcs,
+            self.pg_ptr_u64_lines, self.pointer_cast_lines, self.pointer_use_sites,
+            self._words_packed,
+        ) = rec
+        self._words = None
+        self._lines = None
+        return self
 
     def _scan_abi_and_ffi(self, tok_attrs, is_abi, is_ffi):
         words, lines, n = self.words, self.lines, len(self.words)
@@ -294,13 +394,22 @@ class Source:
                     self.value_uses.add(word)
 
     def span(self, start, end):
-        return self.lines[start], self.lines[end - 1]
+        lo = self.anchor_lines[bisect_right(self.anchors, start) - 1]
+        hi = self.anchor_lines[bisect_right(self.anchors, end - 1) - 1]
+        return lo, hi
+
+    def line_count(self, start, end):
+        lo = bisect_right(self.anchors, start) - 1
+        hi = bisect_right(self.anchors, end - 1)
+        return len(set(self.anchor_lines[lo:hi]))
 
     def functions(self):
         """Non-overlapping (name, first token, end token) of each Rust fn body `{ ... }`."""
-        return [(name, j, k) for name, j, k, _ in self._functions_with_tok()]
+        return self._funcs
 
     def _functions_with_tok(self, nested=False):
+        if nested and hasattr(self, "_nested_funcs"):
+            return self._nested_funcs
         found, n, i = [], len(self.norm), 0
         while i < n:
             if self.norm[i] != KW_FN or i + 1 >= n or self.norm[i + 1] != "i":
@@ -336,9 +445,8 @@ class Source:
         return found
 
 
-def lex_one(args):
-    tree, path = args
-    return Source(path, (tree / path).read_text(encoding="utf-8", errors="replace"))
+def parse_src_bytes(path, raw_bytes):
+    return Source(path, raw_bytes.decode("utf-8", errors="replace")).to_cached()
 
 
 def list_rust_files(tree):
@@ -355,11 +463,8 @@ def is_src_file(path):
 
 
 def src_sources(tree, paths):
-    src_paths = [p for p in paths if is_src_file(p)]
-    if len(src_paths) < 16:
-        return [lex_one((tree, p)) for p in src_paths]
-    with Pool(min(8, os.cpu_count() or 1)) as pool:
-        return pool.map(lex_one, [(tree, p) for p in src_paths], chunksize=16)
+    items = [(p, tree / p) for p in paths if is_src_file(p)]
+    return [Source.from_cached(rec) for rec in map_files("rust-hygiene-src", TOOL_FILES, items, parse_src_bytes)]
 
 
 def periodic(window):
@@ -369,16 +474,21 @@ def periodic(window):
 
 
 def clone_groups(files):
-    groups = defaultdict(list)
+    seen, dups = {}, {}
     for fi, src in enumerate(files):
-        bodies = iter(src.functions())
-        body = next(bodies, None)
-        for a in src.anchors:
-            while body and body[2] < a + WINDOW:
-                body = next(bodies, None)
-            if body and body[1] < a:
-                groups[src.norm[a : a + WINDOW]].append((fi, a))
-    return [occ for window, occ in groups.items() if len(occ) > 1 and not periodic(window)]
+        norm = src.norm
+        for a in src.body_anchors:
+            w = norm[a : a + WINDOW]
+            prev = seen.get(w)
+            if prev is None:
+                seen[w] = (fi, a)
+            else:
+                occ = dups.get(w)
+                if occ is None:
+                    dups[w] = [prev, (fi, a)]
+                else:
+                    occ.append((fi, a))
+    return [occ for window, occ in dups.items() if not periodic(window)]
 
 
 class Clones:
@@ -401,7 +511,7 @@ class Clones:
                     self.regions.setdefault(fi, []).append(run)
             self.regions[fi] = [r for r in self.regions[fi] if self.lines(fi, r) >= MIN_LINES]
 
-    def lines(self, fi, r): return len(set(self.files[fi].lines[r[0] : r[1]]))
+    def lines(self, fi, r): return self.files[fi].line_count(r[0], r[1])
     def where_lines(self, fi, r): return "%d-%d" % self.files[fi].span(r[0], r[1])
     def where(self, fi, a): return next((r for r in self.regions.get(fi, ()) if r[0] <= a < r[1]), None)
 
@@ -516,7 +626,7 @@ def check_pointers(tree, sources, update):
     counts = {}
     ok = True
     for src in sources:
-        lines = list(pointer_casts(src))
+        lines = src.pointer_cast_lines
         if lines:
             counts[src.path] = len(lines)
         limit = baseline.get(src.path, 0)
@@ -536,27 +646,60 @@ def check_pointers(tree, sources, update):
 PRODUCTION_C = ("postgres", "include", "sqlite", "mariadb", "tools")
 
 
-def c_symbols(tree):
-    """(names production C uses, names anything outside the Rust sources uses), comments left out."""
+def _scan_c_sym_file(path, data):
+    if b"\0" in data:
+        return b""
+    suffix = Path(path).suffix
+    is_c = suffix in (".c", ".h", ".cc", ".cpp", ".hpp", ".inc")
+    text = data.decode(errors="replace")
+    if is_c or suffix == ".rs":
+        text = C_SYM_COMMENT_RE.sub("", text)
+    names = set(C_SYM_WORD_RE.findall(text))
+    return (b"\0" + "\0".join(names).encode("utf-8") + b"\0") if names else b""
+
+
+def c_symbols(tree, need_external=None):
+    """(names production C uses, names anything outside the Rust sources uses), comments left out.
+
+    When `need_external` is a set of names, only checks those names against non-production files
+    instead of decoding every identifier in test/ into a giant set.
+    """
     paths = subprocess.check_output([
         "git", "-C", str(tree), "ls-files", "-co", "--exclude-standard", "-z", "--",
         "*.c", "*.h", "*.cc", "*.cpp", "*.hpp", "*.inc", "*.sql", "test/", "tools/", "rust/crates/*/tests/*.rs",
     ]).decode().split("\0")
-    production, every = set(), set()
-    for path in set(paths) - {""}:
+    prod_items, ext_items = [], []
+    for path in sorted(set(paths) - {""}):
         file = tree / path
         if not file.is_file() or file.suffix in (".out", ".md"):
             continue
-        data = file.read_bytes()
-        if b"\0" in data:
-            continue
-        text, is_c = data.decode(errors="replace"), file.suffix in (".c", ".h", ".cc", ".cpp", ".hpp", ".inc")
-        if is_c or file.suffix == ".rs":
-            text = re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S)
-        names = set(re.findall(r"\b[A-Za-z_]\w*\b", text))
-        every |= names
+        is_c = file.suffix in (".c", ".h", ".cc", ".cpp", ".hpp", ".inc")
         if is_c and path.split("/")[0] in PRODUCTION_C and not path.startswith("postgres/test/"):
-            production |= names
+            prod_items.append((path, file))
+        else:
+            ext_items.append((path, file))
+    production = set()
+    for packed in map_files("rust-hygiene-csyms", TOOL_FILES, prod_items, _scan_c_sym_file):
+        if packed:
+            production.update(packed[1:-1].decode("utf-8").split("\0"))
+    if need_external is not None:
+        remaining = {name: (b"\0" + name.encode("utf-8") + b"\0") for name in need_external if name not in production}
+        found = set(production)
+        if remaining:
+            for packed in map_files("rust-hygiene-csyms", TOOL_FILES, ext_items, _scan_c_sym_file):
+                if not packed:
+                    continue
+                for name, needle in list(remaining.items()):
+                    if needle in packed:
+                        found.add(name)
+                        del remaining[name]
+                if not remaining:
+                    break
+        return production, found
+    every = set(production)
+    for packed in map_files("rust-hygiene-csyms", TOOL_FILES, ext_items, _scan_c_sym_file):
+        if packed:
+            every.update(packed[1:-1].decode("utf-8").split("\0"))
     return production, every
 
 
@@ -609,13 +752,14 @@ def boundary_sites(sources, production):
     sites = defaultdict(lambda: ([], []))
     for src in sources:
         raw, unnamed = sites[src.path.split("/")[2]]
-        raw += [f"{src.path}:{line}: [av] {name}" for name, line in pointer_uses(src)]
+        raw += [f"{src.path}:{line}: [av] {name}" for name, line in src.pointer_use_sites]
         unnamed += [f"{src.path}:{line}: [ax] {name}" for name, line in src.c_functions.items() if name not in production]
     return {crate: pair for crate, pair in sites.items() if any(pair)}
 
 
 def check_boundaries(tree, sources, used, update):
-    production, external = c_symbols(tree)
+    need_ext = {name for src in sources for name in src.unverified_exports if name not in used}
+    production, external = c_symbols(tree, need_external=need_ext)
     path, ok = tree / BOUNDARY_BASELINE, True
     limits = {crate: (int(raw), int(unnamed)) for crate, raw, unnamed in
               (row.split("\t") for row in path.read_text().splitlines() if not row.startswith("#"))}
@@ -663,11 +807,10 @@ def check_hygiene(tree, paths, sources, update):
         if src.nlines > LOC_LIMIT:
             print(f"{src.path}: {src.nlines} lines (limit {LOC_LIMIT}): split into submodules", file=sys.stderr)
             ok = False
-        for i, word in enumerate(src.words):
-            if word == "struct" and src.words[i+1:i+3] == ["PgPtr", "("] and "u64" in src.words[i+3:i+5]:
-                print(f"{src.path}:{src.lines[i]}: store the opaque PostgreSQL node pointer directly in PgPtr.",
-                      file=sys.stderr)
-                ok = False
+        for ln in src.pg_ptr_u64_lines:
+            print(f"{src.path}:{ln}: store the opaque PostgreSQL node pointer directly in PgPtr.",
+                  file=sys.stderr)
+            ok = False
         for ln, name in src.retired_dispatchers:
             print(f"{src.path}:{ln}: retired planner dispatch `{name}`. "
                   "Use a named typed operation for the field.", file=sys.stderr)
@@ -796,186 +939,12 @@ def check(tree, update=False):
 
 
 def selftest():
-    from contextlib import redirect_stderr, redirect_stdout
-    from io import StringIO
-
-    body = (
-        "\npub fn {name}(v: &[{ty}], lo: {ty}) -> usize {{\n    let mut found: usize = 0;\n"
-        "    for &x in v {{\n        if x < lo {{\n            continue;\n        }}\n"
-        "        if x == lo + {k} {{\n            found += 2;\n        }} else {{\n            found += 1;\n        }}\n"
-        "    }}\n    let half = v.len() / 2;\n    if found > half {{ found }} else {{ half - found }}\n}}\n"
-    )
-    table = "pub fn tbl() -> [u32; 60] {\n    [\n" + "".join(f"        {i}, {i + 1}, {i + 2},\n" for i in range(20)) + "    ]\n}\n"
-    short = "pub fn f(a: u32) -> u32 {\n    a + 1\n}\n"
-    with TemporaryDirectory() as tmp:
-        tree = Path(tmp)
-        for d in ("rust/crates/demo-safe/src", "rust/crates/sift-abi/src", "rust/crates/sift-ffi/src", "scripts/check", "tools"):
-            (tree / d).mkdir(parents=True)
-        subprocess.run(["git", "init", "-q", str(tree)], check=True)
-        (tree / POINTER_BASELINE).write_text(POINTER_VERSION + "\n", encoding="utf-8")
-        baseline = tree / BASELINE
-        baseline.write_text(BASELINE_VERSION + "\n", encoding="utf-8")
-        w = lambda rel, txt: (tree / rel).write_text(txt, encoding="utf-8")
-        a, b = "rust/crates/demo-safe/src/a.rs", "rust/crates/demo-safe/src/b.rs"
-        w("rust/crates/sift-abi/src/lib.rs", "#![forbid(unsafe_code)]\npub const SIFT_DEMO_CONST: u32 = 7;\n#[repr(C)]\npub struct CDemoPair { pub a: u32, pub b: u32 }\nimpl CDemoPair { pub const EMPTY: Self = Self { a: 0, b: 0 }; }\n")
-        w("rust/crates/demo-safe/src/lib.rs", "#![forbid(unsafe_code)]\npub mod a;\npub mod b;\n")
-        w("rust/crates/sift-ffi/src/lib.rs", "// allowed unsafe crate\n#[unsafe(no_mangle)]\npub extern \"C\" fn sift_demo_export() {}\n")
-        w(BOUNDARY_BASELINE, BOUNDARY_HEADER + "demo-safe\t0\t2\n")
-        w("tools/demo.c", "void sift_demo_export(void);")
-        w(a, body.format(name="count_u32", ty="u32", k=1) + table + short)
-        w(b, short + table)
-
-        def run(update=False):
-            err, out = StringIO(), StringIO()
-            with redirect_stdout(out), redirect_stderr(err):
-                return check(tree, update=update), err.getvalue()
-
-        ok, err = run()
-        assert ok, f"selftest clean tree failed: {err}"
-        (tree / "postgres/callbacks").mkdir(parents=True)
-        (tree / "include").mkdir()
-        for name in ("postgres/read_01.c", "postgres/read_aux.c", "include/part1.h", "rust/crates/demo-safe/src/chunk2.rs"):
-            w(name, "")
-            ok, err = run()
-            assert not ok and f"{name}: no-numbered-suffix" in err, err
-            (tree / name).unlink()
-        w("postgres/pg19.c", "")
-        w("include/bm25.h", "")
-        w("rust/crates/demo-safe/src/f2.rs", "")
-        for expr in ("*p", "*(p.cast())", "p.read()", "read_ptr(p.cast())", "copy(q)"):
-            w(b, "fn private(p: *const u8) { let q = p; unsafe { " + expr + " }; }")
-            ok, err = run()
-            assert not ok and "demo-safe: 1 (baseline 0) [av]" in err, err
-        w(b, "fn outer() { fn nested(p: *mut i32) { let q: *mut i32 = p; unsafe { *q = 0; } } }")
-        ok, err = run()
-        assert not ok and "[av]" in err, err
-        w(b, 'pub static T: Table = Table([one as *const u8, two as *const u8, three as *const u8]);\n'
-             'extern "C" fn one() {} extern "C" fn two() {} extern "C" fn three() {}')
-        ok, err = run()
-        assert not ok and "demo-safe: 3 (baseline 2) [ax]" in err, err
-        w("tools/named.c", "/* one */ static void f(void) { three(); }")
-        assert run()[0]
-        w("tools/named.c", "/* one */")
-        assert not run()[0]
-        (tree / "tools/named.c").unlink()
-        w(b, "unsafe fn read(p: *const u8) { unsafe { *p }; } "
-             "fn check(p: *const u8) { unsafe { other(); p.is_null(); p.addr(); }; }")
-        ok, err = run()
-        assert ok, err
-        callback = "pub static sift_vtbl_demo: FnTable<1> = FnTable([demo as *const ::core::ffi::c_void]);\n"
-        w(b, 'mod inner { pub(crate) unsafe extern "C" fn helper() {} }\n'
-             'use inner::helper; fn call() { unsafe { helper() } }')
-        ok, err = run()
-        assert not ok and "use the Rust ABI for helper" in err, err
-        w(b, 'pub unsafe extern "C" fn helper() {}\nmod inner { use super::helper as run; fn call() { unsafe { run() } } }')
-        ok, err = run()
-        assert not ok and "use the Rust ABI for helper" in err, err
-        for reach in ("helper as *const u8", "register!(cx, helper)", "Ops { drop: Some(helper) }"):
-            w(b, 'pub extern "C" fn helper() {}\nfn bind() { let _ = ' + reach + "; }")
-            ok, err = run()
-            assert ok, err
-        w(b, '#[unsafe(no_mangle)] extern "C" fn exported() {}\n'
-             '#[unsafe(export_name = "symbol")] unsafe extern "C" fn named() {}')
-        w("postgres/callbacks/demo.h", "/* exported */")
-        ok, err = run()
-        assert not ok and "[aw] exported" in err and "[aw] named" not in err, err
-        for path in ("test/unit/demo.c", "test/fuzz/demo.c", "tools/demo.py", "rust/crates/sift-ffi/tests/demo.rs"):
-            (tree / path).parent.mkdir(parents=True, exist_ok=True)
-            w(path, "exported()")
-            ok, err = run()
-            assert ok, err
-            (tree / path).unlink()
-        w("postgres/callbacks/demo.h", "void exported(void);")
-        ok, err = run()
-        assert ok, err
-        w("postgres/callbacks/demo.h", "#define demo ((void (*)(void)) sift_vtbl_demo[1])\n")
-        w(b, "pub fn demo() {}\n" + callback)
-        ok, err = run()
-        assert not ok and "reconcile demo" in err and "remove unused callback demo" in err, err
-        assert "requires an extern C function" in err, err
-        w("postgres/callbacks/demo.h", "#define demo ((void (*)(void)) sift_vtbl_demo[0])\n")
-        for entry in ('extern "C" fn demo() {}\n', "#[pg_entry]\npub fn demo() -> Result<(), E> { Ok(()) }\n"):
-            w(b, entry + callback)
-            ok, err = run()
-            assert ok, err
-        (tree / "postgres/callbacks/demo.h").unlink()
-        w(b, "pub struct PgPtr(pub u64);")
-        ok, err = run()
-        assert not ok and "opaque PostgreSQL node pointer" in err, err
-        for name in ("node_get", "jpg4", "sift_rs_pl_cte_call"):
-            w(b, f"fn {name}(op: u32) {{}}")
-            ok, err = run()
-            assert not ok and "retired planner dispatch" in err, err
-        for expr in ("pg_ptr(n)", "ptr_u(node)", "p2u(ptr)", "u2p::<List>(n)", "ptr as usize /* comment */ as\nu64"):
-            w(b, f"fn encode() {{ {expr}; }}")
-            ok, err = run(update=True)
-            assert not ok and "pointer encoding count grew" in err, err
-        w(b, '// p2u(ptr)\nfn text() { let _ = "u2p(n) as usize as u64"; }')
-        ok, err = run()
-        assert ok, err
-        w(b, "pub struct Local; impl Local { pub const EMPTY: Self = Self; }\n" + short + table)
-        ok, err = run()
-        assert ok, f"selftest associated EMPTY failed: {err}"
-        w(b, "const SIFT_DEMO_CONST: u32 = 7;\n" + short + table)
-        ok, err = run()
-        assert not ok and "no-sift-abi-redecl" in err and "SIFT_DEMO_CONST" in err, f"selftest abi const: {err}"
-        w(b, "#[repr(C)]\nstruct CDemoPair { a: u32, b: u32 }\n" + short + table)
-        ok, err = run()
-        assert not ok and "no-sift-abi-redecl" in err and "CDemoPair" in err, f"selftest abi struct: {err}"
-        w(b, short + table)
-        w("rust/crates/sift-ffi/src/caller.rs", "unsafe extern \"C\" { fn sift_demo_export(); }\n")
-        ok, err = run()
-        assert not ok and "no-self-ffi" in err and "sift_demo_export" in err, f"selftest self-ffi: {err}"
-        (tree / "rust/crates/sift-ffi/src/caller.rs").unlink()
-        w("rust/crates/demo-safe/src/foo_2.rs", short)
-        ok, err = run()
-        assert not ok and "naming: arbitrary/chunk filename suffix" in err, f"selftest bad suffix: {err}"
-        (tree / "rust/crates/demo-safe/src/foo_2.rs").unlink()
-        (tree / "rust/crates/demo-safe/src/sub").mkdir(parents=True)
-        w("rust/crates/demo-safe/src/sub/sub_item.rs", short)
-        ok, err = run()
-        assert not ok and "repeats parent directory prefix" in err, f"selftest dup prefix: {err}"
-        (tree / "rust/crates/demo-safe/src/sub/sub_item.rs").unlink()
-        (tree / "rust/crates/demo-safe/src/sub").rmdir()
-        w("rust/crates/demo-safe/src/big.rs", "// line\n" * (LOC_LIMIT + 1))
-        ok, err = run()
-        assert not ok and f"limit {LOC_LIMIT}" in err, f"selftest LOC limit: {err}"
-        (tree / "rust/crates/demo-safe/src/big.rs").unlink()
-        w(b, short + "fn read(req: Request) { consume(req.p[1]); }\n")
-        ok, err = run()
-        assert not ok and "indexed request slot" in err, f"selftest indexed request: {err}"
-        w(b, short + "fn key(v: i64) -> u64 { (v as i32 as u32) as u64 }\n")
-        ok, err = run()
-        assert not ok and "loses its sign" in err, f"selftest zero-extended Datum: {err}"
-        w(b, "fn put(out: *mut Buf) { let _ = unsafe { si_append(out, b\"x\") }; }")
-        ok, err = run()
-        assert not ok and "the bytes are lost" in err, f"selftest ignored append: {err}"
-        w(b, "fn wait() { let _ = unsafe { host::sift_f2_pg_check_interrupts_try(&mut eb) }; }")
-        ok, err = run()
-        assert not ok and "the cancel is taken and lost" in err, f"selftest ignored cancel: {err}"
-        w(b, short + "#[cfg(test)]\nmod tests {}\n")
-        ok, err = run()
-        assert not ok and "#[cfg(test)]" in err, f"selftest cfg(test): {err}"
-        w(b, short + table)
-        w("rust/crates/demo-safe/src/lib.rs", "pub mod a;\npub mod b;\n")
-        ok, err = run()
-        assert not ok and "forbid(unsafe_code)" in err, f"selftest unsafe_code: {err}"
-        w("rust/crates/demo-safe/src/lib.rs", "#![forbid(unsafe_code)]\npub mod a;\npub mod b;\n")
-        w(b, body.format(name="count_u64", ty="u64", k=2) + short + table)
-        ok, err = run()
-        assert not ok and f"{b}: 13 duplicated lines" in err and f"match {a}:" in err, f"selftest clone: {err}"
-        assert not run(update=True)[0], "selftest --update-baseline raised a row"
-        baseline.write_text(f"{BASELINE_VERSION}\n{a}\t13\n{b}\t13\n", encoding="utf-8")
-        assert run()[0], "selftest exact baseline failed"
-        w(b, short)
-        ok, err = run()
-        assert not ok and "lower it" in err, f"selftest under-baseline: {err}"
-        assert run(update=True)[0] and baseline.read_text(encoding="utf-8") == BASELINE_VERSION + "\n"
-    assert periodic("ab" * 28) and not periodic("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ123")
-    print("rust-hygiene selftest ok")
+    from rust_hygiene_selftest import run_selftest
+    run_selftest(sys.modules[__name__])
 
 
 def main():
+    apply_nice(10)
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("tree", nargs="?", type=Path, default=Path(__file__).resolve().parents[2])
     m = p.add_mutually_exclusive_group()
@@ -990,7 +959,7 @@ def main():
             return 0
         tree = args.tree.resolve()
         if args.boundaries:
-            sites = boundary_sites(src_sources(tree, list_rust_files(tree)), c_symbols(tree)[0])
+            sites = boundary_sites(src_sources(tree, list_rust_files(tree)), c_symbols(tree, need_external=set())[0])
             print("\n".join(site for found in sites.get(args.boundaries, ()) for site in found))
             return 0
         if args.report:

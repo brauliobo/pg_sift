@@ -13,15 +13,20 @@ meets PostgreSQL, may rise in a count that does not rise for all crates together
   scripts/check/rust-iface.py --selftest
 """
 
+import argparse
 from collections import Counter
-from multiprocessing import Pool
+import os
 from pathlib import Path
 import re
 import sys
 from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from lint_file_cache import apply_nice, map_files  # noqa: E402
 from rust_ratchet import lower, over  # noqa: E402
+
+_HERE = Path(__file__).resolve().parent
+TOOL_FILES = (_HERE / "rust-iface.py", _HERE / "rust_ratchet.py")
 
 BASELINE = "scripts/check/rust-iface.baseline"
 VERSION = "# rust interface baseline v1"
@@ -91,16 +96,21 @@ def count(text):
     return found
 
 
-def count_file(path):
-    return path.parts[path.parts.index("crates") + 1], count(path.read_text())
+def count_file_bytes(rel, raw_bytes):
+    crate = rel.split("/")[2]
+    found = count(raw_bytes.decode("utf-8"))
+    return crate, tuple(found[k] for k in KINDS)
 
 
 def measure(root):
+    items = [(p.relative_to(root).as_posix(), p) for p in sources(root)]
     crates = {}
-    with Pool() as pool:
-        for crate, found in pool.imap_unordered(count_file, sources(root), chunksize=32):
-            crates.setdefault(crate, Counter()).update(found)
-    return {(crate, kind): found[kind] for crate, found in crates.items() for kind in KINDS if found[kind]}
+    for crate, counts in map_files("rust-iface", TOOL_FILES, items, count_file_bytes):
+        if any(counts):
+            acc = crates.setdefault(crate, [0, 0, 0, 0])
+            for i, n in enumerate(counts):
+                acc[i] += n
+    return {(crate, kind): acc[i] for crate, acc in crates.items() for i, kind in enumerate(KINDS) if acc[i]}
 
 
 def read_baseline(path):
@@ -146,20 +156,28 @@ def selftest():
     for text, want in cases:
         got = {kind: n for kind, n in count(text).items() if n}
         assert got == want, f"{text}: {got}, not {want}"
+    old_cache = os.environ.get("SIFT_LINT_CACHE")
     with TemporaryDirectory() as tmp:
         root = Path(tmp)
-        src = root / "rust/crates/one/src/deep"
-        src.mkdir(parents=True)
-        (src / "a.rs").write_text("fn a(p: *mut u8) {}\nfn b(p: *mut u8) {}\n")
-        now, path = measure(root), root / "base"
-        assert now == {("one", "raw_ptr"): 2}
-        assert grown(now, now) == [] and len(grown(now, {})) == 1 and len(grown(now, {("one", "raw_ptr"): 1})) == 1
-        assert lowered(now, {("one", "raw_ptr"): 1}) == {("one", "raw_ptr"): 1}
-        edge = {("one", "raw_ptr"): 1, ("sift-pg-base", "raw_ptr"): 1}
-        assert grown(edge, now) == [] and lowered(edge, now) == edge, "the edge rises when the total does not"
-        assert len(grown({**now, ("sift-pg-base", "raw_ptr"): 1}, now)) == 1
-        write_baseline(path, lowered(now, {("one", "raw_ptr"): 5, ("two", "raw_ptr"): 3}))
-        assert read_baseline(path) == now
+        os.environ["SIFT_LINT_CACHE"] = str(root / ".cache")
+        try:
+            src = root / "rust/crates/one/src/deep"
+            src.mkdir(parents=True)
+            (src / "a.rs").write_text("fn a(p: *mut u8) {}\nfn b(p: *mut u8) {}\n")
+            now, path = measure(root), root / "base"
+            assert now == {("one", "raw_ptr"): 2}
+            assert grown(now, now) == [] and len(grown(now, {})) == 1 and len(grown(now, {("one", "raw_ptr"): 1})) == 1
+            assert lowered(now, {("one", "raw_ptr"): 1}) == {("one", "raw_ptr"): 1}
+            edge = {("one", "raw_ptr"): 1, ("sift-pg-base", "raw_ptr"): 1}
+            assert grown(edge, now) == [] and lowered(edge, now) == edge, "the edge rises when the total does not"
+            assert len(grown({**now, ("sift-pg-base", "raw_ptr"): 1}, now)) == 1
+            write_baseline(path, lowered(now, {("one", "raw_ptr"): 5, ("two", "raw_ptr"): 3}))
+            assert read_baseline(path) == now
+        finally:
+            if old_cache is None:
+                os.environ.pop("SIFT_LINT_CACHE", None)
+            else:
+                os.environ["SIFT_LINT_CACHE"] = old_cache
     print("rust-iface: selftest passed")
 
 
@@ -172,15 +190,21 @@ def report(now):
 
 
 def main():
-    option = sys.argv[1] if len(sys.argv) > 1 else ""
-    if option == "--selftest":
+    apply_nice(10)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--report", action="store_true")
+    ap.add_argument("--update-baseline", action="store_true")
+    ap.add_argument("--root", default=None)
+    args = ap.parse_args()
+    if args.selftest:
         return selftest()
-    root = Path(__file__).resolve().parents[2]
+    root = Path(args.root).resolve() if args.root else Path(__file__).resolve().parents[2]
     now, path = measure(root), root / BASELINE
-    if option == "--report":
+    if args.report:
         return report(now)
     base = read_baseline(path)
-    if option == "--update-baseline":
+    if args.update_baseline:
         return write_baseline(path, lowered(now, base))
     errors = grown(now, base)
     if errors:

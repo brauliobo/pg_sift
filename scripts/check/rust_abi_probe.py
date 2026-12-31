@@ -3,6 +3,7 @@ import hashlib, json, os, subprocess, tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+from lint_file_cache import cache_enabled
 from rust_abi_includes import c_inc_args, include_contexts, scan_includes
 
 PROBE_VERSION, CACHE_DIR_NAME = "9", "sift-rust-abi"
@@ -131,7 +132,9 @@ def probe_c_ground_truth(src_dir, header_items, pg_syms, header_bytes, use_cache
     for hdr, raw in sorted(header_bytes.items()): h.update(hdr.encode() + b"\0" + hashlib.sha256(raw).digest())
     users = scan_includes(src_dir)
     h.update(json.dumps([header_items, pg_syms, users], sort_keys=True).encode())
-    base = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / CACHE_DIR_NAME
+    use_cache = use_cache and cache_enabled()
+    c_root = os.environ.get("SIFT_LINT_CACHE")
+    base = (Path(c_root) / CACHE_DIR_NAME) if c_root else (Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / CACHE_DIR_NAME)
     try: base.mkdir(parents=True, exist_ok=True)
     except OSError: base = Path(tempfile.gettempdir()) / CACHE_DIR_NAME; base.mkdir(parents=True, exist_ok=True)
     cfile = base / f"{h.hexdigest()[:32]}.json"
@@ -147,7 +150,7 @@ def probe_c_ground_truth(src_dir, header_items, pg_syms, header_bytes, use_cache
         cur_b.append(item); cur_s |= syms
     if cur_b: batches.append(cur_b)
     c_vals, c_structs = {}, {}
-    with ThreadPoolExecutor(max_workers=min(max(os.cpu_count() or 4, 4), 24)) as ex:
+    with ThreadPoolExecutor(max_workers=min(os.cpu_count() or 1, 4)) as ex:
         f_pg = ex.submit(probe_pg, pg_syms, pg_inc, pg_cpp, src_dir)
         futs = {ex.submit(compile_probe, probe_code(b, True), src_dir, pg_inc, pg_cpp): b for b in batches}
         headers = []

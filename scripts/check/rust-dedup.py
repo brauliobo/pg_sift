@@ -23,10 +23,14 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+_HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(_HERE))
 import clones
+from lint_file_cache import apply_nice, map_files
 from pg_leaves import rust_leaves
 from rust_abi_tramp import leaf_imports
+
+TOOL_FILES = (_HERE / "rust-dedup.py", _HERE / "pg_leaves.py", _HERE / "rust_abi_tramp.py")
 
 FFI_SRCS = tuple(f"rust/crates/{crate}/src/" for crate in ("sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-plan", "sift-pg-agg-abi", "sift-pg-sys", "sift-pg-base", "sift-pg-bm25", "sift-pg-col", "sift-pg-core", "sift-pg-table", "sift-pg-f1", "sift-pg-f2-storage", "sift-pg-f2-scope", "sift-pg-f2-agg", "sift-pg-f2-storage-maint", "sift-pg-f2-scope-maint", "sift-pg-agg-plan-cold"))
 
@@ -49,13 +53,23 @@ XID_ORDER_HOME = "sift-abi/src/xid.rs"
 SERIAL_COUNTERS = {"sift-col-am/src/dictcache.rs", "sift-pg-runtime/src/shm/retired.rs"}
 
 
-def local_xid_orders(file_texts):
-    return [
+def _scan_xid_file(rel, raw_bytes):
+    if rel == XID_ORDER_HOME or rel in SERIAL_COUNTERS:
+        return ()
+    text = raw_bytes.decode("utf-8", errors="replace")
+    return tuple(
         f"rust/crates/{rel}:{text.count(chr(10), 0, m.start()) + 1}: {' '.join(m.group().split())}"
-        for rel, text in file_texts
-        if rel != XID_ORDER_HOME and rel not in SERIAL_COUNTERS
         for m in XID_ORDER_RE.finditer(text)
-    ]
+    )
+
+
+def local_xid_orders(file_texts):
+    items = list(file_texts)
+    out = []
+    for hits in map_files("rust-dedup-xid", TOOL_FILES, items, _scan_xid_file):
+        if hits:
+            out.extend(hits)
+    return out
 
 
 def xid_order_selftest():
@@ -79,82 +93,94 @@ def xid_order_selftest():
     return bool(wrong)
 
 
+def _scan_dedup_file(path, raw_bytes):
+    text = raw_bytes.decode("utf-8", errors="replace")
+    rel = path.split("/src/", 1)[1]
+    parts = pathlib.PurePosixPath(rel).parts
+    wave_dir = parts[0] if (len(parts) > 1 and WAVE_DIR_RE.search(parts[0])) else None
+    structs, consts, externs = [], [], []
+    if "pg_leaf_calls!" in text:
+        for item in leaf_imports(text, rel, "", int):
+            externs.append((item[4], path))
+    in_extern = False
+    depth = 0
+    impl_type = None
+    impl_depth = 0
+    for n, line in enumerate(rust_leaves(text).splitlines(), 1):
+        at = f"{path}:{n}"
+        s = line.strip()
+        if s.startswith(('unsafe extern "C" {', 'extern "C" {')):
+            in_extern = True
+            depth = s.count("{") - s.count("}")
+            if depth <= 0:
+                in_extern = False
+            continue
+        if in_extern:
+            m = FN_RE.match(line)
+            if m:
+                externs.append((m.group(1), at))
+            depth += s.count("{") - s.count("}")
+            if depth <= 0:
+                in_extern = False
+            continue
+        if impl_type is not None:
+            m = CONST_RE.match(line)
+            if m:
+                consts.append((f"{impl_type}::{m.group(1)}", at))
+            impl_depth += s.count("{") - s.count("}")
+            if impl_depth <= 0:
+                impl_type = None
+            continue
+        im = IMPL_RE.match(line)
+        if im and "{" in s:
+            impl_type = im.group(1)
+            impl_depth = s.count("{") - s.count("}")
+            if impl_depth <= 0:
+                impl_type = None
+            continue
+        m = STRUCT_RE.match(line)
+        if m:
+            structs.append((m.group(1), at))
+            continue
+        m = CONST_RE.match(line)
+        if m:
+            consts.append((m.group(1), at))
+    return wave_dir, structs, consts, externs
+
+
 def scan_files(file_texts):
     structs, consts, externs = (collections.defaultdict(list) for _ in range(3))
     wave_dirs = set()
-
-    for path, text in file_texts:
-        rel = path.split("/src/", 1)[1]
-        parts = pathlib.PurePosixPath(rel).parts
-        if len(parts) > 1 and WAVE_DIR_RE.search(parts[0]):
-            wave_dirs.add(parts[0])
-        if "pg_leaf_calls!" in text:
-            for item in leaf_imports(text, rel, "", int):
-                externs[item[4]].append(path)
-        in_extern = False
-        depth = 0
-        impl_type = None
-        impl_depth = 0
-        for n, line in enumerate(rust_leaves(text).splitlines(), 1):
-            at = f"{path}:{n}"
-            s = line.strip()
-            if s.startswith(('unsafe extern "C" {', 'extern "C" {')):
-                in_extern = True
-                depth = s.count("{") - s.count("}")
-                if depth <= 0:
-                    in_extern = False
-                continue
-            if in_extern:
-                m = FN_RE.match(line)
-                if m:
-                    externs[m.group(1)].append(at)
-                depth += s.count("{") - s.count("}")
-                if depth <= 0:
-                    in_extern = False
-                continue
-            if impl_type is not None:
-                m = CONST_RE.match(line)
-                if m:
-                    consts[f"{impl_type}::{m.group(1)}"].append(at)
-                impl_depth += s.count("{") - s.count("}")
-                if impl_depth <= 0:
-                    impl_type = None
-                continue
-            im = IMPL_RE.match(line)
-            if im and "{" in s:
-                impl_type = im.group(1)
-                impl_depth = s.count("{") - s.count("}")
-                if impl_depth <= 0:
-                    impl_type = None
-                continue
-            m = STRUCT_RE.match(line)
-            if m:
-                structs[m.group(1)].append(at)
-                continue
-            m = CONST_RE.match(line)
-            if m:
-                consts[m.group(1)].append(at)
-
+    for wave_dir, f_structs, f_consts, f_externs in map_files("rust-dedup-scan", TOOL_FILES, list(file_texts), _scan_dedup_file):
+        if wave_dir is not None:
+            wave_dirs.add(wave_dir)
+        for name, at in f_structs:
+            structs[name].append(at)
+        for name, at in f_consts:
+            consts[name].append(at)
+        for name, at in f_externs:
+            externs[name].append(at)
     return structs, consts, externs, sorted(wave_dirs)
 
 
-def load_worktree():
+def load_worktree(root=ROOT):
     items = []
-    for src in (ROOT / prefix for prefix in FFI_SRCS):
-        items += [(p.relative_to(ROOT).as_posix(), p.read_text(errors="replace")) for p in sorted(src.rglob("*.rs"))]
+    for src in (root / prefix for prefix in FFI_SRCS):
+        if src.is_dir():
+            items += [(p.relative_to(root).as_posix(), p) for p in sorted(src.rglob("*.rs"))]
     return items
 
 
-def load_git_ref(ref):
+def load_git_ref(ref, root=ROOT):
     names = subprocess.check_output(
-        ["git", "-C", str(ROOT), "ls-tree", "-r", "--name-only", ref, *FFI_SRCS],
+        ["git", "-C", str(root), "ls-tree", "-r", "--name-only", ref, *FFI_SRCS],
         text=True,
     ).splitlines()
     rs_names = [n for n in names if n.endswith(".rs")]
     if not rs_names:
         return []
     proc = subprocess.Popen(
-        ["git", "-C", str(ROOT), "cat-file", "--batch"],
+        ["git", "-C", str(root), "cat-file", "--batch"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
     )
@@ -293,53 +319,66 @@ OTHER = """pub fn open_file(path: &Path) -> Option<File> {
 
 
 def cache_selftest(root):
-    old_cache, cache = clones.CACHE, root / "cache"
-    clones.CACHE = cache
+    old_cache = os.environ.get("SIFT_LINT_CACHE")
+    old_nc = os.environ.get("SIFT_LINT_NOCACHE")
+    old_ci = os.environ.get("CI")
+    cache = root / "cache"
+    os.environ["SIFT_LINT_CACHE"] = str(cache)
+    os.environ.pop("SIFT_LINT_NOCACHE", None)
+    os.environ.pop("CI", None)
     try:
-        clones.lex([("a.rs", OTHER)])
-        fresh = [p for p in cache.iterdir() if p.is_file()]
-        assert len(fresh) == 1 and (cache / ".tmp").is_dir() and not list((cache / ".tmp").iterdir())
-        stale = cache / ("0" * 64)
-        stale.write_bytes(b"old")
-        old_mtime = time.time() - (clones.CACHE_DAYS + 1) * 86400
-        os.utime(stale, (old_mtime, old_mtime))
-        (cache / "gone").symlink_to("missing")
-        clones.drop_old_cache()
-        assert not stale.exists() and fresh[0].exists(), "stale entry kept or fresh entry removed"
+        r1 = clones.lex([("a.rs", OTHER)])
+        r2 = clones.lex([("a.rs", OTHER)])
+        assert r1 == r2
+        packs = list((cache / "files").glob("clones-lex-*.pack"))
+        assert len(packs) == 1
+        assert not list((cache / "files").glob("*.tmp"))
     finally:
-        clones.CACHE = old_cache
+        for k, v in (("SIFT_LINT_CACHE", old_cache), ("SIFT_LINT_NOCACHE", old_nc), ("CI", old_ci)):
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def selftest():
+    old_cache = os.environ.get("SIFT_LINT_CACHE")
     with tempfile.TemporaryDirectory(dir="/dev/shm" if os.path.isdir("/dev/shm") else None) as folder:
         root = pathlib.Path(folder)
-        cache_selftest(root)
-        subprocess.run(["git", "init", "-q", root], check=True)
-        def put(crate, text):
-            path = root / f"rust/crates/{crate}/src/lib.rs"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text)
-        (root / ROWS).mkdir(parents=True)
-        put("a", SAMPLE.format(name="total") + OTHER)
-        assert not copies(root), "different functions are copies"
-        cached = clones.lex_files([("a.rs", OTHER + "pub const LIMIT: u32 = 7;\n")])
-        assert all(cached) and {type(row) for rows in cached for row in rows} == {tuple}, "the cache depends on the module that wrote it"
-        write_rows(root, copies(root))
-        for crate, text, name in (("b", C_SHAPED, "total_c"), ("c", re.sub(r"\b(rows?|total|limit)\b", r"my_\1", SAMPLE.format(name="sum_of")), "sum_of")):
-            put(crate, text)
-            found = copies(root)
-            assert found, f"{name} is not found"
-            put(crate, text + text.replace(name, name + "_again"))
-            faults = "\n".join(clone_faults(copies(root), read_rows(root)))
-            assert f"rust/crates/{crate}/src/lib.rs:" in faults and "is a copy of rust/crates/" in faults, faults
-            put(crate, "")
-        put("d", SAMPLE.format(name="copied"))
-        write_rows(root, copies(root))
-        assert not list(clone_faults(copies(root), read_rows(root))), "a listed copy fails"
-        put("d", "")
-        assert not copies(root) and read_rows(root)
-        write_rows(root, copies(root))
-        assert not read_rows(root), "the row of a deleted copy stays"
+        os.environ["SIFT_LINT_CACHE"] = str(root / ".cache")
+        try:
+            cache_selftest(root)
+            subprocess.run(["git", "init", "-q", root], check=True)
+            def put(crate, text):
+                path = root / f"rust/crates/{crate}/src/lib.rs"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            (root / ROWS).mkdir(parents=True)
+            put("a", SAMPLE.format(name="total") + OTHER)
+            assert not copies(root), "different functions are copies"
+            cached = clones.lex_files([("a.rs", OTHER + "pub const LIMIT: u32 = 7;\n")])
+            assert all(cached) and {type(row) for rows in cached for row in rows} == {tuple}, "the cache depends on the module that wrote it"
+            write_rows(root, copies(root))
+            for crate, text, name in (("b", C_SHAPED, "total_c"), ("c", re.sub(r"\b(rows?|total|limit)\b", r"my_\1", SAMPLE.format(name="sum_of")), "sum_of")):
+                put(crate, text)
+                found = copies(root)
+                assert found, f"{name} is not found"
+                put(crate, text + text.replace(name, name + "_again"))
+                faults = "\n".join(clone_faults(copies(root), read_rows(root)))
+                assert f"rust/crates/{crate}/src/lib.rs:" in faults and "is a copy of rust/crates/" in faults, faults
+                put(crate, "")
+            put("d", SAMPLE.format(name="copied"))
+            write_rows(root, copies(root))
+            assert not list(clone_faults(copies(root), read_rows(root))), "a listed copy fails"
+            put("d", "")
+            assert not copies(root) and read_rows(root)
+            write_rows(root, copies(root))
+            assert not read_rows(root), "the row of a deleted copy stays"
+        finally:
+            if old_cache is None:
+                os.environ.pop("SIFT_LINT_CACHE", None)
+            else:
+                os.environ["SIFT_LINT_CACHE"] = old_cache
     print("rust-dedup: selftest ok")
 
 
@@ -348,25 +387,28 @@ def dup_count(places):
 
 
 def main():
+    apply_nice(10)
     ap = argparse.ArgumentParser()
     ap.add_argument("--strict", action="store_true", help="Fail if any duplicate or wave dir remains")
     ap.add_argument("--diff", metavar="REF", help="Fail if worktree adds any duplicate/wave dir vs REF")
     ap.add_argument("--update", action="store_true", help="Lower the rows of the copied lines to the tree")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--root", default=None)
     args = ap.parse_args()
     if args.selftest:
         return xid_order_selftest() or selftest()
+    root = pathlib.Path(args.root).resolve() if args.root else ROOT
     if args.update:
-        return check_clones(ROOT, True)
+        return check_clones(root, True)
 
-    s_cur, c_cur, e_cur, w_cur = scan_files(load_worktree())
+    s_cur, c_cur, e_cur, w_cur = scan_files(load_worktree(root))
     print(
         f"rust-dedup: dup_structs={dup_count(s_cur)} dup_consts={dup_count(c_cur)} "
         f"dup_externs={dup_count(e_cur)} wave_dirs={len(w_cur)}"
     )
 
     if args.diff:
-        s_ref, c_ref, e_ref, w_ref = scan_files(load_git_ref(args.diff))
+        s_ref, c_ref, e_ref, w_ref = scan_files(load_git_ref(args.diff, root))
         regressions = []
         for label, cur, ref in [
             ("struct", s_cur, s_ref),
@@ -396,7 +438,7 @@ def main():
         return 0
 
     if args.strict:
-        failed = check_clones(ROOT, False)
+        failed = check_clones(root, False)
         total = dup_count(s_cur) + dup_count(c_cur) + dup_count(e_cur) + len(w_cur)
         if total > 0:
             print("rust-dedup: STRICT FAIL: keep one definition of each name and import it in the other places", file=sys.stderr)
@@ -407,9 +449,9 @@ def main():
             for d in w_cur:
                 print(f"  wave-prefixed dir: {d}", file=sys.stderr)
             return 1
-        crates = ROOT / "rust/crates"
+        crates = root / "rust/crates"
         orders = local_xid_orders(
-            (p.relative_to(crates).as_posix(), p.read_text(errors="replace")) for p in sorted(crates.glob("*/src/**/*.rs"))
+            (p.relative_to(crates).as_posix(), p) for p in sorted(crates.glob("*/src/**/*.rs"))
         )
         if orders:
             print("rust-dedup: order transaction ids with sift_abi::xid: a local comparison is wrong for frozen ids", file=sys.stderr)

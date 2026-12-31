@@ -8,6 +8,11 @@ from bisect import bisect_right
 from collections import defaultdict
 from pathlib import Path
 
+from lint_file_cache import map_files
+
+_HERE = Path(__file__).resolve().parent
+TOOL_FILES = (_HERE / "rust_abi_layout.py",)
+
 ITEM_RE = re.compile(r"^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?(struct|union|enum)[ \t]+(\w+)", re.M)
 ALIAS_RE = re.compile(r"^[ \t]*(?:pub(?:\([^)\n]*\))?[ \t]+)?type[ \t]+(\w+)", re.M)
 REPR_RE = re.compile(r"#\[repr\((.*?)\)\]")
@@ -54,43 +59,62 @@ def held_types(ty):
             yield from held_types(item)
 
 
-def scan(rust_dir):
+def _scan_layout_file(rel, raw_bytes):
+    text = raw_bytes.decode("utf-8")
+    lines = text.split("\n")
+    crate = rel.split("/")[2]
+    aliases = [(crate, m[1]) for m in ALIAS_RE.finditer(text)]
+    ends = [m.start() for m in re.finditer("\n", text)]
+    items = []
+    for m in ITEM_RE.finditer(text):
+        line = bisect_right(ends, m.start())
+        above = line - 1
+        while above >= 0 and re.match(r"\s*(?:#\[|//|\)\]|.*\)\]$)", lines[above]):
+            above -= 1
+        shape = REPR_RE.search("\n".join(lines[above + 1:line]))
+        shape_s = shape[1] if shape else ""
+        at = re.compile(r"[{(;]").search(text, m.end())
+        body = text[at.start() + 1:closing(text, at.start())] if at and at[0] != ";" else ""
+        body = re.sub(r"//[^\n]*|#\[[^\]\n]*\]", "", body)
+        fields = [re.sub(r"^\s*(?:pub(?:\([^)]*\))?\s+)?", "", f) for f in split_commas(body)]
+        if at and at[0] == "{":
+            fields = [f.split(":", 1)[1] for f in fields if ":" in f]
+        held = ()
+        if m[1] != "enum" and re.search(r"\bC\b", shape_s):
+            names = [n for f in fields for n in held_types(f)]
+            imp_cache = {}
+            for name in names:
+                if name not in imp_cache:
+                    imp_cache[name] = bool(re.search(rf"^\s*(?:pub(?:\([^)]*\))? )?use [^;]*\b{name}\b", text, re.M))
+            held = tuple((name, imp_cache[name]) for name in names)
+        items.append((m[2], rel, line + 1, m[1], shape_s, held))
+    return aliases, items
+
+
+def scan(rust_dir, use_cache=True):
+    root = Path(rust_dir).parent
+    items = [(p.relative_to(root).as_posix(), p) for p in sorted(Path(rust_dir).glob("crates/*/src/**/*.rs"))]
     types, aliases = defaultdict(list), set()
-    for path in sorted(Path(rust_dir).glob("crates/*/src/**/*.rs")):
-        text = path.read_text(encoding="utf-8")
-        lines = text.split("\n")
-        aliases.update((path.relative_to(rust_dir).parts[1], m[1]) for m in ALIAS_RE.finditer(text))
-        ends = [m.start() for m in re.finditer("\n", text)]
-        for m in ITEM_RE.finditer(text):
-            line = bisect_right(ends, m.start())
-            above = line - 1
-            while above >= 0 and re.match(r"\s*(?:#\[|//|\)\]|.*\)\]$)", lines[above]):
-                above -= 1
-            shape = REPR_RE.search("\n".join(lines[above + 1:line]))
-            at = re.compile(r"[{(;]").search(text, m.end())
-            body = text[at.start() + 1:closing(text, at.start())] if at and at[0] != ";" else ""
-            body = re.sub(r"//[^\n]*|#\[[^\]\n]*\]", "", body)
-            fields = [re.sub(r"^\s*(?:pub(?:\([^)]*\))?\s+)?", "", f) for f in split_commas(body)]
-            if at and at[0] == "{":
-                fields = [f.split(":", 1)[1] for f in fields if ":" in f]
-            types[m[2]].append((str(path.relative_to(Path(rust_dir).parent)), line + 1, m[1], shape[1] if shape else "", fields, text))
+    for f_aliases, f_items in map_files("rust-abi-layout", TOOL_FILES, items, _scan_layout_file, use_cache=use_cache):
+        aliases.update(f_aliases)
+        for name, rel, line, kind, shape, held in f_items:
+            types[name].append((rel, line, kind, shape, held))
     return types, aliases
 
 
-def check_layout(rust_dir):
-    (types, aliases), findings, seen = scan(rust_dir), [], set()
+def check_layout(rust_dir, use_cache=True):
+    (types, aliases), findings, seen = scan(rust_dir, use_cache=use_cache), [], set()
     crate = lambda file: file.split("/")[2]
     for outer, items in types.items():
-        for file, _, kind, shape, fields, text in items:
+        for file, _, kind, shape, held in items:
             if kind == "enum" or not re.search(r"\bC\b", shape):
                 continue
-            for name in (n for f in fields for n in held_types(f)):
+            for name, imported in held:
                 aliased = (crate(file), name) in aliases # the name may stand for another type: only a struct of this file is sure
                 near = [t for t in types.get(name, ()) if (t[0] == file if aliased else crate(t[0]) == crate(file))]
-                imported = re.search(rf"^\s*(?:pub(?:\([^)]*\))? )?use [^;]*\b{name}\b", text, re.M)
                 if not near and imported and not aliased and len(types.get(name, ())) == 1:
                     near = types[name]
-                for at, line, inner_kind, inner_shape, _, _ in near:
+                for at, line, inner_kind, inner_shape, _ in near:
                     if inner_kind == "enum" or inner_shape or (at, line) in seen:
                         continue
                     seen.add((at, line))
@@ -123,6 +147,6 @@ def layout_selftest(folder):
         path = folder / "crates" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
-    found = sorted(f["symbol"] for f in check_layout(folder))
+    found = sorted(f["symbol"] for f in check_layout(folder, use_cache=False))
     if found != ["Far", "Row", "Users"]:
         raise SystemExit(f"rust-abi: the layout rule reports {found}")

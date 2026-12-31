@@ -14,14 +14,19 @@ a guard. That holds only while its body is one call of PostgreSQL, one for each 
 """
 
 import argparse
+import os
 from pathlib import Path
 import re
 import sys
 import tempfile
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[2] / "bench/steps")]
+from lint_file_cache import apply_nice, map_files  # noqa: E402
 from pg_leaves import rust_leaves  # noqa: E402
 import tmpfs  # noqa: E402,F401  (tempfile on tmpfs)
+
+_HERE = Path(__file__).resolve().parent
+TOOL_FILES = (_HERE / "c-raises.py", _HERE / "pg_leaves.py")
 
 ROOT, QUIET, ALLOW = Path(__file__).resolve().parents[2], "scripts/check/pg-quiet.tsv", "scripts/check/c-raises.allow"
 KEYWORDS = frozenset("defined if for while switch return do else case unsigned int bool void char long short double float struct const sizeof offsetof typeof".split())
@@ -49,25 +54,38 @@ def closing(text, at, pair="{}"):
     return len(text)
 
 
+def _scan_rs_decls(rel, raw_bytes):
+    text = raw_bytes.decode("utf-8")
+    defined = "\0".join(set(DEFINED.findall(text))).encode("utf-8")
+    if 'extern "C' not in text and "pg_extern!" not in text and "pg_status!" not in text:
+        return defined, (), ()
+    text = rust_leaves(text)
+    reports, silent = set(), []
+    outside = rel.split("/")[2] != "sift-pg-sys"
+    for block in EXTERN.finditer(text):
+        for m in DECLARED.finditer(text, block.end(), closing(text, block.end())):
+            name = (LINK_NAME.search(m[1]) or (None, m[3]))[1]
+            if "SiftErrBuf" in m[4] or "SiftStatus" in m[5]:
+                reports.add(name)
+            else:
+                silent.append((name, f"{rel}:{text.count(chr(10), 0, m.start(3)) + 1}", m[2] == "safe", outside))
+    return defined, tuple(reports), tuple(silent)
+
+
 def declarations(root):
     """C function that Rust declares and that reports no error -> (the first place, whether any declaration is safe, whether any is outside sift-pg-sys)"""
+    items = [(p.relative_to(root).as_posix(), p) for p in sorted((root / "rust/crates").glob("*/src/**/*.rs"))]
     silent, reports, rust = {}, set(), set()
-    for path in sorted((root / "rust/crates").glob("*/src/**/*.rs")):
-        text = path.read_text(encoding="utf-8")
-        rust.update(DEFINED.findall(text))
-        if 'extern "C' not in text and "pg_extern!" not in text and "pg_status!" not in text:
-            continue
-        text = rust_leaves(text)
-        for block in EXTERN.finditer(text):
-            for m in DECLARED.finditer(text, block.end(), closing(text, block.end())):
-                name = (LINK_NAME.search(m[1]) or (None, m[3]))[1]
-                if "SiftErrBuf" in m[4] or "SiftStatus" in m[5]:
-                    reports.add(name)
-                else:
-                    place = path.relative_to(root)
-                    at, safe, outside = silent.get(name, (f"{place.as_posix()}:{text.count(chr(10), 0, m.start(3)) + 1}", False, False))
-                    silent[name] = at, safe or m[2] == "safe", outside or place.parts[2] != "sift-pg-sys"
-    return {name: found for name, found in silent.items() if name not in reports | rust}
+    for defined_b, reps, sils in map_files("c-raises-rs", TOOL_FILES, items, _scan_rs_decls):
+        if defined_b:
+            rust.update(defined_b.decode("utf-8").split("\0"))
+        if reps:
+            reports.update(reps)
+        for name, place, is_safe, is_out in sils:
+            at, safe, outside = silent.get(name, (place, False, False))
+            silent[name] = at, safe or is_safe, outside or is_out
+    excluded = reports | rust
+    return {name: found for name, found in silent.items() if name not in excluded}
 
 
 def calls_of(text, hidden):
@@ -75,23 +93,49 @@ def calls_of(text, hidden):
     return found | ({"a raise"} if RAISE.search(text) else set()) | ({"a call through a pointer"} if POINTER.search(text) else set())
 
 
+def _scan_c_calls(_rel, raw_bytes):
+    text = NOISE.sub(lambda m: "\n" * m[0].count("\n") or " ", raw_bytes.decode("utf-8", errors="replace"))
+    macro_recs = []
+    for m in MACRO.finditer(text):
+        body = m[3]
+        is_hidden = (not m[2]) and bool(CALL.search(body) or RAISE.search(body))
+        macro_recs.append((m[1], is_hidden, tuple(calls_of(body, set())), tuple(set(WORD.findall(body)))))
+    stripped = MACRO.sub("", text)
+    fn_recs = []
+    for m in FUNCTION.finditer(stripped):
+        body = stripped[m.end():closing(stripped, m.end())]
+        fn_recs.append((m[1], tuple(calls_of(body, set())), tuple(set(WORD.findall(body)))))
+    wrap_recs = []
+    for m in WRAPPER.finditer(stripped):
+        end = closing(stripped, m.end(), "()")
+        body = re.compile(r"\s*\{").match(stripped, end)
+        whole = stripped[m.end():closing(stripped, body.end()) if body else end]
+        wrap_recs.append((m[1], tuple(WORD.findall(whole[:300])), tuple(calls_of(whole, set())), tuple(set(WORD.findall(whole)))))
+    return macro_recs, fn_recs, wrap_recs
+
+
 def our_calls(root, wanted):
     """function or macro of our C -> what it calls. A macro at the start of a line defines the first of the wanted names in it. A macro without arguments that calls is a call wherever its name stands."""
-    texts = [NOISE.sub(lambda m: "\n" * m[0].count("\n") or " ", p.read_text(errors="replace")) for base in ("postgres", "include") for p in sorted((root / base).rglob("*.[ch]"))]
-    macros = [m for text in texts for m in MACRO.finditer(text)]
-    hidden, calls = {m[1] for m in macros if not m[2] and (CALL.search(m[3]) or RAISE.search(m[3]))}, {}
-    for m in macros:
-        calls.setdefault(m[1], set()).update(calls_of(m[3], hidden))
-    for text in texts:
-        text = MACRO.sub("", text)
-        for m in FUNCTION.finditer(text):
-            calls.setdefault(m[1], set()).update(calls_of(text[m.end():closing(text, m.end())], hidden))
-        for m in WRAPPER.finditer(text):
-            end = closing(text, m.end(), "()")
-            body = re.compile(r"\s*\{").match(text, end)
-            whole = text[m.end():closing(text, body.end()) if body else end]
-            for name in [w for w in WORD.findall(whole[:300]) if w in wanted][:1]:
-                calls.setdefault(name, set()).update(calls_of(whole, hidden) | {m[1]})
+    items = [(p.relative_to(root).as_posix(), p) for base in ("postgres", "include") for p in sorted((root / base).rglob("*.[ch]"))]
+    parsed = map_files("c-raises-c", TOOL_FILES, items, _scan_c_calls, pool_min=128)
+    hidden = {name for m_recs, _, _ in parsed for name, is_hidden, _, _ in m_recs if is_hidden}
+    calls = {}
+    for m_recs, fn_recs, wrap_recs in parsed:
+        for name, _, direct, words in m_recs:
+            calls.setdefault(name, set()).update(direct)
+            if hidden:
+                calls[name].update(hidden.intersection(words))
+        for name, direct, words in fn_recs:
+            calls.setdefault(name, set()).update(direct)
+            if hidden:
+                calls[name].update(hidden.intersection(words))
+        for wname, head_words, direct, words in wrap_recs:
+            for name in [w for w in head_words if w in wanted][:1]:
+                s = calls.setdefault(name, set())
+                s.update(direct)
+                s.add(wname)
+                if hidden:
+                    s.update(hidden.intersection(words))
     return calls
 
 
@@ -115,7 +159,7 @@ def analyse(root):
     calls, quiet = our_calls(root, declared.keys() - proved), proved | KEYWORDS
     shims = server_shims(root, calls.keys())
     declared = {name: at for name, (at, safe, outside) in declared.items() if safe or name in calls and (outside or name not in shims)}
-    while new := {name for name, called in calls.items() if name not in quiet and called <= quiet | {name}}:
+    while new := {name for name, called in calls.items() if name not in quiet and all(c in quiet or c == name for c in called)}:
         quiet |= new
     why = lambda name: min(calls.get(name, set()) - quiet - {name}, default="not proved quiet for PostgreSQL 17, 18 and 19")
     return {name: (at, why(name)) for name, at in declared.items() if name not in quiet}, len(declared)
@@ -133,8 +177,22 @@ def check(root, update=False):
 
 
 def selftest():
+    old_cache = os.environ.get("SIFT_LINT_CACHE")
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
+        os.environ["SIFT_LINT_CACHE"] = str(root / ".cache")
+        try:
+            _run_selftest(root)
+        finally:
+            if old_cache is None:
+                os.environ.pop("SIFT_LINT_CACHE", None)
+            else:
+                os.environ["SIFT_LINT_CACHE"] = old_cache
+    print("c-raises: selftest ok")
+
+
+def _run_selftest(root):
+    if True:
         def put(path, text):
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text(text)
@@ -175,21 +233,23 @@ def selftest():
         assert names() == ["named"] and "rows of" in check(root)[1], "a stale row fails or is not named, or a safe function without a proof passes"
         check(root, update=True)
         assert not {"raises", "named", "wrapped"} & set((root / ALLOW).read_text().split()), "--update keeps a quiet name or adds one"
-    print("c-raises: selftest ok")
 
 
 def main():
+    apply_nice(10)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--update", action="store_true")
     parser.add_argument("--why", metavar="NAME")
     parser.add_argument("--selftest", action="store_true")
+    parser.add_argument("--root", default=None)
     args = parser.parse_args()
     if args.selftest:
         return selftest()
+    root = Path(args.root).resolve() if args.root else ROOT
     if args.why:
-        print(analyse(ROOT)[0].get(args.why, "cannot raise, reports its error, or is not declared in Rust"))
+        print(analyse(root)[0].get(args.why, "cannot raise, reports its error, or is not declared in Rust"))
         return 0
-    faults, summary = check(ROOT, args.update)
+    faults, summary = check(root, args.update)
     print("\n".join([*faults, summary]))
     return int(bool(faults))
 
