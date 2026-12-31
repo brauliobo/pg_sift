@@ -1,3 +1,4 @@
+use crate::hooks::GroupHashes;
 use crate::plan::group::driver::fold::fold_row_inner;
 use crate::plan::group::driver::lifecycle::{
     group_finish_run, group_free_run, group_may_overflow_run, group_new_run, group_next_run,

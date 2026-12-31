@@ -8,7 +8,7 @@ use crate::c::sift_host_limit_get;
 use crate::hooks::sift_agg_rows_end;
 use crate::hooks::{sift_agg_spec_path_avgs, sift_agg_topk_run_end, sift_cache_cx_bytes, sift_mem_release_os};
 use crate::plan::consts::{SAGG_EMPTY_FIRST, SSO_DONE_INT as SSO_DONE};
-use crate::plan::group::node::sift_agg_group_free;
+use crate::plan::group::driver::lifecycle::group_free_run;
 use crate::plan::join::batch_pipe::sift_batch_unregister;
 use crate::plan::node::ca::{self, CustomOp, NodeOp, RescanOp, RetainOp, RewriteSrc};
 use crate::plan::node::driver::{CSiftAggParSummary, exec_fusable_spec};
@@ -70,7 +70,7 @@ fn agg_run_end(st: &SiftAggState) -> Result<usize, SiftError> {
         }
         snapshot::end_gpu(st)?;
         if let Some(group) = a.group {
-            sift_agg_group_free(group.as_ptr().cast::<CSiftAggGroup>());
+            group_free_run(group.as_ptr().cast::<CSiftAggGroup>())?;
         }
         let (gcx, rcx) = ca::release_contexts(st)?;
         let mut peak = 0usize;

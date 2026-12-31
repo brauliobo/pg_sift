@@ -1,4 +1,4 @@
-use crate::plan::group::node::{sift_agg_group_finish, sift_agg_group_new_within};
+use crate::plan::group::driver::lifecycle::{group_finish_run, group_new_run};
 use crate::plan::node::ca::{self, RetainOp};
 use crate::plan::node::{SSO_SCAN, direct, exec_slot_meta, pg_bms_free, pg_gucs, pg_mcxt_create, snapshot};
 use core::ptr;
@@ -123,7 +123,7 @@ fn begin_arms<'a>(
             let n0 = snapshot::scan_node(owner.as_ptr().cast())?;
             let (_, desc, _) = exec_slot_meta(estate, &*n0.slot.cast(), &*n0.context.cast())?;
             let spec_p = os.spec.map_or(ptr::null_mut(), |s| s.as_ptr());
-            let grp = sift_agg_group_new_within(spec_p.cast(), gcx, desc.cast(), share);
+            let grp = group_new_run(spec_p.cast(), gcx, desc.cast(), share, false)?;
             crate::hooks::sift_agg_group_set_budget(grp.cast(), shared_budget.cast());
             direct::state_attach_cohort(owner.as_ptr().cast(), gcx.cast(), shared_budget.cast(), grp.cast());
             let (_, stats) = ca::run_done(owner)?;
@@ -179,7 +179,7 @@ fn finish_arms(arms: &[CSiftAggScanArm], owners: &[&SiftAggState]) -> Result<(),
         if !arm.star.is_null() {
             ca::finish_scan(true, owner, None)?;
         }
-        unsafe { sift_pg_base::pg::pg_try_call(|| sift_agg_group_finish(arm.group.cast())) }?;
+        unsafe { group_finish_run(arm.group.cast()) }?;
     }
     Ok(())
 }
