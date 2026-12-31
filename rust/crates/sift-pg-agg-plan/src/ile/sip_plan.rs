@@ -243,18 +243,10 @@ fn sip_path(planner: Root<'_>, fact: Rel<'_>, source: &CSiftAggRelSource, j: &Si
     let mut priv_l = list_append(ptr::null_mut(), ints)?;
     priv_l = list_append(priv_l, pushed.cast())?;
     priv_l = list_append(priv_l, dcl.cast())?;
+    let (methods, private) =
+        unsafe { (PgRef::from_raw((&raw const sift_agg_sip_path_methods).cast()), PgListRef::from_raw(priv_l.cast())) };
     let sip_path = |total, rows| {
-        let (methods, none) = (&raw const sift_agg_sip_path_methods, ptr::null_mut::<sift_abi::PgList>());
-        make_path_impl(
-            unsafe { PgRef::from_raw(rel.cast()) },
-            unsafe { PgRef::from_raw(methods.cast()) },
-            open + dim_cost,
-            total,
-            rows,
-            unsafe { PgListRef::from_raw(none.cast()) },
-            unsafe { PgListRef::from_raw(priv_l.cast()) },
-            unsafe { PgListRef::from_raw(none.cast()) },
-        )
+        make_path_impl(Some(fact), methods, open + dim_cost, total, rows, PgListRef::NIL, private, PgListRef::NIL)
     };
     add_path(rel.cast(), sip_path(total, rows)?)?;
     if fact.consider_parallel()

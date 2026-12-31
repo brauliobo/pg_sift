@@ -373,7 +373,7 @@ pub(crate) fn shared_reduce_build_impl(
         }
         7 => {
             let atl = read::query_target_list(bp).cast::<c_void>();
-            update_setop_cols(PgPtr::new((read::query_set_operations(ap))), PgPtr::new(atl))?;
+            update_setop_cols(PgPtr::new(read::query_set_operations(ap)), PgPtr::new(atl))?;
             let mut ntl = ptr::null_mut::<sift_abi::PgNode>();
             for (i, te) in list_ptrs(atl.cast()).enumerate() {
                 let rn = (i + 1) as i16;

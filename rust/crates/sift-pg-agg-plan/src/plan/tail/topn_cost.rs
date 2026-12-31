@@ -303,9 +303,9 @@ pub fn rows_add_impl(
 fn rows_target_add(rel: PgPtr, ix: PgPtr, col: CSiftAggCol, target_exprs: &mut PgPtr) -> Result<(), SiftError> {
     let heap_att = if col.src == SAGG_SRC_ATTR && col.attno > 0 {
         if !ix.is_null() {
-            let i0 = nodes::index(ix.cast_const().cast());
+            let i0 = nodes::index(ix.node().cast_const().cast());
             if col.attno <= (i0[1] & 0xFFFF) as i32 {
-                let ik = crate::pg::node_ptr(nodes::index_columns(ix.cast_const().cast())[0]);
+                let ik = crate::pg::node_ptr(nodes::index_columns(ix.node().cast_const().cast())[0]);
                 unsafe { *ik.cast::<c_int>().add((col.attno - 1) as usize) }
             } else {
                 0

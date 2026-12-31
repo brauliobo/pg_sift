@@ -189,12 +189,14 @@ pub fn top_attno_of(
     value1: u64,
     value2: u64,
 ) -> Result<u64, SiftError> {
-    Ok(crate::plan::rewrites::partition::top_attno_of_impl(
-        unsafe { PgRef::from_raw(target.cast()) },
-        unsafe { PgRef::from_raw(value0.cast()) },
-        value1 as u32,
-        value2 as i16,
-    )? as i64 as u64)
+    Ok(unsafe {
+        crate::plan::rewrites::partition::top_attno_of_impl(
+            PgRef::from_raw(target.cast()),
+            PgRef::from_raw(value0.cast()),
+            value1 as u32,
+            value2 as i16,
+        )
+    }? as i64 as u64)
 }
 pub fn scope_index_advice(
     target: *mut sift_abi::PgNode,

@@ -453,13 +453,14 @@ pub fn add_rows_paths_impl(
     if unsafe { rel.cast::<sift_pg_sys::pg::RelOptInfo>().as_ref() }.is_some_and(projection_scan_offered) {
         return Ok(());
     }
-    let (planner, input) = unsafe { (PgRef::from_raw(root.cast()), PgRef::from_raw(rel.cast())) };
+    let (planner, input, output) =
+        unsafe { (PgRef::from_raw(root.cast()), PgRef::from_raw(rel.cast()), PgRef::from_raw(output_rel.cast())) };
     if partitioned_rel_ok_impl(planner, input)? {
         if b(3) {
             return Ok(());
         }
         set::rel_target(output_rel, nodes::upper_target(root, snapshot::planner_constants().ordered));
-        return add_rows_partition_paths_impl(planner, input, unsafe { PgRef::from_raw(output_rel.cast()) }, k);
+        return add_rows_partition_paths_impl(planner, input, output, k);
     }
     if !crate::ile::keys_src::base_rel_ok_impl(root.cast(), rel)? {
         return Ok(());

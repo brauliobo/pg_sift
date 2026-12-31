@@ -103,11 +103,11 @@ fn deep_mutator(n: PgPtr, levels: &mut Vec<PgPtr>, unsafe_flag: &mut bool) -> Re
                     *unsafe_flag = true;
                     return Ok(u64_p(n.node()));
                 }
-                let e = PgPtr::new(if !body.is_null() {
-                    read::tle_expr(te).cast()
+                let e = if !body.is_null() {
+                    PgPtr::new(read::tle_expr(te))
                 } else {
-                    list_nth(crate::pg::node_ptr(nodes::rte_join(rte.cast())[0]), i32::from(att) - 1)?.cast()
-                });
+                    PgPtr::new(list_nth(crate::pg::node_ptr(nodes::rte_join(rte.cast())[0]), i32::from(att) - 1)?)
+                };
                 if !body.is_null() {
                     new_levels.push(body);
                 }

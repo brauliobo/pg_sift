@@ -294,8 +294,8 @@ fn has_offset_sum_cand(n_r: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftEr
             }
         }
     }
-    for k in expr_kids(n, false)? {
-        if has_offset_sum_cand(unsafe { PgRef::from_raw(k.cast()) })? {
+    for k in super::children(n_r, false, None)? {
+        if has_offset_sum_cand(k)? {
             return Ok(true);
         }
     }

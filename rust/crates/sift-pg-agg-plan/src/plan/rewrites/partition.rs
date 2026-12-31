@@ -7,7 +7,7 @@ use crate::plan::abi::rewrite::{
     CAggPlan, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_VAR as TAG_VAR, agg_kind_distinct,
 };
 use crate::plan::bridge::pg::{
-    copy_object, expr_kids, expr_replace_kids, list_first, list_len, list_make2, palloc, run_pg, tag_of,
+    copy_object, expr_replace_kids, list_first, list_len, list_make2, palloc, run_pg, tag_of,
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::u2p;
@@ -79,8 +79,8 @@ fn var_to_top(
     top: u32,
     ok: &mut bool,
 ) -> Result<u64, SiftError> {
-    let Some(n) = n else { return Ok(0) };
-    let n = n.as_ptr().cast::<sift_abi::PgNode>();
+    let Some(node) = n else { return Ok(0) };
+    let n = node.as_ptr().cast::<sift_abi::PgNode>();
     let leaf_relid = (read::relopt_relid(super::node_ptr(leaf)) & 0xFFFF) as u32;
     if tag_of(n) == TAG_VAR {
         let v0 = nodes::var(n);
@@ -93,10 +93,10 @@ fn var_to_top(
             return Ok(v);
         }
     }
-    let kids = expr_kids(n, true)?;
+    let kids = super::children(node, true, None)?;
     let mut nkids = Vec::with_capacity(kids.len());
     for k in kids {
-        nkids.push(var_to_top(unsafe { PgRef::from_raw(k.cast()) }, root, leaf, top, ok)?);
+        nkids.push(var_to_top(k, root, leaf, top, ok)?);
     }
     expr_replace_kids(n, &nkids)
 }
@@ -723,10 +723,7 @@ pub fn partitioned_rel_ok_impl(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
     rel: Option<PgRef<'_, sys::RelOptInfo>>,
 ) -> Result<bool, SiftError> {
-    let root = super::node_ptr(root);
-    let rel = super::node_ptr(rel);
-
-    Ok(run_part_rw(22, None, &[(root) as usize as u64, (rel) as usize as u64])? != 0)
+    Ok(run_part_rw(22, None, &[super::node_ptr(root) as u64, super::node_ptr(rel) as u64])? != 0)
 }
 pub unsafe fn sift_agg_live_leaves(
     root: Option<PgRef<'_, sys::PlannerInfo>>,

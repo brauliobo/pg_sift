@@ -29,8 +29,8 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_SUBPLAN as TAG_SUBPLAN, REWRITE_TAG_VAR as TAG_VAR, TAG_GROUP_PATH, TAG_GSETS_PATH,
 };
 use crate::plan::bridge::pg::{
-    bms_add_member, bms_is_empty, bms_is_member, copy_object, expr_kids, lappend, lappend_oid, list_first, list_nth,
-    pg_equal, run_pg, tag_of, tlist_add,
+    bms_add_member, bms_is_empty, bms_is_member, copy_object, lappend, lappend_oid, list_nth, pg_equal, run_pg, tag_of,
+    tlist_add,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
@@ -149,8 +149,8 @@ pub fn collect_params_impl(
         TAG_PARAM => return out(node),
         _ => {}
     }
-    for k in expr_kids(n, false)? {
-        collect_params_impl(unsafe { PgRef::from_raw(k.cast()) }, out)?;
+    for k in super::children(node, false, None)? {
+        collect_params_impl(k, out)?;
     }
     Ok(())
 }
@@ -159,37 +159,48 @@ pub fn spec_collect_params_impl(
     sp: &CSiftAggSpec,
     out: &mut impl FnMut(PgRef<'_, sys::Node>) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    for n in [sp.indexqual, sp.vqual, sp.filter, sp.topk_count, sp.prune_array, sp.skip] {
-        collect_params_impl(unsafe { PgRef::from_raw(n.cast()) }, out)?;
+    // The spec owns the expression trees and both lists of lists for this traversal.
+    let (exprs, pgexpr, ext) = unsafe {
+        (
+            [sp.indexqual, sp.vqual, sp.filter, sp.topk_count, sp.prune_array, sp.skip]
+                .map(|p| PgRef::from_raw(p.cast())),
+            PgListRef::<sys::Node>::from_raw(sp.pgexpr.cast()),
+            sp.ext.as_ref(),
+        )
+    };
+    for node in exprs {
+        collect_params_impl(node, out)?;
     }
     let mut r = sp.route;
     while !r.is_null() {
         let ri = nodes::scope_route(r.cast());
-        collect_params_impl(unsafe { PgRef::from_raw((crate::pg::node_ptr(ri[1])).cast()) }, out)?;
+        collect_params_impl(unsafe { PgRef::from_raw(crate::pg::node_ptr(ri[1]).cast()) }, out)?;
         r = crate::pg::node_ptr(ri[0]).cast();
     }
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(sp.pgexpr.cast()) } {
-        collect_params_impl(unsafe { PgRef::from_raw((list_first(item)?).cast()) }, out)?;
+    for item in pgexpr.iter().flatten() {
+        collect_params_impl(item.list().and_then(|l| l.get(0)), out)?;
     }
-    if sp.ext.is_null() {
-        return Ok(());
+    let Some(x) = ext else { return Ok(()) };
+    let (exprs, tests) = unsafe {
+        (
+            [x.r#where, x.heap_where, x.jexpr].map(|p| PgRef::from_raw(p.cast())),
+            PgListRef::<sys::Node>::from_raw(x.test_quals.cast()),
+        )
+    };
+    for node in exprs {
+        collect_params_impl(node, out)?;
     }
-    // SAFETY: `ext` is non-null.
-    let x = unsafe { &*sp.ext };
-    for n in [x.r#where, x.heap_where, x.jexpr] {
-        collect_params_impl(unsafe { PgRef::from_raw(n.cast()) }, out)?;
-    }
-    for tq in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgList>(x.test_quals.cast()) } {
-        for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(tq.cast()) }.take(4) {
-            collect_params_impl(unsafe { PgRef::from_raw(q.cast()) }, out)?;
+    for list in tests.iter().flatten().filter_map(PgRef::list) {
+        for q in list.iter().take(4) {
+            collect_params_impl(q, out)?;
         }
     }
     Ok(())
 }
 
 fn renumber_aggs_walk(n: Option<PgRef<'_, sys::Node>>, seen: &mut Vec<PgRef<'_, sys::Node>>) -> Result<(), SiftError> {
-    let Some(n) = n else { return Ok(()) };
-    let n = n.as_ptr().cast::<sift_abi::PgNode>();
+    let Some(node) = n else { return Ok(()) };
+    let n = node.as_ptr().cast::<sift_abi::PgNode>();
     if tag_of(n) == TAG_AGGREF {
         if (nodes::aggregate_options(n)[3] as u16) == 0 {
             let key = crate::pg::node_ptr(copy_object(n)?);
@@ -212,8 +223,8 @@ fn renumber_aggs_walk(n: Option<PgRef<'_, sys::Node>>, seen: &mut Vec<PgRef<'_, 
         }
         return Ok(());
     }
-    for k in expr_kids(n, false)? {
-        renumber_aggs_walk(unsafe { PgRef::from_raw(k.cast()) }, seen)?;
+    for k in super::children(node, false, None)? {
+        renumber_aggs_walk(k, seen)?;
     }
     Ok(())
 }
@@ -279,8 +290,10 @@ pub fn postgres_path_for(
     let tex = copy_object((read::target_exprs(target)).cast())?;
     set::target_exprs(agg_target, tex);
     let mut seen = Vec::new();
-    renumber_aggs_walk(unsafe { PgRef::from_raw((crate::pg::node_ptr(tex)).cast()) }, &mut seen)?;
-    renumber_aggs_walk(unsafe { PgRef::from_raw(agg_having.cast()) }, &mut seen)?;
+    let roots = unsafe { [PgRef::from_raw(crate::pg::node_ptr(tex).cast()), PgRef::from_raw(agg_having.cast())] };
+    for root in roots {
+        renumber_aggs_walk(root, &mut seen)?;
+    }
     let gpks = read::planner_group_keys(root).cast::<c_void>();
     if !hashed && catalog::pathkeys_contained((gpks) as usize as u64, read::path_keys(in_p).cast())? == 0 {
         in_p = catalog::sort_path(root, input_rel, in_p, gpks.cast(), (-1.0f64).to_bits())?;
@@ -402,20 +415,10 @@ pub unsafe extern "C" fn sift_agg_add_path(
 ) {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
-        run_pg((), || {
-            let p = make_path_impl(
-                PgRef::from_raw(output_rel.cast()),
-                PgRef::from_raw(methods.cast()),
-                startup,
-                total,
-                rows,
-                PgListRef::from_raw(pathkeys.cast()),
-                PgListRef::from_raw(custom_private.cast()),
-                PgListRef::from_raw(custom_paths.cast()),
-            )?;
-            let _ = catalog::add_path(output_rel.cast(), p)?;
-            Ok(())
-        });
+        let p = sift_agg_make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths);
+        if !p.is_null() {
+            run_pg((), || catalog::add_path(output_rel.cast(), p.cast()).map(drop));
+        }
     }
 }
 
@@ -460,20 +463,11 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
 ) -> *mut c_void {
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
-        run_pg(ptr::null_mut(), || {
-            let p = make_path_impl(
-                PgRef::from_raw(output_rel.cast()),
-                PgRef::from_raw(methods.cast()),
-                startup,
-                total,
-                rows,
-                PgListRef::from_raw(pathkeys.cast()),
-                PgListRef::from_raw(custom_private.cast()),
-                PgListRef::from_raw(custom_paths.cast()),
-            )?;
-            set::parallelism(p, 3, i64::from(nworkers) as u64);
-            Ok(p.cast())
-        })
+        let p = sift_agg_make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths);
+        if !p.is_null() {
+            set::parallelism(p.cast(), 3, i64::from(nworkers) as u64);
+        }
+        p
     }
 }
 

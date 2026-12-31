@@ -75,7 +75,7 @@ fn build_grouped_sub(
         let inner_left = throwing::strip_relabel(a0.cast())? == inv;
         let outer = copy_object(if inner_left { a1.cast() } else { a0.cast() })?;
         let _ = throwing::increment_levels(outer, (-1i64) as u64, 1)?;
-        let v = add_mark_group_key(g, rti, PgPtr::new(if inner_left { a0.cast() } else { a1.cast() }))?;
+        let v = add_mark_group_key(g, rti, PgPtr::new(if inner_left { a0 } else { a1 }))?;
         let (l, r) = if inner_left { (v, outer) } else { (outer, v) };
         on = (lappend(on.cast(), make_opclause(eo[0] as u32, BOOLOID, l, r, (eo[2] >> 32) as u32)?)?).cast();
         if mark_col == 0 {

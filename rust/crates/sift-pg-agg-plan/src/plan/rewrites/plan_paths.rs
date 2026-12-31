@@ -218,8 +218,8 @@ pub fn add_join_path_impl(
             0.0,
             0.0,
             rep_g * h_sel,
-            PgListRef::from_raw(ptr::null()),
-            PgListRef::from_raw(ptr::null()),
+            PgListRef::NIL,
+            PgListRef::NIL,
             PgListRef::from_raw(cpaths.cast()),
         )?;
         crate::plan::scope::route_plan::plan::route_attach_impl(p.cast())?;
@@ -443,15 +443,7 @@ pub fn add_group_path_impl(
 ) -> Result<(), SiftError> {
     ap.out = output_rel.as_ptr().cast();
     let rows = f64::from_bits(nodes::relation_cost(ap.rel.cast())[0]);
-    add_join_path_impl(
-        ap,
-        group_exprs,
-        having,
-        unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(ptr::null()) },
-        0.0,
-        0.0,
-        rows,
-    )
+    add_join_path_impl(ap, group_exprs, having, PgListRef::NIL, 0.0, 0.0, rows)
 }
 pub fn scan_paths_impl(
     root_r: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::PlannerInfo>,
@@ -479,9 +471,7 @@ pub fn scan_paths_impl(
             -1.0,
         )?;
     } else if !extra.is_null() && (nodes::planner_global(root.cast())[0] >> 32) as i32 > 0 {
-        price_distinct_sorts_impl(unsafe { PgRef::from_raw(root.cast()) }, unsafe {
-            PgRef::from_raw(output_rel.cast())
-        })?;
+        price_distinct_sorts_impl(Some(root_r), Some(output_rel_r))?;
     }
     for i in 0..nsrc {
         let sp = nodes::source_at(srcs, i as u64);
@@ -521,10 +511,12 @@ fn relids_have_index_fast(
         return Ok(false);
     }
     let root = root_r.as_ptr().cast::<sift_abi::PgNode>();
-    let words = unsafe { sift_pg_sys::pg_bitmap_words(relids.cast()) };
+    let mut words = relids_r.words();
     let epoch = snapshot::ast_memo_gen();
-    if epoch != 0 && words.len() == 1 {
-        let mask = words[0] as u64;
+    if epoch != 0
+        && let Some(mask) = words.next()
+        && words.next().is_none()
+    {
         if mask == 0 {
             return Ok(false);
         }
@@ -616,14 +608,7 @@ pub fn upper_paths_impl(
     if is_dummy {
         let msg = b"PostgreSQL proved the input holds no row\0";
         let tups = nodes::relation_cost(input_rel)[1];
-        let _ = unsafe {
-            sift_agg_arm_refused_rows(
-                (SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast(),
-                (u64::from(AGG_REFUSE_COST)) as u32,
-                (msg.as_ptr().cast_mut()).cast(),
-                f64::from_bits(tups),
-            )
-        }?;
+        refuse_single_rows(AGG_REFUSE_COST, msg, f64::from_bits(tups))?;
     } else if kind == RELOPT_JOINREL {
         if relids_have_index_fast(root_r, unsafe {
             sift_pg_base::pg::borrow::PgSet::from_raw(crate::pg::node_ptr(ir0[1]).cast())
@@ -673,13 +658,14 @@ pub fn upper_paths_impl(
         }
         let ps = read::relopt_scheme(input_rel);
         let inh = !ps.is_null() && ((nodes::rte(catalog::planner_rte(ir0[0] & 0xFFFF, root)?)[0] >> 16) & 1) != 0;
+        let ge_list = unsafe { PgListRef::from_raw(group_exprs.cast()) };
         if inh {
             partition_paths_impl(
                 Some(root_r),
                 Some(input_rel_r),
                 Some(output_rel_r),
                 unsafe { PgRef::from_raw(extra.cast()) },
-                unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast()) },
+                ge_list,
             )?;
         } else {
             // SAFETY: caller provides live PG planner handles.
@@ -692,7 +678,7 @@ pub fn upper_paths_impl(
                     group_exprs.cast(),
                 )?;
             }
-            let ge_list = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast()) };
+
             crate::plan::join::plan::lookup::lookup_paths_impl(root_r, input_rel_r, output_rel_r, extra_r, ge_list)?;
             scan_paths_impl(root_r, input_rel_r, output_rel_r, extra_r, ge_list)?;
         }
@@ -714,28 +700,18 @@ pub(crate) fn subquery_scope_upper_paths(
     if !ok {
         let ir0 = nodes::relation(input_rel.cast());
         let kind = ((ir0[0] >> 16) & 0xFF) as u32;
-        let relids = ir0[1] as usize as *mut sift_abi::PgNode;
-        if kind == RELOPT_JOINREL
-            && !relids.is_null()
-            && !relids_have_index_fast(root_r, unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(relids.cast()) })?
-        {
-            let words = unsafe { sift_pg_sys::pg_bitmap_words(relids.cast()) };
-            let wbits = core::mem::size_of_val(&words[0]) * 8;
-            'outer: for (wi, &w) in words.iter().enumerate() {
-                let mut rem = w;
-                while rem != 0 {
-                    let bit = rem.trailing_zeros() as usize;
-                    rem &= rem - 1;
-                    let rti = (wi * wbits + bit) as u64;
-                    let Ok(brel) = catalog::base_rel(root, rti) else {
-                        continue;
-                    };
+        if kind == RELOPT_JOINREL {
+            let relids = unsafe { sift_pg_base::pg::borrow::PgSet::from_raw(read::relopt_relids(input_rel).cast()) };
+            if !relids_have_index_fast(root_r, relids)? {
+                for member in relids {
+                    let rti = u64::from(member);
+                    let Ok(brel) = catalog::base_rel(root, rti) else { continue };
                     if !brel.is_null()
                         && (!read::relopt_subroot(brel).is_null()
                             || (nodes::rte(catalog::planner_rte(rti, root)?)[0] & 0xF) == 2)
                     {
                         ok = true;
-                        break 'outer;
+                        break;
                     }
                 }
             }

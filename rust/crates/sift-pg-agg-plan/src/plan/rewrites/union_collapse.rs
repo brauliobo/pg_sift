@@ -91,8 +91,8 @@ fn jt_has_var(n_r: Option<PgRef<'_, sys::Node>>, rti: u32, attno: i16) -> Result
     if t == TAG_QUERY {
         return Ok(false);
     }
-    for k in expr_kids(n, false)? {
-        if jt_has_var(unsafe { PgRef::from_raw(k.cast()) }, rti, attno)? {
+    for k in super::children(n_r, false, None)? {
+        if jt_has_var(k, rti, attno)? {
             return Ok(true);
         }
     }

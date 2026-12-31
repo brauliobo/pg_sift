@@ -21,9 +21,9 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::ast_helpers::group_exprs_ptr;
 use crate::plan::bridge::pg::{
-    bms_add_member, bms_is_empty, copy_object, cstr_eq, expr_kids, expr_type_mod_coll, lappend, list_first, list_len,
-    list_nth, make_ands_explicit, make_ands_implicit, make_null_const, make_null_test, query_kids, query_replace_kids,
-    rt_fetch, tag_of,
+    bms_add_member, bms_is_empty, copy_object, cstr_eq, expr_type_mod_coll, lappend, list_first, list_len, list_nth,
+    make_ands_explicit, make_ands_implicit, make_null_const, make_null_test, query_kids, query_replace_kids, rt_fetch,
+    tag_of,
 };
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
@@ -49,9 +49,9 @@ fn col_use_walk(
     attno: &mut i16,
     ok: &mut bool,
 ) -> Result<bool, SiftError> {
-    let n = super::node_ptr(n);
-
-    if n.is_null() || !*ok {
+    let Some(node) = n else { return Ok(false) };
+    let n = node.as_ptr().cast::<sift_abi::PgNode>();
+    if !*ok {
         return Ok(false);
     }
     if throwing::is_const_list(n) {
@@ -94,14 +94,14 @@ fn col_use_walk(
         return Ok(false);
     }
     let nested;
-    let (level, kids) = if t == TAG_QUERY {
+    let level = if t == TAG_QUERY {
         nested = QueryLevel::new(unsafe { PgListRef::from_raw(read::query_rtable(n).cast()) }, Some(scope));
-        (&nested, query_kids(n, false, QTW_IGNORE_JOINALIASES)?)
+        &nested
     } else {
-        (scope, expr_kids(n, false)?)
+        scope
     };
-    for k in kids {
-        if col_use_walk(unsafe { PgRef::from_raw(k.cast()) }, level, rti, attno, ok)? {
+    for k in super::children(node, false, Some(QTW_IGNORE_JOINALIASES))? {
+        if col_use_walk(k, level, rti, attno, ok)? {
             return Ok(true);
         }
     }
@@ -170,7 +170,7 @@ impl crate::plan::cte::tree_walk::WalkVisitor for CteReadVisitor<'_> {
     #[inline(always)]
     fn visit(&mut self, p: *mut sift_abi::PgNode) -> Result<WalkCtrl, SiftError> {
         let ast = sift_pg_sys::pg_ap_tags(read::node_tag(p) as i32)[0];
-        cte_read_visit(unsafe { PgRef::from_raw(p.cast()) }, ast, self.name, self.scope, self.read, self.all)
+        self.visit_tagged(p, ast)
     }
 
     #[inline(always)]
@@ -269,8 +269,8 @@ fn cte_rte_walk(
         return Ok(false);
     }
     if t != TAG_QUERY {
-        for k in expr_kids(n, false)? {
-            if cte_rte_walk(unsafe { PgRef::from_raw(k.cast()) }, depth, pairs)? {
+        for k in super::children(node, false, None)? {
+            if cte_rte_walk(k, depth, pairs)? {
                 return Ok(true);
             }
         }
@@ -278,8 +278,8 @@ fn cte_rte_walk(
     }
     *depth += 1;
     let mut r = false;
-    for k in query_kids(n, false, QTW_EXAMINE_RTES_BEFORE)? {
-        if cte_rte_walk(unsafe { PgRef::from_raw(k.cast()) }, depth, pairs)? {
+    for k in super::children(node, false, Some(QTW_EXAMINE_RTES_BEFORE))? {
+        if cte_rte_walk(k, depth, pairs)? {
             r = true;
             break;
         }

@@ -274,17 +274,19 @@ pub fn add_scan_path(
         ptr::null_mut()
     };
     let meth = unsafe { sift_ap_s1_cb(0) };
-    let cp = crate::plan::rewrites::path_build::make_path_impl(
-        a1.cast(),
-        meth.cast(),
-        f[0],
-        f[1],
-        f[2],
-        pk.cast(),
-        a4.cast(),
-        ptr::null_mut(),
-    )?
-    .cast::<sift_abi::PgNode>();
+    let cp = unsafe {
+        use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+        crate::plan::rewrites::path_build::make_path_impl(
+            PgRef::from_raw(a1.cast()),
+            PgRef::from_raw(meth.cast()),
+            f[0],
+            f[1],
+            f[2],
+            PgListRef::from_raw(pk.cast()),
+            PgListRef::from_raw(a4.cast()),
+            PgListRef::from_raw(ptr::null()),
+        )
+    }?;
     fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from((sub & 2) != 0));
     if (sub & 4) != 0 {
         let rw = read::path_rows(cp);
