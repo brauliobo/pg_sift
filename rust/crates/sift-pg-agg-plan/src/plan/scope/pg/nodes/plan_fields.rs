@@ -37,15 +37,6 @@ pub fn path_startup_cost_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftErro
         u64::from(ps != 0) | (u64::from(pi.is_null()) << 1) | (u64::from(is_scope) << 2) | (u64::from(pt == 11) << 3),
     ))
 }
-pub fn plan_initplan_fields(a: *const sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = a;
-    let ip = fd_get(n, FD_PLAN_INITPLAN);
-    let ql = fd_get(n, FD_PLAN_QUAL);
-    let (_, _, pt, _, _) = node_tags(n, false);
-    let o2 = if matches!(pt, 1..=3) { fd_get(n, FD_JOIN_JOINQUAL) } else { 0 };
-    let o3 = if pt == 20 { fd_get(n, FD_CUSTOMSCAN_CUSTOM_PRIVATE) } else { 0 };
-    Ok((ip, ql, o2, o3))
-}
 pub fn path_pathtarget_fields(
     a: u64,
 ) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
@@ -63,40 +54,15 @@ pub fn custompath_custom_paths_fields(a: *mut sift_abi::PgNode) -> Result<(u64, 
     );
     Ok((out[0], out[1], out[2]))
 }
-pub fn plan_lefttree_fields(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = a as *const sift_abi::PgNode;
-    let lt = fd_get(n, FD_PLAN_LEFTTREE);
-    let rt = fd_get(n, FD_PLAN_RIGHTTREE);
-    let tl = fd_get(n, FD_PLAN_TARGETLIST);
-    let (_, _, pt, _, _) = node_tags(n, false);
-    let o2 = match pt {
-        20 => fd_get(n, FD_CUSTOMSCAN_CUSTOM_PLANS),
-        21 => fd_get(n, FD_APPEND_APPENDPLANS),
-        22 => fd_get(n, FD_MERGEAPPEND_MERGEPLANS),
-        23 => fd_get(n, FD_BITMAPAND_BITMAPPLANS),
-        24 => fd_get(n, FD_BITMAPOR_BITMAPPLANS),
-        _ => 0,
+pub fn bitmap_plans(plan: sift_pg_base::pg::borrow::PgRef<'_, sift_pg_sys::pg::Plan>)
+    -> sift_pg_base::pg::borrow::PgListRef<'_, sift_pg_sys::Node>
+{
+    use sift_pg_base::pg::borrow::PgListRef;
+    let node = plan.as_ptr().cast();
+    let field = match node_tags(node, false).2 {
+        23 => FD_BITMAPAND_BITMAPPLANS,
+        24 => FD_BITMAPOR_BITMAPPLANS,
+        _ => return PgListRef::NIL,
     };
-    let o3 = if pt == 7 { fd_get(n, FD_SUBQUERYSCAN_SUBPLAN) } else { tl };
-    Ok((lt, rt, o2, o3))
-}
-pub fn scan_flags(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = a as *const sift_abi::PgNode;
-    let cp = fd_get(n, FD_CUSTOMSCAN_CUSTOM_PLANS);
-    let ce = fd_get(n, FD_CUSTOMSCAN_CUSTOM_EXPRS);
-    let cr = fd_get(n, FD_CUSTOMSCAN_CUSTOM_RELIDS);
-    let fl = inspect::scan_flags(n.cast_mut());
-    Ok((cp, ce, cr, ((fl >> 5) & 1) | (((fl >> 2) & 1) << 1) | (((fl >> 3) & 1) << 2) | (((fl >> 1) & 1) << 3)))
-}
-pub fn plannedstmt_plantree_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    let pt = fd_get(n.cast(), FD_PLANNEDSTMT_PLANTREE);
-    let sp = fd_get(n.cast(), FD_PLANNEDSTMT_SUBPLANS);
-    let rt = fd_get(n.cast(), FD_PLANNEDSTMT_RTABLE);
-    Ok((pt, sp, rt))
-}
-pub fn scan_scanrelid(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    let pt = node_tags(n.cast(), false).2;
-    Ok(if matches!(pt, 7 | 17..=20 | 25..=27 | 31) { fd_get(n.cast(), FD_SCAN_SCANRELID) } else { 0 })
+    unsafe { PgListRef::from_raw(fd_ptr(node, field).cast()) }
 }

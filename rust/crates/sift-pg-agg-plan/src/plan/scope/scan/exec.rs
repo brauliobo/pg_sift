@@ -646,8 +646,8 @@ impl CustomNode for ScopeScan {
     const NODE_NAME: &'static CStr = c"Sift Scope Scan";
 
     fn begin(node: &PgCustomScanState, flags: i32) -> Result<Self, PgError> {
-        let (state, plan) = (node.as_ptr().cast::<PgNode>(), ptr::from_ref(node.plan()).cast::<PgNode>().cast_mut());
-        let private = nodes::plan_initplan_fields(plan)?.3;
+        let state = node.as_ptr().cast::<PgNode>();
+        let private = p2u(node.plan().custom_private);
         let (scopes, scans, prices) = (list_first(private)?, list_nth(private, 1)?, list_nth(private, 2)?);
         let first_price = list_first(prices)?;
         let kept = unsafe { PgSet::from_raw(parts_kept(node.plan(), state.cast(), flags)?.cast()) };
@@ -675,7 +675,7 @@ impl CustomNode for ScopeScan {
         let child = node.start_child(0, flags)?;
         (1..list_len(p2u(node.plan().custom_plans))? as usize)
             .try_for_each(|at| node.start_child(at, flags).map(drop))?;
-        let key = list_first(nodes::scan_flags(plan)?.1)?;
+        let key = list_first(p2u(node.plan().custom_exprs))?;
         let key_type = expr_type_mod_coll(key)?.0;
         let array = first.spec().key_array;
         Ok(Self {
@@ -730,7 +730,7 @@ impl CustomNode for ScopeScan {
                 out.as_ptr().cast(),
                 p2u(source.rel),
                 self.first.spec.as_ptr().cast(),
-                list_first(nodes::scan_flags(ptr::from_ref(node.plan()).cast::<PgNode>().cast_mut())?.1)?,
+                list_first(p2u(node.plan().custom_exprs))?,
                 run.map_or(-1, |run| run.keys.len() as i64) as u64,
                 join.map_or(ptr::null(), CStr::as_ptr) as *mut PgNode,
                 node.as_ptr().cast(),

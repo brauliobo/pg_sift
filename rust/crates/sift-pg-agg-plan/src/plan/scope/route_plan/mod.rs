@@ -1,5 +1,5 @@
 use sift_pg_base::pg::ast::list_iter_oid;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::executor::Explain;
 use sift_pg_base::pg::exprs;
 use sift_pg_sys::Node;
@@ -16,7 +16,6 @@ use crate::plan::scope::options::{
     route_exact_cache_get_rs, route_exact_cache_put_rs, route_share_cache_get_rs, route_share_cache_put_rs,
 };
 use crate::plan::scope::periods::is_int_type;
-use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{exec, nodes};
@@ -439,17 +438,18 @@ pub fn explain_route(rt: &CSiftAggScopeRoute, indexoid: u32, out: &impl Explain)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_plan_extra_children(p: *const c_void) -> *mut c_void {
-    unsafe { scope_pg_call(ptr::null_mut(), || Ok(u2p(nodes::plan_lefttree_fields(p as *mut sift_abi::PgNode)?.2))) }
+    let plan = unsafe { PgRef::<Plan>::from_raw(p.cast()) };
+    plan.map_or(ptr::null_mut(), |plan| extra_plans(plan).as_ptr().cast())
 }
-fn reads_scope_cscan(cs: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    let cs7 = nodes::scan_flags(cs)?;
-    let is_push = (cs7.3 & 1) != 0;
-    let has_spec = (cs7.3 & 2) != 0;
-    let is_sc = (cs7.3 & 4) != 0;
-    if is_push || has_spec {
-        let priv_l = nodes::plan_initplan_fields(cs)?.3;
-        let src = if is_push { list_first(priv_l)? } else { priv_l };
-        let spec = crate::plan::host::scope::summary::spec_unpack(crate::pg::node_ptr(src), core::ptr::null_mut())?;
+
+fn reads_scope_cscan(cs: PgRef<'_, CustomScan>) -> Result<bool, SiftError> {
+    let flags = crate::plan::host::inspect::scan_flags(cs.as_ptr().cast());
+    let is_push = flags & 32 != 0;
+    let is_sc = flags & 8 != 0;
+    if is_push || flags & 4 != 0 {
+        let private = cs.custom_private().map_or(ptr::null_mut(), |p| p.as_ptr().cast());
+        let src = if is_push { crate::pg::node_ptr(list_first(p2u(private))?) } else { private };
+        let spec = crate::plan::host::scope::summary::spec_unpack(src, ptr::null_mut())?;
         let sp = tail::spec_route_fields(spec)?;
         let ok = sp.0 != 0 && !unsafe { (*u2p::<CSiftAggScopeRoute>(sp.0)).keys }.is_null();
         let _ = crate::plan::host::scope::summary::free_spec(spec)?;
@@ -474,27 +474,18 @@ fn collect_index_scope_rels(
     }
     Ok(rels)
 }
-fn plan_extra_children<'a>(plan: PgRef<'a, Plan>) -> Result<Vec<PgRef<'a, Plan>>, SiftError> {
+fn extra_plans(plan: PgRef<'_, Plan>) -> PgListRef<'_, Node> {
     let node = plan.node();
     if let Some(cs) = node.cast::<CustomScan>() {
-        return Ok(cs.custom_plans().of::<Plan>().collect());
+        return cs.custom_plans();
     }
     if let Some(ap) = node.cast::<Append>() {
-        return Ok(ap.appendplans().of::<Plan>().collect());
+        return ap.appendplans();
     }
     if let Some(ma) = node.cast::<MergeAppend>() {
-        return Ok(ma.mergeplans().of::<Plan>().collect());
+        return ma.mergeplans();
     }
-    if let Some(sq) = node.cast::<SubqueryScan>() {
-        return Ok(sq.subplan().into_iter().collect());
-    }
-    let kids = nodes::plan_lefttree_fields(plan.as_ptr().cast())?.2;
-    if kids != 0 {
-        // SAFETY: `plan_lefttree_fields` returns the `bitmapplans` list for BitmapAnd/BitmapOr.
-        let list = unsafe { sift_pg_base::pg::borrow::PgListRef::<Node>::from_raw(u2p(kids)) };
-        return Ok(list.of::<Plan>().collect());
-    }
-    Ok(Vec::new())
+    nodes::bitmap_plans(plan)
 }
 
 fn walk_plans<'a, T>(
@@ -512,7 +503,11 @@ fn walk_plans<'a, T>(
         if let Some(left) = plan.lefttree() {
             stack.push(left);
         }
-        stack.extend(plan_extra_children(plan)?);
+        if let Some(scan) = plan.node().cast::<SubqueryScan>() {
+            stack.extend(scan.subplan());
+        } else {
+            stack.extend(extra_plans(plan).of::<Plan>());
+        }
     }
     Ok(None)
 }
@@ -531,8 +526,8 @@ fn plan_scans_scope(statement: PgRef<'_, PlannedStmt>, rels: &[u32], root: PgRef
             return Ok(Some(()));
         }
         if let Some(cs) = node.cast::<CustomScan>() {
-            let flags = nodes::scan_flags(cs.as_ptr().cast())?.3;
-            if (flags & 2) != 0 {
+            let flags = crate::plan::host::inspect::scan_flags(cs.as_ptr().cast());
+            if flags & 4 != 0 {
                 let spec = crate::plan::host::scope::summary::spec_unpack(
                     cs.custom_private().map_or(ptr::null_mut(), |p| p.as_ptr().cast()),
                     core::ptr::null_mut(),
@@ -649,9 +644,9 @@ fn statement_has(statement: PgRef<'_, PlannedStmt>, what: i32) -> Result<bool, S
     Ok(walk_plans(seeds, |plan| {
         let Some(cs) = plan.node().cast::<CustomScan>() else { return Ok(None) };
         let hit = match what {
-            0 => reads_scope_cscan(cs.as_ptr().cast())?,
-            1 => (nodes::scan_flags(cs.as_ptr().cast())?.3 & 4) != 0,
-            _ => (nodes::scan_flags(cs.as_ptr().cast())?.3 & 8) != 0,
+            0 => reads_scope_cscan(cs)?,
+            1 => crate::plan::host::inspect::scan_flags(cs.as_ptr().cast()) & 8 != 0,
+            _ => crate::plan::host::inspect::scan_flags(cs.as_ptr().cast()) & 2 != 0,
         };
         Ok(hit.then_some(()))
     })?
@@ -697,14 +692,6 @@ pub fn scope_placed(statement: PgRef<'_, PlannedStmt>) -> Result<Option<&'static
         return Ok(Some(scope_route_placed_msg(st == Some(sift_abi::pg::ARRAY_SUBLINK as i32))));
     }
     Ok(None)
-}
-fn unread_plain_rel_oid(rte: *mut sift_abi::PgNode) -> Result<Option<u64>, SiftError> {
-    let r0 = scope_pg::range_entry(rte)?;
-    let r1 = scope_pg::range_relation(rte)?;
-    if (r0.0 & 0xF) != 5 || (r1.1 as u8) != b'r' {
-        return Ok(None);
-    }
-    Ok(Some(r1.0))
 }
 fn relation_label(oid: u64) -> Result<String, SiftError> {
     let name = tail::relation_name_of(oid)?.cast::<c_char>();
@@ -767,14 +754,14 @@ pub fn scope_unread(statement: PgRef<'_, PlannedStmt>) -> Result<*const c_char, 
     if tail::catalog_state()?.1 as u32 == 0 || scope_planned(statement)? {
         return Ok(ptr::null());
     }
-    let range_table = nodes::plannedstmt_plantree_fields(p2u(statement.as_ptr()))?.2;
     let (mut relations, mut tables) = (Vec::new(), Vec::new());
-    for entry in crate::plan::scope::pg_leaf::list_ptrs(range_table) {
-        let entry = crate::pg::node_ptr(entry);
-        if (scope_pg::range_entry(entry)?.0 & 0xF) == 5 {
-            relations.push(scope_pg::range_relation(entry)?.0);
+    for entry in statement.rtable().of::<RangeTblEntry>() {
+        if entry.rtekind() == RTEKind::RTE_RELATION {
+            relations.push(u64::from(entry.relid()));
+            if entry.relkind() as u8 == b'r' {
+                tables.push(u64::from(entry.relid()));
+            }
         }
-        tables.extend(unread_plain_rel_oid(entry)?);
     }
     for table in tables {
         let heap = cat::relation_open(tail::relation_must_exist(table)?)?;
