@@ -1,0 +1,9 @@
+# file, Rust function whose bare address it takes, how often (only lower)
+rust/crates/sift-pg-f2-agg/src/ops_vtables.rs	sift_agg_two_scope_eligible	1
+rust/crates/sift-pg-f2-storage/src/storage/build/scan/op_dispatch.rs	sift_rs_scan_group_load_leaves	1
+rust/crates/sift-pg-f2-storage/src/storage/build/scan/op_dispatch_ops.rs	sift_f2_deferred_leaf_zone	1
+rust/crates/sift-pg-f2-storage/src/storage/build/scan/op_dispatch_ops.rs	sift_f2_deferred_load_elems	1
+rust/crates/sift-pg-f2-storage/src/storage/build/scan/op_dispatch_ops.rs	sift_rs_scan_deferred_load_leaves	1
+rust/crates/sift-pg-f2-storage/src/storage/root/stor/gbuf.rs	sift_r3_gbuf_gone_cb	2
+rust/crates/sift-pg-f2-storage/src/storage/root/stor/gbuf.rs	sift_r3_pin_gone_cb	2
+rust/crates/sift-pg-table/src/leaf/aux/paths.rs	pth_row_cb	1
