@@ -2,16 +2,18 @@ use crate::plan::maint::orch::{
     CSiftMaintInputs, sift_rs_maint_inputs, sift_rs_mops_after_seal, sift_rs_mops_make_room, sift_rs_mops_merge_step,
     sift_rs_mops_of, sift_rs_mops_promote, sift_rs_mops_promote_locked, sift_rs_mops_rewrite_ex,
 };
-use crate::plan::maint::scheduler::sift_rs_mops_f1_step;
 use crate::plan::quarantine::orch::{
     sift_rs_quar_orch_cost, sift_rs_quar_orch_for_crash, sift_rs_quar_orch_is_quarantined, sift_rs_quar_orch_mark,
     sift_rs_quar_orch_needs_mark, sift_rs_quar_orch_reason, sift_rs_quar_orch_should_skip_run, sift_rs_quar_orch_skip,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::{HostMaintOps, HostRel};
+use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftSegEntry;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::pg_entry;
 use sift_pg_base::zero::FromZeros;
 /* ---- Maintenance orchestration entrypoints ---- */
 pub unsafe fn sift_mops_of(index: *mut sift_abi::HostRel) -> *const core::ffi::c_void {
@@ -56,62 +58,25 @@ pub unsafe extern "C" fn promote_locked(
     }
     n
 }
-pub unsafe extern "C" fn sift_mops_promote(
-    ops: *const sift_abi::HostMaintOps,
-    index: *mut sift_abi::HostRel,
-    wait: bool,
-    limit: c_int,
-) -> c_int {
-    let mut n = 0;
-    // SAFETY: `ops` and `index` are valid references for this entry call.
-    unsafe {
-        pg_result(index, || {
-            n = sift_rs_mops_promote(&*ops, &*index, wait, limit)?;
-            Ok(())
-        });
-    }
-    n
+#[pg_entry(relation = index)]
+pub fn sift_mops_promote(ops: &HostMaintOps, index: &HostRel, wait: bool, limit: c_int) -> Result<c_int, SiftError> {
+    sift_rs_mops_promote(ops, index, wait, limit)
 }
-pub unsafe extern "C" fn sift_mops_make_room(
-    ops: *const sift_abi::HostMaintOps,
-    index: *mut sift_abi::HostRel,
-) -> bool {
-    let mut room = false;
-    // SAFETY: `ops` and `index` are valid references for this entry call.
-    unsafe {
-        pg_result(index, || {
-            room = sift_rs_mops_make_room(&*ops, &*index)?;
-            Ok(())
-        });
-    }
-    room
+#[pg_entry(relation = index)]
+pub fn sift_mops_make_room(ops: &HostMaintOps, index: &HostRel) -> Result<bool, SiftError> {
+    sift_rs_mops_make_room(ops, index)
 }
-pub unsafe extern "C" fn sift_mops_merge_step(
-    ops: *const sift_abi::HostMaintOps,
-    index: *mut sift_abi::HostRel,
-    wait: bool,
-) -> bool {
-    let mut merged = false;
-    // SAFETY: `ops` and `index` are valid references for this entry call.
-    unsafe {
-        pg_result(index, || {
-            merged = sift_rs_mops_merge_step(&*ops, &*index, wait)?;
-            Ok(())
-        });
-    }
-    merged
+#[pg_entry(relation = index)]
+pub fn sift_mops_merge_step(ops: &HostMaintOps, index: &HostRel, wait: bool) -> Result<bool, SiftError> {
+    sift_rs_mops_merge_step(ops, index, wait)
 }
-pub unsafe extern "C" fn sift_mops_after_seal(
-    ops: *const sift_abi::HostMaintOps,
-    index: *mut sift_abi::HostRel,
-    allow_self_promote: bool,
-) {
-    // SAFETY: `ops` and `index` are valid references for this entry call.
-    unsafe { pg_result(index, || sift_rs_mops_after_seal(&*ops, &*index, true, allow_self_promote)) };
+#[pg_entry(relation = index)]
+pub fn sift_mops_after_seal(ops: &HostMaintOps, index: &HostRel, allow_self_promote: bool) -> Result<(), SiftError> {
+    sift_rs_mops_after_seal(ops, index, true, allow_self_promote)
 }
-pub unsafe extern "C" fn sift_mops_self_promote(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel) {
-    // SAFETY: `ops` and `index` are valid references for this entry call.
-    unsafe { pg_result(index, || sift_rs_mops_after_seal(&*ops, &*index, false, true)) };
+#[pg_entry(relation = index)]
+pub fn sift_mops_self_promote(ops: &HostMaintOps, index: &HostRel) -> Result<(), SiftError> {
+    sift_rs_mops_after_seal(ops, index, false, true)
 }
 pub unsafe fn sift_mops_rewrite_ex(
     ops: *const sift_abi::HostMaintOps,
@@ -132,20 +97,9 @@ pub unsafe fn sift_mops_rewrite_ex(
     }
     n
 }
-pub unsafe extern "C" fn sift_mops_rewrite(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel) -> c_int {
-    // SAFETY: `ops` and `index` are valid references for this entry call.
-    unsafe { sift_mops_rewrite_ex(ops, index, ptr::null_mut()) }
-}
-pub unsafe fn sift_mops_f1_step(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel) -> u32 {
-    let mut res = 0;
-    // SAFETY: `ops` and `index` are valid references for this entry call.
-    unsafe {
-        pg_result(index, || {
-            res = sift_rs_mops_f1_step(&*ops, &*index)?;
-            Ok(())
-        });
-    }
-    res as u32
+#[pg_entry(relation = index)]
+pub fn sift_mops_rewrite(ops: &HostMaintOps, index: &HostRel) -> Result<c_int, SiftError> {
+    sift_rs_mops_rewrite_ex(ops, index).map(|(n, _)| n)
 }
 /* ---- Quarantine orchestration entrypoints ---- */
 pub unsafe fn sift_quarantine_needs_mark(index: *mut sift_abi::HostRel) -> bool {

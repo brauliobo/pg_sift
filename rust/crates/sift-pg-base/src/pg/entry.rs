@@ -152,6 +152,8 @@ handles! {
     HostMemCtx, *mut HostMemCtx;
 }
 
+crate::pg_by_address!(sift_abi::HostMaintOps);
+
 /// The value must be initialized, and nothing may change it during the entry. A handle such as [`HostRel`] or
 /// a memory context hides what PostgreSQL changes, and only has to stay open for the call.
 impl<'a, T: ByAddress> FromPg<'a> for Option<&'a T> {

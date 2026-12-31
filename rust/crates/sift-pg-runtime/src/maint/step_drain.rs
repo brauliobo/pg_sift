@@ -24,9 +24,9 @@ use sift_host::pg_consts::{
 use sift_maint::sched::request::{CMaintClaim, TIER_P2};
 use sift_maint::shm_defer::{SIFT_MK_BM25_MERGE, SIFT_MK_TAIL_SHRINK};
 use sift_pg_agg_plan_cold::plan::maint::entry::{
-    sift_index_quarantined, sift_mops_f1_step, sift_mops_of, sift_quarantine_for_crash, sift_quarantine_mark,
+    sift_index_quarantined, sift_mops_of, sift_quarantine_for_crash, sift_quarantine_mark,
 };
-use sift_pg_agg_plan_cold::plan::maint::orch_ext::sift_maint_async_enabled;
+use sift_pg_agg_plan_cold::plan::maint::orch_ext::{sift_maint_async_enabled, sift_rs_mops_f1_step};
 use sift_pg_agg_plan_cold::plan::maint::step::{
     sift_maint_step_cap_yielded, sift_maint_step_lock_yielded, sift_rs_maint_classify_pg_error,
     sift_rs_maint_step_cold_paced, sift_rs_maint_step_set_cap_yielded, sift_rs_maint_step_set_cold_admitted,
@@ -178,7 +178,7 @@ pub unsafe extern "C" fn sift_maint_relation_step(rel: *mut sift_abi::HostRel, c
                 let major =
                     sift_pg_base::pg::pg_try_call(|| crate::crt::host::io_meta::sift_meta_peek_format(rel).major)?;
                 if u32::from(major) == SIFT_FORMAT_MAJOR {
-                    out = sift_mops_f1_step(ops.cast(), rel);
+                    out = sift_rs_mops_f1_step(&*ops.cast::<sift_abi::HostMaintOps>(), &*rel)? as u32;
                 }
                 return Ok(());
             }
