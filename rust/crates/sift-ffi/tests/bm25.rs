@@ -114,6 +114,21 @@ unsafe extern "C" fn pfree(ptr: *mut c_void) {
     unsafe { sift_host_free(ptr) };
 }
 
+/// The `PG_TRY` frame of the server: without one, a thunk cannot raise.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn sift_bm25_host_try(
+    thunk: unsafe extern "C" fn(*mut c_void),
+    arg: *mut c_void,
+    _err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: the caller passes a thunk with its own argument.
+    unsafe { thunk(arg) };
+    SiftStatus::Ok
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn check_stack_depth() {}
+
 #[unsafe(no_mangle)]
 extern "C" fn sift_bm25_pg_regex(
     _op: i64,
