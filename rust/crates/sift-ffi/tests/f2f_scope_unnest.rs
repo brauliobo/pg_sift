@@ -78,3 +78,19 @@ fn ffi_unnest_core_and_two_stream() {
     let dag = build_rollup_dag(&[0b11, 0b01], &[0, 0]);
     assert_eq!((dag.nroots, dag.nchildren, &dag.rollup_parent[..2]), (1, 1, &[-1, 0][..]));
 }
+
+#[test]
+fn workers_read_the_keys_of_their_own_granule() {
+    use sift_pg_f2_scope::scope::unnest::par::DictCopy;
+    use std::sync::Arc;
+
+    let offsets = [0u32, 2, 4];
+    let mut bytes = *b"k1k2";
+    let mut copies = DictCopy::default();
+    let (first, again) = (copies.copy_of(7, &offsets, &bytes), copies.copy_of(7, &offsets, &bytes));
+    assert!(Arc::ptr_eq(&first, &again));
+    bytes.copy_from_slice(b"m1m2");
+    let next = copies.copy_of(8, &offsets, &bytes);
+    assert_eq!((next.text(0), next.text(1)), (&b"m1"[..], &b"m2"[..]));
+    assert_eq!((first.text(0), first.text(1)), (&b"k1"[..], &b"k2"[..]));
+}

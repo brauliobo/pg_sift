@@ -15,15 +15,14 @@ use sift_abi::SiftStatus;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_f2_agg::unnest::parallel_streams::{ParThreadsFitArgs, copy_bits_shifted, copy_valid_bits, par_threads_fit};
 use sift_pg_agg_exec::par::group_p2::sift_par_group_ops;
-use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::CShmErr;
 use sift_vec::VEC_WORDS;
 use std::sync::Arc;
 pub mod gen_types;
 mod slot;
-pub use slot::UnParSlotFull;
 use slot::*;
+pub use slot::{DictCopy, UnParSlotFull};
 struct UnParState {
     u: *mut CUnRun,
     spec: *const CSiftAggSpec,
@@ -44,7 +43,7 @@ struct UnParState {
     nslots: usize,
     slots: Vec<Box<UnParSlotFull>>,
     slot_snaps: Vec<[Option<Arc<DictSnap>>; MAX_UNNEST_ELEMENTS]>,
-    cur_snap: [Option<Arc<DictSnap>>; MAX_UNNEST_ELEMENTS],
+    dicts: [DictCopy; MAX_UNNEST_ELEMENTS],
     seq: Vec<u32>,
     nbatch: u32,
     cursor: UnCursor,
@@ -52,34 +51,6 @@ struct UnParState {
     cb_err: Option<sift_host::SiftError>,
 }
 impl UnParState {
-    fn snap_acquire(&mut self, c: usize, src: *const CSiftGranuleDict) -> Arc<DictSnap> {
-        let s = unsafe { &*src };
-        if let Some(cur) = &self.cur_snap[c] {
-            if cur.src_dict == src && cur.src_bytes == s.bytes && cur.src_n == s.n {
-                return Arc::clone(cur);
-            }
-        }
-        let off = unsafe { sift_pg_base::guard::opt_slice(s.off, (s.n as usize) + 1) }.to_vec();
-        let nbytes = off[s.n as usize] as usize;
-        let bytes = if nbytes > 0 {
-            unsafe { crate::guard::opt_slice(s.bytes.cast::<u8>(), nbytes) }.to_vec()
-        } else {
-            vec![0u8; 1]
-        };
-        let mut snap = Box::new(DictSnap {
-            src_dict: src,
-            src_bytes: s.bytes,
-            src_n: s.n,
-            off,
-            bytes,
-            c_dict: CSiftGranuleDict { n: s.n, off: ptr::null(), bytes: ptr::null(), gcx_gen: 0, part: false },
-        });
-        snap.c_dict.off = snap.off.as_ptr();
-        snap.c_dict.bytes = snap.bytes.as_ptr().cast();
-        let arc = Arc::from(snap);
-        self.cur_snap[c] = Some(Arc::clone(&arc));
-        arc
-    }
     fn element_bytes(&self, es: &CSiftF2ElemStream, elem: u32) -> usize {
         let mut bytes = 0usize;
         let mut bits = self.estr;
@@ -205,7 +176,10 @@ impl UnParState {
                     && !es.child_dict[c].is_null()
                     && self.types[self.ncols + c] == SVEC_STRVIEW
                 {
-                    new_snaps[c] = Some(self.snap_acquire(c, es.child_dict[c]));
+                    let d = &*es.child_dict[c];
+                    let off = crate::guard::opt_slice(d.off, d.n as usize + 1);
+                    let bytes = crate::guard::opt_slice(d.bytes.cast::<u8>(), off[d.n as usize] as usize);
+                    new_snaps[c] = Some(self.dicts[c].copy_of(d.gcx_gen, off, bytes));
                 }
             }
             self.slot_snaps[slot_idx] = new_snaps;
@@ -610,7 +584,7 @@ pub(crate) unsafe fn agg_unnest_par_inner(
                 nslots,
                 slots,
                 slot_snaps: vec![core::array::from_fn(|_| None); nslots],
-                cur_snap: core::array::from_fn(|_| None),
+                dicts: Default::default(),
                 seq: vec![0u32; nslots],
                 nbatch: 0,
                 cursor: UnCursor::default(),

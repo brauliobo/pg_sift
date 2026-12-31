@@ -10,6 +10,7 @@ use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
+use std::sync::Arc;
 pub(super) const SLOT_INLINE_BYTES: usize = 12;
 pub(super) const STRING_BLOCK: usize = 64 << 10;
 pub(super) const CHUNK_STR_BYTES: usize = 1 << 20;
@@ -60,14 +61,36 @@ pub struct UnParSlotFull {
     pub drv_type: [u32; SIFT_AGG_MAX_DERIVE],
     pub kexpr: [UnParSlotKexpr; UN_STAR_MAX_DIMS],
 }
+/// The texts of a dictionary of the storage, which stay when the storage goes on to the next granule.
 #[derive(Debug)]
-pub(super) struct DictSnap {
-    pub(super) src_dict: *const CSiftGranuleDict,
-    pub(super) src_bytes: *const core::ffi::c_char,
-    pub(super) src_n: u32,
-    pub(super) off: Vec<u32>,
-    pub(super) bytes: Vec<u8>,
+pub struct DictSnap {
+    generation: u64,
+    off: Vec<u32>,
+    bytes: Vec<u8>,
     pub(super) c_dict: CSiftGranuleDict,
+}
+impl DictSnap {
+    fn new(generation: u64, off: &[u32], bytes: &[u8]) -> Self {
+        let n = off.len().saturating_sub(1) as u32;
+        let off = off.to_vec();
+        let bytes = bytes.to_vec();
+        let c_dict = CSiftGranuleDict { n, off: off.as_ptr(), bytes: bytes.as_ptr().cast(), gcx_gen: 0, part: false };
+        Self { generation, off, bytes, c_dict }
+    }
+    pub fn text(&self, code: usize) -> &[u8] {
+        &self.bytes[self.off[code] as usize..self.off[code + 1] as usize]
+    }
+}
+/// The dictionary of one element column. The slots with elements of the same granule share one copy.
+#[derive(Debug, Default)]
+pub struct DictCopy(Option<Arc<DictSnap>>);
+impl DictCopy {
+    /// The storage may put the dictionary of the next granule at the same address, so only the generation tells them apart.
+    pub fn copy_of(&mut self, generation: u64, off: &[u32], bytes: &[u8]) -> Arc<DictSnap> {
+        let same = self.0.take().filter(|copy| generation != 0 && copy.generation == generation);
+        let copy = same.unwrap_or_else(|| Arc::new(DictSnap::new(generation, off, bytes)));
+        Arc::clone(self.0.insert(copy))
+    }
 }
 #[derive(Copy, Clone, Debug, Default)]
 pub(super) struct UnChunk {
