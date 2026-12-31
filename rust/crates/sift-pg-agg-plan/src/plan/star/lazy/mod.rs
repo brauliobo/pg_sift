@@ -122,14 +122,9 @@ unsafe extern "C" fn lazy_shared_reg_gone(arg: *mut c_void) {
     let key = arg as usize;
     LAZY_SHARED_REGS.with(|cell| cell.borrow_mut().retain(|(k, _)| *k != key));
 }
-fn lazy_spec_eq(
-    a: *const SiftRsLazySpecPrefix,
-    b: *const SiftRsLazySpecPrefix,
-    check_kcls: bool,
-) -> Result<bool, SiftError> {
-    let (sa, sb) = unsafe { (*a, *b) };
-    let qeq = native_ast::equal(sa.qual_nodes as *const _, sb.qual_nodes as *const _)? != 0;
-    Ok(lazy_spec_equal(&sa.into(), &sb.into(), check_kcls, qeq))
+fn lazy_spec_eq(a: &SiftRsLazySpecPrefix, b: &SiftRsLazySpecPrefix, check_kcls: bool) -> Result<bool, SiftError> {
+    let qeq = native_ast::equal(a.qual_nodes as *const _, b.qual_nodes as *const _)? != 0;
+    Ok(lazy_spec_equal(&(*a).into(), &(*b).into(), check_kcls, qeq))
 }
 fn collect_chain(
     mut ps: *mut sift_abi::PgNode,

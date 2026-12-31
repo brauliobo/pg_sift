@@ -281,36 +281,32 @@ fn vec_str_at(vec: &CSiftVec, r: usize) -> CSiftStrView {
         }
     }
 }
-fn cmp_miss_slots(v: &CLazyProbeView, a: u32, b: u32) -> Ordering {
-    unsafe {
-        let (ka, kb, arena) = {
-            let memo = *v.memo;
-            (&(*memo.add(a as usize)).key, &(*memo.add(b as usize)).key, *v.memo_arena)
+fn cmp_miss_slots(
+    memo: &[CLazyMemoEntry],
+    arena: &[u8],
+    nkeys: usize,
+    col_to_key: &[u8],
+    key_cls: &[u8],
+    a: u32,
+    b: u32,
+) -> Ordering {
+    let (ka, kb) = (&memo[a as usize].key, &memo[b as usize].key);
+    let arena_slice = |off: u32, len: u32| -> &[u8] {
+        let (o, n) = (off as usize, len as usize);
+        if n == 0 { &[] } else { arena.get(o..o + n).unwrap_or(&[]) }
+    };
+    for &kc in &col_to_key[..nkeys] {
+        let k = kc as usize;
+        let ord = if u32::from(key_cls[k]) == SSC_STR {
+            arena_slice(ka.soff[k], ka.slen[k]).cmp(arena_slice(kb.soff[k], kb.slen[k]))
+        } else {
+            ka.ival[k].cmp(&kb.ival[k])
         };
-        let arena_slice = |off: u32, len: u32| -> &[u8] {
-            let n = len as usize;
-            if n == 0 || arena.is_null() {
-                &[]
-            } else {
-                sift_pg_base::guard::opt_slice(arena.add(off as usize).cast::<u8>(), n)
-            }
-        };
-        for c in 0..v.nkeys as usize {
-            let k = v.col_to_key[c] as usize;
-            if u32::from(v.key_cls[k]) == SSC_STR {
-                let ord = arena_slice(ka.soff[k], ka.slen[k]).cmp(arena_slice(kb.soff[k], kb.slen[k]));
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-            } else {
-                let ord = ka.ival[k].cmp(&kb.ival[k]);
-                if ord != Ordering::Equal {
-                    return ord;
-                }
-            }
+        if ord != Ordering::Equal {
+            return ord;
         }
-        Ordering::Equal
     }
+    Ordering::Equal
 }
 pub unsafe fn sift_rs_lazy_maybe_reset(view: &CLazyProbeView, d: *mut CSiftStarDim) {
     unsafe {
@@ -444,7 +440,12 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
         }
         if nunique > 1 {
             let slice_u = sift_pg_base::guard::opt_slice_mut(unique_slots, nunique);
-            sift_host::sort::sort_unstable_by(slice_u, &mut |&a, &b| cmp_miss_slots(view, a, b));
+            let memo = sift_pg_base::guard::opt_slice(*view.memo, *view.memo_cap as usize);
+            let arena = sift_pg_base::guard::opt_slice((*view.memo_arena).cast::<u8>(), *view.memo_arena_used as usize);
+            let nkeys = view.nkeys as usize;
+            sift_host::sort::sort_unstable_by(slice_u, &mut |&a, &b| {
+                cmp_miss_slots(memo, arena, nkeys, &view.col_to_key, &view.key_cls, a, b)
+            });
         }
         *npending_out = npending as u32;
         *nunique_out = nunique as u32;
@@ -723,9 +724,9 @@ pub unsafe fn sift_rs_lazy_probe_scatter(
     }
     hits
 }
-fn memo_grow(v: &CLazyProbeView) {
+unsafe fn memo_grow(v: &CLazyProbeView) {
     unsafe { grow_open_table(v.cx, v.memo, v.memo_cap, |e| e.used, |e| e.hash) };
 }
-fn shared_grow(v: &CLazyProbeView) {
+unsafe fn shared_grow(v: &CLazyProbeView) {
     unsafe { grow_open_table(v.sh_cx, v.sh_ht, v.sh_cap, |e| e.used, |e| e.hash) };
 }

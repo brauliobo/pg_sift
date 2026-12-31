@@ -38,7 +38,7 @@ struct CStarAggBatch {
 }
 
 /// Full Rust state for opaque `SiftAggDimLeaves`.
-struct RustDimLeaves {
+pub(crate) struct RustDimLeaves {
     indexoid: u32,
     varno: u32,
     estate: *mut sift_abi::PgNode,
@@ -380,10 +380,10 @@ impl LeavesHost for S1LeavesHost<'_> {
     }
 }
 
-pub fn dim_leaves_open(
+pub(crate) unsafe fn dim_leaves_open(
     ps: *mut sift_abi::PgNode,
     cx: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
+) -> Result<*mut RustDimLeaves, SiftError> {
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()) };
     let hdr = star_leaves::heap_scan_parts(ps)?;
     if hdr.0.is_null() {
@@ -544,9 +544,7 @@ pub fn dim_leaves_open(
     Ok(raw.cast())
 }
 
-pub fn dim_leaves_next(l_u64: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    // SAFETY: valid `RustDimLeaves*`.
-    let l = unsafe { &mut *l_u64.cast::<RustDimLeaves>() };
+pub(crate) fn dim_leaves_next(l: &mut RustDimLeaves) -> Result<*mut sift_abi::PgNode, SiftError> {
     let cur_row = l.row;
     l.emitted = ptr::null_mut();
     let mut host = S1LeavesHost {
@@ -564,12 +562,7 @@ pub fn dim_leaves_next(l_u64: *mut sift_abi::PgNode) -> Result<*mut sift_abi::Pg
     Ok(if emitted { host.l.emitted } else { ptr::null_mut() })
 }
 
-pub fn dim_leaves_close(l_u64: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    if l_u64.is_null() {
-        return Ok(());
-    }
-    // SAFETY: valid `RustDimLeaves*`.
-    let l = unsafe { &mut *l_u64.cast::<RustDimLeaves>() };
+pub(crate) fn dim_leaves_close(l: &mut RustDimLeaves) -> Result<(), SiftError> {
     if !l.src.is_null() {
         star_leaves::close_scan(l.src)?;
         star_leaves::close_source(l.rel, l.cur_in.is_table)?;
@@ -582,12 +575,8 @@ pub fn dim_leaves_close(l_u64: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub fn dim_leaves_reads(l_u64: *mut sift_abi::PgNode) -> u64 {
-    if l_u64.is_null() {
-        return 0;
-    }
-    // SAFETY: valid `RustDimLeaves*`.
-    unsafe { (*l_u64.cast::<RustDimLeaves>()).reads }
+pub(crate) fn dim_leaves_reads(l: &RustDimLeaves) -> u64 {
+    l.reads
 }
 
 sift_pg_base::from_zeros!(CStarAggBatch);

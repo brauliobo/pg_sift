@@ -59,7 +59,7 @@ fn range_hits(view: StarDimView<'_>, x: i64, out: &mut [u32]) -> u32 {
     stab(view, 1, 0, d.rng_size - 1, lo - 1, x, out, 0)
 }
 #[inline(always)]
-fn range_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32, cur: &mut CSiftStarCursor) -> u32 {
+unsafe fn range_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32, cur: &mut CSiftStarCursor) -> u32 {
     unsafe {
         let mut c = ProbeCell::default();
         probe_cell(p.key[0], r, false, &mut c);
@@ -85,7 +85,7 @@ unsafe fn first_match(
     }
 }
 #[inline(always)]
-fn next_match(d: &CSiftStarDim, chain: u32, cur: &mut CSiftStarCursor) -> u32 {
+unsafe fn next_match(d: &CSiftStarDim, chain: u32, cur: &mut CSiftStarCursor) -> u32 {
     if star_period(d.shape.mode) {
         cur.hit_at += 1;
         let hits = unsafe { crate::guard::opt_slice(cur.hit, cur.nhit as usize) };

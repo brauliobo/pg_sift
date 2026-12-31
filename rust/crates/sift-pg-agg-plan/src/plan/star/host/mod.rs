@@ -19,15 +19,16 @@ use crate::plan::star::run::{
     CSiftAggStarRun, star_dim_budget_impl, star_filters_fact_impl, star_free_dim, star_set_pair_empty,
     star_shape_emptied_by_dim,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "host-pg")]
 pub use key_filters as ext;
 use sift_host::SiftError;
-use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
+use sift_pg_agg_abi::agg::SIFT_STAR_MAX_DIMS;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_agg_abi::vector::CSiftStrView;
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::zero::FromZeros;
 use sift_planner::star_run_plan::StarPassDim;
 use sift_vec::VEC_LEN;
@@ -35,13 +36,6 @@ pub const BT_EQ_STRAT: u64 = 3;
 pub const BT_GE_STRAT: u64 = 4;
 pub const BT_LE_STRAT: u64 = 2;
 pub use crate::plan::consts::SKEY_BYTES;
-#[repr(C)]
-#[derive(Debug)]
-pub struct S1StarRunParView {
-    pub ndims: c_int,
-    pub dim: *mut CSiftStarDim,
-    pub found: *mut *mut c_void,
-}
 pub use crate::plan::star::host::key_filters::*;
 pub fn fill_probe_view(
     lz: *mut sift_abi::PgNode,
@@ -97,24 +91,27 @@ pub fn fill_probe_view(
         Ok(())
     }
 }
-pub fn add_star_row(dim_cx: *mut sift_abi::PgNode, d: *mut CSiftStarDim, row: &CSiftStarRow) -> Result<u32, SiftError> {
-    unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(dim_cx.cast());
-        let dp = d.cast();
-        let row_ptr = (row as *const CSiftStarRow) as *mut sift_abi::PgNode;
+pub fn add_star_row(
+    dim_cx: sift_pg_base::pg::McxtRef<'_>,
+    d: &mut CSiftStarDim,
+    row: &CSiftStarRow,
+) -> Result<u32, SiftError> {
+    dim_cx.switch(|| {
+        let dp = ptr::from_mut(d).cast();
+        let row_ptr = ptr::from_ref(row).cast_mut().cast();
         match star_leaves::star_dim_add(dp, row_ptr) {
-            Ok(r) if r != 0 => Ok((*d).nrows),
+            Ok(r) if r != 0 => Ok(d.nrows),
             Ok(_) => {
-                (*d).shape.budget = ((*d).shape.budget * 2).max((*d).bytes + 65536);
+                d.shape.budget = (d.shape.budget * 2).max(d.bytes + 65536);
                 match star_leaves::star_dim_add(dp, row_ptr) {
-                    Ok(r) if r != 0 => Ok((*d).nrows),
+                    Ok(r) if r != 0 => Ok(d.nrows),
                     Ok(_) => Err(SiftError::oom("sift lazy lookup row exceeds memory limit", "")),
                     Err(e) => Err(e),
                 }
             }
             Err(e) => Err(e),
         }
-    }
+    })
 }
 pub fn slot_better(
     lz: *mut sift_abi::PgNode,
@@ -161,7 +158,7 @@ pub unsafe fn finish_winner(
                 let _ = star_lazy::write_payload(lz, winner, pay_att[p] as u64, (&raw mut row).cast(), p as u64)?;
             }
             let _ = star_lazy::copy_tid(winner, (&raw mut tid).cast())?;
-            row_id = add_star_row((v.dim_cx).cast(), d, &row)?;
+            row_id = add_star_row(sift_pg_base::pg::McxtRef::from_raw(v.dim_cx), &mut *d, &row)?;
         }
         sift_rs_lazy_shared_store(
             v,
@@ -197,7 +194,7 @@ pub unsafe fn shared_lookup_host(
             return Ok(Some(0));
         }
         if rc == 2 {
-            return Ok(Some(add_star_row((v.dim_cx).cast(), d, &row)?));
+            return Ok(Some(add_star_row(sift_pg_base::pg::McxtRef::from_raw(v.dim_cx), &mut *d, &row)?));
         }
         let ent_ref = &mut *ent;
         let can_cache =
@@ -225,10 +222,14 @@ pub unsafe fn shared_lookup_host(
             }
         }
         sift_rs_lazy_shared_finish_row(v, &*ent, ivals.as_ptr(), svals.as_ptr(), filled, &mut row);
-        Ok(Some(add_star_row((v.dim_cx).cast(), d, &row)?))
+        Ok(Some(add_star_row(sift_pg_base::pg::McxtRef::from_raw(v.dim_cx), &mut *d, &row)?))
     }
 }
-pub fn lazy_probe(d: *mut CSiftStarDim, p: *const CSiftStarProbe, match_out: *mut u32) -> Result<u32, SiftError> {
+pub unsafe fn lazy_probe(
+    d: *mut CSiftStarDim,
+    p: *const CSiftStarProbe,
+    match_out: *mut u32,
+) -> Result<u32, SiftError> {
     unsafe {
         let (lz, pn) = ((*d).lazy, u32::from((*p).n));
         let m1 = star_lazy::starlazy_spec_fields(lz.cast())?;
@@ -475,46 +476,37 @@ pub fn lazy_probe(d: *mut CSiftStarDim, p: *const CSiftStarProbe, match_out: *mu
         Ok(hits)
     }
 }
-pub fn first_row_open(x_u64: *mut sift_abi::PgNode, f_u64: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    unsafe {
-        let x = &*x_u64.cast::<CSiftAggExt>();
-        if x.empty_reads == SAGG_EMPTY_ALL {
-            return Ok(SSO_SCAN);
-        }
-        if x.empty_reads == SAGG_EMPTY_FIRST {
-            let init = star_leaves::first_row(f_u64, x.first_quals.cast())?;
-            let (ec, slot, row, scan) = (init.0, init.1, init.2, init.3);
-            let _ = executor::set_scan_tuple(ec, row);
-            let fq = ptr::read_unaligned(f_u64.cast::<u64>().add(2));
-            while star_leaves::scan_next_row(scan, slot)? != 0 {
-                let _ = crate::plan::host::pg::ast_check_stack()?;
-                let _ = executor::reset_expression_context(ec)?;
-                let _ = crate::plan::host::pg::copy_slot(row, slot)?;
-                if crate::plan::host::pg::exec_qual(crate::pg::node_ptr(fq), ec, ptr::null_mut())? != 0 {
-                    break;
-                }
-            }
-            let _ = star_leaves::scan_end(f_u64, scan)?;
-            let _ = crate::plan::host::pg::drop_slot(row)?;
-            let _ = crate::plan::host::pg::drop_slot(slot)?;
-            let _ = executor::free_expression_context(ec)?;
-        }
-        Ok(SSO_EMPTY)
+pub fn first_row_open(r: &CSiftAggStarRun) -> Result<u64, SiftError> {
+    let x = r.ext();
+    if x.empty_reads == SAGG_EMPTY_ALL {
+        return Ok(SSO_SCAN);
     }
+    if x.empty_reads == SAGG_EMPTY_FIRST {
+        let f_u64 = r.first().cast();
+        let init = star_leaves::first_row(f_u64, x.first_quals.cast())?;
+        let (ec, slot, row, scan) = (init.0, init.1, init.2, init.3);
+        let _ = executor::set_scan_tuple(ec, row);
+        let fq = unsafe { ptr::read_unaligned(f_u64.cast::<u64>().add(2)) };
+        while star_leaves::scan_next_row(scan, slot)? != 0 {
+            let _ = crate::plan::host::pg::ast_check_stack()?;
+            let _ = executor::reset_expression_context(ec)?;
+            let _ = crate::plan::host::pg::copy_slot(row, slot)?;
+            if crate::plan::host::pg::exec_qual(crate::pg::node_ptr(fq), ec, ptr::null_mut())? != 0 {
+                break;
+            }
+        }
+        let _ = star_leaves::scan_end(f_u64, scan)?;
+        let _ = crate::plan::host::pg::drop_slot(row)?;
+        let _ = crate::plan::host::pg::drop_slot(slot)?;
+        let _ = unsafe { executor::free_expression_context(ec) }?;
+    }
+    Ok(SSO_EMPTY)
 }
 pub unsafe fn sift_star_lazy_probe(d: *mut CSiftStarDim, p: *const CSiftStarProbe, match_out: *mut u32) -> u32 {
     unsafe { s1_pg_call(0u32, || lazy_probe(d, p, match_out)) }
 }
-pub unsafe fn sift_star_host_run_view(r: *const CSiftAggStarRun, out: *mut S1StarRunParView) {
-    unsafe {
-        (*out).ndims = (*(*r).x).ndims;
-        (*out).dim = (*r).dim.as_ptr().cast_mut();
-        (*out).found = (*r).found.as_ptr().cast_mut();
-    }
-}
 pub unsafe fn sift_agg_star_map(r: *mut sift_abi::handles::SiftAggStarRun, src: *const c_char) {
-    let r: *mut sift_abi::PgNode = r.cast();
-    unsafe { s1_pg_call((), || star_map_impl(r, crate::pg::p2u(src))) };
+    unsafe { s1_pg_call((), || star_map_impl(&mut *r.cast::<CSiftAggStarRun>(), crate::pg::p2u(src))) };
 }
 pub unsafe fn sift_agg_star_passes(r: *const CSiftAggStarRun) -> u32 {
     unsafe { (*r).passes }

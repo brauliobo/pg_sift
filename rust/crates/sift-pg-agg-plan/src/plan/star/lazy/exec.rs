@@ -81,7 +81,7 @@ unsafe fn lazy_persist_bind(
                 && lazy_loc_eq(&e_bloc, &btree_loc)
                 && e_jidx == t.index
                 && lazy_loc_eq(&e_jloc, &t.index_loc)
-                && lazy_spec_eq(&(*sh).spec, lz_spec, true)?;
+                && lazy_spec_eq(&(*sh).spec, &*lz_spec, true)?;
             if !matches {
                 idx += 1;
                 continue;
@@ -193,7 +193,7 @@ unsafe fn finish_lazy_shared_bind(
         Ok(())
     }
 }
-pub fn lazy_shared_bind(
+pub unsafe fn lazy_shared_bind(
     lz: *mut sift_abi::PgNode,
     estate: *mut sift_abi::PgNode,
     heap: *mut sift_abi::PgNode,
@@ -238,7 +238,7 @@ pub fn lazy_shared_bind(
         let mut pay_map = [0i8; STAR_MAX_PAY];
         for cand in ptrs {
             let c = &mut *(cand as *mut CLazyShared);
-            if (c.snapshot).cast::<c_void>() != lz_snap.cast::<c_void>() || !lazy_spec_eq(&c.spec, lz_spec, true)? {
+            if (c.snapshot).cast::<c_void>() != lz_snap.cast::<c_void>() || !lazy_spec_eq(&c.spec, &*lz_spec, true)? {
                 continue;
             }
             let cur = c.npay as usize;
@@ -312,7 +312,7 @@ pub fn lazy_trace_var_att(
     let (vno, vatt) = ((vp & 0xffff) as u32, ((vp >> 16) & 0xffff) as i16);
     if vno != srel || vatt <= 0 { Ok(None) } else { Ok(Some((v, vatt))) }
 }
-pub fn star_lazy_try(
+pub unsafe fn star_lazy_try(
     ps: *mut sift_abi::PgNode,
     x_u64: *const sift_abi::PgNode,
     d: i32,
@@ -701,7 +701,7 @@ pub unsafe fn sift_star_lazy_same(a: *const sift_abi::PgNode, b: *const sift_abi
         s1_pg_call(false, || {
             let sa = star_lazy::starlazy_spec_fields(a.cast_mut())?.1.cast::<SiftRsLazySpecPrefix>();
             let sb = star_lazy::starlazy_spec_fields(b.cast_mut())?.1.cast::<SiftRsLazySpecPrefix>();
-            lazy_spec_eq(sa, sb, false)
+            lazy_spec_eq(&*sa, &*sb, false)
         })
     }
 }
