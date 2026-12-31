@@ -348,6 +348,7 @@ TESTING_REGRESS += col/f2/scope_list_cube_cost_vs_preagg
 TESTING_REGRESS += col/f2/scope_list_cube_dayblock_twolevel
 TESTING_REGRESS += col/f2/scope_list_cube_fact_dims
 TESTING_REGRESS += col/f2/scope_list_cube_full_twolevel_shape
+TESTING_REGRESS += col/f2/scope_list_cube_member_fact_dims
 TESTING_REGRESS += col/f2/scope_list_cube_member_subset_and_dims
 TESTING_REGRESS += col/f2/scope_list_cube_overall_month_subnull
 TESTING_REGRESS += col/f2/scope_list_cube_periods_lookup_twoscope

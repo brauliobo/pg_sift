@@ -58,26 +58,25 @@ enum GranuleDimCol {
 
 pub(crate) struct GranuleDimValues {
     cols: Vec<GranuleDimCol>,
+    invalid_dims: Vec<u8>,
 }
 
 impl GranuleDimValues {
     pub(crate) fn read_granule_dims(
         cfg: &SlcDimConfig,
-        b: &mut RsListCubeBuilder,
         p_ptr: *mut CScopeParts,
         s_ptr: *mut CScopeSlot,
         v: &CGranuleView,
         nr: usize,
     ) -> Result<Self, sift_host::SiftError> {
         let mut cols = Vec::with_capacity(cfg.descs.len());
+        let mut invalid_dims = Vec::new();
         unsafe {
             for d in &cfg.descs {
                 let mut phys = -1i32;
                 sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), d.leaf, false, &mut phys)?;
                 if phys < 0 {
-                    if let Some(bld) = b.inner_mut() {
-                        bld.invalidate_dim(d.dim_idx);
-                    }
+                    invalid_dims.push(d.dim_idx);
                     continue;
                 }
                 let col = if d.dim_kind == SLCD_KIND_INT {
@@ -105,15 +104,21 @@ impl GranuleDimValues {
                     GranuleDimCol::Text { dim_idx: d.dim_idx, arena, spans }
                 };
                 if !sift_pg_granule_tags_exact(v, phys, nr as u32)? {
-                    if let Some(bld) = b.inner_mut() {
-                        bld.invalidate_dim(d.dim_idx);
-                    }
+                    invalid_dims.push(d.dim_idx);
                     continue;
                 }
                 cols.push(col);
             }
         }
-        Ok(Self { cols })
+        Ok(Self { cols, invalid_dims })
+    }
+
+    pub(crate) fn apply_invalidations(&self, b: &mut RsListCubeBuilder) {
+        if let Some(bld) = b.inner_mut() {
+            for &dim_idx in &self.invalid_dims {
+                bld.invalidate_dim(dim_idx);
+            }
+        }
     }
 
     pub(crate) fn add_fact_with_dims(

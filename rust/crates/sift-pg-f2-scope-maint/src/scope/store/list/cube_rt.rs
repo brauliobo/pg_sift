@@ -351,7 +351,20 @@ unsafe fn slc_scan_grp(
                 }
             }
             if !mlcb.is_null() && owned && (ksn <= 1 || ((mem[r] as u64) % u64::from(ksn)) == u64::from(ksid)) {
-                sift_rs_slc_builder_add_fact(mlcb.cast(), gi, mem[r], mem[r], time_b, feed_strs, feed_vals);
+                if let Some(gd) = gdims {
+                    gd.add_fact_with_dims(
+                        &mut *mlcb.cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>(),
+                        gi,
+                        mem[r],
+                        mem[r],
+                        time_b,
+                        r,
+                        feed_strs,
+                        feed_vals,
+                    );
+                } else {
+                    sift_rs_slc_builder_add_fact(mlcb.cast(), gi, mem[r], mem[r], time_b, feed_strs, feed_vals);
+                }
             }
         }
         Ok(())
@@ -409,10 +422,13 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         };
         sift_rs_slc_builder_set_day_bucketed(lcb, has_list_meas);
         let dim_cfg = SlcDimConfig::detect(cfg_init, has_list_meas);
-        if let Some(ref dc) = dim_cfg
-            && !lcb.is_null()
-        {
-            dc.configure_builder(&mut *lcb.cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>());
+        if let Some(ref dc) = dim_cfg {
+            if !lcb.is_null() {
+                dc.configure_builder(&mut *lcb.cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>());
+            }
+            if !mlcb.is_null() {
+                dc.configure_builder(&mut *mlcb.cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>());
+            }
         }
         if !mlcb.is_null() {
             sift_rs_slc_builder_set_day_bucketed(mlcb.cast(), true);
@@ -550,15 +566,19 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                 }
                                 if pass {
                                     let gdims = if let Some(ref dc) = dim_cfg {
-                                        Some(GranuleDimValues::read_granule_dims(
-                                            dc,
+                                        let gd = GranuleDimValues::read_granule_dims(dc, p_ptr, p.s, &gv.v, nr)?;
+                                        gd.apply_invalidations(
                                             &mut *lcb
                                                 .cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>(),
-                                            p_ptr,
-                                            p.s,
-                                            &gv.v,
-                                            nr,
-                                        )?)
+                                        );
+                                        if !mlcb.is_null() {
+                                            gd.apply_invalidations(
+                                                &mut *mlcb
+                                                    .cast::<sift_pg_f2_storage::storage::cube::list::RsListCubeBuilder>(
+                                                    ),
+                                            );
+                                        }
+                                        Some(gd)
                                     } else {
                                         None
                                     };
@@ -705,7 +725,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(
     meta_ptr: *const SiftScopeMetaC,
     out_ptr: *mut CSiftF2ScopeLayout,
 ) -> Result<(), sift_host::SiftError> {
-    let (reader_opt, has_mlc, out) = unsafe {
+    let (reader_opt, has_mlc, mlc_has_dim, out) = unsafe {
         let (meta, out) = (&*meta_ptr, &mut *out_ptr);
         out.nlist_cubes = 0;
         if (meta.hdr.flags & SIFT_SMETA_LIST_CUBE) == 0 || meta.list_cube.len == 0 {
@@ -714,12 +734,18 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_layout_run(
         let reader_opt =
             sift_f2_cube::list_cube::ListCubeReader::open_source(ScopeSectionSlcSource { sec: meta.list_cube }).ok();
         let has_mlc = (meta.hdr.flags & SIFT_SMETA_MEMBER_LIST_CUBE) != 0 && meta.member_list_cube.len > 0;
-        (reader_opt, has_mlc, out)
+        let mlc_has_dim = has_mlc
+            && sift_f2_cube::list_cube::ListCubeReader::open_source(ScopeSectionSlcSource {
+                sec: meta.member_list_cube,
+            })
+            .ok()
+            .is_some_and(|mr| mr.has_dim());
+        (reader_opt, has_mlc, mlc_has_dim, out)
     };
     if let Some(reader) = reader_opt {
         let n = reader.groups.len().min(4);
         let has_pf = reader.is_day_bucketed() && reader.has_per_fact();
-        let has_dim = reader.has_dim();
+        let has_dim = reader.has_dim() && (!has_mlc || mlc_has_dim);
         let extra_bits =
             if has_pf { 4u8 } else { 0u8 } | if has_dim { 8u8 } else { 0u8 } | if has_mlc { 16u8 } else { 0u8 };
         out.nlist_cubes = n as u8;

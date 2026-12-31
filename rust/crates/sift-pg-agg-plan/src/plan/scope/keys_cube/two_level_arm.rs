@@ -439,7 +439,8 @@ pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Resu
                     }
                     continue;
                 }
-            } else if let Some(fd) = super::two_level_dim::match_fact_dim_expr(cand, ptr_addr(expr))? {
+            }
+            if let Some(fd) = super::two_level_dim::match_fact_dim_expr(cand, ptr_addr(expr))? {
                 if fact_dim.is_none() {
                     fact_dim = Some(fd);
                     continue;
@@ -534,8 +535,7 @@ pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Resu
                     }
                 }
             }
-            if !is_member
-                && t != ST_AGGREF
+            if t != ST_AGGREF
                 && let Some(fd) = super::two_level_dim::match_fact_dim_expr(cand, e)?
             {
                 if fact_dim.is_none() {

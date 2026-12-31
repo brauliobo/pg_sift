@@ -1,5 +1,5 @@
-use super::abi::SpecView;
-use super::summary_read::{build_lc_filters, lc_check_month_buckets, lc_emit_group};
+use super::abi::{CScopeStateTail, SpecView};
+use super::summary_read::{LcEmitDims, build_lc_filters, lc_check_month_buckets, lc_emit_group};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::core::bucket_ok;
 use crate::scope::exec::run::pg::{
@@ -21,7 +21,9 @@ use sift_f2_cube::list_cube_dim::{SLCD_DIM_INT_NULL, SLCD_KIND_INT};
 use sift_f2_cube::list_cube_pf::SiftScopeListCubePfCell;
 use sift_f2_cube::shape::{scope_day_end, scope_day_of, scope_day_start, scope_month_end, scope_month_first};
 use sift_host::SiftError;
-use sift_pg_f2_storage::storage::cube::list::{slc_read_dim_elem_key, slc_read_dim_pf_key};
+use sift_pg_f2_storage::storage::cube::list::{
+    slc_read_dim_elem_key, slc_read_dim_pf_key, slc_read_key_cells, slc_read_pf_key,
+};
 use std::collections::HashMap;
 
 pub(super) type LcArmPlan = (u8, u8, u8, Vec<u8>, Vec<LcFilterDescC>);
@@ -424,7 +426,108 @@ fn raw_dim_to_datum(
     }
 }
 
-enum DimValMapper<'a> {
+pub(super) struct LcArmSet {
+    pub(super) arms: Vec<(u8, u8, u8)>,
+    pub(super) check_sub_overlap: bool,
+    pub(super) skip_null_sub_dist_fact_base: bool,
+    pub(super) arm_plans: Vec<LcArmPlan>,
+}
+
+pub(super) struct LcFoldEnv<'a> {
+    pub(super) sp: &'a CScopeSpec,
+    pub(super) w: &'a ScopeMonthWindowC,
+    pub(super) time_grain: u32,
+    pub(super) setup: &'a LcRunSetup,
+    pub(super) arms: &'a LcArmSet,
+}
+
+pub(super) fn build_lc_arm_set<S: SlcRangeSource>(
+    sp: &CScopeSpec,
+    reader: &ListCubeReader<S>,
+    setup: &LcRunSetup,
+    flts: &[LcFilterDescC],
+) -> LcArmSet {
+    let (arms, check_sub_overlap, skip_null_sub_dist_fact_base, arm_plans) =
+        build_lc_arm_plans(sp, reader, setup.gi, setup.pf_str_mask, &setup.rollup_arms, &setup.aggs, flts);
+    LcArmSet { arms, check_sub_overlap, skip_null_sub_dist_fact_base, arm_plans }
+}
+
+pub(super) fn fold_plain_key<S: SlcRangeSource>(
+    st: &mut CScopeStateTail,
+    reader: &ListCubeReader<S>,
+    env: &LcFoldEnv<'_>,
+    tab: &mut ListCubeExecTable,
+    sk: i64,
+) -> bool {
+    if env.setup.need_elem {
+        let Ok(cells) = slc_read_key_cells(reader, sk) else {
+            st.inexact = true;
+            return false;
+        };
+        if !cells.is_empty() {
+            let lc_cells: Vec<LcCellC> = cells.into_iter().map(to_lc_cell).collect();
+            fold_elem_arms(
+                tab,
+                sk,
+                &lc_cells,
+                env.w.ranged,
+                env.setup.t_lo,
+                env.setup.t_hi,
+                env.sp,
+                env.time_grain,
+                &env.arms.arm_plans,
+                &env.setup.aggs,
+                env.setup.is_day,
+            );
+        }
+    }
+    if env.setup.need_pf {
+        let Ok(pf_opt) = slc_read_pf_key(reader, sk) else {
+            st.inexact = true;
+            return false;
+        };
+        if let Some(pk) = pf_opt
+            && !fold_pf_arms(
+                tab,
+                sk,
+                &pk.members,
+                &pk.cells,
+                env.w.ranged,
+                env.setup.t_lo,
+                env.setup.t_hi,
+                env.sp,
+                env.time_grain,
+                env.arms.check_sub_overlap,
+                env.arms.skip_null_sub_dist_fact_base,
+                &env.arms.arm_plans,
+                &env.setup.aggs,
+                env.setup.val_nn_vidx,
+                &mut st.fallback,
+            )
+        {
+            st.inexact = true;
+            return false;
+        }
+    }
+    true
+}
+
+pub(super) struct LcDimTarget {
+    pub(super) dim_idx: u8,
+    pub(super) dim_kind: u8,
+    pub(super) out_type: Oid,
+    pub(super) is_derived: bool,
+    pub(super) dim_dict_owned: Vec<Vec<u8>>,
+}
+
+pub(super) struct LcDimFoldEnv<'a> {
+    pub(super) base: LcFoldEnv<'a>,
+    pub(super) target_dim_idx: u8,
+    pub(super) dim_kind: u8,
+    pub(super) dim_dict: &'a [&'a [u8]],
+}
+
+pub(super) enum DimValMapper<'a> {
     Plain {
         dim_kind: u8,
         out_type: Oid,
@@ -441,6 +544,25 @@ enum DimValMapper<'a> {
 }
 
 impl<'a> DimValMapper<'a> {
+    pub(super) fn new(target: &LcDimTarget, dim_dict: &'a [&'a [u8]]) -> Self {
+        if target.is_derived {
+            Self::Derived {
+                raw_to_id: HashMap::new(),
+                outputs: Vec::new(),
+                hash_buckets: HashMap::new(),
+                null_id: None,
+            }
+        } else {
+            Self::Plain {
+                dim_kind: target.dim_kind,
+                out_type: target.out_type,
+                dim_dict,
+                raw_to_id: HashMap::new(),
+                id_to_raw: Vec::new(),
+            }
+        }
+    }
+
     fn map_raw(
         &mut self,
         raw_val: i64,
@@ -498,7 +620,7 @@ impl<'a> DimValMapper<'a> {
         }
     }
 
-    fn emit_datum(
+    pub(super) fn emit_datum(
         &self,
         eval_id: usize,
         to_text: &mut impl FnMut(&[u8]) -> Result<Datum, SiftError>,
@@ -512,6 +634,214 @@ impl<'a> DimValMapper<'a> {
     }
 }
 
+pub(super) unsafe fn prepare_lc_dim_target<S: SlcRangeSource>(
+    st: &mut CScopeStateTail,
+    sp: &CScopeSpec,
+    reader: &ListCubeReader<S>,
+) -> Option<LcDimTarget> {
+    unsafe {
+        if sp.ngroup_dims != 1 || sp.dim_groups.is_null() {
+            st.inexact = true;
+            st.fallback = c"list cube dim requires a single scope dimension".as_ptr();
+            return None;
+        }
+        if !reader.is_day_bucketed() || !reader.has_dim() {
+            st.inexact = true;
+            st.fallback = c"list cube dim section is unavailable".as_ptr();
+            return None;
+        }
+        let dg = *sp.dim_groups;
+        if dg.join != -1 && dg.join != -2 {
+            st.inexact = true;
+            st.fallback = c"list cube dim join is unsupported".as_ptr();
+            return None;
+        }
+        let Some(dim_desc) =
+            reader.dim_descs().and_then(|ds| ds.iter().find(|d| i32::from(d.dim_idx) == dg.dim)).copied()
+        else {
+            st.inexact = true;
+            st.fallback = c"list cube dim descriptor is missing".as_ptr();
+            return None;
+        };
+        if !dim_desc.is_complete() {
+            st.inexact = true;
+            st.fallback = c"list cube dim descriptor is incomplete".as_ptr();
+            return None;
+        }
+        if dg.join == -2 && (st.dim_ext.derived.is_null() || st.dim_ext.groups.is_null()) {
+            st.inexact = true;
+            st.fallback = c"list cube derived dim state not initialized".as_ptr();
+            return None;
+        }
+        let Ok(dim_dict_owned) = reader.read_dim_dict() else {
+            st.inexact = true;
+            return None;
+        };
+        Some(LcDimTarget {
+            dim_idx: dim_desc.dim_idx,
+            dim_kind: dim_desc.dim_kind,
+            out_type: dg.r#type,
+            is_derived: dg.join == -2,
+            dim_dict_owned,
+        })
+    }
+}
+
+pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
+    st: &mut CScopeStateTail,
+    reader: &ListCubeReader<S>,
+    env: &LcDimFoldEnv<'_>,
+    mapper: &mut DimValMapper<'_>,
+    tables: &mut Vec<ListCubeExecTable>,
+    sk: i64,
+) -> Result<bool, SiftError> {
+    unsafe {
+        let stride = env.base.setup.aggs.len().max(1);
+        let mut to_text = |s: &[u8]| cstring_to_text(s.as_ptr().cast(), s.len() as i32);
+        let mut map_dim_val = |mapper: &mut DimValMapper<'_>, raw_val: i64| -> Result<usize, SiftError> {
+            mapper.map_raw(
+                raw_val,
+                |rv| {
+                    let (dd, grp) = (&*st.dim_ext.derived, &*st.dim_ext.groups);
+                    two_slot_op(dd.slot.cast(), -1, 0, 0)?;
+                    for &inp in crate::guard::opt_slice(dd.inputs, dd.ninputs.max(0) as usize) {
+                        let (val, n) = raw_dim_to_datum(env.dim_kind, rv, inp.in_type, env.dim_dict, &mut to_text)?;
+                        if !n {
+                            two_slot_op(dd.slot.cast(), inp.dim, 0, val as i64)?;
+                        }
+                    }
+                    two_slot_op(dd.slot.cast(), 0, 1, 0)?;
+                    let (mut res, isnull) = eval_expr(dd.state.cast(), dd.ectx.cast())?;
+                    if !isnull && !grp.typbyval {
+                        res = datum_copy(res, false, grp.typlen)?.0;
+                    }
+                    reset_expression_context(dd.ectx.cast());
+                    Ok((res, isnull))
+                },
+                |d| {
+                    let grp = &*st.dim_ext.groups;
+                    hash1_coll(grp.hash.cast(), grp.coll, d)
+                },
+                |a, b| {
+                    let grp = &*st.dim_ext.groups;
+                    eq2_coll(grp.eq.cast(), grp.coll, a, b)
+                },
+            )
+        };
+        if env.base.setup.need_elem {
+            let Ok(cells) = slc_read_dim_elem_key(reader, sk) else {
+                st.inexact = true;
+                return Ok(false);
+            };
+            let mut by_eval: HashMap<usize, Vec<LcCellC>> = HashMap::new();
+            for dc in cells {
+                if dc.dim_idx == env.target_dim_idx {
+                    let eval_id = map_dim_val(mapper, dc.dim_val)?;
+                    by_eval.entry(eval_id).or_default().push(to_lc_cell(dc.cell));
+                }
+            }
+            for (eval_id, lc_cells) in by_eval {
+                while tables.len() <= eval_id {
+                    tables.push(ListCubeExecTable::new(stride));
+                }
+                fold_elem_arms(
+                    &mut tables[eval_id],
+                    sk,
+                    &lc_cells,
+                    env.base.w.ranged,
+                    env.base.setup.t_lo,
+                    env.base.setup.t_hi,
+                    env.base.sp,
+                    env.base.time_grain,
+                    &env.base.arms.arm_plans,
+                    &env.base.setup.aggs,
+                    true,
+                );
+            }
+        }
+        if env.base.setup.need_pf {
+            let Ok(pf_opt) = slc_read_dim_pf_key(reader, sk) else {
+                st.inexact = true;
+                return Ok(false);
+            };
+            if let Some(pk) = pf_opt {
+                let mut by_eval: HashMap<usize, Vec<SiftScopeListCubePfCell>> = HashMap::new();
+                for dc in pk.cells {
+                    if dc.dim_idx == env.target_dim_idx {
+                        let eval_id = map_dim_val(mapper, dc.dim_val)?;
+                        by_eval.entry(eval_id).or_default().push(dc.cell);
+                    }
+                }
+                for (eval_id, pf_cells) in by_eval {
+                    while tables.len() <= eval_id {
+                        tables.push(ListCubeExecTable::new(stride));
+                    }
+                    if !fold_pf_arms(
+                        &mut tables[eval_id],
+                        sk,
+                        &pk.members,
+                        &pf_cells,
+                        env.base.w.ranged,
+                        env.base.setup.t_lo,
+                        env.base.setup.t_hi,
+                        env.base.sp,
+                        env.base.time_grain,
+                        env.base.arms.check_sub_overlap,
+                        env.base.arms.skip_null_sub_dist_fact_base,
+                        &env.base.arms.arm_plans,
+                        &env.base.setup.aggs,
+                        env.base.setup.val_nn_vidx,
+                        &mut st.fallback,
+                    ) {
+                        st.inexact = true;
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+}
+
+pub(super) struct LcDimEmitCtx<'a> {
+    pub(super) dict: &'a [&'a [u8]],
+    pub(super) stride: usize,
+    pub(super) lookup_vals: &'a [Datum],
+    pub(super) lookup_nulls: &'a [bool],
+}
+
+pub(super) unsafe fn emit_dim_tables(
+    st_ptr: *mut sift_abi::PgCustomScanState,
+    tables: &[ListCubeExecTable],
+    mapper: &DimValMapper<'_>,
+    ctx: &LcDimEmitCtx<'_>,
+    seen_buckets: &mut Vec<i32>,
+) -> Result<(), SiftError> {
+    let mut to_text = |s: &[u8]| unsafe { cstring_to_text(s.as_ptr().cast(), s.len() as i32) };
+    for (eval_id, tab) in tables.iter().enumerate() {
+        if tab.keys.is_empty() {
+            continue;
+        }
+        let dim_out = mapper.emit_datum(eval_id, &mut to_text)?;
+        for (i, gk) in tab.keys.iter().enumerate() {
+            let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);
+            unsafe {
+                lc_emit_group(
+                    st_ptr,
+                    gk,
+                    &tab.aggs[i * ctx.stride..(i + 1) * ctx.stride],
+                    dm,
+                    false,
+                    ctx.dict,
+                    LcEmitDims { dim_out: Some(dim_out), lookup_vals: ctx.lookup_vals, lookup_nulls: ctx.lookup_nulls },
+                )?;
+            }
+            seen_buckets.push(gk.bucket);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
     st_ptr: *mut sift_abi::PgCustomScanState,
     reader: &ListCubeReader<S>,
@@ -522,114 +852,38 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
-        if sp.ngroup_dims != 1 || sp.dim_groups.is_null() {
-            st.inexact = true;
-            st.fallback = c"list cube dim requires a single scope dimension".as_ptr();
-            return Ok(false);
-        }
         if !clean && !w.empty {
             st.inexact = true;
             st.fallback = c"list cube dim requires clean summary".as_ptr();
             return Ok(false);
         }
-        if !reader.is_day_bucketed() || !reader.has_dim() {
-            st.inexact = true;
-            st.fallback = c"list cube dim section is unavailable".as_ptr();
-            return Ok(false);
-        }
-        let dg = *sp.dim_groups;
-        if dg.join != -1 && dg.join != -2 {
-            st.inexact = true;
-            st.fallback = c"list cube dim join is unsupported".as_ptr();
-            return Ok(false);
-        }
-        let Some(dim_desc) =
-            reader.dim_descs().and_then(|ds| ds.iter().find(|d| i32::from(d.dim_idx) == dg.dim)).copied()
-        else {
-            st.inexact = true;
-            st.fallback = c"list cube dim descriptor is missing".as_ptr();
+        let Some(target) = prepare_lc_dim_target(st, sp, reader) else {
             return Ok(false);
         };
-        if !dim_desc.is_complete() {
-            st.inexact = true;
-            st.fallback = c"list cube dim descriptor is incomplete".as_ptr();
-            return Ok(false);
-        }
-        let Some(LcRunSetup {
-            gi, t_lo, t_hi, rollup_arms, aggs, need_pf, need_elem, pf_str_mask, val_nn_vidx, ..
-        }) = prepare_lc_run(sp, reader, w, &mut st.inexact, &mut st.fallback)
-        else {
+        let Some(setup) = prepare_lc_run(sp, reader, w, &mut st.inexact, &mut st.fallback) else {
             return Ok(false);
         };
-        let (Ok(dict_owned), Ok(dim_dict_owned)) = (reader.read_dict(), reader.read_dim_dict()) else {
+        let Ok(dict_owned) = reader.read_dict() else {
             st.inexact = true;
             return Ok(false);
         };
         let dict: Vec<&[u8]> = dict_owned.iter().map(Vec::as_slice).collect();
-        let dim_dict: Vec<&[u8]> = dim_dict_owned.iter().map(Vec::as_slice).collect();
-        if dg.join == -2 && (st.dim_ext.derived.is_null() || st.dim_ext.groups.is_null()) {
-            st.inexact = true;
-            st.fallback = c"list cube derived dim state not initialized".as_ptr();
-            return Ok(false);
-        }
+        let dim_dict: Vec<&[u8]> = target.dim_dict_owned.iter().map(Vec::as_slice).collect();
 
-        let target_dim_idx = dim_desc.dim_idx;
         let bound = sp.key_given || sp.key_rel;
-        let stride = aggs.len().max(1);
+        let stride = setup.aggs.len().max(1);
         let work_cx = pg_mcxt_create(ptr::null_mut(), c"sift scope list cube dim run".as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx);
         let res = (|| -> Result<bool, SiftError> {
             let flts = build_lc_filters(sp, &dict);
-            let (arms, check_sub_overlap, skip_null_sub_dist_fact_base, arm_plans) =
-                build_lc_arm_plans(sp, reader, gi, pf_str_mask, &rollup_arms, &aggs, &flts);
-            let mut mapper = if dg.join == -2 {
-                DimValMapper::Derived {
-                    raw_to_id: HashMap::new(),
-                    outputs: Vec::new(),
-                    hash_buckets: HashMap::new(),
-                    null_id: None,
-                }
-            } else {
-                DimValMapper::Plain {
-                    dim_kind: dim_desc.dim_kind,
-                    out_type: dg.r#type,
-                    dim_dict: &dim_dict,
-                    raw_to_id: HashMap::new(),
-                    id_to_raw: Vec::new(),
-                }
+            let arm_set = build_lc_arm_set(sp, reader, &setup, &flts);
+            let env = LcDimFoldEnv {
+                base: LcFoldEnv { sp, w, time_grain: st.time_grain, setup: &setup, arms: &arm_set },
+                target_dim_idx: target.dim_idx,
+                dim_kind: target.dim_kind,
+                dim_dict: &dim_dict,
             };
-            let mut to_text = |s: &[u8]| cstring_to_text(s.as_ptr().cast(), s.len() as i32);
-            let mut map_dim_val = |mapper: &mut DimValMapper<'_>, raw_val: i64| -> Result<usize, SiftError> {
-                mapper.map_raw(
-                    raw_val,
-                    |rv| {
-                        let (dd, grp) = (&*st.dim_ext.derived, &*st.dim_ext.groups);
-                        two_slot_op(dd.slot.cast(), -1, 0, 0)?;
-                        for &inp in crate::guard::opt_slice(dd.inputs, dd.ninputs.max(0) as usize) {
-                            let (val, n) =
-                                raw_dim_to_datum(dim_desc.dim_kind, rv, inp.in_type, &dim_dict, &mut to_text)?;
-                            if !n {
-                                two_slot_op(dd.slot.cast(), inp.dim, 0, val as i64)?;
-                            }
-                        }
-                        two_slot_op(dd.slot.cast(), 0, 1, 0)?;
-                        let (mut res, isnull) = eval_expr(dd.state.cast(), dd.ectx.cast())?;
-                        if !isnull && !grp.typbyval {
-                            res = datum_copy(res, false, grp.typlen)?.0;
-                        }
-                        reset_expression_context(dd.ectx.cast());
-                        Ok((res, isnull))
-                    },
-                    |d| {
-                        let grp = &*st.dim_ext.groups;
-                        hash1_coll(grp.hash.cast(), grp.coll, d)
-                    },
-                    |a, b| {
-                        let grp = &*st.dim_ext.groups;
-                        eq2_coll(grp.eq.cast(), grp.coll, a, b)
-                    },
-                )
-            };
+            let mut mapper = DimValMapper::new(&target, &dim_dict);
             let mut tables: Vec<ListCubeExecTable> = Vec::new();
             if !w.empty {
                 let niter = if bound { keys.len() } else { reader.hdr.nkeys as usize };
@@ -640,76 +894,8 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
                         return Ok(false);
                     };
                     st.keys_read += 1;
-                    if need_elem {
-                        let Ok(cells) = slc_read_dim_elem_key(reader, sk) else {
-                            st.inexact = true;
-                            return Ok(false);
-                        };
-                        let mut by_eval: HashMap<usize, Vec<LcCellC>> = HashMap::new();
-                        for dc in cells {
-                            if dc.dim_idx == target_dim_idx {
-                                let eval_id = map_dim_val(&mut mapper, dc.dim_val)?;
-                                by_eval.entry(eval_id).or_default().push(to_lc_cell(dc.cell));
-                            }
-                        }
-                        for (eval_id, lc_cells) in by_eval {
-                            while tables.len() <= eval_id {
-                                tables.push(ListCubeExecTable::new(stride));
-                            }
-                            fold_elem_arms(
-                                &mut tables[eval_id],
-                                sk,
-                                &lc_cells,
-                                w.ranged,
-                                t_lo,
-                                t_hi,
-                                sp,
-                                st.time_grain,
-                                &arm_plans,
-                                &aggs,
-                                true,
-                            );
-                        }
-                    }
-                    if need_pf {
-                        let Ok(pf_opt) = slc_read_dim_pf_key(reader, sk) else {
-                            st.inexact = true;
-                            return Ok(false);
-                        };
-                        if let Some(pk) = pf_opt {
-                            let mut by_eval: HashMap<usize, Vec<SiftScopeListCubePfCell>> = HashMap::new();
-                            for dc in pk.cells {
-                                if dc.dim_idx == target_dim_idx {
-                                    let eval_id = map_dim_val(&mut mapper, dc.dim_val)?;
-                                    by_eval.entry(eval_id).or_default().push(dc.cell);
-                                }
-                            }
-                            for (eval_id, pf_cells) in by_eval {
-                                while tables.len() <= eval_id {
-                                    tables.push(ListCubeExecTable::new(stride));
-                                }
-                                if !fold_pf_arms(
-                                    &mut tables[eval_id],
-                                    sk,
-                                    &pk.members,
-                                    &pf_cells,
-                                    w.ranged,
-                                    t_lo,
-                                    t_hi,
-                                    sp,
-                                    st.time_grain,
-                                    check_sub_overlap,
-                                    skip_null_sub_dist_fact_base,
-                                    &arm_plans,
-                                    &aggs,
-                                    val_nn_vidx,
-                                    &mut st.fallback,
-                                ) {
-                                    st.inexact = true;
-                                    return Ok(false);
-                                }
-                            }
-                        }
+                    if !fold_dim_key(st, reader, &env, &mut mapper, &mut tables, sk)? {
+                        return Ok(false);
                     }
                 }
             }
@@ -720,30 +906,28 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
                 }
             }
             let mut seen_buckets: Vec<i32> = Vec::new();
-            for (eval_id, tab) in tables.iter().enumerate() {
-                if tab.keys.is_empty() {
-                    continue;
-                }
-                let dim_out = mapper.emit_datum(eval_id, &mut to_text)?;
-                for (i, gk) in tab.keys.iter().enumerate() {
-                    let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);
+            emit_dim_tables(
+                st_ptr,
+                &tables,
+                &mapper,
+                &LcDimEmitCtx { dict: &dict, stride, lookup_vals: &[], lookup_nulls: &[] },
+                &mut seen_buckets,
+            )?;
+            let ok = emit_empty_lc_if_needed(
+                &EmptyLcCtx { sp, w, has_overall: arm_set.arms.iter().any(|&(_, m, _)| m == 0), stride },
+                &seen_buckets,
+                |b| bucket_ok(sp, st.time_grain, b),
+                |gk, zeros| {
                     lc_emit_group(
                         st_ptr,
                         gk,
-                        &tab.aggs[i * stride..(i + 1) * stride],
-                        dm,
-                        false,
+                        zeros,
+                        0,
+                        true,
                         &dict,
-                        Some(dim_out),
-                    )?;
-                    seen_buckets.push(gk.bucket);
-                }
-            }
-            let ok = emit_empty_lc_if_needed(
-                &EmptyLcCtx { sp, w, has_overall: arms.iter().any(|&(_, m, _)| m == 0), stride },
-                &seen_buckets,
-                |b| bucket_ok(sp, st.time_grain, b),
-                |gk, zeros| lc_emit_group(st_ptr, gk, zeros, 0, true, &dict, Some((0, true))),
+                        LcEmitDims { dim_out: Some((0, true)), ..Default::default() },
+                    )
+                },
             )?;
             st.inexact |= !ok;
             Ok(ok)

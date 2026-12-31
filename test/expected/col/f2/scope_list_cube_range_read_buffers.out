@@ -282,9 +282,9 @@ GROUP BY period, cat, sub
 ORDER BY 1, 2, 3 NULLS LAST
 $q$ AS q1 \gset
 SELECT pg_temp.check_range_read('case1_group_slc1_slpf', :'q1');
-                                    check_range_read                                    
-----------------------------------------------------------------------------------------
- case1_group_slc1_slpf: TOO_MANY_BUFFERS summary_bufs=54 plan_bufs=475 total_blocks=405
+     check_range_read      
+---------------------------
+ case1_group_slc1_slpf: ok
 (1 row)
 
 -- Case 2: 1-group SLCD fact-dim query (GROUP BY f.dim1)
@@ -388,7 +388,7 @@ $q$ AS q2 \gset
 SELECT pg_temp.check_range_read('case2_group_slcd_dim1', :'q2');
                                     check_range_read                                    
 ----------------------------------------------------------------------------------------
- case2_group_slcd_dim1: TOO_MANY_BUFFERS summary_bufs=56 plan_bufs=107 total_blocks=405
+ case2_group_slcd_dim1: TOO_MANY_BUFFERS summary_bufs=56 plan_bufs=107 total_blocks=503
 (1 row)
 
 -- Case 3: 1-member filtered MATERIALIZED member CTE (member_list_cube)
