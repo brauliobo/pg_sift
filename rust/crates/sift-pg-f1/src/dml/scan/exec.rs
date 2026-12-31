@@ -653,16 +653,6 @@ pub unsafe extern "C" fn sift_tbl_filter_page(
         })
     }
 }
-pub unsafe fn sift_tbl_filter_page_vers(
-    rel: *mut HostRel,
-    ss: &CSiftTblScanState,
-    vblock: u32,
-    offmask: *mut u64,
-    chain: bool,
-) -> c_int {
-    // SAFETY: caller upholds `filter_page_vers_rs` and passes a valid `SIFT_OFFMASK_WORDS`-word mask.
-    unsafe { tbl_pg_val(rel, || filter_page_vers_rs(&*rel, ss, vblock, &mut *offmask.cast(), chain)) }
-}
 pub unsafe extern "C" fn sift_tbl_chains(rel: *mut HostRel) -> *const c_void {
     // SAFETY: PostgreSQL passes an open relation.
     unsafe {

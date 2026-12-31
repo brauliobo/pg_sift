@@ -439,11 +439,6 @@ pub(crate) fn close_wbuf(rel: *mut HostRel, st: &F1TblRel, minpages: u32) -> Res
     let _ = create_wbuf(rel, st, act_gen, 0)?;
     Ok(())
 }
-#[cfg(feature = "testing")]
-pub(crate) fn close_wbuf_rs(rel: *mut HostRel, st: *mut HostTableState, minpages: u32) -> Result<(), SiftError> {
-    // SAFETY: caller passes the live state of `rel`.
-    close_wbuf(rel, unsafe { F1TblRel::from_host(st) }, minpages)
-}
 fn lock_buf_page_meta(
     rel: *mut HostRel,
     blk: u32,
@@ -649,24 +644,9 @@ pub(crate) fn append(
         st.tgt_blk.set(INVALID_BLOCK_NUMBER);
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn append_rs(
-    rel: *mut HostRel,
-    st: *mut HostTableState,
-    mtup: *mut c_void,
-    xmin: u32,
-    cmin: u32,
-    token: u32,
-    tid_out: &mut CItemPointerData,
-    update: *mut c_void,
-) -> Result<(), SiftError> {
-    // SAFETY: caller passes live state `st` and either null or a live `CSiftTomb` in `update`.
-    let (st, upd) = unsafe { (F1TblRel::from_host(st), update.cast::<CSiftTomb>().as_mut()) };
-    append(rel, st, mtup, xmin, cmin, token, tid_out, upd)
-}
 pub(crate) use crate::dml::core_fetch::{
-    fetch_lazy_rs, fetch_row_rs, free_row_rs, read_wbuf_page_copy_rs, rec_row, rec_version, slot_locate_rs,
-    store_tuple_free_rs, write_overflow_rs,
+    fetch_row_rs, free_row_rs, read_wbuf_page_copy_rs, rec_row, rec_version, slot_locate_rs, store_tuple_free_rs,
+    write_overflow_rs,
 };
 pub(super) fn tid_exhausted(rel: *mut HostRel) -> SiftError {
     // SAFETY: `rel` is open.

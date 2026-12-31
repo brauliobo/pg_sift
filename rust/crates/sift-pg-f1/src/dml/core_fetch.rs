@@ -224,15 +224,6 @@ pub(crate) fn fetch_row_rs(
     // SAFETY: caller passes the live state of `rel`.
     fetch_row(rel, unsafe { F1TblRel::from_host(st) }, tid, rv, false)
 }
-pub(crate) fn fetch_lazy_rs(
-    rel: *mut HostRel,
-    st: *mut HostTableState,
-    tid: CItemPointerData,
-    rv: &mut CSiftTblRowVer,
-) -> Result<bool, SiftError> {
-    // SAFETY: caller passes the live state of `rel`.
-    fetch_row(rel, unsafe { F1TblRel::from_host(st) }, tid, rv, true)
-}
 pub(crate) fn fetch_tuple(
     rel: *mut HostRel,
     st: &F1TblRel,

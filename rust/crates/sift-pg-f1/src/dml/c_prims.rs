@@ -124,11 +124,7 @@ pub mod dir_off {
 }
 pub(crate) mod col_off {
     pub const COLUMN_VECTOR_DICT_OFFSET: usize = 32;
-    pub const VEC_VOFF: usize = 40;
-    pub const VEC_VBYTES: usize = 48;
     pub const VEC_NULLS: usize = 56;
-    pub const VEC_OVF: usize = 64;
-    pub const UNIT_NROWS: usize = 12;
     pub const SCHEMA_NCOLS: usize = 0;
     pub const SCHEMA_COLS: usize = 16;
     pub const SCHEMA_HASH: usize = 40;
@@ -142,8 +138,6 @@ pub(crate) mod col_off {
     pub const DEF_PATH: usize = 16;
     pub const SEG_SCHEMA: usize = 304;
     pub const SEG_NSB: usize = 312;
-    pub const SEG_SBDIR: usize = 320;
-    pub const SBDIR_ELEM: usize = 32;
     pub const VAL_SIZE: usize = 48;
     pub const VAL_V: usize = 0;
     pub const VAL_ISNULL: usize = 24;
