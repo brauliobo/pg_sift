@@ -30,7 +30,8 @@ use crate::scope::exec::run::core::{
 use crate::scope::exec::run::exec::{add_row, emit_row, list_cube_run, read_summary};
 use crate::scope::exec::run::pg::{
     count_index_scan, css_meta, fallback_reason, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset,
-    planned_key_map, reads_own_changes, rel_close, rel_open, scope_open_summary, scube_free, scube_none,
+    planned_key_map, reads_own_changes, rel_close, rel_open, release_relation, scope_open_summary, scube_free,
+    scube_none,
     start_memory_tracking, state_tail, tz_is_utc,
 };
 use crate::scope::store::open::{KeyCodes, OpenScope};
@@ -101,13 +102,14 @@ impl Default for OpenSource<'_> {
 }
 
 unsafe fn open_nth_source(
-    st_ptr: *mut PgCustomScanState,
-    estate: *mut PgExecutorState,
+    st_ref: &mut PgCustomScanState,
+    estate: &mut PgExecutorState,
     saved: SavedSource,
     idx: i32,
     span: ScopeSpanC,
     os: &mut OpenSource<'_>,
 ) -> Result<bool, SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         let spec_p = list_nth(st.scopes.cast(), idx).cast::<CScopeSpec>();
@@ -133,7 +135,7 @@ unsafe fn open_nth_source(
         let rid = (*st.rel).oid();
         crate::host::sift_errctx_push(&mut ctx, rid);
         let res = (|| -> Result<bool, SiftError> {
-            if reads_own_changes(&*estate) {
+            if reads_own_changes(estate) {
                 st.fallback = c"REPEATABLE READ after own DML".as_ptr();
                 return Ok(false);
             }
@@ -179,10 +181,11 @@ unsafe fn open_nth_source(
 }
 
 unsafe fn read_one_source(
-    st_ptr: *mut PgCustomScanState,
+    st_ref: &mut PgCustomScanState,
     w: &ScopeMonthWindowC,
     os: &mut OpenSource<'_>,
 ) -> Result<bool, SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         let Some(open) = os.sc.as_mut() else { return Ok(false) };
@@ -215,13 +218,13 @@ unsafe fn read_one_source(
                 if sp.has_dim_usage || sp.nlookups > 0 {
                     let use_ext = dim_ext_needed(sp) || st.time_grain != GRAIN_MONTH;
                     let rc = dim_prepare_common(
-                        st_ptr,
+                        st_ref,
                         sp,
                         sc,
                         &mut st.dx,
                         if use_ext { Some(&mut st.dim_ext) } else { None },
                         false,
-                        st.query_cx.cast(),
+                        st.query_cx.cast::<HostMemCtx>().as_ref(),
                         &mut st.derived,
                     )?;
                     if rc == 0 {
@@ -253,20 +256,20 @@ unsafe fn read_one_source(
             let mut ok = if overflow {
                 st.buf_cubes = true;
                 st.npending = 0;
-                let r1 = read_summary(st_ptr, sc, w, &os.keys);
+                let r1 = read_summary(st_ref, sc, w, &os.keys);
                 st.buf_cubes = false;
                 let mut ok_ovf = r1?;
                 if ok_ovf {
                     let pending = crate::guard::opt_slice(st.pcubes, st.npending.max(0) as usize);
                     ok_ovf = collect_active_fks(sp, pending, &mut st.dim_ext)?
                         && dim_prepare_common(
-                            st_ptr,
+                            st_ref,
                             sp,
                             sc,
                             &mut st.dx,
                             Some(&mut st.dim_ext),
                             true,
-                            st.query_cx.cast(),
+                            st.query_cx.cast::<HostMemCtx>().as_ref(),
                             &mut st.derived,
                         )? == 1;
                 }
@@ -276,21 +279,22 @@ unsafe fn read_one_source(
                     let pc = &*st.pcubes.add(i);
                     if emit_res.is_ok() && ok_ovf && !st.inexact {
                         let (pk, pm) = (*st.pkey.add(i), *st.pmonth.add(i));
-                        emit_res = add_row(st_ptr, pc, pk, pm);
+                        emit_res = add_row(st_ref, pc, pk, pm);
                     }
                     scube_free(&mut *st.pcubes.add(i));
                 }
                 emit_res?;
                 ok_ovf && !st.inexact
             } else if sp.list_cube {
-                list_cube_run(st_ptr, sc, w, &os.keys)?
+                list_cube_run(st_ref, sc, w, &os.keys)?
             } else if sp.topk {
                 let scan_sp = &*st.scan_spec;
-                topk_run(
-                    st_ptr,
+                let mut fb = None;
+                let r = topk_run(
+                    st_ref,
                     sp,
                     scan_sp,
-                    st.rel,
+                    &*st.rel,
                     sc,
                     st.km,
                     st.limit,
@@ -303,10 +307,14 @@ unsafe fn read_one_source(
                     &mut st.nrows,
                     &mut st.cap_rows,
                     &mut st.heap_fetches,
-                    &mut st.fallback,
-                )?
+                    &mut fb,
+                )?;
+                if let Some(msg) = fb {
+                    st.fallback = msg.as_ptr();
+                }
+                r
             } else {
-                read_summary(st_ptr, sc, w, &os.keys)?
+                read_summary(st_ref, sc, w, &os.keys)?
             };
             if st.keys_read > os.keys_read {
                 os.keys_read = st.keys_read;
@@ -323,21 +331,21 @@ unsafe fn read_one_source(
 }
 
 unsafe fn read_open_sources(
-    st_ptr: *mut PgCustomScanState,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    st_ref: &mut PgCustomScanState,
+    spec: &CScopeSpec,
     opened: &mut [OpenSource<'_>],
     w: &ScopeMonthWindowC,
 ) -> Result<bool, SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         let saved = SavedSource { spec: st.spec, rel: st.rel, km: st.km };
-        let mut merge =
-            if opened.len() == 1 { None } else { Some(ScopeMerge::new(spec.cast::<CScopeSpec>().as_ref())?) };
+        let mut merge = if opened.len() == 1 { None } else { Some(ScopeMerge::new(Some(spec))?) };
         st.merge = merge.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
         st.w_cur = w;
         let mut read = Ok(true);
         for os in opened.iter_mut() {
-            read = read_one_source(st_ptr, w, os);
+            read = read_one_source(st_ref, w, os);
             if !matches!(read, Ok(true)) {
                 break;
             }
@@ -352,10 +360,10 @@ unsafe fn read_open_sources(
             Some(merge) if ok => {
                 let dset1_meas = merge.dset1_meas();
                 st.dset1_meas = dset1_meas;
-                merge.emit(|key, month, cube, _| emit_row(st_ptr, key, month, cube)).and_then(|()| {
+                merge.emit(|key, month, cube, _| emit_row(&mut *st_ptr, key, month, cube)).and_then(|()| {
                     let scalar = SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar());
                     if dset1_meas != -2 && !st.inexact && st.nrows == 0 && scalar {
-                        emit_row(st_ptr, 0, 0, &*scube_none())?;
+                        emit_row(st_ref, 0, 0, &*scube_none())?;
                     }
                     Ok(!st.inexact)
                 })
@@ -369,10 +377,11 @@ unsafe fn read_open_sources(
 }
 
 unsafe fn close_sources(
-    st_ptr: *mut PgCustomScanState,
+    st_ref: &mut PgCustomScanState,
     saved: SavedSource,
     opened: &mut [OpenSource<'_>],
 ) -> Result<(), SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         let mut closed = Ok(());
@@ -402,18 +411,21 @@ unsafe fn close_sources(
 }
 
 unsafe fn finish_run(
-    st_ptr: *mut PgCustomScanState,
+    st_ref: &mut PgCustomScanState,
     from_summary: bool,
-    fallback: *const ::core::ffi::c_char,
-    open_cx: *mut HostMemCtx,
-    period_cx: *mut HostMemCtx,
+    fallback: Option<&'static ::core::ffi::CStr>,
+    open_cx: Option<sift_pg_base::pg::PgMemCtx<'_>>,
+    period_cx: Option<sift_pg_base::pg::PgMemCtx<'_>>,
     mcxt: sift_pg_base::pg::PgMcxtGuard,
 ) {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         st.from_summary = from_summary;
-        if !fallback.is_null() && st.fallback.is_null() {
-            st.fallback = fallback;
+        if let Some(msg) = fallback
+            && st.fallback.is_null()
+        {
+            st.fallback = msg.as_ptr();
         }
         if !st.from_summary && st.fallback.is_null() {
             let spec_v = SpecView::from_ptr(st.spec);
@@ -423,16 +435,13 @@ unsafe fn finish_run(
         }
         let _ = crate::host::sift_mem_used((&raw mut st.mt).cast());
         drop(mcxt);
-        if !period_cx.is_null() && period_cx != st.rcx {
-            pg_mcxt_delete(period_cx);
-        }
-        if !open_cx.is_null() {
-            pg_mcxt_delete(open_cx);
-        }
+        drop(period_cx);
+        drop(open_cx);
     }
 }
 
-unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutorState) -> Result<(), SiftError> {
+unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &mut PgExecutorState) -> Result<(), SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         let spec_p = st.spec;
@@ -443,27 +452,22 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
             || spec.month_utc
             || crate::f2::cube::cube::sift_scope_monthmap_tz_safe(spec.month_zoned, tz_is_utc());
         let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.rcx);
-        let open_cx = pg_mcxt_create(st.rcx, c"sift agg scope open".as_ptr())?;
-        let period_cx = if nperiods > 0 {
-            match pg_mcxt_create(st.rcx, c"sift agg scope period".as_ptr()) {
-                Ok(cx) => cx,
-                Err(e) => {
-                    drop(mcxt);
-                    pg_mcxt_delete(open_cx);
-                    return Err(e);
-                }
-            }
+        let open_cx_raw = pg_mcxt_create(st.rcx, c"sift agg scope open".as_ptr())?;
+        let open_cx = sift_pg_base::pg::PgMemCtx::from_owned(open_cx_raw);
+        let (period_cx_raw, period_cx) = if nperiods > 0 {
+            let raw = pg_mcxt_create(st.rcx, c"sift agg scope period".as_ptr())?;
+            (raw, sift_pg_base::pg::PgMemCtx::from_owned(raw))
         } else {
-            st.rcx
+            (st.rcx, None)
         };
         let mut from_summary = months_exact;
-        let mut fallback: *const ::core::ffi::c_char = if !from_summary {
-            c"the months of the summary are those of UTC, not of the session time zone".as_ptr()
+        let mut fallback: Option<&'static ::core::ffi::CStr> = if !from_summary {
+            Some(c"the months of the summary are those of UTC, not of the session time zone")
         } else {
-            ptr::null()
+            None
         };
         let res = (|| -> Result<(), SiftError> {
-            let _grand_guard = gsets::GrandGsetGuard::enter(spec.gset_flags, open_cx.as_ref());
+            let _grand_guard = gsets::GrandGsetGuard::enter(spec.gset_flags, open_cx_raw.as_ref());
             start_memory_tracking(st_ptr)?;
             if st.row_cx.is_null() {
                 st.row_cx = pg_mcxt_create(st.rcx, c"sift agg scope row".as_ptr())?;
@@ -483,9 +487,9 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                     st.hi_type.add(p * spec.nhi as usize),
                 );
                 if !month_window(cm.ec, spec, lo_p, lo_t, hi_p, hi_t, win)? {
-                    fallback =
-                        c"the time window has a NULL or infinite bound, or spans more months than the cubes are worth"
-                            .as_ptr();
+                    fallback = Some(
+                        c"the time window has a NULL or infinite bound, or spans more months than the cubes are worth",
+                    );
                     from_summary = false;
                 }
             }
@@ -494,11 +498,11 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                 let saved = SavedSource { spec: st.spec, rel: st.rel, km: st.km };
                 let mut opened: Vec<OpenSource<'_>> = (0..(nscopes as usize)).map(|_| OpenSource::default()).collect();
                 let mut nopened = 0usize;
-                let _open_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(open_cx);
+                let _open_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(open_cx_raw);
                 let (mut run_res, mut lookup): (Result<(), SiftError>, Option<LookupState>) = (Ok(()), None);
                 for (idx, os) in opened.iter_mut().enumerate() {
                     nopened = idx + 1;
-                    match open_nth_source(st_ptr, estate, saved, idx as i32, span, os) {
+                    match open_nth_source(st_ref, estate, saved, idx as i32, span, os) {
                         Ok(true) => {}
                         Ok(false) => {
                             from_summary = false;
@@ -516,13 +520,13 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                 st.km = saved.km;
                 st.sc = ptr::null();
                 if run_res.is_ok() && from_summary && spec.nlookups > 0 {
-                    match LookupState::prepare(st_ptr, spec_p.cast()) {
+                    match LookupState::prepare(st_ref, spec) {
                         Err(e) => {
                             run_res = Err(e);
                             from_summary = false;
                         }
                         Ok(None) => {
-                            fallback = c"dimension values cannot be resolved".as_ptr();
+                            fallback = Some(c"dimension values cannot be resolved");
                             from_summary = false;
                         }
                         Ok(state) => lookup = state,
@@ -540,18 +544,18 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                         let use_ext = dim_ext_needed(sp) || st.time_grain != GRAIN_MONTH;
                         os.dim_ext.lookup = st.lookup;
                         match dim_prepare_common(
-                            st_ptr,
+                            st_ref,
                             sp,
                             sc,
                             &mut os.dx,
                             if use_ext { Some(&mut os.dim_ext) } else { None },
                             false,
-                            st.query_cx.cast(),
+                            st.query_cx.cast::<HostMemCtx>().as_ref(),
                             &mut st.derived,
                         ) {
                             Ok(1) => os.dim_prepared = true,
                             Ok(0) => {
-                                fallback = c"dimension values cannot be resolved".as_ptr();
+                                fallback = Some(c"dimension values cannot be resolved");
                                 from_summary = false;
                                 break;
                             }
@@ -566,14 +570,14 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                     st.spec = saved.spec;
                 }
                 if run_res.is_ok() && from_summary {
-                    let _period_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(period_cx);
+                    let _period_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(period_cx_raw);
                     for (p, win) in wins.iter().enumerate() {
                         if !from_summary {
                             break;
                         }
                         st.period = p as i32;
                         apply_period_shift(st.scopes.cast(), st.spec, p as i32);
-                        match read_open_sources(st_ptr, spec_p.cast(), &mut opened[..nopened], win) {
+                        match read_open_sources(st_ref, spec, &mut opened[..nopened], win) {
                             Ok(ok) => from_summary = ok,
                             Err(e) => {
                                 run_res = Err(e);
@@ -582,12 +586,12 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                             }
                         }
                         if nperiods > 0 {
-                            pg_mcxt_reset(period_cx);
+                            pg_mcxt_reset(period_cx_raw);
                         }
                     }
                     if run_res.is_ok() && from_summary && spec.gset_flags != 0 {
                         let first_sc = opened.first().and_then(|os| os.sc.as_deref());
-                        if let Err(e) = gsets::emit_grand_total(st_ptr, spec, first_sc) {
+                        if let Err(e) = gsets::emit_grand_total(st_ref, spec, first_sc) {
                             run_res = Err(e);
                             from_summary = false;
                         } else if st.inexact {
@@ -598,12 +602,12 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                 st.from_summary = from_summary;
                 st.lookup = ptr::null_mut();
                 st.dim_ext.lookup = ptr::null_mut();
-                run_res.and(close_sources(st_ptr, saved, &mut opened[..nopened]))?;
+                run_res.and(close_sources(st_ref, saved, &mut opened[..nopened]))?;
             } else if from_summary && nscopes == 0 {
                 if spec.gset_flags != 0 {
-                    gsets::emit_grand_total(st_ptr, spec, None)?;
-                } else if SpecView::from_ptr(spec_p).is_some_and(|v| v.is_scalar()) {
-                    emit_row(st_ptr, 0, 0, &*scube_none())?;
+                    gsets::emit_grand_total(st_ref, spec, None)?;
+                } else if SpecView::new(spec).is_scalar() {
+                    emit_row(st_ref, 0, 0, &*scube_none())?;
                 }
                 from_summary = !st.inexact;
             }
@@ -612,7 +616,7 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
         if res.is_err() {
             from_summary = false;
         }
-        finish_run(st_ptr, from_summary, fallback, open_cx, period_cx, mcxt);
+        finish_run(st_ref, from_summary, fallback, open_cx, period_cx, mcxt);
         res
     }
 }
@@ -622,5 +626,5 @@ pub unsafe extern "C" fn sift_rs_scope_run(
     estate: *mut PgExecutorState,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    sift_pg_base::ffi_guard!(err, { unsafe { scope_run_impl(st_ptr, estate) } })
+    sift_pg_base::ffi_guard!(err, { unsafe { scope_run_impl(&mut *st_ptr, &mut *estate) } })
 }

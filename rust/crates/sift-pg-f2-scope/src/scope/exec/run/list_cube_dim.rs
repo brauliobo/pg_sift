@@ -811,7 +811,7 @@ pub(super) struct LcDimEmitCtx<'a> {
 }
 
 pub(super) unsafe fn emit_dim_tables(
-    st_ptr: *mut sift_abi::PgCustomScanState,
+    st_ref: &mut sift_abi::PgCustomScanState,
     tables: &[ListCubeExecTable],
     mapper: &DimValMapper<'_>,
     ctx: &LcDimEmitCtx<'_>,
@@ -827,7 +827,7 @@ pub(super) unsafe fn emit_dim_tables(
             let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);
             unsafe {
                 lc_emit_group(
-                    st_ptr,
+                    st_ref,
                     gk,
                     &tab.aggs[i * ctx.stride..(i + 1) * ctx.stride],
                     dm,
@@ -923,7 +923,7 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
             }
             let mut seen_buckets: Vec<i32> = Vec::new();
             emit_dim_tables(
-                st_ptr,
+                st_ref,
                 &tables,
                 &mapper,
                 &LcDimEmitCtx { dict: &dict, stride, lookup_vals: &[], lookup_nulls: &[] },
@@ -935,7 +935,7 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
                 |b| bucket_ok(sp, st.time_grain, b),
                 |gk, zeros| {
                     lc_emit_group(
-                        st_ptr,
+                        st_ref,
                         gk,
                         zeros,
                         0,

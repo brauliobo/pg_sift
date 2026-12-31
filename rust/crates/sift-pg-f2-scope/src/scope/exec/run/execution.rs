@@ -26,14 +26,16 @@ pub(crate) fn pg_scope_fclause_info(ex: &CSiftScopeDimExt, j: i32) -> (i64, bool
 }
 
 pub(crate) unsafe fn pg_scope_join_filter_match(
-    sp_p: &CScopeSpec,
-    dx_p: &CSiftScopeDimExec,
-    ext_p: *const CSiftScopeDimExt,
+    sp: &CScopeSpec,
+    dx: &CSiftScopeDimExec,
+    ext: Option<&CSiftScopeDimExt>,
     idx: i32,
     v: i64,
 ) -> bool {
+    let Some(ext) = ext else {
+        return false;
+    };
     unsafe {
-        let (sp, dx, ext) = (sp_p, dx_p, &*ext_p);
         let (jk, slot) = list_int_pair(sp.join_filter_refs.cast(), idx);
         let (djk, eje) = (&*dx.joins.add(jk as usize), &*ext.joins.add(jk as usize));
         if v == i64::MIN || !sorted_has_i64(opt_slice(djk.keys, djk.nkeys as usize), djk.nkeys, v) {
@@ -97,14 +99,14 @@ pub(crate) unsafe fn pg_scope_pk_table_view(ext_p: &CSiftScopeDimExt, j: i32) ->
 pub(crate) unsafe fn pg_scope_dim_group_meta(
     sp: &CScopeSpec,
     sc_p: &ScopeHandle,
-    ext_p: *const CSiftScopeDimExt,
+    ext: Option<&CSiftScopeDimExt>,
     s: i32,
 ) -> DimGroupMeta {
     unsafe {
         let dg = &*sp.dim_groups.add(s as usize);
         let is_dict = sc_p.meta().dim_desc[dg.dim as usize].kind == 1;
         let left_join = dg.join >= 0 && (*sp.dim_joins.add(dg.join as usize)).left;
-        let (null_val, null_isnull) = if let Some(ex) = ext_p.as_ref() {
+        let (null_val, null_isnull) = if let Some(ex) = ext {
             if !ex.groups.is_null() {
                 let g = &*ex.groups.add(s as usize);
                 (g.null_val, g.null_isnull)
@@ -122,18 +124,14 @@ pub(crate) unsafe fn pg_scope_eval_derived_dim(
     sc: &ScopeHandle,
     ext: &CSiftScopeDimExt,
     slot: i32,
-    keys: *const i64,
-    dim_slot: *const i32,
+    keys: &[i64],
+    dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
     inexact: &mut bool,
 ) -> Result<(Datum, bool), SiftError> {
-    unsafe {
-        let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
-        ds.copy_from_slice(opt_slice(dim_slot, SIFT_SCOPE_DIMS_CAP));
-        let mut inex = *inexact;
-        let r = eval_derived_dim(sc, ext, slot as usize, keys, &ds, &mut inex);
-        *inexact |= inex;
-        r
-    }
+    let mut inex = *inexact;
+    let r = unsafe { eval_derived_dim(sc, ext, slot as usize, keys, dim_slot, &mut inex) };
+    *inexact |= inex;
+    r
 }
 
 pub(crate) unsafe fn pg_scope_dim_group_datum(
@@ -172,26 +170,20 @@ pub(crate) unsafe fn pg_scope_emit_row_ext(
     bucket: i32,
     grain: u32,
     gkey: i64,
-    ov: *const Datum,
-    on: *const bool,
+    ov: &[Datum],
+    on: &[bool],
     has_rows: bool,
-    aggs: *const ScopeAggAccC,
-    _emit_fn: *const u8,
-    arg: *mut PgCustomScanState,
+    aggs: &[ScopeAggAccC],
+    arg: &mut PgCustomScanState,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let ov_sl = crate::guard::opt_slice(ov, sp.ngroup_dims.max(0) as usize);
-        let on_sl = crate::guard::opt_slice(on, sp.ngroup_dims.max(0) as usize);
-        let aggs_sl = crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize);
-        emit_row_ext(arg, sp, sc, ext, shape, key, bucket, grain, gkey, ov_sl, on_sl, has_rows, aggs_sl)
-    }
+    unsafe { emit_row_ext(arg, sp, sc, ext, shape, key, bucket, grain, gkey, ov, on, has_rows, aggs) }
 }
 
 pub unsafe fn eval_derived_dim(
     sc: &ScopeHandle,
     ext: &CSiftScopeDimExt,
     slot: usize,
-    keys: *const i64,
+    keys: &[i64],
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
     inexact: &mut bool,
 ) -> Result<(Datum, bool), SiftError> {
@@ -201,7 +193,7 @@ pub unsafe fn eval_derived_dim(
     unsafe { crate::scope::exec::run::pg::two_slot_op(dd.slot.cast(), -1, 0, 0)? };
     for &inp in unsafe { opt_slice(dd.inputs, n) } {
         let d = inp.dim as usize;
-        let dv = unsafe { *keys.add(dim_slot[d] as usize) };
+        let dv = keys[dim_slot[d] as usize];
         if u32::from(m.dim_desc[d].kind) == 1 && dv == sift_f2_agg::scope::merge_lookup::SIFT_SCOPE_DIM_DICT_UNSEEN {
             *inexact = true;
             return Ok((0, true));

@@ -84,7 +84,7 @@ unsafe fn read_periods(
         let st = state_tail(st_ptr);
         st.keys_read += 1;
         let (sp, grain) = (&*st.spec, st.time_grain);
-        let mut add = |cube: &SiftScopeCubeAccC, key: i64, period: i32| add_row(st_ptr, cube, key, period);
+        let mut add = |cube: &SiftScopeCubeAccC, key: i64, period: i32| add_row(&mut *st_ptr, cube, key, period);
         if grain != GRAIN_MONTH {
             let splits_days = grain == GRAIN_DAY && !st.merge.is_null() && sp.month_shifted && sp.shift_months != 0;
             return Ok(!splits_days && read_non_month_grain(sc, sp, grain, root, key, *q, w, inexact, &mut add)?);
@@ -169,9 +169,9 @@ pub(crate) unsafe fn read_merged(
         st.merged_keys = merged_keys;
         let scalar = SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar());
         if let Some(all) = all {
-            add_row(st_ptr, &all, 0, 0)?;
+            add_row(st_ref, &all, 0, 0)?;
         } else if scalar {
-            add_row(st_ptr, &*scube_none(), 0, 0)?;
+            add_row(st_ref, &*scube_none(), 0, 0)?;
         }
         let st = state_tail(st_ptr);
         st.inexact |= inexact;

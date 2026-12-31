@@ -213,17 +213,18 @@ unsafe fn prepare_one_dim_join(
 }
 
 pub unsafe fn dim_prepare_common(
-    css: *mut sift_abi::PgCustomScanState,
+    css: &mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     sc: &ScopeHandle,
     dx: &mut CSiftScopeDimExec,
     mut ext: Option<&mut CSiftScopeDimExt>,
     retry_active: bool,
-    query_cx: *mut sift_abi::HostMemCtx,
+    query_cx: Option<&sift_abi::HostMemCtx>,
     derived_cache: &mut *mut CSiftScopeDerivedDim,
 ) -> Result<i32, SiftError> {
+    let css_p = ptr::from_mut(css);
     unsafe {
-        let cm = css_meta(css);
+        let cm = css_meta(css_p);
         let layout = super::abi::scope_input_layout(sp, cm.nps, cm.nexprs);
         let ndj = sp.ndim_joins.max(0) as usize;
         let ndf = sp.ndim_filters.max(0) as usize;
@@ -274,7 +275,7 @@ pub unsafe fn dim_prepare_common(
                 fe.str_missing = code < 0;
             }
         }
-        dim_sets_prepare(css, sp, sc, dx)?;
+        dim_sets_prepare(css_p, sp, sc, dx)?;
         if let Some(ex) = ext.as_deref_mut() {
             let mut expr_at = layout.expr_dim_nulls.0;
             let ex_groups = opt_slice_mut(ex.groups, ngd);
@@ -348,14 +349,15 @@ pub unsafe fn dim_prepare_common(
                     for (dst, dg) in derived.iter_mut().zip(sp_dim_groups).filter(|(_, dg)| dg.join == -2) {
                         let expr = PgRef::from_raw(list_nth(sp.dim_strs.cast(), dg.attr).cast::<Node>());
                         let made = match expr {
-                            Some(expr) if dg.attr < nds => derived_dimension(&*css, expr)?,
+                            Some(expr) if dg.attr < nds => derived_dimension(&*css_p, expr)?,
                             _ => None,
                         };
                         ok = made.is_some();
                         let Some(made) = made else { break };
                         *dst = made;
                     }
-                    let arr = McxtRef::from_raw(query_cx).alloc_slice(&derived)?.as_mut_ptr();
+                    let qcx = query_cx.map_or(ptr::null_mut(), |cx| ptr::from_ref(cx).cast_mut());
+                    let arr = McxtRef::from_raw(qcx).alloc_slice(&derived)?.as_mut_ptr();
                     *derived_cache = arr;
                     ex.derived = arr;
                     if !ok {
@@ -565,7 +567,7 @@ pub unsafe fn dim_input_datum(sc: &ScopeHandle, dim: i32, typid: Oid, gkey: i64)
 pub unsafe fn scope_col_check(
     sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
-    w: *const ScopeMonthWindowC,
+    w: Option<&ScopeMonthWindowC>,
     grain: u32,
     month: i32,
     a: &CSiftAggCall,
@@ -581,7 +583,7 @@ pub unsafe fn scope_col_check(
         }
         if a.kind == SAGG_COUNT_DISTINCT {
             *is_dist = true;
-            return dist_check(sc, sp, w.as_ref(), grain, month, a, c, dset1_meas, dval_out);
+            return dist_check(sc, sp, w, grain, month, a, c, dset1_meas, dval_out);
         }
         if a.kind != SAGG_COUNT_STAR {
             let att = a.arg.attno as usize;

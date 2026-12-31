@@ -1,6 +1,6 @@
 use crate::f2::scope::common::{
     DIST_FALLBACK_MAX_MEMBERS, Datum, SIFT_SCOPE_LAYOUT_MEAS, ScopeAggAccC, ScopeSpecInfo, SpecView, apply_merge_view,
-    check_interrupts_rs, leaf_to_merge_view, read_spec_info,
+    check_interrupts_rs, leaf_to_merge_view,
 };
 use crate::f2::scope::exec::dimension_filter::sift_f2_scope_ext_filter_matches;
 use crate::f2::scope::exec::dimensions::{sift_f2_scope_ext_bin_ok, sift_f2_scope_select_dim};
@@ -13,7 +13,6 @@ use crate::shared::{
     CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC,
     SiftScopeGroupMC, SiftScopeLeafAggC, SiftScopeShapeC,
 };
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgCustomScanState;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
@@ -719,28 +718,25 @@ fn compute_map_each_dist(
 }
 pub unsafe fn sift_rs_scope_map_each_emit(
     sc: Option<&ScopeHandle>,
-    sp: *const sift_abi::handles::SiftAggSpec,
-    w: *const ScopeMonthWindowC,
+    sp_ref: &CScopeSpec,
+    w: Option<&ScopeMonthWindowC>,
     grain: u32,
     d1m: i32,
     key: Datum,
     month: i32,
-    cube: *const SiftScopeCubeAccC,
-    kr_vals: *const Datum,
-    kr_nulls: *const bool,
+    c: &SiftScopeCubeAccC,
+    kr_vals_sl: &[Datum],
+    kr_nulls_sl: &[bool],
     merged_keys: i64,
     member_key_datum: Datum,
-    _emit_fn: *const c_void,
-    arg: *mut sift_abi::PgCustomScanState,
+    arg: &mut sift_abi::PgCustomScanState,
     inexact: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp.cast(), sc, &mut info);
-        let c = &*cube;
-        let sp_ref = &*sp.cast::<CScopeSpec>();
+        let spec_v = SpecView::new(sp_ref);
+        let info = spec_v.spec_info(sc);
         if info.nmap_active == 0 || c.row_count == 0 {
-            return emit_empty_map(sp_ref, key, &mut *arg);
+            return emit_empty_map(sp_ref, key, arg);
         }
         let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
         for &slot in &info.map_slots[..nmap] {
@@ -753,19 +749,18 @@ pub unsafe fn sift_rs_scope_map_each_emit(
                 return Ok(());
             }
         }
-        let spec_v = SpecView::from_opaque(sp);
-        let has_dist = spec_v.is_some_and(|v| v.agg_descs().iter().any(|ad| ad.kind == SAGG_COUNT_DISTINCT));
+        let has_dist = spec_v.agg_descs().iter().any(|ad| ad.kind == SAGG_COUNT_DISTINCT);
         let mut slot_grp = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
         let mut grp_rep = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
-        let ngroups = sift_f2_scope_build_slot_groups(&*sp.cast::<CScopeSpec>(), &mut slot_grp, &mut grp_rep) as usize;
+        let ngroups = sift_f2_scope_build_slot_groups(sp_ref, &mut slot_grp, &mut grp_rep) as usize;
         let mut grp_dist = [0u64; SIFT_SCOPE_LAYOUT_MEAS];
         let mut inex = false;
         if has_dist
             && !compute_map_each_dist(
                 sc,
-                &*sp.cast::<CScopeSpec>(),
+                sp_ref,
                 &info,
-                w.as_ref(),
+                w,
                 grain,
                 month,
                 c,
@@ -773,7 +768,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
                 &slot_grp,
                 ngroups,
                 &mut grp_dist,
-                &mut *arg,
+                arg,
                 &mut inex,
             )?
         {
@@ -818,31 +813,28 @@ pub unsafe fn sift_rs_scope_map_each_emit(
                 *inexact = true;
                 return Ok(());
             }
-            let use_c: *const SiftScopeCubeAccC = if ngroups != nmap {
+            let use_c: &SiftScopeCubeAccC = if ngroups != nmap {
                 syn.shape = c.shape;
                 syn.shape.nmeas = 1;
                 syn.shape.float_meas =
                     SiftMeasMaskC { w: [if (syn_leaf.zflags & SIFT_SLA_FLOAT) != 0 { 1 } else { 0 }, 0] };
                 syn.shape.bin_meas =
                     SiftMeasMaskC { w: [if (syn_leaf.zflags & SIFT_SLA_BINS) != 0 { 1 } else { 0 }, 0] };
-                &raw const syn
+                &syn
             } else {
-                cube
+                c
             };
-            let nkr = sp_ref.nkey_rel_groups.max(0) as usize;
-            let kr_vals_sl = crate::guard::opt_slice(kr_vals, nkr);
-            let kr_nulls_sl = crate::guard::opt_slice(kr_nulls, nkr);
             let mut grp_emitted = false;
             pg_scope_emit_map_each_group(
                 sc,
                 sp_ref,
-                w.as_ref(),
+                w,
                 grain,
                 d1m,
                 key,
                 month,
-                &*cube,
-                &*use_c,
+                c,
+                use_c,
                 ngroups as i32,
                 grp_rep[g],
                 use_attno,
@@ -852,7 +844,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
                 kr_nulls_sl,
                 merged_keys,
                 member_key_datum,
-                &mut *arg,
+                arg,
                 inexact,
                 &mut grp_emitted,
             )?;
@@ -861,8 +853,8 @@ pub unsafe fn sift_rs_scope_map_each_emit(
             }
             emitted |= grp_emitted;
         }
-        if !emitted && spec_v.is_some_and(|v| v.is_scalar()) {
-            return pg_scope_emit_zero_map(sp_ref, key, &mut *arg);
+        if !emitted && spec_v.is_scalar() {
+            return pg_scope_emit_zero_map(sp_ref, key, arg);
         }
         Ok(())
     }

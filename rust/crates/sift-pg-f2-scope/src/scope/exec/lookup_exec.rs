@@ -13,7 +13,6 @@ use crate::scope::store::structs::ScopeHandle;
 use crate::shared::CScopeSpec;
 use crate::shared::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::mem::size_of;
-use core::ptr;
 use sift_abi::PgCustomScanState;
 use sift_f2_agg::scope::merge_lookup::SAGG_COUNT_DISTINCT;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
@@ -383,7 +382,7 @@ impl LookupAccum {
     ) -> Result<(), sift_host::SiftError> {
         if self.buckets.is_empty() {
             if SpecView::new(sp).is_scalar() {
-                return unsafe { pg_lookup_emit_zero(sp, self.key, ptr::null(), arg) };
+                return unsafe { pg_lookup_emit_zero(sp, self.key, arg) };
             }
             return Ok(());
         }
@@ -401,22 +400,17 @@ impl LookupAccum {
                     self.grp_rep[b.map_grp as usize],
                     b.bucket,
                     b.member_id,
-                    opt_ptr(&b.dvals),
-                    opt_ptr(&b.dnulls),
-                    opt_ptr(&b.lvals),
-                    opt_ptr(&b.lnulls),
-                    b.aggs.as_ptr(),
-                    ptr::null(),
+                    &b.dvals,
+                    &b.dnulls,
+                    &b.lvals,
+                    &b.lnulls,
+                    &b.aggs,
                     arg,
                 )?;
             }
         }
         Ok(())
     }
-}
-#[inline]
-fn opt_ptr<T>(v: &[T]) -> *const T {
-    if v.is_empty() { ptr::null() } else { v.as_ptr() }
 }
 pub fn sift_rs_scope_lookup_emit(
     sp_ref: &CScopeSpec,

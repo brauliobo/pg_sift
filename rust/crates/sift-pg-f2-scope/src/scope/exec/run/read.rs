@@ -130,16 +130,13 @@ pub(crate) unsafe fn pg_scope_emit_map_each_group(
     inexact: &mut bool,
     emitted_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let w_p = w.map_or(ptr::null(), ptr::from_ref);
-    let kv_p = if kr_vals.is_empty() { ptr::null() } else { kr_vals.as_ptr() };
-    let kn_p = if kr_nulls.is_empty() { ptr::null() } else { kr_nulls.as_ptr() };
     let mut inex = *inexact;
     let res = unsafe {
         emit_map_each_group(
             arg,
             sc,
             sp,
-            w_p,
+            w,
             grain,
             d1m,
             key,
@@ -151,8 +148,8 @@ pub(crate) unsafe fn pg_scope_emit_map_each_group(
             use_attno,
             nslots_in_g,
             grp_dist_g,
-            kv_p,
-            kn_p,
+            kr_vals,
+            kr_nulls,
             merged_keys,
             member_key_datum,
             &mut inex,

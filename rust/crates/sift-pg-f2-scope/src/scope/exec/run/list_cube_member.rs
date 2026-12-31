@@ -234,7 +234,7 @@ pub fn list_cube_member_run(
                             }
                         }
                         emit_dim_tables(
-                            st_ptr,
+                            st_ref,
                             &tables,
                             &mapper,
                             &LcDimEmitCtx { dict: &dict, stride, lookup_vals: &dg.vals, lookup_nulls: &dg.nulls },
@@ -256,7 +256,7 @@ pub fn list_cube_member_run(
                         for (i, gk) in tab.keys.iter().enumerate() {
                             let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);
                             lc_emit_group(
-                                st_ptr,
+                                st_ref,
                                 gk,
                                 &tab.aggs[i * stride..(i + 1) * stride],
                                 dm,
@@ -278,7 +278,7 @@ pub fn list_cube_member_run(
                 |b| bucket_ok(sp, st.time_grain, b),
                 |gk, zeros| {
                     lc_emit_group(
-                        st_ptr,
+                        st_ref,
                         gk,
                         zeros,
                         0,

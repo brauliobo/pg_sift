@@ -8,7 +8,7 @@ use crate::scope::exec::run::pg::{
 };
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, ExecCSiftAggSpec as CSiftAggSpec};
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
@@ -32,7 +32,7 @@ impl Drop for BtreeGuard {
     }
 }
 
-unsafe fn copy_slot_col(slot: *mut sift_abi::HostSlot, att: i32) -> Result<(Datum, bool), SiftError> {
+unsafe fn copy_slot_col(slot: &mut sift_abi::HostSlot, att: i32) -> Result<(Datum, bool), SiftError> {
     unsafe {
         let (v, isnull, _, len, byval) = slot_col(slot, att)?;
         if isnull { Ok((0, true)) } else { Ok((datum_copy(v, byval, len)?.0, false)) }
@@ -40,10 +40,10 @@ unsafe fn copy_slot_col(slot: *mut sift_abi::HostSlot, att: i32) -> Result<(Datu
 }
 
 pub unsafe fn topk_run(
-    css: *mut sift_abi::PgCustomScanState,
+    css: &mut sift_abi::PgCustomScanState,
     sp_in: &CScopeSpec,
     scan_spec: &CSiftAggSpec,
-    rel: *mut HostRel,
+    rel: &HostRel,
     sc: &ScopeHandle,
     km: *mut c_void,
     limit_expr: *mut c_void,
@@ -56,13 +56,13 @@ pub unsafe fn topk_run(
     nrows_out: &mut i32,
     cap_out: &mut i32,
     heap_fetches: &mut u64,
-    fallback: &mut *const c_char,
+    fallback: &mut Option<&'static core::ffi::CStr>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut sp = *sp_in;
         let meta_flags = sc.meta().hdr.flags;
         if sp.excl_col == 0 && (meta_flags & SIFT_SMETA_NULL_FILTERED) != 0 {
-            *fallback = c"the summary leaves out the rows of a column the statement does not exclude".as_ptr();
+            *fallback = Some(c"the summary leaves out the rows of a column the statement does not exclude");
             return Ok(false);
         }
         let cm = css_meta(css);
@@ -71,7 +71,7 @@ pub unsafe fn topk_run(
             let (d, isnull) = eval_expr(limit_expr.cast(), cm.ec)?;
             limit = d as i64;
             if isnull || limit < 1 || limit > SCOPE_TOPK_MAX {
-                *fallback = c"the LIMIT is NULL or out of the range a ring keeps".as_ptr();
+                *fallback = Some(c"the LIMIT is NULL or out of the range a ring keeps");
                 return Ok(false);
             }
         }
@@ -80,7 +80,7 @@ pub unsafe fn topk_run(
             offset = if isnull { 0 } else { d as i64 };
         }
         if offset < 0 || limit < 1 || offset > SCOPE_TOPK_MAX - limit {
-            *fallback = c"the LIMIT + OFFSET is out of the range a ring keeps".as_ptr();
+            *fallback = Some(c"the LIMIT + OFFSET is out of the range a ring keeps");
             return Ok(false);
         }
         sp.limit = (limit + offset) as i32;
@@ -142,7 +142,7 @@ pub unsafe fn topk_run(
             }
         }
         if patched {
-            *fallback = c"stored top rows need updated column values".as_ptr();
+            *fallback = Some(c"stored top rows need updated column values");
             return Ok(false);
         }
         let tie_leaf = if sp.tie_col > 0 { first_of(sp.tie_col) } else { 0 };
@@ -171,7 +171,7 @@ pub unsafe fn topk_run(
                 }
                 let c = &cells[k * nleaves + lf];
                 if c.isnull && c.tag != 0 {
-                    *fallback = c"a column of a row holds a value its leaf keeps aside".as_ptr();
+                    *fallback = Some(c"a column of a row holds a value its leaf keeps aside");
                     return Ok(false);
                 }
                 rn_s[j] = c.isnull;
@@ -194,7 +194,8 @@ pub unsafe fn topk_run(
             }
             if start < n {
                 let key_at = nleaves - if sp.tie_col > 0 { 3 } else { 2 };
-                let (bctx_raw, ktype, mut ok) = btree_open(sp.fetch_index, sp.is_table, cm.snap, rel)?;
+                let (bctx_raw, ktype, mut ok) =
+                    btree_open(sp.fetch_index, sp.is_table, cm.snap, ptr::from_ref(rel).cast_mut())?;
                 let mut bctx = BtreeGuard(bctx_raw);
                 for k in start..n {
                     if !ok {
@@ -234,7 +235,7 @@ pub unsafe fn topk_run(
                             for (j, kc) in scan_keys.iter().enumerate() {
                                 if kc.attno == SCOPE_COL_HEAP {
                                     let att = tlist_varattno(cm.tlist.cast(), j as i32);
-                                    let (copied, isnull) = copy_slot_col(slot.cast(), att)?;
+                                    let (copied, isnull) = copy_slot_col(&mut *slot.cast(), att)?;
                                     rn_s[j] = isnull;
                                     rv_s[j] = copied;
                                 }
@@ -242,7 +243,7 @@ pub unsafe fn topk_run(
                         }
                         for (d, td) in topk_dims.iter().enumerate() {
                             if !dims[d].vals.is_empty() && (k >= out_start || !td.left) {
-                                let (copied, isnull) = copy_slot_col(slot.cast(), i32::from(td.fk_att))?;
+                                let (copied, isnull) = copy_slot_col(&mut *slot.cast(), i32::from(td.fk_att))?;
                                 dims[d].nulls[k] = isnull;
                                 dims[d].vals[k] = copied;
                             }
@@ -250,7 +251,7 @@ pub unsafe fn topk_run(
                     }
                 }
                 if !ok {
-                    *fallback = c"a row of the ring is not the row its unique key fetches".as_ptr();
+                    *fallback = Some(c"a row of the ring is not the row its unique key fetches");
                     return Ok(false);
                 }
             }
@@ -262,7 +263,7 @@ pub unsafe fn topk_run(
             }
             let (bctx_raw, ktype, ok_open) = btree_open(td.pk_index, false, cm.snap, ptr::null_mut())?;
             if !ok_open {
-                *fallback = c"the dimension unique key has no equality operator".as_ptr();
+                *fallback = Some(c"the dimension unique key has no equality operator");
                 return Ok(false);
             }
             let mut bctx = BtreeGuard(bctx_raw);
@@ -290,7 +291,7 @@ pub unsafe fn topk_run(
                 let (fk_d, fk_null) = if td.fk_col > 0 {
                     let c = &cells[r * nleaves + dims[d].leaf_pos];
                     if c.isnull && c.tag != 0 {
-                        *fallback = c"a column of a row holds a value its leaf keeps aside".as_ptr();
+                        *fallback = Some(c"a column of a row holds a value its leaf keeps aside");
                         return Ok(false);
                     }
                     if c.isnull {
@@ -321,7 +322,7 @@ pub unsafe fn topk_run(
                     }
                 }
                 if !matched && !td.left {
-                    *fallback = c"a row of the ring has no matching dimension row".as_ptr();
+                    *fallback = Some(c"a row of the ring has no matching dimension row");
                     return Ok(false);
                 }
                 if r < out_start {

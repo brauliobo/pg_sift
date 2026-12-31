@@ -73,7 +73,7 @@ pub(super) struct LcEmitDims<'a> {
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn lc_emit_group(
-    st_ptr: *mut sift_abi::PgCustomScanState,
+    st_ref: &mut sift_abi::PgCustomScanState,
     gk: &LcGroupKeyC,
     aggs: &[LcAggAccC],
     dist_mem_cnt: u64,
@@ -81,6 +81,7 @@ pub(super) unsafe fn lc_emit_group(
     dict: &[&[u8]],
     dims: LcEmitDims<'_>,
 ) -> Result<(), SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
@@ -156,7 +157,7 @@ pub(super) unsafe fn lc_emit_group(
                     n[i] = true;
                 }
             }
-            dim_push_row(st_ptr, &mut v, &mut n)
+            dim_push_row(st_ref, &mut v, &mut n)
         })();
         drop(_mcxt);
         pg_mcxt_reset(st.row_cx);
@@ -185,16 +186,17 @@ pub(super) unsafe fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[
     flts
 }
 pub unsafe fn list_cube_run(
-    st_ptr: *mut sift_abi::PgCustomScanState,
+    st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
     keys: &[i64],
 ) -> Result<bool, SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
         if sp.has_member_rel {
-            return super::list_cube_member::list_cube_member_run(&mut *st_ptr, sc, w, keys);
+            return super::list_cube_member::list_cube_member_run(st_ref, sc, w, keys);
         }
         if !st.merge.is_null() {
             st.inexact = true;
@@ -208,7 +210,7 @@ pub unsafe fn list_cube_run(
             return Ok(false);
         };
         if sp.ngroup_dims > 0 {
-            return list_cube_dim_run(&mut *st_ptr, &reader, w, keys, clean);
+            return list_cube_dim_run(st_ref, &reader, w, keys, clean);
         }
         let mut fb = None;
         let setup_opt = prepare_lc_run(sp, &reader, w, &mut st.inexact, &mut fb);
@@ -238,7 +240,7 @@ pub unsafe fn list_cube_run(
                 return Ok(false);
             }
             return super::list_cube_overlay::run_list_cube_overlay(
-                st_ptr,
+                st_ref,
                 sc,
                 &reader,
                 &base_dict,
@@ -289,7 +291,7 @@ pub unsafe fn list_cube_run(
             for (i, gk) in tab.keys.iter().enumerate() {
                 let dm = tab.distinct_members.get(i).map_or(0, |s| s.len() as u64);
                 lc_emit_group(
-                    st_ptr,
+                    st_ref,
                     gk,
                     &tab.aggs[i * stride..(i + 1) * stride],
                     dm,
@@ -303,7 +305,7 @@ pub unsafe fn list_cube_run(
                 &EmptyLcCtx { sp, w, has_overall: arm_set.arms.iter().any(|&(_, m, _)| m == 0), stride },
                 &seen_buckets,
                 |b| bucket_ok(sp, st.time_grain, b),
-                |gk, zeros| lc_emit_group(st_ptr, gk, zeros, 0, true, &dict, LcEmitDims::default()),
+                |gk, zeros| lc_emit_group(st_ref, gk, zeros, 0, true, &dict, LcEmitDims::default()),
             )?;
             st.inexact |= !ok;
             Ok(ok)
@@ -327,9 +329,9 @@ unsafe fn read_key(
         let st = state_tail(st_ptr);
         st.keys_read += 1;
         if let Some(cube) = read_cube(sc, root, key, *q, w, &mut st.inexact)? {
-            add_row(st_ptr, &cube, key, 0)
+            add_row(st_ref, &cube, key, 0)
         } else if SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar()) {
-            add_row(st_ptr, &*scube_none(), 0, 0)
+            add_row(st_ref, &*scube_none(), 0, 0)
         } else {
             Ok(())
         }
@@ -337,11 +339,12 @@ unsafe fn read_key(
 }
 
 pub unsafe fn read_summary(
-    st_ptr: *mut sift_abi::PgCustomScanState,
+    st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
     keys: &[i64],
 ) -> Result<bool, SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
@@ -368,7 +371,7 @@ pub unsafe fn read_summary(
             }
         }
         if sp.nbin_bands > 0 && spec_v.has_agg_kind(true) {
-            return crate::scope::exec::run::gsets::read_bin_band_distinct(st_ptr, sc, w, keys);
+            return crate::scope::exec::run::gsets::read_bin_band_distinct(st_ref, sc, w, keys);
         }
         if sp.by_member || spec_v.has_member_lookup() {
             if sp.nlookups > 0 {
@@ -388,7 +391,7 @@ pub unsafe fn read_summary(
                     if keys.is_empty() { 0 } else { keys[0] },
                     kd,
                     keys.len() as u32,
-                    &mut *st_ptr,
+                    st_ref,
                     &mut st.keys_read,
                     &mut st.inexact,
                     &mut fb,
@@ -403,7 +406,7 @@ pub unsafe fn read_summary(
             let ok = if keys.is_empty() {
                 true
             } else {
-                let mut cb = |c: &SiftScopeCubeAccC, k: i64, mo: i32| add_row(st_ptr, c, k, mo);
+                let mut cb = |c: &SiftScopeCubeAccC, k: i64, mo: i32| add_row(&mut *st_ptr, c, k, mo);
                 let mut fb = None;
                 let ok = read_member(
                     sc,
@@ -427,11 +430,11 @@ pub unsafe fn read_summary(
             if ok && sp.member_rollup {
                 st.member_is_null = true;
                 let res = if has_rollup {
-                    let r = add_row(st_ptr, &rollup, 0, 0);
+                    let r = add_row(st_ref, &rollup, 0, 0);
                     scube_free(&mut rollup);
                     r
                 } else if sp.nperiods == 0 {
-                    add_row(st_ptr, &*scube_none(), 0, 0)
+                    add_row(st_ref, &*scube_none(), 0, 0)
                 } else {
                     Ok(())
                 };
@@ -467,12 +470,12 @@ pub unsafe fn read_summary(
                 st.cur_kr_nulls = grp.nulls;
                 st.dim_ext.cur_kr_nulls = grp.nulls;
                 if !sp.by_month {
-                    ok = read_merged(&mut *st_ptr, sc, Some(&grp.keys), &q, w)?;
+                    ok = read_merged(st_ref, sc, Some(&grp.keys), &q, w)?;
                 } else if sp.has_dim_usage {
                     let mut mt = SiftScopeMonthTableC::default();
                     crate::f2::cube::cube::sift_smonth_init(&raw mut mt);
                     st.kr_mt = &mut mt;
-                    let run_res = read_grp_months(&mut *st_ptr, &grp.keys, &mut ok);
+                    let run_res = read_grp_months(st_ref, &grp.keys, &mut ok);
                     st.kr_mt = ptr::null_mut();
                     let emit_res = run_res.and_then(|()| {
                         if ok && !st.inexact {
@@ -483,7 +486,7 @@ pub unsafe fn read_summary(
                                 }
                                 let e = &*mt.e.add(i);
                                 if e.cube.row_count > 0 {
-                                    add_row(st_ptr, &e.cube, 0, e.month_id)?;
+                                    add_row(st_ref, &e.cube, 0, e.month_id)?;
                                 }
                             }
                         }
@@ -495,13 +498,13 @@ pub unsafe fn read_summary(
                     let saved = st.merge;
                     let mut merge = ScopeMerge::new(st.spec.as_ref())?;
                     st.merge = &mut merge;
-                    let read = read_grp_months(&mut *st_ptr, &grp.keys, &mut ok);
+                    let read = read_grp_months(st_ref, &grp.keys, &mut ok);
                     st.merge = saved;
                     read?;
                     if ok && !st.inexact {
                         merge.emit(|key, month, cube, nkeys| {
                             state_tail(st_ptr).merged_keys = nkeys;
-                            add_row(st_ptr, cube, key as i64, month)
+                            add_row(&mut *st_ptr, cube, key as i64, month)
                         })?;
                     }
                 }
@@ -509,15 +512,15 @@ pub unsafe fn read_summary(
             return Ok(ok && !st.inexact);
         }
         if !keys_bound && !sp.by_key {
-            return read_merged(&mut *st_ptr, sc, None, &q, w);
+            return read_merged(st_ref, sc, None, &q, w);
         }
         if keys_listed && !sp.by_key {
-            return read_merged(&mut *st_ptr, sc, Some(keys), &q, w);
+            return read_merged(st_ref, sc, Some(keys), &q, w);
         }
         if keys_bound {
             if keys.is_empty() {
                 if spec_v.is_scalar() {
-                    add_row(st_ptr, &*scube_none(), 0, 0)?;
+                    add_row(st_ref, &*scube_none(), 0, 0)?;
                 }
                 return Ok(!st.inexact);
             }
@@ -532,9 +535,9 @@ pub unsafe fn read_summary(
                     st.dim_ext.cur_kr_nulls = kn;
                 }
                 if sp.by_month {
-                    ok = ok && read_months(&mut *st_ptr, sc, root.as_ref(), k, &q, w)?;
+                    ok = ok && read_months(st_ref, sc, root.as_ref(), k, &q, w)?;
                 } else {
-                    read_key(&mut *st_ptr, sc, root.as_ref(), k, &q, w)?;
+                    read_key(st_ref, sc, root.as_ref(), k, &q, w)?;
                 }
             }
             return Ok(ok && !st.inexact);
@@ -544,9 +547,9 @@ pub unsafe fn read_summary(
         while let Some((key, has_root)) = every.next(&mut root)? {
             let root_ref = has_root.then_some(&root);
             if sp.by_month {
-                ok &= read_months(&mut *st_ptr, sc, root_ref, key, &q, w)?;
+                ok &= read_months(st_ref, sc, root_ref, key, &q, w)?;
             } else {
-                read_key(&mut *st_ptr, sc, root_ref, key, &q, w)?;
+                read_key(st_ref, sc, root_ref, key, &q, w)?;
             }
         }
         Ok(ok && !st.inexact)

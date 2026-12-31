@@ -18,7 +18,6 @@ use crate::scope::exec::run::pg::{
 use crate::scope::leaf::call_host_init;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
-use core::ffi::c_char;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::agg::{SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64};
@@ -35,17 +34,18 @@ const TOPN_WINDOW_READ_MAX: u32 = 4096;
 
 #[inline]
 pub(super) unsafe fn rel_schema_first(
-    rel: *mut HostRel,
+    rel: &HostRel,
     is_table: bool,
 ) -> Result<(*const crate::shared::CColDef, *const i32, *const i16), SiftError> {
-    let store = call_host_init(leaf::primitives::F2StoreOpen::new(rel.cast(), is_table), |r, e| unsafe { r.call(e) })?;
+    let store =
+        call_host_init(leaf::primitives::F2StoreOpen::new(rel.as_ptr().cast(), is_table), |r, e| unsafe { r.call(e) })?;
     // SAFETY: the relation cache keeps the store and the columns of an open relation.
     unsafe {
         let columns = (*store.arg1.cast::<crate::shared::SiftColSchema>()).cols().as_ptr();
         let indexed = if is_table {
             ptr::null()
         } else {
-            leaf::primitives::RelationGetDescr::new(rel.cast()).query().arg3.cast::<i16>().cast_const()
+            leaf::primitives::RelationGetDescr::new(rel.as_ptr().cast()).query().arg3.cast::<i16>().cast_const()
         };
         Ok((columns.cast(), store.arg2.cast(), indexed))
     }
@@ -265,7 +265,7 @@ unsafe fn topn_collect_key(
     ring: i32,
     key: i64,
     tie_leaf: i32,
-    why: &mut *const c_char,
+    why: &mut Option<&'static core::ffi::CStr>,
 ) -> Result<Option<Vec<TopRowC>>, SiftError> {
     unsafe {
         let meta = sc.meta();
@@ -276,23 +276,23 @@ unsafe fn topn_collect_key(
         let lo = if w.ranged { w.lo } else { i64::MIN };
         let hi = if w.ranged && !w.hi_max { w.hi - 1 } else { i64::MAX };
         if w.ranged && ring != 0 {
-            *why = c"a window of the facts is read from the ring of their time leaf alone".as_ptr();
+            *why = Some(c"a window of the facts is read from the ring of their time leaf alone");
             return Ok(None);
         }
         let not_null = w.ranged
             || sp.leaf_not_null
             || (ring == 0 && sp.nulls_first && time_never_null(sc, root, key, sp.excl_col > 0)?);
         if !crate::f2::cube::topk::sift_scope_ring_serves(sc.meta(), ring as u32, sp.nulls_first, not_null) {
-            *why = c"a row of the key may have a NULL order value, which sorts first".as_ptr();
+            *why = Some(c"a row of the key may have a NULL order value, which sorts first");
             return Ok(None);
         }
         if ring != 0 && edited && added_rank(sc, key, ring, sp.limit, None)? {
-            *why = c"rows the summary lacks rank among the newest of a ring the pair edits leave unchecked".as_ptr();
+            *why = Some(c"rows the summary lacks rank among the newest of a ring the pair edits leave unchecked");
             return Ok(None);
         }
         if root.is_some() && w.ranged && hi < i64::MAX && ring == 0 && !edited {
             if !meta_topk_in_reach_impl(sc.meta(), &[key], hi, want as i32)? {
-                *why = c"the rows of the key above the window are more than a read of its ring takes".as_ptr();
+                *why = Some(c"the rows of the key above the window are more than a read of its ring takes");
                 return Ok(None);
             }
         }
@@ -339,7 +339,7 @@ unsafe fn topn_collect_key(
             }
         }
         if !complete && (rows.len() as u32) < want {
-            *why = c"the rows of the key above the window are more than a read of its ring takes".as_ptr();
+            *why = Some(c"the rows of the key above the window are more than a read of its ring takes");
             return Ok(None);
         }
         let mut flat = rows;
@@ -360,7 +360,7 @@ unsafe fn topn_collect_key(
             let keep = flat.iter().take_while(|r| r.time != cut_time).count();
             let total = keep + nties as usize;
             if total < flat.len() {
-                *why = c"the ring keeps fewer of the rows tied at its cut than the limit needs".as_ptr();
+                *why = Some(c"the ring keeps fewer of the rows tied at its cut than the limit needs");
                 return Ok(None);
             }
             flat.truncate(keep);
@@ -388,7 +388,7 @@ unsafe fn topn_collect_key(
             flat.truncate(ow);
         }
         if edited && !complete && (flat.len() as i32) < sp.limit {
-            *why = c"the members the key lost since the summary leave its ring short of the limit".as_ptr();
+            *why = Some(c"the members the key lost since the summary leave its ring short of the limit");
             return Ok(None);
         }
         let mut added_ptr: *mut crate::f2::scope::store::added_rows::CSiftF2ScopeAdded = ptr::null_mut();
@@ -405,7 +405,7 @@ unsafe fn topn_collect_key(
         )?;
         let _added_guard = PfreeGuard(added_ptr);
         if nadded == u32::MAX {
-            *why = c"the rows the summary lacks at the cut of the key exceed the overlay limit".as_ptr();
+            *why = Some(c"the rows the summary lacks at the cut of the key exceed the overlay limit");
             return Ok(None);
         }
         let added = crate::guard::opt_slice(added_ptr, nadded as usize);
@@ -438,7 +438,7 @@ unsafe fn topn_collect_key(
         let mut c_rows = Vec::with_capacity(flat.len() + added.len());
         for (i, r) in flat.iter().enumerate() {
             if sp.tie_col > 0 && tr[i].isnull {
-                *why = c"a row of the key has a NULL tie value".as_ptr();
+                *why = Some(c"a row of the key has a NULL tie value");
                 return Ok(None);
             }
             c_rows.push(TopRowC {
@@ -458,7 +458,7 @@ unsafe fn topn_collect_key(
         }
         for (i, a) in added.iter().enumerate() {
             if sp.tie_col > 0 && ta[i].isnull {
-                *why = c"a row of the key has a NULL tie value".as_ptr();
+                *why = Some(c"a row of the key has a NULL tie value");
                 return Ok(None);
             }
             c_rows.push(TopRowC {
@@ -480,7 +480,7 @@ unsafe fn topn_collect_key(
         topn_sort_rows(&mut c_rows, sp.tie_desc);
         let have = c_rows.len().min(sp.limit.max(0) as usize);
         if (have as i32) != sp.limit && !not_null {
-            *why = c"the key has fewer rows than the limit, and rows with a NULL order value may follow".as_ptr();
+            *why = Some(c"the key has fewer rows than the limit, and rows with a NULL order value may follow");
             return Ok(None);
         }
         if edited {
@@ -508,7 +508,7 @@ unsafe fn topn_collect_key(
             }
             crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
             if rank {
-                *why = c"a member the key gained since the summary has rows among the newest".as_ptr();
+                *why = Some(c"a member the key gained since the summary has rows among the newest");
                 return Ok(None);
             }
         }
@@ -525,15 +525,15 @@ pub(super) unsafe fn topn_multi(
     ring: Option<i32>,
     tie_leaf: i32,
     leaves: &[i32],
-    why: &mut *const c_char,
+    why: &mut Option<&'static core::ffi::CStr>,
 ) -> Result<Option<(Vec<CSiftF2ScopeCell>, Vec<i64>)>, SiftError> {
     unsafe {
         let Some(ring) = ring.filter(|ring| *ring >= 0) else {
-            *why = c"the summary keeps no ring of the order column".as_ptr();
+            *why = Some(c"the summary keeps no ring of the order column");
             return Ok(None);
         };
         if (keys.len() as u32) > TOPK_KEY_LIMIT {
-            *why = c"more keys than one top-N merges".as_ptr();
+            *why = Some(c"more keys than one top-N merges");
             return Ok(None);
         }
         if keys.is_empty() || w.empty {

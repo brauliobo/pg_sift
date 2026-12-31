@@ -128,13 +128,14 @@ pub(crate) fn bin_band_total_mask(sp: &CScopeSpec, map_slot_rep: i32) -> u8 {
 }
 
 pub(crate) unsafe fn emit_grand_total(
-    st_ptr: *mut PgCustomScanState,
+    st_ref: &mut PgCustomScanState,
     sp: &CScopeSpec,
     sc: Option<&ScopeHandle>,
 ) -> Result<(), SiftError> {
     if (sp.gset_flags & SCOPE_GSET_GRAND_TOTAL) == 0 {
         return Ok(());
     }
+    let st_ptr = ptr::from_mut(st_ref);
     let st = unsafe { state_tail(st_ptr) };
     let saved_period = st.period;
     let saved_sc = st.sc;
@@ -150,15 +151,15 @@ pub(crate) unsafe fn emit_grand_total(
         if sp.nbin_bands > 0 {
             if sp.nperiods == 0 {
                 if !acc.emitted_any {
-                    unsafe { bin_band_emit_total_row(st_ptr, sp, None, 0) }?;
+                    unsafe { bin_band_emit_total_row(st_ref, sp, None, 0) }?;
                 }
             } else {
                 let leaf_opt = acc.has_band_leaf.then_some(&acc.band_leaf);
-                unsafe { bin_band_emit_total_row(st_ptr, sp, leaf_opt, acc.members.len() as u64) }?;
+                unsafe { bin_band_emit_total_row(st_ref, sp, leaf_opt, acc.members.len() as u64) }?;
             }
         } else if sp.nperiods > 0 {
             let cube = if acc.has_cube { &acc.cube } else { unsafe { &*scube_none() } };
-            unsafe { emit_row(st_ptr, 0, 0, cube) }?;
+            unsafe { emit_row(st_ref, 0, 0, cube) }?;
         }
         Ok(())
     });
@@ -168,7 +169,7 @@ pub(crate) unsafe fn emit_grand_total(
 }
 
 pub(crate) unsafe fn read_bin_band_distinct(
-    st_ptr: *mut PgCustomScanState,
+    st_ref: &mut PgCustomScanState,
     sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
     keys: &[i64],
@@ -176,6 +177,7 @@ pub(crate) unsafe fn read_bin_band_distinct(
     if keys.is_empty() {
         return Ok(true);
     }
+    let st_ptr = ptr::from_mut(st_ref);
     let st = unsafe { state_tail(st_ptr) };
     let sp = unsafe { &*st.spec };
     let nbb = (sp.nbin_bands.max(0) as usize).min(SCOPE_MAX_BIN_BANDS_C);
@@ -248,15 +250,15 @@ pub(crate) unsafe fn read_bin_band_distinct(
     if bin_band_rows(&period_leaf.bin_n, period_leaf.nnull, total_bm) > 0 {
         let _ = unsafe {
             bin_band_emit_leaf(
-                st_ptr,
+                st_ref,
                 sp,
                 st.time_grain,
                 0 as Datum,
                 0,
                 &period_leaf,
                 -1,
-                ptr::null(),
-                ptr::null(),
+                &[],
+                &[],
                 0,
                 Some((&band_dist[..nbb], period_dist)),
             )?

@@ -11,7 +11,7 @@ use sift_host::SiftError;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
-    st_ptr: *mut sift_abi::PgCustomScanState,
+    st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,
     reader: &ListCubeReader<S>,
     base_dict: &[Vec<u8>],
@@ -26,6 +26,7 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
     is_day: bool,
     aggs: &[LcAggDescC],
 ) -> Result<bool, SiftError> {
+    let st_ptr = core::ptr::from_mut(st_ref);
     unsafe {
         use crate::scope::exec::run::core::bucket_ok;
         use crate::scope::exec::run::pg::{pg_mcxt_create, pg_mcxt_delete, state_tail};
@@ -158,7 +159,7 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
                     continue;
                 }
                 super::summary_read::lc_emit_group(
-                    st_ptr,
+                    st_ref,
                     gk,
                     &ov_res.aggs[i * stride..(i + 1) * stride],
                     ov_res.distinct_members[i],
@@ -172,7 +173,7 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
                 let gk = LcGroupKeyC { scope_key: 0, bucket: 0, str_id: [-1; SCOPE_LAYOUT_LC_STR] };
                 let zeros = vec![LcAggAccC::default(); stride];
                 super::summary_read::lc_emit_group(
-                    st_ptr,
+                    st_ref,
                     &gk,
                     &zeros,
                     0,

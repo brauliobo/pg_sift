@@ -1,5 +1,5 @@
 pub(crate) use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
-use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, read_spec_info};
+use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC, ScopeAggDesc};
 use crate::scope::exec::run::lookup::{LookupHost, LookupRead, LookupRow};
 use crate::shared::SiftMeasMaskC;
 use core::mem::size_of;
@@ -249,16 +249,14 @@ impl LookupState {
     /// # Safety
     /// `css` is the running scan and `sp` its scope; both and the current memory context outlive the result.
     pub(crate) unsafe fn prepare(
-        css: *mut sift_abi::PgCustomScanState,
-        sp: *const sift_abi::handles::SiftAggSpec,
+        css: &mut sift_abi::PgCustomScanState,
+        sp: &crate::shared::CScopeSpec,
     ) -> Result<Option<Self>, sift_host::SiftError> {
-        let mut info = ScopeSpecInfo::default();
+        let spec = super::views::SpecView::new(sp);
+        let info = spec.spec_info(None);
         // SAFETY: the caller's promise about both is passed on.
-        let (mut host, spec) = unsafe {
-            read_spec_info(sp.cast(), None, &mut info);
-            (LookupHost::new(css, sp.cast())?, super::views::SpecView::from_opaque(sp))
-        };
-        let join = |k: usize| spec.as_ref().and_then(|v| v.lookup_join_spec(k)).unwrap_or_default();
+        let mut host = unsafe { LookupHost::new(css, sp)? };
+        let join = |k: usize| spec.lookup_join_spec(k).unwrap_or_default();
         let nlookups = info.nlookups.max(0) as usize;
         let nlg = info.nlookup_groups.max(0) as usize;
         let nmap = info.nmap_active.max(0) as usize;
@@ -278,7 +276,7 @@ impl LookupState {
             return Ok(None);
         }
         let group_specs: Vec<LookupGroupSpec> =
-            (0..nlg).map(|s| spec.as_ref().and_then(|v| v.lookup_group_spec(s)).unwrap_or_default()).collect();
+            (0..nlg).map(|s| spec.lookup_group_spec(s).unwrap_or_default()).collect();
         let (mut group_null_val, mut group_null_isnull) = (vec![0usize; nlg], vec![false; nlg]);
         let (mut map_null_vals, mut map_null_nulls) = (vec![Vec::new(); nlg], vec![Vec::new(); nlg]);
         for (s, gs) in group_specs.iter().enumerate() {

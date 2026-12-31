@@ -68,18 +68,16 @@ pub(crate) struct LookupHost {
 impl LookupHost {
     /// # Safety
     /// `css` is the running scan and `spec` its scope; both and the current memory context outlive the result.
-    pub(crate) unsafe fn new(
-        css: *mut sift_abi::PgCustomScanState,
-        spec: *const CScopeSpec,
-    ) -> Result<Self, SiftError> {
+    pub(crate) unsafe fn new(css: &mut sift_abi::PgCustomScanState, spec: &CScopeSpec) -> Result<Self, SiftError> {
+        let css_p = ptr::from_mut(css);
         // SAFETY: the caller's promise about both is passed on.
         unsafe {
-            let cm = css_meta(css);
-            let layout = crate::scope::exec::run::abi::scope_input_layout(&*spec, cm.nps, cm.nexprs);
+            let cm = css_meta(css_p);
+            let layout = crate::scope::exec::run::abi::scope_input_layout(spec, cm.nps, cm.nexprs);
             let (text_eq, text_hash, _, _, text_ok) = type_ops(TEXTOID)?;
             Ok(Self {
                 memory: PgMemCtx::growing(McxtRef::from_raw(ptr::null_mut()), c"sift agg scope lookup")?,
-                css,
+                css: css_p,
                 spec,
                 first_plan: layout.ps_lookups.0,
                 text_eq,
@@ -261,8 +259,7 @@ pub(crate) unsafe fn pg_lookup_dict_text(sc: &ScopeHandle, code: u32) -> Result<
 pub(crate) unsafe fn pg_lookup_emit_zero(
     sp: &CScopeSpec,
     key: Datum,
-    _emit_fn: *const c_void,
-    arg: *mut sift_abi::PgCustomScanState,
+    arg: &mut sift_abi::PgCustomScanState,
 ) -> Result<(), SiftError> {
     unsafe { emit_zero_row(arg, sp, key, false) }
 }
@@ -276,23 +273,15 @@ pub(crate) unsafe fn pg_lookup_emit_bucket(
     grp_rep: i32,
     bucket: i32,
     member_id: i64,
-    dv: *const Datum,
-    dn: *const bool,
-    lv: *const Datum,
-    ln: *const bool,
-    aggs: *const ScopeAggAccC,
-    _emit_fn: *const c_void,
-    arg: *mut sift_abi::PgCustomScanState,
+    dv: &[Datum],
+    dn: &[bool],
+    lv: &[Datum],
+    ln: &[bool],
+    aggs: &[ScopeAggAccC],
+    arg: &mut sift_abi::PgCustomScanState,
 ) -> Result<(), SiftError> {
     unsafe {
-        let dv_sl = crate::guard::opt_slice(dv, sp.ngroup_dims.max(0) as usize);
-        let dn_sl = crate::guard::opt_slice(dn, sp.ngroup_dims.max(0) as usize);
-        let lv_sl = crate::guard::opt_slice(lv, sp.nlookup_groups.max(0) as usize);
-        let ln_sl = crate::guard::opt_slice(ln, sp.nlookup_groups.max(0) as usize);
-        let aggs_sl = crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize);
-        emit_lookup_bucket(
-            arg, sp, ext, key, grain, float_meas, grp_rep, bucket, member_id, dv_sl, dn_sl, lv_sl, ln_sl, aggs_sl,
-        )
+        emit_lookup_bucket(arg, sp, ext, key, grain, float_meas, grp_rep, bucket, member_id, dv, dn, lv, ln, aggs)
     }
 }
 
