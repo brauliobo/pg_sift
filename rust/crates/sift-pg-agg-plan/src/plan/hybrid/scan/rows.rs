@@ -1,292 +1,305 @@
 use super::*;
 use crate::plan::host::pg;
-use crate::plan::hybrid::{state, store};
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::exec::executor;
-use crate::plan::s1::host::handle;
 use crate::plan::s1::hybrid::exec;
-pub fn start_scan(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(), SiftError> {
-    unsafe {
-        let cxt = (*ptr).cxt;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(crate::pg::node_ptr(cxt).cast());
-        if !hybrid_bind(sh)? {
-            return Ok(());
-        }
-        let (_, p) = hyb_shell_ptrs(sh)?;
-        let wm_kb = p[19] as i64;
-        let (dir, has_par_scan, covered, or_col_empty, heap, text_index, plan) = (
-            (*ptr).dir,
-            (*ptr).has_par_scan,
-            (*ptr).covered,
-            (*ptr).or_col_empty,
-            (*ptr).heap,
-            (*ptr).text_index,
-            (*ptr).plan,
-        );
-        if dir == SIFT_HYB_OR {
-            let dv = exec::plan_dir_version(plan)?;
-            let _ = exec::hybrid_fields(sh, heap, text_index, dv)?;
-            let ts = exec::begin_or_rows(sh)?;
-            (*ptr).vis_open = true;
-            (*ptr).or_rows = ts.0;
-            (*ptr).or_slot = ts.1;
-            (*ptr).or_taken_max = hyb_or_taken_max(wm_kb);
-            (*ptr).or_taken.clear();
-            (*ptr).scan_columns = covered;
-            hyb_start_or_tail(sh, ptr, or_col_empty, false)?;
-        } else if has_par_scan {
-            let (exact_quals, host, is_table) = {
-                (*ptr).dir = SIFT_HYB_BM25_TO_COL;
-                (*ptr).resolved = true;
-                (*ptr).point = false;
-                (*ptr).fetch_heap = !(*ptr).covered || !(*ptr).exact_quals;
-                ((*ptr).exact_quals, (*ptr).host, (*ptr).is_table)
-            };
-            state::hyb_set_host_quals(sh, host, is_table, exact_quals)?;
-            let budget = (wm_kb.max(1) as u64) * 1024 / 2;
-            let run = exec::begin_hybrid(sh, cxt, u64::from(SIFT_HYB_BM25_TO_COL), budget, 0, 1)?;
-            (*ptr).run = run;
-            hybrid_open_visibility(sh)?;
-            let it = exec::iter_begin(sh, plan, 1)?;
-            let mk = &mut *hyb_matches_ptr(&*ptr);
-            mk.it = it.cast();
-            mk.word = SIFT_OFFMASK_WORDS as c_int;
-        } else if hybrid_runtime_route(sh, false)? {
-            let (dir2, ranked, scored, ties, k, exact_quals, host, is_table, plan2) = (
-                (*ptr).dir,
-                (*ptr).ranked,
-                (*ptr).scored,
-                (*ptr).ties,
-                (*ptr).k,
-                (*ptr).exact_quals,
-                (*ptr).host,
-                (*ptr).is_table,
-                crate::pg::node_ptr((*ptr).plan),
-            );
-            let a = dir2 == SIFT_HYB_COL_TO_BM25;
-            let plan_docs = state::hyb_plan_docs(plan2)?;
-            let point = !a && plan_docs <= SIFT_TIDB_POINT_MAX;
-            (*ptr).point = point;
-            (*ptr).fetch_heap = !(*ptr).covered || !exact_quals;
-            state::hyb_set_host_quals(sh, host, is_table, exact_quals)?;
-            if !a && !point && !ranked && !scored {
-                hybrid_unscored_plan(sh)?;
-            }
-            let budget = (wm_kb.max(1) as u64) * 1024 / 2;
-            let lim_and_bc = if a { 0u64 } else { 1u64 | ((if ranked { k.max(0) as u64 } else { 0 }) << 1) };
-            let run = exec::begin_hybrid(sh, cxt, u64::from(dir2), budget, 0, lim_and_bc)?;
-            (*ptr).run = run;
-            if a {
-                let br = exec::hybrid_a_bridge(crate::pg::node_ptr(run))?;
-                if (br.1 & 1) == 0 {
-                    hybrid_bind_candidates(sh, crate::pg::node_ptr(br.0), ranked || scored)?;
-                    hybrid_open_visibility(sh)?;
-                    if ranked || scored {
-                        let p3 = (*ptr).plan;
-                        let rk = exec::rank_begin(sh, p3, k as u64, 0, u64::from(ties))?;
-                        (*ptr).rank = rk;
-                    }
-                }
-            } else {
-                hybrid_open_visibility(sh)?;
-                let p3 = (*ptr).plan;
-                if point || ranked || scored || hyb_plan_recheck_needed(p3) {
-                    let vcb = if point { 2u64 } else { 1u64 };
-                    let rk = exec::rank_begin(sh, p3, k as u64, vcb, 0)?;
-                    (*ptr).rank = rk;
-                } else {
-                    let it = exec::iter_begin(sh, p3, 0)?;
-                    (*hyb_matches_ptr(&*ptr)).it = it.cast();
-                }
-            }
-        }
-        Ok(())
+pub fn start_scan(sh: HybShell) -> Result<(), SiftError> {
+    let sh_ptr = sh.as_ptr();
+    let cxt = sh.with_state(|st| st.cxt)?;
+    // SAFETY: `cxt` is the live scan memory context owned by `sh`.
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(crate::pg::node_ptr(cxt).cast()) };
+    if !hybrid_bind(sh)? {
+        return Ok(());
     }
+    let wm_kb = sh.work_mem_kb()?;
+    let (dir, has_par_scan, covered, or_col_empty, heap, text_index, plan) =
+        sh.with_state(|st| (st.dir, st.has_par_scan, st.covered, st.or_col_empty, st.heap, st.text_index, st.plan))?;
+    if dir == SIFT_HYB_OR {
+        let dv = exec::plan_dir_version(plan)?;
+        let _ = exec::hybrid_fields(sh_ptr, heap, text_index, dv)?;
+        let ts = exec::begin_or_rows(sh_ptr)?;
+        sh.with_state_mut(|st| {
+            st.vis_open = true;
+            st.or_rows = ts.0;
+            st.or_slot = ts.1;
+            st.or_taken_max = hyb_or_taken_max(wm_kb);
+            st.or_taken.clear();
+            st.scan_columns = covered;
+        })?;
+        hyb_start_or_tail(sh, or_col_empty, false)?;
+    } else if has_par_scan {
+        let (exact_quals, host, is_table) = sh.with_state_mut(|st| {
+            st.dir = SIFT_HYB_BM25_TO_COL;
+            st.resolved = true;
+            st.point = false;
+            st.fetch_heap = !st.covered || !st.exact_quals;
+            (st.exact_quals, st.host, st.is_table)
+        })?;
+        sh.set_host_quals(host, is_table, exact_quals)?;
+        let budget = (wm_kb.max(1) as u64) * 1024 / 2;
+        let run = exec::begin_hybrid(sh_ptr, cxt, u64::from(SIFT_HYB_BM25_TO_COL), budget, 0, 1)?;
+        sh.with_state_mut(|st| st.run = run)?;
+        hybrid_open_visibility(sh)?;
+        let it = exec::iter_begin(sh_ptr, plan, 1)?;
+        sh.with_state_mut(|st| {
+            st.matches_mut().map(|mk| {
+                mk.it = it.cast();
+                mk.word = SIFT_OFFMASK_WORDS as c_int;
+            })
+        })??;
+    } else if hybrid_runtime_route(sh, false)? {
+        let (dir2, ranked, scored, ties, k, exact_quals, host, is_table, plan2) = sh.with_state(|st| {
+            (
+                st.dir,
+                st.ranked,
+                st.scored,
+                st.ties,
+                st.k,
+                st.exact_quals,
+                st.host,
+                st.is_table,
+                crate::pg::node_ptr(st.plan),
+            )
+        })?;
+        let a = dir2 == SIFT_HYB_COL_TO_BM25;
+        // SAFETY: `plan2` is the live BM25 plan handle owned by `sh` (or null).
+        let plan_docs = hyb_plan_docs(unsafe { PgRef::from_raw(plan2) })?;
+        let point = !a && plan_docs <= SIFT_TIDB_POINT_MAX;
+        sh.with_state_mut(|st| {
+            st.point = point;
+            st.fetch_heap = !st.covered || !exact_quals;
+        })?;
+        sh.set_host_quals(host, is_table, exact_quals)?;
+        if !a && !point && !ranked && !scored {
+            hybrid_unscored_plan(sh)?;
+        }
+        let budget = (wm_kb.max(1) as u64) * 1024 / 2;
+        let lim_and_bc = if a { 0u64 } else { 1u64 | ((if ranked { k.max(0) as u64 } else { 0 }) << 1) };
+        let run = exec::begin_hybrid(sh_ptr, cxt, u64::from(dir2), budget, 0, lim_and_bc)?;
+        sh.with_state_mut(|st| st.run = run)?;
+        if a {
+            // SAFETY: begin_hybrid returned this live run, which owns its nonempty bridge.
+            let bridge = unsafe {
+                let (raw, flags) = exec::hybrid_a_bridge(crate::pg::node_ptr(run))?;
+                (flags & 1 == 0).then(|| PgRef::from_raw(crate::pg::node_ptr(raw)))
+            };
+            if let Some(bridge) = bridge {
+                hybrid_bind_candidates(sh, bridge, ranked || scored)?;
+                hybrid_open_visibility(sh)?;
+                if ranked || scored {
+                    let p3 = sh.with_state(|st| st.plan)?;
+                    let rk = exec::rank_begin(sh_ptr, p3, k as u64, 0, u64::from(ties))?;
+                    sh.with_state_mut(|st| st.rank = rk)?;
+                }
+            }
+        } else {
+            hybrid_open_visibility(sh)?;
+            let p3 = sh.with_state(|st| st.plan)?;
+            if point || ranked || scored || hyb_plan_recheck_needed(p3) {
+                let vcb = if point { 2u64 } else { 1u64 };
+                let rk = exec::rank_begin(sh_ptr, p3, k as u64, vcb, 0)?;
+                sh.with_state_mut(|st| st.rank = rk)?;
+            } else {
+                let it = exec::iter_begin(sh_ptr, p3, 0)?;
+                sh.with_state_mut(|st| st.matches_mut().map(|mk| mk.it = it.cast()))??;
+            }
+        }
+    }
+    Ok(())
 }
 pub fn store_row(
-    sh: *mut sift_abi::PgNode,
-    ptr: *mut RustHybState,
-    slot: *mut sift_abi::PgNode,
+    sh: HybShell,
+    st: &RustHybState,
+    slot: PgRef<'_, sift_abi::PgNode>,
     val_at: Option<usize>,
     key: u64,
     score: f32,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let _ = exec::set_output_tid(sh, key)?;
-        let (ncols, out_tid_ptr, heapslot) = ((*ptr).cols.len(), (*ptr).out_tid_ptr, (*ptr).heapslot);
-        let mut score_datum = None;
-        for c in 0..ncols {
-            let col = (&(*ptr).cols)[c];
-            if col.kind == HC_SCORE {
-                let sd = match score_datum {
-                    Some(d) => d,
-                    None => {
-                        let mut io_f: [f64; 4] = [f64::from(score), 0.0, 0.0, 0.0];
-                        let io_out = exec::float4_datum(&mut io_f)?;
-                        score_datum = Some(io_out);
-                        io_out
-                    }
-                };
-                let _ = executor::set_slot_value(slot, c as u64, sd, false)?;
-            } else if col.kind == HC_CTID {
-                let _ = executor::set_slot_value(slot, c as u64, out_tid_ptr, false)?;
-            } else if let Some(va) = val_at {
-                let (d, nl) = {
-                    let cb = &(*ptr).chunk_buf;
-                    (cb.vals[va + c], cb.nulls[va + c])
-                };
-                let _ = executor::set_slot_value(slot, c as u64, d as u64, u64::from(nl) != 0)?;
-            } else {
-                let got = executor::slot_value(heapslot, i64::from(col.attno))?;
-                let _ = executor::set_slot_value(slot, c as u64, got.0, got.1 != 0)?;
-            }
+    let slot_p = slot.as_ptr();
+    let _ = exec::set_output_tid(sh.as_ptr(), key)?;
+    let mut score_datum = None;
+    for (c, &col) in st.cols.iter().enumerate() {
+        if col.kind == HC_SCORE {
+            let sd = match score_datum {
+                Some(d) => d,
+                None => {
+                    let mut io_f: [f64; 4] = [f64::from(score), 0.0, 0.0, 0.0];
+                    let io_out = exec::float4_datum(&mut io_f)?;
+                    score_datum = Some(io_out);
+                    io_out
+                }
+            };
+            let _ = executor::set_slot_value(slot_p, c as u64, sd, false)?;
+        } else if col.kind == HC_CTID {
+            let _ = executor::set_slot_value(slot_p, c as u64, st.out_tid_ptr, false)?;
+        } else if let Some(va) = val_at {
+            let (d, nl) = (st.chunk_buf.vals[va + c], st.chunk_buf.nulls[va + c]);
+            let _ = executor::set_slot_value(slot_p, c as u64, d as u64, nl)?;
+        } else {
+            let got = executor::slot_value(st.heapslot, i64::from(col.attno))?;
+            let _ = executor::set_slot_value(slot_p, c as u64, got.0, got.1 != 0)?;
         }
-        let _ = pg::store_virtual(slot)?;
-        Ok(())
     }
+    let _ = pg::store_virtual(slot_p)?;
+    Ok(())
 }
 pub fn next_a(
-    sh: *mut sift_abi::PgNode,
-    ptr: *mut RustHybState,
-    slot: *mut sift_abi::PgNode,
+    sh: HybShell,
+    slot: PgRef<'_, sift_abi::PgNode>,
     has_rank: bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     if !has_rank {
         return Ok(core::ptr::null_mut());
     }
-    let (mut key, mut sc) = (0u64, 0.0f32);
-    if !hybrid_next_hit(sh, &mut key, &mut sc)? {
+    let Some((key, sc)) = hybrid_next_hit(sh)? else {
         return Ok(core::ptr::null_mut());
-    }
-    let got = exec::fetch_visible(sh, key)?;
+    };
+    let got = exec::fetch_visible(sh.as_ptr(), key)?;
     if got.0 == 0 {
         return Err(SiftError::invalid("sift: a hit of the hybrid scan is no longer visible"));
     }
-    store_row(sh, ptr, slot, None, got.1, sc)?;
-    Ok(slot)
+    sh.with_state(|st| store_row(sh, st, slot, None, got.1, sc))??;
+    Ok(slot.as_ptr())
 }
-pub fn hybrid_next(sh: *mut sift_abi::PgNode, slot: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    unsafe {
-        let ptr = hyb_state_ptr(sh)?;
-        if !(*ptr).started {
-            start_scan(sh, ptr)?;
-        }
-        let _ = pg::clear_tuple(slot)?;
-        check_interrupts()?;
-        let (empty, dir, has_rank, has_it, point, ranked, or_matches, or_rows, or_slot) = (
-            (*ptr).empty,
-            (*ptr).dir,
-            (*ptr).rank != 0,
-            !(*hyb_matches_ptr(&*ptr)).it.is_null(),
-            (*ptr).point,
-            (*ptr).ranked,
-            (*ptr).or_matches,
-            (*ptr).or_rows,
-            (*ptr).or_slot,
-        );
-        if empty {
-            return Ok(core::ptr::null_mut());
-        }
-        if dir == SIFT_HYB_OR {
-            if !or_matches {
-                if exec::or_rows_next(sh, or_rows, or_slot)? != 0 {
-                    return Ok(pg::copy_slot(slot, or_slot)?);
-                }
-                (*ptr).or_matches = true;
+pub fn hybrid_next(sh: HybShell, slot: PgRef<'_, sift_abi::PgNode>) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let sh_ptr = sh.as_ptr();
+    let slot_p = slot.as_ptr();
+    if !sh.with_state(|st| st.started)? {
+        start_scan(sh)?;
+    }
+    let _ = pg::clear_tuple(slot_p)?;
+    check_interrupts()?;
+    let (empty, dir, has_rank, has_it, point, ranked, or_matches, or_rows, or_slot) = sh.with_state(|st| {
+        let has_it = st.has_matches();
+        (st.empty, st.dir, st.rank != 0, has_it, st.point, st.ranked, st.or_matches, st.or_rows, st.or_slot)
+    })?;
+    if empty {
+        return Ok(core::ptr::null_mut());
+    }
+    if dir == SIFT_HYB_OR {
+        if !or_matches {
+            if exec::or_rows_next(sh_ptr, or_rows, or_slot)? != 0 {
+                return Ok(pg::copy_slot(slot_p, or_slot)?);
             }
-            if has_rank {
-                return next_a(sh, ptr, slot, true);
-            }
-            let mk_ptr = (*ptr).matches_ptr;
-            loop {
-                let (mut key, mut sc) = (0u64, 0.0f32);
-                if !match_keys_next_impl(mk_ptr, &mut key, &mut sc)? {
-                    return Ok(core::ptr::null_mut());
-                }
-                let _ = pg::clear_tuple(slot)?;
-                check_interrupts()?;
-                let mut tid = sift_hybrid_tid_of_core(key);
-                if hybrid_rest_row(sh, (&raw mut tid).cast())? {
-                    let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
-                    let live_key = (u64::from(blk) << 16) | u64::from(tid.ip_posid);
-                    store_row(sh, ptr, slot, None, live_key, 0.0)?;
-                    return Ok(slot);
-                }
-            }
+            sh.with_state_mut(|st| st.or_matches = true)?;
         }
-        if dir == SIFT_HYB_COL_TO_BM25 && has_it {
-            loop {
-                let (mut key, mut sc) = (0u64, 0.0f32);
-                if !hybrid_next_candidate(sh, &mut key, &mut sc)? {
-                    return Ok(core::ptr::null_mut());
-                }
-                let mut tid = sift_hybrid_tid_of_core(key);
-                let mut vio = S1Io::handles([handle(sh), handle((&raw mut tid))]);
-                store::dispatch(238, &mut vio)?;
-                if vio.out[0] != 0 {
-                    let fetched = (*ptr).fetched;
-                    let live_key = if fetched {
-                        let blk = (u32::from(tid.bi_hi) << 16) | u32::from(tid.bi_lo);
-                        (u64::from(blk) << 16) | u64::from(tid.ip_posid)
-                    } else {
-                        let got = exec::fetch_visible(sh, key)?;
-                        if got.0 == 0 {
-                            continue;
-                        }
-                        got.1
-                    };
-                    store_row(sh, ptr, slot, None, live_key, 0.0)?;
-                    return Ok(slot);
-                }
-            }
-        }
-        if dir == SIFT_HYB_COL_TO_BM25 || point {
-            return next_a(sh, ptr, slot, has_rank);
+        if has_rank {
+            return next_a(sh, slot, true);
         }
         loop {
-            let _ = pg::clear_tuple(slot)?;
+            let Some((key, _)) = sh.with_state_mut(|st| match_keys_next_impl(st.matches_mut()?))?? else {
+                return Ok(core::ptr::null_mut());
+            };
+            let _ = pg::clear_tuple(slot_p)?;
             check_interrupts()?;
-            let popped = match (*ptr).chunk_buf.pop() {
-                Some(x) => x,
-                None => {
-                    fill_chunk(sh, ptr, ranked)?;
-                    match (*ptr).chunk_buf.pop() {
-                        Some(x) => x,
-                        None => return Ok(core::ptr::null_mut()),
-                    }
-                }
-            };
-            let (row, val_at) = popped;
-            let live_key = if !row.need_heap {
-                row.key
-            } else {
-                let got = exec::fetch_visible(sh, row.key)?;
-                if got.0 == 0 {
-                    continue;
-                }
-                got.1
-            };
-            store_row(sh, ptr, slot, val_at, live_key, row.score)?;
-            return Ok(slot);
+            let mut tid = sift_hybrid_tid_of_core(key);
+            if hybrid_rest_row(sh, &mut tid)? {
+                let live_key = sift_hybrid_key_of_tid(tid);
+                sh.with_state(|st| store_row(sh, st, slot, None, live_key, 0.0))??;
+                return Ok(slot_p);
+            }
         }
+    }
+    if dir == SIFT_HYB_COL_TO_BM25 && has_it {
+        loop {
+            let Some((key, _)) = hybrid_next_candidate(sh)? else {
+                return Ok(core::ptr::null_mut());
+            };
+            let mut tid = sift_hybrid_tid_of_core(key);
+            if hybrid_verify_a(sh, &mut tid, 0, false)? {
+                let fetched = sh.with_state(|st| st.fetched)?;
+                let live_key = if fetched {
+                    sift_hybrid_key_of_tid(tid)
+                } else {
+                    let got = exec::fetch_visible(sh_ptr, key)?;
+                    if got.0 == 0 {
+                        continue;
+                    }
+                    got.1
+                };
+                sh.with_state(|st| store_row(sh, st, slot, None, live_key, 0.0))??;
+                return Ok(slot_p);
+            }
+        }
+    }
+    if dir == SIFT_HYB_COL_TO_BM25 || point {
+        return next_a(sh, slot, has_rank);
+    }
+    loop {
+        let _ = pg::clear_tuple(slot_p)?;
+        check_interrupts()?;
+        let popped = match sh.with_state_mut(|st| st.chunk_buf.pop())? {
+            Some(x) => x,
+            None => {
+                fill_chunk(sh, ranked)?;
+                match sh.with_state_mut(|st| st.chunk_buf.pop())? {
+                    Some(x) => x,
+                    None => return Ok(core::ptr::null_mut()),
+                }
+            }
+        };
+        let (row, val_at) = popped;
+        let live_key = if !row.need_heap {
+            row.key
+        } else {
+            let got = exec::fetch_visible(sh_ptr, row.key)?;
+            if got.0 == 0 {
+                continue;
+            }
+            got.1
+        };
+        sh.with_state(|st| store_row(sh, st, slot, val_at, live_key, row.score))??;
+        return Ok(slot_p);
     }
 }
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
+    if (260..=267).contains(&entry) {
+        return crate::plan::hybrid::agg::dispatch::dispatch(entry, r);
+    }
+    // SAFETY: `S1Io` handles are provided by the C hybrid executor callbacks (`semi.c`).
     unsafe {
+        if entry == 257 {
+            let mk = &mut *crate::pg::u64_ptr::<CSiftMatchKeys>(r.subject);
+            let ok = if r.mode == 0 {
+                if let Some((k, sc)) = match_keys_next_impl(mk)? {
+                    *crate::pg::u64_ptr::<u64>(r.input) = k;
+                    *crate::pg::u64_ptr::<f32>(r.context) = sc;
+                    true
+                } else {
+                    *crate::pg::u64_ptr::<f32>(r.context) = 0.0;
+                    false
+                }
+            } else if let Some((blk, offmask)) = match_pages_next_impl(mk)? {
+                *crate::pg::u64_ptr::<u32>(r.input) = blk;
+                sift_pg_base::guard::copy_opt(
+                    offmask.as_ptr(),
+                    crate::pg::u64_ptr::<u64>(r.context),
+                    SIFT_OFFMASK_WORDS,
+                );
+                true
+            } else {
+                false
+            };
+            r.out[0] = u64::from(ok);
+            return Ok(());
+        }
+        let sh = HybShell::from_raw(crate::pg::node_ptr(r.subject))?;
         match entry {
             250 => {
-                let (sh, estate) = (crate::pg::node_ptr(r.subject), r.input);
-                let (_, p) = hyb_shell_ptrs(sh)?;
-                let ptr = hybrid_open(sh, estate, crate::pg::node_ptr(p[2]))?;
-                setup_columns(sh, ptr)?;
+                let (_, p) = sh.shell_ptrs()?;
+                let heap = PgRef::from_raw(crate::pg::node_ptr(p[2]))
+                    .ok_or_else(|| SiftError::invalid("sift: null scan heap"))?;
+                hybrid_open(sh, PgRef::from_raw(crate::pg::node_ptr(r.input)), heap)?;
+                sh.with_state_mut(|st| setup_columns(sh, st))??;
             }
-            251 => r.out[0] = u64_p(hybrid_next(crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input))?),
+            251 => {
+                let slot = PgRef::from_raw(crate::pg::node_ptr(r.input))
+                    .ok_or_else(|| SiftError::invalid("sift: null hybrid scan slot"))?;
+                r.out[0] = u64_p(hybrid_next(sh, slot)?);
+            }
             252 => {
-                let sh = crate::pg::node_ptr(r.subject);
-                let ptr = hyb_state_ptr(sh)?;
                 hybrid_finish(sh)?;
-                let cxt = {
-                    let st = &mut *ptr;
+                let cxt = sh.with_state_mut(|st| {
                     st.chunk_buf.reset(0, true);
                     st.or_matches = false;
                     st.or_overflow = false;
@@ -301,33 +314,25 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         st.resolved = false;
                     }
                     crate::pg::node_ptr(st.cxt)
-                };
+                })?;
                 let _ = pg::reset_context(cxt)?;
-                let _ = exec::custom_rescan(sh)?;
+                let _ = exec::custom_rescan(sh.as_ptr())?;
             }
             253 => {
-                let sh = crate::pg::node_ptr(r.subject);
                 hybrid_finish(sh)?;
                 hybrid_close(sh)?;
             }
             254 => {
-                let (sh, ancestors, es) = (crate::pg::node_ptr(r.subject), r.input, crate::pg::node_ptr(r.context));
-                hybrid_explain_strategy(sh, ancestors, es)?;
-                let fl = exec::explainstate_analyze_fields(es)?;
+                let es = PgRef::from_raw(crate::pg::node_ptr(r.context))
+                    .ok_or_else(|| SiftError::invalid("sift: null explain state"))?;
+                hybrid_explain_strategy(sh, r.input, es)?;
+                let fl = exec::explainstate_analyze_fields(es.as_ptr())?;
                 if (fl & 1) == 0 {
                     return Ok(());
                 }
-                let ptr = hyb_state_ptr(sh)?;
-                let (started, run, stats, parts_skipped, point, point_verifies, dir, empty) = (
-                    (*ptr).started,
-                    (*ptr).run,
-                    (*ptr).stats,
-                    (*ptr).parts_skipped,
-                    (*ptr).point,
-                    (*ptr).point_verifies,
-                    (*ptr).dir,
-                    (*ptr).empty,
-                );
+                let (started, run, stats, parts_skipped, point, point_verifies, dir, empty) = sh.with_state(|st| {
+                    (st.started, st.run, st.stats, st.parts_skipped, st.point, st.point_verifies, st.dir, st.empty)
+                })?;
                 let s = if started && run != 0 { hyb_run_stats(run)? } else { stats };
                 hyb_explain_int(es, c"Candidate Row Batches", None, s.chunks as i64)?;
                 hyb_explain_int(es, c"Candidate Tuple IDs", None, s.bridge_tids as i64)?;
@@ -355,52 +360,35 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                 }
             }
             255 => {
-                let (sh, pcxt, chunk) = (r.subject, r.input, r.context);
-                let ptr = hyb_state_ptr(crate::pg::node_ptr(sh))?;
-                let (heap, text_index) = ((*ptr).heap, (*ptr).text_index);
+                let (sh_u, pcxt, chunk) = (r.subject, r.input, r.context);
+                let (heap, text_index) = sh.with_state(|st| (st.heap, st.text_index))?;
                 match r.mode {
                     0 => {
                         let nw = exec::worker_count(heap, crate::pg::node_ptr(pcxt))?.1;
                         r.out[0] = exec::par_estimate(nw)?;
                     }
                     1 => {
-                        let _ = exec::parallel_bind(sh, 1, pcxt, chunk, heap, text_index)?;
-                        (*ptr).has_par_scan = true;
+                        let _ = exec::parallel_bind(sh_u, 1, pcxt, chunk, heap, text_index)?;
+                        sh.with_state_mut(|st| st.has_par_scan = true)?;
                     }
                     2 => {
-                        let _ = exec::parallel_bind(sh, 2, pcxt, chunk, heap, text_index)?;
-                        (*ptr).has_par_scan = true;
+                        let _ = exec::parallel_bind(sh_u, 2, pcxt, chunk, heap, text_index)?;
+                        sh.with_state_mut(|st| st.has_par_scan = true)?;
                     }
                     _ => {
-                        let _ = exec::parallel_bind(sh, 3, 0, chunk, 0, 0)?;
-                        (*ptr).has_par_scan = true;
+                        let _ = exec::parallel_bind(sh_u, 3, 0, chunk, 0, 0)?;
+                        sh.with_state_mut(|st| st.has_par_scan = true)?;
                     }
                 }
             }
             256 => {
+                let b = &*crate::pg::u64_const::<CSiftHybridBatch>(r.input);
                 if r.mode == 0 {
-                    row_sink(crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input))?;
+                    row_sink(sh, b)?;
                 } else {
-                    or_sink_scan(crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input))?;
+                    or_sink_scan(sh, b)?;
                 }
             }
-            257 => {
-                let ok = if r.mode == 0 {
-                    match_keys_next_impl(
-                        crate::pg::u64_ptr::<CSiftMatchKeys>(r.subject),
-                        crate::pg::u64_ptr::<u64>(r.input),
-                        crate::pg::u64_ptr::<f32>(r.context),
-                    )?
-                } else {
-                    match_pages_next_impl(
-                        crate::pg::u64_ptr::<CSiftMatchKeys>(r.subject),
-                        crate::pg::u64_ptr::<u32>(r.input),
-                        crate::pg::u64_ptr::<u64>(r.context),
-                    )?
-                };
-                r.out[0] = u64::from(ok);
-            }
-            260..=267 => crate::plan::hybrid::agg::dispatch::dispatch(entry, r)?,
             _ => {
                 return Err(SiftError::invalid(format!("s1_hybrid_exec: unknown entry {entry}")));
             }

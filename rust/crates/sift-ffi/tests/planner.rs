@@ -15,7 +15,7 @@ use sift_pg_agg_plan::plan::cost::pricing::{
     sift_rs_f6_two_shared_savings,
 };
 use sift_pg_agg_plan::plan::cte::decisions::{sift_rs_f6_marker_join_reason, sift_rs_f6_scope_shape_reason};
-use sift_pg_agg_plan::plan::hybrid::sel::{SiftGranuleSelC, SiftGranuleSelComposeArgs, sift_granule_sel_compose};
+use sift_pg_agg_plan::plan::hybrid::sel::{SiftGranuleSelComposeArgs, sift_granule_sel_compose};
 
 fn default_cost_params() -> SiftRsPgCostParams {
     SiftRsPgCostParams {
@@ -148,32 +148,16 @@ fn granule_sel_and_rules_ffi_parity() {
     let live = [0b1011u64];
     let scope = [0b1111u64];
     let mut out_live = [0u64];
-    let mut sel = SiftGranuleSelC {
-        kind: 0,
-        nrows: 0,
-        nselected: 0,
-        nexcluded: 0,
-        snapshot_exact: false,
-        scope_covered: false,
-        pred_covered: false,
-        text_covered: false,
-        derived_covered: false,
-        offsets: [0; 64],
-    };
-    // SAFETY: all buffers cover 1 word (`nrows = 64`).
-    unsafe {
-        sift_granule_sel_compose(SiftGranuleSelComposeArgs {
-            out: &mut sel,
-            nrows: 64,
-            live: live.as_ptr(),
-            maybe: core::ptr::null(),
-            scope_mask: scope.as_ptr(),
-            text_mask: core::ptr::null(),
-            snapshot_exact: true,
-            derived_ok: true,
-            out_live: out_live.as_mut_ptr(),
-        });
-    }
+    let sel = sift_granule_sel_compose(SiftGranuleSelComposeArgs {
+        nrows: 64,
+        live: Some(&live),
+        maybe: None,
+        scope_mask: Some(&scope),
+        text_mask: None,
+        snapshot_exact: true,
+        derived_ok: true,
+        out_live: Some(&mut out_live),
+    });
     assert_eq!(sel.kind, 2); // SPARSE_SELECTED
     assert_eq!(sel.nselected, 3);
     assert_eq!(&sel.offsets[..3], &[0, 1, 3]);

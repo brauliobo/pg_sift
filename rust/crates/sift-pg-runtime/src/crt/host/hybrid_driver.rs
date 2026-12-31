@@ -178,28 +178,18 @@ unsafe extern "C" fn hybrid_emit_sink(arg: *mut c_void, b_ptr: *const CSiftHybri
                             }
                         }
                     }
-                    let mut gsel = CSiftGranuleSel {
-                        kind: SIFT_GSEL_EMPTY,
-                        nrows: 0,
-                        nselected: 0,
-                        nexcluded: 0,
-                        snapshot_exact: false,
-                        scope_covered: false,
-                        pred_covered: false,
-                        text_covered: false,
-                        derived_covered: false,
-                        offsets: [0; 64],
-                    };
-                    sift_granule_sel_compose(SiftGranuleSelComposeArgs {
-                        out: &mut gsel,
+                    let words = n.div_ceil(64);
+                    let live_s = sift_pg_base::guard::opt_slice(live, words);
+                    let maybe_s = (!b.maybe.is_null()).then(|| sift_pg_base::guard::opt_slice(b.maybe, words));
+                    let gsel = sift_granule_sel_compose(SiftGranuleSelComposeArgs {
                         nrows: n as u32,
-                        live,
-                        maybe: b.maybe,
-                        scope_mask: ptr::null(),
-                        text_mask: ptr::null(),
+                        live: Some(live_s),
+                        maybe: maybe_s,
+                        scope_mask: None,
+                        text_mask: None,
                         snapshot_exact: b.exact_vis,
                         derived_ok: false,
-                        out_live: ptr::null_mut(),
+                        out_live: None,
                     });
                     account_granule_sel(&mut r.stats, &gsel);
                     if gsel.kind != SIFT_GSEL_EMPTY {

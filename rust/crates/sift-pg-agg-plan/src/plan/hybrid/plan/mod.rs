@@ -36,6 +36,7 @@ use sift_ht::hybrid_plan::{
     hyb_run_scan_pathlist,
 };
 use sift_pg_agg_abi::agg::CSiftAggSpec;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_planner::hybrid_scan::{hybrid_par_choose_strategy, hybrid_par_nworkers, hybrid_par_total_cost};
 const SIFT_HYB_PAR_MIN_ROWS: f64 = 2000.0;
@@ -189,77 +190,60 @@ unsafe extern "C" {
     fn sift_ap_hyb_init(scratch: *mut c_void);
 }
 fn prepare_hybrid(
-    root: *mut sift_abi::PgNode,
-    rel: *mut sift_abi::PgNode,
-    scratch: *mut sift_abi::PgNode,
+    root: PgRef<'_, sift_abi::PgNode>,
+    rel: PgRef<'_, sift_abi::PgNode>,
+    scratch: PgRef<'_, sift_abi::PgNode>,
 ) -> Result<bool, SiftError> {
-    let sh = crate::plan::s1::hybrid::plan_shape(root, rel, ptr::null_mut(), ptr::null_mut(), 0)?;
+    let sh = crate::plan::s1::hybrid::plan_shape(root.as_ptr(), rel.as_ptr(), ptr::null_mut(), ptr::null_mut(), 0)?;
     if (sh.2 >> 32) == 0 {
         return Ok(false);
     }
     let ixl = crate::pg::u64_ptr::<PgList>(sh.3);
     for i in 0..(pg_fields::length(ixl.cast_const()) as i64) {
         if (crate::plan::s1::hybrid::store_ops_may_own(pg_fields::nth(ixl.cast_const(), i))?.1 & 1) != 0 {
-            unsafe { sift_ap_hyb_init(scratch.cast()) };
+            // SAFETY: `scratch` is a live `ApHybScratch` handle.
+            unsafe { sift_ap_hyb_init(scratch.as_ptr().cast()) };
             return Ok(true);
         }
     }
     Ok(false)
 }
+fn run_hybrid_plan(r: &S1Io, for_agg: bool) -> Result<(), SiftError> {
+    let (root, rel) = (crate::pg::node_ptr(r.subject), crate::pg::node_ptr(r.input));
+    let (out, rte, extra, scratch) = if for_agg {
+        (crate::pg::node_ptr(r.context), ptr::null_mut(), r.target, crate::pg::node_ptr(r.data))
+    } else {
+        (ptr::null_mut(), crate::pg::node_ptr(r.context), 0, crate::pg::node_ptr(r.target))
+    };
+    // SAFETY: `S1Io` handles are live PostgreSQL planner nodes and scratch buffer.
+    let (Some(root_r), Some(rel_r), Some(scratch_r)) =
+        (unsafe { PgRef::from_raw(root) }, unsafe { PgRef::from_raw(rel) }, unsafe { PgRef::from_raw(scratch) })
+    else {
+        return Ok(());
+    };
+    if !prepare_hybrid(root_r, rel_r, scratch_r)? {
+        return Ok(());
+    }
+    let rte = if for_agg { crate::plan::s1::hybrid::planner_rte(root, rel)?.1 } else { rte };
+    let mut host = S1HybPlanHost {
+        root,
+        rel,
+        out,
+        rte,
+        extra,
+        scratch,
+        relid: 0,
+        is_table: false,
+        numeric_keys: false,
+        tbl_relid: 0,
+        scan_tlist: ptr::null_mut(),
+    };
+    if for_agg { hyb_run_agg_paths(&mut host) } else { hyb_run_scan_pathlist(&mut host) }
+}
 pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
     match entry {
-        210 => {
-            let (root, rel, rte, scratch) = (
-                crate::pg::node_ptr(r.subject),
-                crate::pg::node_ptr(r.input),
-                crate::pg::node_ptr(r.context),
-                crate::pg::node_ptr(r.target),
-            );
-            if !prepare_hybrid(root, rel, scratch)? {
-                return Ok(());
-            }
-            let mut host = S1HybPlanHost {
-                root,
-                rel,
-                out: ptr::null_mut(),
-                rte,
-                extra: 0,
-                scratch,
-                relid: 0,
-                is_table: false,
-                numeric_keys: false,
-                tbl_relid: 0,
-                scan_tlist: ptr::null_mut(),
-            };
-            hyb_run_scan_pathlist(&mut host)?;
-        }
-        211 => {
-            let (root, rel, out, extra, scratch) = (
-                crate::pg::node_ptr(r.subject),
-                crate::pg::node_ptr(r.input),
-                crate::pg::node_ptr(r.context),
-                r.target,
-                crate::pg::node_ptr(r.data),
-            );
-            if !prepare_hybrid(root, rel, scratch)? {
-                return Ok(());
-            }
-            let rte = crate::plan::s1::hybrid::planner_rte(root, rel)?.1;
-            let mut host = S1HybPlanHost {
-                root,
-                rel,
-                out,
-                rte,
-                extra,
-                scratch,
-                relid: 0,
-                is_table: false,
-                numeric_keys: false,
-                tbl_relid: 0,
-                scan_tlist: ptr::null_mut(),
-            };
-            hyb_run_agg_paths(&mut host)?;
-        }
+        210 => run_hybrid_plan(r, false)?,
+        211 => run_hybrid_plan(r, true)?,
         212 => {
             r.out[0] = u64_p(build_scan_plan(
                 crate::pg::node_ptr(r.subject),

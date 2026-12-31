@@ -371,11 +371,11 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
             wide_scan: false,
         };
         let mut hc = SiftHybridCosts::default();
-        let dir = sift_hybrid_choose(&he, &mut hc);
+        let dir = sift_hybrid_choose(&he, Some(&mut hc));
         assert_eq!(dir, 1); // COL_TO_BM25
         assert!(sift_hybrid_beats(hc.col_to_bm25, &hc));
         assert_eq!(sift_hybrid_pick(&he), 1);
-        assert_eq!(CStr::from_ptr(sift_hybrid_dir_name(1)).to_str().unwrap(), "Columnar filter first");
+        assert_eq!(sift_hybrid_dir_name(1), Some(c"Columnar filter first"));
 
         // Scope parse
         let mut parsed = ptr::null_mut();
