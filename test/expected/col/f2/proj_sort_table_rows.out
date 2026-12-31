@@ -70,6 +70,25 @@ SELECT k, v FROM sh ORDER BY k LIMIT 5;
  5 | 50
 (5 rows)
 
+-- A rollback closes a cursor over a projection that still holds rows.
+BEGIN;
+DECLARE st_c CURSOR FOR SELECT k, v FROM st ORDER BY k LIMIT 1000;
+DECLARE sh_c CURSOR FOR SELECT k, v FROM sh ORDER BY k LIMIT 1000;
+FETCH 2 FROM st_c;
+ k | v  
+---+----
+ 1 | 10
+ 3 | 30
+(2 rows)
+
+FETCH 2 FROM sh_c;
+ k | v  
+---+----
+ 1 | 10
+ 2 | 20
+(2 rows)
+
+ROLLBACK;
 DROP TABLE st, sh;
 -- A partial sort projection (ORDER BY .. WHERE) that holds every row of its WHERE is priced by the rows the scan reads from the table besides it, none here, not by the rows of
 -- the table it leaves out by its WHERE: it costs far less than a pass over the table and serves the statement.

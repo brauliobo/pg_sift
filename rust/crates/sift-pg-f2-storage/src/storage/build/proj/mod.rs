@@ -42,15 +42,6 @@ pub struct ProjCursor {
     win_lo: u16,
     state: ProjCursorState,
 }
-impl Drop for ProjCursor {
-    fn drop(&mut self) {
-        if !self.one.is_null() {
-            unsafe { sift_r3_proj_rowbuf_free(self.one) };
-            self.one = ptr::null_mut();
-        }
-        self.own_slot = ptr::null_mut();
-    }
-}
 fn create_cursor_impl(
     rel: *mut HostRel,
     d: *const c_void,

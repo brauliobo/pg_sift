@@ -19,6 +19,13 @@ DELETE FROM st WHERE k IN (2, 4);
 SELECT k, v FROM st ORDER BY k LIMIT 5;
 EXPLAIN (VERBOSE, COSTS OFF) SELECT k, v FROM sh ORDER BY k LIMIT 5;
 SELECT k, v FROM sh ORDER BY k LIMIT 5;
+-- A rollback closes a cursor over a projection that still holds rows.
+BEGIN;
+DECLARE st_c CURSOR FOR SELECT k, v FROM st ORDER BY k LIMIT 1000;
+DECLARE sh_c CURSOR FOR SELECT k, v FROM sh ORDER BY k LIMIT 1000;
+FETCH 2 FROM st_c;
+FETCH 2 FROM sh_c;
+ROLLBACK;
 DROP TABLE st, sh;
 -- A partial sort projection (ORDER BY .. WHERE) that holds every row of its WHERE is priced by the rows the scan reads from the table besides it, none here, not by the rows of
 -- the table it leaves out by its WHERE: it costs far less than a pass over the table and serves the statement.
