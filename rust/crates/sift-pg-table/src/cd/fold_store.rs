@@ -1,71 +1,45 @@
 use crate::cd::bridge::CPlaced;
-use crate::common::{host_call, host_err};
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use sift_abi::{HostBufFile, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
+use sift_abi::SIFT_RS_BLCKSZ;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM;
-use sift_pg_base::c::{
-    sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_seek,
-    sift_host_buffile_write, sift_host_mem_budget_bytes,
-};
+use sift_pg_base::c::sift_host_mem_budget_bytes;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::pg::{SpillFile, SpillPos};
 use sift_table_f2::col_delta::chain::PlacedRow;
 use sift_table_f2::col_delta::fold_btree::{FOLD_PAGE_WIRE_BYTES, FoldBTree, FoldSpillBackend};
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct PgFoldSpill {
-    file: *mut HostBufFile,
-}
-impl Drop for PgFoldSpill {
-    fn drop(&mut self) {
-        if !self.file.is_null() {
-            unsafe { sift_host_buffile_close(self.file) };
-            self.file = ptr::null_mut();
-        }
-    }
+    file: Option<SpillFile>,
 }
 impl PgFoldSpill {
-    fn ensure_file(&mut self) -> Result<*mut HostBufFile, SiftError> {
-        if self.file.is_null() {
-            let mut f = ptr::null_mut();
-            let mut eb = SiftErrBuf::default();
-            let st = unsafe { sift_host_buffile_create_temp(false, &mut f, &mut eb) };
-            if st != SiftStatus::Ok || f.is_null() {
-                return Err(host_err(st, &eb));
-            }
-            self.file = f;
+    fn ensure_file(&mut self) -> Result<&SpillFile, SiftError> {
+        if let Some(ref f) = self.file {
+            return Ok(f);
         }
-        Ok(self.file)
-    }
-    fn seek(&mut self, f: *mut HostBufFile, spill_idx: u32) -> Result<(), SiftError> {
-        let off = (spill_idx as i64) * (FOLD_PAGE_WIRE_BYTES as i64);
-        host_call(|eb| unsafe { sift_host_buffile_seek(f, 0, off, 0, eb) })?;
-        Ok(())
+        Ok(self.file.insert(SpillFile::for_query()?))
     }
 }
 impl FoldSpillBackend for PgFoldSpill {
     fn write_page(&mut self, spill_idx: u32, raw: &[u8]) -> Result<(), SiftError> {
         let f = self.ensure_file()?;
-        self.seek(f, spill_idx)?;
-        host_call(|eb| unsafe { sift_host_buffile_write(f, raw.as_ptr(), raw.len(), eb) })?;
-        Ok(())
+        f.seek(SpillPos::after(u64::from(spill_idx) * FOLD_PAGE_WIRE_BYTES as u64))?;
+        f.write(raw)
     }
     fn read_page(&mut self, spill_idx: u32, raw: &mut [u8]) -> Result<(), SiftError> {
         let f = self.ensure_file()?;
-        self.seek(f, spill_idx)?;
-        host_call(|eb| unsafe { sift_host_buffile_read_exact(f, raw.as_mut_ptr(), raw.len(), eb) })?;
-        Ok(())
+        f.seek(SpillPos::after(u64::from(spill_idx) * FOLD_PAGE_WIRE_BYTES as u64))?;
+        f.read(raw)
     }
 }
 type PgFoldStore = FoldBTree<PgFoldSpill>;
 pub fn sift_rs_fold_store_new() -> *mut c_void {
     let slice = unsafe { sift_host_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM as u8, 1, 1) } / 16;
     let cap = (slice / SIFT_RS_BLCKSZ).clamp(1, 256) as u32;
-    Box::into_raw(Box::new(PgFoldStore::new(cap, PgFoldSpill { file: ptr::null_mut() }))).cast()
+    Box::into_raw(Box::new(PgFoldStore::new(cap, PgFoldSpill::default()))).cast()
 }
 pub unsafe fn sift_rs_fold_store_visits(ptr: *const PgFoldStore, searches: &mut u64, splits: &mut u64) {
-    let store = unsafe { ptr.as_ref() };
-    let (found, split) = store.map_or((0, 0), |s| (s.searches, s.splits));
+    let (found, split) = unsafe { ptr.as_ref() }.map_or((0, 0), |s| (s.searches, s.splits));
     (*searches, *splits) = (found, split);
 }
 pub unsafe fn sift_rs_fold_store_free(ptr: *mut PgFoldStore) {
@@ -80,26 +54,23 @@ pub unsafe fn sift_rs_fold_store_want_add(ptr: *mut PgFoldStore, tid: u64) -> Re
 pub unsafe fn sift_rs_fold_store_lookup(
     ptr: *mut PgFoldStore,
     tid: u64,
-    pg_out: *mut u64,
-    g_out: *mut u32,
-    r_out: *mut u16,
+    pg_out: &mut u64,
+    g_out: &mut u32,
+    r_out: &mut u16,
     found_out: &mut bool,
 ) -> Result<(), SiftError> {
     let Some(store) = (unsafe { ptr.as_mut() }) else {
         *found_out = false;
         return Ok(());
     };
-    let res = store.lookup_placed(tid)?;
-    unsafe {
-        match res {
-            Some((pg, g, r)) => {
-                *pg_out = pg;
-                *g_out = g;
-                *r_out = r;
-                *found_out = true;
-            }
-            None => *found_out = false,
+    match store.lookup_placed(tid)? {
+        Some((pg, g, r)) => {
+            *pg_out = pg;
+            *g_out = g;
+            *r_out = r;
+            *found_out = true;
         }
+        None => *found_out = false,
     }
     Ok(())
 }
@@ -128,14 +99,12 @@ pub unsafe fn sift_rs_fold_store_leaf_apply(
     ptr: *mut PgFoldStore,
     leaf_id: u32,
     placed: &[CPlaced],
-
     twice_out: &mut bool,
 ) -> Result<(), SiftError> {
-    let (Some(store), raw) = (unsafe { (ptr.cast::<PgFoldStore>().as_mut(), placed) }) else {
+    let Some(store) = (unsafe { ptr.as_mut() }) else {
         return Ok(());
     };
-    let mut rows: Vec<PlacedRow> = raw.iter().map(placed_row).collect();
-    let twice = store.leaf_apply_placed(leaf_id, &mut rows)?;
-    *twice_out = twice;
+    let mut rows: Vec<PlacedRow> = placed.iter().map(placed_row).collect();
+    *twice_out = store.leaf_apply_placed(leaf_id, &mut rows)?;
     Ok(())
 }

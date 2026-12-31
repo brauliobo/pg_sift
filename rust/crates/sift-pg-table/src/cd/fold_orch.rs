@@ -381,7 +381,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_folds_part(fold: *mut FoldState, pg: u64
             return false;
         }
         let pos = f.gens.partition_point(|&x| x < pg) as c_int;
-        sift_col_delta_fold_idx_has_part(f.idx, pos)
+        sift_col_delta_fold_idx_has_part(f.idx.as_ref(), pos)
     }
 }
 fn fo_active_trail(f: &mut FoldState) -> *mut Trail {
@@ -389,14 +389,12 @@ fn fo_active_trail(f: &mut FoldState) -> *mut Trail {
 }
 #[inline]
 fn fo_pos_and_trail(f: &mut FoldState, pg: u64) -> (*mut Trail, c_int, c_int) {
-    unsafe {
-        let t = fo_active_trail(f);
-        let np = (*t).npages;
-        let pos = f.gens.partition_point(|&x| x < pg) as c_int;
-        (t, np, pos)
-    }
+    let pos = f.gens.partition_point(|&x| x < pg) as c_int;
+    let t = if f.trail.npages > 0 { &mut f.trail } else { &mut f.pre };
+    let np = t.npages;
+    (t as *mut Trail, np, pos)
 }
-fn fo_gran_map(f: &mut FoldState, pg: u64, gid: u32, tids_only: bool) -> *const c_void {
+unsafe fn fo_gran_map(f: &mut FoldState, pg: u64, gid: u32, tids_only: bool) -> *const c_void {
     unsafe {
         let (t, np, pos) = fo_pos_and_trail(f, pg);
         if np > 0 {
@@ -422,7 +420,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_folds_gran(fold: *mut FoldState, pg: u64
         }
         let f = &mut *fold;
         let (_, np, pos) = fo_pos_and_trail(f, pg);
-        if np > 0 && sift_rs_fold_idx_gran_patches(f.idx, pos, gid) > 0 {
+        if np > 0 && sift_rs_fold_idx_gran_patches(f.idx.as_ref(), pos, gid) > 0 {
             return true;
         }
         let gm = fo_gran_map(f, pg, gid, false);
@@ -528,7 +526,7 @@ pub unsafe fn sift_tbl_cd_fo_apply(
             })
         };
         let (t, np, pos) = fo_pos_and_trail(f, pg);
-        let gpatches = sift_rs_fold_idx_gran_patches(f.idx, pos, gid);
+        let gpatches = sift_rs_fold_idx_gran_patches(f.idx.as_ref(), pos, gid);
         if np > 0 && gpatches > sift_table_f2::col_delta::FOLD_WIN_MAX_PATCHES {
             // Bound fold-window scratch memory on dense granules by applying patches in
             // row-ordinal slices of <= FOLD_WIN_MAX_PATCHES and resetting wcx afterward.
@@ -576,7 +574,7 @@ unsafe extern "C" fn fo_pl_at_cb(c: *mut c_void, tid: u64, pg: *mut u64, g: *mut
     unsafe {
         sift_pg_cd_phase_visit(7);
         let mut found = false;
-        pg_global::result(|| sift_rs_fold_store_lookup(c.cast(), tid, pg, g, r, &mut found));
+        pg_global::result(|| sift_rs_fold_store_lookup(c.cast(), tid, &mut *pg, &mut *g, &mut *r, &mut found));
         found
     }
 }
@@ -592,6 +590,7 @@ pub unsafe fn fo_carry_plan(
     unsafe {
         sift_pg_cd_phase_visit(8);
         if !plan.want.is_null() {
+            let out_parts = opt_slice(out.cast::<sift_pg_base::abi::sift_types::CSiftPartDesc>(), nout.max(0) as usize);
             let mut id = 0u32;
             loop {
                 let mut want = [0u64; SIFT_FOLD_PAGE_ITEMS];
@@ -607,30 +606,15 @@ pub unsafe fn fo_carry_plan(
                         &mut next_id,
                     )
                 });
-                let (mut pl, mut npl, mut twice) = (ptr::null_mut(), 0, false);
+                let mut pl_buf = [crate::cd::bridge::CPlaced::default(); SIFT_FOLD_PAGE_ITEMS];
+                let (mut npl, mut twice) = (0usize, false);
                 pg_result(f.rel, || {
-                    sift_pg_cd_fo_place_leaf(crate::leaf::cd_fold::CdFoPlaceLeafReq {
-                        rel: f.rel,
-                        pid,
-                        out_p: out.cast(),
-                        nout,
-                        want: want.as_ptr(),
-                        nwant,
-                        out_pl: &mut pl,
-                        out_npl: &mut npl,
-                        out_twice: &mut twice,
-                    })
+                    (npl, twice) =
+                        sift_pg_cd_fo_place_leaf(f.rel, pid, out_parts, &want[..nwant.max(0) as usize], &mut pl_buf)?;
+                    Ok(())
                 });
                 let mut leaf_dup = false;
-                pg_result(f.rel, || {
-                    sift_rs_fold_store_leaf_apply(
-                        plan.want.cast(),
-                        id,
-                        opt_slice(pl.cast(), npl.max(0) as usize),
-                        &mut leaf_dup,
-                    )
-                });
-                sift_pg_base::guard::free_opt(pl);
+                pg_result(f.rel, || sift_rs_fold_store_leaf_apply(plan.want.cast(), id, &pl_buf[..npl], &mut leaf_dup));
                 if twice || leaf_dup {
                     return false;
                 }

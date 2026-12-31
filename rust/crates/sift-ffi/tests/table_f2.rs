@@ -287,10 +287,10 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
     let gens = [10u64, 20u64];
     // SAFETY: valid pointers; dropped cleanly at end.
     unsafe {
-        let idx = sift_rs_fold_idx_new(opt_slice(gens.as_ptr(), 2), 2, 4, ptr::null_mut());
-        assert!(!sift_col_delta_fold_idx_has_part(idx, 0));
+        let idx = sift_rs_fold_idx_new(&gens, 2, 4, ptr::null_mut());
+        assert!(!sift_col_delta_fold_idx_has_part(idx.as_ref(), 0));
         sift_rs_fold_idx_add(idx, 0, 1, 3, 10, 5, 2);
-        assert!(sift_col_delta_fold_idx_has_part(idx, 0));
+        assert!(sift_col_delta_fold_idx_has_part(idx.as_ref(), 0));
         let mut win_hi = 0u32;
         let mut win_map: *mut c_void = ptr::null_mut();
         assert_eq!(sift_rs_fold_idx_win_probe(idx, 0, 5, false, &mut win_hi, &mut win_map), 0);

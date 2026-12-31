@@ -1,7 +1,6 @@
-use crate::cd::api::{sift_col_delta_carry_end, sift_col_delta_carry_feed};
 use crate::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaCompactPlan, CSiftColDeltaPageSource, CSiftColDeltaRemap, SiftColDeltaCarryRs,
-    sift_col_delta_carry_begin, sift_col_delta_carry_free,
+    sift_col_delta_carry_begin, sift_col_delta_carry_free, sift_rs_col_delta_carry_end, sift_rs_col_delta_carry_feed,
 };
 use crate::cd::epq::CSiftColDeltaLast;
 use crate::cd::xlog::CSiftColDeltaAnchor;
@@ -41,14 +40,16 @@ pub unsafe fn sift_col_delta_chain_out_feed(
 ) {
     unsafe {
         let carry = cd_chain_out_prep_feed(o.cast(), (*s).npages, next).cast::<SiftColDeltaCarryRs>();
-        sift_col_delta_carry_feed(carry, p, &*s, next, rm);
+        crate::common::tbl_pg_void(ptr::null_mut(), || {
+            sift_rs_col_delta_carry_feed(&mut *carry, p, &*s, next.value, rm)
+        });
     }
 }
 pub unsafe fn sift_col_delta_chain_out_seal(o: *mut c_void) {
     unsafe {
         let carry = cd_chain_out_take_carry(o.cast()).cast::<SiftColDeltaCarryRs>();
         if !carry.is_null() {
-            sift_col_delta_carry_end(carry);
+            crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_carry_end(carry));
         }
     }
 }

@@ -62,6 +62,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
+use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent};
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -72,18 +73,13 @@ use sift_pg_base::abi::consts::SIFT_CDCOL_IS_NULL;
 use sift_pg_base::abi::consts_shared::{SEC_TID_INDEX, SIFT_CDCOL_GROUP_REPLACE, SIFT_F2_HOST_INDEX};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::{sift_host_alloc, sift_host_free};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::externs::sift_pg_raise_status;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_core::sys::root::extent::{SiftExtVec, sift_ext_append, sift_ext_vec_drain};
 use sift_shm::RelFileLocator;
 use sift_table_f2::col_delta::group_payload::fold_group;
-#[derive(Debug)]
-pub struct CPlacement {
-    pub v: *mut CPlaced,
-    pub n: c_int,
-}
-use sift_abi::ffi::CSiftTidIndexEntry;
 unsafe fn patch_iter_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDeltaPatch {
     let n = it.n.max(0) as usize;
     if n == 0 {
@@ -224,7 +220,7 @@ pub unsafe fn cd_fo_env_open(
         });
     }
 }
-fn cd_fo_leaf(store_p: *const crate::types::CSiftF2Store, a: i16) -> c_int {
+unsafe fn cd_fo_leaf(store_p: *const crate::types::CSiftF2Store, a: i16) -> c_int {
     if a == SIFT_CD_ATT_TID_REMAP {
         return -1;
     }
@@ -232,6 +228,7 @@ fn cd_fo_leaf(store_p: *const crate::types::CSiftF2Store, a: i16) -> c_int {
     let host_kind = unsafe { *s.host.cast::<c_int>() };
     if host_kind == SIFT_F2_HOST_INDEX { c_int::from(a) - 1 } else { unsafe { *s.att_first.add(a as usize) } }
 }
+#[derive(Debug)]
 struct FoGrpCtx {
     folded_leaf: *mut bool,
     ncols: c_int,
@@ -304,14 +301,14 @@ pub unsafe fn cd_fo_apply_gran(
         remap,
     }: CdFoApplyGranReq<'_>,
 ) -> Result<(), SiftError> {
-    let parts = parts_p;
+    let parts = unsafe { opt_slice(parts_p, nparts.max(0) as usize) };
     loop {
         let at = unsafe { patch_iter_next(&mut *it) };
         if at.is_null() {
             break;
         }
         let mut pt = unsafe { *at };
-        let lf = cd_fo_leaf(store_p, pt.attnum);
+        let lf = unsafe { cd_fo_leaf(store_p, pt.attnum) };
         if u32::from(pt.row_ordinal) < r0 || u32::from(pt.row_ordinal) - r0 >= rows.count() as u32 {
             continue;
         }
@@ -319,16 +316,14 @@ pub unsafe fn cd_fo_apply_gran(
         if pt.attnum == SIFT_CD_ATT_TID_REMAP {
             rows.set_tid(pt.row_ordinal.into(), pt.val_bits);
         } else if (pt.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
-            let payload = unsafe { sift_pg_base::guard::opt_slice(pt.val_bits as *const u8, pt.vlen.into()) };
+            let payload = unsafe { opt_slice(pt.val_bits as *const u8, pt.vlen.into()) };
             fold_group(rows.grouped()?, pt.row_ordinal.into(), payload, |_| true)?;
         } else if lf >= 0 {
             if c_int::from((pt.flags & SIFT_CDCOL_KIND_MASK) >> 1) != kind_code(rows.kind(lf as usize)) {
                 if unsafe { *remap_gen } != pg {
                     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
-                    let k = (0..nparts as usize)
-                        .find(|&k| unsafe { (*parts.add(k)).part_gen } == pg)
-                        .unwrap_or(nparts as usize);
-                    let part = unsafe { sift_part_open(rel, (*parts.add(k)).header_blk, pg, part_id as u32) };
+                    let header_blk = parts.iter().find(|p| p.part_gen == pg).map_or(0, |p| p.header_blk);
+                    let part = unsafe { sift_part_open(rel, header_blk, pg, part_id as u32) };
                     unsafe {
                         *remap = crate::leaf::cd_build_col_remap(store_p.cast(), rel, part.cast(), cx.cast()).cast();
                         *remap_gen = pg;
@@ -352,23 +347,20 @@ pub unsafe fn cd_fo_apply_gran(
     }
     Ok(())
 }
-struct PlaceMatch {
-    out: *mut CPlacement,
-    cap: c_int,
+struct PlaceMatch<'a> {
+    out: &'a mut [CPlaced],
+    n: usize,
     tid: u64,
     gen_id: u64,
     twice: bool,
 }
 unsafe extern "C" fn place_match_cb(arg: *mut c_void, granule: u32, row: u16) {
-    let m = unsafe { &mut *arg.cast::<PlaceMatch>() };
-    let pl = unsafe { &mut *m.out };
-    if pl.n == m.cap {
-        m.twice = true;
+    let m = unsafe { &mut *arg.cast::<PlaceMatch<'_>>() };
+    if let Some(slot) = m.out.get_mut(m.n) {
+        *slot = CPlaced { tid: m.tid, part_gen: m.gen_id, granule_id: granule, row, pad: 0 };
+        m.n += 1;
     } else {
-        unsafe {
-            *pl.v.add(pl.n as usize) = CPlaced { tid: m.tid, part_gen: m.gen_id, granule_id: granule, row, pad: 0 };
-        }
-        pl.n += 1;
+        m.twice = true;
     }
 }
 pub unsafe fn sift_col_delta_fold_place_hashed(
@@ -376,15 +368,13 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
     d: &CSiftPartDesc,
     part: *const sift_pg_col::host::types::CSiftPart,
     dir: *const CGranuleDesc,
-    want: *const u64,
-    nwant: c_int,
-    pl: &mut CPlacement,
-) -> Result<bool, sift_host::SiftError> {
+    want: &[u64],
+    pl: &mut [CPlaced],
+    npl: &mut usize,
+) -> Result<bool, SiftError> {
     let mut probe = [0u64; 8];
-    let mut m = PlaceMatch { out: pl, cap: nwant, tid: 0, gen_id: d.part_gen, twice: false };
-    // SAFETY: caller guarantees `want` is valid for `nwant.max(0)` elements when non-null.
-    let want_slice = unsafe { sift_pg_base::guard::opt_slice(want, nwant.max(0) as usize) };
-    for &w in want_slice {
+    let mut m = PlaceMatch { out: pl, n: *npl, tid: 0, gen_id: d.part_gen, twice: false };
+    for &w in want {
         if m.twice {
             break;
         }
@@ -406,107 +396,90 @@ pub unsafe fn sift_col_delta_fold_place_hashed(
             );
         }
     }
+    *npl = m.n;
     Ok(m.twice)
 }
-#[derive(Debug)]
-pub struct CdFoPlaceLeafReq<'a0, 'a1, 'a2> {
-    pub rel: *mut HostRel,
-    pub pid: u64,
-    pub out_p: *const CSiftPartDesc,
-    pub nout: c_int,
-    pub want: *const u64,
-    pub nwant: c_int,
-    pub out_pl: &'a0 mut *mut c_void,
-    pub out_npl: &'a1 mut c_int,
-    pub out_twice: &'a2 mut bool,
-}
 pub unsafe fn cd_fo_place_leaf(
-    CdFoPlaceLeafReq { rel, pid, out_p, nout, want, nwant, out_pl, out_npl, out_twice }: CdFoPlaceLeafReq<'_, '_, '_>,
-) -> Result<(), sift_host::SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let v = unsafe {
-        sift_host_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            (nwant.max(1) as usize) * size_of::<CPlaced>(),
-            8,
-            false,
-            &mut eb,
-        )
+    rel: *mut HostRel,
+    pid: u64,
+    out_parts: &[CSiftPartDesc],
+    want: &[u64],
+    pl_buf: &mut [CPlaced],
+) -> Result<(usize, bool), SiftError> {
+    let cap = want.len().min(pl_buf.len());
+    let pl = &mut pl_buf[..cap];
+    if want.is_empty() {
+        return Ok((0, false));
     }
-    .cast::<CPlaced>();
-    let mut pl = CPlacement { v, n: 0 };
     let (mut pcx, mut gcx) = (ptr::null_mut(), ptr::null_mut());
     unsafe { host_result!(sift_f2s3_chk_mcxt_create_try(c"sift column delta fold part".as_ptr(), &mut pcx)) }?;
+    let _pcx_own = unsafe { sift_pg_base::pg::PgMemCtx::from_owned(pcx) };
     unsafe { host_result!(sift_f2s3_chk_mcxt_create_try(c"sift column delta fold granule".as_ptr(), &mut gcx)) }?;
-    let out = out_p;
-    let wslice = if nwant > 0 { unsafe { sift_pg_base::guard::opt_slice(want, nwant.max(0) as usize) } } else { &[] };
-    let mut twice = false;
-    for k in 0..nout.max(0) as usize {
-        if nwant <= 0 || twice {
+    let _gcx_own = unsafe { sift_pg_base::pg::PgMemCtx::from_owned(gcx) };
+    let (mut npl, mut twice) = (0usize, false);
+    for d in out_parts {
+        if twice {
             break;
         }
-        let d = unsafe { &*out.add(k) };
         let _pcx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx) };
-        let pt = unsafe { sift_part_open(rel, d.header_blk, d.part_gen, pid as u32) }.cast::<crate::types::CSiftPart>();
-        let dir = unsafe { sift_part_granule_dir(rel, pt) }.cast::<CGranuleDesc>();
-        let ngrans = unsafe { (*pt).hdr().ngranules };
-        if !unsafe { sift_part_section(pt, SEC_TID_HASH) }.is_null() && nwant <= (ngrans as c_int * 4).max(16) {
-            twice = unsafe { sift_col_delta_fold_place_hashed(rel, &*d, pt, dir, want, nwant, &mut pl) }?;
+        let (pt, dir, ngrans, has_hash) = unsafe {
+            let pt = sift_part_open(rel, d.header_blk, d.part_gen, pid as u32).cast::<crate::types::CSiftPart>();
+            let dir = sift_part_granule_dir(rel, pt).cast::<CGranuleDesc>();
+            let ngrans = (*pt).hdr().ngranules;
+            let has_hash = !sift_part_section(pt, SEC_TID_HASH).is_null();
+            (pt, dir, ngrans, has_hash)
+        };
+        if has_hash && want.len() <= (ngrans as usize * 4).max(16) {
+            twice = unsafe { sift_col_delta_fold_place_hashed(rel, d, pt, dir, want, pl, &mut npl) }?;
         } else {
             let mut len = 0u64;
-            let tix = unsafe { sift_part_read_section(rel, pt, SEC_TID_INDEX, &mut len) }.cast::<CSiftTidIndexEntry>();
-            for g in 0..ngrans {
+            let (tix_slice, dir_slice) = unsafe {
+                let tix = sift_part_read_section(rel, pt, SEC_TID_INDEX, &mut len).cast::<CSiftTidIndexEntry>();
+                (opt_slice(tix, ngrans as usize), opt_slice(dir, ngrans as usize))
+            };
+            for (g_idx, (te, gd)) in tix_slice.iter().zip(dir_slice.iter()).enumerate() {
                 if twice {
                     break;
                 }
-                let te = unsafe { &*tix.add(g as usize) };
-                let at = wslice.partition_point(|&x| x < te.tid_min);
+                let at = want.partition_point(|&x| x < te.tid_min);
                 sift_pg_base::pg::check_interrupts()?;
-                if at >= wslice.len() || wslice[at] > te.tid_max {
+                if at >= want.len() || want[at] > te.tid_max {
                     continue;
                 }
                 {
                     let _gcx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(gcx) };
-                    let tids = unsafe { sift_part_read_tids(rel, pt.cast(), dir.cast(), g) };
-                    let nrows = unsafe { (*dir.add(g as usize)).nrows };
-                    for r in 0..nrows {
+                    let tids = unsafe {
+                        let ptr = sift_part_read_tids(rel, pt.cast(), dir.cast(), g_idx as u32);
+                        opt_slice(ptr, usize::from(gd.nrows))
+                    };
+                    for (r, &t) in tids.iter().enumerate() {
                         if twice {
                             break;
                         }
-                        let t = unsafe { *tids.add(usize::from(r)) };
-                        let pos = wslice.partition_point(|&x| x < t);
-                        if pos < wslice.len() && wslice[pos] == t {
-                            if pl.n == nwant {
-                                twice = true;
+                        let pos = want.partition_point(|&x| x < t);
+                        if pos < want.len() && want[pos] == t {
+                            if let Some(slot) = pl.get_mut(npl) {
+                                *slot = CPlaced {
+                                    tid: t,
+                                    part_gen: d.part_gen,
+                                    granule_id: g_idx as u32,
+                                    row: r as u16,
+                                    pad: 0,
+                                };
+                                npl += 1;
                             } else {
-                                unsafe {
-                                    *pl.v.add(pl.n as usize) =
-                                        CPlaced { tid: t, part_gen: d.part_gen, granule_id: g, row: r, pad: 0 };
-                                }
-                                pl.n += 1;
+                                twice = true;
                             }
                         }
                     }
                 }
-                unsafe {
-                    pg_mcxt_reset(gcx);
-                }
+                unsafe { pg_mcxt_reset(gcx) };
             }
         }
         drop(_pcx_mcxt);
-        unsafe {
-            pg_mcxt_reset(pcx);
-        }
+        unsafe { pg_mcxt_reset(pcx) };
     }
-    unsafe {
-        pg_mcxt_delete(gcx);
-        pg_mcxt_delete(pcx);
-        *out_pl = pl.v.cast();
-        *out_npl = pl.n;
-        *out_twice = twice;
-    }
-    Ok(())
+    Ok((npl, twice))
 }
 pub unsafe fn cd_fo_finish_disk(d_p: *mut DiskChainRs, _pub_ok: bool, ho: u32) {
     let d = unsafe { &mut *d_p };

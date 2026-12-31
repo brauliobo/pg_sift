@@ -1,7 +1,6 @@
 use crate::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaChain, CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftColDeltaPageSource,
-    CSiftColDeltaRemap, SiftColDeltaCarryRs, sift_col_delta_carry_begin, sift_rs_col_delta_carry_end,
-    sift_rs_col_delta_carry_feed, sift_rs_col_delta_compact_stream,
+    sift_rs_col_delta_compact_stream,
 };
 use crate::cd::dir_cov::{
     sift_cddir_cov_page_room, sift_rs_cddir_cov_page_append, sift_rs_cddir_cov_page_widen_last,
@@ -40,61 +39,13 @@ pub unsafe fn sift_col_delta_compact_stream(
     live: &[u64],
     hz: &CSiftColDeltaHorizon,
     fold_limit: u32,
+    freeze: bool,
     plan: &mut CSiftColDeltaCompactPlan,
 ) {
     unsafe {
         crate::common::tbl_pg_void(ptr::null_mut(), || {
-            sift_rs_col_delta_compact_stream(src, gens, live, hz, fold_limit, false, plan)
+            sift_rs_col_delta_compact_stream(src, gens, live, hz, fold_limit, freeze, plan)
         });
-    }
-}
-pub unsafe fn sift_col_delta_freeze_plan(
-    src: &CSiftColDeltaPageSource,
-    live: *const u64,
-    nlive: c_int,
-    hz: &CSiftColDeltaHorizon,
-    plan: *mut CSiftColDeltaCompactPlan,
-) {
-    unsafe {
-        crate::common::tbl_pg_void(ptr::null_mut(), || {
-            sift_rs_col_delta_compact_stream(
-                src,
-                &[],
-                opt_slice(live, nlive.max(0) as usize),
-                hz,
-                u32::MAX,
-                true,
-                &mut *plan,
-            )
-        });
-    }
-}
-pub unsafe fn sift_col_delta_carry_feed(
-    c: *mut SiftColDeltaCarryRs,
-    p: &CSiftColDeltaCompactPlan,
-    s: &CSiftColDeltaPageSource,
-    next: CFullTransactionId,
-    rm: *const CSiftColDeltaRemap,
-) {
-    unsafe {
-        crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_carry_feed(&mut *c, p, s, next.value, rm));
-    }
-}
-pub unsafe fn sift_col_delta_carry_end(c: *mut SiftColDeltaCarryRs) {
-    unsafe { crate::common::tbl_pg_void(ptr::null_mut(), || sift_rs_col_delta_carry_end(c)) };
-}
-pub unsafe fn sift_col_delta_compact_carry(
-    p: &CSiftColDeltaCompactPlan,
-    s: &CSiftColDeltaPageSource,
-    next: CFullTransactionId,
-    rm: *const CSiftColDeltaRemap,
-    emit: unsafe extern "C" fn(*mut c_void, *mut CSiftColDeltaBatch),
-    ctx: *mut c_void,
-) {
-    unsafe {
-        let c = sift_col_delta_carry_begin(emit, ctx);
-        sift_col_delta_carry_feed(c, p, s, next, rm);
-        sift_col_delta_carry_end(c);
     }
 }
 #[unsafe(no_mangle)]

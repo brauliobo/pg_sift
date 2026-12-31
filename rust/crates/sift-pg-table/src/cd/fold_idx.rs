@@ -60,7 +60,7 @@ pub unsafe extern "C" fn sift_col_delta_patch_bits(p: *const CSiftColDeltaPatch)
         }
     }
 }
-pub unsafe fn sift_rs_fold_idx_new(
+pub fn sift_rs_fold_idx_new(
     gens: &[u64],
     ngens: c_int,
     npages: c_int,
@@ -91,11 +91,11 @@ pub unsafe fn sift_rs_fold_idx_add(
         idx.inner.add(gen_idx as usize, page as usize, seq, part_gen, granule_id, ncols);
     }
 }
-pub unsafe fn sift_col_delta_fold_idx_has_part(x: *const SiftRsFoldIdx, gen_idx: c_int) -> bool {
-    unsafe { x.as_ref() }.is_some_and(|idx| idx.inner.has_part(gen_idx as usize))
+pub fn sift_col_delta_fold_idx_has_part(x: Option<&SiftRsFoldIdx>, gen_idx: c_int) -> bool {
+    x.is_some_and(|idx| idx.inner.has_part(gen_idx as usize))
 }
-pub unsafe fn sift_rs_fold_idx_gran_patches(x: *const SiftRsFoldIdx, gen_idx: c_int, granule_id: u32) -> u32 {
-    unsafe { x.as_ref() }.map_or(0, |idx| idx.inner.granule_patches(gen_idx as usize, granule_id))
+pub fn sift_rs_fold_idx_gran_patches(x: Option<&SiftRsFoldIdx>, gen_idx: c_int, granule_id: u32) -> u32 {
+    x.map_or(0, |idx| idx.inner.granule_patches(gen_idx as usize, granule_id))
 }
 pub unsafe fn sift_rs_fold_idx_info(
     x: *const SiftRsFoldIdx,

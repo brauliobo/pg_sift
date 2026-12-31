@@ -1,11 +1,10 @@
-use crate::cd::api::{
-    sift_col_delta_compact_carry, sift_col_delta_compact_stream, sift_col_delta_freeze_plan, sift_col_delta_sorted_gens,
-};
+use crate::cd::api::{sift_col_delta_compact_stream, sift_col_delta_sorted_gens};
 use crate::cd::api_io::sift_tbl_cd_fresh_entry_into;
 use crate::cd::bridge::sift_rs_all_gens_present_sorted;
 use crate::cd::compact::{
     CSiftColDeltaBatch, CSiftColDeltaCompactPlan, CSiftColDeltaHorizon, CSiftColDeltaPageSource,
-    sift_col_delta_compact_plan_free,
+    sift_col_delta_carry_begin, sift_col_delta_compact_plan_free, sift_rs_col_delta_carry_end,
+    sift_rs_col_delta_carry_feed,
 };
 use crate::cd::delta_events::sift_col_delta_fold_idx_reset;
 use crate::cd::dir_cov_pg::{CSiftExtent, sift_cddir_page_span};
@@ -103,18 +102,16 @@ unsafe fn gc_op_cb(ctx: *mut c_void, op: c_int, a: *mut CGcOpArg, err: *mut Sift
                     g.parts = sift_pg_cd_manifest_read_parts(g.rel, g.e.as_ptr().cast(), &mut g.np);
                     g.live = sift_col_delta_sorted_gens(g.parts, g.np);
                     sift_pg_cd_hc_new_on_stack(g.ofx, &mut g.hc, &mut g.hz);
-                    if sift_pg_cd_rel_is_index(g.rel) {
-                        sift_col_delta_freeze_plan(&g.src, g.live, g.np, &g.hz, &mut g.plan);
-                    } else {
-                        sift_col_delta_compact_stream(
-                            &g.src,
-                            &[],
-                            sift_pg_base::guard::opt_slice(g.live, g.np.max(0) as usize),
-                            &g.hz,
-                            u32::MAX,
-                            &mut g.plan,
-                        );
-                    }
+                    let freeze = sift_pg_cd_rel_is_index(g.rel);
+                    sift_col_delta_compact_stream(
+                        &g.src,
+                        &[],
+                        sift_pg_base::guard::opt_slice(g.live, g.np.max(0) as usize),
+                        &g.hz,
+                        u32::MAX,
+                        freeze,
+                        &mut g.plan,
+                    );
                     arg.u32_a = g.plan.ncarry as u32;
                     arg.u64_a = g.plan.stripped;
                     arg.u32_b = g.plan.ndropped as u32;
@@ -159,6 +156,7 @@ unsafe fn gc_op_cb(ctx: *mut c_void, op: c_int, a: *mut CGcOpArg, err: *mut Sift
                             sift_pg_base::guard::opt_slice(g.live, g.np.max(0) as usize),
                             &g.hz,
                             u32::MAX,
+                            false,
                             &mut g.plan,
                         );
                         if g.plan.ndropped == 0 {
@@ -166,14 +164,12 @@ unsafe fn gc_op_cb(ctx: *mut c_void, op: c_int, a: *mut CGcOpArg, err: *mut Sift
                             return Ok(());
                         }
                     }
-                    sift_col_delta_compact_carry(
-                        &g.plan,
-                        &g.src,
-                        sift_pg_cd_read_next_fxid(),
-                        ptr::null(),
-                        count_page_cb,
-                        (&raw mut pages).cast(),
-                    );
+                    let carry = sift_col_delta_carry_begin(count_page_cb, (&raw mut pages).cast());
+                    let next_fxid = sift_pg_cd_read_next_fxid().value;
+                    crate::common::tbl_pg_void(ptr::null_mut(), || {
+                        sift_rs_col_delta_carry_feed(&mut *carry, &g.plan, &g.src, next_fxid, ptr::null())?;
+                        sift_rs_col_delta_carry_end(carry)
+                    });
                     arg.flag = true;
                     arg.i32_a = g.src.npages;
                     arg.i32_b = pages;
@@ -347,6 +343,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
             sift_pg_base::guard::opt_slice(f.pre_live, f.pre_nlive.max(0) as usize),
             &f.hz,
             f.nrecords,
+            false,
             &mut plan,
         );
         if plan.nfolded == 0 && plan.ndropped == 0 && plan.nwant == 0 {
@@ -421,6 +418,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_commit(
             sift_pg_base::guard::opt_slice(live, np.max(0) as usize),
             &f.hz,
             fl,
+            false,
             &mut plan,
         );
         let mut rw = true;
