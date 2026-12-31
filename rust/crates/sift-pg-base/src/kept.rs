@@ -92,7 +92,8 @@ pub fn settle(st: SiftStatus, err: Option<&mut SiftErrBuf>) -> SiftStatus {
 #[cold]
 #[inline(never)]
 fn settle_kept(st: SiftStatus, err: Option<&mut SiftErrBuf>) -> SiftStatus {
-    if matches!(st, SiftStatus::ErrHostPropagate | SiftStatus::ErrCanceled) {
+    let of_postgres = !st.is_ok() && err.as_ref().is_some_and(|eb| eb.has_report());
+    if of_postgres || matches!(st, SiftStatus::ErrHostPropagate | SiftStatus::ErrCanceled) {
         return st;
     }
     KEPT.with_borrow_mut(|slot| match slot {

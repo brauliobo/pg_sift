@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_rs_cchunk_istr_codes(
                     let code =
                         sift_rs_cdict_intern(dict, bytes.as_ptr().add(s0).cast::<c_char>(), (s1 - s0) as u32, &mut ieb);
                     if code == u32::MAX && ieb.status != SiftStatus::Ok as u32 {
-                        return Err(SiftError::from_err_buf(SiftStatus::from_u32(ieb.status), &ieb));
+                        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(ieb.status), &ieb));
                     }
                     codes[i as usize] = code;
                 }

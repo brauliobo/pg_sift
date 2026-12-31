@@ -101,8 +101,8 @@ unsafe fn slot_out_parts(slot: *mut CompactSlotHdr) -> *mut CSiftPartDesc {
 }
 use crate::f2::storage::compact::runner::adopt_api::sift_part_granule_dir;
 use crate::f2::storage::compact::runner::f2cv_op::{
-    sift_f2c_err_is_space, sift_f2c_par_dsm_fail, sift_f2c_par_env, sift_f2c_par_fileset_init,
-    sift_f2c_par_finish_workers, sift_f2c_par_read_wide, sift_f2c_par_wait_attach, sift_f2c_par_write_wide,
+    sift_f2c_par_dsm_fail, sift_f2c_par_env, sift_f2c_par_fileset_init, sift_f2c_par_finish_workers,
+    sift_f2c_par_read_wide, sift_f2c_par_wait_attach, sift_f2c_par_write_wide,
 };
 use crate::storage::compact::runner::rust_deps::{
     sift_compact_join_outputs, sift_f2_store_open, sift_fsm_note_orphans,
@@ -388,7 +388,9 @@ pub unsafe fn sift_compact_par_write(
                 (*sh).abort.store(1, Ordering::Release);
                 let _ = pg_try_void(move || sift_par_terminate(ldr.cast()));
                 let wspace = sift_f2c_par_finish_workers((*ldr).pcxt.cast(), cx);
-                let space = wspace || sift_f2c_err_is_space();
+                let space = wspace
+                    || [sift_host::SqlState::new(b"53100"), sift_host::SqlState::new(b"53200")]
+                        .contains(&err.sqlstate());
                 let (ab_out, ab_nout) =
                     collect_slot_outputs_try((*ldr).parts, cap, nshares).unwrap_or((ptr::null_mut(), 0));
                 let _ = pg_try_void(move || sift_par_end(ldr.cast()));

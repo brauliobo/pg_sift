@@ -71,7 +71,7 @@ fn call_doc_out<T: Default>(f: impl FnOnce(*mut T, &mut SiftErrBuf) -> SiftStatu
     let mut eb = SiftErrBuf::default();
     let st = f(&mut out, &mut eb);
     if st != SiftStatus::Ok {
-        return Err(SiftError::from_err_buf(st, &eb));
+        return Err(sift_pg_base::guard::err_from_buf(st, &eb));
     }
     Ok(out)
 }

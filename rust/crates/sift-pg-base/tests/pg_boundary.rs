@@ -1,5 +1,8 @@
 #![cfg(all(feature = "host-pg", feature = "testing"))]
 
+#[path = "common/no_server.rs"]
+mod no_server;
+
 #[test]
 fn host_error_reads_only_initialized_prefixes() {
     use sift_abi::{SiftErrBuf, SiftErrBufUninit, SiftStatus};

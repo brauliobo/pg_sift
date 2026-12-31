@@ -282,17 +282,17 @@ pub unsafe fn sift_rs_shred_recheck_create(
             sift_host_alloc(mcxt, ptr::null_mut(), core::mem::size_of::<CSiftShredRecheck>(), 8, true, &mut eb)
                 .cast::<CSiftShredRecheck>();
         if rc_ptr.is_null() {
-            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         let sp = &*spec;
         let (ncols, ngroups) = (sp.ncols.max(1) as usize, sp.ngroups.max(1) as usize);
         let col = sift_host_alloc(mcxt, ptr::null_mut(), ncols, 1, true, &mut eb).cast::<u8>();
         if col.is_null() {
-            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         let grp = sift_host_alloc(mcxt, ptr::null_mut(), ngroups, 1, true, &mut eb).cast::<u8>();
         if grp.is_null() {
-            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         let mut err_cx = ptr::null_mut();
         let in_fns = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {

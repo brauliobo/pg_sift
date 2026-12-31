@@ -214,7 +214,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                     let mut eb = SiftErrBuf::default();
                     let code = sift_rs_cdict_intern(self.0.rd[c], s_ptr.cast(), s_len, &mut eb);
                     if eb.status != SiftStatus::Ok as u32 {
-                        err_res = Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+                        err_res = Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
                         break;
                     }
                     *slot = code;

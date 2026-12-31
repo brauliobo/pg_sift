@@ -1,3 +1,6 @@
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_pg_base::guard::opt_slice;

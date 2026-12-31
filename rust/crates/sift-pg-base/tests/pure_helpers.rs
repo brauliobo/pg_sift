@@ -1,3 +1,6 @@
+#[path = "common/no_server.rs"]
+mod no_server;
+
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::null_mut;

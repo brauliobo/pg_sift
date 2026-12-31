@@ -1,3 +1,6 @@
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+
 use sift_abi::{SIFT_CPU_AVX2, SIFT_RS_ABI_VERSION, SIFT_SIMD_AVX2, SiftErrBuf, SiftRsCpu, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::{ffi_guard, guard};

@@ -1,5 +1,8 @@
 #![cfg(all(feature = "host-pg", feature = "testing"))]
 
+#[path = "common/no_server.rs"]
+mod no_server;
+
 use core::{
     cell::{Cell, RefCell},
     ffi::c_void,
@@ -112,11 +115,11 @@ extern "C" fn MemoryContextRegisterResetCallback(context: *mut HostMemCtx, callb
 unsafe extern "C-unwind" fn sift_guard(
     body: unsafe extern "C-unwind" fn(*mut c_void),
     arg: *mut c_void,
-    _: *mut c_void,
-) -> bool {
+    _: *mut SiftErrBuf,
+) -> SiftStatus {
     // SAFETY: the guard passes a body with its own live argument.
     unsafe { body(arg) };
-    true
+    SiftStatus::Ok
 }
 
 #[unsafe(no_mangle)]

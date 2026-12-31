@@ -55,6 +55,7 @@ typedef enum SiftStatus
 } SiftStatus;
 typedef struct SiftErrBuf
 {
+	void	   *report;			/* ErrorData of a PostgreSQL error, with every field of it */
 	uint32_t	status;
 	uint32_t	arg0;
 	uint32_t	arg1;

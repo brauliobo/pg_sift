@@ -1,7 +1,7 @@
 use crate::abi::consts::PG_CACHE_LINE_SIZE;
 use crate::crt::entry::{
     ACT_INSUFFICIENT_RESOURCES, ERRCODE_CONFIG_LIMIT_EXCEEDED, ERRCODE_DISK_FULL_CODE, ERRCODE_OUT_OF_MEM, PG_ERROR,
-    PG_LOG, core_clear_saved_err, core_ereport, core_limits, sift_vis_page_cache,
+    PG_LOG, core_ereport, core_limits, sift_vis_page_cache,
 };
 use crate::csys::shm_dsmreg::SiftDsmInitFn;
 use crate::csys::vis::{CSiftVis, SiftTidTestFn, SiftVisNextFn};
@@ -118,13 +118,12 @@ fn shmem_try_locked(name: &'static CStr, size: usize, found: &mut bool) -> Resul
         *found = r.b2;
         return Ok(r.p2);
     }
-    let (sqlcode, _) = unsafe { core_clear_saved_err(false) };
-    if sqlcode == ERRCODE_OUT_OF_MEM || st == SiftStatus::ErrOom {
-        let _ = unsafe { core_clear_saved_err(true) };
+    let error = sift_pg_base::guard::err_from_buf(st, &eb);
+    if error.sqlstate().0 == ERRCODE_OUT_OF_MEM {
         *found = false;
         return Ok(ptr::null_mut());
     }
-    Err(sift_pg_base::guard::err_from_buf(st, &eb))
+    Err(error)
 }
 unsafe fn create_seg_raw(
     name: *const c_char,
@@ -165,21 +164,20 @@ unsafe fn create_seg_raw(
         let _ = unsafe { rel.call(&mut eb2) };
         return Ok(cr.p4);
     }
-    let (sqlcode, _) = unsafe { core_clear_saved_err(false) };
+    let error = sift_pg_base::guard::err_from_buf(st, &eb);
+    let sqlcode = error.sqlstate().0;
     let mut rel = own;
     rel.i32s_0 = 1;
     rel.b0 = true;
     let mut eb2 = SiftErrBuf::default();
     let _ = unsafe { rel.call(&mut eb2) };
-    if (sqlcode & 0xfff) == ACT_INSUFFICIENT_RESOURCES || sqlcode == ERRCODE_DISK_FULL_CODE || st == SiftStatus::ErrOom
-    {
-        let _ = unsafe { core_clear_saved_err(true) };
+    if (sqlcode & 0xfff) == ACT_INSUFFICIENT_RESOURCES || sqlcode == ERRCODE_DISK_FULL_CODE {
         let mlen = (eb.msg_len as usize).min(eb.msg.len());
         copy_c_msg(why_out, why_cap, &eb.msg[..mlen]);
         *shortage_out = true;
         return Ok(ptr::null_mut());
     }
-    Err(sift_pg_base::guard::err_from_buf(st, &eb))
+    Err(error)
 }
 pub(crate) unsafe fn dsm_host_dir_segment(
     why_out: *mut c_char,

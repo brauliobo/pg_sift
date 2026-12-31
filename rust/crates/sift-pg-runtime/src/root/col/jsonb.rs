@@ -419,16 +419,13 @@ pub unsafe fn sift_rs_col_shred_row_rc(
     first: *const c_int,
     mcxt: *mut HostMemCtx,
     rc: *mut c_void,
-) -> bool {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let Some(a) = a.as_mut() else {
-            return true;
+            return Ok(());
         };
         if a.sh.is_null() {
-            a.sh = sift_flip7_jsonb_shred_ensure(a.mcxt, a.spec.cast(), a.keep_payloads);
-            if a.sh.is_null() {
-                return false;
-            }
+            a.sh = sift_flip7_jsonb_shred_ensure(a.mcxt, a.spec.cast(), a.keep_payloads)?;
         }
         let natts_u = a.natts.max(0) as usize;
         let mut names = Vec::with_capacity(natts_u);
@@ -441,7 +438,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
             is_array.push(at.array);
         }
         let mut text = ptr::null();
-        let ok = sift_flip7_jsonb_shred_row_fill(SiftFlip7JsonbShredRowFillArgs {
+        sift_flip7_jsonb_shred_row_fill(SiftFlip7JsonbShredRowFillArgs {
             sh_p: a.sh.cast(),
             mcxt,
             natts: a.natts,
@@ -452,10 +449,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
             isnull,
             rc: rc.cast(),
             text_out: &mut text,
-        });
-        if !ok {
-            return false;
-        }
+        })?;
         let row_ref = &mut *row;
         let first_s = sift_pg_base::guard::opt_slice(first, natts_u + 1);
         let isnull_s = sift_pg_base::guard::opt_slice(isnull, natts_u);
@@ -539,7 +533,7 @@ pub unsafe fn sift_rs_col_shred_row_rc(
             }
         }
         let _ = SIFT_SHRED_NO_KEY;
-        true
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_col_shred_index_paths(

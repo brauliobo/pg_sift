@@ -196,6 +196,28 @@ fn raise_after_a_handled_error(calls: Calls) -> Result<i64, PgError> {
     Err(PgError::new(SqlState::new(b"22012"), "made in Rust").context("a line below"))
 }
 
+/// PostgreSQL raises an error, code that returns [`SiftError`] handles it, and the call fails with `next`.
+fn fails_after_a_handled_error(next: impl FnOnce() -> Result<i64, SiftError>) -> Result<i64, SiftError> {
+    // SAFETY: the closure holds no value.
+    drop(unsafe { super::pg_try_call(divide_by_zero) });
+    next()
+}
+
+/// An error that waits in the buffer of a C caller while another one is raised and handled.
+fn raise_from_a_buffer(calls: Calls) -> Result<i64, SiftError> {
+    let mut buf = sift_abi::SiftErrBuf::default();
+    let first = calls.raise().map_err(SiftError::from);
+    // SAFETY: the buffer is local.
+    let status = unsafe { crate::guard::result_to_status(&raw mut buf, first.map(drop)) };
+    fails_after_a_handled_error(|| Err(crate::guard::err_from_buf(status, &buf)))
+}
+
+/// The error of an entry that refuses its arguments, through a status.
+fn refused_entry() -> Result<i64, SiftError> {
+    // SAFETY: the entry refuses the count, and the closure holds only plain values.
+    unsafe { super::pg_try_call(|| slice_entry(0, -1, ptr::null_mut(), ptr::null_mut(), 0)) }
+}
+
 struct RaisesDirectly;
 
 impl Drop for RaisesDirectly {
@@ -356,6 +378,9 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
             calls.raise()?
         }
         28 => raise_after_a_handled_error(calls)?,
+        30 => fails_after_a_handled_error(|| Err(SiftError::limit("too many", "Use fewer.")))?,
+        31 => fails_after_a_handled_error(refused_entry)?,
+        32 => raise_from_a_buffer(calls)?,
         29 => i64::from(guard_fails_after_a_raising_destructor()?),
         20 => Err(PgError::new(SqlState::new(b"22012"), "made in Rust").detail("a detail").hint("a hint"))?,
         21 => Err(PgError::from(SiftError::limit("too many", "Use fewer.")).context("while counting"))?,

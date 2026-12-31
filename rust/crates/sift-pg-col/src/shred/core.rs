@@ -205,7 +205,7 @@ unsafe fn intern_key(sh: &mut CSiftShred, key: *const c_char, len: u32) -> Resul
         let mut eb = SiftErrBuf::default();
         let code = sift_rs_cdict_intern(sh.dict, key, len, &mut eb);
         if !SiftStatus::from_u32(eb.status).is_ok() {
-            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         Ok(code)
     }

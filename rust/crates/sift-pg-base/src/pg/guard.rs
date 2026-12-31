@@ -1,9 +1,11 @@
 use core::marker::PhantomData;
 
-use super::caught::{CSiftCaught, PgError, fail_with_kept_panic};
+use sift_abi::{SiftErrBuf, SiftStatus};
+
+use super::caught::{PgError, fail_with_kept_panic};
 
 unsafe extern "C-unwind" {
-    fn sift_guard(body: unsafe extern "C-unwind" fn(*mut u8), arg: *mut u8, out: *mut CSiftCaught) -> bool;
+    fn sift_guard(body: unsafe extern "C-unwind" fn(*mut u8), arg: *mut u8, err: *mut SiftErrBuf) -> SiftStatus;
 }
 
 /// Shows that a [`guard_with`] catches a PostgreSQL error raised here.
@@ -114,12 +116,12 @@ unsafe fn guard_raw(body: unsafe extern "C-unwind" fn(*mut u8), arg: *mut u8) ->
         )
         .into());
     }
-    let mut caught = CSiftCaught::default();
-    // SAFETY: sift_guard fills `caught` exactly when it returns false.
+    let mut buf = sift_abi::SiftErrBufUninit::new();
+    // SAFETY: the caller upholds the contract of `body`, and nothing else runs between the error and its reader.
     unsafe {
-        if sift_guard(body, arg, &raw mut caught) {
-            return fail_with_kept_panic(Ok(()));
+        match sift_guard(body, arg, buf.as_mut_ptr()) {
+            SiftStatus::Ok => fail_with_kept_panic(Ok(())),
+            status => Err(crate::guard::err_from_uninit(status, &buf).into()),
         }
-        Err(PgError::from_caught(caught))
     }
 }

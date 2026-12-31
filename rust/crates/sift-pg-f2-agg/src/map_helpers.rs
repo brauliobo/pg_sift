@@ -310,17 +310,12 @@ pub(crate) unsafe fn map_set_corrupt(err: *mut SiftErrBuf, msg: &[u8]) {
     }
     unsafe {
         let er = &mut *err;
+        er.clear_header();
         er.status = sift_abi::SiftStatus::ErrCorruptData as u32;
-        er.arg0 = 0;
-        er.arg1 = 0;
         let n = msg.len().min(er.msg.len() - 1);
         er.msg_len = n as u32;
-        er.detail_len = 0;
-        er.hint_len = 0;
         er.msg[..n].copy_from_slice(&msg[..n]);
         er.msg[n] = 0;
-        er.detail[0] = 0;
-        er.hint[0] = 0;
     }
 }
 #[cfg(feature = "host-pg")]

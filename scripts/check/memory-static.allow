@@ -12,7 +12,6 @@ huge	postgres/buf/store/agg.c	1
 huge	postgres/exec/store/loc.c	1
 rowbuf_unbudgeted	postgres/buf/store/build.c	1
 rowbuf_unbudgeted	postgres/buf/derived/deps.c	1
-toplevel	postgres/rt/text_host.c	1
 toplevel	postgres/am/col/granule.c	1
 toplevel	postgres/test/col.c	1
 toplevel	postgres/test/core.c	3

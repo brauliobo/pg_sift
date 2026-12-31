@@ -200,8 +200,7 @@ unsafe fn sw_write_file_inner(
 ) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        sift_pg_base::guard::call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))
-            .map_err(|_| sift_host::SiftError::invariant("sift: could not rewind a spool file"))?;
+        sift_pg_base::guard::call_host(|eb| sift_host_buffile_seek(file, 0, 0, SEEK_SET, eb))?;
         let mut buf = vec![0u8; SPOOL_CHUNK];
         while len > 0 {
             let n = len.min(SPOOL_CHUNK as u64) as usize;

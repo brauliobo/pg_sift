@@ -508,8 +508,7 @@ pub unsafe fn load_row_meta(fb: &mut CSiftWinFrameBuf, idx: u64, out: *mut u8) -
             sift_pg_base::guard::copy_opt(fb.rows.add((idx as usize) * fb.row_size), out, fb.row_size);
             return Ok(());
         }
-        crate::leaf::direct::buffile_seek(fb.row_spill, 0, (idx as i64) * (fb.row_size as i64), 0)
-            .map_err(|_| SiftError::invariant("window: could not seek frame spill"))?;
+        crate::leaf::direct::buffile_seek(fb.row_spill, 0, (idx as i64) * (fb.row_size as i64), 0)?;
         crate::leaf::direct::buffile_read_exact(fb.row_spill, out, fb.row_size)
     }
 }

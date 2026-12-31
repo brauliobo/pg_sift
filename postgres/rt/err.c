@@ -38,7 +38,6 @@ void sift_ffi_frame_push(SiftFfiFrame *f, Relation rel) {
 	sift_ffi_check_backend();
 	f->prev = sift_ffi_top;
 	f->caller_cx = CurrentMemoryContext;
-	f->saved_err = NULL;
 	f->rel = rel;
 	sift_ffi_top = f;
 }
@@ -58,6 +57,7 @@ static void errbuf_copy_field(char *dst, size_t cap, uint32_t *len_out, const ch
 static void errbuf_set(SiftErrBuf *err, SiftStatus st, const char *msg, const char *detail, const char *hint) {
 	if (err == NULL)
 		return;
+	err->report = NULL;
 	err->status = (uint32_t) st;
 	err->arg0 = 0;
 	err->arg1 = 0;
@@ -81,34 +81,58 @@ static SiftStatus sqlstate_to_status(int sqlerrcode) {
 			return SIFT_STATUS_ERR_HOST_PROPAGATE;
 	}
 }
-SiftStatus sift_pg_capture_error(SiftErrBuf *err) {
-	MemoryContext target_cx = sift_ffi_top != NULL ? sift_ffi_top->caller_cx : CurrentMemoryContext;
-	MemoryContext old_cx = MemoryContextSwitchTo(target_cx);
-	ErrorData  *ed = CopyErrorData();
-	SiftStatus	st;
-	MemoryContextSwitchTo(old_cx);
+static SiftStatus capture_error(SiftErrBuf *err, MemoryContext parent) {
+	MemoryContext const entered = CurrentMemoryContext;
+	int const	sqlstate = geterrcode();
+	SiftStatus const st = sqlstate_to_status(sqlstate);
+	MemoryContext volatile owner = NULL;
+	ErrorData  *volatile report = NULL;
+	if (err != NULL) {
+		PG_TRY();
+		{
+			owner = AllocSetContextCreate(parent, "Sift error", ALLOCSET_SMALL_SIZES);
+			MemoryContextSwitchTo(owner);
+			report = CopyErrorData();
+		}
+		PG_CATCH();
+		{
+			if (owner != NULL)
+				MemoryContextDelete(owner);
+		}
+		PG_END_TRY();
+		MemoryContextSwitchTo(entered);
+	}
 	FlushErrorState();
-	st = sqlstate_to_status(ed->sqlerrcode);
-	errbuf_set(err, st, ed->message, ed->detail, ed->hint);
-	if (err != NULL && st == SIFT_STATUS_ERR_HOST_PROPAGATE)
-		err->arg0 = (uint32_t) ed->sqlerrcode;
-	if (sift_ffi_top != NULL && sift_ffi_top->saved_err == NULL)
-		sift_ffi_top->saved_err = ed;
+	if (report != NULL)
+		errbuf_set(err, st, report->message, report->detail, report->hint);
 	else
-		FreeErrorData(ed);
+		errbuf_set(err, st, "out of memory while keeping an error", NULL, NULL);
+	if (err != NULL) {
+		err->report = report;
+		if (st == SIFT_STATUS_ERR_HOST_PROPAGATE)
+			err->arg0 = (uint32_t) sqlstate;
+	}
 	return st;
 }
-SiftStatus sift_caught_to_status(const SiftCaught *caught, SiftErrBuf *err) {
-	SiftStatus const st = sqlstate_to_status(caught->sqlerrcode);
-	errbuf_set(err, st, caught->message, caught->detail, caught->hint);
-	if (st == SIFT_STATUS_ERR_HOST_PROPAGATE)
-		err->arg0 = (uint32_t) caught->sqlerrcode;
-	if (caught->data != NULL && sift_ffi_top != NULL && sift_ffi_top->saved_err == NULL) {
-		MemoryContextSetParent(caught->cx, sift_ffi_top->caller_cx);
-		sift_ffi_top->saved_err = caught->data;
-	} else if (caught->cx != NULL)
-		MemoryContextDelete(caught->cx);
-	return st;
+static MemoryContext report_context(void) {
+	return sift_ffi_top != NULL ? sift_ffi_top->caller_cx : sift_pg_backend_context();
+}
+SiftStatus sift_pg_capture_error(SiftErrBuf *err) {
+	return capture_error(err, report_context());
+}
+void sift_pg_attach_report(SiftErrBuf *err, const ErrorData *report, MemoryContext parent) {
+	MemoryContext const entered = CurrentMemoryContext;
+	sift_ffi_check_backend();
+	PG_TRY();
+	{
+		sift_error_rethrow(report);
+	}
+	PG_CATCH();
+	{
+		MemoryContextSwitchTo(entered);
+		capture_error(err, parent != NULL ? parent : report_context());
+	}
+	PG_END_TRY();
 }
 void sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err) {
 	const char *msg;
@@ -119,11 +143,8 @@ void sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *
 	int			sqlstate;
 	Relation	rel = frame != NULL ? frame->rel : NULL;
 	sift_ffi_check_backend();
-	if (frame != NULL && frame->saved_err != NULL) {
-		ErrorData  *ed = frame->saved_err;
-		frame->saved_err = NULL;
-		sift_error_rethrow(ed);
-	}
+	if (err != NULL && err->report != NULL)
+		sift_error_rethrow(err->report);
 	msg = (err != NULL && err->msg[0] != '\0') ? err->msg : "sift rust engine error";
 	detail = (err != NULL && err->detail[0] != '\0') ? err->detail : NULL;
 	hint = (err != NULL && err->hint[0] != '\0') ? err->hint : NULL;

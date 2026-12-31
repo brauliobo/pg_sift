@@ -34,7 +34,6 @@ typedef struct SiftFfiFrame
 {
 	struct SiftFfiFrame *prev;
 	MemoryContext caller_cx;
-	ErrorData  *saved_err;		/* CopyErrorData() from caught host callback */
 	Relation	rel;			/* active Relation for SIFT_DAMAGE_*, or NULL */
 } SiftFfiFrame;
 /* Only the backend thread enters a frame or SIFT_HOST_TRY: PG_exception_stack is process-global. The process aborts when a worker thread does. */
@@ -53,7 +52,10 @@ extern void sift_ffi_check_backend(void);
 #endif
 extern void sift_ffi_frame_push(SiftFfiFrame *f, Relation rel);
 extern void sift_ffi_frame_pop(SiftFfiFrame *f);
+/* Moves the current error to err, or drops it without one. */
 extern SiftStatus sift_pg_capture_error(SiftErrBuf *err);
+/* Gives err its own copy of report, which lives until the entry has raised it. */
+extern void sift_pg_attach_report(SiftErrBuf *err, const ErrorData *report, MemoryContext parent);
 extern void __attribute__((noreturn)) sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err);
 typedef struct SiftRsOwned
 {
@@ -113,6 +115,7 @@ static inline struct varlena *sift_varlena_packed(uint64 d) {
 		SiftFfiFrame _sift_frame;										\
 		SiftErrBuf	_sift_eb;											\
 		SiftStatus	_sift_st;											\
+		_sift_eb.report = NULL;											\
 		_sift_eb.status = SIFT_STATUS_OK;								\
 		_sift_eb.arg0 = 0;												\
 		_sift_eb.arg1 = 0;												\

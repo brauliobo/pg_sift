@@ -94,7 +94,7 @@ fn unit_emit(
                     let mut eb = SiftErrBuf::default();
                     let code = sift_rs_cdict_intern(ddict, sptr.cast::<c_char>(), key as u32, &mut eb);
                     if code == u32::MAX && eb.status != SiftStatus::Ok as u32 {
-                        return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+                        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
                     }
                     i64::from(code)
                 };
@@ -162,7 +162,7 @@ fn unit_emit(
                 let mut eb = SiftErrBuf::default();
                 let code = sift_rs_cdict_intern(ddict, s, slen, &mut eb);
                 if code == u32::MAX && eb.status != SiftStatus::Ok as u32 {
-                    return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+                    return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
                 }
                 lf.remap[key as usize] = code;
                 key = i64::from(code);
@@ -205,7 +205,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                 let mut eb = SiftErrBuf::default();
                 let st = sift_rs_cunit_row_keys(v, sb, rows, m, some.as_mut_ptr(), &mut eb);
                 if st != SiftStatus::Ok {
-                    return Err(SiftError::from_err_buf(st, &eb));
+                    return Err(sift_pg_base::guard::err_from_buf(st, &eb));
                 }
                 let rslice = crate::guard::opt_slice(rows, m as usize);
                 for (j, &r) in rslice.iter().enumerate() {
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                 let mut eb = SiftErrBuf::default();
                 let st = sift_rs_cunit_keys(v, sb, keys.as_mut_ptr(), &mut eb);
                 if st != SiftStatus::Ok {
-                    return Err(SiftError::from_err_buf(st, &eb));
+                    return Err(sift_pg_base::guard::err_from_buf(st, &eb));
                 }
             }
             let cols = opt_slice(sr.cols, ncols);
@@ -232,7 +232,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                 let mut eb = SiftErrBuf::default();
                 let st = sift_rs_cunit_chunk(v, col as i32, &mut l.c, &mut present, &mut eb);
                 if st != SiftStatus::Ok {
-                    return Err(SiftError::from_err_buf(st, &eb));
+                    return Err(sift_pg_base::guard::err_from_buf(st, &eb));
                 }
                 l.present = present;
                 if !l.present {
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn sift_rs_cunit_decode(
                     let mut eb = SiftErrBuf::default();
                     let st = sift_rs_cchunk_decode_sel(&l.c, rows, m, some.as_mut_ptr(), &mut eb);
                     if st != SiftStatus::Ok {
-                        return Err(SiftError::from_err_buf(st, &eb));
+                        return Err(sift_pg_base::guard::err_from_buf(st, &eb));
                     }
                     for (j, &r) in rslice.iter().enumerate() {
                         l.key[r as usize] = some[j];

@@ -2,6 +2,9 @@
 //! `sift-f2-manifest` live exports (`f2_fsm_manifest_ffi`).
 #![cfg(feature = "host-pg")]
 
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+
 use core::mem::size_of;
 use core::ptr;
 use sift_pg_base::zero::FromZeros;

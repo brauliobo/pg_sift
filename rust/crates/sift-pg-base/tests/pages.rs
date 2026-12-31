@@ -1,10 +1,13 @@
 #![cfg(all(feature = "host-pg", feature = "testing"))]
 
+#[path = "common/no_server.rs"]
+mod no_server;
+
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr;
 
-use sift_abi::SiftStatus;
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::RelHandle;
 use sift_page::{BlockNo, Fork, PageAt, PageBytes, PageEdit, PageEditor, PageId, PageSource, PinnedPage};
 use sift_pg_base::pg::pages::{PgPages, Runs};
@@ -27,19 +30,14 @@ fn events() -> String {
 unsafe extern "C-unwind" fn sift_guard(
     body: unsafe extern "C-unwind" fn(*mut c_void),
     arg: *mut c_void,
-    _: *mut c_void,
-) -> bool {
+    _: *mut SiftErrBuf,
+) -> SiftStatus {
     if FAIL.replace(false) {
-        return false;
+        return SiftStatus::ErrLimit;
     }
     // SAFETY: the guard passes a body with its own live argument.
     unsafe { body(arg) };
-    true
-}
-
-#[unsafe(no_mangle)]
-extern "C-unwind" fn sift_caught_to_status(_: *const c_void, _: *mut c_void) -> SiftStatus {
-    SiftStatus::ErrLimit
+    SiftStatus::Ok
 }
 
 #[unsafe(no_mangle)]

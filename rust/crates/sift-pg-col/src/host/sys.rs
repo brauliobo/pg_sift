@@ -95,7 +95,7 @@ host_group! { sys: SysHost {
         first: *const i32,
         mcxt: *mut HostMemCtx,
         rc: *mut c_void
-    ) -> bool;
+    ) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     safe_c sift_rs_names_before_clear();
     #[cfg(feature = "host-pg")]

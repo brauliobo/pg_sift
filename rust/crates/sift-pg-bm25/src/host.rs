@@ -15,8 +15,7 @@ pub(crate) use sift_pg_base::guard::{call_host, host_out};
 #[inline(never)]
 pub(crate) fn raise_sift_err(e: SiftError) -> ! {
     let mut eb = SiftErrBuf::default();
-    let st = e.status();
-    e.write_to_buf(&mut eb);
+    let st = sift_pg_base::guard::write_to(&mut eb, &e);
     drop(e);
     unsafe { pg_raise_err(st, &eb) }
 }

@@ -74,7 +74,7 @@ static SiftStatus gran_capture_err(const SiftErr *gerr, SiftErrBuf *eb) {
 	};
 	SiftStatus st = (size_t) gerr->code < lengthof(map) && map[gerr->code] ? map[gerr->code] : SIFT_STATUS_ERR_CORRUPT_DATA;
 	size_t mlen = Min(strnlen(gerr->msg, sizeof(gerr->msg)), sizeof(eb->msg) - 1);
-	(void) ((eb->status = st), (eb->arg0 = gerr->arg0), (eb->arg1 = gerr->arg1),
+	(void) ((eb->report = NULL), (eb->status = st), (eb->arg0 = gerr->arg0), (eb->arg1 = gerr->arg1),
 			(gerr->code == SIFT_ERR_ARENA_FULL && sift_arena_scoped() && (gerr->arg0 || gerr->arg1)
 				 ? ((sift_scope->err->arg0 = gerr->arg0), (sift_scope->err->arg1 = gerr->arg1))
 				 : 0),

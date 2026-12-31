@@ -20,7 +20,7 @@ fn host_alloc_copy<T: Copy>(items: &[T]) -> Result<*mut T, SiftError> {
         if raw.is_null() {
             let st = SiftStatus::from_u32(eb.status);
             let st = if st.is_ok() { SiftStatus::ErrOom } else { st };
-            return Err(SiftError::from_err_buf(st, &eb));
+            return Err(sift_pg_base::guard::err_from_buf(st, &eb));
         }
         let dst = raw.cast::<T>();
         sift_pg_base::guard::write_slice(dst, items.as_ref());

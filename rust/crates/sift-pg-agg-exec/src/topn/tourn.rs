@@ -38,7 +38,7 @@ pub unsafe extern "C" fn sift_tourn_create(
         let mut eb = sift_abi::SiftErrBuf::default();
         let st = sift_rs_tourn_create(spec, max_bytes, &mut rs, &mut eb);
         if !st.is_ok() {
-            return Err(SiftError::from_err_buf(st, &eb));
+            return Err(sift_pg_base::guard::err_from_buf(st, &eb));
         }
         alloc_owned_wrapper::<CSiftTournament, SiftRsTournament>(cxt, rs, sift_rs_tourn_drop)
     })

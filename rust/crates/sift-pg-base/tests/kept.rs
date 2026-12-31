@@ -1,3 +1,6 @@
+#[path = "common/no_server.rs"]
+mod no_server;
+
 use sift_abi::SiftStatus;
 use sift_host::{SiftError, SiftErrorKind};
 use sift_pg_base::{ffi_catch_keep, guard, kept};

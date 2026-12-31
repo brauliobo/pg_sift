@@ -74,7 +74,7 @@ pub unsafe fn sift_rs_approx_quantile(
         for &p in ps_slice {
             if !(0.0..=1.0).contains(&p) {
                 let st = sift_r3_kll_sql_out_of_range(p, &mut eb);
-                return Err(SiftError::from_err_buf(st, &eb));
+                return Err(sift_pg_base::guard::err_from_buf(st, &eb));
             }
         }
         let mut target = CR3KllTarget {
@@ -88,7 +88,7 @@ pub unsafe fn sift_rs_approx_quantile(
         sift_r3_kll_sql_resolve_target(relid, col, &mut target)?;
         if !sift_f2_kll_type_ok(target.typid) {
             let st = sift_r3_kll_sql_type_mismatch(col, &mut eb);
-            return Err(SiftError::from_err_buf(st, &eb));
+            return Err(sift_pg_base::guard::err_from_buf(st, &eb));
         }
         if np == 0 {
             *mode_out = 1;
@@ -107,7 +107,7 @@ pub unsafe fn sift_rs_approx_quantile(
                 let st = sift_r3_kll_sql_index_sketch(&target, &mut sk, &mut ok, &mut eb);
                 if !st.is_ok() {
                     sift_kll_free(&mut sk);
-                    return Err(SiftError::from_err_buf(st, &eb));
+                    return Err(sift_pg_base::guard::err_from_buf(st, &eb));
                 }
                 let empty = ok && sk.n == 0;
                 let answered = ok && (empty || sift_kll_quantiles(&sk, ps, np, out_vals));

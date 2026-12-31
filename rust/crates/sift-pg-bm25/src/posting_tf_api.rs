@@ -132,7 +132,7 @@ unsafe extern "C" fn list_stream_seek(cur: *mut SiftCur, target: u32) -> *const 
                 let st = cur_seek_ext_try(cur, tgt, &mut out, &mut eb);
                 (*cur).seek = saved;
                 if st != SiftStatus::Ok {
-                    return Err(sift_host::SiftError::from_err_buf(st, &eb));
+                    return Err(sift_pg_base::guard::err_from_buf(st, &eb));
                 }
                 Ok(out)
             })?;

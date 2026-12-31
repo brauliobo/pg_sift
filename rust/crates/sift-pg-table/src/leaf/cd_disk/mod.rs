@@ -150,9 +150,8 @@ pub fn cd_anchor_stamp(a: &CSiftColDeltaAnchor) -> u64 {
 }
 #[inline]
 pub fn cd_corrupt_err(rel: *mut HostRel, msg: &str) -> SiftError {
-    let c = std::ffi::CString::new(msg).unwrap_or_default();
-    let _ = crate::leaf::cd_report_err(rel, 0, c.as_ptr());
-    SiftError::invariant(msg)
+    let c = sift_pg_base::cstr::cstring_lossy(msg);
+    crate::leaf::cd_report_err(rel, 0, c.as_ptr()).err().unwrap_or_else(|| SiftError::invariant(msg))
 }
 #[inline]
 pub fn cd_corrupt_raise(rel: *mut HostRel, msg: &str) -> ! {

@@ -1,3 +1,6 @@
+#[path = "common/no_server.rs"]
+mod no_server;
+
 use core::ffi::c_char;
 use core::sync::atomic::{AtomicUsize, Ordering};
 

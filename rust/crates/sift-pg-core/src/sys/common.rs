@@ -121,9 +121,8 @@ pub unsafe fn set_err(
     hint: Option<&str>,
 ) -> SiftStatus {
     if let Some(eb) = unsafe { err.as_mut() } {
+        eb.clear_header();
         eb.status = st as u32;
-        eb.arg0 = 0;
-        eb.arg1 = 0;
         eb.msg_len = copy_cstr_u8(&mut eb.msg[..SIFT_RS_ERR_MSG_CAP], msg);
         eb.detail_len = match detail {
             Some(d) => copy_cstr_u8(&mut eb.detail[..SIFT_RS_ERR_DETAIL_CAP], d),

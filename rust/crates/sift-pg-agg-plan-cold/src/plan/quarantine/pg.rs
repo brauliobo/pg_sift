@@ -1,6 +1,6 @@
 use crate::hooks::{
-    core_clear_saved_err, core_ereport, core_ereport_err, guc_enum, host_alloc_in, sift_cache_lru_enter,
-    sift_cache_lru_find, sift_cache_lru_touch, sift_errctx_scope, sift_may_inspect_rel, sift_rs_quar_consume_damage,
+    core_ereport, core_ereport_err, guc_enum, host_alloc_in, sift_cache_lru_enter, sift_cache_lru_find,
+    sift_cache_lru_touch, sift_errctx_scope, sift_may_inspect_rel, sift_rs_quar_consume_damage,
     sift_rs_quar_drain_asks, sift_rs_quar_enqueue_ask, sift_rs_quar_find, sift_rs_quar_guard_decision,
     sift_rs_quar_is_damaged, sift_rs_quar_note_damage, sift_rs_quar_persisting_get, sift_rs_quar_persisting_set,
     sift_rs_quar_record_local, sift_rs_quar_unpublished_set, sift_worker_subject, sift_xact_touch,
@@ -117,8 +117,8 @@ pub unsafe fn quar_host_flag_index_try(
 ) -> Result<(), SiftError> {
     unsafe {
         let res = flag_index_core(index);
-        if res.is_err() {
-            let (sqlcode, _) = core_clear_saved_err(false);
+        if let Err(error) = &res {
+            let sqlcode = error.sqlstate().0;
             let is_dmg = (damage_mode == 1 && sift_rs_quar_is_damaged(sqlcode))
                 || (damage_mode == 2 && sift_rs_quar_consume_damage(sqlcode));
             if is_dmg {
@@ -310,15 +310,13 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                 let name_len = name_bytes.len().min(name_buf.len());
                 name_buf[..name_len].copy_from_slice(&name_bytes[..name_len]);
                 if let Err(e) = flag_index_core(index.cast()) {
-                    let (sqlcode, _) = core_clear_saved_err(false);
-                    if !sift_rs_quar_consume_damage(sqlcode) {
+                    if !sift_rs_quar_consume_damage(e.sqlstate().0) {
                         pg_result(index.cast(), || Err(e));
                         return;
                     }
                     let mut eb = sift_abi::SiftErrBuf::default();
-                    e.write_to_buf(&mut eb);
+                    e.write_text_to_buf(&mut eb);
                     drop(e);
-                    let _ = core_clear_saved_err(true);
                     let _ = pg_try(|| entry_pg_quarantine_worker(10, 0, ptr::null_mut(), ptr::null_mut(), 0));
                     sift_rs_quar_mark_unflaggable_locked(&file);
                     let log_unflaggable = || {

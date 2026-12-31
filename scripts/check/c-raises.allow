@@ -192,7 +192,6 @@ sift_apc_rank_slot_drop
 sift_ast_has_sortref
 sift_blk_share_now
 sift_bm25_maint_init
-sift_caught_set
 sift_cb_raise_ed
 sift_cd_pg_locate_gate
 sift_cd_pg_moved_gate
@@ -550,7 +549,6 @@ sift_ffi_frame_push
 sift_flip7_types_classify_extra
 sift_flip7_types_is_array
 sift_gpu_agg_init_gucs
-sift_guard
 sift_host_approx_ensure_acc
 sift_host_buffile_close
 sift_host_codec_context
@@ -699,7 +697,6 @@ sift_r3_mcxt_delete
 sift_r3_mcxt_reset
 sift_r3_pg_explain_init
 sift_result_row
-sift_rethrow
 sift_rs_own
 sift_rs_owned_drop
 sift_sc_memo_valid

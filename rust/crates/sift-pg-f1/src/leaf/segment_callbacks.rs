@@ -38,7 +38,7 @@ pub(crate) unsafe fn seg_gen_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(r
         let st = f(&mut eb);
         sift_ffi_frame_pop(&mut frame);
         if st != SiftStatus::Ok {
-            if st == SiftStatus::ErrCorruptIndex && frame.saved_err.is_null() && !rel.is_null() {
+            if st == SiftStatus::ErrCorruptIndex && !eb.has_report() && !rel.is_null() {
                 sift_f1b1_seg_corrupt_raise(rel, seg_gen, eb.msg.as_ptr().cast());
             }
             sift_pg_raise_status((&raw mut frame).cast(), st, &eb);

@@ -128,6 +128,7 @@ sift_rs_errbuf_set(SiftErrBuf *err, SiftStatus st, const char *msg, const char *
 {
 	if (err == NULL)
 		return;
+	err->report = NULL;
 	err->status = (uint32_t) st;
 	err->arg0 = 0;
 	err->arg1 = 0;
@@ -171,7 +172,6 @@ sift_ffi_frame_push(SiftFfiFrame *f, Relation rel)
 {
 	f->prev = sift_ffi_top;
 	f->caller_cx = CurrentMemoryContext;
-	f->saved_err = NULL;
 	f->rel = rel;
 	sift_ffi_top = f;
 }
@@ -196,31 +196,17 @@ sift_pg_capture_error(SiftErrBuf *err)
 	st = sift_rs_sqlstate_to_status(rs_saved_edata.sqlerrcode);
 	sift_rs_errbuf_set(err, st, rs_saved_msg, NULL,
 					   pgshim_errhint[0] != '\0' ? pgshim_errhint : NULL);
+	if (err != NULL)
+		err->report = &rs_saved_edata;
 	if (err != NULL && st == SIFT_STATUS_ERR_HOST_PROPAGATE)
 		err->arg0 = (uint32_t) rs_saved_edata.sqlerrcode;
-
-	if (sift_ffi_top != NULL && sift_ffi_top->saved_err == NULL)
-		sift_ffi_top->saved_err = &rs_saved_edata;
 	return st;
 }
 
-SiftStatus
-sift_caught_to_status(const SiftCaught *caught, SiftErrBuf *err)
+/* The text that Rust left in err is all that these tests raise. */
+void
+sift_pg_attach_report(SiftErrBuf *err, const ErrorData *report, MemoryContext parent)
 {
-	SiftStatus const st = sift_rs_sqlstate_to_status(caught->sqlerrcode);
-
-	sift_rs_errbuf_set(err, st, caught->message, caught->detail, caught->hint);
-	if (err != NULL && st == SIFT_STATUS_ERR_HOST_PROPAGATE)
-		err->arg0 = (uint32_t) caught->sqlerrcode;
-	if (caught->data != NULL && sift_ffi_top != NULL && sift_ffi_top->saved_err == NULL)
-	{
-		if (caught->cx != NULL)
-			MemoryContextSetParent(caught->cx, sift_ffi_top->caller_cx);
-		sift_ffi_top->saved_err = caught->data;
-	}
-	else if (caught->cx != NULL)
-		MemoryContextDelete(caught->cx);
-	return st;
 }
 
 void
@@ -234,13 +220,8 @@ sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *err)
 	int			sqlstate;
 	Relation	rel = frame != NULL ? frame->rel : NULL;
 
-	if (frame != NULL && frame->saved_err != NULL)
-	{
-		ErrorData  *ed = frame->saved_err;
-
-		frame->saved_err = NULL;
-		ReThrowError(ed);
-	}
+	if (err != NULL && err->report != NULL)
+		ReThrowError(err->report);
 
 	msg = (err != NULL && err->msg[0] != '\0') ? err->msg : "sift rust engine error";
 	detail = (err != NULL && err->detail[0] != '\0') ? err->detail : NULL;

@@ -404,9 +404,7 @@ fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), S
                 if rem == 0 {
                     continue;
                 }
-                if host_result!(sift_host_buffile_seek(sp.file, 0, 0, 0)).is_err() {
-                    return Err(SiftError::invariant("sift: could not rewind prefix spill"));
-                }
+                host_result!(sift_host_buffile_seek(sp.file, 0, 0, 0))?;
                 if sp.lo < sp.hi && rem * 4 > u.budget {
                     let (mut sub, subw) = spill_init(sp.lo, sp.hi);
                     let mut out = [[SpillRec::default(); 64]; SPILL_PARTS];

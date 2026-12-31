@@ -1,6 +1,9 @@
 //! FFI integration tests covering `sift-ffi::bm25_engine`:
 //! analyzer, FST1, SiftQL query/match/doc, BMW128 + BND2 live bounds, and PosBlk.
 
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;

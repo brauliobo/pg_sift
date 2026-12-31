@@ -1,3 +1,6 @@
+#[path = "common/no_server.rs"]
+mod no_server;
+
 use sift_pg_base::{
     cstr::{cstring_lossy, write_cstr_buf},
     guard::{SiftStatus, host_out},

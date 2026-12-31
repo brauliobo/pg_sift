@@ -7,10 +7,6 @@ pub const SYS_CRT: SysCrtHooks = SysCrtHooks {
     cachebudget_ops_sift_cache_delete_context: crate::sys::crt::cachebudget_ops::sift_cache_delete_context,
     sift_syscache_register: crate::sys::crt::dispatch::sift_syscache_register,
     sift_xact_touch: crate::sys::crt::dispatch::sift_xact_touch,
-    core_clear_saved_err: |a0| {
-        let (x, y) = unsafe { crate::sys::crt::entry::core_clear_saved_err(a0) };
-        (x, y.cast())
-    },
     core_ereport: crate::sys::crt::entry::core_ereport,
     core_ereport_err: crate::sys::crt::entry::core_ereport_err,
     core_limits: crate::sys::crt::entry::core_limits,

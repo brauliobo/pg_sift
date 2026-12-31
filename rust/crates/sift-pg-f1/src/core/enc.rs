@@ -558,11 +558,7 @@ pub unsafe extern "C" fn sift_rs_cunit_encode(
             si_pad(out.cast(), 0, 8);
             let s_off = si_len(out.cast()).max(0) as usize;
             *start = s_off;
-            let st = si_append(out, &buf);
-            if !st.is_ok() {
-                return Err(SiftError::oom("failed to append encoded unit to StringInfo", String::new()));
-            }
-            Ok(())
+            si_append(out, &buf)
         };
         crate::guard::run_ffi(err, _f)
     }

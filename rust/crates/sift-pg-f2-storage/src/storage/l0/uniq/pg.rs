@@ -286,10 +286,7 @@ unsafe fn slab_key_fp_cb(arg: *mut c_void, slot: *mut c_void) -> u64 {
         match res {
             Ok(fp) => fp,
             Err(e) => {
-                if let Some(eb) = s.err.as_mut() {
-                    e.write_to_buf(eb);
-                }
-                s.status = e.status();
+                s.status = sift_pg_base::guard::write_error(s.err, &e);
                 0
             }
         }

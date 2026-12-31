@@ -25,7 +25,7 @@ pub mod range;
 pub mod varint;
 pub mod xid;
 
-use core::fmt;
+use core::{cell::Cell, fmt, ptr::NonNull};
 
 pub const SIFT_RS_ABI_VERSION: u32 = 1;
 pub const SIFT_RS_BLCKSZ: usize = 8192;
@@ -222,9 +222,11 @@ impl SiftStatus {
 }
 
 /// Caller-allocated fixed-size error buffer matching `SiftErrBuf` in `src/core/span.h`.
+///
+/// It owns `report`, the `ErrorData` of a PostgreSQL error, until the error is taken or raised.
 #[repr(C)]
-#[derive(Copy, Clone)]
 pub struct SiftErrBuf {
+    report: Cell<*mut PgErrorData>,
     pub status: u32,
     pub arg0: u32,
     pub arg1: u32,
@@ -237,10 +239,11 @@ pub struct SiftErrBuf {
 }
 
 /// Header-only uninitialized-payload backing slot with the exact ABI layout of
-/// [`SiftErrBuf`] (24-byte header and leading NUL sentinels initialized; the
+/// [`SiftErrBuf`] (32-byte header and leading NUL sentinels initialized; the
 /// remaining 1,277 payload bytes stay `MaybeUninit<u8>`).
 #[repr(C)]
 pub struct SiftErrBufUninit {
+    report: Cell<*mut PgErrorData>,
     pub status: u32,
     pub arg0: u32,
     pub arg1: u32,
@@ -253,8 +256,8 @@ pub struct SiftErrBufUninit {
 }
 
 impl SiftErrBufUninit {
-    /// Initializes only the 24-byte header and leading NUL bytes, avoiding a
-    /// 1,304-byte `memset` on the hot path.
+    /// Initializes only the 32-byte header and leading NUL bytes, avoiding a
+    /// 1,312-byte `memset` on the hot path.
     #[inline]
     pub const fn new() -> Self {
         let mut msg = [const { core::mem::MaybeUninit::uninit() }; SIFT_RS_ERR_MSG_CAP];
@@ -264,6 +267,7 @@ impl SiftErrBufUninit {
         detail[0] = core::mem::MaybeUninit::new(0);
         hint[0] = core::mem::MaybeUninit::new(0);
         Self {
+            report: Cell::new(core::ptr::null_mut()),
             status: SiftStatus::Ok as u32,
             arg0: 0,
             arg1: 0,
@@ -274,6 +278,11 @@ impl SiftErrBufUninit {
             detail,
             hint,
         }
+    }
+
+    /// Hands the report over to `full`.
+    pub fn move_report_to(&self, full: &mut SiftErrBuf) {
+        full.report = self.report.replace(core::ptr::null_mut()).into();
     }
 
     /// Raw `*mut SiftErrBuf` pointer for passing to C host callbacks.
@@ -304,6 +313,9 @@ impl fmt::Debug for SiftErrBufUninit {
 }
 
 impl SiftErrBuf {
+    /// Where the report is. Only code that hands one over may write there.
+    pub const REPORT_OFFSET: usize = core::mem::offset_of!(Self, report);
+
     /// Allocates a header-only uninitialized-payload error buffer slot on the
     /// stack without zeroing the 1,280-byte text arrays.
     #[inline]
@@ -313,6 +325,7 @@ impl SiftErrBuf {
 
     pub const fn zero() -> Self {
         Self {
+            report: Cell::new(core::ptr::null_mut()),
             status: SiftStatus::Ok as u32,
             arg0: 0,
             arg1: 0,
@@ -327,6 +340,7 @@ impl SiftErrBuf {
 
     #[inline]
     pub fn clear_header(&mut self) {
+        self.report.set(core::ptr::null_mut());
         self.status = SiftStatus::Ok as u32;
         self.arg0 = 0;
         self.arg1 = 0;
@@ -339,12 +353,23 @@ impl SiftErrBuf {
     }
 
     pub fn set(&mut self, status: SiftStatus, msg: &str, detail: &str, hint: &str) {
+        self.report.set(core::ptr::null_mut());
         self.status = status as u32;
         self.arg0 = 0;
         self.arg1 = 0;
         self.msg_len = write_c_utf8(&mut self.msg, msg);
         self.detail_len = write_c_utf8(&mut self.detail, detail);
         self.hint_len = write_c_utf8(&mut self.hint, hint);
+    }
+
+    /// Whether this is an error of PostgreSQL, of which the text fields are only a part.
+    pub fn has_report(&self) -> bool {
+        !self.report.get().is_null()
+    }
+
+    /// The caller owns the report from here on.
+    pub fn take_report(&self) -> Option<NonNull<PgErrorData>> {
+        NonNull::new(self.report.replace(core::ptr::null_mut()))
     }
 
     pub fn set_args(&mut self, arg0: u32, arg1: u32) {

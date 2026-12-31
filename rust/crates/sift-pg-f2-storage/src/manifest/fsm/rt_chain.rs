@@ -35,7 +35,7 @@ fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let sz = bytes.max(1);
     let p = unsafe { sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sz, 0, zero, &mut eb) };
     if p.is_null() {
-        return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
     Ok(p.cast::<u8>())
 }
@@ -45,7 +45,7 @@ unsafe fn repalloc_cur(ptr_in: *mut u8, bytes: usize) -> Result<*mut u8, SiftErr
     let sz = bytes.max(1);
     let p = unsafe { sift_host_realloc(ptr_in.cast(), ptr::null_mut(), sz, &mut eb) };
     if p.is_null() {
-        return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
     Ok(p.cast::<u8>())
 }

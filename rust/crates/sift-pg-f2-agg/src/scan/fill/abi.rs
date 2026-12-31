@@ -314,7 +314,7 @@ pub(crate) unsafe fn ensure_col_buf(s: *mut CAggScan, c: *mut CAggCol, err: &mut
             let bytes = VEC_LEN * elem_sz + SIFT_VEC_PAD;
             let p = host_alloc_in((*s).cx, bytes, SIFT_VEC_ALIGN, false);
             if p.is_null() {
-                err.status = SiftStatus::ErrOom as u32;
+                err.set(SiftStatus::ErrOom, "", "", "");
                 return ptr::null_mut();
             }
             (*c).buf = p.cast();

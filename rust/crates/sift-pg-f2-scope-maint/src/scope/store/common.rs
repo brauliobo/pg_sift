@@ -52,7 +52,7 @@ pub(crate) fn status_to_err(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), SiftE
     if st == SiftStatus::Ok {
         return Ok(());
     }
-    Err(SiftError::from_err_buf(st, eb))
+    Err(sift_pg_base::guard::err_from_buf(st, eb))
 }
 #[inline]
 pub(crate) fn host_palloc(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
@@ -61,7 +61,7 @@ pub(crate) fn host_palloc(bytes: usize, zero: bool) -> Result<*mut u8, SiftError
         unsafe { sift_host_alloc(ptr::null_mut::<HostMemCtx>(), ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if ptr.is_null() {
         return Err(if eb.status != SiftStatus::Ok as u32 {
-            SiftError::from_err_buf(SiftStatus::ErrOom, &eb)
+            sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb)
         } else {
             SiftError::oom(format!("out of memory allocating {bytes} bytes"), String::new())
         });
@@ -93,7 +93,7 @@ pub(crate) unsafe fn host_grow_buf(
             sift_host_realloc((*buf).cast(), ptr::null_mut(), bytes, &mut eb)
         };
         if new_ptr.is_null() {
-            return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
         *buf = new_ptr.cast::<u8>();
         *cap = need;

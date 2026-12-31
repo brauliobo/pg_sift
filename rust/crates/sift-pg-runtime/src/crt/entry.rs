@@ -278,14 +278,6 @@ pub unsafe fn core_ereport_err(
     r.p2 = detail.map_or(ptr::null_mut(), |s| crate::ffi_ptr(s.as_ptr()));
     unsafe { r.call(err) }
 }
-pub unsafe fn core_clear_saved_err(free_it: bool) -> (i32, *mut c_void) {
-    let mut r = EntryHash::default();
-    let mut eb = SiftErrBuf::default();
-    r.i32s_0 = 5;
-    r.b0 = free_it;
-    let _ = unsafe { r.call(&mut eb) };
-    (r.i32s_1, r.p1)
-}
 pub unsafe fn core_limits() -> [i64; 4] {
     let mut r = EntryHash::default();
     let mut eb = SiftErrBuf::default();

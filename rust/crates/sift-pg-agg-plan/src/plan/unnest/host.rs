@@ -173,10 +173,7 @@ pub unsafe fn cb_finish<T>(res: Result<T, SiftError>, fallback: T, st: *mut Sift
         Ok(v) => v,
         Err(e) => {
             unsafe {
-                if let Some(eb) = err.as_mut() {
-                    e.write_to_buf(eb);
-                }
-                *st = e.status();
+                *st = sift_pg_base::guard::write_error(err, &e);
             }
             fallback
         }

@@ -112,7 +112,7 @@ impl RsAnalyzer {
             sift_host_ts_stem(self.ts.cast(), w.as_mut_ptr().cast::<c_char>(), n as i32, &mut out_len, &mut eb)
         };
         if !st.is_ok() {
-            *err_slot = Some(SiftError::from_err_buf(st, &eb));
+            *err_slot = Some(sift_pg_base::guard::err_from_buf(st, &eb));
             return 0;
         }
         out_len

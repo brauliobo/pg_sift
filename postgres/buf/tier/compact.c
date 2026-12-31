@@ -552,7 +552,6 @@ int64 sift_f2c_l0_max(void) { return sift_limit(compact_l0_max, SIFT_COMPACT_L0_
 int64 sift_f2c_l1_max(void) { return sift_limit(compact_l1_max, SIFT_COMPACT_L1_MAX); }
 int sift_f2v_naptime_ms(void) { return sift_maintenance_naptime; }
 bool sift_f2v_is_autovac(void) { return AmAutoVacuumWorkerProcess(); }
-bool sift_f2c_err_is_space(void) { return sift_ffi_top != NULL && sift_ffi_top->saved_err != NULL && (sift_ffi_top->saved_err->sqlerrcode == ERRCODE_DISK_FULL || sift_ffi_top->saved_err->sqlerrcode == ERRCODE_OUT_OF_MEMORY); }
 void sift_f2c_rowbuf_caps(int *rows, uint32 *elems) {
 	*rows = sift_rowbuf_row_cap();
 	*elems = sift_rowbuf_elem_cap();

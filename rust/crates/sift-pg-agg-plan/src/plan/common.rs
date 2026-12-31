@@ -82,24 +82,6 @@ pub fn set_err(err: *mut SiftErrBuf, status: SiftStatus, msg: &str, hint: Option
     if err.is_null() {
         return status;
     }
-    let eb = unsafe { &mut *err };
-    eb.status = status as u32;
-    let mbytes = msg.as_bytes();
-    let mlen = mbytes.len().min(eb.msg.len().saturating_sub(1));
-    eb.msg[..mlen].copy_from_slice(&mbytes[..mlen]);
-    eb.msg[mlen] = 0;
-    eb.msg_len = mlen as u32;
-    if let Some(h) = hint {
-        let hbytes = h.as_bytes();
-        let hlen = hbytes.len().min(eb.hint.len().saturating_sub(1));
-        eb.hint[..hlen].copy_from_slice(&hbytes[..hlen]);
-        eb.hint[hlen] = 0;
-        eb.hint_len = hlen as u32;
-    } else {
-        eb.hint[0] = 0;
-        eb.hint_len = 0;
-    }
-    eb.detail[0] = 0;
-    eb.detail_len = 0;
+    unsafe { &mut *err }.set(status, msg, "", hint.unwrap_or(""));
     status
 }

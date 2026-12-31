@@ -46,9 +46,6 @@ static inline void analyzer_ts_begin(SiftAnalyzer *a) {
 		PG_END_TRY(); \
 	} while (0)
 #else
-typedef struct R3PgFfiFrame {
-	void	   *slots[4];
-} R3PgFfiFrame;
 #define R3_TRY_BEGIN() \
 	do { \
 		SIFT_PG_TRY_QUIET(); \
@@ -113,7 +110,6 @@ static _Thread_local struct
 	int			code;
 	char		msg[SIFT_RS_ERR_MSG_CAP];
 }			r3_saved_err;
-void r3_clear_saved_err(void) { r3_saved_err.has = false; }
 SiftStatus r3_capture_err(SiftErrBuf *err) {
 	const char *msg = sq_errmsg();
 	r3_saved_err.has = true;
@@ -140,31 +136,10 @@ void sift_bm25_raise_err(SiftStatus st, const SiftErrBuf *err) {
 	bm25_raise(st, err);
 }
 #else
-_Static_assert(sizeof(R3PgFfiFrame) == sizeof(SiftFfiFrame), "R3PgFfiFrame size mismatch");
-_Static_assert(_Alignof(R3PgFfiFrame) >= _Alignof(SiftFfiFrame), "R3PgFfiFrame align mismatch");
-static _Thread_local SiftFfiFrame r3_unframed_frame;
-void r3_clear_saved_err(void) {
-	if (r3_unframed_frame.saved_err != NULL) {
-		FreeErrorData(r3_unframed_frame.saved_err);
-		r3_unframed_frame.saved_err = NULL;
-	}
-}
-SiftStatus r3_capture_err(SiftErrBuf *err) {
-	SiftStatus	st;
-	if (sift_ffi_top != NULL)
-		return sift_pg_capture_error(err);
-	r3_clear_saved_err();
-	sift_ffi_frame_push(&r3_unframed_frame, NULL);
-	r3_unframed_frame.caller_cx = TopMemoryContext;
-	st = sift_pg_capture_error(err);
-	sift_ffi_frame_pop(&r3_unframed_frame);
-	return st;
-}
+SiftStatus r3_capture_err(SiftErrBuf *err) { return sift_pg_capture_error(err); }
 void sift_bm25_raise_err(SiftStatus st, const SiftErrBuf *err) {
-	if (sift_ffi_top != NULL && sift_ffi_top->saved_err != NULL)
-		sift_pg_raise_status(sift_ffi_top, st, err);
-	if (r3_unframed_frame.saved_err != NULL)
-		sift_pg_raise_status(&r3_unframed_frame, st, err);
+	if (err != NULL && err->report != NULL)
+		sift_pg_raise_status(NULL, st, err);
 	if (st == SIFT_STATUS_ERR_CORRUPT_INDEX || st == SIFT_STATUS_ERR_LIMIT || (st == SIFT_STATUS_ERR_INVALID_PARAM && err != NULL && err->hint[0] != '\0'))
 		bm25_raise(st, err);
 	sift_pg_raise_status(NULL, st, err);

@@ -27,8 +27,8 @@ fn corruption_errors_preserve_status_message_and_detail() {
     for err in [corrupt_data("payload"), corrupt_index("index")] {
         let err = err.with_detail("offset");
         let mut buf = SiftErrBuf::default();
-        err.write_to_buf(&mut buf);
-        let restored = sift_host::SiftError::from_err_buf(err.status(), &buf);
+        err.write_text_to_buf(&mut buf);
+        let restored = sift_host::SiftError::from_buf_text(err.status(), &buf);
         assert_eq!(restored.kind(), err.kind());
     }
 }

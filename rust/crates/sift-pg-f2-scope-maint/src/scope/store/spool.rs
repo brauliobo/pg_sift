@@ -201,7 +201,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_new(mem: *mut u8, kind: i32) -> Result<*m
         let mut eb = SiftErrBuf::default();
         let rows_ptr = sift_host_alloc(root_cx, ptr::null_mut(), bytes, 8, false, &mut eb);
         if rows_ptr.is_null() {
-            return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
         let run_limit = bytes.max((budget / 4).min(MAX_ALLOC_SIZE));
         let keys = indexed.then(|| {
@@ -266,7 +266,7 @@ pub(crate) unsafe fn sift_rs_f2b_spool_put(s_ptr: *mut ScopeSpool, a: i64, b: i6
                 let mut eb = SiftErrBuf::default();
                 let new_p = sift_host_realloc(s.rows.cast(), ptr::null_mut(), bytes, &mut eb);
                 if new_p.is_null() {
-                    return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+                    return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
                 s.rows = new_p.cast::<CSiftScopeMemberKey>();
                 s.run_rows *= 2;

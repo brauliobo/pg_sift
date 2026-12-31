@@ -134,7 +134,7 @@ unsafe extern "C" {
 fn c_try(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
     let mut eb = SiftErrBuf::default();
     let st = f(&mut eb);
-    if st.is_ok() { Ok(()) } else { Err(SiftError::from_err_buf(st, &eb)) }
+    if st.is_ok() { Ok(()) } else { Err(crate::guard::err_from_buf(st, &eb)) }
 }
 #[inline]
 fn c_decompress(
@@ -171,7 +171,7 @@ impl Host for CAbiHost {
             let mut eb = SiftErrBuf::default();
             let st = sift_host_buf_read(rel.as_raw(), blkno, SIFT_BUF_LOCK_SHARE, &mut buf, &mut eb);
             if !st.is_ok() {
-                return Err(SiftError::from_err_buf(st, &eb));
+                return Err(crate::guard::err_from_buf(st, &eb));
             }
             if !buf.is_valid() {
                 return Err(SiftError::invariant("sift_host_buf_read returned OK with null page"));
@@ -217,7 +217,7 @@ impl Host for CAbiHost {
         let mut eb = SiftErrBuf::default();
         let st = unsafe { sift_host_xlog_start(rel.as_raw(), &mut hx, &mut eb) };
         if !st.is_ok() {
-            return Err(SiftError::from_err_buf(st, &eb));
+            return Err(crate::guard::err_from_buf(st, &eb));
         }
         if hx.is_null() {
             return Err(SiftError::invariant("sift_host_xlog_start returned OK with null HostXlog"));
@@ -248,7 +248,7 @@ impl Host for CAbiHost {
             let mut eb = SiftErrBuf::default();
             let st = sift_host_buf_read(rel.as_raw(), blkno.as_u32(), SIFT_BUF_LOCK_EXCLUSIVE, &mut buf, &mut eb);
             if !st.is_ok() {
-                return Err(SiftError::from_err_buf(st, &eb));
+                return Err(crate::guard::err_from_buf(st, &eb));
             }
             let flags = match mode {
                 XlogImageMode::FullImage => GENERIC_XLOG_FULL_IMAGE_FLAG,
@@ -258,7 +258,7 @@ impl Host for CAbiHost {
             let st = sift_host_xlog_register(tx.xlog, &mut buf, flags, &mut dst_page, &mut eb);
             if !st.is_ok() {
                 sift_host_buf_release(&mut buf);
-                return Err(SiftError::from_err_buf(st, &eb));
+                return Err(crate::guard::err_from_buf(st, &eb));
             }
             if dst_page.is_null() {
                 sift_host_buf_release(&mut buf);
@@ -280,7 +280,7 @@ impl Host for CAbiHost {
             let mut eb = SiftErrBuf::default();
             let st = sift_host_xlog_finish(tx.xlog, &mut eb);
             sift_host_buf_release_batch(tx.bufs.as_mut_ptr(), tx.len as u32);
-            if st.is_ok() { Ok(1) } else { Err(SiftError::from_err_buf(st, &eb)) }
+            if st.is_ok() { Ok(1) } else { Err(crate::guard::err_from_buf(st, &eb)) }
         }
     }
     fn xlog_abort(&self, xlog: XlogHandle) {

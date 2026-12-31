@@ -1,3 +1,6 @@
+#[path = "common/no_server.rs"]
+mod no_server;
+
 use core::mem::MaybeUninit;
 use core::ptr::{null, null_mut};
 use sift_pg_base::{cstr, guard::SiftStatus, view, zero};

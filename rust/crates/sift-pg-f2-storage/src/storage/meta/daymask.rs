@@ -278,7 +278,7 @@ pub unsafe fn sift_daymask_open(blob: *const u8, len: u64, ngranules: u32, dm: *
             }
             Err(e) => {
                 let mut eb = sift_abi::SiftErrBuf::default();
-                e.write_to_buf(&mut eb);
+                e.write_text_to_buf(&mut eb);
                 daymask_err_cstr(eb.msg_str())
             }
         }
@@ -293,7 +293,7 @@ pub unsafe fn sift_daymask_verify(blob: *const u8, len: u64, ngranules: u32) -> 
         Ok(_) => ptr::null(),
         Err(e) => {
             let mut eb = sift_abi::SiftErrBuf::default();
-            e.write_to_buf(&mut eb);
+            e.write_text_to_buf(&mut eb);
             daymask_err_cstr(eb.msg_str())
         }
     }

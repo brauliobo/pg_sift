@@ -426,7 +426,7 @@ unsafe fn object_pairs_in_rdr(
                             let mut eb = SiftErrBuf::default();
                             let dst = sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 0, false, &mut eb);
                             if dst.is_null() {
-                                return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+                                return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                             }
                             if len_copy > 0 {
                                 sift_pg_base::guard::copy_opt(src, dst.cast(), len_copy);
@@ -437,7 +437,7 @@ unsafe fn object_pairs_in_rdr(
                     let c_raw = sift_host_alloc(cx, ptr::null_mut(), size_of::<SiftScopePairMapC>(), 0, true, &mut eb);
                     if c_raw.is_null() {
                         sift_cache_delete_context(cx);
-                        return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+                        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                     }
                     let c = &mut *c_raw.cast::<SiftScopePairMapC>();
                     c.nmembers = sr.nmembers;

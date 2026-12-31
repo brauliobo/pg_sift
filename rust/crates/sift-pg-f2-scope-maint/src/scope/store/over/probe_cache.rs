@@ -234,7 +234,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
                 let xp = sift_host_alloc(cx, ptr::null_mut(), xbytes, 4, false, &mut eb);
                 if xp.is_null() {
                     sift_cache_delete_context(cx);
-                    return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+                    return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                 }
                 xp.cast::<u32>()
             } else {

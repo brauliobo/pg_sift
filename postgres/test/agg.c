@@ -565,6 +565,7 @@ Datum sift_test_rs_handle_abort(PG_FUNCTION_ARGS)
 	tmp_cx = AllocSetContextCreate(CurTransactionContext,
 								   "sift rs handle abort test",
 								   ALLOCSET_SMALL_SIZES);
+	eb.report = NULL;
 	eb.status = SIFT_STATUS_OK;
 	eb.msg[0] = '\0';
 	eb.detail[0] = '\0';

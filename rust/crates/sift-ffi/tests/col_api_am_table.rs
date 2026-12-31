@@ -1,6 +1,9 @@
 //! Live FFI integration tests (`col-api`, `table-*`, `f1-*`).
 #![cfg(feature = "host-pg")]
 
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;

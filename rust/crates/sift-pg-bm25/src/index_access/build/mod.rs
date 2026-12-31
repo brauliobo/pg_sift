@@ -398,8 +398,7 @@ unsafe extern "C" fn table_scan_cb(
             bs.cb_err = Some(e);
             let mut eb = SiftErrBuf::default();
             if let Some(err) = bs.cb_err.take() {
-                err.write_to_buf(&mut eb);
-                let st = err.status();
+                let st = sift_pg_base::guard::write_to(&mut eb, &err);
                 drop(err);
                 crate::host::pg_raise_err(st, &eb);
             }

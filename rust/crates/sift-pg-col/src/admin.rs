@@ -229,7 +229,7 @@ pub unsafe fn sift_rs_col_projection_index_sql(
         let dst =
             crate::c::sift_host_alloc(ptr::null_mut(), ptr::null_mut(), sql.len(), 1, false, &mut eb).cast::<c_char>();
         if dst.is_null() {
-            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         sift_pg_base::guard::copy_opt(sql.as_ptr().cast(), dst, sql.len());
         Ok(dst)

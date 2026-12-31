@@ -226,7 +226,7 @@ pub(crate) unsafe fn host_alloc_checked(cx: *mut HostMemCtx, bytes: usize, zero:
     let ptr = unsafe { sift_host_alloc(cx, ptr::null_mut(), req, 8, zero, &mut eb) };
     if ptr.is_null() {
         let st = if eb.status == 0 { SiftStatus::ErrOom } else { SiftStatus::from_u32(eb.status) };
-        return Err(SiftError::from_err_buf(st, &eb));
+        return Err(sift_pg_base::guard::err_from_buf(st, &eb));
     }
     Ok(ptr)
 }

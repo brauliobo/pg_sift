@@ -1,5 +1,8 @@
 #![cfg(feature = "host-pg")]
 
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+
 mod common;
 #[path = "common/try_call.rs"]
 mod try_call;

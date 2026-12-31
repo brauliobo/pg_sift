@@ -192,7 +192,7 @@ pub fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8
     // SAFETY: `sift_host_alloc` catches host OOM/errors in `eb`.
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if p.is_null() {
-        return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
     }
     Ok(p)
 }
@@ -209,7 +209,7 @@ pub fn regrow(sh: &CSiftShred, p: *mut u8, size: usize) -> Result<*mut u8, SiftE
         }
     };
     if q.is_null() {
-        return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
     }
     Ok(q)
 }

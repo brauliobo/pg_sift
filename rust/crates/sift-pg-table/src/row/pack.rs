@@ -326,8 +326,8 @@ unsafe fn row_pack_build_inner(
             section[o..o + 16].copy_from_slice(&block_entry_bytes(&e2.base));
             section[o + 16..o + 20].copy_from_slice(&e2.crc32c.to_le_bytes());
         }
-        let st = si_append(dst, &section);
-        if st.is_ok() { Ok(true) } else { Err(SiftError::from_err_buf(st, &SiftErrBuf::default())) }
+        si_append(dst, &section)?;
+        Ok(true)
     }
 }
 pub extern "C" fn sift_rs_row_pack_set_policy(pct: c_int) -> c_int {

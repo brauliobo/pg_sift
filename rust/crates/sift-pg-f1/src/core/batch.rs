@@ -521,7 +521,7 @@ pub(crate) fn intern_checked(d: *mut SiftCDictC, s: *const u8, len: u32) -> Resu
     let mut eb = SiftErrBuf::default();
     let code = unsafe { sift_rs_cdict_intern(d, s.cast::<c_char>(), len, &mut eb) };
     if code == u32::MAX && eb.status != SiftStatus::Ok as u32 {
-        return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
     }
     Ok(code)
 }

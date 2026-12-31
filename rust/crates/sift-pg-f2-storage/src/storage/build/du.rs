@@ -188,12 +188,7 @@ sift_pg_base::pg_status! {
 pub(crate) unsafe fn res_to_status<T>(res: Result<T, SiftError>, err: *mut SiftErrBuf) -> (Option<T>, SiftStatus) {
     match res {
         Ok(v) => (Some(v), SiftStatus::Ok),
-        Err(e) => {
-            if let Some(eb) = unsafe { err.as_mut() } {
-                e.write_to_buf(eb);
-            }
-            (None, e.status())
-        }
+        Err(e) => (None, unsafe { sift_pg_base::guard::write_error(err, &e) }),
     }
 }
 #[inline]

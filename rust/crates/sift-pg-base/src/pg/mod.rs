@@ -35,6 +35,8 @@ pub mod owned;
 #[cfg(feature = "host-pg")]
 pub mod pages;
 #[cfg(feature = "host-pg")]
+pub(crate) mod report;
+#[cfg(feature = "host-pg")]
 pub mod scratch;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 pub mod selftest;
@@ -53,7 +55,7 @@ pub mod vec;
 #[cfg(feature = "host-pg")]
 pub use ast::{PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info};
 #[cfg(feature = "host-pg")]
-pub use caught::{PgError, PgReport, SqlState};
+pub use caught::PgError;
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
 pub use gateway::{
@@ -74,6 +76,7 @@ pub use owned::{PgOwned, forget_reset};
 #[cfg(feature = "host-pg")]
 pub use scratch::{PgBox, PgSlice};
 #[cfg(feature = "host-pg")]
+pub use sift_host::{HostReport, SqlState};
 pub use sift_pg_macros::pg_entry;
 #[cfg(feature = "host-pg")]
 pub use sql_call::SqlCall;

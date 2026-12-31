@@ -40,13 +40,7 @@ pub(crate) unsafe fn sift_r3_f1bm_colz_decompress(
         if !sift_colz_available(c_int::from(alg)) {
             let name =
                 if what.is_null() { "segment" } else { core::ffi::CStr::from_ptr(what).to_str().unwrap_or("segment") };
-            let msg = format!("codec {alg} unavailable for {name}");
-            let bytes = msg.as_bytes();
-            let n = bytes.len().min(255);
-            err.status = SiftStatus::ErrUnsupported as u32;
-            err.msg_len = n as u32;
-            sift_pg_base::guard::copy_opt(bytes.as_ptr(), err.msg.as_mut_ptr(), n);
-            err.msg[n] = 0;
+            err.set(SiftStatus::ErrUnsupported, &format!("codec {alg} unavailable for {name}"), "", "");
             return SiftStatus::ErrUnsupported;
         }
         *ok_out = sift_colz_decompress(c_int::from(alg), src.cast(), slen, dst.cast(), dlen);

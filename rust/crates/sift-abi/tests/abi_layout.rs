@@ -20,10 +20,13 @@ fn abi_layouts_match_c_header() {
     assert_eq!(size_of::<SiftHostBlockRead>(), 8);
     assert_eq!(size_of::<SiftHostSliceCopy>(), 16);
 
-    assert_eq!(size_of::<SiftErrBuf>(), 6 * 4 + SIFT_RS_ERR_MSG_CAP + SIFT_RS_ERR_DETAIL_CAP + SIFT_RS_ERR_HINT_CAP);
-    assert_eq!(offset_of!(SiftErrBuf, msg), 24);
-    assert_eq!(offset_of!(SiftErrBuf, detail), 24 + SIFT_RS_ERR_MSG_CAP);
-    assert_eq!(offset_of!(SiftErrBuf, hint), 24 + SIFT_RS_ERR_MSG_CAP + SIFT_RS_ERR_DETAIL_CAP);
+    assert_eq!(
+        size_of::<SiftErrBuf>(),
+        8 + 6 * 4 + SIFT_RS_ERR_MSG_CAP + SIFT_RS_ERR_DETAIL_CAP + SIFT_RS_ERR_HINT_CAP
+    );
+    assert_eq!(offset_of!(SiftErrBuf, msg), 32);
+    assert_eq!(offset_of!(SiftErrBuf, detail), 32 + SIFT_RS_ERR_MSG_CAP);
+    assert_eq!(offset_of!(SiftErrBuf, hint), 32 + SIFT_RS_ERR_MSG_CAP + SIFT_RS_ERR_DETAIL_CAP);
 
     assert_eq!(size_of::<SiftErrBufUninit>(), size_of::<SiftErrBuf>());
     assert_eq!(align_of::<SiftErrBufUninit>(), align_of::<SiftErrBuf>());

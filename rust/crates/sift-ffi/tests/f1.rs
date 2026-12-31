@@ -1,3 +1,6 @@
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+
 use core::ptr;
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::guard::opt_slice;

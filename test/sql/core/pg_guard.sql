@@ -19,7 +19,7 @@ SELECT * FROM fields(1);
 -- PL/pgSQL sees what the raiser raises without a guard, also when another error was caught in between.
 SELECT test_case, (SELECT array_agg(f) FROM fields(test_case) f)
     = (SELECT array_agg(f) FROM fields_of('SELECT sift._test_raise_full(0)') f) AS same_fields
-FROM unnest(ARRAY[1, 3, 23]) test_case;
+FROM unnest(ARRAY[1, 3, 23, 32]) test_case;
 SELECT sift._test_guard(1);
 SELECT sift._test_guard(3);
 
@@ -34,6 +34,8 @@ SELECT sift._test_guard(18);
 SELECT sift._test_guard(19);
 -- An error that was handled does not replace a later one.
 SELECT sift._test_guard(28);
+SELECT sift._test_guard(30);
+SELECT sift._test_guard(31);
 SELECT sift._test_guard(12) IS NULL AS is_null;
 SELECT sift._test_guard(99);
 

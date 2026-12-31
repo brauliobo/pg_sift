@@ -353,7 +353,7 @@ unsafe fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut
     let mut eb = SiftErrBuf::default();
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, &mut eb) };
     if p.is_null() {
-        return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
     }
     Ok(p)
 }
@@ -407,7 +407,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         let st = sift_r3_gpu_plan_cx_create(mcxt, pv_raw.cast(), &mut plan_cx, &mut load_cx, &mut eb);
         if !st.is_ok() {
             sift_pg_base::guard::drop_raw_box(pv_raw);
-            return Err(SiftError::from_err_buf(st, &eb));
+            return Err(sift_pg_base::guard::err_from_buf(st, &eb));
         }
         let (p, pv) = (&mut *p_ptr, &mut *pv_raw);
         pv.plan_cx = plan_cx;

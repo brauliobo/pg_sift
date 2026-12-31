@@ -18,6 +18,7 @@ pub mod lru_cache;
 pub mod page_guard;
 pub mod pg_consts;
 pub mod pg_consts_shared;
+mod report;
 pub mod shadow;
 pub mod shred_wire_types;
 pub mod sift_abi_types;
@@ -26,6 +27,7 @@ pub mod sort;
 pub mod stack_vec;
 pub mod sys_root_col_wire_types;
 
+pub use report::{HostReport, SqlState};
 pub use small_str::SmallStr;
 pub use stack_vec::StackVec;
 
@@ -66,12 +68,20 @@ pub enum SiftErrorKind {
     Panic { msg: String },
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Inner {
+    kind: SiftErrorKind,
+    report: Option<Box<HostReport>>,
+}
+
 /// Boxed 8-byte handle (`NonNull` niche) around [`SiftErrorKind`] so `Result<T, SiftError>`
 /// fits in registers (`8` bytes for `()`, `16` bytes for `u64`/`bool`/pointers) instead of
 /// forcing 88-byte stack `sret` returns across the workspace.
-#[derive(Clone, Debug, Eq, PartialEq)]
+///
+/// An error of PostgreSQL keeps its [`report`](Self::report), and PostgreSQL raises it again with every field.
+#[derive(Clone, Eq, PartialEq)]
 #[repr(transparent)]
-pub struct SiftError(Box<SiftErrorKind>);
+pub struct SiftError(Box<Inner>);
 
 const _: () = {
     assert!(core::mem::size_of::<SiftError>() == 8);
@@ -85,14 +95,18 @@ impl core::ops::Deref for SiftError {
 
     #[inline]
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.0.kind
     }
 }
 
-impl core::ops::DerefMut for SiftError {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
+impl fmt::Debug for SiftError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut fields = f.debug_tuple("SiftError");
+        fields.field(self.kind());
+        if let Some(report) = self.report() {
+            fields.field(report);
+        }
+        fields.finish()
     }
 }
 
@@ -100,7 +114,7 @@ impl From<SiftErrorKind> for SiftError {
     #[cold]
     #[inline(never)]
     fn from(kind: SiftErrorKind) -> Self {
-        Self(Box::new(kind))
+        Self::new(kind)
     }
 }
 
@@ -108,17 +122,17 @@ impl SiftError {
     #[cold]
     #[inline(never)]
     pub fn new(kind: SiftErrorKind) -> Self {
-        Self(Box::new(kind))
+        Self(Box::new(Inner { kind, report: None }))
     }
 
     #[inline]
     pub fn kind(&self) -> &SiftErrorKind {
-        &self.0
+        &self.0.kind
     }
 
     #[inline]
     pub fn into_kind(self) -> SiftErrorKind {
-        *self.0
+        self.0.kind
     }
 
     #[cold]
@@ -198,7 +212,10 @@ impl SiftError {
     #[inline(never)]
     pub fn with_detail(mut self, new_detail: impl Into<String>) -> Self {
         let d = new_detail.into();
-        match &mut *self.0 {
+        if let Some(report) = &mut self.0.report {
+            report.set_detail(&d);
+        }
+        match &mut self.0.kind {
             SiftErrorKind::CorruptIndex { detail, .. }
             | SiftErrorKind::CorruptData { detail, .. }
             | SiftErrorKind::CorruptOtherData { detail, .. }
@@ -298,7 +315,8 @@ impl SiftError {
         }
     }
 
-    pub fn write_to_buf(&self, eb: &mut SiftErrBuf) {
+    /// Writes what fits in the text fields. `sift_pg_base::guard::write_error` also hands the report over.
+    pub fn write_text_to_buf(&self, eb: &mut SiftErrBuf) {
         let st = self.status();
         match self.kind() {
             SiftErrorKind::CorruptIndex { msg, detail }
@@ -332,8 +350,9 @@ impl SiftError {
         }
     }
 
+    /// Reads the text fields. `sift_pg_base::guard::err_from_buf` also takes the report.
     #[cold]
-    pub fn from_err_buf(status: SiftStatus, eb: &SiftErrBuf) -> Self {
+    pub fn from_buf_text(status: SiftStatus, eb: &SiftErrBuf) -> Self {
         let msg = eb.msg_str().to_owned();
         let detail = eb.detail_str().to_owned();
         let hint = eb.hint_str().to_owned();

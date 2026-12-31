@@ -46,7 +46,7 @@ pub(crate) fn cx_alloc(cx: *mut HostMemCtx, bytes: usize) -> Result<*mut u8, Sif
     let mut eb = SiftErrBuf::default();
     let p = unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, false, &mut eb) };
     if p.is_null() {
-        return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+        return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
     }
     Ok(p.cast::<u8>())
 }

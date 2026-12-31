@@ -336,7 +336,7 @@ pub unsafe extern "C" fn sift_rs_ctest_run(
                             &mut eb,
                         );
                         if !st.is_ok() {
-                            return Err(SiftError::from_err_buf(st, &eb));
+                            return Err(sift_pg_base::guard::err_from_buf(st, &eb));
                         }
                         for (&pos, &key) in idx.iter().zip(keys.iter()) {
                             if !key_matches(tr, key) {

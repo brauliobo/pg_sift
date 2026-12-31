@@ -6,6 +6,9 @@
 //! - F2 `vac_order` (`sift_vac_order_chunks`) and VM bitmap mark (`sift_rs_vm_words_mark`)
 //! - F1 table `page_rec` and `vers_rowver`
 
+#[path = "../../sift-pg-base/tests/common/no_server.rs"]
+mod no_server;
+
 use core::ffi::c_void;
 use core::ptr;
 use sift_pg_base::zero::FromZeros;

@@ -173,8 +173,7 @@ pub unsafe fn spool_rewind_try(sp: *mut CSiftSpool) -> Result<(), sift_host::Sif
         sp.pos = 0;
         sp.block = sp.sref.first;
         if !sp.file.is_null() {
-            sift_pg_base::guard::call_host(|eb| sift_host_buffile_seek(sp.file, 0, 0, SEEK_SET, eb))
-                .map_err(|_| sift_host::SiftError::invariant("sift: could not rewind a spool"))?;
+            sift_pg_base::guard::call_host(|eb| sift_host_buffile_seek(sp.file, 0, 0, SEEK_SET, eb))?;
         }
     }
     Ok(())
@@ -219,8 +218,7 @@ pub unsafe fn spool_read_try(sp: *mut CSiftSpool, dst: *mut u8, len: usize) -> R
             } else {
                 sift_pg_base::guard::call_host(|eb| {
                     sift_host_buffile_seek(sp.file, 0, plan.file_len as i64, SEEK_CUR, eb)
-                })
-                .map_err(|_| sift_host::SiftError::invariant("sift: could not skip spool bytes"))?;
+                })?;
             }
             sp.pos += plan.file_len as u64;
         }
@@ -421,10 +419,9 @@ pub unsafe fn sift_spool_seek(sp: *mut CSiftSpool, pos: u64) {
             }
             SeekAction::Noop => {}
             SeekAction::FileSeek(off) => {
-                raise_if_err(
-                    sift_pg_base::guard::call_host(|eb| sift_host_buffile_seek(s.file, 0, off as i64, SEEK_SET, eb))
-                        .map_err(|_| sift_host::SiftError::invariant("sift: could not seek spool bytes")),
-                );
+                raise_if_err(sift_pg_base::guard::call_host(|eb| {
+                    sift_host_buffile_seek(s.file, 0, off as i64, SEEK_SET, eb)
+                }));
                 s.block = 0;
                 s.pos = pos;
             }

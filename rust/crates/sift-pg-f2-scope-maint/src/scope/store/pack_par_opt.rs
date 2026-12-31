@@ -267,7 +267,7 @@ pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
                 sift_host_realloc((*buf_ref).cast(), ptr::null_mut(), clen as usize, &mut eb)
             };
             if new_p.is_null() {
-                return Err(SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+                return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
             }
             *buf_ref = new_p.cast::<u8>();
             *cap_ref = clen as usize;

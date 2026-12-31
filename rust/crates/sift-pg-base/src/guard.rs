@@ -4,7 +4,6 @@
 //! into PostgreSQL, SQLite, or MariaDB.
 
 use core::any::Any;
-use core::cell::{Cell, RefCell, UnsafeCell};
 use core::ffi::{CStr, c_char, c_void};
 use core::panic::AssertUnwindSafe;
 use std::panic;
@@ -12,10 +11,8 @@ use std::sync::Once;
 
 use crate::callback::HostCallback;
 use crate::kept::{self, LAST_PANIC};
-use sift_abi::SiftErrBuf;
-#[cfg(feature = "host-pg")]
-use sift_abi::SiftErrBufUninit;
 pub use sift_abi::SiftStatus;
+use sift_abi::{SiftErrBuf, SiftErrBufUninit};
 use sift_host::SiftError;
 
 static PANIC_HOOK_ONCE: Once = Once::new();
@@ -74,15 +71,8 @@ pub unsafe fn run_ffi_raw(
 #[cold]
 #[inline(never)]
 fn settle_ffi(mut err: Option<&mut SiftErrBuf>, result: Result<(), SiftError>) -> SiftStatus {
-    let st = result.map_or_else(
-        |e| {
-            if let Some(eb) = err.as_deref_mut() {
-                e.write_to_buf(eb);
-            }
-            e.status()
-        },
-        |()| SiftStatus::Ok,
-    );
+    let st = result
+        .map_or_else(|e| err.as_deref_mut().map_or_else(|| e.status(), |eb| write_to(eb, &e)), |()| SiftStatus::Ok);
     let st = kept::settle(st, err);
     #[cfg(not(feature = "host-pg"))]
     kept::take();
@@ -172,23 +162,15 @@ unsafe fn settle_try(st: SiftStatus, err: *mut SiftErrBuf, called: bool, returne
     }
 }
 
-/// [`try_in_frame`] with an error buffer of this thread. Calls may nest: a buffer is read before anything else runs.
+/// [`try_in_frame`] with an error buffer of its own.
 ///
 /// # Safety
-/// As [`try_in_frame`], and `enter` must write its error after `f` has ended, as the last thing it does.
+/// As [`try_in_frame`].
 pub unsafe fn try_result<T, F: FnOnce() -> T>(enter: TryEntry, f: F) -> Result<T, SiftError> {
-    let buf = with_err_pool(|pool| pool.caught.get());
-    // SAFETY: the buffer lives as long as this thread, and the caller upholds the rest of the contract.
-    unsafe { try_in_frame(enter, buf, f, |st| take_error(st, &mut *buf)) }
-}
-
-/// Reads the error and empties the buffer.
-#[cold]
-#[inline(never)]
-fn take_error(st: SiftStatus, buf: &mut SiftErrBuf) -> SiftError {
-    let error = err_from_buf(st, buf);
-    buf.clear_header();
-    error
+    let mut buf = SiftErrBufUninit::new();
+    let err = buf.as_mut_ptr();
+    // SAFETY: the caller upholds the contract, and the buffer is used as in `call_host`.
+    unsafe { try_in_frame(enter, err, f, |st| err_from_uninit(st, &*err.cast())) }
 }
 
 /// Generates compact raw-pointer byte-offset accessor functions for opaque C structs.
@@ -320,8 +302,16 @@ pub unsafe fn write_opt<T>(out: *mut T, val: T) {
 #[inline(never)]
 pub unsafe fn write_error(err_out: *mut SiftErrBuf, e: &SiftError) -> SiftStatus {
     // SAFETY: caller upholds `err_out` contract.
-    if let Some(eb) = unsafe { err_out.as_mut() } {
-        e.write_to_buf(eb);
+    unsafe { err_out.as_mut() }.map_or_else(|| e.status(), |eb| write_to(eb, e))
+}
+
+/// Writes the error to `eb` and returns its status.
+pub fn write_to(eb: &mut SiftErrBuf, e: &SiftError) -> SiftStatus {
+    e.write_text_to_buf(eb);
+    #[cfg(feature = "host-pg")]
+    if let Some(report) = e.report() {
+        // SAFETY: the context of the running entry outlives the error.
+        unsafe { crate::pg::report::attach(eb, report, None) };
     }
     e.status()
 }
@@ -399,16 +389,17 @@ pub(crate) fn last_panic() -> String {
     }
 }
 
-/// Converts a non-Ok `(SiftStatus, SiftErrBuf)` from a C host callback into [`SiftError`].
+/// Converts a non-Ok `(SiftStatus, SiftErrBuf)` from a C host callback into [`SiftError`], which takes the report.
 #[cold]
 #[inline(never)]
 pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
-    match st {
-        SiftStatus::ErrArenaFull => {
-            SiftError::new(sift_host::SiftErrorKind::ArenaFull { requested: eb.arg0, remaining: eb.arg1 })
-        }
-        _ => SiftError::from_err_buf(st, eb),
+    let error = SiftError::from_buf_text(st, eb);
+    #[cfg(feature = "host-pg")]
+    if let Some(data) = eb.take_report() {
+        // SAFETY: the buffer owned the report.
+        return error.with_report(unsafe { crate::pg::report::take(data) });
     }
+    error
 }
 
 /// Materializes a fully-initialized `SiftErrBuf` from a `SiftErrBufUninit` on
@@ -419,7 +410,6 @@ pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
 /// The C callback that produced a non-`Ok` status must have initialized at
 /// least `eb.msg_len` bytes of `eb.msg`, `eb.detail_len` bytes of `eb.detail`,
 /// and `eb.hint_len` bytes of `eb.hint` (or left the lengths at 0).
-#[cfg(feature = "host-pg")]
 #[cold]
 #[inline(never)]
 pub unsafe fn err_from_uninit(st: SiftStatus, eb: &SiftErrBufUninit) -> SiftError {
@@ -441,46 +431,8 @@ pub unsafe fn err_from_uninit(st: SiftStatus, eb: &SiftErrBufUninit) -> SiftErro
     full.msg_len = copy_part(&mut full.msg, &eb.msg, eb.msg_len);
     full.detail_len = copy_part(&mut full.detail, &eb.detail, eb.detail_len);
     full.hint_len = copy_part(&mut full.hint, &eb.hint, eb.hint_len);
+    eb.move_report_to(&mut full);
     err_from_buf(st, &full)
-}
-
-const HOST_ERR_POOL_DEPTH: usize = 64;
-
-struct HostErrPool {
-    depth: Cell<usize>,
-    bufs: [UnsafeCell<SiftErrBuf>; HOST_ERR_POOL_DEPTH],
-    deeper: RefCell<Vec<Box<UnsafeCell<SiftErrBuf>>>>,
-    caught: UnsafeCell<SiftErrBuf>,
-}
-
-impl HostErrPool {
-    const fn new() -> Self {
-        Self {
-            depth: Cell::new(0),
-            bufs: [const { UnsafeCell::new(SiftErrBuf::zero()) }; HOST_ERR_POOL_DEPTH],
-            deeper: RefCell::new(Vec::new()),
-            caught: UnsafeCell::new(SiftErrBuf::zero()),
-        }
-    }
-
-    #[inline]
-    fn buf(&self, depth: usize) -> *mut SiftErrBuf {
-        self.bufs.get(depth).map_or_else(|| self.deeper_buf(depth - HOST_ERR_POOL_DEPTH), UnsafeCell::get)
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn deeper_buf(&self, index: usize) -> *mut SiftErrBuf {
-        let mut deeper = self.deeper.borrow_mut();
-        let len = deeper.len().max(index + 1);
-        deeper.resize_with(len, Box::default);
-        deeper[index].get()
-    }
-}
-
-thread_local! {
-    /// Pool workers decode granules through [`call_host`] too, so each thread has its own.
-    static HOST_ERR_POOL: HostErrPool = const { HostErrPool::new() };
 }
 
 /// For pointer outputs, assign through `*out = ptr` to update the slot.
@@ -498,7 +450,7 @@ pub fn host_out<T>(mut output: T, call: impl FnOnce(&mut T, &mut SiftErrBuf) -> 
 }
 
 /// Calls a status-returning host function with a trailing error buffer.
-/// Arguments are evaluated once, inside the same buffer lease as the call.
+/// Arguments are evaluated once, while the buffer of the call exists.
 #[macro_export]
 macro_rules! host_result {
     ($($call:ident)::+($($arg:expr),* $(,)?)) => {
@@ -512,85 +464,39 @@ macro_rules! host_result {
     };
 }
 
-/// The error buffer of one nesting depth, which goes back by returning to that depth.
-struct ErrBufLease {
-    depth: usize,
-}
-
-#[inline]
-fn with_err_pool<R>(f: impl FnOnce(&HostErrPool) -> R) -> R {
-    HOST_ERR_POOL.with(f)
-}
-
-impl ErrBufLease {
-    #[inline]
-    fn acquire() -> (Self, *mut SiftErrBuf) {
-        with_err_pool(|pool| {
-            let depth = pool.depth.get();
-            pool.depth.set(depth + 1);
-            (Self { depth }, pool.buf(depth))
-        })
-    }
-
-    /// Returns the buffer of a call that wrote no error.
-    #[inline]
-    fn release(self) {
-        with_err_pool(|pool| pool.depth.set(self.depth));
-        core::mem::forget(self);
-    }
-
-    /// The error of a failed call, or of a panic that this thread keeps.
-    #[cold]
-    #[inline(never)]
-    fn settle(self, st: SiftStatus) -> Result<(), SiftError> {
-        let buf = with_err_pool(|pool| pool.buf(self.depth));
-        // SAFETY: the buffer is initialized and leased to this call.
-        unsafe { kept::settle(st, buf.as_mut()).into_result().map_err(|st| take_error(st, &mut *buf)) }
-    }
-}
-
-impl Drop for ErrBufLease {
-    #[cold]
-    #[inline(never)]
-    fn drop(&mut self) {
-        with_err_pool(|pool| {
-            // SAFETY: the buffer is leased until the depth returns.
-            unsafe { (*pool.buf(self.depth)).clear_header() };
-            pool.depth.set(self.depth);
-        });
-    }
-}
-
-/// Reentrant callbacks borrow distinct error buffers until the outer call returns.
+/// The buffer lives on the stack with its header set. Its texts are only valid up to their lengths.
 #[inline]
 pub fn call_host(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let (lease, buf) = ErrBufLease::acquire();
-    // SAFETY: the buffer is initialized and leased to this call.
-    let st = f(unsafe { &mut *buf });
-    if st.is_ok() && !kept::any() {
-        lease.release();
-        return Ok(());
+    let mut buf = SiftErrBufUninit::new();
+    // SAFETY: the types have one layout, and nothing reads a text past its length.
+    let st = f(unsafe { &mut *buf.as_mut_ptr() });
+    if st.is_ok() && !kept::any() { Ok(()) } else { settle_host(st, &mut buf) }
+}
+
+/// The error of a failed call, or of a panic that this thread keeps.
+#[cold]
+#[inline(never)]
+fn settle_host(st: SiftStatus, buf: &mut SiftErrBufUninit) -> Result<(), SiftError> {
+    // SAFETY: as in `call_host`, and a failed call has written its error.
+    unsafe {
+        let st = kept::settle(st, buf.as_mut_ptr().as_mut());
+        st.into_result().map_err(|st| err_from_uninit(st, buf))
     }
-    lease.settle(st)
 }
 
 /// # Safety
-/// `frame` is popped, and the caller holds no value that needs `Drop`.
+/// `frame` is popped, `buf` holds the error of `st`, and the caller holds no value that needs `Drop`.
 #[cfg(feature = "host-pg")]
 #[cold]
 #[inline(never)]
-unsafe fn pg_call_settle(frame: *mut u8, st: SiftStatus, lease: ErrBufLease) {
-    let buf = with_err_pool(|pool| pool.buf(lease.depth));
-    // SAFETY: the buffer is leased until `lease` drops, before the raise jumps.
+unsafe fn pg_call_settle(frame: *mut crate::pg::frame::CSiftFfiFrame, st: SiftStatus, buf: *mut SiftErrBuf) {
+    // SAFETY: the caller upholds the contract, and the buffer is plain data that PostgreSQL copies before it jumps.
     unsafe {
         let st = kept::settle(st, buf.as_mut());
-        if st.is_ok() {
-            return;
+        if !st.is_ok() {
+            kept::discard();
+            crate::pg::externs::sift_pg_raise_status(frame.cast(), st, buf)
         }
-        kept::discard();
-        let raised = *buf;
-        drop(lease);
-        crate::pg::externs::sift_pg_raise_status(frame.cast(), st, &raised)
     }
 }
 
@@ -602,17 +508,16 @@ pub(crate) unsafe fn pg_call_with_err_buf(
     data: *mut u8,
     call: unsafe fn(*mut u8, &mut SiftErrBuf) -> SiftStatus,
 ) {
-    let (lease, buf) = ErrBufLease::acquire();
-    // SAFETY: pushes and pops the stack `SiftFfiFrame` around `call` with an exclusively leased `SiftErrBuf`, and an
-    // error is raised after `call` has returned.
+    let mut buf = SiftErrBufUninit::new();
+    let err = buf.as_mut_ptr();
+    // SAFETY: pushes and pops the stack `SiftFfiFrame` around `call`, and an error is raised after `call` has returned.
+    // The buffer is used as in `call_host`.
     unsafe {
         crate::pg::frame::sift_ffi_frame_push(frame, rel);
-        let st = call(data, &mut *buf);
+        let st = call(data, &mut *err);
         crate::pg::frame::sift_ffi_frame_pop(frame);
-        if st.is_ok() && !kept::any() {
-            lease.release();
-        } else {
-            pg_call_settle(frame.cast(), st, lease);
+        if !st.is_ok() || kept::any() {
+            pg_call_settle(frame, st, err);
         }
     }
 }

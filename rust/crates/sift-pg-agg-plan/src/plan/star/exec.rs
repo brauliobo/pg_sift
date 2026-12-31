@@ -607,8 +607,7 @@ pub unsafe fn sift_rs_star_dim_finish(d_ptr: *mut CSiftStarDim, err: &mut SiftEr
             d.unique_keys = d.ndistinct == inserted;
         }
         if let Err(error) = sift_star_keep_exact(d) {
-            error.write_to_buf(err);
-            return error.status();
+            return sift_pg_base::guard::write_error(err, &error);
         }
         d.finished = true;
         SiftStatus::Ok

@@ -558,7 +558,7 @@ pub(crate) fn build_hot_vis(
             let mut eb = SiftErrBuf::default();
             let p = sift_host_alloc(cx, ptr::null_mut(), bytes, 4, false, &mut eb);
             if p.is_null() {
-                return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+                return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
             }
             p.cast::<u32>()
         } else {
@@ -706,7 +706,7 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
         let copy = sift_host_alloc(cx, ptr::null_mut(), (len as usize).max(1), 8, false, &mut eb).cast::<u8>();
         if copy.is_null() {
             sift_cache_delete_context(cx);
-            return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
         if len > 0 {
             sift_pg_base::guard::copy_opt(bytes, copy, len as usize);

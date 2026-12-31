@@ -25,7 +25,6 @@ unsafe extern "C" {
     #[link_name = "GetTopTransactionIdIfAny"]
     pub fn sift_f2v_top_xid() -> u32;
     pub fn sift_f2v_is_autovac() -> bool;
-    pub fn sift_f2c_err_is_space() -> bool;
     pub fn sift_f2c_rowbuf_caps(rows_out: *mut c_int, elems_out: *mut u32);
     pub fn sift_f2c_gate_compact();
     pub fn sift_f2c_gate_release();

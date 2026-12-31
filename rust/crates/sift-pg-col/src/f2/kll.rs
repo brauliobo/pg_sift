@@ -145,14 +145,14 @@ pub unsafe fn sift_rs_f2_kll_begin(
         let b_ptr = sift_host_alloc(cxt, ptr::null_mut(), core::mem::size_of::<CSiftF2KllBuild>(), 8, false, &mut eb)
             .cast::<CSiftF2KllBuild>();
         if b_ptr.is_null() {
-            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         let c = &*cols;
         let count = c.n.max(1) as usize;
         let sk_ptr = sift_host_alloc(cxt, ptr::null_mut(), count * core::mem::size_of::<SiftKll>(), 8, false, &mut eb)
             .cast::<SiftKll>();
         if sk_ptr.is_null() {
-            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         let slots = opt_slice_mut(sk_ptr.cast::<MaybeUninit<SiftKll>>(), c.n.max(0) as usize);
         if !c.initialize(slots, part_gen, |slot, k, seed| sift_kll_init_seeded(slot.as_mut_ptr(), k, seed, cxt)) {
@@ -291,7 +291,7 @@ unsafe fn load_section(
         if len > u64::from(u32::MAX) || !sift_kll_sec_check(data, len as u32) {
             let mut eb = SiftErrBuf::default();
             let st = sift_r3_kll_damage_data(rel, part_gen, &mut eb);
-            return Err(SiftError::from_err_buf(st, &eb));
+            return Err(sift_pg_base::guard::err_from_buf(st, &eb));
         }
         Ok(Some(CSiftF2KllSec { data, len: len as u32 }))
     }

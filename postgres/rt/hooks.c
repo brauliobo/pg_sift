@@ -435,14 +435,6 @@ SiftStatus sift_entry_pg_hash(int32 arg_i320, void **arg_p2, void *arg_p0, uint6
 			MemoryContextRegisterResetCallback(arg_p0, (*arg_p1));
 		else if (arg_i320 == 3)
 			sift_phase_visit(sift_resource_id(core_cache_eviction, registry_add_visits, count));
-		else if (arg_i320 == 5 && sift_ffi_top != NULL && sift_ffi_top->saved_err != NULL) {
-			(*arg_i321) = sift_ffi_top->saved_err->sqlerrcode;
-			(*arg_p1) = sift_ffi_top->saved_err;
-			if (arg_b0) {
-				FreeErrorData(sift_ffi_top->saved_err);
-				sift_ffi_top->saved_err = NULL;
-			}
-		}
 	}
 	SIFT_HOST_CATCH();
 	return st;

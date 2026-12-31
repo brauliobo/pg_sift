@@ -234,7 +234,7 @@ unsafe fn alloc_ppages_in_cx(
         let mut eb = SiftErrBuf::default();
         let p_raw = sift_host_alloc(cx, ptr::null_mut(), size_of::<PPages>(), 0, true, &mut eb);
         if p_raw.is_null() {
-            return Err(sift_host::SiftError::from_err_buf(SiftStatus::ErrOom, &eb));
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::ErrOom, &eb));
         }
         Ok((cx.cast(), p_raw.cast()))
     }

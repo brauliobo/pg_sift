@@ -7,13 +7,12 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use super::{entry, externs::sift_pg_raise_status};
 use crate::kept;
 
-/// C-ABI mirror of `SiftFfiFrame` in `host_pg/ffi_pg.h` (32 bytes).
+/// C-ABI mirror of `SiftFfiFrame` in `host_pg/ffi_pg.h` (24 bytes).
 #[repr(C)]
 #[derive(Debug, Default)]
 pub struct CSiftFfiFrame {
     pub prev: *mut CSiftFfiFrame,
     pub caller_cx: *mut sift_abi::HostMemCtx,
-    pub saved_err: *mut u8,
     pub rel: *mut HostRel,
 }
 
@@ -40,7 +39,7 @@ fn panicked(eb: &mut SiftErrBuf, payload: Box<dyn core::any::Any + Send>) -> Sif
 unsafe fn pg_rs_call_raw(rel: *mut HostRel, data: *mut u8, call: unsafe fn(*mut u8, &mut SiftErrBuf) -> SiftStatus) {
     let mut frame = core::mem::MaybeUninit::<CSiftFfiFrame>::uninit();
     // SAFETY: `pg_call_with_err_buf` pushes (initializing all fields) and pops `frame`,
-    // leases a pooled `SiftErrBuf`, and raises via `sift_pg_raise_status` on error after releasing the lease.
+    // and raises the error of `call` after it has returned.
     unsafe { crate::guard::pg_call_with_err_buf(frame.as_mut_ptr(), rel, data, call) };
 }
 

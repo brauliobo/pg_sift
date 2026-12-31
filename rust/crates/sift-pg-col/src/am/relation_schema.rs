@@ -178,7 +178,7 @@ pub(super) unsafe fn build_rel_with_inner(
         let mut eb = SiftErrBuf::default();
         let schema = sift_rs_cschema_create(mcxt, defs, n, &mut eb);
         if schema.is_null() {
-            return Err(SiftError::from_err_buf(SiftStatus::from_u32(eb.status), &eb));
+            return Err(sift_pg_base::guard::err_from_buf(SiftStatus::from_u32(eb.status), &eb));
         }
         r.schema = schema;
         let names: *mut *mut c_char = alloc_res(mcxt, n as usize, false)?;

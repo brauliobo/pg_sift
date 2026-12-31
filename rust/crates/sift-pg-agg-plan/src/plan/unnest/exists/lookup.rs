@@ -127,10 +127,7 @@ unsafe extern "C" fn tablesample_walk_cb(
         unsafe {
             let res = run_tablesample_walk(n.cast(), ctx.cast());
             res.unwrap_or_else(|e| {
-                if let Some(eb) = err.as_mut() {
-                    e.write_to_buf(eb);
-                }
-                *st = e.status();
+                *st = sift_pg_base::guard::write_error(err, &e);
                 true
             })
         }

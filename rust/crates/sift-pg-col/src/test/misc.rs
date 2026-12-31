@@ -126,7 +126,7 @@ pub(super) fn wbuf_test_schema_ptr() -> Result<*mut c_void, SiftError> {
             &mut eb,
         );
         if p.is_null() {
-            return Err(SiftError::from_err_buf(sift_abi::SiftStatus::ErrInvalidParam, &eb));
+            return Err(sift_pg_base::guard::err_from_buf(sift_abi::SiftStatus::ErrInvalidParam, &eb));
         }
         p.cast()
     };
