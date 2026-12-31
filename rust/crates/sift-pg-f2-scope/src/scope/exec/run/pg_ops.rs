@@ -8,13 +8,14 @@ use crate::scope::leaf::call_host_init;
 use crate::scope::store::open::{KeyCodes, OpenRequest, OpenScope, PlannedMaps, ScopeRead, sift_f2_scope_plan_keymap};
 use crate::shared::CScopeSpec;
 use core::ffi::c_void;
-use sift_abi::{HostRel, HostSnap, PgCustomScanState, PgExecutorState};
+use core::ptr;
+use sift_abi::{HostRel, HostSlot, HostSnap, PgCustomScanState, PgExecutorState, PgExprContext};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::pg::executor::Executor;
 use sift_pg_base::pg::{LockMode, guard};
-use sift_pg_sys::pg;
+use sift_pg_sys::pg::{self, ExprState};
 
 /// Opens a relation of the plan, whose lock the executor holds. [`rel_close`] closes it.
 pub fn rel_open(oid: u32, is_table: bool) -> Result<*mut HostRel, SiftError> {
@@ -64,50 +65,76 @@ pub unsafe fn deconstruct_array_raw(arr: Datum) -> Result<(u32, *mut Datum, *mut
 }
 
 #[inline]
-pub unsafe fn scan_col_typid(st_ptr: *mut PgCustomScanState, col: i32) -> u32 {
-    unsafe { scan_column_type(st_ptr, col) }
+pub unsafe fn scan_col_typid(st: &PgCustomScanState, col: i32) -> u32 {
+    unsafe { scan_column_type(ptr::from_ref(st).cast_mut(), col) }
 }
 
 #[inline]
-pub unsafe fn push_row_raw(st_ptr: *mut PgCustomScanState, v: &mut [Datum], n: &mut [bool]) -> Result<(), SiftError> {
-    unsafe { store_result_row(st_ptr, v.as_mut_ptr(), n.as_mut_ptr()) }
+pub unsafe fn push_row_raw(st: &mut PgCustomScanState, v: &mut [Datum], n: &mut [bool]) -> Result<(), SiftError> {
+    unsafe { store_result_row(st, v.as_mut_ptr(), n.as_mut_ptr()) }
 }
 
-#[inline]
-pub unsafe fn btree_open(
-    oid: u32,
-    is_table: bool,
-    snap: *mut HostSnap,
-    rel: *mut HostRel,
-) -> Result<(*mut u8, u32, bool), SiftError> {
-    unsafe { btree_cursor_open(oid, is_table, snap, rel.cast()) }
+/// Owned PostgreSQL btree probe cursor, closed automatically on drop.
+#[derive(Debug)]
+pub struct BtreeCursor {
+    raw: *mut u8,
+    key_type: u32,
 }
 
-#[inline]
-pub unsafe fn btree_eq_col(cd: Datum, slot: *mut u8, att: i32) -> Result<bool, SiftError> {
-    unsafe { btree_cursor_matches(cd, slot, (att as isize as *mut c_void).cast()) }
-}
-
-#[inline]
-pub unsafe fn btree_probe(bctx: &mut *mut u8, kdat: Datum) -> Result<(*mut u8, bool), SiftError> {
-    unsafe { btree_cursor_probe(bctx, kdat) }
-}
-
-#[inline]
-pub unsafe fn btree_eval(
-    bctx: &mut *mut u8,
-    use_slot: bool,
-    ec: *mut u8,
-    es: *mut u8,
-) -> Result<(Datum, bool), SiftError> {
-    unsafe { btree_cursor_eval(bctx, use_slot, ec, es) }
-}
-
-#[inline]
-pub unsafe fn btree_close(bctx: &mut *mut u8) {
-    if !bctx.is_null() {
-        unsafe { btree_cursor_close(bctx) };
+impl BtreeCursor {
+    pub unsafe fn open(
+        oid: u32,
+        is_table: bool,
+        snap: Option<&HostSnap>,
+        rel: Option<&HostRel>,
+    ) -> Result<Option<Self>, SiftError> {
+        let snap_p = snap.map_or(ptr::null_mut(), |s| ptr::from_ref(s).cast_mut());
+        let rel_p = rel.map_or(ptr::null_mut(), |r| ptr::from_ref(r).cast_mut());
+        let (raw, key_type, ok) = unsafe { btree_cursor_open(oid, is_table, snap_p, rel_p.cast()) }?;
+        if ok {
+            Ok(Some(Self { raw, key_type }))
+        } else {
+            let mut raw = raw;
+            if !raw.is_null() {
+                unsafe { btree_cursor_close(&mut raw) };
+            }
+            Ok(None)
+        }
     }
+
+    #[inline]
+    pub const fn key_type(&self) -> u32 {
+        self.key_type
+    }
+
+    #[inline]
+    pub unsafe fn probe(&mut self, kdat: Datum) -> Result<Option<&mut HostSlot>, SiftError> {
+        let (slot, hit) = unsafe { btree_cursor_probe(&mut self.raw, kdat) }?;
+        Ok(if hit { unsafe { slot.cast::<HostSlot>().as_mut() } } else { None })
+    }
+
+    #[inline]
+    pub unsafe fn eval(
+        &mut self,
+        use_slot: bool,
+        ec: &mut PgExprContext,
+        es: &mut ExprState,
+    ) -> Result<(Datum, bool), SiftError> {
+        unsafe { btree_cursor_eval(&mut self.raw, use_slot, ptr::from_mut(ec).cast(), ptr::from_mut(es).cast()) }
+    }
+}
+
+impl Drop for BtreeCursor {
+    fn drop(&mut self) {
+        if !self.raw.is_null() {
+            unsafe { btree_cursor_close(&mut self.raw) };
+        }
+    }
+}
+
+#[inline]
+pub unsafe fn btree_eq_col(cd: Datum, slot: &HostSlot, att: i32) -> Result<bool, SiftError> {
+    unsafe { btree_cursor_matches(cd, ptr::from_ref(slot).cast_mut().cast(), (att as isize as *mut c_void).cast()) }
 }
 
 #[inline]
@@ -155,7 +182,7 @@ pub unsafe fn scope_open_summary<'a>(
             summary: None,
             summary_gen: sp.summary_gen,
             ord: sp.ord,
-            snap,
+            snap: snap_p,
             excl_col: sp.excl_col,
             keys,
             key_map,

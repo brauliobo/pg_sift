@@ -187,13 +187,50 @@ pub struct CScopeStateTail {
     pub member_key_datum: Datum,
     pub member_is_null: bool,
     pub query_cx: *mut c_void,
-    pub derived: *mut CSiftScopeDerivedDim,
+    pub derived: DerivedDimCache,
+}
+
+/// Cached per-group derived-dimension evaluators allocated in the query memory context.
+#[repr(transparent)]
+#[derive(Copy, Clone, Debug)]
+pub struct DerivedDimCache(pub *mut CSiftScopeDerivedDim);
+
+impl CScopeStateTail {
+    /// Grows the pending-cube buffers (`pcubes`, `pkey`, `pmonth`) to `new_cap`.
+    ///
+    /// # Safety
+    /// The existing pending buffers must either be null or host-allocated in the active PG memory context.
+    pub unsafe fn grow_pending(&mut self, new_cap: i32) -> Result<(), sift_host::SiftError> {
+        let cap = new_cap.max(1) as usize;
+        let realloc_arr = |old: *mut u8, bytes: usize| -> Result<*mut u8, sift_host::SiftError> {
+            if old.is_null() {
+                return unsafe { crate::scope::exec::run::pg::pg_alloc(bytes, false) };
+            }
+            crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
+                let p = unsafe { crate::c::sift_host_realloc(old, core::ptr::null_mut(), bytes.max(1), err) };
+                if p.is_null() {
+                    sift_abi::SiftStatus::ErrHostPropagate
+                } else {
+                    *out = p.cast();
+                    sift_abi::SiftStatus::Ok
+                }
+            })
+        };
+        let cubes = sift_pg_base::pg::mem::checked_array_bytes::<SiftScopeCubeAccC>(cap)?;
+        let keys = sift_pg_base::pg::mem::checked_array_bytes::<i64>(cap)?;
+        let months = sift_pg_base::pg::mem::checked_array_bytes::<i32>(cap)?;
+        self.pcubes = realloc_arr(self.pcubes.cast(), cubes)?.cast();
+        self.pkey = realloc_arr(self.pkey.cast(), keys)?.cast();
+        self.pmonth = realloc_arr(self.pmonth.cast(), months)?.cast();
+        self.cap_pending = new_cap;
+        Ok(())
+    }
 }
 pub use crate::f2::scope::common::CSiftScopeListCubeGroup;
 pub use sift_pg_f2_storage::host::{CScopeMemberArrays, CSiftScopeStorage};
 pub unsafe fn read_spec_info(sp_p: *const CScopeSpec, sc: Option<&ScopeHandle>, out: &mut ScopeSpecInfo) {
     // SAFETY: the caller guarantees that `sp_p` is valid when non-null.
-    *out = unsafe { SpecView::from_ptr(sp_p) }.map_or_else(ScopeSpecInfo::default, |spec| spec.spec_info(sc));
+    *out = unsafe { sp_p.as_ref() }.map(SpecView::new).map_or_else(ScopeSpecInfo::default, |spec| spec.spec_info(sc));
 }
 #[inline]
 pub fn flat_need(q: &crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds) -> bool {
@@ -218,15 +255,17 @@ pub unsafe fn scope_input_layout(
                 n_dn += 1;
             }
         }
-        // SAFETY: `join_filter_refs` is a valid PG list on `CScopeSpec`.
-        let njfr = unsafe { crate::scope::exec::run::pg::list_len(sp.join_filter_refs.cast()) };
-        for r in 0..njfr {
-            // SAFETY: `r < njfr`.
-            let (jk, _) = unsafe { crate::scope::exec::run::pg::list_int_pair(sp.join_filter_refs.cast(), r) };
-            if let Ok(jk_u) = usize::try_from(jk)
-                && dim_joins.get(jk_u).is_some_and(|dj| dj.left && dj.nfilters > 0)
-            {
-                n_dfn += 1;
+        // SAFETY: `join_filter_refs` is a valid PG list on `CScopeSpec` when non-null.
+        if let Some(jfr) = unsafe { sp.join_filter_refs.cast::<sift_abi::PgList>().as_ref() } {
+            let njfr = unsafe { crate::scope::exec::run::pg::list_len(sp.join_filter_refs.cast()) };
+            for r in 0..njfr {
+                // SAFETY: `r < njfr`.
+                let (jk, _) = unsafe { crate::scope::exec::run::pg::list_int_pair(jfr, r) };
+                if let Ok(jk_u) = usize::try_from(jk)
+                    && dim_joins.get(jk_u).is_some_and(|dj| dj.left && dj.nfilters > 0)
+                {
+                    n_dfn += 1;
+                }
             }
         }
         let lookups = spec.lookup_joins();

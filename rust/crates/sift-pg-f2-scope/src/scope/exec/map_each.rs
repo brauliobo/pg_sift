@@ -277,11 +277,14 @@ pub(crate) fn resolve_dist_member_ids<'a>(
     if sp_ref.key_array {
         return unsafe { crate::f2::scope::exec::map_dim::resolve_array_dist_members(sc, sp_ref, arg_p, max_members) };
     }
-    let (kd, isnull) = unsafe { eval_expr(st.key.cast(), cm.ec) }?;
+    let (kd, isnull) = unsafe {
+        eval_expr(&mut *st.key.cast::<sift_pg_sys::pg::ExprState>(), &mut *cm.ec.cast::<sift_abi::PgExprContext>())
+    }?;
     if isnull {
         return Ok(None);
     }
-    let key = unsafe { scope_key_code(st.key_type, st.km.cast(), kd) }?;
+    let key =
+        unsafe { scope_key_code(st.key_type, st.km.cast::<sift_pg_base::abi::engine::CSiftKeyMap>().as_mut(), kd) }?;
     let Some(live) = fetch_scope_live_members(sc, sp_ref, key, unsafe { KeyCodes::from_raw(st.km.cast()) })? else {
         return Ok(None);
     };
@@ -824,8 +827,8 @@ pub unsafe fn sift_rs_scope_map_each_emit(
             } else {
                 c
             };
-            let mut grp_emitted = false;
-            pg_scope_emit_map_each_group(
+            let grp_emitted = crate::scope::exec::run::exec::emit_map_each_group(
+                arg,
                 sc,
                 sp_ref,
                 w,
@@ -844,9 +847,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
                 kr_nulls_sl,
                 merged_keys,
                 member_key_datum,
-                arg,
                 inexact,
-                &mut grp_emitted,
             )?;
             if *inexact {
                 return Ok(());
@@ -854,7 +855,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
             emitted |= grp_emitted;
         }
         if !emitted && spec_v.is_scalar() {
-            return pg_scope_emit_zero_map(sp_ref, key, arg);
+            return crate::scope::exec::run::exec::emit_zero_row(arg, sp_ref, key, true);
         }
         Ok(())
     }

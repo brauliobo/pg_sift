@@ -3,7 +3,7 @@ use crate::scope::exec::run::abi::{CSiftScopeDimExt, SCOPE_COL_KEYS, SIFT_SCOPE_
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, scope_key_datum};
 use crate::scope::exec::run::dim_fetch::{dim_input_datum, scope_acc_datum, scope_agg_datum, scope_col_check};
 use crate::scope::exec::run::pg::{
-    list_const, list_nth, pg_mcxt_reset, pg_realloc, push_row_raw, scan_col_typid, scube_copy, state_tail,
+    list_const, list_nth, pg_mcxt_reset, push_row_raw, scan_col_typid, scube_copy, state_tail,
 };
 pub use crate::scope::exec::run::summary_read::{list_cube_run, read_summary};
 use crate::scope::store::structs::ScopeHandle;
@@ -34,7 +34,7 @@ unsafe fn period_col_val(sp: &CScopeSpec, period: i32, lidx: usize) -> (Datum, b
     if period < 0 {
         (0, true)
     } else {
-        let p_list = unsafe { list_nth(sp.period_labels.cast(), period) };
+        let p_list = unsafe { &*list_nth(sp.period_labels.cast(), period).cast::<sift_abi::PgList>() };
         unsafe { list_const(p_list, lidx as i32) }
     }
 }
@@ -55,13 +55,13 @@ pub unsafe fn dim_push_row(
                 n[i] = cn;
                 v[i] = cv;
             } else if ci == SCOPE_COL_MEMBER && !n[i] {
-                let typid = scan_col_typid(st_ptr, i as i32);
+                let typid = scan_col_typid(st_ref, i as i32);
                 v[i] = sift_abi::datum::from_int(typid, v[i] as i64);
             } else if ci == SCOPE_COL_KEY && sp.by_member && !n[i] {
                 v[i] = st.member_key_datum;
             }
         }
-        push_row_raw(st_ptr, v, n)
+        push_row_raw(st_ref, v, n)
     }
 }
 
@@ -119,7 +119,7 @@ unsafe fn emit_dim_bucket_row(
         for (i, &c) in opt_slice(sp.col, ncols).iter().enumerate() {
             if let Some(gr) = grp_rep {
                 if let Some((SCOPE_COL_MAP_KEY, mkidx)) = scope_col_decode(c) {
-                    let mlist = list_nth(sp.map_slot_vals.cast(), gr);
+                    let mlist = &*list_nth(sp.map_slot_vals.cast(), gr).cast::<sift_abi::PgList>();
                     let (mv, mn) = list_const(mlist, mkidx as i32);
                     n[i] = mn;
                     v[i] = mv;
@@ -260,7 +260,7 @@ pub unsafe fn emit_lookup_bucket(
                         v[i] = dv[idx];
                     }
                     SCOPE_COL_MAP_KEY => {
-                        let mlist = list_nth(sp.map_slot_vals.cast(), grp_rep);
+                        let mlist = &*list_nth(sp.map_slot_vals.cast(), grp_rep).cast::<sift_abi::PgList>();
                         let (mv, mn) = list_const(mlist, idx as i32);
                         n[i] = mn;
                         v[i] = mv;
@@ -364,12 +364,12 @@ pub unsafe fn bin_band_emit_leaf(
             for (i, &ci) in opt_slice(sp.col, ncols).iter().enumerate() {
                 let dec = scope_col_decode(ci);
                 if dec == Some((SCOPE_COL_BIN_BAND, 0)) {
-                    let (bv, bn) = list_const(sp.bin_band_vals.cast(), b as i32);
+                    let (bv, bn) = list_const(&*sp.bin_band_vals.cast::<sift_abi::PgList>(), b as i32);
                     n[i] = bn;
                     v[i] = bv;
                 } else if map_slot_rep >= 0 && matches!(dec, Some((SCOPE_COL_MAP_KEY, _))) {
                     let mkidx = dec.map_or(0, |(_, idx)| idx as i32);
-                    let mlist = list_nth(sp.map_slot_vals.cast(), map_slot_rep);
+                    let mlist = &*list_nth(sp.map_slot_vals.cast(), map_slot_rep).cast::<sift_abi::PgList>();
                     let (mv, mn) = list_const(mlist, mkidx);
                     n[i] = mn;
                     v[i] = mv;
@@ -464,7 +464,7 @@ pub unsafe fn emit_map_each_group(
         for (i, &ci) in opt_slice(sp.col, ncols).iter().enumerate() {
             let dec = scope_col_decode(ci);
             if let Some((SCOPE_COL_MAP_KEY, mkidx)) = dec {
-                let mlist = list_nth(sp.map_slot_vals.cast(), grp_rep_g);
+                let mlist = &*list_nth(sp.map_slot_vals.cast(), grp_rep_g).cast::<sift_abi::PgList>();
                 let (mv, mn) = list_const(mlist, mkidx as i32);
                 n[i] = mn;
                 v[i] = mv;
@@ -638,7 +638,7 @@ pub unsafe fn emit_row(
                     if st.member_is_null {
                         v[i] = 0;
                     } else {
-                        let typid = scan_col_typid(st_ptr, i as i32);
+                        let typid = scan_col_typid(st_ref, i as i32);
                         v[i] = sift_abi::datum::from_int(typid, key as i64);
                     }
                 } else if let Some((SCOPE_COL_PERIOD, lidx)) = dec {
@@ -660,7 +660,7 @@ pub unsafe fn emit_row(
                     n[i] = dn;
                 }
             }
-            push_row_raw(st_ptr, &mut v, &mut n)
+            push_row_raw(st_ref, &mut v, &mut n)
         })();
         drop(_mcxt);
         if reset_row {
@@ -703,14 +703,7 @@ pub unsafe fn add_row(
                         )
                     })?
                 };
-                let cubes_bytes =
-                    sift_pg_base::pg::mem::checked_array_bytes::<SiftScopeCubeAccC>(new_cap.max(1) as usize)?;
-                let key_bytes = sift_pg_base::pg::mem::checked_array_bytes::<i64>(new_cap.max(1) as usize)?;
-                let month_bytes = sift_pg_base::pg::mem::checked_array_bytes::<i32>(new_cap.max(1) as usize)?;
-                st.pcubes = pg_realloc(st.pcubes.cast(), cubes_bytes)?.cast();
-                st.pkey = pg_realloc(st.pkey.cast(), key_bytes)?.cast();
-                st.pmonth = pg_realloc(st.pmonth.cast(), month_bytes)?.cast();
-                st.cap_pending = new_cap;
+                st.grow_pending(new_cap)?;
             }
             let idx = st.npending as usize;
             let cap = st.cap_pending as usize;
@@ -739,7 +732,7 @@ pub unsafe fn add_row(
             let datum = if sp.by_member {
                 key as Datum
             } else if st.emit_key {
-                scope_key_datum(sp.key_type, st.km.cast(), key)?
+                scope_key_datum(sp.key_type, st.km.cast::<sift_pg_base::abi::engine::CSiftKeyMap>().as_mut(), key)?
             } else {
                 0
             };

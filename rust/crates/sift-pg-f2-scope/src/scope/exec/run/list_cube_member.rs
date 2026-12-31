@@ -31,25 +31,29 @@ struct DimGroup {
 struct DimColOps {
     typlen: i16,
     typbyval: bool,
-    eq_fn: *mut u8,
-    hash_fn: *mut u8,
+    eq_fn: *mut sift_pg_sys::pg::FmgrInfo,
+    hash_fn: *mut sift_pg_sys::pg::FmgrInfo,
 }
 
 unsafe fn collect_member_groups(
-    st_ptr: *mut sift_abi::PgCustomScanState,
+    st_ref: &mut sift_abi::PgCustomScanState,
     sp: &crate::shared::CScopeSpec,
     ndim_cols: usize,
 ) -> Result<Option<Vec<DimGroup>>, SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         let cm = css_meta(st_ptr);
         let layout = crate::scope::exec::run::abi::scope_input_layout(sp, cm.nps, -1);
-        let ps =
-            if layout.ps_member_rel >= 0 { list_nth(cm.ps_list.cast(), layout.ps_member_rel) } else { ptr::null_mut() };
-        if ps.is_null() {
+        let ps = if layout.ps_member_rel >= 0 {
+            list_nth(cm.ps_list.cast(), layout.ps_member_rel).cast::<sift_pg_sys::pg::PlanState>()
+        } else {
+            ptr::null_mut()
+        };
+        let Some(ps) = ps.as_mut() else {
             st.inexact = true;
             return Ok(None);
-        }
+        };
         child_rescan(ps)?;
 
         let mut col_ops: Vec<Option<DimColOps>> = (0..ndim_cols).map(|_| None).collect();
@@ -62,10 +66,9 @@ unsafe fn collect_member_groups(
         let mut total_rows = 0usize;
         while let Some(sl) = {
             check_interrupts_rs()?;
-            let p = child_next(ps)?;
-            (!p.is_null()).then_some(p)
+            child_next(ps)?
         } {
-            let (md, mnull, mtypid, _, _) = slot_col(sl.cast(), 1)?;
+            let (md, mnull, mtypid, _, _) = slot_col(sl, 1)?;
             if mnull {
                 continue;
             }
@@ -84,7 +87,7 @@ unsafe fn collect_member_groups(
             let mut rnulls = vec![false; ndim_cols];
             let mut h = 0xcbf2_9ce4_8422_2325u64;
             for j in 0..ndim_cols {
-                let (d, isnull, typid, typlen, typbyval) = slot_col(sl.cast(), (j + 2) as i32)?;
+                let (d, isnull, typid, typlen, typbyval) = slot_col(sl, (j + 2) as i32)?;
                 if col_ops[j].is_none() && typid != 0 {
                     let (eq, hash, _, _, ok) = type_ops(typid)?;
                     if !ok {
@@ -103,7 +106,7 @@ unsafe fn collect_member_groups(
                     };
                     let (copied, _) = datum_copy(d, info.typbyval, info.typlen)?;
                     rvals[j] = copied;
-                    u64::from(hash1_coll(info.hash_fn.cast(), 0, copied)?)
+                    u64::from(hash1_coll(&mut *info.hash_fn, 0, copied)?)
                 };
                 h = (h ^ part).wrapping_mul(0x100_0000_01b3);
             }
@@ -122,7 +125,7 @@ unsafe fn collect_member_groups(
                             st.inexact = true;
                             return Ok(None);
                         };
-                        if !eq2_coll(info.eq_fn.cast(), 0, g.vals[j], rvals[j])? {
+                        if !eq2_coll(&mut *info.eq_fn, 0, g.vals[j], rvals[j])? {
                             eq_all = false;
                             break;
                         }
@@ -198,7 +201,7 @@ pub fn list_cube_member_run(
         let work_cx = pg_mcxt_create(ptr::null_mut(), c"sift scope member list cube run".as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx);
         let res = (|| -> Result<bool, SiftError> {
-            let Some(member_groups) = collect_member_groups(st_ptr, sp, ndim_cols)? else {
+            let Some(member_groups) = collect_member_groups(st_ref, sp, ndim_cols)? else {
                 return Ok(false);
             };
             let flts = build_lc_filters(sp, &dict);

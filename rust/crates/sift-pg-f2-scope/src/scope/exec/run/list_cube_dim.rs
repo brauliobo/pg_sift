@@ -706,7 +706,7 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
                         }
                     }
                     two_slot_op(dd.slot.cast(), 0, 1, 0)?;
-                    let (mut res, isnull) = eval_expr(dd.state.cast(), dd.ectx.cast())?;
+                    let (mut res, isnull) = eval_expr(&mut *dd.state, &mut *dd.ectx)?;
                     if !isnull && !grp.typbyval {
                         res = datum_copy(res, false, grp.typlen)?.0;
                     }
@@ -715,11 +715,11 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
                 },
                 |d| {
                     let grp = &*st.dim_ext.groups;
-                    hash1_coll(grp.hash.cast(), grp.coll, d)
+                    hash1_coll(&mut *grp.hash, grp.coll, d)
                 },
                 |a, b| {
                     let grp = &*st.dim_ext.groups;
-                    eq2_coll(grp.eq.cast(), grp.coll, a, b)
+                    eq2_coll(&mut *grp.eq, grp.coll, a, b)
                 },
             )
         };

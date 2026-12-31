@@ -167,7 +167,7 @@ pub(crate) unsafe fn read_merged(
         let st = state_tail(st_ptr);
         st.keys_read += keys_read;
         st.merged_keys = merged_keys;
-        let scalar = SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar());
+        let scalar = st.spec.as_ref().map(SpecView::new).is_some_and(|v| v.is_scalar());
         if let Some(all) = all {
             add_row(st_ref, &all, 0, 0)?;
         } else if scalar {

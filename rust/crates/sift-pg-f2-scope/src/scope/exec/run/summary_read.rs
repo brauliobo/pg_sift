@@ -10,7 +10,7 @@ use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::merge::ScopeMerge;
 use crate::scope::exec::read::{AllKeys, read_merged, read_months};
-use crate::scope::exec::run::core::{bucket_datum, bucket_ok, scope_group_kr, scope_key_datum};
+use crate::scope::exec::run::core::{KrRow, bucket_datum, bucket_ok, scope_group_kr, scope_key_datum};
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
     cstring_to_text, f2s_pg_datum_op, list_str, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, scope_l2_find,
@@ -94,7 +94,11 @@ pub(super) unsafe fn lc_emit_group(
             let mut n = vec![false; ncols.max(1)];
             for (i, &c) in spec_v.cols().iter().enumerate() {
                 if c == SCOPE_COL_KEY {
-                    v[i] = scope_key_datum(sp.key_type, st.km.cast(), gk.scope_key)?;
+                    v[i] = scope_key_datum(
+                        sp.key_type,
+                        st.km.cast::<sift_pg_base::abi::engine::CSiftKeyMap>().as_mut(),
+                        gk.scope_key,
+                    )?;
                 } else if c == SCOPE_COL_MONTH {
                     v[i] = bucket_datum(sp, st.time_grain, gk.bucket)?;
                 } else if let Some((SCOPE_COL_DIM, _)) = scope_col_decode(c) {
@@ -173,10 +177,7 @@ pub(super) unsafe fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[
         }
         let tid = if lf.op == SLC_FLT_EQ || lf.op == SLC_FLT_NE {
             // SAFETY: `sp.lc_filter_vals` is a valid PG string list indexed by `lf.val_idx`.
-            let s_sl = unsafe {
-                let (s_p, s_len) = list_str(sp.lc_filter_vals.cast(), i32::from(lf.val_idx));
-                crate::guard::opt_slice(s_p.cast::<u8>(), s_len as usize)
-            };
+            let s_sl = unsafe { list_str(&*sp.lc_filter_vals.cast::<sift_abi::PgList>(), i32::from(lf.val_idx)) };
             dict.iter().position(|&entry| entry == s_sl).map_or(-2, |idx| idx as i32)
         } else {
             -1
@@ -330,7 +331,7 @@ unsafe fn read_key(
         st.keys_read += 1;
         if let Some(cube) = read_cube(sc, root, key, *q, w, &mut st.inexact)? {
             add_row(st_ref, &cube, key, 0)
-        } else if SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar()) {
+        } else if st.spec.as_ref().map(SpecView::new).is_some_and(|v| v.is_scalar()) {
             add_row(st_ref, &*scube_none(), 0, 0)
         } else {
             Ok(())
@@ -376,7 +377,11 @@ pub unsafe fn read_summary(
         if sp.by_member || spec_v.has_member_lookup() {
             if sp.nlookups > 0 {
                 let kd = if st.emit_key && !keys.is_empty() {
-                    scope_key_datum(sp.key_type, st.km.cast(), keys[0])?
+                    scope_key_datum(
+                        sp.key_type,
+                        st.km.cast::<sift_pg_base::abi::engine::CSiftKeyMap>().as_mut(),
+                        keys[0],
+                    )?
                 } else {
                     0
                 };
@@ -446,9 +451,18 @@ pub unsafe fn read_summary(
             return Ok(ok && !st.inexact);
         }
         if sp.nkey_rel_groups > 0 && !sp.by_key {
+            let nkg = sp.nkey_rel_key_groups.max(0) as usize;
             let kv_sl = crate::guard::opt_slice(st.kr_vals, keys.len());
             let kn_sl = crate::guard::opt_slice(st.kr_nulls, keys.len());
-            let groups = scope_group_kr(sp, keys, kv_sl, kn_sl)?;
+            let kr_rows: Vec<KrRow<'_>> = kv_sl
+                .iter()
+                .zip(kn_sl)
+                .map(|(&vp, &np)| KrRow {
+                    vals: crate::guard::opt_slice(vp, nkg),
+                    nulls: crate::guard::opt_slice(np, nkg),
+                })
+                .collect();
+            let groups = scope_group_kr(sp, keys, &kr_rows)?;
             let read_grp_months =
                 |st_ref: &mut sift_abi::PgCustomScanState, keys: &[i64], ok: &mut bool| -> Result<(), SiftError> {
                     for &k in keys {
@@ -465,10 +479,12 @@ pub unsafe fn read_summary(
                 if !ok || st.inexact {
                     break;
                 }
-                st.cur_kr_vals = grp.vals;
-                st.dim_ext.cur_kr_vals = grp.vals;
-                st.cur_kr_nulls = grp.nulls;
-                st.dim_ext.cur_kr_nulls = grp.nulls;
+                let gv = if grp.vals.is_empty() { ptr::null_mut() } else { grp.vals.as_ptr().cast_mut() };
+                let gn = if grp.nulls.is_empty() { ptr::null_mut() } else { grp.nulls.as_ptr().cast_mut() };
+                st.cur_kr_vals = gv;
+                st.dim_ext.cur_kr_vals = gv;
+                st.cur_kr_nulls = gn;
+                st.dim_ext.cur_kr_nulls = gn;
                 if !sp.by_month {
                     ok = read_merged(st_ref, sc, Some(&grp.keys), &q, w)?;
                 } else if sp.has_dim_usage {

@@ -31,27 +31,6 @@ impl<'a> ExecScopeSpecView<'a> {
         Self { raw }
     }
 
-    /// Borrows `sp` if non-null.
-    ///
-    /// # Safety
-    /// If non-null, `sp` must point to a valid, initialized `CScopeSpec` live
-    /// for `'a` with valid array pointers matching its count fields.
-    #[inline]
-    pub unsafe fn from_ptr(sp: *const CScopeSpec) -> Option<Self> {
-        // SAFETY: Caller guarantees `sp` is valid for `'a` when non-null.
-        unsafe { sp.as_ref() }.map(Self::new)
-    }
-
-    /// Borrows an opaque `*const SiftAggSpec` handle pointing to a `CScopeSpec`.
-    ///
-    /// # Safety
-    /// If non-null, `sp` must point to a valid `CScopeSpec` live for `'a`.
-    #[inline]
-    pub unsafe fn from_opaque(sp: *const sift_abi::handles::SiftAggSpec) -> Option<Self> {
-        // SAFETY: Caller guarantees `sp` is a valid `CScopeSpec` pointer.
-        unsafe { Self::from_ptr(sp.cast()) }
-    }
-
     #[inline]
     pub const fn raw(&self) -> &'a CScopeSpec {
         self.raw

@@ -9,9 +9,8 @@ use crate::shared::CScopeSpec;
 use crate::shared::{SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ptr;
 use sift_f2_agg::scope::merge_lookup::{
-    SAGG_COUNT_DISTINCT, SCOPE_COL_DIM, SCOPE_COL_KEY, SCOPE_COL_KEY_REL_GROUP, SCOPE_COL_MEMBER, SCOPE_COL_MONTH,
-    SCOPE_COL_PERIOD, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, SIFT_SDIM_DICT, ScopeAggAccState,
-    ScopeAggregate, ScopeDimMeasure, eval_dim_fclause_cell, eval_dim_filter_cell, fmix64, scope_col_decode,
+    SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, SIFT_SDIM_DICT, ScopeAggAccState, ScopeAggregate, ScopeDimMeasure,
+    eval_dim_fclause_cell, eval_dim_filter_cell, fmix64,
 };
 use sift_f2_agg::two_scope::{DimFilterMatch, DimSetSpec, dim_set_match};
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
@@ -333,7 +332,7 @@ fn resolve_one_dim_group(
         let Some(ext_ref) = ext else {
             return Ok(false);
         };
-        let r = unsafe { pg_scope_eval_derived_dim(sc, ext_ref, s, keys, dim_slot, inexact)? };
+        let r = unsafe { eval_derived_dim(sc, ext_ref, s as usize, keys, dim_slot, inexact)? };
         if *inexact {
             return Ok(false);
         }
@@ -548,7 +547,8 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
         if c.row_count == 0 {
             if is_scalar_no_dim {
                 let zero_aggs = vec![ScopeAggAccC::default(); naggs.max(1)];
-                return pg_scope_emit_row_ext(
+                return crate::scope::exec::run::exec::emit_row_ext(
+                    arg,
                     sp_ref,
                     sc,
                     ext_ref,
@@ -561,7 +561,6 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                     &[],
                     false,
                     &zero_aggs,
-                    arg,
                 );
             }
             return Ok(());
@@ -607,7 +606,8 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 }
             }
             if single_has_rows || is_scalar_no_dim {
-                return pg_scope_emit_row_ext(
+                return crate::scope::exec::run::exec::emit_row_ext(
+                    arg,
                     sp_ref,
                     sc,
                     ext_ref,
@@ -620,7 +620,6 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                     &[],
                     single_has_rows,
                     &single_aggs,
-                    arg,
                 );
             }
             return Ok(());
@@ -717,21 +716,10 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             }
             let (ov_sl, on_sl): (&[Datum], &[bool]) =
                 if ext_ref.is_none() { (&[], &[]) } else { (&b.out_vals, &b.out_nulls) };
-            pg_scope_emit_row_ext(
-                sp_ref, sc, ext_ref, c.shape, key, bucket, grain, b.gkey, ov_sl, on_sl, b.has_rows, &b.aggs, arg,
+            crate::scope::exec::run::exec::emit_row_ext(
+                arg, sp_ref, sc, ext_ref, c.shape, key, bucket, grain, b.gkey, ov_sl, on_sl, b.has_rows, &b.aggs,
             )?;
         }
-        let _ = (
-            SCOPE_COL_KEY,
-            SCOPE_COL_MONTH,
-            SCOPE_COL_MEMBER,
-            SCOPE_COL_DIM,
-            SCOPE_COL_KEY_REL_GROUP,
-            SCOPE_COL_PERIOD,
-            scope_col_decode,
-            SIFT_SDIM_DICT,
-            SAGG_COUNT_DISTINCT,
-        );
         Ok(())
     }
 }

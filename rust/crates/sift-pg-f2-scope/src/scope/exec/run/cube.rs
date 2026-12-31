@@ -1,7 +1,7 @@
 use crate::f2::cube::abi::{SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC, SiftScopeRowsC};
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::scope::exec::run::pg::{cstring_to_text, pg_pfree};
+use crate::scope::exec::run::pg::{PfreeGuard, cstring_to_text};
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
 use core::ffi::c_char;
@@ -149,9 +149,8 @@ pub unsafe fn scope_months_live_vec(
     unsafe {
         let (mut m_ptr, mut nm) = (ptr::null_mut::<i32>(), 0u32);
         crate::f2::cube::delta::sift_rs_f2a_scope_months_live(meta, root, ent_p, &mut m_ptr, &mut nm)?;
-        let out = crate::guard::opt_slice(m_ptr, nm as usize).to_vec();
-        pg_pfree(m_ptr);
-        Ok(out)
+        let _guard = PfreeGuard(m_ptr);
+        Ok(crate::guard::opt_slice(m_ptr, nm as usize).to_vec())
     }
 }
 

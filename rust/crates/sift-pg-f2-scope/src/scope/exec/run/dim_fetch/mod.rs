@@ -2,7 +2,7 @@ mod derived;
 use self::derived::derived_dimension;
 use super::abi::{
     CSiftScopeDerivedDim, CSiftScopeDimExec, CSiftScopeDimExt, CSiftScopeDimGroupExec, CSiftScopeFilterExec,
-    CSiftScopeJoinExt, CSiftScopeJoinKeys, SCOPE_FCLAUSE_DIM_EQ_INT, SCOPE_FCLAUSE_DIM_EQ_STR,
+    CSiftScopeJoinExt, CSiftScopeJoinKeys, DerivedDimCache, SCOPE_FCLAUSE_DIM_EQ_INT, SCOPE_FCLAUSE_DIM_EQ_STR,
     SCOPE_FCLAUSE_DIM_TAG_MASK, SCOPE_FCLAUSE_DIST_NOTNULL, SDFLT_EQ_STR, SIFT_SCOPE_DIM_EXT_MAX_KEYS,
     SIFT_SCOPE_DIM_JOIN_MAX_KEYS, flat_need,
 };
@@ -78,10 +78,9 @@ pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
 }
 
 unsafe fn prepare_one_dim_join(
-    dps: *mut c_void,
+    dps: &mut sift_pg_sys::pg::PlanState,
     sp: &CScopeSpec,
-    keys_out: &mut *mut i64,
-    nkeys_out: &mut i32,
+    jk: &mut CSiftScopeJoinKeys,
     ext: Option<&mut CSiftScopeDimExt>,
     join_idx: usize,
     retry_active: bool,
@@ -95,7 +94,7 @@ unsafe fn prepare_one_dim_join(
         let mut out_len = vec![0i16; n_out];
         let mut out_byval = vec![false; n_out];
         if is_ext {
-            let natts = crate::scope::exec::run::pg::output_attrs(dps.cast(), 1, &mut out_len, &mut out_byval)?;
+            let natts = crate::scope::exec::run::pg::output_attrs(dps, 1, &mut out_len, &mut out_byval)?;
             if (natts as usize) < 1 + n_out + n_flt {
                 return Ok(0);
             }
@@ -114,13 +113,11 @@ unsafe fn prepare_one_dim_join(
             }
             _ => &[],
         };
-        loop {
+        while let Some(sl) = {
             check_interrupts_rs()?;
-            let sl = child_next(dps)?;
-            if sl.is_null() {
-                break;
-            }
-            let (d, isnull, typid, _, _) = slot_col(sl.cast(), 1)?;
+            child_next(dps)?
+        } {
+            let (d, isnull, typid, _, _) = slot_col(sl, 1)?;
             if isnull {
                 continue;
             }
@@ -136,12 +133,12 @@ unsafe fn prepare_one_dim_join(
             }
             keys.push(v);
             for c in 0..n_out {
-                let (od, onull, _, _, _) = slot_col(sl.cast(), (2 + c) as i32)?;
+                let (od, onull, _, _, _) = slot_col(sl, (2 + c) as i32)?;
                 nulls.push(onull);
                 vals.push(if onull { 0 } else { datum_copy(od, out_byval[c], out_len[c])?.0 });
             }
             for s in 0..n_flt {
-                let (fd, fnull, _, _, _) = slot_col(sl.cast(), (2 + n_out + s) as i32)?;
+                let (fd, fnull, _, _, _) = slot_col(sl, (2 + n_out + s) as i32)?;
                 row_match[s].push(!fnull && fd != 0);
             }
         }
@@ -150,8 +147,8 @@ unsafe fn prepare_one_dim_join(
             let u = sort_dedup(&mut keys);
             let out = pg_alloc(u.max(1) * size_of::<i64>(), false)?.cast::<i64>();
             sift_pg_base::guard::write_slice(out, &keys[..u]);
-            *keys_out = out;
-            *nkeys_out = u as i32;
+            jk.keys = out;
+            jk.nkeys = u as i32;
             return Ok(1);
         };
         let (sorted_keys, ord) = sort_dedup_key_idx(&keys);
@@ -206,8 +203,8 @@ unsafe fn prepare_one_dim_join(
         }
         let sk_buf = pg_alloc(n.max(1) * size_of::<i64>(), false)?.cast::<i64>();
         sift_pg_base::guard::write_slice(sk_buf, &sorted_keys[..n]);
-        *keys_out = sk_buf;
-        *nkeys_out = n as i32;
+        jk.keys = sk_buf;
+        jk.nkeys = n as i32;
         Ok(1)
     }
 }
@@ -220,7 +217,7 @@ pub unsafe fn dim_prepare_common(
     mut ext: Option<&mut CSiftScopeDimExt>,
     retry_active: bool,
     query_cx: Option<&sift_abi::HostMemCtx>,
-    derived_cache: &mut *mut CSiftScopeDerivedDim,
+    derived_cache: &mut DerivedDimCache,
 ) -> Result<i32, SiftError> {
     let css_p = ptr::from_mut(css);
     unsafe {
@@ -244,8 +241,14 @@ pub unsafe fn dim_prepare_common(
             .take(ndj)
             .enumerate()
         {
-            let jk = &mut dx_joins[k];
-            let rc = prepare_one_dim_join(dps, sp, &mut jk.keys, &mut jk.nkeys, ext.as_deref_mut(), k, retry_active)?;
+            let rc = prepare_one_dim_join(
+                &mut *dps.cast::<sift_pg_sys::pg::PlanState>(),
+                sp,
+                &mut dx_joins[k],
+                ext.as_deref_mut(),
+                k,
+                retry_active,
+            )?;
             if rc <= 0 {
                 return Ok(rc);
             }
@@ -269,13 +272,13 @@ pub unsafe fn dim_prepare_common(
         let dx_filters = opt_slice_mut(dx.filters, ndf);
         for (fe, flt) in dx_filters.iter_mut().zip(opt_slice(sp.dim_filters, ndf)) {
             if flt.op == SDFLT_EQ_STR {
-                let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), flt.str_idx);
-                let code = scope_dict_find(sc.meta(), opt_slice(s_p.cast::<u8>(), s_len as usize))?;
+                let bytes = list_str(&*sp.dim_strs.cast::<sift_abi::PgList>(), flt.str_idx);
+                let code = scope_dict_find(sc.meta(), bytes)?;
                 fe.str_code = if code >= 0 { code } else { -1 };
                 fe.str_missing = code < 0;
             }
         }
-        dim_sets_prepare(css_p, sp, sc, dx)?;
+        dim_sets_prepare(css, sp, sc, dx)?;
         if let Some(ex) = ext.as_deref_mut() {
             let mut expr_at = layout.expr_dim_nulls.0;
             let ex_groups = opt_slice_mut(ex.groups, ngd);
@@ -307,33 +310,34 @@ pub unsafe fn dim_prepare_common(
                 let tag = fc & SCOPE_FCLAUSE_DIM_TAG_MASK;
                 let idx = (fc >> 16) & 0x7FFF;
                 if tag == SCOPE_FCLAUSE_DIM_EQ_STR {
-                    let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), idx);
-                    let code = scope_dict_find(sc.meta(), opt_slice(s_p.cast::<u8>(), s_len as usize))?;
+                    let bytes = list_str(&*sp.dim_strs.cast::<sift_abi::PgList>(), idx);
+                    let code = scope_dict_find(sc.meta(), bytes)?;
                     fc_code[j] = if code >= 0 { code } else { -1 };
                     fc_miss[j] = code < 0;
                 } else if tag == SCOPE_FCLAUSE_DIM_EQ_INT {
-                    let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), idx);
-                    let bytes = opt_slice(s_p.cast::<u8>(), s_len as usize);
+                    let bytes = list_str(&*sp.dim_strs.cast::<sift_abi::PgList>(), idx);
                     let v = core::str::from_utf8(bytes).ok().and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(0);
                     fc_code[j] = v;
                 }
             }
             let mut flt_at = layout.expr_dim_flt_nulls.0;
-            let njfr = list_len(sp.join_filter_refs.cast());
-            for r in 0..njfr {
-                let (jk, sl) = list_int_pair(sp.join_filter_refs.cast_const().cast(), r);
-                let nulls = ex_joins[jk as usize].filter_nulls;
-                if !nulls.is_null() {
-                    let ne = list_nth(cm.expr_list.cast(), flt_at);
-                    flt_at += 1;
-                    let (fd, fn_null, _) = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec)?;
-                    let sl_u = sl as usize;
-                    opt_slice_mut(nulls, sl_u + 1)[sl_u] = !fn_null && fd != 0;
+            if let Some(jfr) = sp.join_filter_refs.cast::<sift_abi::PgList>().as_ref() {
+                let njfr = list_len(sp.join_filter_refs.cast());
+                for r in 0..njfr {
+                    let (jk, sl) = list_int_pair(jfr, r);
+                    let nulls = ex_joins[jk as usize].filter_nulls;
+                    if !nulls.is_null() {
+                        let ne = list_nth(cm.expr_list.cast(), flt_at);
+                        flt_at += 1;
+                        let (fd, fn_null, _) = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec)?;
+                        let sl_u = sl as usize;
+                        opt_slice_mut(nulls, sl_u + 1)[sl_u] = !fn_null && fd != 0;
+                    }
                 }
             }
             let has_derived = sp_dim_groups.iter().any(|dg| dg.join == -2);
             if has_derived {
-                let cached = *derived_cache;
+                let cached = derived_cache.0;
                 if !cached.is_null() {
                     let cached_s = opt_slice(cached, ngd);
                     for (dg, cd) in sp_dim_groups.iter().zip(cached_s) {
@@ -358,7 +362,7 @@ pub unsafe fn dim_prepare_common(
                     }
                     let qcx = query_cx.map_or(ptr::null_mut(), |cx| ptr::from_ref(cx).cast_mut());
                     let arr = McxtRef::from_raw(qcx).alloc_slice(&derived)?.as_mut_ptr();
-                    *derived_cache = arr;
+                    derived_cache.0 = arr;
                     ex.derived = arr;
                     if !ok {
                         return Ok(0);

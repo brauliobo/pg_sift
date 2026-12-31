@@ -42,13 +42,17 @@ use ::core::mem::size_of;
 use ::core::ptr;
 use abi::SpecView;
 use dim_fetch::{collect_active_fks, dim_ext_needed, dim_prepare_common};
-use sift_abi::{HostMemCtx, HostRel, PgCustomScanState, PgExecutorState, SiftErrBuf, SiftStatus};
+use sift_abi::{
+    HostMemCtx, HostRel, PgCustomScanState, PgExecutorState, PgExprContext, PgList, SiftErrBuf, SiftStatus,
+};
 use sift_f2_agg::scope::exec::GRAIN_MONTH;
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, union_window_spans};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_sys::pg::ExprState;
 use topk::topk_run;
 
 #[derive(Copy, Clone)]
@@ -158,16 +162,23 @@ unsafe fn open_nth_source(
                 return Ok(false);
             };
             let covered = !(spec.has_member_cover || (spec.has_member_rel && !spec.list_cube) || spec.has_cover_probe)
-                || verify_member_cover(
-                    st_ptr,
-                    spec,
-                    &sc,
-                    codes,
-                    st.member_cover.cast(),
-                    st.member_cover_type,
-                    &os.keys,
-                    &mut st.fallback,
-                )?;
+                || {
+                    let mut fb = None;
+                    let ok = verify_member_cover(
+                        st_ref,
+                        spec,
+                        &sc,
+                        codes,
+                        st.member_cover.cast::<ExprState>().as_mut(),
+                        st.member_cover_type,
+                        &os.keys,
+                        &mut fb,
+                    )?;
+                    if let Some(msg) = fb {
+                        st.fallback = msg.as_ptr();
+                    }
+                    ok
+                };
             if covered {
                 os.sc = Some(sc);
             } else {
@@ -237,7 +248,7 @@ unsafe fn read_one_source(
             }
             st.sc = sc;
             st.member_key_datum = if st.emit_key && sp.by_member && !os.keys.is_empty() {
-                scope_key_datum(sp.key_type, st.km.cast(), os.keys[0])?
+                scope_key_datum(sp.key_type, st.km.cast::<CSiftKeyMap>().as_mut(), os.keys[0])?
             } else {
                 0
             };
@@ -290,29 +301,33 @@ unsafe fn read_one_source(
             } else if sp.topk {
                 let scan_sp = &*st.scan_spec;
                 let mut fb = None;
-                let r = topk_run(
+                let rows = topk_run(
                     st_ref,
                     sp,
                     scan_sp,
                     &*st.rel,
                     sc,
-                    st.km,
-                    st.limit,
-                    st.offset,
+                    st.km.cast::<CSiftKeyMap>().as_mut(),
+                    st.limit.cast::<ExprState>().as_mut(),
+                    st.offset.cast::<ExprState>().as_mut(),
                     w,
                     &os.keys,
                     ring,
-                    &mut st.vals,
-                    &mut st.nulls,
-                    &mut st.nrows,
-                    &mut st.cap_rows,
                     &mut st.heap_fetches,
                     &mut fb,
                 )?;
                 if let Some(msg) = fb {
                     st.fallback = msg.as_ptr();
                 }
-                r
+                if let Some(r) = rows {
+                    st.vals = r.vals;
+                    st.nulls = r.nulls;
+                    st.nrows = r.nrows;
+                    st.cap_rows = r.cap;
+                    true
+                } else {
+                    false
+                }
             } else {
                 read_summary(st_ref, sc, w, &os.keys)?
             };
@@ -361,7 +376,7 @@ unsafe fn read_open_sources(
                 let dset1_meas = merge.dset1_meas();
                 st.dset1_meas = dset1_meas;
                 merge.emit(|key, month, cube, _| emit_row(&mut *st_ptr, key, month, cube)).and_then(|()| {
-                    let scalar = SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar());
+                    let scalar = st.spec.as_ref().map(SpecView::new).is_some_and(|v| v.is_scalar());
                     if dset1_meas != -2 && !st.inexact && st.nrows == 0 && scalar {
                         emit_row(st_ref, 0, 0, &*scube_none())?;
                     }
@@ -428,7 +443,7 @@ unsafe fn finish_run(
             st.fallback = msg.as_ptr();
         }
         if !st.from_summary && st.fallback.is_null() {
-            let spec_v = SpecView::from_ptr(st.spec);
+            let spec_v = st.spec.as_ref().map(SpecView::new);
             let has_dist = spec_v.is_some_and(|v| v.has_agg_kind(true));
             let has_minmax = spec_v.is_some_and(|v| v.has_agg_kind(false));
             st.fallback = fallback_reason(st_ptr, has_dist, has_minmax);
@@ -467,6 +482,7 @@ unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &mut PgExecutor
             None
         };
         let res = (|| -> Result<(), SiftError> {
+            let spec = &*spec_p;
             let _grand_guard = gsets::GrandGsetGuard::enter(spec.gset_flags, open_cx_raw.as_ref());
             start_memory_tracking(st_ptr)?;
             if st.row_cx.is_null() {
@@ -480,13 +496,7 @@ unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &mut PgExecutor
                 if !from_summary {
                     break;
                 }
-                let (lo_p, lo_t, hi_p, hi_t) = (
-                    st.lo.add(p * spec.nlo as usize),
-                    st.lo_type.add(p * spec.nlo as usize),
-                    st.hi.add(p * spec.nhi as usize),
-                    st.hi_type.add(p * spec.nhi as usize),
-                );
-                if !month_window(cm.ec, spec, lo_p, lo_t, hi_p, hi_t, win)? {
+                if !month_window(cm.ec.cast::<PgExprContext>().as_mut(), spec, st, p, win)? {
                     fallback = Some(
                         c"the time window has a NULL or infinite bound, or spans more months than the cubes are worth",
                     );
@@ -576,8 +586,8 @@ unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &mut PgExecutor
                             break;
                         }
                         st.period = p as i32;
-                        apply_period_shift(st.scopes.cast(), st.spec, p as i32);
-                        match read_open_sources(st_ref, spec, &mut opened[..nopened], win) {
+                        apply_period_shift(st.scopes.cast::<PgList>().as_ref(), &mut *st.spec, p as i32);
+                        match read_open_sources(st_ref, &*spec_p, &mut opened[..nopened], win) {
                             Ok(ok) => from_summary = ok,
                             Err(e) => {
                                 run_res = Err(e);
@@ -589,6 +599,7 @@ unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &mut PgExecutor
                             pg_mcxt_reset(period_cx_raw);
                         }
                     }
+                    let spec = &*spec_p;
                     if run_res.is_ok() && from_summary && spec.gset_flags != 0 {
                         let first_sc = opened.first().and_then(|os| os.sc.as_deref());
                         if let Err(e) = gsets::emit_grand_total(st_ref, spec, first_sc) {

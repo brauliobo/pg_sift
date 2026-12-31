@@ -1,16 +1,14 @@
-use crate::f2::scope::common::{Datum, ScopeAggAccC};
+use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::dimension_filter::{DimGroupMeta, PkTableView};
 use crate::f2::scope::exec::lookup_prep::LookupState;
 use crate::scope::exec::run::abi::{CSiftScopeDimExec, CSiftScopeDimExt};
 use crate::scope::exec::run::core::{bucket_ok, date_utc_bucket_safe};
 use crate::scope::exec::run::dim_fetch::dim_input_datum;
-use crate::scope::exec::run::exec::emit_row_ext;
 use crate::scope::exec::run::pg::{
     PV_MAP_DIM, PV_MERGE_SORT, datum_copy, eq2_coll, f2s_pg_phase_visit, hash1_coll, list_int_pair,
 };
 use crate::scope::store::structs::ScopeHandle;
-use crate::shared::{CScopeSpec, SiftScopeShapeC};
-use sift_abi::PgCustomScanState;
+use crate::shared::CScopeSpec;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 use sift_host::SiftError;
@@ -36,7 +34,7 @@ pub(crate) unsafe fn pg_scope_join_filter_match(
         return false;
     };
     unsafe {
-        let (jk, slot) = list_int_pair(sp.join_filter_refs.cast(), idx);
+        let (jk, slot) = list_int_pair(&*sp.join_filter_refs.cast::<sift_abi::PgList>(), idx);
         let (djk, eje) = (&*dx.joins.add(jk as usize), &*ext.joins.add(jk as usize));
         if v == i64::MIN || !sorted_has_i64(opt_slice(djk.keys, djk.nkeys as usize), djk.nkeys, v) {
             return (*sp.dim_joins.add(jk as usize)).left
@@ -120,20 +118,6 @@ pub(crate) unsafe fn pg_scope_dim_group_meta(
     }
 }
 
-pub(crate) unsafe fn pg_scope_eval_derived_dim(
-    sc: &ScopeHandle,
-    ext: &CSiftScopeDimExt,
-    slot: i32,
-    keys: &[i64],
-    dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
-    inexact: &mut bool,
-) -> Result<(Datum, bool), SiftError> {
-    let mut inex = *inexact;
-    let r = unsafe { eval_derived_dim(sc, ext, slot as usize, keys, dim_slot, &mut inex) };
-    *inexact |= inex;
-    r
-}
-
 pub(crate) unsafe fn pg_scope_dim_group_datum(
     sp_p: &CScopeSpec,
     sc: &ScopeHandle,
@@ -148,7 +132,7 @@ pub(crate) unsafe fn pg_scope_dim_group_datum(
 
 pub(crate) unsafe fn pg_scope_ext_group_hash(ext: &CSiftScopeDimExt, s: i32, val: Datum) -> Result<u32, SiftError> {
     let g = unsafe { &*(ext).groups.add(s as usize) };
-    unsafe { hash1_coll(g.hash.cast(), g.coll, val) }
+    unsafe { hash1_coll(&mut *g.hash, g.coll, val) }
 }
 
 pub(crate) unsafe fn pg_scope_ext_group_eq(
@@ -158,25 +142,7 @@ pub(crate) unsafe fn pg_scope_ext_group_eq(
     b: Datum,
 ) -> Result<bool, SiftError> {
     let g = unsafe { &*(ext).groups.add(s as usize) };
-    unsafe { eq2_coll(g.eq.cast(), g.coll, a, b) }
-}
-
-pub(crate) unsafe fn pg_scope_emit_row_ext(
-    sp: &CScopeSpec,
-    sc: &ScopeHandle,
-    ext: Option<&CSiftScopeDimExt>,
-    shape: SiftScopeShapeC,
-    key: Datum,
-    bucket: i32,
-    grain: u32,
-    gkey: i64,
-    ov: &[Datum],
-    on: &[bool],
-    has_rows: bool,
-    aggs: &[ScopeAggAccC],
-    arg: &mut PgCustomScanState,
-) -> Result<(), SiftError> {
-    unsafe { emit_row_ext(arg, sp, sc, ext, shape, key, bucket, grain, gkey, ov, on, has_rows, aggs) }
+    unsafe { eq2_coll(&mut *g.eq, g.coll, a, b) }
 }
 
 pub unsafe fn eval_derived_dim(
@@ -204,7 +170,7 @@ pub unsafe fn eval_derived_dim(
         }
     }
     unsafe { crate::scope::exec::run::pg::two_slot_op(dd.slot.cast(), 0, 1, 0)? };
-    let (mut res, isnull) = unsafe { crate::scope::exec::run::pg::eval_expr(dd.state.cast(), dd.ectx.cast())? };
+    let (mut res, isnull) = unsafe { crate::scope::exec::run::pg::eval_expr(&mut *dd.state, &mut *dd.ectx)? };
     let grp = unsafe { &*ext.groups.add(slot) };
     if !isnull && !grp.typbyval {
         res = unsafe { datum_copy(res, false, grp.typlen)?.0 };

@@ -12,7 +12,7 @@ use crate::f2::scope::store::delta::serve::{key_cube, window_cube};
 use crate::f2::scope::store::over::core::CSiftF2sSink;
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, date_utc_bucket_safe};
 use crate::scope::exec::run::pg::{
-    pg_pfree, scope_entity_month_cube, scope_root_ordinal_checked, scube_distinct, scube_dset_ids,
+    PfreeGuard, scope_entity_month_cube, scope_root_ordinal_checked, scube_distinct, scube_dset_ids,
     scube_flatten_leaves, scube_free, scube_merge, scube_take_out,
 };
 use crate::scope::store::structs::ScopeHandle;
@@ -292,13 +292,13 @@ where
                                     Ok(ok)
                                 };
                                 scube_free(&mut *gc);
-                                pg_pfree(gc);
+                                drop(PfreeGuard(gc));
                                 match take_res {
                                     Ok(tok) => ok = tok,
                                     Err(e) => {
                                         if !ac.is_null() {
                                             scube_free(&mut *ac);
-                                            pg_pfree(ac);
+                                            drop(PfreeGuard(ac));
                                         }
                                         return Err(e);
                                     }
@@ -307,7 +307,7 @@ where
                             if !ac.is_null() {
                                 let mut ac_val = *ac;
                                 let r = take_cube(&mut acc, &mut have, &mut ac_val, true);
-                                pg_pfree(ac);
+                                drop(PfreeGuard(ac));
                                 r?;
                             }
                         }

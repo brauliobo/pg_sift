@@ -111,11 +111,11 @@ impl MergeHost {
     /// # Safety
     /// `a` and `b` are values of the key type.
     pub(crate) unsafe fn compare(&self, a: Datum, b: Datum) -> Result<i32, SiftError> {
-        if self.key_cmp.is_null() {
+        let Some(key_cmp) = (unsafe { self.key_cmp.cast::<sift_pg_sys::pg::FmgrInfo>().as_mut() }) else {
             return Ok(0);
-        }
+        };
         // SAFETY: the function compares keys of this type.
-        unsafe { cmp2_c_coll(self.key_cmp, a, b) }
+        unsafe { cmp2_c_coll(key_cmp, a, b) }
     }
 
     /// Starts the sort that takes rows from now on.

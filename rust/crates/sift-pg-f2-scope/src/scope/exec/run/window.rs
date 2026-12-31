@@ -13,6 +13,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{DATEOID, TIMESTAMPOID, TIMESTAMPTZOID, USECS_PER_DAY};
 use sift_abi::sorted::sort_dedup;
+use sift_abi::{PgExprContext, PgList};
 use sift_f2_agg::scope::exec::{
     GRAIN_DAY, GRAIN_WEEK, bucket_end, bucket_start, check_date_utc_bucket_safe, eval_date_col_bound, eval_inf_bound,
     eval_tz_to_ts_dst, intersect_sorted_keys,
@@ -21,6 +22,8 @@ use sift_f2_agg::scope::merge_lookup::fmix64;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{scope_day_of, scope_month_of};
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CSiftKeyMap;
+use sift_pg_sys::pg::{ExprState, FmgrInfo, PlanState};
 use sift_scope_plan::window::shift_ts_safe;
 
 const MONTH_WINDOW_MAX: i64 = 600;
@@ -56,17 +59,17 @@ pub unsafe fn scope_key_list(
     unsafe {
         let mut named: Vec<i64> = Vec::new();
         let has_key = !key_es.is_null();
-        if has_key {
-            let (d, isnull) = eval_expr(key_es.cast(), ec)?;
+        if let Some(es) = key_es.cast::<ExprState>().as_mut() {
+            let (d, isnull) = eval_expr(es, &mut *ec.cast::<PgExprContext>())?;
             if !isnull {
                 if !array {
-                    named.push(scope_key_code(key_type, km.cast(), d)?);
+                    named.push(scope_key_code(key_type, km.cast::<CSiftKeyMap>().as_mut(), d)?);
                 } else {
                     let (_, elems, nulls, n_d) = deconstruct_array_raw(d)?;
                     for i in 0..n_d {
                         if !*nulls.add(i) {
                             let v = *elems.add(i);
-                            named.push(scope_key_code(key_type, km.cast(), v)?);
+                            named.push(scope_key_code(key_type, km.cast::<CSiftKeyMap>().as_mut(), v)?);
                         }
                     }
                     let u = sort_dedup(&mut named);
@@ -74,31 +77,27 @@ pub unsafe fn scope_key_list(
                 }
             }
         }
-        if rel_ps.is_null() {
+        let Some(rel_plan) = rel_ps.cast::<PlanState>().as_mut() else {
             return Ok(Some(ScopeKeyListOut { keys: named, kr_vals: Vec::new(), kr_nulls: Vec::new() }));
-        }
+        };
         let ng = n_group_cols.max(0) as usize;
         let mut raw_keys: Vec<i64> = Vec::with_capacity(64);
         let mut raw_v: Vec<*mut Datum> = Vec::new();
         let mut raw_n: Vec<*mut bool> = Vec::new();
-        loop {
-            let sl = child_next(rel_ps)?;
-            if sl.is_null() {
-                break;
-            }
-            let (d, isnull, typid, _, _) = slot_col(sl.cast(), 1)?;
+        while let Some(sl) = child_next(rel_plan)? {
+            let (d, isnull, typid, _, _) = slot_col(sl, 1)?;
             if isnull {
                 continue;
             }
             if raw_keys.len() == SIFT_SCOPE_KEY_REL_MAX_KEYS {
                 return Ok(None);
             }
-            raw_keys.push(scope_key_code(typid, km.cast(), d)?);
+            raw_keys.push(scope_key_code(typid, km.cast::<CSiftKeyMap>().as_mut(), d)?);
             if ng > 0 {
                 let gv = pg_alloc(ng * size_of::<Datum>(), false)?.cast::<Datum>();
                 let gn = pg_alloc(ng * size_of::<bool>(), false)?.cast::<bool>();
                 for c in 0..ng {
-                    let (cv, cn, _, len, byval) = slot_col(sl.cast(), (c + 2) as i32)?;
+                    let (cv, cn, _, len, byval) = slot_col(sl, (c + 2) as i32)?;
                     *gn.add(c) = cn;
                     *gv.add(c) = if cn { 0 } else { datum_copy(cv, byval, len)?.0 };
                 }
@@ -128,19 +127,24 @@ pub unsafe fn scope_key_list(
     }
 }
 
+#[derive(Copy, Clone, Debug)]
+pub struct KrRow<'a> {
+    pub vals: &'a [Datum],
+    pub nulls: &'a [bool],
+}
+
 #[derive(Debug)]
-pub struct KrGroup {
-    pub vals: *mut Datum,
-    pub nulls: *mut bool,
+pub struct KrGroup<'a> {
+    pub vals: &'a [Datum],
+    pub nulls: &'a [bool],
     pub keys: Vec<i64>,
 }
 
-pub unsafe fn scope_group_kr(
+pub unsafe fn scope_group_kr<'a>(
     sp: &CScopeSpec,
     keys: &[i64],
-    kr_vals: &[*mut Datum],
-    kr_nulls: &[*mut bool],
-) -> Result<Vec<KrGroup>, SiftError> {
+    kr_rows: &[KrRow<'a>],
+) -> Result<Vec<KrGroup<'a>>, SiftError> {
     unsafe {
         if keys.is_empty() {
             return Ok(Vec::new());
@@ -152,24 +156,20 @@ pub unsafe fn scope_group_kr(
         let key_rel_groups = SpecView::new(sp).key_rel_groups();
         for kg in key_rel_groups.iter().take(nkg) {
             let (eq, hash, _, _, _) = type_ops(kg.r#type)?;
-            eq_f.push(eq);
-            hash_f.push(hash);
+            eq_f.push(eq.cast::<FmgrInfo>());
+            hash_f.push(hash.cast::<FmgrInfo>());
             colls.push(kg.coll);
         }
         let ht_cap = (keys.len() * 2).next_power_of_two().max(16);
         let mask = ht_cap - 1;
         let mut ht = vec![0u32; ht_cap];
-        let mut groups: Vec<KrGroup> = Vec::new();
+        let mut groups: Vec<KrGroup<'a>> = Vec::new();
         for (i, &k) in keys.iter().enumerate() {
+            let row = kr_rows[i];
             let mut hv = 0u32;
             for c in 0..nkg {
-                let is_null = *kr_nulls[i].add(c);
-                let ch = if is_null {
-                    0x9e37_79b9u32
-                } else {
-                    let v = *kr_vals[i].add(c);
-                    hash1_coll(hash_f[c], colls[c], v)?
-                };
+                let is_null = row.nulls[c];
+                let ch = if is_null { 0x9e37_79b9u32 } else { hash1_coll(&mut *hash_f[c], colls[c], row.vals[c])? };
                 hv ^= fmix64(u64::from(ch).wrapping_add((c as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))) as u32;
             }
             let (mut h, mut found) = ((hv as usize) & mask, None);
@@ -177,17 +177,14 @@ pub unsafe fn scope_group_kr(
                 let gi = (ht[h] - 1) as usize;
                 let mut same = true;
                 for c in 0..nkg {
-                    let (n_a, n_b) = (*groups[gi].nulls.add(c), *kr_nulls[i].add(c));
+                    let (n_a, n_b) = (groups[gi].nulls[c], row.nulls[c]);
                     if n_a != n_b {
                         same = false;
                         break;
                     }
-                    if !n_b {
-                        let (va, vb) = (*groups[gi].vals.add(c), *kr_vals[i].add(c));
-                        if !eq2_coll(eq_f[c], colls[c], va, vb)? {
-                            same = false;
-                            break;
-                        }
+                    if !n_b && !eq2_coll(&mut *eq_f[c], colls[c], groups[gi].vals[c], row.vals[c])? {
+                        same = false;
+                        break;
                     }
                 }
                 if same {
@@ -200,7 +197,7 @@ pub unsafe fn scope_group_kr(
                 Some(g) => g,
                 None => {
                     let g = groups.len();
-                    groups.push(KrGroup { vals: kr_vals[i], nulls: kr_nulls[i], keys: Vec::new() });
+                    groups.push(KrGroup { vals: row.vals, nulls: row.nulls, keys: Vec::new() });
                     ht[h] = (g + 1) as u32;
                     g
                 }
@@ -246,9 +243,9 @@ fn finish_conv_bound(t: i64, ovf: i32, strat: i32, upper: bool, out: &mut i64, h
 }
 
 unsafe fn eval_bound(
-    ec: *mut c_void,
+    ec: &mut PgExprContext,
     coltype: Oid,
-    e: *mut c_void,
+    e: &mut ExprState,
     btype: Oid,
     mut strat: i32,
     upper: bool,
@@ -262,7 +259,7 @@ unsafe fn eval_bound(
             }
             strat &= !UTC_ONLY_BOUND;
         }
-        let (d, isnull) = eval_expr(e.cast(), ec)?;
+        let (d, isnull) = eval_expr(e, ec)?;
         if isnull {
             return Ok(BOUND_EMPTY);
         }
@@ -438,12 +435,10 @@ pub unsafe fn date_utc_bucket_safe(grain: u32, bucket: i32) -> Result<bool, Sift
 }
 
 pub unsafe fn month_window(
-    ec: *mut c_void,
+    mut ec: Option<&mut PgExprContext>,
     spec: &CScopeSpec,
-    lo: *const *mut c_void,
-    lo_type: *const Oid,
-    hi: *const *mut c_void,
-    hi_type: *const Oid,
+    st: &super::abi::CScopeStateTail,
+    period: usize,
     w: &mut ScopeMonthWindowC,
 ) -> Result<bool, SiftError> {
     unsafe {
@@ -464,7 +459,10 @@ pub unsafe fn month_window(
         let (lower, upper) = spec.bounds();
         for (i, &strat) in lower.iter().enumerate() {
             let mut v = 0i64;
-            let bv = eval_bound(ec, spec.time_type, *lo.add(i), *lo_type.add(i), strat, false, &mut v, None)?;
+            let at = period * lower.len() + i;
+            let Some(expr) = (*st.lo.add(at)).cast::<ExprState>().as_mut() else { return Ok(false) };
+            let Some(cx) = ec.as_deref_mut() else { return Ok(false) };
+            let bv = eval_bound(cx, spec.time_type, expr, *st.lo_type.add(at), strat, false, &mut v, None)?;
             if bv == BOUND_FALLBACK {
                 return Ok(false);
             }
@@ -476,7 +474,10 @@ pub unsafe fn month_window(
         }
         for (i, &strat) in upper.iter().enumerate() {
             let (mut v, mut hm) = (0i64, false);
-            let bv = eval_bound(ec, spec.time_type, *hi.add(i), *hi_type.add(i), strat, true, &mut v, Some(&mut hm))?;
+            let at = period * upper.len() + i;
+            let Some(expr) = (*st.hi.add(at)).cast::<ExprState>().as_mut() else { return Ok(false) };
+            let Some(cx) = ec.as_deref_mut() else { return Ok(false) };
+            let bv = eval_bound(cx, spec.time_type, expr, *st.hi_type.add(at), strat, true, &mut v, Some(&mut hm))?;
             if bv == BOUND_FALLBACK {
                 return Ok(false);
             }
@@ -502,9 +503,10 @@ pub unsafe fn month_window(
     }
 }
 
-pub unsafe fn apply_period_shift(scopes: *const sift_abi::PgList, spec0: *mut CScopeSpec, period: i32) {
-    let scopes = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<CScopeSpec>(scopes.cast()) };
-    for spec in core::iter::once(spec0).chain(scopes) {
+pub unsafe fn apply_period_shift(scopes: Option<&PgList>, spec0: &mut CScopeSpec, period: i32) {
+    let scopes_p = scopes.map_or(ptr::null(), ptr::from_ref);
+    let scopes_it = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<CScopeSpec>(scopes_p.cast()) };
+    for spec in core::iter::once(ptr::from_mut(spec0)).chain(scopes_it) {
         let spec = unsafe { &mut *spec };
         let Some(&shift) = usize::try_from(period).ok().and_then(|at| spec.period_shifts().get(at)) else {
             return;

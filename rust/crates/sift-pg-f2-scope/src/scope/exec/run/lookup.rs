@@ -21,13 +21,13 @@ struct LookupGrpType {
     coll: Oid,
     typlen: i16,
     typbyval: bool,
-    eq: *mut c_void,
-    hash: *mut c_void,
+    eq: *mut sift_pg_sys::pg::FmgrInfo,
+    hash: *mut sift_pg_sys::pg::FmgrInfo,
 }
 
 /// The rows of the lookup relation that is read now.
 pub(crate) struct LookupSource {
-    plan: *mut c_void,
+    plan: *mut sift_pg_sys::pg::PlanState,
     out_len: Vec<i16>,
     out_byval: Vec<bool>,
 }
@@ -57,8 +57,8 @@ pub(crate) struct LookupHost {
     css: *mut sift_abi::PgCustomScanState,
     spec: *const CScopeSpec,
     first_plan: i32,
-    text_eq: *mut c_void,
-    text_hash: *mut c_void,
+    text_eq: *mut sift_pg_sys::pg::FmgrInfo,
+    text_hash: *mut sift_pg_sys::pg::FmgrInfo,
     text_ok: bool,
     groups: Vec<LookupGrpType>,
     next_expr: i32,
@@ -80,8 +80,8 @@ impl LookupHost {
                 css: css_p,
                 spec,
                 first_plan: layout.ps_lookups.0,
-                text_eq,
-                text_hash,
+                text_eq: text_eq.cast(),
+                text_hash: text_hash.cast(),
                 text_ok,
                 groups: Vec::new(),
                 next_expr: layout.expr_lookup_nulls.0,
@@ -103,8 +103,8 @@ impl LookupHost {
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
             let entries = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(self.spec().map_meas.cast()).take(n);
             let text = |entry: *mut c_void| {
-                let (s, len) = list_str(entry.cast(), 2);
-                cstring_to_text(s, len as i32)
+                let s = list_str(&*entry.cast::<sift_abi::PgList>(), 2);
+                cstring_to_text(s.as_ptr().cast(), s.len() as i32)
             };
             entries.map(text).collect()
         }
@@ -115,10 +115,11 @@ impl LookupHost {
         // SAFETY: the scope has a plan and a description for each of its lookup relations.
         unsafe {
             let lk = &*self.spec().lookups.add(k);
-            let plan = list_nth(css_meta(self.css).ps_list.cast(), self.first_plan + k as i32);
+            let plan = list_nth(css_meta(self.css).ps_list.cast(), self.first_plan + k as i32)
+                .cast::<sift_pg_sys::pg::PlanState>();
             let nout = lk.nout.max(0) as usize;
             let mut source = LookupSource { plan, out_len: vec![0; nout], out_byval: vec![false; nout] };
-            let natts = output_attrs(plan.cast(), lk.nkeys, &mut source.out_len, &mut source.out_byval)?;
+            let natts = output_attrs(&mut *plan, lk.nkeys, &mut source.out_len, &mut source.out_byval)?;
             let is_text = |kind| kind != SCOPE_LKEY_DIM_INT && kind != SCOPE_LKEY_MEMBER;
             let compares = self.text_ok || !lk.keys[..lk.nkeys.max(0) as usize].iter().any(|key| is_text(key.kind));
             Ok((natts >= lk.nkeys + lk.nout && compares).then_some(source))
@@ -149,14 +150,13 @@ impl LookupHost {
             let sp = self.spec();
             let lk = &*sp.lookups.add(k);
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
-            let slot = child_next(source.plan)?;
-            if slot.is_null() {
+            let Some(slot) = child_next(&mut *source.plan)? else {
                 return Ok(LookupRead::End);
-            }
+            };
             let (mut row, mut attno) = (LookupRow::default(), 0);
             let mut column = || {
                 attno += 1;
-                slot_col(slot.cast(), attno)
+                slot_col(slot, attno)
             };
             for (j, key) in lk.keys[..lk.nkeys.max(0) as usize].iter().enumerate() {
                 let (value, isnull, typid, _, _) = column()?;
@@ -172,7 +172,7 @@ impl LookupHost {
                 if key.kind == SCOPE_LKEY_MAP_KEY && sp.map_each {
                     let mut named = false;
                     for &name in map_keys {
-                        named = named || eq2_coll(self.text_eq, key.coll, value, name)?;
+                        named = named || eq2_coll(&mut *self.text_eq, key.coll, value, name)?;
                     }
                     if !named {
                         return Ok(LookupRead::Skipped);
@@ -202,7 +202,7 @@ impl LookupHost {
                 if lg.is_key && !ok {
                     return Ok(false);
                 }
-                self.groups.push(LookupGrpType { coll: lg.coll, typlen, typbyval, eq, hash });
+                self.groups.push(LookupGrpType { coll: lg.coll, typlen, typbyval, eq: eq.cast(), hash: hash.cast() });
             }
         }
         Ok(true)
@@ -227,28 +227,30 @@ impl LookupHost {
     /// `v` is a text.
     pub(crate) unsafe fn text_hash(&self, coll: Oid, v: Datum) -> Result<u32, SiftError> {
         // SAFETY: the function hashes texts.
-        unsafe { hash1_coll(self.text_hash, coll, v) }
+        unsafe { hash1_coll(&mut *self.text_hash, coll, v) }
     }
 
     /// # Safety
     /// `a` and `b` are texts.
     pub(crate) unsafe fn text_eq(&self, coll: Oid, a: Datum, b: Datum) -> Result<bool, SiftError> {
         // SAFETY: the function compares texts.
-        unsafe { eq2_coll(self.text_eq, coll, a, b) }
+        unsafe { eq2_coll(&mut *self.text_eq, coll, a, b) }
     }
 
     /// # Safety
     /// `v` is a value of the type of group `s`.
     pub(crate) unsafe fn group_hash(&self, s: usize, v: Datum) -> Result<u32, SiftError> {
+        let fmgr = self.groups[s].hash;
         // SAFETY: the function hashes values of this type.
-        unsafe { hash1_coll(self.groups[s].hash, self.groups[s].coll, v) }
+        unsafe { hash1_coll(&mut *fmgr, self.groups[s].coll, v) }
     }
 
     /// # Safety
     /// `a` and `b` are values of the type of group `s`.
     pub(crate) unsafe fn group_eq(&self, s: usize, a: Datum, b: Datum) -> Result<bool, SiftError> {
+        let fmgr = self.groups[s].eq;
         // SAFETY: the function compares values of this type.
-        unsafe { eq2_coll(self.groups[s].eq, self.groups[s].coll, a, b) }
+        unsafe { eq2_coll(&mut *fmgr, self.groups[s].coll, a, b) }
     }
 }
 

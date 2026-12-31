@@ -1,18 +1,16 @@
 use crate::f2::scope::common::{Datum, ScopeAggAccC, SpecView};
 use crate::f2::scope::exec::map_each::EntMonthInfo;
 use crate::scope::exec::run::abi::{CSiftScopeDimExt, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
-use crate::scope::exec::run::exec::{emit_map_dim_bucket, emit_map_each_group, emit_zero_row};
+use crate::scope::exec::run::exec::{emit_map_dim_bucket, emit_zero_row};
 use crate::scope::exec::run::pg::{const_lists_equal, scube_dset_ids};
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ptr;
 use sift_abi::PgCustomScanState;
-use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
 
 pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: &CScopeSpec, i: i32, j: i32) -> bool {
-    let msv = sp.map_slot_vals;
-    unsafe { const_lists_equal(msv.cast(), i, j) }
+    unsafe { sp.map_slot_vals.cast::<sift_abi::PgList>().as_ref().is_some_and(|msv| const_lists_equal(msv, i, j)) }
 }
 
 pub(crate) fn pg_scope_ent_month_info(sc: &ScopeHandle) -> EntMonthInfo {
@@ -96,68 +94,7 @@ pub(crate) fn pg_scope_em_month_presence(
 }
 
 pub(crate) unsafe fn emit_empty_map(sp: &CScopeSpec, key: Datum, arg: &mut PgCustomScanState) -> Result<(), SiftError> {
-    if SpecView::new(sp).is_scalar() { unsafe { pg_scope_emit_zero_map(sp, key, arg) } } else { Ok(()) }
-}
-
-pub(crate) unsafe fn pg_scope_emit_zero_map(
-    sp: &CScopeSpec,
-    key: Datum,
-    arg: &mut PgCustomScanState,
-) -> Result<(), SiftError> {
-    unsafe { emit_zero_row(arg, sp, key, true) }
-}
-
-pub(crate) unsafe fn pg_scope_emit_map_each_group(
-    sc: Option<&ScopeHandle>,
-    sp: &CScopeSpec,
-    w: Option<&ScopeMonthWindowC>,
-    grain: u32,
-    d1m: i32,
-    key: Datum,
-    month: i32,
-    c: &SiftScopeCubeAccC,
-    use_c: &SiftScopeCubeAccC,
-    ngroups: i32,
-    grp_rep_g: i32,
-    use_attno: i32,
-    nslots_in_g: i32,
-    grp_dist_g: u64,
-    kr_vals: &[Datum],
-    kr_nulls: &[bool],
-    merged_keys: i64,
-    member_key_datum: Datum,
-    arg: &mut PgCustomScanState,
-    inexact: &mut bool,
-    emitted_out: &mut bool,
-) -> Result<(), SiftError> {
-    let mut inex = *inexact;
-    let res = unsafe {
-        emit_map_each_group(
-            arg,
-            sc,
-            sp,
-            w,
-            grain,
-            d1m,
-            key,
-            month,
-            c,
-            use_c,
-            ngroups,
-            grp_rep_g,
-            use_attno,
-            nslots_in_g,
-            grp_dist_g,
-            kr_vals,
-            kr_nulls,
-            merged_keys,
-            member_key_datum,
-            &mut inex,
-        )
-    };
-    *inexact |= inex;
-    *emitted_out = res?;
-    Ok(())
+    if SpecView::new(sp).is_scalar() { unsafe { emit_zero_row(arg, sp, key, true) } } else { Ok(()) }
 }
 
 pub(crate) fn pg_scope_dim_filter_and_group_dims(sp: &CScopeSpec, fdims: &mut [i32], gdims: &mut [i32]) {
