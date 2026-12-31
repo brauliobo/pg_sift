@@ -355,7 +355,8 @@ SELECT sift._test_guard(0) - :before AS dropped_with_context;
 
 -- A destructor that raises in a reset is a warning, and its error fails the transaction that goes on, not the next one.
 SELECT sift._test_guard(29) AS guard_failed;
-WARNING:  division by zero
+WARNING:  sift: the cleanup of a memory context failed
+DETAIL:  division by zero
 ERROR:  division by zero
 SELECT sift._test_guard(2) AS usable;
  usable 

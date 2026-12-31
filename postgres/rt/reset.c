@@ -22,14 +22,9 @@ static void release_on_reset(void *arg) {
 extern void sift_rs_release_failed(SiftStatus st, const SiftErrBuf *err, bool live);
 
 static void warn_of_release(const SiftErrBuf *err) {
-	ErrorData	warning;
-	if (err->report == NULL) {
-		ereport(WARNING, (errmsg("%s", err->msg)));
-		return;
-	}
-	warning = *(const ErrorData *) err->report;
-	warning.elevel = WARNING;
-	ThrowErrorData(&warning);
+	const ErrorData *e = err->report;
+	ereport(WARNING, (errcode(e != NULL ? e->sqlerrcode : ERRCODE_WARNING), errmsg("sift: the cleanup of a memory context failed"),
+					  errdetail("%s", e != NULL ? e->message : err->msg)));
 }
 
 static void release_on_reset(void *arg) {
