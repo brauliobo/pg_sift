@@ -50,7 +50,7 @@ pub(crate) unsafe fn sift_pg_collect_derived_oids(
 pub unsafe extern "C" fn sift_rs_f2b_lin_visit_cb(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<LinVisitCtx>();
-        let open = || Ok(OpenRel::existing_index(c.oid, LockMode::ACCESS_SHARE)?);
+        let open = || Ok(OpenRel::<sift_pg_base::pg::IndexRel>::existing(c.oid, LockMode::ACCESS_SHARE)?);
         let Some(index) = crate::pg_result_val(c.base.cast(), open) else {
             return;
         };
@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_pg_visit_derived_summary(
 }
 pub unsafe extern "C" fn sift_rs_f2b_preagg_floor_cb(arg: *mut c_void) {
     let c = unsafe { &mut *arg.cast::<PreaggFloorCtx>() };
-    let open = || Ok(OpenRel::existing_index(c.oid, LockMode::ACCESS_SHARE)?);
+    let open = || Ok(OpenRel::<sift_pg_base::pg::IndexRel>::existing(c.oid, LockMode::ACCESS_SHARE)?);
     let Some(index) = (unsafe { crate::pg_result_val(ptr::null_mut(), open) }) else {
         return;
     };

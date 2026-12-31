@@ -67,7 +67,6 @@
 12	fn	has_deleted_in
 9	fn	heap_sift_up
 2	fn	worker_of_db
-7	struct	BackendRelHold
 9	struct	CMaintCursor
 26	struct	CMaintHistoryEntry
 8	struct	CMaintRelState

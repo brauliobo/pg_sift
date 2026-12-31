@@ -275,7 +275,9 @@
 12	fn	sift_f2s_absorb
 54	fn	sift_f2s_added_rows
 13	fn	sift_f2s_build_pairs
+16	fn	sift_f2s_cfg_options
 12	fn	sift_f2s_commit_scopes
+14	fn	sift_f2s_commit_scopes_cas
 8	fn	sift_f2s_cursor_find
 10	fn	sift_f2s_cursor_part
 11	fn	sift_f2s_derived_readiness
@@ -287,10 +289,13 @@
 11	fn	sift_f2s_foreach_summary
 13	fn	sift_f2s_gone_cache_has
 15	fn	sift_f2s_gone_cube
+15	fn	sift_f2s_granule_elems
+10	fn	sift_f2s_index_attrs
 17	fn	sift_f2s_input_slice_budget
 12	fn	sift_f2s_key_map
 12	fn	sift_f2s_lazy_slot_load
 10	fn	sift_f2s_lineage_has_consumers
+15	fn	sift_f2s_lineage_has_folded
 11	fn	sift_f2s_lineage_retired_lossless
 16	fn	sift_f2s_lists_want
 14	fn	sift_f2s_map_accum_cells
@@ -309,8 +314,11 @@
 13	fn	sift_f2s_members_cubes
 7	fn	sift_f2s_object_pairs
 15	fn	sift_f2s_overlay_open
+15	fn	sift_f2s_plan_deltas_unread
+11	fn	sift_f2s_predicate_col
 12	fn	sift_f2s_px_may_hit
 10	fn	sift_f2s_readiness_memo
+19	fn	sift_f2s_refresh_parts
 11	fn	sift_f2s_replacements
 7	fn	sift_f2s_reserve_publication
 8	fn	sift_f2s_rowset_sink
@@ -381,6 +389,8 @@
 11	fn	sift_preagg_same_cube
 96	fn	sift_preagg_try_fold_cd_delta
 26	fn	sift_preagg_v2_add_selected
+30	fn	sift_preagg_v2_copy_granule
+16	fn	sift_preagg_v2_join
 12	fn	sift_preagg_v2_remap_images
 6	fn	sift_preagg_want_predicate
 9	fn	sift_rs_f2a_dayblock_unpack_mask
@@ -414,6 +424,8 @@
 9	fn	sift_scope_monthmap_bucket_granules
 13	fn	sift_scope_part_blocks
 15	fn	sift_scope_pck2_cursor_lookup
+11	fn	sift_scope_plan_synopsis_build
+14	fn	sift_scope_relocate_tail
 13	fn	sift_scope_root_read
 13	fn	sift_scope_storage_open
 12	fn	sift_scope_storage_publish

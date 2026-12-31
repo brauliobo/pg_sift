@@ -69,6 +69,7 @@
 10	fn	split_dim_op_args
 7	fn	target_has
 8	fn	var_info
+7	struct	CBlockReq
 9	struct	CCcPolicy
 5	struct	CCopySlice
 7	struct	CDictsEntry

@@ -62,7 +62,6 @@
 7	fn	cc_stamp_read_try
 8	fn	cd_fold_page_read_try
 6	fn	cd_invariant_fail
-5	fn	cd_xid_did_abort
 3	fn	cleanup_on_error
 8	fn	coarse_modes
 8	fn	col_isnull_slice

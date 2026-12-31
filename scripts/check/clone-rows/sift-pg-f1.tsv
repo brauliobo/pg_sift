@@ -17,7 +17,7 @@
 9	block	sift_rs_cseg_point_stream_open
 14	block	sift_rs_test_unit_cube_damage
 10	block	sift_rs_test_unit_run_damage
-9	block	slot_own_rs
+14	block	slot_own_rs
 9	block	vals_put_inner
 1	const	ACCESS_SHARE_I
 1	const	ARENA_SLOTS
@@ -26,7 +26,6 @@
 1	const	BELOW_STRICT
 1	const	CHAIN_TRIES
 1	const	COL_STRAT_STARTS_WITH
-1	const	DICT_BYTES
 1	const	F8_INT_LIM
 1	const	GORD_SKIP_MIN
 1	const	HOST
@@ -88,7 +87,11 @@
 4	fn	attribute_name
 3	fn	bit_clear
 3	fn	bit_get
+4	fn	bit_is_set
+4	fn	bit_is_set
+4	fn	bit_is_set
 3	fn	bit_test
+4	fn	bitmap_test
 3	fn	bound_from_c
 3	fn	bound_to_c
 10	fn	bt_commute
@@ -124,7 +127,6 @@
 2	fn	def_arrlen_lane
 17	fn	default
 3	fn	dir_ndocs
-3	fn	dir_pressure_rs
 2	fn	doc_type
 1	fn	drop
 2	fn	entry_key
@@ -142,7 +144,7 @@
 7	fn	gkept_drop
 16	fn	gord_keys
 27	fn	gord_window
-11	fn	group_locate_rs
+10	fn	group_locate_rs
 3	fn	gscan_cursor_rs
 3	fn	hash_combine64
 7	fn	hash_u32
@@ -162,8 +164,8 @@
 3	fn	keys
 2	fn	keys_begin
 8	fn	lane_lock_tail_try
-10	fn	layout_adopt_rs
-5	fn	layout_check_rs
+6	fn	layout_adopt_rs
+4	fn	layout_check_rs
 4	fn	list_pair
 4	fn	live_read_byte_at
 6	fn	log_victim_key
@@ -185,7 +187,8 @@
 7	fn	raise_damage_index
 7	fn	raise_ereport
 15	fn	rc_offer_c_tramp
-5	fn	rdr_vis_sb_cb
+6	fn	rdr_vis_pg_cb
+7	fn	rdr_vis_sb_cb
 7	fn	read_buf_op
 4	fn	read_choices_init
 11	fn	read_sel_impl
@@ -220,7 +223,6 @@
 6	fn	sift_cache_room
 6	fn	sift_cache_room
 19	fn	sift_cchunk_tag_bits
-3	fn	sift_col_bit_test
 14	fn	sift_col_index_attno_in
 10	fn	sift_col_log_header
 14	fn	sift_col_net_write
@@ -308,15 +310,16 @@
 7	fn	sift_rs_f1_idx_seg_elem_count
 7	fn	sift_rs_f1_idx_seg_hist
 9	fn	sift_rs_f1_idx_seg_range_count
-13	fn	sift_rs_f1_load_subxact_event
+4	fn	sift_rs_f1_idx_unit_rows
+11	fn	sift_rs_f1_load_subxact_event
 8	fn	sift_rs_f1_maint_set_flag
-14	fn	sift_rs_f1_pwb_merge
-12	fn	sift_rs_f1_rdr_live
+13	fn	sift_rs_f1_pwb_merge
+6	fn	sift_rs_f1_rdr_live
 11	fn	sift_rs_f1_rdr_seg_hist
 7	fn	sift_rs_f1_rdr_unit_agg
-18	fn	sift_rs_f1_rdr_unit_head
+17	fn	sift_rs_f1_rdr_unit_head
 7	fn	sift_rs_f1_rdr_unit_presence
-5	fn	sift_rs_f1_rdr_vet_needed
+14	fn	sift_rs_f1_rdr_vet
 1	fn	sift_rs_f1_relcache_evict
 6	fn	sift_rs_f1_relcache_exit_begin
 7	fn	sift_rs_f1_relcache_lookup
@@ -367,6 +370,7 @@
 2	fn	typed_leaf
 6	fn	vec_class
 12	fn	vis_blocks_av_try
+11	fn	with_cseg_in
 12	fn	with_open_seg
 5	fn	xid_is_current
 4	fn	xlog_abort
@@ -381,7 +385,6 @@
 5	struct	CSiftFreeExtent
 5	struct	CSiftLaneData
 5	struct	CSiftLanePageHead
-5	struct	CSiftSrcBuf
 5	struct	CSiftTombChan
 7	struct	CSiftTombHdr
 5	struct	CSiftTombKeys
@@ -392,6 +395,9 @@
 15	struct	ColViewC
 37	struct	F1ColFormatOpsC
 9	struct	F1OrderOpsC
+10	struct	F1ParLeader
+12	struct	F1ParWorker
+27	struct	F1TblRel
 6	struct	HearPlanC
 12	struct	KeystoreDropStats
 6	struct	MirrorHeaderC
@@ -446,6 +452,7 @@
 29	struct	SiftStoreParOpsC
 12	struct	SiftStoreSchemaC
 5	struct	SiftStrViewC
+8	struct	SiftTblPageHdr
 8	struct	SiftTextQualC
 5	struct	SiftTombChanC
 5	struct	SiftTombMemoC

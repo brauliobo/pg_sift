@@ -41,13 +41,8 @@
 6	fn	cat_lookup_oid
 3	fn	close
 8	fn	core_ereport
-4	fn	core_tranche_new
-4	fn	core_tranche_register
 7	fn	dlist_push_tail
 22	fn	dsm_code_id
-3	fn	dsm_host_addin_lock
-5	fn	dsm_host_addin_unlock
-7	fn	dsm_host_raise_invariant
 3	fn	from
 3	fn	has_job
 10	fn	hash_search
@@ -60,10 +55,8 @@
 3	fn	is_mvcc_snap
 6	fn	job_prepare
 1	fn	keep_datum_result
-6	fn	leaf_find
 1	fn	lease_pages_take
 33	fn	mutate_impl
-3	fn	on_unpin
 9	fn	par_cv_prep
 3	fn	prog_xact_cb
 4	fn	put
@@ -91,7 +84,9 @@
 14	fn	sift_col_numeric_wide_key
 10	fn	sift_create_index
 8	fn	sift_create_trigger
-18	fn	sift_cseg_gordh_grew
+3	fn	sift_cseg_dict_heavy
+2	fn	sift_cseg_dict_nokeep
+4	fn	sift_cseg_dict_spent
 11	fn	sift_depend
 15	fn	sift_depend_expr
 15	fn	sift_dsm_entry

@@ -91,7 +91,8 @@ fn open_summary(rel: *mut HostRel, oid: u32) -> Result<*mut HostRel, SiftError> 
     if oid == INVALID_OID {
         return Ok(rel);
     }
-    Ok(OpenRel::existing_index(oid, LockMode::ACCESS_SHARE)?.map_or(ptr::null_mut(), OpenRel::into_raw))
+    Ok(OpenRel::<sift_pg_base::pg::IndexRel>::existing(oid, LockMode::ACCESS_SHARE)?
+        .map_or(ptr::null_mut(), OpenRel::into_raw))
 }
 pub unsafe extern "C" fn sift_f2_scope_plan_keymap(rel: *mut HostRel, summary_oid: u32, ord: i32) -> *mut CSiftKeyMap {
     unsafe {
