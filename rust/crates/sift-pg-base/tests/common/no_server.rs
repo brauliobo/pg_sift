@@ -1,7 +1,7 @@
 //! For a test program without a server: it makes no memory context, and no error of PostgreSQL can come up.
 
 #[path = "no_report.rs"]
-mod no_report;
+pub mod no_report;
 
 use core::ffi::c_void;
 

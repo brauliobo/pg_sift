@@ -119,7 +119,7 @@ pub use gateway::{
     palloc0_in_checked, pstrdup_bytes_in_checked, pstrdup_checked, pstrdup_in_checked, repalloc_checked,
 };
 #[cfg(feature = "host-pg")]
-pub use guard::{Pg, guard, guard_with};
+pub use guard::{Pg, guard, guard_with, while_library_starts};
 #[cfg(feature = "host-pg")]
 pub use heavy_lock::{HeavyLock, HeldHeavyLock, PartLock};
 #[cfg(feature = "host-pg")]

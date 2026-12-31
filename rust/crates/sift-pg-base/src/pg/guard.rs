@@ -1,4 +1,6 @@
+use core::ffi::c_void;
 use core::marker::PhantomData;
+use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use sift_abi::{SiftErrBuf, SiftStatus};
 
@@ -6,6 +8,21 @@ use super::caught::{PgError, fail_with_kept_panic};
 
 unsafe extern "C-unwind" {
     fn sift_guard(body: unsafe extern "C-unwind" fn(*mut u8), arg: *mut u8, err: *mut SiftErrBuf) -> SiftStatus;
+    /// Null before this process becomes a backend and after it has left shared memory. Only its main thread writes it.
+    #[link_name = "MyProc"]
+    safe static BACKEND: AtomicPtr<c_void>;
+}
+
+static LIBRARY_STARTS: AtomicBool = AtomicBool::new(false);
+
+/// Runs the start of the library, where [`guard`] also works in a server process that is not a backend yet.
+///
+/// # Safety
+/// While the server preloads the library, `body` must call nothing that reads shared memory or the state of a backend.
+pub unsafe fn while_library_starts(body: impl FnOnce()) {
+    LIBRARY_STARTS.store(BACKEND.load(Ordering::Relaxed).is_null(), Ordering::Relaxed);
+    body();
+    LIBRARY_STARTS.store(false, Ordering::Relaxed);
 }
 
 /// Shows that a [`guard_with`] catches a PostgreSQL error raised here.
@@ -42,6 +59,10 @@ unsafe extern "C-unwind" {
 pub struct Pg<'g>(PhantomData<(fn(&'g ()) -> &'g (), *mut ())>);
 
 /// Runs `body` and returns a PostgreSQL error raised in it as [`PgError`].
+///
+/// It refuses to run `body` in a process without a backend: while the server preloads the library, in the main process
+/// of the server, and after a backend has left shared memory. So a safe function that calls PostgreSQL through a guard
+/// may read what every backend has.
 ///
 /// The current memory context, resource owner, error context stack and interrupt holdoff counts are
 /// then what they were on entry. Locks, pins and other resources that `body` took stay with the
@@ -115,6 +136,9 @@ unsafe fn guard_raw(body: unsafe extern "C-unwind" fn(*mut u8), arg: *mut u8) ->
             "a destructor called PostgreSQL while its memory context was being reset",
         )
         .into());
+    }
+    if BACKEND.load(Ordering::Relaxed).is_null() && !LIBRARY_STARTS.load(Ordering::Relaxed) {
+        return Err(sift_host::SiftError::invariant("PostgreSQL was called in a process that is not a backend").into());
     }
     let mut buf = sift_abi::SiftErrBufUninit::new();
     // SAFETY: the caller upholds the contract of `body`, and nothing else runs between the error and its reader.

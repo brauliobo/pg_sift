@@ -673,8 +673,11 @@ pub unsafe fn core_callback(host: &'static crate::RuntimeHost, id: u32, a: *mut 
     unsafe {
         match CoreCallback::from_raw(id) {
             Some(CoreCallback::Initialize) => {
-                (host.register)();
-                pg_init_core(host);
+                // SAFETY: the start defines settings and hooks and reads no shared memory while it is preloaded.
+                sift_pg_base::pg::while_library_starts(|| {
+                    (host.register)();
+                    pg_init_core(host);
+                });
                 0
             }
             Some(CoreCallback::InitSharedDirectory) => {
