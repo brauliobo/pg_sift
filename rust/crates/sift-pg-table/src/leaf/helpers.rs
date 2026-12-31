@@ -1,8 +1,7 @@
 use crate::common::INVALID_BLOCK_NUMBER;
 use crate::f2::dml::sift_rs_tbl_f2_tid_next;
 use crate::f2::gcache_fb::sift_rs_f2_locate_cached_read;
-use crate::host::dsm_host_code_id as sift_dsm_host_code_id;
-use crate::host::{sift_r3_del_manifest_find_entry_try, sift_rs_dsm_find_build, sift_rs_dsm_try};
+use crate::host::{dsm_find, dsm_try, sift_r3_del_manifest_find_entry_try};
 use crate::leaf::{CSiftF2PgIo, d_op, sift_f2_pg_rel_info, vm_op};
 use crate::types::{CSiftF2Loc, CSiftPartitionEntry};
 use core::ffi::{CStr, c_void};
@@ -109,23 +108,21 @@ pub fn cd_check_dsm_fail(pat: &CStr) -> Result<(), SiftError> {
 pub fn cd_stage_get_cd(ts: *mut crate::types::CTxnStage) -> Result<*mut c_void, SiftError> {
     Ok(crate::leaf::cd_txn_stage_get_host(unsafe { &*ts }).cast())
 }
-pub fn dsm_attach_or_create(
-    name: *const core::ffi::c_char,
+/// The shared table `name`, or null when there is none or it could not be attached.
+///
+/// # Safety
+/// `init` must make a valid table from `size` zeroed bytes.
+pub unsafe fn dsm_attach_or_create(
+    name: &CStr,
     size: usize,
     init: unsafe extern "C" fn(*mut c_void, *mut c_void),
     create: bool,
 ) -> *mut c_void {
-    unsafe {
-        let mut raw = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        if create {
-            let _ = sift_rs_dsm_try(name, size, init, false, 0, &mut raw, &mut eb);
-        } else {
-            let build = sift_dsm_host_code_id();
-            let _ = sift_rs_dsm_find_build(name, build, ptr::null_mut(), &mut raw, &mut eb);
-        }
-        raw
+    if create {
+        // SAFETY: as the caller promises.
+        return unsafe { dsm_try(name, size, init) }.unwrap_or(ptr::null_mut());
     }
+    dsm_find(name).ok().flatten().map_or(ptr::null_mut(), |(at, _)| at)
 }
 pub fn find_manifest_entry_res(
     rel: *mut HostRel,

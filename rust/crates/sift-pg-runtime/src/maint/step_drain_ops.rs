@@ -8,7 +8,8 @@ use super::{
 };
 use crate::crt::dispatch::sift_xact_touch;
 use crate::crt::errctx_extlock::{sift_errctx_pop, sift_errctx_push};
-use crate::csys::dsmreg_entry::sift_dsm_find_build;
+use crate::csys::dsmreg_entry::{c_str, raised};
+use crate::csys::shm_dsmreg::find;
 use crate::maint::core::{
     CMaintOpsHead, sift_maint_lock, sift_maint_unlock, sift_mops_cut_free_end, sift_mops_open_maintain,
 };
@@ -259,8 +260,8 @@ pub fn sift_maint_check_worker_build() {
             return;
         }
         if *build != 0 {
-            let inc = sift_dsm_find_build(c"sift_maint".as_ptr(), build, ptr::null_mut());
-            if !inc.is_null() && (*inc.cast::<AtomicU32>()).swap(1, Ordering::AcqRel) != 0 {
+            let table = raised(None, || find(c"sift_maint", c_str(build)));
+            if table.is_some_and(|(at, _)| (*at.cast::<AtomicU32>()).swap(1, Ordering::AcqRel) != 0) {
                 let _ = maintenance_reads::proc_exit(0);
                 return;
             }

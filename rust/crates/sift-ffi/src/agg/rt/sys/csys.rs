@@ -5,7 +5,7 @@ use sift_pg_base::pg::{OnRelation, pg_try_call};
 pub const SYS_CSYS: SysCsysHooks = SysCsysHooks {
     sift_par_pool_threads: crate::sys::csys::par_pool::sift_par_pool_threads,
     sift_par_pool_usable: crate::sys::csys::par_pool::sift_par_pool_usable,
-    sift_dsm_note_mapped_bytes: crate::sys::csys::shm_dsmreg::sift_dsm_note_mapped_bytes,
+    note_mapped_bytes: crate::sys::csys::shm_dsmreg::note_mapped_bytes,
     sift_store_ops_any: crate::sys::csys::store::sift_store_ops_any,
     sift_store_ops_at: {
         extern "C" fn sift_store_ops_at(a0: core::ffi::c_int) -> *const sift_abi::handles::SiftStoreOps {

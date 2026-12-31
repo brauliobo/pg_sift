@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 /// Frozen directory layout magic (`"SIFT"`).
 pub const DSM_DIR_MAGIC: u32 = 0x5349_4654;
-/// Frozen number of slots in the shared directory.
+/// Frozen number of entries in the shared directory.
 pub const DSM_DIR_ENTRIES: usize = 1024;
 /// Maximum byte length (including NUL) of a shared table name.
 pub const DSM_NAME_LEN: usize = 40;
@@ -27,18 +27,46 @@ pub const DSM_DIR_WARM_BITS: u32 = DSM_DIR_WARM_DSA | DSM_DIR_WARM_LEDGER;
 /// Number of dynamic mapped-byte side-table entries.
 pub const DSM_DYN_MAX: usize = 8;
 
-/// Frozen 72-byte directory entry matching C `DirEnt` in `dsmreg.c`.
+/// A C string in shared memory that a process may read while another one writes it.
+#[repr(transparent)]
+#[derive(Debug)]
+pub struct SharedName<const WORDS: usize>([AtomicU64; WORDS]);
+
+impl<const WORDS: usize> SharedName<WORDS> {
+    /// The bytes before the NUL.
+    pub fn text(&self) -> impl Iterator<Item = u8> + '_ {
+        self.0.iter().flat_map(|word| word.load(Ordering::Relaxed).to_ne_bytes()).take_while(|&b| b != 0)
+    }
+
+    pub fn is(&self, name: &[u8]) -> bool {
+        self.text().eq(name.iter().copied())
+    }
+
+    /// Keeps what fits before the NUL.
+    pub fn set(&self, name: &[u8]) {
+        let mut bytes = name.iter().copied().take(WORDS * 8 - 1).chain(core::iter::repeat(0));
+        for word in &self.0 {
+            word.store(u64::from_ne_bytes(core::array::from_fn(|_| bytes.next().unwrap_or(0))), Ordering::Relaxed);
+        }
+    }
+
+    pub fn as_ptr(&self) -> *const u8 {
+        self.0.as_ptr().cast()
+    }
+}
+
+/// Directory entry of 72 bytes. The holder of the exclusive lock changes it; `users` changes at any time.
 #[repr(C)]
 #[derive(Debug)]
 pub struct DsmDirEnt {
-    pub name: [u8; DSM_NAME_LEN],
-    pub build: [u8; crate::SIFT_DSM_CODE_ID_BYTES],
-    pub size: u64,
-    pub handle: u32,
+    pub name: SharedName<{ DSM_NAME_LEN / 8 }>,
+    pub build: SharedName<{ crate::SIFT_DSM_CODE_ID_BYTES / 8 }>,
+    pub size: AtomicU64,
+    pub handle: AtomicU32,
     pub users: AtomicU32,
 }
 
-/// Frozen shared directory matching C `Dir` in `dsmreg.c`.
+/// The shared directory. All-zero bytes are a directory that nobody has set up.
 #[repr(C)]
 #[derive(Debug)]
 pub struct DsmDir {
@@ -47,11 +75,11 @@ pub struct DsmDir {
     pub ent: [DsmDirEnt; DSM_DIR_ENTRIES],
 }
 
-/// Dynamic DSA mapped-byte side-table entry matching C `DsmDynBytes`.
+/// The bytes that a table has mapped besides its segment.
 #[repr(C)]
 #[derive(Debug)]
 pub struct DsmDynBytes {
-    pub name: [u8; DSM_NAME_LEN],
+    pub name: SharedName<{ DSM_NAME_LEN / 8 }>,
     pub bytes: AtomicU64,
 }
 
@@ -60,33 +88,46 @@ const _: () = {
     assert!(core::mem::size_of::<DsmDir>() == 8 + 72 * DSM_DIR_ENTRIES);
 };
 
-/// Returns the NUL-terminated prefix slice of a fixed C string buffer.
-#[inline]
-pub fn cbuf_bytes(buf: &[u8]) -> &[u8] {
-    &buf[..buf.iter().position(|&b| b == 0).unwrap_or(buf.len())]
-}
-
-/// Copies `src` into fixed C string buffer `dst`, always NUL-terminating.
-#[inline]
-pub fn cbuf_copy(dst: &mut [u8], src: &[u8]) {
-    if dst.is_empty() {
-        return;
+impl DsmDirEnt {
+    /// The segment of the table, or `None` when the entry is free.
+    pub fn segment(&self) -> Option<u32> {
+        Some(self.handle.load(Ordering::Relaxed)).filter(|&handle| handle != DSM_HANDLE_INVALID)
     }
-    let max_copy = dst.len() - 1;
-    let copy_len = src.len().min(max_copy);
-    dst[..copy_len].copy_from_slice(&src[..copy_len]);
-    dst[copy_len] = 0;
+
+    pub fn is_idle(&self) -> bool {
+        self.users.load(Ordering::Relaxed) == 0
+    }
+
+    /// Whether a process uses the table, besides the bits that keep it warm.
+    pub fn is_mapped(&self) -> bool {
+        self.users.load(Ordering::Relaxed) & !DSM_DIR_WARM_BITS != 0
+    }
+
+    /// Whether this is a table without users that nobody will ask for again: of another build, or of another size
+    /// than the table `name` has now.
+    pub fn is_stale(&self, name: &[u8], build: &[u8], size: u64) -> bool {
+        self.segment().is_some()
+            && self.is_idle()
+            && (!self.build.is(build) || (self.name.is(name) && self.size.load(Ordering::Relaxed) != size))
+    }
+
+    pub fn free(&self) {
+        self.handle.store(DSM_HANDLE_INVALID, Ordering::Relaxed);
+    }
+
+    pub fn fill(&self, name: &[u8], build: &[u8], size: u64, handle: u32) {
+        self.name.set(name);
+        self.build.set(build);
+        self.size.store(size, Ordering::Relaxed);
+        self.handle.store(handle, Ordering::Relaxed);
+    }
 }
 
 impl DsmDir {
-    /// Initializes a freshly allocated shared directory segment.
-    pub fn init(&mut self) {
-        self.pad = 0;
-        for e in &mut self.ent {
-            e.name = [0u8; DSM_NAME_LEN];
-            e.build = [0u8; crate::SIFT_DSM_CODE_ID_BYTES];
-            e.size = 0;
-            e.handle = DSM_HANDLE_INVALID;
+    /// Makes an empty directory. Processes accept it when the magic is written, which comes last.
+    pub fn init(&self) {
+        for e in &self.ent {
+            e.fill(b"", b"", 0, DSM_HANDLE_INVALID);
             e.users.store(0, Ordering::Relaxed);
         }
         self.magic.store(DSM_DIR_MAGIC, Ordering::Release);
@@ -102,72 +143,26 @@ impl DsmDir {
         self.magic.load(Ordering::Acquire) == 0
     }
 
-    /// Finds an active entry matching `(name, build)` and optional `size`
-    /// (`size == 0` matches any size), scanning at most `limit` slots.
-    pub fn find_index(&self, name: &[u8], build: &[u8], size: u64, limit: usize) -> Option<usize> {
-        self.ent[..limit.min(DSM_DIR_ENTRIES)].iter().position(|e| {
-            e.handle != DSM_HANDLE_INVALID
-                && (size == 0 || e.size == size)
-                && cbuf_bytes(&e.name) == name
-                && cbuf_bytes(&e.build) == build
+    /// Finds the table `(name, build)` in the first `limit` entries. A `size` of 0 matches every size.
+    pub fn find(&self, name: &[u8], build: &[u8], size: u64, limit: usize) -> Option<&DsmDirEnt> {
+        self.ent.iter().take(limit).find(|e| {
+            e.segment().is_some()
+                && (size == 0 || e.size.load(Ordering::Relaxed) == size)
+                && e.name.is(name)
+                && e.build.is(build)
         })
     }
 
-    /// Picks a free slot or an idle (`users == 0`) slot within `limit`.
-    /// Returns `Some((index, Some(evicted_handle)))` if an idle slot must be
-    /// unpinned first, `Some((index, None))` for an already-free slot, or
-    /// `None` if all slots are mapped.
-    pub fn claim_slot(&self, limit: usize) -> Option<(usize, Option<u32>)> {
-        let n = limit.min(DSM_DIR_ENTRIES);
-        let mut idle: Option<(usize, u32)> = None;
-        for i in 0..n {
-            let e = &self.ent[i];
-            if e.handle == DSM_HANDLE_INVALID {
-                return Some((i, None));
-            }
-            if idle.is_none() && e.users.load(Ordering::Relaxed) == 0 {
-                idle = Some((i, e.handle));
-            }
-        }
-        idle.map(|(idx, handle)| (idx, Some(handle)))
+    /// A free entry of the first `limit`, or else one that no process uses. `None` when all are in use.
+    pub fn claim(&self, limit: usize) -> Option<&DsmDirEnt> {
+        let entries = || self.ent.iter().take(limit);
+        entries().find(|e| e.segment().is_none()).or_else(|| entries().find(|e| e.is_idle()))
     }
 
-    /// Checks whether all entries of `build` have zero non-warm users; if so,
-    /// fills `out_indices` with every warm-retained slot belonging to `build`
-    /// and returns `Some(count)`. Returns `None` if any backend still maps an
-    /// entry of `build`.
-    pub fn collect_idle_warm_build(&self, build: &[u8], dst_indices: &mut [usize; DSM_DIR_ENTRIES]) -> Option<usize> {
-        let mut n = 0usize;
-        for (i, e) in self.ent.iter().enumerate() {
-            if e.handle == DSM_HANDLE_INVALID || cbuf_bytes(&e.build) != build {
-                continue;
-            }
-            let users = e.users.load(Ordering::Relaxed);
-            if (users & !DSM_DIR_WARM_BITS) != 0 {
-                return None;
-            }
-            if users != 0 {
-                dst_indices[n] = i;
-                n += 1;
-            }
-        }
-        Some(n)
-    }
-
-    /// Tests whether slot `idx` is an unmapped stale entry that `dir_reap`
-    /// should immediately unpin (when `users == 0` and either another build or
-    /// same build + same name + different size).
-    pub fn is_plain_reapable(&self, idx: usize, name: &[u8], build: &[u8], size: u64) -> bool {
-        let e = &self.ent[idx];
-        if e.handle == DSM_HANDLE_INVALID {
-            return false;
-        }
-        let users = e.users.load(Ordering::Relaxed);
-        if users != 0 {
-            return false;
-        }
-        let stale_build = cbuf_bytes(&e.build) != build;
-        stale_build || (cbuf_bytes(&e.name) == name && e.size != size)
+    /// The entries of `build` that are only kept warm, or none while a process still uses a table of `build`.
+    pub fn idle_warm_build(&self, build: &[u8]) -> Vec<&DsmDirEnt> {
+        let tables = || self.ent.iter().filter(|e| e.segment().is_some() && e.build.is(build));
+        if tables().any(DsmDirEnt::is_mapped) { Vec::new() } else { tables().filter(|e| !e.is_idle()).collect() }
     }
 }
 
@@ -246,13 +241,11 @@ pub fn test_dsm_fail_matches(spec: &str, table_name: &str, is_bgworker: bool) ->
     matched
 }
 
-/// Looks up recorded dynamic DSA mapped bytes for `raw_name` by prefix match.
-pub fn dyn_bytes_lookup(table: &[DsmDynBytes; DSM_DYN_MAX], raw_name: &[u8]) -> u64 {
-    for entry in table {
-        let key = cbuf_bytes(&entry.name);
-        if !key.is_empty() && raw_name.starts_with(key) {
-            return entry.bytes.load(Ordering::Relaxed);
-        }
-    }
-    0
+/// The bytes that the table `name` has mapped besides its segment; entries match by prefix.
+pub fn dyn_bytes_lookup(table: &[DsmDynBytes; DSM_DYN_MAX], name: &[u8]) -> u64 {
+    let of = |entry: &&DsmDynBytes| {
+        let key: Vec<u8> = entry.name.text().collect();
+        !key.is_empty() && name.starts_with(&key)
+    };
+    table.iter().find(of).map_or(0, |entry| entry.bytes.load(Ordering::Relaxed))
 }

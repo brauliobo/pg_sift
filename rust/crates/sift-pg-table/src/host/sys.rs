@@ -5,9 +5,11 @@ use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_col::host::types::SiftColShredAdapter;
+use sift_host::SiftError;
 host_table! {
 sys SysHost;
-rs_unsafe fn dsm_host_code_id() -> *const c_char;
+rs_safe fn dsm_find(name: &core::ffi::CStr) -> Result<Option<(*mut c_void, usize)>, SiftError>;
+rs_unsafe fn dsm_try(name: &core::ffi::CStr, size: usize, init: SiftDsmInitFn) -> Result<*mut c_void, SiftError>;
 rs_unsafe fn sift_cache_charge(cx: *mut sift_abi::HostMemCtx);
 c_unsafe fn sift_errctx_push(ctx: *mut sift_pg_base::abi::engine::CErrCtx, relid: u32);
 c_unsafe fn sift_errctx_pop(ctx: *mut sift_pg_base::abi::engine::CErrCtx);
@@ -127,22 +129,6 @@ rs_unsafe fn sift_r3_host_maint_is_autovacuum() -> bool;
 rs_unsafe fn sift_r3_host_pstrdup_in_cur(s: *const c_char, err: *mut SiftErrBuf) -> *mut c_char;
 rs_unsafe fn sift_r3_host_snap_is_mvcc(snap: *mut sift_abi::HostSnap) -> bool;
 c_unsafe fn sift_rel_label(relid: u32) -> *const c_char;
-rs_unsafe fn sift_rs_dsm_find_build(
-    name: *const c_char,
-    build: *const c_char,
-    size_out: *mut usize,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
-rs_unsafe fn sift_rs_dsm_try(
-    name: *const c_char,
-    size: usize,
-    init: SiftDsmInitFn,
-    first_size: bool,
-    warm_mode: u32,
-    out_ptr: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus;
 rs_unsafe fn sift_rs_r3_cache_create_context(
     name: *const c_char,
     out_cx: *mut *mut sift_abi::HostMemCtx,

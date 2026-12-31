@@ -385,15 +385,12 @@ pub fn log_warning(text: String) {
 /// The shared table of the row locks, or null when it does not exist (`create` false) or the server has no room for it.
 pub fn esc_attach_shm(create: bool) -> Result<*mut CSiftRowLockShmLayout, sift_host::SiftError> {
     unsafe {
-        let mut raw = ptr::null_mut();
-        let name = c"sift_rowlock".as_ptr();
-        sift_pg_base::guard::call_host(|eb| {
-            if create {
-                sift_rs_dsm_try(name, esc_table_bytes(), esc_shm_init_cb, false, 0, &mut raw, eb)
-            } else {
-                sift_rs_dsm_find_build(name, sift_dsm_host_code_id(), ptr::null_mut(), &mut raw, eb)
-            }
-        })?;
+        let name = c"sift_rowlock";
+        let raw = if create {
+            dsm_try(name, esc_table_bytes(), esc_shm_init_cb)?
+        } else {
+            dsm_find(name)?.map_or(ptr::null_mut(), |(at, _)| at)
+        };
         if !raw.is_null() {
             let aligned = (((raw as usize) + 127) & !127) as *mut CSiftRowLockShmLayout;
             let sl = &*aligned;
@@ -407,7 +404,7 @@ pub fn esc_attach_shm(create: bool) -> Result<*mut CSiftRowLockShmLayout, sift_h
         } else {
             if create {
                 let why = sift_dsm_why();
-                if sift_shm_first(name, why) {
+                if sift_shm_first(name.as_ptr(), why) {
                     let s = sift_pg_base::guard::cstr_or_empty(why);
                     log_warning(format!("sift_table row locks use the lock manager of the server: {s}"));
                 }

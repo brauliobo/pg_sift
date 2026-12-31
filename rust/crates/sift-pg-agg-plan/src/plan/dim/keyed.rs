@@ -2,7 +2,7 @@ use crate::hooks::{
     caches_sift_cache_commit as sift_cache_commit, caches_sift_cache_limit_bytes as sift_cache_limit_bytes,
     caches_sift_cache_room as sift_cache_room, sift_cache_cx_bytes,
 };
-use crate::hooks::{sift_cache_resync_context, sift_dsm_note_mapped_bytes, sift_shm_mem_pressure};
+use crate::hooks::{note_mapped_bytes, sift_cache_resync_context, sift_shm_mem_pressure};
 use crate::hooks::{sift_shm_dhash_insert_capped, sift_shm_dhash_visit};
 use crate::plan::dim::cache::{
     DimEnt, DimPin, SiftDimTry, dimcache_ent_pin, dimcache_expr_changed, dimcache_journal_stamp,
@@ -443,7 +443,7 @@ pub fn keyed_shm_note_bytes() -> Result<(), SiftError> {
     unsafe {
         {
             let bytes = sift_pg_base::guard::host_out(0, |output, eb| sift_keyed_size(output, eb))?;
-            sift_dsm_note_mapped_bytes(c"sift_keyed_dim_1".as_ptr(), bytes);
+            note_mapped_bytes(c"sift_keyed_dim_1", bytes);
         }
         Ok(())
     }

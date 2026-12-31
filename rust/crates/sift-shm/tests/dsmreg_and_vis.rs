@@ -1,109 +1,98 @@
 //! Integration tests for `sift_shm::dsmreg` and `sift_shm::vis`.
 
-use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use core::sync::atomic::Ordering;
 
 use sift_shm::dsmreg::{
-    DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DIR_WARM_LEDGER, DSM_DYN_MAX, DSM_HANDLE_INVALID, DSM_NAME_LEN, DsmDir,
-    DsmDirEnt, DsmDynBytes, cbuf_bytes, cbuf_copy, dyn_bytes_lookup, test_dsm_fail_matches,
+    DSM_DIR_ENTRIES, DSM_DIR_WARM_DSA, DSM_DIR_WARM_LEDGER, DSM_DYN_MAX, DSM_NAME_LEN, DsmDir, DsmDirEnt, DsmDynBytes,
+    dyn_bytes_lookup, test_dsm_fail_matches,
 };
 use sift_shm::vis::{
     VM_VISIBLE_BITS, VisPageCache, VmPass, mask_past_heap, set_bit_range, vm_bytes_to_pagemask, vm_slice_allvisible,
 };
 
-fn zero_dir() -> Box<DsmDir> {
-    let mut dir = Box::new(DsmDir {
-        magic: AtomicU32::new(0),
-        pad: 0,
-        ent: std::array::from_fn(|_| DsmDirEnt {
-            name: [0; _],
-            build: [0; _],
-            size: 0,
-            handle: 0,
-            users: AtomicU32::new(0),
-        }),
-    });
-    assert!(dir.is_unfinished() && !dir.is_ready());
-    dir.init();
-    dir
+fn table(directory: &DsmDir, i: usize, (name, build): (&str, &str), size: u64, users: u32) {
+    directory.ent[i].fill(name.as_bytes(), build.as_bytes(), size, 100 + i as u32);
+    directory.ent[i].users.store(users, Ordering::Relaxed);
 }
 
 #[test]
-fn dsmreg_init_find_claim_reap_and_warm() {
-    let mut dir = zero_dir();
-    assert!(dir.is_ready() && !dir.is_unfinished());
-    assert_eq!(dir.claim_slot(DSM_DIR_ENTRIES), Some((0, None)));
+fn the_directory_finds_claims_and_gives_back_tables() {
+    let words = vec![0u64; size_of::<DsmDir>() / 8];
+    // SAFETY: the memory is zeroed, aligned to 8 bytes and as large as a directory, whose fields are all atomic.
+    let directory = unsafe { &*words.as_ptr().cast::<DsmDir>() };
+    assert!(directory.is_unfinished() && !directory.is_ready());
+    directory.init();
+    assert!(directory.is_ready() && !directory.is_unfinished());
+    let place =
+        |entry: Option<&DsmDirEnt>| entry.map(|entry| directory.ent.iter().position(|e| core::ptr::eq(e, entry)));
+    assert_eq!(place(directory.claim(DSM_DIR_ENTRIES)), Some(Some(0)));
 
-    cbuf_copy(&mut dir.ent[0].name, b"leaf_cache");
-    cbuf_copy(&mut dir.ent[0].build, b"buildA");
-    dir.ent[0].size = 4096;
-    dir.ent[0].handle = 101;
-    dir.ent[0].users.store(1, Ordering::Relaxed);
+    table(directory, 0, ("leaf_cache", "buildA"), 4096, 1);
+    table(directory, 1, ("old_tbl", "buildOLD"), 512, 0);
+    table(directory, 2, ("leaf_cache", "buildA"), 2048, 0);
+    for (name, build, size, found) in [
+        (&b"leaf_cache"[..], &b"buildA"[..], 4096, Some(Some(0))),
+        (b"leaf_cache", b"buildA", 0, Some(Some(0))),
+        (b"leaf_cache", b"buildA", 2048, Some(Some(2))),
+        (b"leaf_cache", b"buildA", 8192, None),
+        (b"leaf_cache", b"buildB", 4096, None),
+        (b"leaf", b"buildA", 4096, None),
+    ] {
+        assert_eq!(place(directory.find(name, build, size, 16)), found);
+    }
+    let stale = |i: usize, name: &[u8]| directory.ent[i].is_stale(name, b"buildA", 4096);
+    assert!(!stale(0, b"leaf_cache") && stale(1, b"leaf_cache") && stale(2, b"leaf_cache") && !stale(2, b"other"));
+    assert_eq!(place(directory.claim(2)), Some(Some(1)));
+    assert_eq!(place(directory.claim(1)), None);
 
-    assert_eq!(dir.find_index(b"leaf_cache", b"buildA", 4096, 16), Some(0));
-    assert_eq!(dir.find_index(b"leaf_cache", b"buildA", 0, 16), Some(0));
-    assert_eq!(dir.find_index(b"leaf_cache", b"buildA", 8192, 16), None);
-    assert_eq!(dir.find_index(b"leaf_cache", b"buildB", 4096, 16), None);
+    table(directory, 3, ("warm_dsa", "buildWARM"), 1, DSM_DIR_WARM_DSA);
+    table(directory, 4, ("warm_ledger", "buildWARM"), 1, DSM_DIR_WARM_LEDGER);
+    let warm = || directory.idle_warm_build(b"buildWARM").into_iter().map(DsmDirEnt::segment).collect::<Vec<_>>();
+    assert_eq!(warm(), [Some(103), Some(104)]);
+    directory.ent[3].users.fetch_add(1, Ordering::Relaxed);
+    assert!(warm().is_empty());
 
-    // Slot 1: stale build with 0 users -> plain reapable
-    cbuf_copy(&mut dir.ent[1].name, b"old_tbl");
-    cbuf_copy(&mut dir.ent[1].build, b"buildOLD");
-    dir.ent[1].size = 512;
-    dir.ent[1].handle = 202;
-    dir.ent[1].users.store(0, Ordering::Relaxed);
-    assert!(dir.is_plain_reapable(1, b"leaf_cache", b"buildA", 4096));
-
-    // Slot 2: same build, same name, different size, 0 users -> plain reapable
-    cbuf_copy(&mut dir.ent[2].name, b"leaf_cache");
-    cbuf_copy(&mut dir.ent[2].build, b"buildA");
-    dir.ent[2].size = 2048;
-    dir.ent[2].handle = 303;
-    dir.ent[2].users.store(0, Ordering::Relaxed);
-    assert!(dir.is_plain_reapable(2, b"leaf_cache", b"buildA", 4096));
-    assert!(!dir.is_plain_reapable(2, b"other", b"buildA", 4096));
-
-    // Claim under tight limit evicts idle slot 1 when all 2 slots occupied.
-    assert_eq!(dir.claim_slot(2), Some((1, Some(202))));
-    // When only slot 0 (mapped) is in limit=1, claim returns None.
-    assert_eq!(dir.claim_slot(1), None);
-
-    // Warm build collection: idle warm build returns all warm entries; active user blocks it.
-    cbuf_copy(&mut dir.ent[3].name, b"warm_dsa");
-    cbuf_copy(&mut dir.ent[3].build, b"buildWARM");
-    dir.ent[3].handle = 404;
-    dir.ent[3].users.store(DSM_DIR_WARM_DSA, Ordering::Relaxed);
-
-    cbuf_copy(&mut dir.ent[4].name, b"warm_ledger");
-    cbuf_copy(&mut dir.ent[4].build, b"buildWARM");
-    dir.ent[4].handle = 405;
-    dir.ent[4].users.store(DSM_DIR_WARM_LEDGER, Ordering::Relaxed);
-
-    let mut out = [0usize; DSM_DIR_ENTRIES];
-    assert_eq!(dir.collect_idle_warm_build(b"buildWARM", &mut out), Some(2));
-    assert_eq!(&out[..2], &[3, 4]);
-
-    dir.ent[3].users.store(DSM_DIR_WARM_DSA | 1, Ordering::Relaxed);
-    assert_eq!(dir.collect_idle_warm_build(b"buildWARM", &mut out), None);
-
-    // Clear handle and verify cbuf_bytes.
-    dir.ent[4].handle = DSM_HANDLE_INVALID;
-    assert_eq!(cbuf_bytes(&dir.ent[4].name), b"warm_ledger");
+    directory.ent[4].free();
+    assert!(directory.ent[4].segment().is_none() && directory.ent[4].name.is(b"warm_ledger"));
 }
 
 #[test]
-fn dsmreg_test_fail_spec_and_dyn_bytes() {
-    assert!(!test_dsm_fail_matches("", "foo", false));
-    assert!(test_dsm_fail_matches("foo, bar", "my_bar_tbl", false));
-    assert!(!test_dsm_fail_matches("bgworker:sched", "sched_1", false));
-    assert!(test_dsm_fail_matches("bgworker:sched", "sched_1", true));
-    assert!(test_dsm_fail_matches("\"Upper\", other", "has_Upper", false));
-    assert!(!test_dsm_fail_matches("\"unclosed", "unclosed", false));
+fn a_shared_name_keeps_what_fits_and_ends_at_the_nul() {
+    let name = mapped_bytes().name;
+    name.set(&[b'x'; DSM_NAME_LEN + 5]);
+    assert_eq!(name.text().count(), DSM_NAME_LEN - 1);
+    name.set(b"short");
+    assert!(name.is(b"short") && !name.is(b"shor") && !name.is(b"shorter"));
+    name.set(b"");
+    assert!(name.is(b""));
+}
 
-    let mut dyn_tbl: [DsmDynBytes; DSM_DYN_MAX] =
-        core::array::from_fn(|_| DsmDynBytes { name: [0u8; DSM_NAME_LEN], bytes: AtomicU64::new(0) });
-    cbuf_copy(&mut dyn_tbl[0].name, b"sift_cache_dsa");
-    dyn_tbl[0].bytes.store(123_456, Ordering::Relaxed);
-    assert_eq!(dyn_bytes_lookup(&dyn_tbl, b"sift_cache_dsa_v2"), 123_456);
-    assert_eq!(dyn_bytes_lookup(&dyn_tbl, b"other"), 0);
+fn mapped_bytes() -> DsmDynBytes {
+    // SAFETY: a record of atomic integers, for which all zero is valid.
+    unsafe { core::mem::zeroed() }
+}
+
+#[test]
+fn a_test_setting_names_the_tables_that_fail() {
+    for (setting, table, is_worker, fails) in [
+        ("", "foo", false, false),
+        ("foo, bar", "my_bar_tbl", false, true),
+        ("bgworker:sched", "sched_1", false, false),
+        ("bgworker:sched", "sched_1", true, true),
+        ("\"Upper\", other", "has_Upper", false, true),
+        ("\"unclosed", "unclosed", false, false),
+    ] {
+        assert_eq!(test_dsm_fail_matches(setting, table, is_worker), fails, "{setting}");
+    }
+}
+
+#[test]
+fn mapped_bytes_are_found_by_the_start_of_the_name() {
+    let table: [DsmDynBytes; DSM_DYN_MAX] = core::array::from_fn(|_| mapped_bytes());
+    table[0].name.set(b"sift_cache_dsa");
+    table[0].bytes.store(123_456, Ordering::Relaxed);
+    assert_eq!(dyn_bytes_lookup(&table, b"sift_cache_dsa_v2"), 123_456);
+    assert_eq!(dyn_bytes_lookup(&table, b"other"), 0);
 }
 
 #[test]

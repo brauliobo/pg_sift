@@ -137,12 +137,10 @@ pub unsafe fn sift_rs_shared_memory(fcinfo: &sift_abi::HostCallInfo) -> Result<(
         let mut copy = [CR3ShmNote { name: [0u8; SIFT_DSM_NAME_LEN], reason: [0u8; NOTE_REASON_LEN] }; NOTES_MAX];
         let ncopy = (sift_r3_shm_notes_copy(copy.as_mut_ptr())).clamp(0, NOTES_MAX as i32) as usize;
         let mut listed = [false; NOTES_MAX];
-        let mut table = [0u8; SIFT_DSM_NAME_LEN];
-        let mut size = 0u64;
         let mut i = 0;
-        while crate::host::sys::sift_dsm_list(i, table.as_mut_ptr().cast(), &mut size) {
+        while let Some((table, size)) = crate::host::sys::listed_table(i)? {
             i += 1;
-            let tbytes = cbytes_of(&table);
+            let tbytes = &*table;
             if tbytes.is_empty() || tbytes == b"sift_shm_notes_1" {
                 continue;
             }

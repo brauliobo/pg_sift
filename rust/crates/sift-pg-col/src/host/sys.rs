@@ -20,7 +20,7 @@ host_group! { sys: SysHost {
     #[cfg(feature = "host-pg")]
     raw_c sift_cwbuf_decoded(index: *mut sift_abi::HostRel, meta: *const sift_abi::handles::SiftMetaPageData, gen_id: u64) -> u64;
     #[cfg(feature = "host-pg")]
-    raw sift_dsm_list(i: i32, name: *mut c_char, size: *mut u64) -> bool;
+    safe listed_table(i: usize) -> Result<Option<(Vec<u8>, u64)>, sift_host::SiftError>;
     #[cfg(all(feature = "host-pg", feature = "testing"))]
     safe sift_cdict_cache_bytes() -> usize;
     #[cfg(feature = "host-pg")]

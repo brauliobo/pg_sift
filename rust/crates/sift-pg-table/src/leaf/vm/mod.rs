@@ -19,12 +19,11 @@ use crate::host::{
     sift_f2_store_cached, sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_lease_vblock_cursor,
     sift_maint_step_active, sift_maint_step_bytes, sift_maint_step_spent, sift_mem_budget_bytes, sift_mem_release_os,
     sift_r3_del_manifest_find_entry_try, sift_r3_dv_refresh_desc, sift_r3_pend_del_read_chain,
-    sift_r3_pin_granule_tids, sift_r3_pin_open, sift_rs_dsm_try, sift_rs_r3_cache_create_context,
-    sift_rs_shm_tid_lease_floor, sift_shm_dhash_delete, sift_shm_dhash_delete_if, sift_shm_dhash_insert_capped,
-    sift_shm_dhash_lookup_copy, sift_shm_dhash_mutate, sift_shm_dhash_visit, sift_shm_manifest_register_invalidator,
-    sift_shm_tid_vm_changes, sift_tbl_vm_active, sift_tbl_vm_lease_evict_cb, sift_tbl_vm_lease_exit_cb,
-    sift_tbl_vm_lease_inval_cb, sift_tbl_vm_lease_xact_cb, sift_ttl_rearm_rocompat, sift_xact_callback, slab_tids,
-    store_open_impl,
+    sift_r3_pin_granule_tids, sift_r3_pin_open, sift_rs_r3_cache_create_context, sift_rs_shm_tid_lease_floor,
+    sift_shm_dhash_delete, sift_shm_dhash_delete_if, sift_shm_dhash_insert_capped, sift_shm_dhash_lookup_copy,
+    sift_shm_dhash_mutate, sift_shm_dhash_visit, sift_shm_manifest_register_invalidator, sift_shm_tid_vm_changes,
+    sift_tbl_vm_active, sift_tbl_vm_lease_evict_cb, sift_tbl_vm_lease_exit_cb, sift_tbl_vm_lease_inval_cb,
+    sift_tbl_vm_lease_xact_cb, sift_ttl_rearm_rocompat, sift_xact_callback, slab_tids, store_open_impl,
 };
 pub use crate::leaf::dispatch::vm_store_try;
 pub use crate::leaf::vm::sweep::*;
@@ -271,11 +270,10 @@ unsafe extern "C" fn vm_orphan_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
     }
 }
 unsafe fn vm_dsm_attach(which: c_int, create: bool, ctrl_out: &mut *mut c_void) -> *mut c_void {
-    let mut raw = ptr::null_mut();
-    let mut eb = SiftErrBuf::default();
+    let raw;
     if which == 0 {
-        let name = c"sift_vblk_recycle_2".as_ptr();
-        raw = crate::leaf::dsm_attach_or_create(name, size_of::<F2VmRecycleShm>(), vm_recycle_shm_init, create);
+        let (name, size) = (c"sift_vblk_recycle_2", size_of::<F2VmRecycleShm>());
+        raw = unsafe { crate::leaf::dsm_attach_or_create(name, size, vm_recycle_shm_init, create) };
         if !raw.is_null() {
             let s = unsafe { &mut *raw.cast::<F2VmRecycleShm>() };
             unsafe {
@@ -284,17 +282,8 @@ unsafe fn vm_dsm_attach(which: c_int, create: bool, ctrl_out: &mut *mut c_void) 
             }
         }
     } else {
-        let _ = unsafe {
-            sift_rs_dsm_try(
-                c"sift_vm_orphans".as_ptr(),
-                size_of::<F2VmOrphanShm>(),
-                vm_orphan_shm_init,
-                false,
-                0,
-                &mut raw,
-                &mut eb,
-            )
-        };
+        let (name, size) = (c"sift_vm_orphans", size_of::<F2VmOrphanShm>());
+        raw = unsafe { crate::leaf::dsm_attach_or_create(name, size, vm_orphan_shm_init, true) };
         if !raw.is_null() {
             let s = unsafe { &mut *raw.cast::<F2VmOrphanShm>() };
             unsafe {

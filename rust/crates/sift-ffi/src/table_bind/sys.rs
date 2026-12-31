@@ -1,6 +1,7 @@
 use sift_pg_table::host::SysHost;
 pub(super) static TABLE: SysHost = SysHost {
-    dsm_host_code_id: crate::sys::crt::vis_dsm::dsm_host_code_id,
+    dsm_find: crate::sys::csys::dsmreg_entry::dsm_find,
+    dsm_try: crate::sys::csys::dsmreg_entry::dsm_try,
     sift_cache_charge: crate::sys::crt::cachebudget_ops::sift_cache_charge,
     sift_errctx_push: crate::sys::crt::errctx_extlock::sift_errctx_push,
     sift_errctx_pop: crate::sys::crt::errctx_extlock::sift_errctx_pop,
@@ -78,8 +79,6 @@ pub(super) static TABLE: SysHost = SysHost {
     sift_r3_host_pstrdup_in_cur: crate::sys::crt::host::runtime_ext::sift_r3_host_pstrdup_in_cur,
     sift_r3_host_snap_is_mvcc: crate::sys::crt::host::runtime::sift_r3_host_snap_is_mvcc,
     sift_rel_label: crate::sys::crt::entry_pg_ops_ext::sift_rel_label,
-    sift_rs_dsm_find_build: crate::sys::csys::shm_dsmreg::sift_rs_dsm_find_build,
-    sift_rs_dsm_try: crate::sys::csys::shm_dsmreg::sift_rs_dsm_try,
     sift_rs_r3_cache_create_context: crate::sys::crt::cachebudget_ops::sift_rs_r3_cache_create_context,
     sift_rs_r3_horizon_read_guard: crate::sys::crt::horizon::sift_rs_r3_horizon_read_guard,
     sift_rs_r3_mem_init: |t, name, parent_cx, create_child, cls, nparticipants, noperators, err| unsafe {

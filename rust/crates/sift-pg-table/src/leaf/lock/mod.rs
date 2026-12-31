@@ -12,8 +12,8 @@ use crate::common::{
 };
 use crate::f2::slot_fetch::sift_rs_tbl_f2_tuple_fetch_row_version;
 use crate::host::{
-    sift_cache_charge, sift_dsm_why, sift_esc_buckets, sift_esc_entries, sift_fast_intent_bytes, sift_fast_intent_init,
-    sift_r3_stage_flush, sift_rs_dsm_find_build, sift_rs_dsm_try, sift_subxact_callback, sift_xact_callback,
+    dsm_find, dsm_try, sift_cache_charge, sift_dsm_why, sift_esc_buckets, sift_esc_entries, sift_fast_intent_bytes,
+    sift_fast_intent_init, sift_r3_stage_flush, sift_subxact_callback, sift_xact_callback,
 };
 pub use crate::leaf::lock::tier1::*;
 use crate::leaf::slot_fetch::sift_f2_slot_note_epq_ack;
@@ -45,7 +45,6 @@ use sift_pg_base::c::{sift_host_alloc, sift_host_free};
 use sift_shm::RelFileLocator;
 use sift_table_f2::lock::tier1::{RowLockEntry, RowLockKey};
 const SIFT_ROWLOCK_CHUNK_BYTES: usize = 8192;
-use crate::host::dsm_host_code_id as sift_dsm_host_code_id;
 use crate::host::{sift_r3_host_horizon_removable, sift_shm_host_lwlock_try, sift_shm_host_mcxt_delete};
 use sift_pg_base::abi::consts_shared::{SIFT_ESC_STRIPES, SIFT_FAST_SHARDS};
 #[repr(C)]

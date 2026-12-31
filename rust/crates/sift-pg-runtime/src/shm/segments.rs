@@ -8,7 +8,7 @@ use crate::crt::host::pg_syms::{
     MemoryContextDelete, dsa_detach, dsa_get_total_size, sift_pg_tranche_new, sift_pg_tranche_register,
 };
 use crate::csys::dsmreg_entry::dsm_try;
-use crate::csys::shm_dsmreg::sift_dsm_note_mapped_bytes;
+use crate::csys::shm_dsmreg::note_mapped_bytes;
 use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free};
 use crate::shm::dhash::{CDHashLocal, DHashCtrl, Table};
 use crate::shm::lease::{LeaseHead, LeaseSlot, LeaseTable, sift_lease_slot_count};
@@ -337,7 +337,7 @@ impl TidArea {
 
     pub(crate) fn note_size(&self) {
         // SAFETY: the area is attached.
-        unsafe { sift_dsm_note_mapped_bytes(TID_CHUNKS.as_ptr(), dsa_get_total_size(self.area.cast()) as u64) };
+        note_mapped_bytes(TID_CHUNKS, unsafe { dsa_get_total_size(self.area.cast()) } as u64);
     }
 
     fn detach(self) {
@@ -386,7 +386,6 @@ fn leave_area() {
     drop(state);
     drop(growing);
     if last {
-        // SAFETY: notes that the segment has no memory behind it.
-        unsafe { sift_dsm_note_mapped_bytes(TID_CHUNKS.as_ptr(), 0) };
+        note_mapped_bytes(TID_CHUNKS, 0);
     }
 }

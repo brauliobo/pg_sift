@@ -40,7 +40,7 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         #[cfg(feature = "host-pg")]
         sift_cwbuf_decoded: sift_pg_runtime::crt::reads::sift_cwbuf_decoded,
         #[cfg(feature = "host-pg")]
-        sift_dsm_list: sift_pg_runtime::csys::dsmreg_entry::sift_dsm_list,
+        listed_table: sift_pg_runtime::csys::shm_dsmreg::listed_table,
         #[cfg(all(feature = "host-pg", feature = "testing"))]
         sift_cdict_cache_bytes: sift_pg_runtime::root::col::dictcache_api::sift_cdict_cache_bytes,
         #[cfg(feature = "host-pg")]
