@@ -359,7 +359,7 @@ pub(crate) unsafe fn dsm_host_log_shortage(
     msg: &[u8],
     hint: Option<&[u8]>,
 ) {
-    const ROOM: &str = "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm)";
+    const ROOM: &str = "Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).";
     let mut reason = [0u8; 200];
     cbuf_copy(&mut reason, msg);
     let what = unsafe {
@@ -372,9 +372,10 @@ pub(crate) unsafe fn dsm_host_log_shortage(
     let hint = if let Some(hint) = hint {
         CString::new(hint)
     } else if guc.is_null() {
-        CString::new(format!("{ROOM}."))
+        CString::new(ROOM)
     } else {
-        CString::new(format!("{ROOM}, or set {} to 0.", unsafe { sift_pg_base::cstr::cstr_lossy(guc) }))
+        let room = ROOM.trim_end_matches('.');
+        CString::new(format!("{room}, or set {} to 0.", unsafe { sift_pg_base::cstr::cstr_lossy(guc) }))
     }
     .unwrap_or_default();
     let msg = CString::new(format!("sift: {what} are not shared with other backends: {reason}")).unwrap_or_default();
