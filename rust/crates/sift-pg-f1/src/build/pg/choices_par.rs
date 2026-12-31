@@ -403,7 +403,7 @@ pub(crate) fn say_final_layout(
         Some(&format!("Reasons, costs and how to turn each off: SELECT * FROM sift.index_choices({qlit});")),
     )?;
     if say_scope_rollup {
-        unsafe { colb_scope_say_rollup(index.as_ptr())? };
+        unsafe { colb_scope_say_rollup(index)? };
     }
     if minor >= scope_minor && say_auto {
         pg_notice(

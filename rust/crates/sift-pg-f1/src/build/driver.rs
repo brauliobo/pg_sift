@@ -29,8 +29,8 @@ struct ChosenPlan {
     cx: *mut HostMemCtx,
 }
 fn choose_plan(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     info: *mut PgIndexInfo,
     heap_only: bool,
 ) -> Result<ChosenPlan, SiftError> {
@@ -195,11 +195,7 @@ fn close_plan(plan: &ChosenPlan) -> Result<(), SiftError> {
     unsafe { btree_reuse::close_chosen_plan(plan.old, plan.cx, plan.bt_owned) };
     Ok(())
 }
-pub(crate) fn ambuild_impl(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut PgIndexInfo,
-) -> Result<*mut c_void, SiftError> {
+pub(crate) fn ambuild_impl(heap: &HostRel, index: &HostRel, info: *mut PgIndexInfo) -> Result<*mut c_void, SiftError> {
     let mut build = entry::F1IndexBuild::default();
     unsafe { build.prepare(heap, index, info) }?;
     let plan = choose_plan(heap, index, info, build.heap_only)?;

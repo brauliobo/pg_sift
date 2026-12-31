@@ -56,12 +56,11 @@ fn emit_notice(msg: &str) -> Result<(), SiftError> {
     unsafe { sift_pg_base::host_result!(sift_cpg_ereport_msg(PG_NOTICE, cmsg.as_ptr(), ptr::null(), ptr::null())) }
 }
 pub unsafe fn sift_rs_colb_scope_say_rollup(
-    index: *mut HostRel,
+    index: &HostRel,
     fname: *const c_char,
     opt: *const c_char,
     mcxt: *mut HostMemCtx,
-    segs: *const SiftSegEntry,
-    nsegs: c_int,
+    segs: &[SiftSegEntry],
     total_bytes: f64,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -70,13 +69,7 @@ pub unsafe fn sift_rs_colb_scope_say_rollup(
             return Ok(());
         }
         let cols = opt_s.strip_prefix("auto:").map(|r| r.trim_start_matches(' ')).unwrap_or(opt_s);
-        let mut bytes = 0.0f64;
-        (crate::build::orch::sift_rs_colb_scope_rollup_bytes(
-            index,
-            mcxt,
-            opt_slice(segs, nsegs.max(0) as usize),
-            &mut bytes,
-        ))?;
+        let bytes = crate::build::orch::sift_rs_colb_scope_rollup_bytes(index, mcxt, segs)?;
         if bytes == 0.0 {
             return Ok(());
         }

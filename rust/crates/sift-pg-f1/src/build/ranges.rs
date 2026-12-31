@@ -1,5 +1,5 @@
 use crate::bm25::SiftSegEntry;
-use crate::build::{ColRangesC, sift_r3_bld_init_meta, sift_r3_bld_publish_dir};
+use crate::build::{ColRangesC, sift_r3_bld_publish_dir};
 use crate::common::alloc_huge_in;
 use crate::guard::opt_slice;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
     }
 }
 pub unsafe fn sift_rs_colb_publish(
-    index: *mut sift_abi::HostRel,
+    index: &sift_abi::HostRel,
     segs: *mut SiftSegEntry,
     nsegs: c_int,
     stamped: bool,
@@ -83,15 +83,8 @@ pub unsafe fn sift_rs_colb_publish(
         sift_host::sort::sort_unstable_by(&mut slice[..], &mut |a, b| {
             a.sb_lo.cmp(&b.sb_lo).then_with(|| a.seg_gen.cmp(&b.seg_gen))
         });
-        let segs_s = sift_pg_base::guard::opt_slice_mut(segs, nsegs.max(0) as usize);
-        sift_r3_bld_publish_dir(&*index, segs_s, stamped)
+        sift_r3_bld_publish_dir(index, slice, stamped)
     }
-}
-pub unsafe fn sift_rs_colb_init_meta(
-    index: *mut sift_abi::HostRel,
-    is_empty: bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_r3_bld_init_meta(unsafe { &*index }, is_empty)
 }
 pub(crate) unsafe fn sift_rs_bld_count_text(n: u64, buf: *mut c_char, cap: usize) {
     let s = n.to_string();

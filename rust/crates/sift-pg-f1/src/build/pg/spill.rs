@@ -124,19 +124,19 @@ pub(super) unsafe fn price_cb_impl(
     }
 }
 pub(crate) unsafe fn colb_spill_price(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     info: *mut sift_abi::PgIndexInfo,
     total_rows: u64,
 ) -> Result<f64, SiftError> {
-    let nb = pg_rel_nblocks(unsafe { &*heap })?;
+    let nb = pg_rel_nblocks(heap)?;
     let nsb = nb.div_ceil(SIFT_SB_PAGES);
     let take = nsb.min(16);
     let cx = unsafe { mcxt_create(cur_mcxt(), c"sift_col build price", false)? };
     let res = (|| -> Result<f64, SiftError> {
         let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
         let cr = col_rel_info(
-            unsafe { &*index },
+            index,
             Some(unsafe {
                 use sift_pg_base::pg::McxtOps as _;
                 sift_pg_base::pg::McxtRef::from_raw(cx)
@@ -165,7 +165,14 @@ pub(crate) unsafe fn colb_spill_price(
             unsafe { sift_cbatch_reset(p.batch, st >> SIFT_SB_SHIFT) };
             p.last = CItemPointerData { bi_hi: 0, bi_lo: 0, ip_posid: 0 };
             let _ = unsafe {
-                pg::price_scan(heap, index.cast(), info, ptr::from_mut(&mut p).cast(), st, SIFT_SB_PAGES.min(nb - st))
+                pg::price_scan(
+                    heap.as_ptr(),
+                    index.as_ptr().cast(),
+                    info,
+                    ptr::from_mut(&mut p).cast(),
+                    st,
+                    SIFT_SB_PAGES.min(nb - st),
+                )
             }?;
             held.push(p.batch);
         }
@@ -515,11 +522,11 @@ unsafe fn sample_add(sm: &mut SampleState, b: *mut ColBuild, scope: c_int) -> Re
 }
 pub(crate) unsafe fn colb_spill_sample(
     b: &mut ColBuild,
-    heap: *mut HostRel,
+    heap: &HostRel,
     info: *mut sift_abi::PgIndexInfo,
 ) -> Result<(), SiftError> {
     unsafe {
-        let nb = pg_rel_nblocks(&*heap)?;
+        let nb = pg_rel_nblocks(heap)?;
         let nsb = nb.div_ceil(SIFT_SB_PAGES);
         let b_ptr: *mut ColBuild = b;
         let mut sm = SampleState {
@@ -567,7 +574,7 @@ pub(crate) unsafe fn colb_spill_sample(
             if st < nb {
                 let mut rs: f64 = Default::default();
                 if let Err(e) = pg::sample_scan(
-                    heap,
+                    heap.as_ptr(),
                     b.index.cast(),
                     info,
                     ptr::from_mut(&mut sm).cast(),
@@ -598,8 +605,7 @@ pub(crate) unsafe fn colb_spill_sample(
     }
 }
 pub(crate) unsafe fn sift_r3_ch_scope_report(
-    index: *mut HostRel,
-    r_p: *const c_void,
+    index: &HostRel,
     s: c_int,
     rows: u64,
     entries: u64,
@@ -607,12 +613,12 @@ pub(crate) unsafe fn sift_r3_ch_scope_report(
     added: u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let cr = if r_p.is_null() { col_rel_info(&*index, None)? } else { col_rel_info(&*index, None)? };
+        let cr = col_rel_info(index, None)?;
         let sl = *cr.scope_leaf.add(s as usize);
         let path_s = sift_pg_base::guard::cstr_or_empty(((*cr.schema).cols()[sl as usize]).path);
         let stripped = path_s.strip_suffix("#scope").unwrap_or(path_s);
         let cwhat = crate::root::pg_callbacks::cstr_of(stripped);
-        let rsp = pg::scope_multiplicity(index.cast(), s)?;
+        let rsp = pg::scope_multiplicity(index.as_ptr().cast(), s)?;
         let limit = rsp.1;
         sift_rs_colb_scope_report_msg(cwhat.as_ptr(), limit, rows, entries, before, added)
     }
@@ -624,14 +630,21 @@ pub(crate) fn segs_sum(segs: &[SiftSegEntry], bytes: bool) -> u64 {
     }
     sum
 }
-pub(crate) unsafe fn colb_scope_say_rollup(index: *mut HostRel) -> Result<(), SiftError> {
-    let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(index, 0, false, false)? };
+pub(crate) unsafe fn colb_scope_say_rollup(index: &HostRel) -> Result<(), SiftError> {
+    let (snap, segs, nsegs, _, _, _, _, _, _) = unsafe { dir_read_snap(index.as_ptr(), 0, false, false)? };
     let res = (|| -> Result<(), SiftError> {
-        let fname = unsafe { col_final_name_impl(&*index)? };
-        let rcols = unsafe { opt_str(index, 8) };
-        let nblks = pg_rel_nblocks(unsafe { &*index })?;
+        let fname = col_final_name_impl(index)?;
+        let rcols = unsafe { opt_str(index.as_ptr(), 8) };
+        let nblks = pg_rel_nblocks(index)?;
         unsafe {
-            sift_rs_colb_scope_say_rollup(index, fname, rcols, cur_mcxt(), segs, nsegs, f64::from(nblks) * 8192.0)
+            sift_rs_colb_scope_say_rollup(
+                index,
+                fname,
+                rcols,
+                cur_mcxt(),
+                crate::guard::opt_slice(segs, nsegs.max(0) as usize),
+                f64::from(nblks) * 8192.0,
+            )
         }
     })();
     if !snap.is_null() {

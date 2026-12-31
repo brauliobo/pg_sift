@@ -8,15 +8,15 @@ use crate::amscan::ord_merge::{sift_rs_gbuf_evict_pick, sift_rs_gbuf_oldest};
 use crate::amscan::pg::status_from_res;
 use crate::amscan::pg_ord_hooks::{adjust_indexes_impl, set_rel_pathlist_impl};
 use crate::bm25::SiftSegEntry;
-use crate::build::choices::{sift_rs_scope_refuse, sift_rs_scope_report};
+use crate::build::choices::sift_rs_scope_refuse;
 use crate::build::choices_orch::sift_rs_colb_scan_report_fmt;
 use crate::build::open_orch::BuildWriterEnvC;
 use crate::build::pg::btree::{btree_feed_next_cb, btree_old_pgclass_cb, btree_probe_next_cb};
 use crate::build::pg::choices_par::sift_colb_peak_note;
 use crate::build::pg::run::{build_cb_impl, colb_flush_batch};
 use crate::build::pg::spill::{colb_segs_room, price_cb_impl, sample_cb_impl, spill_fits_raw, spill_run};
-use crate::build::ranges::sift_rs_colb_init_meta;
-use crate::build::run::{sift_rs_col_ambuild, sift_rs_col_ambuildphasename};
+
+use crate::build::run::sift_rs_col_ambuildphasename;
 pub(crate) use crate::build::{SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
@@ -309,10 +309,10 @@ pub(crate) unsafe fn colb_scan_watch(acc: *mut c_void) {
         let _ = pg::colb_scan_watch(acc.cast());
     };
 }
-pub(crate) unsafe fn colb_scan_report(index: *mut HostRel, acc: *mut c_void) -> Result<(), SiftError> {
+pub(crate) unsafe fn colb_scan_report(index: &HostRel, acc: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let env = build_env_info();
-        let rtd = pg_leaf!(RootDescriptor; i32s_0: 0, p0: index).try_run()?;
+        let rtd = pg_leaf!(RootDescriptor; i32s_0: 0, p0: index.as_ptr()).try_run()?;
         let natts = rtd.i32s_2;
         unsafe fn rs_scan_leaf_name(ctx: *mut c_void, leaf: c_int) -> *const c_char {
             let mut r = pg_leaf!(RootDescriptor; i32s_0: leaf + 1, p0: ctx);
@@ -351,7 +351,7 @@ pub(crate) unsafe fn colb_scan_report(index: *mut HostRel, acc: *mut c_void) -> 
             sum_ptr,
             rs_scan_leaf_name,
             rs_scan_terms,
-            index.cast(),
+            index.as_ptr().cast(),
             &mut nlz4,
             &mut nkept,
             &mut detail,
@@ -359,7 +359,7 @@ pub(crate) unsafe fn colb_scan_report(index: *mut HostRel, acc: *mut c_void) -> 
         if !ok {
             return Ok(());
         }
-        let rm = rel_meta_info(index)?;
+        let rm = rel_meta_info(index.as_ptr())?;
         let inm = sift_pg_base::guard::cstr_or_empty(rm.name);
         let det = if detail.is_null() { "" } else { CStr::from_ptr(detail).to_str().unwrap_or("") };
         let tot = nlz4 + nkept;
@@ -463,7 +463,10 @@ pub unsafe extern "C" fn sift_col_ambuild(
         let _ = pg::col_ambuild(rmeta.u32s_0);
 
         pg_global::call(|eb| {
-            let st = crate::guard::run_ffi(eb, || sift_rs_col_ambuild(heap, index, info, &mut out));
+            let st = crate::guard::run_ffi(eb, || {
+                out = crate::build::driver::ambuild_impl(&*heap, &*index, info)?;
+                Ok(())
+            });
 
             let _ = pg::col_ambuild(outer);
 
@@ -473,7 +476,7 @@ pub unsafe extern "C" fn sift_col_ambuild(
     out.cast()
 }
 pub unsafe extern "C" fn sift_col_ambuildempty(index: *mut HostRel) {
-    unsafe { pg_global::result(|| sift_rs_colb_init_meta(index, true)) };
+    unsafe { pg_global::result(|| sift_r3_bld_init_meta(&*index, true)) };
 }
 pub unsafe extern "C" fn sift_scope_refuse(
     what: *const c_char,
@@ -490,7 +493,7 @@ pub unsafe extern "C" fn sift_scope_refuse(
 }
 pub unsafe fn sift_scope_report(
     index: *mut HostRel,
-    r: *const SiftColRel,
+    _r: *const SiftColRel,
     s: c_int,
     rows: u64,
     entries: u64,
@@ -498,6 +501,6 @@ pub unsafe fn sift_scope_report(
     added: u64,
 ) {
     unsafe {
-        pg_global::result(|| sift_rs_scope_report(index, r.cast(), s, rows, entries, before, added));
+        pg_global::result(|| super::spill::sift_r3_ch_scope_report(&*index, s, rows, entries, before, added));
     }
 }

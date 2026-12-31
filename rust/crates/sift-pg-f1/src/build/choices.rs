@@ -1,7 +1,7 @@
 use crate::abi::bm::{SIFT_COL_FORMAT_ENDORD, SIFT_COL_FORMAT_SCOPE, SIFT_COL_FORMAT_SEEKORD};
-use crate::build::pg::spill::sift_r3_ch_scope_report;
-use core::ffi::{c_char, c_int, c_void};
-use sift_abi::HostRel;
+
+use core::ffi::{c_char, c_int};
+
 pub fn sift_rs_bld_minor_lib(minor: c_int) -> *const c_char {
     if minor >= i32::from(SIFT_COL_FORMAT_SCOPE) {
         c"5.0".as_ptr()
@@ -27,15 +27,4 @@ pub unsafe fn sift_rs_scope_refuse(
 ) -> Result<(), sift_host::SiftError> {
     let ws = unsafe { sift_pg_base::guard::cstr_or_empty(what) };
     crate::build::spill_orch::scope_refuse(ws, limit, entries, rows, estimated, before, added)
-}
-pub unsafe fn sift_rs_scope_report(
-    index: *mut HostRel,
-    r: *const c_void,
-    s: c_int,
-    rows: u64,
-    entries: u64,
-    before: u64,
-    added: u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_r3_ch_scope_report(index, r, s, rows, entries, before, added) }
 }

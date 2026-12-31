@@ -4,12 +4,8 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
-use sift_abi::HostRel;
-
 use crate::bm25::SiftSegEntry;
 use crate::build::{PROGRESS_CREATEIDX_SUBPHASE_INITIALIZE, SIFT_COL_PHASE_SCAN, SIFT_COL_PHASE_WRITE};
-
-use crate::build::pg::ops::sift_r3_bld_segs_bound;
 
 pub fn sift_rs_col_ambuildphasename(phase: i64) -> *const c_char {
     match phase {
@@ -18,19 +14,6 @@ pub fn sift_rs_col_ambuildphasename(phase: i64) -> *const c_char {
         SIFT_COL_PHASE_WRITE => c"writing segments".as_ptr(),
         _ => ptr::null(),
     }
-}
-
-/// # Safety
-/// `heap`, `index`, `info`, `out_res`, `eb` must be valid per the C-ABI contract.
-pub fn sift_rs_col_ambuild(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut sift_abi::PgIndexInfo,
-    out_res: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    let res = crate::build::driver::ambuild_impl(heap, index, info)?;
-    *out_res = res;
-    Ok(())
 }
 
 /// # Safety
@@ -45,13 +28,6 @@ pub unsafe fn sift_rs_colb_budget(nslots: c_int) -> usize {
     }
     // SAFETY: calls canonical maintenance memory budget helper.
     unsafe { crate::c::sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, nslots, 2) }
-}
-
-/// # Safety
-/// `index` must be valid per the C-ABI contract.
-pub unsafe fn sift_rs_colb_segs_bound(index: *mut HostRel, nsbs: u32) -> c_int {
-    // SAFETY: `index` is valid.
-    sift_r3_bld_segs_bound(unsafe { &*index }, nsbs)
 }
 
 /// Pure-Rust level compaction picker for `run.c:compact()`.

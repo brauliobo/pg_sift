@@ -48,12 +48,12 @@ pub(crate) struct F1IndexBuild {
 impl F1IndexBuild {
     pub(crate) unsafe fn prepare(
         &mut self,
-        heap: *mut HostRel,
-        index: *mut HostRel,
+        heap: &HostRel,
+        index: &HostRel,
         info: *mut sift_abi::PgIndexInfo,
     ) -> Result<(), SiftError> {
-        let im = unsafe { rel_meta_info(index)? };
-        let rh = unsafe { pg::get_heapam_table_am_routine(heap) };
+        let im = unsafe { rel_meta_info(index.as_ptr())? };
+        let rh = unsafe { pg::get_heapam_table_am_routine(heap.as_ptr()) };
         #[cfg(feature = "testing")]
         {
             self.initial_buffers = rh.0;
@@ -66,8 +66,8 @@ impl F1IndexBuild {
         unsafe {
             sift_cwbuf_discard(im.oid);
             check_host_st(sift_rs_cwbuf_arena_forget(im.oid, &mut eb2), &eb2)?;
-            sift_cwbuf_batches_forget(index);
-            sift_cwbuf_lookup_forget(index);
+            sift_cwbuf_batches_forget(index.as_ptr());
+            sift_cwbuf_lookup_forget(index.as_ptr());
         }
         if !rh.1 {
             return pg_error(
@@ -77,20 +77,15 @@ impl F1IndexBuild {
                 Some("Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT."),
             );
         }
-        unsafe { pg::list_lookup_format1(index.cast()) }?;
+        unsafe { pg::list_lookup_format1(index.as_ptr().cast()) }?;
         let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
         let is_conc = rii.0;
         unsafe {
-            sift_rs_conn_auto(&*heap, &*index)?;
-            sift_rs_conn_route_check_parents(heap, index, 1)?;
-            sift_rs_conn_lifecycle(&*heap, &*index, false)?;
-            sift_rs_scope_resolve(
-                &*heap,
-                &*index,
-                false,
-                if is_conc { SIFT_JOURNAL_DEFER } else { SIFT_JOURNAL_PLAIN },
-            )?;
-            sift_rs_scope_precheck(heap, index)?;
+            sift_rs_conn_auto(heap, index)?;
+            sift_rs_conn_route_check_parents(heap.as_ptr(), index.as_ptr(), 1)?;
+            sift_rs_conn_lifecycle(heap, index, false)?;
+            sift_rs_scope_resolve(heap, index, false, if is_conc { SIFT_JOURNAL_DEFER } else { SIFT_JOURNAL_PLAIN })?;
+            sift_rs_scope_precheck(heap.as_ptr(), index.as_ptr())?;
         }
         #[cfg(feature = "testing")]
         {
@@ -99,23 +94,23 @@ impl F1IndexBuild {
         }
         let mut chosen = false;
         unsafe {
-            sift_rs_col_auto_arrlen(&*index)?;
-            sift_rs_col_auto_paths(&*heap, &*index, ptr::null())?;
-            sift_rs_col_auto_cube(&*heap, &*index)?;
-            sift_rs_col_auto_rows(&*heap, &*index)?;
-            sift_rs_col_auto_keys(&*heap, &*index, &mut chosen)?;
-            sift_rs_col_auto_gorder(&*heap, &*index, true)?;
-            row_key_prepare_impl(heap, index)?;
-            sift_rs_col_track_check(heap, index)?;
-            sift_rs_col_auto_point(&*heap, &*index)?;
+            sift_rs_col_auto_arrlen(index)?;
+            sift_rs_col_auto_paths(heap, index, ptr::null())?;
+            sift_rs_col_auto_cube(heap, index)?;
+            sift_rs_col_auto_rows(heap, index)?;
+            sift_rs_col_auto_keys(heap, index, &mut chosen)?;
+            sift_rs_col_auto_gorder(heap, index, true)?;
+            row_key_prepare_impl(heap.as_ptr(), index.as_ptr())?;
+            sift_rs_col_track_check(heap.as_ptr(), index.as_ptr())?;
+            sift_rs_col_auto_point(heap, index)?;
         }
-        let rsp = unsafe { pg::scan_scope_specs(index) }?;
+        let rsp = unsafe { pg::scan_scope_specs(index.as_ptr()) }?;
         let scoped = !is_conc && !rsp.is_null();
         if scoped {
-            unsafe { sift_rs_scope_start(&*index, true) }?;
+            unsafe { sift_rs_scope_start(index, true) }?;
             unsafe { pg::push_latest() }?;
         }
-        if pg_rel_nblocks(unsafe { &*heap })? == 0 {
+        if pg_rel_nblocks(heap)? == 0 {
             let _ = unsafe { pg::ii_broken_hot_chain(info, true, false) };
         }
         let rii2 = unsafe { pg::ii_broken_hot_chain(info, false, false) };
@@ -127,43 +122,38 @@ impl F1IndexBuild {
         self.parallel_workers = rii2.2;
         Ok(())
     }
-    pub(crate) unsafe fn finish(
-        self,
-        heap: *mut HostRel,
-        index: *mut HostRel,
-        choices: c_int,
-    ) -> Result<(), SiftError> {
+    pub(crate) unsafe fn finish(self, heap: &HostRel, index: &HostRel, choices: c_int) -> Result<(), SiftError> {
         let mut eb2 = SiftErrBuf::default();
         if self.scoped {
             unsafe { pg::pop_snapshot() }?;
         }
         pg_test_phase_wait(SIFT_TEST_PHASE_COL_TAIL)?;
-        let rsp = unsafe { pg::scan_scope_specs(index) }?;
+        let rsp = unsafe { pg::scan_scope_specs(index.as_ptr()) }?;
         let has_scopes = !rsp.is_null();
         if self.concurrent && has_scopes {
-            unsafe { sift_rs_scope_resolve(&*heap, &*index, true, SIFT_JOURNAL_EMPTY) }?;
+            unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_EMPTY) }?;
         }
-        if unsafe { sift_col_track_on(index) } {
+        if unsafe { sift_col_track_on(index.as_ptr()) } {
             unsafe {
-                check_host_st(sift_rs_col_log_create(index, &mut eb2), &eb2)?;
-                sift_rs_col_track_install(heap, index, self.concurrent)?;
-                conn_build_impl(&*heap, &*index)?;
+                check_host_st(sift_rs_col_log_create(index.as_ptr(), &mut eb2), &eb2)?;
+                sift_rs_col_track_install(heap.as_ptr(), index.as_ptr(), self.concurrent)?;
+                conn_build_impl(heap, index)?;
             }
         } else {
-            unsafe { pg::col_track_reconcile(index.cast()) }?;
+            unsafe { pg::col_track_reconcile(index.as_ptr().cast()) }?;
         }
-        unsafe { sift_rs_conn_lifecycle(&*heap, &*index, true) }?;
-        unsafe { sift_rs_scope_start(&*index, self.concurrent) }?;
+        sift_rs_conn_lifecycle(heap, index, true)?;
+        unsafe { sift_rs_scope_start(index, self.concurrent) }?;
         if has_scopes {
-            unsafe { sift_rs_scope_floor_after_build(index) }?;
+            unsafe { sift_rs_scope_floor_after_build(index.as_ptr()) }?;
         }
         if self.chosen {
-            unsafe { sift_rs_col_auto_keys_report(&*index) }?;
+            unsafe { sift_rs_col_auto_keys_report(index) }?;
         }
-        unsafe { sift_rs_col_choices_say(Some(&*heap), &*index, choices)? };
+        sift_rs_col_choices_say(Some(heap), index, choices)?;
         #[cfg(feature = "testing")]
         {
-            let rh = unsafe { pg::get_heapam_table_am_routine(heap) };
+            let rh = unsafe { pg::get_heapam_table_am_routine(heap.as_ptr()) };
             crate::build::SIFT_TEST_COL_BUILD_TABLE_BUFFERS
                 .store((rh.0 - self.initial_buffers) as i32, Ordering::Relaxed);
         }

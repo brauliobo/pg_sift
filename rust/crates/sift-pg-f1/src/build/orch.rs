@@ -335,27 +335,24 @@ pub(crate) unsafe fn sift_rs_colb_spill_finish_drain(
     }
 }
 pub(crate) unsafe fn sift_rs_colb_scope_rollup_bytes(
-    index: *mut HostRel,
+    index: &HostRel,
     mcxt: *mut HostMemCtx,
     segs: &[SiftSegEntry],
-
-    out_bytes: &mut f64,
-) -> Result<(), SiftError> {
+) -> Result<f64, SiftError> {
     unsafe {
         let mut bytes = 0.0f64;
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            let seg = cseg_open_impl(index, e, mcxt)?;
+            let seg = cseg_open_impl(index.as_ptr(), e, mcxt)?;
             let r = rollup_bytes(Segment::from_raw(seg), 64);
             let cl = cseg_close_impl(seg);
             let scope_bytes = r?;
             cl?;
             bytes += scope_bytes;
         }
-        *out_bytes = bytes;
-        Ok(())
+        Ok(bytes)
     }
 }
 #[allow(clippy::too_many_arguments)]
