@@ -1,7 +1,5 @@
 use crate::crt::cachebudget_ops::{sift_rs_r3_cache_create_context, sift_rs_r3_cache_destroy_hash};
 #[cfg(feature = "testing")]
-use crate::crt::entry::PgReloptParseElt;
-#[cfg(feature = "testing")]
 use crate::crt::entry::sift_col_test_reloptions;
 #[cfg(feature = "testing")]
 use crate::crt::entry::sift_preagg_test_reloptions;
@@ -31,6 +29,8 @@ use sift_pg_agg_abi::sys::crt_entry::{
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::raw_enum;
 use sift_pg_sys::pg::{GetCurrentStatementStartTimestamp, get_rel_relam};
+#[cfg(feature = "testing")]
+use sift_pg_sys::pg::{relopt_parse_elt, relopt_type};
 use std::ffi::CString;
 /* ---- Catalog cache, reloptions, and notices ---- */
 pub unsafe fn sift_catalog_absent() -> bool {
@@ -214,7 +214,7 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
         let mut tr = EntryResultSet::default();
         tr.i32s_0 = 3;
         pg_global::call(|err| tr.call(err));
-        let mut tabs: [*const PgReloptParseElt; 5] = [tr.p1.cast(), ptr::null(), ptr::null(), ptr::null(), ptr::null()];
+        let mut tabs: [*const relopt_parse_elt; 5] = [tr.p1.cast(), ptr::null(), ptr::null(), ptr::null(), ptr::null()];
         let mut ns: [c_int; 5] = [tr.i32s_2, 0, 0, 0, 0];
         let bases: [*const u8; 5] = [
             sift_rs_amoptions(0, false).cast(),
@@ -235,18 +235,20 @@ unsafe fn test_reloptions_run(fcinfo: *mut sift_abi::HostCallInfo) {
                 let e = *tabs[a].add(i as usize);
                 let p = bases[a].add(e.offset as usize);
                 let (ty, dflt): (&CStr, CString) = match e.opttype {
-                    0 => (c"bool", CString::new(if *p != 0 { "true" } else { "false" }).unwrap_or_default()),
-                    1 => {
+                    relopt_type::RELOPT_TYPE_BOOL => {
+                        (c"bool", CString::new(if *p != 0 { "true" } else { "false" }).unwrap_or_default())
+                    }
+                    relopt_type::RELOPT_TYPE_INT => {
                         (c"int", CString::new(format!("{}", ptr::read_unaligned(p.cast::<i32>()))).unwrap_or_default())
                     }
-                    2 => {
+                    relopt_type::RELOPT_TYPE_REAL => {
                         let v = ptr::read_unaligned(p.cast::<f64>());
                         (c"real", CString::new(format!("{v}")).unwrap_or_default())
                     }
-                    3 => {
+                    relopt_type::RELOPT_TYPE_ENUM => {
                         (c"enum", CString::new(format!("{}", ptr::read_unaligned(p.cast::<i32>()))).unwrap_or_default())
                     }
-                    4 => {
+                    relopt_type::RELOPT_TYPE_STRING => {
                         let off = ptr::read_unaligned(p.cast::<i32>());
                         let s = if off != 0 {
                             sift_pg_base::cstr::cstr_bytes(bases[a].add(off as usize).cast()).to_vec()

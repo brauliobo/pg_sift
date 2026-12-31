@@ -109,7 +109,6 @@ opaque!(
     pg_regex_t,
     pg_regmatch_t,
     pg_tz,
-    relopt_parse_elt,
     rm_detail_t,
     shm_mq_handle,
     shm_toc
@@ -3439,10 +3438,28 @@ pub struct ParallelContext {
     pub nknown_attached_workers: ::core::ffi::c_int,
     pub known_attached_workers: *mut bool,
 }
+impl relopt_type {
+    pub const RELOPT_TYPE_BOOL: relopt_type = relopt_type(0);
+    pub const RELOPT_TYPE_INT: relopt_type = relopt_type(1);
+    pub const RELOPT_TYPE_REAL: relopt_type = relopt_type(2);
+    pub const RELOPT_TYPE_ENUM: relopt_type = relopt_type(3);
+    pub const RELOPT_TYPE_STRING: relopt_type = relopt_type(4);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct relopt_type(pub ::core::ffi::c_uint);
 impl relopt_kind {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct relopt_kind(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct relopt_parse_elt {
+    pub optname: *const ::core::ffi::c_char,
+    pub opttype: relopt_type,
+    pub offset: ::core::ffi::c_int,
+    pub isset_offset: ::core::ffi::c_int,
+}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct instr_time {
@@ -7647,6 +7664,7 @@ layout!(LWLockPadded, 128, 4, [lock 0, pad 0]);
 layout!(LOCKTAG, 16, 4, [locktag_field1 0, locktag_field2 4, locktag_field3 8, locktag_field4 12, locktag_type 14, locktag_lockmethodid 15]);
 layout!(LockData, 16, 8, [nelements 0, locks 8]);
 layout!(ParallelContext, 120, 8, [node 0, subid 16, nworkers 20, nworkers_to_launch 24, nworkers_launched 28, library_name 32, function_name 40, error_context_stack 48, estimator 56, seg 72, private_memory 80, toc 88, worker 96, nknown_attached_workers 104, known_attached_workers 112]);
+layout!(relopt_parse_elt, 24, 8, [optname 0, opttype 8, offset 12, isset_offset 16]);
 layout!(instr_time, 8, 8, [ticks 0]);
 layout!(BufferUsage, 128, 8, [shared_blks_hit 0, shared_blks_read 8, shared_blks_dirtied 16, shared_blks_written 24, local_blks_hit 32, local_blks_read 40, local_blks_dirtied 48, local_blks_written 56, temp_blks_read 64, temp_blks_written 72, shared_blk_read_time 80, shared_blk_write_time 88, local_blk_read_time 96, local_blk_write_time 104, temp_blk_read_time 112, temp_blk_write_time 120]);
 layout!(WalUsage, 32, 8, [wal_records 0, wal_fpi 8, wal_bytes 16, wal_buffers_full 24]);

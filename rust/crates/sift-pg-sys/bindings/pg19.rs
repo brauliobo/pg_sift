@@ -111,7 +111,6 @@ opaque!(
     pg_regex_t,
     pg_regmatch_t,
     pg_tz,
-    relopt_parse_elt,
     rm_detail_t,
     shm_mq_handle,
     shm_toc
@@ -3573,10 +3572,27 @@ pub struct ParallelContext {
     pub nknown_attached_workers: ::core::ffi::c_int,
     pub known_attached_workers: *mut bool,
 }
+impl relopt_type {
+    pub const RELOPT_TYPE_BOOL: relopt_type = relopt_type(0);
+    pub const RELOPT_TYPE_INT: relopt_type = relopt_type(2);
+    pub const RELOPT_TYPE_REAL: relopt_type = relopt_type(3);
+    pub const RELOPT_TYPE_ENUM: relopt_type = relopt_type(4);
+    pub const RELOPT_TYPE_STRING: relopt_type = relopt_type(5);
+}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct relopt_type(pub ::core::ffi::c_uint);
 impl relopt_kind {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct relopt_kind(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct relopt_parse_elt {
+    pub optname: *const ::core::ffi::c_char,
+    pub opttype: relopt_type,
+    pub offset: ::core::ffi::c_int,
+}
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
 pub struct ParamExternData {
@@ -7850,6 +7866,7 @@ layout!(shm_toc_estimator, 16, 8, [space_for_chunks 0, number_of_keys 8]);
 layout!(MultiXactMember, 8, 4, [xid 0, status 4]);
 layout!(BackgroundWorker, 1472, 8, [bgw_name 0, bgw_type 96, bgw_flags 192, bgw_start_time 196, bgw_restart_time 200, bgw_library_name 204, bgw_function_name 1228, bgw_main_arg 1328, bgw_extra 1336, bgw_notify_pid 1464]);
 layout!(ParallelContext, 120, 8, [node 0, subid 16, nworkers 20, nworkers_to_launch 24, nworkers_launched 28, library_name 32, function_name 40, error_context_stack 48, estimator 56, seg 72, private_memory 80, toc 88, worker 96, nknown_attached_workers 104, known_attached_workers 112]);
+layout!(relopt_parse_elt, 16, 8, [optname 0, opttype 8, offset 12]);
 layout!(ParamExternData, 16, 8, [value 0, isnull 8, pflags 10, ptype 12]);
 layout!(ParamListInfoData, 64, 8, [paramFetch 0, paramFetchArg 8, paramCompile 16, paramCompileArg 24, parserSetup 32, parserSetupArg 40, paramValuesStr 48, numParams 56, params 64]);
 layout!(PlannedStmt, 192, 8, [type_ 0, commandType 4, queryId 8, planId 16, planOrigin 24, hasReturning 28, hasModifyingCTE 29, canSetTag 30, transientPlan 31, dependsOnRole 32, parallelModeNeeded 33, jitFlags 36, planTree 40, partPruneInfos 48, rtable 56, unprunableRelids 64, permInfos 72, resultRelationRelids 80, appendRelations 88, subplans 96, subrtinfos 104, rewindPlanIDs 112, rowMarks 120, rowMarkRelids 128, relationOids 136, invalItems 144, paramExecTypes 152, utilityStmt 160, elidedNodes 168, extension_state 176, stmt_location 184, stmt_len 188]);

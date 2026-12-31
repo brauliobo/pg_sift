@@ -42,6 +42,8 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::codec::cfilt::simd::sift_cf_simd_init;
 use sift_pg_f2_storage::storage::codec::kern::sift_cc_kernels_init;
 use sift_pg_f2_storage::storage::codec::shred_kern::sift_shred_init;
+#[cfg(feature = "testing")]
+use sift_pg_sys::pg::relopt_parse_elt;
 use std::ffi::CString;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
@@ -83,14 +85,6 @@ pub(super) struct PgReloptEnumEltDef {
 }
 // SAFETY: `PgReloptEnumEltDef` holds only immutable static C string pointers and integer discriminants.
 unsafe impl Sync for PgReloptEnumEltDef {}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(super) struct PgReloptParseElt {
-    pub(super) optname: *const c_char,
-    pub(super) opttype: c_int,
-    pub(super) offset: c_int,
-    _rest: [u8; 8],
-}
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct PgTm {
@@ -199,13 +193,13 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     fn sift_agg_define_test_gucs();
     #[cfg(feature = "testing")]
-    pub(super) fn sift_col_test_reloptions(tab: *mut *const PgReloptParseElt, n: *mut c_int) -> *const u8;
+    pub(super) fn sift_col_test_reloptions(tab: *mut *const relopt_parse_elt, n: *mut c_int) -> *const u8;
     #[cfg(feature = "testing")]
-    pub(super) fn sift_proj_test_reloptions(tab: *mut *const PgReloptParseElt, n: *mut c_int) -> *const u8;
+    pub(super) fn sift_proj_test_reloptions(tab: *mut *const relopt_parse_elt, n: *mut c_int) -> *const u8;
     #[cfg(feature = "testing")]
-    pub(super) fn sift_preagg_test_reloptions(tab: *mut *const PgReloptParseElt, n: *mut c_int) -> *const u8;
+    pub(super) fn sift_preagg_test_reloptions(tab: *mut *const relopt_parse_elt, n: *mut c_int) -> *const u8;
     #[cfg(feature = "testing")]
-    pub(super) fn sift_scope_test_reloptions(tab: *mut *const PgReloptParseElt, n: *mut c_int) -> *const u8;
+    pub(super) fn sift_scope_test_reloptions(tab: *mut *const relopt_parse_elt, n: *mut c_int) -> *const u8;
 }
 sift_pg_base::pg_extern! {
     pub(super) fn sysconf(name: c_int) -> c_long;

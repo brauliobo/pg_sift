@@ -717,6 +717,11 @@ RELOID
 RELOPT_BASEREL
 RELOPT_JOINREL
 RELOPT_OTHER_MEMBER_REL
+RELOPT_TYPE_BOOL
+RELOPT_TYPE_ENUM
+RELOPT_TYPE_INT
+RELOPT_TYPE_REAL
+RELOPT_TYPE_STRING
 RELOPT_UPPER_REL
 RELPERSISTENCE_TEMP
 RLS_ENABLED
@@ -1534,6 +1539,7 @@ read_stream_next_buffer
 record_plan_function_dependency
 relation_close
 relation_open
+relopt_parse_elt
 repalloc
 repalloc_huge
 repeat
