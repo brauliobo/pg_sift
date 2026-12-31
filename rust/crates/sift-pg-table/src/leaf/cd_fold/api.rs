@@ -1,3 +1,5 @@
+#[cfg(feature = "testing")]
+use crate::host::pg_mcxt_delete;
 use crate::leaf::cd_fold::*;
 pub unsafe fn cd_manifest_read_parts(rel: *mut sift_abi::HostRel, e: *const c_void, np: *mut c_int) -> *mut c_void {
     unsafe { sift_manifest_read_parts(rel, e.cast(), np).cast() }

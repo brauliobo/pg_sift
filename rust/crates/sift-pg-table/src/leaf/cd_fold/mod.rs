@@ -34,7 +34,7 @@ use crate::common::{
 };
 use crate::f2::api_ddl::sift_tbl_blob_release_ref;
 use crate::host::{
-    pg_mcxt_delete, pg_mcxt_reset, sift_cache_commit, sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
+    pg_mcxt_reset, sift_cache_commit, sift_cache_register, sift_cache_tick, sift_cache_used_in_xact,
     sift_cdi_walk_group, sift_col_delta_collect_record, sift_col_delta_patches_of, sift_f2_fold_due,
     sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_manifest_commit, sift_manifest_read_col_delta,
     sift_manifest_read_parts, sift_part_open, sift_part_read_section, sift_part_section, sift_r3_l0_pace_pay_try,

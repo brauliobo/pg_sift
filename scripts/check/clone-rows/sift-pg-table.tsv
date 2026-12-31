@@ -143,7 +143,7 @@
 6	fn	sift_rs_fold_apply_row_tids
 2	fn	sift_rs_fold_idx_gran_patches
 5	fn	sift_rs_foreign_advance_seq
-6	fn	sift_rs_foreign_begin_follow
+5	fn	sift_rs_foreign_begin_follow
 7	fn	sift_rs_foreign_oldest
 3	fn	sift_rs_gc_b_oldest
 15	fn	sift_rs_jrnl_vouches
@@ -155,7 +155,7 @@
 3	fn	sift_rs_util_val_forget
 12	fn	sift_tbl_blob_read
 13	fn	sift_tbl_blob_release_ref
-22	fn	sift_tbl_cd_fo_prepare
+23	fn	sift_tbl_cd_fo_prepare
 12	fn	sift_tbl_f2_fetch_filter_page
 7	fn	sift_tbl_f2_fetch_order
 6	fn	sift_tbl_f2_scan_sample_next_block

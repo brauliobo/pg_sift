@@ -1,3 +1,4 @@
+14	block	aborted_runs_rs
 8	block	colb_btree_build_par
 13	block	compact_load
 10	block	decode_cube_owned
@@ -15,7 +16,6 @@
 14	block	sift_rs_test_unit_cube_damage
 9	block	sift_rs_test_unit_run_damage
 10	block	sift_rs_test_unit_set_damage
-14	block	slot_own_rs
 9	block	vals_put_inner
 1	const	ACCESS_SHARE_I
 1	const	ARENA_SLOTS
@@ -144,8 +144,7 @@
 7	fn	gkept_drop
 16	fn	gord_keys
 27	fn	gord_window
-10	fn	group_locate_rs
-3	fn	gscan_cursor_rs
+2	fn	gscan_cursor_rs
 3	fn	hash_combine64
 7	fn	hash_u32
 5	fn	hear_find_and_plan
@@ -160,12 +159,10 @@
 16	fn	jsonb_key_leaf_impl
 2	fn	key_from_tid
 4	fn	key_of
-12	fn	key_order_notice_rs
 3	fn	keys
 2	fn	keys_begin
 8	fn	lane_lock_tail_try
-6	fn	layout_adopt_rs
-4	fn	layout_check_rs
+5	fn	layout_adopt_rs
 4	fn	list_pair
 4	fn	live_read_byte_at
 6	fn	log_victim_key
@@ -189,7 +186,7 @@
 7	fn	raise_ereport
 15	fn	rc_offer_c_tramp
 6	fn	rdr_vis_pg_cb
-7	fn	rdr_vis_sb_cb
+9	fn	rdr_vis_sb_cb
 7	fn	read_buf_op
 4	fn	read_choices_init
 12	fn	read_sel_impl
