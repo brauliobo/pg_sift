@@ -21,6 +21,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_table_f1::mvcc::VerSum;
 const BOFF_WIN: u32 = 256;
 use crate::abi::consts::MAX_ALLOC_SIZE;
@@ -32,12 +33,12 @@ fn vers_tag(seg: &SiftColSegmentC) -> bool {
 pub unsafe fn sift_cseg_vers(s: &SiftColSegmentC) -> bool {
     unsafe { vers_tag(s) || ((s.entry.flags & SIFT_SEG_VERS) != 0 && (&*s.private()).vers_len > 0) }
 }
-pub(crate) unsafe fn vers_units_impl(seg: *mut SiftColSegmentC) -> Result<*const VersUnitC, SiftError> {
+pub(crate) unsafe fn vers_units_impl(seg: *mut SiftColSegmentC) -> Result<&'static [VersUnitC], SiftError> {
     unsafe {
-        let s = &mut *seg;
-        let pv = &mut *s.private();
-        if !pv.vu.is_null() {
-            return Ok(pv.vu);
+        let s = &*seg;
+        let pv = &*s.private();
+        if let Some(units) = pv.vu {
+            return Ok(units);
         }
         if pv.vers_len == 0 {
             return Err(seg_corrupt("The segment has no version section."));
@@ -56,9 +57,9 @@ pub(crate) unsafe fn vers_units_impl(seg: *mut SiftColSegmentC) -> Result<*const
                 h.magic, h.version, h.nsb, h.blob_bytes
             )));
         }
-        let vu: *mut VersUnitC = host_alloc(s.mcxt, dirsz.max(1), 8, false).cast();
-        seg_read_impl(seg, at + (size_of::<VersHeaderC>() as u64), dirsz, vu.cast())?;
-        for (u, v) in opt_slice(vu, s.nsb as usize).iter().enumerate() {
+        let vu = McxtRef::from_raw(s.mcxt).alloc_slice(&vec![VersUnitC::default(); s.nsb as usize])?;
+        seg_read_impl(seg, at + (size_of::<VersHeaderC>() as u64), dirsz, vu.as_mut_ptr().cast())?;
+        for (u, v) in vu.iter().enumerate() {
             if (v.flags & !(VU_VEC | VU_FROZEN)) != 0
                 || ((v.flags & VU_VEC) == 0 && (v.xlen != 0 || v.clen != 0))
                 || v.off > h.blob_bytes
@@ -70,11 +71,13 @@ pub(crate) unsafe fn vers_units_impl(seg: *mut SiftColSegmentC) -> Result<*const
                 )));
             }
         }
+        let vu: &'static [VersUnitC] = vu;
+        let pv = &mut *s.private();
         pv.vblob_at = at + (size_of::<VersHeaderC>() as u64) + (dirsz as u64);
         pv.vblob_len = h.blob_bytes;
         pv.vmin = h.min_xid;
         pv.vmax = h.max_xid;
-        pv.vu = vu;
+        pv.vu = Some(vu);
         Ok(vu)
     }
 }
@@ -111,7 +114,7 @@ pub unsafe fn sift_rs_cseg_ver_sum(seg: *mut SiftColSegmentC, u: u32) -> Result<
         if !sift_cseg_vers(s) {
             return Ok(VerSum::default());
         }
-        let vu = &opt_slice(vers_units_impl(seg)?, s.nsb as usize)[u as usize];
+        let vu = &vers_units_impl(seg)?[u as usize];
         let any = (vu.flags & VU_VEC) != 0;
         let frozen_rows = !any || (vu.flags & VU_FROZEN) != 0;
         Ok(VerSum { any, frozen_rows, xmin_lo: vu.xmin_lo, xmin_hi: vu.xmin_hi, cmin_hi: vu.cmin_hi })
@@ -134,8 +137,7 @@ pub unsafe fn sift_rs_cseg_ver_unit(
             return Ok(());
         }
         if sift_cseg_vers(s) {
-            let vu_base = vers_units_impl(seg)?;
-            let vu = &opt_slice(vu_base, s.nsb as usize)[u as usize];
+            let vu = &vers_units_impl(seg)?[u as usize];
             if (vu.flags & VU_VEC) != 0 {
                 let total = (vu.xlen as usize) + (vu.clen as usize);
                 let mut buf = vec![0u8; total];

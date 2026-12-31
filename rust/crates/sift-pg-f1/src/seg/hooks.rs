@@ -35,7 +35,6 @@ pub(crate) use crate::seg::points::{
     sift_rs_seg_point_list_count as sift_r3_seg_point_list_count,
     sift_rs_seg_point_list_read as sift_r3_seg_point_list_read, sift_rs_seg_tid_slot_read as sift_r3_seg_tid_slot_read,
 };
-pub(crate) use crate::seg::points_read::sift_rs_seg_points_read as sift_r3_seg_points_read;
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 unsafe extern "C" {

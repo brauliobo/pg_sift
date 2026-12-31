@@ -5,12 +5,13 @@ use crate::host::{
     sift_cseg_gordh_keep,
 };
 use crate::seg::core::seg_read_impl;
+use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::{
     DICT_PARSE_COST, DICT_READ_COST, DICT_ZSTD_COST, GOrdLeafC, GOrdPlainCacheC, SIFT_CGORD_CAP, SIFT_CGORD_COMPACT,
     SIFT_CGORD_DIR_EAGER, SIFT_CGORD_DIRENT, SIFT_CGORD_POS, SIFT_CGORD_SEEK, SIFT_CGORD_STR_BLK, SIFT_CGORD_STR_MAX,
     SIFT_CGORD_SUB, SIFT_COL_PAD, SegGOrdHeadC, SiftCGOrdBufC, SiftCStrPosC, SiftColSegmentC, cgord_anchor_bytes,
     cgord_anchors, cgord_chunk_rows, ckeyed_get, head_cached, seg_corrupt, sift_r3_cseg_dict, sift_r3_cseg_dict_get,
-    sift_r3_cseg_gorder_slot, sift_r3_seg_gord_probe_ok, sift_r3_seg_points_read, sift_r3_sr_point,
+    sift_r3_cseg_gorder_slot, sift_r3_seg_gord_probe_ok, sift_r3_sr_point,
 };
 use crate::table::col::dict_order::sift_cdict_str;
 use crate::table::col::gorder::dec::{SiftCgordDecodeArgs, sift_cgord_decode};
@@ -25,7 +26,7 @@ use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::host_result;
 #[inline]
 fn gord_decoded(n: u32) {
@@ -39,10 +40,8 @@ fn gord_decoded(n: u32) {
 /* ---------- gorder_head.c ---------- */
 pub(crate) unsafe fn seg_gord_present_impl(seg: *mut SiftColSegmentC, col: c_int) -> Result<bool, SiftError> {
     unsafe {
-        let mut pl = ptr::null();
-        sift_r3_seg_points_read(seg, &mut pl)?;
-        let go = (&*(&*seg).private()).go;
-        Ok(!go.is_null() && opt_slice(go, (col as usize) + 1)[col as usize].bytes != 0)
+        seg_points_read_impl(seg)?;
+        Ok((&*(*seg).private()).go.get(col as usize).is_some_and(|order| order.bytes != 0))
     }
 }
 pub(crate) unsafe fn seg_gord_leaf_impl(
@@ -54,7 +53,7 @@ pub(crate) unsafe fn seg_gord_leaf_impl(
             return Ok(None);
         }
         let s = &*seg;
-        let g = (&*s.private()).go.add(col as usize);
+        let g = &raw mut (&mut *s.private()).go[col as usize];
         let gr = &mut *g;
         if !gr.dir.is_null() {
             return Ok(Some(g));

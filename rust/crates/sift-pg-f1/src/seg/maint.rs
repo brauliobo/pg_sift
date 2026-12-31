@@ -219,13 +219,12 @@ pub(crate) unsafe fn verify_vers(seg: *mut SiftColSegmentC) -> Result<(), SiftEr
         if pv.vers_len == 0 || !seg_has_vers(s) {
             return Ok(());
         }
-        let vu = vers_units_impl(seg)?;
-        let vu_sl = opt_slice(vu, s.nsb as usize);
+        let units = vers_units_impl(seg)?;
         let sbdir = opt_slice(s.sbdir, s.nsb as usize);
         let mut xm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
         let mut cm = vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize];
         let (mut lo, mut hi, mut any) = (0u32, 0u32, false);
-        for (u_idx, v) in vu_sl.iter().enumerate() {
+        for (u_idx, v) in units.iter().enumerate() {
             let u = u_idx as u32;
             if (v.flags & VU_VEC) == 0 {
                 if v.xmin_lo != 0 || v.xmin_hi != 0 || v.cmin_hi != 0 || (v.flags & VU_FROZEN) != 0 {

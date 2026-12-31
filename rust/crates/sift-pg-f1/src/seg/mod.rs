@@ -77,8 +77,8 @@ pub(crate) use crate::table::col::setsum::{SIFT_CSET_HDR, SIFT_CSET_LIMIT_MAX, S
 pub const HLL_LIST: u32 = 0x1;
 pub const HLL_DENSE: u32 = 0x2;
 pub use sift_pg_col::host::types::{
-    BISECT_STR, BisectSlotC, DictLookC, DictLookHeadC, GOrdLeafC, GOrdPlainCacheC, LookKeptC, PaggHeader, PointLeafC,
-    Room, SegGOrdHeadC, SegHeadC, SegLeaf, SegPriv, SiftCBisectC, SiftCBisectSlotsC, SiftColSegmentC,
+    BISECT_STR, BisectSlotC, DictLookC, DictLookHeadC, GOrdLeafC, GOrdPlainCacheC, LeafBlobs, LookKeptC, PaggHeader,
+    PointLeafC, Room, SegGOrdHeadC, SegHeadC, SegLeaf, SegPriv, SiftCBisectC, SiftCBisectSlotsC, SiftColSegmentC,
     SiftStreamReaderC, UnitBlobs, u32_pair,
 };
 pub use sift_pg_core::sys::common::SIFT_SB_SHIFT;
@@ -229,8 +229,6 @@ const _: () = assert!(size_of::<SiftColSegmentC>() == 712);
 const _: () = assert!(offset_of!(SiftColSegmentC, private) == 328);
 const _: () = assert!(offset_of!(SiftColSegmentC, nscope) == 472);
 const _: () = assert!(offset_of!(SiftColSegmentC, ncut) == 688);
-const _: () = assert!(size_of::<PointLeafC>() == 72);
-const _: () = assert!(offset_of!(PointLeafC, pk) == 40);
 const _: () = assert!(size_of::<GOrdLeafC>() == 200);
 const _: () = assert!(offset_of!(GOrdLeafC, head) == 184);
 const _: () = assert!(offset_of!(GOrdLeafC, pcache) == 192);

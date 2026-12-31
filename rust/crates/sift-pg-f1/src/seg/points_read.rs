@@ -19,6 +19,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::zero::FromZeros;
 #[inline]
 fn point_version_ok(v: u32) -> bool {
@@ -46,39 +48,38 @@ fn build_point_leaf(
         tids: mode == SIFT_CPOINT_MODE_TIDS,
         zrows,
         exact,
-        _pad0: 0,
-        ndense: 0,
         packed,
-        _pad1: [0; 7],
         pk,
     }
 }
-pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<*const PointLeafC, SiftError> {
+pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<&'static [PointLeafC], SiftError> {
     unsafe {
         let s = &*seg;
-        let pv = &mut *s.private();
-        if pv.pt_checked {
-            return Ok(pv.pt);
+        if (&*s.private()).pt_checked {
+            return Ok((&*s.private()).pt);
         }
-        pv.pt_checked = true;
+        let memory = McxtRef::from_raw(s.mcxt);
         let (sec, ncols) = (*seg_sec_ref(s, SIFT_SEC_DICT), (*s.schema).ncols());
-        pv.dict_end = sec.len;
+        let none = || {
+            let pv = &mut *s.private();
+            pv.pt_checked = true;
+            pv.dict_end = sec.len;
+            Ok(pv.pt)
+        };
         if s.entry.format < SIFT_COL_FORMAT_DICTIDX || sec.len < 32 {
-            return Ok(ptr::null());
+            return none();
         }
         if head_cached() {
             let cached: *mut SegPtsC = sift_cseg_pts_find(seg.cast()).cast();
             if !cached.is_null() {
                 let cr = &*cached;
+                let pv = &mut *s.private();
+                pv.pt_checked = true;
                 pv.dict_end = cr.dict_end;
                 pv.point_bytes = cr.point_bytes;
                 pv.gorder_bytes = cr.gorder_bytes;
-                pv.pt = host_alloc(s.mcxt, ncols.max(1) * size_of::<PointLeafC>(), 8, false).cast();
-                sift_pg_base::guard::copy_opt(cr.pt, pv.pt, ncols);
-                if !cr.go.is_null() {
-                    pv.go = host_alloc(s.mcxt, (2 * ncols).max(1) * size_of::<GOrdLeafC>(), 8, false).cast();
-                    sift_pg_base::guard::copy_opt(cr.go, pv.go, 2 * ncols);
-                }
+                pv.pt = memory.alloc_slice(opt_slice(cr.pt, ncols))?;
+                pv.go = memory.alloc_slice(opt_slice(cr.go, 2 * ncols))?;
                 return Ok(pv.pt);
             }
         }
@@ -98,7 +99,7 @@ pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<*
                     )));
                 }
             }
-            return Ok(ptr::null());
+            return none();
         }
         let hat = if rooted { sec.len - 32 } else { foot[0] };
         if !foot[0].is_multiple_of(8)
@@ -123,12 +124,8 @@ pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<*
             )));
         }
         let rat = if rooted { hat - recs_bytes } else { hat + 16 };
-        pv.pt = host_alloc(s.mcxt, ncols.max(1) * size_of::<PointLeafC>(), 8, true).cast();
-        pv.go = if hdr[3] > 0 {
-            host_alloc(s.mcxt, (2 * ncols).max(1) * size_of::<GOrdLeafC>(), 8, true).cast()
-        } else {
-            ptr::null_mut()
-        };
+        let mut points = vec![PointLeafC::default(); ncols];
+        let mut orders = vec![GOrdLeafC::default(); if hdr[3] > 0 { 2 * ncols } else { 0 }];
         let mut recs = vec![0u8; recs_bytes as usize];
         if !recs.is_empty() {
             seg_read_impl(seg, sec.off + rat, recs.len(), recs.as_mut_ptr())?;
@@ -224,7 +221,7 @@ pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<*
                     gbits: 0,
                     sbits: 0,
                 };
-                *pv.go.add(rec[0] as usize) = gl;
+                orders[rec[0] as usize] = gl;
                 prev = i64::from(rec[0]);
                 next += sz;
                 continue;
@@ -280,7 +277,7 @@ pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<*
                         rec[0]
                     )));
                 }
-                *pv.pt.add(rec[0] as usize) = build_point_leaf(sec.off + at, &rec, mode, false, true, true, pk);
+                points[rec[0] as usize] = build_point_leaf(sec.off + at, &rec, mode, false, true, true, pk);
                 prev = i64::from(rec[0]);
                 next += sz;
                 continue;
@@ -316,7 +313,7 @@ pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<*
                     rec[0]
                 )));
             }
-            *pv.pt.add(rec[0] as usize) = build_point_leaf(
+            points[rec[0] as usize] = build_point_leaf(
                 sec.off + at,
                 &rec,
                 mode,
@@ -331,25 +328,19 @@ pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<*
         if next != end {
             return Err(seg_corrupt(format!("The point directories of the DICT section end at {next} of {end}.")));
         }
+        let pv = &mut *s.private();
+        pv.pt_checked = true;
         pv.dict_end = foot[0];
-        if !pv.go.is_null() {
-            for c in 0..(2 * ncols) {
-                pv.gorder_bytes += (*pv.go.add(c)).bytes;
-            }
-        }
+        pv.gorder_bytes = orders.iter().map(|order| order.bytes).sum();
         pv.point_bytes = end - first - pv.gorder_bytes;
+        pv.pt = memory.alloc_slice(&points)?;
+        pv.go = memory.alloc_slice(&orders)?;
         if head_cached() {
             let cx: *mut HostMemCtx = sift_r3_mcxt_create(s.mcxt, c"sift cache segment points", true)?;
             let p: *mut SegPtsC = host_alloc(cx, size_of::<SegPtsC>(), 8, false).cast();
-            let pt_copy: *mut PointLeafC = host_alloc(cx, ncols.max(1) * size_of::<PointLeafC>(), 8, false).cast();
-            sift_pg_base::guard::copy_opt(pv.pt, pt_copy, ncols);
-            let go_copy: *mut GOrdLeafC = if pv.go.is_null() {
-                ptr::null_mut()
-            } else {
-                let g: *mut GOrdLeafC = host_alloc(cx, (2 * ncols).max(1) * size_of::<GOrdLeafC>(), 8, false).cast();
-                sift_pg_base::guard::copy_opt(pv.go, g, 2 * ncols);
-                g
-            };
+            let kept = McxtRef::from_raw(cx);
+            let pt_copy = kept.alloc_slice(&points)?.as_mut_ptr();
+            let go_copy = if orders.is_empty() { ptr::null_mut() } else { kept.alloc_slice(&orders)?.as_mut_ptr() };
             *p = SegPtsC {
                 dict_end: pv.dict_end,
                 point_bytes: pv.point_bytes,
@@ -360,16 +351,6 @@ pub(crate) unsafe fn seg_points_read_impl(seg: *mut SiftColSegmentC) -> Result<*
             sift_cseg_pts_keep(seg.cast(), cx, p.cast());
         }
         Ok(pv.pt)
-    }
-}
-pub(crate) unsafe fn sift_rs_seg_points_read(
-    seg: *mut SiftColSegmentC,
-    out: &mut *const PointLeafC,
-) -> Result<(), SiftError> {
-    unsafe {
-        let p = seg_points_read_impl(seg)?;
-        *out = p;
-        Ok(())
     }
 }
 pub unsafe fn sift_rs_cseg_point_bytes(seg: *mut SiftColSegmentC, out: &mut u64) -> Result<(), SiftError> {

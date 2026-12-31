@@ -4,11 +4,9 @@ use crate::abi::bm::{
 };
 use crate::pagg::types::SiftCHistDimC;
 use crate::seg::core::seg_read_impl;
+use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::unitbuf::unit_room;
-use crate::seg::{
-    SIFT_COL_PAD, SIFT_CRUN_HDR, SIFT_CSET_HDR, SegPriv, SiftColSegmentC, seg_corrupt, seg_sec_ref,
-    sift_r3_seg_points_read,
-};
+use crate::seg::{SIFT_COL_PAD, SIFT_CRUN_HDR, SIFT_CSET_HDR, SegPriv, SiftColSegmentC, seg_corrupt, seg_sec_ref};
 use crate::table::col::ktab::sift_ktab_decode;
 use crate::table::col::runs::SiftCRunC;
 use crate::table::host_helpers::host_alloc;
@@ -204,9 +202,8 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
     out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut pl = ptr::null();
-        sift_r3_seg_points_read(seg, &mut pl)?;
-        if pl.is_null() {
+        let pl = seg_points_read_impl(seg)?;
+        if pl.is_empty() {
             *out = false;
             return Ok(());
         }
@@ -222,8 +219,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
         sift_pg_base::zero::fill_bytes(map.add(hat as usize), 2, 16);
         sift_pg_base::zero::fill_bytes(map.add(rec_off as usize), 2, (hdr[2] as usize) * (SIFT_CPOINT_RECLEN as usize));
         sift_pg_base::zero::fill_bytes(map.add((sec_len as usize) - 16), 2, 16);
-        let ncols = (*s.schema).ncols();
-        for p in sift_pg_base::guard::opt_slice(pl, ncols) {
+        for p in pl {
             if p.nslots > 0 {
                 let bytes =
                     if p.packed { (p.words as usize) * 4 } else { (p.nslots as usize) * 8 + (p.words as usize) * 4 };

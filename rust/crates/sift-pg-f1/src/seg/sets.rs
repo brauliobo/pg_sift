@@ -7,11 +7,11 @@ use crate::common::align8_u64;
 use crate::core::ctest::{COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, SiftCTestC};
 use crate::core::{SIFT_COLZ_INLINE, SIFT_COLZ_OVERFLOW, bit_test};
 use crate::host::{sift_cseg_sets_find, sift_cseg_sets_keep};
-use crate::seg::core::seg_read_impl;
+use crate::seg::core::{leaf_state, seg_read_impl};
 use crate::seg::pagg::{BlobSection, blob_out, read_blob, read_offsets, seg_pagg_header_impl};
 use crate::seg::zone_prune::zone_arrays_impl;
 use crate::seg::{
-    HLL_DENSE, HLL_LIST, Room, SIFT_CRUN_HDR, SIFT_CSET_EXACT_K, SIFT_CSET_LIMIT_MAX, SIFT_CSET_PROBES, SegPriv,
+    HLL_DENSE, HLL_LIST, LeafBlobs, SIFT_CRUN_HDR, SIFT_CSET_EXACT_K, SIFT_CSET_LIMIT_MAX, SIFT_CSET_PROBES, SegPriv,
     SiftColSegmentC, UnitBlobs, head_cached, seg_corrupt, seg_sec_ref, sift_r3_seg_read,
 };
 use crate::table::col::api::{SiftColDef, SiftColSchema};
@@ -19,7 +19,7 @@ use crate::table::col::runs::{SiftCRunC, sift_crun_head, sift_crun_leaf_ok};
 use crate::table::col::setsum::{SiftCSetC, sift_cset_leaf_ok};
 use crate::table::col::setsum_query::{sift_cset_may_hold, sift_cset_members, sift_cset_open, sift_cset_span};
 use crate::table::host_helpers::host_alloc;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::{self, size_of};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -72,12 +72,12 @@ unsafe fn blob_records(
     room: u64,
     flags_ok: u32,
     leaf_ok: unsafe fn(*const SiftColSchema, *const SiftColDef) -> bool,
-) -> Result<*mut SetsLeafC, SiftError> {
+) -> Result<&'static [SetsLeafC], SiftError> {
     unsafe {
         let s = &*seg;
         let sc = &*s.schema;
-        let ncols = sc.ncols();
-        let sc_cols = sc.cols();
+        let ncols = sc.ncols as usize;
+        let sc_cols = opt_slice(sc.cols, ncols);
         let sec = seg_sec_ref(s, SIFT_SEC_DICTIDX);
         let pagg_end = (&*s.private()).pagg_end as u64;
         let at = sec.off + pagg_end + off;
@@ -103,8 +103,7 @@ unsafe fn blob_records(
         )?;
         let mut lowest =
             off + (size_of::<SetsHeaderC>() as u64) + u64::from(sh.nleaves) * (size_of::<SetsLeafC>() as u64);
-        let out: *mut SetsLeafC = host_alloc(s.mcxt, ncols.max(1) * size_of::<SetsLeafC>(), 8, true).cast();
-        let out_sl = opt_slice_mut(out, ncols);
+        let out = McxtRef::from_raw(s.mcxt).alloc_slice(&vec![SetsLeafC::default(); ncols])?;
         let mut prev = -1i64;
         for (i, r) in rec.iter().enumerate() {
             let rel = r.dir_off.wrapping_sub(off);
@@ -130,7 +129,7 @@ unsafe fn blob_records(
             }
             lowest = align8_u64(r.dir_off + u64::from(s.nsb + 1) * 8 + r.bytes);
             prev = i64::from(r.leaf);
-            out_sl[r.leaf as usize] = *r;
+            out[r.leaf as usize] = *r;
         }
         if lowest != off + room {
             return Err(seg_corrupt(format!("The {what} end at {lowest}, not at the {} the section has.", off + room)));
@@ -178,8 +177,7 @@ pub(super) unsafe fn pagg_sub_span(
         Ok(Some((base_off, sub_len, ncols)))
     }
 }
-/// The directory of each leaf and the room that all leaves share, in the state of the segment.
-type LeafBlobs = for<'p> fn(&'p mut SegPriv<'static>) -> (&'p mut [Option<&'static [u64]>], &'p mut Room<'static>);
+type KeptLeaves = for<'p> fn(&'p mut SegPriv<'static>) -> &'p mut LeafBlobs<'static>;
 /// Reads the blob of a leaf for unit `u`, null when it is empty: valid until the next read of the same kind.
 ///
 /// # Safety
@@ -189,22 +187,22 @@ pub(super) unsafe fn read_leaf_blob(
     col: c_int,
     u: u32,
     sl: SetsLeafC,
-    kept: LeafBlobs,
+    kept: KeptLeaves,
     len_out: &mut u32,
     label: &str,
 ) -> Result<*const u8, SiftError> {
     let leaf = col as usize;
     let mut blobs = unsafe {
-        let (starts, room) = kept(&mut *(*seg).private());
-        UnitBlobs { starts: starts[leaf], room: mem::take(room) }
+        let of = kept(&mut *(*seg).private());
+        UnitBlobs { starts: of.starts[leaf], room: mem::take(&mut of.room) }
     };
     let section = BlobSection { count: unsafe { (*seg).nsb }, dir_off: sl.dir_off, bytes: sl.bytes };
     let read = unsafe { read_blob(seg, section, u, 0..u64::MAX, &mut blobs) }.map(blob_out);
     let end = blobs.starts.and_then(<[u64]>::last).copied();
     unsafe {
-        let (starts, room) = kept(&mut *(*seg).private());
-        starts[leaf] = blobs.starts;
-        *room = blobs.room;
+        let of = kept(&mut *(*seg).private());
+        of.starts[leaf] = blobs.starts;
+        of.room = blobs.room;
     }
     let (blob, len) = read?;
     if let Some(end) = end.filter(|&end| end != sl.bytes) {
@@ -214,8 +212,6 @@ pub(super) unsafe fn read_leaf_blob(
     *len_out = len;
     Ok(blob)
 }
-type LeafSlots<'p> =
-    (&'p mut *mut SetsLeafC, &'p mut &'static mut [Option<&'static [u64]>], Option<&'p mut *mut *mut c_void>);
 unsafe fn load_sets_like_leaf(
     seg: *mut SiftColSegmentC,
     col: c_int,
@@ -226,25 +222,26 @@ unsafe fn load_sets_like_leaf(
     magic: u32,
     flags_ok: u32,
     leaf_ok: unsafe fn(*const SiftColSchema, *const SiftColDef) -> bool,
-    with_open: bool,
-    get_slots: impl for<'p> FnOnce(&'p mut SegPriv<'static>) -> LeafSlots<'p>,
+    kept: KeptLeaves,
 ) -> Result<Option<SetsLeafC>, SiftError> {
     unsafe {
         let Some((base_off, sub_bytes, ncols)) = pagg_sub_span(seg, min_fmt, min_ver, slot_off)? else {
             return Ok(None);
         };
         let s = &*seg;
-        let pv = &mut *s.private();
-        let sub_off = base_off - (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + (pv.pagg_end as u64));
-        let (rec_slot, dir_slot, open_slot) = get_slots(pv);
-        if rec_slot.is_null() {
-            *rec_slot = blob_records(seg, what, magic, sub_off, sub_bytes, flags_ok, leaf_ok)?;
-            *dir_slot = McxtRef::from_raw(s.mcxt).alloc_slice(&vec![None; ncols])?;
-            if with_open && let Some(os) = open_slot {
-                *os = host_alloc(s.mcxt, ncols.max(1) * size_of::<*mut c_void>(), 8, true).cast();
+        let records = match kept(&mut *s.private()).records {
+            Some(records) => records,
+            None => {
+                let pagg_end = (&*s.private()).pagg_end as u64;
+                let sub_off = base_off - (seg_sec_ref(s, SIFT_SEC_DICTIDX).off + pagg_end);
+                let records = blob_records(seg, what, magic, sub_off, sub_bytes, flags_ok, leaf_ok)?;
+                let of = kept(&mut *s.private());
+                of.starts = McxtRef::from_raw(s.mcxt).alloc_slice(&vec![None; ncols])?;
+                of.records = Some(records);
+                records
             }
-        }
-        let r = opt_slice(*rec_slot, ncols)[col as usize];
+        };
+        let r = records[col as usize];
         Ok((r.dir_off != 0).then_some(r))
     }
 }
@@ -260,8 +257,7 @@ pub(crate) unsafe fn seg_set_leaf_impl(seg: *mut SiftColSegmentC, col: c_int) ->
             SETS_MAGIC,
             SETS_EXACT | SETS_BLOOM | SETS_PRES,
             set_leaf_ok_wrap,
-            true,
-            |pv| (&mut pv.sets, &mut pv.setdir, Some(&mut pv.setopen)),
+            |pv| &mut pv.sets,
         )
     }
 }
@@ -276,7 +272,7 @@ pub(crate) unsafe fn cseg_set_impl(
         let Some(sl) = seg_set_leaf_impl(seg, col)? else {
             return Ok(ptr::null());
         };
-        read_leaf_blob(seg, col, u, sl, |pv| (&mut *pv.setdir, &mut pv.setroom), len_out, "small-set summaries")
+        read_leaf_blob(seg, col, u, sl, |pv| &mut pv.sets, len_out, "small-set summaries")
     }
 }
 pub(crate) unsafe fn hll_leaf_impl(seg: *mut SiftColSegmentC, col: c_int) -> Result<Option<SetsLeafC>, SiftError> {
@@ -291,8 +287,7 @@ pub(crate) unsafe fn hll_leaf_impl(seg: *mut SiftColSegmentC, col: c_int) -> Res
             HLL_MAGIC,
             HLL_LIST | HLL_DENSE,
             hll_leaf_ok_wrap,
-            false,
-            |pv| (&mut pv.hlls, &mut pv.hlldir, None),
+            |pv| &mut pv.sketches,
         )
     }
 }
@@ -320,8 +315,7 @@ pub(crate) unsafe fn seg_run_leaf_impl(seg: *mut SiftColSegmentC, col: c_int) ->
             RUNS_MAGIC,
             RUNS_ORD | RUNS_IDENT,
             run_leaf_ok_wrap,
-            false,
-            |pv| (&mut pv.runs, &mut pv.rundir, None),
+            |pv| &mut pv.runs,
         )
     }
 }
@@ -339,13 +333,13 @@ pub(crate) unsafe fn cseg_run_impl(
         let s = &*seg;
         let base = seg_sec_ref(s, SIFT_SEC_DICTIDX).off + ((*s.private()).pagg_end as u64) + rl.dir_off;
         let c = col as usize;
-        let kept = (&*s.private()).rundir[c];
+        let kept = (&*s.private()).runs.starts[c];
         let dir_sl = match kept {
             Some(starts) => starts,
             None => {
                 let label = format!("sorted-run directory of leaf {col}");
                 let starts = read_offsets(seg, McxtRef::from_raw(s.mcxt), base, s.nsb, rl.bytes, &label)?;
-                (&mut *s.private()).rundir[c] = Some(starts);
+                (&mut *s.private()).runs.starts[c] = Some(starts);
                 starts
             }
         };
@@ -419,8 +413,7 @@ unsafe fn set_open(seg: *mut SiftColSegmentC, col: c_int, sl: &SetsLeafC) -> Res
     unsafe {
         let s = &*seg;
         let (pv, c) = (&*s.private(), col as usize);
-        let ncols = (&*s.schema).ncols();
-        let mut o: *mut SetsOpenC = opt_slice(pv.setopen, ncols)[c].cast();
+        let mut o: *mut SetsOpenC = leaf_state(seg, col).set_open.cast();
         if !o.is_null() || sl.bytes > SET_OPEN_MAX {
             return Ok(o);
         }
@@ -435,7 +428,7 @@ unsafe fn set_open(seg: *mut SiftColSegmentC, col: c_int, sl: &SetsLeafC) -> Res
             let nsb = s.nsb as usize;
             let or = &mut *o;
             or.dir = host_alloc(cx, (nsb + 1) * size_of::<u64>(), 8, false).cast();
-            if let Some(starts) = (&*s.private()).setdir[c] {
+            if let Some(starts) = (&*s.private()).sets.starts[c] {
                 opt_slice_mut(or.dir, nsb + 1).copy_from_slice(starts);
             }
             or.set = host_alloc(cx, nsb.max(1) * size_of::<SiftCSetC>(), 8, false).cast();
@@ -455,7 +448,7 @@ unsafe fn set_open(seg: *mut SiftColSegmentC, col: c_int, sl: &SetsLeafC) -> Res
                 sift_cseg_sets_keep(seg.cast(), col, cx, o.cast());
             }
         }
-        opt_slice_mut(pv.setopen, ncols)[c] = o.cast();
+        leaf_state(seg, col).set_open = o.cast();
         Ok(o)
     }
 }

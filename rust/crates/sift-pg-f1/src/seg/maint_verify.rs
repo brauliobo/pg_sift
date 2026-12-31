@@ -20,7 +20,6 @@ use crate::seg::dict_search::{
 use crate::seg::maint::verify_vers;
 use crate::seg::net_exports::sift_rs_cseg_net_verify;
 use crate::seg::pagg::{cseg_cube_impl, cseg_ecube_impl, sift_rs_cseg_agg, sift_rs_cseg_xcube, sift_rs_cseg_xecube};
-use crate::seg::points::sift_rs_cseg_point_ndense;
 use crate::seg::points_stream::sift_rs_cseg_point_count;
 use crate::seg::sets::{cseg_run_impl, cseg_run_kinds_impl, cseg_set_impl};
 use crate::seg::sets_exports::{sift_rs_cseg_hll, sift_rs_cseg_hll_kinds, sift_rs_cseg_ktab, sift_rs_cseg_set_kinds};
@@ -382,7 +381,7 @@ pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> R
                 *row_vec = vec![0u32; ((&*d).n as usize).max(1)];
             }
         }
-        sift_rs_cseg_verify_points(seg)?;
+        let dense = sift_rs_cseg_verify_points(seg)?;
         sift_rs_cseg_verify_lst(seg)?;
         sift_rs_cseg_net_verify(seg)?;
         let mut keys = vec![0u64; SIFT_COL_UNIT_MAX_ROWS as usize];
@@ -393,9 +392,8 @@ pub unsafe fn sift_rs_cseg_verify(seg: *mut SiftColSegmentC, out: *mut u64) -> R
         }
         for (c, &lc) in listed.iter().enumerate() {
             let mut pcnt = 0u32;
-            let ndense = host_out(0u32, |ndense, eb| sift_rs_cseg_point_ndense(seg, c as i32, ndense, eb))?;
             host_result!(sift_rs_cseg_point_count(seg, c as i32, &mut pcnt))?;
-            if lc + u64::from(ndense) != u64::from(pcnt) {
+            if lc + u64::from(dense[c]) != u64::from(pcnt) {
                 return Err(seg_corrupt(format!(
                     "The point directory of leaf {c} lists {pcnt} rows, its units hold {lc} values."
                 )));

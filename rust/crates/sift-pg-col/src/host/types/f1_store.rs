@@ -209,6 +209,16 @@ pub struct UnitBlobs<'cx> {
     pub starts: Option<&'cx [u64]>,
     pub room: Room<'cx>,
 }
+/// The blobs that a section holds for the units of each leaf.
+#[derive(Debug, Default)]
+pub struct LeafBlobs<'cx> {
+    /// The record of each leaf, once read; without an offset the leaf has no blobs.
+    pub records: Option<&'cx [SetsLeafC]>,
+    /// Where the blobs of each leaf start, once read.
+    pub starts: &'cx mut [Option<&'cx [u64]>],
+    /// The last blob, of any leaf.
+    pub room: Room<'cx>,
+}
 /// What an open segment keeps for one leaf, each part read on first use.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SegLeaf<'cx> {
@@ -223,6 +233,8 @@ pub struct SegLeaf<'cx> {
     /// The records of an INT leaf over the groups of the superunit block.
     pub supers: Option<&'cx [SiftCSuperLeafC]>,
     pub key_table: Option<&'cx SiftCHistDimC>,
+    /// The opened small-set summaries of all units, when they are few bytes.
+    pub set_open: *mut c_void,
 }
 /// What an open segment keeps between reads. The memory context of the segment owns it and all that it points to.
 #[derive(Debug, Default)]
@@ -276,27 +288,16 @@ pub struct SegPriv<'cx> {
     pub xecube: UnitBlobs<'cx>,
     /// [ncols] sums of the INT leaves, read on first use: slo, shi, qlo, qhi, then flags
     pub lagg: &'cx mut [Option<&'cx [u64]>],
-    /// [ncols] the small-set record of each leaf (dir_off 0: none), read on first use
-    pub sets: *mut SetsLeafC,
-    /// [ncols] its directory, once read
-    pub setdir: &'cx mut [Option<&'cx [u64]>],
-    pub setroom: Room<'cx>,
-    /// [ncols] the opened summaries of the units of a leaf whose blobs are small, once found or made
-    pub setopen: *mut *mut c_void,
-    /// [ncols] the sketch record of each leaf (dir_off 0: none), read on first use
-    pub hlls: *mut SetsLeafC,
-    /// [ncols] its directory, once read
-    pub hlldir: &'cx mut [Option<&'cx [u64]>],
-    pub hllroom: Room<'cx>,
-    /// [ncols] the sorted-run record of each leaf (dir_off 0: none), read on first use
-    pub runs: *mut SetsLeafC,
-    /// [ncols] its directory, once read
-    pub rundir: &'cx mut [Option<&'cx [u64]>],
+    /// The small-set summaries.
+    pub sets: LeafBlobs<'cx>,
+    pub sketches: LeafBlobs<'cx>,
+    /// The sorted runs, whose blobs are read piece by piece.
+    pub runs: LeafBlobs<'cx>,
     /// Offset of the version section in the DOCMAP section; vers_len 0: there is none
     pub vers_at: usize,
     pub vers_len: usize,
     /// Its directory of units, read on first use
-    pub vu: *mut VersUnitC,
+    pub vu: Option<&'cx [VersUnitC]>,
     /// Stream offset of the vectors
     pub vblob_at: u64,
     pub vblob_len: u64,
@@ -309,13 +310,13 @@ pub struct SegPriv<'cx> {
     /// The tables of the point directories and the bytes of the global orders that follow the dictionaries
     pub point_bytes: u64,
     pub gorder_bytes: u64,
-    /// [ncols] (nslots 0: none)
-    pub pt: *mut PointLeafC,
+    /// One for each leaf, or none at all.
+    pub pt: &'cx [PointLeafC],
     /// The superblocks the units have rows of, once asked (cseg_sb_spans)
     pub spans: *mut c_void,
     pub nspans: u32,
-    /// [ncols] (bytes 0: none)
-    pub go: *mut GOrdLeafC,
+    /// Two for each leaf, or none at all.
+    pub go: &'cx mut [GOrdLeafC],
 }
 impl<'cx> SegPriv<'cx> {
     /// The header of the pre-aggregates, for code that runs after it was read.
@@ -435,9 +436,8 @@ pub struct SegHeadC {
     pub mirror_sound: bool,
     pub _pad2: [u8; 3],
 }
-/// C-ABI mirror of `PointLeaf` (72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
+/// The point directory of a leaf.
+#[derive(Copy, Clone, Debug, Default)]
 pub struct PointLeafC {
     pub at: u64,
     pub nslots: u32,
@@ -447,10 +447,7 @@ pub struct PointLeafC {
     pub tids: bool,
     pub zrows: bool,
     pub exact: bool,
-    pub _pad0: u8,
-    pub ndense: u32,
     pub packed: bool,
-    pub _pad1: [u8; 7],
     pub pk: SiftCPackParC,
 }
 /// C-ABI mirror of `GOrdLeaf` (200 bytes).

@@ -81,8 +81,7 @@ pub(crate) unsafe fn sift_rs_cseg_hll(
             *out = ptr::null();
             return Ok(());
         };
-        let blob =
-            super::sets::read_leaf_blob(seg, col, u, sl, |pv| (&mut *pv.hlldir, &mut pv.hllroom), len, "sketches")?;
+        let blob = super::sets::read_leaf_blob(seg, col, u, sl, |pv| &mut pv.sketches, len, "sketches")?;
         if !blob.is_null() && !sift_hll_check(blob, *len) {
             return Err(seg_corrupt(format!("The sketch of leaf {col} in unit {u} is malformed.")));
         }

@@ -10,11 +10,12 @@ use crate::core::{
 use crate::host::{sift_cseg_zones_find, sift_cseg_zones_keep};
 use crate::seg::core::{leaf_state, seg_read_impl};
 use crate::seg::gorder::sub::{cseg_gorder_has_impl, seg_gord_leaf_impl};
+use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::sets::{cseg_run_impl, cseg_run_kinds_impl, cseg_set_impl, seg_set_leaf_impl};
 use crate::seg::{
     LST_ANY_INL, LST_ANY_OVF, LST_HAS_JNULL, LST_HAS_OVF, LST_HAS_RANGE, LST_HAS_SUM, LST_NOKINDS,
     SIFT_COL_ZONE_SAMPLE, SIFT_CSET_HDR, SiftColLeafStatsC, SiftColSegmentC, head_cached, payload_bytes, seg_corrupt,
-    seg_sec_ref, sift_r3_cseg_unit_fill, sift_r3_cseg_unit_head, sift_r3_cunit_chunk, sift_r3_seg_points_read,
+    seg_sec_ref, sift_r3_cseg_unit_fill, sift_r3_cseg_unit_head, sift_r3_cunit_chunk,
 };
 use crate::table::col::api::{SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SiftColDef};
 use crate::table::col::runs::SiftCRunC;
@@ -568,10 +569,9 @@ pub(crate) unsafe fn cseg_leaf_stats_impl(
                 acc.dict_n = dn;
             }
         }
-        let mut pl = ptr::null();
-        sift_r3_seg_points_read(seg, &mut pl)?;
-        if !pl.is_null() {
-            let p = &opt_slice(pl, ncols)[c];
+        let pl = seg_points_read_impl(seg)?;
+        if !pl.is_empty() {
+            let p = &pl[c];
             if p.nslots != 0 {
                 acc.point_units += f64::from(s.nsb);
                 if p.tids {
