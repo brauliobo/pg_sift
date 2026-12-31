@@ -17,7 +17,7 @@ use crate::preagg::core::host::{
 };
 use crate::proj::ctx_key::{sift_agg_proj_query_pred, sift_r3_rs_proj_preds_of_keys};
 use crate::proj::node;
-use crate::proj::sort_ios::{sift_r3_rs_sort_bound_fixed, sift_r3_rs_sort_plan_limit};
+use crate::proj::sort_ios::sift_r3_rs_sort_bound_fixed;
 use crate::source::store_schema::{
     sift_r3_rs_proj_am_base_index, sift_r3_rs_proj_am_indexes, sift_r3_rs_proj_am_pick, sift_r3_rs_proj_index_advice,
 };
@@ -34,7 +34,7 @@ use sift_pg_agg_exec::f2_proj::{
 };
 use sift_pg_agg_plan::plan::join::search::exports::sift_query_touches_sift;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::planning::{Planning, planning};
 use sift_pg_base::pg::{PgError, entry, guard};
@@ -147,9 +147,18 @@ pub(crate) unsafe fn build_sort_query(
     query
 }
 /// The rows that a LIMIT asks for, or a guess for one that the plan does not know yet.
-unsafe fn limit_rows(root: PgRef<'_, PlannerInfo>) -> Result<i32, SiftError> {
-    let query = root.parse().as_ptr();
-    unsafe { sift_r3_rs_sort_plan_limit(root.as_ptr().cast(), query.cast(), i64::from(SORT_LIMIT_GUESS)) }
+fn limit_rows(root: PgRef<'_, PlannerInfo>) -> Result<i32, SiftError> {
+    let query = root.parse().ok_or_else(|| SiftError::invariant("missing query for LIMIT"))?;
+    let estimate = |expr: Option<PgRef<'_, pg::Node>>, default: i64| -> Result<i64, SiftError> {
+        let Some(expr) = expr else { return Ok(default) };
+        let value = unsafe {
+            PgRef::from_raw(guard(|| pg::estimate_expression_value(root.as_ptr(), expr.as_ptr()))?)
+        };
+        Ok(value.and_then(|v| v.cast::<pg::Const>()).and_then(|v| v.value()).map_or(default, |v| v as i64))
+    };
+    let count = estimate(query.limit_count(), i64::from(SORT_LIMIT_GUESS))?;
+    let offset = estimate(query.limit_offset(), 0)?;
+    Ok(sift_f2_agg::proj::limit_rows(count, offset))
 }
 unsafe fn limit_ok(root: PgRef<'_, PlannerInfo>, sh: &CPgSortShape) -> Result<bool, SiftError> {
     if !sh.has_limit || !sh.limit_opt_count {

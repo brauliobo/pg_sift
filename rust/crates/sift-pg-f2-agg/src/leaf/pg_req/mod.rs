@@ -104,7 +104,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_f2as_path_key(r: *mut expr::F2AsPathKey);
     pub(crate) fn sift_f2as_restriction(r: *mut expr::F2AsRestriction);
     pub(crate) fn sift_f2as_string_value(r: *mut expr::F2AsStringValue);
-    pub(crate) fn sift_f2as_limits(r: *mut expr::F2AsLimits);
     pub(crate) fn sift_f2as_make_var(r: *mut expr::F2AsMakeVar);
     pub(crate) fn sift_f2as_null_test(r: *mut expr::F2AsNullTest);
     pub(crate) fn sift_f2as_relabel(r: *mut expr::F2AsRelabel);
@@ -113,7 +112,6 @@ sift_pg_base::pg_status! {
     pub(crate) fn sift_f2as_scalar_array(r: *mut expr::F2AsScalarArray);
     pub(crate) fn sift_f2as_implied(r: *mut expr::F2AsImplied);
     pub(crate) fn sift_f2as_immutable(r: *mut expr::F2AsImmutable);
-    pub(crate) fn sift_f2as_estimate(r: *mut expr::F2AsEstimate);
     pub(crate) fn sift_f2as_varattnos(r: *mut expr::F2AsVarattnos);
     pub(crate) fn sift_f2as_mutate(r: *mut expr::F2AsMutate);
     pub(crate) fn sift_f2as_init_expr(r: *mut expr::F2AsInitExpr);

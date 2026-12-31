@@ -316,7 +316,7 @@ pub fn exists_plain_rel_dim_impl(
     let dq = single_rel_query_impl(qrte, perms.cast(), u64_p(quals), tlist.cast())?;
     // SAFETY: the planner state, the new query and the entry it is named after are live.
     let planned = unsafe {
-        planner::plan_subquery(planner::live(root)?, planner::live(dq)?, planner::entry_name(planner::live(rte)?))?
+        planner::plan_subquery(planner::live(root)?, planner::live(dq)?, planner::entry_name(planner::live(rte)?)?)?
     };
     let sub: *mut sift_abi::PgNode = planned.as_ptr().cast();
     if planned_query_may_raise_impl(sub.cast())? {

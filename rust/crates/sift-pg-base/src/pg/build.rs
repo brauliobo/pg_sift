@@ -4,7 +4,7 @@
 use core::{marker::PhantomData, ops::Deref, ptr, ptr::NonNull};
 use sift_abi::{HostMemCtx, HostRel, HostSlot, PgTupleDesc};
 use sift_host::SiftError;
-use sift_pg_sys::pg::{self, Bitmapset, List, NodeTag, TupleTableSlot, TupleTableSlotOps};
+use sift_pg_sys::pg::{self, NodeTag, TupleTableSlotOps};
 
 use super::borrow::{PgCell, PgCells, PgSet};
 use super::{McxtOps, McxtRef, PgError, guard, owned::in_destructor};
@@ -12,14 +12,13 @@ use super::{McxtOps, McxtRef, PgError, guard, owned::in_destructor};
 /// A list that grows in a memory context. Without an item it is NIL.
 #[derive(Debug)]
 pub struct PgListBuf<'a, C> {
-    list: *mut List,
+    list: PgCells<'a, C>,
     cx: McxtRef<'a>,
-    cells: PhantomData<PgCells<'a, C>>,
 }
 
 impl<'a, C: PgCell> PgListBuf<'a, C> {
     pub const fn new_in(cx: McxtRef<'a>) -> Self {
-        Self { list: ptr::null_mut(), cx, cells: PhantomData }
+        Self { list: PgCells::NIL, cx }
     }
 
     /// The items as a finished list, NIL for none.
@@ -35,7 +34,7 @@ impl<'a, C: PgCell> PgListBuf<'a, C> {
 
     /// Adds all items under one guard, so it costs less than a `push` for each. After an error the list is as before.
     pub fn extend(&mut self, items: &[C::Item]) -> Result<(), PgError> {
-        let (list, kind) = (self.list, C::list_tag());
+        let (list, kind) = (self.list.as_ptr(), C::list_tag());
         let before = self.list().len();
         let grown = self.cx.switch(|| {
             guard(|| {
@@ -53,7 +52,7 @@ impl<'a, C: PgCell> PgListBuf<'a, C> {
             })
         });
         match grown {
-            Ok(list) => self.list = list,
+            Ok(list) => self.list = unsafe { PgCells::from_raw(list) },
             // SAFETY: the list has at least the items that it had, and only this value refers to it.
             Err(_) if before > 0 => unsafe { (*list).length = before as i32 },
             Err(_) => {}
@@ -63,27 +62,25 @@ impl<'a, C: PgCell> PgListBuf<'a, C> {
 
     #[inline]
     pub fn list(&self) -> PgCells<'_, C> {
-        // SAFETY: the list lives in the context, and `extend` needs this value alone.
-        unsafe { PgCells::from_raw(self.list) }
+        self.list
     }
 
     #[inline]
     pub fn into_list(self) -> PgCells<'a, C> {
-        // SAFETY: the list lives in the context and does not change any more.
-        unsafe { PgCells::from_raw(self.list) }
+        self.list
     }
 }
 
 /// A set of small integers that grows in a memory context. Without a member it is NULL.
 #[derive(Debug)]
 pub struct PgSetBuf<'a> {
-    set: *mut Bitmapset,
+    set: PgSet<'a>,
     cx: McxtRef<'a>,
 }
 
 impl<'a> PgSetBuf<'a> {
     pub const fn new_in(cx: McxtRef<'a>) -> Self {
-        Self { set: ptr::null_mut(), cx }
+        Self { set: PgSet::EMPTY, cx }
     }
 
     pub fn insert(&mut self, member: u32) -> Result<(), PgError> {
@@ -98,24 +95,24 @@ impl<'a> PgSetBuf<'a> {
         let Ok(member) = i32::try_from(member) else {
             return Err(SiftError::invariant("a member of a set is too large").into());
         };
-        let set = self.set;
+        let set = self.set.as_ptr();
         // SAFETY: the set is NULL or lives in the context, and only this value refers to it.
         self.set = self.cx.switch(|| {
-            guard(|| unsafe { if add { pg::bms_add_member(set, member) } else { pg::bms_del_member(set, member) } })
+            guard(|| unsafe {
+                PgSet::from_raw(if add { pg::bms_add_member(set, member) } else { pg::bms_del_member(set, member) })
+            })
         })?;
         Ok(())
     }
 
     #[inline]
     pub fn set(&self) -> PgSet<'_> {
-        // SAFETY: the set lives in the context, and a change needs this value alone.
-        unsafe { PgSet::from_raw(self.set) }
+        self.set
     }
 
     #[inline]
     pub fn into_set(self) -> PgSet<'a> {
-        // SAFETY: the set lives in the context and does not change any more.
-        unsafe { PgSet::from_raw(self.set) }
+        self.set
     }
 }
 

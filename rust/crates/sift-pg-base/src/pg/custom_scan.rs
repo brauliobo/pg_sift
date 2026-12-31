@@ -194,11 +194,10 @@ impl PathMethods {
 pub struct ChosenPath<'a> {
     root: NonNull<PlannerInfo>,
     rel: NonNull<RelOptInfo>,
-    path: NonNull<CustomPath>,
+    path: &'a CustomPath,
     targets: *mut List,
     clauses: *mut List,
-    plans: *mut List,
-    borrow: PhantomData<&'a mut PlannerInfo>,
+    plans: PgListRef<'a, Plan>,
 }
 
 impl<'a> ChosenPath<'a> {
@@ -209,20 +208,19 @@ impl<'a> ChosenPath<'a> {
 
     #[inline]
     pub fn path(&self) -> &CustomPath {
-        // SAFETY: the planner keeps the path until the plan is complete.
-        unsafe { self.path.as_ref() }
+        self.path
     }
 
     /// A plan node with the targets, the filter, the child plans and the private data of the path.
     pub fn scan(&self, methods: &'static NodeScanMethods) -> Result<&'a mut CustomScan, PgError> {
         // SAFETY: the planner passed live nodes, and the guard catches an error of an allocation.
         guard(|| unsafe {
-            let (path, scan) = (self.path.as_ref(), sift_pg_sys::makeNode!(CustomScan));
+            let (path, scan) = (self.path, sift_pg_sys::makeNode!(CustomScan));
             (*scan).scan.plan.targetlist = self.targets;
             (*scan).scan.plan.qual = pg::extract_actual_clauses(self.clauses, false);
             (*scan).scan.scanrelid = self.rel.as_ref().relid;
             (*scan).flags = path.flags;
-            (*scan).custom_plans = self.plans;
+            (*scan).custom_plans = self.plans.as_ptr();
             (*scan).custom_private = path.custom_private;
             (*scan).methods = &raw const methods.0;
             &mut *scan
@@ -239,11 +237,7 @@ impl<'a> ChosenPath<'a> {
     /// The plan of a path below this one.
     #[inline]
     pub fn child(&self, index: usize) -> Option<PgRef<'a, Plan>> {
-        // SAFETY: the planner made these plans, and each begins with a `Plan`.
-        unsafe {
-            let plan = PgListRef::<Node>::from_raw(self.plans).get(index)?;
-            PgRef::from_raw(plan.as_ptr().cast())
-        }
+        self.plans.get(index)
     }
 
     /// Makes a change of the relation `oid` invalidate the plan.
@@ -270,11 +264,10 @@ unsafe extern "C-unwind" fn plan_path<P: PlanPath>(
             let chosen = ChosenPath {
                 root: live(root, "planner")?,
                 rel: live(rel, "relation")?,
-                path: live(path, "path")?,
+                path: live(path, "path")?.as_ref(),
                 targets,
                 clauses,
-                plans,
-                borrow: PhantomData,
+                plans: PgListRef::from_raw(plans),
             };
             P::plan(&chosen).map(|scan| ptr::from_mut(scan).cast())
         })

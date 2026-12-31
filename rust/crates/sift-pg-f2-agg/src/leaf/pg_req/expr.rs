@@ -92,7 +92,6 @@ request!(F2AsPlannerKeys, root: *mut sift_abi::HostPlannerInfo, pathkeys: *mut c
 request!(F2AsPathKey, key: *mut u8, members: *mut c_void, collation: u32, family: u32, descending: bool, nulls_first: bool, expression: *mut sift_abi::PgNode);
 request!(F2AsRestriction, clause: *mut c_void, restriction: *mut c_void);
 request!(F2AsStringValue, value: *mut u8, node: *mut sift_abi::PgNode);
-request!(F2AsLimits, query: *mut core::ffi::c_char, limit: *mut u8, offset: *mut u8);
 request!(F2AsMakeVar, variable: *mut c_void, attribute: i32, type_id: u32, typmod: i32, collation: u32);
 request!(F2AsNullTest, test: *mut c_void, argument: *mut c_void, is_null: bool);
 request!(F2AsRelabel, result: *mut u8, argument: *mut c_void, type_id: u32, collation: u32);
@@ -101,7 +100,6 @@ request!(F2AsBoolNot, result: *mut u8, expression: *mut sift_abi::PgNode);
 request!(F2AsScalarArray, operator: u32, use_or: bool, collation: u32, left: *mut sift_abi::PgNode, right: *mut sift_abi::PgNode, expression: *mut sift_abi::PgNode);
 request!(F2AsImplied, implied: bool, predicate: *mut sift_abi::PgNode, clauses: *mut c_void);
 request!(F2AsImmutable, immutable: bool, expression: *mut sift_abi::PgNode);
-request!(F2AsEstimate, result: *mut u8, root: *mut sift_abi::HostPlannerInfo, expression: *mut sift_abi::PgNode);
 request!(F2AsVarattnos, expression: *mut sift_abi::PgNode, attributes: *mut u8);
 request!(F2AsMutate, result: *mut u8, node: *mut sift_abi::PgNode, attribute: i32, type_id: u32, collation: u32, typmod: i32);
 request!(F2AsInitExpr, state: *mut u8, expression: *mut sift_abi::PgNode);

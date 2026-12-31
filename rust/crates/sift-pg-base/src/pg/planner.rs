@@ -44,18 +44,13 @@ pub fn final_relation<'a>(root: Root<'a>, choose: bool) -> Result<PgRef<'a, sys:
     }
 }
 pub fn final_paths<'a>(root: Root<'a>) -> Result<PgListRef<'a, Node>, SiftError> {
-    let rel = final_relation(root, false)?;
-    // SAFETY: the relation and its paths are live with the planner state.
-    Ok(unsafe { PgListRef::from_raw((*rel.as_ptr()).pathlist.cast()) })
+    Ok(final_relation(root, false)?.pathlist())
 }
 pub fn final_path<'a>(root: Root<'a>, choose: bool) -> Result<Option<PgRef<'a, sys::Path>>, SiftError> {
-    let rel = final_relation(root, choose)?;
-    // SAFETY: the relation and its paths are live with the planner state.
-    Ok(unsafe { PgRef::from_raw((*rel.as_ptr()).cheapest_total_path) })
+    Ok(final_relation(root, choose)?.cheapest_total_path())
 }
-pub fn entry_name(entry: PgRef<'_, sys::RangeTblEntry>) -> &CStr {
-    // SAFETY: every range table entry has a name, which lives as long as the entry.
-    unsafe { CStr::from_ptr((*(*entry.as_ptr()).eref).aliasname) }
+pub fn entry_name(entry: PgRef<'_, sys::RangeTblEntry>) -> Result<&CStr, SiftError> {
+    entry.eref().and_then(|alias| alias.aliasname()).ok_or_else(|| SiftError::invariant("range table entry has no name"))
 }
 /// Plans `query`, which must be its own copy: planning changes it.
 pub fn plan_subquery<'a>(
@@ -281,33 +276,19 @@ pub fn implies(clauses: Clauses<'_>, predicate: Clauses<'_>) -> Result<bool, Sif
     // SAFETY: both lists are live.
     Ok(guard(|| unsafe { sys::predicate_implied_by(raw_list(predicate), raw_list(clauses), false) })?)
 }
-/// False for an absent expression, as the other questions about expressions.
-pub fn is_volatile(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
-    // SAFETY: the expression is live, or null.
-    Ok(guard(|| unsafe { sys::contain_volatile_functions(raw_node(expr)) })?)
-}
-pub fn has_subplans(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
-    // SAFETY: the expression is live, or null.
-    Ok(guard(|| unsafe { sys::contain_subplans(raw_node(expr)) })?)
+pg_reads! {
+    pub fn is_volatile(expr: Option<PgRef<'_, Node>>) -> bool = contain_volatile_functions(raw_node(expr));
+    pub fn has_subplans(expr: Option<PgRef<'_, Node>>) -> bool = contain_subplans(raw_node(expr));
+    pub fn has_children(relid: u32) -> bool = has_subclass(relid);
+    pub fn is_dummy(rel: PgRef<'_, sys::RelOptInfo>) -> bool = is_dummy_rel(raw(rel));
+    pub fn reads_level(expr: Option<PgRef<'_, Node>>, level: u32) -> bool =
+        contain_vars_of_level(raw_node(expr), level as c_int);
 }
 /// Whether the expression has an aggregate or a window function.
 pub fn has_aggregates(expr: Option<PgRef<'_, Node>>) -> Result<bool, SiftError> {
     let node = raw_node(expr);
     // SAFETY: the expression is live, or null.
     Ok(guard(|| unsafe { sys::contain_agg_clause(node) || sys::contain_window_function(node) })?)
-}
-pub fn reads_level(expr: Option<PgRef<'_, Node>>, level: u32) -> Result<bool, SiftError> {
-    // SAFETY: the expression is live, or null.
-    Ok(guard(|| unsafe { sys::contain_vars_of_level(raw_node(expr), level as c_int) })?)
-}
-pub fn has_children(relid: u32) -> Result<bool, SiftError> {
-    // SAFETY: the catalog lookup takes any OID.
-    Ok(guard(|| unsafe { sys::has_subclass(relid) })?)
-}
-/// Whether the planner has proved that `rel` gives no rows.
-pub fn is_dummy(rel: PgRef<'_, sys::RelOptInfo>) -> Result<bool, SiftError> {
-    // SAFETY: the relation is live.
-    Ok(guard(|| unsafe { sys::is_dummy_rel(raw(rel)) })?)
 }
 pub fn strict_vars(clause: PgRef<'_, Node>) -> Result<*mut sys::List, SiftError> {
     // SAFETY: the clause is live.

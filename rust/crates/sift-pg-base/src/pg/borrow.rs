@@ -300,8 +300,7 @@ impl<'a, T: Copy> PgArray<'a, T> {
 
     #[inline(always)]
     pub fn get(self, index: usize) -> Option<T> {
-        // SAFETY: the index is inside the array.
-        (index < self.len).then(|| unsafe { self.items.add(index).read() })
+        self.iter().nth(index)
     }
 
     #[inline]

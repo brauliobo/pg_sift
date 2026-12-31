@@ -368,12 +368,6 @@ typedef struct F2AsStringValue
 	void * value;
 	void * node;
 } F2AsStringValue;
-typedef struct F2AsLimits
-{
-	void * query;
-	void * limit;
-	void * offset;
-} F2AsLimits;
 typedef struct F2AsMakeVar
 {
 	void * variable;
@@ -428,12 +422,6 @@ typedef struct F2AsImmutable
 	bool immutable;
 	void * expression;
 } F2AsImmutable;
-typedef struct F2AsEstimate
-{
-	void * result;
-	void * root;
-	void * expression;
-} F2AsEstimate;
 typedef struct F2AsVarattnos
 {
 	void * expression;

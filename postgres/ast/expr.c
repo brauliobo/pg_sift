@@ -483,7 +483,6 @@ F2AS_READ(sift_f2as_path_key, F2AsPathKey,
 )
 F2AS_READ(sift_f2as_restriction, F2AsRestriction, r->clause = ((const RestrictInfo *) r->restriction)->clause;)
 F2AS_READ(sift_f2as_string_value, F2AsStringValue, r->value = (void *) strVal(r->node);)
-F2AS_READ(sift_f2as_limits, F2AsLimits, f2as_limits(r->query, &r->limit, &r->offset);)
 
 F2AS_CALL(sift_f2as_make_var, F2AsMakeVar, r->variable = makeVar(1, (AttrNumber) r->attribute, r->type_id, r->typmod, r->collation, 0);)
 F2AS_CALL(sift_f2as_null_test, F2AsNullTest, r->test = makeNode(NullTest), ((NullTest *) r->test)->arg = r->argument, ((NullTest *) r->test)->nulltesttype = r->is_null ? IS_NULL : IS_NOT_NULL, ((NullTest *) r->test)->location = -1;)
@@ -503,7 +502,6 @@ F2AS_CALL(sift_f2as_scalar_array, F2AsScalarArray,
 )
 F2AS_CALL(sift_f2as_implied, F2AsImplied, r->implied = predicate_implied_by(list_make1(r->predicate), r->clauses, false);)
 F2AS_CALL(sift_f2as_immutable, F2AsImmutable, r->immutable = !contain_var_clause(r->expression) && !contain_volatile_functions(r->expression) && !contain_subplans(r->expression);)
-F2AS_CALL(sift_f2as_estimate, F2AsEstimate, r->result = estimate_expression_value(r->root, r->expression);)
 F2AS_CALL(sift_f2as_varattnos, F2AsVarattnos, pull_varattnos(r->expression, 1, r->attributes);)
 F2AS_CALL(sift_f2as_mutate, F2AsMutate, r->result = f2as_dpred_mut(r->node, &(F2AsDpredCtx) {(AttrNumber) r->attribute, r->type_id, r->collation, r->typmod});)
 F2AS_CALL(sift_f2as_init_expr, F2AsInitExpr, r->state = ExecInitExpr(r->expression, NULL);)

@@ -1,4 +1,16 @@
 #[cfg(feature = "host-pg")]
+macro_rules! pg_reads {
+    ($($vis:vis fn $name:ident($($arg:ident: $ty:ty),*) -> $out:ty = $read:ident($($value:expr),*);)*) => {$(
+        #[inline]
+        $vis fn $name($($arg: $ty),*) -> Result<$out, sift_host::SiftError> {
+            $(let $arg = $value;)*
+            // SAFETY: these PostgreSQL reads take scalar values and borrowed nodes and retain no pointer.
+            Ok(super::guard(|| unsafe { sift_pg_sys::pg::$read($($arg),*) })?)
+        }
+    )*};
+}
+
+#[cfg(feature = "host-pg")]
 pub mod ast;
 #[cfg(feature = "host-pg")]
 pub mod borrow;

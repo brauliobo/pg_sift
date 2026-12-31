@@ -2,7 +2,7 @@ use crate::common::{MemoryContextReset, call_eb, closed};
 use crate::consts::SIFT_KEY_PLAN_FULL;
 use crate::leaf::pg_req::{
     expr, f2_palloc_in, scan, sift_f2as_build_keys, sift_f2as_cursor_close, sift_f2as_cursor_next,
-    sift_f2as_cursor_open, sift_f2as_cursor_seek, sift_f2as_estimate, sift_f2as_immutable, sift_f2as_limits,
+    sift_f2as_cursor_open, sift_f2as_cursor_seek, sift_f2as_immutable,
     sift_f2as_part_spec, sift_f2as_pg_phase, sift_f2as_proj_choose, sift_f2as_read_open, sift_f2as_row_dead,
     sift_f2as_scan_gate, sift_f2as_seek_prepare, sift_f2as_served_gens,
 };
@@ -38,34 +38,6 @@ pub(crate) unsafe fn sift_r3_pg_sort_bound_fixed(e: *const c_void) -> Result<boo
     let mut r = expr::F2AsImmutable { expression: crate::common::host_arg(e), ..Default::default() };
     pg_try(|eb| unsafe { sift_f2as_immutable(&mut r, eb) })?;
     Ok(r.immutable)
-}
-pub(crate) unsafe fn sift_r3_pg_sort_plan_limit_vals(
-    root: *mut sift_abi::HostPlannerInfo,
-    q: *const c_void,
-    guess: i64,
-) -> Result<(i64, i64), SiftError> {
-    unsafe {
-        let mut qr = expr::F2AsLimits { query: crate::common::host_arg(q), ..Default::default() };
-        pg_try(|eb| sift_f2as_limits(&mut qr, eb))?;
-        let mut er = expr::F2AsEstimate { root: root.cast(), expression: qr.limit.cast(), ..Default::default() };
-        pg_try(|eb| sift_f2as_estimate(&mut er, eb))?;
-        let count = er.result;
-        let offset = if !qr.offset.is_null() {
-            er.expression = qr.offset.cast();
-            pg_try(|eb| sift_f2as_estimate(&mut er, eb))?;
-            er.result
-        } else {
-            ptr::null_mut()
-        };
-        let constant = |node: *mut c_void, default| -> Result<i64, SiftError> {
-            if node.is_null() {
-                return Ok(default);
-            }
-            let info = call_eb(|eb| expr::read_node_info(node.cast(), eb).1)?;
-            Ok(if info.kind == 4 && !info.is_null { info.datum as i64 } else { default })
-        };
-        Ok((constant(count.cast(), guess)?, constant(offset.cast(), 0)?))
-    }
 }
 pub(crate) unsafe fn sift_r3_pg_phase_open_stream() {
     unsafe { sift_f2as_pg_phase(10) };

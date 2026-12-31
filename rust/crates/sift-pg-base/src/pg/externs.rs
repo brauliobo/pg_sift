@@ -350,7 +350,6 @@ unsafe extern "C" {
     pub fn datumIsEqual(value1: usize, value2: usize, typ_by_val: bool, typ_len: c_int) -> bool;
     pub fn OidFunctionCall1Coll(function_id: u32, collation: u32, arg1: usize) -> usize;
     pub fn OidFunctionCall2Coll(function_id: u32, collation: u32, arg1: usize, arg2: usize) -> usize;
-    pub fn index_getnext_tid(scan: *mut sift_pg_sys::IndexScanDescData, direction: c_int) -> *mut u8;
     pub fn systable_beginscan(
         heap_relation: *mut sift_pg_sys::RelationData,
         index_id: u32,

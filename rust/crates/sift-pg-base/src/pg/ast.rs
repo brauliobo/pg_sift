@@ -5,12 +5,12 @@ use core::marker::PhantomData;
 use core::ptr;
 
 use sift_pg_sys::{
-    Bitmapset, Expr, List, Node, RelabelType, Var, pg_bitmap_words, pg_layout, pg_list_len, pg_list_nth_ptr,
-    pg_node_tag, pg_relabel_arg, pg_var_attno, pg_var_collid, pg_var_levelsup, pg_var_location, pg_var_no,
+    Bitmapset, Expr, List, Node, Var, pg_bitmap_words, pg_layout, pg_list_len, pg_list_nth_ptr,
+    pg_node_tag, pg_var_attno, pg_var_collid, pg_var_levelsup, pg_var_location, pg_var_no,
     pg_var_nosyn, pg_var_type, pg_var_typmod,
 };
 
-use super::borrow::{PgCellIter, PgIntList, PgOidList};
+use super::borrow::{PgCellIter, PgIntList, PgOidList, PgRef, PgRefOpt};
 use super::externs;
 use super::server;
 
@@ -32,13 +32,8 @@ pub unsafe fn node_tag(node: *const Node) -> i32 {
 /// # Safety
 /// If non-null, `expr` must point to a live PostgreSQL `Expr` tree.
 #[inline(always)]
-pub unsafe fn strip_relabel(mut expr: *mut Expr) -> *mut Expr {
-    let relabel_tag = pg_layout().t_relabeltype;
-    while !expr.is_null() && unsafe { pg_node_tag(expr.cast::<Node>()) } == relabel_tag {
-        // SAFETY: `expr` has tag `T_RelabelType`, so it is a live `RelabelType`.
-        expr = unsafe { pg_relabel_arg(expr.cast::<RelabelType>()) };
-    }
-    expr
+pub unsafe fn strip_relabel(expr: *mut Expr) -> *mut Expr {
+    unsafe { PgRef::from_raw(expr.cast()) }.and_then(super::exprs::unrelabeled).as_ptr().cast()
 }
 
 /// Decoded fields of a PostgreSQL `Var` node (zero-FFI).
@@ -82,25 +77,8 @@ pub unsafe fn var_info(var: *const Var) -> Option<PgVarInfo> {
     }
 }
 
-/// Returns the length of a nullable PostgreSQL `List` (`NIL` has length 0).
-///
-/// # Safety
-/// `list` must be null (`NIL`) or a live PostgreSQL `List`.
-#[inline(always)]
-pub unsafe fn list_len(list: *const List) -> usize {
-    // SAFETY: Caller upholds the `List` liveness contract.
-    unsafe { pg_list_len(list) }
-}
-
-/// Returns the `index`-th pointer element of a PostgreSQL pointer `List`.
-///
-/// # Safety
-/// `list` must be null (`NIL`) or a live PostgreSQL pointer `List`.
-#[inline(always)]
-pub unsafe fn list_nth<T>(list: *const List, index: usize) -> Option<*mut T> {
-    // SAFETY: Caller guarantees `list` is a live pointer list.
-    unsafe { pg_list_nth_ptr::<T>(list, index) }
-}
+pub use sift_pg_sys::{pg_list_len as list_len, pg_list_nth_ptr as list_nth};
+pub use sift_pg_sys::pg::{contain_volatile_functions as contain_volatile, exprCollation as expr_collation, exprType as expr_type};
 
 /// Zero-allocation iterator over a PostgreSQL pointer `List`.
 #[derive(Debug)]
@@ -227,26 +205,6 @@ pub unsafe fn bms_iter<'a>(bms: *const Bitmapset) -> PgBmsIter<'a> {
     PgBmsIter { words, word_idx: 0, cur_word }
 }
 
-/// Returns the PostgreSQL type OID of `expr` via `exprType()`.
-///
-/// # Safety
-/// `expr` must be a valid PostgreSQL expression `Node` (may `ereport` on unknown tags).
-#[inline(always)]
-pub unsafe fn expr_type(expr: *const Node) -> u32 {
-    // SAFETY: `sift_pg_sys::Node` and `sift_abi::PgNode` are both opaque PG `Node` handles.
-    unsafe { server::exprType(expr.cast()) }
-}
-
-/// Returns the PostgreSQL collation OID of `expr` via `exprCollation()`.
-///
-/// # Safety
-/// `expr` must be a valid PostgreSQL expression `Node`.
-#[inline(always)]
-pub unsafe fn expr_collation(expr: *const Node) -> u32 {
-    // SAFETY: `sift_pg_sys::Node` and `sift_abi::PgNode` are both opaque PG `Node` handles.
-    unsafe { server::exprCollation(expr.cast()) }
-}
-
 /// Deep-copies a PostgreSQL `Node` tree via `copyObjectImpl()`.
 ///
 /// # Safety
@@ -268,14 +226,4 @@ pub unsafe fn copy_node<T>(node: *const T) -> *mut T {
 pub unsafe fn nodes_equal(a: *const Node, b: *const Node) -> bool {
     // SAFETY: Caller guarantees both pointers are null or live `Node`s.
     unsafe { server::equal(a.cast(), b.cast()) }
-}
-
-/// Returns `true` if `clause` contains any volatile function call.
-///
-/// # Safety
-/// `clause` must be null or a live `Node`.
-#[inline(always)]
-pub unsafe fn contain_volatile(clause: *mut Node) -> bool {
-    // SAFETY: Caller guarantees `clause` is null or a live `Node`.
-    unsafe { server::contain_volatile_functions(clause.cast()) }
 }

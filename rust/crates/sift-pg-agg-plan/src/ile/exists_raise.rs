@@ -196,7 +196,7 @@ impl<'a> Coverage<'a> {
     fn is_collapsed_union(&self, dim: &KeyDim<'_>) -> bool {
         let entry = dim.relids.only().filter(|_| !dim.lateral).and_then(|rti| self.root.rte(rti));
         entry.is_some_and(|entry| {
-            entry.rtekind() == sys::RTEKind::RTE_VALUES && planner::entry_name(entry) == c"_sift_ub"
+            entry.rtekind() == sys::RTEKind::RTE_VALUES && entry.eref().and_then(|alias| alias.aliasname()) == Some(c"_sift_ub")
         })
     }
     /// The relations of dimensions that drop no row of the keys; `None` when another one can.

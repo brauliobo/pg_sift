@@ -349,7 +349,7 @@ impl LateralMemoHost for IleMemoBridge {
             planner::plan_subquery(
                 planner::live(crate::pg::node_ptr(root))?,
                 planner::live(crate::pg::node_ptr(kq))?,
-                planner::entry_name(planner::live(crate::pg::node_ptr(entry))?),
+                planner::entry_name(planner::live(crate::pg::node_ptr(entry))?)?,
             )?
         };
         let fp: *mut sift_abi::PgNode =

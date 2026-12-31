@@ -471,7 +471,7 @@ impl LatPlanHost for IleLatHost<'_> {
                     planner::plan_subquery(
                         planner::live(self.root)?,
                         planner::live(dq)?,
-                        planner::entry_name(planner::live(self.lrte)?),
+                        planner::entry_name(planner::live(self.lrte)?)?,
                     )?
                 };
                 plan.sub = planned.as_ptr().cast();

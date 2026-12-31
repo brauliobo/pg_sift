@@ -362,34 +362,39 @@ impl ScanNode for PgCustomScanState {
     }
 
     fn start_child(&self, index: usize, flags: i32) -> Result<Child, PgError> {
-        let (css, estate) = (scan(self), executor(self.executor()?));
-        let child = self.executor()?.memory().switch(|| {
-            // SAFETY: the index is checked against the plans, and the guard catches an error of the child.
-            guard(|| unsafe {
-                let plans = (*(*css).ss.ps.plan.cast::<CustomScan>()).custom_plans;
-                if index >= pg::list_length(plans) as usize {
-                    return ptr::null_mut();
-                }
-                let child = pg::ExecInitNode(pg::lfirst(pg::list_nth_cell(plans, index)), estate, flags);
-                (*css).custom_ps = pg::lappend((*css).custom_ps, child.cast());
-                child
-            })
-        })?;
-        NonNull::new(child).map(Child).ok_or_else(|| missing("child plan at this position"))
+        start_plan(self, Some(index), flags)
     }
 
     fn start_outer(&self, flags: i32) -> Result<Child, PgError> {
-        let (css, estate) = (scan(self), executor(self.executor()?));
-        let child = self.executor()?.memory().switch(|| {
-            // SAFETY: the node and its plan are live, and the guard catches an error of the child.
-            guard(|| unsafe {
-                let child = pg::ExecInitNode((*(*css).ss.ps.plan).lefttree, estate, flags);
-                (*css).ss.ps.lefttree = child;
-                child
-            })
-        })?;
-        NonNull::new(child).map(Child).ok_or_else(|| missing("outer plan"))
+        start_plan(self, None, flags)
     }
+}
+
+fn start_plan(node: &PgCustomScanState, index: Option<usize>, flags: i32) -> Result<Child, PgError> {
+    let estate = node.executor()?;
+    let css = scan(node);
+    let child = estate.memory().switch(|| {
+        guard(|| unsafe {
+            let plan = node.plan();
+            let child_plan = match index {
+                Some(at) => {
+                    let plans = super::borrow::PgListRef::<pg::Plan>::from_raw(plan.custom_plans);
+                    let Some(child) = plans.get(at) else { return ptr::null_mut() };
+                    child.as_ptr()
+                }
+                None => plan.scan.plan.lefttree,
+            };
+            let child = pg::ExecInitNode(child_plan, executor(estate), flags);
+            if index.is_some() {
+                (*css).custom_ps = pg::lappend((*css).custom_ps, child.cast());
+            } else {
+                (*css).ss.ps.lefttree = child;
+            }
+            child
+        })
+    })?;
+    let role = if index.is_some() { "child plan at this position" } else { "outer plan" };
+    NonNull::new(child).map(Child).ok_or_else(|| missing(role))
 }
 
 #[derive(Clone, Copy, Debug)]

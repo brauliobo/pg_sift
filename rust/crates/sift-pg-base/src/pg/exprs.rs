@@ -31,8 +31,7 @@ pub fn type_of(expr: Option<Expr<'_>>) -> Result<u32, SiftError> {
     };
     match known {
         Some(known) => Ok(known),
-        // SAFETY: the expression is live.
-        None => Ok(guard(|| unsafe { sys::exprType(raw(node).cast()) })?),
+        None => Ok(node.expr_type()?),
     }
 }
 
@@ -98,10 +97,20 @@ pub fn value_type(expr: Expr<'_>) -> Result<ValueType, SiftError> {
         ValueType { typid: sys::exprType(node), typmod: sys::exprTypmod(node), collation: sys::exprCollation(node) }
     })?)
 }
-/// Whether equal strings of the collation have equal bytes; true for no collation.
+pg_reads! {
+    pub fn returns_set(expr: Expr<'_>) -> bool = expression_returns_set(raw(expr));
+    pub fn commutator(operator: u32) -> u32 = get_commutator(operator);
+    pub fn element_type(array: u32) -> u32 = get_element_type(array);
+    pub fn array_type(element: u32) -> u32 = get_array_type(element);
+    pub fn calls_nonstrict(expr: Option<Expr<'_>>) -> bool = contain_nonstrict_functions(raw_node(expr));
+    pub fn check_stack() -> () = check_stack_depth();
+    pub fn in_parallel_mode() -> bool = IsInParallelMode();
+    fn deterministic(oid: u32) -> bool = get_collation_isdeterministic(oid);
+    fn opcode(oid: u32) -> u32 = get_opcode(oid);
+}
+
 pub fn is_deterministic(collation: u32) -> Result<bool, SiftError> {
-    // SAFETY: the catalog lookup takes any OID.
-    Ok(collation == 0 || guard(|| unsafe { sys::get_collation_isdeterministic(collation) })?)
+    Ok(collation == 0 || deterministic(collation)?)
 }
 /// Whether the node itself gives and compares strings only with deterministic collations.
 pub fn is_deterministic_node(expr: Expr<'_>) -> Result<bool, SiftError> {
@@ -112,25 +121,6 @@ pub fn is_deterministic_node(expr: Expr<'_>) -> Result<bool, SiftError> {
     // SAFETY: the expression is live.
     let (result, input) = guard(|| unsafe { (sys::exprCollation(node), sys::exprInputCollation(node)) })?;
     Ok(is_deterministic(result)? && is_deterministic(input)?)
-}
-pub fn returns_set(expr: Expr<'_>) -> Result<bool, SiftError> {
-    // SAFETY: the expression is live.
-    Ok(guard(|| unsafe { sys::expression_returns_set(raw(expr)) })?)
-}
-/// The operator with its sides exchanged; 0 for none.
-pub fn commutator(operator: u32) -> Result<u32, SiftError> {
-    // SAFETY: the catalog lookup takes any OID.
-    Ok(guard(|| unsafe { sys::get_commutator(operator) })?)
-}
-/// 0 for a type that is no array.
-pub fn element_type(array: u32) -> Result<u32, SiftError> {
-    // SAFETY: the catalog lookup takes any OID.
-    Ok(guard(|| unsafe { sys::get_element_type(array) })?)
-}
-/// 0 for a type without arrays.
-pub fn array_type(element: u32) -> Result<u32, SiftError> {
-    // SAFETY: the catalog lookup takes any OID.
-    Ok(guard(|| unsafe { sys::get_array_type(element) })?)
 }
 pub fn is_array(typid: u32) -> Result<bool, SiftError> {
     Ok(element_type(typid)? != 0)
@@ -239,15 +229,9 @@ pub fn folded(expr: Expr<'_>) -> Result<Expr<'_>, SiftError> {
     unsafe { live(guard(|| sys::eval_const_expressions(ptr::null_mut(), raw(expr).cast()))?) }
 }
 
-/// Whether a function of the expression may give a value for a NULL argument.
-pub fn calls_nonstrict(expr: Option<Expr<'_>>) -> Result<bool, SiftError> {
-    // SAFETY: the expression is live, or null.
-    Ok(guard(|| unsafe { sys::contain_nonstrict_functions(raw_node(expr)) })?)
-}
 /// The function of an operator call; the planner sets it only in the expressions it has seen.
 pub fn function_of(operator: u32, known: u32) -> Result<u32, SiftError> {
-    // SAFETY: the catalog lookup takes any OID.
-    if known != 0 { Ok(known) } else { Ok(guard(|| unsafe { sys::get_opcode(operator) })?) }
+    if known != 0 { Ok(known) } else { opcode(operator) }
 }
 /// # Safety
 /// `list` must be a new list of OIDs that nothing else reads.
@@ -283,14 +267,6 @@ pub fn may_read(query: PgRef<'_, sys::Query>) -> Result<bool, SiftError> {
     let (entries, permissions) = (query.rtable(), query.rteperminfos());
     // SAFETY: both lists are live parts of one query.
     Ok(guard(|| unsafe { sys::ExecCheckPermissions(raw_list(entries), raw_list(permissions), false) })?)
-}
-pub fn check_stack() -> Result<(), SiftError> {
-    // SAFETY: the check reads only the settings of this backend.
-    Ok(guard(|| unsafe { sys::check_stack_depth() })?)
-}
-pub fn in_parallel_mode() -> Result<bool, SiftError> {
-    // SAFETY: the call reads only the state of this backend.
-    Ok(guard(|| unsafe { sys::IsInParallelMode() })?)
 }
 
 /// Whether two expressions are the same but for their place in the text of the query.
@@ -418,8 +394,7 @@ pub fn distinct_items(constant: PgRef<'_, sys::Const>) -> Result<i32, SiftError>
 /// The items of a constant array of integers; `None` for NULL and for a constant of another type.
 pub fn integer_items(constant: PgRef<'_, sys::Const>) -> Result<Option<Vec<Option<i64>>>, SiftError> {
     let Some(value) = constant.value() else { return Ok(None) };
-    // SAFETY: the catalog lookup takes any OID.
-    let kind = guard(|| unsafe { sys::get_element_type(constant.consttype()) })?;
+    let kind = element_type(constant.consttype())?;
     let read: fn(sys::Datum) -> i64 = match kind {
         INT2OID => |item| i64::from(item as i16),
         INT4OID => |item| i64::from(item as i32),
