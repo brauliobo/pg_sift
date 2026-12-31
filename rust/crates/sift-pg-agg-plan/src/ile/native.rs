@@ -143,13 +143,13 @@ leaf!(sift_ile_compare(function: Ptr, operand: u64, value: u64), err;);
 leaf!(sift_ile_const_info(arg0: Ptr); const_info_raw -> LeafOutput = |out| out);
 #[inline]
 pub(super) fn const_string_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
-    Ok(unsafe {
+    unsafe {
         if sys::pg_const_isnull(arg0.cast()) {
-            ptr::null_mut()
-        } else {
-            server::pg_detoast_datum_packed(sys::pg_const_value(arg0.cast()) as *mut _).cast()
+            return Ok(ptr::null_mut());
         }
-    })
+        let value = sys::pg_const_value(arg0.cast());
+        pg_try_call(|| server::pg_detoast_datum_packed(value as *mut _).cast())
+    }
 }
 #[inline]
 pub(super) fn constant_ptr(
