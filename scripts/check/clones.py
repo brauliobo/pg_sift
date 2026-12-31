@@ -17,6 +17,7 @@ import os
 import pathlib
 import pickle
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -186,8 +187,9 @@ def lex(batch):
         os.utime(cached)
         return pickle.loads(cached.read_bytes())
     result = lex_files(batch)
-    CACHE.mkdir(parents=True, exist_ok=True)
-    fresh = cached.with_suffix(f".{os.getpid()}")
+    tmp = CACHE / ".tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    fresh = tmp / f"{cached.name}.{os.getpid()}"
     fresh.write_bytes(pickle.dumps(result, protocol=5))
     fresh.replace(cached)
     return result
@@ -231,9 +233,15 @@ def batches(files):
 
 
 def drop_old_cache():
-    for path in CACHE.glob("*"):
-        if path.stat().st_mtime < time.time() - CACHE_DAYS * 86400:
-            path.unlink(missing_ok=True)
+    cutoff = time.time() - CACHE_DAYS * 86400
+    for folder in (CACHE, CACHE / ".tmp"):
+        for path in folder.glob("*"):
+            try:
+                st = path.stat()
+                if not stat.S_ISDIR(st.st_mode) and st.st_mtime < cutoff:
+                    path.unlink()
+            except FileNotFoundError:
+                pass
 
 
 def jaccard(a, b):

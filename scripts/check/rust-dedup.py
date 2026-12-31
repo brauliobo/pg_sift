@@ -20,6 +20,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -291,9 +292,28 @@ OTHER = """pub fn open_file(path: &Path) -> Option<File> {
 """
 
 
+def cache_selftest(root):
+    old_cache, cache = clones.CACHE, root / "cache"
+    clones.CACHE = cache
+    try:
+        clones.lex([("a.rs", OTHER)])
+        fresh = [p for p in cache.iterdir() if p.is_file()]
+        assert len(fresh) == 1 and (cache / ".tmp").is_dir() and not list((cache / ".tmp").iterdir())
+        stale = cache / ("0" * 64)
+        stale.write_bytes(b"old")
+        old_mtime = time.time() - (clones.CACHE_DAYS + 1) * 86400
+        os.utime(stale, (old_mtime, old_mtime))
+        (cache / "gone").symlink_to("missing")
+        clones.drop_old_cache()
+        assert not stale.exists() and fresh[0].exists(), "stale entry kept or fresh entry removed"
+    finally:
+        clones.CACHE = old_cache
+
+
 def selftest():
     with tempfile.TemporaryDirectory(dir="/dev/shm" if os.path.isdir("/dev/shm") else None) as folder:
         root = pathlib.Path(folder)
+        cache_selftest(root)
         subprocess.run(["git", "init", "-q", root], check=True)
         def put(crate, text):
             path = root / f"rust/crates/{crate}/src/lib.rs"
