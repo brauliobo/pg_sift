@@ -13,7 +13,7 @@ use crate::dict::block::DecodedTermMeta;
 use crate::dict::{
     SIFT_TERM_ALL_TF1, SIFT_TERM_BMW128, SIFT_TERM_FMT11, SIFT_TERM_INLINE, SIFT_TERM_POS, SIFT_TERM_SPARSE,
 };
-use crate::posting::pos_driver::{PosCache, PosIoHost, PosMeta};
+use crate::posting::pos_driver::{PosCache, PosIoHost, PosMeta, PosReaderState};
 use crate::posting::posblk::SIFT_POS_EVERY;
 use crate::posting::stream_driver::{PostStreamHost, PostStreamState, corrupt_blob};
 use crate::posting::tf::{CTfPos, list_tf_seek, post_blob_len, post_validate_inline, tf_check_bounds};
@@ -160,6 +160,7 @@ pub struct Postings<B> {
     frequencies: Vec<u8>,
     position_blocks: PosCache,
     positions: Vec<u32>,
+    records: Option<PosReaderState>,
 }
 
 impl<B> fmt::Debug for Postings<B> {
@@ -216,6 +217,7 @@ impl<B: ByteSource> Postings<B> {
             frequencies: Vec::new(),
             position_blocks: PosCache::default(),
             positions: Vec::new(),
+            records: None,
         })
     }
 
@@ -411,6 +413,14 @@ impl<B: ByteSource> Group<'_, B> {
             }
         }
         Ok(&self.postings.frequencies[..count as usize])
+    }
+
+    /// The stored positions of the `document`th document here. Only for documents after the last one asked for.
+    pub fn position_record(&mut self, document: u32) -> Result<&[u8], SiftError> {
+        let rank = self.current().rank + document;
+        let Postings { bytes, term, inline_positions, positions_start, records, .. } = &mut *self.postings;
+        let open = || PosReaderState::open(position_meta(term), inline_positions);
+        records.get_or_insert_with(open).record_at(&mut Positions { bytes, start: *positions_start }, rank)
     }
 
     /// Where the term is in the `document`th of its documents here, ascending.

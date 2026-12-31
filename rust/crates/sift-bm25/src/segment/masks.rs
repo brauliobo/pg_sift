@@ -19,7 +19,7 @@ pub fn pages_before(pages: &PageMask, page: usize) -> usize {
 
 /// The bits that are set, ascending.
 #[inline]
-fn bits_of(mut word: u64) -> impl Iterator<Item = usize> {
+pub fn bits_of(mut word: u64) -> impl Iterator<Item = usize> {
     core::iter::from_fn(move || {
         let bit = (word != 0).then(|| word.trailing_zeros() as usize)?;
         word &= word - 1;

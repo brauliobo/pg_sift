@@ -4,8 +4,8 @@ use sift_host::SiftError;
 use crate::bitmap::{
     PACKED_TYPE, decode_array_entry, group_width_ok, ld_upto8, packed_bytes, packed_w_of, pages_count, stn,
 };
-use crate::segment::masks::{PageMask, pages_of};
-use crate::{SIFT_OFFMASK_WORDS, SIFT_SB_PAGES};
+use crate::segment::masks::{PageMask, bits_of, pages_of};
+use crate::{SIFT_OFFMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT};
 
 const ARRAY: u8 = 0x80;
 const MASK_BYTES: usize = 32;
@@ -64,6 +64,15 @@ impl<'a> GroupRows<'a> {
     /// The pages, each with the mask of its rows.
     pub fn pages(&self) -> impl Iterator<Item = (usize, &'a [u8])> + 'a {
         pages_of(self.pages).zip(self.rows.chunks_exact(self.width))
+    }
+
+    /// The keys of the documents, ascending.
+    pub fn keys(&self) -> impl Iterator<Item = u64> + 'a {
+        let first = u64::from(self.sb) << SIFT_SB_SHIFT;
+        self.pages().flat_map(move |(page, row)| {
+            let set = row.iter().enumerate().flat_map(|(at, &byte)| bits_of(byte.into()).map(move |bit| at * 8 + bit));
+            set.map(move |offset| (first + page as u64) << 16 | (offset as u64 + 1))
+        })
     }
 
     /// Decodes a stored group. `key` holds the superblock and the kind and width of the payload.

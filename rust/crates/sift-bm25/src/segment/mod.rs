@@ -14,11 +14,17 @@ pub const fn dl_row_bytes(code: i32, n: usize) -> usize {
 }
 
 pub fn expand_dl(src: &[u8], n: usize, code: i32) -> impl Iterator<Item = u16> {
-    (0..n).map(move |i| match code {
+    (0..n).map(move |i| packed_dl(src, i, code))
+}
+
+/// The `i`th length of a stored row.
+#[inline]
+pub fn packed_dl(src: &[u8], i: usize, code: i32) -> u16 {
+    match code {
         0 => u16::from_le_bytes([src[2 * i], src[2 * i + 1]]),
         1 => u16::from(src[i]),
         _ => u16::from((src[i / 2] >> ((i % 2) * 4)) & 15),
-    })
+    }
 }
 
 pub fn encode_dl_row(dl: &[u16], buf: &mut [u8], code: i32) {
