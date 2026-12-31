@@ -9,94 +9,24 @@ use crate::plan::consts::{C_COLLATION_OID_WORD as C_COLLATION_OID, SCOPE_TOPK_MA
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_NO_LOCK, bms_count, bms_is_member, cost_snapshot, cstr_to_pg, expr_type_mod_coll, guc_snapshot, lappend,
-    list_first, list_len, list_nth, pg_alloc_typed, pg_free, scope_pg_call, u2p,
+    PG_LOCK_NO_LOCK, bms_is_member, cost_snapshot, expr_type_mod_coll, guc_snapshot, 
+    list_first, list_len, list_nth, pg_alloc_typed, pg_free, p2u, scope_pg_call, u2p,
 };
-use crate::plan::scope::plan_path::emit::sift_agg_scope_parts_kept;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::agg::CSiftAggScanStats;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
 use sift_scope_plan::scan::{
-    ScanGroupCell, ScanRunVerdict, eval_scan_groups, member_pairs_count, scale_fsum_cols, scale_i64_to_i128,
-    scan_begin_parallel_cfg, scan_run_verdict, scan_weight_mode, sorted_member_contains, source_scan_price,
+    ScanGroupCell, ScanRunVerdict, ScanSerialReason, eval_scan_groups, member_pairs_count, scale_fsum_cols, scale_i64_to_i128,
+    scan_begin_parallel_cfg, scan_weight_mode, sorted_member_contains, source_scan_price,
     use_hash_filter as scan_use_hash_filter, weigh_rows_sorted, weight_capacity as scan_weight_cap,
 };
 const SIFT_AGG_FSUM_COUNT_MASK: u64 = (1u64 << 48) - 1;
 pub use sift_pg_base::abi::agg_types::CScopeMemberArrays as CSiftScopeMembers;
 const EMPTY_MEMBERS: CSiftScopeMembers = CSiftScopeMembers { n: 0, member: ptr::null_mut(), nkeys: ptr::null_mut() };
-#[derive(Copy, Clone, Debug)]
-pub struct ScopeScanSource {
-    spec: *mut CScopeSpec,
-    scan_spec: *mut CSiftAggSpec,
-    ops: *mut sift_abi::PgNode,
-    rel: *mut sift_abi::PgNode,
-    heap: *mut sift_abi::PgNode,
-    keys: *mut sift_pg_sys::pg::ScanKeyData,
-    nkeys: c_int,
-    table_quals: *mut sift_abi::PgNode,
-    rtkeys: *mut sift_pg_sys::pg::IndexRuntimeKeyInfo,
-    nrt: c_int,
-    router: u64,
-    members: CSiftScopeMembers,
-    parts: f64,
-    pairs: i64,
-    open: f64,
-    body: f64,
-    out: f64,
-    part_cost: f64,
-}
-impl Default for ScopeScanSource {
-    fn default() -> Self {
-        Self {
-            spec: ptr::null_mut(),
-            scan_spec: ptr::null_mut(),
-            ops: ptr::null_mut(),
-            rel: ptr::null_mut(),
-            heap: ptr::null_mut(),
-            keys: ptr::null_mut(),
-            nkeys: 0,
-            table_quals: ptr::null_mut(),
-            rtkeys: ptr::null_mut(),
-            nrt: 0,
-            router: 0,
-            members: EMPTY_MEMBERS,
-            parts: 0.0,
-            pairs: 0,
-            open: 0.0,
-            body: 0.0,
-            out: 0.0,
-            part_cost: 0.0,
-        }
-    }
-}
-#[derive(Debug)]
-pub struct ScopeScanRt {
-    sources: Vec<ScopeScanSource>,
-    nsources: usize,
-    key: *mut sift_abi::PgNode,
-    key_type: u32,
-    started: bool,
-    serial_why: *const c_char,
-    par_workers: i32,
-    workers: i32,
-    serial_because: *const c_char,
-    gcx: *mut sift_abi::PgNode,
-    group: *mut sift_abi::PgNode,
-    groups: *mut *mut sift_abi::PgNode,
-    scope_keys: *mut u64,
-    key_at: i64,
-    stats: CSiftAggScanStats,
-    members: i64,
-    nscope_keys: i64,
-    join: f64,
-    pairs: f64,
-    fallback: *const c_char,
-}
 #[inline]
 fn fmix64(mut k: u64) -> u64 {
     k ^= k >> 33;

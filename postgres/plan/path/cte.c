@@ -71,7 +71,6 @@ extern SiftStatus sift_rs_cte_test_unmapped(void *plan, void *stmt, bool *out, S
 #define sift_rs_pl_rest_order_pathlist ((SiftStatus (*)(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[349])
 extern SiftStatus sift_ap_try_fn(uint32 sig, void *fn, const uint64 *a, int na, uint64 *out, SiftErrBuf *err);
 #define sift_rs_scope_plan_path ((SiftStatus (*)(void *root, void *rel, void *best, void *tlist, void *clauses, void *custom_plans, void **out_plan, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[359])
-#define sift_rs_scope_scan_cb ((SiftStatus (*)(uint32 op, void *node, void *a, void *b, int c, void **out_ptr, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[361])
 #define sift_rs_union_probe_cb ((SiftStatus (*)(uint32 op, void *a, void *b, void *c, void *d, void *e, void *f, int g, void **out_ptr, SiftErrBuf *err)) sift_vtbl_agg_plan_host_pg[364])
 extern const CustomPathMethods sift_agg_scope_path_methods;
 extern const CustomPathMethods sift_agg_scope_union_path_methods;
@@ -349,33 +348,7 @@ static Plan * ap_scope_plan_path(PlannerInfo *r, RelOptInfo *rl, CustomPath *b, 
 	return plan;
 }
 const CustomPathMethods sift_agg_scope_path_methods = {"Sift Scope Summary", ap_scope_plan_path, NULL};
-static void ap_sc_begin(CustomScanState *n, EState *e, int f) { SIFT_RS_CALL(NULL, sift_rs_scope_scan_cb(0, n, e, NULL, f, NULL, &_sift_eb)); }
-static void ap_sc_end(CustomScanState *n) { SIFT_RS_CALL(NULL, sift_rs_scope_scan_cb(3, n, NULL, NULL, 0, NULL, &_sift_eb)); }
-static void ap_sc_rescan(CustomScanState *n) { SIFT_RS_CALL(NULL, sift_rs_scope_scan_cb(4, n, NULL, NULL, 0, NULL, &_sift_eb)); }
-static void ap_sc_explain(CustomScanState *n, List *a, ExplainState *e) { SIFT_RS_CALL(NULL, sift_rs_scope_scan_cb(5, n, a, e, 0, NULL, &_sift_eb)); }
 static bool ap_sc_recheck(ScanState *ss pg_attribute_unused(), TupleTableSlot *slot pg_attribute_unused()) { return true; }
-static TupleTableSlot * ap_sc_next(ScanState *ss) {
-	void	   *slot = NULL;
-	SIFT_RS_CALL(NULL, sift_rs_scope_scan_cb(1, ss, NULL, NULL, 0, &slot, &_sift_eb));
-	return slot;
-}
-static TupleTableSlot * ap_sc_join_next(ScanState *ss) {
-	TupleTableSlot *row = ExecProcNode((PlanState *) linitial(((CustomScanState *) ss)->custom_ps));
-	return TupIsNull(row) ? NULL : ExecCopySlot(ss->ss_ScanTupleSlot, row);
-}
-static TupleTableSlot * ap_sc_exec(CustomScanState *node)
-{
-	MemoryContext old = CurrentMemoryContext;
-	void	   *use_join = NULL;
-	TupleTableSlot *slot;
-	SIFT_RS_CALL(NULL, sift_rs_scope_scan_cb(2, node, node->ss.ps.state, NULL, 0, &use_join, &_sift_eb));
-	slot = ExecScan(&node->ss, use_join != NULL ? ap_sc_join_next : ap_sc_next, ap_sc_recheck);
-	MemoryContextSwitchTo(old);
-	return slot;
-}
-static const CustomExecMethods ap_sc_exec_methods = {.CustomName = "Sift Scope Scan", .BeginCustomScan = ap_sc_begin, .ExecCustomScan = ap_sc_exec, .EndCustomScan = ap_sc_end, .ReScanCustomScan = ap_sc_rescan, .ExplainCustomScan = ap_sc_explain};
-SIFT_CSCAN_CREATE_STATE(ap_sc_create_state, ApScopeScanState, ap_sc_exec_methods, NULL)
-const CustomScanMethods sift_agg_scope_scan_methods = {"Sift Scope Scan", ap_sc_create_state};
 static Plan * ap_union_plan(PlannerInfo *r, RelOptInfo *rl, CustomPath *b, List *tl, List *cl, List *cp) {
 	void	   *plan = NULL;
 	SIFT_RS_CALL(NULL, sift_rs_union_probe_cb(0, r, rl, b, tl, cl, cp, 0, &plan, &_sift_eb));

@@ -362,7 +362,6 @@ pub static sift_vtbl_agg_plan_host_pg: sift_pg_base::FnTable<410> = sift_pg_base
     crate::plan::s1::host::sift_rs_s1_call as *const (),
     crate::plan::scope::plan_path::emit::sift_rs_scope_plan_path as *const (),
     crate::plan::scope::route_plan::sift_rs_scope_route_cx_gone as *const (),
-    crate::plan::scope::scan::exec::sift_rs_scope_scan_cb as *const (),
     crate::plan::star::probe::sift_rs_star_dict_hash_bytes as *const (),
     crate::plan::scope::union::sift_rs_union_ix_cache_inval_cb as *const (),
     crate::plan::scope::union::exec::sift_rs_union_probe_cb as *const (),

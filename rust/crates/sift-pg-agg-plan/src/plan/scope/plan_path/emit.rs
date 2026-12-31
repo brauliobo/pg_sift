@@ -6,6 +6,7 @@ use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::raw;
+use crate::plan::scope::scan::exec::sift_agg_scope_scan_methods;
 use core::ffi::c_void;
 use sift_abi::PgList;
 use sift_vec::scope_plan::path_engine::OutPriceDeltaArgs;
@@ -220,23 +221,26 @@ pub fn summary_groups(p: &ScopePlan<'_>) -> Result<f64, SiftError> {
         Ok((keys * dim * f64::from(p.spec.nperiods.max(1))).max(1.0).round())
     }
 }
+/// The partitions of the plan that a scan has to read, after the values of the parameters are known.
+pub(crate) fn parts_kept(
+    plan: *mut sift_abi::PgNode,
+    state: *mut sift_abi::PgNode,
+    flags: c_int,
+) -> Result<u64, SiftError> {
+    let private = nodes::plan_initplan_fields(plan)?.3;
+    let count = if private != 0 { list_len(list_first(private)?)? } else { 0 };
+    if count > 1 {
+        let packed = crate::pg::node_ptr(list_nth(private, list_len(private)? - 1)?);
+        let pruned = tail::plan_cost_op(ptr::null_mut(), 3, packed, count as u64, p2u(state), flags as u64)?;
+        if pruned.0 != 0 {
+            return Ok(pruned.1);
+        }
+    }
+    Ok(p2u(bms_add_range(0, count - 1)?))
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_parts_kept(cs: *const c_void, ps: *mut c_void, eflags: c_int) -> *mut c_void {
-    unsafe {
-        scope_pg_call(ptr::null_mut(), || {
-            let priv_l = nodes::plan_initplan_fields(cs.cast())?.3;
-            let n = if priv_l != 0 { list_len(list_first(priv_l)?)? } else { 0 };
-            if n > 1 {
-                let last = crate::pg::node_ptr(list_nth(priv_l, list_len(priv_l)? - 1)?);
-                let pr =
-                    tail::plan_cost_op(core::ptr::null_mut(), 3, last, n as u64, (ps) as usize as u64, eflags as u64)?;
-                if pr.0 != 0 {
-                    return Ok(u2p(pr.1));
-                }
-            }
-            Ok(bms_add_range(0, n - 1)?.cast())
-        })
-    }
+    unsafe { scope_pg_call(ptr::null_mut(), || Ok(u2p(parts_kept(cs.cast_mut().cast(), ps.cast(), eflags)?))) }
 }
 pub fn add_path_parts(
     parts: &mut [ScopePlan<'_>],
@@ -452,7 +456,7 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
             let exprs = list_nth(bp4.1, 3)?;
             input_layout(sp_ptr.cast(), list_len((custom_plans) as usize as u64)?, list_len(exprs)?)?;
             let methods = if spec.scan {
-                (&raw const sift_agg_scope_scan_methods).cast_mut()
+                sift_agg_scope_scan_methods.as_ptr().cast_mut().cast::<sift_abi::PgNode>()
             } else {
                 let ops = summary::store_ops_require(u64::from(spec.relid), u64::from(spec.is_table))?;
                 crate::pg::node_ptr(exec::host_operation(exec::HostOperation::Scope, ops, 5, [])?[0]).cast()

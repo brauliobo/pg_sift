@@ -30,7 +30,7 @@ use crate::plan::scope::pg_leaf::{
     cost_snapshot, cstr_to_pg, expr_eq, expr_type_mod_coll, guc_snapshot, lappend, linitial_set, list_concat,
     list_copy_tail, list_delete_ptr, list_first, list_len, list_make1, list_member, list_member_ptr, list_nth,
     list_nth_int, p2u, pg_alloc_typed, pg_free, pg_only_host, raw, rte_fetch, scope_pg_call,
-    sift_agg_scope_scan_methods, strip_relabel, tag, u2p,
+    strip_relabel, tag, u2p,
 };
 use crate::plan::scope::plan_driver::sift_rs_scope_plan_add_col;
 use crate::plan::scope::route_plan::plan::route_share_summary;

@@ -70,7 +70,13 @@ pub trait CustomNode: Sized + 'static {
         Ok(())
     }
 
-    fn explain(&mut self, node: &PgCustomScanState, out: &PgExplainState) -> Result<(), PgError>;
+    /// `ancestors` are the plans above the node, which name the parameters that they pass down.
+    fn explain(
+        &mut self,
+        node: &PgCustomScanState,
+        ancestors: Option<&List>,
+        out: &PgExplainState,
+    ) -> Result<(), PgError>;
 }
 
 #[repr(C)]
@@ -133,6 +139,11 @@ impl NodeScanMethods {
     /// A second plan name for the same node type.
     pub const fn named<N: CustomNode>(name: &'static CStr) -> Self {
         Self(CustomScanMethods { CustomName: name.as_ptr(), CreateCustomScanState: Some(create::<N>) })
+    }
+
+    #[inline]
+    pub const fn as_ptr(&'static self) -> *const CustomScanMethods {
+        &raw const self.0
     }
 
     /// Whether these methods belong to the plan node.
@@ -350,13 +361,17 @@ unsafe extern "C-unwind" fn end<N: CustomNode>(css: *mut CustomScanState) {
     }
 }
 
-unsafe extern "C-unwind" fn explain<N: CustomNode>(css: *mut CustomScanState, _: *mut List, es: *mut ExplainState) {
-    // SAFETY: as in `begin`, and PostgreSQL passed a live EXPLAIN state.
+unsafe extern "C-unwind" fn explain<N: CustomNode>(
+    css: *mut CustomScanState,
+    ancestors: *mut List,
+    es: *mut ExplainState,
+) {
+    // SAFETY: as in `begin`, and PostgreSQL passed a live EXPLAIN state and list.
     unsafe {
         on_node(css, |node| {
             let out = live(es.cast::<PgExplainState>(), "EXPLAIN state")?.as_ref();
             if let Some(state) = owned::<N>(node)?.as_mut().and_then(PgOwned::get) {
-                state.explain(node, out)?;
+                state.explain(node, ancestors.as_ref(), out)?;
             }
             Ok(())
         });

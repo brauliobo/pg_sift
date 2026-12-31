@@ -373,7 +373,12 @@ impl CustomNode for ProjectionScan {
         })
     }
 
-    fn explain(&mut self, _node: &PgCustomScanState, out: &PgExplainState) -> Result<(), PgError> {
+    fn explain(
+        &mut self,
+        _node: &PgCustomScanState,
+        _ancestors: Option<&pg::List>,
+        out: &PgExplainState,
+    ) -> Result<(), PgError> {
         let (rows, fetched) = self.run.as_ref().map_or((None, 0), |run| (Some(&run.rows), run.fetched));
         let stats = match rows {
             Some(Rows::Projection(scan)) => scan.stats(),
