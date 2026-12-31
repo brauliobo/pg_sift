@@ -123,21 +123,19 @@ impl<'a> VecView<'a> {
     }
 
     #[inline]
+    fn bitmap(&self, nan: bool) -> Option<&'a [u64]> {
+        let ptr = if nan { self.raw.nan_ptr() } else { self.raw.valid_mut_ptr().cast_const() };
+        (!ptr.is_null() && self.len > 0).then(|| unsafe { opt_slice(ptr, self.len.div_ceil(64)) })
+    }
+
+    #[inline]
     pub fn valid(&self) -> Option<&'a [u64]> {
-        if self.raw.all_valid || self.raw.valid_mut_ptr().is_null() || self.len == 0 {
-            None
-        } else {
-            Some(unsafe { opt_slice(self.raw.valid_mut_ptr(), self.len.div_ceil(64)) })
-        }
+        (!self.raw.all_valid).then(|| self.bitmap(false)).flatten()
     }
 
     #[inline]
     pub fn valid_raw(&self) -> Option<&'a [u64]> {
-        if self.raw.valid_mut_ptr().is_null() || self.len == 0 {
-            None
-        } else {
-            Some(unsafe { opt_slice(self.raw.valid_mut_ptr(), self.len.div_ceil(64)) })
-        }
+        self.bitmap(false)
     }
 
     #[inline]
@@ -158,11 +156,7 @@ impl<'a> VecView<'a> {
 
     #[inline]
     pub fn nan(&self) -> Option<&'a [u64]> {
-        if self.raw.nan_ptr().is_null() || self.len == 0 {
-            None
-        } else {
-            Some(unsafe { opt_slice(self.raw.nan_ptr(), self.len.div_ceil(64)) })
-        }
+        self.bitmap(true)
     }
 
     #[inline]

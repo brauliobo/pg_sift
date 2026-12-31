@@ -9,8 +9,8 @@
 9	block	leading_attribute
 11	block	map_each_setup
 8	block	match_arr_flag_call
-10	block	sift_rs_vx_cmp_str_byte
 12	block	validate_member_2hop_rel
+16	block	vx_ext_cmp_str
 1	const	BT_EQ
 1	const	BT_EQ_STRAT
 1	const	BT_GE_STRAT
@@ -640,7 +640,7 @@
 4	fn	var_info
 6	fn	var_info
 9	fn	var_info
-4	fn	vec_valid_at
+3	fn	vec_valid_at
 16	fn	verify_lmap_not_null_filter
 9	fn	view_value_datum
 8	fn	vqual_param_array_ok

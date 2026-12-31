@@ -11,7 +11,7 @@ use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
-use sift_pg_base::pg::{LockMode, OpenRel, RelFields};
+use sift_pg_base::pg::{IndexRel, LockMode, OpenRel, RelFields};
 use std::ffi::CString;
 
 const SQL_REFERRING_INDEXES: &CStr = c"SELECT c.oid FROM pg_catalog.pg_class c JOIN pg_catalog.pg_am a ON a.oid = c.relam AND a.amname IN ('sift_col', 'sift_scope', 'sift_preagg', 'sift_proj') WHERE c.relkind IN ('i', 'I') AND EXISTS (SELECT 1 FROM unnest(c.reloptions) o WHERE o ~ '^(connect|scope|pairs|list_lookup)=') ORDER BY c.oid";
@@ -168,7 +168,7 @@ fn derived_am(oid: u32) -> Result<(u64, bool), SiftError> {
 
 fn follow_attribute(indexoid: u32, pos: i32, ch: &NameChange) -> Result<(), SiftError> {
     let ch_c = ch.as_c();
-    let index = OpenRel::index(indexoid, LockMode::ACCESS_EXCLUSIVE)?;
+    let index = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_EXCLUSIVE)?;
     let built = index.kind() == b'i';
     // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
     let renamed = unsafe { sift_names_renamed_options(index.as_ptr(), &ch_c) };
@@ -181,7 +181,7 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &NameChange) -> Result<(), Sift
             ch.to_cstr().as_ptr().cast_mut().cast()
         ))?;
     }
-    let index2 = OpenRel::index(indexoid, LockMode::ACCESS_SHARE)?;
+    let index2 = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_SHARE)?;
     // SAFETY: `index2` is open and `renamed` was allocated in the current context by `sift_names_renamed_options`.
     unsafe { host_result!(access::sift_cm_names_set_options(index2.as_ptr().cast(), renamed.cast()))? };
     if built {
@@ -194,7 +194,7 @@ fn follow_attribute(indexoid: u32, pos: i32, ch: &NameChange) -> Result<(), Sift
 
 fn follow_column(heapoid: u32, attno: i16, ch: &NameChange) -> Result<(), SiftError> {
     let ch_c = ch.as_c();
-    let heap = OpenRel::table(heapoid, LockMode::NO_LOCK)?;
+    let heap = OpenRel::<HostRel>::open(heapoid, LockMode::NO_LOCK)?;
     let (indexes, colam) = {
         let (mut oids, mut count) = (ptr::null_mut(), 0i64);
         // SAFETY: `heap` is an open table relation; `sift_col_am_oid` returns the cached AM OID.
@@ -209,7 +209,7 @@ fn follow_column(heapoid: u32, attno: i16, ch: &NameChange) -> Result<(), SiftEr
         if !derived_am(indexoid)?.1 {
             continue;
         }
-        let index = OpenRel::index(indexoid, LockMode::SHARE_UPDATE_EXCLUSIVE)?;
+        let index = OpenRel::<IndexRel>::open(indexoid, LockMode::SHARE_UPDATE_EXCLUSIVE)?;
         if let Some((bhash, shash)) = capture_derived(&heap, &index)? {
             derived.push((indexoid, bhash, shash));
         }
@@ -248,7 +248,7 @@ fn follow_column(heapoid: u32, attno: i16, ch: &NameChange) -> Result<(), SiftEr
     if !derived.is_empty() {
         cci()?;
         for (oid, bhash, shash) in derived {
-            let index = OpenRel::index(oid, LockMode::NO_LOCK)?;
+            let index = OpenRel::<IndexRel>::open(oid, LockMode::NO_LOCK)?;
             rekey_derived(&heap, &index, bhash, shash)?;
             index.keep_lock();
         }
@@ -261,14 +261,14 @@ fn follow_references(ch: &NameChange) -> Result<(), SiftError> {
     let ch_c = ch.as_c();
     for indexoid in spi_oids(SQL_REFERRING_INDEXES, c"sift: referring indexes failed")? {
         let named = {
-            let index = OpenRel::index(indexoid, LockMode::ACCESS_SHARE)?;
+            let index = OpenRel::<IndexRel>::open(indexoid, LockMode::ACCESS_SHARE)?;
             // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
             !unsafe { sift_names_renamed_options(index.as_ptr(), &ch_c) }.is_null()
         };
         if !named {
             continue;
         }
-        let mut index = OpenRel::index(indexoid, LockMode::SHARE_UPDATE_EXCLUSIVE)?;
+        let mut index = OpenRel::<IndexRel>::open(indexoid, LockMode::SHARE_UPDATE_EXCLUSIVE)?;
         // SAFETY: `index` is open and `ch_c` borrows owned NUL-terminated C strings.
         let renamed = unsafe { sift_names_renamed_options(index.as_ptr(), &ch_c) };
         if !renamed.is_null() {
@@ -277,7 +277,7 @@ fn follow_references(ch: &NameChange) -> Result<(), SiftError> {
             if is_derived {
                 // SAFETY: `index` is open.
                 let heap_oid = unsafe { crate::am::relation_access::cm_rel_info(index.as_ptr()) }.heap_oid;
-                let h = OpenRel::table(heap_oid, LockMode::ACCESS_SHARE)?;
+                let h = OpenRel::<HostRel>::open(heap_oid, LockMode::ACCESS_SHARE)?;
                 identity = capture_derived(&h, &index)?;
                 heap = Some(h);
             }
@@ -286,7 +286,7 @@ fn follow_references(ch: &NameChange) -> Result<(), SiftError> {
             if let (Some((bhash, shash)), Some(h)) = (identity, &heap) {
                 cci()?;
                 index.keep_lock();
-                index = OpenRel::index(indexoid, LockMode::NO_LOCK)?;
+                index = OpenRel::<IndexRel>::open(indexoid, LockMode::NO_LOCK)?;
                 rekey_derived(h, &index, bhash, shash)?;
             }
         }

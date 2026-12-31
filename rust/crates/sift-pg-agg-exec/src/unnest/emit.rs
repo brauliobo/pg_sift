@@ -393,7 +393,8 @@ unsafe fn push_pair_buf_inner(
         let mut str_slices = [&[][..]; 16];
         for c in 0..nel {
             let src = &evs[c];
-            let v = src.all_valid || (!src.valid_mut_ptr().is_null() && (((*src.valid_mut_ptr().add(ku >> 6)) >> (ku & 63)) & 1) != 0);
+            let v = src.all_valid
+                || (!src.valid_mut_ptr().is_null() && (((*src.valid_mut_ptr().add(ku >> 6)) >> (ku & 63)) & 1) != 0);
             if !v {
                 continue;
             }

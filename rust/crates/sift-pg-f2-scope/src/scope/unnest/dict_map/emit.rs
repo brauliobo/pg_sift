@@ -1,4 +1,6 @@
-use crate::f2::scope::unnest::dict_map::{UnDictMapState, dict_cache_valid, resolve_todo_all, use_dict_inner};
+use crate::f2::scope::unnest::dict_map::{
+    UnDictMapState, dict_cache_valid, dim_key_parts, resolve_todo_all, use_dict_inner,
+};
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::two::stream_core::{gather_fixed, resolve_codes};
 use crate::host::{
@@ -225,41 +227,13 @@ unsafe fn resolve_2key_matches(
                     );
                 }
             }
-            let va = CSiftVec::from_parts(CSiftVecParts {
-                r#type: SVEC_I64,
-                data: ma.as_mut_ptr().cast(),
-                len: nuniq as u16,
-                all_valid: true,
-                dense: true,
-                ..Default::default()
-            })
-            .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64));
-            let ve_parts = if dd.dim_kexpr.is_null() {
-                CSiftVecParts {
-                    r#type: SVEC_STRVIEW,
-                    data: ms.as_mut_ptr().cast(),
-                    len: nuniq as u16,
-                    all_valid: true,
-                    dense: true,
-                    ..Default::default()
-                }
+            let va = CSiftVec::dense_or_empty(ma.as_mut_ptr().cast(), ptr::null_mut(), nuniq as u16, true, SVEC_I64, 0);
+            let typid = if !dd.dim_kexpr.is_null() && dd.dim_ktype == SVEC_DATUM {
+                (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype
             } else {
-                CSiftVecParts {
-                    r#type: dd.dim_ktype,
-                    data: if dd.dim_ktype == SVEC_STRVIEW { ms.as_mut_ptr().cast() } else { mk.as_mut_ptr().cast() },
-                    len: nuniq as u16,
-                    all_valid: true,
-                    dense: true,
-                    typid: if dd.dim_ktype == SVEC_DATUM {
-                        (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype
-                    } else {
-                        0
-                    },
-                    typlen: dd.dim_ktyplen,
-                    typbyval: dd.dim_ktypbyval,
-                    ..Default::default()
-                }
+                0
             };
+            let ve_parts = dim_key_parts(dd, &mut ms, &mut mk, None, nuniq as u16, true, typid);
             let ve = CSiftVec::from_parts(ve_parts).unwrap_or_else(|_| CSiftVec::empty_typed(ve_parts.r#type));
             let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
             pr.n = nuniq as u16;

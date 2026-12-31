@@ -116,6 +116,13 @@ pub(crate) struct PriorSourceCache {
     src: PackedPreaggSource,
     valid: bool,
 }
+macro_rules! open_packed_dv {
+    ($index:expr, $rec:expr, $part:expr, $dir:expr, $base_g:expr) => {{
+        let hdr = (*$part).hdr();
+        sift_preagg_packed_dv($index, $rec, ($part).cast(), hdr.ngranules, hdr.nrows, ($dir).add($base_g as usize))
+            .cast()
+    }};
+}
 unsafe fn open_packed_source(
     index: *mut sift_abi::HostRel,
     old: *const SiftDerivedRecord,
@@ -159,15 +166,7 @@ unsafe fn open_packed_source(
             || sift_part_section(part.cast(), sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16).is_null();
         source.dv = if source.batch_dv {
             let base_g = record_payload_base_granule(&*old);
-            sift_preagg_packed_dv(
-                index,
-                old,
-                part.cast(),
-                (*part).hdr().ngranules,
-                (*part).hdr().nrows,
-                dir.add(base_g as usize),
-            )
-            .cast()
+            open_packed_dv!(index, old, part, dir, base_g)
         } else {
             prior_dv
         };

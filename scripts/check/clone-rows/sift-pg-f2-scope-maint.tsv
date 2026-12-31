@@ -114,7 +114,7 @@
 7	fn	civil_from_days
 4	fn	clear_all
 6	fn	clip_span
-134	fn	coalesce_carried_runs
+135	fn	coalesce_carried_runs
 11	fn	col_ints
 12	fn	collect_base_part_cb
 2	fn	comp_dim
@@ -387,7 +387,7 @@
 10	fn	sift_preagg_gran_read_projected_owned
 15	fn	sift_preagg_gran_wire_len
 11	fn	sift_preagg_same_cube
-96	fn	sift_preagg_try_fold_cd_delta
+97	fn	sift_preagg_try_fold_cd_delta
 26	fn	sift_preagg_v2_add_selected
 30	fn	sift_preagg_v2_copy_granule
 16	fn	sift_preagg_v2_join

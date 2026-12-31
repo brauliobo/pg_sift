@@ -433,8 +433,11 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                     })?;
                     decode_into(&mut b)?;
                     let cnt_u = usize::from(cnt);
-                    let b_valid_sl =
-                        if b.all_valid { &[][..] } else { opt_slice(b.valid_mut_ptr().cast_const(), cnt_u.div_ceil(64)) };
+                    let b_valid_sl = if b.all_valid {
+                        &[][..]
+                    } else {
+                        opt_slice(b.valid_mut_ptr().cast_const(), cnt_u.div_ceil(64))
+                    };
                     let bool_sl = opt_slice(bool_buf.cast_const(), cnt_u);
                     let sv_ptr: *mut MaybeUninit<CSiftStrView> = v.data_mut_ptr().cast();
                     let sv_sl = opt_slice_mut(sv_ptr, cnt_u);

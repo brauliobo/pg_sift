@@ -358,19 +358,8 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         let p = sift_part_open_desc(index, &(*img_reuse).part, SIFT_DERIVED_PART_ID).cast::<CPart>();
                         let img_batch_dv = ((*img_reuse).link.flags & SIFT_DERIVED_BATCH_DV) != 0;
                         let base_g = if img_batch_dv { record_payload_base_granule(&*img_reuse) } else { 0 };
-                        let img_dv = if img_batch_dv {
-                            sift_preagg_packed_dv(
-                                index,
-                                img_reuse,
-                                p.cast(),
-                                (*p).hdr().ngranules,
-                                (*p).hdr().nrows,
-                                dir.add(base_g as usize),
-                            )
-                            .cast()
-                        } else {
-                            prior_dv
-                        };
+                        let img_dv =
+                            if img_batch_dv { open_packed_dv!(index, img_reuse, p, dir, base_g) } else { prior_dv };
                         if sift_preagg_image_deletes_preserved(
                             index,
                             img_reuse,

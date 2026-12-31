@@ -20,7 +20,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, RelFields};
+use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, RelFields, TableRel};
 use std::ffi::CString;
 
 const KS_TAM_FNS: [*const c_void; 14] = [
@@ -105,7 +105,7 @@ fn ks_store_of_col(relid: u32, col: &CStr) -> Result<bool, SiftError> {
 }
 
 fn ks_init_store(store: u32) -> Result<(), SiftError> {
-    let rel = OpenRel::table(store, LockMode::ACCESS_EXCLUSIVE)?;
+    let rel = OpenRel::<TableRel>::open(store, LockMode::ACCESS_EXCLUSIVE)?;
     sift_ks_finish_layout_try(&rel)?;
     rel.keep_lock();
     Ok(())
@@ -120,7 +120,7 @@ fn ks_comment_cstr(col: &str, tbl: &str) -> CString {
 pub fn sift_ks_drop_unused_for_heap_try(heapoid: u32, cleaned_out: &mut bool, err: &mut SiftErrBuf) -> SiftStatus {
     run_err(err, || {
         *cleaned_out = false;
-        let Some(heap) = OpenRel::existing(heapoid, LockMode::ACCESS_SHARE)? else {
+        let Some(heap) = OpenRel::<HostRel>::existing(heapoid, LockMode::ACCESS_SHARE)? else {
             return Ok(());
         };
         ks_lock_catalog(heapoid)?;
@@ -247,7 +247,7 @@ pub fn sift_ks_follow_owner_try(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatu
 
 pub fn sift_ks_follow_names_try(heapoid: u32, err: &mut SiftErrBuf) -> SiftStatus {
     run_err(err, || {
-        let Some(heap) = OpenRel::existing(heapoid, LockMode::ACCESS_SHARE)? else {
+        let Some(heap) = OpenRel::<HostRel>::existing(heapoid, LockMode::ACCESS_SHARE)? else {
             return Ok(());
         };
         let nsp = ks_relation_info(heapoid)?.namespace_oid;

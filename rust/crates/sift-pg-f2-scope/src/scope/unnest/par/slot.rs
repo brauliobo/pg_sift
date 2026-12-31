@@ -249,11 +249,9 @@ pub(super) fn slot_materialize_dict(sl: &mut UnParSlotFull) {
                     make_str_view(d.bytes.cast::<u8>().add(o0), (o1 - o0) as u32)
                 };
             }
-            if let Ok(next) = CSiftVec::from_parts(CSiftVecParts {
-                r#type: SVEC_STRVIEW,
-                dict: ptr::null(),
-                ..v.parts()
-            }) {
+            if let Ok(next) =
+                CSiftVec::from_parts(CSiftVecParts { r#type: SVEC_STRVIEW, dict: ptr::null(), ..v.parts() })
+            {
                 *v = next;
             }
         }

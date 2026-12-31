@@ -241,10 +241,9 @@ unsafe fn flush_direct_batch(
         return true;
     }
     unsafe {
-        if let Ok(v) = sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts {
-            len: n as u16,
-            ..mr.dv.parts()
-        }) {
+        if let Ok(v) =
+            sift_pg_agg_exec::CSiftVec::from_parts(sift_pg_agg_exec::CSiftVecParts { len: n as u16, ..mr.dv.parts() })
+        {
             mr.dv = v;
         }
         for &agg in aggs {

@@ -1,4 +1,4 @@
-10	block	emit_forbyte
+9	block	emit_forbyte
 1	const	BUCKET_BITS
 1	const	CC_HDRLEN
 1	const	FSST_BUCKETS

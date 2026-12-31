@@ -13,7 +13,7 @@
 8	block	sift_rs_b2_ext_cb
 10	block	sift_rs_col_gorder_strrank
 10	block	sift_rs_cseg_bulkdelete
-8	block	sift_rs_cseg_dict_count
+7	block	sift_rs_cseg_dict_count
 9	block	sift_rs_cseg_point_stream_open
 14	block	sift_rs_test_unit_cube_damage
 10	block	sift_rs_test_unit_run_damage
@@ -103,6 +103,7 @@
 4	fn	check_prepared_seg_format
 8	fn	civil_month
 8	fn	col_hf_deleted_impl
+3	fn	col_is_str
 6	fn	colb_writer_begin
 4	fn	colp_gate_await
 4	fn	colp_gate_open
@@ -191,7 +192,7 @@
 7	fn	rdr_vis_sb_cb
 7	fn	read_buf_op
 4	fn	read_choices_init
-11	fn	read_sel_impl
+12	fn	read_sel_impl
 11	fn	read_shell
 4	fn	rel_name
 4	fn	rel_name_string
@@ -231,7 +232,6 @@
 6	fn	sift_col_pagg_spec
 6	fn	sift_col_zones
 11	fn	sift_colk_heap_sbs
-20	fn	sift_colrow_unpack
 4	fn	sift_conn_depend
 7	fn	sift_conn_fill_begin
 14	fn	sift_conn_probe_begin_on

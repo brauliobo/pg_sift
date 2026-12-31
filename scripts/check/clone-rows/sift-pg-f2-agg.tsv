@@ -1,5 +1,7 @@
 9	block	card_open_part
+17	block	map_cube_time_grain
 16	block	map_dim_init_rs
+13	block	sift_agg_preagg_dist_to
 13	block	sift_r3_rs_agg_scan_table_run
 10	block	sift_rs_map_fold_dist_cells
 11	block	sift_rs_map_fold_dist_cells
@@ -91,7 +93,7 @@
 8	fn	f2_type_oid
 8	fn	f64_order_i64
 5	fn	fallback_work
-30	fn	fill_slab_col
+32	fn	fill_slab_col
 7	fn	fmix64
 12	fn	fold_cell_count_only
 14	fn	from_ref
@@ -140,14 +142,14 @@
 8	fn	push_front
 2	fn	rfl_eq
 6	fn	scan_slot_raising_cb
-11	fn	schema_zone_const_col_ok
+10	fn	schema_zone_const_col_ok
 6	fn	set_valid_bit
 5	fn	sf_json_array_length
 6	fn	sf_json_array_length_raise
 6	fn	sf_json_exception_raise
 3	fn	sf_json_float_int_raise
 13	fn	sift_agg_map_cell_month_matches
-16	fn	sift_agg_map_dim_batch_reset
+12	fn	sift_agg_map_dim_batch_reset
 7	fn	sift_agg_map_dim_kdim_next
 6	fn	sift_agg_preagg_cube_is_day_for_leaf
 16	fn	sift_agg_preagg_dist_dvals_grow
@@ -264,7 +266,7 @@
 6	fn	two_bt_eq
 6	fn	two_bvar
 41	fn	two_cd_filter_rs
-16	fn	two_preagg_bind_jexpr_part
+17	fn	two_preagg_bind_jexpr_part
 56	fn	two_preagg_cell_accs_with_descs
 4	fn	two_preagg_jexpr_memo_clear
 14	fn	two_preagg_lookup_init_mult

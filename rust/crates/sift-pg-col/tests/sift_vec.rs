@@ -72,7 +72,8 @@ fn typed_readers_check_tag_and_bounds_across_mutators() {
 fn constructor_refuses_c_vec_with_wrong_length_or_alignment() {
     let mut words = [0u64; 2];
     let base = words.as_mut_ptr().cast::<u8>();
-    let base_parts = CSiftVecParts { r#type: SVEC_I64, len: 1, data: base, all_valid: true, dense: true, ..Default::default() };
+    let base_parts =
+        CSiftVecParts { r#type: SVEC_I64, len: 1, data: base, all_valid: true, dense: true, ..Default::default() };
 
     // A non-zero length read from C with no data or valid buffer is refused by `from_parts`, not a reader.
     assert!(unsafe { CSiftVec::from_parts(CSiftVecParts { len: 4, data: ptr::null_mut(), ..base_parts }) }.is_err());

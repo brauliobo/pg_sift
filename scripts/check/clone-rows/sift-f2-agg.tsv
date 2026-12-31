@@ -316,7 +316,6 @@
 7	fn	contains
 9	fn	cov_insert_one
 11	fn	cov_rehash
-13	fn	cube_time_grain
 18	fn	drop_worse_than_theta_i64
 11	fn	enum_hash_slot_count
 11	fn	find_cube_meas

@@ -581,6 +581,42 @@ pub(crate) unsafe fn eval_expr_on_todo(
     }
     Ok(())
 }
+pub(super) fn dim_key_parts(
+    dd: &UnDictDim,
+    str_data: &mut [CSiftStrView],
+    other_data: &mut [u8],
+    valid: Option<&mut [u64]>,
+    len: u16,
+    all_valid: bool,
+    datum_typid: u32,
+) -> CSiftVecParts {
+    let valid = valid.map_or(ptr::null_mut(), <[u64]>::as_mut_ptr);
+    if dd.dim_kexpr.is_null() {
+        CSiftVecParts {
+            r#type: SVEC_STRVIEW,
+            data: str_data.as_mut_ptr().cast(),
+            valid,
+            len,
+            all_valid,
+            dense: true,
+            ..Default::default()
+        }
+    } else {
+        let data = if dd.dim_ktype == SVEC_STRVIEW { str_data.as_mut_ptr().cast() } else { other_data.as_mut_ptr() };
+        CSiftVecParts {
+            r#type: dd.dim_ktype,
+            data,
+            valid,
+            len,
+            all_valid,
+            dense: true,
+            typid: if dd.dim_ktype == SVEC_DATUM { datum_typid } else { 0 },
+            typlen: dd.dim_ktyplen,
+            typbyval: dd.dim_ktypbyval,
+            ..Default::default()
+        }
+    }
+}
 pub(crate) unsafe fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d: usize, todo: *const u32, ntodo: u32) {
     unsafe {
         let dim_p = (&*u.pipe).dim[d];
@@ -601,21 +637,13 @@ pub(crate) unsafe fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d:
             let mut key_valid = [0u64; VEC_WORDS];
             let mut active = [0u64; VEC_WORDS];
             let mut match_buf = [0u32; VEC_LEN];
-            let kparts = if dd.dim_kexpr.is_null() {
+            if dd.dim_kexpr.is_null() {
                 for (i, &code) in batch.iter().enumerate() {
                     active[i >> 6] |= 1u64 << (i & 63);
                     if code < dref.n {
                         key_sv[i] = dict_sv_s[code as usize];
                         key_valid[i >> 6] |= 1u64 << (i & 63);
                     }
-                }
-                CSiftVecParts {
-                    r#type: SVEC_STRVIEW,
-                    data: key_sv.as_mut_ptr().cast(),
-                    valid: key_valid.as_mut_ptr(),
-                    len: cnt as u16,
-                    dense: true,
-                    ..Default::default()
                 }
             } else {
                 let dst =
@@ -632,22 +660,13 @@ pub(crate) unsafe fn probe_1key_todo(u: &mut CUnRun, dm: &mut UnDictMapState, d:
                         key_valid[i >> 6] |= 1u64 << (i & 63);
                     }
                 }
-                CSiftVecParts {
-                    r#type: dd.dim_ktype,
-                    data: dst.cast(),
-                    valid: key_valid.as_mut_ptr(),
-                    len: cnt as u16,
-                    dense: true,
-                    typid: if dd.dim_ktype == SVEC_DATUM {
-                        (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype
-                    } else {
-                        0
-                    },
-                    typlen: dd.dim_ktyplen,
-                    typbyval: dd.dim_ktypbyval,
-                    ..Default::default()
-                }
+            }
+            let typid = if !dd.dim_kexpr.is_null() && dd.dim_ktype == SVEC_DATUM {
+                (&*dd.dim_kexpr.cast::<CSiftAggPgExprHdr>()).restype
+            } else {
+                0
             };
+            let kparts = dim_key_parts(dd, &mut key_sv, &mut key_buf, Some(&mut key_valid), cnt as u16, false, typid);
             let kvec = CSiftVec::from_parts(kparts).unwrap_or_else(|_| CSiftVec::empty_typed(kparts.r#type));
             let mut pr: crate::shared::CSiftStarProbe = FromZeros::new_zeroed();
             pr.n = cnt as u16;

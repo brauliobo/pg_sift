@@ -41,21 +41,7 @@ pub struct CSiftVecParts {
 impl Default for CSiftVecParts {
     #[inline]
     fn default() -> Self {
-        Self {
-            data: ptr::null_mut(),
-            valid: ptr::null_mut(),
-            sel: ptr::null_mut(),
-            len: 0,
-            all_valid: false,
-            dense: false,
-            r#type: 0,
-            scale: 0,
-            dict: ptr::null(),
-            nan: ptr::null(),
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        }
+        CSiftVec::default().parts()
     }
 }
 /// C-ABI mirror of `SiftVec` (`include/agg/vec.h`).
@@ -122,7 +108,6 @@ impl CSiftVec {
     ///   indices for the same lifetime.
     /// - When `p.dict` is non-null, it must point to a valid granule dictionary for the same
     ///   lifetime.
-    #[inline]
     pub unsafe fn from_parts(p: CSiftVecParts) -> Result<Self, SiftError> {
         if p.len > 0 {
             let align = match p.r#type {
@@ -130,7 +115,9 @@ impl CSiftVec {
                 SVEC_I32 | SVEC_DICT32 => 4,
                 SVEC_I64 | SVEC_F64 | SVEC_NUM64 | SVEC_NUM128 | SVEC_STRVIEW | SVEC_INTERVAL | SVEC_DATUM
                 | SVEC_NUM256 => 8,
-                _ => return Err(SiftError::invariant(format!("invalid CSiftVec type {} with len {}", p.r#type, p.len))),
+                _ => {
+                    return Err(SiftError::invariant(format!("invalid CSiftVec type {} with len {}", p.r#type, p.len)));
+                }
             };
             if p.data.is_null() && p.valid.is_null() {
                 return Err(SiftError::invariant(format!(
@@ -169,6 +156,36 @@ impl CSiftVec {
             typlen: p.typlen,
             typbyval: p.typbyval,
         })
+    }
+
+    /// Builds a dense [`CSiftVec`] from typed data and validity buffers, falling back to an empty
+    /// typed vector if validation rejects the parts.
+    ///
+    /// # Safety
+    /// Same requirements as [`Self::from_parts`].
+    #[inline]
+    pub unsafe fn dense_or_empty(
+        data: *mut u8,
+        valid: *mut u64,
+        len: u16,
+        all_valid: bool,
+        r#type: u32,
+        scale: i16,
+    ) -> Self {
+        // SAFETY: caller upholds `from_parts` buffer and lifetime requirements.
+        unsafe {
+            Self::from_parts(CSiftVecParts {
+                data,
+                valid,
+                len,
+                all_valid,
+                dense: true,
+                r#type,
+                scale,
+                ..CSiftVecParts::default()
+            })
+        }
+        .unwrap_or_else(|_| Self::empty_typed(r#type))
     }
 
     #[inline]
@@ -233,18 +250,23 @@ impl CSiftVec {
     }
 
     #[inline]
+    fn typed_slice<T>(&self, ok: bool) -> Option<&[T]> {
+        ok.then(|| self.data_slice()).flatten()
+    }
+
+    #[inline]
     pub fn i32s(&self) -> Option<&[i32]> {
-        (self.r#type == SVEC_I32).then(|| self.data_slice()).flatten()
+        self.typed_slice(self.r#type == SVEC_I32)
     }
 
     #[inline]
     pub fn u32s(&self) -> Option<&[u32]> {
-        (self.r#type == SVEC_DICT32).then(|| self.data_slice()).flatten()
+        self.typed_slice(self.r#type == SVEC_DICT32)
     }
 
     #[inline]
     pub fn i64s(&self) -> Option<&[i64]> {
-        matches!(self.r#type, SVEC_I64 | SVEC_NUM64).then(|| self.data_slice()).flatten()
+        self.typed_slice(matches!(self.r#type, SVEC_I64 | SVEC_NUM64))
     }
 
     #[inline]
@@ -294,8 +316,8 @@ impl CSiftVec {
 }
 #[cfg(feature = "host-pg")]
 const _: () = {
-    use core::mem::{align_of, offset_of, size_of};
     use super::f2_gp::SiftVec;
+    use core::mem::{align_of, offset_of, size_of};
     assert!(size_of::<SiftVec>() == size_of::<CSiftVec>());
     assert!(align_of::<SiftVec>() == align_of::<CSiftVec>());
     assert!(offset_of!(SiftVec, data) == offset_of!(CSiftVec, data));

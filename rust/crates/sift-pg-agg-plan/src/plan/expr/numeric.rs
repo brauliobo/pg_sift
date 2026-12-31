@@ -85,22 +85,7 @@ pub unsafe fn sift_rs_vn_derive(
         let scale = dr.aux as i16;
         if bsel.n_active == 0 {
             out.valid = [0u64; VEC_WORDS];
-            out.vec = CSiftVec::from_parts(CSiftVecParts {
-                data: out.data,
-                valid: out.valid.as_mut_ptr(),
-                sel: ptr::null_mut(),
-                len: n as u16,
-                all_valid: false,
-                dense: true,
-                r#type: SVEC_NUM64,
-                scale,
-                dict: ptr::null(),
-                nan: ptr::null(),
-                typid: 0,
-                typlen: 0,
-                typbyval: false,
-            })
-            .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_NUM64));
+            out.vec = CSiftVec::dense_or_empty(out.data, out.valid.as_mut_ptr(), n as u16, false, SVEC_NUM64, scale);
             return SiftStatus::Ok;
         }
         let nf = (dr.ncond - nprefix).clamp(0, AFFINE_MAX_FACTORS as i32) as usize;

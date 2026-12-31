@@ -111,38 +111,15 @@ unsafe extern "C" fn wsrc_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> bo
             }
             let p_data = if s.keys_i32 { s.p32.as_mut_ptr().cast() } else { s.p64.as_mut_ptr().cast() };
             let o_data = if s.keys_i32 { s.o32.as_mut_ptr().cast() } else { s.o64.as_mut_ptr().cast() };
-            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
-                len: n as u16,
-                data: p_data,
-                valid: s.pvalid.as_mut_ptr(),
-                ..s.pv.parts()
-            }) {
-                s.pv = v;
-            }
-            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
-                len: n as u16,
-                data: o_data,
-                valid: s.ovalid.as_mut_ptr(),
-                ..s.ov.parts()
-            }) {
-                s.ov = v;
-            }
-            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
-                len: n as u16,
-                data: s.a64.as_mut_ptr().cast(),
-                valid: s.avalid.as_mut_ptr(),
-                ..s.av.parts()
-            }) {
-                s.av = v;
-            }
-            if let Ok(v) = CSiftVec::from_parts(CSiftVecParts {
-                len: n as u16,
-                data: s.f64v.as_mut_ptr().cast(),
-                valid: s.afvalid.as_mut_ptr(),
-                ..s.afv.parts()
-            }) {
-                s.afv = v;
-            }
+            let set_vec = |dst: &mut CSiftVec, data: *mut u8, valid: *mut u64| {
+                if let Ok(v) = CSiftVec::from_parts(CSiftVecParts { len: n as u16, data, valid, ..dst.parts() }) {
+                    *dst = v;
+                }
+            };
+            set_vec(&mut s.pv, p_data, s.pvalid.as_mut_ptr());
+            set_vec(&mut s.ov, o_data, s.ovalid.as_mut_ptr());
+            set_vec(&mut s.av, s.a64.as_mut_ptr().cast(), s.avalid.as_mut_ptr());
+            set_vec(&mut s.afv, s.f64v.as_mut_ptr().cast(), s.afvalid.as_mut_ptr());
             let b = &mut *out;
             b.n = n as u16;
             *b.part = &s.pv;

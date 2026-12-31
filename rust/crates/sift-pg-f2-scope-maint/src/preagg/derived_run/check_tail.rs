@@ -111,7 +111,8 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
         let moves_s = sift_pg_base::guard::opt_slice_mut(moves, np);
         for i in 0..np {
             let p = parts_s[i].cast::<CPart>();
-            let pwant = sift_tail_blocks_from(opt_slice((*p).extents_ptr().cast(), (*p).hdr().total_extents as usize), cut);
+            let pwant =
+                sift_tail_blocks_from(opt_slice((*p).extents_ptr().cast(), (*p).hdr().total_extents as usize), cut);
             let (pto, pnto) = take_tail_room(&mut room, pwant);
             let mv: CPartMove =
                 pod_cast(crate::host::sift_part_move_tail_guarded(index, p.cast(), cut, pto.cast(), pnto, guard));

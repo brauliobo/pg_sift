@@ -541,11 +541,21 @@ pub(crate) unsafe fn member_column(
                 } else {
                     let is_valid = leaf.all_valid || get_valid_bit(leaf_valid, ru);
                     if (c_copy.length || c_copy.ileaf) && is_valid {
-                        let val = leaf.data_mut_ptr().cast::<u8>().byte_add(ru * size_of::<i64>()).cast::<i64>().read_unaligned();
+                        let val = leaf
+                            .data_mut_ptr()
+                            .cast::<u8>()
+                            .byte_add(ru * size_of::<i64>())
+                            .cast::<i64>()
+                            .read_unaligned();
                         jdata_i.cast::<u8>().byte_add(ru * size_of::<i64>()).cast::<i64>().write_unaligned(val);
                         set_valid_bit(opt_slice_mut(jvalid_i, VEC_WORDS), ru);
                     } else if is_valid {
-                        let f = leaf.data_mut_ptr().cast::<u8>().byte_add(ru * size_of::<f64>()).cast::<f64>().read_unaligned();
+                        let f = leaf
+                            .data_mut_ptr()
+                            .cast::<u8>()
+                            .byte_add(ru * size_of::<f64>())
+                            .cast::<f64>()
+                            .read_unaligned();
                         number_member(u, i, tid, r, f)?;
                     } else if c_copy.length && !u.pull.is_null() {
                         let mut tag = SIFT_COLTAG_UNSURE;

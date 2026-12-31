@@ -106,8 +106,11 @@ pub unsafe fn sift_lock_set_rows(
             crate::guard::opt_slice(mask, nw),
             crate::guard::opt_slice_mut(out, nw),
         );
-        let valid_opt =
-            if !vec.all_valid && !vec.valid_mut_ptr().is_null() { Some(crate::guard::opt_slice(vec.valid_mut_ptr(), nw)) } else { None };
+        let valid_opt = if !vec.all_valid && !vec.valid_mut_ptr().is_null() {
+            Some(crate::guard::opt_slice(vec.valid_mut_ptr(), nw))
+        } else {
+            None
+        };
         let set_vals = &set.v[..usize::from(set.n).min(LOCK_SET_MAX)];
         let mut kept = 0u16;
         for w in 0..nw {

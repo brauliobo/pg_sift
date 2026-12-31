@@ -466,7 +466,11 @@ unsafe fn heap_flags(
                 )?;
                 valid[k][c] = u64::from(ok_v);
                 outer[k][c] = CSiftVec::from_parts(CSiftVecParts {
-                    data: if t == UN_OID_FLOAT8 { (&raw mut cell_f[k][c]).cast() } else { (&raw mut cell_i[k][c]).cast() },
+                    data: if t == UN_OID_FLOAT8 {
+                        (&raw mut cell_f[k][c]).cast()
+                    } else {
+                        (&raw mut cell_i[k][c]).cast()
+                    },
                     valid: &raw mut valid[k][c],
                     len: 1,
                     dense: true,

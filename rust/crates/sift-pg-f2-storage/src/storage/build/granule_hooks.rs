@@ -112,7 +112,8 @@ pub unsafe fn sift_f2d_part_key_marks_load_try(
             return Err(sift_host::SiftError::oom("out of memory", ""));
         }
         (*cache).blob = blob;
-        let emsg = sift_key_marks_open(blob.cast(), len, spec.cast(), p.hdr().ngranules, ptr::addr_of_mut!((*cache).km));
+        let emsg =
+            sift_key_marks_open(blob.cast(), len, spec.cast(), p.hdr().ngranules, ptr::addr_of_mut!((*cache).km));
         if !emsg.is_null() {
             let s = CStr::from_ptr(emsg).to_str().unwrap_or("corrupt key marks");
             return Err(sift_host::SiftError::corrupt_index(format!("{s}.")));

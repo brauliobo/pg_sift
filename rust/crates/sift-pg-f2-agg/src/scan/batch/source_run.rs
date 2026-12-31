@@ -1,4 +1,4 @@
-use super::bridge::{agg_in_vec, morsel_next_impl};
+use super::bridge::{agg_in_vec_parts, morsel_next_impl};
 use super::source::{Cursor, HeapVet, JoinSrc, SrcCols, src_col_width};
 use crate::common::{call_eb, host_alloc_in, result_to_status};
 use crate::scan::fill::pg_scan::{pg_list_len, pg_list_nth};
@@ -308,7 +308,7 @@ unsafe fn batch_start(s: &mut JoinSrc) -> Result<(), SiftError> {
 }
 #[inline]
 fn finish_out_vec(s: &mut JoinSrc, i: usize, n: usize) {
-    s.vec[i] = agg_in_vec(
+    let parts = agg_in_vec_parts(
         &s.in_r.col[i],
         s.out.data[i].cast(),
         s.out.valid[i],
@@ -317,6 +317,9 @@ fn finish_out_vec(s: &mut JoinSrc, i: usize, n: usize) {
         s.typlen[i],
         s.typbyval[i],
     );
+    // SAFETY: `s.out` buffers are allocated for `VEC_LEN` rows of `s.in_r.col[i]`.
+    s.vec[i] = unsafe { sift_pg_agg_exec::CSiftVec::from_parts(parts) }
+        .unwrap_or_else(|_| sift_pg_agg_exec::CSiftVec::empty_typed(parts.r#type));
 }
 pub(super) unsafe fn batch_fill(s: &mut JoinSrc) -> Result<c_int, SiftError> {
     unsafe {

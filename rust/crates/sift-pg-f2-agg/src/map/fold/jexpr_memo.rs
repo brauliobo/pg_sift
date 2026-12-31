@@ -20,14 +20,8 @@ fn type_hashable(t: u32) -> bool {
 }
 
 #[inline]
-unsafe fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
-    if v.all_valid {
-        true
-    } else if v.valid_mut_ptr().is_null() {
-        false
-    } else {
-        ((unsafe { *v.valid_mut_ptr().add(r >> 6) } >> (r & 63)) & 1) != 0
-    }
+fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
+    v.all_valid || v.valid_words().is_some_and(|w| ((w[r >> 6] >> (r & 63)) & 1) != 0)
 }
 
 #[inline]
@@ -44,7 +38,7 @@ unsafe fn hash_inputs(ins: &[*const CSiftVec], r: usize) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for &vp in ins {
         let v = unsafe { &*vp };
-        if !unsafe { vec_valid_at(v, r) } {
+        if !vec_valid_at(v, r) {
             h = mix64(h ^ 0x9e37_79b9_7f4a_7c15);
             continue;
         }
@@ -70,8 +64,8 @@ unsafe fn hash_inputs(ins: &[*const CSiftVec], r: usize) -> u64 {
 unsafe fn inputs_equal(ins: &[*const CSiftVec], a: usize, b: usize) -> bool {
     for &vp in ins {
         let v = unsafe { &*vp };
-        let va = unsafe { vec_valid_at(v, a) };
-        let vb = unsafe { vec_valid_at(v, b) };
+        let va = vec_valid_at(v, a);
+        let vb = vec_valid_at(v, b);
         if va != vb {
             return false;
         }

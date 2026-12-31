@@ -169,13 +169,13 @@ fn eval_batch_col(st: &mut BaggState, is_agg: bool, idx: usize) -> Result<*mut C
                 if ce.filter_idx < 0 {
                     return Ok(src_ptr.cast_mut());
                 }
-                ce.vec = CSiftVec::from_parts(CSiftVecParts {
-                    valid: ce.valid,
-                    all_valid: false,
-                    ..src.parts()
-                })?;
+                ce.vec = CSiftVec::from_parts(CSiftVecParts { valid: ce.valid, all_valid: false, ..src.parts() })?;
                 {
-                    let sv = if src.all_valid || src.valid_mut_ptr().is_null() { &[] } else { opt_slice(src.valid_mut_ptr(), nwords) };
+                    let sv = if src.all_valid || src.valid_mut_ptr().is_null() {
+                        &[]
+                    } else {
+                        opt_slice(src.valid_mut_ptr(), nwords)
+                    };
                     let dv = opt_slice_mut(ce.valid, SIFT_VEC_WORDS);
                     if let Some(am) = mask_opt {
                         bagg_mask_direct_valid(n, src.all_valid, sv, am, dv);

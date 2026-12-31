@@ -364,7 +364,8 @@ pub(crate) unsafe fn sift_r3_rs_scan_point(
             let pin_p = pin.cast::<CSiftF2PartPin>();
             let pin_r = &*pin_p;
             let (router, part) = (state.router, pin_r.part);
-            if !router.is_null() && sift_scope_router_sparse(router.cast(), pin_r.desc.part_gen, (&*part).hdr().ngranules)
+            if !router.is_null()
+                && sift_scope_router_sparse(router.cast(), pin_r.desc.part_gen, (&*part).hdr().ngranules)
             {
                 return ptr::null_mut();
             }

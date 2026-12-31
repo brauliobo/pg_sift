@@ -452,7 +452,6 @@ impl CSiftPart {
     /// Every non-null array pointer (`secdir`, `extents`, `pagestart`, `extlist_pages`,
     /// `inline_payload`) must point to at least its corresponding header/field count of
     /// initialized elements and stay valid for as long as this part or any copy of it is read.
-    #[inline]
     pub unsafe fn from_parts(p: CSiftPartParts) -> Result<Self, SiftError> {
         if p.nextlist_pages < 0 {
             return Err(SiftError::invariant(format!("negative CSiftPart nextlist_pages {}", p.nextlist_pages)));
@@ -478,10 +477,7 @@ impl CSiftPart {
             }
         }
         if p.hdr.nsec > 0 && (p.secdir.is_null() || !p.secdir.is_aligned()) {
-            return Err(SiftError::invariant(format!(
-                "invalid CSiftPart secdir pointer for {} sections",
-                p.hdr.nsec
-            )));
+            return Err(SiftError::invariant(format!("invalid CSiftPart secdir pointer for {} sections", p.hdr.nsec)));
         }
         if p.inline_len > 0 && p.inline_payload.is_null() {
             return Err(SiftError::invariant(format!(
@@ -496,30 +492,25 @@ impl CSiftPart {
             extents: p.extents,
             pagestart: p.pagestart,
             header_blk: p.header_blk,
-            _pad0: 0,
             extlist_pages: p.extlist_pages,
             nextlist_pages: p.nextlist_pages,
-            _pad1: 0,
             inline_payload: p.inline_payload,
             inline_len: p.inline_len,
             is_packed: p.is_packed,
             pack_slot: p.pack_slot,
-            _pad2: 0,
             remote: p.remote,
             wide: p.wide,
             dicts: p.dicts,
             key_marks: p.key_marks,
             key_marks_read: p.key_marks_read,
             read_uncached: p.read_uncached,
-            _pad3: [0; 6],
             aux: p.aux,
             read_page: p.read_page,
             read_page_mask: p.read_page_mask,
-            _pad4: [0; 7],
             decoded: p.decoded,
             zone_cache: p.zone_cache,
             io_mode: p.io_mode,
-            _pad5: 0,
+            ..sift_pg_base::zero::FromZeros::new_zeroed()
         })
     }
 
@@ -557,7 +548,8 @@ impl CSiftPart {
 
     #[inline]
     pub fn inline_payload(&self) -> Option<&[u8]> {
-        (!self.inline_payload.is_null()).then(|| self.slice_at(self.inline_payload.cast::<u8>(), self.inline_len as usize))
+        (!self.inline_payload.is_null())
+            .then(|| self.slice_at(self.inline_payload.cast::<u8>(), self.inline_len as usize))
     }
 
     #[inline]

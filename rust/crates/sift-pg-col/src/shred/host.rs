@@ -32,6 +32,7 @@ use sift_pg_sys::pg::{
     JsonbValue as PgJbv, JsonbValue__bindgen_ty_1 as PgJbvVal, JsonbValue__bindgen_ty_1__bindgen_ty_1 as PgJbvStr,
     JsonbValue__bindgen_ty_1__bindgen_ty_4 as PgJbvBin, jbvType,
 };
+use sift_shred::jsonb::{advance_offset, cmp_jsonb_key};
 unsafe extern "C" {
     pub fn sift_shred_pay_jsonb(ev: *const c_void, len: *mut u32) -> *const c_char;
 }
@@ -180,16 +181,6 @@ fn read_u32_le(bytes: &[u8], off: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(off..off + 4)?.try_into().ok()?))
 }
 
-#[inline]
-fn advance_off(off: usize, je: u32) -> Result<usize, SiftError> {
-    let field = (je & JENTRY_OFFLENMASK) as usize;
-    if (je & JENTRY_HAS_OFF) != 0 {
-        (field >= off).then_some(field).ok_or_else(|| SiftError::corrupt_data("corrupt jsonb offset"))
-    } else {
-        off.checked_add(field).ok_or_else(|| SiftError::corrupt_data("jsonb offset overflow"))
-    }
-}
-
 impl<'a> JbContainer<'a> {
     /// # Safety
     /// `jb` must point to a valid detoasted 4-byte-header PostgreSQL `Jsonb` varlena for `'a`.
@@ -210,7 +201,8 @@ impl<'a> JbContainer<'a> {
     }
 
     fn parse(bytes: &'a [u8]) -> Result<Self, SiftError> {
-        let header = read_u32_le(bytes, 0).ok_or_else(|| SiftError::corrupt_data("truncated jsonb container"))?;
+        let trunc = || SiftError::corrupt_data("truncated jsonb header or table");
+        let header = read_u32_le(bytes, 0).ok_or_else(trunc)?;
         let (is_obj, is_arr, count) =
             ((header & JB_FOBJECT) != 0, (header & JB_FARRAY) != 0, (header & JB_CMASK) as usize);
         if is_obj == is_arr {
@@ -221,7 +213,7 @@ impl<'a> JbContainer<'a> {
             .and_then(|n| n.checked_mul(4))
             .and_then(|n| n.checked_add(4))
             .filter(|&b| b <= bytes.len())
-            .ok_or_else(|| SiftError::corrupt_data("truncated jsonb container"))?;
+            .ok_or_else(trunc)?;
         Ok(Self { bytes, header, count, data_base })
     }
 
@@ -247,14 +239,21 @@ impl<'a> JbContainer<'a> {
     }
 
     #[inline]
-    fn jentry(self, idx: usize) -> Result<u32, SiftError> {
-        read_u32_le(self.bytes, 4 + idx * 4).ok_or_else(|| SiftError::corrupt_data("truncated jsonb jentry"))
+    fn entry_word(self, idx: usize) -> Result<u32, SiftError> {
+        read_u32_le(self.bytes, 4 + idx * 4).ok_or_else(|| SiftError::corrupt_data("jsonb entry out of range"))
+    }
+
+    #[inline]
+    fn key_slice(self, start: usize, end: usize) -> Result<&'a [u8], SiftError> {
+        self.bytes
+            .get(self.data_base + start..self.data_base + end)
+            .ok_or_else(|| SiftError::corrupt_data("jsonb key slice out of bounds"))
     }
 
     fn start_off(self, idx: usize) -> Result<usize, SiftError> {
         let mut off = 0usize;
         for i in (0..idx).rev() {
-            let je = self.jentry(i)?;
+            let je = self.entry_word(i)?;
             off = off
                 .checked_add((je & JENTRY_OFFLENMASK) as usize)
                 .ok_or_else(|| SiftError::corrupt_data("jsonb offset"))?;
@@ -292,8 +291,8 @@ impl<'a> JbContainer<'a> {
         if !self.is_scalar() || self.count != 1 {
             return Err(SiftError::corrupt_data("expected scalar jsonb"));
         }
-        let je = self.jentry(0)?;
-        self.decode(je, 0, advance_off(0, je)?)
+        let je = self.entry_word(0)?;
+        self.decode(je, 0, advance_offset(0, je)?)
     }
 
     pub(crate) fn get_key(self, key: &[u8]) -> Result<Option<JbVal<'a>>, SiftError> {
@@ -302,17 +301,14 @@ impl<'a> JbContainer<'a> {
         }
         let found = sift_host::sort::try_binary_search_u64(0, self.count as u64, |mid| {
             let idx = mid as usize;
-            let (je, start) = (self.jentry(idx)?, self.start_off(idx)?);
-            let k = self
-                .bytes
-                .get(self.data_base + start..self.data_base + advance_off(start, je)?)
-                .ok_or_else(|| SiftError::corrupt_data("jsonb key out of bounds"))?;
-            Ok(k.len().cmp(&key.len()).then_with(|| k.cmp(key)))
+            let (je, start) = (self.entry_word(idx)?, self.start_off(idx)?);
+            let k = self.key_slice(start, advance_offset(start, je)?)?;
+            Ok(cmp_jsonb_key(k, key))
         })?;
         let Ok(mid) = found else { return Ok(None) };
         let vidx = self.count + mid as usize;
-        let (vje, vstart) = (self.jentry(vidx)?, self.start_off(vidx)?);
-        self.decode(vje, vstart, advance_off(vstart, vje)?).map(Some)
+        let (vje, vstart) = (self.entry_word(vidx)?, self.start_off(vidx)?);
+        self.decode(vje, vstart, advance_offset(vstart, vje)?).map(Some)
     }
 
     pub(crate) fn object_iter(self) -> Result<JbObjectIter<'a>, SiftError> {
@@ -344,15 +340,11 @@ impl<'a> Iterator for JbObjectIter<'a> {
         let i = self.idx;
         self.idx += 1;
         let step = (|| {
-            let (kje, kstart) = (self.cont.jentry(i)?, self.key_off);
-            self.key_off = advance_off(kstart, kje)?;
-            let key = self
-                .cont
-                .bytes
-                .get(self.cont.data_base + kstart..self.cont.data_base + self.key_off)
-                .ok_or_else(|| SiftError::corrupt_data("jsonb key out of bounds"))?;
-            let (vje, vstart) = (self.cont.jentry(self.count + i)?, self.val_off);
-            self.val_off = advance_off(vstart, vje)?;
+            let (kje, kstart) = (self.cont.entry_word(i)?, self.key_off);
+            self.key_off = advance_offset(kstart, kje)?;
+            let key = self.cont.key_slice(kstart, self.key_off)?;
+            let (vje, vstart) = (self.cont.entry_word(self.count + i)?, self.val_off);
+            self.val_off = advance_offset(vstart, vje)?;
             Ok((key, self.cont.decode(vje, vstart, self.val_off)?))
         })();
         if step.is_err() {
@@ -379,8 +371,8 @@ impl<'a> Iterator for JbArrayIter<'a> {
         let i = self.idx;
         self.idx += 1;
         let step = (|| {
-            let (je, start) = (self.cont.jentry(i)?, self.off);
-            self.off = advance_off(start, je)?;
+            let (je, start) = (self.cont.entry_word(i)?, self.off);
+            self.off = advance_offset(start, je)?;
             self.cont.decode(je, start, self.off)
         })();
         if step.is_err() {

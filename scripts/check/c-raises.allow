@@ -258,9 +258,6 @@ sift_cm_index_column
 sift_cm_index_flags
 sift_cm_index_oids
 sift_cm_init_relation
-sift_cm_jb_get_key
-sift_cm_jb_iter_init
-sift_cm_jb_iter_next
 sift_cm_journal_changed
 sift_cm_journal_ready
 sift_cm_journal_state

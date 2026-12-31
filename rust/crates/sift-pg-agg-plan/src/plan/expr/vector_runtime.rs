@@ -21,7 +21,7 @@ use sift_pg_agg_abi::externs::{
 };
 use sift_pg_agg_abi::f1_core_wide::SiftW128C;
 use sift_pg_agg_abi::f2_agg_source_pred::CSiftLikeNeedle;
-use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec, CSiftVecParts};
+use sift_pg_agg_abi::vector::{CSiftStrView, CSiftVec};
 use sift_pg_agg_exec::shared::externs::vector as vx;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_pg_core::shred::{SiftLikeShape, SiftLikeVerdict};
@@ -327,22 +327,14 @@ unsafe fn ext_own_reg(
 ) -> *mut CSiftVec {
     unsafe {
         let d = regs.add(reg);
-        *d = CSiftVec::from_parts(CSiftVecParts {
-            data: bufs.add(reg * rb).cast(),
-            valid: (*valid.add(reg)).as_mut_ptr(),
-            sel: ptr::null_mut(),
-            len: n,
-            all_valid: false,
-            dense: true,
-            r#type: SVEC_STRVIEW,
-            scale: 0,
-            dict: ptr::null(),
-            nan: ptr::null(),
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_STRVIEW));
+        *d = CSiftVec::dense_or_empty(
+            bufs.add(reg * rb).cast(),
+            (*valid.add(reg)).as_mut_ptr(),
+            n,
+            false,
+            SVEC_STRVIEW,
+            0,
+        );
         *own.add(reg) = true;
         d
     }
@@ -526,12 +518,17 @@ pub unsafe extern "C" fn vx_ext_op_run(
             } else if op_r.op == VEXPR_JSONB_TEXT {
                 let d = ext_own_reg(regs, own, valid, bufs, rb, op_r.dst as usize, n);
                 let b = *regs.add(op_r.b as usize);
-                let docs_ptr = if a.data_mut_ptr() == (*d).data_mut_ptr() && size_of::<CSiftStrView>() > size_of::<usize>() {
-                    sift_pg_base::guard::copy_opt(a.data_mut_ptr().cast::<u8>(), scratch, (n as usize) * size_of::<usize>());
-                    scratch.cast::<usize>().cast_const()
-                } else {
-                    a.data_mut_ptr().cast::<usize>().cast_const()
-                };
+                let docs_ptr =
+                    if a.data_mut_ptr() == (*d).data_mut_ptr() && size_of::<CSiftStrView>() > size_of::<usize>() {
+                        sift_pg_base::guard::copy_opt(
+                            a.data_mut_ptr().cast::<u8>(),
+                            scratch,
+                            (n as usize) * size_of::<usize>(),
+                        );
+                        scratch.cast::<usize>().cast_const()
+                    } else {
+                        a.data_mut_ptr().cast::<usize>().cast_const()
+                    };
                 let docs = opt_slice(docs_ptr, n as usize);
                 let keys = {
                     let ptr: *const CSiftStrView = b.data_mut_ptr().cast();

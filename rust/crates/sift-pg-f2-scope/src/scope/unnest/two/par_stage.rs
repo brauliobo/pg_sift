@@ -490,9 +490,7 @@ impl StreamParState {
                         b.key_valid[k][dr >> 6] |= 1u64 << (dr & 63);
                     }
                 }
-                if let Ok(v) =
-                    CSiftVec::from_parts(CSiftVecParts { len: (base + cnt) as u16, ..b.keyvec[k].parts() })
-                {
+                if let Ok(v) = CSiftVec::from_parts(CSiftVecParts { len: (base + cnt) as u16, ..b.keyvec[k].parts() }) {
                     b.keyvec[k] = v;
                 }
             }
@@ -506,7 +504,8 @@ impl StreamParState {
                         let dr = base + i;
                         if vec_valid_at(av, sr) {
                             if ((self.info.averages >> j) & 1) != 0 {
-                                b.arg_data[j][dr] = av.data_mut_ptr().cast::<f64>().add(usize::from(sr)).read_unaligned();
+                                b.arg_data[j][dr] =
+                                    av.data_mut_ptr().cast::<f64>().add(usize::from(sr)).read_unaligned();
                             }
                             b.arg_valid[j][dr >> 6] |= 1u64 << (dr & 63);
                         }

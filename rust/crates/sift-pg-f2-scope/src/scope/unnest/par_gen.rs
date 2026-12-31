@@ -8,7 +8,6 @@ use crate::host::{
 };
 use crate::shared::{
     CSiftParGroupBatch, CSiftParWordShape, CSiftStarDim, CSiftStrRef, CSiftStrView, CSiftUnnestIn, CSiftVec,
-    CSiftVecParts,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -361,7 +360,9 @@ fn read_src_cell(
             _ => return (false, 0, 0.0, empty),
         };
         let wi = idx >> 6;
-        let valid = v.all_valid || v.valid_mut_ptr().is_null() || ((opt_slice(v.valid_mut_ptr(), wi + 1)[wi] >> (idx & 63)) & 1) != 0;
+        let valid = v.all_valid
+            || v.valid_mut_ptr().is_null()
+            || ((opt_slice(v.valid_mut_ptr(), wi + 1)[wi] >> (idx & 63)) & 1) != 0;
         if !valid {
             return (false, 0, 0.0, empty);
         }
@@ -379,25 +380,9 @@ fn read_src_cell(
 }
 fn finish_probe_vec(w: &mut UnParWorker, k: usize, is_str: bool, m: usize, all_valid: bool) -> bool {
     let ty = if is_str { SVEC_STRVIEW } else { SVEC_I64 };
+    let data = if is_str { w.dkey_s[k].as_mut_ptr().cast() } else { w.dkey_i[k].as_mut_ptr().cast() };
     // SAFETY: `w.dkey_s[k]` / `w.dkey_i[k]` and `w.dkey_valid[k]` live inside `w` for `m` lanes.
-    w.dkey_v[k] = unsafe {
-        CSiftVec::from_parts(CSiftVecParts {
-            data: if is_str { w.dkey_s[k].as_mut_ptr().cast() } else { w.dkey_i[k].as_mut_ptr().cast() },
-            valid: w.dkey_valid[k].as_mut_ptr(),
-            sel: ptr::null_mut(),
-            len: m as u16,
-            all_valid,
-            dense: true,
-            r#type: ty,
-            scale: 0,
-            dict: ptr::null(),
-            nan: ptr::null(),
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(ty))
-    };
+    w.dkey_v[k] = unsafe { CSiftVec::dense_or_empty(data, w.dkey_valid[k].as_mut_ptr(), m as u16, all_valid, ty, 0) };
     true
 }
 fn build_probe_vec(

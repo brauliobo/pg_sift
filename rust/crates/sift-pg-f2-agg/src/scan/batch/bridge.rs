@@ -228,7 +228,7 @@ pub(crate) struct CF2Src {
     pub(super) par_have_px: bool,
 }
 #[inline]
-pub(crate) fn agg_in_vec(
+pub(crate) fn agg_in_vec_parts(
     ic: &CSiftAggInCol,
     data: *mut u8,
     valid: *mut u64,
@@ -236,26 +236,22 @@ pub(crate) fn agg_in_vec(
     n: u16,
     typlen: i16,
     typbyval: bool,
-) -> CSiftVec {
+) -> CSiftVecParts {
     let datum = ic.r#type == SVEC_DATUM;
-    // SAFETY: caller provides `data`, `valid`, and `nan` covering `n` rows of `ic.r#type`.
-    unsafe {
-        CSiftVec::from_parts(CSiftVecParts {
-            data: data.cast(),
-            valid,
-            sel: ptr::null_mut(),
-            len: n,
-            all_valid: false,
-            dense: true,
-            r#type: ic.r#type,
-            scale: ic.scale,
-            nan,
-            dict: ptr::null(),
-            typid: if datum { ic.typid } else { 0 },
-            typlen: if datum { typlen } else { 0 },
-            typbyval: datum && typbyval,
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(ic.r#type))
+    CSiftVecParts {
+        data: data.cast(),
+        valid,
+        sel: ptr::null_mut(),
+        len: n,
+        all_valid: false,
+        dense: true,
+        r#type: ic.r#type,
+        scale: ic.scale,
+        nan,
+        dict: ptr::null(),
+        typid: if datum { ic.typid } else { 0 },
+        typlen: if datum { typlen } else { 0 },
+        typbyval: datum && typbyval,
     }
 }
 pub(crate) unsafe fn morsel_next_impl(

@@ -59,14 +59,18 @@ impl<'a> ActiveTarget<'a> {
         unsafe { self.node.as_ref() }
     }
 
+    fn set_leaf(&mut self, val: Option<CSiftShredVal>, state: u8, reason: u32, tag: u8) -> (usize, i32) {
+        let (group, col) = (self.node().group as usize, self.node().col);
+        self.sh.set_leaf_slot(group, col as usize, val, state, reason, tag);
+        (group, col)
+    }
+
     fn leaf_set_val(&mut self, val: CSiftShredVal, tag: u8) {
-        let (group, col) = (self.node().group as usize, self.node().col as usize);
-        self.sh.set_leaf_slot(group, col, Some(val), SIFT_SHRED_VALUE, 0, tag);
+        self.set_leaf(Some(val), SIFT_SHRED_VALUE, 0, tag);
     }
 
     fn leaf_overflow(&mut self, reason: u32, tag: u8) -> Result<(), SiftError> {
-        let (group, col) = (self.node().group as usize, self.node().col);
-        self.sh.set_leaf_slot(group, col as usize, None, SIFT_SHRED_OVERFLOW, reason, tag);
+        let (group, col) = self.set_leaf(None, SIFT_SHRED_OVERFLOW, reason, tag);
         let slot = self.sh.group(group).n - 1;
         self.sh.pay_keep_ev(self.sh.ev, col, slot, tag)
     }
@@ -408,19 +412,21 @@ impl CSiftShred {
     }
 
     #[cfg(feature = "host-pg")]
-    pub fn value_i64(&mut self, v: i64) -> Result<(), SiftError> {
+    fn value_scalar(&mut self, val: CSiftShredVal) -> Result<(), SiftError> {
         if let Some(mut target) = self.take_target()? {
-            target.leaf_set_val(CSiftShredVal { i: v }, SIFT_COLTAG_UNKNOWN);
+            target.leaf_set_val(val, SIFT_COLTAG_UNKNOWN);
         }
         Ok(())
     }
 
     #[cfg(feature = "host-pg")]
+    pub fn value_i64(&mut self, v: i64) -> Result<(), SiftError> {
+        self.value_scalar(CSiftShredVal { i: v })
+    }
+
+    #[cfg(feature = "host-pg")]
     pub fn value_f64(&mut self, v: f64) -> Result<(), SiftError> {
-        if let Some(mut target) = self.take_target()? {
-            target.leaf_set_val(CSiftShredVal { f: v }, SIFT_COLTAG_UNKNOWN);
-        }
-        Ok(())
+        self.value_scalar(CSiftShredVal { f: v })
     }
 
     pub fn null(&mut self) -> Result<(), SiftError> {

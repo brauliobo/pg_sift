@@ -331,7 +331,7 @@ pub fn cmp_jsonb_key(a: &[u8], b: &[u8]) -> Ordering {
 }
 
 #[inline]
-fn advance_offset(offset: usize, je: u32) -> Result<usize, SiftError> {
+pub fn advance_offset(offset: usize, je: u32) -> Result<usize, SiftError> {
     let field = (je & JENTRY_OFFLENMASK) as usize;
     if (je & JENTRY_HAS_OFF) != 0 {
         if field < offset {

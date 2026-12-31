@@ -1,10 +1,9 @@
 use crate::abi::vec::{CSiftBatchSel, CSiftStrView, SVEC_I64, SVEC_STRVIEW, host_alloc_in, make_strview};
 use crate::consts::{SIFT_AGG_ELSE_BYTES, SIFT_AGG_MAX_CASE, SVD_CASE_STR, SVD_STRLEN, SVD_URL_HOST};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::shared::exec_abi_vec::{CSiftVec, CSiftVecParts};
+use crate::shared::exec_abi_vec::CSiftVec;
 pub use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use core::ffi::c_int;
-use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::DERIVE_EXTRACT as SVD_EXTRACT;
 use sift_agg_vexpr::ext::{
@@ -81,24 +80,7 @@ pub unsafe extern "C" fn sift_vx_out_init(o: *mut CSiftVxOut, cx: *mut HostMemCt
 fn make_out_vec(o: &mut CSiftVxOut, n_raw: u16, all_valid: bool, vtype: u32) {
     let valid_ptr = o.valid.as_mut_ptr();
     // SAFETY: `o.data` and `o.valid` are initialized for `n_raw` lanes by `sift_vx_out_init_sized`.
-    o.vec = unsafe {
-        CSiftVec::from_parts(CSiftVecParts {
-            data: o.data,
-            valid: valid_ptr,
-            sel: ptr::null_mut(),
-            len: n_raw,
-            all_valid,
-            dense: true,
-            r#type: vtype,
-            scale: 0,
-            dict: ptr::null(),
-            nan: ptr::null(),
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(vtype))
-    };
+    o.vec = unsafe { CSiftVec::dense_or_empty(o.data, valid_ptr, n_raw, all_valid, vtype, 0) };
 }
 pub unsafe extern "C" fn sift_vx_derive(
     d: *const CSiftAggDerive,
@@ -115,8 +97,11 @@ pub unsafe extern "C" fn sift_vx_derive(
         let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
         let nw = n_raw.div_ceil(64);
         let all_valid = bs_ref.all_active && src_ref.all_valid;
-        let src_valid =
-            if src_ref.all_valid || src_ref.valid_mut_ptr().is_null() { None } else { Some(opt_slice(src_ref.valid_mut_ptr(), nw)) };
+        let src_valid = if src_ref.all_valid || src_ref.valid_mut_ptr().is_null() {
+            None
+        } else {
+            Some(opt_slice(src_ref.valid_mut_ptr(), nw))
+        };
         o.valid.fill(0);
         match d_ref.kind {
             SVD_STRLEN => {
@@ -248,8 +233,11 @@ pub unsafe extern "C" fn sift_vx_affine_check_range(
         };
         let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
         let nw = n_raw.div_ceil(64);
-        let valid =
-            if key_ref.all_valid || key_ref.valid_mut_ptr().is_null() { None } else { Some(opt_slice(key_ref.valid_mut_ptr(), nw)) };
+        let valid = if key_ref.all_valid || key_ref.valid_mut_ptr().is_null() {
+            None
+        } else {
+            Some(opt_slice(key_ref.valid_mut_ptr(), nw))
+        };
         check_affine_range(&bs_ref.mask, valid, n_raw, lo, hi, |r| key_ref.int_at(r))
     }
 }

@@ -397,15 +397,18 @@ unsafe fn recfn_next_inner(
                                 if ftype >= 0 && ftype != JBV_NULL {
                                     let v = &mut ev[c];
                                     let ku = idx as usize;
-                                    crate::guard::opt_slice_mut(v.valid_mut_ptr(), (ku >> 6) + 1)[ku >> 6] |= 1u64 << (ku & 63);
+                                    crate::guard::opt_slice_mut(v.valid_mut_ptr(), (ku >> 6) + 1)[ku >> 6] |=
+                                        1u64 << (ku & 63);
                                     match ftype {
                                         JBV_STRING => {
                                             let sl = sift_pg_base::guard::opt_slice(
                                                 kout.arg0.cast::<u8>(),
                                                 kout.i32s[1].max(0) as usize,
                                             );
-                                            crate::guard::opt_slice_mut::<CSiftStrView>(v.data_mut_ptr().cast(), ku + 1)[ku] =
-                                                make_strview(sl);
+                                            crate::guard::opt_slice_mut::<CSiftStrView>(
+                                                v.data_mut_ptr().cast(),
+                                                ku + 1,
+                                            )[ku] = make_strview(sl);
                                         }
                                         JBV_BOOL => {
                                             let b = if kout.i32s[1] != 0 {
@@ -413,14 +416,18 @@ unsafe fn recfn_next_inner(
                                             } else {
                                                 b"false".as_slice()
                                             };
-                                            crate::guard::opt_slice_mut::<CSiftStrView>(v.data_mut_ptr().cast(), ku + 1)[ku] =
-                                                make_strview(b);
+                                            crate::guard::opt_slice_mut::<CSiftStrView>(
+                                                v.data_mut_ptr().cast(),
+                                                ku + 1,
+                                            )[ku] = make_strview(b);
                                         }
                                         JBV_NUMERIC | JBV_BINARY => {
                                             let sptr = kout.arg0.cast::<c_char>();
                                             let sl = sift_pg_base::cstr::cstr_bytes(sptr);
-                                            crate::guard::opt_slice_mut::<CSiftStrView>(v.data_mut_ptr().cast(), ku + 1)[ku] =
-                                                make_strview(sl);
+                                            crate::guard::opt_slice_mut::<CSiftStrView>(
+                                                v.data_mut_ptr().cast(),
+                                                ku + 1,
+                                            )[ku] = make_strview(sl);
                                             if sl.len() <= 12 {
                                                 mcxt_pfree(kout.arg0.cast())?;
                                             }

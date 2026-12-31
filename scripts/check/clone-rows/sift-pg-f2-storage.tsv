@@ -634,7 +634,7 @@
 2	fn	sift_transform_dep_hint_end
 15	fn	sift_transform_move_event
 12	fn	sift_transform_part_blocks
-15	fn	sift_transform_resolve_preagg_desc
+14	fn	sift_transform_resolve_preagg_desc
 6	fn	sift_transform_root_free
 3	fn	sift_vis_part_inserts_settled
 4	fn	slab_error

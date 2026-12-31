@@ -100,22 +100,7 @@ fn own_reg(c: &mut CSiftVexprCtx, reg: usize, ty: u32, scale: i16, n: u16) -> *m
     let valid_p = c.valid[reg].as_mut_ptr();
     c.regs[reg] = unsafe {
         let data = c.bufs.add(reg * c.reg_bytes).cast::<u8>();
-        CSiftVec::from_parts(CSiftVecParts {
-            data,
-            valid: valid_p,
-            sel: ptr::null_mut(),
-            len: n,
-            all_valid: false,
-            dense: true,
-            r#type: ty,
-            scale,
-            dict: ptr::null(),
-            nan: ptr::null(),
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(ty))
+        CSiftVec::dense_or_empty(data, valid_p, n, false, ty, scale)
     };
     c.own[reg] = true;
     &mut c.regs[reg]
@@ -325,7 +310,11 @@ pub unsafe fn sift_rs_vexpr_step(
                     let a = ctx.regs[oa];
                     let av = VecView::with_len(&a, n_usize);
                     let d_ptr = own_reg(ctx, dst, ty, op.scale, n);
-                    sift_pg_base::guard::copy_opt(a.data_mut_ptr().cast::<u8>(), (*d_ptr).data_mut_ptr().cast::<u8>(), n_usize * esize(ty));
+                    sift_pg_base::guard::copy_opt(
+                        a.data_mut_ptr().cast::<u8>(),
+                        (*d_ptr).data_mut_ptr().cast::<u8>(),
+                        n_usize * esize(ty),
+                    );
                     (*d_ptr).all_valid = a.all_valid;
                     if a.all_valid {
                         (*d_ptr).clear_valid();
@@ -410,11 +399,9 @@ pub unsafe fn sift_rs_vexpr_step(
                             let present = vword(nw, tail, &av, w) | nword(nw, tail, &av, w);
                             r.chk[w] = aw & present;
                         }
-                        r.src_a = CSiftVec::from_parts(CSiftVecParts {
-                            data: src.cast::<u8>().cast_mut(),
-                            ..a.parts()
-                        })
-                        .unwrap_or(a);
+                        r.src_a =
+                            CSiftVec::from_parts(CSiftVecParts { data: src.cast::<u8>().cast_mut(), ..a.parts() })
+                                .unwrap_or(a);
                         return VX_ACT_EXT_CAST_DATUM;
                     }
                     exec_cast_values(ty, ty_to, src.cast(), (*d_ptr).data_mut_ptr(), &av, op.aux, n_usize, nw, tail);
@@ -493,8 +480,12 @@ pub unsafe fn sift_rs_vexpr_step(
                                 r.src_b = b;
                                 return VX_ACT_EXT_ARITH_I16;
                             }
-                            let (dst, pa, pb, chk) =
-                                ((*d_ptr).data_mut_ptr(), a.data_mut_ptr().cast_const().cast(), b.data_mut_ptr().cast_const().cast(), r.chk.as_ptr());
+                            let (dst, pa, pb, chk) = (
+                                (*d_ptr).data_mut_ptr(),
+                                a.data_mut_ptr().cast_const().cast(),
+                                b.data_mut_ptr().cast_const().cast(),
+                                r.chk.as_ptr(),
+                            );
                             exec_arith_i32(op.op, dst, pa, pb, op.imm.imm_i64 as i32, bk, chk, n, &mut r.fail);
                         }
                         SVEC_I64 | SVEC_NUM64 => {
@@ -671,7 +662,8 @@ pub unsafe fn sift_rs_vexpr_step(
                     let a = ctx.regs[oa];
                     let av = VecView::with_len(&a, n_usize);
                     let d_ptr = own_reg(ctx, dst, ty_to, op.scale, n);
-                    r.cal_src = source_of(ctx.scratch, a.data_mut_ptr(), (*d_ptr).data_mut_ptr(), n, esize(ty), esize(ty_to));
+                    r.cal_src =
+                        source_of(ctx.scratch, a.data_mut_ptr(), (*d_ptr).data_mut_ptr(), n, esize(ty), esize(ty_to));
                     let act_v = ctx.m[act].v;
                     for (w, &aw) in act_v.iter().enumerate().take(nw) {
                         let vw = vword(nw, tail, &av, w);

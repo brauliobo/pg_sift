@@ -29,7 +29,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::{CallArgs, LockMode, OpenRel, RelFields};
+use sift_pg_base::pg::{CallArgs, LockMode, OpenRel, RelFields, TableRel};
 use sift_pg_core::sys::crt::col_names_orch::{
     CConnItem, CListLookupItem, CScopeItem, CScopeRel, SiftRsNamesRewriteConnectArgs, SiftRsNamesRewriteListLookupArgs,
     SiftRsNamesRewritePairsArgs, sift_rs_names_rewrite_connect, sift_rs_names_rewrite_list_lookup,
@@ -419,7 +419,7 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                 if !(1..=100_000).contains(&sample) {
                     return raise_err_msg(1, "sample must be between 1 and 100000");
                 }
-                let rel = OpenRel::table(relid, LockMode::ACCESS_SHARE)?;
+                let rel = OpenRel::<TableRel>::open(relid, LockMode::ACCESS_SHARE)?;
                 let rk = rel.kind();
                 if rk != b'r' && rk != b'm' {
                     return raise_err_msg(8, &format!("\"{}\" is not a table", rel.name()));

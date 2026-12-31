@@ -176,7 +176,9 @@ impl RsWinx {
                     WinxCell::from_i128(x)
                 }
                 SVEC_BOOL => WinxCell::from_i128(i128::from(*v.data_mut_ptr().cast::<u8>().add(r) != 0)),
-                SVEC_I32 => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r)))),
+                SVEC_I32 => {
+                    WinxCell::from_i128(i128::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r))))
+                }
                 _ => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i64>().add(r)))),
             }
         }

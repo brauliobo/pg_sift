@@ -354,12 +354,8 @@ pub unsafe extern "C" fn sift_agg_elem_col_vec(
     n: u32,
     cx: *mut sift_abi::HostMemCtx,
 ) -> CSiftVec {
-    let base_parts = CSiftVecParts {
-        data: data.cast_mut(),
-        valid: valid.cast_mut(),
-        r#type: vtype,
-        ..Default::default()
-    };
+    let base_parts =
+        CSiftVecParts { data: data.cast_mut(), valid: valid.cast_mut(), r#type: vtype, ..Default::default() };
     let empty = CSiftVec::empty_typed(vtype);
     pg_call_ret(empty, || unsafe {
         let e = &*e_ptr;

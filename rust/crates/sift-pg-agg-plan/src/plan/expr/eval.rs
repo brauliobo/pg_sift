@@ -236,7 +236,8 @@ impl ExprEvalHost for Evaluation<'_> {
         let v = self.input(in_idx);
         let copied =
             matches!(v.ty(), SVEC_STRVIEW | SVEC_DICT32 | SVEC_F64 | SVEC_I64 | SVEC_I32 | SVEC_BOOL | SVEC_DATUM);
-        v.nan_ptr().is_null() && if self.x.res_native { copied } else { v.ty() == SVEC_DATUM && v.typid == self.x.restype }
+        v.nan_ptr().is_null()
+            && if self.x.res_native { copied } else { v.ty() == SVEC_DATUM && v.typid == self.x.restype }
     }
     fn coal_put_const_batch(&mut self, val: u64, mask: &[u64], nw: usize) -> Result<(), SiftError> {
         rows_of(&mask[..nw]).try_for_each(|r| self.put_row(val, r))

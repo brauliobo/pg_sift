@@ -95,7 +95,6 @@
 3	fn	agg_gen_keep_result_entry
 2	fn	agg_gen_new
 2	fn	agg_gen_sort_each
-6	fn	agg_gen_sort_put_weighted_entry
 4	fn	agg_gen_state_put
 4	fn	agg_gen_state_put_entry
 4	fn	agg_gen_state_stream
@@ -260,8 +259,6 @@
 6	fn	two_hash_next
 8	fn	type_rank
 9	fn	unwrap_subquery_path
-5	fn	valid_mut
-5	fn	valid_raw
 9	fn	vec_cell_size
 8	fn	vk_finish_from_c
 11	fn	wants_candidate

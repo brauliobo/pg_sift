@@ -246,7 +246,7 @@ impl<'a> ShredNodeView<'a> {
             .binary_search_by(|m| {
                 // SAFETY: `ShredNodeView::from_ref` guarantees member keys are valid for `m.len` bytes.
                 let mb = unsafe { opt_slice(m.key.cast::<u8>(), m.len.max(0) as usize) };
-                mb.len().cmp(&key.len()).then_with(|| mb.cmp(key))
+                sift_shred::jsonb::cmp_jsonb_key(mb, key)
             })
             .ok()?;
         self.members.get(idx)

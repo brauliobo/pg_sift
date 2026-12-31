@@ -207,7 +207,9 @@ unsafe fn build_part_spec(
             pg_free(schema_ptr);
             return Err(corrupt_err(format!(
                 "Part {}: it has {} columns, and is read with {}.",
-                part.hdr().part_gen, part.hdr().ncols, own.ncols
+                part.hdr().part_gen,
+                part.hdr().ncols,
+                own.ncols
             )));
         }
         let nsort = usize::try_from(s.nsort).unwrap_or(0);
@@ -216,7 +218,9 @@ unsafe fn build_part_spec(
                 pg_free(schema_ptr);
                 return Err(corrupt_err(format!(
                     "Part {}: it sorts by column {}, and the index has {}.",
-                    part.hdr().part_gen, s.sort_cols[k], own.ncols
+                    part.hdr().part_gen,
+                    s.sort_cols[k],
+                    own.ncols
                 )));
             }
         }
@@ -271,7 +275,11 @@ unsafe fn check_dyn_jsonb(rel: *mut HostRel, part: &CSiftPart) -> Result<(), Sif
         if u64::from(dst.nrows) != part.hdr().nrows || dst.ngranules != part.hdr().ngranules {
             return Err(corrupt_err(format!(
                 "Part {}: Its dynamic JSONB section holds {} rows in {} granules and the part {} in {}.",
-                part.hdr().part_gen, dst.nrows, dst.ngranules, part.hdr().nrows, part.hdr().ngranules
+                part.hdr().part_gen,
+                dst.nrows,
+                dst.ngranules,
+                part.hdr().nrows,
+                part.hdr().ngranules
             )));
         }
         Ok(())

@@ -49,6 +49,7 @@
 7	struct	ColDef
 12	struct	DynStats
 18	struct	DynZone
+6	struct	JsonbContainer
 1	text	Shorten the path to at most 16 steps.
 1	text	a path has at most % steps
 1	text	expected a type after the path (bool, int2, int4, int8, floa

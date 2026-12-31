@@ -631,8 +631,11 @@ pub unsafe fn sift_f2_unnest_apply_two_cov_mask(u: *mut c_void, b: *const c_void
         } else {
             &[]
         };
-        let dvalid =
-            if dv.all_valid || dv.valid_mut_ptr().is_null() { None } else { Some(sift_pg_base::guard::opt_slice(dv.valid_mut_ptr(), w)) };
+        let dvalid = if dv.all_valid || dv.valid_mut_ptr().is_null() {
+            None
+        } else {
+            Some(sift_pg_base::guard::opt_slice(dv.valid_mut_ptr(), w))
+        };
         let nm = view.nmonths as usize;
         let (lo, hi) =
             (sift_pg_base::guard::opt_slice(view.day_lo, nm), sift_pg_base::guard::opt_slice(view.day_hi, nm));

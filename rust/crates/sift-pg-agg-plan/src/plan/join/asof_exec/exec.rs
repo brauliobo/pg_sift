@@ -76,7 +76,8 @@ fn vec_int_slice<'a>(v: &'a CSiftVec, n: usize, words: usize) -> (IntColSlice<'a
                 }),
             }
         };
-        let valid = if v.all_valid || v.valid_mut_ptr().is_null() { None } else { Some(opt_slice(v.valid_mut_ptr(), words)) };
+        let valid =
+            if v.all_valid || v.valid_mut_ptr().is_null() { None } else { Some(opt_slice(v.valid_mut_ptr(), words)) };
         (col, valid)
     }
 }

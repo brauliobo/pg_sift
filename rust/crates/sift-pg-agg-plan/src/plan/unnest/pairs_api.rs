@@ -2,7 +2,7 @@ use crate::plan::consts::SIFT_GATHER_NONE;
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::agg::{SIFT_VEC_WORDS, SVEC_I64, SVEC_STRVIEW};
-use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec, CSiftVecParts};
+use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftStrViewTail, CSiftVec};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 pub unsafe fn sift_rs_un_bs_set_all(bs: *mut CSiftBatchSel, m: u32) {
     unsafe {
@@ -62,22 +62,7 @@ pub unsafe fn sift_rs_un_gather_dict_strview(
                 dst[i] = CSiftStrView::empty();
             }
         }
-        *out = CSiftVec::from_parts(CSiftVecParts {
-            data: out_data.cast(),
-            valid: out_valid,
-            sel: ptr::null_mut(),
-            len: n as u16,
-            all_valid: false,
-            dense: true,
-            r#type: SVEC_STRVIEW,
-            scale: 0,
-            dict: ptr::null(),
-            nan: ptr::null(),
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_STRVIEW));
+        *out = CSiftVec::dense_or_empty(out_data.cast(), out_valid, n as u16, false, SVEC_STRVIEW, 0);
     }
 }
 pub unsafe fn sift_rs_un_emit_row_numbers(
@@ -93,21 +78,6 @@ pub unsafe fn sift_rs_un_emit_row_numbers(
             *row = i64::from(idx);
         }
         sift_pg_base::guard::opt_slice_mut(out_valid, SIFT_VEC_WORDS).fill(u64::MAX);
-        *outv = CSiftVec::from_parts(CSiftVecParts {
-            data: out_data.cast(),
-            valid: out_valid,
-            sel: ptr::null_mut(),
-            len: m as u16,
-            all_valid: true,
-            dense: true,
-            r#type: SVEC_I64,
-            scale: 0,
-            dict: ptr::null(),
-            nan: ptr::null(),
-            typid: 0,
-            typlen: 0,
-            typbyval: false,
-        })
-        .unwrap_or_else(|_| CSiftVec::empty_typed(SVEC_I64));
+        *outv = CSiftVec::dense_or_empty(out_data.cast(), out_valid, m as u16, true, SVEC_I64, 0);
     }
 }

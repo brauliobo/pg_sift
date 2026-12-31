@@ -23,8 +23,7 @@
 1	const	SLOT_INLINE_BYTES
 1	const	STWO_AGG_FACT_AVG
 1	const	UDM_PAIR_HT_CAP
-29	fn	append_run
-7	fn	bind_elem0_dict
+33	fn	append_run
 6	fn	bit_ptr
 3	fn	col_is_flag
 13	fn	default
@@ -48,7 +47,7 @@
 7	fn	pg_mcxt_create
 21	fn	pg_scope_emit_map_dim_bucket
 4	fn	plan_keymap
-36	fn	probe_1key_todo
+32	fn	probe_1key_todo
 19	fn	probe_lookup_table
 8	fn	put_rdim_payload_vec
 3	fn	release_relation
@@ -99,7 +98,6 @@
 11	fn	u_pg_zone_tests
 10	fn	vec_type_of
 9	fn	vec_type_of_oid
-5	fn	vec_valid_at
 5	fn	xdim_key_col
 5	struct	BqCbArg
 34	struct	CSiftF2ScopeCfg

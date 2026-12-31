@@ -45,7 +45,7 @@ pub(crate) unsafe fn host_alloc_typed<T>(cx: *mut HostMemCtx, n: usize, align: u
     unsafe { host_alloc_in(cx, n * core::mem::size_of::<T>(), align, zero) }.cast::<T>()
 }
 #[inline]
-pub(crate) fn make_sift_vec(
+pub(crate) unsafe fn make_sift_vec(
     data: *mut u8,
     valid: *mut u64,
     len: u16,

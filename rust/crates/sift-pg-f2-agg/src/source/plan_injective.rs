@@ -387,9 +387,12 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                                         row_cells.push(InjKeyCell::Bytes(bytes.to_vec()));
                                     } else {
                                         let val = if v.ty() == SVEC_F64 {
-                                            distinct_f64_bits(core::ptr::read_unaligned(v.data_mut_ptr().cast::<f64>().add(r)))
+                                            distinct_f64_bits(core::ptr::read_unaligned(
+                                                v.data_mut_ptr().cast::<f64>().add(r),
+                                            ))
                                         } else if v.ty() == SVEC_I32 {
-                                            i64::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r))) as u64
+                                            i64::from(core::ptr::read_unaligned(v.data_mut_ptr().cast::<i32>().add(r)))
+                                                as u64
                                         } else if v.ty() == SVEC_BOOL {
                                             u64::from(*v.data_mut_ptr().cast::<u8>().add(r))
                                         } else {

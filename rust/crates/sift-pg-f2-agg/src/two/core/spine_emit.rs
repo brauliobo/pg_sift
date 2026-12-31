@@ -28,12 +28,12 @@ use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::svec_typed::SvecMut;
-use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_agg_exec::compat::execution_kernels::agg_tail_ffi::sift_agg_rdim_shift_interval;
 use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
     CTwoHash, sift_rs_two_hash_collect, sift_rs_two_hash_probe,
 };
 use sift_pg_agg_exec::ht::sift_hash_bytes;
+use sift_pg_agg_exec::{CSiftVec, CSiftVecParts};
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
 use sift_pg_agg_plan::plan::star::probe::sift_star_gather_datum;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};

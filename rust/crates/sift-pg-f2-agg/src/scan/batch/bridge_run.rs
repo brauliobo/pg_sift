@@ -1,6 +1,7 @@
 use super::bridge::{
-    CF2AggGran, CF2Src, CSiftVexprMaskIn, F2Run, SIFT_PAR_PART_L0_SLAB, SIFT_VET_VM, agg_in_vec, eval_entry_meets_keys,
-    eval_part_meets_keys, eval_slab_wanted, granule_skipped, load_run_zones, morsel_next_impl, par_part_entry,
+    CF2AggGran, CF2Src, CSiftVexprMaskIn, F2Run, SIFT_PAR_PART_L0_SLAB, SIFT_VET_VM, agg_in_vec_parts,
+    eval_entry_meets_keys, eval_part_meets_keys, eval_slab_wanted, granule_skipped, load_run_zones, morsel_next_impl,
+    par_part_entry,
 };
 use super::{source_cmp_rows_rust, source_cover_rust, source_fill_col_rust, source_fill_mask_rust};
 use crate::common::{call_eb, err_status, host_alloc_in, host_free_ptr, result_to_status};
@@ -353,7 +354,7 @@ pub(super) unsafe fn batch_reset(s: &mut CF2Src) -> Result<(), SiftError> {
 pub(super) unsafe fn batch_finish(s: &mut CF2Src, n: c_int, out: *mut CSiftAggBatch) -> Result<bool, SiftError> {
     unsafe {
         for i in 0..(s.in_r.ncols.max(0) as usize) {
-            s.vec[i] = agg_in_vec(
+            let parts = agg_in_vec_parts(
                 &s.in_r.col[i],
                 s.data[i].cast(),
                 s.valid[i],
@@ -362,6 +363,8 @@ pub(super) unsafe fn batch_finish(s: &mut CF2Src, n: c_int, out: *mut CSiftAggBa
                 s.typlen[i],
                 s.typbyval[i],
             );
+            s.vec[i] = sift_pg_agg_exec::CSiftVec::from_parts(parts)
+                .unwrap_or_else(|_| sift_pg_agg_exec::CSiftVec::empty_typed(parts.r#type));
         }
         for m in 0..(s.in_r.nmasks.max(0) as usize) {
             s.masks[m] = CSiftVexprMaskIn { bits: s.mbits[m], valid: s.mvalid[m] };

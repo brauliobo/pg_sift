@@ -1,9 +1,9 @@
 use crate::abi::consts::{SIFT_PF_MAX_GAP_PAGES, SIFT_PF_MIN_PAGES, SIFT_PF_SINGLE_MIN_PAGES};
 use crate::host::f2_part::sift_r3_wide_prefetch_pages;
+use crate::host::f2_part::{sift_part_page_block, sift_r3_part_read_ranges};
 use crate::host::types::CSiftPart;
 use crate::{abi::consts::SEC_GRANULES, host::types::SIFT_IOS_SELECTIVE};
 use crate::{host::agg::sift_pf_batch, host::agg::sift_pf_free, host::agg::sift_pf_plan};
-use crate::host::f2_part::{sift_part_page_block, sift_r3_part_read_ranges};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;

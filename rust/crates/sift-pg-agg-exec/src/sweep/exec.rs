@@ -221,10 +221,7 @@ unsafe extern "C" fn sweep_route(
         pwt_pg_entry(|| {
             let (w, bs_r) = (&mut *arg.cast::<SiftAggSweep>(), &*bs);
             let v = &*if w.lead.key >= 0 { *keyvec.add(w.lead.key as usize) } else { *argvec.add(w.lead.agg as usize) };
-            invariant_check(
-                v.ty() == SVEC_I32 || v.ty() == SVEC_I64,
-                "the lead of a sweep is a vector of integers",
-            )?;
+            invariant_check(v.ty() == SVEC_I32 || v.ty() == SVEC_I64, "the lead of a sweep is a vector of integers")?;
             let n_seen = sift_rs_sweep_route_batch(
                 w.rs.cast(),
                 bs,
