@@ -18,7 +18,7 @@ use crate::topn::sorted::SortedRows;
 use crate::topn::won::{Source, WonRows};
 use core::ffi::{CStr, c_void};
 use core::ptr::{self, NonNull};
-use sift_abi::{HostSlot, PgCustomScanState, PgExplainState, PgList};
+use sift_abi::{HostSlot, PgCustomScanState, PgExecutorState, PgExplainState, PgList};
 use sift_agg_exec::agg_tail::topn_tournament_rows;
 use sift_host::SiftError;
 use sift_pg_base::pg::custom_scan::{ChosenPath, CustomNode, NodeScanMethods, PathMethods, PlanPath};
@@ -26,7 +26,7 @@ use sift_pg_base::pg::executor::{Executor, ScanNode, Slot};
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
 use sift_pg_base::pg::{LockMode, McxtOps, McxtRef, OpenRel, PgError, RelFields, TableRel, guard};
 use sift_pg_base::zero::FromZeros;
-use sift_pg_sys::pg::{self, CustomScan, ExprState, List, ParamListInfoData};
+use sift_pg_sys::pg::{self, CustomScan, ExprState, List};
 
 const NAME: &CStr = c"Sift Top-N";
 
@@ -122,11 +122,8 @@ impl Run {
     }
 }
 
-fn tournament_rows(
-    params: *mut ParamListInfoData,
-    spec: &CSiftAggTopNSpec,
-    budget: u64,
-) -> Result<Option<u64>, SiftError> {
+fn tournament_rows(executor: &PgExecutorState, spec: &CSiftAggTopNSpec, budget: u64) -> Result<Option<u64>, SiftError> {
+    let params = executor.parameters();
     // SAFETY: the plan keeps `limit` and `offset`, and the query its parameters.
     let Some(limit) = (unsafe { count_value(params, spec.limit)? }) else {
         return Ok(None);
@@ -207,7 +204,7 @@ impl TopNState {
         // SAFETY: `work_mem` is a PostgreSQL GUC integer in KiB.
         let budget = unsafe { work_mem as u64 } * 1024;
         let opened = if let Some(open_fn) = open_fn {
-            if let Some(rows) = tournament_rows(params, spec, budget / 4)? {
+            if let Some(rows) = tournament_rows(executor, spec, budget / 4)? {
                 spec.rows = rows;
                 // SAFETY: `open_fn` fills `CSiftAggTopNSource` with valid callbacks when it returns true.
                 unsafe {

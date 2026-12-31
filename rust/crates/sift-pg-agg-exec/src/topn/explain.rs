@@ -48,12 +48,13 @@ pub(super) fn explain_node(spec: &CSiftAggTopNSpec, run: Option<&Run>, out: &PgE
             // SAFETY: `es` is live.
             unsafe { explain_fetches(es, fetches)? };
         }
-        explain_tournament(es, spec.rows, won, verbose)?;
+        explain_tournament(out, spec.rows, won, verbose)?;
     }
     Ok(())
 }
 
-fn explain_tournament(es: *mut PgExplainState, rows: u64, won: &WonRows, verbose: bool) -> Result<(), SiftError> {
+fn explain_tournament(out: &PgExplainState, rows: u64, won: &WonRows, verbose: bool) -> Result<(), SiftError> {
+    let es = out.as_ptr();
     let stats = won.stats()?;
     let skips = won.source().skip_stats();
     let count = |label: &CStr, value: u64| -> Result<(), SiftError> {
