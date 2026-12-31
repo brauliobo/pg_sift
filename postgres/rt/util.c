@@ -29,6 +29,7 @@ StaticAssertDecl(offsetof(SiftSegHeaderData, extents) == 132,
 #else
 #define UTIL_TRY(err_out, st_var)	SIFT_HOST_TRY(err_out, st_var)
 #define UTIL_CATCH()				SIFT_HOST_CATCH()
+#define UTIL_RETHROW(report)		sift_error_rethrow(report)
 #endif
 #endif
 extern void __attribute__((noreturn)) sift_util_scope_longjmp(SiftScope *sc);
@@ -150,6 +151,10 @@ void sift_util_raise(Relation rel, SiftStatus st, const SiftErrBuf *err)
 	const char *msg = (err != NULL && err->msg[0] != '\0') ? err->msg : "sift runtime error";
 	const char *detail = (err != NULL && err->detail[0] != '\0') ? err->detail : NULL;
 	const char *hint = (err != NULL && err->hint[0] != '\0') ? err->hint : NULL;
+#ifdef UTIL_RETHROW
+	if (err != NULL && err->report != NULL)
+		UTIL_RETHROW(err->report);
+#endif
 	if (st == SIFT_STATUS_ERR_CORRUPT_DATA) {
 		if (detail != NULL)
 			SIFT_DAMAGE_DATA(rel, errmsg("%s", msg), errdetail("%s", detail));	/* check-errors: allow */
