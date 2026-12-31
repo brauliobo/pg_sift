@@ -12,6 +12,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
+use sift_f2_agg::unnest::exec::XTestEngine;
 use sift_f2_agg::unnest::exec::XTestExecPlan;
 use sift_pg_base::zero::FromZeros;
 unsafe fn unpack_elem_var_const(q: *const c_void) -> Option<(u32, CUNodeInfo, CUNodeInfo, CUNodeInfo, *const c_void)> {
@@ -198,7 +199,7 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
             let mut ok =
                 spec_xt.dim < 0 && spec_xt.ncmps == 0 && ors.is_null() && !parts.is_null() && nparts > 0 && nparts <= 8;
             if ok {
-                sift_rs_xtest_item_begin(xt.rs.cast(), k as i32, spec_xt.stream, nparts);
+                sift_rs_xtest_item_begin(xt.rs.cast::<XTestEngine>().as_mut(), k as i32, spec_xt.stream, nparts);
                 for (p, quals) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(parts.cast()).enumerate() {
                     let q_it = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(quals.cast());
                     if q_it.len() == 0 {
@@ -228,7 +229,7 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
                     }
                 }
             }
-            sift_rs_xtest_item_commit(xt.rs.cast(), k as i32, ok);
+            sift_rs_xtest_item_commit(xt.rs.cast::<XTestEngine>().as_mut(), k as i32, ok);
             let el_image = (*u.st[s_idx].el).image;
             if ok && !u.table && (spec_xt.stream > 0 || x.row_tests) && el_image == 0 {
                 for quals in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(parts.cast()) {
@@ -251,18 +252,18 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
                 }
             }
         }
-        if sift_rs_xtest_nactive(xt.rs.cast()) == 0 {
+        if sift_rs_xtest_nactive(xt.rs.cast::<XTestEngine>().as_ref()) == 0 {
             drop(xt);
             return;
         }
-        sift_rs_xtest_finalize(xt.rs.cast());
+        sift_rs_xtest_finalize(xt.rs.cast::<XTestEngine>().as_mut());
         u.xtest = Box::into_raw(xt).cast();
     }
 }
 pub(crate) fn xtest_close_inner(u: &mut CUnRun) {
     if let Some(xt) = unsafe { sift_pg_base::guard::take_raw_box(u.xtest.cast::<UnXTestState>()) } {
         u.xtest = ptr::null_mut();
-        let nact = unsafe { sift_rs_xtest_nactive(xt.rs.cast()) };
+        let nact = unsafe { sift_rs_xtest_nactive(xt.rs.cast::<XTestEngine>().as_ref()) };
         let msg = format!(
             "sift agg xtest: active={}/{} dict_grans={} str_grans={}",
             nact, xt.ntests, xt.dict_grans, xt.str_grans
@@ -285,7 +286,7 @@ pub(crate) fn xtest_eval_inner(u: &mut CUnRun, b: &CSiftF2ExtBatch, in_arr: &[CS
         let words = (b.n as usize).div_ceil(64);
         let mut handled = 0u32;
         for k in 0..xt.ntests {
-            match sift_rs_xtest_plan(xt.rs.cast(), k as i32) {
+            match sift_rs_xtest_plan(xt.rs.cast::<XTestEngine>().as_ref(), k as i32) {
                 XTestExecPlan::PairedWith(_) => continue,
                 XTestExecPlan::CopyFrom(prev) => {
                     if ((handled >> prev) & 1) != 0 {

@@ -10,6 +10,8 @@ use crate::f2::scope::unnest::two::par_fold::{
 };
 use crate::f2::scope::unnest::two::par_stage::stream_stop_cb;
 use crate::f2::scope::unnest::two::stream_core::sift_rs_two_stream_par_arm_cap as two_stream_par_arm_cap;
+use crate::f2::scope::unnest::two_plan::StreamOuterPlan;
+use crate::f2::scope::unnest::two_plan::StreamPlan;
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -40,7 +42,7 @@ pub unsafe fn sift_rs_two_stream_par_new(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut info = CStreamParPlanInfo::default();
-        two_par_plan_info(plan.cast(), outer_plan.cast(), &mut info);
+        two_par_plan_info(&*plan.cast::<StreamPlan>(), outer_plan.cast::<StreamOuterPlan>().as_ref(), &mut info);
         if info.available_threads < 2 || info.exact_float || !info.outer_aggs_ok {
             *out_par = ptr::null_mut();
             return Ok(());
@@ -53,7 +55,11 @@ pub unsafe fn sift_rs_two_stream_par_new(
             + results_bytes
             + (SIFT_VEC_LEN as u64) * ((nkeys * 8 + naggs * 8) as u64)
             + ((nkeys + naggs) as u64) * ((SIFT_VEC_WORDS * 8 + 128) as u64);
-        let partial_bytes = if outer_plan.is_null() { 0 } else { sift_two_stream_outer_size(outer_plan) as u64 };
+        let partial_bytes = if outer_plan.is_null() {
+            0
+        } else {
+            sift_two_stream_outer_size(&*outer_plan.cast::<StreamOuterPlan>()) as u64
+        };
         let Some((slots_i, threads_i, use_partial)) = two_stream_par_budget(
             info.available_threads,
             info.work_mem_bytes,
@@ -74,7 +80,7 @@ pub unsafe fn sift_rs_two_stream_par_new(
         let c_cap = two_stream_par_arm_cap(cont_budget, info.narms, size_of::<ParContCell>(), 1024) as usize;
         let mut outer_plan_box = ptr::null_mut();
         if use_partial {
-            pg_two_par_clone_outer_plan(outer_plan.cast(), &mut outer_plan_box)?;
+            pg_two_par_clone_outer_plan(&*outer_plan.cast::<StreamOuterPlan>(), &mut outer_plan_box)?;
             pg_two_par_fold_partials(fold.cast(), info.outer_disjoint)?;
         }
         let mut workers = Vec::with_capacity(threads);
@@ -264,13 +270,13 @@ pub(crate) unsafe fn sift_rs_two_stream_par_batch(
     }
 }
 pub(crate) unsafe fn sift_rs_two_stream_par_flush(
-    par: *mut StreamParState,
+    par: Option<&mut StreamParState>,
     finish: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if par.is_null() {
+        let Some(par) = par else {
             return Ok(());
-        }
+        };
         let p = &mut *par;
         let (cur, rej) = (p.stage_idx, *p.rejected_ptr);
         if finish && p.pool[cur].nrows > 0 && !rej {

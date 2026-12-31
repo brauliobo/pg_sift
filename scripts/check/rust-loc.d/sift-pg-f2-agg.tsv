@@ -1,1 +1,2 @@
-102757
+102761
++4	bug fix: collation errors reach the caller as errors

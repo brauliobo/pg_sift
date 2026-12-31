@@ -1,5 +1,6 @@
 use crate::f2::scope::unnest::run::abi::CUnRun;
 use crate::host::{pg_list_len, pg_list_nth, pg_pfree};
+use crate::shared::CSiftAggPgExpr;
 use crate::shared::{CSiftAggSpec, CSiftAggStreamIn, CSiftBatchSel, CSiftVec};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -168,7 +169,7 @@ pub(crate) unsafe fn u_pg_kexpr_open(
             }
             let restype = bt.oid0;
             if st == SiftStatus::Ok {
-                let pgr = op.arg0.cast::<crate::shared::CSiftAggPgExpr>();
+                let pgr = op.arg0.cast::<CSiftAggPgExpr>();
                 {
                     (*pgr).restype = restype
                 };
@@ -403,13 +404,13 @@ struct CSiftScopeWeightsPrefix {
 }
 pub(crate) unsafe fn u_pg_scope_row_wanted(
     w: *const c_void,
-    member: *const CSiftVec,
+    member: &CSiftVec,
     row: u16,
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
         let wr = &*w.cast::<CSiftScopeWeightsPrefix>();
-        let v = match sift_pg_agg_plan::plan::node::datum::vec_datum_res(&*member, row, wr.col.typid, 0) {
+        let v = match sift_pg_agg_plan::plan::node::datum::vec_datum_res(member, row, wr.col.typid, 0) {
             Ok((v, false)) => v as usize,
             Ok((_, true)) => return false,
             Err(e) => {

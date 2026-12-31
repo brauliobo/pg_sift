@@ -17,7 +17,7 @@ use sift_host::SiftError;
 pub(crate) unsafe fn pg_scope_window_month_cube(
     sc: *mut HostScope,
     key: i64,
-    q: *const CSiftScopeQueryNeeds,
+    q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
     mo: i32,
     out: *mut SiftScopeCubeAccC,
@@ -36,17 +36,17 @@ pub(crate) unsafe fn pg_scope_window_month_cube(
 pub(crate) unsafe fn pg_scope_add_row_cb(
     _fn_p: *const c_void,
     arg: *mut PgCustomScanState,
-    cube: *const SiftScopeCubeAccC,
+    cube: &SiftScopeCubeAccC,
     key: i64,
     mo: i32,
 ) -> Result<(), SiftError> {
-    unsafe { add_row(arg, &*cube, key, mo) }
+    unsafe { add_row(arg, cube, key, mo) }
 }
 
 pub(crate) unsafe fn pg_scope_key_cube_all(
     sc: *mut HostScope,
     key: i64,
-    q: *const CSiftScopeQueryNeeds,
+    q: &CSiftScopeQueryNeeds,
     out: &mut SiftScopeCubeAccC,
     exact: &mut bool,
     got: &mut bool,
@@ -85,7 +85,7 @@ pub(crate) unsafe fn pg_scope_read_cube_cb(
     sc: *mut HostScope,
     root: *const sift_abi::HostPlannerInfo,
     key: i64,
-    q: *const CSiftScopeQueryNeeds,
+    q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
     out: &mut SiftScopeCubeAccC,
     inexact: &mut bool,
@@ -100,8 +100,8 @@ pub(crate) unsafe fn pg_scope_read_cube_cb(
     }
 }
 
-pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: *const CScopeSpec, i: i32, j: i32) -> bool {
-    let msv = unsafe { (&*sp).map_slot_vals };
+pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: &CScopeSpec, i: i32, j: i32) -> bool {
+    let msv = (sp).map_slot_vals;
     unsafe { const_lists_equal(msv.cast(), i, j) }
 }
 
@@ -216,31 +216,31 @@ pub(crate) unsafe fn emit_empty_map(
 ) -> Result<(), SiftError> {
     // SAFETY: Caller guarantees `sp` is valid when non-null.
     if unsafe { crate::scope::exec::views::SpecView::from_ptr(sp) }.is_some_and(|v| v.is_scalar()) {
-        unsafe { pg_scope_emit_zero_map(sp, key, emit_fn, arg) }
+        unsafe { pg_scope_emit_zero_map(&*sp, key, emit_fn, arg) }
     } else {
         Ok(())
     }
 }
 
 pub(crate) unsafe fn pg_scope_emit_zero_map(
-    sp: *const CScopeSpec,
+    sp: &CScopeSpec,
     key: Datum,
     _emit_fn: *const c_void,
     arg: *mut PgCustomScanState,
 ) -> Result<(), SiftError> {
-    unsafe { emit_zero_row(arg, &*sp, key, true) }
+    unsafe { emit_zero_row(arg, sp, key, true) }
 }
 
 pub(crate) unsafe fn pg_scope_emit_map_each_group(
     sc: *mut HostScope,
-    sp: *const CScopeSpec,
+    sp: &CScopeSpec,
     w: *const ScopeMonthWindowC,
     grain: u32,
     d1m: i32,
     key: Datum,
     month: i32,
-    c: *const SiftScopeCubeAccC,
-    use_c: *const SiftScopeCubeAccC,
+    c: &SiftScopeCubeAccC,
+    use_c: &SiftScopeCubeAccC,
     ngroups: i32,
     grp_rep_g: i32,
     use_attno: i32,
@@ -260,14 +260,14 @@ pub(crate) unsafe fn pg_scope_emit_map_each_group(
         let res = emit_map_each_group(
             arg,
             sc,
-            &*sp,
+            sp,
             w,
             grain,
             d1m,
             key,
             month,
-            &*c,
-            &*use_c,
+            c,
+            use_c,
             ngroups,
             grp_rep_g,
             use_attno,
@@ -307,8 +307,8 @@ pub(crate) unsafe fn pg_scope_prepare_gone(
 }
 
 pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(
-    sp_p: *const CScopeSpec,
-    ext_p: *const CSiftScopeDimExt,
+    sp: &CScopeSpec,
+    ext: Option<&CSiftScopeDimExt>,
     shape: SiftScopeShapeC,
     key: Datum,
     bucket: i32,
@@ -321,8 +321,6 @@ pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(
     arg: *mut PgCustomScanState,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = &*sp_p;
-        let ext = ext_p.as_ref();
         let ov_sl = crate::guard::opt_slice(ov, sp.ngroup_dims.max(0) as usize);
         let on_sl = crate::guard::opt_slice(on, sp.ngroup_dims.max(0) as usize);
         let aggs_sl = crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize);

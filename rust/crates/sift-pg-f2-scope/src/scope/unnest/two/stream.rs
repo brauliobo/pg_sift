@@ -6,6 +6,7 @@ use crate::f2::scope::unnest::two::outer::{
     sift_two_stream_outer_reset,
 };
 use crate::f2::scope::unnest::two::par_fold::CStreamParPlanInfo;
+use crate::scope::unnest::two::outer::StreamOuterBatchState;
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -244,34 +245,34 @@ impl StreamFoldState {
                     }
                 }
                 if total_cells > 0 {
-                    let fits =
-                        self.outer_fact != u16::MAX && sift_two_stream_outer_can_fit(self.outer.cast(), total_cells);
+                    let fits = self.outer_fact != u16::MAX
+                        && sift_two_stream_outer_can_fit(&*self.outer.cast::<StreamOuterBatchState>(), total_cells);
                     if !fits {
                         let mut ok = false;
                         if let Err(e) = sift_rs_two_stream_outer_emit(
                             &mut self.outer_scratch,
                             self.fold,
-                            self.outer.cast(),
+                            &*self.outer.cast::<StreamOuterBatchState>(),
                             self.codes,
                             &mut ok,
                         ) {
                             self.cb_err = Some(e);
                             return;
                         }
-                        sift_two_stream_outer_reset(self.outer.cast());
+                        sift_two_stream_outer_reset(self.outer.cast::<StreamOuterBatchState>().as_mut());
                         self.outer_fact = 0;
                     }
                     self.outer_fact = self.outer_fact.wrapping_add(1);
                     let fact = self.outer_fact;
                     for a in 0..narms {
-                        if sift_two_stream_outer_full(self.outer.cast()) {
+                        if sift_two_stream_outer_full(&*self.outer.cast::<StreamOuterBatchState>()) {
                             break;
                         }
                         if ((self.active_arms >> a) & 1) == 0 {
                             continue;
                         }
                         for c in 0..self.arms[a].cells.len() {
-                            if sift_two_stream_outer_full(self.outer.cast()) {
+                            if sift_two_stream_outer_full(&*self.outer.cast::<StreamOuterBatchState>()) {
                                 break;
                             }
                             let cell = &self.arms[a].cells[c];
@@ -298,17 +299,21 @@ impl StreamFoldState {
                                 self.cb_err = Some(e);
                                 return;
                             }
-                            sift_two_stream_outer_add_words(self.outer.cast(), &row, fact);
+                            sift_two_stream_outer_add_words(
+                                &mut *self.outer.cast::<StreamOuterBatchState>(),
+                                &row,
+                                fact,
+                            );
                         }
                     }
-                    if !sift_two_stream_outer_full(self.outer.cast()) {
+                    if !sift_two_stream_outer_full(&*self.outer.cast::<StreamOuterBatchState>()) {
                         for ac in &mut self.arms {
                             ac.reset();
                         }
                         self.have_fact = false;
                         return;
                     }
-                    sift_two_stream_outer_reset(self.outer.cast());
+                    sift_two_stream_outer_reset(self.outer.cast::<StreamOuterBatchState>().as_mut());
                     self.outer_fact = 0;
                 }
             }

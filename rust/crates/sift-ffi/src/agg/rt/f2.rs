@@ -1,4 +1,5 @@
 use sift_pg_agg_plan::hooks::F2Hooks;
+use sift_pg_f2_scope::shared::CSiftAggBudget;
 pub const PLAN_F2: F2Hooks = F2Hooks {
     sift_agg_price_preagg: crate::f2::agg::leaf::trampolines::sift_agg_price_preagg,
     sift_f2d_granule_rows: sift_pg_f2_storage::storage::build::hooks::sift_f2d_granule_rows,
@@ -96,6 +97,6 @@ pub const PLAN_F2: F2Hooks = F2Hooks {
         crate::f2::scope::unnest::run::host::sift_agg_budget_release(a0.cast(), a1, a2)
     },
     sift_agg_budget_reserve_force: |a0, a1, a2| unsafe {
-        crate::f2::scope::unnest::run::host::sift_agg_budget_reserve_force(a0.cast(), a1, a2)
+        crate::f2::scope::unnest::run::host::sift_agg_budget_reserve_force(a0.cast::<CSiftAggBudget>().as_mut(), a1, a2)
     },
 };

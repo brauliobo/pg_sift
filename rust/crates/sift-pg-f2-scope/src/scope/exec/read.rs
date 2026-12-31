@@ -1,5 +1,6 @@
 use crate::f2::scope::common::{SIFT_SCOPE_NO_MONTH, ScopeSpecInfo, check_interrupts_rs, read_spec_info};
 pub(crate) use crate::f2::scope::exec::run::execution::*;
+use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::shared::SiftScopeCubeAccC;
 use core::ffi::c_void;
 use core::ptr;
@@ -78,7 +79,16 @@ pub unsafe fn sift_rs_scope_read_months(
             }
             let mut cube = SiftScopeCubeAccC::default();
             let mut got = false;
-            let res = pg_scope_window_month_cube(sc, key, q.cast(), &*w, mo, &mut cube, inexact, &mut got);
+            let res = pg_scope_window_month_cube(
+                sc,
+                key,
+                &*q.cast::<CSiftScopeQueryNeeds>(),
+                &*w,
+                mo,
+                &mut cube,
+                inexact,
+                &mut got,
+            );
             if let Err(e) = res {
                 if !months_ptr.is_null() {
                     crate::f2::scope::exec::run::pg::pg_pfree(months_ptr);
@@ -108,7 +118,7 @@ pub unsafe fn sift_rs_scope_read_months(
         let mut exact = false;
         let mut got = false;
         let _ = SIFT_SCOPE_NO_MONTH;
-        pg_scope_key_cube_all(sc, key, q.cast(), &mut all, &mut exact, &mut got)?;
+        pg_scope_key_cube_all(sc, key, &*q.cast::<CSiftScopeQueryNeeds>(), &mut all, &mut exact, &mut got)?;
         if !got {
             *inexact |= !exact;
             return Ok(in_months == 0);
@@ -199,7 +209,16 @@ pub unsafe fn sift_rs_scope_read_merged(
             let mut c = SiftScopeCubeAccC::default();
             let mut got = false;
             let root_ptr: *const u8 = if has_root { scratch.as_ptr().cast() } else { ptr::null() };
-            let st = pg_scope_read_cube_cb(sc, root_ptr.cast(), key, q.cast(), w, &mut c, inexact, &mut got);
+            let st = pg_scope_read_cube_cb(
+                sc,
+                root_ptr.cast(),
+                key,
+                &*q.cast::<CSiftScopeQueryNeeds>(),
+                w,
+                &mut c,
+                inexact,
+                &mut got,
+            );
             if let Err(e) = st {
                 if any {
                     crate::f2::scope::exec::run::pg::scube_free(&mut all);
@@ -243,7 +262,7 @@ pub unsafe fn sift_rs_scope_read_merged(
         } else {
             let is_scalar = crate::f2::scope::exec::views::SpecView::from_opaque(sp).is_some_and(|v| v.is_scalar());
             if is_scalar {
-                pg_scope_add_row_cb(add_row, add_arg, scube_none(), 0, 0)?;
+                pg_scope_add_row_cb(add_row, add_arg, &*scube_none(), 0, 0)?;
             }
         }
         Ok(!*inexact)

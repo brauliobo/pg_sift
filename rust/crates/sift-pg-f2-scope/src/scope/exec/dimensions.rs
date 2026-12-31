@@ -9,12 +9,15 @@ use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_
 pub fn sift_f2_scope_window_span(w: &ScopeMonthWindowC) -> ScopeSpanC {
     window_to_span(w)
 }
-pub unsafe fn sift_f2_scope_ext_bin_ok(cube: *const SiftScopeCubeAccC, attno: i32) -> bool {
+pub unsafe fn sift_f2_scope_ext_bin_ok(cube: Option<&SiftScopeCubeAccC>, attno: i32) -> bool {
     unsafe {
-        if cube.is_null() || attno < 0 {
+        let Some(c) = cube else {
+            return false;
+        };
+        if attno < 0 {
             return false;
         }
-        let c = &*cube;
+
         if !c.shape.dim_bins || (attno as u32) >= u32::from(c.shape.nmeas) || c.leaf.is_null() {
             return false;
         }

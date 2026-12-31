@@ -17,11 +17,14 @@ use sift_pg_base::abi::consts_shared::SSC_STR;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 
-pub unsafe fn sift_f2_unnest_in_dim_keys(in_pred: *const SiftColPred, dim: *const c_void) -> bool {
-    if in_pred.is_null() || dim.is_null() {
+pub unsafe fn sift_f2_unnest_in_dim_keys(in_pred: Option<&SiftColPred>, dim: *const c_void) -> bool {
+    let Some(ip) = in_pred else {
+        return false;
+    };
+    if dim.is_null() {
         return false;
     }
-    let ip = unsafe { &*in_pred.cast::<SiftColPred>() };
+
     if ip.nvals <= 0 || ip.vals.is_null() {
         return false;
     }

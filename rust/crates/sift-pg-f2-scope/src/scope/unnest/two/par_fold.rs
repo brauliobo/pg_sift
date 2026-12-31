@@ -5,6 +5,7 @@ use crate::f2::scope::unnest::two::outer::{
     sift_two_stream_outer_add, sift_two_stream_outer_add_words, sift_two_stream_outer_begin_fact,
     sift_two_stream_outer_reset,
 };
+use crate::scope::unnest::two::outer::StreamOuterBatchState;
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::ptr;
@@ -554,7 +555,7 @@ fn fold_fact(p: &StreamParState, b: &mut ParBatch, w: &mut ParWorker, f: usize) 
         if rc > 0 {
             let total_cells: u32 = w.arms.iter().map(|a| a.cells.len() as u32).sum();
             if !b.outer.is_null() {
-                sift_two_stream_outer_begin_fact(b.outer.cast(), total_cells);
+                sift_two_stream_outer_begin_fact(&mut *b.outer.cast::<StreamOuterBatchState>(), total_cells);
             }
             let mut nres = 0usize;
             for (a, ac) in w.arms.iter().enumerate().take(narms) {
@@ -659,8 +660,8 @@ fn fold_cont_batch(p: &StreamParState, b: &mut ParBatch) {
                     cont.failed = true;
                 } else {
                     if !b.outer.is_null() {
-                        sift_two_stream_outer_reset(b.outer.cast());
-                        sift_two_stream_outer_begin_fact(b.outer.cast(), total as u32);
+                        sift_two_stream_outer_reset(b.outer.cast::<StreamOuterBatchState>().as_mut());
+                        sift_two_stream_outer_begin_fact(&mut *b.outer.cast::<StreamOuterBatchState>(), total as u32);
                     }
                     for (a, ac) in cont.arms.iter().enumerate() {
                         for cell in &ac.cells {
@@ -673,7 +674,7 @@ fn fold_cont_batch(p: &StreamParState, b: &mut ParBatch) {
                             };
                             finalize_cell_acc(info, &cell.acc, &mut out.agg, &mut out.agg_valid);
                             if !b.outer.is_null() {
-                                sift_two_stream_outer_add_words(b.outer.cast(), &out, 1);
+                                sift_two_stream_outer_add_words(&mut *b.outer.cast::<StreamOuterBatchState>(), &out, 1);
                             }
                             b.cont_result.push(out);
                         }
@@ -701,7 +702,7 @@ pub(crate) fn fold_batch(p: &StreamParState, b: &mut ParBatch, worker: usize) {
     }
     let mut w = p.workers[worker].lock().unwrap_or_else(|e| e.into_inner());
     if !b.outer.is_null() {
-        unsafe { sift_two_stream_outer_reset(b.outer.cast()) };
+        unsafe { sift_two_stream_outer_reset(b.outer.cast::<StreamOuterBatchState>().as_mut()) };
     }
     for f in 0..usize::from(b.nfacts) {
         let rc = fold_fact(p, b, &mut w, f);

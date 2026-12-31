@@ -450,17 +450,20 @@ pub unsafe fn sift_rs_two_scope_cube_slots_exact(c: &SiftScopeCubeAccC, d: &TwoS
     true
 }
 pub unsafe fn sift_rs_two_scope_build_flat_group(
-    cube: *const SiftScopeCubeAccC,
+    cube: Option<&SiftScopeCubeAccC>,
     d: &TwoScopeCollectDescC,
     need_dist_ent: bool,
     dset_filter_meas: i32,
     out_group: *mut TwoEmitGroupC,
 ) -> i32 {
     unsafe {
-        if cube.is_null() || out_group.is_null() {
+        let Some(c) = cube else {
+            return -1;
+        };
+        if out_group.is_null() {
             return -1;
         }
-        let c = &*cube;
+
         let nmeas = u32::from(c.shape.nmeas);
         if c.leaf.is_null() || d.avg_slot < 0 || (d.avg_slot as u32) >= nmeas {
             return -1;

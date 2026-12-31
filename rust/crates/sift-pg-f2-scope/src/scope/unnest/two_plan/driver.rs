@@ -430,7 +430,7 @@ unsafe extern "C" fn stream_cov_gran_skip(arg: *mut c_void, offer: *const sift_a
         let cov = arg.cast::<CUnnestCoverage>();
         let o = &*offer.cast::<CSiftF2GranOffer>();
         let pgen = crate::host::desc_part_gen(o.desc.cast());
-        let e = two_cov_find(cov, pgen, o.g);
+        let e = two_cov_find(cov.as_ref(), pgen, o.g);
         if e.is_null() {
             return false;
         }
@@ -568,7 +568,7 @@ pub(crate) unsafe fn ts_scan_driver(
                             if let Some(cr) = cov_ref.filter(|c| c.partial_arms) {
                                 let mut mask = cr.all_arms_mask;
                                 if let Some(part) = b.part.as_ref() {
-                                    let e = two_cov_find(cov, part.part_gen, b.granule);
+                                    let e = two_cov_find(cov.as_ref(), part.part_gen, b.granule);
                                     if let Some(er) = e.as_ref()
                                         && er.whole_granule
                                     {

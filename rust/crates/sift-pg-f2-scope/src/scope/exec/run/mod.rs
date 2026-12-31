@@ -25,6 +25,7 @@ use crate::f2::scope::exec::lookup_prep::{sift_f2_scope_lookup_free, sift_rs_sco
 use crate::f2::scope::exec::merge::{
     sift_rs_scope_merge_begin, sift_rs_scope_merge_emit_counted, sift_scope_merge_dset1_meas, sift_scope_merge_free,
 };
+use crate::scope::exec::merge::ScopeMergeState;
 use crate::scope::exec::run::core::{
     apply_period_shift, month_window, scope_key_datum, scope_key_list, verify_member_cover,
 };
@@ -371,7 +372,7 @@ unsafe fn read_open_sources(
         st.merge = ptr::null_mut();
         st.w_cur = w;
         let res = if ok && !merge.is_null() {
-            let d1m = sift_scope_merge_dset1_meas(merge.cast());
+            let d1m = sift_scope_merge_dset1_meas(merge.cast::<ScopeMergeState>().as_ref());
             st.dset1_meas = d1m;
             sift_rs_scope_merge_emit_counted(merge.cast(), ptr::null(), st_ptr, ptr::null_mut()).and_then(|()| {
                 if d1m != -2

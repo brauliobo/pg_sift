@@ -11,6 +11,7 @@ use crate::f2::scope::exec::map_each::{
     EM_DIST_MAX_MEMBERS, EntMonthInfo, mm_or, resolve_dist_member_ids, run_em_presence_dist, sift_f2_scope_ent_dim_view,
 };
 use crate::f2::scope::exec::run::execution::pg_scope_ent_month_info;
+use crate::scope::exec::run::lookup::LookupPgCtx;
 use crate::shared::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeGroupMC};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -275,7 +276,7 @@ fn lookup_bucket_hash(
         let h = if lnulls[i] {
             0x517c_c1b7u32
         } else {
-            unsafe { pg_lookup_group_hash(ls.pg_ctx.cast(), i as i32, lvals[i]) }?
+            unsafe { pg_lookup_group_hash(&*ls.pg_ctx.cast::<LookupPgCtx>(), i as i32, lvals[i]) }?
         };
         hash = mix_hash_component(hash, h, ((i + 17) as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9));
     }
@@ -324,7 +325,11 @@ pub(crate) fn find_or_add_bucket(
                     same = false;
                     break;
                 }
-                if !lnulls[i] && !unsafe { pg_lookup_group_eq(ls.pg_ctx.cast(), i as i32, b.lvals[i], lvals[i]) }? {
+                if !lnulls[i]
+                    && !unsafe {
+                        pg_lookup_group_eq(&*ls.pg_ctx.cast::<LookupPgCtx>(), i as i32, b.lvals[i], lvals[i])
+                    }?
+                {
                     same = false;
                     break;
                 }
@@ -497,8 +502,8 @@ impl LookupAccum {
         inexact: &mut bool,
     ) -> Result<bool, sift_host::SiftError> {
         unsafe {
-            let ls = &*pg_scope_ext_lookup_ptr(ext).cast::<LookupState>();
-            let w_cur = pg_scope_ext_w_cur(ext);
+            let ls = &*pg_scope_ext_lookup_ptr(ext.as_ref()).cast::<LookupState>();
+            let w_cur = pg_scope_ext_w_cur(ext.as_ref());
             let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
             if !info.has_dim_usage && info.map_each {
                 let mut em = EntMonthInfo::default();

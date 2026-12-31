@@ -429,11 +429,11 @@ impl StreamOuterBatchState {
         }
     }
 }
-pub unsafe fn sift_two_stream_outer_size(p: *const c_void) -> usize {
+pub unsafe fn sift_two_stream_outer_size(p: &StreamOuterPlan) -> usize {
     let mut meta = COuterPlanMeta::default();
     let mut kmap = [[0i8; SIFT_AGG_MAX_KEYS]; 32];
     let mut cword = [[0i64; SIFT_AGG_MAX_KEYS]; 32];
-    unsafe { two_outer_plan_meta(&*p.cast::<StreamOuterPlan>(), &mut meta, &mut kmap, &mut cword) };
+    unsafe { two_outer_plan_meta(p, &mut meta, &mut kmap, &mut cword) };
     let spine_bytes = if meta.has_spine && meta.spine_nrows > 0 {
         (meta.spine_nrows as usize).div_ceil(64) * size_of::<u64>()
     } else {
@@ -501,7 +501,7 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
             group_at: vec![0u16; 2 * STREAM_GROUPS],
             acc: active.acc,
             values: active.values,
-            outputs: OuterOutputs::for_plan(p.cast()),
+            outputs: OuterOutputs::for_plan(&*p.cast::<StreamOuterPlan>()),
             value_at: if has_dist { vec![0u16; 2 * STREAM_VALUES] } else { Vec::new() },
             spine_matched: vec![0u64; spine_words],
             segs: core::iter::repeat_with(segment).take(max_segs).collect(),
@@ -515,18 +515,17 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
 pub unsafe fn sift_two_stream_outer_free(b: *mut StreamOuterBatchState) {
     unsafe { sift_pg_base::guard::drop_raw_box(b) };
 }
-pub unsafe fn sift_two_stream_outer_reset(b: *mut StreamOuterBatchState) {
-    if b.is_null() {
+pub fn sift_two_stream_outer_reset(b: Option<&mut StreamOuterBatchState>) {
+    let Some(b) = b else {
         return;
-    }
-    let st = unsafe { &mut *b };
+    };
+    let st = &mut *b;
     st.reset_active();
     st.sealed = 0;
     st.full = false;
     st.spine_matched.fill(0);
 }
-pub unsafe fn sift_two_stream_outer_can_fit(b: *const StreamOuterBatchState, est_cells: u32) -> bool {
-    let st = unsafe { &*b };
+pub fn sift_two_stream_outer_can_fit(st: &StreamOuterBatchState, est_cells: u32) -> bool {
     if st.groups.is_empty() {
         return true;
     }
@@ -541,11 +540,11 @@ pub unsafe fn sift_two_stream_outer_can_fit(b: *const StreamOuterBatchState, est
     }
     true
 }
-pub unsafe fn sift_two_stream_outer_full(b: *const StreamOuterBatchState) -> bool {
-    unsafe { (&*b).full }
+pub fn sift_two_stream_outer_full(b: &StreamOuterBatchState) -> bool {
+    (b).full
 }
-pub unsafe fn sift_two_stream_outer_begin_fact(b: *mut StreamOuterBatchState, est_cells: u32) {
-    let st = unsafe { &mut *b };
+pub fn sift_two_stream_outer_begin_fact(b: &mut StreamOuterBatchState, est_cells: u32) {
+    let st = &mut *b;
     if st.full || st.meta.disjoint == 0 || st.groups.is_empty() {
         return;
     }
@@ -562,8 +561,8 @@ pub unsafe fn sift_two_stream_outer_add(
     let (st, r) = unsafe { (&mut *b, row) };
     st.add_common(r.arm, words, r.row, ptr::null(), r.key_valid, r.agg.as_ptr(), r.agg_valid, fact);
 }
-pub unsafe fn sift_two_stream_outer_add_words(b: *mut StreamOuterBatchState, r: &CStreamParContResult, fact: u16) {
-    let st = unsafe { &mut *b };
+pub unsafe fn sift_two_stream_outer_add_words(b: &mut StreamOuterBatchState, r: &CStreamParContResult, fact: u16) {
+    let st = &mut *b;
     st.add_common(r.arm, ptr::null(), 0, r.key.as_ptr(), r.key_valid, r.agg.as_ptr(), r.agg_valid, fact);
 }
 pub unsafe fn sift_rs_two_stream_outer_plan(
@@ -582,18 +581,17 @@ pub unsafe fn sift_rs_two_stream_outer_plan(
 pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
     scratch: &mut Option<Box<OuterKvecScratch>>,
     fold: *mut c_void,
-    b: *const StreamOuterBatchState,
+    st: &StreamOuterBatchState,
     codes: *const c_void,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let st = &*b;
         if st.full {
             *ok_out = false;
             return Ok(());
         }
         if st.meta.has_spine && !st.spine_matched.is_empty() {
-            two_outer_mark_spine(st.plan_ptr.cast(), &st.spine_matched);
+            two_outer_mark_spine(&*st.plan_ptr.cast::<StreamOuterPlan>(), &st.spine_matched);
         }
         let mut emit = |groups, acc, cells, values| {
             two_outer_emit_table(scratch, fold.cast(), st.plan_ptr.cast(), codes.cast(), groups, acc, cells, values)

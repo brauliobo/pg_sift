@@ -100,7 +100,7 @@ pub(crate) unsafe fn pg_lookup_map_keys_init(
 }
 
 pub(crate) unsafe fn pg_lookup_begin_table(
-    ptr: *mut LookupPgCtx,
+    ptr: &mut LookupPgCtx,
     css: *mut sift_abi::PgCustomScanState,
     sp_p: *const CScopeSpec,
     k: i32,
@@ -254,33 +254,21 @@ pub(crate) unsafe fn pg_lookup_eval_null(
     }
 }
 
-pub(crate) unsafe fn pg_lookup_text_hash(ptr: *const LookupPgCtx, coll: Oid, v: Datum) -> Result<u32, SiftError> {
-    let ctx = unsafe { &*ptr };
+pub(crate) unsafe fn pg_lookup_text_hash(ctx: &LookupPgCtx, coll: Oid, v: Datum) -> Result<u32, SiftError> {
     unsafe { hash1_coll(ctx.text_hash, coll, v) }
 }
 
-pub(crate) unsafe fn pg_lookup_text_eq(
-    ptr: *const LookupPgCtx,
-    coll: Oid,
-    a: Datum,
-    b: Datum,
-) -> Result<bool, SiftError> {
-    let ctx = unsafe { &*ptr };
+pub(crate) unsafe fn pg_lookup_text_eq(ctx: &LookupPgCtx, coll: Oid, a: Datum, b: Datum) -> Result<bool, SiftError> {
     unsafe { eq2_coll(ctx.text_eq, coll, a, b) }
 }
 
-pub(crate) unsafe fn pg_lookup_group_hash(ptr: *const LookupPgCtx, s: i32, v: Datum) -> Result<u32, SiftError> {
-    let g = unsafe { &(&*ptr).groups[s as usize] };
+pub(crate) unsafe fn pg_lookup_group_hash(ptr: &LookupPgCtx, s: i32, v: Datum) -> Result<u32, SiftError> {
+    let g = &(ptr).groups[s as usize];
     unsafe { hash1_coll(g.hash, g.coll, v) }
 }
 
-pub(crate) unsafe fn pg_lookup_group_eq(
-    ptr: *const LookupPgCtx,
-    s: i32,
-    a: Datum,
-    b: Datum,
-) -> Result<bool, SiftError> {
-    let g = unsafe { &(&*ptr).groups[s as usize] };
+pub(crate) unsafe fn pg_lookup_group_eq(ptr: &LookupPgCtx, s: i32, a: Datum, b: Datum) -> Result<bool, SiftError> {
+    let g = &(ptr).groups[s as usize];
     unsafe { eq2_coll(g.eq, g.coll, a, b) }
 }
 
@@ -293,17 +281,17 @@ pub(crate) unsafe fn pg_lookup_dict_text(
 }
 
 pub(crate) unsafe fn pg_lookup_emit_zero(
-    sp: *const CScopeSpec,
+    sp: &CScopeSpec,
     key: Datum,
     _emit_fn: *const c_void,
     arg: *mut sift_abi::PgCustomScanState,
 ) -> Result<(), SiftError> {
-    unsafe { emit_zero_row(arg, &*sp, key, false) }
+    unsafe { emit_zero_row(arg, sp, key, false) }
 }
 
 pub(crate) unsafe fn pg_lookup_emit_bucket(
-    sp_p: *const CScopeSpec,
-    ext_p: *const CSiftScopeDimExt,
+    sp: &CScopeSpec,
+    ext: Option<&CSiftScopeDimExt>,
     key: Datum,
     grain: u32,
     float_meas: SiftMeasMaskC,
@@ -319,8 +307,6 @@ pub(crate) unsafe fn pg_lookup_emit_bucket(
     arg: *mut sift_abi::PgCustomScanState,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sp = &*sp_p;
-        let ext = ext_p.as_ref();
         let dv_sl = crate::guard::opt_slice(dv, sp.ngroup_dims.max(0) as usize);
         let dn_sl = crate::guard::opt_slice(dn, sp.ngroup_dims.max(0) as usize);
         let lv_sl = crate::guard::opt_slice(lv, sp.nlookup_groups.max(0) as usize);
@@ -334,7 +320,7 @@ pub(crate) unsafe fn pg_lookup_emit_bucket(
 
 pub(crate) unsafe fn pg_scope_read_member_cb(
     sc: *mut sift_abi::HostScope,
-    sp: *const CScopeSpec,
+    sp: &CScopeSpec,
     grain: u32,
     w: &ScopeMonthWindowC,
     key: i64,
@@ -346,7 +332,7 @@ pub(crate) unsafe fn pg_scope_read_member_cb(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (mut kr, mut inex) = (*keys_read, *inexact);
-        let res = read_member(sc, &*sp, grain, w, key, filter_members, None, None, &mut kr, &mut inex, fallback, cb);
+        let res = read_member(sc, sp, grain, w, key, filter_members, None, None, &mut kr, &mut inex, fallback, cb);
         *keys_read = kr;
         *inexact |= inex;
         res

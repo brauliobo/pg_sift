@@ -103,11 +103,14 @@ pub fn sift_rs_xtest_new(ntests: i32) -> *mut c_void {
 pub unsafe fn sift_rs_xtest_drop(ptr: *mut XTestEngine) {
     unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
 }
-pub unsafe fn sift_rs_xtest_item_begin(ptr: *mut XTestEngine, k: i32, stream: i32, nparts: i32) {
-    if ptr.is_null() || k < 0 || stream < 0 || nparts <= 0 {
+pub fn sift_rs_xtest_item_begin(ptr: Option<&mut XTestEngine>, k: i32, stream: i32, nparts: i32) {
+    let Some(ptr) = ptr else {
+        return;
+    };
+    if k < 0 || stream < 0 || nparts <= 0 {
         return;
     }
-    let eng = unsafe { &mut *ptr };
+    let eng = &mut *ptr;
     let ku = k as usize;
     if ku >= eng.items.len() {
         return;
@@ -166,11 +169,14 @@ pub unsafe fn sift_rs_xtest_add_conj(
         });
     }
 }
-pub unsafe fn sift_rs_xtest_item_commit(ptr: *mut XTestEngine, k: i32, active: bool) {
-    if ptr.is_null() || k < 0 {
+pub fn sift_rs_xtest_item_commit(ptr: Option<&mut XTestEngine>, k: i32, active: bool) {
+    let Some(ptr) = ptr else {
+        return;
+    };
+    if k < 0 {
         return;
     }
-    let eng = unsafe { &mut *ptr };
+    let eng = &mut *ptr;
     let ku = k as usize;
     if ku >= eng.items.len() {
         return;
@@ -183,19 +189,22 @@ pub unsafe fn sift_rs_xtest_item_commit(ptr: *mut XTestEngine, k: i32, active: b
         eng.items[ku].parts.clear();
     }
 }
-pub unsafe fn sift_rs_xtest_nactive(ptr: *const XTestEngine) -> i32 {
-    unsafe { ptr.as_ref() }.map_or(0, |engine| engine.nactive as i32)
+pub fn sift_rs_xtest_nactive(ptr: Option<&XTestEngine>) -> i32 {
+    ptr.map_or(0, |engine| engine.nactive as i32)
 }
-pub unsafe fn sift_rs_xtest_finalize(ptr: *mut XTestEngine) {
-    if let Some(engine) = unsafe { ptr.as_mut() } {
+pub fn sift_rs_xtest_finalize(ptr: Option<&mut XTestEngine>) {
+    if let Some(engine) = ptr {
         engine.finalize_plans();
     }
 }
-pub unsafe fn sift_rs_xtest_plan(ptr: *const XTestEngine, k: i32) -> XTestExecPlan {
-    if ptr.is_null() || k < 0 {
+pub fn sift_rs_xtest_plan(ptr: Option<&XTestEngine>, k: i32) -> XTestExecPlan {
+    let Some(eng) = ptr else {
+        return XTestExecPlan::EvalSolo;
+    };
+    if k < 0 {
         return XTestExecPlan::EvalSolo;
     }
-    let eng = unsafe { &*ptr };
+
     eng.items.get(k as usize).map_or(XTestExecPlan::EvalSolo, |it| it.plan)
 }
 fn prepare_conj_dict(cj: &mut XTestConj, evs: &[CSiftVec]) {

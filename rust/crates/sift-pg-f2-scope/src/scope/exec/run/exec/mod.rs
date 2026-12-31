@@ -1,4 +1,5 @@
 use crate::f2::scope::common::{Datum, ScopeAggAccC};
+use crate::scope::exec::merge::ScopeMergeState;
 use crate::scope::exec::run::abi::{CSiftScopeDimExt, SCOPE_COL_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS};
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, scope_key_datum};
 use crate::scope::exec::run::dim_fetch::{dim_input_datum, scope_acc_datum, scope_agg_datum, scope_col_check};
@@ -557,7 +558,7 @@ pub unsafe fn emit_row(
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
         let d1m = if !st.merge.is_null() {
-            crate::f2::scope::exec::merge::sift_scope_merge_dset1_meas(st.merge.cast())
+            crate::f2::scope::exec::merge::sift_scope_merge_dset1_meas(st.merge.cast::<ScopeMergeState>().as_ref())
         } else if !st.sc.is_null() {
             crate::f2::scope::common::ScopeViewBorrowed::from_scope(st.sc).dset_filter_meas()
         } else {

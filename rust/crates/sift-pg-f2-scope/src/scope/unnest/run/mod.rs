@@ -27,6 +27,7 @@ use crate::host::{
     sift_agg_pipe_semi_reset, sift_granule_dict_materialize_range, sift_r3_granule_dict_views, sift_r3_rs_pull_begin,
     sift_r3_rs_pull_end, sift_r3_rs_pull_next, sift_unnest_done, sift_unnest_expand,
 };
+use crate::shared::CSiftAggBudget;
 use crate::shared::{CSiftAggSpec, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftUnnestIn, CSiftVec};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -36,6 +37,7 @@ pub(crate) use par_cb::{par_elem_keep, par_fold_slot, par_next_batch, par_redo};
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::parallel_streams::active_elem_span;
+use sift_pg_base::abi::sift_types::SiftGranuleDict;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::VEC_WORDS;
 unsafe extern "C" {
@@ -152,7 +154,7 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
         }
         let (su, cu) = (s as usize, c as usize);
         if u.mat[su][cu].dict_sv.is_null() || u.mat[su][cu].out.is_null() {
-            let dn = (*v.dict.cast::<sift_pg_base::abi::sift_types::SiftGranuleDict>()).n;
+            let dn = (*v.dict.cast::<SiftGranuleDict>()).n;
             let need_sv = if u.mat[su][cu].dict_sv.is_null() {
                 u64::from(dn.max(1)) * (size_of::<crate::shared::CSiftStrView>() as u64)
             } else {
@@ -164,14 +166,14 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
                 0
             };
             let need = need_sv + need_out;
-            if !sift_agg_budget_try_reserve(u.budget, UN_AMEM_DECODE, need) {
+            if !sift_agg_budget_try_reserve(u.budget.cast::<CSiftAggBudget>().as_mut(), UN_AMEM_DECODE, need) {
                 if u.mat_reserved > 0 {
                     MemoryContextReset(u.mat_cx);
                     sift_agg_budget_release(u.budget, UN_AMEM_DECODE, u.mat_reserved);
                     u.mat_reserved = 0;
                     u.mat = sift_pg_base::zero::FromZeros::new_zeroed();
                 }
-                sift_agg_budget_reserve_force(u.budget, UN_AMEM_DECODE, need);
+                sift_agg_budget_reserve_force(u.budget.cast::<CSiftAggBudget>().as_mut(), UN_AMEM_DECODE, need);
             }
             u.mat_reserved += need;
         }

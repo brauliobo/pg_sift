@@ -7,6 +7,7 @@ use crate::f2::scope::unnest::two::par::{
     sift_rs_two_stream_par_batch, sift_rs_two_stream_par_flush, sift_rs_two_stream_par_new,
     sift_two_stream_par_batches, sift_two_stream_par_close,
 };
+use crate::f2::scope::unnest::two::par_fold::StreamParState;
 use crate::f2::scope::unnest::two::par_fold::{
     CStreamParPlanInfo, SIFT_VEC_WORDS, pg_two_par_fold_partials, two_par_plan_info,
 };
@@ -14,6 +15,9 @@ use crate::f2::scope::unnest::two::stream::{
     STREAM_INIT_CELLS, StreamArmCells, StreamCell, StreamFoldState, t_pg_explain, ts_can_add_inner, ts_cov_inner,
     ts_first_row_id, ts_genkeys_prep, ts_scan_driver, ts_serial_rows,
 };
+use crate::f2::scope::unnest::two_plan::StreamOuterPlan;
+use crate::f2::scope::unnest::two_plan::StreamPlan;
+use crate::scope::unnest::two::outer::StreamOuterBatchState;
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -167,7 +171,7 @@ unsafe extern "C" fn ts_batch_cb(
             if handled {
                 return;
             }
-            if let Err(e) = sift_rs_two_stream_par_flush(f.par.cast(), false) {
+            if let Err(e) = sift_rs_two_stream_par_flush(f.par.cast::<StreamParState>().as_mut(), false) {
                 f.cb_err = Some(e);
                 return;
             }
@@ -191,7 +195,7 @@ unsafe fn ts_setup_par_cb(
         if !f.fold.is_null() {
             if let Err(e) = sift_rs_two_stream_outer_plan(
                 &mut f.outer_plan,
-                &*f.plan.cast::<crate::f2::scope::unnest::two_plan::StreamPlan>(),
+                &*f.plan.cast::<StreamPlan>(),
                 f.inputs,
                 f.fold,
                 f.spine,
@@ -229,12 +233,12 @@ unsafe fn ts_setup_par_cb(
             }
         }
         if f.par.is_null() && has_outer {
-            let obytes = sift_two_stream_outer_size(op_ptr.cast()) as u64;
+            let obytes = sift_two_stream_outer_size(&*op_ptr.cast::<StreamOuterPlan>()) as u64;
             if f.cell_bytes + obytes <= f.budget {
                 f.outer = sift_two_stream_outer_new(op_ptr.cast(), 0);
                 f.cell_bytes += obytes;
                 let mut pinfo = CStreamParPlanInfo::default();
-                two_par_plan_info(f.plan.cast(), op_ptr.cast(), &mut pinfo);
+                two_par_plan_info(&*f.plan.cast::<StreamPlan>(), op_ptr.cast::<StreamOuterPlan>().as_ref(), &mut pinfo);
                 if let Err(e) = pg_two_par_fold_partials(f.fold.cast(), pinfo.outer_disjoint) {
                     f.cb_err = Some(e);
                     return false;
@@ -257,7 +261,7 @@ unsafe fn ts_finish_scan_cb(arg: *mut c_void) {
     unsafe {
         let f = &mut *arg.cast::<StreamFoldState>();
         if f.cb_err.is_none() {
-            if let Err(e) = sift_rs_two_stream_par_flush(f.par.cast(), true) {
+            if let Err(e) = sift_rs_two_stream_par_flush(f.par.cast::<StreamParState>().as_mut(), true) {
                 f.cb_err = Some(e);
                 return;
             }
@@ -267,9 +271,13 @@ unsafe fn ts_finish_scan_cb(arg: *mut c_void) {
         }
         if f.cb_err.is_none() && !f.outer.is_null() && !f.rejected {
             let mut ok = false;
-            if let Err(e) =
-                sift_rs_two_stream_outer_emit(&mut f.outer_scratch, f.fold, f.outer.cast(), f.codes, &mut ok)
-            {
+            if let Err(e) = sift_rs_two_stream_outer_emit(
+                &mut f.outer_scratch,
+                f.fold,
+                &*f.outer.cast::<StreamOuterBatchState>(),
+                f.codes,
+                &mut ok,
+            ) {
                 f.cb_err = Some(e);
             }
         }
@@ -299,7 +307,7 @@ unsafe fn stream_scan_entry(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut info = CStreamParPlanInfo::default();
-        two_par_plan_info(plan.cast(), ptr::null(), &mut info);
+        two_par_plan_info(&*plan.cast::<StreamPlan>(), None, &mut info);
         let narms = info.narms as usize;
         let init_bytes = (narms * STREAM_INIT_CELLS * size_of::<StreamCell>()) as u64;
         if init_bytes > info.hash_mem_bytes {

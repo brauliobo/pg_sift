@@ -5,12 +5,15 @@ use sift_abi::acc::Acc;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 
-use sift_f2_agg::scope::exec::{GRAIN_QUARTER, LcAggDescC, LcCellC, LcFilterDescC, SLC_FLT_EQ, TopRowC};
+use sift_f2_agg::scope::exec::{
+    GRAIN_QUARTER, LcAggDescC, LcCellC, LcFilterDescC, ListCubeExecTable, SLC_FLT_EQ, TopRowC,
+};
 use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC};
 use sift_f2_agg::two_scope::{
     DaySpan, SAGG_AVG, STWO_AGG_FACT_AVG, STWO_PRED_GE, STWO_PRED_LT, ScopeMonthWindowC, TwoScopeAccPlanC,
     USECS_PER_DAY,
 };
+use sift_f2_agg::unnest::exec::XTestEngine;
 use sift_f2_agg::unnest::two_stream_exec::{
     build_rollup_dag, is_outer_fixed_type, is_outer_int_type, spine_ht_insert, spine_ht_probe,
 };
@@ -130,7 +133,7 @@ fn ffi_two_scope_and_scope_core() {
         sift_rs_scope_lc_dict_find(2, opt_slice(offs.as_ptr(), 2 + 1), data.as_ptr(), opt_slice(b"xyz".as_ptr(), 3))
     };
     assert_eq!(found, 1);
-    let tab = sift_rs_scope_lc_table_new(1).cast();
+    let tab = sift_rs_scope_lc_table_new(1).cast::<ListCubeExecTable>();
     let cell = LcCellC {
         group_idx: 0,
         pad: [0; 3],
@@ -167,7 +170,7 @@ fn ffi_two_scope_and_scope_core() {
         });
         let mut kp = ptr::null();
         let mut ap = ptr::null();
-        assert_eq!(sift_rs_scope_lc_table_view(tab, &mut kp, &mut ap), 1);
+        assert_eq!(sift_rs_scope_lc_table_view(tab.as_ref(), &mut kp, &mut ap), 1);
         assert_eq!((*kp).scope_key, 7);
         assert_eq!((*ap).cnt, 5);
         sift_rs_scope_lc_table_drop(tab);
@@ -243,10 +246,10 @@ fn ffi_unnest_core_and_two_stream() {
     });
     assert_eq!((lo, hi), (0, 4));
 
-    let xt = sift_rs_xtest_new(1).cast();
+    let xt = sift_rs_xtest_new(1).cast::<XTestEngine>();
     // SAFETY: valid handle.
     unsafe {
-        sift_rs_xtest_item_begin(xt, 0, 0, 1);
+        sift_rs_xtest_item_begin(xt.as_mut(), 0, 0, 1);
         sift_rs_xtest_add_conj(SiftRsXtestAddConjArgs {
             ptr: xt,
             k: 0,
@@ -259,8 +262,8 @@ fn ffi_unnest_core_and_two_stream() {
             str_len: 2,
             i64_val: 0,
         });
-        sift_rs_xtest_item_commit(xt, 0, true);
-        assert_eq!(sift_rs_xtest_nactive(xt), 1);
+        sift_rs_xtest_item_commit(xt.as_mut(), 0, true);
+        assert_eq!(sift_rs_xtest_nactive(xt.as_ref()), 1);
         sift_rs_xtest_drop(xt);
     }
 

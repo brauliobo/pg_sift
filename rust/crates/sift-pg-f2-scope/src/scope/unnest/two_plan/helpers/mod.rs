@@ -104,9 +104,7 @@ pub(crate) struct OuterOutputs {
 }
 
 impl OuterOutputs {
-    pub(crate) unsafe fn for_plan(p_raw: *const StreamOuterPlan) -> Box<[Self]> {
-        // SAFETY: the plan and all arm constants live through batch execution.
-        let p = unsafe { &*p_raw };
+    pub(crate) unsafe fn for_plan(p: &StreamOuterPlan) -> Box<[Self]> {
         let plan = unsafe { &*p.plan };
         let base = plan.base_spec();
         let base_keys = unsafe { opt_slice(base.key, base.nkeys.max(0) as usize) };
@@ -348,7 +346,7 @@ pub(crate) struct OuterKvecScratch {
 }
 
 impl OuterKvecScratch {
-    unsafe fn new(nkeys: usize) -> Self {
+    fn new(nkeys: usize) -> Self {
         const { assert!(align_of::<CSiftStrView>() >= align_of::<i64>()) };
         Self {
             kvecs: FromZeros::new_zeroed(),
@@ -491,10 +489,9 @@ pub(crate) unsafe fn two_outer_emit_table(
     }
 }
 
-pub(crate) unsafe fn two_outer_mark_spine(p_raw: *const StreamOuterPlan, matched: &[u64]) {
+pub(crate) unsafe fn two_outer_mark_spine(p: &StreamOuterPlan, matched: &[u64]) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let p = &*p_raw;
         if p.spine.is_some() && !p.spine_hash.is_null() && sift_two_hash_left(p.spine_hash.cast()) {
             for (w, &mw) in matched.iter().enumerate() {
                 let mut bits = mw;
@@ -518,7 +515,7 @@ pub(crate) unsafe fn two_cov_batch_view(u_raw: *mut CUnRun, b_raw: *const CSiftF
     if !u.cov_cache_valid || u.cov_cache_gen != pgen || u.cov_cache_g != b.granule {
         u.cov_cache_gen = pgen;
         u.cov_cache_g = b.granule;
-        u.cov_cache_entry = unsafe { two_cov_find(u.two_cov, pgen, b.granule) };
+        u.cov_cache_entry = unsafe { two_cov_find(u.two_cov.as_ref(), pgen, b.granule) };
         u.cov_cache_valid = true;
     }
     let e_p = u.cov_cache_entry;
@@ -541,11 +538,10 @@ pub(crate) unsafe fn two_cov_batch_view(u_raw: *mut CUnRun, b_raw: *const CSiftF
 }
 
 pub(crate) unsafe fn two_par_plan_info(
-    plan_raw: *const StreamPlan,
-    op_raw: *const StreamOuterPlan,
+    plan: &StreamPlan,
+    op_raw: Option<&StreamOuterPlan>,
     out: &mut CStreamParPlanInfo,
 ) {
-    let plan = unsafe { &*plan_raw };
     let spec = plan.base_spec();
     let outer = unsafe { &*plan.outer };
     *out = CStreamParPlanInfo::default();
@@ -579,7 +575,7 @@ pub(crate) unsafe fn two_par_plan_info(
             out.averages |= 1u32 << j;
         }
     }
-    if let Some(op) = unsafe { op_raw.as_ref() } {
+    if let Some(op) = op_raw {
         out.outer_disjoint = op.disjoint;
     }
     for (k, kc) in unsafe { opt_slice(spec.key, spec.nkeys.max(0) as usize) }.iter().enumerate() {
@@ -641,7 +637,7 @@ pub(crate) fn two_par_finalize(
 
 pub(crate) unsafe fn two_par_eval_filters(
     plan_raw: *const StreamPlan,
-    bs_raw: *const CSiftBatchSel,
+    bs_raw: &CSiftBatchSel,
     args: *const *mut CSiftVec,
     keep_out: *mut u64,
     nraw_out: &mut u16,
@@ -656,7 +652,7 @@ pub(crate) unsafe fn two_par_eval_filters(
 ) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let (plan, bs) = (&*plan_raw, &*bs_raw);
+        let (plan, bs) = (&*plan_raw, bs_raw);
         let spec = plan.base_spec();
         let naggs = spec.naggs.max(0) as usize;
         let fvec_off = 2 * naggs;
@@ -728,15 +724,11 @@ pub(crate) unsafe fn two_par_eval_filters(
     }
 }
 
-pub(crate) unsafe fn pg_two_par_clone_outer_plan(
-    outer_plan: *const u8,
+pub(crate) fn pg_two_par_clone_outer_plan(
+    outer_plan: &StreamOuterPlan,
     out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = crate::f2::scope::unnest::two_plan::helpers::two_par_clone_outer_plan(
-            &*outer_plan.cast::<StreamOuterPlan>(),
-        )
-    };
+    *out = crate::f2::scope::unnest::two_plan::helpers::two_par_clone_outer_plan(outer_plan);
     Ok(())
 }
 pub(crate) unsafe fn pg_two_par_fold_partials(fold: *mut u8, disjoint: u32) -> Result<(), sift_host::SiftError> {
@@ -771,7 +763,7 @@ pub(crate) unsafe fn pg_two_par_eval_filters(
     unsafe {
         crate::f2::scope::unnest::two_plan::helpers::two_par_eval_filters(
             plan.cast(),
-            bs.cast(),
+            &*bs.cast::<CSiftBatchSel>(),
             args,
             keep_out,
             &mut *nraw_out,

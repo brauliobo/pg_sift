@@ -469,7 +469,7 @@ pub(crate) unsafe fn scope_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result
                 let bit = bits.trailing_zeros();
                 bits &= bits - 1;
                 let row = (word as u16) * 64 + (bit as u16);
-                if u_pg_scope_row_wanted(w, member, row, err) {
+                if u_pg_scope_row_wanted(w, &*member, row, err) {
                     kept |= 1u64 << (row & 63);
                 }
                 if (&*err).status != 0 {

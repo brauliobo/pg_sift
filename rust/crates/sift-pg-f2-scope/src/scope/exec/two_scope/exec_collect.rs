@@ -359,7 +359,7 @@ unsafe fn collect_flat_group(
         let desc = make_collect_desc(tp, period_row, month_bucket);
         let sv = crate::scope::exec::views::ScopeViewBorrowed::from_scope(sc);
         let mut g: TwoEmitGroupC = FromZeros::new_zeroed();
-        let rc = sift_rs_two_scope_build_flat_group(c, &desc, tp.need_dist_ent, sv.dset_filter_meas(), &mut g);
+        let rc = sift_rs_two_scope_build_flat_group(Some(c), &desc, tp.need_dist_ent, sv.dset_filter_meas(), &mut g);
         if rc < 0 {
             return Ok(false);
         }

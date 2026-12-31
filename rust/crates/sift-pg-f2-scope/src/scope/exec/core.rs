@@ -161,15 +161,14 @@ pub unsafe fn sift_rs_scope_lc_table_fold(
     }
 }
 pub unsafe fn sift_rs_scope_lc_table_view(
-    ptr: *const ListCubeExecTable,
+    ptr: Option<&ListCubeExecTable>,
     keys_out: *mut *const LcGroupKeyC,
     aggs_out: *mut *const LcAggAccC,
 ) -> u32 {
     unsafe {
-        if ptr.is_null() {
+        let Some(tab) = ptr else {
             return 0;
-        }
-        let tab = &*ptr.cast::<ListCubeExecTable>();
+        };
 
         *keys_out = tab.keys.as_ptr();
 

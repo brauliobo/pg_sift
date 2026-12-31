@@ -98,7 +98,7 @@ sift-pg-f2-agg raw_ptr 2588
 sift-pg-f2-scope extern_c 45
 sift-pg-f2-scope many_args 136
 sift-pg-f2-scope out_param 139
-sift-pg-f2-scope raw_ptr 733
+sift-pg-f2-scope raw_ptr 702
 sift-pg-f2-scope-maint extern_c 601
 sift-pg-f2-scope-maint many_args 561
 sift-pg-f2-scope-maint out_param 1719

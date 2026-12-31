@@ -3,6 +3,7 @@ use crate::f2::scope::unnest::two::par_fold::{
     ContKind, SIFT_VEC_WORDS, STREAM_PAR_OVERFLOW, SlotState, StreamParState, fold_batch, pg_two_par_call_serial,
     pg_two_par_emit_result, pg_two_par_pool_start, vec_valid_at,
 };
+use crate::scope::unnest::two::outer::StreamOuterBatchState;
 use crate::shared::CSiftVec;
 use core::ffi::c_void;
 use core::ptr;
@@ -63,7 +64,7 @@ impl StreamParState {
                     crate::f2::scope::unnest::two::outer::sift_rs_two_stream_outer_emit(
                         &mut self.outer_scratch,
                         self.fold,
-                        b.outer.cast(),
+                        &*b.outer.cast::<StreamOuterBatchState>(),
                         self.codes,
                         &mut ok,
                     )?;
@@ -95,7 +96,7 @@ impl StreamParState {
                 crate::f2::scope::unnest::two::outer::sift_rs_two_stream_outer_emit(
                     &mut self.outer_scratch,
                     self.fold,
-                    b.outer.cast(),
+                    &*b.outer.cast::<StreamOuterBatchState>(),
                     self.codes,
                     &mut outer_emitted,
                 )?;

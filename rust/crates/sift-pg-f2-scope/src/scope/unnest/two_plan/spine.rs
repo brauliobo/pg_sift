@@ -572,12 +572,12 @@ fn two_cov_hash(part_gen: u64, granule: u32) -> u32 {
     x ^= x >> 31;
     x as u32
 }
-unsafe fn two_cov_find_exact(cov: *const CUnnestCoverage, part_gen: u64, granule: u32) -> *const CSiftTwoGranCov {
+unsafe fn two_cov_find_exact(cov: Option<&CUnnestCoverage>, part_gen: u64, granule: u32) -> *const CSiftTwoGranCov {
     unsafe {
-        if cov.is_null() {
+        let Some(c) = cov else {
             return ptr::null();
-        }
-        let c = &*cov;
+        };
+
         if c.nentries == 0 || c.ht.is_null() {
             return ptr::null();
         }
@@ -596,7 +596,11 @@ unsafe fn two_cov_find_exact(cov: *const CUnnestCoverage, part_gen: u64, granule
     }
 }
 #[inline]
-pub(crate) unsafe fn two_cov_find(cov: *const CUnnestCoverage, part_gen: u64, granule: u32) -> *const CSiftTwoGranCov {
+pub(crate) unsafe fn two_cov_find(
+    cov: Option<&CUnnestCoverage>,
+    part_gen: u64,
+    granule: u32,
+) -> *const CSiftTwoGranCov {
     unsafe {
         let e = two_cov_find_exact(cov, part_gen, granule);
         if !e.is_null() { e } else { two_cov_find_exact(cov, part_gen, u32::MAX) }

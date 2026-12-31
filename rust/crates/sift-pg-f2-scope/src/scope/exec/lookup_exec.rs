@@ -11,6 +11,7 @@ use crate::f2::scope::exec::lookup_prep::{
     pg_scope_work_mem_half,
 };
 use crate::f2::scope::exec::map_each::{sift_f2_scope_build_slot_groups, sift_f2_scope_map_dim_acc};
+use crate::shared::CScopeSpec;
 use crate::shared::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -29,7 +30,7 @@ impl LookupAccum {
         inexact: &mut bool,
     ) -> Option<Self> {
         unsafe {
-            let ls_ptr = if ext.is_null() { ptr::null() } else { pg_scope_ext_lookup_ptr(ext) };
+            let ls_ptr = if ext.is_null() { ptr::null() } else { pg_scope_ext_lookup_ptr(ext.as_ref()) };
             if ls_ptr.is_null() {
                 *inexact = true;
                 return None;
@@ -239,7 +240,7 @@ impl LookupAccum {
         inexact: &mut bool,
     ) -> Result<(), sift_host::SiftError> {
         unsafe {
-            let ls_ptr = pg_scope_ext_lookup_ptr(ext);
+            let ls_ptr = pg_scope_ext_lookup_ptr(ext.as_ref());
             if ls_ptr.is_null() {
                 *inexact = true;
                 return Ok(());
@@ -405,7 +406,7 @@ impl LookupAccum {
         unsafe {
             if self.buckets.is_empty() {
                 if SpecView::from_opaque(sp).is_some_and(|v| v.is_scalar()) {
-                    return pg_lookup_emit_zero(sp.cast(), self.key, emit_fn, arg);
+                    return pg_lookup_emit_zero(&*sp.cast::<CScopeSpec>(), self.key, emit_fn, arg);
                 }
                 return Ok(());
             }
@@ -414,8 +415,8 @@ impl LookupAccum {
                     continue;
                 }
                 pg_lookup_emit_bucket(
-                    sp.cast(),
-                    ext,
+                    &*sp.cast::<CScopeSpec>(),
+                    ext.as_ref(),
                     self.key,
                     self.grain,
                     self.float_meas,
@@ -529,7 +530,7 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
             *inexact = inex;
             return Ok(false);
         };
-        let ls_ptr = pg_scope_ext_lookup_ptr(ext);
+        let ls_ptr = pg_scope_ext_lookup_ptr(ext.as_ref());
         let filter_members = if !ls_ptr.is_null() {
             collect_inner_member_filter(&acc.lookup_specs, &*ls_ptr.cast::<LookupState>())
         } else {
@@ -539,7 +540,7 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
             let mut cb_inex = *inexact;
             let mut cb_fb = *fallback;
             let mut cb = |cube: &SiftScopeCubeAccC, eid: i64, bucket: i32| {
-                let bucket_bad = info.by_month && !pg_scope_bucket_ok(sp.cast(), grain, bucket);
+                let bucket_bad = info.by_month && !pg_scope_bucket_ok(&*sp.cast::<CScopeSpec>(), grain, bucket);
                 if bucket_bad {
                     pg_scope_set_fallback(
                         &mut cb_fb,
@@ -552,7 +553,7 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
             };
             let read_ok = pg_scope_read_member_cb(
                 sc,
-                sp.cast(),
+                &*sp.cast::<CScopeSpec>(),
                 grain,
                 w,
                 key,

@@ -14,6 +14,7 @@ use crate::f2::scope::exec::map_each::{
 pub(crate) use crate::f2::scope::exec::run::execution::*;
 use crate::scope::exec::run::abi::{SIFT_SCOPE_MEMBERS_BATCH, ScopeViewBorrowed};
 use crate::scope::exec::run::member_read::read_ent_cube_with_reader;
+use crate::shared::CScopeSpec;
 use crate::shared::{
     SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeShapeC,
 };
@@ -42,7 +43,7 @@ pub(super) fn hash_group_datums(
 ) -> Result<u32, sift_host::SiftError> {
     let mut hash = 0u32;
     for i in 0..ngroup_key_dims {
-        let h = if nulls[i] { 0x9e37_79b9u32 } else { unsafe { pg_scope_ext_group_hash(ext, i as i32, vals[i]) }? };
+        let h = if nulls[i] { 0x9e37_79b9u32 } else { unsafe { pg_scope_ext_group_hash(&*ext, i as i32, vals[i]) }? };
         hash = mix_hash_component(hash, h, (i as u64 + idx_bias).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     }
     Ok(hash)
@@ -59,7 +60,7 @@ pub(super) fn group_datums_eq(
         if a_nulls[i] != b_nulls[i] {
             return Ok(false);
         }
-        if !b_nulls[i] && !unsafe { pg_scope_ext_group_eq(ext, i as i32, a_vals[i], b_vals[i]) }? {
+        if !b_nulls[i] && !unsafe { pg_scope_ext_group_eq(&*ext, i as i32, a_vals[i], b_vals[i]) }? {
             return Ok(false);
         }
     }
@@ -273,7 +274,7 @@ pub(super) fn for_each_ent_month_cube(
         let ids = prep.ids.as_slice();
         let meta_ptr = ScopeViewBorrowed::from_scope(sc).meta_ptr();
         let mut reader = open_ent_dist_reader(sc)?;
-        let sp_ref = &*sp.cast::<crate::shared::CScopeSpec>();
+        let sp_ref = &*sp.cast::<CScopeSpec>();
         let c_ref = &*cube;
         let scratch_cx = crate::f2::scope::exec::run::pg::pg_mcxt_create(core::ptr::null_mut(), scratch_name.as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch_cx);
@@ -574,7 +575,7 @@ fn count_dim_distinct(
     inexact: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let w_cur = pg_scope_ext_w_cur(ext);
+        let w_cur = pg_scope_ext_w_cur(ext.as_ref());
         let Some(prep) = query_ent_month_dist(sp, sc, w_cur, grain, bucket, cube, arg)? else {
             *inexact = true;
             return Ok(false);
@@ -860,8 +861,8 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
                 continue;
             }
             pg_scope_emit_map_dim_bucket(
-                sp.cast(),
-                ext,
+                &*sp.cast::<CScopeSpec>(),
+                ext.as_ref(),
                 c.shape,
                 key,
                 bucket,

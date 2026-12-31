@@ -21,6 +21,7 @@ pub(crate) use crate::f2::scope::leaf::unnest_scan::{
 use crate::f2::scope::unnest::run::abi::{CSiftAggCol, CSiftAggDerive};
 pub(crate) use crate::host::sift_agg_pgexpr_item;
 pub use crate::host::{sift_r3_pg_list_len, sift_r3_pg_list_nth};
+use crate::shared::CSiftAggBudget;
 use crate::shared::{CSiftAggAccIn, CSiftAggGroup, CSiftAggPipe, CSiftAggPipeGate, CSiftAggSpec, CSiftAggStrIn};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -135,11 +136,14 @@ pub unsafe fn sift_agg_group_fold_rec(
     unsafe { raw_agg_group_fold_rec(g.cast(), key, str_in, nulls, acc) };
 }
 #[inline]
-unsafe fn budget_apply(b: *mut c_void, comp: c_int, bytes: u64, check_cap: bool) -> bool {
-    if b.is_null() || bytes == 0 {
+fn budget_apply(b: Option<&mut crate::shared::CSiftAggBudget>, comp: c_int, bytes: u64, check_cap: bool) -> bool {
+    let Some(b) = b else {
+        return true;
+    };
+    if bytes == 0 {
         return true;
     }
-    let br = unsafe { &mut *b.cast::<crate::shared::CSiftAggBudget>() };
+    let br = &mut *b;
     if check_cap && br.total != u64::MAX && (bytes > br.total || br.reserved > br.total - bytes) {
         return false;
     }
@@ -151,17 +155,17 @@ unsafe fn budget_apply(b: *mut c_void, comp: c_int, bytes: u64, check_cap: bool)
     true
 }
 #[inline]
-pub unsafe fn sift_agg_budget_try_reserve(b: *mut c_void, kind: c_int, bytes: u64) -> bool {
-    unsafe { budget_apply(b, kind, bytes, true) }
+pub fn sift_agg_budget_try_reserve(b: Option<&mut crate::shared::CSiftAggBudget>, kind: c_int, bytes: u64) -> bool {
+    budget_apply(b, kind, bytes, true)
 }
 #[inline]
-pub unsafe fn sift_agg_budget_reserve_force(b: *mut c_void, kind: c_int, bytes: u64) {
-    let _ = unsafe { budget_apply(b, kind, bytes, false) };
+pub fn sift_agg_budget_reserve_force(b: Option<&mut crate::shared::CSiftAggBudget>, kind: c_int, bytes: u64) {
+    let _ = budget_apply(b, kind, bytes, false);
 }
 #[inline]
 pub unsafe fn sift_agg_budget_release(b: *mut c_void, kind: c_int, bytes: u64) {
     if !b.is_null() && bytes > 0 {
-        let br = unsafe { &mut *b.cast::<crate::shared::CSiftAggBudget>() };
+        let br = unsafe { &mut *b.cast::<CSiftAggBudget>() };
         let idx = kind as usize;
         let dec = bytes.min(br.comp_cur[idx]);
         br.comp_cur[idx] -= dec;

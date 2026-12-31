@@ -4,6 +4,7 @@ use crate::f2::scope::unnest::run::abi::*;
 use crate::host::{
     sift_f2rs_unnest_dict_map_needs, sift_f2rs_unnest_dict_use_budget, sift_gather_width, sift_rs_star_probe,
 };
+use crate::shared::CSiftAggBudget;
 use crate::shared::{CSiftAggExt, CSiftBatchSel, CSiftStrView, CSiftVec, SIFT_AGG_MAX_DERIVE};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -463,7 +464,7 @@ pub(crate) unsafe fn use_dict_inner(
         MemoryContextReset(dm.gcx);
         sift_agg_budget_release(u.budget, UN_AMEM_EXPR, dm.gcx_reserved);
         dm.gcx_reserved = 0;
-        if !sift_agg_budget_try_reserve(u.budget, UN_AMEM_EXPR, need) {
+        if !sift_agg_budget_try_reserve(u.budget.cast::<CSiftAggBudget>().as_mut(), UN_AMEM_EXPR, need) {
             dm.dict_gen = 0;
             dm.keep_gen = 0;
             dm.dict_sv = ptr::null_mut();

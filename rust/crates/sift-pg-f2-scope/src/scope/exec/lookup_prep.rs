@@ -1,5 +1,6 @@
 pub(crate) use crate::f2::scope::common::SCOPE_LOOKUP_MAX_KEYS;
 use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC, ScopeAggDesc, ScopeSpecInfo, read_spec_info};
+use crate::scope::exec::run::lookup::LookupPgCtx;
 use crate::shared::SiftMeasMaskC;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -103,7 +104,7 @@ pub(crate) fn table_tuple_hash(
         let h = if lkey_is_int(tbl.key_kind[j]) {
             fmix64(ik[j] as u64) as u32
         } else {
-            unsafe { pg_lookup_text_hash(pg_ctx.cast(), tbl.key_coll[j], tk[j]) }?
+            unsafe { pg_lookup_text_hash(&*pg_ctx.cast::<LookupPgCtx>(), tbl.key_coll[j], tk[j]) }?
         };
         hash = mix_hash_component(hash, h, ((j + 1) as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     }
@@ -122,7 +123,9 @@ pub(crate) fn table_tuple_eq(
             if tbl.ikeys[base + j] != ik[j] {
                 return Ok(false);
             }
-        } else if !unsafe { pg_lookup_text_eq(pg_ctx.cast(), tbl.key_coll[j], tbl.tkeys[base + j], tk[j]) }? {
+        } else if !unsafe {
+            pg_lookup_text_eq(&*pg_ctx.cast::<LookupPgCtx>(), tbl.key_coll[j], tbl.tkeys[base + j], tk[j])
+        }? {
             return Ok(false);
         }
     }
@@ -254,7 +257,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                 break;
             }
             used_bytes += init_bytes;
-            let tbl_ok = match pg_lookup_begin_table(pg_ctx.cast(), css, sp.cast(), k as i32) {
+            let tbl_ok = match pg_lookup_begin_table(&mut *pg_ctx.cast::<LookupPgCtx>(), css, sp.cast(), k as i32) {
                 Ok(v) => v,
                 Err(e) => {
                     pg_lookup_ctx_free(pg_ctx.cast());

@@ -157,8 +157,8 @@ pub unsafe fn sift_rs_scope_merge_begin(
     });
     Ok(Box::into_raw(state).cast())
 }
-pub unsafe fn sift_scope_merge_dset1_meas(merge: *const ScopeMergeState) -> i32 {
-    unsafe { merge.as_ref().map_or(-1, |m| m.dset1_meas) }
+pub fn sift_scope_merge_dset1_meas(merge: Option<&ScopeMergeState>) -> i32 {
+    merge.map_or(-1, |m| m.dset1_meas)
 }
 pub unsafe fn sift_rs_scope_merge_add(
     merge: *mut ScopeMergeState,

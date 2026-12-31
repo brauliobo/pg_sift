@@ -58,7 +58,11 @@ pub unsafe fn sift_f2_scope_build_slot_groups(
             let mut found = -1i32;
             for g in 0..ng {
                 let rep = *grp_rep.add(g as usize);
-                let eq = if info.nmap_groups == 0 { true } else { pg_scope_map_slot_lists_equal(sp.cast(), i, rep) };
+                let eq = if info.nmap_groups == 0 {
+                    true
+                } else {
+                    pg_scope_map_slot_lists_equal(&*sp.cast::<CScopeSpec>(), i, rep)
+                };
                 if eq {
                     found = g;
                     break;
@@ -137,11 +141,11 @@ pub unsafe fn sift_f2_scope_dim_setup(
                 if ad.is_map {
                     let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
                     for &slot in &info.map_slots[..nmap] {
-                        if !sift_f2_scope_ext_bin_ok(cube, i32::from(slot)) {
+                        if !sift_f2_scope_ext_bin_ok(cube.as_ref(), i32::from(slot)) {
                             return None;
                         }
                     }
-                } else if !sift_f2_scope_ext_bin_ok(cube, ad.attno) {
+                } else if !sift_f2_scope_ext_bin_ok(cube.as_ref(), ad.attno) {
                     return None;
                 }
             }
@@ -957,14 +961,14 @@ pub unsafe fn sift_rs_scope_map_each_emit(
             let mut grp_emitted = false;
             pg_scope_emit_map_each_group(
                 sc,
-                sp.cast(),
+                &*sp.cast::<CScopeSpec>(),
                 w,
                 grain,
                 d1m,
                 key,
                 month,
-                cube,
-                use_c,
+                &*cube,
+                &*use_c,
                 ngroups as i32,
                 grp_rep[g],
                 use_attno,
@@ -985,7 +989,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
             emitted |= grp_emitted;
         }
         if !emitted && spec_v.is_some_and(|v| v.is_scalar()) {
-            return pg_scope_emit_zero_map(sp.cast(), key, emit_fn, arg);
+            return pg_scope_emit_zero_map(&*sp.cast::<CScopeSpec>(), key, emit_fn, arg);
         }
         Ok(())
     }
