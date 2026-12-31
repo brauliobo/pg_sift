@@ -184,7 +184,7 @@ postgres/exec/sort/bsort.c	callback	keyed_cmp keyed_hash
 postgres/exec/sort/bsort.c	loop	sift_fuse_derived sift_fuse_params tgv_ints_to_bms
 postgres/exec/sort/bsort.c	loop*2	sift_keyed_start bsort_tuple_cmp_inner
 postgres/exec/agg/window.c	allocate loop*3	sift_two_pg_compatible
-postgres/exec/agg/window.c	allocate*2 loop	sift_two_pg_begin
+postgres/exec/agg/window.c	allocate*2	sift_two_pg_begin
 postgres/exec/agg/window.c	loop	sift_two_pg_pair_source
 postgres/exec/agg/window.c	loop*2	tgv_same_dim_plan_ex
 postgres/exec/agg/window.c	loop*4	sift_pg_rw_fifo

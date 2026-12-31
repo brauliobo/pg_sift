@@ -604,7 +604,8 @@ SiftStatus sift_two_pg_begin(int64 index1, TwoState *arg0, EState *arg1, SiftErr
 				st_p->css.custom_ps = lappend(st_p->css.custom_ps, ExecInitNode(arm, es, (int)index1));
 			else
 				st_p->arms = lappend(st_p->arms, ExecInitNode(arm, es, (int)index1));
-	); }
+	);
+}
 SiftStatus sift_two_pg_exec(TwoState *arg0, void **arg1, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		TwoState *st_p = (TwoState *)arg0;
 		MemoryContext old = CurrentMemoryContext;
