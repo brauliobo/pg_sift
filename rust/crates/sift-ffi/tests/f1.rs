@@ -28,7 +28,6 @@ use sift_pg_f1::core::xstamp::{SiftXStampC, SiftXWaitC, sift_xstamp_pack, sift_x
 use sift_pg_f1::pagg::rollup_read::sift_cpagg_leaves;
 use sift_pg_f1::pagg::super_leaf::sift_cpagg_super_leaf;
 use sift_pg_f1::pagg::types::{SiftCAggC, SiftCSuperLeafC, sift_cpagg_cal_cell, sift_cpagg_cal_key_ok};
-use sift_pg_f1::wbuf::get_varint64_n;
 
 #[test]
 fn wide_decimal_w128_and_numimg_roundtrip() {
@@ -260,8 +259,10 @@ fn overlong(continued: usize, last: u8) -> Vec<u8> {
     [vec![0x80; continued], vec![last]].concat()
 }
 
+#[cfg(feature = "host-pg")]
 #[test]
 fn write_buffer_numbers_above_64_bits_are_refused() {
+    use sift_pg_f1::wbuf::get_varint64_n;
     let read = |b: &[u8]| {
         let range = b.as_ptr_range();
         unsafe { get_varint64_n(range.start, range.end) }.map(|(next, x)| (range.end as usize - next as usize, x))
