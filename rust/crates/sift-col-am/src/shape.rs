@@ -84,34 +84,34 @@ pub const fn inet_v4_host_bits(prefix: u64, bits: i32) -> i64 {
     (prefix & mask) as i64
 }
 
-/// Encodes range bounds into `(first, last)` integer-lane endpoints; returns `None` on overflow.
-pub const fn encode_range_span(
-    empty: bool,
-    lo_inf: bool,
-    lo_inc: bool,
-    lo_val: i64,
-    hi_inf: bool,
-    hi_inc: bool,
-    hi_val: i64,
-) -> Option<(i64, i64)> {
-    if empty {
-        return Some((SPAN_NONE, SPAN_NEVER));
-    }
-    let mut first = i64::MIN;
-    let mut last = i64::MAX;
-    if !lo_inf {
-        if lo_val <= -SPAN_FIT || lo_val >= SPAN_FIT {
+/// The bounds of one range value, with the values in the unit of the element type.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RangeBounds {
+    pub empty: bool,
+    pub lo_inf: bool,
+    pub lo_inc: bool,
+    pub lo: i64,
+    pub hi_inf: bool,
+    pub hi_inc: bool,
+    pub hi: i64,
+}
+
+impl RangeBounds {
+    /// The `(first, last)` endpoints of the two integer lanes; `None` when a bound does not fit.
+    pub const fn span(&self) -> Option<(i64, i64)> {
+        const fn fits(v: i64) -> bool {
+            -SPAN_FIT < v && v < SPAN_FIT
+        }
+        if self.empty {
+            return Some((SPAN_NONE, SPAN_NEVER));
+        }
+        if (!self.lo_inf && !fits(self.lo)) || (!self.hi_inf && !fits(self.hi)) {
             return None;
         }
-        first = 2 * lo_val + if lo_inc { 0 } else { 1 };
+        let first = if self.lo_inf { i64::MIN } else { 2 * self.lo + !self.lo_inc as i64 };
+        let last = if self.hi_inf { i64::MAX } else { 2 * self.hi - !self.hi_inc as i64 };
+        Some((first, last))
     }
-    if !hi_inf {
-        if hi_val <= -SPAN_FIT || hi_val >= SPAN_FIT {
-            return None;
-        }
-        last = 2 * hi_val - if hi_inc { 0 } else { 1 };
-    }
-    Some((first, last))
 }
 
 /// One pure predicate descriptor inside a [`ShapePlan`].
@@ -356,13 +356,19 @@ pub fn build_range_plan(col: i32, op: i32, fits: bool, empty: bool, lc: i64, uc:
     p
 }
 
-/// Clears selection bits in `bits` for rows whose parity lane value matches `negate`.
-pub fn filter_parity_bits(vals: &[i64], row_indices: &[u32], negate: bool, bits: &mut [u64]) {
-    for (&val, &row_idx) in vals.iter().zip(row_indices.iter()) {
-        let is_inc = (val & 1) == 0 && val != i64::MIN;
-        if is_inc == negate {
-            let r = row_idx as usize;
-            bits[r / 64] &= !(1u64 << (r & 63));
+/// Clears the selected rows whose value has the parity of `negate`; `vals` holds one value per set bit, in order.
+pub fn filter_parity_bits(vals: &[i64], negate: bool, bits: &mut [u64]) {
+    let mut vals = vals.iter();
+    for word in bits {
+        let mut left = *word;
+        while left != 0 {
+            let Some(&val) = vals.next() else {
+                return;
+            };
+            if ((val & 1) == 0 && val != i64::MIN) == negate {
+                *word &= !(left & left.wrapping_neg());
+            }
+            left &= left - 1;
         }
     }
 }

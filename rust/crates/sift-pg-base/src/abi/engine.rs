@@ -162,7 +162,7 @@ pub struct CParMember {
 }
 /// Snapshot visibility cache key (`src/core/visibility/snapkey.h` `SiftSnapVisKey`).
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SiftSnapVisKey {
     pub mvcc: bool,
     pub xmin: u32,

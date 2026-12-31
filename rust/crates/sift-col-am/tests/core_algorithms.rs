@@ -15,8 +15,8 @@ use sift_col_am::range::{
 };
 use sift_col_am::shape::{
     COLW_N_EQ, COLW_N_OVERLAP, COLW_N_SUB, COLW_NONNULL, COLW_R_ADJACENT, COLW_R_CONTAINS, COLW_R_EMPTY,
-    COLW_R_UPPER_EXC, INT4OID, SPAN_NEVER, SPAN_NONE, bitmap_andnot_into, bitmap_or_into, build_inet_plan,
-    build_range_plan, build_unary_plan, encode_range_span, filter_parity_bits, inet_v4_host_bits, net_node,
+    COLW_R_UPPER_EXC, INT4OID, RangeBounds, SPAN_FIT, SPAN_NEVER, SPAN_NONE, bitmap_andnot_into, bitmap_or_into,
+    build_inet_plan, build_range_plan, build_unary_plan, filter_parity_bits, inet_v4_host_bits, net_node,
 };
 use sift_col_am::tidbridge::TIDB_OFFMASK_WORDS;
 use sift_col_am::tidbridge::TIDP_ARRAY;
@@ -252,8 +252,13 @@ fn zoneoff_filter_and_tidbridge() {
 
 #[test]
 fn shape_plans_and_dictcache_state() {
-    assert_eq!(encode_range_span(true, false, false, 0, false, false, 0), Some((SPAN_NONE, SPAN_NEVER)));
-    assert_eq!(encode_range_span(false, false, true, 10, false, false, 20), Some((20, 39)));
+    let closed_open = RangeBounds { lo_inc: true, lo: 10, hi: 20, ..RangeBounds::default() };
+    assert_eq!(RangeBounds { empty: true, ..closed_open }.span(), Some((SPAN_NONE, SPAN_NEVER)));
+    assert_eq!(closed_open.span(), Some((20, 39)));
+    assert_eq!(RangeBounds { lo_inc: false, hi_inc: true, ..closed_open }.span(), Some((21, 40)));
+    assert_eq!(RangeBounds { hi_inf: true, hi: SPAN_FIT, ..closed_open }.span(), Some((20, i64::MAX)));
+    assert_eq!(RangeBounds { hi: SPAN_FIT, ..closed_open }.span(), None);
+    assert_eq!(RangeBounds { lo: -SPAN_FIT, ..closed_open }.span(), None);
     let (node, lo, hi) = net_node(true, 0x0A00_0000, 8);
     assert!(lo <= node && node <= hi);
     assert_eq!(inet_v4_host_bits(0x0A00_0005, 24), 5);
@@ -274,8 +279,11 @@ fn shape_plans_and_dictcache_state() {
     assert_eq!(p_nsub.nalt, 2);
 
     let mut bits = [0b111u64];
-    filter_parity_bits(&[2, 3, i64::MIN], &[0, 1, 2], true, &mut bits);
+    filter_parity_bits(&[2, 3, i64::MIN], true, &mut bits);
     assert_eq!(bits[0], 0b110);
+    let mut sparse = [1u64 << 63 | 0b100, 0b1010];
+    filter_parity_bits(&[4, 5, 6, i64::MIN], false, &mut sparse);
+    assert_eq!(sparse, [0b100, 0b0010]);
     bitmap_or_into(&mut bits, &[0b001]);
     assert_eq!(bits[0], 0b111);
     bitmap_andnot_into(&mut bits, &[0b010]);

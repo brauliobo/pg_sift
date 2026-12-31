@@ -1,4 +1,6 @@
-use core::mem::size_of;
+use crate::crt::entry::pg_snap_read;
+use crate::guard::{opt_slice, opt_slice_mut};
+use sift_abi::HostSnap;
 pub use sift_pg_base::abi::engine::SiftSnapVisKey;
 #[repr(C)]
 #[derive(Default)]
@@ -13,77 +15,58 @@ pub(crate) struct PgSnapFields {
     pub(crate) xip: *const u32,
     pub(crate) subxip: *const u32,
 }
-use crate::crt::entry::pg_snap_read;
-#[inline]
-fn snap_nsub(f: &PgSnapFields) -> u32 {
-    if f.suboverflowed && !f.recovery { 0 } else { f.subxcnt.max(0) as u32 }
-}
-unsafe fn same_xids(a: *const u32, b: *const u32, n: u32) -> bool {
-    if n == 0 {
-        return true;
-    }
-    if a.is_null() || b.is_null() {
-        return false;
-    }
-    let (sa, sb) =
-        unsafe { (sift_pg_base::guard::opt_slice(a, n as usize), sift_pg_base::guard::opt_slice(b, n as usize)) };
-    sa == sb
-}
-pub unsafe fn sift_snap_vis_bytes(snap: *const sift_abi::HostSnap) -> usize {
-    if snap.is_null() {
-        return 0;
-    }
-    let mut f = PgSnapFields::default();
-    unsafe { pg_snap_read(snap, &mut f) };
-    ((f.xcnt as usize) + (snap_nsub(&f) as usize)) * size_of::<u32>()
-}
-pub unsafe fn sift_snap_vis_copy(snap: *const sift_abi::HostSnap, xids: *mut u32) -> SiftSnapVisKey {
-    unsafe {
-        let mut f = PgSnapFields::default();
+impl PgSnapFields {
+    unsafe fn read(snap: *const HostSnap) -> Self {
+        let mut fields = Self::default();
         if !snap.is_null() {
-            pg_snap_read(snap, &mut f);
+            unsafe { pg_snap_read(snap, &mut fields) };
         }
-        let nsub = snap_nsub(&f);
-        if f.xcnt > 0 && !xids.is_null() && !f.xip.is_null() {
-            sift_pg_base::guard::copy_opt(f.xip, xids, f.xcnt as usize);
-        }
-        if nsub > 0 && !xids.is_null() && !f.subxip.is_null() {
-            sift_pg_base::guard::copy_opt(f.subxip, xids.add(f.xcnt as usize), nsub as usize);
-        }
+        fields
+    }
+    fn nsub(&self) -> u32 {
+        if self.suboverflowed && !self.recovery { 0 } else { self.subxcnt.max(0) as u32 }
+    }
+    fn count(&self) -> usize {
+        self.xcnt as usize + self.nsub() as usize
+    }
+    fn xids(&self) -> (&[u32], &[u32]) {
+        unsafe { (opt_slice(self.xip, self.xcnt as usize), opt_slice(self.subxip, self.nsub() as usize)) }
+    }
+    fn key(&self, xids: *mut u32) -> SiftSnapVisKey {
         SiftSnapVisKey {
-            mvcc: f.mvcc,
-            xmin: f.xmin,
-            xmax: f.xmax,
-            xcnt: f.xcnt,
-            nsub,
-            suboverflowed: f.suboverflowed,
-            recovery: f.recovery,
+            mvcc: self.mvcc,
+            xmin: self.xmin,
+            xmax: self.xmax,
+            xcnt: self.xcnt,
+            nsub: self.nsub(),
+            suboverflowed: self.suboverflowed,
+            recovery: self.recovery,
             xids,
         }
     }
 }
-pub unsafe fn sift_snap_vis_equal(k: *const SiftSnapVisKey, snap: *const sift_abi::HostSnap) -> bool {
+pub unsafe fn sift_snap_vis_bytes(snap: *const HostSnap) -> usize {
+    size_of::<u32>() * unsafe { PgSnapFields::read(snap) }.count()
+}
+pub unsafe fn sift_snap_vis_copy(snap: *const HostSnap, xids: *mut u32) -> SiftSnapVisKey {
+    let (fields, copy) = unsafe {
+        let fields = PgSnapFields::read(snap);
+        let copy = opt_slice_mut(xids, fields.count());
+        (fields, copy)
+    };
+    let (xip, subxip) = fields.xids();
+    for (to, from) in copy.iter_mut().zip(xip.iter().chain(subxip)) {
+        *to = *from;
+    }
+    fields.key(xids)
+}
+pub unsafe fn sift_snap_vis_equal(k: *const SiftSnapVisKey, snap: *const HostSnap) -> bool {
     unsafe {
-        if k.is_null() || snap.is_null() {
+        let Some(key) = k.as_ref().filter(|key| key.mvcc) else {
             return false;
-        }
-        let key = &*k;
-        if !key.mvcc {
-            return false;
-        }
-        let mut f = PgSnapFields::default();
-        pg_snap_read(snap, &mut f);
-        if !f.mvcc
-            || key.xmin != f.xmin
-            || key.xmax != f.xmax
-            || key.xcnt != f.xcnt
-            || key.nsub != snap_nsub(&f)
-            || key.suboverflowed != f.suboverflowed
-            || key.recovery != f.recovery
-        {
-            return false;
-        }
-        same_xids(key.xids, f.xip, key.xcnt)
-            && (key.nsub == 0 || same_xids(key.xids.add(key.xcnt as usize), f.subxip, key.nsub))
+        };
+        let fields = PgSnapFields::read(snap);
+        let (xip, subxip) = fields.xids();
+        *key == fields.key(key.xids) && opt_slice(key.xids, fields.count()).strip_prefix(xip) == Some(subxip)
     }
 }

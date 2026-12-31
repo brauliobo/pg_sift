@@ -1,59 +1,88 @@
 use crate::crt::entry::{tz_is_utc, tz_local_offset, tz_next_dst};
-use crate::guard::opt_slice;
-use crate::root::host_alloc_in;
-use core::ffi::c_void;
-use core::mem::{align_of, size_of};
+use crate::guard::{opt_slice, opt_slice_mut};
+use crate::root::filter::grow_c_array;
+use core::ffi::{c_int, c_void};
 use sift_abi::HostMemCtx;
 use sift_col_am::zoneoff::{
     SECS_PER_DAY, UNIX_TO_PG_SECS, USECS_PER_DAY, USECS_PER_SEC, cover_window, floor_secs, zone_local_offset_in,
     zone_piece,
 };
+use sift_host::SiftError;
 pub use sift_pg_agg_exec::shared::sys::root_zoneoff::ZoneOff;
-fn zone_push(z: &mut ZoneOff, from: i64, off: i64) {
-    unsafe {
-        if z.n == z.cap {
-            let new_cap = if z.cap > 0 { z.cap * 2 } else { 16 };
-            let len = z.n.max(0) as usize;
-            let grew = crate::root::filter::grow_c_array(z.cxt, &mut z.from, len, new_cap as usize)
-                && crate::root::filter::grow_c_array(z.cxt, &mut z.off, len, new_cap as usize);
-            if !grew {
-                return;
-            }
-            z.cap = new_cap;
-        }
-        let idx = z.n as usize;
-        *z.from.add(idx) = from;
-        *z.off.add(idx) = off;
-        z.n += 1;
-    }
-}
-unsafe fn offset_at_secs(tz: *const c_void, unix_secs: i64) -> i64 {
+use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::alloc_typed_in;
+/// The verdict of `pg_next_dst_boundary`, the offset before the next change, and the time of that change.
+fn next_change(z: &ZoneOff, unix_secs: i64) -> (c_int, i64, i64) {
     let (mut before, mut boundary) = (0i64, 0i64);
-    let _r = unsafe { tz_next_dst(tz.cast(), unix_secs, &mut before, &mut boundary) };
-    before
+    let r = unsafe { tz_next_dst(z.tz.cast(), unix_secs, &mut before, &mut boundary) };
+    (r, before, boundary)
 }
-unsafe fn changes_after(tz: *const c_void, unix_secs: i64) -> bool {
-    unsafe {
-        let first = offset_at_secs(tz, unix_secs);
-        for quarter in 1..=4i64 {
-            if offset_at_secs(tz, unix_secs + quarter * 91 * SECS_PER_DAY) != first {
-                return true;
-            }
+fn offset_at_secs(z: &ZoneOff, unix_secs: i64) -> i64 {
+    next_change(z, unix_secs).1
+}
+fn changes_after(z: &ZoneOff, unix_secs: i64) -> bool {
+    let first = offset_at_secs(z, unix_secs);
+    (1..=4i64).any(|quarter| offset_at_secs(z, unix_secs + quarter * 91 * SECS_PER_DAY) != first)
+}
+/// The start of every piece and the offset in it.
+fn pieces(z: &ZoneOff) -> (&[i64], &[i64]) {
+    let n = z.n.max(0) as usize;
+    unsafe { (opt_slice(z.from, n), opt_slice(z.off, n)) }
+}
+fn store_pieces(z: &mut ZoneOff, pieces: &[(i64, i64)]) -> Result<(), SiftError> {
+    let n = pieces.len();
+    z.n = 0;
+    if n > z.cap as usize {
+        let cap = n.next_power_of_two().max(16);
+        if !unsafe { grow_c_array(z.cxt, &mut z.from, 0, cap) && grow_c_array(z.cxt, &mut z.off, 0, cap) } {
+            return Err(SiftError::oom("out of memory for the offsets of a time zone", ""));
         }
-        false
+        z.cap = cap as c_int;
     }
+    let (from, off) = unsafe { (opt_slice_mut(z.from, n), opt_slice_mut(z.off, n)) };
+    for ((from, off), &piece) in from.iter_mut().zip(off).zip(pieces) {
+        (*from, *off) = piece;
+    }
+    z.n = n as c_int;
+    Ok(())
+}
+fn cover(z: &mut ZoneOff, lo: i64, hi: i64) -> Result<(), SiftError> {
+    if z.n > 0 && lo >= z.lo && hi <= z.hi {
+        return Ok(());
+    }
+    let (lo, hi) = (z.lo.min(lo), z.hi.max(hi));
+    let (mut t, end) = cover_window(lo, hi);
+    let (mut pieces, mut reach) = (Vec::new(), i64::MAX);
+    loop {
+        let at = floor_secs(t) + UNIX_TO_PG_SECS;
+        let (r, before, boundary) = next_change(z, at);
+        if r < 0 {
+            break;
+        }
+        pieces.push((t, before * USECS_PER_SEC));
+        if r == 0 && changes_after(z, at) {
+            reach = t;
+        }
+        let next_t = (boundary - UNIX_TO_PG_SECS).saturating_mul(USECS_PER_SEC);
+        if r == 0 || next_t > end {
+            break;
+        }
+        t = next_t;
+    }
+    store_pieces(z, &pieces)?;
+    (z.lo, z.hi, z.reach) = (lo, hi, reach);
+    Ok(())
 }
 pub unsafe extern "C" fn zone_open(cxt: *mut HostMemCtx, tz: *const c_void) -> *mut ZoneOff {
     unsafe {
-        let z_ptr = (host_alloc_in(cxt, size_of::<ZoneOff>(), align_of::<ZoneOff>(), true)).cast::<ZoneOff>();
-        if let Some(z) = z_ptr.as_mut() {
-            z.tz = tz;
-            z.cxt = cxt;
-            z.lo = i64::MAX;
-            z.hi = i64::MIN;
-            z.reach = i64::MAX;
-        }
-        z_ptr
+        pg_global::result_out(core::ptr::null_mut(), |out| {
+            let z = alloc_typed_in::<ZoneOff>(cxt, 1, true)?;
+            (*z).tz = tz;
+            (*z).cxt = cxt;
+            ((*z).lo, (*z).hi, (*z).reach) = (i64::MAX, i64::MIN, i64::MAX);
+            *out = z;
+            Ok(())
+        })
     }
 }
 pub unsafe extern "C" fn zone_is_utc(tz: *const c_void) -> bool {
@@ -61,61 +90,25 @@ pub unsafe extern "C" fn zone_is_utc(tz: *const c_void) -> bool {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn zone_cover(z: *mut ZoneOff, lo: i64, hi: i64) {
-    unsafe {
-        let Some(z) = z.as_mut() else {
-            return;
-        };
-        if z.n > 0 && lo >= z.lo && hi <= z.hi {
-            return;
-        }
-        z.lo = z.lo.min(lo);
-        z.hi = z.hi.max(hi);
-        let (mut t, end) = cover_window(z.lo, z.hi);
-        z.n = 0;
-        z.reach = i64::MAX;
-        loop {
-            let at = floor_secs(t) + UNIX_TO_PG_SECS;
-            let (mut before, mut boundary) = (0i64, 0i64);
-            let r = tz_next_dst(z.tz.cast(), at, &mut before, &mut boundary);
-            if r < 0 {
-                break;
-            }
-            zone_push(z, t, before * USECS_PER_SEC);
-            if r == 0 && changes_after(z.tz, at) {
-                z.reach = t;
-            }
-            let next_t = (boundary - UNIX_TO_PG_SECS).saturating_mul(USECS_PER_SEC);
-            if r == 0 || next_t > end {
-                break;
-            }
-            t = next_t;
-        }
+    unsafe { pg_global::result(|| z.as_mut().map_or(Ok(()), |z| cover(z, lo, hi))) };
+}
+fn offset_at(z: &ZoneOff, t: i64) -> i64 {
+    if t >= z.reach {
+        return offset_at_secs(z, floor_secs(t) + UNIX_TO_PG_SECS) * USECS_PER_SEC;
     }
+    let (from, off) = pieces(z);
+    off.get(zone_piece(from, t)).copied().unwrap_or(0)
 }
 pub unsafe extern "C" fn zone_offset_at(z: *const ZoneOff, t: i64) -> i64 {
-    unsafe {
-        let Some(z) = z.as_ref() else {
-            return 0;
-        };
-        if t < z.reach {
-            let n = z.n.max(0) as usize;
-            let (from, off) = (opt_slice(z.from, n), opt_slice(z.off, n));
-            off.get(zone_piece(from, t)).copied().unwrap_or(0)
-        } else {
-            offset_at_secs(z.tz, floor_secs(t) + UNIX_TO_PG_SECS) * USECS_PER_SEC
-        }
+    unsafe { z.as_ref() }.map_or(0, |z| offset_at(z, t))
+}
+fn local_offset(z: &ZoneOff, local: i64) -> i64 {
+    if local.saturating_add(2 * USECS_PER_DAY) >= z.reach {
+        return unsafe { tz_local_offset(z.tz.cast(), local) };
     }
+    let (from, off) = pieces(z);
+    zone_local_offset_in(from, off, local)
 }
 pub unsafe fn zone_local_offset(z: *const ZoneOff, local: i64) -> i64 {
-    unsafe {
-        let Some(z) = z.as_ref() else {
-            return 0;
-        };
-        if local.saturating_add(2 * USECS_PER_DAY) >= z.reach {
-            return tz_local_offset(z.tz.cast(), local);
-        }
-        let n = z.n.max(0) as usize;
-        let (from, off) = (opt_slice(z.from, n), opt_slice(z.off, n));
-        zone_local_offset_in(from, off, local)
-    }
+    unsafe { z.as_ref() }.map_or(0, |z| local_offset(z, local))
 }
