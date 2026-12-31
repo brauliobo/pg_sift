@@ -5,7 +5,7 @@
 
 setup
 {
-	CREATE TABLE ire_t (id int) WITH (fillfactor = 90);
+	CREATE TABLE ire_t (id int);
 	CREATE INDEX ire_t_col ON ire_t USING sift_col (id);
 	CREATE TABLE ire_gate ();
 }
@@ -16,13 +16,13 @@ teardown
 }
 
 session s1
-step s1alter	{ BEGIN; LOCK TABLE ire_gate; ALTER TABLE ire_t SET (fillfactor = 80); SET LOCAL lock_timeout = '500ms'; }
+step s1drop		{ BEGIN; LOCK TABLE ire_gate; DROP INDEX ire_t_col; SET LOCAL lock_timeout = '500ms'; }
 step s1commit	{ COMMIT; }
-step s1look		{ SELECT reloptions FROM pg_class WHERE relname = 'ire_t'; }
+step s1look		{ SELECT count(*) AS indexes FROM pg_class WHERE relname = 'ire_t_col'; }
 
 session s2
 step s2lock		{ BEGIN; LOCK TABLE pg_catalog.pg_index IN ACCESS EXCLUSIVE MODE; }
 step s2free		{ LOCK TABLE ire_gate; COMMIT; }
 
-permutation s1alter s2lock s1commit(*) s2free(s1commit) s1look
-permutation s1alter s1commit s1look
+permutation s1drop s2lock s1commit(*) s2free(s1commit) s1look
+permutation s1drop s1commit s1look

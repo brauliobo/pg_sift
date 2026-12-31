@@ -1,26 +1,26 @@
 Parsed test spec with 2 sessions
 
-starting permutation: s1alter s2lock s1commit s2free s1look
-step s1alter: BEGIN; LOCK TABLE ire_gate; ALTER TABLE ire_t SET (fillfactor = 80); SET LOCAL lock_timeout = '500ms';
+starting permutation: s1drop s2lock s1commit s2free s1look
+step s1drop: BEGIN; LOCK TABLE ire_gate; DROP INDEX ire_t_col; SET LOCAL lock_timeout = '500ms';
 step s2lock: BEGIN; LOCK TABLE pg_catalog.pg_index IN ACCESS EXCLUSIVE MODE;
 step s1commit: COMMIT; <waiting ...>
 step s2free: LOCK TABLE ire_gate; COMMIT; <waiting ...>
 step s1commit: <... completed>
 ERROR:  canceling statement due to lock timeout
 step s2free: <... completed>
-step s1look: SELECT reloptions FROM pg_class WHERE relname = 'ire_t';
-reloptions     
----------------
-{fillfactor=90}
+step s1look: SELECT count(*) AS indexes FROM pg_class WHERE relname = 'ire_t_col';
+indexes
+-------
+      1
 (1 row)
 
 
-starting permutation: s1alter s1commit s1look
-step s1alter: BEGIN; LOCK TABLE ire_gate; ALTER TABLE ire_t SET (fillfactor = 80); SET LOCAL lock_timeout = '500ms';
+starting permutation: s1drop s1commit s1look
+step s1drop: BEGIN; LOCK TABLE ire_gate; DROP INDEX ire_t_col; SET LOCAL lock_timeout = '500ms';
 step s1commit: COMMIT;
-step s1look: SELECT reloptions FROM pg_class WHERE relname = 'ire_t';
-reloptions     
----------------
-{fillfactor=80}
+step s1look: SELECT count(*) AS indexes FROM pg_class WHERE relname = 'ire_t_col';
+indexes
+-------
+      0
 (1 row)
 
