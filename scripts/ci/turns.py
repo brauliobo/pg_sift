@@ -15,6 +15,9 @@ select reads CANDIDATES (the regex of the tests of these versions, `compatpush` 
 """
 import argparse, json, os, re, subprocess, sys, tempfile, zlib
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../bench/steps'))
+import tmpfs  # noqa: E402,F401  (tempfile on tmpfs)
+
 ENTRIES = {'pg17-x86_64': 'PostgreSQL 17', 'pg19-x86_64': 'PostgreSQL 19', 'pg18-arm64': 'PostgreSQL 18 on AArch64'}
 TURNS = 3
 VERSION_FILES = re.compile(r'^(rust/crates/sift-pg-sys/|postgres/(shim\.c|pg_sys[^/]*|rt/guard\.c)$|scripts/build/|scripts/ci/build\.sh$|Makefile$|rust/crates/[^/]+/build\.rs$)')

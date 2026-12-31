@@ -97,6 +97,7 @@ script:bench/preagg-cell-cost.sh	60	200	one stock cluster, 4,096 rows x 3 code c
 script:bench/pdtm.py	600	1000	the profiler of wait-profile.sh: a profiled test or job runs under its own row too; --selftest: no cluster, 0.4 s
 script:ci/focus-gen.sh	1800	3000	gcov run of the regression tests to cut scripts/focus/NAME.tsv; -
 script:compat/make-fixture.sh	900	1500	-
+script:compat/part-fixtures.sh	300	500	one database in a running cluster with a small table for each kind of part; run by hand to change the fixtures
 script:build/wt-tmpfs.sh	60	10	--selftest: a throwaway repository, two checkouts, a prune of throwaway roots, no cluster: 2 s
 script:build/tmpfs-reap.py	60	10	--selftest: throwaway build, segment and template directories and a few idle children, no cluster: 1.5 s
 script:test/lifecycle-results.sh	60	10	selftest with fake harness stubs and no cluster: 1 s

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # tap: pooled
 # A session gives the memory of a large statement back once it runs small ones: no other statement of the session has to be large.
+((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 plan 3
@@ -20,7 +21,7 @@ session() {
 		$1;
 		\\o
 		$resident \\gset large_
-		SELECT pg_sleep(16) \\gset
+		SELECT pg_sleep(16) /* # sleep-ok: the session looks at its unused memory at most every 15 s */ \\gset
 		\\o /dev/null
 		SELECT count(*) FROM facts WHERE tenant_id = 5;
 		SELECT count(*) FROM facts WHERE tenant_id = 6;

@@ -5,6 +5,7 @@
 #
 # The C standard is fixed: with that of a newer compiler 17 would declare its own bool.
 # Directory: $SIFT_PG_CACHE (default ${XDG_CACHE_HOME:-~/.cache}/sift/pg)/<major>.0-headers. Needs: curl, bzip2, a C compiler, make, perl.
+((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -euo pipefail
 declare -A SHA256=(
 	[17]=7e276131c0fdd6b62588dbad9b3bb24b8c3498d5009328dba59af16e819109de
