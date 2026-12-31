@@ -714,13 +714,19 @@ pub fn compile_sort_key_impl(
     }
     let rel = plan_rel_impl(p)?;
     let no_xseed = unsafe { (*p).xseed.is_null() };
-    let ok = (no_xseed && crate::plan::qual::jsonb::eval::bind_json_column(5, (&raw const rel).cast(), e, k.cast())?)
-        || cols_api::read_of_rs(p.cast(), e, false, k.cast())?
-        || compile_bin(p, e, k)?
-        || cols_api::derived_col_rs(p.cast(), e, true, k.cast())?
-        || cols_api::pg_derived_col_rs(p.cast(), e, true, k.cast())?
-        || (base_type_oid(expr_type_mod_coll(e)?.0)? == NUMERICOID
-            && cols_api::plan_column_rs(p.cast(), e, true, k.cast())?);
+    let json_col =
+        if no_xseed { crate::plan::qual::jsonb::eval::bind_json_column(5, (&raw const rel).cast(), e)? } else { None };
+    let ok = if let Some(col) = json_col {
+        unsafe { *k.cast::<sift_pg_agg_abi::core_expr_str::CSiftAggCol>() = col };
+        true
+    } else {
+        cols_api::read_of_rs(p.cast(), e, false, k.cast())?
+            || compile_bin(p, e, k)?
+            || cols_api::derived_col_rs(p.cast(), e, true, k.cast())?
+            || cols_api::pg_derived_col_rs(p.cast(), e, true, k.cast())?
+            || (base_type_oid(expr_type_mod_coll(e)?.0)? == NUMERICOID
+                && cols_api::plan_column_rs(p.cast(), e, true, k.cast())?)
+    };
     if ok {
         let cs = if value != source { source } else { e };
         unsafe { (*k).collid = expr_type_mod_coll(cs)?.2 };

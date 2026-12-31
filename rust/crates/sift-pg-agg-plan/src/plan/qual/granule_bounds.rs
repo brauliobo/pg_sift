@@ -374,66 +374,66 @@ fn zero_range() -> CSiftAggRange {
     }
 }
 fn ranges_of(c: &BoundCtx, raw_d: *const sift_abi::PgNode, out: &mut CSiftAggRangeSet) -> Result<bool, SiftError> {
-    unsafe {
-        let d = unwrap_rinfo(raw_d)?;
-        let tag = pg_fields::tag(d as *const _);
-        if tag == 6 && native_ast::bool_kind(d as *const _) == 1 {
-            let args = crate::pg::u64_const::<sift_abi::PgNode>(native_ast::bool_args(d as *const _));
-            for item in crate::plan::node::pg_list_ptrs(args.cast()) {
-                if !ranges_of(c, item, out)? {
-                    return Ok(false);
-                }
-            }
-            return Ok(true);
-        }
-        if tag == 9 {
-            let Some((var, vals, cnt)) = scalar_array_ints(c, d)? else {
+    let d = unwrap_rinfo(raw_d)?;
+    let tag = pg_fields::tag(d);
+    if tag == 6 && native_ast::bool_kind(d) == 1 {
+        let args = crate::pg::u64_const::<sift_abi::PgList>(native_ast::bool_args(d));
+        for i in 0..(pg_fields::length(args) as i64) {
+            let item = pg_fields::nth(args, i).cast_const();
+            if !ranges_of(c, item, out)? {
                 return Ok(false);
-            };
-            let values = sift_pg_base::guard::opt_slice(vals, cnt);
-            if (out.nranges as usize) + cnt > SIFT_AGG_MAX_RANGES {
-                let mut r = zero_range();
-                if cnt > 0 {
-                    let (lo, hi) = (values[0], values[cnt - 1]);
-                    bound_add(c, var, &mut r.bound, &mut r.nbounds, true, lo, true, hi)?;
-                }
-                return Ok(range_add(out, &r));
             }
-            for &v in values {
-                let mut r = zero_range();
-                bound_add(c, var, &mut r.bound, &mut r.nbounds, true, v, true, v)?;
-                if !range_add(out, &r) {
-                    return Ok(false);
-                }
-            }
-            return Ok(true);
         }
-        let mut r = zero_range();
-        let is_and = tag == 6 && native_ast::bool_kind(d as *const _) == 0;
-        let mut items = Vec::new();
-        if is_and {
-            let args = crate::pg::u64_const::<sift_abi::PgNode>(native_ast::bool_args(d as *const _));
-            for item in crate::plan::node::pg_list_ptrs(args.cast()) {
-                items.push(item as *const sift_abi::PgNode);
-            }
-        } else {
-            items.push(d);
-        }
-        for arg in items {
-            if pg_fields::tag(arg as *const _) == 7 {
-                let nt = native_ast::null_test(arg as *const _);
-                let nt_type = nt & 0xff;
-                let argisrow = (nt >> 8) != 0;
-                let inner = crate::pg::u64_const::<sift_abi::PgNode>(native_ast::null_arg(arg as *const _));
-                if nt_type == 0 && !argisrow && pg_fields::tag(inner as *const _) == 1 {
-                    bound_add(c, inner, &mut r.bound, &mut r.nbounds, false, 0, false, 0)?;
-                    continue;
-                }
-            }
-            bounds_of_res(c, arg, &mut r.bound, &mut r.nbounds)?;
-        }
-        Ok(range_add(out, &r))
+        return Ok(true);
     }
+    if tag == 9 {
+        let Some((var, vals, cnt)) = scalar_array_ints(c, d)? else {
+            return Ok(false);
+        };
+        // SAFETY: `scalar_array_ints` allocated `cnt` sorted `i64` values at `vals`.
+        let values = unsafe { sift_pg_base::guard::opt_slice(vals, cnt) };
+        if (out.nranges as usize) + cnt > SIFT_AGG_MAX_RANGES {
+            let mut r = zero_range();
+            if cnt > 0 {
+                let (lo, hi) = (values[0], values[cnt - 1]);
+                bound_add(c, var, &mut r.bound, &mut r.nbounds, true, lo, true, hi)?;
+            }
+            return Ok(range_add(out, &r));
+        }
+        for &v in values {
+            let mut r = zero_range();
+            bound_add(c, var, &mut r.bound, &mut r.nbounds, true, v, true, v)?;
+            if !range_add(out, &r) {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+    let mut r = zero_range();
+    let is_and = tag == 6 && native_ast::bool_kind(d) == 0;
+    let mut items = Vec::new();
+    if is_and {
+        let args = crate::pg::u64_const::<sift_abi::PgList>(native_ast::bool_args(d));
+        for i in 0..(pg_fields::length(args) as i64) {
+            items.push(pg_fields::nth(args, i).cast_const());
+        }
+    } else {
+        items.push(d);
+    }
+    for arg in items {
+        if pg_fields::tag(arg) == 7 {
+            let nt = native_ast::null_test(arg);
+            let nt_type = nt & 0xff;
+            let argisrow = (nt >> 8) != 0;
+            let inner = crate::pg::u64_const::<sift_abi::PgNode>(native_ast::null_arg(arg));
+            if nt_type == 0 && !argisrow && pg_fields::tag(inner) == 1 {
+                bound_add(c, inner, &mut r.bound, &mut r.nbounds, false, 0, false, 0)?;
+                continue;
+            }
+        }
+        bounds_of_res(c, arg, &mut r.bound, &mut r.nbounds)?;
+    }
+    Ok(range_add(out, &r))
 }
 fn range_set_of(
     keep: *mut sift_abi::PgNode,

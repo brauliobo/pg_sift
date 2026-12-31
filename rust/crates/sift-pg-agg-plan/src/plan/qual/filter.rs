@@ -65,8 +65,8 @@ pub fn conjuncts_impl(clause: *mut sift_abi::PgNode) -> Result<*mut sift_abi::Pg
     }
     run_ql(39, &[clause as usize as u64])
 }
-fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
-    let ap = unsafe { &mut *p };
+fn fast_plain_btree_quals(ap: &mut CAggPlan) -> Result<bool, SiftError> {
+    let p: *mut CAggPlan = ap;
     let r0 = nodes::relation(ap.rel.cast());
     let relid = (r0[0] & 0xFFFF) as u32;
     let reloptkind = ((r0[0] >> 16) & 0xFF) as u32;
@@ -182,10 +182,11 @@ fn fast_plain_btree_quals(p: *mut CAggPlan) -> Result<bool, SiftError> {
     Ok(true)
 }
 pub fn compile_quals_impl(p: *mut CAggPlan) -> Result<bool, SiftError> {
-    if fast_plain_btree_quals(p)? {
+    // SAFETY: `p` is a live `CAggPlan` passed by planner compilation.
+    if fast_plain_btree_quals(unsafe { &mut *p })? {
         return Ok(true);
     }
-    Ok(!run_ql(41, &[(p.cast::<c_void>()) as usize as u64])?.is_null())
+    Ok(!run_ql(41, &[p.cast::<c_void>() as usize as u64])?.is_null())
 }
 pub unsafe extern "C" fn sift_agg_doc_present_var(
     p: *const CAggPlan,
@@ -217,7 +218,7 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
             {
                 return Ok(0);
             }
-            let leaf = present_leaf_rs(p, a_out)?;
+            let leaf = present_leaf_rs(ap, a_out)?;
             if leaf < 0 {
                 return Ok(0);
             }

@@ -18,6 +18,7 @@ use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::core_filter_eval::{CSiftClause, CSiftPred, CSiftPredStr, CSiftPredValue};
 use sift_pg_base::guard;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::shred::SiftLikeNeedle;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -50,20 +51,22 @@ impl FBuild {
         }
         Ok(())
     }
-    fn fcol_idx(&mut self, var: *mut PgNode) -> Result<c_int, SiftError> {
+    fn fcol_idx(&mut self, var: PgRef<'_, PgNode>) -> Result<c_int, SiftError> {
+        let var_p = var.as_ptr().cast_const();
+        let vp = pg_fields::var_info(var_p);
+        let varattno = ((vp >> 16) & 0xffff) as i16 as i32;
+        let vartype = pg_fields::var_type(var_p) as u32;
+        let vartypmod = native_ast::typmod(var_p)? as i32;
+        let mut col = CSiftAggCol::default();
+        let _ = ast::spec_column(
+            self.spec.cast(),
+            u64::from(vartype),
+            vartypmod as u32 as u64,
+            (&mut col as *mut CSiftAggCol).cast(),
+            i64::from(varattno),
+        )?;
+        // SAFETY: `self.fcol` and `self.nfcols` point to live `CSiftAggCol` array and count owned by `bind_clause`.
         unsafe {
-            let vp = pg_fields::var_info(var.cast_const());
-            let varattno = ((vp >> 16) & 0xffff) as i16 as i32;
-            let vartype = pg_fields::var_type(var.cast_const()) as u32;
-            let vartypmod = native_ast::typmod(var.cast_const())? as i32;
-            let mut col = CSiftAggCol::default();
-            let _ = ast::spec_column(
-                self.spec.cast(),
-                u64::from(vartype),
-                vartypmod as u32 as u64,
-                (&mut col as *mut CSiftAggCol).cast(),
-                i64::from(varattno),
-            )?;
             let nf = (*self.nfcols) as usize;
             for i in 0..nf {
                 let existing = self.fcol.add(i);
@@ -169,21 +172,26 @@ impl FBuild {
         p.set.n = 0;
         p.set.has_nan = false;
     }
-    fn pred_in(&mut self, sa: *mut PgNode, p: &mut CSiftPred) -> Result<bool, SiftError> {
+    fn pred_in(&mut self, sa: PgRef<'_, PgNode>, p: &mut CSiftPred) -> Result<bool, SiftError> {
+        let sa_p = sa.as_ptr().cast_const();
+        // SAFETY: `self` fields and `sa` are live PG planner/executor nodes during `bind_clause`.
         unsafe {
-            let hdr = native_ast::scalar_op(sa.cast_const());
+            let hdr = native_ast::scalar_op(sa_p);
             let opno = hdr as u32;
             let use_or = (hdr >> 32) != 0;
-            let args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(sa.cast_const()));
+            let args = crate::pg::u64_ptr::<PgList>(native_ast::scalar_args(sa_p));
             if pg_fields::length(args.cast_const()) != 2 {
                 return Ok(false);
             }
             let arg0 = pg_fields::nth(args.cast_const(), 0).cast::<PgNode>();
             let arg1 = pg_fields::nth(args.cast_const(), 1).cast::<PgNode>();
+            let Some(arg0_ref) = PgRef::from_raw(arg0) else {
+                return Ok(false);
+            };
             if pg_fields::tag(arg0.cast_const()) != TAG_VAR {
                 return Ok(false);
             }
-            p.vec = self.fcol_idx(arg0)?;
+            p.vec = self.fcol_idx(arg0_ref)?;
             if p.vec < 0 {
                 return Ok(false);
             }
@@ -332,20 +340,25 @@ impl FBuild {
             Ok(true)
         }
     }
-    fn add_pred(&mut self, q: *mut PgNode, mut grp: c_int, out: &mut CSiftClause) -> Result<bool, SiftError> {
+    fn add_pred(&mut self, q: PgRef<'_, PgNode>, mut grp: c_int, out: &mut CSiftClause) -> Result<bool, SiftError> {
+        let q_p = q.as_ptr();
+        // SAFETY: `self` fields and `q` are live PG nodes during `bind_clause`.
         unsafe {
-            let tag = pg_fields::tag(q.cast_const());
+            let tag = pg_fields::tag(q_p.cast_const());
             if tag == TAG_BOOLEXPR {
-                if (native_ast::bool_kind(q.cast_const()) as u32) != OR_EXPR {
+                if (native_ast::bool_kind(q_p.cast_const()) as u32) != OR_EXPR {
                     return Ok(false);
                 }
                 if grp == 0 {
                     self.ngroups += 1;
                     grp = self.ngroups;
                 }
-                let args = crate::pg::u64_ptr::<PgList>(native_ast::bool_args(q.cast_const()));
+                let args = crate::pg::u64_ptr::<PgList>(native_ast::bool_args(q_p.cast_const()));
                 for arm in sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(args.cast()) {
-                    if !self.add_pred(arm.cast(), grp, out)? {
+                    let Some(arm_ref) = PgRef::from_raw(arm) else {
+                        return Ok(false);
+                    };
+                    if !self.add_pred(arm_ref, grp, out)? {
                         return Ok(false);
                     }
                 }
@@ -359,15 +372,18 @@ impl FBuild {
             pred.group = grp;
             let mut ok = false;
             if tag == TAG_OPEXPR {
-                let opno = pg_fields::operator(q.cast_const()) as u32;
-                let opcode = native_ast::opcode(q.cast_const())? as u32;
-                let args = pg_fields::op_args(q.cast_const());
+                let opno = pg_fields::operator(q_p.cast_const()) as u32;
+                let opcode = native_ast::opcode(q_p.cast_const())? as u32;
+                let args = pg_fields::op_args(q_p.cast_const());
                 let nargs = pg_fields::length(args.cast_const());
                 if opcode == F_TEXTLIKE {
                     if nargs == 2 {
                         let a0 = pg_fields::nth(args.cast_const(), 0).cast::<PgNode>();
                         let a1 = pg_fields::nth(args.cast_const(), 1).cast::<PgNode>();
-                        if pg_fields::tag(a0.cast_const()) == TAG_VAR && pg_fields::tag(a1.cast_const()) == TAG_CONST {
+                        if let Some(a0_ref) = PgRef::from_raw(a0)
+                            && pg_fields::tag(a0.cast_const()) == TAG_VAR
+                            && pg_fields::tag(a1.cast_const()) == TAG_CONST
+                        {
                             let vtype = pg_fields::var_type(a0.cast_const()) as u32;
                             let ci = pg_fields::const_info(a1.cast_const());
                             let ctype = ci as u32;
@@ -388,7 +404,7 @@ impl FBuild {
                                     pred.kind = SPK_STR;
                                     pred.s.bytes = lit;
                                     pred.needle = SiftLikeNeedle::from_raw(lit, pred.s.len, false);
-                                    pred.vec = self.fcol_idx(a0)?;
+                                    pred.vec = self.fcol_idx(a0_ref)?;
                                     ok = pred.vec >= 0;
                                 }
                             }
@@ -397,8 +413,10 @@ impl FBuild {
                 } else if nargs == 2 {
                     let a0 = pg_fields::nth(args.cast_const(), 0).cast::<PgNode>();
                     let a1 = pg_fields::nth(args.cast_const(), 1).cast::<PgNode>();
-                    if pg_fields::tag(a0.cast_const()) == TAG_VAR {
-                        pred.vec = self.fcol_idx(a0)?;
+                    if let Some(a0_ref) = PgRef::from_raw(a0)
+                        && pg_fields::tag(a0.cast_const()) == TAG_VAR
+                    {
+                        pred.vec = self.fcol_idx(a0_ref)?;
                         if pred.vec >= 0
                             && let Some(fop) = Self::filter_op(opno)?
                         {
@@ -434,19 +452,22 @@ impl FBuild {
             } else if tag == TAG_SAOP {
                 ok = self.pred_in(q, &mut pred)?;
             } else if tag == TAG_NULLTEST {
-                let nf = native_ast::null_test(q.cast_const());
+                let nf = native_ast::null_test(q_p.cast_const());
                 let ntt = (nf & 0xff) as u32;
                 let isrow = ((nf >> 8) & 1) != 0;
-                let arg = crate::pg::node_ptr(native_ast::null_arg(q.cast_const()));
-                if !isrow && pg_fields::tag(arg.cast_const()) == TAG_VAR {
-                    pred.vec = self.fcol_idx(arg)?;
+                let arg = crate::pg::node_ptr(native_ast::null_arg(q_p.cast_const()));
+                if !isrow
+                    && let Some(arg_ref) = PgRef::from_raw(arg)
+                    && pg_fields::tag(arg.cast_const()) == TAG_VAR
+                {
+                    pred.vec = self.fcol_idx(arg_ref)?;
                     if pred.vec >= 0 {
                         pred.op = if ntt == IS_NULL_TEST { SPO_IS_NULL } else { SPO_NOT_NULL };
                         ok = true;
                     }
                 }
             } else if tag == TAG_BOOLTEST {
-                let bi = ast::booleantest_arg_fields(q.cast())?;
+                let bi = ast::booleantest_arg_fields(q_p.cast())?;
                 let btt = bi.0 as u32;
                 let arg = crate::pg::node_ptr(bi.1);
                 if btt == BOOL_IS_TRUE && pg_fields::tag(arg.cast_const()) == TAG_CONST {
@@ -502,10 +523,15 @@ impl FBuild {
             Ok(true)
         }
     }
-    fn build_clause(&mut self, quals: *mut PgList, out: &mut CSiftClause) -> Result<bool, SiftError> {
+    fn build_clause(&mut self, quals: *const PgList, out: &mut CSiftClause) -> Result<bool, SiftError> {
         *out = FromZeros::new_zeroed();
-        for q in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(quals.cast()) } {
-            if !self.add_pred(q.cast(), 0, out)? {
+        for i in 0..(pg_fields::length(quals) as i64) {
+            let q = pg_fields::nth(quals, i);
+            // SAFETY: elements of `quals` are live PG expression nodes.
+            let Some(q_ref) = (unsafe { PgRef::from_raw(q) }) else {
+                return Ok(false);
+            };
+            if !self.add_pred(q_ref, 0, out)? {
                 return Ok(false);
             }
         }
@@ -524,13 +550,13 @@ pub fn bind_clause(
     source: ParamSource,
     cx: *mut sift_abi::PgNode,
     quals: *const sift_abi::PgNode,
-    spec_ptr: *mut CSiftAggSpec,
-    out_ptr: *mut CSiftClause,
+    spec: &mut CSiftAggSpec,
+    out: &mut CSiftClause,
     extra_a: *mut sift_abi::PgNode,
     extra_b: *mut sift_abi::PgNode,
     allow_unbound: bool,
 ) -> Result<bool, SiftError> {
-    let (spec, out) = unsafe { (&mut *spec_ptr, &mut *out_ptr) };
+    let spec_ptr: *mut CSiftAggSpec = spec;
     let (mut local_fc, mut local_nf) = (spec.fcol, spec.nfcols);
     let mut b = if matches!(source, ParamSource::Detached) {
         FBuild {
@@ -563,7 +589,7 @@ pub fn bind_clause(
             canon: if matches!(source, ParamSource::None | ParamSource::Planner) { extra_a } else { ptr::null_mut() },
         }
     };
-    b.build_clause(quals as *mut _, out)
+    b.build_clause(quals.cast(), out)
 }
 pub fn filter_as_case(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     let args = pg_fields::agg_args(a.cast_const()).cast::<PgList>();

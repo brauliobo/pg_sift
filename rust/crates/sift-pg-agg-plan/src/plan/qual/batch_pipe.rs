@@ -23,6 +23,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_filter_eval;
 use sift_pg_agg_abi::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec, CSiftVecParts};
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 #[derive(Debug)]
@@ -101,7 +102,11 @@ impl QualPipeHost for S1QualPipeHost {
         Ok(true)
     }
     fn bq_add_step(&self, clause: u64) -> Result<(), SiftError> {
-        let bq = unsafe { &mut *self.bq };
+        // SAFETY: `self.bq` and `self.cx` are live for the duration of `run_bq_open`.
+        let (bq, cx) = unsafe {
+            let cx = PgRef::from_raw(self.cx).ok_or_else(|| SiftError::invalid("sift: null batch qual context"))?;
+            (&mut *self.bq, cx)
+        };
         let ql = ast::single_item_list(clause)?;
         let out = crate::plan::s1::qual::qual_context_zero(self.cx, crate::pg::node_ptr(clause), bq.in_ptr.cast())?;
         let step_ptr = crate::pg::node_ptr(out.0);
@@ -112,7 +117,8 @@ impl QualPipeHost for S1QualPipeHost {
             ptr::null_mut()
         };
         let pg = if vx_ptr.is_null() {
-            pgqual_open(self.cx, crate::pg::node_ptr(ql), bq.in_ptr.cast(), ptr::null_mut())?
+            // SAFETY: `bq.in_ptr` is the live `CSiftAggInput` copy owned by `bq`.
+            pgqual_open(cx, crate::pg::node_ptr(ql), unsafe { &mut *bq.in_ptr }, None)?
         } else {
             ptr::null_mut()
         };
@@ -124,7 +130,8 @@ impl QualPipeHost for S1QualPipeHost {
         Ok(())
     }
     fn bq_machine_runs_one(&self, clause: u64) -> Result<bool, SiftError> {
-        bq_machine_runs(unsafe { (&*self.bq).in_ptr.cast() }, clause)
+        // SAFETY: `self.bq` and `(*self.bq).in_ptr` are live during `run_bq_open`.
+        bq_machine_runs(unsafe { &*(*self.bq).in_ptr }, clause)
     }
     fn bq_machine_open_slice(&self, clauses: &[u64]) -> Result<bool, SiftError> {
         let bq = unsafe { &mut *self.bq };
@@ -148,15 +155,21 @@ impl QualPipeHost for S1QualPipeHost {
         Ok(ok)
     }
     fn bq_finish_open(&self, pg: &[u64], needs_exec: &[u64]) -> Result<(), SiftError> {
-        let bq = unsafe { &mut *self.bq };
+        // SAFETY: `self.bq`, `self.cx`, and `(*self.bq).in_ptr` are live during `run_bq_open`.
+        let (bq, cx, inp) = unsafe {
+            let cx = PgRef::from_raw(self.cx).ok_or_else(|| SiftError::invalid("sift: null batch qual context"))?;
+            let bq = &mut *self.bq;
+            let inp = &mut *bq.in_ptr;
+            (bq, cx, inp)
+        };
         if !pg.is_empty() {
-            bq.pg = pgqual_open(self.cx, crate::pg::node_ptr(pg_list(pg)?), bq.in_ptr.cast(), ptr::null_mut())?;
+            bq.pg = pgqual_open(cx, crate::pg::node_ptr(pg_list(pg)?), inp, None)?;
         }
         if !needs_exec.is_empty() {
-            if self.prepared.is_null() {
-                return Err(SiftError::invalid("missing prepared batch quals needing executor"));
-            }
-            bq.pgx = pgqual_open(self.cx, crate::pg::node_ptr(pg_list(needs_exec)?), bq.in_ptr.cast(), self.prepared)?;
+            // SAFETY: `self.prepared` is a live prepared expression (or null).
+            let prep = unsafe { PgRef::from_raw(self.prepared) }
+                .ok_or_else(|| SiftError::invalid("missing prepared batch quals needing executor"))?;
+            bq.pgx = pgqual_open(cx, crate::pg::node_ptr(pg_list(needs_exec)?), inp, Some(prep))?;
         }
         Ok(())
     }
@@ -192,8 +205,8 @@ impl QualPipeHost for S1QualPipeHost {
                         crate::plan::qual::clause::ParamSource::None,
                         cur_cx,
                         crate::pg::u64_const::<sift_abi::PgNode>(ql),
-                        self.spec,
-                        &raw mut sc,
+                        spec,
+                        &mut sc,
                         ptr::null_mut(),
                         ptr::null_mut(),
                         false,
@@ -222,7 +235,8 @@ impl QualPipeHost for S1QualPipeHost {
             let batch = native_ast::copy(clause as *const _)?;
             let batch_p = crate::pg::node_ptr(batch);
             let _ = crate::plan::s1::qual::change_vars(batch_p, self.relid, SIFT_AGG_BQ_RELID)?;
-            if self.root.is_null() || bq_plan_ok(self.root, self.split_in.cast(), batch)? {
+            // SAFETY: `self.split_in` points to live `CSiftAggInput` during `run_split_quals`.
+            if self.root.is_null() || bq_plan_ok(self.root, unsafe { &*self.split_in.cast() }, batch)? {
                 let _ = crate::plan::s1::qual::append(self.split_out, batch_p)?;
                 return Ok(2);
             }
@@ -346,75 +360,76 @@ fn vexpr_filter_call(
     )? as u16)
 }
 pub fn bq_open(
-    cx: *mut sift_abi::PgNode,
+    cx: PgRef<'_, sift_abi::PgNode>,
     quals: u64,
-    in_ptr: *mut sift_abi::PgNode,
+    inp: &CSiftAggInput,
     col_fn: *mut sift_abi::PgNode,
     arg: *mut sift_abi::PgNode,
-    prepared: *mut CSiftAggPgExpr,
+    prepared: Option<PgRef<'_, CSiftAggPgExpr>>,
     ordered: bool,
 ) -> Result<*mut RustBq, SiftError> {
-    unsafe {
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let in_copy = crate::plan::host::pg::context_alloc(cx, size_of::<CSiftAggInput>() as u64)?;
-        *in_copy.cast::<CSiftAggInput>() = *in_ptr.cast::<CSiftAggInput>();
-        let bq_raw = Box::into_raw(Box::new(RustBq {
-            vx_ptr: ptr::null_mut(),
-            has_vx: false,
-            steps: Vec::new(),
-            pg: ptr::null_mut(),
-            pgx: ptr::null_mut(),
-            texts: Vec::new(),
-            first_unsafe: 0,
-            end_unsafe: 0,
-            vexpr_ctx: ptr::null_mut(),
-            in_ptr: in_copy.cast(),
-            src: Vec::new(),
-            col: Vec::new(),
-            narrow: Vec::new(),
-        }));
-        let host = S1QualPipeHost {
-            cx,
-            bq: bq_raw,
-            prepared,
-            index: ptr::null_mut(),
-            spec: ptr::null_mut(),
-            allow_ext_where: false,
-            root: ptr::null_mut(),
-            relid: 0,
-            params: ptr::null_mut(),
-            split_in: ptr::null_mut(),
-            split_out: ptr::null_mut(),
-        };
-        run_bq_open(&host, quals, ordered)?;
-        let bq = &mut *bq_raw;
-        bq.vexpr_ctx = crate::plan::s1::qual::vexpr_ctx_new(cx)?;
-        let inp_ref = &*in_copy.cast::<CSiftAggInput>();
-        let ncols = inp_ref.ncols as usize;
-        bq.src.resize(ncols, ptr::null());
-        bq.col.resize(ncols, FromZeros::new_zeroed());
-        bq.narrow.resize(ncols, ptr::null_mut());
-        for i in 0..ncols {
-            let ci = crate::plan::s1::qual::pipe_column(in_copy, i as u64, col_fn, arg)?;
-            if ci.is_null() {
-                return Err(SiftError::invalid("the scan decodes the columns of its batch quals"));
-            }
-            bq.src[i] = ci.cast();
-            if inp_ref.col[i].r#type == SVEC_I32 {
-                let bytes = (SIFT_VEC_LEN * size_of::<i32>() + SIFT_VEC_PAD) as u64;
-                bq.narrow[i] = crate::plan::host::pg::aligned(cx, bytes, 64, 0)?.cast();
-            }
+    let cx_p = cx.as_ptr();
+    // SAFETY: `cx` is a live PostgreSQL `MemoryContext`.
+    let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_p.cast()) };
+    let in_copy = crate::plan::host::pg::context_alloc(cx_p, size_of::<CSiftAggInput>() as u64)?;
+    // SAFETY: `in_copy` was just allocated with `size_of::<CSiftAggInput>()` bytes.
+    unsafe { *in_copy.cast::<CSiftAggInput>() = *inp };
+    let bq_raw = Box::into_raw(Box::new(RustBq {
+        vx_ptr: ptr::null_mut(),
+        has_vx: false,
+        steps: Vec::new(),
+        pg: ptr::null_mut(),
+        pgx: ptr::null_mut(),
+        texts: Vec::new(),
+        first_unsafe: 0,
+        end_unsafe: 0,
+        vexpr_ctx: ptr::null_mut(),
+        in_ptr: in_copy.cast(),
+        src: Vec::new(),
+        col: Vec::new(),
+        narrow: Vec::new(),
+    }));
+    let host = S1QualPipeHost {
+        cx: cx_p,
+        bq: bq_raw,
+        prepared: prepared.map_or(ptr::null_mut(), PgRef::as_ptr),
+        index: ptr::null_mut(),
+        spec: ptr::null_mut(),
+        allow_ext_where: false,
+        root: ptr::null_mut(),
+        relid: 0,
+        params: ptr::null_mut(),
+        split_in: ptr::null_mut(),
+        split_out: ptr::null_mut(),
+    };
+    run_bq_open(&host, quals, ordered)?;
+    // SAFETY: `bq_raw` and `in_copy` were just allocated and are uniquely accessible here.
+    let (bq, inp_ref) = unsafe { (&mut *bq_raw, &*in_copy.cast::<CSiftAggInput>()) };
+    bq.vexpr_ctx = crate::plan::s1::qual::vexpr_ctx_new(cx_p)?;
+    let ncols = inp_ref.ncols as usize;
+    bq.src.resize(ncols, ptr::null());
+    bq.col.resize(ncols, FromZeros::new_zeroed());
+    bq.narrow.resize(ncols, ptr::null_mut());
+    for i in 0..ncols {
+        let ci = crate::plan::s1::qual::pipe_column(in_copy, i as u64, col_fn, arg)?;
+        if ci.is_null() {
+            return Err(SiftError::invalid("the scan decodes the columns of its batch quals"));
         }
-        let _ = crate::plan::host::pg::own(cx, bq_raw.cast(), (drop_bq as *const ()).cast())?;
-        Ok(bq_raw)
+        bq.src[i] = ci.cast();
+        if inp_ref.col[i].r#type == SVEC_I32 {
+            let bytes = (SIFT_VEC_LEN * size_of::<i32>() + SIFT_VEC_PAD) as u64;
+            bq.narrow[i] = crate::plan::host::pg::aligned(cx_p, bytes, 64, 0)?.cast();
+        }
     }
+    let _ = crate::plan::host::pg::own(cx_p, bq_raw.cast(), (drop_bq as *const ()).cast())?;
+    Ok(bq_raw)
 }
-pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), SiftError> {
+pub fn bq_filter(bq: &mut RustBq, bs: &mut CSiftBatchSel) -> Result<(), SiftError> {
+    if bs.n_active == 0 {
+        return Ok(());
+    }
+    // SAFETY: `bq`'s input, vector pointers, narrow scratch buffers, and `pg`/`pgx` quals are live for this scan.
     unsafe {
-        let (bq, bs) = (&mut *bq_ptr, &mut *bs_ptr);
-        if bs.n_active == 0 {
-            return Ok(());
-        }
         if bq.has_vx {
             let mut out = [0u64; SIFT_VEC_WORDS];
             let inp_ref = &*bq.in_ptr;
@@ -467,7 +482,7 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
             heads.n_active = heads.mask[..nw].iter().map(|w| w.count_ones() as u16).sum();
             heads.all_active = heads.n_active == heads.n_raw;
             if !st.pg.is_null() {
-                pgqual_filter(st.pg, &mut heads, bq.src.as_ptr())?;
+                pgqual_filter(&*st.pg, &mut heads, &bq.src)?;
                 pass = heads.mask;
             } else {
                 let sl = st.slot as usize;
@@ -487,10 +502,10 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
             apply_bq_text_qual(t.q_ptr.cast_const(), &*bq.src[t.slot as usize], bs);
         }
         if !bq.pg.is_null() {
-            pgqual_filter(bq.pg, bs, bq.src.as_ptr())?;
+            pgqual_filter(&*bq.pg, bs, &bq.src)?;
         }
         if !bq.pgx.is_null() {
-            pgqual_filter(bq.pgx, bs, bq.src.as_ptr())?;
+            pgqual_filter(&*bq.pgx, bs, &bq.src)?;
         }
         Ok(())
     }

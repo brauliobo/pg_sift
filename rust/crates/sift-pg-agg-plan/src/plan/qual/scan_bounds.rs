@@ -29,7 +29,7 @@ use sift_pg_sys::pg as pg_sys;
 use sift_plan_ir::agg2_time_bounds::TimeInterval;
 fn tb_peel_shift<'a>(
     op_node: PgRef<'a, pg_sys::OpExpr>,
-    params: *const sift_abi::PgNode,
+    params: Option<PgRef<'_, sift_abi::PgNode>>,
     ti: &mut TimeInterval,
 ) -> Result<Option<PgRef<'a, pg_sys::Node>>, SiftError> {
     let Some(op) = binary_operator(op_node) else {
@@ -77,7 +77,7 @@ fn tb_peel_shift<'a>(
 fn tb_peel_to_var(
     mut expr: PgRef<'_, pg_sys::Node>,
     relid: u32,
-    params: *const sift_abi::PgNode,
+    params: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
     ti: &mut TimeInterval,
 ) -> Result<Option<CSiftTimeBound>, SiftError> {
     for _ in 0..SIFT_TB_MAX_DEPTH {
@@ -135,7 +135,7 @@ fn tb_peel_to_var(
 fn time_bound_of_impl(
     mut clause: PgRef<'_, pg_sys::Node>,
     relid: u32,
-    params: *const sift_abi::PgNode,
+    params: Option<sift_pg_base::pg::borrow::PgRef<'_, sift_abi::PgNode>>,
 ) -> Result<Option<CSiftTimeBound>, SiftError> {
     if let Some(rinfo) = clause.cast::<pg_sys::RestrictInfo>() {
         let Some(inner) = rinfo.clause() else {
@@ -238,7 +238,7 @@ pub unsafe extern "C" fn sift_agg_time_bound_of(
     let mut found = false;
     crate::plan::bridge::support::pg_call(|| {
         if let Some(cl) = unsafe { PgRef::<pg_sys::Node>::from_raw(clause.cast()) }
-            && let Some(tb) = time_bound_of_impl(cl, relid, params.cast())?
+            && let Some(tb) = time_bound_of_impl(cl, relid, unsafe { PgRef::from_raw(params.cast()) })?
         {
             unsafe { *out = tb };
             found = true;

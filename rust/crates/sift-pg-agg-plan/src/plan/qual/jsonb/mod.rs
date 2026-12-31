@@ -249,11 +249,12 @@ pub fn doc_of(rel: u64, e: u64) -> Result<Option<c_int>, SiftError> {
     };
     Ok((res > 0).then_some(res))
 }
-pub fn cstr_from_u64<'a>(p: *mut sift_abi::PgNode) -> &'a str {
-    if p.is_null() {
+pub fn cstr_opt_ref<'a>(p: Option<sift_pg_base::pg::borrow::PgRef<'a, c_char>>) -> &'a str {
+    let Some(ptr) = p else {
         return "";
-    }
-    unsafe { CStr::from_ptr(p.cast::<c_char>()) }.to_str().unwrap_or("")
+    };
+    // SAFETY: `ptr` points to a live NUL-terminated C string from schema metadata.
+    unsafe { CStr::from_ptr(ptr.as_ptr()) }.to_str().unwrap_or("")
 }
 struct S1JqHost<'a> {
     rel: u64,
@@ -482,7 +483,7 @@ pub fn jq_run(mode: u8, flags: u8, rel: u64, e: u64) -> Result<Option<(JqEvalOut
 }
 pub fn col_def_has_kinds(d: &CSiftColDef) -> bool {
     d.store != SIFT_COLS_VAR
-        && !cstr_from_u64(d.path as *mut sift_abi::PgNode).is_empty()
+        && !cstr_opt_ref(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(d.path) }).is_empty()
         && d.lane == 0
         && (d.flags & SIFT_COLD_DERIVED) == 0
 }

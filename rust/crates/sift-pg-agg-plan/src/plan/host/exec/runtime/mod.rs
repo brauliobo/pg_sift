@@ -355,12 +355,14 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
                 unsafe { pg_try_call(|| u64::from(sift_agg_clause_bind(p0.cast(), p1.cast(), p2.cast(), p3.cast()))) }?
         }
         1 => {
+            // SAFETY: `p2` and `a.arg5` point to live `CSiftAggSpec` and `CSiftClause` from the C executor.
+            let (spec, out) = unsafe { (&mut *p2.cast(), &mut *a.arg5.cast()) };
             a.u64s[0] = u64::from(crate::plan::qual::clause::bind_clause(
                 crate::plan::qual::clause::ParamSource::Executor,
                 p0,
                 p1,
-                p2.cast(),
-                a.arg5.cast(),
+                spec,
+                out,
                 p3,
                 p4,
                 a.i32s[1] != 0,

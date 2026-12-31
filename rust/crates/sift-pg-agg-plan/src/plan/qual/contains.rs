@@ -12,7 +12,7 @@ use crate::plan::consts::{
 use crate::plan::qual::jsonb::eval::keys_to_pg_list;
 use crate::plan::qual::jsonb::{
     BOOL_IS_FALSE, BOOL_IS_NOT_TRUE, IS_NOT_NULL_TEST, SIFT_AGG_IXPR_VATT, SIFT_AGG_JTYPE_VATT, VarsState,
-    col_def_has_kinds, cstr_from_u64, cstring_text_datum, doc_of, jq_run, leaf_columns, rel_leaves_schema,
+    col_def_has_kinds, cstr_opt_ref, cstring_text_datum, doc_of, jq_run, leaf_columns, rel_leaves_schema,
 };
 use crate::plan::s1::ast;
 use crate::plan::s1::host::{PgMakeOpArgs, pg_make_const, pg_make_op};
@@ -124,8 +124,9 @@ impl Lower {
                 && d.kind == SIFT_COLK_SCALAR
                 && d.parent < 0
                 && col_def_has_kinds(d)
-                && let Some(fmt) = format_leaf_path(cstr_from_u64(d.name as *mut sift_abi::PgNode), &kstrs)
-                && fmt == cstr_from_u64(d.path as *mut sift_abi::PgNode)
+                && let Some(fmt) =
+                    format_leaf_path(cstr_opt_ref(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(d.name) }), &kstrs)
+                && fmt == cstr_opt_ref(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(d.path) })
             {
                 return Ok(c as i32);
             }
@@ -355,113 +356,113 @@ impl Lower {
         Ok(true)
     }
     fn lower_path_exists(&mut self, e: *mut PgNode) -> Result<bool, SiftError> {
-        unsafe {
-            let Some((fid, args)) = op_or_func_info(e.cast())? else {
-                return Ok(false);
-            };
-            let nargs = pg_fields::length(args.cast_const());
-            if !((fid == F_JSONB_PATH_EXISTS_OPR && nargs == 2) || (fid == F_JSONB_PATH_EXISTS && nargs == 4)) {
-                return Ok(false);
-            }
-            let vars_arg = if nargs == 4 {
-                let s4 = pg_fields::strip((pg_fields::nth(args.cast_const(), 3)).cast()).cast::<PgNode>();
-                if s4.is_null() || pg_fields::tag(s4.cast_const()) != TAG_CONST {
-                    return Ok(false);
-                }
-                let ci = pg_fields::const_info(s4.cast_const());
-                if (ci >> 32) != 0 || (ast::const_value(s4.cast())? & 0xff) == 0 {
-                    return Ok(false);
-                }
-                pg_fields::nth(args.cast_const(), 2)
-            } else {
-                ptr::null_mut()
-            };
-            let pc = pg_fields::strip((pg_fields::nth(args.cast_const(), 1)).cast()).cast::<PgNode>();
-            if pc.is_null()
-                || pg_fields::tag(pc.cast_const()) != TAG_CONST
-                || (pg_fields::const_info(pc.cast_const()) >> 32) != 0
-            {
-                return Ok(false);
-            }
-            let mut jp_v = [0u64; 12];
-            let mut jp_nx = [0u64; 12];
-            let init = crate::plan::s1::qual::jsonb::path_vars(pc.cast(), jp_v.as_mut_ptr().cast(), vars_arg)?;
-            if init.0 == 0 {
-                return Ok(false);
-            }
-            let jp_vars = crate::pg::node_ptr(init.1);
-            let Some(mut path) = self.doc_path(pg_fields::nth(args.cast_const(), 0))? else {
-                return Ok(false);
-            };
-            loop {
-                let st = crate::plan::s1::qual::jsonb::path_next(jp_v.as_mut_ptr().cast(), jp_nx.as_mut_ptr().cast())?;
-                if st.0 == 1 {
-                    path.push(opt_slice(crate::pg::u64_const::<u8>(st.1), st.2 as usize).to_vec());
-                } else if st.0 == 2 {
-                    break;
-                } else {
-                    return Ok(false);
-                }
-            }
-            let mut out_jp = [0u64; 8];
-            if crate::plan::s1::qual::jsonb::path_arg(jp_nx.as_mut_ptr().cast(), jp_vars, out_jp.as_mut_ptr().cast())?
-                == 0
-            {
-                return Ok(false);
-            }
-            let ne = out_jp[1] != 0;
-            let lit_kind = out_jp[2] as u8;
-            let num_ok = out_jp[3] != 0;
-            let iv = out_jp[4] as i64;
-            let lit_s = crate::pg::node_ptr(out_jp[5]);
-            let lit_len = out_jp[6] as usize;
-            let lit_b = out_jp[7] != 0;
-            let leaf = self.path_leaf(&path)?;
-            if leaf < 0 {
-                return Ok(false);
-            }
-            let sch = rel_leaves_schema(self.rel)?;
-            let (store, ctype) = {
-                let d = &leaf_columns(&*sch)[leaf as usize];
-                (i32::from(d.store), i32::from(d.col_type))
-            };
-            let Some(arms) = plan_path_exists_arms(lit_kind, ne, store, ctype, num_ok, iv) else {
-                return Ok(false);
-            };
-            let mut cw_nodes = Vec::with_capacity(arms.len());
-            for arm in arms {
-                let tv = self.vatt(SIFT_AGG_JTYPE_VATT, leaf, TEXTOID)?;
-                let is_t = self.equals_expr(tv, TEXTOID, cstring_text_datum(arm.json_type.as_bytes())?)?;
-                let (cond, res) = if arm.kind == 0 {
-                    (
-                        ptr::null_mut::<PgNode>(),
-                        pg_make_const(BOOLOID, u64::from(arm.const_val), -1, 1, false, true, 0, false)?,
-                    )
-                } else if arm.kind == 1 {
-                    let v = self.vatt(SIFT_AGG_JTEXT_VATT, leaf, TEXTOID)?;
-                    let dv = if lit_kind == b's' {
-                        cstring_text_datum(opt_slice(lit_s.cast::<u8>(), lit_len))?
-                    } else {
-                        cstring_text_datum(if lit_b { b"true" } else { b"false" })?
-                    };
-                    (ptr::null_mut::<PgNode>(), self.compare_expr(v, TEXTOID, ne, dv)?)
-                } else {
-                    let held = self.vatt(SIFT_AGG_JHELD_VATT, leaf, INT8OID)?.cast::<PgNode>();
-                    let nt = crate::pg::node_ptr(ast::make_boolean_test(
-                        native_ast::copy(held.cast_const())?,
-                        IS_NOT_NULL_TEST,
-                    )?);
-                    (nt, self.compare_expr(held.cast(), INT8OID, ne, iv as u64)?)
-                };
-                let w_expr =
-                    if cond.is_null() { is_t } else { native_ast::conjunction(is_t as *const _, cond.cast_const())? };
-                cw_nodes.push(ast::make_case_when(w_expr, res)?);
-            }
-            let def = pg_make_const(BOOLOID, 0, -1, 1, true, true, 0, false)?;
-            let ce = ast::make_case(u64::from(BOOLOID), 0, pg_node_list(&cw_nodes, false)?, def, 0)?;
-            self.tests = vec![(ce) as usize as u64];
-            Ok(true)
+        let Some((fid, args)) = op_or_func_info(e.cast())? else {
+            return Ok(false);
+        };
+        let nargs = pg_fields::length(args.cast_const());
+        if !((fid == F_JSONB_PATH_EXISTS_OPR && nargs == 2) || (fid == F_JSONB_PATH_EXISTS && nargs == 4)) {
+            return Ok(false);
         }
+        let vars_arg = if nargs == 4 {
+            let s4 = pg_fields::strip(pg_fields::nth(args.cast_const(), 3).cast()).cast::<PgNode>();
+            if s4.is_null() || pg_fields::tag(s4.cast_const()) != TAG_CONST {
+                return Ok(false);
+            }
+            let ci = pg_fields::const_info(s4.cast_const());
+            if (ci >> 32) != 0 || (ast::const_value(s4.cast())? & 0xff) == 0 {
+                return Ok(false);
+            }
+            pg_fields::nth(args.cast_const(), 2)
+        } else {
+            ptr::null_mut()
+        };
+        let pc = pg_fields::strip(pg_fields::nth(args.cast_const(), 1).cast()).cast::<PgNode>();
+        if pc.is_null()
+            || pg_fields::tag(pc.cast_const()) != TAG_CONST
+            || (pg_fields::const_info(pc.cast_const()) >> 32) != 0
+        {
+            return Ok(false);
+        }
+        let mut jp_v = [0u64; 12];
+        let mut jp_nx = [0u64; 12];
+        let init = crate::plan::s1::qual::jsonb::path_vars(pc.cast(), jp_v.as_mut_ptr().cast(), vars_arg)?;
+        if init.0 == 0 {
+            return Ok(false);
+        }
+        let jp_vars = crate::pg::node_ptr(init.1);
+        let Some(mut path) = self.doc_path(pg_fields::nth(args.cast_const(), 0))? else {
+            return Ok(false);
+        };
+        loop {
+            let st = crate::plan::s1::qual::jsonb::path_next(jp_v.as_mut_ptr().cast(), jp_nx.as_mut_ptr().cast())?;
+            if st.0 == 1 {
+                // SAFETY: `path_next` returns `st.2` valid UTF-8 bytes at `st.1`.
+                path.push(unsafe { opt_slice(crate::pg::u64_const::<u8>(st.1), st.2 as usize) }.to_vec());
+            } else if st.0 == 2 {
+                break;
+            } else {
+                return Ok(false);
+            }
+        }
+        let mut out_jp = [0u64; 8];
+        if crate::plan::s1::qual::jsonb::path_arg(jp_nx.as_mut_ptr().cast(), jp_vars, out_jp.as_mut_ptr().cast())? == 0
+        {
+            return Ok(false);
+        }
+        let ne = out_jp[1] != 0;
+        let lit_kind = out_jp[2] as u8;
+        let num_ok = out_jp[3] != 0;
+        let iv = out_jp[4] as i64;
+        let lit_s = crate::pg::node_ptr(out_jp[5]);
+        let lit_len = out_jp[6] as usize;
+        let lit_b = out_jp[7] != 0;
+        let leaf = self.path_leaf(&path)?;
+        if leaf < 0 {
+            return Ok(false);
+        }
+        let sch = rel_leaves_schema(self.rel)?;
+        // SAFETY: `sch` is the live schema for `self.rel` and `leaf` is a valid leaf index.
+        let (store, ctype) = unsafe {
+            let d = &leaf_columns(&*sch)[leaf as usize];
+            (i32::from(d.store), i32::from(d.col_type))
+        };
+        let Some(arms) = plan_path_exists_arms(lit_kind, ne, store, ctype, num_ok, iv) else {
+            return Ok(false);
+        };
+        let mut cw_nodes = Vec::with_capacity(arms.len());
+        for arm in arms {
+            let tv = self.vatt(SIFT_AGG_JTYPE_VATT, leaf, TEXTOID)?;
+            let is_t = self.equals_expr(tv, TEXTOID, cstring_text_datum(arm.json_type.as_bytes())?)?;
+            let (cond, res) = if arm.kind == 0 {
+                (
+                    ptr::null_mut::<PgNode>(),
+                    pg_make_const(BOOLOID, u64::from(arm.const_val), -1, 1, false, true, 0, false)?,
+                )
+            } else if arm.kind == 1 {
+                let v = self.vatt(SIFT_AGG_JTEXT_VATT, leaf, TEXTOID)?;
+                let dv = if lit_kind == b's' {
+                    // SAFETY: `lit_s` points to `lit_len` bytes from `path_arg`.
+                    cstring_text_datum(unsafe { opt_slice(lit_s.cast::<u8>(), lit_len) })?
+                } else {
+                    cstring_text_datum(if lit_b { b"true" } else { b"false" })?
+                };
+                (ptr::null_mut::<PgNode>(), self.compare_expr(v, TEXTOID, ne, dv)?)
+            } else {
+                let held = self.vatt(SIFT_AGG_JHELD_VATT, leaf, INT8OID)?.cast::<PgNode>();
+                let nt = crate::pg::node_ptr(ast::make_boolean_test(
+                    native_ast::copy(held.cast_const())?,
+                    IS_NOT_NULL_TEST,
+                )?);
+                (nt, self.compare_expr(held.cast(), INT8OID, ne, iv as u64)?)
+            };
+            let w_expr =
+                if cond.is_null() { is_t } else { native_ast::conjunction(is_t as *const _, cond.cast_const())? };
+            cw_nodes.push(ast::make_case_when(w_expr, res)?);
+        }
+        let def = pg_make_const(BOOLOID, 0, -1, 1, true, true, 0, false)?;
+        let ce = ast::make_case(u64::from(BOOLOID), 0, pg_node_list(&cw_nodes, false)?, def, 0)?;
+        self.tests = vec![(ce) as usize as u64];
+        Ok(true)
     }
 }
 pub(crate) fn contains_quals(rel: *const PgNode, clause: *const PgNode) -> Result<*mut PgNode, SiftError> {

@@ -11,6 +11,7 @@ pub use sift_plan_ir::scan_quals::{
     qual_like_exact_check, qual_narrow_i64_to_i32, qual_private_strategy, qual_promote_op_ok, qual_promote_saop_ok,
     source_take_rows_mask,
 };
+use sift_shred::like_needle::{LikeShape, parse_like_shape};
 #[inline]
 pub fn finish_batch_sel(sel: &mut CSiftBatchSel, left: u16) {
     sel.n_active = left;
@@ -18,23 +19,23 @@ pub fn finish_batch_sel(sel: &mut CSiftBatchSel, left: u16) {
     sel.has_sel = false;
 }
 pub fn qual_like_exact_bytes(pat: &[u8]) -> bool {
-    let mut lit = vec![0u8; pat.len() + 1];
-    let mut litlen = 0u32;
-    let shape =
-        unsafe { crate::hooks::sift_like_parse(pat.as_ptr(), pat.len() as u32, lit.as_mut_ptr(), &mut litlen) } as u32;
-    qual_like_exact_check(shape, litlen)
-}
-pub unsafe fn apply_pgqual_bool_mask(sel: &mut CSiftBatchSel, isnull: *const bool, vals: *const usize) {
-    let n = usize::from(sel.n_raw);
-    let left = if n == 0 {
-        0
-    } else {
-        let (nul_s, val_s) = unsafe { (crate::guard::opt_slice(isnull, n), crate::guard::opt_slice(vals, n)) };
-        bq_apply_bool_mask(&mut sel.mask, sel.n_raw, nul_s, val_s)
+    let (shape, best) = parse_like_shape(pat, Some(b'\\'));
+    let code = match shape {
+        LikeShape::Other => 0,
+        LikeShape::Contains => 1,
+        LikeShape::Prefix => 2,
+        LikeShape::Suffix => 3,
+        LikeShape::Equal => 4,
     };
+    qual_like_exact_check(code, best.len() as u32)
+}
+pub fn apply_pgqual_bool_mask(sel: &mut CSiftBatchSel, isnull: &[bool], vals: &[usize]) {
+    let n = usize::from(sel.n_raw);
+    let left = if n == 0 { 0 } else { bq_apply_bool_mask(&mut sel.mask, sel.n_raw, &isnull[..n], &vals[..n]) };
     finish_batch_sel(sel, left);
 }
 pub unsafe fn apply_bq_text_qual(q: *const sift_abi::PgNode, vec_r: &CSiftVec, sel: &mut CSiftBatchSel) {
+    // SAFETY: `q` is a live `SiftTextQual`, and `vec_r` covers all active rows in `sel`.
     unsafe {
         let words = usize::from(sel.n_raw).div_ceil(64);
         let is_dict = vec_r.ty() == SVEC_DICT32;
@@ -55,11 +56,9 @@ pub unsafe fn apply_bq_text_qual(q: *const sift_abi::PgNode, vec_r: &CSiftVec, s
                     let bytes = sift_pg_agg_exec::views::DictView::new(d).entry(c);
                     sift_text_qual_holds(q.cast(), bytes.as_ptr(), bytes.len() as u32)
                 } else {
-                    {
-                        let sv = initialized_slot(vec_r.data_mut_ptr().cast::<CSiftStrView>(), row);
-                        let bytes = sv.as_bytes();
-                        sift_text_qual_holds(q.cast(), bytes.as_ptr(), bytes.len() as u32)
-                    }
+                    let sv = initialized_slot(vec_r.data_mut_ptr().cast::<CSiftStrView>(), row);
+                    let bytes = sv.as_bytes();
+                    sift_text_qual_holds(q.cast(), bytes.as_ptr(), bytes.len() as u32)
                 };
                 if holds {
                     keep |= 1u64 << bit;

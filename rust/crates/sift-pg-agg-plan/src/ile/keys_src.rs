@@ -211,7 +211,9 @@ fn table_qual_cost_impl(
     // SAFETY: the planner state and its clauses are live.
     let (root, clauses) = unsafe { (planner::live(root)?, PgListRef::<Node>::from_raw(vqual.cast())) };
     for clause in clauses.iter().flatten() {
-        if bq_runs_pg((&raw const inp).cast(), clause.as_ptr().cast())? {
+        // SAFETY: `SiftAggInputC` and `CSiftAggInput` are identical C-ABI layouts of `SiftAggInput`.
+        let inp_ref = unsafe { &*(&raw const inp).cast() };
+        if bq_runs_pg(inp_ref, crate::plan::join::pg::u64_pm(clause.as_ptr()))? {
             per += planner::eval_cost(root, clause)?.1;
         }
     }

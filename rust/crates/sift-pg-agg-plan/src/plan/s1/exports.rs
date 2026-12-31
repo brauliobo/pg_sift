@@ -5,6 +5,21 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_pg_agg_abi::core_expr_str::CSiftAggDerive;
+unsafe fn bind_clause_c(
+    source: s1_filter::ParamSource,
+    cx: *mut sift_abi::PgNode,
+    q: *const sift_abi::PgNode,
+    s: *mut sift_abi::PgNode,
+    o: *mut sift_abi::PgNode,
+    c: *mut sift_abi::PgNode,
+) -> bool {
+    // SAFETY: caller passes live PG context, qual list, spec, clause, and optional canon pointers.
+    unsafe {
+        s1_pg_call(false, || {
+            s1_filter::bind_clause(source, cx, q, &mut *s.cast(), &mut *o.cast(), c, ptr::null_mut(), false)
+        })
+    }
+}
 pub unsafe extern "C" fn sift_agg_clause_make(
     cx: *mut sift_abi::PgNode,
     q: *const sift_abi::PgNode,
@@ -12,11 +27,8 @@ pub unsafe extern "C" fn sift_agg_clause_make(
     o: *mut sift_abi::PgNode,
     c: *mut sift_abi::PgNode,
 ) -> bool {
-    unsafe {
-        s1_pg_call(false, || {
-            s1_filter::bind_clause(s1_filter::ParamSource::None, cx, q, s.cast(), o.cast(), c, ptr::null_mut(), false)
-        })
-    }
+    // SAFETY: forwarded to `bind_clause_c`.
+    unsafe { bind_clause_c(s1_filter::ParamSource::None, cx, q, s, o, c) }
 }
 pub unsafe extern "C" fn sift_agg_clause_make_params(
     cx: *mut sift_abi::PgNode,
@@ -25,20 +37,8 @@ pub unsafe extern "C" fn sift_agg_clause_make_params(
     o: *mut sift_abi::PgNode,
     c: *mut sift_abi::PgNode,
 ) -> bool {
-    unsafe {
-        s1_pg_call(false, || {
-            s1_filter::bind_clause(
-                s1_filter::ParamSource::Planner,
-                cx,
-                q,
-                s.cast(),
-                o.cast(),
-                c,
-                ptr::null_mut(),
-                false,
-            )
-        })
-    }
+    // SAFETY: forwarded to `bind_clause_c`.
+    unsafe { bind_clause_c(s1_filter::ParamSource::Planner, cx, q, s, o, c) }
 }
 pub unsafe extern "C" fn sift_agg_clause_bind(
     cx: *mut c_void,
@@ -46,19 +46,16 @@ pub unsafe extern "C" fn sift_agg_clause_bind(
     s: *const c_void,
     o: *mut c_void,
 ) -> bool {
+    // SAFETY: forwarded to `bind_clause_c`.
     unsafe {
-        s1_pg_call(false, || {
-            s1_filter::bind_clause(
-                s1_filter::ParamSource::Detached,
-                cx.cast(),
-                q.cast(),
-                s as *mut _,
-                o.cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                false,
-            )
-        })
+        bind_clause_c(
+            s1_filter::ParamSource::Detached,
+            cx.cast(),
+            q.cast(),
+            s.cast_mut().cast(),
+            o.cast(),
+            ptr::null_mut(),
+        )
     }
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_exec(e: *const c_void) -> bool {
