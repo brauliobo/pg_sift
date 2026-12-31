@@ -529,7 +529,7 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
         let mut keystores_ensured = heap == rel;
         let budget = sift_pg_w6a_f2_step_budget();
         let mut nnews = 0i32;
-        let mut exhausted = true;
+        let mut run_again = true;
         for _ in 0..16 {
             let mut mr: CManifestRead = FromZeros::new_zeroed();
             let mut news: [CSiftManifestScopeRef; crate::abi::consts::SIFT_SCOPE_MAX] = FromZeros::new_zeroed();
@@ -597,6 +597,7 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             sift_pg_w4_horizon_end(rel);
             if stale == 0 {
                 sift_f2s_bridge_build_end(bridge_pin, false);
+                run_again = false;
                 break;
             }
             if no_snap {
@@ -604,7 +605,6 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                 if !mr.entries.is_null() {
                     sift_host_free(mr.entries.cast_mut());
                 }
-                crate::pg_result(rel, || sift_pg_w6b_maint_request_refresh(rel));
                 break;
             }
             #[cfg(feature = "testing")]
@@ -624,11 +624,11 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             }
             if applied {
                 nnews = n_built as i32;
-                exhausted = false;
+                run_again = false;
                 break;
             }
         }
-        if exhausted || sift_pg_w6b_is_autovacuum() && sift_pg_w6b_maint_step_spent(budget) {
+        if run_again || sift_pg_w6b_is_autovacuum() && sift_pg_w6b_maint_step_spent(budget) {
             crate::pg_result(rel, || sift_pg_w6b_maint_request_refresh(rel));
         }
         sift_f2s_bridge_prune(rel);
