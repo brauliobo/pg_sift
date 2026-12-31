@@ -111,7 +111,7 @@ def main():
     if "--lower" in sys.argv:
         return write(collections.Counter({row: min(n, found[row]) for row, n in allowed.items()}))
     wrong = grown(found, allowed)
-    print("\n".join(wrong) or f"pg-own: {found.total()} declarations of PostgreSQL left outside sift-pg-sys", file=sys.stderr if wrong else sys.stdout)
+    print("\n".join(wrong) or f"pg-own: {sum(found.values())} declarations of PostgreSQL left outside sift-pg-sys", file=sys.stderr if wrong else sys.stdout)
     sys.exit(bool(wrong))
 
 
