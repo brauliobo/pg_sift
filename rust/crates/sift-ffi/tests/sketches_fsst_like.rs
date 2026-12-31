@@ -25,7 +25,6 @@ use sift_pg_core::kll::{
     SiftKll, SiftKllSecIn, SiftKllSpecCol, sift_kll_add, sift_kll_dirty_ok, sift_kll_free, sift_kll_init,
     sift_kll_init_seeded, sift_kll_merge, sift_kll_merge_wire, sift_kll_size, sift_kll_weight,
 };
-use sift_sketches::kll::sec_find;
 use sift_pg_core::kll_wire::{
     sift_kll_check, sift_kll_decode, sift_kll_encode, sift_kll_quantiles, sift_kll_sec_build, sift_kll_sec_check,
     sift_kll_spec_col_is, sift_kll_spec_parse, sift_kll_wire_size,
@@ -43,6 +42,7 @@ use sift_pg_core::sketches::{
 };
 use sift_pg_runtime::sift_rs_cpu_rebind;
 use sift_rs::sift_rs_init;
+use sift_sketches::kll::sec_find;
 
 // Minimal C-host allocator stubs for testing KLL FFI without PostgreSQL/SQLite.
 // Stores `(size, align)` in a 16-byte header right before the returned pointer.

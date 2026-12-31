@@ -5,6 +5,7 @@ use core::num::NonZeroU64;
 
 use sift_abi::HostMemCtx;
 use sift_abi::bytes::Record;
+use sift_abi::pg::SEEK_CUR;
 use sift_host::SiftError;
 use sift_pg_sys::pg::{
     BLCKSZ, BufFile, BufFileClose, BufFileCreateTemp, BufFileRead, BufFileSeek, BufFileTell, BufFileWrite,
@@ -16,7 +17,6 @@ use sift_pg_sys::pg::{
 use super::{McxtOps, McxtRef, PgMemCtx, guard};
 
 const SEEK_SET: c_int = 0;
-const SEEK_CUR: c_int = 1;
 /// What a file holds back of small writes, or has read ahead for small reads.
 const BUFFER: usize = 1024;
 const ONE_RECORD: usize = 64;
@@ -112,25 +112,19 @@ impl SpillFile {
         let cx = memory.mcxt().as_ptr();
         // SAFETY: the owner lives as long as its files. An error leaves the file with the owner, and the
         // guard restores the two globals.
-        let spill = guard(|| unsafe {
+        let file = guard(|| unsafe {
             let outer = (CurrentResourceOwner, CurrentMemoryContext);
             (CurrentResourceOwner, CurrentMemoryContext) = (owner, cx.cast());
             let file = BufFileCreateTemp(false);
             (CurrentResourceOwner, CurrentMemoryContext) = outer;
             ResourceOwnerEnlarge(owner);
-            let spill = Self::enter(Open {
-                file,
-                owner,
-                memory: cx,
-                unwritten: false,
-                buffer: Vec::new(),
-                ahead: false,
-                used: 0,
-            });
-            ResourceOwnerRemember(owner, spill.key(), &raw const SPILL_FILE.0);
-            spill
+            file
         })?;
-        memory.into_raw();
+        let memory = memory.into_raw();
+        let spill =
+            Self::enter(Open { file, owner, memory, unwritten: false, buffer: Vec::new(), ahead: false, used: 0 });
+        // SAFETY: the owner was enlarged for this, so it raises no error.
+        unsafe { ResourceOwnerRemember(owner, spill.key(), &raw const SPILL_FILE.0) };
         Ok(spill)
     }
 
@@ -361,8 +355,11 @@ impl Drop for SpillFile {
         let Some(Open { file, owner, memory, unwritten, .. }) = self.take() else { return };
         // SAFETY: the owner has not ended, so it knows this key and the file is open.
         let close = || unsafe { BufFileClose(file) };
-        // SAFETY: as above.
-        unsafe { ResourceOwnerForget(owner, self.key(), &raw const SPILL_FILE.0) };
+        // SAFETY: as above, and only the file used the memory, which goes after it.
+        let memory = unsafe {
+            ResourceOwnerForget(owner, self.key(), &raw const SPILL_FILE.0);
+            PgMemCtx::from_owned(memory)
+        };
         if unwritten {
             // The file is of no use any more, so a failure to write its last bytes is not reported.
             // The resource owner then removes it.
@@ -372,7 +369,6 @@ impl Drop for SpillFile {
             // while a memory context is reset.
             close();
         }
-        // SAFETY: only the file used the memory.
-        drop(unsafe { PgMemCtx::from_owned(memory) });
+        drop(memory);
     }
 }

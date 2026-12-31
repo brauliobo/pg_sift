@@ -54,6 +54,7 @@ impl Default for RowInput {
         Self { head: RowHead::default(), payload: ptr::null(), len: 0 }
     }
 }
+#[repr(C)]
 #[derive(Debug, Default)]
 pub struct RowFile {
     pub file: Option<SpillFile>,
