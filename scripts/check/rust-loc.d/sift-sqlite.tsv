@@ -1,2 +1,3 @@
-1522
+1549
 +1302	the facet table of SQLite, moved from 543 lines of C, with the page store and the interface of SQLite that the next moved paths use
++27	bug fix: errors between C and Rust keep whether the database is damaged

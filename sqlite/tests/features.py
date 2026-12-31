@@ -143,6 +143,16 @@ class Merge(TmpDb):
         self.assertEqual(answers(db), answers(full))
         db.execute("INSERT INTO t(t, rank) VALUES ('integrity-check', 1)")
 
+    def test_merge_reports_a_damaged_segment_as_a_malformed_database(self):
+        db = connect(self.path)
+        db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none, automerge=0)')
+        fill(db, 200, per_txn=100)
+        db.execute('UPDATE t_chunks SET data = zeroblob(length(data))')
+        db.close()
+        with self.assertRaisesRegex(sqlite3.DatabaseError, 'sift table "t": block .* is not a page of type') as found:
+            connect(self.path).execute("INSERT INTO t(t) VALUES ('optimize')")
+        self.assertIs(type(found.exception), sqlite3.DatabaseError)      # SQLITE_CORRUPT_VTAB; SQLITE_ERROR is an OperationalError
+
     def test_automerge_after_flush(self):
         db = connect(self.path)
         db.execute('CREATE VIRTUAL TABLE t USING sift(body, stemmer=none, automerge=4)')

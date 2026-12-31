@@ -31,10 +31,9 @@ typedef struct SqMergeCall
 	uint32		chunk_bytes;
 	uint32		blocks;				/* in: of the table, out: with the new segment */
 	SiftSegEntry entry;				/* out: the generation stays 0 when no document is left */
-	char		error[1024];
 } SqMergeCall;
 
-extern bool sq_merge_segments(SqMergeCall *call);
+extern void sq_merge_segments(SqMergeCall *call, SqFailure *failure);
 
 void
 sq_merge(SqStore *st, const uint64 *gens, int n)
@@ -43,14 +42,16 @@ sq_merge(SqStore *st, const uint64 *gens, int n)
 	SqMergeCall call = {.st = st, .routines = sqlite3_api, .db = st->db, .schema = st->schema, .table = st->name, .segs = segs, .nsegs = n,
 		.budget = (size_t) maintenance_work_mem * 1024, .k1 = (float4) st->opts.base.k1, .b = (float4) st->opts.base.b, .chunk_bytes = st->chunk_bytes};
 
+	SqFailure	failure = {0};
+
 	/* the merge reads the stored rows, not the pages of the cache that wait to be written */
 	sq_store_flush_pages(st);
 	for (int g = 0; g < n; g++)
 		segs[g] = st->dir->segs[sq_store_seg_index(st, gens[g])];
 	call.gen = st->next_gen;
 	call.blocks = st->hw;
-	if (!sq_merge_segments(&call))
-		elog(ERROR, "%s", call.error);
+	sq_merge_segments(&call, &failure);
+	sq_failure_check(&failure);
 	if (call.entry.gen != 0)
 	{
 		st->hw = call.blocks;

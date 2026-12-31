@@ -143,18 +143,14 @@ put_chunk(SqStore *st, int64_t row, const char *bytes, size_t len)
 }
 
 /* put_chunk for the Rust half (NewRows of rust/crates/sift-sqlite/src/sys/merge.rs), which no error may jump over */
-bool
-sq_put_chunk(SqStore *st, int64_t row, const char *bytes, size_t len, char error[1024])
+void
+sq_put_chunk(SqStore *st, int64_t row, const char *bytes, size_t len, SqFailure *failure)
 {
-	volatile bool ok = true;
-
 	SQ_TRY();
 	put_chunk(st, row, bytes, len);
 	SQ_CATCH();
-	snprintf(error, 1024, "%s", sq_errmsg());
-	ok = false;
+	sq_failure_keep(failure);
 	SQ_END();
-	return ok;
 }
 
 static void

@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use sift_host::{BlockNo, SiftError};
-use sift_page::{Fork, PageAt, PageBytes, PageSource, PinnedPage};
+use sift_page::{Fork, PageAt, PageBytes, PageId, PageSource, PinnedPage};
+
+use super::damaged;
 
 const PAGE: usize = size_of::<PageBytes>();
 
@@ -193,5 +195,9 @@ impl<R: ChunkRows> PageSource for PageStore<R> {
 
     fn misses(&self) -> u64 {
         self.cache.borrow().misses
+    }
+
+    fn refuse(&self, at: Option<PageAt>, expected: PageId, found: SiftError) -> SiftError {
+        damaged(self.rows.borrow().table(), at, expected, &found)
     }
 }

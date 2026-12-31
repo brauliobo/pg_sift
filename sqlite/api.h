@@ -56,6 +56,28 @@ typedef struct SqOptions
 #define SQ_CHUNK_DEFAULT	16384
 #define SQ_CACHE_DEFAULT_KIB	(64 * 1024)
 
+/* An error on its way between C and Rust (Failure of rust/crates/sift-sqlite/src/sys/mod.rs), none while the text is empty */
+typedef struct SqFailure
+{
+	bool		corrupt;
+	char		text[1024];
+} SqFailure;
+
+/* After SQ_CATCH: keeps the error for Rust */
+static inline void
+sq_failure_keep(SqFailure *f)
+{
+	f->corrupt = sq_errcode() == ERRCODE_INDEX_CORRUPTED;
+	snprintf(f->text, sizeof(f->text), "%s", sq_errmsg());
+}
+
+static inline void
+sq_failure_check(const SqFailure *f)
+{
+	if (f->text[0] != '\0')
+		sq_error_set(f->corrupt ? ERRCODE_INDEX_CORRUPTED : ERRCODE_INTERNAL_ERROR, "%s", f->text);
+}
+
 /* ---------- store.c, dir.c, stream.c ---------- */
 
 extern SqStore *sq_store_new(sqlite3 *db, const char *schema, const char *name, const SqOptions *opts, int chunk_bytes,

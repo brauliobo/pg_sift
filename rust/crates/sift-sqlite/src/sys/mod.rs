@@ -7,9 +7,12 @@ pub(crate) mod engine;
 mod merge;
 mod table_function;
 
+use core::cell::UnsafeCell;
 use core::ffi::{CStr, c_char, c_int};
 use core::slice;
 use std::sync::OnceLock;
+
+use sift_host::{SiftError, SiftErrorKind};
 
 pub(crate) use chunks::ChunkBlobs;
 pub(crate) use table_function::{Arguments, Cell, RowSet, TableFunction, register};
@@ -98,6 +101,48 @@ unsafe fn slice_at<'a, T>(at: *const T, len: usize) -> &'a [T] {
     }
     // SAFETY: the promise of the caller.
     unsafe { slice::from_raw_parts(at, len) }
+}
+
+/// `SqStore` of `sqlite/store_int.h`.
+#[repr(C)]
+#[derive(Debug)]
+struct Store {
+    _opaque: UnsafeCell<[u8; 0]>,
+}
+
+/// `SqFailure` of `sqlite/api.h`: an error on its way between the two halves. None while the text is empty.
+#[repr(C)]
+#[derive(Debug)]
+pub struct Failure {
+    /// SQLite says that the database is malformed.
+    corrupt: bool,
+    text: [u8; 1024],
+}
+
+impl Failure {
+    const NONE: Self = Self { corrupt: false, text: [0; 1024] };
+
+    /// Keeps the error of a result.
+    fn of<T>(&mut self, result: Result<T, SiftError>) -> Option<T> {
+        result.map_err(|error| self.set(&error)).ok()
+    }
+
+    fn set(&mut self, error: &SiftError) {
+        let text = error.to_string();
+        let len = text.len().min(self.text.len() - 1);
+        self.corrupt = matches!(error.kind(), SiftErrorKind::CorruptIndex { .. } | SiftErrorKind::CorruptData { .. });
+        self.text[..len].copy_from_slice(&text.as_bytes()[..len]);
+        self.text[len] = 0;
+    }
+
+    fn error(&self) -> SiftError {
+        let text = CStr::from_bytes_until_nul(&self.text).unwrap_or_default().to_string_lossy();
+        if self.corrupt { SiftError::corrupt_index(text) } else { SiftError::invalid(text) }
+    }
+
+    fn check(&self) -> Result<(), SiftError> {
+        if self.text[0] == 0 { Ok(()) } else { Err(self.error()) }
+    }
 }
 
 /// The text that a C function left in its buffer for errors.
