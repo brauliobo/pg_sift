@@ -82,6 +82,7 @@ SELECT form, probe(q) FROM (VALUES
 	('IN, union of the paths', 'SELECT count(*), sum(amount) FROM events WHERE dim_a_id IN (SELECT dim_a_id FROM grants WHERE tenant_id = 1 AND deleted_at IS NULL AND dim_a_id IS NOT NULL UNION SELECT m.dim_a_id FROM grants g JOIN memberships m ON m.group_id = g.group_id WHERE g.tenant_id = 1 AND g.deleted_at IS NULL AND m.deleted_at IS NULL)'),
 	('IN, two keys', 'SELECT count(*), sum(amount) FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id IN (1, 2))'),
 	('IN, a condition on the pairs', 'SELECT count(*), sum(amount) FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id = 1 AND member > 20)'),
+	('IN, time unit in the plural', 'SELECT date_trunc(''months'', created_at) m, count(*), sum(amount) FROM events WHERE dim_a_id IN (SELECT member FROM tenant_pairs WHERE tenant_id = 1) AND created_at >= ''2023-01-01'' GROUP BY 1'),
 	('join, every key', 'SELECT p.tenant_id, count(*) FROM events e JOIN tenant_pairs p ON p.member = e.dim_a_id GROUP BY 1')) f (form, q);
 
 -- 3. pairs change: a direct grant is revoked, a member joins a group, a group grant is revoked, a tenant gains a member (the node reads the summary or the join, whichever is exact)

@@ -284,6 +284,50 @@ $q$, 'stored');
  P1b_left_join_empty_period_spine | t
 (1 row)
 
+\pset format unaligned
+SELECT r.*
+FROM (VALUES ('period_values', $v$(VALUES ('cur', DATE '2025-07-01', DATE '2025-12-31'), ('prev', DATE '2025-01-01', DATE '2025-06-30'))$v$),
+             ('period_union', $v$(SELECT 'cur', DATE '2025-07-01', DATE '2025-12-31' UNION ALL SELECT 'prev', DATE '2025-01-01', DATE '2025-06-30')$v$),
+             ('period_union_same_label', $v$(SELECT 'cur', DATE '2025-07-01', DATE '2025-12-31' UNION ALL SELECT 'cur', DATE '2025-01-01', DATE '2025-06-30')$v$),
+             ('period_union_overlap', $v$(SELECT 'cur', DATE '2025-05-01', DATE '2025-12-31' UNION ALL SELECT 'prev', DATE '2025-01-01', DATE '2025-06-30')$v$),
+             ('period_values_same_label', $v$(VALUES ('cur', DATE '2025-07-01', DATE '2025-12-31'), ('cur', DATE '2025-01-01', DATE '2025-06-30'))$v$),
+             ('period_union_same_label_overlap', $v$(SELECT 'cur', DATE '2025-05-01', DATE '2025-12-31' UNION ALL SELECT 'cur', DATE '2025-01-01', DATE '2025-06-30')$v$)) c(tag, source)
+CROSS JOIN (VALUES ('', ''), ('_filtered', 'AND p.period <> ''cur'''), ('_joined', 'AND f.seg <> p.period')) d(suffix, filter)
+CROSS JOIN LATERAL pg_temp.check_10f_ts(c.tag || d.suffix, 'facts_ts_10f_sift', format($q$
+	SELECT s.period, count(*), sum(s.item_cnt), count(DISTINCT s.id), round(avg(s.avg_score)::numeric, 6)
+	FROM (
+		SELECT f.id, p.period, avg(it.score) AS avg_score, count(*) AS item_cnt
+		FROM facts_ts_10f f
+		JOIN %s p(period, start_date, end_date) ON f.event_date BETWEEN p.start_date AND p.end_date
+		CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(pol text, score float8)
+		WHERE f.deleted_at IS NULL AND it.score IS NOT NULL
+		  AND f.entity_id IN (SELECT entity_id FROM gm_ts_10f WHERE deleted_at IS NULL AND group_id = 10)
+		  %s
+		GROUP BY f.id, p.period
+	) s
+	GROUP BY s.period
+$q$, c.source, d.filter), CASE WHEN d.suffix = '_joined' OR c.tag LIKE '%label_overlap' OR (d.suffix = '_filtered' AND c.tag LIKE '%same_label') THEN 'fallback' ELSE 'stored' END) r;
+test_name|ok
+period_values|t
+period_union|t
+period_union_same_label|t
+period_union_overlap|t
+period_values_same_label|t
+period_union_same_label_overlap|t
+period_values_filtered|t
+period_union_filtered|t
+period_union_same_label_filtered|t
+period_union_overlap_filtered|t
+period_values_same_label_filtered|t
+period_union_same_label_overlap_filtered|t
+period_values_joined|t
+period_union_joined|t
+period_union_same_label_joined|t
+period_union_overlap_joined|t
+period_values_same_label_joined|t
+period_union_same_label_overlap_joined|t
+(18 rows)
+\pset format aligned
 CREATE TABLE t_entities (id int PRIMARY KEY, city text NOT NULL);
 INSERT INTO t_entities VALUES (1, 'a'), (2, 'a'), (3, 'b'), (4, 'b'), (5, 'b');
 ANALYZE t_entities;

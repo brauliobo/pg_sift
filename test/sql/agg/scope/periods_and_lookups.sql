@@ -71,6 +71,38 @@ INSERT INTO cases VALUES
 	('values_repeated_label', $q$SELECT p.label, count(*) FROM facts f JOIN members g ON g.entity_id = f.entity_id
 		JOIN (VALUES ('a', DATE '2025-03-01', DATE '2025-04-01'), ('a', DATE '2026-03-01', DATE '2026-04-01')) p(label, s, e) ON f.event_date >= p.s AND f.event_date < p.e
 		WHERE g.set_id = 2 AND g.deleted_at IS NULL GROUP BY p.label ORDER BY 1$q$),
+	('values_filtered', $q$SELECT p.n, count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
+		JOIN (VALUES (1, DATE '2025-03-01', DATE '2025-04-01'), (2, DATE '2026-03-01', DATE '2026-04-01')) p(n, s, e) ON f.event_date >= p.s AND f.event_date < p.e
+		WHERE g.set_id = 2 AND g.deleted_at IS NULL AND p.n > 1 GROUP BY p.n ORDER BY p.n$q$),
+	('union_periods', $q$SELECT p.n, count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
+		JOIN (SELECT 1 AS n, DATE '2025-03-01' AS s, DATE '2025-04-01' AS e UNION ALL SELECT 2, DATE '2026-03-01', DATE '2026-04-01') p ON f.event_date >= p.s AND f.event_date < p.e
+		WHERE g.set_id = 2 AND g.deleted_at IS NULL GROUP BY p.n ORDER BY p.n$q$),
+	('union_filtered', $q$SELECT p.n, count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
+		JOIN (SELECT 1 AS n, DATE '2025-03-01' AS s, DATE '2025-04-01' AS e UNION ALL SELECT 2, DATE '2026-03-01', DATE '2026-04-01') p ON f.event_date >= p.s AND f.event_date < p.e
+		WHERE g.set_id = 2 AND g.deleted_at IS NULL AND p.n > 1 GROUP BY p.n ORDER BY p.n$q$),
+	('union_repeated_label', $q$SELECT p.n, count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
+		JOIN (SELECT 1 AS n, DATE '2025-03-01' AS s, DATE '2025-04-01' AS e UNION ALL SELECT 1, DATE '2026-03-01', DATE '2026-04-01') p ON f.event_date >= p.s AND f.event_date < p.e
+		WHERE g.set_id = 2 AND g.deleted_at IS NULL GROUP BY p.n ORDER BY p.n$q$),
+	('member_values', $q$SELECT n, count(*), max(c) FROM (SELECT p.n, f.entity_id, count(*) AS c FROM facts f JOIN members g ON g.entity_id = f.entity_id
+		JOIN (VALUES (1, DATE '2025-03-01', DATE '2025-04-01'), (2, DATE '2026-03-01', DATE '2026-04-01')) p(n, s, e) ON f.event_date >= p.s AND f.event_date < p.e
+		WHERE g.set_id = 2 AND g.deleted_at IS NULL
+		GROUP BY p.n, f.entity_id) q GROUP BY n ORDER BY n$q$),
+	('member_values_filtered', $q$SELECT n, count(*), max(c) FROM (SELECT p.n, f.entity_id, count(*) AS c FROM facts f JOIN members g ON g.entity_id = f.entity_id
+		JOIN (VALUES (1, DATE '2025-03-01', DATE '2025-04-01'), (2, DATE '2026-03-01', DATE '2026-04-01')) p(n, s, e) ON f.event_date >= p.s AND f.event_date < p.e
+		WHERE g.set_id = 2 AND g.deleted_at IS NULL AND p.n > 1
+		GROUP BY p.n, f.entity_id) q GROUP BY n ORDER BY n$q$),
+	('member_union', $q$SELECT n, count(*), max(c) FROM (SELECT p.n, f.entity_id, count(*) AS c FROM facts f JOIN members g ON g.entity_id = f.entity_id
+		JOIN (SELECT 1 AS n, DATE '2025-03-01' AS s, DATE '2025-04-01' AS e UNION ALL SELECT 2, DATE '2026-03-01', DATE '2026-04-01') p ON f.event_date >= p.s AND f.event_date < p.e
+		WHERE g.set_id = 2 AND g.deleted_at IS NULL
+		GROUP BY p.n, f.entity_id) q GROUP BY n ORDER BY n$q$),
+	('member_union_filtered', $q$SELECT n, count(*), max(c) FROM (SELECT p.n, f.entity_id, count(*) AS c FROM facts f JOIN members g ON g.entity_id = f.entity_id
+		JOIN (SELECT 1 AS n, DATE '2025-03-01' AS s, DATE '2025-04-01' AS e UNION ALL SELECT 2, DATE '2026-03-01', DATE '2026-04-01') p ON f.event_date >= p.s AND f.event_date < p.e
+		WHERE g.set_id = 2 AND g.deleted_at IS NULL AND p.n > 1
+		GROUP BY p.n, f.entity_id) q GROUP BY n ORDER BY n$q$),
+	('member_union_repeated_label', $q$SELECT n, count(*), max(c) FROM (SELECT p.n, f.entity_id, count(*) AS c FROM facts f JOIN members g ON g.entity_id = f.entity_id
+		JOIN (SELECT 1 AS n, DATE '2025-03-01' AS s, DATE '2025-04-01' AS e UNION ALL SELECT 1, DATE '2026-03-01', DATE '2026-04-01') p ON f.event_date >= p.s AND f.event_date < p.e
+		WHERE g.set_id = 2 AND g.deleted_at IS NULL
+		GROUP BY p.n, f.entity_id) q GROUP BY n ORDER BY n$q$),
 	('or_year_over_year', $q$SELECT CASE WHEN f.event_date >= DATE '2026-03-01' THEN 'cur' ELSE 'prev' END AS period, count(*), avg((f.metrics->>'score')::int)
 		FROM facts f JOIN members g ON g.entity_id = f.entity_id WHERE g.set_id = 2 AND g.deleted_at IS NULL
 		AND ((f.event_date BETWEEN '2026-03-01' AND '2026-03-31') OR (f.event_date BETWEEN '2025-03-01' AND '2025-03-31')) GROUP BY 1 ORDER BY 1$q$),
