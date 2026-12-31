@@ -149,7 +149,7 @@ SELECT srm_check('flat_star', $q$
     SELECT id, unit_id, src, metrics, items, 2 slot, region FROM srm_events JOIN chosen USING (unit_id)
     WHERE event_date BETWEEN '2025-01-01' AND '2025-01-31'
   )
-  SELECT slot, label, region, avg(v::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
+  SELECT slot, label, region, avg((v #>> '{}')::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
   FROM active CROSS JOIN LATERAL jsonb_each(metrics) m(k, v)
   LEFT JOIN srm_labels d ON d.k = m.k AND d.src = active.src
   GROUP BY 1, 2, 3
@@ -166,7 +166,7 @@ SELECT srm_check('star', $q$
     SELECT id, unit_id, src, metrics, items, 2 slot, region FROM srm_events JOIN chosen USING (unit_id)
     WHERE event_date BETWEEN '2025-01-01' AND '2025-01-31'
   )
-  SELECT slot, label, region, avg(v::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
+  SELECT slot, label, region, avg((v #>> '{}')::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
   FROM active CROSS JOIN LATERAL jsonb_each(metrics) m(k, v)
   LEFT JOIN srm_labels d ON d.k = m.k AND d.src = active.src
   GROUP BY 1, 2, 3
@@ -183,7 +183,7 @@ SELECT srm_check('key_list', $q$
     SELECT id, unit_id, src, metrics, items, 2 slot FROM srm_events JOIN chosen USING (unit_id)
     WHERE event_date BETWEEN '2025-01-01' AND '2025-01-31'
   )
-  SELECT slot, label, avg(v::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
+  SELECT slot, label, avg((v #>> '{}')::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
   FROM active CROSS JOIN LATERAL jsonb_each(metrics) m(k, v)
   LEFT JOIN srm_labels d ON d.k = m.k AND d.src = active.src
   GROUP BY 1, 2
@@ -200,7 +200,7 @@ SELECT srm_check('wide_arm', $q$
     SELECT id, unit_id, src, metrics, items, 2 slot FROM srm_events JOIN chosen USING (unit_id)
     WHERE event_date BETWEEN '2025-01-01' AND '2025-05-15'
   )
-  SELECT slot, label, avg(v::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
+  SELECT slot, label, avg((v #>> '{}')::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
   FROM active CROSS JOIN LATERAL jsonb_each(metrics) m(k, v)
   LEFT JOIN srm_labels d ON d.k = m.k AND d.src = active.src
   GROUP BY 1, 2
@@ -217,7 +217,7 @@ SELECT srm_check('ids_wide', $q$
     SELECT id, unit_id, src, metrics, items, 2 slot FROM srm_events JOIN chosen USING (unit_id)
     WHERE event_date BETWEEN '2025-01-01' AND '2025-05-15'
   )
-  SELECT slot, label, avg(v::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
+  SELECT slot, label, avg((v #>> '{}')::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
   FROM active CROSS JOIN LATERAL jsonb_each(metrics) m(k, v)
   LEFT JOIN srm_labels d ON d.k = m.k AND d.src = active.src
   GROUP BY 1, 2
@@ -291,7 +291,7 @@ SELECT srm_check('ids_unmapped', $q$
     SELECT id, unit_id, src, metrics, items, 2 slot FROM srm_events JOIN chosen USING (unit_id)
     WHERE event_date BETWEEN '2025-01-01' AND '2025-05-15'
   )
-  SELECT slot, label, avg(v::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
+  SELECT slot, label, avg((v #>> '{}')::float8), count(DISTINCT id) n, count(DISTINCT unit_id) ne
   FROM active CROSS JOIN LATERAL jsonb_each(metrics) m(k, v)
   LEFT JOIN srm_labels d ON d.k = m.k AND d.src = active.src
   GROUP BY 1, 2
