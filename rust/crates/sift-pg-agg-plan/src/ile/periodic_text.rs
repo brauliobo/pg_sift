@@ -2,26 +2,24 @@ use super::native;
 use super::util::{rel_card_leaf_impl, rel_card_view_impl};
 use crate::abi::consts::{ACCESS_SHARE_LOCK, BT_EQUAL_STRATEGY, RELKIND_INDEX};
 use crate::hooks::{
-    pg_fields, sift_rs_agg_search_key_first_cmp, sift_rs_periodic_field_window, sift_rs_periodic_span_ok,
-    sift_rs_periodic_to_char_window, sift_rs_periodic_windows_ranges, sift_rs_text_recheck_page,
-    sift_rs_text_union_pick,
+    sift_rs_agg_search_key_first_cmp,
+    sift_rs_periodic_span_ok, sift_rs_periodic_windows_ranges,
+    sift_rs_text_recheck_page, sift_rs_text_union_pick,
 };
 use crate::ile::leaf;
-use crate::ile::pg::{
-    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_PARAM, TAG_VAR, copy_object, expr_type,
-    list_append, list_first, list_len, list_nth, node_tag, pg_alloc_in, pg_free, pg_globals, u64_ptr,
-};
+use crate::ile::pg::{list_append, list_first, list_len, pg_alloc_in, pg_globals, u64_ptr};
 use crate::ile_pg_entry;
 use crate::plan::consts::{
     F_DATE_PART_TEXT_TIMESTAMP, F_DATE_PART_TEXT_TIMESTAMPTZ, F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ,
     SIFT_BIND_SCORE,
 };
-use crate::plan::host::client;
-use core::ffi::{c_char, c_int, c_void};
+use sift_agg_exec::inset::{periodic_field_window, periodic_to_char_window};
+use core::ffi::{c_int, c_void};
+use sift_pg_base::cstr::cstr_bytes;
 use core::sync::atomic;
 use core::{mem, ptr};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
-use sift_abi::pg::{TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
+use sift_abi::pg::{NUMERICOID, TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_abi::{HostRel, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
@@ -32,51 +30,136 @@ use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::build::PgListBuf;
 use sift_pg_base::pg::planning::{Planning, planning};
 use sift_pg_sys::pg::{
-    BoolExpr, BoolExprType, Const, IndexOptInfo, Node, NullTest, OpExpr, Param, ParamKind, PlannerInfo, RelOptInfo,
+    self as sys, BoolExpr, BoolExprType, Const, FuncExpr, IndexOptInfo, Node, NullTest, OpExpr, Param, ParamKind, PlannerInfo, RelOptInfo,
     RestrictInfo, Var,
 };
-use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, planner};
+use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned, exprs, guard, planner};
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_pg_bm25::planner_maintenance::plan_match::match_clause;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_TO_CHAR_TIMESTAMPTZ_TEXT: u32 = 1770;
 const F_TO_CHAR_TIMESTAMP_TEXT: u32 = 2049;
 /* ---- 1. Periodic calendar ranges ---- */
-struct PeriodicStep {
-    f: *mut sift_abi::PgNode,
+unsafe extern "C-unwind" {
+    fn timestamptz_to_time_t(t: sys::TimestampTz) -> sys::pg_time_t;
+    fn time_t_to_timestamptz(t: sys::pg_time_t) -> sys::TimestampTz;
+}
+
+fn calendar_year(value: i64) -> Result<Option<i32>, SiftError> {
+    let mut tm = mem::MaybeUninit::<sys::pg_tm>::uninit();
+    let mut fraction = 0;
+    let status = guard(|| unsafe {
+        sys::timestamp2tm(value, ptr::null_mut(), tm.as_mut_ptr(), &mut fraction, ptr::null_mut(), ptr::null_mut())
+    })?;
+    Ok((status == 0).then(|| unsafe { (*tm.as_ptr()).tm_year }))
+}
+
+fn backward_transitions(min: i64, max: i64) -> Result<Option<Vec<i64>>, SiftError> {
+    let (mut time, end) = guard(|| unsafe { (timestamptz_to_time_t(min), timestamptz_to_time_t(max)) })?;
+    let mut cuts = Vec::new();
+    while time <= end {
+        let (mut before, mut after, mut boundary, mut was_dst, mut is_dst) = (0, 0, 0, 0, 0);
+        let found = guard(|| unsafe {
+            sys::pg_next_dst_boundary(
+                &time, &mut before, &mut was_dst, &mut boundary, &mut after, &mut is_dst, sys::session_timezone,
+            )
+        })?;
+        if found != 1 || boundary > end {
+            break;
+        }
+        if after < before {
+            if cuts.len() == 4096 {
+                return Ok(None);
+            }
+            cuts.push(guard(|| unsafe { time_t_to_timestamptz(boundary) })?);
+        }
+        time = boundary;
+    }
+    Ok(Some(cuts))
+}
+
+struct PeriodicStep<'p> {
+    function: PgRef<'p, FuncExpr>,
+    format: PgRef<'p, Const>,
     ttype: u32,
-    operand: u64,
+    operand: sys::Datum,
     calls: *mut sift_abi::PgNode,
 }
+
+impl PeriodicStep<'_> {
+    fn compare(&self, value: i64) -> Result<i32, SiftError> {
+        let result = self.function.funcresulttype();
+        let format = self.format.value().ok_or_else(|| SiftError::invariant("periodic format is non-null"))?;
+        let (a, b) = if result == TEXTOID { (value as usize, format) } else { (format, value as usize) };
+        let actual = guard(|| unsafe { sys::OidFunctionCall2Coll(self.function.funcid(), 0, a, b) })?;
+        Ok(match result {
+            TEXTOID => {
+                let (left, right) = guard(|| unsafe {
+                    (sys::text_to_cstring(actual as *const _), sys::text_to_cstring(self.operand as *const _))
+                })?;
+                unsafe { cstr_bytes(left).cmp(cstr_bytes(right)) as i32 }
+            }
+            NUMERICOID => {
+                let cmp = guard(|| unsafe { sys::DirectFunctionCall2Coll(Some(sys::numeric_cmp), 0, actual, self.operand) })?;
+                (cmp as i32).signum()
+            }
+            _ => {
+                let (left, right) = (f64::from_bits(actual as u64), f64::from_bits(self.operand as u64));
+                i32::from(left > right) - i32::from(left < right)
+            }
+        })
+    }
+
+    fn window(&self, win: c_int, value: i64, next: bool) -> Result<i64, SiftError> {
+        let (unit, time, day, month) = match win {
+            1 => (c"year", 0, 0, 12),
+            2 => (c"month", 0, 0, 1),
+            3 => (c"day", 0, 1, 0),
+            4 => (c"hour", sift_abi::pg::USECS_PER_HOUR, 0, 0),
+            5 => (c"minute", crate::abi::consts::USECS_PER_MINUTE, 0, 0),
+            _ => return Err(SiftError::invariant("unknown periodic window")),
+        };
+        let (trunc, add): (sys::PGFunction, sys::PGFunction) = if self.ttype == TIMESTAMPOID {
+            (Some(sys::timestamp_trunc), Some(sys::timestamp_pl_interval))
+        } else {
+            (Some(sys::timestamptz_trunc), Some(sys::timestamptz_pl_interval))
+        };
+        let interval = sys::Interval { time, day, month };
+        let step = if next {
+            guard(|| unsafe { sys::DirectFunctionCall2Coll(add, 0, value as usize, (&raw const interval) as usize) })? as i64
+        } else {
+            value
+        };
+        let start = guard(|| unsafe {
+            let field = sys::cstring_to_text(unit.as_ptr());
+            sys::DirectFunctionCall2Coll(trunc, 0, field as usize, step as usize)
+        })? as i64;
+        Ok(if next && start <= value { step } else { start })
+    }
+}
+
 unsafe extern "C" fn per_step_cmp_cb(ctx: *mut c_void, x: i64, out: *mut c_int, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            let s = &*ctx.cast::<PeriodicStep>();
-            let mut o = [0u64; 8];
-            crate::guard::call_host(|eb| {
-                native::sift_ile_compare(s.f as *mut _, s.operand, x as u64, o.as_mut_ptr(), eb)
-            })?;
-            *out = o[0] as i64 as i32;
+            *out = (*ctx.cast::<PeriodicStep<'_>>()).compare(x)?;
             Ok(())
         })
     }
 }
 unsafe fn per_win_step(
-    s: &PeriodicStep,
+    s: &PeriodicStep<'_>,
     win: c_int,
     val: i64,
-    next: u64,
+    next: bool,
     out: &mut i64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut o = [0u64; 8];
-    // SAFETY: `native::sift_ile_step` writes result word 0 and reports errors in `err`.
-    let st =
-        unsafe { native::sift_ile_step(u64::from(s.ttype), win as i64 as u64, val as u64, next, o.as_mut_ptr(), err) };
-    if st == SiftStatus::Ok {
-        *out = o[0] as i64;
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            *out = s.window(win, val, next)?;
+            Ok(())
+        })
     }
-    st
 }
 unsafe extern "C" fn per_wstart_cb(
     ctx: *mut c_void,
@@ -86,7 +169,7 @@ unsafe extern "C" fn per_wstart_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `sift_agg_periodic_ranges` passes `&PeriodicStep` and writable `out`/`err`.
-    unsafe { per_win_step(&*ctx.cast::<PeriodicStep>(), win, x, 0, &mut *out, &mut *err) }
+    unsafe { per_win_step(&*ctx.cast::<PeriodicStep<'_>>(), win, x, false, &mut *out, &mut *err) }
 }
 unsafe extern "C" fn per_wnext_cb(
     ctx: *mut c_void,
@@ -96,10 +179,10 @@ unsafe extern "C" fn per_wnext_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: `sift_agg_periodic_ranges` passes `&PeriodicStep` and writable `out`/`err`.
-    unsafe { per_win_step(&*ctx.cast::<PeriodicStep>(), win, ws, 1, &mut *out, &mut *err) }
+    unsafe { per_win_step(&*ctx.cast::<PeriodicStep<'_>>(), win, ws, true, &mut *out, &mut *err) }
 }
 unsafe extern "C" fn per_reset_cb(ctx: *mut c_void) {
-    let s = unsafe { &*ctx.cast::<PeriodicStep>() };
+    let s = unsafe { &*ctx.cast::<PeriodicStep<'_>>() };
     let _ = leaf::reset_context(s.calls);
 }
 pub unsafe extern "C" fn sift_agg_periodic_ranges(
@@ -112,110 +195,66 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
 ) -> bool {
     unsafe {
         ile_pg_entry!(false, {
-            if node_tag(clause.cast()) != TAG_OPEXPR {
+            let Some(op) = PgRef::<Node>::from_raw(clause.cast()).and_then(PgRef::cast::<OpExpr>) else {
                 return Ok(false);
-            }
-            let op_args = pg_fields::op_args(clause.cast()).cast::<c_void>();
-            if list_len(op_args.cast_const().cast()) != 2 {
-                return Ok(false);
-            }
-            let mut l = list_first(op_args.cast_const().cast());
-            let mut r = list_nth(op_args.cast_const().cast(), 1);
-            if node_tag(l) != TAG_FUNCEXPR {
-                mem::swap(&mut l, &mut r);
-            }
-            if node_tag(l) != TAG_FUNCEXPR {
-                return Ok(false);
-            }
-            let f_args = pg_fields::func_args(l.cast());
-            if list_len(f_args) != 2 {
-                return Ok(false);
-            }
-            let fid = pg_fields::function(l.cast()) as u32;
-            let (x, ttype, win, year4) = match fid {
-                F_TO_CHAR_TIMESTAMP_TEXT | F_TO_CHAR_TIMESTAMPTZ_TEXT => {
-                    let k = list_nth(f_args, 1);
-                    if node_tag(k) != TAG_CONST || (pg_fields::const_info(k.cast()) >> 32) != 0 {
-                        return Ok(false);
-                    }
-                    let s = native::text_ptr(k as *mut _)?.cast::<c_char>();
-                    let mut y4 = false;
-                    let w = sift_rs_periodic_to_char_window(s, &mut y4);
-                    pg_free(s.cast())?;
-                    if w < 0 {
-                        return Ok(false);
-                    }
-                    let tt = if fid == F_TO_CHAR_TIMESTAMP_TEXT { TIMESTAMPOID } else { TIMESTAMPTZOID };
-                    (0i32, tt, w, y4)
-                }
-                F_EXTRACT_TEXT_TIMESTAMP
-                | F_EXTRACT_TEXT_TIMESTAMPTZ
-                | F_DATE_PART_TEXT_TIMESTAMP
-                | F_DATE_PART_TEXT_TIMESTAMPTZ => {
-                    let k = list_first(f_args);
-                    if node_tag(k) != TAG_CONST || (pg_fields::const_info(k.cast()) >> 32) != 0 {
-                        return Ok(false);
-                    }
-                    let s = native::text_ptr(k as *mut _)?.cast::<c_char>();
-                    let w = sift_rs_periodic_field_window(s);
-                    pg_free(s.cast())?;
-                    if w == 0 {
-                        return Ok(false);
-                    }
-                    let tt = if fid == F_EXTRACT_TEXT_TIMESTAMP || fid == F_DATE_PART_TEXT_TIMESTAMP {
-                        TIMESTAMPOID
-                    } else {
-                        TIMESTAMPTZOID
-                    };
-                    (1i32, tt, w, false)
-                }
-                _ => return Ok(false),
             };
-            let var = list_nth(f_args, x);
-            if node_tag(var) != TAG_VAR {
-                return Ok(false);
-            }
-            let vv = pg_fields::var_info(var.cast());
-            let vno = (vv & 0xffff) as u32;
-            let vlup = ((vv >> 32) & 0xffff) as u32;
-            let vtype = pg_fields::var_type(var.cast()) as u32;
-            if vno != relid || vlup != 0 || vtype != ttype {
-                return Ok(false);
-            }
-            let f_copy = copy_object(l)?;
-            let fc_args = pg_fields::func_args(f_copy.cast());
-            let zero_ts = native::constant_ptr(u64::from(ttype), (-1i32) as i64 as u64, 0, 8, 0, 0, 1)?;
-            client::list_replace(fc_args.cast(), x as i64, zero_ts);
-            let res_t = pg_fields::result_type(f_copy.cast()) as u32;
-            let opno = pg_fields::operator(clause.cast()) as u32;
-            let icoll = pg_fields::op_collation(clause.cast()) as u32;
-            if res_t == TEXTOID && native_ast::byte_equal(u32::from(icoll))? == 0 {
-                return Ok(false);
-            }
-            let opf = leaf::default_family(res_t)?;
-            if native_ast::strategy(u32::from(opno), (opf) as u32)? != BT_EQUAL_STRATEGY {
-                return Ok(false);
-            }
-            let (operand, isnull) = if node_tag(r) == TAG_CONST {
-                let kv = pg_fields::const_info(r.cast());
-                let nul = (kv >> 32) != 0;
-                let val = if nul { 0 } else { native::const_info_raw(r as *mut _)?[2] };
-                let raw_val = leaf::constant_value(r)?;
-                let _ = val;
-                (raw_val, nul)
-            } else if node_tag(r) == TAG_PARAM {
-                let pw = native::param_raw(r as *mut _, params.cast(), core::ptr::null_mut())?;
-                if pw[0] != 2 && pw[0] != 3 {
-                    return Ok(false);
-                }
-                (pw[1], pw[0] == 2)
+            let args = op.args();
+            let (Some(left), Some(right)) = (args.get(0), args.get(1)) else { return Ok(false) };
+            let (function, other) = if let Some(f) = left.cast::<FuncExpr>() {
+                (f, right)
+            } else if let Some(f) = right.cast::<FuncExpr>() {
+                (f, left)
             } else {
                 return Ok(false);
             };
-            if expr_type(r)? != res_t || isnull {
+            let fields = function.args();
+            if args.len() != 2 || fields.len() != 2 {
                 return Ok(false);
             }
-            let slot = leaf::add_var(inp.cast(), var)? as i64 as i32;
+            let (column, ttype) = match function.funcid() {
+                F_TO_CHAR_TIMESTAMP_TEXT => (0, TIMESTAMPOID),
+                F_TO_CHAR_TIMESTAMPTZ_TEXT => (0, TIMESTAMPTZOID),
+                F_EXTRACT_TEXT_TIMESTAMP | F_DATE_PART_TEXT_TIMESTAMP => (1, TIMESTAMPOID),
+                F_EXTRACT_TEXT_TIMESTAMPTZ | F_DATE_PART_TEXT_TIMESTAMPTZ => (1, TIMESTAMPTZOID),
+                _ => return Ok(false),
+            };
+            let Some(format) = fields.get(1 - column).and_then(PgRef::cast::<Const>) else { return Ok(false) };
+            let Some(name) = exprs::text(format)? else { return Ok(false) };
+            let (win, year4) = if column == 0 {
+                let (win, year4) = periodic_to_char_window(name.as_bytes());
+                if win < 0 { return Ok(false) }
+                (win, year4)
+            } else {
+                let win = periodic_field_window(&name);
+                if win == 0 { return Ok(false) }
+                (win, false)
+            };
+            let Some(var) = fields.get(column).and_then(PgRef::cast::<Var>) else { return Ok(false) };
+            if var.varno() as u32 != relid || var.varlevelsup() != 0 || var.vartype() != ttype {
+                return Ok(false);
+            }
+            let res_t = function.funcresulttype();
+            if res_t == TEXTOID && native_ast::byte_equal(op.inputcollid())? == 0 {
+                return Ok(false);
+            }
+            let opf = leaf::default_family(res_t)?;
+            if native_ast::strategy(op.opno(), opf as u32)? != BT_EQUAL_STRATEGY {
+                return Ok(false);
+            }
+            let operand = if let Some(value) = other.cast::<Const>() {
+                let Some(value) = value.value() else { return Ok(false) };
+                value
+            } else if other.cast::<Param>().is_some() {
+                let pw = native::param_raw(other.as_ptr().cast(), params.cast(), ptr::null_mut())?;
+                if pw[0] != 3 { return Ok(false) }
+                pw[1] as usize
+            } else {
+                return Ok(false);
+            };
+            if exprs::type_of(Some(other))? != res_t {
+                return Ok(false);
+            }
+            let slot = leaf::add_var(inp.cast(), var.as_ptr().cast())? as i64 as i32;
             if slot < 0 {
                 return Ok(false);
             }
@@ -242,29 +281,22 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
             if total_rows <= null_rows || min_i64 > max_i64 || !sift_rs_periodic_span_ok(win, min_i64, max_i64) {
                 return Ok(false);
             }
-            if year4 {
-                let t0 = native::timestamp_raw(min_i64 as u64)?;
-                let t1 = native::timestamp_raw(max_i64 as u64)?;
-                let y0 = t0[1] as i64;
-                let y1 = t1[1] as i64;
-                if t0[0] == 0 || y0 < 1001 || t1[0] == 0 || y1 > 9998 {
-                    return Ok(false);
-                }
+            if year4 && (!calendar_year(min_i64)?.is_some_and(|year| year >= 1001)
+                || !calendar_year(max_i64)?.is_some_and(|year| year <= 9998))
+            {
+                return Ok(false);
             }
-            let mut cuts: Vec<i64> = Vec::new();
-            if ttype == TIMESTAMPTZOID {
-                cuts.resize(4096, 0);
-                let ncut = native::transitions(min_i64 as u64, max_i64 as u64, cuts.as_mut_ptr().cast(), 4096)? as i64;
-                if ncut < 0 {
-                    return Ok(false);
-                }
-                cuts.truncate(ncut as usize);
-            }
+            let cuts = if ttype == TIMESTAMPTZOID {
+                let Some(cuts) = backward_transitions(min_i64, max_i64)? else { return Ok(false) };
+                cuts
+            } else {
+                Vec::new()
+            };
             let ranges_ptr =
                 pg_alloc_in(keep, (256 + 2) * mem::size_of::<CSiftAggRange>(), false)?.cast::<CSiftAggRange>();
             *out = CSiftAggRangeSet { nranges: 0, range: ranges_ptr, periodic: true };
             let calls_cx = native::reset_ptr(1, 0, 0)?;
-            let mut step = PeriodicStep { f: f_copy, ttype, operand, calls: calls_cx };
+            let mut step = PeriodicStep { function, format, ttype, operand, calls: calls_cx };
             let hops = PeriodicHostOps {
                 ctx: (&raw mut step).cast::<c_void>(),
                 step_cmp: per_step_cmp_cb,

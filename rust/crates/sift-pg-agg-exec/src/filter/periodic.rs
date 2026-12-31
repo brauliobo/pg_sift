@@ -1,6 +1,5 @@
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_agg_exec::inset::{periodic_field_window, periodic_to_char_window};
 const PERIODIC_MAX_WINDOWS: i64 = 256;
 const PERIODIC_SHARE: f64 = 8.0;
 use sift_abi::pg::{USECS_PER_DAY, USECS_PER_HOUR};
@@ -27,20 +26,6 @@ pub struct PeriodicHostOps {
     pub window_start: unsafe extern "C" fn(*mut c_void, c_int, i64, *mut i64, *mut SiftErrBuf) -> SiftStatus,
     pub window_next: unsafe extern "C" fn(*mut c_void, c_int, i64, *mut i64, *mut SiftErrBuf) -> SiftStatus,
     pub reset_calls: unsafe extern "C" fn(*mut c_void),
-}
-pub unsafe fn sift_rs_periodic_to_char_window(fmt: *const c_char, year4: &mut bool) -> c_int {
-    unsafe {
-        let bytes = sift_pg_base::cstr::cstr_bytes(fmt);
-        let (win, is_y4) = periodic_to_char_window(bytes);
-        if win >= 0 {
-            *year4 = is_y4;
-        }
-        win
-    }
-}
-pub unsafe fn sift_rs_periodic_field_window(name: *const c_char) -> c_int {
-    let s = unsafe { sift_pg_base::guard::cstr_or_empty(name) };
-    periodic_field_window(s)
 }
 pub fn sift_rs_periodic_span_ok(win: c_int, min: i64, max: i64) -> bool {
     const SHORTEST: [i64; 6] =
