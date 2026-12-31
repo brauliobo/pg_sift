@@ -275,6 +275,12 @@ errcode(int sqlerrcode)
 	return 0;
 }
 
+int
+geterrcode(void)
+{
+	return pgshim_sqlstate;
+}
+
 static int
 set_msg(const char *fmt, va_list ap)
 {
