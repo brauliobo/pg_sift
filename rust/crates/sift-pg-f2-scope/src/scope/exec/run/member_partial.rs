@@ -1,5 +1,6 @@
 use super::abi::SIFT_SCOPE_MEMBERS_BATCH;
-use super::member_read::{OwnedCube, check_month_utc_safe};
+use super::cube::OwnedCube;
+use super::member_read::check_month_utc_safe;
 use crate::f2::cube::abi::SiftScopeNeedMaskC;
 use crate::f2::scope::common::check_interrupts_rs;
 use crate::f2::scope::exec::map_each::EmCubeReader;

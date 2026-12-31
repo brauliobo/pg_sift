@@ -1,7 +1,7 @@
 use crate::f2::scope::common::Datum;
 pub(crate) use crate::f2::scope::leaf::custom_scan::{
-    f2s_pg_datum_op, f2s_pg_merge_op, f2s_pg_merge_sort_io, f2s_pg_phase_visit, f2s_pg_state_tail, f2s_pg_tz_op,
-    fallback_reason, scan_column_type, start_memory_tracking, store_result_row,
+    f2s_pg_datum_op, f2s_pg_phase_visit, f2s_pg_state_tail, f2s_pg_tz_op, fallback_reason, scan_column_type,
+    start_memory_tracking, store_result_row,
 };
 pub(crate) use crate::f2::scope::leaf::entity_probe::{
     base_type, bind_index_quals, btree_cursor_close, btree_cursor_eval, btree_cursor_matches, btree_cursor_open,

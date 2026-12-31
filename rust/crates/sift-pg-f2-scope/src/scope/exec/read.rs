@@ -239,7 +239,7 @@ pub unsafe fn sift_rs_scope_read_merged(
                 crate::f2::scope::exec::run::pg::scube_flatten_leaves(&mut c);
             }
             if any {
-                let st = crate::f2::scope::exec::merge::pg_merge_scube_merge(&mut all, &c);
+                let st = crate::scope::exec::run::pg::scube_merge(&mut all, &c);
                 crate::f2::scope::exec::run::pg::scube_free(&mut c);
                 if let Err(e) = st {
                     crate::f2::scope::exec::run::pg::scube_free(&mut all);

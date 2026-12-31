@@ -2,7 +2,6 @@ use crate::f2::scope::common::{
     Datum, ScopeAggAccC, ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo, SpecView, check_interrupts_rs,
     pg_scope_fclause_info, pg_scope_join_filter_match, read_spec_info, scope_rec_size, scope_rec_view,
 };
-use crate::f2::scope::exec::core::sift_f2_scope_dim_set_match;
 use crate::scope::exec::run::abi::CSiftScopeDimExec;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::CScopeSpec;
@@ -14,6 +13,7 @@ use sift_f2_agg::scope::merge_lookup::{
     SCOPE_COL_PERIOD, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, SIFT_SDIM_DICT, ScopeAggAccState,
     ScopeAggregate, ScopeDimMeasure, eval_dim_fclause_cell, eval_dim_filter_cell, fmix64, scope_col_decode,
 };
+use sift_f2_agg::two_scope::{DimFilterMatch, DimSetSpec, dim_set_match};
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 #[derive(Copy, Clone, Debug, Default)]
 pub struct PkTableView {
@@ -198,8 +198,16 @@ fn eval_one_dim_filter(
     // SAFETY: `flt.join_keys` has `join_nkeys` valid entries when non-null.
     let jkeys = unsafe { crate::guard::opt_slice(flt.join_keys, flt.join_nkeys.max(0) as usize) };
     match eval_dim_filter_cell(flt.op, flt.neg, flt.ival, flt.kind, v, flt.str_code, flt.str_missing, jkeys, |inex| {
-        // SAFETY: `flt.set_ptr` points to a valid `SiftScopeDimSetC` for `SDFLT_IN_SET`.
-        unsafe { sift_f2_scope_dim_set_match(flt.set_ptr, flt.neg, flt.kind, v, inex) }
+        // SAFETY: `flt.set_ptr` is null or points to the set of an `SDFLT_IN_SET` filter, which has `n` values.
+        let Some((set, vals)) =
+            (unsafe { flt.set_ptr.as_ref().map(|s| (s, crate::guard::opt_slice(s.vals, s.n as usize))) })
+        else {
+            return false;
+        };
+        let set = DimSetSpec { vals, has_null: set.has_null, missing: set.missing, empty: set.empty };
+        let found = dim_set_match(&set, flt.neg, flt.kind == SIFT_SDIM_DICT, v);
+        *inex |= found == DimFilterMatch::Inexact;
+        found == DimFilterMatch::Match
     }) {
         None => {
             *inexact = true;

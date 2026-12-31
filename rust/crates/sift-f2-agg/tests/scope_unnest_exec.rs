@@ -13,8 +13,10 @@ use sift_f2_agg::scope::window_membership::{
     map_dim_dist_months, merge_minmax, select_dim_level, union_window_spans, whole_month_range, window_to_span,
 };
 use sift_f2_agg::two_scope::{
-    COL_CMP_EQ, COL_CMP_IN, COL_CMP_LE, COL_CMP_LT, DaySpan, ScopeMonthWindowC, USECS_PER_DAY, intersect_day_spans,
-    merge_day_spans, month_bounds_for_ent_month, parse_date_pred_spans, window_from_days,
+    BuildOneGroupAccArgs, COL_CMP_EQ, COL_CMP_IN, COL_CMP_LE, COL_CMP_LT, DaySpan, DimFilterMatch, DimSetSpec,
+    SAGG_AVG, STWO_AGG_FACT_AVG, ScopeMonthWindowC, TwoScopeAccPlanC, USECS_PER_DAY, build_one_group_acc,
+    dim_set_match, intersect_day_spans, merge_day_spans, month_bounds_for_ent_month, parse_date_pred_spans,
+    window_from_days,
 };
 use sift_f2_agg::unnest::exec::{
     SCMP_EQ, SCMP_GT, SCMP_LE, SCMP_NE, SIFT_ELEM_KIND_JNULL, XTestConj, XTestEngine, XTestExecPlan, XTestPart,
@@ -29,6 +31,21 @@ use sift_f2_agg::unnest::two_stream_exec::{
 };
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_RDIMS_CAP};
 use sift_vec::VEC_WORDS;
+
+#[test]
+fn a_dimension_filter_matches_the_values_of_its_set() {
+    let set = DimSetSpec { vals: &[2, 5, 10], has_null: false, missing: false, empty: false };
+    assert_eq!(dim_set_match(&set, false, false, 5), DimFilterMatch::Match);
+    assert_eq!(dim_set_match(&set, false, false, 6), DimFilterMatch::NoMatch);
+    assert_eq!(dim_set_match(&set, true, false, 6), DimFilterMatch::Match);
+}
+
+#[test]
+fn the_average_of_a_group_counts_its_rows() {
+    let plan = TwoScopeAccPlanC { agg_src: STWO_AGG_FACT_AVG, agg_kind: SAGG_AVG, bin_mask: 0, enum_idx: -1 };
+    let acc = build_one_group_acc(plan, 4, 12.0, 0, &[0; 12], &[0; 5], BuildOneGroupAccArgs::new(0, 0));
+    assert_eq!(acc.n & ((1i64 << 48) - 1), 4);
+}
 
 #[test]
 fn two_scope_day_spans_and_windows() {

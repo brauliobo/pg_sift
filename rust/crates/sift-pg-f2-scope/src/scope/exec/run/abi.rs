@@ -1,8 +1,8 @@
 use crate::f2::cube::abi::{SiftScopeDimDescC, SiftScopeMonthTableC};
 pub use crate::f2::scope::common::SCOPE_FCLAUSE_DIST_NOTNULL;
 use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
+use crate::f2::scope::common::SiftScopeDimSetC;
 use crate::f2::scope::common::{Datum, Oid, ScopeSpecInfo};
-use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::f2::scope::store::list::meas_exec::CSiftScopeListMeasures;
 pub use crate::scope::exec::views::SpecView;
 use crate::scope::store::structs::ScopeHandle;
@@ -114,7 +114,7 @@ pub struct CSiftScopeDimExt {
     pub cur_kr_vals: *mut Datum,
     pub cur_kr_nulls: *mut bool,
     pub w_cur: *const ScopeMonthWindowC,
-    pub lookup: *mut c_void,
+    pub lookup: *mut crate::scope::exec::lookup_prep::LookupState,
 }
 sift_pg_base::from_zeros!(CSiftScopeDimExt);
 pub use sift_pg_agg_plan::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
@@ -123,7 +123,7 @@ pub use sift_pg_agg_plan::plan::scope::dim_compose::dimension_groups::CScopeTopk
 pub struct CScopeStateTail {
     pub spec: *mut CScopeSpec,
     pub scopes: *mut c_void,
-    pub merge: *mut c_void,
+    pub merge: *mut crate::scope::exec::merge::ScopeMerge,
     pub rel: *mut sift_abi::HostRel,
     pub key: *mut u8,
     pub key_type: Oid,
@@ -160,7 +160,7 @@ pub struct CScopeStateTail {
     pub sc: *const ScopeHandle,
     pub dx: CSiftScopeDimExec,
     pub dim_ext: CSiftScopeDimExt,
-    pub lookup: *mut c_void,
+    pub lookup: *mut crate::scope::exec::lookup_prep::LookupState,
     pub time_grain: u32,
     pub period: c_int,
     pub heap_fetches: u64,

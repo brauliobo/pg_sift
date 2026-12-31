@@ -2,8 +2,8 @@ use crate::f2::consts::SIFT_SCOPE_TOPK_CAP;
 use crate::f2::cube::abi::{
     SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthBucketC, SiftScopeNeedMaskC, SiftScopeNewestC,
 };
+use crate::f2::scope::common::SiftScopeDimSetC;
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
-use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::scope::exec::run::abi::{CSiftScopeDimExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL};
 use crate::scope::exec::run::pg::{
     child_next, css_meta, decode_scope_key, deconstruct_array_raw, encode_scope_key, eval_expr,

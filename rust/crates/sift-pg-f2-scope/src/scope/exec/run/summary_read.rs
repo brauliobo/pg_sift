@@ -8,6 +8,7 @@ use super::time_member::read_member;
 use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMonthTableC};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::scope::exec::merge::ScopeMerge;
 use crate::scope::exec::run::core::{PfreeGuard, bucket_datum, bucket_ok, scope_group_kr, scope_key_datum};
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
@@ -559,23 +560,16 @@ pub unsafe fn read_summary(
                     emit_res?;
                 } else {
                     let saved = st.merge;
-                    let km_ptr = crate::f2::scope::exec::merge::sift_rs_scope_merge_begin(st.spec.cast())?;
-                    st.merge = km_ptr;
-                    let loop_res = read_grp_months(&grp.keys, &mut ok);
+                    let mut merge = ScopeMerge::new(st.spec.cast())?;
+                    st.merge = &mut merge;
+                    let read = read_grp_months(&grp.keys, &mut ok);
                     st.merge = saved;
-                    if let Err(e) = loop_res {
-                        crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast());
-                        return Err(e);
-                    }
+                    read?;
                     if ok && !st.inexact {
-                        crate::f2::scope::exec::merge::sift_rs_scope_merge_emit_counted(
-                            km_ptr.cast(),
-                            (1usize as *const u8).cast(),
-                            st_ptr,
-                            &mut st.merged_keys,
-                        )?;
-                    } else {
-                        crate::f2::scope::exec::merge::sift_scope_merge_free(km_ptr.cast());
+                        merge.emit(|key, month, cube, nkeys| {
+                            state_tail(st_ptr).merged_keys = nkeys;
+                            add_row(st_ptr, cube, key as i64, month)
+                        })?;
                     }
                 }
             }

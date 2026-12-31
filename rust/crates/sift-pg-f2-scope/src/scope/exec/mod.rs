@@ -1,4 +1,3 @@
-pub mod core;
 pub mod dimension_filter;
 pub mod dimensions;
 pub mod lookup_dist;

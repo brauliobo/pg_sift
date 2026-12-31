@@ -5,11 +5,72 @@ use crate::f2::scope::common::Datum;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::pg::{cstring_to_text, pg_pfree};
 use crate::scope::store::structs::ScopeHandle;
-use crate::shared::{SiftScopeCubeAccC, SiftScopeShapeC};
+use crate::shared::{SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
 use core::ffi::c_char;
 use core::ptr;
 use sift_abi::HostScopeEntity;
 use sift_host::SiftError;
+use sift_pg_base::guard::opt_slice_mut;
+
+/// A cube that frees its measures, groups and sets.
+#[derive(Debug, Default)]
+pub(crate) struct OwnedCube(pub(super) SiftScopeCubeAccC);
+
+impl OwnedCube {
+    /// A cube of `row_count` rows with these measures and without groups.
+    pub(crate) fn with_leaves(
+        shape: SiftScopeShapeC,
+        row_count: u64,
+        leaves: &[SiftScopeLeafAggC],
+    ) -> Result<Self, SiftError> {
+        let mut cube = Self::default();
+        // SAFETY: initializes an empty cube in place; its measures are then as many as the shape says, or null.
+        let own = unsafe {
+            scube_init(&mut cube.0, shape)?;
+            opt_slice_mut(cube.0.leaf, usize::from(shape.nmeas))
+        };
+        if own.len() != leaves.len() {
+            return Err(SiftError::oom("out of memory for the measures of a scope cube", ""));
+        }
+        own.copy_from_slice(leaves);
+        cube.0.row_count = row_count;
+        Ok(cube)
+    }
+
+    /// The cube for a reader that fills it.
+    ///
+    /// # Safety
+    /// What the reader leaves is an initialized cube that shares no table with another one.
+    pub(crate) unsafe fn raw_mut(&mut self) -> &mut SiftScopeCubeAccC {
+        &mut self.0
+    }
+
+    /// Adds the distinct values of set `d`, or `None` when there are too many to keep.
+    pub(crate) fn add_dset(&mut self, d: usize, ids: Option<&[i64]>) {
+        let (from, n) = ids.map_or((ptr::null(), 1), |ids| (ids.as_ptr(), ids.len() as u32));
+        // SAFETY: the cube owns its sets, `d` is checked against them, and `n` values are read from `from`.
+        unsafe { scube_dset_append(&mut self.0, d as u32, from, n) };
+    }
+
+    pub(crate) fn merge(&mut self, other: &Self) -> Result<(), SiftError> {
+        // SAFETY: both cubes are initialized, and they are distinct.
+        unsafe { scube_merge(&mut self.0, &other.0) }
+    }
+}
+
+impl core::ops::Deref for OwnedCube {
+    type Target = SiftScopeCubeAccC;
+    fn deref(&self) -> &SiftScopeCubeAccC {
+        &self.0
+    }
+}
+
+impl Drop for OwnedCube {
+    fn drop(&mut self) {
+        // SAFETY: the cube is empty or owns its tables.
+        unsafe { scube_free(&mut self.0) };
+    }
+}
 
 #[inline]
 pub unsafe fn scube_init(dst: *mut SiftScopeCubeAccC, shape: SiftScopeShapeC) -> Result<(), SiftError> {

@@ -6,8 +6,8 @@ use super::exec_collect::{
     STWO_KEY_ATTR, STWO_KEY_CONST, STWO_KEY_MONTH, STWO_KEY_RDIM_PAY, STWO_KEY_SPINE, TWO_SCOPE_MAX_DIM_FILTERS,
     TwoScopePlan, find_scope_dim, mm_set,
 };
+use crate::f2::scope::common::SiftScopeDimSetC;
 use crate::f2::scope::common::{Datum, Oid};
-use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::f2::scope::exec::run::abi::CSiftF2ScopeCfg;
 use crate::f2::scope::exec::run::core::int_key_of;
 use crate::f2::scope::exec::run::pg::{

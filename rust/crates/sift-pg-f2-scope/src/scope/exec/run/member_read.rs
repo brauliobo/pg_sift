@@ -6,6 +6,7 @@ use crate::f2::scope::common::check_interrupts_rs;
 use crate::f2::scope::exec::map_each::{EmCubeReader, fetch_scope_live_members, to_cube_need};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::core::date_utc_bucket_safe;
+use crate::scope::exec::run::cube::OwnedCube;
 use crate::scope::exec::run::member_partial::read_member_partial;
 use crate::scope::exec::run::pg::{
     scope_entity_months_vec, scope_l2_find, scope_overlay_classify_checked, scube_add_row_checked, scube_copy,
@@ -33,18 +34,6 @@ fn row_in_window(w: &ScopeMonthWindowC, r: &SiftScopeRowsC, i: usize) -> bool {
             || (!r.time.is_null()
                 && (r.time_null.is_null() || *r.time_null.add(i) == 0)
                 && window_has_month(w, scope_month_of(*r.time.add(i))))
-    }
-}
-
-pub(super) struct OwnedCube(pub(super) SiftScopeCubeAccC);
-impl Default for OwnedCube {
-    fn default() -> Self {
-        Self(SiftScopeCubeAccC::default())
-    }
-}
-impl Drop for OwnedCube {
-    fn drop(&mut self) {
-        unsafe { scube_free(&mut self.0) };
     }
 }
 

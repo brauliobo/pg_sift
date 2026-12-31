@@ -4,14 +4,12 @@ use crate::f2::scope::common::{
 };
 use crate::f2::scope::exec::lookup_prep::{
     LookupAccum, LookupBucket, LookupJoinSpec, LookupState, SCOPE_LOOKUP_MAX_KEYS, pg_lookup_dict_text,
-    pg_lookup_group_eq, pg_lookup_group_hash, pg_scope_ext_lookup_ptr, pg_scope_ext_w_cur, table_tuple_eq,
-    table_tuple_hash,
+    pg_scope_ext_lookup_ptr, pg_scope_ext_w_cur, table_tuple_eq, table_tuple_hash,
 };
 use crate::f2::scope::exec::map_each::{
     EM_DIST_MAX_MEMBERS, mm_or, resolve_dist_member_ids, run_em_presence_dist, sift_f2_scope_ent_dim_view,
 };
 use crate::f2::scope::exec::run::execution::pg_scope_ent_month_info;
-use crate::scope::exec::run::lookup::LookupPgCtx;
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeGroupMC};
 use core::ffi::c_void;
@@ -87,9 +85,9 @@ fn probe_lookup_table(
         return Ok(None);
     };
     let mask = tbl.cap - 1;
-    let mut h = (table_tuple_hash(ls.pg_ctx, tbl, &ik, &tk)? as usize) & mask;
+    let mut h = (table_tuple_hash(&ls.host, tbl, &ik, &tk)? as usize) & mask;
     while tbl.used[h] != 0 {
-        if table_tuple_eq(ls.pg_ctx, tbl, h, &ik, &tk)? {
+        if table_tuple_eq(&ls.host, tbl, h, &ik, &tk)? {
             return Ok(Some(h));
         }
         h = (h + 1) & mask;
@@ -113,9 +111,9 @@ fn probe_lookup_table_all(
         return Ok(());
     };
     let mask = tbl.cap - 1;
-    let mut h = (table_tuple_hash(ls.pg_ctx, tbl, &ik, &tk)? as usize) & mask;
+    let mut h = (table_tuple_hash(&ls.host, tbl, &ik, &tk)? as usize) & mask;
     while tbl.used[h] != 0 {
-        if table_tuple_eq(ls.pg_ctx, tbl, h, &ik, &tk)? {
+        if table_tuple_eq(&ls.host, tbl, h, &ik, &tk)? {
             out.push(h);
             if !tbl.has_dups {
                 break;
@@ -277,7 +275,8 @@ fn lookup_bucket_hash(
         let h = if lnulls[i] {
             0x517c_c1b7u32
         } else {
-            unsafe { pg_lookup_group_hash(&*ls.pg_ctx.cast::<LookupPgCtx>(), i as i32, lvals[i]) }?
+            // SAFETY: a bucket holds values of its groups.
+            unsafe { ls.host.group_hash(i, lvals[i]) }?
         };
         hash = mix_hash_component(hash, h, ((i + 17) as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9));
     }
@@ -326,11 +325,8 @@ pub(crate) fn find_or_add_bucket(
                     same = false;
                     break;
                 }
-                if !lnulls[i]
-                    && !unsafe {
-                        pg_lookup_group_eq(&*ls.pg_ctx.cast::<LookupPgCtx>(), i as i32, b.lvals[i], lvals[i])
-                    }?
-                {
+                // SAFETY: a bucket holds values of its groups.
+                if !lnulls[i] && !unsafe { ls.host.group_eq(i, b.lvals[i], lvals[i]) }? {
                     same = false;
                     break;
                 }

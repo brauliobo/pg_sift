@@ -3,14 +3,16 @@
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 
-use sift_f2_agg::scope::exec_ext::ScopeSpanC;
+use sift_f2_agg::scope::exec::GRAIN_QUARTER;
+use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC};
 use sift_f2_agg::two_scope::{STWO_PRED_GE, STWO_PRED_LT, ScopeMonthWindowC};
 use sift_f2_agg::unnest::exec::XTestEngine;
 use sift_f2_agg::unnest::two_stream_exec::{
     build_rollup_dag, is_outer_fixed_type, is_outer_int_type, spine_ht_insert, spine_ht_probe,
 };
-use sift_pg_f2_scope::scope::exec::core::{SiftScopeDimSetC, sift_f2_scope_dim_set_match};
-use sift_pg_f2_scope::scope::exec::dimensions::sift_f2_scope_window_span;
+use sift_pg_f2_scope::scope::exec::dimensions::{
+    sift_f2_scope_window_span, sift_rs_scope_check_int_fk_range, sift_rs_scope_dist_window_split,
+};
 use sift_pg_f2_scope::scope::unnest::core::{
     SiftRsXtestAddConjArgs, SiftTwoBinPredC, sift_f2_unnest_bin_mask, sift_rs_two_stream_trunc_unit_ok,
     sift_rs_unnest_active_elem_range, sift_rs_unnest_find_map_dict, sift_rs_xtest_add_conj, sift_rs_xtest_drop,
@@ -20,14 +22,15 @@ use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_two_stream_par_ar
 use sift_pg_f2_scope::scope::unnest::two::stream_core::sift_rs_unnest_dict_scatter_keep;
 
 #[test]
-fn a_scope_dimension_set_matches_its_values_and_an_open_window_spans_all() {
-    let mut vals = [2i64, 5, 10];
-    let set = SiftScopeDimSetC { vals: vals.as_mut_ptr(), n: 3, has_null: false, missing: false, empty: false };
-    let mut inexact = false;
-    // SAFETY: valid `SiftScopeDimSetC` and `inexact`.
-    assert!(unsafe { sift_f2_scope_dim_set_match(&set, false, 0, 5, &mut inexact) });
-    assert!(!inexact);
-    assert_eq!(sift_f2_scope_window_span(&ScopeMonthWindowC::default()), ScopeSpanC::ALL);
+fn scope_window_spans_and_split() {
+    // SAFETY: valid window pointer.
+    let sp_all = sift_f2_scope_window_span(&ScopeMonthWindowC::default());
+    assert_eq!(sp_all, ScopeSpanC::ALL);
+    let mut dp = DistWindowPartsC::default();
+    // SAFETY: valid pointers.
+    assert!(unsafe { sift_rs_scope_dist_window_split(true, ptr::null(), GRAIN_QUARTER, 0, &mut dp) });
+    assert!(dp.has_whole && dp.whole_lo == 0 && dp.whole_hi == 2);
+    assert!(sift_rs_scope_check_int_fk_range(100, 2));
 }
 
 #[test]

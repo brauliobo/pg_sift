@@ -1,9 +1,9 @@
-use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC};
+use crate::f2::scope::common::{Datum, Oid, SCOPE_LOOKUP_MAX_KEYS, ScopeAggAccC};
 use crate::scope::exec::run::abi::CSiftScopeDimExt;
 use crate::scope::exec::run::exec::{emit_lookup_bucket, emit_zero_row};
 use crate::scope::exec::run::pg::{
     child_next, css_meta, cstring_to_text, datum_copy, eq2_coll, hash1_coll, init_and_eval_expr, list_nth, list_str,
-    pg_mcxt_create, pg_mcxt_delete, scope_dict_text, slot_col, type_ops,
+    output_attrs, scope_dict_text, slot_col, type_ops,
 };
 use crate::scope::exec::run::time_member::read_member;
 use crate::scope::store::structs::ScopeHandle;
@@ -14,7 +14,9 @@ use sift_abi::pg::TEXTOID;
 use sift_f2_agg::scope::merge_lookup::{SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY, SCOPE_LKEY_MEMBER};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard, PgMemCtx};
 
+#[derive(Debug)]
 struct LookupGrpType {
     coll: Oid,
     typlen: i16,
@@ -23,254 +25,233 @@ struct LookupGrpType {
     hash: *mut c_void,
 }
 
-pub(crate) struct LookupPgCtx {
-    lcx: *mut sift_abi::HostMemCtx,
-    layout: sift_vec::scope_plan::spec_codec::ScopeInputLayout,
+/// The rows of the lookup relation that is read now.
+pub(crate) struct LookupSource {
+    plan: *mut c_void,
+    out_len: Vec<i16>,
+    out_byval: Vec<bool>,
+}
+
+/// One row of a lookup relation: its keys as numbers or texts, and the values it gives.
+#[derive(Debug, Default)]
+pub(crate) struct LookupRow {
+    pub(crate) ints: [i64; SCOPE_LOOKUP_MAX_KEYS],
+    pub(crate) texts: [Datum; SCOPE_LOOKUP_MAX_KEYS],
+    pub(crate) vals: Vec<Datum>,
+    pub(crate) nulls: Vec<bool>,
+}
+
+pub(crate) enum LookupRead {
+    Row(LookupRow),
+    /// A row that no scope row can join.
+    Skipped,
+    End,
+    /// The values do not fit the budget or the keys.
+    Unusable,
+}
+
+/// The lookup relations of a scope at the server: memory for their values and the functions of their types.
+#[derive(Debug)]
+pub(crate) struct LookupHost {
+    memory: PgMemCtx<'static>,
+    css: *mut sift_abi::PgCustomScanState,
+    spec: *const CScopeSpec,
+    first_plan: i32,
     text_eq: *mut c_void,
     text_hash: *mut c_void,
     text_ok: bool,
     groups: Vec<LookupGrpType>,
-    cur_lps: *mut c_void,
-    out_len: Vec<i16>,
-    out_byval: Vec<bool>,
-    expr_at: i32,
+    next_expr: i32,
+    pub(crate) budget: usize,
 }
 
-pub(crate) unsafe fn pg_lookup_ctx_new(
-    css: *mut sift_abi::PgCustomScanState,
-    sp: *const CScopeSpec,
-) -> Result<(usize, *mut c_void), SiftError> {
-    unsafe {
-        let cm = css_meta(css);
-        let lcx = pg_mcxt_create(ptr::null_mut(), c"sift agg scope lookup".as_ptr())?;
-        let (eq, hash, _, _, ok) = match type_ops(TEXTOID) {
-            Ok(v) => v,
-            Err(e) => {
-                pg_mcxt_delete(lcx);
-                return Err(e);
-            }
-        };
-        let layout = crate::scope::exec::run::abi::scope_input_layout(&*sp, cm.nps, cm.nexprs);
-        let expr_at = layout.expr_lookup_nulls.0;
-        let ctx = Box::new(LookupPgCtx {
-            lcx,
-            layout,
-            text_eq: eq,
-            text_hash: hash,
-            text_ok: ok,
-            groups: Vec::new(),
-            cur_lps: ptr::null_mut(),
-            out_len: Vec::new(),
-            out_byval: Vec::new(),
-            expr_at,
-        });
-        let budget = crate::c::sift_host_mem_budget_bytes(0, 1, 2);
-        Ok((budget, Box::into_raw(ctx).cast()))
-    }
-}
-
-pub(crate) unsafe fn pg_lookup_ctx_free(ptr: *mut LookupPgCtx) {
-    unsafe {
-        if let Some(ctx) = sift_pg_base::guard::take_raw_box(ptr) {
-            pg_mcxt_delete(ctx.lcx);
+impl LookupHost {
+    /// # Safety
+    /// `css` is the running scan and `spec` its scope; both and the current memory context outlive the result.
+    pub(crate) unsafe fn new(
+        css: *mut sift_abi::PgCustomScanState,
+        spec: *const CScopeSpec,
+    ) -> Result<Self, SiftError> {
+        // SAFETY: the caller's promise about both is passed on.
+        unsafe {
+            let cm = css_meta(css);
+            let layout = crate::scope::exec::run::abi::scope_input_layout(&*spec, cm.nps, cm.nexprs);
+            let (text_eq, text_hash, _, _, text_ok) = type_ops(TEXTOID)?;
+            Ok(Self {
+                memory: PgMemCtx::growing(McxtRef::from_raw(ptr::null_mut()), c"sift agg scope lookup")?,
+                css,
+                spec,
+                first_plan: layout.ps_lookups.0,
+                text_eq,
+                text_hash,
+                text_ok,
+                groups: Vec::new(),
+                next_expr: layout.expr_lookup_nulls.0,
+                budget: crate::c::sift_host_mem_budget_bytes(0, 1, 2),
+            })
         }
     }
-}
 
-pub(crate) unsafe fn pg_lookup_map_keys_init(
-    ptr: *mut LookupPgCtx,
-    sp_p: *const CScopeSpec,
-    out: *mut Datum,
-) -> Result<(), SiftError> {
-    unsafe {
-        let (ctx, sp) = (&*ptr, &*sp_p);
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.lcx);
-        let res = (|| {
-            for (s, entry) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(sp.map_meas.cast())
-                .take(sp.nmap_active.max(0) as usize)
-                .enumerate()
-            {
-                let (s_p, s_len) = list_str(entry.cast(), 2);
-                *out.add(s) = cstring_to_text(s_p, s_len as i32)?;
-            }
-            Ok(())
-        })();
-        drop(_mcxt);
-        res
+    fn spec(&self) -> &CScopeSpec {
+        // SAFETY: `new` was promised that the scope outlives this value.
+        unsafe { &*self.spec }
     }
-}
 
-pub(crate) unsafe fn pg_lookup_begin_table(
-    ptr: &mut LookupPgCtx,
-    css: *mut sift_abi::PgCustomScanState,
-    sp_p: *const CScopeSpec,
-    k: i32,
-) -> Result<bool, SiftError> {
-    unsafe {
-        let (ctx, sp) = (&mut *ptr, &*sp_p);
-        let lk = &*sp.lookups.add(k as usize);
-        let cm = css_meta(css);
-        let lps = list_nth(cm.ps_list.cast(), ctx.layout.ps_lookups.0 + k);
-        let nout = lk.nout.max(0) as usize;
-        ctx.out_len.resize(nout, 0);
-        ctx.out_byval.resize(nout, false);
-        let natts =
-            crate::scope::exec::run::pg::output_attrs(lps.cast(), lk.nkeys, &mut ctx.out_len, &mut ctx.out_byval)?;
-        let mut ok = natts >= lk.nkeys + lk.nout;
-        if ok {
-            for j in 0..(lk.nkeys.max(0) as usize) {
-                let kind = lk.keys[j].kind;
-                if kind != SCOPE_LKEY_DIM_INT && kind != SCOPE_LKEY_MEMBER && !ctx.text_ok {
-                    ok = false;
-                    break;
-                }
-            }
+    /// The names of the map keys that the scope reads, as texts.
+    pub(crate) fn map_keys(&self) -> Result<Vec<Datum>, SiftError> {
+        let n = self.spec().nmap_active.max(0) as usize;
+        // SAFETY: the list holds the map measures of the scope, whose third item is their key.
+        unsafe {
+            let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
+            let entries = sift_pg_base::pg::ast::list_iter_ptr::<c_void>(self.spec().map_meas.cast()).take(n);
+            let text = |entry: *mut c_void| {
+                let (s, len) = list_str(entry.cast(), 2);
+                cstring_to_text(s, len as i32)
+            };
+            entries.map(text).collect()
         }
-        if ok {
-            ctx.cur_lps = lps;
-        }
-        Ok(ok)
     }
-}
 
-pub(crate) unsafe fn pg_lookup_next_row(
-    ptr: *mut LookupPgCtx,
-    sp_p: *const CScopeSpec,
-    k: i32,
-    map_keys: *const Datum,
-    nmap: i32,
-    ik: *mut i64,
-    tk: *mut Datum,
-    ov: *mut Datum,
-    on: *mut bool,
-    used_bytes: &mut usize,
-    budget: usize,
-) -> Result<i32, SiftError> {
-    unsafe {
-        let (ctx, sp) = (&*ptr, &*sp_p);
-        let lk = &*sp.lookups.add(k as usize);
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.lcx);
-        let res = (|| -> Result<i32, SiftError> {
-            let sl = child_next(ctx.cur_lps)?;
-            if sl.is_null() {
-                return Ok(0);
-            }
-            let nkeys = lk.nkeys.max(0) as usize;
-            for j in 0..nkeys {
-                let (d, isnull, typid, _, _) = slot_col(sl.cast(), (1 + j) as i32)?;
-                if isnull {
-                    return Ok(2);
-                }
-                let kind = lk.keys[j].kind;
-                if kind == SCOPE_LKEY_DIM_INT || kind == SCOPE_LKEY_MEMBER {
-                    let mut v = 0i64;
-                    if !crate::host::sift_col_int_datum(typid, d, &mut v) {
-                        return Ok(-1);
-                    }
-                    *ik.add(j) = v;
-                } else {
-                    if kind == SCOPE_LKEY_MAP_KEY && sp.map_each {
-                        let mut hit = false;
-                        for s in 0..(nmap.max(0) as usize) {
-                            if eq2_coll(ctx.text_eq, lk.keys[j].coll, d, *map_keys.add(s))? {
-                                hit = true;
-                                break;
-                            }
-                        }
-                        if !hit {
-                            return Ok(2);
-                        }
-                    }
-                    let (copied, ksz) = datum_copy(d, false, -1)?;
-                    if *used_bytes + ksz > budget {
-                        return Ok(-1);
-                    }
-                    *used_bytes += ksz;
-                    *tk.add(j) = copied;
-                }
-            }
+    /// Opens lookup relation `k`; `None` when its keys cannot be compared here.
+    pub(crate) fn open(&self, k: usize) -> Result<Option<LookupSource>, SiftError> {
+        // SAFETY: the scope has a plan and a description for each of its lookup relations.
+        unsafe {
+            let lk = &*self.spec().lookups.add(k);
+            let plan = list_nth(css_meta(self.css).ps_list.cast(), self.first_plan + k as i32);
             let nout = lk.nout.max(0) as usize;
-            for c in 0..nout {
-                let (od, onull, _, _, _) = slot_col(sl.cast(), (1 + nkeys + c) as i32)?;
-                *on.add(c) = onull;
-                if onull {
-                    *ov.add(c) = 0;
-                } else {
-                    let (copied, osz) = datum_copy(od, ctx.out_byval[c], ctx.out_len[c])?;
-                    if !ctx.out_byval[c] {
-                        if *used_bytes + osz > budget {
-                            return Ok(-1);
-                        }
-                        *used_bytes += osz;
-                    }
-                    *ov.add(c) = copied;
-                }
-            }
-            Ok(1)
-        })();
-        drop(_mcxt);
-        res
+            let mut source = LookupSource { plan, out_len: vec![0; nout], out_byval: vec![false; nout] };
+            let natts = output_attrs(plan.cast(), lk.nkeys, &mut source.out_len, &mut source.out_byval)?;
+            let is_text = |kind| kind != SCOPE_LKEY_DIM_INT && kind != SCOPE_LKEY_MEMBER;
+            let compares = self.text_ok || !lk.keys[..lk.nkeys.max(0) as usize].iter().any(|key| is_text(key.kind));
+            Ok((natts >= lk.nkeys + lk.nout && compares).then_some(source))
+        }
     }
-}
 
-pub(crate) unsafe fn pg_lookup_init_groups(ptr: *mut LookupPgCtx, sp_p: *const CScopeSpec) -> Result<bool, SiftError> {
-    unsafe {
-        let (ctx, sp) = (&mut *ptr, &*sp_p);
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.lcx);
-        let res = (|| -> Result<bool, SiftError> {
-            let ng = sp.nlookup_groups.max(0) as usize;
-            ctx.groups.clear();
-            for lg in sift_pg_base::guard::opt_slice(sp.lookup_groups, ng) {
+    fn copy(&self, value: Datum, byval: bool, len: i16, used: &mut usize) -> Result<Option<Datum>, SiftError> {
+        // SAFETY: the callers pass a value of a column with this layout.
+        let (copied, bytes) = unsafe { datum_copy(value, byval, len)? };
+        let bytes = if byval { 0 } else { bytes };
+        if *used + bytes > self.budget {
+            return Ok(None);
+        }
+        *used += bytes;
+        Ok(Some(copied))
+    }
+
+    /// The next row of lookup relation `k`; the memory of its values is added to `used`.
+    pub(crate) fn next_row(
+        &self,
+        source: &LookupSource,
+        k: usize,
+        map_keys: &[Datum],
+        used: &mut usize,
+    ) -> Result<LookupRead, SiftError> {
+        // SAFETY: `source` was opened for relation `k`, so that its rows have the columns of the description.
+        unsafe {
+            let sp = self.spec();
+            let lk = &*sp.lookups.add(k);
+            let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
+            let slot = child_next(source.plan)?;
+            if slot.is_null() {
+                return Ok(LookupRead::End);
+            }
+            let (mut row, mut attno) = (LookupRow::default(), 0);
+            let mut column = || {
+                attno += 1;
+                slot_col(slot.cast(), attno)
+            };
+            for (j, key) in lk.keys[..lk.nkeys.max(0) as usize].iter().enumerate() {
+                let (value, isnull, typid, _, _) = column()?;
+                if isnull {
+                    return Ok(LookupRead::Skipped);
+                }
+                if key.kind == SCOPE_LKEY_DIM_INT || key.kind == SCOPE_LKEY_MEMBER {
+                    if !crate::host::sift_col_int_datum(typid, value, &mut row.ints[j]) {
+                        return Ok(LookupRead::Unusable);
+                    }
+                    continue;
+                }
+                if key.kind == SCOPE_LKEY_MAP_KEY && sp.map_each {
+                    let mut named = false;
+                    for &name in map_keys {
+                        named = named || eq2_coll(self.text_eq, key.coll, value, name)?;
+                    }
+                    if !named {
+                        return Ok(LookupRead::Skipped);
+                    }
+                }
+                let Some(text) = self.copy(value, false, -1, used)? else { return Ok(LookupRead::Unusable) };
+                row.texts[j] = text;
+            }
+            for (&byval, &len) in source.out_byval.iter().zip(&source.out_len) {
+                let (value, isnull, _, _, _) = column()?;
+                let value = if isnull { Some(0) } else { self.copy(value, byval, len, used)? };
+                let Some(value) = value else { return Ok(LookupRead::Unusable) };
+                row.vals.push(value);
+                row.nulls.push(isnull);
+            }
+            Ok(LookupRead::Row(row))
+        }
+    }
+
+    /// Looks up the types of the groups that lookups give; false when a key of them cannot be hashed.
+    pub(crate) fn load_groups(&mut self) -> Result<bool, SiftError> {
+        // SAFETY: the scope describes as many groups as it counts; their types are looked up in the catalog.
+        unsafe {
+            let sp = &*self.spec;
+            for lg in sift_pg_base::guard::opt_slice(sp.lookup_groups, sp.nlookup_groups.max(0) as usize) {
                 let (eq, hash, typlen, typbyval, ok) = type_ops(lg.r#type)?;
                 if lg.is_key && !ok {
                     return Ok(false);
                 }
-                ctx.groups.push(LookupGrpType { coll: lg.coll, typlen, typbyval, eq, hash });
+                self.groups.push(LookupGrpType { coll: lg.coll, typlen, typbyval, eq, hash });
             }
-            Ok(true)
-        })();
-        drop(_mcxt);
-        res
+        }
+        Ok(true)
     }
-}
 
-pub(crate) unsafe fn pg_lookup_eval_null(
-    ptr: *mut LookupPgCtx,
-    css: *mut sift_abi::PgCustomScanState,
-    s: i32,
-) -> Result<(Datum, bool), SiftError> {
-    unsafe {
-        let ctx = &mut *ptr;
-        let cm = css_meta(css);
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.lcx);
-        let ne = list_nth(cm.expr_list.cast(), ctx.expr_at);
-        ctx.expr_at += 1;
-        let res = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec).and_then(|(val, isnull, _)| {
-            let g = &ctx.groups[s as usize];
-            let v = if isnull { 0 } else { datum_copy(val, g.typbyval, g.typlen)?.0 };
-            Ok((v, isnull))
-        });
-        drop(_mcxt);
-        res
+    /// The value that group `s` has for a scope row without a lookup row: the next of the expressions for it.
+    pub(crate) fn next_null_value(&mut self, s: usize) -> Result<(Datum, bool), SiftError> {
+        let at = self.next_expr;
+        self.next_expr += 1;
+        // SAFETY: the plan has one expression for each group and call, in this order.
+        unsafe {
+            let cm = css_meta(self.css);
+            let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
+            let expr = list_nth(cm.expr_list.cast(), at);
+            let (value, isnull, _) = init_and_eval_expr(cm.ps.cast(), expr.cast(), cm.ec)?;
+            let g = &self.groups[s];
+            Ok((if isnull { 0 } else { datum_copy(value, g.typbyval, g.typlen)?.0 }, isnull))
+        }
     }
-}
 
-pub(crate) unsafe fn pg_lookup_text_hash(ctx: &LookupPgCtx, coll: Oid, v: Datum) -> Result<u32, SiftError> {
-    unsafe { hash1_coll(ctx.text_hash, coll, v) }
-}
+    /// # Safety
+    /// `v` is a text.
+    pub(crate) unsafe fn text_hash(&self, coll: Oid, v: Datum) -> Result<u32, SiftError> {
+        // SAFETY: the function hashes texts.
+        unsafe { hash1_coll(self.text_hash, coll, v) }
+    }
 
-pub(crate) unsafe fn pg_lookup_text_eq(ctx: &LookupPgCtx, coll: Oid, a: Datum, b: Datum) -> Result<bool, SiftError> {
-    unsafe { eq2_coll(ctx.text_eq, coll, a, b) }
-}
+    /// # Safety
+    /// `a` and `b` are texts.
+    pub(crate) unsafe fn text_eq(&self, coll: Oid, a: Datum, b: Datum) -> Result<bool, SiftError> {
+        // SAFETY: the function compares texts.
+        unsafe { eq2_coll(self.text_eq, coll, a, b) }
+    }
 
-pub(crate) unsafe fn pg_lookup_group_hash(ptr: &LookupPgCtx, s: i32, v: Datum) -> Result<u32, SiftError> {
-    let g = &(ptr).groups[s as usize];
-    unsafe { hash1_coll(g.hash, g.coll, v) }
-}
+    /// # Safety
+    /// `v` is a value of the type of group `s`.
+    pub(crate) unsafe fn group_hash(&self, s: usize, v: Datum) -> Result<u32, SiftError> {
+        // SAFETY: the function hashes values of this type.
+        unsafe { hash1_coll(self.groups[s].hash, self.groups[s].coll, v) }
+    }
 
-pub(crate) unsafe fn pg_lookup_group_eq(ptr: &LookupPgCtx, s: i32, a: Datum, b: Datum) -> Result<bool, SiftError> {
-    let g = &(ptr).groups[s as usize];
-    unsafe { eq2_coll(g.eq, g.coll, a, b) }
+    /// # Safety
+    /// `a` and `b` are values of the type of group `s`.
+    pub(crate) unsafe fn group_eq(&self, s: usize, a: Datum, b: Datum) -> Result<bool, SiftError> {
+        // SAFETY: the function compares values of this type.
+        unsafe { eq2_coll(self.groups[s].eq, self.groups[s].coll, a, b) }
+    }
 }
 
 pub(crate) unsafe fn pg_lookup_dict_text(sc: &ScopeHandle, code: u32) -> Result<Option<Datum>, SiftError> {

@@ -1,5 +1,4 @@
 use crate::f2::scope::common::{Datum, ScopeAggAccC};
-use crate::scope::exec::merge::ScopeMergeState;
 use crate::scope::exec::run::abi::{CSiftScopeDimExt, SCOPE_COL_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS};
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, scope_key_datum};
 use crate::scope::exec::run::dim_fetch::{dim_input_datum, scope_acc_datum, scope_agg_datum, scope_col_check};
@@ -546,10 +545,10 @@ pub unsafe fn emit_row(
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
         let sc = st.sc.as_ref();
-        let d1m = if st.merge.is_null() {
-            sc.map_or(st.dset1_meas, ScopeHandle::dset_filter_meas)
+        let d1m = if let Some(merge) = st.merge.as_ref() {
+            merge.dset1_meas()
         } else {
-            crate::f2::scope::exec::merge::sift_scope_merge_dset1_meas(st.merge.cast::<ScopeMergeState>().as_ref())
+            sc.map_or(st.dset1_meas, ScopeHandle::dset_filter_meas)
         };
         if sp.map_each {
             return crate::f2::scope::exec::map_each::sift_rs_scope_map_each_emit(
@@ -767,15 +766,8 @@ pub unsafe fn add_row(
                     st_ptr,
                     &mut st.inexact,
                 )
-            } else if !st.merge.is_null() {
-                crate::f2::scope::exec::merge::sift_rs_scope_merge_add(
-                    st.merge.cast(),
-                    datum,
-                    month,
-                    st.spec.cast(),
-                    sc.dset_filter_meas(),
-                    c,
-                )
+            } else if let Some(merge) = st.merge.as_mut() {
+                merge.add(datum, month, st.spec.cast(), sc.dset_filter_meas(), c)
             } else {
                 emit_row(st_ptr, datum, month, c)
             }

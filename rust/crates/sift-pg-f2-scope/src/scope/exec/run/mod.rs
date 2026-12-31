@@ -22,11 +22,8 @@ pub mod topk_fetch;
 pub mod window;
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::common::SIFT_SERVE_DELTA_CUBE;
-use crate::f2::scope::exec::lookup_prep::{sift_f2_scope_lookup_free, sift_rs_scope_lookup_prepare};
-use crate::f2::scope::exec::merge::{
-    sift_rs_scope_merge_begin, sift_rs_scope_merge_emit_counted, sift_scope_merge_dset1_meas, sift_scope_merge_free,
-};
-use crate::scope::exec::merge::ScopeMergeState;
+use crate::f2::scope::exec::lookup_prep::LookupState;
+use crate::scope::exec::merge::ScopeMerge;
 use crate::scope::exec::run::core::{
     apply_period_shift, month_window, scope_key_datum, scope_key_list, verify_member_cover,
 };
@@ -337,27 +334,14 @@ unsafe fn read_open_sources(
     unsafe {
         let st = state_tail(st_ptr);
         let saved = SavedSource { spec: st.spec, rel: st.rel, km: st.km };
-        let merge = if opened.len() != 1 { sift_rs_scope_merge_begin(spec)? } else { ptr::null_mut() };
-        st.merge = merge;
+        let mut merge = if opened.len() == 1 { None } else { Some(ScopeMerge::new(spec)?) };
+        st.merge = merge.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
         st.w_cur = w;
-        let mut ok = true;
+        let mut read = Ok(true);
         for os in opened.iter_mut() {
-            match read_one_source(st_ptr, w, os) {
-                Ok(true) => {}
-                Ok(false) => {
-                    ok = false;
-                    break;
-                }
-                Err(e) => {
-                    st.spec = saved.spec;
-                    st.rel = saved.rel;
-                    st.km = saved.km;
-                    st.sc = ptr::null();
-                    st.merge = ptr::null_mut();
-                    st.w_cur = ptr::null();
-                    sift_scope_merge_free(merge.cast());
-                    return Err(e);
-                }
+            read = read_one_source(st_ptr, w, os);
+            if !matches!(read, Ok(true)) {
+                break;
             }
         }
         st.spec = saved.spec;
@@ -365,30 +349,24 @@ unsafe fn read_open_sources(
         st.km = saved.km;
         st.sc = ptr::null();
         st.merge = ptr::null_mut();
-        st.w_cur = w;
-        let res = if ok && !merge.is_null() {
-            let d1m = sift_scope_merge_dset1_meas(merge.cast::<ScopeMergeState>().as_ref());
-            st.dset1_meas = d1m;
-            sift_rs_scope_merge_emit_counted(merge.cast(), ptr::null(), st_ptr, ptr::null_mut()).and_then(|()| {
-                if d1m != -2
-                    && !st.inexact
-                    && st.nrows == 0
-                    && SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar())
-                {
-                    emit_row(st_ptr, 0, 0, &*scube_none())?;
-                }
-                Ok(!st.inexact)
-            })
-        } else {
-            if !merge.is_null() {
-                sift_scope_merge_free(merge.cast());
+        let ok = read.inspect_err(|_| st.w_cur = ptr::null())?;
+        let emitted = match merge {
+            Some(merge) if ok => {
+                let dset1_meas = merge.dset1_meas();
+                st.dset1_meas = dset1_meas;
+                merge.emit(|key, month, cube, _| emit_row(st_ptr, key, month, cube)).and_then(|()| {
+                    let scalar = SpecView::from_ptr(st.spec).is_some_and(|v| v.is_scalar());
+                    if dset1_meas != -2 && !st.inexact && st.nrows == 0 && scalar {
+                        emit_row(st_ptr, 0, 0, &*scube_none())?;
+                    }
+                    Ok(!st.inexact)
+                })
             }
-            Ok(ok && !st.inexact)
+            _ => Ok(ok && !st.inexact),
         };
-        st.merge = ptr::null_mut();
         st.w_cur = ptr::null();
         st.dset1_meas = -1;
-        res
+        emitted
     }
 }
 
@@ -519,7 +497,7 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                 let mut opened: Vec<OpenSource> = (0..(nscopes as usize)).map(|_| OpenSource::default()).collect();
                 let mut nopened = 0usize;
                 let _open_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(open_cx);
-                let mut run_res: Result<(), SiftError> = Ok(());
+                let (mut run_res, mut lookup): (Result<(), SiftError>, Option<LookupState>) = (Ok(()), None);
                 for (idx, os) in opened.iter_mut().enumerate() {
                     nopened = idx + 1;
                     match open_nth_source(st_ptr, estate, saved, idx as i32, span, os) {
@@ -540,17 +518,18 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                 st.km = saved.km;
                 st.sc = ptr::null();
                 if run_res.is_ok() && from_summary && spec.nlookups > 0 {
-                    match sift_rs_scope_lookup_prepare(st_ptr, spec_p.cast(), &mut st.lookup) {
+                    match LookupState::prepare(st_ptr, spec_p.cast()) {
                         Err(e) => {
                             run_res = Err(e);
                             from_summary = false;
                         }
-                        Ok(false) => {
+                        Ok(None) => {
                             fallback = c"dimension values cannot be resolved".as_ptr();
                             from_summary = false;
                         }
-                        Ok(true) => {}
+                        Ok(state) => lookup = state,
                     }
+                    st.lookup = lookup.as_mut().map_or(ptr::null_mut(), ptr::from_mut);
                 }
                 if run_res.is_ok() && from_summary && nperiods > 0 {
                     for os in &mut opened[..nopened] {
@@ -619,7 +598,7 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                     }
                 }
                 st.from_summary = from_summary;
-                sift_f2_scope_lookup_free(&mut st.lookup);
+                st.lookup = ptr::null_mut();
                 st.dim_ext.lookup = ptr::null_mut();
                 run_res.and(close_sources(st_ptr, saved, &mut opened[..nopened]))?;
             } else if from_summary && nscopes == 0 {

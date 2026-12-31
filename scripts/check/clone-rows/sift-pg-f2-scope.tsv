@@ -1,4 +1,3 @@
-9	block	collect_dim_groups
 9	block	emit_map_each_group
 27	block	fold_cont_batch
 9	block	read_member_partial
@@ -46,8 +45,6 @@
 4	fn	new_probe
 12	fn	op_phase2_cb
 12	fn	pair_buf_push_none
-4	fn	pg_lookup_group_eq
-4	fn	pg_lookup_group_hash
 7	fn	pg_mcxt_create
 21	fn	pg_scope_emit_map_dim_bucket
 4	fn	plan_keymap
