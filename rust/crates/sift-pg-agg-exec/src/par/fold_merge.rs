@@ -33,7 +33,6 @@ use crate::par::shared::ParHdr;
 use crate::par::units::{par_reader, par_reader_close};
 use crate::pg::externs::pfree;
 use crate::spill::group::group_slot_keys;
-use crate::unnest::tail::sift_rs_par_groups_est_split;
 use crate::vexpr::host::{
     sift_ht_presize, sift_ht_shrink_to, sift_ht_upsert, sift_ht_upsert_batch, sift_ht_upsert_wide,
 };
@@ -43,6 +42,7 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
+use sift_agg_exec::agg_tail::par_groups_est_split;
 use sift_agg_vexpr::pipe::mode_preserves_dim;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -571,14 +571,13 @@ pub unsafe extern "C" fn sift_agg_par_engine_make(
             };
             e.lean = sift_agg_par_dist_lean(sp);
             e.op = mcxt_alloc(cx, sp_r.calls.len().max(1) * size_of::<u32>())?.cast();
-            sift_rs_par_groups_est_split(
+            let (part_groups, scan_groups) = par_groups_est_split(
                 u64::from(sp_r.groups_est),
                 hdr_r.radix_nparts,
                 sift_agg_par_share(hdr),
                 scan_group_bytes(sp_r),
-                &raw mut e.part_spec.groups_est,
-                &raw mut e.scan_spec.groups_est,
             );
+            (e.part_spec.groups_est, e.scan_spec.groups_est) = (part_groups as u32, scan_groups as u32);
             sift_mem_init_slice(
                 (&raw mut e.owner).cast(),
                 c"agg_participant".as_ptr(),

@@ -3,7 +3,7 @@ use crate::guard::opt_slice_mut;
 use crate::win::frame::with_win_func_flags;
 use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
 use core::ffi::{CStr, c_char, c_int};
-use sift_agg_exec::unnest::plan::{WinOrdItem, par_distinct_direct_slots, sort_win_ord};
+use sift_agg_exec::unnest::plan::{WinOrdItem, sort_win_ord};
 use sift_agg_exec::win::frame_math::{
     FrameDesc, spill_compare_fixed_rows, validate_rolling_frame, win_func_kind_by_name, win_func_result_oid,
     win_spec_order_free,
@@ -196,20 +196,4 @@ pub unsafe fn sift_rs_two_remap_cov_masks(
         sift_pg_base::guard::write_opt(all_mask_out, all_mask);
         sift_pg_base::guard::write_opt(partial_out, partial);
     }
-}
-pub unsafe fn sift_rs_par_distinct_direct_slots(
-    lo: i64,
-    hi: i64,
-    has_null: bool,
-    state_cap: u64,
-    key_head_words: u64,
-    nsum: u32,
-    nmm: u32,
-    direct_n_out: *mut u32,
-) -> bool {
-    let Some(n) = par_distinct_direct_slots(lo, hi, has_null, state_cap, key_head_words, nsum, nmm) else {
-        return false;
-    };
-    unsafe { sift_pg_base::guard::write_opt(direct_n_out, n) };
-    true
 }

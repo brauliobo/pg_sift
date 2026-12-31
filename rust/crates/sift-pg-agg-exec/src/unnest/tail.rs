@@ -16,8 +16,8 @@ use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_agg_exec::agg_tail::{
     array_elem_type_ok, cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull, is_plain_date_col,
-    par_groups_est_split, rdim_iv_pay_ok, recfn_col_vec_type, recfn_value_cast_fn, test_dim_rcol_attr_ok,
-    topn_partition_payload, topn_tournament_rows,
+    rdim_iv_pay_ok, recfn_col_vec_type, recfn_value_cast_fn, test_dim_rcol_attr_ok, topn_partition_payload,
+    topn_tournament_rows,
 };
 pub use sift_pg_base::abi::consts::SVD_PG_EXPR;
 use sift_pg_base::abi::consts::{SAGG_SRC_ELEM, SIFT_STAR_MAX_PAY};
@@ -434,19 +434,5 @@ pub unsafe fn sift_rs_par_accum_worker_to_scan_stats(stats: *mut CSiftAggScanSta
         for (dst, &src) in st.heap_vet_why.iter_mut().zip(s.heap_vet_why.iter()) {
             *dst = dst.wrapping_add(src);
         }
-    }
-}
-pub unsafe fn sift_rs_par_groups_est_split(
-    groups_est: u64,
-    radix_nparts: u32,
-    share: u64,
-    scan_group_bytes: u64,
-    part_out: *mut u32,
-    scan_out: *mut u32,
-) {
-    let (p, s) = par_groups_est_split(groups_est, radix_nparts, share, scan_group_bytes);
-    unsafe {
-        sift_pg_base::guard::write_opt(part_out, p as u32);
-        sift_pg_base::guard::write_opt(scan_out, s as u32);
     }
 }

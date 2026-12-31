@@ -1,5 +1,4 @@
 use crate::abi::agg::{CSiftParArenas, SIFT_PAR_MAX_THREADS};
-use crate::abi::bridges::sift_rs_par_distinct_direct_slots;
 use crate::abi::spec::{CSiftAggSpec, SIFT_AGG_MAX_KEYS};
 use crate::c::sift_host_limit_get;
 use crate::common::{agg_class_of_oid, opt_slice};
@@ -30,6 +29,7 @@ use crate::shared::plan::par_compute::CParSizes;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::agg::SAGG_COUNT_DISTINCT;
+use sift_agg_exec::unnest::plan::par_distinct_direct_slots;
 use sift_pg_base::guard::opt_slice_mut;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -187,7 +187,7 @@ unsafe fn dist_create(p: *mut CSiftAggParScan, ar: *mut CSiftParArenas, _rows: u
                     break;
                 }
             }
-            if sift_rs_par_distinct_direct_slots(
+            if let Some(n) = par_distinct_direct_slots(
                 lo,
                 hi,
                 has_null,
@@ -195,8 +195,8 @@ unsafe fn dist_create(p: *mut CSiftAggParScan, ar: *mut CSiftParArenas, _rows: u
                 SIFT_KEY_HEAD as u64,
                 u32::from((*ds).nsum),
                 u32::from((*ds).nmm),
-                &raw mut (*ds).direct_n,
             ) {
+                (*ds).direct_n = n;
                 (*ds).direct_lo = lo;
                 return sift_par_distinct_create(ar.cast(), ds, &hk, err).cast();
             }
