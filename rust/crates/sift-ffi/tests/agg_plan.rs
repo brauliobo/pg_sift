@@ -1,7 +1,7 @@
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
 
-use core::ffi::{CStr, c_char, c_void};
+use core::ffi::{CStr, c_void};
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -20,10 +20,10 @@ use sift_pg_agg_plan::plan::hybrid::chooser::{
     SiftHybridCosts, SiftHybridEst, sift_hybrid_beats, sift_hybrid_choose, sift_hybrid_dir_name, sift_hybrid_pick,
 };
 use sift_pg_agg_plan::plan::ir::shape_refuse::{
-    SiftAsofShape, SiftAsofSpec, SiftDateBin, SiftDateBinShape, SiftInterval16, SiftJoinShape, SiftWinShape,
-    SiftWinShapeFunc, sift_agg_refusal_row, sift_rs_freg_add, sift_rs_freg_count, sift_rs_freg_create,
-    sift_rs_freg_drop, sift_rs_freg_truncate, sift_rs_refuse_candidate_label, sift_shape_asof, sift_shape_build_bytes,
-    sift_shape_datebin, sift_shape_join, sift_shape_winx,
+    SiftAsofShape, SiftAsofSpec, SiftDateBin, SiftDateBinShape, SiftInterval16, SiftJoinShape, SiftWinShapeFunc,
+    sift_agg_refusal_row, sift_rs_freg_add, sift_rs_freg_count, sift_rs_freg_create, sift_rs_freg_drop,
+    sift_rs_freg_truncate, sift_rs_refuse_candidate_label, sift_shape_asof, sift_shape_build_bytes, sift_shape_datebin,
+    sift_shape_join, sift_shape_winx,
 };
 use sift_pg_col::scope_options::{
     SiftRsScopeSpecView, sift_rs_scope_parse, sift_rs_scope_parsed_col, sift_rs_scope_parsed_drop,
@@ -398,11 +398,11 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
 
         // Shape & Refusal registry
         let freg = sift_rs_freg_create(4);
-        assert_eq!(sift_rs_freg_add(freg, b"a=1".as_ptr().cast(), 3), 0);
-        assert_eq!(sift_rs_freg_add(freg, b"a=1".as_ptr().cast(), 3), 0);
-        assert_eq!(sift_rs_freg_count(freg), 1);
-        sift_rs_freg_truncate(freg, 0);
-        assert_eq!(sift_rs_freg_count(freg), 0);
+        assert_eq!(sift_rs_freg_add(freg.as_mut(), b"a=1"), 0);
+        assert_eq!(sift_rs_freg_add(freg.as_mut(), b"a=1"), 0);
+        assert_eq!(sift_rs_freg_count(freg.as_ref()), 1);
+        sift_rs_freg_truncate(freg.as_mut(), 0);
+        assert_eq!(sift_rs_freg_count(freg.as_ref()), 0);
         sift_rs_freg_drop(freg.cast());
 
         assert!(sift_shape_build_bytes(100.0, 24.0) == 6400);
@@ -447,16 +447,15 @@ fn test_cost_card_hybrid_scope_shape_refuse_and_planner_bridge() {
         };
         assert_eq!(sift_shape_datebin(&dbsh, &mut db), 0);
         let wf = [SiftWinShapeFunc { kind: 5, arg_type: 4, has_filter: true, known: true }];
-        let wsh = SiftWinShape { nfuncs: 1, func: wf.as_ptr(), frame_from_start: true, window_mode: true, topk: false };
-        assert_eq!(sift_shape_winx(&wsh), 0);
-
-        let (mut slug, mut text, mut act, mut lim) =
-            (ptr::null::<c_char>(), ptr::null::<c_char>(), ptr::null::<c_char>(), false);
+        assert_eq!(sift_shape_winx(&wf, true, true, false), 0);
         for i in 1..=25 {
-            assert!(sift_agg_refusal_row(i, &mut slug, &mut text, &mut act, &mut lim));
-            assert!(!slug.is_null() && !text.is_null() && !act.is_null());
+            let row = sift_agg_refusal_row(i).expect("refusal");
+            assert!(
+                !row.slug.to_bytes().is_empty() && !row.text.to_bytes().is_empty() && !row.action.to_bytes().is_empty()
+            );
         }
-        assert!(!sift_agg_refusal_row(26, &mut slug, &mut text, &mut act, &mut lim));
-        assert_eq!(CStr::from_ptr(sift_rs_refuse_candidate_label(c"single".as_ptr())).to_str().unwrap(), "Aggregate");
+        assert!(sift_agg_refusal_row(0).is_none());
+        assert!(sift_agg_refusal_row(26).is_none());
+        assert_eq!(sift_rs_refuse_candidate_label(c"single"), c"Aggregate");
     }
 }

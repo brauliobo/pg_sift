@@ -1,6 +1,4 @@
-use crate::plan::common::write_opt;
-use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
+use core::ffi::{CStr, c_int};
 pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::{SiftDateBin, SiftDateBinShape, SiftInterval16};
 use sift_plan_ir::expr::Interval16;
 use sift_plan_ir::refusal::RefusalSlug;
@@ -17,24 +15,14 @@ pub struct SiftRsFilterReg {
 pub unsafe extern "C" fn sift_rs_freg_drop(r: *mut SiftRsFilterReg) {
     unsafe { sift_pg_base::guard::drop_raw_box(r) };
 }
-pub unsafe fn sift_rs_freg_add(r: *mut SiftRsFilterReg, canon: *const sift_abi::PgNode, len: u32) -> c_int {
-    unsafe {
-        let Some(reg) = r.as_mut() else {
-            return -1;
-        };
-        let bytes = if len == 0 || canon.is_null() {
-            &[][..]
-        } else {
-            crate::guard::opt_slice(canon.cast::<u8>(), len as usize)
-        };
-        reg.inner.add(bytes).map_or(-1, |idx| idx as i32)
-    }
+pub fn sift_rs_freg_add(r: Option<&mut SiftRsFilterReg>, bytes: &[u8]) -> c_int {
+    r.and_then(|reg| reg.inner.add(bytes).ok()).map_or(-1, |idx| idx as i32)
 }
-pub unsafe fn sift_rs_freg_count(r: *const SiftRsFilterReg) -> c_int {
-    unsafe { r.as_ref() }.map_or(0, |reg| reg.inner.count() as i32)
+pub fn sift_rs_freg_count(r: Option<&SiftRsFilterReg>) -> c_int {
+    r.map_or(0, |reg| reg.inner.count() as i32)
 }
-pub unsafe fn sift_rs_freg_truncate(r: *mut SiftRsFilterReg, n: c_int) {
-    if let Some(reg) = unsafe { r.as_mut() }
+pub fn sift_rs_freg_truncate(r: Option<&mut SiftRsFilterReg>, n: c_int) {
+    if let Some(reg) = r
         && n >= 0
     {
         reg.inner.truncate(n as usize);
@@ -114,172 +102,138 @@ const fn ssj_to_ir(t: c_int) -> JoinType {
         _ => JoinType::Other,
     }
 }
-pub unsafe fn sift_shape_join(s: *const SiftJoinShape, join_type_out: *mut c_int) -> c_int {
-    unsafe {
-        let Some(sh) = s.as_ref() else {
-            return verdict_to_c(ShapeVerdict::JoinType);
-        };
-        let ir = JoinShape {
-            join_type: ssj_to_ir(sh.join_type),
-            nequi: sh.nequi.max(0) as u32,
-            nother: sh.nother.max(0) as u32,
-            nunhashable: sh.nunhashable.max(0) as u32,
-            build_rows: sh.build_rows,
-            build_width: sh.build_width,
-            hash_mem_bytes: 0, // C `sift_shape_join` leaves budget comparison to caller
-        };
-        match check_join_shape(&ir) {
-            Ok(jt) => {
-                let c_jt = match jt {
-                    GraceJoinType::Inner => 0,
-                    GraceJoinType::Left => 1,
-                    GraceJoinType::Semi => 2,
-                    GraceJoinType::Anti => 3,
-                    GraceJoinType::Right => 4,
-                    GraceJoinType::Full => 5,
-                };
-                if let Some(out) = join_type_out.as_mut() {
-                    *out = c_jt;
-                }
-                verdict_to_c(ShapeVerdict::Ok)
-            }
-            Err(v) => verdict_to_c(v),
+pub fn sift_shape_join(sh: &SiftJoinShape, join_type_out: &mut c_int) -> c_int {
+    let ir = JoinShape {
+        join_type: ssj_to_ir(sh.join_type),
+        nequi: sh.nequi.max(0) as u32,
+        nother: sh.nother.max(0) as u32,
+        nunhashable: sh.nunhashable.max(0) as u32,
+        build_rows: sh.build_rows,
+        build_width: sh.build_width,
+        hash_mem_bytes: 0, // C `sift_shape_join` leaves budget comparison to caller
+    };
+    match check_join_shape(&ir) {
+        Ok(jt) => {
+            let c_jt = match jt {
+                GraceJoinType::Inner => 0,
+                GraceJoinType::Left => 1,
+                GraceJoinType::Semi => 2,
+                GraceJoinType::Anti => 3,
+                GraceJoinType::Right => 4,
+                GraceJoinType::Full => 5,
+            };
+            *join_type_out = c_jt;
+            verdict_to_c(ShapeVerdict::Ok)
+        }
+        Err(v) => verdict_to_c(v),
+    }
+}
+pub fn sift_shape_asof(sh: &SiftAsofShape, spec_out: &mut SiftAsofSpec) -> c_int {
+    let ir = AsofShape {
+        join_type: ssj_to_ir(sh.join_type),
+        on_true: sh.on_true,
+        single_table: sh.single_table,
+        limit_one: sh.limit_one,
+        has_offset: sh.has_offset,
+        nsort: sh.nsort.max(0) as u32,
+        sort_on_ts: sh.sort_on_ts,
+        sort_desc: sh.sort_desc,
+        nkey_eq: sh.nkey_eq.max(0) as u32,
+        nts_cmp: sh.nts_cmp.max(0) as u32,
+        ts_cmp: match sh.ts_cmp {
+            0 => AsofCmp::Le,
+            1 => AsofCmp::Lt,
+            2 => AsofCmp::Ge,
+            _ => AsofCmp::Gt,
+        },
+        nother: sh.nother.max(0) as u32,
+        types_ok: sh.types_ok,
+    };
+    match check_asof_shape(&ir) {
+        Ok(sp) => {
+            *spec_out = SiftAsofSpec {
+                dir: match sp.dir {
+                    AsofDir::Backward => 0,
+                    AsofDir::Forward => 1,
+                },
+                strict: sp.strict,
+            };
+            verdict_to_c(ShapeVerdict::Ok)
+        }
+        Err(v) => verdict_to_c(v),
+    }
+}
+pub fn sift_shape_datebin(sh: &SiftDateBinShape, out: &mut SiftDateBin) -> c_int {
+    let ir = DateBinShape {
+        stride_const: sh.stride_const,
+        stride_null: sh.stride_null,
+        origin_const: sh.origin_const,
+        origin_null: sh.origin_null,
+        source_ok: sh.source_ok,
+        stride: Interval16 { time_us: sh.stride.time, days: sh.stride.day, months: sh.stride.month },
+        origin: sh.origin,
+    };
+    match check_datebin_shape(&ir) {
+        Ok(spec) => {
+            *out = SiftDateBin {
+                stride_us: spec.stride_us,
+                origin: spec.origin_us,
+                date_source: false,
+                out_date: false,
+                stride_status: 0, // SDB_OK
+            };
+            verdict_to_c(ShapeVerdict::Ok)
+        }
+        Err(v) => {
+            let st = match v {
+                ShapeVerdict::DateBinOrigin => 1, // SDB_ORIGIN_RANGE
+                ShapeVerdict::DateBinMonths => 2, // SDB_STRIDE_MONTHS
+                _ => 4,                           // SDB_STRIDE_NOT_POSITIVE
+            };
+            *out =
+                SiftDateBin { stride_us: 0, origin: sh.origin, date_source: false, out_date: false, stride_status: st };
+            verdict_to_c(v)
         }
     }
 }
-pub unsafe fn sift_shape_asof(s: *const SiftAsofShape, spec_out: *mut SiftAsofSpec) -> c_int {
-    unsafe {
-        let Some(sh) = s.as_ref() else {
-            return verdict_to_c(ShapeVerdict::AsofJoinType);
-        };
-        let ir = AsofShape {
-            join_type: ssj_to_ir(sh.join_type),
-            on_true: sh.on_true,
-            single_table: sh.single_table,
-            limit_one: sh.limit_one,
-            has_offset: sh.has_offset,
-            nsort: sh.nsort.max(0) as u32,
-            sort_on_ts: sh.sort_on_ts,
-            sort_desc: sh.sort_desc,
-            nkey_eq: sh.nkey_eq.max(0) as u32,
-            nts_cmp: sh.nts_cmp.max(0) as u32,
-            ts_cmp: match sh.ts_cmp {
-                0 => AsofCmp::Le,
-                1 => AsofCmp::Lt,
-                2 => AsofCmp::Ge,
-                _ => AsofCmp::Gt,
-            },
-            nother: sh.nother.max(0) as u32,
-            types_ok: sh.types_ok,
-        };
-        match check_asof_shape(&ir) {
-            Ok(sp) => {
-                if let Some(out) = spec_out.as_mut() {
-                    *out = SiftAsofSpec {
-                        dir: match sp.dir {
-                            AsofDir::Backward => 0,
-                            AsofDir::Forward => 1,
-                        },
-                        strict: sp.strict,
-                    };
-                }
-                verdict_to_c(ShapeVerdict::Ok)
-            }
-            Err(v) => verdict_to_c(v),
-        }
-    }
+pub fn sift_shape_winx(c_funcs: &[SiftWinShapeFunc], frame_from_start: bool, window_mode: bool, topk: bool) -> c_int {
+    let funcs: Vec<WinShapeFunc> = c_funcs
+        .iter()
+        .map(|f| {
+            let kind = match f.kind {
+                0 | 3 => WinxKind::RowNumber,
+                1 => WinxKind::Rank,
+                2 => WinxKind::DenseRank,
+                4 => WinxKind::Count,
+                5 => WinxKind::Sum,
+                6 => WinxKind::Avg,
+                7 | 9..=11 => WinxKind::Min,
+                8 => WinxKind::Max,
+                12 => WinxKind::VarPop,
+                13 => WinxKind::VarSamp,
+                14 => WinxKind::StddevPop,
+                _ => WinxKind::StddevSamp,
+            };
+            let arg_type = match f.arg_type {
+                1 => WinArgType::I32,
+                2 => WinArgType::I64,
+                3 => WinArgType::F64,
+                4 => WinArgType::Num64,
+                5 => WinArgType::Num128,
+                _ => WinArgType::Other,
+            };
+            WinShapeFunc { kind, arg_type, has_filter: f.has_filter, known: f.known }
+        })
+        .collect();
+    let ir = WinShape { funcs, frame_from_start, window_mode, topk };
+    verdict_to_c(check_winx_shape(&ir))
 }
-pub unsafe fn sift_shape_datebin(s: *const SiftDateBinShape, out: *mut SiftDateBin) -> c_int {
-    unsafe {
-        let Some(sh) = s.as_ref() else {
-            return verdict_to_c(ShapeVerdict::DateBinArgs);
-        };
-        let ir = DateBinShape {
-            stride_const: sh.stride_const,
-            stride_null: sh.stride_null,
-            origin_const: sh.origin_const,
-            origin_null: sh.origin_null,
-            source_ok: sh.source_ok,
-            stride: Interval16 { time_us: sh.stride.time, days: sh.stride.day, months: sh.stride.month },
-            origin: sh.origin,
-        };
-        match check_datebin_shape(&ir) {
-            Ok(spec) => {
-                if let Some(o) = out.as_mut() {
-                    *o = SiftDateBin {
-                        stride_us: spec.stride_us,
-                        origin: spec.origin_us,
-                        date_source: false,
-                        out_date: false,
-                        stride_status: 0, // SDB_OK
-                    };
-                }
-                verdict_to_c(ShapeVerdict::Ok)
-            }
-            Err(v) => {
-                if let Some(o) = out.as_mut() {
-                    let st = match v {
-                        ShapeVerdict::DateBinOrigin => 1, // SDB_ORIGIN_RANGE
-                        ShapeVerdict::DateBinMonths => 2, // SDB_STRIDE_MONTHS
-                        _ => 4,                           // SDB_STRIDE_NOT_POSITIVE
-                    };
-                    *o = SiftDateBin {
-                        stride_us: 0,
-                        origin: sh.origin,
-                        date_source: false,
-                        out_date: false,
-                        stride_status: st,
-                    };
-                }
-                verdict_to_c(v)
-            }
-        }
-    }
-}
-pub unsafe fn sift_shape_winx(s: *const SiftWinShape) -> c_int {
-    unsafe {
-        let Some(sh) = s.as_ref() else {
-            return verdict_to_c(ShapeVerdict::WinFrame);
-        };
-        let n = sh.nfuncs.max(0) as usize;
-        let c_funcs = if n > 0 && !sh.func.is_null() { crate::guard::opt_slice(sh.func, n) } else { &[][..] };
-        let funcs: Vec<WinShapeFunc> = c_funcs
-            .iter()
-            .map(|f| {
-                let kind = match f.kind {
-                    0 | 3 => WinxKind::RowNumber,
-                    1 => WinxKind::Rank,
-                    2 => WinxKind::DenseRank,
-                    4 => WinxKind::Count,
-                    5 => WinxKind::Sum,
-                    6 => WinxKind::Avg,
-                    7 | 9..=11 => WinxKind::Min,
-                    8 => WinxKind::Max,
-                    12 => WinxKind::VarPop,
-                    13 => WinxKind::VarSamp,
-                    14 => WinxKind::StddevPop,
-                    _ => WinxKind::StddevSamp,
-                };
-                let arg_type = match f.arg_type {
-                    1 => WinArgType::I32,
-                    2 => WinArgType::I64,
-                    3 => WinArgType::F64,
-                    4 => WinArgType::Num64,
-                    5 => WinArgType::Num128,
-                    _ => WinArgType::Other,
-                };
-                WinShapeFunc { kind, arg_type, has_filter: f.has_filter, known: f.known }
-            })
-            .collect();
-        let ir = WinShape { funcs, frame_from_start: sh.frame_from_start, window_mode: sh.window_mode, topk: sh.topk };
-        verdict_to_c(check_winx_shape(&ir))
-    }
-}
-struct RefusalCRow {
-    slug: &'static CStr,
-    text: &'static CStr,
-    action: &'static CStr,
-    limit: bool,
+#[derive(Clone, Copy, Debug)]
+pub struct RefusalCRow {
+    pub slug: &'static CStr,
+    pub text: &'static CStr,
+    pub action: &'static CStr,
+    pub limit: bool,
 }
 const REFUSAL_ROWS: [RefusalCRow; 25] = [
     RefusalCRow {
@@ -434,46 +388,27 @@ const REFUSAL_ROWS: [RefusalCRow; 25] = [
     },
 ];
 const _: () = assert!(REFUSAL_ROWS.len() == RefusalSlug::ALL.len());
-pub unsafe fn sift_agg_refusal_row(
-    i: c_int,
-    slug: *mut *const c_char,
-    text: *mut *const c_char,
-    action: *mut *const c_char,
-    limit: *mut bool,
-) -> bool {
-    if i < 1 || (i as usize) > REFUSAL_ROWS.len() {
-        return false;
-    }
-    let idx = (i - 1) as usize;
+pub fn sift_agg_refusal_row(i: c_int) -> Option<RefusalCRow> {
+    let idx = usize::try_from(i).ok()?.checked_sub(1)?;
+    let mut row = *REFUSAL_ROWS.get(idx)?;
     let meta = RefusalSlug::ALL[idx].meta();
-    let row = &REFUSAL_ROWS[idx];
     debug_assert_eq!(row.slug.to_str().ok(), Some(meta.slug));
-    unsafe {
-        write_opt(slug, row.slug.as_ptr());
-        write_opt(text, row.text.as_ptr());
-        write_opt(action, row.action.as_ptr());
-        write_opt(limit, row.limit || meta.is_limit);
-    }
-    true
+    row.limit |= meta.is_limit;
+    Some(row)
 }
-pub unsafe fn sift_rs_refuse_candidate_label(arm: *const c_char) -> *const c_char {
-    if arm.is_null() {
-        return ptr::null();
-    }
-    let Ok(name) = (unsafe { CStr::from_ptr(arm) }).to_str() else {
-        return arm;
-    };
+pub fn sift_rs_refuse_candidate_label(arm: &CStr) -> &CStr {
+    let Ok(name) = arm.to_str() else { return arm };
     match name {
-        "single" => c"Aggregate".as_ptr(),
-        "two_level" => c"Two-Level Aggregate".as_ptr(),
-        "scope" => c"Scope".as_ptr(),
-        "topn" => c"Top-N".as_ptr(),
-        "window" => c"Window".as_ptr(),
-        "search" => c"Search".as_ptr(),
-        "index" => c"Index scan".as_ptr(),
-        "sift_proj" => c"Projection".as_ptr(),
-        "sift_preagg" => c"Preaggregate".as_ptr(),
-        "sift_scope" => c"Scope index".as_ptr(),
+        "single" => c"Aggregate",
+        "two_level" => c"Two-Level Aggregate",
+        "scope" => c"Scope",
+        "topn" => c"Top-N",
+        "window" => c"Window",
+        "search" => c"Search",
+        "index" => c"Index scan",
+        "sift_proj" => c"Projection",
+        "sift_preagg" => c"Preaggregate",
+        "sift_scope" => c"Scope index",
         _ => arm,
     }
 }

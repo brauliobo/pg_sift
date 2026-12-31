@@ -648,7 +648,7 @@ fn compile_bin(ap: &mut CAggPlan, e_r: PgRef<'_, sys::Node>, k: &mut CSiftAggCol
         shape.source_ok = col_ok && (kt == TIMESTAMPOID || kt == TIMESTAMPTZOID) && ok_c[0] as u32 == kt;
     }
     let mut bin = SiftDateBin::default();
-    let verdict = unsafe { sift_shape_datebin(&raw const shape, &raw mut bin) };
+    let verdict = sift_shape_datebin(&shape, &mut bin);
     // SSV_OK=0, SSV_DATEBIN_MONTHS=5, SSV_DATEBIN_STRIDE=6, SSV_DATEBIN_ORIGIN=7
     if !matches!(verdict, 0 | 5 | 6 | 7) {
         return Ok(false);

@@ -583,7 +583,7 @@ pub(crate) fn handle_jp_ext(
                 nunhashable: 0,
             };
             let mut jtype = 0i32;
-            let sv = unsafe { sift_shape_join(&shape, &mut jtype) };
+            let sv = sift_shape_join(&shape, &mut jtype);
             let jr0 = join_host::structs::relation(p_u64(b))?;
             if sv != 0
                 || rels::relids_have_volatile_rte(&HOST, a, jr0[1])?

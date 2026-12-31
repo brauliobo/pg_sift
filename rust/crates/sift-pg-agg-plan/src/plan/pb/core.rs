@@ -219,7 +219,7 @@ pub unsafe extern "C" fn sift_freg_add(r: *mut CSiftFilterReg, canon: *const c_v
         let Some(reg) = r.as_ref() else {
             return -1;
         };
-        sift_rs_freg_add(reg.rs, canon.cast(), len)
+        sift_rs_freg_add(reg.rs.as_mut(), crate::guard::opt_slice(canon.cast(), len as usize))
     }
 }
 pub(crate) unsafe fn freg_count(r: *const CSiftFilterReg) -> c_int {
@@ -227,13 +227,13 @@ pub(crate) unsafe fn freg_count(r: *const CSiftFilterReg) -> c_int {
         let Some(reg) = r.as_ref() else {
             return 0;
         };
-        sift_rs_freg_count(reg.rs)
+        sift_rs_freg_count(reg.rs.as_ref())
     }
 }
 pub(crate) unsafe fn freg_truncate(r: *mut CSiftFilterReg, n: c_int) {
     unsafe {
         if let Some(reg) = r.as_ref() {
-            sift_rs_freg_truncate(reg.rs, n);
+            sift_rs_freg_truncate(reg.rs.as_mut(), n);
         }
     }
 }

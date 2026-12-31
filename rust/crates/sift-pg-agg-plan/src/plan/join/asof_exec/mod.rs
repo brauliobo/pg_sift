@@ -252,7 +252,7 @@ pub fn sift_agg_asof_paths(
         let mut spec = SiftAsofSpec::default();
         let fact_pt = join_host::structs::tail::path_keys(fact)?[0];
         let ok_shape = describe(or.cast(), subq, &mut id)?
-            && unsafe { sift_shape_asof(&id.shape, &mut spec) } == 0
+            && sift_shape_asof(&id.shape, &mut spec) == 0
             && join_host::ext::root_rte_has_rls(subroot, crate::pg::node_ptr(drte0.3))? == 0
             && target_has(fact_pt, u64_p(id.fact_k))?
             && target_has(fact_pt, u64_p(id.fact_ts))?;

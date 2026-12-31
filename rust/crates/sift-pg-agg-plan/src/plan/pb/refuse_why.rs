@@ -324,15 +324,15 @@ pub fn explain_why_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErr
 pub fn refusal_slugs_rs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftError> {
     let (store, desc) = backend::run::path_properties::begin_explain(fcinfo)?;
     let mut i: c_int = 1;
-    loop {
-        let mut slug = ptr::null();
-        let mut text = ptr::null();
-        let mut action = ptr::null();
-        let mut limit = false;
-        if !unsafe { sift_agg_refusal_row(i, &raw mut slug, &raw mut text, &raw mut action, &raw mut limit) } {
-            break;
-        }
-        backend::run::path_properties::explain_row(store.cast(), desc.cast(), slug, text, action, limit)?;
+    while let Some(row) = sift_agg_refusal_row(i) {
+        backend::run::path_properties::explain_row(
+            store.cast(),
+            desc.cast(),
+            row.slug.as_ptr(),
+            row.text.as_ptr(),
+            row.action.as_ptr(),
+            row.limit,
+        )?;
         i += 1;
     }
     Ok(())
@@ -398,19 +398,16 @@ fn emit_arm(
     winner: Option<&ArmPrice>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut slug_p = ptr::null();
-        let mut base_p = ptr::null();
-        let mut action_p = ptr::null();
-        let mut is_lim = false;
-        let has_why =
-            sift_agg_refusal_row(why as c_int, &raw mut slug_p, &raw mut base_p, &raw mut action_p, &raw mut is_lim);
+        let row = sift_agg_refusal_row(why as c_int);
+        let slug_p = row.map_or(ptr::null(), |r| r.slug.as_ptr());
+        let action_p = row.map_or(ptr::null(), |r| r.action.as_ptr());
         let (explaining, why_store, why_desc, explain_cx, notice) = REFUSE.with(|r| {
             let st = r.borrow();
             (st.explaining, st.why_store, st.why_desc, st.explain_cx, st.notice)
         });
-        let slug = cstr_opt(slug_p);
-        let mut base_text = cstr_opt(base_p).unwrap_or("");
-        let action = cstr_opt(action_p);
+        let slug = row.and_then(|r| r.slug.to_str().ok());
+        let mut base_text = row.and_then(|r| r.text.to_str().ok()).unwrap_or("");
+        let action = row.and_then(|r| r.action.to_str().ok());
         let mut owned_detail: Option<String> = detail_in.map(ToOwned::to_owned);
         if why == AGG_REFUSE_COST
             && let Some(a) = arm
@@ -442,7 +439,7 @@ fn emit_arm(
                 }
             }
         }
-        let reason = if !has_why {
+        let reason = if row.is_none() {
             None
         } else if let Some(ref d) = owned_detail {
             Some(format!("{base_text} ({d})"))
@@ -489,7 +486,7 @@ fn emit_arm(
             let mut name_c = Vec::with_capacity(name.len() + 1);
             name_c.extend_from_slice(name.as_bytes());
             name_c.push(0);
-            let cand_lbl = sift_rs_refuse_candidate_label(name_c.as_ptr().cast());
+            let cand_lbl = sift_rs_refuse_candidate_label(core::ffi::CStr::from_ptr(name_c.as_ptr().cast())).as_ptr();
             let new_list = backend::run::path_properties::RefusalNote {
                 context: explain_cx,
                 list: REFUSE.with(|r| r.borrow().explained).cast(),
