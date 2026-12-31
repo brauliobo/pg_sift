@@ -343,7 +343,6 @@ ensure_tpl_sift() {
 # session_preload_libraries = 'pg_sift' so GUC lookups (SHOW, pg_settings, current_setting) see pg_sift before the first sift function call.
 create_preinstalled_db() {
 	local db=$1
-	ensure_tpl_sift || return 1
 	psql -U postgres -d postgres -X -qAt -v ON_ERROR_STOP=1 \
 		-c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" \
 		-c "CREATE DATABASE \"$db\" TEMPLATE tpl_sift STRATEGY FILE_COPY" \
@@ -544,9 +543,10 @@ run_isolated_batch() {
 				{ sed "s/^/LEFTOVER $t: /" <<<"$left"; echo "not ok - $t leaves objects behind: end each test with the DROPs of what it creates (the extension last), or give the object and the reason in scripts/run/leftovers.allow"; } >>"$report"
 			fi
 		fi
-		dropdb -U postgres --force --if-exists "$db" >/dev/null 2>&1 || true
+		[[ -n ${REGRESS_PREINSTALL:-} ]] || dropdb -U postgres --force --if-exists "$db" >/dev/null 2>&1 || true
 		rm -rf "$tout"
 	done
+	[[ -z ${REGRESS_PREINSTALL:-} ]] || dropdb -U postgres --force --if-exists "$db" >/dev/null 2>&1 || true
 	printf '1..%d\n' "$i" | tee -a "$out/regression.out"
 	if (( failed )); then
 		printf '# %d of %d tests failed.\n' "$failed" "$i" | tee -a "$out/regression.out"
@@ -653,6 +653,7 @@ leftovers() {
 	(( $# )) || set -- $(cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort)
 	cluster_left() { psql -U postgres -d postgres -X -qAt -v cluster=on -v preinstalled=off -f "$REPO/scripts/run/leftovers.sql" | { grep -E '^(role|ALTER SYSTEM) ' || true; }; }
 	before=$(cluster_left)
+	ensure_tpl_sift || return 1
 	for t in "$@"; do
 		safe=$(safe_id "$t") db=contrib_regression_$safe
 		if test_needs_preinstall "$t"; then
