@@ -65,14 +65,3 @@ pub struct CSiftHugeBytes {
     pub len: usize,
     pub cap: usize,
 }
-/// C-ABI mirror of `SiftDistinctStats` (`src/agg/accumulator.h`, size 40).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftDistinctStats {
-    pub in_mem_entries: u64,
-    pub spilled_records: u64,
-    pub spilled_bytes: u64,
-    pub passes: u32,
-    pub _pad: u32,
-    pub peak_bytes: u64,
-}

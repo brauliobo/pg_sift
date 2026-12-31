@@ -31,10 +31,10 @@ pub struct GroupDictSrc {
 /// Wire header of a grouped generic distinct key `(plen, nulls, hash)`.
 #[repr(C, packed)]
 #[derive(Copy, Clone)]
-struct DistKeyHdr {
+pub(crate) struct DistKeyHdr {
     plen: u32,
     nulls: u64,
-    hash: u64,
+    pub(crate) hash: u64,
 }
 pub type AggDistKeyFn = unsafe extern "C" fn(*mut c_void, u32, u32, *const c_void, u32);
 pub use crate::leaf::{

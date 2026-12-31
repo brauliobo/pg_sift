@@ -1,29 +1,23 @@
-use crate::abi::agg::CSiftDistinctStats;
 pub use crate::abi::par::SIFT_DIST_CACHE_SLOTS;
-use crate::abi::pg_leaves::void_ptr;
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 pub use crate::consts::SIFT_DIST_CACHE_BYTES;
-use crate::distinct::exports::dist_packed_cmp;
-use crate::group::abi::CAggSet;
-use crate::group::dist::{group_dist_key_hash, group_key_equal};
-use crate::host::{sift_rs_bsort_begin_raw, sift_rs_bsort_finish, sift_rs_bsort_put_raw};
+use crate::distinct::group_keys::GroupKeys;
+use crate::distinct::sorted::{GroupedOrder, SortedRecords};
 use crate::par::distinct::CSiftDistCache;
 use crate::shared::plan::spill::SIFT_SPILL_MAX_PARTS;
 use crate::spill::set::SpillPartitions;
 use core::mem::size_of;
 use core::num::NonZeroU32;
-use core::ptr;
-use sift_abi::HostMemCtx;
 use sift_abi::hash::{SIFT_FIB64, fmix64};
 pub use sift_agg_exec::distinct_pack::{
-    DIST_MIN_BUDGET, DIST_MIN_CAP, DIST_NO_PART, DIST_PACK_MAX, DIST_RESET_CAP, DIST_SORT_EXTRA,
-    DistinctFullStats as CSiftDistinctFullStats, SIFT_DISTINCT_MAX_LEVEL, dist_group_bytes, dist_pack, dist_unpack,
-    plan_distinct_nparts, slot_is_valued_bits, spill_part_of,
+    DIST_MIN_BUDGET, DIST_MIN_CAP, DIST_NO_PART, DIST_PACK_MAX, DIST_RESET_CAP, DIST_SORT_EXTRA, DistinctFullStats,
+    SIFT_DISTINCT_MAX_LEVEL, dist_group_bytes, dist_pack, dist_unpack, plan_distinct_nparts, slot_is_valued_bits,
+    spill_part_of,
 };
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use sift_pg_base::hash::hash_bytes_seeded;
-use sift_pg_base::host_result;
+use sift_pg_base::pg::McxtRef;
+const EMPTY_CACHE: CSiftDistCache = CSiftDistCache { hash: 0, tag: 0, len1: 0, bytes: [0; SIFT_DIST_CACHE_BYTES] };
 #[derive(Copy, Clone, Debug)]
 pub struct DistEntry {
     hash: u64,
@@ -34,29 +28,32 @@ pub struct DistEntry {
 const _: () = assert!(size_of::<Option<DistEntry>>() == 24);
 #[derive(Debug)]
 pub struct RsDistinct {
-    pub cx: *mut HostMemCtx,
-    pub level: u32,
-    pub budget: u64,
-    pub tab: Vec<Option<DistEntry>>,
-    pub nent: u64,
-    pub arena: Vec<u8>,
-    pub count: Vec<u64>,
-    pub spill: Option<SpillPartitions>,
-    pub cache: Vec<CSiftDistCache>,
-    pub resident: u32,
-    pub by_group: bool,
-    pub has_emit: bool,
-    pub key_set: *const CAggSet,
-    pub value_slots: Vec<u64>,
-    pub has_value_visit: bool,
-    pub finished: bool,
-    pub st: CSiftDistinctFullStats,
-    pub pack_tmp: Vec<u8>,
-    pub rec_tmp: Vec<u8>,
+    cx: McxtRef<'static>,
+    level: u32,
+    budget: u64,
+    tab: Vec<Option<DistEntry>>,
+    nent: u64,
+    arena: Vec<u8>,
+    count: Vec<u64>,
+    spill: Option<SpillPartitions>,
+    cache: Vec<CSiftDistCache>,
+    resident: u32,
+    by_group: bool,
+    has_emit: bool,
+    keys: GroupKeys,
+    value_slots: Vec<u64>,
+    has_value_visit: bool,
+    finished: bool,
+    st: DistinctFullStats,
+    pack_tmp: Vec<u8>,
+    rec_tmp: Vec<u8>,
 }
 impl RsDistinct {
-    pub fn new(cx: *mut HostMemCtx, level: u32, budget: u64, has_emit: bool) -> Self {
-        let _ = size_of::<CSiftDistinctStats>();
+    /// Counts per slot, or per group and slot when the keys start with a group.
+    pub fn new(cx: McxtRef<'static>, keys: GroupKeys, budget: u64, has_emit: bool) -> Self {
+        Self::at_level(cx, keys, 0, budget, has_emit)
+    }
+    fn at_level(cx: McxtRef<'static>, keys: GroupKeys, level: u32, budget: u64, has_emit: bool) -> Self {
         Self {
             cx,
             level,
@@ -70,14 +67,47 @@ impl RsDistinct {
             resident: DIST_NO_PART,
             by_group: false,
             has_emit,
-            key_set: ptr::null(),
+            keys,
             value_slots: Vec::new(),
             has_value_visit: false,
             finished: false,
-            st: CSiftDistinctFullStats::default(),
+            st: DistinctFullStats::default(),
             pack_tmp: Vec::new(),
             rec_tmp: Vec::new(),
         }
+    }
+    pub fn set_budget(&mut self, budget: u64) {
+        self.budget = budget.max(DIST_MIN_BUDGET);
+    }
+    /// Visits each value of `slots`, a bitmap, when the counts are finished.
+    pub fn visit_values(&mut self, slots: &[u64]) {
+        self.value_slots = slots.to_vec();
+        self.has_value_visit = true;
+    }
+    pub fn count_of(&self, slot: u32) -> u64 {
+        self.count.get(slot as usize).copied().unwrap_or(0)
+    }
+    pub const fn stats(&self) -> &DistinctFullStats {
+        &self.st
+    }
+    pub fn reset(&mut self) {
+        self.spill = None;
+        self.resident = DIST_NO_PART;
+        self.cache.fill(EMPTY_CACHE);
+        self.finished = false;
+        if self.tab.len() > DIST_RESET_CAP {
+            self.tab = Vec::new();
+        } else {
+            self.tab.fill(None);
+        }
+        self.nent = 0;
+        if self.arena.capacity() > DIST_RESET_CAP * 32 {
+            self.arena = Vec::new();
+        } else {
+            self.arena.clear();
+        }
+        self.count.fill(0);
+        self.st = DistinctFullStats::default();
     }
     #[inline]
     fn entry_key(&self, e: &DistEntry) -> &[u8] {
@@ -111,9 +141,9 @@ impl RsDistinct {
     fn hash_key(&self, slot: u32, key: &[u8]) -> u64 {
         let mut seed = u64::from(self.level);
         let mut prefix = 0usize;
-        if !self.key_set.is_null() {
+        if let Some(group) = self.keys.stored_hash(key) {
             prefix = dist_group_bytes(key);
-            seed ^= unsafe { group_dist_key_hash(key.as_ptr()) };
+            seed ^= group;
         }
         let tail = &key[prefix..];
         let mut h = hash_bytes_seeded(tail, seed);
@@ -122,12 +152,10 @@ impl RsDistinct {
         h ^ (h >> 32)
     }
     fn group_part(&self, key: &[u8], nparts: u32) -> u32 {
-        let h = if !self.key_set.is_null() {
-            let g = unsafe { group_dist_key_hash(key.as_ptr()) };
-            fmix64(g.wrapping_add(u64::from(self.level).wrapping_mul(SIFT_FIB64)))
-        } else {
-            let gb = dist_group_bytes(key);
-            hash_bytes_seeded(unsafe { opt_slice(key.as_ptr(), gb) }, u64::from(self.level))
+        let level = u64::from(self.level);
+        let h = match self.keys.stored_hash(key) {
+            Some(group) => fmix64(group.wrapping_add(level.wrapping_mul(SIFT_FIB64))),
+            None => hash_bytes_seeded(&key[..dist_group_bytes(key)], level),
         };
         spill_part_of(h, nparts)
     }
@@ -204,10 +232,7 @@ impl RsDistinct {
         if self.spill.is_none() {
             self.spill = Some(SpillPartitions::new(nparts)?);
             if self.cache.is_empty() {
-                self.cache = vec![
-                    CSiftDistCache { hash: 0, tag: 0, len1: 0, bytes: [0; SIFT_DIST_CACHE_BYTES] };
-                    SIFT_DIST_CACHE_SLOTS
-                ];
+                self.cache = vec![EMPTY_CACHE; SIFT_DIST_CACHE_SLOTS];
             }
             self.by_group = self.has_emit && self.groups_spread(nparts);
             self.resident = 0;
@@ -273,9 +298,14 @@ impl RsDistinct {
         Ok(())
     }
     fn same_key(&self, a: &[u8], b: &[u8]) -> Result<bool, SiftError> {
-        unsafe { group_key_equal(self.key_set, a, b) }
+        // SAFETY: the callers of `add_key` promise it for each key.
+        unsafe { self.keys.equal(a, b) }
     }
-    pub fn add_key(&mut self, slot: u32, key: &[u8]) -> Result<(), SiftError> {
+    /// Counts `key` in `slot`, unless it is there.
+    ///
+    /// # Safety
+    /// Unless the groups are bytes, the set of groups wrote the group that `key` starts with.
+    pub unsafe fn add_key(&mut self, slot: u32, key: &[u8]) -> Result<(), SiftError> {
         let h = self.hash_key(slot, key);
         self.st.adds += 1;
         if let Some(part) = self.spilled_part(h, key) {
@@ -360,7 +390,7 @@ impl RsDistinct {
                 let plen = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]) as usize;
                 let poff = (e.off as usize) + 4;
                 let pfx = &self.arena[poff..poff + plen];
-                let gh = unsafe { hash_bytes_seeded(opt_slice(pfx.as_ptr(), plen), u64::from(e.slot)) };
+                let gh = hash_bytes_seeded(pfx, u64::from(e.slot));
                 if (gmap.len() + 1) * 10 > cap * 7 {
                     cap *= 2;
                     idx_tab = vec![usize::MAX; cap];
@@ -403,9 +433,6 @@ impl RsDistinct {
         }
         Ok(())
     }
-    pub fn group_hash_of(&self, g: &[u8]) -> u64 {
-        if !self.key_set.is_null() { unsafe { group_dist_key_hash(g.as_ptr()) } } else { hash_bytes_seeded(g, 0) }
-    }
     fn flush_sorted_block<FG>(
         &mut self,
         slot0: u32,
@@ -440,88 +467,72 @@ impl RsDistinct {
         FG: FnMut(u32, &[u8], u64) -> Result<(), SiftError>,
         FV: FnMut(u32, &[u8]) -> Result<(), SiftError>,
     {
-        unsafe {
-            let mut sort_raw = ptr::null_mut();
-            host_result!(sift_rs_bsort_begin_raw(
-                self.cx.cast(),
-                child_budget.max(DIST_MIN_BUDGET),
-                -1,
-                false,
-                true,
-                Some(dist_packed_cmp),
-                void_ptr(ptr::from_ref(self)),
-                &mut sort_raw
-            ))?;
-            let sort = crate::distinct::exports::BsortGuard(sort_raw);
-            while let Some((_, rec)) = spill.next()? {
-                sift_pg_base::host_result!(sift_rs_bsort_put_raw(sort.0, 0, rec.as_ptr(), rec.len() as u32))?;
-            }
-            spill.drop_part(p);
-            host_result!(sift_rs_bsort_finish(sort.0))?;
-            let mut scratch = [0u8; DIST_PACK_MAX];
-            let mut cur_head: Option<(u32, u64)> = None;
-            let mut block_groups: Vec<(Vec<u8>, u64, u64)> = Vec::new();
-            let mut run = 0u64;
-            let mut prev_val: Vec<u8> = Vec::new();
-            let mut val_tmp: Vec<u8> = Vec::new();
-            let mut has_val = false;
-            loop {
-                let raw = match sort.next_raw()? {
-                    Some(r) => r,
-                    None => break,
-                };
-                let k = dist_unpack(raw, &mut scratch);
-                let slot = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
-                let body = &k[4..];
-                let glen = if self.has_emit { dist_group_bytes(body) } else { 0 };
-                let g_bytes = &body[..glen];
-                let v_bytes = &body[glen..];
-                let gh = self.group_hash_of(g_bytes);
-                if cur_head != Some((slot, gh)) {
-                    if let Some((slot0, _)) = cur_head {
-                        self.flush_sorted_block(slot0, &mut block_groups, on_group)?;
-                    }
-                    cur_head = Some((slot, gh));
-                    has_val = false;
-                }
-                if !has_val || prev_val.as_slice() != v_bytes {
-                    run += 1;
-                    prev_val.clear();
-                    prev_val.extend_from_slice(v_bytes);
-                    has_val = true;
-                }
-                let mut g_idx = None;
-                for (gi, bg) in block_groups.iter().enumerate() {
-                    if self.same_key(&bg.0, g_bytes)? {
-                        g_idx = Some(gi);
-                        break;
-                    }
-                }
-                let gi = match g_idx {
-                    Some(idx) => idx,
-                    None => {
-                        block_groups.push((g_bytes.to_vec(), 0, 0));
-                        block_groups.len() - 1
-                    }
-                };
-                if block_groups[gi].2 != run {
-                    block_groups[gi].2 = run;
-                    block_groups[gi].1 += 1;
-                    if self.has_value_visit && self.slot_is_valued(slot) {
-                        val_tmp.clear();
-                        val_tmp.extend_from_slice(&block_groups[gi].0);
-                        val_tmp.extend_from_slice(v_bytes);
-                        on_value(slot, &val_tmp)?;
-                    }
-                }
-            }
-            if let Some((slot0, _)) = cur_head {
-                self.flush_sorted_block(slot0, &mut block_groups, on_group)?;
-            }
-            self.st.spilled_bytes += sort.spilled_bytes();
-            self.st.passes += 1;
-            Ok(())
+        let order = GroupedOrder { keys: self.keys, has_group: self.has_emit };
+        let mut sort = SortedRecords::begin(self.cx, child_budget.max(DIST_MIN_BUDGET), Some(&order))?;
+        while let Some((_, rec)) = spill.next()? {
+            sort.put(rec)?;
         }
+        spill.drop_part(p);
+        sort.finish()?;
+        let mut scratch = [0u8; DIST_PACK_MAX];
+        let mut cur_head: Option<(u32, u64)> = None;
+        let mut block_groups: Vec<(Vec<u8>, u64, u64)> = Vec::new();
+        let mut run = 0u64;
+        let mut prev_val: Vec<u8> = Vec::new();
+        let mut val_tmp: Vec<u8> = Vec::new();
+        let mut has_val = false;
+        while let Some(raw) = sort.next_record()? {
+            let k = dist_unpack(raw, &mut scratch);
+            let slot = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
+            let body = &k[4..];
+            let glen = if self.has_emit { dist_group_bytes(body) } else { 0 };
+            let g_bytes = &body[..glen];
+            let v_bytes = &body[glen..];
+            let gh = self.keys.hash(g_bytes);
+            if cur_head != Some((slot, gh)) {
+                if let Some((slot0, _)) = cur_head {
+                    self.flush_sorted_block(slot0, &mut block_groups, on_group)?;
+                }
+                cur_head = Some((slot, gh));
+                has_val = false;
+            }
+            if !has_val || prev_val.as_slice() != v_bytes {
+                run += 1;
+                prev_val.clear();
+                prev_val.extend_from_slice(v_bytes);
+                has_val = true;
+            }
+            let mut g_idx = None;
+            for (gi, bg) in block_groups.iter().enumerate() {
+                if self.same_key(&bg.0, g_bytes)? {
+                    g_idx = Some(gi);
+                    break;
+                }
+            }
+            let gi = match g_idx {
+                Some(idx) => idx,
+                None => {
+                    block_groups.push((g_bytes.to_vec(), 0, 0));
+                    block_groups.len() - 1
+                }
+            };
+            if block_groups[gi].2 != run {
+                block_groups[gi].2 = run;
+                block_groups[gi].1 += 1;
+                if self.has_value_visit && self.slot_is_valued(slot) {
+                    val_tmp.clear();
+                    val_tmp.extend_from_slice(&block_groups[gi].0);
+                    val_tmp.extend_from_slice(v_bytes);
+                    on_value(slot, &val_tmp)?;
+                }
+            }
+        }
+        if let Some((slot0, _)) = cur_head {
+            self.flush_sorted_block(slot0, &mut block_groups, on_group)?;
+        }
+        self.st.spilled_bytes += sort.spilled_bytes();
+        self.st.passes += 1;
+        Ok(())
     }
     pub fn finish_all<FG, FV>(&mut self, on_group: &mut FG, on_value: &mut FV) -> Result<(), SiftError>
     where
@@ -562,14 +573,14 @@ impl RsDistinct {
                 self.finish_sorted_partition(&mut spill, p, child_budget, on_group, on_value)?;
                 continue;
             }
-            let mut child = RsDistinct::new(self.cx, self.level + 1, child_budget, self.has_emit);
-            child.key_set = self.key_set;
+            let mut child = Self::at_level(self.cx, self.keys, self.level + 1, child_budget, self.has_emit);
             child.value_slots = self.value_slots.clone();
             child.has_value_visit = self.has_value_visit;
             while let Some((_, raw)) = spill.next()? {
                 let k = dist_unpack(raw, &mut scratch);
                 let slot = u32::from_ne_bytes([k[0], k[1], k[2], k[3]]);
-                child.add_key(slot, &k[4..])?;
+                // SAFETY: a caller of `add_key` gave the key.
+                unsafe { child.add_key(slot, &k[4..]) }?;
             }
             spill.drop_part(p);
             child.finish_all(on_group, on_value)?;

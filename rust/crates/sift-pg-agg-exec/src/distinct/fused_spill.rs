@@ -1,21 +1,18 @@
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
-use crate::host::{sift_bsort_bytes_cmp, sift_rs_bsort_begin_raw, sift_rs_bsort_finish, sift_rs_bsort_put_bytes};
+use crate::distinct::group_keys::GroupKeys;
+use crate::distinct::sorted::SortedRecords;
 use crate::shared::exec::CSiftAggBudget;
-use crate::shared::exec_consts::SIFT_AMEM_COUNT;
 use crate::shared::plan::spill::SIFT_SPILL_MAX_PARTS;
 use crate::spill::set::SpillPartitions;
 use core::mem::size_of;
-use core::ptr;
-use sift_abi::HostMemCtx;
+use core::ptr::NonNull;
 use sift_abi::hash::fmix64;
+use sift_agg_exec::distinct_pack::dist_group_bytes;
 use sift_host::SiftError;
-use sift_pg_base::hash::hash_bytes_seeded;
-use sift_pg_base::host_result;
+use sift_pg_base::pg::McxtRef;
 const FS_MIN_BUDGET: u64 = 32 * 1024;
 const SIFT_AMEM_SPILL: usize = 5;
 const FS_REC_HDR: usize = 16;
-use crate::group::abi::CAggSet;
-use crate::group::dist::{group_dist_key_hash, group_key_equal};
 #[inline]
 fn fs_nparts(budget: u64) -> u32 {
     let mut n = if budget <= 64 * 1024 { 2u32 } else { 4u32 };
@@ -51,37 +48,58 @@ struct PendingEmit {
     gkey: Vec<u8>,
     mask: u64,
 }
+/// What the spill did so far.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct FusedSpillStats {
+    pub records: u64,
+    pub bytes: u64,
+    pub passes: u64,
+    pub peak_bytes: u64,
+}
 #[derive(Debug)]
 pub struct RsFusedSpill {
-    cx: *mut HostMemCtx,
+    cx: McxtRef<'static>,
     spill: Option<SpillPartitions>,
-    exec_budget: *mut CSiftAggBudget,
+    exec_budget: Option<NonNull<CSiftAggBudget>>,
     reserved: u64,
-    key_set: *const CAggSet,
+    keys: GroupKeys,
     scratch: Vec<u8>,
-    spilled_records: u64,
-    spilled_bytes: u64,
-    passes: u64,
-    peak_bytes: u64,
+    stats: FusedSpillStats,
     finished: bool,
     emits: Vec<PendingEmit>,
     emit_pos: usize,
 }
 impl Drop for RsFusedSpill {
     fn drop(&mut self) {
-        unsafe {
-            if !self.exec_budget.is_null() && self.reserved > 0 {
-                let b = &mut *self.exec_budget;
-                let rel = self.reserved;
-                b.comp_cur[SIFT_AMEM_SPILL] = b.comp_cur[SIFT_AMEM_SPILL].saturating_sub(rel);
-                b.reserved = b.reserved.saturating_sub(rel);
-                self.reserved = 0;
-            }
-            let _ = SIFT_AMEM_COUNT;
-        }
+        self.reserve(0);
     }
 }
 impl RsFusedSpill {
+    /// Merges the masks of equal pairs of a group and a value within `budget` bytes.
+    ///
+    /// # Safety
+    /// `exec_budget` is null, or it outlives the result and nothing borrows it during a call.
+    pub unsafe fn new(
+        cx: McxtRef<'static>,
+        keys: GroupKeys,
+        budget: u64,
+        exec_budget: *mut CSiftAggBudget,
+    ) -> Result<Self, SiftError> {
+        let mut new = Self {
+            cx,
+            spill: Some(SpillPartitions::new(fs_nparts(budget.max(FS_MIN_BUDGET)))?),
+            exec_budget: NonNull::new(exec_budget),
+            reserved: 0,
+            keys,
+            scratch: Vec::new(),
+            stats: FusedSpillStats::default(),
+            finished: false,
+            emits: Vec::new(),
+            emit_pos: 0,
+        };
+        new.sync_budget(0);
+        Ok(new)
+    }
     #[inline]
     fn mem_bytes(&self) -> u64 {
         let spill_b = self.spill.as_ref().map_or(0, SpillPartitions::memory);
@@ -89,36 +107,29 @@ impl RsFusedSpill {
     }
     fn sync_budget(&mut self, extra: u64) {
         let mem = self.mem_bytes() + extra;
-        if mem > self.peak_bytes {
-            self.peak_bytes = mem;
+        self.stats.peak_bytes = self.stats.peak_bytes.max(mem);
+        self.reserve(mem);
+    }
+    fn reserve(&mut self, mem: u64) {
+        let Some(mut budget) = self.exec_budget else { return };
+        // SAFETY: `new` was promised that the budget is there and that nothing borrows it now.
+        let b = unsafe { budget.as_mut() };
+        if mem > self.reserved {
+            let add = mem - self.reserved;
+            b.comp_cur[SIFT_AMEM_SPILL] = b.comp_cur[SIFT_AMEM_SPILL].wrapping_add(add);
+            b.reserved = b.reserved.wrapping_add(add);
+            b.comp_peak[SIFT_AMEM_SPILL] = b.comp_peak[SIFT_AMEM_SPILL].max(b.comp_cur[SIFT_AMEM_SPILL]);
+            b.peak_total = b.peak_total.max(b.reserved);
+        } else {
+            let sub = self.reserved - mem;
+            b.comp_cur[SIFT_AMEM_SPILL] = b.comp_cur[SIFT_AMEM_SPILL].saturating_sub(sub);
+            b.reserved = b.reserved.saturating_sub(sub);
         }
-        if !self.exec_budget.is_null() {
-            let b = unsafe { &mut *self.exec_budget };
-            if mem > self.reserved {
-                let add = mem - self.reserved;
-                b.comp_cur[SIFT_AMEM_SPILL] = b.comp_cur[SIFT_AMEM_SPILL].wrapping_add(add);
-                b.reserved = b.reserved.wrapping_add(add);
-                if b.comp_cur[SIFT_AMEM_SPILL] > b.comp_peak[SIFT_AMEM_SPILL] {
-                    b.comp_peak[SIFT_AMEM_SPILL] = b.comp_cur[SIFT_AMEM_SPILL];
-                }
-                if b.reserved > b.peak_total {
-                    b.peak_total = b.reserved;
-                }
-                self.reserved = mem;
-            } else if mem < self.reserved {
-                let sub = self.reserved - mem;
-                b.comp_cur[SIFT_AMEM_SPILL] = b.comp_cur[SIFT_AMEM_SPILL].saturating_sub(sub);
-                b.reserved = b.reserved.saturating_sub(sub);
-                self.reserved = mem;
-            }
-        }
+        self.reserved = mem;
     }
     #[inline]
     fn group_hash_of(&self, gkey: &[u8]) -> u64 {
-        if gkey.is_empty() {
-            return 0;
-        }
-        if !self.key_set.is_null() { unsafe { group_dist_key_hash(gkey.as_ptr()) } } else { hash_bytes_seeded(gkey, 0) }
+        if gkey.is_empty() { 0 } else { self.keys.hash(gkey) }
     }
     #[inline]
     fn pair_hash(&self, gkey: &[u8], val: u64) -> u64 {
@@ -126,96 +137,56 @@ impl RsFusedSpill {
         fmix64(h)
     }
     fn gkey_equal(&self, a: &[u8], b: &[u8]) -> Result<bool, SiftError> {
-        unsafe { group_key_equal(self.key_set, a, b) }
+        // SAFETY: the callers of `put` promise it for each key.
+        unsafe { self.keys.equal(a, b) }
     }
-}
-pub(crate) unsafe fn sift_rs_fused_spill_create(
-    cx: *mut HostMemCtx,
-    budget: u64,
-    exec_budget: *mut CSiftAggBudget,
-    key_set: *const CAggSet,
-) -> Result<*mut RsFusedSpill, SiftError> {
-    let spill = Some(SpillPartitions::new(fs_nparts(budget.max(FS_MIN_BUDGET)))?);
-    let mut fs = Box::new(RsFusedSpill {
-        cx,
-        spill,
-        exec_budget,
-        reserved: 0,
-        key_set,
-        scratch: Vec::new(),
-        spilled_records: 0,
-        spilled_bytes: 0,
-        passes: 0,
-        peak_bytes: 0,
-        finished: false,
-        emits: Vec::new(),
-        emit_pos: 0,
-    });
-    fs.sync_budget(0);
-    Ok(Box::into_raw(fs))
-}
-pub unsafe fn sift_rs_fused_spill_drop(p: *mut RsFusedSpill) {
-    unsafe { sift_pg_base::guard::drop_raw_box(p) };
-}
-pub(crate) unsafe fn fused_spill_put(
-    p: *mut RsFusedSpill,
-    gkey_ptr: *const u8,
-    gkey_len: u32,
-    val: u64,
-    mask: u64,
-) -> Result<(), SiftError> {
-    unsafe {
+    /// Adds the aggregates of `mask` to the pair of a group and a value.
+    ///
+    /// # Safety
+    /// Unless the groups are bytes, the set of groups wrote `gkey`.
+    pub unsafe fn put(&mut self, gkey: &[u8], val: u64, mask: u64) -> Result<(), SiftError> {
         if mask == 0 {
             return Ok(());
         }
-        let fs = &mut *p.cast::<RsFusedSpill>();
-        let gkey = if gkey_len > 0 { crate::guard::opt_slice(gkey_ptr, gkey_len as usize) } else { &[] };
-        let h = fs.pair_hash(gkey, val);
+        let h = self.pair_hash(gkey, val);
         let spill =
-            fs.spill.as_mut().ok_or_else(|| SiftError::invariant("distinct: a row after the last partition"))?;
-        fs.scratch.clear();
-        fs.scratch.reserve((FS_REC_HDR + gkey.len()).max(256));
-        fs.scratch.extend_from_slice(&val.to_ne_bytes());
-        fs.scratch.extend_from_slice(&mask.to_ne_bytes());
-        fs.scratch.extend_from_slice(gkey);
-        spill.put(spill_part_of(h, spill.nparts()), h, &fs.scratch)?;
-        fs.sync_budget(0);
+            self.spill.as_mut().ok_or_else(|| SiftError::invariant("distinct: a row after the last partition"))?;
+        self.scratch.clear();
+        self.scratch.reserve((FS_REC_HDR + gkey.len()).max(256));
+        self.scratch.extend_from_slice(&val.to_ne_bytes());
+        self.scratch.extend_from_slice(&mask.to_ne_bytes());
+        self.scratch.extend_from_slice(gkey);
+        spill.put(spill_part_of(h, spill.nparts()), h, &self.scratch)?;
+        self.sync_budget(0);
         Ok(())
     }
-}
-pub(crate) unsafe fn fused_spill_finish_part(
-    p: *mut RsFusedSpill,
-    part: u32,
-    budget: u64,
-    nparts_out: &mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let fs = &mut *p.cast::<RsFusedSpill>();
-        fs.emits.clear();
-        fs.emit_pos = 0;
+    /// Merges a partition for `next_emit`. The first one also sets the number of partitions.
+    pub fn finish_part(&mut self, part: u32, budget: u64, nparts_out: &mut u32) -> Result<(), SiftError> {
+        self.emits.clear();
+        self.emit_pos = 0;
         if part == 0 {
-            if fs.finished {
+            if self.finished {
                 *nparts_out = 0;
                 return Ok(());
             }
-            fs.finished = true;
-            if let Some(spill) = &mut fs.spill {
+            self.finished = true;
+            if let Some(spill) = &mut self.spill {
                 spill.flush()?;
                 *nparts_out = spill.nparts();
-                fs.spilled_records = spill.total_records();
-                fs.spilled_bytes = spill.total_bytes();
+                self.stats.records = spill.total_records();
+                self.stats.bytes = spill.total_bytes();
             }
-            fs.sync_budget(0);
+            self.sync_budget(0);
         }
-        let Some(mut spill) = fs.spill.take() else { return Ok(()) };
+        let Some(mut spill) = self.spill.take() else { return Ok(()) };
         let nparts = spill.nparts();
         if part >= nparts {
             drop(spill);
-            fs.sync_budget(0);
+            self.sync_budget(0);
             return Ok(());
         }
         if spill.records(part) == 0 {
-            fs.spill = Some(spill);
+            self.spill = Some(spill);
             return Ok(());
         }
         let open_bufs = u64::from(nparts - part) * 8192;
@@ -235,7 +206,7 @@ pub(crate) unsafe fn fused_spill_finish_part(
             let mut merged = false;
             while let Some(existing) = &mut tab[slot] {
                 if existing.hash == tag && existing.val == val {
-                    if fs.gkey_equal(&existing.gkey, gkey)? {
+                    if self.gkey_equal(&existing.gkey, gkey)? {
                         existing.mask |= mask;
                         merged = true;
                         break;
@@ -277,60 +248,45 @@ pub(crate) unsafe fn fused_spill_finish_part(
             nent += 1;
         }
         if !overflow {
-            fs.sync_budget(spill.memory() + (cap as u64) * 40 + arena_bytes);
+            self.sync_budget(spill.memory() + (cap as u64) * 40 + arena_bytes);
             spill.drop_part(part);
             for item in tab.into_iter().flatten() {
-                fs.emits.push(PendingEmit { gkey: item.gkey, mask: item.mask });
+                self.emits.push(PendingEmit { gkey: item.gkey, mask: item.mask });
             }
         } else {
             drop(tab);
             spill.read(part)?;
-            let mut sort_raw = ptr::null_mut();
-            host_result!(sift_rs_bsort_begin_raw(
-                fs.cx.cast(),
-                room.max(FS_MIN_BUDGET),
-                -1,
-                false,
-                true,
-                Some(sift_bsort_bytes_cmp),
-                ptr::null_mut(),
-                &mut sort_raw
-            ))?;
-            let sort = crate::distinct::exports::BsortGuard(sort_raw);
+            let mut sort = SortedRecords::begin(self.cx, room.max(FS_MIN_BUDGET), None)?;
             let mut scratch: Vec<u8> = Vec::new();
             while let Some((_, rec)) = spill.next()? {
                 let val = u64::from_ne_bytes([rec[0], rec[1], rec[2], rec[3], rec[4], rec[5], rec[6], rec[7]]);
                 let gkey = &rec[FS_REC_HDR..];
-                let gh = fs.group_hash_of(gkey);
+                let gh = self.group_hash_of(gkey);
                 scratch.clear();
                 scratch.extend_from_slice(&gh.to_be_bytes());
                 scratch.extend_from_slice(&val.to_be_bytes());
                 scratch.extend_from_slice(&rec[8..16]);
                 scratch.extend_from_slice(gkey);
-                sift_pg_base::host_result!(sift_rs_bsort_put_bytes(sort.0, scratch.as_ptr(), scratch.len() as u32))?;
+                sort.put(&scratch)?;
             }
             spill.drop_part(part);
-            host_result!(sift_rs_bsort_finish(sort.0))?;
+            sort.finish()?;
             let mut cur_key: Option<(u64, u64)> = None;
             let mut run_groups: Vec<(Vec<u8>, u64)> = Vec::new();
-            loop {
-                let rec = match sort.next_raw()? {
-                    Some(r) => r,
-                    None => break,
-                };
+            while let Some(rec) = sort.next_record()? {
                 let gh = read_u64_be(&rec[0..8]);
                 let val = read_u64_be(&rec[8..16]);
                 let mask = read_u64_ne(&rec[16..24]);
                 let gkey = &rec[24..];
                 if cur_key != Some((gh, val)) {
                     for (gk, mk) in run_groups.drain(..) {
-                        fs.emits.push(PendingEmit { gkey: gk, mask: mk });
+                        self.emits.push(PendingEmit { gkey: gk, mask: mk });
                     }
                     cur_key = Some((gh, val));
                 }
                 let mut hit = false;
                 for (eg, em) in &mut run_groups {
-                    if fs.gkey_equal(eg, gkey)? {
+                    if self.gkey_equal(eg, gkey)? {
                         *em |= mask;
                         hit = true;
                         break;
@@ -341,65 +297,22 @@ pub(crate) unsafe fn fused_spill_finish_part(
                 }
             }
             for (gk, mk) in run_groups.drain(..) {
-                fs.emits.push(PendingEmit { gkey: gk, mask: mk });
+                self.emits.push(PendingEmit { gkey: gk, mask: mk });
             }
-            fs.spilled_bytes += sort.spilled_bytes();
+            self.stats.bytes += sort.spilled_bytes();
         }
-        fs.spill = Some(spill);
-        fs.passes += 1;
-        fs.sync_budget(0);
+        self.spill = Some(spill);
+        self.stats.passes += 1;
+        self.sync_budget(0);
         Ok(())
     }
-}
-pub unsafe fn sift_rs_fused_spill_next_emit(
-    p: *mut RsFusedSpill,
-    prefix_out: *mut *const u8,
-    plen_out: *mut u32,
-    mask_out: *mut u64,
-) -> bool {
-    unsafe {
-        let fs = &mut *p;
-        if fs.emit_pos >= fs.emits.len() {
-            return false;
-        }
-        let e = &fs.emits[fs.emit_pos];
-        fs.emit_pos += 1;
-        if e.gkey.is_empty() {
-            *prefix_out = ptr::null();
-            *plen_out = 0;
-            *mask_out = e.mask;
-        } else {
-            let plen = u32::from_ne_bytes([e.gkey[0], e.gkey[1], e.gkey[2], e.gkey[3]]);
-            *prefix_out = e.gkey.as_ptr().add(4);
-            *plen_out = plen;
-            *mask_out = e.mask;
-        }
-        true
+    /// The next merged pair: its group behind the length, and its mask.
+    pub fn next_emit(&mut self) -> Option<(&[u8], u64)> {
+        let PendingEmit { gkey, mask } = self.emits.get(self.emit_pos)?;
+        self.emit_pos += 1;
+        Some((gkey.get(4..dist_group_bytes(gkey)).unwrap_or_default(), *mask))
     }
-}
-pub unsafe fn sift_rs_fused_spill_stats(
-    p: *const RsFusedSpill,
-    records: *mut u64,
-    bytes: *mut u64,
-    passes: *mut u64,
-    peak_bytes: *mut u64,
-) {
-    unsafe {
-        if p.is_null() {
-            return;
-        }
-        let fs = &*p;
-        if !records.is_null() {
-            *records += fs.spilled_records;
-        }
-        if !bytes.is_null() {
-            *bytes += fs.spilled_bytes;
-        }
-        if !passes.is_null() {
-            *passes += fs.passes;
-        }
-        if !peak_bytes.is_null() && fs.peak_bytes > *peak_bytes {
-            *peak_bytes = fs.peak_bytes;
-        }
+    pub const fn stats(&self) -> FusedSpillStats {
+        self.stats
     }
 }

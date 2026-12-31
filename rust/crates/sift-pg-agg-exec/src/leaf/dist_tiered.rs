@@ -1,12 +1,12 @@
 use crate::abi::pg_leaves::void_ptr;
 use crate::abi::vec::CSiftAggSlot64;
 use crate::c::{sift_host_free, sift_host_limit_get};
-use crate::distinct::fused_spill::{sift_rs_fused_spill_create, sift_rs_fused_spill_next_emit};
+use crate::distinct::fused_spill::RsFusedSpill;
 use crate::distinct::key::{sift_dkey_free, sift_dkey_init, sift_dkey_reset};
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};
 use crate::group::dist_tiered::{DIST_TIER_ACTIVE, DIST_TIER_IDLE, group_dist_live_bytes};
 use crate::group::summary::group_dist_note_peak;
-use crate::leaf::dist::{FusedSpillWrap, fused_spill_wrap_drop, register_owned_wrap};
+use crate::leaf::dist::{FusedSpillWrap, group_keys_of};
 use crate::leaf::dist_rows::{DrainCtx, group_dist_put_slot_prefix, sift_r3_dist_row_to_dist_pg};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
@@ -14,6 +14,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 const SIFT_TIER_EMPTY: u32 = 0;
 const SIFT_TIER_INLINE: u32 = 1;
 use crate::consts::SIFT_TIER_TAG_MASK;
@@ -148,10 +150,8 @@ unsafe fn ensure_fused_spill(
                 if lim > 0 { av.min(lim as u64) } else { av }
             }
         };
-        let has_gk = set.nk > 0 && !(*g).gkeys.is_null();
-        let rs = sift_rs_fused_spill_create((*g).cx, avail, (*g).exec_budget, if has_gk { set } else { ptr::null() })?;
-        let wrap = Box::into_raw(Box::new(FusedSpillWrap { cx: (*g).cx, own: ptr::null_mut(), rs }));
-        (*wrap).own = register_owned_wrap((*g).cx, wrap.cast(), fused_spill_wrap_drop)?.cast();
+        let (cx, keys) = (McxtRef::from_raw((*g).cx), group_keys_of(&*g, set));
+        let wrap = FusedSpillWrap::create(cx, RsFusedSpill::new(cx, keys, avail, (*g).exec_budget)?)?;
         *slot_p = wrap.cast();
         Ok(wrap.cast())
     }
@@ -163,11 +163,7 @@ unsafe fn fused_spill_put(
     val: u64,
     mask: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let w = &*fs;
-        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.cx);
-        crate::distinct::fused_spill::fused_spill_put(w.rs.cast(), gkey, gkey_len, val, mask)
-    }
+    unsafe { (*fs).put(opt_slice(gkey, gkey_len as usize), val, mask) }
 }
 unsafe extern "C" fn fused_drain_spill_cb(arg: *mut c_void, gid: u32, val: u64, mask: u64) {
     unsafe {
@@ -398,15 +394,15 @@ pub(crate) unsafe fn dt_fused_spill_finish(
     avail: u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let w = &*fs;
+        let rs = &mut (*fs).rs;
         let fg = &raw const (*g).fused_groups()[f as usize];
         let (mut nparts, mut part) = (0u32, 0u32);
         loop {
             crate::abi::pg_leaves::check_interrupts()?;
-            crate::distinct::fused_spill::fused_spill_finish_part(w.rs.cast(), part, avail, &mut nparts)?;
-            let (mut prefix, mut plen, mut mask) = (ptr::null(), 0u32, 0u64);
-            while sift_rs_fused_spill_next_emit(w.rs, &mut prefix, &mut plen, &mut mask) {
-                crate::group::dist::group_dist_emit_mask(g, set, fg, prefix, plen, mask)?;
+            rs.finish_part(part, avail, &mut nparts)?;
+            while let Some((prefix, mask)) = rs.next_emit() {
+                let plen = prefix.len() as u32;
+                crate::group::dist::group_dist_emit_mask(g, set, fg, prefix.as_ptr(), plen, mask)?;
             }
             if part >= nparts {
                 break;

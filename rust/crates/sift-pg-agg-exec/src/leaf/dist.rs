@@ -1,13 +1,10 @@
-use crate::abi::agg::CSiftDistinctStats;
 use crate::abi::par::SIFT_BUDGET_HASH_MEM;
 use crate::abi::spec::CSiftAggCall;
 use crate::common::agg_class_of_oid;
 use crate::consts::SAGG_C_F64;
-use crate::distinct::exports::{
-    sift_rs_distinct_bytes, sift_rs_distinct_count, sift_rs_distinct_create, sift_rs_distinct_drop,
-    sift_rs_distinct_reset, sift_rs_distinct_set_budget, sift_rs_distinct_stats, sift_rs_distinct_visit_values,
-};
-use crate::distinct::fused_spill::{sift_rs_fused_spill_drop, sift_rs_fused_spill_stats};
+use crate::distinct::exact::{DistinctFullStats, RsDistinct};
+use crate::distinct::fused_spill::RsFusedSpill;
+use crate::distinct::group_keys::GroupKeys;
 use crate::group::abi::{CAggSet, CSiftAggGroup, CSiftBytes};
 use crate::group::dist::{dist_valued, sift_rs_group_dist_dist_of};
 use crate::group::fast::CSiftInlineKey16;
@@ -21,73 +18,63 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::acc::Acc;
+use sift_abi::handles::SiftRsOwned;
+use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::mcxt::pg_own_box;
+use sift_pg_base::pg::{McxtOps, McxtRef};
 #[derive(Debug)]
 pub struct DistinctWrap {
-    cx: *mut HostMemCtx,
-    own: *mut c_void,
-    rs: *mut crate::distinct::exact::RsDistinct,
+    cx: McxtRef<'static>,
+    own: *mut SiftRsOwned,
+    rs: RsDistinct,
     pub set: *mut CAggSet,
     grouped: bool,
-    has_visit: bool,
-}
-unsafe extern "C" fn distinct_wrap_drop(p: *mut c_void) {
-    unsafe {
-        if let Some(w) = sift_pg_base::guard::take_raw_box(p.cast::<DistinctWrap>()) {
-            if !w.rs.is_null() {
-                sift_rs_distinct_drop(w.rs);
-            }
-        }
-    }
 }
 pub unsafe fn sift_distinct_bytes(d: *const DistinctWrap) -> u64 {
-    unsafe { sift_rs_distinct_bytes((*d).rs) }
+    unsafe { (*d).rs.bytes_used() }
 }
 pub unsafe fn sift_distinct_count(d: *const DistinctWrap, slot: u32) -> u64 {
-    unsafe { sift_rs_distinct_count((*d).rs, slot) }
+    unsafe { (*d).rs.count_of(slot) }
 }
 pub unsafe fn sift_distinct_set_budget(d: *mut DistinctWrap, b: u64) {
-    unsafe { sift_rs_distinct_set_budget((*d).rs, b) }
+    unsafe { (*d).rs.set_budget(b) }
 }
 pub unsafe fn sift_distinct_reset(d: *mut DistinctWrap) {
-    unsafe { sift_rs_distinct_reset((*d).rs) }
+    unsafe { (*d).rs.reset() }
 }
 pub unsafe fn sift_distinct_free(d: *mut DistinctWrap) {
     unsafe {
-        if d.is_null() {
-            return;
-        }
-        let own = (*d).own;
-        if !own.is_null() {
-            sift_rs_owned_drop(own.cast());
+        if let Some(d) = d.as_ref() {
+            sift_rs_owned_drop(d.own);
         }
     }
 }
-pub unsafe fn sift_distinct_stats(d: *const DistinctWrap) -> *const CSiftDistinctStats {
-    unsafe { sift_rs_distinct_stats((*d).rs).cast() }
+pub unsafe fn sift_distinct_stats(d: *const DistinctWrap) -> *const DistinctFullStats {
+    unsafe { (*d).rs.stats() }
 }
 #[derive(Debug)]
 pub struct FusedSpillWrap {
-    pub cx: *mut HostMemCtx,
-    pub own: *mut c_void,
-    pub rs: *mut crate::distinct::fused_spill::RsFusedSpill,
+    cx: McxtRef<'static>,
+    own: *mut SiftRsOwned,
+    pub(crate) rs: RsFusedSpill,
 }
-pub unsafe extern "C" fn fused_spill_wrap_drop(p: *mut c_void) {
-    unsafe {
-        if let Some(w) = sift_pg_base::guard::take_raw_box(p.cast::<FusedSpillWrap>()) {
-            if !w.rs.is_null() {
-                sift_rs_fused_spill_drop(w.rs);
-            }
+impl FusedSpillWrap {
+    /// Gives `rs` to `cx`, where it stays until `sift_fused_spill_free` or a reset.
+    pub(crate) unsafe fn create(cx: McxtRef<'static>, rs: RsFusedSpill) -> Result<*mut Self, sift_host::SiftError> {
+        unsafe {
+            let (wrap, own) = pg_own_box(cx.as_ptr(), Self { cx, own: ptr::null_mut(), rs })?;
+            (*wrap).own = own;
+            Ok(wrap)
         }
+    }
+    pub(crate) unsafe fn put(&mut self, gkey: &[u8], val: u64, mask: u64) -> Result<(), sift_host::SiftError> {
+        self.cx.switch(|| unsafe { self.rs.put(gkey, val, mask) })
     }
 }
 pub unsafe fn sift_fused_spill_free(fs: *mut c_void) {
     unsafe {
-        if fs.is_null() {
-            return;
-        }
-        let own = (*fs.cast::<FusedSpillWrap>()).own;
-        if !own.is_null() {
-            sift_rs_owned_drop(own.cast());
+        if let Some(fs) = fs.cast::<FusedSpillWrap>().as_ref() {
+            sift_rs_owned_drop(fs.own);
         }
     }
 }
@@ -98,9 +85,17 @@ pub unsafe fn sift_fused_spill_stats(
     parts: *mut u64,
     peak: *mut u64,
 ) {
-    if !fs.is_null() {
-        unsafe { sift_rs_fused_spill_stats((*fs).rs, puts, bytes, parts, peak) };
+    unsafe {
+        let stats = (*fs).rs.stats();
+        *puts += stats.records;
+        *bytes += stats.bytes;
+        *parts += stats.passes;
+        *peak = stats.peak_bytes.max(*peak);
     }
+}
+/// How the counters of `set` compare its groups.
+pub(crate) unsafe fn group_keys_of(g: &CSiftAggGroup, set: *const CAggSet) -> GroupKeys {
+    unsafe { if (*set).nk > 0 && !g.gkeys.is_null() { GroupKeys::of_set(set) } else { GroupKeys::BYTES } }
 }
 #[inline]
 fn pack_hash(ik: &CSiftInlineKey16) -> u64 {
@@ -228,20 +223,13 @@ pub(crate) unsafe fn dist_create_for_set(
     unsafe {
         let grouped = (*set).nk > 0;
         let g = &*g;
-        let rs = sift_rs_distinct_create(g.cx, budget, grouped);
-        if rs.is_null() {
-            return Err(sift_host::SiftError::oom("out of memory creating distinct set", String::new()));
+        let cx = McxtRef::from_raw(g.cx);
+        let mut rs = RsDistinct::new(cx, group_keys_of(g, set), budget, grouped);
+        if !g.dvalued.is_null() {
+            rs.visit_values(opt_slice(g.dvalued, g.dvalued_words as usize));
         }
-        if grouped && !g.gkeys.is_null() {
-            (*rs.cast::<crate::distinct::exact::RsDistinct>()).key_set = set;
-        }
-        let has_visit = !g.dvalued.is_null();
-        if has_visit {
-            sift_rs_distinct_visit_values(rs, g.dvalued, g.dvalued_words, true);
-        }
-        let wrap =
-            Box::into_raw(Box::new(DistinctWrap { cx: g.cx, own: ptr::null_mut(), rs, set, grouped, has_visit }));
-        (*wrap).own = register_owned_wrap(g.cx, wrap.cast(), distinct_wrap_drop)?.cast();
+        let (wrap, own) = pg_own_box(g.cx, DistinctWrap { cx, own: ptr::null_mut(), rs, set, grouped })?;
+        (*wrap).own = own;
         *out = wrap.cast();
         Ok(())
     }
@@ -262,10 +250,7 @@ pub(crate) unsafe fn dist_add_raw(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let w = &mut *d;
-        let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(w.cx);
-        let st = crate::distinct::exports::distinct_add(w.rs.cast(), slot, key.cast(), len);
-        drop(_old_mcxt);
-        st
+        w.cx.switch(|| w.rs.add_key(slot, opt_slice(key, len as usize)))
     }
 }
 pub unsafe fn sift_r3_dist_add_u64(d: *mut c_void, slot: u32, val: u64) -> Result<(), sift_host::SiftError> {
@@ -294,9 +279,7 @@ pub(crate) unsafe fn dist_finish_d(d: *mut DistinctWrap) -> Result<(), sift_host
         let set = w.set;
         let g = (*set).owner;
         let grouped = w.grouped;
-        let has_visit = w.has_visit;
-        crate::distinct::exports::distinct_finish(
-            w.rs,
+        w.rs.finish_all(
             &mut |slot, pfx, cnt| {
                 if !grouped || dist_valued(&*g, slot) {
                     return Ok(());
@@ -310,12 +293,7 @@ pub(crate) unsafe fn dist_finish_d(d: *mut DistinctWrap) -> Result<(), sift_host
                 }
                 crate::spill::group_ops::native_group_spill_if_over(g)
             },
-            &mut |slot, key| {
-                if !has_visit {
-                    return Ok(());
-                }
-                try_value_visit_one(g, set, slot, key.as_ptr())
-            },
+            &mut |slot, key| try_value_visit_one(g, set, slot, key.as_ptr()),
         )
     }
 }
@@ -383,7 +361,6 @@ pub unsafe fn sift_r3_dist_flat_add_u64(
         )
     }
 }
-pub use sift_pg_base::pg::mcxt::register_owned_wrap;
 struct FlatMoveCtx {
     d: *mut c_void,
     slot: u32,
