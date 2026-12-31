@@ -118,7 +118,7 @@ regress_within() {
 	while IFS= read -r t; do changed[$t]=1; done < <(printf '%s\n' "$@" | tests_of_files)
 	[[ -z ${PUSHED:-} ]] || while IFS= read -r t; do pushed[$t]=1; done < <(git -C "$REPO" diff --name-only --no-renames "$PUSHED" HEAD | tests_of_files)
 	for t in $(tests sql .sql); do
-		[[ -z ${skip[$t]:-} && ( -v pushed[$t] || installcheck-$t =~ $re ) ]] && printf '%s\t%s\t%s\n' "$(( ${pushed[$t]:-0} ? 0 : ${changed[$t]:-0} ? 1 : 2 ))" "${REGRESS_SECS[$t]:-$REGRESS_TEST_SECS}" "$t"
+		[[ -n ${skip[$t]:-} || ! ( -v pushed[$t] || installcheck-$t =~ $re ) ]] || printf '%s\t%s\t%s\n' "$(( ${pushed[$t]:-0} ? 0 : ${changed[$t]:-0} ? 1 : 2 ))" "${REGRESS_SECS[$t]:-$REGRESS_TEST_SECS}" "$t"
 	done | LC_ALL=C sort -t$'\t' -k1,1n -k2,2n -k3,3 | awk -F'\t' -v secs="$secs" -v setup="$REGRESS_SETUP_SECS" -v left="${REGRESS_LEFT:-/dev/null}" '{ total += $2 + setup } $1 == 0 || total <= secs { print $3; next } { print $3 > left }'
 }
 if [[ $MODE == affected ]]; then

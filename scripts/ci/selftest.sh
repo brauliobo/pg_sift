@@ -548,6 +548,7 @@ if [[ $MODE == --selftest ]]; then
 		pids=()
 		for i in "${!aff_gh[@]}"; do "$0" affected --github --files ${aff_gh[i]% *} >"$ST/aff.gh.$i" & pids+=($!); done
 		for i in "${!aff_ls[@]}"; do "$0" affected --list --files ${aff_ls[i]% *} >"$ST/aff.ls.$i" & pids+=($!); done
+		PUSHED='' "$0" affected --regress 0 --files docs/ANALYTICS.md >"$ST/aff.none" || { echo "FAIL: affected --regress fails when the last regression test is not affected"; bad=1; }
 		for pg in 17 19 arm; do env SIFT_CI_PG_MAJOR="${pg/arm/18}" FLAVOUR="$pg" "$0" --plan quick >"$ST/t.plan$pg" & pids+=($!); done
 		env SIFT_CI_AFFECTED=. SIFT_CI_JOBS='fault/matrix|scaling_slope' SIFT_CI_PG_MAJOR=18 "$0" --plan quick >"$ST/t.planextra" & pids+=($!)
 		wait ${pids[@]+"${pids[@]}"}
