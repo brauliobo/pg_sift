@@ -6,7 +6,7 @@ use crate::dml::core_fetch::rec_tuple;
 use crate::dml::core_orch::F1TblRel;
 use crate::dml::datum_io::row_in_rs;
 use crate::dml::heap_tuple::TupleRef;
-use crate::dml::leaf::CSiftTblLayout;
+use crate::dml::seg_layout::TableLayout;
 use crate::dml::seg_layout::{layout_of_rs, layout_policy_rs, pagg_spec, tbl_col_format_rs};
 use crate::dml::stor_direct::{cbatch_reset, colw_add, colw_begin, colw_finish, colw_set_preagg};
 use crate::pagg::types::SiftCPaggSpecC;
@@ -14,8 +14,8 @@ use crate::seg_write::ColSegWriter;
 use crate::seg_write::types::sift_colw_full;
 use crate::store::entry::sift_store_new_gen;
 use crate::store::types::CSiftSegEntry;
+use crate::table::col::dict_ser::SiftCcPolicyC;
 use crate::table::f2::pg as host;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, HostWriteTarget, PgTupleDesc};
@@ -52,7 +52,7 @@ impl<'a> RowDatums<'a> {
 /// Turns rows of a table into rows of a column batch, in a memory context that is emptied after each.
 #[derive(Debug)]
 pub(crate) struct RowShredder {
-    layout: *const CSiftTblLayout,
+    layout: *const TableLayout,
     desc: *mut PgTupleDesc,
     cx: *mut HostMemCtx,
     values: Vec<usize>,
@@ -60,7 +60,7 @@ pub(crate) struct RowShredder {
 }
 impl RowShredder {
     /// The context of the rows belongs to `parent`.
-    pub(crate) fn new(rel: &HostRel, layout: &CSiftTblLayout, parent: &HostMemCtx) -> Result<Self, SiftError> {
+    pub(crate) fn new(rel: &HostRel, layout: &TableLayout, parent: &HostMemCtx) -> Result<Self, SiftError> {
         let desc = crate::table::f2::leaf_fast::relation_desc(rel.as_ptr()).cast();
         let natts = (crate::table::f2::leaf_fast::natts(desc)? as usize).max(1);
         // SAFETY: `parent` is a live PostgreSQL memory context.
@@ -105,7 +105,7 @@ impl RowShredder {
         };
         // SAFETY: `self.layout` and `self.desc` stay live for the lifetime of this `RowShredder`.
         let (layout, desc) = unsafe { (&*self.layout, &*self.desc) };
-        each(&mut row_in_rs(layout, desc, tid, row)?)
+        each(&mut row_in_rs(layout.view(), desc, tid, row)?)
     }
 }
 /// What a [`Sealer`] writes.
@@ -126,8 +126,8 @@ struct SegmentWriter {
 #[derive(Debug)]
 pub(crate) struct Sealer {
     rel: *mut HostRel,
-    layout: *const CSiftTblLayout,
-    policy: *const c_void,
+    layout: *const TableLayout,
+    policy: Vec<SiftCcPolicyC>,
     cx: *mut HostMemCtx,
     rows: RowShredder,
     batch: *mut SiftColBatchC,
@@ -158,10 +158,10 @@ impl Sealer {
         Ok(Self {
             rel: rel.as_ptr(),
             layout,
-            policy: layout_policy_rs(rel, layout)?,
+            policy: layout_policy_rs(rel, &layout.view())?,
             cx: cx.as_ptr(),
             rows,
-            batch: host::batch_create(cx.as_ptr(), layout.schema.cast())?.cast(),
+            batch: host::batch_create(cx.as_ptr(), ptr::from_ref(layout.view().schema.raw()).cast_mut().cast())?.cast(),
             pending: false,
             open: None,
             spec,
@@ -174,7 +174,7 @@ impl Sealer {
         self.rel = rel_ptr;
         self.rows.desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr).cast();
     }
-    pub(crate) fn layout(&self) -> &CSiftTblLayout {
+    pub(crate) fn layout(&self) -> &TableLayout {
         // SAFETY: the table state keeps its layout live for the lifetime of this `Sealer`.
         unsafe { &*self.layout }
     }
@@ -231,7 +231,7 @@ impl Sealer {
     fn open_segment(&self) -> Result<SegmentWriter, SiftError> {
         // SAFETY: `self.rel` is open and `self.layout` owns a live `SiftColSchema`.
         let (rel_ref, schema, generation) = unsafe {
-            let schema: &crate::table::col::api::SiftColSchema = &*(*self.layout).schema.cast();
+            let schema = self.layout().view().schema.raw();
             (&*self.rel, schema, sift_store_new_gen(self.rel))
         };
         let target = host::write_begin(self.rel, 1)?;
@@ -239,17 +239,7 @@ impl Sealer {
         let format = i64::from(tbl_col_format_rs(self.spec.vers));
         let budget = self.spec.budget;
         // SAFETY: the open target, policy and context outlive the writer.
-        let writer = unsafe {
-            colw_begin(
-                format,
-                &*target,
-                schema,
-                self.policy.cast::<crate::table::col::dict_ser::SiftCcPolicyC>().as_ref(),
-                &*self.cx,
-                generation,
-                budget,
-            )?
-        };
+        let writer = unsafe { colw_begin(format, &*target, schema, &self.policy, &*self.cx, generation, budget)? };
         let mut spec = SiftCPaggSpecC::new_zeroed();
         pagg_spec(rel_ref, schema, &mut spec)?;
         // SAFETY: this is the new writer returned above.

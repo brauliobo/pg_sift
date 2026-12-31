@@ -5,8 +5,8 @@ use crate::dml::c_prims::{dir_off, mcxt_reg_cb, rd_at, rel_off};
 use crate::dml::gcache::sift_rs_f1_gcache_drop;
 use crate::dml::gscan_exec::fetch_trim_rs;
 use crate::dml::leaf::{
-    CSiftTblLayout, CSiftTblSeg, Q_F1_GUC_VAL, SIFT_SEG_IMMUTABLE, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED,
-    SIFT_TBL_OPT_BACKPRESSURE, SIFT_TBL_OPT_WRITE_BUFFER_LIMIT, SIFT_TBL_SEG_WBUF, SIFT_TBL_VBLOCKS_SB,
+    CSiftTblSeg, Q_F1_GUC_VAL, SIFT_SEG_IMMUTABLE, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED, SIFT_TBL_OPT_BACKPRESSURE,
+    SIFT_TBL_OPT_WRITE_BUFFER_LIMIT, SIFT_TBL_SEG_WBUF, SIFT_TBL_VBLOCKS_SB,
 };
 use crate::dml::table::{
     relcache_drain_deleted, relcache_drain_kept, relcache_evict, relcache_exit_begin, relcache_install,
@@ -55,7 +55,7 @@ pub(crate) struct F1TblRel {
     pub(crate) tgt_gen: Cell<u64>,
     pub(crate) tgt_blk: Cell<u32>,
     pub(crate) tgt_room: Cell<usize>,
-    layout: Cell<*mut CSiftTblLayout>,
+    layout: Cell<*mut super::seg_layout::TableLayout>,
     gcache: Cell<*mut c_void>,
     pub(crate) fresh: Cell<bool>,
     pub(crate) defrag_tombs: Cell<u64>,
@@ -96,7 +96,11 @@ impl F1TblRel {
     pub(crate) fn has_wbuf_storage(&self) -> bool {
         !self.wbuf.get().is_null()
     }
-    pub(crate) fn cached_layout(&self, rel: &HostRel, from: &HostRel) -> Result<&CSiftTblLayout, SiftError> {
+    pub(crate) fn cached_layout(
+        &self,
+        rel: &HostRel,
+        from: &HostRel,
+    ) -> Result<&super::seg_layout::TableLayout, SiftError> {
         // SAFETY: the cached layout is initialized once in this state's context.
         if let Some(layout) = unsafe { self.layout.get().as_ref() } {
             return Ok(layout);

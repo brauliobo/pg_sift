@@ -21,7 +21,7 @@ use crate::pagg::types::SiftCPaggSpecC;
 use crate::store::dir_edit::update_dir;
 use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::f1_opt_int_rs;
-use crate::table::col::api::SiftColSchema;
+
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::xid::xid_precedes;
@@ -310,8 +310,8 @@ pub(crate) fn merge_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<u64,
     let dead_pct = f1_opt_int_rs(opts, SIFT_TBL_OPT_DEAD_REWRITE_PCT);
     let pressure = st.dir_pressure();
     let segs = st.dir_segs_copy();
-    // SAFETY: `l` is a live `CSiftTblLayout` owning its `SiftColSchema`.
-    let l_schema = unsafe { &*l.schema.cast::<SiftColSchema>() };
+    let view = l.view();
+    let l_schema = view.schema.raw();
     let l_hash = l_schema.hash;
     let mut sel = vec![CSiftSegEntry::default(); segs.len().max(1)];
     let pol = CMergePolicy {
@@ -377,13 +377,13 @@ pub(crate) fn merge_rs(rel: &HostRel, st: &F1TblRel, oldest: u32) -> Result<u64,
     if n > 0 {
         let mut spec = SiftCPaggSpecC::new_zeroed();
         pagg_spec(rel, l_schema, &mut spec)?;
-        let policy = layout_policy_rs(rel, l)?;
+        let policy = layout_policy_rs(rel, &view)?;
         let mut fin = CF1XidFinal { oldest, ..Default::default() };
         let fmt = tbl_col_format_rs(any_v);
         crate::table::f2::pg::merge_segments(
             rel_ptr,
             ptr::from_ref(l_schema).cast_mut().cast(),
-            policy.cast(),
+            policy.as_ptr().cast_mut().cast(),
             (&raw mut spec).cast(),
             sel.as_mut_ptr().cast(),
             (sift_rs_f1_xid_final as *mut u8).cast(),

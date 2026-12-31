@@ -1,9 +1,9 @@
 use crate::abi::consts::UUID_LEN;
 use crate::core::batch::SiftColRowC;
-use crate::dml::leaf::CSiftTblLayout;
 use crate::dml::seal::RowDatums;
+use crate::dml::seg_layout::LayoutView;
 use crate::host::{sift_col_leaf_store, sift_col_numeric_scale};
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::api::SiftColDef;
 use crate::table::col::dict::SiftColValueC;
 use crate::table::common::pg_alloc_in;
 use crate::table::f2::leaf_fast::TupleAttr;
@@ -146,40 +146,39 @@ pub(crate) fn value_out_rs(
     }
 }
 pub(crate) fn row_in_rs(
-    lr: &CSiftTblLayout,
+    lr: LayoutView<'_>,
     desc: &sift_abi::PgTupleDesc,
     tid: CItemPointerData,
     datums: RowDatums<'_>,
 ) -> Result<SiftColRowC, SiftError> {
     let (values, isnull) = datums.slices();
     let desc_ptr = ptr::from_ref(desc).cast_mut();
-    // SAFETY: `lr.schema` is the live `SiftColSchema` owned by the table layout.
-    let schema = unsafe { &*lr.schema.cast::<SiftColSchema>() };
-    let nc = schema.ncols();
+    let sv = lr.schema;
+    let schema = sv.raw();
+    let nc = schema.ncols.max(0) as usize;
     let val_arr = pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<SiftColValueC>(), true)?.cast::<SiftColValueC>();
     let elem_arr =
         pg_alloc_in(ptr::null_mut(), nc.max(1) * size_of::<*mut SiftColValueC>(), true)?.cast::<*mut SiftColValueC>();
-    let mut row = SiftColRowC { tid, ncols: schema.ncols_raw(), val: val_arr, elem: elem_arr };
-    let na = lr.natts.max(0) as usize;
-    // SAFETY: `schema` is live, `val_arr` has `nc` entries, and `lr.leaf` has `na + 1` entries.
-    let (sv, val_sl, leaf_sl) =
-        unsafe { (crate::abi::F1SchemaView::from_ref(schema), opt_slice_mut(val_arr, nc), opt_slice(lr.leaf, na + 1)) };
+    let mut row = SiftColRowC { tid, ncols: schema.ncols, val: val_arr, elem: elem_arr };
+    let na = lr.leaf.len() - 1;
+    // SAFETY: the new allocation contains nc zeroed column values.
+    let val_sl = unsafe { opt_slice_mut(val_arr, nc) };
     let (isnull_sl, values_sl) = (&isnull[..na], &values[..na]);
     let mut exc: Vec<u8> = Vec::new();
-    for a in 1..=lr.natts {
-        let leaf_i = leaf_sl[a as usize];
+    for a in 1..=na {
+        let leaf_i = lr.leaf[a];
         if leaf_i < 0 {
             continue;
         }
         let v = &mut val_sl[leaf_i as usize];
-        if isnull_sl[(a - 1) as usize] {
+        if isnull_sl[a - 1] {
             v.isnull = true;
             continue;
         }
         let def = &sv.cols()[leaf_i as usize];
-        let ai = crate::table::f2::leaf_fast::tuple_attr(i64::from(a), desc_ptr)?;
+        let ai = crate::table::f2::leaf_fast::tuple_attr(a as i64, desc_ptr)?;
         let attlen = ai.length as i16;
-        let d = values_sl[(a - 1) as usize] as u64;
+        let d = values_sl[a - 1] as u64;
         let mut fits = true;
         match def.store {
             SIFT_COLS_INT => {
@@ -217,13 +216,13 @@ pub(crate) fn row_in_rs(
                 }
             }
             _ => {
-                let image = datums.image((a - 1) as usize, &ai)?;
+                let image = datums.image(a - 1, &ai)?;
                 v.v = image.as_ptr() as usize;
                 v.len = image.len() as u32;
             }
         }
         if !fits {
-            let image = datums.image((a - 1) as usize, &ai)?;
+            let image = datums.image(a - 1, &ai)?;
             let slen = image.len() as u32;
             v.isnull = true;
             v.overflow = true;
@@ -234,16 +233,16 @@ pub(crate) fn row_in_rs(
             exc.extend_from_slice(image);
         }
     }
-    if !lr.shred.is_null() {
+    if let Some(adapter) = lr.shred {
         crate::table::f2::pg::shred_row(
-            lr.shred.cast(),
+            ptr::from_ref(adapter).cast_mut(),
             values.as_ptr().cast::<u64>().cast_mut(),
             isnull.as_ptr().cast_mut(),
             (&raw mut row).cast(),
-            lr.first.cast(),
+            lr.first.as_ptr().cast_mut(),
         )?;
     }
-    let exc_v = &mut val_sl[lr.exc as usize];
+    let exc_v = &mut val_sl[lr.exc];
     if exc.is_empty() {
         exc_v.isnull = true;
     } else {

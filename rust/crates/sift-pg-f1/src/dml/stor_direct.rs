@@ -122,18 +122,19 @@ stor_fns! {
     pub(super) colw_begin(
         format: i64,
         wt: &sift_abi::HostWriteTarget => ptr::from_ref(wt).cast_mut(),
-        schema: &SiftColSchema => ptr::from_ref(schema),
-        pol: Option<&crate::table::col::dict_ser::SiftCcPolicyC> => pol.map_or(ptr::null(), ptr::from_ref),
+        schema: &SiftColSchema,
+        pol: &[crate::table::col::dict_ser::SiftCcPolicyC],
         parent: &HostMemCtx => parent.as_ptr(),
         seg_gen: u64,
         budget: usize,
     ) -> *mut crate::seg_write::ColSegWriter => {
+        if pol.len()!=schema.ncols as usize {return Err(SiftError::invariant("one policy per column required"))}
         let mut out = ptr::null_mut();
         sift_rs_colw_begin(
             wt.cast(),
             seg_gen,
-            schema.cast(),
-            pol.cast(),
+            schema,
+            pol.as_ptr(),
             format as c_int,
             parent,
             budget,

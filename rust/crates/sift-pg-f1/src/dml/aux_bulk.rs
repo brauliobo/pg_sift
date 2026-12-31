@@ -260,13 +260,10 @@ pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSif
     }
     refresh(rel, st)?;
     let l = layout_of_rs(rel, st)?;
-    // SAFETY: `l` owns a live `SiftColSchema` and `leaf` array indexed by `att[0]`, and `st.dir` is live.
-    let (lhash, leaf_col, def) = unsafe {
-        let schema = &*l.schema.cast::<SiftColSchema>();
-        let leaf_col = *l.leaf.add(att[0] as usize);
-        let def = F1SchemaView::from_ref(schema).cols()[leaf_col as usize];
-        (schema.hash, leaf_col, def)
-    };
+    let view = l.view();
+    let leaf_col = view.leaf[att[0] as usize];
+    let def = view.schema.cols()[leaf_col as usize];
+    let lhash = view.schema.raw().hash;
     let dir_segs = st.dir_segs_copy();
     let cx = default_mcxt()?;
     let cx_ptr = cx.mcxt().as_ptr();
@@ -573,12 +570,12 @@ pub(crate) fn path_stats_rs(
     let rel_ptr = rel.as_ptr();
     let st_raw = st.as_host();
     let l = layout_of_rs(rel, st)?;
-    // SAFETY: `l` owns a live `SiftColSchema`.
-    let lcols = unsafe { F1SchemaView::from_ref(&*l.schema.cast::<SiftColSchema>()).cols() };
+    let view = l.view();
+    let lcols = view.schema.cols();
     let nc = lcols.len();
     wovf[..nc].fill(false);
     wjnull[..nc].fill(false);
-    if l.shred.is_null() {
+    if view.shred.is_none() {
         for chunk in &mut ls_buf[..nc] {
             // SAFETY: the accumulator is a live SiftColLeafStatsC.
             unsafe { sift_col_leaf_stats_init(ptr::from_mut(chunk).cast()) };

@@ -1,4 +1,3 @@
-use crate::abi::F1SchemaView;
 use crate::abi::consts::{MAX_ALLOC_SIZE, SCV_CODE, SCV_I32, SCV_I64, SIFT_PAGEMASK_WORDS};
 use crate::abi::ws::{SiftSrcBufC, SiftSrcDictC, SiftSrcLeafBufC, SiftSrcSelC, SiftSrcUnitC, SiftSrcVecC};
 use crate::core::store_card::SiftSrcStatsC;
@@ -18,7 +17,7 @@ use crate::pagg::types::SiftCPaggSpecC;
 use crate::scan::unit::seg::sift_col_unit_stored;
 use crate::store::pages::f1_pages;
 use crate::store_run::sel::{sift_src_vtype_size, sift_srcsel_rows_left};
-use crate::table::col::api::{SiftColDef, SiftColSchema};
+use crate::table::col::api::SiftColDef;
 use crate::table::col::ktab::sift_ktab_spec;
 use crate::table::common::{cstr_str, pg_alloc_in, tbl_pg_val, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_OID, tbl_q};
@@ -546,10 +545,10 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_preagg(rel: *mut HostRel, pa: *mut S
         tbl_pg_void(rel, || {
             let st = tbl_rel(&*rel)?;
             let l = layout_of_rs(&*rel, st)?;
-            let schema = (*l).schema;
+            let schema = l.view().schema.raw();
             let mut sp = SiftCPaggSpecC::new_zeroed();
-            pagg_spec(&*rel, &*schema.cast(), &mut sp)?;
-            sift_ktab_spec(schema.cast(), (&raw mut sp).cast());
+            pagg_spec(&*rel, schema, &mut sp)?;
+            sift_ktab_spec(ptr::from_ref(schema).cast(), (&raw mut sp).cast());
             sift_src_preagg_spec((&raw const sp).cast(), pa.cast());
             Ok(())
         });
@@ -563,7 +562,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut HostRel, out_st: *mu
             let tr = tbl_rel(host)?;
             refresh(host, tr)?;
             let l = layout_of_rs(host, tr)?;
-            let cur = &*(*l).schema.cast::<SiftColSchema>();
+            let sv = l.view().schema;
             let nunits = (tr.dir_next_vb() / u64::from(SIFT_SB_PAGES) + 1) as f64;
             let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0);
             let tab = crate::table::f2::pg::tuple_stats(rel, relid as u32)?;
@@ -590,8 +589,8 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(rel: *mut HostRel, out_st: *mu
             let mut wovf = [false; SIFT_COL_MAX_COLS];
             let mut wjnull = [false; SIFT_COL_MAX_COLS];
             path_stats_rs(host, tr, &mut ls_buf, &mut wovf, &mut wjnull)?;
-            let nleaves = (cur.ncols - 1).max(0) as usize;
-            let sv = F1SchemaView::from_ref(cur);
+            let nleaves = sv.ncols().saturating_sub(1);
+
             crate::dml::stor_direct::leaf_stats(&sv.cols()[..nleaves], &ls_buf, &wovf, &wjnull, stats)?;
             for (slot, def) in stats.ndistinct.iter_mut().take(nleaves).zip(sv.cols()) {
                 if def.attno > 0 && !def.path.is_null() && *def.path != 0 {

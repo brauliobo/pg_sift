@@ -25,7 +25,7 @@ use crate::scan::source::ops::sift_col_heap_sbs;
 use crate::store::pages::f1_pages;
 use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::sift_srcsel_rows_left;
-use crate::table::col::api::SiftColSchema;
+
 use crate::table::common::{
     TABLE_ERR_INTERNAL, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_ptr, tbl_pg_val, tbl_pg_void,
 };
@@ -139,7 +139,8 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut HostRel) -> *mut Si
         tbl_pg_ptr(rel, || {
             let st = tbl_rel(&*rel)?;
             let l = layout_of_rs(&*rel, st)?;
-            let schema = &*(*l).schema.cast::<SiftColSchema>();
+            let sv = l.view().schema;
+            let schema = sv.raw();
             let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
             let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as c_int;
             let lay = pg_alloc_in(ptr::null_mut(), size_of::<SiftSrcLayoutC>(), true)?.cast::<SiftSrcLayoutC>();
@@ -162,7 +163,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(rel: *mut HostRel) -> *mut Si
                 nleaves: nleaves as c_int,
                 leaf: leaves,
             });
-            let sv = F1SchemaView::from_ref(schema);
+
             let leaves_sl = opt_slice_mut(leaves, nleaves);
             for (i, (def, lf)) in sv.cols().iter().take(nleaves).zip(leaves_sl.iter_mut()).enumerate() {
                 if def.attno > 0 && !def.path.is_null() && *def.path != 0 {
@@ -352,7 +353,7 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                     stream: ptr::null(),
                 };
                 let sbs = ((*dir).meta[5] / u64::from(SIFT_SB_PAGES) + 1) as u32;
-                let cur = (*layout_of_rs(host, st)?).schema.cast::<SiftColSchema>();
+                let cur_sv = layout_of_rs(host, st)?.view().schema;
                 let nsegs = (*dir).nsegs.max(0) as usize;
                 let dir_segs: *const CSiftSegEntry = dir.add(1).cast();
                 let mut layouts = vec![None; nsegs.max(1)];
@@ -361,10 +362,12 @@ pub(crate) unsafe extern "C" fn sift_rs_f1_rdr_open(
                         layouts[i] = Some(schema_of_rs(host, st, ds)?);
                     }
                 }
-                let cur_sv = F1SchemaView::from_ref(&*cur);
+
                 let cur_cols = cur_sv.cols();
                 for pass in -1isize..(nsegs as isize) {
-                    let Some(sc) = (if pass < 0 { Some(&*cur) } else { layouts[pass as usize] }) else { continue };
+                    let Some(sc) = (if pass < 0 { Some(cur_sv.raw()) } else { layouts[pass as usize] }) else {
+                        continue;
+                    };
                     let sc_hash = sc.hash;
                     if t.parts.iter().any(|p| p.schema.raw().hash == sc_hash) {
                         continue;

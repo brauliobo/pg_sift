@@ -21,13 +21,14 @@ use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_str_rs};
 use crate::table::am::router::sift_tbl_is_f2;
 use crate::table::am::wal::{sift_tbl_decoded, sift_tbl_published};
 use crate::table::col::api::{SiftColDef, SiftColSchema, def_needs_wide};
+use crate::table::col::dict_ser::SiftCcPolicyC;
 use crate::table::col::runs::sift_crun_leaf_ok;
 use crate::table::common::{
     INVALID_OID, TABLE_ERR_FEATURE_NOT_SUPPORTED, TABLE_ERR_INVALID_PARAM, TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
     TABLE_ERR_UNDEFINED_COLUMN, cstr_str, pg_alloc_in, raise_pg_err, tbl_pg_void,
 };
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, list_free, sift_tbl_is_table, tbl_q, tbl_q_cstr};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{
@@ -36,7 +37,7 @@ use sift_abi::col::{
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_col::host::types::SiftColShredAdapter;
 pub(crate) fn tbl_col_format_rs(vers: bool) -> c_int {
     // SAFETY: `sift_col_format_minor` is a plain `c_int` global.
@@ -104,17 +105,44 @@ pub(crate) fn declared_paths_rs(
     }
     Ok(std::ffi::CString::new(joined.join(", ")).ok())
 }
+/// Only the layout builder can install the schema and both attribute maps.
+#[repr(transparent)]
+#[derive(Debug)]
+pub(crate) struct TableLayout(CSiftTblLayout);
+pub(crate) struct LayoutView<'a> {
+    pub schema: F1SchemaView<'a>,
+    pub leaf: &'a [c_int],
+    pub first: &'a [c_int],
+    pub shred: Option<&'a sift_abi::handles::SiftColShredAdapter>,
+    pub exc: usize,
+}
+impl TableLayout {
+    pub(crate) fn view(&self) -> LayoutView<'_> {
+        let l = &self.0;
+        let n = l.natts as usize + 1;
+        // SAFETY: layout_build_rs allocates the schema, adapter and both maps in the layout context.
+        unsafe {
+            LayoutView {
+                schema: F1SchemaView::from_ref(&*l.schema.cast()),
+                leaf: opt_slice(l.leaf, n),
+                first: opt_slice(l.first, n),
+                shred: l.shred.cast::<sift_abi::handles::SiftColShredAdapter>().as_ref(),
+                exc: l.exc as usize,
+            }
+        }
+    }
+}
 pub(crate) fn layout_build_rs<'a>(
     rel: &HostRel,
     cxt: &'a HostMemCtx,
     paths: Option<&CStr>,
-) -> Result<&'a CSiftTblLayout, SiftError> {
+) -> Result<&'a TableLayout, SiftError> {
     let rel_ptr = rel.as_ptr();
     let cxt_ptr = cxt.as_ptr();
     let desc = crate::table::f2::leaf_fast::relation_desc(rel_ptr.cast());
     let natts = crate::table::f2::leaf_fast::natts(desc.cast())? as usize;
-    let l = pg_alloc_in(cxt_ptr, size_of::<CSiftTblLayout>(), true)?.cast::<CSiftTblLayout>();
-    let leaf = pg_alloc_in(cxt_ptr, (natts + 1) * size_of::<c_int>(), false)?.cast::<c_int>();
+    let l = pg_alloc_in(cxt_ptr, size_of::<TableLayout>(), true)?.cast::<TableLayout>();
+    let leaf = pg_alloc_in(cxt_ptr, (natts + 1) * size_of::<c_int>(), true)?.cast::<c_int>();
     let first = pg_alloc_in(cxt_ptr, (natts + 1) * size_of::<c_int>(), true)?.cast::<c_int>();
     // SAFETY: `leaf` and `first` were just allocated for `natts + 1` `c_int` entries.
     let (leaf_sl, first_sl) = unsafe { (opt_slice_mut(leaf, natts + 1), opt_slice_mut(first, natts + 1)) };
@@ -210,7 +238,7 @@ pub(crate) fn layout_build_rs<'a>(
     let schema = crate::table::f2::pg::schema_create(cxt_ptr.cast(), defs.as_mut_ptr().cast(), n as i32)?;
     // SAFETY: `l` was just palloc'd for `CSiftTblLayout`.
     unsafe {
-        *l = CSiftTblLayout {
+        l.write(TableLayout(CSiftTblLayout {
             schema: schema.cast(),
             natts: natts as i32,
             _pad0: 0,
@@ -219,22 +247,20 @@ pub(crate) fn layout_build_rs<'a>(
             _pad1: 0,
             shred: shred.cast(),
             first,
-        };
+        }));
         Ok(&*l)
     }
 }
-pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &CSiftTblLayout) -> Result<*mut c_void, SiftError> {
+pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &LayoutView<'_>) -> Result<Vec<SiftCcPolicyC>, SiftError> {
     let st = tbl_rel(rel)?;
-    // SAFETY: `layout.schema` is a live `SiftColSchema` owned by `layout`.
-    let sv = unsafe { F1SchemaView::from_ref(&*layout.schema.cast::<SiftColSchema>()) };
-    let cols = sv.cols();
+    let cols = layout.schema.cols();
     let desc = crate::table::f2::leaf_fast::relation_desc(rel.as_ptr().cast());
-    let pol = pg_alloc_in(ptr::null_mut(), cols.len().max(1) * 8, false)?;
+    let mut pol = vec![SiftCcPolicyC::default(); cols.len()];
     let mut names: Vec<*const c_char> = Vec::with_capacity(cols.len().max(1));
     for (i, def) in cols.iter().enumerate() {
         // SAFETY: `def.path` is null or a live C string from `SiftColSchema`.
         let has_path = !def.path.is_null() && unsafe { *def.path != 0 };
-        let nm = if i as i32 == layout.exc {
+        let nm = if i == layout.exc {
             c"exceptions".as_ptr()
         } else if has_path {
             def.path
@@ -245,8 +271,9 @@ pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &CSiftTblLayout) -> Result
     }
     let spec = f1_opt_str_rs(st.options(), SIFT_TBL_OPT_COMPRESSION);
     // SAFETY: `spec`, `names`, and `pol` are valid for `cols.len()` entries.
-    let err =
-        unsafe { sift_cc_policy_for_columns(spec, names.as_ptr(), cols.len() as i32, pol.cast(), ptr::null_mut()) };
+    let err = unsafe {
+        sift_cc_policy_for_columns(spec, names.as_ptr(), cols.len() as i32, pol.as_mut_ptr().cast(), ptr::null_mut())
+    };
     if !err.is_null() {
         // SAFETY: `spec` and `err` are C strings.
         let (sp_s, err_s) = unsafe { (cstr_str(spec), cstr_str(err)) };
@@ -257,7 +284,7 @@ pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &CSiftTblLayout) -> Result
             None,
         ));
     }
-    Ok(pol.cast())
+    Ok(pol)
 }
 pub(crate) fn pagg_spec(rel: &HostRel, schema: &SiftColSchema, spec: &mut SiftCPaggSpecC) -> Result<(), SiftError> {
     let st = tbl_rel(rel)?;
@@ -302,7 +329,7 @@ pub(crate) fn pagg_spec(rel: &HostRel, schema: &SiftColSchema, spec: &mut SiftCP
     }
     Ok(())
 }
-pub(crate) fn layout_of_rs<'a>(rel: &HostRel, st: &'a F1TblRel) -> Result<&'a CSiftTblLayout, SiftError> {
+pub(crate) fn layout_of_rs<'a>(rel: &HostRel, st: &'a F1TblRel) -> Result<&'a TableLayout, SiftError> {
     st.cached_layout(rel, rel)
 }
 pub(crate) fn layout_adopt_rs(rel: &HostRel, st: &F1TblRel, from: &HostRel) -> Result<(), SiftError> {

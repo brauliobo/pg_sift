@@ -26,7 +26,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::pages::PgPages;
 use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
-use sift_pg_col::host::types::{SiftColBatchC, SiftColSchema};
+use sift_pg_col::host::types::SiftColBatchC;
 use sift_table_f1::gcache_engine::F1BulkPlan;
 use sift_table_f1::promote_gscan_engine::plan_bulk_copy_segments;
 use sift_table_f1::wbuf::page_recs;
@@ -92,8 +92,7 @@ impl<'r> BulkWriter<'r> {
     }
     /// The segments of `old` store the columns the way the new table does.
     fn same_columns(&self, old: &HostRel, ost: &F1TblRel, segs: &[CSiftSegEntry]) -> Result<bool, SiftError> {
-        // SAFETY: the states of both tables keep their directory and layout live.
-        let target = unsafe { &*self.out.layout().schema.cast::<SiftColSchema>() };
+        let target = self.out.layout().view().schema.raw();
         for seg in segs.iter().filter(|seg| seg.kind == sift_abi::format::SIFT_SEG_IMMUTABLE) {
             if schema_of_rs(old, ost, seg)?.hash != target.hash {
                 return Ok(false);
@@ -220,7 +219,8 @@ pub(crate) fn wbuf_batch(
     // SAFETY: `rel` is open.
     let pages = unsafe { f1_pages(rel.as_ptr()) };
     let mut rows = RowShredder::new(rel, layout, row_cx.mcxt())?;
-    let batch: *mut SiftColBatchC = host::batch_create(cx.as_ptr(), layout.schema.cast())?.cast();
+    let batch: *mut SiftColBatchC =
+        host::batch_create(cx.as_ptr(), ptr::from_ref(layout.view().schema.raw()).cast_mut().cast())?.cast();
     // SAFETY: this batch was just allocated in cx.
     cbatch_reset(unsafe { &mut *batch }, u64::from(sb))?;
     let mut copy = [0u8; BLCKSZ];
