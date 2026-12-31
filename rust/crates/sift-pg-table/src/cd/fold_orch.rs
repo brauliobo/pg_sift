@@ -419,7 +419,14 @@ fn fo_gran_map(f: &mut FoldState, pg: u64, gid: u32, tids_only: bool) -> *const 
 }
 pub unsafe extern "C" fn sift_tbl_cd_fo_folds_gran(fold: *mut FoldState, pg: u64, gid: u32) -> bool {
     unsafe {
+        if !sift_tbl_cd_fo_folds_part(fold, pg) {
+            return false;
+        }
         let f = &mut *fold;
+        let (_, np, pos) = fo_pos_and_trail(f, pg);
+        if np > 0 && sift_rs_fold_idx_gran_patches(f.idx, pos, gid) > 0 {
+            return true;
+        }
         let gm = fo_gran_map(f, pg, gid, false);
         let mut it = <CSiftColDeltaPatchIter as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_col_delta_patches_all(&mut it, gm.cast());

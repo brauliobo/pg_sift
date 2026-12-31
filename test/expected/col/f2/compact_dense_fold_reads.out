@@ -1,0 +1,4 @@
+\set ECHO none
+dense_fold_reads_bounded|t
+exact_rows|t
+valid|t

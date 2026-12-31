@@ -11,7 +11,6 @@ use sift_pg_table::rows::{FoldRows, cell_of, host_cell, kind_of, new_rows};
 
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::f2::storage::abi::base::CExtent;
-use crate::f2::storage::compact::runner::pg_leaves::sift_f2c_hyb_fold_granule;
 use crate::f2::storage::l0::rowbuf::{
     CRowBuf, RowBufGuard, rowbuf_cell_impl, set_cell, sift_r3_rowbuf_add, sift_r3_rowbuf_new_named, sift_rowbuf_cell,
     sift_rowbuf_set_tid,
@@ -104,7 +103,7 @@ pub(crate) unsafe fn fold_rows(
 ) -> Result<*mut CRowBuf, SiftError> {
     // SAFETY: the caller promises it.
     unsafe {
-        if fold.is_null() || (*rows).n == 0 || !sift_f2c_hyb_fold_granule(fold, part_gen, granule) {
+        if fold.is_null() || (*rows).n == 0 {
             return Ok(rows);
         }
         let mut folded = GranuleRows { buffer: RowBufGuard(rows), spec, rows: None };
