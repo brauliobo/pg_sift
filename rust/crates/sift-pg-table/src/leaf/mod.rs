@@ -276,7 +276,6 @@ pub struct CSiftF2HostOps {
     pub reclaim_dead_blobs:
         Option<unsafe extern "C" fn(*mut HostRel, *const CSiftF2Store, *const CGranuleView, *const u64, *mut CExtVec)>,
     pub release_wide_ref: Option<unsafe extern "C" fn(*mut HostRel, *const c_char, u32, *mut CExtVec)>,
-    pub on_vacuum_dead_tids: Option<unsafe extern "C" fn(*mut vac::VacCtx, *const u64, u32)>,
     pub filter_granule_vis:
         Option<unsafe extern "C" fn(*mut CColHostVis, *const CTidIndexEntry, *const u64, u16, *mut u64) -> u16>,
     pub needs_heap_vet: Option<unsafe extern "C" fn(*const CSiftF2Store, *const CMetaCommon) -> bool>,
@@ -295,7 +294,7 @@ pub struct CSiftF2HostOps {
     pub reset_shred_keys: unsafe extern "C" fn(*mut HostRel, *const CSiftF2Store),
     pub key_leaf: Option<unsafe extern "C" fn(*const CSiftF2Store, c_int, *const c_char, c_int) -> c_int>,
 }
-const _: () = assert!(core::mem::size_of::<CSiftF2HostOps>() == 120);
+const _: () = assert!(core::mem::size_of::<CSiftF2HostOps>() == 112);
 unsafe extern "C" fn tbl_reset_shred_keys_rs(_rel: *mut HostRel, store: *const CSiftF2Store) {
     unsafe { crate::host::sift_col_shred_reset_keys((*store).paths.cast()) };
 }
@@ -308,7 +307,6 @@ pub static sift_tbl_host_ops: CSiftF2HostOps = CSiftF2HostOps {
     build_col_map: Some(crate::f2::api_ddl::sift_tbl_f2_build_col_map),
     reclaim_dead_blobs: Some(crate::f2::api_ddl::sift_tbl_blob_reclaim),
     release_wide_ref: Some(crate::f2::api_ddl::sift_tbl_blob_release_ref),
-    on_vacuum_dead_tids: Some(crate::f2::api_slot_vac::sift_tbl_f2_vacuum_dead_tids),
     filter_granule_vis: None,
     needs_heap_vet: None,
     read_wide_blob: Some(crate::f2::api_ddl::sift_tbl_blob_read),

@@ -590,10 +590,6 @@ extern void sift_f2_trace_phase(const SiftF2Trace *t, const char *phase);
 extern void sift_f2_trace_step(int64 done, uint64 bytes);
 extern void sift_f2_trace_end(SiftF2Trace *t);
 extern void sift_f2_say_maintain(const SiftF2Trace *t);
-extern void sift_f2_vacuum_progress_total(Relation rel);
-typedef struct SiftF2TableTrace SiftF2TableTrace;
-extern void sift_f2_table_trace_begin(SiftF2TableTrace *t, Relation rel);
-extern void sift_f2_say_table_vacuum(const SiftF2TableTrace *t, Relation rel, int elevel, uint64 removed, uint32 batches, double live, double dead);
 extern void sift_fsm_struct_reuse_log(Relation rel, const SiftFsmExtent *ext, uint32 n);
 typedef struct SiftQueueDirectory
 {

@@ -13,7 +13,8 @@ use core::{
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_sys::pg::{
-    ALLOCSET_SMALL_INITSIZE, ALLOCSET_SMALL_MAXSIZE, ALLOCSET_SMALL_MINSIZE, AllocSetContextCreateInternal,
+    ALLOCSET_DEFAULT_MAXSIZE, ALLOCSET_SMALL_INITSIZE, ALLOCSET_SMALL_MAXSIZE, ALLOCSET_SMALL_MINSIZE,
+    AllocSetContextCreateInternal,
 };
 #[inline]
 pub unsafe fn mcxt_current() -> *mut HostMemCtx {
@@ -80,7 +81,16 @@ impl<'p> PgMemCtx<'p> {
 
     /// Creates a context for a few kilobytes under `parent`.
     pub fn small(parent: McxtRef<'p>, name: &'static CStr) -> Result<Self, PgError> {
-        let [min, initial, max] = [ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, ALLOCSET_SMALL_MAXSIZE];
+        Self::new(parent, name, ALLOCSET_SMALL_MAXSIZE)
+    }
+
+    /// Creates a context under `parent` that starts small and may grow large.
+    pub fn growing(parent: McxtRef<'p>, name: &'static CStr) -> Result<Self, PgError> {
+        Self::new(parent, name, ALLOCSET_DEFAULT_MAXSIZE)
+    }
+
+    fn new(parent: McxtRef<'p>, name: &'static CStr, max: i32) -> Result<Self, PgError> {
+        let [min, initial] = [ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE];
         // SAFETY: the parent is live for `'p`, and the new context belongs to this owner only.
         unsafe {
             let cx = guard(|| {

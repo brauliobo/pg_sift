@@ -97,28 +97,28 @@ typedef struct RebindEmitArg {
 	void *arg;
 } RebindEmitArg;
 extern int sift_vacuum_parallel_workers;
-#define sift_tbl_new_file_ops ((const SiftTableFormatOps *(*)(Relation rel)) sift_vtbl_table_host_pg[55])
-#define sift_tbl_wal_set_active ((void (*)(bool active)) sift_vtbl_table_host_pg[71])
-#define sift_tbl_wal_rm_identify ((const char *(*)(uint8 info)) sift_vtbl_table_host_pg[70])
-#define sift_tbl_wal_rm_desc ((void (*)(StringInfo buf, XLogReaderState *record)) sift_vtbl_table_host_pg[69])
-#define sift_tbl_wal_rm_decode ((void (*)(LogicalDecodingContext *ctx, XLogRecordBuffer *buf)) sift_vtbl_table_host_pg[68])
-#define sift_tbl_set_option_rs ((void (*)(Oid relid, const char *name, const char *val)) sift_vtbl_table_host_pg[59])
-#define sift_tbl_reset_option_rs ((void (*)(Oid relid, const char *name)) sift_vtbl_table_host_pg[58])
-#define sift_tbl_opt_stored_rs ((text *(*)(Oid relid, const char *name, bool effective)) sift_vtbl_table_host_pg[56])
-#define sift_rs_tbl_clamp_row_est ((double (*)(double nrows)) sift_vtbl_table_host_pg[21])
-#define sift_rs_row_pack_set_policy ((int (*)(int pct)) sift_vtbl_table_host_pg[20])
-#define sift_rs_row_pack_get_stats ((void (*)(bool reset, uint64_t *blocks, uint64_t *rows, uint64_t *ext)) sift_vtbl_table_host_pg[19])
-#define sift_tbl_derived_ddl_entry ((void (*)(FunctionCallInfo fcinfo)) sift_vtbl_table_host_pg[26])
-#define sift_tbl_utility_run_entry ((void (*)(PlannedStmt *ps, Node *parse, const char *q, bool ro, int cx, ParamListInfo p, QueryEnvironment *e, DestReceiver *d, QueryCompletion *qc)) sift_vtbl_table_host_pg[62])
-#define sift_tbl_prepare_drop_indexes_rs ((void (*)(const DropStmt *stmt, void *sess)) sift_vtbl_table_host_pg[57])
-#define sift_tbl_wake_oids ((void (*)(const Oid *oids, int n)) sift_vtbl_table_host_pg[66])
-#define sift_tbl_wake_reindexed_cb ((void (*)(int event)) sift_vtbl_table_host_pg[67])
-#define sift_tbl_val_forget_cb ((void (*)(void *handle)) sift_vtbl_table_host_pg[63])
-#define sift_tbl_val_validate_scan ((void (*)(Relation heap, Relation index, IndexInfo *info, Snapshot snapshot, ValidateIndexState *state)) sift_vtbl_table_host_pg[64])
+#define sift_tbl_new_file_ops ((const SiftTableFormatOps *(*)(Relation rel)) sift_vtbl_table_host_pg[53])
+#define sift_tbl_wal_set_active ((void (*)(bool active)) sift_vtbl_table_host_pg[69])
+#define sift_tbl_wal_rm_identify ((const char *(*)(uint8 info)) sift_vtbl_table_host_pg[68])
+#define sift_tbl_wal_rm_desc ((void (*)(StringInfo buf, XLogReaderState *record)) sift_vtbl_table_host_pg[67])
+#define sift_tbl_wal_rm_decode ((void (*)(LogicalDecodingContext *ctx, XLogRecordBuffer *buf)) sift_vtbl_table_host_pg[66])
+#define sift_tbl_set_option_rs ((void (*)(Oid relid, const char *name, const char *val)) sift_vtbl_table_host_pg[57])
+#define sift_tbl_reset_option_rs ((void (*)(Oid relid, const char *name)) sift_vtbl_table_host_pg[56])
+#define sift_tbl_opt_stored_rs ((text *(*)(Oid relid, const char *name, bool effective)) sift_vtbl_table_host_pg[54])
+#define sift_rs_tbl_clamp_row_est ((double (*)(double nrows)) sift_vtbl_table_host_pg[19])
+#define sift_rs_row_pack_set_policy ((int (*)(int pct)) sift_vtbl_table_host_pg[18])
+#define sift_rs_row_pack_get_stats ((void (*)(bool reset, uint64_t *blocks, uint64_t *rows, uint64_t *ext)) sift_vtbl_table_host_pg[17])
+#define sift_tbl_derived_ddl_entry ((void (*)(FunctionCallInfo fcinfo)) sift_vtbl_table_host_pg[24])
+#define sift_tbl_utility_run_entry ((void (*)(PlannedStmt *ps, Node *parse, const char *q, bool ro, int cx, ParamListInfo p, QueryEnvironment *e, DestReceiver *d, QueryCompletion *qc)) sift_vtbl_table_host_pg[60])
+#define sift_tbl_prepare_drop_indexes_rs ((void (*)(const DropStmt *stmt, void *sess)) sift_vtbl_table_host_pg[55])
+#define sift_tbl_wake_oids ((void (*)(const Oid *oids, int n)) sift_vtbl_table_host_pg[64])
+#define sift_tbl_wake_reindexed_cb ((void (*)(int event)) sift_vtbl_table_host_pg[65])
+#define sift_tbl_val_forget_cb ((void (*)(void *handle)) sift_vtbl_table_host_pg[61])
+#define sift_tbl_val_validate_scan ((void (*)(Relation heap, Relation index, IndexInfo *info, Snapshot snapshot, ValidateIndexState *state)) sift_vtbl_table_host_pg[62])
 #ifdef SIFT_TESTING
 #define sift_test_f2_row_pack_parts_rs ((char *(*)(Oid relid)) sift_vtbl_table_host_pg_testing[2])
 #endif
-#define sift_rs_tbl_drop_restore ((void (*)(Oid heap_oid, Oid idx_oid, List *changed)) sift_vtbl_table_host_pg[22])
+#define sift_rs_tbl_drop_restore ((void (*)(Oid heap_oid, Oid idx_oid, List *changed)) sift_vtbl_table_host_pg[20])
 static const TableAmRoutine sift_tbl_methods;
 static ProcessUtility_hook_type prev_utility;
 static MemoryContext val_builds_cx;

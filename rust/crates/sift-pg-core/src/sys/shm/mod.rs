@@ -4,5 +4,3 @@ pub mod bm25_eval_par;
 pub mod bm25_runs;
 #[cfg(feature = "host-pg")]
 pub mod col_track;
-#[cfg(feature = "host-pg")]
-pub mod tbl_vac_runs;

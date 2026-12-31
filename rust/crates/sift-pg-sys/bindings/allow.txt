@@ -99,6 +99,7 @@ BufFileSeekBlock
 BufFileTell
 BufFileWrite
 Buffer
+BufferAccessStrategy
 BufferAccessStrategyData
 BufferBlocks
 BufferGetBlockNumber
@@ -180,6 +181,7 @@ DATEVAL_NOBEGIN
 DATEVAL_NOEND
 DATE_END_JULIAN
 DEBUG1
+DEBUG2
 DEPENDENCY_NORMAL
 DSA_DEFAULT_INIT_SEGMENT_SIZE
 DSA_HANDLE_INVALID
@@ -411,6 +413,7 @@ INDEX_ATTR_BITMAP_IDENTITY_KEY
 INDEX_MAX_KEYS
 INDEX_VAR
 INETOID
+INFO
 INIT_FORKNUM
 INNER_VAR
 INT2OID
@@ -457,6 +460,7 @@ InterruptPending
 Interval
 InvalidAttrNumber
 InvalidBlockNumber
+InvalidMultiXactId
 InvalidOid
 InvalidStrategy
 InvalidXLogRecPtr
@@ -577,7 +581,6 @@ MinMaxExpr
 MinimalTuple
 MinimalTupleData
 ModifyTable
-MultiXactIdPrecedes
 MultiXactMember
 MultiXactStatus
 MyBEEntry
@@ -650,6 +653,22 @@ PROGRESS_CREATEIDX_TUPLES_DONE
 PROGRESS_CREATEIDX_TUPLES_TOTAL
 PROGRESS_SCAN_BLOCKS_DONE
 PROGRESS_SCAN_BLOCKS_TOTAL
+PROGRESS_VACUUM_DEAD_TUPLE_BYTES
+PROGRESS_VACUUM_HEAP_BLKS_SCANNED
+PROGRESS_VACUUM_HEAP_BLKS_VACUUMED
+PROGRESS_VACUUM_INDEXES_PROCESSED
+PROGRESS_VACUUM_INDEXES_TOTAL
+PROGRESS_VACUUM_MAX_DEAD_TUPLE_BYTES
+PROGRESS_VACUUM_NUM_DEAD_ITEM_IDS
+PROGRESS_VACUUM_NUM_INDEX_VACUUMS
+PROGRESS_VACUUM_PHASE
+PROGRESS_VACUUM_PHASE_FINAL_CLEANUP
+PROGRESS_VACUUM_PHASE_INDEX_CLEANUP
+PROGRESS_VACUUM_PHASE_SCAN_HEAP
+PROGRESS_VACUUM_PHASE_TRUNCATE
+PROGRESS_VACUUM_PHASE_VACUUM_HEAP
+PROGRESS_VACUUM_PHASE_VACUUM_INDEX
+PROGRESS_VACUUM_TOTAL_HEAP_BLKS
 PROPARALLEL_SAFE
 PROVOLATILE_IMMUTABLE
 PROVOLATILE_STABLE
@@ -695,6 +714,7 @@ ProcDiePending
 ProcessInterrupts
 ProcessUtility
 ProcessUtility_hook
+ProgressCommandType
 PushActiveSnapshot
 QSRC_ORIGINAL
 QTW_DONT_COPY_QUERY
@@ -966,6 +986,10 @@ TableScanDescData
 TargetEntry
 TerminateBackgroundWorker
 TidScan
+TidStore
+TidStoreCreateLocal
+TidStoreDestroy
+TidStoreIsMember
 TidStoreSetBlockOffsets
 Timestamp
 TimestampDifferenceExceeds
@@ -1020,6 +1044,9 @@ UnlockReleaseBuffer
 UnlockTuple
 UnregisterSnapshot
 UpdateChangedParamSet
+VACOPTVALUE_DISABLED
+VACOPTVALUE_ENABLED
+VACOPT_VERBOSE
 VARBITOID
 VARCHAROID
 VARHDRSZ
@@ -1031,7 +1058,10 @@ VISIBILITYMAP_ALL_FROZEN
 VISIBILITYMAP_ALL_VISIBLE
 VISIBILITYMAP_FORKNUM
 VISIBILITYMAP_VALID_BITS
+VacOptValue
+VacuumCostActive
 VacuumCutoffs
+VacuumFailsafeActive
 VacuumParams
 VacuumUpdateCosts
 ValidateIndexState
@@ -1385,6 +1415,7 @@ heap_setscanlimits
 heap_tuple_from_minimal_tuple
 hot_standby_feedback
 index_beginscan
+index_bulk_delete
 index_can_return
 index_close
 index_endscan
@@ -1395,6 +1426,7 @@ index_getprocinfo
 index_open
 index_pages_fetched
 index_rescan
+index_vacuum_cleanup
 initStringInfo
 init_dummy_sjinfo
 initial_cost_nestloop
@@ -1577,6 +1609,7 @@ pgstat_progress_start_command
 pgstat_progress_update_multi_param
 pgstat_progress_update_param
 pgstat_report_activity
+pgstat_report_vacuum
 plan_create_index_workers
 planner
 planner_hook
@@ -1709,10 +1742,14 @@ uint64
 uint8
 unpack_sql_state
 upper
+vac_close_indexes
+vac_open_indexes
 vac_update_relstats
 vacuum
 vacuum_delay_point
+vacuum_get_cutoffs
 vacuum_truncate
+vacuum_xid_failsafe_check
 varatt_expanded
 varatt_external
 varatt_indirect

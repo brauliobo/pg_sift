@@ -35,6 +35,12 @@ pub const fn xid_follows_or_equals(a: u32, b: u32) -> bool {
     xid_diff(a, b) >= 0
 }
 
+/// Multixact ids have no special values: all of them compare modulo 2^32.
+#[inline]
+pub const fn mxid_precedes(a: u32, b: u32) -> bool {
+    (a.wrapping_sub(b) as i32) < 0
+}
+
 #[inline]
 pub const fn fxid_is_normal(fxid: u64) -> bool {
     xid_is_normal(fxid as u32)

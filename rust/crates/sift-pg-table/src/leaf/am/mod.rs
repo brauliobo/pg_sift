@@ -1,20 +1,15 @@
 use crate::common::CSiftTblF2Bulk;
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::sys::runtime::spool::{
-    sift_spool_close, sift_spool_len, sift_spool_pool, sift_spool_read, sift_spool_rewind, sift_spool_seek,
-    sift_spool_write,
-};
 mod ops;
 use crate::am::vm_recycle::sift_tbl_vm_recycle_drop_rel;
 use crate::am::wal::check_publication_res;
 use crate::cd::foreign::sift_col_delta_foreign_forget;
 use crate::common::{INVALID_BLOCK_NUMBER, SNAPSHOT_ANY};
 use crate::f2::api_cache::sift_f2_gcache_forget;
-use crate::f2::api_slot_vac::sift_vac_runs_finish_rs;
 use crate::f2::defaults_paths::sift_rs_tbl_f2_check_ncols;
 use crate::f2::vac_dml_scan::{
-    CStrayRange, CVacItemMeta, CVacSpoolIo, sift_rs_f2_bound_key_inc, sift_rs_f2_val_bmp_clear,
-    sift_rs_f2_val_bmp_free, sift_rs_f2_val_bmp_mark, sift_rs_f2_val_bmp_new, sift_rs_f2_val_bmp_test,
+    sift_rs_f2_bound_key_inc, sift_rs_f2_val_bmp_clear, sift_rs_f2_val_bmp_free, sift_rs_f2_val_bmp_mark,
+    sift_rs_f2_val_bmp_new, sift_rs_f2_val_bmp_test,
 };
 use crate::host::{
     collect_range_inner, manifest_invalidate, sift_del_route, sift_del_route_finish, sift_f2_forget_file,
@@ -29,7 +24,7 @@ use crate::leaf::{
 };
 use crate::lock::tier1::sift_tbl_rowlock_drop_rel;
 use crate::row::orch::{sift_row_state_at, sift_row_version_at};
-use crate::types::{CPendDelRec, CSiftPartitionEntry, CSiftSourcePage};
+use crate::types::{CPendDelRec, CSiftPartitionEntry};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -38,20 +33,17 @@ use sift_abi::ffi::CItemPointerData;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::{BLCKSZ, FROZEN_XID};
 use sift_host::SiftError;
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::c::sift_host_free;
-use sift_pg_core::sys::shm::tbl_vac_runs::sift_rs_vac_key_cmp;
 const SIFT_TBL_PROGRESS_ROWS: i64 = 4096;
 use crate::common::SIFT_PART_CHANGE;
-use crate::types::RELPERSISTENCE_TEMP;
-use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK as PG_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
-use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
-const SIFT_COMPACT_STRAY_BYTES: u64 = 16384;
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
 use crate::leaf::scan::{
     sift_tbl_f2_scan_judge_alive, sift_tbl_f2_scan_location, sift_tbl_f2_scan_row_alive, sift_tbl_f2_scan_saw_col_delta,
 };
+use crate::types::RELPERSISTENCE_TEMP;
 use sift_pg_base::abi::consts::MAX_ALLOC_SIZE;
+use sift_pg_base::abi::consts::{EXCLUSIVE_LOCK as PG_EXCLUSIVE_LOCK, SIFT_BUDGET_MAINT_MEM};
+use sift_pg_base::abi::consts_shared::SIFT_FORMAT2_MAJOR;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct DeadVer {

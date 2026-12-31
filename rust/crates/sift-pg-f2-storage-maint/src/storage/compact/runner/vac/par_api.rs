@@ -10,6 +10,8 @@ use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::vacuum::VacuumRel;
+use sift_pg_base::pg::{check_interrupts, guard};
 const SIFT_VM_MAPSIZE: usize = 8192 - 24;
 const SIFT_VM_BLOCKS_PER_PAGE: u32 = (SIFT_VM_MAPSIZE as u32) * 4;
 use crate::f2::consts::VISIBILITYMAP_ALL_VISIBLE;
@@ -37,7 +39,7 @@ use crate::f2::storage::compact::runner::f2cv_op::{
     sift_f2v_par_drain_begin, sift_f2v_par_drain_end, sift_f2v_par_env, sift_f2v_par_leader_ptrs,
     sift_f2v_par_queue_init, sift_f2v_vm_bounds, sift_f2v_vm_read_page,
 };
-use crate::host::{SiftVacSettleArgs, sift_vac_settle};
+use crate::host::{SettleLimits, VacuumTable, settle};
 use crate::storage::compact::runner::rust_deps::sift_f2_store_open;
 use crate::storage::compact::runner::vac::pg_leaves::{sift_f2v_check_interrupts, sift_f2v_visit};
 pub unsafe extern "C" fn sift_vm_dirty_capture(
@@ -156,41 +158,41 @@ pub(crate) unsafe fn sift_maint_par_drain(
                     break;
                 }
                 let iu = i as usize;
+                if table {
+                    check_interrupts()?;
+                    let w = &mut *window;
+                    let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
+                    let table = VacuumTable::open(VacuumRel::new(rel))?;
+                    let limits = SettleLimits {
+                        horizon: w.horizon,
+                        raw: w.raw,
+                        target: w.target,
+                        aggressive: w.aggressive,
+                        keep_dead: w.keep_dead,
+                    };
+                    let deferred = settle(table, &*(&raw const w.entries[iu]).cast(), limits, &mut { u64::MAX })?;
+                    w.steps[iu] = if deferred { SIFT_MSTEP_DEFERRED } else { SIFT_MSTEP_DONE };
+                    drop(_mcxt);
+                    guard(|| sift_f2d_mcxt_reset(cx))?;
+                    continue;
+                }
                 pg_try_void(move || {
                     sift_f2v_check_interrupts();
                     let w = &mut *window;
-                    if table {
-                        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-                        let mut b = u64::MAX;
-                        let deferred = sift_vac_settle(SiftVacSettleArgs {
-                            r: rel.cast(),
-                            s: store.cast(),
-                            c: &w.entries[iu],
-                            o: sift_pg_core::sys::common::CFullTransactionId { value: w.horizon },
-                            rw: sift_pg_core::sys::common::CFullTransactionId { value: w.raw },
-                            t: sift_pg_core::sys::common::CFullTransactionId { value: w.target },
-                            ag: w.aggressive,
-                            kd: w.keep_dead,
-                            l: &mut b,
-                        });
-                        w.steps[iu] = if deferred { SIFT_MSTEP_DEFERRED } else { SIFT_MSTEP_DONE };
-                        drop(_mcxt);
-                    } else {
-                        let store_ref = &*store;
-                        w.steps[iu] = sift_compact_foreground(
-                            rel,
-                            &store_ref.spec,
-                            &w.entries[iu],
-                            w.horizon,
-                            w.cut,
-                            cx,
-                            u64::MAX,
-                            &mut w.written[iu],
-                            w.merge_all,
-                            w.backpressure,
-                            ptr::null_mut(),
-                        );
-                    }
+                    let store_ref = &*store;
+                    w.steps[iu] = sift_compact_foreground(
+                        rel,
+                        &store_ref.spec,
+                        &w.entries[iu],
+                        w.horizon,
+                        w.cut,
+                        cx,
+                        u64::MAX,
+                        &mut w.written[iu],
+                        w.merge_all,
+                        w.backpressure,
+                        ptr::null_mut(),
+                    );
                     sift_f2d_mcxt_reset(cx);
                 })?;
             }

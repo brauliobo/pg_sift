@@ -205,7 +205,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_vis_count ((void (*)(Relation heap, BlockNumber nblocks, BlockNumber *visible, BlockNumber *clean)) sift_vtbl_runtime_csys[19])
 #define sift_vis_end ((void (*)(SiftVis *v)) sift_vtbl_runtime_csys[15])
 #define sift_vis_fetch ((bool (*)(SiftVis *v, ItemPointer tid, TupleTableSlot *slot)) sift_vtbl_runtime_csys[20])
-#define sift_vm_horizon_xid ((TransactionId (*)(FullTransactionId fx, FullTransactionId next)) sift_vtbl_table_f2[5])
+#define sift_vm_horizon_xid ((TransactionId (*)(FullTransactionId fx, FullTransactionId next)) sift_vtbl_table_f2[4])
 #define sift_wal_snapshot_conflict ((bool (*)(Relation index, BlockNumber blk, FullTransactionId horizon)) sift_vtbl_runtime_crt_host[41])
 #define sift_worker_legacy_active ((int (*)(void)) sift_vtbl_runtime_crt[57])
 #define sift_worker_queue_tier ((void (*)(SiftPacerTier tier)) sift_vtbl_runtime_crt[60])

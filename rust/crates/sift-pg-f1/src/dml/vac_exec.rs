@@ -38,13 +38,13 @@ use core::ptr;
 use sift_abi::bytes::PageBytes;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_sys::pg::DEBUG2;
 use sift_table_f1::relcache::{F1AutoDefragTickInput, F1AutoDefragWatermark, eval_auto_defrag_tick};
 use sift_table_f1::vac_engine::{F1VacBatch, FROZEN_XID, SIFT_TBL_REC_DEAD, WbufRecAction};
 use sift_table_f1::wbuf::{RecEdit, edit_page_rec, is_overflow_page, page_nrows, page_vblock};
 use std::ffi::CString;
 const SIFT_WORKER_LOCK_BLKNO: u64 = 3;
 const SIFT_WK_TBL_MAINT: i64 = 7;
-const PG_DEBUG2: i64 = 13;
 unsafe extern "C" {
     static sift_maintenance_naptime: c_int;
     static sift_maintenance_cost_delay: c_int;
@@ -366,7 +366,7 @@ pub(crate) fn maintain_rs(
         let space_cap = if background { rw_cap.min(DEFRAG_RELOCATE_BYTES) } else { rw_cap };
         sift_maint_cut_nowait(true);
         let trunc = crate::table::f2::tuple::vacuum_truncate(rel.cast())? != 0;
-        crate::table::f2::pg::recycle(rel, trunc, space_cap, PG_DEBUG2 as i32)?;
+        crate::table::f2::pg::recycle(rel, trunc, space_cap, DEBUG2)?;
         Ok(())
     })();
     sift_maint_cut_nowait(false);

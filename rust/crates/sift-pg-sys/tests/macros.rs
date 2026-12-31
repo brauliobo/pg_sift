@@ -47,6 +47,11 @@ c! {
     table_scan_getnextslot(TableScanDesc, c_int, *mut TupleTableSlot) -> bool; slot_getattr(*mut TupleTableSlot, c_int, *mut bool) -> Datum;
 }
 
+#[cfg(feature = "pg19")]
+unsafe extern "C" {
+    fn c_MultiXactIdPrecedes(a: MultiXactId, b: MultiXactId) -> bool;
+}
+
 #[cfg(not(feature = "pg17"))]
 unsafe extern "C" {
     fn c_TupleDescCompactAttr(descriptor: TupleDesc, index: c_int) -> *mut CompactAttribute;
@@ -435,5 +440,14 @@ fn nodes_and_lists() {
                 assert_eq!(lfirst_int(cell), c::lfirst_int(cell));
             }
         }
+    }
+}
+
+#[cfg(feature = "pg19")]
+#[test]
+fn multixact_order() {
+    let ids = [0, 1, 2, i32::MAX as u32, 1 << 31, (1 << 31) + 1, u32::MAX - 1, u32::MAX];
+    for (a, b) in ids.iter().flat_map(|&a| ids.map(|b| (a, b))) {
+        unsafe { assert_eq!(sift_abi::xid::mxid_precedes(a, b), c_MultiXactIdPrecedes(a, b), "{a} {b}") };
     }
 }

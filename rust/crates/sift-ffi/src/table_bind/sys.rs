@@ -42,6 +42,7 @@ pub(super) static TABLE: SysHost = SysHost {
     sift_horizon: crate::sys::crt::host::runtime::sift_horizon,
     sift_horizon_read_guard: crate::sys::crt::host::runtime::sift_horizon_read_guard,
     sift_horizon_read_unguard: crate::sys::crt::horizon::sift_horizon_read_unguard,
+    sift_horizon_vacuum_read_begin: crate::sys::crt::host::runtime::sift_horizon_vacuum_read_begin,
     sift_horizon_vacuum_read_end: crate::sys::crt::horizon::sift_horizon_vacuum_read_end,
     sift_index_retirement_begin: crate::sys::crt::host::worker_par::sift_index_retirement_begin,
     sift_lease_gen_cursor: crate::sys::shm::lease::sift_lease_gen_cursor,

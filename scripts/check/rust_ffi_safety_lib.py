@@ -79,7 +79,7 @@ RATCHET_CEILINGS = {
     "host_out_ptr_autoderef_cast": 0,
     "cstring_as_ptr_dangling": 0,
     "dropped_pg_error": 127,
-    "old_guard": 12873,
+    "old_guard": 12817,
     "guard_owned_local": 0,
     "shared_cell": 0,
     "frozen_handle": 0,

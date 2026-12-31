@@ -22,7 +22,7 @@ pub static sift_vtbl_table_host: sift_pg_base::FnTable<13> = sift_pg_base::FnTab
 ]);
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<72> = sift_pg_base::FnTable([
+pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<70> = sift_pg_base::FnTable([
     crate::cd::api::sift_cddir_chain_entries as *const (),
     crate::cd::dir_cov_pg::sift_cddir_page_append_batch as *const (),
     crate::cd::dir_cov_pg::sift_cddir_page_check as *const (),
@@ -39,8 +39,6 @@ pub static sift_vtbl_table_host_pg: sift_pg_base::FnTable<72> = sift_pg_base::Fn
     crate::cd::epq::sift_rs_epq_scope_alloc as *const (),
     crate::cd::epq::sift_rs_epq_scope_leave as *const (),
     crate::leaf::scan_prune::sift_rs_f2_par_reg_gone as *const (),
-    crate::f2::engines::sift_rs_f2_vac_batch_drain as *const (),
-    crate::f2::vacuum::sift_rs_f2_vac_relstats_dirty as *const (),
     crate::lock::mxid::sift_rs_mx_lower_filter as *const (),
     crate::row::pack::sift_rs_row_pack_get_stats as *const (),
     crate::row::pack::sift_rs_row_pack_set_policy as *const (),

@@ -14,7 +14,7 @@ pub mod vm_clear_orphan;
 pub mod vm_recycle;
 pub mod wal;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_table_am: sift_pg_base::FnTable<18> = sift_pg_base::FnTable([
+pub static sift_vtbl_table_am: sift_pg_base::FnTable<17> = sift_pg_base::FnTable([
     leaf::sift_tbl_detoast_slot_tuple as *const (),
     leaf::sift_tbl_read_rows as *const (),
     leaf::sift_tbl_slot_old_key as *const (),
@@ -29,7 +29,6 @@ pub static sift_vtbl_table_am: sift_pg_base::FnTable<18> = sift_pg_base::FnTable
     utility::sift_concurrent_validation_start as *const (),
     utility::sift_tbl_track_reindex_build as *const (),
     vac::sift_tbl_f2_fold_col_deltas as *const (),
-    vac::sift_tbl_vacuum_orphan_batch_take as *const (),
     wal::sift_tbl_check_publication as *const (),
     wal::sift_tbl_log_key as *const (),
     wal::sift_tbl_rmgr_active as *const (),

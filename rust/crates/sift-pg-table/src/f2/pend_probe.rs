@@ -2,8 +2,8 @@ use crate::common::cstr_str;
 use core::ffi::{c_char, c_int, c_void};
 use sift_pg_base::guard::opt_slice_mut;
 use sift_table_am::cache_util_engine::{
-    F2OrphanBatch, classify_alter_index_opt, granule_holds_all_tids, mark_dense_vblock_seen,
-    vm_clear_ranges_page_batches, vm_clear_ranges_stripe_mask,
+    classify_alter_index_opt, granule_holds_all_tids, mark_dense_vblock_seen, vm_clear_ranges_page_batches,
+    vm_clear_ranges_stripe_mask,
 };
 use sift_table_am::vm_plan::{SIFT_TBL_OFFMASK_WORDS, SIFT_VM_WORDS_PER_PAGE};
 
@@ -25,23 +25,6 @@ pub unsafe fn sift_rs_f2_dense_vblock_mark(tid_min: u64, tid_max: u64, nrows: u1
         out.copy_from_slice(&arr);
     }
     true
-}
-pub fn sift_rs_f2_orphan_batch_new(limit: u64) -> *mut c_void {
-    Box::into_raw(Box::new(F2OrphanBatch::new(limit))).cast::<c_void>()
-}
-pub unsafe fn sift_rs_f2_orphan_batch_take(b: *mut c_void, tid: u64, deferred_out: *mut bool) -> bool {
-    unsafe {
-        if b.is_null() {
-            return true;
-        }
-        let ob = &mut *b.cast::<F2OrphanBatch>();
-        let ok = ob.take(tid);
-        sift_pg_base::guard::write_opt(deferred_out, ob.deferred);
-        ok
-    }
-}
-pub unsafe fn sift_rs_f2_orphan_batch_free(b: *mut c_void) {
-    unsafe { sift_pg_base::guard::drop_raw_box(b.cast::<F2OrphanBatch>()) };
 }
 pub fn sift_rs_f2_vm_clear_stripes(ranges: &[CClearRange]) -> u32 {
     let rs = ranges;

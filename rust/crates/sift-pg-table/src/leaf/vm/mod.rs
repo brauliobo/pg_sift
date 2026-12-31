@@ -1,10 +1,7 @@
 use crate::common::{SyncCacheKind, sift_f2_invalidator_register, sift_f2_pg_tranche};
 use crate::host::{sift_f2_pin_unhold, sift_shm_dhash_attach, sift_shm_dhash_ctrl_init, sift_shm_register_before_exit};
 mod sweep;
-use crate::am::vac::{
-    CSiftVacOrphanBatch, sift_tbl_vacuum_orphan_batch_free, sift_tbl_vacuum_orphan_batch_init,
-    sift_tbl_vacuum_tid_limit,
-};
+use crate::am::vac::sift_tbl_vacuum_tid_limit;
 use crate::am::vm_clear_orphan::{
     COrphanCount, CSiftVmOrphanSeen, sift_rs_vm_counts_stored, sift_tbl_vm_orphan_clear, sift_tbl_vm_orphan_read,
 };
@@ -13,8 +10,6 @@ use crate::am::vm_recycle::{
     sift_tbl_vm_recycle_gen, sift_tbl_vm_recycle_resv_floor, sift_tbl_vm_recycle_sweep,
 };
 use crate::cd::dir_cov_pg::{CSiftColDeltaDirHdr, sift_cddir_page_check};
-use crate::cd::fold::{CSiftColDeltaGc, sift_rs_col_delta_fold_gens, sift_rs_col_delta_gc};
-use crate::cd::io::sift_rs_col_delta_fresh_entry;
 use crate::cd::xlog::CSiftColDeltaAnchor;
 use crate::common::{
     INVALID_BLOCK_NUMBER, SIFT_CDLA_INDEXED_DIR, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_ROCOMPAT_TABLE_VM,
@@ -26,7 +21,7 @@ use crate::host::{
     sift_f2_store_cached, sift_f2d_read_next_fxid, sift_f2s3_chk_mcxt_create_try, sift_lease_vblock_cursor,
     sift_maint_step_active, sift_maint_step_bytes, sift_maint_step_spent, sift_mem_budget_bytes, sift_mem_release_os,
     sift_part_lock_acquire, sift_part_lock_release, sift_r3_del_manifest_find_entry_try, sift_r3_dv_refresh_desc,
-    sift_r3_l0_pace_pay_try, sift_r3_pend_del_read_chain, sift_r3_pin_granule_tids, sift_r3_pin_open, sift_rs_dsm_try,
+    sift_r3_pend_del_read_chain, sift_r3_pin_granule_tids, sift_r3_pin_open, sift_rs_dsm_try,
     sift_rs_r3_cache_create_context, sift_rs_shm_tid_lease_floor, sift_shm_dhash_delete, sift_shm_dhash_delete_if,
     sift_shm_dhash_insert_capped, sift_shm_dhash_lookup_copy, sift_shm_dhash_mutate, sift_shm_dhash_visit,
     sift_shm_manifest_register_invalidator, sift_shm_tid_vm_changes, sift_tbl_vm_active, sift_tbl_vm_lease_evict_cb,
@@ -36,8 +31,7 @@ use crate::host::{
 use crate::leaf::dispatch::{VmStoreMetaReq, vm_store_meta_inner};
 pub use crate::leaf::vm::sweep::*;
 use crate::leaf::{
-    CSiftF2PgIo, SIFT_PART_EXT_REMOTE, col_meta_shm, hold_pin_try, sift_f2_pg_my_db, sift_f2_pg_rel_info, sys_rel_gone,
-    tbl_extra, vm_op,
+    CSiftF2PgIo, col_meta_shm, hold_pin_try, sift_f2_pg_my_db, sift_f2_pg_rel_info, sys_rel_gone, tbl_extra, vm_op,
 };
 use crate::types::{
     CCacheKind, CDHashLocal, CSiftColDeltaPageData, CSiftF2PartPin, CSiftF2Store, CSiftPartTailView,
@@ -66,9 +60,6 @@ const ORPHAN_SHARD_CAP: u32 = 1024;
 use crate::cd::api_io::CSiftColDeltaDiskReader as CdDiskReader;
 use crate::leaf::cd_exec::sift_col_delta_disk_reader;
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
-use crate::leaf::vac::{
-    vac_compact_chunks_try as sift_r3_vac_compact_chunks_try, vac_cutoff_allowable as sift_r3_vac_cutoff_allowable,
-};
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct OrphanKey {

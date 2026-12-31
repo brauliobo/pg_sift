@@ -92,70 +92,6 @@ pub fn maint_step_info(cap: u64, act: &mut bool, sp: &mut bool, bytes: &mut u64)
     *sp = sift_maint_step_spent(cap);
     *bytes = sift_maint_step_bytes();
 }
-pub unsafe fn vm_fold_col_deltas_try(
-    rel: *mut sift_abi::HostRel,
-    out_err: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let oldest_xid = crate::leaf::vm_oldest_xid(rel)?;
-        let nx = sift_f2d_read_next_fxid();
-        let horizon = sift_r3_vac_cutoff_allowable(nx, oldest_xid as u32);
-        *out_err = 0;
-        crate::leaf::ddl::ddl_flush_all_slabs_try(rel)?;
-        let meta = crate::leaf::read_col_meta(rel)?;
-        let (entries, _) = if meta.partdir_root_blk == INVALID_BLOCK_NUMBER {
-            (Vec::new(), 0)
-        } else {
-            collect_range_inner(rel, meta.partdir_root_blk, meta.partdir_level as u16, None, None, false)?
-        };
-        for e in &entries {
-            crate::leaf::check_interrupts()?;
-            if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
-                continue;
-            }
-            let ep = (e as *const SiftPartitionEntry).cast::<CSiftPartitionEntry>();
-            let parts = read_parts_vec(rel, e, None, None, None, None)?.unwrap_or_default();
-            let np = parts.len() as i32;
-            let mut gens = vec![0u64; parts.len().max(1)];
-            crate::leaf::cd_fold::cd_phase_visit(2);
-            let ngens = sift_rs_col_delta_fold_gens(
-                rel,
-                ep.cast(),
-                (parts.as_ptr().cast(), np),
-                horizon,
-                true,
-                gens.as_mut_ptr(),
-                0,
-            )?;
-            if ngens > 0 {
-                let store = store_open_impl(rel)?;
-                let mut left = u64::MAX;
-                sift_r3_vac_compact_chunks_try(
-                    rel.cast(),
-                    store.cast(),
-                    ep.cast(),
-                    sift_pg_base::guard::opt_slice(parts.as_ptr().cast(), parts.len()),
-                    &gens[..ngens as usize],
-                    (false, horizon),
-                    &mut left,
-                )?;
-            }
-            let mut gc_out: CSiftColDeltaGc = FromZeros::new_zeroed();
-            sift_rs_col_delta_gc(rel, e.part_id, e.key_lo.as_ptr(), horizon, &mut gc_out)?;
-            let remote = parts.iter().any(|p| (p.ext_flags & SIFT_PART_EXT_REMOTE) != 0);
-            let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
-            sift_rs_col_delta_fresh_entry(rel, e.part_id, e.key_lo.as_ptr(), (&raw mut fresh).cast())?;
-            let mut tv: CSiftPartTailView = FromZeros::new_zeroed();
-            part_tail_read_inner(rel, &*(&raw const fresh).cast::<SiftPartitionEntry>(), &mut *ptr::from_mut(&mut tv))?;
-            if tv.has_col_delta {
-                *out_err = if remote { 2 } else { 1 };
-                break;
-            }
-            sift_r3_l0_pace_pay_try()?;
-        }
-        Ok(())
-    }
-}
 /* ---- VM Sweep Host Context & IO (replaces sift_r3_vm_io_try) ---- */
 #[allow(missing_debug_implementations)]
 pub struct VmHostCtx {
@@ -497,39 +433,6 @@ pub unsafe fn vm_io_try(
                         vm_op(&mut CSiftF2PgIo { p0: rel.cast(), a: 9, b: i, ..Default::default() })?;
                     }
                 }
-            }
-            14 => {
-                let cap = sift_f2_step_budget();
-                let indexes = io.p0.cast::<*mut c_void>();
-                let stats = io.p1.cast::<*mut c_void>();
-                let mut batch = CSiftVacOrphanBatch { limit: 0, rs: ptr::null_mut(), deferred: false };
-                sift_tbl_vacuum_orphan_batch_init(&mut batch, io.a);
-                let mut done = 0;
-                let res = (|| -> Result<(), SiftError> {
-                    for i in 0..io.i0 {
-                        if sift_maint_step_spent(cap) {
-                            break;
-                        }
-                        let (idx_rel, stat_slot) = (*indexes.add(i as usize), stats.add(i as usize));
-                        vm_op(&mut CSiftF2PgIo {
-                            p0: rel.cast(),
-                            p1: idx_rel,
-                            p2: (&raw mut batch).cast(),
-                            cp0: io.cp0,
-                            cp1: io.cp1,
-                            u0: io.p2 as usize as u64,
-                            u1: stat_slot as usize as u64,
-                            a: 12,
-                            ..Default::default()
-                        })?;
-                        done = i + 1;
-                    }
-                    Ok(())
-                })();
-                sift_tbl_vacuum_orphan_batch_free(&mut batch);
-                res?;
-                sift_r3_l0_pace_pay_try()?;
-                io.b0 = done == io.i0 && !batch.deferred;
             }
             15 => match io.i0 {
                 1 => vm_op(&mut CSiftF2PgIo { p0: rel.cast(), a: 13, ..Default::default() })?,

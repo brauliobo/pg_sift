@@ -471,17 +471,6 @@ pub struct CSiftTblF2Bulk {
     pub stage: *mut crate::types::CTxnStage,
     pub nrows: u64,
 }
-/// Mirror of `SiftVacItem` (`src/table/f2/vacuum.c`).
-#[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftVacItem {
-    pub part: sift_pg_base::abi::sift_types::CSiftPartDesc,
-    pub xid: u64,
-    pub gen_id: u64,
-}
-#[cfg(feature = "host-pg")]
-sift_pg_base::from_zeros!(CSiftVacItem);
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub fn sift_f2_pg_tranche(tr: c_int, name: *const c_char) -> c_int;

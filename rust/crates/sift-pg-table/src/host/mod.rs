@@ -1,3 +1,4 @@
+pub use sift_f2_manifest::manifest_prog_vm_rt_records::CSiftF2TableTrace as TableTrace;
 use std::sync::OnceLock;
 macro_rules! host_type {
     (rs_try, ($($t:ty),*), $r:ty) => { unsafe fn($($t,)* *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus };

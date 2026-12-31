@@ -37,17 +37,6 @@ pub struct CColMapEntry {
     pub mode: c_int,
 }
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CVacPartInput {
-    pub part_gen: u64,
-    pub nbytes: u64,
-    pub part_mem: u64,
-    pub min_xid: u64,
-    pub key_lo: [u8; 40],
-    pub key_hi: [u8; 40],
-}
-
 impl From<&CPartColId> for crate::ddl_vac_engine::PartColId {
     fn from(p: &CPartColId) -> Self {
         Self {
@@ -71,19 +60,6 @@ impl From<&CCurColSpec> for crate::ddl_vac_engine::CurColSpec {
             is_path: c.is_path,
             path_flags: c.path_flags,
             path_hash16: c.path_hash16,
-        }
-    }
-}
-
-impl From<&CVacPartInput> for crate::ddl_vac_engine::VacPartInput {
-    fn from(p: &CVacPartInput) -> Self {
-        Self {
-            part_gen: p.part_gen,
-            nbytes: p.nbytes,
-            part_mem: p.part_mem,
-            min_xid: p.min_xid,
-            key_lo: p.key_lo,
-            key_hi: p.key_hi,
         }
     }
 }

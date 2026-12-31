@@ -77,6 +77,7 @@ rs_unsafe fn sift_fast_intent_set(
 c_unsafe fn sift_horizon(index: *mut HostRel) -> sift_pg_core::sys::common::CFullTransactionId;
 c_unsafe fn sift_horizon_read_guard(index: *mut HostRel) -> bool;
 c_unsafe fn sift_horizon_read_unguard(index: *mut HostRel, guarded: bool);
+c_unsafe fn sift_horizon_vacuum_read_begin(index: *mut HostRel);
 c_unsafe fn sift_horizon_vacuum_read_end(index: *mut HostRel);
 rs_unsafe fn sift_index_retirement_begin();
 rs_safe fn sift_lease_gen_cursor(loc: &sift_shm::RelFileLocator) -> Result<u64, sift_host::SiftError>;

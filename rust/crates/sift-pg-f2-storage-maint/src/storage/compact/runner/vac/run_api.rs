@@ -70,7 +70,6 @@ pub(crate) use crate::f2::storage::abi::consts::SIFT_META_FLAG_L0_COUNT;
 pub(crate) use crate::f2::storage::abi::consts::SIFT_SLAB_DUE;
 pub(crate) const SIFT_PARTENTRY_HOT_ACTIVE: u16 = 1 << 4;
 pub(crate) const SIFT_PARTENTRY_HAS_HOT_PART: u16 = 1 << 10;
-pub(crate) const PG_INFO: c_int = 17;
 pub use crate::host::CIndexBulkDeleteResult;
 pub use crate::host::CSiftColDeltaAnchor;
 pub(crate) use crate::host::CSiftColDeltaGc;
@@ -538,7 +537,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             hctx.vac_read = &raw mut vac_read;
             let tr_ptr = hctx.tr;
             let ec_ptr = hctx.errctx;
-            let verbose = info_ref.message_level == PG_INFO;
+            let verbose = info_ref.message_level == sift_pg_sys::pg::INFO;
             let vh = pg_try(move || {
                 let mut hold = false;
                 if !sift_f2v_is_autovac() || full {

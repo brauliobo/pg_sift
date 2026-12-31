@@ -18,8 +18,6 @@ pub(crate) mod segments;
 #[cfg(feature = "host-pg")]
 pub mod tbl_fast_intent;
 #[cfg(feature = "host-pg")]
-pub mod tid;
-#[cfg(feature = "host-pg")]
-pub use sift_pg_core::sys::shm::tbl_vac_runs;
-#[cfg(feature = "host-pg")]
 pub mod tbl_vm_lease;
+#[cfg(feature = "host-pg")]
+pub mod tid;

@@ -71,6 +71,8 @@ pub mod try_call;
 #[cfg(feature = "host-pg")]
 pub mod types;
 #[cfg(feature = "host-pg")]
+pub mod vacuum;
+#[cfg(feature = "host-pg")]
 pub mod vec;
 #[cfg(feature = "host-pg")]
 pub use ast::{PgVarInfo, contain_volatile, expr_type, list_free, node_tag, strip_relabel, var_info};

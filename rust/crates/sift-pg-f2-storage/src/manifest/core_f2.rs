@@ -120,7 +120,6 @@ unsafe extern "C" {
     pub fn CheckRelationLockedByMe(rel: *mut HostRel, lockmode: c_int, orstronger: bool) -> bool;
     pub fn GenericXLogAbort(state: *mut c_void);
     pub fn FreeAccessStrategy(bas: *mut sift_abi::handles::BufferAccessStrategyData);
-    pub fn pgstat_progress_start_command(cmdtype: c_int, relid: u32);
     /* Direct PG symbols (demolished access.c leaves) */
     pub fn GenerationContextCreate(
         parent: *mut HostMemCtx,

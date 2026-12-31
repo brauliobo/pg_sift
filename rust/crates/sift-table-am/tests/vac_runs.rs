@@ -5,11 +5,12 @@ use sift_table_am::vac_runs_engine::{
     StrayRangeNode, VacItemMeta, VacRunStream, VacSortKey, VacSpoolHost, vac_runs_finish_engine,
 };
 
-const ITEM: usize = 24;
+/// The position of a part, and the transaction and generation it is sorted by.
+type Item = (usize, u64, u64);
 
 #[derive(Default)]
 struct Spool {
-    items: Vec<[u8; ITEM]>,
+    items: Vec<Item>,
     at: usize,
     open: bool,
 }
@@ -21,16 +22,6 @@ struct Memory {
     trees: Vec<Vec<StrayRangeNode>>,
 }
 
-fn number(bytes: &[u8]) -> u64 {
-    u64::from_le_bytes(bytes.try_into().unwrap())
-}
-
-fn item(part: u64, xid: u64, gen_id: u64) -> [u8; ITEM] {
-    let mut item = [0; ITEM];
-    item.chunks_exact_mut(8).zip([part, xid, gen_id]).for_each(|(to, value)| to.copy_from_slice(&value.to_le_bytes()));
-    item
-}
-
 impl Memory {
     fn spool(&mut self, handle: usize) -> &mut Spool {
         let spool = &mut self.spools[handle - 1];
@@ -38,10 +29,9 @@ impl Memory {
         spool
     }
 
-    fn meta(&self, item: &[u8]) -> VacItemMeta {
-        let part = &self.parts[number(&item[..8]) as usize];
+    fn meta(&self, (part, xid, gen_id): Item) -> VacItemMeta {
+        let part = &self.parts[part];
         let age = part.age as u64 + 1;
-        let (xid, gen_id) = (number(&item[8..16]), number(&item[16..24]));
         let key = VacSortKey { xid, gen_id, part_xid: age, part_gen: age, lo: part.key_lo };
         VacItemMeta { nbytes: part.nbytes, key, key_hi: part.key_hi }
     }
@@ -49,6 +39,7 @@ impl Memory {
 
 impl VacSpoolHost for Memory {
     type Err = ();
+    type Item = Item;
 
     fn pool_open(&mut self) -> Result<usize, ()> {
         self.spools.push(Spool { open: true, ..Spool::default() });
@@ -68,14 +59,14 @@ impl VacSpoolHost for Memory {
         self.spool(sp).at = idx as usize;
         Ok(())
     }
-    fn spool_read_item(&mut self, sp: usize, buf: &mut [u8]) -> Result<VacItemMeta, ()> {
+    fn spool_read_item(&mut self, sp: usize) -> Result<(Item, VacItemMeta), ()> {
         let spool = self.spool(sp);
-        buf.copy_from_slice(&spool.items[spool.at]);
+        let item = spool.items[spool.at];
         spool.at += 1;
-        Ok(self.meta(buf))
+        Ok((item, self.meta(item)))
     }
-    fn spool_write_item(&mut self, sp: usize, buf: &[u8], xid: u64, gen_id: u64) -> Result<(), ()> {
-        self.spool(sp).items.push(item(number(&buf[..8]), xid, gen_id));
+    fn spool_write_item(&mut self, sp: usize, item: &Item, xid: u64, gen_id: u64) -> Result<(), ()> {
+        self.spool(sp).items.push((item.0, xid, gen_id));
         Ok(())
     }
     fn check_interrupts(&mut self) -> Result<(), ()> {
@@ -113,15 +104,15 @@ fn merged(parts: &[VacPartMeta], arrival: &[usize]) -> (Vec<usize>, Vec<bool>) {
     let mut runs = VacRunStream::default();
     for &part in arrival {
         let age = part as u64 + 1;
-        let item = item(part as u64, age, age);
-        let key = host.meta(&item).key;
-        runs.append(&mut host, &item, key, age, age).unwrap();
+        let item = (part, age, age);
+        let key = host.meta(item).key;
+        runs.append(&mut host, &item, key).unwrap();
     }
     let large = parts.iter().filter(|part| part.nbytes >= SIFT_COMPACT_STRAY_BYTES).count();
-    let spool = vac_runs_finish_engine(&mut host, runs, large > 0 && large < parts.len(), ITEM).unwrap();
+    let spool = vac_runs_finish_engine(&mut host, runs, large > 0 && large < parts.len()).unwrap();
     assert_eq!(host.spools.iter().filter(|spool| spool.open).count(), 1);
     let items = &host.spools[spool - 1].items;
-    items.iter().map(|item| (number(&item[..8]) as usize, number(&item[16..]) != number(&item[..8]) + 1)).unzip()
+    items.iter().map(|&(part, _, gen_id)| (part, gen_id != part as u64 + 1)).unzip()
 }
 
 fn part(age: usize, nbytes: u64, lo: u8, hi: u8) -> VacPartMeta {

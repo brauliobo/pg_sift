@@ -244,7 +244,7 @@ pub use sift_pg_table::leaf::cd_exec::sift_col_delta_ops_make;
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::leaf::cd_fold::sift_col_delta_patch_widened;
 #[cfg(feature = "host-pg")]
-pub use sift_pg_table::leaf::vac::{SiftVacSettleArgs, sift_vac_settle};
+pub use sift_pg_table::leaf::vac::{SettleLimits, VacuumTable, settle};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_table::row::orch::row_pack_check_rs;
 #[cfg(feature = "host-pg")]

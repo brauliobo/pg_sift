@@ -5,7 +5,7 @@ use crate::f2::api_dml_scan::{sift_tbl_f2_parallelscan_estimate, sift_tbl_f2_par
 use crate::f2::api_slot_vac::{
     sift_tbl_f2_fetch_filter_page, sift_tbl_f2_index_fetch_begin_rs, sift_tbl_f2_index_fetch_end,
 };
-use crate::f2::vm::{CVmOrphanSeen, VmVacuumOpts, sift_tbl_vm_vacuum_opts};
+use crate::f2::vm::{VmVacuumOpts, vacuum_map};
 use crate::host::{
     collect_range_inner, pg_mcxt_delete, pg_mcxt_reset, sift_f2_gbuf_unref, sift_f2_locate_published_if,
     sift_f2_par_plan_stream, sift_f2_scan_morsel, sift_f2_scan_morsel_begin, sift_f2_step_budget,
@@ -18,16 +18,19 @@ use crate::leaf::dispatch::col_meta_update_raw;
 use crate::leaf::dml::sift_tbl_f2_tid_reset;
 use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::scan::sift_rs_test_last_scan_work;
-use crate::leaf::{CSiftF2PgIo, c_op, d2_op};
+use crate::leaf::{CSiftF2PgIo, c_op};
 use crate::types::{CSiftF2Loc, CSiftPartitionEntry};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_base::pg::externs::{sift_r3_host_mcxt_allocated, sift_r3_host_read_next_fxid};
+use sift_pg_base::pg::vacuum::{VacuumIndexes, VacuumRel};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
+use sift_table_am::vm_sweep::VmOrphanSeen;
 static LAST_PLAN_PEAK: AtomicUsize = AtomicUsize::new(0);
 static LAST_PAR_BYTES: AtomicUsize = AtomicUsize::new(0);
 unsafe fn write_report(dst: *mut u8, cap: usize, text: &str) {
@@ -258,53 +261,18 @@ pub unsafe extern "C" fn sift_rs_test_maint_budgeted_vm_body(
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let mut oio = CSiftF2PgIo { p0: rel.cast(), b0: true, ..Default::default() };
-            d2_op(13, &mut oio)?;
-            let nindexes = oio.a as c_int;
-            let indexes = oio.p1.cast::<*mut c_void>();
-            let stats = oio.p2.cast::<*mut c_void>();
-            let fx = CFullTransactionId { value: oldest };
-            let seen: CVmOrphanSeen = CVmOrphanSeen::default();
-            let complete = sift_tbl_vm_vacuum_opts(
-                rel,
-                VmVacuumOpts {
-                    oldest: fx,
-                    freeze: fx,
-                    indexes: indexes.cast(),
-                    nindexes,
-                    stats: stats.cast(),
-                    bstrategy: ptr::null_mut(),
-                    already_swept: false,
-                    seen,
-                    skip_indexes: false,
-                },
-            );
-            #[repr(C)]
-            struct PgIndexBulkDeleteStatsHead {
-                _num_pages: u32,
-                _estimated_count: bool,
-                _pad: [u8; 3],
-                _num_index_tuples: f64,
-                tuples_removed: f64,
-            }
-            const _: () = assert!(core::mem::offset_of!(PgIndexBulkDeleteStatsHead, tuples_removed) == 16);
-            let mut removed = 0i64;
-            for &st in sift_pg_base::guard::opt_slice(stats, nindexes.max(0) as usize) {
-                if !st.is_null() {
-                    let rem = (*st.cast::<PgIndexBulkDeleteStatsHead>()).tuples_removed;
-                    removed += rem as i64;
-                }
-            }
-            let _ = d2_op(
-                13,
-                &mut CSiftF2PgIo {
-                    p0: rel.cast(),
-                    a: nindexes as u32,
-                    p1: indexes.cast(),
-                    b0: false,
-                    ..Default::default()
-                },
-            );
+            let rel = VacuumRel::new(rel);
+            let mut indexes = VacuumIndexes::open(rel, McxtRef::from_raw(ptr::null_mut()))?;
+            let opts = VmVacuumOpts {
+                oldest,
+                freeze: oldest,
+                already_swept: false,
+                seen: VmOrphanSeen::default(),
+                skip_indexes: false,
+            };
+            let complete = vacuum_map(rel, &mut indexes, opts)?;
+            let removed = indexes.deleted_entries() as i64;
+            indexes.close()?;
             *removed_out = removed;
             *incomplete_out = !complete;
             Ok(())

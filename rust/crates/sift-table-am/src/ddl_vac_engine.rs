@@ -147,35 +147,20 @@ impl F2VacDeadBatch {
     pub fn push_slice(&mut self, incoming: &[u64], max_tids: usize) -> usize {
         let room = max_tids.saturating_sub(self.tids.len());
         let take = incoming.len().min(room);
+        if self.tids.capacity() - self.tids.len() < take {
+            self.tids.reserve_exact(self.tids.len().max(take).min(room));
+        }
         self.tids.extend_from_slice(&incoming[..take]);
         take
     }
 
-    /// Sorts and deduplicates pending TIDs, returning `(blockno, offsets)` groups.
-    pub fn drain_block_runs(&mut self, max_per_block: usize) -> Vec<(u32, Vec<u16>)> {
-        self.tids.sort_unstable();
-        let n = self.tids.len();
-        let mut runs = Vec::new();
-        for blk_grp in self.tids[..n].chunk_by(|a, b| (a >> 16) == (b >> 16)) {
-            let blk = (blk_grp[0] >> 16) as u32;
-            let mut offs = Vec::new();
-            for &tid in blk_grp {
-                let off = (tid & 0xFFFF) as u16;
-                if offs.last().copied() != Some(off) {
-                    if offs.len() == max_per_block {
-                        runs.push((blk, core::mem::take(&mut offs)));
-                    }
-                    offs.push(off);
-                }
-            }
-            if !offs.is_empty() {
-                runs.push((blk, offs));
-            }
-        }
-        self.total_dead += n as u64;
+    /// The pending rows, sorted and each once. Counts them as removed.
+    pub fn sorted(&mut self) -> &[u64] {
+        self.total_dead += self.tids.len() as u64;
         self.batches += 1;
-        self.tids.clear();
-        runs
+        self.tids.sort_unstable();
+        self.tids.dedup();
+        &self.tids
     }
 }
 

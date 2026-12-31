@@ -131,7 +131,8 @@ pub unsafe extern "C" fn sift_partition_check(r: *mut sift_abi::HostRel, e: *con
     unsafe {
         crate::common::tbl_pg_void(r.cast(), || {
             crate::leaf::cd_disk::cdxl_check_try(r, e.cast())?;
-            crate::leaf::vac::oldest::check_partition_oldest(r, &*e.cast())
+            let rel = sift_pg_base::pg::vacuum::VacuumRel::new(r);
+            Ok(crate::leaf::vac::oldest::check_partition_oldest(rel, &*e.cast())?)
         })
     };
 }

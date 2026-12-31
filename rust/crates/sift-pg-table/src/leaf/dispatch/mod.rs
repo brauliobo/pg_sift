@@ -1,7 +1,4 @@
-use crate::common::sift_tbl_f2_pg_log;
 use crate::host::{
-    sift_f2_vacuum_progress_begin, sift_f2_vacuum_progress_dead, sift_f2_vacuum_progress_end,
-    sift_f2_vacuum_progress_indexes, sift_f2_vacuum_progress_phase, sift_f2_vacuum_progress_scanned,
     sift_pacer_record_foreground, sift_part_append_counter, sift_part_cd_append_counter, sift_struct_epoch_hold,
 };
 use sift_pg_base::host_result;
@@ -25,7 +22,6 @@ use crate::host::{
 };
 pub use crate::leaf::dispatch::cd::*;
 pub use crate::leaf::dispatch::d::*;
-use crate::leaf::lock::xid_fxid_at;
 use crate::leaf::scan_prune::CSiftTblF2Parallel;
 use crate::leaf::{
     CSiftF2PgIo, CSiftTblF2ExtraPrefix, def_pth_op, sift_f2_pg_c_op_try, sift_f2_pg_rel_info, sift_f2_pg_snap_info,
@@ -44,21 +40,14 @@ use sift_f2_manifest::wire::SiftColMetaPageData;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{MAX_BLOCK_NUMBER, SIFT_PAGE_DATA_OFFSET};
 use sift_pg_base::abi::consts_shared::GENERIC_XLOG_FULL_IMAGE;
-use sift_pg_base::c::{
-    sift_host_alloc, sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_free, sift_host_hash_bytes,
-    sift_host_hash_bytes_ext,
-};
+use sift_pg_base::c::{sift_host_alloc, sift_host_free, sift_host_hash_bytes, sift_host_hash_bytes_ext};
 use sift_pg_base::sys::pg_layout;
-use std::ffi::CString;
 const SIFT_PAGE_SPECIAL: u16 = (BLCKSZ - 16) as u16;
 const SIFT_PT_FSM_META: u16 = 39;
 use crate::common::SIFT_ROCOMPAT_TABLE_VM;
-const PROGRESS_VACUUM_PHASE_VACUUM_INDEX: c_int = 2;
-const PROGRESS_VACUUM_PHASE_INDEX_CLEANUP: c_int = 4;
 use crate::host::{sift_cd_pg_delta_changes, sift_mf_pg_page_expect_snap_try};
 use crate::host::{
-    sift_r3_host_current_subxid, sift_r3_host_guc_work_mem, sift_r3_host_has_own_xid, sift_r3_host_in_parallel_mode,
-    sift_r3_host_maint_is_autovacuum, sift_r3_host_snap_is_mvcc,
+    sift_r3_host_current_subxid, sift_r3_host_guc_work_mem, sift_r3_host_has_own_xid, sift_r3_host_snap_is_mvcc,
 };
 unsafe extern "C" {
     pub static sift_tbl_v2_ops: c_void;
@@ -81,12 +70,6 @@ fn new_table_compat() -> u64 {
         }
     }
     sift_tbl_host_ops.base_compat_flags
-}
-#[inline]
-fn log_debug1(msg: &str) {
-    if let Ok(c) = CString::new(msg) {
-        unsafe { sift_tbl_f2_pg_log(14, c.as_ptr()) };
-    }
 }
 #[inline]
 unsafe fn page_layout_ok(pg: *const u8) -> bool {
@@ -301,34 +284,6 @@ pub fn c_op_dispatch(op: c_int, io: &mut CSiftF2PgIo) -> Result<(), SiftError> {
             23 if io.a == 1 => {
                 let blk = (io.u0 >> 16) as u32;
                 io.u1 = (u64::from(blk) << 16) | (io.u0 & 0xFFFF);
-                Ok(())
-            }
-            24 => {
-                let bf = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_host_buffile_create_temp(false, output, eb)
-                })?;
-                io.p1 = bf.cast();
-                Ok(())
-            }
-            25 => {
-                sift_host_buffile_close(io.p1.cast());
-                Ok(())
-            }
-            26 => {
-                sift_pg_base::c::buffile_seek(io.p1.cast(), 0, io.u0 as i64, 0)?;
-                if io.b0 {
-                    sift_pg_base::c::buffile_write(io.p1.cast(), io.cp0.cast(), io.u1 as usize)
-                } else {
-                    sift_pg_base::c::buffile_read_exact(io.p1.cast(), io.p2.cast(), io.u1 as usize)
-                }
-            }
-            27 => {
-                let msg = match io.a {
-                    9 => format!("sift vacuum merge: passes={}", io.u0),
-                    10 => format!("sift vacuum host: generation={} attached={}", io.u0, io.u1),
-                    _ => format!("sift vacuum attachments: strays={} attached={}", io.u0, io.u1),
-                };
-                log_debug1(&msg);
                 Ok(())
             }
             31 => {

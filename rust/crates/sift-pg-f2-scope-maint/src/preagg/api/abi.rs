@@ -120,8 +120,8 @@ const _: () = assert!(size_of::<CMergeLookupSources>() == 48);
 pub use crate::shared::CSiftColRemap;
 const _: () = assert!(size_of::<CSiftColRemap>() == 40);
 use sift_pg_table::leaf::CSiftF2HostOps;
-const _: () = assert!(size_of::<CSiftF2HostOps>() == 120);
-const _: () = assert!(offset_of!(CSiftF2HostOps, build_col_remap) == 96);
+const _: () = assert!(size_of::<CSiftF2HostOps>() == 112);
+const _: () = assert!(offset_of!(CSiftF2HostOps, build_col_remap) == 88);
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/meta.h`, 176 bytes).
 pub use crate::shared::CSiftPartSpec;
 const _: () = assert!(size_of::<CSiftPartSpec>() == 176);

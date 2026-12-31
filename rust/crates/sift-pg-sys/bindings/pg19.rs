@@ -91,7 +91,6 @@ opaque!(
     TBMSharedIterator,
     TU_UpdateIndexes,
     TableScanInstrumentation,
-    TidStore,
     TriggerDesc,
     TsmRoutine,
     TupleConstr,
@@ -5213,7 +5212,15 @@ pub struct ExplainState {
     pub extension_state: *mut *mut ::core::ffi::c_void,
     pub extension_state_allocated: ::core::ffi::c_int,
 }
-impl VacOptValue {}
+#[repr(C)]
+#[derive(Debug)]
+pub struct TidStore {
+    _unused: [u8; 0],
+}
+impl VacOptValue {
+    pub const VACOPTVALUE_DISABLED: VacOptValue = VacOptValue(2);
+    pub const VACOPTVALUE_ENABLED: VacOptValue = VacOptValue(3);
+}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct VacOptValue(pub ::core::ffi::c_uint);
@@ -6092,6 +6099,16 @@ unsafe extern "C-unwind" {
     pub fn index_endscan(scan: IndexScanDesc);
     pub fn index_getnext_tid(scan: IndexScanDesc, direction: ScanDirection) -> ItemPointer;
     pub fn index_getnext_slot(scan: IndexScanDesc, direction: ScanDirection, slot: *mut TupleTableSlot) -> bool;
+    pub fn index_bulk_delete(
+        info: *mut IndexVacuumInfo,
+        istat: *mut IndexBulkDeleteResult,
+        callback: IndexBulkDeleteCallback,
+        callback_state: *mut ::core::ffi::c_void,
+    ) -> *mut IndexBulkDeleteResult;
+    pub fn index_vacuum_cleanup(
+        info: *mut IndexVacuumInfo,
+        istat: *mut IndexBulkDeleteResult,
+    ) -> *mut IndexBulkDeleteResult;
     pub fn index_can_return(indexRelation: Relation, attno: ::core::ffi::c_int) -> bool;
     pub fn index_getprocinfo(irel: Relation, attnum: AttrNumber, procnum: uint16) -> *mut FmgrInfo;
     pub fn RelationGetIndexScan(
@@ -6716,14 +6733,18 @@ unsafe extern "C-unwind" {
         oldRelId: Oid,
         arg: *mut ::core::ffi::c_void,
     );
+    pub fn TidStoreCreateLocal(max_bytes: usize, insert_only: bool) -> *mut TidStore;
+    pub fn TidStoreDestroy(ts: *mut TidStore);
     pub fn TidStoreSetBlockOffsets(
         ts: *mut TidStore,
         blkno: BlockNumber,
         offsets: *mut OffsetNumber,
         num_offsets: ::core::ffi::c_int,
     );
+    pub fn TidStoreIsMember(ts: *mut TidStore, tid: *const ItemPointerData) -> bool;
     pub static mut default_statistics_target: ::core::ffi::c_int;
     pub static mut vacuum_truncate: bool;
+    pub static mut VacuumFailsafeActive: bool;
     pub fn vacuum(
         relations: *mut List,
         params: *const VacuumParams,
@@ -6731,6 +6752,13 @@ unsafe extern "C-unwind" {
         vac_context: MemoryContext,
         isTopLevel: bool,
     );
+    pub fn vac_open_indexes(
+        relation: Relation,
+        lockmode: LOCKMODE,
+        nindexes: *mut ::core::ffi::c_int,
+        Irel: *mut *mut Relation,
+    );
+    pub fn vac_close_indexes(nindexes: ::core::ffi::c_int, Irel: *mut Relation, lockmode: LOCKMODE);
     pub fn vac_update_relstats(
         relation: Relation,
         num_pages: BlockNumber,
@@ -6744,6 +6772,8 @@ unsafe extern "C-unwind" {
         minmulti_updated: *mut bool,
         in_outer_xact: bool,
     );
+    pub fn vacuum_get_cutoffs(rel: Relation, params: *const VacuumParams, cutoffs: *mut VacuumCutoffs) -> bool;
+    pub fn vacuum_xid_failsafe_check(cutoffs: *const VacuumCutoffs) -> bool;
     pub fn vacuum_delay_point(is_analyze: bool);
     pub fn VacuumUpdateCosts();
     pub static mut pg_global_prng_state: pg_prng_state;
@@ -6816,6 +6846,7 @@ unsafe extern "C-unwind" {
     pub static mut hash_mem_multiplier: f64;
     pub static mut maintenance_work_mem: ::core::ffi::c_int;
     pub static mut max_parallel_maintenance_workers: ::core::ffi::c_int;
+    pub static mut VacuumCostActive: bool;
     pub fn check_stack_depth();
     pub fn PreventCommandIfReadOnly(cmdname: *const ::core::ffi::c_char);
     pub fn PreventCommandDuringRecovery(cmdname: *const ::core::ffi::c_char);
@@ -7216,6 +7247,12 @@ unsafe extern "C-unwind" {
     pub fn pgstat_progress_end_command();
     pub static mut MyBEEntry: *mut PgBackendStatus;
     pub fn pgstat_report_activity(state: BackendState, cmd_str: *const ::core::ffi::c_char);
+    pub fn pgstat_report_vacuum(
+        rel: Relation,
+        livetuples: PgStat_Counter,
+        deadtuples: PgStat_Counter,
+        starttime: TimestampTz,
+    );
     pub fn pgstat_count_heap_insert(rel: Relation, n: PgStat_Counter);
     pub fn pgstat_count_heap_update(rel: Relation, hot: bool, newpage: bool);
     pub fn pgstat_count_heap_delete(rel: Relation);
@@ -7792,6 +7829,7 @@ pub const DATEVAL_NOBEGIN: i32 = -2147483648;
 pub const DATEVAL_NOEND: i32 = 2147483647;
 pub const DATE_END_JULIAN: i32 = 2147483494;
 pub const DEBUG1: i32 = 14;
+pub const DEBUG2: i32 = 13;
 pub const DEPENDENCY_NORMAL: i32 = 110;
 pub const DSA_DEFAULT_INIT_SEGMENT_SIZE: u64 = 1048576;
 pub const DSA_HANDLE_INVALID: u32 = 0;
@@ -7875,6 +7913,7 @@ pub const HEAP_TABLE_AM_OID: Oid = 2;
 pub const INDEX_MAX_KEYS: i32 = 32;
 pub const INDEX_VAR: i32 = -3;
 pub const INETOID: Oid = 869;
+pub const INFO: i32 = 17;
 pub const INNER_VAR: i32 = -1;
 pub const INT2OID: Oid = 21;
 pub const INT4OID: Oid = 23;
@@ -7883,6 +7922,7 @@ pub const INTERNALOID: Oid = 2281;
 pub const INTERVALOID: Oid = 1186;
 pub const InvalidAttrNumber: i32 = 0;
 pub const InvalidBlockNumber: u32 = 4294967295;
+pub const InvalidMultiXactId: u32 = 0;
 pub const InvalidOid: Oid = 0;
 pub const InvalidStrategy: u16 = 0;
 pub const InvalidXLogRecPtr: i32 = 0;
@@ -7931,6 +7971,22 @@ pub const PROGRESS_CREATEIDX_TUPLES_DONE: i32 = 12;
 pub const PROGRESS_CREATEIDX_TUPLES_TOTAL: i32 = 11;
 pub const PROGRESS_SCAN_BLOCKS_DONE: i32 = 16;
 pub const PROGRESS_SCAN_BLOCKS_TOTAL: i32 = 15;
+pub const PROGRESS_VACUUM_DEAD_TUPLE_BYTES: i32 = 6;
+pub const PROGRESS_VACUUM_HEAP_BLKS_SCANNED: i32 = 2;
+pub const PROGRESS_VACUUM_HEAP_BLKS_VACUUMED: i32 = 3;
+pub const PROGRESS_VACUUM_INDEXES_PROCESSED: i32 = 9;
+pub const PROGRESS_VACUUM_INDEXES_TOTAL: i32 = 8;
+pub const PROGRESS_VACUUM_MAX_DEAD_TUPLE_BYTES: i32 = 5;
+pub const PROGRESS_VACUUM_NUM_DEAD_ITEM_IDS: i32 = 7;
+pub const PROGRESS_VACUUM_NUM_INDEX_VACUUMS: i32 = 4;
+pub const PROGRESS_VACUUM_PHASE: i32 = 0;
+pub const PROGRESS_VACUUM_PHASE_FINAL_CLEANUP: i32 = 6;
+pub const PROGRESS_VACUUM_PHASE_INDEX_CLEANUP: i32 = 4;
+pub const PROGRESS_VACUUM_PHASE_SCAN_HEAP: i32 = 1;
+pub const PROGRESS_VACUUM_PHASE_TRUNCATE: i32 = 5;
+pub const PROGRESS_VACUUM_PHASE_VACUUM_HEAP: i32 = 3;
+pub const PROGRESS_VACUUM_PHASE_VACUUM_INDEX: i32 = 2;
+pub const PROGRESS_VACUUM_TOTAL_HEAP_BLKS: i32 = 1;
 pub const PROPARALLEL_SAFE: ::core::ffi::c_char = 115;
 pub const PROVOLATILE_IMMUTABLE: ::core::ffi::c_char = 105;
 pub const PROVOLATILE_STABLE: ::core::ffi::c_char = 115;
@@ -8020,6 +8076,7 @@ pub const USECS_PER_MINUTE: i64 = 60000000;
 pub const USECS_PER_SEC: i64 = 1000000;
 pub const UUIDOID: Oid = 2950;
 pub const UUID_LEN: i32 = 16;
+pub const VACOPT_VERBOSE: i32 = 4;
 pub const VARBITOID: Oid = 1562;
 pub const VARCHAROID: Oid = 1043;
 pub const VARHDRSZ: i32 = 4;

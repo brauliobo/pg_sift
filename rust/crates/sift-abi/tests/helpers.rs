@@ -18,7 +18,7 @@ use sift_abi::hash::{
 use sift_abi::pg::{FROZEN_XID, USECS_PER_DAY};
 use sift_abi::varint::{get_varint_upto, put_varint, unzigzag, varint_len, zigzag};
 use sift_abi::xid::{
-    fxid_is_normal, fxid_older, xid_follows, xid_follows_or_equals, xid_precedes, xid_precedes_or_equals,
+    fxid_is_normal, fxid_older, mxid_precedes, xid_follows, xid_follows_or_equals, xid_precedes, xid_precedes_or_equals,
 };
 
 fn random(n: u64) -> impl Iterator<Item = u64> {
@@ -147,6 +147,12 @@ fn special_xids_compare_plainly_and_normal_ones_modulo() {
     }
     assert!(xid_precedes_or_equals(7, 7) && xid_follows_or_equals(7, 7));
     assert!(!xid_precedes(7, 7) && !xid_follows(7, 7));
+}
+
+#[test]
+fn multixact_ids_have_no_special_values() {
+    assert!(mxid_precedes(1, 2) && mxid_precedes(u32::MAX, 1) && mxid_precedes(FROZEN_XID, 1 << 31));
+    assert!(!mxid_precedes(2, 1) && !mxid_precedes(1, u32::MAX) && !mxid_precedes(7, 7));
 }
 
 #[test]

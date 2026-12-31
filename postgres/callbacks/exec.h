@@ -460,7 +460,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_f2_store_rel ((SiftF2Rel (*)(const struct SiftF2Store *s)) sift_vtbl_f2_storage_host_pg[158])
 #define sift_f2_store_scan_close ((void (*)(SiftStoreScan *s)) sift_vtbl_f2_storage_host_pg[159])
 #define sift_f2_time_window_leaf ((bool (*)(int col, const SiftColPred *preds, int npreds, bool *use, int64 *lo, int64 *hi)) sift_vtbl_f2_storage_host_pg[162])
-#define sift_f2_trace_begin ((void (*)(SiftF2Trace *t, Relation index, SiftJob job, bool census)) sift_vtbl_f2_storage_manifest[65])
+#define sift_f2_trace_begin ((void (*)(SiftF2Trace *t, Relation index, SiftJob job, bool census)) sift_vtbl_f2_storage_manifest[63])
 #define sift_f2_track_state ((void (*)(Relation index, bool *triggers, bool *heard)) sift_vtbl_f2_storage_host_pg[167])
 #define sift_f2_vacuum_run ((IndexBulkDeleteResult * (*)(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2VacuumMode mode)) sift_vtbl_f2_storage_storage_compact_exec_core[10])
 #define sift_f2_value_cell ((SiftCell (*)(SiftCellKind kind, const SiftColValue *v)) sift_vtbl_f2_storage_storage_root_rel[20])

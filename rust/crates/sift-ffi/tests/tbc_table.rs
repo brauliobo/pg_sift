@@ -30,7 +30,6 @@ use sift_pg_core::sys::shm::col_track::sift_rs_ioss_cur;
 use sift_pg_core::sys::shm::col_track::sift_rs_ioss_pending_len;
 use sift_pg_core::sys::shm::col_track::sift_rs_ioss_remove;
 use sift_pg_core::sys::shm::col_track::sift_rs_ioss_swap_cur;
-use sift_pg_core::sys::shm::tbl_vac_runs::{CVacKey, sift_rs_vac_key_cmp};
 use sift_pg_runtime::shm::lease::sift_lease_slot_count;
 use sift_pg_runtime::shm::maint::db::sift_maint_mode;
 use sift_pg_runtime::shm::maint::jobs::sift_maint_aged_score;
@@ -257,15 +256,7 @@ fn bm25_eval_par_and_pg_caches() {
 }
 
 #[test]
-fn table_f2_vac_runs_vm_fractions_and_col_ioss() {
-    let k1 = CVacKey { xid: 10, generation: 1, part_xid: 10, part_gen: 1, lo: [1; 40] };
-    let k2 = CVacKey { xid: 10, generation: 1, part_xid: 10, part_gen: 2, lo: [2; 40] };
-    // SAFETY: valid `CVacKey` pointers.
-    unsafe {
-        assert_eq!(sift_rs_vac_key_cmp(false, &k1, &k2), -1);
-        assert_eq!(sift_rs_vac_key_cmp(true, &k1, &k2), -1);
-    }
-
+fn table_f2_vm_fractions_and_col_ioss() {
     let (mut av, mut af, mut frac) = (0u32, 0u32, 0.0f64);
     // SAFETY: valid output pointers.
     unsafe {

@@ -1,20 +1,12 @@
 use crate::common::{TABLE_ERR_OBJ_NOT_PREREQ, cstr_str, raise_pg_err, tbl_pg_void};
-use crate::f2::pend_probe::{sift_rs_f2_orphan_batch_free, sift_rs_f2_orphan_batch_new, sift_rs_f2_orphan_batch_take};
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::ffi::CItemPointerData;
+use crate::leaf::vac::{UpdatesLeft, fold_all_column_updates};
+use crate::leaf::vm::maint_step_info;
+use core::ffi::{c_char, c_int};
+use sift_pg_base::pg::externs::sift_pg_tbl_rel_name;
+use sift_pg_base::pg::vacuum::VacuumRel;
 use sift_table_am::cost::SIFT_TBL_COST_UNIT_US;
 use sift_table_f2::scan::tbl_f2_fetch_cost;
 use sift_table_f2::vacuum::tbl_vacuum_tid_limit;
-#[repr(C)]
-#[derive(Debug)]
-pub struct CSiftVacOrphanBatch {
-    pub limit: u64,
-    pub rs: *mut c_void,
-    pub deferred: bool,
-}
-use crate::leaf::vm::{maint_step_info, vm_fold_col_deltas_try};
-use sift_pg_base::pg::externs::sift_pg_tbl_rel_name;
 pub fn sift_rs_tbl_vacuum_tid_limit(
     step_active: bool,
     step_spent: bool,
@@ -45,44 +37,15 @@ pub fn sift_tbl_vacuum_tid_limit(cap: u64, nindexes: c_int) -> u64 {
     maint_step_info(cap, &mut active, &mut spent, &mut bytes);
     tbl_vacuum_tid_limit(active, spent, bytes, cap, nindexes)
 }
-pub fn sift_tbl_vacuum_orphan_batch_init(batch: &mut CSiftVacOrphanBatch, limit: u64) {
-    batch.limit = limit;
-    batch.deferred = false;
-    batch.rs = if limit != u64::MAX { sift_rs_f2_orphan_batch_new(limit) } else { ptr::null_mut() };
-}
-pub unsafe extern "C" fn sift_tbl_vacuum_orphan_batch_take(
-    batch: *mut CSiftVacOrphanBatch,
-    itemptr: *const CItemPointerData,
-) -> bool {
-    unsafe {
-        if (*batch).limit == u64::MAX {
-            return true;
-        }
-        let ip = &*itemptr;
-        let blk = (u64::from(ip.bi_hi) << 16) | u64::from(ip.bi_lo);
-        let tid = (blk << 16) | u64::from(ip.ip_posid);
-        sift_rs_f2_orphan_batch_take((*batch).rs.cast(), tid, &mut (*batch).deferred)
-    }
-}
-pub unsafe fn sift_tbl_vacuum_orphan_batch_free(batch: &mut CSiftVacOrphanBatch) {
-    unsafe {
-        if !batch.rs.is_null() {
-            sift_rs_f2_orphan_batch_free(batch.rs.cast());
-            batch.rs = ptr::null_mut();
-        }
-    }
-}
 pub unsafe fn fold_col_deltas_res(
     rel: *mut sift_abi::HostRel,
     operation: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut err_kind = 0;
-        vm_fold_col_deltas_try(rel, &mut err_kind)?;
-        if err_kind != 0 {
+        if let Some(left) = fold_all_column_updates(VacuumRel::new(rel))? {
             let op = cstr_str(operation);
             let name = cstr_str(sift_pg_tbl_rel_name(rel));
-            let remote = err_kind == 2;
+            let remote = left == UpdatesLeft::InObjectStorage;
             let msg = if remote {
                 format!("cannot {op} \"{name}\" while a part in object storage has column updates")
             } else {

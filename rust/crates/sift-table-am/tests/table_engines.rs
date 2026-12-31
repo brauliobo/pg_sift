@@ -17,9 +17,10 @@ use sift_table_am::ddl_vac_engine::{
     ddl_is_time_oid, ddl_type_storage_compat, plan_compact_chunks,
 };
 use sift_table_am::f2_vac_orch::{
-    F2VacFullHost, F2VacSettleHost, F2VacStageHost, VacRelstatsCurrent, VacRelstatsNew, VacRunInit, VacStageItemMeta,
-    VacStagePartMeta, dv_xmax_removable, run_vac_full, run_vac_settle, run_vac_stage, select_granule_dead_rows,
-    sort_parts_by_held, stage_window_should_flush, vac_relstats_dirty, vac_should_flush_l0,
+    F2VacFullHost, F2VacSettleHost, F2VacStageHost, GranuleInserts, StageEnd, StageStart, VacRelstatsCurrent,
+    VacRelstatsNew, VacRunInit, VacStageItemMeta, VacStagePartMeta, dv_xmax_removable, run_vac_full, run_vac_settle,
+    run_vac_stage, select_granule_dead_rows, sort_parts_by_held, stage_window_should_flush, vac_relstats_dirty,
+    vac_should_flush_l0,
 };
 use sift_table_am::vac_order::SIFT_VAC_BOUND_BYTES;
 use sift_table_am::vac_runs_engine::{
@@ -96,8 +97,9 @@ fn vac_dead_batch_and_chunk_planner() {
     let mut b = F2VacDeadBatch::default();
     let tids = [(5u64 << 16) | 3, (5u64 << 16) | 1, (7u64 << 16) | 2];
     assert_eq!(b.push_slice(&tids, 2), 2);
-    let runs = b.drain_block_runs(291);
-    assert_eq!(runs, vec![(5, vec![1, 3])]);
+    assert_eq!(b.push_slice(&tids, 5), 3);
+    assert_eq!(b.sorted(), [(5 << 16) | 1, (5 << 16) | 3, (7 << 16) | 2]);
+    assert_eq!((b.total_dead, b.batches), (5, 1));
 
     let mut lo1 = [0u8; SIFT_VAC_BOUND_BYTES];
     lo1[0] = 1;
@@ -218,9 +220,16 @@ fn f2_vac_orch_and_vm_plan_engines() {
     sort_parts_by_held(&mut held);
     assert_eq!(held, vec![(1, 10), (2, 10), (0, 30)]);
 
-    let dead =
-        select_granule_dead_rows(4, false, false, false, &[1, 3], &[5, 25], &[4, 4, 7, 4], 10, |x| x == 5, |x| x == 7);
-    assert_eq!(dead, vec![1, 2]);
+    let xmax = [5u32, 25];
+    let mark_final = |k: usize| dv_xmax_removable(xmax[k], 10, |x| x == 5);
+    let dead = |inserts| {
+        let mut rows = Vec::new();
+        select_granule_dead_rows(4, inserts, &[1, 3], mark_final, |row| row == 2, |row| rows.push(row));
+        rows
+    };
+    assert_eq!(dead(GranuleInserts::PerRow), vec![1, 2]);
+    assert_eq!(dead(GranuleInserts::Kept), vec![1]);
+    assert_eq!(dead(GranuleInserts::Aborted), vec![0, 1, 2, 3]);
     assert!(vac_should_flush_l0(true, false, false, false, true, 2048, 2048));
     assert!(!vac_should_flush_l0(true, false, false, false, true, 100, 2048));
     assert!(vac_should_flush_l0(true, true, false, false, false, 1, 2048));
@@ -229,12 +238,13 @@ fn f2_vac_orch_and_vm_plan_engines() {
         pages_left: usize,
         items_left: usize,
         flushed: usize,
+        kept_parts: Result<(), ()>,
         ended: bool,
     }
     impl F2VacStageHost for MockStage {
         type Err = ();
-        fn stage_preflight(&mut self) -> Result<i32, ()> {
-            Ok(2)
+        fn stage_preflight(&mut self) -> Result<StageStart, ()> {
+            Ok(StageStart::Go)
         }
         fn stage_classify_next(&mut self, metas: &mut Vec<VacStagePartMeta>) -> Result<bool, ()> {
             metas.clear();
@@ -250,17 +260,21 @@ fn f2_vac_orch_and_vm_plan_engines() {
             });
             Ok(true)
         }
-        fn stage_classify_apply(
-            &mut self,
-            _keep: &[bool],
-            _maint: bool,
-            _compat: bool,
-            _finish: bool,
-        ) -> Result<u32, ()> {
+        fn stage_classify_apply(&mut self, keep: &[bool]) -> Result<(), ()> {
+            assert_eq!(keep, [false]);
+            Ok(())
+        }
+        fn stage_classify_drop(&mut self) -> Result<(), ()> {
+            Ok(())
+        }
+        fn stage_classify_finish(&mut self) -> Result<u32, ()> {
             Ok(1)
         }
         fn stage_batch_begin(&mut self) -> Result<(u64, u64), ()> {
             Ok((100, 1000))
+        }
+        fn stage_keep_parts(&mut self) -> Result<(), ()> {
+            self.kept_parts
         }
         fn stage_ord_next(&mut self) -> Result<Option<VacStageItemMeta>, ()> {
             if self.items_left == 0 {
@@ -282,12 +296,16 @@ fn f2_vac_orch_and_vm_plan_engines() {
             *plan = true;
             Ok(())
         }
-        fn stage_batch_end(&mut self) -> Result<i32, ()> {
+        fn stage_batch_end(&mut self) -> Result<(), ()> {
             self.ended = true;
-            Ok(0)
+            Ok(())
+        }
+        fn stage_result(&mut self) -> Result<StageEnd, ()> {
+            Ok(StageEnd::Published)
         }
     }
-    let mut ms = MockStage { pages_left: 1, items_left: 2, flushed: 0, ended: false };
+    let stage = |kept_parts| MockStage { pages_left: 1, items_left: 2, flushed: 0, kept_parts, ended: false };
+    let mut ms = stage(Ok(()));
     let (mut left, mut plan, mut def) = (100u64, false, false);
     assert!(run_vac_stage(&mut ms, &mut left, &mut plan, &mut def).unwrap());
     assert_eq!(ms.flushed, 2);
@@ -295,12 +313,17 @@ fn f2_vac_orch_and_vm_plan_engines() {
     assert!(plan);
     assert!(!def);
     assert_eq!(left, 80);
+    let mut failing = stage(Err(()));
+    assert!(run_vac_stage(&mut failing, &mut left, &mut plan, &mut def).is_err());
+    assert!(failing.ended);
+    assert_eq!((failing.flushed, left), (0, 80));
     let _ = SIFT_PART_FLAG_PACKED_SLOT;
 
     struct MockSettle {
         locked: bool,
         unlocked: bool,
         compact_called: bool,
+        compacts: Result<(), ()>,
     }
     impl F2VacSettleHost for MockSettle {
         type Err = ();
@@ -334,35 +357,36 @@ fn f2_vac_orch_and_vm_plan_engines() {
             assert_eq!(noncompact, &[2]);
             assert_eq!(compact, &[1]);
             self.compact_called = true;
-            Ok(())
+            self.compacts
         }
         fn settle_pace_pay(&mut self) -> Result<(), ()> {
             Ok(())
         }
     }
-    let mut mset = MockSettle { locked: false, unlocked: false, compact_called: false };
+    let settle = |compacts| MockSettle { locked: false, unlocked: false, compact_called: false, compacts };
+    let mut mset = settle(Ok(()));
     let mut l2 = 50u64;
     assert!(!run_vac_settle(&mut mset, false, &mut l2).unwrap());
     assert!(mset.locked && mset.unlocked && mset.compact_called);
+    let mut failing = settle(Err(()));
+    assert!(run_vac_settle(&mut failing, false, &mut l2).is_err());
+    assert!(failing.locked && !failing.unlocked);
 
     struct MockFull {
         settled_order: Vec<i32>,
-        read_ended: bool,
-        finied: bool,
+        calls: Vec<&'static str>,
     }
     impl F2VacFullHost for MockFull {
         type Err = ();
-        fn vac_begin(&mut self) -> Result<VacRunInit, ()> {
-            Ok(VacRunInit { nparts: 2, old_fx: 100, rewrite_budget: 500, use_window: false, skip_indexes: false })
-        }
-        fn vac_step_spent(&mut self) -> Result<bool, ()> {
-            Ok(false)
+        fn vac_step_spent(&self) -> bool {
+            false
         }
         fn vac_collect_part(&mut self, _part_idx: i32) -> Result<(), ()> {
             Ok(())
         }
-        fn vac_flush_orphans(&mut self) -> Result<(bool, bool), ()> {
-            Ok((false, false))
+        fn vac_flush_dead_rows(&mut self) -> Result<(), ()> {
+            self.calls.push("flush");
+            Ok(())
         }
         fn vac_part_oldest(&mut self, part_idx: i32) -> Result<u64, ()> {
             Ok(if part_idx == 0 { 90 } else { 40 })
@@ -374,33 +398,25 @@ fn f2_vac_orch_and_vm_plan_engines() {
             self.settled_order.push(part_idx);
             Ok(false)
         }
-        fn vac_progress_vacuumed(&mut self, _: i32, _: i32) -> Result<(), ()> {
-            Ok(())
-        }
+        fn vac_progress_vacuumed(&mut self, _: i32, _: i32) {}
         fn vac_checkpoint(&mut self, _: u64) -> Result<(), ()> {
             Ok(())
         }
         fn vac_say_deferred(&mut self) -> Result<(), ()> {
             Ok(())
         }
-        fn vac_post_settle(&mut self, _: bool, _: bool) -> Result<bool, ()> {
-            Ok(false)
-        }
-        fn vac_read_end(&mut self) -> Result<(), ()> {
-            self.read_ended = true;
-            Ok(())
-        }
-        fn vac_truncate_report(&mut self, _: bool) -> Result<bool, ()> {
+        fn vac_post_settle(&mut self) -> Result<bool, ()> {
+            self.calls.push("indexes");
             Ok(true)
         }
-        fn vac_fini(&mut self, vok: bool) -> Result<(), ()> {
-            assert!(vok);
-            self.finied = true;
-            Ok(())
+        fn vac_truncate_report(&mut self, rdef: bool) -> Result<bool, ()> {
+            self.calls.push("truncate");
+            Ok(!rdef)
         }
     }
-    let mut mf = MockFull { settled_order: Vec::new(), read_ended: false, finied: false };
-    run_vac_full(&mut mf).unwrap();
+    let mut mf = MockFull { settled_order: Vec::new(), calls: Vec::new() };
+    let init = VacRunInit { nparts: 2, old_fx: 100, rewrite_budget: 500, use_window: false };
+    assert_eq!(run_vac_full(&mut mf, init), Ok(true));
     assert_eq!(mf.settled_order, vec![1, 0]);
-    assert!(mf.read_ended && mf.finied);
+    assert_eq!(mf.calls, ["flush", "indexes", "truncate"]);
 }

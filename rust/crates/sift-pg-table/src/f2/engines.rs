@@ -3,11 +3,10 @@ use core::ffi::{c_int, c_void};
 pub use sift_abi::ffi::CSiftExtent as CExtent;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_table_am::ddl_vac_engine::{
-    CurColSpec, F2SnapKey, F2VacDeadBatch, PartColId, SIFT_DV_MASK_WORDS, VacPartInput, analyze_block_granule_range,
-    build_col_map_plan, coalesce_tid_block_runs, ddl_is_time_oid, filter_vblock_granule_rows, plan_compact_chunks,
-    scan_next_selected, snap_key_matches,
+    CurColSpec, F2SnapKey, PartColId, SIFT_DV_MASK_WORDS, analyze_block_granule_range, build_col_map_plan,
+    coalesce_tid_block_runs, ddl_is_time_oid, filter_vblock_granule_rows, scan_next_selected, snap_key_matches,
 };
-pub use sift_table_am::f2_engines_abi_types::{CColMapEntry, CCurColSpec, CPartColId, CVacPartInput};
+pub use sift_table_am::f2_engines_abi_types::{CColMapEntry, CCurColSpec, CPartColId};
 use std::collections::HashMap;
 sift_pg_base::pg_backend_local! {
     static F2_SNAP_KEYS: RefCell<HashMap<usize, F2SnapKey>> = RefCell::new(HashMap::new());
@@ -36,79 +35,6 @@ pub unsafe fn sift_rs_f2_ddl_col_map_plan(
 }
 pub fn sift_rs_f2_ddl_is_time(typid: u32) -> bool {
     ddl_is_time_oid(typid)
-}
-pub fn sift_rs_f2_vac_batch_new() -> *mut F2VacDeadBatch {
-    Box::into_raw(Box::new(F2VacDeadBatch::default()))
-}
-pub unsafe fn sift_rs_f2_vac_batch_free(b: *mut F2VacDeadBatch) {
-    unsafe { sift_pg_base::guard::drop_raw_box(b) };
-}
-pub unsafe fn sift_rs_f2_vac_batch_push(b: *mut F2VacDeadBatch, tids: *const u64, n: u32, max_tids: u32) -> u32 {
-    if b.is_null() {
-        return 0;
-    }
-    let (batch, slice) = unsafe { (&mut *b, opt_slice(tids, n as usize)) };
-    batch.push_slice(slice, max_tids as usize) as u32
-}
-pub unsafe fn sift_rs_f2_vac_batch_stats(
-    b: *const F2VacDeadBatch,
-    ntids_out: *mut u32,
-    total_out: *mut u64,
-    batches_out: *mut c_int,
-) {
-    unsafe {
-        if b.is_null() {
-            return;
-        }
-        let batch = &*b;
-        if !ntids_out.is_null() {
-            *ntids_out = batch.tids.len() as u32;
-        }
-        sift_pg_base::guard::write_opt(total_out, batch.total_dead);
-        sift_pg_base::guard::write_opt(batches_out, batch.batches);
-    }
-}
-pub unsafe extern "C" fn sift_rs_f2_vac_batch_drain(
-    b: *mut F2VacDeadBatch,
-    max_per_block: c_int,
-    emit_blk: Option<unsafe extern "C" fn(*mut c_void, u32, *const u16, c_int)>,
-    ctx: *mut c_void,
-) {
-    unsafe {
-        if b.is_null() {
-            return;
-        }
-        let batch = &mut *b;
-        let runs = batch.drain_block_runs(max_per_block.max(1) as usize);
-        if let Some(cb) = emit_blk {
-            for (blk, offs) in runs {
-                cb(ctx, blk, offs.as_ptr(), offs.len() as i32);
-            }
-        }
-    }
-}
-pub unsafe fn sift_rs_f2_vac_plan_chunks(
-    parts: &[CVacPartInput],
-
-    wanted: &[u64],
-
-    out_budget: u64,
-    mem_budget: u64,
-    run_grp: Option<unsafe fn(*mut c_void, *const u64, c_int, u64) -> bool>,
-    ctx: *mut c_void,
-) {
-    unsafe {
-        let (ps, ws) = (parts, wanted);
-        let inputs: Vec<VacPartInput> = ps.iter().map(VacPartInput::from).collect();
-        let groups = plan_compact_chunks(&inputs, ws, out_budget, mem_budget);
-        if let Some(cb) = run_grp {
-            for g in groups {
-                if !cb(ctx, g.gens.as_ptr(), g.gens.len() as i32, g.out_bytes) {
-                    break;
-                }
-            }
-        }
-    }
 }
 #[derive(Copy, Clone, Debug)]
 pub struct F2SnapKeyInput {

@@ -565,11 +565,9 @@ sift_end_bitmap_scan(TableScanDesc scan)
 #endif
 }
 #if PG_VERSION_NUM >= 180000
-#define sift_class_relallfrozen(fm)	((fm)->relallfrozen)
 #define sift_vac_update_relstats(rel, num_pages, num_tuples, num_all_visible, num_all_frozen, hasindex, frozenxid, minmulti, frozenxid_updated, minmulti_updated, in_outer_xact) \
 	vac_update_relstats((rel), (num_pages), (num_tuples), (num_all_visible), (num_all_frozen), (hasindex), (frozenxid), (minmulti), (frozenxid_updated), (minmulti_updated), (in_outer_xact))
 #else
-#define sift_class_relallfrozen(fm)	0
 #define sift_vac_update_relstats(rel, num_pages, num_tuples, num_all_visible, num_all_frozen, hasindex, frozenxid, minmulti, frozenxid_updated, minmulti_updated, in_outer_xact) \
 	vac_update_relstats((rel), (num_pages), (num_tuples), (num_all_visible), (hasindex), (frozenxid), (minmulti), (frozenxid_updated), (minmulti_updated), (in_outer_xact))
 #endif

@@ -47,7 +47,7 @@ pub mod legacy_r3 {
     pub use super::fm;
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<86> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<83> = sift_pg_base::FnTable([
     col_vac_sparse::sift_vac_sparse_collect as *const (),
     col_vac_sparse::sift_vac_sparse_probe_hash as *const (),
     col_vac_sparse::sift_vac_sparse_remaps as *const (),
@@ -111,13 +111,10 @@ pub static sift_vtbl_f2_storage_manifest: sift_pg_base::FnTable<86> = sift_pg_ba
     prog_vm_rt::sift_f2_progress_scopes_done as *const (),
     prog_vm_rt::sift_f2_say_build as *const (),
     prog_vm_rt::sift_f2_say_maintain as *const (),
-    prog_vm_rt::sift_f2_say_table_vacuum as *const (),
-    prog_vm_rt::sift_f2_table_trace_begin as *const (),
     prog_vm_rt::sift_f2_trace_begin as *const (),
     prog_vm_rt::sift_f2_trace_end as *const (),
     prog_vm_rt::sift_f2_trace_phase as *const (),
     prog_vm_rt::sift_f2_trace_step as *const (),
-    prog_vm_rt::sift_f2_vacuum_progress_total as *const (),
     rt::bulk::sift_bulk_abort as *const (),
     rt::bulk::sift_bulk_run_begin as *const (),
     rt::bulk::sift_bulk_run_eligible as *const (),

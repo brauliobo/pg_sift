@@ -252,4 +252,3 @@ rust/crates/sift-pg-table/src/f2/page_sample.rs	7
 rust/crates/sift-pg-table/src/leaf/am/ops.rs	1
 rust/crates/sift-pg-table/src/leaf/cd_fold/api.rs	1
 rust/crates/sift-pg-table/src/leaf/dispatch/d.rs	2
-rust/crates/sift-pg-table/src/leaf/vm/sweep.rs	2

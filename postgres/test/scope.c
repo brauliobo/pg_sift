@@ -75,13 +75,13 @@ extern const struct {
 #ifdef SIFT_TESTING
 static inline uint64 sift_tbl_tid_pack(const ItemPointerData *tid) { return ((uint64) ItemPointerGetBlockNumber(tid) << 16) | ItemPointerGetOffsetNumber(tid); }
 extern SiftStatus sift_rs_test_vm_lease_fill(int n, int *out, SiftErrBuf *err);
-#define sift_rs_test_f2_gcache_refs ((int64 (*)(void)) sift_vtbl_table_host_pg[25])
+#define sift_rs_test_f2_gcache_refs ((int64 (*)(void)) sift_vtbl_table_host_pg[23])
 #define sift_rs_test_chain_cache_pages ((int64 (*)(void)) sift_vtbl_table_host_pg_testing[0])
 #define sift_rs_test_f2_cd_reads ((int64 (*)(void)) sift_vtbl_table_host_pg_testing[1])
-#define sift_rs_test_cd_reencodes ((int64 (*)(void)) sift_vtbl_table_host_pg[24])
-#define sift_rs_test_cd_partlist_reads ((int64 (*)(void)) sift_vtbl_table_host_pg[23])
-#define sift_tbl_test_rowlock_stats_run ((void (*)(int64 *t, int64 *c, int64 *co)) sift_vtbl_table_host_pg[61])
-#define sift_tbl_test_rowlock_flag_count ((int64 (*)(uint16 flag)) sift_vtbl_table_host_pg[60])
+#define sift_rs_test_cd_reencodes ((int64 (*)(void)) sift_vtbl_table_host_pg[22])
+#define sift_rs_test_cd_partlist_reads ((int64 (*)(void)) sift_vtbl_table_host_pg[21])
+#define sift_tbl_test_rowlock_stats_run ((void (*)(int64 *t, int64 *c, int64 *co)) sift_vtbl_table_host_pg[59])
+#define sift_tbl_test_rowlock_flag_count ((int64 (*)(uint16 flag)) sift_vtbl_table_host_pg[58])
 #define F2_TEST_I64(fn, target) PG_FUNCTION_INFO_V1(fn); Datum fn(PG_FUNCTION_ARGS) { PG_RETURN_INT64(target); }
 #define F2_TEST_FN(fn) PG_FUNCTION_INFO_V1(fn); Datum fn(PG_FUNCTION_ARGS)
 #define F2_TEST_RS_I64(fn, call) F2_TEST_FN(fn) { int64 out = 0; SIFT_RS_CALL(NULL, call); PG_RETURN_INT64(out); }

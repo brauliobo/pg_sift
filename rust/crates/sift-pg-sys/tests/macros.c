@@ -1,5 +1,6 @@
 /* The macros and inline functions of PostgreSQL that src/pg ports, for tests/macros.rs to compare with. What they reach in the server is a stand-in that records its call. */
 #include "../../../../postgres/shim.c"
+#include "access/multixact.h"
 
 #define C(ret, name, args, value) ret c_##name args; ret c_##name args { return value; }
 #define CALL(...) do { uint64 now[] = {__VA_ARGS__}; memcpy(seen, now, sizeof(now)); } while (0)
@@ -96,6 +97,9 @@ C(OffsetNumber, PageGetMaxOffsetNumber, (Page p), PageGetMaxOffsetNumber(p))
 C(ItemId, PageGetItemId, (Page p, OffsetNumber o), PageGetItemId(p, o))
 C(void *, PageGetItem, (Page p, ItemId i), PageGetItem(p, i))
 C(Page, BufferGetPage, (Buffer b), BufferGetPage(b))
+#if PG_VERSION_NUM >= 190000
+C(bool, MultiXactIdPrecedes, (MultiXactId a, MultiXactId b), MultiXactIdPrecedes(a, b))
+#endif
 C(BlockNumber, RelationGetNumberOfBlocks, (Relation r), RelationGetNumberOfBlocks(r))
 BlockNumber RelationGetNumberOfBlocksInFork(Relation rel, ForkNumber fork) { CALL(11, P(rel), fork); return 77; }
 

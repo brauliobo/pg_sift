@@ -45,7 +45,6 @@ typedef struct SiftF2HostOps
 	struct SiftF2ColMap *(*build_col_map) (const struct SiftF2Store *store, Relation rel, const SiftPart *part, MemoryContext cx);
 	void		(*reclaim_dead_blobs) (Relation rel, const struct SiftF2Store *store, const SiftGranuleView *v, const uint64 *dropped_mask, struct SiftExtVec *release);
 	void		(*release_wide_ref) (Relation rel, const char *ref_bytes, uint32 ref_len, struct SiftExtVec *release);
-	void		(*on_vacuum_dead_tids) (void *vac_ctx, const uint64 *tids, uint32 ntids);
 	uint16		(*filter_granule_vis) (void *vis_ctx, const SiftTidIndexEntry *tidx, const uint64 *tids, uint16 nrows, uint64 *sel_mask);
 	bool		(*needs_heap_vet) (const struct SiftF2Store *store, const SiftColMetaPageData *meta);
 	Datum		(*read_wide_blob) (Relation rel, const char *ref_bytes, uint32 ref_len, Oid typid, int16 typlen, MemoryContext dst_cx);

@@ -99,7 +99,7 @@ impl StrayRangeNode {
     }
 }
 
-/// Metadata extracted from a `SiftVacItem` opaque blob.
+/// What the merge needs to know of an item.
 #[derive(Copy, Clone, Debug)]
 pub struct VacItemMeta {
     pub nbytes: u64,
@@ -107,17 +107,19 @@ pub struct VacItemMeta {
     pub key_hi: [u8; SIFT_VAC_BOUND_BYTES],
 }
 
-/// Host abstraction over PG `SiftSpool` & `BufFile` for `vac_runs_host.c`.
+/// Storage for the items of the merge, by handles that are never zero.
 pub trait VacSpoolHost {
     type Err;
+    type Item: Copy;
 
     fn pool_open(&mut self) -> Result<usize, Self::Err>;
     fn spool_close(&mut self, sp: usize) -> Result<(), Self::Err>;
     fn spool_rewind(&mut self, sp: usize) -> Result<(), Self::Err>;
     fn spool_len_items(&mut self, sp: usize) -> Result<u64, Self::Err>;
     fn spool_seek_item(&mut self, sp: usize, idx: u64) -> Result<(), Self::Err>;
-    fn spool_read_item(&mut self, sp: usize, buf: &mut [u8]) -> Result<VacItemMeta, Self::Err>;
-    fn spool_write_item(&mut self, sp: usize, buf: &[u8], xid: u64, gen_id: u64) -> Result<(), Self::Err>;
+    fn spool_read_item(&mut self, sp: usize) -> Result<(Self::Item, VacItemMeta), Self::Err>;
+    /// Writes the item with this transaction and generation instead of its own.
+    fn spool_write_item(&mut self, sp: usize, item: &Self::Item, xid: u64, gen_id: u64) -> Result<(), Self::Err>;
     fn check_interrupts(&mut self) -> Result<(), Self::Err>;
     fn log_merge_passes(&mut self, passes: u32) -> Result<(), Self::Err>;
     fn log_host_attached(&mut self, gen_id: u64, attached: u64) -> Result<(), Self::Err>;
@@ -137,14 +139,7 @@ pub struct VacRunStream {
 }
 
 impl VacRunStream {
-    pub fn append<H: VacSpoolHost>(
-        &mut self,
-        host: &mut H,
-        raw_part: &[u8],
-        key: VacSortKey,
-        xid: u64,
-        gen_id: u64,
-    ) -> Result<(), H::Err> {
+    pub fn append<H: VacSpoolHost>(&mut self, host: &mut H, item: &H::Item, key: VacSortKey) -> Result<(), H::Err> {
         if self.runs == 0 || self.last.cmp_order(&key, self.by_key).is_gt() {
             self.runs += 1;
         }
@@ -152,60 +147,15 @@ impl VacRunStream {
         if self.file[i] == 0 {
             self.file[i] = host.pool_open()?;
         }
-        host.spool_write_item(self.file[i], raw_part, xid, gen_id)?;
+        host.spool_write_item(self.file[i], item, key.xid, key.gen_id)?;
         self.last = key;
         Ok(())
     }
 
-    pub(crate) fn finish_sort<H: VacSpoolHost>(&mut self, host: &mut H, item_size: usize) -> Result<usize, H::Err> {
+    pub(crate) fn finish_sort<H: VacSpoolHost>(&mut self, host: &mut H) -> Result<usize, H::Err> {
         let mut passes = 0u32;
-        let mut buf = [vec![0u8; item_size], vec![0u8; item_size]];
         while self.runs > 1 {
-            let mut out = VacRunStream { by_key: self.by_key, ..Default::default() };
-            let mut left = [0u64; 2];
-            let mut ready = [false; 2];
-            let mut valid = [false; 2];
-            let mut meta = [
-                VacItemMeta { nbytes: 0, key: VacSortKey::default(), key_hi: [0; SIFT_VAC_BOUND_BYTES] },
-                VacItemMeta { nbytes: 0, key: VacSortKey::default(), key_hi: [0; SIFT_VAC_BOUND_BYTES] },
-            ];
-            for i in 0..2 {
-                host.spool_rewind(self.file[i])?;
-                left[i] = host.spool_len_items(self.file[i])?;
-                if left[i] > 0 {
-                    meta[i] = host.spool_read_item(self.file[i], &mut buf[i])?;
-                    left[i] -= 1;
-                    valid[i] = true;
-                    ready[i] = true;
-                }
-            }
-            loop {
-                host.check_interrupts()?;
-                while ready[0] || ready[1] {
-                    let pick = if !ready[0] || (ready[1] && meta[0].key.cmp_order(&meta[1].key, self.by_key).is_gt()) {
-                        1
-                    } else {
-                        0
-                    };
-                    out.append(host, &buf[pick], meta[pick].key, meta[pick].key.xid, meta[pick].key.gen_id)?;
-                    let prev_key = meta[pick].key;
-                    valid[pick] = left[pick] > 0;
-                    if valid[pick] {
-                        meta[pick] = host.spool_read_item(self.file[pick], &mut buf[pick])?;
-                        left[pick] -= 1;
-                        ready[pick] = prev_key.cmp_order(&meta[pick].key, self.by_key).is_le();
-                    } else {
-                        ready[pick] = false;
-                    }
-                }
-                ready.copy_from_slice(&valid);
-                if !ready[0] && !ready[1] {
-                    break;
-                }
-            }
-            host.spool_close(self.file[0])?;
-            host.spool_close(self.file[1])?;
-            *self = out;
+            *self = self.merge_pass(host)?;
             passes += 1;
         }
         host.log_merge_passes(passes)?;
@@ -213,6 +163,44 @@ impl VacRunStream {
             host.spool_rewind(self.file[0])?;
         }
         Ok(self.file[0])
+    }
+
+    /// Merges each run of one file with the run at the same position of the other.
+    fn merge_pass<H: VacSpoolHost>(&self, host: &mut H) -> Result<Self, H::Err> {
+        let mut out = Self { by_key: self.by_key, ..Default::default() };
+        let mut left = [0u64; 2];
+        let mut heads = [None, None];
+        for i in 0..2 {
+            host.spool_rewind(self.file[i])?;
+            left[i] = host.spool_len_items(self.file[i])?;
+            if left[i] > 0 {
+                heads[i] = Some(host.spool_read_item(self.file[i])?);
+                left[i] -= 1;
+            }
+        }
+        while heads.iter().any(Option::is_some) {
+            host.check_interrupts()?;
+            let mut in_run = [true; 2];
+            loop {
+                let pick = match [0, 1].map(|i| heads[i].as_ref().filter(|_| in_run[i])) {
+                    [None, None] => break,
+                    [Some(_), None] => 0,
+                    [None, Some(_)] => 1,
+                    [Some((_, a)), Some((_, b))] => usize::from(a.key.cmp_order(&b.key, self.by_key).is_gt()),
+                };
+                let Some((item, meta)) = heads[pick].take() else { break };
+                out.append(host, &item, meta.key)?;
+                if left[pick] > 0 {
+                    let next = host.spool_read_item(self.file[pick])?;
+                    left[pick] -= 1;
+                    in_run[pick] = meta.key.cmp_order(&next.1.key, self.by_key).is_le();
+                    heads[pick] = Some(next);
+                }
+            }
+        }
+        host.spool_close(self.file[0])?;
+        host.spool_close(self.file[1])?;
+        Ok(out)
     }
 }
 
@@ -222,14 +210,13 @@ fn build_stray_tree<H: VacSpoolHost>(
     tree_h: usize,
     first: u64,
     n: u64,
-    tmp: &mut [u8],
 ) -> Result<StrayRangeNode, H::Err> {
     let range = if n == 1 {
-        let m = host.spool_read_item(parts_sp, tmp)?;
+        let (_, m) = host.spool_read_item(parts_sp)?;
         StrayRangeNode { lo: m.key.lo, hi: m.key_hi, live: true }
     } else {
-        let l = build_stray_tree(host, parts_sp, tree_h, first, n / 2, tmp)?;
-        let r = build_stray_tree(host, parts_sp, tree_h, first + 2 * (n / 2) - 1, n - n / 2, tmp)?;
+        let l = build_stray_tree(host, parts_sp, tree_h, first, n / 2)?;
+        let r = build_stray_tree(host, parts_sp, tree_h, first + 2 * (n / 2) - 1, n - n / 2)?;
         StrayRangeNode::cover(l, r)
     };
     host.tree_write(tree_h, first + 2 * n - 2, range)?;
@@ -246,7 +233,6 @@ fn attach_stray_tree<H: VacSpoolHost>(
     first: u64,
     start: u64,
     n: u64,
-    tmp: &mut [u8],
 ) -> Result<StrayRangeNode, H::Err> {
     let root = first + 2 * n - 2;
     let mut range = host.tree_read(tree_h, root)?;
@@ -255,16 +241,16 @@ fn attach_stray_tree<H: VacSpoolHost>(
     }
     if n == 1 {
         host.spool_seek_item(parts_sp, start)?;
-        let mut m = host.spool_read_item(parts_sp, tmp)?;
+        let (item, mut m) = host.spool_read_item(parts_sp)?;
         if let Some((hxid, hgen, _, _)) = host_info {
             *attached += 1;
             m.key.xid = hxid;
             m.key.gen_id = hgen;
         }
-        grouped.append(host, tmp, m.key, m.key.xid, m.key.gen_id)?;
+        grouped.append(host, &item, m.key)?;
         range.live = false;
     } else {
-        let l = attach_stray_tree(host, parts_sp, tree_h, grouped, attached, host_info, first, start, n / 2, tmp)?;
+        let l = attach_stray_tree(host, parts_sp, tree_h, grouped, attached, host_info, first, start, n / 2)?;
         let r = attach_stray_tree(
             host,
             parts_sp,
@@ -275,7 +261,6 @@ fn attach_stray_tree<H: VacSpoolHost>(
             first + 2 * (n / 2) - 1,
             start + n / 2,
             n - n / 2,
-            tmp,
         )?;
         range = StrayRangeNode::cover(l, r);
     }
@@ -283,40 +268,37 @@ fn attach_stray_tree<H: VacSpoolHost>(
     Ok(range)
 }
 
-/// Runs `sift_vac_runs_finish` completely in safe Rust.
+/// Merges the runs into one, with each small part next to the larger part it overlaps.
 pub fn vac_runs_finish_engine<H: VacSpoolHost>(
     host: &mut H,
     mut runs: VacRunStream,
     mixed: bool,
-    item_size: usize,
 ) -> Result<usize, H::Err> {
-    let ordered = runs.finish_sort(host, item_size)?;
+    let ordered = runs.finish_sort(host)?;
     if !mixed {
         return Ok(ordered);
     }
     let mut strays = VacRunStream { by_key: true, ..Default::default() };
-    let mut tmp = vec![0u8; item_size];
     let n_ord = host.spool_len_items(ordered)?;
     for _ in 0..n_ord {
-        let m = host.spool_read_item(ordered, &mut tmp)?;
+        let (item, m) = host.spool_read_item(ordered)?;
         if m.nbytes < SIFT_COMPACT_STRAY_BYTES {
-            strays.append(host, &tmp, m.key, m.key.xid, m.key.gen_id)?;
+            strays.append(host, &item, m.key)?;
         }
     }
-    let parts_sp = strays.finish_sort(host, item_size)?;
+    let parts_sp = strays.finish_sort(host)?;
     let n = host.spool_len_items(parts_sp)?;
     let tree_h = host.tree_open(2 * n - 1)?;
-    let _ = build_stray_tree(host, parts_sp, tree_h, 0, n, &mut tmp)?;
+    let _ = build_stray_tree(host, parts_sp, tree_h, 0, n)?;
     host.spool_rewind(ordered)?;
     let mut grouped = VacRunStream::default();
     let mut attached = 0u64;
-    let mut host_buf = vec![0u8; item_size];
     for _ in 0..n_ord {
         host.check_interrupts()?;
-        let m = host.spool_read_item(ordered, &mut host_buf)?;
+        let (item, m) = host.spool_read_item(ordered)?;
         if m.nbytes >= SIFT_COMPACT_STRAY_BYTES {
             let prev = attached;
-            grouped.append(host, &host_buf, m.key, m.key.xid, m.key.gen_id)?;
+            grouped.append(host, &item, m.key)?;
             let _ = attach_stray_tree(
                 host,
                 parts_sp,
@@ -327,19 +309,18 @@ pub fn vac_runs_finish_engine<H: VacSpoolHost>(
                 0,
                 0,
                 n,
-                &mut tmp,
             )?;
             if attached != prev {
                 host.log_host_attached(m.key.gen_id, attached - prev)?;
             }
         }
     }
-    let _ = attach_stray_tree(host, parts_sp, tree_h, &mut grouped, &mut attached, None, 0, 0, n, &mut tmp)?;
+    let _ = attach_stray_tree(host, parts_sp, tree_h, &mut grouped, &mut attached, None, 0, 0, n)?;
     host.log_total_attached(n, attached)?;
     host.spool_close(ordered)?;
     host.spool_close(parts_sp)?;
     host.tree_close(tree_h)?;
-    grouped.finish_sort(host, item_size)
+    grouped.finish_sort(host)
 }
 
 // ============================================================================

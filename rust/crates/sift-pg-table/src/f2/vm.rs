@@ -1,13 +1,14 @@
 use crate::am::vm_clear_orphan::{CSiftVmOrphanSeen, sift_tbl_vm_orphan_clear, sift_tbl_vm_orphan_read};
 use crate::am::vm_recycle::{sift_tbl_vm_recycle_drain_runs, sift_tbl_vm_recycle_gen, sift_tbl_vm_recycle_resv_floor};
-use crate::common::{tbl_pg_ptr, tbl_pg_val};
+use crate::host::{sift_f2_step_budget, sift_maint_step_spent, sift_r3_l0_pace_pay_try};
+use crate::leaf::vac::row_id;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::ffi::CItemPointerData;
-use sift_abi::handles::SiftVmOrphanPrep;
-use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::vacuum::{VacuumIndexes, VacuumRel};
+use sift_pg_base::pg::{PgError, guard};
 use sift_pg_core::sys::common::CFullTransactionId;
+use sift_table_am::cache_util_engine::F2OrphanBatch;
 use sift_table_am::vm_plan::{SIFT_VM_WORDS_PER_PAGE, VmGapRange};
 use sift_table_am::vm_sweep::{
     SIFT_VM_LOCK_SLOTS, VmMetaSnap, VmOrphanPrep, VmOrphanSeen, VmOrphanSweepState, VmPartDescInfo, VmPartitionSnap,
@@ -163,50 +164,32 @@ unsafe extern "C" fn tid_emit_trampoline(ctx: *mut c_void, tid: u64) {
     let cb = unsafe { &mut *(ctx.cast::<&mut dyn FnMut(u64)>()) };
     cb(tid);
 }
-unsafe extern "C" fn reap_check_trampoline(ctx: *const c_void, ip: *const CItemPointerData) -> bool {
-    if ctx.is_null() || ip.is_null() {
-        return false;
-    }
-    let (sw, blk, off) = unsafe {
-        let p = &*ip;
-        (&*(ctx.cast::<VmOrphanSweepState>()), (u32::from(p.bi_hi) << 16) | u32::from(p.bi_lo), p.ip_posid)
-    };
-    sw.is_reaped(blk, off)
-}
-struct PgVmHost {
+struct PgVmHost<'a, 'i> {
     rel: *mut sift_abi::HostRel,
     ctx: *mut crate::leaf::vm::VmHostCtx,
-    indexes: *mut *mut c_void,
-    nindexes: c_int,
-    stats: *mut *mut c_void,
-    bstrategy: *mut c_void,
+    indexes: Option<&'i mut VacuumIndexes<'a>>,
 }
-impl PgVmHost {
-    fn io(&self, op: c_int, mut io: CVmIo) -> Result<CVmIo, SiftError> {
-        unsafe { sift_r3_vm_io_try(self.rel, self.ctx, op, &mut io) }?;
+impl<'a, 'i> PgVmHost<'a, 'i> {
+    fn io(&self, op: c_int, mut io: CVmIo) -> Result<CVmIo, PgError> {
+        // SAFETY: the table is open, and the context belongs to this host.
+        guard(|| unsafe { sift_r3_vm_io_try(self.rel, self.ctx, op, &raw mut io) })??;
         Ok(io)
     }
-    fn new(
-        rel: *mut sift_abi::HostRel,
-        indexes: *mut *mut c_void,
-        nindexes: c_int,
-        stats: *mut *mut c_void,
-        bstrategy: *mut c_void,
-    ) -> Result<Self, SiftError> {
-        let mut h = Self { rel, ctx: ptr::null_mut(), indexes, nindexes, stats, bstrategy };
+    fn new(rel: VacuumRel<'a>, indexes: Option<&'i mut VacuumIndexes<'a>>) -> Result<Self, PgError> {
+        let mut h = Self { rel: rel.as_raw(), ctx: ptr::null_mut(), indexes };
         h.ctx = h.io(1, CVmIo::default())?.p0.cast();
         Ok(h)
     }
-    fn env_flags(&self) -> Result<(bool, bool, bool, bool, usize), SiftError> {
+    fn env_flags(&self) -> Result<(bool, bool, bool, bool, usize), PgError> {
         let r = self.io(3, CVmIo::default())?;
         Ok((r.b0, r.b1, r.b2, r.b3, r.sz))
     }
-    fn misc_op(&self, sub: c_int, arg: u64) -> Result<(u64, bool), SiftError> {
+    fn misc_op(&self, sub: c_int, arg: u64) -> Result<(u64, bool), PgError> {
         let r = self.io(5, CVmIo { i0: sub, a: arg, ..Default::default() })?;
         Ok((r.b, r.b0))
     }
 }
-impl Drop for PgVmHost {
+impl Drop for PgVmHost<'_, '_> {
     fn drop(&mut self) {
         if !self.ctx.is_null() {
             unsafe { vm_ctx_end(self.ctx.cast()) };
@@ -214,8 +197,8 @@ impl Drop for PgVmHost {
         }
     }
 }
-impl VmSweepHost for PgVmHost {
-    type Err = SiftError;
+impl VmSweepHost for PgVmHost<'_, '_> {
+    type Err = PgError;
     fn vm_active(&mut self) -> Result<bool, Self::Err> {
         Ok(self.env_flags()?.0)
     }
@@ -233,15 +216,15 @@ impl VmSweepHost for PgVmHost {
         Ok(())
     }
     fn recycle_gen(&mut self) -> Result<u64, Self::Err> {
-        Ok(unsafe { sift_tbl_vm_recycle_gen(self.rel) })
+        guard(|| unsafe { sift_tbl_vm_recycle_gen(self.rel) })
     }
     fn orphan_read(&mut self) -> Result<VmOrphanSeen, Self::Err> {
-        let s = unsafe { sift_tbl_vm_orphan_read(self.rel) };
+        let s = guard(|| unsafe { sift_tbl_vm_orphan_read(self.rel) })?;
         Ok(VmOrphanSeen { orphans: s.orphans, swept: s.swept, made: s.made })
     }
     fn orphan_clear(&mut self, seen: VmOrphanSeen) -> Result<bool, Self::Err> {
         let cs = CSiftVmOrphanSeen { orphans: seen.orphans, swept: seen.swept, made: seen.made };
-        Ok(unsafe { sift_tbl_vm_orphan_clear(self.rel, cs) })
+        guard(|| unsafe { sift_tbl_vm_orphan_clear(self.rel, cs) })
     }
     fn mark_orphans(&mut self) -> Result<(), Self::Err> {
         let _ = self.misc_op(3, 0)?;
@@ -259,15 +242,14 @@ impl VmSweepHost for PgVmHost {
         })
     }
     fn recycle_drain_runs(&mut self) -> Result<(), Self::Err> {
-        unsafe { sift_tbl_vm_recycle_drain_runs(self.rel) };
-        Ok(())
+        guard(|| unsafe { sift_tbl_vm_recycle_drain_runs(self.rel) })
     }
     fn lease_floor(&mut self, limit: u64) -> Result<Option<u64>, Self::Err> {
         let (floor, ok) = self.misc_op(5, limit)?;
         Ok(ok.then_some(floor))
     }
     fn recycle_resv_floor(&mut self, mut floor: u64) -> Result<u64, Self::Err> {
-        unsafe { sift_tbl_vm_recycle_resv_floor(self.rel, &mut floor) };
+        guard(|| unsafe { sift_tbl_vm_recycle_resv_floor(self.rel, &mut floor) })?;
         Ok(floor)
     }
     fn lease_vblock_cursor(&mut self) -> Result<u64, Self::Err> {
@@ -372,24 +354,24 @@ impl VmSweepHost for PgVmHost {
         Ok(())
     }
     fn reap_indexes_tid_limit(&mut self) -> Result<u64, Self::Err> {
-        Ok(self.misc_op(9, self.nindexes.max(0) as u64)?.0)
+        Ok(self.misc_op(9, self.indexes.as_ref().map_or(0, |indexes| indexes.len() as u64))?.0)
     }
     fn reap_indexes(&mut self, limit: u64, sweep: &VmOrphanSweepState) -> Result<bool, Self::Err> {
-        Ok(self
-            .io(
-                14,
-                CVmIo {
-                    a: limit,
-                    i0: self.nindexes,
-                    p0: self.indexes.cast(),
-                    p1: self.stats.cast(),
-                    p2: self.bstrategy,
-                    cp0: (reap_check_trampoline as *const ()).cast(),
-                    cp1: core::ptr::from_ref(sweep).cast(),
-                    ..Default::default()
-                },
-            )?
-            .b0)
+        let Some(indexes) = &mut self.indexes else { return Ok(true) };
+        let mut admitted = F2OrphanBatch::new(limit);
+        let mut done = 0;
+        for at in 0..indexes.len() {
+            if sift_maint_step_spent(sift_f2_step_budget()) {
+                break;
+            }
+            indexes.delete_rows(at, &mut |block, offset| {
+                sweep.is_reaped(block, offset) && admitted.take(row_id(block, offset))
+            })?;
+            done = at + 1;
+        }
+        // SAFETY: the calling backend runs the VACUUM.
+        guard(|| unsafe { sift_r3_l0_pace_pay_try() })??;
+        Ok(done == indexes.len() && !admitted.deferred)
     }
     fn warn_incomplete(&mut self) -> Result<(), Self::Err> {
         self.io(15, CVmIo { i0: 1, ..Default::default() })?;
@@ -441,72 +423,26 @@ impl VmSweepHost for PgVmHost {
 pub extern "C" fn sift_vm_horizon_xid(fx: CFullTransactionId, next: CFullTransactionId) -> u32 {
     vm_horizon_xid(fx.value, next.value)
 }
-pub unsafe fn sift_tbl_vm_orphan_prep(
-    rel: *mut sift_abi::HostRel,
-    oldest: CFullTransactionId,
-    seen: *mut CVmOrphanSeen,
-) -> *mut c_void {
-    unsafe {
-        tbl_pg_ptr(rel, || {
-            let mut host = PgVmHost::new(rel, ptr::null_mut(), 0, ptr::null_mut(), ptr::null_mut())?;
-            let (seen_out, prep_opt) = vm_orphan_prep(&mut host, oldest.value)?;
-            if !seen.is_null() {
-                *seen = CVmOrphanSeen { orphans: seen_out.orphans, swept: seen_out.swept, made: seen_out.made };
-            }
-            Ok(match prep_opt {
-                Some(prep) => Box::into_raw(Box::new(prep)).cast(),
-                None => ptr::null_mut(),
-            })
-        })
-    }
-}
-pub unsafe extern "C" fn sift_tbl_vm_orphan_prep_reaped(
-    itemptr: *mut sift_abi::ffi::CItemPointerData,
-    prep: *const SiftVmOrphanPrep,
-) -> bool {
-    if itemptr.is_null() || prep.is_null() {
-        return false;
-    }
-    let (p, ip) = unsafe { (&*(prep.cast::<VmOrphanPrep>()), &*(itemptr)) };
-    let blk = (u32::from(ip.bi_hi) << 16) | u32::from(ip.bi_lo);
-    p.sweep.is_reaped(blk, ip.ip_posid)
-}
-pub unsafe fn sift_tbl_vm_orphan_prep_complete(prep: *const VmOrphanPrep) -> bool {
-    if prep.is_null() {
-        return false;
-    }
-    unsafe { (*(prep)).complete }
-}
-pub unsafe fn sift_tbl_vm_orphan_prep_free(prep: *mut VmOrphanPrep) {
-    unsafe { sift_pg_base::guard::drop_raw_box(prep) };
+/// Finds the index entries that may point to no row, as they were when `VmOrphanSeen` was read.
+pub fn orphan_prep(rel: VacuumRel<'_>, oldest: u64) -> Result<(VmOrphanSeen, Option<VmOrphanPrep>), PgError> {
+    vm_orphan_prep(&mut PgVmHost::new(rel, None)?, oldest)
 }
 #[derive(Copy, Clone, Debug)]
 pub struct VmVacuumOpts {
-    pub oldest: CFullTransactionId,
-    pub freeze: CFullTransactionId,
-    pub indexes: *mut *mut sift_abi::HostRel,
-    pub nindexes: c_int,
-    pub stats: *mut *mut sift_abi::handles::IndexBulkDeleteResult,
-    pub bstrategy: *mut sift_abi::handles::BufferAccessStrategyData,
+    pub oldest: u64,
+    pub freeze: u64,
     pub already_swept: bool,
-    pub seen: CVmOrphanSeen,
+    pub seen: VmOrphanSeen,
     pub skip_indexes: bool,
 }
-pub unsafe fn sift_tbl_vm_vacuum_opts(rel: *mut sift_abi::HostRel, opts: VmVacuumOpts) -> bool {
-    let VmVacuumOpts { oldest, freeze, indexes, nindexes, stats, bstrategy, already_swept, seen, skip_indexes } = opts;
-    unsafe {
-        tbl_pg_val(rel, || {
-            let seen_v = VmOrphanSeen { orphans: seen.orphans, swept: seen.swept, made: seen.made };
-            let mut host = PgVmHost::new(rel, indexes.cast(), nindexes, stats.cast(), bstrategy.cast())?;
-            vm_vacuum_opts(
-                &mut host,
-                oldest.value,
-                freeze.value,
-                nindexes.max(0) as usize,
-                already_swept,
-                seen_v,
-                skip_indexes,
-            )
-        })
-    }
+/// Marks the pages whose rows everyone sees. Returns whether no index entry without a row is left.
+pub fn vacuum_map<'a>(
+    rel: VacuumRel<'a>,
+    indexes: &mut VacuumIndexes<'a>,
+    opts: VmVacuumOpts,
+) -> Result<bool, PgError> {
+    let VmVacuumOpts { oldest, freeze, already_swept, seen, skip_indexes } = opts;
+    let count = indexes.len();
+    let mut host = PgVmHost::new(rel, Some(indexes))?;
+    vm_vacuum_opts(&mut host, oldest, freeze, count, already_swept, seen, skip_indexes)
 }

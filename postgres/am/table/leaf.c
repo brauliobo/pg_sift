@@ -65,9 +65,7 @@ typedef struct F2ScanShell {
 	void *rs;
 } F2ScanShell;
 StaticAssertDecl(offsetof(F2ScanShell, ops) == offsetof(SiftTblScanHeader, ops), "scan shell header");
-#define sift_tbl_vm_clear_release_cb ((void (*)(bool is_top)) sift_vtbl_table_host_pg[65])
-#define sift_rs_f2_vac_batch_drain ((void (*)(void *b, int max_off, void (*emit) (void *, BlockNumber, const OffsetNumber *, int), void *ctx)) sift_vtbl_table_host_pg[16])
-#define sift_rs_f2_vac_relstats_dirty ((bool (*)(int32 cp, float4 ct, int32 cv, int32 cf, TransactionId cx, BlockNumber np, double nt, BlockNumber nv, BlockNumber nf, bool h18, TransactionId nx, MultiXactId nm, bool mp)) sift_vtbl_table_host_pg[17])
+#define sift_tbl_vm_clear_release_cb ((void (*)(bool is_top)) sift_vtbl_table_host_pg[63])
 F2_LEAF(void, sift_f2_pg_misc_op, (SiftF2PgIo *io)) {
 	if (io->a == 0)
 		SIFT_POINT((const char *) io->cp0);
@@ -110,24 +108,6 @@ static void f2_vmc_rel_cb(ResourceReleasePhase ph, bool isCommit, bool isTopLeve
 	if (ph == RESOURCE_RELEASE_BEFORE_LOCKS && (isTopLevel || !isCommit))
 		sift_tbl_vm_clear_release_cb(isTopLevel);
 }
-typedef struct F2ReapCtx {
-	TidStore *ts;
-	bool (*check) (const void *, const ItemPointerData *);
-	const void *ctx;
-	const SiftVmOrphanPrep *prep;
-	SiftVacOrphanBatch *batch;
-} F2ReapCtx;
-static bool f2_reap_cb(ItemPointer ip, void *st) {
-	F2ReapCtx *r = (F2ReapCtx *) st;
-	if (r->check)
-		return r->check(r->ctx, ip) && sift_tbl_vacuum_orphan_batch_take(r->batch, ip);
-	return TidStoreIsMember(r->ts, ip) || (sift_tbl_vm_orphan_prep_reaped(ip, r->prep) && sift_tbl_vacuum_orphan_batch_take(r->batch, ip));
-}
-static void f2_idx_bulk_del(Relation heap, Relation idx, BufferAccessStrategy bs, IndexBulkDeleteResult **slot, F2ReapCtx *rp) {
-	IndexVacuumInfo iv = {.index = idx, .heaprel = heap, .estimated_count = true, .message_level = DEBUG2, .strategy = bs};
-	*slot = index_bulk_delete(&iv, *slot, f2_reap_cb, rp);
-}
-static void f2_vc_emit_blk_cb(void *ctx, BlockNumber b, const OffsetNumber *offs, int n) { TidStoreSetBlockOffsets((TidStore *) ctx, b, (OffsetNumber *) offs, n); }
 static void f2_ddl_idx_exprs(Relation i, AttrNumber a, Bitmapset **bs) {
 	bool n;
 	Datum e = SysCacheGetAttr(INDEXRELID, i->rd_indextuple, a, &n);
@@ -679,70 +659,6 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 					 : io->a == 3 ? (void *) GetMemoryChunkContext(io->p2)
 					 : io->a == 5 ? (void *) SnapshotSelf
 								  : (void *) SnapshotAny;
-		else if (op == 210 && io->a == 0) {
-			TidStore *ts = TidStoreCreateLocal((Size) io->u0, true);
-			sift_rs_f2_vac_batch_drain(io->p4, MaxHeapTuplesPerPage, f2_vc_emit_blk_cb, ts);
-			io->p1 = ts;
-		} else if (op == 210 && io->a == 1) {
-			F2ReapCtx rp = {.ts = (TidStore *) io->p4, .prep = (const SiftVmOrphanPrep *) io->cp0, .batch = (SiftVacOrphanBatch *) io->p3};
-			f2_idx_bulk_del(rel, (Relation) io->p1, (BufferAccessStrategy) io->cp1, (IndexBulkDeleteResult **) io->p2, &rp);
-		} else if (op == 210)
-			TidStoreDestroy((TidStore *) io->p1);
-		else if (op == 211) {
-			const struct VacuumParams *params = (const struct VacuumParams *) io->cp0;
-			struct VacuumCutoffs *cut = (struct VacuumCutoffs *) io->p1;
-			io->b0 = vacuum_get_cutoffs(rel, params, cut);
-			io->a = cut->OldestXmin;
-			io->b = cut->FreezeLimit;
-			io->c = cut->OldestMxact;
-			io->b1 = VacuumFailsafeActive || vacuum_xid_failsafe_check(cut);
-			io->b2 = (params->options & VACOPT_VERBOSE) != 0;
-			io->u0 = ((uint64) (params->truncate == VACOPTVALUE_ENABLED)) | (((uint64) (params->index_cleanup == VACOPTVALUE_DISABLED)) << 1);
-		} else if (op == 212) {
-			VacuumFailsafeActive = io->b0;
-			if (io->b0)
-				VacuumCostActive = false;
-			else if (!io->b1)
-				VacuumUpdateCosts();
-		} else if (op == 213 && io->b0) {
-			int ni = 0;
-			Relation *idxs = NULL;
-			vac_open_indexes(rel, RowExclusiveLock, &ni, &idxs);
-			io->a = (uint32) ni;
-			io->p1 = idxs;
-			io->p2 = palloc0_array(IndexBulkDeleteResult *, Max(ni, 1));
-		} else if (op == 213)
-			vac_close_indexes((int) io->a, (Relation *) io->p1, NoLock);
-		else if (op == 214) {
-			IndexVacuumInfo iv = {.index = (Relation) io->p1, .heaprel = rel, .estimated_count = true, .message_level = DEBUG2, .strategy = (BufferAccessStrategy) io->cp0, .num_heap_tuples = (double) io->u0};
-			IndexBulkDeleteResult **slot = (IndexBulkDeleteResult **) io->p2;
-			*slot = index_vacuum_cleanup(&iv, *slot);
-		} else if (op == 216 && io->b0)
-			io->b1 = ConditionalLockRelation(rel, AccessExclusiveLock);
-		else if (op == 216)
-			UnlockRelation(rel, AccessExclusiveLock);
-		else if (op == 217) {
-			Form_pg_class fm = rel->rd_rel;
-			bool fz = false, mz = false, mp = MultiXactIdIsValid(io->c) && MultiXactIdPrecedes(fm->relminmxid, io->c);
-			if (!io->b0 || sift_rs_f2_vac_relstats_dirty(fm->relpages, fm->reltuples, fm->relallvisible,
-														 sift_class_relallfrozen(fm), fm->relfrozenxid, io->a,
-														 (double) io->u0, (uint32) io->u1, (uint32) (io->u1 >> 32),
-														 PG_VERSION_NUM >= 180000, io->b, io->c, mp))
-				sift_vac_update_relstats(rel, io->b0 ? io->a : fm->relpages,
-										 io->b0 ? (double) io->u0 : fm->reltuples,
-										 io->b0 ? (uint32) io->u1 : fm->relallvisible,
-										 io->b0 ? (uint32) (io->u1 >> 32) : sift_class_relallfrozen(fm),
-										 fm->relhasindex, io->b, io->c, &fz, &mz, false);
-			if (io->b0)
-				sift_pgstat_report_vacuum(rel, (PgStat_Counter) io->u0, (PgStat_Counter) io->u2, GetCurrentTimestamp());
-		} else if (op == 218 && io->a == 1)
-			sift_f2_vacuum_progress_total(rel);
-		else if (op == 218 && io->a == 5)
-			pgstat_progress_update_param(PROGRESS_VACUUM_HEAP_BLKS_VACUUMED, io->i0);
-		else if (op == 218 && io->a == 7)
-			sift_f2_table_trace_begin((SiftF2TableTrace *) io->p1, rel);
-		else if (op == 218 && io->a == 8)
-			sift_f2_say_table_vacuum((SiftF2TableTrace *) io->p1, rel, (int) io->b, io->u0, (int) io->c, (double) io->u1, (double) io->u2);
 		else if (op == 219)
 			io->p1 = sift_manifest_publish_lock(rel, LW_SHARED).lock;
 		else if (op == 222)
@@ -798,9 +714,6 @@ F2_LEAF(SiftStatus, sift_f2_pg_c_op_try, (int op, SiftF2PgIo *io, SiftErrBuf *er
 				BlockNumber av = 0, af = 0;
 				visibilitymap_count(rel, &av, &af);
 				io->u2 = ((uint64) af << 32) | (uint64) av;
-			} else if (io->a == 12) {
-				F2ReapCtx rp = {.check = (bool (*) (const void *, const ItemPointerData *)) io->cp0, .ctx = io->cp1, .batch = (SiftVacOrphanBatch *) io->p2};
-				f2_idx_bulk_del(rel, (Relation) io->p1, (BufferAccessStrategy) (uintptr_t) io->u0, (IndexBulkDeleteResult **) (uintptr_t) io->u1, &rp);
 			} else if (io->a == 13)
 				ereport(WARNING, (errmsg("the visibility map of \"%s\" is left as it was: the parts take more memory than this VACUUM has", RelationGetRelationName(rel)), errhint("Raise maintenance_work_mem.")));
 			else if (io->a == 14)

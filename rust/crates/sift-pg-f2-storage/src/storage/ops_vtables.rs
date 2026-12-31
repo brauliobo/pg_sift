@@ -53,7 +53,6 @@ pub static sift_col_host_ops: CSiftF2HostOps = CSiftF2HostOps {
     build_col_map: None,
     reclaim_dead_blobs: None,
     release_wide_ref: None,
-    on_vacuum_dead_tids: None,
     filter_granule_vis: Some(host_fb::sift_rs_cd_host_filter_vis),
     needs_heap_vet: Some(host_fb::sift_rs_cd_host_needs_vet),
     read_wide_blob: None,

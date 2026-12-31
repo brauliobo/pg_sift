@@ -4,7 +4,6 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::handles::FormDataPgAttribute;
-use sift_pg_core::sys::common::CFullTransactionId;
 macro_rules! slot_vac_tramp {
     (out $($(#[$attr:meta])* $name:ident($($arg:ident: $ty:ty),* $(,)?) [rel = $rel:expr] -> ($ret:ty, $def:expr) => |$out:ident| $body:expr;)*) => {
         $(
@@ -37,7 +36,6 @@ slot_vac_tramp! { void
     sift_tbl_f2_index_fetch_reset(data: *mut sift_abi::handles::IndexFetchTableData) [rel = fetch_rel(data.cast()).cast()] => crate::leaf::slot_fetch::ft_index_reset_try(data.cast());
     #[unsafe(no_mangle)]
     sift_tbl_f2_index_fetch_end(data: *mut sift_abi::handles::IndexFetchTableData) [rel = fetch_rel(data.cast()).cast()] => crate::leaf::slot_fetch::ft_index_end_try(data.cast());
-    sift_tbl_f2_vacuum_dead_tids(vc: *mut crate::leaf::vac::VacCtx, tids: *const u64, ntids: u32) [rel = ptr::null_mut()] => crate::leaf::vac::vac_dead_tids_try(vc, tids, ntids);
 }
 
 pub unsafe extern "C" fn sift_tbl_f2_index_fetch_begin_rs(
@@ -108,66 +106,6 @@ pub unsafe fn sift_tbl_f2_store_locked_row(
     unsafe {
         crate::common::tbl_pg_out(rel, false, |out| {
             crate::f2::slot_fetch::sift_rs_tbl_f2_store_locked_row(rel, store, loc, slot, out)
-        })
-    }
-}
-pub unsafe fn sift_vac_needs_compaction(
-    d: *const c_void,
-    target: CFullTransactionId,
-    dead_scale: f64,
-    keep_dead: bool,
-) -> bool {
-    // SAFETY: caller passes valid part descriptor pointer.
-    unsafe { crate::f2::vacuum::sift_rs_vac_needs_compaction(d, target.value, dead_scale, keep_dead) }
-}
-pub use crate::f2::vacuum::sift_rs_vac_part_mem as sift_vac_part_mem;
-pub fn sift_vac_cutoff_fx(next: CFullTransactionId, xid: u32) -> CFullTransactionId {
-    CFullTransactionId { value: crate::f2::vacuum::sift_rs_vac_cutoff_fx(next.value, xid) }
-}
-pub unsafe fn sift_vac_stage_run_c(
-    rel: *mut sift_abi::HostRel,
-    ctx: *mut c_void,
-    left: *mut u64,
-    plan: *mut bool,
-    deferred: *mut bool,
-) -> bool {
-    // SAFETY: caller passes valid relation and vacuum stage context.
-    unsafe {
-        crate::common::tbl_pg_out(rel, false, |out| {
-            crate::f2::vacuum::sift_rs_vac_stage_run(ctx, left, plan, deferred, out)
-        })
-    }
-}
-pub unsafe fn sift_vac_settle_run_c(
-    rel: *mut sift_abi::HostRel,
-    ctx: *mut c_void,
-    keep_dead: bool,
-    left: *mut u64,
-) -> bool {
-    // SAFETY: caller passes valid relation and vacuum settle context.
-    unsafe {
-        crate::common::tbl_pg_out(rel, false, |out| {
-            crate::f2::vacuum::sift_rs_vac_settle_run(ctx, keep_dead, left, out)
-        })
-    }
-}
-pub unsafe fn sift_tbl_f2_vacuum_run_c(rel: *mut sift_abi::HostRel, ctx: *mut c_void) {
-    // SAFETY: caller passes valid relation and vacuum context.
-    unsafe { crate::common::tbl_pg_void(rel, || crate::f2::vacuum::sift_rs_tbl_f2_vacuum_run(ctx)) }
-}
-pub unsafe fn sift_vac_runs_finish_rs(
-    pool: *mut c_void,
-    file0: *mut c_void,
-    file1: *mut c_void,
-    runs_n: u32,
-    by_key: bool,
-    mixed: bool,
-    item_size: usize,
-) -> *mut c_void {
-    // SAFETY: caller passes valid vacuum runs pool and file handles.
-    unsafe {
-        crate::common::tbl_pg_val(ptr::null_mut(), || {
-            crate::f2::vac_dml_scan::sift_rs_f2_vac_runs_finish(pool, [file0, file1], runs_n, by_key, mixed, item_size)
         })
     }
 }
