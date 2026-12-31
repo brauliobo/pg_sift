@@ -458,3 +458,18 @@ fn time_groups_cover_the_window_in_its_grain() {
     let shift = Interval { months: 12, ..Interval::default() };
     assert_eq!(time_groups(&january, GRAIN_MONTH, shift, TimeType::Date), Some(vec![366]));
 }
+
+#[test]
+fn an_upper_bound_admits_times_up_to_its_last_microsecond() {
+    let cases = [
+        (TimeType::Date, 3, false, Some(3 * DAY - 1)),
+        (TimeType::Date, 3, true, Some(4 * DAY - 1)),
+        (TimeType::Date, i64::from(i32::MAX), true, None),
+        (TimeType::TimestampTz, 50, false, Some(49)),
+        (TimeType::Timestamp, 50, true, Some(50)),
+        (TimeType::Timestamp, i64::MIN, false, None),
+    ];
+    for (time, value, inclusive, last) in cases {
+        assert_eq!(time.last_micros(value, inclusive), last, "{time:?} {value} {inclusive}");
+    }
+}

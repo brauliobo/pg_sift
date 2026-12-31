@@ -2,12 +2,13 @@ use super::two_level::{
     AP_RTE_CTE, AP_RTE_RELATION, ST_BOOLEXPR, ST_NULLTEST, ST_RTREF, ST_VAR, addr_ptr, ptr_addr,
     query_plain_select_shape,
 };
-use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg, CSiftScopeOpsPrefix};
-use crate::plan::scope::keys_cube::keys::any_sublink_lhs;
+use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg};
+use crate::plan::scope::match_driver::{bind_leg, open_legs, single_pairs};
+use crate::plan::scope::matching::arms::any_sublink_lhs;
 use crate::plan::scope::matching::pairs::{cte_query, joined_by_member};
 use crate::plan::scope::periods::cover::table_col_is_unique;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::{cat, nodes};
+use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{list_len, list_nth, rte_fetch, strip_relabel, tag};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::union_probe::sift_agg_scope_match_union_probe;
@@ -51,7 +52,7 @@ pub(super) fn plain_single_rel_select(q: *mut sift_abi::PgNode) -> Result<Option
     }
     let shape = scope_pg::query_shape(q)?;
     let fl = nodes::fromexpr_fromlist_fields(shape[2])?;
-    let fromlist = ptr_addr(fl.0);
+    let fromlist = fl.0;
     if list_len(fromlist)? != 1 {
         return Ok(None);
     }
@@ -136,8 +137,8 @@ pub(super) fn extract_mat_cte_sublinks_ex(
                 }
                 continue;
             }
-            let sl = scope_pg::node_fields(q, 0, 16)?;
-            if sl[3] == 0 || sl[1] == 0 {
+            let (_, _, select) = nodes::sublink(q);
+            if select.is_null() {
                 if !allow_extra_quals {
                     return Ok(None);
                 }
@@ -147,7 +148,7 @@ pub(super) fn extract_mat_cte_sublinks_ex(
                 cand_att = att;
             }
             if att == cand_att {
-                sublinks.push(addr_ptr(sl[1]));
+                sublinks.push(select);
             } else if !allow_extra_quals {
                 return Ok(None);
             }
@@ -211,12 +212,8 @@ pub(super) unsafe fn try_match_twoscope_mat_cte(cand: *mut CScopePlan, ord: i32)
         if sublinks.len() != 2 {
             return Ok(false);
         }
-        let owner = if pl.summary.is_null() { pl.irel } else { pl.summary };
-        let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
-        let nlegs = crate::plan::pb::core::scope_legs_rs(owner.cast(), ord, legs.as_mut_ptr().cast()).unwrap_or(0);
-        if nlegs != 1
-            || crate::plan::host::scope::summary::spec_pairs_multiset(owner.cast(), ord as u64).map_or(true, |r| r != 0)
-        {
+        let (legs, nlegs) = open_legs(pl, ord)?;
+        if nlegs != 1 || !single_pairs(pl, ord)? {
             return Ok(false);
         }
         let mut matched: Option<(*mut sift_abi::PgNode, u32, i32, i64)> = None;
@@ -236,19 +233,7 @@ pub(super) unsafe fn try_match_twoscope_mat_cte(cand: *mut CScopePlan, ord: i32)
         let Some((primary_sub, cix, cord, ckey)) = matched else {
             return Ok(false);
         };
-        let ops = &*pl.scope.cast::<CSiftScopeOpsPrefix>();
-        let lay_ok = if !pl.summary.is_null() {
-            ops.derived_layout.is_some_and(|f| f(pl.irel.cast(), pl.summary.cast(), &mut pl.layout))
-        } else {
-            ops.layout.is_some_and(|f| f(pl.irel.cast(), ord, &mut pl.layout))
-        };
-        if !lay_ok {
-            return Ok(false);
-        }
-        pl.spec.summary_gen = pl.layout.summary_gen;
-        pl.leg = legs[0];
-        pl.spec.key_type = cat::tail::attribute_type(u64::from(pl.leg.rel), pl.leg.key as u64)?[0] as u32;
-        if !ops.key_codes.is_some_and(|f| f(pl.spec.key_type, pl.spec.key_type)) {
+        if !bind_leg(pl, &legs[0], ord)? {
             return Ok(false);
         }
         pl.pairs_query = primary_sub.cast();
@@ -259,7 +244,7 @@ pub(super) unsafe fn try_match_twoscope_mat_cte(cand: *mut CScopePlan, ord: i32)
         pl.spec.cover_scope_ix = cix;
         pl.spec.cover_scope_ord = cord;
         pl.spec.cover_key = ckey;
-        let fk = fact_attno(cand, pl.layout.member_col)?;
+        let fk = fact_attno(pl, pl.layout.member_col)?;
         if !joined_by_member(cand, fk)? {
             return Ok(false);
         }

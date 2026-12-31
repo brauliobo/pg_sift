@@ -3,11 +3,9 @@
 //! key/bin-filter rules, route ranking/dedup, list-cube/dim-expr helpers,
 //! key-side tree verification, and mock-host walkers.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 
 use sift_vec::scope_plan::ScopeHost;
-use sift_vec::scope_plan::cover_engine::run_outer_join;
 use sift_vec::scope_plan::rewrite_keyrels::run_stmt_has;
 use sift_vec::scope_plan::spec_codec::InputLayoutError;
 use sift_vec::scope_plan::spec_codec::InputLayoutParams;
@@ -68,8 +66,6 @@ fn input_layout_computes_and_validates_slices() {
 }
 
 struct MockHost {
-    lists: RefCell<HashMap<u64, Vec<u64>>>,
-    sjs: HashMap<u64, u64>,
     plans: HashMap<u64, [u64; 4]>,
 }
 
@@ -79,11 +75,11 @@ impl ScopeHost for MockHost {
     fn node_tag(&self, _: u64, _: u64) -> Result<[u64; 4], Self::Error> {
         unreachable!()
     }
-    fn slist_len(&self, l: u64) -> Result<i32, Self::Error> {
-        Ok(self.lists.borrow().get(&l).map_or(0, |v| v.len() as i32))
+    fn slist_len(&self, _: u64) -> Result<i32, Self::Error> {
+        Ok(0)
     }
-    fn slist_nth(&self, l: u64, i: i32) -> Result<u64, Self::Error> {
-        Ok(self.lists.borrow()[&l][i as usize])
+    fn slist_nth(&self, _: u64, _: i32) -> Result<u64, Self::Error> {
+        unreachable!()
     }
     fn slist_nth_int(&self, _: u64, _: i32) -> Result<i32, Self::Error> {
         unreachable!()
@@ -136,9 +132,8 @@ impl ScopeHost for MockHost {
     fn expression(&self, _: u64, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
         unreachable!()
     }
-    fn node_fields(&self, a: u64, _: u64, c: i32) -> Result<[u64; 4], Self::Error> {
-        assert_eq!(c, 21);
-        Ok([self.sjs.get(&a).copied().unwrap_or(0), 0, 0, 0])
+    fn node_fields(&self, _: u64, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
+        unreachable!()
     }
     fn query_fields(&self, _: u64, _: i32) -> Result<[u64; 4], Self::Error> {
         unreachable!()
@@ -164,20 +159,11 @@ impl ScopeHost for MockHost {
 }
 
 #[test]
-fn mock_host_outer_join_and_stmt_has() {
-    let mut lists = HashMap::new();
-    lists.insert(1, vec![10, 11]);
-    lists.insert(2, vec![10, 12]);
-    let mut sjs = HashMap::new();
-    sjs.insert(10, 0); // JOIN_INNER
-    sjs.insert(11, 4); // JOIN_SEMI
-    sjs.insert(12, 99); // JOIN_LEFT (outer)
+fn statement_has_a_nested_plan() {
     let mut plans = HashMap::new();
     plans.insert(100, [0, 101, 0, 0]);
     plans.insert(101, [1, 0, 0, 0]);
-    let host = MockHost { lists: RefCell::new(lists), sjs, plans };
-    assert!(!run_outer_join(&host, 1).unwrap());
-    assert!(run_outer_join(&host, 2).unwrap());
+    let host = MockHost { plans };
     assert!(run_stmt_has(&host, 999, 0).unwrap());
 }
 

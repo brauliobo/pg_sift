@@ -245,6 +245,12 @@ pub struct CScopeSpec {
     pub lc_filters: [CScopeListCubeFilter; SCOPE_MAX_LC_FILTERS_C],
     pub lc_filter_vals: *mut sift_abi::PgList,
 }
+impl CScopePlan {
+    /// The relation that holds the scopes: the summary index, or the index of the facts.
+    pub fn owner(&self) -> *mut sift_abi::HostRel {
+        if self.summary.is_null() { self.irel } else { self.summary }
+    }
+}
 impl CScopeSpec {
     /// The strategies of the lower and of the upper bounds of each period.
     pub fn bounds(&self) -> (&[c_int], &[c_int]) {
@@ -263,7 +269,7 @@ impl CScopeSpec {
 sift_pg_base::from_zeros!(CScopeSpec);
 /// C-ABI mirror of `ScopePlan` (`src/agg/star/ffi.h`).
 #[repr(C)]
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct CScopePlan {
     pub scope: *const c_void,
     pub ops: *const c_void,

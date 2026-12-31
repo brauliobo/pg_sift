@@ -6,7 +6,7 @@ use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeUnionProbe};
 use crate::plan::consts::{OID_INT2, OID_INT4, OID_INT8};
 use crate::plan::host::scope::summary;
 use crate::plan::join::lookup_found::CSiftConnKeys;
-use crate::plan::scope::match_driver::sift_agg_scope_match_two_paths;
+use crate::plan::scope::match_driver::match_two_paths;
 use crate::plan::scope::matching::{key_clause, pred_implied, scope_quals};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
@@ -317,43 +317,39 @@ pub fn union_try_match_ix(
     scope_am: u32,
     ix_oid: u32,
 ) -> Result<Option<(i32, i64, u32, u32)>, SiftError> {
-    unsafe {
-        let ix = cat::cat_ap_relation_open(u64::from(ix_oid))?;
-        if ix.is_null() {
-            return Ok(None);
-        }
-        let meta = cat::tail::relation_shape(ix)?;
-        let mut out = None;
-        if (meta.1 as u8) == b'i' && meta.0 as u32 == scope_am && (meta.2 & 1) != 0 {
-            let nspecs = summary::spec_count(ix)? as i32;
-            let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
-            for ord in 0..nspecs {
-                let nlegs = summary::scope_legs(ix, ord as u64, legs.as_mut_ptr().cast())? as i32;
-                if nlegs != 2 {
-                    continue;
-                }
-                let mut why = ptr::null();
-                let matched = sift_agg_scope_match_two_paths(subq.cast(), legs.as_ptr(), true, &mut why);
-                if matched.is_null() {
-                    continue;
-                }
-                let Some((kv, kty)) = extract_union_key_const(matched.cast(), &legs[0])? else {
-                    continue;
-                };
-                if legs[0].btree == 0
-                    || legs[1].btree == 0
-                    || legs[1].via_rel == 0
-                    || union_find_rev_idx(legs[1].via_rel, legs[1].via_member, legs[1].via_pred.cast())? == 0
-                {
-                    continue;
-                }
-                out = Some((ord, kv, kty, legs[1].via_rel));
-                break;
-            }
-        }
-        let _ = cat::relation_close(ix)?;
-        Ok(out)
+    let ix = cat::cat_ap_relation_open(u64::from(ix_oid))?;
+    if ix.is_null() {
+        return Ok(None);
     }
+    let meta = cat::tail::relation_shape(ix)?;
+    let mut out = None;
+    if (meta.1 as u8) == b'i' && meta.0 as u32 == scope_am && (meta.2 & 1) != 0 {
+        let nspecs = summary::spec_count(ix)? as i32;
+        let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
+        for ord in 0..nspecs {
+            let nlegs = summary::scope_legs(ix, ord as u64, legs.as_mut_ptr().cast())? as i32;
+            if nlegs != 2 {
+                continue;
+            }
+            let Ok(matched) = match_two_paths(subq.cast_mut().cast(), &legs, true)? else {
+                continue;
+            };
+            let Some((kv, kty)) = extract_union_key_const(matched.cast(), &legs[0])? else {
+                continue;
+            };
+            if legs[0].btree == 0
+                || legs[1].btree == 0
+                || legs[1].via_rel == 0
+                || union_find_rev_idx(legs[1].via_rel, legs[1].via_member, legs[1].via_pred.cast())? == 0
+            {
+                continue;
+            }
+            out = Some((ord, kv, kty, legs[1].via_rel));
+            break;
+        }
+    }
+    let _ = cat::relation_close(ix)?;
+    Ok(out)
 }
 fn is_rel_var(expr: u64, rti: i32, attno: i16) -> Result<bool, SiftError> {
     if expr == 0 || tag(expr)? != 1 {

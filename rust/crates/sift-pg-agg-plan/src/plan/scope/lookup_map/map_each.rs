@@ -28,7 +28,7 @@ pub(crate) fn single_func_rte(
 pub fn fn_rel_path(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *const sift_abi::PgNode,
-    p: *const CScopePlan,
+    plan: Option<&CScopePlan>,
     allow_join: bool,
     want_recordset: bool,
     col_out: Option<&mut i32>,
@@ -70,8 +70,8 @@ pub fn fn_rel_path(
         return Ok(false);
     }
     let mut col = 0i32;
-    if !p.is_null() {
-        col = index_col(p, u2p(var))?;
+    if let Some(plan) = plan {
+        col = index_col(plan, u2p(var))?;
         if col < 1 {
             return Ok(false);
         }
@@ -384,20 +384,21 @@ pub fn map_prepare_cands(
 ) -> Result<bool, SiftError> {
     unsafe {
         let pl = &mut *p;
-        let mut map_path = 0u64;
+        let (mut map_path, mut map_col, mut map_is_text) = (0u64, 0i32, false);
         if !fn_rel_path(
             pl.root,
             pl.map_rel.cast_const().cast(),
-            p,
+            Some(pl),
             pl.nlookup_rels > 0,
             false,
-            Some(&mut pl.map_col),
-            Some(&mut pl.map_is_text),
+            Some(&mut map_col),
+            Some(&mut map_is_text),
             Some(&mut map_path),
             None,
         )? {
             return Ok(false);
         }
+        (pl.map_col, pl.map_is_text) = (map_col, map_is_text);
         let Some(want_path) = expected_path(p, pl.map_col, map_path, ".*")? else {
             return Ok(false);
         };

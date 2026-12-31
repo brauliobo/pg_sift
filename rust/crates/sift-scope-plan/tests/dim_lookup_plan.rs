@@ -1,4 +1,4 @@
-//! Unit tests for `sift_scope_plan::{join_graph, dim_core, map_each_core, lookup_core, plan_core, match_core, scope_drivers}`.
+//! Unit tests for `sift_scope_plan::{join_graph, dim_core, map_each_core, lookup_core, plan_core, match_core}`.
 
 use sift_scope_plan::dim::DimAggCheck;
 use sift_scope_plan::dim::DimFilterPack;
@@ -55,10 +55,6 @@ use sift_scope_plan::match_core::{
 use sift_scope_plan::plan_core::{
     compile_agg_arg_ok, encode_dim_join_filter, measure_json_retry_cast, measure_json_store_ok, order_like_target_perm,
     rows_counted_ok, summary_shape_ok, topk_refusal_why, topk_shape_ok, validate_summary_target, validate_topk_tie,
-};
-use sift_scope_plan::scope_drivers::{
-    MultiRelTryHost, ScopeCandidateHost, ScopeCompileMode, ScopePlanHost, drive_compile_relation,
-    drive_multi_rel_pair_search, drive_upper_paths,
 };
 
 #[test]
@@ -292,7 +288,7 @@ fn dim_map_lookup_cores() {
 }
 
 #[test]
-fn plan_match_and_driver_state_machines() {
+fn plan_and_match_rules() {
     assert!(compile_agg_arg_ok(2, false, false, true, 1700));
     assert!(!compile_agg_arg_ok(2, true, true, true, 701));
     assert!(rows_counted_ok(6, true, false, false, false, true));
@@ -359,131 +355,4 @@ fn plan_match_and_driver_state_machines() {
     assert_eq!(check_union_arms_why(2, 2, true, true, false), Some(WHY_ARMS_DIFF_KEYS));
     assert_eq!(classify_refuse_form(false, 2, true, false, false), 1);
     assert_eq!(check_scope_matches_shape(1, false, false, false, true, false, 0, false), (true, false, false));
-
-    // Mock driver verification: drive_compile_relation picks cheapest index.
-    struct MockCand {
-        best_idx: i32,
-        cur_idx: i32,
-        committed: i32,
-    }
-    impl ScopeCandidateHost for MockCand {
-        fn n_indexes(&self) -> i32 {
-            2
-        }
-        fn reset_cand_from_base(&mut self) {
-            self.cur_idx = -1;
-        }
-        fn try_table_usable(&mut self) -> bool {
-            false
-        }
-        fn try_index_candidate(&mut self, idx: i32) -> bool {
-            self.cur_idx = idx;
-            true
-        }
-        fn open_cand(&mut self) {}
-        fn cand_scope_count(&self) -> i32 {
-            1
-        }
-        fn close_cand(&mut self) {}
-        fn reset_spec(&mut self, _: i32) {}
-        fn scope_matches(&mut self, _: i32) -> bool {
-            true
-        }
-        fn pairs_groups_ok(&mut self) -> bool {
-            true
-        }
-        fn has_exec(&self) -> bool {
-            true
-        }
-        fn has_summary(&self) -> bool {
-            false
-        }
-        fn has_member_cover_or_rel(&self) -> bool {
-            false
-        }
-        fn compile_target_and_semi(&mut self) -> bool {
-            true
-        }
-        fn compile_scan_and_semi(&mut self) -> bool {
-            false
-        }
-        fn check_alike(&mut self) -> bool {
-            true
-        }
-        fn record_derived_refusal(&mut self) {}
-        fn cand_cost(&mut self) -> f64 {
-            if self.cur_idx == 1 { 5.0 } else { 20.0 }
-        }
-        fn save_cand_as_best(&mut self) {
-            self.best_idx = self.cur_idx;
-        }
-        fn propagate_cand_why(&mut self) {}
-        fn commit_best(&mut self) {
-            self.committed = self.best_idx;
-        }
-    }
-    let mut mc = MockCand { best_idx: -1, cur_idx: -1, committed: -1 };
-    assert!(drive_compile_relation(&mut mc, ScopeCompileMode::Either));
-    assert_eq!(mc.committed, 1);
-
-    // Mock multi-rel pair search & upper_paths.
-    struct MockMulti {
-        hit: (i32, i32),
-    }
-    impl MultiRelTryHost for MockMulti {
-        fn rel_count(&self) -> i32 {
-            3
-        }
-        fn fact_ok(&mut self, fi: i32) -> bool {
-            fi == 1
-        }
-        fn try_pair(&mut self, fi: i32, pi: i32) -> bool {
-            if fi == 1 && pi == 2 {
-                self.hit = (fi, pi);
-                true
-            } else {
-                false
-            }
-        }
-    }
-    let mut mm = MockMulti { hit: (-1, -1) };
-    assert!(drive_multi_rel_pair_search(&mut mm) && mm.hit == (1, 2));
-
-    struct MockUpper {
-        emitted: bool,
-    }
-    impl ScopePlanHost for MockUpper {
-        fn upper_precheck(&mut self) -> bool {
-            true
-        }
-        fn resolve_semi(&mut self) -> (i32, i32, bool) {
-            (1, 2, false)
-        }
-        fn try_multi_rel_strategies(&mut self) -> bool {
-            false
-        }
-        fn refuse_shape(&mut self) {}
-        fn upper_rel_pair(&mut self) -> (i32, i32) {
-            (1, 2)
-        }
-        fn setup_pair_plan(&mut self, f: i32, _: i32) -> (bool, bool) {
-            (f == 2, false)
-        }
-        fn compile_partitioned(&mut self, _: ScopeCompileMode) -> bool {
-            false
-        }
-        fn compile_single(&mut self, _: ScopeCompileMode) -> bool {
-            true
-        }
-        fn emit_single_path(&mut self) {
-            self.emitted = true;
-        }
-        fn take_pair_why(&mut self) -> bool {
-            false
-        }
-        fn refuse_why(&mut self) {}
-    }
-    let mut mu = MockUpper { emitted: false };
-    drive_upper_paths(&mut mu);
-    assert!(mu.emitted);
 }

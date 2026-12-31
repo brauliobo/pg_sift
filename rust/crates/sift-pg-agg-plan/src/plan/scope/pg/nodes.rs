@@ -387,20 +387,20 @@ pub fn arrayexpr_elements(a: *mut PgNode) -> Result<u64, SiftError> {
     let n = a as *const PgNode;
     Ok(fd_get(n, FD_ARRAYEXPR_ELEMENTS))
 }
-pub fn fromexpr_fromlist_fields(a: u64) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
+pub fn fromexpr_fromlist_fields(a: u64) -> Result<(u64, *mut PgNode), SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
-    let fl = fd_ptr(n.cast(), FD_FROMEXPR_FROMLIST);
+    let fl = fd_get(n.cast(), FD_FROMEXPR_FROMLIST);
     let ql = fd_ptr(n.cast(), FD_FROMEXPR_QUALS);
     Ok((fl, ql))
 }
-pub fn joinexpr_jointype_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
+pub fn joinexpr_jointype_fields(a: u64) -> Result<(u64, u64, u64, *mut PgNode), SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let jt = fd_get(n.cast(), FD_JOINEXPR_JOINTYPE);
     let al = fd_get(n.cast(), FD_JOINEXPR_ALIAS);
     let rti = fd_get(n.cast(), FD_JOINEXPR_RTINDEX);
     let l = fd_get(n.cast(), FD_JOINEXPR_LARG);
     let r = fd_get(n.cast(), FD_JOINEXPR_RARG);
-    let q = fd_get(n.cast(), FD_JOINEXPR_QUALS);
+    let q = fd_ptr(n.cast(), FD_JOINEXPR_QUALS);
     let jc = match jt {
         0 => 0,
         1 => 1,
@@ -523,10 +523,8 @@ pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
             ],
         ),
         16 => {
-            let subselect = fd_ptr(n, FD_SUBLINK_SUBSELECT);
-            let is_query = !subselect.is_null() && node_tags(subselect, false).1 == 1;
-            let [kind, body, test] = fd_batch(n, [FD_SUBLINK_SUBLINKTYPE, FD_SUBLINK_SUBSELECT, FD_SUBLINK_TESTEXPR]);
-            [kind, body, test, u64::from(is_query)]
+            let (kind, test, select) = sublink(u64_p(n));
+            [kind, u64_p(select), test, u64::from(!select.is_null())]
         }
         17 => {
             let (args, filter, types, flags) = aggref_args_fields(n)?;
@@ -534,7 +532,7 @@ pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
         }
         19 => {
             let (kind, left, right, quals) = joinexpr_jointype_fields(u64_p(n))?;
-            [kind, left, right, quals]
+            [kind, left, right, u64_p(quals)]
         }
         20 => {
             let [kind, id, typid] = fd_batch(n, [FD_PARAM_PARAMKIND, FD_PARAM_PARAMID, FD_PARAM_PARAMTYPE]);
@@ -546,6 +544,23 @@ pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
         }
         _ => fields(n, [FD_ARRAYEXPR_ELEMENTS]),
     })
+}
+/// The kind, the test and the sub-select of a `SubLink`; no sub-select when it is not a query.
+pub fn sublink(a: u64) -> (u64, u64, *mut PgNode) {
+    let n = p_u64::<PgNode>(a);
+    let [kind, test] = fd_batch(n, [FD_SUBLINK_SUBLINKTYPE, FD_SUBLINK_TESTEXPR]);
+    let select = fd_ptr(n, FD_SUBLINK_SUBSELECT);
+    let is_query = !select.is_null() && node_tags(select, false).1 == 1;
+    (kind, test, if is_query { select } else { core::ptr::null_mut() })
+}
+pub fn param_kind(a: u64) -> u64 {
+    fd_get(p_u64::<PgNode>(a), FD_PARAM_PARAMKIND)
+}
+/// The expression and the number of a `TargetEntry` that the query returns.
+pub fn returned_column(a: u64) -> Option<(u64, i16)> {
+    let [expr, number, junk] =
+        fd_batch(p_u64::<PgNode>(a), [FD_TARGETENTRY_EXPR, FD_TARGETENTRY_RESNO, FD_TARGETENTRY_RESJUNK]);
+    (junk == 0).then_some((expr, number as i16))
 }
 pub fn fields<const N: usize>(node: *mut PgNode, ids: [u16; N]) -> [u64; 4] {
     let mut out = [0; 4];

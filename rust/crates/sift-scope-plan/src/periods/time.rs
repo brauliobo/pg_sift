@@ -58,6 +58,12 @@ impl TimeType {
         self.checked(value.checked_sub(1)?)
     }
 
+    /// The last microsecond that an upper bound at `value` admits, `None` for `-infinity` and `infinity`.
+    pub fn last_micros(self, value: i64, inclusive: bool) -> Option<i64> {
+        let end = self.is_finite(value).then_some(value)?.checked_add(i64::from(inclusive))?;
+        (if self == Self::Date { end.checked_mul(USECS_PER_DAY)? } else { end }).checked_sub(1)
+    }
+
     fn checked(self, value: i64) -> Option<i64> {
         let valid = match self {
             Self::Date => i32::try_from(value).is_ok_and(is_valid_pg_date),

@@ -369,9 +369,12 @@ pub fn rel_at(root: *mut sift_abi::PgNode, rti: i32) -> Result<*mut sift_abi::Pg
 }
 #[inline]
 pub(crate) fn list_ptrs(l: u64) -> impl ExactSizeIterator<Item = u64> {
-    // SAFETY: Caller guarantees `l` is 0 or a live PostgreSQL pointer `List`.
-    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(u2p::<sift_pg_sys::List>(l)) }
-        .map(|p| scope_pg::p2u(p))
+    list_nodes(u2p(l)).map(|p| scope_pg::p2u(p))
+}
+#[inline]
+pub(crate) fn list_nodes(l: *mut sift_abi::PgNode) -> impl ExactSizeIterator<Item = *mut sift_abi::PgNode> {
+    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL pointer `List`.
+    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(l.cast()) }
 }
 #[inline]
 pub(crate) fn list_ints(l: u64) -> sift_pg_base::pg::ast::PgListIntIter {
@@ -385,6 +388,10 @@ pub(crate) fn list_oids(l: u64) -> sift_pg_base::pg::ast::PgListOidIter {
 }
 #[inline]
 pub(crate) fn bms_members<'a>(b: u64) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
-    // SAFETY: Caller guarantees `b` is 0 or a live PostgreSQL `Bitmapset`.
-    unsafe { sift_pg_base::pg::ast::bms_iter(u2p::<sift_pg_sys::Bitmapset>(b)) }
+    relids(u2p(b))
+}
+#[inline]
+pub(crate) fn relids<'a>(set: *mut sift_abi::PgNode) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
+    // SAFETY: Caller guarantees `set` is null or a live PostgreSQL `Bitmapset`.
+    unsafe { sift_pg_base::pg::ast::bms_iter(set.cast()) }
 }

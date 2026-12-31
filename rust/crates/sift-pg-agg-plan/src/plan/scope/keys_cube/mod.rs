@@ -25,7 +25,6 @@ use crate::plan::abi::scope::{
 use crate::plan::consts::{OID_INT8, OID_TEXT};
 use crate::plan::scope::dim_compose::scalar_dim;
 use crate::plan::scope::lookup_map::map_each::{const_double, expected_path, fn_rel_isolated, fn_rel_path};
-use crate::plan::scope::match_driver::sift_agg_scope_match_two_paths;
 use crate::plan::scope::matching::pairs::{cte_query, joined_pairs, plain_table};
 use crate::plan::scope::matching::{key_clause, plain_rel_rte};
 use crate::plan::scope::periods::cover::outer_join;
@@ -34,15 +33,15 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PgScopeHost, TryAuxCtx, bms_is_member, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll, init_aux_scope_plan,
-    lappend, lcons, list_first, list_len, list_make1, list_nth, p2u, pg_alloc_typed, rte_fetch, scope_pg_call,
-    strip_relabel, tag, text_datum_to_string, u2p,
+    lappend, lcons, list_first, list_len, list_make1, list_nth, p2u, rte_fetch, scope_pg_call, strip_relabel, tag,
+    text_datum_to_string, u2p,
 };
-use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
+use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, measure_of};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use core::{ptr, slice};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
 use sift_vec::scope_plan::cube_dim_engine::{
@@ -53,7 +52,7 @@ use sift_vec::scope_plan::cube_dim_engine::{
 use sift_vec::scope_plan::keys_engine::{
     key_count_ok_pure, run_bin_filter, run_distinct_count, run_key_filter, run_scan_by_key_ok,
 };
-use sift_vec::scope_plan::route_engine::{run_any_sublink_lhs, run_route_match_query};
+use sift_vec::scope_plan::route_engine::run_route_match_query;
 use sift_vec::scope_plan::{ScopeHost, ScopeHostExt};
 #[cfg(feature = "host-pg")]
 pub(super) use two_level::{KIND_PERIOD, QUERY_HAS_SET_RETURNING, ST_SETOP, query_plain_select_shape, selects_only};
@@ -63,7 +62,7 @@ pub fn mm_test(w: &[u64; 2], bit: u32) -> bool {
     idx < 2 && ((w[idx] >> (bit & 63)) & 1) != 0
 }
 /* ---- Derived dim & map arg chain (`agg_plan_scope_b.c`) ---- */
-fn match_dim_ref(p: *const CScopePlan, n: u64) -> Result<Option<(i32, u32, i32, u32)>, SiftError> {
+fn match_dim_ref(p: &CScopePlan, n: u64) -> Result<Option<(i32, u32, i32, u32)>, SiftError> {
     if n == 0 {
         return Ok(None);
     }
@@ -92,7 +91,7 @@ fn de_ext(op: u32, a: u64, b: u64, c: i32, _: &[u64], _: &[i32], _: &mut [u8]) -
         let mut out = [0u64; 4];
         match op {
             200 => {
-                if let Some((d, ty, tm, co)) = match_dim_ref(u2p(a), b)? {
+                if let Some((d, ty, tm, co)) = match_dim_ref(&*u2p::<CScopePlan>(a), b)? {
                     out[0] = 1;
                     out[1] = d as u64;
                     out[2] = u64::from(ty) | ((tm as u32 as u64) << 32);
@@ -260,7 +259,7 @@ fn apply_dim_rewrites(expr: u64, origs: &[u64], vals: &[*mut sift_abi::PgNode]) 
     .0)
 }
 fn collect_dim_rewrites(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     n: u64,
     origs: &mut Vec<u64>,
     vals: &mut Vec<*mut sift_abi::PgNode>,
@@ -270,7 +269,7 @@ fn collect_dim_rewrites(
     }
     let t = tag(n)?;
     if t == 20 {
-        let root = unsafe { (*p).root }.cast::<c_void>();
+        let root = p.root.cast::<c_void>();
         let sps = nodes::alternativesubplan_subplans(n)?;
         for sp in crate::plan::scope::pg_leaf::list_ptrs(sps) {
             if nodes::lookup_subplan_ok((root) as usize as u64, sp)? != 0 {
@@ -301,7 +300,7 @@ fn collect_dim_rewrites(
     }
     Ok(true)
 }
-pub fn derived_dim_rewrite(p: *const CScopePlan, g: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+pub fn derived_dim_rewrite(p: &CScopePlan, g: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let cp = copy_obj((g) as usize as u64)?;
     let (mut origs, mut vals) = (Vec::new(), Vec::new());
     if !collect_dim_rewrites(p, cp, &mut origs, &mut vals)? {
@@ -362,7 +361,7 @@ pub(super) fn lc_prepare_schema_ex(
         if !fn_rel_path(
             pl.root,
             pl.lc_rel.cast_const().cast(),
-            p,
+            Some(pl),
             want_mapped,
             true,
             Some(&mut col),
@@ -446,7 +445,7 @@ pub(super) fn lc_ext(
         match op {
             100 => {
                 out[0] = u64::from(if c == 0 {
-                    fn_rel_path(a.cast(), u2p(b), ptr::null(), false, true, None, None, None, None)?
+                    fn_rel_path(a.cast(), u2p(b), None, false, true, None, None, None, None)?
                 } else {
                     let tc_ref = tc.ok_or_else(|| SiftError::invariant("missing scope target context"))?;
                     let rels = (*tc_ref.semi).rels;
@@ -465,16 +464,9 @@ pub(super) fn lc_ext(
                     && fact_ok(tc.root, p.fact.cast())?
                     && scope_pg::relation_shape(p.pairs.cast())?.2 == 0
                     && joined_pairs(&mut p)?
-                    && sift_agg_scope_compile_summary_rel(&mut p, tc.extra, tc.out)
+                    && compile_summary(&mut p, tc.extra, tc.out)?
                 {
-                    let copy = pg_alloc_typed::<CScopePlan>(1, false)?;
-                    *copy = p;
-                    add_path_parts(
-                        list_make1((copy.cast::<c_void>()) as usize as u64)?,
-                        tc.input_rel,
-                        tc.out,
-                        tc.extra,
-                    )?;
+                    add_path_parts(slice::from_mut(&mut p), tc.input_rel, tc.out, tc.extra)?;
                     out[0] = 1;
                 }
             }

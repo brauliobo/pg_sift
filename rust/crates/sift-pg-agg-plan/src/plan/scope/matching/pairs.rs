@@ -24,7 +24,7 @@ pub fn match_left_paths(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let q0 = scope_pg::query_shape(q)?;
     let q2 = scope_pg::query_features(q)?;
-    let fl = if q0[2] != 0 { nodes::fromexpr_fromlist_fields(q0[2])?.0 as usize as u64 } else { 0 };
+    let fl = if q0[2] != 0 { nodes::fromexpr_fromlist_fields(q0[2])?.0 } else { 0 };
     let j = if list_len(fl)? == 1 && tag(list_first(fl)?)? == 32 { list_first(fl)? } else { 0 };
     let co = if list_len(q0[3])? == 1 {
         crate::pg::node_ptr(nodes::target_entry_fields(list_first(q0[3])?)?.0)
@@ -68,7 +68,7 @@ pub fn match_left_paths(
         return Ok(core::ptr::null_mut());
     }
     let (mut on_via, mut joined) = (0u64, false);
-    let jq = scope_quals(crate::pg::node_ptr(ji.3))?;
+    let jq = scope_quals(ji.3)?;
     for x in crate::plan::scope::pg_leaf::list_ptrs(jq) {
         if join_clause(x, g, legs[1].member, m, legs[1].via_join)? {
             joined = true;
@@ -83,7 +83,7 @@ pub fn match_left_paths(
     };
     if !joined
         || !pred_exact(legs[1].via_pred.cast(), on_via, m, 0, 0, None, None)?
-        || c.key == 0
+        || c.key.is_none()
         || !pred_exact(legs[0].pred.cast(), c.rest, g, 0, 0, None, None)?
         || !pred_exact(legs[1].pred.cast(), c.rest, g, 0, 0, None, None)?
         || !paths_exclusive(legs)?
@@ -192,7 +192,7 @@ pub fn single_table_query(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if !plain_select(q, false, false)? || list_len(q0[1])? != 1 {
         return Ok(false);
     }
-    let fl = nodes::fromexpr_fromlist_fields(q0[2])?.0 as usize as u64;
+    let fl = nodes::fromexpr_fromlist_fields(q0[2])?.0;
     if list_len(fl)? != 1 || tag(list_first(fl)?)? != 34 {
         return Ok(false);
     }
@@ -269,7 +269,7 @@ pub fn written_semi(n: u64, pairs_relid: u32) -> Result<bool, SiftError> {
     }
     let t = tag(n)?;
     if t == 33 {
-        let fl = nodes::fromexpr_fromlist_fields(n)?.0 as usize as u64;
+        let fl = nodes::fromexpr_fromlist_fields(n)?.0;
         for item in crate::plan::scope::pg_leaf::list_ptrs(fl) {
             if written_semi(item, pairs_relid)? {
                 return Ok(true);
@@ -464,23 +464,25 @@ pub fn readable_pairs(plan: &mut CScopePlan) -> Result<bool, SiftError> {
 }
 pub fn match_planned(
     p: *mut CScopePlan,
-    legs: *const CSiftScopeLeg,
+    legs: &[CSiftScopeLeg; 2],
 ) -> Result<*mut sift_abi::handles::Query, SiftError> {
     unsafe {
         let pl = &mut *p;
         let root = pl.root;
         let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
         let written = crate::pg::node_ptr(scope_pg::range_entry(rte_fetch(root.cast(), pid)?)?.1);
-        let (mut why, mut ignored) = (ptr::null(), ptr::null());
-        let q = sift_agg_scope_match_two_paths(pl.pairs_raw.cast(), legs, pl.once, &mut why);
-        let rel0 = (*legs).rel;
+        let (q, mut why) = match match_two_paths(pl.pairs_raw.cast(), legs, pl.once)? {
+            Ok(q) => (q, ptr::null()),
+            Err(why) => (ptr::null_mut(), why),
+        };
+        let rel0 = legs[0].rel;
         if q.is_null()
             && !written.is_null()
             && written != pl.pairs_raw.cast()
             && !scope_pg::query_clauses(written)?.0.is_null()
-            && !(sift_agg_scope_match_two_paths(written.cast_const().cast(), legs, pl.once, &mut ignored)).is_null()
+            && match_two_paths(written, legs, pl.once)?.is_ok()
         {
-            let key = summary::scope_union_key_col(written, legs as *mut sift_abi::PgNode)? as i64 as i16;
+            let key = summary::scope_union_key_col(written, ptr::from_ref(legs).cast_mut().cast())? as i64 as i16;
             why = ptr::null();
             let jt = scope_pg::query_shape(scope_pg::planner_query(root.cast())?.0)?[2];
             let jquals = scope_quals(nodes::fromexpr_fromlist_fields(jt)?.1)?;
@@ -499,7 +501,7 @@ pub fn match_planned(
         if pl.why.is_null() && reads_rel(pl.pairs_raw.cast(), rel0)? {
             pl.why = why;
         }
-        Ok(q)
+        Ok(q.cast())
     }
 }
 pub fn match_pairs_table_oid(p: &CScopePlan) -> Result<u32, SiftError> {

@@ -7,18 +7,18 @@ use super::{lc_prepare_schema_ex, lc_var_col_idx, with_lc_host};
 use crate::plan::abi::scope::{
     CScopeListCubeFilter, CScopePlan, CSiftScopeOpsPrefix, SCOPE_LAYOUT_LC_STR, SCOPE_MAX_LC_FILTERS_C,
 };
-use crate::plan::scope::compile::{KIND_LC_STR, compile_fact_quals_rs, scope_col_slot};
+use crate::plan::scope::compile::{KIND_LC_STR, compile_fact_quals, scope_col_slot};
 use crate::plan::scope::keys_cube::keys::key_filter;
 use crate::plan::scope::lookup_map::map_each::{fn_rel_isolated, fn_rel_path};
-use crate::plan::scope::match_driver::{sift_agg_scope_folded_semi, sift_agg_scope_matches};
+use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::{join_pairs, readable_pairs};
-use crate::plan::scope::periods::cover::{cover_ext, outer_join, semi_ok, table_col_is_unique};
+use crate::plan::scope::periods::cover::{folded_rel, outer_join, semi_ok, table_col_is_unique};
 use crate::plan::scope::periods::{Periods, find_period_rel};
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::{cat, exec, nodes};
+use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    PgScopeHost, TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_members, list_len, list_make1, list_nth,
-    pg_alloc_typed, rel_at, rte_fetch, strip_relabel,
+    TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_members, list_len, list_nth, rel_at, rte_fetch,
+    strip_relabel,
 };
 use crate::plan::scope::plan_driver::{
     reset_plan_spec, sift_rs_scope_plan_add_col, sift_rs_scope_plan_order_target_plan,
@@ -26,12 +26,11 @@ use crate::plan::scope::plan_driver::{
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, plan_pairs_groups_ok};
 use core::ffi::c_void;
-use core::ptr;
+use core::{ptr, slice};
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT};
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
 use sift_scope_plan::spec::SCOPE_COL_MONTH;
-use sift_vec::scope_plan::cover_engine::run_cover_semi;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
 
 pub(super) const ST_VAR: u64 = 1;
@@ -174,23 +173,6 @@ pub(super) fn strip_oj_relids(root: *mut sift_abi::HostPlannerInfo, raw: u64) ->
         }
     }
     Ok(out)
-}
-
-pub(super) fn resolve_inner_folded(
-    tc: &TryAuxCtx,
-    subroot: *mut sift_abi::HostPlannerInfo,
-    inner_base: u64,
-) -> Result<(u32, i16), SiftError> {
-    let mut inner_folded = sift_agg_scope_folded_semi(subroot, addr_ptr(inner_base));
-    let mut inner_folded_att = 0i16;
-    let has_exec = exec::host_operation(exec::HostOperation::Scope, tc.scope.cast_mut(), 4, [])?[0] != 0;
-    if inner_folded == 0 && has_exec {
-        let h = PgScopeHost::new(&cover_ext);
-        let (best, att) = run_cover_semi(&h, ptr_addr(subroot), inner_base)?;
-        inner_folded = best;
-        inner_folded_att = att;
-    }
-    Ok((inner_folded, inner_folded_att))
 }
 
 pub(super) fn cand_has_unsupported_features(cand: &CScopePlan) -> bool {
@@ -338,13 +320,11 @@ pub(super) fn emit_two_level_cand(
     unsafe {
         cand.root = tc.root;
         sift_rs_scope_plan_order_target_plan(cand, addr_ptr(out_exprs))?;
-        let copy = pg_alloc_typed::<CScopePlan>(1, false)?;
-        sift_pg_base::guard::copy_opt(cand, copy, 1);
-        let res = add_path_parts(list_make1(ptr_addr(copy.cast::<c_void>()))?, tc.input_rel, tc.out, tc.extra);
+        add_path_parts(slice::from_mut(cand), tc.input_rel, tc.out, tc.extra)?;
         if close_scope {
-            let _ = crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast());
+            crate::plan::host::scope::summary::scope_close((&raw mut *cand).cast())?;
         }
-        res
+        Ok(())
     }
 }
 
@@ -463,8 +443,8 @@ unsafe fn compile_inner_spec(
                     if att == id_attno {
                         cols_out[resno - 1] = InnerCol::FactId;
                         continue;
-                    } else if index_col(p, addr_ptr(bare))? == pl.layout.member_col
-                        || att == fact_attno(p, pl.layout.member_col)?
+                    } else if index_col(pl, addr_ptr(bare))? == pl.layout.member_col
+                        || att == fact_attno(pl, pl.layout.member_col)?
                     {
                         cols_out[resno - 1] = InnerCol::MemberId;
                         continue;
@@ -633,7 +613,7 @@ unsafe fn try_two_level_pair(
                     cand.lookup_rels = &raw mut lk_rel_slot;
                     cand.nlookup_rels = 1;
                 }
-                let matches = sift_agg_scope_matches(&mut cand, ord);
+                let matches = scope_matches(&mut cand, ord)?;
                 cand.lookup_rels = ptr::null_mut();
                 cand.nlookup_rels = 0;
                 if !matches {
@@ -643,7 +623,7 @@ unsafe fn try_two_level_pair(
                 if s.is_null() || (*s).exec.is_null() || cand.summary.is_null() {
                     continue;
                 }
-                if !plan_pairs_groups_ok(&mut cand).unwrap_or(false) {
+                if !plan_pairs_groups_ok(&mut cand)? {
                     continue;
                 }
                 // `member_cover_path` belongs to `subroot` and cannot be attached
@@ -668,7 +648,7 @@ unsafe fn try_two_level_pair(
                 )? {
                     continue;
                 }
-                if !key_filter(&mut cand)? || !compile_fact_quals_rs(&mut cand, periods) || !semi_ok(&mut cand)? {
+                if !key_filter(&mut cand)? || !compile_fact_quals(&mut cand, periods)? || !semi_ok(&mut cand)? {
                     continue;
                 }
                 if cand_has_unsupported_features(&cand) {
@@ -789,7 +769,7 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx) -> Result<bool, SiftError> {
         }
         let raw_inner_base = ptr_addr(scope_pg::planner_query(subroot.cast())?.1);
         let inner_base = strip_oj_relids(subroot, raw_inner_base)?;
-        let (inner_folded, inner_folded_att) = resolve_inner_folded(tc, subroot, inner_base)?;
+        let (inner_folded, inner_folded_att) = folded_rel(tc.scope, subroot, inner_base)?;
         let inner_rels = bms_del(bms_copy(inner_base)?, inner_folded as i32)?;
         let nrels = bms_count(inner_rels)?;
         if !(3..=6).contains(&nrels) {
@@ -803,7 +783,7 @@ fn try_two_level_list_cube_direct(tc: &TryAuxCtx) -> Result<bool, SiftError> {
         let mut lc_rel: *mut sift_abi::PgNode = ptr::null_mut();
         for r in sift_pg_base::pg::ast::bms_iter(inner_rels as *const _) {
             let rel = rel_at(subroot.cast(), r)?;
-            if fn_rel_path(subroot, rel.cast(), ptr::null(), nrels >= 5, true, None, None, None, None)? {
+            if fn_rel_path(subroot, rel.cast(), None, nrels >= 5, true, None, None, None, None)? {
                 if !lc_rel.is_null() {
                     return Ok(false);
                 }

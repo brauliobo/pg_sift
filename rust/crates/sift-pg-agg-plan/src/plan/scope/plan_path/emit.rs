@@ -228,16 +228,16 @@ pub unsafe extern "C" fn sift_agg_scope_parts_kept(cs: *const c_void, ps: *mut c
     }
 }
 pub fn add_path_parts(
-    parts: u64,
+    parts: &mut [CScopePlan],
     input_rel: *mut sift_abi::HostRelOptInfo,
     out_rel: *mut sift_abi::PgNode,
     extra: *mut sift_abi::PgGroupPathExtra,
 ) -> Result<(), SiftError> {
     unsafe {
-        let p_ptr = u2p::<CScopePlan>(list_first(parts)?);
+        let p_ptr = parts.as_mut_ptr();
         let p = &*p_ptr;
         let root = p.root;
-        let nparts = list_len(parts)?;
+        let nparts = parts.len() as i32;
         let mut prune: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         prune.nparts = nparts;
         let gexprs = if p.spec.scan && p.scan_spec.nkeys > 0 {
@@ -319,16 +319,14 @@ pub fn add_path_parts(
         }
         let mut leaves = 0u64;
         if !p.leaf.is_null() {
-            for part_u in crate::plan::scope::pg_leaf::list_ptrs(parts) {
-                let part = &*u2p::<CScopePlan>(part_u);
+            for part in &*parts {
                 leaves = lappend(leaves, (part.leaf) as usize as u64)?;
             }
             let _ = tail::plan_cost_op((&raw mut prune).cast(), 0, root.cast(), (p.fact) as usize as u64, leaves, 0)?;
         }
         let (mut scopes, mut scans, mut prices) = (0u64, 0u64, 0u64);
         let (mut st_cost, mut tot_cost) = (0.0f64, 0.0f64);
-        for part_u in crate::plan::scope::pg_leaf::list_ptrs(parts) {
-            let part_ptr = u2p::<CScopePlan>(part_u);
+        for part_ptr in (0..parts.len()).map(|i| p_ptr.add(i)) {
             let part = &mut *part_ptr;
             part.spec.once = part.once;
             scopes = lappend(scopes, summary::scope_spec_pack((&raw const part.spec).cast())? as usize as u64)?;

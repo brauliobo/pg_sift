@@ -630,7 +630,7 @@ pub fn register_dim_out_expr(
         Ok(slot)
     }
 }
-pub fn dim_rel_layout_dim(p: *const CScopePlan, k: i32) -> Result<i32, SiftError> {
+pub fn dim_rel_layout_dim(p: &CScopePlan, k: i32) -> Result<i32, SiftError> {
     let col = dim_fk_col(p, k)?;
     Ok(if col > 0 { unsafe { sift_agg_scope_find_layout_dim(p, col, 0, SIFT_SLDIM_INT) } } else { -1 })
 }
@@ -694,7 +694,7 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
             let k = k as i32;
             let dr_id = scope_pg::relation_base(dr.rel.cast())?.0 as u32;
             if dr_id == rid {
-                let d = dim_rel_layout_dim(p, k)?;
+                let d = dim_rel_layout_dim(pl, k)?;
                 bms_free(vnos)?;
                 let np = u2p(n);
                 if d < 0

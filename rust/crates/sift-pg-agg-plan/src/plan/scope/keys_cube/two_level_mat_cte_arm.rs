@@ -1,15 +1,15 @@
-use super::two_level::{
-    ST_VAR, addr_ptr, init_base_scope_plan, open_scope_candidate, ptr_addr, resolve_inner_folded, strip_oj_relids,
-};
+use super::two_level::{ST_VAR, addr_ptr, init_base_scope_plan, open_scope_candidate, ptr_addr, strip_oj_relids};
 use super::two_level_arm::{ArmBody, DirectArmResult, compile_arm_body};
 use super::two_level_lookup::{find_lmap_subquery, outer_join_ok_for_lookup_ex};
 use super::two_level_mat_cte::{extract_mat_cte_sublinks_ex, match_single_leg_subquery};
 use super::two_level_union::MappedArm;
-use crate::plan::abi::scope::{CSiftScopeLeg, CSiftScopeOpsPrefix};
+use crate::plan::abi::scope::CSiftScopeOpsPrefix;
 use crate::plan::host::client::fd_get;
 use crate::plan::host::fields::FD_SPECIALJOININFO_OJRELID;
 use crate::plan::host::pg as host_pg;
 use crate::plan::scope::lookup_map::map_each::fn_rel_path;
+use crate::plan::scope::match_driver::{bind_leg, open_legs, single_pairs};
+use crate::plan::scope::periods::cover::folded_rel;
 use crate::plan::scope::periods::{ConstRows, find_period_rel};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
@@ -189,7 +189,7 @@ pub(super) fn compile_member_arm(
         let subroot = arm.root;
         let base_raw = ptr_addr(scope_pg::planner_query(subroot.cast())?.1);
         let base = strip_oj_relids(subroot, base_raw)?;
-        let (inner_folded, inner_folded_att) = resolve_inner_folded(tc, subroot, base)?;
+        let (inner_folded, inner_folded_att) = folded_rel(tc.scope, subroot, base)?;
         let inner_rels = bms_del(bms_copy(base)?, inner_folded as i32)?;
         let rel_cnt = bms_count(inner_rels)?;
         if !(3..=8).contains(&rel_cnt) {
@@ -198,8 +198,7 @@ pub(super) fn compile_member_arm(
         let mut lc_found: Option<(*mut sift_abi::PgNode, i32)> = None;
         for r in bms_vec(inner_rels) {
             let rel = rel_at(subroot.cast(), r)?;
-            let is_lc =
-                !rel.is_null() && fn_rel_path(subroot, rel.cast(), ptr::null(), true, true, None, None, None, None)?;
+            let is_lc = !rel.is_null() && fn_rel_path(subroot, rel.cast(), None, true, true, None, None, None, None)?;
             if is_lc && lc_found.replace((rel, r)).is_some() {
                 return Ok(None);
             }
@@ -299,14 +298,8 @@ pub(super) fn compile_member_arm(
                 {
                     continue;
                 }
-                let owner = cand.summary;
-                let mut legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
-                let nlegs =
-                    crate::plan::pb::core::scope_legs_rs(owner.cast(), ord, legs.as_mut_ptr().cast()).unwrap_or(0);
-                if nlegs != 1
-                    || crate::plan::host::scope::summary::spec_pairs_multiset(owner.cast(), ord as u64)
-                        .map_or(true, |r| r != 0)
-                {
+                let (legs, nlegs) = open_legs(&cand, ord)?;
+                if nlegs != 1 || !single_pairs(&cand, ord)? {
                     continue;
                 }
                 let Some(&matched_sub) =
@@ -314,14 +307,7 @@ pub(super) fn compile_member_arm(
                 else {
                     continue;
                 };
-                let ops = &*s;
-                if !ops.derived_layout.is_some_and(|f| f(cand.irel.cast(), cand.summary.cast(), &mut cand.layout)) {
-                    continue;
-                }
-                cand.spec.summary_gen = cand.layout.summary_gen;
-                cand.leg = legs[0];
-                cand.spec.key_type = cat::tail::attribute_type(u64::from(cand.leg.rel), cand.leg.key as u64)?[0] as u32;
-                if !ops.key_codes.is_some_and(|f| f(cand.spec.key_type, cand.spec.key_type)) {
+                if !bind_leg(&mut cand, &legs[0], ord)? {
                     continue;
                 }
                 cand.pairs_query = matched_sub.cast();

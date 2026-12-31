@@ -37,7 +37,7 @@ pub unsafe fn sift_agg_scope_map_rel_fn(
         ok = fn_rel_path(
             root,
             rel,
-            p,
+            unsafe { p.as_ref() },
             allow_join,
             false,
             if col_out.is_null() { None } else { Some(&mut col) },

@@ -568,32 +568,23 @@ pub fn lookup_setup(
 pub fn lookup_try_pair_rels(
     p: &mut CScopePlan,
     semi: *const CSiftScopeSemi,
-    map_rel: *mut PgNode,
-    period_rel: *mut PgNode,
     rtis: &[i32],
-    fi: usize,
-    pi: usize,
     sj: &LookupSjCtx,
 ) -> Result<bool, SiftError> {
     let pl = &mut *p;
-    let root = pl.root;
+    let (root, map_rel, period_rel) = (pl.root, pl.map_rel.cast::<PgNode>(), pl.period_rel.cast::<PgNode>());
     let f_id = scope_pg::relation_base(pl.fact.cast())?.0 as u32;
     let p_id = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
     let mut lookup_relids = 0u64;
     let mut ok = period_rel.is_null() || period_rel_ok_lookup(root.cast(), period_rel, f_id, &sj.pool, &sj.sjs)?;
     let mut unmatched = Vec::new();
-    for (li, &rti) in rtis.iter().enumerate() {
-        if !ok {
-            break;
-        }
-        if li != fi && li != pi {
+    if ok {
+        for &rti in rtis.iter().filter(|&&rti| rti as u32 != f_id && rti as u32 != p_id) {
             let lrel = rel_at(root.cast(), rti)?;
             if !add_lookup_rel(pl, lrel, map_rel, &mut lookup_relids, &sj.pool, &sj.sjs)? {
                 unmatched.push(lrel);
             }
         }
-    }
-    if ok {
         ok = if unmatched.is_empty() {
             scope_pg::relation_shape(pl.pairs.cast())?.2 == 0
         } else {
@@ -782,8 +773,8 @@ pub fn lookup_walk_outs(
     }
     add_post_oj_lookup_filters(p)
 }
-pub fn lookup_fk_col(p: *const CScopePlan, fk_att: i16) -> Result<i32, SiftError> {
-    let f_id = scope_pg::relation_base(unsafe { (*p).fact.cast() })?.0;
+pub fn lookup_fk_col(p: &CScopePlan, fk_att: i16) -> Result<i32, SiftError> {
+    let f_id = scope_pg::relation_base(p.fact.cast())?.0;
     index_col(p, cat::make_var(f_id, 0, 0, 0, fk_att as u64)?)
 }
 pub fn lookup_rel_cost_rows(p: *const CScopePlan, k: i32) -> Result<(f64, f64), SiftError> {

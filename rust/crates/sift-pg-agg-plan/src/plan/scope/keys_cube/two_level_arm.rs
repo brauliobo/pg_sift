@@ -1,7 +1,6 @@
 use super::two_level::{
     AP_RTE_RELATION, InnerCol, ST_AGGREF, ST_NULLTEST, ST_VAR, addr_ptr, classify_inner_aggref, compile_lc_br_quals,
-    init_base_scope_plan, match_fact_id_or_member_var, open_scope_candidate, ptr_addr, resolve_inner_folded,
-    strip_oj_relids,
+    init_base_scope_plan, match_fact_id_or_member_var, open_scope_candidate, ptr_addr, strip_oj_relids,
 };
 use super::two_level_lookup::{
     LookupRels, find_lmap_subquery, make_lookup_rel_slot, match_lookup_case_str, outer_join_ok_for_lookup,
@@ -10,12 +9,12 @@ use super::two_level_lookup::{
 use super::two_level_union::{MappedArm, non_resjunk_tlist};
 use super::{lc_prepare_schema_ex, lc_var_col_idx};
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeOpsPrefix};
-use crate::plan::scope::compile::compile_fact_quals_rs;
+use crate::plan::scope::compile::compile_fact_quals;
 use crate::plan::scope::keys_cube::keys::key_filter;
 use crate::plan::scope::lookup_map::map_each::fn_rel_path;
-use crate::plan::scope::match_driver::sift_agg_scope_matches;
+use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::{join_pairs, readable_pairs};
-use crate::plan::scope::periods::cover::semi_ok;
+use crate::plan::scope::periods::cover::{folded_rel, semi_ok};
 use crate::plan::scope::periods::{ConstRows, Periods, constant, find_period_rel};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
@@ -129,7 +128,7 @@ pub(super) unsafe fn compile_direct_arm(
     unsafe {
         let subroot = arm.root;
         let inner_base = strip_oj_relids(subroot, ptr_addr(scope_pg::planner_query(subroot.cast())?.1))?;
-        let (inner_folded, inner_folded_att) = resolve_inner_folded(tc, subroot, inner_base)?;
+        let (inner_folded, inner_folded_att) = folded_rel(tc.scope, subroot, inner_base)?;
         let inner_rels = bms_del(bms_copy(inner_base)?, inner_folded as i32)?;
         let nrels = bms_count(inner_rels)?;
         if !(3..=6).contains(&nrels) {
@@ -139,7 +138,7 @@ pub(super) unsafe fn compile_direct_arm(
         let mut lc_rti = 0i32;
         for r in sift_pg_base::pg::ast::bms_iter(inner_rels as *const _) {
             let rel = rel_at(subroot.cast(), r)?;
-            if !rel.is_null() && fn_rel_path(subroot, rel.cast(), ptr::null(), true, true, None, None, None, None)? {
+            if !rel.is_null() && fn_rel_path(subroot, rel.cast(), None, true, true, None, None, None, None)? {
                 if !lc_rel.is_null() {
                     return Ok(None);
                 }
@@ -268,7 +267,7 @@ pub(super) unsafe fn compile_direct_arm(
                         cand.lookup_rels = &raw mut lk_rel_slot;
                         cand.nlookup_rels = 1;
                     }
-                    let mut matches = sift_agg_scope_matches(&mut cand, ord);
+                    let mut matches = scope_matches(&mut cand, ord)?;
                     if !matches {
                         reset_plan_spec(&mut cand, ord);
                         matches = super::two_level_mat_cte::try_match_twoscope_mat_cte(&mut cand, ord)?;
@@ -282,7 +281,7 @@ pub(super) unsafe fn compile_direct_arm(
                     if s.is_null()
                         || (*s).exec.is_null()
                         || cand.summary.is_null()
-                        || !plan_pairs_groups_ok(&mut cand).unwrap_or(false)
+                        || !plan_pairs_groups_ok(&mut cand)?
                         || !cand.member_cover_path.is_null()
                     {
                         continue;
@@ -518,7 +517,7 @@ pub(super) fn compile_arm_body(cand: &mut CScopePlan, body: ArmBody<'_>) -> Resu
         }
         let kf_ok = key_filter(cand)?;
         cand.route = false;
-        if !kf_ok || !compile_fact_quals_rs(cand, periods) || !semi_ok(cand)? {
+        if !kf_ok || !compile_fact_quals(cand, periods)? || !semi_ok(cand)? {
             return Ok(None);
         }
         if arm_has_unsupported_features(cand) {

@@ -25,7 +25,6 @@ pub mod predicate_map;
 pub mod route_plan;
 pub mod scan;
 pub mod scan_routing;
-pub mod scope_drivers;
 pub mod scope_scan_shell_wire_types;
 pub mod spec;
 pub mod union_probe;

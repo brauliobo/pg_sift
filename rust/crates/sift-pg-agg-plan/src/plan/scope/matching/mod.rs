@@ -1,12 +1,14 @@
 use sift_abi::PgNode;
 #[cfg(feature = "host-pg")]
+pub mod arms;
+#[cfg(feature = "host-pg")]
 pub mod pairs;
 use crate::guard;
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg};
 use crate::plan::join::pg::u64_p;
 use crate::plan::scope::dim_compose::pack_special_joins;
 use crate::plan::scope::keys_cube::keys::pairs_attno;
-use crate::plan::scope::match_driver::sift_agg_scope_match_two_paths;
+use crate::plan::scope::match_driver::match_two_paths;
 use crate::plan::scope::periods::cover::reads_rel;
 use crate::plan::scope::periods::{is_int_eq_op, is_not_null, is_var_att};
 use crate::plan::scope::pg as scope_pg;
@@ -150,7 +152,7 @@ fn flatten_inner(n: u64, rtis: &mut *mut PgNode, quals: &mut u64) -> Result<bool
     if t == 33 {
         let f = nodes::fromexpr_fromlist_fields(n)?;
         *quals = list_concat(*quals, scope_quals(f.1)?)?;
-        for item in crate::plan::scope::pg_leaf::list_ptrs(f.0 as usize as u64) {
+        for item in crate::plan::scope::pg_leaf::list_ptrs(f.0) {
             if !flatten_inner(item, rtis, quals)? {
                 return Ok(false);
             }
@@ -162,14 +164,17 @@ fn flatten_inner(n: u64, rtis: &mut *mut PgNode, quals: &mut u64) -> Result<bool
         if (j.0 & 0xFF) != 0 || (j.0 & 256) != 0 {
             return Ok(false);
         }
-        *quals = list_concat(*quals, scope_quals(crate::pg::node_ptr(j.3))?)?;
+        *quals = list_concat(*quals, scope_quals(j.3)?)?;
         return Ok(flatten_inner(j.1, rtis, quals)? && flatten_inner(j.2, rtis, quals)?);
     }
     Ok(false)
 }
+/// The range table entry `rtindex` of the query `q`.
+fn range_entry_at(q: *mut PgNode, rtindex: i32) -> Result<*mut PgNode, SiftError> {
+    Ok(crate::pg::node_ptr(list_nth(scope_pg::query_shape(q)?[1], rtindex - 1)?))
+}
 pub fn plain_rel_rte(q: *mut PgNode, rtindex: i32, expected_rel: u32) -> Result<bool, SiftError> {
-    let rtable = scope_pg::query_shape(q)?[1];
-    let rte = crate::pg::node_ptr(list_nth(rtable, rtindex - 1)?);
+    let rte = range_entry_at(q, rtindex)?;
     let r0 = scope_pg::range_entry(rte)?;
     let r1 = scope_pg::range_relation(rte)?;
     let r2 = scope_pg::range_details(rte)?;
@@ -182,6 +187,12 @@ pub fn plain_rel_rte(q: *mut PgNode, rtindex: i32, expected_rel: u32) -> Result<
         && !((r2.0 & 1) != 0 && tail::has_subclass(u64::from(relid))? != 0)
         && nodes::relid_has_rls(u64::from(relid))? == 0)
 }
+fn has_subplans(condition: u64) -> Result<bool, SiftError> {
+    Ok(nodes::subplans(crate::pg::node_ptr(condition))? != 0)
+}
+fn is_volatile(condition: u64) -> Result<bool, SiftError> {
+    Ok(nodes::volatile(crate::pg::node_ptr(condition))? != 0)
+}
 pub fn only_varno(c: u64, varno: i32) -> Result<bool, SiftError> {
     let v = nodes::varnos(ptr::null_mut(), c)?;
     let ok = bms_is_member(varno, v)? && bms_count(v)? == 1;
@@ -191,7 +202,7 @@ pub fn only_varno(c: u64, varno: i32) -> Result<bool, SiftError> {
 #[derive(Copy, Clone, Default, Debug)]
 struct Cond {
     clause: u64,
-    key: u64,
+    key: Option<*mut PgNode>,
     rest: u64,
 }
 fn split_conditions(quals: u64, varno: i32, key: i16, member: i16) -> Result<Option<Cond>, SiftError> {
@@ -199,14 +210,14 @@ fn split_conditions(quals: u64, varno: i32, key: i16, member: i16) -> Result<Opt
     for c in crate::plan::scope::pg_leaf::list_ptrs(quals) {
         let mut k = 0u64;
         if key_clause(c, varno, key, &mut k)? {
-            if out.key != 0 && expr_eq(crate::pg::node_ptr(c), crate::pg::node_ptr(out.clause))? {
+            if out.key.is_some() && expr_eq(crate::pg::node_ptr(c), crate::pg::node_ptr(out.clause))? {
                 continue;
             }
-            if out.key != 0 {
+            if out.key.is_some() {
                 return Ok(None);
             }
             out.clause = c;
-            out.key = k;
+            out.key = Some(crate::pg::node_ptr(k));
         } else if !is_not_null(c, varno, member)? {
             out.rest = lappend(out.rest, c)?;
         }
@@ -372,13 +383,16 @@ fn second_path(
     if !w2.is_null() {
         return Ok(w2);
     }
-    *key_out = crate::pg::node_ptr(c.key);
+    *key_out = c.key.unwrap_or(ptr::null_mut());
     Ok(ptr::null())
 }
 fn one_path(a: u64, c: &Cond, varno: i32, leg: &CSiftScopeLeg) -> Result<*mut PgNode, SiftError> {
     let s = crate::pg::node_ptr(copy_obj(a)?);
-    let mut quals =
-        if c.key != 0 { lcons(c.clause, c.rest)? as usize as u64 } else { list_copy(crate::pg::node_ptr(c.rest))? };
+    let mut quals = if c.key.is_some() {
+        lcons(c.clause, c.rest)? as usize as u64
+    } else {
+        list_copy(crate::pg::node_ptr(c.rest))?
+    };
     for pc_ptr in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<PgNode>(leg.pred.cast()) } {
         let pc = pc_ptr as usize as u64;
         if is_not_null(pc, 1, leg.member)? {
@@ -502,7 +516,7 @@ pub fn match_union_eval_arms(
     if !why_out.is_null() {
         return Ok(false);
     }
-    *ka_out = crate::pg::node_ptr(ctx.ca.key);
+    *ka_out = ctx.ca.key.unwrap_or(ptr::null_mut());
     if !nested {
         let mut kb = ptr::null_mut::<PgNode>();
         *why_out =

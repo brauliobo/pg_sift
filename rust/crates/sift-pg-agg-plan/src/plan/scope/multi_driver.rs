@@ -1,5 +1,5 @@
 use crate::guard::opt_slice;
-use crate::plan::abi::scope::{CScopeDimRel, CScopeLookupRel, CScopePlan, CSiftScopeSemi, plain_agg_col};
+use crate::plan::abi::scope::{CScopeDimRel, CScopeLookupRel, CScopePlan, plain_agg_col};
 use crate::plan::scope::dim_compose::dimension_groups::scope_facts_joininfo_ok;
 use crate::plan::scope::dim_compose::{add_dim_rel, dim_compose_setup, dim_match_arr_filter, pack_special_joins};
 use crate::plan::scope::dim_map::sift_agg_scope_compile_dim_filter;
@@ -14,19 +14,21 @@ use crate::plan::scope::matching::pairs::joined_pairs;
 use crate::plan::scope::periods::cover::outer_join;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    bms_add, bms_free, bms_is_member, guc_snapshot, lappend, list_free, pg_alloc_typed, pg_free, rel_at, scope_pg_call,
+    TryAuxCtx, bms_add, bms_free, bms_is_member, guc_snapshot, init_aux_scope_plan, pg_alloc_typed, rel_at,
+    scope_pg_call,
 };
-use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
+use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::fact_ok;
 use core::ffi::c_int;
-use core::ptr;
+use core::{ptr, slice};
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_STAR};
+use sift_abi::{HostPlannerInfo, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
+use sift_pg_base::zero::FromZeros;
 use sift_scope_plan::dim::make_arr_fclause;
 use sift_scope_plan::map_each::map_val_type_ok;
-use sift_scope_plan::scope_drivers::{MultiRelTryHost, drive_multi_rel_pair_search};
 const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 use crate::plan::consts::OID_INT8;
 #[inline]
@@ -35,227 +37,156 @@ fn map_fact_lateral_ok(fact: *const sift_abi::PgNode, map_rel: *const sift_abi::
     let lat = scope_pg::relation_base(map_rel.cast_mut())?.2;
     bms_is_member(fact_rti, lat)
 }
-struct ScratchPlan(*mut CScopePlan);
-impl ScratchPlan {
-    const fn empty() -> Self {
-        Self(ptr::null_mut())
-    }
-    fn acquire_zeroed(&mut self) -> Result<*mut CScopePlan, SiftError> {
-        if self.0.is_null() {
-            self.0 = pg_alloc_typed::<CScopePlan>(1, true)?;
-        } else {
-            unsafe { *self.0 = sift_pg_base::zero::FromZeros::new_zeroed() };
-        }
-        Ok(self.0)
-    }
-}
-impl Drop for ScratchPlan {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            let _ = pg_free(self.0.cast());
-        }
-    }
-}
 fn attach_dim_rels_and_check_ji(
-    p: *mut CScopePlan,
-    root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut sift_abi::PgNode,
-    period_rel: *mut sift_abi::PgNode,
-    out: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgGroupPathExtra,
-    rs: &[i32],
-    fi: i32,
-    pi: i32,
+    tc: &TryAuxCtx,
+    plan: &mut CScopePlan,
+    rtis: &[i32],
+    pair: (i32, i32),
     require_nonzero: bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let n = rs.len().saturating_sub(2);
-        (*p).dim_rels = pg_alloc_typed::<CScopeDimRel>(n, true)?;
-        let (mut dim_relids, mut dims_ok) = (ptr::null_mut(), true);
-        if !period_rel.is_null() {
-            let f_id = scope_pg::relation_base(fact)?.0 as u32;
-            let (pool, sjs) = pack_special_joins(scope_pg::planner_join_info(root.cast())?.1)?;
-            if !period_rel_ok_lookup(root.cast(), period_rel, f_id, &pool, &sjs)? {
-                return Ok(false);
-            }
+    let (root, fact, period_rel) = (tc.root, plan.fact.cast::<PgNode>(), plan.period_rel.cast::<PgNode>());
+    let n = rtis.len().saturating_sub(2);
+    plan.dim_rels = pg_alloc_typed::<CScopeDimRel>(n, true)?;
+    let (mut dim_relids, mut dims_ok) = (ptr::null_mut(), true);
+    if !period_rel.is_null() {
+        let f_id = scope_pg::relation_base(fact)?.0 as u32;
+        let (pool, sjs) = pack_special_joins(scope_pg::planner_join_info(root.cast())?.1)?;
+        if !period_rel_ok_lookup(root.cast(), period_rel, f_id, &pool, &sjs)? {
+            return Ok(false);
         }
-        for (di, &rti) in rs.iter().enumerate() {
-            if (di as i32) != fi && (di as i32) != pi {
-                let dr = rel_at(root.cast(), rti)?;
-                if !add_dim_rel(p, dr, out, extra, &mut dim_relids)? {
-                    dims_ok = false;
-                    break;
-                }
-            }
+    }
+    for &rti in rtis.iter().filter(|&&rti| rti != pair.0 && rti != pair.1) {
+        let dr = rel_at(root.cast(), rti)?;
+        if !add_dim_rel(plan, dr, tc.out, tc.extra, &mut dim_relids)? {
+            dims_ok = false;
+            break;
         }
-        let ji_relids = if dims_ok && !period_rel.is_null() {
-            let p_id = scope_pg::relation_base(period_rel)?.0 as i32;
-            bms_add(dim_relids as usize as u64, p_id)?
-        } else {
-            dim_relids as usize as u64
-        };
-        let ndims = (*p).ndim_rels;
-        let ok = dims_ok && (!require_nonzero || ndims > 0) && scope_facts_joininfo_ok(root.cast(), fact, ji_relids)?;
-        bms_free(ji_relids)?;
-        Ok(ok)
     }
-}
-fn compile_and_emit_summary(
-    p: *mut CScopePlan,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgGroupPathExtra,
-) -> Result<bool, SiftError> {
-    if !unsafe { sift_agg_scope_compile_summary_rel(p, extra, out) } {
-        return Ok(false);
-    }
-    let list = lappend(0, p as usize as u64)?;
-    let res = add_path_parts(list, input_rel, out, extra);
-    let _ = list_free(list);
-    res?;
-    Ok(true)
-}
-fn init_pair_plan(
-    scratch: &mut ScratchPlan,
-    scope: *const sift_abi::PgNode,
-    root: *mut sift_abi::HostPlannerInfo,
-    rs: &[i32],
-    fi: i32,
-    pi: i32,
-    allow_pairs_ji: bool,
-) -> Result<Option<(*mut CScopePlan, *mut sift_abi::PgNode, *mut sift_abi::PgNode)>, SiftError> {
-    let fact = rel_at(root.cast(), rs[fi as usize])?;
-    let pairs = rel_at(root.cast(), rs[pi as usize])?;
-    if fact.is_null() || pairs.is_null() || (!allow_pairs_ji && !rel_joininfo_empty(pairs)?) {
-        return Ok(None);
-    }
-    let p = scratch.acquire_zeroed()?;
-    unsafe {
-        let plan = &mut *p;
-        plan.scope = scope.cast();
-        plan.root = root;
-        plan.fact = fact.cast();
-        plan.pairs = pairs.cast();
-    }
-    Ok(Some((p, fact, pairs)))
-}
-fn init_semi_pair_plan(
-    scratch: &mut ScratchPlan,
-    scope: *const sift_abi::PgNode,
-    root: *mut sift_abi::HostPlannerInfo,
-    semi: &CSiftScopeSemi,
-    map_rel: *mut sift_abi::PgNode,
-    period_rel: *mut sift_abi::PgNode,
-    rs: &[i32],
-    fi: i32,
-    pi: i32,
-    check_outer: bool,
-) -> Result<Option<(*mut CScopePlan, *mut sift_abi::PgNode, *mut sift_abi::PgNode)>, SiftError> {
-    let Some((p, fact, pairs)) = init_pair_plan(scratch, scope, root, rs, fi, pi, !check_outer)? else {
-        return Ok(None);
+    let ji_relids = if dims_ok && !period_rel.is_null() {
+        let p_id = scope_pg::relation_base(period_rel)?.0 as i32;
+        bms_add(dim_relids as usize as u64, p_id)?
+    } else {
+        dim_relids as usize as u64
     };
-    let is_outer = if check_outer { rs.len() == 2 && outer_join(root)? } else { false };
-    unsafe {
-        let plan = &mut *p;
-        if check_outer {
-            plan.outer = is_outer;
-        }
-        plan.folded = semi.folded;
-        plan.folded_member_att = semi.folded_att;
-        plan.period_rel = period_rel.cast();
-        plan.map_rel = map_rel.cast();
-        if !joined_pairs(plan)? || plan.outer {
-            return Ok(None);
-        }
-    }
-    Ok(Some((p, fact, pairs)))
-}
-#[inline]
-fn try_bool(err: &mut Option<SiftError>, f: impl FnOnce() -> Result<bool, SiftError>) -> bool {
-    if err.is_some() {
-        return false;
-    }
-    match f() {
-        Ok(v) => v,
-        Err(e) => {
-            *err = Some(e);
-            false
-        }
-    }
-}
-struct PairSearchHost<'a, FFact, FPair> {
-    rtis: &'a [i32],
-    scratch: ScratchPlan,
-    err: Option<SiftError>,
-    fact_fn: FFact,
-    pair_fn: FPair,
-}
-impl<FFact, FPair> MultiRelTryHost for PairSearchHost<'_, FFact, FPair>
-where
-    FFact: FnMut(i32) -> Result<bool, SiftError>,
-    FPair: FnMut(&mut ScratchPlan, i32, i32) -> Result<bool, SiftError>,
-{
-    fn rel_count(&self) -> i32 {
-        self.rtis.len() as i32
-    }
-    fn fact_ok(&mut self, fi: i32) -> bool {
-        let rti = self.rtis[fi as usize];
-        try_bool(&mut self.err, || (self.fact_fn)(rti))
-    }
-    fn try_pair(&mut self, fi: i32, pi: i32) -> bool {
-        let scratch = &mut self.scratch;
-        let pair_fn = &mut self.pair_fn;
-        try_bool(&mut self.err, || pair_fn(scratch, fi, pi))
-    }
-}
-fn run_pair_search(
-    rtis: &[i32],
-    fact_fn: impl FnMut(i32) -> Result<bool, SiftError>,
-    pair_fn: impl FnMut(&mut ScratchPlan, i32, i32) -> Result<bool, SiftError>,
-) -> Result<bool, SiftError> {
-    let mut host = PairSearchHost { rtis, scratch: ScratchPlan::empty(), err: None, fact_fn, pair_fn };
-    let ok = drive_multi_rel_pair_search(&mut host);
-    if let Some(e) = host.err.take() {
-        return Err(e);
-    }
+    let ndims = plan.ndim_rels;
+    let ok = dims_ok && (!require_nonzero || ndims > 0) && scope_facts_joininfo_ok(root.cast(), fact, ji_relids)?;
+    bms_free(ji_relids)?;
     Ok(ok)
 }
-pub unsafe fn sift_agg_scope_try_dim_compose(
-    scope: *const sift_abi::PgNode,
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgGroupPathExtra,
-) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            let (mut period_rel, mut rtis, mut nr) = (ptr::null_mut(), ptr::null_mut(), 0);
-            if !dim_compose_setup(root, input_rel.cast(), &mut period_rel, &mut rtis, &mut nr)? {
+fn add_summary_path(tc: &TryAuxCtx, plan: &mut CScopePlan) -> Result<bool, SiftError> {
+    if !compile_summary(plan, tc.extra, tc.out)? {
+        return Ok(false);
+    }
+    add_path_parts(slice::from_mut(plan), tc.input_rel, tc.out, tc.extra)?;
+    Ok(true)
+}
+/// Tries each table that can be summarized with each other relation as its pairs, until one adds a path.
+fn try_each_pair(
+    root: *mut HostPlannerInfo,
+    rtis: &[i32],
+    mut is_fact: impl FnMut(*mut PgNode) -> Result<bool, SiftError>,
+    mut try_pair: impl FnMut(i32, i32) -> Result<bool, SiftError>,
+) -> Result<bool, SiftError> {
+    for &fact in rtis {
+        let rel = rel_at(root.cast(), fact)?;
+        if rel.is_null() || !fact_ok(root, rel.cast())? || !is_fact(rel)? {
+            continue;
+        }
+        for &pairs in rtis.iter().filter(|&&rti| rti != fact) {
+            if try_pair(fact, pairs)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+pub fn try_dim_compose(tc: &TryAuxCtx) -> Result<bool, SiftError> {
+    let (mut period_rel, mut rtis, mut nr) = (ptr::null_mut(), ptr::null_mut(), 0);
+    if !dim_compose_setup(tc.root, tc.input_rel.cast(), &mut period_rel, &mut rtis, &mut nr)? {
+        return Ok(false);
+    }
+    let rtis = unsafe { opt_slice(rtis, nr.max(0) as usize) };
+    try_each_pair(
+        tc.root,
+        rtis,
+        |_| Ok(true),
+        |fact, pairs| {
+            let mut plan = CScopePlan {
+                scope: tc.scope.cast(),
+                root: tc.root,
+                fact: rel_at(tc.root.cast(), fact)?.cast(),
+                pairs: rel_at(tc.root.cast(), pairs)?.cast(),
+                ..FromZeros::new_zeroed()
+            };
+            if plan.pairs.is_null() || !rel_joininfo_empty(plan.pairs.cast())? {
                 return Ok(false);
             }
-            let rs = opt_slice(rtis, nr.max(0) as usize);
-            run_pair_search(
-                rs,
-                |rti| {
-                    let fp = rel_at(root.cast(), rti)?;
-                    Ok(!fp.is_null() && fact_ok(root, fp.cast())?)
-                },
-                |scratch, fi, pi| {
-                    let Some((p, fact, _)) = init_pair_plan(scratch, scope, root, rs, fi, pi, false)? else {
-                        return Ok(false);
-                    };
-                    (*p).period_rel = period_rel.cast();
-                    let joined = joined_pairs(&mut *p)? && !(*p).outer;
-                    if !joined
-                        || !attach_dim_rels_and_check_ji(p, root, fact, period_rel, out, extra, rs, fi, pi, true)?
-                    {
-                        return Ok(false);
-                    }
-                    compile_and_emit_summary(p, input_rel, out, extra)
-                },
-            )
-        })
+            plan.period_rel = period_rel.cast();
+            Ok(joined_pairs(&mut plan)?
+                && !plan.outer
+                && attach_dim_rels_and_check_ji(tc, &mut plan, rtis, (fact, pairs), true)?
+                && add_summary_path(tc, &mut plan)?)
+        },
+    )
+}
+fn mapped_plan(
+    tc: &TryAuxCtx,
+    (fact, pairs): (i32, i32),
+    outer: bool,
+    map_rel: *mut PgNode,
+    period_rel: *mut PgNode,
+) -> Result<Option<CScopePlan>, SiftError> {
+    let mut plan = init_aux_scope_plan(tc, fact, pairs, outer)?;
+    if plan.pairs.is_null() {
+        return Ok(None);
     }
+    plan.period_rel = period_rel.cast();
+    plan.map_rel = map_rel.cast();
+    Ok((joined_pairs(&mut plan)? && !plan.outer).then_some(plan))
+}
+pub fn try_map_each(tc: &TryAuxCtx) -> Result<bool, SiftError> {
+    let (mut map_rel, mut period_rel, mut rtis) = (ptr::null_mut(), ptr::null_mut(), Vec::new());
+    if !map_each_setup(tc.root, tc.semi, &mut map_rel, &mut period_rel, &mut rtis)? {
+        return Ok(false);
+    }
+    try_each_pair(
+        tc.root,
+        &rtis,
+        |fact| map_fact_lateral_ok(fact, map_rel),
+        |fact, pairs| {
+            let pairs_rel = rel_at(tc.root.cast(), pairs)?;
+            if pairs_rel.is_null() || !rel_joininfo_empty(pairs_rel)? {
+                return Ok(false);
+            }
+            let outer = rtis.len() == 2 && outer_join(tc.root)?;
+            let Some(mut plan) = mapped_plan(tc, (fact, pairs), outer, map_rel, period_rel)? else {
+                return Ok(false);
+            };
+            let joined = if rtis.len() > 2 {
+                attach_dim_rels_and_check_ji(tc, &mut plan, &rtis, (fact, pairs), false)?
+            } else {
+                map_fact_ji_check(tc.root, plan.fact.cast(), plan.pairs.cast(), period_rel)?
+            };
+            Ok(joined && add_summary_path(tc, &mut plan)?)
+        },
+    )
+}
+pub fn try_deferred_lookup(tc: &TryAuxCtx) -> Result<bool, SiftError> {
+    let (mut map_rel, mut period_rel, mut rtis, mut joins) = (ptr::null_mut(), ptr::null_mut(), Vec::new(), None);
+    if !lookup_setup(tc.root, tc.semi, &mut map_rel, &mut period_rel, &mut rtis, &mut joins)? {
+        return Ok(false);
+    }
+    let Some(joins) = joins else {
+        return Ok(false);
+    };
+    let is_fact = |fact: *mut PgNode| Ok(map_rel.is_null() || map_fact_lateral_ok(fact, map_rel)?);
+    try_each_pair(tc.root, &rtis, is_fact, |fact, pairs| {
+        let Some(mut plan) = mapped_plan(tc, (fact, pairs), false, map_rel, period_rel)? else {
+            return Ok(false);
+        };
+        plan.lookup_rels = pg_alloc_typed::<CScopeLookupRel>(rtis.len().saturating_sub(2), true)?;
+        Ok(lookup_try_pair_rels(&mut plan, tc.semi, &rtis, &joins)? && add_summary_path(tc, &mut plan)?)
+    })
 }
 pub unsafe fn sift_agg_scope_compile_arr_filter(
     p: *mut CScopePlan,
@@ -268,7 +199,7 @@ pub unsafe fn sift_agg_scope_compile_arr_filter(
                 return Ok(false);
             };
             let (mut d, mut bit, mut neg) = (-1, -1, false);
-            if dim_match_arr_filter(p, filter, &mut d, &mut bit, &mut neg)? {
+            if dim_match_arr_filter(plan, filter, &mut d, &mut bit, &mut neg)? {
                 if (0..32).contains(&d) {
                     plan.spec.dim_mask |= 1u32 << (d as u32);
                 }
@@ -276,45 +207,6 @@ pub unsafe fn sift_agg_scope_compile_arr_filter(
                 return Ok(true);
             }
             Ok(false)
-        })
-    }
-}
-pub unsafe fn sift_agg_scope_try_map_each(
-    scope: *const sift_abi::PgNode,
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgGroupPathExtra,
-    semi: *const CSiftScopeSemi,
-) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            let (mut map_rel, mut period_rel, mut rtis) = (ptr::null_mut(), ptr::null_mut(), Vec::new());
-            if !map_each_setup(root, semi, &mut map_rel, &mut period_rel, &mut rtis)? {
-                return Ok(false);
-            }
-            run_pair_search(
-                &rtis,
-                |rti| {
-                    let fact = rel_at(root.cast(), rti)?;
-                    Ok(!fact.is_null() && fact_ok(root, fact.cast())? && map_fact_lateral_ok(fact, map_rel)?)
-                },
-                |scratch, fi, pi| {
-                    let Some((p, fact, pairs)) =
-                        init_semi_pair_plan(scratch, scope, root, &*(semi), map_rel, period_rel, &rtis, fi, pi, true)?
-                    else {
-                        return Ok(false);
-                    };
-                    if rtis.len() > 2 {
-                        if !attach_dim_rels_and_check_ji(p, root, fact, period_rel, out, extra, &rtis, fi, pi, false)? {
-                            return Ok(false);
-                        }
-                    } else if !map_fact_ji_check(root, fact, pairs, period_rel)? {
-                        return Ok(false);
-                    }
-                    compile_and_emit_summary(p, input_rel, out, extra)
-                },
-            )
         })
     }
 }
@@ -437,50 +329,6 @@ pub unsafe fn sift_agg_scope_map_each_agg(
             call.restype = restype;
             plan.spec.map_agg_mask |= 1u32 << (plan.spec.naggs as u32);
             Ok(true)
-        })
-    }
-}
-pub unsafe fn sift_agg_scope_try_deferred_lookup(
-    scope: *const sift_abi::PgNode,
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgGroupPathExtra,
-    semi: *const CSiftScopeSemi,
-) -> bool {
-    unsafe {
-        scope_pg_call(false, || {
-            let (mut map_rel, mut period_rel, mut rtis, mut sj_ctx) =
-                (ptr::null_mut(), ptr::null_mut(), Vec::new(), None);
-            if !lookup_setup(root, semi, &mut map_rel, &mut period_rel, &mut rtis, &mut sj_ctx)? {
-                return Ok(false);
-            }
-            let Some(sj) = sj_ctx else {
-                return Ok(false);
-            };
-            run_pair_search(
-                &rtis,
-                |rti| {
-                    let fact = rel_at(root.cast(), rti)?;
-                    Ok(!fact.is_null()
-                        && fact_ok(root, fact.cast())?
-                        && (map_rel.is_null() || map_fact_lateral_ok(fact, map_rel)?))
-                },
-                |scratch, fi, pi| {
-                    let Some((p, _, _)) =
-                        init_semi_pair_plan(scratch, scope, root, &*(semi), map_rel, period_rel, &rtis, fi, pi, false)?
-                    else {
-                        return Ok(false);
-                    };
-                    let n = rtis.len().saturating_sub(2);
-                    (*p).lookup_rels = pg_alloc_typed::<CScopeLookupRel>(n, true)?;
-                    if !lookup_try_pair_rels(&mut *p, semi, map_rel, period_rel, &rtis, fi as usize, pi as usize, &sj)?
-                    {
-                        return Ok(false);
-                    }
-                    compile_and_emit_summary(p, input_rel, out, extra)
-                },
-            )
         })
     }
 }

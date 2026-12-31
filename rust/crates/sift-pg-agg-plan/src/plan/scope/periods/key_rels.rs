@@ -9,13 +9,14 @@ use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    bms_copy, bms_count, bms_del, bms_intersect, bms_is_member, bms_is_subset, bms_members, bms_overlap, bms_union,
-    copy_obj, lappend, list_make1, list_member, list_ptrs, p2u, rel_at, tag, u2p,
+    TryAuxCtx, bms_copy, bms_count, bms_del, bms_intersect, bms_is_member, bms_is_subset, bms_members, bms_overlap,
+    bms_union, copy_obj, lappend, list_member, list_ptrs, p2u, rel_at, tag, u2p,
 };
-use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
+use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::fact_ok;
-use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra, PgNode};
+use core::slice;
+use sift_abi::{HostPlannerInfo, PgGroupPathExtra, PgNode};
 use sift_host::SiftError;
 use sift_scope_plan::join_graph::{KeyEdge, is_key_tree};
 use sift_vec::scope_plan::{ST_AGGREF, ST_LIST};
@@ -38,13 +39,8 @@ struct KeyColumn {
 }
 
 /// Adds the paths of a summary that reads the scope keys which the other tables of the join give.
-pub fn try_key_rels(
-    scope: *const PgNode,
-    root: *mut HostPlannerInfo,
-    input_rel: *mut HostRelOptInfo,
-    out_rel: *mut PgNode,
-    extra: *mut PgGroupPathExtra,
-) -> Result<bool, SiftError> {
+pub fn try_key_rels(tc: &TryAuxCtx) -> Result<bool, SiftError> {
+    let &TryAuxCtx { scope, root, input_rel, out: out_rel, extra, .. } = tc;
     let rels = bms_intersect(scope_pg::relation_shape(input_rel.cast())?.1, scope_pg::planner_query(root.cast())?.1)?;
     if scope_pg::join_summary(root.cast())?[0] != 0 || bms_count(rels)? < 3 {
         return Ok(false);
@@ -71,7 +67,7 @@ pub fn try_key_rels(
                 && let Some(side) = key_side(root, others(rels, [fact_rti, pairs_rti])?, pairs_rti, &outputs)?
                 && compile(&mut plan, &side, extra, out_rel)?
             {
-                add_path_parts(list_make1(p2u(&raw const plan))?, input_rel, out_rel, extra)?;
+                add_path_parts(slice::from_mut(&mut plan), input_rel, out_rel, extra)?;
                 return Ok(true);
             }
         }
@@ -252,8 +248,7 @@ fn compile(
     cat::cost_target(root, target)?;
     plan.key_rel_group_exprs = u2p(side.groups);
     plan.key_path = cat::project_path(root, key_rel, cheapest, target)?.cast();
-    // SAFETY: the plan has its relations, and the caller keeps the output relation alive.
-    if !unsafe { sift_agg_scope_compile_summary_rel(plan, extra, out_rel) } {
+    if !compile_summary(plan, extra, out_rel)? {
         return Ok(false);
     }
     let spec = &mut plan.spec;

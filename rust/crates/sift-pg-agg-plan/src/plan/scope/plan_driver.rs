@@ -1,38 +1,39 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{
-    CScopeDimJoin, CScopeLookupJoin, CScopePlan, CScopeSpec, CSiftScopeOpsPrefix, CSiftScopeSemi, pg_regrow_array,
+    CScopeDimJoin, CScopeLookupJoin, CScopeLookupRel, CScopePlan, CScopeSpec, CSiftScopeOpsPrefix, CSiftScopeSemi,
+    pg_regrow_array,
 };
 use crate::plan::consts::AGG_REFUSE_SCOPE;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;
+use crate::plan::host::client;
+use crate::plan::host::scope::summary;
 use crate::plan::pb::refuse;
+use crate::plan::pb::scope::{scope_open_rs, scope_shape_why_rs, scope_table_usable_rs};
 use crate::plan::rewrites::partition::{sift_agg_live_leaves, sift_agg_partitioned_rel_ok};
 use crate::plan::scope::compile;
 use crate::plan::scope::keys_cube::keys::key_count_ok;
 use crate::plan::scope::keys_cube::try_list_cube;
-use crate::plan::scope::match_driver::sift_agg_scope_matches;
+use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::joined_pairs;
-use crate::plan::scope::multi_driver::{
-    sift_agg_scope_try_deferred_lookup, sift_agg_scope_try_dim_compose, sift_agg_scope_try_map_each,
-};
+use crate::plan::scope::multi_driver::{try_deferred_lookup, try_dim_compose, try_map_each};
 use crate::plan::scope::periods::cover::{outer_join, resolve_semi, semi_ok};
 use crate::plan::scope::periods::{try_key_rels, try_periods};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    bms_count, copy_obj, expr_eq, lappend, list_free, list_len, list_nth, pg_alloc_typed, pg_free, rel_at,
-    scope_pg_call, u2p,
+    TryAuxCtx, copy_obj, expr_eq, init_aux_scope_plan, lappend, list_nodes, list_nth, list_ptrs, p2u, pg_alloc_typed,
+    relids, scope_pg_call, u2p,
 };
 use crate::plan::scope::plan_path::emit::{add_path_parts, candidate_cost};
 use crate::plan::scope::plan_path::path::scope_alike;
 use crate::plan::scope::plan_path::{fact_ok, plan_pairs_groups_ok, plan_refuse_derived, plan_upper_precheck};
 use core::ffi::{c_char, c_int};
-use core::ptr;
+use core::{iter, ptr, slice};
 use sift_abi::handles::SiftScopeOps;
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra, PgNode};
+use sift_host::SiftError;
 use sift_scope_plan::plan_core::validate_summary_target;
-use sift_scope_plan::scope_drivers::{
-    ScopeCandidateHost, ScopeCompileMode, ScopePlanHost, drive_compile_relation, drive_upper_paths,
-};
 pub unsafe fn sift_rs_scope_plan_add_col(
     p: *mut CScopePlan,
     e: *mut sift_abi::PgNode,
@@ -164,377 +165,246 @@ fn extract_agg_target_vecs(aggs: &[sift_pg_agg_abi::acc::CSiftAggCall]) -> (Vec<
     }
     (kinds, fclauses, attnos)
 }
-pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let Some(plan) = (unsafe { p.as_mut() }) else {
-            return Ok(());
-        };
-        let grain = if plan.spec.by_month { plan.spec.month_grain } else { 0 };
-        let (kinds, fclauses, attnos) = extract_agg_target_vecs(crate::plan::views::ScopePlanView::new(plan).aggs());
-        if let Some(new_dm) = validate_summary_target(
-            plan.spec.grouped_const,
-            plan.spec.key_given,
-            plan.spec.key_array,
-            plan.spec.by_key,
-            plan.spec.nkey_rel_groups,
-            plan.spec.by_month,
-            grain,
-            plan.spec.nperiods,
-            plan.spec.ndim_joins,
-            plan.spec.by_member,
-            plan.layout.has_entity_month,
-            plan.layout.has_dsets,
-            plan.spec.has_dim_usage,
-            plan.spec.member_rollup,
-            plan.has_distinct_agg,
-            plan.spec.map_each,
-            plan.spec.nlookups,
-            !plan.leaf.is_null(),
-            plan.spec.has_member_rel,
-            plan.spec.has_cover_probe,
-            plan.spec.dim_mask,
-            &kinds,
-            &fclauses,
-            &attnos,
-        ) {
-            plan.spec.dim_mask = new_dm;
-            ok = true;
-        }
-        Ok(())
-    })();
-    ok
+pub fn valid_target(plan: &mut CScopePlan) -> bool {
+    let grain = if plan.spec.by_month { plan.spec.month_grain } else { 0 };
+    let (kinds, fclauses, attnos) = extract_agg_target_vecs(crate::plan::views::ScopePlanView::new(plan).aggs());
+    let mask = validate_summary_target(
+        plan.spec.grouped_const,
+        plan.spec.key_given,
+        plan.spec.key_array,
+        plan.spec.by_key,
+        plan.spec.nkey_rel_groups,
+        plan.spec.by_month,
+        grain,
+        plan.spec.nperiods,
+        plan.spec.ndim_joins,
+        plan.spec.by_member,
+        plan.layout.has_entity_month,
+        plan.layout.has_dsets,
+        plan.spec.has_dim_usage,
+        plan.spec.member_rollup,
+        plan.has_distinct_agg,
+        plan.spec.map_each,
+        plan.spec.nlookups,
+        !plan.leaf.is_null(),
+        plan.spec.has_member_rel,
+        plan.spec.has_cover_probe,
+        plan.spec.dim_mask,
+        &kinds,
+        &fclauses,
+        &attnos,
+    );
+    plan.spec.dim_mask = mask.unwrap_or(plan.spec.dim_mask);
+    mask.is_some()
 }
-struct DirectCandHost {
-    p: *mut CScopePlan,
-    rel: *mut sift_abi::PgNode,
-    like: *const CScopePlan,
-    extra: *mut sift_abi::PgGroupPathExtra,
-    out: *mut sift_abi::PgNode,
-    base: *mut CScopePlan,
-    best: *mut CScopePlan,
-    cand: *mut CScopePlan,
-    n_idx: c_int,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Summary,
+    Facts,
 }
-impl DirectCandHost {
-    unsafe fn new(
-        p: *mut CScopePlan,
-        like: *const CScopePlan,
-        extra: *mut sift_abi::PgGroupPathExtra,
-        out: *mut sift_abi::PgNode,
-    ) -> Self {
-        let base = pg_alloc_typed::<CScopePlan>(1, false).unwrap_or(ptr::null_mut());
-        let best = pg_alloc_typed::<CScopePlan>(1, true).unwrap_or(ptr::null_mut());
-        let cand = pg_alloc_typed::<CScopePlan>(1, false).unwrap_or(ptr::null_mut());
-        unsafe { sift_pg_base::guard::copy_opt(p, base, 1) };
-        let b = unsafe { &mut *base };
-        b.summary_index = ptr::null();
-        b.index = ptr::null_mut();
-        b.leaf_index = ptr::null_mut();
-        b.table_opfamily = ptr::null();
-        let rel = if b.leaf.is_null() { b.fact } else { b.leaf };
-        let n_idx = scope_pg::relation_size(rel.cast()).and_then(|r| list_len(r[2])).unwrap_or(0);
-        Self { p, rel: rel.cast(), like, extra, out, base, best, cand, n_idx }
-    }
-}
-impl Drop for DirectCandHost {
-    fn drop(&mut self) {
-        let _ = pg_free(self.base.cast());
-        let _ = pg_free(self.best.cast());
-        let _ = pg_free(self.cand.cast());
-    }
-}
-impl ScopeCandidateHost for DirectCandHost {
-    fn reset_cand_from_base(&mut self) {
-        unsafe { sift_pg_base::guard::copy_opt(self.base, self.cand, 1) };
-    }
-    fn open_cand(&mut self) {
-        let _ = crate::plan::pb::scope::scope_open_rs(self.cand.cast());
-    }
-    fn close_cand(&mut self) {
-        let _ = crate::plan::host::scope::summary::scope_close(self.cand.cast());
-    }
-    fn reset_spec(&mut self, ord: i32) {
-        unsafe {
-            let base = &*self.base;
-            let cand = &mut *self.cand;
-            cand.nlookup_rels = base.nlookup_rels;
-            cand.lookup_rels = base.lookup_rels;
-            reset_plan_spec(self.cand, ord);
-        }
-    }
+impl CScopePlan {
     fn has_exec(&self) -> bool {
-        unsafe {
-            let cand = &*self.cand;
-            cand.scope.cast::<CSiftScopeOpsPrefix>().as_ref().is_some_and(|s| !s.exec.is_null())
-        }
+        unsafe { self.scope.cast::<CSiftScopeOpsPrefix>().as_ref() }.is_some_and(|ops| !ops.exec.is_null())
     }
-    fn record_derived_refusal(&mut self) {
-        let _ = plan_refuse_derived(self.cand);
+    fn covers_member(&self) -> bool {
+        self.spec.has_member_rel || self.spec.has_cover_probe || self.pairs_member_att != 0
     }
-    fn save_cand_as_best(&mut self) {
-        unsafe { sift_pg_base::guard::copy_opt(self.cand, self.best, 1) };
+}
+fn compile_scope(
+    plan: &mut CScopePlan,
+    lookups: (c_int, *mut CScopeLookupRel),
+    ord: c_int,
+    source: Source,
+    extra: *mut PgGroupPathExtra,
+    out: *mut PgNode,
+) -> Result<bool, SiftError> {
+    let reset = |plan: &mut CScopePlan| {
+        (plan.nlookup_rels, plan.lookup_rels) = lookups;
+        unsafe { reset_plan_spec(plan, ord) };
+    };
+    reset(plan);
+    if !scope_matches(plan, ord)? || !plan_pairs_groups_ok(plan)? {
+        return Ok(false);
     }
-    fn propagate_cand_why(&mut self) {
-        unsafe {
-            let why = (&*self.cand).why;
-            let plan = &mut *self.p;
-            if !why.is_null() && plan.why.is_null() {
-                plan.why = why;
+    let compiled = match source {
+        Source::Summary => plan.has_exec() && compile::compile_target(plan, extra, out)?,
+        Source::Facts => {
+            plan.summary.is_null() && !plan.covers_member() && {
+                reset(plan);
+                compile::compile_scan(plan, extra, out)?
             }
         }
-    }
-    fn commit_best(&mut self) {
-        unsafe { sift_pg_base::guard::copy_opt(self.best, self.p, 1) };
-    }
-    fn n_indexes(&self) -> i32 {
-        self.n_idx
-    }
-    fn cand_scope_count(&self) -> i32 {
-        crate::plan::host::scope::summary::scope_count(self.cand.cast()).map_or(0, |r| r as i32)
-    }
-    fn try_table_usable(&mut self) -> bool {
-        crate::plan::pb::scope::scope_table_usable_rs(self.cand.cast()).unwrap_or(false)
-    }
-    fn try_index_candidate(&mut self, idx: i32) -> bool {
-        scope_pg::relation_size(self.rel)
-            .and_then(|r| list_nth(r[2], idx))
-            .and_then(|ix| {
-                Ok(crate::plan::host::scope::summary::scope_candidate(
-                    self.cand.cast(),
-                    self.rel,
-                    crate::pg::node_ptr(ix),
-                )? != 0)
-            })
-            .unwrap_or(false)
-    }
-    fn pairs_groups_ok(&mut self) -> bool {
-        plan_pairs_groups_ok(self.cand).unwrap_or(false)
-    }
-    fn check_alike(&mut self) -> bool {
-        self.like.is_null() || scope_alike(self.like, self.cand).unwrap_or(false)
-    }
-    fn cand_cost(&mut self) -> f64 {
-        candidate_cost(self.cand).unwrap_or(f64::MAX)
-    }
-    fn has_summary(&self) -> bool {
-        unsafe { !(*self.cand).summary.is_null() }
-    }
-    fn has_member_cover_or_rel(&self) -> bool {
-        unsafe {
-            let cand = &*self.cand;
-            cand.spec.has_member_rel || cand.spec.has_cover_probe || cand.pairs_member_att != 0
+    };
+    Ok(compiled && semi_ok(plan)?)
+}
+fn compile_index(
+    plan: &mut CScopePlan,
+    like: Option<&CScopePlan>,
+    source: Source,
+    extra: *mut PgGroupPathExtra,
+    out: *mut PgNode,
+) -> Result<bool, SiftError> {
+    let lookups = (plan.nlookup_rels, plan.lookup_rels);
+    scope_open_rs(ptr::from_mut(plan).cast())?;
+    let mut found = false;
+    for ord in 0..summary::scope_count(ptr::from_mut(plan).cast())? as c_int {
+        found = compile_scope(plan, lookups, ord, source, extra, out)?
+            && like.map_or(Ok(true), |like| scope_alike(like, plan))?;
+        if found {
+            break;
         }
     }
-    fn scope_matches(&mut self, ord: i32) -> bool {
-        unsafe { sift_agg_scope_matches(self.cand, ord) }
+    if !found && source == Source::Summary && !plan.summary.is_null() {
+        plan_refuse_derived(plan)?;
     }
-    fn compile_target_and_semi(&mut self) -> bool {
-        (unsafe { compile::compile_target_rs(self.cand, self.extra, self.out) }) && semi_ok(self.cand).unwrap_or(false)
-    }
-    fn compile_scan_and_semi(&mut self) -> bool {
-        (unsafe { compile::compile_scan_rs(self.cand, self.extra, self.out) }) && semi_ok(self.cand).unwrap_or(false)
-    }
+    summary::scope_close(ptr::from_mut(plan).cast())?;
+    Ok(found)
 }
-unsafe fn compile_relation_direct(
-    p: *mut CScopePlan,
-    like: *const CScopePlan,
-    extra: *mut sift_abi::PgGroupPathExtra,
-    out: *mut sift_abi::PgNode,
-    mode: ScopeCompileMode,
-) -> bool {
-    let mut host = unsafe { DirectCandHost::new(p, like, extra, out) };
-    drive_compile_relation(&mut host, mode)
-}
-pub unsafe fn sift_agg_scope_compile_summary_rel(
-    p: *mut CScopePlan,
-    extra: *mut sift_abi::PgGroupPathExtra,
-    out: *mut sift_abi::PgNode,
-) -> bool {
-    unsafe { compile_relation_direct(p, ptr::null(), extra, out, ScopeCompileMode::Summary) }
-}
-struct DirectUpperHost {
-    scope: *const sift_abi::PgNode,
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut sift_abi::PgNode,
-    extra: *mut sift_abi::PgGroupPathExtra,
-    semi: CSiftScopeSemi,
-    plan: *mut CScopePlan,
-    why: *const c_char,
-}
-impl ScopePlanHost for DirectUpperHost {
-    fn resolve_semi(&mut self) -> (i32, i32, bool) {
-        if let Ok(semi) = resolve_semi(self.scope, self.root, self.input_rel) {
-            self.semi = semi;
-        }
-        let nji = scope_pg::join_summary(self.root.cast()).map_or(0, |r| r[0] as i32);
-        let nrels = bms_count((self.semi.rels) as usize as u64).unwrap_or(0);
-        (nji, nrels, self.semi.folded != 0)
-    }
-    fn try_multi_rel_strategies(&mut self) -> bool {
-        unsafe {
-            let tc = crate::plan::scope::pg_leaf::TryAuxCtx {
-                scope: self.scope,
-                root: self.root,
-                input_rel: self.input_rel,
-                out: self.out,
-                extra: self.extra,
-                semi: &self.semi,
-            };
-            try_periods(&tc).unwrap_or(false)
-                || sift_agg_scope_try_dim_compose(tc.scope, tc.root, tc.input_rel, tc.out, tc.extra)
-                || try_key_rels(tc.scope, tc.root, tc.input_rel, tc.out, tc.extra).unwrap_or(false)
-                || sift_agg_scope_try_map_each(tc.scope, tc.root, tc.input_rel, tc.out, tc.extra, tc.semi)
-                || try_list_cube(&tc).unwrap_or(false)
-                || sift_agg_scope_try_deferred_lookup(tc.scope, tc.root, tc.input_rel, tc.out, tc.extra, tc.semi)
-        }
-    }
-    fn refuse_shape(&mut self) {
-        if let Ok(w) = crate::plan::pb::scope::scope_shape_why_rs(self.root, self.semi.base)
-            && !w.is_null()
-        {
-            refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, w, true);
-        }
-    }
-    fn upper_rel_pair(&mut self) -> (i32, i32) {
-        let a = unsafe { sift_pg_base::pg::ast::bms_iter((self.semi.rels as usize as u64) as *const _) }
-            .next()
-            .unwrap_or(-1);
-        let b = unsafe { sift_pg_base::pg::ast::bms_iter((self.semi.rels as usize as u64) as *const _) }
-            .nth(1)
-            .unwrap_or(-1);
-        (a, b)
-    }
-    fn setup_pair_plan(&mut self, fact_rti: i32, pairs_rti: i32) -> (bool, bool) {
-        let p: *mut CScopePlan = if self.plan.is_null() {
-            let Ok(fresh) = pg_alloc_typed::<CScopePlan>(1, true) else {
-                return (false, false);
-            };
-            self.plan = fresh;
-            fresh
-        } else {
-            unsafe { *self.plan = sift_pg_base::zero::FromZeros::new_zeroed() };
-            self.plan
+/// Completes `plan` with the cheapest of the table and its indexes that answers the query from `source`.
+fn compile_relation(
+    plan: &mut CScopePlan,
+    like: Option<&CScopePlan>,
+    source: Source,
+    extra: *mut PgGroupPathExtra,
+    out: *mut PgNode,
+) -> Result<bool, SiftError> {
+    let base = CScopePlan {
+        summary_index: ptr::null(),
+        index: ptr::null_mut(),
+        leaf_index: ptr::null_mut(),
+        table_opfamily: ptr::null(),
+        ..*plan
+    };
+    let rel = if base.leaf.is_null() { base.fact.cast() } else { base.leaf.cast() };
+    let indexes = list_nodes(client::read::relopt_indexlist(rel).cast());
+    let mut best: Option<(f64, CScopePlan)> = None;
+    for index in iter::once(None).chain(indexes.map(Some)) {
+        let mut candidate = base;
+        let target = ptr::from_mut(&mut candidate).cast();
+        let usable = match index {
+            None => scope_table_usable_rs(target)?,
+            Some(index) => summary::scope_candidate(target, rel, index)? != 0,
         };
-        let fact = rel_at(self.root.cast(), fact_rti).unwrap_or(ptr::null_mut());
-        let pairs = rel_at(self.root.cast(), pairs_rti).unwrap_or(ptr::null_mut());
-        unsafe {
-            let pl = &mut *p;
-            pl.scope = self.scope.cast();
-            pl.root = self.root;
-            pl.fact = fact.cast();
-            pl.pairs = pairs.cast();
-            pl.outer = outer_join(self.root).unwrap_or(false);
-            pl.folded = self.semi.folded;
-            pl.folded_member_att = self.semi.folded_att;
-        }
-        let partitioned = !fact.is_null() && unsafe { sift_agg_partitioned_rel_ok(self.root, fact.cast()) };
-        let ok = !fact.is_null()
-            && !pairs.is_null()
-            && (partitioned || fact_ok(self.root, fact.cast()).unwrap_or(false))
-            && joined_pairs(unsafe { &mut *p }).unwrap_or(false);
-        (ok, partitioned)
-    }
-    fn compile_partitioned(&mut self, mode: ScopeCompileMode) -> bool {
-        let leaves = unsafe { sift_agg_live_leaves(self.root, (*self.plan).fact.cast_const().cast()) };
-        let leaves_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(leaves.cast()) };
-        let nleaves = leaves_iter.len() as i32;
-        let mut parts = 0u64;
-        let mut part_ptrs: Vec<*mut CScopePlan> = Vec::with_capacity(leaves_iter.len());
-        let mut first_part: *const CScopePlan = ptr::null();
-        let mut ok = true;
-        for leaf in leaves_iter {
-            let Ok(part) = pg_alloc_typed::<CScopePlan>(1, false) else {
-                ok = false;
-                break;
-            };
-            part_ptrs.push(part);
-            unsafe {
-                sift_pg_base::guard::copy_opt(self.plan, part, 1);
-                (*part).leaf = leaf.cast();
+        if usable && compile_index(&mut candidate, like, source, extra, out)? {
+            let cost = candidate_cost(&raw const candidate)?;
+            if best.as_ref().is_none_or(|(least, _)| cost < *least) {
+                best = Some((cost, candidate));
             }
-            if !unsafe { compile_relation_direct(part, first_part, self.extra, self.out, mode) }
-                || !key_count_ok(part, nleaves).unwrap_or(false)
-            {
-                ok = false;
-                break;
-            }
-            if first_part.is_null() {
-                first_part = part;
-            }
-            parts = lappend(parts, part as usize as u64).unwrap_or(0);
-        }
-        let emitted = if ok && parts != 0 {
-            let _ = add_path_parts(parts, self.input_rel, self.out, self.extra);
-            true
-        } else {
-            false
-        };
-        let _ = list_free(parts);
-        for part in part_ptrs {
-            let _ = pg_free(part.cast());
-        }
-        emitted
-    }
-    fn emit_single_path(&mut self) {
-        if let Ok(list) = lappend(0, self.plan as usize as u64) {
-            let _ = add_path_parts(list, self.input_rel, self.out, self.extra);
-            let _ = list_free(list);
+        } else if plan.why.is_null() {
+            plan.why = candidate.why;
         }
     }
-    fn take_pair_why(&mut self) -> bool {
-        let w = unsafe { (*self.plan).why };
-        if !w.is_null() {
-            self.why = w;
-            true
-        } else {
-            false
-        }
+    if let Some((_, cheapest)) = best {
+        *plan = cheapest;
     }
-    fn refuse_why(&mut self) {
-        if !self.why.is_null() {
-            refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, self.why, false);
-        }
-    }
-    fn upper_precheck(&mut self) -> bool {
-        plan_upper_precheck(self.root, self.input_rel.cast(), self.out).unwrap_or(false)
-            && !unsafe { sift_cte_join_needs_deferred_fence(self.root.cast()) }
-    }
-    fn compile_single(&mut self, mode: ScopeCompileMode) -> bool {
-        unsafe { compile_relation_direct(self.plan, ptr::null(), self.extra, self.out, mode) }
-    }
+    Ok(best.is_some())
 }
-impl Drop for DirectUpperHost {
-    fn drop(&mut self) {
-        if !self.plan.is_null() {
-            let _ = pg_free(self.plan.cast());
+pub fn compile_summary(
+    plan: &mut CScopePlan,
+    extra: *mut PgGroupPathExtra,
+    out: *mut PgNode,
+) -> Result<bool, SiftError> {
+    compile_relation(plan, None, Source::Summary, extra, out)
+}
+fn try_joined_relations(tc: &TryAuxCtx) -> Result<bool, SiftError> {
+    Ok(try_periods(tc)?
+        || try_dim_compose(tc)?
+        || try_key_rels(tc)?
+        || try_map_each(tc)?
+        || try_list_cube(tc)?
+        || try_deferred_lookup(tc)?)
+}
+fn pair_plan(tc: &TryAuxCtx, fact: c_int, pairs: c_int) -> Result<Option<(CScopePlan, bool)>, SiftError> {
+    let mut plan = init_aux_scope_plan(tc, fact, pairs, outer_join(tc.root)?)?;
+    if plan.fact.is_null() || plan.pairs.is_null() {
+        return Ok(None);
+    }
+    let partitioned = unsafe { sift_agg_partitioned_rel_ok(tc.root, plan.fact.cast()) };
+    let ok = (partitioned || fact_ok(tc.root, plan.fact.cast())?) && joined_pairs(&mut plan)?;
+    Ok(ok.then_some((plan, partitioned)))
+}
+fn compile_partitions(tc: &TryAuxCtx, plan: &CScopePlan, source: Source) -> Result<Vec<CScopePlan>, SiftError> {
+    let leaves = list_ptrs(p2u(unsafe { sift_agg_live_leaves(tc.root, plan.fact.cast_const().cast()) }));
+    let count = leaves.len() as c_int;
+    let mut parts = Vec::with_capacity(leaves.len());
+    for leaf in leaves {
+        let mut part = CScopePlan { leaf: u2p(leaf), ..*plan };
+        if !compile_relation(&mut part, parts.first(), source, tc.extra, tc.out)? || !key_count_ok(&mut part, count)? {
+            return Ok(Vec::new());
+        }
+        parts.push(part);
+    }
+    Ok(parts)
+}
+fn add_first_path(tc: &TryAuxCtx, plan: &mut CScopePlan, partitioned: bool) -> Result<bool, SiftError> {
+    for source in [Source::Summary, Source::Facts] {
+        if partitioned {
+            let mut parts = compile_partitions(tc, plan, source)?;
+            if !parts.is_empty() {
+                add_path_parts(&mut parts, tc.input_rel, tc.out, tc.extra)?;
+                return Ok(true);
+            }
+        } else if compile_relation(plan, None, source, tc.extra, tc.out)? {
+            add_path_parts(slice::from_mut(plan), tc.input_rel, tc.out, tc.extra)?;
+            return Ok(true);
         }
     }
+    Ok(false)
+}
+fn add_upper_paths(
+    scope: *const PgNode,
+    root: *mut HostPlannerInfo,
+    input_rel: *mut HostRelOptInfo,
+    out: *mut PgNode,
+    extra: *mut PgGroupPathExtra,
+) -> Result<(), SiftError> {
+    if !plan_upper_precheck(root, input_rel.cast(), out)? || unsafe { sift_cte_join_needs_deferred_fence(root.cast()) }
+    {
+        return Ok(());
+    }
+    let semi = resolve_semi(scope, root, input_rel)?;
+    let tc = TryAuxCtx { scope, root, input_rel, out, extra, semi: &raw const semi };
+    let joins = scope_pg::join_summary(root.cast())?[0] as c_int;
+    let rels: Vec<c_int> = relids(semi.rels.cast()).collect();
+    let &[first, second] = rels.as_slice() else {
+        return refuse_shape(&tc, &semi);
+    };
+    if joins > 1 + c_int::from(semi.folded != 0) {
+        return refuse_shape(&tc, &semi);
+    }
+    let mut why = ptr::null::<c_char>();
+    for (fact, pairs) in [(first, second), (second, first)] {
+        let Some((mut plan, partitioned)) = pair_plan(&tc, fact, pairs)? else {
+            continue;
+        };
+        if add_first_path(&tc, &mut plan, partitioned)? {
+            return Ok(());
+        }
+        if why.is_null() && !partitioned {
+            why = plan.why;
+        }
+    }
+    if !try_joined_relations(&tc)? && !why.is_null() {
+        refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, why, false);
+    }
+    Ok(())
+}
+fn refuse_shape(tc: &TryAuxCtx, semi: &CSiftScopeSemi) -> Result<(), SiftError> {
+    if !try_joined_relations(tc)? {
+        let why = scope_shape_why_rs(tc.root, semi.base)?;
+        if !why.is_null() {
+            refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, why, true);
+        }
+    }
+    Ok(())
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_scope_upper_paths(
     scope: *const SiftScopeOps,
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut sift_abi::PgGroupPathExtra,
+    root: *mut HostPlannerInfo,
+    input_rel: *mut HostRelOptInfo,
+    output_rel: *mut HostRelOptInfo,
+    extra: *mut PgGroupPathExtra,
 ) {
-    let scope: *const sift_abi::PgNode = scope.cast();
-    unsafe {
-        scope_pg_call((), || {
-            let mut host = DirectUpperHost {
-                scope,
-                root,
-                input_rel,
-                out: output_rel.cast(),
-                extra,
-                semi: CSiftScopeSemi { base: ptr::null_mut(), rels: ptr::null_mut(), folded: 0, folded_att: 0 },
-                plan: ptr::null_mut(),
-                why: ptr::null(),
-            };
-            drive_upper_paths(&mut host);
-            Ok(())
-        });
-    }
+    unsafe { scope_pg_call((), || add_upper_paths(scope.cast(), root, input_rel, output_rel.cast(), extra)) }
 }

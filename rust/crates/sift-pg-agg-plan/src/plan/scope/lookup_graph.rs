@@ -46,7 +46,7 @@ pub unsafe fn sift_agg_scope_compile_lookups(p: *mut CScopePlan) -> bool {
                 let mut kin = [LookupKeyCompileIn::default(); 8];
                 let mut kout = [LookupKeyCompileOut::default(); 8];
                 for (j, slot) in kin.iter_mut().enumerate().take(nk) {
-                    let fcol = if lr.keys[j].kind == 2 { 0 } else { lookup_fk_col(p, lr.keys[j].fk_att)? };
+                    let fcol = if lr.keys[j].kind == 2 { 0 } else { lookup_fk_col(plan, lr.keys[j].fk_att)? };
                     *slot = LookupKeyCompileIn { kind: lr.keys[j].kind, fact_idx_col: fcol };
                 }
                 if !compile_lookup_keys(

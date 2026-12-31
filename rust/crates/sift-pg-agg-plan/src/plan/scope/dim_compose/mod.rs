@@ -84,16 +84,11 @@ struct CRsSpecialJoin {
     min_rh: CRsRtiSpan,
     syn_rh: CRsRtiSpan,
 }
-pub fn dim_fk_col(p: *const CScopePlan, k: i32) -> Result<i32, SiftError> {
-    let (fact_id, fk_att) = unsafe {
-        let pl = &*p;
-        (
-            scope_pg::relation_base(pl.fact.cast())?.0,
-            crate::plan::views::ScopePlanView::new(pl).dim_rels()[k as usize].fk_att,
-        )
-    };
+pub fn dim_fk_col(pl: &CScopePlan, k: i32) -> Result<i32, SiftError> {
+    let fact_id = scope_pg::relation_base(pl.fact.cast())?.0;
+    let fk_att = crate::plan::views::ScopePlanView::new(pl).dim_rels()[k as usize].fk_att;
     let fv = cat::make_var(fact_id, 0, 0, 0, fk_att as u64)?;
-    index_col(p, fv)
+    index_col(pl, fv)
 }
 pub fn add_dim_str(p: *mut CScopePlan, s: &str) -> Result<i32, SiftError> {
     unsafe {
@@ -127,7 +122,7 @@ fn const_int_or_bool(c_node: u64) -> Result<Option<i64>, SiftError> {
     };
     Ok(Some(val))
 }
-pub fn scalar_dim(p: *const CScopePlan, n: *const sift_abi::PgNode, kind_out: *mut u8) -> Result<i32, SiftError> {
+pub fn scalar_dim(p: &CScopePlan, n: *const sift_abi::PgNode, kind_out: &mut u8) -> Result<i32, SiftError> {
     unsafe {
         let (t, bare) = strip_relabel((n.cast_mut()) as usize as u64)?;
         if t == 1 {
@@ -144,28 +139,28 @@ pub fn scalar_dim(p: *const CScopePlan, n: *const sift_abi::PgNode, kind_out: *m
                 return Ok(-1);
             };
             let d = sift_agg_scope_find_layout_dim(p, col, 0, k);
-            if d >= 0 && !kind_out.is_null() {
+            if d >= 0 {
                 *kind_out = k;
             }
             return Ok(d);
         }
-        let jr = tail::json_measure_leaf(p.cast(), bare, 0, 0, 0)?;
+        let jr = tail::json_measure_leaf(ptr::from_ref(p).cast(), bare, 0, 0, 0)?;
         if jr.0 == 0 || (jr.2 as u32) != OID_TEXT {
             return Ok(-1);
         }
         let attno = jr.1 as u32 as i32;
         let jleaf = (jr.1 >> 32) as u32 as i32;
         let d = sift_agg_scope_find_layout_dim(p, attno, jleaf, SIFT_SLDIM_DICT);
-        if d >= 0 && !kind_out.is_null() {
+        if d >= 0 {
             *kind_out = SIFT_SLDIM_DICT;
         }
         Ok(d)
     }
 }
 pub unsafe extern "C" fn sift_agg_scope_scalar_dim(p: *const CScopePlan, n: *const c_void, kind_out: *mut u8) -> c_int {
-    unsafe { scope_pg_call(-1, || scalar_dim(p, n.cast(), kind_out)) }
+    unsafe { scope_pg_call(-1, || scalar_dim(&*p, n.cast(), &mut *kind_out)) }
 }
-fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)>, SiftError> {
+fn match_arr_flag_call(pl: &CScopePlan, n: u64) -> Result<Option<(i32, i32)>, SiftError> {
     unsafe {
         let t = tag(n)?;
         let (fid, args) = if t == 4 {
@@ -206,7 +201,7 @@ fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)
         if pc[0] != 0 {
             return Ok(None);
         }
-        let col = index_col(p, u2p(doc))?;
+        let col = index_col(pl, u2p(doc))?;
         if col < 1 {
             return Ok(None);
         }
@@ -217,12 +212,11 @@ fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)
         let arr_key = if jr.1 != 0 { Some(guard::cstr_or_empty(u2p::<c_char>(jr.1))) } else { None };
         let fld = guard::cstr_or_empty(u2p::<c_char>(jr.2));
         let lit = guard::cstr_or_empty(u2p::<c_char>(jr.3));
-        let pl = &*p;
         let o_fl = exec::host_operation(exec::HostOperation::Store, pl.ops.cast(), 100, [])?[0];
         if (o_fl & 1024) == 0 {
             return Ok(None);
         }
-        let ncols = tail::schema_col(p.cast(), 0, 0)?[0] as i32;
+        let ncols = tail::schema_col(ptr::from_ref(pl).cast(), 0, 0)?[0] as i32;
         if ncols <= 0 {
             return Ok(None);
         }
@@ -231,12 +225,12 @@ fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)
             if ld.kind != SIFT_SLDIM_ARR_FLAGS || ld.col != col || ld.path < 1 {
                 continue;
             }
-            let cd = tail::schema_col(p.cast(), 0, (ld.path - 1) as u64)?;
+            let cd = tail::schema_col(ptr::from_ref(pl).cast(), 0, (ld.path - 1) as u64)?;
             let parent_idx = cd[3] as i64 as i32;
             if parent_idx < 0 || cd[2] == 0 {
                 continue;
             }
-            let pcd = tail::schema_col(p.cast(), 0, parent_idx as u64)?;
+            let pcd = tail::schema_col(ptr::from_ref(pl).cast(), 0, parent_idx as u64)?;
             let ppath = (pcd[2] != 0).then(|| guard::cstr_or_empty(u2p::<c_char>(pcd[2])));
             let cpath = guard::cstr_or_empty(u2p::<c_char>(cd[2]));
             if !arr_flag_path_matches(ppath, cpath, arr_key, fld) {
@@ -253,7 +247,7 @@ fn match_arr_flag_call(p: *const CScopePlan, n: u64) -> Result<Option<(i32, i32)
     }
 }
 pub fn dim_match_arr_filter(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     filter: *const sift_abi::PgNode,
     dim_out: &mut i32,
     bit_out: &mut i32,
@@ -275,13 +269,12 @@ pub fn dim_match_arr_filter(
     }
     Ok(false)
 }
-fn match_key_exists_dim(p: *const CScopePlan, n: u64) -> Result<Option<i32>, SiftError> {
+fn match_key_exists_dim(pl: &CScopePlan, n: u64) -> Result<Option<i32>, SiftError> {
     unsafe {
         if tag(n)? != 3 {
             return Ok(None);
         }
         let op = nodes::op_expr_fields(n)?;
-        let pl = &*p;
         let o_fl = exec::host_operation(exec::HostOperation::Store, pl.ops.cast(), 100, [])?[0];
         if nodes::operator_info(op.1)? as u32 != F_JSONB_EXISTS || list_len(op.0)? != 2 || (o_fl & 4096) == 0 {
             return Ok(None);
@@ -295,7 +288,7 @@ fn match_key_exists_dim(p: *const CScopePlan, n: u64) -> Result<Option<i32>, Sif
         if kc[0] != 0 || kc[1] as u32 != OID_TEXT {
             return Ok(None);
         }
-        let col = index_col(p, u2p(doc))?;
+        let col = index_col(pl, u2p(doc))?;
         if col < 1 {
             return Ok(None);
         }
@@ -308,7 +301,7 @@ fn match_key_exists_dim(p: *const CScopePlan, n: u64) -> Result<Option<i32>, Sif
             13,
             [u64::from(pl.spec.relid), u64::from(pl.spec.is_table), col as u64, kl],
         )?[0] as i64 as i32;
-        let d = if leaf >= 0 { sift_agg_scope_find_layout_dim(p, col, leaf + 1, SIFT_SLDIM_KEY_EXISTS) } else { -1 };
+        let d = if leaf >= 0 { sift_agg_scope_find_layout_dim(pl, col, leaf + 1, SIFT_SLDIM_KEY_EXISTS) } else { -1 };
         Ok(if d >= 0 { Some(d) } else { None })
     }
 }
@@ -321,13 +314,13 @@ pub struct DimPredOut {
     pub bit: i32,
     pub sval: *const c_char,
 }
-fn bool_var_dim_pred(p: *const CScopePlan, var_node: u64, neg: bool) -> Result<Option<DimPredOut>, SiftError> {
+fn bool_var_dim_pred(p: &CScopePlan, var_node: u64, neg: bool) -> Result<Option<DimPredOut>, SiftError> {
     let col = index_col(p, u2p(var_node))?;
     let dim = if col > 0 { unsafe { sift_agg_scope_find_layout_dim(p, col, 0, SIFT_SLDIM_INT) } } else { -1 };
     Ok((dim >= 0).then_some(DimPredOut { kind: 1, dim, neg, ival: 0, bit: -1, sval: ptr::null() }))
 }
 pub fn dim_extract_pred(
-    p: *const CScopePlan,
+    p: &CScopePlan,
     clause_raw: *const sift_abi::PgNode,
     allow_arr: bool,
 ) -> Result<Option<DimPredOut>, SiftError> {

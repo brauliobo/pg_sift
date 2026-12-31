@@ -1,237 +1,142 @@
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::consts::AGG_REFUSE_SCOPE;
+use crate::plan::host::client;
+use crate::plan::host::scope::summary;
 use crate::plan::pb::refuse;
+use crate::plan::pb::scope::{scope_open_rs, scope_table_usable_rs};
 use crate::plan::scope::keys_cube::keys::{key_bound, key_filter, pairs_col, route_find, route_match_query};
-use crate::plan::scope::match_driver::sift_agg_scope_matches;
+use crate::plan::scope::match_driver::scope_matches;
 use crate::plan::scope::matching::pairs::readable_pairs;
 use crate::plan::scope::periods::cover::semi_ok;
-use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg_leaf::{list_len, list_nth, pg_alloc_typed, pg_free, rel_at, scope_pg_call};
+use crate::plan::scope::pg_leaf::{list_nodes, rel_at, scope_pg_call};
 use crate::plan::scope::plan_driver::reset_plan_spec;
 use crate::plan::scope::plan_path::{
     fact_attno, plan_int_keys_expr, plan_route_fact_ok, plan_topk_emit, plan_topk_pair_ok, plan_topk_precheck,
     plan_topk_step,
 };
 use crate::plan::scope::refusals::sift_rs_scope_plan_topk_why;
-use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
-use core::ptr;
-use sift_scope_plan::plan_core::{is_int_oid, topk_refusal_why};
-use sift_scope_plan::scope_drivers::{ScopeTopkHost, drive_topk_paths};
-struct DirectTopkHost {
-    scope: *const sift_abi::PgNode,
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut sift_abi::PgNode,
-    rtis: Vec<i32>,
-    brels: *mut sift_abi::PgNode,
-    target: *mut sift_abi::PgNode,
-    plan: *mut CScopePlan,
-    why: *const c_char,
-}
-impl DirectTopkHost {
-    fn plan(&self) -> &CScopePlan {
-        unsafe { &*self.plan }
-    }
-    fn plan_mut(&mut self) -> &mut CScopePlan {
-        unsafe { &mut *self.plan }
-    }
-}
-impl ScopeTopkHost for DirectTopkHost {
-    fn topk_precheck(&mut self) -> (bool, i32, i32, i32) {
-        match plan_topk_precheck(self.root, self.input_rel.cast()) {
-            Ok(Some((rtis, brels, target, lim, off))) => {
-                let nr = rtis.len() as i32;
-                self.rtis = rtis;
-                self.brels = brels;
-                self.target = target;
-                (true, nr, lim, off)
+use core::ffi::{c_char, c_int};
+use core::{iter, ptr};
+use sift_abi::handles::SiftScopeOps;
+use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgNode};
+use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
+use sift_scope_plan::plan_core::is_int_oid;
+fn compile_topk(plan: &mut CScopePlan, target: *mut PgNode, limit: c_int, offset: c_int) -> Result<bool, SiftError> {
+    scope_open_rs(ptr::from_mut(plan).cast())?;
+    let mut found = false;
+    for ord in 0..summary::scope_count(ptr::from_mut(plan).cast())? as c_int {
+        unsafe { reset_plan_spec(plan, ord) };
+        plan.spec.topk = true;
+        plan.fact_tlist = ptr::null_mut();
+        if !scope_matches(plan, ord)? || !key_filter(plan)? || !key_bound(plan)? {
+            continue;
+        }
+        let mut failed = None;
+        for step in 0..6 {
+            if !plan_topk_step(plan, target, step)? {
+                failed = Some(step);
+                break;
             }
-            _ => (false, 0, 0, 0),
+        }
+        match failed {
+            Some(step) if plan.why.is_null() => plan.why = sift_rs_scope_plan_topk_why(step),
+            Some(_) => {}
+            None => found = semi_ok(plan)?,
+        }
+        if found {
+            break;
         }
     }
-    fn setup_pair(&mut self, fi: i32, pi: i32, nr: i32) -> bool {
-        let p: *mut CScopePlan = if self.plan.is_null() {
-            let Ok(fresh) = pg_alloc_typed::<CScopePlan>(1, true) else {
-                return false;
-            };
-            self.plan = fresh;
-            fresh
-        } else {
-            unsafe { *self.plan = sift_pg_base::zero::FromZeros::new_zeroed() };
-            self.plan
-        };
-        let Ok(fact) = rel_at(self.root.cast(), self.rtis[fi as usize]) else {
-            return false;
-        };
-        let Ok(pairs) = rel_at(self.root.cast(), self.rtis[pi as usize]) else {
-            return false;
-        };
-        unsafe {
-            let pl = &mut *p;
-            pl.scope = self.scope.cast();
-            pl.root = self.root;
-            pl.fact = fact.cast();
-            pl.pairs = pairs.cast();
-        }
-        plan_topk_pair_ok(p, self.brels, self.target, nr).unwrap_or(false)
-    }
-    fn n_fact_indexes(&self) -> i32 {
-        let fact = self.plan().fact;
-        scope_pg::relation_size(fact.cast()).and_then(|r| list_len(r[2])).unwrap_or(0)
-    }
-    fn clear_table_opfamily(&mut self) {
-        self.plan_mut().table_opfamily = ptr::null();
-    }
-    fn try_fact_index_cand(&mut self, idx: i32) -> bool {
-        let fact = self.plan().fact;
-        scope_pg::relation_size(fact.cast())
-            .and_then(|r| list_nth(r[2], idx))
-            .and_then(|ix| {
-                Ok(crate::plan::host::scope::summary::scope_candidate(
-                    self.plan.cast(),
-                    fact.cast(),
-                    crate::pg::node_ptr(ix),
-                )? != 0)
-            })
-            .unwrap_or(false)
-    }
-    fn open_scope(&mut self) {
-        let _ = crate::plan::pb::scope::scope_open_rs(self.plan.cast());
-    }
-    fn close_scope(&mut self) {
-        let _ = crate::plan::host::scope::summary::scope_close(self.plan.cast());
-    }
-    fn reset_topk_spec(&mut self, ord: i32) {
-        unsafe {
-            reset_plan_spec(self.plan, ord);
-            let plan = &mut *self.plan;
-            plan.spec.topk = true;
-            plan.fact_tlist = ptr::null_mut();
-        }
-    }
-    fn match_and_key_bound(&mut self, ord: i32) -> bool {
-        (unsafe { sift_agg_scope_matches(self.plan, ord) })
-            && key_filter(self.plan).unwrap_or(false)
-            && key_bound(self.plan).unwrap_or(false)
-    }
-    fn set_why_if_unset(&mut self, why: &'static str) {
-        let code = (0..6u8).find(|&c| topk_refusal_why(c) == why).unwrap_or(5);
-        let plan = self.plan_mut();
-        if plan.why.is_null() {
-            plan.why = sift_rs_scope_plan_topk_why(code);
-        }
-    }
-    fn finish_compile_topk(&mut self, ok: bool, limit: i32, offset: i32) {
-        let plan = self.plan_mut();
-        plan.spec.topk = ok;
-        plan.spec.limit = limit;
-        plan.spec.offset = offset;
-        plan.spec.ncols = plan.scan_spec.nkeys;
-    }
-    fn capture_why(&mut self) {
-        if self.why.is_null() {
-            self.why = self.plan().why;
-        }
-    }
-    fn refuse_why(&mut self) {
-        if !self.why.is_null() {
-            refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, self.why, false);
-        }
-    }
-    fn scope_count(&self) -> i32 {
-        crate::plan::host::scope::summary::scope_count(self.plan.cast()).map_or(0, |r| r as i32)
-    }
-    fn try_table_usable(&mut self) -> bool {
-        crate::plan::pb::scope::scope_table_usable_rs(self.plan.cast()).unwrap_or(false)
-    }
-    fn check_step(&mut self, step: u8) -> bool {
-        plan_topk_step(self.plan, self.target, step).unwrap_or(false)
-    }
-    fn semi_ok(&mut self) -> bool {
-        semi_ok(self.plan).unwrap_or(false)
-    }
-    fn emit_topk_path(&mut self) -> bool {
-        plan_topk_emit(self.plan, self.root, self.out, self.target.cast()).unwrap_or(false)
-    }
+    summary::scope_close(ptr::from_mut(plan).cast())?;
+    plan.spec.topk = found;
+    plan.spec.limit = limit;
+    plan.spec.offset = offset;
+    plan.spec.ncols = plan.scan_spec.nkeys;
+    Ok(found)
 }
-impl Drop for DirectTopkHost {
-    fn drop(&mut self) {
-        if !self.plan.is_null() {
-            let _ = pg_free(self.plan.cast());
+fn add_topk_paths(
+    scope: *const SiftScopeOps,
+    root: *mut HostPlannerInfo,
+    input_rel: *mut HostRelOptInfo,
+    out: *mut PgNode,
+) -> Result<(), SiftError> {
+    let Some((rtis, base_rels, target, limit, offset)) = plan_topk_precheck(root, input_rel.cast())? else {
+        return Ok(());
+    };
+    let mut why = ptr::null::<c_char>();
+    let pairs = rtis.iter().flat_map(|fact| rtis.iter().map(move |pairs| (*fact, *pairs)));
+    for (fact_rti, pairs_rti) in pairs.filter(|(fact, pairs)| fact != pairs) {
+        let fact = rel_at(root.cast(), fact_rti)?;
+        let mut plan = CScopePlan {
+            scope: scope.cast(),
+            root,
+            fact: fact.cast(),
+            pairs: rel_at(root.cast(), pairs_rti)?.cast(),
+            ..FromZeros::new_zeroed()
+        };
+        if !plan_topk_pair_ok(&mut plan, base_rels, target, rtis.len() as i32)? {
+            continue;
+        }
+        let indexes = list_nodes(client::read::relopt_indexlist(fact).cast());
+        for index in iter::once(None).chain(indexes.map(Some)) {
+            let candidate = (&raw mut plan).cast();
+            let usable = match index {
+                None => scope_table_usable_rs(candidate)?,
+                Some(index) => {
+                    plan.table_opfamily = ptr::null();
+                    summary::scope_candidate(candidate, fact, index)? != 0
+                }
+            };
+            if usable
+                && compile_topk(&mut plan, target, limit, offset)?
+                && plan_topk_emit(&mut plan, root, out, target)?
+            {
+                return Ok(());
+            }
+        }
+        if why.is_null() {
+            why = plan.why;
         }
     }
+    if !why.is_null() {
+        refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, why, false);
+    }
+    Ok(())
 }
 pub unsafe fn sift_agg_scope_topk_paths(
-    scope: *const sift_abi::handles::SiftScopeOps,
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
+    scope: *const SiftScopeOps,
+    root: *mut HostPlannerInfo,
+    input_rel: *mut HostRelOptInfo,
+    output_rel: *mut HostRelOptInfo,
 ) {
-    unsafe {
-        scope_pg_call((), || {
-            let mut host = DirectTopkHost {
-                scope: scope.cast(),
-                root,
-                input_rel,
-                out: output_rel.cast(),
-                rtis: Vec::new(),
-                brels: ptr::null_mut(),
-                target: ptr::null_mut(),
-                plan: ptr::null_mut(),
-                why: ptr::null(),
-            };
-            drive_topk_paths(&mut host);
-            Ok(())
-        });
-    }
+    unsafe { scope_pg_call((), || add_topk_paths(scope, root, input_rel, output_rel.cast())) }
 }
-#[repr(C)]
-struct KeyRouteArg {
+/// The scope of `plan` that lists the rows of `fact_att` by `pairs_att`, and the keys that the query gives it.
+fn routed_scope(
+    plan: &mut CScopePlan,
     fact_att: i16,
     pairs_att: i16,
-    ord: *mut c_int,
-    keys: *mut *mut c_void,
-}
-unsafe extern "C" fn key_route_match_cb(p: *mut CScopePlan, arg: *mut c_void) -> bool {
-    unsafe {
-        let mut ok = false;
-        let _: Result<(), sift_host::SiftError> = sift_pg_base::ffi_catch_or!(
-            Ok(()),
-            (|| {
-                let k = &*arg.cast::<KeyRouteArg>();
-                let _ = crate::plan::pb::scope::scope_open_rs(p.cast());
-                let count = crate::plan::host::scope::summary::scope_count(p.cast())? as i32;
-                for o in 0..count {
-                    if ok {
-                        break;
-                    }
-                    reset_plan_spec(p, o);
-                    let pl = &*p;
-                    let direct = sift_agg_scope_matches(p, o)
-                        && is_int_oid(pl.spec.key_type)
-                        && fact_attno(p, pl.layout.member_col)? == k.fact_att
-                        && pairs_col(p, k.pairs_att)? == pl.leg.member
-                        && key_filter(p)?
-                        && pl.spec.key_given
-                        && plan_int_keys_expr(pl.key_expr.cast())?;
-                    if direct {
-                        *k.ord = o;
-                        *k.keys = (*p).key_expr.cast();
-                        ok = true;
-                    } else if !pl.pairs_raw.is_null()
-                        && route_match_query(p, o, k.fact_att, k.pairs_att, k.keys.cast())?
-                    {
-                        *k.ord = o;
-                        ok = true;
-                    }
-                }
-                let _ = crate::plan::host::scope::summary::scope_close(p.cast())?;
-                Ok(())
-            })()
-        );
-        ok
+) -> Result<Option<(c_int, *mut PgNode)>, SiftError> {
+    scope_open_rs(ptr::from_mut(plan).cast())?;
+    let mut routed = None;
+    for ord in 0..summary::scope_count(ptr::from_mut(plan).cast())? as c_int {
+        unsafe { reset_plan_spec(plan, ord) };
+        let direct = scope_matches(plan, ord)?
+            && is_int_oid(plan.spec.key_type)
+            && fact_attno(plan, plan.layout.member_col)? == fact_att
+            && pairs_col(plan, pairs_att)? == plan.leg.member
+            && key_filter(plan)?
+            && plan.spec.key_given
+            && plan_int_keys_expr(plan.key_expr.cast())?;
+        let mut keys = plan.key_expr.cast();
+        if direct || (!plan.pairs_raw.is_null() && route_match_query(plan, ord, fact_att, pairs_att, &raw mut keys)?) {
+            routed = Some((ord, keys));
+            break;
+        }
     }
+    summary::scope_close(ptr::from_mut(plan).cast())?;
+    Ok(routed)
 }
 #[derive(Debug)]
 pub struct SiftAggScopeRouteKeyArgs {
@@ -265,23 +170,26 @@ pub unsafe fn sift_agg_scope_route_key(
             if !plan_route_fact_ok(root, fact.cast())? {
                 return Ok(false);
             }
-            let p = pg_alloc_typed::<CScopePlan>(1, true)?;
-            let _sz = size_of::<CScopePlan>();
-            let pl = &mut *p;
-            pl.scope = scope.cast();
-            pl.root = root;
-            pl.fact = fact.cast();
-            pl.pairs = pairs.cast();
-            pl.index = ix.cast();
-            pl.route = true;
-            let ok = if readable_pairs(pl)? {
-                let mut k = KeyRouteArg { fact_att, pairs_att, ord, keys: keys.cast() };
-                route_find(p, ix.cast(), fact_att, summary, key_route_match_cb, (&raw mut k).cast())?
-            } else {
-                false
+            let mut plan = CScopePlan {
+                scope: scope.cast(),
+                root,
+                fact: fact.cast(),
+                pairs: pairs.cast(),
+                index: ix.cast(),
+                route: true,
+                ..FromZeros::new_zeroed()
             };
-            pg_free(p.cast())?;
-            Ok(ok)
+            if !readable_pairs(&mut plan)? {
+                return Ok(false);
+            }
+            route_find(&mut plan, ix.cast(), fact_att, summary, |plan| {
+                let routed = routed_scope(plan, fact_att, pairs_att)?;
+                if let Some((scope, routed_keys)) = routed {
+                    *ord = scope;
+                    *keys = routed_keys.cast();
+                }
+                Ok(routed.is_some())
+            })
         })
     }
 }

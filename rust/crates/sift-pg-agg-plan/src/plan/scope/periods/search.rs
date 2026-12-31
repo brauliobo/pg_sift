@@ -5,12 +5,12 @@ use crate::plan::scope::periods::rows::PlannedRel;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
-    TryAuxCtx, bms_add, bms_is_subset, bms_members, bms_singleton, init_aux_scope_plan, list_make1, list_ptrs, p2u,
-    rel_at,
+    TryAuxCtx, bms_add, bms_is_subset, bms_singleton, init_aux_scope_plan, list_ptrs, p2u, rel_at, relids,
 };
-use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
+use crate::plan::scope::plan_driver::compile_summary;
 use crate::plan::scope::plan_path::emit::add_path_parts;
 use crate::plan::scope::plan_path::fact_ok;
+use core::slice;
 use sift_host::SiftError;
 
 /// Adds the paths of a summary that answers a join of three relations, one of them a list of periods.
@@ -18,7 +18,7 @@ pub fn try_periods(tc: &TryAuxCtx) -> Result<bool, SiftError> {
     // SAFETY: the caller keeps the join description alive.
     let semi = unsafe { &*tc.semi };
     let [joins, outer, ..] = scope_pg::join_summary(tc.root.cast())?;
-    let rels: Vec<i32> = bms_members(p2u(semi.rels)).collect();
+    let rels: Vec<i32> = relids(semi.rels.cast()).collect();
     if rels.len() != 3 || joins > 1 + u64::from(semi.folded != 0) || outer != 0 {
         return Ok(false);
     }
@@ -60,10 +60,9 @@ fn try_pair(tc: &TryAuxCtx, period_rel: PlannedRel, fact: i32, pairs: i32) -> Re
             return Ok(false);
         }
     }
-    // SAFETY: the plan has its relations, and the caller keeps the output relation alive.
-    if !unsafe { sift_agg_scope_compile_summary_rel(&mut plan, tc.extra, tc.out) } {
+    if !compile_summary(&mut plan, tc.extra, tc.out)? {
         return Ok(false);
     }
-    add_path_parts(list_make1(p2u(&raw const plan))?, tc.input_rel, tc.out, tc.extra)?;
+    add_path_parts(slice::from_mut(&mut plan), tc.input_rel, tc.out, tc.extra)?;
     Ok(true)
 }

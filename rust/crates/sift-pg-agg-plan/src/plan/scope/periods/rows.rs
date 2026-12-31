@@ -139,7 +139,7 @@ fn selected_rows(query: *mut PgNode) -> Result<Option<ConstRows>, SiftError> {
     if shape & 3 != 3 {
         return Ok(None);
     }
-    let from = p2u(nodes::fromexpr_fromlist_fields(join_tree)?.0);
+    let from = nodes::fromexpr_fromlist_fields(join_tree)?.0;
     if list_len(from)? != 1 || tag(list_nth(from, 0)?)? != ST_RTREF {
         return Ok(None);
     }
@@ -181,7 +181,7 @@ fn selected_constants(rte: *mut PgNode) -> Result<Option<Vec<u64>>, SiftError> {
     let [_, _, join_tree, targets] = scope_pg::query_shape(u2p(arm))?;
     if join_tree != 0 {
         let (from, quals) = nodes::fromexpr_fromlist_fields(join_tree)?;
-        if !from.is_null() || !quals.is_null() {
+        if from != 0 || !quals.is_null() {
             return Ok(None);
         }
     }

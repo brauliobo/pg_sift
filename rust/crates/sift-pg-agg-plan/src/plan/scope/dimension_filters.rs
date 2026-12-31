@@ -16,14 +16,11 @@ use sift_scope_plan::plan_core::{encode_dim_join_filter, measure_json_store_ok};
 pub unsafe fn sift_agg_scope_measure_json(
     p: *mut CScopePlan,
     arg: *const sift_abi::PgNode,
-    is_f8_leaf: *mut bool,
+    is_f8_leaf: &mut bool,
 ) -> c_int {
     unsafe {
         let mut res = -1;
         let _: Result<(), sift_host::SiftError> = (|| {
-            if let Some(slot) = is_f8_leaf.as_mut() {
-                *slot = false;
-            }
             let Some(plan) = p.as_ref() else {
                 return Ok(());
             };
@@ -34,9 +31,7 @@ pub unsafe fn sift_agg_scope_measure_json(
             let Some(f8) = measure_json_store_ok(typid, store) else {
                 return Ok(());
             };
-            if let Some(slot) = is_f8_leaf.as_mut() {
-                *slot = f8;
-            }
+            *is_f8_leaf = f8;
             if col <= 0 {
                 return Ok(());
             }
@@ -82,7 +77,7 @@ pub unsafe fn sift_agg_scope_dim_out_slot(p: *mut CScopePlan, n: *mut sift_abi::
             }
             for (k, dr) in view.dim_rels().iter().enumerate() {
                 if scope_pg::relation_base(dr.rel.cast())?.0 as u32 == rid {
-                    let d = dim_rel_layout_dim(p, k as c_int)?;
+                    let d = dim_rel_layout_dim(plan, k as c_int)?;
                     if d >= 0 {
                         slot = register_dim_out_expr(p, k as c_int, d, n.cast(), true)?;
                     }
@@ -184,7 +179,7 @@ pub unsafe fn sift_agg_scope_compile_dim_join_filter(
                 if scope_pg::relation_base(dr.rel.cast())?.0 as u32 != rid {
                     continue;
                 }
-                let d = dim_rel_layout_dim(p, k as c_int)?;
+                let d = dim_rel_layout_dim(plan, k as c_int)?;
                 let refs_iter = list_iter_ptr::<sift_abi::PgNode>(plan.spec.join_filter_refs.cast());
                 let nrefs = refs_iter.len();
                 if d < 0 || nrefs >= 0x7FFF {

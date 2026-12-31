@@ -3,158 +3,130 @@ use crate::plan::abi::scope::{
     CScopeLookupJoin, CScopeLookupKey, CScopeLookupRel, CScopePlan, CSiftScopeLeg, CSiftScopeOpsPrefix,
     SCOPE_LOOKUP_MAX_KEYS_C,
 };
+use crate::plan::host::scope::summary;
+use crate::plan::pb::core::scope_legs_rs;
+use crate::plan::scope::matching::arms::{match_mat_cte, nested_arm};
 use crate::plan::scope::matching::pairs::{
-    joined_by_member, match_covers, match_folded_semi_target, match_is_semi_or_written, match_left_paths,
-    match_pairs_table_oid, match_planned, match_refuse_flags, match_set_join_why,
+    joined_by_member, match_covers, match_folded_semi_target, match_left_paths, match_pairs_table_oid, match_planned,
+    match_refuse_flags, match_set_join_why,
 };
 use crate::plan::scope::matching::{match_union_build_one_path, match_union_eval_arms, match_union_inspect};
-use crate::plan::scope::periods::cover::{attach_cover_semi, match_mat_cte, nested_arm, reads_rel};
+use crate::plan::scope::periods::cover::{attach_cover_semi, reads_rel};
 use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg_leaf::{bms_is_member, expr_eq, list_len, pg_alloc_typed, rel_at, strip_relabel};
+use crate::plan::scope::pg::cat::tail;
+use crate::plan::scope::pg_leaf::{bms_is_member, expr_eq, list_len, pg_alloc_typed, rel_at, relids, strip_relabel};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_scope_plan::match_core::{check_union_arms_why, check_union_header_why, decide_union_arms};
-use sift_scope_plan::scope_drivers::{ScopeMatchHost, drive_scope_matches};
-struct DirectMatchHost {
-    p: *mut CScopePlan,
-    legs: [CSiftScopeLeg; 2],
+use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
+use sift_scope_plan::match_core::{
+    check_scope_matches_shape, check_union_arms_why, check_union_header_why, classify_refuse_form, decide_union_arms,
+};
+fn set_why(plan: &mut CScopePlan, why: impl FnOnce() -> Result<*const c_char, SiftError>) -> Result<(), SiftError> {
+    if plan.why.is_null() {
+        plan.why = why()?;
+    }
+    Ok(())
 }
-impl DirectMatchHost {
-    fn plan(&self) -> &CScopePlan {
-        unsafe { &*self.p }
+fn match_written_pairs(plan: &mut CScopePlan, legs: &[CSiftScopeLeg; 2], count: i32) -> Result<(), SiftError> {
+    plan.pairs_query = if count == 2 { match_planned(plan, legs)? } else { ptr::null_mut() };
+    if plan.pairs_query.is_null() {
+        plan.pairs_query = match_mat_cte(plan, legs, count)?.unwrap_or(ptr::null_mut()).cast();
     }
-    fn plan_mut(&mut self) -> &mut CScopePlan {
-        unsafe { &mut *self.p }
+    Ok(())
+}
+fn refuse_form(plan: &mut CScopePlan, leg: &CSiftScopeLeg, legs: i32) -> Result<(), SiftError> {
+    let (is_pairs, only_bad) = match_refuse_flags(plan, leg.rel)?;
+    let raw = plan.pairs_raw;
+    let reads_leg = !raw.is_null() && reads_rel(raw.cast(), leg.rel)?;
+    match classify_refuse_form(!raw.is_null(), legs, is_pairs, only_bad, reads_leg) {
+        1 => set_why(plan, || Ok(sift_rs_scope_match_why(4))),
+        2 => set_why(plan, || Ok(sift_rs_scope_match_why(5))),
+        3 => set_why(plan, || Ok(summary::why_subselect()?.cast_const().cast())),
+        _ => Ok(()),
     }
 }
-impl ScopeMatchHost for DirectMatchHost {
-    fn load_legs_and_reset(&mut self, ord: i32) -> (i32, bool, bool) {
-        unsafe {
-            let pl = &mut *self.p;
-            let owner = if pl.summary.is_null() { pl.irel } else { pl.summary };
-            let nlegs =
-                crate::plan::pb::core::scope_legs_rs(owner.cast(), ord, self.legs.as_mut_ptr().cast()).unwrap_or(0);
-            pl.once = pl.written_once;
-            pl.pairs_member_att = 0;
-            pl.member_cover_path = ptr::null_mut();
-            pl.spec.has_member_rel = false;
-            pl.spec.has_cover_probe = false;
-            (nlegs, !pl.pairs_raw.is_null(), pl.written_once)
-        }
-    }
-    fn try_match_raw(&mut self, nlegs: i32) {
-        unsafe {
-            let pl = &mut *self.p;
-            pl.pairs_query = if nlegs == 2 {
-                match_planned(self.p, self.legs.as_ptr()).unwrap_or(ptr::null_mut()).cast()
-            } else {
-                ptr::null_mut()
-            };
-            if pl.pairs_query.is_null() {
-                let _ =
-                    match_mat_cte(self.p, self.legs.as_ptr(), nlegs, core::ptr::from_mut(&mut pl.pairs_query).cast());
-            }
-        }
-    }
-    fn shape_inputs(&self) -> (bool, bool, bool, bool, i32) {
-        let pl = self.plan();
-        let pairs_tbl = match_pairs_table_oid(pl).unwrap_or(0);
-        let raw_len = if pl.pairs_raw.is_null() {
-            0
+/// The two ends of scope `ord` that `plan` has open, and how many it has.
+pub fn open_legs(plan: &CScopePlan, ord: c_int) -> Result<([CSiftScopeLeg; 2], i32), SiftError> {
+    let mut legs: [CSiftScopeLeg; 2] = FromZeros::new_zeroed();
+    let count = scope_legs_rs(plan.owner().cast(), ord, legs.as_mut_ptr().cast())?;
+    Ok((legs, count))
+}
+pub fn read_layout(plan: &mut CScopePlan, ord: c_int) -> bool {
+    let layout = &raw mut plan.layout;
+    unsafe {
+        let ops = &*plan.scope.cast::<CSiftScopeOpsPrefix>();
+        if plan.summary.is_null() {
+            ops.layout.is_some_and(|read| read(plan.irel.cast(), ord, layout))
         } else {
-            scope_pg::query_shape(pl.pairs_raw.cast()).and_then(|r| list_len(r[3])).unwrap_or(0)
-        };
-        (
-            !pl.pairs_query.is_null(),
-            pl.spec.has_member_rel || pl.pairs_member_att != 0,
-            self.legs[0].rel == pairs_tbl,
-            pl.outer,
-            raw_len,
-        )
-    }
-    fn set_once(&mut self, once: bool) {
-        self.plan_mut().once = once;
-    }
-    fn set_outer_refusal(&mut self) {
-        let plan = self.plan_mut();
-        if plan.why.is_null() {
-            plan.why = sift_rs_scope_match_why(6);
-        }
-    }
-    fn refuse_form_inputs(&self) -> (bool, bool, bool) {
-        let rel = self.legs[0].rel;
-        let (rel_eq, only_bad) = match_refuse_flags(self.p, rel).unwrap_or((false, false));
-        let raw = self.plan().pairs_raw;
-        let reads = !raw.is_null() && reads_rel(raw.cast(), rel).unwrap_or(false);
-        (rel_eq, only_bad, reads)
-    }
-    fn set_refuse_form(&mut self, code: u8) {
-        let plan = self.plan_mut();
-        if !plan.why.is_null() {
-            return;
-        }
-        if code == 1 {
-            plan.why = sift_rs_scope_match_why(4);
-        } else if code == 2 {
-            plan.why = sift_rs_scope_match_why(5);
-        } else if code == 3 {
-            plan.why = crate::plan::host::scope::summary::why_subselect()
-                .map_or(core::ptr::null_mut::<sift_abi::PgNode>(), |r| r.cast())
-                .cast();
-        }
-    }
-    fn check_layout_and_key_codes(&mut self, ord: i32) -> bool {
-        unsafe {
-            let pl = &mut *self.p;
-            let owner = if pl.summary.is_null() { pl.irel } else { pl.summary };
-            if crate::plan::host::scope::summary::spec_pairs_multiset(owner.cast(), ord as u64).map_or(true, |r| r != 0)
-            {
-                return false;
-            }
-            let ops = &*pl.scope.cast::<CSiftScopeOpsPrefix>();
-            let lay_ok = if !pl.summary.is_null() {
-                ops.derived_layout.is_some_and(|f| f(pl.irel.cast(), pl.summary.cast(), &mut pl.layout))
-            } else {
-                ops.layout.is_some_and(|f| f(pl.irel.cast(), ord, &mut pl.layout))
-            };
-            if !lay_ok {
-                return false;
-            }
-            pl.spec.summary_gen = pl.layout.summary_gen;
-            pl.leg = self.legs[0];
-            pl.spec.key_type =
-                crate::plan::scope::pg::cat::tail::attribute_type(u64::from(pl.leg.rel), pl.leg.key as u64)
-                    .map_or(0, |r| r[0] as u32);
-            ops.key_codes.is_some_and(|f| f(pl.spec.key_type, pl.spec.key_type))
-        }
-    }
-    fn check_joined_and_cover(&mut self) -> bool {
-        let mc = self.plan().layout.member_col;
-        let Ok(fk) = fact_attno(self.p, mc) else {
-            return false;
-        };
-        if !joined_by_member(self.p, fk).unwrap_or(false) || !attach_cover_semi(self.p).unwrap_or(false) {
-            return false;
-        }
-        unsafe {
-            let pl = &mut *self.p;
-            if pl.pairs_member_att != 0 && !pl.spec.has_member_rel {
-                return attach_mat_cte_member_lookup(pl, fk).unwrap_or(false);
-            }
-        }
-        true
-    }
-    fn set_join_mismatch_why(&mut self) {
-        let mc = self.plan().layout.member_col;
-        if let Ok(fk) = fact_attno(self.p, mc) {
-            let _ = match_set_join_why(self.p, fk);
+            ops.derived_layout.is_some_and(|read| read(plan.irel.cast(), plan.summary.cast(), layout))
         }
     }
 }
-fn attach_mat_cte_member_lookup(pl: &mut CScopePlan, fk: i16) -> Result<bool, sift_host::SiftError> {
+pub fn single_pairs(plan: &CScopePlan, ord: c_int) -> Result<bool, SiftError> {
+    Ok(summary::spec_pairs_multiset(plan.owner().cast(), ord as u64)? == 0)
+}
+/// Reads scope `ord` as the one that `leg` lists. False when the scope cannot hold keys of that type.
+pub fn bind_leg(plan: &mut CScopePlan, leg: &CSiftScopeLeg, ord: c_int) -> Result<bool, SiftError> {
+    if !read_layout(plan, ord) {
+        return Ok(false);
+    }
+    let key = tail::attribute_type(u64::from(leg.rel), leg.key as u64)?[0] as u32;
+    plan.spec.summary_gen = plan.layout.summary_gen;
+    plan.leg = *leg;
+    plan.spec.key_type = key;
+    Ok(unsafe { (*plan.scope.cast::<CSiftScopeOpsPrefix>()).key_codes.is_some_and(|known| known(key, key)) })
+}
+/// Whether scope `ord` of the open index holds the pairs of the query.
+pub fn scope_matches(plan: &mut CScopePlan, ord: c_int) -> Result<bool, SiftError> {
+    let (legs, count) = open_legs(plan, ord)?;
+    plan.once = plan.written_once;
+    plan.pairs_member_att = 0;
+    plan.member_cover_path = ptr::null_mut();
+    plan.spec.has_member_rel = false;
+    plan.spec.has_cover_probe = false;
+    let raw = plan.pairs_raw;
+    let outputs = if raw.is_null() {
+        0
+    } else {
+        match_written_pairs(plan, &legs, count)?;
+        list_len(scope_pg::query_shape(raw.cast())?[3])?
+    };
+    let (shape_ok, once, outer) = check_scope_matches_shape(
+        count,
+        !raw.is_null(),
+        !plan.pairs_query.is_null(),
+        plan.spec.has_member_rel || plan.pairs_member_att != 0,
+        legs[0].rel == match_pairs_table_oid(plan)?,
+        plan.outer,
+        outputs,
+        plan.written_once,
+    );
+    plan.once = once;
+    if !shape_ok {
+        if outer {
+            set_why(plan, || Ok(sift_rs_scope_match_why(6)))?;
+        } else {
+            refuse_form(plan, &legs[0], count)?;
+        }
+        return Ok(false);
+    }
+    if !single_pairs(plan, ord)? || !bind_leg(plan, &legs[0], ord)? {
+        return Ok(false);
+    }
+    let member = fact_attno(plan, plan.layout.member_col)?;
+    let joined = joined_by_member(plan, member)?
+        && attach_cover_semi(plan)?
+        && (plan.pairs_member_att == 0 || plan.spec.has_member_rel || attach_mat_cte_member_lookup(plan, member)?);
+    if !joined {
+        match_set_join_why(plan, member)?;
+    }
+    Ok(joined)
+}
+fn attach_mat_cte_member_lookup(pl: &mut CScopePlan, fk: i16) -> Result<bool, SiftError> {
     if !pl.layout.has_entity_month
         || !pl.layout.has_dsets
         || !pl.leaf.is_null()
@@ -235,38 +207,19 @@ fn attach_mat_cte_member_lookup(pl: &mut CScopePlan, fk: i16) -> Result<bool, si
     pl.spec.lookups = new_lookups;
     Ok(true)
 }
-pub unsafe fn sift_agg_scope_matches(p: *mut CScopePlan, ord: c_int) -> bool {
-    let legs: [CSiftScopeLeg; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
-    let mut host = DirectMatchHost { p, legs };
-    drive_scope_matches(&mut host, ord)
-}
-pub fn sift_agg_scope_rel_is_semi(root: *mut sift_abi::HostPlannerInfo, rti: u32) -> bool {
-    let mut ok = false;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        ok = match_is_semi_or_written(root.cast(), rti)?;
-        Ok(())
-    })();
-    ok
-}
-pub fn sift_agg_scope_folded_semi(root: *mut sift_abi::HostPlannerInfo, rels: *mut sift_abi::PgNode) -> u32 {
-    let mut found = 0u32;
-    let _: Result<(), sift_host::SiftError> = (|| {
-        let (semi, m) = match_folded_semi_target(root, rels)?;
-        if semi.is_null() {
-            return Ok(());
+/// The semi join of `rels` that the pairs make redundant, 0 when there is none.
+pub fn folded_semi(root: *mut sift_abi::HostPlannerInfo, rels: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
+    let (semi, member) = match_folded_semi_target(root, rels)?;
+    if semi.is_null() {
+        return Ok(0);
+    }
+    for rti in relids(rels).filter(|&rti| rti != member) {
+        let rel = rel_at(root.cast(), rti)?;
+        if !rel.is_null() && match_covers(root.cast(), semi, rel)? {
+            return Ok(member as u32);
         }
-        for g in crate::plan::scope::pg_leaf::bms_members((rels) as usize as u64) {
-            if g != m {
-                let grel = rel_at(root.cast(), g)?;
-                if !grel.is_null() && match_covers(root.cast(), semi, grel)? {
-                    found = m as u32;
-                    break;
-                }
-            }
-        }
-        Ok(())
-    })();
-    found
+    }
+    Ok(0)
 }
 fn match_why_cstr(s: &'static str) -> *const c_char {
     use sift_scope_plan::match_core::*;
@@ -283,84 +236,52 @@ fn match_why_cstr(s: &'static str) -> *const c_char {
         _ => c"the scope key is not bound by an equality or an IN list of constants or parameters".as_ptr(),
     }
 }
-pub unsafe fn sift_agg_scope_match_two_paths(
-    q: *const sift_abi::handles::Query,
-    legs: *const CSiftScopeLeg,
+/// The pairs that both paths of a scope give when `query` is their union, or why it is not.
+pub fn match_two_paths(
+    query: *mut sift_abi::PgNode,
+    legs: &[CSiftScopeLeg; 2],
     once: bool,
-    why: *mut *const c_char,
-) -> *mut sift_abi::handles::Query {
-    unsafe {
-        let mut res = ptr::null_mut();
-        let _: Result<(), sift_host::SiftError> = (|| {
-            if let Some(wslot) = why.as_mut() {
-                *wslot = ptr::null();
-            }
-            let legs_arr = &*legs.cast::<[CSiftScopeLeg; 2]>();
-            if scope_pg::query_clauses(q as *mut sift_abi::PgNode)?.0.is_null() {
-                res = match_left_paths(q as *mut sift_abi::PgNode, legs_arr)?;
-                return Ok(());
-            }
-            let (ok_u, both_rt, no_ex, is_all, mut arm_ctx, pa, pb, af, bf, a2, b2) =
-                match_union_inspect(q as *mut sift_abi::PgNode, legs_arr)?;
-            if let Some(w) = check_union_header_why(ok_u, both_rt, no_ex, is_all, once) {
-                if let Some(wslot) = why.as_mut() {
-                    *wslot = match_why_cstr(w);
-                }
-                return Ok(());
-            }
-            let dec = decide_union_arms(pa, pb, af, bf, a2, b2);
-            if !dec.ok {
-                if let Some(wslot) = why.as_mut() {
-                    *wslot = dec.why.map_or(ptr::null(), match_why_cstr);
-                }
-                return Ok(());
-            }
-            let (mut ra, mut rb, mut ka, mut kb, mut bq, mut w_eval) = (
-                0u8,
-                0u8,
-                core::ptr::null_mut::<sift_abi::PgNode>(),
-                core::ptr::null_mut::<sift_abi::PgNode>(),
-                core::ptr::null_mut::<sift_abi::PgNode>(),
-                ptr::null(),
-            );
-            if !match_union_eval_arms(
-                &mut arm_ctx,
-                legs_arr,
-                dec.swapped,
-                dec.nested,
-                &mut ra,
-                &mut rb,
-                &mut *(&raw mut ka).cast(),
-                &mut *(&raw mut kb).cast(),
-                &mut *(&raw mut bq).cast(),
-                &mut w_eval,
-            )? {
-                if let Some(wslot) = why.as_mut() {
-                    *wslot = w_eval;
-                }
-                return Ok(());
-            }
-            if dec.nested {
-                let (mut kb_ptr, mut nw) = (ptr::null_mut(), ptr::null());
-                if !nested_arm(bq.cast_const().cast(), &legs_arr[1], &mut kb_ptr, &mut nw)? {
-                    if let Some(wslot) = why.as_mut() {
-                        *wslot = sift_rs_scope_match_why(2);
-                    }
-                    return Ok(());
-                }
-                kb = kb_ptr.cast();
-                rb = 1;
-            }
-            let keq = !ka.is_null() && !kb.is_null() && expr_eq(ka.cast(), kb.cast())?;
-            if let Some(w) = check_union_arms_why(ra, rb, !ka.is_null(), !kb.is_null(), keq) {
-                if let Some(wslot) = why.as_mut() {
-                    *wslot = match_why_cstr(w);
-                }
-                return Ok(());
-            }
-            res = match_union_build_one_path(&arm_ctx, legs_arr)?;
-            Ok(())
-        })();
-        res.cast()
+) -> Result<Result<*mut sift_abi::PgNode, *const c_char>, SiftError> {
+    if scope_pg::query_clauses(query)?.0.is_null() {
+        let matched = match_left_paths(query, legs)?;
+        return Ok(if matched.is_null() { Err(ptr::null()) } else { Ok(matched) });
     }
+    let (ok_u, both_rt, no_ex, is_all, mut arm_ctx, pa, pb, af, bf, a2, b2) = match_union_inspect(query, legs)?;
+    if let Some(why) = check_union_header_why(ok_u, both_rt, no_ex, is_all, once) {
+        return Ok(Err(match_why_cstr(why)));
+    }
+    let arms = decide_union_arms(pa, pb, af, bf, a2, b2);
+    if !arms.ok {
+        return Ok(Err(arms.why.map_or(ptr::null(), match_why_cstr)));
+    }
+    let (mut ra, mut rb) = (0u8, 0u8);
+    let (mut ka, mut kb, mut bq) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+    let mut why = ptr::null();
+    if !match_union_eval_arms(
+        &mut arm_ctx,
+        legs,
+        arms.swapped,
+        arms.nested,
+        &mut ra,
+        &mut rb,
+        &mut ka,
+        &mut kb,
+        &mut bq,
+        &mut why,
+    )? {
+        return Ok(Err(why));
+    }
+    if arms.nested {
+        let Some(key) = nested_arm(bq.cast(), &legs[1])? else {
+            return Ok(Err(sift_rs_scope_match_why(2)));
+        };
+        kb = key.cast();
+        rb = 1;
+    }
+    let same_key = !ka.is_null() && !kb.is_null() && expr_eq(ka.cast(), kb.cast())?;
+    if let Some(why) = check_union_arms_why(ra, rb, !ka.is_null(), !kb.is_null(), same_key) {
+        return Ok(Err(match_why_cstr(why)));
+    }
+    let matched = match_union_build_one_path(&arm_ctx, legs)?;
+    Ok(if matched.is_null() { Err(ptr::null()) } else { Ok(matched) })
 }

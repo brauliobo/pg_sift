@@ -135,7 +135,7 @@ pub unsafe fn sift_agg_scope_compile_dim_joins(p: *mut CScopePlan) -> bool {
             let n = plan.ndim_rels.max(0) as usize;
             let dims = layout_dims_vec(&plan.layout);
             for k in 0..n {
-                let col = dim_fk_col(p, k as i32)?;
+                let col = dim_fk_col(plan, k as i32)?;
                 let d = if col > 0 { find_layout_dim(&dims, col, 0, 0) } else { -1 };
                 if d < 0 {
                     return Ok(());
@@ -207,7 +207,7 @@ pub unsafe fn sift_agg_scope_finalize_dims(p: *mut CScopePlan) -> bool {
             for s in 0..ng {
                 let dg = &mut opt_slice_mut(plan.spec.dim_groups, ng)[s];
                 if dg.join == -2 {
-                    let re = derived_dim_rewrite(p, dg.expr.cast())?;
+                    let re = derived_dim_rewrite(plan, dg.expr.cast())?;
                     if re.is_null() {
                         return Ok(());
                     }
@@ -339,7 +339,7 @@ pub unsafe fn sift_agg_scope_compile_dim_filter(
                 ok = true;
                 return Ok(());
             }
-            let Some(pred) = dim_extract_pred(p, filter, false)? else {
+            let Some(pred) = dim_extract_pred(plan, filter, false)? else {
                 return Ok(());
             };
             let Some(pk) = parse_pred_kind(pred.kind) else {
@@ -370,7 +370,7 @@ pub unsafe fn sift_agg_scope_compile_dim_qual(p: *mut CScopePlan, clause: *mut s
                 ok = sift_agg_scope_compile_dim_set(p.cast(), clause);
                 return Ok(());
             }
-            let Some(pred) = dim_extract_pred(p, clause, true)? else {
+            let Some(pred) = dim_extract_pred(&*p, clause, true)? else {
                 return Ok(());
             };
             let Some(pk) = parse_pred_kind(pred.kind) else {
@@ -411,7 +411,7 @@ pub unsafe fn sift_agg_scope_compile_dim_group(p: *mut CScopePlan, g: *mut sift_
                 return Ok(());
             }
             let mut kind = 0u8;
-            let mut d = scalar_dim(p, g, &mut kind)?;
+            let mut d = scalar_dim(plan, g, &mut kind)?;
             let (dmask, derived) = if d < 0 {
                 let mut dm = 0u32;
                 if !derived_dim_match(p, g, &mut d, &mut dm)? {
