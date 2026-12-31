@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 pub const SIFT_CACHE_MAX_KINDS: usize = 128;
 pub const CACHE_MAX_CONTAINERS: usize = SIFT_CACHE_MAX_KINDS + 16;
 pub const CACHE_TRIM_BYTES: usize = 256 * 1024;
-pub const CACHE_IDLE_TRIM_FREE_BYTES: usize = 2 * 1024 * 1024;
+pub const CACHE_IDLE_TRIM_FREE_BYTES: usize = 1024 * 1024;
 pub const CACHE_UNSEEN_SYNC_COMMITS: u32 = 256;
 pub use sift_pg_col::host::types::CCacheKind;
 #[repr(C)]

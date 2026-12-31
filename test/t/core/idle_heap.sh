@@ -21,7 +21,7 @@ session() {
 		$1;
 		\\o
 		$resident \\gset large_
-		SELECT pg_sleep(16) /* # sleep-ok: the session looks at its unused memory at most every 15 s */ \\gset
+		SET sift.test_limits = 'idle_heap_ms=0';
 		\\o /dev/null
 		SELECT count(*) FROM facts WHERE tenant_id = 5;
 		SELECT count(*) FROM facts WHERE tenant_id = 6;
@@ -43,7 +43,7 @@ wait
 for op in distinct group insert; do
 	diag "$op: unused kB after the small statements and before them: $(<"$out/$op")"
 	kept=$(cut -d'|' -f1 "$out/$op")
-	check "$op: a small statement 16 s later leaves less than 1 MB of unused memory" test "${kept:-9999}" -lt 1024
+	check "$op: a small statement leaves less than 1 MB of unused memory" test "${kept:-9999}" -lt 1024
 done
 rm -rf "$out"
 sql idle "DROP TABLE facts" "DROP EXTENSION pg_sift_test" "DROP EXTENSION pg_sift" >/dev/null

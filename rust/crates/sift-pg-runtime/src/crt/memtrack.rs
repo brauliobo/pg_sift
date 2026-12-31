@@ -16,7 +16,6 @@ use crate::crt::worker::sift_worker_paced;
 use crate::pg::externs::{sift_r3_host_alloc_exact_cx, sift_r3_host_mcxt_allocated};
 use core::cell::Cell;
 use core::ffi::{c_char, c_void};
-use sift_abi::pg::USECS_PER_SEC;
 use sift_abi::{SiftErrBuf, SiftStatus};
 const SIFT_MEM_OK: i32 = 0;
 use crate::abi::consts::SIFT_MEM_HARD;
@@ -61,14 +60,15 @@ fn share(raw: usize, participants: i32, operators: i32) -> usize {
     raw / (participants.max(1) as usize) / (operators.max(1) as usize)
 }
 pub(crate) fn sift_mem_idle_trim_due() -> bool {
-    let now = unsafe { sift_r3_host_now_us() };
+    let (now, interval_ms) =
+        unsafe { (sift_r3_host_now_us(), crate::c::sift_host_limit_get(c"idle_heap_ms".as_ptr(), 15_000)) };
     let at = IDLE_TRIM_AT.with(|c| {
         if c.get() == 0 {
             c.set(now);
         }
         c.get()
     });
-    if now - at < 15 * USECS_PER_SEC {
+    if now - at < interval_ms * 1000 {
         return false;
     }
     IDLE_TRIM_AT.with(|c| c.set(now));

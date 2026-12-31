@@ -157,6 +157,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | terms of one phrase | `4,096 terms` | ERROR 54000 | — | `core/sift.h` `SIFT_MAX_PHRASE` |
 | combined boost of a query term | `1,000,000,000,000,000,000 factor` | ERROR 54000 | — | `bm25/query/query.h` `SIFT_MAX_BOOST` |
 | a regular expression of a query | `1,000 bytes` | ERROR 54000 | — | `bm25/query/query.h` `SIFT_MAX_REGEX_BYTES` |
+| shortest time between two looks of a session at its unused heap, at the end of a transaction | `15,000 ms` | the unused memory is given back at a later transaction | — | `rust/crates/sift-pg-runtime/src/crt/memtrack.rs` |
 | rows of a table whose joined keys a ranked scan tests the INCLUDE column against (the planner offers a table of at most this many rows, the scan stops at this many keys) | `65,536 rows` | the join keeps every row the scan returns (the rows of the table are checked after it, as without INCLUDE columns) | — | `bm25/ffi.h` `SIFT_SEMI_MAX_SET` |
 | a text a word or a keyword of a sift_bm25 index is case or accent folded from (three bytes of folding a byte must have an int length) | `715,827,882 (~682.667 MiB) bytes` | ERROR 54000 | — | `rust/crates/sift-pg-bm25/src/abi.rs` `FOLD_MAX_LEN` |
 | one block of 32 terms of the dictionary of a BM25 segment, header included (a block takes about 22 kB at most: terms of 255 bytes with their inline postings and positions) | `65,535 (~63.999 KiB) bytes` | ERROR 54000 at build or merge | — | `bm25/segment/segment.h` `SIFT_DICT_BLOCK_MAX_BYTES` |

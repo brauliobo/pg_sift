@@ -196,6 +196,8 @@
 	  "rows a query list (= ANY(array)) may match in one scan", "normal plan", "-", 1) \
 	X(maint_backoff_ms, "-", "postgres/plan/maint/shmem.c", 3600000, "ms", \
 	  "longest wait before a failing background maintenance retries", "retried once an hour", "-", 1) \
+	X(idle_heap_ms, "-", "rust/crates/sift-pg-runtime/src/crt/memtrack.rs", 15000, "ms", \
+	  "shortest time between two looks of a session at its unused heap, at the end of a transaction", "the unused memory is given back at a later transaction", "-", 1) \
 	X(semi_set, "SIFT_SEMI_MAX_SET", "bm25/ffi.h", 65536, "rows", \
 	  "rows of a table whose joined keys a ranked scan tests the INCLUDE column against (the planner offers a table of at most this many rows, the scan stops at this many keys)", "the join keeps every row the scan returns (the rows of the table are checked after it, as without INCLUDE columns)", "-", 1) \
 	X(fold_bytes, "FOLD_MAX_LEN", "rust/crates/sift-pg-bm25/src/abi.rs", 715827882, "bytes", \

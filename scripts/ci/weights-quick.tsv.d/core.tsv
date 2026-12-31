@@ -88,7 +88,7 @@ tap-core/leakcheck_identity	2	2	2	2
 tap-shell-core/ext_config_dump	2	2	2	2
 tap-shell-core/ext_update_session	2	2	2	2
 tap-shell-core/fresh_backend	2	2	2	2
-tap-shell-core/idle_heap	33	2	2	2
+tap-shell-core/idle_heap	4	2	2	2
 tap-shell-core/library_loaded_twice	2	2	2	2
 tap-shell-core/mixed_build_worker	8	8	8	8
 tap-shell-core/monitor_lock_modes	2	2	2	2
