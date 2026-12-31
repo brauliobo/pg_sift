@@ -27,7 +27,7 @@ use crate::plan::pb::exports::card::sift_agg_index_prune;
 use crate::plan::pb::exports::{
     sift_agg_plan_shape, sift_hybrid_par_add_partial, sift_hybrid_par_can_parallel, sift_hybrid_par_shape_ok,
 };
-use crate::plan::rewrites::path_build::{sift_agg_add_path, sift_agg_make_parallel_path, sift_agg_make_path};
+use crate::plan::rewrites::path_build::sift_agg_add_path;
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
@@ -271,17 +271,17 @@ pub fn add_scan_path(
         ptr::null_mut()
     };
     let meth = unsafe { sift_ap_s1_cb(0) };
-    let cp = invoke::ptr_ptr_ptr_f64_f64_f64_ptr_ptr_ptr(
-        sift_agg_make_path as *mut sift_abi::PgNode,
-        a1,
-        meth,
-        f[0].to_bits(),
-        f[1].to_bits(),
-        f[2].to_bits(),
-        pk,
-        a4,
+    let cp = crate::plan::rewrites::path_build::make_path(
+        a1.cast(),
+        meth.cast(),
+        f[0],
+        f[1],
+        f[2],
+        pk.cast(),
+        a4.cast(),
         ptr::null_mut(),
-    )?;
+    )?
+    .cast::<sift_abi::PgNode>();
     fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from((sub & 2) != 0));
     if (sub & 4) != 0 {
         let rw = read::path_rows(cp);

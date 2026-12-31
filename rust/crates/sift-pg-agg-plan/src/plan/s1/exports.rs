@@ -10,6 +10,17 @@ use sift_pg_agg_abi::crt_expr_eval::MAX_COLS;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::borrow::PgRef;
+pub fn clause_make(
+    cx: *mut sift_abi::PgNode,
+    q: *const sift_abi::PgNode,
+    s: *mut sift_abi::PgNode,
+    o: *mut sift_abi::PgNode,
+    c: *mut sift_abi::PgNode,
+) -> Result<bool, sift_host::SiftError> {
+    unsafe {
+        s1_filter::bind_clause(s1_filter::ParamSource::None, cx, q, &mut *s.cast(), &mut *o.cast(), c, ptr::null_mut(), false)
+    }
+}
 unsafe fn bind_clause_c(
     source: s1_filter::ParamSource,
     cx: *mut sift_abi::PgNode,

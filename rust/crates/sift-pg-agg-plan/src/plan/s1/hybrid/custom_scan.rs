@@ -139,18 +139,18 @@ pub fn add_parallel_path(
     priv_ = pg::append(priv_, l5)?;
     let meth = unsafe { sift_ap_s1_cb(1) };
     let mut gr = f[1];
-    let cp = invoke::ptr_ptr_ptr_f64_f64_f64_int_ptr_ptr_ptr(
-        sift_agg_make_parallel_path as *mut sift_abi::PgNode,
-        a2,
-        meth,
-        f[0].to_bits(),
-        f[0].to_bits(),
-        (gr / f[2]).to_bits(),
-        a5 & 0xFFFF,
-        core::ptr::null_mut(),
-        priv_,
-        core::ptr::null_mut(),
-    )?;
+    let cp = crate::plan::rewrites::path_build::make_parallel_path(
+        a2.cast(),
+        meth.cast(),
+        f[0],
+        f[0],
+        gr / f[2],
+        (a5 & 0xFFFF) as i32,
+        ptr::null_mut(),
+        priv_.cast(),
+        ptr::null_mut(),
+    )?
+    .cast::<sift_abi::PgNode>();
     let tgt = fd_ptr(a2, FD_RELOPTINFO_RELTARGET);
     let g = invoke::ptr_ptr_ptr_ptr_ptr_ptr_ptr(
         create_gather_path as *mut sift_abi::PgNode,

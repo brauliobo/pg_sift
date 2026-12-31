@@ -392,6 +392,28 @@ pub unsafe extern "C" fn sift_agg_add_path(
     }
 }
 
+pub fn make_path(
+    output_rel: *mut sift_abi::HostRelOptInfo,
+    methods: *const c_void,
+    startup: f64,
+    total: f64,
+    rows: f64,
+    pathkeys: *mut PgList,
+    custom_private: *mut PgList,
+    custom_paths: *mut PgList,
+) -> Result<*mut c_void, sift_host::SiftError> {
+    (make_path_impl(
+        output_rel.cast(),
+        methods.cast(),
+        startup,
+        total,
+        rows,
+        pathkeys.cast(),
+        custom_private.cast(),
+        custom_paths.cast(),
+    ))
+    .map(|p| p.cast())
+}
 pub unsafe extern "C" fn sift_agg_make_path(
     output_rel: *mut sift_abi::HostRelOptInfo,
     methods: *const c_void,
@@ -402,24 +424,37 @@ pub unsafe extern "C" fn sift_agg_make_path(
     custom_private: *mut PgList,
     custom_paths: *mut PgList,
 ) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(ptr::null_mut(), || {
-            (make_path_impl(
-                output_rel.cast(),
-                methods.cast(),
-                startup,
-                total,
-                rows,
-                pathkeys.cast(),
-                custom_private.cast(),
-                custom_paths.cast(),
-            ))
-            .map(|p| p.cast())
+            make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths)
         })
     }
 }
 
+pub fn make_parallel_path(
+    output_rel: *mut sift_abi::HostRelOptInfo,
+    methods: *const c_void,
+    startup: f64,
+    total: f64,
+    rows: f64,
+    nworkers: i32,
+    pathkeys: *mut PgList,
+    custom_private: *mut PgList,
+    custom_paths: *mut PgList,
+) -> Result<*mut c_void, sift_host::SiftError> {
+    let p = make_path_impl(
+        output_rel.cast(),
+        methods.cast(),
+        startup,
+        total,
+        rows,
+        pathkeys.cast(),
+        custom_private.cast(),
+        custom_paths.cast(),
+    )?;
+    set::parallelism(p, 3, i64::from(nworkers) as u64);
+    Ok(p.cast())
+}
 pub unsafe extern "C" fn sift_agg_make_parallel_path(
     output_rel: *mut sift_abi::HostRelOptInfo,
     methods: *const c_void,
@@ -431,21 +466,19 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
     custom_private: *mut PgList,
     custom_paths: *mut PgList,
 ) -> *mut c_void {
-    // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(ptr::null_mut(), || {
-            let p = make_path_impl(
-                output_rel.cast(),
-                methods.cast(),
+            make_parallel_path(
+                output_rel,
+                methods,
                 startup,
                 total,
                 rows,
-                pathkeys.cast(),
-                custom_private.cast(),
-                custom_paths.cast(),
-            )?;
-            set::parallelism(p, 3, i64::from(nworkers) as u64);
-            Ok(p.cast())
+                nworkers,
+                pathkeys,
+                custom_private,
+                custom_paths,
+            )
         })
     }
 }

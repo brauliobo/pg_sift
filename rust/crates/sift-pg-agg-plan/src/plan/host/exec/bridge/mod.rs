@@ -30,9 +30,7 @@ use crate::hooks::{
     sift_agg_scaled_numeric_export as sift_agg_scaled_numeric, sift_store_ops_require, sift_window_step, zone_cover,
     zone_offset_at,
 };
-use crate::plan::node::datum::sift_agg_numeric_from_words;
 use crate::plan::qual::exports::sift_agg_qual_scankeys;
-use crate::plan::s1::exports::sift_agg_clause_make;
 use crate::plan::star::run_exports::sift_agg_star_attr_pushes;
 use sift_pg_agg_abi::externs::{
     ActiveSnapshotSet, DirectFunctionCall1Coll, ExecIndexEvalRuntimeKeys, GetActiveSnapshot, cstring_to_text_with_len,
@@ -359,15 +357,8 @@ pub fn make_clause(
     let sp = pg::alloc(ssz as u64)?;
     unsafe { sift_pg_base::guard::copy_opt(spec.cast::<u8>(), sp.cast::<u8>(), ssz) };
     let gt = pg::alloc_zero(struct_size(SZ_SIFTCLAUSE))?;
-    let result = crate::plan::host::invoke::bool_ptr_ptr_ptr_ptr_ptr(
-        sift_agg_clause_make as *mut sift_abi::PgNode,
-        context.cast(),
-        clause,
-        sp,
-        gt,
-        ptr::null_mut(),
-    )?;
-    Ok(result)
+    crate::plan::s1::exports::clause_make(context.cast(), clause.cast(), sp.cast(), gt.cast(), ptr::null_mut())
+        .map(u64::from)
 }
 pub fn scan_keys(
     state: *mut sift_abi::PgNode,
@@ -472,14 +463,7 @@ pub fn set_arm_gate(
         let gt = pg::context_alloc(context, struct_size(SZ_SIFTCLAUSE))?;
         let old_sp = field_pointer(ar, FD_SIFTAGGSCANARM_SPEC);
         unsafe { sift_pg_base::guard::copy_opt(old_sp.cast::<u8>(), ps.cast::<u8>(), ssz) };
-        crate::plan::host::invoke::bool_ptr_ptr_ptr_ptr_ptr(
-            sift_agg_clause_make as *mut sift_abi::PgNode,
-            context,
-            clause,
-            ps,
-            gt,
-            ptr::null_mut(),
-        )?;
+        crate::plan::s1::exports::clause_make(context.cast(), clause.cast(), ps.cast(), gt.cast(), ptr::null_mut())?;
         fd_set_ptr(ar, FD_SIFTAGGSCANARM_SPEC, ps);
         fd_set_ptr(ar, FD_SIFTAGGSCANARM_GATE, gt);
     }
@@ -557,15 +541,7 @@ pub fn window_step(run: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
 }
 pub fn average_numeric(average: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let na = unsafe { &*average.cast::<SiftNumAvg>() };
-    let ws = na.mag;
-    let result = crate::plan::host::invoke::u64_ptr_int_bool_int(
-        sift_agg_numeric_from_words as *mut sift_abi::PgNode,
-        ws.as_ptr() as *mut sift_abi::PgNode,
-        2,
-        u64::from(na.neg),
-        na.scale as u64,
-    )?;
-    Ok(result)
+    Ok(crate::plan::node::datum::numeric_from_words(&na.mag, na.neg, na.scale)? as u64)
 }
 pub fn allocate_groups(
     spec: *mut sift_abi::PgNode,

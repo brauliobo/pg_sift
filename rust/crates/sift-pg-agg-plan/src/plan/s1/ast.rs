@@ -10,7 +10,6 @@ use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{copy_string, new_node, pack};
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, pg};
-use crate::plan::node::datum::sift_agg_key_generic;
 use crate::plan::pb::exports::sift_agg_float_factor_sum;
 use crate::plan::tail::rows_out::placeholder_strip_strict;
 use core::ffi::c_void;
@@ -600,7 +599,8 @@ pub fn append(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<*m
     pg::append(a0, a1)
 }
 pub fn key_generic(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(sift_agg_key_generic as *mut sift_abi::PgNode, a0, a1)
+    // SAFETY: the caller passes a live specification and one of its columns.
+    unsafe { crate::plan::node::datum::key_is_generic(&*a0.cast(), &*a1.cast()) }.map(u64::from)
 }
 pub fn pathtarget_exprs(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(fd_ptr(a0, FD_PATHTARGET_EXPRS))

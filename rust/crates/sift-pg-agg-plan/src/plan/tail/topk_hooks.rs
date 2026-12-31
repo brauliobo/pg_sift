@@ -22,8 +22,7 @@ use crate::plan::consts::F_COUNT_ANY;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
-use crate::plan::host::{fields, invoke, rewrite as nodes};
-use crate::plan::node::datum::sift_agg_key_generic;
+use crate::plan::host::{fields, rewrite as nodes};
 use crate::plan::tail::order_paths::free_spec_pub;
 use core::ffi::c_void;
 use core::ptr;
@@ -155,8 +154,7 @@ pub fn order_items_impl(
                 return Ok(false);
             }
             if pos < sp.keys.count() {
-                let kp = ptr::from_ref(&sp.keys[pos as usize]).cast_mut();
-                if invoke::bool_ptr_ptr(sift_agg_key_generic as *mut sift_abi::PgNode, s.cast(), kp.cast())? != 0 {
+                if crate::plan::node::datum::key_is_generic(sp, &sp.keys[pos as usize])? {
                     return Ok(false);
                 }
             }

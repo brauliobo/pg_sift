@@ -646,13 +646,18 @@ pub unsafe extern "C" fn sift_agg_fuse_plan_may_raise(
         walker.plan_may_raise(&mut host, PlanId((plan.cast_mut()) as usize as u64), target_raise_mask)
     })
 }
+pub fn lookup_skip_unsafe(
+    state: *const c_void,
+    probed: bool,
+    fact: *const c_void,
+) -> Result<bool, sift_host::SiftError> {
+    let a = snapshot::plan_state(state as *mut sift_abi::PgNode, false)?;
+    let mut host = RsFusePlanHost { estate: ptr::null_mut(), planned: a.statement, fact: fact.cast() };
+    let mut walker = FusePlanWalker::new(0, true, false);
+    walker.lookup_skip_unsafe(&mut host, PlanId((a.plan) as usize as u64), probed)
+}
 pub unsafe extern "C" fn agg_lookup_skip_unsafe(state: *const c_void, probed: bool, fact: *const c_void) -> bool {
-    rs_out(|| {
-        let a = snapshot::plan_state(state as *mut sift_abi::PgNode, false)?;
-        let mut host = RsFusePlanHost { estate: ptr::null_mut(), planned: a.statement, fact: fact.cast() };
-        let mut walker = FusePlanWalker::new(0, true, false);
-        walker.lookup_skip_unsafe(&mut host, PlanId((a.plan) as usize as u64), probed)
-    })
+    rs_out(|| lookup_skip_unsafe(state, probed, fact))
 }
 pub(crate) fn subplan_is_quiet(planned: *const c_void, plan: *const c_void) -> Result<bool, SiftError> {
     if planned.is_null() || plan.is_null() {

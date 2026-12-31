@@ -15,7 +15,6 @@ use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::join::pg::u64_p;
-use crate::plan::qual::exports::sift_agg_json_doc_att;
 use crate::plan::qual::index_quals::{idx_var_rs, present_leaf_rs, ql_ext_dispatch};
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
 use core::ffi::{c_int, c_void};
@@ -208,16 +207,9 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
                 return Ok(0);
             }
             let rel = plan_rel_impl(p)?;
-            let mut a_out: c_int = 0;
-            if invoke::bool_ptr_ptr_ptr(
-                sift_agg_json_doc_att as *mut sift_abi::PgNode,
-                (&raw const rel) as *mut sift_abi::PgNode,
-                doc as *mut sift_abi::PgNode,
-                (&raw mut a_out).cast(),
-            )? == 0
-            {
+            let Some(a_out) = crate::plan::qual::jsonb::doc_of(u64_p(&raw const rel), u64_p(doc))? else {
                 return Ok(0);
-            }
+            };
             let leaf = present_leaf_rs(ap, a_out)?;
             if leaf < 0 {
                 return Ok(0);

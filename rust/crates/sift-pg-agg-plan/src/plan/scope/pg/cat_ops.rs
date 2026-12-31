@@ -14,9 +14,7 @@ use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
 use crate::plan::host::{inlines, snapshot};
 use crate::plan::host::{invoke, pg};
-use crate::plan::pb::exports::card::{
-    sift_agg_aggs_row_cost, sift_agg_index_parts, sift_agg_parts_open_cost, sift_agg_scan_price,
-};
+use crate::plan::pb::exports::card::{sift_agg_aggs_row_cost, sift_agg_index_parts, sift_agg_parts_open_cost};
 use crate::plan::star::run_exports::sift_agg_star_dim_try;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -160,16 +158,7 @@ pub fn plan_cost_op(a: *mut sift_abi::PgNode, b: u64, in_u64: &[u64; 9]) -> Resu
         let (mut bo, mut bs) = (0.0f64, 0.0f64);
         if !ix.is_null() {
             let vq = fd_ptr(ss, FD_SIFTAGGSPEC_VQUAL);
-            invoke::void_ptr_ptr_ptr_i16_ptr_ptr_ptr(
-                sift_agg_scan_price as *mut sift_abi::PgNode,
-                rt,
-                rel,
-                ix,
-                0,
-                vq,
-                (&raw mut bo).cast(),
-                (&raw mut bs).cast(),
-            )?;
+            (bo, bs) = crate::plan::pb::price_bytes::scan_price_rs(rt.cast(), rel.cast(), ix.cast(), 0, vq)?;
         } else {
             invoke::void_ptr_ptr_u32_ptr_f64_ptr_ptr(
                 sift_agg_table_spec_cost as *mut sift_abi::PgNode,

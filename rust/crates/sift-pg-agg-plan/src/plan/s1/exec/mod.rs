@@ -25,7 +25,6 @@ use crate::plan::dim::plan::sift_dimcache_try;
 use crate::plan::expr::lower::{
     sift_agg_input_add_value, sift_agg_input_bind, sift_agg_input_init_rel, sift_agg_input_init_table,
 };
-use crate::plan::fuse::exec_safety::agg_lookup_skip_unsafe;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, node_tags, read};
 use crate::plan::host::externs::sift_ap_s1_cb;
 use crate::plan::host::fields::*;

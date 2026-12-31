@@ -33,7 +33,6 @@ use crate::plan::join::plan::lookup::join_rows_paths;
 use crate::plan::join::search::exports::{agg_spec_ext, join_cut_rels};
 use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 use crate::plan::pb::cost_scan::{scan_cost, spec_ncols_read_rs};
-use crate::plan::pb::exports::card::sift_agg_scan_price;
 use crate::plan::qual::filter::{compile_quals_impl, index_complete_impl};
 use crate::plan::rewrites::partition::{add_rows_partition_paths_impl, partitioned_rel_ok_impl};
 use crate::plan::rewrites::plan::index_owned_impl;
@@ -288,16 +287,8 @@ pub fn rows_index_price_impl(
     let scan_rel = crate::plan::host::pg::make_or_copy(26, rel)?;
     set::rel_target(scan_rel, rows_scan_target(rel, ix.cast(), spec)?);
     let vqual = unsafe { (*spec).vqual };
-    let _ = invoke::void_ptr_ptr_ptr_i16_ptr_ptr_ptr(
-        sift_agg_scan_price as *mut sift_abi::PgNode,
-        root,
-        scan_rel,
-        ix.cast(),
-        0,
-        vqual.cast(),
-        ptr::from_mut(open).cast(),
-        ptr::from_mut(scan).cast(),
-    )?;
+    (*open, *scan) =
+        crate::plan::pb::price_bytes::scan_price_rs(root.cast(), scan_rel.cast(), ix.cast(), 0, vqual.cast())?;
     let hf = if walked >= 0.0 { heap_fetch_cost(rel, walked.min(tuples))? } else { 0.0 };
     let cpu_op = snapshot::planner_settings().operator_cost;
     let (fed, nscan, nwalks) = rows_index_walk_cost(RowsIndexWalkCostArgs {

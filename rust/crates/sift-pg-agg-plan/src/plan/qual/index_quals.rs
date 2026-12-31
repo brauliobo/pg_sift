@@ -26,11 +26,9 @@ use crate::plan::host::{fields, invoke, rewrite as nodes};
 use crate::plan::pb::exports::card::{sift_agg_compile_text, sift_agg_text_qual};
 use crate::plan::pb::exports::join::{sift_agg_marker_joins, sift_agg_marker_take, sift_agg_tests_contains_quals};
 use crate::plan::pb::exports::sift_agg_tid_qual;
-use crate::plan::qual::exports::{sift_agg_json_doc_att, sift_agg_rel_leaves};
 use crate::plan::qual::filter::index_qual_impl;
 use crate::plan::qual::predicate_map::sift_agg_numeric_typmod_scale;
 use crate::plan::rewrites::plan_compile::plan_rel_impl;
-use crate::plan::s1::exports::sift_agg_pgexpr_vars;
 use crate::plan::tail::key_push::{implied_qual_impl, tests_bool_qual_impl};
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_ri;
 use crate::plan::unnest::plan::sift_agg_quals_in_order;
@@ -73,7 +71,9 @@ pub fn present_leaf_rs(ap: &CAggPlan, att: i32) -> Result<i32, SiftError> {
         crate::pg::node_ptr(nodes::column_relation(ap.colrel.cast())[0])
     } else {
         let rel = plan_rel_impl(p)?;
-        invoke::ptr_ptr(sift_agg_rel_leaves as *mut PgNode, (&raw const rel) as *mut sift_abi::PgNode)?
+        crate::plan::qual::jsonb::rel_leaves_schema(crate::pg::p2u(&raw const rel))?
+            .cast_mut()
+            .cast::<sift_abi::PgNode>()
     };
     if sch.is_null() {
         return Ok(-1);
@@ -114,14 +114,7 @@ fn doc_pres_of(ap: &CAggPlan, nt: *mut PgNode) -> Result<Option<(i32, i32)>, Sif
     let v0 = nodes::var(arg);
     if (v0[2] >> 32) as u32 == JSONBOID {
         let rel = plan_rel_impl(ap)?;
-        let mut att: c_int = 0;
-        if invoke::bool_ptr_ptr_ptr(
-            sift_agg_json_doc_att as *mut PgNode,
-            (&raw const rel) as *mut sift_abi::PgNode,
-            arg,
-            (&raw mut att).cast(),
-        )? != 0
-        {
+        if let Some(att) = crate::plan::qual::jsonb::doc_of(crate::pg::p2u(&raw const rel), crate::pg::p2u(arg))? {
             let leaf = present_leaf_rs(ap, att)?;
             if leaf >= 0 {
                 return Ok(Some((att, leaf)));
@@ -346,15 +339,9 @@ fn ql_ext_tail(
                     ok = false;
                 }
                 if ok {
-                    let mut vars: *mut PgNode = ptr::null_mut();
-                    let fits = invoke::bool_ptr_u32_int_ptr(
-                        sift_agg_pgexpr_vars as *mut PgNode,
-                        ap.spec.vqual.cast(),
-                        u64::from(SIFT_AGG_BQ_RELID),
-                        0,
-                        (&raw mut vars).cast(),
-                    )? != 0;
-                    let _ = crate::plan::host::pg::free_deep(vars)?;
+                    let (fits, vars) =
+                        crate::plan::expr::compile::pgexpr_vars(ap.spec.vqual.cast(), SIFT_AGG_BQ_RELID, 0)?;
+                    let _ = crate::plan::host::pg::free_deep(vars.cast())?;
                     if !fits {
                         ap.why = AGG_REFUSE_WHERE;
                         ok = false;

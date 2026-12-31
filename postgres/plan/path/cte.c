@@ -682,16 +682,10 @@ AP_PG_CALL(sift_ap_invoke_int_u32_int_ptr, (void * fn_ptr, uint32 x0, int x1, vo
 AP_PG_CALL(sift_ap_invoke_int_u32_bool_int_ptr, (void * fn_ptr, uint32 x0, bool x1, int x2, void * x3, uint64 *out, SiftErrBuf *err), *out=(uint64) (int64) ((int (*) (uint32, bool, int, void *)) fn_ptr)(x0, x1, x2, x3))
 AP_PG_CALL(sift_ap_invoke_bool_u32_i32_ptr, (void * fn_ptr, uint32 x0, int32 x1, void * x2, uint64 *out, SiftErrBuf *err), *out=((bool (*) (uint32, int32, void *)) fn_ptr)(x0, x1, x2))
 AP_PG_CALL(sift_ap_invoke_i64_ptr_bool, (void * fn_ptr, void * x0, bool x1, uint64 *out, SiftErrBuf *err), *out=(uint64) ((int64 (*) (void *, bool)) fn_ptr)(x0, x1))
-AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_f64_f64_f64_ptr_ptr_ptr,
-		   (void *fn_ptr, void *x0, void *x1, double x2, double x3, double x4, void *x5, void *x6, void *x7, void **out, SiftErrBuf *err), *out = ((void *(*)(void *, void *, double, double, double, void *, void *,
-										   void *) ) fn_ptr)(x0, x1, x2, x3, x4, x5, x6, x7))
 AP_PG_CALL(sift_ap_invoke_void_ptr_ptr_f64_f64_f64_ptr_ptr_ptr,
 		   (void *fn_ptr, void *x0, void *x1, double x2, double x3, double x4, void *x5, void *x6, void *x7, uint64 *out, SiftErrBuf *err),
 		   *out = AP_V0(((void (*)(void *, void *, double, double, double, void *, void *,
 								   void *)) fn_ptr)(x0, x1, x2, x3, x4, x5, x6, x7)))
-AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_f64_f64_f64_int_ptr_ptr_ptr,
-		   (void *fn_ptr, void *x0, void *x1, double x2, double x3, double x4, int x5, void *x6, void *x7, void *x8, void **out, SiftErrBuf *err), *out = ((void *(*)(void *, void *, double, double, double, int, void *, void *,
-										   void *) ) fn_ptr)(x0, x1, x2, x3, x4, x5, x6, x7, x8))
 AP_PG_CALL(sift_ap_invoke_ptr_ptr_ptr_ptr_int_ptr,
 		   (void *fn_ptr, void *x0, void *x1, void *x2, int x3, void *x4, void **out, SiftErrBuf *err), *out = ((void *(*)(void *, void *, void *, int, void *) ) fn_ptr)(x0, x1, x2, x3, x4))
 AP_PG_CALL(sift_ap_invoke_hybrid_plan, (void * fn_ptr, void * x0, void * x1, int x2, void * x3, uint64 *out, SiftErrBuf *err), *out=ap_hybrid_plan(fn_ptr,x0,x1,x2,x3))
