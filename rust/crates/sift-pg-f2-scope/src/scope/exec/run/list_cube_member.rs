@@ -1,7 +1,7 @@
 use super::abi::SpecView;
 use super::list_cube_dim::{
     DimValMapper, EmptyLcCtx, LcDimEmitCtx, LcDimFoldEnv, LcFoldEnv, build_lc_arm_set, emit_dim_tables,
-    emit_empty_lc_if_needed, fold_dim_key, fold_plain_key, prepare_lc_dim_target, prepare_lc_run,
+    emit_empty_lc_if_needed, fold_dim_key, fold_plain_key, prepare_lc_dim_target, prepare_lc_run_and_dict,
 };
 use super::summary_read::{LcEmitDims, build_lc_filters, lc_check_month_buckets, lc_emit_group};
 use crate::f2::scope::common::{Datum, check_interrupts_rs};
@@ -146,11 +146,12 @@ unsafe fn collect_member_groups(
 }
 
 pub fn list_cube_member_run(
-    st_ptr: *mut sift_abi::PgCustomScanState,
+    st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
     _keys: &[i64],
 ) -> Result<bool, SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
@@ -176,11 +177,7 @@ pub fn list_cube_member_run(
         } else {
             None
         };
-        let Some(setup) = prepare_lc_run(sp, &reader, w, &mut st.inexact, &mut st.fallback) else {
-            return Ok(false);
-        };
-        let Ok(dict_owned) = reader.read_dict() else {
-            st.inexact = true;
+        let Some((setup, dict_owned)) = prepare_lc_run_and_dict(st, sp, &reader, w) else {
             return Ok(false);
         };
         let dict: Vec<&[u8]> = dict_owned.iter().map(Vec::as_slice).collect();

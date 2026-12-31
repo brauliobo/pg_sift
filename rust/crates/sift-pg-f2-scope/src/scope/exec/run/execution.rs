@@ -10,8 +10,6 @@ use crate::scope::exec::run::pg::{
 };
 use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftScopeShapeC};
-use core::ffi::c_char;
-use core::ptr;
 use sift_abi::PgCustomScanState;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
@@ -19,7 +17,7 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 
 #[inline]
-pub(crate) unsafe fn pg_scope_fclause_info(ex: &CSiftScopeDimExt, j: i32) -> (i64, bool) {
+pub(crate) fn pg_scope_fclause_info(ex: &CSiftScopeDimExt, j: i32) -> (i64, bool) {
     unsafe {
         let code = if ex.fclause_code.is_null() { 0 } else { *ex.fclause_code.add(j as usize) };
         let missing = !ex.fclause_missing.is_null() && *ex.fclause_missing.add(j as usize);
@@ -60,27 +58,22 @@ pub(crate) fn pg_scope_phase_visit_merge_sort() {
 }
 
 #[inline]
-pub(crate) unsafe fn pg_scope_set_fallback(fb: *mut *const c_char, msg: *const c_char) {
-    unsafe { sift_pg_base::guard::write_opt(fb, msg) };
-}
-
-#[inline]
 pub(crate) fn pg_scope_work_mem_half() -> usize {
     unsafe { crate::c::sift_host_mem_budget_bytes(0, 1, 2) }
 }
 
 #[inline]
-pub(crate) fn pg_scope_ext_w_cur(ext: Option<&CSiftScopeDimExt>) -> *const ScopeMonthWindowC {
-    ext.map_or(ptr::null(), |e| e.w_cur)
+pub(crate) fn pg_scope_ext_w_cur(ext: Option<&CSiftScopeDimExt>) -> Option<&ScopeMonthWindowC> {
+    ext.and_then(|e| unsafe { e.w_cur.as_ref() })
 }
 
 #[inline]
-pub(crate) fn pg_scope_ext_lookup_ptr(ext: Option<&CSiftScopeDimExt>) -> *const LookupState {
-    ext.map_or(ptr::null(), |e| e.lookup.cast_const())
+pub(crate) fn pg_scope_ext_lookup_ptr(ext: Option<&CSiftScopeDimExt>) -> Option<&LookupState> {
+    ext.and_then(|e| unsafe { e.lookup.cast_const().as_ref() })
 }
 
 #[inline]
-pub(crate) unsafe fn pg_scope_bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> bool {
+pub(crate) fn pg_scope_bucket_ok(sp: &CScopeSpec, grain: u32, bucket: i32) -> bool {
     unsafe { bucket_ok(sp, grain, bucket) }.unwrap_or(false)
 }
 

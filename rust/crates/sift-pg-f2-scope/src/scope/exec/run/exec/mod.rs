@@ -738,16 +738,15 @@ pub unsafe fn add_row(
             };
             if sp.nlookups > 0 {
                 crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_emit(
-                    st.spec.cast(),
+                    sp,
                     sc,
-                    (&raw const st.dx).cast(),
-                    &raw const st.dim_ext,
+                    (&raw const st.dx).cast::<u8>().as_ref(),
+                    Some(&st.dim_ext),
                     c,
                     datum,
                     month,
                     st.time_grain,
-                    ptr::null(),
-                    st_ptr,
+                    &mut *st_ptr,
                     &mut st.inexact,
                 )
             } else if sp.has_dim_usage {

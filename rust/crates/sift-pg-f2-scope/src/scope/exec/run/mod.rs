@@ -465,7 +465,7 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
             ptr::null()
         };
         let res = (|| -> Result<(), SiftError> {
-            let _grand_guard = gsets::GrandGsetGuard::enter(spec.gset_flags, open_cx);
+            let _grand_guard = gsets::GrandGsetGuard::enter(spec.gset_flags, open_cx.as_ref());
             start_memory_tracking(st_ptr)?;
             if st.row_cx.is_null() {
                 st.row_cx = pg_mcxt_create(st.rcx, c"sift agg scope row".as_ptr())?;

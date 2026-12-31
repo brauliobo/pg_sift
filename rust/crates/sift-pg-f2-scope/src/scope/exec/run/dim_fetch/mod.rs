@@ -392,12 +392,12 @@ pub unsafe fn collect_active_fks(
                 if cube.row_count == 0 {
                     continue;
                 }
-                let (mut sd, mut nk, mut slot) = (ptr::null(), 0u32, -1i32);
+                let (mut sd, mut nk, mut slot) = (None, 0u32, -1i32);
                 if sp.use_rollup >= 0 {
                     let Some((s, n, _, ds)) = sift_f2_scope_select_dim(cube, sp.use_rollup, 0) else {
                         return Ok(false);
                     };
-                    sd = s;
+                    sd = Some(s);
                     nk = n;
                     slot = ds[dim as usize];
                 }
@@ -405,14 +405,16 @@ pub unsafe fn collect_active_fks(
                     let Some((s, n, _, ds)) = sift_f2_scope_select_dim(cube, -1, 1u32 << (dim as u32)) else {
                         return Ok(false);
                     };
-                    sd = s;
+                    sd = Some(s);
                     nk = n;
                     slot = ds[dim as usize];
                 }
+                let Some(sdr) = sd else {
+                    return Ok(false);
+                };
                 if slot < 0 {
                     return Ok(false);
                 }
-                let sdr = &*sd;
                 let rsz = scope_rec_size(&cube.shape, nk);
                 for i in 0..(sdr.ngroups as usize) {
                     check_interrupts_rs()?;

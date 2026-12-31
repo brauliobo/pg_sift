@@ -1,99 +1,97 @@
+use crate::f2::scope::exec::map_each::cube_leaf_at;
 use crate::shared::{SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupMC, SiftScopeShapeC};
-use core::ptr;
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, SelectDimLevelArgs, select_dim_level, window_to_span};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP};
 pub fn sift_f2_scope_window_span(w: &ScopeMonthWindowC) -> ScopeSpanC {
     window_to_span(w)
 }
-pub unsafe fn sift_f2_scope_ext_bin_ok(cube: Option<&SiftScopeCubeAccC>, attno: i32) -> bool {
-    unsafe {
-        let Some(c) = cube else {
-            return false;
-        };
-        if attno < 0 {
-            return false;
-        }
-
-        if !c.shape.dim_bins || (attno as u32) >= u32::from(c.shape.nmeas) || c.leaf.is_null() {
-            return false;
-        }
-        let w_idx = (attno as u32 / 64) as usize;
-        let bit = (attno as u32) & 63;
-        if w_idx >= c.shape.bin_meas.w.len() || ((c.shape.bin_meas.w[w_idx] >> bit) & 1) == 0 {
-            return false;
-        }
-        use sift_f2_cube::shape::SIFT_SLA_BINS;
-        ((*c.leaf.add(attno as usize)).zflags & SIFT_SLA_BINS) != 0
+pub fn sift_f2_scope_ext_bin_ok(cube: Option<&SiftScopeCubeAccC>, attno: i32) -> bool {
+    let Some(c) = cube else {
+        return false;
+    };
+    let Ok(att) = usize::try_from(attno) else {
+        return false;
+    };
+    if !c.shape.dim_bins {
+        return false;
     }
+    let w_idx = att / 64;
+    let bit = att & 63;
+    if w_idx >= c.shape.bin_meas.w.len() || ((c.shape.bin_meas.w[w_idx] >> bit) & 1) == 0 {
+        return false;
+    }
+    use sift_f2_cube::shape::SIFT_SLA_BINS;
+    cube_leaf_at(c, att).is_some_and(|lf| (lf.zflags & SIFT_SLA_BINS) != 0)
 }
-pub unsafe fn sift_f2_scope_ext_bin_cnt(
+pub fn sift_f2_scope_ext_bin_cnt(
     shape: SiftScopeShapeC,
-    bins: *const SiftScopeGroupBinsC,
-    gm: *const SiftScopeGroupMC,
+    bins: &[SiftScopeGroupBinsC],
+    gm: &[SiftScopeGroupMC],
     attno: i32,
     cnt: u64,
     fclause: i32,
     allow_null: bool,
 ) -> u64 {
-    unsafe {
-        if gm.is_null() || attno < 0 || fclause <= 0 {
-            return 0;
+    let Ok(att) = usize::try_from(attno) else {
+        return 0;
+    };
+    if fclause <= 0 {
+        return 0;
+    }
+    let Some(m) = gm.get(att) else {
+        return 0;
+    };
+    let mask = (fclause - 1) as u32;
+    let nn = m.nn;
+    let mut bcnt = if allow_null && (mask & 32) != 0 { cnt.saturating_sub(nn) } else { 0 };
+    if nn > 0 && !bins.is_empty() {
+        let slot = att as u32;
+        let w_idx = (slot / 64) as usize;
+        let (bit, mut ord) = (slot & 63, 0usize);
+        for w in shape.bin_meas.w.iter().take(w_idx) {
+            ord += w.count_ones() as usize;
         }
-        let mask = (fclause - 1) as u32;
-        let nn = (*gm.add(attno as usize)).nn;
-        let mut bcnt = if allow_null && (mask & 32) != 0 { cnt.saturating_sub(nn) } else { 0 };
-        if nn > 0 && !bins.is_null() {
-            let slot = attno as u32;
-            let w_idx = (slot / 64) as usize;
-            let (bit, mut ord) = (slot & 63, 0usize);
-            for w in shape.bin_meas.w.iter().take(w_idx) {
-                ord += w.count_ones() as usize;
-            }
-            if w_idx < shape.bin_meas.w.len() && bit > 0 {
-                ord += (shape.bin_meas.w[w_idx] & ((1u64 << bit) - 1)).count_ones() as usize;
-            }
-            let gb = &*bins.add(ord);
+        if w_idx < shape.bin_meas.w.len() && bit > 0 {
+            ord += (shape.bin_meas.w[w_idx] & ((1u64 << bit) - 1)).count_ones() as usize;
+        }
+        if let Some(gb) = bins.get(ord) {
             for bi in 0..5 {
                 if ((mask >> bi) & 1) != 0 {
                     bcnt = bcnt.wrapping_add(gb.bin_n[bi]);
                 }
             }
         }
-        bcnt
     }
+    bcnt
 }
-pub unsafe fn sift_f2_scope_select_dim(
-    cube: *const SiftScopeCubeAccC,
+pub fn sift_f2_scope_select_dim(
+    c: &SiftScopeCubeAccC,
     use_rollup: i32,
     dim_mask: u32,
-) -> Option<(*const SiftScopeDimC, u32, [u8; SIFT_SCOPE_RDIMS_CAP], [i32; SIFT_SCOPE_DIMS_CAP])> {
-    unsafe {
-        let c = cube.as_ref()?;
-        let mut r_nds = [0u8; SIFT_SCOPE_ROLLUPS_CAP];
-        let mut r_dims = [[0u8; SIFT_SCOPE_RDIMS_CAP]; SIFT_SCOPE_ROLLUPS_CAP];
-        let mut r_ovf = [false; SIFT_SCOPE_ROLLUPS_CAP];
-        for r in 0..usize::from(c.shape.nrollups).min(SIFT_SCOPE_ROLLUPS_CAP) {
-            r_nds[r] = c.shape.rollup[r].nd;
-            r_dims[r] = c.shape.rollup[r].dim;
-            r_ovf[r] = c.rollup[r].overflow;
-        }
-        let mut d_ovf = [false; SIFT_SCOPE_DIMS_CAP];
-        for (d, slot) in d_ovf.iter_mut().enumerate().take(usize::from(c.shape.ndims).min(SIFT_SCOPE_DIMS_CAP)) {
-            *slot = c.dim[d].overflow;
-        }
-        let sel = select_dim_level(SelectDimLevelArgs {
-            use_rollup,
-            dim_mask,
-            ndims: c.shape.ndims,
-            nrollups: c.shape.nrollups,
-            rollup_nds: &r_nds,
-            rollup_dims: &r_dims,
-            rollup_overflow: &r_ovf,
-            dim_overflow: &d_ovf,
-        })?;
-        let sd_ptr: *const SiftScopeDimC =
-            if sel.is_rollup { ptr::addr_of!(c.rollup[sel.idx]) } else { ptr::addr_of!(c.dim[sel.idx]) };
-        Some((sd_ptr, sel.nk, sel.rdims, sel.dim_slot))
+) -> Option<(&SiftScopeDimC, u32, [u8; SIFT_SCOPE_RDIMS_CAP], [i32; SIFT_SCOPE_DIMS_CAP])> {
+    let mut r_nds = [0u8; SIFT_SCOPE_ROLLUPS_CAP];
+    let mut r_dims = [[0u8; SIFT_SCOPE_RDIMS_CAP]; SIFT_SCOPE_ROLLUPS_CAP];
+    let mut r_ovf = [false; SIFT_SCOPE_ROLLUPS_CAP];
+    for r in 0..usize::from(c.shape.nrollups).min(SIFT_SCOPE_ROLLUPS_CAP) {
+        r_nds[r] = c.shape.rollup[r].nd;
+        r_dims[r] = c.shape.rollup[r].dim;
+        r_ovf[r] = c.rollup[r].overflow;
     }
+    let mut d_ovf = [false; SIFT_SCOPE_DIMS_CAP];
+    for (d, slot) in d_ovf.iter_mut().enumerate().take(usize::from(c.shape.ndims).min(SIFT_SCOPE_DIMS_CAP)) {
+        *slot = c.dim[d].overflow;
+    }
+    let sel = select_dim_level(SelectDimLevelArgs {
+        use_rollup,
+        dim_mask,
+        ndims: c.shape.ndims,
+        nrollups: c.shape.nrollups,
+        rollup_nds: &r_nds,
+        rollup_dims: &r_dims,
+        rollup_overflow: &r_ovf,
+        dim_overflow: &d_ovf,
+    })?;
+    let sd = if sel.is_rollup { &c.rollup[sel.idx] } else { &c.dim[sel.idx] };
+    Some((sd, sel.nk, sel.rdims, sel.dim_slot))
 }

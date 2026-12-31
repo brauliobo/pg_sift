@@ -59,15 +59,22 @@ unsafe fn strview_from_bytes(p: *const u8, len: u32) -> CSiftStrView {
 pub struct TwoSpoolBuf {
     mem: Vec<u8>,
     file: *mut HostBufFile,
-    owner: *mut c_void,
+    owner: *mut sift_abi::HostMemCtx,
     budget: usize,
     total_len: u64,
     read_pos: usize,
 }
 
 impl TwoSpoolBuf {
-    pub fn new(budget: usize, owner: *mut c_void) -> Self {
-        Self { mem: Vec::new(), file: ptr::null_mut(), owner, budget: budget.max(4096), total_len: 0, read_pos: 0 }
+    pub fn new(budget: usize, owner: &sift_abi::HostMemCtx) -> Self {
+        Self {
+            mem: Vec::new(),
+            file: ptr::null_mut(),
+            owner: ptr::from_ref(owner).cast_mut(),
+            budget: budget.max(4096),
+            total_len: 0,
+            read_pos: 0,
+        }
     }
     #[inline]
     pub const fn len(&self) -> u64 {
@@ -81,7 +88,7 @@ impl TwoSpoolBuf {
         }
         if self.file.is_null() {
             let mut f = ptr::null_mut();
-            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.owner.cast()) };
+            let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(self.owner) };
             let res = crate::call_host_ptr(|err| {
                 let st = unsafe { crate::c::sift_host_buffile_create_temp(false, &mut f, err) };
                 if st != SiftStatus::Ok {

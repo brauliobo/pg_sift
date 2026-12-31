@@ -194,7 +194,7 @@ pub unsafe fn list_cube_run(
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
         if sp.has_member_rel {
-            return super::list_cube_member::list_cube_member_run(st_ptr, sc, w, keys);
+            return super::list_cube_member::list_cube_member_run(&mut *st_ptr, sc, w, keys);
         }
         if !st.merge.is_null() {
             st.inexact = true;
@@ -208,9 +208,14 @@ pub unsafe fn list_cube_run(
             return Ok(false);
         };
         if sp.ngroup_dims > 0 {
-            return list_cube_dim_run(st_ptr, &reader, w, keys, clean);
+            return list_cube_dim_run(&mut *st_ptr, &reader, w, keys, clean);
         }
-        let Some(setup) = prepare_lc_run(sp, &reader, w, &mut st.inexact, &mut st.fallback) else {
+        let mut fb = None;
+        let setup_opt = prepare_lc_run(sp, &reader, w, &mut st.inexact, &mut fb);
+        if let Some(msg) = fb {
+            st.fallback = msg.as_ptr();
+        }
+        let Some(setup) = setup_opt else {
             return Ok(false);
         };
         let naggs = setup.aggs.len();
@@ -371,22 +376,26 @@ pub unsafe fn read_summary(
                 } else {
                     0
                 };
-                return crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_read_member(
+                let mut fb = None;
+                let ok = crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_read_member(
                     sc,
-                    st.spec.cast(),
-                    (&raw const st.dx).cast(),
-                    &raw const st.dim_ext,
+                    sp,
+                    (&raw const st.dx).cast::<u8>().as_ref(),
+                    Some(&st.dim_ext),
                     st.time_grain,
                     w,
                     if keys.is_empty() { 0 } else { keys[0] },
                     kd,
                     keys.len() as u32,
-                    ptr::null(),
-                    st_ptr,
+                    &mut *st_ptr,
                     &mut st.keys_read,
                     &mut st.inexact,
-                    &mut st.fallback,
-                );
+                    &mut fb,
+                )?;
+                if let Some(msg) = fb {
+                    st.fallback = msg.as_ptr();
+                }
+                return Ok(ok);
             }
             let mut rollup = SiftScopeCubeAccC::default();
             let mut has_rollup = false;

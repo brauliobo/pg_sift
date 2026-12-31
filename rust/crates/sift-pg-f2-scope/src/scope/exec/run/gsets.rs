@@ -43,10 +43,11 @@ pub(crate) struct GrandGsetGuard {
 }
 
 impl GrandGsetGuard {
-    pub(crate) fn enter(gset_flags: u8, alloc_cx: *mut HostMemCtx) -> Self {
+    pub(crate) fn enter(gset_flags: u8, alloc_cx: Option<&HostMemCtx>) -> Self {
         if gset_flags == 0 {
             return Self { active: false };
         }
+        let alloc_cx = alloc_cx.map_or(ptr::null_mut(), |cx| ptr::from_ref(cx).cast_mut());
         GRAND_GSET.with(|cell| {
             *cell.borrow_mut() = Some(GrandGsetAcc {
                 alloc_cx,

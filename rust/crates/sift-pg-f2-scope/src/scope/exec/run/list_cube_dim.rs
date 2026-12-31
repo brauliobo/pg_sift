@@ -7,7 +7,6 @@ use crate::scope::exec::run::pg::{
     reset_expression_context, state_tail, two_slot_op,
 };
 use crate::shared::{CScopeSpec, SCOPE_LAYOUT_LC_STR};
-use core::ffi::c_char;
 use core::ptr;
 use sift_f2_agg::scope::exec::{
     FoldCellsArgs, FoldPfCellsArgs, LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER,
@@ -165,7 +164,7 @@ pub(super) fn prepare_lc_run<S: SlcRangeSource>(
     reader: &ListCubeReader<S>,
     w: &ScopeMonthWindowC,
     inexact: &mut bool,
-    fallback: &mut *const c_char,
+    fallback: &mut Option<&'static core::ffi::CStr>,
 ) -> Option<LcRunSetup> {
     let gi = usize::from(sp.lc_group_idx);
     let spec_v = SpecView::new(sp);
@@ -182,7 +181,7 @@ pub(super) fn prepare_lc_run<S: SlcRangeSource>(
         })
     {
         *inexact = true;
-        *fallback = c"list cube section is missing or incomplete".as_ptr();
+        *fallback = Some(c"list cube section is missing or incomplete");
         return None;
     }
     let is_day = reader.is_day_bucketed();
@@ -192,14 +191,14 @@ pub(super) fn prepare_lc_run<S: SlcRangeSource>(
             let d_hi = if !w.hi_max { scope_day_of(w.hi - 1) } else { i32::MAX };
             if (w.has_lo && scope_day_start(d_lo) != w.lo) || (!w.hi_max && scope_day_end(d_hi) != w.hi) {
                 *inexact = true;
-                *fallback = c"list cube time window is not day aligned".as_ptr();
+                *fallback = Some(c"list cube time window is not day aligned");
                 return None;
             }
             (d_lo, d_hi)
         } else {
             if (w.has_lo && scope_month_first(w.first) != w.lo) || (!w.hi_max && scope_month_end(w.last) != w.hi) {
                 *inexact = true;
-                *fallback = c"list cube time window is not calendar-month aligned".as_ptr();
+                *fallback = Some(c"list cube time window is not calendar-month aligned");
                 return None;
             }
             (w.first, w.last)
@@ -226,7 +225,7 @@ pub(super) fn prepare_lc_run<S: SlcRangeSource>(
     if need_pf {
         if !is_day || !reader.has_per_fact() {
             *inexact = true;
-            *fallback = c"list cube per-fact section is unavailable".as_ptr();
+            *fallback = Some(c"list cube per-fact section is unavailable");
             return None;
         }
         let Some(pf_groups) = reader.pf_groups() else {
@@ -242,7 +241,7 @@ pub(super) fn prepare_lc_run<S: SlcRangeSource>(
                 let vidx = usize::from(lf.str_idx);
                 if vidx >= 2 {
                     *inexact = true;
-                    *fallback = c"list cube per-fact value column contains NULLs".as_ptr();
+                    *fallback = Some(c"list cube per-fact value column contains NULLs");
                     return None;
                 }
                 let any_null = if rollup_arms.is_empty() {
@@ -271,7 +270,7 @@ pub(super) fn prepare_lc_run<S: SlcRangeSource>(
             });
             if !all_exact {
                 *inexact = true;
-                *fallback = c"list cube per-fact value column contains NULLs".as_ptr();
+                *fallback = Some(c"list cube per-fact value column contains NULLs");
                 return None;
             }
             val_nn_vidx = single_v.map(|v| v as usize);
@@ -283,7 +282,7 @@ pub(super) fn prepare_lc_run<S: SlcRangeSource>(
         }
         if !matches!(pf_str_mask, 0b000 | 0b001 | 0b011 | 0b111) {
             *inexact = true;
-            *fallback = c"list cube per-fact group mask is not materialized".as_ptr();
+            *fallback = Some(c"list cube per-fact group mask is not materialized");
             return None;
         }
         for a in &aggs {
@@ -297,7 +296,7 @@ pub(super) fn prepare_lc_run<S: SlcRangeSource>(
                     };
                 if !bins_ok {
                     *inexact = true;
-                    *fallback = c"list cube per-fact bins are unavailable".as_ptr();
+                    *fallback = Some(c"list cube per-fact bins are unavailable");
                     return None;
                 }
             }
@@ -357,7 +356,7 @@ pub(super) fn fold_pf_arms(
     arm_plans: &[LcArmPlan],
     aggs: &[LcAggDescC],
     val_nn_vidx: Option<usize>,
-    fallback: &mut *const c_char,
+    fallback: &mut Option<&'static core::ffi::CStr>,
 ) -> bool {
     for &(agi, amask, ann_mask, ref agstrs, ref aflts) in arm_plans {
         let arm_unfiltered_011 = amask == 0b011 && (ann_mask & (1u8 << 1)) == 0;
@@ -393,7 +392,7 @@ pub(super) fn fold_pf_arms(
             },
             skip_null_sub_dist_fact_base && arm_unfiltered_011,
         ) {
-            *fallback = c"list cube per-fact value column contains NULLs".as_ptr();
+            *fallback = Some(c"list cube per-fact value column contains NULLs");
             return false;
         }
     }
@@ -479,8 +478,9 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
             st.inexact = true;
             return false;
         };
-        if let Some(pk) = pf_opt
-            && !fold_pf_arms(
+        if let Some(pk) = pf_opt {
+            let mut fb = None;
+            let ok = fold_pf_arms(
                 tab,
                 sk,
                 &pk.members,
@@ -495,11 +495,15 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
                 &env.arms.arm_plans,
                 &env.setup.aggs,
                 env.setup.val_nn_vidx,
-                &mut st.fallback,
-            )
-        {
-            st.inexact = true;
-            return false;
+                &mut fb,
+            );
+            if let Some(msg) = fb {
+                st.fallback = msg.as_ptr();
+            }
+            if !ok {
+                st.inexact = true;
+                return false;
+            }
         }
     }
     true
@@ -769,7 +773,8 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
                     while tables.len() <= eval_id {
                         tables.push(ListCubeExecTable::new(stride));
                     }
-                    if !fold_pf_arms(
+                    let mut fb = None;
+                    let ok = fold_pf_arms(
                         &mut tables[eval_id],
                         sk,
                         &pk.members,
@@ -784,8 +789,12 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
                         &env.base.arms.arm_plans,
                         &env.base.setup.aggs,
                         env.base.setup.val_nn_vidx,
-                        &mut st.fallback,
-                    ) {
+                        &mut fb,
+                    );
+                    if let Some(msg) = fb {
+                        st.fallback = msg.as_ptr();
+                    }
+                    if !ok {
                         st.inexact = true;
                         return Ok(false);
                     }
@@ -835,13 +844,33 @@ pub(super) unsafe fn emit_dim_tables(
     Ok(())
 }
 
+pub(super) fn prepare_lc_run_and_dict<S: SlcRangeSource>(
+    st: &mut CScopeStateTail,
+    sp: &CScopeSpec,
+    reader: &ListCubeReader<S>,
+    w: &ScopeMonthWindowC,
+) -> Option<(LcRunSetup, Vec<Vec<u8>>)> {
+    let mut fb = None;
+    let setup_opt = prepare_lc_run(sp, reader, w, &mut st.inexact, &mut fb);
+    if let Some(msg) = fb {
+        st.fallback = msg.as_ptr();
+    }
+    let setup = setup_opt?;
+    let Ok(dict_owned) = reader.read_dict() else {
+        st.inexact = true;
+        return None;
+    };
+    Some((setup, dict_owned))
+}
+
 pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
-    st_ptr: *mut sift_abi::PgCustomScanState,
+    st_ref: &mut sift_abi::PgCustomScanState,
     reader: &ListCubeReader<S>,
     w: &ScopeMonthWindowC,
     keys: &[i64],
     clean: bool,
 ) -> Result<bool, SiftError> {
+    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
@@ -853,11 +882,7 @@ pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
         let Some(target) = prepare_lc_dim_target(st, sp, reader) else {
             return Ok(false);
         };
-        let Some(setup) = prepare_lc_run(sp, reader, w, &mut st.inexact, &mut st.fallback) else {
-            return Ok(false);
-        };
-        let Ok(dict_owned) = reader.read_dict() else {
-            st.inexact = true;
+        let Some((setup, dict_owned)) = prepare_lc_run_and_dict(st, sp, reader, w) else {
             return Ok(false);
         };
         let dict: Vec<&[u8]> = dict_owned.iter().map(Vec::as_slice).collect();

@@ -256,7 +256,7 @@ unsafe fn collect_dim_groups(
 ) -> Result<bool, SiftError> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_DIM);
-        let Some((sd, nk, _, dim_slot)) = sift_f2_scope_select_dim(&raw const **c, -1, tp.dim_mask) else {
+        let Some((sd, nk, _, dim_slot)) = sift_f2_scope_select_dim(c, -1, tp.dim_mask) else {
             return Ok(false);
         };
         let avg_slot = (*tp.lm).avg_slot;
@@ -266,12 +266,12 @@ unsafe fn collect_dim_groups(
         }
         let raw_half = crate::host::sift_mem_raw_bytes(0) / 2;
         let cap_lim = raw_half.min(0x3fff_ffff) / (size_of::<TwoEmitGroupC>() + 5 * size_of::<u32>());
-        if (*sd).ngroups as usize > cap_lim {
+        if sd.ngroups as usize > cap_lim {
             return Ok(false);
         }
         let desc = make_collect_desc(tp, period_row, month_bucket);
         let filters = dim_filters(tp);
-        let Some((mut groups, mut collector)) = collect_groups(c, &*sd, nk, &dim_slot, &desc, &filters) else {
+        let Some((mut groups, mut collector)) = collect_groups(c, sd, nk, &dim_slot, &desc, &filters) else {
             return Ok(false);
         };
         let bytes = crate::guard::opt_slice(groups.as_ptr().cast::<u8>(), size_of_val(&groups[..]));
@@ -286,13 +286,13 @@ unsafe fn collect_dim_groups(
             let Some(cube) = read_member_cube(sc, member, months, tp.excl_col == 0, c.shape)? else {
                 continue;
             };
-            let Some((dim, nk, _, slots)) = sift_f2_scope_select_dim(&raw const *cube, -1, tp.dim_mask) else {
+            let Some((dim, nk, _, slots)) = sift_f2_scope_select_dim(&cube, -1, tp.dim_mask) else {
                 return Ok(false);
             };
             if leaves_of(&cube).get(usize::from(avg_slot)).is_none_or(|l| l.zflags & SIFT_SLA_SKIP != 0) {
                 return Ok(false);
             }
-            let Some(found) = groups_of_member(&mut collector, &cube, &*dim, nk, &slots, avg_slot, &filters, n) else {
+            let Some(found) = groups_of_member(&mut collector, &cube, dim, nk, &slots, avg_slot, &filters, n) else {
                 return Ok(false);
             };
             for g in found {

@@ -24,17 +24,48 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP};
 /// Member ceiling for clean entity-month presence/cursor distinct scans.
 pub(crate) const EM_DIST_MAX_MEMBERS: u32 = 65_536;
-pub(crate) enum DistMemberIds {
-    Borrowed(*const i64, u32),
+pub(crate) enum DistMemberIds<'a> {
+    Borrowed(&'a [i64]),
     Owned(Vec<i64>),
 }
-impl DistMemberIds {
+impl DistMemberIds<'_> {
     #[inline]
-    pub(crate) unsafe fn as_slice(&self) -> &[i64] {
+    pub(crate) fn as_slice(&self) -> &[i64] {
         match self {
-            Self::Borrowed(p, n) => unsafe { crate::guard::opt_slice(*p, *n as usize) },
+            Self::Borrowed(s) => s,
             Self::Owned(v) => v.as_slice(),
         }
+    }
+}
+#[inline]
+pub(crate) fn cube_leaf_at(c: &SiftScopeCubeAccC, att: usize) -> Option<&SiftScopeLeafAggC> {
+    if att >= usize::from(c.shape.nmeas) || c.leaf.is_null() { None } else { Some(unsafe { &*c.leaf.add(att) }) }
+}
+pub(crate) struct DimRecSlices<'a> {
+    pub cnt: u64,
+    pub keys: &'a [i64],
+    pub gm: &'a [SiftScopeGroupMC],
+    pub ge: &'a [SiftScopeGroupExtC],
+    pub gb: &'a [SiftScopeGroupBinsC],
+}
+#[inline]
+pub(crate) fn dim_rec_at<'a>(
+    sd: &'a SiftScopeDimC,
+    shape: &SiftScopeShapeC,
+    nk: u32,
+    rsz: usize,
+    idx: u32,
+) -> DimRecSlices<'a> {
+    let nmeas = usize::from(shape.nmeas);
+    let nbins: usize = shape.bin_meas.w.iter().map(|w| w.count_ones() as usize).sum();
+    let rv =
+        unsafe { crate::f2::scope::common::scope_rec_view(shape, sd.groups.cast::<u8>().add(idx as usize * rsz), nk) };
+    DimRecSlices {
+        cnt: rv.cnt,
+        keys: unsafe { crate::guard::opt_slice(rv.keys, nk as usize) },
+        gm: unsafe { crate::guard::opt_slice(rv.gm, nmeas) },
+        ge: unsafe { crate::guard::opt_slice(rv.ge, nmeas) },
+        gb: unsafe { crate::guard::opt_slice(rv.gb, nbins) },
     }
 }
 #[derive(Copy, Clone, Debug)]
@@ -45,209 +76,174 @@ pub struct EntMonthInfo {
     pub has_live_changes: bool,
 }
 pub(crate) use crate::f2::scope::exec::run::execution::*;
-pub unsafe fn sift_f2_scope_build_slot_groups(
-    sp: *const sift_abi::handles::SiftAggSpec,
-    slot_grp: *mut i32,
-    grp_rep: *mut i32,
-) -> i32 {
-    unsafe {
-        let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp.cast(), None, &mut info);
-        let mut ng = 0i32;
-        for i in 0..info.nmap_active {
-            let mut found = -1i32;
-            for g in 0..ng {
-                let rep = *grp_rep.add(g as usize);
-                let eq = if info.nmap_groups == 0 {
-                    true
-                } else {
-                    pg_scope_map_slot_lists_equal(&*sp.cast::<CScopeSpec>(), i, rep)
-                };
-                if eq {
-                    found = g;
-                    break;
-                }
+pub fn sift_f2_scope_build_slot_groups(sp: &CScopeSpec, slot_grp: &mut [i32], grp_rep: &mut [i32]) -> i32 {
+    let info = SpecView::new(sp).spec_info(None);
+    let mut ng = 0i32;
+    for i in 0..info.nmap_active {
+        let mut found = -1i32;
+        for &rep in &grp_rep[..ng as usize] {
+            let eq = info.nmap_groups == 0 || unsafe { pg_scope_map_slot_lists_equal(sp, i, rep) };
+            if eq {
+                found = grp_rep[..ng as usize].iter().position(|&r| r == rep).unwrap_or(0) as i32;
+                break;
             }
-            if found < 0 {
-                found = ng;
-                *grp_rep.add(ng as usize) = i;
-                ng += 1;
-            }
-            *slot_grp.add(i as usize) = found;
         }
-        ng
+        if found < 0 {
+            found = ng;
+            grp_rep[ng as usize] = i;
+            ng += 1;
+        }
+        slot_grp[i as usize] = found;
     }
+    ng
 }
-pub unsafe fn sift_f2_scope_ent_dim_view(
-    sp: *const sift_abi::handles::SiftAggSpec,
-    ec: *const SiftScopeCubeAccC,
-) -> *const SiftScopeDimC {
-    unsafe {
-        if sp.is_null() || ec.is_null() {
-            return ptr::null();
+pub fn sift_f2_scope_ent_dim_view<'a>(sp: &CScopeSpec, ec: &'a SiftScopeCubeAccC) -> Option<&'a SiftScopeDimC> {
+    let info = SpecView::new(sp).spec_info(None);
+    let (esd, _, _, _) = sift_f2_scope_select_dim(ec, info.use_rollup, info.dim_mask)?;
+    (!esd.overflow).then_some(esd)
+}
+pub fn sift_f2_scope_dim_setup<'a>(
+    sp: &CScopeSpec,
+    ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
+    cube: &'a SiftScopeCubeAccC,
+) -> Option<(&'a SiftScopeDimC, u32, [i32; SIFT_SCOPE_DIMS_CAP], bool)> {
+    let spec_v = SpecView::new(sp);
+    let info = spec_v.spec_info(None);
+    if info.map_each {
+        let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
+        for &slot in &info.map_slots[..nmap] {
+            let lf = cube_leaf_at(cube, usize::from(slot))?;
+            if (lf.zflags & SIFT_SLA_SKIP) != 0 {
+                return None;
+            }
         }
-        let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp.cast(), None, &mut info);
-        let Some((esd, _, _, _)) = sift_f2_scope_select_dim(ec, info.use_rollup, info.dim_mask) else {
-            return ptr::null();
-        };
-        if esd.is_null() || (*esd).overflow { ptr::null() } else { esd }
     }
-}
-pub unsafe fn sift_f2_scope_dim_setup(
-    sp: *const sift_abi::handles::SiftAggSpec,
-    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    cube: *const SiftScopeCubeAccC,
-) -> Option<(*const SiftScopeDimC, u32, [i32; SIFT_SCOPE_DIMS_CAP], bool)> {
-    unsafe {
-        let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp.cast(), None, &mut info);
-        let c = &*cube;
-        if info.map_each {
-            let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
-            for &slot in &info.map_slots[..nmap] {
-                let att = usize::from(slot);
-                if att >= usize::from(c.shape.nmeas) || c.leaf.is_null() {
-                    return None;
-                }
-                if ((*c.leaf.add(att)).zflags & SIFT_SLA_SKIP) != 0 {
-                    return None;
-                }
+    let mut needs_mm = false;
+    let mut has_dist = false;
+    let agg_descs = spec_v.agg_descs();
+    let mut agg_fclauses = Vec::with_capacity(agg_descs.len());
+    for ad in &agg_descs {
+        agg_fclauses.push(ad.fclause);
+        if ad.kind == 4 || ad.kind == 5 {
+            needs_mm = true;
+        }
+        if ad.kind == SAGG_COUNT_DISTINCT {
+            has_dist = true;
+        }
+        if !ad.is_map && ad.kind != SAGG_COUNT_STAR && ad.kind != SAGG_COUNT_DISTINCT {
+            let att = usize::try_from(ad.attno).ok()?;
+            let lf = cube_leaf_at(cube, att)?;
+            if (lf.zflags & SIFT_SLA_SKIP) != 0 {
+                return None;
             }
         }
-        let spec_v = SpecView::from_opaque(sp)?;
-        let mut needs_mm = false;
-        let mut has_dist = false;
-        let agg_descs = spec_v.agg_descs();
-        let mut agg_fclauses = Vec::with_capacity(agg_descs.len());
-        for ad in &agg_descs {
-            agg_fclauses.push(ad.fclause);
-            if ad.kind == 4 || ad.kind == 5 {
-                needs_mm = true;
-            }
-            if ad.kind == SAGG_COUNT_DISTINCT {
-                has_dist = true;
-            }
-            if !ad.is_map && ad.kind != SAGG_COUNT_STAR && ad.kind != SAGG_COUNT_DISTINCT {
-                let att = ad.attno;
-                if att < 0 || (att as u16) >= c.shape.nmeas || c.leaf.is_null() {
-                    return None;
-                }
-                if ((*c.leaf.add(att as usize)).zflags & SIFT_SLA_SKIP) != 0 {
-                    return None;
-                }
-            }
-            if (1..=63).contains(&ad.fclause) {
-                if ad.is_map {
-                    let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
-                    for &slot in &info.map_slots[..nmap] {
-                        if !sift_f2_scope_ext_bin_ok(cube.as_ref(), i32::from(slot)) {
-                            return None;
-                        }
+        if (1..=63).contains(&ad.fclause) {
+            if ad.is_map {
+                let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
+                for &slot in &info.map_slots[..nmap] {
+                    if !sift_f2_scope_ext_bin_ok(Some(cube), i32::from(slot)) {
+                        return None;
                     }
-                } else if !sift_f2_scope_ext_bin_ok(cube.as_ref(), ad.attno) {
-                    return None;
                 }
+            } else if !sift_f2_scope_ext_bin_ok(Some(cube), ad.attno) {
+                return None;
             }
         }
-        if needs_mm && !c.shape.minmax {
-            return None;
-        }
-        let (sd, nk, _, ds) = sift_f2_scope_select_dim(cube, info.use_rollup, info.dim_mask)?;
-        if sd.is_null() {
-            return None;
-        }
-        let mut fdims = vec![0i32; info.ndim_filters.max(0) as usize];
-        let mut gdims = vec![0i32; info.ngroup_dims.max(0) as usize];
-        pg_scope_dim_filter_and_group_dims(sp.cast(), crate::nullable_mut(&mut fdims), crate::nullable_mut(&mut gdims));
-        if !check_dim_slots_present(&ds, &fdims, &gdims, &agg_fclauses, !ext.is_null()) {
-            return None;
-        }
-        Some((sd, nk, ds, has_dist))
     }
+    if needs_mm && !cube.shape.minmax {
+        return None;
+    }
+    let (sd, nk, _, ds) = sift_f2_scope_select_dim(cube, info.use_rollup, info.dim_mask)?;
+    let mut fdims = vec![0i32; info.ndim_filters.max(0) as usize];
+    let mut gdims = vec![0i32; info.ngroup_dims.max(0) as usize];
+    unsafe {
+        pg_scope_dim_filter_and_group_dims(
+            ptr::from_ref(sp).cast(),
+            crate::nullable_mut(&mut fdims),
+            crate::nullable_mut(&mut gdims),
+        );
+    }
+    if !check_dim_slots_present(&ds, &fdims, &gdims, &agg_fclauses, ext.is_some()) {
+        return None;
+    }
+    Some((sd, nk, ds, has_dist))
 }
-pub unsafe fn sift_f2_scope_map_dim_acc(
-    sp: *const sift_abi::handles::SiftAggSpec,
+pub fn sift_f2_scope_map_dim_acc(
+    sp: &CScopeSpec,
     sc: &ScopeHandle,
-    dx: *const c_void,
-    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+    dx: Option<&u8>,
+    ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     shape: SiftScopeShapeC,
-    keys: *const i64,
-    dim_slot: *const i32,
+    keys: &[i64],
+    dim_slot: &[i32],
     cnt: u64,
-    gm: *const SiftScopeGroupMC,
-    ge: *const SiftScopeGroupExtC,
-    gb: *const SiftScopeGroupBinsC,
+    gm: &[SiftScopeGroupMC],
+    ge: &[SiftScopeGroupExtC],
+    gb: &[SiftScopeGroupBinsC],
     attno: i32,
-    aggs: *mut ScopeAggAccC,
+    aggs: &mut [ScopeAggAccC],
     has_rows: &mut bool,
     inexact: &mut bool,
 ) {
-    unsafe {
-        let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp.cast(), Some(sc), &mut info);
-        *has_rows = true;
-        let slot_nn = if info.map_each && attno >= 0 { (*gm.add(attno as usize)).nn } else { 0 };
-        let Some(spec_v) = SpecView::from_opaque(sp) else {
-            return;
-        };
-        for (j, ad) in spec_v.agg_descs().into_iter().enumerate() {
-            if ad.kind == SAGG_COUNT_DISTINCT {
-                continue;
-            }
-            if ad.fclause != 0 {
-                let matched =
-                    sift_f2_scope_ext_filter_matches(sp, sc, dx, ext, j as i32, ad.fclause, keys, dim_slot, inexact);
-                if *inexact {
-                    return;
-                }
-                if !matched {
-                    continue;
-                }
-            }
-            let use_att = if ad.is_map { attno } else { ad.attno };
-            let (m_nn, m_sum, m_sum_f, is_flt, ext_mm, bin_cnt) =
-                crate::f2::scope::exec::map_dim::extract_dim_group_meas(
-                    shape, gm, ge, gb, use_att, cnt, ad.kind, ad.fclause, !ad.is_map,
-                );
-            let mut st: ScopeAggAccState = (*aggs.add(j as usize)).to_state();
-            let agg = ScopeAggregate { kind: ad.kind, fclause: ad.fclause, is_map: ad.is_map, map_each: info.map_each };
-            let measure = ScopeDimMeasure {
-                non_null: m_nn,
-                sum: m_sum,
-                sum_f: m_sum_f,
-                is_float: is_flt,
-                minmax: ext_mm,
-                bin_count: bin_cnt,
-            };
-            if !st.accumulate_dim_group_exact(&agg, &measure, cnt, slot_nn) {
-                *inexact = true;
+    let spec_v = SpecView::new(sp);
+    let info = spec_v.spec_info(Some(sc));
+    *has_rows = true;
+    let slot_nn = if info.map_each && attno >= 0 { gm[attno as usize].nn } else { 0 };
+    for (j, ad) in spec_v.agg_descs().into_iter().enumerate() {
+        if ad.kind == SAGG_COUNT_DISTINCT {
+            continue;
+        }
+        if ad.fclause != 0 {
+            let matched =
+                sift_f2_scope_ext_filter_matches(sp, sc, dx, ext, j as i32, ad.fclause, keys, dim_slot, inexact);
+            if *inexact {
                 return;
             }
-            *aggs.add(j as usize) = ScopeAggAccC::from_state(st);
+            if !matched {
+                continue;
+            }
         }
+        let use_att = if ad.is_map { attno } else { ad.attno };
+        let (m_nn, m_sum, m_sum_f, is_flt, ext_mm, bin_cnt) = crate::f2::scope::exec::map_dim::extract_dim_group_meas(
+            shape, gm, ge, gb, use_att, cnt, ad.kind, ad.fclause, !ad.is_map,
+        );
+        let mut st: ScopeAggAccState = aggs[j].to_state();
+        let agg = ScopeAggregate { kind: ad.kind, fclause: ad.fclause, is_map: ad.is_map, map_each: info.map_each };
+        let measure = ScopeDimMeasure {
+            non_null: m_nn,
+            sum: m_sum,
+            sum_f: m_sum_f,
+            is_float: is_flt,
+            minmax: ext_mm,
+            bin_count: bin_cnt,
+        };
+        if !st.accumulate_dim_group_exact(&agg, &measure, cnt, slot_nn) {
+            *inexact = true;
+            return;
+        }
+        aggs[j] = ScopeAggAccC::from_state(st);
     }
+}
+#[inline]
+fn cube_dset_at(c: &SiftScopeCubeAccC, slot: usize) -> Option<&crate::shared::SiftScopeDSetC> {
+    (slot < usize::from(c.shape.ndsets)).then(|| unsafe { c.dset[slot].as_ref() }).flatten()
 }
 fn read_exact_dset_count(
     c: &SiftScopeCubeAccC,
     slot: u32,
     inexact: &mut bool,
 ) -> Result<Option<u64>, sift_host::SiftError> {
-    unsafe {
-        let idx = slot as usize;
-        let ovf = !c.dset[idx].is_null() && (*c.dset[idx]).overflow;
-        if c.shape.ndsets <= slot as u8 || ovf {
-            *inexact = true;
-            return Ok(None);
-        }
-        let (mut n, mut ids) = (0u32, ptr::null());
-        pg_scope_dset_ids(c, slot, &mut n, &mut ids)?;
-        Ok(Some(u64::from(n)))
+    let idx = slot as usize;
+    if c.shape.ndsets <= slot as u8 || cube_dset_at(c, idx).is_some_and(|d| d.overflow) {
+        *inexact = true;
+        return Ok(None);
     }
+    let (mut n, mut ids) = (0u32, ptr::null());
+    unsafe { pg_scope_dset_ids(c, slot, &mut n, &mut ids) }?;
+    Ok(Some(u64::from(n)))
 }
 fn dset_exact_available(c: &SiftScopeCubeAccC, slot: u32) -> bool {
-    let idx = slot as usize;
-    c.shape.ndsets > slot as u8 && (c.dset[idx].is_null() || !unsafe { (*c.dset[idx]).overflow })
+    c.shape.ndsets > slot as u8 && cube_dset_at(c, slot as usize).is_none_or(|d| !d.overflow)
 }
 pub(crate) unsafe fn fetch_scope_live_members(
     sc: &ScopeHandle,
@@ -275,54 +271,49 @@ pub(crate) unsafe fn fetch_scope_live_members(
         Ok(Some(out))
     }
 }
-pub(crate) unsafe fn resolve_dist_member_ids(
-    sp: *const sift_abi::handles::SiftAggSpec,
+pub(crate) fn resolve_dist_member_ids<'a>(
+    sp_ref: &CScopeSpec,
     sc: &ScopeHandle,
-    cube: *const SiftScopeCubeAccC,
-    arg: *mut PgCustomScanState,
+    c: &'a SiftScopeCubeAccC,
+    arg: Option<&mut PgCustomScanState>,
     max_members: u32,
-) -> Result<Option<DistMemberIds>, sift_host::SiftError> {
-    unsafe {
-        let c = &*cube;
-        if c.shape.ndsets > 0 && !c.dset[0].is_null() {
-            let d = &*c.dset[0];
-            if !d.overflow {
-                if d.n > max_members {
-                    return Ok(None);
-                }
-                let (mut nent, mut ids) = (0u32, ptr::null());
-                pg_scope_dset_ids(cube, 0, &mut nent, &mut ids)?;
-                return Ok(Some(DistMemberIds::Borrowed(ids, nent)));
+) -> Result<Option<DistMemberIds<'a>>, sift_host::SiftError> {
+    if let Some(d) = cube_dset_at(c, 0) {
+        if !d.overflow {
+            if d.n > max_members {
+                return Ok(None);
             }
+            let (mut nent, mut ids) = (0u32, ptr::null());
+            unsafe { pg_scope_dset_ids(c, 0, &mut nent, &mut ids) }?;
+            return Ok(Some(DistMemberIds::Borrowed(unsafe { crate::guard::opt_slice(ids, nent as usize) })));
         }
-        if arg.is_null() {
-            return Ok(None);
-        }
-        let sp_ref = &*sp.cast::<CScopeSpec>();
-        if !sp_ref.key_given || sp_ref.key_rel {
-            return Ok(None);
-        }
-        let st = state_tail(arg);
-        if st.key.is_null() {
-            return Ok(None);
-        }
-        let cm = css_meta(arg);
-        if sp_ref.key_array {
-            return crate::f2::scope::exec::map_dim::resolve_array_dist_members(sc, sp_ref, arg, max_members);
-        }
-        let (kd, isnull) = eval_expr(st.key.cast(), cm.ec)?;
-        if isnull {
-            return Ok(None);
-        }
-        let key = scope_key_code(st.key_type, st.km.cast(), kd)?;
-        let Some(live) = fetch_scope_live_members(sc, sp_ref, key, st.km.cast())? else {
-            return Ok(None);
-        };
-        if live.len() > max_members as usize {
-            return Ok(None);
-        }
-        Ok(Some(DistMemberIds::Owned(live)))
     }
+    let Some(arg) = arg else {
+        return Ok(None);
+    };
+    if !sp_ref.key_given || sp_ref.key_rel {
+        return Ok(None);
+    }
+    let arg_p = ptr::from_mut(arg);
+    let (st, cm) = unsafe { (state_tail(arg_p), css_meta(arg_p)) };
+    if st.key.is_null() {
+        return Ok(None);
+    }
+    if sp_ref.key_array {
+        return unsafe { crate::f2::scope::exec::map_dim::resolve_array_dist_members(sc, sp_ref, arg_p, max_members) };
+    }
+    let (kd, isnull) = unsafe { eval_expr(st.key.cast(), cm.ec) }?;
+    if isnull {
+        return Ok(None);
+    }
+    let key = unsafe { scope_key_code(st.key_type, st.km.cast(), kd) }?;
+    let Some(live) = (unsafe { fetch_scope_live_members(sc, sp_ref, key, st.km.cast()) })? else {
+        return Ok(None);
+    };
+    if live.len() > max_members as usize {
+        return Ok(None);
+    }
+    Ok(Some(DistMemberIds::Owned(live)))
 }
 pub(crate) fn accumulate_presence_dist(
     ids: &[i64],
@@ -364,34 +355,30 @@ pub(crate) fn accumulate_presence_dist(
     }
     Ok(true)
 }
-pub(crate) unsafe fn resolve_ent_month_dist_ids(
-    sp: *const sift_abi::handles::SiftAggSpec,
+pub(crate) fn resolve_ent_month_dist_ids<'a>(
+    sp: &CScopeSpec,
     sc: &ScopeHandle,
-    w: *const ScopeMonthWindowC,
+    w_ref: Option<&ScopeMonthWindowC>,
     grain: u32,
     bucket: i32,
-    cube: *const SiftScopeCubeAccC,
-    arg: *mut PgCustomScanState,
-) -> Result<Option<(i32, i32, DistMemberIds)>, sift_host::SiftError> {
-    unsafe {
-        let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp.cast(), Some(sc), &mut info);
-        let em = pg_scope_ent_month_info(sc);
-        let w_ref = w.as_ref();
-        let Some((lo, hi)) = map_dim_dist_months(info.by_month, w_ref, grain, bucket) else {
-            return Ok(None);
-        };
-        if !em.has_em || em.need_summary_excl {
-            return Ok(None);
-        }
-        let cap = if em.has_live_changes { DIST_FALLBACK_MAX_MEMBERS } else { EM_DIST_MAX_MEMBERS };
-        let Some(ids) = resolve_dist_member_ids(sp, sc, cube, arg, cap)? else {
-            return Ok(None);
-        };
-        Ok(Some((lo, hi, ids)))
+    cube: &'a SiftScopeCubeAccC,
+    arg: Option<&mut PgCustomScanState>,
+) -> Result<Option<(i32, i32, DistMemberIds<'a>)>, sift_host::SiftError> {
+    let info = SpecView::new(sp).spec_info(Some(sc));
+    let em = pg_scope_ent_month_info(sc);
+    let Some((lo, hi)) = map_dim_dist_months(info.by_month, w_ref, grain, bucket) else {
+        return Ok(None);
+    };
+    if !em.has_em || em.need_summary_excl {
+        return Ok(None);
     }
+    let cap = if em.has_live_changes { DIST_FALLBACK_MAX_MEMBERS } else { EM_DIST_MAX_MEMBERS };
+    let Some(ids) = resolve_dist_member_ids(sp, sc, cube, arg, cap)? else {
+        return Ok(None);
+    };
+    Ok(Some((lo, hi, ids)))
 }
-pub(crate) unsafe fn run_em_presence_dist(
+pub(crate) fn run_em_presence_dist(
     sc: &ScopeHandle,
     ids: &[i64],
     mrange: Option<(i32, i32)>,
@@ -404,60 +391,58 @@ pub(crate) unsafe fn run_em_presence_dist(
     grp_dist: &mut [u64],
     inexact: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        if let Some((mo_lo, mo_hi)) = mrange {
-            accumulate_presence_dist(
-                ids,
-                need_mask,
-                grp_masks,
-                grp_idx,
-                ngrps,
-                grp_dist,
-                inexact,
-                |id, present, skip, _unknown, hit| {
-                    pg_scope_em_month_presence(
-                        sc,
-                        id,
-                        mo_lo,
-                        mo_hi,
-                        excl_zero,
-                        need_mask,
-                        grp_masks.as_ptr(),
-                        ngrps as i32,
-                        present,
-                        skip,
-                        hit,
-                    )
-                },
-            )
-        } else {
-            let (d_lo, d_hi) = drange.unwrap_or((0, 0));
-            accumulate_presence_dist(
-                ids,
-                need_mask,
-                grp_masks,
-                grp_idx,
-                ngrps,
-                grp_dist,
-                inexact,
-                |id, present, skip, unknown, hit| {
-                    pg_scope_em_day_presence(
-                        sc,
-                        id,
-                        d_lo,
-                        d_hi,
-                        excl_zero,
-                        need_mask,
-                        grp_masks.as_ptr(),
-                        ngrps as i32,
-                        present,
-                        skip,
-                        unknown,
-                        hit,
-                    )
-                },
-            )
-        }
+    if let Some((mo_lo, mo_hi)) = mrange {
+        accumulate_presence_dist(
+            ids,
+            need_mask,
+            grp_masks,
+            grp_idx,
+            ngrps,
+            grp_dist,
+            inexact,
+            |id, present, skip, _unknown, hit| unsafe {
+                pg_scope_em_month_presence(
+                    sc,
+                    id,
+                    mo_lo,
+                    mo_hi,
+                    excl_zero,
+                    need_mask,
+                    grp_masks.as_ptr(),
+                    ngrps as i32,
+                    present,
+                    skip,
+                    hit,
+                )
+            },
+        )
+    } else {
+        let (d_lo, d_hi) = drange.unwrap_or((0, 0));
+        accumulate_presence_dist(
+            ids,
+            need_mask,
+            grp_masks,
+            grp_idx,
+            ngrps,
+            grp_dist,
+            inexact,
+            |id, present, skip, unknown, hit| unsafe {
+                pg_scope_em_day_presence(
+                    sc,
+                    id,
+                    d_lo,
+                    d_hi,
+                    excl_zero,
+                    need_mask,
+                    grp_masks.as_ptr(),
+                    ngrps as i32,
+                    present,
+                    skip,
+                    unknown,
+                    hit,
+                )
+            },
+        )
     }
 }
 #[inline]
@@ -648,7 +633,7 @@ impl EmCubeReader {
         }
     }
 }
-pub(crate) unsafe fn open_ent_dist_reader(sc: &ScopeHandle) -> Result<EmCubeReader, sift_host::SiftError> {
+pub(crate) fn open_ent_dist_reader(sc: &ScopeHandle) -> Result<EmCubeReader, sift_host::SiftError> {
     unsafe {
         let mut need = to_cube_need(sc.need());
         (need.distinct, need.dset_mask, need.dim_bins) = (false, 0, false);
@@ -657,9 +642,9 @@ pub(crate) unsafe fn open_ent_dist_reader(sc: &ScopeHandle) -> Result<EmCubeRead
 }
 fn compute_map_each_dist(
     sc: Option<&ScopeHandle>,
-    sp: *const sift_abi::handles::SiftAggSpec,
+    sp: &CScopeSpec,
     info: &ScopeSpecInfo,
-    w: *const ScopeMonthWindowC,
+    w: Option<&ScopeMonthWindowC>,
     grain: u32,
     month: i32,
     c: &SiftScopeCubeAccC,
@@ -667,137 +652,80 @@ fn compute_map_each_dist(
     slot_grp: &[i32],
     ngroups: usize,
     grp_dist: &mut [u64],
-    arg: *mut PgCustomScanState,
+    arg: &mut PgCustomScanState,
     inexact: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        let mut grp_masks = [SiftMeasMaskC::default(); SIFT_SCOPE_LAYOUT_MEAS];
-        let mut grp_idx = [0usize; SIFT_SCOPE_LAYOUT_MEAS];
-        let (mut ngrps, mut need_mask) = (0usize, SiftMeasMaskC::default());
-        let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
-        for (g, gdist_slot) in grp_dist.iter_mut().enumerate().take(ngroups) {
-            let mut gm = SiftMeasMaskC::default();
-            let (mut any_zero_nnull, mut nslots_in_g, mut only_attno) = (false, 0usize, -1i32);
-            for (s, &sg) in slot_grp.iter().enumerate().take(nmap) {
-                let attno = usize::from(info.map_slots[s]);
-                let nnull = (*c.leaf.add(attno)).nnull;
-                if sg != g as i32 || c.row_count <= nnull {
-                    continue;
-                }
-                gm.w[attno / 64] |= 1u64 << (attno & 63);
-                nslots_in_g += 1;
-                only_attno = attno as i32;
-                if nnull == 0 {
-                    any_zero_nnull = true;
-                }
-            }
-            if !mm_any(gm) {
+    let mut grp_masks = [SiftMeasMaskC::default(); SIFT_SCOPE_LAYOUT_MEAS];
+    let mut grp_idx = [0usize; SIFT_SCOPE_LAYOUT_MEAS];
+    let (mut ngrps, mut need_mask) = (0usize, SiftMeasMaskC::default());
+    let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
+    for (g, gdist_slot) in grp_dist.iter_mut().enumerate().take(ngroups) {
+        let mut gm = SiftMeasMaskC::default();
+        let (mut any_zero_nnull, mut nslots_in_g, mut only_attno) = (false, 0usize, -1i32);
+        for (s, &sg) in slot_grp.iter().enumerate().take(nmap) {
+            let attno = usize::from(info.map_slots[s]);
+            let nnull = cube_leaf_at(c, attno).map_or(0, |lf| lf.nnull);
+            if sg != g as i32 || c.row_count <= nnull {
                 continue;
             }
-            if info.by_member {
-                *gdist_slot = 1;
-            } else if any_zero_nnull && dset_exact_available(c, 0) {
-                let Some(n) = read_exact_dset_count(c, 0, inexact)? else {
-                    return Ok(false);
-                };
-                *gdist_slot = n;
-            } else if nslots_in_g == 1 && c.shape.ndsets >= 2 && only_attno == d1m && dset_exact_available(c, 1) {
-                let Some(n) = read_exact_dset_count(c, 1, inexact)? else {
-                    return Ok(false);
-                };
-                *gdist_slot = n;
-            } else {
-                if ngrps >= SIFT_SCOPE_LAYOUT_MEAS {
-                    *inexact = true;
-                    return Ok(false);
-                }
-                grp_masks[ngrps] = gm;
-                grp_idx[ngrps] = g;
-                ngrps += 1;
-                need_mask = mm_or(need_mask, gm);
+            gm.w[attno / 64] |= 1u64 << (attno & 63);
+            nslots_in_g += 1;
+            only_attno = attno as i32;
+            if nnull == 0 {
+                any_zero_nnull = true;
             }
         }
-        if ngrps == 0 {
-            return Ok(true);
+        if !mm_any(gm) {
+            continue;
         }
-        let Some(sc) = sc else {
+        if info.by_member {
+            *gdist_slot = 1;
+        } else if any_zero_nnull && dset_exact_available(c, 0) {
+            let Some(n) = read_exact_dset_count(c, 0, inexact)? else {
+                return Ok(false);
+            };
+            *gdist_slot = n;
+        } else if nslots_in_g == 1 && c.shape.ndsets >= 2 && only_attno == d1m && dset_exact_available(c, 1) {
+            let Some(n) = read_exact_dset_count(c, 1, inexact)? else {
+                return Ok(false);
+            };
+            *gdist_slot = n;
+        } else {
+            if ngrps >= SIFT_SCOPE_LAYOUT_MEAS {
+                *inexact = true;
+                return Ok(false);
+            }
+            grp_masks[ngrps] = gm;
+            grp_idx[ngrps] = g;
+            ngrps += 1;
+            need_mask = mm_or(need_mask, gm);
+        }
+    }
+    if ngrps == 0 {
+        return Ok(true);
+    }
+    let Some(sc) = sc else {
+        *inexact = true;
+        return Ok(false);
+    };
+    let prep = crate::f2::scope::exec::map_dim::query_ent_month_dist(sp, sc, w, grain, month, c, arg)?;
+    let whole_prep = prep.as_ref().filter(|p| p.dp.nedges == 0);
+    let Some(prep) = whole_prep else {
+        let em = pg_scope_ent_month_info(sc);
+        let drange = map_dim_dist_days(info.by_month, w, grain, month);
+        if !em.has_em_days || !em.has_em || em.need_summary_excl || em.has_live_changes || drange.is_none() {
+            *inexact = true;
+            return Ok(false);
+        }
+        let Some(mids) = resolve_dist_member_ids(sp, sc, c, Some(arg), EM_DIST_MAX_MEMBERS)? else {
             *inexact = true;
             return Ok(false);
         };
-        let prep = crate::f2::scope::exec::map_dim::query_ent_month_dist(sp, sc, w, grain, month, c, arg)?;
-        let whole_prep = prep.as_ref().filter(|p| p.dp.nedges == 0);
-        let Some(prep) = whole_prep else {
-            let em = pg_scope_ent_month_info(sc);
-            let drange = map_dim_dist_days(info.by_month, w.as_ref(), grain, month);
-            if !em.has_em_days || !em.has_em || em.need_summary_excl || em.has_live_changes || drange.is_none() {
-                *inexact = true;
-                return Ok(false);
-            }
-            let Some(mids) = resolve_dist_member_ids(sp, sc, c, arg, EM_DIST_MAX_MEMBERS)? else {
-                *inexact = true;
-                return Ok(false);
-            };
-            return run_em_presence_dist(
-                sc,
-                mids.as_slice(),
-                None,
-                drange,
-                info.excl_col == 0,
-                need_mask,
-                &grp_masks,
-                &grp_idx,
-                ngrps,
-                grp_dist,
-                inexact,
-            );
-        };
-        let em = pg_scope_ent_month_info(sc);
-        if em.has_live_changes {
-            if !crate::f2::scope::exec::map_dim::prepare_gone_checked(sc, prep.span, inexact)? {
-                return Ok(false);
-            }
-            let nmeas = usize::from(c.shape.nmeas);
-            return crate::f2::scope::exec::map_dim::for_each_ent_month_cube(
-                sc,
-                sp,
-                prep,
-                c,
-                c"sift map each distinct entity",
-                inexact,
-                |_ei, ec, inexact| {
-                    let mut present = SiftMeasMaskC::default();
-                    for wi in 0..2 {
-                        let mut bits = need_mask.w[wi];
-                        while bits != 0 {
-                            let b = bits.trailing_zeros() as usize;
-                            bits &= bits - 1;
-                            let attno = wi * 64 + b;
-                            if attno >= nmeas {
-                                continue;
-                            }
-                            if crate::f2::scope::exec::map_dim::leaf_is_skipped(ec, attno) {
-                                *inexact = true;
-                                return Ok(());
-                            }
-                            if ec.row_count > (*ec.leaf.add(attno)).nnull {
-                                present.w[wi] |= 1u64 << b;
-                            }
-                        }
-                    }
-                    for k in 0..ngrps {
-                        if mm_any(mm_and(present, grp_masks[k])) {
-                            grp_dist[grp_idx[k]] = grp_dist[grp_idx[k]].wrapping_add(1);
-                        }
-                    }
-                    Ok(())
-                },
-            );
-        }
-        run_em_presence_dist(
+        return run_em_presence_dist(
             sc,
-            prep.ids.as_slice(),
-            Some((prep.mo_lo, prep.mo_hi)),
+            mids.as_slice(),
             None,
+            drange,
             info.excl_col == 0,
             need_mask,
             &grp_masks,
@@ -805,8 +733,63 @@ fn compute_map_each_dist(
             ngrps,
             grp_dist,
             inexact,
-        )
+        );
+    };
+    let em = pg_scope_ent_month_info(sc);
+    if em.has_live_changes {
+        if !crate::f2::scope::exec::map_dim::prepare_gone_checked(sc, prep.span, inexact)? {
+            return Ok(false);
+        }
+        let nmeas = usize::from(c.shape.nmeas);
+        return crate::f2::scope::exec::map_dim::for_each_ent_month_cube(
+            sc,
+            sp,
+            prep,
+            c,
+            c"sift map each distinct entity",
+            inexact,
+            |_ei, ec, inexact| {
+                let mut present = SiftMeasMaskC::default();
+                for wi in 0..2 {
+                    let mut bits = need_mask.w[wi];
+                    while bits != 0 {
+                        let b = bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        let attno = wi * 64 + b;
+                        if attno >= nmeas {
+                            continue;
+                        }
+                        if crate::f2::scope::exec::map_dim::leaf_is_skipped(ec, attno) {
+                            *inexact = true;
+                            return Ok(());
+                        }
+                        if cube_leaf_at(ec, attno).is_some_and(|lf| ec.row_count > lf.nnull) {
+                            present.w[wi] |= 1u64 << b;
+                        }
+                    }
+                }
+                for k in 0..ngrps {
+                    if mm_any(mm_and(present, grp_masks[k])) {
+                        grp_dist[grp_idx[k]] = grp_dist[grp_idx[k]].wrapping_add(1);
+                    }
+                }
+                Ok(())
+            },
+        );
     }
+    run_em_presence_dist(
+        sc,
+        prep.ids.as_slice(),
+        Some((prep.mo_lo, prep.mo_hi)),
+        None,
+        info.excl_col == 0,
+        need_mask,
+        &grp_masks,
+        &grp_idx,
+        ngrps,
+        grp_dist,
+        inexact,
+    )
 }
 pub unsafe fn sift_rs_scope_map_each_emit(
     sc: Option<&ScopeHandle>,
@@ -847,15 +830,15 @@ pub unsafe fn sift_rs_scope_map_each_emit(
         let has_dist = spec_v.is_some_and(|v| v.agg_descs().iter().any(|ad| ad.kind == SAGG_COUNT_DISTINCT));
         let mut slot_grp = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
         let mut grp_rep = [0i32; SIFT_SCOPE_LAYOUT_MEAS];
-        let ngroups = sift_f2_scope_build_slot_groups(sp, slot_grp.as_mut_ptr(), grp_rep.as_mut_ptr()) as usize;
+        let ngroups = sift_f2_scope_build_slot_groups(&*sp.cast::<CScopeSpec>(), &mut slot_grp, &mut grp_rep) as usize;
         let mut grp_dist = [0u64; SIFT_SCOPE_LAYOUT_MEAS];
         let mut inex = false;
         if has_dist
             && !compute_map_each_dist(
                 sc,
-                sp,
+                &*sp.cast::<CScopeSpec>(),
                 &info,
-                w,
+                w.as_ref(),
                 grain,
                 month,
                 c,
@@ -863,7 +846,7 @@ pub unsafe fn sift_rs_scope_map_each_emit(
                 &slot_grp,
                 ngroups,
                 &mut grp_dist,
-                arg,
+                &mut *arg,
                 &mut inex,
             )?
         {

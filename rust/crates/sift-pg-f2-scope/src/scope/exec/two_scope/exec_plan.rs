@@ -43,7 +43,7 @@ use sift_pg_base::zero::FromZeros;
 
 unsafe fn eligible_impl(inner_spec: *const CSiftAggSpec) -> Result<bool, SiftError> {
     unsafe {
-        if !two_scope_spec_ok(inner_spec) {
+        if !inner_spec.as_ref().is_some_and(two_scope_spec_ok) {
             return Ok(false);
         }
         let s = &*inner_spec;
@@ -138,7 +138,7 @@ unsafe fn level_impl(
             || ext_p.is_null()
             || (*ext_p).magic != SIFT_TWO_EXT_MAGIC
             || (*ext_p).base.inner_elem_dims != 0
-            || !two_scope_spec_ok(inner_spec)
+            || !inner_spec.as_ref().is_some_and(two_scope_spec_ok)
             || !crate::host::sift_agg_group_takes_cells(outer_group.cast())
         {
             return Ok(false);
@@ -235,7 +235,7 @@ unsafe fn level_impl(
                 has_month_key: false,
                 months: Vec::new(),
                 scratch: ptr::null_mut(),
-                stage: TwoSpoolBuf::new(budget, tcx.cast()),
+                stage: TwoSpoolBuf::new(budget, &*tcx),
                 val_ecol: -1,
                 preds: ptr::null(),
                 npred: 0,

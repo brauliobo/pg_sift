@@ -30,53 +30,47 @@ use sift_f2_agg::two_scope::{
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 
-pub(super) fn two_scope_spec_ok(s: *const CSiftAggSpec) -> bool {
-    unsafe {
-        if s.is_null() {
-            return false;
-        }
-        let sr = &*s;
-        if sr.route.is_null() || sr.ext.is_null() {
-            return false;
-        }
-        let (route, x) = (&*sr.route.cast::<CSiftAggScopeRoute>(), &*sr.ext);
-        !route.keys.is_null()
-            && x.unnest
-            && sr.par_strategy == 0
-            && !sr.rows
-            && sr.topk == 0
-            && !sr.tid_range
-            && !sr.affine
-            && !sr.constant_groups
-            && sr.lock_k == 0
-            && sr.sets.count() == 0
-            && sr.nfuncs == 0
-            && sr.nbins <= 1
-            && sr.nderive == 0
-            && sr.genref.is_null()
-            && sr.text_queries.is_null()
-            && sr.jsonqual.is_null()
-            && sr.indexqual.is_null()
-            && sr.marker.is_null()
-            && x.nstreams == 0
-            && !x.quals_first
-            && x.ntests == 0
-            && x.nrcol == 0
-            && x.jexpr.is_null()
-            && x.kexpr.is_null()
-            && x.resid.is_null()
-            && x.late_probe.is_null()
-            && x.elem.group_leaf >= 0
-            && x.late_where.is_null()
-            && x.test_quals.is_null()
-            && x.first_quals.is_null()
-            && x.series.lo == 0
-            && !x.late_joined
-            && !x.elem.left
-            && !x.elem.semi
-            && crate::host::sift_agg_preagg_fn_ok(x.elem.r#fn)
-            && !crate::host::sift_agg_preagg_fn_map(x.elem.r#fn)
+pub(super) fn two_scope_spec_ok(sr: &CSiftAggSpec) -> bool {
+    if sr.route.is_null() || sr.ext.is_null() {
+        return false;
     }
+    let (route, x) = unsafe { (&*sr.route.cast::<CSiftAggScopeRoute>(), &*sr.ext) };
+    !route.keys.is_null()
+        && x.unnest
+        && sr.par_strategy == 0
+        && !sr.rows
+        && sr.topk == 0
+        && !sr.tid_range
+        && !sr.affine
+        && !sr.constant_groups
+        && sr.lock_k == 0
+        && sr.sets.count() == 0
+        && sr.nfuncs == 0
+        && sr.nbins <= 1
+        && sr.nderive == 0
+        && sr.genref.is_null()
+        && sr.text_queries.is_null()
+        && sr.jsonqual.is_null()
+        && sr.indexqual.is_null()
+        && sr.marker.is_null()
+        && x.nstreams == 0
+        && !x.quals_first
+        && x.ntests == 0
+        && x.nrcol == 0
+        && x.jexpr.is_null()
+        && x.kexpr.is_null()
+        && x.resid.is_null()
+        && x.late_probe.is_null()
+        && x.elem.group_leaf >= 0
+        && x.late_where.is_null()
+        && x.test_quals.is_null()
+        && x.first_quals.is_null()
+        && x.series.lo == 0
+        && !x.late_joined
+        && !x.elem.left
+        && !x.elem.semi
+        && crate::host::sift_agg_preagg_fn_ok(x.elem.r#fn)
+        && !crate::host::sift_agg_preagg_fn_map(x.elem.r#fn)
 }
 
 #[inline]
