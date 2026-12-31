@@ -191,38 +191,81 @@ pub(super) unsafe fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[
     }
     flts
 }
+pub(super) struct ListScan<'a> {
+    pub sp: &'a crate::shared::CScopeSpec,
+    pub derived: Option<(&'a super::abi::CSiftScopeDerivedDim, &'a super::abi::CSiftScopeDimGroupExec)>,
+    pub merging: bool,
+    pub time_grain: u32,
+    pub keys_read: u64,
+    pub inexact: bool,
+    pub fallback: Option<&'static core::ffi::CStr>,
+}
+
+impl ListScan<'_> {
+    pub fn reject(&mut self, reason: &'static core::ffi::CStr) {
+        self.inexact = true;
+        self.fallback = Some(reason);
+    }
+}
+
 pub unsafe fn list_cube_run(
+    st_ref: &mut sift_abi::PgCustomScanState,
+    sp: &crate::shared::CScopeSpec,
+    sc: &ScopeHandle,
+    w: &ScopeMonthWindowC,
+    keys: &[i64],
+) -> Result<bool, SiftError> {
+    let tail = unsafe { state_tail(st_ref) };
+    let derived = if matches!(SpecView::new(sp).dim_groups(), [dg] if dg.join == -2) {
+        unsafe { tail.dim_ext.derived.as_ref().zip(tail.dim_ext.groups.as_ref()) }
+    } else {
+        None
+    };
+    let mut scan = ListScan {
+        sp,
+        derived,
+        merging: !tail.merge.is_null(),
+        time_grain: tail.time_grain,
+        keys_read: 0,
+        inexact: tail.inexact,
+        fallback: None,
+    };
+    let result = scan_list_cube(&mut scan, st_ref, sc, w, keys);
+    let tail = unsafe { state_tail(st_ref) };
+    tail.inexact |= scan.inexact;
+    tail.keys_read += scan.keys_read;
+    if let Some(msg) = scan.fallback {
+        tail.fallback = msg.as_ptr();
+    }
+    result
+}
+
+fn scan_list_cube(
+    st: &mut ListScan<'_>,
     st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
     keys: &[i64],
 ) -> Result<bool, SiftError> {
-    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
-        let st = state_tail(st_ptr);
-        let sp = &*st.spec;
+        let sp = st.sp;
         if sp.has_member_rel {
-            return super::list_cube_member::list_cube_member_run(st_ref, sc, w, keys);
+            return super::list_cube_member::list_cube_member_run(st, st_ref, sc, w);
         }
-        if !st.merge.is_null() {
-            st.inexact = true;
-            st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
+        if st.merging {
+            st.reject(c"list cube summary has unrefreshed overlay changes");
             return Ok(false);
         }
         let clean = crate::f2::scope::store::list::cube::list_cube_clean(sc);
         let Some(reader) = crate::f2::scope::store::list::cube::open_list_cube(sc, false) else {
-            st.inexact = true;
-            st.fallback = c"list cube section is missing or incomplete".as_ptr();
+            st.reject(c"list cube section is missing or incomplete");
             return Ok(false);
         };
         if sp.ngroup_dims > 0 {
-            return list_cube_dim_run(st_ref, &reader, w, keys, clean);
+            return list_cube_dim_run(st, st_ref, &reader, w, keys, clean);
         }
-        let mut fb = None;
-        let setup_opt = prepare_lc_run(sp, &reader, w, &mut st.inexact, &mut fb);
-        if let Some(msg) = fb {
-            st.fallback = msg.as_ptr();
-        }
+
+        let setup_opt = prepare_lc_run(sp, &reader, w, &mut st.inexact, &mut st.fallback);
         let Some(setup) = setup_opt else {
             return Ok(false);
         };
@@ -241,11 +284,11 @@ pub unsafe fn list_cube_run(
                         .iter()
                         .any(|a| a.attno == LC_ATT_PF_FACT_COUNT || a.attno == LC_ATT_PF_DISTINCT_MEMBER))
             {
-                st.inexact = true;
-                st.fallback = c"list cube lookup group requires clean summary".as_ptr();
+                st.reject(c"list cube lookup group requires clean summary");
                 return Ok(false);
             }
             return super::list_cube_overlay::run_list_cube_overlay(
+                st,
                 st_ref,
                 sc,
                 &reader,

@@ -303,7 +303,7 @@ unsafe fn read_one_source(
                 emit_res?;
                 ok_ovf && !st.inexact
             } else if sp.list_cube {
-                list_cube_run(st_ref, sc, w, &os.keys)?
+                list_cube_run(st_ref, sp, sc, w, &os.keys)?
             } else if sp.topk {
                 let scan_sp = &*st.scan_spec;
                 let mut fb = None;

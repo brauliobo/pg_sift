@@ -3,14 +3,14 @@ use super::list_cube_dim::{
     DimValMapper, EmptyLcCtx, LcDimEmitCtx, LcDimFoldEnv, LcFoldEnv, build_lc_arm_set, emit_dim_tables,
     emit_empty_lc_if_needed, fold_dim_key, fold_plain_key, prepare_lc_dim_target, prepare_lc_run_and_dict,
 };
+use super::summary_read::ListScan;
 use super::summary_read::{LcEmitDims, build_lc_filters, lc_check_month_buckets, lc_emit_group};
 use crate::f2::scope::common::{Datum, check_interrupts_rs};
 use crate::scope::exec::run::core::{bucket_ok, int_key_of};
 use crate::scope::exec::run::pg::{
-    child_next, child_rescan, css_meta, datum_copy, list_nth, pg_mcxt_create, slot_col, state_tail, type_ops,
+    child_next, child_rescan, css_meta, datum_copy, list_nth, pg_mcxt_create, slot_col, type_ops,
 };
 use crate::scope::store::structs::ScopeHandle;
-use core::ffi::c_char;
 use core::ptr;
 use sift_f2_agg::scope::exec::ListCubeExecTable;
 use sift_f2_agg::scope::merge_lookup::{SCOPE_COL_LOOKUP, scope_col_decode};
@@ -34,13 +34,12 @@ struct DimColOps {
 }
 
 unsafe fn collect_member_groups(
+    st: &mut ListScan<'_>,
     st_ref: &mut sift_abi::PgCustomScanState,
     sp: &crate::shared::CScopeSpec,
     ndim_cols: usize,
 ) -> Result<Option<Vec<DimGroup>>, SiftError> {
-    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
-        let st = state_tail(st_ptr);
         let cm = css_meta(st_ref);
         let layout = crate::scope::exec::run::abi::scope_input_layout(sp, cm.nps, -1);
         let ps = if layout.ps_member_rel >= 0 {
@@ -72,8 +71,7 @@ unsafe fn collect_member_groups(
             }
             total_rows += 1;
             if total_rows > MAX_MEMBER_LC_MEMBERS {
-                st.inexact = true;
-                st.fallback = c"member list cube exceeded member bound".as_ptr();
+                st.reject(c"member list cube exceeded member bound");
                 return Ok(None);
             }
             let mid = int_key_of(mtypid, md);
@@ -145,29 +143,25 @@ unsafe fn collect_member_groups(
     }
 }
 
-pub fn list_cube_member_run(
+pub(super) fn list_cube_member_run(
+    st: &mut ListScan<'_>,
     st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
-    _keys: &[i64],
 ) -> Result<bool, SiftError> {
-    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
-        let st = state_tail(st_ptr);
-        let sp = &*st.spec;
-        let fail = |st: &mut crate::scope::exec::run::abi::CScopeStateTail, msg: *const c_char| {
-            st.inexact = true;
-            st.fallback = msg;
-            Ok(false)
-        };
-        if !st.merge.is_null() {
-            return fail(st, c"member list cube summary has unrefreshed overlay changes".as_ptr());
+        let sp = st.sp;
+        if st.merging {
+            st.reject(c"member list cube summary has unrefreshed overlay changes");
+            return Ok(false);
         }
         if !crate::f2::scope::store::list::cube::list_cube_clean(sc) {
-            return fail(st, c"member list cube requires clean summary".as_ptr());
+            st.reject(c"member list cube requires clean summary");
+            return Ok(false);
         }
         let Some(reader) = crate::f2::scope::store::list::cube::open_list_cube(sc, true) else {
-            return fail(st, ERR_MLC_MISSING.as_ptr());
+            st.reject(ERR_MLC_MISSING);
+            return Ok(false);
         };
         let dim_target = if sp.ngroup_dims > 0 {
             let Some(t) = prepare_lc_dim_target(st, sp, &reader) else {
@@ -198,7 +192,7 @@ pub fn list_cube_member_run(
         let work_cx = pg_mcxt_create(None, c"sift scope member list cube run")?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(work_cx.mcxt().as_ptr());
         let res = (|| -> Result<bool, SiftError> {
-            let Some(member_groups) = collect_member_groups(st_ref, sp, ndim_cols)? else {
+            let Some(member_groups) = collect_member_groups(st, st_ref, sp, ndim_cols)? else {
                 return Ok(false);
             };
             let flts = build_lc_filters(sp, &dict);

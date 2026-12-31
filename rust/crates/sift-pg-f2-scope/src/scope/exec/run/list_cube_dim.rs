@@ -1,13 +1,12 @@
-use super::abi::{CScopeStateTail, SpecView};
+use super::abi::SpecView;
+use super::summary_read::ListScan;
 use super::summary_read::{LcEmitDims, build_lc_filters, lc_check_month_buckets, lc_emit_group};
 use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::core::bucket_ok;
 use crate::scope::exec::run::pg::{
-    cstring_to_text, datum_copy, eq2_coll, eval_expr, hash1_coll, pg_mcxt_create, reset_expression_context, state_tail,
-    two_slot_op,
+    cstring_to_text, datum_copy, eq2_coll, eval_expr, hash1_coll, pg_mcxt_create, reset_expression_context, two_slot_op,
 };
 use crate::shared::{CScopeSpec, SCOPE_LAYOUT_LC_STR};
-use core::ptr;
 use sift_f2_agg::scope::exec::{
     FoldCellsArgs, FoldPfCellsArgs, LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER,
     LC_ATT_PF_FACT_COUNT, LC_ATT_PF_VAL_BASE, LcAggAccC, LcAggDescC, LcCellC, LcFilterDescC, LcGroupKeyC,
@@ -443,7 +442,7 @@ pub(super) fn build_lc_arm_set<S: SlcRangeSource>(
 }
 
 pub(super) fn fold_plain_key<S: SlcRangeSource>(
-    st: &mut CScopeStateTail,
+    st: &mut ListScan<'_>,
     reader: &ListCubeReader<S>,
     env: &LcFoldEnv<'_>,
     tab: &mut ListCubeExecTable,
@@ -477,7 +476,6 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
             return false;
         };
         if let Some(pk) = pf_opt {
-            let mut fb = None;
             let ok = fold_pf_arms(
                 tab,
                 sk,
@@ -493,11 +491,8 @@ pub(super) fn fold_plain_key<S: SlcRangeSource>(
                 &env.arms.arm_plans,
                 &env.setup.aggs,
                 env.setup.val_nn_vidx,
-                &mut fb,
+                &mut st.fallback,
             );
-            if let Some(msg) = fb {
-                st.fallback = msg.as_ptr();
-            }
             if !ok {
                 st.inexact = true;
                 return false;
@@ -629,41 +624,35 @@ impl<'a> DimValMapper<'a> {
     }
 }
 
-pub(super) unsafe fn prepare_lc_dim_target<S: SlcRangeSource>(
-    st: &mut CScopeStateTail,
+pub(super) fn prepare_lc_dim_target<S: SlcRangeSource>(
+    st: &mut ListScan<'_>,
     sp: &CScopeSpec,
     reader: &ListCubeReader<S>,
 ) -> Option<LcDimTarget> {
     let [dg] = SpecView::new(sp).dim_groups() else {
-        st.inexact = true;
-        st.fallback = c"list cube dim requires a single scope dimension".as_ptr();
+        st.reject(c"list cube dim requires a single scope dimension");
         return None;
     };
     if !reader.is_day_bucketed() || !reader.has_dim() {
-        st.inexact = true;
-        st.fallback = c"list cube dim section is unavailable".as_ptr();
+        st.reject(c"list cube dim section is unavailable");
         return None;
     }
 
     if dg.join != -1 && dg.join != -2 {
-        st.inexact = true;
-        st.fallback = c"list cube dim join is unsupported".as_ptr();
+        st.reject(c"list cube dim join is unsupported");
         return None;
     }
     let Some(dim_desc) = reader.dim_descs().and_then(|ds| ds.iter().find(|d| i32::from(d.dim_idx) == dg.dim)).copied()
     else {
-        st.inexact = true;
-        st.fallback = c"list cube dim descriptor is missing".as_ptr();
+        st.reject(c"list cube dim descriptor is missing");
         return None;
     };
     if !dim_desc.is_complete() {
-        st.inexact = true;
-        st.fallback = c"list cube dim descriptor is incomplete".as_ptr();
+        st.reject(c"list cube dim descriptor is incomplete");
         return None;
     }
-    if dg.join == -2 && (st.dim_ext.derived.is_null() || st.dim_ext.groups.is_null()) {
-        st.inexact = true;
-        st.fallback = c"list cube derived dim state not initialized".as_ptr();
+    if dg.join == -2 && st.derived.is_none() {
+        st.reject(c"list cube derived dim state not initialized");
         return None;
     }
     let Ok(dim_dict_owned) = reader.read_dim_dict() else {
@@ -680,7 +669,7 @@ pub(super) unsafe fn prepare_lc_dim_target<S: SlcRangeSource>(
 }
 
 pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
-    st: &mut CScopeStateTail,
+    st: &mut ListScan<'_>,
     reader: &ListCubeReader<S>,
     env: &LcDimFoldEnv<'_>,
     mapper: &mut DimValMapper<'_>,
@@ -690,11 +679,12 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
     unsafe {
         let stride = env.base.setup.aggs.len().max(1);
         let mut to_text = |s: &[u8]| cstring_to_text(s);
+        let derived = || st.derived.ok_or_else(|| SiftError::invariant("missing list cube derived dimension"));
         let mut map_dim_val = |mapper: &mut DimValMapper<'_>, raw_val: i64| -> Result<usize, SiftError> {
             mapper.map_raw(
                 raw_val,
                 |rv| {
-                    let (dd, grp) = (&*st.dim_ext.derived, &*st.dim_ext.groups);
+                    let (dd, grp) = derived()?;
                     two_slot_op(&mut *dd.slot.cast(), -1, 0, 0)?;
                     for &inp in crate::guard::opt_slice(dd.inputs, dd.ninputs.max(0) as usize) {
                         let (val, n) = raw_dim_to_datum(env.dim_kind, rv, inp.in_type, env.dim_dict, &mut to_text)?;
@@ -711,11 +701,11 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
                     Ok((res, isnull))
                 },
                 |d| {
-                    let grp = &*st.dim_ext.groups;
+                    let (_, grp) = derived()?;
                     hash1_coll(&mut *grp.hash, grp.coll, d)
                 },
                 |a, b| {
-                    let grp = &*st.dim_ext.groups;
+                    let (_, grp) = derived()?;
                     eq2_coll(&mut *grp.eq, grp.coll, a, b)
                 },
             )
@@ -768,7 +758,7 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
                     while tables.len() <= eval_id {
                         tables.push(ListCubeExecTable::new(stride));
                     }
-                    let mut fb = None;
+
                     let ok = fold_pf_arms(
                         &mut tables[eval_id],
                         sk,
@@ -784,11 +774,8 @@ pub(super) unsafe fn fold_dim_key<S: SlcRangeSource>(
                         &env.base.arms.arm_plans,
                         &env.base.setup.aggs,
                         env.base.setup.val_nn_vidx,
-                        &mut fb,
+                        &mut st.fallback,
                     );
-                    if let Some(msg) = fb {
-                        st.fallback = msg.as_ptr();
-                    }
                     if !ok {
                         st.inexact = true;
                         return Ok(false);
@@ -840,16 +827,12 @@ pub(super) unsafe fn emit_dim_tables(
 }
 
 pub(super) fn prepare_lc_run_and_dict<S: SlcRangeSource>(
-    st: &mut CScopeStateTail,
+    st: &mut ListScan<'_>,
     sp: &CScopeSpec,
     reader: &ListCubeReader<S>,
     w: &ScopeMonthWindowC,
 ) -> Option<(LcRunSetup, Vec<Vec<u8>>)> {
-    let mut fb = None;
-    let setup_opt = prepare_lc_run(sp, reader, w, &mut st.inexact, &mut fb);
-    if let Some(msg) = fb {
-        st.fallback = msg.as_ptr();
-    }
+    let setup_opt = prepare_lc_run(sp, reader, w, &mut st.inexact, &mut st.fallback);
     let setup = setup_opt?;
     let Ok(dict_owned) = reader.read_dict() else {
         st.inexact = true;
@@ -859,19 +842,17 @@ pub(super) fn prepare_lc_run_and_dict<S: SlcRangeSource>(
 }
 
 pub(super) fn list_cube_dim_run<S: SlcRangeSource>(
+    st: &mut ListScan<'_>,
     st_ref: &mut sift_abi::PgCustomScanState,
     reader: &ListCubeReader<S>,
     w: &ScopeMonthWindowC,
     keys: &[i64],
     clean: bool,
 ) -> Result<bool, SiftError> {
-    let st_ptr = ptr::from_mut(st_ref);
     unsafe {
-        let st = state_tail(st_ptr);
-        let sp = &*st.spec;
+        let sp = st.sp;
         if !clean && !w.empty {
-            st.inexact = true;
-            st.fallback = c"list cube dim requires clean summary".as_ptr();
+            st.reject(c"list cube dim requires clean summary");
             return Ok(false);
         }
         let Some(target) = prepare_lc_dim_target(st, sp, reader) else {

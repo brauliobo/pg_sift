@@ -1,3 +1,4 @@
+use super::summary_read::ListScan;
 use crate::c::CAbiHost;
 use crate::f2::scope::common::check_interrupts_rs;
 use crate::scope::store::structs::ScopeHandle;
@@ -11,6 +12,7 @@ use sift_host::SiftError;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
+    st: &mut ListScan<'_>,
     st_ref: &mut sift_abi::PgCustomScanState,
     sc: &ScopeHandle,
     reader: &ListCubeReader<S>,
@@ -26,28 +28,24 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
     is_day: bool,
     aggs: &[LcAggDescC],
 ) -> Result<bool, SiftError> {
-    let st_ptr = core::ptr::from_mut(st_ref);
     unsafe {
         use crate::scope::exec::run::core::bucket_ok;
-        use crate::scope::exec::run::pg::{pg_mcxt_create, state_tail};
-        let st = state_tail(st_ptr);
-        let sp = &*st.spec;
+        use crate::scope::exec::run::pg::pg_mcxt_create;
+        let sp = st.sp;
         let eff_keys: Vec<i64> = if bound {
             keys.to_vec()
         } else if reader.hdr.nkeys <= 256 {
             let mut v = Vec::with_capacity(reader.hdr.nkeys as usize);
             for ki in 0..reader.hdr.nkeys {
                 let Ok(ke) = reader.key_entry(ki) else {
-                    st.inexact = true;
-                    st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
+                    st.reject(c"list cube summary has unrefreshed overlay changes");
                     return Ok(false);
                 };
                 v.push(ke.scope_key);
             }
             v
         } else {
-            st.inexact = true;
-            st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
+            st.reject(c"list cube summary has unrefreshed overlay changes");
             return Ok(false);
         };
         let Some(ov) = crate::f2::scope::store::list::cube::list_cube_overlay(
@@ -59,8 +57,7 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
             t_hi,
             is_day,
         ) else {
-            st.inexact = true;
-            st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
+            st.reject(c"list cube summary has unrefreshed overlay changes");
             return Ok(false);
         };
         let add_reader = match ov.add_raw.as_deref() {
@@ -140,8 +137,7 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
                 check_interrupts_rs,
             )?
             else {
-                st.inexact = true;
-                st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
+                st.reject(c"list cube summary has unrefreshed overlay changes");
                 return Ok(false);
             };
             if sp.by_month {
