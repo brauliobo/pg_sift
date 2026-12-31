@@ -315,8 +315,9 @@ struct VmSweepCursor {
     active: Vec<usize>,
 }
 
-fn plan_start<H: VmSweepHost>(host: &mut H, drain_runs: bool) -> Result<Option<(VmMetaSnap, u64)>, H::Err> {
-    let meta = host.read_meta_snap()?;
+/// The first block that the plan may not touch. A session that reuses a block sets its lease before it gives the
+/// reservation up, so the reservations are read first.
+fn plan_floor<H: VmSweepHost>(host: &mut H, meta: &VmMetaSnap, drain_runs: bool) -> Result<Option<u64>, H::Err> {
     if (meta.ro_compat_flags & SIFT_ROCOMPAT_TTL) != 0 {
         return Ok(None);
     }
@@ -324,14 +325,8 @@ fn plan_start<H: VmSweepHost>(host: &mut H, drain_runs: bool) -> Result<Option<(
         host.recycle_drain_runs()?;
     }
     let limit = meta.next_vblock.min(u64::from(INVALID_BLOCK_NUMBER));
-    let Some(floor0) = host.lease_floor(limit)? else {
-        return Ok(None);
-    };
-    let floor = host.recycle_resv_floor(floor0)?;
-    if floor == 0 {
-        return Ok(None);
-    }
-    Ok(Some((meta, floor)))
+    let unreserved = host.recycle_resv_floor(limit)?;
+    Ok(host.lease_floor(unreserved)?.filter(|&floor| floor > 0))
 }
 
 fn plan_all_swept<H: VmSweepHost>(host: &mut H, plan: &VmPlan) -> Result<bool, H::Err> {
@@ -704,11 +699,11 @@ pub fn vm_orphan_prep<H: VmSweepHost>(
         return Ok((VmOrphanSeen::default(), None));
     }
     let now = host.orphan_read()?;
-    let meta_flags = host.read_meta_snap()?.state_flags;
-    if !now.pending() && (meta_flags & SIFT_META_FLAG_VM_ORPHANS) == 0 {
+    let meta = host.read_meta_snap()?;
+    if !now.pending() && (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) == 0 {
         return Ok((VmOrphanSeen::default(), None));
     }
-    let Some((meta, floor)) = plan_start(host, true)? else {
+    let Some(floor) = plan_floor(host, &meta, true)? else {
         return Ok((VmOrphanSeen::default(), None));
     };
     let bdg = host.maint_budget_half()?;
@@ -778,17 +773,16 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(host: &mut H, nindexes: usize, opts: VmVac
     }
     let rgen = host.recycle_gen()?;
     let now = host.orphan_read()?;
-    let mut ofl = now.pending() || (host.read_meta_snap()?.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
+    let meta = host.read_meta_snap()?;
+    let ofl = now.pending() || (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
     let same_seen = opts.already_swept && now.made == opts.seen.made && now.orphans == opts.seen.orphans;
-    let drain = !opts.skip_indexes && ofl && !same_seen;
-    let Some((meta, floor)) = plan_start(host, drain)? else {
-        let meta_cur = host.read_meta_snap()?;
-        if now.orphans != 0 && (meta_cur.state_flags & SIFT_META_FLAG_VM_ORPHANS) == 0 {
+    let nsw = !opts.skip_indexes && ofl && !same_seen;
+    let Some(floor) = plan_floor(host, &meta, nsw)? else {
+        if now.orphans != 0 && (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) == 0 {
             host.mark_orphans()?;
         }
         return Ok(true);
     };
-    ofl |= (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
     let bdg = host.maint_budget_half()?;
     let plan_budget = (bdg - bdg / 4).min(MAX_ALLOC_SIZE);
     let mut plan = VmPlan::new(&meta, floor, plan_budget);
@@ -808,7 +802,6 @@ pub fn vm_vacuum_opts<H: VmSweepHost>(host: &mut H, nindexes: usize, opts: VmVac
     if vm_on {
         let partials_max = (bdg / 4 / C_PARTIAL_ENTRY_BYTES).clamp(1, MAX_ALLOC_SIZE / C_PARTIAL_ENTRY_BYTES);
         let mut partials: Vec<VmPartialEntry> = Vec::new();
-        let nsw = !opts.skip_indexes && ofl && !same_seen;
         plan.prepare();
         let clean_b = plan.clean_bounds();
         let orphans = if nsw {
