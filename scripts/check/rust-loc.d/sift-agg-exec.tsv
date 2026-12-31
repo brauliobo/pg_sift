@@ -1,1 +1,2 @@
-9557
+9569
++12	bug fix: check u32 arena offset and length in spilling distinct set

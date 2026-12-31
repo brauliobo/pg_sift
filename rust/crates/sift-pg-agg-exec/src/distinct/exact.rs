@@ -10,9 +10,9 @@ use core::mem::size_of;
 use core::num::NonZeroU32;
 use sift_abi::hash::{SIFT_FIB64, fmix64};
 pub use sift_agg_exec::distinct_pack::{
-    DIST_MIN_BUDGET, DIST_MIN_CAP, DIST_NO_PART, DIST_PACK_MAX, DIST_RESET_CAP, DIST_SORT_EXTRA, DistinctFullStats,
-    SIFT_DISTINCT_MAX_LEVEL, dist_group_bytes, dist_pack, dist_unpack, plan_distinct_nparts, slot_is_valued_bits,
-    spill_part_of,
+    DIST_ARENA_LIMIT, DIST_MIN_BUDGET, DIST_MIN_CAP, DIST_NO_PART, DIST_PACK_MAX, DIST_RESET_CAP, DIST_SORT_EXTRA,
+    DistinctFullStats, SIFT_DISTINCT_MAX_LEVEL, dist_arena_place, dist_group_bytes, dist_pack, dist_unpack,
+    plan_distinct_nparts, slot_is_valued_bits, spill_part_of,
 };
 use sift_host::SiftError;
 use sift_pg_base::hash::hash_bytes_seeded;
@@ -283,7 +283,8 @@ impl RsDistinct {
             for mut e in survivors {
                 let off = e.off as usize;
                 let len = (e.len1.get() - 1) as usize;
-                let new_off = self.arena.len() as u32;
+                let (new_off, _) = dist_arena_place(self.arena.len(), len, DIST_ARENA_LIMIT)
+                    .ok_or_else(|| SiftError::invariant("distinct survivor arena offset overflow"))?;
                 self.arena.extend_from_slice(&old_arena[off..off + len]);
                 e.off = new_off;
                 let mut i = (e.hash as usize) & (ncap - 1);
@@ -331,7 +332,11 @@ impl RsDistinct {
                 } else {
                     0
                 };
-            if self.level < SIFT_DISTINCT_MAX_LEVEL && self.nent > 0 && self.bytes_used() + extra > self.budget {
+            let over_arena = dist_arena_place(self.arena.len(), key.len(), DIST_ARENA_LIMIT).is_none();
+            if self.level < SIFT_DISTINCT_MAX_LEVEL
+                && self.nent > 0
+                && (self.bytes_used() + extra > self.budget || over_arena)
+            {
                 self.evict()?;
                 if let Some(part) = self.spilled_part(h, key) {
                     return self.put_spill(part, h, slot, key);
@@ -356,14 +361,14 @@ impl RsDistinct {
         while self.tab[i].is_some() {
             i = (i + 1) & mask;
         }
-        let off = self.arena.len() as u32;
+        let (off, len1) = dist_arena_place(self.arena.len(), key.len(), DIST_ARENA_LIMIT).ok_or_else(|| {
+            SiftError::limit(
+                "COUNT(DISTINCT) in-memory key arena exceeded 4 GiB",
+                "Lower hash memory limit or count shorter values.",
+            )
+        })?;
         self.arena.extend_from_slice(key);
-        self.tab[i] = Some(DistEntry {
-            hash: h,
-            slot,
-            off,
-            len1: NonZeroU32::new((key.len() as u32) + 1).unwrap_or(NonZeroU32::MIN),
-        });
+        self.tab[i] = Some(DistEntry { hash: h, slot, off, len1 });
         self.nent += 1;
         self.note_peak();
         if !self.has_emit {

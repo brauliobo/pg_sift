@@ -8,6 +8,21 @@ pub const DIST_RESET_CAP: usize = 4096;
 pub const DIST_PACK_MAX: usize = 254;
 pub const DIST_SORT_EXTRA: u64 = 4 + 8 + 4;
 pub const SIFT_DISTINCT_MAX_LEVEL: u32 = 6;
+pub const DIST_ARENA_LIMIT: usize = u32::MAX as usize;
+
+/// Checked `(offset, len1)` for appending `key_len` bytes to a distinct arena of `arena_len` bytes
+/// with cap `limit` (at most [`DIST_ARENA_LIMIT`]). Returns `None` if the offset or end would overflow.
+#[inline]
+pub fn dist_arena_place(arena_len: usize, key_len: usize, limit: usize) -> Option<(u32, core::num::NonZeroU32)> {
+    let cap = limit.min(DIST_ARENA_LIMIT);
+    let end = arena_len.checked_add(key_len)?;
+    if end > cap {
+        return None;
+    }
+    let off = u32::try_from(arena_len).ok()?;
+    let len1 = u32::try_from(key_len).ok()?.checked_add(1).and_then(core::num::NonZeroU32::new)?;
+    Some((off, len1))
+}
 
 /// Pure mirror of `SiftDistinctStats` (`src/agg/accumulator.h`, size 48).
 #[repr(C)]

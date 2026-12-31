@@ -1,5 +1,6 @@
 use sift_agg_exec::distinct_pack::{
-    DIST_PACK_MAX, dist_group_bytes, dist_pack, dist_unpack, plan_distinct_nparts, slot_is_valued_bits, spill_part_of,
+    DIST_ARENA_LIMIT, DIST_PACK_MAX, dist_arena_place, dist_group_bytes, dist_pack, dist_unpack, plan_distinct_nparts,
+    slot_is_valued_bits, spill_part_of,
 };
 use sift_agg_exec::sweep_plan::{SweepPlan, SweepUnit, places_of, sweep_pays};
 
@@ -85,4 +86,20 @@ fn sweep_plan_ordering_and_routing() {
     assert_eq!(plan.band_of(plan.value_place(45)), 2);
     plan.advance_read();
     assert_eq!(plan.next_unit(), Some((1, 0)));
+}
+
+#[test]
+fn distinct_arena_offset_checked_at_limit() {
+    // Fits within a small artificial limit.
+    let (off, len1) = dist_arena_place(0, 16, 64).expect("fits in 64-byte arena");
+    assert_eq!((off, len1.get()), (0, 17));
+    let (off, len1) = dist_arena_place(48, 16, 64).expect("exact fit at 64");
+    assert_eq!((off, len1.get()), (48, 17));
+    // Exceeding the artificial limit must fail instead of wrapping or truncating.
+    assert!(dist_arena_place(49, 16, 64).is_none());
+    assert!(dist_arena_place(64, 1, 64).is_none());
+    // Over 4 GiB must fail even when limit is larger than u32::MAX.
+    assert!(dist_arena_place((u32::MAX as usize) + 1, 4, usize::MAX).is_none());
+    assert!(dist_arena_place(DIST_ARENA_LIMIT, 1, DIST_ARENA_LIMIT).is_none());
+    assert!(dist_arena_place(0, u32::MAX as usize, DIST_ARENA_LIMIT).is_none());
 }
