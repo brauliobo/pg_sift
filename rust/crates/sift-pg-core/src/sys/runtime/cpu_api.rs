@@ -1,5 +1,4 @@
-use super::spool::sift_rs_cpu_parse_level;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::{AtomicI32, Ordering};
 const HAVE_NEON_BOOL: bool = cfg!(target_arch = "aarch64");
 pub const SIFT_SIMD_MAX_C: c_int = if cfg!(target_arch = "aarch64") { 1 } else { 2 };
@@ -42,4 +41,8 @@ pub unsafe extern "C" fn sift_cpu_parse_level(name: *const c_char) -> c_int {
 pub extern "C" fn sift_cpu_set_level(level: c_int) {
     SIMD_GUC.store(level, Ordering::Relaxed);
     apply_level();
+}
+unsafe fn sift_rs_cpu_parse_level(name: *const c_char, have_neon: bool) -> c_int {
+    let opt = if name.is_null() { None } else { Some(unsafe { CStr::from_ptr(name) }.to_str().unwrap_or("")) };
+    sift_col_am::spool::cpu_parse_level(opt, have_neon)
 }

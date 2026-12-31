@@ -17,7 +17,7 @@ use sift_pg_sys::pg::{
     TopTransactionResourceOwner,
 };
 
-use super::{McxtOps, McxtRef, PgMemCtx, guard};
+use super::{McxtOps, McxtRef, PgMemCtx, SpillPos, guard};
 
 const SEEK_SET: c_int = 0;
 const O_RDONLY: c_int = 0;
@@ -82,6 +82,7 @@ impl FileSetRef<'_> {
 ///
 /// Dropping it before that closes the file without a word about bytes that could not be written.
 #[derive(Debug)]
+#[repr(transparent)]
 #[must_use = "other processes can open the file only after finish"]
 pub struct SharedSpill<'a>(SpillFile, PhantomData<FileSetRef<'a>>);
 
@@ -108,21 +109,6 @@ impl Deref for SharedSpill<'_> {
 
     fn deref(&self) -> &SpillFile {
         &self.0
-    }
-}
-
-/// A position in a file, which PostgreSQL splits into parts of 1 GB.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-#[repr(C)]
-pub struct SpillPos {
-    pub part: i32,
-    pub at: i64,
-}
-
-impl SpillPos {
-    /// The position after `bytes` bytes of the file.
-    pub const fn after(bytes: u64) -> Self {
-        Self { part: 0, at: bytes as i64 }
     }
 }
 

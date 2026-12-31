@@ -90,6 +90,9 @@ pub mod shmem;
 mod snapshot;
 #[cfg(feature = "host-pg")]
 mod spill;
+#[cfg(not(feature = "host-pg"))]
+mod spill_embed;
+mod spill_pos;
 #[cfg(feature = "host-pg")]
 pub mod sql_call;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
@@ -154,7 +157,10 @@ pub use sift_pg_macros::pg_entry;
 #[cfg(feature = "host-pg")]
 pub use snapshot::{RegisteredSnap, SnapFields};
 #[cfg(feature = "host-pg")]
-pub use spill::{FileSetRef, SharedSpill, SpillFile, SpillPos};
+pub use spill::{FileSetRef, SharedSpill, SpillFile};
+#[cfg(not(feature = "host-pg"))]
+pub use spill_embed::{FileSetRef, SharedSpill, SpillFile};
+pub use spill_pos::SpillPos;
 #[cfg(feature = "host-pg")]
 pub use sql_call::{CallArgs, SqlCall};
 #[cfg(feature = "host-pg")]

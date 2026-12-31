@@ -4,7 +4,6 @@
 #if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 #include "core/span.h"
 #elif defined(SIFT_RS_SHIM_HOST_PG)
-#include "storage/buffile.h"
 #include "test/common/rs_shim.h"
 #else
 #include "postgres/ffi.h"
@@ -81,50 +80,9 @@ size_t sift_util_spool_arena_next_off(void) { return offsetof(SiftSpoolArena, ne
 void sift_util_spool_spin_init(SiftSpoolArena *arena);
 void sift_util_spool_spin_acquire(SiftSpoolArena *arena);
 void sift_util_spool_spin_release(SiftSpoolArena *arena);
-SiftStatus sift_util_buffile_create(MemoryContext context, FileSet *fs, const char *name, HostBufFile **out, SiftErrBuf *err);
-SiftStatus sift_util_buffile_open(FileSet *fs, const char *name, HostBufFile **out, SiftErrBuf *err);
-SiftStatus sift_util_buffile_export(BufFile *file, SiftErrBuf *err);
-SiftStatus sift_util_buffile_delete(FileSet *fs, const char *name, SiftErrBuf *err);
 void sift_util_spool_spin_init(SiftSpoolArena *arena) { SpinLockInit(&arena->lock); }
 void sift_util_spool_spin_acquire(SiftSpoolArena *arena) { SpinLockAcquire(&arena->lock); }
 void sift_util_spool_spin_release(SiftSpoolArena *arena) { SpinLockRelease(&arena->lock); }
-SiftStatus sift_util_buffile_create(MemoryContext context, FileSet *fs, const char *name, HostBufFile **out, SiftErrBuf *err) {
-	MemoryContext old = CurrentMemoryContext;
-	SiftStatus st;
-	*out = NULL;
-	UTIL_TRY(err, st) {
-		MemoryContextSwitchTo(context);
-		*out = (HostBufFile *) (fs ? BufFileCreateFileSet(fs, name) : BufFileCreateTemp(false));
-	}
-	UTIL_CATCH();
-	MemoryContextSwitchTo(old);
-	return st;
-}
-SiftStatus sift_util_buffile_open(FileSet *fs, const char *name, HostBufFile **out, SiftErrBuf *err) {
-	SiftStatus st;
-	*out = NULL;
-	UTIL_TRY(err, st) {
-		*out = (HostBufFile *) BufFileOpenFileSet(fs, name, O_RDONLY, false);
-	}
-	UTIL_CATCH();
-	return st;
-}
-SiftStatus sift_util_buffile_export(BufFile *file, SiftErrBuf *err) {
-	SiftStatus st;
-	UTIL_TRY(err, st) {
-		BufFileExportFileSet(file);
-	}
-	UTIL_CATCH();
-	return st;
-}
-SiftStatus sift_util_buffile_delete(FileSet *fs, const char *name, SiftErrBuf *err) {
-	SiftStatus st;
-	UTIL_TRY(err, st) {
-		BufFileDeleteFileSet(fs, name, false);
-	}
-	UTIL_CATCH();
-	return st;
-}
 static void __attribute__((noreturn)) util_ereport_code(int sqlstate, const char *msg, const char *detail, const char *hint) {
 	if (detail != NULL && hint != NULL)
 		ereport(ERROR, (errcode(sqlstate), errmsg("%s", msg), errdetail("%s", detail), errhint("%s", hint)));

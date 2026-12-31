@@ -409,10 +409,6 @@ extern void BufFileClose(BufFile *file);
 /* named files shared between processes: there is one process, the runs of a fileset are never asked for */
 typedef struct FileSet { int unused; } FileSet;
 typedef struct SharedFileSet { FileSet fs; } SharedFileSet;
-extern BufFile *BufFileCreateFileSet(FileSet *fileset, const char *name);
-extern BufFile *BufFileOpenFileSet(FileSet *fileset, const char *name, int mode, bool missing_ok);
-extern void BufFileExportFileSet(BufFile *file);
-extern void BufFileDeleteFileSet(FileSet *fileset, const char *name, bool missing_ok);
 
 /* the memory (kB) a rebuild of segments may use: the budget of the run merge */
 extern int maintenance_work_mem;

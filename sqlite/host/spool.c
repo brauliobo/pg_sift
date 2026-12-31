@@ -49,32 +49,6 @@ BufFileReadExact(BufFile *file, void *ptr, size_t size)
 		elog(ERROR, "could not read from a temporary file");
 }
 
-BufFile *
-BufFileCreateFileSet(FileSet *fileset, const char *name)
-{
-	elog(ERROR, "sift: no shared file sets in this host");
-	return NULL;
-}
-
-BufFile *
-BufFileOpenFileSet(FileSet *fileset, const char *name, int mode, bool missing_ok)
-{
-	elog(ERROR, "sift: no shared file sets in this host");
-	return NULL;
-}
-
-void
-BufFileExportFileSet(BufFile *file)
-{
-	elog(ERROR, "sift: no shared file sets in this host");
-}
-
-void
-BufFileDeleteFileSet(FileSet *fileset, const char *name, bool missing_ok)
-{
-	elog(ERROR, "sift: no shared file sets in this host");
-}
-
 int
 BufFileSeek(BufFile *file, int fileno, long offset, int whence)
 {
