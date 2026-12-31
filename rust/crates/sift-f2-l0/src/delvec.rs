@@ -16,7 +16,7 @@ pub const SIFT_DV_HDR_SIZE: usize = 72;
 pub const SIFT_DV_COV_SIZE: usize = 16;
 pub const SIFT_DV_ENTRY_SIZE: usize = 24;
 
-pub const SIFT_DV_FLAG_ALL_SETTLED: u16 = 1 << 1;
+pub const SIFT_DV_FLAG_HAS_XMAX: u16 = 1 << 0;
 pub const SIFT_DV_FLAG_DELTA_TAIL: u16 = 1 << 3;
 pub(crate) const SIFT_DV_FLAG_HAS_COV: u16 = 1 << 5;
 

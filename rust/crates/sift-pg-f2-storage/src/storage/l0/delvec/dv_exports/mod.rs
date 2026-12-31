@@ -74,7 +74,7 @@ pub unsafe fn sift_dv_settle_due(d: *const CPartDesc, horizon: u64) -> bool {
         )
     };
     dv_blk != INVALID_BLOCK_NUMBER
-        && (flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0
+        && (fxid_is_valid(dv_max_xid) || (flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) == 0)
         && (!fxid_is_valid(dv_max_xid) || fxid_precedes(dv_max_xid, horizon))
 }
 pub unsafe fn sift_dv_image_header(image: *const CDvImage) -> *const CDvHeaderData {

@@ -5,11 +5,12 @@
 #   2 a VACUUM (FREEZE) that ends after it published an interim value, whatever ends it
 #   3 a write buffer page whose stored minimum hides a normal writer, as older versions wrote it
 #   4 a part whose deletes are not settled yet
-#   5 sift.check reports a table whose relfrozenxid already passed a row version, and a plain VACUUM repairs it
+#   5 settled deletes that share a part with a later delete
+#   6 sift.check reports a table whose relfrozenxid already passed a row version, and a plain VACUUM repairs it
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 . "${SIFT_REPO:?}/test/t/lib/conc.bash"
 
-plan 36
+plan 38
 node_init rf 0 "$WAL_CONF
 autovacuum = off
 sift.async_maintenance = off
@@ -153,6 +154,17 @@ check "a part with deletes that are not settled lets relfrozenxid advance to the
 sql rf "ROLLBACK PREPARED 'hold_deleted'" "VACUUM deleted" >/dev/null || bail "settle deleted failed"
 out=$(sql rf "SELECT (SELECT count(*) FROM deleted) || ' ' || (SELECT count(*) FROM sift.check('deleted', true))")
 check "and the deletes stay" test "$out" == "17143 0"
+
+make shared && sql rf "INSERT INTO shared $(rows 1 20000)" "VACUUM (FREEZE) shared" "DELETE FROM shared WHERE id % 1000 = 0" >/dev/null || bail "shared failed"
+deleter=$(sql rf "SELECT pg_current_xact_id()")
+burn
+sql rf "SELECT status FROM sift.maintain('shared')" "VACUUM shared" >/dev/null || bail "vacuum shared failed"
+out=$(sql rf "SELECT age(relfrozenxid) < age('$deleter'::xid) FROM pg_class WHERE oid = 'shared'::regclass")
+check "VACUUM clears the ids of settled deletes, so relfrozenxid passes them" test "$out" == t
+sql rf "BEGIN" "SELECT pg_current_xact_id()" "PREPARE TRANSACTION 'hold_shared'" "DELETE FROM shared WHERE id BETWEEN 9001 AND 9600" "SELECT status FROM sift.maintain('shared')" >/dev/null || bail "second delete failed"
+out=$(sql rf "SELECT (SELECT count(*) FROM shared) || ' ' || (SELECT count(*) FROM sift.check('shared', true))")
+check "and a later delete in the same part does not bring them back" test "$out" == "19380 0"
+sql rf "ROLLBACK PREPARED 'hold_shared'" >/dev/null || bail "release shared failed"
 
 make passed && sql rf "INSERT INTO passed $(rows 1 9000)" "INSERT INTO passed $(rows 9001 9021)" >/dev/null || bail "passed failed"
 burn

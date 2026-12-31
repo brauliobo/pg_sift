@@ -31,8 +31,8 @@ pub mod wire;
 
 pub use del_route::{SIFT_BULK_DEL_MIN, del_slab_hits};
 pub use delvec::{
-    DvCoverage, DvHeader, DvXmaxEntry, SIFT_DV_COV_SIZE, SIFT_DV_ENTRY_SIZE, SIFT_DV_FLAG_ALL_SETTLED,
-    SIFT_DV_FLAG_DELTA_TAIL, SIFT_DV_HDR_SIZE, SIFT_DV_MAGIC, SIFT_DV_MASK_WORDS,
+    DvCoverage, DvHeader, DvXmaxEntry, SIFT_DV_COV_SIZE, SIFT_DV_ENTRY_SIZE, SIFT_DV_FLAG_DELTA_TAIL,
+    SIFT_DV_FLAG_HAS_XMAX, SIFT_DV_HDR_SIZE, SIFT_DV_MAGIC, SIFT_DV_MASK_WORDS,
 };
 pub use delvec_codec::{check_v2_coverage, dv_base_crc};
 pub use l0_wire::{

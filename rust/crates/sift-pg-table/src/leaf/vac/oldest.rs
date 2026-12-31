@@ -21,7 +21,7 @@ use sift_abi::xid::{fxid_is_normal, xid_is_normal};
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_f2_l0::oldest::{pend_del_page_oldest, slab_page_oldest};
 use sift_f2_l0::pend_del::PendDelPageHeader;
-use sift_f2_l0::{DvHeader, SIFT_DV_FLAG_ALL_SETTLED, SIFT_DV_MAGIC};
+use sift_f2_l0::{DvHeader, SIFT_DV_FLAG_HAS_XMAX, SIFT_DV_MAGIC};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_f2_wire::page::BLCKSZ;
 use sift_host::SiftError;
@@ -145,7 +145,7 @@ impl Oldest {
             self.note(None);
             return Ok(false);
         }
-        if header.flags & SIFT_DV_FLAG_ALL_SETTLED != 0 {
+        if header.flags & SIFT_DV_FLAG_HAS_XMAX == 0 {
             return Ok(false);
         }
         self.note(Some(header.xid_min));
