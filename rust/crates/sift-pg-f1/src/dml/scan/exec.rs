@@ -12,7 +12,7 @@ use crate::dml::leaf::{BLCKSZ, CSiftTblScanSeg, CSiftTblSeg, SIFT_OFFMASK_WORDS,
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::open_table::F1Table;
 use crate::dml::scan::reader::CSiftTblCursor;
-use crate::dml::scan::{F1ScanRsBox, PgScanEngine, SiftTblParallel, SiftTblScan, rv_to_c};
+use crate::dml::scan::{F1ScanRsBox, ScanState, SiftTblParallel, SiftTblScan, rv_to_c};
 use crate::dml::vac_exec::{auto_defrag_tick, scan_note};
 use crate::dml::versions::SegmentVersions;
 use crate::leaf::ops_vtables::sift_tbl_f1_ops;
@@ -32,7 +32,7 @@ use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostRel, HostSlot, HostSnap};
 use sift_host::SiftError;
-use sift_pg_base::guard::{drop_raw_box, opt_slice, opt_slice_mut};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::mcxt_current;
 use sift_table_f1::mvcc::VerState;
 use sift_table_f1::read_plan::{offmask_count, offmask_subtract};
@@ -115,11 +115,7 @@ unsafe extern "C" fn par_subxact_end_cb(ev: c_int, _m: u32, _p: u32, _arg: *mut 
 unsafe extern "C" fn scan_rs_drop_cb(box_ptr: *mut c_void) {
     // SAFETY: `box_ptr` is either null or the `F1ScanRsBox` registered for this context.
     if let Some(bx) = unsafe { box_ptr.cast::<F1ScanRsBox>().as_mut() } {
-        if !bx.rs.is_null() {
-            // SAFETY: `bx.rs` was created with `Box::into_raw` and is freed at most once.
-            unsafe { drop_raw_box(bx.rs) };
-            bx.rs = ptr::null_mut();
-        }
+        drop(bx.state.take());
     }
 }
 /* ---- Parallel scan ---- */
@@ -231,14 +227,14 @@ fn scan_open_state_rs(s: &mut SiftTblScan) -> Result<(), SiftError> {
     s.cursor = CSiftTblCursor::default();
     s.cur = ptr::null();
     let is_par = !s.par.is_null();
-    if let Some(eng) = s.engine_mut() {
+    if let Some(mut eng) = s.engine_mut() {
         eng.open_state(nseg.max(0) as usize, ndpages, is_par, nunits, nwbuf_par);
     }
     Ok(())
 }
 fn scan_close_state_rs(s: &mut SiftTblScan, rescan: bool) -> Result<(), SiftError> {
     let mut rev = 0u64;
-    if let Some(eng) = s.engine_mut() {
+    if let Some(mut eng) = s.engine_mut() {
         rev = eng.reversals;
         if rescan {
             eng.rescan_reset();
@@ -267,6 +263,9 @@ fn scan_close_state_rs(s: &mut SiftTblScan, rescan: bool) -> Result<(), SiftErro
         }
     }
     s.seg = ptr::null();
+    s.nseg = 0;
+    s.dir = ptr::null();
+    s.cur = ptr::null();
     if let Some(g) = s.g.take() {
         let _ = g.end()?;
     }
@@ -308,16 +307,17 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             }
             s.st = st.as_host();
             crate::table::f2::pg::count_scan(rel)?;
-            let copy = pg_alloc_in(ptr::null_mut(), BLCKSZ, false)?.cast::<PageBytes>();
+            let copy = pg_alloc_in(ptr::null_mut(), BLCKSZ, true)?.cast::<PageBytes>();
             let rowcxt = mcxt_create_default(None)?;
             let bx = pg_alloc_in(ptr::null_mut(), size_of::<F1ScanRsBox>(), false)?.cast::<F1ScanRsBox>();
             let chunk_cx = crate::table::f2::pg::chunk_context(raw.cast())?;
-            let rs = Box::into_raw(Box::new(PgScanEngine::default()));
-            (*bx).rs = rs;
+            bx.write(F1ScanRsBox { state: Some(RefCell::new(ScanState::default())) });
             if let Err(err) = mcxt_reg_cb(&*chunk_cx.cast(), scan_rs_drop_cb, bx.cast()) {
-                drop_raw_box(rs);
+                scan_rs_drop_cb(bx.cast());
                 return Err(err);
             }
+            let state = (*bx).state.as_mut().ok_or_else(|| SiftError::invariant("missing scan state"))?;
+            let rs = ptr::from_mut(&mut state.get_mut().engine);
             s.copy = copy;
             s.rowcxt = rowcxt;
             s.rs = rs;

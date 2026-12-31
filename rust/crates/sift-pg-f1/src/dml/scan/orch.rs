@@ -16,7 +16,7 @@ pub unsafe extern "C" fn sift_tbl_scan_set_tidrange(
 ) {
     // SAFETY: PostgreSQL passes a live scan and both TID bounds.
     unsafe {
-        if let Some(eng) = SiftTblScan::from_raw(scan).engine_mut() {
+        if let Some(mut eng) = SiftTblScan::from_raw(scan).engine_mut() {
             eng.set_tidrange(item_ptr_bound_pack(*mintid), item_ptr_bound_pack(*maxtid));
         }
     }

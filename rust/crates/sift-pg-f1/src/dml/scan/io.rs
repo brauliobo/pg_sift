@@ -12,7 +12,7 @@ use crate::dml::scan::reader::{
     sift_rs_f1_scan_resolve_ordinal,
 };
 use crate::dml::scan::{CSiftTblBlockRow, PgF1ScanHost, ip_to_key, rv_from_c, rv_to_c};
-use crate::table::common::{TABLE_ERR_INTERNAL, pg_alloc_in, raise_pg_err};
+use crate::table::common::{TABLE_ERR_INTERNAL, raise_pg_err};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -63,15 +63,13 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         Ok(())
     }
     fn par_claim_unit(&mut self) -> Result<u64, Self::Err> {
-        // SAFETY: parallel scans point `par` at the live `SiftTblParallel` in DSM.
-        Ok(unsafe { &*self.scan.par }.next.fetch_add(1, Ordering::Relaxed))
+        let par = self.parallel.ok_or_else(|| SiftError::invariant("missing parallel scan"))?;
+        Ok(par.next.fetch_add(1, Ordering::Relaxed))
     }
     fn load_ordinal(&mut self, ordinal: u32) -> Result<Option<(u32, u32)>, Self::Err> {
         let nseg = self.scan.nseg;
         let (mut si, mut pi) = (0i32, 0u32);
-        let segs_ptr = self.scan.seg;
-        // SAFETY: `self.scan.seg` holds `nseg.max(0)` initialized scan segments.
-        let segs = unsafe { sift_pg_base::guard::opt_slice(segs_ptr, nseg.max(0) as usize) };
+        let segs = self.segments;
         if !sift_rs_f1_scan_resolve_ordinal(segs, nseg, &mut self.scan.cursor, ordinal, &mut si, &mut pi) {
             return Ok(None);
         }
@@ -127,11 +125,11 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         self.scan.cursor.first = first;
     }
     fn load_vblock(&mut self, vblock: u32) -> Result<Option<u64>, Self::Err> {
-        let idx = sift_rs_f1_scan_find_vblock_seg(self.scan.segs(), self.scan.nseg, vblock);
+        let idx = sift_rs_f1_scan_find_vblock_seg(self.segments, self.scan.nseg, vblock);
         if idx < 0 {
             return Ok(None);
         }
-        let seg = self.scan.segs()[idx as usize];
+        let seg = self.segments[idx as usize];
         let rel = self.scan.rel();
         let copy = self.scan.copy;
         let m = seg_map_rs(&mut self.scan.map, &seg);
@@ -252,8 +250,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         Ok((nxt < nb).then_some(nxt))
     }
     fn sample_reset_rowcxt(&mut self) -> Result<(), Self::Err> {
-        // SAFETY: `self.scan.rowcxt` is owned by `self.scan`.
-        mcxt_reset(unsafe { self.scan.rowcxt.as_ref() })
+        mcxt_reset(self.row_context)
     }
     fn sample_next_off(&mut self, blk: u32, max_off: u16) -> Result<Option<u16>, Self::Err> {
         let off = crate::table::f2::pg::sample_tuple(self.sample_ptr().cast(), blk, max_off)?;
@@ -271,17 +268,15 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         let dst = unsafe { default_statistics_target };
         let an_p = crate::table::f2::pg::blocks(self.scan.rel())? as u64;
         let an_m = an_p.min(300 * (dst as u64));
-        let plan = analyze_plan(self.scan.segs(), self.scan.dir_next_vb(), self.scan.dir_ndocs(), dst);
+        let plan = analyze_plan(self.segments, self.scan.dir_next_vb(), self.scan.dir_ndocs(), dst);
         let (an_v, an_keep) = (plan.total, plan.keep);
-        let ranges = pg_alloc_in(ptr::null_mut(), size_of_val(&plan.ranges[..]).max(1), false)?.cast::<[u64; 2]>();
-        // SAFETY: `ranges` was allocated for `plan.ranges.len()` pairs of `u64`.
-        unsafe { sift_pg_base::guard::copy_opt(plan.ranges.as_ptr(), ranges, plan.ranges.len()) };
         self.scan.an_p = an_p;
         self.scan.an_m = an_m;
         self.scan.an_v = an_v;
         self.scan.an_keep = an_keep;
-        self.scan.an_ranges = ranges.cast();
-        self.scan.an_nranges = plan.ranges.len() as c_int;
+        *self.ranges = plan.ranges;
+        self.scan.an_ranges = self.ranges.as_mut_ptr().cast();
+        self.scan.an_nranges = self.ranges.len() as c_int;
         Ok((an_p, an_m, an_v, an_keep))
     }
     fn analyze_group_block(&mut self, c: u64) -> Result<(u64, u64, f64), Self::Err> {
@@ -300,7 +295,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
     }
     fn analyze_load_vblock(&mut self, cur: u64) -> Result<Vec<F1AnalyzeRow<HeapTuple>>, Self::Err> {
         let mut vb = 0u32;
-        if !sift_rs_f1_analyze_group_vblock(self.scan.an_ranges(), self.scan.an_nranges, cur, &mut vb) {
+        if !sift_rs_f1_analyze_group_vblock(self.ranges.as_flattened(), self.ranges.len() as c_int, cur, &mut vb) {
             return Err(raise_pg_err(
                 TABLE_ERR_INTERNAL,
                 &format!("sift_table: vblock {cur} of the column groups is out of range"),

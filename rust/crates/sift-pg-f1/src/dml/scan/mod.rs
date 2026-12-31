@@ -64,7 +64,13 @@ pub(super) type PgScanEngine = F1ScanEngine<HeapTuple>;
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 pub(super) struct F1ScanRsBox {
-    pub(super) rs: *mut PgScanEngine,
+    state: Option<core::cell::RefCell<ScanState>>,
+}
+#[cfg(feature = "host-pg")]
+#[derive(Default)]
+struct ScanState {
+    engine: PgScanEngine,
+    ranges: Vec<[u64; 2]>,
 }
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -259,19 +265,9 @@ impl SiftTblScan {
         F1Table::with_state(self.host_rel(), self.f1_rel())
     }
     #[inline]
-    pub(super) fn segs(&self) -> &[CSiftTblScanSeg] {
-        // SAFETY: `self.seg` points to `self.nseg.max(0)` initialized scan segments (or null when 0).
-        unsafe { opt_slice(self.seg, self.nseg.max(0) as usize) }
-    }
-    #[inline]
     pub(super) fn copy(&self) -> &PageBytes {
         // SAFETY: a live scan owns its `copy` buffer.
         unsafe { &*self.copy }
-    }
-    #[inline]
-    pub(super) fn an_ranges(&self) -> &[u64] {
-        // SAFETY: `self.an_ranges` points to `self.an_nranges.max(0) * 2` initialized `u64` bounds.
-        unsafe { opt_slice(self.an_ranges, (self.an_nranges.max(0) as usize) * 2) }
     }
     #[inline]
     pub(super) fn dir_ref(&self) -> Option<&SiftDirSnapshotC> {
@@ -292,28 +288,36 @@ impl SiftTblScan {
         unsafe { self.cur.as_ref() }.map_or(0, |c| c.generation)
     }
     #[inline]
-    pub(super) fn engine_mut(&mut self) -> Option<&mut PgScanEngine> {
-        // SAFETY: `self.rs` is exclusively owned by this scan while live.
-        unsafe { self.rs.as_mut() }
+    fn state(&self) -> Option<&core::cell::RefCell<ScanState>> {
+        // SAFETY: the memory context owns the registered state until scan end.
+        unsafe { self.rs_box.as_ref() }?.state.as_ref()
     }
-    #[inline]
+    pub(super) fn engine_mut(&mut self) -> Option<core::cell::RefMut<'_, PgScanEngine>> {
+        Some(core::cell::RefMut::map(self.state()?.borrow_mut(), |state| &mut state.engine))
+    }
     pub(super) fn in_groups(&self) -> bool {
-        // SAFETY: `self.rs` is owned by this scan; no `&mut PgScanEngine` is live here.
-        unsafe { self.rs.as_ref() }.is_some_and(|e| e.in_groups)
+        self.state().is_some_and(|s| s.borrow().engine.in_groups)
     }
-    /// Runs `f` with disjoint borrows of the scan's `PgScanEngine` and its `PgF1ScanHost`.
-    /// `PgF1ScanHost` never touches `self.rs`, preserving exclusive access to `PgScanEngine`.
     pub(super) fn run_engine<R>(
         &mut self,
         slot: Option<&mut HostSlot>,
         sample: Option<&mut sift_pg_base::sys::pg::SampleScanState>,
         f: impl FnOnce(&mut PgScanEngine, &mut PgF1ScanHost<'_>) -> Result<R, SiftError>,
     ) -> Result<R, SiftError> {
-        let rs = self.rs;
-        // SAFETY: `rs` is a separate heap `Box<PgScanEngine>`, disjoint from `SiftTblScan`, and `PgF1ScanHost` never reads `scan.rs`.
-        let engine = unsafe { rs.as_mut() }.ok_or_else(|| SiftError::invariant("scan has no engine"))?;
+        // SAFETY: these separate allocations remain live for a scan step. Only open and close replace them.
+        let (owner, segments, parallel, row_context) = unsafe {
+            (
+                self.rs_box.as_ref(),
+                opt_slice(self.seg, self.nseg.max(0) as usize),
+                self.par.as_ref(),
+                self.rowcxt.as_ref(),
+            )
+        };
+        let state = owner.and_then(|o| o.state.as_ref()).ok_or_else(|| SiftError::invariant("scan has no engine"))?;
+        let mut state = state.try_borrow_mut().map_err(|_| SiftError::invariant("scan already active"))?;
+        let ScanState { engine, ranges } = &mut *state;
         let range = engine.has_range.then_some(((engine.min_key >> 16) as u32, (engine.max_key >> 16) as u32));
-        let mut host = PgF1ScanHost { scan: self, slot, sample, range };
+        let mut host = PgF1ScanHost { scan: self, slot, sample, range, segments, parallel, row_context, ranges };
         f(engine, &mut host)
     }
 }
@@ -349,6 +353,10 @@ pub(crate) struct PgF1ScanHost<'a> {
     pub(super) slot: Option<&'a mut HostSlot>,
     pub(super) sample: Option<&'a mut sift_pg_base::sys::pg::SampleScanState>,
     pub(super) range: Option<(u32, u32)>,
+    segments: &'a [CSiftTblScanSeg],
+    parallel: Option<&'a SiftTblParallel>,
+    row_context: Option<&'a HostMemCtx>,
+    ranges: &'a mut Vec<[u64; 2]>,
 }
 #[cfg(feature = "host-pg")]
 impl PgF1ScanHost<'_> {
