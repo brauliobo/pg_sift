@@ -105,7 +105,7 @@ pub(crate) fn ensure_init_rs(rel: &HostRel) -> Result<(), SiftError> {
         return Ok(());
     }
     if (crate::table::f2::pg::blocks(rel_ptr)? as u64) <= u64::from(SIFT_DIRECTORY_BLKNO) {
-        crate::dml::stor_direct::extension_lock(rel_ptr.cast())?;
+        crate::dml::stor_direct::extension_lock(rel)?;
         let init_res = (|| -> Result<(), SiftError> {
             if (crate::table::f2::pg::blocks(rel_ptr)? as u64) == 0 {
                 let wt = crate::table::f2::pg::write_begin(rel_ptr, 3)?;

@@ -741,7 +741,7 @@ pub unsafe extern "C" fn sift_test_tbl_sql_dispatch(
                         } else if which == 5 {
                             let mut bytes = 0i64;
                             walk_imm_segs(&*rel, &segs, |seg| {
-                                bytes += crate::dml::stor_direct::cseg_preagg_bytes(ptr::from_mut(seg))? as i64;
+                                bytes += crate::dml::stor_direct::cseg_preagg_bytes(seg)? as i64;
                                 Ok(())
                             })?;
                             Ok(bytes)

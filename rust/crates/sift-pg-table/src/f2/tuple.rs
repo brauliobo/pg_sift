@@ -51,7 +51,7 @@ pub fn fast_q_ext(op: u32, p0: *const c_void, p1: *const c_void, i0: i64) -> Opt
         }
     }
 }
-pub fn resolve_major(rel: *mut sift_abi::HostRel) -> Result<u64, SiftError> {
+pub fn resolve_major(rel: &sift_abi::HostRel) -> Result<u64, SiftError> {
     crate::host::direct_stor_op(rel).map(u64::from)
 }
 #[derive(Debug, Default)]

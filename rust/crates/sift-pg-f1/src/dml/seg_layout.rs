@@ -263,7 +263,6 @@ pub(crate) fn layout_policy_rs(rel: &HostRel, layout: &CSiftTblLayout) -> Result
 }
 pub(crate) fn pagg_spec(rel: &HostRel, schema: &SiftColSchema, spec: &mut SiftCPaggSpecC) -> Result<(), SiftError> {
     let st = tbl_rel(rel)?;
-    let rel_ptr = ptr::from_ref(rel).cast_mut();
     let opts = st.opts.get();
     // SAFETY: `schema` and `spec` are live references.
     let sv = unsafe {
@@ -295,12 +294,7 @@ pub(crate) fn pagg_spec(rel: &HostRel, schema: &SiftColSchema, spec: &mut SiftCP
         if def.attno <= 0 || (!def.path.is_null() && unsafe { *def.path != 0 }) {
             continue;
         }
-        let is_key = crate::dml::stor_direct::col_key_attr(
-            rel_ptr,
-            def.attno,
-            ptr::from_ref(schema).cast(),
-            ptr::from_ref(def).cast(),
-        )?;
+        let is_key = crate::dml::stor_direct::col_key_attr(rel, def.attno, schema, def)?;
         let is_run = (def.col_type == SIFT_COLT_TIMESTAMP || def.col_type == SIFT_COLT_TIMESTAMPTZ)
             // SAFETY: `schema` and `def` are live.
             && unsafe { sift_crun_leaf_ok(schema, def) };
@@ -494,7 +488,7 @@ pub unsafe extern "C" fn sift_table_ddl_check_rs(fcinfo: *mut sift_abi::HostCall
                     for oid in ids {
                         let r = crate::table::f2::pg::open_relation(oid, 0)?;
                         let chk = if sift_tbl_is_table(r)
-                            && crate::table::f2::tuple::resolve_major(r)? == u64::from(SIFT_FORMAT_MAJOR)
+                            && crate::table::f2::tuple::resolve_major(&*r)? == u64::from(SIFT_FORMAT_MAJOR)
                         {
                             layout_check_rs(&*r)
                         } else {

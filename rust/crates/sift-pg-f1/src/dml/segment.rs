@@ -4,7 +4,7 @@ use crate::seg::core_exports::sift_rs_cseg_page_rows;
 use crate::seg::vers_live::{sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit};
 use crate::store::types::CSiftSegEntry;
 use core::marker::PhantomData;
-use core::ptr::{self, NonNull};
+use core::ptr::NonNull;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f1_store::wire::SIFT_OFFMASK_WORDS;
 use sift_host::SiftError;
@@ -19,7 +19,7 @@ pub(crate) struct OpenSegment<'a> {
 }
 impl<'a> OpenSegment<'a> {
     pub(crate) fn open(rel: &'a HostRel, entry: &CSiftSegEntry, cx: Option<&'a HostMemCtx>) -> Result<Self, SiftError> {
-        let raw = cseg_open(rel.as_ptr(), ptr::from_ref(entry).cast(), cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr))?;
+        let raw = cseg_open(rel, entry, cx)?;
         NonNull::new(raw)
             .map(|raw| Self { raw, _scope: PhantomData })
             .ok_or_else(|| SiftError::invariant("cseg_open returned null"))
@@ -73,6 +73,6 @@ impl<'a> OpenSegment<'a> {
 }
 impl Drop for OpenSegment<'_> {
     fn drop(&mut self) {
-        drop(cseg_close(self.as_ptr()));
+        drop(cseg_close(self.as_mut()));
     }
 }

@@ -128,9 +128,6 @@ pub mod dir_off {
     pub use sift_pg_table::types::VERSION;
     pub const SEGS: usize = 736;
 }
-pub(crate) mod col_off {
-    pub const LEAF_STATS_SIZE: usize = 264;
-}
 pub mod scan_off {
     pub const BASE_RS_RD: usize = 0;
     pub const BASE_RS_SNAPSHOT: usize = 8;
@@ -222,40 +219,4 @@ pub(crate) struct CSiftColVisibility {
     pub rows: *const c_void,
     pub arg: *mut c_void,
     pub stream: *const c_void,
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftColUnitRaw {
-    pub _head: [u8; 8],
-    pub sb: u32,
-    pub nrows: u32,
-    pub _pad: u32,
-    pub nsu: u32,
-    pub _tail: [u8; 16],
-}
-impl Default for CSiftColUnitRaw {
-    fn default() -> Self {
-        Self { _head: [0; 8], sb: 0, nrows: 0, _pad: 0, nsu: 0, _tail: [0; 16] }
-    }
-}
-#[repr(C)]
-#[derive(Copy, Clone)]
-pub(crate) struct CSiftColVecRaw {
-    pub _pad0: u32,
-    pub n: u32,
-    pub _rest: [u8; 80],
-}
-impl Default for CSiftColVecRaw {
-    fn default() -> Self {
-        Self { _pad0: 0, n: u32::MAX, _rest: [0; 80] }
-    }
-}
-#[repr(C)]
-#[derive(Copy, Clone, Default)]
-pub(crate) struct CSiftColSelRaw {
-    pub _pad0: u32,
-    pub nwords: u32,
-    pub count: u32,
-    pub _pad1: u32,
-    pub bits: *mut u64,
 }

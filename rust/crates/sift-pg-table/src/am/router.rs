@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_tbl_new_file_ops(rel: *mut sift_abi::HostRel) -> *
             } else {
                 let old_rel = crate::f2::pg::open_relation(from, 0)?;
                 let ops = crate::f2::pg::format_ops(old_rel)?;
-                let major = crate::f2::tuple::resolve_major(old_rel)? as u16;
+                let major = crate::f2::tuple::resolve_major(&*old_rel)? as u16;
                 let _ = crate::f2::pg::close_relation(old_rel, 0);
                 let _ = ops;
                 let old_raw = major;
@@ -139,7 +139,7 @@ pub unsafe fn sift_tbl_is_f2(rel: *mut sift_abi::HostRel) -> bool {
             if !sift_tbl_is_table(rel) {
                 return Ok(false);
             }
-            let major = crate::f2::tuple::resolve_major(rel)? as u16;
+            let major = crate::f2::tuple::resolve_major(&*rel)? as u16;
             Ok(major == SIFT_FORMAT2_MAJOR)
         })
     }
@@ -149,7 +149,8 @@ fn oid_is_f2_pair(relid: u32) -> Result<(bool, bool), SiftError> {
     let mut f2 = false;
     if is_s {
         let r = crate::f2::pg::open_table(relid, 0)?;
-        f2 = unsafe { sift_tbl_is_table(r) } && crate::f2::tuple::resolve_major(r)? == u64::from(SIFT_FORMAT2_MAJOR);
+        // SAFETY: the table remains open until the close below.
+        f2 = unsafe { sift_tbl_is_table(r) && crate::f2::tuple::resolve_major(&*r)? == u64::from(SIFT_FORMAT2_MAJOR) };
         let _ = crate::f2::pg::close_table(r, 0);
     }
     Ok((f2, is_s))

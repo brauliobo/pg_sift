@@ -99,7 +99,7 @@ impl<'r> BulkWriter<'r> {
             }
             if target.kinds && u32::from(seg.format) < SIFT_COL_FORMAT_KINDS as u32 {
                 let _cx = self.out.enter();
-                if cseg_kinds_exact(OpenSegment::open(old, seg, None)?.as_ptr())? == 0 {
+                if cseg_kinds_exact(OpenSegment::open(old, seg, None)?.as_mut())? == 0 {
                     return Ok(false);
                 }
             }
@@ -115,10 +115,12 @@ impl<'r> BulkWriter<'r> {
         let cx = mcxt_create_default(None)?;
         // SAFETY: the context is new and outlives the segment and the batch.
         let (_own, _cx) = unsafe { (PgMemCtx::from_owned(cx), PgMcxtGuard::switch(cx)) };
-        let seg = OpenSegment::open(old, seg, _own.as_ref().map(PgMemCtx::mcxt))?;
+        let mut seg = OpenSegment::open(old, seg, _own.as_ref().map(PgMemCtx::mcxt))?;
         let batch: *mut SiftColBatchC = host::batch_create(cx, seg.get().schema.cast_mut().cast())?.cast();
+        // SAFETY: the new batch is exclusive to this copy.
+        let batch = unsafe { &mut *batch };
         for unit in 0..seg.get().nsb {
-            cseg_decode_unit(seg.as_ptr(), batch.cast(), u64::from(unit))?;
+            cseg_decode_unit(seg.as_mut(), batch, u64::from(unit))?;
             // SAFETY: the batch holds the keys, and the versions if there are any, of its rows.
             let (keys, xmin, cmin) = unsafe {
                 let b = &*batch;
@@ -218,7 +220,8 @@ pub(crate) fn wbuf_batch(
     let pages = unsafe { f1_pages(rel.as_ptr()) };
     let mut rows = RowShredder::new(rel, layout, row_cx.mcxt())?;
     let batch: *mut SiftColBatchC = host::batch_create(cx.as_ptr(), layout.schema.cast())?.cast();
-    cbatch_reset(batch, u64::from(sb))?;
+    // SAFETY: this batch was just allocated in cx.
+    cbatch_reset(unsafe { &mut *batch }, u64::from(sb))?;
     let mut copy = [0u8; BLCKSZ];
     for seg in wbufs {
         for p in 0..seg.npages {

@@ -5,7 +5,7 @@ use crate::abi::consts::{
 };
 use crate::abi::consts_shared::ACL_MAINTAIN;
 use crate::dml::bulk::{scan_wbuf_page_rows, seg_page_rs};
-use crate::dml::c_prims::{col_off, default_mcxt, dir_off, emit_pg_msg, rd_at, small_mcxt};
+use crate::dml::c_prims::{default_mcxt, dir_off, emit_pg_msg, rd_at, small_mcxt};
 use crate::dml::core::{load_wbuf_rs, refresh, refresh_full};
 use crate::dml::core_orch::{F1TblRel, tbl_rel};
 use crate::dml::gcache::{
@@ -45,7 +45,7 @@ use std::collections::HashMap;
 use std::ffi::CString;
 const ACLCHECK_OK: u64 = 0;
 sift_pg_base::pg_backend_local! {
-    static PLS_CACHE: RefCell<HashMap<usize, (u64, Vec<u8>)>> = RefCell::new(HashMap::new());
+    static PLS_CACHE: RefCell<HashMap<usize, (u64, Vec<crate::seg::SiftColLeafStatsC>)>> = RefCell::new(HashMap::new());
 }
 pub(crate) fn pls_cache_drop(key: usize) {
     PLS_CACHE.with(|m| {
@@ -54,13 +54,13 @@ pub(crate) fn pls_cache_drop(key: usize) {
 }
 use crate::dml::core::st_opts;
 /* ---- Verify ---- */
-struct TblVerifyRs<'a> {
+pub(super) struct TblVerifyRs<'a> {
     rel: &'a sift_abi::HostRel,
     segs: Vec<CSiftSegEntry>,
     cur_seg: CSiftSegEntry,
     live: i64,
 }
-unsafe extern "C" fn tv_step_dir_cb(arg: *mut c_void) {
+pub(super) unsafe extern "C" fn tv_step_dir_cb(arg: *mut c_void) {
     let tv = unsafe { &mut *arg.cast::<TblVerifyRs<'_>>() };
     let rel = tv.rel;
     unsafe {
@@ -73,15 +73,15 @@ unsafe extern "C" fn tv_step_dir_cb(arg: *mut c_void) {
         });
     }
 }
-unsafe extern "C" fn tv_step_seg_cb(arg: *mut c_void) {
+pub(super) unsafe extern "C" fn tv_step_seg_cb(arg: *mut c_void) {
     unsafe {
         let tv = &mut *arg.cast::<TblVerifyRs<'_>>();
         let rel = tv.rel;
         tbl_pg_void(rel.as_ptr(), || {
             crate::table::f2::pg::lock_page(rel.as_ptr(), SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK)?;
             let res = (|| -> Result<i64, SiftError> {
-                let seg = OpenSegment::open(rel, &tv.cur_seg, None)?;
-                Ok(crate::dml::stor_direct::cseg_verify(seg.as_ptr())? as i64)
+                let mut seg = OpenSegment::open(rel, &tv.cur_seg, None)?;
+                Ok(crate::dml::stor_direct::cseg_verify(seg.as_mut())? as i64)
             })();
             let _ = crate::table::f2::pg::unlock_page(rel.as_ptr(), SIFT_MAINT_LOCK_BLKNO, SHARE_LOCK);
             tv.live += res?;
@@ -90,7 +90,7 @@ unsafe extern "C" fn tv_step_seg_cb(arg: *mut c_void) {
     }
 }
 pub(crate) fn tbl_verify_run_rs(ck: Option<&mut SiftCheck>, rel: &sift_abi::HostRel) -> Result<i64, SiftError> {
-    let ck_ptr = ck.map_or(ptr::null_mut(), |c| ptr::from_mut(c).cast());
+    let mut ck = ck;
     let rel_ptr = rel.as_ptr();
     unsafe {
         let mut tv = TblVerifyRs { rel, segs: Vec::new(), cur_seg: CSiftSegEntry::default(), live: 0 };
@@ -100,23 +100,13 @@ pub(crate) fn tbl_verify_run_rs(ck: Option<&mut SiftCheck>, rel: &sift_abi::Host
         let relid = tbl_q(Q_REL_OID, rel_ptr.cast(), ptr::null(), 0) as u32;
         sift_errctx_push_diagnostic(errctx.as_mut_ptr().cast(), relid);
         let res: Result<(), SiftError> = (|| {
-            let ok = crate::dml::stor_direct::check_step(
-                ck_ptr,
-                (tv_step_dir_cb as *mut u8).cast(),
-                (&raw mut tv).cast(),
-                SIFT_CHECK_WHOLE,
-            )? != 0;
+            let ok = crate::dml::stor_direct::check_step(ck.as_deref_mut(), SIFT_CHECK_WHOLE, &mut tv, true)? != 0;
             if ok {
                 let n = tv.segs.len();
                 for i in 0..n {
                     tv.cur_seg = tv.segs[i];
                     crate::table::f2::pg::err_segment(errctx.as_mut_ptr().cast(), tv.cur_seg.generation)?;
-                    crate::dml::stor_direct::check_step(
-                        ck_ptr,
-                        (tv_step_seg_cb as *mut u8).cast(),
-                        (&raw mut tv).cast(),
-                        tv.cur_seg.generation,
-                    )?;
+                    crate::dml::stor_direct::check_step(ck.as_deref_mut(), tv.cur_seg.generation, &mut tv, false)?;
                 }
             }
             Ok(())
@@ -262,7 +252,6 @@ pub(crate) fn key_order_rs(
     Ok(n)
 }
 pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSiftTblKeyState) -> Result<(), SiftError> {
-    let rel_ptr = rel.as_ptr();
     *ks = CSiftTblKeyState::default();
     let mut att = [0i16; SIFT_TBL_KEY_MAX];
     if key_order_rs(rel, st, &mut att)? == 0 {
@@ -282,7 +271,7 @@ pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSif
     let cx_ptr = cx.mcxt().as_ptr();
     // SAFETY: `cx` is a fresh context dropped after `_old_mcxt`.
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx_ptr) };
-    let mut segs: Vec<*mut SiftColSegmentC> = Vec::with_capacity(dir_segs.len());
+    let mut segs: Vec<OpenSegment<'_>> = Vec::with_capacity(dir_segs.len());
     let mut pt = 0.0f64;
     let res: Result<(), SiftError> = (|| {
         for (i, e) in dir_segs.iter().enumerate() {
@@ -292,10 +281,9 @@ pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSif
             if schema_of_rs(rel, st, dir, i)?.hash != lhash {
                 continue;
             }
-            let s = crate::dml::stor_direct::cseg_open(rel_ptr.cast(), ptr::from_ref(e).cast(), cx_ptr)?;
-            // SAFETY: `s` is an open `SiftColSegmentC`.
-            ks.units += i64::from(unsafe { (*s).nsb });
-            ks.rows += crate::dml::stor_direct::cseg_live_rows(s)? as i64;
+            let mut s = OpenSegment::open(rel, e, Some(cx.mcxt()))?;
+            ks.units += i64::from(s.get().nsb);
+            ks.rows += crate::dml::stor_direct::cseg_live_rows(s.as_mut())? as i64;
             segs.push(s);
         }
         if def.store == SIFT_COLS_INT
@@ -304,8 +292,7 @@ pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSif
             && ks.units > 0
             && !segs.is_empty()
         {
-            // SAFETY: all entries in `segs` are open `SiftColSegmentC` pointers.
-            let seg_refs: Vec<&SiftColSegmentC> = segs.iter().map(|&p| unsafe { &*p }).collect();
+            let seg_refs: Vec<&SiftColSegmentC> = segs.iter().map(OpenSegment::get).collect();
             let zp = crate::dml::stor_direct::zone_point(i64::from(leaf_col), &seg_refs, ks.units as u64)?;
             if zp.found != 0 {
                 ks.known = true;
@@ -314,9 +301,7 @@ pub(crate) fn key_state_rs(rel: &sift_abi::HostRel, st: &F1TblRel, ks: &mut CSif
         }
         Ok(())
     })();
-    for s in segs {
-        let _ = crate::dml::stor_direct::cseg_close(s);
-    }
+    drop(segs);
     drop(_old_mcxt);
     drop(cx);
     res?;
@@ -411,7 +396,7 @@ pub unsafe extern "C" fn sift_table_segments_rs(fcinfo: *mut sift_abi::HostCallI
                             v[4] = e.sb_lo as usize;
                             v[5] = e.sb_hi as usize;
                             v[6] = seg.get().nsb as usize;
-                            let live = crate::dml::stor_direct::cseg_live_rows(seg.as_ptr())?;
+                            let live = crate::dml::stor_direct::cseg_live_rows(seg.as_mut())?;
                             v[7] = e.ndocs.saturating_sub(live) as usize;
                             v[8] = usize::from(e.format);
                             v[9] = usize::from(unf);
@@ -580,7 +565,7 @@ pub unsafe extern "C" fn sift_table_maintain_rs(fcinfo: *mut sift_abi::HostCallI
 pub(crate) fn path_stats_rs(
     rel: &sift_abi::HostRel,
     st: &F1TblRel,
-    ls_buf: &mut [u8],
+    ls_buf: &mut [crate::seg::SiftColLeafStatsC],
     wovf: &mut [bool],
     wjnull: &mut [bool],
 ) -> Result<(), SiftError> {
@@ -593,35 +578,35 @@ pub(crate) fn path_stats_rs(
     wovf[..nc].fill(false);
     wjnull[..nc].fill(false);
     if l.shred.is_null() {
-        for chunk in ls_buf[..nc * col_off::LEAF_STATS_SIZE].chunks_exact_mut(col_off::LEAF_STATS_SIZE) {
-            // SAFETY: each chunk is `LEAF_STATS_SIZE` bytes for `SiftColLeafStats`.
-            unsafe { sift_col_leaf_stats_init(chunk.as_mut_ptr().cast()) };
+        for chunk in &mut ls_buf[..nc] {
+            // SAFETY: the accumulator is a live SiftColLeafStatsC.
+            unsafe { sift_col_leaf_stats_init(ptr::from_mut(chunk).cast()) };
         }
         return Ok(());
     }
     refresh(rel, st)?;
     let segs = st.dir_segs_copy();
     let key = path_zones_key(segs.iter());
-    let total_bytes = nc * col_off::LEAF_STATS_SIZE;
+
     let cached = PLS_CACHE.with(|m| {
         let map = m.borrow();
         map.get(&(st_raw as usize))
-            .and_then(|(k, buf)| if *k == key && buf.len() == total_bytes { Some(buf.clone()) } else { None })
+            .and_then(|(k, buf)| if *k == key && buf.len() == nc { Some(buf.clone()) } else { None })
     });
     if let Some(buf) = cached {
-        ls_buf[..total_bytes].copy_from_slice(&buf);
+        ls_buf[..nc].copy_from_slice(&buf);
     } else {
-        let mut buf = vec![0u8; total_bytes];
-        for chunk in buf.chunks_exact_mut(col_off::LEAF_STATS_SIZE) {
-            // SAFETY: each chunk is `LEAF_STATS_SIZE` bytes for `SiftColLeafStats`.
-            unsafe { sift_col_leaf_stats_init(chunk.as_mut_ptr().cast()) };
+        let mut buf = vec![crate::seg::SiftColLeafStatsC::default(); nc];
+        for chunk in &mut buf {
+            // SAFETY: the accumulator is a live SiftColLeafStatsC.
+            unsafe { sift_col_leaf_stats_init(ptr::from_mut(chunk).cast()) };
         }
         for seg in segs.iter().filter(|seg| seg.kind == SIFT_SEG_IMMUTABLE) {
             let tmp = small_mcxt(c"sift_table path stats")?;
-            let s = crate::dml::stor_direct::cseg_open(rel_ptr.cast(), ptr::from_ref(seg).cast(), tmp.mcxt().as_ptr())?;
+            let mut s = OpenSegment::open(rel, seg, Some(tmp.mcxt()))?;
             let sres: Result<(), SiftError> = (|| {
                 // SAFETY: `s` is an open `SiftColSegmentC` with a live `SiftColSchema`.
-                let s_cols = unsafe { F1SchemaView::from_ref(&*(*s).schema.cast::<SiftColSchema>()).cols() };
+                let s_cols = unsafe { F1SchemaView::from_ref(&*s.get().schema.cast::<SiftColSchema>()).cols() };
                 for (k, d) in lcols.iter().enumerate() {
                     if d.attno <= 0 || d.path.is_null() {
                         continue;
@@ -640,18 +625,17 @@ pub(crate) fn path_stats_rs(
                             && !ed.path.is_null()
                             && unsafe { cstr_str(ed.path) } == d_ps
                         {
-                            let acc = buf[k * col_off::LEAF_STATS_SIZE..].as_mut_ptr();
-                            crate::dml::stor_direct::cseg_leaf_stats(j as i64, s, acc.cast())?;
+                            crate::dml::stor_direct::cseg_leaf_stats(j as i64, s.as_mut(), &mut buf[k])?;
                             break;
                         }
                     }
                 }
                 Ok(())
             })();
-            let _ = crate::dml::stor_direct::cseg_close(s);
+            drop(s);
             sres?;
         }
-        ls_buf[..total_bytes].copy_from_slice(&buf);
+        ls_buf[..nc].copy_from_slice(&buf);
         PLS_CACHE.with(|m| {
             m.borrow_mut().insert(st_raw as usize, (key, buf));
         });

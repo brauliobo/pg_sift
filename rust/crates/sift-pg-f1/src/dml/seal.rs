@@ -193,7 +193,8 @@ impl Sealer {
     }
     pub(crate) fn begin_superblock(&mut self, sb: u32) -> Result<(), SiftError> {
         self.flush()?;
-        cbatch_reset(self.batch, u64::from(sb))
+        // SAFETY: the sealer owns the batch.
+        cbatch_reset(unsafe { &mut *self.batch }, u64::from(sb))
     }
     /// Adds the row `tid` to the superblock.
     pub(crate) fn add(
@@ -224,7 +225,8 @@ impl Sealer {
             None => self.open_segment()?,
         };
         self.open = Some(open);
-        colw_add(open.writer, self.batch)
+        // SAFETY: both allocations belong to the active sealer.
+        unsafe { colw_add(&mut *open.writer, &*self.batch) }
     }
     fn open_segment(&self) -> Result<SegmentWriter, SiftError> {
         // SAFETY: `self.rel` is open and `self.layout` owns a live `SiftColSchema`.
@@ -236,18 +238,22 @@ impl Sealer {
         host::write_expect(target.cast(), self.spec.expect)?;
         let format = i64::from(tbl_col_format_rs(self.spec.vers));
         let budget = self.spec.budget;
-        let writer = colw_begin(
-            format,
-            target,
-            ptr::from_ref(schema).cast_mut().cast(),
-            self.policy,
-            self.cx,
-            generation,
-            budget,
-        )?;
+        // SAFETY: the open target, policy and context outlive the writer.
+        let writer = unsafe {
+            colw_begin(
+                format,
+                &*target,
+                schema,
+                self.policy.cast::<crate::table::col::dict_ser::SiftCcPolicyC>().as_ref(),
+                &*self.cx,
+                generation,
+                budget,
+            )?
+        };
         let mut spec = SiftCPaggSpecC::new_zeroed();
         pagg_spec(rel_ref, schema, &mut spec)?;
-        colw_set_preagg(writer, (&raw const spec).cast())?;
+        // SAFETY: this is the new writer returned above.
+        colw_set_preagg(unsafe { &mut *writer }, &spec)?;
         Ok(SegmentWriter { target, writer })
     }
     /// Writes what is pending and completes the open segment, when there is one.
@@ -258,7 +264,8 @@ impl Sealer {
         };
         let _cx = self.enter();
         let mut seg = CSiftSegEntry::default();
-        colw_finish(open.writer, (&raw mut seg).cast())?;
+        // SAFETY: taking the writer out of the sealer grants exclusive access.
+        colw_finish(unsafe { &mut *open.writer }, &mut seg)?;
         host::write_finish(open.target)?;
         Ok(Some(seg))
     }

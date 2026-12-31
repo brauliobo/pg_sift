@@ -6,7 +6,7 @@ use sift_pg_core::sys::runtime::quarantine::QuarState;
 host_table! {
 engine EngineHost;
 rs_unsafe fn isolation_uses_xact_snapshot() -> bool;
-rs_safe fn direct_stor_op(rel: *mut sift_abi::HostRel) -> Result<u16, sift_host::SiftError>;
+rs_safe fn direct_stor_op(rel: &sift_abi::HostRel) -> Result<u16, sift_host::SiftError>;
 rs_safe fn emit_pg_msg(
     elevel: i64,
     msg: &str,
