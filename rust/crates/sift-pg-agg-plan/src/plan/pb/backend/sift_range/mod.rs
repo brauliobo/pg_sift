@@ -494,11 +494,7 @@ pub fn nulled_placeholder(
     placeholder: *mut sift_abi::PgNode,
     root: *mut sift_abi::HostPlannerInfo,
 ) -> Result<u64, SiftError> {
-    crate::plan::host::invoke::bool_ptr_ptr(
-        sift_agg_nulled_placeholder as *mut sift_abi::PgNode,
-        placeholder,
-        root.cast(),
-    )
+    sift_agg_nulled_placeholder(placeholder.cast(), root.cast()).map(u64::from)
 }
 pub fn stored_source(
     root: *mut sift_abi::HostPlannerInfo,

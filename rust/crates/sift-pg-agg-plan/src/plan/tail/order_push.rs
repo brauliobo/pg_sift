@@ -8,8 +8,8 @@ use crate::plan::bridge::pg::{
     tag_of,
 };
 use crate::plan::host::client::read;
+use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::join::pg::u64_p;
 use crate::plan::pb::exports::sift_shared_flatten_join_vars;
 use core::ffi::c_void;
@@ -136,11 +136,7 @@ pub(crate) fn shared_reduce_build_impl(
                 if (nodes::rte(frte)[0] & 0xFF) == 4 {
                     for rtf in list_ptrs(crate::pg::u64_const::<sift_abi::PgNode>(nodes::rte_join(frte)[1])) {
                         let fe = nodes::range_function(rtf)[0];
-                        let nf = invoke::ptr_ptr_ptr(
-                            sift_shared_flatten_join_vars as *mut sift_abi::PgNode,
-                            fe,
-                            orig_rt.cast(),
-                        )?;
+                        let nf = sift_shared_flatten_join_vars(fe.cast(), orig_rt.cast())?;
                         set::range_function(rtf, nf);
                     }
                 }

@@ -504,7 +504,7 @@ pub fn dim_join_paths(
         .map(|p| p.cast::<sift_abi::PgNode>())?)
 }
 pub fn is_lateral_arm_case(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(crate::plan::host::invoke::bool_ptr_ptr(sift_agg_is_lateral_arm_case as *mut PgNode, a, b)?)
+    Ok(u64::from(sift_agg_is_lateral_arm_case(a.cast(), b.cast())?))
 }
 pub fn group_exprs_of(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     crate::plan::pb::core::group_exprs_of_rs(a.cast())

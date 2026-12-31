@@ -117,11 +117,7 @@ fn path_build_ext(_op: u32, a: u64, b: u64, c: u64, d: i32, in_u64: &[u64], _i: 
             let a2 = nodes::path_children(b_p.cast());
             let groups = f64::from_bits(a2[1]).max(1.0);
             let sub_rows = f64::from_bits(read::path_rows(crate::pg::node_ptr(a2[0])));
-            let cost = f64::from_bits(invoke::f64_ptr_f64(
-                sift_agg_distinct_sort_cost as *mut sift_abi::PgNode,
-                a_p,
-                (sub_rows / groups).to_bits(),
-            )?);
+            let cost = sift_agg_distinct_sort_cost(a_p.cast(), sub_rows / groups)?;
             let p1 = nodes::path_cost(b_p.cast());
             let ns = f64::from_bits(p1[1]) + cost;
             let nt = f64::from_bits(p1[2]) + groups * cost;

@@ -768,12 +768,7 @@ pub unsafe extern "C" fn sift_agg_one_table(s: *const c_void) -> bool {
     unsafe { run_pg(false, || run_one_table_fn(s as *mut sift_abi::PgNode)) }
 }
 
-pub unsafe extern "C" fn sift_agg_flat_decorrelate(q: *mut c_void) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            let mut host = PlIrHost;
-            run_flat_decorrelate(&mut host, PgPtr::new(q.cast()), |h, rte| h.rte_info(rte).relid)
-        })
-    }
+pub fn sift_agg_flat_decorrelate(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
+    let mut host = PlIrHost;
+    run_flat_decorrelate(&mut host, PgPtr::new(q.cast()), |h, rte| h.rte_info(rte).relid)
 }

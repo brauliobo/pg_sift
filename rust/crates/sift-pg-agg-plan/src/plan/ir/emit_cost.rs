@@ -375,19 +375,6 @@ pub(crate) fn star_pass_cost_impl(
         Ok(-1.0)
     }
 }
-pub unsafe extern "C" fn sift_agg_star_pass_cost(
-    x: *const CSiftAggExt,
-    children: *mut PgList,
-    scan: f64,
-    passes: *mut f64,
-) -> f64 {
-    let mut out_cost = -1.0f64;
-    pg_call(|| {
-        out_cost = star_pass_cost_impl(x, children, scan, passes)?;
-        Ok(())
-    });
-    out_cost
-}
 /* ---- 4. Rank Sort Plan Rewriter ---- */
 fn rank_sort_ok(
     srt: *const sift_abi::PgNode,

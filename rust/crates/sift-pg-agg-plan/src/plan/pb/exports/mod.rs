@@ -118,13 +118,13 @@ pub unsafe extern "C" fn sift_agg_note_preagg_used(oid: u32) {
 pub unsafe extern "C" fn sift_agg_cut_desc(b: *mut sift_abi::PgNode, a: *mut sift_abi::PgNode) {
     planner_entry(|| crate::plan::pb::misc::cut_desc_rs(b.cast(), a.cast_const().cast()))
 }
-pub unsafe extern "C" fn sift_hybrid_par_shape_ok(
+pub fn sift_hybrid_par_shape_ok(
     r: *mut sift_abi::PgNode,
     l: *mut sift_abi::HostRelOptInfo,
     t: *mut sift_abi::PgNode,
     fa: bool,
-) -> bool {
-    (planner_entry(|| misc_plan::export_hybrid_par_shape_ok(r.cast(), l, t.cast(), fa))) != 0
+) -> Result<bool, sift_host::SiftError> {
+    misc_plan::export_hybrid_par_shape_ok(r.cast(), l, t.cast(), fa).map(|v| v != 0)
 }
 pub unsafe extern "C" fn sift_text_qual_of(
     cl: *mut sift_abi::PgNode,
@@ -150,13 +150,13 @@ pub unsafe extern "C" fn sift_scope_memo_evict_oldest(ctx: *mut sift_abi::PgNode
 pub unsafe extern "C" fn sift_scope_memo_register(reg: *mut sift_abi::PgNode, k: *mut sift_abi::PgNode) {
     planner_entry(|| crate::plan::pb::misc::scope_memo_register_rs(reg.cast(), k.cast_const().cast()))
 }
-pub unsafe extern "C" fn sift_agg_union_day_shifts(
+pub fn sift_agg_union_day_shifts(
     e: *mut sift_abi::PgNode,
     n: c_int,
     s: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
-) -> bool {
-    (planner_entry(|| misc_plan::union_day_shifts_rs(e.cast(), n, s.cast(), b.cast()).map(u64::from))) != 0
+) -> Result<bool, sift_host::SiftError> {
+    misc_plan::union_day_shifts_rs(e.cast(), n, s.cast(), b.cast())
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_place_date_shift_key(
@@ -177,14 +177,14 @@ pub unsafe extern "C" fn sift_agg_agg_kind(a: *mut c_void, k: *mut c_void) -> bo
 pub unsafe extern "C" fn sift_agg_kind_takes(k: u32, t: u32) -> bool {
     (planner_entry(|| rules_cte::export_agg_kind_takes(k, t))) != 0
 }
-pub unsafe extern "C" fn sift_agg_kind_takes_col(a: *mut sift_abi::PgNode, c: bool) -> bool {
-    (planner_entry(|| rules_cte::export_agg_kind_takes_col(a.cast(), c))) != 0
+pub fn sift_agg_kind_takes_col(a: *mut sift_abi::PgNode, c: bool) -> Result<bool, sift_host::SiftError> {
+    rules_cte::export_agg_kind_takes_col(a.cast(), c).map(|v| v != 0)
 }
-pub unsafe extern "C" fn sift_shared_flatten_join_vars(
+pub fn sift_shared_flatten_join_vars(
     n: *mut sift_abi::PgNode,
     rt: *mut sift_abi::PgNode,
-) -> *mut sift_abi::PgNode {
-    planner_entry(|| rules_cte::export_shared_flatten_vars(n.cast(), rt.cast())).cast()
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    rules_cte::export_shared_flatten_vars(n.cast(), rt.cast()).map(|p| p.cast())
 }
 pub unsafe extern "C" fn sift_agg_const_array_len(e: *mut sift_abi::PgNode) -> u32 {
     (planner_entry(|| card_prune::export_const_array_len(e.cast()))) as u32

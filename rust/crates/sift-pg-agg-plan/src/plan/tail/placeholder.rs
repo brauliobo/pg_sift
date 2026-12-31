@@ -365,19 +365,15 @@ pub unsafe fn sift_agg_cte_drop_restated_at(sl: *mut PgNode, ctes: *mut PgNode, 
 pub unsafe extern "C" fn sift_agg_cte_drop_restated(sl: *mut c_void, ctes: *mut c_void) -> bool {
     unsafe { sift_agg_cte_drop_restated_at(sl.cast(), ctes.cast(), 2) }
 }
-pub unsafe extern "C" fn sift_agg_cte_lineage_rewrite(q: *mut c_void) -> bool {
-    unsafe {
-        run_pg(false, || {
-            let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(5, &host, &[(q) as usize as u64], &mut out)?;
-            Ok(out[0] != 0)
-        })
-    }
+pub fn sift_agg_cte_lineage_rewrite(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
+    let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
+    let mut out = [0u64; 2];
+    run_plan_tail_entry(5, &host, &[(q) as usize as u64], &mut out)?;
+    Ok(out[0] != 0)
 }
-pub unsafe extern "C" fn sift_agg_union_partials(q: *mut c_void) -> bool {
+pub fn sift_agg_union_partials(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
     if q.is_null() || (nodes::query(q.cast())[0] & 1) == 0 {
-        return false;
+        return Ok(false);
     }
-    unsafe { run_pg(false, || PlanRestHost::run_query_entry(1, &up_ext_dispatch, q.cast())) }
+    PlanRestHost::run_query_entry(1, &up_ext_dispatch, q.cast())
 }

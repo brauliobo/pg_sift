@@ -2,7 +2,7 @@
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::bridge::pg::{
     copy_node, copy_object, list_first, list_make1, list_make2, make_ands_explicit, make_string_node, make_tlist_entry,
-    pstrdup_bytes, run_pg,
+    pstrdup_bytes,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::host::client::read;
@@ -98,47 +98,43 @@ fn make_key_array_saop(
     set::sublink_location(arr, (-1i64) as u64);
     crate::plan::bridge::pg::make_saop_node(opno, inputcollid, copy_object(key)?, arr)
 }
-pub unsafe extern "C" fn sift_agg_key_push(q: *mut c_void) -> bool {
-    unsafe {
-        run_pg(false, || {
-            let host = PtRestHost::new(&|op, a, b, c, d, in_u64, _| {
-                let mut out = [0u64; 4];
-                if op == 1 {
-                    out[0] = key_sublink_impl(
-                        a,
-                        crate::pg::node_ptr(b),
-                        c as u32,
-                        crate::pg::node_ptr(in_u64[0]),
-                        crate::pg::node_ptr(in_u64[1]),
-                        crate::pg::node_ptr(in_u64[2]),
-                        crate::pg::node_ptr(in_u64[3]),
-                    )?;
-                } else if op == 2 {
-                    let bp = crate::pg::node_ptr(b);
-                    let qp = read::query_rteperminfos(crate::pg::node_ptr(a)).cast::<c_void>();
-                    let perms = if d == 1 {
-                        copy_node(qp.cast())?
-                    } else if nodes::rte(bp)[3] == 0 {
-                        ptr::null_mut()
-                    } else {
-                        (list_make1(copy_node(throwing::permissions(qp.cast(), bp)?)?)?).cast()
-                    };
-                    out[0] = make_key_array_saop(
-                        bp,
-                        perms,
-                        c as u32,
-                        crate::pg::node_ptr(in_u64[0]),
-                        crate::pg::node_ptr(in_u64[1]),
-                        in_u64[2] as u32,
-                        in_u64[3] as u32,
-                        crate::pg::node_ptr(in_u64[4]),
-                    )?;
-                }
-                Ok(out)
-            });
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(9, &host, &[u64_p(q)], &mut out)?;
-            Ok(out[0] != 0)
-        })
-    }
+pub fn sift_agg_key_push(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
+    let host = PtRestHost::new(&|op, a, b, c, d, in_u64, _| {
+        let mut out = [0u64; 4];
+        if op == 1 {
+            out[0] = key_sublink_impl(
+                a,
+                crate::pg::node_ptr(b),
+                c as u32,
+                crate::pg::node_ptr(in_u64[0]),
+                crate::pg::node_ptr(in_u64[1]),
+                crate::pg::node_ptr(in_u64[2]),
+                crate::pg::node_ptr(in_u64[3]),
+            )?;
+        } else if op == 2 {
+            let bp = crate::pg::node_ptr(b);
+            let qp = read::query_rteperminfos(crate::pg::node_ptr(a)).cast::<c_void>();
+            let perms = if d == 1 {
+                copy_node(qp.cast())?
+            } else if nodes::rte(bp)[3] == 0 {
+                ptr::null_mut()
+            } else {
+                (list_make1(copy_node(throwing::permissions(qp.cast(), bp)?)?)?).cast()
+            };
+            out[0] = make_key_array_saop(
+                bp,
+                perms,
+                c as u32,
+                crate::pg::node_ptr(in_u64[0]),
+                crate::pg::node_ptr(in_u64[1]),
+                in_u64[2] as u32,
+                in_u64[3] as u32,
+                crate::pg::node_ptr(in_u64[4]),
+            )?;
+        }
+        Ok(out)
+    });
+    let mut out = [0u64; 2];
+    run_plan_tail_entry(9, &host, &[u64_p(q)], &mut out)?;
+    Ok(out[0] != 0)
 }

@@ -243,8 +243,8 @@ pub fn exec_reset_res(spec_ptr: *const CSiftAggSpec) -> Result<(), SiftError> {
     Ok(())
 }
 
-pub unsafe extern "C" fn sift_agg_exec_reset(spec: *const CSiftAggSpec) {
-    rs_void(|| exec_reset_res(spec));
+pub fn sift_agg_exec_reset(spec: *const CSiftAggSpec) -> Result<(), sift_host::SiftError> {
+    exec_reset_res(spec)
 }
 
 pub unsafe extern "C" fn sift_agg_exec_context(spec: *const CSiftAggSpec) -> *mut c_void {

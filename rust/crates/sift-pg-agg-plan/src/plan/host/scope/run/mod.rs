@@ -448,15 +448,10 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
             };
             let mut rtype: u32 = 0;
             let ok = if a.mode == 0 {
-                crate::plan::host::invoke::bool_ptr_ptr_bool_ptr_ptr(
-                    sift_agg_derive_of as *mut sift_abi::PgNode,
-                    (&raw const rs) as *mut sift_abi::PgNode,
-                    a.context.cast(),
-                    u64::from(a.flags != 0),
-                    a.input.cast(),
-                    (&raw mut rtype).cast(),
-                )? != 0
-                    && (xs.is_null() || un || derive_vec_typed(unsafe { &*a.input.cast() }))
+                let input = unsafe { a.input.cast::<sift_pg_agg_abi::core_expr_str::CSiftAggDerive>().as_mut() };
+                let derived = sift_agg_derive_of((&raw const rs).cast(), a.context.cast(), a.flags != 0, input)?;
+                rtype = derived.unwrap_or(0);
+                derived.is_some() && (xs.is_null() || un || derive_vec_typed(unsafe { &*a.input.cast() }))
             } else {
                 let sp = fd_addr(p.cast(), FD_AGGPLAN_SPEC);
                 let pgx = fd_addr(sp, FD_SIFTAGGSPEC_PGEXPR);

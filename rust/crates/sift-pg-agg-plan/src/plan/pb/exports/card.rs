@@ -27,8 +27,8 @@ pub unsafe extern "C" fn sift_agg_quals_sel(
 ) -> f64 {
     planner_entry(|| crate::plan::pb::cost_scan::quals_sel_rs(r, q.cast(), vr))
 }
-pub unsafe extern "C" fn sift_agg_distinct_sort_cost(r: *mut sift_abi::PgNode, g: f64) -> f64 {
-    planner_entry(|| crate::plan::pb::cost_scan::distinct_sort_cost_rs(r.cast(), g))
+pub fn sift_agg_distinct_sort_cost(r: *mut sift_abi::PgNode, g: f64) -> Result<f64, sift_host::SiftError> {
+    crate::plan::pb::cost_scan::distinct_sort_cost_rs(r.cast(), g)
 }
 pub unsafe extern "C" fn sift_agg_open_cost(
     r: *mut sift_abi::PgNode,

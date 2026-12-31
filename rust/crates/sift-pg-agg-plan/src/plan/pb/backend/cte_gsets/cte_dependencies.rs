@@ -147,13 +147,10 @@ pub(crate) fn prepare_filters(
 ) -> Result<(), sift_host::SiftError> {
     let km = crate::plan::cte::exports::prepare_filters_impl(query, true)?;
     fd_set_ptr(walk, FD_CTEWALK_KEEP_MATERIALIZED, km);
-    let uc = crate::plan::host::invoke::bool_ptr_ptr_ptr(
-        sift_agg_union_cte_collapse as *mut sift_abi::PgNode,
-        query,
-        fd_addr(walk, FD_CTEWALK_UNION_RAISING_RELS),
-        fd_addr(walk, FD_CTEWALK_UNION_EXACT_BOUNDED),
-    )?;
-    fd_set(walk, FD_CTEWALK_UNION_COLLAPSED, uc);
+    let (collapsed, raising_rels, exact) = crate::plan::rewrites::union_collapse::union_cte_collapse(query)?;
+    fd_set_ptr(walk, FD_CTEWALK_UNION_RAISING_RELS, raising_rels);
+    fd_set(walk, FD_CTEWALK_UNION_EXACT_BOUNDED, u64::from(exact));
+    fd_set(walk, FD_CTEWALK_UNION_COLLAPSED, u64::from(collapsed));
     Ok(())
 }
 pub(crate) fn values_rows(

@@ -29,7 +29,6 @@ use core::{mem, ptr};
 use sift_abi::pg::{DATEOID, INTERVALOID};
 use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
-use sift_pg_base::guard;
 use sift_plan_ir::pg_ast::PgPtr;
 use sift_plan_ir::union_collapse::{
     BranchQualInput, CollapseMode, CommonQualFlags, MergeArmColFlags, MergeColStrategy, ParsedArmBranch,
@@ -437,13 +436,12 @@ impl UnionCollapseHost for PlIrHost {
                 let mut eptrs: Vec<*mut sift_abi::PgNode> = exprs.iter().map(|&e| e).collect();
                 let mut tmp: Vec<*mut sift_abi::PgNode> = vec![ptr::null_mut(); arms.len()];
                 let mut base_p: *mut sift_abi::PgNode = ptr::null_mut();
-                day_shift = invoke::bool_ptr_int_ptr_ptr(
-                    sift_agg_union_day_shifts as *mut sift_abi::PgNode,
+                day_shift = sift_agg_union_day_shifts(
                     eptrs.as_mut_ptr().cast(),
-                    arms.len() as u64,
+                    arms.len() as i32,
                     tmp.as_mut_ptr().cast(),
                     (&raw mut base_p).cast(),
-                )? != 0;
+                )?;
                 let (mut wrap, mut base) = (ptr::null_mut::<sift_abi::PgNode>(), ptr::null_mut::<sift_abi::PgNode>());
                 if !day_shift {
                     for (i, &e) in exprs.iter().enumerate() {
@@ -587,22 +585,12 @@ fn check_unsafe_union_scan(
     Ok(check_unsafe_union_scan(crate::pg::node_ptr(p0[0]), rtable, relations, baseline)?
         || check_unsafe_union_scan(crate::pg::node_ptr(p0[1]), rtable, relations, baseline)?)
 }
-pub unsafe extern "C" fn sift_agg_union_cte_collapse(
-    parse: *mut c_void,
-    raising_rels: *mut *mut c_void,
-    exact_safe: *mut bool,
-) -> bool {
-    unsafe {
-        run_pg(false, || {
-            let mut host = PlIrHost;
-            let (changed, rels, ex) = run_union_cte_collapse(&mut host, PgPtr::new(parse.cast()))?;
-            if !raising_rels.is_null() {
-                *raising_rels = rels.raw.cast();
-            }
-            guard::write_opt(exact_safe, ex);
-            Ok(changed)
-        })
-    }
+/// Whether `parse` changed, the relations whose conditions may raise, and whether every bound is exact.
+pub fn union_cte_collapse(
+    parse: *mut sift_abi::PgNode,
+) -> Result<(bool, *mut sift_abi::PgNode, bool), sift_host::SiftError> {
+    let (changed, rels, exact) = run_union_cte_collapse(&mut PlIrHost, PgPtr::new(parse.cast()))?;
+    Ok((changed, rels.raw.cast(), exact))
 }
 pub unsafe fn sift_agg_union_scans_safe(stmt: *const c_void, relations: *const c_void, baseline: bool) -> bool {
     if relations.is_null() {

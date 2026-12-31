@@ -597,7 +597,7 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
                         0
                     }
                     10 => {
-                        invoke::void_ptr(sift_agg_exec_reset as *mut PgNode, p0.cast())?;
+                        sift_agg_exec_reset(p0.cast())?;
                         0
                     }
                     11 => {

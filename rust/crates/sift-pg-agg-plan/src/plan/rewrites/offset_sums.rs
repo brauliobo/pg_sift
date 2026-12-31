@@ -261,7 +261,7 @@ fn rw_ext_dispatch(
         612 => {
             if let Some(rc) = rc
                 && !rc.d_out.is_null()
-                && invoke::bool_ptr_ptr_ptr(sift_vn_derive_of as *mut PgNode, a_p, b_p, rc.d_out.cast())? != 0
+                && sift_vn_derive_of(a_p.cast(), b_p.cast(), rc.d_out.cast())?
             {
                 unsafe { (*rc.d_out).kind = SVD_NUM_EXPR };
                 out[0] = 1;
@@ -340,39 +340,28 @@ pub fn date_trunc_bin_impl(
     }
     Ok((true, out[1] as i64, out[2] != 0))
 }
-pub unsafe extern "C" fn sift_agg_distinct_key_of_row(a: *const c_void, rel: *const c_void) -> bool {
-    unsafe { run_pg(false, || distinct_key_of_row_impl(a.cast(), rel.cast())) }
+pub fn sift_agg_distinct_key_of_row(a: *const c_void, rel: *const c_void) -> Result<bool, sift_host::SiftError> {
+    distinct_key_of_row_impl(a.cast(), rel.cast())
 }
-pub unsafe extern "C" fn sift_agg_derive_of(
+pub fn sift_agg_derive_of(
     rs: *const c_void,
     e: *const c_void,
     key: bool,
-    d: *mut CSiftAggDerive,
-    restype: *mut u32,
-) -> bool {
-    unsafe {
-        run_pg(false, || {
-            if !d.is_null() {
-                *d = FromZeros::new_zeroed();
-            }
-            let mut rc = RwState { src_out: ptr::null_mut(), d_out: d };
-            let mut out = [0u64; 2];
-            if run_rw(
-                13,
-                Some(&mut rc),
-                &[(rs.cast_mut()) as usize as u64, (e.cast_mut()) as usize as u64, u64::from(key)],
-                &mut out,
-            )?
-            .is_null()
-            {
-                return Ok(false);
-            }
-            if !restype.is_null() {
-                *restype = out[1] as u32;
-            }
-            Ok(true)
-        })
-    }
+    d: Option<&mut CSiftAggDerive>,
+) -> Result<Option<u32>, sift_host::SiftError> {
+    let d_out = d.map_or(ptr::null_mut(), |d| {
+        *d = FromZeros::new_zeroed();
+        ptr::from_mut(d)
+    });
+    let mut rc = RwState { src_out: ptr::null_mut(), d_out };
+    let mut out = [0u64; 2];
+    let derived = run_rw(
+        13,
+        Some(&mut rc),
+        &[(rs.cast_mut()) as usize as u64, (e.cast_mut()) as usize as u64, u64::from(key)],
+        &mut out,
+    )?;
+    Ok((!derived.is_null()).then_some(out[1] as u32))
 }
 pub unsafe extern "C" fn sift_agg_derive_pack(ints: *mut c_void, s: *const CSiftAggSpec) -> *mut c_void {
     unsafe {

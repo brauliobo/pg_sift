@@ -147,7 +147,7 @@ pub(crate) fn join_passes(
             pg::list1(orc)
         } else {
             let nt = make_null_test(pg::ast_copy(dc)?, 1)?;
-            let q = crate::plan::host::invoke::ptr_ptr_ptr(sift_agg_index_qual as *mut sift_abi::PgNode, p, nt)?;
+            let q = sift_agg_index_qual(p.cast(), nt.cast())?.cast::<sift_abi::PgNode>();
             if !q.is_null() { pg::list2(orc, q) } else { Ok(ptr::null_mut()) }
         }
     } else if ps == 5 {
@@ -155,7 +155,7 @@ pub(crate) fn join_passes(
         fd_set(p, FD_AGGPLAN_IN_FILTER, 1);
         let q = if nb {
             let nt = make_null_test(pg::ast_copy(dc)?, 0)?;
-            crate::plan::host::invoke::ptr_ptr_ptr(sift_agg_index_qual as *mut sift_abi::PgNode, p, nt)?
+            sift_agg_index_qual(p.cast(), nt.cast())?.cast::<sift_abi::PgNode>()
         } else {
             ptr::null_mut()
         };

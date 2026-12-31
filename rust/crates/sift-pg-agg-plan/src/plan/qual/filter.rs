@@ -228,8 +228,8 @@ pub unsafe extern "C" fn sift_agg_doc_present_var(
         .cast()
     }
 }
-pub unsafe extern "C" fn sift_agg_index_qual(p: *mut CAggPlan, clause: *mut c_void) -> *mut c_void {
-    unsafe { run_pg(ptr::null_mut(), || (index_qual_impl(p, (clause) as usize as u64)).map(|p| p.cast())) }
+pub fn sift_agg_index_qual(p: *mut CAggPlan, clause: *mut c_void) -> Result<*mut c_void, sift_host::SiftError> {
+    (index_qual_impl(p, (clause) as usize as u64)).map(|p| p.cast())
 }
 pub(crate) fn guarded_qual_impl(
     root: *mut sift_abi::HostPlannerInfo,

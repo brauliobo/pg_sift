@@ -626,27 +626,19 @@ fn build_values_and_join_rs(
     set::join_quals(join, on_eq);
     Ok([rte_val as usize as u64, rte_sub as usize as u64, rte_join as usize as u64, join as usize as u64])
 }
-pub unsafe extern "C" fn sift_agg_mark_join_unnest(q: *mut c_void, apply: bool) -> bool {
-    unsafe {
-        run_pg(false, || {
-            let host = PtRestHost::new(&|op, a, b, c, _, in_u64, _| {
-                if op == 1 { unnest_left_join_impl(crate::pg::node_ptr(a), b, c != 0, in_u64) } else { Ok([0; 4]) }
-            });
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(10, &host, &[(q) as usize as u64, u64::from(apply)], &mut out)?;
-            Ok(out[0] != 0)
-        })
-    }
+pub fn sift_agg_mark_join_unnest(q: *mut c_void, apply: bool) -> Result<bool, sift_host::SiftError> {
+    let host = PtRestHost::new(&|op, a, b, c, _, in_u64, _| {
+        if op == 1 { unnest_left_join_impl(crate::pg::node_ptr(a), b, c != 0, in_u64) } else { Ok([0; 4]) }
+    });
+    let mut out = [0u64; 2];
+    run_plan_tail_entry(10, &host, &[(q) as usize as u64, u64::from(apply)], &mut out)?;
+    Ok(out[0] != 0)
 }
-pub unsafe extern "C" fn sift_agg_distinct_tests(d: *const c_void) -> *mut c_void {
-    unsafe {
-        run_pg(ptr::null_mut(), || {
-            let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(12, &host, &[(d.cast_mut()) as usize as u64], &mut out)?;
-            Ok(crate::pg::node_ptr(out[0]).cast())
-        })
-    }
+pub fn sift_agg_distinct_tests(d: *const c_void) -> Result<*mut c_void, sift_host::SiftError> {
+    let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
+    let mut out = [0u64; 2];
+    run_plan_tail_entry(12, &host, &[(d.cast_mut()) as usize as u64], &mut out)?;
+    Ok(crate::pg::node_ptr(out[0]).cast())
 }
 pub unsafe fn sift_agg_normalize_or_membership(q: *mut c_void) {
     if !unsafe { crate::plan::bridge::ast_helpers::sift_agg_query_has_or(q.cast_const().cast()) } {

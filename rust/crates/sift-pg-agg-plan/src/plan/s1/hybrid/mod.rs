@@ -59,13 +59,7 @@ pub fn plan_shape(
     let mut out = [0u64; 4];
     let ok = (sub == 0 || planner::pg_try(|| unsafe { sift_agg_plan_shape(a0, a1, a2) })?)
         && !a3.is_null()
-        && invoke::bool_ptr_ptr_ptr_bool(
-            sift_hybrid_par_shape_ok as *mut sift_abi::PgNode,
-            a0,
-            a1,
-            a3,
-            u64::from(sub != 0),
-        )? != 0;
+        && sift_hybrid_par_shape_ok(a0.cast(), a1.cast(), a3.cast(), sub != 0)?;
     out[1] = (invoke::ptr_ptr_ptr(score_exprs as *mut sift_abi::PgNode, a0, a1)?) as usize as u64;
     let relid = fd_get(a1, FD_RELOPTINFO_RELID);
     let il = fd_get(a1, FD_RELOPTINFO_INDEXLIST);

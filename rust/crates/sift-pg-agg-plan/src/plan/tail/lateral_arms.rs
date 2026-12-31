@@ -314,12 +314,7 @@ fn lu_ext_dispatch(
             for &m in in_i32 {
                 r = bms_add_member(r.cast(), m)?.cast();
             }
-            out[0] = invoke::bool_ptr_u32_ptr(
-                sift_agg_lateral_raising_ok as *mut sift_abi::PgNode,
-                a,
-                c as u32 as u64,
-                r.cast(),
-            )?;
+            out[0] = u64::from(sift_agg_lateral_raising_ok(a.cast(), (c as u32 as u64) as u32, r.cast())?);
             bms_free(r.cast())?;
         }
         208 => {
@@ -442,20 +437,20 @@ fn enter_lateral<const N: usize>(entry: u32, handles: [u64; N]) -> Result<bool, 
     dispatch_entry(entry, &host, &handles, &mut out)?;
     Ok(out[0] != 0)
 }
-pub unsafe extern "C" fn sift_agg_lateral_union(q: *mut c_void) -> bool {
+pub fn sift_agg_lateral_union(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
     if q.is_null() || (nodes::query(q.cast())[0] & 1) == 0 {
-        return false;
+        return Ok(false);
     }
-    unsafe { run_pg(false, || enter_lateral(2, [u64_p(q)])) }
+    enter_lateral(2, [u64_p(q)])
 }
-pub unsafe extern "C" fn sift_agg_is_lateral_arm_case(
+pub fn sift_agg_is_lateral_arm_case(
     root: *const sift_abi::HostPlannerInfo,
     cx: *const c_void,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     if root.is_null() || cx.is_null() {
-        return false;
+        return Ok(false);
     }
-    unsafe { run_pg(false, || enter_lateral(3, [u64_p(root), u64_p(cx)])) }
+    enter_lateral(3, [u64_p(root), u64_p(cx)])
 }
 pub unsafe extern "C" fn sift_agg_short_mutator(
     n: *mut c_void,

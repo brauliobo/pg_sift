@@ -54,13 +54,13 @@ pub unsafe extern "C" fn sift_agg_plan_json_vars(
 ) -> *mut sift_abi::PgNode {
     planner_entry(|| Ok(plan_json_vars_or_test_rs(p, (e) as usize as u64, v, false)? as *mut _))
 }
-pub unsafe extern "C" fn sift_agg_plan_read_column(
+pub fn sift_agg_plan_read_column(
     p: *mut sift_abi::PgNode,
     e: *mut sift_abi::PgNode,
     n: bool,
     o: *mut sift_abi::PgNode,
-) -> bool {
-    planner_entry(|| plan_read_column_rs(p, e, n, o))
+) -> Result<bool, sift_host::SiftError> {
+    plan_read_column_rs(p, e, n, o)
 }
 pub unsafe extern "C" fn sift_agg_plan_table(p: *mut sift_abi::PgNode, r: u32) -> bool {
     planner_entry(|| plan_table_rs(p, r))
@@ -82,12 +82,12 @@ pub unsafe fn sift_agg_inline_laterals(q: *mut sift_abi::PgNode) -> bool {
 pub unsafe fn sift_agg_inline_mappings(q: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| lateral_inline_mappings_rs((q) as usize as u64))
 }
-pub unsafe extern "C" fn sift_agg_lateral_raising_ok(
+pub fn sift_agg_lateral_raising_ok(
     q: *mut sift_abi::PgNode,
     rti: u32,
     r: *mut sift_abi::PgNode,
-) -> bool {
-    planner_entry(|| lateral_raising_ok_rs((q) as usize as u64, rti, r))
+) -> Result<bool, sift_host::SiftError> {
+    lateral_raising_ok_rs((q) as usize as u64, rti, r)
 }
 pub unsafe fn sift_agg_place_dimension_unnests(q: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| lateral_place_dimension_unnests_rs((q) as usize as u64))

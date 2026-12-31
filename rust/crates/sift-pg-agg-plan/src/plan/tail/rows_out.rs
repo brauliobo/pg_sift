@@ -28,10 +28,9 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::pg::{
     bms_add_member, bms_copy, bms_is_empty, bms_is_member, bms_is_subset, bms_make_singleton, copy_node, copy_object,
     expr_kids, expr_type_mod_coll, lappend, lappend_oid, list_len, list_nth, list_ptrs, make_tlist_entry, make_var,
-    palloc, run_pg, tag_of, tlist_add,
+    palloc, tag_of, tlist_add,
 };
 use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::SAGG_OUT_KEY;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
@@ -503,19 +502,17 @@ pub fn placeholder_key_impl(
 
 // ---- Exported C-ABI entrypoints ----
 
-pub unsafe extern "C" fn sift_agg_nulled_placeholder(n: *mut c_void, root: *mut sift_abi::HostPlannerInfo) -> bool {
+pub fn sift_agg_nulled_placeholder(
+    n: *mut c_void,
+    root: *mut sift_abi::HostPlannerInfo,
+) -> Result<bool, sift_host::SiftError> {
     if n.is_null() || root.is_null() || nodes::planner_params(root.cast())[1] == 0 {
-        return false;
+        return Ok(false);
     }
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(ptr::null_mut(), a, b, c, d, u));
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(20, &host, &[(n) as usize as u64, (root) as usize as u64], &mut out)?;
-            Ok(out[0] != 0)
-        })
-    }
+    let host = PtRestHost::new(&|_, a, b, c, d, u, _| ph_ext(ptr::null_mut(), a, b, c, d, u));
+    let mut out = [0u64; 2];
+    run_plan_tail_entry(20, &host, &[(n) as usize as u64, (root) as usize as u64], &mut out)?;
+    Ok(out[0] != 0)
 }
 
 pub(crate) fn placeholder_unwrap_impl(
@@ -548,31 +545,9 @@ pub(crate) fn placeholder_above_join(n: *mut sift_abi::PgNode) -> Result<*mut si
     Ok(crate::pg::node_ptr(out[0]))
 }
 
-pub unsafe extern "C" fn sift_agg_placeholder_values(
-    p: *mut CAggPlan,
-    n: *mut c_void,
-    out_n: *mut *mut c_void,
-) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            let (ok, res) = placeholder_values_impl(p, (n) as usize as u64)?;
-            if !out_n.is_null() {
-                *out_n = u2p(res);
-            }
-            Ok(ok)
-        })
-    }
-}
-
-pub unsafe extern "C" fn sift_agg_having_filter_push(q: *mut c_void) -> bool {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(false, || {
-            let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(3, &host, &[(q) as usize as u64], &mut out)?;
-            Ok(out[0] != 0)
-        })
-    }
+pub fn sift_agg_having_filter_push(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
+    let host = PtRestHost::new(&|_, _, _, _, _, _, _| Ok([0; 4]));
+    let mut out = [0u64; 2];
+    run_plan_tail_entry(3, &host, &[(q) as usize as u64], &mut out)?;
+    Ok(out[0] != 0)
 }

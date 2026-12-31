@@ -8,8 +8,7 @@ use crate::plan::abi::rewrite::{
     TAG_SUBQ_PATH,
 };
 use crate::plan::bridge::pg::{
-    lappend, list_concat_copy, list_copy, list_first, list_len, list_member, list_nth, list_ptrs, pg_equal, run_pg,
-    tag_of,
+    lappend, list_concat_copy, list_copy, list_first, list_len, list_member, list_nth, list_ptrs, pg_equal, tag_of,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::host::client::read;
@@ -434,20 +433,13 @@ pub fn order_paths_impl(root: *mut sift_abi::PgNode, out_rel: *mut sift_abi::PgN
     let _ = run_order_entry(25, &[(root) as usize as u64, (out_rel) as usize as u64])?;
     Ok(())
 }
-pub unsafe extern "C" fn sift_agg_order_push_paths(
+pub fn sift_agg_order_push_paths(
     root: *mut sift_abi::HostPlannerInfo,
     out_rel: *mut c_void,
     cp: *const c_void,
-) {
-    unsafe {
-        run_pg((), || {
-            let _ = run_order_entry(
-                26,
-                &[(root) as usize as u64, (out_rel) as usize as u64, (cp.cast_mut()) as usize as u64],
-            )?;
-            Ok(())
-        });
-    }
+) -> Result<(), SiftError> {
+    run_order_entry(26, &[root as usize as u64, out_rel as usize as u64, cp as usize as u64])?;
+    Ok(())
 }
 pub unsafe extern "C" fn sift_rs_pl_rest_order_pathlist(
     root: *mut sift_abi::HostPlannerInfo,

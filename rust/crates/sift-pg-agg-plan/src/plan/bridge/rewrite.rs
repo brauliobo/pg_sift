@@ -49,7 +49,7 @@ pub use crate::plan::cte::exports::{
 };
 pub use crate::plan::fuse::api::sift_agg_fuse_plan_paths;
 pub use crate::plan::host::rewrite::set;
-pub use crate::plan::ir::emit_cost::{sift_agg_plan_bound_scan, sift_agg_star_pass_cost};
+pub use crate::plan::ir::emit_cost::sift_agg_plan_bound_scan;
 pub use crate::plan::ir::extract_grain::{sift_agg_date_trunc_source, sift_agg_date_trunc_unit};
 pub use crate::plan::join::plan::lookup::sift_agg_lookup_paths;
 pub use crate::plan::node::datum::{sift_agg_key_generic, sift_agg_type_native};
@@ -78,8 +78,7 @@ pub use crate::plan::qual::exports::{
     sift_agg_json_doc_att, sift_agg_json_presence, sift_agg_qual_private_strategy, sift_agg_rel_leaves,
 };
 pub use crate::plan::s1::exports::{
-    sift_agg_pgexpr_vars, sift_vn_bind_agg, sift_vn_derive_of, sift_vn_filter_to_case, sift_vn_rewrite_aggs_opts,
-    sift_vn_rewrite_target_opts,
+    sift_agg_pgexpr_vars, sift_vn_derive_of, sift_vn_rewrite_aggs_opts, sift_vn_rewrite_target_opts,
 };
 pub use crate::plan::spill::ht::sift_genkey_supported;
 pub use crate::plan::unnest::elements_quals::sift_agg_unnest_elem_qual;

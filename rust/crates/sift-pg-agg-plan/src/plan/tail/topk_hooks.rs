@@ -489,23 +489,15 @@ pub unsafe fn sift_agg_subquery_ordered(
         });
     }
 }
-pub unsafe extern "C" fn sift_agg_invert_parents(q: *mut c_void) -> bool {
-    unsafe {
-        run_pg(false, || {
-            let host = PtRestHost::new(&pg_hooks_ext);
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(35, &host, &[(q) as usize as u64], &mut out)?;
-            Ok(out[0] != 0)
-        })
-    }
+pub fn sift_agg_invert_parents(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
+    let host = PtRestHost::new(&pg_hooks_ext);
+    let mut out = [0u64; 2];
+    run_plan_tail_entry(35, &host, &[(q) as usize as u64], &mut out)?;
+    Ok(out[0] != 0)
 }
-pub unsafe extern "C" fn sift_agg_distinct_key_presence(q: *mut c_void) -> bool {
-    unsafe {
-        run_pg(false, || {
-            let host = PtRestHost::new(&pg_hooks_ext);
-            let mut out = [0u64; 2];
-            run_plan_tail_entry(36, &host, &[(q) as usize as u64], &mut out)?;
-            Ok(out[0] != 0)
-        })
-    }
+pub fn sift_agg_distinct_key_presence(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
+    let host = PtRestHost::new(&pg_hooks_ext);
+    let mut out = [0u64; 2];
+    run_plan_tail_entry(36, &host, &[(q) as usize as u64], &mut out)?;
+    Ok(out[0] != 0)
 }

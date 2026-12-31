@@ -55,7 +55,6 @@ use crate::plan::pb::exports::{
 use crate::plan::rewrites::offset_sums::{
     affine_of_impl, count_counts_rows_impl, count_present_vars_impl, date_trunc_bin_impl, distinct_key_of_row_impl,
 };
-use crate::plan::s1::exports::{sift_vn_bind_agg, sift_vn_filter_to_case};
 use crate::plan::tail::key_push::compile_filter_impl;
 use crate::plan::tail::rows_out::placeholder_values_impl;
 use crate::plan::unnest::plan::sift_agg_unnest_filter_as_case;
@@ -407,11 +406,7 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
                     || (derived_ok
                         && (cols_api::derived_col_rs(p.cast(), arg, false, (&raw mut g.arg).cast())?
                             || cols_api::pg_derived_col_rs(p.cast(), arg, false, (&raw mut g.arg).cast())?)))
-                    && invoke::bool_ptr_bool(
-                        sift_agg_kind_takes_col as *mut sift_abi::PgNode,
-                        (&raw const g) as *mut sift_abi::PgNode,
-                        u64::from(check_pavg),
-                    )? != 0))
+                    && sift_agg_kind_takes_col((&raw const g).cast_mut().cast(), check_pavg)?))
             && !(agg_col_class(&g.arg) == SAGG_C_DATUM
                 && !(g.kind == SAGG_COUNT_DISTINCT && sift_dkey_datum_type(g.arg.typid)));
         unsafe { (*p).in_filter_case = prev_fc };
@@ -582,11 +577,11 @@ pub fn compile_aggs(p: *mut CAggPlan, e: *mut sift_abi::PgNode, order: i32) -> R
                     let q1 = nodes::grouping(parse.cast());
                     q1[0] != 0 && q1[1] == 0
                 };
-                let norm = invoke::ptr_ptr_bool(sift_vn_bind_agg as *mut sift_abi::PgNode, n, u64::from(nonempty))?;
+                let norm = crate::plan::expr::compile::sift_vn_bind_agg_rs(n, nonempty)?;
                 let (c0, c1) = if !norm.is_null() {
                     (norm, n)
                 } else {
-                    (n, invoke::ptr_ptr(sift_vn_filter_to_case as *mut sift_abi::PgNode, n)?)
+                    (n, crate::plan::expr::compile::sift_vn_filter_to_case_rs(n)?)
                 };
                 if !compile_agg_native_impl(p, c0)?
                     && (c1.is_null() || !compile_agg_native_impl(p, c1)?)

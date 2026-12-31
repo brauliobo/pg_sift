@@ -161,14 +161,7 @@ pub fn outputs_as_written_impl(p: *const CAggPlan, having: *mut sift_abi::PgNode
     let target = crate::pg::node_ptr(nodes::relation_target(ap.out.cast())[0]);
     let t_exprs = read::target_exprs(target).cast::<c_void>();
     Ok(unsafe { sift_agg_const_keys_as_written((p.cast_mut()).cast()) }.map(u64::from)? != 0
-        && pg_equal(
-            invoke::ptr_ptr_bool(
-                sift_vn_rewrite_target_opts as *mut sift_abi::PgNode,
-                target,
-                u64::from(!ap.no_rewrite),
-            )?,
-            t_exprs.cast(),
-        )?
+        && pg_equal(sift_vn_rewrite_target_opts(target.cast(), !ap.no_rewrite)?, t_exprs.cast())?
         && (ap.no_rewrite
             || having.is_null()
             || pg_equal(invoke::ptr_ptr_bool(sift_vn_rewrite_aggs_opts as *mut sift_abi::PgNode, having, 1)?, having)?))

@@ -158,7 +158,7 @@ pub fn order_push_paths(
     b: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    crate::plan::host::invoke::void_ptr_ptr_ptr(sift_agg_order_push_paths as *mut sift_abi::PgNode, a, b, value0)?;
+    sift_agg_order_push_paths(a.cast(), b.cast(), value0.cast())?;
     Ok(0)
 }
 pub fn plan_rows_scan_price(
@@ -241,7 +241,7 @@ pub fn order_end(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(0)
 }
 pub fn exec_reset(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    crate::plan::host::invoke::void_ptr(sift_agg_exec_reset as *mut sift_abi::PgNode, a)?;
+    sift_agg_exec_reset(a.cast())?;
     Ok(0)
 }
 pub fn source_enter(a: *mut sift_abi::PgNode, b: u64, value0: u64) -> Result<u64, SiftError> {

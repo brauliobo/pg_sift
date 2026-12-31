@@ -15,7 +15,7 @@ use crate::plan::host::fields::FD_SIFTORDEROPS_LEAD_ATT;
 use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, rewrite as nodes};
-use crate::plan::ir::emit_cost::{sift_agg_plan_bound_scan, sift_agg_star_pass_cost};
+use crate::plan::ir::emit_cost::sift_agg_plan_bound_scan;
 use crate::plan::pb::core::sift_agg_cold_share;
 use crate::plan::pb::cost_scan::sift_agg_topk_offset_cost;
 use crate::plan::rewrites::path_build::make_path_impl;
@@ -302,13 +302,7 @@ pub fn rows_add_impl(
 ) -> Result<(), SiftError> {
     let mut passes = 1.0f64;
     let (ext, out_rel) = unsafe { ((*p).spec.ext.cast::<c_void>(), (*p).out) };
-    let extra = f64::from_bits(invoke::f64_ptr_ptr_f64_ptr(
-        sift_agg_star_pass_cost as *mut sift_abi::PgNode,
-        ext.cast(),
-        dims,
-        scan.to_bits(),
-        (&raw mut passes).cast(),
-    )?);
+    let extra = crate::plan::ir::emit_cost::star_pass_cost_impl(ext.cast(), dims.cast(), scan, &raw mut passes)?;
     if extra >= 0.0 {
         let rp = rows_path(p, k, offered, scan, fed, dims, dims_startup + extra, dims_total + extra)?;
         let _ = catalog::add_path(out_rel.cast(), rp)?;

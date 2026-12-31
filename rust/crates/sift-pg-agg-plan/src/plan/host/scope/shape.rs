@@ -43,7 +43,7 @@ use crate::plan::star::columns;
 use crate::plan::tail::key_push::sift_agg_distinct_tests;
 use crate::plan::tail::lateral_arms::sift_agg_is_lateral_arm_case;
 use crate::plan::tail::placeholder::sift_agg_cte_drop_restated;
-use crate::plan::tail::rows_out::{placeholder_above_join, sift_agg_placeholder_values};
+use crate::plan::tail::rows_out::{placeholder_above_join, placeholder_values_impl};
 use crate::plan::unnest::elements::sift_agg_elem_reads_as_vars;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_vatt;
 use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
@@ -260,22 +260,11 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     let (ty, fl, kd, att) = (a.type_id as u32, a.flags as u32, a.kind as i32, a.attribute as i32);
                     a.action = unsafe { pg_try_call(|| u64::from(sift_agg_unique_key(ty, fl, kd, att, p0.cast()))) }?;
                 }
-                33 => {
-                    a.action = crate::plan::host::invoke::bool_ptr_ptr(
-                        sift_agg_is_lateral_arm_case as *mut PgNode,
-                        p0.cast(),
-                        p1.cast(),
-                    )?
-                }
+                33 => a.action = u64::from(sift_agg_is_lateral_arm_case(p0.cast(), p1.cast())?),
                 34 => {
-                    let mut out = ptr::null_mut::<PgNode>();
-                    a.action = crate::plan::host::invoke::bool_ptr_ptr_ptr(
-                        sift_agg_placeholder_values as *mut PgNode,
-                        p0.cast(),
-                        p1.cast(),
-                        (&raw mut out).cast(),
-                    )?;
-                    a.input = out.cast();
+                    let (ok, values) = placeholder_values_impl(p0.cast(), u64_p(p1))?;
+                    a.action = u64::from(ok);
+                    a.input = u2p(values).cast();
                 }
                 35 => a.root = u2p(crate::plan::tail::rows_out::below_join_strip_mut(p0.cast())?).cast(),
                 36 => a.root = crate::plan::tail::rows_out::placeholder_unwrap_impl(p0.cast(), p1.cast())?.cast(),
@@ -316,10 +305,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                         p3.cast(),
                     )?
                 }
-                52 => {
-                    a.root =
-                        (crate::plan::host::invoke::ptr_ptr(sift_agg_distinct_tests as *mut PgNode, p0.cast())?).cast()
-                }
+                52 => a.root = (sift_agg_distinct_tests(p0.cast())?.cast::<sift_abi::PgNode>()).cast(),
                 54 => a.root = single_rel_query_impl(p0.cast(), p1.cast(), u64_p(p2), p3.cast())?.cast(),
                 58 => a.action = unsafe { pg_try_call(|| u64::from(sift_text_bytes_equal((a.type_id) as u32))) }?,
                 59 => a.action = u64::from(crate::plan::node::datum::type_native(a.type_id as u32)?),
@@ -417,13 +403,7 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 let relid_i = read::relopt_relid(rl);
                 let ra = pg::planner_rte(rt.cast(), relid_i)?;
                 let rid = fd_get(ra.cast_const().cast(), FD_RANGETBLENTRY_RELID);
-                let mut ex = ptr::null_mut::<PgNode>();
-                crate::plan::host::invoke::bool_ptr_ptr_ptr(
-                    sift_agg_placeholder_values as *mut PgNode,
-                    p.cast(),
-                    wa,
-                    (&raw mut ex).cast(),
-                )?;
+                let ex: *mut PgNode = u2p(placeholder_values_impl(p.cast(), u64_p(wa))?.1).cast();
                 pg::ast_change_vars(ex.cast(), relid_i, 1, 0)?;
                 let dp = pg::deparse(ex.cast(), rid, 0, 0)?;
                 a.plan = dp.cast();

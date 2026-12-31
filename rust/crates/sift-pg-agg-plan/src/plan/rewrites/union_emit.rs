@@ -15,7 +15,7 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite::{catalog, set, throwing};
-use crate::plan::host::{fields, invoke, rewrite as nodes};
+use crate::plan::host::{fields, rewrite as nodes};
 use crate::plan::pb::exports::{sift_agg_make_date_pli, sift_agg_union_day_shifts};
 use crate::plan::rewrites::flat::make_join_expr;
 use core::ffi::c_void;
@@ -231,10 +231,9 @@ pub fn emit_collapsed_body_impl(
                 let mut eptrs: Vec<*mut PgNode> = exprs.iter().map(|&e| e).collect();
                 let mut sptrs: Vec<*mut PgNode> = vec![ptr::null_mut(); narms];
                 let mut base_p: *mut PgNode = ptr::null_mut();
-                let _ = invoke::bool_ptr_int_ptr_ptr(
-                    sift_agg_union_day_shifts as *mut PgNode,
+                sift_agg_union_day_shifts(
                     eptrs.as_mut_ptr().cast(),
-                    narms as u64,
+                    narms as i32,
                     sptrs.as_mut_ptr().cast(),
                     (&raw mut base_p).cast(),
                 )?;

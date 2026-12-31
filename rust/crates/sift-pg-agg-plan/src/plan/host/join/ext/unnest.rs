@@ -11,7 +11,7 @@ pub fn series_quals(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(unsafe { sift_agg_series_quals((a).cast()) }.map(u64::from)?)
 }
 pub fn series_cost(a: u64) -> Result<u64, SiftError> {
-    Ok(invoke::f64_f64(sift_agg_series_cost as *mut sift_abi::PgNode, a)?)
+    Ok(sift_agg_series_cost(f64::from_bits(a)).to_bits())
 }
 pub fn unnest_rte_joined(
     a: *mut sift_abi::PgNode,

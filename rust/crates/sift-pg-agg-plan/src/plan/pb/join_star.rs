@@ -31,7 +31,7 @@ const F_GEN_SERIES_I4_2: u64 = 1067;
 const F_GEN_SERIES_I4_3: u64 = 1066;
 const F_GEN_SERIES_I8_2: u64 = 1069;
 const F_GEN_SERIES_I8_3: u64 = 1068;
-pub extern "C" fn sift_agg_series_cost(pairs: f64) -> f64 {
+pub fn sift_agg_series_cost(pairs: f64) -> f64 {
     let gc = query::guc_costs();
     series_cost(pairs, gc.operator_cost)
 }

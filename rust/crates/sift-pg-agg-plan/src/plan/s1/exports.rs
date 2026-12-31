@@ -217,8 +217,8 @@ pub unsafe extern "C" fn sift_agg_pgexpr_of(
 pub unsafe extern "C" fn sift_agg_has_float_sum_avg(spec: *const c_void) -> bool {
     unsafe { s1_pg_call(false, || s1_expr::has_float_sum_avg(spec.cast())) }
 }
-pub unsafe extern "C" fn sift_vn_derive_of(rs: *const c_void, e: *const c_void, d: *mut c_void) -> bool {
-    unsafe { s1_pg_call(false, || s1_expr::sift_vn_derive_of_rs(rs.cast(), e.cast(), d.cast())) }
+pub fn sift_vn_derive_of(rs: *const c_void, e: *const c_void, d: *mut c_void) -> Result<bool, sift_host::SiftError> {
+    s1_expr::sift_vn_derive_of_rs(rs.cast(), e.cast(), d.cast())
 }
 pub unsafe fn sift_vn_derive(
     d: *const sift_abi::PgNode,
@@ -234,21 +234,15 @@ pub unsafe fn sift_vn_derive(
         });
     }
 }
-pub unsafe extern "C" fn sift_vn_filter_to_case(a: *const c_void) -> *mut c_void {
-    unsafe { s1_pg_ptr(|| s1_expr::sift_vn_filter_to_case_rs(a.cast())).cast() }
-}
-pub unsafe extern "C" fn sift_vn_bind_agg(a: *const c_void, nonempty_groups: bool) -> *mut c_void {
-    unsafe { s1_pg_ptr(|| s1_expr::sift_vn_bind_agg_rs(a.cast(), nonempty_groups)).cast() }
-}
 pub unsafe extern "C" fn sift_vn_rewrite_aggs_opts(
     expr: *mut sift_abi::PgNode,
     rewrite: bool,
 ) -> *mut sift_abi::PgNode {
     unsafe { s1_pg_ptr(|| s1_expr::vn_rewrite_aggs_opts_impl(expr, rewrite)) }
 }
-pub unsafe extern "C" fn sift_vn_rewrite_target_opts(
+pub fn sift_vn_rewrite_target_opts(
     target: *const sift_abi::PgNode,
     rewrite: bool,
-) -> *mut sift_abi::PgNode {
-    unsafe { s1_pg_ptr(|| s1_expr::vn_rewrite_target_opts_impl(target.cast_mut(), rewrite)) }
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    s1_expr::vn_rewrite_target_opts_impl(target.cast_mut(), rewrite)
 }

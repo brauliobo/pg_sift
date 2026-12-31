@@ -10,7 +10,7 @@ use crate::plan::bridge::pg::{
     bms_free, bms_is_member, copy_node, copy_object, cstr_eq, expr_kids, expr_replace_kids, expr_type_mod_coll,
     lappend, lappend_int, list_concat, list_copy, list_copy_head, list_first, list_free, list_len, list_make1,
     list_make1_oid, list_member, list_nth, list_nth_oid, list_ptrs, make_ands_explicit, make_ands_implicit,
-    make_arg_list, make_null_const, make_tlist_entry, pg_equal, pstrdup_bytes, rt_fetch, run_pg, tag_of, tlist_add,
+    make_arg_list, make_null_const, make_tlist_entry, pg_equal, pstrdup_bytes, rt_fetch, tag_of, tlist_add,
     vec_to_list,
 };
 use crate::plan::bridge::pt::PlanRestHost;
@@ -561,9 +561,9 @@ fn lp_ext_dispatch(
     }
     Ok(out)
 }
-pub unsafe extern "C" fn sift_agg_left_join_partials(q: *mut c_void) -> bool {
+pub fn sift_agg_left_join_partials(q: *mut c_void) -> Result<bool, sift_host::SiftError> {
     if q.is_null() {
-        return false;
+        return Ok(false);
     }
-    unsafe { run_pg(false, || PlanRestHost::run_query_entry(5, &lp_ext_dispatch, q.cast())) }
+    PlanRestHost::run_query_entry(5, &lp_ext_dispatch, q.cast())
 }
