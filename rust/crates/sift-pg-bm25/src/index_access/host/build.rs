@@ -44,17 +44,19 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 /* ---- Build leaves (bm25a_leaf_build) ---- */
-pub(crate) unsafe fn bm25a_build_heap_reltuples(heap: *mut HostRel) -> f64 {
+pub(crate) fn bm25a_build_heap_reltuples(heap: &HostRel) -> f64 {
     // SAFETY: `heap` is a live `Relation`.
-    unsafe { f64::from(sift_pg_base::sys::pg_pg_class_tuples(sift_pg_base::sys::pg_relation_class(heap.cast()))) }
+    unsafe {
+        f64::from(sift_pg_base::sys::pg_pg_class_tuples(sift_pg_base::sys::pg_relation_class(heap.as_ptr().cast())))
+    }
 }
-pub(crate) unsafe fn bm25a_build_index_info_par_workers(info: *mut sift_abi::PgIndexInfo) -> c_int {
+pub(crate) fn bm25a_build_index_info_par_workers(info: &sift_abi::PgIndexInfo) -> c_int {
     // SAFETY: `info` is a live `IndexInfo`.
-    unsafe { sift_pg_base::sys::pg_iinfo_parallel_workers(info.cast()) }
+    unsafe { sift_pg_base::sys::pg_iinfo_parallel_workers(info.as_ptr().cast()) }
 }
-pub(crate) unsafe fn bm25a_build_index_info_concurrent(info: *mut sift_abi::PgIndexInfo) -> bool {
+pub(crate) fn bm25a_build_index_info_concurrent(info: &sift_abi::PgIndexInfo) -> bool {
     // SAFETY: `info` is a live `IndexInfo`.
-    unsafe { info.byte_add(sift_pg_base::sys::pg_layout().index_concurrent).cast::<bool>().read() }
+    unsafe { info.as_ptr().byte_add(sift_pg_base::sys::pg_layout().index_concurrent).cast::<bool>().read() }
 }
 pub(crate) fn bm25a_build_progress_mem(scan_bytes: usize, budget: usize, spills: u64) {
     crate::bm25::sift_progress_build_mem(scan_bytes as u64, budget as u64, spills);
@@ -132,10 +134,10 @@ pub(crate) unsafe fn bm25a_build_runs_write_tracked_try(
         )
     })
 }
-pub(crate) unsafe fn bm25a_build_key_space(index: *mut HostRel) -> usize {
+pub(crate) unsafe fn bm25a_build_key_space(index: &HostRel) -> usize {
     // SAFETY: `index` is a live index `Relation` with valid `rd_index` and `rd_att`.
     unsafe {
-        let rel = index.cast::<sift_pg_base::sys::RelationData>();
+        let rel = index.as_ptr().cast::<sift_pg_base::sys::RelationData>();
         let nkey = sift_pg_base::sys::pg_pg_index_nkeyatts(sift_pg_base::sys::pg_relation_index(rel));
         let desc = sift_pg_base::sys::pg_relation_desc(rel);
         for i in 0..(nkey.max(0) as usize) {
@@ -150,30 +152,6 @@ pub(crate) unsafe fn bm25a_build_key_space(index: *mut HostRel) -> usize {
     }
 }
 #[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn bm25a_build_doc_sizes_try(
-    index: *mut HostRel,
-    values: *const u64,
-    isnull: *const bool,
-    raw_sizes: *mut usize,
-    toast_sizes: *mut usize,
-    ext_comp: *mut bool,
-    nvalid_out: &mut c_int,
-) -> Result<(), SiftError> {
-    let a = unsafe {
-        requests::DocumentSizes {
-            index: index.cast(),
-            values: values.cast_mut(),
-            nulls: isnull.cast_mut(),
-            sizes: raw_sizes.cast(),
-            columns: toast_sizes.cast(),
-            output: ext_comp.cast(),
-            ..Default::default()
-        }
-        .invoke()
-    }?;
-    *nvalid_out = a.count as c_int;
-    Ok(())
-}
 pub(crate) unsafe fn bm25a_build_wt_finish_try(wt: *mut HostWriteTarget) -> Result<(), SiftError> {
     guarded_call(|| unsafe { crate::bm25::sift_wt_finish(wt) })
 }

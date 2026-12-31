@@ -131,7 +131,9 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
         )?;
         let shared = BuildShare::joined(shared)?;
         let sinfo = shared.info()?;
-        let idx_info = index_info(&*index)?;
+        let (heap, index) = (&*heap, &*index);
+        let info = &*info.cast();
+        let idx_info = index_info(index)?;
         let root = crate::index_access::create_sub_mcxt(c"sift build participant", true)?;
         let work_res = with_mcxt(root, || {
             let mut bs = build_begin(index, &idx_info, sinfo.budget, sinfo.budget, sinfo.scan_budget, sinfo.f21, true)?;
@@ -147,7 +149,7 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
                 build_mem_tracker_rs(3, shared.as_ptr(), ptr::null(), 0, worker_num, &mut _t)?;
             }
             build_mem_tracker_rs(0, bs.cxt.cast(), c"bm25_build_worker".as_ptr(), sinfo.scan_budget, 0, &mut tracker)?;
-            let reltuples = build_scan(&mut bs, heap, info.cast(), true, false)?;
+            let reltuples = build_scan(&mut bs, heap, info, true, false)?;
             let mut _dummy = ptr::null_mut();
             build_mem_tracker_rs(1, tracker.cast(), ptr::null(), 0, 0, &mut _dummy)?;
             hand_over_runs(&mut bs, shared, part.cast())?;
@@ -163,7 +165,7 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
                 bm25a_mem_sample();
             }
             build_worker_signal_scanned_rs(shared)?;
-            ranges_worker_impl(shared, Some(&*heap), &*index, &*seg.cast())?;
+            ranges_worker_impl(shared, Some(heap), index, &*seg.cast())?;
             bm25a_mem_sample();
             Ok(())
         });

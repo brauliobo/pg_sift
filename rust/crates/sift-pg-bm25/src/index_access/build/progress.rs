@@ -67,20 +67,13 @@ pub(crate) unsafe fn attr_src_close_rs(heap: *mut HostRel, slot: *mut HostSlot) 
     };
 }
 /* ---- Build & Ranges Rust implementations ---- */
-pub(crate) unsafe fn build_progress_start_rs(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    reltuples: f64,
-) -> Result<(), SiftError> {
+pub(crate) fn build_progress_start_rs(heap: &HostRel, index: &HostRel, reltuples: f64) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            sift_progress_build(heap, index, c"scan".as_ptr());
+            sift_progress_build(heap.as_ptr(), index.as_ptr(), c"scan".as_ptr());
             if reltuples > 0.0 {
                 sift_progress_build_phase(c"scan".as_ptr(), reltuples as u64);
-            }
-            let rt = crate::index_access::host::build::bm25a_build_heap_reltuples(heap);
-            if rt > 0.0 {
-                pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_TOTAL, rt as i64);
+                pgstat_progress_update_param(PROGRESS_CREATEIDX_TUPLES_TOTAL, reltuples as i64);
             }
         })
     }
@@ -274,8 +267,8 @@ pub(crate) fn unique_wait_rs(heap: &HostRel, xid: u32, spec_token: u32, blk: u32
 pub(crate) unsafe fn unique_raise_dup_rs(
     heap: &HostRel,
     index: &HostRel,
-    values: *const u64,
-    isnull: *const bool,
+    values: &[u64],
+    isnull: &[bool],
     is_build: bool,
 ) -> Result<(), SiftError> {
     let table = heap.oid();
@@ -301,12 +294,12 @@ pub(crate) unsafe fn unique_raise_dup_rs(
                 vals.push_str(", ");
             }
             cols.push_str(&name);
-            if *isnull.add(k as usize) {
+            if isnull[k as usize] {
                 vals.push_str("null");
             } else {
                 let (mut of, mut iv) = (0u32, false);
                 getTypeOutputInfo(typid, &mut of, &mut iv);
-                let s = OidOutputFunctionCall(of, *values.add(k as usize) as usize);
+                let s = OidOutputFunctionCall(of, values[k as usize] as usize);
                 vals.push_str(&sift_pg_base::cstr::cstr_lossy(s));
             }
         }

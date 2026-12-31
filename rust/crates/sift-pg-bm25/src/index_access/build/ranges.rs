@@ -191,7 +191,7 @@ pub(crate) fn ranges_write(
             crate::index_access::ranges_exec::ranges_exec_write_rs(
                 shared,
                 bs.pcxt,
-                &*bs.index,
+                bs.index,
                 bs.wt,
                 bs.runs[first..].as_mut_ptr(),
                 nruns as i32,

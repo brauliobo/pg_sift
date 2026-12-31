@@ -165,7 +165,7 @@ pub(super) unsafe fn receive_range(queue: *mut sift_abi::handles::ShmMqHandle) -
     (data.cast(), len)
 }
 pub(crate) unsafe fn build_wt_begin_rs(
-    index: *mut HostRel,
+    index: &HostRel,
     init_only: bool,
     bulk_pages_bytes: usize,
     analyzer_hash: u32,
@@ -174,8 +174,8 @@ pub(crate) unsafe fn build_wt_begin_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let opts = requests::BuildOptions::run_checked(|r| r.index = index.cast()).options;
-            let wt = crate::bm25::sift_wt_begin(index, if init_only { 2 } else { 0 });
+            let opts = requests::BuildOptions::run_checked(|r| r.index = index.as_ptr().cast()).options;
+            let wt = crate::bm25::sift_wt_begin(index.as_ptr(), if init_only { 2 } else { 0 });
             if !init_only {
                 crate::bm25::sift_wt_bulk_pages(wt, bulk_pages_bytes);
             }
@@ -400,45 +400,44 @@ pub(crate) fn call_quiet_check_rs(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn build_par_enter_setup_rs(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    info: *mut sift_abi::PgIndexInfo,
+    heap: &HostRel,
+    index: &HostRel,
+    info: &sift_abi::PgIndexInfo,
     nworkers: c_int,
     scan_budget: usize,
     f21: bool,
-    lay: *const SiftBuildParLayoutC,
+    lay: &SiftBuildParLayoutC,
     out_ldr: &mut *mut sift_abi::HostParallelLeader,
     out_shared: &mut *mut c_void,
     out_pcxt: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let concurrent = crate::index_access::host::build::bm25a_build_index_info_concurrent(info.cast());
+            let concurrent = crate::index_access::host::build::bm25a_build_index_info_concurrent(info);
             let ldr = sift_par_enter(concurrent);
             let part_sz = unwrap_or_raise(partition_size());
-            let lref = &*lay;
             if !sift_par_setup(
                 ldr,
                 c"sift_build_worker".as_ptr(),
                 nworkers,
-                lref.shared_size,
+                lay.shared_size,
                 part_sz * (nworkers.max(0) as usize),
                 ptr::null_mut(),
             ) {
                 return;
             }
             let init_a = requests::InitParallel::run_checked(|r| {
-                r.heap = heap.cast();
-                r.index = index.cast();
+                r.heap = heap.as_ptr().cast();
+                r.index = index.as_ptr().cast();
                 r.leader = ldr.cast();
                 r.layout = crate::host::ffi_input(lay);
                 r.budget = scan_budget as u64;
                 r.concurrent = f21;
                 r.leader_participates = concurrent;
             });
-            sift_spool_arena_init(init_a.fileset.cast(), lref.spool_budget);
-            requests::ParallelScan { heap: heap.cast(), scan: ldr.cast() }.invoke_checked();
-            if sift_par_launch(ldr, c"sift".as_ptr(), index, nworkers, ptr::null_mut()) {
+            sift_spool_arena_init(init_a.fileset.cast(), lay.spool_budget);
+            requests::ParallelScan { heap: heap.as_ptr().cast(), scan: ldr.cast() }.invoke_checked();
+            if sift_par_launch(ldr, c"sift".as_ptr(), index.as_ptr(), nworkers, ptr::null_mut()) {
                 *out_ldr = ldr;
                 *out_shared = init_a.shared.cast();
                 *out_pcxt = init_a.scan.cast();
@@ -446,22 +445,16 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
         })
     }
 }
-pub(crate) unsafe fn build_par_scan_end_rs(
-    heap: *mut HostRel,
-    concurrent: bool,
-    out_scan_end: &mut usize,
-    out_spool_ref_sz: &mut usize,
-) -> Result<(), SiftError> {
+pub(crate) fn build_par_scan_end_rs(heap: &HostRel, concurrent: bool) -> Result<(usize, usize), SiftError> {
     unsafe {
         guarded_call(|| {
             let ldr = sift_par_enter(concurrent);
             let a = requests::ParallelSize::run_checked(|r| {
-                r.heap = heap.cast();
+                r.heap = heap.as_ptr().cast();
                 r.leader = ldr.cast();
             });
-            *out_scan_end = a.size as usize;
-            *out_spool_ref_sz = a.offset as usize;
             sift_par_end(ldr);
+            (a.size as usize, a.offset as usize)
         })
     }
 }

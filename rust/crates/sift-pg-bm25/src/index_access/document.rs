@@ -170,8 +170,40 @@ impl<'r> BuildRow<'r> {
         self.nulls.iter().any(|null| !null) || self.keys.unique && self.keys.nulls_equal
     }
 
-    pub(crate) fn needs_conversion(self) -> bool {
+    fn needs_conversion(self) -> bool {
         self.keys().flatten().any(|key| key.column.output.is_some())
+    }
+
+    pub(crate) fn stored_allocation(self) -> Result<Option<usize>, sift_host::SiftError> {
+        use crate::index_access::requests::{DocumentSizes, Request};
+        if self.needs_conversion() {
+            return Ok(None);
+        }
+        let mut sizes = [0usize; INDEX_MAX_KEYS];
+        let mut toasted = [0usize; INDEX_MAX_KEYS];
+        let mut packed = [false; INDEX_MAX_KEYS];
+        // SAFETY: the row belongs to this index and every non-null key is stored as varlena.
+        let a = unsafe {
+            DocumentSizes {
+                index: self.keys.index.as_ptr(),
+                values: self.values.as_ptr().cast_mut().cast(),
+                nulls: self.nulls.as_ptr().cast_mut(),
+                sizes: sizes.as_mut_ptr().cast(),
+                columns: toasted.as_mut_ptr().cast(),
+                output: packed.as_mut_ptr().cast(),
+                ..Default::default()
+            }
+            .invoke()
+        }?;
+        let n = a.count as usize;
+        Ok(Some(sift_bm25::build_plan::estimate_doc_alloc_bytes(
+            self.keys.len(),
+            &sizes[..n],
+            &toasted[..n],
+            &packed[..n],
+            bm25a_varhdrsz(),
+            crate::index_access::host::system::bm25a_alloc_small_max(),
+        )))
     }
 
     /// The document of the row, made in `cx`, or the stored text itself when nothing had to be done to it.

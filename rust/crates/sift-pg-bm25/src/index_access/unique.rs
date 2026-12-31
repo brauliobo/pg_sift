@@ -403,7 +403,7 @@ fn unique_check_impl(
     }
     if duplicated && (check == UNIQUE_CHECK_YES || check == UNIQUE_CHECK_EXISTING) {
         // SAFETY: `values` and `isnull` hold entries for every key column of `p.index`.
-        unsafe { unique_raise_dup_rs(p.heap(), p.index(), values.as_ptr(), isnull.as_ptr(), false) }?;
+        unsafe { unique_raise_dup_rs(p.heap(), p.index(), values, isnull, false) }?;
     }
     Ok(!duplicated)
 }
@@ -497,9 +497,7 @@ impl<'a> UniqueBuilder<'a> {
                         let (blk, off) = unpack_tid(twin);
                         if p.probe_row(blk, off, &values, &isnull)?.status != 0 {
                             // SAFETY: `values` and `isnull` hold values fetched from `row`.
-                            unsafe {
-                                unique_raise_dup_rs(p.heap(), p.index(), values.as_ptr(), isnull.as_ptr(), true)
-                            }?;
+                            unsafe { unique_raise_dup_rs(p.heap(), p.index(), &values, &isnull, true) }?;
                         }
                     }
                 }

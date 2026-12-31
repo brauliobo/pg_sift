@@ -112,9 +112,9 @@ pub(crate) unsafe fn build_home_merge_progress_rs(
         *total_out = h.merge_total;
     }
 }
-pub(crate) unsafe fn build_forget_file_rs(index: *mut HostRel) {
+pub(crate) fn build_forget_file_rs(index: &HostRel) {
     unsafe {
-        let loc = crate::dispatch::live::pg_rel_locator(index);
+        let loc = crate::dispatch::live::pg_rel_locator(index.as_ptr());
         if !loc.is_null() {
             crate::entry::cache_api::sift_segcache_drop_file(loc);
             crate::prefix_cache::sift_prefix_drop_file(loc);
