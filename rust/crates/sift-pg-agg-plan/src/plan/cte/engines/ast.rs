@@ -13,7 +13,7 @@ impl pg::CteRead for PgCteHost {
     fn query_head(&self, q: u64) -> Result<[u64; 4], Self::Error> {
         let qp = crate::pg::u64_ptr::<c_void>(q);
         Ok([
-            pack_qflags_rs(qp.cast()),
+            pack_qflags_rs(PgPtr::new(qp.cast())),
             u64_p(read::query_rtable(qp)),
             u64_p(read::query_jointree(qp)),
             u64_p(read::query_target_list(qp)),
@@ -90,13 +90,13 @@ impl pg::CteRead for PgCteHost {
         Ok(expressions::bitmap_overlap(pg_ptr(a), pg_ptr(b))? != 0)
     }
     fn rte_fields(&self, rte: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_rte(crate::pg::node_ptr(rte))
+        rewrite_rte(PgPtr::new(crate::pg::node_ptr(rte)))
     }
     fn range_ref(&self, a: u64) -> Result<i32, Self::Error> {
         Ok(read::range_index(crate::pg::node_ptr(a)) as i32)
     }
     fn join_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_join(crate::pg::node_ptr(a))
+        rewrite_join(PgPtr::new(crate::pg::node_ptr(a)))
     }
     fn set_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok([
@@ -126,13 +126,13 @@ impl pg::CteRead for PgCteHost {
         ])
     }
     fn const_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_const(crate::pg::node_ptr(a))
+        rewrite_const(PgPtr::new(crate::pg::node_ptr(a)))
     }
     fn operator_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_operator(crate::pg::node_ptr(a))
+        rewrite_operator(PgPtr::new(crate::pg::node_ptr(a)))
     }
     fn function_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_function(crate::pg::node_ptr(a))
+        rewrite_function(PgPtr::new(crate::pg::node_ptr(a)))
     }
     fn join_alias(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         Ok([

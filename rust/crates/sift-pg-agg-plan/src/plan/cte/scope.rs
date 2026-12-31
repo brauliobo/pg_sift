@@ -166,22 +166,22 @@ impl CteScopeHost for PgCteHost {
         folded_cache: PgPtr,
         independent: &[PgPtr],
     ) -> Result<bool, SiftError> {
-        let indep_list = pg_list_from(independent.iter().copied())?.cast::<c_void>();
+        let indep_list = pg_list_from(independent.iter().copied())?;
         let out: ReadersRaiseOut = run_cte_readers_raise_alike_rs(
-            top.node(),
-            owner.node(),
-            cte.node(),
-            folded_cache.cast::<c_void>(),
+            top,
+            owner,
+            cte,
+            folded_cache,
             3,
             0, // SIFT_CTE_READERS_DIMENSION
-            indep_list.cast::<PgNode>(),
+            indep_list,
             false,
             false,
             false,
             true,
             true,
         )?;
-        p_list_free(indep_list.cast());
+        p_list_free(indep_list.node());
         let ok = out.ok && out.fence_rtes == 0 && out.deferred_fence_rtes == 0;
         p_list_free(crate::pg::node_ptr(out.fence_rtes));
         p_list_free(crate::pg::node_ptr(out.deferred_fence_rtes));

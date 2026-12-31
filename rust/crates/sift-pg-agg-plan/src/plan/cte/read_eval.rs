@@ -32,8 +32,8 @@ use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::read_eval_driver::{CteReadEvalHost, TlistEntryProbe, run_drops_rows, run_float_agg_ok};
 use sift_plan_ir::pg_ast::PgPtr;
 use std::collections::BTreeSet;
-fn expr_probe_rs(node: *mut PgNode, mode: u8, rti: u32, col: i16) -> Result<bool, SiftError> {
-    walk_expr(node, true, &mut |n| {
+fn expr_probe_rs(node: PgPtr, mode: u8, rti: u32, col: i16) -> Result<bool, SiftError> {
+    walk_expr(node.node(), true, &mut |n| {
         let (_, k, _) = node_tags(n);
         if mode == 0 && k == NK_AGGREF && fd_get(n, FD_AGG_LVLSUP) == 0 && fd_ptr(n, FD_AGG_FILTER).is_null() {
             for &te in p_list_slice(read::agg_args(n).cast()) {
@@ -54,7 +54,7 @@ fn expr_probe_rs(node: *mut PgNode, mode: u8, rti: u32, col: i16) -> Result<bool
             if fd_get(n, FD_SL_TYPE) != PG_SL_EXPR || checks::outer_vars(fd_ptr(n, FD_SL_SUBSELECT), 1)? != 0 {
                 return Ok(WalkCtrl::Stop);
             }
-            if expr_probe_rs(fd_ptr(n, FD_SL_TESTEXPR), 2, 0, 0)? {
+            if expr_probe_rs(PgPtr::new(fd_ptr(n, FD_SL_TESTEXPR)), 2, 0, 0)? {
                 return Ok(WalkCtrl::Stop);
             }
             return Ok(WalkCtrl::Skip);
@@ -73,15 +73,15 @@ fn expr_probe_rs(node: *mut PgNode, mode: u8, rti: u32, col: i16) -> Result<bool
 }
 fn strip_safe_aggs_rs(
     host: &mut PgCteHost,
-    node: *mut PgNode,
-    chk: *mut PgNode,
+    node: PgPtr,
+    chk: PgPtr,
     quiet_args: bool,
     stripped: &mut bool,
-) -> Result<*mut PgNode, SiftError> {
-    mutate_expr(node, &mut |n| {
+) -> Result<PgPtr, SiftError> {
+    mutate_expr(node.node(), &mut |n| {
         if node_tags(n).1 == NK_AGGREF
             && fd_get(n, FD_AGG_LVLSUP) == 0
-            && run_float_agg_ok(host, PgPtr::new(n), PgPtr::new(chk), quiet_args)?
+            && run_float_agg_ok(host, PgPtr::new(n), chk, quiet_args)?
         {
             if checks::agg_raises(u64_p(n))? != 0 {
                 *stripped = true;
@@ -91,9 +91,10 @@ fn strip_safe_aggs_rs(
         }
         Ok(None)
     })
+    .map(PgPtr::new)
 }
-fn strip_expr_sublink_rs(node: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    mutate_expr(node, &mut |n| {
+fn strip_expr_sublink_rs(node: PgPtr) -> Result<PgPtr, SiftError> {
+    mutate_expr(node.node(), &mut |n| {
         let (_, k, _) = node_tags(n);
         if k == NK_SUBLINK && fd_get(n, FD_SL_TYPE) == PG_SL_EXPR {
             let ti = expressions::expression_info(PgPtr::new(n))?;
@@ -104,11 +105,12 @@ fn strip_expr_sublink_rs(node: *mut PgNode) -> Result<*mut PgNode, SiftError> {
         }
         Ok(None)
     })
+    .map(PgPtr::new)
 }
 fn expr_has_preagg_raise_rs(
     host: &mut PgCteHost,
-    node: *mut PgNode,
-    chk: *mut PgNode,
+    node: PgPtr,
+    chk: PgPtr,
     skip_plain_agg: bool,
     skip_float_agg: bool,
     quiet_args: bool,
@@ -117,28 +119,28 @@ fn expr_has_preagg_raise_rs(
         return Ok(false);
     }
     pg::ast_check_stack()?;
-    if expressions::const_list(PgPtr::new(node))? != 0 {
+    if expressions::const_list(node)? != 0 {
         return Ok(false);
     }
-    let (_, k, _) = node_tags(node);
-    if k == NK_AGGREF && fd_get(node, FD_AGG_LVLSUP) == 0 {
-        let args = read::agg_args(node).cast::<PgNode>();
+    let (_, k, _) = node_tags(node.node());
+    if k == NK_AGGREF && fd_get(node.node(), FD_AGG_LVLSUP) == 0 {
+        let args = read::agg_args(node.node()).cast::<PgNode>();
         let skip_p = skip_plain_agg
-            && fd_ptr(node, FD_AGG_FILTER).is_null()
-            && fd_ptr(node, FD_AGG_DIRECTARGS).is_null()
+            && fd_ptr(node.node(), FD_AGG_FILTER).is_null()
+            && fd_ptr(node.node(), FD_AGG_DIRECTARGS).is_null()
             && !pg_contain_volatile(PgPtr::new(args))?
             && !planner_replaces(args)?;
-        let skip_f = skip_float_agg && run_float_agg_ok(host, PgPtr::new(node), PgPtr::new(chk), quiet_args)?;
+        let skip_f = skip_float_agg && run_float_agg_ok(host, node, chk, quiet_args)?;
         if skip_p || skip_f {
             return Ok(false);
         }
-        return Ok(checks::query_expr_raises(PgPtr::new(chk), PgPtr::new(node))? != 0);
+        return Ok(checks::query_expr_raises(chk, node)? != 0);
     }
     if k == NK_SUBLINK || !expr_probe_rs(node, 3, 0, 0)? {
-        return Ok(checks::query_expr_raises(PgPtr::new(chk), PgPtr::new(node))? != 0);
+        return Ok(checks::query_expr_raises(chk, node)? != 0);
     }
-    for c in walk_children(node, false, 0)? {
-        if expr_has_preagg_raise_rs(host, c, chk, skip_plain_agg, skip_float_agg, quiet_args)? {
+    for c in walk_children(node.node(), false, 0)? {
+        if expr_has_preagg_raise_rs(host, PgPtr::new(c), chk, skip_plain_agg, skip_float_agg, quiet_args)? {
             return Ok(true);
         }
     }
@@ -285,7 +287,7 @@ impl CteReadEvalHost for PgCteHost {
     }
     fn rte_subquery_step(&mut self, q: PgPtr, stack: PgPtr, varno: u32) -> Result<Option<(PgPtr, PgPtr)>, SiftError> {
         let stk = client::ptr_list_vec(stack.cast());
-        if let Some((sub, new_stk)) = run_rte_subquery_rs(q.node(), &stk, varno as i32, true)? {
+        if let Some((sub, new_stk)) = run_rte_subquery_rs(q, &stk, varno as i32, true)? {
             let sl = p_u64s_to_list(&new_stk)?;
             return Ok(Some((PgPtr::new(crate::pg::node_ptr(sub)), PgPtr::new(sl))));
         }
@@ -335,11 +337,11 @@ impl CteReadEvalHost for PgCteHost {
         let raw_having = fd_ptr(chk, FD_Q_HAVING);
         let mut stripped = false;
         if strip_float {
-            let nt = strip_safe_aggs_rs(self, raw_tlist, chk, quiet_args, &mut stripped)?;
-            fd_set_ptr(chk, FD_Q_TLIST, nt);
+            let nt = strip_safe_aggs_rs(self, PgPtr::new(raw_tlist), PgPtr::new(chk), quiet_args, &mut stripped)?;
+            fd_set_ptr(chk, FD_Q_TLIST, nt.node());
             if strip_having {
-                let nh = strip_safe_aggs_rs(self, raw_having, chk, quiet_args, &mut false)?;
-                fd_set_ptr(chk, FD_Q_HAVING, nh);
+                let nh = strip_safe_aggs_rs(self, PgPtr::new(raw_having), PgPtr::new(chk), quiet_args, &mut false)?;
+                fd_set_ptr(chk, FD_Q_HAVING, nh.node());
             }
         }
         Ok((PgPtr::new(chk), PgPtr::new(raw_tlist), PgPtr::new(raw_having), stripped))
@@ -397,9 +399,7 @@ impl CteReadEvalHost for PgCteHost {
         }
         let hv = client::fd_ptr(chk.cast(), FD_Q_HAVING).cast::<PgNode>();
         if !hv.is_null() && checks::query_expr_raises(chk, PgPtr::new(hv))? != 0 {
-            if allow_float_having
-                && !expr_has_preagg_raise_rs(self, raw_having.node(), chk.node(), false, true, where_raises)?
-            {
+            if allow_float_having && !expr_has_preagg_raise_rs(self, raw_having, chk, false, true, where_raises)? {
                 return Ok(false);
             }
             return Ok(true);
@@ -420,17 +420,16 @@ impl CteReadEvalHost for PgCteHost {
             return Ok(TlistEntryProbe::default());
         }
         let has_aggs = client::fd_get(chk.cast(), FD_Q_HAS_AGGS) != 0;
-        let pr =
-            has_aggs && expr_has_preagg_raise_rs(self, raw_expr.node(), chk.node(), skip_plain_agg, true, quiet_args)?;
+        let pr = has_aggs && expr_has_preagg_raise_rs(self, raw_expr, chk, skip_plain_agg, true, quiet_args)?;
         let mut out = TlistEntryProbe { may_raise: true, preagg_raise: pr, ..TlistEntryProbe::default() };
         if !orig_expr.is_null() && (!has_aggs || pr) {
             out.vnos = bms_set(expressions::varnos(te_expr)?);
             out.has_planner_replaces = planner_replaces(te_expr.cast())?;
             out.has_outer_vars = checks::outer_vars(te_expr.cast(), 0)? != 0;
             out.orig_has_lvl0_vars = expressions::vars_at_level(orig_expr, 0)? != 0;
-            out.orig_bad_sublink = expr_probe_rs(orig_expr.cast(), 2, 0, 0)?;
-            let stripped = strip_expr_sublink_rs(te_expr.node())?;
-            out.stripped_may_raise = checks::query_expr_raises(chk, PgPtr::new(stripped))? != 0;
+            out.orig_bad_sublink = expr_probe_rs(orig_expr, 2, 0, 0)?;
+            let stripped = strip_expr_sublink_rs(te_expr)?;
+            out.stripped_may_raise = checks::query_expr_raises(chk, stripped)? != 0;
         }
         Ok(out)
     }
@@ -451,7 +450,7 @@ impl CteReadEvalHost for PgCteHost {
         body_may_raise(chk.node())
     }
     fn has_any_sublink_in_expr(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
-        expr_probe_rs(expr.cast(), 1, 0, 0)
+        expr_probe_rs(expr, 1, 0, 0)
     }
     fn grouped_bounds_ok(&mut self, q: PgPtr) -> Result<bool, SiftError> {
         run_grouped_bounds_ok(self, q)
@@ -460,7 +459,7 @@ impl CteReadEvalHost for PgCteHost {
         Ok(false)
     }
     fn agg_arg_has_col(&mut self, expr: PgPtr, rti: u32, col: i16) -> Result<bool, SiftError> {
-        expr_probe_rs(expr.cast(), 0, rti, col)
+        expr_probe_rs(expr, 0, rti, col)
     }
     fn list_cons(&mut self, elem: PgPtr, list: PgPtr) -> Result<PgPtr, SiftError> {
         Ok(expressions::prepend(elem, list)?)
@@ -503,7 +502,7 @@ impl CteReadEvalHost for PgCteHost {
             where_raises: where_raises_non_exact,
             is_jsonb_srf: Default::default(),
         }
-        .function_after_body(rte.node())
+        .function_after_body(rte)
     }
     fn where_qual_raises(&mut self, chk: PgPtr, qual: PgPtr) -> Result<bool, SiftError> {
         Ok(checks::query_qual_raises(chk, qual)? != 0)

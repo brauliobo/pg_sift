@@ -101,7 +101,7 @@ pub fn sift_agg_lateral_raising_ok(
     rti: u32,
     r: Option<PgRef<'_, PgNode>>,
 ) -> Result<bool, SiftError> {
-    lateral_raising_ok_rs(crate::plan::join::pg::u64_pm(opt_ptr(q)), rti, opt_ptr(r))
+    lateral_raising_ok_rs(crate::plan::join::pg::u64_pm(opt_ptr(q)), rti, r)
 }
 pub fn sift_agg_place_dimension_unnests(q: Option<PgRef<'_, PgNode>>) -> Result<bool, SiftError> {
     lateral_place_dimension_unnests_rs(crate::plan::join::pg::u64_pm(opt_ptr(q)))
@@ -198,7 +198,7 @@ pub fn sift_cte_prune_materialized_outputs(q: Option<PgRef<'_, PgNode>>) -> Resu
     run_prune_materialized_outputs(&mut PgCteHost, opt_pg(q))
 }
 pub fn sift_cte_quals_ec_safe(q: Option<PgRef<'_, PgNode>>, fl: u8) -> Result<bool, SiftError> {
-    let (ok, seen) = run_quals_ec_safe_seen_rs(opt_ptr(q), fl, ptr::null_mut())?;
+    let (ok, seen) = run_quals_ec_safe_seen_rs(opt_pg(q), fl, PgPtr::default())?;
     p_list_free(crate::pg::node_ptr(seen));
     Ok(ok)
 }
@@ -220,13 +220,13 @@ pub unsafe extern "C" fn sift_cte_readers_raise_alike(
 ) -> bool {
     planner_entry(|| {
         let res = run_cte_readers_raise_alike_rs(
-            t.cast::<PgNode>(),
-            ow.cast::<PgNode>(),
-            c.cast::<PgNode>(),
-            fc.cast(),
+            from_ptr(t),
+            from_ptr(ow),
+            from_ptr(c),
+            from_ptr(fc),
             pr,
             mc,
-            sq.cast::<PgNode>(),
+            from_ptr(sq),
             fw,
             !fj.is_null(),
             !mb.is_null(),
@@ -257,7 +257,7 @@ pub fn sift_cte_resolve_rte_values_rows(
     d: c_int,
 ) -> Result<Option<*mut PgList>, SiftError> {
     let outer: Vec<u64> = oq.iter().map(|c| c.map_or(0, |n| crate::plan::join::pg::u64_pm(n.as_ptr()))).collect();
-    let rows = crate::pg::u64_ptr::<PgList>(run_resolve_rte_values_rows_rs(opt_ptr(q), opt_ptr(r), &outer, d)?);
+    let rows = crate::pg::u64_ptr::<PgList>(run_resolve_rte_values_rows_rs(q, r, &outer, d)?);
     Ok((!rows.is_null()).then_some(rows))
 }
 pub fn sift_cte_restore_deferred_fences(f: Option<PgRef<'_, PgNode>>) {
@@ -427,7 +427,7 @@ pub fn sift_agg_window_isolates_key(
     r: u32,
     k: Option<PgRef<'_, PgNode>>,
 ) -> Result<bool, SiftError> {
-    window_isolates_key_rs(opt_ptr(q), r, opt_ptr(k).cast())
+    window_isolates_key_rs(q, r, k)
 }
 pub fn sift_cte_hit_deferred_fences(s: Option<PgRef<'_, PgNode>>, n: c_int) -> Result<*mut PgNode, SiftError> {
     hit_deferred_fences_rs(s, n)

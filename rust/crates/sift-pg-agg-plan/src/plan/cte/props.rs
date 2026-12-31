@@ -284,7 +284,7 @@ impl CtePropsHost for PgCteHost {
     }
     fn quals_ec_safe_seen(&mut self, quals: PgPtr, flags: u8, seen: &mut Vec<PgPtr>) -> Result<bool, SiftError> {
         let in_l = pg_list_from(seen.iter().copied())?.node();
-        let (ok, new_l) = run_quals_ec_safe_seen_rs(quals.node(), flags, in_l)?;
+        let (ok, new_l) = run_quals_ec_safe_seen_rs(quals, flags, PgPtr::new(in_l))?;
         let new_ptr = crate::pg::node_ptr(new_l);
         *seen = p_list_slice(new_ptr).iter().copied().map(PgPtr::new).collect();
         p_list_free(new_ptr);
@@ -501,11 +501,11 @@ impl CtePropsHost for PgCteHost {
         tracked: PgPtr,
     ) -> Result<bool, SiftError> {
         run_series_column_ref_rs(
-            (rq.node()) as usize as u64,
+            crate::plan::join::pg::u64_p(rq.node()),
             r1,
             r2,
-            (values_lists.node()) as usize as u64,
-            tracked.cast(),
+            crate::plan::join::pg::u64_p(values_lists.node()),
+            tracked,
         )
     }
     fn series_multi_ok(
@@ -518,13 +518,13 @@ impl CtePropsHost for PgCteHost {
         tracked: PgPtr,
     ) -> Result<bool, SiftError> {
         run_series_multi_ok_rs(
-            (rq.node()) as usize as u64,
-            (values_lists.node()) as usize as u64,
+            crate::plan::join::pg::u64_p(rq.node()),
+            crate::plan::join::pg::u64_p(values_lists.node()),
             r1,
             r2,
             0,
-            (rtf.node()) as usize as u64,
-            tracked.cast(),
+            crate::plan::join::pg::u64_p(rtf.node()),
+            tracked,
         )
     }
     fn qual_is_strict_or_nulltest(&mut self, qual: PgPtr) -> Result<bool, SiftError> {

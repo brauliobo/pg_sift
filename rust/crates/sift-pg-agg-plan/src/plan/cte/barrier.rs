@@ -17,7 +17,6 @@ use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
-use core::ptr;
 use sift_host::SiftError;
 use sift_plan_ir::cte::barrier_driver::{BarrierOpInfo, CteBarrierHost};
 use sift_plan_ir::cte::fold_driver::run_fold_consts;
@@ -119,14 +118,14 @@ impl CteBarrierHost for PgCteHost {
     }
     fn quals_ec_safe_seen(&mut self, clause: PgPtr, flags: u8, seen: &mut Vec<PgPtr>) -> Result<bool, SiftError> {
         let in_l = pg_list_from(seen.iter().copied())?.node();
-        let (ok, new_l) = run_quals_ec_safe_seen_rs(clause.node(), flags, in_l)?;
+        let (ok, new_l) = run_quals_ec_safe_seen_rs(clause, flags, PgPtr::new(in_l))?;
         let new_ptr = crate::pg::node_ptr(new_l);
         *seen = p_list_vec(new_ptr).into_iter().map(PgPtr::new).collect();
         p_list_free(new_ptr);
         Ok(ok)
     }
     fn quals_ec_safe(&mut self, quals: PgPtr, flags: u8) -> Result<bool, SiftError> {
-        let (ok, new_l) = run_quals_ec_safe_seen_rs(quals.cast(), flags, ptr::null_mut())?;
+        let (ok, new_l) = run_quals_ec_safe_seen_rs(quals, flags, PgPtr::default())?;
         p_list_free(crate::pg::node_ptr(new_l));
         Ok(ok)
     }

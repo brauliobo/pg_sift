@@ -100,7 +100,7 @@ impl CteProjectionHost for PgCteHost {
     }
     fn left_column_nonconstant(&mut self, q: PgPtr, stack: &[PgPtr], var: PgPtr) -> Result<bool, SiftError> {
         let stk: Vec<u64> = stack.iter().copied().map(ptr_u).collect();
-        run_left_column_nonconstant_rs((q.node()) as usize as u64, &stk, var.cast())
+        run_left_column_nonconstant_rs(crate::plan::join::pg::u64_p(q.node()), &stk, var)
     }
     fn projection_source(&mut self, q: PgPtr, stack: &[PgPtr], rti: u32, cross: bool) -> Result<bool, SiftError> {
         let stk: Vec<u64> = stack.iter().copied().map(ptr_u).collect();
@@ -108,7 +108,7 @@ impl CteProjectionHost for PgCteHost {
     }
     fn right_grouped_barrier(&mut self, q: PgPtr, stack: &[PgPtr], node: PgPtr) -> Result<bool, SiftError> {
         let stk: Vec<u64> = stack.iter().copied().map(ptr_u).collect();
-        run_right_grouped_barrier_rs(q.cast(), &stk, node.cast())
+        run_right_grouped_barrier_rs(q, &stk, node)
     }
     fn collect_proj_expr_items(&mut self, expr: PgPtr, want_coalesce: bool) -> Result<ProjExprWalkItems, SiftError> {
         let mut vars = Vec::new();

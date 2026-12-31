@@ -27,8 +27,8 @@ use sift_host::SiftError;
 use sift_plan_ir::gsets_driver::{GsetHost, GsetHostExpr};
 use sift_plan_ir::gsets_prune::{GsetBoolOp, GsetTargetIr};
 use sift_plan_ir::pg_ast::{PG_NODE_LIST, PG_NODE_VAR, PgPtr};
-fn window_clauses_volatile(q: *mut PgNode) -> Result<bool, SiftError> {
-    for &wc in p_list_slice(fd_ptr(q, FD_Q_WCLAUSE)) {
+fn window_clauses_volatile(q: PgPtr) -> Result<bool, SiftError> {
+    for &wc in p_list_slice(fd_ptr(q.node(), FD_Q_WCLAUSE)) {
         if pg_contain_volatile(PgPtr::new(fd_ptr(wc, FD_WC_START)))?
             || pg_contain_volatile(PgPtr::new(fd_ptr(wc, FD_WC_END)))?
         {
@@ -37,10 +37,19 @@ fn window_clauses_volatile(q: *mut PgNode) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-fn rtable_has_lateral(q: *mut PgNode) -> bool {
-    p_list_slice(read::query_rtable(q).cast()).iter().copied().any(|rte| fd_get(rte, FD_RTE_LATERAL) != 0)
+fn rtable_has_lateral(q: PgPtr) -> bool {
+    p_list_slice(read::query_rtable(q.node()).cast()).iter().copied().any(|rte| fd_get(rte, FD_RTE_LATERAL) != 0)
 }
-pub fn window_isolates_key_rs(q: *mut PgNode, tref: u32, key_ungrouped: *mut PgNode) -> Result<bool, SiftError> {
+pub fn window_isolates_key_rs(
+    q: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
+    tref: u32,
+    key_ungrouped: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
+) -> Result<bool, SiftError> {
+    let Some(q) = q else {
+        return Ok(false);
+    };
+    let q = q.as_ptr();
+    let key_ungrouped = key_ungrouped.map_or(core::ptr::null_mut(), sift_pg_base::pg::borrow::PgRef::as_ptr);
     let wcs = p_list_slice(fd_ptr(q, FD_Q_WCLAUSE));
     if wcs.is_empty() {
         return Ok(false);
@@ -70,53 +79,47 @@ pub fn window_isolates_key_rs(q: *mut PgNode, tref: u32, key_ungrouped: *mut PgN
     }
     Ok(true)
 }
-fn grouping_func_walk(node: *mut PgNode, depth: i32) -> Result<bool, SiftError> {
+fn grouping_func_walk(node: PgPtr, depth: i32) -> Result<bool, SiftError> {
     if node.is_null() {
         return Ok(false);
     }
     pg::ast_check_stack()?;
-    if expressions::const_list(PgPtr::new(node))? != 0 {
+    if expressions::const_list(node)? != 0 {
         return Ok(false);
     }
-    let (_, k, _) = node_tags(node);
+    let (_, k, _) = node_tags(node.node());
     if k == NK_GF {
-        return Ok(fd_get(node, FD_GF_LVLSUP) as i32 == depth);
+        return Ok(fd_get(node.node(), FD_GF_LVLSUP) as i32 == depth);
     }
-    let kids = walk_children(node, k == NK_QUERY, 0)?;
+    let kids = walk_children(node.node(), k == NK_QUERY, 0)?;
     let nd = if k == NK_QUERY { depth + 1 } else { depth };
     for c in kids {
-        if grouping_func_walk(c, nd)? {
+        if grouping_func_walk(PgPtr::new(c), nd)? {
             return Ok(true);
         }
     }
     Ok(false)
 }
-fn strip_nulling_field(
-    node: *mut PgNode,
-    lvl_fd: u16,
-    null_fd: u16,
-    group_rti: i32,
-    depth: i32,
-) -> Result<(), SiftError> {
-    if fd_get(node, lvl_fd) as i32 == depth {
-        let nr = fd_ptr(node, null_fd);
+fn strip_nulling_field(node: PgPtr, lvl_fd: u16, null_fd: u16, group_rti: i32, depth: i32) -> Result<(), SiftError> {
+    if fd_get(node.node(), lvl_fd) as i32 == depth {
+        let nr = fd_ptr(node.node(), null_fd);
         if p_bms_member(nr, group_rti) {
             let del = expressions::bitmap_delete(expressions::bitmap_copy(PgPtr::new(nr))?, group_rti as u64)?.node();
-            fd_set_ptr(node, null_fd, del);
+            fd_set_ptr(node.node(), null_fd, del);
         }
     }
     Ok(())
 }
-fn strip_group_nulling_walk(node: *mut sift_abi::PgNode, group_rti: i32, depth: i32) -> Result<(), SiftError> {
-    crate::plan::cte::tree::walk_with_depth(node.cast::<PgNode>(), depth, 0, &mut |n, d| {
+fn strip_group_nulling_walk(node: PgPtr, group_rti: i32, depth: i32) -> Result<(), SiftError> {
+    crate::plan::cte::tree::walk_with_depth(node.node(), depth, 0, &mut |n, d| {
         let (_, k, _) = node_tags(n.cast());
         if k == NK_VAR {
-            strip_nulling_field(n.cast(), FD_VAR_LVLSUP, FD_VAR_NULLING, group_rti, d)?;
+            strip_nulling_field(PgPtr::new(n), FD_VAR_LVLSUP, FD_VAR_NULLING, group_rti, d)?;
             return Ok(WalkCtrl::Skip);
         }
         if k == NK_PHV {
-            strip_nulling_field(n.cast(), FD_PHV_LVLSUP, FD_PHV_NULLING, group_rti, d)?;
-            strip_group_nulling_walk(fd_ptr(n, FD_PHV_EXPR), group_rti, d)?;
+            strip_nulling_field(PgPtr::new(n), FD_PHV_LVLSUP, FD_PHV_NULLING, group_rti, d)?;
+            strip_group_nulling_walk(PgPtr::new(fd_ptr(n, FD_PHV_EXPR)), group_rti, d)?;
             return Ok(WalkCtrl::Skip);
         }
         Ok(WalkCtrl::Recurse)
@@ -134,7 +137,7 @@ impl GsetHost for PgCteHost {
         let (mut qs, mut ps, mut pe) = (false, false, false);
         let jt = fd_ptr(p, FD_Q_JOINTREE).cast::<PgNode>();
         if want_quals_pass
-            && !rtable_has_lateral(p.cast())
+            && !rtable_has_lateral(q)
             && (jt.is_null()
                 || (!pg_contain_volatile(PgPtr::new(jt))?
                     && checks::query_qual_raises(PgPtr::new(p), PgPtr::new(jt))? == 0))
@@ -153,7 +156,7 @@ impl GsetHost for PgCteHost {
                 && fd_get(p, FD_Q_DCLAUSE) == 0
                 && fd_get(p, FD_Q_HAS_DIST_ON) == 0
                 && !pg_contain_volatile(PgPtr::new(tl))?
-                && !(fd_get(p, FD_Q_HAS_WIN) != 0 && window_clauses_volatile(p.cast())?)
+                && !(fd_get(p, FD_Q_HAS_WIN) != 0 && window_clauses_volatile(q)?)
                 && checks::sorts_raise(PgPtr::new(p))? == 0
             {
                 let stripped = checks::strip_arithmetic(p.cast(), tl.cast())?.cast::<PgNode>();
@@ -171,8 +174,8 @@ impl GsetHost for PgCteHost {
             && fd_get(p, FD_Q_DCLAUSE) == 0
             && fd_get(p, FD_Q_HAS_DIST_ON) == 0
             && checks::having_safe(p.cast())? != 0
-            && !pg_contain_volatile(PgPtr::new(read::query_target_list(p)))?
-            && !(fd_get(p, FD_Q_HAS_WIN) != 0 && window_clauses_volatile(p.cast())?)
+            && !pg_contain_volatile(PgPtr::new(read::query_target_list(p).cast()))?
+            && !(fd_get(p, FD_Q_HAS_WIN) != 0 && window_clauses_volatile(q)?)
             && checks::sorts_raise(PgPtr::new(p))? == 0
         {
             let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
@@ -314,7 +317,15 @@ impl GsetHost for PgCteHost {
                     break;
                 }
             }
-            if mref != 0 && (fd_get(p, FD_Q_HAS_WIN) == 0 || window_isolates_key_rs(p, mref, ku)?) {
+            if mref != 0
+                && (fd_get(p, FD_Q_HAS_WIN) == 0
+                    // SAFETY: `p` and `ku` are live PG nodes from `GsetHost`.
+                    || window_isolates_key_rs(
+                        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(p) },
+                        mref,
+                        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ku) },
+                    )?)
+            {
                 out.group_ref = mref;
             }
         }
@@ -335,7 +346,7 @@ impl GsetHost for PgCteHost {
     fn asks_grouping(&mut self, q: PgPtr) -> Result<bool, SiftError> {
         let kids = walk_children(q.node(), true, 0)?;
         for c in kids {
-            if grouping_func_walk(c, 0)? {
+            if grouping_func_walk(PgPtr::new(c), 0)? {
                 return Ok(true);
             }
         }
@@ -352,7 +363,7 @@ impl GsetHost for PgCteHost {
                 if read::rte_kind(rte) == PG_RTE_GROUP {
                     let group_rti = (idx + 1) as i32;
                     for c in walk_children(q.node(), true, 0)? {
-                        strip_group_nulling_walk(c, group_rti, 0)?;
+                        strip_group_nulling_walk(PgPtr::new(c), group_rti, 0)?;
                     }
                     break;
                 }

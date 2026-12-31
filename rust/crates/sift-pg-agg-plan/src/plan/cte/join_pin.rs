@@ -64,7 +64,7 @@ impl CteJoinPinHost for PgCteHost {
         if run_target_series_nonempty_direct((body.node()) as usize as u64, &raw)? {
             return Ok(true);
         }
-        run_series_nonempty_direct(self, body.node(), &raw)
+        run_series_nonempty_direct(self, body, &raw)
     }
     fn origins_find_or_add_cte(&mut self, origins: PgPtr, cte: PgPtr) -> Result<(i32, bool), SiftError> {
         Ok(with_join_origins_mut(origins, |o| {

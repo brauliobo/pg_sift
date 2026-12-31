@@ -1,4 +1,5 @@
 #![cfg(feature = "host-pg")]
+use crate::plan::bridge::pg_ast::NodePtr;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::cte::engines::{
     run_series_nonempty_direct, run_target_series_nonempty_direct, run_target_series_nonempty_ex_rs,
@@ -82,7 +83,7 @@ impl PgAstHost for LeftHost<'_> {
             }
             103 => {
                 let mut host = PgCteHost;
-                let ok = run_series_nonempty_direct(&mut host, a_ptr, in_u64)?
+                let ok = run_series_nonempty_direct(&mut host, PgPtr::new(a_ptr), in_u64)?
                     || (run_target_series_nonempty_direct(a, in_u64)? && run_values_query_quiet_direct(a, in_u64)?)
                     || (b == 0 && fd_get(a_ptr, FD_Q_HAS_SRFS) != 0);
                 out[0] = u64::from(ok);
@@ -154,20 +155,20 @@ impl PgAstHost for LeftHost<'_> {
 }
 
 pub fn run_rte_subquery_rs(
-    q: *mut PgNode,
+    q: PgPtr,
     stack: &[u64],
     rti: i32,
     inline_only: bool,
 ) -> Result<Option<(u64, Vec<u64>)>, SiftError> {
     let mut host = LeftHost { cx: None };
-    run_rte_subquery(&mut host, u64_p(q), stack, rti, inline_only)
+    run_rte_subquery(&mut host, u64_p(q.node()), stack, rti, inline_only)
 }
 
-pub fn run_right_grouped_barrier_rs(q: *mut PgNode, stack: &[u64], node: *mut PgNode) -> Result<bool, SiftError> {
-    if node.is_null() || node_tags(node).1 != NK_RTR {
+pub fn run_right_grouped_barrier_rs(q: PgPtr, stack: &[u64], node: PgPtr) -> Result<bool, SiftError> {
+    if node.is_null() || node_tags(node.node()).1 != NK_RTR {
         return Ok(false);
     }
-    let Some((sub, sub_stack)) = run_rte_subquery_rs(q, stack, fd_get(node, FD_RTR_RTI) as i32, true)? else {
+    let Some((sub, sub_stack)) = run_rte_subquery_rs(q, stack, fd_get(node.node(), FD_RTR_RTI) as i32, true)? else {
         return Ok(false);
     };
     let mut host = LeftHost { cx: None };
@@ -183,26 +184,27 @@ pub fn run_projection_source_rs(q: u64, stack: &[u64], rti: u32, cross: bool) ->
     run_projection_source(&mut host, q, stack, rti as i32, cross)
 }
 
-pub fn run_left_column_nonconstant_rs(q: u64, stack: &[u64], var: *mut PgNode) -> Result<bool, SiftError> {
-    let leaf_rtr = checks::range_ref(read::var_no(var))?;
-    let tracked = [read::var_attno(var) as i32];
+pub fn run_left_column_nonconstant_rs(q: u64, stack: &[u64], var: PgPtr) -> Result<bool, SiftError> {
+    let leaf_rtr = checks::range_ref(read::var_no(var.node()))?;
+    let tracked = [read::var_attno(var.node()) as i32];
     let mut host = LeftHost { cx: None };
     run_left_nonempty_walk(&mut host, q, stack, leaf_rtr, 2, &tracked)
 }
 
-pub fn run_quals_ec_safe_seen_rs(
-    quals: *mut PgNode,
-    flags: u8,
-    seen_in: *mut PgNode,
-) -> Result<(bool, u64), SiftError> {
+pub fn run_quals_ec_safe_seen_rs(quals: PgPtr, flags: u8, seen_in: PgPtr) -> Result<(bool, u64), SiftError> {
     let mut host = LeftHost { cx: None };
-    run_quals_ec_safe(&mut host, u64_p(quals), flags, u64_p(seen_in))
+    run_quals_ec_safe(&mut host, u64_p(quals.node()), flags, u64_p(seen_in.node()))
 }
 
 impl LeftLatCx {
-    pub(super) fn function_after_body(self, rte: *mut PgNode) -> Result<(bool, bool), SiftError> {
+    pub(super) fn function_after_body(self, rte: PgPtr) -> Result<(bool, bool), SiftError> {
         let mut host = LeftHost { cx: Some(&self) };
-        let ok = run_lat_fn_after_body(&mut host, u64_p(self.lat_q), u64_p(rte), !p_bms_empty(self.uncond_reach_rtis))?;
+        let ok = run_lat_fn_after_body(
+            &mut host,
+            u64_p(self.lat_q),
+            u64_p(rte.node()),
+            !p_bms_empty(self.uncond_reach_rtis),
+        )?;
         Ok((ok, self.is_jsonb_srf.into_inner()))
     }
 

@@ -47,7 +47,8 @@ use sift_vec::cte_plan::pg::PgAstHost;
 use sift_vec::cte_plan::series_engine::{
     run_resolve_rte_values_rows, run_series_column_ref, run_series_multi_ok, run_values_query_inspect,
 };
-fn pack_qflags_rs(q: *mut sift_abi::PgNode) -> u64 {
+fn pack_qflags_rs(q: PgPtr) -> u64 {
+    let q = q.node();
     if q.is_null() {
         return 0;
     }
@@ -129,7 +130,8 @@ pub(super) fn rewrite_tag(a: u64, b: u64) -> Result<[u64; 4], SiftError> {
     }
     Ok(out)
 }
-pub(super) fn rewrite_rte(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
+pub(super) fn rewrite_rte(a: PgPtr) -> Result<[u64; 4], SiftError> {
+    let a = a.node();
     let rk = read::rte_kind(a);
     let k = match rk {
         PG_RTE_VALUES => 1,
@@ -153,9 +155,10 @@ pub(super) fn rewrite_rte(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftErro
         6 => fd_ptr(a, FD_RTE_GROUPEXPRS),
         _ => fd_ptr(a, FD_RTE_CTENAME),
     };
-    Ok([flags, (aux) as usize as u64, fd_get(a, FD_RTE_CTE_LVL), (a) as usize as u64])
+    Ok([flags, u64_p(aux), fd_get(a, FD_RTE_CTE_LVL), u64_p(a)])
 }
-pub(super) fn rewrite_join(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
+pub(super) fn rewrite_join(a: PgPtr) -> Result<[u64; 4], SiftError> {
+    let a = a.node();
     let jt = match fd_get(a, FD_JOIN_TYPE) {
         PG_JOIN_INNER => 0,
         PG_JOIN_LEFT => 1,
@@ -165,14 +168,16 @@ pub(super) fn rewrite_join(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftErr
     };
     Ok([jt, fd_get(a, FD_JOIN_LARG), fd_get(a, FD_JOIN_RARG), fd_get(a, FD_JOIN_QUALS)])
 }
-pub(super) fn rewrite_const(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
+pub(super) fn rewrite_const(a: PgPtr) -> Result<[u64; 4], SiftError> {
+    let a = a.node();
     let isnull = read::const_isnull(a);
     let ty = read::const_type(a);
     let val = read::const_value(a);
     let is_true = if isnull == 0 && ty as u32 == BOOLOID { read::const_value(a) } else { 0 };
     Ok([isnull, ty, val, is_true])
 }
-pub(super) fn rewrite_operator(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
+pub(super) fn rewrite_operator(a: PgPtr) -> Result<[u64; 4], SiftError> {
+    let a = a.node();
     let args = read::op_args(a).cast::<c_void>();
     let opno = read::op_no(a) as u32;
     let hj = if p_list_len(args.cast()) == 2 {
@@ -181,9 +186,10 @@ pub(super) fn rewrite_operator(a: *mut sift_abi::PgNode) -> Result<[u64; 4], Sif
     } else {
         0
     };
-    Ok([(args) as usize as u64, u64::from(opno), u64::from(opno < PL_FIRST_NORMAL_OID), hj])
+    Ok([u64_p(args), u64::from(opno), u64::from(opno < PL_FIRST_NORMAL_OID), hj])
 }
-pub(super) fn rewrite_function(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
+pub(super) fn rewrite_function(a: PgPtr) -> Result<[u64; 4], SiftError> {
+    let a = a.node();
     let fid = read::func_id(a) as u32;
     Ok([
         crate::plan::host::client::fd_get(a, fields::FD_FUNCEXPR_ARGS),
@@ -419,16 +425,16 @@ impl PgAstHost for SeriesHost {
     }
 }
 pub fn run_resolve_rte_values_rows_rs(
-    q: *mut sift_abi::PgNode,
-    rte: *mut sift_abi::PgNode,
+    q: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
+    rte: Option<sift_pg_base::pg::borrow::PgRef<'_, PgNode>>,
     outer: &[u64],
     depth: i32,
 ) -> Result<u64, SiftError> {
-    if q.is_null() || rte.is_null() {
+    let (Some(q), Some(rte)) = (q, rte) else {
         return Ok(0);
-    }
+    };
     let mut h = SeriesHost;
-    run_resolve_rte_values_rows(&mut h, (q) as usize as u64, u64_p(rte), outer, depth)
+    run_resolve_rte_values_rows(&mut h, u64_p(q.as_ptr()), u64_p(rte.as_ptr()), outer, depth)
 }
 pub fn run_target_series_nonempty_ex_rs(q: u64, outer: &[u64], proof: u8, tracked: &[i32]) -> Result<bool, SiftError> {
     let need_multi = proof != SPINE_NONEMPTY;
@@ -445,9 +451,9 @@ pub fn run_values_query_quiet_direct(q: u64, outer: &[u64]) -> Result<bool, Sift
     let (_, quiet, _) = run_values_query_inspect(&mut h, q, outer, &[], false, false)?;
     Ok(quiet)
 }
-pub fn run_series_nonempty_direct(host: &mut PgCteHost, q: *mut PgNode, outer: &[u64]) -> Result<bool, SiftError> {
+pub fn run_series_nonempty_direct(host: &mut PgCteHost, q: PgPtr, outer: &[u64]) -> Result<bool, SiftError> {
     let oq = p_u64s_to_list(outer)?;
-    let ok = run_series_nonempty_ex(host, PgPtr::new(q), PgPtr::new(oq), SPINE_NONEMPTY, PgPtr::default())?;
+    let ok = run_series_nonempty_ex(host, q, PgPtr::new(oq), SPINE_NONEMPTY, PgPtr::default())?;
     p_list_free(oq.cast());
     Ok(ok)
 }
@@ -456,12 +462,12 @@ pub fn run_series_column_ref_rs(
     r1: u32,
     r2: u32,
     values_lists: u64,
-    tracked_bms: *mut sift_abi::PgNode,
+    tracked_bms: PgPtr,
 ) -> Result<bool, SiftError> {
     if q == 0 {
         return Ok(false);
     }
-    let tr: Vec<i32> = p_bms_members(tracked_bms.cast()).into_iter().map(|x| x as i32).collect();
+    let tr: Vec<i32> = p_bms_members(tracked_bms.node()).into_iter().map(|x| x as i32).collect();
     let mut h = SeriesHost;
     run_series_column_ref(&mut h, q, r1 as i32, r2 as i32, values_lists, &tr)
 }
@@ -472,12 +478,12 @@ pub fn run_series_multi_ok_rs(
     fn_varno: u32,
     fn_ptr: u64,
     rtf: u64,
-    tracked_bms: *mut sift_abi::PgNode,
+    tracked_bms: PgPtr,
 ) -> Result<bool, SiftError> {
     if rq == 0 || values_lists == 0 {
         return Ok(false);
     }
-    let tracked: Vec<i32> = p_bms_members(tracked_bms.cast()).into_iter().map(|member| member as i32).collect();
+    let tracked: Vec<i32> = p_bms_members(tracked_bms.node()).into_iter().map(|member| member as i32).collect();
     let (relation, function) = (rti as i32, fn_varno as i32);
     run_series_multi_ok(&mut SeriesHost, rq, values_lists, relation, function, fn_ptr, rtf, &tracked)
 }
