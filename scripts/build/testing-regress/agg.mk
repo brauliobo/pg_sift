@@ -55,6 +55,7 @@ TESTING_REGRESS += agg/cte/trial_selection_and_diagnostics
 TESTING_REGRESS += agg/cte/two_level_fuse
 TESTING_REGRESS += agg/cube_binding_coverage
 TESTING_REGRESS += agg/date_month_range
+TESTING_REGRESS += agg/date_shift_out_of_range
 TESTING_REGRESS += agg/date_ts_bounds
 TESTING_REGRESS += agg/datum_decode_types
 TESTING_REGRESS += agg/datum_expr
