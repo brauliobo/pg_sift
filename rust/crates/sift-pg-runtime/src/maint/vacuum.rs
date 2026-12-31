@@ -21,8 +21,8 @@ use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::DEBUG1;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_host::pg_consts::SIFT_MAINT_TIER_DEFAULT;
 use sift_maint::sched::request::{CMaintReq, TIER_P3};
@@ -71,22 +71,21 @@ sift_pg_base::pg_backend_local! {
     static VAC_OWED: RefCell<Vec<OwedItem>> = const { RefCell::new(Vec::new()) };
     static OWED_HOOKED: Cell<bool> = const { Cell::new(false) };
 }
-pub unsafe fn host_vac_ops_flags(ops: *const sift_abi::HostMaintOps, to_fixed_point: *mut bool, has_budget: *mut bool) {
-    unsafe {
-        let h = &*ops.cast::<CMaintOpsHead>();
-        *to_fixed_point = h.vacuum_to_fixed_point;
-        *has_budget = h.vacuum_budget;
-    }
+pub fn host_vac_ops_flags(ops: &sift_abi::HostMaintOps) -> (bool, bool) {
+    // SAFETY: `ops` is a valid `SiftMaintOps` whose prefix layout matches `CMaintOpsHead`.
+    let h = unsafe { &*core::ptr::from_ref(ops).cast::<CMaintOpsHead>() };
+    (h.vacuum_to_fixed_point, h.vacuum_budget)
 }
-pub unsafe fn host_vac_budget_try(limit_out: *mut u64, _err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { *limit_out = sift_vacuum_rewrite_budget(false) };
-    SiftStatus::Ok
+pub fn host_vac_budget_try() -> u64 {
+    sift_vacuum_rewrite_budget(false)
 }
-pub unsafe fn host_vac_say_deferred_try(msg_level: c_int, written: u64, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::sift_pg_maint_ereport(i64::from(msg_level), written, err) }
+pub fn host_vac_say_deferred_try(msg_level: c_int, written: u64) -> Result<(), SiftError> {
+    // SAFETY: PG error/warning reporting is guarded by `sift_pg_maint_ereport`.
+    unsafe { sift_pg_base::host_result!(pg::sift_pg_maint_ereport(i64::from(msg_level), written)) }
 }
-pub unsafe fn host_claim_wait_try(index: *mut HostRel, generation: u64, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::sift_pg_maint_claim(index, generation, err) }
+pub fn host_claim_wait_try(index: &HostRel, generation: u64) -> Result<(), SiftError> {
+    // SAFETY: `index` is an open relation for this call; PG errors are captured into `err`.
+    unsafe { sift_pg_base::host_result!(pg::sift_pg_maint_claim(index.as_ptr(), generation)) }
 }
 /* ---- bulkdelete / vacuumcleanup ---- */
 #[repr(C, align(8))]
@@ -233,7 +232,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                 let mut ti = [0u64; 6];
                 let _ = maintenance_reads::strstr(ptr::null(), ti.as_mut_ptr().cast());
                 if ti[4] == 0 {
-                    sift_rs_maint_vacuum_merge(vc.ops, index, msg_level, &mut limited)?;
+                    limited = sift_rs_maint_vacuum_merge(&*vc.ops, &*index, msg_level)?;
                 }
                 #[cfg(feature = "testing")]
                 // SAFETY: `mt` is a valid initialized `HostMemTracker`; runs inside `PG_TRY`.

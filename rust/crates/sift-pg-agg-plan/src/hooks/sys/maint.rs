@@ -12,7 +12,7 @@ crate::agg_plan_hooks! {
     [unsafe ] unsafe fn host_lock_try(index: *mut sift_abi::HostRel, wait: bool, mode: core::ffi::c_int, got_out: *mut bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn host_log_rewrite_try(index: *mut sift_abi::HostRel, all: bool, why: *const core::ffi::c_char, start_us: i64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [unsafe ] unsafe fn host_log_stall_try(index: *mut sift_abi::HostRel, start_us: i64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    [unsafe ] unsafe fn host_merge_next_try(ops: *const sift_abi::HostMaintOps, index: *mut sift_abi::HostRel, force: bool, goal: core::ffi::c_int, propagate: bool, busy_out: *mut u64, res_out: *mut core::ffi::c_int, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+    [] safe fn host_merge_next_try(ops: &sift_abi::HostMaintOps, index: &sift_abi::HostRel, force: bool, goal: core::ffi::c_int, propagate: bool) -> Result<(core::ffi::c_int, u64), sift_host::SiftError>;
     [unsafe ] unsafe fn host_mops_is_index_try(ops: *const sift_abi::PgNode, index: *mut sift_abi::HostRel, out: *mut bool, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
     [] safe fn host_note_wait_done(start_us: i64);
     [] safe fn host_now_us() -> i64;
@@ -35,8 +35,8 @@ crate::agg_plan_hooks! {
     [] safe fn host_rss_log(before: u64, after: u64, released: u64, budget: u64);
     [] safe fn host_rss_sample() -> [u64; 4];
     [] safe fn host_rss_trim(full_trim: bool) -> u64;
-    [unsafe ] unsafe fn host_claim_wait_try(index: *mut sift_abi::HostRel, generation: u64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    [unsafe ] unsafe fn host_vac_budget_try(limit_out: *mut u64, _err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
-    [unsafe ] unsafe fn host_vac_ops_flags(ops: *const sift_abi::HostMaintOps, to_fixed_point: *mut bool, has_budget: *mut bool);
-    [unsafe ] unsafe fn host_vac_say_deferred_try(msg_level: core::ffi::c_int, written: u64, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus;
+    [] safe fn host_claim_wait_try(index: &sift_abi::HostRel, generation: u64) -> Result<(), sift_host::SiftError>;
+    [] safe fn host_vac_budget_try() -> u64;
+    [] safe fn host_vac_ops_flags(ops: &sift_abi::HostMaintOps) -> (bool, bool);
+    [] safe fn host_vac_say_deferred_try(msg_level: core::ffi::c_int, written: u64) -> Result<(), sift_host::SiftError>;
 }

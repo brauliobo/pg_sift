@@ -197,15 +197,7 @@ unsafe fn make_room_locked_inner(
                 sift_maint_host_promote_next_try(ops, index, false, &mut busy, output, eb)
             })?;
             if r == SIFT_STEP_IDLE {
-                host_result!(sift_maint_host_merge_next_try(
-                    ops,
-                    index,
-                    false,
-                    SIFT_GOAL_ANY,
-                    false,
-                    &mut busy,
-                    &mut r
-                ))?;
+                (r, busy) = sift_maint_host_merge_next_try(&*ops, &*index, false, SIFT_GOAL_ANY, false)?;
             }
             match eval_make_room_step(r, busy) {
                 MakeRoomAction::WaitClaim(sgen) => {
@@ -298,9 +290,7 @@ pub unsafe fn sift_rs_mops_merge_step(
 ) -> Result<(), SiftError> {
     unsafe {
         let r = with_step_lock_progress(ops, index, wait, errctx_buf, SIFT_JOB_MERGE, c"merge".as_ptr(), || {
-            let (_busy, step) = sift_pg_base::guard::host_out((0u64, SIFT_STEP_IDLE), |(busy, step), eb| {
-                sift_maint_host_merge_next_try(ops, index, false, SIFT_GOAL_BACKGROUND, false, busy, step, eb)
-            })?;
+            let (step, _busy) = sift_maint_host_merge_next_try(&*ops, &*index, false, SIFT_GOAL_BACKGROUND, false)?;
             Ok(step)
         })?;
         if let Some(o) = out.as_mut() {
@@ -395,16 +385,12 @@ pub unsafe fn sift_rs_mops_rewrite_ex(
             let mut dummy = false;
             host_result!(sift_maint_host_progress_begin_try(index, -1, c"merge".as_ptr(), &mut dummy))?;
             loop {
-                let mut busy = 0u64;
-                let mut r = SIFT_STEP_IDLE;
                 let goal = if all { SIFT_GOAL_REWRITE } else { SIFT_GOAL_ANY };
-                let step_res = sift_pg_base::host_result!(sift_maint_host_merge_next_try(
-                    ops, index, false, goal, true, &mut busy, &mut r
-                ));
+                let step_res = sift_maint_host_merge_next_try(&*ops, &*index, false, goal, true);
                 sift_maint_host_errctx_pop(errctx_buf);
                 sift_maint_host_page_unlock(index, mode);
                 locked = false;
-                step_res?;
+                let (r, _busy) = step_res?;
                 if r != SIFT_STEP_DONE {
                     break;
                 }

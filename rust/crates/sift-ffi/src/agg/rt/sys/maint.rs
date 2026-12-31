@@ -12,18 +12,7 @@ pub const SYS_MAINT: SysMaintHooks = SysMaintHooks {
     host_lock_try: crate::sys::maint::core::host_lock_try,
     host_log_rewrite_try: crate::sys::maint::core::host_log_rewrite_try,
     host_log_stall_try: crate::sys::maint::core::host_log_stall_try,
-    host_merge_next_try: |ops, index, force, goal, propagate, busy_out, res_out, err| unsafe {
-        crate::sys::maint::core::host_merge_next_try(crate::sys::maint::core::HostMergeNextTryArgs {
-            ops,
-            index,
-            force,
-            goal,
-            propagate,
-            busy_out,
-            res_out,
-            err,
-        })
-    },
+    host_merge_next_try: crate::sys::maint::core::host_merge_next_try,
     host_mops_is_index_try: |a0, a1, a2, a3| unsafe {
         crate::sys::maint::core::host_mops_is_index_try(a0.cast(), a1, a2, a3)
     },

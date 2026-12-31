@@ -200,33 +200,26 @@ pub unsafe fn host_promote_next_try(
     let st = unsafe { pg::sift_pg_maint_promote_next(crate::ffi_ptr(ops), index, &mut v0, &mut v1, err) };
     unsafe { step_result(st, v0, v1, &mut *(res_out), busy_out) }
 }
-#[derive(Debug)]
-pub struct HostMergeNextTryArgs {
-    pub ops: *const HostMaintOps,
-    pub index: *mut HostRel,
-    pub force: bool,
-    pub goal: c_int,
-    pub propagate: bool,
-    pub busy_out: *mut u64,
-    pub res_out: *mut c_int,
-    pub err: *mut SiftErrBuf,
-}
-pub unsafe fn host_merge_next_try(
-    HostMergeNextTryArgs { ops, index, force, goal, propagate, busy_out, res_out, err }: HostMergeNextTryArgs,
-) -> SiftStatus {
+pub fn host_merge_next_try(
+    ops: &HostMaintOps,
+    index: &HostRel,
+    force: bool,
+    goal: c_int,
+    propagate: bool,
+) -> Result<(c_int, u64), sift_host::SiftError> {
     let (mut v0, mut v2) = (u64::from(force), 0u64);
-    let st = unsafe {
-        pg::sift_pg_maint_merge_next(
-            crate::ffi_ptr(ops),
-            index,
+    // SAFETY: `ops` and `index` are valid references for this call; PG errors are captured into `err`.
+    unsafe {
+        sift_pg_base::host_result!(pg::sift_pg_maint_merge_next(
+            crate::ffi_ptr(core::ptr::from_ref(ops)),
+            index.as_ptr(),
             i64::from(goal),
             &mut v0,
             u64::from(propagate),
             &mut v2,
-            err,
-        )
-    };
-    unsafe { step_result(st, v0, v2, &mut *(res_out), busy_out) }
+        ))?;
+    }
+    Ok((v0 as c_int, v2))
 }
 pub unsafe fn host_seal_try(
     ops: *const HostMaintOps,

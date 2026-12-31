@@ -1,5 +1,4 @@
 use crate::hooks::{
-    host_check_interrupts_try as sift_maint_host_check_interrupts_try,
     host_claim_wait_try as sift_maint_host_claim_wait_try, host_merge_next_try as sift_maint_host_merge_next_try,
     host_now_us as sift_maint_host_now_us, host_schedule_f1_retry_try as sift_maint_host_schedule_f1_retry_try,
     host_vac_budget_try as sift_maint_host_vac_budget_try, host_vac_ops_flags as sift_maint_host_vac_ops_flags,
@@ -18,7 +17,7 @@ use core::cell::RefCell;
 use core::ffi::c_int;
 use sift_abi::engine::SIFT_GOAL_VACUUM;
 use sift_maint::orch::{
-    MaintServerCfg, SIFT_STEP_IDLE, VacMergeAction, count_sealed_kinds, eval_vacuum_merge_step, f1_step_should_defer,
+    MaintServerCfg, VacMergeAction, count_sealed_kinds, eval_vacuum_merge_step, f1_step_should_defer,
     room_segments_threshold,
 };
 use sift_maint::types::MaintMode;
@@ -68,42 +67,27 @@ pub unsafe fn sift_rs_mops_f1_step(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_maint_vacuum_merge(
-    ops: *const sift_abi::HostMaintOps,
-    index: *mut sift_abi::HostRel,
+pub fn sift_rs_maint_vacuum_merge(
+    ops: &sift_abi::HostMaintOps,
+    index: &sift_abi::HostRel,
     message_level: c_int,
-    deferred_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let start = maint_written_bytes();
-        let limit = sift_pg_base::guard::host_out(0u64, |output, eb| sift_maint_host_vac_budget_try(output, eb))?;
-        let (mut to_fixed, mut has_budget) = (false, false);
-        sift_maint_host_vac_ops_flags(ops, &mut to_fixed, &mut has_budget);
-        let mut deferred = false;
-        loop {
-            let mut busy = 0u64;
-            let r = sift_pg_base::guard::host_out(SIFT_STEP_IDLE, |output, eb| {
-                sift_maint_host_merge_next_try(ops, index, false, SIFT_GOAL_VACUUM, false, &mut busy, output, eb)
-            })?;
-            host_result!(sift_maint_host_check_interrupts_try())?;
-            let written = maint_written_bytes().saturating_sub(start);
-            match eval_vacuum_merge_step(r, busy, to_fixed, has_budget, written, limit) {
-                VacMergeAction::WaitClaim(sgen) => {
-                    host_result!(sift_maint_host_claim_wait_try(index, sgen))?;
-                }
-                VacMergeAction::Continue => {}
-                VacMergeAction::StopDone => break,
-                VacMergeAction::StopDeferred(w) => {
-                    host_result!(sift_maint_host_vac_say_deferred_try(message_level, w))?;
-                    deferred = true;
-                    break;
-                }
+) -> Result<bool, sift_host::SiftError> {
+    let start = maint_written_bytes();
+    let limit = sift_maint_host_vac_budget_try();
+    let (to_fixed, has_budget) = sift_maint_host_vac_ops_flags(ops);
+    loop {
+        let (r, busy) = sift_maint_host_merge_next_try(ops, index, false, SIFT_GOAL_VACUUM, false)?;
+        sift_pg_base::pg::check_interrupts()?;
+        let written = maint_written_bytes().saturating_sub(start);
+        match eval_vacuum_merge_step(r, busy, to_fixed, has_budget, written, limit) {
+            VacMergeAction::WaitClaim(sgen) => sift_maint_host_claim_wait_try(index, sgen)?,
+            VacMergeAction::Continue => {}
+            VacMergeAction::StopDone => return Ok(false),
+            VacMergeAction::StopDeferred(w) => {
+                sift_maint_host_vac_say_deferred_try(message_level, w)?;
+                return Ok(true);
             }
         }
-        if let Some(o) = deferred_out.as_mut() {
-            *o = deferred;
-        }
-        Ok(())
     }
 }
 pub fn sift_rs_maint_count_sealed(segs: &[CSiftSegEntry]) -> c_int {
