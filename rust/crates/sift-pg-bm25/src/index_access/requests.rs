@@ -56,7 +56,6 @@ request!(TestSetting, bm25_pg_test_setting, setting: i64);
 request!(ResourceId, bm25_pg_resource_id, resource: i64);
 request!(VisitPhase, bm25_pg_visit_phase, phase: i64);
 request!(IndexInfo, bm25_pg_index_info, relation: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo);
-request!(CountScan, bm25_pg_count_scan, scan: *mut u8, index: *mut sift_abi::HostRel);
 request!(IndexFlags, bm25_pg_index_flags, state: *mut u8, flags: u64, relid: u64);
 request!(RegConfig, bm25_pg_reg_config, valid: bool, name: *mut core::ffi::c_char, oid: u64);
 request!(ConfigMap, bm25_pg_config_map, token: i64, count: i64, config: u64, lookup_token: bool);

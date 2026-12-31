@@ -42,7 +42,6 @@ opaque!(
     HASHCTL,
     HASH_SEQ_STATUS,
     IndexArrayKeyInfo,
-    IndexScanInstrumentation,
     JitContext,
     JitInstrumentation,
     JsonBehavior,
@@ -929,6 +928,11 @@ pub struct ScanKeyData {
     pub sk_argument: Datum,
 }
 pub type ScanKey = *mut ScanKeyData;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct IndexScanInstrumentation {
+    pub nsearches: uint64,
+}
 pub type Buffer = ::core::ffi::c_int;
 #[repr(C)]
 #[derive(Debug)]
@@ -8182,6 +8186,7 @@ layout!(HeapTupleData, 24, 8, [t_len 0, t_self 4, t_tableOid 12, t_data 16]);
 layout!(FmgrInfo, 48, 8, [fn_addr 0, fn_oid 8, fn_nargs 12, fn_strict 14, fn_retset 15, fn_stats 16, fn_extra 24, fn_mcxt 32, fn_expr 40]);
 layout!(FunctionCallInfoBaseData, 32, 8, [flinfo 0, context 8, resultinfo 16, fncollation 24, isnull 28, nargs 30, args 32]);
 layout!(ScanKeyData, 72, 8, [sk_flags 0, sk_attno 4, sk_strategy 6, sk_subtype 8, sk_collation 12, sk_func 16, sk_argument 64]);
+layout!(IndexScanInstrumentation, 8, 8, [nsearches 0]);
 layout!(pairingheap_node, 24, 8, [first_child 0, next_sibling 8, prev_or_parent 16]);
 layout!(SnapshotData, 104, 8, [snapshot_type 0, xmin 4, xmax 8, xip 16, xcnt 24, subxip 32, subxcnt 40, suboverflowed 44, takenDuringRecovery 45, copied 46, curcid 48, speculativeToken 52, vistest 56, active_count 64, regd_count 68, ph_node 72, snapXactCompletionCount 96]);
 layout!(IndexBuildResult, 16, 8, [heap_tuples 0, index_tuples 8]);

@@ -1,16 +1,11 @@
 use crate::bm25::{
-    sift_pacer_note_foreground, sift_par_end, sift_par_wait, sift_progress_build, sift_progress_build_count,
-    sift_progress_build_end, sift_progress_build_phase, sift_progress_build_rows, sift_progress_checkpoint,
+    sift_par_end, sift_par_wait, sift_progress_build, sift_progress_build_count, sift_progress_build_end,
+    sift_progress_build_phase, sift_progress_build_rows, sift_progress_checkpoint,
 };
 #[cfg(feature = "testing")]
 use crate::consts::PROGRESS_DOCS;
 use crate::consts::{PHASE_MERGE, PHASE_WRITE};
-use crate::dispatch::pos_text_slice;
-use crate::entry::misc_api::sift_am_column_query;
-use crate::eval::sift_state_close;
-use crate::eval_api::sift_state_query;
 use crate::host::rs_register_drop;
-use crate::index_access::guarded_status;
 use crate::index_access::host::system::{Bm25aIndexInfo, bm25a_ereport_try, bm25a_index_info, bm25a_rel_name};
 use crate::index_access::ranges_exec::check_st;
 use crate::index_access::requests::Request;
@@ -19,12 +14,12 @@ use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, ACL_SELECT, BYTEA_LESS_OP, BYTEAOID, BufFileReadExact, BufFileSeek, EXCLUSIVE_LOCK,
     ExecDropSingleTupleTableSlot, FileSetDeleteAll, FileSetInit, FreeExecutorState, GetTransactionSnapshot, LockTuple,
     OidOutputFunctionCall, PushActiveSnapshot, RelationGetNumberOfBlocksInFork, TUPLESORT_RANDOMACCESS, UnlockTuple,
-    XactLockTableWait, deconstruct_array, get_typlenbyvalalign, pg_class_aclcheck, pg_detoast_datum_packed,
+    XactLockTableWait, deconstruct_array, get_typlenbyvalalign, pg_class_aclcheck,
     sift_rel_must_exist, table_close, table_open, tuplesort_begin_datum,
 };
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostRel, HostSlot, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, HostSlot, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{
     PROGRESS_CREATEIDX_SUBPHASE, PROGRESS_CREATEIDX_TUPLES_DONE, PROGRESS_CREATEIDX_TUPLES_TOTAL, SIFT_FORMAT_MAJOR,
@@ -45,38 +40,6 @@ pub(crate) unsafe fn table_open_rs(relid: u32, must_exist: bool, out: &mut *mut 
         guarded_call(|| {
             let oid = if must_exist { sift_rel_must_exist(relid) } else { relid };
             *out = table_open(oid, ACCESS_SHARE_LOCK);
-        })
-    }
-}
-pub(crate) unsafe fn scan_close_state_rs(state: *mut c_void, elapsed_us: i64) {
-    let _ = unsafe {
-        guarded_call(|| {
-            if !state.is_null() {
-                sift_state_close(state.cast());
-            }
-            sift_pacer_note_foreground(elapsed_us);
-        })
-    };
-}
-pub(crate) unsafe fn scan_compile_query_rs(
-    state: *mut c_void,
-    datum: u64,
-    is_col: bool,
-    attno: c_int,
-    out: *mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        guarded_status(err, || {
-            let q = pg_detoast_datum_packed(core::ptr::with_exposed_provenance_mut(datum as usize));
-            let mut ptr = ptr::null();
-            let mut len: c_int = 0;
-            pos_text_slice(q.cast(), &mut ptr, &mut len);
-            *out = if is_col {
-                sift_am_column_query(state.cast(), attno, ptr, len).cast()
-            } else {
-                sift_state_query(state.cast(), ptr, len).cast()
-            };
         })
     }
 }

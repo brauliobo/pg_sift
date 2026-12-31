@@ -602,12 +602,6 @@ typedef struct
 extern SiftStatus bm25_pg_index_info(Bm25PgIndexInfo *a, SiftErrBuf *err);
 typedef struct
 {
-	void *scan;
-	void *index;
-} Bm25PgCountScan;
-extern SiftStatus bm25_pg_count_scan(Bm25PgCountScan *a, SiftErrBuf *err);
-typedef struct
-{
 	void *state;
 	uint64 flags, relid;
 } Bm25PgIndexFlags;

@@ -6,7 +6,6 @@ pub(crate) use sift_bm25::dict::{SIFT_TERM_ALL_TF1, SIFT_TERM_INLINE, SIFT_TERM_
 pub(crate) use sift_bm25::posting::posblk_stream::BLK_RAW;
 pub(crate) use sift_bm25::{SIFT_FIELD_BASE, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_PREFIX_SEP};
 #[cfg(feature = "host-pg")]
-pub(crate) use sift_pg_base::abi::consts::ERR_FEATURE_NOT_SUPPORTED;
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::abi::consts::ERR_INVALID_PARAM;
 #[cfg(feature = "host-pg")]

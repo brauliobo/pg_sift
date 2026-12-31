@@ -224,11 +224,6 @@ BM25_REQUEST_BEGIN(bm25_pg_index_info, Bm25PgIndexInfo)
 										   opt ? (float4) opt->b : 0}
 						: (Bm25aIndexInfo){.relid = RelationGetRelid(r), .relkind = (uint8) r->rd_rel->relkind};
 BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_count_scan, Bm25PgCountScan)
-		pgstat_count_index_scan(((IndexScanDesc) a->scan)->indexRelation);
-		sift_count_search((IndexScanDesc) a->scan);
-		a->index = ((IndexScanDesc) a->scan)->indexRelation;
-BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_index_flags, Bm25PgIndexFlags)
 		*a = (Bm25PgIndexFlags){.flags = ((SiftIndexState *) a->state)->dir->meta.flags, .relid = RelationGetRelid(((SiftIndexState *) a->state)->index)};
 BM25_REQUEST_END

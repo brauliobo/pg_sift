@@ -5,11 +5,10 @@ use crate::guard::opt_slice;
 use crate::index_access::build::progress::{unique_end_rs, unique_lock_tid_rs, unique_raise_dup_rs, unique_wait_rs};
 use crate::index_access::doc::keys_unique_impl;
 use crate::index_access::host::system::{
-    Bm25aDirMeta, Bm25aIndexInfo, Bm25aProbeRowOut, Bm25aScanKey, bm25a_am_scan_get_key,
-    bm25a_analyzer_cfg_from_index_try, bm25a_doc_keys_init_try, bm25a_index_info, bm25a_mcxt_current,
-    bm25a_mcxt_delete, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset, bm25a_mcxt_set_parent, bm25a_mem_sample,
-    bm25a_palloc_try, bm25a_pfree, bm25a_phase_visit, bm25a_unique_dir_entry, bm25a_unique_dir_read_try,
-    bm25a_unique_fetch_begin_try, bm25a_unique_fetch_end, bm25a_unique_fetch_row_values_try,
+    Bm25aDirMeta, Bm25aIndexInfo, Bm25aProbeRowOut, bm25a_analyzer_cfg_from_index_try, bm25a_doc_keys_init_try,
+    bm25a_index_info, bm25a_mcxt_current, bm25a_mcxt_delete, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset,
+    bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_palloc_try, bm25a_pfree, bm25a_phase_visit, bm25a_unique_dir_entry,
+    bm25a_unique_dir_read_try, bm25a_unique_fetch_begin_try, bm25a_unique_fetch_end, bm25a_unique_fetch_row_values_try,
     bm25a_unique_probe_row_try, bm25a_unique_prober_open_try, bm25a_unique_seg_close, bm25a_unique_seg_open_try,
     bm25a_unique_tsort_begin_try, bm25a_unique_tsort_end, bm25a_unique_tsort_next_try, bm25a_unique_tsort_perform_try,
     bm25a_unique_tsort_put_try, bm25a_work_mem_kb,
@@ -22,6 +21,8 @@ use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::mig_heavy::unique::{Probe, UniqueHost, probe_locked};
 use sift_host::SiftError;
+use sift_pg_base::pg::{IndexScan, PgError};
+use sift_pg_base::sys::pg::SK_ISNULL;
 use std::collections::HashSet;
 fn scan_seg_candidates(
     seg: *mut CSiftSegment,
@@ -400,21 +401,16 @@ fn unique_check_impl(
         Ok(!duplicated)
     }
 }
-pub(crate) fn unique_twins_vec(
-    index: *mut sift_abi::HostRel,
-    heap: *mut sift_abi::HostRel,
-    keys: *const c_void,
-    nkeys: c_int,
-) -> Result<Vec<u64>, SiftError> {
+/// The rows of the table that hold the unique key of `scan`.
+pub(crate) fn rows_with_key(scan: &IndexScan<'_>) -> Result<Vec<u64>, PgError> {
+    let (index, heap) = (scan.index()?.as_ptr(), scan.heap()?.as_ptr());
     let mut values = [0u64; INDEX_MAX_KEYS];
     let mut isnull = [false; INDEX_MAX_KEYS];
-    for k in 0..nkeys {
-        let mut sk = Bm25aScanKey::default();
-        unsafe { bm25a_am_scan_get_key(keys, k, &mut sk) };
-        let idx = (sk.attno - 1).max(0) as usize;
-        if idx < INDEX_MAX_KEYS {
-            values[idx] = sk.arg;
-            isnull[idx] = sk.is_null;
+    for key in scan.keys() {
+        let column = (key.sk_attno - 1).max(0) as usize;
+        if column < INDEX_MAX_KEYS {
+            values[column] = key.sk_argument as u64;
+            isnull[column] = key.sk_flags & SK_ISNULL != 0;
         }
     }
     let mut info = Bm25aIndexInfo::default();

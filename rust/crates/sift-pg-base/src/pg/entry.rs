@@ -2,6 +2,7 @@
 
 use core::panic::AssertUnwindSafe;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_pg_sys::pg::{Relation, ScanDirection};
 
 use super::{
     McxtOps, McxtRef,
@@ -83,7 +84,7 @@ macro_rules! plain {
     )*};
 }
 
-plain!(bool, i8, i16, i32, i64, u8, u16, u32, u64, usize, f32, f64);
+plain!(bool, i8, i16, i32, i64, u8, u16, u32, u64, usize, f32, f64, ScanDirection);
 
 impl IntoPg for () {
     type Raw = ();
@@ -113,10 +114,10 @@ impl<'a> FromPg<'a> for McxtRef<'a> {
 
 /// A relation that PostgreSQL holds open for the call. `Option<&HostRel>` where it may pass none.
 impl<'a> FromPg<'a> for &'a HostRel {
-    type Raw = *mut HostRel;
+    type Raw = Relation;
 
     #[inline]
-    unsafe fn from_pg(raw: *mut HostRel, call: &'a CallScope) -> Result<Self, PgError> {
+    unsafe fn from_pg(raw: Relation, call: &'a CallScope) -> Result<Self, PgError> {
         // SAFETY: the caller upholds the same contract.
         unsafe { Option::<Self>::from_pg(raw, call) }?
             .ok_or_else(|| sift_host::SiftError::invariant("PostgreSQL passed no relation".to_owned()).into())
@@ -124,12 +125,12 @@ impl<'a> FromPg<'a> for &'a HostRel {
 }
 
 impl<'a> FromPg<'a> for Option<&'a HostRel> {
-    type Raw = *mut HostRel;
+    type Raw = Relation;
 
     #[inline]
-    unsafe fn from_pg(raw: *mut HostRel, _: &'a CallScope) -> Result<Self, PgError> {
+    unsafe fn from_pg(raw: Relation, _: &'a CallScope) -> Result<Self, PgError> {
         // SAFETY: PostgreSQL passed null or a relation that stays open for the call.
-        Ok(unsafe { raw.as_ref() })
+        Ok(unsafe { raw.cast::<HostRel>().as_ref() })
     }
 }
 

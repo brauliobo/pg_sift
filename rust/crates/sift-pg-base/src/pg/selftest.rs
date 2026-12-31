@@ -15,8 +15,8 @@ use sift_pg_sys::pg::{
 use std::time::Instant;
 
 use super::{
-    LockMode, McxtOps, McxtRef, OnRelation, OpenRel, Pg, PgError, PgMemCtx, PgOwned, PgVec, RegisteredSnap, RelFields,
-    SnapFields, SqlCall, SqlState,
+    IndexScan, LockMode, McxtOps, McxtRef, OnRelation, OpenRel, Pg, PgError, PgMemCtx, PgOwned, PgVec, RegisteredSnap,
+    RelFields, SnapFields, SqlCall, SqlState, StartedScan,
     budget::backend_budget,
     entry::{CallScope, FromPg, IntoPg},
     externs,
@@ -138,6 +138,33 @@ fn owned_state() -> Result<bool, PgError> {
     owner.mcxt().own(CallsPostgres)?;
     drop(owner);
     Ok(types_checked && alive && with_context && taken && once && dropped() == 102)
+}
+
+/// The state of an index scan is dropped once: by the end of the scan, with its memory context, and after an error
+/// of the start.
+fn scan_state(index: u32) -> Result<bool, PgError> {
+    let start = DROPS.load(Ordering::Relaxed);
+    let dropped = || DROPS.load(Ordering::Relaxed) - start;
+    let index = &*OpenRel::index(index, LockMode::ACCESS_SHARE)?;
+    let started = |context: &PgMemCtx<'_>| {
+        let scan = context.mcxt().switch(|| StartedScan::new(index, 1, Counted))?;
+        // SAFETY: the context of the scan outlives its use.
+        unsafe { IndexScan::from_pg(scan.into_pg(), &CallScope) }
+    };
+    let owner = PgMemCtx::small(current(), c"sift selftest")?;
+    let mut scan = started(&owner)?;
+    let types_checked = scan.state::<u64>().is_err() && scan.state::<Counted>().is_ok() && dropped() == 0;
+    scan.end::<Counted>()?;
+    let ended = dropped() == 1 && scan.state::<Counted>().is_err() && scan.end::<Counted>().is_err();
+    drop(owner);
+    let once = dropped() == 1;
+    let owner = PgMemCtx::small(current(), c"sift selftest")?;
+    started(&owner)?;
+    drop(owner);
+    let with_context = dropped() == 2;
+    let too_many_keys = StartedScan::new(index, i32::MAX, Counted).is_err();
+    let after_error = dropped() == 3;
+    Ok(types_checked && ended && once && with_context && too_many_keys && after_error)
 }
 
 /// `fail` raises or panics after the body changed everything that a guard restores.
@@ -491,6 +518,7 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
         45 => fields_kept(calls),
         20 => Err(PgError::new(SqlState::new(b"22012"), "made in Rust").detail("a detail").hint("a hint"))?,
         21 => Err(PgError::from(SiftError::limit("too many", "Use fewer.")).context("while counting"))?,
+        27 => i64::from(scan_state(calls.arg as u32)?),
         _ => return Err(SiftError::invalid("unknown case").into()),
     };
     Ok(Some(value))

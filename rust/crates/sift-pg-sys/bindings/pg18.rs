@@ -43,7 +43,6 @@ opaque!(
     HASHCTL,
     HASH_SEQ_STATUS,
     IndexArrayKeyInfo,
-    IndexScanInstrumentation,
     JitContext,
     JitInstrumentation,
     JsonBehavior,
@@ -1435,6 +1434,11 @@ pub struct SnapshotData {
     pub regd_count: uint32,
     pub ph_node: pairingheap_node,
     pub snapXactCompletionCount: uint64,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct IndexScanInstrumentation {
+    pub nsearches: uint64,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -7999,6 +8003,7 @@ layout!(TBMIterator, 16, 8, [shared 0, i 8]);
 layout!(Bitmapset, 8, 8, [type_ 0, nwords 4, words 8]);
 layout!(pairingheap_node, 24, 8, [first_child 0, next_sibling 8, prev_or_parent 16]);
 layout!(SnapshotData, 104, 8, [snapshot_type 0, xmin 4, xmax 8, xip 16, xcnt 24, subxip 32, subxcnt 40, suboverflowed 44, takenDuringRecovery 45, copied 46, curcid 48, speculativeToken 52, vistest 56, active_count 64, regd_count 68, ph_node 72, snapXactCompletionCount 96]);
+layout!(IndexScanInstrumentation, 8, 8, [nsearches 0]);
 layout!(IndexBuildResult, 16, 8, [heap_tuples 0, index_tuples 8]);
 layout!(IndexVacuumInfo, 40, 8, [index 0, heaprel 8, analyze_only 16, report_progress 17, estimated_count 18, message_level 20, num_heap_tuples 24, strategy 32]);
 layout!(IndexBulkDeleteResult, 40, 8, [num_pages 0, estimated_count 4, num_index_tuples 8, tuples_removed 16, pages_newly_deleted 24, pages_deleted 28, pages_free 32]);

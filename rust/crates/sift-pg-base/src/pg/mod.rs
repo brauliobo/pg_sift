@@ -49,6 +49,8 @@ mod rel;
 #[cfg(feature = "host-pg")]
 pub(crate) mod report;
 #[cfg(feature = "host-pg")]
+pub mod scan;
+#[cfg(feature = "host-pg")]
 pub mod scratch;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 pub mod selftest;
@@ -101,6 +103,8 @@ pub use mem::{checked_array_bytes, checked_grow_cap, zero_grown_tail};
 pub use owned::PgOwned;
 #[cfg(feature = "host-pg")]
 pub use rel::{OpenRel, RelFields};
+#[cfg(feature = "host-pg")]
+pub use scan::{IndexScan, NewKeys, StartedScan, TidBitmap};
 #[cfg(feature = "host-pg")]
 pub use scratch::{McxtOps, PgBox, PgSlice};
 #[cfg(feature = "host-pg")]

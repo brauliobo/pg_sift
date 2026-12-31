@@ -228,27 +228,6 @@ pub(crate) unsafe fn build_mem_tracker_rs(
         })
     }
 }
-pub(crate) unsafe fn am_bitmap_open_rs(
-    scan: *mut sift_abi::HostIndexScan,
-    cxt: *mut HostMemCtx,
-    st_out: &mut *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        guarded_call(|| {
-            let idx = requests::CountScan::run_checked(|r| r.scan = scan.cast()).index;
-            let _ec = crate::planner_maintenance::pg_syms::memory_context_alloc_zero(
-                cxt,
-                core::mem::size_of::<sift_pg_base::abi::engine::CErrCtx>(),
-            );
-            let is = crate::eval_api::sift_state_open(idx.cast(), cxt);
-            let m = requests::IndexFlags::run_checked(|r| r.state = is.cast());
-            let flags = m.flags as u32;
-            let _relid = m.relid as u32;
-            crate::bm25::sift_quarantine_net(idx.cast(), flags);
-            *st_out = is.cast();
-        })
-    }
-}
 pub(crate) unsafe fn doctext_close_rs(dt: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {

@@ -4,15 +4,6 @@ use core::ffi::c_int;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
-pub struct Bm25aScanKey {
-    pub attno: i16,
-    pub strategy: u16,
-    pub is_null: bool,
-    pub arg: u64,
-}
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
 pub struct Bm25aIndexInfo {
     pub relid: u32,
     pub heap_relid: u32,

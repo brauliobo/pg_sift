@@ -103,7 +103,7 @@ pub(crate) fn with_mcxt<T>(cx: *mut HostMemCtx, f: impl FnOnce() -> Result<T, Si
     drop(_old_mcxt);
     res
 }
-pub(crate) fn with_errctx<T>(relid: u32, f: impl FnOnce() -> Result<T, SiftError>) -> Result<T, SiftError> {
+pub(crate) fn with_errctx<T>(relid: u32, f: impl FnOnce() -> T) -> T {
     let mut ctx = core::mem::MaybeUninit::<sift_pg_base::abi::engine::CErrCtx>::uninit();
     unsafe { crate::bm25::sift_errctx_push(ctx.as_mut_ptr(), relid) };
     let res = f();

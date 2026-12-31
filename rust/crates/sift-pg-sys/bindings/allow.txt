@@ -450,6 +450,7 @@ IndexRuntimeKeyInfo
 IndexScan
 IndexScanDesc
 IndexScanDescData
+IndexScanInstrumentation
 IndexStmt
 IndexTupleData
 IndexUniqueCheck
