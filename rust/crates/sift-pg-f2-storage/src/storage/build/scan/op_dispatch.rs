@@ -253,7 +253,14 @@ pub(super) unsafe fn sift_part_granule_dir(
 }
 #[inline]
 pub(super) unsafe fn sift_f2_deferred_load_elems(ctx: *mut c_void, leaf: c_int, elems: *const u16, nelems: c_int) {
-    unsafe { crate::host::sift_f2_deferred_load_elems(ctx, leaf, elems, nelems) };
+    unsafe {
+        let load = &*ctx.cast::<super::sparse_gran::F2DeferredLoadCtx>();
+        if !load.has_cdi || (*load.pp).cd_map.is_null() {
+            crate::host::sift_f2_deferred_load_elems(ctx, leaf, elems, nelems);
+        } else if (*load.views.add(leaf as usize)).isnull.is_null() {
+            super::sparse_run::sift_rs_scan_deferred_load_leaves(ctx, &leaf, 1, core::ptr::null(), load.n);
+        }
+    };
 }
 #[inline]
 pub(super) unsafe fn sift_f2_deferred_leaf_zone(

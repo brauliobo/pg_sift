@@ -2,12 +2,11 @@ use super::layout::ScanState;
 use crate::common::{call_eb, host_alloc_in, result_to_status, sift_host_pg_mcxt_reset};
 use crate::consts::{SCANKEY_SIZE, SIFT_GVIS_HEAP};
 use crate::leaf::pg::{
-    sift_f2as_pg_am_endscan_free, sift_f2as_pg_am_replay_check, sift_f2as_pg_call_gran_sink,
-    sift_f2as_pg_cdi_map_patch, sift_f2as_pg_err_raise, sift_f2as_pg_lazy_gran_load, sift_f2as_pg_part_dict_load,
-    sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc, sift_f2as_pg_prefetch_cols, sift_f2as_pg_row_mask_empty,
-    sift_f2as_pg_scan_collect, sift_f2as_pg_scan_count, sift_f2as_pg_scan_emit_tid, sift_f2as_pg_scan_errctx,
-    sift_f2as_pg_scan_prepare_run, sift_f2as_pg_stat_add, sift_f2as_pg_tuplesort_get_tid,
-    sift_f2as_pg_zone_bound_excludes, sift_f2e_pg_part_read_sec,
+    sift_f2as_pg_am_endscan_free, sift_f2as_pg_am_replay_check, sift_f2as_pg_call_gran_sink, sift_f2as_pg_err_raise,
+    sift_f2as_pg_lazy_gran_load, sift_f2as_pg_part_dict_load, sift_f2as_pg_pin_aux, sift_f2as_pg_pin_exc,
+    sift_f2as_pg_prefetch_cols, sift_f2as_pg_row_mask_empty, sift_f2as_pg_scan_collect, sift_f2as_pg_scan_count,
+    sift_f2as_pg_scan_emit_tid, sift_f2as_pg_scan_errctx, sift_f2as_pg_scan_prepare_run, sift_f2as_pg_stat_add,
+    sift_f2as_pg_tuplesort_get_tid, sift_f2as_pg_zone_bound_excludes, sift_f2e_pg_part_read_sec,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPartDescHead};
 use crate::scan::bridge::CSiftTidIndexEntry;
@@ -34,7 +33,7 @@ use sift_pg_f2_storage::storage::build::scan::types::CPartPreds;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-use sift_pg_f2_storage::storage::root::view::{sift_f2_decode_elem_view, sift_f2_decode_view};
+use sift_pg_f2_storage::storage::root::view::sift_f2_decode_elem_view;
 use sift_pg_table::col::api::SiftColSchema;
 const SIFT_PF_WINDOW_SPANS: usize = 5;
 const F2_SCAN_SIZE: usize = 5544;
@@ -434,30 +433,10 @@ pub(crate) unsafe fn pa_deferred_load_elems_impl(
                 let ch = leaf + 1;
                 call_eb(|eb| sift_f2as_pg_lazy_gran_load(load.rel, load.lg, &ch, 1, eb))?;
             }
-            let cd_map = (&*load.pp).cd_map;
             let schema = &*load.schema.cast::<SiftColSchema>();
-            let lfu = leaf as usize;
-            let col = schema.cols.add(lfu);
-            if load.has_cdi && !cd_map.is_null() {
-                if let Some(view) = opt_slice_mut(load.views, schema.ncols.max(0) as usize).get_mut(lfu)
-                    && view.isnull.is_null()
-                {
-                    *view = sift_f2_decode_view(col.cast(), load.v, leaf, load.n, false, ptr::null(), 0);
-                }
-                call_eb(|eb| {
-                    sift_f2as_pg_cdi_map_patch(
-                        cd_map,
-                        ptr::from_ref(schema).cast(),
-                        load.g,
-                        load.views,
-                        load.n,
-                        load.gcx,
-                        eb,
-                    );
-                })?;
-            } else {
-                sift_f2_decode_elem_view(col.cast(), load.v, leaf, elems, nelems, load.views.add(lfu));
-            }
+            let index = leaf as usize;
+            let col = schema.cols.add(index);
+            sift_f2_decode_elem_view(col.cast(), load.v, leaf, elems, nelems, load.views.add(index));
             Ok(())
         })();
         let _ = result_to_status(err, res);
