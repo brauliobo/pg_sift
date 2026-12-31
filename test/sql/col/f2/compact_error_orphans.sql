@@ -10,6 +10,11 @@ $$ BEGIN EXECUTE stmt; RETURN 'ok'; EXCEPTION WHEN OTHERS THEN RETURN SQLSTATE; 
 
 CREATE TABLE tm (id int, p text) WITH (autovacuum_enabled = false);
 CREATE INDEX tm_i ON tm USING sift_col (id, p) WITH (compression = 'none');
+-- Nothing names the hole, so an orphan sweep would free it before the release below does. One is due here, as after failures on this server whose hints overflow: it runs first.
+BEGIN;
+SELECT count(sift._test_f2_alloc('tm_i', 1)) AS failed_writer;
+ROLLBACK;
+SELECT sift._test_f2_sweep('tm_i') AS swept;
 SELECT (sift._test_f2_alloc('tm_i', 256)).start AS hole \gset
 INSERT INTO tm SELECT i, md5(i::text) || md5((i * 997)::text) FROM generate_series(1, 8192) i;
 SELECT sift.col_promote('tm_i') IS NOT NULL AS promoted;
