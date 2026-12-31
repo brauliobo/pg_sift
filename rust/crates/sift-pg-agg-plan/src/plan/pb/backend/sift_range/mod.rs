@@ -479,7 +479,7 @@ pub fn scannable(relid: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::keys_src::rel_scannable_impl(relid as u32)?))
 }
 pub fn unforced_cost(cost: f64) -> Result<f64, SiftError> {
-    Ok(f64::from_bits(crate::plan::host::invoke::f64_f64(sift_agg_unforced as *mut sift_abi::PgNode, cost.to_bits())?))
+    Ok(sift_agg_unforced(cost))
 }
 pub fn participants(workers: i64) -> Result<f64, SiftError> {
     Ok(f64::from_bits(unsafe { pg_try_call(|| (sift_agg_par_participants((workers as u64) as i32)).to_bits()) }?))

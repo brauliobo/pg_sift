@@ -17,7 +17,7 @@ pub static sift_foreign_probes: AtomicU64 = AtomicU64::new(0);
 pub fn sift_agg_forced(c: f64) -> f64 {
     if sift_agg_force.load(Ordering::Relaxed) { c * FORCE_SCALE } else { c }
 }
-pub extern "C" fn sift_agg_unforced(c: f64) -> f64 {
+pub fn sift_agg_unforced(c: f64) -> f64 {
     if sift_agg_force.load(Ordering::Relaxed) { c / FORCE_SCALE } else { c }
 }
 /// Mirrors `jpiEqual=8, jpiNotEqual=9, jpiLess=10, jpiGreater=11, jpiLessOrEqual=12, jpiGreaterOrEqual=13`.

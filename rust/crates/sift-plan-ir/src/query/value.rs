@@ -72,7 +72,7 @@ pub enum TimeRange {
     Bounds { lo: Option<(i64, bool)>, hi: Option<(i64, bool)> },
 }
 
-const RANGE_EMPTY: u8 = 0x01;
+const RANGE_IS_EMPTY: u8 = 0x01;
 const RANGE_LO_INCLUSIVE: u8 = 0x02;
 const RANGE_HI_INCLUSIVE: u8 = 0x04;
 const RANGE_LO_INFINITE: u8 = 0x08;
@@ -83,7 +83,7 @@ impl TimeRange {
     pub fn from_bytes(bytes: &[u8], narrow: bool) -> Option<Self> {
         let (_, rest) = bytes.split_first_chunk::<4>()?;
         let (&flags, mut rest) = rest.split_last()?;
-        if flags & RANGE_EMPTY != 0 {
+        if flags & RANGE_IS_EMPTY != 0 {
             return Some(Self::Empty);
         }
         let mut bound = |infinite: u8, inclusive: u8| {
