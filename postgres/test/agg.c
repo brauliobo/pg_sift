@@ -476,9 +476,7 @@ SIFT_PG_LEAF(sift_test_pg_parallel, (uint32 arg_n0, void **arg_p0, int64 *arg_i0
 			if (seg != NULL)
 				dsm_detach(seg);
 			(*arg_b0) = seg != NULL;
-		} else if (arg_n1 == 7)
-			(*arg_p0) = sift_shm_registry();
-		else if (arg_n1 == 8)
+		} else if (arg_n1 == 8)
 			sift_shm_register_before_exit(ct_exit_lease, Int32GetDatum((int32) (*arg_i0)));
 	}
 } SIFT_PG_END

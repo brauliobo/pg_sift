@@ -10,6 +10,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use sift_f2_wire::caps::{SIFT_META_FLAG_VM_ORPHANS, SIFT_ROCOMPAT_TABLE_VM};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::pg_entry;
 use sift_shm::RelFileLocator;
 use sift_table_f2::vm::state::{
     VmClearTracker, VmDesiredMeta, VmStoredMeta, vm_counts_stored, vm_merge_ranges, vm_orphan_hash,
@@ -150,27 +151,29 @@ fn vm_lock_writer(rel: *mut sift_abi::HostRel, stripe: u32) -> Result<(), SiftEr
         let (mut loc, mut newly_locked) = (RelFileLocator::default(), false);
         vmc_lock_stripe_try(rel, stripe, &mut loc, &mut newly_locked)?;
         if newly_locked {
-            let _ = sift_shm_tid_vm_changes(&loc, stripe, true);
+            let _ = sift_shm_tid_vm_changes(&loc, stripe, true)?;
             let _ = VM_CLEAR.with(|c| c.borrow_mut().record_locked(loc, stripe));
             sift_rs_vm_clear_batch_invalidate();
         } else if VM_CLEAR.with(|c| c.borrow_mut().record_locked(loc, stripe)) {
-            let _ = sift_shm_tid_vm_changes(&loc, stripe, true);
+            let _ = sift_shm_tid_vm_changes(&loc, stripe, true)?;
         }
         Ok(())
     }
 }
-pub extern "C" fn sift_tbl_vm_clear_release_cb(is_top_level: bool) {
+#[pg_entry]
+pub fn sift_tbl_vm_clear_release_cb(is_top_level: bool) -> Result<(), SiftError> {
     let snapshot = VM_CLEAR.with(|cell| cell.borrow_mut().take_release_snapshot(is_top_level));
     for (loc, mut mask) in snapshot {
         let mut s = 0u32;
         while mask != 0 {
             if (mask & 1) != 0 {
-                let _ = sift_shm_tid_vm_changes(&loc, s, true);
+                let _ = sift_shm_tid_vm_changes(&loc, s, true)?;
             }
             s += 1;
             mask >>= 1;
         }
     }
+    Ok(())
 }
 pub unsafe fn sift_tbl_vm_clear(rel: *mut sift_abi::HostRel, vblock: u32) {
     unsafe {

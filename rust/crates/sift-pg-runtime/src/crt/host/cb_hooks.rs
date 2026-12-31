@@ -17,7 +17,7 @@ use crate::crt::dispatch::{sift_xact_keep_for_statement, sift_xact_touch};
 use crate::f1::ks::rel::sift_drop_stats;
 use crate::f1::store::entry::sift_store_meta_peek;
 use crate::shm::maint::claim::sift_maint_rel_purge;
-use crate::shm::manifest_epoch::{sift_shm_manifest_drop_rel, sift_shm_manifest_invalidate};
+use crate::shm::manifest_epoch::{manifest_invalidate, sift_shm_manifest_drop_rel};
 use crate::table::am::router::sift_tbl_dropping;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
@@ -137,46 +137,49 @@ pub(crate) unsafe extern "C" fn index_retire_xact(ev: c_int, _arg: *mut c_void) 
     };
 }
 pub(crate) unsafe extern "C" fn forget_del_files(ev: c_int, _arg: *mut c_void) {
+    // SAFETY: PostgreSQL calls this function at the end of a transaction.
+    unsafe { pg_global::result(|| forget_files(ev)) };
+}
+fn forget_files(ev: c_int) -> Result<(), SiftError> {
     unsafe {
         if ev == XACT_EVENT_PRE_COMMIT || ev == XACT_EVENT_PRE_PREPARE {
             let mut files = ptr::null_mut();
             let n = smgrGetPendingDeletes(true, &mut files);
             if n == 0 {
-                return;
+                return Ok(());
             }
             if sift_db_has_extension() && !files.is_null() {
                 for i in 0..(n as usize) {
-                    sift_shm_manifest_drop_rel(files.add(i).cast());
+                    sift_shm_manifest_drop_rel(&*files.add(i).cast())?;
                 }
             }
             if !files.is_null() {
                 pfree(files.cast());
             }
-            return;
+            return Ok(());
         }
         if matches!(ev, XACT_EVENT_COMMIT | XACT_EVENT_PREPARE | XACT_EVENT_PARALLEL_COMMIT) {
-            worker_par::sift_crt_ops_xact_files_end(false);
-            return;
+            return worker_par::sift_crt_ops_xact_files_end(false);
         }
         if ev != XACT_EVENT_ABORT && ev != XACT_EVENT_PARALLEL_ABORT {
-            return;
+            return Ok(());
         }
         let mut files = ptr::null_mut();
         let n = smgrGetPendingDeletes(false, &mut files);
         if n > 0 && !files.is_null() {
             for i in 0..(n as usize) {
-                sift_shm_manifest_invalidate(files.add(i).cast());
+                manifest_invalidate(&*files.add(i).cast())?;
             }
             pfree(files.cast());
         }
-        worker_par::sift_crt_ops_xact_files_end(true);
+        worker_par::sift_crt_ops_xact_files_end(true)
     }
 }
 pub(crate) unsafe extern "C" fn forget_sub_files(ev: c_int, sub: u32, parent: u32, _arg: *mut c_void) {
-    if ev == SUBXACT_EVENT_COMMIT_SUB {
-        worker_par::sift_crt_ops_subxact_files(false, sub, parent);
-    } else if ev == SUBXACT_EVENT_ABORT_SUB {
-        worker_par::sift_crt_ops_subxact_files(true, sub, parent);
+    if matches!(ev, SUBXACT_EVENT_COMMIT_SUB | SUBXACT_EVENT_ABORT_SUB) {
+        let forget = || worker_par::sift_crt_ops_subxact_files(ev == SUBXACT_EVENT_ABORT_SUB, sub, parent);
+        // SAFETY: PostgreSQL calls this function at the end of a subtransaction.
+        unsafe { pg_global::result(forget) };
     }
 }
 struct ClassRow {

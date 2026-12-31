@@ -1,12 +1,15 @@
 use crate::abi::consts::SIFT_ADMIT_DENY;
 use crate::abi::sift_types::CAdmitLedger;
+use crate::crt::dispatch::sift_xact_callback;
+use crate::crt::host::cb_sql::shm_budget_xact_cb;
 use crate::crt::host::leaf::{q, queries};
-use crate::crt::host::pg_syms;
+use crate::crt::host::pg_syms::{self, before_shmem_exit};
 use crate::runtime::shm_budget::{
     sift_rs_admit_give, sift_rs_admit_limit_bytes, sift_rs_admit_lower, sift_rs_admit_pressure, sift_rs_admit_take,
 };
 use core::cell::RefCell;
 use core::ffi::c_int;
+use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_alloc::{Full, Source};
 pub use sift_pg_agg_exec::shared::sys::shm_budget::PgOnExitCb;
@@ -57,18 +60,21 @@ fn ledger_get() -> Option<&'static CAdmitLedger> {
     unsafe { queries::shm_ledger_get().cast::<CAdmitLedger>().as_ref() }
 }
 #[inline]
-fn ensure_exit_hook() {
-    let need = BUDGET.with(|c| {
+unsafe extern "C" fn leave_cb(code: c_int, generation: usize) {
+    sift_crt_shm_before_exit_dispatch(code, generation as c_int);
+}
+/// Asks PostgreSQL to call `leave_cb`: the first time, or again after a connection added callbacks of its own.
+fn call_at_exit(first: bool) {
+    let generation = BUDGET.with(|c| {
         let mut s = c.borrow_mut();
-        if s.exit_gen == 0 {
-            s.exit_gen = 1;
-            Some(s.exit_gen)
-        } else {
-            None
-        }
+        ((s.exit_gen == 0) == first).then(|| {
+            s.exit_gen += 1;
+            s.exit_gen as usize
+        })
     });
-    if let Some(g) = need {
-        queries::shm_ensure_exit(i64::from(g));
+    if let Some(generation) = generation {
+        // SAFETY: the callback only takes a number.
+        unsafe { before_shmem_exit(leave_cb, generation) };
     }
 }
 #[unsafe(no_mangle)]
@@ -76,18 +82,7 @@ pub extern "C" fn sift_shm_is_exiting() -> bool {
     BUDGET.with(|c| c.borrow().exiting)
 }
 pub extern "C" fn sift_shm_exit_after_connect() {
-    let next = BUDGET.with(|c| {
-        let mut s = c.borrow_mut();
-        if s.exit_gen != 0 {
-            s.exit_gen += 1;
-            Some(s.exit_gen)
-        } else {
-            None
-        }
-    });
-    if let Some(g) = next {
-        queries::shm_exit_after_conn(i64::from(g));
-    }
+    call_at_exit(false);
 }
 fn register_exit_cb(
     pick: impl Fn(&mut BudgetState) -> (&mut [Option<ExitCb>], &mut usize),
@@ -102,7 +97,7 @@ fn register_exit_cb(
     if dup {
         return true;
     }
-    ensure_exit_hook();
+    call_at_exit(true);
     BUDGET.with(|c| {
         let mut s = c.borrow_mut();
         let (cbs, n) = pick(&mut s);
@@ -114,13 +109,19 @@ fn register_exit_cb(
         true
     })
 }
+/// Calls `func` before the process leaves the shared memory.
+///
+/// # Safety
+/// `func` must be callable with `arg` until the process ends.
+pub(crate) unsafe fn before_exit(func: PgOnExitCb, arg: usize) -> Result<(), sift_host::SiftError> {
+    register_exit_cb(|s| (&mut s.before_cbs, &mut s.nbefore), func, arg)
+        .then_some(())
+        .ok_or_else(|| sift_host::SiftError::invariant("sift: too many shared memory exit callbacks"))
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize) {
-    if !register_exit_cb(|s| (&mut s.before_cbs, &mut s.nbefore), func, arg) {
-        unsafe {
-            pg_global::result(|| Err(sift_host::SiftError::invariant("sift: too many shared memory exit callbacks")));
-        }
-    }
+    // SAFETY: as the caller promises.
+    unsafe { pg_global::result(|| before_exit(func, arg)) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_shm_register_dsa_exit(func: PgOnExitCb, arg: usize) {
@@ -223,7 +224,7 @@ fn return_at_exit() {
     if !BUDGET.with(|c| core::mem::replace(&mut c.borrow_mut().exit_registered, true)) {
         // SAFETY: the callback is a static function that takes any argument.
         unsafe { sift_shm_register_before_exit(return_credits_exit_cb, 1) };
-        queries::shm_budget_reg_xact();
+        sift_xact_callback(Some(shm_budget_xact_cb), ptr::null_mut());
     }
 }
 fn reserve_bytes(bytes: usize, limit: usize, count_denial: bool) -> bool {

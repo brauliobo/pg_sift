@@ -172,7 +172,7 @@ pub unsafe fn sift_fsm_meta_has_spare(rel: *mut sift_abi::HostRel) -> bool {
 pub(crate) fn slab_drain_pool_inner(c: &CFsmCtx) -> Result<(), SiftError> {
     unsafe {
         let mut pages = [0u32; SIFT_FSM_POOL_SPAN as usize];
-        let n = sift_lease_page_drain(&*sift_f2_pg_rel_locator(c.rel).cast(), &mut pages);
+        let n = sift_lease_page_drain(&*sift_f2_pg_rel_locator(c.rel).cast(), &mut pages)?;
         if n > 0 {
             slab_mark_inner(c.rel, pages.as_ptr(), n as i32, true)?;
         }

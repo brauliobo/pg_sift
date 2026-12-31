@@ -38,7 +38,7 @@ pub fn vac_io_run_op(ctx: *mut c_void, op: c_int, io: &mut CVacIo) -> Result<(),
                 let (mut rid, mut flags) = (0u32, 0u8);
                 sift_f2_pg_rel_info(vr.rel, &mut cloc, &mut rid, ptr::null_mut(), &mut flags);
                 let sloc = RelFileLocator { spc_oid: cloc.spc_oid, db_oid: cloc.db_oid, rel_number: cloc.rel_number };
-                vr.gbef = meta.next_gen.min(sift_lease_gen_cursor(&sloc));
+                vr.gbef = meta.next_gen.min(sift_lease_gen_cursor(&sloc)?);
                 vr.tr = !vr.fs && (cio.u0 & 1) != 0 && (*vr.store).opts.vacuum_truncate;
                 vr.ski = vr.fs || (cio.u0 & 2) != 0;
                 vr.kd = vr.ski && (flags & 4) != 0;

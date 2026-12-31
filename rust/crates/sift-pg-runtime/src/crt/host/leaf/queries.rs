@@ -2,13 +2,12 @@ use crate::abi::consts::SIFT_DHASH_SHARDS;
 use crate::abi::sift_types::CAdmitLedger;
 use crate::common;
 use crate::crt::dispatch::{sift_xact_callback, sift_xact_touch};
-use crate::crt::host::cb_sql::{comb_lead_exit_cb, lease_fill_exit_cb, shm_budget_xact_cb};
 use crate::crt::host::pg;
-use crate::crt::host::pg_syms::{LWLockInitialize, before_shmem_exit, shm_layouts, sift_dsm_try};
+use crate::crt::host::pg_syms::{LWLockInitialize, shm_layouts};
 use crate::crt::host::shm_budget;
 #[cfg(feature = "testing")]
 use crate::crt::vis_dsm;
-use crate::csys::dsmreg_entry::sift_dsm_try_warm;
+use crate::csys::dsmreg_entry::{dsm_try, sift_dsm_try_warm};
 use crate::shm::combiner;
 use crate::shm::dhash::{CDHashCtrlView, CDHashShardView};
 use crate::shm::manifest_epoch::CBackendReaderView;
@@ -17,6 +16,7 @@ use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 use core::{mem, ptr};
 use sift_abi::ffi::CRelFileLocator;
+use sift_host::SiftError;
 use sift_pg_sys::pg::MyProcNumber;
 #[inline]
 pub(crate) fn type_align(align: usize, ptr: *mut u8) -> *mut u8 {
@@ -53,10 +53,7 @@ impl<T> ShmSlot<T> {
     #[inline]
     fn get_or_init(&self, init: impl FnOnce() -> *mut T) -> *mut T {
         if !self.tried.replace(true) {
-            let p = init();
-            if !p.is_null() {
-                self.ptr.set(p);
-            }
+            self.ptr.set(init());
         }
         self.ptr.get()
     }
@@ -69,10 +66,6 @@ unsafe extern "C" fn zero_aligned_init<T>(ptr: *mut c_void, _arg: *mut c_void) {
 sift_pg_base::pg_backend_local! {
     static EPOCHS_TBL: ShmSlot<u8> = const { ShmSlot::new() };
     static ADMIT_LEDGER: ShmSlot<CAdmitLedger> = const { ShmSlot::new() };
-    static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };
-    static COMB_EXIT_REG: Cell<bool> = const { Cell::new(false) };
-    static LEASE_FILL_REG: Cell<bool> = const { Cell::new(false) };
-    static BUDGET_XACT_REG: Cell<bool> = const { Cell::new(false) };
 }
 unsafe extern "C" fn epochs_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
@@ -127,10 +120,6 @@ pub(crate) fn relid_relam(relid: u32) -> u32 {
         am
     }
 }
-#[inline]
-unsafe extern "C" fn shm_exit_trampoline(code: c_int, arg: usize) {
-    shm_budget::sift_crt_shm_before_exit_dispatch(code, arg as c_int);
-}
 unsafe extern "C" fn dhash_exit_cb(_code: c_int, arg: usize) {
     unsafe { crate::shm::dhash::sift_shm_dhash_detach(arg as *mut _) };
 }
@@ -149,22 +138,27 @@ pub(crate) fn shm_ledger_get() -> *mut u8 {
         })
         .cast()
 }
-pub(crate) fn shm_epoch_attach() -> u64 {
-    let tbl = EPOCHS_TBL.with(|s| {
-        s.get_or_init(|| unsafe {
-            let max_be = pg::sift_crt_pg_max_backends() as usize;
-            let bytes = mem::size_of::<CStructEpochs>() + max_be * mem::size_of::<CBackendReaders>() + 128;
-            let raw = sift_dsm_try(c"sift_struct_epoch_2".as_ptr(), bytes, epochs_init);
-            if raw.is_null() {
-                return ptr::null_mut();
+/// Maps the table of the readers of each backend. False when the server has no room for it.
+pub(crate) fn shm_epoch_attach() -> Result<bool, SiftError> {
+    EPOCHS_TBL.with(|table| {
+        if !table.tried.replace(true) {
+            // SAFETY: `epochs_init` makes the table for this number of backends, and the callbacks live as long
+            // as the process.
+            unsafe {
+                let readers = pg::sift_crt_pg_max_backends() as usize * mem::size_of::<CBackendReaders>();
+                let bytes = mem::size_of::<CStructEpochs>() + readers + 128;
+                let raw = dsm_try(c"sift_struct_epoch_2", bytes, epochs_init)?;
+                if raw.is_null() {
+                    return Ok(false);
+                }
+                shm_budget::before_exit(epoch_exit_cb, 0)?;
+                let id = sift_xact_callback(Some(epoch_xact_cb), ptr::null_mut());
+                EPOCH_LISTENER_ID.store(id, Ordering::Relaxed);
+                table.ptr.set(type_align(128, raw.cast()));
             }
-            shm_budget::sift_shm_register_before_exit(epoch_exit_cb, 0);
-            let id = sift_xact_callback(Some(epoch_xact_cb), ptr::null_mut());
-            EPOCH_LISTENER_ID.store(id, Ordering::Relaxed);
-            type_align(128, raw.cast())
-        })
-    });
-    u64::from(!tbl.is_null())
+        }
+        Ok(!table.get().is_null())
+    })
 }
 pub(crate) unsafe fn shm_epoch_info(p0: *mut u8) -> u64 {
     unsafe {
@@ -352,41 +346,4 @@ pub(crate) unsafe fn shm_comb_gather(_arena: *const combiner::CCombArena, p1: *c
         }
         0
     }
-}
-pub(crate) fn shm_comb_reg_exit() -> u64 {
-    unsafe {
-        if !COMB_EXIT_REG.with(Cell::get) {
-            COMB_EXIT_REG.with(|c| c.set(true));
-            shm_budget::sift_shm_register_before_exit(comb_lead_exit_cb, 0);
-        }
-        0
-    }
-}
-pub(crate) fn shm_lease_fill_exit() -> u64 {
-    unsafe {
-        if !LEASE_FILL_REG.with(Cell::get) {
-            LEASE_FILL_REG.with(|c| c.set(true));
-            shm_budget::sift_shm_register_before_exit(lease_fill_exit_cb, 0);
-        }
-        0
-    }
-}
-pub(crate) fn shm_ensure_exit(i0: i64) -> u64 {
-    unsafe {
-        before_shmem_exit(shm_exit_trampoline, i0 as usize);
-        0
-    }
-}
-pub(crate) fn shm_exit_after_conn(i0: i64) -> u64 {
-    unsafe {
-        before_shmem_exit(shm_exit_trampoline, i0 as usize);
-        0
-    }
-}
-pub(crate) fn shm_budget_reg_xact() -> u64 {
-    if !BUDGET_XACT_REG.with(Cell::get) {
-        BUDGET_XACT_REG.with(|c| c.set(true));
-        sift_xact_callback(Some(shm_budget_xact_cb), ptr::null_mut());
-    }
-    0
 }

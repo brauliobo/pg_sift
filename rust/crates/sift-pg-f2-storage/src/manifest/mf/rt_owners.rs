@@ -163,7 +163,7 @@ pub(crate) fn prepare_owners_inner(
     created: &mut MfCreated,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let _guard = if sift_f2_pg_struct_epoch_attach() { Some(StructReadGuard::begin(rel)?) } else { None };
+        let _guard = if sift_f2_pg_struct_epoch_attach()? { Some(StructReadGuard::begin(rel)?) } else { None };
         sift_mf_pg_phase_visit(21);
         let run_size = sift_mf_pg_limit(1, OWNER_RUN) as usize;
         {

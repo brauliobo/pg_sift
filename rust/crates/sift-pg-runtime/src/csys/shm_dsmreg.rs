@@ -164,7 +164,7 @@ fn dir_reap_locked(dir: &mut DsmDir, name: &[u8], build: &[u8], size: u64) -> Re
         Ok(())
     }
 }
-fn dsm_try_impl(
+pub(crate) fn dsm_try_impl(
     name: *const c_char,
     size: usize,
     init: SiftDsmInitFn,

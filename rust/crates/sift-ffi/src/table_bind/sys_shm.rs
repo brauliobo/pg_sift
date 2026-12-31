@@ -19,7 +19,7 @@ pub(super) static TABLE: SysBHost = SysBHost {
     },
     sift_shm_host_lwlock_try: |a0| unsafe { crate::sys::crt::host::shm::sift_shm_host_lwlock_try(a0.cast()) },
     sift_shm_host_mcxt_delete: crate::sys::crt::host::shm::sift_shm_host_mcxt_delete,
-    sift_shm_manifest_invalidate: crate::sys::shm::manifest_epoch::sift_shm_manifest_invalidate,
+    manifest_invalidate: crate::sys::shm::manifest_epoch::manifest_invalidate,
     sift_shm_manifest_register_drop: crate::sys::shm::manifest_epoch::sift_shm_manifest_register_drop,
     sift_shm_manifest_register_invalidator: crate::sys::shm::manifest_epoch::sift_shm_manifest_register_invalidator,
     sift_shm_register_before_exit: crate::sys::crt::host::shm_budget::sift_shm_register_before_exit,

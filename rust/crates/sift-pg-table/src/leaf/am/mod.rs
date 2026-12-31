@@ -17,9 +17,9 @@ use crate::f2::vac_dml_scan::{
     sift_rs_f2_val_bmp_free, sift_rs_f2_val_bmp_mark, sift_rs_f2_val_bmp_new, sift_rs_f2_val_bmp_test,
 };
 use crate::host::{
-    collect_range_inner, sift_del_route, sift_del_route_finish, sift_f2_forget_file, sift_fsm_cache_discard_rel,
-    sift_l0_lock_range, sift_mem_budget_bytes, sift_mem_maint_kb, sift_part_lock_release, sift_r3_stage_discard,
-    sift_r3_stage_flush, sift_r3_stage_flush_with_deletes, sift_shm_manifest_invalidate, sift_tbl_vm_fractions,
+    collect_range_inner, manifest_invalidate, sift_del_route, sift_del_route_finish, sift_f2_forget_file,
+    sift_fsm_cache_discard_rel, sift_l0_lock_range, sift_mem_budget_bytes, sift_mem_maint_kb, sift_part_lock_release,
+    sift_r3_stage_discard, sift_r3_stage_flush, sift_r3_stage_flush_with_deletes, sift_tbl_vm_fractions,
     sift_tbl_vm_lease_release, sift_xact_touch, sift_xact_track_file, store_open_impl,
 };
 pub use crate::leaf::am::ops::*;
@@ -111,7 +111,7 @@ pub unsafe fn am_set_new_filelocator_try(
     unsafe { sift_fsm_cache_discard_rel(rel) };
     let sloc = crate::leaf::rel_locator(rel);
     unsafe {
-        sift_shm_manifest_invalidate(&sloc);
+        manifest_invalidate(&sloc)?;
         sift_xact_track_file(nl.cast());
     }
     if pers != RELPERSISTENCE_TEMP as c_char {

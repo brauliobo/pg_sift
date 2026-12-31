@@ -259,11 +259,11 @@ pub(crate) fn sift_crt_dispatch_count() -> u64 {
 pub(crate) extern "C" fn sift_crt_dispatch_rel_is_plain(relid: u32) -> bool {
     sift_rs_r3_dispatch_rel_is_plain(relid)
 }
-pub(crate) fn sift_crt_ops_xact_files_end(is_abort: bool) {
-    sift_rs_r3_ops_xact_files_end(is_abort);
+pub(crate) fn sift_crt_ops_xact_files_end(is_abort: bool) -> Result<(), SiftError> {
+    sift_rs_r3_ops_xact_files_end(is_abort)
 }
-pub(crate) fn sift_crt_ops_subxact_files(is_abort: bool, sub: u32, parent: u32) {
-    sift_rs_r3_ops_subxact_files(is_abort, sub, parent);
+pub(crate) fn sift_crt_ops_subxact_files(is_abort: bool, sub: u32, parent: u32) -> Result<(), SiftError> {
+    sift_rs_r3_ops_subxact_files(is_abort, sub, parent)
 }
 pub(crate) use crate::crt::host::leaf::op_par::init_begin_dispatch as sift_dispatch_begin;
 pub(crate) use crate::crt::host::leaf::op_par::init_end_dispatch as sift_dispatch_end;

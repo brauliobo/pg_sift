@@ -9,10 +9,12 @@ pub(crate) use crate::crt::host::worker_par::{
     sift_r3_host_ops_log_min_duration,
 };
 use crate::root::format_ux::{sift_fmt_bytes, sift_fmt_count, sift_fmt_duration};
-use crate::shm::manifest_epoch::sift_shm_manifest_invalidate;
+use crate::shm::manifest_epoch::manifest_invalidate;
 use core::cell::RefCell;
 use core::ffi::c_char;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_shm::RelFileLocator;
 const WARN_SLOTS: usize = 8;
 const SIFT_WARN_KINDS: usize = 2;
 #[derive(Clone, Copy, Default)]
@@ -22,7 +24,7 @@ struct WarnSeen {
 }
 #[derive(Clone, Copy)]
 struct XactFile {
-    loc: CRelFileLocator,
+    loc: RelFileLocator,
     subid: u32,
 }
 struct OpsState {
@@ -126,7 +128,8 @@ pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
         if !(sift_r3_host_ops_can_track_file() && sift_r3_host_ops_file_in_pending_deletes(loc)) {
             return;
         }
-        let (target, subid) = (*loc, sift_r3_host_current_subxid());
+        let CRelFileLocator { spc_oid, db_oid, rel_number } = *loc;
+        let (target, subid) = (RelFileLocator { spc_oid, db_oid, rel_number }, sift_r3_host_current_subxid());
         let added = OPS.with(|cell| {
             let mut s = cell.borrow_mut();
             for f in s.xact_files.iter().rev() {
@@ -142,15 +145,11 @@ pub unsafe fn sift_xact_track_file(loc: *const CRelFileLocator) {
         }
     }
 }
-pub(crate) fn sift_rs_r3_ops_xact_files_end(is_abort: bool) {
+pub(crate) fn sift_rs_r3_ops_xact_files_end(is_abort: bool) -> Result<(), SiftError> {
     let files = OPS.with(|cell| core::mem::take(&mut cell.borrow_mut().xact_files));
-    if is_abort {
-        for f in files {
-            unsafe { sift_shm_manifest_invalidate((&raw const f.loc).cast()) };
-        }
-    }
+    if is_abort { files.iter().try_for_each(|file| manifest_invalidate(&file.loc)) } else { Ok(()) }
 }
-pub(crate) fn sift_rs_r3_ops_subxact_files(is_abort: bool, my_subid: u32, parent_subid: u32) {
+pub(crate) fn sift_rs_r3_ops_subxact_files(is_abort: bool, my_subid: u32, parent_subid: u32) -> Result<(), SiftError> {
     if !is_abort {
         OPS.with(|cell| {
             let mut s = cell.borrow_mut();
@@ -160,24 +159,15 @@ pub(crate) fn sift_rs_r3_ops_subxact_files(is_abort: bool, my_subid: u32, parent
                 }
             }
         });
-        return;
+        return Ok(());
     }
-    let to_inval: Vec<CRelFileLocator> = OPS.with(|cell| {
-        let mut s = cell.borrow_mut();
-        let mut drop_list = Vec::new();
-        s.xact_files.retain(|f| {
-            if f.subid == my_subid {
-                drop_list.push(f.loc);
-                false
-            } else {
-                true
-            }
-        });
-        drop_list
+    let dropped: Vec<XactFile> = OPS.with(|cell| {
+        let files = &mut cell.borrow_mut().xact_files;
+        let (dropped, kept) = files.iter().partition(|file| file.subid == my_subid);
+        *files = kept;
+        dropped
     });
-    for loc in to_inval {
-        unsafe { sift_shm_manifest_invalidate((&raw const loc).cast()) };
-    }
+    dropped.iter().try_for_each(|file| manifest_invalidate(&file.loc))
 }
 /* ---- inspect.c classification & error formatting helpers ---- */
 pub(crate) unsafe fn sift_rs_r3_inspect_expect_check(

@@ -157,7 +157,7 @@ pub(crate) fn peek_struct_head(rel: *mut sift_abi::HostRel, struct_head: u32) ->
     unsafe {
         let mut out = StructHeadPeek { replayed: u64::MAX, ..StructHeadPeek::default() };
         {
-            let _ = sift_f2_pg_struct_epoch_attach();
+            let _ = sift_f2_pg_struct_epoch_attach()?;
             out.floor = sift_f2_pg_struct_epoch_floor(rel);
         }
         {

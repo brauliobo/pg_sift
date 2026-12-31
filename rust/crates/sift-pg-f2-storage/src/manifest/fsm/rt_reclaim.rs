@@ -122,9 +122,7 @@ pub(crate) unsafe fn repack_commit_rs(
 }
 pub(crate) fn ctx_horizon_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
     unsafe {
-        {
-            let _ = sift_f2_pg_struct_epoch_attach();
-        }
+        let _ = sift_f2_pg_struct_epoch_attach()?;
         let queued = {
             let root = read_root_inner(c.rel, BUFFER_LOCK_SHARE)?;
             fsm_meta_mut(root.page).quarantine_head != INVALID_BLOCK_NUMBER

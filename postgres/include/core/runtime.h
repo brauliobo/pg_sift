@@ -860,7 +860,6 @@ typedef struct Table
 	pg_atomic_uint32 unleased[SIFT_SHM_TID_UNLEASED];
 	SiftShmTidLease lease[SIFT_SHM_TID_LEASES];
 } Table;
-#define sift_shm_registry ((Table * (*)(void)) sift_vtbl_runtime_crt_host[65])
 typedef struct SiftStructEpochStats
 {
 	uint64 samples;

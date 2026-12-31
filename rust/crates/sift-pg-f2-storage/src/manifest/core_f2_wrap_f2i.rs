@@ -47,12 +47,15 @@ pub(crate) unsafe fn sift_f2i_pg_derived_space_try(
     Ok((a.i0 as i32, a.u0))
 }
 #[inline]
-pub(crate) unsafe fn sift_f2i_pg_space_extras(rel: *mut HostRel, shrink_blocked: u16) -> (*const c_char, u64) {
+pub(crate) unsafe fn sift_f2i_pg_space_extras(
+    rel: *mut HostRel,
+    shrink_blocked: u16,
+) -> Result<(*const c_char, u64), sift_host::SiftError> {
     unsafe {
-        (
+        Ok((
             crate::host::sift_api_shrink_blocked_by(shrink_blocked),
-            crate::host::sift_lease_vblock_cursor(&*sift_f2_pg_rel_locator(rel).cast()),
-        )
+            crate::host::sift_lease_vblock_cursor(&*sift_f2_pg_rel_locator(rel).cast())?,
+        ))
     }
 }
 #[inline]
@@ -325,8 +328,8 @@ pub(crate) unsafe fn sift_f2i_pg_col_meta_read_now_try(
     Ok(ok.then_some(meta))
 }
 #[inline]
-pub(crate) unsafe fn sift_f2i_pg_shm_mf_invalidate(rel: *mut HostRel) {
-    unsafe { crate::host::sift_shm_manifest_invalidate(sift_f2_pg_rel_locator(rel).cast()) };
+pub(crate) unsafe fn sift_f2i_pg_shm_mf_invalidate(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
+    unsafe { crate::host::manifest_invalidate(&*sift_f2_pg_rel_locator(rel).cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2i_pg_maintain_acl_and_lock_try(

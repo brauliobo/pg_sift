@@ -5,9 +5,9 @@ use crate::common::DsaAttachReq;
 use crate::crt::host::leaf::queries::{init_dhash_ctrl, shm_dhash_attach};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    MemoryContextDelete, dsa_detach, dsa_get_total_size, shm_layouts, sift_dsm_try, sift_pg_tranche_new,
-    sift_pg_tranche_register,
+    MemoryContextDelete, dsa_detach, dsa_get_total_size, shm_layouts, sift_pg_tranche_new, sift_pg_tranche_register,
 };
+use crate::csys::dsmreg_entry::dsm_try;
 use crate::csys::shm_dsmreg::sift_dsm_note_mapped_bytes;
 use crate::pg::externs::{sift_shm_host_dsa_addr, sift_shm_host_dsa_alloc_zero_nooom, sift_shm_host_dsa_free};
 use crate::shm::dhash::CDHashLocal;
@@ -19,7 +19,9 @@ use core::cell::{Cell, UnsafeCell};
 use core::ffi::{CStr, c_int, c_void};
 use core::ptr::{self, NonNull};
 use core::sync::atomic::{AtomicU32, Ordering};
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::guard;
 use sift_pg_base::pg::shmem::ShmLock;
 use sift_pg_base::zero::zero_slice;
 use sift_shm::RelFileLocator;
@@ -27,7 +29,7 @@ use sift_shm::RelFileLocator;
 const LINE: usize = 128;
 const TID_CHUNKS: &CStr = c"sift_shm_tid_dyn_1";
 
-/// `None` until the first use, then the memory, or `None` in it when the server has no room for it.
+/// `None` until the first use, then the memory, or `None` in it when the server has no room for it or mapping failed.
 type Mapped<T> = Cell<Option<Option<T>>>;
 
 sift_pg_base::pg_backend_local! {
@@ -47,13 +49,17 @@ sift_pg_base::pg_backend_local! {
     };
 }
 
-fn once<T: Copy>(mapped: &Mapped<T>, map: impl FnOnce() -> Option<T>) -> Option<T> {
-    mapped.get().unwrap_or_else(|| {
-        mapped.set(Some(None));
-        let value = map();
-        mapped.set(Some(value));
-        value
-    })
+fn once<T: Copy>(
+    mapped: &Mapped<T>,
+    map: impl FnOnce() -> Result<Option<T>, SiftError>,
+) -> Result<Option<T>, SiftError> {
+    if let Some(value) = mapped.get() {
+        return Ok(value);
+    }
+    mapped.set(Some(None));
+    let value = map()?;
+    mapped.set(Some(value));
+    Ok(value)
 }
 
 fn aligned(at: *mut u8) -> *mut u8 {
@@ -84,10 +90,10 @@ unsafe extern "C" fn init_segment<T: Segment>(at: *mut c_void, _arg: *mut c_void
 }
 
 /// The segment of `T`, made if it is new. It stays mapped until the process ends.
-fn segment<T: Segment>(name: &CStr) -> Option<NonNull<T>> {
+fn segment<T: Segment>(name: &CStr) -> Result<Option<NonNull<T>>, SiftError> {
     // SAFETY: the registry calls `init_segment` once, before any other process can map the segment.
-    let at = unsafe { sift_dsm_try(name.as_ptr(), T::bytes() + LINE, init_segment::<T>) };
-    NonNull::new(aligned(at.cast()).cast())
+    let at = unsafe { dsm_try(name, T::bytes() + LINE, init_segment::<T>) }?;
+    Ok(NonNull::new(aligned(at.cast()).cast()))
 }
 
 // SAFETY: every field is atomic, and zero bytes are a table without leases.
@@ -95,13 +101,18 @@ unsafe impl Segment for TidTable {
     unsafe fn init(_at: *mut Self) {}
 }
 
-pub(crate) fn tid_table() -> Option<&'static TidTable> {
+pub(crate) fn tid_table() -> Result<Option<&'static TidTable>, SiftError> {
     TID_TABLE.with(|mapped| {
         once(mapped, || {
             // SAFETY: the segment holds a valid table, and it stays mapped.
-            segment::<TidTable>(c"sift_shm_tid_lease_1").map(|at| unsafe { at.as_ref() })
+            Ok(segment::<TidTable>(c"sift_shm_tid_lease_1")?.map(|at| unsafe { at.as_ref() }))
         })
     })
+}
+
+/// The table if this process has mapped it before.
+pub(crate) fn mapped_tid_table() -> Option<&'static TidTable> {
+    TID_TABLE.with(Cell::get).flatten()
 }
 
 fn lease_slots() -> usize {
@@ -133,17 +144,22 @@ unsafe impl Segment for LeaseHead {
     }
 }
 
-pub(crate) fn lease_table() -> Option<LeaseTable> {
+/// The table if this process has mapped it before.
+pub(crate) fn mapped_lease_table() -> Option<LeaseTable> {
+    LEASE_TABLE.with(Cell::get).flatten()
+}
+
+pub(crate) fn lease_table() -> Result<Option<LeaseTable>, SiftError> {
     LEASE_TABLE.with(|mapped| {
         once(mapped, || {
-            let head = segment::<LeaseHead>(c"sift_shm_lease_4")?;
+            let Some(head) = segment::<LeaseHead>(c"sift_shm_lease_4")? else { return Ok(None) };
             let (slots, overflow) = lease_parts(head.as_ptr());
             // SAFETY: `init` made these parts, and they stay mapped. The number of backends is fixed while
             // the server runs, so every process finds the same parts.
             let (head, slots) = unsafe { (head.as_ref(), opt_slice(slots, lease_slots())) };
             // SAFETY: names the lock tranche in this process.
             unsafe { sift_pg_tranche_register(head.tranche, c"sift_shm_lease".as_ptr()) };
-            Some(LeaseTable { head, slots, overflow })
+            Ok(Some(LeaseTable { head, slots, overflow }))
         })
     })
 }
@@ -195,14 +211,15 @@ unsafe impl Segment for TidDynamic {
     }
 }
 
-fn tid_dynamic() -> Option<&'static TidDynamic> {
+fn tid_dynamic() -> Result<Option<&'static TidDynamic>, SiftError> {
     TID_DYNAMIC.with(|mapped| {
         once(mapped, || {
+            let Some(at) = segment::<TidDynamic>(TID_CHUNKS)? else { return Ok(None) };
             // SAFETY: the segment holds a valid value, and it stays mapped.
-            let dynamic = unsafe { segment::<TidDynamic>(TID_CHUNKS)?.as_ref() };
+            let dynamic = unsafe { at.as_ref() };
             // SAFETY: names the lock tranche in this process.
             unsafe { sift_pg_tranche_register(dynamic.tranche, c"sift_shm_tid_dyn".as_ptr()) };
-            Some(dynamic)
+            Ok(Some(dynamic))
         })
     })
 }
@@ -215,8 +232,15 @@ pub(crate) struct TidArea {
 }
 
 impl TidArea {
-    pub(crate) fn attach(create: bool) -> Option<Self> {
-        let dynamic = tid_dynamic()?;
+    /// The area if this process has attached it before.
+    pub(crate) fn mapped() -> Option<Self> {
+        let area = TID_AREA.with(Cell::get);
+        let dynamic = TID_DYNAMIC.with(Cell::get).flatten()?;
+        (!area.is_null()).then_some(Self { area, dynamic })
+    }
+
+    pub(crate) fn attach(create: bool) -> Result<Option<Self>, SiftError> {
+        let Some(dynamic) = tid_dynamic()? else { return Ok(None) };
         let mut area = TID_AREA.with(Cell::get);
         if area.is_null() {
             let mut context = TID_AREA_CONTEXT.with(Cell::get);
@@ -236,17 +260,17 @@ impl TidArea {
                 arg: 0,
             };
             // SAFETY: the request points to live values, and the shared state has the layout of C.
-            area = unsafe { pg::sift_crt_pg_attach_dsa((&raw const request).cast(), ptr::null()) };
+            area = guard(|| unsafe { pg::sift_crt_pg_attach_dsa((&raw const request).cast(), ptr::null()) })?;
             TID_AREA.with(|cell| cell.set(local));
             TID_AREA_CONTEXT.with(|cell| cell.set(context));
             TID_EXIT_REGISTERED.with(|cell| cell.set(registered));
         }
-        (!area.is_null()).then_some(Self { area, dynamic })
+        Ok((!area.is_null()).then_some(Self { area, dynamic }))
     }
 
     /// The chunks of a shard, also without the memory that holds them.
-    pub(crate) fn chunks(shard: usize) -> Option<&'static TidChunks> {
-        tid_dynamic()?.shards.get(shard)
+    pub(crate) fn chunks(shard: usize) -> Result<Option<&'static TidChunks>, SiftError> {
+        Ok(tid_dynamic()?.and_then(|dynamic| dynamic.shards.get(shard)))
     }
 
     pub(crate) fn shard(&self, shard: usize) -> &'static TidChunks {
@@ -291,11 +315,10 @@ unsafe extern "C" fn leave_area_cb(_code: c_int, _arg: usize) {
 
 /// Detaches at the end of the process. The last one frees the chunks, while no shard can add one.
 fn leave_area() {
-    let area = TID_AREA.with(Cell::get);
-    let Some(dynamic) = TID_DYNAMIC.with(Cell::get).flatten().filter(|_| !area.is_null()) else {
+    let Some(area) = TidArea::mapped() else {
         return;
     };
-    let area = TidArea { area, dynamic };
+    let dynamic = area.dynamic;
     {
         let mut state = dynamic.area.state.lock();
         if state.users > 1 || state.pinned {

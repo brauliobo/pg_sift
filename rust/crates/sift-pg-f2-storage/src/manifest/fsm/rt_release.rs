@@ -249,7 +249,7 @@ fn meta_pool_reclaim_retired(
     unsafe {
         let loc = *sift_f2_pg_rel_locator(rel).cast::<RelFileLocator>();
         let mut recovered = false;
-        while let Some(n) = sift_lease_retired_drain(&loc, pages) {
+        while let Some(n) = sift_lease_retired_drain(&loc, pages)? {
             if n > 0 {
                 sift_fsm_track_alloc(rel);
             }
@@ -266,7 +266,7 @@ fn meta_pool_refill(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
         if !sift_rs_fsm_meta_pool_should_refill(loc_rs, META_POOL_RETRY_EVERY) {
             return Ok(false);
         }
-        let Some(pool_lost) = sift_lease_page_room(&*loc_rs.cast::<RelFileLocator>()) else {
+        let Some(pool_lost) = sift_lease_page_room(&*loc_rs.cast::<RelFileLocator>())? else {
             return Ok(false);
         };
         let res: Result<i32, SiftError> = (|| {
@@ -302,7 +302,7 @@ fn meta_pool_refill(rel: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
 pub(crate) fn meta_pool_drain_inner(rel: *mut sift_abi::HostRel) -> Result<(), SiftError> {
     unsafe {
         let mut pages = [0u32; SIFT_FSM_POOL_SPAN as usize];
-        let n = sift_lease_page_drain(&*sift_f2_pg_rel_locator(rel).cast(), &mut pages);
+        let n = sift_lease_page_drain(&*sift_f2_pg_rel_locator(rel).cast(), &mut pages)?;
         if n > 0 {
             sift_fsm_track_alloc(rel);
             free_meta_batch_inner(rel, &pages[..n])?;
@@ -321,7 +321,7 @@ pub(crate) fn alloc_meta_page_top_inner(rel: *mut sift_abi::HostRel) -> Result<u
         let loc = *loc_rs.cast::<RelFileLocator>();
         let mut page = [INVALID_BLOCK_NUMBER];
         if !sift_fsm_meta_move_active(rel)
-            && (lease_pages_take(&loc, &mut page) || (meta_pool_refill(rel)? && lease_pages_take(&loc, &mut page)))
+            && (lease_pages_take(&loc, &mut page)? || (meta_pool_refill(rel)? && lease_pages_take(&loc, &mut page)?))
         {
             return Ok(page[0]);
         }

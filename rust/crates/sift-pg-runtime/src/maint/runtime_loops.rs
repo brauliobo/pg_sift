@@ -56,6 +56,7 @@ use sift_pg_agg_plan_cold::plan::maint::step::{
     sift_rs_maint_acct_start_paced, sift_rs_maint_acct_step_bytes, sift_rs_maint_acct_stop_paced,
     sift_rs_maint_classify_unconnected, sift_rs_maint_page_write_cost,
 };
+use sift_pg_base::pg::frame::global as pg_global;
 /* ---- Step accounting & progress ---- */
 fn step_progress(phase: u32) {
     unsafe {
@@ -260,7 +261,7 @@ pub extern "C" fn sift_rs_maint_worker_exit_cb(code: c_int, term: bool, conn_sql
             let why = sift_rs_maint_classify_unconnected(term, my_db_id() != 0, conn_sqlstate);
             sift_maint_worker_unconnected(tbl, host, wticket, wdb, why);
             if why == SIFT_UNCONNECTED_DB_GONE {
-                sift_shm_manifest_invalidate_db(wdb);
+                pg_global::result(|| sift_shm_manifest_invalidate_db(wdb));
             }
         } else {
             let _ = sift_maint_release_pid(tbl, host, my_proc_pid(), code != 0 && !term);

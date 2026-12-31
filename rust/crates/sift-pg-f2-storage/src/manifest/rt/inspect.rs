@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_rs_f2_space(r: *const CInspectRelation, s: *mut CI
             sp.bytes = meta.total_bytes as i64;
             sp.last_shrink = meta.last_shrink_at;
             let sb = sift_rs_fsm_shrink_block(rel, meta.shrink_blocked)?;
-            let (sb_str, cursor) = sift_f2i_pg_space_extras(rel, sb as u16);
+            let (sb_str, cursor) = sift_f2i_pg_space_extras(rel, sb as u16)?;
             sp.shrink_blocked_by = sb_str;
             if rel_info.am == SIFT_API_TABLE {
                 let used = meta.next_vblock.min(cursor);

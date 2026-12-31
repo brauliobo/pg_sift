@@ -77,7 +77,7 @@ rs_unsafe fn sift_fc_shm_host_get(out_raw: *mut c_void) -> bool;
 c_unsafe fn sift_shm_dhash_attach(loc: *mut sift_abi::handles::SiftShmDHashLocal, ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, create: bool, ctx_name: *const c_char) -> bool;
 c_unsafe fn sift_shm_dhash_ctrl_init(ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, tranche: c_int, key_size: u32, val_size: u32);
 rs_unsafe fn sift_struct_epoch_advance(persisted: u64) -> u64;
-rs_unsafe fn sift_struct_epoch_attach() -> bool;
+rs_safe fn sift_struct_epoch_attach() -> Result<bool, sift_host::SiftError>;
 c_unsafe fn sift_struct_epoch_enter(rel: *mut sift_abi::HostRel) -> bool;
 rs_unsafe fn sift_struct_epoch_floor(rel: *mut sift_abi::HostRel) -> u64;
 c_unsafe fn sift_struct_epoch_leave(rel: *mut sift_abi::HostRel);

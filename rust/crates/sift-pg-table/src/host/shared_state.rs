@@ -4,9 +4,10 @@ use crate::types::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::ffi::CRelFileLocator;
+use sift_host::SiftError;
 host_table! {
 sys_b SysBHost;
-rs_safe fn sift_rs_shm_tid_lease_floor(loc: &sift_shm::RelFileLocator, next_vblock: u64) -> Option<u64>;
+rs_safe fn sift_rs_shm_tid_lease_floor(loc: &sift_shm::RelFileLocator, next_vblock: u64) -> Result<Option<u64>, SiftError>;
 c_unsafe fn sift_shm_dhash_attach(loc: *mut sift_abi::handles::SiftShmDHashLocal, ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, create: bool, ctx_name: *const c_char) -> bool;
 c_unsafe fn sift_shm_dhash_ctrl_init(ctrl: *mut sift_abi::handles::SiftShmDHashCtrl, tranche: c_int, key_size: u32, val_size: u32);
 rs_unsafe fn sift_shm_dhash_delete(loc: *mut CDHashLocal, key: *const c_void, hash: u64) -> bool;
@@ -47,7 +48,7 @@ rs_unsafe fn sift_shm_dhash_visit(
 ) -> bool;
 rs_unsafe fn sift_shm_host_lwlock_try(lock: *mut c_void) -> bool;
 rs_unsafe fn sift_shm_host_mcxt_delete(cx: *mut sift_abi::HostMemCtx);
-c_unsafe fn sift_shm_manifest_invalidate(locator: *const sift_shm::RelFileLocator);
+rs_safe fn manifest_invalidate(locator: &sift_shm::RelFileLocator) -> Result<(), SiftError>;
 rs_safe fn sift_shm_manifest_register_drop(
     on_rel: Option<InvalidateRelFn>,
     on_db: Option<InvalidateDbFn>,
@@ -57,9 +58,9 @@ rs_safe fn sift_shm_manifest_register_invalidator(
     on_db: Option<InvalidateDbFn>,
 );
 c_unsafe fn sift_shm_register_before_exit(func: PgOnExitCb, arg: usize);
-rs_safe fn sift_shm_tid_lease_acquire(loc: &sift_shm::RelFileLocator) -> Option<(i32, u64)>;
+rs_safe fn sift_shm_tid_lease_acquire(loc: &sift_shm::RelFileLocator) -> Result<Option<(i32, u64)>, SiftError>;
 rs_safe fn sift_shm_tid_lease_release(id: (i32, u64));
-rs_safe fn sift_shm_tid_vm_changes(loc: &sift_shm::RelFileLocator, stripe: u32, record: bool) -> u64;
+rs_safe fn sift_shm_tid_vm_changes(loc: &sift_shm::RelFileLocator, stripe: u32, record: bool) -> Result<u64, SiftError>;
 c_unsafe fn sift_standby_safe_horizon(index: *mut sift_abi::HostRel, urgent_freeze: bool) -> u64;
 c_unsafe fn sift_struct_epoch_hold(rel: *mut sift_abi::HostRel, owner: *mut sift_abi::HostMemCtx) -> bool;
 c_safe fn sift_subxact_callback(fn_ptr: CSubXactCb, arg: *mut c_void);

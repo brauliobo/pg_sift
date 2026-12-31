@@ -122,7 +122,7 @@ pub(crate) unsafe fn crt_pg_void3_explain_prop_text(
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<111> = sift_pg_base::FnTable([
+pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<110> = sift_pg_base::FnTable([
     cache_prog::sift_cache_discard_all as *const (),
     cache_prog::sift_cache_free as *const (),
     cache_prog::sift_cache_resync_context as *const (),
@@ -188,7 +188,6 @@ pub static sift_vtbl_runtime_crt_host: sift_pg_base::FnTable<111> = sift_pg_base
     crate::shm::lease::sift_lease_take as *const (),
     shm::sift_shm_dhash_attach as *const (),
     shm::sift_shm_dhash_ctrl_init as *const (),
-    shm::sift_shm_registry as *const (),
     shm::sift_struct_epoch_hold as *const (),
     sql::sift_api_check_desc as *const (),
     sql::sift_api_close as *const (),

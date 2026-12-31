@@ -4,6 +4,7 @@ use crate::host::{sift_rs_shm_tid_lease_floor, sift_tbl_vm_active};
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_shm::RelFileLocator;
 use sift_table_f2::vm::recycle::{ActiveResvTracker, vm_recycle_compute_gaps, vm_recycle_hash64};
@@ -241,15 +242,15 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
     mut limit: u64,
     pop_gen_start: u64,
     occ: &[CSiftVmClearRange],
-) {
+) -> Result<(), SiftError> {
     let mut loc = RelFileLocator::default();
     unsafe {
         if limit == 0 || vmr_rel_loc_temp(rel, &mut loc) {
-            return;
+            return Ok(());
         }
-        limit = sift_rs_shm_tid_lease_floor(&loc, limit).unwrap_or(limit);
+        limit = sift_rs_shm_tid_lease_floor(&loc, limit)?.unwrap_or(limit);
         if limit == 0 || sift_tbl_vm_recycle_gen(rel) != pop_gen_start {
-            return;
+            return Ok(());
         }
         let mut snap = CSiftVblkRelPool::default();
         let has_snap = vmr_attach(false) && vmr_lookup_copy(&loc, vm_recycle_hash64(loc), &raw mut snap);
@@ -257,7 +258,7 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
             let s = snap;
             if s.nresv > 0 {
                 if s.pop_gen != pop_gen_start {
-                    return;
+                    return Ok(());
                 }
                 Some(s)
             } else {
@@ -280,4 +281,5 @@ pub unsafe fn sift_tbl_vm_recycle_sweep(
             let _ = vmr_mutate(&loc, vm_recycle_hash64(loc), true, push_batch_mutate_cb, (&raw mut arg).cast());
         });
     }
+    Ok(())
 }

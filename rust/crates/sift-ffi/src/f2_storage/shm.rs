@@ -18,6 +18,6 @@ pub(super) const SHM_HOST: ShmHost = ShmHost {
     #[cfg(feature = "testing")]
     sift_lease_test_evict: crate::sys::shm::lease::sift_lease_test_evict,
     sift_lease_vblock_cursor: crate::sys::shm::lease::sift_lease_vblock_cursor,
-    sift_shm_manifest_invalidate: crate::sys::shm::manifest_epoch::sift_shm_manifest_invalidate,
+    manifest_invalidate: crate::sys::shm::manifest_epoch::manifest_invalidate,
     sift_shm_manifest_register_invalidator: crate::sys::shm::manifest_epoch::sift_shm_manifest_register_invalidator,
 };

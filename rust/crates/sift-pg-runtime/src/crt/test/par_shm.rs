@@ -1,6 +1,5 @@
 use crate::abi::consts::{
     ERRCODE_INTERNAL_ERROR, ERRCODE_INVALID_PARAMETER_VALUE, SIFT_MAINT_TIER_DEFAULT, SIFT_PAR_MAX_THREADS,
-    SIFT_SHM_TID_LEASES, SIFT_TID_LEASE_CLAIMING,
 };
 use crate::c::sift_host_alloc;
 use crate::crt::sift_fmix64;
@@ -11,6 +10,7 @@ use crate::crt::test::{
 };
 use crate::f1::store::host::{GetCurrentTimestamp, InspectRuntime, PG_ELEVEL_NOTICE};
 use crate::pg::externs::kill;
+use crate::shm::tid::{test_claim_lease, test_claimed_leases, test_free_lease};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -301,14 +301,7 @@ pub(crate) fn layout_probe_init_cb(ptr: *mut LayoutProbe) {
     }
 }
 pub(crate) fn release_test_claim_cb(idx: i32) {
-    if let Ok(a) = unsafe { pg_leaf!(TestParallel; n1: 7, n0: 9).try_run() }
-        && !a.p0.is_null()
-    {
-        unsafe {
-            let slot = &*a.p0.cast::<u8>().add(1_064_960 + idx as usize * 128).cast::<AtomicU32>();
-            slot.store(0, Ordering::Release);
-        }
-    }
+    test_free_lease(idx as usize);
 }
 pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Option<u64>> {
     match id {
@@ -434,29 +427,13 @@ pub(crate) fn dispatch(id: u32, fc: *mut sift_abi::HostCallInfo) -> CtResult<Opt
             Ok(Some((unsafe { GetCurrentTimestamp() } - start) as u64))
         }
         75 => {
-            let mut a = unsafe { pg_leaf!(TestParallel; n1: 7, n0: 9).try_run()? };
-            for i in (0..SIFT_SHM_TID_LEASES).rev() {
-                let slot = unsafe { &*(a.p0.cast::<u8>().add(1_064_960 + i * 128).cast::<AtomicU32>()) };
-                if slot.compare_exchange(0, SIFT_TID_LEASE_CLAIMING, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
-                    a.n1 = 8;
-                    a.i0 = i as i64;
-                    unsafe { a.try_call()? };
-                    return Ok(Some(1));
-                }
+            let claimed = test_claim_lease()?;
+            if let Some(at) = claimed {
+                unsafe { pg_leaf!(TestParallel; n1: 8, n0: 9, i0: at as i64).try_run()? };
             }
-            Ok(Some(0))
+            Ok(Some(u64::from(claimed.is_some())))
         }
-        76 => {
-            let a = unsafe { pg_leaf!(TestParallel; n1: 7, n0: 9).try_run()? };
-            let mut claims = 0i32;
-            for i in 0..SIFT_SHM_TID_LEASES {
-                let slot = unsafe { &*(a.p0.cast::<u8>().add(1_064_960 + i * 128).cast::<AtomicU32>()) };
-                if slot.load(Ordering::Relaxed) == SIFT_TID_LEASE_CLAIMING {
-                    claims += 1;
-                }
-            }
-            Ok(Some(claims as u64))
-        }
+        76 => Ok(Some(test_claimed_leases()? as u64)),
         _ => Err(ct_err("unknown par_shm test id")),
     }
 }

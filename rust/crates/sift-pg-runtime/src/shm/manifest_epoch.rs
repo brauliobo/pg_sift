@@ -5,6 +5,8 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use sift_host::SiftError;
+use sift_pg_base::pg::frame::global as pg_global;
 use sift_shm::RelFileLocator;
 const MAX_INVALIDATORS: usize = 8;
 pub(crate) use sift_pg_table::types::{InvalidateDbFn, InvalidateRelFn};
@@ -47,9 +49,9 @@ pub fn sift_shm_manifest_register_invalidator(on_rel: Option<InvalidateRelFn>, o
 pub fn sift_shm_manifest_register_drop(on_rel: Option<InvalidateRelFn>, on_db: Option<InvalidateDbFn>) {
     register_invalidator(on_rel, on_db, true);
 }
-unsafe fn dispatch_rel(locator: *const RelFileLocator, committed_drop: bool) {
+fn dispatch_rel(locator: &RelFileLocator, committed_drop: bool) -> Result<(), SiftError> {
+    sift_lease_invalidate(locator)?;
     unsafe {
-        sift_lease_invalidate(&*locator);
         let snapshot = INVALIDATORS.with(|cell| {
             let tbl = cell.borrow();
             (tbl.entries, tbl.len)
@@ -62,15 +64,20 @@ unsafe fn dispatch_rel(locator: *const RelFileLocator, committed_drop: bool) {
             }
         }
     }
+    Ok(())
 }
 pub unsafe extern "C" fn sift_shm_manifest_invalidate(locator: *const RelFileLocator) {
-    unsafe { dispatch_rel(locator, false) };
+    // SAFETY: C calls this function with a live locator.
+    unsafe { pg_global::result(|| manifest_invalidate(&*locator)) };
 }
-pub unsafe fn sift_shm_manifest_drop_rel(locator: *const RelFileLocator) {
-    unsafe { dispatch_rel(locator, true) };
+pub fn manifest_invalidate(locator: &RelFileLocator) -> Result<(), SiftError> {
+    dispatch_rel(locator, false)
 }
-pub fn sift_shm_manifest_invalidate_db(db: u32) {
-    sift_lease_invalidate_db(db);
+pub(crate) fn sift_shm_manifest_drop_rel(locator: &RelFileLocator) -> Result<(), SiftError> {
+    dispatch_rel(locator, true)
+}
+pub(crate) fn sift_shm_manifest_invalidate_db(db: u32) -> Result<(), SiftError> {
+    sift_lease_invalidate_db(db)?;
     let snapshot = INVALIDATORS.with(|cell| {
         let tbl = cell.borrow();
         (tbl.entries, tbl.len)
@@ -80,6 +87,7 @@ pub fn sift_shm_manifest_invalidate_db(db: u32) {
             unsafe { f(db) };
         }
     }
+    Ok(())
 }
 pub const STRUCT_READERS: usize = 8;
 #[repr(C)]

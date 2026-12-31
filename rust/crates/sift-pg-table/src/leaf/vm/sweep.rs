@@ -218,7 +218,7 @@ pub unsafe fn vm_io_try(
                 out.state_flags = m.state_flags;
                 out.pad = 0;
                 for i in 0..SIFT_VM_LOCK_SLOTS {
-                    out.changes[i] = sift_shm_tid_vm_changes(&sloc, i as u32, false);
+                    out.changes[i] = sift_shm_tid_vm_changes(&sloc, i as u32, false)?;
                 }
             }
             5 => {
@@ -242,7 +242,7 @@ pub unsafe fn vm_io_try(
                     })?,
                     4 => sift_tbl_vm_recycle_drain_runs(rel),
                     5 => {
-                        let floor = sift_rs_shm_tid_lease_floor(&sloc, io.a);
+                        let floor = sift_rs_shm_tid_lease_floor(&sloc, io.a)?;
                         (io.b0, io.b) = (floor.is_some(), floor.unwrap_or(0));
                     }
                     6 => {
@@ -250,7 +250,7 @@ pub unsafe fn vm_io_try(
                         sift_tbl_vm_recycle_resv_floor(rel, &mut fl);
                         io.b = fl;
                     }
-                    7 => io.b = sift_lease_vblock_cursor(&sloc),
+                    7 => io.b = sift_lease_vblock_cursor(&sloc)?,
                     8 => host_result!(sift_f2_pg_vac_delay_point_try())?,
                     9 => io.b = sift_tbl_vacuum_tid_limit(sift_f2_step_budget(), io.a as i32),
                     _ => {}
@@ -469,7 +469,7 @@ pub unsafe fn vm_io_try(
                     let mut vio = CSiftF2PgIo { p0: rel.cast(), a: 8, b: i, ..Default::default() };
                     vm_op(&mut vio)?;
                     if vio.b0 {
-                        if sift_shm_tid_vm_changes(&sloc, i, false) == *changes.add(i as usize) {
+                        if sift_shm_tid_vm_changes(&sloc, i, false)? == *changes.add(i as usize) {
                             lkd |= 1u32 << i;
                         } else {
                             vm_op(&mut CSiftF2PgIo { p0: rel.cast(), a: 9, b: i, ..Default::default() })?;
@@ -557,7 +557,7 @@ pub unsafe fn vm_io_try(
                     let ptr: *const CSiftVmClearRange = io.cp0.cast();
                     sift_pg_base::guard::opt_slice(ptr, io.i0.max(0) as usize)
                 };
-                sift_tbl_vm_recycle_sweep(rel, io.a, io.b, ranges);
+                sift_tbl_vm_recycle_sweep(rel, io.a, io.b, ranges)?;
             }
             _ => {}
         }
@@ -607,14 +607,14 @@ mod test_vm_lease {
                     while st.filled.len() < lim {
                         let loc =
                             RelFileLocator { spc_oid: 1, db_oid: 2, rel_number: 4_000_000 + st.filled.len() as u32 };
-                        let Some(lease) = sift_shm_tid_lease_acquire(&loc) else {
+                        let Some(lease) = sift_shm_tid_lease_acquire(&loc)? else {
                             break;
                         };
                         st.filled.push(lease);
                     }
                     unsafe { *out_nfilled = st.filled.len() as i32 };
-                });
-                Ok(())
+                    Ok(())
+                })
             };
             unsafe { sift_pg_base::guard::run_ffi(err, _f) }
         }

@@ -1,6 +1,7 @@
+use crate::crt::host::cb_sql::comb_lead_exit_cb;
 use crate::crt::host::leaf::queries;
-use crate::crt::host::pg_syms;
 use crate::crt::host::{pg, sift_r3_host_now_us, sift_r3_host_recovery_in_progress};
+use crate::crt::host::{pg_syms, shm_budget};
 use crate::shm::combiner::{CCombArena, CCombHdr, CCombOps, CCombQueueView, sift_rs_comb_submit};
 use crate::shm::dhash::{CDHashCtrlView, CDHashShardView};
 use crate::shm::manifest_epoch::{
@@ -32,9 +33,6 @@ super::host_fns! {
     pub(crate) fn sift_shm_host_comb_wait_done() => { unsafe { pg::sift_crt_pg_shm_wait_done() }; };
     pub(crate) fn sift_shm_host_comb_backoff(tries: i32) => { unsafe { crate::crt::host::pg::sift_crt_pg_backoff(tries) }; };
     pub(crate) fn sift_shm_host_usleep_10() => { unsafe { pg_syms::pg_usleep(10) }; };
-}
-pub extern "C" fn sift_shm_registry() -> *mut c_void {
-    crate::shm::segments::tid_table().map_or(ptr::null_mut(), |table| ptr::from_ref(table).cast_mut().cast())
 }
 #[inline]
 pub(crate) fn loc_hash(loc: &RelFileLocator) -> u32 {
@@ -86,8 +84,8 @@ pub(crate) fn sift_crt_struct_epoch_clear() {
         unsafe { sift_rs_struct_epoch_clear(&v) };
     }
 }
-pub fn sift_struct_epoch_attach() -> bool {
-    queries::shm_epoch_attach() != 0
+pub fn sift_struct_epoch_attach() -> Result<bool, SiftError> {
+    queries::shm_epoch_attach()
 }
 #[inline]
 unsafe fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
@@ -96,8 +94,12 @@ unsafe fn rel_locator(rel: *mut HostRel) -> RelFileLocator {
     loc
 }
 pub unsafe extern "C" fn sift_struct_epoch_enter(rel: *mut HostRel) -> bool {
+    let attach = |attached: &mut bool| {
+        *attached = sift_struct_epoch_attach()?;
+        Ok(())
+    };
     unsafe {
-        if sift_r3_host_recovery_in_progress() || !sift_struct_epoch_attach() {
+        if sift_r3_host_recovery_in_progress() || !pg_global::result_out(false, attach) {
             return false;
         }
         let info = epoch_info();
@@ -372,7 +374,7 @@ pub unsafe extern "C" fn sift_comb_submit(
     used: usize,
 ) {
     unsafe {
-        queries::shm_comb_reg_exit();
+        shm_budget::sift_shm_register_before_exit(comb_lead_exit_cb, 0);
         let mut force_lead = false;
         loop {
             let mut err_ptr = ptr::null_mut();

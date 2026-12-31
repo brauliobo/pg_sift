@@ -325,7 +325,7 @@ pub unsafe fn sift_tbl_vm_lease_open(rel: *mut sift_abi::HostRel) {
                     sift_pg_vml_reset_run(ev.relid, &ev.loc);
                     release_shm(&ev);
                 }
-                let (slot, seq) = sift_shm_tid_lease_acquire(&loc).unwrap_or((-1, 0));
+                let (slot, seq) = sift_shm_tid_lease_acquire(&loc)?.unwrap_or((-1, 0));
                 let counted = if slot < 0 { sift_shm_tid_unleased(&loc, 1) } else { false };
                 VM_LEASES.with(|cell| {
                     let mut st = cell.borrow_mut();

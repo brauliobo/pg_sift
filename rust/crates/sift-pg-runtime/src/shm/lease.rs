@@ -2,8 +2,9 @@
 //! they do not all go to block 0.
 
 use crate::abi::consts::SIFT_LEASE_SLOTS;
-use crate::crt::host::leaf::queries::shm_lease_fill_exit as on_exit_stop_filling;
+use crate::crt::host::cb_sql::lease_fill_exit_cb;
 use crate::crt::host::shm::{loc_hash, sift_shm_host_now, track_file};
+use crate::crt::host::shm_budget::before_exit;
 use crate::pg::externs::sift_shm_host_backoff_no_cfi;
 use crate::shm::retired::{Retired, RetiredPools, SIFT_LEASE_PAGES};
 use crate::shm::segments::lease_table;
@@ -11,6 +12,7 @@ use crate::shm::tid::TidLeaseIndex;
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::shmem::{CacheLine, ShmGuard, ShmLock};
 use sift_pg_base::pg::{PgError, check_interrupts, guard};
@@ -361,9 +363,9 @@ pub fn sift_lease_slot_count(max_backends: i32) -> u32 {
     }
 }
 
-pub(crate) fn sift_lease_invalidate(loc: &RelFileLocator) {
-    let Some(table) = lease_table() else {
-        return;
+pub(crate) fn sift_lease_invalidate(loc: &RelFileLocator) -> Result<(), SiftError> {
+    let Some(table) = lease_table()? else {
+        return Ok(());
     };
     let lease = {
         let _claims = table.lock_claims(loc_hash(loc));
@@ -373,11 +375,12 @@ pub(crate) fn sift_lease_invalidate(loc: &RelFileLocator) {
         table.forget(lease);
     }
     table.retired().forget(loc);
+    Ok(())
 }
 
-pub(crate) fn sift_lease_invalidate_db(db: u32) {
-    let Some(table) = lease_table() else {
-        return;
+pub(crate) fn sift_lease_invalidate_db(db: u32) -> Result<(), SiftError> {
+    let Some(table) = lease_table()? else {
+        return Ok(());
     };
     for slot in table.slots {
         if let Some(seq) = slot.owned_by(|loc| loc.db_oid == db) {
@@ -385,6 +388,7 @@ pub(crate) fn sift_lease_invalidate_db(db: u32) {
         }
     }
     table.retired().forget_db(db);
+    Ok(())
 }
 
 /// Takes `n` numbers, at least `min`. `grow` fetches a new chunk from block 0: the first number and how many.
@@ -397,7 +401,7 @@ fn take(
     let size = if kind == LeaseKind::Generation { GEN_CHUNK } else { VBLOCK_CHUNK };
     let mut spins = 0;
     loop {
-        let Some(lease) = lease_table().and_then(|table| table.find_or_claim(loc)) else {
+        let Some(lease) = lease_table()?.and_then(|table| table.find_or_claim(loc)) else {
             return grow(n);
         };
         let chunk = lease.slot.chunk(kind);
@@ -455,54 +459,59 @@ pub unsafe extern "C" fn sift_lease_take(
 }
 
 /// The next number that will be handed out, or `u64::MAX` when there is no chunk.
-fn cursor(kind: LeaseKind, loc: &RelFileLocator) -> u64 {
-    let Some(lease) = lease_table().and_then(|table| table.find(loc)) else {
-        return u64::MAX;
+fn cursor(kind: LeaseKind, loc: &RelFileLocator) -> Result<u64, SiftError> {
+    let Some(lease) = lease_table()?.and_then(|table| table.find(loc)) else {
+        return Ok(u64::MAX);
     };
     let chunk = lease.slot.chunk(kind);
     let end = chunk.end.load(Ordering::Relaxed);
     fence(Ordering::Acquire);
     let next = if end == 0 { u64::MAX } else { chunk.next.load(Ordering::Relaxed) };
     fence(Ordering::Acquire);
-    if lease.is_current() { next } else { u64::MAX }
+    Ok(if lease.is_current() { next } else { u64::MAX })
 }
 
-pub fn sift_lease_vblock_cursor(loc: &RelFileLocator) -> u64 {
+pub fn sift_lease_vblock_cursor(loc: &RelFileLocator) -> Result<u64, SiftError> {
     cursor(LeaseKind::VirtualBlock, loc)
 }
 
-pub fn sift_lease_gen_cursor(loc: &RelFileLocator) -> u64 {
+pub fn sift_lease_gen_cursor(loc: &RelFileLocator) -> Result<u64, SiftError> {
     cursor(LeaseKind::Generation, loc)
 }
 
 /// # Safety
 /// `loc` and `first` must be valid.
 pub unsafe extern "C" fn sift_lease_take_try(kind: u32, loc: *const RelFileLocator, n: u64, first: *mut u64) -> bool {
-    // SAFETY: the caller passes a live locator.
-    let Some(lease) = lease_table().and_then(|table| table.find(unsafe { &*loc })) else {
-        return false;
+    let take = |found: &mut bool| {
+        // SAFETY: the caller passes a live locator.
+        let Some(lease) = lease_table()?.and_then(|table| table.find(unsafe { &*loc })) else {
+            return Ok(());
+        };
+        if let Some((number, _)) = lease.slot.chunk(kind.into()).take(n, n).filter(|_| lease.is_current()) {
+            // SAFETY: the caller passes the place for the number.
+            unsafe { *first = number };
+            *found = true;
+        }
+        Ok(())
     };
-    let taken = lease.slot.chunk(kind.into()).take(n, n).filter(|_| lease.is_current());
-    if let Some((number, _)) = taken {
-        // SAFETY: the caller passes the place for the number.
-        unsafe { *first = number };
-    }
-    taken.is_some()
+    // SAFETY: C calls this function, and nothing here needs a destructor when the error is raised.
+    unsafe { pg_global::result_out(false, take) }
 }
 
 #[cfg(feature = "testing")]
-pub fn sift_lease_vblock_forget(loc: &RelFileLocator) {
-    if let Some(lease) = lease_table().and_then(|table| table.find(loc)) {
+pub fn sift_lease_vblock_forget(loc: &RelFileLocator) -> Result<(), SiftError> {
+    if let Some(lease) = lease_table()?.and_then(|table| table.find(loc)) {
         let chunk = &lease.slot.virtual_blocks;
         chunk.next.store(chunk.end.load(Ordering::Relaxed), Ordering::Relaxed);
     }
+    Ok(())
 }
 
 /// Gives the slot of `loc` away. Returns how many pages went to the retired pools, or -1.
 #[cfg(feature = "testing")]
-pub fn sift_lease_test_evict(loc: &RelFileLocator) -> i32 {
-    let Some(table) = lease_table() else {
-        return -1;
+pub fn sift_lease_test_evict(loc: &RelFileLocator) -> Result<i32, SiftError> {
+    let Some(table) = lease_table()? else {
+        return Ok(-1);
     };
     let (mut evicted, mut lost) = (-1, None);
     {
@@ -517,19 +526,25 @@ pub fn sift_lease_test_evict(loc: &RelFileLocator) -> i32 {
         }
     }
     note_lost(lost);
-    evicted
+    Ok(evicted)
 }
 
 /// # Safety
 /// `loc` must be valid and `blks` must have room for `n` blocks.
 pub unsafe extern "C" fn sift_lease_page_take(loc: *const RelFileLocator, blks: *mut u32, n: i32) -> bool {
-    // SAFETY: as the caller promises.
-    unsafe { lease_pages_take(&*loc, sift_pg_base::guard::opt_slice_mut(blks, n.max(0) as usize)) }
+    let take = |taken: &mut bool| {
+        // SAFETY: as the caller promises.
+        let (loc, pages) = unsafe { (&*loc, sift_pg_base::guard::opt_slice_mut(blks, n.max(0) as usize)) };
+        *taken = lease_pages_take(loc, pages)?;
+        Ok(())
+    };
+    // SAFETY: C calls this function, and nothing here needs a destructor when the error is raised.
+    unsafe { pg_global::result_out(false, take) }
 }
 
 /// Fills `pages` from the pool of `loc`, or takes none.
-pub fn lease_pages_take(loc: &RelFileLocator, pages: &mut [u32]) -> bool {
-    lease_table().and_then(|table| table.find(loc)).is_some_and(|lease| lease.take_pages(pages))
+pub fn lease_pages_take(loc: &RelFileLocator, pages: &mut [u32]) -> Result<bool, SiftError> {
+    Ok(lease_table()?.and_then(|table| table.find(loc)).is_some_and(|lease| lease.take_pages(pages)))
 }
 
 pub(crate) fn sift_rs_lease_fill_exit() {
@@ -539,20 +554,23 @@ pub(crate) fn sift_rs_lease_fill_exit() {
 }
 
 /// Reserves the empty pool of `loc` for this backend to fill. Returns whether pages were lost before.
-pub fn sift_lease_page_room(loc: &RelFileLocator) -> Option<bool> {
-    let lease = lease_table()?.find_or_claim(loc)?;
+pub fn sift_lease_page_room(loc: &RelFileLocator) -> Result<Option<bool>, SiftError> {
+    let Some(lease) = lease_table()?.and_then(|table| table.find_or_claim(loc)) else {
+        return Ok(None);
+    };
+    // SAFETY: the callback ignores its arguments.
+    unsafe { before_exit(lease_fill_exit_cb, 0)? };
     let pool = &lease.slot.pool;
     if pool.word().mask() != 0 || !pool.change_filling(0, lease.filling()) {
-        return None;
+        return Ok(None);
     }
     let word = pool.word();
     if word.mask() != 0 || !lease.is_current() {
         pool.change_filling(lease.filling(), 0);
-        return None;
+        return Ok(None);
     }
     FILLING.with(|filling| filling.set(Some(lease)));
-    on_exit_stop_filling();
-    Some(word.fills() == 0)
+    Ok(Some(word.fills() == 0))
 }
 
 pub fn sift_lease_page_recovered() {
@@ -594,17 +612,21 @@ pub fn sift_lease_page_fill(pages: &[u32]) -> usize {
 }
 
 /// Takes all pages of the pool of `loc`, one by one, while no backend can claim its slot.
-pub fn sift_lease_page_drain(loc: &RelFileLocator, pages: &mut [u32; SIFT_LEASE_PAGES]) -> usize {
-    let Some(table) = lease_table() else {
-        return 0;
+pub fn sift_lease_page_drain(loc: &RelFileLocator, pages: &mut [u32; SIFT_LEASE_PAGES]) -> Result<usize, SiftError> {
+    let Some(table) = lease_table()? else {
+        return Ok(0);
     };
     let _claims = table.lock_claims(loc_hash(loc));
-    pages.iter_mut().map(|page| lease_pages_take(loc, core::slice::from_mut(page))).take_while(|&taken| taken).count()
+    let taken = |page: &mut u32| table.find(loc).is_some_and(|lease| lease.take_pages(core::slice::from_mut(page)));
+    Ok(pages.iter_mut().map(taken).take_while(|&taken| taken).count())
 }
 
 /// Takes the pages that an evicted slot of `loc` left behind. `None` when there are none.
-pub fn sift_lease_retired_drain(loc: &RelFileLocator, pages: &mut [u32; SIFT_LEASE_PAGES]) -> Option<usize> {
-    lease_table()?.retired().take(loc, pages)
+pub fn sift_lease_retired_drain(
+    loc: &RelFileLocator,
+    pages: &mut [u32; SIFT_LEASE_PAGES],
+) -> Result<Option<usize>, SiftError> {
+    Ok(lease_table()?.and_then(|table| table.retired().take(loc, pages)))
 }
 
 /// The free space map finds the pages again that a pool lost.

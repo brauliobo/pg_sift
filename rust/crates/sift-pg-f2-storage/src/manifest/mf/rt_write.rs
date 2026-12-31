@@ -101,7 +101,7 @@ pub(crate) fn retire_one(
     extent: CSiftExtent,
     structural: bool,
 ) -> Result<(), SiftError> {
-    let use_struct = structural && sift_f2_pg_struct_epoch_attach();
+    let use_struct = structural && sift_f2_pg_struct_epoch_attach()?;
     let r = ch.retire.as_deref_mut().ok_or_else(|| SiftError::invariant("retire not initialized"))?;
     let b = if use_struct { &mut r.structural } else { &mut r.payload };
     if b.used == release_capacity(b) {
@@ -209,7 +209,7 @@ pub(crate) fn mf_publish_inner(
         }
         retire_init(ch);
         if ch.owners.is_some() {
-            if !sift_f2_pg_struct_epoch_attach() && publish.0.lock.is_null() {
+            if !sift_f2_pg_struct_epoch_attach()? && publish.0.lock.is_null() {
                 publish.acquire(rel, true)?;
                 locked_start = sift_mf_pg_usage().0;
             }

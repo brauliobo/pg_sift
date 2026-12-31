@@ -3,24 +3,34 @@ use crate::crt::entry::ERRCODE_OBJECT_NOT_IN_PREREQ;
 use crate::crt::entry::{ERRCODE_CONFIG_LIMIT_EXCEEDED, PG_ERROR, core_ereport};
 use crate::crt::vis_dsm::dsm_host_code_id;
 use crate::csys::shm_dsmreg::{
-    SiftDsmInitFn, sift_dsm_why, sift_rs_dsm_attach, sift_rs_dsm_entry, sift_rs_dsm_find_build, sift_rs_dsm_list,
-    sift_rs_dsm_try, sift_rs_dsm_unmap, sift_rs_dsm_why_hint,
+    SiftDsmInitFn, dsm_try_impl, sift_dsm_why, sift_rs_dsm_attach, sift_rs_dsm_entry, sift_rs_dsm_find_build,
+    sift_rs_dsm_list, sift_rs_dsm_try, sift_rs_dsm_unmap, sift_rs_dsm_why_hint,
 };
 #[cfg(feature = "testing")]
 use crate::csys::shm_dsmreg::{sift_rs_dsm_test_leak_user, sift_rs_dsm_test_magic};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
+use sift_host::SiftError;
 #[cfg(feature = "testing")]
 use sift_pg_agg_abi::sys::crt_entry::EntryNamedSegment;
 use sift_pg_base::pg::frame::global as pg_global;
 use std::ffi::CString;
+/// The shared table `name`, or null when the server has no room for it.
+///
+/// # Safety
+/// `init` must make a valid table from `size` zeroed bytes.
+pub(crate) unsafe fn dsm_try(name: &CStr, size: usize, init: SiftDsmInitFn) -> Result<*mut u8, SiftError> {
+    Ok(dsm_try_impl(name.as_ptr(), size, init, false, 0)?.cast())
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_dsm_try(name: *const c_char, size: usize, init: SiftDsmInitFn) -> *mut c_void {
-    let mut p = ptr::null_mut();
+    // SAFETY: the caller has no Rust frame that needs its destructors.
     unsafe {
-        pg_global::call(|eb| sift_rs_dsm_try(name, size, init, false, 0, &mut p, eb));
+        pg_global::result_out(ptr::null_mut(), |at| {
+            *at = dsm_try_impl(name, size, init, false, 0)?;
+            Ok(())
+        })
     }
-    p
 }
 pub unsafe extern "C" fn sift_dsm_join(name: *const c_char, size: usize, init: SiftDsmInitFn) -> *mut c_void {
     unsafe {

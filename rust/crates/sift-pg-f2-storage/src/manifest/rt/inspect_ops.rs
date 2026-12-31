@@ -323,7 +323,7 @@ pub unsafe extern "C" fn sift_rs_f2_quarantine_mark(
                 stamp_quarantine_meta_page(arr, sqlerrcode, r_str);
                 xlog.finish()?;
             }
-            sift_f2i_pg_shm_mf_invalidate(rel);
+            sift_f2i_pg_shm_mf_invalidate(rel)?;
             Ok(())
         });
     }

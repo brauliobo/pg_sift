@@ -317,8 +317,8 @@ pub(crate) fn sift_f2_pg_struct_epoch_advance(prev: u64) -> u64 {
     unsafe { sift_struct_epoch_advance(prev) }
 }
 #[inline]
-pub(crate) fn sift_f2_pg_struct_epoch_attach() -> bool {
-    unsafe { sift_struct_epoch_attach() }
+pub(crate) fn sift_f2_pg_struct_epoch_attach() -> Result<bool, sift_host::SiftError> {
+    sift_struct_epoch_attach()
 }
 #[inline]
 pub(crate) fn sift_f2_pg_struct_epoch_bump_stat(kind: c_int) {

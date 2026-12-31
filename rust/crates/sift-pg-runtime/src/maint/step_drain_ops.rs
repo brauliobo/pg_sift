@@ -214,7 +214,7 @@ pub unsafe extern "C" fn sift_rs_maint_drain_utility_cb(uargs: *mut c_void) {
                 pg::prev_utility(uargs.cast())?;
                 if kind == 2 || kind == 3 {
                     sift_maint_db_purge(m, db);
-                    sift_shm_manifest_invalidate_db(db);
+                    sift_shm_manifest_invalidate_db(db)?;
                     if kind == 3 {
                         sift_pacer_forget_db(db);
                     }

@@ -79,10 +79,10 @@ c_unsafe fn sift_horizon_read_guard(index: *mut HostRel) -> bool;
 c_unsafe fn sift_horizon_read_unguard(index: *mut HostRel, guarded: bool);
 c_unsafe fn sift_horizon_vacuum_read_end(index: *mut HostRel);
 rs_unsafe fn sift_index_retirement_begin();
-rs_safe fn sift_lease_gen_cursor(loc: &sift_shm::RelFileLocator) -> u64;
-rs_safe fn sift_lease_vblock_cursor(loc: &sift_shm::RelFileLocator) -> u64;
+rs_safe fn sift_lease_gen_cursor(loc: &sift_shm::RelFileLocator) -> Result<u64, sift_host::SiftError>;
+rs_safe fn sift_lease_vblock_cursor(loc: &sift_shm::RelFileLocator) -> Result<u64, sift_host::SiftError>;
 #[cfg(feature = "testing")]
-rs_safe fn sift_lease_vblock_forget(loc: &sift_shm::RelFileLocator);
+rs_safe fn sift_lease_vblock_forget(loc: &sift_shm::RelFileLocator) -> Result<(), sift_host::SiftError>;
 rs_safe fn sift_maint_busy(max_active: c_int) -> bool;
 c_safe fn sift_maint_here_available() -> bool;
 c_unsafe fn sift_maint_rel_vacuum_begin(relid: u32, capture_cutoff: bool) -> bool;

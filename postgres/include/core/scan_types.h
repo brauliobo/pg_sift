@@ -307,10 +307,10 @@ typedef struct SiftParBarrier
 } SiftParBarrier;
 typedef struct SiftParMember SiftParMember;
 extern bool sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworkers, SiftParMember *phase);
-#define sift_par_barrier_init ((void (*)(SiftParBarrier *b)) sift_vtbl_runtime_crt_host[100])
+#define sift_par_barrier_init ((void (*)(SiftParBarrier *b)) sift_vtbl_runtime_crt_host[99])
 #define sift_par_barrier_join ((void (*)(SiftParMember *m, SiftParBarrier *b, ParallelContext *pcxt)) sift_vtbl_runtime_crt[36])
 #define sift_par_barrier_await ((void (*)(SiftParMember *m, int nparticipants, uint32 wait_event)) sift_vtbl_runtime_host_pg[77])
-#define sift_par_barrier_arrive ((bool (*)(SiftParMember *m, uint32 wait_event)) sift_vtbl_runtime_crt_host[99])
+#define sift_par_barrier_arrive ((bool (*)(SiftParMember *m, uint32 wait_event)) sift_vtbl_runtime_crt_host[98])
 #define sift_par_barrier_lead ((void (*)(SiftParMember *m, uint32 wait_event)) sift_vtbl_runtime_host_pg[79])
 #define sift_par_barrier_finish ((void (*)(SiftParMember *m)) sift_vtbl_runtime_host_pg[78])
 #define sift_par_barrier_leave ((void (*)(SiftParMember *m)) sift_vtbl_runtime_host_pg[80])
