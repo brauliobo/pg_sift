@@ -19,6 +19,7 @@ use core::ptr;
 use sift_abi::handles::{SiftTwoCoverage, TwoFold, TwoHash};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::sys::pg::PlanState;
 sift_pg_base::pg_extern! {
     pub fn ExecIndexEvalRuntimeKeys(econtext: *mut sift_abi::PgExprContext, rtkeys: *mut sift_pg_base::sys::pg::IndexRuntimeKeyInfo, nrt: c_int);

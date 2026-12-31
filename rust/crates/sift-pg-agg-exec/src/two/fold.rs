@@ -10,6 +10,7 @@ use sift_abi::float::f8_cmp;
 use sift_abi::handles::SiftAggGroup;
 use sift_abi::pg::{FLOAT4OID, INT2OID};
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::sys::pg_layout;
 const STWO_PRED_IS_NULL_INT: i32 = sift_abi::agg::STWO_PRED_IS_NULL as i32;
 const STWO_PRED_NOT_NULL_INT: i32 = sift_abi::agg::STWO_PRED_NOT_NULL as i32;

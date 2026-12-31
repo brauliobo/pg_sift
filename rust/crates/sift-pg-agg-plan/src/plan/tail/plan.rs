@@ -6,6 +6,7 @@ use sift_abi::pg::INT8OID;
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, CSiftAggXDim, SIFT_AGG_MAX_FCOLS, SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_KEYS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::McxtOps;
 use sift_planner::plan_tail::{
     DimKeyId, plan_date_shift_keys, plan_dim_wide_ref_slot, relkind_notnull_eligible, upsert_bounded_slot,
     upsert_dim_key_slot, upsert_unbinned_col_key,

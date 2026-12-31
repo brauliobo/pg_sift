@@ -2,6 +2,7 @@ pub(crate) use crate::leaf::ops::{
     sift_pg_map_exceeds_budget, sift_pg_map_filter_eq_str, sift_pg_map_load_part_dict, sift_pg_map_read_projected,
     sift_pg_map_where_eq_str,
 };
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod plan;
 pub(crate) mod single_key;

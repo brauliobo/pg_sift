@@ -13,6 +13,7 @@ use sift_abi::agg::{
 };
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
+use sift_host::SiftError;
 pub use sift_host::agg_abi_types::{
     CMaintDiag, CSiftAggBin, CSiftAggRowOut, CSiftAggTopKItem, CSiftAggXCmp, CSiftAggXSeries, CSiftExecDictStats,
     CSiftParPartHdr, CSiftProjKey, CSiftProjLayoutCol, CSiftVkTopk, SiftConjunctInit, SiftConjunctState,
@@ -439,7 +440,7 @@ pub struct CSiftAggSpec {
     pub exec: *mut c_void,
 }
 /// The argument vectors of a spec: `arg` of each aggregate, `arg2` of each, their extra columns, then the filter columns.
-impl<Key, Col> CSiftAggSpec<Key, Col> {
+impl CSiftAggSpec {
     /// Vector of the first extra column of aggregate `j`.
     #[inline]
     pub fn extra_vec(&self, j: usize) -> usize {
@@ -454,6 +455,12 @@ impl<Key, Col> CSiftAggSpec<Key, Col> {
     #[inline]
     pub fn vectors(&self) -> usize {
         self.filter_vec() + self.nfcols.max(0) as usize
+    }
+    /// Refuses a spec whose arrays C counted wrong.
+    pub fn check_counts(&self) -> Result<(), SiftError> {
+        self.keys.check()?;
+        self.calls.check()?;
+        self.sets.check()
     }
 }
 

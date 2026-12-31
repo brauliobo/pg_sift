@@ -26,6 +26,7 @@ use sift_pg_agg_abi::agg::{
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
+use sift_pg_base::pg::McxtOps;
 /* ---- 2. SiftAggSpec & SiftAggExt pack / unpack / source remap ---- */
 #[inline]
 unsafe fn cast_slice<'a, A, B>(ptr: *const A, len: usize) -> &'a [B] {
@@ -308,21 +309,18 @@ pub(crate) fn spec_unpack_impl(
         let delims = list_nth(l.cast(), 18);
         let sp = pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftAggSpec>(), true)?.cast::<CSiftAggSpec>();
         let buf = list_to_ints(ints.cast());
-        let counts = spec_unpack_counts(&buf);
+        let [nkeys, naggs, nsets, nfuncs, nparts] = spec_unpack_counts(&buf)?;
         let s = &mut *sp;
         s.relid = buf.first().copied().unwrap_or(0) as u32;
         s.is_table = buf.get(3).copied().unwrap_or(0) != 0;
-        s.nfuncs = counts.3;
-        s.nparts = counts.4;
+        s.nfuncs = nfuncs as i32;
+        s.nparts = nparts as i32;
         let alloc_arr = |count: i32, elem_size: usize| -> Result<*mut sift_abi::PgNode, SiftError> {
             pg_alloc_in(ptr::null_mut(), (count.max(1) as usize) * elem_size, true)
         };
-        let keys = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut())
-            .alloc_zeroed_slice::<CSiftAggCol>(counts.0.max(0) as usize)?;
-        let calls = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut())
-            .alloc_zeroed_slice::<CSiftAggCall>(counts.1.max(0) as usize)?;
-        let sets =
-            sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_zeroed_slice::<u32>(counts.2.max(0) as usize)?;
+        let keys = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_zeroed_slice::<CSiftAggCol>(nkeys)?;
+        let calls = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_zeroed_slice::<CSiftAggCall>(naggs)?;
+        let sets = sift_pg_base::pg::McxtRef::from_raw(ptr::null_mut()).alloc_zeroed_slice::<u32>(nsets)?;
         s.func = alloc_arr(s.nfuncs, mem::size_of::<SpecFunc>())?.cast();
         s.part_index = alloc_arr(s.nparts, mem::size_of::<u32>())?.cast();
         s.part_is_table = alloc_arr(s.nparts, mem::size_of::<bool>())?.cast();

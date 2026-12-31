@@ -1,5 +1,5 @@
 #[cfg(feature = "host-pg")]
-use crate::pg::McxtRef;
+use crate::pg::{McxtOps, McxtRef};
 use crate::zero::FromZeros;
 use core::ffi::c_int;
 use core::ops::Deref;
@@ -43,6 +43,14 @@ impl<T> CountedArray<T> {
 
     pub const fn count(&self) -> c_int {
         self.count
+    }
+
+    /// Refuses a count that C cannot have meant. For a struct that C filled, once, where it enters Rust.
+    pub fn check(&self) -> Result<(), SiftError> {
+        if self.count < 0 || self.count > 0 && self.items.is_null() {
+            return Err(SiftError::invariant(format!("invalid array of {} items", self.count)));
+        }
+        Ok(())
     }
 }
 

@@ -16,6 +16,7 @@ use sift_abi::agg::{
 };
 use sift_abi::pg::{DATEOID, INT4OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
+use sift_pg_base::pg::McxtOps;
 use sift_vec::cte_plan::plan::{AffineKeyPrepareArgs, affine_key_prepare};
 use sift_vec::cte_plan::plan::{NativeAggPostCheckArgs, native_agg_post_check};
 use sift_vec::cte_plan::plan::{XdimKeyIsMapKeyArgs, xdim_key_is_map_key};

@@ -20,6 +20,7 @@ use core::ptr;
 use sift_abi::handles::SiftAggState;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::McxtOps;
 unsafe extern "C" {
     fn sift_scan_pg_fallback(state: *mut SiftAggState) -> ();
     fn sift_scan_pg_detach(ps: *mut sift_pg_base::sys::pg::PlanState) -> ();

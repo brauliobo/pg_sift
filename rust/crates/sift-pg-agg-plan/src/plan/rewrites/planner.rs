@@ -7,6 +7,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggRowOut, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive};
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
+use sift_pg_base::pg::McxtOps;
 use sift_planner::plan_rewrites::{
     rewrite::SIFT_AGG_ELSE_BYTES,
     rewrite_derive::{DeriveCol, DeriveEntry, DerivePackSpec, SortItemSpec, decode_derive_spec, encode_derive_spec},

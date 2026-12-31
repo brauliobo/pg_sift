@@ -376,6 +376,29 @@ fn counted_array_matches_c_and_leaves_copies_alone() {
 }
 
 #[test]
+fn an_array_counted_wrong_by_c_is_refused() {
+    #[repr(C)]
+    struct CPair {
+        count: i32,
+        items: *const u16,
+    }
+    let items = [7u16, 8];
+    for (count, items, valid) in [
+        (2, items.as_ptr(), true),
+        (0, ptr::null(), true),
+        (0, items.as_ptr(), true),
+        (-1, items.as_ptr(), false),
+        (i32::MIN, ptr::null(), false),
+        (2, ptr::null(), false),
+    ] {
+        let pair = CPair { count, items };
+        // SAFETY: both types hold an int and then a pointer.
+        let array = unsafe { &*ptr::from_ref(&pair).cast::<CountedArray<u16>>() };
+        assert_eq!(array.check().is_ok(), valid, "{count}");
+    }
+}
+
+#[test]
 fn switch_restores_on_return_error_and_unwind() {
     let entry = current();
     with_context(|context| {

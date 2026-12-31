@@ -158,7 +158,6 @@ fn vec_type_of(typid: Oid) -> u32 {
     }
 }
 
-
 #[inline]
 fn put_int_vec(v: &mut CSiftVec, val: i64) {
     unsafe {

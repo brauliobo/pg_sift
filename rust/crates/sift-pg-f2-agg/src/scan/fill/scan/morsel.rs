@@ -75,6 +75,7 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
+            (*spec).check_counts()?;
             let s = host_alloc_in(ptr::null_mut(), size_of::<CAggScan>(), SIFT_VEC_ALIGN, true).cast::<CAggScan>();
             if s.is_null() {
                 return Err(SiftError::oom("out of memory", ""));

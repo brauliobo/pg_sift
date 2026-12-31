@@ -15,6 +15,7 @@ use core::ptr;
 use sift_abi::agg::{SAGG_GEN_PG, SAGG_MAX, SAGG_MIN};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{AGG_REFUSE_AGGREGATE, AGG_REFUSE_KEY, SIFT_AGG_SCALE_DATUM};
+use sift_pg_base::pg::McxtOps;
 pub const AGG_REFUSE_TWO_ARMS: u32 = 13;
 unsafe fn pg_strdup_msg(s: &str) -> Result<*mut c_char, SiftError> {
     unsafe {

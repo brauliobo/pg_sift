@@ -1,6 +1,7 @@
 use sift_abi::col::{SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_BOOL, SIFT_COLT_VARLENA};
 use sift_pg_base::abi::agg_types::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_base::abi::consts::{SIFT_COL_SHAPE_INET, SIFT_COL_SHAPE_RANGE};
+use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::abi::sift_types::SiftColDef;
 use sift_pg_base::zero::FromZeros;
 
@@ -9,13 +10,12 @@ fn argument_vectors_follow_two_per_aggregate_then_extras_then_filters() {
     let mut calls: [CSiftAggCall; 3] = FromZeros::new_zeroed();
     (calls[0].nxcols, calls[2].nxcols) = (2, 1);
     let mut spec: Box<CSiftAggSpec> = Box::new(FromZeros::new_zeroed());
-    // SAFETY: `agg` is null for zero calls, then points to `naggs` calls.
-    unsafe {
-        assert_eq!((spec.filter_vec(), spec.vectors()), (0, 0));
-        (spec.agg, spec.naggs, spec.nfcols) = (calls.as_mut_ptr(), 3, 4);
-        assert_eq!([0, 1, 2].map(|j| spec.extra_vec(j)), [6, 8, 8]);
-        assert_eq!((spec.filter_vec(), spec.vectors()), (9, 13));
-    }
+    assert_eq!((spec.filter_vec(), spec.vectors()), (0, 0));
+    // SAFETY: `calls` outlives `spec` and does not change.
+    spec.calls = unsafe { CountedArray::from_slice(&calls) }.unwrap();
+    spec.nfcols = 4;
+    assert_eq!([0, 1, 2].map(|j| spec.extra_vec(j)), [6, 8, 8]);
+    assert_eq!((spec.filter_vec(), spec.vectors()), (9, 13));
 }
 
 #[test]

@@ -10,6 +10,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_agg_exec::abi::par::CSiftParPartHdr;
+use sift_pg_base::abi::agg_types::CSiftAggSpec;
 use sift_pg_base::pg::mem::alloc_typed_in;
 /// Layout-matched C-ABI mirror of `F1ParScan` used by thin C fold helpers.
 #[repr(C)]
@@ -54,6 +55,7 @@ pub(crate) unsafe fn sift_rs_f1_par_begin(
                 "a parallel scan of Format 1 reads a sift_col index by its scan keys or a sift_table by its quals",
             ));
         }
+        (*spec.cast::<CSiftAggSpec>()).check_counts()?;
         let cx = crate::common::allocset_create(ptr::null_mut(), c"sift f1 parallel scan")?;
         let s = alloc_typed_in::<F1ParScanC>(cx, 1, true)?;
         let mut key_scan: SiftF1ScanC = if !index.is_null() {

@@ -1,6 +1,8 @@
 //! Pure-Rust integer stream codecs for `SiftAggExt` and `SiftAggSpec`
 //! (`src/agg/inset/spec_host.c`).
 
+use sift_host::SiftError;
+
 pub(crate) const MAX_KEYS: usize = 32;
 pub(crate) const MAX_DCOLS: usize = 8;
 pub(crate) const STAR_MAX_KEYS: usize = 8;
@@ -578,28 +580,27 @@ pub fn pack_spec_core_ints(
 }
 
 /// Scans `inp` to compute dynamic array counts before allocating in PG `MemoryContext`.
-pub fn spec_unpack_counts(inp: &[i32]) -> (i32, i32, i32, i32, i32) {
-    let nkeys = inp[1];
-    let naggs = inp[2];
-    let mut at = 4 + (nkeys.max(0) as usize) * 11;
-    for _ in 0..naggs.max(0) {
-        let nx = inp[at + 2].max(0) as usize;
-        at += 3 + 22 + 2 + nx * 11;
+/// The numbers of keys, aggregates, grouping sets, functions and partitions of a packed spec.
+pub fn spec_unpack_counts(inp: &[i32]) -> Result<[usize; 5], SiftError> {
+    let invalid = || SiftError::invariant("a stored aggregate plan has an invalid count");
+    let int = |at: usize| inp.get(at).copied().ok_or_else(invalid);
+    let count = |at: usize| usize::try_from(int(at)?).ok().filter(|&n| n <= inp.len()).ok_or_else(invalid);
+    let (nkeys, naggs) = (count(1)?, count(2)?);
+    let mut at = 4 + nkeys * 11;
+    for _ in 0..naggs {
+        at += 3 + 22 + 2 + int(at + 2)?.max(0) as usize * 11;
     }
-    let nsets = inp[at];
-    at += 1 + nsets.max(0) as usize;
-    let nfuncs = inp[at];
+    let nsets = count(at)?;
+    at += 1 + nsets;
+    let nfuncs = count(at)?;
     at += 1;
-    for _ in 0..nfuncs.max(0) {
-        let na = inp[at].max(0) as usize;
-        at += 1 + na;
+    for _ in 0..nfuncs {
+        at += 1 + int(at)?.max(0) as usize;
     }
-    let nfcols = inp[at];
-    at += 1 + (nfcols.max(0) as usize) * 11;
-    let nbins = inp[at];
-    at += 1 + (nbins.max(0) as usize) * 8;
-    let nparts = inp[at];
-    (nkeys, naggs, nsets, nfuncs, nparts)
+    at += 1 + count(at)? * 11;
+    at += 1 + count(at)? * 8;
+    let nparts = count(at)?;
+    Ok([nkeys, naggs, nsets, nfuncs, nparts])
 }
 
 #[derive(Debug)]
