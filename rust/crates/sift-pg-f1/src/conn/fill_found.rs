@@ -50,7 +50,7 @@ pub(crate) unsafe fn parent_outdates(
         let limit = parent.rows * f64::from(sift_col_connect_refresh_pct) / 100.0;
         let (most, mut keys) = (limit.max(1.0) as u32, SiftConnKeysC::default());
         let why =
-            conn_changed_impl(parent.heap, parent.index, stamp, snap, most, false, 2, ptr::null_mut(), &mut keys)?;
+            conn_changed_impl(&*parent.heap, &*parent.index, stamp, snap, most, false, 2, ptr::null_mut(), &mut keys)?;
         if why != SIFT_CONN_OK {
             return Ok(true);
         }
@@ -71,10 +71,11 @@ pub(crate) struct FoundProof {
 }
 /// # Safety
 /// `index` is an open Format 1 index.
-pub(crate) unsafe fn found_proof(index: *mut sift_abi::HostRel, c: c_int) -> Result<FoundProof, SiftError> {
+pub(crate) unsafe fn found_proof(index: &sift_abi::HostRel, c: c_int) -> Result<FoundProof, SiftError> {
     unsafe {
-        let dir: *mut c_void =
-            host_out(ptr::null_mut(), |output, err| sift_rs_col_dir_read(index, 0, false, ptr::null(), output, err))?;
+        let dir: *mut c_void = host_out(ptr::null_mut(), |output, err| {
+            sift_rs_col_dir_read(index.as_ptr(), 0, false, ptr::null(), output, err)
+        })?;
         let mut nsegs: c_int = 0;
         let segs = sift_r3_dir_segs(dir.cast(), &mut nsegs);
         let segments = opt_slice(segs, nsegs.max(0) as usize);
@@ -86,7 +87,7 @@ pub(crate) unsafe fn found_proof(index: *mut sift_abi::HostRel, c: c_int) -> Res
         }
         let cur = sift_r3_mcxt_current();
         for entry in segments.iter().filter(|entry| entry.kind == SIFT_SEG_IMMUTABLE) {
-            let seg: *mut SiftColSegmentC = cseg_open_impl(index, entry, cur)?;
+            let seg: *mut SiftColSegmentC = cseg_open_impl(index.as_ptr(), entry, cur)?;
             let stamp = if c < (*seg).nconn { (*seg).conn[c as usize] } else { SiftConnStampC::default() };
             cseg_close_impl(seg)?;
             proof.clean &= (stamp.reserved & SIFT_CONN_STAMP_CLEAN) != 0;

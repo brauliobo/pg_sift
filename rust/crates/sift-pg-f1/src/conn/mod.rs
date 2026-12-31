@@ -10,10 +10,9 @@ use crate::table::host_helpers::{host_alloc, host_free};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_abi::{HostRel, HostSnap, SiftErrBuf};
+use sift_abi::{HostRel, HostSnap};
 use sift_col_api::ConnWhy;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use std::collections::HashMap;
 pub const SIFT_CONN_STAMP_CLEAN: u32 = 2;
 pub use sift_pg_col::host::types::{
@@ -27,14 +26,6 @@ pub const SIFT_TOMB_KEY_WITNESS: u16 = 0x0001;
 pub const SIFT_TOMB_KEPT: u16 = 0x0002;
 pub const SIFT_TOMB_TAG_SHIFT: u32 = 2;
 pub use crate::col::scope::journal::SiftConnKeysC;
-#[derive(Copy, Clone, Debug, Default)]
-pub struct ConnTombRecC {
-    pub succ: u64,
-    pub xid: u32,
-    pub flags: u16,
-    pub kind: u8,
-    pub _pad: u8,
-}
 const _: () = assert!(size_of::<SiftConnGenC>() == 24);
 const _: () = assert!(size_of::<SiftConnKeysC>() == 40);
 const _: () = assert!(offset_of!(SiftConnKeysC, nkept) == 32);
@@ -44,9 +35,9 @@ const _: () = assert!(offset_of!(SiftConnTagsC, map) == 56);
 const _: () = assert!(size_of::<SiftConnSpecC>() == 32);
 const _: () = assert!(size_of::<SiftConnSpecsC>() == 72);
 use crate::common::{xid_is_normal, xid_precedes};
-pub(crate) use crate::conn::pg::walk::{
-    sift_r3_conn_gen_of, sift_r3_conn_journal_info, sift_r3_conn_keymap_hashes, sift_r3_conn_tags_fill_cb,
-    sift_r3_conn_walk_begin, sift_r3_conn_walk_end, sift_r3_conn_walk_next, sift_r3_conn_xid_aborted,
+use crate::conn::pg::walk::{
+    ConnWalkHandle, connection_generation, read_conn_journal_info, sift_r3_conn_keymap_hashes,
+    sift_r3_conn_tags_fill_cb, sift_r3_conn_xid_aborted,
 };
 #[inline]
 pub(crate) fn conn_key_tag(key: i64) -> u16 {
@@ -57,6 +48,7 @@ fn journal_tag_set(page_tags: &mut [u64; SIFT_PJ_TAG_WORDS], tag: u16) {
     let bit = (tag as usize) & (SIFT_PJ_TAG_WORDS * 64 - 1);
     page_tags[bit / 64] |= 1u64 << (bit % 64);
 }
+#[derive(Default)]
 struct ConnJournalInfo {
     why: c_int,
     lineage: u64,
@@ -66,32 +58,9 @@ struct ConnJournalInfo {
     next_xid: u32,
     log: *mut c_void,
 }
-unsafe fn read_conn_journal_info(
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    snap: *mut HostSnap,
-) -> Result<ConnJournalInfo, SiftError> {
-    let mut info =
-        ConnJournalInfo { why: 0, lineage: 0, trim: 0, tagatt: 0, snap_xmin: 0, next_xid: 0, log: ptr::null_mut() };
-    unsafe {
-        sift_r3_conn_journal_info(
-            heap,
-            index,
-            snap,
-            &mut info.why,
-            &mut info.lineage,
-            &mut info.trim,
-            &mut info.tagatt,
-            &mut info.snap_xmin,
-            &mut info.next_xid,
-            &mut info.log,
-        )
-    }?;
-    Ok(info)
-}
 pub(crate) unsafe fn conn_vouch_impl(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     stamp: &SiftConnStampC,
     snap: *mut HostSnap,
 ) -> Result<(c_int, *mut c_void, i16), SiftError> {
@@ -116,8 +85,8 @@ pub(crate) unsafe fn conn_vouch_impl(
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn conn_changed_impl(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     stamp: &SiftConnStampC,
     snap: *mut HostSnap,
     cap: u32,
@@ -132,75 +101,63 @@ pub(crate) unsafe fn conn_changed_impl(
         if why != SIFT_CONN_OK {
             return Ok(why);
         }
-        let mut walk = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        sift_r3_conn_walk_begin(index, log, stamp.xmin, adds, tags, tagatt, &mut walk)?;
+        let mut walk = ConnWalkHandle::open(index, log, stamp.xmin, adds, tags, tagatt)?;
         let mut map: HashMap<i64, (bool, bool)> = HashMap::with_capacity(64);
         let mut nkept = 0u64;
         let mut last_xid = 0u32;
         let mut last_void = false;
         let mut overflow = false;
-        let walk_res = (|| -> Result<(), SiftError> {
-            loop {
-                let mut rec = ConnTombRecC::default();
-                let mut has = false;
-                sift_r3_conn_walk_next(walk.cast(), &mut rec, &mut has)?;
-                if !has {
-                    break;
-                }
-                let witness = (rec.flags & SIFT_TOMB_KEY_WITNESS) != 0;
-                let keeps = (rec.flags & SIFT_TOMB_KEPT) != 0;
-                if (rec.kind != SIFT_TOMB_KEYCHG && !(adds && rec.kind == SIFT_TOMB_KEYADD))
-                    || xid_precedes(rec.xid, stamp.xmin)
-                    || (witness && mode != 1)
-                {
-                    continue;
-                }
-                if !tags.is_null() {
-                    let tr = &mut *tags;
-                    let tag = (rec.flags >> SIFT_TOMB_TAG_SHIFT) & (SIFT_TOMB_TAG_MAX as u16);
-                    let wanted = if tag == 0 || tr.att != tagatt {
-                        tr.saw_untagged = true;
-                        true
-                    } else {
-                        if tr.fill.is_some() {
-                            host_result!(sift_r3_conn_tags_fill_cb(tags, index.cast()))?;
-                        }
-                        tr.all || ((tr.map[(tag / 8) as usize] >> (tag % 8)) & 1) != 0
-                    };
-                    if !wanted {
-                        continue;
-                    }
-                }
-                if mode == 2 && keeps {
-                    nkept += 1;
-                    continue;
-                }
-                if rec.xid != last_xid {
-                    last_xid = rec.xid;
-                    sift_r3_conn_xid_aborted(last_xid, &mut last_void);
-                }
-                if last_void {
-                    continue;
-                }
-                let key = rec.succ as i64;
-                let is_add = rec.kind == SIFT_TOMB_KEYADD;
-                let kept_flag = keeps || witness;
-                if let Some(e) = map.get_mut(&key) {
-                    e.0 &= kept_flag;
-                    e.1 |= is_add;
+        while let Some(rec) = walk.next_entry()? {
+            let witness = (rec.flags & SIFT_TOMB_KEY_WITNESS) != 0;
+            let keeps = (rec.flags & SIFT_TOMB_KEPT) != 0;
+            if (rec.kind as u8 != SIFT_TOMB_KEYCHG && !(adds && rec.kind as u8 == SIFT_TOMB_KEYADD))
+                || xid_precedes(rec.xid, stamp.xmin)
+                || (witness && mode != 1)
+            {
+                continue;
+            }
+            if !tags.is_null() {
+                let tr = &mut *tags;
+                let tag = (rec.flags >> SIFT_TOMB_TAG_SHIFT) & (SIFT_TOMB_TAG_MAX as u16);
+                let wanted = if tag == 0 || tr.att != tagatt {
+                    tr.saw_untagged = true;
+                    true
                 } else {
-                    if map.len() as u32 >= cap {
-                        overflow = true;
-                        break;
+                    if tr.fill.is_some() {
+                        sift_r3_conn_tags_fill_cb(tr)?;
                     }
-                    map.insert(key, (kept_flag, is_add));
+                    tr.all || ((tr.map[(tag / 8) as usize] >> (tag % 8)) & 1) != 0
+                };
+                if !wanted {
+                    continue;
                 }
             }
-            Ok(())
-        })();
-        let _ = sift_r3_conn_walk_end(walk.cast(), &mut eb);
-        walk_res?;
+            if mode == 2 && keeps {
+                nkept += 1;
+                continue;
+            }
+            if rec.xid != last_xid {
+                last_xid = rec.xid;
+                sift_r3_conn_xid_aborted(last_xid, &mut last_void);
+            }
+            if last_void {
+                continue;
+            }
+            let key = rec.succ as i64;
+            let is_add = rec.kind as u8 == SIFT_TOMB_KEYADD;
+            let kept_flag = keeps || witness;
+            if let Some(e) = map.get_mut(&key) {
+                e.0 &= kept_flag;
+                e.1 |= is_add;
+            } else {
+                if map.len() as u32 >= cap {
+                    overflow = true;
+                    break;
+                }
+                map.insert(key, (kept_flag, is_add));
+            }
+        }
+        drop(walk);
         if overflow {
             return Ok(SIFT_CONN_OVERFLOW);
         }
@@ -324,7 +281,7 @@ pub unsafe fn sift_rs_conn_take(
 ) -> Result<(), SiftError> {
     unsafe {
         let ConnJournalInfo { why, lineage, trim, tagatt: _, snap_xmin, next_xid: _, log: _ } =
-            read_conn_journal_info(heap, index, resolve)?;
+            read_conn_journal_info(&*heap, &*index, resolve)?;
         if why != SIFT_CONN_OK {
             *out = why;
             return Ok(());
@@ -335,8 +292,7 @@ pub unsafe fn sift_rs_conn_take(
         }
         *stamp = SiftConnStampC { lineage, xmin: snap_xmin, reserved: 0 };
         if !gen_out.is_null() {
-            let mut ok = false;
-            sift_r3_conn_gen_of(index, gen_out, &mut ok)?;
+            *gen_out = connection_generation(&*index)?.0;
         }
         *out = SIFT_CONN_OK;
         Ok(())
@@ -347,11 +303,12 @@ pub unsafe fn sift_rs_conn_gen(
     gen_out: *mut SiftConnGenC,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    unsafe { sift_r3_conn_gen_of(index, gen_out, out) }
+    unsafe { (*gen_out, *out) = connection_generation(&*index)? };
+    Ok(())
 }
 pub unsafe fn sift_rs_conn_vouches(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+    heap: &HostRel,
+    index: &HostRel,
     stamp: &SiftConnStampC,
     snap: *mut HostSnap,
     out: *mut c_int,
@@ -377,7 +334,7 @@ pub unsafe fn sift_rs_conn_changed(
     SiftRsConnChangedArgs { heap, index, stamp, snap, cap, adds, mode, tags, keys_out, out }: SiftRsConnChangedArgs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let why = conn_changed_impl(heap, index, &*stamp, snap, cap, adds, mode, tags, keys_out)?;
+        let why = conn_changed_impl(&*heap, &*index, &*stamp, snap, cap, adds, mode, tags, keys_out)?;
         *out = why;
         Ok(())
     }

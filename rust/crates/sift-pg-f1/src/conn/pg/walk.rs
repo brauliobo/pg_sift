@@ -1,6 +1,5 @@
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::pg_req::ParallelBuild;
-use crate::amscan::pg::status_from_res;
 use crate::bm25::SiftSegEntry;
 use crate::build::pg::ops::{pg_mem_assert_within, pg_mem_init_sub};
 use crate::common::check_host_st;
@@ -11,7 +10,7 @@ use crate::conn::driver::{
 use crate::conn::fill_found::found_proof;
 use crate::conn::pg::io::{SIFT_TOMB_KEYS_KEY, SIFT_TOMB_KEYS_TAGATT_SHIFT, conn_rel_info};
 use crate::conn::{
-    ConnTombRecC, SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK, SiftConnGenC, SiftConnKeysC, SiftConnStampC, SiftConnTagsC,
+    ConnJournalInfo, SIFT_CONN_NO_JOURNAL, SIFT_CONN_OK, SiftConnGenC, SiftConnKeysC, SiftConnStampC, SiftConnTagsC,
     SiftRsConnChangedArgs, sift_rs_conn_changed, sift_rs_conn_gen, sift_rs_conn_tags, sift_rs_conn_take,
     sift_rs_conn_vouches,
 };
@@ -27,186 +26,148 @@ use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::entry::sift_xid_state;
 use crate::tomb::iter::TombKeyWalk;
 use crate::tomb::journal::{CSiftJournalWalk, sift_rs_f1_journal_begin, sift_rs_f1_journal_next};
+use crate::tomb::tomb::CSiftTomb;
 use crate::track::SIFT_XID_ABORTED;
 use crate::track::track::sift_rs_col_track_ok_log;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftKeyMap;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_col_api::ConnWhy;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::{pg_result, pg_result_out, pg_rs_call_out};
 use sift_pg_base::pg_leaf;
-pub(crate) struct ConnWalkHandle {
+pub(crate) struct ConnWalkHandle<'a> {
     cx: *mut HostMemCtx,
-    index: *mut HostRel,
+    index: &'a HostRel,
     walk: Option<TombKeyWalk>,
     pages: *mut CSiftJournalWalk,
     mt: SiftMemTrackerC,
     i: u64,
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_r3_conn_journal_info(
-    heap: *mut HostRel,
-    index: *mut HostRel,
+pub(in crate::conn) unsafe fn read_conn_journal_info(
+    heap: &HostRel,
+    index: &HostRel,
     snap: *mut sift_abi::HostSnap,
-    why_out: &mut c_int,
-    lineage_out: &mut u64,
-    trim_out: &mut u32,
-    tagatt_out: &mut i16,
-    snap_xmin_out: &mut u32,
-    next_xid_out: &mut u32,
-    log_out: &mut *mut c_void,
-) -> Result<(), SiftError> {
+) -> Result<ConnJournalInfo, SiftError> {
     unsafe {
-        in_context(&*index, || {
+        in_context(index, || {
             let rsi = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 5, p0: snap).try_run()?;
             let (snap_xmin, is_mvcc, is_ser) = (rsi.u32s_0, rsi.b0, rsi.b1);
             let next_xid = xid_op(3)?;
-            *why_out = SIFT_CONN_OK;
-            *lineage_out = 0;
-            *trim_out = 0;
-            *tagatt_out = 0;
-            *snap_xmin_out = snap_xmin;
-            *next_xid_out = next_xid;
-            *log_out = ptr::null_mut();
+            let mut info = ConnJournalInfo { why: SIFT_CONN_OK, snap_xmin, next_xid, ..Default::default() };
             if !is_mvcc || is_ser || snap_xmin < 3 {
-                *why_out = ConnWhy::Snapshot as c_int;
-                return Ok(());
+                info.why = ConnWhy::Snapshot as c_int;
+                return Ok(info);
             }
-            let log_p = if sift_col_track_on(index) { col_log_impl(index, false)? } else { ptr::null_mut() };
+            let log_p =
+                if sift_col_track_on(index.as_ptr()) { col_log_impl(index.as_ptr(), false)? } else { ptr::null_mut() };
             if log_p.is_null() {
-                *why_out = SIFT_CONN_NO_JOURNAL;
-                return Ok(());
+                info.why = SIFT_CONN_NO_JOURNAL;
+                return Ok(info);
             }
             let log = &*log_p.cast::<CSiftTombLog>();
             if !log.keys_cover || log.keys.lineage == 0 {
-                *why_out = SIFT_CONN_NO_JOURNAL;
-                return Ok(());
+                info.why = SIFT_CONN_NO_JOURNAL;
+                return Ok(info);
             }
             let mut ok_log = false;
-            (sift_rs_col_track_ok_log(index, heap, snap, log_p.cast(), &mut ok_log))?;
+            sift_rs_col_track_ok_log(index.as_ptr(), heap.as_ptr(), snap, log_p.cast(), &mut ok_log)?;
             if !ok_log {
-                *why_out = ConnWhy::NotComplete as c_int;
+                info.why = ConnWhy::NotComplete as c_int;
             } else {
-                *lineage_out = log.keys.lineage;
-                *trim_out = log.keys.trim;
-                *tagatt_out = (log.keys.flags >> SIFT_TOMB_KEYS_TAGATT_SHIFT) as i16;
-                *log_out = log_p;
+                info.lineage = log.keys.lineage;
+                info.trim = log.keys.trim;
+                info.tagatt = (log.keys.flags >> SIFT_TOMB_KEYS_TAGATT_SHIFT) as i16;
+                info.log = log_p;
             }
-            Ok(())
+            Ok(info)
         })
     }
 }
-pub(crate) unsafe fn sift_r3_conn_gen_of(
-    index: *mut HostRel,
-    gen_out: *mut SiftConnGenC,
-    ok_out: *mut bool,
-) -> Result<(), SiftError> {
-    // SAFETY: the caller passes an open index.
-    in_context(unsafe { &*index }, || {
+pub(crate) fn connection_generation(index: &HostRel) -> Result<(SiftConnGenC, bool), SiftError> {
+    in_context(index, || {
         tombs_flush_impl()?;
-        let (k, n, cov) = crate::conn::pg::io::peek_keys(unsafe { &*index })?;
-        unsafe {
-            *gen_out = SiftConnGenC { lineage: k.lineage, records: n, trim: k.trim, _pad: 0 };
-            *ok_out = cov && k.lineage != 0;
-        }
-        Ok(())
+        let (k, n, cov) = crate::conn::pg::io::peek_keys(index)?;
+        Ok((SiftConnGenC { lineage: k.lineage, records: n, trim: k.trim, _pad: 0 }, cov && k.lineage != 0))
     })
 }
-pub(crate) unsafe fn sift_r3_conn_walk_begin(
-    index: *mut HostRel,
-    log: *mut c_void,
-    xmin: u32,
-    adds: bool,
-    tags: *const SiftConnTagsC,
-    tagatt: i16,
-    walk_out: &mut *mut c_void,
-) -> Result<(), SiftError> {
-    unsafe {
-        let walkcx = mcxt_create(cur_mcxt(), c"sift key journal walk", true)?;
-        let mut h = Box::new(ConnWalkHandle {
-            cx: walkcx,
-            index,
-            walk: None,
-            pages: ptr::null_mut(),
-            mt: SiftMemTrackerC::default(),
-            i: 0,
-        });
-        let inner = in_context(&*index, || {
-            let walk_cx = {
-                use sift_pg_base::pg::McxtOps as _;
-                sift_pg_base::pg::McxtRef::from_raw(walkcx)
-            };
-            pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walk_cx, 32 * 1024)?;
-            if !tags.is_null() || adds {
-                let page_tags =
-                    tags.as_ref().filter(|t| t.fill.is_none() && !t.all && t.att == tagatt).map(|t| &t.page_tags);
-                let log =
-                    log.cast::<CSiftTombLog>().as_mut().ok_or_else(|| crate::common::invariant_err("null tomb log"))?;
-                h.pages = sift_rs_f1_journal_begin(&*index, log, xmin, page_tags, walkcx.cast())?;
-            } else {
-                let full_log = col_log_impl(index, true)?;
-                h.walk = Some(TombKeyWalk::new(full_log.cast(), SIFT_TOMB_KEYS_KEY)?);
-            }
-            Ok(())
-        });
-        if let Err(e) = inner {
-            mcxt_delete(walkcx);
-            return Err(e);
-        }
-        *walk_out = Box::into_raw(h).cast();
-        Ok(())
+impl Drop for ConnWalkHandle<'_> {
+    fn drop(&mut self) {
+        unsafe { mcxt_delete(self.cx) };
     }
 }
-pub(crate) unsafe fn sift_r3_conn_walk_next(
-    walk: *mut ConnWalkHandle,
-    rec_out: &mut ConnTombRecC,
-    has_out: &mut bool,
-) -> Result<(), SiftError> {
-    let h = unsafe { &mut *walk };
-    // SAFETY: the index stays open while its journal is walked, and the handle has one of the two walks.
-    let next = in_context(unsafe { &*h.index }, || match &mut h.walk {
-        Some(walk) => walk.next_entry(),
-        None => {
-            let (mut rec, mut damage) = (ptr::null(), SiftErrBuf::default());
-            // SAFETY: as above; the record stays valid until the next one is read.
-            unsafe {
-                check_host_st(sift_rs_f1_journal_next(h.pages, &mut rec, &mut damage), &damage)?;
-                Ok(rec.as_ref().copied())
+impl<'a> ConnWalkHandle<'a> {
+    pub(crate) unsafe fn open(
+        index: &'a HostRel,
+        log: *mut c_void,
+        xmin: u32,
+        adds: bool,
+        tags: *const SiftConnTagsC,
+        tagatt: i16,
+    ) -> Result<Box<Self>, SiftError> {
+        unsafe {
+            let walkcx = mcxt_create(cur_mcxt(), c"sift key journal walk", true)?;
+            let mut h = Box::new(ConnWalkHandle {
+                cx: walkcx,
+                index,
+                walk: None,
+                pages: ptr::null_mut(),
+                mt: SiftMemTrackerC::default(),
+                i: 0,
+            });
+            in_context(index, || {
+                let walk_cx = {
+                    use sift_pg_base::pg::McxtOps as _;
+                    sift_pg_base::pg::McxtRef::from_raw(walkcx)
+                };
+                pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walk_cx, 32 * 1024)?;
+                if !tags.is_null() || adds {
+                    let page_tags =
+                        tags.as_ref().filter(|t| t.fill.is_none() && !t.all && t.att == tagatt).map(|t| &t.page_tags);
+                    let log = log
+                        .cast::<CSiftTombLog>()
+                        .as_mut()
+                        .ok_or_else(|| crate::common::invariant_err("null tomb log"))?;
+                    h.pages = sift_rs_f1_journal_begin(index, log, xmin, page_tags, walkcx.cast())?;
+                } else {
+                    let full_log = col_log_impl(index.as_ptr(), true)?;
+                    h.walk = Some(TombKeyWalk::new(full_log.cast(), SIFT_TOMB_KEYS_KEY)?);
+                }
+                Ok(())
+            })?;
+            Ok(h)
+        }
+    }
+    pub(crate) fn next_entry(&mut self) -> Result<Option<CSiftTomb>, SiftError> {
+        let next = in_context(self.index, || match &mut self.walk {
+            Some(walk) => walk.next_entry(),
+            None => {
+                let (mut rec, mut damage) = (ptr::null(), SiftErrBuf::default());
+                // SAFETY: as above; the record stays valid until the next one is read.
+                unsafe {
+                    check_host_st(sift_rs_f1_journal_next(self.pages, &mut rec, &mut damage), &damage)?;
+                    Ok(rec.as_ref().copied())
+                }
             }
+        })?;
+        if next.is_some() {
+            if self.i & 1023 == 0 {
+                pg_mem_assert_within(&mut self.mt)?;
+            }
+            self.i += 1;
         }
-    })?;
-    *has_out = false;
-    if let Some(r) = next {
-        let idx = h.i;
-        h.i += 1;
-        if (idx & 1023) == 0 {
-            pg_mem_assert_within(&mut h.mt)?;
-        }
-        *rec_out = ConnTombRecC { succ: r.succ, xid: r.xid, flags: r.flags, kind: r.kind as u8, _pad: 0 };
-        *has_out = true;
+        Ok(next)
     }
-    Ok(())
-}
-pub(crate) unsafe fn sift_r3_conn_walk_end(walk: *mut ConnWalkHandle, _err: &mut SiftErrBuf) -> SiftStatus {
-    if let Some(h) = unsafe { sift_pg_base::guard::take_raw_box(walk) } {
-        unsafe { mcxt_delete(h.cx) };
-    }
-    SiftStatus::Ok
 }
 pub(crate) fn sift_r3_conn_xid_aborted(xid: u32, out: &mut bool) {
     unsafe { *out = sift_xid_state(xid) == SIFT_XID_ABORTED };
 }
-pub(crate) unsafe fn sift_r3_conn_tags_fill_cb(
-    tags: *mut SiftConnTagsC,
-    _index: *mut sift_abi::HostRel,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 7, p0: tags);
-    status_from_res(unsafe { r.try_call() }, err)
+pub(crate) unsafe fn sift_r3_conn_tags_fill_cb(tags: &mut SiftConnTagsC) -> Result<(), SiftError> {
+    let mut r = pg_leaf!(ParallelBuild; i32s_0: 1, i32s_1: 2, i32s_2: 7, p0: ptr::from_mut(tags));
+    unsafe { r.try_call() }
 }
 pub(crate) unsafe fn sift_r3_conn_keymap_hashes(km: *mut c_void, keys: *const i64, nkeys: u32, words_out: *mut i64) {
     unsafe {
@@ -218,12 +179,12 @@ pub(crate) unsafe fn sift_r3_conn_keymap_hashes(km: *mut c_void, keys: *const i6
     }
 }
 /// The rows of a write buffer, or none for another segment.
-pub(crate) unsafe fn sift_r3_conn_wbuf_rows(index: *mut HostRel, e: &SiftSegEntry) -> Result<Option<u64>, SiftError> {
+pub(crate) fn sift_r3_conn_wbuf_rows(index: &HostRel, e: &SiftSegEntry) -> Result<Option<u64>, SiftError> {
     if e.kind != crate::wbuf::SIFT_SEG_WBUF_OPEN && e.kind != crate::wbuf::SIFT_SEG_WBUF_SEALED {
         return Ok(None);
     }
     let (mut rows, mut pages) = (0u64, 0u64);
-    unsafe { sift_rs_cwbuf_summary(index, ptr::from_ref(e).cast(), &mut rows, &mut pages)? };
+    unsafe { sift_rs_cwbuf_summary(index.as_ptr(), ptr::from_ref(e).cast(), &mut rows, &mut pages)? };
     Ok(Some(rows))
 }
 /// The rows inserted since `st`, or none when the stamp does not say.
@@ -242,10 +203,10 @@ pub unsafe extern "C" fn sift_conn_inserted_rows(
     unsafe { sift_pg_base::pg::frame::pg_result_out(index, 0u64, |out| sift_rs_conn_inserted_rows(index, stamp, out)) }
 }
 pub unsafe extern "C" fn sift_conn_resolve(heap: *mut HostRel, index: *mut HostRel) {
-    unsafe { pg_result(index, || sift_rs_conn_lifecycle(0, heap, index)) };
+    unsafe { pg_result(index, || sift_rs_conn_lifecycle(&*heap, &*index, false)) };
 }
 pub unsafe fn sift_conn_alter(index: *mut HostRel) {
-    unsafe { pg_result(index, || sift_rs_conn_lifecycle(2, ptr::null_mut(), index)) };
+    unsafe { pg_result(index, || crate::conn::driver::alter_connections(&*index)) };
 }
 pub unsafe extern "C" fn sift_conn_leaves(
     index: *mut HostRel,
@@ -255,7 +216,7 @@ pub unsafe extern "C" fn sift_conn_leaves(
     found: *mut c_int,
     nconn: *mut c_int,
 ) -> c_int {
-    unsafe { pg_result_out(index, n, |out| sift_rs_conn_leaves(index, defs, n, max, found, nconn, out)) }
+    unsafe { pg_result_out(index, n, |out| sift_rs_conn_leaves(&*index, defs, n, max, found, nconn, out)) }
 }
 pub unsafe fn sift_conn_find(
     heap: *mut HostRel,
@@ -268,12 +229,12 @@ pub unsafe fn sift_conn_find(
 ) -> c_int {
     unsafe {
         pg_result_out(index, -1, |out| {
-            sift_rs_conn_find(heap, index, fk, parent_relid, parent_key, found, parent_index, out)
+            sift_rs_conn_find(&*heap, &*index, fk, parent_relid, parent_key, found, parent_index, out)
         })
     }
 }
 pub unsafe extern "C" fn sift_conn_auto(heap: *mut HostRel, index: *mut HostRel) {
-    unsafe { pg_result(index, || sift_rs_conn_auto(heap, index)) };
+    unsafe { pg_result(index, || sift_rs_conn_auto(&*heap, &*index)) };
 }
 pub unsafe extern "C" fn sift_conn_enable(
     heap: *mut HostRel,
@@ -290,7 +251,7 @@ pub unsafe extern "C" fn sift_conn_enable(
 pub unsafe extern "C" fn sift_conn_horizon(index: *mut HostRel) -> u32 {
     unsafe {
         pg_result_out(index, 0u32, |out| {
-            *out = insert_horizon(index)?;
+            *out = insert_horizon(&*index)?;
             Ok(())
         })
     }
@@ -325,7 +286,7 @@ pub unsafe extern "C" fn sift_conn_vouches(
     stamp: *const SiftConnStampC,
     snap: *mut sift_abi::HostSnap,
 ) -> c_int {
-    unsafe { pg_result_out(index, 0, |out| sift_rs_conn_vouches(heap, index, &*stamp, snap, out)) }
+    unsafe { pg_result_out(index, 0, |out| sift_rs_conn_vouches(&*heap, &*index, &*stamp, snap, out)) }
 }
 pub unsafe extern "C" fn sift_conn_changed_by(
     heap: *mut HostRel,
@@ -404,7 +365,7 @@ pub unsafe extern "C" fn sift_rs_f1_jops_alter(_heap: *mut HostRel, index: *mut 
     unsafe { sift_conn_alter(index) };
 }
 pub unsafe extern "C" fn sift_rs_f1_jops_fill(index: *mut HostRel, fcinfo: *mut sift_abi::HostCallInfo) -> usize {
-    unsafe { pg_result(index, || sift_rs_conn_fill_srf(index, fcinfo)) };
+    unsafe { pg_result(index, || sift_rs_conn_fill_srf(&*index, &*fcinfo)) };
     0
 }
 #[unsafe(no_mangle)]
@@ -428,7 +389,7 @@ pub unsafe extern "C" fn sift_rs_f1_cops_proof(
 ) -> *const c_char {
     unsafe {
         pg_result_out(index, ptr::null(), |out| {
-            let proof = found_proof(index, c)?;
+            let proof = found_proof(&*index, c)?;
             (*oldest, *clean) = (proof.oldest, proof.clean);
             *out = proof.refused.map_or(ptr::null(), core::ffi::CStr::as_ptr);
             Ok(())

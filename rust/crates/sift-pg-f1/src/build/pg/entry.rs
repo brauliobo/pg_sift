@@ -81,9 +81,9 @@ impl F1IndexBuild {
         let rii = unsafe { pg::ii_broken_hot_chain(info, false, false) };
         let is_conc = rii.0;
         unsafe {
-            sift_rs_conn_auto(heap, index)?;
+            sift_rs_conn_auto(&*heap, &*index)?;
             sift_rs_conn_route_check_parents(heap, index, 1)?;
-            sift_rs_conn_lifecycle(0, heap, index)?;
+            sift_rs_conn_lifecycle(&*heap, &*index, false)?;
             sift_rs_scope_resolve(
                 &*heap,
                 &*index,
@@ -152,7 +152,7 @@ impl F1IndexBuild {
         } else {
             unsafe { pg::col_track_reconcile(index.cast()) }?;
         }
-        unsafe { sift_rs_conn_lifecycle(1, heap, index) }?;
+        unsafe { sift_rs_conn_lifecycle(&*heap, &*index, true) }?;
         unsafe { sift_rs_scope_start(&*index, self.concurrent) }?;
         if has_scopes {
             unsafe { sift_rs_scope_floor_after_build(index) }?;
