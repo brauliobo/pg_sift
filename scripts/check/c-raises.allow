@@ -325,7 +325,6 @@ sift_cm_shape_inet_info
 sift_cm_shape_range_deser
 sift_cm_shape_range_elem_oid
 sift_cm_shred_ctx_create
-sift_cm_shred_held_int
 sift_cm_snapshot
 sift_cm_sql_callback
 sift_cm_storage_info
@@ -575,7 +574,6 @@ sift_pg_cube_read_mem_par_budget
 sift_pg_cube_read_scope_inline_pool_cap
 sift_pg_cube_read_scope_spill_free
 sift_pg_exec_custom_scan
-sift_pg_f2_bl_fast1
 sift_pg_f2_du_fast_pg
 sift_pg_f2_du_fast_sift
 sift_pg_f2_stor_fast1_sift
