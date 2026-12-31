@@ -174,11 +174,6 @@ pub unsafe fn sift_f2d_mf_write_image_try(rel: *mut HostRel, blk: u32, image: *c
     let mut r = StorageAccess { context: crate::host::input_ptr(image), oid: blk, ..StorageAccess::new(7, 0, rel) };
     unsafe { r.access_result() }
 }
-pub fn sift_f2d_inval_and_cid(inval_out: &mut u64, cid_out: &mut u32) {
-    let g = stor_globals();
-    *inval_out = g.value;
-    *cid_out = g.oid;
-}
 pub fn sift_f2d_meta_cache_stamp() -> (u64, u32, u64, u32) {
     let g = { stor_globals() };
     (g.value, g.oid, g.size, g.block)

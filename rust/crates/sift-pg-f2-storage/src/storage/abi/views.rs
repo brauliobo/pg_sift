@@ -84,16 +84,6 @@ impl<'a> ColSchemaRef<'a> {
     pub const fn is_scoped(&self) -> bool {
         self.raw.scoped
     }
-
-    #[inline]
-    pub const fn is_coded(&self) -> bool {
-        self.raw.coded
-    }
-
-    #[inline]
-    pub const fn is_connected(&self) -> bool {
-        self.raw.connected
-    }
 }
 
 /// Borrowed view over a C-ABI `CGranuleView` with optional `CSiftColSchema`.
@@ -114,26 +104,9 @@ impl<'a> GranuleViewRef<'a> {
         unsafe { ptr.as_ref() }.map(Self::from_ref)
     }
 
-    /// Borrows `view` and optional `schema` pointers.
-    ///
-    /// # Safety
-    /// Non-null pointers must be valid for `'a`.
-    #[inline]
-    pub unsafe fn from_ptrs(view: *const CGranuleView, schema: *const CSiftColSchema) -> Option<Self> {
-        let g = unsafe { Self::from_ptr(view) }?;
-        let s = unsafe { ColSchemaRef::from_ptr(schema) };
-        Some(Self { raw: g.raw, schema: s })
-    }
-
     #[inline]
     pub const fn from_ref(raw: &'a CGranuleView) -> Self {
         Self { raw, schema: None }
-    }
-
-    #[inline]
-    pub const fn with_schema(mut self, schema: &'a CSiftColSchema) -> Self {
-        self.schema = Some(ColSchemaRef::from_ref(schema));
-        self
     }
 
     #[inline]
@@ -256,28 +229,6 @@ impl<'a> PartViewRef<'a> {
     #[inline]
     pub const fn from_ref(raw: &'a CSiftPart) -> Self {
         Self { raw, desc: None, granules: &[] }
-    }
-
-    #[inline]
-    pub const fn with_desc(mut self, desc: &'a CSiftPartDesc) -> Self {
-        self.desc = Some(desc);
-        self
-    }
-
-    #[inline]
-    pub const fn with_granules(mut self, granules: &'a [CGranuleDesc]) -> Self {
-        self.granules = granules;
-        self
-    }
-
-    /// Attaches a raw granule descriptor array of length `self.ngranules()`.
-    ///
-    /// # Safety
-    /// If non-null, `dir` must point to `self.ngranules()` valid `CGranuleDesc`s for `'a`.
-    #[inline]
-    pub unsafe fn with_granules_ptr(mut self, dir: *const CGranuleDesc) -> Self {
-        self.granules = unsafe { opt_slice(dir, self.ngranules() as usize) };
-        self
     }
 
     #[inline]

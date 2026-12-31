@@ -288,28 +288,10 @@ impl SiftDerivedRefreshScan {
     }
 }
 
-/// Resume split bounds for a dirty part when a refresh resumes mid-part.
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub struct ResumeSplit {
-    pub carried_prefix: (u32, u32),
-    pub dirty_range: (u32, u32),
-}
-
 /// Whether a parallel refresh may resume at `cursor_granule` (`0` = part boundary).
 #[must_use]
 pub const fn parallel_resume_allowed(by_granule: bool, cursor_granule: u32) -> bool {
     cursor_granule == 0 || by_granule
-}
-
-/// Carried prefix `[0, start)` and active dirty range `[start, ngranules)` for a
-/// mid-part resume, or `None` when serial fallback is required.
-#[must_use]
-pub const fn plan_resume_split(by_granule: bool, cursor_granule: u32, ngranules: u32) -> Option<ResumeSplit> {
-    if !parallel_resume_allowed(by_granule, cursor_granule) {
-        return None;
-    }
-    let start = if cursor_granule < ngranules { cursor_granule } else { 0 };
-    Some(ResumeSplit { carried_prefix: (0, start), dirty_range: (start, ngranules) })
 }
 
 /// Whether a single dirty `part_preagg` (`!by_granule`) part can dispatch via

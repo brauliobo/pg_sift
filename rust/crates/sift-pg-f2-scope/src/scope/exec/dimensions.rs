@@ -1,9 +1,6 @@
 use crate::shared::{SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupMC, SiftScopeShapeC};
 use core::ptr;
-use sift_f2_agg::scope::exec_ext::{
-    DistWindowPartsC, ScopeSpanC, SelectDimLevelArgs, check_int_fk_range, dist_window_split, select_dim_level,
-    window_to_span,
-};
+use sift_f2_agg::scope::exec_ext::{ScopeSpanC, SelectDimLevelArgs, select_dim_level, window_to_span};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_RDIMS_CAP, SIFT_SCOPE_ROLLUPS_CAP};
 pub fn sift_f2_scope_window_span(w: &ScopeMonthWindowC) -> ScopeSpanC {
@@ -99,26 +96,4 @@ pub unsafe fn sift_f2_scope_select_dim(
             if sel.is_rollup { ptr::addr_of!(c.rollup[sel.idx]) } else { ptr::addr_of!(c.dim[sel.idx]) };
         Some((sd_ptr, sel.nk, sel.rdims, sel.dim_slot))
     }
-}
-pub unsafe fn sift_rs_scope_dist_window_split(
-    by_month: bool,
-    w: *const ScopeMonthWindowC,
-    grain: u32,
-    month: i32,
-    out: *mut DistWindowPartsC,
-) -> bool {
-    unsafe {
-        if out.is_null() {
-            return false;
-        }
-        let wr = w.as_ref();
-        let Some(res) = dist_window_split(by_month, wr, grain, month) else {
-            return false;
-        };
-        *out = res;
-        true
-    }
-}
-pub fn sift_rs_scope_check_int_fk_range(v: i64, to_bytes: u8) -> bool {
-    check_int_fk_range(v, to_bytes)
 }

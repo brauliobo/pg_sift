@@ -168,43 +168,6 @@ pub struct PcontribEntry {
     pub cube_off: u64,
 }
 
-/// Splices `pat` entries (covering `dirty_ords`, strictly ascending) into `old`
-/// entries (sorted by `(key_ord, part_id)`), relocating `pat` offsets by `blob_delta`.
-/// Returns `(spliced_entries, untouched_copied_ranges)`.
-pub fn splice_pcontrib_entries(
-    old: &[PcontribEntry],
-    dirty_ords: &[u32],
-    pat: &[PcontribEntry],
-    blob_delta: u64,
-) -> (Vec<PcontribEntry>, usize) {
-    let mut out = Vec::with_capacity(old.len() + pat.len());
-    let mut cur = 0usize;
-    let mut pi = 0usize;
-    let mut untouched_spans = 0usize;
-
-    for &ord in dirty_ords {
-        let lo = cur + old[cur..].partition_point(|e| e.key_ord < ord);
-        let hi = lo + old[lo..].partition_point(|e| e.key_ord == ord);
-        if lo > cur {
-            out.extend_from_slice(&old[cur..lo]);
-            untouched_spans += 1;
-        }
-        pi += pat[pi..].iter().take_while(|v| v.key_ord < ord).count();
-        let take = pat[pi..].iter().take_while(|v| v.key_ord == ord).count();
-        for mut e in pat[pi..pi + take].iter().copied() {
-            e.cube_off = e.cube_off.saturating_add(blob_delta);
-            out.push(e);
-        }
-        pi += take;
-        cur = hi;
-    }
-    if cur < old.len() {
-        out.extend_from_slice(&old[cur..]);
-        untouched_spans += 1;
-    }
-    (out, untouched_spans)
-}
-
 /// Minimum partition count before building a reverse-dependency directory for
 /// `member_postings` (`< 4` parts uses direct per-part binary search).
 pub const MPOST_RDEP_MIN_PARTS: u32 = 4;

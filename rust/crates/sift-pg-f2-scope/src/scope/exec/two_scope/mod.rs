@@ -1,4 +1,3 @@
-use sift_abi::acc::Acc;
 use sift_f2_agg::two_scope::exec::AddRecordArgs;
 pub mod exec_bind;
 pub mod exec_collect;
@@ -13,9 +12,7 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use sift_abi::agg::{SVEC_BOOL, SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_STRVIEW};
 use sift_f2_agg::two_scope::{
-    BuildOneGroupAccArgs, DaySpan, DimGroupRecord, DimSetSpec, SIFT_SCOPE_LIST_ENUM_MAX, ScopeMonthWindowC,
-    TwoScopeAccPlanC, TwoScopeDimCollector, TwoScopeDimFilter, build_one_group_acc, intersect_day_spans,
-    merge_day_spans, window_from_days,
+    DimGroupRecord, DimSetSpec, SIFT_SCOPE_LIST_ENUM_MAX, TwoScopeDimCollector, TwoScopeDimFilter,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 #[inline]
@@ -140,42 +137,6 @@ unsafe fn convert_filters<'a>(raw: *const TwoScopeDimFilterC, n: i32) -> Vec<Two
         }
         out
     }
-}
-pub fn sift_rs_two_scope_merge_day_spans(sp: &mut [DaySpan], n: i32) -> i32 {
-    if sp.is_empty() || n <= 0 {
-        return 0;
-    }
-    let s = sp;
-    merge_day_spans(s) as i32
-}
-pub unsafe fn sift_rs_two_scope_intersect_day_spans(
-    a: &[DaySpan],
-    na: i32,
-    b: &[DaySpan],
-    nb: i32,
-    out: *mut DaySpan,
-    max_out: i32,
-) -> i32 {
-    unsafe {
-        if na <= 0 || nb <= 0 || a.is_empty() || b.is_empty() {
-            return 0;
-        }
-        if out.is_null() || max_out <= 0 {
-            return -1;
-        }
-        let (sa, sb) = (a, b);
-        let Some(res) = intersect_day_spans(sa, sb, max_out as usize) else {
-            return -1;
-        };
-        sift_pg_base::guard::write_slice(out, res.as_ref());
-        res.len() as i32
-    }
-}
-pub unsafe fn sift_rs_two_scope_window_from_days(s: &DaySpan, unit: i64, out: *mut ScopeMonthWindowC) {
-    if out.is_null() {
-        return;
-    }
-    unsafe { *out = window_from_days(*s, unit) };
 }
 pub unsafe fn sift_rs_two_scope_collect_dim_groups(
     cube: *const SiftScopeCubeAccC,
@@ -351,32 +312,6 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
 }
 pub unsafe fn sift_rs_two_scope_collector_drop(ptr: *mut TwoScopeCollectorHandle) {
     unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
-}
-pub fn sift_rs_two_scope_build_group_acc(
-    plans: &[TwoScopeAccPlanC],
-    naggs: i32,
-    g: &TwoEmitGroupC,
-    acc_out: &mut [Acc],
-) {
-    if plans.is_empty() || acc_out.is_empty() || naggs <= 0 {
-        return;
-    }
-    let (grp, pl, out) = (g, plans, acc_out);
-    let mut enum_sums = [0i128; SIFT_SCOPE_LIST_ENUM_MAX];
-    for (e, dst) in enum_sums.iter_mut().enumerate() {
-        *dst = ci128_to_i128(grp.enum_leaf[e].sum);
-    }
-    for j in 0..(naggs as usize) {
-        out[j] = build_one_group_acc(
-            pl[j],
-            grp.cnt,
-            grp.avg_leaf.sum_f,
-            ci128_to_i128(grp.cnt_leaf.sum),
-            &enum_sums,
-            &grp.avg_bins.bin_n,
-            BuildOneGroupAccArgs::new(grp.min_bits, grp.max_bits),
-        );
-    }
 }
 pub unsafe fn sift_rs_two_scope_replicate_key_row0(vec: &mut CSiftVec, n: u32) {
     unsafe {

@@ -26,8 +26,7 @@ use sift_pg_f2_storage::storage::meta::daymask::{
     sift_daymask_open, sift_daymask_overlaps, sift_daymask_verify,
 };
 use sift_pg_f2_storage::storage::meta::key_enc::{
-    SiftKeyValC, sift_key_enc_tuple, sift_key_enc_val, sift_key_spec_valid, sift_key_tuple_cmp, sift_key_val_cmp,
-    sift_key_val_encodable,
+    SiftKeyValC, sift_key_enc_tuple, sift_key_enc_val, sift_key_tuple_cmp, sift_key_val_cmp, sift_key_val_encodable,
 };
 use sift_pg_f2_storage::storage::meta::key_marks::{
     SiftKeyMarksC, sift_key_marks_add, sift_key_marks_add_sub, sift_key_marks_aux_bytes, sift_key_marks_begin,
@@ -38,11 +37,10 @@ use sift_pg_f2_storage::storage::meta::key_plan_probe::{sift_key_marks_spans, si
 use sift_pg_f2_storage::storage::meta::lazy::sift_lf_count;
 use sift_pg_f2_storage::storage::meta::mstats::{
     SiftMStatsC, SiftMStatsMcv, SiftMStatsNdv, sift_mstats_col_get, sift_mstats_col_hist, sift_mstats_col_mcvs,
-    sift_mstats_col_ndv, sift_mstats_hash_i64, sift_mstats_ndv_estimate, sift_mstats_open,
+    sift_mstats_col_ndv, sift_mstats_ndv_estimate, sift_mstats_open,
 };
 use sift_pg_f2_storage::storage::meta::mstats_build::{
-    sift_mstats_add_int, sift_mstats_add_joint_hashes, sift_mstats_add_str, sift_mstats_begin, sift_mstats_finish,
-    sift_mstats_merge,
+    sift_mstats_add_int, sift_mstats_begin, sift_mstats_finish, sift_mstats_merge,
 };
 use sift_pg_f2_storage::storage::meta::stats::{
     PredicateShape, SiftColStatsC, predicate_prior, sift_col_stats_begin, sift_col_stats_bytes_per_row,
@@ -213,7 +211,6 @@ fn daymask_and_key_marks_and_plan_roundtrip() {
     spec.cols[0] = SiftKeyCol::new(SiftKeyKind::Int8, false, false);
     // SAFETY: valid spec and values.
     unsafe {
-        assert!(sift_key_spec_valid(&spec));
         let v10 = SiftKeyValC { isnull: false, i: 10, f: 0.0, p: ptr::null(), len: 0 };
         let v20 = SiftKeyValC { isnull: false, i: 20, f: 0.0, p: ptr::null(), len: 0 };
         let v30 = SiftKeyValC { isnull: false, i: 30, f: 0.0, p: ptr::null(), len: 0 };
@@ -295,8 +292,6 @@ fn stats_mstats_aux_budget_ux_and_lazy_count() {
         let mb = sift_mstats_begin(2);
         for v in 1..=50i64 {
             sift_mstats_add_int(mb, 0, v, 2);
-            sift_mstats_add_str(mb, 1, b"abc".as_ptr().cast(), 3, 1);
-            sift_mstats_add_joint_hashes(mb, 0, 1, sift_mstats_hash_i64(v), 77);
         }
         let mut mlen = 0u64;
         let mblob = sift_mstats_finish(mb, 1, 100, &mut mlen);

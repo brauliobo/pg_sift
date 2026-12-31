@@ -15,31 +15,10 @@ use crate::f2::storage::l0::delvec::{
     SIFT_PART_DESC_HAS_DELTA_TAIL, desc_u32_mut, sift_r3_dv_image_read,
 };
 use crate::f2::storage::part::base::sift_r3_part_open_desc;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
-use sift_f2_l0::del_route::{count_unresolved, dv_delta_updated_section_flags, lf_view_raced, part_may_hold_dels};
-pub unsafe fn sift_rs_del_part_may_hold(
-    recs: *const CPendDelRec,
-    n: c_int,
-    done: *const bool,
-    tid_min: u64,
-    tid_max: u64,
-    out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let nu = n.max(0) as usize;
-        let (rs, ds) = (raw_slice(recs, nu), raw_slice(done, nu));
-        let tids: Vec<u64> = rs.iter().map(|r| r.tid).collect();
-        let may = part_may_hold_dels(&tids, ds, tid_min, tid_max);
-        {
-            if let Some(p) = out.as_mut() {
-                *p = may;
-            }
-        }
-        Ok(())
-    }
-}
+use sift_f2_l0::del_route::{count_unresolved, dv_delta_updated_section_flags, lf_view_raced};
 
 pub unsafe fn sift_rs_del_combine_recs(
     pend: *const CPendDelRec,
@@ -153,33 +132,6 @@ pub(super) unsafe fn sift_rs_del_locate_part_with_cs(
     }
 }
 
-pub unsafe fn sift_rs_del_locate_part(
-    rel: *mut HostRel,
-    d: *const CPartDesc,
-    part_id: u64,
-    recs: *const CPendDelRec,
-    n: c_int,
-    done: *mut bool,
-    mk_out: &mut *mut CDvMark,
-    dead_out: *mut *const CDvImage,
-    rm: *const c_void,
-    ngranules_out: &mut u32,
-    grows_out: &mut *mut u16,
-    unaborted_out: &mut bool,
-    nm_out: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let cs = CandSet::build(sift_pg_base::guard::opt_slice(recs, n.max(0) as usize));
-        let hit = sift_rs_del_locate_part_with_cs(rel, d, part_id, &cs, 0, 0, done, rm.cast(), *unaborted_out)?;
-        *mk_out = hit.mk;
-        *dead_out = hit.dead_rows;
-        *ngranules_out = hit.ngranules;
-        *grows_out = hit.grows;
-        *unaborted_out = hit.unaborted;
-        *nm_out = hit.nm;
-        Ok(())
-    }
-}
 pub unsafe fn sift_rs_del_apply_dv_delta(
     rel: *mut HostRel,
     d: *const CPartDesc,

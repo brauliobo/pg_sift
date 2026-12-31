@@ -7,8 +7,7 @@
 use crate::f2::consts::{SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_DSETS_CAP, SIFT_SCOPE_ROLLUPS_CAP};
 use crate::f2::cube::abi::{
     SiftScopeCubeAccC, SiftScopeDSetC, SiftScopeDimC, SiftScopeDimDescC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC,
-    SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePartMapEntryC,
-    SiftScopeRollupDefC, SiftScopeShapeC,
+    SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePartMapEntryC, SiftScopeShapeC,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
@@ -63,11 +62,6 @@ impl<'a> MetaView<'a> {
     }
 
     #[inline]
-    pub fn delta_overlay_view(&self) -> Option<MetaView<'a>> {
-        self.delta_overlay().map(MetaView::new)
-    }
-
-    #[inline]
     pub const fn has_delta_overlay(&self) -> bool {
         !self.0.delta_overlay.is_null()
     }
@@ -91,12 +85,6 @@ impl<'a> MetaView<'a> {
     pub fn dim_descs(&self) -> &'a [SiftScopeDimDescC] {
         let n = usize::from(self.0.ndims_meta).min(SIFT_SCOPE_DIMS_CAP);
         &self.0.dim_desc[..n]
-    }
-
-    #[inline]
-    pub fn rollup_defs(&self) -> &'a [SiftScopeRollupDefC] {
-        let n = usize::from(self.0.nrollups_meta).min(SIFT_SCOPE_ROLLUPS_CAP);
-        &self.0.rollup_def[..n]
     }
 
     #[inline]
@@ -247,27 +235,5 @@ impl<'a> CubeAccViewMut<'a> {
         for (m, (dst, src)) in self.measures_mut().iter_mut().zip(other.measures().iter()).enumerate() {
             f(m as u32, dst, src);
         }
-    }
-
-    #[inline]
-    pub fn dim_or_rollup_mut(&mut self, idx: usize) -> Option<&mut SiftScopeDimC> {
-        let ndims = usize::from(self.0.shape.ndims).min(SIFT_SCOPE_DIMS_CAP);
-        if idx < ndims {
-            Some(&mut self.0.dim[idx])
-        } else {
-            let r = idx - ndims;
-            let nrollups = usize::from(self.0.shape.nrollups).min(SIFT_SCOPE_ROLLUPS_CAP);
-            (r < nrollups).then(|| &mut self.0.rollup[r])
-        }
-    }
-
-    #[inline]
-    pub fn dset_mut(&mut self, idx: usize) -> Option<&mut SiftScopeDSetC> {
-        let limit = usize::from(self.0.shape.ndsets).min(SIFT_SCOPE_DSETS_CAP);
-        if idx >= limit {
-            return None;
-        }
-        let ptr = self.0.dset[idx];
-        if ptr.is_null() { None } else { Some(unsafe { &mut *ptr }) }
     }
 }

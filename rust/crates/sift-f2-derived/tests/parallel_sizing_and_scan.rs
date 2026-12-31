@@ -1,7 +1,7 @@
 use sift_f2_derived::parallel::{
-    BuildSpec, DEFER_BUDGET, DEFER_CURSOR, PartDisp, PartPlanFlags, ResumeSplit, ScanAction, ScanPart,
-    SiftDerivedRefreshScan, SourceShape, build_bytes, build_shape, dirty_layout, dirty_record_cap,
-    parallel_resume_allowed, part_disp, plan_resume_split, range_span, single_part_preagg_by_range_ok,
+    BuildSpec, DEFER_BUDGET, DEFER_CURSOR, PartDisp, PartPlanFlags, ScanAction, ScanPart, SiftDerivedRefreshScan,
+    SourceShape, build_bytes, build_shape, dirty_layout, dirty_record_cap, parallel_resume_allowed, part_disp,
+    range_span, single_part_preagg_by_range_ok,
 };
 use sift_f2_wire::epoch_wire::SiftDerivedResumeCursor;
 
@@ -88,12 +88,6 @@ fn mid_part_resume_stays_parallel_for_by_granule_and_falls_back_otherwise() {
     assert!(parallel_resume_allowed(true, 64));
     assert!(parallel_resume_allowed(false, 0));
     assert!(!parallel_resume_allowed(false, 64));
-
-    let split = plan_resume_split(true, 64, 256);
-    assert_eq!(split, Some(ResumeSplit { carried_prefix: (0, 64), dirty_range: (64, 256) }));
-    assert_eq!(plan_resume_split(true, 0, 256), Some(ResumeSplit { carried_prefix: (0, 0), dirty_range: (0, 256) }));
-    assert_eq!(plan_resume_split(true, 256, 256), Some(ResumeSplit { carried_prefix: (0, 0), dirty_range: (0, 256) }));
-    assert_eq!(plan_resume_split(false, 64, 256), None);
 
     let mut scan =
         SiftDerivedRefreshScan { by_granule: true, deferred_before: true, ..SiftDerivedRefreshScan::default() };

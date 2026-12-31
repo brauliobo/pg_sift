@@ -96,14 +96,6 @@ pub unsafe fn sift_r3_cc_blob_ints(
 pub fn sift_r3_chunk_ints(c: &CChunk, k0: c_int, k1: c_int, out: *mut i64) -> Result<(), sift_host::SiftError> {
     chunk_ints_impl(c, k0, k1, out)
 }
-pub(crate) fn sift_r3_chunk_ints_sel(
-    c: &CChunk,
-    idx: *const u32,
-    m: c_int,
-    out: *mut i64,
-) -> Result<(), sift_host::SiftError> {
-    chunk_ints_sel_impl(c, idx, m, out)
-}
 pub unsafe fn sift_r3_chunk_f8(
     c: *const CChunk,
     k0: c_int,

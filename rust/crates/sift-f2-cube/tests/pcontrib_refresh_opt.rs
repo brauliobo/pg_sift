@@ -5,8 +5,7 @@
 
 use sift_f2_cube::pcontrib_order::{
     EmCopySpanCoalescer, MEMBER_RUN_MAX, MEMBER_RUN_MIN, PcontribEntry, PcontribFinishPlan, PcontribOrderState,
-    PcontribPushAction, TryPatchEligibility, member_run_cap, mpost_should_build_rdep, splice_pcontrib_entries,
-    try_patch_eligible,
+    PcontribPushAction, TryPatchEligibility, member_run_cap, mpost_should_build_rdep, try_patch_eligible,
 };
 use std::time::Instant;
 
@@ -109,69 +108,6 @@ fn pcontrib_out_of_order_spills_to_external_sort() {
     assert_eq!(st.observe_push(Some((5, 10)), 2, 10), PcontribPushAction::SpillToSort);
     assert_eq!(st.observe_push(Some((2, 10)), 8, 10), PcontribPushAction::PushToSort);
     assert_eq!(st.finish_plan(3, true), PcontribFinishPlan::ExternalSort);
-}
-
-#[test]
-fn splice_pcontrib_entries_matches_full_rebuild_and_benchmarks_speedup() {
-    // Synthetic dataset: N = 50_000 keys, 2 partitions each = 100_000 old entries.
-    // M = 1_000 dirty keys (2%) adding partition 30.
-    const N: u32 = 50_000;
-    const M: u32 = 1_000;
-    const BLOB_SZ: u32 = 64;
-
-    let mut old = Vec::with_capacity((N * 2) as usize);
-    let mut off = 0u64;
-    for k in 0..N {
-        for &pid in &[10u64, 20u64] {
-            old.push(PcontribEntry { key_ord: k, cube_len: BLOB_SZ, part_id: pid, cube_off: off });
-            off += u64::from(BLOB_SZ);
-        }
-    }
-    let old_blob_len = off;
-
-    let dirty_ords: Vec<u32> = (0..M).map(|i| i * (N / M)).collect();
-    let mut pat = Vec::with_capacity((M * 3) as usize);
-    let mut poff = 0u64;
-    for &k in &dirty_ords {
-        for &pid in &[10u64, 20u64, 30u64] {
-            pat.push(PcontribEntry { key_ord: k, cube_len: BLOB_SZ, part_id: pid, cube_off: poff });
-            poff += u64::from(BLOB_SZ);
-        }
-    }
-
-    // Benchmark baseline: full sort + second-pass copy over all 101_000 entries.
-    let t_full = Instant::now();
-    let mut full_entries = Vec::with_capacity(old.len() + pat.len());
-    let mut dirty_idx = 0usize;
-    let mut pi = 0usize;
-    for e in &old {
-        while dirty_idx < dirty_ords.len() && dirty_ords[dirty_idx] < e.key_ord {
-            dirty_idx += 1;
-        }
-        if dirty_idx < dirty_ords.len() && dirty_ords[dirty_idx] == e.key_ord {
-            continue;
-        }
-        full_entries.push(*e);
-    }
-    while pi < pat.len() {
-        let mut e = pat[pi];
-        e.cube_off += old_blob_len;
-        full_entries.push(e);
-        pi += 1;
-    }
-    full_entries.sort_unstable_by_key(|e| (e.key_ord, e.part_id, e.cube_off));
-    let full_us = t_full.elapsed().as_micros();
-
-    // Benchmark optimized: O(M log N) splice without sorting.
-    let t_splice = Instant::now();
-    let (spliced, spans) = splice_pcontrib_entries(&old, &dirty_ords, &pat, old_blob_len);
-    let splice_us = t_splice.elapsed().as_micros();
-
-    assert_eq!(spliced, full_entries);
-    assert_eq!(spans, M as usize);
-    eprintln!(
-        "[bench] pcontrib splice N={N} M={M}: full_sort={full_us}us vs splice={splice_us}us (untouched_spans={spans})"
-    );
 }
 
 #[test]

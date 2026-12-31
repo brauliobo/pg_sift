@@ -267,26 +267,6 @@ pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_scope_excl_dayrange_cube_stored(
-    m: *const crate::cube::abi::SiftScopeMetaC,
-    key_ord: u32,
-    lo_day: i32,
-    hi_day: i32,
-    out: &mut SiftScopeCubeAccC,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
-            m,
-            key_ord,
-            lo_day,
-            hi_day,
-            legacy_need(true, true),
-            out,
-            ok_out,
-        )
-    }
-}
 pub unsafe fn sift_rs_f2a_scope_excl_days_cubes_stored(
     m: *const crate::cube::abi::SiftScopeMetaC,
     key_ord: u32,

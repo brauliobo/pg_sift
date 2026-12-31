@@ -76,8 +76,8 @@ pub use partlist::{
 pub use plan_cache::{CtxAction, CtxId, PlanCardLifecycle, SnapId, SnapViewState};
 pub use scopedir::{format_scope_dir_page, merge_scope_refs, read_scope_dir, scope_dir_has_blocks_from};
 pub use tierdir::{
-    TierDirPage, TtlPlan, TtlVerdict, check_tier_refs, classify_ttl, expire_tier_ref, find_tier, find_tier_batch,
-    format_tier_interior, format_tier_leaf, plan_ttl, read_tier_dir, read_tier_page,
+    TierDirPage, check_tier_refs, expire_tier_ref, find_tier, find_tier_batch, format_tier_interior, format_tier_leaf,
+    read_tier_dir, read_tier_page,
 };
 pub use wire::{
     SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1, SIFT_CDLA_TID_ONLY, SIFT_FIRST_SLAB_BLKNO, SIFT_FIRST_SLAB_BLOCKS,

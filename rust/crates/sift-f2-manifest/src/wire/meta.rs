@@ -10,9 +10,6 @@ use crate::wire::SIFT_FIRST_SLAB_BLKNO;
 use crate::wire::SIFT_FIRST_SLAB_BLOCKS;
 use crate::wire::SIFT_MANIFEST_TIME_COLS;
 use crate::wire::SIFT_META_INLINE_HDR_SIZE;
-use crate::wire::SIFT_META_INLINE_MAGIC;
-use crate::wire::SIFT_META_INLINE_PARTDIR;
-use crate::wire::SIFT_META_INLINE_VERSION;
 use crate::wire::SIFT_OWNER_HEIGHT;
 use crate::wire::SIFT_OWNER_LAYOUT;
 use crate::wire::SIFT_OWNER_ROOT_SIZE;
@@ -261,22 +258,6 @@ pub struct SiftMetaInlineHeader {
 
 impl SiftMetaInlineHeader {
     pub const WIRE_SIZE: usize = SIFT_META_INLINE_HDR_SIZE;
-
-    pub(crate) fn for_parts(n_parts: u16) -> Self {
-        Self {
-            magic: SIFT_META_INLINE_MAGIC,
-            version: SIFT_META_INLINE_VERSION,
-            flags: SIFT_META_INLINE_PARTDIR,
-            time_leaf: [-1, -1],
-            n_inline_scopes: 0,
-            n_inline_cols: 0,
-            n_inline_parts: n_parts,
-            pad: 0,
-            scopes_off: 0,
-            colstats_off: 0,
-            parts_off: Self::WIRE_SIZE as u32,
-        }
-    }
 }
 
 le::impl_wire_codec!(SiftMetaInlineHeader, SiftMetaInlineHeader::WIRE_SIZE, {

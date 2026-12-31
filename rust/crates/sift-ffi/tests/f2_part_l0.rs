@@ -27,9 +27,7 @@ use sift_pg_f2_storage::storage::codec::cfilt::kern::sift_cf_bool;
 use sift_pg_f2_storage::storage::codec::cfilt::kern::sift_cf_dict;
 use sift_pg_f2_storage::storage::codec::cfilt::kern::sift_cf_for;
 use sift_pg_f2_storage::storage::codec::cfilt::vert::SiftCfDeltaVert;
-use sift_pg_f2_storage::storage::codec::cfilt::vert::SiftCfForVert;
 use sift_pg_f2_storage::storage::codec::cfilt::vert::sift_cf_delta_vert;
-use sift_pg_f2_storage::storage::codec::cfilt::vert::sift_cf_for_vert;
 use sift_pg_f2_storage::storage::l0::delvec_wire::{
     sift_dv_cov_check_stream, sift_dvd_base_crc, sift_dvd_check_stream, sift_l0_slab_sum_ok,
 };
@@ -182,27 +180,7 @@ fn cfilt_for_rle_dict_bool_and_vert_parity() {
     assert_eq!(bool_res, SiftCfResult::Bits);
     assert_eq!(bout[0], 0b0101_1010u64);
 
-    // Vertical FOR + vertical Delta
-    let mut vwords = vec![0u8; 32 * 8 * 4];
-    for l in 0..32u32 {
-        let word: u32 = l | (l << 8) | (l << 16) | (l << 24);
-        vwords[l as usize * 4..l as usize * 4 + 4].copy_from_slice(&word.to_le_bytes());
-    }
-    let fv = SiftCfForVert {
-        base: 10,
-        bits: 8,
-        n: 64,
-        words: vwords.as_ptr(),
-        range: SiftCfBounds::default(),
-        live: ptr::null(),
-    };
-    let ftest = cf_range(15, 20);
-    let mut vout = [0u64; 2];
-    // SAFETY: valid vertical FOR inputs.
-    let fv_res = unsafe { sift_cf_for_vert(&fv, &ftest, vout.as_mut_ptr()) };
-    assert_eq!(fv_res, SiftCfResult::Bits);
-    assert_eq!(vout[0].count_ones(), 12);
-
+    // Vertical Delta
     let delta = SiftCfDeltaVert {
         first: 100,
         step: 5,

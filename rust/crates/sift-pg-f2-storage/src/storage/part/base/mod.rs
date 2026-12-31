@@ -110,7 +110,6 @@ pub use crate::f2::storage::root::stor::{
 sift_pg_base::ptr_field_accessors! { val;
     pub(crate) fn part_secdir(p: *const sift_pg_col::host::types::CSiftPart) -> *const CSecDirEntry = @112;
     pub(crate) fn part_extents(p: *const sift_pg_col::host::types::CSiftPart) -> *const CExtent = @120;
-    pub(crate) fn part_pagestart(p: *const sift_pg_col::host::types::CSiftPart) -> *const u64 = @128;
     pub(crate) fn part_extlist_pages(p: *const sift_pg_col::host::types::CSiftPart) -> *const u32 = @144;
     pub(crate) fn part_inline_payload(p: *const sift_pg_col::host::types::CSiftPart) -> *const c_char = @160;
     pub fn part_remote(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void = @176;

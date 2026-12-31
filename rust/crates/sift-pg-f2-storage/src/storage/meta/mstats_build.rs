@@ -3,10 +3,10 @@ use crate::f2::storage::meta::mstats::{
     SIFT_MCOL_HAS_HIST, SIFT_MCOL_HAS_MCV, SIFT_MCOL_HAS_NDV, SIFT_MCOL_HIST_REST, SIFT_MCOL_IS_HASH,
     SIFT_MCOL_NDV_EXACT, SIFT_MSTATS_HIST_BINS, SIFT_MSTATS_JOINT_MAX, SIFT_MSTATS_MAGIC, SIFT_MSTATS_MCV_MAX,
     SIFT_MSTATS_NDV_REGS, SIFT_MSTATS_VERSION, SiftMStatsC, SiftMStatsCol, SiftMStatsHdr, SiftMStatsHistSrc,
-    SiftMStatsJoint, SiftMStatsMcv, SiftMStatsNdv, mix64, sift_mstats_col_get, sift_mstats_col_hist,
-    sift_mstats_col_mcvs, sift_mstats_col_ndv, sift_mstats_hash_bytes, sift_mstats_hash_i64, sift_mstats_hist_src,
-    sift_mstats_joint_get, sift_mstats_joint_ndv, sift_mstats_merge_hists, sift_mstats_ndv_add_hash,
-    sift_mstats_ndv_estimate, sift_mstats_ndv_merge, sift_mstats_open,
+    SiftMStatsJoint, SiftMStatsMcv, SiftMStatsNdv, sift_mstats_col_get, sift_mstats_col_hist, sift_mstats_col_mcvs,
+    sift_mstats_col_ndv, sift_mstats_hash_i64, sift_mstats_hist_src, sift_mstats_joint_get, sift_mstats_joint_ndv,
+    sift_mstats_merge_hists, sift_mstats_ndv_add_hash, sift_mstats_ndv_estimate, sift_mstats_ndv_merge,
+    sift_mstats_open,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -68,63 +68,6 @@ pub unsafe extern "C" fn sift_mstats_add_int(b: *mut SiftMStatsBuilder, c: i32, 
     for _ in 0..repeat {
         a.hist.add_f64(v as f64);
     }
-}
-pub unsafe fn sift_mstats_add_str(b: *mut SiftMStatsBuilder, c: i32, p: *const c_void, len: u32, repeat: u64) {
-    unsafe {
-        let Some(br) = b.as_mut() else {
-            return;
-        };
-        let Some(a) = col_acc_mut(br, c, repeat) else {
-            return;
-        };
-        a.is_str = true;
-        a.nonnull += repeat;
-        let h = sift_mstats_hash_bytes(p, len);
-        sift_mstats_ndv_add_hash(&mut a.ndv, h);
-        ss_add(a, h, repeat);
-    }
-}
-pub unsafe fn sift_mstats_add_joint_hashes(
-    b: *mut SiftMStatsBuilder,
-    mut col_a: i32,
-    mut col_b: i32,
-    mut ha: u64,
-    mut hb: u64,
-) {
-    if b.is_null() || col_a < 0 || col_b < 0 || col_a == col_b {
-        return;
-    }
-    let br = unsafe { &mut *b };
-    if col_a >= i32::from(br.ncols) || col_b >= i32::from(br.ncols) {
-        return;
-    }
-    if col_a > col_b {
-        core::mem::swap(&mut col_a, &mut col_b);
-        core::mem::swap(&mut ha, &mut hb);
-    }
-    let (ca, cb, mut slot) = (col_a as u16, col_b as u16, None);
-    for j in 0..usize::from(br.njoints) {
-        if br.joints[j].col_a == ca && br.joints[j].col_b == cb {
-            slot = Some(j);
-            break;
-        }
-    }
-    let j = match slot {
-        Some(idx) => idx,
-        None => {
-            if usize::from(br.njoints) >= SIFT_MSTATS_JOINT_MAX {
-                return;
-            }
-            let idx = usize::from(br.njoints);
-            br.njoints += 1;
-            br.joints[idx].col_a = ca;
-            br.joints[idx].col_b = cb;
-            br.joints[idx].active = true;
-            idx
-        }
-    };
-    let combined = mix64(ha ^ hb.wrapping_mul(0x9E37_79B9_7F4A_7C15));
-    sift_mstats_ndv_add_hash(&mut br.joints[j].ndv, combined);
 }
 pub unsafe fn sift_mstats_set_ndv_exact(b: *mut SiftMStatsBuilder, c: i32, ndv: u32) {
     if b.is_null() || c < 0 {

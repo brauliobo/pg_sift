@@ -286,58 +286,6 @@ impl<'a> KeyMarks<'a> {
         let start = ((self.sub_off(g) + f) as usize) * (self.sub_stride as usize) + kb;
         &self.sub_base[start..start + kb]
     }
-
-    /// Returns the `[time_min, time_max]` bounds for sub-granule frame `f` of
-    /// granule `g`, or `None` when `sub_time_col == 0` or `f` is out of range.
-    /// An all-NULL frame stores `time_min > time_max` (`i64::MAX`, `i64::MIN`).
-    #[inline]
-    pub fn sub_time_bounds(&self, g: u32, f: u32) -> Option<(i64, i64)> {
-        if !self.has_sub || self.sub_time_col == 0 || f >= self.sub_count(g) {
-            return None;
-        }
-        let kb = usize::from(self.key_bytes);
-        let start = ((self.sub_off(g) + f) as usize) * (self.sub_stride as usize) + kb * 2;
-        Some((le::i64_at(self.sub_base, start), le::i64_at(self.sub_base, start + 8)))
-    }
-
-    /// Computes a 256-row frame bitmask for granule `g` into `out` (1 bit per
-    /// frame). Returns `Some((nframes, live_frames))` when v2 sub-granule marks
-    /// are available for `g`, or `None` otherwise.
-    pub fn sub_frame_mask<F>(
-        &self,
-        g: u32,
-        time_windows: Option<&[(i64, i64)]>,
-        mut key_ok: F,
-        out: &mut [u64],
-    ) -> Option<(u32, u32)>
-    where
-        F: FnMut(&[u8], &[u8]) -> bool,
-    {
-        if !self.has_sub || self.sub_frame_rows != SIFT_KEY_SUBGRAN_ROWS || g >= self.ngranules {
-            return None;
-        }
-        let nf = self.sub_count(g);
-        let nw = (nf as usize).div_ceil(64);
-        if nf == 0 || out.len() < nw {
-            return None;
-        }
-        out[..nw].fill(0);
-        let mut live = 0u32;
-        for f in 0..nf {
-            if !key_ok(self.sub_lo(g, f), self.sub_hi(g, f)) {
-                continue;
-            }
-            if let Some(wins) = time_windows
-                && let Some((tmin, tmax)) = self.sub_time_bounds(g, f)
-                && !sub_time_overlaps(tmin, tmax, wins)
-            {
-                continue;
-            }
-            out[(f >> 6) as usize] |= 1u64 << (f & 63);
-            live += 1;
-        }
-        Some((nf, live))
-    }
 }
 
 /// Returns `true` iff a frame's `[tmin, tmax]` time bounds contain at least one

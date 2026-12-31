@@ -6,21 +6,16 @@
 pub mod edit;
 
 use sift_f2_wire::caps::{
-    SIFT_COMPAT_PACK_OWNERS, SIFT_COMPAT_PARTITIONED, SIFT_COMPAT_TIME_BOUNDS, SIFT_F21_DERIVED_INDEX,
-    SIFT_FORMAT2_MAJOR, SIFT_MAGIC, SIFT_ROCOMPAT_META_INLINE, SiftAmKind, SiftMetaCommon, sift_f2_check_caps,
+    SIFT_COMPAT_PACK_OWNERS, SIFT_F21_DERIVED_INDEX, SIFT_ROCOMPAT_META_INLINE, SiftAmKind, SiftMetaCommon,
     validate_meta_common,
 };
-use sift_f2_wire::page::{
-    BLCKSZ, PageReader, PageWriter, SIFT_FSM_BLKNO, SIFT_METAPAGE_BLKNO, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD,
-    SiftPageType,
-};
+use sift_f2_wire::page::{BLCKSZ, PageReader, SIFT_FSM_BLKNO, SIFT_METAPAGE_BLKNO, SiftPageType};
 use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
 use crate::wire::{
     SIFT_COL_META_SIZE, SIFT_FIRST_SLAB_BLKNO, SIFT_META_INLINE_HDR_SIZE, SIFT_META_INLINE_MAGIC,
-    SIFT_META_INLINE_MAX_PARTS, SIFT_META_INLINE_VERSION, SIFT_OWNER_HEIGHT, SIFT_OWNER_LAYOUT, SIFT_OWNER_ROOT_SIZE,
-    SIFT_PARTDIR_MAX_LEVEL, SIFT_PARTENTRY_SIZE, SiftColMetaPageData, SiftMetaInlineHeader, SiftOwnerRoot,
-    SiftPartitionEntry,
+    SIFT_META_INLINE_MAX_PARTS, SIFT_META_INLINE_VERSION, SIFT_OWNER_HEIGHT, SIFT_OWNER_LAYOUT, SIFT_PARTDIR_MAX_LEVEL,
+    SIFT_PARTENTRY_SIZE, SiftColMetaPageData, SiftMetaInlineHeader, SiftOwnerRoot, SiftPartitionEntry,
 };
 
 /// Decoded Block 0 metapage including optional `SiftOwnerRoot`, `MINL` inline
@@ -35,52 +30,6 @@ pub struct MetaPage {
 }
 
 impl MetaPage {
-    /// Builds a fresh Format 2 Block 0 metapage struct for a new relation.
-    pub fn build_initial(
-        am_kind: SiftAmKind,
-        format_minor: u16,
-        compat_flags: u64,
-        ro_compat_flags: u64,
-        schema_hash: u32,
-        state_flags: u32,
-        initial_entry: SiftPartitionEntry,
-    ) -> Result<Self, SiftError> {
-        let mut compat = compat_flags | SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_TIME_BOUNDS;
-        if am_kind.is_derived() {
-            compat |= SIFT_F21_DERIVED_INDEX;
-        }
-        let ro_compat = ro_compat_flags | SIFT_ROCOMPAT_META_INLINE;
-        sift_f2_check_caps(SIFT_FORMAT2_MAJOR, format_minor, compat, ro_compat, true)?;
-
-        let owner_root = if (compat & SIFT_COMPAT_PACK_OWNERS) != 0 { Some(SiftOwnerRoot::empty()) } else { None };
-        let mut data = SiftColMetaPageData {
-            common: SiftMetaCommon {
-                magic: SIFT_MAGIC,
-                format_major: SIFT_FORMAT2_MAJOR,
-                format_minor,
-                am_kind: am_kind as u16,
-                struct_size: SIFT_COL_META_SIZE as u16,
-                crc32c: 0,
-                compat_flags: compat,
-                ro_compat_flags: ro_compat,
-            },
-            schema_hash,
-            state_flags,
-            ..SiftColMetaPageData::default()
-        };
-        data.partdir_root_blk = SIFT_FIRST_SLAB_BLKNO;
-        data.partdir_level = 0;
-        data.fsm_meta_blk = SIFT_FSM_BLKNO;
-        data.npartitions = 1;
-        data.next_part_id = 2;
-        data.next_gen = 1;
-        data.manifest_version = 1;
-
-        let mut meta = Self { data, owner_root, inline_entries: None, tail_synopsis: Vec::new(), page_lsn: 0 };
-        meta.set_inline_entries(Some(vec![initial_entry]))?;
-        Ok(meta)
-    }
-
     /// Reads and validates Block 0 from `host`.
     pub fn read<H: Host>(
         host: &H,
@@ -228,95 +177,6 @@ impl MetaPage {
         let tail_synopsis = if struct_size > base_end { payload[base_end..struct_size].to_vec() } else { Vec::new() };
 
         Ok(Self { data, owner_root, inline_entries, tail_synopsis, page_lsn: reader.lsn() })
-    }
-
-    /// Sets or clears the Block 0 `MINL` inline summary (`sift_col_meta_set_inline`).
-    /// Automatically clears the inline summary if `entries.len() > 16`.
-    pub(crate) fn set_inline_entries(&mut self, entries: Option<Vec<SiftPartitionEntry>>) -> Result<(), SiftError> {
-        let fixed = self.data.fixed_size();
-        match entries {
-            Some(ents) if !ents.is_empty() && ents.len() <= SIFT_META_INLINE_MAX_PARTS => {
-                let len = SIFT_META_INLINE_HDR_SIZE + ents.len() * SIFT_PARTENTRY_SIZE;
-                let total = fixed + len + self.tail_synopsis.len();
-                if total > SIFT_PAGE_PAYLOAD {
-                    // Drop tail synopsis if needed or fall back to non-inline.
-                    self.inline_entries = None;
-                    self.data.inline_off = 0;
-                    self.data.inline_len = 0;
-                    self.data.common.struct_size = (fixed + self.tail_synopsis.len()) as u16;
-                    return Ok(());
-                }
-                self.data.common.ro_compat_flags |= SIFT_ROCOMPAT_META_INLINE;
-                self.data.inline_off = fixed as u16;
-                self.data.inline_len = len as u16;
-                self.data.common.struct_size = total as u16;
-                self.inline_entries = Some(ents);
-                Ok(())
-            }
-            _ => {
-                self.inline_entries = None;
-                self.data.inline_off = 0;
-                self.data.inline_len = 0;
-                self.data.common.struct_size = (fixed + self.tail_synopsis.len()) as u16;
-                Ok(())
-            }
-        }
-    }
-
-    /// Encodes and seals this `MetaPage` into an 8 KiB Block 0 page buffer.
-    /// Zeroes any shrunk bytes between the new `pd_lower` and previous `pd_lower`
-    /// so `SiftPageValidator` (`sift_page_write_violation`) always succeeds on delta commits.
-    pub fn encode_into(&self, page: &mut [u8; BLCKSZ], full_init: bool) -> Result<u32, SiftError> {
-        let fixed = self.data.fixed_size();
-        let inline_len = match &self.inline_entries {
-            Some(ents) => SIFT_META_INLINE_HDR_SIZE + ents.len() * SIFT_PARTENTRY_SIZE,
-            None => 0,
-        };
-        let struct_size = fixed + inline_len + self.tail_synopsis.len();
-        if struct_size > SIFT_PAGE_PAYLOAD {
-            return Err(SiftError::invalid(format!("MetaPage struct_size {struct_size} exceeds {SIFT_PAGE_PAYLOAD}")));
-        }
-
-        let mut pw =
-            if full_init { PageWriter::init(page, SiftPageType::Meta, 0, 0) } else { PageWriter::from_existing(page)? };
-        let prev_used = usize::from(pw.header().pd_lower) - SIFT_PAGE_DATA_OFFSET;
-        pw.set_used(struct_size)?;
-        if prev_used > struct_size {
-            pw.payload_area_mut()[struct_size..prev_used].fill(0);
-        }
-
-        let mut meta_copy = self.data.clone();
-        meta_copy.common.struct_size = struct_size as u16;
-        if inline_len > 0 {
-            meta_copy.inline_off = fixed as u16;
-            meta_copy.inline_len = inline_len as u16;
-            meta_copy.common.ro_compat_flags |= SIFT_ROCOMPAT_META_INLINE;
-        } else {
-            meta_copy.inline_off = 0;
-            meta_copy.inline_len = 0;
-        }
-
-        {
-            let area = pw.payload_area_mut();
-            meta_copy.encode(&mut area[..SIFT_COL_META_SIZE])?;
-            if let Some(root) = &self.owner_root {
-                root.encode(&mut area[SIFT_COL_META_SIZE..SIFT_COL_META_SIZE + SIFT_OWNER_ROOT_SIZE])?;
-            }
-            if let Some(ents) = &self.inline_entries {
-                let hdr = SiftMetaInlineHeader::for_parts(ents.len() as u16);
-                hdr.encode(&mut area[fixed..fixed + SIFT_META_INLINE_HDR_SIZE])?;
-                let base = fixed + SIFT_META_INLINE_HDR_SIZE;
-                for (i, e) in ents.iter().enumerate() {
-                    let off = base + i * SIFT_PARTENTRY_SIZE;
-                    e.encode(&mut area[off..off + SIFT_PARTENTRY_SIZE])?;
-                }
-            }
-            if !self.tail_synopsis.is_empty() {
-                let start = fixed + inline_len;
-                area[start..start + self.tail_synopsis.len()].copy_from_slice(&self.tail_synopsis);
-            }
-        }
-        pw.seal_meta(struct_size)
     }
 }
 

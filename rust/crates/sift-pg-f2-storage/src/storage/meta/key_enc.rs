@@ -33,12 +33,6 @@ pub(crate) fn c_val_to_wire<'a>(c: &SiftKeyCol, v: &'a SiftKeyValC) -> Option<Wi
         }
     }
 }
-pub unsafe fn sift_key_spec_valid(s: *const SiftKeySpec) -> bool {
-    if s.is_null() {
-        return false;
-    }
-    unsafe { (*s).is_valid() }
-}
 pub unsafe fn sift_key_val_encodable(c: *const SiftKeyCol, v: *const SiftKeyValC) -> bool {
     if c.is_null() || v.is_null() {
         return false;

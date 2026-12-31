@@ -5,18 +5,16 @@
 
 use std::collections::HashSet;
 
-use sift_f2_fsm::{xid_is_valid, xid_precedes};
 use sift_f2_wire::page::{BLCKSZ, PageReader, SiftPageType};
 use sift_host::{BlockNo, Host, RelHandle, SiftError, check_interrupts};
 
 use crate::io::{decode_fixed_entries, read_checked_page, seal_entry_page, validate_dir_root_count};
 use crate::le;
 use crate::wire::{
-    SIFT_PART_EXT_EXPIRED, SIFT_PART_FLAG_ALL_VISIBLE, SIFT_TIER_DELETE_PENDING, SIFT_TIER_FLAGS_KNOWN,
-    SIFT_TIER_MAX_REFS, SIFT_TIERDIR_CAP, SIFT_TIERDIR_HDR_SIZE, SIFT_TIERDIR_INT_CAP, SIFT_TIERDIR_INT_MAGIC,
-    SIFT_TIERDIR_KEY_SIZE, SIFT_TIERDIR_MAGIC, SIFT_TIERDIR_TREE_HEIGHT, SIFT_TIERDIR_VERSION, SIFT_TIERREF_SIZE,
-    SiftColMetaPageData, SiftPartDesc, SiftTierDirIntPageData, SiftTierDirKey, SiftTierDirPageData, SiftTierPartRef,
-    part_has_time,
+    SIFT_TIER_DELETE_PENDING, SIFT_TIER_FLAGS_KNOWN, SIFT_TIER_MAX_REFS, SIFT_TIERDIR_CAP, SIFT_TIERDIR_HDR_SIZE,
+    SIFT_TIERDIR_INT_CAP, SIFT_TIERDIR_INT_MAGIC, SIFT_TIERDIR_KEY_SIZE, SIFT_TIERDIR_MAGIC, SIFT_TIERDIR_TREE_HEIGHT,
+    SIFT_TIERDIR_VERSION, SIFT_TIERREF_SIZE, SiftColMetaPageData, SiftTierDirIntPageData, SiftTierDirKey,
+    SiftTierDirPageData, SiftTierPartRef,
 };
 
 /// Decoded `SIFT_PT_TIERDIR` page (leaf `TRDR` or interior `TRDI`).
@@ -408,18 +406,6 @@ pub fn find_tier_batch<H: Host>(
 // TTL Policy Classification & Planning (`src/col/f2/ttl.{h,c}`)
 // ---------------------------------------------------------------------------
 
-/// Retention verdict for one part against a TTL cutoff (`SiftTtlVerdict`).
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum TtlVerdict {
-    Keep,
-    Partial,
-    Expired,
-    NoBounds,
-}
-
-/// TTL maintenance plan produced by [`plan_ttl`] (`SiftTtlPlan`).
-pub use sift_f2_wire::common::TtlPlan;
-
 /// Marks a tiered ref as delete-pending with grace deadline (`sift_tier_ref_expire`).
 #[inline]
 pub const fn expire_tier_ref(ref_: &SiftTierPartRef, now_us: i64, grace_us: i64) -> SiftTierPartRef {
@@ -427,57 +413,6 @@ pub const fn expire_tier_ref(ref_: &SiftTierPartRef, now_us: i64, grace_us: i64)
     out.flags |= SIFT_TIER_DELETE_PENDING;
     out.expires_at = now_us.saturating_add(grace_us);
     out
-}
-
-/// Classifies `d` against `cutoff` on time column `slot` (`0` or `1`) (`sift_ttl_classify`).
-pub const fn classify_ttl(d: &SiftPartDesc, slot: usize, cutoff: i64) -> TtlVerdict {
-    if slot >= 2 || !part_has_time(d, slot) {
-        return TtlVerdict::NoBounds;
-    }
-    if d.time_max[slot] < cutoff {
-        TtlVerdict::Expired
-    } else if d.time_min[slot] >= cutoff {
-        TtlVerdict::Keep
-    } else {
-        TtlVerdict::Partial
-    }
-}
-
-/// Returns `true` when `d`'s inserters are settled before `horizon`.
-#[inline]
-pub(crate) const fn part_is_settled(d: &SiftPartDesc, horizon: u64) -> bool {
-    let all_vis = (d.flags & (SIFT_PART_FLAG_ALL_VISIBLE as u16)) != 0;
-    all_vis || !xid_is_valid(d.max_xid) || xid_precedes(d.max_xid, horizon)
-}
-
-/// Builds a TTL drop/mark/unmark plan over `parts` (`sift_ttl_plan`).
-pub fn plan_ttl(parts: &[SiftPartDesc], slot: usize, cutoff: i64, horizon: u64) -> TtlPlan {
-    let mut plan = TtlPlan::default();
-    for p in parts {
-        let was_marked = (p.ext_flags & SIFT_PART_EXT_EXPIRED) != 0;
-        match classify_ttl(p, slot, cutoff) {
-            TtlVerdict::Expired => {
-                if part_is_settled(p, horizon) {
-                    plan.drop_gens.push(p.part_gen);
-                } else if !was_marked {
-                    plan.mark_gens.push(p.part_gen);
-                }
-            }
-            TtlVerdict::Partial => {
-                plan.npartial += 1;
-                if was_marked {
-                    plan.unmark_gens.push(p.part_gen);
-                }
-            }
-            TtlVerdict::Keep | TtlVerdict::NoBounds => {
-                plan.nkeep += 1;
-                if was_marked {
-                    plan.unmark_gens.push(p.part_gen);
-                }
-            }
-        }
-    }
-    plan
 }
 
 /// Computes remote-part delete grace period in microseconds (`sift_tier_grace_us`).

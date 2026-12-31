@@ -7,12 +7,12 @@ use sift_abi::SIFT_RS_BLCKSZ;
 use sift_alloc::{BudgetClass, MemPressure};
 
 use crate::page_guard::{
-    AllocatedExtent, BlockNo, CommitProof, ExtentRange, ExtentReleaser, LeasedPage, SIFT_PAGE_DATA_OFFSET,
-    SIFT_PAGE_SPECIAL_OFFSET, XlogHandle, XlogImageMode, page_pd_lower, page_pd_special, page_pd_upper,
+    AllocatedExtent, BlockNo, ExtentReleaser, LeasedPage, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET, XlogHandle,
+    XlogImageMode, page_pd_lower, page_pd_special, page_pd_upper,
 };
 use crate::{Host, MemHost, RelHandle, SiftError, TrackerHandle, mem_hash_bytes, scaled_budget_bytes};
 
-use super::{BlockOwnerKind, BlockState, ShadowInner, StagedPage};
+use super::{BlockState, ShadowInner, StagedPage};
 
 /// Memory-simulated shadow disk extending `MemHost` semantics with O(1)
 /// per-block lifecycle guards, crash snapshots, and standby replay views.
@@ -104,44 +104,6 @@ impl ShadowDisk {
         }
         inner.assert_conservation();
         Ok(ext)
-    }
-
-    /// Promotes a committed extent from `AllocatedUncommitted -> Live { owner_kind, generation }`.
-    ///
-    /// Requires a [`CommitProof`] minted by [`crate::XlogGuard::commit`].
-    /// Also updates the snapshot at `proof.lsn()` when `proof.lsn() == current_lsn`
-    /// so crash-rollback and standby views at that LSN observe the committed
-    /// ownership metadata atomically.
-    pub fn promote_to_live(
-        &self,
-        ext: AllocatedExtent,
-        proof: &CommitProof,
-        owner_kind: BlockOwnerKind,
-        generation: u64,
-    ) -> ExtentRange {
-        let mut inner = self.lock_inner();
-        assert!(
-            proof.lsn() <= inner.current_lsn,
-            "CommitProof LSN {} exceeds ShadowDisk current LSN {}",
-            proof.lsn(),
-            inner.current_lsn
-        );
-        let range = ext.into_committed(proof);
-        for blk in range.blocks() {
-            let st = inner.states[blk.as_usize()];
-            assert!(
-                matches!(st, BlockState::AllocatedUncommitted),
-                "invalid state transition on block {}: expected AllocatedUncommitted, found {:?}",
-                blk.as_u32(),
-                st
-            );
-            inner.set_state(blk, BlockState::Live { owner_kind, generation });
-        }
-        if proof.lsn() == inner.current_lsn {
-            inner.record_snapshot();
-        }
-        inner.assert_conservation();
-        range
     }
 }
 
