@@ -38,6 +38,8 @@ c! {
     RelationGetRelid(Relation) -> Oid; RelationGetDescr(Relation) -> TupleDesc; RelationGetRelationName(Relation) -> *const c_char;
     RelationGetNumberOfAttributes(Relation) -> c_int; PG_GETARG_DATUM(FunctionCallInfo, c_int) -> Datum;
     list_length(*const List) -> c_int; list_nth_cell(*const List, c_int) -> *mut ListCell; lfirst(*const ListCell) -> *mut c_void;
+    lfirst_int(*const ListCell) -> c_int; foreach_oid(*const List) -> u64; slot_getsomeattrs(*mut TupleTableSlot, c_int);
+    table_beginscan_strat(Relation, Snapshot, c_int, *mut ScanKeyData, bool, bool) -> TableScanDesc;
     nodeTag(*const c_void) -> u32; IsA(*const c_void) -> bool; foreach(*const List) -> u64;
     makeNode_Const() -> *mut c_void; makeNode_Query() -> *mut c_void; makeNode_CustomPath() -> *mut c_void;
     makeNode_IndexAmRoutine() -> *mut c_void; slot_ops() -> *const TupleTableSlotOps; table_routine() -> *const TableAmRoutine;
@@ -349,6 +351,11 @@ fn table_scans_and_slots() {
         for count in [0, 1, c_int::MAX] {
             let ours = traced(|| table_beginscan(relation, snapshot, count, keys));
             assert_eq!(ours, traced(|| c::table_beginscan(relation, snapshot, count, keys)));
+            for (strategy, sync) in [(false, false), (false, true), (true, false), (true, true)] {
+                let ours = traced(|| table_beginscan_strat(relation, snapshot, count, keys, strategy, sync));
+                let theirs = traced(|| c::table_beginscan_strat(relation, snapshot, count, keys, strategy, sync));
+                assert_eq!(ours, theirs, "{strategy} {sync}");
+            }
         }
         let mut scan: TableScanDescData = zeroed();
         scan.rs_rd = relation;
@@ -376,6 +383,11 @@ fn table_scans_and_slots() {
                 (*slot).tts_nvalid = valid;
                 let b = traced(|| c::slot_getattr(slot, attribute, &raw mut theirs));
                 assert_eq!((a, ours), (b, theirs), "{valid} {attribute}");
+                (*slot).tts_nvalid = valid;
+                let a = (traced(|| slot_getsomeattrs(slot, attribute)), (*slot).tts_nvalid);
+                (*slot).tts_nvalid = valid;
+                let b = (traced(|| c::slot_getsomeattrs(slot, attribute)), (*slot).tts_nvalid);
+                assert_eq!(a, b, "{valid} {attribute}");
             }
         }
     }
@@ -413,10 +425,14 @@ fn nodes_and_lists() {
             let sum = foreach::<c_void>(&raw const list)
                 .fold(0_u64, |sum, value| sum.wrapping_mul(31).wrapping_add(value as u64));
             assert_eq!(sum, c::foreach(&raw const list), "{length}");
+            let sum = foreach_oid(&raw const list)
+                .fold(0_u64, |sum, value| sum.wrapping_mul(31).wrapping_add(u64::from(value)));
+            assert_eq!(sum, c::foreach_oid(&raw const list), "{length}");
             for index in 0..length {
                 let cell = list_nth_cell(&raw const list, index as usize);
                 assert_eq!(cell, c::list_nth_cell(&raw const list, index));
                 assert_eq!(lfirst::<c_void>(cell), c::lfirst(cell));
+                assert_eq!(lfirst_int(cell), c::lfirst_int(cell));
             }
         }
     }

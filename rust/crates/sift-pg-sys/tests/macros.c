@@ -11,10 +11,13 @@ char	   *BufferBlocks;
 Block	   *LocalBufferBlockPointers;
 TransactionId CheckXidAlive;
 bool		bsysscan;
+MemoryContext CurrentMemoryContext;
+volatile sig_atomic_t InterruptPending;
 
 /* no case here may raise or count */
 bool errstart(int level, const char *domain) { abort(); }
 bool errstart_cold(int level, const char *domain) { abort(); }
+void ProcessInterrupts(void) { abort(); }
 void errfinish(const char *file, int line, const char *function) { abort(); }
 int errmsg_internal(const char *format,...) { abort(); }
 void pgstat_assoc_relation(Relation rel) { abort(); }
@@ -55,10 +58,13 @@ void c_LockBuffer(Buffer buffer, int mode) { LockBuffer(buffer, mode); }
 #else
 C(TableScanDesc, table_beginscan, (Relation r, Snapshot s, int n, struct ScanKeyData *k), table_beginscan(r, s, n, k))
 #endif
+C(TableScanDesc, table_beginscan_strat, (Relation r, Snapshot s, int n, struct ScanKeyData *k, bool a, bool b), table_beginscan_strat(r, s, n, k, a, b))
 extern void c_table_endscan(TableScanDesc scan);
 void c_table_endscan(TableScanDesc scan) { table_endscan(scan); }
 C(bool, table_scan_getnextslot, (TableScanDesc s, int d, TupleTableSlot *t), table_scan_getnextslot(s, d, t))
 C(Datum, slot_getattr, (TupleTableSlot *s, int a, bool *n), slot_getattr(s, a, n))
+extern void c_slot_getsomeattrs(TupleTableSlot *slot, int att);
+void c_slot_getsomeattrs(TupleTableSlot *slot, int att) { slot_getsomeattrs(slot, att); }
 
 C(Datum, CharGetDatum, (char v), CharGetDatum(v))
 C(Datum, Int16GetDatum, (int16 v), Int16GetDatum(v))
@@ -111,6 +117,8 @@ C(Datum, PG_GETARG_DATUM, (FunctionCallInfo fcinfo, int n), PG_GETARG_DATUM(n))
 C(int, list_length, (const List *l), list_length(l))
 C(void *, list_nth_cell, (const List *l, int n), list_nth_cell(l, n))
 C(void *, lfirst, (ListCell *c), lfirst(c))
+C(int, lfirst_int, (ListCell *c), lfirst_int(c))
+C(uint64, foreach_oid, (const List *l), ({ uint64 sum = 0; ListCell *c; foreach(c, l) sum = sum * 31 + lfirst_oid(c); sum; }))
 C(uint32, nodeTag, (const void *n), nodeTag(n))
 C(bool, IsA, (const void *n), n != NULL && IsA(n, Const))
 C(void *, makeNode_Const, (void), makeNode(Const))

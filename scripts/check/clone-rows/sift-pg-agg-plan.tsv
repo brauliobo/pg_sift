@@ -12,7 +12,6 @@
 11	block	series_ts_safe
 10	block	sift_rs_vx_cmp_str_byte
 12	block	validate_member_2hop_rel
-1	const	ANY_SUBLINK
 1	const	BT_EQ
 1	const	BT_EQ_STRAT
 1	const	BT_GE_STRAT
@@ -73,7 +72,6 @@
 1	const	OID_INT8RANGE
 1	const	OID_TEXTARRAY
 1	const	OSA_RECORD_BYTES
-1	const	PARAM_SUBLINK
 1	const	PATH_CNF_CLAUSES
 1	const	PATH_CNF_TERMS
 1	const	PG_CATALOG_NS
@@ -81,7 +79,6 @@
 1	const	POSTGRES_EPOCH_JDATE
 1	const	RELATION_REL_ID
 1	const	ROLE_NONE
-1	const	RTE_CTE
 1	const	SAGG_J_ANTI_EQUI
 1	const	SAGG_J_RANGE_ANTI
 1	const	SAGG_J_RANGE_SEMI
