@@ -1,6 +1,8 @@
 //! Pure-Rust time window bound rewriting, PostgreSQL proleptic Gregorian calendar
 //! arithmetic, and whole-unit window checking (`src/agg/scope/window.c`).
 
+use sift_plan_ir::TimeGrain;
+
 /// Scope time grouping grain matching `ScopeTimeGrain` (`src/agg/star/ffi.h`).
 pub const GRAIN_MONTH: u8 = 0;
 pub const GRAIN_YEAR: u8 = 1;
@@ -61,18 +63,13 @@ pub const fn time_type_ok(typid: u32) -> bool {
 /// Parses a `date_trunc` unit name into a `ScopeTimeGrain` code.
 #[inline]
 pub fn parse_time_grain(unit: &str) -> Option<u8> {
-    if unit.eq_ignore_ascii_case("month") {
-        Some(GRAIN_MONTH)
-    } else if unit.eq_ignore_ascii_case("quarter") {
-        Some(GRAIN_QUARTER)
-    } else if unit.eq_ignore_ascii_case("year") {
-        Some(GRAIN_YEAR)
-    } else if unit.eq_ignore_ascii_case("day") {
-        Some(GRAIN_DAY)
-    } else if unit.eq_ignore_ascii_case("week") {
-        Some(GRAIN_WEEK)
-    } else {
-        None
+    match TimeGrain::from_name(unit)? {
+        TimeGrain::Day => Some(GRAIN_DAY),
+        TimeGrain::Week => Some(GRAIN_WEEK),
+        TimeGrain::Month => Some(GRAIN_MONTH),
+        TimeGrain::Quarter => Some(GRAIN_QUARTER),
+        TimeGrain::Year => Some(GRAIN_YEAR),
+        TimeGrain::Second | TimeGrain::Minute | TimeGrain::Hour => None,
     }
 }
 

@@ -75,6 +75,8 @@ fn window_calendar_and_interval_math() {
     assert_eq!(parse_time_grain("year"), Some(GRAIN_YEAR));
     assert_eq!(parse_time_grain("day"), Some(GRAIN_DAY));
     assert_eq!(parse_time_grain("week"), Some(GRAIN_WEEK));
+    assert_eq!(parse_time_grain("months"), Some(GRAIN_MONTH));
+    assert_eq!(parse_time_grain("Weeks"), Some(GRAIN_WEEK));
     assert_eq!(parse_time_grain("hour"), None);
 
     assert_eq!(normalize_interval(2, 3, 4, false, true), Some((-2, -3, -4)));

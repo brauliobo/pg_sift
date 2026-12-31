@@ -161,7 +161,7 @@ pub fn rel_sjs_isolated(pool: &[u32], rid: u32, sjs: &[SpecialJoinDesc]) -> bool
     true
 }
 
-/// Checks `sift_agg_scope_pairs_joined` SpecialJoinInfo rules (`match.c`).
+/// How the special joins of a query join the pairs relation to the summarized table.
 ///
 /// Returns `(has_semi, has_outer)`.
 pub fn classify_pairs_sjs(
@@ -222,4 +222,26 @@ pub fn map_each_fact_joininfo_ok(
     } else {
         fact_ji_base.iter().all(|&req| span_is_subset(pool, req, &fp))
     }
+}
+
+/// One end of an equality between two tables on the key side of a scope.
+#[derive(Clone, Copy, Debug)]
+pub struct KeyEdge {
+    pub rel: i32,
+    /// The compared column has no value twice.
+    pub unique: bool,
+}
+
+/// `edges` join `rels` tables into a tree under `root`, each on a unique column of the lower table.
+pub fn is_key_tree(root: i32, rels: usize, mut edges: Vec<[KeyEdge; 2]>) -> bool {
+    let mut reached = vec![root];
+    while let Some(at) = edges.iter().position(|edge| edge.iter().any(|end| reached.contains(&end.rel))) {
+        let [a, b] = edges.swap_remove(at);
+        let child = if reached.contains(&a.rel) { b } else { a };
+        if !child.unique || reached.contains(&child.rel) {
+            return false;
+        }
+        reached.push(child.rel);
+    }
+    edges.is_empty() && reached.len() == rels
 }
