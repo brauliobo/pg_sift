@@ -296,7 +296,11 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(p: *mut c_void, extra: *mu
             }
         }
         if planner::pg_try(|| unsafe {
-            crate::plan::rewrites::plan::sift_agg_compile_on(p.cast(), extra.cast(), groups.cast())
+            crate::plan::rewrites::plan::sift_agg_compile_on(
+                p.cast::<crate::plan::abi::rewrite::CAggPlan>().as_mut(),
+                PgRef::from_raw(extra.cast()),
+                PgListRef::from_raw(groups.cast()),
+            )
         })? {
             ok = true;
             return Ok(());
@@ -308,7 +312,11 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(p: *mut c_void, extra: *mu
         }
         let _ = allow_batches(p.cast_const().cast());
         ok = planner::pg_try(|| unsafe {
-            crate::plan::rewrites::plan::sift_agg_compile_on(p.cast(), extra.cast(), groups.cast())
+            crate::plan::rewrites::plan::sift_agg_compile_on(
+                p.cast::<crate::plan::abi::rewrite::CAggPlan>().as_mut(),
+                PgRef::from_raw(extra.cast()),
+                PgListRef::from_raw(groups.cast()),
+            )
         })?;
         Ok(())
     });
@@ -365,9 +373,7 @@ pub(crate) fn distinct_paths_impl(
     {
         return Ok(());
     }
-    planner::pg_try(|| unsafe {
-        crate::plan::rewrites::path_build::sift_agg_stage_target(root.as_ptr().cast(), 5, output_rel.as_ptr().cast())
-    })?;
+    planner::pg_try(|| crate::plan::rewrites::path_build::sift_agg_stage_target(root, 5, output_rel))?;
     let mut keys: *mut sift_abi::PgNode = ptr::null_mut();
     let dcl = qi[6].cast_const();
     let tlist = qi[3].cast::<c_void>();
@@ -380,18 +386,12 @@ pub(crate) fn distinct_paths_impl(
     let mut ir = [ptr::null_mut::<sift_abi::PgNode>(); 12];
     let _ = relation_fields(input_rel.as_ptr().cast(), ir.as_mut_ptr().cast());
     let call_paths = |sub: u8| -> Result<(), SiftError> {
-        let (r, i, o, k) = (root.as_ptr().cast(), input_rel.as_ptr().cast(), output_rel.as_ptr().cast(), keys.cast());
+        let k = unsafe { PgListRef::from_raw(keys.cast()) };
         planner::pg_try(|| unsafe {
             match sub {
-                0 => crate::plan::join::plan::lookup::sift_agg_lookup_paths(
-                    root,
-                    input_rel,
-                    output_rel,
-                    None,
-                    sift_pg_base::pg::borrow::PgListRef::from_raw(keys.cast()),
-                ),
-                1 => crate::plan::rewrites::partition::sift_agg_partition_paths(r, i, o, ptr::null_mut(), k),
-                _ => crate::plan::rewrites::plan::sift_agg_scan_paths(r, i, o, ptr::null_mut(), k),
+                0 => crate::plan::join::plan::lookup::sift_agg_lookup_paths(root, input_rel, output_rel, None, k),
+                1 => crate::plan::rewrites::partition::sift_agg_partition_paths(root, input_rel, output_rel, k),
+                _ => crate::plan::rewrites::plan::sift_agg_scan_paths(root, input_rel, output_rel, k),
             }
         })
     };

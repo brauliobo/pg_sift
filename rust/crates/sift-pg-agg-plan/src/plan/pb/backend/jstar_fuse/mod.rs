@@ -264,7 +264,12 @@ pub(crate) fn semi_join(
     fd_set(sb, FD_PLANNERINFO_PROCESSED_DISTINCTCLAUSE, 0);
     unsafe {
         pg_try_call(|| {
-            sift_agg_scan_paths(sb.cast(), rl.cast(), ks.cast(), ptr::null_mut(), sre.cast());
+            use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+            if let (Some(root), Some(input), Some(output)) =
+                (PgRef::from_raw(sb.cast()), PgRef::from_raw(rl.cast()), PgRef::from_raw(ks.cast()))
+            {
+                sift_agg_scan_paths(root, input, output, PgListRef::from_raw(sre.cast()));
+            }
         })
     }?;
     if fd_ptr(ks, FD_RELOPTINFO_PATHLIST).is_null() {

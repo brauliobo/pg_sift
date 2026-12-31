@@ -500,7 +500,9 @@ pub fn const_array_len(expr: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe { pg_try_call(|| u64::from(sift_agg_const_array_len(expr.cast()))) }
 }
 pub fn index_owned(index: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::rewrites::plan::index_owned_impl(index.cast())?))
+    Ok(u64::from(crate::plan::rewrites::plan::index_owned_impl(unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(index.cast())
+    })?))
 }
 pub fn refused_at(plan: *mut sift_abi::PgNode, expr: *mut sift_abi::PgNode, reason: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::agg_refused_at(plan, reason, expr)))

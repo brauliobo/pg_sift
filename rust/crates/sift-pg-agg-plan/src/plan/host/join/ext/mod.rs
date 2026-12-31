@@ -426,7 +426,9 @@ pub fn rel_sorted_by(a: u64, b: u64, value0: *mut PgNode) -> Result<u64, SiftErr
     Ok(u64::from(crate::ile::util::rel_sorted_by_impl(a as u32, b != 0, value0.cast(), 2)?))
 }
 pub fn index_owned(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::rewrites::plan::index_owned_impl(a.cast())?))
+    Ok(u64::from(crate::plan::rewrites::plan::index_owned_impl(unsafe {
+        sift_pg_base::pg::borrow::PgRef::from_raw(a.cast())
+    })?))
 }
 pub fn cte_root(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     crate::plan::pb::cost_share::export_cte_root(a, b)

@@ -372,7 +372,7 @@ fn rows_rel_path(root: PgPtr, rel: PgPtr, out_rel: PgPtr, k: u32, from_store: bo
     }
     let mut best = PgPtr::default();
     for ix in list_ptrs(read::relopt_indexlist(rel.node()).cast()) {
-        if !index_owned_impl(ix.cast())? {
+        if !index_owned_impl(unsafe { PgRef::from_raw(ix.cast()) })? {
             continue;
         }
         let ix_oid = nodes::index(ix.cast())[0] as u32;

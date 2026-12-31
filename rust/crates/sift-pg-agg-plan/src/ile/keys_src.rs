@@ -81,7 +81,7 @@ pub fn rel_has_source_impl(
     }
     let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
     for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((ixs).cast()) } {
-        if index_owned_impl(item.cast())? {
+        if index_owned_impl(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(item.cast()) })? {
             return Ok(true);
         }
     }
@@ -314,7 +314,7 @@ pub(super) fn rel_sources_vec(
         if out.len() == cap {
             break;
         }
-        if !index_owned_impl(ix.cast())? {
+        if !index_owned_impl(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(ix.cast()) })? {
             continue;
         }
         let ixoid = native::index_info_raw(ix as *mut _)?[1] as u32;

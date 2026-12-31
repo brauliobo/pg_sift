@@ -33,6 +33,7 @@ use core::{iter, mem, ptr, slice};
 use sift_abi::handles::SiftScopeOps;
 use sift_abi::{HostPlannerInfo, HostRelOptInfo, PgGroupPathExtra, PgNode};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_scope_plan::plan_core::validate_summary_target;
 pub unsafe fn sift_rs_scope_plan_add_col(
     plan: &mut CScopePlan,
@@ -321,12 +322,15 @@ fn pair_plan(tc: &TryAuxCtx, fact: c_int, pairs: c_int) -> Result<Option<(Box<CS
     if plan.fact.is_null() || plan.pairs.is_null() {
         return Ok(None);
     }
-    let partitioned = unsafe { sift_agg_partitioned_rel_ok(tc.root, plan.fact.cast()) };
+    let partitioned =
+        unsafe { sift_agg_partitioned_rel_ok(PgRef::from_raw(tc.root.cast()), PgRef::from_raw(plan.fact.cast())) };
     let ok = (partitioned || fact_ok(tc.root, plan.fact.cast())?) && joined_pairs(&mut plan)?;
     Ok(ok.then_some((plan, partitioned)))
 }
 fn compile_partitions(tc: &TryAuxCtx, plan: &CScopePlan, source: Source) -> Result<Vec<CScopePlan>, SiftError> {
-    let leaves = list_ptrs(p2u(unsafe { sift_agg_live_leaves(tc.root, plan.fact.cast_const().cast()) }));
+    let leaves = list_ptrs(p2u(unsafe {
+        sift_agg_live_leaves(PgRef::from_raw(tc.root.cast()), PgRef::from_raw(plan.fact.cast()))
+    }));
     let count = leaves.len() as c_int;
     let mut parts = Vec::with_capacity(leaves.len());
     for leaf in leaves {

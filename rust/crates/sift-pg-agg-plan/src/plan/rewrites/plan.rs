@@ -131,8 +131,9 @@ fn compile_keys(ap: &mut CAggPlan, group_exprs: PgListRef<'_, sys::Node>) -> Res
         Ok(true)
     }
 }
-pub fn index_owned_impl(ix: *mut sift_abi::HostIndexOptInfo) -> Result<bool, SiftError> {
-    let i0 = nodes::index(ix.cast_const());
+pub fn index_owned_impl(ix: Option<PgRef<'_, sys::IndexOptInfo>>) -> Result<bool, SiftError> {
+    let Some(ix) = ix else { return Ok(false) };
+    let i0 = nodes::index(ix.as_ptr().cast());
     let hyp = ((i0[1] >> 35) & 1) != 0;
     let ix_oid = i0[0] as u32;
     let relam = (i0[0] >> 32) as u32;
@@ -142,7 +143,8 @@ pub fn index_owned_impl(ix: *mut sift_abi::HostIndexOptInfo) -> Result<bool, Sif
         && !unsafe { pg_try_call(|| sift_scope_journal_managed(ix_oid)) }?)
 }
 pub fn index_usable_impl(ix: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
-    Ok(safety::index_complete_impl(ix.as_ptr().cast())? && index_owned_impl(ix.as_ptr().cast())?)
+    Ok(safety::index_complete_impl(ix.as_ptr().cast())?
+        && index_owned_impl(unsafe { PgRef::from_raw(ix.as_ptr().cast()) })?)
 }
 fn reads_outside_scan_tlist(e_r: Option<PgRef<'_, sys::Node>>, ap: &CAggPlan) -> Result<bool, SiftError> {
     let Some(e_r) = e_r else {
@@ -406,49 +408,32 @@ pub unsafe extern "C" fn sift_agg_plan_rel(p: *const CAggPlan) -> CSiftAggRel {
     }
 }
 pub unsafe extern "C" fn sift_agg_index_owned(ix: *const c_void) -> bool {
-    unsafe { run_pg(false, || index_owned_impl(ix as *mut _)) }
+    unsafe { run_pg(false, || index_owned_impl(PgRef::from_raw(ix.cast()))) }
 }
-pub unsafe fn sift_agg_compile_on(p: *mut CAggPlan, extra: *mut c_void, group_exprs: *mut PgList) -> bool {
-    unsafe {
-        p.as_mut().is_some_and(|ap| {
-            run_pg(false, || {
-                compile_on_impl(ap, PgRef::from_raw(extra.cast()), PgListRef::from_raw(group_exprs.cast()))
-            })
-        })
-    }
+pub unsafe fn sift_agg_compile_on(
+    p: Option<&mut CAggPlan>,
+    extra: Option<PgRef<'_, sys::Node>>,
+    group_exprs: PgListRef<'_, sys::Node>,
+) -> bool {
+    p.is_some_and(|ap| unsafe { run_pg(false, || compile_on_impl(ap, extra, group_exprs)) })
 }
 pub unsafe extern "C" fn sift_agg_group_methods() -> *const c_void {
     snapshot::plan_methods().group
 }
 pub unsafe fn sift_agg_scan_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut c_void,
-    group_exprs: *mut PgList,
+    root: PgRef<'_, sys::PlannerInfo>,
+    input_rel: PgRef<'_, sys::RelOptInfo>,
+    output_rel: PgRef<'_, sys::RelOptInfo>,
+    group_exprs: PgListRef<'_, sys::Node>,
 ) {
-    unsafe {
-        if let (Some(r), Some(i), Some(o)) =
-            (PgRef::from_raw(root.cast()), PgRef::from_raw(input_rel.cast()), PgRef::from_raw(output_rel.cast()))
-        {
-            run_pg((), || {
-                scan_paths_impl(r, i, o, PgRef::from_raw(extra.cast()), PgListRef::from_raw(group_exprs.cast()))
-            });
-        }
-    }
+    unsafe { run_pg((), || scan_paths_impl(root, input_rel, output_rel, None, group_exprs)) }
 }
 pub unsafe fn sift_agg_upper_paths(
-    root: *mut sift_abi::HostPlannerInfo,
+    root: PgRef<'_, sys::PlannerInfo>,
     stage: u32,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut sift_abi::PgNode,
+    input_rel: PgRef<'_, sys::RelOptInfo>,
+    output_rel: PgRef<'_, sys::RelOptInfo>,
+    extra: Option<PgRef<'_, sys::Node>>,
 ) {
-    unsafe {
-        if let (Some(r), Some(i), Some(o)) =
-            (PgRef::from_raw(root.cast()), PgRef::from_raw(input_rel.cast()), PgRef::from_raw(output_rel.cast()))
-        {
-            run_pg((), || upper_paths_impl(r, stage, i, o, PgRef::from_raw(extra.cast())));
-        }
-    }
+    unsafe { run_pg((), || upper_paths_impl(root, stage, input_rel, output_rel, extra)) }
 }

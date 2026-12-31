@@ -477,15 +477,10 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
     }
 }
 
-pub unsafe fn sift_agg_stage_target(
-    root: *mut sift_abi::HostPlannerInfo,
-    stage: u32,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-) {
-    let t = nodes::upper_target(root.cast(), u64::from(stage));
-    set::rel_target(output_rel.cast(), t);
+pub fn sift_agg_stage_target(root: PgRef<'_, sys::PlannerInfo>, stage: u32, output_rel: PgRef<'_, sys::RelOptInfo>) {
+    let t = nodes::upper_target(root.as_ptr().cast(), u64::from(stage));
+    set::rel_target(output_rel.as_ptr().cast(), t);
 }
-
 pub unsafe extern "C" fn sift_agg_plan_scan(
     root: *mut sift_abi::HostPlannerInfo,
     best: *mut c_void,
@@ -577,30 +572,18 @@ pub unsafe extern "C" fn sift_agg_postgres_path(
 }
 
 pub unsafe fn sift_agg_postgres_serial_path(
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    out: *mut sift_abi::PgNode,
-    target: *mut sift_abi::PgNode,
-    having: *mut sift_abi::PgNode,
+    root: Option<PgRef<'_, sys::PlannerInfo>>,
+    input_rel: Option<PgRef<'_, sys::RelOptInfo>>,
+    out: Option<PgRef<'_, sys::RelOptInfo>>,
+    target: Option<PgRef<'_, sys::PathTarget>>,
+    having: Option<PgRef<'_, sys::Node>>,
     groups: f64,
 ) -> *mut sift_abi::PgNode {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(ptr::null_mut(), || {
-            postgres_path_for(
-                PgRef::from_raw(root.cast()),
-                PgRef::from_raw(input_rel.cast()),
-                PgRef::from_raw(out.cast()),
-                PgRef::from_raw(target.cast()),
-                PgRef::from_raw(having.cast()),
-                groups,
-                true,
-            )
-        })
-    }
+    unsafe { run_pg(ptr::null_mut(), || postgres_path_for(root, input_rel, out, target, having, groups, true)) }
 }
-
-pub unsafe fn sift_agg_price_distinct_sorts(root: *mut sift_abi::HostPlannerInfo, out: *mut sift_abi::PgNode) {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe { run_pg((), || price_distinct_sorts_impl(PgRef::from_raw(root.cast()), PgRef::from_raw(out.cast()))) };
+pub unsafe fn sift_agg_price_distinct_sorts(
+    root: Option<PgRef<'_, sys::PlannerInfo>>,
+    out: Option<PgRef<'_, sys::RelOptInfo>>,
+) {
+    unsafe { run_pg((), || price_distinct_sorts_impl(root, out)) }
 }

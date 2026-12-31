@@ -683,23 +683,12 @@ pub unsafe fn sift_agg_table_attnos(
     .cast()
 }
 pub unsafe fn sift_agg_partition_paths(
-    root: *mut sift_abi::HostPlannerInfo,
-    input_rel: *mut sift_abi::HostRelOptInfo,
-    output_rel: *mut sift_abi::HostRelOptInfo,
-    extra: *mut sift_abi::PgNode,
-    group_exprs: *mut PgList,
+    root: PgRef<'_, sys::PlannerInfo>,
+    input_rel: PgRef<'_, sys::RelOptInfo>,
+    output_rel: PgRef<'_, sys::RelOptInfo>,
+    groups: PgListRef<'_, sys::Node>,
 ) {
-    unsafe {
-        run_pg((), || {
-            partition_paths_impl(
-                PgRef::from_raw(root.cast()),
-                PgRef::from_raw(input_rel.cast()),
-                PgRef::from_raw(output_rel.cast()),
-                PgRef::from_raw(extra.cast()),
-                sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast()),
-            )
-        });
-    }
+    unsafe { run_pg((), || partition_paths_impl(Some(root), Some(input_rel), Some(output_rel), None, groups)) }
 }
 pub(crate) fn fact_paths(
     root: Option<PgRef<'_, sys::PlannerInfo>>,
@@ -748,15 +737,18 @@ pub fn partitioned_rel_ok_impl(
     Ok(run_part_rw(22, None, &[(root) as usize as u64, (rel) as usize as u64])? != 0)
 }
 pub unsafe fn sift_agg_live_leaves(
-    root: *mut sift_abi::HostPlannerInfo,
-    parent: *const sift_abi::PgNode,
+    root: Option<PgRef<'_, sys::PlannerInfo>>,
+    parent: Option<PgRef<'_, sys::RelOptInfo>>,
 ) -> *mut sift_abi::PgNode {
     unsafe {
         crate::pg::node_ptr(run_pg(0u64, || {
-            run_part_rw(20, None, &[(root) as usize as u64, (parent.cast_mut()) as usize as u64])
+            run_part_rw(20, None, &[super::node_ptr(root) as u64, super::node_ptr(parent) as u64])
         }))
     }
 }
-pub unsafe fn sift_agg_partitioned_rel_ok(root: *mut sift_abi::HostPlannerInfo, rel: *mut sift_abi::PgNode) -> bool {
-    unsafe { run_pg(false, || partitioned_rel_ok_impl(PgRef::from_raw(root.cast()), PgRef::from_raw(rel.cast()))) }
+pub unsafe fn sift_agg_partitioned_rel_ok(
+    root: Option<PgRef<'_, sys::PlannerInfo>>,
+    rel: Option<PgRef<'_, sys::RelOptInfo>>,
+) -> bool {
+    unsafe { run_pg(false, || partitioned_rel_ok_impl(root, rel)) }
 }
