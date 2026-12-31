@@ -441,6 +441,7 @@ pub unsafe fn sift_cpagg_rollup_decode(
 ) -> bool {
     unsafe { sift_cpagg_rollup_decode_need(s, opt_slice(blob, len as usize), len, mcxt, ptr::null(), r) }
 }
+#[cfg(feature = "host-pg")]
 pub(crate) unsafe fn rollup_dim(rr: &SiftCRollupC, leaf: c_int, mcxt: *mut HostMemCtx, o: &mut SiftCHistDimC) -> bool {
     // SAFETY: `rr`'s column arrays hold `rr.ntuples` elements and `mcxt` is a live memory context.
     unsafe {

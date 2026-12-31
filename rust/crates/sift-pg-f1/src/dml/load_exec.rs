@@ -126,10 +126,9 @@ fn load_groups_rs(rel: *mut HostRel, st: &F1TblRel) -> c_int {
     sift_rs_f1_load_groups(can, max_workers, maint_mem, wbuf_kb)
 }
 fn load_publish_all_rs(rel: *mut HostRel, st: &F1TblRel, segs: &[CSiftSegEntry]) -> Result<(), SiftError> {
-    let n = segs.len() as c_int;
-    let mut done = 0;
-    while done < n {
-        let want = n - done;
+    let mut left = segs;
+    while !left.is_empty() {
+        let want = left.len() as c_int;
         let mut room = 0;
         for tries in 0..=LOAD_ROOM_TRIES {
             refresh(rel, st)?;
@@ -164,11 +163,11 @@ fn load_publish_all_rs(rel: *mut HostRel, st: &F1TblRel, segs: &[CSiftSegEntry])
                 Some("Run VACUUM on the table, or end the transaction that wrote them."),
             ));
         }
-        let take = want.min(room);
-        let upd = publish_groups(rel, &segs[done as usize..][..take as usize]);
+        let (now, later) = left.split_at(want.min(room) as usize);
+        let upd = publish_groups(rel, now);
         let _ = crate::table::f2::pg::unlock_page(rel, SIFT_ACTIVE_LOCK_BLKNO as u32, EXCLUSIVE_LOCK);
         upd?;
-        done += take;
+        left = later;
         refresh(rel, st)?;
         if f1_opt_bool_rs(st.opts.get(), SIFT_TBL_OPT_INLINE_PROMOTE) {
             let oldest = crate::table::f2::pg::oldest_xid(rel)?;
