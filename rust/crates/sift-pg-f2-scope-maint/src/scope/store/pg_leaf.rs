@@ -340,17 +340,6 @@ pub(crate) unsafe fn sift_f2b_hook_cow_has_range(
 pub(crate) unsafe fn sift_f2b_hook_part_gen(part: *const PartHdrPrefix) -> u64 {
     unsafe { (*part).part_gen }
 }
-pub(crate) unsafe fn sift_f2b_hook_mem_info(
-    mem: *mut MemTrackerPrefix,
-    root_cx_out: &mut *mut sift_abi::HostMemCtx,
-    budget_out: &mut usize,
-) {
-    unsafe {
-        let m = &*mem;
-        *root_cx_out = m.root_cx;
-        *budget_out = m.budget;
-    }
-}
 pub(crate) unsafe fn sift_f2b_hook_pool_refs(obj: &CSiftScopeSection, refs_out: &mut *const u8, nrefs_out: &mut u32) {
     unsafe {
         let p = &*obj.arg.cast::<SiftScopePoolC>();

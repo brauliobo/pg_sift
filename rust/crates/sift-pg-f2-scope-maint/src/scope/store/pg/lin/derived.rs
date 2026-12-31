@@ -4,9 +4,8 @@ use crate::scope::store::abi::CScopeStorageFull;
 use crate::scope::store::impact_members::{CScopeMemberArrays, sift_rs_f2b_member_finish};
 use crate::scope::store::pg::lin::*;
 use crate::scope::store::pg::part_manifest::sift_pg_f2_store_open;
-use crate::scope::store::pg::phase_stats::{
-    sift_pg_mcxt_create_exact, sift_pg_snap_unregister, sift_pg_w4_table_close_nolock,
-};
+use crate::scope::store::pg::phase_stats::{sift_pg_mcxt_create_exact, sift_pg_snap_unregister};
+use crate::scope::store::pg::probe::AttrMeta;
 use crate::scope::store::pg::{host_try_copy, sift_col_meta_read};
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use core::ffi::c_void;
@@ -214,7 +213,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
         sift_pg_base::guard::opt_slice_mut(out, groups as usize).fill(
             sift_pg_base::abi::agg_types::CScopeMemberArrays { n: 0, member: ptr::null_mut(), nkeys: ptr::null_mut() },
         );
-        let mut r: MemberReadFull = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut r: crate::scope::store::impact_members::CSiftF2MemberRead = sift_pg_base::zero::FromZeros::new_zeroed();
         r.out = out;
         r.keys = keys;
         r.nkeys = nkeys;
@@ -251,16 +250,7 @@ pub(crate) unsafe fn sift_pg_key_members_run(
                 let mut scratch = ptr::null_mut();
                 sift_pg_mcxt_create_exact(cx, c"sift member cursor".as_ptr(), &mut scratch)?;
                 let _scratch_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
-                let read_res = crate::scope::store::pg::pg_try_copy(|| {
-                    crate::scope::store::twohop_rt::sift_f2s_read_members(
-                        (&raw mut r).cast(),
-                        heap,
-                        owner,
-                        sc.spec,
-                        snap,
-                        km,
-                    );
-                });
+                let read_res = crate::scope::store::twohop_rt::read_members(&mut r, &*heap, &*owner, sc.spec, snap, km);
                 drop(_scratch_mcxt);
                 let _ = sift_pg_base::guard::call_host(|err| {
                     crate::scope::store::pg::access::sift_f2s_pg_memory_context_delete(scratch, err)
@@ -443,21 +433,11 @@ pub(crate) unsafe fn sift_pg_cur_lock_and_edits(
 pub(crate) unsafe fn sift_pg_w4_scope_ready_check(rel: *mut HostRel, ord: i32) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let spec = crate::scope::store::pg::phase_stats::sift_pg_scope_spec_at(rel, ord);
-        let mut pairs = ptr::null_mut();
-        let mut a = 0i16;
-        let mut b = 0i16;
-        let mut btree = 0u32;
-        crate::scope::store::pg::part_manifest::sift_pg_w5b_rel_index(
-            rel, rel, spec, &mut pairs, &mut a, &mut b, &mut btree,
-        )?;
-        let mut ok = btree != 0;
-        if ok {
-            let ta = crate::scope::store::pg::probe::rel_attr_meta(pairs, a).typid;
-            let tb = crate::scope::store::pg::probe::rel_attr_meta(pairs, b).typid;
-            ok = crate::scope::store::pairs_probe::sift_f2s_int_type(ta)
-                && crate::scope::store::pairs_probe::sift_f2s_int_type(tb);
-            sift_pg_w4_table_close_nolock(pairs);
-        }
+        let Some(pairs) = crate::scope::store::pg::probe::PairRel::find(&*rel, &*rel, spec, 0)? else {
+            return Ok(false);
+        };
+        let mut ok = crate::scope::store::pairs_probe::sift_f2s_int_type(AttrMeta::of(&pairs.rel, pairs.a)?.typid)
+            && crate::scope::store::pairs_probe::sift_f2s_int_type(AttrMeta::of(&pairs.rel, pairs.b)?.typid);
         if ok {
             let mut ja_u1: u64 = 0;
             sift_pg_base::guard::call_host(|err| {

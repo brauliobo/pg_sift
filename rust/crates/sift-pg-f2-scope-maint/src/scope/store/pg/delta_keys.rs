@@ -144,18 +144,7 @@ pub(crate) unsafe fn sift_pg_keystore_word_codes(
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mem_open_rel(heap: *mut HostRel, index: *mut HostRel, spec: *const sift_abi::handles::SiftAggSpec, write: bool, map: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap, oid: *mut u32) -> Result<(), sift_host::SiftError> => super::pg_open_keymap_rel(12, heap, index, spec, false, write, map, oid);
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_w5b_keymap_collect_begin(
-    km: &mut sift_pg_base::abi::engine::CSiftKeyMap,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::scope::store::pg::pg_try_copy(|| {
-            crate::host::sift_keymap_collect_begin(km);
-        })
-    }
-}
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w5b_keymap_collect_end(km: *mut sift_pg_base::abi::engine::CSiftKeyMap, codes_out: &mut *mut u32) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *codes_out = crate::host::sift_keymap_collect_end(km, true) });
     pub(crate) sift_pg_w4_cdict_create(cx: *mut sift_abi::HostMemCtx, out: *mut *mut c_void) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| *out = crate::host::sift_cdict_create(cx).cast());
 }
 pub(crate) unsafe fn sift_pg_cdict_intern(

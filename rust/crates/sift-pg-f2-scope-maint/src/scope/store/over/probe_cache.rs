@@ -3,6 +3,7 @@ use crate::host::{
     sift_pin_cache_bytes, sift_pin_cache_claim, sift_pin_cache_drop_all, sift_pin_cache_evict_one, sift_pin_cache_fill,
     sift_pin_cache_oldest, sift_pin_cache_touch, sift_snap_vis_bytes, sift_snap_vis_copy, sift_snap_vis_equal,
 };
+use crate::scope::store::CRelFileLocator;
 use crate::scope::store::caches::{
     CGonePartsKey, CProbeEnv, CSiftScopeSpan, CacheCounts, CacheKind, GONE_SLOTS, PROBE_CACHE_SLOTS, sift_cache_adopt,
     sift_cache_adopt_in, sift_cache_delete_context, sift_cache_limit_bytes, sift_cache_register, sift_cache_room,
@@ -11,7 +12,6 @@ use crate::scope::store::caches::{
 };
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
-use crate::scope::store::{CRelFileLocator, host_palloc};
 use crate::shared::{SiftCacheSlot, SiftPinCache};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -459,144 +459,104 @@ pub extern "C" fn sift_rs_f2b_probe_cache_inval(hash: u32) {
         });
     });
 }
-pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
-    rel: *mut HostRel,
-    ix: *mut c_void,
-    a_att: i16,
-    b_att: i16,
-    key: i64,
-    snap: *const HostSnap,
-    vals_out: &mut *const i64,
-    n_out: &mut u32,
-    pin_out: *mut *mut c_void,
-    hit_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        if sift_cache_limit_bytes() == 0 {
-            *hit_out = false;
-            return Ok(());
-        }
+fn register_probe_cache() {
+    if PROBE.with(|c| core::mem::replace(&mut c.borrow_mut().registered, true)) {
+        return;
+    }
+    let kind = Box::leak(Box::new(CacheKind {
+        name: c"scope_probe_members".as_ptr(),
+        oldest: Some(probe_oldest_cb),
+        evict_one: Some(probe_evict_one_cb),
+        evict_all: Some(probe_evict_all_cb),
+        counts: ptr::null_mut(),
+        bytes: None,
+        ctx: ptr::null_mut(),
+    }));
+    // SAFETY: the kind and its callbacks live as long as the backend.
+    unsafe { sift_cache_register(kind) };
+    sift_f2b_hook_probe_register_syscache();
+}
+/// Two columns of a table as one snapshot sees them through an index. The backend keeps the codes of its keys.
+pub(crate) struct ProbedPairs<'a> {
+    snap: &'a HostSnap,
+    env: CProbeEnv,
+    columns: (i16, i16),
+}
+impl<'a> ProbedPairs<'a> {
+    /// `None` when nothing of the table may be kept.
+    pub(crate) fn new(rel: &HostRel, index: &HostRel, snap: &'a HostSnap, code: i16, key: i16) -> Option<Self> {
         let mut env = CProbeEnv::default();
-        sift_f2b_hook_probe_env(rel, ix.cast(), snap, &mut env);
-        if env.is_serializable {
-            *hit_out = false;
-            return Ok(());
-        }
-        let pk = ProbeKey { relid: env.relid, ix_oid: env.ix_oid, a_att, b_att, key };
-        let copy_vec: Option<Vec<i64>> = PROBE.with(|c| {
-            let mut st = c.borrow_mut();
-            let valid = st.map.get(&pk).is_some_and(|e| {
-                e.rel_loc == env.rel_loc
-                    && e.ix_loc == env.ix_loc
-                    && { sift_snap_vis_equal(&raw const e.vis, snap) }
-                    && e.curcid == env.curcid
-                    && e.cmd_id == env.cmd_id
-                    && e.nest_level == env.nest_level
-                    && e.sub_xid == env.sub_xid
-                    && e.top_xid == env.top_xid
-            });
-            if !valid {
-                st.map.remove(&pk);
+        // SAFETY: the relations and the snapshot are live.
+        unsafe { sift_f2b_hook_probe_env(rel.as_ptr(), index.as_ptr(), snap, &mut env) };
+        let kept = env.is_mvcc && !env.is_serializable && sift_cache_limit_bytes() > 0;
+        kept.then_some(Self { snap, env, columns: (code, key) })
+    }
+    fn key(&self, key: i64) -> ProbeKey {
+        ProbeKey { relid: self.env.relid, ix_oid: self.env.ix_oid, a_att: self.columns.0, b_att: self.columns.1, key }
+    }
+    fn matches(&self, entry: &OverlayProbeEntry) -> bool {
+        let env = &self.env;
+        entry.rel_loc == env.rel_loc
+            && entry.ix_loc == env.ix_loc
+            // SAFETY: the key owns the transactions that it points to, and the snapshot is live.
+            && unsafe { sift_snap_vis_equal(&raw const entry.vis, self.snap) }
+            && entry.curcid == env.curcid
+            && entry.cmd_id == env.cmd_id
+            && entry.nest_level == env.nest_level
+            && entry.sub_xid == env.sub_xid
+            && entry.top_xid == env.top_xid
+    }
+    pub(crate) fn cached(&self, key: i64) -> Option<Vec<i64>> {
+        let key = self.key(key);
+        PROBE.with(|c| {
+            let st = &mut *c.borrow_mut();
+            if !self.matches(st.map.get(&key)?) {
+                st.map.remove(&key);
                 return None;
             }
             st.clock += 1;
-            let clk = st.clock;
-            let ent = st.map.get_mut(&pk)?;
-            ent.used = clk;
-            Some(ent.members.clone())
-        });
-        let Some(members) = copy_vec else {
-            *hit_out = false;
-            return Ok(());
-        };
-        let buf = host_palloc(members.len().max(1) * size_of::<i64>(), false)?.cast::<i64>();
-        sift_pg_base::guard::write_slice(buf, members.as_ref());
-        *vals_out = buf;
-        *n_out = members.len() as u32;
-        *pin_out = ptr::null_mut();
-        *hit_out = true;
-        Ok(())
+            let entry = st.map.get_mut(&key)?;
+            entry.used = st.clock;
+            Some(entry.members.clone())
+        })
     }
-}
-pub(crate) unsafe fn sift_f2s_probe_cache_put(
-    rel: *mut HostRel,
-    ix: *mut sift_abi::HostRel,
-    a_att: i16,
-    b_att: i16,
-    key: i64,
-    snap: *const HostSnap,
-    vals: *const i64,
-    n: u32,
-) {
-    unsafe {
-        let mut env = CProbeEnv::default();
-        sift_f2b_hook_probe_env(rel, ix.cast(), snap, &mut env);
-        let limit = sift_cache_limit_bytes();
-        let membytes = (n as usize).max(1) * size_of::<i64>();
-        let xidbytes = sift_snap_vis_bytes(snap);
-        let bytes = size_of::<OverlayProbeEntry>() + membytes + xidbytes;
-        if !env.is_mvcc || limit == 0 || bytes > limit / 8 || !sift_cache_room(bytes) {
-            return;
-        }
-        let members = if n == 0 || vals.is_null() {
-            Vec::new()
-        } else {
-            sift_pg_base::guard::opt_slice(vals, n as usize).to_vec()
-        };
-        let mut xids = vec![0u32; xidbytes / 4];
-        let xptr = crate::nullable_mut(&mut xids);
-        let vis = sift_snap_vis_copy(snap, xptr);
-        let pk = ProbeKey { relid: env.relid, ix_oid: env.ix_oid, a_att, b_att, key };
-        let need_register = PROBE.with(|c| {
-            let mut st = c.borrow_mut();
-            if !st.registered {
-                st.registered = true;
-                true
-            } else {
-                false
+    pub(crate) fn keep(&self, key: i64, mut members: Vec<i64>) {
+        members.shrink_to_fit();
+        // SAFETY: the snapshot is live, and `xids` has the room that it asks for.
+        let (vis, xids) = unsafe {
+            let xidbytes = sift_snap_vis_bytes(self.snap);
+            let bytes = size_of::<OverlayProbeEntry>() + size_of_val(&members[..]) + xidbytes;
+            if bytes > sift_cache_limit_bytes() / 8 || !sift_cache_room(bytes) {
+                return;
             }
-        });
-        if need_register {
-            let kind = Box::leak(Box::new(CacheKind {
-                name: c"scope_probe_members".as_ptr(),
-                oldest: Some(probe_oldest_cb),
-                evict_one: Some(probe_evict_one_cb),
-                evict_all: Some(probe_evict_all_cb),
-                counts: ptr::null_mut(),
-                bytes: None,
-                ctx: ptr::null_mut(),
-            }));
-            sift_cache_register(kind);
-            sift_f2b_hook_probe_register_syscache();
-        }
+            let mut xids = vec![0u32; xidbytes / 4];
+            (sift_snap_vis_copy(self.snap, crate::nullable_mut(&mut xids)), xids)
+        };
+        register_probe_cache();
+        let env = &self.env;
         PROBE.with(|c| {
-            let mut st = c.borrow_mut();
+            let st = &mut *c.borrow_mut();
             if st.map.len() >= PROBE_CACHE_SLOTS {
-                let victim = st.map.iter().min_by_key(|(_, e)| e.used).map(|(&k, _)| k);
-                if let Some(k) = victim {
-                    st.map.remove(&k);
-                }
+                let oldest = st.map.iter().min_by_key(|(_, e)| e.used).map(|(&k, _)| k);
+                oldest.and_then(|oldest| st.map.remove(&oldest));
             }
             st.clock += 1;
-            let clk = st.clock;
-            st.map.insert(
-                pk,
-                OverlayProbeEntry {
-                    rel_loc: env.rel_loc,
-                    ix_loc: env.ix_loc,
-                    rel_hash: env.rel_hash,
-                    ix_hash: env.ix_hash,
-                    vis,
-                    _xids: xids,
-                    curcid: env.curcid,
-                    cmd_id: env.cmd_id,
-                    nest_level: env.nest_level,
-                    sub_xid: env.sub_xid,
-                    top_xid: env.top_xid,
-                    members,
-                    used: clk,
-                },
-            );
+            let entry = OverlayProbeEntry {
+                rel_loc: env.rel_loc,
+                ix_loc: env.ix_loc,
+                rel_hash: env.rel_hash,
+                ix_hash: env.ix_hash,
+                vis,
+                _xids: xids,
+                curcid: env.curcid,
+                cmd_id: env.cmd_id,
+                nest_level: env.nest_level,
+                sub_xid: env.sub_xid,
+                top_xid: env.top_xid,
+                members,
+                used: st.clock,
+            };
+            st.map.insert(self.key(key), entry);
         });
     }
 }

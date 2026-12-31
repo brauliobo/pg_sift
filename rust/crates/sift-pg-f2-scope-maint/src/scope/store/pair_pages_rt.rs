@@ -2,18 +2,18 @@ use super::hooks_exec2::{sift_rs_f2b_pair_pages_layout, sift_rs_f2b_pair_share_s
 use super::pairs_probe::{sift_rs_f2b_pair_attach, sift_rs_f2b_pair_share};
 #[cfg(feature = "testing")]
 use super::pg_leaf::sift_pg_debug1;
-use super::pg_leaf::{sift_host_current_mcxt, sift_pg_invariant_fail, sift_pg_mcxt_create};
+use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::spool::ScopeSpool;
-use super::v3_rt::sift_pg_v3_load_pairs;
+use super::twohop_rt::load_pairs;
 use crate::c::sift_host_alloc;
 use crate::f2::cube::abi::{SiftScopeMemberSpanC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::{sift_rs_f2a_spm_key_ordinal, sift_spm_first_multi};
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_pair_pages_bsearch;
 use crate::scope::store::delta::rt::sift_pg_mcxt_of;
+use crate::scope::store::pg::probe::pairs_lead;
 use crate::scope::store::pg::{
-    sift_pg_build_pairs_leads, sift_pg_file_close, sift_pg_file_rw, sift_pg_fileset_init_files,
-    sift_pg_fileset_open_files,
+    sift_pg_file_close, sift_pg_file_rw, sift_pg_fileset_init_files, sift_pg_fileset_open_files,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -547,12 +547,12 @@ unsafe fn emit_member_span(p: &mut PPages, sp: SiftScopeMemberSpanC) -> Result<(
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
-    pairs: *mut c_void,
-    keys: *mut c_void,
+/// The map of sorted pairs that have left the memory, in pages of temporary files.
+pub(crate) fn pair_pages(
+    pairs: &mut ScopeSpool<'_>,
     multiset: bool,
-    out: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
+    // SAFETY: the pages are this map's, and it owns their files.
     unsafe {
         let (cx, p_ptr) = alloc_ppages_in_cx(c"scope pair pages")?;
         let p = &mut *p_ptr;
@@ -567,9 +567,11 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
         let pm_raw = crate::f2::scope::store::common::host_palloc(size_of::<SiftScopePairMapC>(), true)?;
         let pm = pm_raw.cast::<SiftScopePairMapC>();
         Phase::PairPages.visit();
-        let spool_next_pair = |sp_ptr: *mut c_void| (*sp_ptr.cast::<ScopeSpool>()).next_pair();
         let mut prev = 0i64;
-        while let Some((key, _id)) = spool_next_pair(keys)? {
+        let Some(keys) = pairs.sorted_keys() else {
+            return Err(sift_host::SiftError::invariant("scope pairs in pages without their keys"));
+        };
+        while let Some((key, _id)) = keys.next_pair()? {
             if p.sref.nkeys == 0 || prev != key {
                 let slot = (p.sref.nkeys as usize) % F2B_FAN;
                 core::ptr::write_unaligned(p.keys.data[0].raw.as_mut_ptr().cast::<i64>().add(slot), key);
@@ -587,7 +589,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
         p.keys.tag.fill(u64::MAX);
         *pm = pview(p);
         let mut sp = SiftScopeMemberSpanC::default();
-        while let Some((id, key)) = spool_next_pair(pairs)? {
+        while let Some((id, key)) = pairs.next_pair()? {
             if p.sref.npairs == 0 || id != sp.id {
                 emit_member_span(p, sp)?;
                 sp = SiftScopeMemberSpanC { id, first: p.sref.npairs, end: p.sref.npairs };
@@ -601,7 +603,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
             let mut ord = -1i32;
             sift_rs_f2a_spm_key_ordinal(&*pm, key, &mut ord)?;
             if ord < 0 {
-                return sift_pg_invariant_fail(c"scope pair missing from key directory".as_ptr());
+                return Err(sift_host::SiftError::invariant("scope pair missing from key directory"));
             }
             let oslot = (p.sref.npairs as usize) % F2B_ORDS_PER_BLK;
             core::ptr::write_unaligned(p.ords.data[0].raw.as_mut_ptr().cast::<u32>().add(oslot), ord as u32);
@@ -644,8 +646,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_pages_run(
         p.mem.tag.fill(u64::MAX);
         p.ords.tag.fill(u64::MAX);
         *pm = pview(p);
-        *out = pm_raw.cast();
-        Ok(())
+        Ok(pm)
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
@@ -665,11 +666,10 @@ pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
     };
     #[cfg(feature = "testing")]
     let before = io();
-    let (mut leads, mut _rt) = (false, 0.0f64);
-    unsafe { sift_pg_build_pairs_leads(heap, ix.cast(), sc.cast(), &mut leads, &mut _rt) }?;
-    let mut pm = ptr::null_mut();
-    unsafe { sift_pg_v3_load_pairs(heap, ix, sc, snap, km, true, &mut pm) }?;
     unsafe {
+        let (heap, ix, sc) = (&*heap, &*ix, &*sc.cast());
+        let (leads, _rt) = pairs_lead(heap, ix, sc)?;
+        let pm = load_pairs(heap, ix, sc, snap, km, true)?;
         (*pm).from_btree = leads;
         #[cfg(feature = "testing")]
         let after = io();

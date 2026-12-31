@@ -1,13 +1,13 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
     ColView, SiftByteRange, SiftCDict, SiftChunk, SiftColPred, SiftConnKeys, SiftConnPred, SiftDerivedLinkHeader,
-    SiftDictPredCache, SiftF2ColMap, SiftF2ScopeCell, SiftF2Store, SiftGranuleView, SiftIxScan, SiftKeyMap,
-    SiftKeyStore, SiftListLookupDecl, SiftPairIter, SiftParBarrier, SiftParLeader, SiftParMember, SiftPart,
-    SiftPartDict, SiftPartTailView, SiftPreaggGroupHdr, SiftPreaggPart, SiftScopeOptions, SiftScopeSpec, SiftU64Set,
+    SiftDictPredCache, SiftF2ColMap, SiftF2ScopeCell, SiftF2Store, SiftGranuleView, SiftKeyMap, SiftKeyStore,
+    SiftListLookupDecl, SiftPairIter, SiftParBarrier, SiftParLeader, SiftParMember, SiftPart, SiftPartDict,
+    SiftPartTailView, SiftPreaggGroupHdr, SiftPreaggPart, SiftScopeOptions, SiftScopeSpec, SiftU64Set,
     SiftVariantExcEntry, SiftXlog,
 };
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
-use sift_pg_sys::pg::{ArrayType, ExprState, ScanKeyData, Tuplesortstate};
+use sift_pg_sys::pg::{ExprState, ScanKeyData, Tuplesortstate};
 #[cfg(feature = "testing")]
 #[inline]
 pub(super) unsafe extern "C" fn sift_f2s_pg_relation_open(
@@ -22,7 +22,6 @@ pub(super) unsafe extern "C" fn sift_f2s_pg_relation_open(
     }
 }
 sift_pg_base::pg_try_status_fns! {
-    pub(super) sift_f2s_pg_try_relation_open(u1: u64, out_p0: *mut *mut HostRel) => *out_p0 = sift_pg_base::pg::externs::try_relation_open(u1 as u32, sift_pg_base::pg::LockMode::NO_LOCK.as_raw());
     pub(super) sift_f2s_pg_index_open(u1: u64, out_p0: *mut *mut HostRel) => *out_p0 = sift_pg_base::pg::server::index_open(u1 as u32, sift_pg_base::abi::consts::ACCESS_SHARE_LOCK);
     pub(super) sift_f2s_pg_pull_var_clause(p0: *const sift_abi::PgNode, out_p1: *mut *mut sift_abi::PgList) => *out_p1 = sift_pg_base::pg::server::pull_var_clause(p0.cast_mut(), 0);
     pub(super) sift_f2s_pg_lappend_int(i0: i64, p0: *mut sift_abi::PgList) => { let slot = p0.cast::<*mut sift_abi::PgList>(); *slot = sift_pg_base::pg::server::lappend_int(*slot, i0 as core::ffi::c_int); };
@@ -60,7 +59,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_scope_has_journal(i0: i64, p0: *mut sift_abi::HostRel, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_scope_relation(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::HostRel, p2: *const SiftScopeSpec, out_i1: *mut i64, out_i2: *mut i64, out_p3: *mut *mut sift_abi::HostRel);
     pub(super) fn sift_f2s_pg_scope_relation_index(p0: *mut sift_abi::HostRel, p1: *mut sift_abi::HostRel, p2: *const SiftScopeSpec, out_i1: *mut i64, out_i2: *mut i64, out_p3: *mut *mut sift_abi::HostRel, out_u1: *mut u64);
-    pub(super) fn sift_f2s_pg_scope_hop_index(i0: i64, p0: *mut sift_abi::HostRel, p1: *mut sift_abi::HostRel, p2: *const SiftScopeSpec, out_i1: *mut i64, out_i2: *mut i64, out_p3: *mut *mut sift_abi::HostRel, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_split_identifier_string(p0: *const core::ffi::c_char, out_p1: *mut *mut sift_abi::PgList, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_is_in_parallel_mode_register_latest_snap(out_p0: *mut *mut HostSnap);
     pub(super) fn sift_f2s_pg_get_latest_snapshot(out_p0: *mut *mut HostSnap);
@@ -131,19 +129,11 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_tuplesort_begin_datum(i0: i64, out_p0: *mut *mut Tuplesortstate);
     pub(super) fn sift_f2s_pg_scope_note_map_sort_put(p0: *mut Tuplesortstate, p1: *const c_void, u1: u64);
     pub(super) fn sift_f2s_pg_tuplesort_getdatum(p0: *mut Tuplesortstate, p1: *mut c_void, out_u1: *mut u64, out_u2: *mut u64);
-    pub(super) fn sift_f2s_pg_ixscan_init2(i0: i64, i1: i64, i2: i64, p0: *mut SiftIxScan, p1: *mut sift_abi::HostRel, p2: *mut sift_abi::HostRel, p3: *mut HostSnap);
-    pub(super) fn sift_f2s_pg_ixscan_rescan(p0: *mut SiftIxScan, p1: *mut ScanKeyData);
-    pub(super) fn sift_f2s_pg_ixscan_next(p0: *mut SiftIxScan, out_u1: *mut u64, out_u2: *mut u64, out_u3: *mut u64, out_u4: *mut u64);
-    pub(super) fn sift_f2s_pg_ixscan_end(p0: *mut SiftIxScan);
     pub(super) fn sift_f2s_pg_scope_key_eq_init(i0: i64, p0: *mut ScanKeyData, u1: u64, u2: u64, u3: u64);
-    pub(super) fn sift_f2s_pg_construct_array(i0: i64, i1: i64, i2: i64, p0: *mut ScanKeyData, p1: *mut u64, u1: u64, u2: u64, out_p2: *mut *mut ArrayType);
     pub(super) fn sift_f2s_pg_scope_key_datum(i0: i64, p0: *mut sift_pg_base::abi::engine::CSiftKeyMap, u1: u64, out_u2: *mut u64);
     pub(super) fn sift_f2s_pg_scope_key_code(p0: *mut sift_pg_base::abi::engine::CSiftKeyMap, u1: u64, u2: u64, out_i0: *mut i64);
     pub(super) fn sift_f2s_pg_transaction_id_precedes(i0: i64, p0: *mut sift_abi::HostRel, u1: u64, u2: u64, out_u4: *mut u64);
     pub(super) fn sift_f2s_pg_f2s_pred_with_nonnull(i0: i64, i1: i64, p0: *mut sift_abi::HostRel, p1: *mut sift_abi::HostRel, p2: *mut sift_abi::HostRel, out_u1: *mut u64);
-    pub(super) fn sift_f2s_pg_ix_att_pos(i0: i64, p0: *mut sift_abi::HostRel, out_i1: *mut i64);
-    pub(super) fn sift_f2s_pg_probe_key(p0: *mut ScanKeyData, u1: u64);
-    pub(super) fn sift_f2s_pg_w5b_key_index(p0: *const ScanKeyData, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_conn_probe_begin_on(i0: i64, p0: *mut sift_abi::HostRel, p1: *mut HostSnap, p2: *mut SiftKeyMap, p3: *mut SiftConnPred, p4: *const i64, p5: *mut c_void, u1: u64, u2: u64, u3: u64);
     pub(super) fn sift_f2s_pg_conn_pred_test(p0: *mut SiftConnPred, p1: *mut sift_abi::HostSlot, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_slot_getattr(i0: i64, i1: i64, p0: *mut sift_abi::HostSlot, out_u1: *mut u64, out_u2: *mut u64, out_u3: *mut u64, out_u4: *mut u64, out_u5: *mut u64);

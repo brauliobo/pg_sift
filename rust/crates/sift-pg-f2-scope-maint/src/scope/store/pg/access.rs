@@ -34,7 +34,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_mem_delete_release(p0: *mut HostMemCtx);
     pub(super) fn sift_f2s_pg_memory_context_alloc_zero(p0: *mut HostMemCtx, p1: *const c_void, p2: *const c_void, u1: u64);
     pub(super) fn sift_f2s_pg_memory_context_delete(p0: *mut HostMemCtx);
-    pub(super) fn sift_f2s_pg_memory_context_reset(p0: *mut HostMemCtx);
     pub(super) fn sift_f2s_pg_memory_context_alloc_huge(u1: u64, u2: u64, out_p0: *mut *mut c_void);
     pub(super) fn sift_f2s_pg_repalloc_huge(p0: *mut c_void, u1: u64, out_p0: *mut *mut c_void);
     pub(super) fn sift_f2s_pg_mem_alloc(p0: *mut sift_abi::HostMemTracker, p1: *mut HostMemCtx, u1: u64, out_p2: *mut *mut c_void);

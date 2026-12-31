@@ -95,8 +95,22 @@ impl OpenRel {
     }
 
     /// Closes the relation and keeps its lock until the transaction ends.
-    pub fn keep_lock(mut self) {
+    pub fn keep_lock(self) {
+        drop(self.locked_to_commit());
+    }
+
+    /// The same open relation, whose lock now stays until the transaction ends.
+    pub fn locked_to_commit(mut self) -> Self {
         self.unlock = LockMode::NO_LOCK;
+        self
+    }
+
+    /// Takes over a relation that C code has opened, `None` for null. Its lock stays until the transaction ends.
+    ///
+    /// # Safety
+    /// The caller owns one open of the relation and gives it away.
+    pub unsafe fn from_open(rel: *mut HostRel) -> Option<Self> {
+        NonNull::new(rel).map(|rel| Self { rel, unlock: LockMode::NO_LOCK, backend: PhantomData })
     }
 
     /// PostgreSQL raises for a wrong kind after it has opened the relation, which then stays open. Here it is closed.

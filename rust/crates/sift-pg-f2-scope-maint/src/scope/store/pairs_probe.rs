@@ -48,7 +48,6 @@ pub unsafe extern "C" fn sift_f2s_pair_fold(pm: *const sift_abi::handles::SiftSc
 }
 pub(crate) use super::pair_pages_rt::sift_f2b_hook_build_pairs_run as sift_rs_f2b_build_pairs;
 pub(crate) use super::pair_pages_rt::sift_f2b_hook_pair_attach_run as sift_rs_f2b_pair_attach;
-pub(crate) use super::pair_pages_rt::sift_f2b_hook_pair_pages_run as sift_rs_f2b_pair_pages;
 pub(crate) use super::pair_pages_rt::sift_f2b_hook_pair_share_run as sift_rs_f2b_pair_share;
 /* ---- 3. build_fused_par.c ---- */
 pub(crate) unsafe fn sift_rs_f2b_fuse_parts_gen_map(

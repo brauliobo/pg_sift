@@ -505,7 +505,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_mem_allocset_exact_create(void *p0, void *p1, voi
 PG_LEAF(SiftStatus sift_f2s_pg_cache_create_context_in(void *p0, void **out_p2, SiftErrBuf *error), (*out_p2) = sift_cache_create_context_in(CurrentMemoryContext, (const char *) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_mem_delete_release(void *p0, SiftErrBuf *error), sift_mem_delete_release((MemoryContext) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_memory_context_delete(void *p0, SiftErrBuf *error), MemoryContextDelete((MemoryContext) p0);)
-PG_LEAF(SiftStatus sift_f2s_pg_memory_context_reset(void *p0, SiftErrBuf *error), MemoryContextReset((MemoryContext) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_memory_context_alloc_huge(uint64 u1, uint64 u2, void **out_p0, SiftErrBuf *error),
 		void *p = sift_pg_resize_huge(CurrentMemoryContext, NULL, (Size) u1);
 		if (u2 != 0)

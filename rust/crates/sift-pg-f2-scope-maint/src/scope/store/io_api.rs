@@ -1,6 +1,5 @@
 use super::impact_members::{
-    CScopeMemberArrays, CSiftF2MemberRead, CSiftScopeImpactPlan, sift_rs_f2b_am_plan_impact, sift_rs_f2b_key_members,
-    sift_rs_f2b_member_add,
+    CScopeMemberArrays, CSiftScopeImpactPlan, sift_rs_f2b_am_plan_impact, sift_rs_f2b_key_members,
 };
 use super::plan_synopsis::{
     CScopePlanSynopsis, sift_rs_f2b_plan_synopsis_apply, sift_rs_f2b_plan_synopsis_build,
@@ -203,16 +202,6 @@ pub(crate) unsafe fn sift_scope_am_plan_impact(
     unsafe {
         crate::pg_result(index, || sift_rs_f2b_am_plan_impact(heap, base, index, ledger, plan, out, &mut ok));
     }
-    ok
-}
-pub(crate) unsafe fn sift_f2s_member_add(r: *mut CSiftF2MemberRead, member: i64, key: *const i64) -> bool {
-    let mut ok = false;
-    unsafe {
-        pg_global::result(|| {
-            ok = sift_rs_f2b_member_add(r, member, key)?;
-            Ok(())
-        })
-    };
     ok
 }
 pub unsafe extern "C" fn sift_f2s_key_members(

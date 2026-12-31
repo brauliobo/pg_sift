@@ -16,7 +16,7 @@ use super::super::route_reader::{
 };
 use super::super::scan_storage::CSiftScopeStorage;
 use super::super::slot_abi::CPlanSnapshot;
-use super::super::twohop_rt::sift_f2s_probe_edited;
+use super::super::twohop_rt::probe_edited;
 use super::*;
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::SiftScopeGranSourceC;
@@ -380,7 +380,7 @@ pub unsafe fn sift_f2_scope_probe_members(
                 (*p).npair_changed.set(nchanged);
                 (*p).fkeys = keys;
                 (*p).nfkeys = nkeys;
-                edits = sift_f2s_probe_edited(&*p);
+                edits = crate::pg_result_val(rel.cast(), || probe_edited(&*p));
                 if heap != rel.cast() {
                     sift_pg_w4_table_close_nolock(heap.cast());
                 }

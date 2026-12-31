@@ -14,7 +14,7 @@ use super::slot_abi::CPlanSnapshot;
 use super::slot_rt::{sift_f2s_gen_map_find, sift_f2s_gen_map_init, sift_f2s_gen_map_put};
 use super::storage_api::sift_f2s_key_map;
 use super::structs::CScopeParts;
-use super::twohop_rt::{CConnKeysFull, sift_f2s_probe_edited};
+use super::twohop_rt::{CConnKeysFull, probe_edited};
 use super::v3_rt::sift_pg_pairs_multiset;
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC, SiftScopePartMapEntryC};
@@ -570,7 +570,7 @@ pub(crate) unsafe fn sift_f2s_changed_pairs_open(
             p.pair_changed.set(ch.keys);
             p.npair_changed.set(ch.n);
         }
-        let edits = sift_f2s_probe_edited(&mut p);
+        let edits = crate::pg_result_val(p.rel, || probe_edited(&p));
         if edits.is_null() {
             sift_pg_base::guard::free_opt(codes);
             return set_fb(fb, c"no_probe_index");

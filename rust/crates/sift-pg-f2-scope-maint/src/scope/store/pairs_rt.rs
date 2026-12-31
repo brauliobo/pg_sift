@@ -6,7 +6,8 @@ use super::mem_replace::sift_f2s_mem_transient;
 use super::query_rt::sift_pg_over_pairs_array;
 use super::route_reader::sift_rs_f2b_i64_in_sorted;
 use super::structs::CScopeParts;
-use super::v3_rt::{sift_pg_pairs_multiset, sift_pg_v3_load_pairs};
+use super::twohop_rt::{load_pairs, probe_edited, probe_pairs};
+use super::v3_rt::sift_pg_pairs_multiset;
 use crate::c::{sift_host_alloc, sift_host_free};
 use crate::f2::cube::abi::{SiftScopeMemberKeyC, SiftScopeMemberSpanC, SiftScopeOwnersC, SiftScopePairMapC};
 use crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_exact;
@@ -22,10 +23,8 @@ use crate::host::{
 };
 use crate::scope::store::cfg::hooks::sift_rs_f2b_merge_unique_i64;
 use crate::scope::store::delta::rt::{sift_pg_cache_create_cx, sift_pg_cache_room};
-use crate::scope::store::pg::{
-    sift_pg_ed_one_hop_scan, sift_pg_pck2_overlay_pm, sift_pg_rel_oid, sift_pg_v3_all_pair_edits,
-    sift_pg_v3_probe_edited, sift_pg_v3_probe_pairs,
-};
+use crate::scope::store::pg::probe::one_hop::reread_changed;
+use crate::scope::store::pg::{sift_pg_pck2_overlay_pm, sift_pg_rel_oid, sift_pg_v3_all_pair_edits};
 use crate::shared::{SiftCacheSlot, SiftPinCache};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -189,14 +188,10 @@ unsafe fn read_pairs(p: &CScopeParts, pr: &mut bool) -> Result<*mut SiftScopePai
     unsafe {
         let sc = &*p.sc;
         let ow = if sc.owner.is_null() { p.rel } else { sc.owner.cast() };
-        let mut pm = ptr::null_mut();
-        sift_pg_v3_probe_pairs(p.heap, ow, p.sc.cast(), p.snap, p.km, p.fkeys, p.nfkeys, &mut pm)?;
-        *pr = !pm.is_null();
-        if !pm.is_null() {
-            return Ok(pm);
-        }
-        sift_pg_v3_load_pairs(p.heap, ow, p.sc.cast(), p.snap, p.km, false, &mut pm)?;
-        Ok(pm)
+        let (heap, owner, keys) = (&*p.heap, &*ow, opt_slice(p.fkeys, p.nfkeys as usize));
+        let pairs = probe_pairs(heap, owner, sc, p.snap, p.km, keys)?;
+        *pr = !pairs.is_null();
+        if *pr { Ok(pairs) } else { load_pairs(heap, owner, sc, p.snap, p.km, false) }
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_object_pairs_run(
@@ -271,11 +266,9 @@ unsafe fn object_pairs_in_rdr(
             } else if p.nfkeys == 0 || sift_pg_pairs_multiset(ow.cast(), sc.spec.cast()) {
                 read_pairs(p, &mut pr)?
             } else if (*sc.spec).joined.is_null() {
-                let mut out_pm = ptr::null_mut();
-                sift_pg_ed_one_hop_scan(p, cpm, &mut out_pm)?;
-                out_pm
+                reread_changed(p, cpm)?
             } else {
-                let mut lv = sift_pg_v3_probe_edited(p)?;
+                let mut lv = probe_edited(p)?;
                 pr = !lv.is_null();
                 if !pr {
                     lv = read_pairs(p, &mut pr)?;

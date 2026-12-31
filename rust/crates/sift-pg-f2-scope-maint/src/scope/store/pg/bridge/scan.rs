@@ -324,20 +324,3 @@ pub(crate) unsafe fn sift_pg_v3_refresh_write(
         })
     }
 }
-#[inline]
-pub(crate) unsafe fn sift_pg_v3_load_pairs(
-    heap: *mut HostRel,
-    rel: *mut HostRel,
-    cfg: *const c_void,
-    snap: *mut sift_abi::HostSnap,
-    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    build_mode: bool,
-    out: &mut *mut SiftScopePairMapC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *out = ptr::null_mut();
-        crate::scope::store::pg::pg_try_copy(|| {
-            *out = crate::scope::store::twohop_rt::sift_f2s_load_pairs(heap, rel, cfg.cast(), snap, km, build_mode)
-        })
-    }
-}

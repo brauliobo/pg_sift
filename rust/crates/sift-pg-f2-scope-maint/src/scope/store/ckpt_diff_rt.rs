@@ -5,8 +5,7 @@ use super::pg_leaf::{sift_host_current_mcxt, sift_pg_mcxt_create};
 use super::scan_storage::CSiftScopeStorage;
 use super::v3_rt::{
     CReconcileCost, SIFT_SMETA_CODED_MEM, sift_pg_pairs_multiset, sift_pg_pck2_iter_diff_live,
-    sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes, sift_pg_v3_load_pairs,
-    sift_pg_v3_range_resume_start,
+    sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes, sift_pg_v3_range_resume_start,
 };
 use crate::c::sift_host_realloc;
 use crate::f2::cube::abi::{
@@ -159,7 +158,7 @@ pub(crate) unsafe fn sift_f2b_hook_checkpoint_diff_run(
                 sift_rs_f2b_build_pairs(h.cast(), ow.cast(), cfg_ptr.cast(), sn, km, &mut pm)?;
                 out.live = pm.cast();
             } else {
-                sift_pg_v3_load_pairs(h.cast(), ow.cast(), cfg_ptr.cast(), sn, km, false, &mut out.live)?;
+                out.live = super::twohop_rt::load_pairs(&*h.cast(), &*ow.cast(), &*cfg_ptr.cast(), sn, km, false)?;
             }
             sift_pg_pck2_iter_diff_live(
                 old_ptr.cast(),

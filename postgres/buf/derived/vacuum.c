@@ -253,16 +253,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_scope_relation_index(void *p0, void *p1, void *p2
 		(*out_p3) = rel;
 		(*out_i1) = ca;
 		(*out_i2) = cb;)
-PG_LEAF(SiftStatus sift_f2s_pg_scope_hop_index(int64 i0, void *p0, void *p1, void *p2, int64 *out_i1, int64 *out_i2,
-											   void **out_p3, uint64 *out_u1, SiftErrBuf *error),
-		Relation rel = NULL;
-		AttrNumber ca = 0;
-		AttrNumber cb = 0;
-		(*out_u1) = sift_scope_hop_index((Relation) p0, (Relation) p1, (const SiftScopeSpec *) p2, (int) i0, &rel,
-										 &ca, &cb);
-		(*out_p3) = rel;
-		(*out_i1) = ca;
-		(*out_i2) = cb;)
 PG_LEAF(SiftStatus sift_f2s_pg_split_identifier_string(void *p0, void **out_p1, uint64 *out_u1, SiftErrBuf *error),
 		List *out = NIL;
 		(*out_u1) = SplitIdentifierString(pstrdup((const char *) p0), ',', &out);
@@ -590,30 +580,7 @@ PG_LEAF(
 		memcpy(p1, b, sizeof(SiftScopeMapMeasure));
 		memcpy(&(*out_u2), b + sizeof(SiftScopeMapMeasure), sizeof(uint64));
 	})
-PG_LEAF(SiftStatus sift_f2s_pg_ixscan_init2(int64 i0, int64 i1, int64 i2, void *p0, void *p1, void *p2, void *p3,
-											SiftErrBuf *error),
-		sift_ixscan_init2((SiftIxScan *) p0, (Relation) p1, (Relation) p2, (Snapshot) p3, (int) i0, (AttrNumber) i1,
-						  (AttrNumber) i2);)
-PG_LEAF(SiftStatus sift_f2s_pg_ixscan_rescan(void *p0, void *p1, SiftErrBuf *error), sift_ixscan_rescan((SiftIxScan *) p0, (ScanKey) p1);)
-PG_LEAF(SiftStatus sift_f2s_pg_ixscan_next(void *p0, uint64 *out_u1, uint64 *out_u2, uint64 *out_u3, uint64 *out_u4,
-										   SiftErrBuf *error),
-		Datum x = 0;
-		Datum y = 0;
-		bool nx = false;
-		bool ny = false;
-		(*out_u1) = sift_ixscan_next((SiftIxScan *) p0, &x, &nx, &y, &ny);
-		(*out_u2) = (uint64) x;
-		(*out_u3) = (uint64) y;
-		(*out_u4) = (nx ? 1U : 0U) | (ny ? 2U : 0U);)
-PG_LEAF(SiftStatus sift_f2s_pg_ixscan_end(void *p0, SiftErrBuf *error), sift_ixscan_end((SiftIxScan *) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_scope_key_eq_init(int64 i0, void *p0, uint64 u1, uint64 u2, uint64 u3, SiftErrBuf *error), sift_scope_key_eq_init((ScanKey) p0, (AttrNumber) i0, (Oid) u1, (Oid) u2, (Datum) u3);)
-PG_LEAF(SiftStatus sift_f2s_pg_construct_array(int64 i0, int64 i1, int64 i2, void *p0, void *p1, uint64 u1,
-											   uint64 u2, void **out_p2, SiftErrBuf *error),
-		ScanKey sk = (ScanKey) p0;
-		sk->sk_flags = SK_SEARCHARRAY;
-		sk->sk_subtype = (Oid) u1;
-		(*out_p2) = construct_array((Datum *) p1, (int) i0, (Oid) u1, (int) i1, u2 != 0, (char) i2);
-		sk->sk_argument = PointerGetDatum((*out_p2));)
 PG_LEAF(SiftStatus sift_f2s_pg_scope_key_datum(int64 i0, void *p0, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = (uint64) sift_scope_key_datum((Oid) u1, (SiftKeyMap *) p0, i0);)
 PG_LEAF(SiftStatus sift_f2s_pg_scope_key_code(void *p0, uint64 u1, uint64 u2, int64 *out_i0, SiftErrBuf *error), (*out_i0) = sift_scope_key_code((Oid) u1, (SiftKeyMap *) p0, (Datum) u2);)
 PG_LEAF(SiftStatus sift_f2s_pg_transaction_id_precedes(int64 i0, void *p0, uint64 u1, uint64 u2, uint64 *out_u4,
@@ -632,9 +599,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_f2s_pred_with_nonnull(int64 i0, int64 i1, void *p
 		(*out_u1) = predicate_implied_by(ap, bp, false) && predicate_implied_by(bp, ap, false);
 		list_free_deep(ap);
 		list_free_deep(bp);)
-PG_LEAF(SiftStatus sift_f2s_pg_ix_att_pos(int64 i0, void *p0, int64 *out_i1, SiftErrBuf *error), (*out_i1) = sift_ix_att_pos((Relation) p0, (AttrNumber) i0);)
-PG_LEAF(SiftStatus sift_f2s_pg_probe_key(void *p0, uint64 u1, SiftErrBuf *error), ((ScanKey) p0)->sk_argument = (Datum) u1;)
-PG_LEAF(SiftStatus sift_f2s_pg_w5b_key_index(void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = ((const ScanKeyData *) p0)->sk_func.fn_oid;)
 PG_LEAF(SiftStatus sift_f2s_pg_conn_probe_begin_on(int64 i0, void *p0, void *p1, void *p2, void *p3, void *p4,
 												   void *p5, uint64 u1, uint64 u2, uint64 u3, SiftErrBuf *error),
 		SiftConnProbe *pr = sift_conn_probe_begin_on(CurrentMemoryContext, (Relation) p0, (Oid) u1, (AttrNumber) i0,

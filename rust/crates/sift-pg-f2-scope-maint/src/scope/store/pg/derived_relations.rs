@@ -1,14 +1,14 @@
 use super::{call_host_out, storage};
 use crate::scope::store::abi::{CDerivedLedger, CDerivedLinkHeader, CDerivedRecord};
-use crate::scope::store::cfg::structs::{CF2Store, CScopeKeyDecl, CScopeMapMeasures};
+use crate::scope::store::cfg::structs::{CF2Store, CScopeMapMeasures};
 use crate::scope::store::open::CScopeLayoutFull;
 use crate::scope::store::slot_abi::CPlanSnapshot;
 use crate::scope::store::types::CSourcePage;
 use crate::shared::CSiftPartitionEntry;
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CSiftGranuleDesc;
-use sift_abi::{HostRel, SiftStatus};
 use sift_f2_manifest::wire::SiftColMetaPageData;
 pub(crate) unsafe fn sift_pg_derived_ledger_write_below<L>(
     ix: *mut sift_abi::HostRel,
@@ -198,60 +198,7 @@ pub(crate) unsafe fn sift_pg_w5b_scope_changed<K>(
     *why_out = result_i1 as i32;
     Ok(())
 }
-unsafe fn scope_rel_or_hop_index(
-    sub: u64,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    spec: *const CScopeKeyDecl,
-    hop: i32,
-    rel_out: &mut *mut HostRel,
-    a_out: &mut i16,
-    b_out: &mut i16,
-    btree_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_i1: i64 = 0;
-        let mut a_i2: i64 = 0;
-        let mut a_p3 = core::ptr::null_mut();
-        let mut a_u1: u64 = 0;
-        let st = unsafe {
-            match sub {
-                13 => storage::sift_f2s_pg_scope_relation_index(
-                    heap.cast(),
-                    index.cast(),
-                    spec.cast(),
-                    &raw mut a_i1,
-                    &raw mut a_i2,
-                    &raw mut a_p3,
-                    &raw mut a_u1,
-                    err,
-                ),
-                14 => storage::sift_f2s_pg_scope_hop_index(
-                    i64::from(hop),
-                    heap.cast(),
-                    index.cast(),
-                    spec.cast(),
-                    &raw mut a_i1,
-                    &raw mut a_i2,
-                    &raw mut a_p3,
-                    &raw mut a_u1,
-                    err,
-                ),
-                _ => SiftStatus::ErrInvalidParam,
-            }
-        };
-
-        *rel_out = a_p3.cast();
-        *a_out = a_i1 as i16;
-        *b_out = a_i2 as i16;
-        *btree_out = a_u1 as u32;
-
-        st
-    })
-}
 sift_pg_base::pg_plain_fns! {
-    pub(crate) sift_pg_w5b_rel_index(heap: *mut HostRel, index: *mut HostRel, spec: *const CScopeKeyDecl, rel_out: &mut *mut HostRel, m_out: &mut i16, k_out: &mut i16, btree_out: &mut u32) -> Result<(), sift_host::SiftError> => scope_rel_or_hop_index(13, heap, index, spec, 0, rel_out, &mut *(m_out), k_out, btree_out,);
-    pub(crate) sift_pg_w5b_hop_index(heap: *mut HostRel, index: *mut HostRel, spec: *const CScopeKeyDecl, hop: i32, rel_out: &mut *mut HostRel, a_out: &mut i16, b_out: &mut i16, btree_out: &mut u32) -> Result<(), sift_host::SiftError> => scope_rel_or_hop_index(14, heap, index, spec, hop, rel_out, &mut *(a_out), b_out, btree_out,);
     pub(crate) sift_pg_list_append_int(list: *mut *mut sift_abi::PgList, val: i32) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_lappend_int(i64::from(val), list.cast(), err) });
     pub(crate) sift_pg_list_append_ptr(list: *mut *mut sift_abi::PgList, ptr: *mut u8) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_lappend(list.cast(), ptr.cast(), err) });
 }

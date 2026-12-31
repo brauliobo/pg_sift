@@ -9,8 +9,7 @@ use crate::scope::store::dims::lin_rt::sift_pg_gen_map_find;
 use crate::scope::store::lineage::remap::CScopeGenerationRunV3;
 pub(crate) use crate::scope::store::pg::{
     sift_pg_mem_delete_release, sift_pg_partentry_at_watermark, sift_pg_pck2_iter_diff_live,
-    sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes, sift_pg_v3_load_pairs,
-    sift_pg_v3_range_resume_start,
+    sift_pg_reconcile_should_rebuild, sift_pg_v3_checkpoint_changes, sift_pg_v3_range_resume_start,
 };
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::types::{

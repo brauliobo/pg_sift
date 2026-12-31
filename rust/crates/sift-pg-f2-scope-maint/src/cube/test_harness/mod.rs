@@ -6,11 +6,16 @@ use super::abi::{
     SiftScopePairMapC, SiftScopeRollupDefC, SiftScopeRowsC, SiftScopeShapeC, SiftScopeWriteC,
 };
 use super::{empty_section, empty_write, palloc, pfree, stringinfo_new};
+use crate::scope::store::pair_pages_rt::pair_pages;
+use crate::scope::store::spool::{SpoolMemory, Spooled};
 use core::ffi::{c_char, c_void};
 use core::fmt::Write as _;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
-unsafe fn sift_f2a_test_probed_pairmap(pairs: *const SiftScopeMemberKeyC, n: u32) -> *mut SiftScopePairMapC {
+unsafe fn sift_f2a_test_probed_pairmap(
+    pairs: *const SiftScopeMemberKeyC,
+    n: u32,
+) -> Result<*mut SiftScopePairMapC, sift_host::SiftError> {
     unsafe {
         let mut cx = ptr::null_mut();
         let _ = super::abi::sift_f2a_allocset_exact_create(
@@ -20,15 +25,15 @@ unsafe fn sift_f2a_test_probed_pairmap(pairs: *const SiftScopeMemberKeyC, n: u32
         );
         let mut mem: sift_pg_base::abi::engine::CMemTracker = FromZeros::new_zeroed();
         crate::host::sift_mem_init_sub(&raw mut mem, c"scope probe test".as_ptr(), cx, true, 32 * 1024);
-        let rows = crate::f2::scope::store::cow::api::sift_scope_spool_new((&raw mut mem).cast(), 1);
-        for &p in sift_pg_base::guard::opt_slice(pairs, n as usize) {
-            crate::f2::scope::store::cow::api::sift_scope_spool_put(rows, p.member, p.key);
+        let mut rows = SpoolMemory::from_raw(&raw mut mem).spool(Spooled::PairsAndKeys)?;
+        for p in sift_pg_base::guard::opt_slice(pairs, n as usize) {
+            rows.put(p.member, p.key)?;
         }
-        let keys = crate::f2::scope::store::cow::api::sift_scope_spool_sort(rows);
-        let pm = crate::f2::scope::store::storage_api::sift_f2s_pair_pages(rows.cast(), keys.cast(), false);
-        crate::f2::scope::store::spool::sift_scope_spool_free(rows);
+        rows.sort()?;
+        let map = pair_pages(&mut rows, false);
+        drop(rows);
         crate::host::sift_mem_end(&raw mut mem);
-        pm.cast()
+        map
     }
 }
 pub(super) struct Rng {
@@ -282,7 +287,7 @@ fn scenario_probed(t: &mut TCheck) {
         let pg_pairs = palloc(N * core::mem::size_of::<SiftScopeMemberKeyC>(), false).cast::<SiftScopeMemberKeyC>();
         sift_pg_base::guard::copy_opt(pairs.as_ptr(), pg_pairs, N);
         let held = super::pairmap::sift_spm_build(pg_pairs, N as u64, false);
-        let probed = sift_f2a_test_probed_pairmap(pairs.as_ptr(), N as u32);
+        let probed = crate::pg_result_val(ptr::null_mut(), || sift_f2a_test_probed_pairmap(pairs.as_ptr(), N as u32));
         for member in -5i64..2200 {
             let (mut lo, mut hi, mut has) = (0u64, 0u64, false);
             let (mut plo, mut phi, mut phas) = (0u64, 0u64, false);

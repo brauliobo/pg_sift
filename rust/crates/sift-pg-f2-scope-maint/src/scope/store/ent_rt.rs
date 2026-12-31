@@ -18,7 +18,7 @@ use super::slot_rt::{
 };
 use super::storage_api::sift_f2s_object_pairs;
 use super::structs::{CScopeExcl, CScopeParts, CScopeSlot};
-use super::v3_rt::sift_pg_v3_load_pairs;
+use super::twohop_rt::load_pairs;
 pub(crate) use crate::f2::consts::SIFT_F2S_NEED_TIME;
 use crate::f2::cube::abi::{SiftScopeNeedMaskC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_owns_key;
@@ -119,7 +119,8 @@ pub(crate) unsafe fn parts_pairs(p: &CScopeParts) -> *mut SiftScopePairMapC {
                     if snap.is_null() {
                         sift_pg_w5a_latest_snap(&mut snap)?;
                     }
-                    sift_pg_v3_load_pairs(p.heap, owner.cast(), p.sc.cast(), snap, p.km, false, &mut out_pm)
+                    out_pm = load_pairs(&*p.heap, &*owner.cast(), sc, snap, p.km, false)?;
+                    Ok(())
                 });
                 drop(_mcxt);
             }

@@ -343,15 +343,15 @@ impl RefreshHost for Refresh<'_> {
         if !edits.is_null() {
             // SAFETY: the summary is open and its pairs take over the edits.
             self.pairs = unsafe {
-                pg_try_copy(|| {
-                    let checkpoint = &old.pair_ckpt_v2;
-                    if checkpoint.len > 0 && sift_pck2_exact(checkpoint) {
-                        let (keys, n) = (changed.keys, changed.n);
-                        return sift_pck2_overlay_pairmap(checkpoint, edits, keys, n, old.hdr.nkeys);
-                    }
+                let checkpoint = &old.pair_ckpt_v2;
+                let (keys, n) = (changed.keys, changed.n);
+                if checkpoint.len > 0 && pg_try_copy(|| sift_pck2_exact(checkpoint))? {
+                    pg_try_copy(|| sift_pck2_overlay_pairmap(checkpoint, edits, keys, n, old.hdr.nkeys))?
+                } else {
                     let multiset = old.hdr.flags & SIFT_SMETA_MULTISET != 0;
-                    sift_f2s_merge_pairs(sift_scope_member_pairmap(old), edits, changed, multiset)
-                })?
+                    let pairs = pg_try_copy(|| sift_scope_member_pairmap(old))?;
+                    sift_f2s_merge_pairs(pairs, &*edits, sift_pg_base::guard::opt_slice(keys, n as usize), multiset)?
+                }
             };
         }
         if !self.pairs.is_null() {

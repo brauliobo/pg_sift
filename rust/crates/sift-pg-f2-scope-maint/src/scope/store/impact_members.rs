@@ -236,31 +236,31 @@ fn member_key_at(keys: &[i64], i: usize) -> i64 {
     MEMBER_PROBES.fetch_add(1, Ordering::Relaxed);
     keys[i]
 }
-pub(crate) unsafe fn sift_f2s_selected_key(r: *const CSiftF2MemberRead, key: i64) -> *const i64 {
+/// The place of a key among the sorted keys of the read.
+pub(crate) unsafe fn sift_f2s_selected_key(r: &CSiftF2MemberRead, key: i64) -> Option<u32> {
     unsafe {
-        let r = &*r;
         let (keys_ptr, nkeys) = (r.keys, r.nkeys as usize);
         if keys_ptr.is_null() || nkeys == 0 {
-            return ptr::null();
+            return None;
         }
         let keys = sift_pg_base::guard::opt_slice(keys_ptr, nkeys);
         let hi = nkeys - 1;
         let first = member_key_at(keys, 0) as u64;
         let offset = (key as u64).wrapping_sub(first);
         if (member_key_at(keys, hi) as u64).wrapping_sub(first) == hi as u64 {
-            return if offset <= hi as u64 { keys_ptr.add(offset as usize) } else { ptr::null() };
+            return (offset <= hi as u64).then_some(offset as u32);
         }
         let lo = sift_host::sort::partition_point_usize(0, hi, |mid| member_key_at(keys, mid) < key);
-        if member_key_at(keys, lo) == key { keys_ptr.add(lo) } else { ptr::null() }
+        (member_key_at(keys, lo) == key).then_some(lo as u32)
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_member_add(
-    r_ptr: *mut CSiftF2MemberRead,
+    r: &mut CSiftF2MemberRead,
     member: i64,
-    key_ptr: *const i64,
+    key: u32,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
-        let (r, key_val) = (&mut *r_ptr, *key_ptr);
+        let key_val = *r.keys.add(key as usize);
         if r.last.weight > 0 && r.last.id == member {
             if r.key == key_val {
                 return Ok(true);
@@ -278,7 +278,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_add(
         if r.last.weight > 0 {
             sift_f2b_hook_spool_write_row(r.rows, &raw const r.last)?;
         }
-        let group = if r.by_key { (key_ptr.offset_from(r.keys)) as u32 } else { 0 };
+        let group = if r.by_key { key } else { 0 };
         r.last = CSiftF2MemberRow { id: member, group, weight: 1 };
         (*r.out.add(group as usize)).n += 1;
         r.key = key_val;
@@ -370,3 +370,5 @@ pub(crate) unsafe fn sift_rs_f2b_key_members(
 sift_pg_base::from_zeros!(CScopeKeyRangeChunk);
 
 sift_pg_base::from_zeros!(CSiftScopeImpactPlan);
+
+sift_pg_base::from_zeros!(CSiftF2MemberRead);

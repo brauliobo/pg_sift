@@ -9,7 +9,7 @@ use super::super::pg::{
 };
 use super::super::slot_meta_rt::sift_f2s_stored_visibility;
 use super::super::storage_api::sift_f2s_object_pairs;
-use super::super::twohop_rt::{sift_f2s_load_pairs, sift_f2s_probe_pairs};
+use super::super::twohop_rt::{load_pairs, probe_pairs};
 use super::Opener;
 use super::layout::{
     key_cube_shape, meta_base_bins, schema_matches_store, sift_f2s_cfg_rings_of, sift_f2s_storage_cfg,
@@ -296,14 +296,12 @@ impl ScopeOpenHost for Opener<'_> {
         let (heap, owner, cfg, read) = (self.heap, self.owner, self.cfg, self.read);
         // SAFETY: the heap and the storage relation are open.
         unsafe {
-            let pairs = pg_try_copy(|| {
-                let (keys, nkeys, km) = (read.keys.as_ptr(), read.request.nkeys, read.key_map);
-                let probed = sift_f2s_probe_pairs(heap, owner, cfg, read.snap, km, keys, nkeys);
-                if probed.is_null() {
-                    return sift_f2s_load_pairs(heap, owner, cfg, read.snap, km, false);
-                }
-                probed
-            })?;
+            let (heap, owner, cfg) = (&*heap, &*owner, &*cfg);
+            let keys = &read.keys[..read.request.nkeys as usize];
+            let mut pairs = probe_pairs(heap, owner, cfg, read.snap, read.key_map, keys)?;
+            if pairs.is_null() {
+                pairs = load_pairs(heap, owner, cfg, read.snap, read.key_map, false)?;
+            }
             (*self.p).pm.set(pairs.cast());
         }
         Ok(())

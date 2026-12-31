@@ -8,16 +8,12 @@ use crate::scope::store::hot_cache::{CSiftDvDeltaKey, CSiftLiveCubeKey, CSiftSla
 use crate::scope::store::hot_cache_mvcc::{
     sift_rs_f2b_dv_delta_put, sift_rs_f2b_live_cube_get, sift_rs_f2b_live_cube_put, sift_rs_f2b_slab_cache_put,
 };
-use crate::scope::store::over::probe_cache::sift_rs_f2b_probe_cache_get;
 use crate::scope::store::pack_open::{CSiftManifestScopeRef, sift_rs_f2b_scope_open_part, sift_rs_f2b_scope_open_ref};
 use crate::scope::store::spill_handoff::{
     CSiftHandoffLen, CSiftHandoffReader, CSiftHandoffWriter, sift_rs_f2b_handoff_finish, sift_rs_f2b_handoff_read,
     sift_rs_f2b_handoff_reader_close, sift_rs_f2b_handoff_reader_open, sift_rs_f2b_handoff_write,
     sift_rs_f2b_lz4r_close, sift_rs_f2b_lz4r_open, sift_rs_f2b_lz4r_read, sift_rs_f2b_lz4w_finish,
     sift_rs_f2b_lz4w_init, sift_rs_f2b_lz4w_write,
-};
-use crate::scope::store::spool::{
-    ScopeSpool, sift_rs_f2b_spool_new, sift_rs_f2b_spool_put, sift_rs_f2b_spool_seek, sift_rs_f2b_spool_sort,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -97,42 +93,7 @@ pub(crate) unsafe extern "C" fn sift_ctree_read(arg: *mut c_void, off: u64, len:
         sift_pg_base::pg::frame::pg_result(rel, || sift_rs_f2b_ctree_read(r, off, len, out));
     }
 }
-/* ---- spool / lz4file / handoff ---- */
-pub(crate) unsafe fn sift_scope_spool_new(mem: *mut u8, kind: i32) -> *mut ScopeSpool {
-    let mut s = ptr::null_mut();
-    unsafe {
-        pg_global::result(|| {
-            s = sift_rs_f2b_spool_new(mem, kind)?;
-            Ok(())
-        })
-    };
-    s
-}
-pub(crate) unsafe fn sift_scope_spool_put(s: *mut ScopeSpool, a: i64, b: i64) {
-    unsafe { pg_global::result(|| sift_rs_f2b_spool_put(s, a, b)) };
-}
-pub(crate) unsafe fn sift_scope_spool_sort(s: *mut ScopeSpool) -> *mut ScopeSpool {
-    let mut k = ptr::null_mut();
-    unsafe { pg_global::result(|| sift_rs_f2b_spool_sort(s, &mut k)) };
-    k
-}
-pub(crate) unsafe fn sift_scope_spool_seek(s: &mut ScopeSpool, row: u64) {
-    unsafe { pg_global::result(|| sift_rs_f2b_spool_seek(&mut *s, row)) };
-}
-pub(crate) unsafe fn sift_scope_spool_next(s: &mut ScopeSpool, a: &mut i64, b: &mut i64) -> bool {
-    let mut has = false;
-    unsafe {
-        pg_global::result(|| {
-            if let Some((member, key)) = (*s).next_pair()? {
-                *a = member;
-                *b = key;
-                has = true;
-            }
-            Ok(())
-        });
-    }
-    has
-}
+/* ---- lz4file / handoff ---- */
 pub(crate) unsafe fn sift_lz4w_init(w: *mut c_void, f: *mut HostBufFile, mcxt: *mut sift_abi::HostMemCtx) {
     unsafe { pg_global::result(|| sift_rs_f2b_lz4w_init(w, f, mcxt)) };
 }
@@ -237,23 +198,4 @@ pub(crate) unsafe fn sift_scope_live_cube_put(
     unsafe {
         crate::pg_try_fn(core::ptr::null_mut(), || sift_rs_f2b_live_cube_put(key, snap, settled, settled_after, cube));
     }
-}
-pub(crate) unsafe fn sift_f2s_probe_cache_get(
-    rel: *mut HostRel,
-    ix: *mut sift_abi::HostRel,
-    a_att: i16,
-    b_att: i16,
-    key: i64,
-    snap: *const HostSnap,
-    vals: &mut *const i64,
-    n: &mut u32,
-    pin: *mut *mut c_void,
-) -> bool {
-    let mut hit = false;
-    unsafe {
-        crate::pg_result(rel, || {
-            sift_rs_f2b_probe_cache_get(rel, ix.cast(), a_att, b_att, key, snap, vals, n, pin, &mut hit)
-        });
-    }
-    hit
 }

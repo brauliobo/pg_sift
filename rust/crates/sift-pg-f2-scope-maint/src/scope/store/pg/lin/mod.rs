@@ -4,7 +4,6 @@ use crate::c::sift_host_free;
 use crate::f2::scope::store::common;
 use crate::host::p_list_free;
 use crate::scope::store::dims::p1::CSiftScopeDimPlan;
-use crate::scope::store::impact_members::CScopeMemberArrays;
 use crate::scope::store::lineage::api;
 use crate::scope::store::pg::host_try_copy;
 use crate::scope::store::pg::phase_stats::{
@@ -19,7 +18,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::{CSiftExtent, CSiftManifestScopeRef};
 use sift_abi::{HostRel, SiftStatus};
-use sift_pg_base::abi::engine;
 use sift_pg_base::guard;
 use sift_pg_col::host::types;
 #[repr(C)]
@@ -28,24 +26,6 @@ pub(crate) struct ScopeLineagePrepared {
     pub(crate) _pad: [u8; 7],
     pub(crate) xform: shared::CSiftTransformPrepared,
 }
-#[repr(C)]
-pub(crate) struct MemberReadFull {
-    pub(crate) mem: crate::scope::store::abi::CMemTracker,
-    pub(crate) out: *mut CScopeMemberArrays,
-    pub(crate) keys: *const i64,
-    pub(crate) nkeys: u32,
-    pub(crate) _pad0: u32,
-    pub(crate) rows: *mut c_void,
-    pub(crate) last: [u64; 2],
-    pub(crate) total: u32,
-    pub(crate) limit: u32,
-    pub(crate) map: *mut engine::CSiftKeyMap,
-    pub(crate) by_key: bool,
-    pub(crate) _pad1: [u8; 7],
-    pub(crate) key: i64,
-}
-sift_pg_base::from_zeros!(MemberReadFull);
-const _: () = assert!(size_of::<MemberReadFull>() == 192);
 #[repr(C)]
 pub(crate) struct LinVisitCtx {
     pub(crate) base: *mut c_void,

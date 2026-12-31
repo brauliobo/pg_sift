@@ -2,7 +2,7 @@ use super::pack_open::CSiftManifestScopeRef;
 use super::pairs_probe::{
     CSiftScopePartMapEntry, sift_rs_f2b_build_pairs, sift_rs_f2b_fuse_par_cleanup, sift_rs_f2b_fuse_par_leader,
     sift_rs_f2b_fuse_par_worker, sift_rs_f2b_fuse_parts_gen_map, sift_rs_f2b_fuse_srcs_close,
-    sift_rs_f2b_fuse_srcs_open, sift_rs_f2b_key_map, sift_rs_f2b_object_pairs, sift_rs_f2b_pair_pages,
+    sift_rs_f2b_fuse_srcs_open, sift_rs_f2b_key_map, sift_rs_f2b_object_pairs,
 };
 use super::scan_storage::{
     CSiftScopeStorage, sift_rs_f2b_capture, sift_rs_f2b_commit_scopes, sift_rs_f2b_commit_scopes_cas,
@@ -38,13 +38,6 @@ pub(crate) unsafe fn sift_f2s_key_map(
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_try_fn(index, || sift_rs_f2b_key_map(heap, index.cast(), spec.cast(), write, &mut ret_val));
-    }
-    ret_val
-}
-pub(crate) unsafe fn sift_f2s_pair_pages(pairs: *mut c_void, keys: *mut c_void, multiset: bool) -> *mut c_void {
-    let mut ret_val = ptr::null_mut();
-    unsafe {
-        crate::pg_try_fn(ptr::null_mut(), || sift_rs_f2b_pair_pages(pairs, keys, multiset, &mut ret_val));
     }
     ret_val
 }

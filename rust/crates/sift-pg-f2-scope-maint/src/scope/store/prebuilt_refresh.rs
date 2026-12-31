@@ -14,7 +14,8 @@ use super::pg_leaf::{
     sift_pg_part_read_sec_bytes, sift_pg_seg_corrupt,
 };
 use super::scan_storage::sift_rs_f2b_write_sections;
-use super::v3_rt::{sift_pg_pairs_multiset, sift_pg_v3_load_pairs};
+use super::twohop_rt::load_pairs;
+use super::v3_rt::sift_pg_pairs_multiset;
 use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopeMetaHeaderC, SiftScopePairMapC, StringInfoDataC};
 use crate::f2::cube::object::sift_rs_f2a_scope_meta_close;
@@ -445,7 +446,7 @@ pub(crate) unsafe fn sift_f2b_hook_validate_one_run(
         let (mut km, mut pm) = (ptr::null_mut(), ptr::null_mut());
         let mut rs = sift_rs_f2b_key_map(heap, rel.cast(), cfg.spec.cast(), true, &mut km);
         if rs.is_ok() {
-            rs = sift_pg_v3_load_pairs(heap, rel, (&raw const cfg).cast(), snap, km, true, &mut pm);
+            rs = load_pairs(&*heap, &*rel, &cfg, snap, km, true).map(|pairs| pm = pairs);
         }
         let (mut dirty, mut nd) = (ptr::null_mut(), 0u32);
         if rs.is_ok() {
