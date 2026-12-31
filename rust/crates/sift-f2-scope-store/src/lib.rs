@@ -110,7 +110,7 @@ pub mod compress {
     use sift_host::{Host, SiftError};
 
     /// Compression codec abstraction automatically implemented for every [`Host`]
-    /// (`CAbiHost`, `ShadowDisk`, `MemHost`, `dyn Host`) as well as lightweight
+    /// (`CAbiHost`, `MemHost`, `dyn Host`) as well as lightweight
     /// pure-Rust test codecs.
     pub trait ScopeCodec {
         fn lz4_compress(&self, src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError>;

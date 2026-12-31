@@ -20,7 +20,6 @@ pub mod page_guard;
 pub mod pg_consts;
 pub mod pg_consts_shared;
 mod report;
-pub mod shadow;
 pub mod shred_wire_types;
 pub mod sift_abi_types;
 pub mod small_str;
@@ -33,11 +32,9 @@ pub use small_str::SmallStr;
 pub use stack_vec::StackVec;
 
 pub use page_guard::{
-    AllocatedExtent, BlockNo, CommitProof, ExtentRange, ExtentReleaser, LeasedPage, MAX_GENERIC_XLOG_PAGES,
-    QuarantinedExtent, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD, SIFT_PAGE_SPECIAL_OFFSET, SIFT_PT_FSM_META,
-    SiftPageValidator, XlogGuard, XlogHandle, XlogImageMode, XlogTx,
+    BlockNo, CommitProof, ExtentRange, MAX_GENERIC_XLOG_PAGES, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_PAYLOAD,
+    SIFT_PAGE_SPECIAL_OFFSET, SIFT_PT_FSM_META, SiftPageValidator, XlogGuard, XlogHandle, XlogImageMode, XlogTx,
 };
-pub use shadow::{BlockOwnerKind, BlockState, ShadowDisk};
 
 /// Typed Rust error variant payload matching `SiftStatus` and `scripts/check/errors.sh` policy.
 ///
@@ -522,7 +519,7 @@ pub trait Host {
     fn xlog_start(&self, _rel: RelHandle) -> Result<XlogHandle, SiftError> {
         Err(SiftError::unsupported(
             "host does not implement generic WAL transactions",
-            "Use ShadowDisk, MemHost, or a WAL-capable Host implementation.",
+            "Use MemHost or a WAL-capable Host implementation.",
         ))
     }
 
@@ -537,7 +534,7 @@ pub trait Host {
     ) -> Result<(), SiftError> {
         Err(SiftError::unsupported(
             "host does not implement generic WAL page staging",
-            "Use ShadowDisk, MemHost, or a WAL-capable Host implementation.",
+            "Use MemHost or a WAL-capable Host implementation.",
         ))
     }
 
@@ -545,7 +542,7 @@ pub trait Host {
     fn xlog_finish(&self, _xlog: XlogHandle) -> Result<u64, SiftError> {
         Err(SiftError::unsupported(
             "host does not implement generic WAL commit",
-            "Use ShadowDisk, MemHost, or a WAL-capable Host implementation.",
+            "Use MemHost or a WAL-capable Host implementation.",
         ))
     }
 

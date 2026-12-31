@@ -1,20 +1,14 @@
-//! Zero-overhead RAII disk-write safety guards, affine extent/block ownership
-//! tokens, and pre-commit in-RAM `PageValidator` hooks.
+//! RAII guards of disk writes and `PageValidator` hooks that run before a commit.
 //!
 //! All types in this module are 100% safe Rust (`#![forbid(unsafe_code)]`) and
 //! enforce storage invariants with zero extra disk reads and zero extra WAL
 //! bytes:
-//! - Affine (non-`Copy`, non-`Clone`, `#[must_use]`) ownership tokens prevent
-//!   extent double-free and uncommitted-extent leaks at compile time.
 //! - `XlogGuard` (`XlogTx`) caps each generic-WAL record at
 //!   [`MAX_GENERIC_XLOG_PAGES`] (4), runs [`PageValidator`] in RAM before
 //!   staging or calling `xlog_finish`, and auto-aborts on `Drop` if uncommitted.
-//! - [`CommitProof`] can only be minted by a successful [`XlogGuard::commit`],
-//!   preventing callers from disarming rollback guards or promoting extents to
-//!   live state without an actual WAL commit.
+//! - [`CommitProof`] can only be minted by a successful [`XlogGuard::commit`].
 
 pub use sift_abi::format::SIFT_PAGE_PAYLOAD;
-mod tokens;
 mod validate;
 mod xlog;
 
@@ -24,10 +18,8 @@ use sift_abi::SIFT_RS_BLCKSZ;
 
 use crate::SiftError;
 
-pub use tokens::{AllocatedExtent, ExtentReleaser, LeasedPage, QuarantinedExtent};
 pub(crate) use validate::PageValidator;
 pub use validate::SiftPageValidator;
-pub(crate) use validate::{page_pd_lower, page_pd_special, page_pd_upper};
 pub use xlog::{XlogGuard, XlogTx};
 
 /// Maximum number of distinct pages allowed in a single PostgreSQL GenericXLog
@@ -67,11 +59,6 @@ impl BlockNo {
     #[inline]
     pub const fn as_u32(self) -> u32 {
         self.0
-    }
-
-    #[inline]
-    pub(crate) const fn as_usize(self) -> usize {
-        self.0 as usize
     }
 
     #[inline]
@@ -175,10 +162,10 @@ pub enum XlogImageMode {
 
 /// Unforgeable proof returned exclusively by [`XlogGuard::commit`].
 ///
-/// Affine (non-`Copy`, non-`Clone`, `#[must_use]`) so callers must consume or
-/// inspect commit evidence when disarming rollback guards or promoting extents.
+/// Affine (non-`Copy`, non-`Clone`, `#[must_use]`) so callers consume or
+/// inspect it.
 #[derive(Debug, Eq, PartialEq)]
-#[must_use = "CommitProof attests a WAL commit and should disarm uncommitted guards"]
+#[must_use = "CommitProof attests a WAL commit"]
 pub struct CommitProof {
     lsn: u64,
     pages_committed: u8,

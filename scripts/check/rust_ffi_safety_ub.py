@@ -205,7 +205,6 @@ def scan_rs_extra_ub(prod, rel, crate, line_of, audit):
     if not (
         rel.endswith("sift-ffi/src/selftest.rs")
         or rel.endswith("sift-host/src/page_guard/xlog.rs")
-        or "/sift-host/src/shadow/" in rel
     ):
         for m in PANIC_CALL_RE.finditer(prod):
             audit["unwrap_expect_panic"].append({

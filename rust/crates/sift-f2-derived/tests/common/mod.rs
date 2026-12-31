@@ -3,8 +3,7 @@ use sift_f2_wire::caps::{SIFT_DERIVED_GRANULE_PAYLOAD, SiftDerivedLinkEntry};
 use sift_host::SiftError;
 
 /// Pure-Rust standard LZ4 block compressor/decompressor implementing [`Lz4Codec`]
-/// so Format 2.5 LZ4 V4 leaves and LZ4 `EpochTree` leaves test directly on
-/// `ShadowDisk` & `StandbyView` with real compression and full O(1) lifecycle checks.
+/// so Format 2.5 LZ4 V4 leaves and LZ4 `EpochTree` leaves are tested with real compression.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct PureLz4;
 

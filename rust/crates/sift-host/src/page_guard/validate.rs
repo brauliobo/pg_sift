@@ -65,17 +65,17 @@ impl PageValidator for SiftPageValidator {
 use sift_abi::bytes::read_u16_le;
 
 #[inline]
-pub(crate) fn page_pd_lower(page: &[u8; SIFT_RS_BLCKSZ]) -> u16 {
+fn page_pd_lower(page: &[u8; SIFT_RS_BLCKSZ]) -> u16 {
     read_u16_le(page, 12)
 }
 
 #[inline]
-pub(crate) fn page_pd_upper(page: &[u8; SIFT_RS_BLCKSZ]) -> u16 {
+fn page_pd_upper(page: &[u8; SIFT_RS_BLCKSZ]) -> u16 {
     read_u16_le(page, 14)
 }
 
 #[inline]
-pub(crate) fn page_pd_special(page: &[u8; SIFT_RS_BLCKSZ]) -> u16 {
+fn page_pd_special(page: &[u8; SIFT_RS_BLCKSZ]) -> u16 {
     read_u16_le(page, 16)
 }
 

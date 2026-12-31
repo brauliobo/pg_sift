@@ -19,7 +19,7 @@ use sift_host::{Host, SiftError};
 /// Compression codec abstraction for Format 2.5 V4 leaves and `EpochTree` leaves.
 ///
 /// Automatically implemented for every [`Host`] (e.g. `CAbiHost`), and also
-/// implementable independently for pure-Rust `ShadowDisk` testing.
+/// implementable by a test without a host.
 pub trait Lz4Codec {
     fn lz4_compress(&self, src: &[u8], dst: &mut [u8]) -> Result<usize, SiftError>;
     fn lz4_decompress(&self, src: &[u8], dst: &mut [u8]) -> Result<(), SiftError>;

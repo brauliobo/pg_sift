@@ -78,7 +78,7 @@ pub struct RepackCommit {
 }
 
 /// Host callbacks required by [`repack_lists`] (PG buffer/WAL shims in production,
-/// mock or `ShadowDisk` in unit tests).
+/// a mock in unit tests).
 pub trait RepackHost {
     fn check_interrupts(&self) -> Result<(), SiftError>;
     fn high_water(&self) -> Result<u32, SiftError>;
