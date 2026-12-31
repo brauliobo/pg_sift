@@ -9,6 +9,7 @@ use core::sync::atomic::AtomicU32;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use std::alloc::{Layout, alloc, alloc_zeroed};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
 use sift_pg_table::am::col_opts::{
@@ -125,8 +126,15 @@ unsafe extern "C" fn cur_xid_is_100(xid: u32) -> bool {
     xid == 100
 }
 
+/// The state of a backend belongs to one thread; the harness runs the tests on several.
+fn backend() -> MutexGuard<'static, ()> {
+    static BACKEND: Mutex<()> = Mutex::new(());
+    BACKEND.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[test]
 fn lock_spec_touched_spill_and_mxid() {
+    let _backend = backend();
     let loc = RelFileLocator::new(1663, 10, 42);
     let key = RowLockKey::new(loc, (3u64 << 16) | 7);
     let mut entry = RowLockEntry::for_key(key);
@@ -228,6 +236,7 @@ fn lock_spec_touched_spill_and_mxid() {
 
 #[test]
 fn col_delta_epq_watch_cov_fold_and_foreign() {
+    let _backend = backend();
     let loc = RelFileLocator::new(1663, 10, 99);
     sift_rs_epq_reset_xact();
     let seen = CSiftColDeltaLast { found: true, xid: 55, cid: 3 };
@@ -343,6 +352,7 @@ fn col_delta_epq_watch_cov_fold_and_foreign() {
 /// Compaction freezes the xmin of a settled record. The log of foreign writers drops it like any record older than every snapshot.
 #[test]
 fn foreign_log_drops_frozen_records_at_any_transaction_age() {
+    let _backend = backend();
     let loc = RelFileLocator::new(1663, 10, 78);
     let frozen = CSiftColDeltaEntryHdr {
         part_gen: 10,
@@ -392,6 +402,7 @@ fn foreign_log_drops_frozen_records_at_any_transaction_age() {
 
 #[test]
 fn vm_vac_col_am_wal_and_utility() {
+    let _backend = backend();
     let loc = RelFileLocator::new(1663, 10, 77);
     // VM recycle pool
     let mut pool = CSiftVblkRelPool {
