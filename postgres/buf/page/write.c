@@ -496,12 +496,6 @@ static inline void sift_scope_spill_init(SiftScopeSpill *s, BufFile *file, Memor
 }
 #define PG_LEAF(signature, ...) \
     extern signature; signature { SiftStatus status; SIFT_HOST_TRY(error, status) { __VA_ARGS__ } SIFT_HOST_CATCH(); return status; }
-PG_LEAF(SiftStatus sift_f2s_pg_call_added_cube(int64 i0, void *p0, void *p1, void *p2, void *p3, uint64 *out_u1,
-											   SiftErrBuf *error),
-		bool (*fn)(void *, int64, SiftScopeSpan, SiftScopeCubeAcc *);
-		memcpy(&fn, &p0, sizeof(fn));
-		(*out_u1) = fn(p1, i0, *(const SiftScopeSpan *) p2, (SiftScopeCubeAcc *) p3);)
-PG_LEAF(SiftStatus sift_f2s_pg_owns(int64 i0, int64 i1, void *p0, uint64 *out_u1, SiftErrBuf *error), (*out_u1) = ((SiftF2Scope *) p0)->entity.owns(((SiftF2Scope *) p0)->entity.arg, i0, i1);)
 PG_LEAF(SiftStatus sift_f2s_pg_alloc_set_context_create_internal(void *p0, void *p1, uint64 u1, void **out_p2,
 																 SiftErrBuf *error),
 		(*out_p2) = (u1 != 0 ? AllocSetContextCreateInternal((MemoryContext) p0, (const char *) p1,

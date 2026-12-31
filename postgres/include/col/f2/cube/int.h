@@ -266,7 +266,7 @@ typedef struct SiftLiveCubeKey
 	int32		month_id;
 	SiftScopeNeedMask need;
 } SiftLiveCubeKey;
-#define sift_scope_hot_cache_forget ((void (*)(const RelFileLocator *locator)) sift_vtbl_f2_scope_host_pg[165])
+#define sift_scope_hot_cache_forget ((void (*)(const RelFileLocator *locator)) sift_vtbl_f2_scope_host_pg[160])
 struct SiftScopeMembers;
 extern void sift_f2s_key_members(Relation heap, Relation index, Relation summary, int ord, Snapshot snap, SiftKeyMap *km, const int64 *keys, uint32 nkeys, Oid member_type, bool by_key, struct SiftScopeMembers *out);
 extern bool sift_f2_scoped(Relation rel);
@@ -275,7 +275,7 @@ struct SiftBuildSharedCodecs;
 struct FileSet;
 extern SiftF2ScopeFuse *sift_f2_scope_fuse_begin(Relation heap, Relation index, int nranges, int max_participants);
 extern bool sift_f2_scope_fuse_decide(SiftF2ScopeFuse *fz, const struct SiftBuildSharedCodecs *codecs, int nparticipants);
-#define sift_f2_scope_fuse_share ((void (*)(SiftF2ScopeFuse *fz, void *at, struct FileSet *fs, struct ParallelContext *pcxt)) sift_vtbl_f2_scope_host_pg[34])
+#define sift_f2_scope_fuse_share ((void (*)(SiftF2ScopeFuse *fz, void *at, struct FileSet *fs, struct ParallelContext *pcxt)) sift_vtbl_f2_scope_host_pg[33])
 extern SiftF2ScopeFuse *sift_f2_scope_fuse_attach(Relation heap, Relation index, void *at, struct FileSet *fs, int who);
 extern void sift_f2_scope_fuse_part(SiftF2ScopeFuse *fz, int range, uint64 part_id, const SiftPartDesc *d);
 extern void sift_f2_scope_fuse_flush(SiftF2ScopeFuse *fz);
@@ -285,47 +285,19 @@ extern void sift_f2_scope_fuse_abort(SiftF2ScopeFuse *fz);
 extern void sift_f2_scope_build(Relation heap, Relation rel, uint32 done);
 extern void sift_f2_scope_prebuild(Relation heap, Relation rel, uint32 done);
 extern bool sift_f2_scope_pending(Relation rel, uint32 done);
-#define sift_f2_scope_prebuildable ((bool (*)(Relation rel)) sift_vtbl_f2_scope_host_pg[38])
+#define sift_f2_scope_prebuildable ((bool (*)(Relation rel)) sift_vtbl_f2_scope_host_pg[35])
 extern bool sift_f2_scope_validate(Relation heap, Relation rel);
-#define sift_f2_scope_request_refresh ((bool (*)(Relation rel)) sift_vtbl_f2_scope_host_pg[39])
+#define sift_f2_scope_request_refresh ((bool (*)(Relation rel)) sift_vtbl_f2_scope_host_pg[36])
 extern void sift_f2_scope_move(Relation rel, int ord);
 extern bool sift_f2_scope_move_tail(Relation rel, int ord, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto);
 extern bool sift_f2_scope_move_chunk(Relation rel, int ord, uint32 slot, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto, const SiftExtent *root_to, int nroot_to);
-#define sift_scope_part_blocks ((SiftExtent *(*)(Relation rel, const SiftPart *part, const SiftPart *keep, bool owned_only, int *n)) sift_vtbl_f2_scope_host_pg[174])
+#define sift_scope_part_blocks ((SiftExtent *(*)(Relation rel, const SiftPart *part, const SiftPart *keep, bool owned_only, int *n)) sift_vtbl_f2_scope_host_pg[169])
 extern bool sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
 #ifdef SIFT_TESTING
 extern bool sift_test_absorb_live_row;
 #endif
 typedef struct SiftF2Scope SiftF2Scope;
-struct SiftF2Scope
-{
-	const bool *patched_leaves;
-	Relation    summary;
-	Relation	rel;
-	MemoryContext cx;
-	int			ord;
-	SiftScopeMeta meta;
-	int64	   *changed;		/* the members whose pairs changed since the summary for the keys the read asked for, ascending, each a member the keys may have gained or lost (f2_scope_delta.c) */
-	uint32		nchanged;
-	SiftScopeEntity entity;
-	SiftScopeGranSource source;	/* the zones and rows of the granules of the entity parts, for a read that looks for the granules of some members */
-	Snapshot	snap;
-	uint64		max_part_gen;
-	Relation	heap;			/* the table of the index, rel itself for a table */
-	int			member_leaf;	/* the leaf of the member of the pairs */
-	int			dset_filter_meas;	/* -1: none, else measure slot filtering dset[1] */
-	int			nrings;			/* the rings of the summary: its time leaf and the order leaves; ring_col[q] is the column of ring q */
-	int			ring_col[SIFT_SCOPE_TOPK_RINGS_CAP];
-};
 extern SiftKeyMap *sift_f2_scope_plan_keymap(Relation rel, Oid summary_oid, int ord);
-extern SiftF2Scope *sift_f2_scope_open_plan(Relation rel, Oid summary_oid, uint64 summary_gen, int ord, Snapshot snap, int excl_col, const int64 *keys,
-											uint32 nkeys, SiftKeyMap *km, SiftMeasMask measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
-											bool distinct, bool complete_maps, bool dim_bins);
-extern SiftF2Scope *sift_f2_scope_open_storage(const SiftScopeStorage *storage, int ord, Snapshot snap, int excl_col, const int64 *keys,
-											uint32 nkeys, SiftKeyMap *km, SiftMeasMask measures, uint32 dim_mask, const List *maps, SiftScopeSpan span,
-											bool distinct, bool complete_maps, bool dim_bins);
-extern SiftScopeNeedMask sift_f2_scope_need(const SiftF2Scope *sc);
-extern int	sift_f2_scope_ring_of(const SiftF2Scope *sc, int col);
 extern bool sift_f2_scope_excl_ok(Relation rel, int ord, int col);
 typedef struct SiftF2ScopeCell
 {
@@ -336,13 +308,6 @@ typedef struct SiftF2ScopeCell
 	bool		isnull;
 	uint8		tag;
 } SiftF2ScopeCell;
-typedef struct SiftF2ScopeAdded
-{
-	int64		time;
-	uint32		src;
-	uint32		g;
-	uint32		row;
-} SiftF2ScopeAdded;
 #ifdef SIFT_TESTING
 #define sift_f2_scope_note_qual ((void (*)(void)) sift_vtbl_f2_scope_host_pg_testing[7])
 extern void sift_f2_scope_note(const char *mode, bool built);
@@ -354,8 +319,6 @@ extern void sift_f2_scope_note(const char *mode, bool built);
 #define SIFT_SCOPE_NOTE_VALIDATED() ((void) 0)
 #define SIFT_SCOPE_NOTE_MAP_SORT_PUT() ((void) 0)
 #endif
-extern void sift_f2_scope_close(SiftF2Scope *sc);
-extern bool sift_f2_scope_rings(SiftF2Scope *sc);
 extern bool sift_f2_scope_current(Relation rel, int ord);
 extern bool sift_f2_scope_current_nowait(Relation rel, int ord, bool *current);
 typedef struct SiftF2ScopeLayout
@@ -419,10 +382,10 @@ typedef struct SiftScopeSort
 	uint32		active;
 	bool		unique;
 } SiftScopeSort;
-#define sift_scpool_init ((void (*)(SiftScopePool *p, MemoryContext mcxt, uint64 limit)) sift_vtbl_f2_scope_host_pg[180])
+#define sift_scpool_init ((void (*)(SiftScopePool *p, MemoryContext mcxt, uint64 limit)) sift_vtbl_f2_scope_host_pg[175])
 extern void sift_scpool_write_cb(void *arg, const void *bytes, uint64 len);
-#define sift_scpool_read ((void (*)(void *arg, uint64 off, uint64 len, void *dst)) sift_vtbl_f2_scope_host_pg[181])
-#define sift_scpool_close ((void (*)(SiftScopePool *p)) sift_vtbl_f2_scope_host_pg[179])
+#define sift_scpool_read ((void (*)(void *arg, uint64 off, uint64 len, void *dst)) sift_vtbl_f2_scope_host_pg[176])
+#define sift_scpool_close ((void (*)(SiftScopePool *p)) sift_vtbl_f2_scope_host_pg[174])
 typedef struct SiftScopePartSource
 {
 	uint32		nparts;
@@ -516,15 +479,15 @@ typedef struct SiftRefreshJob
 typedef SiftScopeGranRef (*SiftJoinRefFn) (void *arg, SiftScopeGranRef ref);
 struct SiftOptWriters;
 extern void sift_scope_write_flat(void *arg, const void *bytes, uint64 n);
-#define sift_scope_stream_range ((void (*)(SiftScopeWrite *out, const SiftScopeSection *section, uint64 off, uint64 len)) sift_vtbl_f2_scope_host_pg[175])
+#define sift_scope_stream_range ((void (*)(SiftScopeWrite *out, const SiftScopeSection *section, uint64 off, uint64 len)) sift_vtbl_f2_scope_host_pg[170])
 struct SiftScopeDict;
 extern bool sift_test_scope_force_dense;
 #define sift_dayblock_pack_month ((void (*)(uint32 key_ord, int32 month_id, const SiftScopeDayTable *dt, uint32 start, uint32 nentries, SiftScopeWrite *out, uint64 base, SiftScopeDayBlockEntry *entry)) sift_vtbl_f2_scope_host_pg[1])
 #define sift_dayblock_unpack_to_table ((bool (*)(const char *bytes, const SiftScopeDayBlockEntry *entry, SiftScopeDayTable *dst)) sift_vtbl_f2_scope_host_pg[2])
-#define sift_l1_days_write ((void (*)(const SiftScopeDayTable *days, StringInfo out)) sift_vtbl_f2_scope_host_pg[55])
-#define sift_l1_days_read ((bool (*)(const char *bytes, uint32 len, SiftScopeDayTable *dst)) sift_vtbl_f2_scope_host_pg[54])
-#define sift_l1_excl_write ((void (*)(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months, const SiftScopeDayTable *days, StringInfo out)) sift_vtbl_f2_scope_host_pg[57])
-#define sift_l1_excl_read ((bool (*)(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days)) sift_vtbl_f2_scope_host_pg[56])
+#define sift_l1_days_write ((void (*)(const SiftScopeDayTable *days, StringInfo out)) sift_vtbl_f2_scope_host_pg[50])
+#define sift_l1_days_read ((bool (*)(const char *bytes, uint32 len, SiftScopeDayTable *dst)) sift_vtbl_f2_scope_host_pg[49])
+#define sift_l1_excl_write ((void (*)(const SiftScopeCubeAcc *all, const SiftScopeMonthTable *months, const SiftScopeDayTable *days, StringInfo out)) sift_vtbl_f2_scope_host_pg[52])
+#define sift_l1_excl_read ((bool (*)(const char *bytes, uint32 len, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days)) sift_vtbl_f2_scope_host_pg[51])
 typedef struct SiftEntityMonthAcc SiftEntityMonthAcc;
 #ifdef SIFT_TESTING
 typedef struct SiftScopeProjEmTestStats
@@ -750,15 +713,15 @@ typedef struct SiftMpostAcc
 	MemoryContext mcxt;
 } SiftMpostAcc;
 typedef void (*SiftMpostHitCb) (void *arg, int64 member, uint32 gidx);
-#define sift_mpost_init ((void (*)(SiftMpostAcc *a, MemoryContext mcxt, SiftScopePoolBudget *budget)) sift_vtbl_f2_scope_host_pg[64])
-#define sift_mpost_close ((void (*)(SiftMpostAcc *a)) sift_vtbl_f2_scope_host_pg[61])
-#define sift_mpost_note ((void (*)(SiftMpostAcc *a, uint64 part_id, int64 member, uint32 gidx)) sift_vtbl_f2_scope_host_pg[67])
-#define sift_mpost_finish_ver ((void (*)(SiftMpostAcc *a, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, bool use_v2, SiftScopePool *out_pool, SiftScopeSection *out_sec)) sift_vtbl_f2_scope_host_pg[63])
-#define sift_mpost_finish ((void (*)(SiftMpostAcc *a, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, SiftScopePool *out_pool, SiftScopeSection *out_sec)) sift_vtbl_f2_scope_host_pg[62])
-#define sift_mpost_check ((bool (*)(const SiftScopeSection *s)) sift_vtbl_f2_scope_host_pg[60])
-#define sift_mpost_merge_sources ((bool (*)(const SiftScopeMergeJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec)) sift_vtbl_f2_scope_host_pg[66])
-#define sift_mpost_refresh_merge ((bool (*)(const SiftScopeMeta *old, const SiftScopeMeta *fresh, const SiftRefreshJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec)) sift_vtbl_f2_scope_host_pg[68])
-#define sift_mpost_lookup_parts ((bool (*)(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, const int64 *sorted_members, uint32 nmembers, bool *covered, SiftMpostHitCb cb, void *cb_arg)) sift_vtbl_f2_scope_host_pg[65])
+#define sift_mpost_init ((void (*)(SiftMpostAcc *a, MemoryContext mcxt, SiftScopePoolBudget *budget)) sift_vtbl_f2_scope_host_pg[59])
+#define sift_mpost_close ((void (*)(SiftMpostAcc *a)) sift_vtbl_f2_scope_host_pg[56])
+#define sift_mpost_note ((void (*)(SiftMpostAcc *a, uint64 part_id, int64 member, uint32 gidx)) sift_vtbl_f2_scope_host_pg[62])
+#define sift_mpost_finish_ver ((void (*)(SiftMpostAcc *a, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, bool use_v2, SiftScopePool *out_pool, SiftScopeSection *out_sec)) sift_vtbl_f2_scope_host_pg[58])
+#define sift_mpost_finish ((void (*)(SiftMpostAcc *a, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, SiftScopePool *out_pool, SiftScopeSection *out_sec)) sift_vtbl_f2_scope_host_pg[57])
+#define sift_mpost_check ((bool (*)(const SiftScopeSection *s)) sift_vtbl_f2_scope_host_pg[55])
+#define sift_mpost_merge_sources ((bool (*)(const SiftScopeMergeJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec)) sift_vtbl_f2_scope_host_pg[61])
+#define sift_mpost_refresh_merge ((bool (*)(const SiftScopeMeta *old, const SiftScopeMeta *fresh, const SiftRefreshJob *job, SiftScopePool *out_pool, SiftScopeSection *out_sec)) sift_vtbl_f2_scope_host_pg[63])
+#define sift_mpost_lookup_parts ((bool (*)(const SiftScopeMeta *old, const SiftScopePartMapEntry *parts, const uint64 *part_ids, uint32 nparts, const int64 *sorted_members, uint32 nmembers, bool *covered, SiftMpostHitCb cb, void *cb_arg)) sift_vtbl_f2_scope_host_pg[60])
 #ifdef SIFT_TESTING
 typedef struct SiftScopeOptStreamStats
 {

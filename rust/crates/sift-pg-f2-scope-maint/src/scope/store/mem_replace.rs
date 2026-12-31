@@ -2,6 +2,7 @@
 //! - `src/col/f2/scope/mem.c`
 //! - `src/col/f2/scope/replace.c`
 
+use crate::scope::store::structs::ScopeHandle;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -15,9 +16,10 @@ use super::mem_repl_rt::{
     sift_f2b_hook_cfg_mem, sift_f2b_hook_keymap_bytes, sift_f2b_hook_keystore_word_codes,
     sift_f2b_hook_mem_code_lookup, sift_f2b_hook_mem_hold_open, sift_f2b_hook_mem_leaf, sift_f2b_hook_mem_log_cache,
     sift_f2b_hook_mem_open_init, sift_f2b_hook_mem_read_strs, sift_f2b_hook_mem_release_close,
-    sift_f2b_hook_mem_slab_cell, sift_f2b_hook_owns_cell_info, sift_f2b_hook_sc_entity_owns,
+    sift_f2b_hook_mem_slab_cell,
 };
 use crate::host::{sift_keymap_transient_n, sift_member_hash_bytes};
+use crate::scope::store::cfg::structs::CScopeCfgFull;
 use crate::scope::store::over::core::CSiftF2ScopeCell;
 
 const MEM_STR_CACHE_SIZE: usize = 256;
@@ -62,7 +64,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
     heap: *mut HostRel,
     index: *mut HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
-    sc: *const c_void,
+    sc: *const CScopeCfgFull,
     write: bool,
     out: &mut *mut CSiftF2Mem,
 ) -> Result<(), SiftError> {
@@ -70,16 +72,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
         let mut map = ptr::null_mut();
         let mut store_oid = 0u32;
         let mut ok = false;
-        sift_f2b_hook_mem_open_init(
-            heap,
-            index,
-            store.cast(),
-            sc.cast(),
-            write,
-            &raw mut map,
-            &raw mut store_oid,
-            &mut ok,
-        )?;
+        sift_f2b_hook_mem_open_init(heap, index, store.cast(), sc, write, &raw mut map, &raw mut store_oid, &mut ok)?;
         if !ok {
             *out = ptr::null_mut();
             return Ok(());
@@ -239,7 +232,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
 }
 
 fn translate_stored_st(
-    sc: *const c_void,
+    sc: *const CScopeCfgFull,
     words: *const i64,
     nwords: u32,
     changed: &mut *mut i64,
@@ -248,7 +241,7 @@ fn translate_stored_st(
     all_stored: &mut bool,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mem = sift_f2b_hook_cfg_mem(sc.cast());
+        let mem = sift_f2b_hook_cfg_mem(sc);
         if mem.is_null() || nwords == 0 {
             *all_stored = true;
             return Ok(true);
@@ -311,7 +304,7 @@ fn translate_stored_st(
 }
 
 fn translate_transient_st(
-    sc: *const c_void,
+    sc: *const CScopeCfgFull,
     words: *const i64,
     nwords: u32,
     changed: *mut *mut i64,
@@ -319,7 +312,7 @@ fn translate_transient_st(
     limit: u32,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mem = sift_f2b_hook_cfg_mem(sc.cast());
+        let mem = sift_f2b_hook_cfg_mem(sc);
         if mem.is_null() || nwords == 0 {
             return Ok(true);
         }
@@ -401,7 +394,7 @@ fn translate_transient_st(
 
 /// Replaces `sift_f2s_mem_translate_stored` (`src/col/f2/scope/mem.c`).
 pub(crate) fn sift_rs_f2b_mem_translate_stored(
-    sc: *const c_void,
+    sc: *const CScopeCfgFull,
     words: *const i64,
     nwords: u32,
     changed: &mut *mut i64,
@@ -416,7 +409,7 @@ pub(crate) fn sift_rs_f2b_mem_translate_stored(
 
 /// Replaces `sift_f2s_mem_translate_transient` (`src/col/f2/scope/mem.c`).
 pub(crate) fn sift_rs_f2b_mem_translate_transient(
-    sc: *const c_void,
+    sc: *const CScopeCfgFull,
     words: *const i64,
     nwords: u32,
     changed: &mut *mut i64,
@@ -430,14 +423,14 @@ pub(crate) fn sift_rs_f2b_mem_translate_transient(
 
 /// Replaces `sift_f2s_mem_translate` (`src/col/f2/scope/mem.c`).
 pub(crate) unsafe fn sift_rs_f2b_mem_translate(
-    sc: *const c_void,
+    sc: *const CScopeCfgFull,
     changed: *mut *mut i64,
     nchanged: *mut u32,
     limit: u32,
     ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (mem, words, nwords) = (sift_f2b_hook_cfg_mem(sc.cast()), *changed, *nchanged);
+        let (mem, words, nwords) = (sift_f2b_hook_cfg_mem(sc), *changed, *nchanged);
         if mem.is_null() || nwords == 0 {
             *ok_out = true;
             return Ok(());
@@ -458,7 +451,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_translate(
 
 /// Replaces `sift_f2s_mem_slab` (`src/col/f2/scope/mem.c`).
 pub(crate) unsafe fn sift_rs_f2b_mem_slab(
-    sc: *const c_void,
+    sc: *const CScopeCfgFull,
     rb: *const c_void,
     r: i32,
     member_out: &mut i64,
@@ -470,16 +463,7 @@ pub(crate) unsafe fn sift_rs_f2b_mem_slab(
         let mut str_ptr = ptr::null();
         let mut str_len = 0u32;
         let mut mem = ptr::null_mut();
-        sift_f2b_hook_mem_slab_cell(
-            sc.cast(),
-            rb.cast(),
-            r,
-            &mut is_null,
-            &mut int_val,
-            &mut str_ptr,
-            &mut str_len,
-            &mut mem,
-        );
+        sift_f2b_hook_mem_slab_cell(sc, rb.cast(), r, &mut is_null, &mut int_val, &mut str_ptr, &mut str_len, &mut mem);
         if is_null {
             *ok_out = false;
             return Ok(());
@@ -496,17 +480,11 @@ pub(crate) unsafe fn sift_rs_f2b_mem_slab(
     }
 }
 
-/// Replaces `sift_f2_scope_owns_cell` (`src/col/f2/scope/mem.c`).
-pub unsafe fn sift_rs_f2b_owns_cell(
-    sc: *mut sift_abi::HostScope,
-    cell: &CSiftF2ScopeCell,
-    key: i64,
-    owns_out: &mut bool,
-) -> Result<(), SiftError> {
+/// Whether the member of `cell` has `key`.
+pub fn owns_cell(sc: &ScopeHandle, cell: &CSiftF2ScopeCell, key: i64) -> Result<bool, SiftError> {
     let mut code = cell.i;
     let mut known = !cell.isnull;
-    let mut mem = ptr::null_mut();
-    unsafe { sift_f2b_hook_owns_cell_info(sc.cast(), &mut mem) };
+    let mem: *mut CSiftF2Mem = sc.cfg().mem.cast();
     if known && !mem.is_null() {
         mem_hold_st(mem)?;
         let lu = mem_code_st(mem, cell.s, cell.len);
@@ -516,10 +494,5 @@ pub unsafe fn sift_rs_f2b_owns_cell(
         known = found;
         code = c;
     }
-    let mut owns = false;
-    if known {
-        unsafe { sift_f2b_hook_sc_entity_owns(sc, code, key, &mut owns) }?;
-    }
-    *owns_out = owns;
-    Ok(())
+    if known { sc.owns(code, key) } else { Ok(false) }
 }

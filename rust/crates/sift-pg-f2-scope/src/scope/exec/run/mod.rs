@@ -21,6 +21,7 @@ pub mod topk;
 pub mod topk_fetch;
 pub mod window;
 use crate::f2::scope::common::Datum;
+use crate::f2::scope::common::SIFT_SERVE_DELTA_CUBE;
 use crate::f2::scope::exec::lookup_prep::{sift_f2_scope_lookup_free, sift_rs_scope_lookup_prepare};
 use crate::f2::scope::exec::merge::{
     sift_rs_scope_merge_begin, sift_rs_scope_merge_emit_counted, sift_scope_merge_dset1_meas, sift_scope_merge_free,
@@ -32,14 +33,16 @@ use crate::scope::exec::run::core::{
 use crate::scope::exec::run::exec::{add_row, emit_row, list_cube_run, read_summary};
 use crate::scope::exec::run::pg::{
     css_meta, fallback_reason, list_len, list_nth, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, plan_keymap,
-    rel_close, rel_info, rel_open, release_relation, repeatable_read_state, scope_close, scope_open_summary,
-    scube_free, scube_none, start_memory_tracking, state_tail, tz_is_utc,
+    rel_close, rel_info, rel_open, release_relation, repeatable_read_state, scope_open_summary, scube_free, scube_none,
+    start_memory_tracking, state_tail, tz_is_utc,
 };
+use crate::scope::store::open::OpenScope;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
 use ::core::ffi::c_void;
 use ::core::mem::size_of;
 use ::core::ptr;
-use abi::{ScopeViewBorrowed, SpecView};
+use abi::SpecView;
 use dim_fetch::{collect_active_fks, dim_ext_needed, dim_prepare_common};
 use sift_abi::{HostMemCtx, HostRel, PgCustomScanState, PgExecutorState, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::GRAIN_MONTH;
@@ -60,7 +63,7 @@ struct OpenSource {
     spec: *mut CScopeSpec,
     rel: *mut HostRel,
     km: *mut c_void,
-    sc: *mut sift_abi::HostScope,
+    sc: Option<OpenScope>,
     keys: Vec<i64>,
     kr_vals: Vec<*mut Datum>,
     kr_nulls: Vec<*mut bool>,
@@ -76,7 +79,7 @@ impl Default for OpenSource {
             spec: ptr::null_mut(),
             rel: ptr::null_mut(),
             km: ptr::null_mut(),
-            sc: ptr::null_mut(),
+            sc: None,
             keys: Vec::new(),
             kr_vals: Vec::new(),
             kr_nulls: Vec::new(),
@@ -153,38 +156,28 @@ unsafe fn open_nth_source(
             os.keys = kl.keys;
             os.kr_vals = kl.kr_vals;
             os.kr_nulls = kl.kr_nulls;
-            let sc = scope_open_summary(
-                st.rel,
-                spec_p.cast(),
-                st.km.cast(),
-                cm.snap,
-                span,
-                os.keys.as_ptr(),
-                os.keys.len() as u32,
-            )?;
-            if sc.is_null() {
+            let Some(sc) = scope_open_summary(st.rel, spec, st.km.cast(), cm.snap, span, &os.keys)? else {
                 return Ok(false);
-            }
-            os.sc = sc;
-            if (spec.has_member_cover || (spec.has_member_rel && !spec.list_cube) || spec.has_cover_probe)
-                && !verify_member_cover(
+            };
+            let covered = !(spec.has_member_cover || (spec.has_member_rel && !spec.list_cube) || spec.has_cover_probe)
+                || verify_member_cover(
                     st_ptr,
                     spec,
                     st.rel.cast(),
-                    sc,
+                    &sc,
                     st.km.cast(),
                     cm.snap,
                     st.member_cover.cast(),
                     st.member_cover_type,
                     &os.keys,
                     &mut st.fallback,
-                )?
-            {
-                scope_close(sc);
-                os.sc = ptr::null_mut();
-                return Ok(false);
+                )?;
+            if covered {
+                os.sc = Some(sc);
+            } else {
+                sc.close()?;
             }
-            Ok(true)
+            Ok(covered)
         })();
         crate::host::sift_errctx_pop(&mut ctx);
         res
@@ -198,7 +191,7 @@ unsafe fn read_one_source(
 ) -> Result<bool, SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
-        let sc = os.sc;
+        let Some(open) = os.sc.as_mut() else { return Ok(false) };
         let saved_keys = st.keys_read;
         let mut ctx: sift_pg_base::abi::engine::CErrCtx = FromZeros::new_zeroed();
         let rid = rel_info(os.rel).1;
@@ -211,6 +204,8 @@ unsafe fn read_one_source(
             st.kr_nulls = crate::nullable_mut(&mut os.kr_nulls);
             st.keys_read = 0;
             let sp = &*st.spec;
+            let ring = if sp.topk { open.load_ring(sp.ring_col)? } else { None };
+            let sc: &ScopeHandle = open;
             let mut overflow = false;
             if os.dim_prepared {
                 st.dx = os.dx;
@@ -249,16 +244,15 @@ unsafe fn read_one_source(
             } else {
                 0
             };
-            let mode = crate::f2::scope::store::delta::serve::sift_f2_scope_mode(sc);
+            let mode = if sc.is_delta() { SIFT_SERVE_DELTA_CUBE } else { 0 };
             if mode > st.mode {
                 st.mode = mode;
             }
-            let sv = ScopeViewBorrowed::from_scope(sc);
             let keys_bound = sp.key_given || sp.key_rel;
-            st.nkeys = if keys_bound || sp.topk { os.keys.len() as i64 } else { i64::from(sv.nkeys()) };
+            st.nkeys = if keys_bound || sp.topk { os.keys.len() as i64 } else { i64::from(sc.meta().hdr.nkeys) };
             if overflow && sp.nkey_rel_groups > 0 && !sp.by_key {
                 st.fallback = c"dimension groups exceed the scope limit".as_ptr();
-                st.sc = ptr::null_mut();
+                st.sc = ptr::null();
                 st.keys_read = saved_keys;
                 return Ok(false);
             }
@@ -309,6 +303,7 @@ unsafe fn read_one_source(
                     st.offset,
                     w,
                     &os.keys,
+                    ring,
                     &mut st.vals,
                     &mut st.nulls,
                     &mut st.nrows,
@@ -323,7 +318,7 @@ unsafe fn read_one_source(
                 os.keys_read = st.keys_read;
             }
             st.keys_read = saved_keys;
-            st.sc = ptr::null_mut();
+            st.sc = ptr::null();
             let _ = size_of::<SiftScopeCubeAccC>();
             ok = ok && !st.inexact;
             Ok(ok)
@@ -357,7 +352,7 @@ unsafe fn read_open_sources(
                     st.spec = saved.spec;
                     st.rel = saved.rel;
                     st.km = saved.km;
-                    st.sc = ptr::null_mut();
+                    st.sc = ptr::null();
                     st.merge = ptr::null_mut();
                     st.w_cur = ptr::null();
                     sift_scope_merge_free(merge.cast());
@@ -368,7 +363,7 @@ unsafe fn read_open_sources(
         st.spec = saved.spec;
         st.rel = saved.rel;
         st.km = saved.km;
-        st.sc = ptr::null_mut();
+        st.sc = ptr::null();
         st.merge = ptr::null_mut();
         st.w_cur = w;
         let res = if ok && !merge.is_null() {
@@ -397,19 +392,22 @@ unsafe fn read_open_sources(
     }
 }
 
-unsafe fn close_sources(st_ptr: *mut PgCustomScanState, saved: SavedSource, opened: &mut [OpenSource]) {
+unsafe fn close_sources(
+    st_ptr: *mut PgCustomScanState,
+    saved: SavedSource,
+    opened: &mut [OpenSource],
+) -> Result<(), SiftError> {
     unsafe {
         let st = state_tail(st_ptr);
+        let mut closed = Ok(());
         for os in opened.iter_mut() {
-            if !os.sc.is_null() {
-                if st.from_summary {
-                    let sv = ScopeViewBorrowed::from_scope(os.sc);
-                    if !sv.raw().summary.is_null() {
-                        let _ = release_relation(sv.raw().summary.cast());
-                    }
+            if let Some(sc) = os.sc.take() {
+                if st.from_summary
+                    && let Some(summary) = sc.summary()
+                {
+                    let _ = release_relation(summary.as_ptr().cast());
                 }
-                scope_close(os.sc);
-                os.sc = ptr::null_mut();
+                closed = closed.and(sc.close());
             }
             st.keys_read = st.keys_read.wrapping_add(os.keys_read);
             if !os.rel.is_null() && os.rel != saved.rel {
@@ -419,10 +417,11 @@ unsafe fn close_sources(st_ptr: *mut PgCustomScanState, saved: SavedSource, open
         st.spec = saved.spec;
         st.rel = saved.rel;
         st.km = saved.km;
-        st.sc = ptr::null_mut();
+        st.sc = ptr::null();
         st.merge = ptr::null_mut();
         st.kr_vals = ptr::null_mut();
         st.kr_nulls = ptr::null_mut();
+        closed
     }
 }
 
@@ -539,7 +538,7 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                 st.spec = saved.spec;
                 st.rel = saved.rel;
                 st.km = saved.km;
-                st.sc = ptr::null_mut();
+                st.sc = ptr::null();
                 if run_res.is_ok() && from_summary && spec.nlookups > 0 {
                     match sift_rs_scope_lookup_prepare(st_ptr, spec_p.cast(), &mut st.lookup) {
                         Err(e) => {
@@ -559,13 +558,14 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                         if !(sp.has_dim_usage || sp.nlookups > 0) {
                             continue;
                         }
+                        let Some(sc) = os.sc.as_deref() else { continue };
                         st.spec = os.spec;
                         let use_ext = dim_ext_needed(sp) || st.time_grain != GRAIN_MONTH;
                         os.dim_ext.lookup = st.lookup;
                         match dim_prepare_common(
                             st_ptr,
                             sp,
-                            os.sc,
+                            sc,
                             &mut os.dx,
                             if use_ext { Some(&mut os.dim_ext) } else { None },
                             false,
@@ -609,7 +609,7 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                         }
                     }
                     if run_res.is_ok() && from_summary && spec.gset_flags != 0 {
-                        let first_sc = opened.first().map_or(ptr::null_mut(), |os| os.sc);
+                        let first_sc = opened.first().and_then(|os| os.sc.as_deref());
                         if let Err(e) = gsets::emit_grand_total(st_ptr, spec, first_sc) {
                             run_res = Err(e);
                             from_summary = false;
@@ -621,11 +621,10 @@ unsafe fn scope_run_impl(st_ptr: *mut PgCustomScanState, estate: *mut PgExecutor
                 st.from_summary = from_summary;
                 sift_f2_scope_lookup_free(&mut st.lookup);
                 st.dim_ext.lookup = ptr::null_mut();
-                close_sources(st_ptr, saved, &mut opened[..nopened]);
-                run_res?;
+                run_res.and(close_sources(st_ptr, saved, &mut opened[..nopened]))?;
             } else if from_summary && nscopes == 0 {
                 if spec.gset_flags != 0 {
-                    gsets::emit_grand_total(st_ptr, spec, ptr::null_mut())?;
+                    gsets::emit_grand_total(st_ptr, spec, None)?;
                 } else if SpecView::from_ptr(spec_p).is_some_and(|v| v.is_scalar()) {
                     emit_row(st_ptr, 0, 0, &*scube_none())?;
                 }

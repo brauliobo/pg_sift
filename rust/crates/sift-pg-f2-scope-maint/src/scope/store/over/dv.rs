@@ -5,6 +5,7 @@ use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::over::core::{
     CSiftF2sSink, sift_f2b_hook_scube_free, sift_rs_f2b_rowset_sink, span_empty, span_month, span_union,
 };
+use crate::scope::store::structs::ScopeHandle;
 use crate::scope::store::unnamed::{sift_scope_xs, xs_on};
 use core::ffi::c_void;
 use core::ptr;
@@ -18,6 +19,7 @@ struct GoneGran {
     g: u32,
     rows: Vec<u16>,
 }
+pub(crate) use crate::scope::store::query_rt::sift_f2b_hook_scube_row_count;
 use crate::scope::store::query_rt::{
     sift_f2b_hook_dv_apply_granule, sift_f2b_hook_dv_entry_rows, sift_f2b_hook_dv_gran_id, sift_f2b_hook_dv_info,
     sift_f2b_hook_gone_begin, sift_f2b_hook_gone_cacheable, sift_f2b_hook_gone_excl_keys,
@@ -28,7 +30,6 @@ use crate::scope::store::query_rt::{
     sift_pg_over_granule_gone as sift_f2b_hook_granule_gone,
     sift_pg_over_prime_slots as sift_f2b_hook_gone_prime_batch,
 };
-pub(crate) use crate::scope::store::query_rt::{sift_f2b_hook_sc_parts, sift_f2b_hook_scube_row_count};
 /* ---- 1. over_dv_delta.c ---- */
 pub unsafe fn sift_rs_f2b_dv_entry_rows(e: *const c_void, out: *mut c_void) {
     unsafe { sift_f2b_hook_dv_entry_rows(e.cast(), out.cast()) };
@@ -310,28 +311,24 @@ pub fn sift_rs_f2b_prepare_gone(
     *ok_out = !after.gone_many;
     Ok(())
 }
-pub unsafe fn sift_rs_f2b_prepare_exclusions(
-    sc: *mut sift_abi::HostScope,
-    span: CSiftScopeSpan,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let p = sift_f2b_hook_sc_parts(sc.cast());
-        sift_f2b_hook_gone_set_span(&mut *p, span);
-        let gs = read_gone_state(p);
-        if !gs.any_dirty {
-            sift_f2b_hook_gone_mark_clean(&mut *p);
-            *ok_out = true;
-            return Ok(());
+impl ScopeHandle {
+    /// Reads the rows deleted in `span` that the exclusions of the summary need; false when they are too many.
+    pub fn prepare_exclusions(&self, span: CSiftScopeSpan) -> Result<bool, sift_host::SiftError> {
+        let p = self.parts();
+        // SAFETY: the parts are those of an open scope.
+        unsafe {
+            sift_f2b_hook_gone_set_span(&mut *p, span);
+            let gs = read_gone_state(p);
+            if !gs.any_dirty {
+                sift_f2b_hook_gone_mark_clean(&mut *p);
+                return Ok(true);
+            }
+            if !gs.need_summary_excl || cache_covers_exclusions(p, span)? {
+                return Ok(true);
+            }
+            gone_cover(p, span)?;
+            Ok(!read_gone_state(p).gone_many)
         }
-        if !gs.need_summary_excl || cache_covers_exclusions(p, span)? {
-            *ok_out = true;
-            return Ok(());
-        }
-        gone_cover(p, span)?;
-        let after = read_gone_state(p);
-        *ok_out = !after.gone_many;
-        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2b_gone_sink(

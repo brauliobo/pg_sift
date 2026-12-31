@@ -1,4 +1,4 @@
-use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC, ScopeViewBorrowed};
+use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC};
 use crate::f2::scope::exec::dimension_filter::{DimGroupMeta, PkTableView};
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::abi::{CSiftScopeDimExec, CSiftScopeDimExt};
@@ -11,10 +11,11 @@ use crate::scope::exec::run::pg::{
     scube_free, scube_init, scube_merge,
 };
 use crate::scope::exec::run::time_member::{key_months, read_non_month_grain};
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_char;
 use core::ptr;
-use sift_abi::{HostScope, PgCustomScanState};
+use sift_abi::PgCustomScanState;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 use sift_host::SiftError;
@@ -261,14 +262,13 @@ pub(crate) unsafe fn pg_scope_pk_table_view(ext_p: &CSiftScopeDimExt, j: i32) ->
 
 pub(crate) unsafe fn pg_scope_dim_group_meta(
     sp: &CScopeSpec,
-    sc_p: *const HostScope,
+    sc_p: &ScopeHandle,
     ext_p: *const CSiftScopeDimExt,
     s: i32,
 ) -> DimGroupMeta {
     unsafe {
         let dg = &*sp.dim_groups.add(s as usize);
-        let sv = ScopeViewBorrowed::from_scope(sc_p);
-        let is_dict = sv.meta.is_some_and(|m| m.dim_desc[dg.dim as usize].kind == 1);
+        let is_dict = sc_p.meta().dim_desc[dg.dim as usize].kind == 1;
         let left_join = dg.join >= 0 && (*sp.dim_joins.add(dg.join as usize)).left;
         let (null_val, null_isnull) = if let Some(ex) = ext_p.as_ref() {
             if !ex.groups.is_null() {
@@ -285,7 +285,7 @@ pub(crate) unsafe fn pg_scope_dim_group_meta(
 }
 
 pub(crate) unsafe fn pg_scope_eval_derived_dim(
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     ext: &CSiftScopeDimExt,
     slot: i32,
     keys: *const i64,
@@ -304,7 +304,7 @@ pub(crate) unsafe fn pg_scope_eval_derived_dim(
 
 pub(crate) unsafe fn pg_scope_dim_group_datum(
     sp_p: &CScopeSpec,
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     s: i32,
     gkey: i64,
 ) -> Result<(Datum, bool), SiftError> {
@@ -331,7 +331,7 @@ pub(crate) unsafe fn pg_scope_ext_group_eq(
 
 pub(crate) unsafe fn pg_scope_emit_row_ext(
     sp: &CScopeSpec,
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     ext: Option<&CSiftScopeDimExt>,
     shape: SiftScopeShapeC,
     key: Datum,
@@ -354,7 +354,7 @@ pub(crate) unsafe fn pg_scope_emit_row_ext(
 }
 
 pub(crate) unsafe fn pg_scope_read_non_month_grain(
-    sc: *mut HostScope,
+    sc: &ScopeHandle,
     sp_p: *const CScopeSpec,
     grain: u32,
     root: *const sift_abi::HostPlannerInfo,
@@ -376,7 +376,7 @@ pub(crate) unsafe fn pg_scope_read_non_month_grain(
 }
 
 pub(crate) unsafe fn pg_scope_key_months(
-    sc: *mut HostScope,
+    sc: &ScopeHandle,
     root: *const sift_abi::HostPlannerInfo,
     key: i64,
     q: *const CSiftScopeQueryNeeds,
@@ -399,7 +399,7 @@ pub(crate) unsafe fn pg_scope_key_months(
 }
 
 pub unsafe fn eval_derived_dim(
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     ext: &CSiftScopeDimExt,
     slot: usize,
     keys: *const i64,
@@ -407,11 +407,7 @@ pub unsafe fn eval_derived_dim(
     inexact: &mut bool,
 ) -> Result<(Datum, bool), SiftError> {
     let dd = unsafe { &*ext.derived.add(slot) };
-    let sv = unsafe { ScopeViewBorrowed::from_scope(sc) };
-    let Some(m) = sv.meta else {
-        *inexact = true;
-        return Ok((0, true));
-    };
+    let m = sc.meta();
     let n = dd.ninputs.max(0) as usize;
     unsafe { crate::scope::exec::run::pg::two_slot_op(dd.slot.cast(), -1, 0, 0)? };
     for &inp in unsafe { opt_slice(dd.inputs, n) } {

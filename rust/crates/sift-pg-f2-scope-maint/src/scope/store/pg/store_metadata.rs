@@ -1,4 +1,4 @@
-use crate::scope::store::caches::{CProbeEnv, CSiftScopeSpan};
+use crate::scope::store::caches::CProbeEnv;
 use crate::scope::store::cfg::structs::{CColDef, CF2Store};
 use crate::scope::store::unnamed::CParBgPolicyEnv;
 use crate::shared::CSiftPartTailView;
@@ -516,46 +516,5 @@ pub(crate) unsafe fn sift_pg_call_write_mark_reused(
         let cb: unsafe extern "C" fn(*mut u8, u64, u64, u16) -> bool = crate::cast_fn_ptr(f);
         *ok_out = sift_pg_base::pg::pg_try_call(|| cb(arg.cast(), old_off, len, tag))?;
         Ok(())
-    }
-}
-pub(crate) unsafe fn sift_pg_call_added_cube(
-    fn_ptr: *const c_void,
-    arg: *mut crate::scope::store::structs::CScopeParts,
-    key: i64,
-    span: CSiftScopeSpan,
-    out: *mut c_void,
-    has_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_u1: u64 = 0;
-        unsafe {
-            let st = crate::scope::store::pg::access::sift_f2s_pg_call_added_cube(
-                key,
-                fn_ptr.cast_mut(),
-                arg.cast(),
-                (&raw const span).cast(),
-                out.cast(),
-                &raw mut a_u1,
-                err,
-            );
-            *has_out = a_u1 != 0;
-            st
-        }
-    })
-}
-#[inline]
-pub unsafe fn sift_pg_call_entity_owns(
-    sc: *mut sift_abi::HostScope,
-    code: i64,
-    key: i64,
-    owns: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_u1: u64 = 0;
-            let st = crate::scope::store::pg::access::sift_f2s_pg_owns(code, key, sc, &raw mut a_u1, err);
-            *owns = a_u1 != 0;
-            st
-        })
     }
 }

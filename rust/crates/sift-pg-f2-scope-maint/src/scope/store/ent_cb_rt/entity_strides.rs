@@ -110,7 +110,7 @@ unsafe extern "C" fn ent_part_dirty(arg: *mut c_void, part_gen: u64) -> bool {
         !s.is_null() && sift_f2s_slot_dirty(p, s.cast())
     }
 }
-unsafe extern "C" fn ent_dead_count(arg: *mut c_void, gidx: u32, nrows: *mut u32) -> u32 {
+pub(crate) unsafe extern "C" fn ent_dead_count(arg: *mut c_void, gidx: u32, nrows: *mut u32) -> u32 {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let mut g = 0u32;
@@ -120,7 +120,12 @@ unsafe extern "C" fn ent_dead_count(arg: *mut c_void, gidx: u32, nrows: *mut u32
         sift_f2s_granule_gone(p_ptr, s, g, &mut rows)
     }
 }
-unsafe extern "C" fn ent_dead_rows(arg: *mut c_void, gidx: u32, r_out: *mut CScopeRowsFull, map: *mut *const c_void) {
+pub(crate) unsafe extern "C" fn ent_dead_rows(
+    arg: *mut c_void,
+    gidx: u32,
+    r_out: *mut CScopeRowsFull,
+    map: *mut *const c_void,
+) {
     unsafe {
         let p_ptr = arg.cast::<CScopeParts>();
         let (p, dcx_slot, dr_slot) = (&*p_ptr, (&raw mut (*p_ptr).dcx), (&raw mut (*p_ptr).dead_rows));

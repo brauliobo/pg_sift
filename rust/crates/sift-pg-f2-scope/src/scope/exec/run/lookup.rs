@@ -1,4 +1,4 @@
-use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC, ScopeViewBorrowed};
+use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC};
 use crate::scope::exec::run::abi::CSiftScopeDimExt;
 use crate::scope::exec::run::exec::{emit_lookup_bucket, emit_zero_row};
 use crate::scope::exec::run::pg::{
@@ -6,6 +6,7 @@ use crate::scope::exec::run::pg::{
     pg_mcxt_create, pg_mcxt_delete, scope_dict_text, slot_col, type_ops,
 };
 use crate::scope::exec::run::time_member::read_member;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC};
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -272,12 +273,8 @@ pub(crate) unsafe fn pg_lookup_group_eq(ptr: &LookupPgCtx, s: i32, a: Datum, b: 
     unsafe { eq2_coll(g.eq, g.coll, a, b) }
 }
 
-pub(crate) unsafe fn pg_lookup_dict_text(
-    sc: *const sift_abi::HostScope,
-    code: u32,
-) -> Result<Option<Datum>, SiftError> {
-    let sv = unsafe { ScopeViewBorrowed::from_scope(sc) };
-    unsafe { scope_dict_text(sv.meta_ptr(), code) }
+pub(crate) unsafe fn pg_lookup_dict_text(sc: &ScopeHandle, code: u32) -> Result<Option<Datum>, SiftError> {
+    unsafe { scope_dict_text(sc.meta(), code) }
 }
 
 pub(crate) unsafe fn pg_lookup_emit_zero(
@@ -319,7 +316,7 @@ pub(crate) unsafe fn pg_lookup_emit_bucket(
 }
 
 pub(crate) unsafe fn pg_scope_read_member_cb(
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     sp: &CScopeSpec,
     grain: u32,
     w: &ScopeMonthWindowC,

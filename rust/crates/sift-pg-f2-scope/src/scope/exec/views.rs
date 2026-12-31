@@ -1,13 +1,8 @@
-//! Borrowed boundary views over `CScopeSpec` and `ScopeView` (`HostScope`).
-//!
-//! Centralizes the raw-pointer-to-slice/reference conversions at the C ABI
-//! boundary so internal scope execution modules operate on safe `&[T]` slices
-//! and `Option<&T>` references instead of raw pointer arithmetic.
+//! A borrowed view over the arrays of `CScopeSpec`.
 
 use core::ffi::c_int;
-use core::fmt;
 use core::ops::Deref;
-use core::ptr::{self, NonNull};
+use core::ptr;
 
 use sift_abi::agg::{SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MIN};
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
@@ -16,11 +11,11 @@ use sift_pg_agg_plan::plan::abi::scope::{
     CScopeDimFilter, CScopeDimGroup, CScopeDimJoin, CScopeListCubeFilter, CScopeLookupGroup, CScopeLookupJoin,
 };
 
-use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePartMapEntryC, SiftScopeRowsC};
 use crate::f2::scope::common::{ScopeAggDesc, ScopeDimFilterDesc, ScopeSpecInfo};
 use crate::f2::scope::exec::lookup_prep::{LookupGroupSpec, LookupJoinSpec, SCOPE_LOOKUP_MAX_KEYS};
-use crate::scope::exec::run::abi::{CSiftScopeDimExec, SCOPE_FCLAUSE_DIST_DIM, ScopeView};
-use crate::shared::{CScopeKeyGroup, CScopeSpec, SCOPE_LAYOUT_MEAS, SiftScopeShapeC};
+use crate::scope::exec::run::abi::{CSiftScopeDimExec, SCOPE_FCLAUSE_DIST_DIM};
+use crate::scope::store::structs::ScopeHandle;
+use crate::shared::{CScopeKeyGroup, CScopeSpec, SCOPE_LAYOUT_MEAS};
 
 /// Borrowed safe view over a PostgreSQL `CScopeSpec` plan struct.
 #[derive(Copy, Clone, Debug)]
@@ -172,14 +167,13 @@ impl<'a> ExecScopeSpecView<'a> {
 
     pub fn dim_filter_desc(
         &self,
-        sv: &ScopeViewBorrowed<'_>,
+        sc: &ScopeHandle,
         dx: Option<&CSiftScopeDimExec>,
         f: usize,
     ) -> Option<ScopeDimFilterDesc> {
         const SDFLT_JOIN_KEYS: u8 = 4;
         let flt = self.dim_filters().get(f)?;
         let dx = dx?;
-        let m = sv.meta?;
         // SAFETY: `dx.filters` is allocated with `ndim_filters` entries when non-null.
         let fe = unsafe { sift_pg_base::guard::opt_slice(dx.filters, self.raw.ndim_filters.max(0) as usize).get(f) }?;
         let (jkeys, jnkeys) = if flt.op == SDFLT_JOIN_KEYS && !dx.joins.is_null() && flt.ival >= 0 {
@@ -189,7 +183,7 @@ impl<'a> ExecScopeSpecView<'a> {
         } else {
             (ptr::null(), 0)
         };
-        let kind = m.dim_desc.get(flt.dim as usize).map_or(0, |d| u32::from(d.kind));
+        let kind = sc.meta().dim_desc.get(flt.dim as usize).map_or(0, |d| u32::from(d.kind));
         Some(ScopeDimFilterDesc {
             dim: flt.dim,
             op: flt.op,
@@ -240,7 +234,7 @@ impl<'a> ExecScopeSpecView<'a> {
         false
     }
 
-    pub fn spec_info(&self, sv: Option<&ScopeViewBorrowed<'_>>) -> ScopeSpecInfo {
+    pub fn spec_info(&self, sc: Option<&ScopeHandle>) -> ScopeSpecInfo {
         let sp = self.raw;
         let mut out = ScopeSpecInfo {
             ncols: sp.ncols,
@@ -285,7 +279,7 @@ impl<'a> ExecScopeSpecView<'a> {
             ..ScopeSpecInfo::default()
         };
         out.map_slots[..SCOPE_LAYOUT_MEAS].copy_from_slice(&sp.map_slots);
-        if let Some(m) = sv.and_then(|v| v.meta) {
+        if let Some(m) = sc.map(ScopeHandle::meta) {
             for d in 0..SIFT_SCOPE_DIMS_CAP {
                 out.dim_kinds[d] = u32::from(m.dim_desc[d].kind);
             }
@@ -300,156 +294,5 @@ impl Deref for ExecScopeSpecView<'_> {
     #[inline]
     fn deref(&self) -> &Self::Target {
         self.raw
-    }
-}
-
-/// Borrowed safe view over a PostgreSQL `ScopeView` snapshot.
-#[derive(Copy, Clone)]
-pub struct ScopeViewBorrowed<'a> {
-    raw: ScopeView,
-    pub meta: Option<&'a SiftScopeMetaC>,
-    pub entity: Option<&'a sift_abi::HostScopeEntity>,
-    pub gone: Option<NonNull<u8>>,
-    pub added: Option<NonNull<u8>>,
-    pub added_rows: Option<&'a SiftScopeRowsC>,
-}
-
-impl fmt::Debug for ScopeViewBorrowed<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ScopeViewBorrowed")
-            .field("has_meta", &self.meta.is_some())
-            .field("has_entity", &self.entity.is_some())
-            .field("has_gone", &self.gone.is_some())
-            .field("has_added", &self.added.is_some())
-            .field("nchanged", &self.raw.nchanged)
-            .field("dset_filter_meas", &self.raw.dset_filter_meas)
-            .field("flags", &self.raw.flags)
-            .finish()
-    }
-}
-
-impl<'a> ScopeViewBorrowed<'a> {
-    /// Constructs a borrowed view from a raw `ScopeView` snapshot.
-    ///
-    /// # Safety
-    /// Any non-null pointers inside `raw` must remain valid for `'a`.
-    #[inline]
-    pub unsafe fn from_raw(raw: ScopeView) -> Self {
-        // SAFETY: Caller guarantees non-null pointers in `raw` are valid for `'a`.
-        unsafe {
-            Self {
-                meta: raw.meta.as_ref(),
-                entity: raw.entity.as_ref(),
-                gone: NonNull::new(raw.gone as *mut _),
-                added: NonNull::new(raw.added as *mut _),
-                added_rows: raw.added_rows.cast::<SiftScopeRowsC>().as_ref(),
-                raw,
-            }
-        }
-    }
-
-    /// Queries the host scope handle and returns a borrowed view.
-    ///
-    /// # Safety
-    /// `sc` must be a valid `HostScope` live for `'a`.
-    #[inline]
-    pub unsafe fn from_scope(sc: *const sift_abi::HostScope) -> Self {
-        // SAFETY: Caller guarantees `sc` is valid for `'a`.
-        unsafe { Self::from_raw(crate::scope::exec::run::pg::scope_view(sc)) }
-    }
-
-    #[inline]
-    pub const fn raw(&self) -> &ScopeView {
-        &self.raw
-    }
-
-    #[inline]
-    pub fn parts(&self) -> &'a [SiftScopePartMapEntryC] {
-        let Some(m) = self.meta else {
-            return &[];
-        };
-        // SAFETY: `SiftScopeMetaC` guarantees `parts` has `hdr.nparts` valid entries when non-null.
-        unsafe { sift_pg_base::guard::opt_slice(m.parts, m.hdr.nparts as usize) }
-    }
-
-    #[inline]
-    pub fn changed(&self) -> &'a [i64] {
-        // SAFETY: `ScopeView` guarantees `changed` has `nchanged` valid entries when non-null.
-        unsafe { sift_pg_base::guard::opt_slice(self.raw.changed, self.raw.nchanged as usize) }
-    }
-
-    #[inline]
-    pub const fn has_added(&self) -> bool {
-        self.added.is_some()
-    }
-
-    #[inline]
-    pub const fn has_gone(&self) -> bool {
-        self.gone.is_some()
-    }
-
-    #[inline]
-    pub const fn has_added_cube(&self) -> bool {
-        self.raw.has_added_cube()
-    }
-
-    #[inline]
-    pub const fn has_members_cubes(&self) -> bool {
-        self.raw.has_members_cubes()
-    }
-
-    #[inline]
-    pub const fn has_member_cube(&self) -> bool {
-        self.raw.has_member_cube()
-    }
-
-    #[inline]
-    pub const fn any_dirty(&self) -> bool {
-        self.raw.any_dirty()
-    }
-
-    #[inline]
-    pub const fn need_summary_excl(&self) -> bool {
-        self.raw.need_summary_excl()
-    }
-
-    #[inline]
-    pub fn meta_flags(&self) -> u32 {
-        self.meta.map_or(0, |m| m.hdr.flags)
-    }
-
-    #[inline]
-    pub fn nkeys(&self) -> u32 {
-        self.meta.map_or(0, |m| m.hdr.nkeys)
-    }
-
-    #[inline]
-    pub const fn dset_filter_meas(&self) -> i32 {
-        self.raw.dset_filter_meas
-    }
-
-    #[inline]
-    pub const fn parts_shape(&self) -> SiftScopeShapeC {
-        self.raw.parts_shape
-    }
-
-    #[inline]
-    pub fn meta_ptr(&self) -> *const SiftScopeMetaC {
-        self.raw.meta
-    }
-
-    #[inline]
-    pub const fn nchanged(&self) -> u32 {
-        self.raw.nchanged
-    }
-
-    #[inline]
-    pub const fn parts_ptr(&self) -> *mut crate::scope::store::structs::CScopeParts {
-        self.raw.parts
-    }
-
-    #[inline]
-    pub const fn entity_ptr(&self) -> *const sift_abi::HostScopeEntity {
-        self.raw.entity
     }
 }

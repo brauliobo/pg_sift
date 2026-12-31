@@ -1,5 +1,6 @@
 use crate::c::CAbiHost;
 use crate::f2::scope::common::check_interrupts_rs;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::SCOPE_LAYOUT_LC_STR;
 use sift_f2_agg::scope::exec::{LcAggAccC, LcAggDescC, LcGroupKeyC};
 use sift_f2_agg::scope::list_cube_overlay::{
@@ -11,7 +12,7 @@ use sift_host::SiftError;
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
     st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     reader: &ListCubeReader<S>,
     base_dict: &[Vec<u8>],
     keys: &[i64],
@@ -48,7 +49,7 @@ pub(super) unsafe fn run_list_cube_overlay<S: SlcRangeSource>(
             st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
             return Ok(false);
         };
-        let Some(ov) = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_overlay(
+        let Some(ov) = crate::f2::scope::store::list::cube::list_cube_overlay(
             sc,
             sp.lc_group_idx,
             &eff_keys,

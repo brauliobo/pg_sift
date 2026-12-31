@@ -94,8 +94,8 @@ unsafe fn extract_and_add_rowbuf(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_f2b_hook_list_cube_overlay(
-    sc_ptr: *const ScopeHandle,
+pub unsafe fn list_cube_overlay(
+    sc: &ScopeHandle,
     gi: u8,
     keys: &[i64],
     ranged: bool,
@@ -104,7 +104,6 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
     is_day: bool,
 ) -> Option<ListCubeDeltaOverlay> {
     unsafe {
-        let sc = &*sc_ptr;
         if (sc.meta.hdr.flags & SIFT_SMETA_LIST_CUBE) == 0
             || sc.meta.list_cube.len == 0
             || sc.source.arg.is_null()
@@ -119,7 +118,7 @@ pub unsafe fn sift_f2b_hook_list_cube_overlay(
         }
         let cfg = &*p.sc;
         let mut groups = [CSiftScopeListCubeGroup::default(); SIFT_SLC_MAX_GROUPS];
-        let ng = sift_f2b_hook_list_cube_detect(p.store, p.sc.cast(), groups.as_mut_ptr());
+        let ng = sift_f2b_hook_list_cube_detect(p.store, p.sc, groups.as_mut_ptr());
         if usize::from(gi) >= usize::from(ng) {
             return None;
         }

@@ -1,10 +1,11 @@
-use crate::f2::cube::abi::{SiftScopeDimDescC, SiftScopeMetaC, SiftScopeMonthTableC};
+use crate::f2::cube::abi::{SiftScopeDimDescC, SiftScopeMonthTableC};
 pub use crate::f2::scope::common::SCOPE_FCLAUSE_DIST_NOTNULL;
 use crate::f2::scope::common::SIFT_SCOPE_MEAS_CAP;
 use crate::f2::scope::common::{Datum, Oid, ScopeSpecInfo};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::f2::scope::store::list::meas_exec::CSiftScopeListMeasures;
-pub use crate::scope::exec::views::{ScopeViewBorrowed, SpecView};
+pub use crate::scope::exec::views::SpecView;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::{c_char, c_int, c_void};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
@@ -156,7 +157,7 @@ pub struct CScopeStateTail {
     pub scan_spec: *mut crate::shared::ExecCSiftAggSpec,
     pub inexact: bool,
     pub mode: i32,
-    pub sc: *mut sift_abi::HostScope,
+    pub sc: *const ScopeHandle,
     pub dx: CSiftScopeDimExec,
     pub dim_ext: CSiftScopeDimExt,
     pub lookup: *mut c_void,
@@ -180,51 +181,6 @@ pub struct CScopeStateTail {
     pub member_is_null: bool,
     pub query_cx: *mut c_void,
     pub derived: *mut CSiftScopeDerivedDim,
-}
-#[derive(Copy, Clone, Debug)]
-pub struct ScopeView {
-    pub meta: *const SiftScopeMetaC,
-    pub entity: *const sift_abi::HostScopeEntity,
-    pub parts: *mut crate::scope::store::structs::CScopeParts,
-    pub rel: *mut sift_abi::HostRel,
-    pub summary: *mut c_void,
-    pub heap: *mut sift_abi::HostRel,
-    pub snap: *mut sift_abi::HostSnap,
-    pub changed: *const i64,
-    pub patched_leaves: *const bool,
-    pub added: *const c_void,
-    pub gone: *const c_void,
-    pub bin_cut: *const [f64; 2],
-    pub added_rows: *const c_void,
-    pub added_member: *const i64,
-    pub added_run_first: *const u32,
-    pub parts_shape: SiftScopeShapeC,
-    pub nchanged: u32,
-    pub dset_filter_meas: i32,
-    pub member_leaf: i32,
-    pub flags: u32,
-}
-impl ScopeView {
-    #[inline]
-    pub const fn has_added_cube(&self) -> bool {
-        (self.flags & 1) != 0
-    }
-    #[inline]
-    pub const fn has_members_cubes(&self) -> bool {
-        (self.flags & 2) != 0
-    }
-    #[inline]
-    pub const fn has_member_cube(&self) -> bool {
-        (self.flags & 4) != 0
-    }
-    #[inline]
-    pub const fn any_dirty(&self) -> bool {
-        (self.flags & 8) != 0
-    }
-    #[inline]
-    pub const fn need_summary_excl(&self) -> bool {
-        (self.flags & 16) != 0
-    }
 }
 pub use crate::f2::scope::common::CSiftScopeListCubeGroup;
 pub use sift_pg_f2_storage::host::{CScopeMemberArrays, CSiftScopeStorage};
@@ -266,17 +222,9 @@ pub struct CSiftF2ScopeCfg {
     pub run: *const c_void,
 }
 sift_pg_base::from_zeros!(CSiftF2ScopeCfg);
-pub unsafe fn read_spec_info(sp_p: *const CScopeSpec, sc_p: *const sift_abi::HostScope, out: &mut ScopeSpecInfo) {
-    // SAFETY: Caller guarantees `sp_p` and `sc_p` are valid when non-null.
-    let Some(spec) = (unsafe { SpecView::from_ptr(sp_p) }) else {
-        *out = ScopeSpecInfo::default();
-        return;
-    };
-    let sv = (!sc_p.is_null()).then(|| {
-        // SAFETY: Checked non-null; caller guarantees `sc_p` is valid.
-        unsafe { ScopeViewBorrowed::from_scope(sc_p) }
-    });
-    *out = spec.spec_info(sv.as_ref());
+pub unsafe fn read_spec_info(sp_p: *const CScopeSpec, sc: Option<&ScopeHandle>, out: &mut ScopeSpecInfo) {
+    // SAFETY: the caller guarantees that `sp_p` is valid when non-null.
+    *out = unsafe { SpecView::from_ptr(sp_p) }.map_or_else(ScopeSpecInfo::default, |spec| spec.spec_info(sc));
 }
 #[inline]
 pub unsafe fn flat_need(q_p: *const crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds) -> bool {

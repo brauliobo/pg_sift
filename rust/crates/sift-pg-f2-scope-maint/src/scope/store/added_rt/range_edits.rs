@@ -41,9 +41,8 @@ impl ExtraDsets {
         }
     }
 
-    pub(crate) unsafe fn apply_to(&self, sc_ptr: *const ScopeHandle, out_ptr: *mut SiftScopeCubeAccC) {
+    pub(crate) unsafe fn apply_to(&self, sc: &ScopeHandle, out_ptr: *mut SiftScopeCubeAccC) {
         unsafe {
-            let sc = &*sc_ptr;
             let p = &*sc.entity.arg;
             let out = &mut *out_ptr;
             let nd = (*p.sc).shape.ndsets;
@@ -60,7 +59,7 @@ impl ExtraDsets {
 }
 
 pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
-    sc_ptr: *const ScopeHandle,
+    sc: &ScopeHandle,
     key: i64,
     found_root: bool,
     rb: *const SiftScopeL2RootC,
@@ -71,7 +70,6 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
     unsafe {
         *ed_out = SiftScopeEditC::default();
         *can_range = true;
-        let sc = &*sc_ptr;
         let p = &*sc.entity.arg;
         let (mut ch, mut nch): (*const i64, u32) = (sc.changed.cast_const(), sc.nchanged);
         if !p.key_edits.is_null() && p.nkey_edits > 0 {
@@ -117,7 +115,7 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_classify_edits(
 }
 
 pub(crate) unsafe fn sift_f2b_hook_delta_range_patch_edits(
-    sc_ptr: *const ScopeHandle,
+    sc: &ScopeHandle,
     ed: &SiftScopeEditC,
     q_ptr: *const CSiftScopeQueryNeeds,
     lo: i64,
@@ -140,7 +138,6 @@ pub(crate) unsafe fn sift_f2b_hook_delta_range_patch_edits(
         if all.is_empty() {
             return Ok(());
         }
-        let sc = &*sc_ptr;
         let span = SiftScopeSpanC { lo, hi, all: false, hi_open: false };
         let (cubes, mut has) = fetch_member_cubes((&raw const sc.entity).cast(), &all, span)?;
         let n = all.len();

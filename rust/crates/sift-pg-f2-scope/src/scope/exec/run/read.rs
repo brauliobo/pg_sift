@@ -1,36 +1,35 @@
 use crate::f2::cube::abi::SiftScopeL2RootC;
-use crate::f2::scope::common::{Datum, ScopeAggAccC, ScopeViewBorrowed};
+use crate::f2::scope::common::{Datum, ScopeAggAccC};
 use crate::f2::scope::exec::map_each::EntMonthInfo;
-use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
-use crate::scope::exec::run::abi::{CSiftScopeDimExt, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH, to_f2b_span};
+use crate::f2::scope::store::delta::serve::{CSiftScopeQueryNeeds, key_cube};
+use crate::scope::exec::run::abi::{CSiftScopeDimExt, SIFT_SMETA_EM_DAY_MASKS, SIFT_SMETA_ENTITY_MONTH};
 use crate::scope::exec::run::dim_fetch::{read_cube, window_month_cube};
 use crate::scope::exec::run::exec::{add_row, emit_map_dim_bucket, emit_map_each_group, emit_zero_row};
-use crate::scope::exec::run::pg::{const_lists_equal, scope_key_cube, scope_root_at_or_find, scube_dset_ids};
+use crate::scope::exec::run::pg::{const_lists_equal, scope_root_at_or_find, scube_dset_ids};
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_void;
-use sift_abi::{HostScope, PgCustomScanState};
-use sift_f2_agg::scope::exec_ext::ScopeSpanC;
+use core::ptr;
+use sift_abi::PgCustomScanState;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_f2_cube::shape::SIFT_SCOPE_NO_MONTH;
 use sift_host::SiftError;
 
-pub(crate) unsafe fn pg_scope_window_month_cube(
-    sc: *mut HostScope,
+pub(crate) fn pg_scope_window_month_cube(
+    sc: &ScopeHandle,
     key: i64,
     q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
     mo: i32,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     inexact: &mut bool,
     got: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut inex = *inexact;
-        let res = window_month_cube(sc, key, *q, w, mo, out, &mut inex);
-        *inexact |= inex;
-        *got = res?;
-        Ok(())
-    }
+    let mut inex = *inexact;
+    let res = window_month_cube(sc, key, *q, w, mo, out, &mut inex);
+    *inexact |= inex;
+    *got = res?;
+    Ok(())
 }
 
 pub(crate) unsafe fn pg_scope_add_row_cb(
@@ -43,28 +42,25 @@ pub(crate) unsafe fn pg_scope_add_row_cb(
     unsafe { add_row(arg, cube, key, mo) }
 }
 
-pub(crate) unsafe fn pg_scope_key_cube_all(
-    sc: *mut HostScope,
+pub(crate) fn pg_scope_key_cube_all(
+    sc: &ScopeHandle,
     key: i64,
     q: &CSiftScopeQueryNeeds,
     out: &mut SiftScopeCubeAccC,
     exact: &mut bool,
     got: &mut bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        let mut q2 = *q;
-        q2.month = SIFT_SCOPE_NO_MONTH;
-        let mut ex = false;
-        *got = scope_key_cube(sc, key, &q2, out, &mut ex)?;
-        *exact = ex;
-        Ok(())
-    }
+    let q2 = CSiftScopeQueryNeeds { month: SIFT_SCOPE_NO_MONTH, ..*q };
+    let mut ex = false;
+    *got = key_cube(sc, key, &q2, out, &mut ex)?;
+    *exact = ex;
+    Ok(())
 }
 
 pub(crate) use crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys;
 
 pub(crate) unsafe fn pg_scope_root_at_or_find(
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     by_idx: bool,
     arg: i64,
     scratch: *mut u8,
@@ -82,7 +78,7 @@ pub(crate) unsafe fn pg_scope_root_at_or_find(
 }
 
 pub(crate) unsafe fn pg_scope_read_cube_cb(
-    sc: *mut HostScope,
+    sc: &ScopeHandle,
     root: *const sift_abi::HostPlannerInfo,
     key: i64,
     q: &CSiftScopeQueryNeeds,
@@ -105,25 +101,13 @@ pub(crate) unsafe fn pg_scope_map_slot_lists_equal(sp: &CScopeSpec, i: i32, j: i
     unsafe { const_lists_equal(msv.cast(), i, j) }
 }
 
-pub(crate) unsafe fn pg_scope_ent_month_info(sc: *const HostScope, out: &mut EntMonthInfo) {
-    unsafe {
-        if sc.is_null() {
-            *out = EntMonthInfo::default();
-            return;
-        }
-        let sv = ScopeViewBorrowed::from_scope(sc);
-        let Some(m) = sv.meta else {
-            *out = EntMonthInfo::default();
-            return;
-        };
-        let has_entity = !sv.parts_ptr().is_null();
-        *out = EntMonthInfo {
-            has_entity,
-            has_em: (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && m.entity_month.len > 0,
-            has_em_days: (m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0,
-            need_summary_excl: sv.need_summary_excl(),
-            has_live_changes: has_entity && (sv.nchanged() > 0 || sv.any_dirty() || sv.has_added()),
-        };
+pub(crate) fn pg_scope_ent_month_info(sc: &ScopeHandle) -> EntMonthInfo {
+    let m = sc.meta();
+    EntMonthInfo {
+        has_em: (m.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && m.entity_month.len > 0,
+        has_em_days: (m.hdr.flags & SIFT_SMETA_EM_DAY_MASKS) != 0,
+        need_summary_excl: sc.need_summary_excl(),
+        has_live_changes: sc.is_delta(),
     }
 }
 
@@ -141,7 +125,7 @@ pub(crate) unsafe fn pg_scope_dset_ids(
 }
 
 pub(crate) unsafe fn pg_scope_em_day_presence(
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     id: i64,
     d_lo: i32,
     d_hi: i32,
@@ -155,10 +139,9 @@ pub(crate) unsafe fn pg_scope_em_day_presence(
     hit: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sv = ScopeViewBorrowed::from_scope(sc);
         let mut any_row = false;
         crate::f2::cube::ent_month_day::sift_rs_f2a_scope_entity_month_day_presence(
-            sv.meta_ptr().cast(),
+            ptr::from_ref(sc.meta()).cast(),
             id,
             d_lo,
             d_hi,
@@ -177,7 +160,7 @@ pub(crate) unsafe fn pg_scope_em_day_presence(
 }
 
 pub(crate) unsafe fn pg_scope_em_month_presence(
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     id: i64,
     mo_lo: i32,
     mo_hi: i32,
@@ -190,9 +173,8 @@ pub(crate) unsafe fn pg_scope_em_month_presence(
     hit: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let sv = ScopeViewBorrowed::from_scope(sc);
         crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_presence(
-            sv.meta_ptr(),
+            sc.meta(),
             id,
             mo_lo,
             mo_hi,
@@ -232,7 +214,7 @@ pub(crate) unsafe fn pg_scope_emit_zero_map(
 }
 
 pub(crate) unsafe fn pg_scope_emit_map_each_group(
-    sc: *mut HostScope,
+    sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
     w: *const ScopeMonthWindowC,
     grain: u32,
@@ -295,15 +277,6 @@ pub(crate) unsafe fn pg_scope_dim_filter_and_group_dims(sp_p: *const CScopeSpec,
             *gdims.add(i) = (*sp.dim_groups.add(i)).dim;
         }
     }
-}
-
-pub(crate) unsafe fn pg_scope_prepare_gone(
-    sc: *mut HostScope,
-    span: ScopeSpanC,
-    ok_out: &mut bool,
-) -> Result<(), SiftError> {
-    let sv = unsafe { ScopeViewBorrowed::from_scope(sc) };
-    crate::f2::scope::store::over::dv::sift_rs_f2b_prepare_gone(sv.parts_ptr(), to_f2b_span(span), ok_out)
 }
 
 pub(crate) unsafe fn pg_scope_emit_map_dim_bucket(

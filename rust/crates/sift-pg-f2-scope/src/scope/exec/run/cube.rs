@@ -1,13 +1,14 @@
 use crate::f2::cube::abi::{
     SiftScopeDictMapC, SiftScopeEditC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthTableC, SiftScopeRowsC,
 };
-use crate::f2::scope::common::{Datum, ScopeViewBorrowed};
+use crate::f2::scope::common::Datum;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::pg::{cstring_to_text, pg_pfree};
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_char;
 use core::ptr;
-use sift_abi::{HostScope, HostScopeEntity};
+use sift_abi::HostScopeEntity;
 use sift_host::SiftError;
 
 #[inline]
@@ -195,31 +196,6 @@ pub unsafe fn scope_dict_count(meta: *const SiftScopeMetaC) -> Result<u32, SiftE
     Ok(n)
 }
 
-pub unsafe fn scope_key_cube(
-    sc: *mut HostScope,
-    key: i64,
-    q: &CSiftScopeQueryNeeds,
-    out: *mut SiftScopeCubeAccC,
-    exact_out: &mut bool,
-) -> Result<bool, SiftError> {
-    let mut got = false;
-    crate::f2::scope::store::delta::serve::sift_rs_f2b_scope_key_cube(sc, key, q, out.cast(), exact_out, &mut got)?;
-    Ok(got)
-}
-
-pub unsafe fn scope_window_cube(
-    sc: *mut HostScope,
-    key: i64,
-    q: &CSiftScopeQueryNeeds,
-    lo: i64,
-    hi: i64,
-    out: *mut SiftScopeCubeAccC,
-) -> Result<bool, SiftError> {
-    let mut got = false;
-    crate::f2::scope::store::delta::serve::sift_rs_f2b_scope_window_cube(sc, key, q, lo, hi, out.cast(), &mut got)?;
-    Ok(got)
-}
-
 pub unsafe fn scope_entity_month_cube(
     meta: *const SiftScopeMetaC,
     eid: i64,
@@ -299,16 +275,13 @@ pub unsafe fn scope_root_at(
 }
 
 pub unsafe fn scope_root_at_or_find(
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     by_idx: bool,
     arg: i64,
     scratch: *mut SiftScopeL2RootC,
 ) -> Result<Option<i64>, SiftError> {
     unsafe {
-        let sv = ScopeViewBorrowed::from_scope(sc);
-        let Some(meta) = sv.meta else {
-            return Ok(None);
-        };
+        let meta = sc.meta();
         let got = if by_idx { scope_root_at(meta, arg as u32, scratch)? } else { scope_l2_find(meta, arg, scratch)? };
         let Some(got_ref) = got.as_ref() else {
             return Ok(None);

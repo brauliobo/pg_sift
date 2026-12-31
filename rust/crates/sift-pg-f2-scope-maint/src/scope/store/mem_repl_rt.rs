@@ -1,7 +1,7 @@
 use super::mem_replace::CSiftF2Mem;
 #[cfg(feature = "testing")]
 use super::pg_leaf::debug2_str;
-use super::structs::{CScopeParts, ScopeHandle};
+use super::structs::CScopeParts;
 use crate::scope::store::Phase;
 use crate::scope::store::cfg::hooks::sift_rs_f2b_cfg_is_mem_leaf;
 use crate::scope::store::cfg::rt::col_meta;
@@ -35,12 +35,6 @@ pub(crate) unsafe fn sift_f2b_hook_mem_leaf(d: *const CColDef) -> bool {
 pub(crate) unsafe fn sift_f2b_hook_cfg_mem(sc: *const CScopeCfgFull) -> *mut CSiftF2Mem {
     unsafe { (*sc).mem.cast() }
 }
-pub unsafe fn sift_f2b_hook_owns_cell_info(sc_ptr: *const ScopeHandle, mem_out: &mut *mut CSiftF2Mem) {
-    let sc = unsafe { &*sc_ptr };
-    let p = unsafe { &*sc.entity.arg };
-    unsafe { *mem_out = (*p.sc).mem.cast() };
-}
-pub(crate) use crate::scope::store::pg::sift_pg_call_entity_owns as sift_f2b_hook_sc_entity_owns;
 pub(crate) use crate::scope::store::pg::sift_pg_keystore_close as sift_f2b_hook_mem_release_close;
 pub(crate) use crate::scope::store::pg::sift_pg_keystore_open_refresh as sift_f2b_hook_mem_hold_open;
 pub(crate) unsafe fn sift_f2b_hook_mem_bytes_run(
@@ -278,7 +272,7 @@ unsafe fn replacements_inner(p_ptr: *mut CScopeParts, cap: u64, eligible: u64) -
                     super::ent_rt::sift_f2s_project_want(
                         p_ptr,
                         s_ptr,
-                        p.sc.cast(),
+                        p.sc,
                         p.need,
                         SIFT_F2S_NEED_ALL,
                         wex,

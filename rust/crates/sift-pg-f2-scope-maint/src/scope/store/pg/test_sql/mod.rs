@@ -12,16 +12,20 @@ use crate::f2::cube::route_api::object::sift_scope_meta_close;
 pub(super) use crate::f2::scope::common::SIFT_SCOPE_NO_MONTH;
 use crate::scope::store::PgBackendRaw;
 use crate::scope::store::abi::{CScopeStorageFull, SIFT_F2_SCOPE_REFRESHES, SIFT_TEST_F2_SCOPE_CAS_MISSES};
+use crate::scope::store::caches::CSiftScopeSpan;
+use crate::scope::store::open::{OpenRequest, OpenScope, ScopeRead};
 use crate::scope::store::pg::phase_stats::{
     sift_pg_mcxt_create, sift_pg_rel_name, sift_pg_rel_nblocks, sift_pg_rel_oid, sift_pg_w4_index_close_nolock,
     sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w5b_rel_is_scope_am,
 };
 use crate::scope::store::pg::test_sql::cases::*;
+use crate::scope::store::scan_storage::CSiftScopeStorage;
 use crate::scope::store::test_rt::{sift_rs_f2b_test_digest, sift_rs_f2b_test_meta_linear, sift_rs_f2b_test_v3_info};
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 pub(super) use sift_abi::pg::{FLOAT8OID, INT8OID, TEXTOID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_f2_cube::SiftMeasMask as MeasMask;
 use sift_pg_base::pg::frame::pg_rs_call;
 pub(super) const ERRCODE_NO_DATA_FOUND: i32 = 0x0200_0020;
 pub(super) const ERRCODE_DATATYPE_MISMATCH: i32 = 0x0400_8084;
@@ -239,6 +243,32 @@ pub(super) unsafe fn test_open_scoped_rel(fcinfo: *mut sift_abi::HostCallInfo) -
             )
             .cast()
         })
+    }
+}
+/// Opens the summary stored in the index or table itself, whatever the statement could read.
+unsafe fn open_test_scope(rel: *mut HostRel, ord: i32) -> OpenScope {
+    unsafe {
+        let read = ScopeRead {
+            storage: CSiftScopeStorage::new(rel.cast(), rel.cast()),
+            ord,
+            snap: active_snap(),
+            excl_col: 0,
+            keys: &[],
+            key_map: ptr::null_mut(),
+            maps: ptr::null(),
+            span: CSiftScopeSpan { lo: 0, hi: 0, all: true, hi_open: false, pad: [0; 6] },
+            request: OpenRequest {
+                live: false,
+                distinct: false,
+                complete_maps: false,
+                dim_bins: true,
+                measures: MeasMask::ZERO,
+                dim_mask: u32::MAX,
+                nkeys: 0,
+                retried: false,
+            },
+        };
+        crate::pg_result_val(rel, || read.open()).unwrap_or_else(|| err_no_summary(rel, ord))
     }
 }
 pub(crate) unsafe fn err_no_summary(rel: *mut HostRel, ord: i32) -> ! {
@@ -477,14 +507,14 @@ pub unsafe extern "C" fn sift_rs_f2b_test_sql(fcinfo: *mut sift_abi::HostCallInf
             23 => {
                 let rel = test_open_scoped_rel(fcinfo);
                 let ord = arg_int32(fcinfo, 1);
-                let sc = { crate::scope::store::open::sift_f2_scope_open(rel.cast(), ord, active_snap(), 0) };
-                if sc.is_null() || !{ crate::scope::store::open::sift_f2_scope_rings(sc) } {
+                let mut sc = open_test_scope(rel.cast(), ord);
+                if crate::pg_result_val(rel.cast(), || sc.load_ring(0)).is_none() {
                     err_no_summary(rel.cast(), ord);
                 }
                 let mut hex = [0; 33];
                 {
-                    sift_rs_f2b_test_digest(&(*sc).meta, hex.as_mut_ptr());
-                    crate::scope::store::open::sift_f2_scope_close(sc);
+                    sift_rs_f2b_test_digest(sc.meta(), hex.as_mut_ptr());
+                    crate::pg_result(rel.cast(), || sc.close());
                     sift_pg_w4_index_close_nolock(rel.cast());
                     text_datum(hex.as_ptr().cast())
                 }

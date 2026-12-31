@@ -8,9 +8,6 @@ use crate::f2::storage::codec::granule_promo::{
 };
 use crate::f2::storage::codec::granule_tid::{sift_rs_chunk_put_tids, sift_rs_chunk_tids_head};
 use crate::f2::storage::codec::skip::sift_rs_skip_join;
-use crate::f2::storage::cube::list::{
-    CListCubeCell, CListCubeGroup, CListCubeHdr, sift_rs_slc_read_dict, sift_rs_slc_read_header, sift_rs_slc_read_key,
-};
 use crate::f2::storage::cube::meas::{
     CBaseBins, CListMeasures, CMapMeasures, sift_rs_scope_base_bins_read, sift_rs_scope_base_bins_write,
     sift_rs_scope_list_meas_read, sift_rs_scope_list_meas_write, sift_rs_scope_map_meas_read,
@@ -137,52 +134,6 @@ pub unsafe extern "C" fn sift_skip_join(
             ))
         });
         finish_cc_buf(f2e_append_part, out.cast(), st, ptr, len, cap, wrote, &eb, false)
-    }
-}
-pub unsafe extern "C" fn sift_slc_read_header(
-    sec: *const sift_abi::handles::SiftScopeSection,
-    hdr: *mut CListCubeHdr,
-    groups: *mut CListCubeGroup,
-) -> bool {
-    unsafe {
-        let (buf, len) = read_scope_sec_bytes(sec.cast());
-        let ok = !buf.is_null() && sift_rs_slc_read_header(opt_slice(buf, len as usize), len, hdr, groups);
-        if !buf.is_null() {
-            pg_free(buf);
-        }
-        ok
-    }
-}
-pub unsafe extern "C" fn sift_slc_read_dict(
-    sec: *const sift_abi::handles::SiftScopeSection,
-    _hdr: *const CListCubeHdr,
-    offs_out: *mut *mut u32,
-    data_out: *mut *mut c_char,
-) -> bool {
-    unsafe {
-        let (buf, len) = read_scope_sec_bytes(sec.cast());
-        let ok = !buf.is_null() && sift_rs_slc_read_dict(opt_slice(buf, len as usize), len, offs_out, data_out);
-        if !buf.is_null() {
-            pg_free(buf);
-        }
-        ok
-    }
-}
-pub unsafe extern "C" fn sift_slc_read_key(
-    sec: *const sift_abi::handles::SiftScopeSection,
-    _hdr: *const CListCubeHdr,
-    scope_key: i64,
-    cells_out: *mut *mut CListCubeCell,
-    ncells_out: *mut u32,
-) -> bool {
-    unsafe {
-        let (buf, len) = read_scope_sec_bytes(sec.cast());
-        let ok =
-            !buf.is_null() && sift_rs_slc_read_key(opt_slice(buf, len as usize), len, scope_key, cells_out, ncells_out);
-        if !buf.is_null() {
-            pg_free(buf);
-        }
-        ok
     }
 }
 pub unsafe extern "C" fn sift_scope_map_meas_write(

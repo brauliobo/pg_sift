@@ -247,29 +247,18 @@ sift_f2s_is_table(const SiftF2Store *store)
 {
 	return store->host->host_kind == SIFT_F2_HOST_TABLE;
 }
-#define sift_scope_validate_dims ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[176])
-#define sift_scope_validate_measures ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[177])
-#define sift_scope_validate_ring_cols ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[178])
+#define sift_scope_validate_dims ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[171])
+#define sift_scope_validate_measures ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[172])
+#define sift_scope_validate_ring_cols ((void (*)(const char *value)) sift_vtbl_f2_scope_host_pg[173])
 extern bool sift_f2s_cfg_options(Relation base, const SiftF2Store *store, int ord, const SiftScopeOptions *options, SiftF2ScopeCfg *cfg, bool missing_ok);
 extern void sift_f2s_storage_cfg(const SiftScopeStorage *storage, const SiftF2Store *store, int ord, SiftF2ScopeCfg *cfg);
 extern Bitmapset *sift_f2s_index_attrs(Relation base, const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
-#define sift_f2s_int_type ((bool (*)(Oid type)) sift_vtbl_f2_scope_host_pg[48])
+#define sift_f2s_int_type ((bool (*)(Oid type)) sift_vtbl_f2_scope_host_pg[43])
 struct SiftColDeltaGranMap;
 enum { SIFT_F2S_NEED_MEMBER = 1, SIFT_F2S_NEED_TIME = 2, SIFT_F2S_NEED_DIMS = 4, SIFT_F2S_NEED_MEAS = 8, SIFT_F2S_NEED_ALL = 15 };
-extern uint32 *sift_f2s_key_runs(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 key, uint32 *n);
 extern Snapshot sift_f2s_fresh_snapshot(void);
 extern SiftScopeReadiness sift_f2s_readiness(Relation rel, Snapshot snap);
 extern SiftScopeReadiness sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap);
-typedef struct SiftF2sSink
-{
-	SiftScopeShape shape;
-	const double (*bin_cut)[2];
-	SiftScopeCubeAcc *one;
-	SiftScopeCubeAcc **day;
-	int32		d_lo;
-	uint32		nd;
-} SiftF2sSink;
-extern void sift_f2s_rowset_member_sink(const struct SiftF2ScopeRowSet *a, int64 member, SiftScopeSpan span, SiftF2sSink *k);
 extern uint64 sift_f2s_overlay_rows(uint64 object_rows);
 typedef struct SiftScopeMultiKeyList
 {
@@ -328,7 +317,7 @@ typedef struct SiftMapProjection
 struct SiftPreaggPart;
 typedef struct SiftScopeDimPlan SiftScopeDimPlan;
 struct FileSet;
-#define sift_f2s_dims_of ((void (*)(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta)) sift_vtbl_f2_scope_host_pg[46])
+#define sift_f2s_dims_of ((void (*)(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta)) sift_vtbl_f2_scope_host_pg[41])
 static inline void
 sift_scope_spill_init_blk(SiftScopeSpill *s, BufFile *file, MemoryContext mcxt, const char *name, uint32 blk, uint32 nslots)
 {

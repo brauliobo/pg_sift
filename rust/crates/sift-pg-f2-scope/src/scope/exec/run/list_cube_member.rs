@@ -10,6 +10,7 @@ use crate::scope::exec::run::pg::{
     child_next, child_rescan, css_meta, datum_copy, eq2_coll, hash1_coll, list_nth, pg_mcxt_create, pg_mcxt_delete,
     slot_col, state_tail, type_ops,
 };
+use crate::scope::store::structs::ScopeHandle;
 use core::ffi::c_char;
 use core::ptr;
 use sift_f2_agg::scope::exec::ListCubeExecTable;
@@ -146,7 +147,7 @@ unsafe fn collect_member_groups(
 
 pub fn list_cube_member_run(
     st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
     _keys: &[i64],
 ) -> Result<bool, SiftError> {
@@ -161,10 +162,10 @@ pub fn list_cube_member_run(
         if !st.merge.is_null() {
             return fail(st, c"member list cube summary has unrefreshed overlay changes".as_ptr());
         }
-        if !crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_clean(sc) {
+        if !crate::f2::scope::store::list::cube::list_cube_clean(sc) {
             return fail(st, c"member list cube requires clean summary".as_ptr());
         }
-        let Some(reader) = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_open(sc, true) else {
+        let Some(reader) = crate::f2::scope::store::list::cube::open_list_cube(sc, true) else {
             return fail(st, ERR_MLC_MISSING.as_ptr());
         };
         let dim_target = if sp.ngroup_dims > 0 {

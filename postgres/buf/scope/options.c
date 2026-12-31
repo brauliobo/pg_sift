@@ -75,8 +75,8 @@ extern void sift_rs_f2b_bridge_subxact_cb(bool is_abort, uint32 my_subid, uint32
 extern void sift_rs_f2b_par_worker_entry(dsm_segment *seg, shm_toc *toc);
 extern void sift_rs_f2b_par_worker_exit_cb(void);
 extern void sift_rs_f2b_par_pool_detach_cb(void *pool);
-#define sift_rs_f2b_abs_find_cb ((bool (*)(Relation base, const SiftPartitionEntry *entry, void *arg)) sift_vtbl_f2_scope_host_pg[136])
-#define sift_rs_f2b_delta_overlap_cb ((bool (*)(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg)) sift_vtbl_f2_scope_host_pg[138])
+#define sift_rs_f2b_abs_find_cb ((bool (*)(Relation base, const SiftPartitionEntry *entry, void *arg)) sift_vtbl_f2_scope_host_pg[131])
+#define sift_rs_f2b_delta_overlap_cb ((bool (*)(Relation rel, const SiftPartitionEntry *entry, const SiftPartTailView *tail, uint64 version, void *arg)) sift_vtbl_f2_scope_host_pg[133])
 PG_FUNCTION_INFO_V1(sift_scope_handler);
 static const relopt_parse_elt scope_relopt_tab[] = {
 	SIFT_DERIVED_RELOPTS(ScopeReloptions, common),

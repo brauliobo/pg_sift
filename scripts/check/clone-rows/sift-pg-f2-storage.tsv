@@ -300,8 +300,6 @@
 8	fn	fmt_count
 3	fn	from
 3	fn	from
-8	fn	from
-13	fn	from
 16	fn	from
 16	fn	from
 16	fn	from
@@ -635,7 +633,6 @@
 6	fn	sift_scope_spans_valid
 15	fn	sift_skip_build
 13	fn	sift_skip_query
-14	fn	sift_slc_read_header
 10	fn	sift_store_locator
 3	fn	sift_store_mvcc
 9	fn	sift_store_snapshot_bounds
@@ -726,9 +723,7 @@
 5	struct	CKeySpec
 5	struct	CL0HeapRef
 7	struct	CL0ShardCtx
-11	struct	CListCubeCell
 11	struct	CListCubeGroup
-14	struct	CListCubeHdr
 5	struct	CListEnum
 6	struct	CListLookupSource
 12	struct	CListMeasure

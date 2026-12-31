@@ -8,14 +8,14 @@ use super::exec_collect::{
 };
 use crate::f2::scope::common::{Datum, Oid};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
-use crate::f2::scope::exec::run::abi::{CScopeMemberArrays, CSiftF2ScopeCfg};
+use crate::f2::scope::exec::run::abi::CSiftF2ScopeCfg;
 use crate::f2::scope::exec::run::core::int_key_of;
 use crate::f2::scope::exec::run::pg::{
     bind_index_quals, clause_text_equality, deconstruct_array_raw, dimension_predicates_match,
-    excluded_column_supported, list_len, list_nth, scope_member_set, sift_f2e_pg_collation_deterministic, two_star_dim,
-    tz_is_utc,
+    excluded_column_supported, list_len, list_nth, sift_f2e_pg_collation_deterministic, two_star_dim, tz_is_utc,
 };
 use crate::host::agg_class_of_oid;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CSiftAggScopeRoute, CSiftAggSpec, CSiftF2Store, CSiftPreaggVqual, CSiftStarDim, SSC_INT};
 use core::ptr;
 use sift_abi::HostRel;
@@ -553,7 +553,7 @@ pub(super) unsafe fn bind_quals_and_dims(
     }
 }
 
-pub(super) unsafe fn scope_members_match(dim: &CSiftStarDim, sc: *const u8, key: i64) -> Result<bool, SiftError> {
+pub(super) unsafe fn scope_members_match(dim: &CSiftStarDim, sc: &ScopeHandle, key: i64) -> Result<bool, SiftError> {
     unsafe {
         if dim.shape.null_safe != 0 || dim.shape.date_to_ts_mask != 0 || dim.shape.dim_date_to_ts_mask != 0 {
             return Ok(false);
@@ -580,8 +580,7 @@ pub(super) unsafe fn scope_members_match(dim: &CSiftStarDim, sc: *const u8, key:
                 }
             }
         }
-        let mut members = CScopeMemberArrays { n: 0, member: ptr::null_mut(), nkeys: ptr::null_mut() };
-        scope_member_set(sc.cast_mut(), (&raw mut members).cast(), key)?;
+        let members = sc.key_members(key)?;
         if members.member.is_null() || members.n != dim.nexact {
             return Ok(false);
         }

@@ -5,59 +5,10 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
-#[repr(i32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EntityOp {
-    KeyCubes = 0,
-    KeyCube = 1,
-    EntityMonths = 2,
-    PartitionDirty = 3,
-    DeletedMembers = 4,
-    DeltaRows = 5,
-    DeltaRuns = 6,
-    MemberCube = 7,
-    Close = 12,
-    MeasureMask = 13,
-    RingColumn = 14,
-    CoverLegs = 15,
-    CoverValues = 16,
-    Open = 17,
-    OpenStorage = 18,
-}
-pub(crate) unsafe fn f2s_pg_entity_op(
-    sc: *mut sift_abi::HostScope,
-    op: EntityOp,
-    a0: i64,
-    a1: u32,
-    span: ScopeSpanC,
-    p0: *mut u8,
-    p1: *mut u8,
-    p2: *mut u8,
-    u_out: *mut u32,
-    b_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        leaf::custom_scan::f2s_pg_entity_op(
-            sc,
-            op as i32,
-            a0,
-            a1,
-            span,
-            p0.cast(),
-            p1.cast(),
-            p2.cast(),
-            u_out,
-            b_out,
-            err,
-        )
-    }
-}
 #[repr(C)]
 struct F2sBtreeCtx {
     heap: *mut HostRel,
@@ -431,9 +382,6 @@ pub(crate) unsafe fn star_dimension_pointer(a0: *mut u8, i0: i32) -> Result<*mut
 #[inline]
 pub(crate) unsafe fn dimension_predicates_match(a0: *mut u8, i0: i32, i1: i32, k0: i64) -> Result<bool, SiftError> {
     call_host_init(false, |yes, err| unsafe { leaf::custom_scan::scope_payload_equal(a0.cast(), k0, i0, i1, yes, err) })
-}
-sift_pg_base::pg_plain_fns! {
-    pub(crate) scope_member_set(scope: *mut u8, members: *mut u8, key: i64) -> Result<(), sift_host::SiftError> => crate::call_host_ptr(|err| unsafe { leaf::custom_scan::scope_key_members(scope.cast(), members.cast(), &mut { key }, err) });
 }
 pub(crate) unsafe fn constant_fields(a0: *mut u8) -> (bool, u32, Datum, bool) {
     let s = unsafe { leaf::primitives::LeafAStripRelabel::new(a0.cast()).query() };

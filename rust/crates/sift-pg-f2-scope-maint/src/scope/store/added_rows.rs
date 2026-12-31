@@ -2,12 +2,11 @@ use super::caches::CSiftScopeSpan;
 use super::{host_palloc, host_pfree};
 pub use crate::f2::consts::SIFT_F2S_SRC_CACHED_SLAB;
 use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftScopeNewest, sift_f2b_hook_key_runs, span_empty};
-use crate::scope::store::over::dv::sift_f2b_hook_sc_parts;
+use crate::scope::store::structs::ScopeHandle;
 use core::cmp::Reverse;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::HostScope;
 use sift_abi::heap::{sift_down, sift_up};
 const ADDED_MAX_MAX: usize = 4096;
 const SIFT_F2S_OWN_IN_MAX: usize = 65536;
@@ -26,7 +25,7 @@ use super::query_rt::sift_pg_over_owns_any_fkeys as sift_f2b_hook_owns_any_fkeys
 use crate::scope::store::delta::rt::{
     sift_f2b_hook_added_cells_group, sift_f2b_hook_added_keys_info, sift_f2b_hook_added_keyset_info,
     sift_f2b_hook_added_keyset_member_apply, sift_f2b_hook_added_keyset_member_pm, sift_f2b_hook_added_keyset_time,
-    sift_f2b_hook_added_run_time_null, sift_f2b_hook_added_top_ring_info,
+    sift_f2b_hook_added_top_ring_info,
 };
 /* ---- 1. added_keys.c ---- */
 pub unsafe fn sift_rs_f2b_added_keyset(
@@ -169,41 +168,6 @@ fn heap_offer(h: &mut Vec<i64>, cap: usize, t: i64) {
         sift_down(h, 0, i64::lt);
     }
 }
-pub unsafe fn sift_rs_f2b_added_null_time(
-    sc: *mut HostScope,
-    key: i64,
-    has_null_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let p = sift_f2b_hook_sc_parts(sc.cast());
-        let added = sift_f2b_hook_added_rowset(&*p);
-        if added.is_null() {
-            *has_null_out = false;
-            return Ok(());
-        }
-        let (nruns, runs) = {
-            let mut __ho_val = (0u32, ptr::null_mut());
-            let (nruns, runs) = &mut __ho_val;
-            (sift_f2b_hook_key_runs(p, added, key, nruns, runs)).map(|()| __ho_val)
-        }?;
-        let mut has_null = false;
-        for &run in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
-            let (mut first, mut last) = (0u32, 0u32);
-            let mut time_null = ptr::null();
-            sift_f2b_hook_added_run_time_null(added.cast(), run, &mut first, &mut last, &mut time_null);
-            if !time_null.is_null() && last > first {
-                let sl = sift_pg_base::guard::opt_slice(time_null.add(first as usize), (last - first) as usize);
-                if sl.contains(&1u8) {
-                    has_null = true;
-                    break;
-                }
-            }
-        }
-        host_pfree(runs as *mut u8);
-        *has_null_out = has_null;
-        Ok(())
-    }
-}
 fn read_added_keys_info(
     p: &crate::scope::store::structs::CScopeParts,
 ) -> (u32, usize, *const u8, u32, *const i64, *const u32) {
@@ -214,7 +178,7 @@ fn read_added_keys_info(
     out
 }
 pub unsafe fn sift_rs_f2b_added_keys(
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     keys: &mut *mut i64,
     n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
@@ -222,7 +186,7 @@ pub unsafe fn sift_rs_f2b_added_keys(
         let _f = || {
             *keys = ptr::null_mut();
             *n_out = 0;
-            let p = sift_f2b_hook_sc_parts(sc.cast());
+            let p = sc.entity.arg;
             let (nkey_edits, stride, edits_ptr, ankeys, key_val, key_off) = read_added_keys_info(&*p);
             let count = nkey_edits as usize + ankeys as usize;
             if count == 0 {
@@ -256,7 +220,7 @@ pub unsafe fn sift_rs_f2b_added_keys(
     })
 }
 pub unsafe fn sift_rs_f2b_added_top_ring(
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     key: i64,
     ring: i32,
     n: u32,
@@ -268,7 +232,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
     unsafe {
         *out = ptr::null_mut();
         *count_out = 0;
-        let p = sift_f2b_hook_sc_parts(sc.cast());
+        let p = sc.entity.arg;
         let a = sift_f2b_hook_added_rowset(&*p);
         if a.is_null() || n == 0 {
             return Ok(());
@@ -349,7 +313,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
     }
 }
 pub unsafe fn sift_rs_f2b_added_cells(
-    sc: *mut HostScope,
+    sc: &ScopeHandle,
     rows: *const CSiftF2ScopeAdded,
     nrows: i32,
     leaves: *const i32,
@@ -357,7 +321,7 @@ pub unsafe fn sift_rs_f2b_added_cells(
     cells: *mut CSiftF2ScopeCell,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let p = sift_f2b_hook_sc_parts(sc.cast());
+        let p = sc.entity.arg;
         let n = nrows.max(0) as usize;
         let mut order: Vec<*const CSiftF2ScopeAdded> = Vec::with_capacity(n);
         let mut as_rows: Vec<CSiftScopeNewest> = Vec::with_capacity(n);

@@ -1,6 +1,6 @@
 #[cfg(feature = "host-pg")]
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<202> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<197> = sift_pg_base::FnTable([
     crate::scope::exec::two_scope::exec_plan::sift_agg_two_scope_level as *const (),
     crate::cube::api::sift_dayblock_pack_month as *const (),
     crate::cube::api::sift_dayblock_unpack_to_table as *const (),
@@ -29,20 +29,15 @@ pub static sift_vtbl_f2_scope_host_pg: sift_pg_base::FnTable<202> = sift_pg_base
     crate::cube::api::sift_em_nentries as *const (),
     crate::cube::api::sift_emit_begin_section as *const (),
     crate::cube::emit::sections::sift_emit_end_section as *const (),
-    crate::scope::store::open::sift_f2_scope_close as *const (),
     crate::scope::store::cur_rt::pair_currency::sift_f2_scope_current as *const (),
     crate::scope::store::cur_rt::pair_currency::sift_f2_scope_current_nowait as *const (),
     crate::scope::store::open::sift_f2_scope_excl_ok as *const (),
     crate::scope::store::storage_api::sift_f2_scope_fuse_par_cleanup as *const (),
     crate::scope::store::storage_api::sift_f2_scope_fuse_par_leader as *const (),
     crate::scope::store::build_fused_rt::sift_f2_scope_fuse_share as *const (),
-    crate::scope::store::open::sift_f2_scope_need as *const (),
-    crate::scope::store::open::sift_f2_scope_open_plan as *const (),
     crate::scope::store::open::sift_f2_scope_plan_keymap as *const (),
     crate::scope::store::lineage::api::sift_f2_scope_prebuildable as *const (),
     crate::scope::store::ops_api::sift_f2_scope_request_refresh as *const (),
-    crate::scope::store::open::sift_f2_scope_ring_of as *const (),
-    crate::scope::store::open::sift_f2_scope_rings as *const (),
     crate::cube::pair_ckpt_cow::write::sift_f2a_cow_add_key_cb as *const (),
     crate::cube::pair_ckpt_cow::write::sift_f2a_cow_node_ent_cb as *const (),
     crate::cube::pair_ckpt_cow::write::sift_f2a_cow_touched_member_cb as *const (),

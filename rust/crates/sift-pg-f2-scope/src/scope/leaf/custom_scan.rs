@@ -3,7 +3,7 @@ use crate::f2::scope::common::Datum;
 use crate::f2::scope::exec::run::abi::CScopeStateTail;
 use crate::host::{pg_mcxt_alloc, pg_pfree, sift_host_pg_mcxt_delete};
 use crate::scope::leaf::call_host_init;
-use crate::shared::{INT4_LESS_OP, SiftScopeShapeC};
+use crate::shared::INT4_LESS_OP;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -29,17 +29,6 @@ pub(crate) unsafe fn f2s_pg_state_tail(st: *mut sift_abi::PgCustomScanState) -> 
     unsafe {
         let a = leaf::custom_scan::Spec::new(st.cast()).query();
         a.arg0.cast()
-    }
-}
-#[inline]
-pub(crate) unsafe fn f2s_pg_scope_view(
-    sc: *const sift_abi::HostScope,
-    ptrs: *mut *const u8,
-    shape: *mut SiftScopeShapeC,
-    ints: *mut i32,
-) {
-    unsafe {
-        let _a = leaf::custom_scan::Entity::new(sc as *mut _, ptrs.cast(), shape.cast(), ints.cast()).query();
     }
 }
 pub(crate) fn f2s_pg_phase_visit(id: u32) {

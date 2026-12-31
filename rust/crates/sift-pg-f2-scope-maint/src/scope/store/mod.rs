@@ -219,7 +219,7 @@ impl Phase {
     }
 }
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_scope_scope_store: sift_pg_base::FnTable<41> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_scope_scope_store: sift_pg_base::FnTable<37> = sift_pg_base::FnTable([
     am_rt::sift_scope_am_current as *const (),
     am_rt::sift_scope_am_ref as *const (),
     am_rt::sift_scope_am_stamps as *const (),
@@ -237,7 +237,6 @@ pub static sift_vtbl_f2_scope_scope_store: sift_pg_base::FnTable<41> = sift_pg_b
     cfg::api::sift_f2s_index_attrs as *const (),
     cow::api::sift_f2_scope_open_part as *const (),
     cow::api::sift_scope_cow_dead_bytes as *const (),
-    io_api::sift_f2s_key_members as *const (),
     io_api::sift_scope_xs_explain as *const (),
     list::meas_rt::sift_f2s_list_value_leaf as *const (),
     list::meas_rt::sift_f2s_lists_of as *const (),
@@ -245,10 +244,7 @@ pub static sift_vtbl_f2_scope_scope_store: sift_pg_base::FnTable<41> = sift_pg_b
     unnamed::sift_rs_f2b_unnamed_subxact_end as *const (),
     unnamed::sift_rs_f2b_unnamed_xact_end as *const (),
     unnamed::sift_rs_f2b_xs_add as *const (),
-    over::rt::sift_f2s_key_runs as *const (),
     over::rt::sift_f2s_overlay_rows as *const (),
-    over::rt::sift_f2s_rowset_member_sink as *const (),
-    open::sift_f2_scope_open_storage as *const (),
     open::sift_f2_scoped as *const (),
     open::sift_f2s_storage_cfg as *const (),
     sibling::sift_rs_f2b_journal_range_start as *const (),

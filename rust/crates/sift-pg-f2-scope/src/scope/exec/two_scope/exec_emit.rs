@@ -14,6 +14,7 @@ use crate::f2::scope::exec::run::pg::{
     type_ops,
 };
 use crate::host::agg_class_of_oid;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CSiftBatchSel, CSiftStarDim, CSiftStrView, CSiftStrViewTail, CSiftVec};
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
@@ -195,18 +196,15 @@ fn put_datum_vec(v: &mut CSiftVec, typid: Oid, d: Datum) {
     }
 }
 
-unsafe fn put_dim_val(sc: *const sift_abi::HostScope, dim: i32, gkey: i64, v: &mut CSiftVec) -> Result<(), SiftError> {
+unsafe fn put_dim_val(sc: &ScopeHandle, dim: i32, gkey: i64, v: &mut CSiftVec) -> Result<(), SiftError> {
     unsafe {
-        let sv = crate::scope::exec::views::ScopeViewBorrowed::from_scope(sc);
-        let Some(meta) = sv.meta else {
-            return Ok(());
-        };
+        let meta = sc.meta();
         let kind = meta.dim_desc[dim as usize].kind;
         if kind == SIFT_SDIM_DICT {
             if gkey == SIFT_SCOPE_DIM_DICT_NULL {
                 return Ok(());
             }
-            if let Some(td) = scope_dict_text(sv.meta_ptr(), gkey as u32)? {
+            if let Some(td) = scope_dict_text(sc.meta(), gkey as u32)? {
                 put_datum_vec(v, TEXTOID, td);
             }
         } else if gkey != SIFT_SCOPE_DIM_NULL {
@@ -266,7 +264,7 @@ unsafe fn put_rdim_payload_vec(rdim: *const CSiftStarDim, dr: u32, pay_idx: i32,
 
 unsafe fn build_probe_slot(
     tp: &TwoScopePlan,
-    sc: *const sift_abi::HostScope,
+    sc: &ScopeHandle,
     g: &TwoEmitGroupC,
     slot: *mut sift_abi::HostSlot,
     arm_desc: *mut c_void,
@@ -275,8 +273,6 @@ unsafe fn build_probe_slot(
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let res = (|| -> Result<(), SiftError> {
         let ext = unsafe { &*tp.ext };
-        // SAFETY: `sc` is a valid `HostScope` for the duration of `build_probe_slot`.
-        let sv = unsafe { crate::scope::exec::views::ScopeViewBorrowed::from_scope(sc) };
         unsafe { two_slot_op(slot, -1, 0, 0)? };
         for s in 0..(ext.n_spine_keys.max(0) as usize) {
             let kp = &ext.spine_keys[s];
@@ -306,8 +302,8 @@ unsafe fn build_probe_slot(
             } else if kp.kind == STWO_KEY_ATTR {
                 let gv = g.dim_keys[tp.skbind[s].dim as usize];
                 if tp.skbind[s].is_str && gv != SIFT_SCOPE_DIM_DICT_NULL {
-                    // SAFETY: `sv.meta_ptr()` is valid for this scope.
-                    set_val = unsafe { scope_dict_text(sv.meta_ptr(), gv as u32)? };
+                    // SAFETY: `sc.meta()` is valid for this scope.
+                    set_val = unsafe { scope_dict_text(sc.meta(), gv as u32)? };
                 } else if !tp.skbind[s].is_str && gv != SIFT_SCOPE_DIM_NULL {
                     set_val = Some(sift_abi::datum::from_int(typid, gv));
                 }
@@ -324,7 +320,7 @@ unsafe fn build_probe_slot(
 
 unsafe fn emit_one_target(
     tp: &TwoScopePlan,
-    sc: *const sift_abi::HostScope,
+    sc: &ScopeHandle,
     outer_group: *mut c_void,
     g: &TwoEmitGroupC,
     ids: &[i64],
@@ -444,7 +440,7 @@ unsafe fn emit_one_target(
 
 pub unsafe fn two_scope_emit_groups(
     tp: &mut TwoScopePlan,
-    sc: *const sift_abi::HostScope,
+    sc: &ScopeHandle,
     outer_group: *mut c_void,
     spine_hash: *mut c_void,
     arm_desc: *mut c_void,

@@ -8,16 +8,19 @@ use super::time_member::dist_check;
 use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::common::{Datum, Oid, ScopeAggAccC, check_interrupts_rs, ci128_to_i128, scope_rec_size};
 use crate::f2::scope::exec::dimensions::sift_f2_scope_select_dim;
+use crate::f2::scope::store::delta::range::range_cube;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::f2::scope::store::delta::serve::{key_cube, window_cube};
 use crate::host::agg_class_of_oid;
 use crate::host::fmix64 as c_fmix64;
 use crate::scope::exec::run::core::{dim_sets_prepare, sort_dedup_key_idx};
 use crate::scope::exec::run::pg::{
     child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, f2s_pg_derived_init, init_and_eval_expr,
-    list_int_pair, list_len, list_nth, list_str, pg_alloc, scope_dict_find, scope_dict_text, scope_key_cube,
-    scope_window_cube, scube_distinct, scube_flatten_leaves, scube_free, scube_merge, slot_col, type_ops,
+    list_int_pair, list_len, list_nth, list_str, pg_alloc, scope_dict_find, scope_dict_text, scube_distinct,
+    scube_flatten_leaves, scube_free, scube_merge, slot_col, type_ops,
 };
 use crate::scope::leaf::call_host_init;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, ExecCSiftAggCall as CSiftAggCall, SiftScopeCubeAccC};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -206,7 +209,7 @@ unsafe fn prepare_one_dim_join(
 pub unsafe fn dim_prepare_common(
     css: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     dx: &mut CSiftScopeDimExec,
     mut ext: Option<&mut CSiftScopeDimExt>,
     retry_active: bool,
@@ -256,12 +259,11 @@ pub unsafe fn dim_prepare_common(
                 g.hash = hash.cast();
             }
         }
-        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
         let dx_filters = opt_slice_mut(dx.filters, ndf);
         for (fe, flt) in dx_filters.iter_mut().zip(opt_slice(sp.dim_filters, ndf)) {
             if flt.op == SDFLT_EQ_STR {
                 let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), flt.str_idx);
-                let code = scope_dict_find(sv.meta_ptr(), s_p, s_len)?;
+                let code = scope_dict_find(sc.meta(), s_p, s_len)?;
                 fe.str_code = if code >= 0 { code } else { -1 };
                 fe.str_missing = code < 0;
             }
@@ -299,7 +301,7 @@ pub unsafe fn dim_prepare_common(
                 let idx = (fc >> 16) & 0x7FFF;
                 if tag == SCOPE_FCLAUSE_DIM_EQ_STR {
                     let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), idx);
-                    let code = scope_dict_find(sv.meta_ptr(), s_p, s_len)?;
+                    let code = scope_dict_find(sc.meta(), s_p, s_len)?;
                     fc_code[j] = if code >= 0 { code } else { -1 };
                     fc_miss[j] = code < 0;
                 } else if tag == SCOPE_FCLAUSE_DIM_EQ_INT {
@@ -543,19 +545,13 @@ pub unsafe fn scope_agg_datum(a: &CSiftAggCall, c: &SiftScopeCubeAccC) -> Result
     }
 }
 
-pub unsafe fn dim_input_datum(
-    sc: *const sift_abi::HostScope,
-    dim: i32,
-    typid: Oid,
-    gkey: i64,
-) -> Result<(Datum, bool), SiftError> {
-    let sv = unsafe { crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc) };
-    let kind = sv.meta.map_or(0, |m| m.dim_desc[dim as usize].kind);
+pub unsafe fn dim_input_datum(sc: &ScopeHandle, dim: i32, typid: Oid, gkey: i64) -> Result<(Datum, bool), SiftError> {
+    let kind = sc.meta().dim_desc[dim as usize].kind;
     if u32::from(kind) == SIFT_SDIM_DICT {
         if gkey == SIFT_SCOPE_DIM_DICT_NULL {
             return Ok((0, true));
         }
-        return match unsafe { scope_dict_text(sv.meta_ptr(), gkey as u32)? } {
+        return match unsafe { scope_dict_text(sc.meta(), gkey as u32)? } {
             Some(d) => Ok((d, false)),
             None => Ok((0, true)),
         };
@@ -568,7 +564,7 @@ pub unsafe fn dim_input_datum(
 }
 
 pub unsafe fn scope_col_check(
-    sc: *mut sift_abi::HostScope,
+    sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
     w: *const ScopeMonthWindowC,
     grain: u32,
@@ -602,39 +598,37 @@ pub unsafe fn scope_col_check(
     }
 }
 
-pub unsafe fn window_month_cube(
-    sc: *mut sift_abi::HostScope,
+pub fn window_month_cube(
+    sc: &ScopeHandle,
     key: i64,
     mut q: CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
     month: i32,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     inexact: &mut bool,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        if w.ranged && !month_is_whole(w, month) {
-            let end = scope_month_end(month);
-            if w.hi_max && end == i64::MAX {
-                *inexact = true;
-                return Ok(false);
-            }
-            return scope_window_cube(sc, key, &q, w.lo.max(scope_month_first(month)), w.hi.min(end), out);
+    if w.ranged && !month_is_whole(w, month) {
+        let end = scope_month_end(month);
+        if w.hi_max && end == i64::MAX {
+            *inexact = true;
+            return Ok(false);
         }
-        q.month = month;
-        let mut exact = false;
-        let has = scope_key_cube(sc, key, &q, out, &mut exact)?;
-        *inexact |= !exact;
-        Ok(has)
+        return window_cube(sc, key, &q, w.lo.max(scope_month_first(month)), w.hi.min(end), out);
     }
+    q.month = month;
+    let mut exact = false;
+    let has = key_cube(sc, key, &q, out, &mut exact)?;
+    *inexact |= !exact;
+    Ok(has)
 }
 
 pub unsafe fn read_cube(
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     root: *const SiftScopeL2RootC,
     key: i64,
     q: CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
-    out: *mut SiftScopeCubeAccC,
+    out: &mut SiftScopeCubeAccC,
     inexact: &mut bool,
 ) -> Result<bool, SiftError> {
     check_interrupts_rs()?;
@@ -642,33 +636,19 @@ pub unsafe fn read_cube(
         return Ok(false);
     }
     let mut served = false;
-    let mut has = false;
-    crate::f2::scope::store::delta::range::sift_rs_f2b_scope_range_cube(
-        sc,
-        key,
-        &q,
-        w.ranged,
-        w.has_lo,
-        w.hi_max,
-        w.lo,
-        w.hi,
-        out.cast(),
-        &mut served,
-        &mut has,
-    )?;
+    let has = range_cube(sc, key, &q, w.ranged, w.has_lo, w.hi_max, w.lo, w.hi, out, &mut served)?;
     if served {
         return Ok(has);
     }
     if !w.ranged {
         let mut exact = false;
-        let got = unsafe { scope_key_cube(sc, key, &q, out, &mut exact)? };
+        let got = key_cube(sc, key, &q, out, &mut exact)?;
         *inexact |= !exact;
         return Ok(got);
     }
-    let sv = unsafe { crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc) };
     let mut first = w.first;
     let mut last = w.last;
-    if (!w.has_lo || w.hi_max) && sv.nchanged() > 0 {
+    if (!w.has_lo || w.hi_max) && !sc.changed().is_empty() {
         let all_q = CSiftScopeQueryNeeds {
             month: SIFT_SCOPE_NO_MONTH,
             has_need: q.has_need,
@@ -678,7 +658,7 @@ pub unsafe fn read_cube(
         };
         let mut all = SiftScopeCubeAccC::default();
         let mut exact = false;
-        let got = unsafe { scope_key_cube(sc, key, &all_q, &mut all, &mut exact)? };
+        let got = key_cube(sc, key, &all_q, &mut all, &mut exact)?;
         *inexact |= !exact;
         if !got {
             return Ok(false);
@@ -699,10 +679,10 @@ pub unsafe fn read_cube(
             return Ok(false);
         }
     }
-    let months = if (!w.has_lo || w.hi_max) && sv.nchanged() == 0 {
+    let months = if (!w.has_lo || w.hi_max) && sc.changed().is_empty() {
         let zero_root = SiftScopeL2RootC { scope_key: key, ..SiftScopeL2RootC::default() };
         let r_ptr = if root.is_null() { &zero_root } else { root };
-        Some(unsafe { crate::scope::exec::run::pg::scope_months_live_vec(sv.meta_ptr(), r_ptr, sv.entity_ptr())? })
+        Some(unsafe { crate::scope::exec::run::pg::scope_months_live_vec(sc.meta(), r_ptr, sc.entity())? })
     } else {
         None
     };
@@ -721,8 +701,8 @@ pub unsafe fn read_cube(
             continue;
         }
         let mut c = SiftScopeCubeAccC::default();
-        let dst = if any { &mut c } else { out };
-        let got = match unsafe { window_month_cube(sc, key, q, w, m, dst, inexact) } {
+        let dst = if any { &mut c } else { &mut *out };
+        let got = match window_month_cube(sc, key, q, w, m, dst, inexact) {
             Ok(g) => g,
             Err(e) => {
                 if any {

@@ -1,5 +1,6 @@
 use super::map_rows::sift_scope_dict_code;
 use crate::scope::store::over::core::{CSiftF2ScopeCell, CSiftMeasMask, CSiftScopeNewest, SIFT_SCOPE_MEAS_CAP};
+use crate::scope::store::structs::ScopeHandle;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -209,7 +210,7 @@ pub unsafe fn sift_rs_f2b_granule_cells(
     }
 }
 pub unsafe fn sift_rs_f2b_scope_cells(
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     rows: *const CSiftScopeNewest,
     nrows: i32,
     leaves: *const i32,
@@ -227,7 +228,7 @@ pub unsafe fn sift_rs_f2b_scope_cells(
         let mut res = Ok(());
         for group in order.chunk_by(|a, b| (**a).gidx == (**b).gidx) {
             let r2 = sift_f2b_hook_scope_cells_run_group(
-                sc.cast(),
+                sc,
                 cx,
                 out_cx,
                 group.as_ptr(),

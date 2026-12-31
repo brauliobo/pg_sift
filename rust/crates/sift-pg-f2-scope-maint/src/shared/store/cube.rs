@@ -5,7 +5,7 @@ pub use sift_pg_f2_storage::storage::cube::core::{
     SiftScopeNeedMaskC, SiftScopeRollupDefC, SiftScopeRowsC, SiftScopeShapeC,
 };
 pub use sift_pg_f2_storage::storage::cube::fit::{SiftScopeL2RootOpaque, SiftScopeMetaOpaque};
-pub use sift_pg_f2_storage::storage::cube::list::{CListCubeGroup, CListCubeHdr};
+pub use sift_pg_f2_storage::storage::cube::list::CListCubeGroup;
 pub use sift_pg_f2_storage::storage::cube::meas::{
     CBaseBins, CListEnum, CListMeasure, CListMeasures, CMapMeasure, CMapMeasures, CMeasMask,
 };

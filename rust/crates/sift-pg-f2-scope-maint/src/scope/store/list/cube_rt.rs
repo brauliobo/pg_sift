@@ -659,9 +659,8 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
         fin_res
     }
 }
-pub unsafe fn sift_f2b_hook_list_cube_clean(sc_ptr: *const ScopeHandle) -> bool {
+pub unsafe fn list_cube_clean(sc: &ScopeHandle) -> bool {
     unsafe {
-        let sc = &*sc_ptr;
         let p_ptr = sc.source.arg.cast::<crate::scope::store::structs::CScopeParts>();
         if sc.meta.list_cube.len == 0 || sc.nchanged > 0 || p_ptr.is_null() {
             return false;
@@ -700,7 +699,7 @@ impl sift_f2_cube::list_cube::SlcRangeSource for ScopeSectionSlcSource {
     }
 }
 
-pub fn sift_f2b_hook_list_cube_open(
+pub fn open_list_cube(
     sc: &ScopeHandle,
     member: bool,
 ) -> Option<sift_f2_cube::list_cube::ListCubeReader<ScopeSectionSlcSource>> {

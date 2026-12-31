@@ -1,4 +1,4 @@
-9	block	collect_flat_group
+9	block	collect_dim_groups
 9	block	emit_map_each_group
 27	block	fold_cont_batch
 9	block	read_member_partial
@@ -45,7 +45,6 @@
 5	fn	list_first_int
 3	fn	new
 4	fn	new_probe
-2	fn	nkeys
 12	fn	op_phase2_cb
 12	fn	pair_buf_push_none
 4	fn	pg_lookup_group_eq
@@ -60,7 +59,6 @@
 7	fn	reset
 7	fn	reset
 9	fn	same_col
-13	fn	scope_close
 4	fn	scope_span_months
 8	fn	sift_agg_budget_release
 2	fn	sift_two_stream_outer_add_words
@@ -72,6 +70,7 @@
 6	fn	t_pg_fold_direct_inputs
 6	fn	t_pg_genkeys_new
 3	fn	t_pg_node_natts
+8	fn	to_cube_need
 7	fn	to_lookup_group_wire
 9	fn	two_cov_hash
 4	fn	two_stream_accumulate_acc

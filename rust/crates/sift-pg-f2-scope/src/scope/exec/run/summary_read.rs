@@ -1,4 +1,4 @@
-use super::abi::{SIFT_SMETA_DUAL_EXCL, ScopeViewBorrowed, SpecView, to_f2b_span};
+use super::abi::{SIFT_SMETA_DUAL_EXCL, SpecView, to_f2b_span};
 use super::dim_fetch::read_cube;
 use super::list_cube_dim::{
     EmptyLcCtx, LcFoldEnv, build_lc_arm_set, emit_empty_lc_if_needed, fold_plain_key, list_cube_dim_run,
@@ -12,9 +12,10 @@ use crate::scope::exec::run::core::{PfreeGuard, bucket_datum, bucket_ok, scope_g
 use crate::scope::exec::run::exec::{add_row, dim_push_row};
 use crate::scope::exec::run::pg::{
     cstring_to_text, f2s_pg_datum_op, list_str, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, scope_l2_find,
-    scope_need, scope_root_at, scube_free, scube_none, state_tail,
+    scope_root_at, scube_free, scube_none, state_tail,
 };
 use crate::scope::leaf::call_host_init;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::SiftScopeCubeAccC;
 use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM};
@@ -183,7 +184,7 @@ pub(super) unsafe fn build_lc_filters(sp: &crate::shared::CScopeSpec, dict: &[&[
 }
 pub unsafe fn list_cube_run(
     st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
     keys: &[i64],
 ) -> Result<bool, SiftError> {
@@ -198,8 +199,8 @@ pub unsafe fn list_cube_run(
             st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
             return Ok(false);
         }
-        let clean = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_clean(sc);
-        let Some(reader) = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_open(sc, false) else {
+        let clean = crate::f2::scope::store::list::cube::list_cube_clean(sc);
+        let Some(reader) = crate::f2::scope::store::list::cube::open_list_cube(sc, false) else {
             st.inexact = true;
             st.fallback = c"list cube section is missing or incomplete".as_ptr();
             return Ok(false);
@@ -308,7 +309,7 @@ pub unsafe fn list_cube_run(
 
 unsafe fn read_key(
     st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     root: *const SiftScopeL2RootC,
     key: i64,
     q: &CSiftScopeQueryNeeds,
@@ -337,7 +338,7 @@ enum ScopeReadOp {
 
 unsafe fn read_scope_op(
     st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     q: &CSiftScopeQueryNeeds,
     w: &ScopeMonthWindowC,
     op: ScopeReadOp,
@@ -389,7 +390,7 @@ unsafe fn read_scope_op(
 #[inline]
 unsafe fn read_months_for(
     st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     root: *const SiftScopeL2RootC,
     key: i64,
     q: &CSiftScopeQueryNeeds,
@@ -401,7 +402,7 @@ unsafe fn read_months_for(
 #[inline]
 unsafe fn read_merged_call(
     st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     keys_ptr: *const i64,
     nkeys: u32,
     q: &CSiftScopeQueryNeeds,
@@ -412,7 +413,7 @@ unsafe fn read_merged_call(
 
 pub unsafe fn read_summary(
     st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
     keys: &[i64],
 ) -> Result<bool, SiftError> {
@@ -420,12 +421,9 @@ pub unsafe fn read_summary(
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
         let spec_v = SpecView::new(sp);
-        let sv = ScopeViewBorrowed::from_scope(sc);
-        let Some(meta) = sv.meta else {
-            return Ok(false);
-        };
-        let meta_flags = sv.meta_flags();
-        let need = scope_need(sc);
+        let meta = sc.meta();
+        let meta_flags = sc.meta().hdr.flags;
+        let need = sc.need();
         let q = CSiftScopeQueryNeeds {
             minmax: spec_v.has_agg_kind(false),
             distinct: spec_v.has_agg_kind(true),
@@ -439,13 +437,7 @@ pub unsafe fn read_summary(
         let keys_bound = sp.key_given || sp.key_rel;
         let keys_listed = sp.key_array || sp.key_rel;
         if !w.empty && (!keys_bound || !keys.is_empty()) {
-            let mut pe_ok = false;
-            crate::f2::scope::store::over::dv::sift_rs_f2b_prepare_exclusions(
-                sc,
-                to_f2b_span(window_to_span(w)),
-                &mut pe_ok,
-            )?;
-            if !pe_ok {
+            if !sc.prepare_exclusions(to_f2b_span(window_to_span(w)))? {
                 st.fallback = c"the exclusion overlay exceeds its row limit".as_ptr();
                 return Ok(false);
             }
@@ -590,7 +582,7 @@ pub unsafe fn read_summary(
             return Ok(ok && !st.inexact);
         }
         if !keys_bound && !sp.by_key {
-            let n_all = sv.nkeys();
+            let n_all = sc.meta().hdr.nkeys;
             return read_merged_call(st_ptr, sc, ptr::null(), n_all, &q, w);
         }
         if keys_listed && !sp.by_key {
@@ -627,7 +619,7 @@ pub unsafe fn read_summary(
         crate::f2::scope::store::added_rows::sift_rs_f2b_added_keys(sc, &mut ak_p, &mut na)?;
         let _ak_guard = PfreeGuard(ak_p);
         let ak = crate::guard::opt_slice(ak_p, na as usize);
-        let n_meta = sv.nkeys();
+        let n_meta = sc.meta().hdr.nkeys;
         let mut i = 0u32;
         let mut ak_rest = ak;
         let mut ok = true;
@@ -636,7 +628,7 @@ pub unsafe fn read_summary(
                 break;
             }
             let mut rbuf = SiftScopeL2RootC::default();
-            let r = if i < n_meta { scope_root_at(sv.meta_ptr(), i, &mut rbuf)? } else { ptr::null() };
+            let r = if i < n_meta { scope_root_at(sc.meta(), i, &mut rbuf)? } else { ptr::null() };
             let (key, root) = if !r.is_null() && ak_rest.first().is_none_or(|&ak0| (*r).scope_key <= ak0) {
                 let k = (*r).scope_key;
                 i += 1;

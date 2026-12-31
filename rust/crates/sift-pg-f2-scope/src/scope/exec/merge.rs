@@ -117,13 +117,7 @@ fn fill_cube_dsets(
         Ok(())
     }
 }
-pub(super) fn read_scope_agg_items(
-    spec: *const sift_abi::handles::SiftAggSpec,
-) -> (ScopeSpecInfo, Vec<ScopeAggPlanItem>) {
-    // SAFETY: Caller guarantees `spec` is valid when non-null.
-    let Some(sv) = (unsafe { SpecView::from_opaque(spec) }) else {
-        return (ScopeSpecInfo::default(), Vec::new());
-    };
+pub(super) fn read_scope_agg_items(sv: &SpecView<'_>) -> (ScopeSpecInfo, Vec<ScopeAggPlanItem>) {
     let info = sv.spec_info(None);
     let aggs = sv
         .agg_descs()
@@ -135,7 +129,8 @@ pub(super) fn read_scope_agg_items(
 pub unsafe fn sift_rs_scope_merge_begin(
     spec: *const sift_abi::handles::SiftAggSpec,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let (info, aggs) = read_scope_agg_items(spec);
+    // SAFETY: the caller guarantees that `spec` is valid when non-null.
+    let (info, aggs) = unsafe { SpecView::from_opaque(spec) }.as_ref().map(read_scope_agg_items).unwrap_or_default();
     let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
     let plan = plan_scope_merge_shape(info.by_member, info.map_each, &info.map_slots[..nmap], &aggs);
     let has_key = info.by_key || info.by_member;
@@ -177,7 +172,7 @@ pub unsafe fn sift_rs_scope_merge_add(
             return Ok(());
         }
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(spec.cast(), ptr::null(), &mut info);
+        read_spec_info(spec.cast(), None, &mut info);
         let mut dset_ovf = [false; 2];
         let mut dset_ids: [Vec<i64>; 2] = [Vec::new(), Vec::new()];
         if m.shape.ndsets > 0 {

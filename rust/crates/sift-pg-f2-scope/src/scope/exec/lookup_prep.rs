@@ -229,7 +229,7 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     unsafe {
         sift_f2_scope_lookup_free(slot);
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp.cast(), ptr::null(), &mut info);
+        read_spec_info(sp.cast(), None, &mut info);
         let (budget, pg_ctx) = pg_lookup_ctx_new(css, sp.cast())?;
         let nlookups = info.nlookups.max(0) as usize;
         let nlg = info.nlookup_groups.max(0) as usize;

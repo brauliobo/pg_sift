@@ -1,4 +1,4 @@
-use super::abi::{SIFT_SCOPE_MEMBERS_BATCH, flat_need};
+use super::abi::{SIFT_SCOPE_MEMBERS_BATCH, flat_need, to_f2b_span};
 pub use super::member_read::read_member;
 pub use super::time_days::dist_check;
 use super::time_days::read_days_or_weeks;
@@ -6,13 +6,14 @@ use super::topk::known_timed;
 use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeNeedMaskC};
 use crate::f2::scope::common::check_interrupts_rs;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::f2::scope::store::delta::serve::{key_cube, window_cube};
 use crate::scope::exec::run::core::date_utc_bucket_safe;
 use crate::scope::exec::run::pg::{
-    EntityOp, f2s_pg_entity_op, scope_key_cube, scope_months_live_vec, scope_overlay_classify_checked,
-    scope_root_ordinal_checked, scope_window_cube, scube_flatten_leaves, scube_free, scube_merge,
+    scope_months_live_vec, scope_overlay_classify_checked, scope_root_ordinal_checked, scube_flatten_leaves,
+    scube_free, scube_merge,
 };
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC};
-use core::ptr;
 use sift_abi::pg::DATEOID;
 use sift_f2_agg::scope::exec::{GRAIN_QUARTER, GRAIN_YEAR, quarter_end, quarter_of_month};
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, month_is_whole};
@@ -85,7 +86,7 @@ impl Drop for AccGuard {
 }
 
 pub unsafe fn key_months(
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     root: *const SiftScopeL2RootC,
     key: i64,
     q: &CSiftScopeQueryNeeds,
@@ -93,23 +94,28 @@ pub unsafe fn key_months(
     inexact: &mut bool,
 ) -> Result<Vec<i32>, SiftError> {
     unsafe {
-        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
         let zero = SiftScopeL2RootC { scope_key: key, ..SiftScopeL2RootC::default() };
         let r_ptr = if root.is_null() { &zero } else { root };
-        let mut all = scope_months_live_vec(sv.meta_ptr(), r_ptr, sv.entity_ptr())?;
-        if sv.nchanged() == 0 {
+        let mut all = scope_months_live_vec(sc.meta(), r_ptr, sc.entity())?;
+        if sc.changed().is_empty() {
             return Ok(all);
         }
-        let mut ed =
-            scope_overlay_classify_checked(sv.meta_ptr(), root, key, sv.entity_ptr(), sv.raw().changed, sv.nchanged())?;
-        let em_len = sv.meta.map_or(0, |m| m.entity_month.len);
+        let mut ed = scope_overlay_classify_checked(
+            sc.meta(),
+            root,
+            key,
+            sc.entity(),
+            sc.changed().as_ptr(),
+            sc.changed().len() as u32,
+        )?;
+        let em_len = sc.meta().entity_month.len;
         let mut need: Vec<i64> = Vec::new();
         for &eid in sift_pg_base::guard::opt_slice(ed.own, ed.nown as usize) {
             let mut mbuf = [0i32; 512];
             let mut got = 0u32;
             if em_len > 0 {
                 if let Err(e) = crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_months(
-                    &*sv.meta_ptr(),
+                    sc.meta(),
                     eid,
                     true,
                     q.unfiltered_excl,
@@ -129,7 +135,7 @@ pub unsafe fn key_months(
         }
         crate::f2::cube::overlay::sift_scope_edit_free(&mut ed);
         let mut ok = true;
-        if !need.is_empty() && (sv.has_members_cubes() || sv.has_member_cube()) {
+        if !need.is_empty() {
             let mut cubes: Vec<SiftScopeCubeAccC> = vec![FromZeros::new_zeroed(); SIFT_SCOPE_MEMBERS_BATCH];
             let mut has = [false; SIFT_SCOPE_MEMBERS_BATCH];
             for batch in need.chunks(SIFT_SCOPE_MEMBERS_BATCH) {
@@ -138,47 +144,7 @@ pub unsafe fn key_months(
                 }
                 let nb = batch.len();
                 check_interrupts_rs()?;
-                has[..nb].fill(false);
-                if sv.has_members_cubes() {
-                    crate::call_host_ptr(|err| {
-                        f2s_pg_entity_op(
-                            sc,
-                            EntityOp::KeyCubes,
-                            0,
-                            nb as u32,
-                            ScopeSpanC::ALL,
-                            batch.as_ptr() as *mut _,
-                            cubes.as_mut_ptr().cast(),
-                            has.as_mut_ptr().cast(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            err,
-                        )
-                    })?;
-                } else {
-                    for (i, &eid) in batch.iter().enumerate() {
-                        if let Err(e) = crate::call_host_ptr(|err| {
-                            f2s_pg_entity_op(
-                                sc,
-                                EntityOp::KeyCube,
-                                eid,
-                                0,
-                                ScopeSpanC::ALL,
-                                (&raw mut cubes[i]).cast(),
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                ptr::null_mut(),
-                                &mut has[i],
-                                err,
-                            )
-                        }) {
-                            for c in &mut cubes[..i] {
-                                scube_free(c);
-                            }
-                            return Err(e);
-                        }
-                    }
-                }
+                sc.members_cubes(batch, to_f2b_span(ScopeSpanC::ALL), &mut cubes, &mut has)?;
                 for i in 0..nb {
                     if has[i] {
                         if cubes[i].has_time {
@@ -220,7 +186,7 @@ pub unsafe fn key_months(
 }
 
 pub unsafe fn read_non_month_grain<F>(
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     sp: &CScopeSpec,
     grain: u32,
     root: *const SiftScopeL2RootC,
@@ -270,7 +236,7 @@ unsafe fn read_year_stored_into(
 }
 
 unsafe fn read_month_rollup<F>(
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     sp: &CScopeSpec,
     root: *const SiftScopeL2RootC,
     key: i64,
@@ -287,11 +253,8 @@ where
         if w.empty {
             return Ok(true);
         }
-        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
-        let Some(m) = sv.meta else {
-            return Ok(false);
-        };
-        let key_ord = scope_root_ordinal_checked(sv.meta_ptr(), root)?;
+        let m = sc.meta();
+        let key_ord = scope_root_ordinal_checked(sc.meta(), root)?;
         let months = key_months(sc, root, key, &q, Some(w), inexact)?;
         if *inexact {
             return Ok(false);
@@ -316,9 +279,9 @@ where
             if grain == GRAIN_YEAR
                 && bk_whole
                 && sp.dim_mask == 0
-                && sv.nchanged() == 0
-                && !sv.any_dirty()
-                && !sv.need_summary_excl()
+                && sc.changed().is_empty()
+                && !sc.any_dirty()
+                && !sc.need_summary_excl()
                 && m.l2_year.len > 0
                 && key_ord != u32::MAX
             {
@@ -331,31 +294,14 @@ where
                     distinct: q.distinct,
                     dim_bins: q.dim_bins,
                 };
-                read_year_stored_into(sv.meta_ptr(), key_ord, bk, need_m, false, !q.distinct, &mut acc)?;
+                read_year_stored_into(sc.meta(), key_ord, bk, need_m, false, !q.distinct, &mut acc)?;
                 if q.unfiltered_excl && m.excl.len > 0 {
-                    read_year_stored_into(sv.meta_ptr(), key_ord, bk, need_m, true, !q.distinct, &mut acc)?;
+                    read_year_stored_into(sc.meta(), key_ord, bk, need_m, true, !q.distinct, &mut acc)?;
                 }
-                if sv.has_added_cube() {
-                    let (mut ac, mut agot) = (SiftScopeCubeAccC::default(), false);
-                    let span = scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11);
-                    crate::call_host_ptr(|err| {
-                        f2s_pg_entity_op(
-                            sc,
-                            EntityOp::EntityMonths,
-                            key,
-                            0,
-                            span,
-                            (&raw mut ac).cast(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            &mut agot,
-                            err,
-                        )
-                    })?;
-                    if agot {
-                        acc.take(&mut ac, !q.distinct)?;
-                    }
+                let mut ac = SiftScopeCubeAccC::default();
+                let span = scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11);
+                if sc.added_cube(key, to_f2b_span(span), &mut ac)? {
+                    acc.take(&mut ac, !q.distinct)?;
                 }
             } else {
                 let flat = flat_need((&raw const q).cast());
@@ -370,12 +316,12 @@ where
                             *inexact = true;
                             break;
                         }
-                        scope_window_cube(sc, key, &q, w.lo.max(scope_month_first(mo)), w.hi.min(mend), &mut c)?
+                        window_cube(sc, key, &q, w.lo.max(scope_month_first(mo)), w.hi.min(mend), &mut c)?
                     } else {
                         let mut mq = q;
                         mq.month = mo;
                         let mut exact = true;
-                        let h = scope_key_cube(sc, key, &mq, &mut c, &mut exact)?;
+                        let h = key_cube(sc, key, &mq, &mut c, &mut exact)?;
                         if !exact {
                             *inexact = true;
                         }
@@ -400,7 +346,7 @@ where
         }
         let (mut all, mut exact) = (SiftScopeCubeAccC::default(), true);
         q.month = SIFT_SCOPE_NO_MONTH;
-        let has = scope_key_cube(sc, key, &q, &mut all, &mut exact)?;
+        let has = key_cube(sc, key, &q, &mut all, &mut exact)?;
         if !exact {
             *inexact = true;
             return Ok(false);

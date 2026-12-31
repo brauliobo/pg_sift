@@ -8,27 +8,30 @@ pub use super::exec_collect::{
 };
 use super::exec_collect::{
     SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JOINED_DIM, SIFT_AGG_MAX_KEYS, SIFT_PREAGG_VQUAL_MAX_SPANS, SIFT_SCOPE_READY,
-    SIFT_SERVE_DELTA_CUBE, SIFT_STAR_MAX_KEYS, SIFT_TWO_CELLS_MAX_AGGS, SIFT_TWO_EXT_MAGIC, collect_period,
+    SIFT_STAR_MAX_KEYS, SIFT_TWO_CELLS_MAX_AGGS, SIFT_TWO_EXT_MAGIC, collect_period,
 };
 use super::exec_emit::{TwoSpoolBuf, two_scope_emit_groups};
 use crate::f2::cube::abi::{SiftScopeL2RootC, SiftScopeMetaC};
-use crate::f2::scope::exec::run::abi::{CSiftF2ScopeCfg, CSiftScopeStorage, SIFT_SMETA_DUAL_EXCL, ScopeViewBorrowed};
+use crate::f2::scope::exec::run::abi::to_f2b_span;
+use crate::f2::scope::exec::run::abi::{CSiftF2ScopeCfg, CSiftScopeStorage, SIFT_SMETA_DUAL_EXCL};
 use crate::f2::scope::exec::run::core::{dim_set_init_preds, int_key_of};
 use crate::f2::scope::exec::run::pg::{
     PV_TWO_LEVEL, element_leaf_supported, f2s_pg_phase_visit, init_and_eval_expr, list_len, list_nth,
     load_scope_config, pair_layout_supported, pg_mcxt_create, pg_mcxt_delete, plan_arm_att_typid, rel_close, rel_open,
-    scope_close, scope_dict_find, scope_l2_find, scope_need, scope_open_storage, scope_readiness, storage_read_step,
-    two_base_type_ex, two_cfg_meta_op, two_const_unpack, two_store_of,
+    scope_dict_find, scope_l2_find, scope_readiness, storage_read_step, two_base_type_ex, two_cfg_meta_op,
+    two_const_unpack, two_store_of,
 };
 use crate::f2::scope::exec::run::time_member::key_months;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::f2::scope::store::list::meas_exec::CSiftScopeListMeasures;
+use crate::scope::store::open::{OpenRequest, OpenScope, ScopeRead};
 use crate::shared::{CSiftAggScopeRoute, CSiftAggSpec, SiftMeasMaskC};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
+use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_f2_agg::two_scope::{
     COL_CMP_EQ as SIFT_COL_CMP_EQ, COL_CMP_IN as SIFT_COL_CMP_IN, DaySpan, intersect_day_spans,
 };
@@ -163,7 +166,7 @@ unsafe fn level_impl(
         }
         let tcx = pg_mcxt_create(ptr::null_mut(), c"sift two scope".as_ptr())?;
         let _tcx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tcx);
-        let mut sc: *mut sift_abi::HostScope = ptr::null_mut();
+        let mut opened: Option<OpenScope> = None;
         let run_res = (|| -> Result<bool, SiftError> {
             let mut storage = CSiftScopeStorage {
                 base: index.cast(),
@@ -289,65 +292,59 @@ unsafe fn level_impl(
             if n_scope_keys == 0 {
                 return Ok(true);
             }
-            sc = scope_open_storage(
-                &storage,
-                tp.ord,
+            let read = ScopeRead {
+                storage,
+                ord: tp.ord,
                 snap,
-                tp.excl_col,
-                &scope_key,
-                1,
-                tp.measures,
-                tp.dim_mask,
-                tp.need_dist_ent,
-                tp.need_bins,
-            )?;
-            if sc.is_null() {
-                return Ok(false);
-            }
-            if !tp.scope_dim.is_null() && !scope_members_match(&*tp.scope_dim, sc.cast(), scope_key)? {
-                return Ok(false);
-            }
-            let mut pe_ok = false;
-            crate::f2::scope::store::over::dv::sift_rs_f2b_prepare_exclusions(
-                sc,
-                crate::f2::scope::store::caches::CSiftScopeSpan {
-                    all: true,
-                    hi_open: false,
-                    pad: [0; 6],
-                    lo: 0,
-                    hi: 0,
+                excl_col: tp.excl_col,
+                keys: &[scope_key],
+                key_map: ptr::null_mut(),
+                maps: ptr::null(),
+                span: to_f2b_span(ScopeSpanC::ALL),
+                request: OpenRequest {
+                    live: true,
+                    distinct: tp.need_dist_ent,
+                    complete_maps: false,
+                    dim_bins: tp.need_bins,
+                    measures: tp.measures.to_wire(),
+                    dim_mask: tp.dim_mask,
+                    nkeys: 1,
+                    retried: false,
                 },
-                &mut pe_ok,
-            )?;
-            if !pe_ok {
-                return Ok(false);
-            }
-            let sv = ScopeViewBorrowed::from_scope(sc);
-            let Some(meta) = sv.meta else {
+            };
+            opened = read.open_live()?;
+            let Some(sc) = opened.as_deref() else {
                 return Ok(false);
             };
+            if !tp.scope_dim.is_null() && !scope_members_match(&*tp.scope_dim, sc, scope_key)? {
+                return Ok(false);
+            }
+            if !sc.prepare_exclusions(to_f2b_span(ScopeSpanC::ALL))? {
+                return Ok(false);
+            }
+            let meta = sc.meta();
             for df in &mut tp.dflt {
                 let pr = &*tp.preds.add(df.pred_idx);
                 if pr.op == SIFT_COL_CMP_IN {
                     df.set = dim_set_init_preds(pr, sc, df.is_str)?;
                 } else if df.is_str && pr.op == SIFT_COL_CMP_EQ {
                     let pv = &*pr.vals;
-                    df.str_code = scope_dict_find(sv.meta_ptr(), pv.v.s, pv.len)?;
+                    df.str_code = scope_dict_find(sc.meta(), pv.v.s, pv.len)?;
                     df.str_missing = df.str_code < 0;
                 }
             }
-            let meta_flags = sv.meta_flags();
+            let meta_flags = sc.meta().hdr.flags;
             let q = CSiftScopeQueryNeeds {
                 minmax: tp.need_minmax,
                 distinct: tp.need_dist_ent,
                 dim_bins: tp.dim_mask != 0 && tp.need_bins,
                 month: SIFT_SCOPE_NO_MONTH,
                 has_need: true,
-                need: scope_need(sc),
+                need: sc.need(),
                 unfiltered_excl: tp.excl_col == 0 && (meta_flags & SIFT_SMETA_DUAL_EXCL) != 0,
                 ..CSiftScopeQueryNeeds::default()
             };
-            *delta_mode_out = crate::f2::scope::store::delta::serve::sift_f2_scope_mode(sc) == SIFT_SERVE_DELTA_CUBE;
+            *delta_mode_out = sc.is_delta();
             let mut rbuf = SiftScopeL2RootC::default();
             let root = scope_l2_find(meta, scope_key, &mut rbuf)?;
             if tp.has_month_key {
@@ -400,14 +397,18 @@ unsafe fn level_impl(
             tp.stage.close();
             Ok(ok)
         })();
-        if !sc.is_null() {
-            scope_close(sc);
-        } else if summary != index {
-            rel_close(summary, false, false);
-        }
+        let closed = match opened {
+            Some(sc) => sc.close(),
+            None => {
+                if summary != index {
+                    rel_close(summary, false, false);
+                }
+                Ok(())
+            }
+        };
         drop(_tcx_mcxt);
         pg_mcxt_delete(tcx);
-        run_res
+        run_res.and_then(|served| closed.map(|()| served))
     }
 }
 

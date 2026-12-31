@@ -420,10 +420,10 @@ typedef struct SiftAggTotalsBuilder SiftAggTotalsBuilder;
 extern SiftAggTotalsBuilder *sift_part_agg_totals_begin(int nc, const SiftColIn *cols, uint32 ng_hint);
 extern void sift_part_agg_totals_add_granule(SiftAggTotalsBuilder *b, uint32 g, int cnt, int nc, const SiftColIn *gcols);
 extern void *sift_part_agg_totals_finish(SiftAggTotalsBuilder *b, uint32 ngranules, uint64 *len_out);
-#define sift_f2_scan_pin ((SiftF2PartPin * (*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_storage_root[19])
-#define sift_f2_pin_exc ((const SiftVariantExcSummary * (*)(Relation rel, SiftF2PartPin *pin, int *nexc)) sift_vtbl_f2_storage_storage_root[17])
+#define sift_f2_scan_pin ((SiftF2PartPin * (*)(Relation rel, const SiftPartDesc *d, uint32 part_id)) sift_vtbl_f2_storage_storage_root[16])
+#define sift_f2_pin_exc ((const SiftVariantExcSummary * (*)(Relation rel, SiftF2PartPin *pin, int *nexc)) sift_vtbl_f2_storage_storage_root[14])
 #define sift_f2_exc_has ((bool (*)(const SiftVariantExcSummary *ex, int nex, uint32 g, int col)) sift_vtbl_f2_storage_host_pg[102])
-#define sift_f2_pin_range_zone ((const struct SiftRangeZone * (*)(Relation rel, SiftF2PartPin *pin, uint32 g, int col, Oid type)) sift_vtbl_f2_storage_storage_root[18])
+#define sift_f2_pin_range_zone ((const struct SiftRangeZone * (*)(Relation rel, SiftF2PartPin *pin, uint32 g, int col, Oid type)) sift_vtbl_f2_storage_storage_root[15])
 struct SiftPointDir;
 struct SiftDynPart;
 struct SiftDaymask;

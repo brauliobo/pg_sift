@@ -10,10 +10,10 @@ pub(crate) use crate::pg::externs::sift_host_pg_mcxt_reset;
 use crate::scope::store::caches::CGonePartsKey;
 use crate::scope::store::over::core::CSiftMeasMask;
 pub(crate) use crate::scope::store::pg::{
-    sift_pg_cache_create_cx, sift_pg_call_added_cube, sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in,
-    sift_pg_f2_rel_key_info, sift_pg_mcxt_of, sift_pg_over_cached_slab_cells, sift_pg_over_live_cube_lookup,
-    sift_pg_over_live_cube_store, sift_pg_over_pairs_get, sift_pg_over_slot_part, sift_pg_probe_env,
-    sift_pg_probe_register_syscache, sift_pg_rowbuf_copy_cells, sift_pg_tid_hash_find_batch,
+    sift_pg_cache_create_cx, sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in, sift_pg_f2_rel_key_info,
+    sift_pg_mcxt_of, sift_pg_over_cached_slab_cells, sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store,
+    sift_pg_over_pairs_get, sift_pg_over_slot_part, sift_pg_probe_env, sift_pg_probe_register_syscache,
+    sift_pg_rowbuf_copy_cells, sift_pg_tid_hash_find_batch,
 };
 use crate::scope::store::pg_leaf::{sift_pg_part_section, sift_pg_rel_locator_hash};
 use crate::scope::store::structs::{CScopeDvDeltaEntry, CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
@@ -309,9 +309,8 @@ pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
     ng_out: &mut u32,
 ) {
     let (p, s) = unsafe { (p_ptr, &*s_ptr) };
-    let mut hash = 0u32;
     unsafe {
-        sift_pg_rel_locator_hash(p.rel, loc_out, &mut hash);
+        crate::scope::store::types::sift_pg_rel_locator_copy(p.rel, loc_out);
         *part_gen_out = s.part_gen;
         *ng_out = s.ng;
     }

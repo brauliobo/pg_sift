@@ -8,16 +8,17 @@ use crate::f2::scope::exec::lookup_prep::{
     table_tuple_hash,
 };
 use crate::f2::scope::exec::map_each::{
-    EM_DIST_MAX_MEMBERS, EntMonthInfo, mm_or, resolve_dist_member_ids, run_em_presence_dist, sift_f2_scope_ent_dim_view,
+    EM_DIST_MAX_MEMBERS, mm_or, resolve_dist_member_ids, run_em_presence_dist, sift_f2_scope_ent_dim_view,
 };
 use crate::f2::scope::exec::run::execution::pg_scope_ent_month_info;
 use crate::scope::exec::run::lookup::LookupPgCtx;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeGroupMC};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::PgCustomScanState;
 use sift_abi::pg::BOOLOID;
-use sift_abi::{HostScope, PgCustomScanState};
 use sift_f2_agg::scope::exec_ext::{map_dim_dist_days, map_dim_dist_months};
 use sift_f2_agg::scope::merge_lookup::{
     LOOKUP_FILTER_COLL_TAG, SAGG_COUNT_DISTINCT, SCOPE_FCLAUSE_DIST_NOTNULL, SCOPE_LKEY_DIM_INT, SCOPE_LKEY_MAP_KEY,
@@ -28,7 +29,7 @@ use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 fn extract_lookup_keys(
     tbl: &crate::f2::scope::exec::lookup_prep::LookupTable,
     lk: &LookupJoinSpec,
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     dim_keys: *const i64,
     dim_slot: *const i32,
     member_id: i64,
@@ -74,7 +75,7 @@ fn probe_lookup_table(
     ls: &LookupState,
     k: usize,
     lk: &LookupJoinSpec,
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     dim_keys: *const i64,
     dim_slot: *const i32,
     member_id: i64,
@@ -99,7 +100,7 @@ fn probe_lookup_table_all(
     ls: &LookupState,
     k: usize,
     lk: &LookupJoinSpec,
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     dim_keys: *const i64,
     dim_slot: *const i32,
     member_id: i64,
@@ -153,7 +154,7 @@ fn fill_lookup_groups(
 pub(crate) fn resolve_all_lookups(
     ls: &LookupState,
     lookup_specs: &[LookupJoinSpec],
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     dim_keys: *const i64,
     dim_slot: *const i32,
     member_id: i64,
@@ -180,7 +181,7 @@ pub(crate) fn resolve_all_lookups(
 pub(crate) fn for_each_lookup_match<F>(
     ls: &LookupState,
     lookup_specs: &[LookupJoinSpec],
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     dim_keys: *const i64,
     dim_slot: *const i32,
     member_id: i64,
@@ -442,7 +443,7 @@ pub(crate) fn accumulate_cube_slot(
 pub(crate) fn accumulate_dim_member_dist(
     sp: *const sift_abi::handles::SiftAggSpec,
     aggs_desc: &[ScopeAggDesc],
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     dx: *const c_void,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     keys: *const i64,
@@ -492,7 +493,7 @@ impl LookupAccum {
         &mut self,
         sp: *const sift_abi::handles::SiftAggSpec,
         info: &ScopeSpecInfo,
-        sc: *mut HostScope,
+        sc: &ScopeHandle,
         dx: *const c_void,
         ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
         cube: *const SiftScopeCubeAccC,
@@ -506,9 +507,8 @@ impl LookupAccum {
             let w_cur = pg_scope_ext_w_cur(ext.as_ref());
             let nmap = (info.nmap_active.max(0) as usize).min(info.map_slots.len());
             if !info.has_dim_usage && info.map_each {
-                let mut em = EntMonthInfo::default();
-                pg_scope_ent_month_info(sc, &mut em);
-                if !em.has_live_changes && em.has_entity && em.has_em && !em.need_summary_excl {
+                let em = pg_scope_ent_month_info(sc);
+                if !em.has_live_changes && em.has_em && !em.need_summary_excl {
                     let mrange = map_dim_dist_months(info.by_month, w_cur.as_ref(), grain, bucket);
                     let drange = if mrange.is_none() && em.has_em_days {
                         map_dim_dist_days(info.by_month, w_cur.as_ref(), grain, bucket)

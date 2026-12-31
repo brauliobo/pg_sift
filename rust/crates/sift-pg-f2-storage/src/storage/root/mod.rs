@@ -18,7 +18,7 @@ pub mod tail;
 pub mod trampolines;
 pub mod view;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<23> = sift_pg_base::FnTable([
+pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<20> = sift_pg_base::FnTable([
     api::sift_alp_put as *const (),
     api::sift_dyn_builder_add_jsonb as *const (),
     api::sift_dyn_builder_put_jbv as *const (),
@@ -33,9 +33,6 @@ pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<23> = sift_p
     scope_api::sift_prefix_get_head as *const (),
     scope_api::sift_prefix_put_head as *const (),
     scope_api::sift_skip_join as *const (),
-    scope_api::sift_slc_read_dict as *const (),
-    scope_api::sift_slc_read_header as *const (),
-    scope_api::sift_slc_read_key as *const (),
     trampolines::sift_f2_pin_exc as *const (),
     trampolines::sift_f2_pin_range_zone as *const (),
     trampolines::sift_f2_scan_pin as *const (),

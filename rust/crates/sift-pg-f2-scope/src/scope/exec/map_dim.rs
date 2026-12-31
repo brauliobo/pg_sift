@@ -7,20 +7,20 @@ use crate::f2::scope::exec::dimension_filter::{
 };
 use crate::f2::scope::exec::dimensions::sift_f2_scope_ext_bin_cnt;
 use crate::f2::scope::exec::map_each::{
-    DistMemberIds, EM_DIST_MAX_MEMBERS, EntMonthInfo, fetch_edge_cubes, open_ent_dist_reader, resolve_dist_member_ids,
-    resolve_ent_month_dist_ids, scope_has_members_cubes, sift_f2_scope_build_slot_groups, sift_f2_scope_dim_setup,
-    sift_f2_scope_ent_dim_view, sift_f2_scope_map_dim_acc,
+    DistMemberIds, EM_DIST_MAX_MEMBERS, open_ent_dist_reader, resolve_dist_member_ids, resolve_ent_month_dist_ids,
+    sift_f2_scope_build_slot_groups, sift_f2_scope_dim_setup, sift_f2_scope_ent_dim_view, sift_f2_scope_map_dim_acc,
 };
 pub(crate) use crate::f2::scope::exec::run::execution::*;
-use crate::scope::exec::run::abi::{SIFT_SCOPE_MEMBERS_BATCH, ScopeViewBorrowed};
+use crate::scope::exec::run::abi::{SIFT_SCOPE_MEMBERS_BATCH, to_f2b_span};
 use crate::scope::exec::run::member_read::read_ent_cube_with_reader;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::CScopeSpec;
 use crate::shared::{
     SiftScopeCubeAccC, SiftScopeDimC, SiftScopeGroupBinsC, SiftScopeGroupExtC, SiftScopeGroupMC, SiftScopeShapeC,
 };
 use core::ffi::c_void;
 use core::mem::size_of;
-use sift_abi::{HostScope, PgCustomScanState};
+use sift_abi::PgCustomScanState;
 use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC, dist_window_split};
 use sift_f2_agg::scope::merge_lookup::{
     SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SCOPE_FCLAUSE_DIST_NOTNULL, fmix64, mix_hash_component,
@@ -78,7 +78,7 @@ pub(super) fn setup_dim_view(
     unsafe { sift_f2_scope_dim_setup(sp, ext, cube) }
 }
 pub(super) unsafe fn resolve_array_dist_members(
-    sc: *mut HostScope,
+    sc: &ScopeHandle,
     sp_ref: &crate::shared::CScopeSpec,
     arg: *mut PgCustomScanState,
     max_members: u32,
@@ -125,15 +125,14 @@ pub(super) struct EntMonthDistPrep {
 }
 pub(super) fn query_ent_month_dist(
     sp: *const sift_abi::handles::SiftAggSpec,
-    sc: *mut HostScope,
+    sc: &ScopeHandle,
     w: *const ScopeMonthWindowC,
     grain: u32,
     bucket: i32,
     cube: *const SiftScopeCubeAccC,
     arg: *mut PgCustomScanState,
 ) -> Result<Option<EntMonthDistPrep>, sift_host::SiftError> {
-    let mut em = EntMonthInfo::default();
-    unsafe { pg_scope_ent_month_info(sc, &mut em) };
+    let em = pg_scope_ent_month_info(sc);
     if let Some((mo_lo, mo_hi, ids)) = unsafe { resolve_ent_month_dist_ids(sp, sc, w, grain, bucket, cube, arg) }? {
         let span = if mo_lo == SIFT_SCOPE_NO_MONTH {
             ScopeSpanC::ALL
@@ -155,7 +154,7 @@ pub(super) fn query_ent_month_dist(
         return Ok(Some(EntMonthDistPrep { mo_lo, mo_hi, span, ids, dp, has_live_changes: em.has_live_changes }));
     }
     let mut info = ScopeSpecInfo::default();
-    unsafe { read_spec_info(sp.cast(), sc, &mut info) };
+    unsafe { read_spec_info(sp.cast(), Some(sc), &mut info) };
     let Some(mut dp) = dist_window_split(info.by_month, unsafe { w.as_ref() }, grain, bucket) else {
         return Ok(None);
     };
@@ -170,7 +169,7 @@ pub(super) fn query_ent_month_dist(
         }));
     }
     if dp.nedges == 0 && dp.has_whole {
-        if em.has_entity && em.has_em && !em.need_summary_excl {
+        if em.has_em && !em.need_summary_excl {
             let cap = if em.has_live_changes {
                 crate::f2::scope::common::DIST_FALLBACK_MAX_MEMBERS
             } else {
@@ -198,12 +197,7 @@ pub(super) fn query_ent_month_dist(
                 has_live_changes: em.has_live_changes,
             }));
         }
-        if !em.has_entity
-            || em.need_summary_excl
-            || em.has_live_changes
-            || !unsafe { scope_has_members_cubes(sc) }
-            || dp.whole_lo <= SIFT_SCOPE_NO_MONTH
-            || dp.whole_hi >= i32::MAX
+        if em.need_summary_excl || em.has_live_changes || dp.whole_lo <= SIFT_SCOPE_NO_MONTH || dp.whole_hi >= i32::MAX
         {
             return Ok(None);
         }
@@ -216,12 +210,7 @@ pub(super) fn query_ent_month_dist(
         dp.nedges = 1;
         dp.has_whole = false;
     } else if dp.has_whole && !em.has_em {
-        if !em.has_entity
-            || em.need_summary_excl
-            || em.has_live_changes
-            || !unsafe { scope_has_members_cubes(sc) }
-            || dp.whole_lo <= SIFT_SCOPE_NO_MONTH
-            || dp.whole_hi >= i32::MAX
+        if em.need_summary_excl || em.has_live_changes || dp.whole_lo <= SIFT_SCOPE_NO_MONTH || dp.whole_hi >= i32::MAX
         {
             return Ok(None);
         }
@@ -234,7 +223,7 @@ pub(super) fn query_ent_month_dist(
         dp.edges[0] = ScopeSpanC { all: false, hi_open: false, lo, hi };
         dp.nedges = 1;
         dp.has_whole = false;
-    } else if !em.has_entity || em.need_summary_excl || em.has_live_changes || !unsafe { scope_has_members_cubes(sc) } {
+    } else if em.need_summary_excl || em.has_live_changes {
         return Ok(None);
     }
     let Some(ids) = (unsafe { resolve_dist_member_ids(sp, sc, cube, arg, EM_DIST_MAX_MEMBERS) })? else {
@@ -250,19 +239,18 @@ pub(super) fn query_ent_month_dist(
     }))
 }
 pub(super) fn prepare_gone_checked(
-    sc: *mut HostScope,
+    sc: &ScopeHandle,
     span: ScopeSpanC,
     inexact: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut gone_ok = false;
-    unsafe { pg_scope_prepare_gone(sc, span, &mut gone_ok) }?;
+    let gone_ok = sc.prepare_gone(to_f2b_span(span))?;
     if !gone_ok {
         *inexact = true;
     }
     Ok(gone_ok)
 }
 pub(super) fn for_each_ent_month_cube(
-    sc: *mut HostScope,
+    sc: &ScopeHandle,
     sp: *const sift_abi::handles::SiftAggSpec,
     prep: &EntMonthDistPrep,
     cube: *const SiftScopeCubeAccC,
@@ -272,7 +260,7 @@ pub(super) fn for_each_ent_month_cube(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let ids = prep.ids.as_slice();
-        let meta_ptr = ScopeViewBorrowed::from_scope(sc).meta_ptr();
+        let meta_ptr = core::ptr::from_ref(sc.meta());
         let mut reader = open_ent_dist_reader(sc)?;
         let sp_ref = &*sp.cast::<CScopeSpec>();
         let c_ref = &*cube;
@@ -359,9 +347,12 @@ pub(super) fn for_each_ent_month_cube(
                     if ret_err.is_some() {
                         break;
                     }
-                    if let Err(err) =
-                        fetch_edge_cubes(sc, batch, prep.dp.edges[e], &mut edge_cubes[..nb], &mut edge_has[..nb])
-                    {
+                    if let Err(err) = sc.members_cubes(
+                        batch,
+                        to_f2b_span(prep.dp.edges[e]),
+                        &mut edge_cubes[..nb],
+                        &mut edge_has[..nb],
+                    ) {
                         ret_err = Some(err);
                         break;
                     }
@@ -415,7 +406,7 @@ pub(super) fn for_each_ent_month_cube(
 }
 pub(super) fn match_and_resolve_dim_cell(
     sp: *const sift_abi::handles::SiftAggSpec,
-    sc: *mut HostScope,
+    sc: &ScopeHandle,
     dx: *const c_void,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     keys: *const i64,
@@ -448,7 +439,7 @@ pub(super) fn match_and_resolve_dim_cell(
 }
 pub(super) fn bump_filtered_dist_agg(
     sp: *const sift_abi::handles::SiftAggSpec,
-    sc: *const HostScope,
+    sc: &ScopeHandle,
     dx: *const c_void,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     agg_idx: usize,
@@ -561,7 +552,7 @@ fn count_dim_distinct(
     sp: *const sift_abi::handles::SiftAggSpec,
     info: &ScopeSpecInfo,
     aggs_desc: &[ScopeAggDesc],
-    sc: *mut HostScope,
+    sc: &ScopeHandle,
     dx: *const c_void,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     cube: *const SiftScopeCubeAccC,
@@ -681,7 +672,7 @@ fn count_dim_distinct(
 }
 pub unsafe fn sift_rs_scope_map_dim_emit(
     sp: *const sift_abi::handles::SiftAggSpec,
-    sc: *mut HostScope,
+    sc: &ScopeHandle,
     dx: *const c_void,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     cube: *const SiftScopeCubeAccC,
@@ -695,7 +686,7 @@ pub unsafe fn sift_rs_scope_map_dim_emit(
     unsafe {
         pg_scope_phase_visit_map_dim();
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp.cast(), sc, &mut info);
+        read_spec_info(sp.cast(), Some(sc), &mut info);
         let c = &*cube;
         if info.nmap_active == 0 || c.row_count == 0 {
             return emit_empty_map(sp.cast(), key, emit_fn, arg);

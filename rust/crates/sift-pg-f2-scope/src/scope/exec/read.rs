@@ -1,6 +1,7 @@
 use crate::f2::scope::common::{SIFT_SCOPE_NO_MONTH, ScopeSpecInfo, check_interrupts_rs, read_spec_info};
 pub(crate) use crate::f2::scope::exec::run::execution::*;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::SiftScopeCubeAccC;
 use core::ffi::c_void;
 use core::ptr;
@@ -8,7 +9,7 @@ use sift_abi::pg::DATEOID;
 use sift_f2_agg::scope::exec::{GRAIN_DAY, GRAIN_MONTH};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 pub unsafe fn sift_rs_scope_read_months(
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     sp: *const sift_abi::handles::SiftAggSpec,
     grain: u32,
     merging: bool,
@@ -29,7 +30,7 @@ pub unsafe fn sift_rs_scope_read_months(
         }
         *keys_read = keys_read.wrapping_add(1);
         let mut info = ScopeSpecInfo::default();
-        read_spec_info(sp.cast(), sc, &mut info);
+        read_spec_info(sp.cast(), Some(sc), &mut info);
         if grain != GRAIN_MONTH {
             if grain == GRAIN_DAY && merging && info.month_shifted && info.shift_months != 0 {
                 return Ok(false);
@@ -130,7 +131,7 @@ pub unsafe fn sift_rs_scope_read_months(
     }
 }
 pub unsafe fn sift_rs_scope_read_merged(
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     sp: *const sift_abi::handles::SiftAggSpec,
     keys: *const i64,
     nkeys: u32,
@@ -269,7 +270,7 @@ pub unsafe fn sift_rs_scope_read_merged(
     }
 }
 fn lookup_root_checked(
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     by_ord: bool,
     arg: i64,
     scratch: *mut u8,

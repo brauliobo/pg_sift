@@ -4,6 +4,7 @@ mod handle;
 mod host;
 mod layout;
 mod named;
+mod view;
 pub(crate) use self::bridge_read::BridgeRead;
 #[cfg(feature = "testing")]
 pub(crate) use self::bridge_read::UnnamedPart;
@@ -28,61 +29,62 @@ use super::types::{sift_pg_horizon_vac_begin, sift_pg_horizon_vac_end};
 use crate::f2::cube::abi::SiftScopeMetaC;
 use crate::scope::store::cfg::maps::sift_f2s_supported;
 use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull, sift_pg_store_is_table};
-use core::ffi::{CStr, c_void};
+use core::ffi::CStr;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, HostSnap};
-use sift_f2_scope_store::scope_open::{OpenRequest, Opened, Stale, open_scope};
+use sift_abi::{HostMemCtx, HostRel, HostSnap, PgList};
+pub use sift_f2_scope_store::scope_open::OpenRequest;
+use sift_f2_scope_store::scope_open::{Opened, Stale, open_scope};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_base::pg::mcxt::{mcxt_current, pg_mcxt_delete};
 /// What a query asks of the summary of scope `ord`.
-#[derive(Copy, Clone)]
-pub(crate) struct ScopeRead<'a> {
-    pub storage: &'a CSiftScopeStorage,
+#[derive(Copy, Clone, Debug)]
+pub struct ScopeRead<'a> {
+    pub storage: CSiftScopeStorage,
     pub ord: i32,
     pub snap: *mut HostSnap,
     pub excl_col: i32,
-    /// The keys read, `request.nkeys` of them; none reads every key.
-    pub keys: *const i64,
+    /// The keys read; none reads every key.
+    pub keys: &'a [i64],
     pub key_map: *mut CSiftKeyMap,
-    pub maps: *const c_void,
+    pub maps: *const PgList,
     pub span: CSiftScopeSpan,
     pub request: OpenRequest,
 }
 impl ScopeRead<'_> {
     fn base(&self) -> *mut HostRel {
-        self.storage.base.cast()
+        self.storage.base
     }
     fn summaries(&self) -> *mut HostRel {
-        self.storage.summaries.cast()
+        self.storage.summaries
     }
-    /// Opens the summary for the statement of the snapshot, null when it cannot serve it.
+    /// Opens the summary for the statement of the snapshot, none when it cannot serve it.
     ///
     /// # Safety
     /// The storage relations are open and locked, and the pointers of the read outlive the handle.
-    pub(crate) unsafe fn open_live(self) -> Result<*mut ScopeHandle, SiftError> {
+    pub unsafe fn open_live(self) -> Result<Option<OpenScope>, SiftError> {
         let (base, summaries) = (self.base(), self.summaries());
         // SAFETY: by contract.
         unsafe {
             if let Some(why) = self.unready()? {
                 sift_pg_w4_xs_fallback(why.as_ptr());
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
             if summaries == base {
                 return self.open();
             }
             sift_pg_horizon_vac_begin(base)?;
             let opened = sift_pg_horizon_vac_begin(summaries).and_then(|()| {
-                let opened = self.open();
-                match opened {
-                    Ok(sc) if !sc.is_null() => (*sc).summary = summaries.cast(),
+                let mut opened = self.open();
+                match &mut opened {
+                    Ok(Some(scope)) => scope.summary = summaries.cast(),
                     _ => sift_pg_horizon_vac_end(summaries),
                 }
                 opened
             });
-            if !matches!(opened, Ok(sc) if !sc.is_null()) {
+            if !matches!(opened, Ok(Some(_))) {
                 sift_pg_horizon_vac_end(base);
             }
             opened
@@ -116,17 +118,17 @@ impl ScopeRead<'_> {
     ///
     /// # Safety
     /// As for [`Self::open_live`].
-    pub(crate) unsafe fn open(mut self) -> Result<*mut ScopeHandle, SiftError> {
+    pub(crate) unsafe fn open(mut self) -> Result<Option<OpenScope>, SiftError> {
         // SAFETY: by contract.
         unsafe {
             let store = self.store()?;
             loop {
                 let mut opener = Opener::new(&self, store)?;
                 let stale = match opener.run()? {
-                    Opened::Served => return Ok(opener.sc),
+                    Opened::Served => return Ok(OpenScope::from_served(opener.sc)),
                     Opened::Refused(why) => {
                         opener.abandon(why.as_ptr())?;
-                        return Ok(ptr::null_mut());
+                        return Ok(None);
                     }
                     Opened::Retry => {
                         opener.abandon(ptr::null())?;
@@ -202,7 +204,7 @@ impl<'a> Opener<'a> {
             self.sc = host_palloc(size_of::<ScopeHandle>(), true)?.cast();
             self.cfg = host_palloc(size_of::<CScopeCfgFull>(), false)?.cast();
             let (plan, read) = (self.plan.cast(), self.read);
-            self.sref = pg_try_copy(|| sift_scope_storage_ref(read.storage, plan, read.ord))?;
+            self.sref = pg_try_copy(|| sift_scope_storage_ref(&read.storage, plan, read.ord))?;
             if sift_pg_store_is_table(self.store.cast()) {
                 self.heap = self.rel;
                 return Ok(());

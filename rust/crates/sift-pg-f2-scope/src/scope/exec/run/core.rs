@@ -6,15 +6,16 @@ use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::scope::exec::run::abi::{CSiftScopeDimExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL};
 use crate::scope::exec::run::pg::{
-    EntityOp, child_next, css_meta, decode_scope_key, deconstruct_array_raw, encode_scope_key, eval_expr,
-    f2s_pg_entity_op, f2s_pg_live_key_members, init_and_eval_expr, list_nth, pg_alloc, pg_pfree, rel_close, rel_info,
-    rel_open, scope_dict_count, scope_dict_find, scope_dict_get_raw, scope_l2_find, scube_free,
-    sift_f2e_pg_varlena_bytes, slot_col,
+    child_next, css_meta, decode_scope_key, deconstruct_array_raw, encode_scope_key, eval_expr,
+    f2s_pg_live_key_members, init_and_eval_expr, list_nth, pg_alloc, pg_pfree, rel_close, rel_info, rel_open,
+    scope_dict_count, scope_dict_find, scope_dict_get_raw, scope_l2_find, scube_free, sift_f2e_pg_varlena_bytes,
+    slot_col,
 };
 pub use crate::scope::exec::run::window::*;
 use crate::scope::leaf::call_host_init;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, CSiftScopeUnionProbe, SiftScopeCubeAccC};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_abi::sorted::sort_dedup;
@@ -22,6 +23,7 @@ use sift_f2_agg::scope::exec::{subset_sorted_i64, topk_month_rows_above, topk_re
 use sift_f2_cube::shape::scope_month_of;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_f2_storage::storage::leaf::custom_scan::{agg_route_keys, scope_legs};
 
 pub(crate) struct PfreeGuard<T>(pub(crate) *mut T);
 impl<T> Drop for PfreeGuard<T> {
@@ -72,7 +74,7 @@ unsafe fn prepare_set(
     ps: *mut u8,
     expr: *mut u8,
     ec: *mut u8,
-    sc: *const sift_abi::HostScope,
+    sc: &ScopeHandle,
     funcid: Oid,
     collid: Oid,
     set: &mut SiftScopeDimSetC,
@@ -85,7 +87,6 @@ unsafe fn prepare_set(
         }
         let (elem_type, elems, nulls, n) = deconstruct_array_raw(arr)?;
         set.empty = n == 0;
-        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
         if funcid == 0 {
             let mut vals = Vec::with_capacity(n);
             for i in 0..n {
@@ -100,7 +101,7 @@ unsafe fn prepare_set(
                         _ => {
                             let mut len = 0u32;
                             let p = sift_f2e_pg_varlena_bytes(d as *const c_char, &mut len);
-                            let v = scope_dict_find(sv.meta_ptr(), p, len)?;
+                            let v = scope_dict_find(sc.meta(), p, len)?;
                             if v >= 0 {
                                 vals.push(v);
                             } else {
@@ -138,10 +139,10 @@ unsafe fn prepare_set(
         targets.sort();
         targets.dedup();
         set.missing = true;
-        let ndict = scope_dict_count(sv.meta_ptr())?;
+        let ndict = scope_dict_count(sc.meta())?;
         let mut matched = Vec::new();
         for code in 0..ndict {
-            let Some((s_ptr, len, owned)) = scope_dict_get_raw(sv.meta_ptr(), code)? else {
+            let Some((s_ptr, len, owned)) = scope_dict_get_raw(sc.meta(), code)? else {
                 continue;
             };
             let _owned = PfreeGuard(owned);
@@ -172,7 +173,7 @@ unsafe fn prepare_set(
 pub unsafe fn dim_sets_prepare(
     css: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
-    sc: *const sift_abi::HostScope,
+    sc: &ScopeHandle,
     dx: &mut CSiftScopeDimExec,
 ) -> Result<(), SiftError> {
     let cm = unsafe { css_meta(css) };
@@ -194,7 +195,7 @@ pub unsafe fn dim_sets_prepare(
 
 pub unsafe fn dim_set_init_preds(
     pr: &crate::shared::SiftColPred,
-    sc: *const sift_abi::HostScope,
+    sc: &ScopeHandle,
     is_str: bool,
 ) -> Result<SiftScopeDimSetC, SiftError> {
     unsafe {
@@ -203,10 +204,9 @@ pub unsafe fn dim_set_init_preds(
         if pr.nvals <= 0 {
             return Ok(out);
         }
-        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
         let mut vals = Vec::with_capacity(pr.nvals as usize);
         for pv in sift_pg_base::guard::opt_slice(pr.vals, pr.nvals as usize) {
-            let code = if is_str { scope_dict_find(sv.meta_ptr(), pv.v.s, pv.len)? } else { pv.v.i };
+            let code = if is_str { scope_dict_find(sc.meta(), pv.v.s, pv.len)? } else { pv.v.i };
             if is_str && code < 0 {
                 out.missing = true;
             } else {
@@ -374,7 +374,7 @@ pub unsafe fn verify_member_cover(
     css: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
     base: *mut u8,
-    sc: *const sift_abi::HostScope,
+    sc: &ScopeHandle,
     km: *mut u8,
     snap: *mut sift_abi::HostSnap,
     member_cover: *mut u8,
@@ -390,8 +390,7 @@ pub unsafe fn verify_member_cover(
             *fallback = c"member coverage proof requires a single bound scope key".as_ptr();
             return Ok(false);
         }
-        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
-        let owner = if !sv.raw().summary.is_null() { sv.raw().summary } else { base.cast() };
+        let owner = sc.summary().map_or(base.cast(), ptr::NonNull::as_ptr);
         let cm = css_meta(css);
         let load_live = |fallback: &mut *const c_char| -> Result<Option<(PfreeGuard<i64>, i32)>, SiftError> {
             let (live, nlive, got_live) = fetch_live_key_members(base, owner.cast(), sp, snap, km, keys[0])?;
@@ -414,20 +413,9 @@ pub unsafe fn verify_member_cover(
                 return Ok(false);
             }
             let mut pr = UnionProbeGuard(pr);
-            let leg_match = call_host_init(false, |out, err| {
-                f2s_pg_entity_op(
-                    ptr::null_mut(),
-                    EntityOp::CoverLegs,
-                    i64::from(sp.ord),
-                    0,
-                    sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
-                    owner.cast(),
-                    (&raw mut pr.0).cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    out,
-                    err,
-                )
+            let mut legs = [0u64; 16];
+            let leg_match = call_host_init(false, |matched, err| {
+                scope_legs(owner, (&raw mut pr.0).cast(), legs.as_mut_ptr().cast(), i64::from(sp.ord), matched, err)
             })?;
             if leg_match && crate::host::sift_agg_scope_union_probe_has_via_key(&mut pr.0, keys[0], snap) {
                 return Ok(true);
@@ -459,17 +447,14 @@ pub unsafe fn verify_member_cover(
                     let mut vals: *mut i64 = ptr::null_mut();
                     let mut nvals_u = 0u32;
                     let res = crate::call_host_ptr(|err| {
-                        f2s_pg_entity_op(
-                            ptr::null_mut(),
-                            EntityOp::CoverValues,
+                        let room = ptr::without_provenance_mut(stack.len());
+                        agg_route_keys(
+                            stack.as_mut_ptr(),
+                            room,
+                            &mut vals,
                             d as i64,
-                            member_cover_type,
-                            sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
-                            stack.as_mut_ptr().cast(),
-                            (64usize as *mut c_void).cast(),
-                            (&raw mut vals).cast(),
                             &mut nvals_u,
-                            ptr::null_mut(),
+                            member_cover_type,
                             err,
                         )
                     });

@@ -1,7 +1,7 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    ExprState, PathKey, PathTarget, PlanState, ScopeSpec, SiftKeyMap, SiftScopeExecStats, SiftScopeInputLayout,
-    SiftScopeShape, Tuplesortstate, Tuplestorestate,
+        ExprState, PathKey, PathTarget, PlanState, ScopeSpec, SiftKeyMap, SiftScopeExecStats, SiftScopeInputLayout,
+        Tuplesortstate, Tuplestorestate,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
@@ -28,7 +28,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2exec_exec_store_all_null_tuple(p_0: *mut *mut sift_abi::HostSlot);
     pub(super) fn sift_pg_f2exec_analyze(p_0: *mut sift_abi::PgExplainState, b_0: *mut bool);
     pub(super) fn sift_pg_f2exec_spec(p_0: *mut *mut c_void, p_1: *mut *mut sift_abi::PgList, p_2: *mut *mut sift_abi::PgList, p_3: *mut *mut sift_abi::PgList, p_4: *mut *mut sift_abi::PgExprContext, p_5: *mut *mut sift_abi::HostSnap, p_6: *mut *mut PlanState, p_7: *mut *mut sift_abi::PgList, p_8: *mut *mut sift_abi::HostSlot, p_9: *mut *mut sift_abi::HostSlot, u_0: *mut u64, u_1: *mut u64, s_0: *mut i32, s_1: *mut i32, b_0: *mut bool);
-    pub(super) fn sift_pg_f2exec_entity(p_0: *mut sift_abi::HostScope, p_1: *mut c_void, p_2: *mut *mut SiftScopeShape, p_3: *mut i32);
     pub(super) fn sift_pg_f2exec_pg_try(p_0: *mut *mut c_void, p_1: *mut sift_abi::PgExecutorState, s_1: i32, b_0: bool);
     pub(super) fn sift_pg_f2exec_exec_proc_node(p_0: *mut *mut sift_abi::handles::PlanState, b_0: *mut bool);
     pub(super) fn sift_pg_f2exec_exec_re_scan(p_0: *mut PlanState);

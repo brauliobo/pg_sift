@@ -1,7 +1,7 @@
 use core::ffi::c_void;
 use sift_abi::handles::{
-    FileSet, SiftManifestRead, SiftPartReadPage, SiftPartitionEntry, SiftScopeCubeAcc, SiftScopeSection, SiftScopeSpan,
-    SiftScopeSpill, SiftSecInput, SiftSpool,
+    FileSet, SiftManifestRead, SiftPartReadPage, SiftPartitionEntry, SiftScopeSection, SiftScopeSpill, SiftSecInput,
+    SiftSpool,
 };
 use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf, SiftStatus};
 sift_pg_base::pg_status! {
@@ -28,8 +28,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_gate_scope_next();
     pub(super) fn sift_f2s_pg_gate_build_scan();
     pub(super) fn sift_f2s_pg_gate_scope_deltas();
-    pub(super) fn sift_f2s_pg_call_added_cube(i0: i64, p0: *const c_void, p1: *mut c_void, p2: *const SiftScopeSpan, p3: *mut SiftScopeCubeAcc, out_u1: *mut u64);
-    pub(super) fn sift_f2s_pg_owns(i0: i64, i1: i64, p0: *mut sift_abi::HostScope, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_alloc_set_context_create_internal(p0: *mut HostMemCtx, p1: *const core::ffi::c_char, u1: u64, out_p2: *mut *mut HostMemCtx);
     pub(super) fn sift_f2s_pg_mem_allocset_exact_create(p0: *mut HostMemCtx, p1: *const core::ffi::c_char, out_p2: *mut *mut HostMemCtx);
     pub(super) fn sift_f2s_pg_cache_create_context_in(p0: *const core::ffi::c_char, out_p2: *mut *mut sift_abi::HostMemCtx);

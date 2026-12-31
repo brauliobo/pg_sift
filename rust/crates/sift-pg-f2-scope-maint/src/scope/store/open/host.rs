@@ -84,7 +84,7 @@ impl ScopeOpenHost for Opener<'_> {
         let present = hdr.flags & SIFT_SMETA_DSETS != 0;
         // SAFETY: `load` allocated `cfg`, which the first call fills.
         unsafe {
-            pg_try_copy(|| sift_f2s_storage_cfg(read.storage, store, read.ord, cfg))?;
+            pg_try_copy(|| sift_f2s_storage_cfg(&read.storage, store, read.ord, cfg))?;
             let shape = &mut (*cfg).shape;
             let declared = u32::from(shape.ndsets);
             if !present {
@@ -134,7 +134,7 @@ impl ScopeOpenHost for Opener<'_> {
     fn maps_match(&mut self) -> Result<bool, SiftError> {
         let (cfg, maps) = (self.cfg, self.read.maps);
         // SAFETY: `measures` bound the maps of `cfg`.
-        unsafe { pg_try_copy(|| sift_f2s_maps_match(cfg.cast(), maps)) }
+        unsafe { pg_try_copy(|| sift_f2s_maps_match(cfg, maps.cast())) }
     }
     fn apply_masks(&mut self, masks: &ScopeOpenMasks) {
         // SAFETY: `configure` filled `cfg`, and `map_meas` stores a `CScopeMapMeasures`.
@@ -215,7 +215,7 @@ impl ScopeOpenHost for Opener<'_> {
             };
             p.km = read.key_map;
             pg_try_copy(|| sift_f2s_parts_meta(self.p, meta.cast()))?;
-            (*self.p).fkeys = read.keys;
+            (*self.p).fkeys = read.keys.as_ptr();
             (*self.p).nfkeys = read.request.nkeys;
             Ok(())
         }
@@ -249,7 +249,7 @@ impl ScopeOpenHost for Opener<'_> {
                 ord: self.read.ord,
                 m: &sc.meta,
                 snap: self.read.snap,
-                keys: self.read.keys,
+                keys: self.read.keys.as_ptr(),
                 nkeys: self.read.request.nkeys,
                 km: self.read.key_map,
                 out: &mut sc.changed,
@@ -299,7 +299,7 @@ impl ScopeOpenHost for Opener<'_> {
         // SAFETY: the heap and the storage relation are open.
         unsafe {
             let pairs = pg_try_copy(|| {
-                let (keys, nkeys, km) = (read.keys, read.request.nkeys, read.key_map);
+                let (keys, nkeys, km) = (read.keys.as_ptr(), read.request.nkeys, read.key_map);
                 let probed = sift_f2s_probe_pairs(heap, owner, cfg, read.snap, km, keys, nkeys);
                 if probed.is_null() {
                     return sift_f2s_load_pairs(heap, owner, cfg, read.snap, km, false);
@@ -313,7 +313,7 @@ impl ScopeOpenHost for Opener<'_> {
     fn key_unmoved(&mut self, key: u32) -> Result<bool, SiftError> {
         // SAFETY: `key` is below the number of keys read, and the handle holds the edits.
         unsafe {
-            let (sc, value) = (&*self.sc, *self.read.keys.add(key as usize));
+            let (sc, value) = (&*self.sc, self.read.keys[key as usize]);
             pg_try_copy(|| {
                 let entity = sift_f2s_entity(self.p);
                 let mut root = SiftScopeL2RootC::default();

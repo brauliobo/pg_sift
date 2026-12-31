@@ -1,25 +1,24 @@
 use crate::f2::scope::common::Datum;
 pub(crate) use crate::f2::scope::leaf::custom_scan::{
-    f2s_pg_datum_op, f2s_pg_merge_op, f2s_pg_merge_sort_io, f2s_pg_phase_visit, f2s_pg_scope_view, f2s_pg_state_tail,
-    f2s_pg_tz_op, fallback_reason, scan_column_type, start_memory_tracking, store_result_row,
+    f2s_pg_datum_op, f2s_pg_merge_op, f2s_pg_merge_sort_io, f2s_pg_phase_visit, f2s_pg_state_tail, f2s_pg_tz_op,
+    fallback_reason, scan_column_type, start_memory_tracking, store_result_row,
 };
 pub(crate) use crate::f2::scope::leaf::entity_probe::{
-    EntityOp, base_type, bind_index_quals, btree_cursor_close, btree_cursor_eval, btree_cursor_matches,
-    btree_cursor_open, btree_cursor_probe, clause_text_equality, constant_fields, dimension_predicates_match,
-    drop_tuple_slot, element_leaf_supported, excluded_column_supported, f2s_pg_entity_op, fold_distinct_batch,
-    fold_group_batch, free_expression_context, index_store_pointer, load_scope_config, make_expression_context,
-    make_tuple_slot, pair_layout_supported, reset_expression_context, scope_member_set, scope_readiness, slot_step,
-    spine_key_value, spine_next_group, star_dimension_pointer, storage_read_step,
+    base_type, bind_index_quals, btree_cursor_close, btree_cursor_eval, btree_cursor_matches, btree_cursor_open,
+    btree_cursor_probe, clause_text_equality, constant_fields, dimension_predicates_match, drop_tuple_slot,
+    element_leaf_supported, excluded_column_supported, fold_distinct_batch, fold_group_batch, free_expression_context,
+    index_store_pointer, load_scope_config, make_expression_context, make_tuple_slot, pair_layout_supported,
+    reset_expression_context, scope_readiness, slot_step, spine_key_value, spine_next_group, star_dimension_pointer,
+    storage_read_step,
 };
 pub(crate) use crate::f2::scope::leaf::plan::{
     close_relation, decode_scope_key, encode_scope_key, f2s_pg_derived_init, f2s_pg_live_key_members, open_relation,
     plan_keymap, relation_identity, relation_store_shape, release_relation, repeatable_read_state,
 };
-use crate::scope::exec::run::abi::{CScopeStateTail, ScopeView};
+use crate::scope::exec::run::abi::CScopeStateTail;
 pub use crate::scope::exec::run::cube::*;
 pub use crate::scope::exec::run::pg_ops::*;
 use crate::scope::leaf::call_host_init;
-use crate::shared::SiftScopeShapeC;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgCustomScanState, SiftStatus};
@@ -46,35 +45,6 @@ pub use crate::pg::externs::{
 #[inline]
 pub unsafe fn state_tail<'a>(st: *mut PgCustomScanState) -> &'a mut CScopeStateTail {
     unsafe { &mut *f2s_pg_state_tail(st) }
-}
-
-pub unsafe fn scope_view(sc: *const sift_abi::HostScope) -> ScopeView {
-    let mut ptrs = [ptr::null(); 15];
-    let mut shape = SiftScopeShapeC::default();
-    let mut ints = [0i32; 4];
-    unsafe { f2s_pg_scope_view(sc, ptrs.as_mut_ptr(), &mut shape, ints.as_mut_ptr()) };
-    ScopeView {
-        meta: ptrs[0].cast(),
-        entity: ptrs[1].cast(),
-        parts: ptrs[2] as *mut _,
-        rel: ptrs[3] as *mut _,
-        summary: ptrs[4] as *mut _,
-        heap: ptrs[5] as *mut _,
-        snap: ptrs[6] as *mut _,
-        changed: ptrs[7].cast(),
-        patched_leaves: ptrs[8].cast(),
-        added: ptrs[9].cast(),
-        gone: ptrs[10].cast(),
-        bin_cut: ptrs[11].cast(),
-        added_rows: ptrs[12].cast(),
-        added_member: ptrs[13].cast(),
-        added_run_first: ptrs[14].cast(),
-        parts_shape: shape,
-        nchanged: ints[0] as u32,
-        dset_filter_meas: ints[1],
-        member_leaf: ints[2],
-        flags: ints[3] as u32,
-    }
 }
 
 #[inline]

@@ -120,7 +120,6 @@ opaque_handle!(
     HostPreaggBlock,
     HostRowBuf,
     HostScan,
-    HostScope,
     HostScopeBuildStats,
     HostScopeEntity,
     HostSlot,

@@ -288,7 +288,7 @@
 8	fn	sift_f2a_sec_call_read
 23	fn	sift_f2b_dim_granule
 11	fn	sift_f2b_hook_cow_plan_read_packed
-18	fn	sift_f2b_hook_delta_key_ctx
+17	fn	sift_f2b_hook_delta_key_ctx
 7	fn	sift_f2b_hook_dim_repalloc
 10	fn	sift_f2b_hook_dv_entry_rows
 22	fn	sift_f2b_hook_map_slab_check_exact
@@ -324,6 +324,7 @@
 10	fn	sift_f2s_maps_want
 14	fn	sift_f2s_mem_ints
 13	fn	sift_f2s_mem_open
+12	fn	sift_f2s_mem_slab
 14	fn	sift_f2s_mem_translate
 16	fn	sift_f2s_mem_translate_transient
 10	fn	sift_f2s_member_add
@@ -364,8 +365,6 @@
 15	fn	sift_pg_bridge_pin_rel
 5	fn	sift_pg_buffile_create_temp
 10	fn	sift_pg_cache_create_cx
-25	fn	sift_pg_call_added_cube
-15	fn	sift_pg_call_entity_owns
 10	fn	sift_pg_call_write_append
 12	fn	sift_pg_call_write_at
 12	fn	sift_pg_call_write_mark
@@ -523,7 +522,6 @@
 5	struct	CSiftEntRoutePartTriple
 6	struct	CSiftEntRoutePartsHdr
 5	struct	CSiftF2MemberRow
-7	struct	CSiftF2ScopeAdded
 9	struct	CSiftF2ScopeCell
 27	struct	CSiftF2ScopeLayout
 5	struct	CSiftHandoffLen

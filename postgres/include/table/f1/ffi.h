@@ -326,7 +326,7 @@ extern bool sift_rs_dead_evict_one(void);
 extern uint64 sift_rs_dead_oldest(void);
 #define sift_rs_f1_set_made_ring_fn ((void (*)(uint32_t (*f)(void))) sift_vtbl_f1_host[50])
 extern SiftStatus sift_rs_f1_test_sql(int32 id, FunctionCallInfo fcinfo, Datum *out, bool *isnull, SiftErrBuf *err);
-#define sift_rs_f2b_btree_memo_inval ((void (*)(uint32 hashvalue)) sift_vtbl_f2_scope_host_pg[137])
+#define sift_rs_f2b_btree_memo_inval ((void (*)(uint32 hashvalue)) sift_vtbl_f2_scope_host_pg[132])
 extern MemoryContext sift_rs_gkept_evict_pick(bool *evicted);
 extern uint64 sift_rs_gkept_oldest(void);
 #define sift_rs_ioss_take_for_ps ((void *(*)(void *ps, void *(*get_ps)(const void *))) sift_vtbl_core_host_pg[7])

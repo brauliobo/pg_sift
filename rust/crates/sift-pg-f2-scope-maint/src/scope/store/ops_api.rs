@@ -9,6 +9,7 @@ use super::mem_replace::{
     sift_rs_f2b_mem_release, sift_rs_f2b_mem_slab, sift_rs_f2b_mem_translate, sift_rs_f2b_mem_translate_stored,
     sift_rs_f2b_mem_translate_transient,
 };
+use crate::scope::store::cfg::structs::CScopeCfgFull;
 use crate::scope::store::list::cube::{sift_rs_f2b_list_cube_attach, sift_rs_f2b_list_cube_layout};
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
@@ -73,7 +74,7 @@ pub(crate) unsafe fn sift_f2s_mem_open(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     store: *const sift_pg_table::types::CSiftF2Store,
-    sc: *const c_void,
+    sc: *const CScopeCfgFull,
     write: bool,
 ) -> *mut CSiftF2Mem {
     let mut ret_val = ptr::null_mut();
@@ -110,7 +111,7 @@ pub(crate) unsafe fn sift_f2s_mem_ints(
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_mem_translate_stored(
-    sc: *const c_void,
+    sc: *const CScopeCfgFull,
     words: *const i64,
     nwords: u32,
     changed: &mut *mut i64,
@@ -127,7 +128,7 @@ pub(crate) unsafe fn sift_f2s_mem_translate_stored(
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_mem_translate_transient(
-    sc: *const c_void,
+    sc: *const CScopeCfgFull,
     words: *const i64,
     nwords: u32,
     changed: &mut *mut i64,
@@ -143,7 +144,7 @@ pub(crate) unsafe fn sift_f2s_mem_translate_transient(
     ret_val
 }
 pub(crate) unsafe fn sift_f2s_mem_translate(
-    sc: *const c_void,
+    sc: *const CScopeCfgFull,
     changed: *mut *mut i64,
     nchanged: *mut u32,
     limit: u32,
@@ -156,7 +157,12 @@ pub(crate) unsafe fn sift_f2s_mem_translate(
     }
     ret_val
 }
-pub(crate) unsafe fn sift_f2s_mem_slab(sc: *const c_void, rb: *const c_void, r: i32, member_out: &mut i64) -> bool {
+pub(crate) unsafe fn sift_f2s_mem_slab(
+    sc: *const CScopeCfgFull,
+    rb: *const c_void,
+    r: i32,
+    member_out: &mut i64,
+) -> bool {
     let mut ret_val = false;
     unsafe {
         crate::pg_try_fn(core::ptr::null_mut(), || sift_rs_f2b_mem_slab(sc, rb, r, member_out, &mut ret_val));

@@ -7,6 +7,7 @@ use crate::scope::exec::run::pg::{
     list_const, list_nth, pg_mcxt_reset, pg_realloc, push_row_raw, scan_col_typid, scube_copy, state_tail,
 };
 pub use crate::scope::exec::run::summary_read::{list_cube_run, read_summary};
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeLeafAggC, SiftScopeShapeC};
 use core::ptr;
 use sift_abi::agg::{SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR};
@@ -95,7 +96,7 @@ pub unsafe fn emit_zero_row(
 unsafe fn emit_dim_bucket_row(
     st_ptr: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
-    sc: *const sift_abi::HostScope,
+    sc: Option<&ScopeHandle>,
     ext: Option<&CSiftScopeDimExt>,
     shape: SiftScopeShapeC,
     key: Datum,
@@ -130,7 +131,7 @@ unsafe fn emit_dim_bucket_row(
             } else if c == SCOPE_COL_MONTH {
                 v[i] = bucket_datum(sp, grain, bucket)?;
             } else if let Some((SCOPE_COL_DIM, didx)) = scope_col_decode(c) {
-                if grp_rep.is_none() && ext.is_none() {
+                if let (None, None, Some(sc)) = (grp_rep, ext, sc) {
                     let dg = &sp_dgroups[didx];
                     let (dv, dn) = dim_input_datum(sc, dg.dim, dg.r#type, gkey)?;
                     v[i] = dv;
@@ -169,7 +170,7 @@ unsafe fn emit_dim_bucket_row(
 pub unsafe fn emit_row_ext(
     st_ptr: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
-    sc: *const sift_abi::HostScope,
+    sc: &ScopeHandle,
     ext: Option<&CSiftScopeDimExt>,
     shape: SiftScopeShapeC,
     key: Datum,
@@ -181,7 +182,9 @@ pub unsafe fn emit_row_ext(
     has_rows: bool,
     aggs: &[ScopeAggAccC],
 ) -> Result<(), SiftError> {
-    unsafe { emit_dim_bucket_row(st_ptr, sp, sc, ext, shape, key, bucket, grain, gkey, None, ov, on, has_rows, aggs) }
+    unsafe {
+        emit_dim_bucket_row(st_ptr, sp, Some(sc), ext, shape, key, bucket, grain, gkey, None, ov, on, has_rows, aggs)
+    }
 }
 
 pub unsafe fn emit_map_dim_bucket(
@@ -198,22 +201,7 @@ pub unsafe fn emit_map_dim_bucket(
     aggs: &[ScopeAggAccC],
 ) -> Result<(), SiftError> {
     unsafe {
-        emit_dim_bucket_row(
-            st_ptr,
-            sp,
-            ptr::null(),
-            ext,
-            shape,
-            key,
-            bucket,
-            grain,
-            0,
-            Some(grp_rep),
-            ov,
-            on,
-            true,
-            aggs,
-        )
+        emit_dim_bucket_row(st_ptr, sp, None, ext, shape, key, bucket, grain, 0, Some(grp_rep), ov, on, true, aggs)
     }
 }
 
@@ -429,7 +417,7 @@ pub unsafe fn bin_band_emit_leaf(
 
 pub unsafe fn emit_map_each_group(
     st_ptr: *mut sift_abi::PgCustomScanState,
-    sc: *mut sift_abi::HostScope,
+    sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
     w: *const ScopeMonthWindowC,
     grain: u32,
@@ -557,16 +545,15 @@ pub unsafe fn emit_row(
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
-        let d1m = if !st.merge.is_null() {
-            crate::f2::scope::exec::merge::sift_scope_merge_dset1_meas(st.merge.cast::<ScopeMergeState>().as_ref())
-        } else if !st.sc.is_null() {
-            crate::f2::scope::common::ScopeViewBorrowed::from_scope(st.sc).dset_filter_meas()
+        let sc = st.sc.as_ref();
+        let d1m = if st.merge.is_null() {
+            sc.map_or(st.dset1_meas, ScopeHandle::dset_filter_meas)
         } else {
-            st.dset1_meas
+            crate::f2::scope::exec::merge::sift_scope_merge_dset1_meas(st.merge.cast::<ScopeMergeState>().as_ref())
         };
         if sp.map_each {
             return crate::f2::scope::exec::map_each::sift_rs_scope_map_each_emit(
-                st.sc,
+                sc,
                 st.spec.cast(),
                 st.w_cur,
                 st.time_grain,
@@ -629,18 +616,8 @@ pub unsafe fn emit_row(
                 let (mut dval, mut is_dist) = (0u64, false);
                 if ci >= 0 {
                     let call = &sp_aggs[ci as usize];
-                    if !scope_col_check(
-                        st.sc,
-                        sp,
-                        st.w_cur,
-                        st.time_grain,
-                        month,
-                        call,
-                        c,
-                        d1m,
-                        &mut dval,
-                        &mut is_dist,
-                    )? {
+                    if !scope_col_check(sc, sp, st.w_cur, st.time_grain, month, call, c, d1m, &mut dval, &mut is_dist)?
+                    {
                         st.inexact = true;
                         return Ok(());
                     }
@@ -748,6 +725,9 @@ pub unsafe fn add_row(
             }
             return Ok(());
         }
+        let Some(sc) = st.sc.as_ref() else {
+            return Err(SiftError::invariant("a scope row was added while no summary is read"));
+        };
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
         let res = (|| -> Result<(), SiftError> {
             let datum = if sp.by_member {
@@ -760,7 +740,7 @@ pub unsafe fn add_row(
             if sp.nlookups > 0 {
                 crate::f2::scope::exec::lookup_exec::sift_rs_scope_lookup_emit(
                     st.spec.cast(),
-                    st.sc,
+                    sc,
                     (&raw const st.dx).cast(),
                     &raw const st.dim_ext,
                     c,
@@ -776,7 +756,7 @@ pub unsafe fn add_row(
                 let g = if st.dim_ext.use_ext { st.time_grain } else { sift_f2_agg::scope::exec::GRAIN_MONTH };
                 crate::f2::scope::exec::dimension_filter::sift_rs_scope_dim_emit_common(
                     st.spec.cast(),
-                    st.sc,
+                    sc,
                     (&raw const st.dx).cast(),
                     ext_p,
                     c,
@@ -788,17 +768,12 @@ pub unsafe fn add_row(
                     &mut st.inexact,
                 )
             } else if !st.merge.is_null() {
-                let d1m = if !st.sc.is_null() {
-                    crate::f2::scope::common::ScopeViewBorrowed::from_scope(st.sc).dset_filter_meas()
-                } else {
-                    -1
-                };
                 crate::f2::scope::exec::merge::sift_rs_scope_merge_add(
                     st.merge.cast(),
                     datum,
                     month,
                     st.spec.cast(),
-                    d1m,
+                    sc.dset_filter_meas(),
                     c,
                 )
             } else {

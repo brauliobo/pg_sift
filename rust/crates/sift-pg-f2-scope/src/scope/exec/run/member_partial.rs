@@ -2,8 +2,10 @@ use super::abi::SIFT_SCOPE_MEMBERS_BATCH;
 use super::member_read::{OwnedCube, check_month_utc_safe};
 use crate::f2::cube::abi::SiftScopeNeedMaskC;
 use crate::f2::scope::common::check_interrupts_rs;
-use crate::f2::scope::exec::map_each::{EmCubeReader, fetch_edge_cubes};
+use crate::f2::scope::exec::map_each::EmCubeReader;
+use crate::scope::exec::run::abi::to_f2b_span;
 use crate::scope::exec::run::pg::{scope_entity_months_vec, scube_copy, scube_free, scube_merge};
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC};
 use core::ffi::c_char;
 use sift_f2_agg::scope::exec_ext::{DistWindowPartsC, ScopeSpanC};
@@ -12,7 +14,7 @@ use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 
 pub(super) unsafe fn read_member_partial<F>(
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     meta: *const crate::f2::cube::abi::SiftScopeMetaC,
     sp: &CScopeSpec,
     incl_excl: bool,
@@ -89,7 +91,7 @@ where
                     }
                     check_interrupts_rs()?;
                     let nb = batch.len();
-                    fetch_edge_cubes(sc, batch, edge_span, &mut edge_cubes[..nb], &mut edge_has[..nb])?;
+                    sc.members_cubes(batch, to_f2b_span(edge_span), &mut edge_cubes[..nb], &mut edge_has[..nb])?;
                     let mut err_opt: Option<SiftError> = None;
                     for (i, &eid) in batch.iter().enumerate() {
                         if !edge_has[i] {
@@ -137,7 +139,7 @@ where
                 }
             }
             for e in 0..(dp.nedges as usize) {
-                fetch_edge_cubes(sc, batch, dp.edges[e], &mut edge_cubes[..nb], &mut edge_has[..nb])?;
+                sc.members_cubes(batch, to_f2b_span(dp.edges[e]), &mut edge_cubes[..nb], &mut edge_has[..nb])?;
                 let mut err_opt: Option<SiftError> = None;
                 for i in 0..nb {
                     if !edge_has[i] {

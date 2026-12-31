@@ -1,19 +1,19 @@
-use super::abi::CSiftScopeStorage;
+use super::abi::{CSiftScopeStorage, SpecView, to_f2b_span};
 use crate::f2::scope::common::Datum;
-use crate::f2::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::exec::run::pg::{
-    EntityOp, base_type, btree_cursor_close, btree_cursor_eval, btree_cursor_matches, btree_cursor_open,
-    btree_cursor_probe, close_relation, constant_fields, f2s_pg_entity_op, index_store_pointer, open_relation,
-    relation_identity, scan_column_type, slot_step, spine_next_group, star_dimension_pointer, storage_read_step,
-    store_result_row,
+    base_type, btree_cursor_close, btree_cursor_eval, btree_cursor_matches, btree_cursor_open, btree_cursor_probe,
+    close_relation, constant_fields, index_store_pointer, open_relation, relation_identity, scan_column_type,
+    slot_step, spine_next_group, star_dimension_pointer, storage_read_step, store_result_row,
 };
 use crate::scope::leaf::call_host_init;
-use crate::shared::SiftMeasMaskC;
+use crate::scope::store::open::{OpenRequest, OpenScope, ScopeRead};
+use crate::shared::CScopeSpec;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::{HostRel, HostScope, HostSnap, PgCustomScanState};
+use sift_abi::{HostRel, HostSnap, PgCustomScanState};
 use sift_f2_agg::scope::exec_ext::ScopeSpanC;
 use sift_host::SiftError;
+use sift_pg_base::abi::engine::CSiftKeyMap;
 
 #[inline]
 pub unsafe fn rel_open(oid: u32, is_table: bool, try_open: bool) -> Result<*mut HostRel, SiftError> {
@@ -141,126 +141,20 @@ pub unsafe fn two_const_unpack(expr: *const u8) -> Result<(bool, u32, Datum, boo
     Ok(unsafe { constant_fields(expr.cast_mut()) })
 }
 
-#[inline]
-pub unsafe fn scope_need(sc: *mut HostScope) -> CSiftScopeNeedMask {
-    let mut mask = CSiftScopeNeedMask::default();
-    let _ = crate::call_host_ptr(|eb| unsafe {
-        f2s_pg_entity_op(
-            sc,
-            EntityOp::MeasureMask,
-            0,
-            0,
-            ScopeSpanC::ALL,
-            (&raw mut mask).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            eb,
-        )
-    });
-    mask
-}
-
-#[inline]
-pub unsafe fn scope_close(sc: *mut HostScope) {
-    if !sc.is_null() {
-        let _ = crate::call_host_ptr(|eb| unsafe {
-            f2s_pg_entity_op(
-                sc,
-                EntityOp::Close,
-                0,
-                0,
-                ScopeSpanC::ALL,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                eb,
-            )
-        });
-    }
-}
-
-#[inline]
-unsafe fn scope_open_entity_op(
-    op: EntityOp,
-    flags: i64,
-    nkeys: u32,
-    span: ScopeSpanC,
-    args: &mut [*mut u8],
-    keys: *const i64,
-) -> Result<*mut HostScope, SiftError> {
-    call_host_init(ptr::null_mut::<u8>(), |out_sc, err| unsafe {
-        f2s_pg_entity_op(
-            ptr::null_mut(),
-            op,
-            flags,
-            nkeys,
-            span,
-            args.as_mut_ptr().cast(),
-            keys as *mut _,
-            ptr::from_mut(out_sc).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            err,
-        )
-    })
-    .map(|p| p.cast())
-}
-
-pub unsafe fn scope_open_plan(
-    rel: *mut HostRel,
-    sp: *const u8,
-    km: *mut u8,
-    snap: *mut HostSnap,
-    span: ScopeSpanC,
-    keys: *const i64,
-    nkeys: u32,
-    measures: SiftMeasMaskC,
-    need_dist: bool,
-    want_dim_bins: bool,
-) -> Result<*mut HostScope, SiftError> {
-    let mut meas = measures;
-    let mut args = [rel.cast(), sp.cast_mut(), km, snap.cast(), (&raw mut meas).cast()];
-    let flags = i64::from(need_dist) | (i64::from(want_dim_bins) << 1);
-    unsafe { scope_open_entity_op(EntityOp::Open, flags, nkeys, span, &mut args, keys) }
-}
-
-pub unsafe fn scope_open_storage(
-    storage: *const CSiftScopeStorage,
-    ord: i32,
-    snap: *mut HostSnap,
-    excl_col: i32,
-    keys: &i64,
-    nkeys: u32,
-    measures: SiftMeasMaskC,
-    dim_mask: u32,
-    need_dist: bool,
-    need_bins: bool,
-) -> Result<*mut HostScope, SiftError> {
-    let mut meas = measures;
-    let mut args =
-        [storage as *mut u8, snap.cast(), (&raw mut meas).cast(), ptr::without_provenance_mut(dim_mask as usize)];
-    let packed =
-        ((ord as i64) << 32) | (((excl_col as i64) & 0xFFFF) << 8) | i64::from(need_dist) | (i64::from(need_bins) << 1);
-    unsafe { scope_open_entity_op(EntityOp::OpenStorage, packed, nkeys, ScopeSpanC::ALL, &mut args, keys) }
-}
-
+/// Opens the summary of `sp` for `keys`, all of them when none are given; none when it cannot serve the statement.
 pub unsafe fn scope_open_summary(
     rel: *mut HostRel,
-    sp: *const u8,
-    km: *mut u8,
+    sp: &CScopeSpec,
+    key_map: *mut CSiftKeyMap,
     snap: *mut HostSnap,
     span: ScopeSpanC,
-    keys: *const i64,
-    nkeys: u32,
-) -> Result<*mut HostScope, SiftError> {
+    keys: &[i64],
+) -> Result<Option<OpenScope>, SiftError> {
     unsafe {
-        let (info, aggs) = crate::f2::scope::exec::merge::read_scope_agg_items(sp.cast());
+        let view = SpecView::new(sp);
+        let (info, aggs) = crate::f2::scope::exec::merge::read_scope_agg_items(&view);
         let nmap = if info.map_each { (info.nmap_active.max(1) as usize).min(info.map_slots.len()) } else { 0 };
-        let (measures, want_dim_bins) = sift_f2_agg::scope::merge_lookup::plan_scope_open_measures(
+        let (measures, dim_bins) = sift_f2_agg::scope::merge_lookup::plan_scope_open_measures(
             info.map_each,
             &info.map_slots[..nmap],
             info.nbin_bands,
@@ -268,20 +162,33 @@ pub unsafe fn scope_open_summary(
             info.has_dim_usage,
             &aggs,
         );
-        let need_dist = super::abi::SpecView::from_ptr(sp.cast()).is_some_and(|v| v.has_agg_kind(true))
-            || info.by_member
-            || info.has_member_lookup;
-        scope_open_plan(
-            rel,
-            sp,
-            km,
+        let distinct = view.has_agg_kind(true) || info.by_member || info.has_member_lookup;
+        ScopeRead {
+            storage: CSiftScopeStorage {
+                base: rel,
+                summaries: rel,
+                summary_gen: sp.summary_gen,
+                build: ptr::null_mut(),
+                publication_cost: 0,
+            },
+            ord: sp.ord,
             snap,
-            span,
+            excl_col: sp.excl_col,
             keys,
-            nkeys,
-            SiftMeasMaskC::from_wire(measures),
-            need_dist,
-            want_dim_bins,
-        )
+            key_map,
+            maps: sp.map_meas.cast(),
+            span: to_f2b_span(span),
+            request: OpenRequest {
+                live: true,
+                distinct,
+                complete_maps: sp.map_each,
+                dim_bins,
+                measures,
+                dim_mask: sp.dim_mask,
+                nkeys: keys.len() as u32,
+                retried: false,
+            },
+        }
+        .open_planned(sp.summary_oid)
     }
 }

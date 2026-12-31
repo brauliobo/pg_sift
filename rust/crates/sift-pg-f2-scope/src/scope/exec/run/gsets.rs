@@ -3,6 +3,7 @@ use crate::scope::exec::run::cube::{scube_copy, scube_free, scube_merge, scube_n
 use crate::scope::exec::run::exec::{bin_band_emit_leaf, bin_band_emit_total_row, emit_row};
 use crate::scope::exec::run::member_read::read_member;
 use crate::scope::exec::run::pg::state_tail;
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC, SiftScopeLeafAggC};
 use core::cell::RefCell;
 use core::ptr;
@@ -128,7 +129,7 @@ pub(crate) fn bin_band_total_mask(sp: &CScopeSpec, map_slot_rep: i32) -> u8 {
 pub(crate) unsafe fn emit_grand_total(
     st_ptr: *mut PgCustomScanState,
     sp: &CScopeSpec,
-    sc: *mut sift_abi::HostScope,
+    sc: Option<&ScopeHandle>,
 ) -> Result<(), SiftError> {
     if (sp.gset_flags & SCOPE_GSET_GRAND_TOTAL) == 0 {
         return Ok(());
@@ -137,7 +138,7 @@ pub(crate) unsafe fn emit_grand_total(
     let saved_period = st.period;
     let saved_sc = st.sc;
     st.period = -1;
-    if !sc.is_null() {
+    if let Some(sc) = sc {
         st.sc = sc;
     }
     let res = GRAND_GSET.with(|cell| {
@@ -167,7 +168,7 @@ pub(crate) unsafe fn emit_grand_total(
 
 pub(crate) unsafe fn read_bin_band_distinct(
     st_ptr: *mut PgCustomScanState,
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     w: &ScopeMonthWindowC,
     keys: &[i64],
 ) -> Result<bool, SiftError> {

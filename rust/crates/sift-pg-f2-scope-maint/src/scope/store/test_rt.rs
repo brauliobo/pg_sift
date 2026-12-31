@@ -224,8 +224,8 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
         crate::pg_try_fn(core::ptr::null_mut(), || sift_pg_w6a_md5_hex(d.data, d.len as usize, hex_out));
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(sc_ptr: *const ScopeHandle, out: &mut StringInfoDataC) {
-    let m = unsafe { &(*sc_ptr).meta };
+pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(sc: &ScopeHandle, out: &mut StringInfoDataC) {
+    let m = &sc.meta;
     let mut chunks_packed = 0u64;
     if !m.chunk_reader.is_null() {
         let cr = m.chunk_reader.cast::<crate::scope::store::chunk::tree_types::CScopeChunkReader>();

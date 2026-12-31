@@ -679,7 +679,7 @@ typedef struct SiftLookupDirtyView
 	uint64		entity_bloom_union;
 	uint64		map_bloom_union;
 } SiftLookupDirtyView;
-#define sift_lookup_deps_pruned ((bool (*)(const SiftDerivedListPart *dlp, uint32 g, const SiftLookupDirtyView *dirty, uint64 *refs_off, bool *corrupt)) sift_vtbl_f2_scope_host_pg[58])
+#define sift_lookup_deps_pruned ((bool (*)(const SiftDerivedListPart *dlp, uint32 g, const SiftLookupDirtyView *dirty, uint64 *refs_off, bool *corrupt)) sift_vtbl_f2_scope_host_pg[53])
 typedef struct SiftGranDepsBuf
 {
 	int64	   *fks;
@@ -689,9 +689,9 @@ typedef struct SiftGranDepsBuf
 	uint32		n_maps;
 	uint32		cap_maps;
 } SiftGranDepsBuf;
-#define sift_gran_deps_add_fk ((void (*)(SiftGranDepsBuf *buf, int64 fk)) sift_vtbl_f2_scope_host_pg[51])
-#define sift_gran_deps_add_map ((void (*)(SiftGranDepsBuf *buf, int64 map_hash)) sift_vtbl_f2_scope_host_pg[52])
-#define sift_gran_deps_finish ((uint64 (*)(SiftGranDepsBuf *buf, SiftDerivedGranDeps *hdr)) sift_vtbl_f2_scope_host_pg[53])
+#define sift_gran_deps_add_fk ((void (*)(SiftGranDepsBuf *buf, int64 fk)) sift_vtbl_f2_scope_host_pg[46])
+#define sift_gran_deps_add_map ((void (*)(SiftGranDepsBuf *buf, int64 map_hash)) sift_vtbl_f2_scope_host_pg[47])
+#define sift_gran_deps_finish ((uint64 (*)(SiftGranDepsBuf *buf, SiftDerivedGranDeps *hdr)) sift_vtbl_f2_scope_host_pg[48])
 struct SiftPart;
 struct SiftDerivedListBuildView;
 struct SiftListLookupSource;
@@ -719,7 +719,7 @@ typedef struct SiftDepsRefIter
 #define sift_deps_pool_parse ((const char *(*)(const void *sec, uint64 dir_end, uint64 data_bytes, bool check_monotonic, uint64 *pool_off_out, uint32 *nstrings_out, const uint32 **offs_out, const char **bytes_out)) sift_vtbl_f2_storage_host_pg[45])
 #define sift_deps_ref_iter_init ((void (*)(SiftDepsRefIter *it, const char *refs_ptr, uint32 refs_len, bool pooled, uint16 n_out, uint32 pool_nstrings, const uint32 *pool_offs, const char *pool_bytes)) sift_vtbl_f2_storage_host_pg[46])
 #define sift_deps_ref_iter_next ((bool (*)(SiftDepsRefIter *it, SiftDepsRefRec *rec, bool *corrupt)) sift_vtbl_f2_storage_host_pg[47])
-#define sift_lookup_granule_current_rdep ((bool (*)(const SiftDerivedListPart *src, uint32 g, struct SiftDerivedListCache *cache)) sift_vtbl_f2_scope_host_pg[59])
+#define sift_lookup_granule_current_rdep ((bool (*)(const SiftDerivedListPart *src, uint32 g, struct SiftDerivedListCache *cache)) sift_vtbl_f2_scope_host_pg[54])
 typedef struct SiftLookupDepsWriter SiftLookupDepsWriter;
 #define sift_deps_writer_begin ((SiftLookupDepsWriter *(*)(uint32 ng, const SiftDerivedListHdr *h, uint64 mem_budget)) sift_vtbl_f2_storage_host_pg[49])
 #define sift_deps_writer_add ((void (*)(SiftLookupDepsWriter *w, uint32 g, const SiftDerivedGranDeps *gd, const int64 *fks, const int64 *maps, const char *refs_data, uint32 refs_len)) sift_vtbl_f2_storage_host_pg[48])

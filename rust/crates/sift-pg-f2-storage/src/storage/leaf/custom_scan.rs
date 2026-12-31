@@ -146,7 +146,6 @@ leaf_request!(AggUniqueColumn(oid1, oid2, index1), sift_pg_f2exec_agg_unique_col
 leaf_request!(CscanRescan(arg0), sift_pg_f2exec_cscan_rescan, in arg0: *mut c_void);
 leaf_request!(Css(arg0), sift_pg_f2exec_css, out arg0: *mut c_void, out arg1: *mut sift_abi::HostMemCtx, out index0: i32, out flag0: bool);
 leaf_request!(CustomPs(arg0, arg1), sift_pg_f2exec_custom_ps, in arg0: *mut sift_abi::PgCustomScanState, in arg1: *mut sift_abi::PgList);
-leaf_request!(Entity(arg0, arg1, arg2, arg3), sift_pg_f2exec_entity, in arg0: *mut sift_abi::HostScope, in arg1: *mut c_void, out arg2: *mut sift_abi::handles::SiftScopeShape, in arg3: *mut i32);
 leaf_request!(ExecCopySlot(arg0, arg1), sift_pg_f2exec_exec_copy_slot, in arg0: *mut sift_abi::HostSlot, in arg1: *mut sift_abi::HostSlot, in flag0: bool);
 leaf_request!(ExecEndNode(arg0), sift_pg_f2exec_exec_end_node, in arg0: *mut PlanState);
 leaf_request!(ExecGetResultType(arg0), sift_pg_f2exec_exec_get_result_type, out arg0: *mut sift_abi::handles::PlanState, out index1: i32);
@@ -185,84 +184,13 @@ leaf_request!(NewUnnest(state, shared, pipe, used, threads, columns, elements, l
 leaf_request!(NewGroupSink(sink, shared, bytes, threads), sift_pg_f2exec_agg_gsink_new, out sink: *mut sift_abi::HostMemCtx, in shared: *mut sift_abi::handles::SiftParWordShape, in bytes: u64, in threads: i32);
 leaf_request!(CreateArenas(arenas, bytes, threads), sift_pg_f2exec_par_arenas_create, out arenas: *mut sift_abi::HostMemCtx, in bytes: u64, in threads: i32);
 leaf_request!(EndSort(sort), sift_pg_f2exec_tuplesort_end, in sort: *mut sift_abi::handles::Tuplesortstate);
-pub unsafe fn f2s_pg_entity_op(
-    sc: *mut sift_abi::HostScope,
-    op: i32,
-    a0: i64,
-    a1: u32,
-    span: sift_f2_agg::scope::exec_ext::ScopeSpanC,
-    p0: *mut c_void,
-    p1: *mut c_void,
-    p2: *mut c_void,
-    u_out: *mut u32,
-    b_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let sc = sc.cast();
-        let mut legs = [0u64; 16];
-        let mut result = sc;
-        let mut count = 4;
-        let mut matched = span.all;
-        let mut need = p0;
-        let st = match op {
-            0 => sift_pg_f2exec_members_cubes(sc, p0, p1, p2, span.lo, span.hi, a1, span.all, span.hi_open, err),
-            1 => sift_pg_f2exec_member_cube(sc, p0, a0, span.lo, span.hi, &mut matched, span.hi_open, err),
-            2 => sift_pg_f2exec_added_cube(sc, p0, a0, span.lo, span.hi, &mut matched, span.hi_open, err),
-            3 => sift_pg_f2exec_part_dirty(sc, a0, &mut matched, err),
-            4 => sift_pg_f2exec_dead_count(sc, p0.cast(), &mut count, a1, err),
-            5 => sift_pg_f2exec_dead_rows(sc, p0, p1.cast(), a1, err),
-            6 => sift_pg_f2exec_f2s_key_runs(&mut result, a0, &mut count, err),
-            7 => sift_pg_f2exec_f2s_rowset_member_sink(sc, p0, a0, span.lo, span.hi, a1, span.all, span.hi_open, err),
-            8 => sift_pg_f2exec_slc_read_header(sc, p0, p1, &mut matched, err),
-            9 => sift_pg_f2exec_slc_read_dict(sc, p0, p1, p2, err),
-            10 => sift_pg_f2exec_slc_read_key(sc, p0, p1.cast(), a0, &mut count, &mut matched, err),
-            11 => sift_pg_f2exec_scope_bytes_read(sc, p0, a0, a1, err),
-            12 => sift_pg_f2exec_f2_scope_close(sc, err),
-            13 => sift_pg_f2exec_f2_scope_need(sc, &mut need, err),
-            14 => sift_pg_f2exec_f2_scope_rings(sc, a0, &mut count, &mut matched, err),
-            15 => sift_pg_f2exec_scope_legs(p0.cast(), p1, legs.as_mut_ptr().cast(), a0, &mut matched, err),
-            16 => sift_pg_f2exec_agg_route_keys(p0.cast(), p1, p2.cast(), a0, &mut count, a1, err),
-            17 => sift_pg_f2exec_f2_scope_open_plan(
-                &mut result,
-                p0,
-                p1,
-                a0,
-                span.lo,
-                span.hi,
-                a1,
-                span.all,
-                span.hi_open,
-                err,
-            ),
-            _ => sift_pg_f2exec_f2_scope_open_storage(&mut result, p0, p1.cast(), a0, a1, err),
-        };
-        if st.is_ok() {
-            match op {
-                1 | 2 | 3 | 8 | 15 => *b_out = matched,
-                4 | 16 => *u_out = count,
-                6 => {
-                    *p0.cast::<*mut c_void>() = result;
-                    *u_out = count;
-                }
-                10 | 14 => {
-                    *b_out = matched;
-                    *u_out = count;
-                }
-                17 | 18 => *p2.cast::<*mut c_void>() = result,
-                _ => {}
-            }
-        }
-        st
-    }
-}
+pub use explain::sift_pg_f2exec_agg_route_keys as agg_route_keys;
 pub use explain::sift_pg_f2exec_derived_list_close as derived_list_close;
 pub use explain::sift_pg_f2exec_derived_list_load_deps as derived_list_load_deps;
 pub use explain::sift_pg_f2exec_derived_list_mvcc_bypass as derived_list_mvcc_bypass;
 pub use explain::sift_pg_f2exec_derived_list_release as derived_list_release;
 pub use explain::sift_pg_f2exec_derived_list_unlock as derived_list_unlock;
 pub use explain::sift_pg_f2exec_f2_scope_excl_ok as scope_exclusion;
-pub use explain::sift_pg_f2exec_f2s_key_members as scope_key_members;
 pub use explain::sift_pg_f2exec_f2s_list_value_leaf as scope_list_value;
 pub use explain::sift_pg_f2exec_f2s_lists_possible as scope_lists_possible;
 pub use explain::sift_pg_f2exec_f2s_readiness as scope_readiness;
@@ -270,6 +198,7 @@ pub use explain::sift_pg_f2exec_f2s_storage_cfg as scope_storage_config;
 pub use explain::sift_pg_f2exec_index_endscan as index_endscan;
 pub use explain::sift_pg_f2exec_preagg_stored_close as preagg_stored_close;
 pub use explain::sift_pg_f2exec_preagg_stored_close_list as preagg_stored_close_list;
+pub use explain::sift_pg_f2exec_scope_legs as scope_legs;
 pub use explain::sift_pg_f2exec_two_payload_equal as scope_payload_equal;
 pub use paths::sift_pg_f2exec_explain_property_text as explain_property_text;
 pub use star::sift_pg_f2exec_agg_json_exception_read as agg_json_exception_read;

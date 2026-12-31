@@ -98,7 +98,7 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_f2_select_entry ((bool (*)(const SiftPartitionEntry *e, const SiftPartTailView *tv, const SiftF2KeySet *keys, const SiftF2TimeWin *time, SiftF2TimeWin *win)) sift_vtbl_f2_storage_host_pg[144])
 #define sift_f2_spec_key_sig ((uint32 (*)(const SiftPartSpec *spec)) sift_vtbl_f2_storage_storage_root[7])
 #define sift_f2_time_window ((bool (*)(const SiftF2Rel *f, const SiftColPred *preds, int npreds, SiftF2TimeWin *w)) sift_vtbl_f2_storage_host_pg[161])
-#define sift_f2_view_numeric_exception ((Datum (*)(const ColView *cv, int r)) sift_vtbl_f2_storage_storage_root[22])
+#define sift_f2_view_numeric_exception ((Datum (*)(const ColView *cv, int r)) sift_vtbl_f2_storage_storage_root[19])
 #define sift_has_agg_spec ((bool (*)(const CustomScan *cs)) sift_vtbl_agg_plan_plan_pb[3])
 #define sift_horizon_read_guard ((bool (*)(Relation index)) sift_vtbl_runtime_crt_host[43])
 #define sift_horizon_read_unguard ((void (*)(Relation index, bool guarded)) sift_vtbl_runtime_crt[21])

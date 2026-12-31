@@ -16,7 +16,7 @@ use crate::scope::store::ent_rt::{sift_f2s_owns, sift_f2s_owns_any};
 use crate::scope::store::list::decode_rt::{sift_f2s_leaf_path_exact, sift_f2s_list_part_exact, sift_f2s_list_slab};
 use crate::scope::store::map_rows::sift_f2s_map_slab;
 use crate::scope::store::ops_api::{sift_f2s_mem_hold, sift_f2s_mem_release, sift_f2s_mem_slab};
-use crate::scope::store::over::core::CSiftMeasMask;
+use crate::scope::store::over::core::{CSiftF2sSink, CSiftMeasMask};
 use crate::scope::store::over::delta_rt::sift_f2s_slab_meas_null;
 use crate::scope::store::over::exec::{
     sift_rs_f2b_added_months, sift_rs_f2b_key_runs, sift_rs_f2b_rowset_run_of, sift_rs_f2b_slab_row_in_span,
@@ -401,11 +401,11 @@ pub(crate) unsafe fn sift_f2s_rowset_finish(p_ptr: *mut CScopeParts, a_ptr: *mut
         a.sc = ptr::null();
     }
 }
-pub unsafe extern "C" fn sift_f2s_rowset_member_sink(
+pub(crate) unsafe fn sift_f2s_rowset_member_sink(
     a_ptr: *const CScopeRowSet,
     member: i64,
     span: CSiftScopeSpan,
-    k: *mut sift_abi::handles::SiftF2sSink,
+    k: &mut CSiftF2sSink,
 ) {
     unsafe {
         if a_ptr.is_null() {
@@ -415,11 +415,11 @@ pub unsafe extern "C" fn sift_f2s_rowset_member_sink(
         let run =
             sift_rs_f2b_rowset_run_of(a.member, a.n, opt_slice(a.run_first, (a.nruns as usize) + 1), a.nruns, member);
         if run != u32::MAX {
-            sift_f2s_rowset_run_sink(a_ptr.cast(), run, span, k.cast());
+            sift_f2s_rowset_run_sink(a_ptr.cast(), run, span, k);
         }
     }
 }
-pub unsafe extern "C" fn sift_f2s_key_runs(
+pub(crate) unsafe fn sift_f2s_key_runs(
     p_ptr: *mut CScopeParts,
     a_ptr: *mut CScopeRowSet,
     key: i64,

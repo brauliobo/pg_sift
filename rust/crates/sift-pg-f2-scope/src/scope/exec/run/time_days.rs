@@ -1,6 +1,6 @@
 use super::abi::{
-    DIST_FALLBACK_MAX_MEMBERS, SCOPE_FCLAUSE_DIST_DIM, SCOPE_FCLAUSE_DIST_NOTNULL, SIFT_GONE_ABORT,
-    SIFT_SCOPE_MEMBERS_BATCH, SIFT_SMETA_ENTITY_MONTH, to_f2b_span,
+    DIST_FALLBACK_MAX_MEMBERS, SCOPE_FCLAUSE_DIST_DIM, SCOPE_FCLAUSE_DIST_NOTNULL, SIFT_SCOPE_MEMBERS_BATCH,
+    SIFT_SMETA_ENTITY_MONTH, to_f2b_span,
 };
 use super::time_member::{key_months, take_cube};
 use crate::f2::cube::abi::SiftScopeL2RootC;
@@ -8,14 +8,15 @@ use crate::f2::scope::common::{
     Datum, SIFT_SCOPE_DIM_DICT_NULL, SIFT_SCOPE_DIM_DICT_UNSEEN, SIFT_SCOPE_DIM_NULL, check_interrupts_rs,
 };
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
+use crate::f2::scope::store::delta::serve::{key_cube, window_cube};
 use crate::f2::scope::store::over::core::CSiftF2sSink;
 use crate::scope::exec::run::core::{bucket_datum, bucket_ok, date_utc_bucket_safe};
 use crate::scope::exec::run::pg::{
-    EntityOp, f2s_pg_entity_op, pg_pfree, scope_entity_month_cube, scope_key_cube, scope_root_ordinal_checked,
-    scope_window_cube, scube_distinct, scube_dset_ids, scube_flatten_leaves, scube_free, scube_merge, scube_take_out,
+    pg_pfree, scope_entity_month_cube, scope_root_ordinal_checked, scube_distinct, scube_dset_ids,
+    scube_flatten_leaves, scube_free, scube_merge, scube_take_out,
 };
+use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, ExecCSiftAggCall as CSiftAggCall, SiftScopeCubeAccC};
-use core::ptr;
 use sift_abi::pg::{DATEOID, INT8OID, TEXTOID, VARCHAROID};
 use sift_f2_agg::scope::exec::{GRAIN_DAY, GRAIN_WEEK};
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, dist_window_split};
@@ -105,7 +106,7 @@ unsafe fn read_days_cubes_pair(
 }
 
 pub(super) unsafe fn read_days_or_weeks<F>(
-    sc: *mut sift_abi::HostScope,
+    sc: &ScopeHandle,
     sp: &CScopeSpec,
     root: *const SiftScopeL2RootC,
     key: i64,
@@ -124,14 +125,11 @@ where
         if w.empty {
             return Ok(true);
         }
-        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
-        let Some(m) = sv.meta else {
-            return Ok(false);
-        };
+        let m = sc.meta();
         if q.distinct
             || sp.dim_mask != 0
-            || sv.nchanged() > 0
-            || sv.need_summary_excl()
+            || !sc.changed().is_empty()
+            || sc.need_summary_excl()
             || m.hdr.time_leaf < 0
             || m.dayblocks.len == 0
         {
@@ -145,7 +143,7 @@ where
             let mut all = SiftScopeCubeAccC::default();
             let mut exact = true;
             q.month = SIFT_SCOPE_NO_MONTH;
-            if !scope_key_cube(sc, key, &q, &mut all, &mut exact)? {
+            if !key_cube(sc, key, &q, &mut all, &mut exact)? {
                 if !exact {
                     *inexact = true;
                 }
@@ -197,33 +195,24 @@ where
                 }
             }
         }
-        let key_ord = scope_root_ordinal_checked(sv.meta_ptr(), root)?;
+        let key_ord = scope_root_ordinal_checked(sc.meta(), root)?;
         let months = key_months(sc, root, key, &q, Some(w), inexact)?;
         if *inexact {
             return Ok(false);
         }
         let span = ScopeSpanC { all: false, hi_open: false, lo: scope_day_start(d_lo), hi: scope_day_end(d_hi) };
         let ndays = (d_hi - d_lo + 1) as u32;
-        let cfg = (*sv.parts_ptr()).sc;
-        let mut gone = SinkGuard(CSiftF2sSink::days(&*cfg, d_lo, ndays)?);
-        let mut added = SinkGuard(CSiftF2sSink::days(&*cfg, d_lo, ndays)?);
+        let mut gone = SinkGuard(sc.day_sink(d_lo, ndays)?);
+        let mut added = SinkGuard(sc.day_sink(d_lo, ndays)?);
         let f2b_span = to_f2b_span(span);
-        let mut ok = !sv.any_dirty()
-            || crate::scope::store::over::dv::sift_rs_f2b_gone_sink(sv.parts_ptr(), key, f2b_span, &mut gone.0)?
-                != SIFT_GONE_ABORT as i32;
-        if ok && sv.has_added_cube() {
-            crate::scope::store::over::core::sift_rs_f2b_rowset_sink(
-                sv.parts_ptr(),
-                sv.raw().added.cast_mut(),
-                key,
-                f2b_span,
-                &mut added.0,
-            )?;
+        let mut ok = !sc.any_dirty() || sc.sink_gone(key, f2b_span, &mut gone.0)?;
+        if ok {
+            sc.sink_added(key, f2b_span, &mut added.0)?;
         }
         let group_emit = grain == GRAIN_WEEK || sp.month_shifted;
         let is_v3_pl = if key_ord != u32::MAX && m.delta_overlay.is_null() {
             let mut pl = false;
-            crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_key_is_part_local(sv.meta_ptr(), key_ord, &mut pl)?;
+            crate::f2::cube::native_v3_read::query::sift_rs_f2a_v3_key_is_part_local(sc.meta(), key_ord, &mut pl)?;
             pl
         } else {
             false
@@ -240,7 +229,7 @@ where
         let loop_res = (|| -> Result<(), SiftError> {
             if batched_v3 && ok && !months.is_empty() {
                 ok = read_days_cubes_pair(
-                    sv.meta_ptr(),
+                    sc.meta(),
                     key_ord,
                     true,
                     d_lo,
@@ -261,7 +250,7 @@ where
                 check_interrupts_rs()?;
                 if !batched_v3 && lo <= hi && key_ord != u32::MAX {
                     ok = read_days_cubes_pair(
-                        sv.meta_ptr(),
+                        sc.meta(),
                         key_ord,
                         is_v3_pl,
                         lo,
@@ -283,7 +272,7 @@ where
                     let mut have = false;
                     let step_res = (|| -> Result<(), SiftError> {
                         if w.ranged && (ds < c_lo || de > c_hi) {
-                            have = scope_window_cube(sc, key, &q, c_lo.max(ds), c_hi.min(de), &mut acc)?;
+                            have = window_cube(sc, key, &q, c_lo.max(ds), c_hi.min(de), &mut acc)?;
                             if have {
                                 scube_flatten_leaves(&mut acc);
                             }
@@ -405,7 +394,7 @@ where
 }
 
 pub unsafe fn dist_check(
-    sc: *mut sift_abi::HostScope,
+    sc: Option<&ScopeHandle>,
     sp: &CScopeSpec,
     w: *const ScopeMonthWindowC,
     grain: u32,
@@ -480,16 +469,10 @@ pub unsafe fn dist_check(
             *val_out = u64::from(scube_distinct(c, 0));
             return Ok(true);
         }
-        if sc.is_null() {
-            return Ok(false);
-        }
-        let sv = crate::f2::scope::common::ScopeViewBorrowed::from_scope(sc);
-        if sv.nchanged() > 0 || sv.any_dirty() || sv.has_added() {
-            return Ok(false);
-        }
-        let Some(meta) = sv.meta else {
+        let Some(sc) = sc.filter(|sc| !sc.is_delta()) else {
             return Ok(false);
         };
+        let meta = sc.meta();
         if c.shape.ndsets == 0
             || c.dset[0].is_null()
             || (*c.dset[0]).overflow
@@ -500,9 +483,7 @@ pub unsafe fn dist_check(
         let Some(dp) = dist_window_split(sp.by_month, w.as_ref(), grain, month) else {
             return Ok(false);
         };
-        if (dp.has_whole && ((meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 || meta.entity_month.len == 0))
-            || (dp.nedges > 0 && !sv.has_members_cubes())
-        {
+        if dp.has_whole && ((meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) == 0 || meta.entity_month.len == 0) {
             return Ok(false);
         }
         let mut n = 0u32;
@@ -516,7 +497,7 @@ pub unsafe fn dist_check(
             if dp.has_whole {
                 let mut ec = SiftScopeCubeAccC::default();
                 if scope_entity_month_cube(
-                    sv.meta_ptr(),
+                    sc.meta(),
                     eid,
                     dp.whole_lo,
                     dp.whole_hi,
@@ -552,22 +533,7 @@ pub unsafe fn dist_check(
                 for batch in rem.chunks(SIFT_SCOPE_MEMBERS_BATCH) {
                     let nb = batch.len();
                     check_interrupts_rs()?;
-                    has[..nb].fill(false);
-                    crate::call_host_ptr(|err| {
-                        f2s_pg_entity_op(
-                            sc,
-                            EntityOp::KeyCubes,
-                            0,
-                            nb as u32,
-                            dp.edges[e],
-                            batch.as_ptr() as *mut _,
-                            cubes.as_mut_ptr().cast(),
-                            has.as_mut_ptr().cast(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            err,
-                        )
-                    })?;
+                    sc.members_cubes(batch, to_f2b_span(dp.edges[e]), &mut cubes, &mut has)?;
                     let mut ok = true;
                     for k in 0..nb {
                         let mut hit = false;

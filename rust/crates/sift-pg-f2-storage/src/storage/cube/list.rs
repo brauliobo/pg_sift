@@ -1,11 +1,9 @@
-use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
+use crate::c::CAbiHost;
 use crate::f2::storage::codec::core::export_vec_buf;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::ptr;
-use sift_abi::SiftErrBuf;
 use sift_f2_cube::list_cube::{
-    ListCubeBuilder, ListCubeReader, SiftScopeListCubeCell, SiftScopeListCubeGroup, SiftScopeListCubeHdr,
-    SlcRangeSource,
+    ListCubeBuilder, ListCubeReader, SiftScopeListCubeCell, SiftScopeListCubeGroup, SlcRangeSource,
 };
 use sift_f2_cube::list_cube_dim::{SiftScopeListCubeDimElemCell, SiftScopeListCubeDimPfKey};
 use sift_f2_cube::list_cube_pf::SiftScopeListCubePfKey;
@@ -33,85 +31,6 @@ impl From<CListCubeGroup> for SiftScopeListCubeGroup {
             str_leaf: g.str_leaf,
             val_leaf: g.val_leaf,
             val_is_float: g.val_is_float,
-        }
-    }
-}
-impl From<SiftScopeListCubeGroup> for CListCubeGroup {
-    fn from(g: SiftScopeListCubeGroup) -> Self {
-        Self {
-            parent_leaf: g.parent_leaf,
-            nstr: g.nstr,
-            nval: g.nval,
-            complete: g.complete,
-            pad: [0; 3],
-            str_leaf: g.str_leaf,
-            val_leaf: g.val_leaf,
-            val_is_float: g.val_is_float,
-            pad2: [0; 2],
-        }
-    }
-}
-/// C-ABI mirror of `SiftScopeListCubeHdr` in `col/f2/cube/list_cube.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CListCubeHdr {
-    pub magic: u32,
-    pub version: u16,
-    pub ngroups: u16,
-    pub nkeys: u32,
-    pub nstrings: u32,
-    pub flags: u32,
-    pub pad: u32,
-    pub groups_off: u64,
-    pub dict_off: u64,
-    pub dict_bytes: u64,
-    pub key_dir_off: u64,
-    pub payload_off: u64,
-}
-impl From<SiftScopeListCubeHdr> for CListCubeHdr {
-    fn from(h: SiftScopeListCubeHdr) -> Self {
-        Self {
-            magic: h.magic,
-            version: h.version,
-            ngroups: h.ngroups,
-            nkeys: h.nkeys,
-            nstrings: h.nstrings,
-            flags: h.flags,
-            pad: 0,
-            groups_off: h.groups_off,
-            dict_off: h.dict_off,
-            dict_bytes: h.dict_bytes,
-            key_dir_off: h.key_dir_off,
-            payload_off: h.payload_off,
-        }
-    }
-}
-/// C-ABI mirror of `SiftScopeListCubeCell` in `col/f2/cube/list_cube.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CListCubeCell {
-    pub group_idx: u8,
-    pub pad: [u8; 3],
-    pub month: i32,
-    pub str_id: [i32; 3],
-    pub elem_count: u64,
-    pub val_count: [u64; 2],
-    pub val_sum: [f64; 2],
-    pub val_min: [f64; 2],
-    pub val_max: [f64; 2],
-}
-impl From<SiftScopeListCubeCell> for CListCubeCell {
-    fn from(c: SiftScopeListCubeCell) -> Self {
-        Self {
-            group_idx: c.group_idx,
-            pad: [0; 3],
-            month: c.month,
-            str_id: c.str_id,
-            elem_count: c.elem_count,
-            val_count: c.val_count,
-            val_sum: c.val_sum,
-            val_min: c.val_min,
-            val_max: c.val_max,
         }
     }
 }
@@ -236,119 +155,5 @@ unsafe fn export_opt_cube(
             *wrote_out = true;
         }
         export_vec_buf(buf, out_ptr, out_len, out_cap);
-    }
-}
-
-pub unsafe fn sift_rs_slc_read_header(
-    bytes: &[u8],
-    len: u64,
-    hdr_out: *mut CListCubeHdr,
-    groups_out: *mut CListCubeGroup,
-) -> bool {
-    unsafe {
-        if bytes.is_empty() || len == 0 || hdr_out.is_null() {
-            return false;
-        }
-        let raw = bytes;
-        let Ok(r) = ListCubeReader::open(raw) else {
-            return false;
-        };
-        ptr::write(hdr_out, CListCubeHdr::from(r.hdr));
-        if !groups_out.is_null() {
-            for (i, &g) in r.groups.iter().enumerate() {
-                ptr::write(groups_out.add(i), CListCubeGroup::from(g));
-            }
-        }
-        true
-    }
-}
-pub(crate) unsafe fn sift_rs_slc_read_dict(
-    bytes: &[u8],
-    len: u64,
-    offs_out: *mut *mut u32,
-    data_out: *mut *mut c_char,
-) -> bool {
-    unsafe {
-        if bytes.is_empty() || len == 0 || offs_out.is_null() || data_out.is_null() {
-            return false;
-        }
-        let raw = bytes;
-        let Ok(r) = ListCubeReader::open(raw) else {
-            return false;
-        };
-        let Ok(dict) = r.read_dict() else {
-            return false;
-        };
-        let n = dict.len();
-        let total_bytes: usize = dict.iter().map(|s| s.len()).sum();
-        let mut eb = SiftErrBuf::default();
-        let offs_p =
-            sift_host_alloc(ptr::null_mut(), ptr::null_mut(), (n + 1) * core::mem::size_of::<u32>(), 4, false, &mut eb)
-                .cast::<u32>();
-        if offs_p.is_null() {
-            return false;
-        }
-        let data_p =
-            sift_host_alloc(ptr::null_mut(), ptr::null_mut(), total_bytes.max(1), 1, false, &mut eb).cast::<u8>();
-        if data_p.is_null() {
-            sift_host_free(offs_p);
-            return false;
-        }
-        let mut off = 0usize;
-        *offs_p = 0;
-        for (i, s) in dict.iter().enumerate() {
-            if !s.is_empty() {
-                sift_pg_base::guard::write_slice(data_p.add(off), s.as_ref());
-            }
-            off += s.len();
-            *offs_p.add(i + 1) = off as u32;
-        }
-        *offs_out = offs_p;
-        *data_out = data_p.cast::<c_char>();
-        true
-    }
-}
-pub(crate) unsafe fn sift_rs_slc_read_key(
-    bytes: &[u8],
-    len: u64,
-    scope_key: i64,
-    cells_out: *mut *mut CListCubeCell,
-    ncells_out: *mut u32,
-) -> bool {
-    unsafe {
-        sift_pg_base::guard::write_opt(cells_out, ptr::null_mut());
-        sift_pg_base::guard::write_opt(ncells_out, 0);
-        if bytes.is_empty() || len == 0 || cells_out.is_null() || ncells_out.is_null() {
-            return false;
-        }
-        let raw = bytes;
-        let Ok(r) = ListCubeReader::open(raw) else {
-            return false;
-        };
-        let Ok(cells) = r.read_key(scope_key, Some(&CAbiHost)) else {
-            return false;
-        };
-        if cells.is_empty() {
-            return false;
-        }
-        let mut eb = SiftErrBuf::default();
-        let dst = sift_host_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            cells.len() * core::mem::size_of::<CListCubeCell>(),
-            8,
-            false,
-            &mut eb,
-        )
-        .cast::<CListCubeCell>();
-        if dst.is_null() {
-            return false;
-        }
-        for (i, c) in cells.iter().copied().enumerate() {
-            ptr::write(dst.add(i), CListCubeCell::from(c));
-        }
-        *cells_out = dst;
-        *ncells_out = cells.len() as u32;
-        true
     }
 }
