@@ -267,11 +267,11 @@ unsafe fn build_contrib_node(
             } else {
                 ptr::null_mut()
             };
-            let mut prior_children = [ContribChild::default(); SIFT_CONTRIB_FANOUT];
-            let nprior = decode_contrib_children(opt_slice(raw.cast::<u8>(), raw_len as usize), &mut prior_children);
+            let prior = decode_contrib_children(opt_slice(raw.cast::<u8>(), raw_len as usize));
+            let (prior_children, nprior) = prior.unwrap_or_default();
             let open_child =
                 |i: usize| -> *const u8 { sift_part_open_desc(index, &nodes[i].rec.part, SIFT_DERIVED_PART_ID).cast() };
-            match plan_contrib_node_diff(&prior_children[..nprior.unwrap_or(0)], children, stream_caps) {
+            match plan_contrib_node_diff(&prior_children[..nprior], children, stream_caps) {
                 ContribNodeStrategy::FullRebuild => {}
                 ContribNodeStrategy::AppendMerge { added } => {
                     let mut mparts = [ptr::null::<u8>(); SIFT_CONTRIB_FANOUT + 1];

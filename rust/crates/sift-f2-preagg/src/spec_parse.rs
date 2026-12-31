@@ -271,18 +271,23 @@ pub const fn synopsis_may_carry_forward(
     diff.saturating_mul(10) <= prev_bytes
 }
 
-/// Fills the granule map of a part that holds all granules of its sources in order.
-/// Returns false unless every source has granules and together they fill `out` exactly.
-pub fn fill_concat_lineage_gmap(src_ngranules: &[u32], out: &mut [CSiftCompactLineageGran]) -> bool {
+/// Granule map of a part of `ngranules` that holds all granules of its sources in order.
+/// `None` unless every source has granules and together they make up the part exactly.
+pub fn concat_lineage_gmap(
+    src_ngranules: &[u32],
+    ngranules: u32,
+) -> Option<impl Iterator<Item = CSiftCompactLineageGran> + '_> {
     let total: u64 = src_ngranules.iter().map(|&n| u64::from(n)).sum();
-    if out.is_empty() || src_ngranules.contains(&0) || total != out.len() as u64 {
-        return false;
+    if ngranules == 0 || src_ngranules.contains(&0) || total != u64::from(ngranules) {
+        return None;
     }
     let sources = (0u32..).zip(src_ngranules).flat_map(|(src_idx, &n)| (0..n).map(move |g| (src_idx, g)));
-    for (slot, (src_idx, src_granule)) in out.iter_mut().zip(sources) {
-        *slot = CSiftCompactLineageGran { src_idx, src_granule, flags: SIFT_CLNG_GRAN_EXACT, reserved: 0 };
-    }
-    true
+    Some(sources.map(|(src_idx, src_granule)| CSiftCompactLineageGran {
+        src_idx,
+        src_granule,
+        flags: SIFT_CLNG_GRAN_EXACT,
+        reserved: 0,
+    }))
 }
 
 /// Marks in `rem` the wanted columns that the predicate stage did not decode, with their group parents.

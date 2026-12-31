@@ -16,7 +16,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
-use sift_f2_preagg::delta_exec::{dv_granule_newly_dead, map_physical_columns};
+use sift_f2_preagg::delta_exec::{dv_granule_newly_dead, physical_columns};
 #[cfg(feature = "host-pg")]
 pub use sift_pg_agg_exec::shared::externs::bms_copy;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
@@ -54,11 +54,12 @@ pub(crate) unsafe fn sift_preagg_physical_columns(input: *const c_void, want: *c
         let remap = (!inp.remap.is_null() && !(*inp.remap).phys.is_null())
             .then(|| opt_slice((*inp.remap).phys, store_ncols.max(0) as usize));
         let phys_want = host_alloc_bytes(part_ncols.max(1) as usize, true).cast::<bool>();
-        map_physical_columns(
-            opt_slice(want, store_ncols.max(0) as usize),
-            remap,
-            opt_slice_mut(phys_want, part_ncols.max(0) as usize),
-        );
+        let phys = opt_slice_mut(phys_want, part_ncols.max(0) as usize);
+        for c in physical_columns(opt_slice(want, store_ncols.max(0) as usize), remap) {
+            if let Some(slot) = phys.get_mut(c) {
+                *slot = true;
+            }
+        }
         phys_want
     }
 }
@@ -89,7 +90,7 @@ pub(super) unsafe fn compute_pred_masks(
         }
     }
 }
-/// Writes the rows of granule `g` that `cur_dv` deletes and `prior_dv` does not to `out` and returns their number.
+/// Rows of granule `g` that `cur_dv` deletes and `prior_dv` does not, at the front of the array, and their number.
 /// Returns `None` if the difference cannot be applied to a summary of the prior rows.
 pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
     prior_dv: *const c_void,
@@ -97,14 +98,13 @@ pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
     cur_dv: *const c_void,
     g: u32,
     nrows: u16,
-    out: &mut [u16; SIFT_PREAGG_DEAD_MAX],
-) -> Option<usize> {
+) -> Option<([u16; SIFT_PREAGG_DEAD_MAX], usize)> {
     let dead_rows = |dv: *const c_void, slot: u32| unsafe {
         let granule = if dv.is_null() { None } else { sift_dv_granule(dv.cast(), slot).as_ref() };
         granule.map_or(&[][..], |dg| opt_slice(dg.rows as *const u16, dg.ndead.max(0) as usize))
     };
     let (prior, cur) = (dead_rows(prior_dv, prior_slot), dead_rows(cur_dv, g));
-    dv_granule_newly_dead(prior, cur, nrows, SIFT_PREAGG_DEAD_PCT as u32, out)
+    dv_granule_newly_dead(prior, cur, nrows, SIFT_PREAGG_DEAD_PCT as u32)
 }
 pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
     input: *const super::abi::CPreaggPartInput,
@@ -122,13 +122,11 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
         if inp.predicate.is_null() || (*inp.predicate).qual.is_null() {
             return false;
         }
-        let mut diff_buf = [0u16; SIFT_PREAGG_DEAD_MAX];
-        let Some(ndiff) =
-            sift_preagg_dv_granule_newly_dead(prior_dv, prior_slot, cur_dv, g, (*gd).nrows, &mut diff_buf)
+        let Some((dead, ndead)) = sift_preagg_dv_granule_newly_dead(prior_dv, prior_slot, cur_dv, g, (*gd).nrows)
         else {
             return false;
         };
-        if ndiff == 0 {
+        if ndead == 0 {
             return true;
         }
         let mut pred_in = *inp;
@@ -147,12 +145,7 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
         );
         let mut any_pass = false;
         if read_ok {
-            for r in 0..ndiff {
-                if selected.is_null() || *selected.add(usize::from(diff_buf[r])) {
-                    any_pass = true;
-                    break;
-                }
-            }
+            any_pass = dead[..ndead].iter().any(|&row| selected.is_null() || *selected.add(usize::from(row)));
         }
         MemoryContextReset(gran_cx);
         read_ok && !any_pass

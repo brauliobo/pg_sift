@@ -250,11 +250,12 @@ unsafe fn extend_dicts_with_corrs(
                         return false;
                     }
                     let n = (*sd).n as usize;
-                    let composed = host_alloc_array::<u32>(n, true);
                     let outer = opt_slice(remap, old_d.n as usize);
-                    if !compose_dict_remap(opt_slice(*slot, n), outer, opt_slice_mut(composed, n)) {
+                    let Some(codes) = compose_dict_remap(opt_slice(*slot, n), outer) else {
                         return false;
-                    }
+                    };
+                    let composed = host_alloc_array::<u32>(n, true);
+                    opt_slice_mut(composed, n).iter_mut().zip(codes).for_each(|(dst, code)| *dst = code);
                     *slot = composed;
                 }
             }

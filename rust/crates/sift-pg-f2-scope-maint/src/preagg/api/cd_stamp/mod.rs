@@ -38,7 +38,7 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_f2_preagg::cd_stamp::{
     CdDigest, CdFoldedHeaderCheckArgs, CdGranuleDelta, SIFT_GRANULE_STATE_MAGIC, SIFT_GRANULE_STATE_VERSION,
-    SIFT_GSTATE_HDR_APPLIED, build_cd_states, cd_folded_gran_matches, cd_folded_header_check, legacy_cd_states,
+    SIFT_GSTATE_HDR_APPLIED, cd_folded_gran_matches, cd_folded_header_check, cd_states, legacy_cd_states,
 };
 use sift_f2_preagg::contrib_cd_abi_types::{SiftGranuleStateC, SiftGranuleStateHeaderC};
 use sift_f2_wire::abi_structs_abi_types::CSiftCompactLineageSrc;
@@ -152,17 +152,22 @@ pub(crate) unsafe fn sift_preagg_cd_serialize(
             ptr::null_mut()
         };
         let entries = host_alloc_array::<SiftGranuleStateC>(ng as usize, true);
-        let count;
-        (count, *has_delta) = build_cd_states(
+        let states = cd_states(
+            ng,
             (!digests.is_null()).then(|| opt_slice(digests, ng as usize)),
             (!dv_ndead.is_null()).then(|| opt_slice(dv_ndead.cast_const(), ng as usize)),
             dv_gen,
             dv_settled,
-            opt_slice_mut(entries, ng as usize),
         );
+        let mut count = 0u32;
+        for (slot, state) in opt_slice_mut(entries, ng as usize).iter_mut().zip(states) {
+            *has_delta |= state.flags & SIFT_GSTATE_HAS_DELTA != 0;
+            *slot = state;
+            count += 1;
+        }
         sift_pg_base::guard::free_opt(dv_ndead);
         let sec = if count > 0 {
-            crate::host::sift_granule_state_serialize(entries.cast(), count as u32, SIFT_GSTATE_HDR_APPLIED, len)
+            crate::host::sift_granule_state_serialize(entries.cast(), count, SIFT_GSTATE_HDR_APPLIED, len)
         } else {
             ptr::null_mut()
         };

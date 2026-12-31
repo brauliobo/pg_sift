@@ -141,16 +141,10 @@ pub fn validate_col_lineage_granules(
     (carried && grans.iter().any(|g| g.flags & SIFT_CLNG_GRAN_COL_LINEAGE != 0)).then_some(si)
 }
 
-/// Composes two dictionary code maps into `out` (`out[k] = outer[inner[k]]`).
-/// Returns false if a code of `inner` is outside `outer` or `out` has another length than `inner`.
-pub fn compose_dict_remap(inner: &[u32], outer: &[u32], out: &mut [u32]) -> bool {
-    out.len() == inner.len()
-        && out.iter_mut().zip(inner).all(|(slot, &code)| {
-            outer.get(code as usize).is_some_and(|&mapped| {
-                *slot = mapped;
-                true
-            })
-        })
+/// Codes of `inner` mapped through `outer`; `None` if a code of `inner` is outside `outer`.
+pub fn compose_dict_remap<'a>(inner: &'a [u32], outer: &'a [u32]) -> Option<impl Iterator<Item = u32> + 'a> {
+    let known = inner.iter().all(|&code| (code as usize) < outer.len());
+    known.then(|| inner.iter().map(|&code| outer[code as usize]))
 }
 
 /// Binary searches a lexicographically sorted slice of dictionary byte strings.
@@ -388,13 +382,14 @@ pub fn plan_write_ranges(
     }
 }
 
-/// Copies the rows that `selected` keeps to the front of `out` and returns their count; no selection keeps all rows.
-pub fn keep_selected_rows(selected: Option<&[bool]>, rows: &[u16], out: &mut [u16]) -> u16 {
-    let kept = rows.iter().filter(|&&r| selected.is_none_or(|s| s.get(usize::from(r)).copied().unwrap_or(false)));
-    let mut n = 0u16;
-    for (slot, &row) in out.iter_mut().zip(kept) {
-        *slot = row;
-        n += 1;
+/// Moves the rows that `selected` keeps to the front and returns their count; no selection keeps all rows.
+pub fn retain_selected_rows(rows: &mut [u16], selected: Option<&[bool]>) -> usize {
+    let mut n = 0;
+    for i in 0..rows.len() {
+        if selected.is_none_or(|s| s.get(usize::from(rows[i])).copied().unwrap_or(false)) {
+            rows[n] = rows[i];
+            n += 1;
+        }
     }
     n
 }

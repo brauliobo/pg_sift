@@ -90,8 +90,6 @@ typedef struct SiftPreaggMergeDicts
 	int			nderived;
 } SiftPreaggMergeDicts;
 #define sift_preagg_merge_dictionary ((bool (*)(const SiftPartDict *const *source, int n, SiftDictEnc **out)) sift_vtbl_f2_scope_host_pg[102])
-extern SiftStatus sift_preagg_dist_read_try(void *ctx, const SiftPreaggDistRef *dref, const uint8 **out_ptr, bool *out_need_free, SiftErrBuf *err);
-extern void sift_preagg_pfree_cb(void *ptr);
 #define sift_preagg_merge_parts ((void *(*)(const SiftPreaggMergePart *parts, int nparts, SiftPreaggGranularity granularity, const SiftPreaggMergeDicts *dicts, uint64 *len)) sift_vtbl_f2_scope_host_pg[103])
 struct SiftDerivedLedger;
 struct SiftDerivedRecord;

@@ -9,17 +9,14 @@
 fn delta_exec_newly_dead_and_corr_apply_synopsis() {
     use sift_f2_preagg::corr_apply::synopsis_cube_wire_size;
     use sift_f2_preagg::delta_exec::{
-        DeltaRowVals, SubtractReads, dv_granule_newly_dead, map_physical_columns, mark_subtract_cols,
-        repatch_granule_cells,
+        DeltaRowVals, SubtractReads, dv_granule_newly_dead, mark_subtract_cols, physical_columns, repatch_granule_cells,
     };
     use sift_f2_preagg::wire::{
         DimKind, MeasKind, PreaggCell, PreaggCubeDesc, PreaggMeasure, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_DIST,
         SIFT_PREAGG_MAX_MEAS,
     };
 
-    let mut rows = [0; 4];
-    assert_eq!(dv_granule_newly_dead(&[1, 5], &[1, 3, 5, 7], 100, 15, &mut rows), Some(2));
-    assert_eq!(rows[..2], [3, 7]);
+    assert_eq!(dv_granule_newly_dead(&[1, 5], &[1, 3, 5, 7], 100, 15), Some(([3, 7, 0, 0], 2)));
     for (prior, cur, new) in [
         (&[][..], &[][..], Some(0)),
         (&[], &[2], Some(1)),
@@ -29,16 +26,13 @@ fn delta_exec_newly_dead_and_corr_apply_synopsis() {
         (&[1, 5], &[1, 7], None),
         (&[], &[1, 2, 3, 4, 5], None),
     ] {
-        assert_eq!(dv_granule_newly_dead(prior, cur, 100, 15, &mut rows), new, "{prior:?} {cur:?}");
+        assert_eq!(dv_granule_newly_dead::<4>(prior, cur, 100, 15).map(|(_, n)| n), new, "{prior:?} {cur:?}");
     }
-    assert_eq!(dv_granule_newly_dead(&[], &[1, 2, 3], 100, 2, &mut rows), None);
-    let mut phys = [false; 4];
-    map_physical_columns(&[true, false, true], Some(&[2, 1, 0]), &mut phys);
-    assert_eq!(phys, [true, false, true, false]);
-    map_physical_columns(&[true, true, true], Some(&[-1, 9]), &mut phys);
-    assert_eq!(phys, [true, false, true, false]);
-    map_physical_columns(&[false, true], None, &mut phys);
-    assert_eq!(phys, [true, true, true, false]);
+    assert_eq!(dv_granule_newly_dead::<4>(&[], &[1, 2, 3], 100, 2), None);
+    let phys = |want, remap| physical_columns(want, remap).collect::<Vec<_>>();
+    assert_eq!(phys(&[true, false, true], Some(&[2, 1, 0])), [2, 0]);
+    assert_eq!(phys(&[true, true, true], Some(&[-1, 9])), [9]);
+    assert_eq!(phys(&[false, true], None), [1]);
     assert_eq!(synopsis_cube_wire_size(3, 2, 104 + 128, 104, 40, 48, 64), 64);
     assert_eq!(synopsis_cube_wire_size(1, 2, 104 + 80, 104, 40, 48, 64), 40);
     assert_eq!(synopsis_cube_wire_size(3, 2, 104 + 10, 104, 40, 48, 64), 0);

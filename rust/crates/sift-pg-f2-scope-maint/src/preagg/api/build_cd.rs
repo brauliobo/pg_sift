@@ -8,7 +8,7 @@ use super::cd_stamp::{
 };
 use super::delta_merge::sift_preagg_dv_subtract_section;
 use super::{CPreaggDvGran, CPreaggDvPart, try_append_copied_sec};
-use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_GLOBAL};
+use crate::f2::consts::{SIFT_DERIVED_BATCH_DV, SIFT_PREAGG_GLOBAL};
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{
@@ -30,8 +30,8 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
-use sift_f2_preagg::merge_plan::keep_selected_rows;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_f2_preagg::merge_plan::retain_selected_rows;
+use sift_pg_base::guard::opt_slice;
 unsafe fn open_base_no_remap(
     base: *const super::abi::CDerivedBase,
     part: *const SiftPartDesc,
@@ -410,19 +410,15 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                         p += 1;
                     }
                 }
-                let mut diff_buf = [0u16; SIFT_PREAGG_DEAD_MAX];
                 let gdesc = &*dir.add(g as usize);
-                let Some(ndiff) = sift_preagg_dv_granule_newly_dead(prev_dv, g, dv, g, gdesc.nrows, &mut diff_buf)
+                let Some((mut dead, mut ndead)) = sift_preagg_dv_granule_newly_dead(prev_dv, g, dv, g, gdesc.nrows)
                 else {
                     return false;
                 };
-                if ndiff == 0 {
+                if ndead == 0 {
                     continue;
                 }
-                let rows: *mut u16;
-                let mut n = 0u16;
                 if has_predicate {
-                    rows = host_alloc_array::<u16>(ndiff, false);
                     let mut selected = ptr::null();
                     let read_ok = read_granule_pred_sel(
                         gran_cx,
@@ -436,19 +432,16 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
                     );
                     if read_ok {
                         let selection = (!selected.is_null()).then(|| opt_slice(selected, usize::from(gdesc.nrows)));
-                        let out = opt_slice_mut(rows, ndiff);
-                        n = keep_selected_rows(selection, &diff_buf[..ndiff], out);
+                        ndead = retain_selected_rows(&mut dead[..ndead], selection);
                     }
                     MemoryContextReset(gran_cx);
                     if !read_ok {
                         return false;
                     }
-                } else {
-                    rows = copy_u16_rows(diff_buf.as_ptr(), ndiff as u16);
-                    n = ndiff as u16;
                 }
-                if n > 0 {
-                    grans.add(ngrans as usize).write(CPreaggDvGran { granule: g, nrows: n, _pad0: 0, rows });
+                if ndead > 0 {
+                    let rows = copy_u16_rows(dead.as_ptr(), ndead as u16);
+                    grans.add(ngrans as usize).write(CPreaggDvGran { granule: g, nrows: ndead as u16, _pad0: 0, rows });
                     ngrans += 1;
                 }
                 fold_rows += u64::from(gdesc.nrows);

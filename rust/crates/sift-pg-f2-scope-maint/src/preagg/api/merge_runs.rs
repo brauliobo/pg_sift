@@ -47,7 +47,7 @@ use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_f2_derived::lookup::{MergeSlotAction, SIFT_LDEP_HDR_BYPASS_ONLY, decide_merge_slot_rdep};
 use sift_f2_preagg::merge_plan::validate_col_lineage_granules;
 use sift_f2_preagg::merge_runs_exec::{MergeRunPlanOpts, build_gran_runs};
-use sift_f2_preagg::spec_parse::fill_concat_lineage_gmap;
+use sift_f2_preagg::spec_parse::concat_lineage_gmap;
 use sift_f2_wire::abi_structs_abi_types::CSiftCompactLineageSrc;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::pg_try_call;
@@ -612,10 +612,13 @@ pub(super) unsafe fn sift_merge_lineage_gmap<'a>(
                 }
             }
         }
-        let gmap = opt_slice_mut(host_alloc_array::<CSiftCompactLineageGran>(ng as usize, true), ng as usize);
-        let filled = fill_concat_lineage_gmap(counts, gmap);
+        let gmap = concat_lineage_gmap(counts, ng).map(|grans| {
+            let gmap = opt_slice_mut(host_alloc_array::<CSiftCompactLineageGran>(ng as usize, true), ng as usize);
+            gmap.iter_mut().zip(grans).for_each(|(slot, gran)| *slot = gran);
+            &*gmap
+        });
         sift_host_free(counts.as_mut_ptr());
-        filled.then_some(&*gmap)
+        gmap
     }
 }
 pub(crate) unsafe fn sift_preagg_read_run(

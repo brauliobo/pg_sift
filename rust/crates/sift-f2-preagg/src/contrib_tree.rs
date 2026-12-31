@@ -201,8 +201,8 @@ pub fn serialize_contrib_sec(
     }
 }
 
-/// Decodes and validates a `SEC_PREAGG_CONTRIB` payload into `out` and returns the number of its children.
-pub fn decode_contrib_children(raw: &[u8], out: &mut [ContribChild; SIFT_CONTRIB_FANOUT]) -> Option<usize> {
+/// Decodes and validates a `SEC_PREAGG_CONTRIB` payload; returns its children, padded to the fan-out, and their number.
+pub fn decode_contrib_children(raw: &[u8]) -> Option<([ContribChild; SIFT_CONTRIB_FANOUT], usize)> {
     if raw.len() < CONTRIB_HDR_WIRE_LEN {
         return None;
     }
@@ -216,10 +216,11 @@ pub fn decode_contrib_children(raw: &[u8], out: &mut [ContribChild; SIFT_CONTRIB
     {
         return None;
     }
-    for (slot, child) in out.iter_mut().zip(raw[CONTRIB_HDR_WIRE_LEN..].chunks_exact(CONTRIB_CHILD_WIRE_LEN)) {
+    let mut children = [ContribChild::default(); SIFT_CONTRIB_FANOUT];
+    for (slot, child) in children.iter_mut().zip(raw[CONTRIB_HDR_WIRE_LEN..].chunks_exact(CONTRIB_CHILD_WIRE_LEN)) {
         *slot = ContribChild::decode(child)?;
     }
-    Some(nchildren)
+    Some((children, nchildren))
 }
 
 /// Positions of children within one node.

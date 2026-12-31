@@ -606,12 +606,17 @@ pub fn repatch_granule_cells(
     true
 }
 
-/// Writes the rows that `cur` deletes and `prior` does not to `out` and returns their number.
-/// Returns `None` if `prior` has a row that `cur` lacks, or if there are more new rows than `out` holds
+/// Rows that `cur` deletes and `prior` does not, at the front of the array, and their number.
+/// Returns `None` if `prior` has a row that `cur` lacks, or if there are more than `MAX` new rows
 /// or than `dead_pct` percent of the granule.
-pub fn dv_granule_newly_dead(prior: &[u16], cur: &[u16], nrows: u16, dead_pct: u32, out: &mut [u16]) -> Option<usize> {
+pub fn dv_granule_newly_dead<const MAX: usize>(
+    prior: &[u16],
+    cur: &[u16],
+    nrows: u16,
+    dead_pct: u32,
+) -> Option<([u16; MAX], usize)> {
     let mut prior = prior.iter().peekable();
-    let mut new = 0;
+    let (mut rows, mut new) = ([0; MAX], 0);
     for &row in cur {
         if prior.next_if_eq(&&row).is_some() {
             continue;
@@ -619,21 +624,20 @@ pub fn dv_granule_newly_dead(prior: &[u16], cur: &[u16], nrows: u16, dead_pct: u
         if prior.peek().is_some_and(|&&p| p < row) {
             return None;
         }
-        *out.get_mut(new)? = row;
+        *rows.get_mut(new)? = row;
         new += 1;
     }
     let within_share = new as u64 * 100 <= u64::from(nrows) * u64::from(dead_pct);
-    (prior.next().is_none() && within_share).then_some(new)
+    (prior.next().is_none() && within_share).then_some((rows, new))
 }
 
-/// Marks in `out` the physical columns of a part that store the wanted leaves.
-pub fn map_physical_columns(want: &[bool], remap: Option<&[i16]>, out: &mut [bool]) {
-    for leaf in (0..want.len()).filter(|&leaf| want[leaf]) {
-        let phys = remap.map_or(leaf as i16, |remap| remap.get(leaf).copied().unwrap_or(-1));
-        if let Some(slot) = usize::try_from(phys).ok().and_then(|phys| out.get_mut(phys)) {
-            *slot = true;
-        }
-    }
+/// Physical columns of a part that store the wanted leaves.
+pub fn physical_columns<'a>(want: &'a [bool], remap: Option<&'a [i16]>) -> impl Iterator<Item = usize> + 'a {
+    let leaves = want.iter().enumerate().filter(|&(_, &want)| want);
+    leaves.filter_map(move |(leaf, _)| match remap {
+        Some(remap) => remap.get(leaf).and_then(|&phys| usize::try_from(phys).ok()),
+        None => Some(leaf),
+    })
 }
 
 const MONTH_DAY_MIN: i64 = -2_451_000;

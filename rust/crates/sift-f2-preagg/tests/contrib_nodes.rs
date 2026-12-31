@@ -67,14 +67,13 @@ fn section_round_trips_and_rejects_other_sizes() {
     for n in [0, 1, SIFT_CONTRIB_FANOUT as u64] {
         let nodes = children(1..=n);
         let raw = section(&nodes);
-        let mut out = [ContribChild::default(); SIFT_CONTRIB_FANOUT];
-        assert_eq!(decode_contrib_children(&raw, &mut out), Some(nodes.len()));
-        assert_eq!(out[..nodes.len()], nodes);
-        assert_eq!(decode_contrib_children(&raw[..raw.len() - 1], &mut out), None);
-        assert_eq!(decode_contrib_children(&[&raw[..], &[0]].concat(), &mut out), None);
+        let (out, len) = decode_contrib_children(&raw).unwrap();
+        assert_eq!(out[..len], nodes);
+        assert_eq!(decode_contrib_children(&raw[..raw.len() - 1]), None);
+        assert_eq!(decode_contrib_children(&[&raw[..], &[0]].concat()), None);
     }
     let too_many = section(&children(1..=SIFT_CONTRIB_FANOUT as u64 + 1));
-    assert_eq!(decode_contrib_children(&too_many, &mut [ContribChild::default(); SIFT_CONTRIB_FANOUT]), None);
+    assert_eq!(decode_contrib_children(&too_many), None);
 }
 
 #[test]
@@ -157,8 +156,7 @@ fn rebuild_needs_memory_for_the_largest_child_of_each() {
 #[test]
 fn states_describe_only_changed_granules() {
     let digests = [CdDigest::default(), CdDigest { delta_cut: 5, h0: 1, h1: 2 }, CdDigest::default()];
-    let mut out = [SiftGranuleStateC::default(); 3];
-    assert_eq!(build_cd_states(Some(&digests), Some(&[4, 0, 0]), 9, true, &mut out), (2, true));
+    let states = |digests, ndead, settled| cd_states(3, digests, ndead, 9, settled).collect::<Vec<_>>();
     let deleted = SiftGranuleStateC { slot: 0, flags: 1 | 4, dv_gen: 9, ndead: 4, dv_slice: 0, ..Default::default() };
     let delta = SiftGranuleStateC {
         slot: 1,
@@ -169,10 +167,10 @@ fn states_describe_only_changed_granules() {
         dv_slice: u32::MAX,
         ..Default::default()
     };
-    assert_eq!(out[..2], [deleted, delta]);
-    assert_eq!(build_cd_states(None, Some(&[0, 0, 3]), 9, false, &mut out), (1, false));
-    assert_eq!((out[0].slot, out[0].flags, out[0].dv_slice), (2, 1, 2));
-    assert_eq!(build_cd_states(None, None, 9, false, &mut out), (0, false));
+    assert_eq!(states(Some(&digests), Some(&[4, 0, 0]), true), [deleted, delta]);
+    let unsettled = SiftGranuleStateC { slot: 2, flags: 1, dv_gen: 9, ndead: 3, dv_slice: 2, ..Default::default() };
+    assert_eq!(states(None, Some(&[0, 0, 3]), false), [unsettled]);
+    assert_eq!(states(None, None, false), []);
 }
 
 #[test]

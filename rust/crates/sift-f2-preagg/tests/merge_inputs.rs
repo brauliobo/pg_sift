@@ -2,11 +2,11 @@
 
 use sift_f2_preagg::merge_plan::{
     SIFT_CLNG_GRAN_COL_LINEAGE, SIFT_CLNG_GRAN_DV_EXCISED, SIFT_CLNG_GRAN_EXACT, compose_dict_remap,
-    keep_selected_rows, kway_merge_dict_order, validate_col_lineage_granules,
+    kway_merge_dict_order, retain_selected_rows, validate_col_lineage_granules,
 };
 use sift_f2_preagg::merge_runs_exec::{DerivedRecMeta, MergeRunHost, MergeRunPlanOpts, build_gran_runs};
 use sift_f2_preagg::spec_parse::{
-    build_dict_remap, fill_concat_lineage_gmap, find_missing_corr_dict_strings, mark_remaining_columns,
+    build_dict_remap, concat_lineage_gmap, find_missing_corr_dict_strings, mark_remaining_columns,
 };
 use sift_f2_wire::abi_structs_abi_types::{CSiftCompactLineageGran, CSiftCompactLineageSrc};
 use sift_host::SiftError;
@@ -17,19 +17,17 @@ fn gran(src_idx: u32, src_granule: u32, flags: u32) -> CSiftCompactLineageGran {
 
 #[test]
 fn concatenated_sources_map_each_granule_once() {
-    let mut out = [CSiftCompactLineageGran::default(); 5];
-    assert!(fill_concat_lineage_gmap(&[2, 3], &mut out));
-    let mapped: Vec<_> = out.iter().map(|g| (g.src_idx, g.src_granule, g.flags)).collect();
+    let mapped: Vec<_> =
+        concat_lineage_gmap(&[2, 3], 5).unwrap().map(|g| (g.src_idx, g.src_granule, g.flags)).collect();
     assert_eq!(mapped, [(0, 0, 1), (0, 1, 1), (1, 0, 1), (1, 1, 1), (1, 2, 1)]);
 }
 
 #[test]
 fn concatenated_sources_must_fill_the_part_exactly() {
-    let mut out = [CSiftCompactLineageGran::default(); 5];
     for counts in [&[2, 2][..], &[3, 3], &[5, 0], &[u32::MAX, 6], &[]] {
-        assert!(!fill_concat_lineage_gmap(counts, &mut out), "{counts:?}");
+        assert!(concat_lineage_gmap(counts, 5).is_none(), "{counts:?}");
     }
-    assert!(!fill_concat_lineage_gmap(&[], &mut []));
+    assert!(concat_lineage_gmap(&[], 0).is_none());
 }
 
 #[test]
@@ -57,11 +55,9 @@ fn untouched_columns_carry_only_from_one_whole_source() {
 
 #[test]
 fn code_maps_compose_and_reject_unknown_codes() {
-    let mut out = [0; 3];
-    assert!(compose_dict_remap(&[2, 0, 1], &[10, 11, 12], &mut out));
-    assert_eq!(out, [12, 10, 11]);
-    assert!(!compose_dict_remap(&[3, 0, 1], &[10, 11, 12], &mut out));
-    assert!(!compose_dict_remap(&[0, 1], &[10, 11, 12], &mut out));
+    let composed = compose_dict_remap(&[2, 0, 1], &[10, 11, 12]).unwrap();
+    assert_eq!(composed.collect::<Vec<_>>(), [12, 10, 11]);
+    assert!(compose_dict_remap(&[3, 0, 1], &[10, 11, 12]).is_none());
 }
 
 #[test]
@@ -79,12 +75,12 @@ fn merged_dictionaries_keep_every_string_and_its_codes() {
 
 #[test]
 fn selection_filters_rows_in_order() {
-    let mut out = [0; 3];
-    assert_eq!(keep_selected_rows(None, &[1, 4, 9], &mut out), 3);
-    assert_eq!(out, [1, 4, 9]);
+    let mut rows = [1, 4, 9];
+    assert_eq!(retain_selected_rows(&mut rows, None), 3);
+    assert_eq!(rows, [1, 4, 9]);
     let selected = [true, false, false, false, true];
-    assert_eq!(keep_selected_rows(Some(&selected), &[1, 4, 9], &mut out), 1);
-    assert_eq!(out[0], 4);
+    assert_eq!(retain_selected_rows(&mut rows, Some(&selected)), 1);
+    assert_eq!(rows[0], 4);
 }
 
 #[test]
@@ -165,8 +161,7 @@ fn plan(host: &mut Stored, gmap: &[CSiftCompactLineageGran]) -> Option<Vec<(u32,
 
 #[test]
 fn run_plan_carries_stored_granules_and_builds_the_rest() {
-    let mut gmap = [CSiftCompactLineageGran::default(); 4];
-    assert!(fill_concat_lineage_gmap(&[2, 2], &mut gmap));
+    let gmap: Vec<_> = concat_lineage_gmap(&[2, 2], 4).unwrap().collect();
     let mut host = Stored { granules: 2, missing: Vec::new() };
     assert_eq!(plan(&mut host, &gmap), Some(vec![(0, 2, false), (2, 2, false)]));
     host.missing = vec![(8, 0), (8, 1)];

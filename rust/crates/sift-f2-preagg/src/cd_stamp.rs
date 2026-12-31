@@ -53,36 +53,32 @@ pub fn legacy_cd_states(raw: &[u8]) -> Option<impl ExactSizeIterator<Item = Sift
     }))
 }
 
-/// Writes the states of the granules of `out` that have deletes or a column delta to the front of `out`.
-/// Returns their number and whether any has a column delta.
-pub fn build_cd_states(
-    digests: Option<&[CdDigest]>,
-    dv_ndead: Option<&[u32]>,
+/// States of the granules below `ng` that have deletes or a column delta.
+pub fn cd_states<'a>(
+    ng: u32,
+    digests: Option<&'a [CdDigest]>,
+    dv_ndead: Option<&'a [u32]>,
     dv_gen: u64,
     dv_settled: bool,
-    out: &mut [SiftGranuleStateC],
-) -> (usize, bool) {
-    let (mut count, mut has_delta) = (0, false);
-    for g in 0..out.len() {
+) -> impl Iterator<Item = SiftGranuleStateC> + 'a {
+    (0..ng).filter_map(move |slot| {
+        let g = slot as usize;
         let ndead = dv_ndead.and_then(|d| d.get(g).copied()).unwrap_or(0);
         let digest = digests.and_then(|d| d.get(g).copied()).filter(|d| !d.is_zero());
         if ndead == 0 && digest.is_none() {
-            continue;
+            return None;
         }
-        let mut state = SiftGranuleStateC { slot: g as u32, dv_slice: SIFT_GSTATE_NO_DV_SLICE, ..Default::default() };
+        let mut state = SiftGranuleStateC { slot, dv_slice: SIFT_GSTATE_NO_DV_SLICE, ..Default::default() };
         if ndead > 0 {
             state.flags |= u32::from(SIFT_GSTATE_HAS_DV | if dv_settled { SIFT_GSTATE_DV_SETTLED } else { 0 });
-            (state.dv_gen, state.ndead, state.dv_slice) = (dv_gen, ndead, g as u32);
+            (state.dv_gen, state.ndead, state.dv_slice) = (dv_gen, ndead, slot);
         }
         if let Some(digest) = digest {
             state.flags |= u32::from(SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST);
             (state.delta_cut, state.hash_lo, state.hash_hi) = (digest.delta_cut, digest.h0, digest.h1);
-            has_delta = true;
         }
-        out[count] = state;
-        count += 1;
-    }
-    (count, has_delta)
+        Some(state)
+    })
 }
 
 /// Checks whether every dead row in sorted slice `old_rows` is present in sorted slice `cur_rows`
