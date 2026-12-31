@@ -295,8 +295,8 @@ pub fn deferred_fence_new(rtes: PgPtr, fes: PgPtr, locs: PgPtr) -> Result<PgPtr,
 pub fn p_lappend(l: *mut PgNode, v: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     expressions::append(PgPtr::new(l), PgPtr::new(v)).map(|p| p.node())
 }
-pub fn p_ptrs_to_list(ptrs: &[*mut PgNode]) -> Result<*mut PgNode, SiftError> {
-    ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, elem))
+pub fn p_list_of(ptrs: &[PgPtr]) -> Result<*mut PgNode, SiftError> {
+    ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, elem.node()))
 }
 pub fn p_u64s_to_list(ptrs: &[u64]) -> Result<*mut PgNode, SiftError> {
     ptrs.iter().try_fold(ptr::null_mut(), |list, &elem| p_lappend(list, crate::pg::node_ptr(elem)))
@@ -327,11 +327,11 @@ pub fn p_list_nth_int(l: *const PgNode, i: usize) -> i32 {
 pub fn p_list_nth_oid(l: *const PgNode, i: usize) -> u32 {
     crate::plan::host::client::list_oid(l.cast(), i as i64) as u32
 }
-pub fn p_list_append_unique_ptr(l: *mut PgNode, v: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    expressions::append_unique(PgPtr::new(l), PgPtr::new(v)).map(|p| p.node())
+pub fn p_list_append_unique_ptr(l: PgPtr, v: PgPtr) -> Result<*mut PgNode, SiftError> {
+    expressions::append_unique(l, v).map(|p| p.node())
 }
-pub fn p_list_member_ptr(l: *const PgNode, v: *const PgNode) -> bool {
-    ap_host::contains_ptr(l.cast(), v) != 0
+pub fn p_list_member_ptr(l: PgPtr, v: PgPtr) -> bool {
+    ap_host::contains_ptr(l.cast(), v.node()) != 0
 }
 pub fn p_bms_member(b: *const PgNode, x: i32) -> bool {
     crate::plan::bridge::pg_ast::bms_member(PgPtr::new(b.cast_mut()), x)
@@ -345,24 +345,6 @@ pub fn p_bms_add(b: *mut PgNode, x: i32) -> Result<*mut PgNode, SiftError> {
 pub fn p_bms_members(b: *const PgNode) -> Vec<u32> {
     crate::plan::bridge::pg_ast::bms_members(PgPtr::new(b.cast_mut()))
 }
-pub fn p_list_vec(l: *const PgNode) -> Vec<*mut PgNode> {
-    p_list_slice(l).to_vec()
-}
-pub fn p_list_make2(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    p_ptrs_to_list(&[a, b])
-}
-pub fn p_list_make3(a: *mut PgNode, b: *mut PgNode, c: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    p_ptrs_to_list(&[a, b, c])
-}
-pub fn p_list_make4(a: *mut PgNode, b: *mut PgNode, c: *mut PgNode, d: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    p_ptrs_to_list(&[a, b, c, d])
-}
-pub fn p_list_make5(
-    a: *mut PgNode,
-    b: *mut PgNode,
-    c: *mut PgNode,
-    d: *mut PgNode,
-    e: *mut PgNode,
-) -> Result<*mut PgNode, SiftError> {
-    p_ptrs_to_list(&[a, b, c, d, e])
+pub fn p_list_vec(l: PgPtr) -> Vec<PgPtr> {
+    p_list_slice(l.node()).iter().copied().map(PgPtr::new).collect()
 }

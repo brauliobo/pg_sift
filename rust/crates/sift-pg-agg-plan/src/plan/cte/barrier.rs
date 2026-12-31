@@ -113,14 +113,14 @@ impl CteBarrierHost for PgCteHost {
         Ok(f)
     }
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = expressions::pull_vars(expr)?.node();
-        Ok(p_list_vec(lp).into_iter().map(PgPtr::new).collect())
+        let lp = expressions::pull_vars(expr)?;
+        Ok(p_list_vec(lp))
     }
     fn quals_ec_safe_seen(&mut self, clause: PgPtr, flags: u8, seen: &mut Vec<PgPtr>) -> Result<bool, SiftError> {
         let in_l = pg_list_from(seen.iter().copied())?.node();
         let (ok, new_l) = run_quals_ec_safe_seen_rs(clause, flags, PgPtr::new(in_l))?;
         let new_ptr = crate::pg::node_ptr(new_l);
-        *seen = p_list_vec(new_ptr).into_iter().map(PgPtr::new).collect();
+        *seen = p_list_vec(PgPtr::new(new_ptr));
         p_list_free(new_ptr);
         Ok(ok)
     }

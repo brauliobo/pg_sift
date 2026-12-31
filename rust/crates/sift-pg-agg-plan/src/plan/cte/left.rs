@@ -90,7 +90,7 @@ impl PgAstHost for LeftHost<'_> {
             }
             101 => {
                 if let Some(cx) = self.cx {
-                    out[0] = u64_p(folded_query_cached_rs(cx.folded_cache, a_ptr)?);
+                    out[0] = u64_p(folded_query_cached_rs(PgPtr::new(cx.folded_cache), PgPtr::new(a_ptr))?.node());
                 }
             }
             102 => {

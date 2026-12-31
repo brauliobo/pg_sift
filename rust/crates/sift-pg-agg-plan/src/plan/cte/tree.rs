@@ -34,7 +34,7 @@ use crate::plan::cte::leaf::{
     NK_NULLIF, NK_OP, NK_PARAM, NK_QUERY, NK_SAOP, NK_SQLVAL, NK_SUBLINK, NK_TE, NK_VAR, PG_CMD_SELECT, PG_RTE_CTE,
     PG_RTE_JOIN, PG_RTE_RELATION, PG_RTE_SUBQUERY, PG_RTE_VALUES, PG_SL_ARRAY, PG_SL_EXPR, QTW_IGNORE_CTE_SUBQUERIES,
     QTW_IGNORE_JOINALIASES, arr_set, fd_get, fd_set, node_tags, p_bms_add, p_bms_member, p_lappend, p_list_free,
-    p_list_len, p_list_make2, p_list_make3, p_list_nth, p_list_slice, with_cstr,
+    p_list_len, p_list_nth, p_list_of, p_list_slice, with_cstr,
 };
 use crate::plan::host::client::read;
 
@@ -401,7 +401,11 @@ fn col_refs_visit_tagged(n: *mut PgNode, ast: u8, st: &mut ColRefsState) -> Resu
     match ast {
         NK_VAR => col_refs_var(n, st)?,
         NK_QUERY => {
-            let q = if !st.folded_cache.is_null() { fold::folded_query_cached_rs(st.folded_cache, n)? } else { n };
+            let q = if !st.folded_cache.is_null() {
+                fold::folded_query_cached_rs(PgPtr::new(st.folded_cache), PgPtr::new(n))?.node()
+            } else {
+                n
+            };
             if q.is_null() {
                 return Ok(WalkCtrl::Skip);
             }
@@ -592,8 +596,11 @@ pub fn postagg_raises(
                 let fok = float_fold && run_float_agg_ok(&mut host, PgPtr::new(n), PgPtr::new(chk), false)?;
                 if !fok {
                     let ar = !rest_only && checks::agg_raises(crate::plan::join::pg::u64_p(n))? != 0;
-                    let l3 =
-                        p_list_make3(fd_ptr(n, FD_AGG_DIRECTARGS), read::agg_args(n).cast(), fd_ptr(n, FD_AGG_FILTER))?;
+                    let l3 = p_list_of(&[
+                        PgPtr::new(fd_ptr(n, FD_AGG_DIRECTARGS)),
+                        PgPtr::new(read::agg_args(n).cast()),
+                        PgPtr::new(fd_ptr(n, FD_AGG_FILTER)),
+                    ])?;
                     let er = checks::query_expr_raises(PgPtr::new(chk), PgPtr::new(l3))? != 0;
                     p_list_free(l3);
                     if ar || er {
@@ -614,7 +621,7 @@ pub fn postagg_raises(
     if raises {
         return Ok(true);
     }
-    let l2 = p_list_make2(tl, hv)?;
+    let l2 = p_list_of(&[PgPtr::new(tl), PgPtr::new(hv)])?;
     let mr = checks::query_expr_raises(PgPtr::new(chk), PgPtr::new(l2))? != 0;
     p_list_free(l2);
     Ok(mr)
@@ -649,7 +656,7 @@ pub fn body_may_raise(chk: *mut PgNode) -> Result<bool, SiftError> {
     if rr {
         return Ok(true);
     }
-    let l2 = p_list_make2(read::query_target_list(clean).cast(), fd_ptr(clean, FD_Q_HAVING))?;
+    let l2 = p_list_of(&[PgPtr::new(read::query_target_list(clean).cast()), PgPtr::new(fd_ptr(clean, FD_Q_HAVING))])?;
     let mr = checks::query_expr_raises(PgPtr::new(clean), PgPtr::new(l2))? != 0;
     p_list_free(l2);
     Ok(mr)

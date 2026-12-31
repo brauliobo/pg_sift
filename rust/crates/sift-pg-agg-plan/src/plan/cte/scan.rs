@@ -46,17 +46,14 @@ pub fn enter_proof_cx_rs(w: *mut sift_abi::PgNode) -> Result<sift_pg_base::pg::P
         Ok(unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx.cast()) })
     }
 }
-pub fn plan_has_repeated_lateral_work_rs(
-    stmt: *mut sift_abi::PgNode,
-    memo: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
+pub fn plan_has_repeated_lateral_work_rs(stmt: PgPtr, memo: PgPtr) -> Result<bool, SiftError> {
     if stmt.is_null() {
         return Ok(false);
     }
-    let rtable = fd_ptr(stmt, FD_PSTMT_RTABLE);
+    let rtable = fd_ptr(stmt.node(), FD_PSTMT_RTABLE);
     let rlen = p_list_len(rtable);
     let mut events = Vec::new();
-    stmt_walk(stmt, &mut |p, in_nl_inner| {
+    stmt_walk(stmt.node(), &mut |p, in_nl_inner| {
         let (_, _, pk) = node_tags(p);
         if pk == 20 && (expressions::scan_flags(p)? & 1) != 0 {
             return Ok(PlanWalkAct::Skip);
@@ -71,7 +68,9 @@ pub fn plan_has_repeated_lateral_work_rs(
                 let rte = p_list_nth(rtable, rti - 1).cast::<sift_abi::PgNode>();
                 if read::rte_kind(rte) == PG_RTE_RELATION {
                     let relid = read::rte_relid(rte) as u32;
-                    if !cte::plan(&[5, (memo) as usize as u64, u64::from(relid), 0, 0, 0, 0, 0])?[0].is_null() {
+                    if !cte::plan(&[5, crate::plan::join::pg::u64_p(memo.node()), u64::from(relid), 0, 0, 0, 0, 0])?[0]
+                        .is_null()
+                    {
                         events.push(LateralWorkEvent { kind: 3, relid });
                     }
                 }

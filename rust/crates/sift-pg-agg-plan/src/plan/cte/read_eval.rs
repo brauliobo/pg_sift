@@ -11,7 +11,7 @@ use crate::plan::cte::leaf::{
     FD_SL_TESTEXPR, FD_SL_TYPE, NK_AGGREF, NK_COALESCE, NK_CONST, NK_FUNC, NK_NULLTEST, NK_OP, NK_QUERY, NK_RELABEL,
     NK_SUBLINK, NK_VAR, PG_AGGKIND_NORMAL, PG_NTEST_IS_NOT_NULL, PG_RTE_CTE, PG_RTE_SUBQUERY, PG_SL_ALL, PG_SL_ANY,
     PG_SL_EXISTS, PG_SL_EXPR, QTW_IGNORE_JOINALIASES, fd_get, fd_ptr, fd_set_ptr, node_tags, p_bms_add, p_bms_empty,
-    p_bms_free, p_list_free, p_list_make3, p_list_make4, p_list_slice, p_u64s_to_list,
+    p_bms_free, p_list_free, p_list_of, p_list_slice, p_u64s_to_list,
 };
 use crate::plan::cte::left::{LeftLatCx, run_rte_subquery_rs};
 use crate::plan::cte::tree::{
@@ -315,7 +315,11 @@ impl CteReadEvalHost for PgCteHost {
             | (u32::from(
                 checks::sort_raises(PgPtr::new(fd_ptr(p, FD_AGG_DISTINCT).cast::<PgNode>()), PgPtr::new(args))? != 0,
             ) << 2);
-        let l3 = p_list_make3(fd_ptr(p, FD_AGG_DIRECTARGS), args, fd_ptr(p, FD_AGG_FILTER))?;
+        let l3 = p_list_of(&[
+            PgPtr::new(fd_ptr(p, FD_AGG_DIRECTARGS)),
+            PgPtr::new(args),
+            PgPtr::new(fd_ptr(p, FD_AGG_FILTER)),
+        ])?;
         Ok((fid, flags, PgPtr::new(l3)))
     }
     fn prepare_chk_query(
@@ -364,12 +368,12 @@ impl CteReadEvalHost for PgCteHost {
         let nq = expressions::alloc_zero(q_sz)?;
         expressions::copy_bytes(nq, chk.node(), q_sz)?;
         fd_set_ptr(nq, FD_Q_JOINTREE, ptr::null_mut::<PgNode>());
-        let l4 = p_list_make4(
-            client::fd_ptr(rte.node(), FD_RTE_VALUES),
-            client::fd_ptr(rte.node(), FD_RTE_SEC_QUALS),
-            client::fd_ptr(rte.node(), FD_RTE_TABLESAMPLE),
-            client::fd_ptr(rte.node(), FD_RTE_TABLEFUNC),
-        )?;
+        let l4 = p_list_of(&[
+            PgPtr::new(client::fd_ptr(rte.node(), FD_RTE_VALUES)),
+            PgPtr::new(client::fd_ptr(rte.node(), FD_RTE_SEC_QUALS)),
+            PgPtr::new(client::fd_ptr(rte.node(), FD_RTE_TABLESAMPLE)),
+            PgPtr::new(client::fd_ptr(rte.node(), FD_RTE_TABLEFUNC)),
+        ])?;
         let mut r = checks::query_expr_raises(PgPtr::new(nq), PgPtr::new(l4))? != 0;
         p_list_free(l4);
         pg::free(nq)?;

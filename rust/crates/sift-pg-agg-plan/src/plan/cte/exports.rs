@@ -54,7 +54,8 @@ fn opt_pg(r: Option<PgRef<'_, PgNode>>) -> PgPtr {
     from_ptr(opt_ptr(r))
 }
 pub unsafe extern "C" fn sift_agg_adaptive_branch(r: *mut sift_abi::HostPlannerInfo) -> u32 {
-    planner_entry(|| Ok(adaptive_branch_rs(r.cast())))
+    // SAFETY: caller passes null or a live `PlannerInfo`.
+    planner_entry(|| Ok(adaptive_branch_rs(unsafe { PgRef::from_raw(r.cast()) })))
 }
 pub unsafe extern "C" fn sift_agg_plan_index(p: *mut sift_abi::PgNode, r: *mut sift_abi::PgNode) {
     planner_entry(|| plan_index_rs(p, r))
@@ -85,7 +86,7 @@ pub unsafe extern "C" fn sift_agg_resolve_column(
     o: *mut sift_abi::PgNode,
 ) -> bool {
     // SAFETY: caller passes a live `CSiftAggCol` out pointer.
-    planner_entry(|| resolve_column_rs(c, (e) as usize as u64, n, unsafe { &mut *o.cast() }))
+    planner_entry(|| resolve_column_rs(from_ptr(c), (e) as usize as u64, n, unsafe { &mut *o.cast() }))
 }
 pub unsafe extern "C" fn sift_agg_drop_unused_laterals(q: *mut sift_abi::PgNode) {
     planner_entry(|| lateral_drop_unused_rs((q) as usize as u64))
@@ -140,7 +141,7 @@ pub fn sift_cte_folded_query_cached(
     fc: Option<PgRef<'_, PgNode>>,
     q: Option<PgRef<'_, PgNode>>,
 ) -> Result<*mut PgNode, SiftError> {
-    folded_query_cached_rs(opt_ptr(fc), opt_ptr(q))
+    folded_query_cached_rs(opt_pg(fc), opt_pg(q)).map(to_ptr)
 }
 pub fn func_series_nonempty(series: PgPtr) -> Result<bool, SiftError> {
     run_func_series_nonempty(&mut PgCteHost, series)
@@ -168,7 +169,7 @@ pub fn sift_cte_needs_materialization(
     run_needs_materialization(&mut PgCteHost, opt_pg(b), opt_pg(d), sm)
 }
 pub fn sift_cte_plan_has_repeated_lateral_work(s: *mut sift_abi::PgNode, m: *mut sift_abi::PgNode) -> bool {
-    planner_entry(|| plan_has_repeated_lateral_work_rs(s, m))
+    planner_entry(|| plan_has_repeated_lateral_work_rs(from_ptr(s), from_ptr(m)))
 }
 pub fn sift_cte_planner_replaces(n: Option<PgRef<'_, PgNode>>) -> Result<bool, SiftError> {
     planner_replaces(opt_ptr(n))
@@ -324,11 +325,11 @@ pub unsafe extern "C" fn sift_rs_cte_adaptive_plan(
     unsafe {
         guard::run_ffi(err, || {
             *out = try_adaptive_key_plan_rs(
-                cx.cast(),
-                parse.cast(),
-                alt.cast_mut(),
-                plain.cast_mut(),
-                rewritten.cast_mut(),
+                from_ptr(cx),
+                from_ptr(parse),
+                from_ptr(alt.cast_mut()),
+                from_ptr(plain.cast_mut()),
+                from_ptr(rewritten.cast_mut()),
             )? as *mut _;
             Ok(())
         })
@@ -414,7 +415,7 @@ pub unsafe extern "C" fn sift_rs_cte_resolve_datum(
 ) -> SiftStatus {
     unsafe {
         guard::run_ffi(err, || {
-            *out = resolve_datum_col_rs(cx.cast(), (expr.cast_mut()) as usize as u64, numeric, &mut *column.cast())?;
+            *out = resolve_datum_col_rs(from_ptr(cx), (expr.cast_mut()) as usize as u64, numeric, &mut *column.cast())?;
             Ok(())
         })
     }

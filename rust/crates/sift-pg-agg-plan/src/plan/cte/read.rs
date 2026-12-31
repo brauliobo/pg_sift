@@ -45,7 +45,7 @@ use crate::plan::cte::leaf::{
     PG_JOIN_RIGHT, PG_RTE_FUNCTION, PG_RTE_RELATION, PG_SET_COMBINE_UNION, PG_SL_EXISTS, QTW_IGNORE_CTE_SUBQUERIES,
     QTW_IGNORE_JOINALIASES, QTW_IGNORE_RT_SUBQUERIES, cstr_eq_str, cstr_string, fd_get, node_tags, p_bms_add,
     p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend, p_list_append_unique_ptr, p_list_free, p_list_len,
-    p_list_make5, p_list_member_ptr, p_list_nth, p_list_slice, p_u64s_to_list, small_cstr_ref,
+    p_list_member_ptr, p_list_nth, p_list_of, p_list_slice, p_u64s_to_list, small_cstr_ref,
 };
 use crate::plan::cte::tree::{WalkCtrl, child_cols_read, walk_expr, walk_query};
 use crate::plan::host::client::read;
@@ -162,13 +162,13 @@ fn post_srf_whole_reader_rs(f: PgPtr, rconds: PgPtr, rti: u32, body: PgPtr) -> R
         {
             srf_rtis = p_bms_add(srf_rtis, bi)?;
         } else {
-            let l5 = p_list_make5(
-                fd_ptr(brte, FD_RTE_FUNCS),
-                fd_ptr(brte, FD_RTE_VALUES),
-                fd_ptr(brte, FD_RTE_SEC_QUALS),
-                fd_ptr(brte, FD_RTE_TABLESAMPLE),
-                fd_ptr(brte, FD_RTE_TABLEFUNC),
-            )?;
+            let l5 = p_list_of(&[
+                PgPtr::new(fd_ptr(brte, FD_RTE_FUNCS)),
+                PgPtr::new(fd_ptr(brte, FD_RTE_VALUES)),
+                PgPtr::new(fd_ptr(brte, FD_RTE_SEC_QUALS)),
+                PgPtr::new(fd_ptr(brte, FD_RTE_TABLESAMPLE)),
+                PgPtr::new(fd_ptr(brte, FD_RTE_TABLEFUNC)),
+            ])?;
             let r = checks::query_expr_raises(body, PgPtr::new(l5))? != 0;
             p_list_free(l5);
             if r {
@@ -235,7 +235,7 @@ impl PgAstHost for ReadHost {
         let arg = |idx: usize| crate::pg::node_ptr(in_u64.get(idx).copied().unwrap_or(0));
         match op {
             100 => return LeftHost { cx: None }.ext(100, a, b, c, in_u64, in_i32, io_u8),
-            200 => out[0] = u64_p(folded_query_cached_rs(self.folded_cache, a_ptr)?),
+            200 => out[0] = u64_p(folded_query_cached_rs(PgPtr::new(self.folded_cache), PgPtr::new(a_ptr))?.node()),
             201 => out[0] = u64_p(run_reader_conds(&mut h, PgPtr::new(a_ptr))?.node()),
             202 => out[0] = u64::from(run_grouped_bounds_ok(&mut h, PgPtr::new(a_ptr))?),
             203 => out[0] = u64::from(run_cte_union_all(&mut h, PgPtr::new(a_ptr))?),
@@ -293,7 +293,7 @@ impl PgAstHost for ReadHost {
                 }
                 let mut st = self.st.borrow_mut();
                 for cte in res.barriers {
-                    st.mat_barriers = p_list_append_unique_ptr(st.mat_barriers, cte.node())?;
+                    st.mat_barriers = p_list_append_unique_ptr(PgPtr::new(st.mat_barriers), cte)?;
                 }
             }
             209 => {
@@ -618,16 +618,19 @@ impl PgAstHost for ReadHost {
                 st.mat_barriers = mb.node();
                 out[0] = u64::from(ok);
             }
-            230 => out[0] = u64::from(p_list_member_ptr(self.safe_queries, a_ptr)),
+            230 => out[0] = u64::from(p_list_member_ptr(PgPtr::new(self.safe_queries), PgPtr::new(a_ptr))),
             231 => {
                 let mut st = self.st.borrow_mut();
                 match c {
-                    1 => st.uncond_reach_ctes = p_list_append_unique_ptr(st.uncond_reach_ctes, a_ptr)?,
+                    1 => {
+                        st.uncond_reach_ctes =
+                            p_list_append_unique_ptr(PgPtr::new(st.uncond_reach_ctes), PgPtr::new(a_ptr))?
+                    }
                     2 => {
                         st.mat_edge_ctes = p_lappend(st.mat_edge_ctes, a_ptr)?;
                         st.mat_edge_deps = p_lappend(st.mat_edge_deps, p_u64s_to_list(in_u64)?)?;
                     }
-                    3 => st.mat_barriers = p_list_append_unique_ptr(st.mat_barriers, a_ptr)?,
+                    3 => st.mat_barriers = p_list_append_unique_ptr(PgPtr::new(st.mat_barriers), PgPtr::new(a_ptr))?,
                     4 => {
                         st.need_uncond_groups = p_lappend(st.need_uncond_groups, p_u64s_to_list(in_u64)?)?;
                     }
@@ -743,7 +746,8 @@ fn run_try_one(
     let mut st = host.st.into_inner();
     let mat_barriers = if keep_mat && want_mb {
         for fi in fold_inputs {
-            st.mat_barriers = p_list_append_unique_ptr(st.mat_barriers, crate::pg::node_ptr(fi))?;
+            st.mat_barriers =
+                p_list_append_unique_ptr(PgPtr::new(st.mat_barriers), PgPtr::new(crate::pg::node_ptr(fi)))?;
         }
         st.mat_barriers
     } else {

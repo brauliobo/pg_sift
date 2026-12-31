@@ -72,7 +72,7 @@ impl CteScopeHost for PgCteHost {
             0
         };
         let lp = checks::sublinks(node.node(), mode)?;
-        Ok(p_list_vec(lp).into_iter().map(PgPtr::new).collect())
+        Ok(p_list_vec(PgPtr::new(lp)))
     }
     fn has_leader_only_call(&mut self, node: PgPtr, is_query: bool) -> Result<bool, SiftError> {
         if is_query {
@@ -154,7 +154,7 @@ impl CteScopeHost for PgCteHost {
     }
     fn cte_ancestors(&mut self, top: PgPtr, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = run_find_ancestors(self, top, q)?;
-        let out = p_list_vec(lp.node()).into_iter().map(PgPtr::new).collect();
+        let out = p_list_vec(lp);
         p_list_free(lp.node());
         Ok(out)
     }

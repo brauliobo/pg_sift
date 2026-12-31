@@ -8,7 +8,7 @@ use crate::plan::cte::leaf::{
     FD_Q_SETOPS, FD_Q_TLIST, FD_ROWCMP_OPNOS, FD_RTE_FUNCS, FD_RTE_SEC_QUALS, FD_RTE_SELF_REF, FD_RTE_TABLEFUNC,
     FD_RTE_TABLESAMPLE, FD_RTE_VALUES, FD_RTF_EXPR, FD_SCALAR_ARR_OPNO, FoldedEntry, NK_CDOMAIN, NK_CVIO, NK_DISTINCT,
     NK_FUNC, NK_NULLIF, NK_OP, NK_QUERY, NK_ROWCMP, NK_SAOP, PG_RTE_CTE, PG_RTE_SUBQUERY, PL_FIRST_NORMAL_OID, fd_get,
-    node_tags, p_lappend, p_list_free, p_list_make3, p_list_make5, p_list_nth, p_list_vec, with_folded_cache_mut,
+    node_tags, p_lappend, p_list_free, p_list_nth, p_list_of, p_list_vec, with_folded_cache_mut,
 };
 use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::cte::tree::{
@@ -34,17 +34,16 @@ pub struct OwnRaisesCxRs {
     pub name_ptr: *mut PgNode,
     pub stack_list: *mut PgNode,
 }
-pub fn folded_query_cached_rs(cache: *mut PgNode, q: *mut PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let (cache, q) = (PgPtr::new(cache), PgPtr::new(q));
+pub fn folded_query_cached_rs(cache: PgPtr, q: PgPtr) -> Result<PgPtr, SiftError> {
     if let Some(Some(f)) = with_folded_cache_mut(cache, |fc| fc.entries.get(&q).map(|e| e.folded)) {
-        return Ok(f.cast());
+        return Ok(f);
     }
     let mut host = PgCteHost;
     let folded = run_folded_query(&mut host, q)?;
     let _ = with_folded_cache_mut(cache, |fc| {
         fc.entries.insert(q, FoldedEntry { folded, own_known: 0, own_raises: 0, own_pre_scan: 0 });
     });
-    Ok(folded.cast())
+    Ok(folded)
 }
 impl CteFoldHost for PgCteHost {
     fn spine_fold_blocked(&mut self, n: PgPtr, depth: i32) -> Result<bool, SiftError> {
@@ -103,11 +102,11 @@ impl CteFoldHost for PgCteHost {
     }
     fn query_fold_list3(&mut self, q: PgPtr) -> Result<PgPtr, SiftError> {
         let p = q.node();
-        Ok(PgPtr::new(p_list_make3(
-            read::query_target_list(p).cast(),
-            fd_ptr(p, FD_Q_JOINTREE),
-            fd_ptr(p, FD_Q_HAVING),
-        )?))
+        Ok(PgPtr::new(p_list_of(&[
+            PgPtr::new(read::query_target_list(p).cast()),
+            PgPtr::new(fd_ptr(p, FD_Q_JOINTREE)),
+            PgPtr::new(fd_ptr(p, FD_Q_HAVING)),
+        ])?))
     }
     fn rte_fold_list5(&mut self, rte: PgPtr) -> Result<PgPtr, SiftError> {
         let r = rte.node();
@@ -121,7 +120,7 @@ impl CteFoldHost for PgCteHost {
         if vl.is_null() && fn_.is_null() && sq.is_null() && ts.is_null() && tf.is_null() {
             return Ok(PgPtr::default());
         }
-        Ok(PgPtr::new(p_list_make5(vl, fn_, sq, ts, tf)?))
+        Ok(PgPtr::new(p_list_of(&[PgPtr::new(vl), PgPtr::new(fn_), PgPtr::new(sq), PgPtr::new(ts), PgPtr::new(tf)])?))
     }
     fn rte_finish_folded(&mut self, rte: PgPtr, parts: PgPtr) -> Result<PgPtr, SiftError> {
         let rte_sz = (expressions::plan_sizes()? >> 48) & 0xffff;
@@ -213,10 +212,10 @@ impl CteFoldHost for PgCteHost {
             if has_dummy_rte {
                 let dummy = dummy_cte_rte(ptr::null_mut())?;
                 let mut rt = ptr::null_mut();
-                for r in p_list_vec(read::query_rtable(f.node()).cast()) {
-                    let rk = read::rte_kind(r);
-                    let replace = rk == PG_RTE_SUBQUERY || (rk == PG_RTE_CTE && fd_get(r, FD_RTE_SELF_REF) == 0);
-                    rt = p_lappend(rt, if replace { dummy } else { r })?;
+                for r in p_list_vec(PgPtr::new(read::query_rtable(f.node()).cast())) {
+                    let rk = read::rte_kind(r.node());
+                    let replace = rk == PG_RTE_SUBQUERY || (rk == PG_RTE_CTE && fd_get(r.node(), FD_RTE_SELF_REF) == 0);
+                    rt = p_lappend(rt, if replace { dummy } else { r.node() })?;
                 }
                 fd_set_ptr(c, FD_Q_RTABLE, rt);
                 free_rt = true;
@@ -256,13 +255,13 @@ impl CteFoldHost for PgCteHost {
         if checks::limit_raises(PgPtr::new(lc))? != 0 || checks::limit_raises(PgPtr::new(lo))? != 0 {
             return Ok(true);
         }
-        let l5 = p_list_make5(
-            read::query_rtable(chk.node()).cast(),
-            client::fd_ptr(chk.node(), FD_Q_JOINTREE),
-            client::fd_ptr(chk.node(), FD_Q_SETOPS),
-            lo,
-            lc,
-        )?;
+        let l5 = p_list_of(&[
+            PgPtr::new(read::query_rtable(chk.node()).cast()),
+            PgPtr::new(client::fd_ptr(chk.node(), FD_Q_JOINTREE)),
+            PgPtr::new(client::fd_ptr(chk.node(), FD_Q_SETOPS)),
+            PgPtr::new(lo),
+            PgPtr::new(lc),
+        ])?;
         let qr = checks::query_qual_raises(chk, PgPtr::new(l5))? != 0;
         p_list_free(l5);
         Ok(qr)

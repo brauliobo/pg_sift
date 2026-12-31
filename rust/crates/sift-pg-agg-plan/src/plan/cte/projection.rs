@@ -69,7 +69,7 @@ impl CteProjectionHost for PgCteHost {
     }
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = expressions::implicit_ands(quals)?.node();
-        Ok(p_list_vec(lp).into_iter().map(PgPtr::new).collect())
+        Ok(p_list_vec(PgPtr::new(lp)))
     }
     fn join_eq_info(&mut self, clause: PgPtr) -> Result<ProjJoinEqInfo, SiftError> {
         let ns = expressions::is_not(clause)? != 0;

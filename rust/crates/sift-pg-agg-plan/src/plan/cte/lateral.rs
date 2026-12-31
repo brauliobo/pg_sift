@@ -13,7 +13,7 @@ use crate::plan::cte::leaf::{
     NK_RELABEL, NK_SUBLINK, NK_VAR, PG_JOIN_INNER, PG_JOIN_LEFT, PG_NTEST_IS_NOT_NULL, PL_DEFAULT_COLLATION_OID,
     QTW_IGNORE_CTE_SUBQUERIES, QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, arr_get, arr_set, fd_addr, fd_get,
     fd_ptr, fd_set, fd_set_ptr, node_tags, p_bms_add, p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend,
-    p_list_free, p_list_len, p_list_make2, p_list_nth, p_list_slice, with_cstr,
+    p_list_free, p_list_len, p_list_nth, p_list_of, p_list_slice, with_cstr,
 };
 use crate::plan::cte::tree::{
     WalkCtrl, make_bool_const, make_null_const_like, make_tle, make_var, mutate_expr, mutate_query, walk_children,
@@ -463,7 +463,10 @@ impl PgAstHost for LatHost {
                     let mut ur = join::CSiftAggElemRte::default();
                     let valid = jsonb::unnest_rte_function_inner(arg(1).cast(), arg(2).cast(), &mut ur)?;
                     if valid {
-                        let l2 = p_list_make2(read::query_target_list(a_ptr).cast(), fd_ptr(a_ptr, FD_Q_HAVING))?;
+                        let l2 = p_list_of(&[
+                            PgPtr::new(read::query_target_list(a_ptr).cast()),
+                            PgPtr::new(fd_ptr(a_ptr, FD_Q_HAVING)),
+                        ])?;
                         let cast = walk_expr(l2, false, &mut |n| {
                             if node_tags(n).1 == NK_FUNC {
                                 let fid = read::func_id(n) as u32;
@@ -550,7 +553,7 @@ impl PgAstHost for LatHost {
             }
             408 => {
                 let around = crate::plan::cte::leaf::p_i32s_to_bms(in_i32)?;
-                let l2 = p_list_make2(arg(0), arg(1))?;
+                let l2 = p_list_of(&[PgPtr::new(arg(0)), PgPtr::new(arg(1))])?;
                 let mut bad = checks::dropped_raises(a_ptr, l2)? != 0;
                 p_list_free(l2);
                 if !bad {

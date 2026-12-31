@@ -38,7 +38,7 @@ use crate::plan::cte::leaf::{
     FD_SCALAR_ARR_ARGS, FD_SUBREF_EXPR, FD_TE_SGREF, NK_ACOERCE, NK_AGGREF, NK_BOOL, NK_BOOLTEST, NK_CASE, NK_COALESCE,
     NK_CONST, NK_CVIO, NK_FSEL, NK_FUNC, NK_LIST, NK_NULLTEST, NK_OP, NK_RELABEL, NK_SAOP, NK_SUBREF, NK_TE, NK_VAR,
     PG_NTEST_IS_NOT_NULL, fd_get, fd_set, node_tags, p_bms_add, p_bms_free, p_lappend, p_list_free, p_list_len,
-    p_list_make3, p_list_nth, p_list_vec, pg_is_18_plus,
+    p_list_nth, p_list_of, p_list_vec, pg_is_18_plus,
 };
 use crate::plan::cte::props::trunc_unit_year_or_finer_rs;
 use crate::plan::cte::tree::{
@@ -102,11 +102,11 @@ impl CteBodyHost for PgCteHost {
 
     fn folds_safe_inputs(&mut self, body: PgPtr, expr: PgPtr) -> Result<bool, SiftError> {
         if client::node_tags(expr.node(), false).1 == NK_AGGREF && client::fd_get(expr.node(), FD_AGG_LVLSUP) == 0 {
-            let l3 = p_list_make3(
-                client::fd_ptr(expr.node(), FD_AGG_DIRECTARGS),
-                read::agg_args(expr.node()).cast(),
-                client::fd_ptr(expr.node(), FD_AGG_FILTER),
-            )?;
+            let l3 = p_list_of(&[
+                PgPtr::new(client::fd_ptr(expr.node(), FD_AGG_DIRECTARGS)),
+                PgPtr::new(read::agg_args(expr.node()).cast()),
+                PgPtr::new(client::fd_ptr(expr.node(), FD_AGG_FILTER)),
+            ])?;
             let raises = checks::query_expr_raises(body, PgPtr::new(l3))? != 0;
             p_list_free(l3);
             return Ok(!raises);
@@ -136,8 +136,7 @@ impl CteBodyHost for PgCteHost {
     }
 
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = expressions::pull_vars(expr)?.node();
-        Ok(p_list_vec(lp).into_iter().map(PgPtr::new).collect())
+        Ok(p_list_vec(expressions::pull_vars(expr)?))
     }
 
     fn pull_varnos(&mut self, expr: PgPtr) -> Result<BTreeSet<u32>, SiftError> {
@@ -146,8 +145,7 @@ impl CteBodyHost for PgCteHost {
     }
 
     fn and_clauses(&mut self, quals: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let lp = expressions::implicit_ands(quals)?.node();
-        Ok(p_list_vec(lp).into_iter().map(PgPtr::new).collect())
+        Ok(p_list_vec(expressions::implicit_ands(quals)?))
     }
 
     fn exists_same_srf(
