@@ -58,23 +58,6 @@ extern int	br_map(const char *path, BrSegment *s, char *err);
 extern int	br_map_memory(const void *pages, size_t len, BrSegment *s, char *err);
 extern void br_unmap(const BrSegment *s);
 
-/* Segments of the index directory into the file new-<slot>.tmp, without the dead */
-typedef struct BrMerge
-{
-	const BrSegment *src;
-	size_t		n;
-	const int64 *dead;
-	size_t		ndead;
-	uint64		gen;
-	BrSegment	s;				/* with its slot; e.ndocs is 0 when no document is left */
-	int64	   *dropped;		/* room for ndead: the dead the sources held */
-	size_t		ndropped;
-} BrMerge;
-
-extern int	br_merge(const SiftRel *sr, BrMerge *m, char *err);
-/* How many of the documents the segment holds */
-extern int	br_holds(const SiftRel *sr, const BrSegment *s, const int64 *docs, size_t n, size_t *held, char *err);
-
 extern int	br_count(const SiftRel *sr, const BrQuery *q, int64 *count, char *err);
 /* Every match, ascending, some at a time */
 extern int	br_matches(const SiftRel *sr, const BrQuery *q, int (*take) (void *ctx, const int64 *docs, size_t n), char *err);

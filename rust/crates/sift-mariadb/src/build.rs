@@ -1,20 +1,22 @@
 //! Texts into a segment.
 use sift_bm25::analyze::{Analyzer, AnalyzerConfig, DocBagScratch, MAX_FOLDED, check_folded};
 use sift_bm25::inv_buf::InvTermInput;
-use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, merge_runs};
+use sift_bm25::write::{Added, InvertedBuffer, Run, SegmentSpec, TemporaryFile, merge_runs};
 use sift_bm25::{SIFT_MAX_DL, SIFT_MAX_TERM_BYTES, SIFT_MAX_TF};
 use sift_host::SiftError;
 
 use crate::bridge::{Mapped, SegmentEntry};
 use crate::documents::DocId;
 use crate::files;
-use crate::store::{SegmentPages, TemporaryFile, Work};
+use crate::store::{SegmentPages, Work};
 
 /// The format of the segments: documents with their lengths, and a bit for each that lives.
 const FORMAT: u8 = 1;
+/// Fields whose lengths are stored. The format has none.
+pub const FIELDS: usize = 0;
 const MERGE_BUDGET: usize = 64 << 20;
 const MAX_TERMS: usize = 1 << 24;
-const WORK: Work = Work { budget: MERGE_BUDGET };
+pub const WORK: Work = Work { budget: MERGE_BUDGET };
 
 /// How an index reads texts and scores documents.
 #[derive(Clone, Debug)]
@@ -31,6 +33,11 @@ impl Recipe {
         let config = &self.analyzer;
         let folds = config.keyword && (config.case_fold || config.accent_fold);
         check_folded(if folds { text.len() } else { 0 }, MAX_FOLDED)
+    }
+
+    pub const fn spec(&self, generation: u64) -> SegmentSpec {
+        let Self { positions, k1, b, .. } = *self;
+        SegmentSpec { generation, format: FORMAT, positions, k1, b, fields: FIELDS }
     }
 
     /// The words the index makes of a text, in order.
@@ -54,10 +61,9 @@ pub struct Builder {
 
 impl Builder {
     pub fn new(recipe: &Recipe, budget: usize) -> Result<Self, SiftError> {
-        let Recipe { positions, k1, b, .. } = *recipe;
-        let spec = SegmentSpec { generation: 0, format: FORMAT, positions, k1, b, fields: 0 };
+        let spec = recipe.spec(0);
         let mut analyzer = Analyzer::new(recipe.analyzer.clone());
-        analyzer.set_positions(positions);
+        analyzer.set_positions(recipe.positions);
         Ok(Self {
             analyzer,
             recipe: recipe.clone(),

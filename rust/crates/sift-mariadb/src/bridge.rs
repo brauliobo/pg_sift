@@ -38,19 +38,6 @@ struct CSegment {
     map: c_int,
 }
 
-/// What to merge, and where its results go: the segment, whose slot is given, and the dead documents the sources held.
-#[repr(C)]
-struct CMerge {
-    sources: *const CSegment,
-    source_count: usize,
-    dead: *const i64,
-    dead_count: usize,
-    generation: u64,
-    segment: CSegment,
-    dropped: *mut i64,
-    dropped_count: usize,
-}
-
 type Recheck = unsafe extern "C" fn(*mut CContext, i64, *mut *const c_char, *mut usize) -> c_int;
 
 #[repr(C)]
@@ -87,15 +74,6 @@ unsafe extern "C" {
     fn br_map(path: *const c_char, segment: *mut CSegment, err: *mut c_char) -> c_int;
     fn br_map_memory(pages: *const u8, len: usize, segment: *mut CSegment, err: *mut c_char) -> c_int;
     fn br_unmap(segment: *const CSegment);
-    fn br_merge(index: *const CIndex, merge: *mut CMerge, err: *mut c_char) -> c_int;
-    fn br_holds(
-        index: *const CIndex,
-        segment: *const CSegment,
-        docs: *const i64,
-        count: usize,
-        held: *mut usize,
-        err: *mut c_char,
-    ) -> c_int;
     fn br_count(index: *const CIndex, query: *const CQuery, count: *mut i64, err: *mut c_char) -> c_int;
     fn br_matches(
         index: *const CIndex,
@@ -233,54 +211,6 @@ impl Drop for Mapped {
     fn drop(&mut self) {
         // SAFETY: mapped by the bridge, unmapped once. Whoever reads it holds a reference to this value.
         unsafe { br_unmap(&raw const self.0) };
-    }
-}
-
-#[derive(Debug)]
-pub struct Merged {
-    /// `None` when no document is left.
-    pub entry: Option<SegmentEntry>,
-    /// The dead documents the sources still held, ascending.
-    pub dropped: Vec<DocId>,
-}
-
-impl Engine {
-    /// The sources without the dead documents as `new-<slot>.tmp` in the directory of the index, synced.
-    pub fn merge(
-        &self,
-        sources: &[Arc<Mapped>],
-        dead: &[DocId],
-        generation: u64,
-        slot: u32,
-    ) -> Result<Merged, SiftError> {
-        let sources = raw(sources);
-        let mut dropped: Vec<DocId> = vec![0; dead.len()];
-        let mut merge = CMerge {
-            sources: sources.as_ptr(),
-            source_count: sources.len(),
-            dead: dead.as_ptr(),
-            dead_count: dead.len(),
-            generation,
-            segment: CSegment { slot, ..CSegment::default() },
-            dropped: dropped.as_mut_ptr(),
-            dropped_count: 0,
-        };
-        // SAFETY: every array is as long as it says, and `dropped` has room for all of `dead`: the bridge writes no more.
-        run(|err| unsafe { br_merge(self.0.as_ptr(), &raw mut merge, err) })?;
-        dropped.truncate(merge.dropped_count);
-        dropped.sort_unstable();
-        let entry = merge.segment.entry;
-        Ok(Merged { entry: (entry.ndocs > 0).then_some(entry), dropped })
-    }
-
-    /// How many of the documents the segment holds.
-    pub fn held(&self, segment: &Mapped, docs: &[DocId]) -> Result<usize, SiftError> {
-        let mut held = 0;
-        // SAFETY: the handle and the segment are open; the array is as long as it says.
-        run(|err| unsafe {
-            br_holds(self.0.as_ptr(), &raw const segment.0, docs.as_ptr(), docs.len(), &raw mut held, err)
-        })?;
-        Ok(held)
     }
 }
 

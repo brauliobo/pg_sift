@@ -8,9 +8,9 @@ use sift_bm25::merge_policy::{MergePlanSeg, merge_reducible_counts, pick_merge_p
 use sift_host::SiftError;
 
 use crate::bridge::{Mapped, SegmentEntry};
-use crate::files;
 use crate::index::{Index, NewSegment, State};
 use crate::manifest::{Segment, log_file, segment_file};
+use crate::{files, rewrite};
 
 const SMALLEST_TIER: u64 = 1 << 20;
 const PAGES_PER_SUPERBLOCK: i64 = 256;
@@ -77,7 +77,17 @@ fn first_mostly_dead(index: &Index, state: &State, order: &[&Arc<Mapped>]) -> Re
     for segment in order {
         let dead = dead_in_range(state.documents.dead(), segment.entry(), state.manifest.docs_per_page);
         let documents = segment.entry().ndocs;
-        if mostly_dead(dead.len(), documents) && mostly_dead(index.engine.held(segment, dead)?, documents) {
+        if mostly_dead(dead.len(), documents)
+            && mostly_dead(
+                rewrite::held(
+                    &index.path(&segment_file(segment.entry().generation)),
+                    segment.entry(),
+                    &index.recipe,
+                    dead,
+                )?,
+                documents,
+            )
+        {
             return Ok(Some(Arc::clone(segment)));
         }
     }
@@ -90,7 +100,9 @@ fn run(index: &Index, plan: &Plan) -> Result<(), SiftError> {
         (state.documents.dead().to_vec(), state.manifest.log)
     };
     let mut new = index.new_segment()?;
-    let merged = index.engine.merge(&plan.sources, &dead, new.generation, new.slot)?;
+    let source = |segment: &Arc<Mapped>| (index.path(&segment_file(segment.entry().generation)), *segment.entry());
+    let sources: Vec<_> = plan.sources.iter().map(source).collect();
+    let merged = rewrite::merge(&sources, &dead, &index.recipe, new.generation, new.slot, &new.path())?;
     let segment = merged.entry.map(|entry| new.finish(entry)).transpose()?;
     publish(index, plan, new, segment, &merged.dropped)?;
     plan.sources.iter().for_each(|source| files::remove(&index.path(&segment_file(source.entry().generation))));

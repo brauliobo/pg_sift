@@ -18,6 +18,7 @@ pub mod manifest;
 mod merge;
 mod query;
 mod registry;
+mod rewrite;
 pub mod server;
 mod store;
 mod table;

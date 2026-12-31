@@ -15,9 +15,6 @@
 
 #define SLOT_BLOCKS		((uint64) 1 << SIFT_SLOT_SHIFT)
 #define SLOT_BYTES		(SLOT_BLOCKS * BLCKSZ)
-#define RUN_MIN			16
-#define RUN_MAX			1024
-#define FIRST_BLK		1
 
 #define corrupt(index, ...) \
 	ereport(ERROR, (errcode(ERRCODE_INDEX_CORRUPTED), \
@@ -221,15 +218,6 @@ sift_slot_detach(SiftRel *sr, int slot)
 }
 
 void
-sift_slot_map(SiftRel *sr, int slot, const char *path)
-{
-	uint32		blocks;
-	int			g = sift_map_path(path, slot, &blocks);
-
-	sift_slot_attach(sr, slot, g, blocks);
-}
-
-void
 sift_slot_unmap(SiftRel *sr, int slot)
 {
 	int			g = sr->gslot[slot];
@@ -293,177 +281,17 @@ sift_dir_update(Relation index, const SiftDirChange *chg)
 		chg->fn(&meta, &dir, NULL, chg->arg);
 }
 
-/* ------------------------------------------------ write target: a new segment file */
+/* ------------------------------------------------ writing: the old engine links these, and nothing here calls them */
 
-struct SiftWriteTarget
-{
-	int			slot;
-	int			fd;
-	uint32		next;			/* next free block of the file */
-	char		path[600];
-};
+#define NOT_WRITTEN(declaration) declaration { elog(ERROR, "sift: segments are written by rust/crates/sift-bm25"); }
 
-SiftWriteTarget *
-sift_wt_begin_at(const SiftRel *sr, int slot)
-{
-	SiftWriteTarget *wt = palloc0(sizeof(SiftWriteTarget));
-
-	wt->slot = slot;
-	wt->next = FIRST_BLK;
-	snprintf(wt->path, sizeof(wt->path), "%s/new-%d.tmp", sr->dir, slot);
-	wt->fd = open(wt->path, O_CREAT | O_TRUNC | O_RDWR, 0644);
-	if (wt->fd < 0)
-		elog(ERROR, "could not create \"%s\": %m", wt->path);
-	return wt;
-}
-
-static void
-wt_put(SiftWriteTarget *wt, uint32 blk, const void *page)
-{
-	if (pwrite(wt->fd, page, BLCKSZ, (off_t) blk * BLCKSZ) != BLCKSZ)
-		elog(ERROR, "could not write \"%s\": %m", wt->path);
-}
-
-static inline BlockNumber
-wt_base(const SiftWriteTarget *wt)
-{
-	return (BlockNumber) wt->slot << SIFT_SLOT_SHIFT;
-}
-
-void
-sift_wt_finish(SiftWriteTarget *wt)
-{
-	if (ftruncate(wt->fd, (off_t) wt->next * BLCKSZ) != 0 || fsync(wt->fd) != 0)
-		elog(ERROR, "could not sync \"%s\": %m", wt->path);
-	close(wt->fd);
-	wt->fd = -1;
-}
-
-void
-sift_wt_abort(SiftWriteTarget *wt)
-{
-	if (wt->fd >= 0)
-		close(wt->fd);
-	unlink(wt->path);
-}
-
-BlockNumber
-sift_wt_write_page(SiftWriteTarget *wt, Page page)
-{
-	wt_put(wt, wt->next, page);
-	return wt_base(wt) + wt->next++;
-}
-
-BlockNumber
-sift_wt_reserve(SiftWriteTarget *wt, uint32 nblocks)
-{
-	BlockNumber first = wt_base(wt) + wt->next;
-
-	wt->next += nblocks;
-	return first;
-}
-
-void
-sift_wt_put_page(SiftWriteTarget *wt, BlockNumber blkno, Page page)
-{
-	wt_put(wt, blkno - wt_base(wt), page);
-}
-
-/* ------------------------------------------------ stream writer */
-
-/* The pages of a stream are taken from the file in runs of 16 to 1024 blocks, so that streams written side by side stay contiguous */
-struct SiftStreamWriter
-{
-	SiftWriteTarget *wt;
-	uint64		gen;
-	uint64		pos;
-	SiftExtentList ext;
-	uint32		grow,
-				run_next,
-				run_end;		/* blocks of the file taken for the run in progress */
-	uint32		blk;
-	uint32		used;
-	bool		have_page;
-	PGIOAlignedBlock page;
-};
-
-SiftStreamWriter *
-sift_sw_begin(SiftWriteTarget *wt, uint64 gen)
-{
-	SiftStreamWriter *sw = palloc0(sizeof(SiftStreamWriter));
-
-	sw->wt = wt;
-	sw->gen = gen;
-	sw->grow = RUN_MIN;
-	sift_extlist_init(&sw->ext);
-	return sw;
-}
-
-uint64
-sift_sw_tell(const SiftStreamWriter *sw)
-{
-	return sw->pos;
-}
-
-static void
-sw_flush(SiftStreamWriter *sw)
-{
-	if (!sw->have_page)
-		return;
-	SiftPageSetUsed(sw->page.data, sw->used);
-	wt_put(sw->wt, sw->blk, sw->page.data);
-	sw->have_page = false;
-}
-
-static void
-sw_start_page(SiftStreamWriter *sw)
-{
-	if (sw->run_next == sw->run_end)
-	{
-		sw->run_next = sw->wt->next;
-		sw->run_end = sw->run_next + sw->grow;
-		sw->wt->next = sw->run_end;
-		sw->grow = Min(sw->grow * 2, RUN_MAX);
-	}
-	sw->blk = sw->run_next++;
-	sift_extlist_add(&sw->ext, wt_base(sw->wt) + sw->blk);
-	sift_page_init(sw->page.data, SIFT_PT_DATA, sw->gen);
-	sw->have_page = true;
-	sw->used = 0;
-}
-
-void
-sift_sw_write(SiftStreamWriter *sw, const void *data, size_t len)
-{
-	const char *p = data;
-
-	while (len > 0)
-	{
-		size_t		n;
-
-		if (!sw->have_page || sw->used == SIFT_PAGE_PAYLOAD)
-		{
-			sw_flush(sw);
-			sw_start_page(sw);
-		}
-		n = Min(len, SIFT_PAGE_PAYLOAD - sw->used);
-		memcpy(SiftPageGetData(sw->page.data) + sw->used, p, n);
-		sw->used += n;
-		sw->pos += n;
-		p += n;
-		len -= n;
-	}
-}
-
-SiftExtent *
-sift_sw_finish(SiftStreamWriter *sw, int *nextents)
-{
-	sw_flush(sw);
-	sw->wt->next = sw->run_next;	/* the blocks of the run that were never filled go back */
-	sw->run_end = sw->run_next;
-	*nextents = sw->ext.n;
-	return sw->ext.ext;
-}
+NOT_WRITTEN(BlockNumber sift_wt_write_page(SiftWriteTarget *wt, Page page))
+NOT_WRITTEN(BlockNumber sift_wt_reserve(SiftWriteTarget *wt, uint32 nblocks))
+NOT_WRITTEN(void sift_wt_put_page(SiftWriteTarget *wt, BlockNumber blkno, Page page))
+NOT_WRITTEN(SiftStreamWriter *sift_sw_begin(SiftWriteTarget *wt, uint64 gen))
+NOT_WRITTEN(uint64 sift_sw_tell(const SiftStreamWriter *sw))
+NOT_WRITTEN(void sift_sw_write(SiftStreamWriter *sw, const void *data, size_t len))
+NOT_WRITTEN(SiftExtent *sift_sw_finish(SiftStreamWriter *sw, int *nextents))
 
 /* ------------------------------------------------ stream reader */
 

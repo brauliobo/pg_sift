@@ -1,14 +1,15 @@
-//! Where the pages of a new segment go, and the temporary files of a build.
-use std::fs::{File, OpenOptions};
+//! Where the pages of a new segment go, and where those of a stored one come from.
+use std::fs::File;
 use std::os::unix::fs::FileExt;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use sift_abi::bytes::put_u16_at;
-use sift_bm25::write::{Spool, SpoolMark, Workspace};
+use sift_bm25::write::{TemporaryFile, Workspace};
 use sift_host::{BlockNo, SiftError};
-use sift_page::{ByteSink, ByteSource, Extent, PageBytes, PageSink};
+use sift_page::{Extent, Fork, PageAt, PageBytes, PageSink, PageSource, PinnedPage};
 
-use crate::files::{self, failed};
+use crate::files::failed;
 
 const PAGE: usize = size_of::<PageBytes>();
 /// The blocks of a slot, 4 GB. The first block of a segment is its slot times this.
@@ -16,7 +17,6 @@ const SLOT_BLOCKS: u32 = ((4 << 30) / PAGE as u64) as u32;
 /// The first page of a file is empty.
 const FIRST_SEG_BLOCK: u32 = 1;
 const PAGE_SIZE_AT: usize = 18;
-const WRITE_BUFFER: usize = 64 << 10;
 
 pub static TEMPORARY_DIR: OnceLock<String> = OnceLock::new();
 
@@ -99,6 +99,59 @@ impl PageSink for SegmentPages {
     }
 }
 
+/// The pages of a stored segment, read from its file.
+#[derive(Debug)]
+pub struct SegmentFile {
+    file: File,
+    path: String,
+}
+
+/// A page read into memory of its own.
+#[derive(Debug)]
+pub struct FilePage(Box<PageBytes>);
+
+impl SegmentFile {
+    pub fn open(path: &str) -> Result<Self, SiftError> {
+        Ok(Self { file: File::open(path).map_err(failed("open", path))?, path: path.to_owned() })
+    }
+}
+
+impl PinnedPage for FilePage {
+    type Bytes<'p> = &'p PageBytes;
+
+    fn read(&self) -> Result<&PageBytes, SiftError> {
+        Ok(&self.0)
+    }
+}
+
+impl PageSource for SegmentFile {
+    type Page = FilePage;
+
+    fn blocks(&self, _fork: Fork) -> Result<u32, SiftError> {
+        let len = self.file.metadata().map_err(failed("read", &self.path))?.len();
+        Ok((len / PAGE as u64) as u32)
+    }
+
+    fn first_block(&self) -> u32 {
+        FIRST_BLOCK
+    }
+
+    fn pin(&self, at: PageAt) -> Result<FilePage, SiftError> {
+        let mut page = Box::new([0; PAGE]);
+        let offset = u64::from(at.block.as_u32() % SLOT_BLOCKS) * PAGE as u64;
+        self.file.read_exact_at(&mut page[..], offset).map_err(failed("read", &self.path))?;
+        Ok(FilePage(page))
+    }
+
+    fn prefetch(&self, _fork: Fork, _blocks: &[BlockNo]) -> Result<(), SiftError> {
+        Ok(())
+    }
+
+    fn misses(&self) -> u64 {
+        0
+    }
+}
+
 /// What a build may use.
 #[derive(Copy, Clone, Debug)]
 pub struct Work {
@@ -113,94 +166,10 @@ impl Workspace for Work {
     }
 
     fn spool(&self, memory: usize) -> Result<TemporaryFile, SiftError> {
-        Ok(TemporaryFile { memory: Vec::new(), limit: memory.max(WRITE_BUFFER), file: None, written: 0 })
+        Ok(TemporaryFile::new(Path::new(TEMPORARY_DIR.get().map_or("/tmp", String::as_str)), memory))
     }
 
     fn check(&self) -> Result<(), SiftError> {
-        Ok(())
-    }
-}
-
-/// Bytes in memory, and from `limit` bytes on in a file without a name.
-#[derive(Debug)]
-pub struct TemporaryFile {
-    memory: Vec<u8>,
-    limit: usize,
-    file: Option<File>,
-    /// The bytes in the file. Those in memory follow them.
-    written: u64,
-}
-
-fn unnamed_file() -> Result<File, SiftError> {
-    let dir = TEMPORARY_DIR.get().map_or("/tmp", String::as_str);
-    let path = format!("{dir}/.sift-{}-{}", std::process::id(), files::number());
-    let file =
-        OpenOptions::new().read(true).write(true).create_new(true).open(&path).map_err(failed("create", &path))?;
-    files::remove(&path);
-    Ok(file)
-}
-
-impl ByteSink for TemporaryFile {
-    fn tell(&self) -> u64 {
-        self.written + self.memory.len() as u64
-    }
-
-    fn write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        self.memory.extend_from_slice(data);
-        if self.memory.len() < self.limit {
-            return Ok(());
-        }
-        let file = match &mut self.file {
-            Some(file) => file,
-            none => none.insert(unnamed_file()?),
-        };
-        file.write_all_at(&self.memory, self.written).map_err(failed("write", "a temporary file"))?;
-        self.written += self.memory.len() as u64;
-        self.memory.clear();
-        Ok(())
-    }
-}
-
-impl Spool for TemporaryFile {
-    type Reader<'s> = TemporaryReader<'s>;
-
-    fn mark(&mut self) -> Result<SpoolMark, SiftError> {
-        Ok(SpoolMark(self.tell()))
-    }
-
-    fn reader(&self, from: SpoolMark) -> Result<TemporaryReader<'_>, SiftError> {
-        Ok(TemporaryReader { of: self, from: from.0 })
-    }
-
-    fn reader_memory(&self) -> usize {
-        0
-    }
-}
-
-#[derive(Debug)]
-pub struct TemporaryReader<'s> {
-    of: &'s TemporaryFile,
-    from: u64,
-}
-
-impl ByteSource for TemporaryReader<'_> {
-    fn len(&self) -> u64 {
-        self.of.tell() - self.from
-    }
-
-    fn read(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        let at = self.from + off;
-        let (in_file, in_memory) = dst.split_at_mut(self.of.written.saturating_sub(at).min(dst.len() as u64) as usize);
-        if let Some(file) = self.of.file.as_ref().filter(|_| !in_file.is_empty()) {
-            file.read_exact_at(in_file, at).map_err(failed("read", "a temporary file"))?;
-        }
-        if !in_memory.is_empty() {
-            let start = (at + in_file.len() as u64 - self.of.written) as usize;
-            let bytes = self.of.memory.get(start..start + in_memory.len());
-            in_memory.copy_from_slice(
-                bytes.ok_or_else(|| SiftError::invariant("sift: a temporary file is read after its end"))?,
-            );
-        }
         Ok(())
     }
 }

@@ -71,14 +71,7 @@ extern void sift_slot_attach(SiftRel *sr, int slot, int g, uint32 blocks);
 extern void sift_slot_detach(SiftRel *sr, int slot);
 
 /* Maps the file at the local slot of sr (opening an index) / unmaps it */
-extern void sift_slot_map(SiftRel *sr, int slot, const char *path);
 extern void sift_slot_unmap(SiftRel *sr, int slot);
-
-/*
- * A segment being written at a local slot: to the file new-<slot>.tmp of the index directory.
- */
-extern SiftWriteTarget *sift_wt_begin_at(const SiftRel *sr, int slot);
-extern void sift_wt_abort(SiftWriteTarget *wt);
 
 /* A filter of the documents (ascending docids) a ranked scan may return, in the masks the ranker takes */
 extern SiftFilter *sift_filter_from_docids(const SiftRel *sr, const int64 *docids, size_t n, MemoryContext mcxt);
