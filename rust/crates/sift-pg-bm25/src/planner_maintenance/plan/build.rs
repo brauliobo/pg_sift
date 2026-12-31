@@ -16,12 +16,11 @@ pub(crate) fn score_outputs<'a>(
     rel: PlanRel<'a>,
     tlist: PlanList<'a>,
 ) -> Result<PlanList<'a>, SiftError> {
-    let mut tlist = tlist.as_ptr().cast();
-    for e in list_iter(score_exprs(root, rel)?.as_ptr().cast()) {
+    let mut tlist = tlist;
+    for e in score_exprs(root, rel)?.iter().flatten() {
         tlist = planner::append_target(tlist, e)?;
     }
-    // SAFETY: `tlist` is a live planner list in the current planner context.
-    Ok(unsafe { PlanList::from_raw(tlist.cast()) })
+    Ok(tlist)
 }
 pub(crate) fn plan_scan<'a>(
     root: PlanRoot<'a>,
@@ -61,32 +60,27 @@ pub(crate) fn plan_scan<'a>(
             residual = list_append(residual, rinfo.as_ptr().cast())?;
         }
     }
-    let res_exprs = planner::actual_clauses(residual)?;
-    let cut_exprs = planner::actual_clauses(cuts)?;
+    // SAFETY: `residual` and `cuts` are NIL or live planner lists.
+    let (residual_l, cuts_l) = unsafe { (PlanList::from_raw(residual.cast()), PlanList::from_raw(cuts.cast())) };
+    let res_exprs = planner::actual_clauses(residual_l)?;
+    let cut_exprs = planner::actual_clauses(cuts_l)?;
     let out_tlist = score_outputs(root, rel, tlist)?.as_ptr().cast();
     let mut sscores = score_exprs(root, rel)?;
     // SAFETY: `cut_exprs` is NIL or a live list (which is a `Node`).
-    sscores = score_walker_collect(unsafe { PlanNode::from_raw(cut_exprs.cast()) }, relid, sscores)?;
-    let scan_tl = planner_costs::build_scan_tlist(
-        rel_p.cast(),
-        res_exprs.cast(),
-        keys.cast(),
-        cut_exprs.cast(),
-        sscores.as_ptr().cast(),
-    )?;
+    sscores = score_walker_collect(unsafe { PlanNode::from_raw(cut_exprs.as_ptr().cast()) }, relid, sscores)?;
+    // SAFETY: `keys` is NIL or a live list of key expressions.
+    let keys_l = unsafe { PlanList::from_raw(keys.cast()) };
+    let scan_tl = planner_costs::build_scan_tlist(rel, res_exprs, keys_l, cut_exprs, sscores)?.as_ptr().cast();
     let cpriv = list_copy_head(bpriv.cast(), SIFT_NPRIV as usize)?;
     let qpk = crate::planner_maintenance::plan::ast::root_info(root_p).pathkeys;
-    // SAFETY: `cuts` is NIL or a live list built in the planner context.
-    let cuts_list = unsafe { PlanList::from_raw(cuts.cast()) };
-    let use_lp =
-        plan_use_limit_params(cuts_from_above(cuts_list, relid)?, k, mode, !bpi.child.is_null(), !qpk.is_null());
+    let use_lp = plan_use_limit_params(cuts_from_above(cuts_l, relid)?, k, mode, !bpi.child.is_null(), !qpk.is_null());
     let lp = if use_lp { param_limits(root)? } else { PlanList::NIL };
     let mut cexprs = ptr::null_mut();
     cexprs = list_append(cexprs, copy_object(list_ptr_at(bpriv.cast(), SIFT_NPRIV as usize))?)?;
-    cexprs = list_append(cexprs, res_exprs.cast())?;
+    cexprs = list_append(cexprs, res_exprs.as_ptr().cast())?;
     cexprs = list_append(cexprs, lp.as_ptr().cast())?;
     cexprs = list_append(cexprs, copy_object(keys)?)?;
-    cexprs = list_append(cexprs, cut_exprs.cast())?;
+    cexprs = list_append(cexprs, cut_exprs.as_ptr().cast())?;
     cexprs = list_append(cexprs, copy_object(list_ptr_at(bpriv.cast(), (SIFT_NPRIV + 2) as usize))?)?;
     if rel_secured(root, rel)? {
         cexprs = list_append(cexprs, ptr::null_mut())?;

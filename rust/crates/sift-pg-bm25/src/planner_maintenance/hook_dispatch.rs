@@ -15,7 +15,9 @@ use crate::planner_maintenance::pg_syms::{
 };
 #[cfg(feature = "testing")]
 use crate::planner_maintenance::pg_syms::{MemoryContextMemAllocated, TIDOID};
-use crate::planner_maintenance::plan::ast::list_iter;
+use crate::planner_maintenance::plan::ast::{
+    PlanIndex, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet, list_iter, plan_live,
+};
 use crate::planner_maintenance::plan::bm25_scans_only;
 use crate::text_index::TextIndex;
 #[cfg(feature = "testing")]
@@ -52,24 +54,25 @@ unsafe extern "C" fn clear_js_cache(root: *mut c_void) {
         }
     });
 }
-fn ensure_join_sources(rt: *mut sift_abi::HostPlannerInfo) -> Result<JoinSourcesCache, SiftError> {
+fn ensure_join_sources(rt: PlanRoot<'_>) -> Result<JoinSourcesCache, SiftError> {
+    let rt_p = rt.as_ptr().cast();
     if let Some(cur) = JS_CACHE.with(|cell| *cell.borrow())
-        && cur.root == rt
+        && cur.root == rt_p
     {
         return Ok(cur);
     }
     pg_try(|| unsafe {
-        let rt_info = host::root_rels(rt);
+        let rt_info = host::root_rels(rt_p);
         let planner_cxt = rt_info.context;
         let all_baserels = rt_info.baserels;
         let arr_size = rt_info.size as usize;
         let _old_mcxt = crate::dispatch::PgMcxtGuard::switch(planner_cxt);
-        let aggregate = sift_agg_rels_have_index(rt, all_baserels.cast());
+        let aggregate = sift_agg_rels_have_index(rt_p, all_baserels.cast());
         let mut scored = ptr::null_mut();
         let mut op_rels = ptr::null_mut();
         let check_ops = !aggregate && sift_store_ops_any() && sift_db_has_extension();
         for i in 1..arr_size {
-            let ri = host::simple_rel(rt, i as i64);
+            let ri = host::simple_rel(rt_p, i as i64);
             let r = ri.rel;
             if r.is_null() || ri.kind != i64::from(pg_layout().relopt_baserel) {
                 continue;
@@ -81,13 +84,13 @@ fn ensure_join_sources(rt: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources
                 }
             }
             let cheap = ri.cheapest;
-            if check_ops && !cheap.is_null() && sift_agg_path_has_sift_op(rt, cheap.cast()) {
+            if check_ops && !cheap.is_null() && sift_agg_path_has_sift_op(rt_p, cheap.cast()) {
                 op_rels = bms_add_member(op_rels, i as c_int);
             }
         }
         drop(_old_mcxt);
-        rs_register_drop(planner_cxt, rt.cast(), clear_js_cache);
-        let entry = JoinSourcesCache { root: rt, scored, op_rels: op_rels.cast(), aggregate };
+        rs_register_drop(planner_cxt, rt_p.cast(), clear_js_cache);
+        let entry = JoinSourcesCache { root: rt_p, scored, op_rels: op_rels.cast(), aggregate };
         JS_CACHE.with(|cell| *cell.borrow_mut() = Some(entry));
         Ok(entry)
     })?
@@ -116,13 +119,13 @@ pub(super) fn release_block(buffer: i64) -> Result<u64, SiftError> {
     })
 }
 pub(super) fn index_correlation(
-    root: *mut sift_abi::HostPlannerInfo,
-    relation: *mut sift_abi::HostRelOptInfo,
-    index: *mut sift_abi::HostIndexOptInfo,
+    root: PlanRoot<'_>,
+    relation: PlanRel<'_>,
+    index: PlanIndex<'_>,
 ) -> Result<f64, SiftError> {
     pg_try(|| unsafe {
-        let inf = host::index_key(root, relation, index);
-        let ii_info = host::idx_info(index);
+        let inf = host::index_key(root.as_ptr().cast(), relation.as_ptr().cast(), index.as_ptr().cast());
+        let ii_info = host::idx_info(index.as_ptr().cast());
         let mut corr = 0.0f64;
         if ii_info.am == 403 && inf.key != 0 {
             let tup = search_syscache3(
@@ -139,30 +142,31 @@ pub(super) fn index_correlation(
         corr
     })
 }
-pub(super) struct BitmapCost {
+pub(super) struct BitmapCost<'a> {
     pub pages: f64,
     pub cost: f64,
     pub selectivity: f64,
     pub rows: f64,
-    pub qual: *mut sift_abi::PgNode,
+    pub qual: Option<PlanNode<'a>>,
     pub tuples: u64,
     pub rel_pages: u64,
     pub entries: u64,
 }
-pub(super) fn bitmap_cost(
-    root: *mut sift_abi::HostPlannerInfo,
-    relation: *mut sift_abi::HostRelOptInfo,
-    path: *mut sift_abi::PgNode,
-) -> Result<BitmapCost, SiftError> {
+pub(super) fn bitmap_cost<'a>(
+    root: PlanRoot<'a>,
+    relation: PlanRel<'a>,
+    path: PlanNode<'a>,
+) -> Result<BitmapCost<'a>, SiftError> {
     pg_try(|| unsafe {
-        let rinf = host::rel_stats(relation);
-        let bmqual = host::node_info(path).child;
+        let (root_p, rel_p) = (root.as_ptr().cast(), relation.as_ptr().cast());
+        let rinf = host::rel_stats(rel_p);
+        let bmqual = host::node_info(path.as_ptr().cast()).child;
         let wm = host::settings().work_mem as usize;
         let (mut ic, mut tups, mut bsel) = (0.0f64, 0.0f64, 0.0f64);
-        let pg = compute_bitmap_pages(root, relation, bmqual.cast(), 1.0, &mut ic, &mut tups);
+        let pg = compute_bitmap_pages(root_p, rel_p, bmqual.cast(), 1.0, &mut ic, &mut tups);
         cost_bitmap_tree_node(bmqual.cast(), &mut ic, &mut bsel);
         BitmapCost {
-            qual: bmqual,
+            qual: PlanNode::from_raw(bmqual.cast()),
             tuples: rinf.tuples as u64,
             rel_pages: rinf.pages,
             entries: bm25_pg_tbm_calculate_entries(wm * 1024),
@@ -181,13 +185,10 @@ pub(super) struct QualRange {
     pub min: u64,
     pub max: u64,
 }
-pub(super) fn qual_range(
-    index: *mut sift_abi::HostIndexOptInfo,
-    clause: *mut sift_abi::PgNode,
-) -> Result<QualRange, SiftError> {
+pub(super) fn qual_range(index: PlanIndex<'_>, clause: PlanNode<'_>) -> Result<QualRange, SiftError> {
     let mut result: QualRange = Default::default();
     pg_try(|| unsafe {
-        let inf = host::qual_info(index, clause);
+        let inf = host::qual_info(index.as_ptr().cast(), clause.as_ptr().cast());
         result.valid = false;
         if !inf.valid {
             return;
@@ -239,73 +240,84 @@ pub(super) fn qual_range(
     })?;
     Ok(result)
 }
-pub(super) fn adjust_attrs(
-    root: *mut sift_abi::HostPlannerInfo,
-    node: *mut sift_abi::PgNode,
-    rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg_try(|| unsafe {
-        let tp = host::rel_stats(rel).parent;
-        adjust_appendrel_attrs_multilevel(root, node, rel.cast(), tp.cast())
-    })
+pub(super) fn adjust_attrs<'a>(
+    root: PlanRoot<'a>,
+    node: PlanNode<'a>,
+    rel: PlanRel<'a>,
+) -> Result<PlanNode<'a>, SiftError> {
+    let out = pg_try(|| unsafe {
+        let tp = host::rel_stats(rel.as_ptr().cast()).parent;
+        adjust_appendrel_attrs_multilevel(root.as_ptr().cast(), node.as_ptr().cast(), rel.as_ptr().cast(), tp.cast())
+    })?;
+    // SAFETY: `adjust_appendrel_attrs_multilevel` returns a live adjusted node.
+    unsafe { plan_live(out) }
 }
-pub(super) fn parallel_workers(
-    rel: *mut sift_abi::HostRelOptInfo,
-    index: *mut sift_abi::HostIndexOptInfo,
-) -> Result<i64, SiftError> {
+pub(super) fn parallel_workers(rel: PlanRel<'_>, index: PlanIndex<'_>) -> Result<i64, SiftError> {
     pg_try(|| unsafe {
-        let ii_info = host::idx_info(index);
+        let ii_info = host::idx_info(index.as_ptr().cast());
         let guc = host::settings();
-        i64::from(compute_parallel_worker(rel, -1.0, ii_info.pages as f64, guc.max_parallel_workers_per_gather))
+        i64::from(compute_parallel_worker(
+            rel.as_ptr().cast(),
+            -1.0,
+            ii_info.pages as f64,
+            guc.max_parallel_workers_per_gather,
+        ))
     })
 }
-pub(super) fn add_target(path: *mut sift_abi::PgNode, expr: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub(super) fn add_target(path: PlanNode<'_>, expr: PlanNode<'_>) -> Result<(), SiftError> {
     pg_try(|| unsafe {
-        let pt = host::inspect_target(path, false);
-        if !list_member(pt.exprs, expr.cast()) {
-            let target = if pt.shared { host::inspect_target(path, true).target } else { pt.target };
-            crate::planner_maintenance::pg_syms::add_column_to_pathtarget(target.cast(), expr.cast(), 0);
+        let pt = host::inspect_target(path.as_ptr().cast(), false);
+        if !list_member(pt.exprs, expr.as_ptr().cast()) {
+            let target = if pt.shared { host::inspect_target(path.as_ptr().cast(), true).target } else { pt.target };
+            crate::planner_maintenance::pg_syms::add_column_to_pathtarget(target.cast(), expr.as_ptr().cast(), 0);
         }
     })
 }
-pub(super) fn rewrite_returning(plan: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+pub(super) fn rewrite_returning(plan: PlanNode<'_>) -> Result<(), SiftError> {
+    let plan_p = plan.as_ptr().cast();
     let mut out = ptr::null_mut();
-    for rl in list_iter(host::node_info(plan).lists) {
-        let m = host::mutate_returning(plan, rl)?;
+    for rl in list_iter(host::node_info(plan_p).lists) {
+        let m = host::mutate_returning(plan_p, rl)?;
         out = pg_try(|| unsafe { lappend(out, m) })?;
     }
-    host::set_returning(plan, out.cast());
+    host::set_returning(plan_p, out.cast());
     Ok(())
 }
-#[derive(Default)]
-pub(super) struct JoinSources {
+pub(super) struct JoinSources<'a> {
     pub aggregate: bool,
-    pub scored: *mut sift_abi::PgList,
-    pub op_rels: *mut c_void,
+    pub scored: PlanList<'a>,
+    pub op_rels: PlanSet<'a>,
 }
-pub(super) fn join_sources(root: *mut sift_abi::HostPlannerInfo) -> Result<JoinSources, SiftError> {
+pub(super) fn join_sources<'a>(root: PlanRoot<'a>) -> Result<JoinSources<'a>, SiftError> {
     let js = ensure_join_sources(root)?;
-    Ok(JoinSources { scored: js.scored, op_rels: js.op_rels, aggregate: js.aggregate })
+    // SAFETY: `js.scored` and `js.op_rels` live in the planner context of `root`.
+    unsafe {
+        Ok(JoinSources {
+            scored: PlanList::from_raw(js.scored.cast()),
+            op_rels: PlanSet::from_raw(js.op_rels.cast()),
+            aggregate: js.aggregate,
+        })
+    }
 }
-#[derive(Default)]
-pub(super) struct RankGroupKeys {
+pub(super) struct RankGroupKeys<'a> {
     pub valid: bool,
-    pub planner: *mut sift_abi::HostPlannerInfo,
-    pub source: *mut c_void,
-    pub target: *mut sift_abi::PgNode,
-    pub exprs: *mut sift_abi::PgList,
-    pub targets: *mut sift_abi::PgList,
+    pub exprs: PlanList<'a>,
+    pub targets: PlanList<'a>,
     pub oid: u64,
 }
-pub(super) fn group_keys(
-    root: *mut sift_abi::HostPlannerInfo,
-    input: *mut c_void,
-    output: *mut c_void,
-) -> Result<RankGroupKeys, SiftError> {
-    let mut result: RankGroupKeys = Default::default();
-    let info = host::agg_query(root, input, output);
+impl Default for RankGroupKeys<'_> {
+    fn default() -> Self {
+        Self { valid: false, exprs: PlanList::NIL, targets: PlanList::NIL, oid: 0 }
+    }
+}
+pub(super) fn group_keys<'a>(
+    root: PlanRoot<'a>,
+    input: PlanRel<'a>,
+    output: PlanRel<'a>,
+) -> Result<RankGroupKeys<'a>, SiftError> {
+    let mut result = RankGroupKeys::default();
+    let info = host::agg_query(root.as_ptr().cast(), input.as_ptr().cast(), output.as_ptr().cast());
     if !info.eligible || pg_try(|| unsafe { bms_membership(info.relids) })? != pg_layout().bms_singleton {
-        result.valid = false;
         return Ok(result);
     }
     let gexprs = pg_try(|| unsafe {
@@ -320,37 +332,31 @@ pub(super) fn group_keys(
         Some(gexprs)
     })?;
     let Some(gexprs) = gexprs else {
-        result.valid = false;
         return Ok(result);
     };
-    result.planner = root;
-    result.source = input;
-    result.target = output.cast();
-    result.exprs = gexprs;
-    result.targets = info.exprs;
+    // SAFETY: `gexprs` and `info.exprs` are NIL or live planner lists.
+    unsafe {
+        result.exprs = PlanList::from_raw(gexprs.cast());
+        result.targets = PlanList::from_raw(info.exprs.cast());
+    }
     result.oid = info.oid;
     result.valid = true;
     Ok(result)
 }
-#[derive(Default)]
-pub(super) struct Inheritance {
+pub(super) struct Inheritance<'a> {
     pub inherit: bool,
     pub kind: i64,
-    pub scored: *mut sift_abi::PgList,
+    pub scored: PlanList<'a>,
 }
-pub(super) fn inheritance(
-    root: *mut sift_abi::HostPlannerInfo,
-    relation: *mut sift_abi::HostRelOptInfo,
-) -> Result<Inheritance, SiftError> {
-    let mut result: Inheritance = Default::default();
-
+pub(super) fn inheritance<'a>(root: PlanRoot<'a>, relation: PlanRel<'a>) -> Result<Inheritance<'a>, SiftError> {
     let js = ensure_join_sources(root)?;
-    let rinfo = host::inherited(root, relation);
-
-    result.scored = js.scored;
-    result.kind = rinfo.kind;
-    result.inherit = rinfo.inherit;
-    Ok(result)
+    let rinfo = host::inherited(root.as_ptr().cast(), relation.as_ptr().cast());
+    // SAFETY: `js.scored` is NIL or a live planner list in `root`.
+    Ok(Inheritance {
+        scored: unsafe { PlanList::from_raw(js.scored.cast()) },
+        kind: rinfo.kind,
+        inherit: rinfo.inherit,
+    })
 }
 /// The counters of reads that other parts keep, in the order of their names in `read_stats`.
 #[cfg(feature = "testing")]

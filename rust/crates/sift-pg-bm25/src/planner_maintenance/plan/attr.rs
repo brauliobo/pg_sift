@@ -241,10 +241,12 @@ pub(crate) fn scan_attr_tests<'a>(
         let clause = node_inspect(rinfo.as_ptr().cast()).child;
         let before = tests;
         let pbefore = params.len();
-        let volatile = planner::volatile(clause)?;
+        // SAFETY: `clause` is the live expression of `rinfo`.
+        let clause_ref = unsafe { PlanNode::from_raw(clause.cast()) };
+        let volatile = planner::volatile(clause_ref)?;
         let matched = if volatile {
             false
-        } else if let Some(c) = unsafe { PlanNode::from_raw(clause.cast()) } {
+        } else if let Some(c) = clause_ref {
             qual_test(ii, c, &mut tests, &mut params)?
         } else {
             false
@@ -258,8 +260,12 @@ pub(crate) fn scan_attr_tests<'a>(
         }
     }
     let relid = host::rel_info(rel.as_ptr().cast()).relid as u32;
-    let sel =
-        if !tested.is_null() { planner::selectivity(root.as_ptr().cast(), tested, u64::from(relid))? } else { 1.0 };
+    let sel = if !tested.is_null() {
+        // SAFETY: `tested` is a live planner list.
+        planner::selectivity(root, unsafe { PlanList::from_raw(tested.cast()) }, u64::from(relid))?
+    } else {
+        1.0
+    };
     let all = !tested.is_null() && list_len(tested) == nres;
     Ok((tests, params, sel, all))
 }
@@ -503,7 +509,7 @@ pub(crate) fn filter_bitmap_path<'a>(root: PlanRoot<'a>, rel: PlanRel<'a>) -> Re
     Ok(best)
 }
 fn index_correlation(root: PlanRoot<'_>, rel: PlanRel<'_>, ii: PlanIndex<'_>) -> Result<f64, SiftError> {
-    Ok(hook_dispatch::index_correlation(root.as_ptr().cast(), rel.as_ptr().cast(), ii.as_ptr().cast())?)
+    Ok(hook_dispatch::index_correlation(root, rel, ii)?)
 }
 fn qual_span(
     root: PlanRoot<'_>,
@@ -511,19 +517,18 @@ fn qual_span(
     ii: PlanIndex<'_>,
     qual: PlanNode<'_>,
 ) -> Result<PushdownSpan, SiftError> {
-    let (root_p, rel_p, ii_p) = (root.as_ptr().cast(), rel.as_ptr().cast(), ii.as_ptr().cast());
-    let qb = hook_dispatch::qual_range(ii_p, qual.as_ptr().cast())?;
+    let qb = hook_dispatch::qual_range(ii, qual)?;
     if !qb.valid {
         return Ok(WHOLE_HEAP);
     }
     let (strat, valtype, min_v) = (qb.strategy as i32, qb.datatype as u32, qb.min);
     let (max_v, mut span) = (qb.max, WHOLE_HEAP);
     if strat == BTEQUAL_STRAT || strat == BTGREATER_STRAT || strat == BTGREATEREQUAL_STRAT {
-        span.lo = planner_costs::opclause_sel(root_p, rel_p, ii_p, u64::from(valtype), min_v, i64::from(BTLESS_STRAT))?;
+        span.lo = planner_costs::opclause_sel(root, rel, ii, u64::from(valtype), min_v, i64::from(BTLESS_STRAT))?;
     }
     if strat == BTEQUAL_STRAT || strat == BTLESS_STRAT || strat == BTLESSEQUAL_STRAT {
-        span.hi = 1.0
-            - planner_costs::opclause_sel(root_p, rel_p, ii_p, u64::from(valtype), max_v, i64::from(BTGREATER_STRAT))?;
+        span.hi =
+            1.0 - planner_costs::opclause_sel(root, rel, ii, u64::from(valtype), max_v, i64::from(BTGREATER_STRAT))?;
     }
     Ok(span)
 }
@@ -610,7 +615,9 @@ fn saop_saving_calc(root: PlanRoot<'_>, rel: PlanRel<'_>, path: PlanNode<'_>) ->
             let clause = node_inspect(q).child;
             let ci = node_inspect(clause);
             if ci.tag == NT_SAOP {
-                scans *= planner::array_length(root.as_ptr().cast(), list_ptr_at(ci.child.cast(), 1))?;
+                // SAFETY: second argument of `ScalarArrayOpExpr` is its array expression.
+                scans *=
+                    planner::array_length(root, unsafe { PlanNode::from_raw(list_ptr_at(ci.child.cast(), 1).cast()) })?;
                 // SAFETY: `clause` is a live `ScalarArrayOpExpr`.
                 if ic.column == 0
                     && key0 != 0
@@ -639,13 +646,12 @@ pub(crate) struct FilterEst {
     pub span: f64,
 }
 pub(crate) fn filter_estimate(root: PlanRoot<'_>, rel: PlanRel<'_>, bp: PlanNode<'_>) -> Result<FilterEst, SiftError> {
-    let bm = hook_dispatch::bitmap_cost(root.as_ptr().cast(), rel.as_ptr().cast(), bp.as_ptr().cast())?;
+    let bm = hook_dispatch::bitmap_cost(root, rel, bp)?;
     let (pages, mut index_cost) = (bm.pages, bm.cost);
     let (bitmap_sel, tuples) = (bm.selectivity, bm.rows);
     let (rel_tuples, rel_pages) = (bm.tuples as f64, bm.rel_pages as f64);
     let maxentries = bm.entries as f64;
-    // SAFETY: `bm.qual` is the live `bitmapqual` path of `bp`.
-    let (corr, span) = if let Some(bq) = unsafe { PlanNode::from_raw(bm.qual.cast()) } {
+    let (corr, span) = if let Some(bq) = bm.qual {
         index_cost -= saop_saving_calc(root, rel, bq)?;
         let bqi = node_inspect(bq.as_ptr().cast());
         let corr = if bqi.tag == NT_INDEXPATH

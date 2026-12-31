@@ -16,11 +16,12 @@ use crate::planner_maintenance::pg_syms::{
     set_pathtarget_cost_width, sift_agg_semi_paths,
 };
 use crate::planner_maintenance::plan::ast::{
-    BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, TEXTARRAYOID, TEXTOID, list_iter, list_len, list_ptr_at, node_inspect,
+    BOOLOID, NT_ARRAYEXPR, NT_CONST, NT_VAR, PgRef, PlanIndex, PlanList, PlanNode, PlanRel, PlanRoot, PlanSet,
+    TEXTARRAYOID, TEXTOID, list_iter, list_ptr_at, node_inspect, plan_live,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
+use sift_abi::HostPlannerInfo;
 use sift_bm25::SIFT_FIELD_SEP;
 use sift_host::SiftError;
 use sift_pg_base::pg::{LockMode, OpenRel};
@@ -31,16 +32,22 @@ sift_pg_base::pg_extern! {
     fn index_pages_fetched(tuples_fetched: f64, pages: u32, index_pages: f64, root: *mut HostPlannerInfo) -> f64;
 }
 pub(super) fn opclause_sel(
-    root: *mut HostPlannerInfo,
-    relation: *mut sift_abi::HostRel,
-    index: *mut HostIndexOptInfo,
+    root: PlanRoot<'_>,
+    relation: PlanRel<'_>,
+    index: PlanIndex<'_>,
     datatype: u64,
     datum: u64,
     strategy: i64,
 ) -> Result<f64, SiftError> {
-    let (rt, rel, ii, val_type, val_datum, strat) =
-        (root, relation, index, datatype as u32, datum as usize, strategy as i16);
-    let info = host::index_key(rt, rel.cast(), ii);
+    let (rt, rel, ii, val_type, val_datum, strat) = (
+        root.as_ptr().cast(),
+        relation.as_ptr().cast(),
+        index.as_ptr().cast(),
+        datatype as u32,
+        datum as usize,
+        strategy as i16,
+    );
+    let info = host::index_key(rt, rel, ii);
     let (rel_relid, tbl_oid, attno, opfam) =
         (info.relid as c_int, info.oid as u32, info.key as i16, info.family as u32);
     let output_value = pg_try(|| unsafe {
@@ -61,9 +68,9 @@ pub(super) fn opclause_sel(
     })?;
     Ok(output_value)
 }
-pub(super) fn sections_elems(args: *mut PgList, func: u64) -> Result<*mut PgList, SiftError> {
+pub(super) fn sections_elems<'a>(args: PlanList<'a>, func: u64) -> Result<PlanList<'a>, SiftError> {
     let fid = func as u32;
-
+    let args_p = args.as_ptr().cast();
     let mut output_value = ptr::null_mut();
     let is_sections = pg_try(|| unsafe {
         let fn_p = get_func_name(fid);
@@ -75,16 +82,17 @@ pub(super) fn sections_elems(args: *mut PgList, func: u64) -> Result<*mut PgList
         nsp == sift_nsp && sift_pg_base::cstr::cstr_bytes(fn_p) == b"sections"
     })?;
     if is_sections {
-        if list_len(args) == 1 {
-            let a0 = node_inspect(list_ptr_at(args, 0));
+        if args.len() == 1 {
+            let a0 = node_inspect(list_ptr_at(args_p, 0));
             if a0.tag == NT_ARRAYEXPR {
                 output_value = a0.child;
             }
         }
-        return Ok(output_value.cast());
+        // SAFETY: `output_value` is null or the `elements` list of `ArrayExpr`.
+        return Ok(unsafe { PlanList::from_raw(output_value.cast()) });
     }
-    if fid == F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT && list_len(args) >= 3 {
-        let mut it = list_iter(args);
+    if fid == F_ARRAY_TO_STRING_ANYARRAY_TEXT_TEXT && args.len() >= 3 {
+        let mut it = list_iter(args_p);
         let a0 = node_inspect(it.next().unwrap_or(ptr::null_mut()));
         let a1 = node_inspect(it.next().unwrap_or(ptr::null_mut()));
         let a2 = node_inspect(it.next().unwrap_or(ptr::null_mut()));
@@ -103,18 +111,21 @@ pub(super) fn sections_elems(args: *mut PgList, func: u64) -> Result<*mut PgList
             }
         }
     }
-    Ok(output_value.cast())
+    // SAFETY: `output_value` is null or the `elements` list of `ArrayExpr`.
+    Ok(unsafe { PlanList::from_raw(output_value.cast()) })
 }
-pub(super) fn build_text_array(queries: *mut PgList, constant: bool) -> Result<*mut PgNode, SiftError> {
+pub(super) fn build_text_array<'a>(queries: PlanList<'a>, constant: bool) -> Result<PlanNode<'a>, SiftError> {
+    let queries_p = queries.as_ptr().cast();
     if !constant {
-        let first = list_ptr_at(queries, 0);
+        let first = list_ptr_at(queries_p, 0);
         let coll = pg_try(|| unsafe { exprCollation(first) })?;
-        let output_value = host::array_expr(queries, u64::from(coll))?;
-        return Ok(output_value);
+        let output_value = host::array_expr(queries_p, u64::from(coll))?;
+        // SAFETY: `host::array_expr` returns a live `ArrayExpr` node.
+        return unsafe { plan_live(output_value) };
     }
-    let mut ts: Vec<usize> = Vec::with_capacity(list_len(queries));
+    let mut ts: Vec<usize> = Vec::with_capacity(queries.len());
     let mut coll = 0u32;
-    for (i, q) in list_iter(queries).enumerate() {
+    for (i, q) in list_iter(queries_p).enumerate() {
         let ni = node_inspect(q);
         if i == 0 {
             coll = ni.collation as u32;
@@ -122,10 +133,12 @@ pub(super) fn build_text_array(queries: *mut PgList, constant: bool) -> Result<*
         ts.push(ni.value as usize);
     }
     // SAFETY: `ts` holds `ts.len()` text datums copied by `construct_array`.
-    pg_try(|| unsafe {
+    let node = pg_try(|| unsafe {
         let arr = construct_array(ts.as_mut_ptr(), ts.len() as c_int, TEXTOID, -1, false, b'i' as c_char);
         make_const(TEXTARRAYOID, -1, coll, -1, arr as usize, false, false)
-    })
+    })?;
+    // SAFETY: `make_const` returns a live `Const` node.
+    unsafe { plan_live(node) }
 }
 pub(super) struct AmcostEst {
     pub quarantine: bool,
@@ -137,12 +150,12 @@ pub(super) struct AmcostEst {
     pub pages: u64,
 }
 pub(super) fn amcost_est(
-    root: *mut HostPlannerInfo,
-    path: *mut PgNode,
-    index: *mut HostIndexOptInfo,
+    root: PlanRoot<'_>,
+    path: PlanNode<'_>,
+    index: PlanIndex<'_>,
     loops: f64,
 ) -> Result<AmcostEst, SiftError> {
-    let ii_inf = host::idx_info(index);
+    let ii_inf = host::idx_info(index.as_ptr().cast());
     let idx = OpenRel::<sift_pg_base::pg::IndexRel>::open(ii_inf.oid as u32, LockMode::NO_LOCK)?;
     let (mut st, mut tot, mut sel, mut cor, mut pg) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
     // SAFETY: `idx` is open for the duration of the call.
@@ -158,7 +171,7 @@ pub(super) fn amcost_est(
     }
     drop(idx);
     if !out && !other {
-        let gc = pg_try(|| host::generic_cost(root, path, loops))?;
+        let gc = pg_try(|| host::generic_cost(root.as_ptr().cast(), path.as_ptr().cast(), loops))?;
         st = gc.startup;
         tot = gc.total;
         sel = gc.selectivity;
@@ -184,13 +197,14 @@ pub(super) struct FetchPagesCost {
     pub fetch_cost: u64,
 }
 pub(super) fn fetch_pages_cost(
-    root: *mut HostPlannerInfo,
-    relation: *mut sift_abi::HostRel,
-    index: *mut HostIndexOptInfo,
+    root: PlanRoot<'_>,
+    relation: PlanRel<'_>,
+    index: PlanIndex<'_>,
     estimate: f64,
 ) -> Result<FetchPagesCost, SiftError> {
+    let root_p = root.as_ptr().cast();
     pg_try(|| unsafe {
-        let inf = host::table_stats(root, relation.cast(), index);
+        let inf = host::table_stats(root_p, relation.as_ptr().cast(), index.as_ptr().cast());
         let (rel_pages, rel_tbl_oid, rel_spc, ii_pages) =
             (inf.pages as u32, inf.oid as u32, inf.tablespace as u32, inf.index_pages as f64);
         let (rel_rows, rel_tuples, total_table_pages) = (inf.rows, inf.tuples, inf.total_pages);
@@ -199,7 +213,7 @@ pub(super) fn fetch_pages_cost(
         let (mut rc, mut sc) = (0.0f64, 0.0f64);
         get_tablespace_page_costs(rel_spc, &mut rc, &mut sc);
         let pages_arg = (rel_pages as f64).min((total_table_pages + ii_pages).max(1.0)) as u32;
-        let fetched = index_pages_fetched(cl, pages_arg, ii_pages, root);
+        let fetched = index_pages_fetched(cl, pages_arg, ii_pages, root_p);
         FetchPagesCost {
             pages: u64::from(rel_pages),
             seq_cost: sc.to_bits(),
@@ -212,13 +226,13 @@ pub(super) fn fetch_pages_cost(
     })
 }
 pub(super) fn gather_agg_path(
-    root: *mut HostPlannerInfo,
-    relation: *mut sift_abi::HostRel,
-    path: *mut PgNode,
+    root: PlanRoot<'_>,
+    relation: PlanRel<'_>,
+    path: PlanNode<'_>,
     workers: i64,
 ) -> Result<(), SiftError> {
     const AGGSPLIT_INITIAL_SERIAL: c_int = 2 | 4;
-    let exprs = host::rel_target(relation.cast()).exprs;
+    let exprs = host::rel_target(relation.as_ptr().cast()).exprs;
     let pt = pg_try(|| unsafe { create_empty_pathtarget() })?;
     for agg in list_iter(exprs) {
         pg_try(|| unsafe {
@@ -228,29 +242,29 @@ pub(super) fn gather_agg_path(
         })?;
     }
     pg_try(|| unsafe {
-        set_pathtarget_cost_width(root, pt.cast());
+        set_pathtarget_cost_width(root.as_ptr().cast(), pt.cast());
         let rows = (workers as f64) + 1.0;
-        host::add_agg(root, relation.cast(), path, pt, rows);
+        host::add_agg(root.as_ptr().cast(), relation.as_ptr().cast(), path.as_ptr().cast(), pt, rows);
     })
 }
-pub(super) fn build_scan_tlist(
-    relation: *mut sift_abi::HostRel,
-    residual: *mut PgNode,
-    keys: *mut c_void,
-    cuts: *mut PgNode,
-    scores: *mut PgList,
-) -> Result<*mut PgList, SiftError> {
-    let rel_inf = host::rel_target(relation.cast());
+pub(super) fn build_scan_tlist<'a>(
+    relation: PlanRel<'a>,
+    residual: PlanList<'a>,
+    keys: PlanList<'a>,
+    cuts: PlanList<'a>,
+    scores: PlanList<'a>,
+) -> Result<PlanList<'a>, SiftError> {
+    let rel_inf = host::rel_target(relation.as_ptr().cast());
     let reltarget_exprs = rel_inf.exprs;
     let rel_id = rel_inf.relid as i64;
     let vars = pg_try(|| unsafe {
-        let l1 = list_concat_copy(reltarget_exprs, residual.cast());
-        let l2 = list_concat(l1, list_copy(keys.cast()));
-        let l3 = list_concat(l2, list_copy(cuts.cast()));
+        let l1 = list_concat_copy(reltarget_exprs, residual.as_ptr().cast());
+        let l2 = list_concat(l1, list_copy(keys.as_ptr().cast()));
+        let l3 = list_concat(l2, list_copy(cuts.as_ptr().cast()));
         pull_var_clause(l3.cast(), pg_layout().pvc_recurse_placeholders)
     })?;
     // SAFETY: `vars` and `scores` are live PostgreSQL lists in the planner context.
-    pg_try(|| unsafe {
+    let tl = pg_try(|| unsafe {
         let mut exprs = ptr::null_mut();
         for v in list_iter(vars) {
             let ni = node_inspect(v);
@@ -258,71 +272,82 @@ pub(super) fn build_scan_tlist(
                 exprs = list_append_unique(exprs, v.cast());
             }
         }
-        exprs = list_concat(exprs, scores);
+        exprs = list_concat(exprs, scores.as_ptr().cast());
         let mut tl = ptr::null_mut();
         for (i, e) in list_iter(exprs).enumerate() {
             tl = lappend(tl, makeTargetEntry(e.cast(), (i + 1) as i16, ptr::null_mut(), false).cast());
         }
         tl
-    })
+    })?;
+    // SAFETY: `tl` is NIL or a live list of `TargetEntry` nodes.
+    Ok(unsafe { PlanList::from_raw(tl.cast()) })
 }
 #[allow(clippy::too_many_arguments)]
 pub(super) fn join_agg_paths(
-    root: *mut HostPlannerInfo,
-    join: *mut c_void,
-    outer: *mut HostRelOptInfo,
-    inner: *mut HostRelOptInfo,
-    extra: *mut c_void,
-    rels: *mut c_void,
+    root: PlanRoot<'_>,
+    join: PlanRel<'_>,
+    outer: PlanRel<'_>,
+    inner: PlanRel<'_>,
+    extra: Option<PgRef<'_, sift_pg_sys::pg::JoinPathExtraData>>,
+    rels: PlanSet<'_>,
     kind: i64,
     scored: bool,
     aggregate: bool,
 ) -> Result<(), SiftError> {
-    let (rt, jr, ore, ire, jt, ex, op_rels, b0, b1) =
-        (root, join, outer, inner, kind as c_int, extra, rels, scored, aggregate);
+    let (rt, jr, ore, ire, jt, ex, op_rels, b0, b1) = (
+        root.as_ptr().cast(),
+        join.as_ptr().cast(),
+        outer.as_ptr().cast(),
+        inner.as_ptr().cast(),
+        kind as c_int,
+        extra.map_or(ptr::null_mut(), |e| e.as_ptr().cast()),
+        rels.as_ptr().cast(),
+        scored,
+        aggregate,
+    );
     pg_try(|| unsafe {
-        sift_agg_materialize_inner(rt, jr.cast(), ore, ire, jt, ex.cast());
-        host::semi_paths(rt, jr, ore, ire, ex, i64::from(jt));
-        let jinf = host::join_paths(jr, ore, ire);
+        sift_agg_materialize_inner(rt, jr, ore, ire, jt, ex);
+        host::semi_paths(rt, jr.cast(), ore, ire, ex.cast(), i64::from(jt));
+        let jinf = host::join_paths(jr.cast(), ore, ire);
         let (jr_relids, ore_lat, ire_lat, ore_cheap, ire_cheap) =
             (jinf.relids, jinf.outer_lateral, jinf.inner_lateral, jinf.outer_path, jinf.inner_path);
         let ire_kind = jinf.kind;
         if b1 && sift_agg_rels_have_index(rt, jr_relids) {
             if b0 {
-                sift_agg_join_paths(rt, jr.cast(), ore, ire, jt, ex.cast());
+                sift_agg_join_paths(rt, jr, ore, ire, jt, ex);
                 if ire_kind == i64::from(pg_layout().relopt_baserel) && !ire_lat.is_null() && ore_lat.is_null() {
-                    sift_agg_asof_paths(rt, jr.cast(), ore, ire, jt, ex.cast());
+                    sift_agg_asof_paths(rt, jr, ore, ire, jt, ex);
                 }
             }
             if jt == pg_layout().join_unique_inner || jt == pg_layout().join_unique_outer {
-                sift_agg_semi_paths(rt.cast(), jr.cast(), ore, ire, jt as u32, ex.cast());
+                sift_agg_semi_paths(rt.cast(), jr, ore, ire, jt as u32, ex);
             }
-        } else if bms_overlap(jr_relids, op_rels.cast())
+        } else if bms_overlap(jr_relids, op_rels)
             && b0
             && (sift_agg_path_has_sift_op(rt, ore_cheap.cast()) || sift_agg_path_has_sift_op(rt, ire_cheap.cast()))
         {
-            sift_agg_join_paths(rt, jr.cast(), ore, ire, jt, ex.cast());
+            sift_agg_join_paths(rt, jr, ore, ire, jt, ex);
         }
     })
 }
 pub(super) fn rel_agg_paths(
-    root: *mut HostPlannerInfo,
-    relation: *mut sift_abi::HostRel,
-    entry: *mut PgNode,
+    root: PlanRoot<'_>,
+    relation: PlanRel<'_>,
+    entry: PlanNode<'_>,
     pos: u64,
 ) -> Result<host::RelQuery, SiftError> {
-    let (rt, rel, rte, rti) = (root, relation, entry, pos as u32);
+    let (rt, rel, rte, rti) = (root.as_ptr().cast(), relation.as_ptr().cast(), entry.as_ptr().cast(), pos as u32);
     pg_try(|| unsafe {
-        let inf = host::rel_query(rt, rel.cast(), rte);
+        let inf = host::rel_query(rt, rel, rte);
         let rtekind = inf.rtekind;
         let rel_relids = inf.relids;
         let lateral = inf.lateral != 0;
         if rtekind == i64::from(pg_layout().rte_relation) && sift_agg_rels_have_index(rt, rel_relids) {
-            sift_agg_rel_paths(rt.cast(), rel.cast(), rti, rte.cast());
+            sift_agg_rel_paths(rt.cast(), rel, rti, rte.cast());
         } else if rtekind == i64::from(pg_layout().rte_subquery) {
-            sift_agg_subquery_ordered(rt, rel.cast(), rti);
+            sift_agg_subquery_ordered(rt, rel, rti);
         } else if rtekind == i64::from(pg_layout().rte_function) && lateral {
-            sift_agg_unnest_apply_rel(rt, rel.cast(), rte.cast());
+            sift_agg_unnest_apply_rel(rt, rel, rte.cast());
         }
         inf
     })

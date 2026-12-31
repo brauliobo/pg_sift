@@ -4,15 +4,15 @@ macro_rules! host_status {
     };
 }
 macro_rules! pg_function {
-    (safe $name:ident($($arg:ident: $ty:ty),*) -> $out:ty => $expr:expr) => {
+    (safe $name:ident$(<$($lt:lifetime),+>)?($($arg:ident: $ty:ty),*) -> $out:ty => $expr:expr) => {
         #[inline]
-        pub(crate) fn $name($($arg: $ty),*) -> Result<$out, sift_host::SiftError> {
+        pub(crate) fn $name$(<$($lt),+>)?($($arg: $ty),*) -> Result<$out, sift_host::SiftError> {
             crate::planner_maintenance::pg_syms::pg_try(|| $expr)
         }
     };
-    ($name:ident($($arg:ident: $ty:ty),*) -> $out:ty => $expr:expr) => {
+    ($name:ident$(<$($lt:lifetime),+>)?($($arg:ident: $ty:ty),*) -> $out:ty => $expr:expr) => {
         #[inline]
-        pub(crate) fn $name($($arg: $ty),*) -> Result<$out, sift_host::SiftError> {
+        pub(crate) fn $name$(<$($lt),+>)?($($arg: $ty),*) -> Result<$out, sift_host::SiftError> {
             crate::planner_maintenance::pg_syms::pg_try(|| unsafe { $expr })
         }
     };

@@ -138,8 +138,8 @@ fn is_append(path: PlanNode<'_>) -> Result<bool, SiftError> {
 }
 
 fn carry_scores(path: PlanNode<'_>, scores: PlanList<'_>) -> Result<(), SiftError> {
-    for s in list_iter(scores.as_ptr().cast()) {
-        hook_dispatch::add_target(path.as_ptr().cast(), s)?;
+    for s in scores.iter().flatten() {
+        hook_dispatch::add_target(path, s)?;
     }
     Ok(())
 }
@@ -203,16 +203,15 @@ pub(crate) fn set_join_pathlist<'a>(
 ) -> Result<(), SiftError> {
     let (root_p, join_p): (*mut sift_abi::HostPlannerInfo, *mut sift_abi::HostRelOptInfo) =
         (root.as_ptr().cast(), joinrel.as_ptr().cast());
-    let js = hook_dispatch::join_sources(root_p)?;
-    // SAFETY: `js.scored` is NIL or a live list in the planner context.
-    let scored = unsafe { PlanList::from_raw(js.scored.cast()) };
+    let js = hook_dispatch::join_sources(root)?;
+    let scored = js.scored;
     let no_scores = if scored.is_empty() { true } else { join_scores(root, joinrel, scored)?.is_empty() };
     planner_costs::join_agg_paths(
-        root_p,
-        join_p.cast(),
-        outerrel.as_ptr().cast(),
-        innerrel.as_ptr().cast(),
-        extra.map_or(ptr::null_mut(), |e| e.as_ptr().cast()),
+        root,
+        joinrel,
+        outerrel,
+        innerrel,
+        extra,
         js.op_rels,
         i64::from(jointype),
         no_scores,
@@ -234,7 +233,7 @@ pub(crate) fn set_rel_pathlist<'a>(
 ) -> Result<(), SiftError> {
     let (root_p, rel_p): (*mut sift_abi::HostPlannerInfo, *mut sift_abi::HostRelOptInfo) =
         (root.as_ptr().cast(), rel.as_ptr().cast());
-    let pre = planner_costs::rel_agg_paths(root_p, rel_p.cast(), rte.as_ptr().cast(), u64::from(rti))?;
+    let pre = planner_costs::rel_agg_paths(root, rel, rte, u64::from(rti))?;
     let (rtekind, relkind, reloptkind, cmd) = (pre.rtekind, pre.relkind, pre.kind, pre.command);
     let (inh, dummy, has_ret, has_rowmarks) = (pre.inherit, pre.dummy, pre.has_returning, pre.rowmarks);
     let cat = catalog_oids()?;
@@ -269,7 +268,7 @@ pub(crate) fn set_rel_pathlist<'a>(
     let pk = sorted_by_score(root, rel)?;
     let ranked = pk.is_some();
     let only_best = ranked || !scores.is_empty() || !cuts.is_empty();
-    if !only_best && !planner::touches_sift(root_p)? {
+    if !only_best && !planner::touches_sift(root)? {
         return Ok(());
     }
     let g = planner_globals();
@@ -369,7 +368,7 @@ pub(crate) fn set_rel_pathlist<'a>(
     {
         host::replace_paths(rel_p, best_p.as_ptr().cast(), opt_node_ptr(best_keyed), opt_node_ptr(best_partial))?;
     } else if only_best {
-        planner::publish_fallback(root_p, rel_p)?;
+        planner::publish_fallback(root, rel)?;
     }
     Ok(())
 }
@@ -461,13 +460,11 @@ pub(crate) fn count_upper_paths<'a>(
     if stage != i64::from(pg_layout().upperrel_group_agg) || !g.enable_scan || cat.am == 0 {
         return Ok(());
     }
-    let chk = hook_dispatch::group_keys(root.as_ptr().cast(), input_rel.as_ptr().cast(), output_rel.as_ptr().cast())?;
+    let chk = hook_dispatch::group_keys(root, input_rel, output_rel)?;
     if !chk.valid {
         return Ok(());
     }
-    // SAFETY: `chk.exprs` and `chk.targets` are NIL or live lists in the planner context.
-    let (heapoid, group_exprs, target_exprs) =
-        unsafe { (chk.oid as u32, PlanList::from_raw(chk.exprs.cast()), PlanList::from_raw(chk.targets.cast())) };
+    let (heapoid, group_exprs, target_exprs) = (chk.oid as u32, chk.exprs, chk.targets);
     let mut matched = None;
     for ii in list_iter(host::rel_info(input_rel.as_ptr().cast()).indexes) {
         // SAFETY: every entry in `indexlist` is a live `IndexOptInfo`.
@@ -490,7 +487,7 @@ pub(crate) fn count_upper_paths<'a>(
     let Some(cp) = count_path(root, input_rel, output_rel, &cand, heapoid, 0)? else {
         return Ok(());
     };
-    planner::add_plan(output_rel.as_ptr().cast(), cp.as_ptr().cast(), false)?;
+    planner::add_plan(output_rel, cp, false)?;
     if cand.ngroup_cols == 0 {
         add_parallel_count(root, input_rel, output_rel, &cand, heapoid)?;
     }
@@ -525,10 +522,9 @@ pub(crate) fn upper_paths_post<'a>(
     output_rel: PlanRel<'a>,
 ) -> Result<(), SiftError> {
     if stage == i64::from(pg_layout().upperrel_group_agg) {
-        let info = hook_dispatch::inheritance(root.as_ptr().cast(), input_rel.as_ptr().cast())?;
+        let info = hook_dispatch::inheritance(root, input_rel)?;
         if info.kind == i64::from(pg_layout().relopt_joinrel) {
-            // SAFETY: `info.scored` is NIL or a live list in the planner context.
-            carry_join_scores(root, input_rel, unsafe { PlanList::from_raw(info.scored.cast()) })?;
+            carry_join_scores(root, input_rel, info.scored)?;
         } else if info.kind == i64::from(pg_layout().relopt_baserel) && info.inherit {
             carry_parent_scores(root, input_rel)?;
         }
@@ -631,10 +627,10 @@ fn finish_walk(stmt: PlanStmt<'_>, plan: Option<PlanNode<'_>>, scans: bool) -> R
         return Ok(());
     };
     bitmap_recheck(plan)?;
-    planner::finish_tlist(plan.as_ptr().cast())?;
+    planner::finish_tlist(plan)?;
     let pi = node_inspect(plan.as_ptr().cast());
     if pi.tag == NT_MODIFYTABLE && !pi.lists.is_null() && has_score_column(plan)? {
-        hook_dispatch::rewrite_returning(plan.as_ptr().cast())?;
+        hook_dispatch::rewrite_returning(plan)?;
     }
     if scans {
         tie_node(stmt, plan)?;

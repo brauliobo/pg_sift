@@ -42,9 +42,8 @@ fn sections_elements<'a>(expr: Option<PlanNode<'a>>) -> Result<PlanList<'a>, Sif
         return Ok(PlanList::NIL);
     }
     let (args, funcid) = (fi.child, fi.oid as u32);
-    let elems = planner_costs::sections_elems(args.cast(), u64::from(funcid))?;
-    // SAFETY: `sections_elems` returns NIL or a live planner list.
-    Ok(unsafe { PlanList::from_raw(elems.cast()) })
+    // SAFETY: `args` is NIL or a live argument list of `FuncExpr`.
+    planner_costs::sections_elems(unsafe { PlanList::from_raw(args.cast()) }, u64::from(funcid))
 }
 pub(crate) fn key_is_whole(
     nkey: usize,
@@ -91,7 +90,8 @@ fn unwrap_promotable_clause(
     let mut clause_p = clause.as_ptr().cast();
     let mut ci = node_inspect(clause_p);
     if ci.tag == NT_RESTRICTINFO {
-        let ok = planner::promotable(clause_p, idx.rel)?;
+        // SAFETY: `idx.rel` is the live `RelOptInfo` of `index`.
+        let ok = planner::promotable(clause, unsafe { plan_live(idx.rel)? })?;
         if !ok {
             return Ok(None);
         }
@@ -131,7 +131,7 @@ pub(crate) fn match_clause_node<'a>(
     if !index_matches_key(index, unsafe { PlanNode::from_raw(lhs.cast()) })? {
         return Ok(None);
     }
-    let bad = planner::has_vars(rhs)?;
+    let bad = planner::has_vars(unsafe { PlanNode::from_raw(rhs.cast()) })?;
     if bad {
         return Ok(None);
     }
@@ -160,7 +160,9 @@ fn match_any_clause<'a>(clause: PlanNode<'a>, index: PlanIndex<'a>) -> Result<Op
     }
     let (lhs, rhs) = list_pair(ci.child.cast());
     // SAFETY: `lhs` is null or a live argument node of `ci.child`.
-    if !index_matches_key(index, unsafe { PlanNode::from_raw(lhs.cast()) })? || planner::has_vars(rhs)? {
+    if !index_matches_key(index, unsafe { PlanNode::from_raw(lhs.cast()) })?
+        || planner::has_vars(unsafe { PlanNode::from_raw(rhs.cast()) })?
+    {
         return Ok(None);
     }
     // SAFETY: `rhs` is a live expression node belonging to `clause`.
@@ -171,7 +173,8 @@ fn match_or_clause<'a>(clause: PlanNode<'a>, index: PlanIndex<'a>) -> Result<Opt
     let mut clause_p = clause.as_ptr().cast();
     let ci = node_inspect(clause_p);
     if ci.tag == NT_RESTRICTINFO {
-        let ok = planner::promotable(clause_p, idx.rel)?;
+        // SAFETY: `idx.rel` is the live `RelOptInfo` of `index`.
+        let ok = planner::promotable(clause, unsafe { plan_live(idx.rel)? })?;
         if !ok {
             return Ok(None);
         }
@@ -192,7 +195,8 @@ fn match_or_clause<'a>(clause: PlanNode<'a>, index: PlanIndex<'a>) -> Result<Opt
             return Ok(None);
         };
         let arg = strip_relabel(q.as_ptr().cast())?;
-        let ty = planner::expr_type(arg)? as u32;
+        // SAFETY: `arg` is null or a live expression node.
+        let ty = planner::expr_type(unsafe { PlanNode::from_raw(arg.cast()) })? as u32;
         if ty != TEXTOID {
             return Ok(None);
         }
@@ -200,9 +204,9 @@ fn match_or_clause<'a>(clause: PlanNode<'a>, index: PlanIndex<'a>) -> Result<Opt
         all_const &= ai.tag == NT_CONST && !ai.is_null;
         queries = list_append(queries, arg)?;
     }
-    let arr = planner_costs::build_text_array(queries, all_const)?;
-    // SAFETY: `build_text_array` returns a live array node in the planner context.
-    Ok(unsafe { PlanNode::from_raw(arr.cast()) })
+    // SAFETY: `queries` is a live planner list.
+    let arr = planner_costs::build_text_array(unsafe { PlanList::from_raw(queries.cast()) }, all_const)?;
+    Ok(Some(arr))
 }
 pub(crate) fn rel_secured(root: PlanRoot<'_>, rel: PlanRel<'_>) -> Result<bool, SiftError> {
     let qsec = root_info(root.as_ptr().cast()).security;
@@ -213,7 +217,8 @@ pub(crate) fn rinfo_pushable(ri: PlanNode<'_>) -> Result<bool, SiftError> {
     if r.oid == 0 {
         return Ok(true);
     }
-    Ok(!planner::leaked_vars(r.child)?)
+    // SAFETY: `r.child` is null or the live clause of `RestrictInfo`.
+    Ok(!planner::leaked_vars(unsafe { PlanNode::from_raw(r.child.cast()) })?)
 }
 pub(crate) fn scan_match_clause<'a>(
     root: PlanRoot<'a>,
@@ -305,7 +310,7 @@ fn score_cutoff(clause: Option<PlanNode<'_>>, relid: u32) -> Result<Option<bool>
     if strat == 0 || strat == BTEQUAL_STRAT {
         return Ok(None);
     }
-    let cutoff = if score_left { a1 } else { a0 };
+    let cutoff = if score_left { a1_ref } else { a0_ref };
     if planner::unsafe_clause(cutoff)? {
         return Ok(None);
     }
@@ -349,9 +354,9 @@ pub(crate) fn score_exprs<'a>(root: PlanRoot<'a>, rel: PlanRel<'a>) -> Result<Pl
         score_walker_collect(unsafe { PlanNode::from_raw(rinfo.targets.cast()) }, top_relid, PlanList::NIL)?;
     found = score_walker_collect(unsafe { PlanNode::from_raw(rinfo.having.cast()) }, top_relid, found)?;
     let mut own = ptr::null_mut();
-    for e in list_iter(found.as_ptr().cast()) {
-        let adj = if part { hook_dispatch::adjust_attrs(root.as_ptr().cast(), e, rel.as_ptr().cast())? } else { e };
-        own = list_append(own, adj)?;
+    for e in found.iter().flatten() {
+        let adj = if part { hook_dispatch::adjust_attrs(root, e, rel)? } else { e };
+        own = list_append(own, adj.as_ptr().cast())?;
     }
     // SAFETY: `own` is NIL or a live list built in the planner context.
     let mut own_list = unsafe { PlanList::from_raw(own.cast()) };
@@ -505,13 +510,13 @@ pub(crate) fn keyed_order<'a>(root: PlanRoot<'a>, rel: PlanRel<'a>) -> Result<Op
         for em_ref in pathkey_members(pk_ref, rel)?.iter().flatten() {
             let em_ptr = em_ref.as_ptr().cast();
             let em = host::member_info(em_ptr);
-            let varnos = planner::varnos(root_p, em.expr)?;
             // SAFETY: `em.expr` is a live expression node.
             let em_expr_ref = unsafe { PlanNode::from_raw(em.expr.cast()) };
-            if !bms_is_empty(varnos)?
-                && bms_is_subset(varnos, relids)?
+            let varnos = planner::varnos(root, em_expr_ref)?;
+            if !bms_is_empty(varnos.as_ptr().cast())?
+                && bms_is_subset(varnos.as_ptr().cast(), relids)?
                 && !reads_score_of(em_expr_ref, relid)?
-                && !planner::volatile_or_subplan(em.expr)?
+                && !planner::volatile_or_subplan(em_expr_ref)?
             {
                 chosen = em_ptr;
                 chosen_expr = em.expr;

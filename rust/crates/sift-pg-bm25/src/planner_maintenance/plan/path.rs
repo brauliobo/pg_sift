@@ -87,7 +87,7 @@ fn index_work(indexoid: u32, tablespace: u32, queries: PlanList<'_>) -> Result<I
     if queries.is_empty() {
         return Ok(IndexWork::default());
     }
-    let r = planner::estimate_src(queries.as_ptr().cast(), u64::from(indexoid), u64::from(tablespace))?;
+    let r = planner::estimate_src(queries, u64::from(indexoid), u64::from(tablespace))?;
     if !r.valid {
         return Ok(IndexWork::default());
     }
@@ -143,9 +143,10 @@ fn qual_query_exprs<'a>(path: PlanNode<'a>) -> Result<PlanList<'a>, SiftError> {
 }
 pub(crate) fn amcostestimate(root: PlanRoot<'_>, path: PlanNode<'_>, loop_count: f64) -> Result<[f64; 5], SiftError> {
     let pi = node_inspect(path.as_ptr().cast());
-    let ii = pi.child;
-    let idx = crate::planner_maintenance::plan::ast::idx_info(ii.cast());
-    let pre = planner_costs::amcost_est(root.as_ptr().cast(), path.as_ptr().cast(), ii.cast(), loop_count)?;
+    // SAFETY: `IndexPath.indexinfo` is a live `IndexOptInfo`.
+    let ii_ref: PlanIndex<'_> = unsafe { plan_live(pi.child)? };
+    let idx = crate::planner_maintenance::plan::ast::idx_info(ii_ref.as_ptr().cast());
+    let pre = planner_costs::amcost_est(root, path, ii_ref, loop_count)?;
     if pre.quarantine {
         return Ok([pre.startup, pre.total, pre.selectivity, pre.correlation, f64::from_bits(pre.pages)]);
     }
@@ -169,8 +170,7 @@ fn scan_cost_docs(
     docs: f64,
     sc: &mut ScanCost,
 ) -> Result<(), SiftError> {
-    let r =
-        planner_costs::fetch_pages_cost(root.as_ptr().cast(), rel.as_ptr().cast(), cand.index.as_ptr().cast(), docs)?;
+    let r = planner_costs::fetch_pages_cost(root, rel, cand.index, docs)?;
     let (d, p, t) = scan_cost_docs_math(
         docs,
         r.rows,
@@ -209,7 +209,7 @@ fn scan_cost(root: PlanRoot<'_>, rel: PlanRel<'_>, cand: &ScanCand<'_>, ranked: 
     Ok(sc)
 }
 pub(crate) fn any_list_too_long(root: PlanRoot<'_>, cand: &ScanCand<'_>, sc: &ScanCost) -> Result<bool, SiftError> {
-    let has_arr = planner::any_array(cand.queries.as_ptr().cast())?;
+    let has_arr = planner::any_array(cand.queries)?;
     if !has_arr {
         return Ok(false);
     }
@@ -275,7 +275,7 @@ fn scan_workers(rel: PlanRel<'_>, cand: &ScanCand<'_>, sc: &ScanCost, mode: i32,
     {
         return Ok(0);
     }
-    let computed = hook_dispatch::parallel_workers(rel.as_ptr().cast(), cand.index.as_ptr().cast())? as i32;
+    let computed = hook_dispatch::parallel_workers(rel, cand.index)? as i32;
     Ok(scan_workers_admit(
         ri.pages as f64,
         ri.tuples,
@@ -423,7 +423,7 @@ pub(super) fn add_scan_paths<'a>(
         *best = Some(cp);
     }
     if !only_best {
-        planner::add_plan(rel.as_ptr().cast(), cp.as_ptr().cast(), false)?;
+        planner::add_plan(rel, cp, false)?;
     }
     let qpk = crate::planner_maintenance::plan::ast::root_info(root.as_ptr().cast()).pathkeys;
     let shared_hits = if mode != SIFT_MODE_RANKED {
@@ -444,7 +444,7 @@ pub(super) fn add_scan_paths<'a>(
             *best_partial = Some(pcp);
         }
         if !only_best {
-            planner::add_plan(rel.as_ptr().cast(), pcp.as_ptr().cast(), true)?;
+            planner::add_plan(rel, pcp, true)?;
         }
     }
     Ok(())
@@ -552,7 +552,7 @@ pub(crate) fn count_path<'a>(
     let mut groups = 1.0f64;
     let mut glist = ptr::null_mut();
     if cand.ngroup_cols > 0 {
-        groups = planner::groups(root.as_ptr().cast(), cand.group_exprs.as_ptr().cast(), sc.docs)?;
+        groups = planner::groups(root, cand.group_exprs, sc.docs)?;
         if groups * ((cand.ngroup_cols as f64) * 8.0 + 24.0) > f64::from(g.work_mem) * 512.0 {
             return Ok(None);
         }
@@ -563,9 +563,9 @@ pub(crate) fn count_path<'a>(
         }
     }
     let cp = make_path(heapoid, output_rel, cand, SIFT_MODE_COUNT, 0, 0, true, None)?;
-    let actual_res = planner::actual_clauses(cand.residual.as_ptr().cast())?;
+    let actual_res = planner::actual_clauses(cand.residual)?;
     let mut priv_l = node_inspect(cp.as_ptr().cast()).detail;
-    priv_l = list_append(priv_l.cast(), actual_res.cast())?.cast();
+    priv_l = list_append(priv_l.cast(), actual_res.as_ptr().cast())?.cast();
     priv_l = list_append(priv_l.cast(), glist.cast())?.cast();
     let in_ri = host::rel_stats(input_rel.as_ptr().cast());
     let out_ri = host::rel_stats(output_rel.as_ptr().cast());
@@ -617,11 +617,6 @@ pub(crate) fn add_parallel_count(
     let Some(cp) = count_path(root, input_rel, output_rel, cand, heapoid, nworkers)? else {
         return Ok(());
     };
-    planner_costs::gather_agg_path(
-        root.as_ptr().cast(),
-        output_rel.as_ptr().cast(),
-        cp.as_ptr().cast(),
-        i64::from(nworkers),
-    )?;
+    planner_costs::gather_agg_path(root, output_rel, cp, i64::from(nworkers))?;
     Ok(())
 }
