@@ -420,8 +420,16 @@ pub(crate) fn handle_shared_ext(
         106 => out[0] = join_host::ext::budgets(c as u64)?[2],
         108 => {
             let relid = (join_host::structs::relation(p_u64(in_u64[0]))?[0] >> 32) as usize;
-            let charged = unsafe { &mut *p_u64::<f64>(in_u64[3]).add(relid) };
-            push::charge_probes(p_u64(in_u64[0]), f64::from_bits(in_u64[2]), charged, p_u64(in_u64[1]))?;
+            let (charged, fact_r, out_r) = unsafe {
+                (
+                    &mut *p_u64::<f64>(in_u64[3]).add(relid),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(in_u64[0])),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(p_u64(in_u64[1])),
+                )
+            };
+            if let (Some(fr), Some(or)) = (fact_r, out_r) {
+                push::charge_probes(fr, f64::from_bits(in_u64[2]), charged, or)?;
+            }
         }
         120 => {
             let pcxt = p_u64::<u8>(join_host::structs::planner_costs(a.cast())?[2]);

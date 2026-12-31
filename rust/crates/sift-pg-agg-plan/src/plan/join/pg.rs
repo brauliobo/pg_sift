@@ -355,7 +355,13 @@ pub unsafe extern "C" fn sift_rs_join_cb_dispatch(
                     asof_exec::exec::cb_dim_retain(&mut *ctx.cast(), u64_p(a))?;
                     0
                 }
-                Some(JoinCallback::NextPushedRow) => push::exec::cb_push_group_next(&*ctx.cast(), a.cast())?,
+                Some(JoinCallback::NextPushedRow) => {
+                    if let Some(slot_r) = sift_pg_base::pg::borrow::PgRef::from_raw(a.cast()) {
+                        push::exec::cb_push_group_next(&*ctx.cast(), slot_r)?
+                    } else {
+                        0
+                    }
+                }
                 Some(JoinCallback::NextJoinBatch) => hash_exec::cb_join_batch_next(&mut *ctx.cast(), &mut *a.cast())?,
                 Some(JoinCallback::ResetJoinBatch) => {
                     hash_exec::cb_join_batch_reset(&mut *ctx.cast())?;

@@ -441,9 +441,19 @@ pub fn add_rows_paths_impl(
     if bms_membership(crate::pg::u64_ptr::<sift_abi::PgBitmapset>(p1[1])) == 2 {
         let join = if b(3) { catalog::join_rel(root, crate::pg::node_ptr(p1[2]))? } else { input_rel };
         if !join.is_null() && ((nodes::relation(join.cast())[0] >> 16) & 0xFF) as u32 == RELOPT_JOINREL {
-            let cut = p_u64(join_cut_rels(u64_pm(root), u64_pm(output_rel))?);
+            let cut = join_cut_rels(u64_pm(root), u64_pm(output_rel))?;
             set::rel_target(output_rel, nodes::upper_target(root, snapshot::planner_constants().ordered));
-            join_rows_paths(root, join, output_rel, k, cut)?;
+            let (rr, jr, or, cs) = unsafe {
+                (
+                    sift_pg_base::pg::borrow::PgRef::from_raw(root.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(join.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(output_rel.cast()),
+                    sift_pg_base::pg::borrow::PgSet::from_raw(p_u64(cut)),
+                )
+            };
+            if let (Some(rr), Some(jr), Some(or)) = (rr, jr, or) {
+                join_rows_paths(rr, jr, or, k, cs)?;
+            }
         }
         return Ok(());
     }
@@ -562,8 +572,20 @@ pub unsafe extern "C" fn sift_agg_rows_store_path(
                 }
                 let tmp = crate::plan::host::pg::make_or_copy(26, relu.cast())?;
                 set::paths(tmp, ptr::null_mut(), 1);
-                let cut = p_u64(join_cut_rels(u64_pm(ru), u64_pm(relu))?);
-                join_rows_paths(ru.cast(), relu.cast(), tmp, SIFT_AGG_ROWS_ALL, cut)?;
+                let cut = join_cut_rels(u64_pm(ru), u64_pm(relu))?;
+                if let (Some(rr), Some(jr), Some(or)) = (
+                    sift_pg_base::pg::borrow::PgRef::from_raw(ru.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(relu.cast()),
+                    sift_pg_base::pg::borrow::PgRef::from_raw(tmp.cast()),
+                ) {
+                    join_rows_paths(
+                        rr,
+                        jr,
+                        or,
+                        SIFT_AGG_ROWS_ALL,
+                        sift_pg_base::pg::borrow::PgSet::from_raw(p_u64(cut)),
+                    )?;
+                }
                 let mut best = ptr::null_mut::<sift_abi::PgNode>();
                 for p in list_ptrs(read::relopt_pathlist(tmp).cast()) {
                     if best.is_null() || f64::from_bits(read::path_total(p)) < f64::from_bits(read::path_total(best)) {

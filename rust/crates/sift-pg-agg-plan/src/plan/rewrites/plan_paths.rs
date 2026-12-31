@@ -625,15 +625,15 @@ pub fn upper_paths_impl(
                 crate::plan::scope::plan_path::emit::detach_summary_paths_impl(output_rel)?;
             let res = (|| -> Result<(), SiftError> {
                 crate::plan::join::plan::lookup::lookup_paths_impl(
-                    root.cast(),
-                    input_rel.cast(),
-                    output_rel.cast(),
-                    extra,
-                    group_exprs.cast(),
+                    root_r,
+                    input_rel_r,
+                    output_rel_r,
+                    extra_r,
+                    unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast()) },
                 )?;
                 // SAFETY: caller provides live PG planner handles for `root`, `input_rel`, `output_rel`, and `extra`.
                 unsafe { unnest_upper_paths_impl(root.cast(), input_rel.cast(), output_rel.cast(), extra)? };
-                join_push_paths_impl(root.cast(), input_rel.cast(), output_rel.cast(), extra.cast())?;
+                join_push_paths_impl(root_r, input_rel_r, output_rel_r, extra_r)?;
                 Ok(())
             })();
             crate::plan::scope::plan_path::emit::restore_skip_preagg_impl(prev_skip);
@@ -677,16 +677,9 @@ pub fn upper_paths_impl(
                     group_exprs.cast(),
                 )?;
             }
-            crate::plan::join::plan::lookup::lookup_paths_impl(
-                root.cast(),
-                input_rel.cast(),
-                output_rel.cast(),
-                extra,
-                group_exprs.cast(),
-            )?;
-            scan_paths_impl(root_r, input_rel_r, output_rel_r, extra_r, unsafe {
-                sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast())
-            })?;
+            let ge_list = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(group_exprs.cast()) };
+            crate::plan::join::plan::lookup::lookup_paths_impl(root_r, input_rel_r, output_rel_r, extra_r, ge_list)?;
+            scan_paths_impl(root_r, input_rel_r, output_rel_r, extra_r, ge_list)?;
         }
     }
     order_paths_impl(root, output_rel)

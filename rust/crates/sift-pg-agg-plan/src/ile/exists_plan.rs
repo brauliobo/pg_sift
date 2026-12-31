@@ -450,7 +450,11 @@ impl ExistsPlanHost for IleExHost<'_> {
             let rel = *arr.add(rel_id as usize);
             let relid = self.map[rel_id as usize];
             let sing = native::change_ptr(u64::from(relid), 1, 0, 0)?;
-            if !join_add_dim(self.sh, sing.cast(), if is_left { SAGG_J_LEFT_EQUI } else { SAGG_J_INNER_EQUI })? {
+            if !join_add_dim(
+                self.sh,
+                sift_pg_base::pg::borrow::PgSet::from_raw(sing.cast()),
+                if is_left { SAGG_J_LEFT_EQUI } else { SAGG_J_INNER_EQUI },
+            )? {
                 return Ok(1);
             }
             let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);

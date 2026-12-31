@@ -383,7 +383,13 @@ pub(crate) fn distinct_paths_impl(
         let (r, i, o, k) = (root.as_ptr().cast(), input_rel.as_ptr().cast(), output_rel.as_ptr().cast(), keys.cast());
         planner::pg_try(|| unsafe {
             match sub {
-                0 => crate::plan::join::plan::lookup::sift_agg_lookup_paths(r, i, o, ptr::null_mut(), k),
+                0 => crate::plan::join::plan::lookup::sift_agg_lookup_paths(
+                    root,
+                    input_rel,
+                    output_rel,
+                    None,
+                    sift_pg_base::pg::borrow::PgListRef::from_raw(keys.cast()),
+                ),
                 1 => crate::plan::rewrites::partition::sift_agg_partition_paths(r, i, o, ptr::null_mut(), k),
                 _ => crate::plan::rewrites::plan::sift_agg_scan_paths(r, i, o, ptr::null_mut(), k),
             }
