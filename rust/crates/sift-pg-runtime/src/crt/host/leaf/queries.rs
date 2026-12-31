@@ -123,9 +123,13 @@ pub(crate) fn relid_relam(relid: u32) -> u32 {
 unsafe extern "C" fn dhash_exit_cb(_code: c_int, arg: usize) {
     unsafe { crate::shm::dhash::sift_shm_dhash_detach(arg as *mut _) };
 }
-pub(crate) fn shm_ledger_get() -> *mut u8 {
+/// The ledger of admitted memory. Without `attach` null when this backend has not attached it yet.
+pub(crate) fn shm_ledger_get(attach: bool) -> *mut u8 {
     ADMIT_LEDGER
         .with(|s| {
+            if !attach {
+                return s.get();
+            }
             s.get_or_init(|| unsafe {
                 let raw = sift_dsm_try_warm(
                     c"sift_shm_admit_1".as_ptr(),

@@ -55,9 +55,15 @@ sift_pg_base::pg_backend_local! {
     static BUDGET: RefCell<BudgetState> = const { RefCell::new(BudgetState::new()) };
 }
 #[inline]
-fn ledger_get() -> Option<&'static CAdmitLedger> {
+fn ledger(attach: bool) -> Option<&'static CAdmitLedger> {
     // SAFETY: the segment stays mapped until the backend exits, and all its fields are atomic.
-    unsafe { queries::shm_ledger_get().cast::<CAdmitLedger>().as_ref() }
+    unsafe { queries::shm_ledger_get(attach).cast::<CAdmitLedger>().as_ref() }
+}
+fn ledger_attached() -> Option<&'static CAdmitLedger> {
+    ledger(false)
+}
+fn ledger_get() -> Option<&'static CAdmitLedger> {
+    ledger(true)
 }
 #[inline]
 unsafe extern "C" fn leave_cb(code: c_int, generation: usize) {
@@ -128,13 +134,16 @@ pub unsafe extern "C" fn sift_shm_register_dsa_exit(func: PgOnExitCb, arg: usize
     let _ = register_exit_cb(|s| (&mut s.dsa_cbs, &mut s.ndsa), func, arg);
 }
 fn return_credits(include_cache: bool) {
-    let Some(ledger) = ledger_get() else { return };
     let bytes = BUDGET.with(|c| {
         let mut s = c.borrow_mut();
         let admitted = core::mem::take(&mut s.local_admitted).max(0) as u64;
         admitted + if include_cache { core::mem::take(&mut s.local_backend_cache) as u64 } else { 0 }
     });
-    sift_rs_admit_give(ledger, bytes);
+    if bytes > 0
+        && let Some(ledger) = ledger_attached()
+    {
+        sift_rs_admit_give(ledger, bytes);
+    }
 }
 unsafe extern "C" fn return_credits_exit_cb(_code: c_int, arg: usize) {
     return_credits(arg != 0);
@@ -145,6 +154,10 @@ pub(crate) fn sift_crt_shm_before_exit_dispatch(code: c_int, gen_arg: c_int) {
         if gen_arg != expected {
             return;
         }
+        // A backend exiting from an aborted transaction still has CurrentResourceOwner pointing to a
+        // releasing owner; clear it so exit-time DSM/DSA teardown never triggers ResourceOwnerEnlarge.
+        let saved = crate::pg::externs::CurrentResourceOwner;
+        crate::pg::externs::CurrentResourceOwner = ptr::null_mut();
         loop {
             let cb = BUDGET.with(|c| {
                 let mut s = c.borrow_mut();
@@ -169,9 +182,13 @@ pub(crate) fn sift_crt_shm_before_exit_dispatch(code: c_int, gen_arg: c_int) {
             }
         }
         return_credits(true);
-        if let Some(ledger) = ledger_get() {
-            sift_rs_admit_give(ledger, BUDGETED.swap(0, Ordering::Relaxed));
+        let budgeted = BUDGETED.swap(0, Ordering::Relaxed);
+        if budgeted > 0
+            && let Some(ledger) = ledger_attached()
+        {
+            sift_rs_admit_give(ledger, budgeted);
         }
+        crate::pg::externs::CurrentResourceOwner = saved;
     }
 }
 pub(crate) fn sift_crt_shm_budget_xact_end() {
@@ -189,7 +206,7 @@ pub(crate) fn sift_crt_shm_max_mem_assign(newval: c_int) {
             return;
         }
         if new_limit == 0 {
-            if let Some(ledger) = ledger_get() {
+            if let Some(ledger) = ledger_attached() {
                 sift_rs_admit_give(ledger, local_cache as u64);
             }
             BUDGET.with(|c| c.borrow_mut().local_backend_cache = 0);
@@ -320,7 +337,7 @@ pub unsafe extern "C" fn sift_shm_mem_release(bytes: usize) {
     if admitted <= 0 {
         return;
     }
-    let Some(ledger) = ledger_get() else { return };
+    let Some(ledger) = ledger_attached() else { return };
     let give = bytes.min(admitted as usize);
     BUDGET.with(|c| c.borrow_mut().local_admitted -= give as i64);
     sift_rs_admit_give(ledger, give as u64);
@@ -335,7 +352,7 @@ pub unsafe fn sift_shm_backend_cache_reserve(mut bytes: usize) -> bool {
         return false;
     }
     if bytes < cur
-        && let Some(ledger) = ledger_get()
+        && let Some(ledger) = ledger_attached()
     {
         sift_rs_admit_give(ledger, (cur - bytes) as u64);
     }
