@@ -9,7 +9,6 @@
 9	block	leading_attribute
 11	block	map_each_setup
 8	block	match_arr_flag_call
-11	block	series_ts_safe
 10	block	sift_rs_vx_cmp_str_byte
 12	block	validate_member_2hop_rel
 1	const	BT_EQ
@@ -18,8 +17,6 @@
 1	const	BT_GE_STRATEGY
 1	const	BT_LE_STRAT
 1	const	BT_LE_STRATEGY
-1	const	BUILTIN_ALWAYS_RAISES
-1	const	BUILTIN_NEVER_RAISES
 1	const	COERCE_EXPLICIT_CALL
 1	const	CTE_COST_FUZZ
 1	const	DATEBIN_DAY
@@ -47,7 +44,7 @@
 1	const	F_GEN_SERIES_I8_2
 1	const	F_GEN_SERIES_I8_3
 1	const	F_INT4_NUMERIC
-1	const	F_JSONB_BUILD_OBJECT_
+1	const	F_JSONB_BUILD_OBJECT
 1	const	F_JSON_BUILD_ARRAY_ANY
 1	const	F_JSON_BUILD_OBJECT_ANY
 1	const	F_NUMERIC_EQ
@@ -61,7 +58,6 @@
 1	const	JQ_TYPE
 1	const	KIND_DIM
 1	const	LATEST_TAG_RTR
-1	const	LATEST_TAG_WINDOW_FUNC
 1	const	LC_ATT_ELEM_VAL_NN_BASE
 1	const	LC_ATT_PF_BIN_BASE
 1	const	LC_ATT_PF_DISTINCT_MEMBER
@@ -116,7 +112,6 @@
 1	const	SSJ_INNER
 1	const	SSJ_LEFT
 1	const	TAG_ALT_SUBPLAN
-1	const	TAG_COERCE_TO_DOMAIN
 1	const	TAG_CURRENTOF
 1	const	TAG_GROUPINGFUNC
 1	const	TAG_NEXTVALUE
@@ -129,6 +124,7 @@
 6	fn	add_array_query
 6	fn	add_lc_group_str
 7	fn	add_scan_stats
+3	fn	agg_aggref_trans_raises
 8	fn	agg_class
 8	fn	agg_class_of
 5	fn	agg_ext_piped
@@ -140,8 +136,6 @@
 2	fn	and_clauses
 3	fn	and_clauses
 3	fn	and_clauses
-10	fn	any_child
-13	fn	any_rte_security
 8	fn	append_json_scan_key
 4	fn	appendrelinfo_parent_relid_fields
 4	fn	arm_conjuncts
@@ -173,7 +167,6 @@
 13	fn	build_group_subquery
 5	fn	build_sum_coalesce0
 24	fn	build_unnest_projection
-9	fn	builtin_raises
 7	fn	cached_legs
 2	fn	cached_specs
 6	fn	call_combine
@@ -241,7 +234,6 @@
 4	fn	distinct_key_of_row_impl
 4	fn	dlen
 3	fn	doc_nulls_as_presence_rs
-5	fn	drop
 8	fn	elem_cols_mut_cb
 5	fn	elem_ord_slot
 8	fn	elem_reads_mut_cb
@@ -286,7 +278,6 @@
 3	fn	fact_ok
 8	fn	fact_ok
 7	fn	fetch_visible
-5	fn	field_raises
 7	fn	filter_batch
 28	fn	first_path
 4	fn	float_special_factor
@@ -381,6 +372,7 @@
 11	fn	make_const
 11	fn	make_const
 27	fn	make_or_copy
+7	fn	make_text_const_path
 4	fn	make_zero_or_one
 8	fn	map_val_var_bad
 23	fn	match_join_eq
@@ -403,7 +395,6 @@
 3	fn	numeric_int
 7	fn	off_key_quals
 6	fn	on_assign_count
-5	fn	op_support_raises
 5	fn	open_generic_aggregate
 5	fn	open_relation_name
 3	fn	open_scan
@@ -444,11 +435,8 @@
 12	fn	plan_fact_ok_rs
 11	fn	plan_read_column_rs
 6	fn	plan_spec_ext_fields
-4	fn	planned_dim_may_raise_impl
-3	fn	planned_expr_may_raise_after_impl
 5	fn	planned_query_may_raise
 4	fn	planned_rinfos_may_raise
-10	fn	planned_virtual_expr_may_raise_after_impl
 4	fn	plannedstmt_plantree_fields
 5	fn	plannerinfo_init_plans_fields
 8	fn	planstate_ps_exprcontext_fields
@@ -468,7 +456,6 @@
 10	fn	query_limits
 6	fn	query_lists
 3	fn	query_reads_rls
-12	fn	query_reads_rls_impl
 9	fn	radix_held
 12	fn	range_join_clause_vars
 15	fn	ranges
@@ -505,7 +492,6 @@
 5	fn	rte_fetch
 5	fn	rte_fn_raises
 12	fn	rte_info
-8	fn	rte_security
 2	fn	rtf_is_jsonb_srf
 6	fn	run_rw
 12	fn	s1_pg_call
@@ -538,7 +524,6 @@
 11	fn	sift_agg_bq_open_uncast
 20	fn	sift_agg_clause_bind
 8	fn	sift_agg_clause_make
-13	fn	sift_agg_clause_make_exec
 10	fn	sift_agg_cte_lineage_rewrite
 7	fn	sift_agg_distinct_key_presence
 7	fn	sift_agg_distinct_tests
@@ -548,7 +533,6 @@
 8	fn	sift_agg_fuse_session_dependent
 24	fn	sift_agg_fuse_spec_may_raise
 8	fn	sift_agg_genkeys_get
-17	fn	sift_agg_group_order_may_raise
 10	fn	sift_agg_having_filter_push
 5	fn	sift_agg_index_addr_frac
 7	fn	sift_agg_invert_parents
@@ -558,7 +542,6 @@
 17	fn	sift_agg_month_expr_derive
 10	fn	sift_agg_null_range_of
 8	fn	sift_agg_par_count_distinct
-14	fn	sift_agg_pgexpr_derive_of
 9	fn	sift_agg_pgexpr_of
 8	fn	sift_agg_recfn_free
 2	fn	sift_agg_refuse_enter_level
@@ -628,6 +611,7 @@
 13	fn	step
 9	fn	store_open
 8	fn	strip_nulling_cb
+2	fn	subplan_ok_impl
 4	fn	table_quals
 15	fn	take
 5	fn	target_entry
@@ -641,7 +625,6 @@
 4	fn	tle_expr_by_resno
 3	fn	tle_info
 8	fn	to_exec_mut_cb
-5	fn	trunc_unit_back_days
 5	fn	try_expr_children_fast
 3	fn	two_const_double
 7	fn	two_inner_raises

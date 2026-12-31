@@ -1,38 +1,19 @@
 #![cfg(feature = "host-pg")]
+mod nodes;
+
 use core::ptr;
+use nodes::{borrow, cell, cells, node};
 use sift_pg_base::{
     callback::Callback,
     pg::{
         borrow::{PgIntList, PgListRef, PgOidList, PgRef, PgSet},
-        nodes::{OperatorKind, PgNodeType},
+        nodes::OperatorKind,
     },
     sys::pg::{
-        Alias, Bitmapset, Const, FuncExpr, HashPath, IndexOptInfo, IndexPath, JoinPath, List, ListCell, Node, NodeTag,
+        Alias, Bitmapset, Const, FuncExpr, HashPath, IndexOptInfo, IndexPath, JoinPath, ListCell, Node, NodeTag,
         OpExpr, Path, PlannerInfo, Query, RangeTblEntry, RelOptInfo, RowCompareExpr, Var,
     },
 };
-
-fn node<T: PgNodeType>(tag: NodeTag, fill: impl FnOnce(&mut T)) -> Box<T> {
-    // SAFETY: PostgreSQL makes its nodes from zeroed memory, too.
-    let mut node: Box<T> = unsafe { Box::new(core::mem::zeroed()) };
-    fill(&mut node);
-    // SAFETY: every node begins with its tag.
-    unsafe { ptr::from_mut(&mut *node).cast::<NodeTag>().write(tag) };
-    node
-}
-
-fn borrow<T: PgNodeType>(node: &T) -> PgRef<'_, Node> {
-    // SAFETY: the test keeps the node and what it points to.
-    unsafe { PgRef::from_raw(ptr::from_ref(node).cast()) }.unwrap()
-}
-
-fn cells(tag: NodeTag, cells: &mut [ListCell]) -> Box<List> {
-    node(tag, |list: &mut List| (list.length, list.elements) = (cells.len() as i32, cells.as_mut_ptr()))
-}
-
-fn cell<T>(node: &T) -> ListCell {
-    ListCell { ptr_value: ptr::from_ref(node).cast_mut().cast() }
-}
 
 #[test]
 fn null_cells_keep_the_positions_of_the_others() {

@@ -360,22 +360,9 @@ sift_ile_catalog_check(uint64 arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
 }
 SiftStatus sift_ile_children(uint64 arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(has_subclass((Oid)arg1) ? find_all_inheritors((Oid)arg1, AccessShareLock, NULL) : NIL))); }
 SiftStatus
-sift_ile_rls(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err)
+sift_ile_rls(uint64 relation, uint64 user, uint64 *out, SiftErrBuf *err)
 {
-	SiftStatus	status;
-
-	if (arg0 == 1)
-	{
-		out[0] = getRTEPermissionInfo(P(List, arg1), P(RangeTblEntry, arg2))->checkAsUser;
-		return SIFT_STATUS_OK;
-	}
-	SIFT_HOST_TRY(err, status)
-	{
-		out[0] = (arg0 == 0 ? (uint64) check_enable_rls((Oid) arg1, (Oid) arg2, true)
-							: ExecCheckPermissions(P(List, arg1), P(List, arg2), false));
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	SIFT_LEAF_TRY(out[0] = (uint64) check_enable_rls((Oid) relation, (Oid) user, true););
 }
 
 SiftStatus sift_ile_setting(uint64 arg0, uint64 arg1, List *arg2, const Query *arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(

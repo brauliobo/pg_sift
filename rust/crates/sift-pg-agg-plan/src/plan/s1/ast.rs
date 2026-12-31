@@ -1,6 +1,6 @@
 use super::{op_d, u2p};
 use crate::hooks::sift_agg_osa_eligible;
-use crate::ile::safety_pred::{initplan_ok, lut_subplan_ok};
+use crate::ile::safety::{initplan_ok, lut_subplan_ok};
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::cols_api;
 use crate::plan::cte::exports::sift_agg_plan_read_column;

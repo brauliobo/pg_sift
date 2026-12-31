@@ -82,6 +82,7 @@
 2	fn	get
 4	fn	hash_bytes
 17	fn	hyb_point_type
+3	fn	inline
 10	fn	new
 3	fn	prev_power2_u32
 7	fn	read_maybe_eof

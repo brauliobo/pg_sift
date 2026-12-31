@@ -1,5 +1,5 @@
 use super::*;
-use crate::ile::safety_pred::{lut_subplan_ok, node_quiet_impl, planned_dim_may_raise_impl};
+use crate::ile::safety::{lut_subplan_ok, node_quiet_impl, planned_dim_may_raise_impl};
 use crate::plan::abi::rewrite::{
     REWRITE_TAG_ALT_SUBPLAN as TAG_ALT_SUBPLAN, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_SUBPLAN as TAG_SUBPLAN,
 };

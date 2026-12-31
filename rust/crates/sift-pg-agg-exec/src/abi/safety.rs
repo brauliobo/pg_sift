@@ -1,5 +1,4 @@
-use core::ffi::{c_int, c_void};
-use std::cell::RefCell;
+use core::ffi::c_int;
 const EXEC_FLAG_REWIND: c_int = 0x0004;
 const EXEC_FLAG_BACKWARD: c_int = 0x0008;
 const EXEC_FLAG_MARK: c_int = 0x0010;
@@ -23,60 +22,4 @@ pub fn sift_rs_agg_winfunc_always_safe(fid: u32) -> bool {
 }
 pub fn sift_rs_agg_float8_widened_fn(fid: u32) -> bool {
     WIDEN_F8_FNS.contains(&fid)
-}
-#[derive(Copy, Clone, Default)]
-struct RlsMemoSlot {
-    root: usize,
-    parse: usize,
-    has_rls: bool,
-}
-struct RlsMemoCache {
-    slots: [RlsMemoSlot; 8],
-    next: usize,
-}
-sift_pg_base::pg_backend_local! {
-    static RLS_MEMO: RefCell<RlsMemoCache> = const {
-        RefCell::new(RlsMemoCache {
-            slots: [RlsMemoSlot { root: 0, parse: 0, has_rls: false }; 8],
-            next: 0,
-        })
-    };
-}
-pub unsafe fn sift_rs_rls_memo_get(
-    root: *const sift_abi::HostPlannerInfo,
-    parse: *const c_void,
-    out: &mut bool,
-) -> bool {
-    let (r, p) = (root as usize, parse as usize);
-    RLS_MEMO.with(|cell| {
-        let m = cell.borrow();
-        for s in &m.slots {
-            if s.root == r && s.parse == p && r != 0 {
-                *out = s.has_rls;
-                return true;
-            }
-        }
-        false
-    })
-}
-pub fn sift_rs_rls_memo_put(root: *const sift_abi::HostPlannerInfo, parse: *const c_void, has_rls: bool) {
-    let (r, p) = (root as usize, parse as usize);
-    RLS_MEMO.with(|cell| {
-        let mut m = cell.borrow_mut();
-        let idx = m.next & 7;
-        m.next = m.next.wrapping_add(1);
-        m.slots[idx] = RlsMemoSlot { root: r, parse: p, has_rls };
-    });
-}
-pub fn sift_rs_rls_memo_evict(root: *const sift_abi::HostPlannerInfo) {
-    let r = root as usize;
-    RLS_MEMO.with(|cell| {
-        let mut m = cell.borrow_mut();
-        for s in &mut m.slots {
-            if s.root == r {
-                s.root = 0;
-                s.parse = 0;
-            }
-        }
-    });
 }

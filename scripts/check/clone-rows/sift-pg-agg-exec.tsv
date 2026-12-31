@@ -202,6 +202,7 @@
 16	fn	sift_agg_gpu_topn
 10	fn	sift_agg_group_merge_cells
 7	fn	sift_agg_group_update_cells
+13	fn	sift_agg_key_expr_new
 6	fn	sift_agg_par_dist_flush
 10	fn	sift_agg_spec_part_is_table
 2	fn	sift_agg_vec_of_gen
@@ -229,7 +230,6 @@
 22	fn	sift_rs_par_summary_to_explain
 3	fn	sift_rs_par_win_slot_n
 8	fn	sift_rs_ps_next
-7	fn	sift_rs_rls_memo_evict
 10	fn	sift_rs_two_plan_header_ok
 6	fn	sift_rs_un_input_of_joins
 10	fn	sift_rs_un_key_leaf

@@ -2,7 +2,7 @@
 use crate::hooks::{sift_col_numeric_key_fits, xtime_pair};
 use crate::hooks::{sift_store_table_operand_exact, xtime_bound};
 use crate::ile::periodic_text::{sift_agg_text_clause, sift_agg_text_match};
-use crate::ile::safety_pred::initplan_ok;
+use crate::ile::safety::initplan_ok;
 use crate::plan::abi::rewrite::{
     BOOLEAN_EQUAL_OP, CAggPlan, COL_STRAT_LIKE, COL_STRAT_NOT_LIKE, DATEVAL_NOBEGIN, DT_NOBEGIN,
     PVC_RECURSE_PLACEHOLDERS, RELOPT_BASEREL, REWRITE_TAG_ALT_SUBPLAN as TAG_ALT_SUBPLAN,
@@ -55,7 +55,7 @@ fn stable_op_rs(n: *mut PgNode) -> Result<bool, SiftError> {
         && throwing::volatile(n)? == 0
         && throwing::subplans(n)? == 0
         && throwing::returns_set(n)? == 0
-        && !crate::ile::safety_pred::node_has_extern_param_impl(n)?)
+        && !crate::ile::safety::node_has_extern_param_impl(n)?)
 }
 pub fn idx_var_rs(e: *mut PgNode, col: i32) -> Result<u64, SiftError> {
     let att = if tag_of(e) == TAG_VAR {
@@ -285,12 +285,8 @@ fn ql_ext_tail(
                 let rf = nodes::restriction(b);
                 let rf0 = crate::pg::node_ptr(rf[0]);
                 let pc = (rf[1] & 1) != 0;
-                let rs = !pc
-                    && crate::ile::safety_pred::planned_expr_may_raise_after_impl(
-                        ap.root,
-                        rf0.cast(),
-                        ptr::null_mut(),
-                    )?;
+                let rs =
+                    !pc && crate::ile::safety::planned_expr_may_raise_after_impl(ap.root, rf0.cast(), ptr::null_mut())?;
                 let ct = tag_of(rf0);
                 let ar = if ct == TAG_OPER_EXPR {
                     read::op_args(rf0).cast::<PgList>()
@@ -403,7 +399,7 @@ fn ql_ext_tail(
                     let hd = ap.is_table
                         && is_u
                         && throwing::subplans(b_p)? == 0
-                        && !crate::ile::safety_pred::has_any_param_impl(b_p.cast())?;
+                        && !crate::ile::safety::has_any_param_impl(b_p.cast())?;
                     let tjson = !ap.ops.is_null() && ((nodes::features(ap.ops.cast())[0] >> 2) & 1) != 0;
                     let skip =
                         c == 4 || hd || (ap.is_table && !tjson) || crate::plan::cte::cols::plan_unnest_keys_rs(a_p)?;
@@ -701,7 +697,7 @@ pub fn ql_ext_dispatch(
         }
         911 => {
             if c == 2 {
-                out[0] = u64::from(crate::ile::safety_pred::planned_expr_may_raise_after_impl(
+                out[0] = u64::from(crate::ile::safety::planned_expr_may_raise_after_impl(
                     a_p.cast(),
                     b_p.cast(),
                     ptr::null_mut(),
@@ -750,9 +746,7 @@ pub fn ql_ext_dispatch(
             ap.spec.vqual_ordered = false;
             ap.spec.vqual_prune_n = 0;
             ap.batch_quals = ptr::null_mut();
-            if gt
-                && crate::ile::safety_pred::planned_expr_may_raise_after_impl(root.cast(), cl.cast(), ptr::null_mut())?
-            {
+            if gt && crate::ile::safety::planned_expr_may_raise_after_impl(root.cast(), cl.cast(), ptr::null_mut())? {
                 ap.why = AGG_REFUSE_WHERE;
             } else {
                 let ord = invoke::ptr_ptr_ptr(sift_agg_quals_in_order as *mut PgNode, root.cast(), bri)?;

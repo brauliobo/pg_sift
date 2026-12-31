@@ -1,4 +1,5 @@
 use crate::plan::node::ca::*;
+use core::ffi::c_char;
 use sift_abi::PgNode;
 sift_pg_base::pg_extern! {
     pub(super) fn sift_ca_tell(num0: *mut i64, arg0: *mut PgNode, index0: *mut i32) -> SiftStatus;
@@ -31,7 +32,7 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_ca_covers(flag0: *mut bool, arg0: *mut PgNode, oid1: u32);
     pub(super) fn sift_ca_relation(flag0: *mut bool, arg0: *mut *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode, arg3: *mut *mut PgNode, oid0: *mut u32, oid1: *mut u32, oid2: *mut u32, oid3: *mut u32);
     pub(super) fn sift_ca_locator(flag0: *mut bool, arg0: *mut *mut PgNode, arg1: *mut PgNode, arg2: *mut PgNode, oid0: u32, oid1: u32, oid2: *mut u32);
-    pub(super) fn sift_ca_procedure(flag0: *mut bool, flag1: *mut bool, flag2: *mut bool, flag3: *mut bool, flag4: bool, arg0: *mut *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut PgNode, arg3: *mut PgNode, index0: *mut i32, oid0: *mut u32, oid1: *mut u32, oid2: *mut u32, oid3: u32, oid4: u32, input_b2: bool);
+    pub(super) fn sift_ca_procedure(oid: u32, name: *mut *mut c_char, source: *mut *mut c_char, result: *mut u32, volatility: *mut i32, gives_set: *mut bool);
     pub(super) fn sift_ca_index(flag0: *mut bool, flag1: *mut bool, flag2: *mut bool, flag3: *mut bool, arg0: *mut PgNode, index0: *mut i32, index1: *mut i32, index2: *mut i32, oid0: *mut u32, oid1: *mut u32, oid2: *mut u32, input_b4: bool, input_w1: u32);
     pub(super) fn sift_ca_attribute(flag0: *mut bool, index0: i32, oid1: u32);
     pub(super) fn sift_ca_column(flag0: *mut bool, flag1: *mut bool, flag2: *mut bool, arg0: *mut *mut PgNode, arg1: *mut *mut PgNode, arg2: *mut *mut PgNode, index0: i32, oid0: *mut u32, oid1: *mut u32, oid2: *mut u32, oid3: *mut u32, oid4: *mut u32, input_w2: u32, input_w3: u32, input_w4: u32, input_w5: u32);

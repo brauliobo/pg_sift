@@ -185,7 +185,7 @@ pub fn scope_shape_why_rs(
                 if pg::ast_subplans(rii.clause.cast())? != 0 {
                     return Ok(sift_rs_f6_scope_shape_reason(5));
                 }
-                if crate::ile::safety_pred::node_may_raise_impl(rii.clause.cast())? {
+                if crate::ile::safety::node_may_raise_impl(rii.clause.cast())? {
                     return Ok(sift_rs_f6_scope_shape_reason(5));
                 }
             }

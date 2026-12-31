@@ -427,7 +427,7 @@ fn asked_walk(n: *mut sift_abi::PgNode, asked: &mut i32) -> Result<bool, SiftErr
     }
     if tag == TAG_SUBLINK {
         let mi = query::node_fields::sublink(n);
-        if mi.kind != EXPR_SUBLINK || !crate::ile::safety_pred::query_one_row_impl(mi.query)? {
+        if mi.kind != EXPR_SUBLINK || !crate::ile::safety::query_one_row_impl(mi.query)? {
             return Ok(true);
         }
         *asked += 1;
@@ -450,7 +450,7 @@ fn same_for_every_row(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     {
         return Ok(false);
     }
-    Ok(!crate::ile::safety_pred::node_may_raise_impl(n)?)
+    Ok(!crate::ile::safety::node_may_raise_impl(n)?)
 }
 fn bounded_column(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if node_tag(n) != TAG_VAR {

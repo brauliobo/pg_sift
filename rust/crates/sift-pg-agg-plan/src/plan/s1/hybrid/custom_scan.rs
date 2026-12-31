@@ -1,5 +1,5 @@
 use super::*;
-use crate::ile::{host_spec, safety_pred, unique_key};
+use crate::ile::{host_spec, safety, unique_key};
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length, list_node};
 use crate::plan::host::inlines::scalar_array;
 use crate::plan::host::snapshot;
@@ -168,7 +168,7 @@ pub fn query_has_extern_param(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), S
     let mut out = [0u64; 4];
 
     out[0] = {
-        out[1] = u64::from(safety_pred::query_has_extern_param_impl(a0)?);
+        out[1] = u64::from(safety::query_has_extern_param_impl(a0)?);
         let g6 = snapshot::path_settings();
         let ct = fd_get(a0, FD_QUERY_COMMANDTYPE);
         let hsl = fd_get(a0, FD_QUERY_HASSUBLINKS);

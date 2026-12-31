@@ -29,7 +29,6 @@
 7	fn	push_back
 8	struct	CDvGranEntry
 8	struct	CPreaggGroupHdrV2
-17	struct	CSiftMaintCleanStamp
 7	struct	RemoteIdxEntry
 15	struct	RemotePartHeader
 7	struct	RemoteRange

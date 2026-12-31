@@ -1062,11 +1062,14 @@ impl NodeTag {
     pub const T_CoalesceExpr: NodeTag = NodeTag(38);
     pub const T_MinMaxExpr: NodeTag = NodeTag(39);
     pub const T_SQLValueFunction: NodeTag = NodeTag(40);
+    pub const T_XmlExpr: NodeTag = NodeTag(41);
+    pub const T_JsonConstructorExpr: NodeTag = NodeTag(45);
     pub const T_JsonIsPredicate: NodeTag = NodeTag(46);
     pub const T_JsonExpr: NodeTag = NodeTag(48);
     pub const T_NullTest: NodeTag = NodeTag(52);
     pub const T_BooleanTest: NodeTag = NodeTag(53);
     pub const T_CoerceToDomain: NodeTag = NodeTag(55);
+    pub const T_NextValueExpr: NodeTag = NodeTag(59);
     pub const T_TargetEntry: NodeTag = NodeTag(62);
     pub const T_RangeTblRef: NodeTag = NodeTag(63);
     pub const T_JoinExpr: NodeTag = NodeTag(64);
@@ -2445,6 +2448,48 @@ pub struct SQLValueFunction {
     pub typmod: int32,
     pub location: ParseLoc,
 }
+impl XmlExprOp {}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct XmlExprOp(pub ::core::ffi::c_uint);
+impl XmlOptionType {}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct XmlOptionType(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct XmlExpr {
+    pub xpr: Expr,
+    pub op: XmlExprOp,
+    pub name: *mut ::core::ffi::c_char,
+    pub named_args: *mut List,
+    pub arg_names: *mut List,
+    pub args: *mut List,
+    pub xmloption: XmlOptionType,
+    pub indent: bool,
+    pub type_: Oid,
+    pub typmod: int32,
+    pub location: ParseLoc,
+}
+impl JsonConstructorType {}
+#[repr(transparent)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
+pub struct JsonConstructorType(pub ::core::ffi::c_uint);
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct JsonConstructorExpr {
+    pub xpr: Expr,
+    pub type_: JsonConstructorType,
+    pub args: *mut List,
+    pub func: *mut Expr,
+    pub coercion: *mut Expr,
+    pub returning: *mut JsonReturning,
+    pub orig_query: *mut Node,
+    pub format: *mut JsonFormat,
+    pub absent_on_null: bool,
+    pub unique: bool,
+    pub location: ParseLoc,
+}
 impl JsonValueType {}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
@@ -2534,6 +2579,13 @@ pub struct CoerceToDomain {
     pub resultcollid: Oid,
     pub coercionformat: CoercionForm,
     pub location: ParseLoc,
+}
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct NextValueExpr {
+    pub xpr: Expr,
+    pub seqid: Oid,
+    pub typeId: Oid,
 }
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
@@ -7275,6 +7327,12 @@ unsafe extern "C-unwind" {
         context: *mut ::core::ffi::c_void,
         flags: ::core::ffi::c_int,
     ) -> *mut Query;
+    pub fn range_table_entry_walker_impl(
+        rte: *mut RangeTblEntry,
+        walker: tree_walker_callback,
+        context: *mut ::core::ffi::c_void,
+        flags: ::core::ffi::c_int,
+    ) -> bool;
     pub fn planstate_tree_walker_impl(
         planstate: *mut PlanState,
         walker: planstate_tree_walker_callback,
@@ -8215,6 +8273,7 @@ pub const ExclusiveLock: i32 = 7;
 pub const FLOAT4OID: Oid = 700;
 pub const FLOAT8ARRAYOID: Oid = 1022;
 pub const FLOAT8OID: Oid = 701;
+pub const FRAMEOPTION_RANGE: i32 = 2;
 pub const FUNC_MAX_ARGS: i32 = 100;
 pub const F_COUNT_: Oid = 2803;
 pub const F_COUNT_ANY: Oid = 2147;
@@ -8522,11 +8581,14 @@ layout!(RowCompareExpr, 48, 8, [xpr 0, cmptype 4, opnos 8, opfamilies 16, inputc
 layout!(CoalesceExpr, 32, 8, [xpr 0, coalescetype 4, coalescecollid 8, args 16, location 24]);
 layout!(MinMaxExpr, 40, 8, [xpr 0, minmaxtype 4, minmaxcollid 8, inputcollid 12, op 16, args 24, location 32]);
 layout!(SQLValueFunction, 20, 4, [xpr 0, op 4, type_ 8, typmod 12, location 16]);
+layout!(XmlExpr, 64, 8, [xpr 0, op 4, name 8, named_args 16, arg_names 24, args 32, xmloption 40, indent 44, type_ 48, typmod 52, location 56]);
+layout!(JsonConstructorExpr, 64, 8, [xpr 0, type_ 4, args 8, func 16, coercion 24, returning 32, orig_query 40, format 48, absent_on_null 56, unique 57, location 60]);
 layout!(JsonIsPredicate, 40, 8, [type_ 0, expr 8, format 16, item_type 24, unique_keys 28, exprBaseType 32, location 36]);
 layout!(JsonExpr, 104, 8, [xpr 0, op 4, column_name 8, formatted_expr 16, format 24, path_spec 32, returning 40, passing_names 48, passing_values 56, on_empty 64, on_error 72, use_io_coercion 80, use_json_coercion 81, wrapper 84, omit_quotes 88, collation 92, location 96]);
 layout!(NullTest, 32, 8, [xpr 0, arg 8, nulltesttype 16, argisrow 20, location 24]);
 layout!(BooleanTest, 24, 8, [xpr 0, arg 8, booltesttype 16, location 20]);
 layout!(CoerceToDomain, 40, 8, [xpr 0, arg 8, resulttype 16, resulttypmod 20, resultcollid 24, coercionformat 28, location 32]);
+layout!(NextValueExpr, 12, 4, [xpr 0, seqid 4, typeId 8]);
 layout!(TargetEntry, 48, 8, [xpr 0, expr 8, resno 16, resname 24, ressortgroupref 32, resorigtbl 36, resorigcol 40, resjunk 42]);
 layout!(RangeTblRef, 8, 4, [type_ 0, rtindex 4]);
 layout!(JoinExpr, 72, 8, [type_ 0, jointype 4, isNatural 8, larg 16, rarg 24, usingClause 32, join_using_alias 40, quals 48, alias 56, rtindex 64]);
@@ -8749,7 +8811,7 @@ layout!(EstimationInfo, 4, 4, [flags 0]);
 layout!(VariableStatData, 48, 8, [var 0, rel 8, statsTuple 16, freefunc 24, vartype 32, atttype 36, atttypmod 40, isunique 44, acl_ok 45]);
 layout!(SortSupportData, 64, 8, [ssup_cxt 0, ssup_collation 8, ssup_reverse 12, ssup_nulls_first 13, ssup_attno 14, ssup_extra 16, comparator 24, abbreviate 32, abbrev_converter 40, abbrev_abort 48, abbrev_full_comparator 56]);
 layout!(SortCoordinateData, 16, 8, [isWorker 0, nParticipants 4, sharedsort 8]);
-nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UniquePath T_UniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
+nodes!(List T_List, Alias T_Alias, RangeVar T_RangeVar, TableFunc T_TableFunc, Var T_Var, Const T_Const, Param T_Param, Aggref T_Aggref, GroupingFunc T_GroupingFunc, WindowFunc T_WindowFunc, WindowFuncRunCondition T_WindowFuncRunCondition, SubscriptingRef T_SubscriptingRef, FuncExpr T_FuncExpr, OpExpr T_OpExpr, ScalarArrayOpExpr T_ScalarArrayOpExpr, BoolExpr T_BoolExpr, SubLink T_SubLink, SubPlan T_SubPlan, AlternativeSubPlan T_AlternativeSubPlan, FieldSelect T_FieldSelect, RelabelType T_RelabelType, CoerceViaIO T_CoerceViaIO, CollateExpr T_CollateExpr, CaseExpr T_CaseExpr, CaseWhen T_CaseWhen, CaseTestExpr T_CaseTestExpr, ArrayExpr T_ArrayExpr, RowExpr T_RowExpr, RowCompareExpr T_RowCompareExpr, CoalesceExpr T_CoalesceExpr, MinMaxExpr T_MinMaxExpr, SQLValueFunction T_SQLValueFunction, XmlExpr T_XmlExpr, JsonConstructorExpr T_JsonConstructorExpr, JsonIsPredicate T_JsonIsPredicate, JsonExpr T_JsonExpr, NullTest T_NullTest, BooleanTest T_BooleanTest, CoerceToDomain T_CoerceToDomain, NextValueExpr T_NextValueExpr, TargetEntry T_TargetEntry, RangeTblRef T_RangeTblRef, JoinExpr T_JoinExpr, FromExpr T_FromExpr, Query T_Query, TypeName T_TypeName, DefElem T_DefElem, RangeTblEntry T_RangeTblEntry, RTEPermissionInfo T_RTEPermissionInfo, RangeTblFunction T_RangeTblFunction, TableSampleClause T_TableSampleClause, SortGroupClause T_SortGroupClause, WindowClause T_WindowClause, CommonTableExpr T_CommonTableExpr, SetOperationStmt T_SetOperationStmt, AlterTableStmt T_AlterTableStmt, CreateTrigStmt T_CreateTrigStmt, DropStmt T_DropStmt, IndexStmt T_IndexStmt, ReindexStmt T_ReindexStmt, PlannerGlobal T_PlannerGlobal, PlannerInfo T_PlannerInfo, RelOptInfo T_RelOptInfo, IndexOptInfo T_IndexOptInfo, JoinDomain T_JoinDomain, EquivalenceClass T_EquivalenceClass, EquivalenceMember T_EquivalenceMember, PathKey T_PathKey, PathTarget T_PathTarget, ParamPathInfo T_ParamPathInfo, Path T_Path, IndexPath T_IndexPath, BitmapHeapPath T_BitmapHeapPath, BitmapAndPath T_BitmapAndPath, BitmapOrPath T_BitmapOrPath, TidPath T_TidPath, TidRangePath T_TidRangePath, SubqueryScanPath T_SubqueryScanPath, ForeignPath T_ForeignPath, CustomPath T_CustomPath, AppendPath T_AppendPath, MergeAppendPath T_MergeAppendPath, GroupResultPath T_GroupResultPath, MaterialPath T_MaterialPath, MemoizePath T_MemoizePath, GatherPath T_GatherPath, GatherMergePath T_GatherMergePath, NestPath T_NestPath, MergePath T_MergePath, HashPath T_HashPath, ProjectionPath T_ProjectionPath, ProjectSetPath T_ProjectSetPath, SortPath T_SortPath, IncrementalSortPath T_IncrementalSortPath, GroupPath T_GroupPath, UniquePath T_UniquePath, AggPath T_AggPath, GroupingSetsPath T_GroupingSetsPath, MinMaxAggPath T_MinMaxAggPath, WindowAggPath T_WindowAggPath, SetOpPath T_SetOpPath, RecursiveUnionPath T_RecursiveUnionPath, LockRowsPath T_LockRowsPath, ModifyTablePath T_ModifyTablePath, LimitPath T_LimitPath, RestrictInfo T_RestrictInfo, PlaceHolderVar T_PlaceHolderVar, SpecialJoinInfo T_SpecialJoinInfo, AppendRelInfo T_AppendRelInfo, PlaceHolderInfo T_PlaceHolderInfo, PlannedStmt T_PlannedStmt, Result T_Result, ModifyTable T_ModifyTable, Append T_Append, MergeAppend T_MergeAppend, SeqScan T_SeqScan, SampleScan T_SampleScan, IndexScan T_IndexScan, IndexOnlyScan T_IndexOnlyScan, BitmapIndexScan T_BitmapIndexScan, BitmapHeapScan T_BitmapHeapScan, TidScan T_TidScan, SubqueryScan T_SubqueryScan, FunctionScan T_FunctionScan, ValuesScan T_ValuesScan, TableFuncScan T_TableFuncScan, CteScan T_CteScan, CustomScan T_CustomScan, NestLoop T_NestLoop, NestLoopParam T_NestLoopParam, MergeJoin T_MergeJoin, HashJoin T_HashJoin, Sort T_Sort, Group T_Group, Agg T_Agg, Unique T_Unique, Gather T_Gather, Hash T_Hash, SetOp T_SetOp, Limit T_Limit, PartitionPruneInfo T_PartitionPruneInfo, ExprState T_ExprState, IndexInfo T_IndexInfo, ExprContext T_ExprContext, ReturnSetInfo T_ReturnSetInfo, EState T_EState, ScanState T_ScanState, SampleScanState T_SampleScanState, SubqueryScanState T_SubqueryScanState, CustomScanState T_CustomScanState, IndexAmRoutine T_IndexAmRoutine, TableAmRoutine T_TableAmRoutine, TupleTableSlot T_TupleTableSlot, Bitmapset T_Bitmapset, Integer T_Integer, Float T_Float, Boolean T_Boolean, String T_String, BitString T_BitString, TIDBitmap T_TIDBitmap);
 #[macro_export]
 macro_rules! node_tags { ($go:ident) => { $go! {
 Expr: 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 45 | 48 | 52 | 53 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 321;
@@ -8792,11 +8854,14 @@ RowCompareExpr: 37;
 CoalesceExpr: 38;
 MinMaxExpr: 39;
 SQLValueFunction: 40;
+XmlExpr: 41;
+JsonConstructorExpr: 45;
 JsonIsPredicate: 46;
 JsonExpr: 48;
 NullTest: 52;
 BooleanTest: 53;
 CoerceToDomain: 55;
+NextValueExpr: 59;
 TargetEntry: 62;
 RangeTblRef: 63;
 JoinExpr: 64;
@@ -8950,11 +9015,14 @@ RowCompareExpr { base(Expr) xpr = xpr; value($crate::pg::CompareType) cmptype = 
 CoalesceExpr { base(Expr) xpr = xpr; value($crate::pg::Oid) coalescetype = coalescetype; value($crate::pg::Oid) coalescecollid = coalescecollid; list args = args; value($crate::pg::ParseLoc) location = location; }
 MinMaxExpr { base(Expr) xpr = xpr; value($crate::pg::Oid) minmaxtype = minmaxtype; value($crate::pg::Oid) minmaxcollid = minmaxcollid; value($crate::pg::Oid) inputcollid = inputcollid; value($crate::pg::MinMaxOp) op = op; list args = args; value($crate::pg::ParseLoc) location = location; }
 SQLValueFunction { base(Expr) xpr = xpr; value($crate::pg::SQLValueFunctionOp) op = op; value($crate::pg::int32) typmod = typmod; value($crate::pg::ParseLoc) location = location; }
+XmlExpr { base(Expr) xpr = xpr; value($crate::pg::XmlExprOp) op = op; text name = name; list named_args = named_args; list arg_names = arg_names; list args = args; value($crate::pg::XmlOptionType) xmloption = xmloption; value(bool) indent = indent; value($crate::pg::int32) typmod = typmod; value($crate::pg::ParseLoc) location = location; }
+JsonConstructorExpr { base(Expr) xpr = xpr; list args = args; node(Expr) func = func; node(Expr) coercion = coercion; value(*mut $crate::pg::JsonReturning) returning = returning; node(Node) orig_query = orig_query; value(*mut $crate::pg::JsonFormat) format = format; value(bool) absent_on_null = absent_on_null; value(bool) unique = unique; value($crate::pg::ParseLoc) location = location; }
 JsonIsPredicate { node(Node) expr = expr; value(*mut $crate::pg::JsonFormat) format = format; value($crate::pg::JsonValueType) item_type = item_type; value(bool) unique_keys = unique_keys; value($crate::pg::Oid) expr_base_type = exprBaseType; value($crate::pg::ParseLoc) location = location; }
 JsonExpr { base(Expr) xpr = xpr; value($crate::pg::JsonExprOp) op = op; text column_name = column_name; node(Node) formatted_expr = formatted_expr; value(*mut $crate::pg::JsonFormat) format = format; node(Node) path_spec = path_spec; value(*mut $crate::pg::JsonReturning) returning = returning; list passing_names = passing_names; list passing_values = passing_values; value(*mut $crate::pg::JsonBehavior) on_empty = on_empty; value(*mut $crate::pg::JsonBehavior) on_error = on_error; value(bool) use_io_coercion = use_io_coercion; value(bool) use_json_coercion = use_json_coercion; value($crate::pg::JsonWrapper) wrapper = wrapper; value(bool) omit_quotes = omit_quotes; value($crate::pg::Oid) collation = collation; value($crate::pg::ParseLoc) location = location; }
 NullTest { base(Expr) xpr = xpr; node(Expr) arg = arg; value($crate::pg::NullTestType) nulltesttype = nulltesttype; value(bool) argisrow = argisrow; value($crate::pg::ParseLoc) location = location; }
 BooleanTest { base(Expr) xpr = xpr; node(Expr) arg = arg; value($crate::pg::BoolTestType) booltesttype = booltesttype; value($crate::pg::ParseLoc) location = location; }
 CoerceToDomain { base(Expr) xpr = xpr; node(Expr) arg = arg; value($crate::pg::Oid) resulttype = resulttype; value($crate::pg::int32) resulttypmod = resulttypmod; value($crate::pg::Oid) resultcollid = resultcollid; value($crate::pg::CoercionForm) coercionformat = coercionformat; value($crate::pg::ParseLoc) location = location; }
+NextValueExpr { base(Expr) xpr = xpr; value($crate::pg::Oid) seqid = seqid; value($crate::pg::Oid) type_id = typeId; }
 TargetEntry { base(Expr) xpr = xpr; node(Expr) expr = expr; value($crate::pg::AttrNumber) resno = resno; text resname = resname; value($crate::pg::Index) ressortgroupref = ressortgroupref; value($crate::pg::Oid) resorigtbl = resorigtbl; value($crate::pg::AttrNumber) resorigcol = resorigcol; value(bool) resjunk = resjunk; }
 RangeTblRef { value(::core::ffi::c_int) rtindex = rtindex; }
 JoinExpr { value($crate::pg::JoinType) jointype = jointype; value(bool) is_natural = isNatural; node(Node) larg = larg; node(Node) rarg = rarg; list using_clause = usingClause; node(Alias) join_using_alias = join_using_alias; node(Node) quals = quals; node(Alias) alias = alias; value(::core::ffi::c_int) rtindex = rtindex; }

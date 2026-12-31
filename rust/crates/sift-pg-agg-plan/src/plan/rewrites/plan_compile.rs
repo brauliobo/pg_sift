@@ -3,7 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::ile::{safety_pred, util};
+use crate::ile::{safety, util};
 use crate::plan::cte::{cols_api, leaf};
 use crate::plan::host::rewrite::{catalog, throwing};
 use crate::plan::host::{fields, invoke};
@@ -392,9 +392,9 @@ pub fn compile_agg_native_impl(p: *mut CAggPlan, agg: *mut sift_abi::PgNode) -> 
             && !agg_kind_distinct(g.kind)
             && unsafe { sift_agg_score_col(p.cast(), (arg).cast(), (&raw mut g.arg).cast()) }.map(u64::from)? != 0;
         let arg_raises = if !ap.root.is_null() {
-            safety_pred::planned_expr_may_raise_impl(ap.root, arg)?
+            safety::planned_expr_may_raise_impl(ap.root, arg)?
         } else {
-            safety_pred::node_may_raise_impl(arg)?
+            safety::node_may_raise_impl(arg)?
         };
         let derived_ok =
             !two && !agg_kind_valued(g.kind) && !(g.fclause != 0 && sift_agg_ext_piped(ap.xseed.cast()) && arg_raises);
@@ -474,7 +474,7 @@ fn compile_agg_gen(p: *mut CAggPlan, a: *mut sift_abi::PgNode) -> Result<bool, S
         && (ap.derive_raises
             || (!ap.xseed.is_null()
                 && !unsafe { (*ap.xseed).jexpr.is_null() }
-                && safety_pred::planned_virtual_opt_impl(ap.root, unsafe { (*ap.xseed).jexpr.cast() }, false)?)
+                && safety::planned_virtual_opt_impl(ap.root, unsafe { (*ap.xseed).jexpr.cast() }, false)?)
             || cols_api::gen_raises_rs(ap.spec.gen_written.cast())?);
     if piped_clash {
         return Ok(false);

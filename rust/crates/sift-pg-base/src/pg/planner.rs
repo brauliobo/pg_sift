@@ -21,13 +21,13 @@ pub unsafe fn live<'a, T, U>(object: *const U) -> Result<PgRef<'a, T>, SiftError
     // SAFETY: the caller gives a readable object of this type.
     unsafe { PgRef::from_raw(object.cast()) }.ok_or_else(|| SiftError::invariant("the planner has no such object"))
 }
-fn raw<T>(object: PgRef<'_, T>) -> *mut T {
+pub(super) fn raw<T>(object: PgRef<'_, T>) -> *mut T {
     object.as_ptr()
 }
-fn raw_node(node: Option<PgRef<'_, Node>>) -> *mut sys::Node {
+pub(super) fn raw_node(node: Option<PgRef<'_, Node>>) -> *mut sys::Node {
     node.map_or(ptr::null_mut(), |node| raw(node).cast())
 }
-fn raw_list(list: Clauses<'_>) -> *mut sys::List {
+pub(super) fn raw_list(list: Clauses<'_>) -> *mut sys::List {
     list.as_ptr().cast()
 }
 

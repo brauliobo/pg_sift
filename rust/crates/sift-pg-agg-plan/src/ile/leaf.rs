@@ -3,7 +3,7 @@ use core::ptr;
 pub(super) use native::current as current_context;
 pub(super) use native::relkind as relation_kind;
 pub(super) use native::skip_join_aliases as skip_aliases;
-pub(super) use native::{examine_rtes, levels_up, nulling_rels, skip_subqueries};
+pub(super) use native::{examine_rtes, nulling_rels};
 pub(super) use native::{opcode as operator_function, opfamily_member as family_member};
 use sift_abi::PgList;
 use sift_host::SiftError;
@@ -18,9 +18,6 @@ macro_rules! ile_leaves {
     )*};
 }
 ile_leaves! {
-    check_stack() -> Result<u64, SiftError> => native::expression(ptr::null_mut(), 4, 0);
-    list_pair(first: *const sift_abi::PgNode, second: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::expression(first.cast_mut(), 13, second.cast_mut());
-    function_collation(expr: *mut sift_abi::PgNode) -> Result<u64, SiftError> => native::expression(expr, 18, 0);
     bitmap_subset(left: *mut sift_abi::PgNode, right: u64) -> Result<u64, SiftError> => native::expression(left, 7, right);
     localize_var(var: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::rebase_var((var.cast_mut()) as usize as u64);
     change_vars(node: *const sift_abi::PgNode, old: u64, new: u64) -> Result<u64, SiftError> => native::change(node.cast_mut(), 0, old, new);
@@ -42,7 +39,7 @@ ile_leaves! {
     attributes(oid: u32, buffer: *const sift_abi::PgNode, capacity: u64) -> Result<u64, SiftError> => native::record_types(u64::from(oid), buffer as *mut _, capacity);
     family_proc(family: u64, left: u64, right: u64, proc_id: u64) -> Result<u64, SiftError> => native::operators(4, family, left, right, proc_id);
     volatility(function: u32) -> Result<u64, SiftError> => native::catalog_check(4, u64::from(function));
-    row_security(relation: u64, owner: u64) -> Result<u64, SiftError> => native::rls(0, relation, owner);
+    row_security(relation: u64, owner: u64) -> Result<u64, SiftError> => native::rls(relation, owner);
     access_method(oid: u64) -> Result<u64, SiftError> => native::relation(9, oid, 0);
     close_relation(relation: *const sift_abi::PgNode) -> Result<u64, SiftError> => native::relation(1, relation.cast_mut(), 0);
     check_constraints(rte: u64) -> Result<u64, SiftError> => native::relation(16, rte, 0);

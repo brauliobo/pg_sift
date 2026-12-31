@@ -171,64 +171,34 @@ pub fn locator(op: u32, ioid: u32, mut a0: Ptr, a1: Ptr, a2: Ptr) -> Result<(boo
     }
     Ok((ok, o2))
 }
-pub fn procedure_meta(fid: u32) -> Result<(Ptr, Ptr, u32, i32, bool, bool), SiftError> {
-    let (mut f0, mut f1, mut f2, mut f3, mut i0, mut o0, mut o1, mut o2) = (false, false, false, false, 0, 0, fid, 0);
-    let (mut a0, mut a1) = (NULL, NULL);
-    unsafe {
-        sift_pg_base::host_result!(sift_ca_procedure(
-            &raw mut f0,
-            &raw mut f1,
-            &raw mut f2,
-            &raw mut f3,
-            false,
-            (&raw mut a0).cast(),
-            (&raw mut a1).cast(),
-            NULL,
-            NULL,
-            &raw mut i0,
-            &raw mut o0,
-            &raw mut o1,
-            &raw mut o2,
-            0,
-            0,
-            false
-        ))?;
-    }
-    Ok((a0, a1, o2, i0, f0, f1))
+#[derive(Debug)]
+pub struct Procedure {
+    pub name: String,
+    pub source: String,
+    pub result: u32,
+    pub volatility: u8,
+    pub gives_set: bool,
 }
-#[allow(clippy::too_many_arguments)]
-pub fn procedure_quals(
-    fid: u32,
-    result: u32,
-    coll: u32,
-    mut args: Ptr,
-    mut quals: Ptr,
-    rtable: Ptr,
-    queries: Ptr,
-    ignore_bc: bool,
-) -> Result<bool, SiftError> {
-    let (mut f0, mut f1, mut f2, mut f3, mut i0, mut o0, mut o1, mut o2) = (false, false, true, false, 0, 0, fid, 0);
+pub fn procedure(oid: u32) -> Result<Procedure, SiftError> {
+    let (mut name, mut source) = (core::ptr::null_mut(), core::ptr::null_mut());
+    let (mut result, mut volatility, mut gives_set) = (0, 0, false);
+    // SAFETY: the call takes any OID, and gives two new strings.
     unsafe {
         sift_pg_base::host_result!(sift_ca_procedure(
-            &raw mut f0,
-            &raw mut f1,
-            &raw mut f2,
-            &raw mut f3,
-            ignore_bc,
-            (&raw mut args).cast(),
-            (&raw mut quals).cast(),
-            rtable.cast(),
-            queries.cast(),
-            &raw mut i0,
-            &raw mut o0,
-            &raw mut o1,
-            &raw mut o2,
-            result,
-            coll,
-            true
+            oid,
+            &raw mut name,
+            &raw mut source,
+            &raw mut result,
+            &raw mut volatility,
+            &raw mut gives_set
         ))?;
+        let [name, source] = [name, source].map(|text| {
+            let owned = sift_pg_base::guard::cstr_or_empty(text.cast_const()).to_owned();
+            super::super::pg_free(text.cast());
+            owned
+        });
+        Ok(Procedure { name, source, result, volatility: volatility as u8, gives_set })
     }
-    Ok(f3)
 }
 pub fn index_meta(
     indexid: u32,

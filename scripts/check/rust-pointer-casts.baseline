@@ -31,8 +31,6 @@ rust/crates/sift-pg-agg-plan/src/ile/lat_memo.rs	1
 rust/crates/sift-pg-agg-plan/src/ile/leaf.rs	1
 rust/crates/sift-pg-agg-plan/src/ile/periodic_text.rs	2
 rust/crates/sift-pg-agg-plan/src/ile/pg.rs	1
-rust/crates/sift-pg-agg-plan/src/ile/safety.rs	1
-rust/crates/sift-pg-agg-plan/src/ile/safety_host.rs	1
 rust/crates/sift-pg-agg-plan/src/pg.rs	1
 rust/crates/sift-pg-agg-plan/src/plan/bridge/ast_helpers.rs	9
 rust/crates/sift-pg-agg-plan/src/plan/bridge/ir.rs	25

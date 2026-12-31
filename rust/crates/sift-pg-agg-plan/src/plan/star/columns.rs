@@ -1,6 +1,6 @@
 use crate::abi::consts::SIFT_AGG_SCALE_DATUM;
 use crate::hooks::pg_fields;
-use crate::ile::safety_pred::{self, initplan_ok_impl, subplan_ok_impl};
+use crate::ile::safety::{self, initplan_ok_impl, subplan_ok_impl};
 use crate::plan::abi::rewrite::{CAggPlan, CSiftAggCompileSnap, zero_col};
 use crate::plan::consts::{
     PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_ATTR, SAGG_SRC_DIM, SIFT_AGG_JOINED_DIM, TAG_AGGREF, TAG_PARAM, TAG_PHV,
@@ -166,7 +166,7 @@ fn hoisted_column(p: &mut CAggPlan, e: Node, key: bool) -> Result<Option<CSiftAg
     let Some(resolved) = hoist(root.cast(), placeholder_above_join(e)?)? else {
         return Ok(None);
     };
-    if safety_pred::planned_expr_may_raise_impl(root, resolved)? {
+    if safety::planned_expr_may_raise_impl(root, resolved)? {
         return Ok(None);
     }
     let vars = ast::var_clause(resolved, PVC_RECURSE_PLACEHOLDERS)?;
@@ -233,11 +233,7 @@ fn add_payload(p: &mut CAggPlan, d: usize, attno: i16, typid: u32, varno: u32, e
 }
 
 fn joined_expr_may_raise(p: &CAggPlan, e: Node) -> Result<bool, SiftError> {
-    if p.root.is_null() {
-        safety_pred::node_may_raise_impl(e)
-    } else {
-        safety_pred::planned_virtual_opt_impl(p.root, e, false)
-    }
+    if p.root.is_null() { safety::node_may_raise_impl(e) } else { safety::planned_virtual_opt_impl(p.root, e, false) }
 }
 
 pub(crate) fn joined_column(p: &mut CAggPlan, e: Node, key: bool) -> Result<Option<CSiftAggCol>, SiftError> {

@@ -30,7 +30,6 @@
 #include "core/ffi.h"
 #include "core/runtime.h"
 #include "postgres/callbacks/ast.h"
-static bool ile_list_child(Node *n, List **out) { return n != NULL ? ((*out = lappend(*out, n)), false) : false; }
 static uint64 ile_make_expression(uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 arg6, uint64 arg7, uint64 arg8, uint64 *o) {
 	if (arg1 <= 4)
 		return arg1 == 0 ? U(XMK(CaseExpr, .casetype = (Oid)arg4, .casecollid = (Oid)arg5,
@@ -144,64 +143,17 @@ SiftStatus sift_ile_parameter(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3
 						.paramtypmod = (int32)arg3, .paramcollid = (Oid)arg4, .location = -1)));
 	); }
 SiftStatus sift_ile_expression(void *arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) {
-	SiftStatus status;
-
-	if ((arg1 == 0 && P(OpExpr, arg0)->opfuncid != InvalidOid) ||
-		(arg1 == 1 && P(ScalarArrayOpExpr, arg0)->opfuncid != InvalidOid) ||
-		(arg1 == 11 && arg0 == 0) || (arg1 == 4 && !stack_is_too_deep()))
-	{
-		out[0] = arg1 == 0 ? p4(out, P(OpExpr, arg0)->opfuncid, P(OpExpr, arg0)->opresulttype, P(OpExpr, arg0)->opcollid, P(OpExpr, arg0)->inputcollid)
-			: arg1 == 1 ? p3(out, P(ScalarArrayOpExpr, arg0)->opfuncid, P(ScalarArrayOpExpr, arg0)->inputcollid, U(P(ScalarArrayOpExpr, arg0)->args))
-			: 0;
-		return SIFT_STATUS_OK;
-	}
-	if (arg1 >= 5 && arg1 != 11 && arg1 != 12 && arg1 != 13) {
-		out[0] = arg1 == 5 ? IsInParallelMode()
-			: arg1 == 6 ? IsTransactionState()
+	if (arg1 != 2 && arg1 != 13) {
+		out[0] = arg1 == 6 ? IsTransactionState()
 			: arg1 == 7 ? bms_is_subset(P(const Bitmapset, arg0), P(const Bitmapset, arg2))
 			: arg1 == 8 ? bms_is_empty(P(const Bitmapset, arg0))
 			: arg1 == 9 ? list_member_int(P(const List, arg0), (int) arg2)
-			: arg1 == 10 ? list_nth_oid(P(const List, arg0), (int) arg2)
 			: arg1 == 14 ? is_andclause(P(const void, arg0))
-			: arg1 == 15 ? U(get_tle_by_resno(P(List, arg0), (AttrNumber) arg2))
-			: arg1 == 16 ? U(P(const RangeTblEntry, arg0)->securityQuals)
-			: arg1 == 17 ? P(const FuncExpr, arg0)->funcvariadic
-			: P(const FuncExpr, arg0)->funccollid;
+			: U(get_tle_by_resno(P(List, arg0), (AttrNumber) arg2));
 		return SIFT_STATUS_OK;
 	}
-	SIFT_HOST_TRY(err, status) {
-		if (arg1 == 0) {
-			OpExpr *op = P(OpExpr, arg0);
-			set_opfuncid(op);
-			out[0] = p4(out, op->opfuncid, op->opresulttype, op->opcollid, op->inputcollid);
-		} else if (arg1 == 1) {
-			ScalarArrayOpExpr *op = P(ScalarArrayOpExpr, arg0);
-			set_sa_opfuncid(op);
-			out[0] = p3(out, op->opfuncid, op->inputcollid, U(op->args));
-		} else if (arg1 == 4) {
-			check_stack_depth();
-			out[0] = 0;
-		} else if (arg1 == 11) {
-			list_free(P(List, arg0));
-			out[0] = 0;
-		} else {
-			out[0] = arg1 == 2 ? U(eval_const_expressions(NULL, P(Node, arg0)))
-				: arg1 == 3 ? sift_pg_expr_nonstrict(P(Node, arg0))
-				: arg1 == 12 ? U(list_make1(P(void, arg0)))
-				: U(list_make2(P(void, arg0), P(void, arg2)));
-		}
-	}
-	SIFT_HOST_CATCH();
-	return status;
+	SIFT_LEAF_TRY(out[0] = arg1 == 2 ? U(eval_const_expressions(NULL, P(Node, arg0))) : U(list_make2(P(void, arg0), P(void, arg2))););
 }
-SiftStatus sift_ile_query_children(const Query *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Query post = *arg0;
-		List *res = NIL;
-		post.cteList = post.rtable = NIL, post.jointree = NULL, post.setOperations = NULL;
-		out[0] = ((void)query_tree_walker(&post, ile_list_child, &res,
-										  QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES),
-				  U(res));
-	); }
 SiftStatus sift_ile_copy_index(uint64 arg0, uint64 arg2, uint64 arg3, void *arg4, uint64 arg5, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
 			if (arg2 == 3) {
 				RelOptInfo *rel = ile_nd(sizeof(*rel), P(const RelOptInfo, arg0));
@@ -305,18 +257,13 @@ SiftStatus sift_ile_operand(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, 
 			  : arg0 == 4  ? contain_window_function(P(Node, arg1))
 			  : arg0 == 5  ? list_member_ptr(P(const List, arg1), P(const void, arg2))
 			  : arg0 == 6  ? U(list_copy_head(P(const List, arg1), (int)arg2))
-			  : arg0 == 7  ? U(list_copy_tail(P(const List, arg1), (int)arg2))
 			  : arg0 == 8  ? U(list_append_unique(P(List, arg1), P(void, arg2)))
-			  : arg0 == 9  ? U(bms_add_members(P(Bitmapset, arg1), P(const Bitmapset, arg2)))
-			  : arg0 == 10 ? U(bms_union(P(const Bitmapset, arg1), P(const Bitmapset, arg2)))
-			  : arg0 == 11 ? U(bms_difference(P(const Bitmapset, arg1), P(const Bitmapset, arg2)))
 			  : arg0 == 12 ? U(bms_copy(P(const Bitmapset, arg1)))
 			  : arg0 == 13 ? U(get_notclausearg(P(const Expr, arg1)))
 			  : arg0 == 14 ? is_notclause(P(const void, arg1))
 			  : arg0 == 15 ? is_orclause(P(const void, arg1))
 			  : arg0 == 16 ? U(makeNullConst((Oid)arg1, (int32)arg2, (Oid)arg3))
 			  : arg0 == 17 ? U(makeBoolConst(arg1 != 0, arg2 != 0))
-			  : arg0 == 18 ? U(makeAlias(P(const char, arg1), P(List, arg2)))
 			  : arg0 == 19 ? U(makeFromExpr(P(List, arg1), P(Node, arg2)))
 			  : arg0 == 20 ? U(makeVarFromTargetEntry((Index)arg1, P(TargetEntry, arg2)))
 			  : arg0 == 21

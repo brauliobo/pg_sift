@@ -25,7 +25,6 @@ pub use crate::hooks::{sift_agg_has_numeric_paths, sift_mem_alloc};
 #[cfg(feature = "testing")]
 pub use crate::hooks::{sift_mem_assert_within, sift_store_ops_for_oid, sift_store_ops_require, sift_text_bytes_equal};
 pub use crate::ile::bounds_exists::agg_interval_day_bounds;
-pub use crate::ile::call_raises_ops::agg_type_user_compared;
 pub use crate::ile::dim_keys::{sift_agg_dim_join_paths, sift_agg_dim_keys_join, sift_agg_dim_path};
 pub use crate::ile::exists_split::{
     sift_agg_exists_in_stmt, sift_agg_exists_join, sift_agg_exists_join_clause, sift_agg_exists_split,
@@ -37,11 +36,10 @@ pub use crate::ile::jsonb_exact::{sift_agg_test_dim_keys_exact_safe, sift_agg_un
 pub use crate::ile::keys_src::{
     sift_agg_plan_scan_quals, sift_agg_rescan_child, sift_agg_source_enter, sift_agg_table_spec_cost,
 };
+pub use crate::ile::safety::agg_type_user_compared;
+pub use crate::ile::safety::{agg_node_may_raise, agg_node_null_on_null, agg_planned_expr_may_raise, initplan_of};
 pub use crate::ile::safety::{
     agg_planned_qual_may_raise, agg_planned_rinfos_may_raise, agg_query_has_rls, agg_rel_security_ok, agg_sort_raises,
-};
-pub use crate::ile::safety_pred::{
-    agg_node_may_raise, agg_node_null_on_null, agg_planned_expr_may_raise, agg_query_aggs_may_raise, initplan_of,
 };
 pub use crate::ile::unique_key::sift_agg_rel_unique_on;
 pub use crate::ile::util::{
@@ -119,9 +117,9 @@ pub fn tupdesc_attr(td: *mut PgNode, idx: u64) -> Result<[u64; 4], SiftError> {
 
 pub fn node_errors(a: *mut PgNode, b: *mut PgNode, c: u64) -> Result<[u64; 4], SiftError> {
     let value = match c {
-        0 => u64::from(crate::ile::safety_pred::node_may_raise_impl(a)?),
-        1 => u64::from(crate::ile::safety_pred::node_nonstrict_impl(a)?),
-        2 => u64::from(crate::ile::safety_pred::node_null_on_null_impl(a)?),
+        0 => u64::from(crate::ile::safety::node_may_raise_impl(a)?),
+        1 => u64::from(crate::ile::safety::node_nonstrict_impl(a)?),
+        2 => u64::from(crate::ile::safety::node_null_on_null_impl(a)?),
         3 => u64::from(crate::ile::safety::rinfos_may_raise_impl(a.cast())?),
         4 => u64::from(crate::ile::safety::query_has_rls_root_impl(a.cast())?),
         5 => u64::from(crate::ile::safety::root_rte_has_rls_impl(a.cast(), b)?),
@@ -272,10 +270,10 @@ pub fn detoast_range_datum(d: u64) -> Result<*mut PgNode, SiftError> {
     pg::range_value(d)
 }
 pub fn type_user_compared(a: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::call_raises_ops::type_user_compared_impl(a as u32)?))
+    Ok(u64::from(crate::ile::safety::type_user_compared_impl(a as u32)?))
 }
 pub fn btree_pair_user_proc(a: u64, b: u64, value0: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::call_raises_ops::btree_pair_user_proc_impl(a as u32, b as u32, value0 as u32)?))
+    Ok(u64::from(crate::ile::safety::btree_pair_user_proc_impl(a as u32, b as u32, value0 as u32)?))
 }
 pub fn query_sorts_raise(a: u64) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::query_sorts_raise_impl(u2p(a))?))
@@ -310,7 +308,7 @@ pub fn call_short_mutator(a: &mut [*mut PgNode; 5]) -> Result<*mut PgNode, SiftE
     }?)
 }
 pub fn planned_qual_may_raise(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety_pred::planned_expr_may_raise_after_impl(
+    Ok(u64::from(crate::ile::safety::planned_expr_may_raise_after_impl(
         a.cast(),
         crate::pg::node_ptr(b),
         ptr::null_mut(),
@@ -323,7 +321,7 @@ pub fn planned_support_call_may_raise(
     value1: u64,
     value2: u64,
 ) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety_pred::planned_support_call_may_raise_impl(
+    Ok(u64::from(crate::ile::safety::planned_support_call_may_raise_impl(
         a.cast(),
         b as u32,
         value0,
@@ -332,17 +330,17 @@ pub fn planned_support_call_may_raise(
     )?))
 }
 pub fn planned_expr_may_raise(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety_pred::planned_expr_may_raise_impl(a.cast(), b)?))
+    Ok(u64::from(crate::ile::safety::planned_expr_may_raise_impl(a.cast(), b)?))
 }
 pub fn planned_expr_may_raise_after(a: *mut PgNode, b: *mut PgNode, value0: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety_pred::planned_expr_may_raise_after_impl(a.cast(), b, value0)?))
+    Ok(u64::from(crate::ile::safety::planned_expr_may_raise_after_impl(a.cast(), b, value0)?))
 }
 pub fn planned_virtual_expr_may_raise_after(
     a: *mut PgNode,
     b: *mut PgNode,
     value0: *mut PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety_pred::planned_virtual_expr_may_raise_after_impl(a.cast(), b, value0)?))
+    Ok(u64::from(crate::ile::safety::planned_virtual_expr_may_raise_after_impl(a.cast(), b, value0)?))
 }
 pub fn planned_rinfos_may_raise(a: u64, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::planned_rinfos_may_raise_impl(crate::pg::u64_ptr(a), b.cast())?))
@@ -354,13 +352,13 @@ pub fn query_has_rls_root(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::query_has_rls_root_impl(a.cast())?))
 }
 pub fn node_may_raise(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety_pred::node_may_raise_impl(a)?))
+    Ok(u64::from(crate::ile::safety::node_may_raise_impl(a)?))
 }
 pub fn rel_security_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::rel_security_ok_impl(a.cast(), b.cast())?))
 }
 pub fn node_nonstrict(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety_pred::node_nonstrict_impl(a)?))
+    Ok(u64::from(crate::ile::safety::node_nonstrict_impl(a)?))
 }
 pub fn rinfos_may_raise(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::rinfos_may_raise_impl(a.cast())?))
@@ -369,16 +367,16 @@ pub fn refused_at(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::plan::host::inlines::agg_refused_at(a, 12, ptr::null_mut())))
 }
 pub fn query_aggs_may_raise(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety_pred::query_aggs_may_raise_impl(a)?))
+    Ok(u64::from(crate::ile::safety::query_aggs_may_raise_impl(a)?))
 }
 pub fn sort_raises(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(crate::ile::safety::sort_raises_impl(a.cast(), b.cast())?))
 }
 pub fn query_expr_may_raise(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety_pred::query_expr_may_raise_impl(a, b)?))
+    Ok(u64::from(crate::ile::safety::query_expr_may_raise_impl(a, b)?))
 }
 pub fn planned_query_has_outer_refs(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::ile::safety_pred::planned_query_has_outer_refs_impl(a.cast())?))
+    Ok(u64::from(crate::ile::safety::planned_query_has_outer_refs_impl(a.cast())?))
 }
 pub fn pgexpr_plan_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     crate::plan::expr::compile::pgexpr_plan_ok(a.cast(), b).map(u64::from)

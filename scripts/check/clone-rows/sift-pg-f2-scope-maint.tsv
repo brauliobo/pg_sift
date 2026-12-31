@@ -170,7 +170,7 @@
 5	fn	hash_u32
 6	fn	host_try_bool
 5	fn	hot_finish_commit
-8	fn	images_free_cb
+9	fn	images_free_cb
 5	fn	is_native_v3
 5	fn	is_native_v3
 5	fn	is_part_aligned
@@ -362,11 +362,14 @@
 12	fn	sift_pg_mm_sort_begin
 14	fn	sift_pg_over_decode_rows
 23	fn	sift_pg_part_dict_load
+15	fn	sift_pg_part_move_tail
 12	fn	sift_pg_part_open
 14	fn	sift_pg_part_read_sec
 13	fn	sift_pg_register_latest_snap
 14	fn	sift_pg_scan_build_try_preagg
 15	fn	sift_pg_scan_parts_add
+17	fn	sift_pg_scan_parts_new
+22	fn	sift_pg_scan_sibling_preagg_open
 14	fn	sift_pg_scope_am_ref_header
 15	fn	sift_pg_scope_dirty_fast
 21	fn	sift_pg_scope_key_datum
@@ -440,7 +443,6 @@
 2	fn	span_month_local
 10	fn	spm_it_next
 11	fn	src_runs
-8	fn	stream_free_cb
 8	fn	sub_lru_push_head
 7	fn	timed_head
 14	fn	to_cfg_meta

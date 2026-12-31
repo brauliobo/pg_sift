@@ -1,5 +1,5 @@
-use super::call_raises::node_raises_itself_impl;
 use super::native;
+use super::safety::node_raises_itself_impl;
 use super::safety::{
     aggref_raises_impl, node_may_raise_impl, planned_expr_may_raise_impl, query_expr_may_raise_impl,
     query_qual_may_raise_impl,

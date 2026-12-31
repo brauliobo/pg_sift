@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::ile::safety_pred::agg_op_strategy;
+use crate::ile::safety::agg_op_strategy;
 use crate::plan::abi::rewrite::{
     AGG_CMP_NE, REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_ARRAY_EXPR as TAG_ARRAY_EXPR,
     REWRITE_TAG_BOOL_TEST as TAG_BOOL_TEST, REWRITE_TAG_CASE_EXPR as TAG_CASE_EXPR,
@@ -412,7 +412,7 @@ fn lu_ext_dispatch(
         217 => {
             let uc = vec_to_list(in_u64)?;
             let masked = crate::pg::node_ptr(mask_uncond_mut(copy_node(a)?, uc)?);
-            out[0] = u64::from(crate::ile::safety_pred::node_may_raise_impl(masked)?);
+            out[0] = u64::from(crate::ile::safety::node_may_raise_impl(masked)?);
             list_free(uc)?;
         }
         218 => {

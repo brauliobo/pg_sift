@@ -586,7 +586,7 @@ typedef struct SiftAggScanArm
 struct PlanState;
 struct SiftAggScanSrc;
 extern bool agg_rel_security_ok(PlannerInfo *root, RelOptInfo *rel);
-#define agg_query_has_rls ((bool (*)(PlannerInfo *root)) sift_vtbl_agg_plan_ile[18])
+#define agg_query_has_rls ((bool (*)(PlannerInfo *root)) sift_vtbl_agg_plan_ile[16])
 extern bool agg_relid_has_rls(Oid relid);
 static inline bool
 agg_coll_det(Oid coll)
@@ -595,7 +595,7 @@ agg_coll_det(Oid coll)
 }
 #define agg_type_equal_image ((bool (*)(Oid typid, Oid coll)) sift_vtbl_agg_plan_host_pg[10])
 extern int	agg_op_strategy(Oid opno, Oid type);
-#define agg_node_has_extern_param ((bool (*)(const Node *node)) sift_vtbl_agg_plan_ile[27])
+#define agg_node_has_extern_param ((bool (*)(const Node *node)) sift_vtbl_agg_plan_ile[25])
 #define agg_query_has_extern_param ((bool (*)(const Node *node)) sift_vtbl_agg_plan_host_pg[8])
 extern bool agg_node_alone(Node *node);
 extern bool agg_node_has_exec_param(const Node *node);
@@ -606,11 +606,11 @@ extern bool agg_unplanned_node_may_raise(Node *n);
 extern bool agg_lookup_skip_unsafe(const struct PlanState *state, bool probed, const struct SiftAggScanSrc *fact);
 extern bool agg_planned_expr_may_raise(PlannerInfo *root, Node *n);
 extern bool agg_planned_qual_may_raise(PlannerInfo *root, Node *n);
-#define agg_planned_virtual_expr_may_raise_opt ((bool (*)(PlannerInfo *root, Node *n, bool ignore_bc_trunc)) sift_vtbl_agg_plan_ile[31])
+#define agg_planned_virtual_expr_may_raise_opt ((bool (*)(PlannerInfo *root, Node *n, bool ignore_bc_trunc)) sift_vtbl_agg_plan_ile[29])
 extern bool agg_node_null_on_null(Node *n);
 #define agg_eflags_rescannable ((bool (*)(int eflags)) sift_vtbl_agg_exec_host_pg[0])
-#define agg_index_complete ((bool (*)(const IndexOptInfo *ii)) sift_vtbl_agg_plan_ile[24])
-#define agg_index_col ((int (*)(const IndexOptInfo *ii, AttrNumber attno)) sift_vtbl_agg_plan_ile[23])
+#define agg_index_complete ((bool (*)(const IndexOptInfo *ii)) sift_vtbl_agg_plan_ile[22])
+#define agg_index_col ((int (*)(const IndexOptInfo *ii, AttrNumber attno)) sift_vtbl_agg_plan_ile[21])
 #define SIFT_STAR_MAX_DIMS		16
 #define SIFT_STAR_MAX_KEYS		8
 #define SIFT_STAR_MAX_PAY		16

@@ -180,8 +180,6 @@ typedef struct AggAcc
 StaticAssertDecl(sizeof(AggAcc) == 32, "an accumulator is 32 bytes");
 extern void sift_agg_rescan_child(PlanState *node, PlanState *child);
 extern void sift_agg_rescan_propagate(CustomScanState *node);
-extern bool agg_builtin_call_raises_queries(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
-extern bool agg_volatile_call_quiet(const char *src, List *args);
 extern bool agg_rte_raises_itself(const RangeTblEntry *rte);
 extern bool agg_type_user_compared(Oid type);
 extern PGDLLIMPORT const CustomScanMethods sift_agg_col_scan_plan_methods;
@@ -395,7 +393,7 @@ extern bool sift_agg_json_check_vatt_safe(const AggPlan *p, int attno);
 extern Node *sift_agg_strip_safe_json_casts(AggPlan *p, Node *node);
 #define sift_agg_jsonb_srf_want_type ((const char *(*)(Oid funcid)) sift_vtbl_agg_plan_host_pg[144])
 extern PGDLLIMPORT const CustomScanMethods sift_agg_sip_plan_methods;
-#define sift_agg_sip_rel_paths ((void (*)(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)) sift_vtbl_agg_plan_ile[36])
+#define sift_agg_sip_rel_paths ((void (*)(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)) sift_vtbl_agg_plan_ile[34])
 extern Plan *sift_agg_sip_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 extern int sift_agg_sip_read_attrs(Relation heap, const List *exprs, Index relid, AttrNumber *atts);
 extern CustomScan *sift_agg_sip_plan_init(RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, const CustomScanMethods *methods, int priv_a, int priv_b);
@@ -627,7 +625,6 @@ acc_wide_combine(AggAcc *d, const AggAcc *s)
 		acc_wide_add(d, s->v0, (uint64) s->v1, s->aux);
 }
 extern void sift_pg_propagate_params(PlanState *child, Bitmapset *params);
-extern bool sift_pg_expr_nonstrict(Node *expr);
 #include "access/attnum.h"
 #define SIFT_AGG_FIRST_MAX_COLS	32
 typedef struct SiftAggFirstKeys

@@ -544,29 +544,21 @@ SiftStatus sift_ca_locator(bool *flag0, void **arg0, const SiftConnStamp *arg1, 
 								 : oid0 == 5 && sift_jrnl_take((Relation)(*arg0), ix, (Snapshot)arg2, (SiftConnStamp *)arg1) == SIFT_CONN_OK,
 			index_close(ix, NoLock);
 	); }
-SiftStatus sift_ca_procedure(bool *flag0, bool *flag1, bool *flag2, bool *flag3, bool flag4, void **arg0, void **arg1,
-				  List *arg2, List *arg3, int32 *index0, uint32 *oid0, uint32 *oid1, uint32 *oid2,
-				  uint32 oid3, uint32 oid4, bool input_b2, SiftErrBuf *err)
+SiftStatus sift_ca_procedure(uint32 oid, char **name, char **source, uint32 *result, int32 *volatility, bool *gives_set, SiftErrBuf *err)
 {
-	SiftStatus status;
-	SIFT_HOST_TRY(err, status) {
-		HeapTuple t = SearchSysCache1(PROCOID, ObjectIdGetDatum((*oid1)));
+	SIFT_LEAF_TRY(
+		HeapTuple t = SearchSysCache1(PROCOID, ObjectIdGetDatum(oid));
+		Form_pg_proc p;
 		if (!HeapTupleIsValid(t))
-			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("function %u does not exist", *oid1)));
-		Form_pg_proc p = (Form_pg_proc)GETSTRUCT(t);
-		char *src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, t, Anum_pg_proc_prosrc));
-		bool r =
-			(*flag2) && agg_builtin_call_raises_queries(NameStr(p->proname), src, (List *)(*arg0), oid3, oid4,
-														(Node *)(*arg1), (List *)arg2, (List *)arg3, flag4);
-		((*arg0) = input_b2 ? NULL : pstrdup(NameStr(p->proname)), (*arg1) = input_b2 ? NULL : src,
-		 (*oid0) = 0, (*oid1) = 0, (*oid2) = p->prorettype, (*index0) = (int32)p->provolatile,
-		 (*flag0) = p->proretset,
-		 (*flag1) = p->provolatile == PROVOLATILE_VOLATILE && agg_volatile_call_quiet(src, NIL),
-		 (*flag2) = false, (*flag3) = r),
-			(*arg1) ? (void)0 : pfree(src), ReleaseSysCache(t);
-	}
-	SIFT_HOST_CATCH();
-	return status;
+			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_FUNCTION), errmsg("function %u does not exist", oid)));
+		p = (Form_pg_proc)GETSTRUCT(t);
+		*name = pstrdup(NameStr(p->proname));
+		*source = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, t, Anum_pg_proc_prosrc));
+		*result = p->prorettype;
+		*volatility = (int32)p->provolatile;
+		*gives_set = p->proretset;
+		ReleaseSysCache(t);
+	);
 }
 SiftStatus sift_ca_index(bool *flag0, bool *flag1, bool *flag2, bool *flag3, void *arg0, int32 *index0, int32 *index1, int32 *index2, uint32 *oid0, uint32 *oid1, uint32 *oid2, bool input_b4, uint32 input_w1, SiftErrBuf *err) {
 	SIFT_LEAF_TRY( {

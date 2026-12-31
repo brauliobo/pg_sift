@@ -35,10 +35,10 @@ extern void (*const sift_vtbl_runtime_runtime[])(void);
 extern void (*const sift_vtbl_sift_ffi_selftest[])(void);
 extern void (*const sift_vtbl_table_am[])(void);
 extern void (*const sift_vtbl_table_f2[])(void);
-#define agg_index_col ((int (*)(const IndexOptInfo *ii, AttrNumber attno)) sift_vtbl_agg_plan_ile[23])
-#define agg_index_complete ((bool (*)(const IndexOptInfo *ii)) sift_vtbl_agg_plan_ile[24])
-#define agg_node_has_extern_param ((bool (*)(const Node *node)) sift_vtbl_agg_plan_ile[27])
-#define agg_query_has_rls ((bool (*)(PlannerInfo *root)) sift_vtbl_agg_plan_ile[18])
+#define agg_index_col ((int (*)(const IndexOptInfo *ii, AttrNumber attno)) sift_vtbl_agg_plan_ile[21])
+#define agg_index_complete ((bool (*)(const IndexOptInfo *ii)) sift_vtbl_agg_plan_ile[22])
+#define agg_node_has_extern_param ((bool (*)(const Node *node)) sift_vtbl_agg_plan_ile[25])
+#define agg_query_has_rls ((bool (*)(PlannerInfo *root)) sift_vtbl_agg_plan_ile[16])
 #define f2t_arg_bound ((const uint8 * (*)(FunctionCallInfo fcinfo, int n, uint8 *buf)) sift_vtbl_f2_storage_storage_test_sql[0])
 #define f2t_open_index ((Relation (*)(FunctionCallInfo fcinfo, int lockmode)) sift_vtbl_f2_storage_storage_test_sql[1])
 #define sift_agg_card_query ((void (*)(const List *clauses, Index relid, const IndexOptInfo *ix, SiftAggCardQuery *out)) sift_vtbl_agg_plan_host_pg[41])
@@ -50,7 +50,7 @@ extern void (*const sift_vtbl_table_f2[])(void);
 #define sift_agg_input_init_table ((void (*)(SiftAggInput *in, Relation tbl)) sift_vtbl_agg_plan_host_pg[125])
 #define sift_agg_join_test_try_fact_calls ((int64 (*)(bool reset)) sift_vtbl_agg_plan_host_pg[414])
 #define sift_agg_par_share ((uint64 (*)(const SiftAggParDsmHdr *hdr)) sift_vtbl_agg_exec_host_pg[49])
-#define sift_agg_sip_rel_paths ((void (*)(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)) sift_vtbl_agg_plan_ile[36])
+#define sift_agg_sip_rel_paths ((void (*)(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)) sift_vtbl_agg_plan_ile[34])
 #define sift_agg_vexpr_filter ((uint16 (*)(SiftVexprCtx *ctx, const SiftAggVexpr *quals, const SiftAggBatch *b, uint64 *out)) sift_vtbl_agg_plan_host_pg[275])
 #define sift_agg_vexpr_quals ((bool (*)(MemoryContext cxt, const List *clauses, Index relid, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)) sift_vtbl_agg_plan_host_pg[276])
 #define sift_cache_discard_all ((void (*)(void)) sift_vtbl_runtime_crt_host[0])

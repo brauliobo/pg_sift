@@ -1,4 +1,5 @@
 8	block	sift_rs_posblk_record_vec
+1	const	BATCH
 1	const	BLK_MULTI
 1	const	BLK_WIDTH_MASK
 1	const	HOST
@@ -215,7 +216,6 @@
 6	struct	SiftPosBuf
 22	struct	SiftQNode
 6	struct	SiftQuery
-8	struct	SiftSpillMeta
 9	struct	SiftTermFreq
 15	struct	SiftTermInfo
 5	struct	SiftTfPos

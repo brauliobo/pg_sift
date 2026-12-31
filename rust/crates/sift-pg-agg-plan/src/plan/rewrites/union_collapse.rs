@@ -1,7 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::ile::jsonb_exact::sift_agg_rel_exact_bounded;
 use crate::ile::keys_src;
-use crate::ile::safety_pred::agg_query_aggs_may_raise;
+use crate::ile::safety::query_aggs_may_raise_impl;
 use crate::plan::abi::rewrite::{
     F_DATE_TIMESTAMP, RELKIND_PARTITIONED_TABLE, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PARAM as TAG_PARAM,
     REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_SUBLINK as TAG_SUBLINK, REWRITE_TAG_VAR as TAG_VAR, TAG_FUNC_EXPR,
@@ -145,7 +145,7 @@ impl UnionCollapseHost for PlIrHost {
         set::from_quals(sources, 0);
         set::jointree(input, sources);
         let plist = self.list_from_ptrs(parents_with_q)?;
-        let raises = crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
+        let raises = crate::ile::safety::cte_body_expr_may_raise_stack_impl(
             plist.raw.cast(),
             ptr::null_mut(),
             input,
@@ -289,7 +289,7 @@ impl UnionCollapseHost for PlIrHost {
         let mut cq = CommonQualFlags::default();
         let plist = self.list_from_ptrs(parents_with_q)?;
         let (arm, q) = (first_arm.raw.cast::<c_void>(), qual.raw.cast::<c_void>());
-        cq.may_raise = crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
+        cq.may_raise = crate::ile::safety::cte_body_expr_may_raise_stack_impl(
             plist.raw.cast(),
             arm.cast(),
             q.cast(),
@@ -316,7 +316,7 @@ impl UnionCollapseHost for PlIrHost {
                 && tag_of(q.cast()) == TAG_SUBLINK
                 && nodes::sublink(q.cast())[0] == 2
                 && throwing::volatile(q.cast())? == 0
-                && !crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
+                && !crate::ile::safety::cte_body_expr_may_raise_stack_impl(
                     plist.raw.cast(),
                     arm.cast(),
                     q.cast(),
@@ -405,7 +405,7 @@ impl UnionCollapseHost for PlIrHost {
                 && throwing::has_vars(e)? == 0
                 && throwing::sublink(e)? == 0
                 && throwing::mutable(e)? == 0
-                && !crate::ile::safety_pred::query_qual_may_raise_impl(arm.raw.cast(), e)?
+                && !crate::ile::safety::query_qual_may_raise_impl(arm.raw.cast(), e)?
             {
                 e = throwing::eval_const(ptr::null_mut(), e)?;
             }
@@ -416,7 +416,7 @@ impl UnionCollapseHost for PlIrHost {
         let mut arm0_raises = false;
         let mut day_shift = false;
         if ok && all_eq {
-            arm0_raises = crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
+            arm0_raises = crate::ile::safety::cte_body_expr_may_raise_stack_impl(
                 plist.raw.cast(),
                 arms[0].raw.cast(),
                 exprs[0].cast(),
@@ -425,7 +425,7 @@ impl UnionCollapseHost for PlIrHost {
             )?;
         } else if ok {
             for (i, &arm) in arms.iter().enumerate() {
-                raw[i].may_raise_strict = crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
+                raw[i].may_raise_strict = crate::ile::safety::cte_body_expr_may_raise_stack_impl(
                     plist.raw.cast(),
                     arm.raw.cast(),
                     exprs[i].cast(),
@@ -460,7 +460,7 @@ impl UnionCollapseHost for PlIrHost {
                             if pg_equal(e.cast(), base.cast())? {
                                 let zc = make_const(INTERVALOID, -1, 0, 16, palloc0(16)?, false, false)?;
                                 raw[i].expr_eq_shift_base = true;
-                                raw[i].zero_shift_raises = crate::ile::safety_pred::query_expr_may_raise_impl(
+                                raw[i].zero_shift_raises = crate::ile::safety::query_expr_may_raise_impl(
                                     arms[i].raw.cast(),
                                     with_shift(wrap.cast(), base.cast(), zc)?,
                                 )?;
@@ -531,7 +531,7 @@ impl UnionCollapseHost for PlIrHost {
         pg_equal((read::query_rteperminfos(a.raw)).cast(), (read::query_rteperminfos(b.raw)).cast())
     }
     fn query_own_aggs_may_raise(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        Ok(unsafe { agg_query_aggs_may_raise((q.raw).cast()) }.map(u64::from)? != 0)
+        query_aggs_may_raise_impl(q.raw.cast())
     }
     fn collect_plan_scans(
         &mut self,
@@ -565,7 +565,7 @@ fn check_unsafe_union_scan(
         let mut qr = Vec::new();
         if in_rels && baseline && !has_ext {
             for q in list_to_vec(crate::pg::u64_ptr::<PgList>(p0[2]))? {
-                qr.push(crate::ile::safety_pred::node_may_raise_impl(q as *mut _)?);
+                qr.push(crate::ile::safety::node_may_raise_impl(q as *mut _)?);
             }
         }
         if union_scan_is_unsafe(true, excl, in_rels, baseline, has_ext, &qr) {

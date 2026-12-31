@@ -240,7 +240,9 @@
 1	const	Z_ALL
 1	const	Z_NONE
 5	enum	ChunkValues
+5	enum	ColSlice
 6	enum	SiftCfResult
+5	enum	SortCol
 9	fn	agg_class
 3	fn	alloc_in
 9	fn	alloc_in

@@ -27,11 +27,6 @@
 #include "core/ffi.h"
 #include "core/runtime.h"
 #include "postgres/ffi.h"
-void sift_fields_subscript(const SubscriptingRef *node, uint64 *out) {
-	out[0] = (uint64) (uintptr_t) (node->refassgnexpr);
-	out[1] = node->refcontainertype;
-}
-void sift_fields_json_predicate(const JsonIsPredicate *node, uint64 *out) { out[0] = (uint64) (uintptr_t) (node->expr); }
 void sift_fields_current_date(const SQLValueFunction *node, uint64 *out) { out[0] = (node->op == SVFOP_CURRENT_DATE); }
 void sift_query_fields(const Query *node, uint64 *out) {
 	out[0] = (uint64) (uintptr_t) (node->cteList);
@@ -56,10 +51,6 @@ void sift_fields_planner(const PlannerInfo *node, uint64 *out) {
 	out[5] = node->qual_security_level;
 	out[6] = (uint64) (uintptr_t) (node->simple_rel_array);
 	out[7] = (uint64) node->simple_rel_array_size;
-}
-void sift_fields_append_rel(const AppendRelInfo *node, uint64 *out) {
-	out[0] = node->parent_relid;
-	out[1] = node->child_relid;
 }
 void sift_fields_relation(RelOptInfo *node, uint64 *out) {
 	out[0] = node->reloptkind;

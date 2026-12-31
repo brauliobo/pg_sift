@@ -22,7 +22,7 @@ pub struct ApLit {
     b: bool,
 }
 use crate::hooks::{sift_store_ops_any, sift_store_ops_for_oid, sift_vexpr_ctx_new};
-use crate::ile::safety_pred::agg_node_has_param;
+use crate::ile::safety::agg_node_has_param;
 use crate::ile::util::sift_agg_input_holds;
 use crate::plan::expr::lower::{sift_agg_input_add_text, sift_agg_input_add_var, sift_agg_input_init_info};
 use crate::plan::pb::exports::join::{sift_agg_calendar_step, sift_agg_step_open};

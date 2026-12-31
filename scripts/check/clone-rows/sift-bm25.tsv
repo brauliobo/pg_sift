@@ -1,6 +1,7 @@
 9	block	check_blob
 1	const	BLOB_POSTING_BYTES
 1	const	DICT_ENTRY_BYTES
+1	const	FIELD_REF
 1	const	HEX
 1	const	MAX_RANGES
 1	const	MODE_COUNT

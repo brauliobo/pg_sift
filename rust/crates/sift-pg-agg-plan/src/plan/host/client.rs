@@ -126,7 +126,6 @@ pub(crate) mod read {
         var_location => pg_var_location;
         var_type => pg_var_type;
         var_typmod => pg_var_typmod;
-        cte_query => pg_cte_query;
         rte_tablefunc => pg_rte_tablefunc;
     }
     pointers! { sift_abi::PgList;

@@ -158,7 +158,7 @@ fn win_op_raises(op: u32) -> Result<bool, SiftError> {
     Ok(fuse_win_op_raises(op, opcode))
 }
 fn type_user_compared(typid: u32) -> Result<bool, SiftError> {
-    crate::ile::call_raises_ops::type_user_compared_impl(typid)
+    crate::ile::safety::type_user_compared_impl(typid)
 }
 fn cols_may_raise(
     child: *const sift_abi::PgNode,

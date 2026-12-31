@@ -1,5 +1,5 @@
 use super::*;
-use crate::ile::{host_spec, safety_pred, util};
+use crate::ile::{host_spec, safety, util};
 use crate::plan::consts;
 use crate::plan::host::client::{fd_get, fd_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::pack;
@@ -105,8 +105,8 @@ pub fn open_flags(root: *mut sift_abi::PgNode, spec: *mut sift_abi::PgNode) -> R
     let ok = np == 0
         && mk.is_null()
         && ti == 0
-        && !safety_pred::node_has_exec_param_impl(iq)?
-        && !safety_pred::node_has_exec_param_impl(vq)?;
+        && !safety::node_has_exec_param_impl(iq)?
+        && !safety::node_has_exec_param_impl(vq)?;
     let sb = fd_get(field_pointer(rt, FD_PLANNERINFO_GLOB), FD_PLANNERGLOBAL_BOUNDPARAMS) == 0
         && fd_ptr(rt, FD_PLANNERINFO_INIT_PLANS).is_null();
     let (un, each) = if !ext.is_null() {
@@ -262,7 +262,7 @@ pub fn column_estimate(
         let nc = fd_get(ix.cast(), FD_INDEXOPTINFO_NCOLUMNS);
         let ik = fd_ptr(ix.cast(), FD_INDEXOPTINFO_INDEXKEYS);
         if col > 0 && col <= nc as i64 { arr_rw(ik, 4, (col - 1) as u64, false, 1) as i64 } else { 0 }
-    } else if col > 0 && (ix.is_null() || safety_pred::index_col_impl(ix.cast(), col as i16) >= 0) {
+    } else if col > 0 && (ix.is_null() || safety::index_col_impl(ix.cast(), col as i16) >= 0) {
         col
     } else {
         0
@@ -389,7 +389,7 @@ pub fn free_spec(spec: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn has_param(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(safety_pred::has_any_param_impl(node)?))
+    Ok(u64::from(safety::has_any_param_impl(node)?))
 }
 pub fn granule_cells(
     view: *mut sift_abi::PgNode,

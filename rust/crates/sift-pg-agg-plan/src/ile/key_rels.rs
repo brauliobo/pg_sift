@@ -98,7 +98,7 @@ pub(super) fn rels(set: PgSet<'_>) -> RelSet {
 pub(super) fn same<T>(a: PgRef<'_, T>, b: PgRef<'_, T>) -> bool {
     core::ptr::eq(a.as_ptr(), b.as_ptr())
 }
-fn raw(expr: Expr<'_>) -> *mut PgNode {
+pub(super) fn raw(expr: Expr<'_>) -> *mut PgNode {
     expr.map_or(core::ptr::null_mut(), |expr| expr.as_ptr().cast())
 }
 pub(super) fn raw_root(root: Root<'_>) -> *mut HostPlannerInfo {

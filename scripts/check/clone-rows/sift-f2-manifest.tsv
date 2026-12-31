@@ -60,7 +60,6 @@
 3	fn	int_search
 4	fn	is_sane
 3	fn	mark_live
-9	fn	new_v2
 9	fn	retire
 8	fn	summarize_interior_keys
 3	fn	unlink_for_refresh

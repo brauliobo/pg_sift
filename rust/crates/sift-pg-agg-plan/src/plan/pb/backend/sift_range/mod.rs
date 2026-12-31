@@ -14,7 +14,7 @@ use crate::ile::keys_src::sift_agg_table_lead;
 use crate::ile::safety::root_rte_has_rls_impl;
 use crate::ile::unique_key::sift_agg_rel_unique_in_bound;
 use crate::ile::util::{sift_agg_index_addr_frac, sift_agg_rel_card_view};
-use crate::ile::{host_spec, safety_pred};
+use crate::ile::{host_spec, safety};
 use crate::plan::bridge::pt;
 use crate::plan::cost::model::sift_card_mean;
 use crate::plan::host::client::{
@@ -308,7 +308,7 @@ pub fn index_column(
     type_id: u64,
 ) -> Result<IndexColumnResult, SiftError> {
     let class = if type_id != 0 { crate::plan::host::inlines::sift_agg_class(type_id) } else { 0 };
-    let column = i64::from(safety_pred::index_col_impl(index.cast(), attno as i16));
+    let column = i64::from(safety::index_col_impl(index.cast(), attno as i16));
     Ok(IndexColumnResult { class, column })
 }
 #[derive(Debug, Default)]
@@ -323,7 +323,7 @@ pub fn hashed_column(
     attno: i64,
 ) -> Result<HashedColumnResult, SiftError> {
     let ix = index;
-    let ic = i64::from(safety_pred::index_col_impl(ix.cast(), attno as i16));
+    let ic = i64::from(safety::index_col_impl(ix.cast(), attno as i16));
     let lf = if ic >= 0 {
         unsafe { pg_try_call(|| (sift_agg_card_leaf(ix.cast(), (ic as u64) as i32)) as i64 as u64) }? as i64
     } else {
@@ -409,7 +409,7 @@ pub fn json_column(
         let vt = fd_get(dc, FD_VAR_VARTYPE);
         let va = fd_get(dc, FD_VAR_VARATTNO);
         if vn == relid && vl == 0 && vt == 3802 {
-            let cl = i64::from(safety_pred::index_col_impl(ix.cast(), va as i16));
+            let cl = i64::from(safety::index_col_impl(ix.cast(), va as i16));
             if cl >= 0 {
                 let ioid = fd_get(ix.cast(), FD_INDEXOPTINFO_INDEXOID);
                 let ops =
@@ -530,7 +530,7 @@ pub fn refused_at(plan: *mut sift_abi::PgNode, expr: *mut sift_abi::PgNode, reas
     Ok(u64::from(crate::plan::host::inlines::agg_refused_at(plan, reason, expr)))
 }
 pub fn external_param(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(safety_pred::node_has_extern_param_impl(node)?))
+    Ok(u64::from(safety::node_has_extern_param_impl(node)?))
 }
 pub fn rte_has_rls(root: *mut sift_abi::HostPlannerInfo, rte: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     root_rte_has_rls_impl(root, rte).map(u64::from)

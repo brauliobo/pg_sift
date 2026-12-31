@@ -103,6 +103,7 @@
 27	struct	SiftSlabCacheKey
 12	struct	SiftStoreQuals
 9	struct	SiftTblCursor
+29	struct	SiftTblScan
 10	struct	SiftTblVis
 10	struct	SiftTierPolicy
 8	struct	SiftTournSpec

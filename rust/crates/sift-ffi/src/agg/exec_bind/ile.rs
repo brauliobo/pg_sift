@@ -39,17 +39,17 @@ pub const ILE: IleHooks = IleHooks {
     #[cfg(feature = "host-pg")]
     agg_query_has_rls: sift_pg_agg_plan::ile::safety::agg_query_has_rls,
     #[cfg(feature = "host-pg")]
-    agg_index_col: sift_pg_agg_plan::ile::safety_pred::agg_index_col,
+    agg_index_col: sift_pg_agg_plan::ile::safety::agg_index_col,
     #[cfg(feature = "host-pg")]
-    agg_node_alone: sift_pg_agg_plan::ile::safety_pred::agg_node_alone,
+    agg_node_alone: sift_pg_agg_plan::ile::safety::agg_node_alone,
     #[cfg(feature = "host-pg")]
-    agg_node_has_exec_param: sift_pg_agg_plan::ile::safety_pred::agg_node_has_exec_param,
+    agg_node_has_exec_param: sift_pg_agg_plan::ile::safety::agg_node_has_exec_param,
     #[cfg(feature = "host-pg")]
-    agg_node_has_param: sift_pg_agg_plan::ile::safety_pred::agg_node_has_param,
+    agg_node_has_param: sift_pg_agg_plan::ile::safety::agg_node_has_param,
     #[cfg(feature = "host-pg")]
-    agg_node_quiet: sift_pg_agg_plan::ile::safety_pred::agg_node_quiet,
+    agg_node_quiet: sift_pg_agg_plan::ile::safety::agg_node_quiet,
     #[cfg(feature = "host-pg")]
-    agg_planned_expr_may_raise: sift_pg_agg_plan::ile::safety_pred::agg_planned_expr_may_raise,
+    agg_planned_expr_may_raise: sift_pg_agg_plan::ile::safety::agg_planned_expr_may_raise,
     #[cfg(feature = "host-pg")]
     sift_agg_var_nonnull: sift_pg_agg_plan::ile::unique_key::sift_agg_var_nonnull,
     #[cfg(feature = "host-pg")]

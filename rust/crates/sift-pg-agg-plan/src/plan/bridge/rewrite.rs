@@ -16,8 +16,6 @@ pub use crate::hooks::{sift_default_btree_opclass, sift_explain_index};
 pub use crate::hooks::{
     sift_store_caps_intersect, sift_store_ops_for_oid, sift_store_order_ops, sift_store_table_operand_exact,
 };
-pub use crate::ile::call_raises::agg_rte_raises_itself;
-pub use crate::ile::call_raises_ops::agg_inner_quals;
 pub use crate::ile::dim_keys::{sift_agg_dim_keys_filter, sift_agg_dim_keys_plan};
 pub use crate::ile::host_spec::{
     sift_agg_ext_resolve, sift_agg_spec_pack, sift_agg_spec_renames, sift_agg_spec_unpack,
@@ -30,13 +28,14 @@ pub use crate::ile::keys_src::{
 };
 pub use crate::ile::lat_plan::sift_agg_lateral_adopt;
 pub use crate::ile::periodic_text::{sift_agg_search_key_first, sift_agg_text_clause, sift_agg_text_match};
+pub use crate::ile::safety::agg_inner_quals;
+pub use crate::ile::safety::agg_rte_raises_itself;
+pub use crate::ile::safety::{
+    agg_index_complete, agg_node_has_extern_param, agg_node_has_param, agg_node_may_raise, agg_node_null_on_null,
+    agg_op_strategy, agg_planned_expr_may_raise, agg_type_equal_image, initplan_ok,
+};
 pub use crate::ile::safety::{
     agg_planned_qual_may_raise, agg_query_has_rls, agg_query_reads_rls, agg_rel_security_ok, agg_relid_has_rls,
-};
-pub use crate::ile::safety_pred::{
-    agg_index_complete, agg_node_has_extern_param, agg_node_has_param, agg_node_may_raise, agg_node_null_on_null,
-    agg_op_strategy, agg_planned_expr_may_raise, agg_planned_virtual_expr_may_raise, agg_query_aggs_may_raise,
-    agg_type_equal_image, initplan_ok,
 };
 pub use crate::ile::unique_key::sift_agg_unique_key;
 pub use crate::ile::util::{sift_agg_force_price, sift_agg_rel_owned, sift_agg_rel_row_frac, sift_agg_rel_sorted_by};

@@ -5,7 +5,7 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::ile::{keys_src, safety_pred};
+use crate::ile::{keys_src, safety};
 use crate::plan::cte::{leaf, tree};
 use crate::plan::host::invoke;
 use crate::plan::host::rewrite::{catalog, throwing};
@@ -726,7 +726,7 @@ impl FlatRewriteHost for PlIrHost {
         throwing::nonjunk_count(tlist.raw.cast()).map_or(0, |o| o[0] as usize)
     }
     fn node_may_raise(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(safety_pred::node_may_raise_impl(n.raw.cast())?)
+        Ok(safety::node_may_raise_impl(n.raw.cast())?)
     }
     fn contain_vars_lvl1(&mut self, n: PgPtr) -> Result<bool, SiftError> {
         Ok(throwing::vars_at_level((n.raw).cast(), 1)? != 0)

@@ -4,7 +4,6 @@
 13	block	decode_cube_owned
 12	block	f1c_write_new_pages_rs
 11	block	get_packed
-12	block	gscan_block_lazy
 10	block	parse_rows
 10	block	pend_push
 12	block	point_tids_impl
@@ -91,7 +90,6 @@
 4	fn	add_dead_key
 14	fn	alloc_blocks_below
 12	fn	am_heap_str
-15	fn	analyze_load_vblock
 11	fn	arena_rebuild_release_cb
 4	fn	attribute_name
 6	fn	bit_at
@@ -118,7 +116,6 @@
 6	fn	contains_bytes
 8	fn	copy_slice_to_host_out
 4	fn	cpoint_pk_tid
-4	fn	create_small_mcxt
 3	fn	crun_key
 9	fn	cseg_dict_impl
 22	fn	cseg_gorder_group_at_impl
@@ -133,7 +130,7 @@
 20	fn	decode_chunk_i64_inner
 2	fn	def_arrlen_lane
 17	fn	default
-4	fn	dir_bytes_rs
+3	fn	dir_ndocs
 3	fn	dir_pressure_rs
 2	fn	doc_type
 2	fn	entry_key
@@ -153,12 +150,10 @@
 27	fn	gord_window
 11	fn	group_locate_rs
 3	fn	gscan_cursor_rs
-4	fn	gscan_step
 3	fn	hash_combine64
 7	fn	hash_u32
 7	fn	hd_flush
 7	fn	hear_find_and_plan
-3	fn	hot_next
 6	fn	hyb_vtype
 2	fn	int_key_type
 1	fn	ip_to_key
@@ -175,10 +170,8 @@
 5	fn	layout_check_rs
 4	fn	list_pair
 4	fn	live_read_byte_at
-3	fn	load_vblock
 6	fn	log_victim_key
 9	fn	make_test
-6	fn	mcxt_create_small
 3	fn	meas_views_ref
 4	fn	memo_find_clone
 8	fn	merge_slices
@@ -186,7 +179,7 @@
 3	fn	open_idx_op
 2	fn	opt_connect
 5	fn	opt_str
-2	fn	page_rec_analyze_tuple
+7	fn	page_rec_analyze_tuple
 10	fn	pagg_w128_num_cb
 12	fn	peek_rollup
 14	fn	pend_find
@@ -244,6 +237,7 @@
 4	fn	sift_conn_depend
 7	fn	sift_conn_fill_begin
 14	fn	sift_conn_probe_begin_on
+16	fn	sift_conn_relation_oid
 13	fn	sift_conn_take
 8	fn	sift_conn_vouches
 9	fn	sift_cpagg_check
@@ -263,6 +257,7 @@
 11	fn	sift_cwbuf_pend
 8	fn	sift_dir_corpus_stats
 7	fn	sift_dir_read
+15	fn	sift_f1_cal_key_open
 12	fn	sift_f1_dict_count_begin
 14	fn	sift_f1_idx_open_keys
 10	fn	sift_f1_src_fetch
@@ -344,6 +339,10 @@
 14	fn	sift_scope_groups
 14	fn	sift_scope_members
 14	fn	sift_tbl_f1_tuple_delete_rs
+7	fn	sift_tbl_scan_analyze_next_block
+8	fn	sift_tbl_scan_getnextslot
+8	fn	sift_tbl_scan_sample_next_block
+6	fn	sift_tbl_scan_sample_next_tuple
 2	fn	sift_tbl_seg_unfrozen
 4	fn	sift_tomb_sync_all
 8	fn	snap_details

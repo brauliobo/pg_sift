@@ -3,7 +3,7 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::ile::{safety, safety_pred, unique_key};
+use crate::ile::{safety, unique_key};
 use crate::plan::host::fields;
 use crate::plan::host::rewrite::{catalog, throwing};
 use crate::plan::join::pg::u64_p;
@@ -295,7 +295,7 @@ fn check_constraint_rs(
     if is_fk {
         let at = catalog::attribute_type(u64::from(relid), i64::from(att) as u64)?.0 as u32;
         let strat = catalog::operator_strategy(u64::from(eqop), u64::from(*opf), 0)?.0 as i32;
-        let eq_img = safety_pred::type_equal_image_impl(at, *coll)?;
+        let eq_img = safety::type_equal_image_impl(at, *coll)?;
         if strat != BTEQUAL_STRATEGY_NUMBER || !eq_img {
             return Ok(false);
         }

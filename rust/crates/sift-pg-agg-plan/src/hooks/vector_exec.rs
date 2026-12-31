@@ -37,10 +37,7 @@ pub use sift_pg_agg_exec::periodic::{
     SiftRsPeriodicWindowsRangesArgs, sift_rs_periodic_field_window, sift_rs_periodic_span_ok,
     sift_rs_periodic_to_char_window, sift_rs_periodic_windows_ranges,
 };
-pub use sift_pg_agg_exec::safety::{
-    agg_fn_raises, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe, sift_rs_rls_memo_evict,
-    sift_rs_rls_memo_get, sift_rs_rls_memo_put,
-};
+pub use sift_pg_agg_exec::safety::{agg_fn_raises, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe};
 pub use sift_pg_agg_exec::text::{
     sift_rs_agg_search_key_first_cmp, sift_rs_agg_text_cost_calc, sift_rs_text_recheck_page, sift_rs_text_union_pick,
 };

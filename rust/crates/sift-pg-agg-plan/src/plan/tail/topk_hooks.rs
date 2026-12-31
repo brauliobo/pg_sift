@@ -3,7 +3,7 @@ use crate::abi::consts::INDEX_MAX_KEYS;
 use crate::hooks::sift_agg_forced;
 use crate::hooks::{sift_agg_has_numeric_paths, sift_agg_spec_path_avgs};
 use crate::ile::host_spec;
-use crate::ile::safety_pred::agg_query_aggs_may_raise;
+use crate::ile::safety::query_aggs_may_raise_impl;
 use crate::ile::unique_key::unique_index_on;
 use crate::plan::abi::rewrite::{
     CSiftAggKey, RELOPT_UPPER_REL, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
@@ -86,7 +86,7 @@ pub fn rows_count_of_impl(q: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgN
         return Ok(ptr::null_mut());
     }
     let pair = list_make2(q2[2], q2[3])?;
-    if !crate::ile::safety_pred::node_has_extern_param_impl(pair)?
+    if !crate::ile::safety::node_has_extern_param_impl(pair)?
         || !given_count(crate::pg::node_ptr(q2[2]))?
         || !given_count(crate::pg::node_ptr(q2[3]))?
     {
@@ -111,16 +111,7 @@ pub fn rows_k_of_impl(q: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
 pub fn limit_of_impl(q: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
     let f = nodes::query(q)[0];
     let b = |bit: u32| ((f >> bit) & 1) != 0;
-    if b(13)
-        || b(3)
-        || !b(9)
-        || b(10)
-        || b(11)
-        || b(5)
-        || b(8)
-        || b(17)
-        || unsafe { agg_query_aggs_may_raise((q).cast()) }.map(u64::from)? != 0
-    {
+    if b(13) || b(3) || !b(9) || b(10) || b(11) || b(5) || b(8) || b(17) || query_aggs_may_raise_impl(q.cast())? {
         return Ok(0);
     }
     let lim = snapshot::expression_limits().lock_k as i64;

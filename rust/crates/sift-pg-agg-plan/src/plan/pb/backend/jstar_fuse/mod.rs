@@ -7,9 +7,9 @@ pub mod join_inputs;
 use super::{bridge, pb_cb, u2p};
 use crate::abi::consts::{PVC_RECURSE_PLACEHOLDERS, SAGG_SRC_DIM};
 use crate::hooks::{sift_store_ops_for_oid, zone_is_utc};
-use crate::ile::call_raises_ops::{btree_pair_user_proc_impl, type_user_compared_impl};
 use crate::ile::safety::agg_planned_rinfos_may_raise;
-use crate::ile::{call_raises, host_spec, safety_pred};
+use crate::ile::safety::{btree_pair_user_proc_impl, type_user_compared_impl};
+use crate::ile::{host_spec, safety};
 use crate::plan::abi::unnest::CSiftAggCol;
 use crate::plan::host::client::{
     arr_rw, fd_addr, fd_get, fd_ptr, fd_set, fd_set_batch, fd_set_ptr, field_pointer, list_length, list_node,
@@ -155,9 +155,9 @@ pub(crate) fn series_plan(
         let kx = pg::append(field_pointer(xs, FD_SIFTAGGEXT_KEXPR), e)?;
         fd_set_ptr(xs, FD_SIFTAGGEXT_KEXPR, kx);
         let rz = if !root.is_null() {
-            safety_pred::planned_expr_may_raise_impl(root, bd)?
+            safety::planned_expr_may_raise_impl(root, bd)?
         } else {
-            safety_pred::node_may_raise_impl(e)?
+            safety::node_may_raise_impl(e)?
         };
         if rz {
             fd_set(p, FD_AGGPLAN_KEXPR_RAISES, 1);
@@ -319,13 +319,13 @@ pub(crate) fn rte_safety(
     context: *mut sift_abi::PgNode,
     is_subquery: bool,
 ) -> Result<bool, sift_host::SiftError> {
-    Ok(call_raises::rte_raises_itself_impl(relation)?
-        || safety_pred::planned_dim_may_raise_impl(root.cast(), entry)?
+    Ok(safety::rte_raises_itself_impl(relation)?
+        || safety::planned_dim_may_raise_impl(root.cast(), entry)?
         || (is_subquery
             && if !quals.is_null() {
-                safety_pred::planned_query_may_raise_impl(quals.cast())?
+                safety::planned_query_may_raise_impl(quals.cast())?
             } else {
-                safety_pred::planned_dim_may_raise_impl(root.cast(), context)?
+                safety::planned_dim_may_raise_impl(root.cast(), context)?
             }))
 }
 pub(crate) fn equivalences(
@@ -403,7 +403,7 @@ pub(crate) fn equivalences(
     }
     if !rz {
         for &ex in exprs.as_slice() {
-            if safety_pred::planned_dim_may_raise_impl(rt.cast(), ex)? {
+            if safety::planned_dim_may_raise_impl(rt.cast(), ex)? {
                 rz = true;
                 break;
             }

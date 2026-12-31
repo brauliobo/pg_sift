@@ -24,6 +24,8 @@ pub mod exec;
 #[cfg(feature = "host-pg")]
 pub mod executor;
 #[cfg(feature = "host-pg")]
+pub mod exprs;
+#[cfg(feature = "host-pg")]
 pub mod externs;
 pub mod float4;
 #[cfg(feature = "host-pg")]
@@ -74,6 +76,8 @@ pub mod sql_call;
 mod step;
 #[cfg(feature = "host-pg")]
 pub mod table_scan;
+#[cfg(feature = "host-pg")]
+pub mod tree;
 #[cfg(feature = "host-pg")]
 pub mod try_call;
 #[cfg(feature = "host-pg")]

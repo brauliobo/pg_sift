@@ -625,9 +625,7 @@ pub fn join_memoize_params_may_raise(a: *mut sift_abi::PgNode, b: *mut sift_abi:
     Ok(unsafe { sift_agg_join_memoize_params_may_raise(a.cast(), b.cast()) }.map(u64::from)?)
 }
 pub fn initplan_of(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe {
-        pg_try_call(|| (crate::ile::safety_pred::initplan_of(a.cast(), b.cast())).cast::<sift_abi::PgNode>())
-    }?)
+    Ok(unsafe { pg_try_call(|| (crate::ile::safety::initplan_of(a.cast(), b.cast())).cast::<sift_abi::PgNode>()) }?)
 }
 pub fn join_fact_probe_quals(a: u64, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(unsafe { sift_agg_join_fact_probe_quals(crate::pg::node_ptr(a).cast(), crate::pg::node_ptr(b).cast()) }

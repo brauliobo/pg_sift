@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::*;
-use crate::ile::safety_pred;
+use crate::ile::safety;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::cols_api;
 use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, pull_vars};
@@ -404,7 +404,7 @@ fn new_plan(group: &GroupPlan, members: bool, mode: u16, option: u16) -> Result<
 }
 pub(crate) fn can_raise(query: Ptr, aggregate: Ptr, args: Ptr) -> Result<bool, SiftError> {
     Ok(unsafe { pg_try_call(|| u64::from(agg_aggref_raises(aggregate.cast()))) }? != 0
-        || safety_pred::query_expr_may_raise_impl(query, args)?)
+        || safety::query_expr_may_raise_impl(query, args)?)
 }
 pub(crate) fn is_score(expr: Ptr, relation: u64) -> Result<bool, SiftError> {
     Ok(unsafe { pg_try_call(|| u64::from(sift_is_score_expr(expr.cast(), (relation) as u32, core::ptr::null_mut()))) }?

@@ -4,31 +4,26 @@
 use sift_pg_base::pg::ast::list_iter_int;
 
 use crate::hooks::{agg_preagg_star_ok_inner, agg_spec_cubeable_inner, pg_fields, sift_agg_pgexpr_item};
-use crate::plan::abi::unnest::PROVOLATILE_VOLATILE;
 use crate::plan::node::{ca, snapshot};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_pg_agg_abi::core_expr_str;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::{HostMemCtx, PgList};
-use sift_agg_vexpr::agg_root::{BuiltinProcEntry, classify_builtin_pair, parse_pg_int_op};
+use sift_agg_vexpr::agg_root::{BuiltinProcEntry, classify_builtin_pair, is_volatile_quiet_name, parse_pg_int_op};
 use sift_host::SiftError;
 
 use super::{
-    INT2OID, INT4OID, INT8OID, NUMERICOID, RECORDOID, SAGG_AVG, SAGG_SRC_ATTR, SAGG_SUM, SVD_PG_EXPR, pg_alloc_cx,
-    pg_bms_add, pg_free, pg_lappend, pg_lappend_oid, pg_list_len, pg_list_nth, rs_out, rs_void,
+    INT2OID, INT4OID, INT8OID, NUMERICOID, SAGG_AVG, SAGG_SRC_ATTR, SAGG_SUM, SVD_PG_EXPR, pg_alloc_cx, pg_bms_add,
+    pg_lappend, pg_lappend_oid, pg_list_len, pg_list_nth, rs_out, rs_void,
 };
 use crate::plan::group::root::{builtin_cache_lookup, builtin_cache_store};
 use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::core_cube_approx::CSiftAggLinear;
 use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use sift_pg_agg_abi::f2_agg_preagg_core::CSiftAggPgItem;
-
-const PROVOLATILE_IMMUTABLE: i8 = b'i' as i8;
-const BUILTIN_NEVER_RAISES: u8 = 1;
-const BUILTIN_ALWAYS_RAISES: u8 = 2;
 
 /* ---- 1. Tuplestore FIFO (agg/ffi.h) ---- */
 
@@ -277,7 +272,7 @@ pub fn exec_rebind_vqual_res(spec_ptr: *mut CSiftAggSpec, cx: *mut HostMemCtx) -
 
 /* ---- 5. Builtin proc syscache leaf (agg/ffi.h) ---- */
 
-fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
+pub(crate) fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
     unsafe extern "C" {
         fn sift_ca_generation(value0: *mut u64) -> sift_abi::SiftStatus;
     }
@@ -288,83 +283,18 @@ fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
         Ok(hit) => return Ok(hit),
         Err(s) => s,
     };
-    let (p_name, p_src, prorettype, provolatile, proretset, vol_quiet_noargs) = ca::procedure_meta(fid)?;
-    // SAFETY: `p_name` (proname) and `p_src` (prosrc) are palloc'd C strings.
-    let proname = unsafe { sift_pg_base::guard::cstr_or_empty(p_name.cast::<c_char>()) };
-    let prosrc = unsafe { sift_pg_base::guard::cstr_or_empty(p_src.cast::<c_char>()) };
-    let cls = classify_builtin_pair(proname, prosrc);
-    pg_free(p_name);
-    pg_free(p_src);
-    let entry =
-        BuiltinProcEntry { fid, epoch, prorettype, cls, provolatile: provolatile as u8, proretset, vol_quiet_noargs };
+    let known = ca::procedure(fid)?;
+    let entry = BuiltinProcEntry {
+        fid,
+        epoch,
+        prorettype: known.result,
+        cls: classify_builtin_pair(&known.name, &known.source),
+        provolatile: known.volatility,
+        proretset: known.gives_set,
+        vol_quiet_noargs: known.volatility == b'v' && is_volatile_quiet_name(&known.source),
+    };
     builtin_cache_store(slot, entry);
     Ok(entry)
-}
-
-fn builtin_fid_raises_core(
-    fid: u32,
-    args: *mut sift_abi::PgNode,
-    result: u32,
-    inputcollid: u32,
-    unfolded: bool,
-    in_body: c_int,
-    unrun: bool,
-    unplanned: bool,
-    quals: *mut sift_abi::PgNode,
-    rtable: *mut PgList,
-    queries: *mut PgList,
-    queries_slice: Option<&[u64]>,
-    ignore_bc_trunc: bool,
-) -> Result<bool, SiftError> {
-    let e = lookup_builtin_proc(fid)?;
-    if unrun {
-        let vol_bad = (e.provolatile as i32) == PROVOLATILE_VOLATILE && !(e.vol_quiet_noargs && args.is_null());
-        if vol_bad {
-            return Ok(true);
-        }
-        if unplanned && crate::ile::call_raises_ops::unplanned_const_call_impl(fid, args)? {
-            return Ok(true);
-        }
-    }
-    let mut planned_const = !unfolded
-        && in_body <= 0
-        && !unplanned
-        && (e.provolatile as i8) == PROVOLATILE_IMMUTABLE
-        && !e.proretset
-        && result != RECORDOID
-        && e.prorettype != RECORDOID;
-    if planned_const {
-        for item in crate::plan::node::pg_list_ptrs(args.cast()) {
-            if pg_fields::tag((item) as *const _) != 2 {
-                planned_const = false;
-                break;
-            }
-        }
-    }
-    if planned_const {
-        return Ok(false);
-    }
-    if e.cls == BUILTIN_NEVER_RAISES {
-        if crate::ile::call_raises_ops::type_user_range_impl(result)? {
-            return Ok(true);
-        }
-        for item in crate::plan::node::pg_list_ptrs(args.cast()) {
-            let t = native_ast::expr_type((item) as *const _)? as u32;
-            if crate::ile::call_raises_ops::type_user_compared_impl(t)? {
-                return Ok(true);
-            }
-        }
-        return Ok(false);
-    }
-    if e.cls == BUILTIN_ALWAYS_RAISES {
-        return Ok(true);
-    }
-    let queries_ptr = match queries_slice {
-        Some(sl) if !sl.is_empty() => crate::pg::node_ptr(crate::hooks::pg_node_list(sl, false)?),
-        Some(_) => ptr::null_mut(),
-        None => queries.cast(),
-    };
-    ca::procedure_quals(fid, result, inputcollid, args, quals, rtable.cast(), queries_ptr, ignore_bc_trunc)
 }
 
 /* ---- 6. Cube / Linear / Numeric Paths (agg/ffi.h) ---- */
@@ -487,34 +417,4 @@ pub(crate) unsafe fn numeric_paths(spec_ptr: *const CSiftAggSpec) -> Result<*mut
         }
     }
     Ok(paths)
-}
-pub(crate) fn builtin_fid_raises_slice(
-    fid: u32,
-    args: *mut sift_abi::PgNode,
-    result: u32,
-    inputcollid: u32,
-    unfolded: bool,
-    in_body: c_int,
-    unrun: bool,
-    unplanned: bool,
-    quals: *mut sift_abi::PgNode,
-    rtable: *mut PgList,
-    queries_slice: &[u64],
-    ignore_bc_trunc: bool,
-) -> Result<bool, SiftError> {
-    builtin_fid_raises_core(
-        fid,
-        args,
-        result,
-        inputcollid,
-        unfolded,
-        in_body,
-        unrun,
-        unplanned,
-        quals,
-        rtable,
-        ptr::null_mut(),
-        Some(queries_slice),
-        ignore_bc_trunc,
-    )
 }

@@ -5,8 +5,8 @@ use crate::hooks::projection_scan_offered;
 use crate::hooks::{sift_agg_topn_bound, sift_agg_topn_explain, sift_is_score_expr, sift_store_order_ops};
 use crate::ile::jsonb::strip_safe_json_casts;
 use crate::ile::keys_src::{sift_agg_source_scan_price, sift_agg_table_qual_cost};
+use crate::ile::safety::agg_planned_expr_may_raise;
 use crate::ile::safety::agg_planned_qual_may_raise;
-use crate::ile::safety_pred::agg_planned_expr_may_raise;
 use crate::ile::util::sift_agg_rel_row_frac;
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_NONE, AGG_REFUSE_TOPN_SHAPE, CAggPlan, CSiftAggCostIn,

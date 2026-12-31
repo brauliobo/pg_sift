@@ -50,8 +50,8 @@ extern void (*const sift_vtbl_runtime_root_col[])(void);
 extern void (*const sift_vtbl_table_am[])(void);
 extern void (*const sift_vtbl_table_cd[])(void);
 extern void (*const sift_vtbl_table_f2[])(void);
-#define agg_relid_has_rls ((bool (*)(Oid relid)) sift_vtbl_agg_plan_ile[20])
-#define agg_unplanned_node_may_raise ((bool (*)(Node *n)) sift_vtbl_agg_plan_ile[32])
+#define agg_relid_has_rls ((bool (*)(Oid relid)) sift_vtbl_agg_plan_ile[18])
+#define agg_unplanned_node_may_raise ((bool (*)(Node *n)) sift_vtbl_agg_plan_ile[30])
 #define am_col_amoptions ((bytea * (*)(Datum reloptions, bool validate)) sift_vtbl_col_am[45])
 #define f2t_arg_bound ((const uint8 * (*)(FunctionCallInfo fcinfo, int n, uint8 *buf)) sift_vtbl_f2_storage_storage_test_sql[0])
 #define f2t_open_index ((Relation (*)(FunctionCallInfo fcinfo, int lockmode)) sift_vtbl_f2_storage_storage_test_sql[1])

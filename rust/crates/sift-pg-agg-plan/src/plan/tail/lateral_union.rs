@@ -1,5 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::ile::safety_pred;
+use crate::ile::safety;
 use crate::ile::unique_key::unique_key_under;
 use crate::plan::abi::rewrite::{
     CSiftAggKey, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, REWRITE_TAG_AGGREF as TAG_AGGREF,
@@ -266,8 +266,8 @@ fn lp_ext_dispatch(
                     kept = lappend(kept.cast(), te_u)?.cast();
                 }
             }
-            let r1 = safety_pred::query_qual_may_raise_impl(ap, inputs)?;
-            let r2 = safety_pred::cte_body_expr_may_raise_stack_impl(parents, bp, kept.cast(), ptr::null_mut(), true)?;
+            let r1 = safety::query_qual_may_raise_impl(ap, inputs)?;
+            let r2 = safety::cte_body_expr_may_raise_stack_impl(parents, bp, kept.cast(), ptr::null_mut(), true)?;
             list_free(parents.cast())?;
             list_free(kept.cast())?;
             bms_free(read)?;

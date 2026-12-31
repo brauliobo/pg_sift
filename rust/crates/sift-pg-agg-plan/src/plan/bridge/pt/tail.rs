@@ -1,4 +1,4 @@
-use crate::ile::{call_raises, keys_src, safety, safety_pred};
+use crate::ile::{keys_src, safety};
 use crate::plan::bridge::pt::*;
 use crate::plan::cte::tree;
 use crate::plan::host::client::bitmap;
@@ -300,8 +300,8 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let mut out = [0u64; 4];
             if b != 0 {
-                out[0] = u64::from(safety_pred::query_qual_may_raise_impl(a as *mut _, b as *mut _)?);
-                out[1] = u64::from(safety_pred::query_expr_may_raise_impl(a as *mut _, b as *mut _)?);
+                out[0] = u64::from(safety::query_qual_may_raise_impl(a as *mut _, b as *mut _)?);
+                out[1] = u64::from(safety::query_expr_may_raise_impl(a as *mut _, b as *mut _)?);
             }
             out[2] = u64::from(safety::query_sorts_raise_impl(u2p(a))?);
             out
@@ -320,7 +320,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
             let mut out = [0u64; 4];
             if b != 0 {
                 out[0] = u64::from(safety::rte_has_rls_impl(u2p(a), u2p(b), false)?);
-                out[2] = u64::from(call_raises::rte_raises_itself_impl(u2p(b))?);
+                out[2] = u64::from(safety::rte_raises_itself_impl(u2p(b))?);
             } else {
                 out[1] = u64::from(safety::query_reads_rls_impl(u2p(a))?);
             }
@@ -346,7 +346,7 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok({
             let mut out = [0u64; 4];
             {
-                out[0] = u64::from(safety_pred::type_equal_image_impl(a as u32, b as u32)?)
+                out[0] = u64::from(safety::type_equal_image_impl(a as u32, b as u32)?)
             }
             out
         })
@@ -572,13 +572,13 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(u64::from(query_is_simple_arm_impl(crate::pg::node_ptr(a), b != 0, c != 0)))
     }
     fn expr_may_raise(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(safety_pred::node_may_raise_impl(a as *mut _)?))
+        Ok(u64::from(safety::node_may_raise_impl(a as *mut _)?))
     }
     fn expr_nonnullable(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(throwing::nonnullable(a)?))
     }
     fn expr_nonstrict(&self, a: u64) -> Result<u64, Self::Error> {
-        Ok(u64::from(safety_pred::node_nonstrict_impl(u2p(a))?))
+        Ok(u64::from(safety::node_nonstrict_impl(u2p(a))?))
     }
     fn expr_not_clause(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(throwing::make_not(crate::pg::node_ptr(a))?))

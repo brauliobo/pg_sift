@@ -10,7 +10,7 @@ use crate::ile::jsonb_exact::sift_agg_cte_body_exact_bounded;
 use crate::ile::keys_src::{sift_agg_plan_bind, sift_agg_rel_sources_alloc};
 use crate::ile::safety::agg_aggref_trans_raises;
 use crate::ile::unique_key::{sift_agg_rel_unique_on, sift_agg_unique_key};
-use crate::ile::{host_spec, safety_pred};
+use crate::ile::{host_spec, safety};
 use crate::plan::abi::rewrite::CAggPlan;
 use crate::plan::bridge::ast_helpers::single_rel_query_impl;
 use crate::plan::bridge::pg::planner;
@@ -49,7 +49,7 @@ use crate::plan::unnest::exists::plan::sift_agg_unnest_test_vatt;
 use crate::plan::unnest::jsonb_seed::sift_agg_unnest_column;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use safety_pred::{agg_query_dropped_may_raise, agg_query_has_outer_refs};
+use safety::{agg_query_dropped_may_raise, agg_query_has_outer_refs};
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
@@ -129,17 +129,17 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 a.root = crate::ile::safety::initplan_of_impl(p0, p1.cast())?.cast();
             } else {
                 a.action = match a.kind {
-                    0 => u64::from(safety_pred::node_may_raise_impl(p0.cast())?),
-                    1 => u64::from(safety_pred::node_quiet_impl(p0.cast())?),
-                    2 => u64::from(safety_pred::node_alone_impl(p0.cast())?),
-                    3 => u64::from(safety_pred::node_has_extern_param_impl(p0.cast_const().cast())?),
-                    4 => u64::from(safety_pred::outer_refs_node_impl(p0.cast_const().cast(), a.attribute as c_int)?),
-                    5 => i64::from(safety_pred::op_strategy_impl(a.expression as u32, a.type_id as u32)?) as u64,
-                    6 => u64::from(safety_pred::planned_expr_may_raise_after_impl(p0, p1.cast(), ptr::null_mut())?),
+                    0 => u64::from(safety::node_may_raise_impl(p0.cast())?),
+                    1 => u64::from(safety::node_quiet_impl(p0.cast())?),
+                    2 => u64::from(safety::node_alone_impl(p0.cast())?),
+                    3 => u64::from(safety::node_has_extern_param_impl(p0.cast_const().cast())?),
+                    4 => u64::from(safety::outer_refs_node_impl(p0.cast_const().cast(), a.attribute as c_int)?),
+                    5 => i64::from(safety::op_strategy_impl(a.expression as u32, a.type_id as u32)?) as u64,
+                    6 => u64::from(safety::planned_expr_may_raise_after_impl(p0, p1.cast(), ptr::null_mut())?),
                     7 => u64::from(crate::ile::safety::planned_rinfos_may_raise_impl(p0, p1.cast())?),
-                    8 => u64::from(safety_pred::planned_virtual_opt_impl(p0, p1.cast(), false)?),
-                    9 => u64::from(safety_pred::query_expr_may_raise_impl(p0.cast(), p1.cast())?),
-                    10 => u64::from(safety_pred::query_qual_may_raise_impl(p0.cast(), p1.cast())?),
+                    8 => u64::from(safety::planned_virtual_opt_impl(p0, p1.cast(), false)?),
+                    9 => u64::from(safety::query_expr_may_raise_impl(p0.cast(), p1.cast())?),
+                    10 => u64::from(safety::query_qual_may_raise_impl(p0.cast(), p1.cast())?),
                     11 => unsafe { pg_try_call(|| u64::from(agg_query_has_outer_refs(p0.cast()))) }?,
                     12 => u64::from(crate::ile::safety::query_reads_rls_impl(p0.cast_const().cast())?),
                     13 => u64::from(crate::ile::safety::rte_has_rls_impl(
@@ -150,7 +150,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     14 => unsafe {
                         pg_try_call(|| u64::from(agg_lookup_skip_unsafe(p0.cast(), a.attribute != 0, p1.cast())))
                     }?,
-                    _ => u64::from(safety_pred::initplan_ok_impl(p0, p1.cast())?),
+                    _ => u64::from(safety::initplan_ok_impl(p0, p1.cast())?),
                 };
             }
         }

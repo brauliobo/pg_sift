@@ -372,7 +372,7 @@ pub fn rewrite_pass(pass: u64, query: *mut sift_abi::PgNode) -> Result<bool, Sif
     Ok(changed != 0)
 }
 pub(crate) fn outer_ref(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    crate::ile::safety_pred::outer_refs_node_impl(node, 0)
+    crate::ile::safety::outer_refs_node_impl(node, 0)
 }
 pub(crate) fn planner_replaces(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     Ok(unsafe { sift_cte_planner_replaces(node.cast(), core::ptr::null_mut()) }.map(u64::from)? != 0)

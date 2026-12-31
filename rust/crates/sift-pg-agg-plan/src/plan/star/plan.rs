@@ -1,7 +1,7 @@
 use crate::abi::consts::{BMS_MULTIPLE, JOIN_FULL};
 use crate::hooks::{pg_fields, sift_store_ops_for_oid};
 use crate::ile::unique_key::rel_unique_on_impl;
-use crate::ile::{dim_keys::sift_agg_dim_path, host_spec, jsonb::strip_safe_json_casts, safety_pred};
+use crate::ile::{dim_keys::sift_agg_dim_path, host_spec, jsonb::strip_safe_json_casts, safety};
 use crate::plan::abi::join::{CSiftAggJoinDim, CSiftAggJoinShape};
 use crate::plan::abi::rewrite::{CAggPlan, zero_col};
 use crate::plan::bridge::ast_helpers::plain_var_impl;
@@ -256,7 +256,7 @@ impl StarStmt<'_> {
             return Ok(true);
         }
         let quals = strip_safe_json_casts(ptr::from_mut(p).cast(), quals)?;
-        Ok(!safety_pred::planned_expr_may_raise_after_impl(p.root, quals, ptr::null_mut())?)
+        Ok(!safety::planned_expr_may_raise_after_impl(p.root, quals, ptr::null_mut())?)
     }
 
     fn costs(&self, p: &mut CAggPlan, children: &mut Node) -> Result<(f64, f64), SiftError> {

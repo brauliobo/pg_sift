@@ -24,6 +24,7 @@
 1	const	STWO_KEY_CONST
 1	const	SW_BATCH_PAGES
 5	enum	SiftTidProbe
+3	fn	add_part
 3	fn	default
 2	fn	fmt
 7	fn	from_pg

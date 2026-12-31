@@ -106,10 +106,6 @@ pub(super) fn bitmap_bool(arg0: impl HostWord, arg1: impl HostWord, arg2: impl H
     })
 }
 leaf!(sift_ile_body(arg0: Ptr), err; body_ptr -> Ptr = |out| out[0] as Ptr);
-#[inline]
-pub(super) fn boolean_ptr(arg0: impl HostWord, arg1: Ptr) -> Result<Ptr, SiftError> {
-    host_pg::bool_expr(arg0.word() as i64, arg1, -1)
-}
 leaf!(sift_ile_bytes(arg0: Ptr), err; bytes_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_card(arg0: Ptr, arg1: u64); card_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_catalog(), err; catalog_raw -> LeafOutput = |out| out);
@@ -206,23 +202,12 @@ leaf!(
     sift_ile_expression(arg0: Ptr, arg1: u64, arg2: u64), err;
     expression -> u64 = |out| out[0];
     expression_bool -> bool = |out| out[0] != 0;
-    expression_ptr -> Ptr = |out| out[0] as Ptr;
-    expression_raw -> LeafOutput = |out| out
+    expression_ptr -> Ptr = |out| out[0] as Ptr
 );
 leaf!(sift_ile_family(arg0: u64), err; family -> u64 = |out| out[0]);
 leaf!(sift_ile_family_contains(arg0: u64, arg1: u64), err; family_contains_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_free(arg0: Ptr), err; free -> u64 = |out| out[0]);
 leaf!(sift_ile_funcname(arg0: u64), err; funcname_ptr -> Ptr = |out| out[0] as Ptr);
-#[inline]
-pub(super) fn function_ptr(
-    arg0: impl HostWord,
-    arg1: impl HostWord,
-    arg2: Ptr,
-    arg3: impl HostWord,
-    arg4: impl HostWord,
-) -> Result<Ptr, SiftError> {
-    host_pg::make_func(arg0.word(), arg1.word(), arg2, arg3.word(), arg4.word(), 0)
-}
 leaf!(sift_ile_guc(arg0: u64, arg1: u64), err; guc -> u64 = |out| out[0]; guc_bool -> bool = |out| out[0] != 0);
 #[inline]
 pub(super) fn hash(arg0: Ptr) -> Result<u64, SiftError> {
@@ -297,7 +282,6 @@ leaf!(
 leaf!(
     sift_ile_operators(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
     operators -> u64 = |out| out[0];
-    operators_ptr -> Ptr = |out| out[0] as Ptr;
     operators_raw -> LeafOutput = |out| out
 );
 leaf!(
@@ -326,7 +310,6 @@ leaf!(sift_ile_path_info(arg0: Ptr); path_info_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_pop(arg0: Ptr), err; pop -> u64 = |out| out[0]);
 leaf!(sift_ile_populated(arg0: u64, arg1: u64, arg2: u64), err; populated_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_predicate(arg0: u64, arg1: u64, arg2: u64), err; predicate_bool -> bool = |out| out[0] != 0);
-leaf!(sift_ile_query_children(arg0: Ptr), err; query_children_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(
     sift_ile_rank(arg0: u64, arg1: Ptr, arg2: Ptr, arg3: u64, arg4: u64), err;
     rank_bool -> bool = |out| out[0] != 0;
@@ -394,11 +377,7 @@ pub(super) fn restriction_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
         ])
     }
 }
-leaf!(
-    sift_ile_rls(arg0: u64, arg1: u64, arg2: u64), err;
-    rls -> u64 = |out| out[0];
-    rls_bool -> bool = |out| out[0] != 0
-);
+leaf!(sift_ile_rls(arg0: u64, arg1: u64), err; rls -> u64 = |out| out[0]);
 #[inline]
 pub(super) fn rte_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> {
     let idx = arg1.word() as usize;
@@ -491,32 +470,8 @@ leaf!(sift_ile_width(arg0: u64, arg1: u64), err; width -> u64 = |out| out[0]);
 pub(super) fn examine_rtes() -> Result<u64, SiftError> {
     Ok(crate::plan::consts::QTW_EXAMINE_RTES_BEFORE_WORD)
 }
-pub(super) fn skip_subqueries() -> Result<u64, SiftError> {
-    Ok(crate::plan::consts::QTW_IGNORE_RT_SUBQUERIES
-        | crate::plan::consts::QTW_IGNORE_CTE_SUBQUERIES
-        | crate::plan::consts::QTW_IGNORE_JOINALIASES)
-}
 pub(super) fn skip_join_aliases() -> Result<u64, SiftError> {
     Ok(crate::plan::consts::QTW_IGNORE_JOINALIASES)
-}
-#[inline]
-pub(super) fn levels_up(node: u64) -> Result<u64, SiftError> {
-    let l = sys::pg_layout();
-    Ok(unsafe {
-        let p = node as *const sys::Node;
-        let tag = sys::pg_node_tag(p);
-        if tag == l.t_var {
-            u64::from(sys::pg_var_levelsup(p.cast()))
-        } else if tag == l.t_aggref {
-            u64::from(sys::pg_agg_levelsup(p.cast()))
-        } else if tag == l.t_groupingfunc {
-            u64::from(sys::pg_grouping_levelsup(p.cast()))
-        } else if tag == l.t_placeholdervar {
-            u64::from(sys::pg_phv_levelsup(p.cast()))
-        } else {
-            0
-        }
-    })
 }
 #[inline]
 pub(super) fn rebase_var(node: u64) -> Result<u64, SiftError> {

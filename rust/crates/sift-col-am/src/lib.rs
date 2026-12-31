@@ -4,7 +4,6 @@
 //! predicate compilation, relcache/IOS metadata, and cross-format connection /
 //! SQL dispatch (`src/col/am/`).
 
-pub mod agg_heavy;
 pub mod am_orch;
 pub mod bounds_eval;
 pub mod cluster;

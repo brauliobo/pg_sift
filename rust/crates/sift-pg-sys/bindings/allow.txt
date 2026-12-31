@@ -299,6 +299,7 @@ ExtendBufferedRelTo
 FLOAT4OID
 FLOAT8ARRAYOID
 FLOAT8OID
+FRAMEOPTION_RANGE
 FSM_FORKNUM
 FUNC_MAX_ARGS
 F_COUNT_
@@ -516,6 +517,7 @@ JoinExpr
 JoinPath
 JoinPathExtraData
 JoinType
+JsonConstructorExpr
 JsonExpr
 JsonIsPredicate
 JsonPath
@@ -626,6 +628,7 @@ Name
 NestLoop
 NestLoopParam
 NestPath
+NextValueExpr
 NoLock
 Node
 NodeTag
@@ -1150,6 +1153,7 @@ XactIsoLevel
 XactLockTableWait
 XactReadOnly
 XidInMVCCSnapshot
+XmlExpr
 _PG_init
 aclcheck_error
 addRTEPermissionInfo
@@ -1677,6 +1681,7 @@ quote_qualified_identifier
 random_page_cost
 range_empty
 range_out
+range_table_entry_walker_impl
 read_stream_begin_relation
 read_stream_end
 read_stream_next_buffer

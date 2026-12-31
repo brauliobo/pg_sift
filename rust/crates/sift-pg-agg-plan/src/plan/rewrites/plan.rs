@@ -6,7 +6,7 @@ use crate::ile::dim_keys::{sift_agg_dim_keys_filter, sift_agg_dim_keys_plan};
 use crate::ile::host_spec::sift_agg_ext_resolve;
 use crate::ile::jsonb::sift_agg_fact_numeric_paths;
 use crate::ile::lat_plan::sift_agg_lateral_adopt;
-use crate::ile::{safety_pred, util};
+use crate::ile::{safety, util};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_NONE, CAggPlan, CSiftAggRel, REWRITE_TAG_AGGREF as TAG_AGGREF,
     REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PHV as TAG_PHV, REWRITE_TAG_VAR as TAG_VAR, SIFT_AGG_ARM_SINGLE,
@@ -136,7 +136,7 @@ pub fn index_owned_impl(ix: *mut sift_abi::HostIndexOptInfo) -> Result<bool, Sif
         && invoke::bool_u32(sift_scope_journal_managed as *mut sift_abi::PgNode, u64::from(ix_oid))? == 0)
 }
 pub fn index_usable_impl(ix: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(safety_pred::index_complete_impl(ix)? && index_owned_impl(ix.cast())?)
+    Ok(safety::index_complete_impl(ix)? && index_owned_impl(ix.cast())?)
 }
 fn reads_outside_scan_tlist(e: *mut sift_abi::PgNode, p: *const CAggPlan) -> Result<bool, SiftError> {
     if e.is_null() || scan_tlist_has(p, e)? {

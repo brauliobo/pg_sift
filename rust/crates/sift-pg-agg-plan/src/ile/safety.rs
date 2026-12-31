@@ -1,510 +1,425 @@
-use super::bounds::{int_const_in_impl, iso_date_cast_bounds_impl};
+//! The checks of an expression or query for callers that hold PostgreSQL pointers.
+
+use super::key_rels::{Expr, Root, raw};
 use super::native;
-use crate::abi::consts::{AGGKIND_NORMAL, RLS_ENABLED, RTE_RELATION};
-use crate::hooks::{
-    agg_fn_raises, pg_fields, sift_rs_agg_float8_widened_fn, sift_rs_agg_winfunc_always_safe, sift_rs_rls_memo_evict,
-    sift_rs_rls_memo_get, sift_rs_rls_memo_put,
-};
+use super::raise::{self, Query, RaiseFlags, RaiseWalk, outputs, refs, rls, support};
 use crate::ile::leaf;
-use crate::ile::pg::{
-    TAG_FUNCEXPR, TAG_RANGETBLREF, TAG_VAR, expr_type, list_append, list_first, list_len, node_tag, u64_ptr,
-};
 use crate::ile_pg_entry;
-use crate::plan::join::pg::u64_p;
-use core::ffi::{c_int, c_void};
+use crate::plan::consts::AGG_CMP_NE;
+use core::ffi::c_int;
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::pg::{DATEOID, FIRST_NORMAL_OID, TEXTOID, VARHDRSZ};
-use sift_agg_vexpr::agg_root::agg_json_value_type_safe as json_value_type_safe;
-use sift_col_am::agg_heavy::tree::query_has_rls;
+use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
+use sift_abi::{HostIndexOptInfo, HostPlannerInfo, HostRelOptInfo, PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
 use sift_pg_base::pg::planner;
+use sift_pg_base::pg::tree::finds;
 use sift_pg_core::sys::crt::host_cb as native_ast;
-const FRAMEOPTION_RANGE: u32 = 0x0000_0002;
-const TYPTYPE_BASE: u64 = b'b' as u64;
-const TYPTYPE_RANGE: u64 = b'r' as u64;
-const RLS_NONE: u64 = 0;
-use crate::plan::consts::{F_AVG_FLOAT4, F_AVG_FLOAT8, F_SUM_FLOAT8_OID as F_SUM_FLOAT8, F_SUM_NUMERIC};
-use sift_pg_sys::pg as sys;
-const F_AVG_NUMERIC: u32 = 2103;
-const F_JSON_AGG: u32 = 3175;
-const F_JSON_AGG_STRICT: u32 = 6276;
-/* ---- 1. sort_raises ---- */
-pub fn window_frame_raises_impl(
-    fo: i32,
-    s: *const sift_abi::PgNode,
-    e: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    let is_range = ((fo as u32) & FRAMEOPTION_RANGE) != 0;
-    if !s.is_null() && (is_range || !int_const_in_impl(s.cast_mut(), 0, i64::MAX, false)?) {
-        return Ok(true);
-    }
-    if !e.is_null() && (is_range || !int_const_in_impl(e.cast_mut(), 0, i64::MAX, false)?) {
-        return Ok(true);
-    }
-    Ok(false)
+use sift_pg_sys::Node;
+use sift_pg_sys::pg::{self as sys, ParamKind};
+
+pub(crate) use super::raise::rls::RlsPlanScope;
+
+const BTEQUALIMAGE_PROC: u64 = 4;
+
+type Found = Result<bool, SiftError>;
+
+/// The pointers that the planner and our callers hold are null or live nodes of the type that their name tells.
+fn borrow<'a, T, U>(pointer: *const T) -> Option<PgRef<'a, U>> {
+    // SAFETY: every caller gives a node of the planner for the length of the call.
+    unsafe { PgRef::from_raw(pointer.cast()) }
 }
-pub unsafe extern "C" fn agg_window_frame_raises(
-    fo: c_int,
-    s: *const sift_abi::PgNode,
-    e: *const sift_abi::PgNode,
-) -> bool {
-    ile_pg_entry!(true, { window_frame_raises_impl(fo, s, e) })
+fn list<'a>(items: *const PgList) -> PgListRef<'a, Node> {
+    borrow::<_, Node>(items).and_then(PgRef::list).unwrap_or(PgListRef::NIL)
 }
-fn builtin_scalar(typid: u32) -> Result<bool, SiftError> {
-    let mut t = native_ast::base_type(u32::from(typid))? as u32;
-    if t < FIRST_NORMAL_OID && leaf::type_kind(t)? == TYPTYPE_RANGE {
-        t = leaf::range_subtype(t)? as u32;
-    }
-    Ok(t < FIRST_NORMAL_OID && leaf::type_kind(t)? == TYPTYPE_BASE && (native_ast::type_flags(u32::from(t))? & 1) == 0)
+fn expr<'a>(node: *const PgNode) -> Expr<'a> {
+    borrow(node)
 }
-fn cmp_raises(t: u32, sgc: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let w = fields::sort_group((sgc.cast_mut()).cast());
-    Ok(!builtin_scalar(t)? || (w[0] as u32) >= FIRST_NORMAL_OID || (w[1] as u32) >= FIRST_NORMAL_OID)
+fn query<'a>(node: *const PgNode) -> Result<Query<'a>, SiftError> {
+    borrow(node).ok_or_else(|| SiftError::invariant("a check has a query"))
 }
-pub fn cast_raises_impl(c: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let w = native::coercion_raw(c as *mut _)?;
-    let res_t = w[1] as u32;
-    if res_t == DATEOID && iso_date_cast_bounds_impl(c)?.is_some() {
-        return Ok(false);
-    }
-    Ok(res_t != TEXTOID || !builtin_scalar(expr_type(u64_ptr(w[0]))?)?)
+fn root<'a>(root: *const HostPlannerInfo) -> Result<Root<'a>, SiftError> {
+    borrow(root).ok_or_else(|| SiftError::invariant("a check has the state of the planner"))
 }
-pub fn sort_raises_impl(clauses: *mut PgList, tlist: *mut PgList) -> Result<bool, SiftError> {
-    for sgc in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((clauses).cast()) } {
-        let ex = u64_ptr::<sift_abi::PgNode>(native_ast::sort_expr(sgc.cast(), tlist.cast())?);
-        if cmp_raises(expr_type(ex.cast_const().cast())?, sgc)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-pub unsafe extern "C" fn agg_sort_raises(clauses: *mut PgList, tlist: *mut PgList) -> bool {
-    ile_pg_entry!(true, { sort_raises_impl(clauses, tlist) })
-}
-fn set_op_sorts_raise(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    if n.is_null() || node_tag(n) == TAG_RANGETBLREF {
-        return Ok(false);
-    }
-    let w = fields::set_columns((n.cast_mut()).cast());
-    let ct = u64_ptr::<c_void>(w[0]);
-    let gc = u64_ptr::<c_void>(w[1]);
-    for (oid, grp) in unsafe {
-        sift_pg_base::pg::ast::list_iter_oid(ct.cast())
-            .zip(sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(gc.cast()))
-    } {
-        if cmp_raises(oid, grp)? {
-            return Ok(true);
-        }
-    }
-    Ok(set_op_sorts_raise(u64_ptr(w[2]))? || set_op_sorts_raise(u64_ptr(w[3]))?)
-}
-pub fn query_sorts_raise_impl(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let tl = pg_fields::targets(q.cast());
-    let wcs = pg_fields::windows(q.cast());
-    for wc in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(wcs.cast()) } {
-        let w = fields::window_clause((wc).cast());
-        if window_frame_raises_impl(w[0] as u32 as i32, u64_ptr(w[1]), u64_ptr(w[2]))?
-            || sort_raises_impl(u64_ptr(w[3]), tl.cast())?
-            || sort_raises_impl(u64_ptr(w[4]), tl.cast())?
-        {
-            return Ok(true);
-        }
-    }
-    let grp = pg_fields::groups(q.cast());
-    let dst = pg_fields::distinct(q.cast());
-    let srt = pg_fields::sort(q.cast()).cast::<sift_abi::PgNode>();
-    let sop = u64_ptr::<sift_abi::PgNode>(fields::query((q.cast_mut()).cast())[4]);
-    Ok(sort_raises_impl(grp, tl.cast())?
-        || sort_raises_impl(dst.cast(), tl.cast())?
-        || sort_raises_impl(srt.cast(), tl.cast())?
-        || set_op_sorts_raise(sop.cast_const().cast())?)
-}
-pub fn aggref_raises_impl(a: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let a0 = pg_fields::agg_info(a.cast());
-    let fnoid = a0 as u32;
-    let flags = native_ast::agg_flags(a.cast());
-    let kind = flags & 0xff;
-    let star = ((flags >> 8) & 1) != 0;
-    let variadic = ((flags >> 9) & 1) != 0;
-    let aw = fields::aggregate((a.cast_mut()).cast());
-    let args = u64_ptr::<c_void>(aw[3]);
-    let arg = if list_len(args.cast_const().cast()) == 1 {
-        pg_fields::target_expr((list_first(args.cast_const().cast())) as *const _).cast::<sift_abi::PgNode>()
-    } else {
-        ptr::null_mut()
-    };
-    if (kind != AGGKIND_NORMAL && aw[0] != 0)
-        || sort_raises_impl(u64_ptr(aw[1]), args.cast())?
-        || sort_raises_impl(u64_ptr(aw[2]), args.cast())?
-    {
-        return Ok(true);
-    }
-    if fnoid == F_AVG_FLOAT4 {
-        return Ok(false);
-    }
-    if (fnoid == F_AVG_FLOAT8 || fnoid == F_SUM_FLOAT8)
-        && !arg.is_null()
-        && node_tag(arg) == TAG_FUNCEXPR
-        && sift_rs_agg_float8_widened_fn(pg_fields::function(arg.cast()) as u32)
-    {
-        return Ok(false);
-    }
-    if fnoid == F_SUM_NUMERIC || fnoid == F_AVG_NUMERIC {
-        return Ok(arg.is_null()
-            || node_tag(arg) != TAG_VAR
-            || (native_ast::typmod(arg.cast())? as i64 as i32) < VARHDRSZ);
-    }
-    if (fnoid == F_JSON_AGG || fnoid == F_JSON_AGG_STRICT) && !variadic && !star && !args.is_null() {
-        let mut args_iter = unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(args.cast()) };
-        let te0 = args_iter.next().unwrap_or(ptr::null_mut());
-        let mut one = (pg_fields::target_info(te0.cast()) & 1) == 0;
-        for arg in args_iter {
-            one &= (pg_fields::target_info(arg.cast()) & 1) != 0;
-        }
-        let ex0 = pg_fields::target_expr(te0.cast()).cast::<sift_abi::PgNode>();
-        return Ok(!one || !json_value_type_safe(expr_type(ex0)?, false));
-    }
-    Ok(agg_fn_raises(fnoid))
-}
-pub unsafe extern "C" fn agg_aggref_raises(a: *const sift_abi::PgNode) -> bool {
-    ile_pg_entry!(true, { aggref_raises_impl(a) })
-}
-pub unsafe fn agg_aggref_trans_raises(a: *const sift_abi::PgNode) -> Result<bool, sift_host::SiftError> {
-    let fnoid = pg_fields::agg_info(a.cast()) as u32;
-    if fnoid != F_SUM_NUMERIC && fnoid != F_AVG_NUMERIC {
-        return aggref_raises_impl(a);
-    }
-    let kind = native_ast::agg_flags(a.cast()) & 0xff;
-    let aw = fields::aggregate((a.cast_mut()).cast());
-    let args = u64_ptr::<c_void>(aw[3]);
-    Ok(kind != AGGKIND_NORMAL
-        || sort_raises_impl(u64_ptr(aw[1]), args.cast())?
-        || sort_raises_impl(u64_ptr(aw[2]), args.cast())?)
-}
-pub fn winfunc_raises_impl(w: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let ww = fields::window_func((w.cast_mut()).cast());
-    let fid = ww[0] as u32;
-    if sift_rs_agg_winfunc_always_safe(fid) {
-        return Ok(false);
-    }
-    let args = u64_ptr::<c_void>(ww[2]);
-    if (fid == F_JSON_AGG || fid == F_JSON_AGG_STRICT) && ww[1] == 0 && list_len(args.cast_const().cast()) == 1 {
-        return Ok(!json_value_type_safe(expr_type(list_first(args.cast_const().cast()))?, false));
-    }
-    Ok(agg_fn_raises(fid))
-}
-/* ---- 2. safety_rls ---- */
-struct RlsPlanCache {
-    depth: u32,
-    len: usize,
-    entries: [(u32, u32, u8); 64],
+fn as_query(node: Expr<'_>) -> Option<Query<'_>> {
+    node.and_then(PgRef::cast)
 }
 
-impl RlsPlanCache {
-    const fn new() -> Self {
-        Self { depth: 0, len: 0, entries: [(0, 0, 0); 64] }
-    }
+/* Row security */
 
-    #[inline]
-    fn get(&self, rid: u32, uid: u32) -> Option<bool> {
-        if self.depth == 0 {
-            return None;
-        }
-        for &(r, u, v) in &self.entries[..self.len] {
-            if r == rid && u == uid {
-                return Some(v == 2);
-            }
-        }
-        None
-    }
-
-    #[inline]
-    fn put(&mut self, rid: u32, uid: u32, enabled: bool) {
-        if self.depth == 0 || self.len >= self.entries.len() {
-            return;
-        }
-        self.entries[self.len] = (rid, uid, if enabled { 2 } else { 1 });
-        self.len += 1;
-    }
-}
-
-sift_pg_base::pg_backend_local! {
-    static RLS_PLAN_CACHE: core::cell::RefCell<RlsPlanCache> =
-        const { core::cell::RefCell::new(RlsPlanCache::new()) };
-}
-
-pub(crate) struct RlsPlanScope;
-
-impl RlsPlanScope {
-    #[inline]
-    pub(crate) fn enter() -> Self {
-        RLS_PLAN_CACHE.with_borrow_mut(|c| {
-            if c.depth == 0 {
-                c.len = 0;
-            }
-            c.depth += 1;
-        });
-        Self
-    }
-}
-
-impl Drop for RlsPlanScope {
-    #[inline]
-    fn drop(&mut self) {
-        RLS_PLAN_CACHE.with_borrow_mut(|c| {
-            c.depth = c.depth.saturating_sub(1);
-            if c.depth == 0 {
-                c.len = 0;
-            }
-        });
-    }
-}
-
-#[inline]
-fn row_security_enabled_cached(rid: u32, uid: u32) -> Result<bool, SiftError> {
-    if let Some(hit) = RLS_PLAN_CACHE.with_borrow(|c| c.get(rid, uid)) {
-        return Ok(hit);
-    }
-    let enabled = leaf::row_security(u64::from(rid), u64::from(uid))? == RLS_ENABLED as u64;
-    RLS_PLAN_CACHE.with_borrow_mut(|c| c.put(rid, uid, enabled));
-    Ok(enabled)
-}
-
-unsafe extern "C-unwind" fn rls_memo_cb(arg: *mut c_void) {
-    sift_rs_rls_memo_evict(arg.cast_const().cast());
-}
-pub(crate) fn rte_has_rls_cached(
-    q: *const sift_abi::PgNode,
-    rte: *const sift_abi::PgNode,
-    invoker_too: bool,
-    safe_cache: &mut [(u32, u32); 16],
-    safe_len: &mut usize,
-) -> Result<bool, SiftError> {
-    use crate::plan::host::client::{fd_get, list_length, list_node, read};
-    use crate::plan::host::fields::FD_RTEPERMISSIONINFO_CHECKASUSER;
-    if rte.is_null() {
-        return Ok(true);
-    }
-    if read::rte_security_barrier(rte) != 0 || !read::rte_security_quals(rte).is_null() {
-        return Ok(true);
-    }
-    if read::rte_kind(rte) != u64::from(RTE_RELATION) {
-        return Ok(false);
-    }
-    let relid = read::rte_relid(rte) as u32;
-    let perm_idx = read::rte_perminfoindex(rte) as i64;
-    let perms = read::query_rteperminfos(q);
-    let owner = if perm_idx > 0 && (perm_idx as u64) <= list_length(perms) {
-        let pi = list_node(perms, perm_idx - 1).cast::<sift_abi::PgNode>();
-        fd_get(pi, FD_RTEPERMISSIONINFO_CHECKASUSER) as u32
-    } else {
-        0
-    };
-    let mut check_pair = |rid: u32, uid: u32| -> Result<bool, SiftError> {
-        if safe_cache[..*safe_len].contains(&(rid, uid)) {
-            return Ok(false);
-        }
-        if row_security_enabled_cached(rid, uid)? {
-            return Ok(true);
-        }
-        if *safe_len < safe_cache.len() {
-            safe_cache[*safe_len] = (rid, uid);
-            *safe_len += 1;
-        }
-        Ok(false)
-    };
-    if check_pair(relid, owner)? {
-        return Ok(true);
-    }
-    Ok(invoker_too && owner != 0 && check_pair(relid, 0)?)
-}
-pub fn rte_has_rls_impl(
-    q: *const sift_abi::PgNode,
-    rte: *const sift_abi::PgNode,
-    invoker_too: bool,
-) -> Result<bool, SiftError> {
-    let mut cache = [(0u32, 0u32); 16];
-    let mut len = 0usize;
-    rte_has_rls_cached(q, rte, invoker_too, &mut cache, &mut len)
-}
-pub fn root_rte_has_rls_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    rte: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    if root.is_null() {
-        return Ok(true);
-    }
-    let parse = u64_ptr::<sift_abi::PgNode>(fields::planner((root).cast())[1]);
-    if parse.is_null() {
-        return Ok(true);
-    }
-    rte_has_rls_impl(parse.cast_const().cast(), rte, true)
-}
-pub fn rel_security_ok_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<bool, SiftError> {
-    let rel_id = native::rel_info_raw(rel as *mut _)?[0];
-    let rte = native::rte_ptr(root as *mut _, rel_id)?;
-    let qsl = fields::planner((root).cast())[5];
-    if root_rte_has_rls_impl(root, rte)? || qsl > 0 {
-        return Ok(false);
-    }
-    let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((br).cast()) } {
-        if fields::restriction((item).cast())[0] > 0 {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-pub unsafe extern "C" fn agg_rel_security_ok(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-) -> bool {
-    ile_pg_entry!(false, { rel_security_ok_impl(root, rel) })
-}
-pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<bool, SiftError> {
-    if root.is_null() {
-        return Ok(true);
-    }
-    let parse = u64_ptr::<sift_abi::PgNode>(fields::planner((root).cast())[1]);
-    if parse.is_null() {
-        return Ok(true);
-    }
-    let mut has = false;
-    if unsafe { sift_rs_rls_memo_get(root.cast(), parse.cast(), &mut has) } {
-        return Ok(has);
-    }
-    let host = super::safety_host::RlsSafetyHost::new();
-    has = query_has_rls(&host, parse as usize as u64)?;
-    // SAFETY: the callback reads only the address of the planner state, which its context holds.
-    unsafe {
-        let context = planner::live((*root.cast::<sys::PlannerInfo>()).planner_cxt)?;
-        planner::call_at_reset(context, rls_memo_cb, root.cast())?;
-    }
-    sift_rs_rls_memo_put(root.cast(), parse.cast(), has);
-    Ok(has)
-}
-pub unsafe extern "C" fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo) -> bool {
+pub unsafe extern "C" fn agg_query_has_rls(root: *mut HostPlannerInfo) -> bool {
     ile_pg_entry!(true, { query_has_rls_root_impl(root) })
 }
-#[inline]
-pub(super) fn memo_hash(a: u64, b: u64, c: u64, d: u64) -> usize {
-    let mut h = a.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        ^ b.wrapping_mul(0xBF58_476D_1CE4_E5B9)
-        ^ c.wrapping_mul(0x94D0_49BB_1331_11EB)
-        ^ d;
-    h ^= h >> 30;
-    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    (h ^ (h >> 27)) as usize
+pub fn query_has_rls_root_impl(root: *mut HostPlannerInfo) -> Found {
+    let query = borrow::<_, sys::PlannerInfo>(root).and_then(PgRef::<sys::PlannerInfo>::parse);
+    query.map_or(Ok(true), rls::query_is_secured)
 }
-
-pub(super) struct PlanMemo<K: Copy + Eq, const N: usize> {
-    slots: [(u64, K, bool); N],
+pub(crate) fn query_reads_rls_impl(node: *const PgNode) -> Found {
+    borrow(node).map_or(Ok(false), rls::query_is_secured)
 }
-
-impl<K: Copy + Eq, const N: usize> PlanMemo<K, N> {
-    pub(super) const fn new(zero: K) -> Self {
-        Self { slots: [(0, zero, false); N] }
-    }
-
-    #[inline]
-    pub(super) fn get(&self, epoch: u64, hash: usize, key: K) -> Option<bool> {
-        let (e, k, v) = self.slots[hash & (N - 1)];
-        (e == epoch && k == key).then_some(v)
-    }
-
-    #[inline]
-    pub(super) fn put(&mut self, epoch: u64, hash: usize, key: K, val: bool) {
-        self.slots[hash & (N - 1)] = (epoch, key, val);
-    }
+pub fn agg_query_reads_rls(node: *const PgNode) -> bool {
+    ile_pg_entry!(true, { query_reads_rls_impl(node) })
 }
-
-pub(crate) fn query_reads_rls_impl(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    if q.is_null() {
-        return Ok(false);
-    }
-    let epoch = crate::plan::host::snapshot::ast_memo_gen();
-    let q_u = u64_p(q);
-    let key = (q_u, u64_p(crate::plan::host::client::read::query_rtable(q)));
-    sift_pg_base::pg_backend_local! {
-        static QUERY_RLS_MEMO: core::cell::RefCell<PlanMemo<(u64, u64), 128>> =
-            const { core::cell::RefCell::new(PlanMemo::new((0, 0))) };
-    }
-    let hash = memo_hash(key.0, key.1, 0, 0);
-    if epoch != 0 {
-        if let Some(v) = QUERY_RLS_MEMO.with(|m| m.borrow().get(epoch, hash, key)) {
-            return Ok(v);
-        }
-    }
-    let host = super::safety_host::RlsSafetyHost::new();
-    let res = query_has_rls(&host, q_u)?;
-    if epoch != 0 {
-        QUERY_RLS_MEMO.with(|m| m.borrow_mut().put(epoch, hash, key, res));
-    }
-    Ok(res)
+pub fn rte_has_rls_impl(node: *const PgNode, entry: *const PgNode, invoker_too: bool) -> Found {
+    borrow(entry).map_or(Ok(true), |entry| rls::is_secured(query(node)?, entry, invoker_too))
+}
+pub fn root_rte_has_rls_impl(root: *mut HostPlannerInfo, entry: *const PgNode) -> Found {
+    borrow(entry).map_or(Ok(true), |entry| rls::root_is_secured(borrow(root), entry))
+}
+pub fn rel_security_ok_impl(planner: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> Found {
+    borrow(rel).map_or(Ok(false), |rel| rls::is_open(root(planner)?, rel))
+}
+pub unsafe extern "C" fn agg_rel_security_ok(root: *mut HostPlannerInfo, rel: *mut HostRelOptInfo) -> bool {
+    ile_pg_entry!(false, { rel_security_ok_impl(root, rel) })
+}
+pub(crate) fn relid_has_rls_impl(relid: u32) -> Found {
+    rls::relation_has_policies(relid)
 }
 pub unsafe extern "C" fn agg_relid_has_rls(relid: u32) -> bool {
     ile_pg_entry!(true, { relid_has_rls_impl(relid) })
 }
-/* ---- 3. safety_expr & safety primitives ---- */
-pub fn rinfos_may_raise_impl(rinfos: *const PgList) -> Result<bool, SiftError> {
-    let mut r = false;
-    for item in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((rinfos).cast()) } {
-        let riw = native::restriction_raw(item)?;
-        if (riw[6] & 1) == 0 && node_may_raise_impl(u64_ptr(riw[0]))? {
-            r = true;
+
+/* Sorts, windows and aggregates */
+
+pub fn sort_raises_impl(clauses: *mut PgList, targets: *mut PgList) -> Found {
+    outputs::sort_raises(list(clauses), list(targets))
+}
+pub unsafe extern "C" fn agg_sort_raises(clauses: *mut PgList, targets: *mut PgList) -> bool {
+    ile_pg_entry!(true, { sort_raises_impl(clauses, targets) })
+}
+pub unsafe extern "C" fn agg_window_frame_raises(options: c_int, start: *const PgNode, end: *const PgNode) -> bool {
+    ile_pg_entry!(true, { outputs::frame_raises(options, [expr(start), expr(end)]) })
+}
+pub fn query_sorts_raise_impl(node: *const PgNode) -> Found {
+    outputs::sorts_raise(query(node)?)
+}
+pub fn limit_raises_impl(limit: *mut PgNode) -> Found {
+    outputs::limit_raises(expr(limit))
+}
+pub fn query_one_row_impl(node: *const PgNode) -> Found {
+    Ok(outputs::gives_one_row(query(node)?))
+}
+pub fn aggref_raises_impl(call: *const PgNode) -> Found {
+    expr(call).and_then(PgRef::cast).map_or(Ok(false), |call| outputs::aggregate_raises(call, false))
+}
+pub unsafe extern "C" fn agg_aggref_raises(call: *const PgNode) -> bool {
+    ile_pg_entry!(true, { aggref_raises_impl(call) })
+}
+pub unsafe fn agg_aggref_trans_raises(call: *const PgNode) -> Found {
+    expr(call).and_then(PgRef::cast).map_or(Ok(false), |call| outputs::aggregate_raises(call, true))
+}
+
+/* Comparisons */
+
+pub(crate) fn type_user_compared_impl(kind: u32) -> Found {
+    support::is_user_compared(kind)
+}
+pub unsafe extern "C" fn agg_type_user_compared(kind: u32) -> bool {
+    ile_pg_entry!(true, { type_user_compared_impl(kind) })
+}
+pub(crate) fn btree_pair_user_proc_impl(family: u32, left: u32, right: u32) -> Found {
+    support::joins_by_user(family, left, right)
+}
+pub fn query_derives_raising_impl(node: *const PgNode) -> Found {
+    support::derives_raising(query(node)?)
+}
+pub unsafe extern "C" fn agg_type_equal_image(kind: u32, collation: u32) -> bool {
+    ile_pg_entry!(false, { type_equal_image_impl(kind, collation) })
+}
+pub(crate) fn type_equal_image_impl(kind: u32, collation: u32) -> Found {
+    let [family, input, ..] = native::type_cache_raw(u64::from(kind))?;
+    if family == 0 {
+        return Ok(false);
+    }
+    let function = leaf::family_proc(family, input, input, BTEQUALIMAGE_PROC)?;
+    Ok(function != 0 && native::predicate_bool(function, u64::from(collation), input)?)
+}
+pub(crate) fn op_strategy_impl(operator: u32, kind: u32) -> Result<c_int, SiftError> {
+    let family = native::type_cache_raw(u64::from(kind))?[0];
+    if family == 0 {
+        return Ok(0);
+    }
+    if native::family_contains_bool(u64::from(operator), family)? {
+        return Ok(native_ast::strategy(operator, family as u32)? as i32);
+    }
+    let negator = native_ast::negator(operator)? as u32;
+    let negates = negator != 0 && native_ast::strategy(negator, family as u32)? as i32 == BTEQUAL_STRATEGY_NUMBER;
+    Ok(if negates { AGG_CMP_NE } else { 0 })
+}
+pub unsafe extern "C" fn agg_op_strategy(operator: u32, kind: u32) -> c_int {
+    ile_pg_entry!(0, { op_strategy_impl(operator, kind) })
+}
+pub fn index_complete_impl(index: *const PgNode) -> Found {
+    let words = fields::index(index.cast_mut().cast());
+    Ok(words[0] == 0 && (words[1] == 0 || words[2] != 0))
+}
+pub unsafe extern "C" fn agg_index_complete(index: *const PgNode) -> bool {
+    ile_pg_entry!(false, { index_complete_impl(index) })
+}
+pub(crate) fn index_col_impl(index: *const PgNode, column: i16) -> i32 {
+    let words = fields::index(index.cast_mut().cast());
+    // SAFETY: the words give the keys of the index and their number.
+    let keys = unsafe { crate::ile::pg::index_opt_keys(words[4], words[3] as usize) };
+    let at = keys.iter().position(|&key| key == i32::from(column)).filter(|_| column > 0);
+    at.map_or(-1, |at| at as i32)
+}
+pub unsafe extern "C" fn agg_index_col(index: *const HostIndexOptInfo, column: i16) -> c_int {
+    index_col_impl(index.cast(), column)
+}
+
+/* What an expression reads */
+
+pub(crate) fn node_has_extern_param_impl(node: *const PgNode) -> Found {
+    refs::has_param(expr(node), Some(ParamKind::PARAM_EXTERN), false)
+}
+pub unsafe extern "C" fn agg_node_has_extern_param(node: *const PgNode) -> bool {
+    ile_pg_entry!(false, { node_has_extern_param_impl(node) })
+}
+pub(crate) fn query_has_extern_param_impl(node: *const PgNode) -> Found {
+    refs::has_param(expr(node), Some(ParamKind::PARAM_EXTERN), true)
+}
+pub unsafe extern "C" fn agg_query_has_extern_param(node: *const PgNode) -> bool {
+    ile_pg_entry!(false, { query_has_extern_param_impl(node) })
+}
+pub(crate) fn node_has_exec_param_impl(node: *const PgNode) -> Found {
+    refs::has_param(expr(node), Some(ParamKind::PARAM_EXEC), false)
+}
+pub unsafe extern "C" fn agg_node_has_exec_param(node: *const PgNode) -> bool {
+    ile_pg_entry!(false, { node_has_exec_param_impl(node) })
+}
+pub fn has_any_param_impl(node: *const PgNode) -> Found {
+    refs::has_param(expr(node), None, false)
+}
+pub unsafe extern "C" fn agg_node_has_param(node: *const PgNode) -> bool {
+    ile_pg_entry!(false, { has_any_param_impl(node) })
+}
+pub(crate) fn node_alone_impl(node: *mut PgNode) -> Found {
+    refs::stands_alone(expr(node))
+}
+pub unsafe extern "C" fn agg_node_alone(node: *mut PgNode) -> bool {
+    ile_pg_entry!(false, { node_alone_impl(node) })
+}
+pub(crate) fn node_nonstrict_impl(node: *mut PgNode) -> Found {
+    refs::is_nonstrict(expr(node))
+}
+pub(crate) fn node_null_on_null_impl(node: *mut PgNode) -> Found {
+    refs::is_null_on_null(expr(node))
+}
+pub unsafe extern "C" fn agg_node_null_on_null(node: *mut PgNode) -> bool {
+    ile_pg_entry!(false, { node_null_on_null_impl(node) })
+}
+pub fn outer_refs_node_impl(node: *const PgNode, depth: c_int) -> Found {
+    expr(node).map_or(Ok(false), |node| refs::has_outer_refs(None, depth.max(0) as u32, node))
+}
+pub(crate) fn query_outer_refs_impl(node: *const PgNode) -> Found {
+    borrow(node).map_or(Ok(false), |query| refs::query_has_outer_refs(None, query))
+}
+pub unsafe fn agg_query_has_outer_refs(node: *const PgNode) -> bool {
+    ile_pg_entry!(false, { query_outer_refs_impl(node) })
+}
+pub(crate) fn planned_query_has_outer_refs_impl(planner: *mut HostPlannerInfo) -> Found {
+    let root = root(planner)?;
+    root.parse().map_or(Ok(false), |query| refs::query_has_outer_refs(Some(root), query))
+}
+
+/* Subplans */
+
+pub fn initplan_of_impl(planner: *mut HostPlannerInfo, param: *const PgNode) -> Result<*mut PgNode, SiftError> {
+    let Some(param) = borrow(param) else { return Ok(ptr::null_mut()) };
+    Ok(raw(raise::init_plan_of(root(planner)?, param).map(PgRef::node)))
+}
+pub unsafe fn initplan_of(root: *mut HostPlannerInfo, param: *const PgNode) -> *mut PgNode {
+    ile_pg_entry!(ptr::null_mut(), { initplan_of_impl(root, param) })
+}
+pub fn initplan_ok_impl(planner: *mut HostPlannerInfo, param: *mut PgNode) -> Found {
+    let Some(param) = borrow(param) else { return Ok(false) };
+    let root = root(planner)?;
+    raise::init_plan_of(root, param).map_or(Ok(false), |plan| raise::init_plan_is_quiet(root, plan))
+}
+pub unsafe extern "C" fn initplan_ok(root: *mut HostPlannerInfo, param: *mut PgNode) -> bool {
+    ile_pg_entry!(false, { initplan_ok_impl(root, param) })
+}
+pub(crate) fn subplan_ok_impl(planner: *mut HostPlannerInfo, plan: *mut PgNode) -> Found {
+    borrow(plan).map_or(Ok(false), |plan| raise::hashed_plan_is_quiet(root(planner)?, plan))
+}
+pub unsafe extern "C" fn lut_subplan_ok(root: *mut HostPlannerInfo, plan: *mut PgNode) -> bool {
+    ile_pg_entry!(false, { subplan_ok_impl(root, plan) })
+}
+
+/* What may raise */
+
+pub unsafe fn agg_inner_quals(from: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    Ok(raw(raise::inner_quals(expr(from))?))
+}
+pub fn rte_raises_itself_impl(entry: *const PgNode) -> Found {
+    borrow::<_, sys::RangeTblEntry>(entry).map_or(Ok(false), raise::entry_raises_itself)
+}
+pub unsafe extern "C" fn agg_rte_raises_itself(entry: *const PgNode) -> bool {
+    ile_pg_entry!(true, { rte_raises_itself_impl(entry) })
+}
+pub fn node_raises_itself_impl(node: *mut PgNode) -> Found {
+    expr(node).map_or(Ok(false), raise::node_raises_itself)
+}
+pub fn node_may_raise_impl(node: *mut PgNode) -> Found {
+    RaiseWalk::default().answer(expr(node))
+}
+pub unsafe extern "C" fn agg_node_may_raise(node: *mut PgNode) -> bool {
+    ile_pg_entry!(true, { node_may_raise_impl(node) })
+}
+pub(crate) fn unplanned_node_may_raise_impl(node: *mut PgNode) -> Found {
+    let flags = RaiseFlags { unplanned: true, ..RaiseFlags::default() };
+    RaiseWalk { flags, ..RaiseWalk::default() }.answer(expr(node))
+}
+pub unsafe extern "C" fn agg_unplanned_node_may_raise(node: *mut PgNode) -> bool {
+    ile_pg_entry!(true, { unplanned_node_may_raise_impl(node) })
+}
+pub(crate) fn node_quiet_impl(node: *mut PgNode) -> Found {
+    let node = expr(node);
+    Ok(!planner::is_volatile(node)? && !planner::has_subplans(node)? && !RaiseWalk::default().answer(node)?)
+}
+pub unsafe extern "C" fn agg_node_quiet(node: *mut PgNode) -> bool {
+    ile_pg_entry!(false, { node_quiet_impl(node) })
+}
+pub fn rinfos_may_raise_impl(clauses: *const PgList) -> Found {
+    for clause in list(clauses).of::<sys::RestrictInfo>().filter(|clause| !clause.pseudoconstant()) {
+        if RaiseWalk::default().answer(clause.clause())? {
+            return Ok(true);
         }
     }
-    Ok(r)
+    Ok(false)
+}
+
+pub fn query_qual_may_raise_impl(of: *mut PgNode, node: *mut PgNode) -> Found {
+    RaiseWalk::of_query(query(of)?).answer(expr(node))
+}
+/// `node` runs for the rows that the WHERE clause of the query keeps.
+pub fn query_expr_may_raise_impl(of: *mut PgNode, node: *mut PgNode) -> Found {
+    expr_raises(query(of)?, expr(node))
+}
+fn expr_raises<'a>(query: Query<'a>, node: Expr<'a>) -> Found {
+    let quals = raise::query_quals(query)?;
+    RaiseWalk { quals, base_queries: 1, ..RaiseWalk::of_query(query) }.answer(node)
+}
+/// `node` is no longer computed when a plan of ours replaces the query.
+pub unsafe fn agg_query_dropped_may_raise(of: *mut PgNode, node: *mut PgNode) -> Found {
+    let flags = RaiseFlags { unrun: true, unplanned: true, ..RaiseFlags::default() };
+    RaiseWalk { flags, ..RaiseWalk::of_query(query(of)?) }.answer(expr(node))
+}
+pub fn query_aggs_may_raise_impl(of: *mut PgNode) -> Found {
+    let query = query(of)?;
+    let mut raises = |node: PgRef<'_, Node>| {
+        node.cast::<sys::Aggref>().map(|call| expr_raises(query, Some(call.node()))).transpose()
+    };
+    Ok(finds(query.target_list().node(), false, &mut raises)? || finds(query.having_qual(), false, &mut raises)?)
+}
+
+fn cte_walk<'a>(quiet: *const PgList) -> RaiseWalk<'a> {
+    let flags = RaiseFlags { outer_ctes: true, ..RaiseFlags::default() };
+    RaiseWalk { flags, quiet_ctes: list(quiet).iter().flatten().collect(), ..RaiseWalk::default() }
+}
+pub(crate) fn cte_query_may_raise_impl(node: *mut PgNode) -> Found {
+    cte_walk(ptr::null()).answer(expr(node))
+}
+pub(crate) fn cte_query_may_raise_except_impl(node: *mut PgNode, quiet: *const PgList) -> Found {
+    cte_walk(quiet).answer(expr(node))
+}
+/// `node` is part of the body of a CTE, below the queries `outer`, or that body itself.
+pub(crate) fn cte_body_expr_may_raise_stack_impl(
+    outer: *const PgList,
+    body: *mut PgNode,
+    node: *mut PgNode,
+    quiet: *const PgList,
+    use_quals: bool,
+) -> Found {
+    let node = expr(node);
+    let is_query = as_query(node).is_some();
+    let body = borrow(body).filter(|_| !is_query);
+    let queries: Vec<_> = list(outer).of::<sys::Query>().chain(body).collect();
+    let quals = body.filter(|_| use_quals).map_or(Ok(None), raise::query_quals)?;
+    let base_queries = queries.len() + usize::from(is_query);
+    let quiet_ctes = list(quiet).iter().flatten().collect();
+    RaiseWalk { quals, base_queries, queries, quiet_ctes, ..RaiseWalk::default() }.answer(node)
+}
+
+/// `node` runs in the planned query for rows for which `quals` holds.
+pub fn planned_expr_may_raise_after_impl(
+    planner: *mut HostPlannerInfo,
+    node: *mut PgNode,
+    quals: *mut PgNode,
+) -> Found {
+    RaiseWalk { quals: expr(quals), base_queries: 1, ..RaiseWalk::planned(root(planner)?) }.answer(expr(node))
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn agg_planned_qual_may_raise(
-    root: *mut sift_abi::HostPlannerInfo,
-    n: *mut sift_abi::PgNode,
-) -> bool {
-    ile_pg_entry!(true, { planned_expr_may_raise_after_impl(root, n, ptr::null_mut()) })
+pub unsafe extern "C" fn agg_planned_qual_may_raise(root: *mut HostPlannerInfo, node: *mut PgNode) -> bool {
+    ile_pg_entry!(true, { planned_expr_may_raise_after_impl(root, node, ptr::null_mut()) })
 }
-pub(crate) fn planned_rinfos_may_raise_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    rinfos: *const PgList,
-) -> Result<bool, SiftError> {
-    let mut cl: *mut PgList = ptr::null_mut();
-    for ri in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(rinfos.cast()) } {
-        let riw = native::restriction_raw(ri)?;
-        if (riw[6] & 1) == 0 {
-            cl = list_append(cl, u64_ptr(riw[0]))?;
+pub fn planned_expr_may_raise_impl(planner: *mut HostPlannerInfo, node: *mut PgNode) -> Found {
+    let query = root(planner)?.parse();
+    let quals = query.and_then(PgRef::<sys::Query>::jointree).and_then(PgRef::<sys::FromExpr>::quals);
+    planned_expr_may_raise_after_impl(planner, node, raw(quals))
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn agg_planned_expr_may_raise(root: *mut HostPlannerInfo, node: *mut PgNode) -> bool {
+    ile_pg_entry!(true, { planned_expr_may_raise_impl(root, node) })
+}
+pub(crate) fn planned_rinfos_may_raise_impl(planner: *mut HostPlannerInfo, clauses: *const PgList) -> Found {
+    let walk = RaiseWalk { base_queries: 1, ..RaiseWalk::planned(root(planner)?) };
+    for clause in list(clauses).of::<sys::RestrictInfo>().filter(|clause| !clause.pseudoconstant()) {
+        if walk.clone().answer(clause.clause())? {
+            return Ok(true);
         }
     }
-    Ok(!cl.is_null() && planned_expr_may_raise_after_impl(root, cl.cast(), ptr::null_mut())?)
+    Ok(false)
 }
-pub unsafe extern "C" fn agg_planned_rinfos_may_raise(
-    root: *mut sift_abi::HostPlannerInfo,
-    rinfos: *const PgList,
+pub unsafe extern "C" fn agg_planned_rinfos_may_raise(root: *mut HostPlannerInfo, clauses: *const PgList) -> bool {
+    ile_pg_entry!(true, { planned_rinfos_may_raise_impl(root, clauses) })
+}
+fn virtual_walk<'a>(planner: *mut HostPlannerInfo) -> RaiseWalk<'a> {
+    let walk = borrow(planner).map_or_else(RaiseWalk::default, RaiseWalk::planned);
+    RaiseWalk { flags: RaiseFlags { virtual_top: true, ..RaiseFlags::default() }, ..walk }
+}
+/// The columns of `node` are those of a relation that the planner made for the query.
+pub(crate) fn planned_virtual_expr_may_raise_after_impl(
+    planner: *mut HostPlannerInfo,
+    node: *mut PgNode,
+    quals: *mut PgNode,
+) -> Found {
+    RaiseWalk { quals: expr(quals), base_queries: 1, ..virtual_walk(planner) }.answer(expr(node))
+}
+pub(crate) fn planned_virtual_opt_impl(
+    planner: *mut HostPlannerInfo,
+    node: *mut PgNode,
+    ignore_bc_trunc: bool,
+) -> Found {
+    let mut walk = virtual_walk(planner);
+    walk.flags.ignore_bc_trunc = ignore_bc_trunc;
+    walk.answer(expr(node))
+}
+pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_opt(
+    root: *mut HostPlannerInfo,
+    node: *mut PgNode,
+    ignore_bc_trunc: bool,
 ) -> bool {
-    ile_pg_entry!(true, { planned_rinfos_may_raise_impl(root, rinfos) })
+    ile_pg_entry!(true, { planned_virtual_opt_impl(root, node, ignore_bc_trunc) })
 }
-pub fn initplan_of_impl(
-    root: *mut sift_abi::HostPlannerInfo,
-    prm: *const sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let inits = u64_ptr::<sift_abi::PgNode>(fields::planner((root).cast())[3]);
-    let pid = ((native_ast::param(prm.cast()) >> 8) & 0xffff) as i16 as i32;
-    for sp in unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>((inits).cast()) } {
-        let set_p = crate::pg::node_ptr(fields::subplan((sp).cast())[7]);
-        if native::expression_bool(set_p, 9, pid as i64 as u64)? {
-            return Ok(sp);
-        }
-    }
-    Ok(ptr::null_mut())
+pub(crate) fn planned_dim_may_raise_impl(planner: *mut HostPlannerInfo, node: *mut PgNode) -> Found {
+    let flags = RaiseFlags { unrun: true, ..RaiseFlags::default() };
+    RaiseWalk { flags, ..RaiseWalk::planned(root(planner)?) }.answer(expr(node))
 }
-pub use super::safety_pred::*;
-pub fn agg_query_reads_rls(q: *const sift_abi::PgNode) -> bool {
-    ile_pg_entry!(true, { query_reads_rls_impl(q) })
+pub fn agg_planned_dim_may_raise(root: *mut HostPlannerInfo, node: *mut PgNode) -> bool {
+    ile_pg_entry!(true, { planned_dim_may_raise_impl(root, node) })
 }
-pub(crate) fn relid_has_rls_impl(relid: u32) -> Result<bool, SiftError> {
-    Ok(leaf::row_security(u64::from(relid), 0)? != RLS_NONE)
+pub fn planned_query_may_raise_impl(planner: *mut HostPlannerInfo) -> Found {
+    RaiseWalk::planned_query_raises(root(planner)?)
+}
+pub fn planned_support_call_may_raise_impl(
+    planner: *mut HostPlannerInfo,
+    function: u32,
+    args: *mut PgNode,
+    result: u32,
+    collation: u32,
+) -> Found {
+    let mut walk = RaiseWalk { inits: None, ..RaiseWalk::planned(root(planner)?) };
+    walk.support_raises(function, list(args.cast()), result, collation)
 }

@@ -1,9 +1,10 @@
 //! Safe Rust tenant semi-join -> key-set hint planner rewrite (`src/agg/hybrid/semi_plan.c`).
 
-use crate::agg_heavy::tree::TAG_QUERY;
 pub use crate::pg::FIRST_NORMAL_OID;
 use crate::pg::{TAG_OPEXPR, TAG_PARAM, TAG_SUBLINK, TAG_VAR};
 use sift_host::SiftError;
+
+const TAG_QUERY: u64 = 17;
 
 pub(crate) const SUBLINK_EXISTS: u64 = 0;
 pub(crate) const SUBLINK_ANY: u64 = 2;
