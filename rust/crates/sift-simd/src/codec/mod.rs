@@ -24,6 +24,8 @@ mod avx2;
 mod avx2_filter;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 mod avx512;
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+mod hpack;
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 mod neon;
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
@@ -46,6 +48,8 @@ pub use avx512::{
     max32_avx512, range_u8_avx512, range_u16_avx512, range_u32_avx512, range_u64_avx512, zone_notnull_avx512,
     zone_range_avx512,
 };
+#[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
+pub use hpack::{hpack_bitmap_avx2, hpack_range_avx2, hpack_set_avx2};
 #[cfg(all(not(feature = "simd-none"), target_arch = "aarch64"))]
 pub use neon::{alp_f8_from_keys_neon, for_i64_u32_neon, for_i64_u64_neon, max32_neon, range_u8_neon};
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
@@ -530,4 +534,34 @@ pub fn zone_notnull(nnull: &[u32], nvals: &[u32], keep: &mut [u64]) {
 /// Clears bit `i` of `keep` when `sets[i]` and `probe` have no bit in common.
 pub fn zone_set(sets: &[[u64; 4]], probe: &[u64; 4], keep: &mut [u64]) {
     dispatch!(zone_set_scalar(sets, probe, keep), x86 use_avx2 => zone_set_avx2)
+}
+
+#[inline]
+fn hpack_range_scalar(_packed: &[u8], _bits: u32, _n: u32, _a: u32, _span: u32, _dst: &mut [u64]) -> u32 {
+    0
+}
+
+#[inline]
+fn hpack_bitmap_scalar(_packed: &[u8], _bits: u32, _n: u32, _bm: &[u64], _lim: u64, _dst: &mut [u64]) -> u32 {
+    0
+}
+
+#[inline]
+fn hpack_set_scalar(_packed: &[u8], _bits: u32, _n: u32, _vals: &[u32], _dst: &mut [u64]) -> u32 {
+    0
+}
+
+/// Filters horizontally bit-packed `bits`-wide unsigned integers for `u.wrapping_sub(a) <= span`.
+pub fn hpack_range(packed: &[u8], bits: u32, n: u32, a: u32, span: u32, dst: &mut [u64]) -> u32 {
+    dispatch!(hpack_range_scalar(packed, bits, n, a, span, dst), x86 use_avx2 => hpack_range_avx2)
+}
+
+/// Filters horizontally bit-packed `bits`-wide unsigned integers against bitmap `bm` (valid up to `lim`).
+pub fn hpack_bitmap(packed: &[u8], bits: u32, n: u32, bm: &[u64], lim: u64, dst: &mut [u64]) -> u32 {
+    dispatch!(hpack_bitmap_scalar(packed, bits, n, bm, lim, dst), x86 use_avx2 => hpack_bitmap_avx2)
+}
+
+/// Filters horizontally bit-packed `bits`-wide unsigned integers for membership in `vals` (up to 16 keys).
+pub fn hpack_set(packed: &[u8], bits: u32, n: u32, vals: &[u32], dst: &mut [u64]) -> u32 {
+    dispatch!(hpack_set_scalar(packed, bits, n, vals, dst), x86 use_avx2 => hpack_set_avx2)
 }

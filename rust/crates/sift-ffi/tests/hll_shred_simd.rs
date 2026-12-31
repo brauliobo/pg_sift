@@ -17,7 +17,6 @@ use sift_pg_core::sys::hll::{
     SiftHll, sift_hll_add, sift_hll_check, sift_hll_encode_buf, sift_hll_estimate, sift_hll_hash_bytes,
     sift_hll_hash_i32, sift_hll_hash_i64, sift_hll_init, sift_hll_merge, sift_hll_merge_blob, sift_hll_simd_init,
 };
-use sift_pg_runtime::simd::cfilt_kern::sift_cf_range_w8_avx2;
 use sift_rs::sift_rs_init;
 
 /// # Safety
@@ -203,7 +202,7 @@ fn simd_ffi_kernel_tables_parity() {
 
         let bytes = [5u8; 64];
         let mut out_w = [0u64; 1];
-        sift_cf_range_w8_avx2(bytes.as_ptr(), 64, 3, 4, out_w.as_mut_ptr());
+        sift_simd::codec::range_u8(&bytes, 3, 4, &mut out_w);
         assert_eq!(out_w[0], u64::MAX);
     }
 }

@@ -2,11 +2,12 @@
 
 use core::arch::x86_64::{
     __m128i, __m256, __m256d, __m256i, __m512, __m512d, __m512i, _mm_loadl_epi64, _mm_loadu_si128, _mm_storeu_si128,
-    _mm256_blendv_pd, _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_castsi256_ps, _mm256_i32gather_epi64,
-    _mm256_loadu_pd, _mm256_loadu_ps, _mm256_loadu_si256, _mm256_movemask_pd, _mm256_movemask_ps, _mm256_storeu_pd,
-    _mm256_storeu_ps, _mm256_storeu_si256, _mm512_loadu_pd, _mm512_loadu_ps, _mm512_loadu_si512,
-    _mm512_mask_compressstoreu_epi16, _mm512_mask_compressstoreu_epi32, _mm512_storeu_pd, _mm512_storeu_ps,
-    _mm512_storeu_si512,
+    _mm256_and_si256, _mm256_blendv_pd, _mm256_castpd_si256, _mm256_castsi256_pd, _mm256_castsi256_ps,
+    _mm256_cmpeq_epi32, _mm256_i32gather_epi64, _mm256_loadu_pd, _mm256_loadu_ps, _mm256_loadu_si256,
+    _mm256_mask_i32gather_epi32, _mm256_min_epu32, _mm256_movemask_pd, _mm256_movemask_ps, _mm256_set1_epi32,
+    _mm256_setzero_si256, _mm256_srli_epi32, _mm256_storeu_pd, _mm256_storeu_ps, _mm256_storeu_si256, _mm512_loadu_pd,
+    _mm512_loadu_ps, _mm512_loadu_si512, _mm512_mask_compressstoreu_epi16, _mm512_mask_compressstoreu_epi32,
+    _mm512_storeu_pd, _mm512_storeu_ps, _mm512_storeu_si512,
 };
 
 /// Plain element types: no padding, and every bit pattern is a value.
@@ -69,6 +70,27 @@ pub(crate) fn gather64_4_checked<T: Lane>(src: &[T], idx: [u32; 4]) -> Option<__
     }
     // SAFETY: every index is `< src.len()` and non-negative as `i32`.
     Some(unsafe { _mm256_i32gather_epi64::<8>(src.as_ptr().cast(), load128(&idx)) })
+}
+
+/// Gathers eight 32-bit bitmap words from `bm` for lanes with `u <= lim32` (clamped to `bm`'s bit capacity),
+/// returning `(in_range_mask, gathered_words)`.
+#[inline]
+#[target_feature(enable = "avx2")]
+pub(crate) fn gather_bitmap32_avx2(bm: &[u64], u: __m256i, lim32: u32) -> (__m256i, __m256i) {
+    let max_bit = (bm.len() as u64).saturating_mul(64);
+    let zero = _mm256_setzero_si256();
+    if max_bit == 0 {
+        return (zero, zero);
+    }
+    let cap = lim32.min((max_bit - 1).min(u64::from(u32::MAX)) as u32);
+    let vlim = _mm256_set1_epi32(cap as i32);
+    let in_rng = _mm256_cmpeq_epi32(_mm256_min_epu32(u, vlim), u);
+    let safe_u = _mm256_and_si256(u, in_rng);
+    let widx = _mm256_srli_epi32::<5>(safe_u);
+    // SAFETY: every active lane has `safe_u <= cap < bm.len() * 64`, so `widx = safe_u >> 5 < bm.len() * 2`
+    // and `widx <= 0x07FF_FFFF <= i32::MAX`, in bounds of `bm` as `[u32]`.
+    let words = unsafe { _mm256_mask_i32gather_epi32::<4>(zero, bm.as_ptr().cast(), widx, in_rng) };
+    (in_rng, words)
 }
 /// Loads 8 bytes into the low half of a vector.
 #[inline]

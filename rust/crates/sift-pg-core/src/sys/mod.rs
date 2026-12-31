@@ -5,4 +5,3 @@ pub mod hll;
 pub mod root;
 pub mod runtime;
 pub mod shm;
-pub mod simd;

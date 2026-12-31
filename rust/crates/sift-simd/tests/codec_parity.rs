@@ -444,3 +444,64 @@ fn zone_set_keeps_zones_that_share_a_bit_with_the_probe() {
     }
     rebind_mode(SimdMode::Auto);
 }
+
+#[test]
+fn hpack_range_bitmap_and_set_parity() {
+    let mut rng = 0xCAFE_BABE_1234_5678u64;
+    let unpack_one = |p: &[u8], bits: u32, idx: usize| -> u32 {
+        let bp = idx * bits as usize;
+        let mut buf = [0u8; 8];
+        let byte = bp >> 3;
+        let avail = p.len().saturating_sub(byte).min(8);
+        buf[..avail].copy_from_slice(&p[byte..byte + avail]);
+        let mask = if bits == 32 { u64::MAX } else { (1u64 << bits) - 1 };
+        ((u64::from_le_bytes(buf) >> (bp & 7)) & mask) as u32
+    };
+    let bm: Vec<u64> = (0..16).map(|_| rng_u64(&mut rng)).collect();
+    for bits in 1..=32u32 {
+        for &n in &[0usize, 1, 63, 64, 128, 192, 260] {
+            let total = (n * bits as usize).div_ceil(8);
+            let raw: Vec<u8> = (0..total + 1).map(|_| rng_u64(&mut rng) as u8).collect();
+            let packed = &raw[1..1 + total];
+            let nw = n.div_ceil(64);
+            let mask = if bits == 32 { u32::MAX } else { (1u32 << bits) - 1 };
+            let a = (rng_u64(&mut rng) as u32) & mask;
+            let span = (rng_u64(&mut rng) as u32) & (mask >> 1);
+
+            let mut out = vec![0u64; nw];
+            let done = codec::hpack_range(packed, bits, n as u32, a, span, &mut out);
+            assert_eq!(done % 64, 0);
+            for i in 0..done as usize {
+                let v = unpack_one(packed, bits, i);
+                let want = v.wrapping_sub(a) <= span;
+                assert_eq!((out[i / 64] >> (i % 64)) & 1 != 0, want, "range b={bits} n={n} i={i}");
+            }
+
+            let lim = ((bm.len() * 64) as u64).min(u64::from(mask));
+            out.fill(0);
+            let done = codec::hpack_bitmap(packed, bits, n as u32, &bm, lim + 100, &mut out);
+            for i in 0..done as usize {
+                let v = unpack_one(packed, bits, i) as usize;
+                let want = v < bm.len() * 64 && ((bm[v >> 6] >> (v & 63)) & 1 != 0);
+                assert_eq!((out[i / 64] >> (i % 64)) & 1 != 0, want, "bitmap b={bits} n={n} i={i}");
+            }
+
+            let vals: Vec<u32> = (0..7).map(|_| (rng_u64(&mut rng) as u32) & mask).collect();
+            out.fill(0);
+            let done = codec::hpack_set(packed, bits, n as u32, &vals, &mut out);
+            for i in 0..done as usize {
+                let v = unpack_one(packed, bits, i);
+                assert_eq!((out[i / 64] >> (i % 64)) & 1 != 0, vals.contains(&v), "set b={bits} n={n} i={i}");
+            }
+        }
+    }
+    // Edge cases: empty bitmap, 0/17 vals, invalid bit widths.
+    let mut out = [0u64; 4];
+    let raw = [0xAAu8; 256];
+    assert_eq!(codec::hpack_range(&raw, 0, 256, 0, 1, &mut out), 0);
+    assert_eq!(codec::hpack_range(&raw, 33, 256, 0, 1, &mut out), 0);
+    assert_eq!(codec::hpack_set(&raw, 8, 256, &[], &mut out), 0);
+    assert_eq!(codec::hpack_set(&raw, 8, 256, &[0u32; 17], &mut out), 0);
+    let done = codec::hpack_bitmap(&raw, 8, 256, &[], 100, &mut out);
+    assert_eq!(&out[..(done / 64) as usize], &vec![0u64; (done / 64) as usize][..]);
+}
