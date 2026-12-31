@@ -292,20 +292,6 @@ unsafe extern "C" {
     ) -> SiftStatus;
 }
 pub use crate::pg::externs::{sift_host_buffile_read_exact, sift_host_buffile_write};
-pub unsafe fn register_box_drop<T>(
-    cx: *mut HostMemCtx,
-    raw: *mut T,
-    drop_fn: unsafe extern "C" fn(*mut c_void),
-) -> Result<*mut c_void, sift_host::SiftError> {
-    unsafe {
-        let mut slot = core::ptr::null_mut();
-        let res = sift_pg_base::host_result!(sift_cpg_mcxt_register_drop(cx, raw.cast(), drop_fn, &mut slot));
-        if res.is_err() {
-            sift_pg_base::guard::drop_raw_box(raw);
-        }
-        res.map(|()| slot)
-    }
-}
 pub(crate) unsafe fn init_srf(
     fcinfo: *mut HostCallInfo,
 ) -> Result<*mut sift_pg_base::sys::pg::ReturnSetInfo, sift_host::SiftError> {
