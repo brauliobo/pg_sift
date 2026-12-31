@@ -1,29 +1,18 @@
 use super::storage;
-use crate::c::sift_host_free;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
 use crate::scope::store::abi::{CF2ScopeFuse, CFuseScope};
 use crate::scope::store::cfg::structs::CScopeCfgFull;
-use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeChunkTreeHdr};
 use crate::scope::store::pairs_probe::CSiftScopePartMapEntry;
 use crate::scope::store::pg::part_manifest::sift_pg_part_open_desc;
-use crate::scope::store::pg::phase_stats::{sift_pg_dsa_get_addr, sift_pg_seg_corrupt};
-use crate::scope::store::prebuilt_lineage::sift_rs_f2b_crc32c_shift_zeros;
+use crate::scope::store::pg::phase_stats::sift_pg_dsa_get_addr;
 use crate::scope::store::structs::CScopeSlot;
-use crate::scope::store::types::CSiftPart;
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
-use sift_abi::ffi::CSiftSecDirEntry;
-use sift_f2_wire::page::{page_seal, page_sum_ok};
-use sift_pg_base::abi::sift_types::CSiftPartDesc;
-use sift_simd::agg::crc32c_update;
-const PAGE_PAYLOAD_U64: u64 = sift_abi::format::SIFT_PAGE_PAYLOAD as u64;
-use crate::f2::consts::SIFT_PT_PARTHDR;
-const DATA_PAGE_TYPE: u64 = sift_pg_base::abi::consts_shared::SIFT_PT_DATA as u64;
-use crate::f2::consts::{SEC_SCOPE_HDR, SIFT_SEC_FLAG_NO_CRC};
 pub(crate) use sift_f2_scope_store::store_pg_page_patch_records::BuildRange;
 use sift_f2_scope_store::store_pg_page_patch_records::PartHeaderData;
+use sift_pg_base::abi::sift_types::CSiftPartDesc;
 const _: () = assert!(size_of::<PartHeaderData>() == 104);
 const _: () = assert!(size_of::<BuildRange>() == 48);
 #[repr(C)]
@@ -38,238 +27,6 @@ pub(crate) struct BuildRangeOut {
     dels_cap: usize,
     ndels: i32,
     _pad1: u32,
-}
-/* ---- Fast-Flip XLog Page Patching ---- */
-unsafe fn open_patch_page(
-    x: *mut sift_abi::handles::SiftXlog,
-    x_n: &mut i32,
-    rel: *mut HostRel,
-    blk: u32,
-    orig_out: &mut *mut c_void,
-    wk_out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        for i in 0..*x_n {
-            let mut qa_p1 = core::ptr::null_mut();
-            let mut qa_p2 = core::ptr::null_mut();
-            let mut qa_u1: u64 = 0;
-            sift_pg_base::guard::call_host(|err| {
-                storage::sift_f2s_pg_buffer_get_block_number(
-                    i64::from(i),
-                    x.cast(),
-                    &raw mut qa_p1,
-                    &raw mut qa_p2,
-                    &raw mut qa_u1,
-                    err,
-                )
-            })?;
-            if qa_u1 as u32 == blk {
-                *wk_out = qa_p1.cast();
-                *orig_out = qa_p2.cast();
-                return Ok(());
-            }
-        }
-        let mut ra_p2 = core::ptr::null_mut();
-        let mut ra_p3 = core::ptr::null_mut();
-        sift_pg_base::guard::call_host(|err| {
-            storage::sift_f2s_pg_xlog_register(
-                x.cast(),
-                rel.cast(),
-                u64::from(blk),
-                &raw mut ra_p2,
-                &raw mut ra_p3,
-                err,
-            )
-        })?;
-        *x_n += 1;
-        *wk_out = ra_p2.cast();
-        *orig_out = ra_p3.cast();
-        if crate::scope::store::pg::reads::sift_f2s_pg_test_dsm_fail(c"scope_flip".as_ptr().cast()) != 0 {
-            return sift_pg_base::guard::call_host(|err| {
-                crate::scope::store::pg::access::sift_f2s_pg_error_flip_page(err)
-            });
-        }
-        Ok(())
-    }
-}
-unsafe fn checked_patch_page(
-    x: *mut sift_abi::handles::SiftXlog,
-    x_n: &mut i32,
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    blk: u32,
-    ptype: u64,
-) -> Result<(*mut c_void, *mut c_void), sift_host::SiftError> {
-    let mut orig = ptr::null_mut();
-    let mut wk = ptr::null_mut();
-    unsafe { open_patch_page(x, x_n, rel, blk, &mut orig, &mut wk) }?;
-    sift_pg_base::guard::call_host(|err| unsafe {
-        storage::sift_f2s_pg_page_expect(rel.cast(), orig.cast(), part.cast(), u64::from(blk), ptype, err)
-    })?;
-    Ok((orig, wk))
-}
-unsafe fn patch_range(
-    x: *mut sift_abi::handles::SiftXlog,
-    x_n: &mut i32,
-    rel: *mut HostRel,
-    part: *const CSiftPart,
-    soff: u64,
-    data: *const u8,
-    len: u64,
-    zt: u64,
-) -> Result<u32, sift_host::SiftError> {
-    let tot = len + zt;
-    if tot == 0 {
-        return Ok(0);
-    }
-    let mut off = soff;
-    let mut done = 0u64;
-    let mut oc = !0u32;
-    let mut nc = !0u32;
-    while done != tot {
-        let ip = off % PAGE_PAYLOAD_U64;
-        let tk = (tot - done).min(PAGE_PAYLOAD_U64 - ip);
-        let page_idx = (off / PAGE_PAYLOAD_U64) as u32;
-        let mut ba: u64 = 0;
-        sift_pg_base::guard::call_host(|err| unsafe {
-            storage::sift_f2s_pg_part_page_block(part.cast(), u64::from(page_idx), &raw mut ba, err)
-        })?;
-        let blk = ba as u32;
-        let (wk, go_p1, used) = unsafe {
-            let (orig, wk) = checked_patch_page(x, x_n, rel, part, blk, DATA_PAGE_TYPE)?;
-            let (go_p1, used) = page_get_data(orig.cast());
-            (wk, go_p1, used)
-        };
-        let orig_data = go_p1.cast::<u8>();
-        if ip + tk > used {
-            let msg = format!("Block {blk}: in-place scope patch [{ip}, {}) exceeds used {used}.\0", ip + tk);
-            return unsafe { sift_pg_seg_corrupt(rel, (*part).hdr.part_gen, msg.as_ptr().cast()) }.map(|()| 0);
-        }
-        let (dst, orig_slice) = unsafe {
-            let (gw_p1, _) = page_get_data(wk.cast());
-            let dst = gw_p1.cast::<u8>().add(ip as usize);
-            let orig_slice = sift_pg_base::guard::opt_slice(orig_data.add(ip as usize), tk as usize);
-            (dst, orig_slice)
-        };
-        oc = crc32c_update(oc, orig_slice);
-        if done < len {
-            let cp = tk.min(len - done);
-            unsafe {
-                sift_pg_base::guard::copy_opt(data.add(done as usize), dst, cp as usize);
-                if cp < tk {
-                    sift_pg_base::guard::opt_slice_mut(dst.add(cp as usize), (tk - cp) as usize).fill(0);
-                }
-            }
-        } else {
-            unsafe { sift_pg_base::guard::opt_slice_mut(dst, tk as usize).fill(0) };
-        }
-        let new_slice = unsafe { sift_pg_base::guard::opt_slice(dst, tk as usize) };
-        nc = crc32c_update(nc, new_slice);
-        off += tk;
-        done += tk;
-    }
-    Ok((oc ^ !0u32) ^ (nc ^ !0u32))
-}
-pub(crate) unsafe fn sift_pg_fast_flip_xlog_patch(
-    rel: *mut HostRel,
-    r_raw: &CScopeChunkReader,
-    cth: *const CScopeChunkTreeHdr,
-    nd: *const c_char,
-    nl: u32,
-    hsp: u64,
-    inl: bool,
-) -> Result<(), sift_host::SiftError> {
-    let r = r_raw;
-    let pt = r.part;
-    let sec = unsafe { &*r.sec.cast::<CSiftSecDirEntry>() };
-    let x = crate::f2::scope::store::common::host_palloc(80, true)?.cast::<sift_abi::handles::SiftXlog>();
-    let ho = unsafe { sift_pg_sys::pg::InterruptHoldoffCount };
-    let mut x_n = 0i32;
-    let res: Result<(), sift_host::SiftError> = (|| {
-        sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_xlog_start(rel.cast(), x.cast(), err) })?;
-        let mut cd = 0u32;
-        if !inl {
-            let (d1, d2) = unsafe {
-                let d1 = patch_range(
-                    x,
-                    &mut x_n,
-                    rel,
-                    pt,
-                    sec.off,
-                    cth.cast::<u8>(),
-                    size_of::<CScopeChunkTreeHdr>() as u64,
-                    0,
-                )?;
-                let d2 = patch_range(
-                    x,
-                    &mut x_n,
-                    rel,
-                    pt,
-                    sec.off + u64::from(r.hdr.hot_hdr_off),
-                    nd.cast::<u8>(),
-                    u64::from(nl),
-                    hsp - u64::from(nl),
-                )?;
-                (d1, d2)
-            };
-            cd = sift_rs_f2b_crc32c_shift_zeros(d1, sec.len - size_of::<CScopeChunkTreeHdr>() as u64)
-                ^ sift_rs_f2b_crc32c_shift_zeros(d2, sec.len - (u64::from(r.hdr.hot_hdr_off) + hsp));
-        }
-        let (hblk, pgen) = unsafe {
-            let pt = &*pt;
-            (pt.header_blk, pt.hdr.part_gen)
-        };
-        let (orig, hp) = unsafe { checked_patch_page(x, &mut x_n, rel, pt, hblk, SIFT_PT_PARTHDR) }?;
-        if !page_sum_ok(unsafe { &*orig.cast() }) {
-            let msg = format!("Block {hblk}: part header checksum mismatch.\0");
-            return unsafe { sift_pg_seg_corrupt(rel, pgen, msg.as_ptr().cast()) };
-        }
-        let (ghp_p1, _) = unsafe { page_get_data(hp.cast()) };
-        let hp_data = ghp_p1.cast::<u8>();
-        let ph = unsafe { &*hp_data.cast::<PartHeaderData>() };
-        let sdir = unsafe { hp_data.add(ph.secdir_off as usize).cast::<CSiftSecDirEntry>() };
-        let mut si = -1i32;
-        for i in 0..ph.nsec as usize {
-            if unsafe { (*sdir.add(i)).tag } == SEC_SCOPE_HDR {
-                si = i as i32;
-                break;
-            }
-        }
-        if si < 0 {
-            let msg = format!("Block {hblk}: missing scope section directory entry.\0");
-            return unsafe { sift_pg_seg_corrupt(rel, pgen, msg.as_ptr().cast()) };
-        }
-        let s_ent = unsafe { &mut *sdir.add(si as usize) };
-        if inl {
-            let sb = unsafe { hp_data.add(s_ent.off as usize) };
-            unsafe {
-                sift_pg_base::guard::copy_opt(cth.cast::<u8>(), sb, size_of::<CScopeChunkTreeHdr>());
-                sift_pg_base::guard::copy_opt(nd.cast::<u8>(), sb.add(r.hdr.hot_hdr_off as usize), nl as usize);
-                if hsp > u64::from(nl) {
-                    sift_pg_base::guard::opt_slice_mut(
-                        sb.add((u64::from(r.hdr.hot_hdr_off) + u64::from(nl)) as usize),
-                        (hsp - u64::from(nl)) as usize,
-                    )
-                    .fill(0);
-                }
-                if (s_ent.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
-                    let slice = sift_pg_base::guard::opt_slice(sb, s_ent.len as usize);
-                    s_ent.crc32c = sift_simd::agg::crc32c(slice);
-                }
-            }
-        } else if (s_ent.flags & SIFT_SEC_FLAG_NO_CRC) == 0 {
-            s_ent.crc32c ^= cd;
-        }
-        page_seal(unsafe { &mut *hp.cast() });
-        sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_xlog_done(x.cast(), err) })
-    })();
-    if res.is_err() {
-        let _ = sift_pg_base::guard::call_host(|err| unsafe {
-            storage::sift_f2s_pg_xlog_catch_release(x.cast(), u64::from(ho), err)
-        });
-    }
-    unsafe { sift_host_free(x) };
-    res
 }
 sift_pg_base::pg_plain_fns! {
     #[cfg_attr(not(feature = "testing"), allow(dead_code))] pub(crate) sift_pg_fast_flip_verify_crc(rel: *mut HostRel, blk: u32, part_gen: u64, expect_len: u64) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { storage::sift_f2s_pg_mem_allocset_create(rel.cast(), u64::from(blk), part_gen, expect_len, err,) });
@@ -527,14 +284,4 @@ pub(crate) unsafe fn sift_pg_fileset_open_files(
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_file_rw(f: i32, buf: *mut u8, len: usize, off: i64, is_write: bool) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { crate::scope::store::pg::access::sift_f2s_pg_check_for_interrupts(i64::from(f), off, buf.cast(), len as u64, u64::from(is_write), err,) });
-}
-#[inline]
-unsafe fn page_get_data(page: *mut core::ffi::c_char) -> (*mut u8, u64) {
-    unsafe {
-        let mut p = core::ptr::null_mut();
-        let mut u = 0u64;
-        let _ =
-            sift_pg_base::guard::call_host(|err| storage::sift_f2s_pg_page_get_data(page, &raw mut p, &raw mut u, err));
-        (p.cast(), u)
-    }
 }

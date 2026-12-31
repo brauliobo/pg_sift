@@ -25,11 +25,12 @@ use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
 use crate::scope::store::chunk::part_pack::sift_rs_f2b_lz4_pack;
 use crate::scope::store::chunk::tree_types::{CScopeChunkReader, CScopeChunkTreeHdr};
 use crate::scope::store::cow::root::sift_rs_f2b_write_root_header;
+use crate::scope::store::pg::header_patch::{NewHeader, PatchedPart};
 #[cfg(feature = "testing")]
 use crate::scope::store::pg::sift_pg_fast_flip_verify_crc;
 use crate::scope::store::pg::{
-    count_flipped_refresh, count_patched_refresh, count_rebuilt_refresh, sift_pg_fast_flip_xlog_patch,
-    sift_pg_v3_build_one, sift_pg_v3_prebuilt_open, sift_pg_v3_refresh_write, sift_pg_v3_spec_for_flip,
+    count_flipped_refresh, count_patched_refresh, count_rebuilt_refresh, sift_pg_v3_build_one,
+    sift_pg_v3_prebuilt_open, sift_pg_v3_refresh_write, sift_pg_v3_spec_for_flip,
 };
 use crate::scope::store::refresh::budget::CSiftF2PartDiff;
 use crate::scope::store::types::{CSecInput, sift_pg_rel_locator_copy};
@@ -214,7 +215,13 @@ unsafe fn fast_flip_inplace(
         )) {
             return Ok(false);
         }
-        sift_pg_fast_flip_xlog_patch(rel, &*(r as *const CScopeChunkReader), cth, nd, nl, hsp, inl)?;
+        let new = NewHeader {
+            header: sift_pg_base::guard::opt_slice(ptr::from_ref(cth).cast(), size_of::<CScopeChunkTreeHdr>()),
+            node: sift_pg_base::guard::opt_slice(nd.cast(), nl as usize),
+            node_at: u64::from(r.hdr.hot_hdr_off),
+            node_room: hsp,
+        };
+        PatchedPart::new(&*rel, pt).replace_header(sec, &new, inl)?;
         let mut loc = sift_abi::ffi::CRelFileLocator::default();
         sift_pg_rel_locator_copy(rel, &mut loc);
         sift_scope_hot_cache_forget(&loc);

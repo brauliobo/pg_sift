@@ -634,9 +634,6 @@ PG_LEAF(SiftStatus sift_f2s_pg_page_expect(void *p0, void *p1, void *p2, uint64 
 PG_LEAF(SiftStatus sift_f2s_pg_xlog_done(void *p0, SiftErrBuf *error), sift_xlog_done(p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_xlog_catch_release(void *p0, uint64 u1, SiftErrBuf *error), sift_xlog_catch_release(p0, (uint32) u1, InvalidBuffer);)
 PG_LEAF(SiftStatus sift_f2s_pg_part_page_block(void *p0, uint64 u1, uint64 *out_u2, SiftErrBuf *error), (*out_u2) = sift_part_page_block((const SiftPart *) p0, (uint32) u1);)
-PG_LEAF(SiftStatus sift_f2s_pg_page_get_data(void *p0, void **out_p1, uint64 *out_u1, SiftErrBuf *error),
-		(*out_p1) = SiftPageGetData((Page) p0);
-		(*out_u1) = SiftPageGetUsed((Page) p0);)
 PG_LEAF(SiftStatus sift_f2s_pg_buffer_get_block_number(int64 i0, void *p0, void **out_p1, void **out_p2,
 													   uint64 *out_u1, SiftErrBuf *error),
 		SiftXlog *x = (SiftXlog *) p0;

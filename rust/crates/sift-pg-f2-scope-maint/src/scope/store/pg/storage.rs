@@ -143,7 +143,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s_pg_xlog_done(p0: *mut SiftXlog);
     pub(super) fn sift_f2s_pg_xlog_catch_release(p0: *mut SiftXlog, u1: u64);
     pub(super) fn sift_f2s_pg_part_page_block(p0: *const SiftPart, u1: u64, out_u2: *mut u64);
-    pub(super) fn sift_f2s_pg_page_get_data(p0: *const core::ffi::c_char, out_p1: *mut *mut core::ffi::c_char, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_buffer_get_block_number(i0: i64, p0: *mut SiftXlog, out_p1: *mut *mut core::ffi::c_char, out_p2: *mut *mut core::ffi::c_char, out_u1: *mut u64);
     pub(super) fn sift_f2s_pg_mem_allocset_create(p0: *mut sift_abi::HostRel, u1: u64, u2: u64, u3: u64);
 }
