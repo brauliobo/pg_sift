@@ -13,7 +13,6 @@
 1	const	HOST
 1	const	LOCKMODE_SHARE_ROW_EXCLUSIVE
 1	const	MAX_GENERIC_XLOG_PAGES
-1	const	PG_SHARE_LOCK
 1	const	ROW_EXCL_LOCK
 1	const	SIFT_CC_MAXROWS
 1	const	SIFT_CC_MIN_WRAP
@@ -77,6 +76,7 @@
 18	fn	default
 6	fn	dlist_delete
 9	fn	dml_insert_spec_try
+2	fn	drop
 5	fn	drop_sort
 3	fn	dvd_part_takes
 12	fn	empty_col_value
@@ -105,6 +105,7 @@
 2	fn	orphan_clear
 23	fn	ovf_hash_insert
 2	fn	ovf_total_n_add
+6	fn	part_change_held
 3	fn	part_tid_excludes
 3	fn	pdel_idx_may_hit_granule
 3	fn	perm_bytes
@@ -116,7 +117,6 @@
 8	fn	root_chunk_set
 5	fn	row_at
 2	fn	seek_upgrade
-3	fn	settle_unlock
 14	fn	sift_cddir_chain_entries
 9	fn	sift_cddir_cov_page_items
 9	fn	sift_cddir_read_entries

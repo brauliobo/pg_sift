@@ -258,11 +258,9 @@ fn zstd_cctx_for(need: usize) -> *mut sift_abi::handles::ZstdCCtx {
             sift_host_free(old_work);
         }
         let mut eb = SiftErrBuf::default();
-        // `sift_host_alloc` uses `MCXT_ALLOC_NO_OOM` inside `SIFT_HOST_TRY`.
-        let work = {
-            let cx = sift_host_codec_context();
-            sift_host_alloc(cx, ptr::null_mut(), need, 8, false, &mut eb)
-        };
+        // No context or no memory: the caller works without a kept zstd context.
+        let work = crate::pg::pg_try_call(|| sift_host_codec_context())
+            .map_or(ptr::null_mut(), |cx| sift_host_alloc(cx, ptr::null_mut(), need, 8, false, &mut eb));
         let cctx = if !work.is_null() { ZSTD_initStaticCCtx(work, need) } else { ptr::null_mut() };
         let prev_work = ZSTD_TLS.with(|cell| {
             let mut st = cell.borrow_mut();
@@ -300,12 +298,9 @@ fn zstd_dctx_get() -> *mut sift_abi::handles::ZstdDCtx {
             return ptr::null_mut();
         }
         let mut eb = SiftErrBuf::default();
-        // (a child of `SiftBackendCacheContext`, matching `zstd_cctx_for`); `sift_host_alloc`
-        // uses `MCXT_ALLOC_NO_OOM` inside `SIFT_HOST_TRY`.
-        let work = {
-            let cx = sift_host_codec_context();
-            sift_host_alloc(cx, ptr::null_mut(), need, 8, false, &mut eb)
-        };
+        // No context or no memory: the caller works without a kept zstd context.
+        let work = crate::pg::pg_try_call(|| sift_host_codec_context())
+            .map_or(ptr::null_mut(), |cx| sift_host_alloc(cx, ptr::null_mut(), need, 8, false, &mut eb));
         if work.is_null() {
             return ptr::null_mut();
         }

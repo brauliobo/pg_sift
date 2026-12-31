@@ -308,6 +308,7 @@
 1	const	ZONE_KEY_ALL_ABSENT
 1	const	ZONE_KEY_ALL_PRESENT
 1	const	ZONE_NONE
+5	enum	Verdict
 15	fn	accumulate_dim_group_exact
 15	fn	active_elem_span
 4	fn	agg_class_vec_type

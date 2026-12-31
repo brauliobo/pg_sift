@@ -206,14 +206,13 @@
 7	fn	sift_f2pg_two_open_eev
 11	fn	sift_f2pg_two_part_dict_load
 9	fn	sift_f2pg_two_rdep_check
-4	fn	sift_f2pg_two_set_covers_i64
+5	fn	sift_f2pg_two_set_covers_i64
 3	fn	sift_f2pg_two_sort_stored
 10	fn	sift_f2pg_two_stored_can_open
 10	fn	sift_f2pg_two_stored_candidates
 5	fn	sift_f2pg_two_stored_elem_record
 13	fn	sift_f2pg_two_stored_open
 8	fn	sift_f2pg_two_type_info
-4	fn	sift_pg_map_cell_count_get
 5	fn	sift_pg_map_cell_counts_read
 7	fn	sift_pg_map_dead_baked
 7	fn	sift_pg_map_derived_list_gran_ok

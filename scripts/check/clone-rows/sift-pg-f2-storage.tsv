@@ -269,6 +269,7 @@
 25	fn	cstr_of_walk_why
 10	fn	decode_column
 13	fn	decode_compact_u32s
+3	fn	decode_f8
 3	fn	default
 3	fn	default
 11	fn	default
@@ -593,13 +594,7 @@
 4	fn	sift_r3_val_snapshot_usage
 9	fn	sift_r3_val_worker_mq_attach_try
 4	fn	sift_r3_wide_note_disk
-8	fn	sift_rs_cc_decode
-10	fn	sift_rs_cc_decode_f8
-5	fn	sift_rs_cc_decode_head
-2	fn	sift_rs_cc_max
-2	fn	sift_rs_cc_min
-8	fn	sift_rs_cc_sum
-2	fn	sift_rs_cc_tag
+3	fn	sift_rs_cc_max
 12	fn	sift_rs_col_delta_build_part_map
 21	fn	sift_rs_frames_ints_sel
 12	fn	sift_rs_fsm_append_queue_entries

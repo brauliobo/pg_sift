@@ -135,7 +135,6 @@
 9	fn	flat_max
 7	fn	fmix64
 3	fn	fmt_bytes_str
-8	fn	fold_dead_cb_rs
 2	fn	for_table
 2	fn	for_values
 3	fn	from_rs_tomb
@@ -153,13 +152,14 @@
 2	fn	int_key_type
 1	fn	ip_to_key
 2	fn	ip_to_key
-5	fn	is_ov
+3	fn	is_ov
 4	fn	is_scope_journal_rel
 2	fn	is_speculative_impl
 16	fn	jsonb_key_leaf_impl
 2	fn	key_from_tid
 4	fn	key_of
 12	fn	key_order_notice_rs
+3	fn	keys
 2	fn	keys_begin
 8	fn	lane_lock_tail_try
 10	fn	layout_adopt_rs
@@ -221,7 +221,6 @@
 6	fn	sift_cache_room
 19	fn	sift_cchunk_tag_bits
 3	fn	sift_col_bit_test
-11	fn	sift_col_dv_settled
 14	fn	sift_col_index_attno_in
 10	fn	sift_col_log_header
 14	fn	sift_col_net_write
@@ -304,7 +303,6 @@
 16	fn	sift_rs_cseg_unit
 16	fn	sift_rs_cseg_unit_view
 6	fn	sift_rs_dead_evict_all
-8	fn	sift_rs_f1_cops_proof
 5	fn	sift_rs_f1_dirchain_memo_oldest
 7	fn	sift_rs_f1_idx_seg_count
 7	fn	sift_rs_f1_idx_seg_elem_count
@@ -343,16 +341,15 @@
 8	fn	snap_details
 3	fn	space_fits
 14	fn	space_shift_rs
-4	fn	sql_maintain_run
 3	fn	sr_sample_next
 2	fn	starts_ci
 4	fn	status_put
 8	fn	store_free_profile_rs
 9	fn	stored_tag
-2	fn	str_datum
 13	fn	super_has_rollup_impl
 3	fn	switch_mcxt
 5	fn	test_flag
+2	fn	text
 2	fn	tid_parts
 2	fn	tid_to_key
 2	fn	tid_to_key
