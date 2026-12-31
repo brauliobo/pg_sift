@@ -1,15 +1,15 @@
 //! Relations of the query that list times, and the times a plan answers.
 
-use super::rows::{BARRIERS, ConstRows, SUBQUERY, const_rows, constant};
+use super::rows::{BARRIERS, ConstRows, PlannedRel, SUBQUERY, constant};
 use crate::plan::abi::scope::CScopePlan;
 use crate::plan::query_reader::{NodeReader, NodeRef};
 use crate::plan::scope::keys_cube::{QUERY_HAS_SET_RETURNING, selects_only};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::pg_leaf::{bms_members, list_nth, list_ptrs, p2u, rel_at, rte_fetch, u2p};
+use crate::plan::scope::pg_leaf::{bms_members, list_nth, list_ptrs, p2u, rel_at, u2p};
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::{HostPlannerInfo, PgNode};
+use sift_abi::HostPlannerInfo;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
 use sift_pg_base::pg::borrow::PgRef;
@@ -18,11 +18,66 @@ use sift_plan_ir::query::{ExprId, ExprType, Exprs, Facts, Interval, Value};
 use sift_scope_plan::periods::{Cmp, MAX_LISTED, TimeType, month_series, time_groups};
 use sift_scope_plan::window::{BOUND_UTC_ONLY, FN_DATE_TIMESTAMP, FN_GENERATE_SERIES_TIMESTAMP};
 
-/// The rows of a relation that lists constants, or a series of months for each row of such a relation.
-pub fn listed_rows(root: *mut HostPlannerInfo, rel: *mut PgNode) -> Result<Option<ConstRows>, SiftError> {
-    let rows = const_rows(root, rel)?;
-    let rows = if rows.is_some() { rows } else { series_rows(root, rel)? };
-    Ok(rows.filter(|rows| rows.len() <= MAX_LISTED))
+impl PlannedRel {
+    /// The rows of a relation that lists constants, or a series of months for each row of such a relation.
+    pub fn listed_rows(self) -> Result<Option<ConstRows>, SiftError> {
+        let rows = self.const_rows()?;
+        let rows = if rows.is_some() { rows } else { self.series_rows()? };
+        Ok(rows.filter(|rows| rows.len() <= MAX_LISTED))
+    }
+
+    /// `SELECT <expressions, one of them a series of months> FROM <relation that lists rows>`.
+    fn series_rows(self) -> Result<Option<ConstRows>, SiftError> {
+        let rte = self.range_entry()?;
+        let (flags, ..) = scope_pg::range_entry(rte)?;
+        let subroot: *mut HostPlannerInfo = u2p(scope_pg::relation_size(self.rel)?[3]);
+        if flags & 0xF != SUBQUERY || flags & BARRIERS != 0 || subroot.is_null() {
+            return Ok(None);
+        }
+        let (query, rels, ..) = scope_pg::planner_query(subroot.cast())?;
+        if !selects_only(query, QUERY_HAS_SET_RETURNING)?
+            || nodes::volatile(query)? != 0
+            || nodes::query_reads_rls(query)? != 0
+        {
+            return Ok(None);
+        }
+        let mut sources = Vec::new();
+        for rti in bms_members(p2u(rels)) {
+            let source = rel_at(subroot.cast(), rti)?;
+            if !source.is_null() {
+                sources.push((rti as u32, source));
+            }
+        }
+        let &[(rti, source)] = sources.as_slice() else {
+            return Ok(None);
+        };
+        let Some(rows) = (PlannedRel { root: subroot, rel: source }).listed_rows()? else {
+            return Ok(None);
+        };
+        let mut lister = Lister::new(rti);
+        let mut targets = Vec::new();
+        for target in list_ptrs(scope_pg::query_shape(query)?[3]) {
+            let (expr, resjunk) = nodes::target_entry_fields(target)?;
+            if resjunk == 0 {
+                targets.push(lister.target(expr)?);
+            }
+        }
+        if targets.iter().filter(|target| matches!(target, Target::Series(..))).count() > 1 {
+            return Ok(None);
+        }
+        let mut listed = ConstRows::new();
+        for row in rows {
+            let row = row.into_iter().map(|value| lister.read(value)).collect::<Result<Vec<_>, _>>()?;
+            let Some(rows) = lister.rows(&targets, &row)? else {
+                return Ok(None);
+            };
+            listed.extend(rows);
+            if listed.len() > MAX_LISTED {
+                return Ok(None);
+            }
+        }
+        Ok((!targets.is_empty() && !listed.is_empty()).then_some(listed))
+    }
 }
 
 /// The time groups of one period of `plan`, as constants of the type the query groups by.
@@ -63,59 +118,6 @@ pub fn period_groups(plan: &CScopePlan, period: usize) -> Result<Option<Vec<u64>
     };
     let mut lister = Lister::new(0);
     times.into_iter().map(|time| lister.time(time, to)).collect::<Result<_, _>>().map(Some)
-}
-
-/// `SELECT <expressions, one of them a series of months> FROM <relation that lists rows>`.
-fn series_rows(root: *mut HostPlannerInfo, rel: *mut PgNode) -> Result<Option<ConstRows>, SiftError> {
-    let rte = rte_fetch(root.cast(), scope_pg::relation_base(rel)?.0 as u32)?;
-    let (flags, ..) = scope_pg::range_entry(rte)?;
-    let subroot: *mut HostPlannerInfo = u2p(scope_pg::relation_size(rel)?[3]);
-    if flags & 0xF != SUBQUERY || flags & BARRIERS != 0 || subroot.is_null() {
-        return Ok(None);
-    }
-    let (query, rels, ..) = scope_pg::planner_query(subroot.cast())?;
-    if !selects_only(query, QUERY_HAS_SET_RETURNING)?
-        || nodes::volatile(query)? != 0
-        || nodes::query_reads_rls(query)? != 0
-    {
-        return Ok(None);
-    }
-    let mut sources = Vec::new();
-    for rti in bms_members(p2u(rels)) {
-        let source = rel_at(subroot.cast(), rti)?;
-        if !source.is_null() {
-            sources.push((rti as u32, source));
-        }
-    }
-    let &[(rti, source)] = sources.as_slice() else {
-        return Ok(None);
-    };
-    let Some(rows) = listed_rows(subroot, source)? else {
-        return Ok(None);
-    };
-    let mut lister = Lister::new(rti);
-    let mut targets = Vec::new();
-    for target in list_ptrs(scope_pg::query_shape(query)?[3]) {
-        let (expr, resjunk) = nodes::target_entry_fields(target)?;
-        if resjunk == 0 {
-            targets.push(lister.target(expr)?);
-        }
-    }
-    if targets.iter().filter(|target| matches!(target, Target::Series(..))).count() > 1 {
-        return Ok(None);
-    }
-    let mut listed = ConstRows::new();
-    for row in rows {
-        let row = row.into_iter().map(|value| lister.read(value)).collect::<Result<Vec<_>, _>>()?;
-        let Some(rows) = lister.rows(&targets, &row)? else {
-            return Ok(None);
-        };
-        listed.extend(rows);
-        if listed.len() > MAX_LISTED {
-            return Ok(None);
-        }
-    }
-    Ok((!targets.is_empty() && !listed.is_empty()).then_some(listed))
 }
 
 enum Target {

@@ -23,6 +23,79 @@ const SELF_REFERENCE: u64 = 1 << 6;
 const SECURITY_BARRIER: u64 = 1 << 8;
 pub(super) const BARRIERS: u64 = LATERAL | SECURITY_QUALS | SELF_REFERENCE | SECURITY_BARRIER;
 
+/// A relation of a query being planned.
+#[derive(Copy, Clone, Debug)]
+pub struct PlannedRel {
+    pub root: *mut HostPlannerInfo,
+    pub rel: *mut PgNode,
+}
+
+impl PlannedRel {
+    pub(super) fn range_entry(self) -> Result<*mut PgNode, SiftError> {
+        rte_fetch(self.root.cast(), scope_pg::relation_base(self.rel)?.0 as u32)
+    }
+
+    /// No condition of the query filters it or joins it by equality, and it reads no other relation.
+    pub fn is_unfiltered(self) -> Result<bool, SiftError> {
+        let (_, conditions, lateral, equalities) = scope_pg::relation_base(self.rel)?;
+        Ok(conditions == 0 && lateral == 0 && equalities & 1 == 0)
+    }
+
+    /// The rows of a relation without filters that lists constant rows.
+    pub fn const_rows(self) -> Result<Option<ConstRows>, SiftError> {
+        if scope_pg::relation_base(self.rel)?.1 != 0 {
+            return Ok(None);
+        }
+        let rows = self.values_rows()?;
+        if rows.is_some() { Ok(rows) } else { self.union_rows() }
+    }
+
+    /// The rows of a `VALUES` list, or of a CTE that only selects from one.
+    pub fn values_rows(self) -> Result<Option<ConstRows>, SiftError> {
+        let rte = self.range_entry()?;
+        let (flags, lists, _) = scope_pg::range_entry(rte)?;
+        match flags & 0xF {
+            VALUES if flags & (LATERAL | SECURITY_QUALS) == 0 => const_lists(lists),
+            CTE if flags & BARRIERS == 0 => {
+                let body = cte_root_rs(self.root, rte);
+                if body.is_null() { Ok(None) } else { selected_rows(scope_pg::planner_query(body.cast())?.0) }
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// The rows of a `UNION ALL` of `SELECT <constants>`, from a subquery or a CTE.
+    fn union_rows(self) -> Result<Option<ConstRows>, SiftError> {
+        let rte = self.range_entry()?;
+        let (flags, subquery, _) = scope_pg::range_entry(rte)?;
+        if flags & BARRIERS != 0 {
+            return Ok(None);
+        }
+        let query = match flags & 0xF {
+            SUBQUERY => match scope_pg::relation_size(self.rel)?[3] {
+                0 => u2p(subquery),
+                subroot => scope_pg::planner_query(u2p(subroot))?.0,
+            },
+            CTE => cte_query(self.root, rte)?,
+            _ => return Ok(None),
+        };
+        if query.is_null() {
+            return Ok(None);
+        }
+        let range_table = scope_pg::query_shape(query)?[1];
+        let mut rows = ConstRows::new();
+        let complete = walk_union_all_rtrefs(p2u(scope_pg::query_clauses(query)?.0), &mut |rti| {
+            let Some(row) = selected_constants(u2p(list_nth(range_table, rti - 1)?))? else {
+                return Ok(false);
+            };
+            let fits = rows.len() < MAX_ROWS && rows.first().is_none_or(|first| first.len() == row.len());
+            rows.push(row);
+            Ok(fits)
+        })?;
+        Ok((complete && rows.len() > 1).then_some(rows))
+    }
+}
+
 /// The one relation of `rels` that lists rows and is joined by nothing but conditions on the summarized table.
 pub fn find_period_rel(
     root: *mut HostPlannerInfo,
@@ -31,44 +104,16 @@ pub fn find_period_rel(
     let mut found = None;
     for rti in rels {
         let rel = rel_at(root.cast(), rti)?;
+        let listed = PlannedRel { root, rel };
         if !rel.is_null()
-            && is_unfiltered(rel)?
-            && let Some(rows) = const_rows(root, rel)?
+            && listed.is_unfiltered()?
+            && let Some(rows) = listed.const_rows()?
             && found.replace((rel, rows)).is_some()
         {
             return Ok(None);
         }
     }
     Ok(found)
-}
-
-/// No condition of the query filters `rel` or joins it by equality, and it reads no other relation.
-pub fn is_unfiltered(rel: *mut PgNode) -> Result<bool, SiftError> {
-    let (_, conditions, lateral, equalities) = scope_pg::relation_base(rel)?;
-    Ok(conditions == 0 && lateral == 0 && equalities & 1 == 0)
-}
-
-/// The rows of a relation without filters that lists constant rows.
-pub fn const_rows(root: *mut HostPlannerInfo, rel: *mut PgNode) -> Result<Option<ConstRows>, SiftError> {
-    if scope_pg::relation_base(rel)?.1 != 0 {
-        return Ok(None);
-    }
-    let rows = values_rows(root, rel)?;
-    if rows.is_some() { Ok(rows) } else { union_rows(root, rel) }
-}
-
-/// The rows of a `VALUES` list, or of a CTE that only selects from one.
-pub fn values_rows(root: *mut HostPlannerInfo, rel: *mut PgNode) -> Result<Option<ConstRows>, SiftError> {
-    let rte = rte_fetch(root.cast(), scope_pg::relation_base(rel)?.0 as u32)?;
-    let (flags, lists, _) = scope_pg::range_entry(rte)?;
-    match flags & 0xF {
-        VALUES if flags & (LATERAL | SECURITY_QUALS) == 0 => const_lists(lists),
-        CTE if flags & BARRIERS == 0 => {
-            let body = cte_root_rs(root, rte);
-            if body.is_null() { Ok(None) } else { selected_rows(scope_pg::planner_query(body.cast())?.0) }
-        }
-        _ => Ok(None),
-    }
 }
 
 fn const_lists(lists: u64) -> Result<Option<ConstRows>, SiftError> {
@@ -122,37 +167,6 @@ fn selected_rows(query: *mut PgNode) -> Result<Option<ConstRows>, SiftError> {
         columns.iter().map(|column| column.map_or_else(Some, |at| row.get(at).copied())).collect()
     };
     Ok(rows.iter().map(select).collect::<Option<ConstRows>>().filter(|_| !columns.is_empty()))
-}
-
-/// The rows of a `UNION ALL` of `SELECT <constants>`, from a subquery or a CTE.
-fn union_rows(root: *mut HostPlannerInfo, rel: *mut PgNode) -> Result<Option<ConstRows>, SiftError> {
-    let rte = rte_fetch(root.cast(), scope_pg::relation_base(rel)?.0 as u32)?;
-    let (flags, subquery, _) = scope_pg::range_entry(rte)?;
-    if flags & BARRIERS != 0 {
-        return Ok(None);
-    }
-    let query = match flags & 0xF {
-        SUBQUERY => match scope_pg::relation_size(rel)?[3] {
-            0 => u2p(subquery),
-            subroot => scope_pg::planner_query(u2p(subroot))?.0,
-        },
-        CTE => cte_query(root, rte)?,
-        _ => return Ok(None),
-    };
-    if query.is_null() {
-        return Ok(None);
-    }
-    let range_table = scope_pg::query_shape(query)?[1];
-    let mut rows = ConstRows::new();
-    let complete = walk_union_all_rtrefs(p2u(scope_pg::query_clauses(query)?.0), &mut |rti| {
-        let Some(row) = selected_constants(u2p(list_nth(range_table, rti - 1)?))? else {
-            return Ok(false);
-        };
-        let fits = rows.len() < MAX_ROWS && rows.first().is_none_or(|first| first.len() == row.len());
-        rows.push(row);
-        Ok(fits)
-    })?;
-    Ok((complete && rows.len() > 1).then_some(rows))
 }
 
 /// The values of `SELECT <constants>` in the range table of a `UNION ALL`.

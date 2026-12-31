@@ -158,7 +158,7 @@ pub fn map_each_setup(
                     return Ok(false);
                 }
                 map_rel = rel;
-            } else if !rel.is_null() && values_rows(root, rel)?.is_some() {
+            } else if !rel.is_null() && (PlannedRel { root, rel }).values_rows()?.is_some() {
                 let p0 = scope_pg::relation_base(rel)?;
                 if !period_rel.is_null() || p0.1 != 0 || p0.3 != 0 || p0.2 != 0 {
                     return Ok(false);

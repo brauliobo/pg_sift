@@ -256,12 +256,6 @@ pub fn pg_free(ptr: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn make_time_const(ty: u32, v: i64) -> Result<u64, SiftError> {
-    let is_date = ty == 1082;
-    let len = if is_date { 4u64 } else { 8u64 };
-    let datum = if is_date { (v as i32) as i64 as u64 } else { v as u64 };
-    Ok(crate::plan::host::pg::make_const(u64::from(ty), -1, 0, len as i64, datum, 0, 1)? as usize as u64)
-}
 pub fn text_datum_to_string(d: u64) -> Result<String, SiftError> {
     let ptr = tail::text_to_cstring(d)?;
     let s = unsafe { crate::guard::cstr_or_empty(ptr.cast::<c_char>()) }.to_owned();

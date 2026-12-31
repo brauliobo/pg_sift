@@ -177,7 +177,7 @@ rust/crates/sift-pg-agg-plan/src/plan/scope/pg/cat_walk.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/exec.rs	21
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/mod.rs	37
 rust/crates/sift-pg-agg-plan/src/plan/scope/pg/nodes.rs	6
-rust/crates/sift-pg-agg-plan/src/plan/scope/pg_leaf.rs	6
+rust/crates/sift-pg-agg-plan/src/plan/scope/pg_leaf.rs	5
 rust/crates/sift-pg-agg-plan/src/plan/scope/plan_driver.rs	11
 rust/crates/sift-pg-agg-plan/src/plan/scope/plan_path/emit.rs	48
 rust/crates/sift-pg-agg-plan/src/plan/scope/plan_path/mod.rs	37

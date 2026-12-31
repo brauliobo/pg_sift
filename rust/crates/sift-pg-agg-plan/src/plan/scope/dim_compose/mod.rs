@@ -11,7 +11,7 @@ use crate::plan::consts::{
 };
 use crate::plan::scope::dim_map::{sift_agg_scope_add_dim_group, sift_agg_scope_find_layout_dim};
 use crate::plan::scope::matching::pairs::plain_table;
-use crate::plan::scope::periods::{is_int_type, values_rows};
+use crate::plan::scope::periods::{PlannedRel, is_int_type};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
@@ -570,7 +570,7 @@ pub fn dim_compose_setup(
     let mut v = Vec::new();
     for r in crate::plan::scope::pg_leaf::bms_members(rels) {
         let rel = rel_at(root.cast(), r)?;
-        if !rel.is_null() && values_rows(root, rel)?.is_some() {
+        if !rel.is_null() && (PlannedRel { root, rel }).values_rows()?.is_some() {
             if !period_rel.is_null() {
                 return Ok(false);
             }

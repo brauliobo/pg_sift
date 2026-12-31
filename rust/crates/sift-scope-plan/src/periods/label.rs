@@ -325,33 +325,37 @@ impl Scope {
     }
 }
 
+/// The listed row a label is evaluated for.
+pub(super) struct LabeledRow<'a> {
+    pub scope: &'a Scope,
+    pub values: &'a [ExprId],
+    pub time_type: TimeType,
+}
+
 impl PeriodLabel {
     /// The label in each part of `window`, for the period listed in `row`. `None` when it is not a constant there.
     pub(super) fn split<H: PlanHost>(
         &self,
         exprs: &mut Exprs,
         host: &mut H,
-        scope: &Scope,
-        row: &[ExprId],
+        row: &LabeledRow<'_>,
         window: Window,
-        time_type: TimeType,
         label_type: u32,
     ) -> Result<Option<Parts>, H::Error> {
         let parts = match self {
-            Self::Column(position) => row.get(*position).map(|&value| vec![(window, value)]),
-            Self::Case(case) => case.split(exprs, row, window, time_type),
+            Self::Column(position) => row.values.get(*position).map(|&value| vec![(window, value)]),
+            Self::Case(case) => case.split(exprs, row, window),
             Self::Derived(expr, cases) => {
                 let mut parts = vec![(window, Vec::new())];
                 for case in cases {
-                    let Some(next) = extend_parts(parts, |window| Ok(case.split(exprs, row, window, time_type)))?
-                    else {
+                    let Some(next) = extend_parts(parts, |window| Ok(case.split(exprs, row, window)))? else {
                         return Ok(None);
                     };
                     parts = next;
                 }
                 let mut labels = Vec::with_capacity(parts.len());
                 for (window, values) in parts {
-                    let Some(value) = fold_label(exprs, host, scope, row, *expr, cases, &values)? else {
+                    let Some(value) = fold_label(exprs, host, row, *expr, cases, &values)? else {
                         return Ok(None);
                     };
                     labels.push((window, value));
@@ -383,19 +387,19 @@ pub(super) fn extend_parts<E>(
 }
 
 impl CaseLabel {
-    fn split(&self, exprs: &mut Exprs, row: &[ExprId], window: Window, time_type: TimeType) -> Option<Parts> {
+    fn split(&self, exprs: &mut Exprs, row: &LabeledRow<'_>, window: Window) -> Option<Parts> {
         let span = match window {
-            Window::Empty => return Some(vec![(window, self.value(exprs, row, None)?)]),
+            Window::Empty => return Some(vec![(window, self.value(exprs, row.values, None)?)]),
             Window::Span(span) => span,
         };
-        if self.time_type != time_type {
+        if self.time_type != row.time_type {
             return None;
         }
-        split_by_arms(span, &self.arms, time_type)?
+        split_by_arms(span, &self.arms, self.time_type)?
             .into_iter()
             .map(|(span, arm): (Span, _)| {
                 let result = arm.map_or(self.default, |arm| self.results.get(arm).copied());
-                Some((Window::Span(span), self.value(exprs, row, result)?))
+                Some((Window::Span(span), self.value(exprs, row.values, result)?))
             })
             .collect()
     }
@@ -441,15 +445,14 @@ impl CaseLabel {
 fn fold_label<H: PlanHost>(
     exprs: &mut Exprs,
     host: &mut H,
-    scope: &Scope,
-    row: &[ExprId],
+    row: &LabeledRow<'_>,
     expr: ExprId,
     cases: &[CaseLabel],
     values: &[ExprId],
 ) -> Result<Option<ExprId>, H::Error> {
     let label = exprs.replace(expr, &mut |exprs, id| {
         let case = cases.iter().position(|case| case.expr == id).and_then(|case| values.get(case));
-        case.or_else(|| row.get(scope.period_position(exprs, id)?)).copied()
+        case.or_else(|| row.values.get(row.scope.period_position(exprs, id)?)).copied()
     });
     if !exprs.rels(label).is_empty() || may_raise(exprs, host, label)? {
         return Ok(None);

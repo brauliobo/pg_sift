@@ -256,13 +256,6 @@ pub fn parse_date(a: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     host_op!(ap, scope_catalog, u = [3], i = [3], p = [a])?;
     Ok((ap.action, ap.lookup))
 }
-pub fn timestamp_plus_interval(a: u64, value0: u64, value1: u64, value2: u64) -> Result<(u64, u64), SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-
-    let args = [value0, value1, value2, 0, 0, 0, 0, 0, 0];
-    host_op!(ap, scope_catalog, u = [3, a], i = [4], p[2] = [args.as_ptr() as *mut sift_abi::PgNode])?;
-    Ok((ap.action, ap.lookup))
-}
 pub fn jsonb_equal(value0: u64, value1: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
 

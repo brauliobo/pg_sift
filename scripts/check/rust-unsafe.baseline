@@ -4,7 +4,7 @@ sift-ffi	332	50
 sift-mariadb	58	36
 sift-pg-agg-abi	10	19
 sift-pg-agg-exec	3634	3477
-sift-pg-agg-plan	5121	2216
+sift-pg-agg-plan	5121	2212
 sift-pg-agg-plan-cold	153	127
 sift-pg-base	269	229
 sift-pg-bm25	2726	1871
@@ -12,7 +12,7 @@ sift-pg-col	1383	944
 sift-pg-core	913	954
 sift-pg-f1	6977	4073
 sift-pg-f2-agg	3219	2534
-sift-pg-f2-scope	1267	772
+sift-pg-f2-scope	1263	772
 sift-pg-f2-scope-maint	6819	5043
 sift-pg-f2-storage	7686	5527
 sift-pg-f2-storage-maint	691	297

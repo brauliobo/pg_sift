@@ -1,7 +1,7 @@
 use super::two_level::{InnerCol, RTE_KIND_SUBQUERY, ST_OPEXPR, ST_VAR, addr_ptr};
 use super::two_level_arm::DirectArmResult;
 use super::two_level_union::{MappedArm, bms_iter_u64, non_resjunk_tlist};
-use crate::plan::scope::periods::{listed_rows, period_groups};
+use crate::plan::scope::periods::{PlannedRel, period_groups};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::nodes;
 use crate::plan::scope::pg_leaf::{
@@ -157,7 +157,7 @@ pub(super) fn detect_outer_ad_and_sub(
         {
             continue;
         }
-        let Some(rows) = listed_rows(root, ad_rel)? else {
+        let Some(rows) = (PlannedRel { root, rel: ad_rel }).listed_rows()? else {
             continue;
         };
         let jinfo = scope_pg::planner_join_info(root.cast())?.1;

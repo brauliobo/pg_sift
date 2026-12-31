@@ -3,7 +3,7 @@
 use sift_plan_ir::query::{BoolOp, ExprId, Exprs, Interval, Kind, Value};
 
 use super::bound::{Bound, TimeBounds};
-use super::label::{PeriodLabel, Scope, conjuncts, constant_type, extend_parts};
+use super::label::{LabeledRow, PeriodLabel, Scope, conjuncts, constant_type, extend_parts};
 use super::span::{Bounds, Span, Window};
 use super::time::TimeType;
 use super::{Cmp, PlanHost};
@@ -87,13 +87,12 @@ impl PeriodQuery {
             };
             labels.push((label, exprs.ty(expr).oid));
         }
-        let split = labels.iter().any(|(label, _)| !matches!(label, PeriodLabel::Column(_)));
-        let Some((time_type, listed)) = self.listed_periods(exprs, host, scope, split)? else {
+        let Some((time_type, listed)) = self.listed_periods(exprs, host, scope, splits_windows(&labels))? else {
             return Ok(None);
         };
         let mut periods = Vec::new();
         for period in listed {
-            let Some(parts) = self.split_period(exprs, host, scope, &labels, split, time_type, period)? else {
+            let Some(parts) = self.split_period(exprs, host, scope, &labels, time_type, period)? else {
                 return Ok(None);
             };
             periods.extend(parts);
@@ -199,11 +198,11 @@ impl PeriodQuery {
         host: &mut H,
         scope: &Scope,
         labels: &[(PeriodLabel, u32)],
-        split: bool,
         time_type: TimeType,
         period: Listed,
     ) -> Result<Option<Vec<Period>>, H::Error> {
         let Listed { row, bounds, span } = period;
+        let split = splits_windows(labels);
         let shift = match self.shift {
             Some(shift) => match shift.of_row(exprs, &row) {
                 Some(shift) => Some(shift),
@@ -211,19 +210,14 @@ impl PeriodQuery {
             },
             None => None,
         };
-        let window = match span {
-            _ if !split => Window::Empty,
-            Known::Bounds(bounds) => match bounds.window(time_type) {
-                Some(window) => window,
-                None => return Ok(None),
-            },
-            Known::Empty | Known::Nothing => Window::Empty,
+        let known = span.bounds().filter(|_| split);
+        let Some(window) = known.map_or(Some(Window::Empty), |bounds| bounds.window(time_type)) else {
+            return Ok(None);
         };
+        let row = LabeledRow { scope, values: &row, time_type };
         let mut parts = vec![(window, Vec::with_capacity(labels.len()))];
         for (label, ty) in labels {
-            let Some(next) =
-                extend_parts(parts, |window| label.split(exprs, host, scope, &row, window, time_type, *ty))?
-            else {
+            let Some(next) = extend_parts(parts, |window| label.split(exprs, host, &row, window, *ty))? else {
                 return Ok(None);
             };
             parts = next;
@@ -287,15 +281,24 @@ impl TimeBounds {
 }
 
 impl Known {
-    fn span(self, ty: TimeType) -> Option<Span> {
+    fn bounds(self) -> Option<Bounds> {
         match self {
-            Self::Bounds(bounds) => match bounds.window(ty)? {
-                Window::Span(span) => Some(span),
-                Window::Empty => None,
-            },
+            Self::Bounds(bounds) => Some(bounds),
             Self::Empty | Self::Nothing => None,
         }
     }
+
+    fn span(self, ty: TimeType) -> Option<Span> {
+        match self.bounds()?.window(ty)? {
+            Window::Span(span) => Some(span),
+            Window::Empty => None,
+        }
+    }
+}
+
+/// A label that is not a column of the period list can change inside a window.
+fn splits_windows(labels: &[(PeriodLabel, u32)]) -> bool {
+    labels.iter().any(|(label, _)| !matches!(label, PeriodLabel::Column(_)))
 }
 
 fn arm_conditions(exprs: &Exprs, arms: ExprId) -> Vec<Vec<ExprId>> {
@@ -306,12 +309,8 @@ fn arm_conditions(exprs: &Exprs, arms: ExprId) -> Vec<Vec<ExprId>> {
 }
 
 fn are_disjoint(listed: &[Listed]) -> bool {
-    let bounds = |period: &Listed| match period.span {
-        Known::Bounds(bounds) => Some(bounds),
-        Known::Empty | Known::Nothing => None,
-    };
     listed.iter().enumerate().all(|(i, a)| {
-        listed.iter().take(i).all(|b| match (bounds(a), bounds(b)) {
+        listed.iter().take(i).all(|b| match (a.span.bounds(), b.span.bounds()) {
             (Some(a), Some(b)) => a.is_before(&b) || b.is_before(&a),
             _ => false,
         })

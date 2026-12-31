@@ -21,9 +21,9 @@ use crate::plan::scope::plan_path::{fact_attno, opfamily};
 use core::ffi::c_int;
 use core::ptr;
 pub use key_rels::try_key_rels;
-pub use rows::{ConstRows, const_rows, constant, find_period_rel, values_rows, walk_union_all_rtrefs};
+pub use rows::{ConstRows, PlannedRel, constant, find_period_rel, walk_union_all_rtrefs};
 pub use search::try_periods;
-pub use series::{listed_rows, period_groups};
+pub use series::period_groups;
 use sift_abi::PgNode;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
@@ -218,11 +218,12 @@ impl<'a> Periods<'a> {
 
     fn listed(&mut self, plan: &CScopePlan) -> Result<PeriodRows, SiftError> {
         let mut listed = PeriodRows::default();
-        for row in const_rows(plan.root, plan.period_rel.cast())?.unwrap_or_default() {
+        let period_rel = PlannedRel { root: plan.root, rel: plan.period_rel.cast() };
+        for row in period_rel.const_rows()?.unwrap_or_default() {
             let row = row.into_iter().map(|value| self.read(self.plan_node(value)));
             listed.rows.push(row.collect::<Result<_, _>>()?);
         }
-        let period_rel = scope_pg::relation_base(plan.period_rel.cast())?.0 as i32;
+        let period_rel = scope_pg::relation_base(period_rel.rel)?.0 as i32;
         for rinfo in list_ptrs(scope_pg::relation_shape(plan.fact.cast())?.2) {
             let (clause, _, required, _) = nodes::restrict_info_fields(rinfo)?;
             if bms_is_member(period_rel, required)? {
