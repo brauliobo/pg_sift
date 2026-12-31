@@ -321,7 +321,7 @@ fn run_topn(rc: &mut RunCtx<'_>) -> u32 {
             if !stash_cands(rc.vk, rc.job, 0, &cands[..kept]) {
                 return SIFT_VK_FAIL;
             }
-            if !nulls_first && k > 0 && kept == k && !cand_null(&cands[k - 1]) {
+            if k > 0 && kept == k && !cand_null(&cands[k - 1]) {
                 rc.plan.theta = cands[k - 1].key;
                 rc.plan.have_theta = true;
             }
