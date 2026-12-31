@@ -500,36 +500,51 @@ pub unsafe extern "C" fn sift_col_datum_values_att(
     v: *mut SiftColValue,
 ) {
     unsafe {
-        pg_global::result(|| {
-            if def.is_null() || v.is_null() {
-                return Ok(());
-            }
-            let dref = &*def;
-            let lanes = (dref.lanes as usize).max(1);
-            let vals = sift_pg_base::guard::opt_slice_mut(v, lanes);
-            for slot in vals.iter_mut() {
-                *slot = SiftColValue::zero();
-                slot.tag = SIFT_COLTAG_UNKNOWN;
-            }
+        if def.is_null() || v.is_null() {
+            return;
+        }
+        let dref = &*def;
+        let lanes = (dref.lanes as usize).max(1);
+        let vals = sift_pg_base::guard::opt_slice_mut(v, lanes);
+        for slot in vals.iter_mut() {
+            *slot = SiftColValue::zero();
+            slot.tag = SIFT_COLTAG_UNKNOWN;
+        }
+        if let Some(first) = vals.first_mut() {
             match dref.col_type {
                 SIFT_COLT_INT2 => {
-                    vals[0].v.i = (d as i16) as i64;
+                    first.v.i = (d as i16) as i64;
+                    return;
                 }
                 SIFT_COLT_INT4 | SIFT_COLT_DATE => {
-                    vals[0].v.i = (d as i32) as i64;
+                    first.v.i = (d as i32) as i64;
+                    return;
                 }
                 SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ | SIFT_COLT_MONEY | SIFT_COLT_TIME => {
-                    vals[0].v.i = d as i64;
+                    first.v.i = d as i64;
+                    return;
                 }
                 SIFT_COLT_BOOL => {
-                    vals[0].v.i = i64::from((d & 0xFF) != 0);
+                    first.v.i = i64::from((d & 0xFF) != 0);
+                    return;
                 }
                 SIFT_COLT_ENUM => {
-                    vals[0].v.i = (d as u32 as i32) as i64;
+                    first.v.i = (d as u32 as i32) as i64;
+                    return;
+                }
+                SIFT_COLT_FLOAT4 => {
+                    first.v.f = sift_pg_base::pg::float4::wide(f32::from_bits(d as u32));
+                    return;
                 }
                 SIFT_COLT_FLOAT8 => {
-                    vals[0].v.f = f64::from_bits(d as u64);
+                    first.v.f = f64::from_bits(d as u64);
+                    return;
                 }
+                _ => {}
+            }
+        }
+        pg_global::result(|| {
+            match dref.col_type {
                 SIFT_COLT_NUMERIC => {
                     let (mut ptr_out, mut len_out) = (ptr::null(), 0u32);
                     let nd = sift_flip7_types_numeric_datum_detoast(d, &mut ptr_out, &mut len_out)?;
@@ -595,6 +610,21 @@ pub unsafe extern "C" fn sift_col_values_datum(
     cx: *mut HostMemCtx,
 ) -> usize {
     unsafe {
+        if !def.is_null() && !v.is_null() {
+            let val = &*v;
+            match (*def).col_type {
+                SIFT_COLT_BOOL => return usize::from(val.v.i != 0),
+                SIFT_COLT_INT2 => return val.v.i as i16 as usize,
+                SIFT_COLT_INT4 | SIFT_COLT_DATE => return val.v.i as i32 as usize,
+                SIFT_COLT_FLOAT4 => return sift_pg_base::pg::float4::datum(val.v.f),
+                SIFT_COLT_FLOAT8 => return val.v.f.to_bits() as usize,
+                SIFT_COLT_INT8 | SIFT_COLT_TIMESTAMP | SIFT_COLT_TIMESTAMPTZ | SIFT_COLT_MONEY | SIFT_COLT_TIME => {
+                    return val.v.i as usize;
+                }
+                SIFT_COLT_ENUM => return val.v.i as u32 as usize,
+                _ => {}
+            }
+        }
         pg_global::result_out(0, |out| {
             *out = sift_flip7_types_values_to_datum(def, typid, typlen, typbyval, v, cx)?;
             Ok(())
