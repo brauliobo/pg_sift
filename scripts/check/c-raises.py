@@ -133,7 +133,7 @@ def selftest():
         put("postgres/a.c", (root / "postgres/a.c").read_text().replace("return NUMBER", "deep(); return NUMBER"))
         assert names() == ["named", "wrapped"], "a quiet function that starts to raise passes"
         put("postgres/a.c", "void raises(void) { }\n")
-        assert not names() and "rows of" in check(root)[1], "a stale row fails or is not named"
+        assert names() == ["named"] and "rows of" in check(root)[1], "a stale row fails or is not named, or a safe function without a proof passes"
         check(root, update=True)
         assert not {"raises", "named", "wrapped"} & set((root / ALLOW).read_text().split()), "--update keeps a quiet name or adds one"
     print("c-raises: selftest ok")
