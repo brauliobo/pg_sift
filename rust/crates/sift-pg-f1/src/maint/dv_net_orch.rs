@@ -2,20 +2,23 @@ use crate::bm25::SiftSegEntry;
 use crate::bm25::consts::SIFT_SEG_DIRTY;
 use crate::consts::SIFT_MAX_EXTENTS;
 use crate::dml::scan::reader::SIFT_COL_UNIT_MAX_ROWS;
-use crate::maint::pick::{SiftDvMoveC, sift_rs_dv_rekey_target};
+use crate::dml::tomb_dv::{CSiftDvRec, sift_dv_decode};
+use crate::maint::maintenance_hooks::{
+    DvSettleC, sift_cpg_mnt_dv_or_bits_cb, sift_cpg_mnt_dv_rows_cb, sift_cpg_mnt_net_write_cb,
+};
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_live_impl, cseg_open_impl};
 use crate::seg::maint_exports::{sift_rs_cseg_clear_rows, sift_rs_cseg_row_keys};
 use crate::seg::net_exports::{sift_rs_cseg_net_build, sift_rs_cseg_net_due};
-use crate::table::col::gorder::StringInfoDataC;
+use crate::tomb::tomb::CSiftTomb;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CSiftExtent;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
+use sift_pg_base::guard::{opt_slice, retain_prefix};
 use sift_pg_base::host_result;
 #[derive(Debug)]
 pub struct DvSettleRs {
@@ -85,7 +88,7 @@ pub unsafe fn sift_rs_dv_settle_new(
         cur_gen: 0,
         rows: vec![0u32; SIFT_COL_UNIT_MAX_ROWS as usize],
         live: vec![0u64; nw],
-        mask: vec![0u64; nw],
+        mask: vec![0u64; nw + 1],
     });
     Box::into_raw(st).cast()
 }
@@ -98,131 +101,68 @@ pub unsafe fn sift_rs_dv_settle_free(st: *mut DvSettleRs, err: &mut SiftErrBuf) 
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_dv_settle_rec_live(
-    st_p: *mut c_void,
-    seg_gen: u64,
-    part: u32,
-    row_lo: u32,
-    span: u32,
-    or_bits_cb: unsafe fn(rec: *const c_void, mask: *mut u64) -> Result<(), SiftError>,
-    rec: *const c_void,
-    seg_out: *mut *mut SiftColSegmentC,
-    live_out: &mut bool,
-) -> Result<(), SiftError> {
-    unsafe {
-        let st = &mut *st_p.cast::<DvSettleRs>();
-        let seg = st.open_seg(seg_gen)?;
-        sift_pg_base::guard::write_opt(seg_out, seg);
-        if seg.is_null() {
-            *live_out = false;
-            return Ok(());
-        }
-        let nsb = (*seg).nsb;
-        if part >= nsb {
-            *live_out = false;
-            return Ok(());
-        }
-        let nrows = (*(*seg).sbdir.add(part as usize)).nrows;
-        if row_lo + span > nrows {
-            *live_out = false;
-            return Ok(());
-        }
-        let nw = ((nrows as usize) + 63) / 64;
-        st.mask[..nw].fill(0);
-        or_bits_cb(rec, st.mask.as_mut_ptr())?;
-        cseg_live_impl(seg, part, st.live.as_mut_ptr())?;
-        let any = st.mask[..nw].iter().zip(st.live[..nw].iter()).any(|(&m, &l)| (m & l) != 0);
-        *live_out = any;
-        Ok(())
+impl DvSettleC {
+    pub(super) fn decode(&mut self, slots: &[CSiftTomb]) {
+        // SAFETY: `rec` has the size of a record.
+        unsafe { sift_dv_decode(slots.as_ptr(), slots.len() as u32, self.rec.cast()) };
+    }
+    /// The segments of the index and the record that was decoded last.
+    pub(super) fn parts(&mut self) -> (&mut DvSettleRs, &CSiftDvRec) {
+        // SAFETY: `dv_settle_begin_rs` made both, and they live as long as this value.
+        unsafe { (&mut *self.rs.cast(), &*self.rec.cast()) }
     }
 }
 impl DvSettleRs {
-    fn open_part_rows(
-        &mut self,
-        seg_gen: u64,
-        part: u32,
-        row_lo: u32,
-        span: u32,
-        rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32) -> Result<(), SiftError>,
-        rec: *const c_void,
-    ) -> Result<*mut SiftColSegmentC, SiftError> {
-        let seg = self.open_seg(seg_gen)?;
-        if seg.is_null() {
-            return Ok(ptr::null_mut());
+    /// The segment of a record and the number of rows of its unit. None when the index no longer has these rows.
+    fn open_unit(&mut self, rec: &CSiftDvRec) -> Result<Option<(*mut SiftColSegmentC, usize)>, SiftError> {
+        let seg = self.open_seg(rec.generation)?;
+        let Some(open) = (unsafe { seg.as_ref() }) else { return Ok(None) };
+        let unit = unsafe { opt_slice(open.sbdir, open.nsb as usize) }.get(rec.desc.part as usize);
+        Ok(unit.filter(|u| rec.desc.row_lo + rec.desc.span <= u.nrows).map(|u| (seg, u.nrows as usize)))
+    }
+    fn expand_rows(&mut self, rec: &CSiftDvRec) -> Result<&mut [u32], SiftError> {
+        unsafe { sift_cpg_mnt_dv_rows_cb(ptr::from_ref(rec).cast(), self.rows.as_mut_ptr()) }?;
+        Ok(&mut self.rows[..rec.desc.count as usize])
+    }
+    pub(super) fn any_live(&mut self, rec: &CSiftDvRec) -> Result<bool, SiftError> {
+        let Some((seg, nrows)) = self.open_unit(rec)? else { return Ok(false) };
+        let words = nrows.div_ceil(64);
+        self.mask[..words].fill(0);
+        unsafe {
+            sift_cpg_mnt_dv_or_bits_cb(ptr::from_ref(rec).cast(), self.mask.as_mut_ptr())?;
+            cseg_live_impl(seg, rec.desc.part, self.live.as_mut_ptr())?;
         }
-        let nsb = unsafe { (*seg).nsb };
-        if part >= nsb || row_lo + span > unsafe { (*(*seg).sbdir.add(part as usize)).nrows } {
-            return Ok(ptr::null_mut());
-        }
-        unsafe { rows_cb(rec, self.rows.as_mut_ptr()) }?;
-        Ok(seg)
+        Ok(self.mask[..words].iter().zip(&self.live).any(|(m, l)| m & l != 0))
+    }
+    /// Writes the keys of the rows of a record and returns their number.
+    pub(super) fn keys(&mut self, rec: &CSiftDvRec, keys: &mut [u64]) -> Result<usize, SiftError> {
+        let Some((seg, _)) = self.open_unit(rec)? else { return Ok(0) };
+        let rows = self.expand_rows(rec)?;
+        row_keys(seg, rec.desc.part, rows, keys)
+    }
+    /// As `keys`, for the rows that are live. `any_live` of the same record comes first.
+    pub(super) fn live_keys(&mut self, rec: &CSiftDvRec, keys: &mut [u64]) -> Result<usize, SiftError> {
+        let Some((seg, _)) = self.open_unit(rec)? else { return Ok(0) };
+        self.expand_rows(rec)?;
+        let (rows, live) = (&mut self.rows[..rec.desc.count as usize], &self.live);
+        let n = retain_prefix(rows, |&r| (live[r as usize / 64] >> (r % 64)) & 1 != 0);
+        row_keys(seg, rec.desc.part, &rows[..n], keys)
+    }
+    /// Takes the rows of a record out of their segment and returns how many were live.
+    pub(super) fn clear(&mut self, rec: &CSiftDvRec) -> Result<u64, SiftError> {
+        let Some((seg, _)) = self.open_unit(rec)? else { return Ok(0) };
+        let rows = self.expand_rows(rec)?;
+        let mut cleared = 0i64;
+        unsafe { sift_rs_cseg_clear_rows(seg, rec.desc.part, rows.as_ptr(), rows.len() as u32, &mut cleared) }?;
+        Ok(cleared.max(0) as u64)
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn sift_rs_dv_settle_rec_keys(
-    st_p: *mut c_void,
-    seg_gen: u64,
-    part: u32,
-    row_lo: u32,
-    span: u32,
-    count: u32,
-    only_live: bool,
-    rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32) -> Result<(), SiftError>,
-    rec: *const c_void,
-    keys_out: *mut u64,
-    nkeys_out: *mut u32,
-) -> Result<(), SiftError> {
-    unsafe {
-        let st = &mut *st_p.cast::<DvSettleRs>();
-        let seg = st.open_part_rows(seg_gen, part, row_lo, span, rows_cb, rec)?;
-        if seg.is_null() {
-            *nkeys_out = 0;
-            return Ok(());
-        }
-        let mut n = count as usize;
-        if only_live {
-            let mut nm = 0usize;
-            for i in 0..n {
-                let r = st.rows[i] as usize;
-                if ((st.live[r / 64] >> (r % 64)) & 1) != 0 {
-                    st.rows[nm] = st.rows[i];
-                    nm += 1;
-                }
-            }
-            n = nm;
-        }
-        if n > 0 {
-            (sift_rs_cseg_row_keys(seg, part, st.rows.as_ptr(), n as u32, keys_out))?;
-        }
-        *nkeys_out = n as u32;
-        Ok(())
+fn row_keys(seg: *mut SiftColSegmentC, part: u32, rows: &[u32], keys: &mut [u64]) -> Result<usize, SiftError> {
+    let keys = &mut keys[..rows.len()];
+    if !rows.is_empty() {
+        unsafe { sift_rs_cseg_row_keys(seg, part, rows.as_ptr(), rows.len() as u32, keys.as_mut_ptr()) }?;
     }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe fn sift_rs_dv_settle_fold_rec(
-    st_p: *mut c_void,
-    seg_gen: u64,
-    part: u32,
-    row_lo: u32,
-    span: u32,
-    count: u32,
-    rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32) -> Result<(), SiftError>,
-    rec: *const c_void,
-    cleared_out: &mut u64,
-) -> Result<(), SiftError> {
-    unsafe {
-        let st = &mut *st_p.cast::<DvSettleRs>();
-        let seg = st.open_part_rows(seg_gen, part, row_lo, span, rows_cb, rec)?;
-        if seg.is_null() {
-            *cleared_out = 0;
-            return Ok(());
-        }
-        let mut cl = 0i64;
-        (sift_rs_cseg_clear_rows(seg, part, st.rows.as_ptr(), count, &mut cl))?;
-        *cleared_out = cl.max(0) as u64;
-        Ok(())
-    }
+    Ok(rows.len())
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_net_split_extents(
@@ -267,22 +207,9 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
     index: *mut HostRel,
     scx: *mut HostMemCtx,
     segs: &[SiftSegEntry],
-    nsegs: c_int,
-    write_cb: unsafe fn(
-        index: *mut HostRel,
-        entry: *const SiftSegEntry,
-        net: *mut StringInfoDataC,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus,
 ) -> Result<(), SiftError> {
     unsafe {
-        let _n = nsegs.max(0) as usize;
-        let mut largest = 0u64;
-        for e in segs {
-            if e.kind == SIFT_SEG_IMMUTABLE {
-                largest = largest.max(e.ndocs);
-            }
-        }
+        let largest = segs.iter().filter(|e| e.kind == SIFT_SEG_IMMUTABLE).map(|e| e.ndocs).max().unwrap_or(0);
         for e in segs {
             if e.kind != SIFT_SEG_IMMUTABLE || (e.flags & SIFT_SEG_DIRTY) == 0 || e.ndocs.saturating_mul(2) < largest {
                 continue;
@@ -302,7 +229,7 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
                 inner?;
                 cl?;
                 if !net.is_null() {
-                    host_result!(write_cb(index, e, net))?;
+                    host_result!(sift_cpg_mnt_net_write_cb(index, e, net))?;
                 }
                 Ok(())
             })();
@@ -311,27 +238,5 @@ pub(crate) unsafe fn sift_rs_maint_net_refresh_scan(
             step?;
         }
         Ok(())
-    }
-}
-pub(crate) unsafe fn sift_rs_dv_rekey_plan(
-    old_gens: &[u64],
-
-    moves: *const SiftDvMoveC,
-    nmoves: c_int,
-    seg_gen: u64,
-    part: u32,
-    gen2_out: &mut u64,
-    unit2_out: &mut u32,
-) -> c_int {
-    unsafe {
-        let ng = old_gens;
-        if ng.binary_search(&seg_gen).is_err() {
-            return 0;
-        }
-        if sift_rs_dv_rekey_target(opt_slice(moves, nmoves.max(0) as usize), seg_gen, part, gen2_out, unit2_out) {
-            2
-        } else {
-            1
-        }
     }
 }

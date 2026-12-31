@@ -5,24 +5,20 @@ use crate::col::pg_prim::{
     sift_cpg_buffile_close, sift_cpg_buffile_create, sift_cpg_buffile_read_exact, sift_cpg_buffile_seek,
     sift_cpg_dir_free, sift_cpg_dir_read, sift_cpg_maint_lock, sift_cpg_maint_unlock, sift_cpg_mcxt_create,
     sift_cpg_mcxt_current, sift_cpg_mem_budget, sift_cpg_rel_indrelid, sift_cpg_rel_nblocks, sift_cpg_table_close,
-    sift_cpg_table_open, sift_cpg_xid_state, sift_host_buffile_write,
+    sift_cpg_table_open, sift_host_buffile_write,
 };
 use crate::common::host_out;
-use crate::dml::tomb_dv::sift_dv_decode;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
-use crate::maint::dv_net_orch::{sift_rs_dv_settle_rec_keys, sift_rs_dv_settle_rec_live};
-use crate::maint::maintenance_hooks::{
-    DvSettleC, dv_settle_begin_rs, dv_settle_end_rs, sift_cpg_mnt_dv_or_bits_cb, sift_cpg_mnt_dv_rows_cb,
-};
+use crate::maint::maintenance_dispatch::{aborted, committed};
+use crate::maint::maintenance_hooks::{DvSettleC, dv_settle_begin_rs, dv_settle_end_rs};
 use crate::seg::SiftColSegmentC;
 use crate::seg::core_exports::{sift_rs_col_dir_read, sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::seg::maint_exports::sift_rs_cseg_clear_keys;
 use crate::table::col::gorder::StringInfoDataC;
 use crate::tomb::iter::{TombEach, TombWalk};
 use crate::track::SiftTombC;
-use crate::track::{SIFT_XID_ABORTED, SIFT_XID_COMMITTED};
 use crate::wbuf::lookup::sift_rs_cwbuf_bulkdelete;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -77,9 +73,6 @@ pub(crate) use crate::common::xid_precedes;
 pub(crate) unsafe fn fold_dead_cb_rs(tid: &CItemPointerData, arg: *mut c_void) -> bool {
     let dead = unsafe { &*arg.cast::<DeadKeys>() };
     unsafe { opt_slice(dead.keys, dead.n) }.binary_search(&crate::common::tid_to_key(tid)).is_ok()
-}
-pub(super) fn committed(xid: u32) -> bool {
-    unsafe { sift_cpg_xid_state(xid) == SIFT_XID_COMMITTED as i32 }
 }
 fn oldest_visible_xid() -> Result<u32, SiftError> {
     Ok(pg::run(|eb| unsafe { pg::raw::get_oldest_non_removable_transaction_id(eb) })? as u32)
@@ -354,31 +347,17 @@ pub unsafe extern "C" fn sift_col_dv_settle_end(st: *mut DvSettleC) {
     }
 }
 pub unsafe extern "C" fn sift_col_dv_settled(st: *mut DvSettleC, slots: *const SiftTombC, n: u32) -> bool {
-    unsafe {
-        let sr = &*st;
-        let (idx, rs, rec) = (sr.index, sr.rs, sr.rec);
-        sift_dv_decode(slots.cast(), n, rec.cast());
-        let r = &*rec.cast::<crate::dml::tomb_dv::CSiftDvRec>();
-        let (gen_v, rxid, part, rlo, span) = (r.generation, r.xid, r.desc.part, r.desc.row_lo, r.desc.span);
-        if rxid >= 3 && sift_cpg_xid_state(rxid) == SIFT_XID_ABORTED as i32 {
-            return true;
+    let settle = unsafe { &mut *st };
+    let index = settle.index;
+    settle.decode(unsafe { opt_slice(slots.cast(), n as usize) });
+    let (segments, rec) = settle.parts();
+    aborted(rec.xid)
+        || !unsafe {
+            sift_pg_base::pg::frame::pg_result_out(index, false, |live| {
+                *live = segments.any_live(rec)?;
+                Ok(())
+            })
         }
-        let mut live = false;
-        pg_result(idx, || {
-            sift_rs_dv_settle_rec_live(
-                rs,
-                gen_v,
-                part,
-                rlo,
-                span,
-                sift_cpg_mnt_dv_or_bits_cb,
-                rec.cast(),
-                ptr::null_mut(),
-                &mut live,
-            )
-        });
-        !live
-    }
 }
 pub unsafe extern "C" fn sift_col_dv_record_keys(
     st: *mut DvSettleC,
@@ -386,28 +365,16 @@ pub unsafe extern "C" fn sift_col_dv_record_keys(
     n: u32,
     keys: *mut *mut u64,
 ) -> u32 {
+    let settle = unsafe { &mut *st };
+    let index = settle.index;
+    settle.decode(unsafe { opt_slice(slots.cast(), n as usize) });
+    let (segments, rec) = settle.parts();
+    let count = rec.desc.count as usize;
     unsafe {
-        let sr = &*st;
-        let (idx, rs, rec) = (sr.index, sr.rs, sr.rec);
-        sift_dv_decode(slots.cast(), n, rec.cast());
-        let r = &*rec.cast::<crate::dml::tomb_dv::CSiftDvRec>();
-        let (gen_v, part, rlo, span, cnt) = (r.generation, r.desc.part, r.desc.row_lo, r.desc.span, r.desc.count);
-        sift_pg_base::pg::frame::pg_result_out(idx, 0u32, |nk| {
-            let raw = crate::common::pg_alloc_aligned(ptr::null_mut(), (cnt.max(1) as usize) * 8, 8, false)?;
-            *keys = raw.cast();
-            sift_rs_dv_settle_rec_keys(
-                rs,
-                gen_v,
-                part,
-                rlo,
-                span,
-                cnt,
-                false,
-                sift_cpg_mnt_dv_rows_cb,
-                rec.cast(),
-                raw.cast(),
-                nk,
-            )
+        sift_pg_base::pg::frame::pg_result_out(index, 0u32, |written| {
+            *keys = crate::common::pg_alloc_aligned(ptr::null_mut(), count.max(1) * 8, 8, true)?.cast();
+            *written = segments.keys(rec, opt_slice_mut(*keys, count))? as u32;
+            Ok(())
         })
     }
 }

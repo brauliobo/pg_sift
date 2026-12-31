@@ -1,4 +1,6 @@
-use super::fold_hooks::{Fold, FoldDue, committed, due_marks, dv_marks, fold_due_probe};
+use super::fold_hooks::{Fold, FoldDue, due_marks, dv_marks, fold_due_probe};
+use super::maintenance_dispatch::committed;
+use super::maintenance_hooks::DvWalkState;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostRel};
@@ -39,7 +41,7 @@ unsafe fn dv_fold(index: *mut HostRel, log: *mut HostF1Log, horizon: u32) -> Res
         return Ok(0);
     };
     let newest = newest_record_xid(&mut marks, horizon, |xid| Ok(committed(xid)))?;
-    if newest != 0 { super::ops::dv_fold_exec_impl(index, log, horizon, newest) } else { Ok(0) }
+    if newest != 0 { unsafe { DvWalkState::fold(index, log, horizon, newest) } } else { Ok(0) }
 }
 pub unsafe fn sift_rs_col_fold_marks(index: *mut HostRel, out_rem: *mut u64) -> Result<(), SiftError> {
     unsafe { *out_rem = fold_marks(index)? };

@@ -6,12 +6,14 @@ use crate::col::pg_prim::{
     sift_cpg_rel_nblocks, sift_cpg_rel_oid, sift_cpg_xid_state,
 };
 use crate::common::host_out;
-use crate::dml::tomb_dv::{sift_dv_decode, sift_dv_rekey_slots};
+use crate::dml::tomb_dv::{CSiftDvRec, sift_dv_rekey_slots};
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::sift_r3_dir_segs;
 use crate::maint::MAINT_PART_KB;
+use crate::maint::dv_net_orch::DvSettleRs;
 use crate::maint::fold::{sift_rs_col_fold_due, sift_rs_col_fold_marks};
+use crate::maint::fold_hooks::xid_precedes;
 use crate::maint::merge::driver::{sift_rs_maint_wbuf_read_due_idx, sift_rs_maint_wbuf_share_due_idx};
 use crate::seg::core_exports::sift_rs_col_dir_read;
 use crate::tomb::iter::TombWalk;
@@ -20,6 +22,8 @@ use crate::wbuf::pending::sift_rs_cwbuf_seal;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_f1_col::maint::DvMove;
+use sift_f1_col::maint_pick::dv_rekey_lookup;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::mcxt::host_mcxt_delete;
@@ -34,24 +38,6 @@ struct HeapDeadRs {
     snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot,
     ord: *mut c_int,
     scx: *mut HostMemCtx,
-}
-unsafe fn open_dv_walk_state(
-    index: *mut HostRel,
-    log: *mut HostF1Log,
-    hz: u32,
-) -> Result<(*mut DvWalkState, *mut c_void), SiftError> {
-    unsafe {
-        let dv_st = dv_settle_begin_rs(index)?;
-        let walk = match TombWalk::new(log.cast()) {
-            Ok(walk) => walk,
-            Err(e) => {
-                let _ = dv_settle_end_rs(dv_st);
-                return Err(e);
-            }
-        };
-        let ws = Box::into_raw(Box::new(DvWalkState { index, log, st: dv_st, walk, cur: Vec::new(), hz }));
-        Ok((ws, (*dv_st).rs))
-    }
 }
 pub(crate) struct AdoptPrepOut {
     pub(crate) cx: *mut HostMemCtx,
@@ -134,116 +120,130 @@ pub(crate) unsafe fn adopt_commit(
         host_result!(ma.apply(index))
     }
 }
-pub(crate) unsafe fn dv_fold_begin(
-    index: *mut HostRel,
-    log: *mut HostF1Log,
-    hz: u32,
-    newest: u32,
-) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    unsafe {
-        pg::run(|eb| pg::raw::wal_snapshot_conflict(index.cast(), u64::from(newest), eb))?;
-        let (ws, rs) = open_dv_walk_state(index, log, hz)?;
-        Ok((ws.cast(), rs))
-    }
+pub(super) fn committed(xid: u32) -> bool {
+    unsafe { sift_cpg_xid_state(xid) == SIFT_XID_COMMITTED as i32 }
 }
-pub(crate) struct DvWalkRec {
-    pub(crate) rec: *mut c_void,
-    pub(crate) generation: u64,
-    pub(crate) part: u32,
-    pub(crate) row_lo: u32,
-    pub(crate) span: u32,
-    pub(crate) count: u32,
-    pub(crate) aborted: bool,
+pub(super) fn aborted(xid: u32) -> bool {
+    xid >= 3 && unsafe { sift_cpg_xid_state(xid) } == SIFT_XID_ABORTED as i32
 }
-pub(crate) unsafe fn dv_walk_next(state: *mut c_void, foldable_only: bool) -> Result<Option<DvWalkRec>, SiftError> {
-    unsafe {
-        let ws = &mut *state.cast::<DvWalkState>();
-        loop {
-            let slots = ws.walk.next_record()?;
-            let Some(&head) = slots.first() else {
-                return Ok(None);
-            };
-            if slots.len() == 1
-                || (foldable_only
-                    && !(head.xid >= 3
-                        && crate::maint::fold_hooks::xid_precedes(head.xid, ws.hz)
-                        && sift_cpg_xid_state(head.xid) == SIFT_XID_COMMITTED as i32))
-            {
-                continue;
+impl DvWalkState {
+    unsafe fn open(index: *mut HostRel, log: *mut HostF1Log, hz: u32) -> Result<Self, SiftError> {
+        unsafe {
+            let st = dv_settle_begin_rs(index)?;
+            match TombWalk::new(log.cast()) {
+                Ok(walk) => Ok(Self { index, log, st, walk, cur: Vec::new(), hz }),
+                Err(e) => {
+                    let _ = dv_settle_end_rs(st);
+                    Err(e)
+                }
             }
-            let rec = (*ws.st).rec;
-            sift_dv_decode(slots.as_ptr(), slots.len() as u32, rec.cast());
-            ws.cur.clear();
-            ws.cur.extend_from_slice(slots);
-            let r = &*rec.cast::<crate::dml::tomb_dv::CSiftDvRec>();
-            return Ok(Some(DvWalkRec {
-                rec: rec.cast(),
-                generation: r.generation,
-                part: r.desc.part,
-                row_lo: r.desc.row_lo,
-                span: r.desc.span,
-                count: r.desc.count,
-                aborted: r.xid >= 3 && sift_cpg_xid_state(r.xid) == SIFT_XID_ABORTED as i32,
-            }));
         }
     }
-}
-pub(crate) unsafe fn end_dv_walk(state: *mut c_void, cleared: u64, fold: bool) -> Result<(), SiftError> {
-    unsafe {
-        let Some(ws) = sift_pg_base::guard::take_raw_box(state.cast::<DvWalkState>()) else {
-            return Ok(());
+    /// Takes the rows that committed transactions before `horizon` deleted out of the segments. `newest` is the newest of these transactions.
+    ///
+    /// # Safety
+    /// `index` is an open Format 1 index that this session maintains, and `log` its log.
+    pub(super) unsafe fn fold(
+        index: *mut HostRel,
+        log: *mut HostF1Log,
+        horizon: u32,
+        newest: u32,
+    ) -> Result<u64, SiftError> {
+        pg::run(|eb| unsafe { pg::raw::wal_snapshot_conflict(index.cast(), u64::from(newest), eb) })?;
+        let mut walk = unsafe { Self::open(index, log, horizon) }?;
+        let mut cleared = 0;
+        let walked = walk.clear_settled(&mut cleared);
+        walk.end();
+        let changed = if cleared == 0 {
+            Ok(())
+        } else {
+            pg::run(|eb| unsafe {
+                pg::raw::directory_change(index.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, false, eb)
+            })
+            .map(drop)
         };
-        let _ = dv_settle_end_rs(ws.st);
-        if fold && cleared > 0 {
-            pg::run(|eb| {
-                pg::raw::directory_change(ws.index.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, false, eb)
-            })?;
+        walked?;
+        changed?;
+        Ok(cleared)
+    }
+    /// Writes the records of the segments `old` again: for the unit of `moves` that has their rows, or as one mark for each live row.
+    ///
+    /// # Safety
+    /// `index` is an open Format 1 index.
+    pub(super) unsafe fn rekey(index: *mut HostRel, old: &[u64], moves: &[DvMove]) -> Result<(), SiftError> {
+        let mut old = old.to_vec();
+        old.sort_unstable();
+        let log = unsafe {
+            host_result!(sift_cpg_lock_page(index, SIFT_TOMB_LOCK_BLKNO, EXCLUSIVE_LOCK))?;
+            let log: *mut HostF1Log = pg::run(|eb| pg::raw::col_log_header(false, index.cast(), eb))?;
+            let mut ch = crate::track::SiftTombChanC::default();
+            if log.is_null() || pg::dvecs(log, (&raw mut ch).cast()).0 == 0 {
+                return Ok(());
+            }
+            log
+        };
+        let mut walk = unsafe { Self::open(index, log, 0) }?;
+        let walked = walk.write_again(&old, moves);
+        walk.end();
+        walked
+    }
+    fn end(self) {
+        let _ = unsafe { dv_settle_end_rs(self.st) };
+    }
+    fn record(&mut self) -> (&mut DvSettleRs, &CSiftDvRec) {
+        // SAFETY: `open` made `st`, and `end` takes this value.
+        unsafe { &mut *self.st }.parts()
+    }
+    fn clear_settled(&mut self, cleared: &mut u64) -> Result<(), SiftError> {
+        while self.advance(|xid, horizon| xid >= 3 && xid_precedes(xid, horizon) && committed(xid))? {
+            let (segments, rec) = self.record();
+            *cleared += segments.clear(rec)?;
         }
         Ok(())
     }
-}
-pub(crate) unsafe fn dv_rekey_begin(index: *mut HostRel) -> Result<Option<(*mut c_void, *mut c_void)>, SiftError> {
-    unsafe {
-        host_result!(sift_cpg_lock_page(index, SIFT_TOMB_LOCK_BLKNO, EXCLUSIVE_LOCK))?;
-        let log = pg::run(|eb| pg::raw::col_log_header(false, index.cast(), eb))?;
-        if log.is_null() {
-            return Ok(None);
+    fn write_again(&mut self, old: &[u64], moves: &[DvMove]) -> Result<(), SiftError> {
+        let mut keys = Vec::new();
+        while self.advance(|_, _| true)? {
+            let (segments, rec) = self.record();
+            if old.binary_search(&rec.generation).is_err() || aborted(rec.xid) || !segments.any_live(rec)? {
+                continue;
+            }
+            if let Some((generation, unit)) = dv_rekey_lookup(moves, rec.generation, rec.desc.part) {
+                self.append_moved(generation, unit)?;
+            } else {
+                keys.resize(rec.desc.count as usize, 0);
+                let n = segments.live_keys(rec, &mut keys)?;
+                self.append_deletes(&keys[..n])?;
+            }
         }
-        let mut ch = crate::track::SiftTombChanC::default();
-        if pg::dvecs(log, (&raw mut ch).cast()).0 == 0 {
-            return Ok(None);
+        Ok(())
+    }
+    /// Goes to the next record whose transaction `take` accepts, given the horizon too. False at the end.
+    fn advance(&mut self, take: impl Fn(u32, u32) -> bool) -> Result<bool, SiftError> {
+        loop {
+            let slots = self.walk.next_record()?;
+            let Some(head) = slots.first() else { return Ok(false) };
+            if slots.len() > 1 && take(head.xid, self.hz) {
+                self.cur.clear();
+                self.cur.extend_from_slice(slots);
+                // SAFETY: as in `record`.
+                unsafe { &mut *self.st }.decode(&self.cur);
+                return Ok(true);
+            }
         }
-        let (ws, rs) = open_dv_walk_state(index, log, 0)?;
-        Ok(Some((ws.cast(), rs)))
     }
-}
-pub(crate) unsafe fn dv_rekey_emit_move(state: *mut c_void, gen2: u64, unit2: u32) -> Result<(), SiftError> {
-    unsafe {
-        let ws = &mut *state.cast::<DvWalkState>();
-        let (slots, n) = (ws.cur.as_mut_ptr(), ws.cur.len());
-        sift_dv_rekey_slots(slots, n as u32, gen2, unit2);
-        pg::tomb_append_many(ws.index.cast(), ws.log, slots.cast(), n as i64)
+    fn append_moved(&mut self, generation: u64, unit: u32) -> Result<(), SiftError> {
+        let (slots, n) = (self.cur.as_mut_ptr(), self.cur.len());
+        unsafe {
+            sift_dv_rekey_slots(slots, n as u32, generation, unit);
+            pg::tomb_append_many(self.index.cast(), self.log, slots.cast(), n as i64)
+        }
     }
-}
-pub(crate) unsafe fn dv_rekey_emit_keys(state: *mut c_void, keys: &[u64]) -> Result<(), SiftError> {
-    unsafe {
-        let ws = &mut *state.cast::<DvWalkState>();
-        let rec = (*ws.st).rec;
-        let rxid = ptr::read_unaligned(rec.add(8).cast::<u32>());
-        let rcid = ptr::read_unaligned(rec.add(12).cast::<u32>());
-        let mut mk: Vec<SiftTombC> = keys
-            .iter()
-            .map(|&key| SiftTombC {
-                key,
-                xid: rxid,
-                cid: rcid,
-                succ: 0,
-                kind: SIFT_TOMB_DELETE as u16,
-                flags: 0,
-                seq: 0,
-            })
-            .collect();
-        pg::tomb_append_many(ws.index.cast(), ws.log, mk.as_mut_ptr().cast(), keys.len() as i64)
+    fn append_deletes(&mut self, keys: &[u64]) -> Result<(), SiftError> {
+        let (_, &CSiftDvRec { xid, cid, .. }) = self.record();
+        let mark = |&key| SiftTombC { key, xid, cid, succ: 0, kind: SIFT_TOMB_DELETE as u16, flags: 0, seq: 0 };
+        let mut marks: Vec<SiftTombC> = keys.iter().map(mark).collect();
+        unsafe { pg::tomb_append_many(self.index.cast(), self.log, marks.as_mut_ptr().cast(), marks.len() as i64) }
     }
 }
 pub(crate) unsafe fn net_refresh_begin(

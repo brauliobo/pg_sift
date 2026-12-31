@@ -3,10 +3,8 @@ use crate::guard::opt_slice;
 use crate::maint::MAINT_PART_KB;
 use core::cell::RefCell;
 use core::ffi::c_int;
-use sift_f1_col::maint::DvMove;
 use sift_f1_col::maint_pick::{
-    SettledCut, SettledState, cheapest_window_start, dv_rekey_lookup, relocated_moves_from_recut, share_superblock,
-    span_cover, spans_apart,
+    SettledCut, SettledState, cheapest_window_start, share_superblock, span_cover, spans_apart,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -28,16 +26,6 @@ pub struct SbSpansC {
 pub struct KeySpanC {
     pub lo: i64,
     pub hi: i64,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct SiftDvMoveC {
-    pub seg_gen: u64,
-    pub unit: u32,
-    pub nunits: u32,
-    pub gen2: u64,
-    pub unit2: u32,
-    pub _pad: u32,
 }
 sift_pg_base::pg_backend_local! {
     static SETTLED: RefCell<SettledState> = RefCell::new(SettledState::new());
@@ -126,52 +114,4 @@ pub(crate) fn sift_rs_maint_span_cover(sp: &mut [KeySpanC], nspan: u64) -> f64 {
         dst.hi = hi;
     }
     cover
-}
-impl From<&SiftDvMoveC> for DvMove {
-    fn from(m: &SiftDvMoveC) -> Self {
-        Self { gen_old: m.seg_gen, unit_old: m.unit, nunits: m.nunits, gen_new: m.gen2, unit_new: m.unit2 }
-    }
-}
-pub(crate) fn sift_rs_dv_rekey_target(
-    moves: &[SiftDvMoveC],
-
-    seg_gen: u64,
-    unit: u32,
-    gen2_out: &mut u64,
-    unit2_out: &mut u32,
-) -> bool {
-    let ms = moves;
-    if ms.is_empty() {
-        return false;
-    }
-    let dm: Vec<DvMove> = ms.iter().map(DvMove::from).collect();
-    let Some((gen2, unit2)) = dv_rekey_lookup(&dm, seg_gen, unit) else {
-        return false;
-    };
-    *gen2_out = gen2;
-    *unit2_out = unit2;
-    true
-}
-pub(crate) unsafe fn sift_rs_maint_relocated_moves(
-    seg_gen: u64,
-    gen2: u64,
-    recut: u64,
-    moves_out: *mut SiftDvMoveC,
-) -> c_int {
-    let moves = relocated_moves_from_recut(seg_gen, gen2, recut);
-    if moves_out.is_null() {
-        return 0;
-    }
-    let dst = unsafe { crate::guard::opt_slice_mut(moves_out, moves.len()) };
-    for (out, m) in dst.iter_mut().zip(&moves) {
-        *out = SiftDvMoveC {
-            seg_gen: m.gen_old,
-            unit: m.unit_old,
-            nunits: m.nunits,
-            gen2: m.gen_new,
-            unit2: m.unit_new,
-            _pad: 0,
-        };
-    }
-    moves.len() as i32
 }

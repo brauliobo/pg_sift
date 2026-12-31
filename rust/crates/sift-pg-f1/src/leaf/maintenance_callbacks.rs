@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_rs_b2_mops_reap(index: *mut HostRel, heap: *mut Ho
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_switching(index: *mut HostRel, old: *const u64, nold: c_int) {
     unsafe {
-        pg_result(index, || crate::maint::ops::sift_rs_col_dv_rekey(index, old, nold, ptr::null(), 0));
+        pg_result(index, || crate::maint::ops::sift_rs_col_dv_rekey(index, old, nold));
     }
 }
 pub unsafe extern "C" fn sift_rs_b2_mops_relocated(index: *mut HostRel, g1: u64, g2: u64, recut: u64) {
