@@ -69,7 +69,7 @@ macro_rules! opaque_handle {
         $(
             #[repr(C)]
             pub struct $name {
-                _private: [u8; 0],
+                _changed_by_host: core::cell::UnsafeCell<[u8; 0]>,
             }
 
             impl fmt::Debug for $name {
