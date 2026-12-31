@@ -3,6 +3,7 @@ use crate::dml::stor_direct::{cseg_close, cseg_open};
 use crate::seg::core_exports::sift_rs_cseg_page_rows;
 use crate::seg::vers_live::{sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit};
 use crate::store::types::CSiftSegEntry;
+use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 use sift_abi::{HostMemCtx, HostRel};
 use sift_f1_store::wire::SIFT_OFFMASK_WORDS;
@@ -10,24 +11,29 @@ use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_col::host::types::{SiftColSBRefC, SiftColSegmentC};
 use sift_table_f1::mvcc::VerSum;
-/// A column segment that is closed when dropped.
+/// A column segment that is closed when dropped, tied to the lifetime of its open relation and context.
 #[derive(Debug)]
-pub(crate) struct OpenSegment(NonNull<SiftColSegmentC>);
-impl OpenSegment {
-    pub(crate) fn open(rel: &HostRel, entry: &CSiftSegEntry, cx: Option<&HostMemCtx>) -> Result<Self, SiftError> {
+pub(crate) struct OpenSegment<'a> {
+    raw: NonNull<SiftColSegmentC>,
+    _scope: PhantomData<(&'a HostRel, Option<&'a HostMemCtx>)>,
+}
+impl<'a> OpenSegment<'a> {
+    pub(crate) fn open(rel: &'a HostRel, entry: &CSiftSegEntry, cx: Option<&'a HostMemCtx>) -> Result<Self, SiftError> {
         let raw = cseg_open(rel.as_ptr(), ptr::from_ref(entry).cast(), cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr))?;
-        NonNull::new(raw).map(Self).ok_or_else(|| SiftError::invariant("cseg_open returned null"))
+        NonNull::new(raw)
+            .map(|raw| Self { raw, _scope: PhantomData })
+            .ok_or_else(|| SiftError::invariant("cseg_open returned null"))
     }
     pub(crate) const fn get(&self) -> &SiftColSegmentC {
         // SAFETY: this value keeps the segment open.
-        unsafe { self.0.as_ref() }
+        unsafe { self.raw.as_ref() }
     }
     pub(crate) const fn as_mut(&mut self) -> &mut SiftColSegmentC {
         // SAFETY: this value has exclusive ownership of the open segment.
-        unsafe { self.0.as_mut() }
+        unsafe { self.raw.as_mut() }
     }
     pub(crate) const fn as_ptr(&self) -> *mut SiftColSegmentC {
-        self.0.as_ptr()
+        self.raw.as_ptr()
     }
     /// The directory of the units, one for each superblock range.
     pub(crate) fn units(&self) -> &[SiftColSBRefC] {
@@ -65,7 +71,7 @@ impl OpenSegment {
         Ok(found.then_some((first, offsets)))
     }
 }
-impl Drop for OpenSegment {
+impl Drop for OpenSegment<'_> {
     fn drop(&mut self) {
         drop(cseg_close(self.as_ptr()));
     }

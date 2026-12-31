@@ -114,8 +114,8 @@ impl<'r> BulkWriter<'r> {
     ) -> Result<(), SiftError> {
         let cx = mcxt_create_default(None)?;
         // SAFETY: the context is new and outlives the segment and the batch.
-        let (_own, _cx, cx_ref) = unsafe { (PgMemCtx::from_owned(cx), PgMcxtGuard::switch(cx), &*cx) };
-        let seg = OpenSegment::open(old, seg, Some(cx_ref))?;
+        let (_own, _cx) = unsafe { (PgMemCtx::from_owned(cx), PgMcxtGuard::switch(cx)) };
+        let seg = OpenSegment::open(old, seg, _own.as_ref().map(PgMemCtx::mcxt))?;
         let batch: *mut SiftColBatchC = host::batch_create(cx, seg.get().schema.cast_mut().cast())?.cast();
         for unit in 0..seg.get().nsb {
             cseg_decode_unit(seg.as_ptr(), batch.cast(), u64::from(unit))?;

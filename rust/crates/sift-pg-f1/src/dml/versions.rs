@@ -26,7 +26,7 @@ pub(crate) struct SegmentVersions {
     rel: *mut HostRel,
     cxt: *mut HostMemCtx,
     groups: Vec<VersionGroup>,
-    open: Option<(usize, OpenSegment)>,
+    open: Option<(usize, OpenSegment<'static>)>,
     unit: Option<(usize, u32)>,
     xmin: Vec<u32>,
     cmin: Vec<u32>,
@@ -87,12 +87,12 @@ impl SegmentVersions {
         // SAFETY: the relation stays open as long as the context of this value.
         unit_inserts(unsafe { &*self.rel }, snap, &self.groups[g].units.sums[u as usize])
     }
-    fn segment(&mut self, group: usize) -> Result<&mut OpenSegment, SiftError> {
+    fn segment(&mut self, group: usize) -> Result<&mut OpenSegment<'static>, SiftError> {
         if self.open.as_ref().is_none_or(|(g, _)| *g != group) {
             self.open = None;
-            // SAFETY: the relation and context stay live for the lifetime of this value.
-            let seg =
-                OpenSegment::open(unsafe { &*self.rel }, &self.groups[group].entry, unsafe { self.cxt.as_ref() })?;
+            // SAFETY: `self.rel` and `self.cxt` outlive this `SegmentVersions` (dropped by `cxt` before `rel` closes).
+            let (rel, cxt) = unsafe { (&*self.rel, self.cxt.as_ref()) };
+            let seg = OpenSegment::open(rel, &self.groups[group].entry, cxt)?;
             return Ok(&mut self.open.insert((group, seg)).1);
         }
         self.open.as_mut().map(|(_, seg)| seg).ok_or_else(|| SiftError::invariant("no open segment"))

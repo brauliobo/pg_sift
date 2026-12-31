@@ -44,6 +44,13 @@ impl Default for CSiftTblRowVer {
         }
     }
 }
+impl CSiftTblRowVer {
+    pub(crate) fn take_tuple(&mut self) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
+        let raw = core::mem::replace(&mut self.tuple, core::ptr::null_mut());
+        // SAFETY: `self.tuple` holds an owned palloc'd `HeapTuple` cleared above so it is freed once.
+        unsafe { crate::dml::heap_tuple::HeapTuple::from_raw(raw) }
+    }
+}
 /// What the tombstones of a row say about its deletion.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Deletion {

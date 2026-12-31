@@ -401,7 +401,7 @@ fn scan_version_tuple_rs(
     s: &mut SiftTblScan,
     in_groups: bool,
     rv: &mut CSiftTblRowVer,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
     if in_groups {
         return gscan_tuple_rs(s.gscan_mut());
     }
@@ -411,7 +411,7 @@ fn scan_version_tuple_rs(
     let rec = page_rec(s.copy(), generation, tid.ip_posid)?
         .ok_or_else(|| SiftError::invariant("the scan holds the page of its current row"))?;
     *rv = rec_row(&pages, tid, &rec, generation)?;
-    Ok(rv.tuple.cast())
+    rv.take_tuple()
 }
 pub(crate) fn scan_store_rs(
     s: &mut SiftTblScan,
@@ -425,8 +425,7 @@ pub(crate) fn scan_store_rs(
         slot_store_group_rs(slot, rel, tid, g, tok, pos)
     } else {
         let tup = scan_version_tuple_rs(s, in_groups, rv)?;
-        // SAFETY: `tup` is a freshly copied `HeapTuple` owned by this call.
-        unsafe { store_tuple_free_rs(slot, tup) }
+        store_tuple_free_rs(slot, tup)
     }
 }
 pub(crate) fn scan_next_stored_rs(s: &mut SiftTblScan, rv: &mut CSiftTblRowVer) -> Result<bool, SiftError> {
@@ -435,7 +434,7 @@ pub(crate) fn scan_next_stored_rs(s: &mut SiftTblScan, rv: &mut CSiftTblRowVer) 
         if let Some(meta) = found {
             *rv = rv_to_c(&meta);
             let in_groups = s.in_groups();
-            rv.tuple = scan_version_tuple_rs(s, in_groups, rv)?.cast();
+            rv.tuple = scan_version_tuple_rs(s, in_groups, rv)?.into_raw();
             Ok(true)
         } else {
             Ok(false)

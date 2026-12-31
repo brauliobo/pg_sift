@@ -226,7 +226,7 @@ pub(crate) fn load_write_group(r: &CLoadRun, rows: &[u8], rel: &HostRel, g: c_in
             let rec_len = u32::from_ne_bytes([rec_bytes[0], rec_bytes[1], rec_bytes[2], rec_bytes[3]]);
             let rec_cid = u32::from_ne_bytes([rec_bytes[4], rec_bytes[5], rec_bytes[6], rec_bytes[7]]);
             let data = &rows[off + size_of::<CLoadRec>()..off + rec_len as usize];
-            let mut tuple = HeapTupleData {
+            let tuple = HeapTupleData {
                 t_len: rec_len - size_of::<CLoadRec>() as u32,
                 t_data: data.as_ptr().cast_mut().cast(),
                 ..HeapTupleData::new_zeroed()
@@ -235,8 +235,7 @@ pub(crate) fn load_write_group(r: &CLoadRun, rows: &[u8], rel: &HostRel, g: c_in
                 (vblock + u64::from(n / SIFT_TBL_MAX_OFF)) as u32,
                 (n % SIFT_TBL_MAX_OFF + 1) as u16,
             );
-            // SAFETY: `tuple` and `data` remain alive until `out.add` returns.
-            let row = RowSource::Tuple(unsafe { TupleRef::new(&raw mut tuple) }?);
+            let row = RowSource::Tuple(TupleRef::from_ref(&tuple));
             out.add(tid, row, r.vers.then_some((r.xid, rec_cid)))?;
             off += maxalign(rec_len as usize);
         }

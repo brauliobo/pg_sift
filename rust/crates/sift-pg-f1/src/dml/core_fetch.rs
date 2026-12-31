@@ -18,7 +18,6 @@ use crate::table::common::{
     raise_pg_err, tbl_pg_val, tbl_pg_void,
 };
 use crate::table::f2::leaf::{Q_REL_NAME, Q_REL_OID, heap_freetuple, tbl_q, tbl_q_cstr};
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CItemPointerData;
@@ -170,12 +169,8 @@ pub(crate) fn free_row_rs(rv: &mut CSiftTblRowVer) {
         rv.tuple = ptr::null_mut();
     }
 }
-pub(crate) unsafe fn store_tuple_free_rs(slot: &mut HostSlot, tup: *mut c_void) -> Result<(), SiftError> {
-    // SAFETY: caller transfers ownership of a palloc'd `HeapTupleData` pointer.
-    slot_store_tuple_rs(slot, unsafe { &*tup.cast() })?;
-    // SAFETY: `tup` is a palloc'd `HeapTuple` copied into `slot` above.
-    unsafe { heap_freetuple(tup.cast()) };
-    Ok(())
+pub(crate) fn store_tuple_free_rs(slot: &mut HostSlot, tup: HeapTuple) -> Result<(), SiftError> {
+    slot_store_tuple_rs(slot, tup.as_data())
 }
 pub(crate) fn fetch_row(
     rel: &HostRel,

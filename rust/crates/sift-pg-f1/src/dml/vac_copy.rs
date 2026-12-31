@@ -75,7 +75,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                             break;
                         }
                         crate::table::f2::leaf_fast::check_interrupts()?;
-                        bulk.add_tuple(TupleRef::new(tup)?)?;
+                        bulk.add_tuple(TupleRef::from_ref(&*tup.cast()))?;
                     }
                     crate::table::f2::pg::end_sort(sort)?;
                 } else if mode == 2 {
@@ -91,7 +91,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                             continue;
                         }
                         if keep(&rv)? {
-                            bulk.add_tuple(TupleRef::new(rv.tuple)?)?;
+                            bulk.add_tuple(TupleRef::from_ref(&*rv.tuple.cast()))?;
                         }
                         free_row_rs(&mut rv);
                     }
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                             break;
                         }
                         crate::table::f2::leaf_fast::check_interrupts()?;
-                        let r = TupleRef::new(gt.tuple).and_then(|tuple| bulk.add_tuple(tuple));
+                        let r = bulk.add_tuple(TupleRef::from_ref(&*gt.tuple.cast()));
                         if gt.owned {
                             heap_freetuple(gt.tuple.cast());
                         }
@@ -130,7 +130,7 @@ pub unsafe extern "C" fn sift_tbl_relation_copy_for_cluster_rs(
                     while scan_next_stored_rs(SiftTblScan::from_raw(scan), &mut rv)? {
                         crate::table::f2::leaf_fast::check_interrupts()?;
                         if keep(&rv)? {
-                            bulk.add_tuple(TupleRef::new(rv.tuple)?)?;
+                            bulk.add_tuple(TupleRef::from_ref(&*rv.tuple.cast()))?;
                         }
                         free_row_rs(&mut rv);
                     }

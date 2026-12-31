@@ -223,7 +223,7 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                     if let Some(entry) = entry {
                         let mut last = CSiftTblRowVer { key: entry.key, ..Default::default() };
                         table.read_tuple(key_tid(entry.key), &mut last)?;
-                        store_tuple_free_rs(&mut *slot.cast(), last.tuple.cast())?;
+                        store_tuple_free_rs(&mut *slot.cast(), last.take_tuple()?)?;
                     } else {
                         let in_groups = s.in_groups();
                         scan_store_rs(s, in_groups, &mut rv, &mut *slot.cast())?;

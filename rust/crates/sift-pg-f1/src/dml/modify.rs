@@ -18,6 +18,7 @@ use crate::table::leaf::dml::{SIFT_TBL_ACT_DELETE, SIFT_TBL_ACT_INSERT, SIFT_TBL
 use crate::table::lock::row::TUPLE_LOCK_FLAG_FIND_LAST_VERSION;
 use crate::tomb::tomb::CSiftTomb;
 use core::ffi::c_int;
+use core::marker::PhantomData;
 use core::ptr::{self, NonNull};
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -161,17 +162,18 @@ fn delete(
     }
     host::count_delete(t.rel())
 }
-/// The minimal tuple of a slot, freed when it is a copy.
-struct SlotTuple {
+/// The minimal tuple of a slot, freed when it is a copy, tied to the slot's lifetime otherwise.
+struct SlotTuple<'s> {
     tuple: NonNull<MinimalTupleData>,
     copied: bool,
+    _slot: PhantomData<&'s HostSlot>,
 }
-impl SlotTuple {
-    fn read(t: &F1Table<'_>, slot: &mut HostSlot) -> Result<Self, SiftError> {
+impl<'s> SlotTuple<'s> {
+    fn read(t: &F1Table<'_>, slot: &'s mut HostSlot) -> Result<Self, SiftError> {
         let (tuple, copied) = detoast_slot_tuple_rs(t.rel(), ptr::from_mut(slot))?;
         let tuple =
             NonNull::new(tuple.cast()).ok_or_else(|| SiftError::invariant("detoast_slot_tuple returned null"))?;
-        Ok(Self { tuple, copied })
+        Ok(Self { tuple, copied, _slot: PhantomData })
     }
     fn as_ptr(&self) -> *mut MinimalTupleData {
         self.tuple.as_ptr()
@@ -184,7 +186,7 @@ impl SlotTuple {
         unsafe { sift_pg_base::guard::opt_slice(self.as_ptr().cast::<u8>(), t_len) }
     }
 }
-impl Drop for SlotTuple {
+impl Drop for SlotTuple<'_> {
     fn drop(&mut self) {
         if self.copied {
             // SAFETY: this value owns the copy.
@@ -197,7 +199,7 @@ fn is_hot(
     t: &mut F1Table<'_>,
     tid: CItemPointerData,
     row: &mut CSiftTblRowVer,
-    new: &SlotTuple,
+    new: &SlotTuple<'_>,
 ) -> Result<bool, SiftError> {
     if !t.option(SIFT_TBL_OPT_HOT_UPDATE) {
         return Ok(false);
@@ -226,18 +228,18 @@ fn update(
     let mut replaced =
         CSiftTomb { key: tid_key(old), xid: stamp.xid, cid, kind: SIFT_TOMB_UPDATE, flags, seq: 0, succ: 0 };
     let tid = t.append(new.bytes(), stamp, &mut replaced)?;
-    // SAFETY: `slot` is a live `TupleTableSlot` and `t.rel()` is open.
-    unsafe {
-        let pg_slot = &mut *ptr::from_mut(slot).cast::<TupleTableSlot>();
-        ItemPointerSet(&mut pg_slot.tts_tid, tid.block(), tid.ip_posid);
-        pg_slot.tts_tableOid = sift_r3_host_rel_oid(t.rel());
-    }
     if published {
         t.read_tuple(old, row)?;
         // SAFETY: the table is open, and both tuples live.
         unsafe { log_change(t.rel(), SIFT_TBL_ACT_UPDATE as i32, new.as_ptr(), row.tuple) }?;
     }
     drop(new);
+    // SAFETY: `slot` is a live `TupleTableSlot` and `t.rel()` is open.
+    unsafe {
+        let pg_slot = &mut *ptr::from_mut(slot).cast::<TupleTableSlot>();
+        ItemPointerSet(&mut pg_slot.tts_tid, tid.block(), tid.ip_posid);
+        pg_slot.tts_tableOid = sift_r3_host_rel_oid(t.rel());
+    }
     check_conflict(t)?;
     host::count_update(t.rel(), hot, false)?;
     Ok(hot)
@@ -271,8 +273,7 @@ fn lock(
                 }
                 t.unlock_row(*tid)?;
                 t.read_tuple(*tid, &mut row)?;
-                // SAFETY: `row.tuple` is a palloc'd `HeapTuple` owned by `row`.
-                unsafe { store_tuple_free_rs(slot, row.tuple.cast())? };
+                store_tuple_free_rs(slot, row.take_tuple()?)?;
                 return Ok(TM_OK);
             }
         }

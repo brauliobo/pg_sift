@@ -84,8 +84,7 @@ impl F1Table<'_> {
             return Ok((true, false));
         }
         self.read_tuple(tid, &mut row)?;
-        // SAFETY: `row.tuple` is a palloc'd `HeapTuple` owned by `row` and freed by `store_tuple_free_rs`.
-        unsafe { store_tuple_free_rs(slot, row.tuple.cast())? };
+        store_tuple_free_rs(slot, row.take_tuple()?)?;
         Ok((true, false))
     }
     /// The last version of a row for a snapshot.

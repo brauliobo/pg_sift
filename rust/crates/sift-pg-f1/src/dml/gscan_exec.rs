@@ -234,7 +234,11 @@ fn fill_attr_rs(g: &mut GscanState, pos: u32, a: usize) -> Result<(u64, bool), S
     let d = crate::dml::datum_io::value_out_rs(desc, a as c_int, def, vec_c, at)?;
     Ok((d, false))
 }
-pub(crate) fn row_tuple_rs(g: &mut GscanState, pos: u32, tid: CItemPointerData) -> Result<*mut c_void, SiftError> {
+pub(crate) fn row_tuple_rs(
+    g: &mut GscanState,
+    pos: u32,
+    tid: CItemPointerData,
+) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
     // SAFETY: `g.rowcxt` is owned by `g`.
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(g.rowcxt) };
     let fill_res = (|| -> Result<(), SiftError> {
@@ -257,7 +261,8 @@ pub(crate) fn row_tuple_rs(g: &mut GscanState, pos: u32, tid: CItemPointerData) 
     )?;
     // SAFETY: `g.rowcxt` is owned by `g`.
     mcxt_reset(unsafe { g.rowcxt.as_ref() })?;
-    Ok(tup)
+    // SAFETY: `form_index_tuple` returns a newly palloc'd `HeapTuple`.
+    unsafe { crate::dml::heap_tuple::HeapTuple::from_raw(tup) }
 }
 fn cache_sb_rs(g: &mut GscanState, sb: u32) -> Result<(), SiftError> {
     if g.cache_sb == sb {
@@ -592,7 +597,7 @@ pub(crate) fn gscan_cursor_rs(gs: &GscanState) -> (u32, CItemPointerData, u32) {
     let idx = gs.nav.last_row_idx() as usize;
     (gs.token, gs.tids[idx], gs.ord[idx])
 }
-pub(crate) fn gscan_tuple_rs(gs: &mut GscanState) -> Result<*mut c_void, SiftError> {
+pub(crate) fn gscan_tuple_rs(gs: &mut GscanState) -> Result<crate::dml::heap_tuple::HeapTuple, SiftError> {
     let idx = gs.nav.last_row_idx() as usize;
     let (pos, tid) = (gs.ord[idx], gs.tids[idx]);
     row_tuple_rs(gs, pos, tid)
@@ -631,7 +636,7 @@ pub(crate) fn gscan_block_rs(
     gs: &mut GscanState,
     vblock: u32,
     offmask: Option<&[u64]>,
-    mut out_tups: Option<&mut [Option<core::ptr::NonNull<sift_pg_sys::pg::HeapTupleData>>]>,
+    mut out_tups: Option<&mut Vec<crate::dml::heap_tuple::HeapTuple>>,
     mut xmin: Option<&mut [u32]>,
     mut cmin: Option<&mut [u32]>,
     mut lazy: Option<&mut [CSiftTblBlockRow]>,
@@ -667,8 +672,8 @@ pub(crate) fn gscan_block_rs(
                 cm_sl[nout] = cm_v;
             }
             let tup = row_tuple_rs(gs, pos, tid)?;
-            if let Some(tups_sl) = out_tups.as_deref_mut() {
-                tups_sl[nout] = core::ptr::NonNull::new(tup.cast());
+            if let Some(tups_vec) = out_tups.as_deref_mut() {
+                tups_vec.push(tup);
             }
             nout += 1;
         }

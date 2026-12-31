@@ -3,6 +3,7 @@ use crate::dml::c_prims::mcxt_reset;
 use crate::dml::core::{free_row_rs, nvblocks_rs, rec_row, rec_version, store_tuple_free_rs};
 use crate::dml::core_fetch::fetch_row;
 use crate::dml::gscan_exec::{GscanState, gscan_block_rs, gscan_plain_rs, gscan_range_rs};
+use crate::dml::heap_tuple::HeapTuple;
 use crate::dml::leaf::{SIFT_TBL_MAX_OFF, key_tid};
 use crate::dml::mvcc::CSiftTblRowVer;
 use crate::dml::scan::exec::{ensure_scan_gscan_rs, scan_store_rs, seg_map_rs};
@@ -10,13 +11,10 @@ use crate::dml::scan::reader::{
     sift_rs_f1_analyze_group_block, sift_rs_f1_analyze_group_vblock, sift_rs_f1_scan_find_vblock_seg,
     sift_rs_f1_scan_resolve_ordinal,
 };
-use crate::dml::scan::{
-    CSiftTblBlockRow, PgF1ScanHost, PgTuplePtr, ip_to_key, rv_from_c, rv_to_c, sift_f1_scan_tup_key,
-};
+use crate::dml::scan::{CSiftTblBlockRow, PgF1ScanHost, ip_to_key, rv_from_c, rv_to_c};
 use crate::table::common::{TABLE_ERR_INTERNAL, pg_alloc_in, raise_pg_err};
-use crate::table::f2::leaf::heap_freetuple;
 use core::ffi::{c_int, c_void};
-use core::ptr::{self, NonNull};
+use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::HostSnap;
 use sift_abi::ffi::CItemPointerData;
@@ -43,23 +41,24 @@ fn gscan_block_rows<T>(
     g: &mut GscanState,
     vblock: u32,
     mask: Option<&[u64]>,
-    mut build: impl FnMut(u64, u32, u32, PgTuplePtr) -> T,
+    mut build: impl FnMut(u64, u32, u32, HeapTuple) -> T,
 ) -> Result<Vec<T>, SiftError> {
-    let mut tups = [None::<PgTuplePtr>; SIFT_TBL_MAX_OFF as usize];
+    let mut tups = Vec::new();
     let mut xmins = [0u32; SIFT_TBL_MAX_OFF as usize];
     let mut cmins = [0u32; SIFT_TBL_MAX_OFF as usize];
-    let n = gscan_block_rs(g, vblock, mask, Some(&mut tups), Some(&mut xmins), Some(&mut cmins), None)?.max(0) as usize;
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        let tup = tups[i].ok_or_else(|| SiftError::invariant("gscan_block returned null tuple"))?;
-        let key = sift_f1_scan_tup_key(tup);
-        out.push(build(key, xmins[i], cmins[i], tup));
-    }
-    Ok(out)
+    let _ = gscan_block_rs(g, vblock, mask, Some(&mut tups), Some(&mut xmins), Some(&mut cmins), None)?;
+    Ok(tups
+        .into_iter()
+        .enumerate()
+        .map(|(i, tup)| {
+            let key = tup.key();
+            build(key, xmins[i], cmins[i], tup)
+        })
+        .collect())
 }
 impl F1ScanHost for PgF1ScanHost<'_> {
     type Err = SiftError;
-    type Tuple = PgTuplePtr;
+    type Tuple = HeapTuple;
     fn visit_next_unit(&mut self) -> Result<(), Self::Err> {
         Ok(())
     }
@@ -145,7 +144,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         gen_id: u64,
         off: u16,
         chain: bool,
-    ) -> Result<Option<PgTuplePtr>, Self::Err> {
+    ) -> Result<Option<HeapTuple>, Self::Err> {
         let pages = self.scan.pages();
         let tid = CItemPointerData::new(vblock, off);
         let Some(rec) = page_rec(self.scan.copy(), gen_id, tid.ip_posid)? else {
@@ -155,8 +154,8 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         let mut table = self.scan.table();
         let hot_skip = chain && table.log().hot_pred(rv.key)?.is_some();
         if !hot_skip && table.sees(self.scan.snap_ref(), &rv)? {
-            let tup = rec_row(&pages, tid, &rec, gen_id)?.tuple;
-            return Ok(NonNull::new(tup.cast()));
+            let mut row = rec_row(&pages, tid, &rec, gen_id)?;
+            return Ok((!row.tuple.is_null()).then(|| row.take_tuple()).transpose()?);
         }
         Ok(None)
     }
@@ -180,12 +179,12 @@ impl F1ScanHost for PgF1ScanHost<'_> {
     fn chain_skip(&mut self, key: u64) -> Result<u64, Self::Err> {
         Ok(self.scan.table().chain_skip(self.scan.snap_ref(), key)?.0)
     }
-    fn fetch_row_visible(&mut self, key: u64) -> Result<Option<PgTuplePtr>, Self::Err> {
+    fn fetch_row_visible(&mut self, key: u64) -> Result<Option<HeapTuple>, Self::Err> {
         let mut table = self.scan.table();
         let mut rv = CSiftTblRowVer::default();
         if fetch_row(table.host(), table.f1_rel(), key_tid(key), &mut rv, false)? {
             if table.sees(self.scan.snap_ref(), &rv)? {
-                return Ok(NonNull::new(rv.tuple.cast()));
+                return Ok((!rv.tuple.is_null()).then(|| rv.take_tuple()).transpose()?);
             }
             free_row_rs(&mut rv);
         }
@@ -209,20 +208,18 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         &mut self,
         vblock: u32,
         mask: Option<&[u64; SIFT_OFFMASK_WORDS]>,
-    ) -> Result<Vec<(F1RowVerMeta, PgTuplePtr)>, Self::Err> {
+    ) -> Result<Vec<(F1RowVerMeta, HeapTuple)>, Self::Err> {
         let g = ensure_scan_gscan_rs(self.scan, None)?;
         gscan_block_rows(g, vblock, mask.map(|m| m.as_slice()), |key, xmin, cmin, tup_ptr| {
             (F1RowVerMeta { key, wbuf: false, xmin, cmin, flags: 0, token: 0 }, tup_ptr)
         })
     }
-    fn free_tuple(&mut self, tup_ptr: PgTuplePtr) {
-        // SAFETY: `tup_ptr` was returned by `gscan_block_eager`, `page_rec_visible_tuple`, or `fetch_row_visible`.
-        unsafe { heap_freetuple(tup_ptr.as_ptr().cast()) };
+    fn free_tuple(&mut self, tup: HeapTuple) {
+        drop(tup);
     }
-    fn store_tuple(&mut self, tup_ptr: PgTuplePtr) -> Result<(), Self::Err> {
+    fn store_tuple(&mut self, tup: HeapTuple) -> Result<(), Self::Err> {
         let (_, slot) = self.scan_and_slot()?;
-        // SAFETY: `tup_ptr` is a palloc'd `HeapTuple`.
-        unsafe { store_tuple_free_rs(slot, tup_ptr.as_ptr().cast()) }
+        store_tuple_free_rs(slot, tup)
     }
     fn store_lazy_block_row(&mut self, row: &F1BlockRowEntry) -> Result<bool, Self::Err> {
         let tid = key_tid(row.key);
@@ -234,8 +231,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         }
         let mut rv = CSiftTblRowVer::default();
         if fetch_row(scan.host_rel(), scan.f1_rel(), tid, &mut rv, false)? {
-            // SAFETY: `rv.tuple` is a palloc'd `HeapTuple` owned by `rv`.
-            unsafe { store_tuple_free_rs(slot, rv.tuple.cast())? };
+            store_tuple_free_rs(slot, rv.take_tuple()?)?;
             return Ok(true);
         }
         Ok(false)
@@ -263,10 +259,9 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         let off = crate::table::f2::pg::sample_tuple(self.sample_ptr().cast(), blk, max_off)?;
         Ok((off != 0).then_some(off))
     }
-    fn store_sample_tuple(&mut self, tup_ptr: PgTuplePtr) -> Result<(), Self::Err> {
+    fn store_sample_tuple(&mut self, tup: HeapTuple) -> Result<(), Self::Err> {
         let (_, slot) = self.scan_and_slot()?;
-        // SAFETY: `tup_ptr` is a live `HeapTupleData`.
-        slot_store_tuple_rs(slot, unsafe { tup_ptr.as_ref() })
+        slot_store_tuple_rs(slot, tup.as_data())
     }
     fn check_interrupts(&mut self) -> Result<(), Self::Err> {
         crate::pg::check_interrupts()
@@ -303,7 +298,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         );
         Ok((cur, end, w))
     }
-    fn analyze_load_vblock(&mut self, cur: u64) -> Result<Vec<F1AnalyzeRow<PgTuplePtr>>, Self::Err> {
+    fn analyze_load_vblock(&mut self, cur: u64) -> Result<Vec<F1AnalyzeRow<HeapTuple>>, Self::Err> {
         let mut vb = 0u32;
         if !sift_rs_f1_analyze_group_vblock(self.scan.an_ranges(), self.scan.an_nranges, cur, &mut vb) {
             return Err(raise_pg_err(
@@ -319,14 +314,14 @@ impl F1ScanHost for PgF1ScanHost<'_> {
         }
         let mask_copy = (an_keep > 1).then_some(self.scan.an_mask);
         let g = ensure_scan_gscan_rs(self.scan, Some(snap_self()))?;
-        gscan_block_rows(g, vb, mask_copy.as_ref().map(|m| m.as_slice()), |key, xmin, cmin, tup_ptr| F1AnalyzeRow {
-            tup_ptr,
+        gscan_block_rows(g, vb, mask_copy.as_ref().map(|m| m.as_slice()), |key, xmin, cmin, tup| F1AnalyzeRow {
+            tup_ptr: Some(tup),
             key,
             xmin,
             cmin,
         })
     }
-    fn page_rec_analyze_tuple(&mut self, curv: u32, off: u16) -> Result<Option<Option<PgTuplePtr>>, Self::Err> {
+    fn page_rec_analyze_tuple(&mut self, curv: u32, off: u16) -> Result<Option<Option<HeapTuple>>, Self::Err> {
         let generation = self.scan.cur_generation();
         let pages = self.scan.pages();
         let tid = CItemPointerData::new(curv, off);
@@ -334,12 +329,12 @@ impl F1ScanHost for PgF1ScanHost<'_> {
             return Ok(None);
         };
         if self.scan.table().sees(snap_self(), &rec_version(tid, &rec.head))? {
-            let tup = rec_row(&pages, tid, &rec, generation)?.tuple;
-            return Ok(Some(NonNull::new(tup.cast())));
+            let mut row = rec_row(&pages, tid, &rec, generation)?;
+            return Ok(Some((!row.tuple.is_null()).then(|| row.take_tuple()).transpose()?));
         }
         Ok(Some(None))
     }
-    fn analyze_row_visible(&mut self, row: &F1AnalyzeRow<PgTuplePtr>) -> Result<bool, Self::Err> {
+    fn analyze_row_visible(&mut self, row: &F1AnalyzeRow<HeapTuple>) -> Result<bool, Self::Err> {
         let rv = CSiftTblRowVer {
             key: row.key,
             wbuf: false,
@@ -350,7 +345,7 @@ impl F1ScanHost for PgF1ScanHost<'_> {
             _pad1: [0; 2],
             token: 0,
             _pad2: 0,
-            tuple: row.tup_ptr.as_ptr().cast(),
+            tuple: ptr::null_mut(),
         };
         self.scan.table().sees(snap_self(), &rv)
     }

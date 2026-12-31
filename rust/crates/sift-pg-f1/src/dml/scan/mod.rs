@@ -17,7 +17,9 @@ use crate::dml::core_orch::F1TblRel;
 #[cfg(feature = "host-pg")]
 use crate::dml::gscan_exec::GscanState;
 #[cfg(feature = "host-pg")]
-use crate::dml::leaf::{CSiftTblRec, CSiftTblScanSeg, CSiftTblSeg, Q_F1_TUP_FIELDS, SIFT_TBL_MAX_OFF};
+use crate::dml::heap_tuple::HeapTuple;
+#[cfg(feature = "host-pg")]
+use crate::dml::leaf::{CSiftTblRec, CSiftTblScanSeg, CSiftTblSeg, SIFT_TBL_MAX_OFF};
 pub use crate::dml::mvcc::CSiftTblRowVer;
 #[cfg(feature = "host-pg")]
 use crate::dml::open_table::{F1Table, in_context};
@@ -28,7 +30,7 @@ use core::ffi::{c_int, c_void};
 #[cfg(feature = "host-pg")]
 use core::mem::{offset_of, size_of};
 #[cfg(feature = "host-pg")]
-use core::ptr::{self, NonNull};
+use core::ptr;
 #[cfg(feature = "host-pg")]
 use core::sync::atomic::AtomicU64;
 #[cfg(feature = "host-pg")]
@@ -58,9 +60,7 @@ pub struct CSiftTblBlockRow {
 }
 const _: () = assert!(core::mem::size_of::<CSiftTblBlockRow>() == 24);
 #[cfg(feature = "host-pg")]
-pub(super) type PgTuplePtr = NonNull<sift_pg_sys::pg::HeapTupleData>;
-#[cfg(feature = "host-pg")]
-pub(super) type PgScanEngine = F1ScanEngine<PgTuplePtr>;
+pub(super) type PgScanEngine = F1ScanEngine<HeapTuple>;
 #[cfg(feature = "host-pg")]
 #[repr(C)]
 pub(super) struct F1ScanRsBox {
@@ -322,11 +322,6 @@ impl SiftTblScan {
         let mut host = PgF1ScanHost { scan: self, slot, sample, range };
         f(engine, &mut host)
     }
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(super) fn sift_f1_scan_tup_key(tup: PgTuplePtr) -> u64 {
-    crate::table::f2::leaf::tbl_q(Q_F1_TUP_FIELDS, tup.as_ptr().cast(), ptr::null(), 0)
 }
 #[cfg(feature = "host-pg")]
 #[inline]

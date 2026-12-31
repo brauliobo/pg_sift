@@ -39,18 +39,18 @@ pub struct F1BlockRowEntry {
     pub cmin: u32,
 }
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct F1AnalyzeRow<T = usize> {
-    pub tup_ptr: T,
+    pub tup_ptr: Option<T>,
     pub key: u64,
     pub xmin: u32,
     pub cmin: u32,
 }
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct F1BitmapRow<T = usize> {
     pub off: u16,
-    pub tup_ptr: T,
+    pub tup_ptr: Option<T>,
 }
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -165,7 +165,7 @@ impl<T> Default for F1ScanEngine<T> {
 /// Host abstraction for Format 1 scan / fetch / bitmap / analyze PG I/O.
 pub trait F1ScanHost {
     type Err;
-    type Tuple: Copy;
+    type Tuple;
 
     fn visit_next_unit(&mut self) -> Result<(), Self::Err>;
     fn par_claim_unit(&mut self) -> Result<u64, Self::Err>;
@@ -228,7 +228,7 @@ fn offsets_to_mask(offsets: Option<&[u16]>) -> Option<[u64; SIFT_OFFMASK_WORDS]>
     Some(mask)
 }
 
-impl<T: Copy> F1ScanEngine<T> {
+impl<T> F1ScanEngine<T> {
     pub fn open_state(&mut self, nseg: usize, ndpages: u32, is_parallel: bool, par_nunits: u64, par_nwbuf: u64) {
         self.nseg = nseg;
         self.ndpages = ndpages;
@@ -457,7 +457,7 @@ impl<T: Copy> F1ScanEngine<T> {
             while let Some(succ) = host.hot_next(key)? {
                 key = host.chain_skip(succ)?;
                 if let Some(tup) = host.fetch_row_visible(key)? {
-                    self.brows.push(F1BitmapRow { off: (key & 0xFFFF) as u16, tup_ptr: tup });
+                    self.brows.push(F1BitmapRow { off: (key & 0xFFFF) as u16, tup_ptr: Some(tup) });
                     break;
                 }
             }
@@ -522,7 +522,7 @@ impl<T: Copy> F1ScanEngine<T> {
             for i in 0..cnt {
                 let off = offsets.map_or((i + 1) as u16, |o| o[i]);
                 if let Some(tup) = host.page_rec_visible_tuple(vblock, gen_id, off, chain)? {
-                    self.brows.push(F1BitmapRow { off, tup_ptr: tup });
+                    self.brows.push(F1BitmapRow { off, tup_ptr: Some(tup) });
                     offmask_set(&mut emitted, usize::from(off - 1));
                 }
             }
@@ -541,7 +541,7 @@ impl<T: Copy> F1ScanEngine<T> {
         let rows = host.gscan_block_eager(vblock, mask.as_ref())?;
         for (rv, tup) in rows {
             if host.row_visible(&rv)? {
-                self.brows.push(F1BitmapRow { off: (rv.key & 0xFFFF) as u16, tup_ptr: tup });
+                self.brows.push(F1BitmapRow { off: (rv.key & 0xFFFF) as u16, tup_ptr: Some(tup) });
             } else {
                 host.free_tuple(tup);
             }
@@ -550,11 +550,13 @@ impl<T: Copy> F1ScanEngine<T> {
     }
 
     pub fn bitmap_emit<H: F1ScanHost<Tuple = T>>(&mut self, host: &mut H, no_visible: bool) -> Result<bool, H::Err> {
-        if self.bri < self.brows.len() {
-            let tup = self.brows[self.bri].tup_ptr;
+        while self.bri < self.brows.len() {
+            let tup = self.brows[self.bri].tup_ptr.take();
             self.bri += 1;
-            host.store_tuple(tup)?;
-            return Ok(true);
+            if let Some(tup) = tup {
+                host.store_tuple(tup)?;
+                return Ok(true);
+            }
         }
         while self.lri < self.lrows.len() {
             let r = self.lrows[self.lri];
@@ -593,10 +595,12 @@ impl<T: Copy> F1ScanEngine<T> {
                 self.bri += 1;
             }
             if self.bri < self.brows.len() && self.brows[self.bri].off == off {
-                let tup = self.brows[self.bri].tup_ptr;
+                let tup = self.brows[self.bri].tup_ptr.take();
                 self.bri += 1;
-                host.store_sample_tuple(tup)?;
-                return Ok(true);
+                if let Some(tup) = tup {
+                    host.store_sample_tuple(tup)?;
+                    return Ok(true);
+                }
             }
         }
         Ok(false)
@@ -665,15 +669,20 @@ impl<T: Copy> F1ScanEngine<T> {
                 self.ari = 0;
                 continue;
             }
-            let row = self.arows[self.ari];
+            let visible = host.analyze_row_visible(&self.arows[self.ari])?;
+            let tup = self.arows[self.ari].tup_ptr.take();
             self.ari += 1;
             let step = self.aweight * f64::from(self.an_keep);
-            if !host.analyze_row_visible(&row)? {
+            if !visible {
                 *deadrows += step;
-                host.free_tuple(row.tup_ptr);
+                if let Some(tup) = tup {
+                    host.free_tuple(tup);
+                }
                 continue;
             }
-            host.store_tuple(row.tup_ptr)?;
+            if let Some(tup) = tup {
+                host.store_tuple(tup)?;
+            }
             *liverows += step;
             return Ok(true);
         }
