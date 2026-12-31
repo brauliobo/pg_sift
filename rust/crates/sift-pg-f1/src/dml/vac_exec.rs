@@ -19,8 +19,8 @@ use crate::dml::seg_layout::{
 use crate::dml::seg_maint::dir_segs;
 use crate::dml::vac::{
     TombKeep, VacOracle, sift_rs_f1_maint_get_flag, sift_rs_f1_maint_merge_done, sift_rs_f1_maint_pass_worked,
-    sift_rs_f1_maint_set_flag, sift_rs_f1_maint_worker_idle, sift_rs_f1_tomb_is_older, sync_all_tombs, vac_dead_has,
-    vac_index_dead_has, vac_tomb_keep,
+    sift_rs_f1_maint_set_flag, sift_rs_f1_maint_worker_idle, sift_rs_f1_tomb_is_older, sync_all_tombs, tomb_view,
+    vac_dead_has, vac_index_dead_has, vac_tomb_keep,
 };
 use crate::host::{sift_mem_trim_os, sift_scans_paid};
 use crate::pg::externs::IsInParallelMode;
@@ -30,8 +30,8 @@ use crate::store::types::CSiftSegEntry;
 use crate::table::am::opts::{f1_opt_bool_rs, f1_opt_int_rs};
 use crate::table::common::{cstr_str, tbl_pg_void};
 use crate::table::f2::leaf::{Q_REL_NAME, sift_tbl_is_table, tbl_q, tbl_q_cstr};
-use crate::tomb::entry::{sift_tomb_sync, sift_tomb_sync_all, sift_tomb_walk_begin, sift_tomb_walk_next};
-use crate::tomb::iter::sift_tomb_walk_end;
+use crate::tomb::entry::{sift_tomb_sync, sift_tomb_sync_all};
+use crate::tomb::iter::TombWalk;
 use crate::tomb::tomb::{sift_tomb_over, sift_tomb_pressure};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -113,7 +113,7 @@ fn group_dead_rs(
     // SAFETY: `st` is the live state of `rel`.
     let mut oracle = unsafe { VacOracle::new(st) };
     let mut walk = oracle.walk()?;
-    while let Some(e) = walk.next_view()? {
+    while let Some(e) = walk.next_entry()?.map(|e| tomb_view(&e)) {
         batch_drain_full_rs(rel, st, batch, irel, nindexes, istat, bstrategy)?;
         batch.eval_group_dead_entry(&mut oracle, &e, &spans)?;
     }
@@ -263,7 +263,7 @@ fn relation_vacuum_rs(
             }
             crate::table::f2::pg::net_refresh(rel, st.cast())?;
             let mut walk = oracle.walk()?;
-            while let Some(e) = walk.next_view()? {
+            while let Some(e) = walk.next_entry()?.map(|e| tomb_view(&e)) {
                 batch.note_passed_entry(&mut oracle, &e)?;
             }
             drop(walk);
@@ -272,17 +272,7 @@ fn relation_vacuum_rs(
             let mut keep = TombKeep { batch: &mut batch, oracle };
             let mut walk = oracle.walk()?;
             while let Some(e) = walk.next_entry()? {
-                // SAFETY: the walk returns a live entry, and nothing refers to it while it is rewritten.
-                unsafe {
-                    let before = *e.as_ptr();
-                    match keep.keep(before)? {
-                        Some(kept) => {
-                            changes |= kept.xid != before.xid;
-                            *e.as_ptr() = kept;
-                        }
-                        None => changes = true,
-                    }
-                }
+                changes |= keep.keep(e)? != Some(e);
             }
             drop(walk);
             if changes {
@@ -407,20 +397,11 @@ fn removable_tombs_rs(
         } else {
             sift_tomb_sync(rel, tomb_ptr.cast());
         }
-        let mut walk = [0u8; 72];
-        sift_tomb_walk_begin(walk.as_mut_ptr().cast(), tomb_ptr.cast());
+        let mut walk = TombWalk::new(tomb_ptr.cast())?;
         let mut n = 0u64;
-        loop {
-            let e = sift_tomb_walk_next(walk.as_mut_ptr().cast());
-            if e.is_null() {
-                break;
-            }
-            let xid = (*e).xid;
-            if sift_rs_f1_tomb_is_older(xid, horizon) {
-                n += 1;
-            }
+        while let Some(e) = walk.next_entry()? {
+            n += u64::from(sift_rs_f1_tomb_is_older(e.xid, horizon));
         }
-        sift_tomb_walk_end(walk.as_mut_ptr().cast());
         Ok(n)
     }
 }

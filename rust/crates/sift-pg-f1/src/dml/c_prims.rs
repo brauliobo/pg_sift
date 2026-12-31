@@ -104,15 +104,20 @@ pub mod rel_off {
     pub const WBUF: usize = 40;
     pub const WBUF_VER: usize = 48;
     pub use sift_pg_table::types::TOMB;
-    pub const LAYOUT: usize = 464;
-    pub const FRESH: usize = 480;
-    pub const DEFRAG_TOMBS: usize = 488;
-    pub const DEFRAG_SCANS: usize = 496;
-    pub const DEFRAG_FREE: usize = 504;
-    pub const DEFRAG_AT: usize = 512;
-    pub const DEFRAG_VBLOCK: usize = 520;
-    pub const SETTLE_HORIZON: usize = 528;
+    const AFTER_TOMB: usize = TOMB + size_of::<crate::tomb::abi::CSiftTombLog>();
+    pub const TGT_GEN: usize = AFTER_TOMB + 16;
+    pub const TGT_BLK: usize = AFTER_TOMB + 24;
+    pub const TGT_ROOM: usize = AFTER_TOMB + 32;
+    pub const LAYOUT: usize = AFTER_TOMB + 40;
+    pub const FRESH: usize = AFTER_TOMB + 56;
+    pub const DEFRAG_TOMBS: usize = AFTER_TOMB + 64;
+    pub const DEFRAG_SCANS: usize = AFTER_TOMB + 72;
+    pub const DEFRAG_FREE: usize = AFTER_TOMB + 80;
+    pub const DEFRAG_AT: usize = AFTER_TOMB + 88;
+    pub const DEFRAG_VBLOCK: usize = AFTER_TOMB + 96;
+    pub const SETTLE_HORIZON: usize = AFTER_TOMB + 104;
     pub use sift_pg_table::types::OPTS;
+    const _: () = assert!(OPTS == AFTER_TOMB + 112);
 }
 pub mod dir_off {
     pub const META: usize = 0;

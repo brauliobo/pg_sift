@@ -24,7 +24,7 @@ use crate::seg::core_exports::{sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::store::ops::CSiftDirSnapshot;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::dict::{SiftCDictC, SiftColValueC};
-use crate::tomb::iter::{sift_rs_f1_dv_next, sift_rs_f1_tomb_key_begin};
+use crate::tomb::iter::TombKeyWalk;
 use crate::tomb::verdict::tomb_verdict;
 use crate::track::transaction_hooks::sift_r3_trk_xid_is_current;
 use core::ffi::{c_char, c_int, c_void};
@@ -178,77 +178,60 @@ pub(crate) unsafe fn dv_unit_cb_rs(base: *mut ColDvOvC, seg_p: *mut SiftColSegme
                 src.hf = -1;
             } else {
                 sift_pg_base::pg::frame::pg_result(seg.index, || {
-                    let mut w = [0u8; 256];
-                    sift_pg_base::host_result!(sift_rs_f1_tomb_key_begin(
-                        w.as_mut_ptr().cast(),
-                        log.cast(),
-                        dv_key(seg.entry.seg_gen, u),
-                        o.walk_cx
-                    ))?;
-                    let res = (|| -> Result<(), sift_host::SiftError> {
-                        let mut got = false;
-                        loop {
-                            sift_rs_f1_dv_next(w.as_mut_ptr().cast(), o.rec.cast(), &mut got)?;
-                            if !got {
-                                break;
-                            }
-                            let r = &*o.rec;
-                            if r.generation != seg.entry.seg_gen || r.desc.part != u {
-                                continue;
-                            }
-                            let dels = if r.xid == o.memo_xid && !sift_r3_trk_xid_is_current(r.xid) {
-                                o.memo_deletes
-                            } else {
-                                let head = sift_abi::ffi::CSiftTomb {
-                                    key: 0,
-                                    xid: r.xid,
-                                    cid: r.cid,
-                                    succ: 0,
-                                    kind: SIFT_TOMB_DELETE as u16,
-                                    flags: 0,
-                                    seq: 0,
-                                };
-                                let v = tomb_verdict(&*src.snap, &head)?;
-                                if v == SIFT_TOMB_UNKNOWN {
-                                    let q = pg::index_state(src.index.cast());
-                                    let nm = sift_pg_base::cstr::cstr_lossy(q.3.cast());
-                                    let msg = CString::new(format!(
+                    let mut walk = TombKeyWalk::new(log.cast(), dv_key(seg.entry.seg_gen, u))?;
+                    while walk.next_deletion(o.rec.cast())? {
+                        let r = &*o.rec;
+                        if r.generation != seg.entry.seg_gen || r.desc.part != u {
+                            continue;
+                        }
+                        let dels = if r.xid == o.memo_xid && !sift_r3_trk_xid_is_current(r.xid) {
+                            o.memo_deletes
+                        } else {
+                            let head = sift_abi::ffi::CSiftTomb {
+                                key: 0,
+                                xid: r.xid,
+                                cid: r.cid,
+                                succ: 0,
+                                kind: SIFT_TOMB_DELETE as u16,
+                                flags: 0,
+                                seq: 0,
+                            };
+                            let v = tomb_verdict(&*src.snap, &head)?;
+                            if v == SIFT_TOMB_UNKNOWN {
+                                let q = pg::index_state(src.index.cast());
+                                let nm = sift_pg_base::cstr::cstr_lossy(q.3.cast());
+                                let msg = CString::new(format!(
                                         "a deletion record of index \"{nm}\" names a transaction that the commit log no longer holds"
                                     ))
                                     .unwrap_or_default();
-                                    return pg::run(|eb| {
-                                        pg::raw::damage_relation(
-                                            msg.as_ptr(),
-                                            src.index,
-                                            c"VACUUM the table to fold it, or REINDEX.".as_ptr(),
-                                            eb,
-                                        )
-                                    });
-                                }
-                                o.memo_xid = r.xid;
-                                o.memo_deletes = v == B3_TOMB_DELETES;
-                                o.memo_deletes
-                            };
-                            if !dels {
-                                continue;
+                                return pg::run(|eb| {
+                                    pg::raw::damage_relation(
+                                        msg.as_ptr(),
+                                        src.index,
+                                        c"VACUUM the table to fold it, or REINDEX.".as_ptr(),
+                                        eb,
+                                    )
+                                });
                             }
-                            if r.desc.row_lo + r.desc.span > n {
-                                let q = pg::index_state(seg.index.cast());
-                                let nm = sift_pg_base::cstr::cstr_lossy(q.3.cast());
-                                let msg = CString::new(format!(
-                                    "sift_col: a deletion record of index \"{nm}\" names rows past unit {u} of segment {}",
-                                    seg.entry.seg_gen
-                                ))
-                                .unwrap_or_default();
-                                return pg::run(|eb| pg::raw::damage_data(msg.as_ptr(), seg.index, eb));
-                            }
-                            sift_dv_or_bits(o.rec, bits)?;
+                            o.memo_xid = r.xid;
+                            o.memo_deletes = v == B3_TOMB_DELETES;
+                            o.memo_deletes
+                        };
+                        if !dels {
+                            continue;
                         }
-                        Ok(())
-                    })();
-                    sift_tomb_key_end(w.as_mut_ptr().cast());
-                    res?;
-                    crate::execution_kernels::sift_r3_mcxt_reset(o.walk_cx);
+                        if r.desc.row_lo + r.desc.span > n {
+                            let q = pg::index_state(seg.index.cast());
+                            let nm = sift_pg_base::cstr::cstr_lossy(q.3.cast());
+                            let msg = CString::new(format!(
+                                "sift_col: a deletion record of index \"{nm}\" names rows past unit {u} of segment {}",
+                                seg.entry.seg_gen
+                            ))
+                            .unwrap_or_default();
+                            return pg::run(|eb| pg::raw::damage_data(msg.as_ptr(), seg.index, eb));
+                        }
+                        sift_dv_or_bits(o.rec, bits)?;
+                    }
                     Ok(())
                 });
             }
@@ -290,7 +273,6 @@ pub(crate) unsafe fn dvec_open_try(src_p: *mut SiftColSourceC, err: &mut SiftErr
             let raw = crate::common::pg_alloc_aligned(src.mcxt, size_of::<ColDvOvC>(), 8, true)?;
             let o = &mut *raw.cast::<ColDvOvC>();
             o.cx = crate::common::allocset_create(src.mcxt, c"sift_col deletion records")?;
-            o.walk_cx = crate::common::allocset_create(o.cx, c"sift_col deletion walk")?;
             let budget = sift_cpg_mem_budget(1, 1, 1);
             sift_pg_base::host_result!(sift_r3_mem_init_sub(&mut o.mt, c"col_dv_overlay".as_ptr(), o.cx, budget))?;
             o.rec = crate::common::pg_alloc_aligned(o.cx, size_of::<CSiftDvRec>(), 8, false)?.cast();

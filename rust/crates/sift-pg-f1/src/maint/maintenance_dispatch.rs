@@ -14,6 +14,7 @@ use crate::maint::MAINT_PART_KB;
 use crate::maint::fold::{sift_rs_col_fold_due, sift_rs_col_fold_marks};
 use crate::maint::merge::driver::{sift_rs_maint_wbuf_read_due_idx, sift_rs_maint_wbuf_share_due_idx};
 use crate::seg::core_exports::sift_rs_col_dir_read;
+use crate::tomb::iter::TombWalk;
 use crate::track::SiftTombC;
 use crate::wbuf::pending::sift_rs_cwbuf_seal;
 use core::mem::size_of;
@@ -40,21 +41,14 @@ unsafe fn open_dv_walk_state(
 ) -> Result<(*mut DvWalkState, *mut c_void), SiftError> {
     unsafe {
         let dv_st = dv_settle_begin_rs(index)?;
-        let ws = Box::into_raw(Box::new(DvWalkState {
-            index,
-            log,
-            st: dv_st,
-            walk: [0; SIFT_TOMB_WALK_BYTES / 8],
-            buf: [SiftTombC::default(); B2_TOMB_CAP],
-            cur: ptr::null_mut(),
-            cur_n: 0,
-            hz,
-        }));
-        if let Err(e) = pg::run(|eb| pg::raw::tomb_walk_begin((&raw mut (*ws).walk).cast(), log, eb)) {
-            let _ = dv_settle_end_rs(dv_st);
-            sift_pg_base::guard::drop_raw_box(ws);
-            return Err(e);
-        }
+        let walk = match TombWalk::new(log.cast()) {
+            Ok(walk) => walk,
+            Err(e) => {
+                let _ = dv_settle_end_rs(dv_st);
+                return Err(e);
+            }
+        };
+        let ws = Box::into_raw(Box::new(DvWalkState { index, log, st: dv_st, walk, cur: Vec::new(), hz }));
         Ok((ws, (*dv_st).rs))
     }
 }
@@ -164,26 +158,22 @@ pub(crate) unsafe fn dv_walk_next(state: *mut c_void, foldable_only: bool) -> Re
     unsafe {
         let ws = &mut *state.cast::<DvWalkState>();
         loop {
-            let nc =
-                pg::run(|eb| pg::raw::tomb_walk_next_rec((&raw mut ws.walk).cast(), ws.buf.as_mut_ptr().cast(), eb))?;
-            let e = nc.0.cast::<SiftTombC>();
-            let n = nc.1 as u32;
-            if e.is_null() {
+            let slots = ws.walk.next_record()?;
+            let Some(&head) = slots.first() else {
                 return Ok(None);
-            }
-            let exid = (*e).xid;
-            if n == 1
+            };
+            if slots.len() == 1
                 || (foldable_only
-                    && !(exid >= 3
-                        && crate::maint::fold_hooks::xid_precedes(exid, ws.hz)
-                        && sift_cpg_xid_state(exid) == SIFT_XID_COMMITTED as i32))
+                    && !(head.xid >= 3
+                        && crate::maint::fold_hooks::xid_precedes(head.xid, ws.hz)
+                        && sift_cpg_xid_state(head.xid) == SIFT_XID_COMMITTED as i32))
             {
                 continue;
             }
             let rec = (*ws.st).rec;
-            ws.cur = e;
-            ws.cur_n = n;
-            sift_dv_decode(e.cast(), n, rec.cast());
+            sift_dv_decode(slots.as_ptr(), slots.len() as u32, rec.cast());
+            ws.cur.clear();
+            ws.cur.extend_from_slice(slots);
             let r = &*rec.cast::<crate::dml::tomb_dv::CSiftDvRec>();
             return Ok(Some(DvWalkRec {
                 rec: rec.cast(),
@@ -202,9 +192,7 @@ pub(crate) unsafe fn end_dv_walk(state: *mut c_void, cleared: u64, fold: bool) -
         let Some(ws) = sift_pg_base::guard::take_raw_box(state.cast::<DvWalkState>()) else {
             return Ok(());
         };
-        let end_r = pg::run(|eb| pg::raw::tomb_walk_end((&raw const ws.walk).cast(), eb));
         let _ = dv_settle_end_rs(ws.st);
-        end_r?;
         if fold && cleared > 0 {
             pg::run(|eb| {
                 pg::raw::directory_change(ws.index.cast(), ptr::null_mut(), ptr::null_mut(), 0, 0, false, eb)
@@ -231,10 +219,9 @@ pub(crate) unsafe fn dv_rekey_begin(index: *mut HostRel) -> Result<Option<(*mut 
 pub(crate) unsafe fn dv_rekey_emit_move(state: *mut c_void, gen2: u64, unit2: u32) -> Result<(), SiftError> {
     unsafe {
         let ws = &mut *state.cast::<DvWalkState>();
-        let mut cp = vec![SiftTombC::default(); ws.cur_n as usize];
-        sift_pg_base::guard::copy_opt(ws.cur, cp.as_mut_ptr(), ws.cur_n as usize);
-        sift_dv_rekey_slots(cp.as_mut_ptr().cast(), ws.cur_n, gen2, unit2);
-        pg::tomb_append_many(ws.index.cast(), ws.log, cp.as_mut_ptr().cast(), i64::from(ws.cur_n))
+        let (slots, n) = (ws.cur.as_mut_ptr(), ws.cur.len());
+        sift_dv_rekey_slots(slots, n as u32, gen2, unit2);
+        pg::tomb_append_many(ws.index.cast(), ws.log, slots.cast(), n as i64)
     }
 }
 pub(crate) unsafe fn dv_rekey_emit_keys(state: *mut c_void, keys: &[u64]) -> Result<(), SiftError> {

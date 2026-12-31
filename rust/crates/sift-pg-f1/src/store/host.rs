@@ -4,7 +4,7 @@ use core::ffi::{CStr, c_int, c_void};
 use core::ptr;
 use sift_abi::bytes::PageBytes;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::handles::{SiftPageEdit, SiftSegEntry, SiftSortRunSet};
+use sift_abi::handles::{SiftPageEdit, SiftSegEntry};
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -71,11 +71,6 @@ unsafe extern "C" {
 }
 pub(crate) use crate::host::{sift_cache_limit_bytes, sift_mem_maint_kb};
 pub(crate) use sift_pg_core::sys::runtime::spool::{sift_spool_close, sift_spool_len};
-pub unsafe fn sift_srun_active(s: *const SiftSortRunSet) -> bool {
-    let mut a = pg_leaf!(InspectRuntime; n0: 25, p0: s.cast_mut());
-    unsafe { a.read() };
-    a.b0
-}
 pub unsafe fn sift_stat_add(id: u32, delta: i64) {
     let mut a = pg_leaf!(InspectRuntime; n0: 26, n1: id, i0: delta);
     unsafe { a.read() };

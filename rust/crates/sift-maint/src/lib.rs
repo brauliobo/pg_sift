@@ -34,6 +34,7 @@ pub mod relocate;
 pub mod sched;
 pub mod sched_abi_types;
 pub mod shm_defer;
+pub mod sort_runs;
 pub mod standby;
 pub mod step_acct;
 pub mod step_fsm;

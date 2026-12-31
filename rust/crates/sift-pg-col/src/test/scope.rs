@@ -28,7 +28,6 @@ use sift_pg_base::pg::CallArgs;
 use sift_pg_base::pg::RelFields;
 use sift_pg_base::zero::FromZeros;
 const EXCL_LOCK: c_int = 7;
-const SIFT_TOMB_CAP: usize = 254;
 #[repr(C)]
 struct InScopeRs {
     index: u32,
@@ -242,28 +241,23 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                     lr?;
                 }
             } else {
-                let mut walk = [0u8; 256];
-                let mut buf = [core::mem::MaybeUninit::new(<SiftTombC as FromZeros>::new_zeroed()); SIFT_TOMB_CAP];
                 let mut dv: CSiftDvRec = FromZeros::new_zeroed();
-                unsafe { host_result!(testing::sift_cm_test_walk_begin(walk.as_mut_ptr().cast(), log.cast())) }?;
+                let mut walk = ptr::null_mut();
                 let lr = (|| -> Result<(), SiftError> {
                     loop {
-                        let (nc_p3, nc_u0) = unsafe {
-                            let mut nc_p3 = Default::default();
-                            let mut nc_u0 = Default::default();
+                        let mut slots = 0;
+                        unsafe {
                             host_result!(testing::sift_cm_test_walk_next(
-                                walk.as_mut_ptr().cast(),
-                                buf.as_mut_ptr().cast(),
+                                log.cast(),
+                                &mut walk,
                                 (&raw mut dv).cast(),
-                                &mut nc_p3,
-                                &mut nc_u0
+                                &mut slots
                             ))
-                            .map(|()| (nc_p3, nc_u0))
                         }?;
-                        if nc_p3.is_null() {
+                        if slots == 0 {
                             break;
                         }
-                        if nc_u0 == 1 {
+                        if slots == 1 {
                             continue;
                         }
                         let r = &dv;
@@ -279,7 +273,7 @@ fn run_tomb_ops(fcinfo: &sift_abi::HostCallInfo, w: i64, result: &mut u64) -> Re
                     }
                     Ok(())
                 })();
-                let er = unsafe { host_result!(testing::sift_cm_test_walk_end(walk.as_mut_ptr().cast())) };
+                let er = unsafe { host_result!(testing::sift_cm_test_walk_end(walk)) };
                 lr?;
                 er?;
             }

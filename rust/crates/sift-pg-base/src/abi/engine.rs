@@ -384,33 +384,6 @@ pub struct CCheck {
     pub cx: *mut sift_abi::HostMemCtx,
 }
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CSortRun {
-    pub file: *mut sift_abi::HostBufFile,
-    pub n: u64,
-    pub fence: *mut u64,
-    pub nblocks: u32,
-}
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CSortRunSet {
-    pub cxt: *mut sift_abi::HostMemCtx,
-    pub resowner: *mut sift_abi::handles::ResourceOwnerData,
-    pub recsz: u32,
-    pub runs: *mut CSortRun,
-    pub nruns: u32,
-    pub capruns: u32,
-}
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct CSortRunCur {
-    pub run: *const CSortRun,
-    pub recsz: u32,
-    pub pos: u64,
-    pub blkno: i64,
-    pub blk: *mut u8,
-}
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CApiSpace {
     pub relation_blocks: i64,

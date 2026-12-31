@@ -77,7 +77,13 @@ impl<'a, T: 'static> PgOwned<'a, T> {
     }
 }
 
-impl<T: 'static> PgOwned<'_, T> {
+impl<'a, T: 'static> PgOwned<'a, T> {
+    /// The value for as long as the handle was made for.
+    #[inline]
+    pub const fn into_mut(self) -> Option<&'a mut T> {
+        self.value.as_mut()
+    }
+
     /// The value, or `None` after [`take`](Self::take).
     #[inline]
     pub fn get(&mut self) -> Option<&mut T> {

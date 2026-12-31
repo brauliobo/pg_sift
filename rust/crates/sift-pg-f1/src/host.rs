@@ -244,22 +244,6 @@ c_unsafe fn sift_scans_paid(index: *mut HostRel, meta: *const SiftMetaPageData) 
 #[cfg(feature = "host-pg")]
 c_safe fn sift_wait_event(w: u32) -> u32;
 #[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_r3_srun_add(s: *mut CSortRunSet, recs: *const c_void, n: u64, err: *mut SiftErrBuf) -> SiftStatus;
-#[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_r3_srun_cur_chunk(c: *mut CSortRunCur, out_n: *mut u32, out_rec: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
-#[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_r3_srun_cur_init(c: *mut CSortRunCur, run: *const CSortRun, recsz: u32, cxt: *mut sift_abi::HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus;
-#[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_r3_srun_cur_peek(c: *mut CSortRunCur, out_rec: *mut *const c_void, err: *mut SiftErrBuf) -> SiftStatus;
-#[cfg(feature = "host-pg")]
-rs_unsafe fn sift_rs_r3_srun_range(s: *const CSortRunSet, lo: u64, hi: u64, out: *mut *mut c_void, n: *mut u32, cap: *mut u32, err: *mut SiftErrBuf) -> SiftStatus;
-#[cfg(feature = "host-pg")]
-rs_unsafe fn sift_srun_cur_seek(c: *mut CSortRunCur, run: *const CSortRun, lo: u64);
-#[cfg(feature = "host-pg")]
-rs_unsafe fn sift_srun_init(s: *mut CSortRunSet, cxt: *mut sift_abi::HostMemCtx, recsz: u32);
-#[cfg(feature = "host-pg")]
-c_unsafe fn sift_srun_reset(s: *mut CSortRunSet);
-#[cfg(feature = "host-pg")]
 rs_unsafe fn sift_rs_r3_store_block_extents(set: *const c_void, out_n: *mut i32, out_ext: *mut *mut CSiftExtent, err: *mut SiftErrBuf) -> SiftStatus;
 #[cfg(feature = "host-pg")]
 rs_unsafe fn sift_rs_r3_store_immutable_extents(index: *mut HostRel, s: *const CSegEntry, out_nextents: *mut i32, out_ext: *mut *mut CSiftExtent, err: *mut SiftErrBuf) -> SiftStatus;

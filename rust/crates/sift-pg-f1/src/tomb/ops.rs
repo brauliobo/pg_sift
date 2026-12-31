@@ -2,10 +2,6 @@ pub(crate) mod prelude {
     pub(crate) use crate::common::LockedBuf;
     pub(crate) use crate::consts::SIFT_PAGE_DATA_OFFSET;
     pub(crate) use crate::dml::tomb_dv::sift_dv_slots_of;
-    pub(crate) use crate::host::{
-        sift_rs_r3_srun_add, sift_rs_r3_srun_cur_chunk, sift_rs_r3_srun_cur_init, sift_rs_r3_srun_cur_peek,
-        sift_rs_r3_srun_range, sift_srun_cur_seek, sift_srun_init,
-    };
     pub(crate) use crate::lane::lane::{CSiftLaneData, sift_lane_init_header, sift_lane_init_page};
     pub(crate) use crate::lane::ops::{
         lane_grow_rs, lane_hdr_ptr, lane_head_ptr, lane_lock_tail_rs, lane_read_header_rs, try_lane_read_locked,
@@ -22,9 +18,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::ops::{CSiftDirSnapshot, try_dir_reload, try_meta_update};
     pub(crate) use crate::store::store::try_store_new_gen;
     pub(crate) use crate::store::types::{CSiftExtent, CSiftSegEntry};
-    pub(crate) use crate::tomb::abi::{
-        CHotLink, CSiftTombKeys, CSiftTombLog, CSiftTombPageRead, CTombHdrInfo, CTombSortRunCur, CTombSortRunSet,
-    };
+    pub(crate) use crate::tomb::abi::{CSiftTombKeys, CSiftTombLog, CSiftTombPageRead, CTombHdrInfo};
     pub(crate) use crate::tomb::journal::{CSiftJournalPages, jdir_err, jpages_store};
     pub(crate) use crate::tomb::runtime::sift_tomb_find_seg;
     pub(crate) use crate::tomb::tomb::{CSiftTomb, sift_rs_f1_tomb_fit_whole};
@@ -38,10 +32,10 @@ pub(crate) mod prelude {
     #[cfg(feature = "testing")]
     pub(crate) use core::sync::atomic::{AtomicU64, Ordering};
     pub(crate) use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
-    pub(crate) use sift_abi::{SiftErrBuf, SiftStatus};
     pub(crate) use sift_f1_store::dir_substrate::wire::{SIFT_FORMAT_MAJOR, SIFT_MAGIC};
     pub(crate) use sift_host::SiftError;
     pub(crate) use sift_maint::pjdir::Pjdir;
+    pub(crate) use sift_maint::sort_runs::HotLink;
     pub(crate) use sift_maint::tomb::{PairJournalSummary, SIFT_TOMB_CAP};
     pub(crate) use sift_pg_base::pg::frame::{pg_result, pg_result_out};
 }
@@ -147,72 +141,7 @@ pub(crate) fn store_meta_upgrade_minor_rs(idx: *mut sift_abi::HostRel, target: u
     let mut a = MinorArg { target, changed: false };
     try_meta_update(idx, stamp_minor_cb, ptr::from_mut(&mut a).cast())
 }
-/* ---- SortRun, HTAB, SyncBatch, CLOG/Vis compatibility helpers ---- */
-pub(crate) unsafe fn f1lt_srun_add_rs(
-    s: *mut CTombSortRunSet,
-    recs: *const c_void,
-    n: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_r3_srun_add(s.cast(), recs, n, err) }
-}
-pub(crate) unsafe fn f1lt_srun_range_rs<T>(
-    s: *const CTombSortRunSet,
-    lo: u64,
-    hi: u64,
-    out: *mut *mut T,
-    n: *mut u32,
-    cap: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_r3_srun_range(s.cast(), lo, hi, out.cast(), n, cap, err) }
-}
-pub(crate) unsafe fn f1lt_srun_cur_init_rs(
-    c: *mut CTombSortRunCur,
-    s: *const CTombSortRunSet,
-    run_idx: c_int,
-    recsz: u32,
-    cxt: *mut sift_abi::HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let run_ptr = if run_idx >= 0 { (*s).runs.byte_add(run_idx as usize * 32).cast() } else { ptr::null() };
-        let cx = if cxt.is_null() { crate::store::host::current_mcxt() } else { cxt };
-        sift_rs_r3_srun_cur_init(c.cast(), run_ptr, recsz, cx.cast(), err)
-    }
-}
-pub(crate) unsafe fn f1lt_srun_cur_seek_rs(
-    c: *mut CTombSortRunCur,
-    s: *const CTombSortRunSet,
-    run_idx: u32,
-    lo: u64,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let run_ptr = (*s).runs.byte_add(run_idx as usize * 32).cast();
-        sift_srun_cur_seek(c.cast(), run_ptr, lo);
-    }
-    SiftStatus::Ok
-}
-pub(crate) unsafe fn f1lt_srun_cur_peek_rs(
-    c: *mut CTombSortRunCur,
-    out: *mut *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_r3_srun_cur_peek(c.cast(), out, err) }
-}
-pub(crate) unsafe fn f1lt_srun_cur_next_rs(c: *mut CTombSortRunCur, _err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { (*c).pos += 1 };
-    SiftStatus::Ok
-}
-pub(crate) unsafe fn f1lt_srun_cur_chunk_rs(
-    c: *mut CTombSortRunCur,
-    n_out: *mut u32,
-    out: &mut *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_r3_srun_cur_chunk(c.cast(), n_out, out, err) }
-}
+/* ---- HTAB, SyncBatch, CLOG/Vis compatibility helpers ---- */
 pub(crate) unsafe fn f1lt_hotm_enter_rs(
     hotm_slot: *mut *mut sift_abi::handles::HTAB,
     cxt: *mut sift_abi::HostMemCtx,
@@ -221,22 +150,16 @@ pub(crate) unsafe fn f1lt_hotm_enter_rs(
 ) -> Result<(), SiftError> {
     unsafe { pg_leaf!(StoreTomb; n0: 0, p0: hotm_slot, p1: cxt, u0: succ, u1: pred).try_call() }
 }
-pub(crate) unsafe fn f1lt_hotm_spill_rs(
-    hotm_slot: *mut *mut sift_abi::handles::HTAB,
-    hotspilled: *mut CTombSortRunSet,
-) -> Result<(), SiftError> {
+/// Moves the chain members out of the hash table and frees it, sorted by their new version.
+pub(crate) unsafe fn take_hot_links(hotm: &mut *mut sift_abi::handles::HTAB) -> Result<Vec<HotLink>, SiftError> {
     unsafe {
-        let a = pg_leaf!(StoreTomb; n0: 1, p0: *hotm_slot).try_run()?;
-        *hotm_slot = ptr::null_mut();
-        let links = a.p1.cast::<CHotLink>();
-        let n = a.n1 as usize;
-        let sl = sift_pg_base::guard::opt_slice_mut(links, n);
-        if !sl.is_empty() {
-            sift_host::sort::sort_unstable_by_key(sl, |x| x.succ);
-        }
-        let res = crate::guard::call_host(|err| f1lt_srun_add_rs(hotspilled, links.cast(), n as u64, err));
+        let a = pg_leaf!(StoreTomb; n0: 1, p0: *hotm).try_run()?;
+        *hotm = ptr::null_mut();
+        let links = a.p1.cast::<HotLink>();
+        let mut sorted = sift_pg_base::guard::opt_slice(links, a.n1 as usize).to_vec();
         sift_pg_base::guard::free_opt(links);
-        res
+        sorted.sort_unstable_by_key(|link| link.succ);
+        Ok(sorted)
     }
 }
 pub(crate) unsafe fn f1lt_tomb_table_count_rs(

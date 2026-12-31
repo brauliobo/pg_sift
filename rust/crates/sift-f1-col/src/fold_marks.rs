@@ -3,9 +3,11 @@
 //! Which marks of the tombstone log VACUUM's fold clears, and the bounded key buffer (spilling to a temporary file)
 //! that hands them to the segments in sorted batches.
 
+use sift_abi::ffi::CSiftTomb;
 use sift_abi::xid::{xid_follows, xid_is_normal, xid_precedes};
-use sift_f1_store::tomb::SiftTombKind;
+use sift_f1_store::tomb::{SiftDvDesc, SiftTomb, SiftTombKind};
 use sift_host::SiftError;
+use std::collections::VecDeque;
 
 /// `FrozenTransactionId`.
 pub use sift_abi::pg::FROZEN_XID;
@@ -25,6 +27,46 @@ pub struct LogMark {
 pub trait MarkSource {
     /// Fills `out` and returns how many marks it holds; 0 at the end of the log.
     fn marks(&mut self, out: &mut [LogMark]) -> Result<usize, SiftError>;
+}
+
+/// The entries of a log, a slice at a time. A deletion record can start in one slice and end in the next.
+pub trait EntrySlices {
+    /// The next entries, empty at the end of the log.
+    fn next_slice(&mut self) -> Result<&[CSiftTomb], SiftError>;
+}
+
+/// The marks of a log in the order of its entries.
+#[derive(Debug)]
+pub struct LogMarks<S> {
+    entries: S,
+    unread: VecDeque<LogMark>,
+}
+
+impl<S: EntrySlices> LogMarks<S> {
+    pub const fn new(entries: S) -> Self {
+        Self { entries, unread: VecDeque::new() }
+    }
+}
+
+impl<S: EntrySlices> MarkSource for LogMarks<S> {
+    fn marks(&mut self, batch: &mut [LogMark]) -> Result<usize, SiftError> {
+        let is_head = |mark: &LogMark| mark.kind == SiftTombKind::Dvec as u16;
+        while self.unread.back().is_none_or(is_head) {
+            let entries = self.entries.next_slice()?;
+            if entries.is_empty() {
+                break;
+            }
+            for &entry in entries {
+                if let Some(head) = self.unread.back_mut().filter(|mark| is_head(mark)) {
+                    head.rows = SiftDvDesc::from_bytes(&SiftTomb::from(entry).body_payload()).count;
+                }
+                self.unread.push_back(LogMark { key: entry.key, xid: entry.xid, rows: 0, kind: entry.kind });
+            }
+        }
+        let n = self.unread.len().min(batch.len());
+        batch.iter_mut().zip(self.unread.drain(..n)).for_each(|(slot, mark)| *slot = mark);
+        Ok(n)
+    }
 }
 
 fn for_each_mark<S, F>(source: &mut S, mut visit: F) -> Result<(), SiftError>

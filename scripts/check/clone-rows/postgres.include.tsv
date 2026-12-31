@@ -109,8 +109,6 @@
 9	struct	SiftTblCursor
 10	struct	SiftTblVis
 10	struct	SiftTierPolicy
-9	struct	SiftTombKeyWalk
-9	struct	SiftTombWalk
 8	struct	SiftTournSpec
 14	struct	SiftTwoCoverage
 11	struct	SiftVkCaps

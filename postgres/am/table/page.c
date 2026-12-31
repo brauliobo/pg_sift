@@ -77,7 +77,6 @@
 #include "core/maint/ffi.h"
 #include "postgres/callbacks/am.h"
 static inline int64 sift_crun_key(const SiftColDef *def, int64 key) { return (def->store == SIFT_COLS_F4 || def->store == SIFT_COLS_F8) && key == -1 ? 0 : key; }
-static inline bool sift_srun_active(const SiftSortRunSet *s) { return s->nruns > 0 || s->resowner != NULL; }
 static inline bool sift_tbl_seg_unfrozen(const SiftSegEntry *e) {
 	return e->kind == SIFT_SEG_IMMUTABLE && ((e->flags & SIFT_SEG_VERS) || (e->format < SIFT_COL_FORMAT_VERS && e->reserved != 0));
 }
@@ -362,8 +361,6 @@ SIFT_PG_ACCESSOR(sift_inspect_pg_runtime,
 		(*arg_b0) = sift_col_is_index((Relation) (*arg_p0)) && sift_col_key_cut(sift_col_rel((Relation) (*arg_p0)));
 	else if (arg_n0 == 24)
 		(*arg_u0) = sizeof(SiftPageEdit);
-	else if (arg_n0 == 25)
-		(*arg_b0) = sift_srun_active((const SiftSortRunSet *) (*arg_p0));
 	else if (arg_n0 == 26)
 		sift_stat_add((SiftStat) (*arg_n1), (*arg_i0));
 	else if (arg_n0 == 27)

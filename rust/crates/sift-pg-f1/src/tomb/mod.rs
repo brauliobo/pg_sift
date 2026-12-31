@@ -1,30 +1,25 @@
 pub mod abi;
 pub mod entry;
-pub mod iter;
+pub(crate) mod iter;
 pub mod journal;
 pub mod ops;
 pub mod page_access;
 pub mod rewrite;
+pub(crate) mod runs;
 pub mod runtime;
 pub mod shims;
 pub mod tomb;
 pub mod verdict;
 pub mod write;
 #[unsafe(no_mangle)]
-pub static sift_vtbl_f1_tomb: sift_pg_base::FnTable<27> = sift_pg_base::FnTable([
+pub static sift_vtbl_f1_tomb: sift_pg_base::FnTable<21> = sift_pg_base::FnTable([
     entry::sift_lane_blocks as *const (),
     entry::sift_lane_extents as *const (),
     entry::sift_lane_rotate as *const (),
-    entry::sift_tomb_each_begin as *const (),
-    entry::sift_tomb_each_next as *const (),
-    entry::sift_tomb_key_begin as *const (),
-    entry::sift_tomb_key_next as *const (),
     entry::sift_tomb_walk_begin as *const (),
+    entry::sift_tomb_walk_end as *const (),
     entry::sift_tomb_walk_next_rec as *const (),
     entry::sift_xid_state as *const (),
-    iter::sift_tomb_each_end as *const (),
-    iter::sift_tomb_key_end as *const (),
-    iter::sift_tomb_walk_end as *const (),
     page_access::sift_tomb_append as *const (),
     page_access::sift_tomb_append_many as *const (),
     page_access::sift_tomb_edit as *const (),

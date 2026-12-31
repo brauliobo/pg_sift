@@ -69,7 +69,6 @@
 1	const	SIFT_NIMG_DSCALE_MAX
 1	const	SIFT_SRC_MAX_DIMS
 1	const	SIFT_SRC_MAX_ROLLUPS
-1	const	SIFT_TOMB_DVEC
 1	const	SIFT_TOMB_ENTRY_BYTES
 1	const	SIFT_TOMB_HOT
 1	const	SIFT_TOMB_KEYADD
@@ -90,12 +89,12 @@
 1	const	sift_test_col_pick_random
 1	const	sift_test_col_pick_reads
 1	const	sift_test_col_pick_walk_bytes
+4	fn	add_dead_key
 14	fn	alloc_blocks_below
 12	fn	am_heap_str
 15	fn	analyze_load_vblock
 11	fn	arena_rebuild_release_cb
 4	fn	attribute_name
-4	fn	begin_vacuum_scan
 6	fn	bit_at
 3	fn	bit_clear
 3	fn	bit_get
@@ -108,12 +107,14 @@
 2	fn	cb_arrlen_head
 5	fn	cb_is_shape
 10	fn	cb_next_row
+3	fn	ch_str_op
 4	fn	check_prepared_seg_format
 8	fn	civil_month
 8	fn	col_hf_deleted_impl
 6	fn	colb_writer_begin
 4	fn	colp_gate_await
 4	fn	colp_gate_open
+3	fn	conn_rel_info
 2	fn	conn_slot_word_rs
 6	fn	contains_bytes
 8	fn	copy_slice_to_host_out
@@ -136,6 +137,7 @@
 17	fn	default
 4	fn	dir_bytes_rs
 3	fn	dir_pressure_rs
+2	fn	doc_type
 5	fn	f1c_err_format_newer_rs
 7	fn	f1s_run_shift_step_rs
 8	fn	f1s_run_shrink_step_rs
@@ -181,7 +183,6 @@
 3	fn	meas_views_ref
 4	fn	memo_find_clone
 8	fn	merge_slices
-4	fn	next_vacuum_batch
 6	fn	note_inserter
 3	fn	open_idx_op
 2	fn	opt_connect
@@ -191,6 +192,7 @@
 10	fn	pagg_w128_num_cb
 12	fn	peek_rollup
 14	fn	pend_find
+4	fn	ph_varstr_cmp
 14	fn	presence_merge_dist
 9	fn	put_fill_srf_row
 7	fn	raise_damage_index
@@ -210,6 +212,7 @@
 9	fn	root_cap
 3	fn	row_hash
 9	fn	row_point_leaf
+4	fn	run_col_caps
 6	fn	rv_from_c
 3	fn	seg_is_keyed
 2	fn	seg_keyed
@@ -335,8 +338,6 @@
 1	fn	sift_rs_f1_relcache_oldest
 2	fn	sift_rs_f1_relcache_pop_keep
 15	fn	sift_rs_f1_source_open
-9	fn	sift_rs_f1_tomb_each_begin
-13	fn	sift_rs_f1_tomb_walk_next
 15	fn	sift_rs_f1_zone_scan_table
 10	fn	sift_rs_f1a2_col_unit_hists_sql
 10	fn	sift_rs_maint_merge_settled
@@ -345,10 +346,8 @@
 10	fn	sift_rs_wbuf_collect_rows
 14	fn	sift_scope_groups
 14	fn	sift_scope_members
-2	fn	sift_srun_active
 14	fn	sift_tbl_f1_tuple_delete_rs
 2	fn	sift_tbl_seg_unfrozen
-10	fn	sift_tomb_each_end
 4	fn	sift_tomb_sync_all
 8	fn	snap_details
 3	fn	space_fits
@@ -398,14 +397,11 @@
 5	struct	CSiftLanePageHead
 5	struct	CSiftSrcBuf
 5	struct	CSiftTombChan
-6	struct	CSiftTombEach
 7	struct	CSiftTombHdr
 5	struct	CSiftTombKeys
 5	struct	CSiftTombMemo
 6	struct	CSiftWbufSummaryData
 5	struct	CSiftXWait
-8	struct	CTombSortRunCur
-9	struct	CTombSortRunSet
 6	struct	ColTestC
 15	struct	ColViewC
 37	struct	F1ColFormatOpsC
@@ -662,11 +658,6 @@
 1	text	sift index \"%\": it has % segments and its write buffer sta
 1	text	sift segment recycled during scan, retry
 1	text	sift.async_maintenance is off
-1	text	sift: a deletion record of the tombstone log is cut short
-1	text	sift: a deletion record of the tombstone log is cut short
-1	text	sift: a deletion record of the tombstone log is cut short
-1	text	sift: a deletion record of the tombstone log is cut short
-1	text	sift: a deletion record of the tombstone log is damaged
 1	text	sift: could not generate a journal id
 1	text	sift: shift allocation differs from its plan
 1	text	sift: shift allocation differs from its plan

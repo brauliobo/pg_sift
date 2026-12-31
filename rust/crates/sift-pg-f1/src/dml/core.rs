@@ -1,6 +1,6 @@
 use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, EXCLUSIVE_LOCK};
 use crate::dml::c_prims::{dir_off, ptr_at, rd_at, rel_off, sift_dir_version, sift_key_from_tid, wr_at};
-use crate::dml::common::{OVF_PAYLOAD, REL_TGT_BLK, active_lock_reload_dir, active_unlock};
+use crate::dml::common::{OVF_PAYLOAD, active_lock_reload_dir, active_unlock};
 use crate::dml::core_orch::tbl_rel_impl;
 #[cfg(feature = "testing")]
 use crate::dml::leaf::{BLCKSZ, SIFT_TBL_WBUF_MIN_KB};
@@ -43,8 +43,6 @@ use sift_table_f1::relcache::{match_wbuf_gens, plan_append_rec};
 use sift_table_f1::wbuf::{RecEdit, WbufHeader, edit_page_rec, init_data_page, write_buffer_capacity};
 /// Page offset of the tail of lane 0, the only lane of a table write buffer.
 const WBUF_TAIL_OFF: usize = SIFT_PAGE_DATA_OFFSET + 12;
-const REL_TGT_GEN: usize = 440;
-const REL_TGT_ROOM: usize = 456;
 const REL_TOMB_WRITTEN: usize = 144;
 #[cfg(feature = "testing")]
 unsafe extern "C" {
@@ -548,8 +546,8 @@ pub(crate) fn append_rs(
     let mut ovf_gen = 0u64;
     let mut wide = false;
     loop {
-        let tgt_blk: u32 = unsafe { rd_at(st, REL_TGT_BLK) };
-        let tgt_room: usize = unsafe { rd_at(st, REL_TGT_ROOM) };
+        let tgt_blk: u32 = unsafe { rd_at(st, rel_off::TGT_BLK) };
+        let tgt_room: usize = unsafe { rd_at(st, rel_off::TGT_ROOM) };
         if tgt_blk == INVALID_BLOCK_NUMBER || tgt_room < need {
             loop {
                 refresh_rs(rel, st)?;
@@ -559,9 +557,9 @@ pub(crate) fn append_rs(
                     let (blk, _) = extend_wbuf_rs(rel, ag, hdr_blk, 0, true)?;
                     if blk != INVALID_BLOCK_NUMBER {
                         unsafe {
-                            wr_at::<u64>(st, REL_TGT_GEN, ag);
-                            wr_at::<u32>(st, REL_TGT_BLK, blk);
-                            wr_at::<usize>(st, REL_TGT_ROOM, OVF_PAYLOAD as usize);
+                            wr_at::<u64>(st, rel_off::TGT_GEN, ag);
+                            wr_at::<u32>(st, rel_off::TGT_BLK, blk);
+                            wr_at::<usize>(st, rel_off::TGT_ROOM, OVF_PAYLOAD as usize);
                         }
                         break;
                     }
@@ -569,26 +567,26 @@ pub(crate) fn append_rs(
                 let (blk, _, ng) = create_wbuf_rs(rel, st, act.map_or(0, |x| x.1), 0)?;
                 if blk != INVALID_BLOCK_NUMBER {
                     unsafe {
-                        wr_at::<u64>(st, REL_TGT_GEN, ng);
-                        wr_at::<u32>(st, REL_TGT_BLK, blk);
-                        wr_at::<usize>(st, REL_TGT_ROOM, OVF_PAYLOAD as usize);
+                        wr_at::<u64>(st, rel_off::TGT_GEN, ng);
+                        wr_at::<u32>(st, rel_off::TGT_BLK, blk);
+                        wr_at::<usize>(st, rel_off::TGT_ROOM, OVF_PAYLOAD as usize);
                     }
                     break;
                 }
             }
         }
-        let tgt_gen: u64 = unsafe { rd_at(st, REL_TGT_GEN) };
+        let tgt_gen: u64 = unsafe { rd_at(st, rel_off::TGT_GEN) };
         if (rec.flags & SIFT_TBL_REC_OVF) != 0 && ovf_gen != tgt_gen {
             let aux = write_overflow_rs(rel, st, tgt_gen, mtup)?;
             if aux == INVALID_BLOCK_NUMBER {
-                unsafe { wr_at::<u32>(st, REL_TGT_BLK, INVALID_BLOCK_NUMBER) };
+                unsafe { wr_at::<u32>(st, rel_off::TGT_BLK, INVALID_BLOCK_NUMBER) };
                 continue;
             }
             rec.aux = aux;
             ovf_gen = tgt_gen;
             wide = (t_len + OVF_PAYLOAD - 1) / OVF_PAYLOAD >= wbuf_vcap_rs(st);
         }
-        let cur_blk: u32 = unsafe { rd_at(st, REL_TGT_BLK) };
+        let cur_blk: u32 = unsafe { rd_at(st, rel_off::TGT_BLK) };
         let mut tomb = [0u8; 12];
         if !update.is_null() {
             let tomb_log = unsafe { ptr_at(st.cast(), rel_off::TOMB) };
@@ -638,7 +636,7 @@ pub(crate) fn append_rs(
                 } else {
                     crate::table::f2::leaf_fast::page_space(page.cast())? as usize
                 };
-                unsafe { wr_at::<usize>(st, REL_TGT_ROOM, room) };
+                unsafe { wr_at::<usize>(st, rel_off::TGT_ROOM, room) };
                 let vb: u32 = unsafe { rd_at(page, SIFT_PAGE_DATA_OFFSET + 8) };
                 let tid = CItemPointerData::new(vb, off as u16);
                 let key = unsafe { sift_key_from_tid(&tid) };
@@ -670,7 +668,7 @@ pub(crate) fn append_rs(
             }
             return Ok(());
         }
-        unsafe { wr_at::<u32>(st, REL_TGT_BLK, INVALID_BLOCK_NUMBER) };
+        unsafe { wr_at::<u32>(st, rel_off::TGT_BLK, INVALID_BLOCK_NUMBER) };
     }
 }
 use crate::abi::consts::{SIFT_PAGE_DATA_OFFSET, TBL_PAGE_INIT};

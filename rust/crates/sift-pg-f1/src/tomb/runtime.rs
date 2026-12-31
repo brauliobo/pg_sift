@@ -53,7 +53,7 @@ pub unsafe extern "C" fn sift_tomb_find_seg(dir: *const SiftDirSnapshot) -> *con
     }
 }
 pub unsafe fn sift_tomb_empty(t: *const CSiftTombLog) -> bool {
-    unsafe { t.as_ref() }.is_none_or(|log| log.nents.saturating_add(log.nrecent) == 0 && log.spilled.nruns == 0)
+    unsafe { t.as_ref() }.is_none_or(|log| log.nents.saturating_add(log.nrecent) == 0 && !log.has_spilled_entries())
 }
 pub(crate) fn tomb_unread_inner(t: &mut CSiftTombLog, generation: u64, hdr: u32) {
     t.generation = generation;
@@ -72,13 +72,13 @@ pub(crate) fn tomb_unread_inner(t: &mut CSiftTombLog, generation: u64, hdr: u32)
     t.nrecent = 0;
     t.dvecs = 0;
     t.dv_oldest = INVALID_XID;
-    unsafe {
-        sift_srun_reset(&mut t.spilled);
-        sift_srun_reset(&mut t.hotspilled);
-        if !t.hotm.is_null() {
-            sift_f1lt_hotm_destroy(t.hotm);
-            t.hotm = ptr::null_mut();
-        }
+    if let Some(runs) = t.runs_mut() {
+        runs.entries.clear();
+        runs.links.clear();
+    }
+    if !t.hotm.is_null() {
+        sift_f1lt_hotm_destroy(t.hotm);
+        t.hotm = ptr::null_mut();
     }
 }
 pub unsafe fn tomb_reset(t: *mut CSiftTombLog, e: *const CSiftSegEntry) {
@@ -102,8 +102,7 @@ pub unsafe fn sift_tomb_xact_end(t: *mut CSiftTombLog) {
             return;
         };
         log.written = 0;
-        let active = sift_f1lt_srun_active(&log.spilled) || sift_f1lt_srun_active(&log.hotspilled);
-        if active {
+        if log.has_spilled_entries() || log.has_spilled_links() {
             let (g, h) = (log.generation, log.hdr);
             tomb_unread_inner(log, g, h);
         }
@@ -153,18 +152,21 @@ pub(crate) unsafe fn sift_rs_f1_tomb_flatten(t: *mut CSiftTombLog) -> Result<(),
     tomb_flatten_inner(log)
 }
 fn tomb_spill_inner(t: &mut CSiftTombLog) -> Result<(), SiftError> {
-    unsafe {
-        tomb_flatten_inner(t)?;
-        sift_pg_base::host_result!(sift_f1lt_srun_add_try(&mut t.spilled, t.ents.cast(), u64::from(t.nents)))?;
-        pg_free(t.ents);
-        t.ents = ptr::null_mut();
-        t.nents = 0;
-        t.capents = 0;
-        if !t.hotm.is_null() {
-            sift_f1lt_hotm_spill_try(&mut t.hotm, &mut t.hotspilled)?;
-        }
-        Ok(())
+    tomb_flatten_inner(t)?;
+    // SAFETY: the log keeps its main array with its length, and the runs are not part of it.
+    let entries = unsafe { opt_slice(t.ents, t.nents as usize) };
+    t.make_runs()?.entries.add(entries)?;
+    // SAFETY: the array belongs to the log, which forgets it.
+    unsafe { pg_free(t.ents) };
+    t.ents = ptr::null_mut();
+    t.nents = 0;
+    t.capents = 0;
+    if !t.hotm.is_null() {
+        // SAFETY: the table of the log is live.
+        let links = unsafe { crate::tomb::ops::take_hot_links(&mut t.hotm) }?;
+        t.make_runs()?.links.add(&links)?;
     }
+    Ok(())
 }
 fn tomb_add_inner(t: &mut CSiftTombLog, batch: &mut [CSiftTomb], limit: u64) -> Result<(), SiftError> {
     unsafe {
@@ -249,50 +251,31 @@ unsafe fn tomb_sync_hdr_inner(
         Ok(Some((e_ptr, info.nentries, start_blk, false)))
     }
 }
+/// Reads the spilled entries with a key from `lo` to `hi`, sorted. They stay valid until the next lookup.
 pub(crate) fn spilled_range_inner(
     t: &mut CSiftTombLog,
     lo: u64,
     hi: u64,
 ) -> Result<(*const CSiftTomb, u32), SiftError> {
-    unsafe {
-        t.nfound = 0;
-        if t.spilled.nruns > 0 {
-            t.found = host_out(t.found, |output, eb| {
-                sift_f1lt_srun_range_try(&t.spilled, lo, hi, output, &mut t.nfound, &mut t.capfound, eb)
-            })?;
-        }
-        if t.nfound > 1 && !t.found.is_null() {
-            tomb_radix_sort(as_tomb_slice_mut(opt_slice_mut(t.found, t.nfound as usize)));
-        }
-        Ok((t.found, t.nfound))
-    }
+    let Some(runs) = t.runs_mut().filter(|runs| !runs.entries.is_empty()) else {
+        return Ok((ptr::null(), 0));
+    };
+    runs.found.clear();
+    runs.entries.range(lo, hi, &mut runs.found)?;
+    tomb_radix_sort(as_tomb_slice_mut(&mut runs.found));
+    Ok((runs.found.as_ptr(), runs.found.len() as u32))
 }
 fn tomb_find_inner(t: &mut CSiftTombLog, key: u64) -> Result<(*const CSiftTomb, c_int), SiftError> {
     unsafe {
         let (m_sl, r_sl) = (opt_slice(t.ents, t.nents as usize), opt_slice(t.recent, t.nrecent as usize));
         let (m_lo, nm) = find_tomb_run(as_tomb_slice(m_sl), key);
         let (r_lo, nr) = find_tomb_run(as_tomb_slice(r_sl), key);
-        if t.spilled.nruns > 0 {
-            let (_, ns) = spilled_range_inner(t, key, key)?;
-            let total = (ns as usize) + nm + nr;
-            if (total as u32) > t.capfound {
-                let new_cap = grow_cap(0, (total as u32).saturating_mul(2), 16);
-                let mut fp = t.found.cast();
-                sift_f1lt_regrow_huge_try(t.cxt, &mut fp, (new_cap as usize) * size_of::<CSiftTomb>())?;
-                t.found = fp.cast::<CSiftTomb>();
-                t.capfound = new_cap;
-            }
-            if total > 0 && !t.found.is_null() {
-                let dst = opt_slice_mut(t.found, total);
-                let ns_u = ns as usize;
-                if nm > 0 {
-                    dst[ns_u..ns_u + nm].copy_from_slice(&m_sl[m_lo..m_lo + nm]);
-                }
-                if nr > 0 {
-                    dst[ns_u + nm..ns_u + nm + nr].copy_from_slice(&r_sl[r_lo..r_lo + nr]);
-                }
-            }
-            return Ok((if total > 0 { t.found } else { ptr::null() }, total as i32));
+        if t.has_spilled_entries() {
+            spilled_range_inner(t, key, key)?;
+            let found = &mut t.make_runs()?.found;
+            found.extend_from_slice(&m_sl[m_lo..m_lo + nm]);
+            found.extend_from_slice(&r_sl[r_lo..r_lo + nr]);
+            return Ok((if found.is_empty() { ptr::null() } else { found.as_ptr() }, found.len() as i32));
         }
         let total = nm + nr;
         if nr == 0 {
@@ -432,7 +415,8 @@ impl CSiftTombLog {
         // SAFETY: the log holds this many entries there until it changes.
         Ok(unsafe { opt_slice(found, n.max(0) as usize) })
     }
-    fn arrays(&self) -> [&[CSiftTomb]; 2] {
+    /// The entries in memory: the main array and the recent one, each sorted.
+    pub(crate) fn arrays(&self) -> [&[CSiftTomb]; 2] {
         // SAFETY: the log owns both arrays with their counts.
         unsafe { [opt_slice(self.ents, self.nents as usize), opt_slice(self.recent, self.nrecent as usize)] }
     }
@@ -447,26 +431,20 @@ impl CSiftTombLog {
     }
     /// Whether some rows were replaced by a version that the indexes do not name.
     pub(crate) fn has_hot(&self) -> bool {
-        !self.hotm.is_null() || self.hotspilled.nruns > 0
+        !self.hotm.is_null() || self.has_spilled_links()
     }
     /// The row that `key` replaced without index entries of its own.
     pub(crate) fn hot_pred(&self, key: u64) -> Result<Option<u64>, SiftError> {
         let mut pred = 0;
-        // SAFETY: the log owns the table of links and the spilled runs.
-        unsafe {
-            if !self.hotm.is_null() && sift_f1lt_hotm_find(self.hotm, key, &mut pred) {
-                return Ok(Some(pred));
-            }
-            if self.hotspilled.nruns == 0 {
-                return Ok(None);
-            }
-            let (older, n, _cap) = host_out((ptr::null_mut::<CHotLink>(), 0u32, 0u32), |(older, n, cap), eb| {
-                sift_f1lt_srun_range_try(&self.hotspilled, key, key, older, n, cap, eb)
-            })?;
-            let last = opt_slice(older, n as usize).last().map(|link| link.pred);
-            pg_free(older);
-            Ok(last)
+        // SAFETY: the log owns the table of links.
+        if !self.hotm.is_null() && unsafe { sift_f1lt_hotm_find(self.hotm, key, &mut pred) } {
+            return Ok(Some(pred));
         }
+        let mut older = Vec::new();
+        if let Some(runs) = self.runs() {
+            runs.links.range(key, key, &mut older)?;
+        }
+        Ok(older.last().map(|link| link.pred))
     }
     /// The first row of the chain that `key` belongs to.
     pub(crate) fn hot_root(&self, mut key: u64) -> Result<u64, SiftError> {

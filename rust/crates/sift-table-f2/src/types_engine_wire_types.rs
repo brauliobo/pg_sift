@@ -8,7 +8,7 @@ pub const VERSION: usize = 704;
 
 pub const CXT: usize = 8;
 
-pub const OPTS: usize = 536;
+pub const OPTS: usize = 424;
 
 pub const RELID: usize = 0;
 

@@ -225,7 +225,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
                             if r_cr2.b0 {
                                 recs.push(rec);
                                 if recs.len() == DEAD_KEYS_CHUNK {
-                                    let mut r_am = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 10, i32s_3: recs.len() as i32, p0: dk.index, p1: log, p2: recs.as_ptr().cast_mut());
+                                    let mut r_am = pg_leaf!(RootCache; i32s_0: 7, i32s_3: recs.len() as i32, p0: dk.index, p1: log, p2: recs.as_ptr().cast_mut());
                                     r_am.try_call()?;
                                     recs.clear();
                                 }
@@ -234,7 +234,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
                     }
                     if !recs.is_empty() {
                         let _r_am =
-                        pg_leaf!(RootCache; i32s_0: 7, i32s_2: 10, i32s_3: recs.len() as i32, p0: dk.index, p1: log, p2: recs.as_ptr().cast_mut()).try_run()?
+                        pg_leaf!(RootCache; i32s_0: 7, i32s_3: recs.len() as i32, p0: dk.index, p1: log, p2: recs.as_ptr().cast_mut()).try_run()?
                     ;
                     }
                     Ok(())

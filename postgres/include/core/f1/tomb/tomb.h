@@ -114,12 +114,7 @@ typedef struct SiftTombLog
 	struct HTAB *hotm;			/* the keys that are the succ of a HOT entry: chain members (NULL until the log has one) */
 	SiftTomb   *run;			/* scratch: the entries of one key found in both arrays */
 	uint32		caprun;
-	SiftSortRunSet	spilled;		/* the entries before ents, oldest run first: the same order of (key, seq) as ents */
-	SiftSortRunSet	hotspilled;		/* the chain members (hotm) before the ones hotm holds: HotLink, sorted by succ */
-	SiftTomb   *found;			/* scratch: the entries of a key or a range read from the runs, with those of the arrays */
-	uint32		nfound;
-	uint32		capfound;
-	MemoryContextCallback cleanup;	/* closes the temp files of the runs when the context of the log is deleted */
+	void	   *runs;			/* the entries before ents and the chain members before hotm, in temp files (TombRuns in Rust) */
 } SiftTombLog;
 #define SIFT_PJ_TAG_WORDS		4
 extern void sift_tomb_init(SiftTombLog *t, MemoryContext cxt, SiftDirSnapshot **dir);
@@ -150,49 +145,6 @@ typedef bool (*SiftTombKeep) (SiftTomb *e, void *arg);	/* may rewrite the entry 
 extern uint64 sift_tomb_rewrite(Relation rel, SiftTombLog *t, SiftTombKeep keep, void *arg);
 typedef bool (*SiftTombKeepDv) (SiftTomb *slots, uint32 n, void *arg);
 extern uint64 sift_tomb_rewrite_dv(Relation rel, SiftTombLog *t, SiftTombKeep keep, SiftTombKeepDv keep_dv, void *arg);
-typedef struct SiftTombWalk
-{
-	SiftTombLog *t;
-	SiftSortRunCur *cur;
-	uint32		i;
-	SiftTomb	copy;
-	uint32	   *heap;			/* the runs that have an entry left, the one with the least (key, run) first */
-	uint32		nheap;
-} SiftTombWalk;
-extern void sift_tomb_walk_begin(SiftTombWalk *w, SiftTombLog *t);
-extern void sift_tomb_walk_end(SiftTombWalk *w);
-extern SiftTomb *sift_tomb_walk_next_rec(SiftTombWalk *w, SiftTomb *buf, uint32 *n);
-/*
- * Every entry of the log in no order, as arrays: the main and the recent array of the log, then the blocks of each run. Each call gives the next array and its length, NULL at the end,
- * so that a pass that needs no order (a count, a first match) is a loop over arrays: no call for each entry. A run is read through one block in cxt. The log is not changed between
- * begin and end.
- */
-typedef struct SiftTombEach
-{
-	const SiftTombLog *t;
-	uint32		arrays;			/* of the main and the recent array, those given */
-	uint32		run;
-	SiftSortRunCur cur;
-} SiftTombEach;
-extern void sift_tomb_each_begin(SiftTombEach *e, const SiftTombLog *t, MemoryContext cxt);
-extern const SiftTomb *sift_tomb_each_next(SiftTombEach *e, uint32 *n);
-extern void sift_tomb_each_end(SiftTombEach *e);
-/*
- * The entries of one key, one at a time, in no order across the sources (each run oldest first, then the arrays): nothing is copied, so the memory of the walk is one block
- * of a run in cxt whatever the number of entries. The entry is valid until the next call; the log is not changed between begin and end.
- */
-typedef struct SiftTombKeyWalk
-{
-	const SiftTombLog *t;
-	uint64		key;
-	uint32		stage;			/* a run each below spilled.nruns, then the main array, then the recent one */
-	SiftSortRunCur cur;
-	const SiftTomb *arr;
-	uint32		n;
-} SiftTombKeyWalk;
-extern void sift_tomb_key_begin(SiftTombKeyWalk *w, const SiftTombLog *t, uint64 key, MemoryContext cxt);
-extern const SiftTomb *sift_tomb_key_next(SiftTombKeyWalk *w);
-extern void sift_tomb_key_end(SiftTombKeyWalk *w);
 #define sift_tomb_hot_pred ((bool (*)(const SiftTombLog *t, uint64 key, uint64 *pred)) sift_vtbl_f1_host_pg[104])
 static inline const uint64 *
 sift_tomb_hot_roots(const SiftTombLog *t, const uint64 *tag, int n, uint64 *out)

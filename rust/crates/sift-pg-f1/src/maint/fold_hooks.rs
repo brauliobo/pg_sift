@@ -9,7 +9,7 @@ use crate::col::pg_prim::{
     sift_host_pg_mcxt_reset,
 };
 use crate::common::host_out;
-use crate::dml::tomb_dv::{sift_dv_decode, sift_dv_head_rows};
+use crate::dml::tomb_dv::sift_dv_decode;
 use crate::leaf::helpers::{CpgDirRead, cpg_dir_read};
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{sift_r3_dir_segs, sift_r3_mem_assert_within, sift_r3_mem_init_sub};
@@ -21,6 +21,7 @@ use crate::seg::SiftColSegmentC;
 use crate::seg::core_exports::{sift_rs_col_dir_read, sift_rs_cseg_close, sift_rs_cseg_open};
 use crate::seg::maint_exports::sift_rs_cseg_clear_keys;
 use crate::table::col::gorder::StringInfoDataC;
+use crate::tomb::iter::{TombEach, TombWalk};
 use crate::track::SiftTombC;
 use crate::track::{SIFT_XID_ABORTED, SIFT_XID_COMMITTED};
 use crate::wbuf::lookup::sift_rs_cwbuf_bulkdelete;
@@ -28,27 +29,16 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_f1_col::fold_marks::LogMark;
+use sift_f1_col::fold_marks::{LogMark, LogMarks};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
-const SIFT_TOMB_DVEC: u16 = 6;
 const B2_SEG_TOMB: u8 = 4;
 #[repr(C)]
-struct FoldMarks {
-    ordered: bool,
-    walk: [u64; 32],
-    each: [u64; 32],
-    a: *const SiftTombC,
-    n: u32,
-    i: u32,
-}
-// `marks` must stay at offset 0: `sift_r3_marks_next` casts `*mut Fold` to `*mut FoldMarks`.
-#[repr(C)]
 struct Fold {
-    marks: FoldMarks,
+    walk: Option<TombWalk>,
     cxt: *mut HostMemCtx,
     index: *mut HostRel,
     heap: *mut HostRel,
@@ -75,77 +65,28 @@ pub(crate) unsafe fn fold_dead_cb_rs(tid: &CItemPointerData, arg: *mut c_void) -
 pub(crate) unsafe fn sift_r3_fold_committed(xid: u32) -> bool {
     unsafe { sift_cpg_xid_state(xid) == SIFT_XID_COMMITTED as i32 }
 }
-pub(crate) unsafe fn sift_r3_marks_next(marks: *mut c_void, out: &mut [LogMark]) -> Result<usize, SiftError> {
-    unsafe {
-        let m = &mut *marks.cast::<FoldMarks>();
-        let mut n = 0usize;
-        for slot in out.iter_mut() {
-            let t: *const SiftTombC = if m.ordered {
-                let p = core::ptr::with_exposed_provenance::<SiftTombC>(pg::run(|eb| {
-                    pg::raw::tomb_walk_next((&raw mut m.walk).cast(), eb)
-                })? as usize);
-                if p.is_null() {
-                    break;
-                }
-                p
-            } else {
-                if m.i == m.n {
-                    m.i = 0;
-                    let c = pg::run(|eb| pg::raw::tomb_each_next((&raw mut m.each).cast(), eb))?;
-                    m.a = c.0.cast();
-                    m.n = c.1 as u32;
-                    if m.a.is_null() {
-                        m.n = 0;
-                        break;
-                    }
-                }
-                let p = m.a.add(m.i as usize);
-                m.i += 1;
-                p
-            };
-            let tr = &*t;
-            let rows = if !m.ordered && tr.kind == SIFT_TOMB_DVEC { sift_dv_head_rows(t.cast()) } else { 0 };
-            *slot = LogMark { key: tr.key, xid: tr.xid, rows, kind: tr.kind };
-            n += 1;
-        }
-        Ok(n)
-    }
-}
-unsafe fn marks_each_new(log: *mut sift_abi::HostF1Log) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let m = Box::into_raw(Box::new(FoldMarks {
-            ordered: false,
-            walk: [0; 32],
-            each: [0; 32],
-            a: ptr::null(),
-            n: 0,
-            i: 0,
-        }));
-        let each_ptr = ptr::from_mut(&mut (&mut *m).each).cast();
-        if let Err(e) = pg::run(|eb| pg::raw::tomb_each_begin(each_ptr, log, eb)) {
-            sift_pg_base::guard::drop_raw_box(m);
-            return Err(e);
-        }
-        Ok(m.cast())
-    }
-}
-pub(crate) unsafe fn sift_r3_dv_fold_marks(log_p: *mut sift_abi::HostF1Log) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        let mut ch = crate::track::SiftTombChanC::default();
-        let q = pg::dvecs(log_p, (&raw mut ch).cast());
-        if q.0 == 0 || pg::recovery_in_progress() != 0 {
-            return Ok(ptr::null_mut());
-        }
-        marks_each_new(log_p)
-    }
-}
-pub(crate) unsafe fn sift_r3_marks_end(marks: *mut c_void) -> Result<(), SiftError> {
-    unsafe {
-        let Some(m) = sift_pg_base::guard::take_raw_box(marks.cast::<FoldMarks>()) else {
-            return Ok(());
+/// Reads the next marks in key order.
+pub(crate) unsafe fn sift_r3_fold_next_marks(st_p: *mut c_void, out: &mut [LogMark]) -> Result<usize, SiftError> {
+    let Some(walk) = (unsafe { &mut (*st_p.cast::<Fold>()).walk }) else {
+        return Ok(0);
+    };
+    for (n, slot) in out.iter_mut().enumerate() {
+        let Some(t) = walk.next_entry()? else {
+            return Ok(n);
         };
-        pg::run(|eb| pg::raw::tomb_each_end((&raw const m.each).cast(), eb))
+        *slot = LogMark { key: t.key, xid: t.xid, rows: 0, kind: t.kind };
     }
+    Ok(out.len())
+}
+pub(crate) unsafe fn sift_r3_dv_fold_marks(
+    log_p: *mut sift_abi::HostF1Log,
+) -> Result<Option<LogMarks<TombEach>>, SiftError> {
+    let mut ch = crate::track::SiftTombChanC::default();
+    if unsafe { pg::dvecs(log_p, (&raw mut ch).cast()).0 == 0 || pg::recovery_in_progress() != 0 } {
+        return Ok(None);
+    }
+    // SAFETY: the fold changes the log only after it has read the marks.
+    Ok(Some(LogMarks::new(unsafe { TombEach::new(log_p.cast()) }?)))
 }
 pub(crate) unsafe fn sift_r3_fold_begin(
     index: *mut HostRel,
@@ -186,7 +127,7 @@ pub(crate) unsafe fn sift_r3_fold_begin(
         })?;
         let nblocks = host_out(0u32, |o, eb| sift_cpg_rel_nblocks(heap, o, eb))?;
         let f = Box::into_raw(Box::new(Fold {
-            marks: FoldMarks { ordered: true, walk: [0; 32], each: [0; 32], a: ptr::null(), n: 0, i: 0 },
+            walk: None,
             cxt,
             index,
             heap,
@@ -202,7 +143,7 @@ pub(crate) unsafe fn sift_r3_fold_begin(
         }));
         let fr = &mut *f;
         host_result!(sift_r3_mem_init_sub(&raw mut fr.mt, c"col_fold_keys".as_ptr(), cxt, budget,))?;
-        pg::run(|eb| pg::raw::tomb_walk_begin((&raw mut fr.marks.walk).cast(), log, eb))?;
+        fr.walk = Some(TombWalk::new(log.cast())?);
         Ok(Some((f.cast(), hzc as u32, c_val, sp_val)))
     }
 }
@@ -261,7 +202,7 @@ pub(crate) unsafe fn sift_r3_fold_unspill(st_p: *mut c_void, n: u32) -> Result<(
 pub(crate) unsafe fn sift_r3_fold_walked(st_p: *mut c_void, newest: u32) -> Result<(), SiftError> {
     unsafe {
         let f = &mut *st_p.cast::<Fold>();
-        pg::run(|eb| pg::raw::tomb_walk_end((&raw mut f.marks.walk).cast(), eb))?;
+        f.walk = None;
         if f.buf != 0 {
             let _ = pg::run(|eb| pg::raw::maint_release_buffer(f.buf, eb));
             f.buf = 0;
@@ -397,10 +338,12 @@ pub(crate) unsafe fn sift_r3_fold_due_probe(
         Ok((log, 2, q.3, q.4, rsum, pc?))
     }
 }
-pub(crate) unsafe fn sift_r3_fold_due_marks(log_p: *mut sift_abi::HostF1Log) -> Result<(*mut c_void, u32), SiftError> {
+pub(crate) unsafe fn sift_r3_fold_due_marks(
+    log_p: *mut sift_abi::HostF1Log,
+) -> Result<(LogMarks<TombEach>, u32), SiftError> {
     unsafe {
         let hzc = pg::run(|eb| pg::raw::get_oldest_non_removable_transaction_id(eb))?;
-        Ok((marks_each_new(log_p)?, hzc as u32))
+        Ok((LogMarks::new(TombEach::new(log_p.cast())?), hzc as u32))
     }
 }
 pub(crate) unsafe fn sift_r3_fold_due_set(log_p: *mut sift_abi::HostF1Log, foldable: u64, foldable_dv: u64, due: bool) {

@@ -1,7 +1,6 @@
 //! The states of the open tables of Format 1 in this backend.
 use crate::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE};
 use crate::dml::c_prims::{dir_off, mcxt_delete, mcxt_reg_cb, ptr_at, rel_off, wr_at};
-use crate::dml::common::REL_TGT_BLK;
 use crate::dml::gcache::sift_rs_f1_gcache_drop;
 use crate::dml::gscan_exec::fetch_trim_rs;
 use crate::dml::table::{
@@ -91,7 +90,7 @@ fn new_state(relid: u32, relnumber: u32) -> Result<(*mut HostTableState, *mut Ho
         wr_at::<u32>(st, rel_off::RELID, relid);
         wr_at::<u32>(st, rel_off::RELNUMBER, relnumber);
         wr_at(st, rel_off::CXT, cxt);
-        wr_at::<u32>(st, REL_TGT_BLK, INVALID_BLOCK_NUMBER);
+        wr_at::<u32>(st, rel_off::TGT_BLK, INVALID_BLOCK_NUMBER);
         wr_at(st, rel_off::DIR, dir);
         host::tomb_init(ptr_at(st, rel_off::TOMB).cast(), cxt, ptr_at(st, rel_off::DIR).cast())?;
         wr_at::<bool>(st, REL_TOMB_SPILL, true);

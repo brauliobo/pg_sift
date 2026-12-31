@@ -1,8 +1,9 @@
+use sift_abi::ffi::CSiftTomb;
 use sift_f1_col::fold_marks::{
-    FROZEN_XID, FoldHost, FoldKeys, LogMark, MarkSource, count_foldable, dedup_sorted, fold_pays, fold_price,
-    newest_record_xid,
+    EntrySlices, FROZEN_XID, FoldHost, FoldKeys, LogMark, LogMarks, MarkSource, count_foldable, dedup_sorted,
+    fold_pays, fold_price, newest_record_xid,
 };
-use sift_f1_store::tomb::SiftTombKind;
+use sift_f1_store::tomb::{SiftTomb, SiftTombKind, dv_encode};
 use sift_host::SiftError;
 
 const HORIZON: u32 = 1000;
@@ -153,4 +154,45 @@ fn a_fold_pays_at_half_its_price() {
     assert!(fold_pays((price / 2.0).ceil() as u64, 10, 5, 1000));
     assert!(!fold_pays((price / 2.0) as u64 - 1, 10, 5, 1000));
     assert_eq!(fold_price(0, 0, 1000), fold_price(1, 0, 1000));
+}
+
+struct Slices(std::vec::IntoIter<Vec<CSiftTomb>>, Vec<CSiftTomb>);
+
+impl EntrySlices for Slices {
+    fn next_slice(&mut self) -> Result<&[CSiftTomb], SiftError> {
+        self.1 = self.0.next().unwrap_or_default();
+        Ok(&self.1)
+    }
+}
+
+#[test]
+fn a_deletion_record_keeps_its_row_count_when_its_entries_are_read_in_two_slices() {
+    let c = |t: SiftTomb| CSiftTomb {
+        key: t.key,
+        xid: t.xid,
+        cid: t.cid,
+        succ: t.succ,
+        kind: t.kind,
+        flags: t.flags,
+        seq: t.seq,
+    };
+    let row = CSiftTomb { key: 9, xid: 50, kind: SiftTombKind::Delete as u16, ..CSiftTomb::default() };
+    let record = dv_encode(3, 1, 70, 0, &[2, 5, 11]).unwrap();
+    let entries: Vec<CSiftTomb> = [row].into_iter().chain(record.into_iter().map(c)).chain([row]).collect();
+    for split in 1..entries.len() {
+        let (first, second) = entries.split_at(split);
+        let mut marks = LogMarks::new(Slices(vec![first.to_vec(), second.to_vec()].into_iter(), Vec::new()));
+        let mut seen = Vec::new();
+        let mut batch = [LogMark::default(); 2];
+        loop {
+            let n = marks.marks(&mut batch).unwrap();
+            if n == 0 {
+                break;
+            }
+            seen.extend_from_slice(&batch[..n]);
+        }
+        let rows: Vec<u32> = seen.iter().map(|mark| mark.rows).collect();
+        assert_eq!(seen.len(), entries.len());
+        assert_eq!((rows[1], rows.iter().sum::<u32>()), (3, 3), "split at {split}");
+    }
 }

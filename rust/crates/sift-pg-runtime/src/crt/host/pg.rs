@@ -3,8 +3,8 @@ use crate::crt::errctx_extlock::CCheckStepFn;
 use core::ffi::c_char;
 use sift_abi::handles::{
     ArrayType, BackgroundWorker, BufferAccessStrategyData, BufferUsage, BulkWriteState, LOCKTAG, LockData,
-    MaintainResult, PGIOAlignedBlock, ParallelContext, PartRow, PlanState, Query, ResourceOwnerData, ReturnSetInfo,
-    SiftApiRel, SiftApiSpace, SiftArgState, SiftBoundValue, SiftCacheKind, SiftCheck, SiftCombHdr, SiftCombQueue,
+    MaintainResult, PGIOAlignedBlock, ParallelContext, PartRow, PlanState, Query, ReturnSetInfo, SiftApiRel,
+    SiftApiSpace, SiftArgState, SiftBoundValue, SiftCacheKind, SiftCheck, SiftCombHdr, SiftCombQueue,
     SiftCrtDsaAttachReq, SiftDependEdge, SiftDependScan, SiftDirSnapshot, SiftExtentList, SiftFacetRecheck,
     SiftMaintClaim, SiftMetaLeaseSlot, SiftMetaReads, SiftOwnerSql, SiftParBarrier, SiftPhaseInputs, SiftRefusalNote,
     SiftResource, SiftShmDHashCtrl, SiftStoreSchema, StatusRow, TBMPrivateIterator, TIDBitmap, TableScanDescData,
@@ -142,14 +142,12 @@ pub(crate) unsafe fn sift_crt_pg_arg_ptr<T>(p0: *const sift_abi::HostCallInfo, i
 }
 pg_actions! {
     sift_crt_pg_evict_all(p0: *mut SiftCacheKind);
-    sift_crt_pg_seek_block(p0: *mut sift_abi::HostBufFile, i1: i64);
     sift_crt_pg_put_values(p0: *mut ReturnSetInfo, p1: *mut u64, p2: *mut bool);
     sift_crt_pg_open_group(p0: *mut PgExplainState, p1: *mut core::ffi::c_char, p2: *mut core::ffi::c_char, u0: u64);
     sift_crt_pg_close_group(p0: *mut PgExplainState, p1: *mut core::ffi::c_char, p2: *mut core::ffi::c_char, u0: u64);
     sift_crt_pg_phase_total(p0: *mut sift_abi::HostRel, p1: *mut core::ffi::c_char, p2: *mut SiftBoundValue);
     sift_crt_pg_test_wait(i1: i64);
     sift_crt_pg_gate_verify();
-    sift_crt_pg_run_phase(i1: i64);
     sift_crt_pg_disk_limit(u0: u64);
     sift_crt_pg_notice(p0: *mut core::ffi::c_char);
     sift_crt_pg_read_page(index: *mut HostRel, dst: *mut u8, block: u32, gen_id: u64, kind: i32, used: *mut u32);
@@ -275,11 +273,9 @@ pg_ret_actions! {
     sift_crt_pg_qual_array(p0: *mut PgNode, p1: *mut sift_abi::PgNode, p2: *mut sift_abi::PgNode);
 }
 pg_ptr_actions! {
-    sift_crt_pg_resize_huge(p0: *mut sift_abi::HostMemCtx, p1: *mut u8, u0: u64) -> *mut u8;
     sift_crt_pg_create_generation(p0: *mut HostMemCtx, p1: *mut core::ffi::c_char) -> *mut HostMemCtx;
     sift_crt_pg_create_cache_root() -> *mut HostMemCtx;
     sift_crt_pg_create_slab(u0: u64, out_u1: *mut u64) -> *mut HostMemCtx;
-    sift_crt_pg_enter_owner(p0: *mut *mut ResourceOwnerData) -> *mut ResourceOwnerData;
     sift_crt_pg_quote_ident(p0: *mut sift_abi::HostRel) -> *mut c_char;
     sift_crt_pg_progress_open(u0: u64, inputs: *mut u8) -> *mut HostRel;
     sift_crt_pg_alloc_local() -> *mut u8;

@@ -268,6 +268,12 @@ AT(RelFileLocatorBackend, locator, 0)
 AT(RelFileLocatorBackend, backend, 12)
 SIZE(FullTransactionId, 8)
 AT(FullTransactionId, value, 0)
+SIZE(ResourceOwnerDesc, 32)
+AT(ResourceOwnerDesc, name, 0)
+AT(ResourceOwnerDesc, release_phase, 8)
+AT(ResourceOwnerDesc, release_priority, 12)
+AT(ResourceOwnerDesc, ReleaseResource, 16)
+AT(ResourceOwnerDesc, DebugPrint, 24)
 SIZE(PrefetchBufferResult, 8)
 AT(PrefetchBufferResult, recent_buffer, 0)
 AT(PrefetchBufferResult, initiated_io, 4)
@@ -2728,6 +2734,7 @@ VALUE(UNIQUE_CHECK_NO, 0)
 VALUE(UNIQUE_CHECK_YES, 1)
 VALUE(UNIQUE_CHECK_PARTIAL, 2)
 VALUE(UNIQUE_CHECK_EXISTING, 3)
+VALUE(RESOURCE_RELEASE_BEFORE_LOCKS, 1)
 VALUE(BAS_BULKREAD, 1)
 VALUE(BAS_VACUUM, 3)
 VALUE(RBM_NORMAL, 0)
@@ -3423,6 +3430,9 @@ VALUE(REG_PREFIX, -1)
 #endif
 #ifdef REG_UBACKREF
 VALUE(REG_UBACKREF, 1)
+#endif
+#ifdef RELEASE_PRIO_FIRST
+VALUE(RELEASE_PRIO_FIRST, 1)
 #endif
 #ifdef RELKIND_FOREIGN_TABLE
 VALUE(RELKIND_FOREIGN_TABLE, 102)

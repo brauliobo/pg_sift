@@ -205,16 +205,8 @@ unsafe extern "C" {
         out_u2: *mut u64,
         eb: ErrorBuf,
     ) -> Status;
-    pub fn sift_cm_test_walk_begin(p1: Handle, log: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_walk_end(p1: Handle, eb: ErrorBuf) -> Status;
-    pub fn sift_cm_test_walk_next(
-        p1: Handle,
-        buf: Handle,
-        p4: Handle,
-        out_p3: *mut Handle,
-        out_u0: *mut u64,
-        eb: ErrorBuf,
-    ) -> Status;
+    pub fn sift_cm_test_walk_end(walk: Handle, eb: ErrorBuf) -> Status;
+    pub fn sift_cm_test_walk_next(log: Handle, walk: *mut Handle, rec: Handle, n: *mut u64, eb: ErrorBuf) -> Status;
 }
 #[repr(C)]
 pub struct CmTestTombInfo {

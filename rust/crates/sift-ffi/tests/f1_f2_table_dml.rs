@@ -19,7 +19,7 @@ use sift_f1_store::tomb::SiftTombKind;
 use sift_pg_f1::dml::store_ks::{CSiftDirPart, sift_rs_f1_dirchain_parts};
 use sift_pg_f1::dml::tomb_dv::{
     CSiftDvDesc, CSiftDvRec, CSiftTomb, SiftDvEncodeArgs, sift_dv_count, sift_dv_decode, sift_dv_encode,
-    sift_dv_head_rows, sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows, sift_dv_slots_of,
+    sift_dv_or_bits, sift_dv_rekey_slots, sift_dv_rows, sift_dv_slots_of,
 };
 use sift_rs::f2::lock_vm_vac::{CSiftPartDesc, sift_rs_vm_words_mark, sift_vac_order_chunks};
 
@@ -155,7 +155,6 @@ fn f1_tomb_dvec_roundtrip_and_bounds() {
     let sl = unsafe { sift_dv_slots_of(out, nout) };
     assert_eq!(sl, nout);
     // SAFETY: `out` has at least 2 slots.
-    assert_eq!(unsafe { sift_dv_head_rows(out) }, rows.len() as u32);
 
     // SAFETY: rekey to generation 99, part 11.
     unsafe { sift_dv_rekey_slots(out, nout, 99, 11) };

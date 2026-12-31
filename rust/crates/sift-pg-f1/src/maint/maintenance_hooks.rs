@@ -33,7 +33,8 @@ pub(super) use crate::store::eng::SIFT_SEG_XPENDING;
 pub(super) use crate::store::host::SIFT_TOMB_LOCK_BLKNO;
 use crate::table::col::api::SiftColSchema;
 use crate::table::col::gorder::StringInfoDataC;
-use crate::track::SiftTombC;
+use crate::tomb::iter::TombWalk;
+use crate::tomb::tomb::CSiftTomb;
 use crate::track::track::{sift_rs_col_track_rearm, sift_rs_col_track_rearmable};
 pub(super) use crate::track::{SIFT_TOMB_DELETE, SIFT_XID_ABORTED, SIFT_XID_COMMITTED};
 use crate::wbuf::stream::SiftCWbufStreamC;
@@ -45,9 +46,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_core::sys::root::extent::SiftExtent;
 use std::ffi::{CString, c_char, c_int, c_void};
 pub(super) const B2_SEG_ROOTS: u16 = 0x0004;
-pub(super) const B2_TOMB_CAP: usize = 254;
 pub(super) const SIFT_DV_REC_BYTES: usize = 8192;
-pub(super) const SIFT_TOMB_WALK_BYTES: usize = 256;
 pub(super) const B2_DIR_WIDE_MAX: usize = 32_768;
 #[repr(C)]
 pub(crate) struct DirMutArg {
@@ -99,10 +98,9 @@ pub(super) struct DvWalkState {
     pub(crate) index: *mut HostRel,
     pub(crate) log: *mut sift_abi::HostF1Log,
     pub(crate) st: *mut DvSettleC,
-    pub(crate) walk: [u64; SIFT_TOMB_WALK_BYTES / 8],
-    pub(crate) buf: [SiftTombC; B2_TOMB_CAP],
-    pub(crate) cur: *mut SiftTombC,
-    pub(crate) cur_n: u32,
+    pub(crate) walk: TombWalk,
+    /// The record that `dv_walk_next` returned last.
+    pub(crate) cur: Vec<CSiftTomb>,
     pub(crate) hz: u32,
 }
 pub(crate) struct Adopt {

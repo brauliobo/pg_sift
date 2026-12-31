@@ -49,7 +49,6 @@ pub(crate) struct ColDvOvC {
     pub(crate) src: *mut SiftColSourceC,
     pub(crate) mt: SiftMemTrackerC,
     pub(crate) cx: *mut HostMemCtx,
-    pub(crate) walk_cx: *mut HostMemCtx,
     pub(crate) rec: *mut CSiftDvRec,
     pub(crate) scratch: *mut u64,
     pub(crate) cur_gen: u64,
@@ -69,7 +68,6 @@ pub(crate) struct ExactCtxC {
 pub(crate) use crate::dml::tomb_dv::sift_dv_or_bits;
 pub(crate) use crate::host::sift_col_marks_note;
 pub(crate) use crate::seg::core::sift_cseg_unit_of_sb;
-pub(crate) use crate::tomb::iter::sift_tomb_key_end;
 unsafe extern "C" {
     static sift_cpu: [u8; 8];
     static sift_test_no_roots: bool;

@@ -25,13 +25,6 @@ unsafe extern "C" {
     pub fn bms_free(a: *mut PgBitmapset);
     pub fn GetTopTransactionIdIfAny() -> u32;
     pub fn heap_free_minimal_tuple(mtup: *mut sift_abi::handles::MinimalTupleData);
-    pub fn ResourceOwnerRelease(
-        owner: *mut sift_abi::handles::ResourceOwnerData,
-        phase: c_int,
-        is_commit: bool,
-        is_top_level: bool,
-    );
-    pub fn ResourceOwnerDelete(owner: *mut sift_abi::handles::ResourceOwnerData);
     pub fn BufFileClose(file: *mut sift_abi::HostBufFile);
     pub fn BufferGetBlockNumber(buf: i32) -> u32;
     pub fn sift_in_vacuum() -> bool;

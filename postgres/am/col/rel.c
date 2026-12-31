@@ -542,14 +542,7 @@ SIFT_PG_LEAF(sift_root_pg_cache,
 		else if ((*arg_b2))
 			sift_scope_floor_get((*arg_p2), s, (*arg_p1));
 	} else if (k == 7) {
-		int32		m = arg_i322;
-		if (m <= 2)
-			(m == 0 ? sift_tomb_key_begin((*arg_p0), (*arg_p1), SIFT_TOMB_KEYS_KEY, CurrentMemoryContext) : m == 1 ? (void) ((*arg_p1) = (void *) sift_tomb_key_next((*arg_p0))) : sift_tomb_key_end((*arg_p0)));
-		else if (m <= 5)
-			(m == 3 ? sift_tomb_each_begin((*arg_p0), (*arg_p1), CurrentMemoryContext) : m == 4 ? (void) ((*arg_p1) = (void *) sift_tomb_each_next((*arg_p0), &(*arg_u320))) : sift_tomb_each_end((*arg_p0)));
-		else if (m <= 8)
-			(m == 6 ? sift_tomb_walk_begin((*arg_p0), (*arg_p1)) : m == 7 ? (void) ((*arg_p2) = sift_tomb_walk_next_rec((*arg_p0), (*arg_p1), &(*arg_u320))) : sift_tomb_walk_end((*arg_p0)));
-		else if (m == 9) {
+		if ((*arg_b0)) {
 			DropCbCtx	d = {(IndexBulkDeleteCallback) (*arg_p2), (*arg_p3), arg_p4};
 			(void) sift_tomb_rewrite_dv((*arg_p0), (*arg_p1), f1a3_drop_keep, f1a3_drop_dv, &d);
 		} else

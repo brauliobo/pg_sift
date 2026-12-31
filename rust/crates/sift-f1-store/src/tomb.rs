@@ -79,6 +79,12 @@ pub struct SiftTomb {
     pub seq: u32,
 }
 
+impl From<sift_abi::ffi::CSiftTomb> for SiftTomb {
+    fn from(t: sift_abi::ffi::CSiftTomb) -> Self {
+        Self { key: t.key, xid: t.xid, cid: t.cid, succ: t.succ, kind: t.kind, flags: t.flags, seq: t.seq }
+    }
+}
+
 impl SiftTomb {
     /// Reads the 16-byte payload carried in `(xid, cid, succ)` by `DVEC_BODY` slots.
     pub fn body_payload(&self) -> [u8; SIFT_DV_SLOT_BYTES] {

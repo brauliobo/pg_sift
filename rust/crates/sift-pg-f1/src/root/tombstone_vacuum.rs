@@ -1,5 +1,6 @@
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SiftConnStampC};
 use crate::abi::pg_req::{RootCache, RootDescriptor, RootOptions, RootPage};
+use crate::conn::pg::io::SIFT_TOMB_KEYS_KEY;
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::root::am::stmt_cid_impl;
 use crate::root::pg_callbacks::{
@@ -8,12 +9,14 @@ use crate::root::pg_callbacks::{
 use crate::root::rowkey::{row_key_notnull_impl, row_key_unique_impl};
 use crate::root::supersede::{SupPrepC, is_speculative_impl, tomb_hold_impl};
 use crate::root::tomblog::{SiftTombChanC, drop_keep_entry_impl, fold_stamp_horizon_impl, should_freeze_chan_impl};
+use crate::tomb::iter::{TombEach, TombKeyWalk, TombWalk};
 use crate::track::{INVALID_OID, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::xid::xid_precedes;
+use sift_f1_col::fold_marks::EntrySlices;
 use sift_host::SiftError;
-use sift_maint::tomb::{SIFT_TOMB_CAP, SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
+use sift_maint::tomb::{SIFT_TOMB_DVEC, SIFT_TOMB_DVEC_BODY};
 use sift_pg_base::pg_leaf;
 pub(super) struct VacDropCtx {
     pub frozen: u32,
@@ -145,27 +148,12 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         let (keys_cover, lineage, trim, dvecs) = (r_l.b0, r_l.u64s_0, r_l.u32s_0, r_l.u32s_2);
         let aged = journal_horizon_rs(index, keys_cover, lineage, frozen)?;
         if keys_cover && lineage != 0 {
-            let mut wbuf = [0u64; 32];
-            let mut r_kb = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 0, p0: wbuf.as_mut_ptr(), p1: log);
-            r_kb.try_call()?;
+            let mut walk = TombKeyWalk::new(log.cast(), SIFT_TOMB_KEYS_KEY)?;
             let mut old = false;
-            let scan_res = (|| -> Result<(), SiftError> {
-                while !old {
-                    let r_kn = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 1, p0: wbuf.as_mut_ptr()).try_run()?;
-                    if r_kn.p1.is_null() {
-                        break;
-                    }
-                    let rec = &*(r_kn.p1.cast::<SiftTombC>());
-                    if (rec.kind == u16::from(SIFT_TOMB_KEYCHG) || rec.kind == u16::from(SIFT_TOMB_KEYADD))
-                        && xid_precedes(rec.xid, aged)
-                    {
-                        old = true;
-                    }
-                }
-                Ok(())
-            })();
-            let _ = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 2, p0: wbuf.as_mut_ptr()).try_call();
-            scan_res?;
+            while !old && let Some(rec) = walk.next_entry()? {
+                old = (rec.kind == u16::from(SIFT_TOMB_KEYCHG) || rec.kind == u16::from(SIFT_TOMB_KEYADD))
+                    && xid_precedes(rec.xid, aged);
+            }
             if old {
                 let new_trim = if trim < 3 || xid_precedes(trim, aged) { aged } else { trim };
 
@@ -182,67 +170,48 @@ pub(crate) unsafe fn tl_vacuum_exec_rs(
         };
         let mut d = VacDropCtx { frozen, aged, settle, changed: 0 };
         let body_res = (|| -> Result<(), SiftError> {
-            let mut ebuf = [0u64; 32];
-            begin_vacuum_scan(log, &mut ebuf, 3)?;
-            let each_res = (|| -> Result<(), SiftError> {
-                while d.changed == 0 {
-                    let r_en = next_vacuum_batch(&mut ebuf)?;
-                    if r_en.p1.is_null() {
+            let mut each = TombEach::new(log.cast())?;
+            while d.changed == 0 {
+                let arr = each.next_slice()?;
+                if arr.is_empty() {
+                    break;
+                }
+                for item in arr {
+                    if d.changed != 0 {
                         break;
                     }
-                    let arr = {
-                        let ptr: *const SiftTombC = r_en.p1.cast();
-                        crate::guard::opt_slice(ptr, r_en.u32s_0 as usize)
+                    let mut t = *item;
+                    let removed = if !cb.is_null()
+                        && t.kind != u16::from(SIFT_TOMB_DVEC)
+                        && t.kind != u16::from(SIFT_TOMB_DVEC_BODY)
+                        && t.kind != u16::from(SIFT_TOMB_KEYCHG)
+                        && t.kind != u16::from(SIFT_TOMB_KEYADD)
+                    {
+                        let r_cb =
+                            pg_leaf!(RootCache; i32s_0: 8, i32s_2: 6, p0: cb.cast_mut(), p1: cb_state, u64s_0: t.key)
+                                .try_run()?;
+                        r_cb.b0
+                    } else {
+                        false
                     };
-                    for item in arr {
-                        if d.changed != 0 {
-                            break;
-                        }
-                        let mut t = *item;
-                        let removed = if !cb.is_null()
-                            && t.kind != u16::from(SIFT_TOMB_DVEC)
-                            && t.kind != u16::from(SIFT_TOMB_DVEC_BODY)
-                            && t.kind != u16::from(SIFT_TOMB_KEYCHG)
-                            && t.kind != u16::from(SIFT_TOMB_KEYADD)
-                        {
-                            let r_cb = pg_leaf!(RootCache; i32s_0: 8, i32s_2: 6, p0: cb.cast_mut(), p1: cb_state, u64s_0: t.key).try_run()?;
-                            r_cb.b0
-                        } else {
-                            false
-                        };
-                        let _ = drop_keep_entry_impl(&mut t, d.frozen, d.aged, removed, &mut d.changed);
+                    let _ = drop_keep_entry_impl((&raw mut t).cast(), d.frozen, d.aged, removed, &mut d.changed);
+                }
+            }
+            drop(each);
+            if d.changed == 0 && dvecs > 0 {
+                let mut walk = TombWalk::new(log.cast())?;
+                while d.changed == 0 {
+                    let record = walk.next_record()?;
+                    if record.is_empty() {
+                        break;
+                    }
+                    if record.len() > 1 {
+                        drop_dv_cb_rs(&raw mut d, record.as_mut_ptr().cast(), record.len() as u32)?;
                     }
                 }
-                Ok(())
-            })();
-            let _ = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 5, p0: ebuf.as_mut_ptr()).try_call();
-            each_res?;
-            if d.changed == 0 && dvecs > 0 {
-                let mut wbuf = [0u64; 32];
-                let mut rbuf = [SiftTombC::default(); SIFT_TOMB_CAP];
-                begin_vacuum_scan(log, &mut wbuf, 6)?;
-                let walk_res = (|| -> Result<(), SiftError> {
-                    while d.changed == 0 {
-                        let r_wn =
-                            pg_leaf!(RootCache; i32s_0: 7, i32s_2: 7, p0: wbuf.as_mut_ptr(), p1: rbuf.as_mut_ptr())
-                                .try_run()?;
-                        if r_wn.p2.is_null() {
-                            break;
-                        }
-                        if r_wn.u32s_0 > 1 {
-                            let _ = drop_dv_cb_rs((&raw mut d).cast(), r_wn.p2, r_wn.u32s_0)?;
-                        }
-                    }
-                    Ok(())
-                })();
-                let mut r_we = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 8, p0: wbuf.as_mut_ptr());
-
-                let _ = r_we.try_call();
-
-                walk_res?;
             }
             if d.changed != 0 {
-                let _r_rw = pg_leaf!(RootCache; i32s_0: 7, i32s_2: 9, p0: index, p1: log, p2: cb.cast_mut(), p3: cb_state, p4: (&raw mut d)).try_run()?;
+                let _r_rw = pg_leaf!(RootCache; i32s_0: 7, b0: true, p0: index, p1: log, p2: cb.cast_mut(), p3: cb_state, p4: (&raw mut d)).try_run()?;
             }
             Ok(())
         })();
@@ -497,11 +466,3 @@ pub(crate) unsafe fn sup_probe_rs(
     }
 }
 pub(crate) use super::rowkey_checks::{DeadKeysReq, dead_keys_write_rs, rk_add_point_tid_rs, rk_check_column_rs};
-unsafe fn begin_vacuum_scan(log: *mut c_void, ebuf: &mut [u64; 32], op: i32) -> Result<(), SiftError> {
-    let mut r_eb = pg_leaf!(RootCache; i32s_0: 7, i32s_2: op, p0: ebuf.as_mut_ptr(), p1: log);
-    unsafe { r_eb.try_call() }
-}
-fn next_vacuum_batch(buf: &mut [u64; 32]) -> Result<RootCache, SiftError> {
-    let batch = unsafe { pg_leaf!(RootCache; i32s_0: 7, i32s_2: 4, p0: buf.as_mut_ptr()).try_run()? };
-    Ok(batch)
-}

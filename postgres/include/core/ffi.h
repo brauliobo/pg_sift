@@ -153,7 +153,7 @@ enum
 };
 extern ErrorData *sift_run_in_subxact(SiftSubxactFn fn, void *arg, MemoryContext run_cx, MemoryContext err_cx, int flags);
 extern void sift_subxact_warn_free(ErrorData *e, const char *fmt, ...) pg_attribute_printf(2, 3);
-#define sift_subxact_must_rethrow ((bool (*)(const ErrorData *e)) sift_vtbl_runtime_host_pg[112])
+#define sift_subxact_must_rethrow ((bool (*)(const ErrorData *e)) sift_vtbl_runtime_host_pg[111])
 extern void sift_subxact_rethrow(ErrorData *e) __attribute__((noreturn));
 typedef enum SiftWait
 {
@@ -166,7 +166,7 @@ typedef enum SiftWait
 	SIFT_WAIT_TAIL_LOCK,		/* SiftTailShrinkLock: the cut of the free end of a file waits between two tries for the lock of its relation */
 	SIFT_WAIT_COUNT
 } SiftWait;
-#define sift_wait_event ((uint32 (*)(SiftWait w)) sift_vtbl_runtime_host_pg[113])
+#define sift_wait_event ((uint32 (*)(SiftWait w)) sift_vtbl_runtime_host_pg[112])
 extern void sift_wait(SiftWait w, long ms);
 #define SIFT_RETRY_TRIES sift_limit(retry_tries, 64)
 static __attribute__((cold, noreturn)) inline void
@@ -201,17 +201,6 @@ extern void sift_horizon_vacuum_read_end_lockrel(LockRelId lock_rel);
 #define sift_horizon_read_guard ((bool (*)(Relation index)) sift_vtbl_runtime_crt_host[43])
 #define sift_horizon_read_unguard ((void (*)(Relation index, bool guarded)) sift_vtbl_runtime_crt[21])
 extern XLogRecPtr sift_standby_replay_floor(void);
-typedef struct SiftSortRun SiftSortRun;
-typedef struct SiftSortRunSet
-{
-	MemoryContext cxt;			/* what the set keeps in memory, the buffers of its files included */
-	ResourceOwner resowner;		/* owns the temp files until sift_srun_reset, independent of subxact/topxact commit order */
-	uint32		recsz;
-	SiftSortRun    *runs;			/* oldest first */
-	uint32		nruns;
-	uint32		capruns;
-} SiftSortRunSet;
-#define sift_srun_reset ((void (*)(SiftSortRunSet *s)) sift_vtbl_runtime_host_pg[109])
 extern PGDLLIMPORT bool sift_standby_conflicts;
 extern bool sift_wal_snapshot_conflict(Relation index, BlockNumber blk, FullTransactionId horizon);
 static inline void
@@ -464,7 +453,7 @@ extern SiftPlanWork *sift_plan_work;
 extern void sift_xact_touch(void);
 extern void sift_syscache_register(int cacheid, SyscacheCallbackFunction fn, Datum arg);
 extern int sift_xact_callback(XactCallback fn, void *arg);
-#define sift_xact_keep_for_statement ((void (*)(XactCallback fn)) sift_vtbl_runtime_host_pg[114])
+#define sift_xact_keep_for_statement ((void (*)(XactCallback fn)) sift_vtbl_runtime_host_pg[113])
 extern void sift_subxact_callback(SubXactCallback fn, void *arg);
 static inline bool
 sift_xact_is_end(XactEvent event)
@@ -847,12 +836,4 @@ typedef struct QuarShm
 } QuarShm;
 extern QuarEntry sift_quar_local[QUAR_LOCAL];
 extern QuarShm *sift_quar_table(void);
-typedef struct SiftSortRunCur
-{
-	const SiftSortRun *run;
-	uint32		recsz;
-	uint64		pos;
-	int64		blkno;
-	char	   *blk;
-} SiftSortRunCur;
 #endif /* SIFT_CORE_FFI_H */

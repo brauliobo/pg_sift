@@ -152,7 +152,6 @@
 7	fn	sift_rs_r3_meta_resolve_minor
 7	fn	sift_rs_r3_part_unlock
 7	fn	sift_rs_r3_part_unlock_pair
-13	fn	sift_rs_r3_srun_cur_peek
 3	fn	sift_rs_r3_worker_get_main
 15	fn	sift_rs_store_caps_intersect
 7	fn	sift_rs_struct_epoch_advance

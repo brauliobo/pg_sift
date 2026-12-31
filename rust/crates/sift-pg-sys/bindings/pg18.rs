@@ -1666,10 +1666,22 @@ pub struct ResourceOwnerData {
     _unused: [u8; 0],
 }
 pub type ResourceOwner = *mut ResourceOwnerData;
-impl ResourceReleasePhase {}
+impl ResourceReleasePhase {
+    pub const RESOURCE_RELEASE_BEFORE_LOCKS: ResourceReleasePhase = ResourceReleasePhase(1);
+}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ResourceReleasePhase(pub ::core::ffi::c_uint);
+pub type ResourceReleasePriority = uint32;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct ResourceOwnerDesc {
+    pub name: *const ::core::ffi::c_char,
+    pub release_phase: ResourceReleasePhase,
+    pub release_priority: ResourceReleasePriority,
+    pub ReleaseResource: ::core::option::Option<unsafe extern "C-unwind" fn(res: Datum)>,
+    pub DebugPrint: ::core::option::Option<unsafe extern "C-unwind" fn(res: Datum) -> *mut ::core::ffi::c_char>,
+}
 #[repr(C)]
 #[derive(Debug)]
 pub struct HTAB {
@@ -6039,8 +6051,12 @@ unsafe extern "C-unwind" {
     pub fn build_attrmap_by_name(indesc: TupleDesc, outdesc: TupleDesc, missing_ok: bool) -> *mut AttrMap;
     pub static mut MyProcNumber: ProcNumber;
     pub static mut CurrentResourceOwner: ResourceOwner;
+    pub static mut TopTransactionResourceOwner: ResourceOwner;
     pub fn ResourceOwnerRelease(owner: ResourceOwner, phase: ResourceReleasePhase, isCommit: bool, isTopLevel: bool);
     pub fn ResourceOwnerDelete(owner: ResourceOwner);
+    pub fn ResourceOwnerEnlarge(owner: ResourceOwner);
+    pub fn ResourceOwnerRemember(owner: ResourceOwner, value: Datum, kind: *const ResourceOwnerDesc);
+    pub fn ResourceOwnerForget(owner: ResourceOwner, value: Datum, kind: *const ResourceOwnerDesc);
     pub static mut TransactionXmin: TransactionId;
     pub static mut SnapshotSelfData: SnapshotData;
     pub static mut SnapshotAnyData: SnapshotData;
@@ -7159,6 +7175,7 @@ unsafe extern "C-unwind" {
         whence: ::core::ffi::c_int,
     ) -> ::core::ffi::c_int;
     pub fn BufFileTell(file: *mut BufFile, fileno: *mut ::core::ffi::c_int, offset: *mut off_t);
+    pub fn BufFileSeekBlock(file: *mut BufFile, blknum: int64) -> ::core::ffi::c_int;
     pub fn BufFileCreateFileSet(fileset: *mut FileSet, name: *const ::core::ffi::c_char) -> *mut BufFile;
     pub fn BufFileOpenFileSet(
         fileset: *mut FileSet,
@@ -7732,6 +7749,7 @@ pub const REG_NOSUB: i32 = 16;
 pub const REG_OKAY: i32 = 0;
 pub const REG_PREFIX: i32 = -1;
 pub const REG_UBACKREF: i32 = 1;
+pub const RELEASE_PRIO_FIRST: i32 = 1;
 pub const RELKIND_FOREIGN_TABLE: ::core::ffi::c_char = 102;
 pub const RELKIND_INDEX: ::core::ffi::c_char = 105;
 pub const RELKIND_MATVIEW: ::core::ffi::c_char = 109;
@@ -7855,6 +7873,7 @@ layout!(IndexBulkDeleteResult, 40, 8, [num_pages 0, estimated_count 4, num_index
 layout!(IndexAmRoutine, 248, 8, [type_ 0, amstrategies 4, amsupport 6, amoptsprocnum 8, amcanorder 10, amcanorderbyop 11, amcanhash 12, amconsistentequality 13, amconsistentordering 14, amcanbackward 15, amcanunique 16, amcanmulticol 17, amoptionalkey 18, amsearcharray 19, amsearchnulls 20, amstorage 21, amclusterable 22, ampredlocks 23, amcanparallel 24, amcanbuildparallel 25, amcaninclude 26, amusemaintenanceworkmem 27, amsummarizing 28, amparallelvacuumoptions 29, amkeytype 32, ambuild 40, ambuildempty 48, aminsert 56, aminsertcleanup 64, ambulkdelete 72, amvacuumcleanup 80, amcanreturn 88, amcostestimate 96, amgettreeheight 104, amoptions 112, amproperty 120, ambuildphasename 128, amvalidate 136, amadjustmembers 144, ambeginscan 152, amrescan 160, amgettuple 168, amgetbitmap 176, amendscan 184, ammarkpos 192, amrestrpos 200, amestimateparallelscan 208, aminitparallelscan 216, amparallelrescan 224, amtranslatestrategy 232, amtranslatecmptype 240]);
 layout!(RelFileLocator, 12, 4, [spcOid 0, dbOid 4, relNumber 8]);
 layout!(RelFileLocatorBackend, 16, 4, [locator 0, backend 12]);
+layout!(ResourceOwnerDesc, 32, 8, [name 0, release_phase 8, release_priority 12, ReleaseResource 16, DebugPrint 24]);
 layout!(PrefetchBufferResult, 8, 4, [recent_buffer 0, initiated_io 4]);
 layout!(BufferManagerRelation, 24, 8, [rel 0, smgr 8, relpersistence 16]);
 layout!(pg_tm, 56, 8, [tm_sec 0, tm_min 4, tm_hour 8, tm_mday 12, tm_mon 16, tm_year 20, tm_wday 24, tm_yday 28, tm_isdst 32, tm_gmtoff 40, tm_zone 48]);

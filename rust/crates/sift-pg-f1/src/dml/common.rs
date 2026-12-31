@@ -7,7 +7,6 @@ use sift_abi::{HostMemCtx, SiftErrBuf};
 #[cfg(feature = "host-pg")]
 pub(crate) const OVF_PAYLOAD: u32 = (crate::abi::consts::SIFT_PAGE_PAYLOAD as u32) - crate::abi::consts::TBL_PAGE_INIT;
 #[cfg(feature = "host-pg")]
-pub(crate) const REL_TGT_BLK: usize = 448;
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
     pub(crate) static sift_col_format_minor: c_int;

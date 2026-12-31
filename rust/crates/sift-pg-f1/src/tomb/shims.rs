@@ -24,16 +24,6 @@ pub(crate) unsafe fn sift_f1lt_dir_segs(dir: *const CSiftDirSnapshot, segs_out: 
         s.nsegs
     }
 }
-pub(crate) fn sift_f1lt_srun_active(s: *const CTombSortRunSet) -> bool {
-    unsafe { sift_srun_active(s.cast()) }
-}
-pub(crate) use crate::store::shims::prelude::f1lt_srun_add_rs as sift_f1lt_srun_add_try;
-pub(crate) use crate::store::shims::prelude::f1lt_srun_cur_chunk_rs as sift_f1lt_srun_cur_chunk_try;
-pub(crate) use crate::store::shims::prelude::f1lt_srun_cur_init_rs as sift_f1lt_srun_cur_init_try;
-pub(crate) use crate::store::shims::prelude::f1lt_srun_cur_next_rs as sift_f1lt_srun_cur_next_try;
-pub(crate) use crate::store::shims::prelude::f1lt_srun_cur_peek_rs as sift_f1lt_srun_cur_peek_try;
-pub(crate) use crate::store::shims::prelude::f1lt_srun_cur_seek_rs as sift_f1lt_srun_cur_seek_try;
-pub(crate) use crate::store::shims::prelude::f1lt_srun_range_rs as sift_f1lt_srun_range_try;
 pub(crate) fn sift_f1lt_hotm_destroy(hotm: *mut sift_abi::handles::HTAB) {
     unsafe { hash_destroy(hotm) };
 }
@@ -48,7 +38,6 @@ pub(crate) unsafe fn sift_f1lt_hotm_find(hotm: *mut sift_abi::handles::HTAB, key
     }
 }
 pub(crate) use crate::store::shims::prelude::f1lt_hotm_enter_rs as sift_f1lt_hotm_enter_try;
-pub(crate) use crate::store::shims::prelude::f1lt_hotm_spill_rs as sift_f1lt_hotm_spill_try;
 pub(crate) unsafe fn sift_f1lt_regrow_huge_try(
     cxt: *mut sift_abi::HostMemCtx,
     ptr_io: &mut *mut c_void,

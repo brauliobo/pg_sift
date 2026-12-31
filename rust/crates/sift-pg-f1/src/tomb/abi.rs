@@ -1,16 +1,13 @@
 pub(crate) use crate::store::shims::{
     sift_f1c_rel_name, sift_f1lt_dir_segs, sift_f1lt_hotm_destroy, sift_f1lt_hotm_enter_try, sift_f1lt_hotm_find,
-    sift_f1lt_hotm_spill_try, sift_f1lt_read_tomb_hdr_try, sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try,
-    sift_f1lt_rel_nblocks_try, sift_f1lt_srun_active, sift_f1lt_srun_add_try, sift_f1lt_srun_cur_chunk_try,
-    sift_f1lt_srun_cur_init_try, sift_f1lt_srun_cur_next_try, sift_f1lt_srun_cur_peek_try, sift_f1lt_srun_cur_seek_try,
-    sift_f1lt_srun_range_try, sift_f1lt_sync_batch_assert_try, sift_f1lt_sync_batch_begin_try,
-    sift_f1lt_sync_batch_end, sift_f1lt_sync_batch_grow_try, sift_f1lt_sync_mem_params, sift_f1lt_tomb_table_count_try,
+    sift_f1lt_read_tomb_hdr_try, sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try, sift_f1lt_rel_nblocks_try,
+    sift_f1lt_sync_batch_assert_try, sift_f1lt_sync_batch_begin_try, sift_f1lt_sync_batch_end,
+    sift_f1lt_sync_batch_grow_try, sift_f1lt_sync_mem_params, sift_f1lt_tomb_table_count_try,
 };
 use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::write::CSiftTombChan;
 use core::ffi::c_void;
 use core::mem::{offset_of, size_of};
-use sift_abi::handles::SiftDvRec;
 use sift_maint::tomb::{SIFT_TOMB_CAP, SIFT_TOMB_MEMO};
 /// C-ABI `SiftTombKeys` matching `src/core/f1/tomb/tomb.h` (16 bytes).
 #[repr(C)]
@@ -21,32 +18,7 @@ pub struct CSiftTombKeys {
     pub flags: u32,
 }
 const _: () = assert!(size_of::<CSiftTombKeys>() == 16);
-/// C-ABI `SiftSortRunSet` matching `src/core/ffi.h` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CTombSortRunSet {
-    pub cxt: *mut sift_abi::HostMemCtx,
-    pub resowner: *mut c_void,
-    pub recsz: u32,
-    pub _pad: u32,
-    pub runs: *mut c_void,
-    pub nruns: u32,
-    pub capruns: u32,
-}
-const _: () = assert!(size_of::<CTombSortRunSet>() == 40);
-/// C-ABI `SiftSortRunCur` matching `src/core/ffi.h` (40 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CTombSortRunCur {
-    pub run: *const c_void,
-    pub recsz: u32,
-    pub _pad: u32,
-    pub pos: u64,
-    pub blkno: i64,
-    pub blk: *mut u8,
-}
-const _: () = assert!(size_of::<CTombSortRunCur>() == 40);
-/// C-ABI `SiftTombLog` matching `src/core/f1/tomb/tomb.h` (368 bytes).
+/// C-ABI `SiftTombLog` matching `src/core/f1/tomb/tomb.h` (256 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftTombLog {
@@ -92,20 +64,14 @@ pub struct CSiftTombLog {
     pub run: *mut CSiftTomb,
     pub caprun: u32,
     pub _pad6: u32,
-    pub spilled: CTombSortRunSet,
-    pub hotspilled: CTombSortRunSet,
-    pub found: *mut CSiftTomb,
-    pub nfound: u32,
-    pub capfound: u32,
-    pub cleanup: [usize; 3],
+    pub runs: *mut c_void,
 }
-const _: () = assert!(size_of::<CSiftTombLog>() == 368);
+const _: () = assert!(size_of::<CSiftTombLog>() == 256);
 const _: () = assert!(offset_of!(CSiftTombLog, generation) == 40);
 const _: () = assert!(offset_of!(CSiftTombLog, chan) == 104);
 const _: () = assert!(offset_of!(CSiftTombLog, ents) == 152);
 const _: () = assert!(offset_of!(CSiftTombLog, hotm) == 224);
-const _: () = assert!(offset_of!(CSiftTombLog, spilled) == 248);
-const _: () = assert!(offset_of!(CSiftTombLog, found) == 328);
+const _: () = assert!(offset_of!(CSiftTombLog, runs) == 248);
 /// C-ABI `SiftTombMemo` matching `src/core/f1/tomb/tomb.h` (24 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -115,48 +81,6 @@ pub struct CSiftTombMemo {
     pub ring: u32,
 }
 const _: () = assert!(size_of::<CSiftTombMemo>() == 24);
-/// C-ABI `SiftTombWalk` matching `src/core/f1/tomb/tomb.h` (72 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTombWalk {
-    pub t: *mut CSiftTombLog,
-    pub cur: *mut CTombSortRunCur,
-    pub i: u32,
-    pub _pad0: u32,
-    pub copy: CSiftTomb,
-    pub heap: *mut u32,
-    pub nheap: u32,
-    pub _pad1: u32,
-}
-sift_pg_base::from_zeros!(CSiftTombWalk);
-const _: () = assert!(size_of::<CSiftTombWalk>() == 72);
-const _: () = assert!(offset_of!(CSiftTombWalk, copy) == 24);
-const _: () = assert!(offset_of!(CSiftTombWalk, heap) == 56);
-/// C-ABI `SiftTombKeyWalk` matching `src/core/f1/tomb/tomb.h` (80 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTombKeyWalk {
-    pub t: *const CSiftTombLog,
-    pub key: u64,
-    pub stage: u32,
-    pub _pad0: u32,
-    pub cur: CTombSortRunCur,
-    pub arr: *const CSiftTomb,
-    pub n: u32,
-    pub _pad1: u32,
-}
-sift_pg_base::from_zeros!(CSiftTombKeyWalk);
-const _: () = assert!(size_of::<CSiftTombKeyWalk>() == 80);
-/// C-ABI `SiftTombEach` matching `src/core/f1/tomb/tomb.h` (56 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CSiftTombEach {
-    pub t: *const CSiftTombLog,
-    pub arrays: u32,
-    pub run: u32,
-    pub cur: CTombSortRunCur,
-}
-const _: () = assert!(size_of::<CSiftTombEach>() == 56);
 /// C-ABI `SiftTombPageRead` matching `src/core/f1/tomb/int.h` (8136 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -178,19 +102,4 @@ pub struct CTombHdrInfo {
     pub keys: CSiftTombKeys,
     pub has_chan: bool,
     pub keys_cover: bool,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CHotLink {
-    pub succ: u64,
-    pub pred: u64,
-}
-#[inline]
-pub(crate) unsafe fn sift_srun_reset(s: *mut CTombSortRunSet) {
-    unsafe { crate::host::sift_srun_reset(s.cast()) }
-}
-pub(crate) use crate::dml::tomb_dv::sift_dv_slots_of;
-#[inline]
-pub(crate) unsafe fn sift_dv_decode(e: *const CSiftTomb, nslots: u32, r: *mut SiftDvRec) {
-    unsafe { crate::dml::tomb_dv::sift_dv_decode(e, nslots, r.cast()) }
 }

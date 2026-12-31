@@ -79,12 +79,6 @@ SiftStatus sift_cpg_src_bridge_probe(SiftF1Src *s, const uint64 *tag, const uint
 extern int64 sift_rs_f1_pg_cb(uint32 id, void *p0, void *p1, void *p2, int64 i0, bool b0);
 extern const SiftColJournalOps sift_f1_journal_ops;
 extern void sift_f1_page_edit_begin_raw(SiftPageEdit *e, Buffer buf, char *before, Size headlen);
-static void tomb_close_runs(void *arg)
-{
-	SiftTombLog *t = arg;
-	sift_srun_reset(&t->spilled);
-	sift_srun_reset(&t->hotspilled);
-}
 #define F1_STEP_TRAMP(fn, id) static void fn(Relation r, SiftWriteTarget *wt, const void *a) { sift_rs_f1_pg_cb((id), r, wt, (void *) a, 0, false); }
 F1_STEP_TRAMP(space_move_tramp, 0)
 F1_STEP_TRAMP(space_shift_tramp, 1)
@@ -237,11 +231,7 @@ SIFT_PG_LEAF(sift_store_pg_tomb, (uint32 arg_n0, void **arg_p0, void **arg_p1, u
 		(*arg_n1) = n;
 	} else if (arg_n0 == 2)
 		(*arg_p1) = sift_regrow_to((MemoryContext) (*arg_p0), (*arg_p1), (Size) (*arg_u0));
-	else if (arg_n0 == 3) {
-		SiftTombLog *t = (SiftTombLog *) (*arg_p0);
-		t->cleanup = (MemoryContextCallback) {.func = tomb_close_runs, .arg = t};
-		MemoryContextRegisterResetCallback(t->cxt, &t->cleanup);
-	} else if (arg_n0 == 4) {
+	else if (arg_n0 == 4) {
 		TombSyncBatchScope *sc = palloc0(sizeof(*sc));
 		MemoryContext old = CurrentMemoryContext;
 		sc->bcx = AllocSetContextCreate(CurrentMemoryContext, "sift tomb sync batch", ALLOCSET_SMALL_SIZES);

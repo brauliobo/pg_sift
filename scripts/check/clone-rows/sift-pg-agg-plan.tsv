@@ -30,8 +30,6 @@
 1	const	DATEBIN_WEEK
 1	const	DATEBIN_YEAR
 1	const	DATETIME_MIN_JULIAN
-1	const	EMPTY_READS_FIRST
-1	const	EMPTY_READS_UNKNOWN
 1	const	FCLAUSE_DIST_NOTNULL
 1	const	FIRST_LOW_INVALID_ATTNO
 1	const	FRAMEOPTION_ROWS
@@ -538,7 +536,6 @@
 11	fn	sift_agg_bq_open_uncast
 20	fn	sift_agg_clause_bind
 8	fn	sift_agg_clause_make
-13	fn	sift_agg_clause_make_exec
 10	fn	sift_agg_cte_lineage_rewrite
 7	fn	sift_agg_distinct_key_presence
 7	fn	sift_agg_distinct_tests
@@ -548,7 +545,6 @@
 8	fn	sift_agg_fuse_session_dependent
 24	fn	sift_agg_fuse_spec_may_raise
 8	fn	sift_agg_genkeys_get
-17	fn	sift_agg_group_order_may_raise
 10	fn	sift_agg_having_filter_push
 5	fn	sift_agg_index_addr_frac
 7	fn	sift_agg_invert_parents
@@ -558,7 +554,6 @@
 17	fn	sift_agg_month_expr_derive
 10	fn	sift_agg_null_range_of
 8	fn	sift_agg_par_count_distinct
-14	fn	sift_agg_pgexpr_derive_of
 9	fn	sift_agg_pgexpr_of
 8	fn	sift_agg_recfn_free
 2	fn	sift_agg_refuse_enter_level
@@ -742,7 +737,6 @@
 6	struct	CSiftAggFoundFact
 6	struct	CSiftAggFoundStats
 5	struct	CSiftAggFuseRunScope
-8	struct	CSiftAggGuardDim
 24	struct	CSiftAggJoinDim
 24	struct	CSiftAggJoinShape
 11	struct	CSiftAggRel

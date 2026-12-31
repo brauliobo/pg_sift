@@ -1701,10 +1701,22 @@ pub struct ResourceOwnerData {
     _unused: [u8; 0],
 }
 pub type ResourceOwner = *mut ResourceOwnerData;
-impl ResourceReleasePhase {}
+impl ResourceReleasePhase {
+    pub const RESOURCE_RELEASE_BEFORE_LOCKS: ResourceReleasePhase = ResourceReleasePhase(1);
+}
 #[repr(transparent)]
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct ResourceReleasePhase(pub ::core::ffi::c_uint);
+pub type ResourceReleasePriority = uint32;
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct ResourceOwnerDesc {
+    pub name: *const ::core::ffi::c_char,
+    pub release_phase: ResourceReleasePhase,
+    pub release_priority: ResourceReleasePriority,
+    pub ReleaseResource: ::core::option::Option<unsafe extern "C-unwind" fn(res: Datum)>,
+    pub DebugPrint: ::core::option::Option<unsafe extern "C-unwind" fn(res: Datum) -> *mut ::core::ffi::c_char>,
+}
 #[repr(C)]
 #[derive(Debug)]
 pub struct HTAB {
@@ -6220,8 +6232,12 @@ unsafe extern "C-unwind" {
     pub fn TransactionIdDidAbort(transactionId: TransactionId) -> bool;
     pub fn ReadNextFullTransactionId() -> FullTransactionId;
     pub static mut CurrentResourceOwner: ResourceOwner;
+    pub static mut TopTransactionResourceOwner: ResourceOwner;
     pub fn ResourceOwnerRelease(owner: ResourceOwner, phase: ResourceReleasePhase, isCommit: bool, isTopLevel: bool);
     pub fn ResourceOwnerDelete(owner: ResourceOwner);
+    pub fn ResourceOwnerEnlarge(owner: ResourceOwner);
+    pub fn ResourceOwnerRemember(owner: ResourceOwner, value: Datum, kind: *const ResourceOwnerDesc);
+    pub fn ResourceOwnerForget(owner: ResourceOwner, value: Datum, kind: *const ResourceOwnerDesc);
     pub static mut TransactionXmin: TransactionId;
     pub static mut SnapshotSelfData: SnapshotData;
     pub static mut SnapshotAnyData: SnapshotData;
@@ -7317,6 +7333,7 @@ unsafe extern "C-unwind" {
         whence: ::core::ffi::c_int,
     ) -> ::core::ffi::c_int;
     pub fn BufFileTell(file: *mut BufFile, fileno: *mut ::core::ffi::c_int, offset: *mut pgoff_t);
+    pub fn BufFileSeekBlock(file: *mut BufFile, blknum: int64) -> ::core::ffi::c_int;
     pub fn BufFileCreateFileSet(fileset: *mut FileSet, name: *const ::core::ffi::c_char) -> *mut BufFile;
     pub fn BufFileOpenFileSet(
         fileset: *mut FileSet,
@@ -7944,6 +7961,7 @@ pub const REG_NOSUB: i32 = 16;
 pub const REG_OKAY: i32 = 0;
 pub const REG_PREFIX: i32 = -1;
 pub const REG_UBACKREF: i32 = 1;
+pub const RELEASE_PRIO_FIRST: i32 = 1;
 pub const RELKIND_FOREIGN_TABLE: ::core::ffi::c_char = 102;
 pub const RELKIND_INDEX: ::core::ffi::c_char = 105;
 pub const RELKIND_MATVIEW: ::core::ffi::c_char = 109;
@@ -8051,6 +8069,7 @@ layout!(PageXLogRecPtr, 8, 8, [lsn 0]);
 layout!(PageHeaderData, 24, 8, [pd_lsn 0, pd_checksum 8, pd_flags 10, pd_lower 12, pd_upper 14, pd_special 16, pd_pagesize_version 18, pd_prune_xid 20, pd_linp 24]);
 layout!(Bitmapset, 8, 8, [type_ 0, nwords 4, words 8]);
 layout!(FullTransactionId, 8, 8, [value 0]);
+layout!(ResourceOwnerDesc, 32, 8, [name 0, release_phase 8, release_priority 12, ReleaseResource 16, DebugPrint 24]);
 layout!(PrefetchBufferResult, 8, 4, [recent_buffer 0, initiated_io 4]);
 layout!(BufferManagerRelation, 24, 8, [rel 0, smgr 8, relpersistence 16]);
 layout!(pg_tm, 56, 8, [tm_sec 0, tm_min 4, tm_hour 8, tm_mday 12, tm_mon 16, tm_year 20, tm_wday 24, tm_yday 28, tm_isdst 32, tm_gmtoff 40, tm_zone 48]);

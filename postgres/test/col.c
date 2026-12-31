@@ -717,12 +717,13 @@ SiftStatus sift_cm_test_visibility_count(void *rel, uint64 nblocks, uint64 *out_
 		   sift_vis_count(rel, (BlockNumber) nblocks, &vis, &cln), (*out_u1 = vis), (*out_u2 = cln));
 }
 SiftStatus sift_cm_test_wait(int64 i1, SiftErrBuf *eb) { CF_TRY(eb, sift_test_wait((int) i1)); }
-SiftStatus sift_cm_test_walk_begin(void *p1, void *log, SiftErrBuf *eb) { CF_TRY(eb, sift_tomb_walk_begin(p1, log)); }
-SiftStatus sift_cm_test_walk_end(void *p1, SiftErrBuf *eb) { CF_TRY(eb, sift_tomb_walk_end(p1)); }
-SiftStatus sift_cm_test_walk_next(void *p1, void *buf, void *p4, void **out_p3, uint64 *out_u0, SiftErrBuf *eb) {
+SiftStatus sift_cm_test_walk_end(void *walk, SiftErrBuf *eb) { CF_TRY(eb, sift_tomb_walk_end(walk)); }
+SiftStatus sift_cm_test_walk_next(void *log, void **walk, void *rec, uint64 *n, SiftErrBuf *eb) {
 	CF_TRY(eb, uint32 nslots = 0;
-	SiftTomb *e = sift_tomb_walk_next_rec(p1, buf, &nslots);
-		   ((*out_p3 = e), (*out_u0 = nslots), (e && nslots > 1 ? (sift_dv_decode(e, nslots, p4), 0) : 0)));
+		   if (*walk == NULL) *walk = sift_tomb_walk_begin(log);
+		   const SiftTomb *e = sift_tomb_walk_next_rec(*walk, &nslots);
+		   if (nslots > 1) sift_dv_decode(e, nslots, rec);
+		   *n = nslots);
 }
 void *sift_cm_wbuf_callbacks(void) { return (void *) &wt_cbs; }
 #endif /* SIFT_TESTING */

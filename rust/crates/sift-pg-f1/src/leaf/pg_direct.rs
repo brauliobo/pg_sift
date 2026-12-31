@@ -11,8 +11,8 @@ use sift_abi::handles::{
     SiftBound, SiftCDict, SiftCPaggSpec, SiftCTest, SiftColBatch, SiftColFill, SiftColPred, SiftColRel, SiftColSample,
     SiftColSchema, SiftColSegment, SiftColUnit, SiftColValue, SiftConnKeySet, SiftDirSnapshot, SiftF1ReaderOps,
     SiftF1Rel, SiftF1Src, SiftF1TypeTest, SiftIxScan, SiftScopeStale, SiftSegEntry, SiftSrcLayout, SiftSrcLeaf,
-    SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone, SiftSrcZoneTests, SiftTidBridge, SiftTombEach,
-    SiftTombWalk, TIDBitmap, Tuplestorestate,
+    SiftSrcPrune, SiftSrcStats, SiftSrcUnit, SiftSrcVec, SiftSrcZone, SiftSrcZoneTests, SiftTidBridge, TIDBitmap,
+    Tuplestorestate,
 };
 use sift_abi::{
     HostCallInfo, HostF1Log, HostIndexOptInfo, HostMemCtx, HostPlannerInfo, HostRel, HostRelOptInfo, HostSnap,
@@ -49,9 +49,6 @@ pub(crate) mod raw_direct {
         pub(crate) dir_part_replace(ptr: *mut u64, num: i64, ptr2: *mut SiftSegEntry, num2: i64, ptr3: *mut c_void) -> ((), ()) => crate::core::dirpart::sift_dir_part_replace(ptr, num as c_int, ptr2.cast(), num2 as c_int, ptr3.cast());
         pub(crate) dir_alloc(ansegs: i64) -> (*mut SiftDirSnapshot, ptr::null_mut()) => crate::store::directory_exports::sift_dir_alloc(ansegs as c_int).cast();
         pub(crate) tomb_sync_all(ptr: *mut HostRel, log: *mut HostF1Log) -> ((), ()) => crate::tomb::entry::sift_tomb_sync_all(ptr, log.cast());
-        pub(crate) tomb_walk_begin(ptr: *mut SiftTombWalk, log: *mut HostF1Log) -> ((), ()) => crate::tomb::entry::sift_tomb_walk_begin(ptr.cast(), log.cast());
-        pub(crate) tomb_walk_next(ptr: *mut SiftTombWalk) -> (*mut CSiftTomb, ptr::null_mut()) => crate::tomb::entry::sift_tomb_walk_next(ptr.cast()).cast();
-        pub(crate) tomb_each_begin(ptr: *mut SiftTombEach, log: *mut HostF1Log) -> ((), ()) => crate::tomb::entry::sift_tomb_each_begin(ptr.cast(), log.cast(), crate::pg::mcxt_current());
         pub(crate) lock_relation_oid(value: u64, num: i64) -> ((), ()) => sift_pg_sys::pg::LockRelationOid(value as u32, num as c_int);
         pub(crate) scope_journals_validate() -> ((), ()) => sift_pg_col::scope::tramps::sift_scope_journals_validate();
         pub(crate) scope_stale_begin(ptr: *mut HostRel, cx: *mut HostMemCtx) -> (*mut SiftScopeStale, ptr::null_mut()) => sift_pg_col::scope::tramps::sift_scope_stale_begin( &*ptr , cx);
@@ -74,10 +71,6 @@ pub(crate) mod raw_direct {
         pub(crate) keymap_hold(km: *mut sift_pg_base::abi::engine::CSiftKeyMap) -> ((), ()) => crate::host::sift_keymap_hold(km);
         pub(crate) keymap_release(km: *mut sift_pg_base::abi::engine::CSiftKeyMap) -> ((), ()) => crate::host::sift_keymap_release(km);
         pub(crate) col_log_header(flag: bool, ptr: *mut HostRel) -> (*mut HostF1Log, ptr::null_mut()) => if flag { crate::root::tomblog::sift_col_log_header(ptr).cast() } else { crate::root::tomblog::sift_col_log(ptr).cast() };
-        pub(crate) tomb_walk_next_rec(ws: *mut SiftTombWalk, ptr: *mut CSiftTomb) -> ((*mut CSiftTomb, u64), (ptr::null_mut(), 0)) => { let mut n = 0u32; let e = crate::tomb::entry::sift_tomb_walk_next_rec(ws.cast(), ptr.cast(), &mut n); (e.cast(), u64::from(n)) };
-        pub(crate) tomb_walk_end(ptr: *const SiftTombWalk) -> ((), ()) => crate::tomb::iter::sift_tomb_walk_end(ptr.cast::<crate::tomb::abi::CSiftTombWalk>().cast_mut());
-        pub(crate) tomb_each_next(ptr: *mut SiftTombEach) -> ((*const CSiftTomb, u64), (ptr::null(), 0)) => { let mut n = 0u32; let a = crate::tomb::entry::sift_tomb_each_next(ptr.cast(), &mut n); (a.cast(), u64::from(n)) };
-        pub(crate) tomb_each_end(ptr: *const SiftTombEach) -> ((), ()) => crate::tomb::iter::sift_tomb_each_end(ptr.cast::<crate::tomb::abi::CSiftTombEach>().cast_mut());
         pub(crate) tomb_find_seg(snap: *mut sift_pg_base::abi::engine::CSiftDirSnapshot, ptr: *mut HostRel) -> (u64, 0) => if !crate::tomb::runtime::sift_tomb_find_seg(snap.cast()).is_null() { crate::tomb::page_access::sift_tomb_entries(ptr, snap) } else { 0 };
         pub(crate) tomb_set_format(ptr: *mut HostRel, fmt: u64) -> ((), ()) => { crate::tomb::page_access::sift_tomb_set_format(ptr, fmt as u8); pg_externs::CacheInvalidateRelcache(ptr); };
         pub(crate) col_stmt_cid() -> (u64, 0) => u64::from(crate::root::am::sift_col_stmt_cid());

@@ -23,9 +23,9 @@ use crate::root::rowkey::sift_col_track_on;
 use crate::root::supersede::tombs_flush_impl;
 use crate::root::tomblog::col_log_impl;
 use crate::table::col::api::SiftColDef;
-use crate::tomb::abi::{CSiftTombKeyWalk, CSiftTombLog};
+use crate::tomb::abi::CSiftTombLog;
 use crate::tomb::entry::sift_xid_state;
-use crate::tomb::iter::{sift_rs_f1_tomb_key_begin, sift_rs_f1_tomb_key_next, sift_tomb_key_end};
+use crate::tomb::iter::TombKeyWalk;
 use crate::tomb::journal::{CSiftJournalWalk, sift_rs_f1_journal_begin, sift_rs_f1_journal_next};
 use crate::track::SIFT_XID_ABORTED;
 use crate::track::track::sift_rs_col_track_ok_log;
@@ -42,7 +42,7 @@ use sift_pg_base::pg_leaf;
 pub(crate) struct ConnWalkHandle {
     cx: *mut HostMemCtx,
     index: *mut HostRel,
-    walk: CSiftTombKeyWalk,
+    walk: Option<TombKeyWalk>,
     pages: *mut CSiftJournalWalk,
     mt: SiftMemTrackerC,
     i: u64,
@@ -130,14 +130,13 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
         let mut h = Box::new(ConnWalkHandle {
             cx: walkcx,
             index,
-            walk: sift_pg_base::zero::FromZeros::new_zeroed(),
+            walk: None,
             pages: ptr::null_mut(),
             mt: SiftMemTrackerC::default(),
             i: 0,
         });
         let inner = in_context(&*index, || {
             pg_mem_init_sub(&mut h.mt, c"col_conn_changed", walkcx, 32 * 1024)?;
-            let mut eb2 = SiftErrBuf::default();
             if !tags.is_null() || adds {
                 let page_tags = if !tags.is_null() {
                     let t = &*tags;
@@ -148,10 +147,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_begin(
                 sift_rs_f1_journal_begin(index, log.cast(), xmin, page_tags, walkcx.cast(), &mut h.pages)?;
             } else {
                 let full_log = col_log_impl(index, true)?;
-                check_host_st(
-                    sift_rs_f1_tomb_key_begin(&mut h.walk, full_log.cast(), SIFT_TOMB_KEYS_KEY, walkcx, &mut eb2),
-                    &eb2,
-                )?;
+                h.walk = Some(TombKeyWalk::new(full_log.cast(), SIFT_TOMB_KEYS_KEY)?);
             }
             Ok(())
         });
@@ -169,34 +165,32 @@ pub(crate) unsafe fn sift_r3_conn_walk_next(
     has_out: &mut bool,
 ) -> Result<(), SiftError> {
     let h = unsafe { &mut *walk };
-    let mut rec_p = ptr::null();
     // SAFETY: the index stays open while its journal is walked, and the handle has one of the two walks.
-    in_context(unsafe { &*h.index }, || unsafe {
-        if h.pages.is_null() {
-            return sift_rs_f1_tomb_key_next(&mut h.walk, &mut rec_p);
+    let next = in_context(unsafe { &*h.index }, || match &mut h.walk {
+        Some(walk) => walk.next_entry(),
+        None => {
+            let (mut rec, mut damage) = (ptr::null(), SiftErrBuf::default());
+            // SAFETY: as above; the record stays valid until the next one is read.
+            unsafe {
+                check_host_st(sift_rs_f1_journal_next(h.pages, &mut rec, &mut damage), &damage)?;
+                Ok(rec.as_ref().copied())
+            }
         }
-        let mut damage = SiftErrBuf::default();
-        check_host_st(sift_rs_f1_journal_next(h.pages, &mut rec_p, &mut damage), &damage)
     })?;
-    if rec_p.is_null() {
-        *has_out = false;
-    } else {
+    *has_out = false;
+    if let Some(r) = next {
         let idx = h.i;
         h.i += 1;
         if (idx & 1023) == 0 {
             unsafe { pg_mem_assert_within(&mut h.mt)? };
         }
-        let r = unsafe { &*rec_p };
         *rec_out = ConnTombRecC { succ: r.succ, xid: r.xid, flags: r.flags, kind: r.kind as u8, _pad: 0 };
         *has_out = true;
     }
     Ok(())
 }
 pub(crate) unsafe fn sift_r3_conn_walk_end(walk: *mut ConnWalkHandle, _err: &mut SiftErrBuf) -> SiftStatus {
-    if let Some(mut h) = unsafe { sift_pg_base::guard::take_raw_box(walk) } {
-        if h.pages.is_null() {
-            unsafe { sift_tomb_key_end(&mut h.walk) };
-        }
+    if let Some(h) = unsafe { sift_pg_base::guard::take_raw_box(walk) } {
         unsafe { mcxt_delete(h.cx) };
     }
     SiftStatus::Ok

@@ -127,6 +127,6 @@ extern void (*const sift_vtbl_table_col_am[])(void);
 #define sift_store_ops_at ((const SiftStoreOps * (*)(int i)) sift_vtbl_runtime_csys[11])
 #define sift_store_ops_count ((int (*)(void)) sift_vtbl_runtime_csys[12])
 #define sift_vexpr_filter ((uint16 (*)(SiftVexprCtx *ctx, const SiftVexprProg *prog, const SiftVexprIn *in, uint64 *active, uint16 n)) sift_vtbl_agg_exec_host_pg[216])
-#define zone_is_utc ((bool (*)(const pg_tz *tz)) sift_vtbl_runtime_host_pg[118])
+#define zone_is_utc ((bool (*)(const pg_tz *tz)) sift_vtbl_runtime_host_pg[117])
 #define zone_open ((ZoneOff * (*)(MemoryContext cxt, const pg_tz *tz)) sift_vtbl_runtime_host_pg[2])
 #endif

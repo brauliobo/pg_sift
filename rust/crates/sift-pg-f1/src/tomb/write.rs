@@ -8,8 +8,8 @@ use crate::store::shims::{
 };
 use crate::store::store::sift_rs_f1_dir_reload;
 use crate::store::types::CSiftExtent;
-use crate::tomb::abi::{CSiftTombLog, CSiftTombWalk};
-use crate::tomb::iter::{sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next_rec, sift_tomb_walk_end};
+use crate::tomb::abi::CSiftTombLog;
+use crate::tomb::iter::TombWalk;
 use crate::tomb::runtime::{sift_rs_f1_tomb_flatten, sift_rs_f1_tomb_sync, sift_tomb_find_seg, tomb_reset};
 use crate::tomb::tomb::{CSiftTomb, as_tomb_slice};
 use core::ffi::{c_int, c_void};
@@ -20,7 +20,6 @@ use sift_host::SiftError;
 use sift_maint::tomb::{PairJournalSummary, SIFT_TOMB_CAP, build_journal_summary, tomb_chan_same};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::pg_rs_call;
-use sift_pg_base::zero::FromZeros;
 /// C-ABI `SiftTombChan` matching `src/core/f1/tomb/tomb.h` (16 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -97,41 +96,35 @@ fn rewrite_dv_inner(
             dnp: 0,
         };
         unsafe { sift_f1tw_rewrite_alloc_hdr_try(rel, generation, &mut st)? };
-        let mut wk = <CSiftTombWalk as FromZeros>::new_zeroed();
-        unsafe { sift_rs_f1_tomb_walk_begin(&mut wk, t) }?;
-        struct WalkEnd(*mut CSiftTombWalk);
-        impl Drop for WalkEnd {
-            fn drop(&mut self) {
-                unsafe { sift_tomb_walk_end(self.0) };
-            }
-        }
-        let _we = WalkEnd(&raw mut wk);
-        let mut rec = [CSiftTomb::default(); SIFT_TOMB_CAP];
+        // SAFETY: the log is live and does not change until the walk is dropped.
+        let mut walk = unsafe { TombWalk::new(t) }?;
         let mut page_ents = Vec::<CSiftTomb>::with_capacity(SIFT_TOMB_CAP);
-        let mut nrec = 0u32;
-        let mut ent = ptr::null_mut();
-        unsafe { sift_rs_f1_tomb_walk_next_rec(&mut wk, rec.as_mut_ptr(), &mut nrec, &mut ent) }?;
         let mut kept = 0u64;
-        let mut dec = false;
-        let mut kpg = false;
-        while !ent.is_null() {
+        let mut carried = Vec::<CSiftTomb>::new();
+        let (mut any, mut done) = (false, false);
+        while !done {
             page_ents.clear();
-            while !ent.is_null() {
-                if !dec {
-                    kpg = unsafe { sift_f1tw_rewrite_keep_try(keep, keep_dv, ent, nrec, arg)? };
-                }
-                if kpg && page_ents.len() + nrec as usize > SIFT_TOMB_CAP {
-                    dec = true;
+            page_ents.append(&mut carried);
+            loop {
+                let rec = walk.next_record()?;
+                let nrec = rec.len() as u32;
+                if nrec == 0 {
+                    done = true;
                     break;
                 }
-                dec = false;
-                if kpg {
-                    let sl = unsafe { opt_slice(ent, nrec as usize) };
-                    page_ents.extend_from_slice(sl);
-                    kept += u64::from(nrec);
+                any = true;
+                if !unsafe { sift_f1tw_rewrite_keep_try(keep, keep_dv, rec.as_mut_ptr(), nrec, arg)? } {
+                    continue;
                 }
-                ent = ptr::null_mut();
-                unsafe { sift_rs_f1_tomb_walk_next_rec(&mut wk, rec.as_mut_ptr(), &mut nrec, &mut ent) }?;
+                kept += u64::from(nrec);
+                if page_ents.len() + rec.len() > SIFT_TOMB_CAP {
+                    carried.extend_from_slice(rec);
+                    break;
+                }
+                page_ents.extend_from_slice(rec);
+            }
+            if !any {
+                break;
             }
             unsafe {
                 sift_f1tw_rewrite_flush_page_try(
@@ -145,7 +138,7 @@ fn rewrite_dv_inner(
                 )?;
             }
         }
-        drop(_we);
+        drop(walk);
         let fresh = unsafe { sift_f1tw_rewrite_finish_hdr_try(rel, t, &old, generation, kept, &mut st)? };
         let (mut nb2, bl) = unsafe { crate::lane::lane::try_lane_blocks(rel, &old)? };
         let last_seen = unsafe { (*t).last };

@@ -10,7 +10,7 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::host::{
         PG_BUF_SHARE, SIFT_DIRECTORY_BLKNO, SIFT_TOMB_LOCK_BLKNO, UnlockRelation, check_interrupts, hash_destroy,
         lock_page, page_init_img, page_set_used, rel_info, rel_locator, rel_name_into, sift_cache_limit_bytes,
-        sift_maint_standby_info, sift_mem_maint_kb, sift_srun_active, unlock_page, visit_phase,
+        sift_maint_standby_info, sift_mem_maint_kb, unlock_page, visit_phase,
     };
     pub(crate) use crate::store::host::{
         sift_f1c_buf_copy_page, sift_f1c_buf_page_info, sift_f1c_dir_memo_cache_register,
@@ -52,14 +52,12 @@ pub(crate) mod prelude {
         f1s_run_shrink_step_rs, f1s_test_space_error_rs,
     };
     pub(crate) use crate::store::types::{CSiftExtent, CSiftFreeExtent, CSiftSegEntry};
-    pub(crate) use crate::tomb::abi::CTombSortRunSet;
 
     pub(crate) use crate::tomb::ops::{
-        f1lt_hotm_enter_rs, f1lt_hotm_spill_rs, f1lt_jdir_read_page_rs, f1lt_journal_test_note, f1lt_read_tomb_hdr_rs,
-        f1lt_read_tomb_page_rs, f1lt_srun_add_rs, f1lt_srun_cur_chunk_rs, f1lt_srun_cur_init_rs, f1lt_srun_cur_next_rs,
-        f1lt_srun_cur_peek_rs, f1lt_srun_cur_seek_rs, f1lt_srun_range_rs, f1lt_tomb_corrupt_cstr,
-        f1lt_tomb_table_count_rs, f1tw_prepare_dv2_rs, f1tw_rewrite_alloc_hdr_rs, f1tw_rewrite_drain_and_publish_rs,
-        f1tw_rewrite_finish_hdr_rs, f1tw_rewrite_flush_page_rs, f1tw_rewrite_keep_rs,
+        f1lt_hotm_enter_rs, f1lt_jdir_read_page_rs, f1lt_journal_test_note, f1lt_read_tomb_hdr_rs,
+        f1lt_read_tomb_page_rs, f1lt_tomb_corrupt_cstr, f1lt_tomb_table_count_rs, f1tw_prepare_dv2_rs,
+        f1tw_rewrite_alloc_hdr_rs, f1tw_rewrite_drain_and_publish_rs, f1tw_rewrite_finish_hdr_rs,
+        f1tw_rewrite_flush_page_rs, f1tw_rewrite_keep_rs,
     };
     pub(crate) use crate::tomb::tomb::CSiftTomb;
 
@@ -83,11 +81,9 @@ pub(crate) use crate::store::relation_hooks::{
 };
 pub(crate) use crate::tomb::shims::{
     sift_cut_say_relocated, sift_cut_say_truncated, sift_f1lt_dir_segs, sift_f1lt_hotm_destroy,
-    sift_f1lt_hotm_enter_try, sift_f1lt_hotm_find, sift_f1lt_hotm_spill_try, sift_f1lt_jdir_read_page_try,
-    sift_f1lt_journal_test_note, sift_f1lt_read_tomb_hdr_try, sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try,
-    sift_f1lt_srun_active, sift_f1lt_srun_add_try, sift_f1lt_srun_cur_chunk_try, sift_f1lt_srun_cur_init_try,
-    sift_f1lt_srun_cur_next_try, sift_f1lt_srun_cur_peek_try, sift_f1lt_srun_cur_seek_try, sift_f1lt_srun_range_try,
-    sift_f1lt_stats_add, sift_f1lt_sync_batch_assert_try, sift_f1lt_sync_batch_begin_try, sift_f1lt_sync_batch_end,
+    sift_f1lt_hotm_enter_try, sift_f1lt_hotm_find, sift_f1lt_jdir_read_page_try, sift_f1lt_journal_test_note,
+    sift_f1lt_read_tomb_hdr_try, sift_f1lt_read_tomb_page_try, sift_f1lt_regrow_huge_try, sift_f1lt_stats_add,
+    sift_f1lt_sync_batch_assert_try, sift_f1lt_sync_batch_begin_try, sift_f1lt_sync_batch_end,
     sift_f1lt_sync_batch_grow_try, sift_f1lt_sync_mem_params, sift_f1lt_tomb_table_count_try,
     sift_f1lt_visit_journal_phase, sift_f1lt_visit_journal_summary, sift_f1tw_lock_try, sift_f1tw_prepare_dv2_try,
     sift_f1tw_rewrite_alloc_hdr_try, sift_f1tw_rewrite_drain_and_publish_try, sift_f1tw_rewrite_finish_hdr_try,

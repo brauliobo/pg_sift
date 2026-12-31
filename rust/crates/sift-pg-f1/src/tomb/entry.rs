@@ -3,11 +3,8 @@ use crate::lane::lane::{
     sift_rs_f1_lane_seal_open,
 };
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
-use crate::tomb::abi::{CSiftTombEach, CSiftTombKeyWalk, CSiftTombLog, CSiftTombWalk};
-use crate::tomb::iter::{
-    sift_rs_f1_tomb_each_begin, sift_rs_f1_tomb_each_next, sift_rs_f1_tomb_key_begin, sift_rs_f1_tomb_key_next,
-    sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next, sift_rs_f1_tomb_walk_next_rec,
-};
+use crate::tomb::abi::CSiftTombLog;
+use crate::tomb::iter::TombWalk;
 use crate::tomb::runtime::{sift_rs_f1_tomb_sync, sift_rs_f1_tomb_sync_hdr};
 use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::verdict::xid_state;
@@ -188,37 +185,30 @@ pub unsafe extern "C" fn sift_tomb_hot_pred(t: *const CSiftTombLog, key: u64, pr
         })
     }
 }
-pub unsafe extern "C" fn sift_tomb_key_next(w: *mut CSiftTombKeyWalk) -> *const CSiftTomb {
-    // SAFETY: caller passes valid key walk state.
-    unsafe { pg_global::result_out(ptr::null(), |out| sift_rs_f1_tomb_key_next(w, out)) }
+/// The walk of the test function that lists deletion records.
+pub(crate) unsafe extern "C" fn sift_tomb_walk_begin(t: *mut CSiftTombLog) -> *mut TombWalk {
+    // SAFETY: the test passes a live log and does not change it before `sift_tomb_walk_end`.
+    unsafe {
+        pg_global::result_out(ptr::null_mut(), |out| {
+            *out = Box::into_raw(Box::new(TombWalk::new(t)?));
+            Ok(())
+        })
+    }
 }
-pub unsafe extern "C" fn sift_tomb_walk_begin(w: *mut CSiftTombWalk, t: *mut CSiftTombLog) {
-    // SAFETY: caller passes valid walk state and tomb log.
-    unsafe { pg_global::result(|| sift_rs_f1_tomb_walk_begin(w, t)) };
+pub(crate) unsafe extern "C" fn sift_tomb_walk_next_rec(w: *mut TombWalk, n: *mut u32) -> *mut CSiftTomb {
+    // SAFETY: the caller passes a walk from `sift_tomb_walk_begin` and the place for the count.
+    unsafe {
+        pg_global::result_out(ptr::null_mut(), |out| {
+            let record = (*w).next_record()?;
+            *n = record.len() as u32;
+            *out = record.as_mut_ptr();
+            Ok(())
+        })
+    }
 }
-pub unsafe fn sift_tomb_walk_next(w: *mut CSiftTombWalk) -> *mut CSiftTomb {
-    // SAFETY: caller passes valid walk state.
-    unsafe { pg_global::result_out(ptr::null_mut(), |out| sift_rs_f1_tomb_walk_next(w, out)) }
-}
-pub unsafe extern "C" fn sift_tomb_walk_next_rec(
-    w: *mut CSiftTombWalk,
-    buf: *mut CSiftTomb,
-    n: *mut u32,
-) -> *mut CSiftTomb {
-    // SAFETY: caller passes valid walk state and record buffer.
-    unsafe { pg_global::result_out(ptr::null_mut(), |out| sift_rs_f1_tomb_walk_next_rec(w, buf, n, out)) }
-}
-pub unsafe extern "C" fn sift_tomb_each_begin(
-    e: *mut CSiftTombEach,
-    t: *const CSiftTombLog,
-    cxt: *mut sift_abi::HostMemCtx,
-) {
-    // SAFETY: caller passes valid each state, tomb log, and memory context.
-    unsafe { pg_global::result(|| sift_rs_f1_tomb_each_begin(e, t, cxt)) };
-}
-pub unsafe extern "C" fn sift_tomb_each_next(e: *mut CSiftTombEach, n: *mut u32) -> *const CSiftTomb {
-    // SAFETY: caller passes valid each state and count out pointer.
-    unsafe { pg_global::result_out(ptr::null(), |out| sift_rs_f1_tomb_each_next(e, n, out)) }
+pub(crate) unsafe extern "C" fn sift_tomb_walk_end(w: *mut TombWalk) {
+    // SAFETY: the caller gives back the walk from `sift_tomb_walk_begin`.
+    unsafe { drop(sift_pg_base::guard::take_raw_box(w)) };
 }
 
 pub unsafe extern "C" fn sift_tomb_sync(rel: *mut sift_abi::HostRel, t: *mut CSiftTombLog) {
@@ -246,13 +236,4 @@ pub unsafe fn sift_tomb_sync_all(rel: *mut sift_abi::HostRel, t: *mut CSiftTombL
 #[pg_entry]
 pub fn sift_xid_state(xid: u32) -> Result<u32, SiftError> {
     Ok(xid_state(xid)? as u32)
-}
-pub unsafe extern "C" fn sift_tomb_key_begin(
-    w: *mut CSiftTombKeyWalk,
-    t: *const CSiftTombLog,
-    key: u64,
-    cxt: *mut sift_abi::HostMemCtx,
-) {
-    // SAFETY: caller passes valid walker, tomb log, and memory context.
-    unsafe { pg_global::call(|eb| sift_rs_f1_tomb_key_begin(w, t, key, cxt, eb)) };
 }

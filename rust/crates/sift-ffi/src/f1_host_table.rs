@@ -76,11 +76,6 @@ pg_services! {
         sift_scans_paid,
     ],
     sift_pg_runtime::crt::small => [sift_wait_event],
-    sift_pg_runtime::crt::sortruns => [
-        sift_rs_r3_srun_add, sift_rs_r3_srun_cur_chunk, sift_rs_r3_srun_cur_init,
-        sift_rs_r3_srun_cur_peek, sift_rs_r3_srun_range, sift_srun_cur_seek, sift_srun_init,
-        sift_srun_reset,
-    ],
     sift_pg_runtime::crt::verify => [
         sift_rs_r3_store_block_extents, sift_rs_r3_store_immutable_extents,
         sift_rs_r3_store_orphans, sift_rs_r3_store_segment_blocks_since,

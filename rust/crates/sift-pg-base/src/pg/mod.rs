@@ -57,6 +57,8 @@ pub mod server;
 #[cfg(feature = "host-pg")]
 mod snapshot;
 #[cfg(feature = "host-pg")]
+mod spill;
+#[cfg(feature = "host-pg")]
 pub mod sql_call;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 mod step;
@@ -100,6 +102,8 @@ pub use sift_host::{HostReport, SqlState};
 pub use sift_pg_macros::pg_entry;
 #[cfg(feature = "host-pg")]
 pub use snapshot::{RegisteredSnap, SnapFields};
+#[cfg(feature = "host-pg")]
+pub use spill::SpillFile;
 #[cfg(feature = "host-pg")]
 pub use sql_call::{CallArgs, SqlCall};
 #[cfg(feature = "host-pg")]

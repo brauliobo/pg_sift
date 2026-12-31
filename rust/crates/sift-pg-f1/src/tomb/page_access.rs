@@ -1,4 +1,4 @@
-use crate::store::host::{InspectRuntime, StoreTomb};
+use crate::store::host::InspectRuntime;
 use crate::tomb::ops::prelude::*;
 use crate::tomb::ops::{
     CSiftTombAppend, SIFT_TBL_SEG_TOMB, SIFT_TOMB_HDR_OFF, SIFT_TOMB_HDR_SIZE, SIFT_TOMB_MAGIC, SIFT_TOMB_PAGE_INIT,
@@ -7,7 +7,6 @@ use crate::tomb::ops::{
 use crate::tomb::rewrite::{tomb_append_seg_rs, tomb_lock_seg_rs, tomb_prep_rs};
 use sift_abi::handles::SiftDirSnapshot;
 use sift_f1_store::dir_substrate::wire::SiftSegKind;
-use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::UnlockReleaseBuffer;
 pub unsafe extern "C" fn sift_tomb_init(
@@ -20,9 +19,7 @@ pub unsafe extern "C" fn sift_tomb_init(
         tl.cxt = cxt;
         tl.dir = dir.cast();
         tl.last = INVALID_BLOCK_NUMBER;
-        sift_srun_init(ptr::addr_of_mut!(tl.spilled).cast(), cxt, size_of::<CSiftTomb>() as u32);
-        sift_srun_init(ptr::addr_of_mut!(tl.hotspilled).cast(), cxt, size_of::<CHotLink>() as u32);
-        pg_global::result(|| pg_leaf!(StoreTomb; n0: 3, p0: t).try_call());
+        tl.runs = ptr::null_mut();
     }
 }
 pub unsafe extern "C" fn sift_tomb_entries(rel: *mut sift_abi::HostRel, dir: *const CSiftDirSnapshot) -> u64 {

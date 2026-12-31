@@ -5,9 +5,9 @@ use crate::crt::host::cache_prog;
 use crate::crt::host::cb_sql::{prog_exit_cb, prog_subxact_cb, prog_xact_cb};
 use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
-    BufFileClose, GetSessionUserId, MyDatabaseId, MyProcPid, ResourceOwnerDelete, ResourceOwnerRelease,
-    TopMemoryContext, read_stream_end, sift_catalog, sift_directory_inspect_ops, sift_dsm_try,
-    sift_f1_table_inspect_ops, sift_f2_inspect_ops, sift_f2_pace_pages, work_mem,
+    GetSessionUserId, MyDatabaseId, MyProcPid, TopMemoryContext, read_stream_end, sift_catalog,
+    sift_directory_inspect_ops, sift_dsm_try, sift_f1_table_inspect_ops, sift_f2_inspect_ops, sift_f2_pace_pages,
+    work_mem,
 };
 use crate::crt::host::shm_budget;
 use crate::crt::progress;
@@ -260,26 +260,6 @@ pub(crate) unsafe fn verify_snap_info(p0: *const u8, p1: *mut u8) -> u64 {
         out.version = (o[3] & 0xFFFF_FFFF) as u32;
         out.hwm = (o[3] >> 32) as u32;
         out.next_gen = o[4];
-        0
-    }
-}
-pub(crate) unsafe fn resowner_release(p0: *const u8) -> u64 {
-    unsafe {
-        if !p0.is_null() {
-            let o = p0.cast_mut();
-            ResourceOwnerRelease(o.cast(), 1, false, true);
-            ResourceOwnerRelease(o.cast(), 2, false, true);
-            ResourceOwnerRelease(o.cast(), 3, false, true);
-            ResourceOwnerDelete(o.cast());
-        }
-        0
-    }
-}
-pub(crate) unsafe fn buffile_close_quiet(p0: *mut u8) -> u64 {
-    unsafe {
-        if !p0.is_null() {
-            BufFileClose(p0.cast());
-        }
         0
     }
 }

@@ -70,8 +70,6 @@
 8	struct	CSiftUnnestIn
 11	struct	CSiftVexprProg
 26	struct	CSiftVis
-7	struct	CSortRunCur
-8	struct	CSortRunSet
 5	struct	PgListIntIter
 6	struct	PgListIter
 5	struct	PgListOidIter

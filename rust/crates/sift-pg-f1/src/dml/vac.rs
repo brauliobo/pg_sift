@@ -1,17 +1,16 @@
 use crate::dml::c_prims::{ptr_at, rel_off};
 use crate::dml::mvcc::Deletion;
 use crate::table::common::tbl_pg_val;
-use crate::tomb::abi::{CSiftTombLog, CSiftTombWalk};
-use crate::tomb::iter::{sift_rs_f1_tomb_walk_begin, sift_rs_f1_tomb_walk_next, sift_tomb_walk_end};
+use crate::tomb::abi::CSiftTombLog;
+use crate::tomb::iter::TombWalk;
 use crate::tomb::runtime::sift_rs_f1_tomb_sync;
 use crate::xact;
 use core::cell::RefCell;
 use core::ffi::c_int;
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::ffi::{CItemPointerData, CSiftTomb};
 use sift_abi::{HostRel, HostTableState};
 use sift_host::SiftError;
-use sift_pg_base::zero::FromZeros;
 use sift_table_f1::vac_engine::{
     F1DelLookup, F1MaintRuntime, F1TombView, F1VacBatch, F1VacOracle, FROZEN_XID, TombKeepAction, xid_precedes,
 };
@@ -42,10 +41,8 @@ impl VacOracle {
         self.log().hot_root(key)
     }
     pub(crate) fn walk(&self) -> Result<TombWalk, SiftError> {
-        let mut walk = TombWalk(CSiftTombWalk::new_zeroed());
         // SAFETY: `new` requires a live state, so its log is live.
-        unsafe { sift_rs_f1_tomb_walk_begin(&mut walk.0, self.tomb)? };
-        Ok(walk)
+        unsafe { TombWalk::new(self.tomb) }
     }
 }
 /// # Safety
@@ -53,25 +50,6 @@ impl VacOracle {
 pub(crate) unsafe fn sync_all_tombs(rel: *mut HostRel, oracle: &VacOracle) -> Result<(), SiftError> {
     // SAFETY: the caller passes an open relation; its log and the directory slot of the log are live.
     unsafe { sift_rs_f1_tomb_sync(rel, oracle.tomb, (*(*oracle.tomb).dir).cast(), true) }
-}
-pub(crate) struct TombWalk(CSiftTombWalk);
-impl TombWalk {
-    pub(crate) fn next_entry(&mut self) -> Result<Option<NonNull<CSiftTomb>>, SiftError> {
-        let mut entry = ptr::null_mut();
-        // SAFETY: `VacOracle::walk` began this walk over a live log.
-        unsafe { sift_rs_f1_tomb_walk_next(&mut self.0, &mut entry)? };
-        Ok(NonNull::new(entry))
-    }
-    pub(crate) fn next_view(&mut self) -> Result<Option<F1TombView>, SiftError> {
-        // SAFETY: the walk returns a live entry, which is copied before the walk goes on.
-        Ok(self.next_entry()?.map(|e| tomb_view(unsafe { &*e.as_ptr() })))
-    }
-}
-impl Drop for TombWalk {
-    fn drop(&mut self) {
-        // SAFETY: the walk owns the cursors that `walk_begin` allocated.
-        unsafe { sift_tomb_walk_end(&mut self.0) };
-    }
 }
 impl F1VacOracle for VacOracle {
     fn xid_did_commit(&mut self, xid: u32) -> Result<bool, SiftError> {
@@ -100,7 +78,7 @@ fn ip_to_key(ip: CItemPointerData) -> u64 {
     (blk << 16) | u64::from(ip.ip_posid)
 }
 #[inline]
-fn tomb_view(e: &CSiftTomb) -> F1TombView {
+pub(crate) fn tomb_view(e: &CSiftTomb) -> F1TombView {
     F1TombView { key: e.key, xid: e.xid, cid: e.cid, succ: e.succ, kind: e.kind, flags: e.flags }
 }
 pub(crate) unsafe extern "C" fn vac_dead_has(ip: *mut CItemPointerData, batch: *mut F1VacBatch) -> bool {

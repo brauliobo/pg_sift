@@ -388,9 +388,6 @@ static bool apply_reads(SiftMetaPageData *m, void *arg) {
     CrtReads *s = arg;
     return sift_crt_reads_apply_meta(m->reads, s->items, s->count, s->scans);
 }
-SiftStatus sift_crt_pg_resize_huge(MemoryContext p0, void *p1, uint64 u0, uint64 *out_ret, SiftErrBuf *err) {
-	CRT_TRY *out_ret = (uint64) (uintptr_t) ((sift_pg_resize_huge(p0, p1, u0))); CRT_FINISH
-}
 CRT_ACTION(SiftStatus sift_crt_pg_create_generation(MemoryContext p0, const char *p1, uint64 *out_ret,
 													SiftErrBuf *err),
 		   *out_ret = (uint64) (uintptr_t) (GenerationContextCreate(p0, p1, SIFT_MEM_INIT_BLOCK, SIFT_MEM_GEN_BLOCK,
@@ -407,13 +404,6 @@ CRT_END
 CRT_ACTION(SiftStatus sift_crt_pg_cache_oldest(const SiftCacheKind *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = p0->oldest(p0->ctx);)
 CRT_ACTION(SiftStatus sift_crt_pg_evict_one(const SiftCacheKind *p0, uint64 *out_ret, SiftErrBuf *err), *out_ret = p0->evict_one(p0->ctx);)
 CRT_ACTION(SiftStatus sift_crt_pg_evict_all(const SiftCacheKind *p0, SiftErrBuf *err), sift_cache_kind_evict_all(p0);)
-CRT_BEGIN(SiftStatus sift_crt_pg_enter_owner(void *p0, uint64 *out_ret, SiftErrBuf *err))
-	ResourceOwner *slot = p0, old = CurrentResourceOwner;
-	if (*slot == NULL)
-		*slot = ResourceOwnerCreate(NULL, "sift_sortruns");
-	CurrentResourceOwner = *slot;
-	*out_ret = (uint64) (uintptr_t) old;
-CRT_END CRT_ACTION(SiftStatus sift_crt_pg_seek_block(BufFile *p0, int64 i1, SiftErrBuf *err), BufFileSeekBlock(p0, i1);)
 CRT_ACTION(SiftStatus sift_crt_pg_quote_ident(Relation p0, uint64 *out_ret, SiftErrBuf *err),
 		   *out_ret = (uint64) (uintptr_t) quote_qualified_identifier(
 			   sift_extension_any_held() ? NULL : get_namespace_name(RelationGetNamespace(p0)),
@@ -453,10 +443,6 @@ CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_test_wait(int64 i1, SiftErrBuf *err))
 CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_gate_verify(SiftErrBuf *err))
 #ifdef SIFT_TESTING
 	SIFT_TEST_GATE(sift_test_check_gate, 19);
-#endif
-CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_run_phase(int64 i1, SiftErrBuf *err))
-#ifdef SIFT_TESTING
-	sift_test_phase_wait(i1 ? SIFT_TEST_PHASE_SRUN_MERGE : SIFT_TEST_PHASE_SRUN_WRITE);
 #endif
 CRT_END CRT_BEGIN(SiftStatus sift_crt_pg_disk_limit(uint64 u0, SiftErrBuf *err))
 #ifdef SIFT_TESTING

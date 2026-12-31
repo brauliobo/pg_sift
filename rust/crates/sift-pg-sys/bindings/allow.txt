@@ -95,6 +95,7 @@ BufFileRead
 BufFileReadExact
 BufFileReadMaybeEOF
 BufFileSeek
+BufFileSeekBlock
 BufFileTell
 BufFileWrite
 Buffer
@@ -724,6 +725,7 @@ REG_NOSUB
 REG_OKAY
 REG_PREFIX
 REG_UBACKREF
+RELEASE_PRIO_FIRST
 RELKIND_FOREIGN_TABLE
 RELKIND_INDEX
 RELKIND_MATVIEW
@@ -742,6 +744,7 @@ RELOPT_TYPE_REAL
 RELOPT_TYPE_STRING
 RELOPT_UPPER_REL
 RELPERSISTENCE_TEMP
+RESOURCE_RELEASE_BEFORE_LOCKS
 RLS_ENABLED
 RM_EXPERIMENTAL_ID
 ROLE_PG_READ_ALL_STATS
@@ -803,7 +806,12 @@ ResetLatch
 ResourceOwner
 ResourceOwnerData
 ResourceOwnerDelete
+ResourceOwnerDesc
+ResourceOwnerEnlarge
+ResourceOwnerForget
 ResourceOwnerRelease
+ResourceOwnerRemember
+ResourceReleasePhase
 RestoreSnapshot
 RestrictInfo
 Result
@@ -962,6 +970,7 @@ TimestampDifferenceExceeds
 TimestampTz
 TopMemoryContext
 TopTransactionContext
+TopTransactionResourceOwner
 TransactionId
 TransactionIdDidAbort
 TransactionIdDidCommit

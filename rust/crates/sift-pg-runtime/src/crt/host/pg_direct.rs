@@ -16,7 +16,7 @@ use sift_abi::{
 };
 use sift_host::SiftError;
 pub(crate) use sift_pg_base::pg::pg_try_eb as try_pg_err;
-use sift_pg_base::pg::{PgMcxtGuard, externs, mcxt_current, server};
+use sift_pg_base::pg::{externs, mcxt_current, server};
 use sift_pg_base::sys;
 use sift_pg_bm25::planner_maintenance::pg_syms as bm25_pg;
 use sift_pg_f2_storage::consts::{SIFT_MEM_INIT_BLOCK, SIFT_MEM_MAX_BLOCK};
@@ -66,7 +66,6 @@ sift_pg_base::pg_try_res_fns! {
     pub(crate) sift_crt_pg_strdup(p0: *const c_char) -> *mut c_char => externs::MemoryContextStrdup(mcxt_current(), p0);
     pub(crate) sift_crt_pg_alloc_owner(p0: *mut HostWriteTarget, u0: u64) -> *mut u8 => server::MemoryContextAlloc(externs::sift_r3_host_mcxt_chunk_ctx(p0.cast()), u0 as usize).cast();
     pub(crate) sift_crt_pg_bms_add(p0: *mut PgBitmapset, u0: u64) -> *mut PgBitmapset => server::bms_add_member(p0, u0 as c_int);
-    pub(crate) sift_crt_pg_create_buffile(p0: *mut HostMemCtx) -> *mut sift_abi::HostBufFile => { let _mcxt = PgMcxtGuard::switch(p0); server::BufFileCreateTemp(false) };
     pub(crate) sift_crt_pg_init_srf(p0: *mut HostCallInfo) -> *mut sift_abi::handles::ReturnSetInfo => { server::InitMaterializedSRF(p0, 0); sys::pg_fcinfo_resultinfo(p0.cast()).cast() };
     pub(crate) sift_crt_pg_default_class(u0: u64) -> u32 => sift_pg_sys::pg::GetDefaultOpClass(u0 as u32, BTREE_AM_OID);
     pub(crate) sift_crt_pg_check_direct(step: CCheckStepFn, arg: *mut u8) -> () => step(arg.cast());

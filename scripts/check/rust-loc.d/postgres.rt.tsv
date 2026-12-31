@@ -1,3 +1,3 @@
-4531
+4517
 +136	the C side of guard: sigsetjmp and ErrorData, which Rust cannot do
 +8	bug fix: the indexes that a transaction retired are listed without a limit

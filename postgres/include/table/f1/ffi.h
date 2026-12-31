@@ -92,6 +92,7 @@ typedef struct SiftTblRel
 	TransactionId settle_horizon;	/* the oldest xmin when this backend last asked for the settling of closed write buffers: they wait for it to move */
 	struct SiftTblOpts *opts;	/* the options set on this table (sift.table_set_option), read with the cache entry */
 } SiftTblRel;
+StaticAssertDecl(offsetof(SiftTblRel, tomb) == 56 && offsetof(SiftTblRel, opts) == 424, "rel_off of the Rust table code");
 extern void sift_tbl_refresh(Relation rel, SiftTblRel *st);
 extern void sift_tbl_refresh_full(Relation rel, SiftTblRel *st);
 extern BlockNumber sift_tbl_wbuf_page(Relation rel, SiftTblSeg *seg, uint32 idx);
