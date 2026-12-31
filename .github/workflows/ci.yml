@@ -253,7 +253,7 @@ jobs:
       # the SQLite build of `portable` links the archive the `rust` job of an earlier run saved
       - uses: ./.github/actions/rust-lib
         with:
-          cache: embed
+          cache: sqlite
 
       # the python3 of macOS is 3.9: the scripts and generators lint runs must work on it
       - uses: actions/setup-python@v6
@@ -750,7 +750,7 @@ jobs:
   # the SQLite extension (sqlite/): independent of PostgreSQL, built against the system SQLite development package
   sqlite:
     name: SQLite extension
-    needs: [changes, rust, rust-other]
+    needs: [changes, rust-other]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.sqlite == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -767,7 +767,7 @@ jobs:
 
       - uses: ./.github/actions/rust-lib
         with:
-          artifacts: embed|scalar
+          artifacts: sqlite|scalar
 
       - name: Cache the compiler
         id: ccache
@@ -801,7 +801,7 @@ jobs:
   # on a quiet machine), needs a PostgreSQL and the corpus and is run by hand before a release.
   mariadb:
     name: MariaDB extension (${{ matrix.series }})
-    needs: [changes, rust]
+    needs: [changes, rust-other]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.mariadb == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -814,7 +814,7 @@ jobs:
 
       - uses: ./.github/actions/rust-lib
         with:
-          artifacts: embed
+          artifacts: sqlite
 
       - run: scripts/check/portable.sh
 

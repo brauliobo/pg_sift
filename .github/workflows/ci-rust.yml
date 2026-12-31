@@ -81,7 +81,7 @@ jobs:
         if: ${{ steps.cargo-key.outputs.key != '' }}
         run: |
           python3 scripts/build/cargo-mtimes.py --save rust/target
-          find rust/target -name 'libsift_rs*.a' -delete
+          find rust/target \( -name 'libsift_rs*.a' -o -name 'libsift_sqlite*.a' \) -delete
 
       - uses: ./.github/actions/cache-save
         if: ${{ steps.cargo-key.outputs.key != '' && steps.cargo-cache.outputs.cache-hit != 'true' }}

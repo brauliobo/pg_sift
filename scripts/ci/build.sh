@@ -5,7 +5,7 @@
 #
 #   scripts/ci/build.sh OUT FLAVOR...        FLAVOR: testing (the test library), release, hardened, asan (the test library with ASan+UBSan), sb8 (the 8-page flavour of scripts/run/scaling-gate.sh)
 #   scripts/ci/build.sh --check NAME         the result of a check the testing build ran (isa-baseline, tools-build), from the staged root SIFT_ROOT: the plan's jobs of that name
-#   scripts/ci/build.sh --rust FLAVOR        libsift_rs.a of one flavor alone, into the cache of scripts/build/rust.sh: FLAVOR above, embed (the SQLite and tools host), scalar (embed without vector code) or tsan (testing under ThreadSanitizer, needs rust-src)
+#   scripts/ci/build.sh --rust FLAVOR        libsift_rs.a of one flavor alone, into the cache of scripts/build/rust.sh: FLAVOR above, embed (the tools host), sqlite (the crate of the SQLite extension), scalar (sqlite without vector code) or tsan (testing under ThreadSanitizer, needs rust-src)
 #                                            The host-pg flavors are built for the PostgreSQL 18 declarations, FLAVOR-pgN for those of major N
 #   scripts/ci/build.sh --rust-matrix        the flavors of --rust the jobs of a run link, from the outputs of the `changes` job: rust=[...], rust_other=[...] and rust_arm=[...]
 #   scripts/ci/build.sh --selftest           every flavor has its environment, an unknown one is refused, a build that fails ends with status 1 and the compiler's error
@@ -48,7 +48,10 @@ rust_flavor() { # FLAVOR[-pgN]
 	[[ $1 != *-pg[0-9]* ]] || major=${1##*-pg}
 	case ${1%-pg[0-9]*} in
 		embed) vars="SIFT_TESTING= SIFT_RUST_HOST_FEATURE=host-embed" ;;
-		scalar) vars="SIFT_TESTING= SIFT_RUST_HOST_FEATURE=host-embed SIMD=none" ;;
+		sqlite | scalar)
+			vars="SIFT_TESTING= SIFT_RUST_HOST_FEATURE=extension SIFT_RUST_CRATE=sift-sqlite SIFT_RUST_ARCHIVE=libsift_sqlite.a"
+			[[ $1 != scalar ]] || vars+=" SIMD=none"
+			;;
 		scaling)
 			vars="SIFT_TESTING=1 SIFT_RUST_HOST_FEATURE=host-pg"
 			extra=(
@@ -87,7 +90,8 @@ rust_matrix() {
 	[[ ${BUILDS:-} != *'"release"'* && ${REPLICATION:-} != true ]] || x86+=(release)
 	[[ ${BUILDS:-} != *'"sb8"'* ]] || x86+=(sb8)
 	[[ ${HARDENED:-} != true ]] || other+=(hardened)
-	[[ ${all//'[]'/} == '' && ${SQLITE:-} != true && ${MARIADB:-} != true ]] || x86+=(embed)
+	[[ ${all//'[]'/} == '' ]] || x86+=(embed)
+	[[ ${SQLITE:-} != true && ${MARIADB:-} != true ]] || other+=(sqlite)
 	[[ ${SQLITE:-} != true ]] || other+=(scalar)
 	for major in 17 19; do
 		legs=BUILDS$major legs=${!legs:-}
@@ -186,7 +190,7 @@ if [[ ${1:-} == --selftest ]]; then
 	[[ $(BUILDS='[][]' CASSERT='[]' SANITIZERS=false HARDENED=false SQLITE=false REPLICATION=false ARM_BUILDS='[]' rust_matrix) == $'rust=[]\nrust_other=[]\nrust_arm=[]' ]] ||
 		{ echo "selftest: a run that links no Rust library builds one"; exit 1; }
 	[[ $(BUILDS='[{"name":"testing"},{"name":"release"},{"name":"sb8"}]' HARDENED=true SQLITE=true ARM_BUILDS='[{"name":"testing"}]' rust_matrix) == \
-		$'rust=["testing","scaling","release","sb8","embed"]\nrust_other=["hardened","scalar"]\nrust_arm=["testing"]' ]] || { echo "selftest: the Rust flavors of a full run are wrong"; exit 1; }
+		$'rust=["testing","scaling","release","sb8","embed"]\nrust_other=["hardened","sqlite","scalar"]\nrust_arm=["testing"]' ]] || { echo "selftest: the Rust flavors of a full run are wrong"; exit 1; }
 	[[ $(BUILDS='[{"name":"testing"},{"name":"prev-pg","pg":17}]' BUILDS17='[]' BUILDS19='[{"name":"testing"},{"name":"sb8"}]' REPLICATION=true rust_matrix) == \
 		$'rust=["testing","scaling","release","embed"]\nrust_other=["release-pg17","testing-pg19","release-pg19","sb8-pg19","testing-pg17"]\nrust_arm=[]' ]] ||
 		{ echo "selftest: the Rust flavors of the other majors are wrong"; exit 1; }
