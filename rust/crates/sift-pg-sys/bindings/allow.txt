@@ -1230,6 +1230,7 @@ enable_sort
 enlargeStringInfo
 equal
 errcode
+errcontext_msg
 errdetail
 errfinish
 errmsg_internal

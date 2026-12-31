@@ -148,6 +148,13 @@ HINT:  hint 3
 QUERY:  select inner_query
 CONTEXT:  context of the raiser
 a line below
+-- No field of a report is lost on any way through Rust, not even those that only the log of the server shows.
+SELECT sift._test_guard(45, 'sift._test_guard(int4,regprocedure,int4,regprocedure)', 3) AS fields_kept;
+ fields_kept 
+-------------
+      111111
+(1 row)
+
 -- Damage found below an entry without a relation: the innermost relation that is known is named. Other errors stay.
 CREATE TABLE damaged (id int);
 CREATE INDEX damaged_idx ON damaged USING sift (id);

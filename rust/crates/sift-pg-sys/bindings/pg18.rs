@@ -5760,6 +5760,7 @@ unsafe extern "C-unwind" {
     pub fn errcode(sqlerrcode: ::core::ffi::c_int) -> ::core::ffi::c_int;
     pub fn errmsg_internal(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
     pub fn errdetail(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
+    pub fn errcontext_msg(fmt: *const ::core::ffi::c_char, ...) -> ::core::ffi::c_int;
     pub static mut error_context_stack: *mut ErrorContextCallback;
     pub fn CopyErrorData() -> *mut ErrorData;
     pub fn FreeErrorData(edata: *mut ErrorData);

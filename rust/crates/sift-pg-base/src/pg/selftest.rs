@@ -1,14 +1,17 @@
 //! SQL functions that test [`guard`](super::guard()) and [`pg_entry`](super::pg_entry) in a backend.
 
 use core::{
+    ffi::c_void,
     hint::black_box,
     panic::AssertUnwindSafe,
     ptr,
     sync::atomic::{AtomicI64, Ordering},
 };
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SiftError;
-use sift_pg_sys::pg::{InterruptHoldoffCount, OidFunctionCall4Coll, QueryCancelHoldoffCount};
+use sift_host::{HostReport, SiftError};
+use sift_pg_sys::pg::{
+    ErrorContextCallback, InterruptHoldoffCount, OidFunctionCall4Coll, QueryCancelHoldoffCount, errcontext_msg,
+};
 use std::time::Instant;
 
 use super::{
@@ -199,6 +202,54 @@ fn raise_from_a_buffer(calls: Calls) -> Result<i64, SiftError> {
     // SAFETY: the buffer is local.
     let status = unsafe { crate::guard::result_to_status(&raw mut buf, first.map(drop)) };
     fails_after_a_handled_error(|| Err(crate::guard::err_from_buf(status, &buf)))
+}
+
+unsafe extern "C-unwind" fn note_the_way(_: *mut c_void) {
+    // SAFETY: PostgreSQL calls this while it makes a report, and the text has no place for a value.
+    unsafe { errcontext_msg(c"on the way".as_ptr()) };
+}
+
+/// Runs `f` below an error context of PostgreSQL, and completes its error there.
+fn on_the_way(f: impl FnOnce() -> Result<i64, PgError>) -> Result<i64, PgError> {
+    // SAFETY: the context is on the stack of PostgreSQL only while `f` runs, which does not raise.
+    unsafe {
+        let previous = externs::error_context_stack;
+        let mut context =
+            ErrorContextCallback { previous: previous.cast(), callback: Some(note_the_way), arg: ptr::null_mut() };
+        externs::error_context_stack = (&raw mut context).cast();
+        let result = f().map_err(PgError::in_current_context);
+        externs::error_context_stack = previous;
+        result
+    }
+}
+
+fn report(result: Result<i64, PgError>) -> HostReport {
+    result.err().and_then(|error| error.report().cloned()).unwrap_or_default()
+}
+
+/// A digit for each way of an error, 1 where no field of its report is lost: caught, through an error of Rust, through
+/// a buffer, raised by an entry again, below a context, and made in Rust below a context.
+fn fields_kept(calls: Calls) -> i64 {
+    let caught = report(calls.raise());
+    let HostReport { filename, funcname, domain, context_domain, message, detail, detail_log, hint, .. } = &caught;
+    let HostReport { context, message_id, schema_name, table_name, column_name, datatype_name, .. } = &caught;
+    let texts = [filename, funcname, domain, context_domain, message, detail, detail_log, hint, context, message_id]
+        .into_iter()
+        .chain([schema_name, table_name, column_name, datatype_name, &caught.constraint_name, &caught.internalquery]);
+    let numbers = (caught.cursorpos, caught.internalpos, caught.lineno > 0, caught.sqlerrcode != 0);
+    let context_of = |report: &HostReport| report.context.as_ref().map(|text| text.to_string_lossy().into_owned());
+    let below = report(on_the_way(|| calls.raise()));
+    let made = report(on_the_way(|| Err(SiftError::limit("too many", "Use fewer.").with_detail("a detail").into())));
+    let kept = [
+        texts.into_iter().all(Option::is_some) && numbers == (8, 4, true, true),
+        report(through_sift_error(calls).map_err(PgError::from)) == caught,
+        report(raise_from_a_buffer(calls).map_err(PgError::from)) == caught,
+        report(calls.nested()) == caught,
+        context_of(&below) == context_of(&caught).map(|text| text + "\non the way")
+            && HostReport { context: context.clone(), ..below } == caught,
+        context_of(&made).as_deref() == Some("on the way") && made.detail.is_some() && made.hint.is_some(),
+    ];
+    kept.iter().fold(0, |digits, &kept| digits * 10 + i64::from(kept))
 }
 
 /// The error of a status, read back from a buffer that has no report.
@@ -437,6 +488,7 @@ pub fn sift_test_guard(call: SqlCall<'_>) -> Result<Option<i64>, PgError> {
             calls.raise()?
         }
         41 => i64::from(open_relations()?),
+        45 => fields_kept(calls),
         20 => Err(PgError::new(SqlState::new(b"22012"), "made in Rust").detail("a detail").hint("a hint"))?,
         21 => Err(PgError::from(SiftError::limit("too many", "Use fewer.")).context("while counting"))?,
         _ => return Err(SiftError::invalid("unknown case").into()),
