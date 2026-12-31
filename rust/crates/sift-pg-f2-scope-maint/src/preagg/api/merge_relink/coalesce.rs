@@ -244,7 +244,7 @@ pub(super) unsafe fn coalesce_carried_runs(
             pin.ncols = ncols as u16;
             pin.nrows = rows;
             pin.ngranules = group.total_span;
-            pin.granule_rows = (*base_part).hdr.granule_rows;
+            pin.granule_rows = (*base_part).hdr().granule_rows;
             pin.nsections = 1;
             pin.inline_extent_cap = -1;
             let mut deps_refs = false;

@@ -352,21 +352,24 @@ unsafe fn keep_part(rel: *mut HostRel, header: &PartHeader, remote: *mut c_void)
     let hdr = header.hdr;
     let starts = header.extents.iter().scan(0, |next, run| Some(mem::replace(next, *next + u64::from(run.nblocks))));
     let payload = pg_dup_array(&header.payload)?;
-    let part = pg_dup_array(&[CSiftPart {
-        hdr,
-        secdir: payload.wrapping_add(hdr.secdir_off as usize).cast(),
-        extents: pg_dup_array(&header.extents)?,
-        pagestart: pg_dup_array(&starts.collect::<Vec<u64>>())?,
-        header_blk: header.block,
-        extlist_pages: pg_dup_slice(&header.extlist_pages)?,
-        nextlist_pages: header.extlist_pages.len() as c_int,
-        inline_payload: payload.cast(),
-        inline_len: header.payload.len() as u32,
-        is_packed: header.pack_slot.is_some(),
-        pack_slot: header.pack_slot.unwrap_or(0),
-        remote,
-        ..CSiftPart::new_zeroed()
-    }])?;
+    // SAFETY: every duplicated array lives in the current memory context for the part's lifetime.
+    let part = pg_dup_array(&[unsafe {
+        CSiftPart::from_parts(sift_pg_col::host::types::CSiftPartParts {
+            hdr,
+            secdir: payload.wrapping_add(hdr.secdir_off as usize).cast(),
+            extents: pg_dup_array(&header.extents)?,
+            pagestart: pg_dup_array(&starts.collect::<Vec<u64>>())?,
+            header_blk: header.block,
+            extlist_pages: pg_dup_slice(&header.extlist_pages)?,
+            nextlist_pages: header.extlist_pages.len() as c_int,
+            inline_payload: payload.cast(),
+            inline_len: header.payload.len() as u32,
+            is_packed: header.pack_slot.is_some(),
+            pack_slot: header.pack_slot.unwrap_or(0),
+            remote,
+            ..sift_pg_col::host::types::CSiftPartParts::new_zeroed()
+        })
+    }?])?;
     if remote.is_null() && hdr.fmt21_flags & SIFT_PART_F21_WIDE != 0 {
         // SAFETY: the part was filled above, and the caller keeps the relation open.
         unsafe { sift_r3_wide_open(rel, part, (&raw mut (*part).wide).cast())? };

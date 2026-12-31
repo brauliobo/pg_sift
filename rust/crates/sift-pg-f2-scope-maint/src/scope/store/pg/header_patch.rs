@@ -121,7 +121,7 @@ impl<'a> PatchedPart<'a> {
     fn damaged(&self, block: u32, what: &str) -> SiftError {
         let text = std::ffi::CString::new(format!("Block {block}: {what}")).unwrap_or_default();
         // SAFETY: the relation is open, and the text is a string.
-        match unsafe { sift_pg_seg_corrupt(self.rel.as_ptr(), self.part.hdr.part_gen, text.as_ptr()) } {
+        match unsafe { sift_pg_seg_corrupt(self.rel.as_ptr(), self.part.hdr().part_gen, text.as_ptr()) } {
             Err(error) => error,
             Ok(()) => SiftError::invariant("a damaged part was accepted"),
         }

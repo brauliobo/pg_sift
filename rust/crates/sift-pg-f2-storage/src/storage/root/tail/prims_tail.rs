@@ -14,7 +14,7 @@ pub unsafe fn sift_f2s3_tail_xform_root_try(
         *ok_out = false;
         let desc = &*part;
         let hblk = desc.header_blk;
-        let pgen = desc.hdr.part_gen;
+        let pgen = desc.hdr().part_gen;
         if crate::f2::storage::compact::runner::xform_rcache_api::rcache_lookup_part_try(rel, hblk, pgen, rv_out)? {
             *ok_out = true;
             return Ok(());

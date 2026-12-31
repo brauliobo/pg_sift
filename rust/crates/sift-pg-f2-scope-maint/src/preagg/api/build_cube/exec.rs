@@ -95,7 +95,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             ncols: spec_ref.plan.ncols,
             level: desc_ref.level,
             _pad0: [0; 3],
-            granule_rows: part_ref.hdr.granule_rows,
+            granule_rows: part_ref.hdr().granule_rows,
             _pad1: 0,
         };
         let mut prior_dv: *const CDv = ptr::null();
@@ -104,7 +104,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             build_ref.plan.cast(),
             part_id,
             desc_ref.part_gen,
-            part_ref.hdr.ngranules,
+            part_ref.hdr().ngranules,
             spec_ref.att_bloom,
         );
         let span_ng = if stage.is_some() { desc_ref.ngranules } else { end - first };
@@ -120,7 +120,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             old = ptr::null();
         }
         if (desc_ref.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 && desc_ref.dv_blk != INVALID_BLOCK_NUMBER {
-            let ngp = part_ref.hdr.ngranules as usize;
+            let ngp = part_ref.hdr().ngranules as usize;
             let grows = host_alloc_array::<u16>(ngp, false);
             let grows_s = sift_pg_base::guard::opt_slice_mut(grows, ngp);
             let dir_s = sift_pg_base::guard::opt_slice(dir, ngp);
@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
         if !old.is_null()
             && !by_granule
             && ((*old).link.flags & SIFT_DERIVED_PART_PARTIALS) == 0
-            && !(has_lookup && (*old).part.ngranules == part_ref.hdr.ngranules)
+            && !(has_lookup && (*old).part.ngranules == part_ref.hdr().ngranules)
             && !(granule_links && ((*old).link.flags & SIFT_DERIVED_BATCH_DV) != 0)
         {
             old = ptr::null();
@@ -144,10 +144,10 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
             if by_granule {
                 let prior_part = sift_part_open_desc(index, &(*old).part, SIFT_DERIVED_PART_ID);
                 prior_dv =
-                    sift_preagg_packed_dv(index, old, prior_part, part_ref.hdr.ngranules, part_ref.hdr.nrows, dir)
+                    sift_preagg_packed_dv(index, old, prior_part, part_ref.hdr().ngranules, part_ref.hdr().nrows, dir)
                         .cast();
             } else {
-                prior_dv = sift_preagg_cd_part_dv(index, old, dir, part_ref.hdr.ngranules).cast();
+                prior_dv = sift_preagg_cd_part_dv(index, old, dir, part_ref.hdr().ngranules).cast();
                 if (*old).link.src_dv_gen != 0 && prior_dv.is_null() {
                     old = ptr::null();
                 }
@@ -363,8 +363,8 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                                 index,
                                 img_reuse,
                                 p.cast(),
-                                (*p).hdr.ngranules,
-                                (*p).hdr.nrows,
+                                (*p).hdr().ngranules,
+                                (*p).hdr().nrows,
                                 dir.add(base_g as usize),
                             )
                             .cast()
@@ -655,7 +655,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                             dicts,
                             g - start,
                             rows,
-                            part_ref.hdr.granule_rows,
+                            part_ref.hdr().granule_rows,
                             desc_ref.level,
                             &mut partials,
                             &mut sec,
@@ -682,7 +682,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                 let range = PreaggRange {
                     first: start,
                     ngranules: if by_granule || part_partials { g - start } else { 1 },
-                    granule_rows: part_ref.hdr.granule_rows,
+                    granule_rows: part_ref.hdr().granule_rows,
                     flags: batch_record.link.flags | partials_flag,
                     rows,
                     len: kept.len,
@@ -698,7 +698,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         dicts,
                         g - start,
                         rows,
-                        part_ref.hdr.granule_rows,
+                        part_ref.hdr().granule_rows,
                         desc_ref.level,
                         &mut partials,
                         &mut sec,

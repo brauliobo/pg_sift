@@ -152,7 +152,7 @@ pub unsafe fn sift_rs_test_derived_list_report_cubes(
             }
             let nd = i32::from(cd.ndims);
             let ok = nd == derived || (fk && month && nd == derived + 2);
-            sift_host_test_list_emit_cube(rsi, (*part).hdr.part_gen as i64, ng as i32, covered, ok, preagg_len as i64);
+            sift_host_test_list_emit_cube(rsi, (*part).hdr().part_gen as i64, ng as i32, covered, ok, preagg_len as i64);
             host_free(dir);
         }
         sift_derived_list_close(dl);

@@ -299,7 +299,7 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                         &mut dv,
                     )?;
                 }
-                let ng = (*p).hdr.ngranules;
+                let ng = (*p).hdr().ngranules;
                 for g in 0..ng {
                     leaves_of_granule(rsi.cast(), rel.raw(), f2rel, schema, p, g, dv, &pend, snap)?;
                 }
@@ -333,7 +333,7 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
         let mut blocks = 0u64;
         for_each_part_rs(rel.raw(), |e, pd| {
             let p = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, e.part_id as u32)?;
-            let ng = (*p).hdr.ngranules;
+            let ng = (*p).hdr().ngranules;
             for g in 0..ng {
                 let (_rec, _gd, v) = open_part_granule_rs(rel.raw(), p, g)?;
                 for c in 0..ncols {

@@ -14,7 +14,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         );
         let part = pinr.part.cast_const();
         let gdir = pinr.gdir.cast_const();
-        let phdr = (&*part).hdr;
+        let phdr = (&*part).hdr();
         let part_ncols = u32::from(phdr.ncols);
         let ng = phdr.ngranules;
         let pgen = phdr.part_gen;

@@ -177,7 +177,7 @@ pub(crate) unsafe fn hyb_class_helper_try(
                     sift_hybrid_granule_key_bounds(hx, inp, g, key_lo_out, key_hi_out);
                 }
                 _ => {
-                    *i64_out = i64::from((*inp_part).hdr.granule_rows);
+                    *i64_out = i64::from((*inp_part).hdr().granule_rows);
                 }
             }
         })
@@ -306,7 +306,7 @@ pub(crate) unsafe fn init_inputs(
             inp.part = part;
             sift_f2c_hyb_set_io_seq(&mut *part);
             let ksig_ok = pg_try(move || sift_f2_part_key_sig(rel, part) == spec_ksig)?;
-            let hdr = &(&*part).hdr;
+            let hdr = &(&*part).hdr();
             if (hdr.flags & SIFT_PART_FLAG_UNKEYED) != 0 || c_int::from(hdr.ncols) != nc || !ksig_ok {
                 return Ok(false);
             }
@@ -315,7 +315,7 @@ pub(crate) unsafe fn init_inputs(
             }
             let dir = pg_try(move || sift_part_granule_dir(rel, part))?;
             inp.dir = dir;
-            let ng = (&*part).hdr.ngranules;
+            let ng = (&*part).hdr().ngranules;
             inp.ngranules = ng;
             let grows = pg_alloc(ptr::null_mut(), (ng.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
             for (g, granule) in sift_pg_base::guard::opt_slice(dir, ng as usize).iter().enumerate() {

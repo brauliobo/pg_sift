@@ -92,7 +92,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
             let bypass_only =
                 !lp.deps_v2_hdr.is_null() && (u32::from((*lp.deps_v2_hdr).flags) & SIFT_LDEP_HDR_BYPASS_ONLY) != 0;
             let dep_zero = if !lp.dependent.is_null() {
-                let ng = (*lp.part.cast::<crate::f2::preagg::api::abi::CPart>()).hdr.ngranules;
+                let ng = (*lp.part.cast::<crate::f2::preagg::api::abi::CPart>()).hdr().ngranules;
                 let nbytes = (u64::from(ng) + 7) / 8;
                 sift_pdl_popcount(lp.dependent.cast(), (nbytes) as usize) == 0
             } else {

@@ -113,8 +113,8 @@ pub unsafe extern "C" fn sift_skip_join(
                 ))?;
                 secs[i] = sptr.cast();
                 lens[i] = slen;
-                ngs[i] = (*p).hdr.ngranules;
-                ncols = ncols.max(u32::from((*p).hdr.ncols));
+                ngs[i] = (*p).hdr().ngranules;
+                ncols = ncols.max(u32::from((*p).hdr().ncols));
             }
             let (mut auto_cap, mut explicit_cap, mut off_max) = (0, 0, 0);
             f2e_skip_caps(aux.cast_mut(), &mut auto_cap, &mut explicit_cap, &mut off_max);

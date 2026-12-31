@@ -49,7 +49,7 @@ unsafe extern "C" fn collect_part_cb(
                     return false;
                 }
             };
-            let ng = (*part_ptr).hdr.ngranules;
+            let ng = (*part_ptr).hdr().ngranules;
             st.items.push(ClustPart { desc: *d, part_id: part_id as u32, ngranules: ng });
             st.units += i64::from(ng);
         }

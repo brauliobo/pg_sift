@@ -163,7 +163,7 @@ unsafe fn rewrite_granule_run(
             pin.ncols = ncols as u16;
             pin.nrows = rows;
             pin.ngranules = run.span;
-            pin.granule_rows = (*base_part).hdr.granule_rows;
+            pin.granule_rows = (*base_part).hdr().granule_rows;
             pin.sections = sec.as_ptr();
             pin.nsections = 1;
             pin.inline_extent_cap = -1;

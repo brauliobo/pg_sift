@@ -114,11 +114,11 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
 ) -> Result<(u16, u8), sift_host::SiftError> {
     unsafe {
         let p = &*part;
-        if gdir.is_null() || g >= p.hdr.ngranules || col < 0 || col >= c_int::from(p.hdr.ncols) {
+        if gdir.is_null() || g >= p.hdr().ngranules || col < 0 || col >= c_int::from(p.hdr().ncols) {
             return Ok((1u16 << SIFT_COLTAG_UNKNOWN, 1));
         }
         let gd = gdir.add(g as usize);
-        let ncols = usize::from(p.hdr.ncols).max(1);
+        let ncols = usize::from(p.hdr().ncols).max(1);
         let mut want = vec![false; ncols];
         want[col as usize] = true;
         let rec = sift_f2d_alloc_huge(ptr::null_mut(), (*gd).data_len as usize, false)?;

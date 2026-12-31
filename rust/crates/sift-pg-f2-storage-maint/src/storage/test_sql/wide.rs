@@ -205,7 +205,7 @@ fn wide_target_phys(rel: *mut HostRel, p: *const CSiftPart, mode: &str) -> Resul
         let Some(sec) = part_section_rs(p, SEC_WIDE_STREAMS) else {
             return Err(err_msg("missing SEC_WIDE_STREAMS"));
         };
-        let m = ptr::read_unaligned((&*p).inline_payload.byte_add(sec.off as usize).cast::<SiftWideMeta>());
+        let m = ptr::read_unaligned((&*p).inline_payload_ptr().byte_add(sec.off as usize).cast::<SiftWideMeta>());
         if mode == "wide_footer_hdr" {
             return Ok(m.idx_phys_off + offset_of!(CWideIdxHdr, pad) as u64);
         }
@@ -276,7 +276,7 @@ fn read_sec_pod<T: Copy>(
         unsafe {
             let pr = &*p;
             sift_pg_base::guard::copy_opt(
-                pr.inline_payload.cast::<u8>().byte_add(sec.off as usize + rel_off),
+                pr.inline_payload_ptr().cast::<u8>().byte_add(sec.off as usize + rel_off),
                 buf.as_mut_ptr(),
                 buf.len(),
             );
@@ -401,7 +401,7 @@ pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
             }
             let p = part_open_desc_rs(&rel, pd, e.part_id as u32)?;
             let pr = &*p;
-            let secs = sift_pg_base::guard::opt_slice(pr.secdir, pr.hdr.nsec as usize);
+            let secs = pr.secdir();
             for se in secs {
                 if se.tag != SEC_PREAGG && se.tag != SEC_PREAGG_ROLLUP && se.tag != SEC_DERIVED_LIST {
                     continue;

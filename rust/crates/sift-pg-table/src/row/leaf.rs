@@ -248,7 +248,7 @@ pub fn row_op_impl(op: c_int, io: &mut CRowOp) -> Result<(), SiftError> {
             let se = sift_part_section(io.p0.cast(), SEC_ROW_PACK);
             io.p1 = se as *mut _;
             io.u64_0 = if se.is_null() { 0 } else { (*se).len };
-            io.i0 = i32::from((*io.p0.cast::<CSiftPart>()).hdr.ncols);
+            io.i0 = i32::from((*io.p0.cast::<CSiftPart>()).hdr().ncols);
         },
         2 => unsafe {
             host_result!(sift_r3_part_read_section_bytes(

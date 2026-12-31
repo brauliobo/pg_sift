@@ -170,7 +170,7 @@ pub(crate) unsafe fn pr_spans_try(
             };
         }
         let part = unsafe { &*pin.part };
-        ng = part.hdr.ngranules;
+        ng = part.hdr().ngranules;
         unsafe { sift_f2_pin_unhold(held.cast()) };
     }
     if ns >= 0 {

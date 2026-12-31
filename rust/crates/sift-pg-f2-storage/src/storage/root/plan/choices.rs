@@ -177,7 +177,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             }
                             let part_ptr = sift_f2s3_chk_part_open_try(rel, d, ent.part_id as u32)?;
                             let part = &*part_ptr;
-                            t.granules += u64::from(part.hdr.ngranules);
+                            t.granules += u64::from(part.hdr().ngranules);
                             for (si, row) in SECTIONS.iter().enumerate() {
                                 let mut found = false;
                                 for &tag in row.tags {
@@ -193,7 +193,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                 }
                             }
                             if !t.cols.is_empty() {
-                                for g in 0..part.hdr.ngranules {
+                                for g in 0..part.hdr().ngranules {
                                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                                     let mut gd: CGranuleDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                                     let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();

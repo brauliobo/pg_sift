@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_preagg_packed_dv(
             PackedDv::InvalidHeader => Some(c"The packed pre-aggregate has an invalid deletion vector header."),
         };
         if let Some(message) = corrupt {
-            let part_gen = (*part.cast::<crate::preagg::api::abi::CPart>()).hdr.part_gen;
+            let part_gen = (*part.cast::<crate::preagg::api::abi::CPart>()).hdr().part_gen;
             sift_host_derived_seg_corrupt(index, part_gen, message.as_ptr());
         }
         let dv = sift_host_preagg_packed_dv_deser(index, part.cast(), hdr.cast(), len, rows, dir.cast());
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_preagg_index_source_current(
             let dlp = sift_derived_list_open(index, part);
             let rlen = record_granule_span(&*old);
             let pstart = record_slice_offset(&*old);
-            let nslots = if rlen > 0 { rlen } else { (*part.cast::<crate::preagg::api::abi::CPart>()).hdr.ngranules };
+            let nslots = if rlen > 0 { rlen } else { (*part.cast::<crate::preagg::api::abi::CPart>()).hdr().ngranules };
             if sift_derived_list_mvcc_bypass(dlp, snap) {
                 let cbase = base.cast::<crate::preagg::api::abi::CDerivedBase>();
                 let brel = (*cbase).rel;

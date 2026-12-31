@@ -122,7 +122,7 @@ pub unsafe fn sift_preagg_try_fold_cd_delta(
         if bpart.is_null() {
             return false;
         }
-        let ng = (*bpart).hdr.ngranules;
+        let ng = (*bpart).hdr().ngranules;
         let cd_map = sift_preagg_cd_load_part(
             base_rel.cast(),
             build_ref.plan.cast(),
@@ -361,7 +361,7 @@ pub unsafe fn sift_preagg_try_fold_dv_delta(
             return false;
         }
         let dir = sift_part_granule_dir(base_rel.cast(), bpart.cast());
-        let ng = (*bpart).hdr.ngranules;
+        let ng = (*bpart).hdr().ngranules;
         let prev_dv = if (*old).link.src_dv_gen != 0 {
             let p = sift_preagg_cd_part_dv(index, old, dir, ng);
             if p.is_null() {

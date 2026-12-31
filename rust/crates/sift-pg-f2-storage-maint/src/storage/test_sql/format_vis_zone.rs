@@ -154,7 +154,7 @@ pub fn sql_part_versions(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     let rsi = srf_begin(fcinfo)?;
     for_each_part_rs(rel.raw(), |e, d| {
         let p = part_open_desc_rs(&rel, d, e.part_id as u32)?;
-        let (ver, f21) = (p.hdr.version, p.hdr.fmt21_flags);
+        let (ver, f21) = (p.hdr().version, p.hdr().fmt21_flags);
         let v = [
             d_i64(d.part_gen as i64),
             d_i32(i32::from(ver)),
@@ -178,7 +178,7 @@ pub fn sql_f23_part_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         let rsi = srf_begin(fcinfo)?;
         for_each_part_rs(rel.raw(), |e, d| {
             let p = part_open_desc_rs(&rel, d, e.part_id as u32)?;
-            let ver = (*p).hdr.version;
+            let ver = (*p).hdr().version;
             let (mut nex, mut nvalid) = (0i32, 0i32);
             if let Some((ptr, len)) = part_read_sec_rs(rel.raw(), p, SEC_VARIANT_EXC)? {
                 let cnt = (len as usize) / size_of::<CVariantExcSummary>();
@@ -314,7 +314,7 @@ pub fn sql_f2_vers(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
         let dir = part_granule_dir_rs(rel.raw(), part)?;
         let vs = part_section_rs(part, SiftSectionTag::SecVers as u16);
-        let (ng, mut single) = ((*part).hdr.ngranules as usize, 0i32);
+        let (ng, mut single) = ((*part).hdr().ngranules as usize, 0i32);
         if ng > 0 && !dir.is_null() {
             let ds = sift_pg_base::guard::opt_slice(dir, ng);
             for g in ds {
@@ -372,7 +372,7 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         seen.dv_gen = d.dv_gen.wrapping_sub(1);
                     }
                     sift_rs_vis_f2_part(guard_ptr.cast(), (&raw const *e).cast(), (&raw const seen).cast())?;
-                    let ng = (*part).hdr.ngranules;
+                    let ng = (*part).hdr().ngranules;
                     for g in 0..ng {
                         let tids = part_read_tids_rs(rel.raw(), part, dir, g)?;
                         let nrows = (*dir.add(g as usize)).nrows;

@@ -66,7 +66,7 @@ pub(crate) unsafe fn ord_emit_row_impl(
         if !ordered.itup_ok {
             let pin = &*cursor.pin;
             let g = ord_cur_granule(cursor, cursor.win.gi);
-            let pgen = (*pin.part).hdr.part_gen;
+            let pgen = (*pin.part).hdr().part_gen;
             let nbyref = ordered.nbyref_leaves.max(0) as usize;
             let byref = ordered.byref_leaves.as_ptr();
             let mat_lg = &raw mut ordered.mat_lg;

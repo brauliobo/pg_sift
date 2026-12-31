@@ -486,7 +486,7 @@ pub(super) fn preagg_wire_op(rel: &RelGuard, inspect_only: bool) -> Result<Optio
                 }
                 let pd = ptr::read_unaligned((&raw const rec.part).cast::<CSiftPartDesc>());
                 let part = part_open_desc_rs(rel, &pd, pid)?;
-                let (hdr, secdir) = (part.hdr, part_sections_rs(part).to_vec());
+                let (hdr, secdir) = (*part.hdr(), part_sections_rs(part).to_vec());
                 let mut sec_bufs: Vec<Vec<u8>> = Vec::with_capacity(secdir.len());
                 let mut changed = false;
                 for sd in &secdir {

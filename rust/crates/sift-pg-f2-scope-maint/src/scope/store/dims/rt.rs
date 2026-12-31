@@ -130,7 +130,7 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
             if phys < 0 {
                 return Ok(());
             }
-            let ncols = ((*part).hdr.ncols) as usize;
+            let ncols = ((*part).hdr().ncols) as usize;
             let mut want = vec![false; ncols.max(1)];
             want[phys as usize] = true;
             #[cfg(feature = "testing")]
@@ -228,7 +228,7 @@ pub(crate) unsafe fn sift_f2b_dim_granule(
     unsafe { host_mcxt_reset(r.scratch) }?;
     let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(r.scratch) };
     let status = (|| -> Result<(), sift_host::SiftError> {
-        let ncols = unsafe { (*r.part).hdr.ncols } as usize;
+        let ncols = unsafe { (*r.part).hdr().ncols } as usize;
         let mut want = vec![false; ncols.max(1)];
         want[r.phys as usize] = true;
         if r.pphys >= 0 {

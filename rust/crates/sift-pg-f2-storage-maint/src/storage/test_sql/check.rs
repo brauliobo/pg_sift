@@ -55,7 +55,7 @@ pub(super) fn first_part(rel: &RelGuard) -> Result<(CSiftPartitionEntry, CSiftPa
 fn corrupt_stream_byte(rel: *mut HostRel, part: *const CSiftPart, off: u64) -> Result<(), SiftError> {
     unsafe {
         let part_ref = &*part;
-        if part_ref.is_packed || (part_ref.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
+        if part_ref.is_packed || (part_ref.hdr().flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
             return Err(err_msg("the part keeps its stream in its header page: give the table more rows"));
         }
         let page_no = off / (SIFT_PAGE_PAYLOAD as u64);
@@ -232,12 +232,12 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
         let part = first_derived_part(rel.raw(), true)?;
         let part_ref = &*part;
         let (nsec, secdir, header_blk, is_packed, pack_slot, secdir_off) = (
-            part_ref.hdr.nsec as usize,
-            part_ref.secdir,
+            part_ref.hdr().nsec as usize,
+            part_ref.secdir_ptr(),
             part_ref.header_blk,
             part_ref.is_packed,
             part_ref.pack_slot as usize,
-            part_ref.hdr.secdir_off as usize,
+            part_ref.hdr().secdir_off as usize,
         );
         let secdir_s = sift_pg_base::guard::opt_slice(secdir, nsec);
         let sec_idx = secdir_s.iter().position(|s| s.tag == SEC_DELVEC).ok_or_else(|| err_msg("missing SEC_DELVEC"))?;

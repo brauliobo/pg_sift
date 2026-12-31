@@ -162,7 +162,7 @@ pub(super) unsafe fn write_cube(
         let has_local = !input_ref.local_dicts.is_null();
         let has_remap = !input_ref.remap.is_null();
         let input_dv = input_ref.dv.cast::<u8>();
-        let granule_rows = (*input_ref.part).hdr.granule_rows;
+        let granule_rows = (*input_ref.part).hdr().granule_rows;
         let compress_alg = (*(*input_ref.base).store).spec.compress_alg;
         let has_partials = !partials.data.is_null() || partials.fill.is_some();
         let cp = compute_write_cube_plan(ComputeWriteCubePlanArgs {

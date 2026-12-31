@@ -374,33 +374,6 @@ pub struct CColView {
 
 pub use sift_f2_wire::tags::SiftPartHeaderData as CPartHeaderData;
 
-/// C-ABI mirror of `SiftPart` (`src/col/f2/meta.h`, 264 bytes).
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CPart {
-    pub hdr: CPartHeaderData,
-    pub _mid0: [u8; 16],
-    pub extents: *mut c_void,
-    pub _mid1: [u8; 8],
-    pub header_blk: u32,
-    pub _pad0: u32,
-    pub extlist_pages: *mut u32,
-    pub nextlist_pages: c_int,
-    pub _mid2: [u8; 16],
-    pub is_packed: bool,
-    pub _pad1: [u8; 3],
-    pub remote: *mut c_void,
-    pub _tail: [u8; 80],
-}
-
-const _: () = assert!(core::mem::size_of::<CPart>() == 264);
-const _: () = assert!(core::mem::offset_of!(CPart, extents) == 120);
-const _: () = assert!(core::mem::offset_of!(CPart, header_blk) == 136);
-const _: () = assert!(core::mem::offset_of!(CPart, extlist_pages) == 144);
-const _: () = assert!(core::mem::offset_of!(CPart, nextlist_pages) == 152);
-const _: () = assert!(core::mem::offset_of!(CPart, is_packed) == 172);
-const _: () = assert!(core::mem::offset_of!(CPart, remote) == 176);
-
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CSiftF2Bound {

@@ -151,7 +151,7 @@ pub(crate) unsafe fn add_unnamed_slot(
         let mut part = ptr::null_mut();
         let ng = if d_ref.ngranules == 0 {
             crate::pg_result(p_ptr.rel, || sift_pg_w5a_part_open_desc(p_ptr.rel, d, part_id as u32, &mut part));
-            (*part).hdr.ngranules
+            (*part).hdr().ngranules
         } else {
             d_ref.ngranules
         };

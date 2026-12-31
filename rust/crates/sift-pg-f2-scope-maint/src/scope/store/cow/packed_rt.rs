@@ -300,7 +300,7 @@ pub(crate) unsafe fn read_root_hdr(
     unsafe {
         let (part, se) = (&*part_ptr, &*sec);
         if se.len < size_of::<RootHdr>() as u64 {
-            sift_pg_seg_corrupt(rel, part.hdr.part_gen, c"Truncated scope root.".as_ptr())?;
+            sift_pg_seg_corrupt(rel, part.hdr().part_gen, c"Truncated scope root.".as_ptr())?;
         }
         let mut h = RootHdr::default();
         sift_pg_part_read_sec_bytes(rel, part_ptr, sec, 0, size_of::<RootHdr>() as u64, (&raw mut h).cast())?;
@@ -317,10 +317,10 @@ pub(crate) unsafe fn read_root_hdr(
             se.len,
         );
         if rc == 1 {
-            sift_pg_seg_corrupt(rel, part.hdr.part_gen, c"Invalid scope root.".as_ptr())?;
+            sift_pg_seg_corrupt(rel, part.hdr().part_gen, c"Invalid scope root.".as_ptr())?;
         }
         if rc == 2 {
-            sift_pg_seg_corrupt(rel, part.hdr.part_gen, c"Truncated scope extent directory.".as_ptr())?;
+            sift_pg_seg_corrupt(rel, part.hdr().part_gen, c"Truncated scope extent directory.".as_ptr())?;
         }
         let len = (h.nextents as usize) * size_of::<CScopeChunkExtent>();
         let ex = crate::f2::scope::store::common::host_palloc(len.max(1), false)?.cast::<CScopeChunkExtent>();
@@ -332,7 +332,7 @@ pub(crate) unsafe fn read_root_hdr(
         }
         if sift_rs_f2b_cow_root_crc(h.owner_gen, h.first_gen, ex, h.nextents) != h.crc {
             sift_host_free(ex);
-            sift_pg_seg_corrupt(rel, part.hdr.part_gen, c"Scope extent directory checksum mismatch.".as_ptr())?;
+            sift_pg_seg_corrupt(rel, part.hdr().part_gen, c"Scope extent directory checksum mismatch.".as_ptr())?;
         }
         *out = ex;
         Ok(h)
@@ -353,14 +353,11 @@ unsafe extern "C" fn fill_slice_cb(a: *mut c_void, o: u64, l: u64, d: *mut c_cha
 #[cfg(feature = "testing")]
 #[inline]
 unsafe fn note_part_blocks(p: &CSiftPart) {
-    unsafe {
-        let mut b = 1u64 + (p.nextlist_pages as u64);
-        let extents_s = sift_pg_base::guard::opt_slice(p.extents, p.hdr.total_extents as usize);
-        for i in 0..(p.hdr.total_extents as usize) {
-            b += u64::from(extents_s[i].nblocks);
-        }
-        count_extent_bytes(b * (BLCKSZ as u64));
+    let mut b = 1u64 + (p.nextlist_pages() as u64);
+    for ex in p.extents() {
+        b += u64::from(ex.nblocks);
     }
+    count_extent_bytes(b * (BLCKSZ as u64));
 }
 unsafe fn store_extent(
     rel: *mut HostRel,
@@ -447,7 +444,7 @@ unsafe fn store_extent(
                     count_extent_payload(len);
                     note_part_blocks(&*pt);
                 }
-                let total_ext = (*pt).hdr.total_extents;
+                let total_ext = (*pt).hdr().total_extents;
                 *ex.add(sl as usize) = CScopeChunkExtent {
                     chunk_gen: rf.meta_gen,
                     len,

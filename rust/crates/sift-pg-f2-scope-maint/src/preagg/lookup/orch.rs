@@ -189,13 +189,13 @@ pub(crate) unsafe fn sift_deps_base_part_pruned(
         if base_rel.is_null()
             || base_part.is_null()
             || fk_phys_leaf < 0
-            || fk_phys_leaf >= c_int::from((*base_part).hdr.ncols)
+            || fk_phys_leaf >= c_int::from((*base_part).hdr().ncols)
         {
             return false;
         }
         let zs = sift_part_section(base_part.cast(), sift_f2_wire::tags::SiftSectionTag::SecZones as u16);
-        let ng = (*base_part).hdr.ngranules;
-        if zs.is_null() || ng == 0 || (*zs).len != u64::from((*base_part).hdr.ncols) * u64::from(ng) * 24 {
+        let ng = (*base_part).hdr().ngranules;
+        if zs.is_null() || ng == 0 || (*zs).len != u64::from((*base_part).hdr().ncols) * u64::from(ng) * 24 {
             return false;
         }
         let zones = host_alloc_bytes((ng as usize) * 24, false);

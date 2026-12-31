@@ -496,7 +496,7 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
             }
             let mut new_gen = 0u64;
             crate::pg_result(rel, || sift_pg_w6b_manifest_new_gen(rel, 1, &mut new_gen));
-            let nrows = (*part.cast::<sift_pg_base::abi::shared_types::CPart>()).hdr.nrows as u32;
+            let nrows = (*part.cast::<sift_pg_col::host::types::CSiftPart>()).hdr().nrows as u32;
             moved_ref = sift_f2s_write_summary(rel, ord, (&raw const input).cast(), new_gen, nrows, ptr::null_mut());
             moved = true;
         }

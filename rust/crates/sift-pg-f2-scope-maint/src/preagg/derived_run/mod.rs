@@ -580,7 +580,7 @@ pub(crate) unsafe fn sift_host_derived_u64set_build_from_parts(
         let parts_s = sift_pg_base::guard::opt_slice(parts, nparts as usize);
         for i in 0..(nparts as usize) {
             let p = parts_s[i].cast::<CPart>();
-            let _ = sift_u64set_add(set.cast(), (*p).hdr.part_gen);
+            let _ = sift_u64set_add(set.cast(), (*p).hdr().part_gen);
         }
         set.cast()
     }

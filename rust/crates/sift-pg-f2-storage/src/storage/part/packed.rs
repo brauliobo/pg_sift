@@ -32,9 +32,9 @@ pub unsafe fn sift_rs_pack_item(
             sift_f2d_part_open_desc_try(rel, d, part_id, output, eb)
         })?;
         let (part_gen, part) = ((*d).part_gen, &*part_ptr);
-        let hdr = part.hdr;
-        let inline_payload = part.inline_payload.cast_const();
-        let inline_len = part.inline_len;
+        let hdr = part.hdr();
+        let inline_payload = part.inline_payload_ptr().cast_const();
+        let inline_len = part.inline_len();
         let mut item =
             CPackItem { part_gen, part_id: hdr.part_id, _pad0: 0, image: ptr::null(), len: 0, _pad1: [0; 6] };
         if (hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0

@@ -175,7 +175,7 @@ unsafe fn w4b_mixed_time_nulls(
             return Ok(true);
         }
         let zones = zptr.cast::<CZone>();
-        let ng = ((*part).hdr.ngranules) as usize;
+        let ng = ((*part).hdr().ngranules) as usize;
         let mut mixed = false;
         for g in 0..ng {
             if (*zones.add((tc as usize) * ng + g)).nnull > 0 {
@@ -338,7 +338,7 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             res.rows_in += d.nrows;
             sift_f2d_compact_release_part_try(src[i].cast(), rel_ext, nrel)?;
             let dir = sift_f2d_part_granule_dir_try(rel, src[i].cast())?;
-            let ng = (*src[i].cast::<CSiftPart>()).hdr.ngranules;
+            let ng = (*src[i].cast::<CSiftPart>()).hdr().ngranules;
             let grows: Vec<u16> = (0..ng as usize).map(|g| (*dir.add(g)).nrows).collect();
             let mut dv = ptr::null_mut();
             if d.dv_blk != INVALID_BLOCK_NUMBER {

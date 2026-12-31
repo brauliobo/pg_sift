@@ -82,7 +82,7 @@ fn seg_corrupt_ref_trunc(dlp: *const SiftDerivedListPart) -> ! {
         let part = dlp.part;
         sift_host_lookup_seg_corrupt(
             dlp.source.cast(),
-            (*part).hdr.part_gen,
+            (*part).hdr().part_gen,
             c"A derived list granule reference is truncated.".as_ptr(),
             ptr::null(),
         )
@@ -99,7 +99,7 @@ unsafe fn read_dl_hdr_checked(
         if check_len && len < (size_of::<CDerivedListHdr>() as u64) {
             sift_host_lookup_seg_corrupt(
                 rel,
-                (*part).hdr.part_gen,
+                (*part).hdr().part_gen,
                 c"The derived list header is truncated.".as_ptr(),
                 ptr::null(),
             );
@@ -112,7 +112,7 @@ unsafe fn read_dl_hdr_checked(
         {
             sift_host_lookup_seg_corrupt(
                 rel,
-                (*part).hdr.part_gen,
+                (*part).hdr().part_gen,
                 c"The derived list prefix lies outside the section.".as_ptr(),
                 ptr::null(),
             );
@@ -215,7 +215,7 @@ unsafe fn load_deps_v2(
         let ddata = sift_part_view_section(rel, part, deps_sec);
         let dh = &*(&raw const dlp.hdr).cast::<CDerivedListHdr>();
         let spec64 = make_lookup_spec(dh.lk_attr_attnum, dh.lk_key_attnum[0], dh.lk_key_attnum[1]);
-        let ng = part_ref.hdr.ngranules;
+        let ng = part_ref.hdr().ngranules;
         let derr = if full_validate {
             sift_deps_sec_validate_spec(ddata, dlen, ng, spec64)
         } else {
@@ -224,7 +224,7 @@ unsafe fn load_deps_v2(
         if !derr.is_null() {
             sift_host_lookup_seg_corrupt(
                 rel,
-                part_ref.hdr.part_gen,
+                part_ref.hdr().part_gen,
                 c"The lookup dependencies section is damaged: %s.".as_ptr(),
                 derr,
             );
@@ -255,7 +255,7 @@ unsafe fn load_deps_v2(
             if !perr.is_null() {
                 sift_host_lookup_seg_corrupt(
                     rel,
-                    part_ref.hdr.part_gen,
+                    part_ref.hdr().part_gen,
                     c"The lookup dependencies section is damaged: %s.".as_ptr(),
                     perr,
                 );
@@ -303,14 +303,14 @@ unsafe fn derived_list_open_impl(
             data.cast(),
             u64::from(hdr.preagg_off),
             len,
-            i32::from(part_ref.hdr.ncols),
+            i32::from(part_ref.hdr().ncols),
             (&raw mut dlp_ref.hdr).cast::<CDerivedListHdr>(),
             dlp_ref.dict.as_mut_ptr(),
         );
         if !error.is_null() {
             sift_host_lookup_seg_corrupt(
                 rel,
-                part_ref.hdr.part_gen,
+                part_ref.hdr().part_gen,
                 c"The derived list section is damaged: %s.".as_ptr(),
                 error,
             );
@@ -325,10 +325,10 @@ unsafe fn derived_list_open_impl(
         }
         let last = (dh.n_out as usize) - 1;
         let dep_off = align8(u64::from(dh.dict_off[last]) + u64::from(dh.dict_len[last]));
-        if !read_dependencies(dlp, data, dep_off, part_ref.hdr.ngranules) {
+        if !read_dependencies(dlp, data, dep_off, part_ref.hdr().ngranules) {
             sift_host_lookup_seg_corrupt(
                 rel,
-                part_ref.hdr.part_gen,
+                part_ref.hdr().part_gen,
                 c"The derived list has invalid granule dependencies.".as_ptr(),
                 ptr::null(),
             );
@@ -373,7 +373,7 @@ pub unsafe fn sift_derived_list_open_plan(
         }
         let (hdr, len) = read_dl_hdr_checked(rel, part, sec, true);
         let mut rc: c_int = 0;
-        let ncols = i32::from(part_ref.hdr.ncols);
+        let ncols = i32::from(part_ref.hdr().ncols);
         pg_global::result(|| sift_rs_derived_list_validate_hdr(&hdr, len, ncols, &mut rc));
         if rc == 1 || rc == 2 {
             let msg = if rc == 1 {
@@ -383,7 +383,7 @@ pub unsafe fn sift_derived_list_open_plan(
             };
             sift_host_lookup_seg_corrupt(
                 rel,
-                part_ref.hdr.part_gen,
+                part_ref.hdr().part_gen,
                 c"The derived list section is damaged: %s.".as_ptr(),
                 msg,
             );
@@ -398,7 +398,7 @@ pub unsafe fn sift_derived_list_open_plan(
             if !span_ok(hdr.where_str_off, hdr.where_str_len, u64::from(hdr.preagg_off)) {
                 sift_host_lookup_seg_corrupt(
                     rel,
-                    part_ref.hdr.part_gen,
+                    part_ref.hdr().part_gen,
                     c"The derived list predicate is invalid.".as_ptr(),
                     ptr::null(),
                 );
@@ -416,7 +416,7 @@ pub unsafe fn sift_derived_list_open_plan(
             if opt_slice(wbuf, wlen).contains(&0) {
                 sift_host_lookup_seg_corrupt(
                     rel,
-                    part_ref.hdr.part_gen,
+                    part_ref.hdr().part_gen,
                     c"The derived list predicate is invalid.".as_ptr(),
                     ptr::null(),
                 );
@@ -451,7 +451,7 @@ pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPa
             if off > u64::from(dh.preagg_off) {
                 sift_host_lookup_seg_corrupt(
                     source,
-                    part.hdr.part_gen,
+                    part.hdr().part_gen,
                     c"The derived list has invalid granule dependencies.".as_ptr(),
                     ptr::null(),
                 );
@@ -466,10 +466,10 @@ pub unsafe extern "C" fn sift_derived_list_load_deps(dlp: *mut SiftDerivedListPa
                     data.add(off as usize).cast(),
                 );
             }
-            if !read_dependencies(dlp, data, off, part.hdr.ngranules) {
+            if !read_dependencies(dlp, data, off, part.hdr().ngranules) {
                 sift_host_lookup_seg_corrupt(
                     source,
-                    part.hdr.part_gen,
+                    part.hdr().part_gen,
                     c"The derived list has invalid granule dependencies.".as_ptr(),
                     ptr::null(),
                 );

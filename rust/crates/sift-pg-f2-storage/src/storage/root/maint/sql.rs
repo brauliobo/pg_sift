@@ -460,7 +460,7 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                         F2eField::i64(d.nbytes as i64),
                         F2eField::null(),
                         F2eField::null(),
-                        F2eField::i32((*part).hdr.ngranules as i32),
+                        F2eField::i32((*part).hdr().ngranules as i32),
                         F2eField::bool(d.ndead > 0),
                         F2eField::i64(d.ndead as i64),
                         F2eField::i32(nb),
@@ -553,13 +553,13 @@ pub(super) unsafe fn maint_sql_dispatch_rs(
                         sift_r3_part_open_desc(g.rel, ptr::from_ref(d).cast(), e.part_id as u32, output, eb)
                     })?;
                     let part = p_raw;
-                    let ng = if d.ngranules != 0 { d.ngranules } else { (*part).hdr.ngranules };
+                    let ng = if d.ngranules != 0 { d.ngranules } else { (*part).hdr().ngranules };
                     granules += i64::from(ng);
                     if (d.ext_flags & SIFT_PART_EXT_PREAGG) != 0 {
                         let sec = sift_part_section(part, SEC_PREAGG);
                         if !sec.is_null() {
                             preagg_bytes += (*sec).len as i64;
-                            preagg_units += i64::from((*part).hdr.ngranules);
+                            preagg_units += i64::from((*part).hdr().ngranules);
                         }
                     }
                 }

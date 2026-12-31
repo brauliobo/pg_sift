@@ -432,7 +432,7 @@ unsafe fn view_open_inner(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let part = slot_part_open(p_ptr, s_ptr);
-        let ncols = ((*part).hdr.ncols) as usize;
+        let ncols = ((*part).hdr().ncols) as usize;
         *gv_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         let gv = &mut *gv_ptr;
         gv.p = p_ptr;
@@ -504,7 +504,7 @@ pub(crate) fn sift_f2s_view_project_member(gv: &mut CGranViewWrap, member_phys: 
             return;
         }
         let part = slot_part_open(&*gv.p, gv.s);
-        let ncols = ((*part).hdr.ncols) as usize;
+        let ncols = ((*part).hdr().ncols) as usize;
         let mut mw = vec![false; ncols.max(1)];
         mw[member_phys as usize] = true;
         sift_f2s_project(&*gv.p, gv.s, gv.g, &mut gv.v, mw.as_mut_ptr());

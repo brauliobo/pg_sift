@@ -30,7 +30,7 @@ unsafe extern "C" {
 }
 #[inline]
 pub(crate) unsafe fn part_gen_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    unsafe { (*part.cast::<CPart>()).hdr.part_gen }
+    unsafe { (*part.cast::<CPart>()).hdr().part_gen }
 }
 #[inline]
 pub(crate) fn derived_part_share(rec: &SiftDerivedRecord) -> f64 {

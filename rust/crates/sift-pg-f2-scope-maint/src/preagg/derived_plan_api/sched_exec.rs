@@ -387,7 +387,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                         part_id,
                     )
                     .cast::<CPart>();
-                    src.part.ngranules = (*p).hdr.ngranules;
+                    src.part.ngranules = (*p).hdr().ngranules;
                     drop(_mcxt);
                     MemoryContextDelete(header.cast());
                 }

@@ -201,7 +201,7 @@ unsafe fn emit_prefetch_spans(p: *mut c_void, spans: &[[u32; 2]]) -> Result<(), 
         let r = &mut *sp.r;
         let pin = &*sp.pin;
         let (part, dir) = (pin.part, pin.gdir);
-        let flags: u32 = (*part).hdr.flags;
+        let flags: u32 = (*part).hdr().flags;
         if !spans.is_empty()
             && !dir.is_null()
             && o.pinwin.is_null()

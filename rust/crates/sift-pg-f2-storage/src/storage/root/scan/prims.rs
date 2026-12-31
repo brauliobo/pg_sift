@@ -64,7 +64,7 @@ pub(super) unsafe fn sift_f2s3_loc_pin_meta(
     part_out: &mut *const sift_pg_col::host::types::CSiftPart,
 ) {
     unsafe {
-        *ng_out = (*(*pin).part).hdr.ngranules;
+        *ng_out = (*(*pin).part).hdr().ngranules;
         *gdir_out = (*pin).gdir;
         *tid_min_out = (*pin).tid_min;
         *tid_max_out = (*pin).tid_max;
@@ -292,7 +292,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
         }
         let pg = PinRel(pin_raw);
         let pin = pg.0.cast::<CSiftF2PartPin>();
-        if granule >= (*(*pin).part).hdr.ngranules || row >= (*(*pin).gdir.add(granule as usize)).nrows {
+        if granule >= (*(*pin).part).hdr().ngranules || row >= (*(*pin).gdir.add(granule as usize)).nrows {
             return Err(sift_host::SiftError::corrupt_data("sift: a column delta names a row outside its granule"));
         }
         let mut gb = core::ptr::null_mut();

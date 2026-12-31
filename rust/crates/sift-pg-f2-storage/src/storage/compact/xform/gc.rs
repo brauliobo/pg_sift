@@ -83,7 +83,7 @@ unsafe fn read_part_root_view_try(
         if part.is_null() || sift_f2d_part_section(part, SEC_TRANSFORM_EVENT).is_null() {
             return Ok(false);
         }
-        let (hblk, pgen) = ((*part).header_blk, (*part).hdr.part_gen);
+        let (hblk, pgen) = ((*part).header_blk, (*part).hdr().part_gen);
         if rcache_lookup_part_try(rel, hblk, pgen, rv)? {
             return Ok(true);
         }

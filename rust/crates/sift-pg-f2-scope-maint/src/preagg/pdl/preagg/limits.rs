@@ -250,14 +250,14 @@ pub(crate) unsafe fn sift_host_preagg_packed_dv_deser(
     dir: *const c_void,
 ) -> *mut CDv {
     pg_call_val(|| {
-        let mut grow = unsafe { (*part).hdr.granule_rows };
+        let mut grow = unsafe { (*part).hdr().granule_rows };
         if grow < 1 || grow > PDL_GRANULE_ROWS {
             let gr = sift_pdl_pg_f2_granule_rows();
             grow = gr as u32;
         }
         let a = sift_pdl_pg_decode_dv(hdr.cast(), dir.cast_mut(), len, rows, u64::from(grow))?;
         let dv = a.1.cast::<CDv>();
-        let pgen = unsafe { (*part).hdr.part_gen };
+        let pgen = unsafe { (*part).hdr().part_gen };
         if dv.is_null() {
             let why = if a.0.is_null() {
                 std::borrow::Cow::Borrowed("")

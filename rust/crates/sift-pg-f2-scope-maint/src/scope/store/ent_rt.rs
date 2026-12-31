@@ -240,7 +240,7 @@ pub(crate) unsafe fn sift_f2s_project_want(
         Phase::ProjectWant.visit();
         let sc = &*sc_ptr;
         let part = slot_part_open(p_ptr, s_ptr);
-        let ncols = u32::from((*part).hdr.ncols);
+        let ncols = u32::from((*part).hdr().ncols);
         sift_rs_f2b_project_want_base(
             opt_slice_mut(want, ncols as usize),
             sc.member_leaf,
@@ -321,7 +321,7 @@ pub(crate) unsafe fn decode_sel(
         let s = &*s_ptr;
         let ph = phys_cfg(p, s_ptr);
         let part = slot_part_open(p, s_ptr);
-        let ncols = (*part).hdr.ncols as usize;
+        let ncols = (*part).hdr().ncols as usize;
         let mut want = vec![false; ncols.max(1)];
         let r_ptr_ref = &*r_ptr;
         let want_extra = r_ptr_ref.want_extra;

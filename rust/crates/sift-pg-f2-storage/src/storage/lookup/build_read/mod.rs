@@ -354,7 +354,7 @@ unsafe fn copy_key(arg: *mut c_void, leaf: c_int, key: *mut i64) -> bool {
         let k = *key as u64;
         if k >= u64::from(dict.n) {
             let pp = &*src.preagg.cast::<CPreaggPart>();
-            let pgen = (*pp.part.cast::<crate::f2::storage::abi::structs::CSiftPart>()).hdr.part_gen;
+            let pgen = (*pp.part.cast::<crate::f2::storage::abi::structs::CSiftPart>()).hdr().part_gen;
             sift_host_lookup_seg_corrupt(
                 src.source.cast(),
                 pgen,

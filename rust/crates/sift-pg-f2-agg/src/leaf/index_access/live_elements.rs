@@ -10,7 +10,7 @@ pub unsafe fn sift_r3_pg_live_elem_is_group_replace(p: *const c_void) -> bool {
 }
 pub unsafe fn sift_r3_pg_live_elem_part_ncols(o: *const CSiftF2GranOffer) -> c_int {
     let part = unsafe { (*o).part };
-    unsafe { (*part).hdr.ncols as c_int }
+    unsafe { (*part).hdr().ncols as c_int }
 }
 pub unsafe fn sift_r3_pg_live_elem_pag_cell_size(cd: *const CSiftPreaggCubeDesc) -> u32 {
     unsafe { (*cd).cell_size() as u32 }

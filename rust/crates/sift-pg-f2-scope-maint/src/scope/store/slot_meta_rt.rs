@@ -316,7 +316,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdir(p_ptr: &CScopeParts, s_ptr: *mut CScopeS
         let s_full = s_ptr;
         if (*s_full).gdir.is_null() {
             let part = slot_part_open(p_ptr, s_ptr);
-            (*s_full).count = (*part).hdr.ngranules;
+            (*s_full).count = (*part).hdr().ngranules;
             let mut gd = ptr::null();
             let rel = p_ptr.rel;
             let mcxt = p_ptr.cx;
@@ -342,7 +342,7 @@ pub(crate) unsafe fn sift_f2s_slot_gdesc(
     if g < s.first || g >= s.first + s.count {
         let part = unsafe { slot_part_open(p_ptr, s_ptr) };
         let sec = unsafe { sift_pg_w5a_part_section(part, SEC_GRANULE_DIR) };
-        let part_ng = unsafe { (*part).hdr.ngranules };
+        let part_ng = unsafe { (*part).hdr().ngranules };
         let gsz = size_of::<CSiftGranuleDesc>() as u64;
         unsafe {
             let p_ptr = p_ptr;
@@ -412,7 +412,7 @@ unsafe fn slot_col_zones(p_ptr: &CScopeParts, s_ptr: *mut CScopeSlot, phys: i32)
     let part = unsafe { slot_part_open(p_ptr, s_ptr) };
     let s = unsafe { &mut *s_ptr };
     let cx = if !s.window.is_null() { s.window } else { p_ptr.cx };
-    let part_hdr = unsafe { &(*part).hdr };
+    let part_hdr = unsafe { &(*part).hdr() };
     let part_ng = part_hdr.ngranules;
     let ncols = part_hdr.ncols as usize;
     let zsz = size_of::<CSiftZone>();
@@ -496,7 +496,7 @@ pub(crate) unsafe fn sift_f2s_slot_excl(p: &CScopeParts, s_ptr: *mut CScopeSlot)
         let s = &mut *s_ptr;
         if s.excl_zones.is_null() {
             let part = slot_part_open(p, s_ptr);
-            let part_ng = (*part).hdr.ngranules;
+            let part_ng = (*part).hdr().ngranules;
             let phys = sift_f2s_slot_phys(p, s_ptr, p.excl_leaf);
             if phys >= 0 {
                 s.excl_zones = slot_col_zones(p, s_ptr, phys);
@@ -636,7 +636,7 @@ pub(crate) unsafe fn sift_f2s_slot_dv(p_ptr: &CScopeParts, s_ptr: *mut CScopeSlo
         if !(*s_full).dv_read {
             let dir = sift_f2s_slot_gdir(p_ptr, s_ptr);
             let part = slot_part_open(p_ptr, s_ptr);
-            let part_ng = ((*part).hdr.ngranules) as usize;
+            let part_ng = ((*part).hdr().ngranules) as usize;
             let mut dv = ptr::null_mut();
             let (rel, mcxt) = (p_ptr.rel, p_ptr.cx);
             let part_id = (*s_full).part_id as u32;
@@ -674,7 +674,7 @@ pub(crate) unsafe fn sift_f2s_parts_of_manifest(p: &CScopeParts, mr_ptr: &CManif
                     }
                     let mut part = ptr::null_mut();
                     sift_pg_w5a_part_open_desc(p.rel, pd, e.part_id as u32, &mut part)?;
-                    let ng = (*part).hdr.ngranules;
+                    let ng = (*part).hdr().ngranules;
                     if ng == 0 {
                         continue;
                     }

@@ -146,10 +146,7 @@ const _: () = assert!(offset_of!(CPartHeaderData, total_extents) == 72);
 const _: () = assert!(offset_of!(CPartHeaderData, inline_meta_len) == 88);
 const _: () = assert!(offset_of!(CPartHeaderData, extents_off) == 96);
 const _: () = assert!(size_of::<CPart>() == 264);
-const _: () = assert!(offset_of!(CPart, extents) == 120);
 const _: () = assert!(offset_of!(CPart, header_blk) == 136);
-const _: () = assert!(offset_of!(CPart, extlist_pages) == 144);
-const _: () = assert!(offset_of!(CPart, nextlist_pages) == 152);
 const _: () = assert!(offset_of!(CPart, is_packed) == 172);
 const _: () = assert!(offset_of!(CPart, remote) == 176);
 /// C-ABI mirror of `SiftRowBuf` (`src/col/f2/preagg/v2.h`, 272 bytes).

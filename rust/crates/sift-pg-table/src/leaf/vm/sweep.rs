@@ -352,7 +352,7 @@ pub unsafe fn vm_io_try(
                 let pin_held = hold_pin_try(pin_raw)?;
                 let res = (|| -> Result<(), SiftError> {
                     let pin = &*pin_held.cast::<CSiftF2PartPin>();
-                    let ng = (*pin.part).hdr.ngranules;
+                    let ng = (*pin.part).hdr().ngranules;
                     let gdir = pin.gdir;
                     let cb: unsafe extern "C" fn(*mut c_void, u64) =
                         core::ptr::read((&io.p0 as *const *mut c_void).cast());

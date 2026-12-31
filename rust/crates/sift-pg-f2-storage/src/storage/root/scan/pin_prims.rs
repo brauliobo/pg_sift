@@ -168,7 +168,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
         let pin = *c_part.cast::<*mut CSiftF2PartPin>();
         let part = (*pin).part;
         let gd = &*(*pin).gdir.add(g as usize);
-        let ncols = usize::from((*part).hdr.ncols).max(1);
+        let ncols = usize::from((*part).hdr().ncols).max(1);
         let none = vec![false; ncols];
         let rec = crate::f2::storage::common::pg_alloc_cur(usize::try_from(gd.data_len).unwrap_or(0).max(1), false)?;
         let rg = crate::f2::storage::common::PgFreePtr(rec.cast());

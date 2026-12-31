@@ -326,7 +326,7 @@ pub(crate) unsafe fn sift_f2s_delta_only(
 pub(super) unsafe fn meta_part_gen(m: &SiftScopeMetaC) -> u64 {
     unsafe {
         let reader = m.chunk_reader.cast::<CScopeChunkReader>();
-        if reader.is_null() { 0 } else { (*(*reader).part).hdr.part_gen }
+        if reader.is_null() { 0 } else { (*(*reader).part).hdr().part_gen }
     }
 }
 unsafe fn journal_count(rel: *mut HostRel, ord: i32) -> usize {

@@ -57,7 +57,7 @@ unsafe fn point_zone(
         if zs.is_null() || col < 0 {
             return Ok(false);
         }
-        let hdr = &(*part).hdr;
+        let hdr = &(*part).hdr();
         if (col as u32) >= u32::from(hdr.ncols) || { (*zs).len }
             != (u64::from(hdr.ncols) * u64::from(hdr.ngranules) * size_of::<SiftZone>() as u64)
         {
@@ -115,7 +115,7 @@ unsafe fn sparse_prefetch_granules(
         let p = &*part;
         if info.flag(FLG_SURVEY)
             || gs.is_null()
-            || (p.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0
+            || (p.hdr().flags & SIFT_PART_FLAG_INLINE_STREAM) != 0
             || !p.remote.is_null()
             || !p.wide.is_null()
             || surv.is_empty()
@@ -372,7 +372,7 @@ pub(crate) unsafe fn sparse_part_scan_impl(
                 sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ZONE, 1);
                 continue;
             }
-            if !ts.is_null() && (*ts).len == u64::from((*part).hdr.ngranules) * size_of::<CTidIndexEntry>() as u64 {
+            if !ts.is_null() && (*ts).len == u64::from((*part).hdr().ngranules) * size_of::<CTidIndexEntry>() as u64 {
                 sift_pg_base::host_result!(sift_r3_part_read_section_bytes(
                     rel,
                     part,

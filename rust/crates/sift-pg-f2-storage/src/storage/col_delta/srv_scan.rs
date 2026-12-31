@@ -166,7 +166,7 @@ pub unsafe fn part_deltas(
     f2c_phase_visit(PHASE_PATCH_OPEN);
     unsafe {
         let p = &*part;
-        let part_gen = p.hdr.part_gen;
+        let part_gen = p.hdr().part_gen;
         let prune = CCdPrune { part_gen, ..Default::default() };
         let mut chain: CSiftColDeltaChain = FromZeros::new_zeroed();
         let captured = tv.is_null();
@@ -176,7 +176,7 @@ pub unsafe fn part_deltas(
             return Ok(ptr::null_mut());
         }
         let sees = |xmin, cid| pg_try_call(|| sift_cd_pg_vis_inserted(xc.cast(), xmin, cid));
-        let (map, why) = build_map(&mut chain, part_gen, p.hdr.ngranules, u32::MAX, u64::MAX, sees, built)?;
+        let (map, why) = build_map(&mut chain, part_gen, p.hdr().ngranules, u32::MAX, u64::MAX, sees, built)?;
         if why.is_null() { Ok(map) } else { Err(cd_corrupt(rel, why, (*e).part_id, true)) }
     }
 }
@@ -312,7 +312,7 @@ unsafe fn point_map_impl(
         let _g = McxtRestoreGuard::switch_to((*dst).cx);
         let mut collector = ptr::null_mut();
         sift_rs_col_delta_collector_new(&mut collector)?;
-        let (part_gen, ngranules) = ((*pin).part_gen, (*(*pin).part).hdr.ngranules);
+        let (part_gen, ngranules) = ((*pin).part_gen, (*(*pin).part).hdr().ngranules);
         let mut target = CSiftColDeltaTarget { part_gen, granule_id: g, row_ordinal: row as u16, tid: 0 };
         let mut ops: CCdOps = FromZeros::new_zeroed();
         sift_col_delta_ops_make(&mut ops, (&raw mut (*cd).xc).cast(), snapshot_sees_cb);
@@ -357,7 +357,7 @@ pub(crate) unsafe fn scan_begin_part_impl(
         }
         let cd = scan_state_impl(s, schema, snap)?;
         let dst = if !slot.is_null() { slot } else { &raw mut (*cd).own };
-        let (sl, pid, pgen) = (&mut *dst, (*e).part_id, (*part).hdr.part_gen);
+        let (sl, pid, pgen) = (&mut *dst, (*e).part_id, (*part).hdr().part_gen);
         if sl.built && sl.part_id == pid && sl.part_gen == pgen {
             return Ok(sl.map);
         }

@@ -106,7 +106,7 @@ unsafe fn open_granule_filtered(
     unsafe {
         let mut part_ptr = ptr::null_mut();
         sift_pg_over_slot_part(p, s_ptr.cast(), &mut part_ptr)?;
-        let ncols = usize::from((*part_ptr).hdr.ncols);
+        let ncols = usize::from((*part_ptr).hdr().ncols);
         let mut want = vec![false; ncols.max(1)];
         let mp = mark_leaf(p, s_ptr, cfg.member_leaf, &mut want)?;
         let tp = mark_leaf(p, s_ptr, cfg.time_leaf, &mut want)?;

@@ -90,15 +90,15 @@ pub(crate) unsafe fn sift_r3_del_bulk_range_try(
 }
 #[inline]
 fn part_gen_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    unsafe { (*part).hdr.part_gen }
+    unsafe { (*part).hdr().part_gen }
 }
 #[inline]
 fn part_nrows_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    unsafe { (*part).hdr.nrows }
+    unsafe { (*part).hdr().nrows }
 }
 #[inline]
 fn part_ngranules_of(part: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { (*part).hdr.ngranules }
+    unsafe { (*part).hdr().ngranules }
 }
 #[inline]
 fn row_dead(dead_rows: *const CDvImage, g: u32, row: u16) -> bool {

@@ -180,7 +180,7 @@ pub unsafe fn pg_rs_seg_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
     unsafe {
         let corrupt = |st, eb: &SiftErrBuf| {
             if st == SiftStatus::ErrCorruptIndex && !eb.has_report() && !rel.is_null() && !part.is_null() {
-                let pgen = (*part.cast::<crate::host::CPart>()).hdr.part_gen;
+                let pgen = (*part.cast::<crate::host::CPart>()).hdr().part_gen;
                 sift_host_derived_seg_corrupt(rel, pgen, SiftError::damage_of(eb).msg.as_ptr().cast());
             }
         };

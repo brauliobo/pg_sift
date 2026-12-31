@@ -392,7 +392,7 @@ pub unsafe fn cds_entry_pin_info(
         let e = &*e_p.cast::<CSiftPartitionEntry>();
         let (pgen, pgrans) = if !pin_p.is_null() {
             let pin = &*pin_p.cast::<CSiftF2PartPin>();
-            (pin.part_gen, if !pin.part.is_null() { (*pin.part).hdr.ngranules } else { 0 })
+            (pin.part_gen, if !pin.part.is_null() { (*pin.part).hdr().ngranules } else { 0 })
         } else {
             (0, 0)
         };

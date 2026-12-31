@@ -281,7 +281,7 @@ pub(crate) unsafe fn for_each_map_granule(
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let (s, part) = (&*s_ptr, &*part_ptr);
-        let mut want = vec![false; usize::from(part.hdr.ncols).max(1)];
+        let mut want = vec![false; usize::from(part.hdr().ncols).max(1)];
         want[pr as usize] = true;
         want[k as usize] = true;
         let parent_cx = sift_host_current_mcxt();

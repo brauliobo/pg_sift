@@ -359,7 +359,7 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
             return false;
         }
         let pt = &*part.cast::<CSiftPart>();
-        let ncols = u32::from(pt.hdr.ncols);
+        let ncols = u32::from(pt.hdr().ncols);
         if (leaf as u32) >= ncols {
             return false;
         }
@@ -372,7 +372,7 @@ pub(crate) unsafe fn pa_batch_leaf_zone_impl(
             }
         }
         let zs = sift_part_section(part.cast(), SEC_ZONES);
-        let ng = pt.hdr.ngranules;
+        let ng = pt.hdr().ngranules;
         let zsz = size_of::<SiftZone>() as u64;
         if zs.as_ref().is_none_or(|z| z.len != u64::from(ncols) * u64::from(ng) * zsz) {
             return false;
@@ -682,7 +682,7 @@ pub(crate) unsafe fn pa_zones_check_impl(
             let _ = result_to_status(err, Err(e));
             return false;
         }
-        *ng_out = (&*(&*pin_p).part).hdr.ngranules;
+        *ng_out = (&*(&*pin_p).part).hdr().ngranules;
         nexc == 0
     }
 }

@@ -58,17 +58,19 @@ pub struct CSiftColInPrefix {
 const _: () = assert!(core::mem::size_of::<CSiftF2KllCols>() == 2052);
 const _: () = assert!(core::mem::size_of::<CSiftF2KllBuild>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftF2KllSec>() == 16);
-unsafe fn sift_r3_kll_part_read_section(
-    rel: &HostRel,
-    part: *const CSiftPart,
-) -> Result<(*mut u8, u64, u64), SiftError> {
-    unsafe {
-        let part_gen = (&*part).hdr.part_gen;
-        let (len, out_ptr) = sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(len_out, ptr_out), err| {
-            crate::host::f2_part::sift_r3_part_read_section(rel.as_ptr(), part.cast(), 0x020C, len_out, ptr_out, err)
-        })?;
-        Ok((out_ptr.cast(), len, part_gen))
-    }
+fn sift_r3_kll_part_read_section(rel: &HostRel, part: &CSiftPart) -> Result<(*mut u8, u64, u64), SiftError> {
+    let part_gen = part.hdr().part_gen;
+    let (len, out_ptr) = sift_pg_base::guard::host_out((0u64, ptr::null_mut()), |(len_out, ptr_out), err| unsafe {
+        crate::host::f2_part::sift_r3_part_read_section(
+            rel.as_ptr(),
+            ptr::from_ref(part).cast(),
+            0x020C,
+            len_out,
+            ptr_out,
+            err,
+        )
+    })?;
+    Ok((out_ptr.cast(), len, part_gen))
 }
 use crate::host::f2_store::{sift_r3_kll_damage_data, sift_r3_kll_parse_sketch_cols, sift_r3_kll_resolve_index_col};
 pub fn sift_f2_kll_type_ok(typid: u32) -> bool {
@@ -285,10 +287,11 @@ unsafe fn load_section(
     part: *const sift_abi::handles::SiftPart,
 ) -> Result<Option<CSiftF2KllSec>, SiftError> {
     unsafe {
-        if crate::host::f2_part::sift_part_section(part.cast(), 0x020C).is_null() {
+        let part_ref = &*part.cast::<CSiftPart>();
+        if part_ref.secdir().binary_search_by_key(&0x020C, |e| e.tag).is_err() {
             return Ok(None);
         }
-        let (data, len, part_gen) = sift_r3_kll_part_read_section(rel, part.cast())?;
+        let (data, len, part_gen) = sift_r3_kll_part_read_section(rel, part_ref)?;
         if len > u64::from(u32::MAX) || !sift_kll_sec_check(data, len as u32) {
             let mut eb = SiftErrBuf::default();
             let st = sift_r3_kll_damage_data(rel.as_ptr(), part_gen, &mut eb);

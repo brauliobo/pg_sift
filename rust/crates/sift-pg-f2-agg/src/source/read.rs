@@ -456,7 +456,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_part_open(
         let agg_part = &mut *p.cast::<CF2AggPart>();
         let pinr = &*pin;
         let (part, dir) = (pinr.part, pinr.gdir);
-        let ngranules = (&*part).hdr.ngranules;
+        let ngranules = (&*part).hdr().ngranules;
         let ctx = &mut *c;
         let tv = sift_f2as_pg_cd_view_tail(ctx.plan.cast(), e);
         let mver = (&*ctx.plan).manifest_version;

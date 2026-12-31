@@ -253,7 +253,7 @@ unsafe fn move_pieces_locked(
         }
         let part_ptr = sift_f2s3_tail_part_open_desc_try(rel, &planned, entry.part_id as u32)?;
         let part = &*part_ptr;
-        let pexts = opt_slice(part.extents.cast(), part.hdr.total_extents as usize);
+        let pexts = opt_slice(part.extents_ptr().cast(), part.hdr().total_extents as usize);
         let want = tail_blocks_from(pexts, cut);
         if want == 0 && cut != HEADER_ONLY && planned.dv_blk == INVALID_BLOCK_NUMBER {
             return Ok(PIECES_SKIPPED);
@@ -272,9 +272,9 @@ unsafe fn move_pieces_locked(
         if cut != HEADER_ONLY {
             let below = whole.map_or(cut, |w| w.below_part.max(w.below_cut));
             let snap = sift_f2s3_tail_rel_snap_try(rel, ptr::null(), false)?;
-            let extents = 2 * part.hdr.total_extents + (to.len() as u32);
+            let extents = 2 * part.hdr().total_extents + (to.len() as u32);
             let inline_ext = ((SIFT_PAGE_PAYLOAD
-                .saturating_sub((part.hdr.extents_off as usize) + (part.hdr.inline_meta_len as usize)))
+                .saturating_sub((part.hdr().extents_off as usize) + (part.hdr().inline_meta_len as usize)))
                 / size_of::<CExtent>()) as u32;
             let extra = extents.saturating_sub(inline_ext);
             let pages = 3

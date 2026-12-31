@@ -87,19 +87,19 @@ const _: () = assert!(core::mem::size_of::<CChunkFrameHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CVersV2Hdr>() == 16);
 #[inline]
 pub fn part_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { &*p }.hdr.flags
+    unsafe { &*p }.hdr().flags
 }
 #[inline]
 pub(crate) fn part_ncols(p: *const sift_pg_col::host::types::CSiftPart) -> u16 {
-    unsafe { &*p }.hdr.ncols
+    unsafe { &*p }.hdr().ncols
 }
 #[inline]
 pub(crate) fn part_ngranules(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { &*p }.hdr.ngranules
+    unsafe { &*p }.hdr().ngranules
 }
 #[inline]
 pub(crate) fn part_fmt21_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { &*p }.hdr.fmt21_flags
+    unsafe { &*p }.hdr().fmt21_flags
 }
 #[inline]
 pub(crate) fn part_pin(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void {

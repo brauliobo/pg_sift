@@ -39,7 +39,7 @@ unsafe fn input_add(scan: &mut CScopeCursor, d: &CSiftPartDesc, part_id: u64) ->
             let mut pt = ptr::null_mut();
             let st = sift_pg_part_open_desc(scan.rel, core::ptr::from_ref(d).cast(), part_id as u32, &mut pt);
             if st.is_ok() {
-                part.d.ngranules = (*pt).hdr.ngranules;
+                part.d.ngranules = (*pt).hdr().ngranules;
             }
             drop(_mcxt);
             sift_pg_base::pg::mcxt::pg_mcxt_reset((scan.cx).cast());

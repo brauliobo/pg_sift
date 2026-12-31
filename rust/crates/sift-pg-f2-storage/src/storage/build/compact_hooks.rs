@@ -222,7 +222,7 @@ unsafe fn range_part_marks<'a>(
                         &mut len,
                         &mut blob,
                     ))?;
-                    let ngranules = (*part).hdr.ngranules;
+                    let ngranules = (*part).hdr().ngranules;
                     if !blob.is_null() {
                         let e1 = sift_key_marks_open(
                             blob.cast(),

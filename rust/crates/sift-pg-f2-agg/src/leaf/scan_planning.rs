@@ -91,7 +91,7 @@ pub unsafe fn sift_f2as_pg_stride_read_tstride(
         let n = r_index1;
         *n_out = n;
         if n != (nrows + 255) / 256 {
-            let pgen: u64 = (*part.cast::<sift_pg_col::host::types::CSiftPart>()).hdr.part_gen;
+            let pgen: u64 = (*part.cast::<sift_pg_col::host::types::CSiftPart>()).hdr().part_gen;
             let msg = std::ffi::CString::new(format!("The time stride count does not match granule {g}."))
                 .unwrap_or_default();
 
@@ -173,9 +173,9 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_op(p: *mut c_void, cur_g: u32, close:
             let part = &*pin.part;
             let gs = sift_part_section(pin.part, 3); // SEC_GRANULES == 3
             let off = if let Some(gsr) = gs.as_ref()
-                && cur_g < part.hdr.ngranules
+                && cur_g < part.hdr().ngranules
             {
-                let gdirs = sift_pg_base::guard::opt_slice(pin.gdir, part.hdr.ngranules as usize);
+                let gdirs = sift_pg_base::guard::opt_slice(pin.gdir, part.hdr().ngranules as usize);
                 gsr.off + u64::from(gdirs[cur_g as usize].data_off)
             } else {
                 0
@@ -284,7 +284,7 @@ pub unsafe fn sift_f2as_pg_store_pf_remote_emit(
             sp.remote_pf = rpf;
         }
         let gs_off = gs.off;
-        let ngran = part.hdr.ngranules;
+        let ngran = part.hdr().ngranules;
         let dirs = sift_pg_base::guard::opt_slice(pin.gdir, ngran as usize);
         #[derive(Copy, Clone, Default)]
         #[repr(C)]

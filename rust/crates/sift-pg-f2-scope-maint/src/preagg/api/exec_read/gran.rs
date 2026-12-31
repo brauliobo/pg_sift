@@ -477,7 +477,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
         sift_corr_row_init(corr, base_ref.rel, work_cx);
         (*corr).enabled = true;
         let (mut dvi, mut fold_rows, mut scanned) = (0usize, 0u64, 0u64);
-        let ng = (*bpart).hdr.ngranules;
+        let ng = (*bpart).hdr().ngranules;
         let cd_digests_s = sift_pg_base::guard::opt_slice_mut(cd_digests, (ng) as usize);
         for g in 0..ng {
             let gm = sift_col_delta_gran_map(cd_map.cast(), g).cast::<CColDeltaGranMap>();

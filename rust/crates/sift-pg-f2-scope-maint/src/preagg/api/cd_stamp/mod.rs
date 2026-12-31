@@ -106,7 +106,7 @@ pub unsafe extern "C" fn sift_preagg_cd_read(
         let Some(upgraded) = upgraded else {
             sift_host_derived_seg_corrupt(
                 index,
-                (*part.cast::<super::abi::CPart>()).hdr.part_gen,
+                (*part.cast::<super::abi::CPart>()).hdr().part_gen,
                 c"The pre-aggregate column delta stamp section is invalid.".as_ptr(),
             )
         };

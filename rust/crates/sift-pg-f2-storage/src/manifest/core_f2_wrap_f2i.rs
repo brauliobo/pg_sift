@@ -276,7 +276,7 @@ pub(crate) unsafe fn sift_f2i_pg_part_open_inspect_try(
             crate::f2::storage::part::base::api::sift_part_open_desc(rel, d.cast(), part_id)
         })?;
         let pv = crate::f2::storage::abi::PartViewRef::from_ref(&*part);
-        let secs = pv.as_raw().secdir.cast();
+        let secs = pv.as_raw().secdir_ptr().cast();
         let nsec = i32::from(pv.hdr().nsec);
         let stream_bytes = pv.hdr().stream_bytes;
         let ngranules = pv.ngranules();

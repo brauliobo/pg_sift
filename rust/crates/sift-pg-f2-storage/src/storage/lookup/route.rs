@@ -305,7 +305,7 @@ unsafe fn load_fresh_rdep(
         }
         let dlen = sift_part_section_length(index, part, deps_sec);
         let ddata = sift_part_view_section(index, part, deps_sec);
-        let ng = (*part).hdr.ngranules;
+        let ng = (*part).hdr().ngranules;
         if !sift_deps_sec_validate_header(ddata, dlen, ng, spec64).is_null() {
             return out;
         }

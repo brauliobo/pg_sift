@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_rs_pdl_test_list_visit_desc(
                 let hdr_sz = size_of::<SiftDerivedListHdr>() as u64;
                 let pay_len = len - hdr_sz;
                 let mk = sift_pdl_pg_palloc((data.cast::<u8>().add(hdr_sz as usize)).cast(), pay_len)?;
-                let vals = [(*part).hdr.part_gen, mk];
+                let vals = [(*part).hdr().part_gen, mk];
                 let nulls = [false, false];
                 f2t_srf_put_rs(v.rsi, &vals, &nulls)?;
                 pfree_pg((mk as *mut u8).cast())?;

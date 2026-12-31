@@ -3,9 +3,7 @@ use crate::host::f2_part::sift_r3_wide_prefetch_pages;
 use crate::host::types::CSiftPart;
 use crate::{abi::consts::SEC_GRANULES, host::types::SIFT_IOS_SELECTIVE};
 use crate::{host::agg::sift_pf_batch, host::agg::sift_pf_free, host::agg::sift_pf_plan};
-use crate::{
-    host::f2_part::sift_part_page_block, host::f2_part::sift_part_section, host::f2_part::sift_r3_part_read_ranges,
-};
+use crate::host::f2_part::{sift_part_page_block, sift_r3_part_read_ranges};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -68,26 +66,21 @@ fn issue_pages(rel: &HostRel, part: *const sift_abi::handles::SiftPart, pages: &
         Ok(n as u64)
     }
 }
-fn load_pf_part_info(part: *const CSiftPart) -> PrefetchPartInfo {
-    unsafe {
-        let p = &*part.cast::<CSiftPart>();
-        let gs = sift_part_section(part.cast(), SEC_GRANULES);
-        let (has_granules_sec, gs_off, gs_len) = if gs.is_null() {
-            (false, 0, 0)
-        } else {
-            let se = &*gs;
-            (true, se.off, se.len)
-        };
-        PrefetchPartInfo {
-            is_wide: !p.wide.is_null(),
-            is_remote: !p.remote.is_null(),
-            is_inline_stream: (p.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0,
-            has_granules_sec,
-            gs_off,
-            gs_len,
-            ngranules: p.hdr.ngranules,
-            ncols: p.hdr.ncols,
-        }
+fn load_pf_part_info(p: &CSiftPart) -> PrefetchPartInfo {
+    let dir = p.secdir();
+    let (has_granules_sec, gs_off, gs_len) = dir
+        .binary_search_by_key(&SEC_GRANULES, |e| e.tag)
+        .ok()
+        .map_or((false, 0, 0), |i| (true, dir[i].off, dir[i].len));
+    PrefetchPartInfo {
+        is_wide: !p.wide.is_null(),
+        is_remote: !p.remote.is_null(),
+        is_inline_stream: (p.hdr().flags & SIFT_PART_FLAG_INLINE_STREAM) != 0,
+        has_granules_sec,
+        gs_off,
+        gs_len,
+        ngranules: p.hdr().ngranules,
+        ncols: p.hdr().ncols,
     }
 }
 fn prefetch_wide_if_applicable(
@@ -127,7 +120,7 @@ unsafe fn prefetch_spans_impl(
     nspans: c_int,
 ) -> Result<u64, SiftError> {
     unsafe {
-        let info = load_pf_part_info(part.cast());
+        let info = load_pf_part_info(&*part.cast::<CSiftPart>());
         let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
         if let Some(issued) =
             prefetch_wide_if_applicable(rel, part, &info, spans, nspans, ptr::null(), true, &mut pages)?
@@ -158,7 +151,7 @@ unsafe fn prefetch_cols_impl(
     want_tids: bool,
 ) -> Result<u64, SiftError> {
     unsafe {
-        let info = load_pf_part_info(part);
+        let info = load_pf_part_info(&*part);
         let mut pages = [0u64; SIFT_PF_BATCH_PAGES];
         if let Some(issued) =
             prefetch_wide_if_applicable(rel, part.cast(), &info, spans, nspans, want, want_tids, &mut pages)?

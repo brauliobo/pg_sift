@@ -50,7 +50,7 @@ pub(crate) unsafe fn sift_preagg_physical_columns(input: *const c_void, want: *c
         let inp = &*input.cast::<super::abi::CPreaggPartInput>();
         let inp = &*inp;
         let store_ncols = (*(*inp.base).store).spec.ncols;
-        let part_ncols = if !inp.part.is_null() { c_int::from((*inp.part).hdr.ncols) } else { 0 };
+        let part_ncols = if !inp.part.is_null() { c_int::from((*inp.part).hdr().ncols) } else { 0 };
         let remap = (!inp.remap.is_null() && !(*inp.remap).phys.is_null())
             .then(|| opt_slice((*inp.remap).phys, store_ncols.max(0) as usize));
         let phys_want = host_alloc_bytes(part_ncols.max(1) as usize, true).cast::<bool>();

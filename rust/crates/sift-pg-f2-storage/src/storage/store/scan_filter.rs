@@ -524,7 +524,7 @@ pub(crate) fn dyn_prune_granule_impl(
     patches: *const CSiftColDeltaGranMap,
     all_patched: bool,
 ) -> Result<StorePrune, SiftError> {
-    if ndyn_preds <= 0 || unsafe { ((*(*pin).part).hdr.fmt21_flags & SIFT_PART_F21_DYN_JSONB) == 0 } {
+    if ndyn_preds <= 0 || unsafe { ((*(*pin).part).hdr().fmt21_flags & SIFT_PART_F21_DYN_JSONB) == 0 } {
         return Ok(StorePrune::Keep);
     }
     let dpo_dynamic = crate::storage::store::filter::pin_dynamic(rel, pin.cast())?;
@@ -534,7 +534,7 @@ pub(crate) fn dyn_prune_granule_impl(
     let mut st = CSiftDynStats::default();
     let sto_attno = crate::storage::store::filter::dynamic_stats(dpo_dynamic.cast(), (&raw mut st).cast())?;
     let part_attno = sto_attno as i16;
-    let (ng, part_nrows) = unsafe { ((*(*pin).part).hdr.ngranules, (*(*pin).part).hdr.nrows) };
+    let (ng, part_nrows) = unsafe { ((*(*pin).part).hdr().ngranules, (*(*pin).part).hdr().nrows) };
     let gnr: Vec<u32> = (0..ng).map(|i| u32::from(unsafe { (*pin_gdir(pin, i)).nrows })).collect();
     if !dyn_granules_aligned_check(ng, part_nrows, st.ngranules, u64::from(st.nrows), &gnr) {
         return Ok(StorePrune::Keep);

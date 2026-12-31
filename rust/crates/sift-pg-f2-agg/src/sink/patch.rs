@@ -212,7 +212,7 @@ pub(crate) unsafe fn pull_begin_part(p: *mut CSiftF2Pull) -> Result<(), SiftErro
                 let t = call_eb(|eb| sift_f2as_pg_pin_aux(index, pin, 2, 0, eb))?;
                 if t.is_null() {
                     let part_ref = &*part;
-                    let pgen = part_ref.hdr.part_gen;
+                    let pgen = part_ref.hdr().part_gen;
                     call_eb(|eb| {
                         sift_f2as_pg_err_raise(
                             1,
@@ -431,7 +431,7 @@ pub(crate) unsafe fn pull_read_ahead_prefetch(
     unsafe {
         let part = pf::<*const CSiftPart>(p, OFF_PART);
         let part_ref = &*part;
-        let ncols = part_ref.hdr.ncols.max(1) as usize;
+        let ncols = part_ref.hdr().ncols.max(1) as usize;
         let mut want = vec![false; ncols];
         let prune_ptr = p.byte_add(OFF_PRUNE);
         let prune = &*prune_ptr.cast::<sift_pg_f2_storage::storage::part::pull_prune::abi::CSiftF2PullPrune>();

@@ -92,7 +92,7 @@ fn path_granule_exact_impl(
     exc: &SiftVariantExcSummary,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let (ncols, gd) = ((*part).hdr.ncols as usize, dir.add(exc.granule as usize));
+        let (ncols, gd) = ((*part).hdr().ncols as usize, dir.add(exc.granule as usize));
         let mut want = vec![false; ncols.max(1)];
         if (exc.col as usize) < want.len() {
             want[exc.col as usize] = true;
@@ -146,7 +146,7 @@ fn part_paths_exact(
             let cm_map = super::op_dispatch::build_map(store.cast_mut(), rel, part, core::ptr::null_mut())?;
             store_part_phys_impl(store, cm_map.cast(), ptr::null_mut())?
         };
-        let (pncols, exc) = (i32::from((*part).hdr.ncols), crate::guard::opt_slice(exc_ptr, nexc));
+        let (pncols, exc) = (i32::from((*part).hdr().ncols), crate::guard::opt_slice(exc_ptr, nexc));
         for &leaf in leaves {
             let col = if phys.is_null() { leaf } else { c_int::from(*phys.add(leaf as usize)) };
             if col < 0 || col >= pncols {
@@ -176,7 +176,7 @@ fn part_float8_paths_bounded(
             let phys = store_part_phys_impl(store, col_map, ptr::null_mut())?;
             let (ep, ne) = pg_pin_exc(rel, pin)?;
             let exc = crate::guard::opt_slice(ep, ne.max(0) as usize);
-            let ng = (*(*pin).part).hdr.ngranules;
+            let ng = (*(*pin).part).hdr().ngranules;
             for &leaf in leaves {
                 let col = if phys.is_null() { leaf } else { c_int::from(*phys.add(leaf as usize)) };
                 let scalar = ((*(*store).schema).cols()[leaf as usize]).parent < 0;

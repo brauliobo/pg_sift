@@ -67,7 +67,7 @@ pub(crate) unsafe fn slot_tix(p_ptr: &CScopeParts, s_ptr: *mut CScopeSlot) -> *m
                 let rs = sift_pg_w5a_part_read_section(p_ptr.rel, part, SEC_TID_INDEX, &mut raw, &mut len);
                 drop(_mcxt);
                 rs?;
-                let phdr = &(*part).hdr;
+                let phdr = &(*part).hdr();
                 if raw.is_null() || len != u64::from(phdr.ngranules) * 24 {
                     return sift_pg_w5a_seg_corrupt(
                         p_ptr.rel,

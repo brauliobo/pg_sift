@@ -313,7 +313,7 @@ pub unsafe fn sift_f2d_pdel_idx_chain(
 }
 #[inline]
 pub fn sift_f2d_part_secdir_of(part: &sift_pg_col::host::types::CSiftPart) -> *const CSecDirEntry {
-    part.secdir
+    part.secdir_ptr()
 }
 #[inline]
 pub unsafe fn sift_f2d_part_sec_len_try(

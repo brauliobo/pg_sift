@@ -304,8 +304,7 @@ pub fn part_open_desc_rs<'r>(
     }
 }
 pub fn part_sections_rs(part: &CSiftPart) -> &[CSecDirEntry] {
-    // SAFETY: an open part lists `nsec` sections.
-    unsafe { sift_pg_base::guard::opt_slice(part.secdir, part.hdr.nsec as usize) }
+    part.secdir()
 }
 pub fn part_section_rs(part: *const CSiftPart, tag: u16) -> Option<CSecDirEntry> {
     // SAFETY: the caller holds the open part.
@@ -462,7 +461,7 @@ pub fn part_dict_load_rs(
 pub fn dir_rows_vec(rel: *mut HostRel, part: *const CSiftPart) -> Result<Vec<u16>, SiftError> {
     unsafe {
         let dir = part_granule_dir_rs(rel, part)?;
-        let ng = (*part).hdr.ngranules as usize;
+        let ng = (*part).hdr().ngranules as usize;
         if ng == 0 || dir.is_null() {
             return Ok(vec![0u16]);
         }

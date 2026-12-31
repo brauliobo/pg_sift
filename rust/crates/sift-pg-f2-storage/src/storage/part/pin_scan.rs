@@ -187,7 +187,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
             *out_blocks = true;
             return Ok(());
         }
-        let hdr = (&*part).hdr;
+        let hdr = (&*part).hdr();
         if hdr.version < SIFT_PARTHDR_VERSION_2_1 {
             *out_blocks = true;
             return Ok(());
@@ -261,7 +261,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
             if c_int::from(e.col) != col {
                 continue;
             }
-            if part.is_null() || (&*part).hdr.version < SIFT_PARTHDR_VERSION_2_1 {
+            if part.is_null() || (&*part).hdr().version < SIFT_PARTHDR_VERSION_2_1 {
                 blocked = true;
                 break;
             }
@@ -422,7 +422,7 @@ pub unsafe fn sift_rs_f2_pin_zones(
         *out_ptr = ptr::null();
         let state = &mut *pin;
         let part = state.part;
-        let hdr = (&*part).hdr;
+        let hdr = (&*part).hdr();
         let zs = sift_f2d_part_section(part, SEC_ZONES);
         let ng = hdr.ngranules;
         let ncols = hdr.ncols;

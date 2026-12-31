@@ -170,11 +170,11 @@ unsafe fn build_part_spec(
         let mut own = *spec;
         let (schema_ptr, schema_len) = read_section_try(rel, part, SEC_SCHEMA)?;
         if schema_ptr.is_null() {
-            return Err(corrupt_err(format!("Part {}: it has no schema.", part.hdr.part_gen)));
+            return Err(corrupt_err(format!("Part {}: it has no schema.", part.hdr().part_gen)));
         }
         let ap = CSiftAuxPart {
             ngranules: 0,
-            ncols: part.hdr.ncols,
+            ncols: part.hdr().ncols,
             dir: ptr::null(),
             km_spec: ptr::null(),
             dict_n: ptr::null(),
@@ -187,7 +187,7 @@ unsafe fn build_part_spec(
         if !err.is_null() {
             let msg = cstr_to_string(err);
             pg_free(schema_ptr);
-            return Err(corrupt_err(format!("Part {}: {msg}.", part.hdr.part_gen)));
+            return Err(corrupt_err(format!("Part {}: {msg}.", part.hdr().part_gen)));
         }
         if !s.ids.is_null() {
             let nc = usize::try_from(s.ncols).unwrap_or(0).max(1);
@@ -203,11 +203,11 @@ unsafe fn build_part_spec(
             own.kinds = kinds;
             own.hints = hints;
         }
-        if own.ncols != i32::from(part.hdr.ncols) {
+        if own.ncols != i32::from(part.hdr().ncols) {
             pg_free(schema_ptr);
             return Err(corrupt_err(format!(
                 "Part {}: it has {} columns, and is read with {}.",
-                part.hdr.part_gen, part.hdr.ncols, own.ncols
+                part.hdr().part_gen, part.hdr().ncols, own.ncols
             )));
         }
         let nsort = usize::try_from(s.nsort).unwrap_or(0);
@@ -216,7 +216,7 @@ unsafe fn build_part_spec(
                 pg_free(schema_ptr);
                 return Err(corrupt_err(format!(
                     "Part {}: it sorts by column {}, and the index has {}.",
-                    part.hdr.part_gen, s.sort_cols[k], own.ncols
+                    part.hdr().part_gen, s.sort_cols[k], own.ncols
                 )));
             }
         }
@@ -265,13 +265,13 @@ unsafe fn check_dyn_jsonb(rel: *mut HostRel, part: &CSiftPart) -> Result<(), Sif
         if !ok {
             return Err(corrupt_err(format!(
                 "Part {}: Its dynamic JSONB section of {len} bytes does not decode.",
-                part.hdr.part_gen
+                part.hdr().part_gen
             )));
         }
-        if u64::from(dst.nrows) != part.hdr.nrows || dst.ngranules != part.hdr.ngranules {
+        if u64::from(dst.nrows) != part.hdr().nrows || dst.ngranules != part.hdr().ngranules {
             return Err(corrupt_err(format!(
                 "Part {}: Its dynamic JSONB section holds {} rows in {} granules and the part {} in {}.",
-                part.hdr.part_gen, dst.nrows, dst.ngranules, part.hdr.nrows, part.hdr.ngranules
+                part.hdr().part_gen, dst.nrows, dst.ngranules, part.hdr().nrows, part.hdr().ngranules
             )));
         }
         Ok(())
@@ -290,14 +290,14 @@ unsafe fn check_sections(
         let mut km = CKeySpec::default();
         let has_km = sift_f2_part_key_spec(core::ptr::from_ref(spec), &mut km);
         let ap = CSiftAuxPart {
-            ngranules: part.hdr.ngranules,
-            ncols: part.hdr.ncols,
+            ngranules: part.hdr().ngranules,
+            ncols: part.hdr().ncols,
             dir: dir.cast(),
             km_spec: if has_km { (&raw const km).cast() } else { ptr::null() },
             dict_n,
             nderived: 0,
             derived_n: [0; 2],
-            compact_vers: (part.hdr.fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0,
+            compact_vers: (part.hdr().fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0,
         };
         let pv = crate::f2::storage::abi::PartViewRef::from_ref(part);
         for sec_entry in pv.secdir() {
@@ -329,10 +329,10 @@ unsafe fn check_sections(
             (|| sift_r3_dv_read_stream(rel, core::ptr::from_ref(d).cast(), granule_rows, &mut dv_len, &mut dv_out))()?;
         }
         if has_sec(SEC_TID_HASH) {
-            sift_rs_tid_hash_check(rel, core::ptr::from_ref(part), part.hdr.nrows)?;
+            sift_rs_tid_hash_check(rel, core::ptr::from_ref(part), part.hdr().nrows)?;
         }
         if has_sec(SEC_ROW_PACK) {
-            sift_f2s3_chk_row_pack_try(rel, part, part.hdr.nrows)?;
+            sift_f2s3_chk_row_pack_try(rel, part, part.hdr().nrows)?;
         }
         if has_sec(SEC_DYN_JSONB) {
             check_dyn_jsonb(rel, part)?;
@@ -362,8 +362,8 @@ pub(crate) unsafe fn check_part_impl(
         if !crate::f2::manifest::core_f2_wrap::sift_f2_pg_rel_is_derived(rel) {
             sift_pg_base::host_result!(sift_f2s3_chk_store_info_try(rel, ptr::null_mut(), &mut read_wide))?;
         }
-        let ng = part.hdr.ngranules;
-        let nc = u64::from(part.hdr.ncols);
+        let ng = part.hdr().ngranules;
+        let nc = u64::from(part.hdr().ncols);
         let zones = section_of_size(rel, part, SEC_ZONES, nc * u64::from(ng) * size_of::<CSiftZone>() as u64)?
             .cast::<CSiftZone>();
         let tid_ends =
@@ -390,7 +390,7 @@ pub(crate) unsafe fn check_part_impl(
         }
         let mut cc = ChunkCheckState {
             rel,
-            part_gen: part.hdr.part_gen,
+            part_gen: part.hdr().part_gen,
             kinds: spec.kinds,
             ngranules: ng,
             zones,
@@ -412,7 +412,7 @@ pub(crate) unsafe fn check_part_impl(
         for g in 0..ng {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.0.cast());
             let gres = (|| -> Result<CGranuleDesc, SiftError> {
-                let want_n = (part.hdr.ncols as usize).max(1);
+                let want_n = (part.hdr().ncols as usize).max(1);
                 let want = pg_alloc_cur(want_n, false)?;
                 sift_pg_base::guard::opt_slice_mut(want, want_n).fill(1);
                 let mut gd = CGranuleDesc::default();

@@ -21,10 +21,10 @@ pub unsafe fn sift_transform_resolve_preagg(
         pg_result_out(base_rel.cast(), false, |ok| {
             sift_rs_xform_resolve_preagg(
                 base_rel.cast(),
-                p.hdr.part_gen,
+                p.hdr().part_gen,
                 p.header_blk,
-                p.hdr.ngranules,
-                p.hdr.nrows,
+                p.hdr().ngranules,
+                p.hdr().nrows,
                 part.cast(),
                 previous,
                 out,
@@ -63,7 +63,7 @@ pub unsafe fn sift_transform_source_gens(
 ) -> bool {
     unsafe {
         sift_f2_pg_xform_visit(2);
-        let pgen = (*part).hdr.part_gen;
+        let pgen = (*part).hdr().part_gen;
         pg_result_out(base_rel.cast(), false, |ok| sift_rs_xform_source_gens(base_rel.cast(), part, pgen, gens, ok))
     }
 }
@@ -108,7 +108,7 @@ pub unsafe fn sift_transform_read_preagg_corrs(
         if base_rel.is_null() || part.is_null() {
             return false;
         }
-        let pgen = (*part).hdr.part_gen;
+        let pgen = (*part).hdr().part_gen;
         pg_result_out(base_rel.cast(), false, |ok| {
             sift_rs_xform_read_preagg_corrs(base_rel.cast(), pgen, previous, out, ok)
         })

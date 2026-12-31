@@ -194,7 +194,7 @@ unsafe fn accum_preagg_section(
         }
         let sec = &*sec;
         agg.parts += 1;
-        agg.rows += (*part).hdr.nrows as i64;
+        agg.rows += (*part).hdr().nrows as i64;
         agg.stored_bytes += sec.len as i64;
         if (sec.flags & (SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED)) != 0 {
             agg.compressed = true;
@@ -489,7 +489,7 @@ pub unsafe fn sift_rs_test_f2_tstride_verify(
     unsafe {
         let mut good: c_int = 0;
         let mut strides: c_int = 0;
-        for g in 0..(*part).hdr.ngranules {
+        for g in 0..(*part).hdr().ngranules {
             let cnt = (n - (g as i32) * (SIFT_GRANULE_ROWS as i32)).min(SIFT_GRANULE_ROWS as i32);
             let mut m: c_int = 0;
             let st = sift_part_read_tstride(rel, part, g, &mut m);
@@ -532,7 +532,7 @@ pub unsafe fn sift_rs_test_f2_part_digest_one(
             sift_pg_base::guard::copy_opt(dicts.cast::<u8>(), buf, dlen as usize);
             len = dlen as usize;
         }
-        let ng = (*part).hdr.ngranules;
+        let ng = (*part).hdr().ngranules;
         for g in 0..ng {
             let mut gd = CSiftGranuleDesc::default();
             let rec = sift_part_read_granule(rel, part, g, &mut gd);
@@ -574,7 +574,7 @@ pub unsafe fn sift_rs_test_f2_order_scan(
             let (mut started, mut prev_null, mut have_val) = (false, false, false);
             let (mut null_run_done, mut part_first, mut part_broken) = (false, false, false);
             let mut prev = 0i64;
-            for g in 0..(*p).hdr.ngranules {
+            for g in 0..(*p).hdr().ngranules {
                 let mut gd = CSiftGranuleDesc::default();
                 let rec = sift_part_read_granule(rel, p, g, &mut gd);
                 let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);

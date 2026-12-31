@@ -183,7 +183,7 @@ unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftE
                                 ent.part_id as u32,
                             )
                         })?;
-                        let ng = (*part).hdr.ngranules;
+                        let ng = (*part).hdr().ngranules;
                         c.granules += u64::from(ng);
                         if c.parts + (p as u64) < CENSUS_SAMPLE_PARTS && ng > 0 {
                             let mut slots = [0u64; 5];

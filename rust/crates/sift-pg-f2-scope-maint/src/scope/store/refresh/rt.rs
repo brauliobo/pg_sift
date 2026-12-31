@@ -257,8 +257,8 @@ pub(crate) unsafe fn sift_f2b_hook_part_shape_run(
         if rs.is_ok() {
             let p = unsafe { &*pt };
             unsafe {
-                *ng = p.hdr.ngranules;
-                *nr = p.hdr.nrows;
+                *ng = p.hdr().ngranules;
+                *nr = p.hdr().nrows;
             }
         }
         drop(old);

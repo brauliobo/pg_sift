@@ -319,7 +319,7 @@ pub fn sql_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         let d = part_write_rs(rel.raw(), &pin)?;
         let p = part_open_rs(rel.raw(), d.header_blk, pgen, 1)?;
         let (hdr, nextlist, secdir) =
-            ((*p).hdr, (*p).nextlist_pages, sift_pg_base::guard::opt_slice((*p).secdir, (*p).hdr.nsec as usize));
+            (*(*p).hdr(), (*p).nextlist_pages(), (*p).secdir());
         let (mut skipped, mut good) = (0i32, 0i32);
         for sd in secdir {
             let got = part_read_sec_rs(rel.raw(), p, sd.tag)?;

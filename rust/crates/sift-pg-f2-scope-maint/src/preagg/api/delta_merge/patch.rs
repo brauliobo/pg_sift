@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_preagg_contrib_patch_parts(
         }
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let prior = &*prior_part.cast::<super::super::abi::CPart>();
-        let ncols = c_int::from(prior.hdr.ncols);
+        let ncols = c_int::from(prior.hdr().ncols);
         let cx = sift_mem_allocset_create(outer.cast(), c"sift preagg contrib patch".as_ptr());
         let mut result = ptr::null_mut();
         let mut _mcxt = Some(sift_pg_base::pg::PgMcxtGuard::switch(cx.cast()));

@@ -241,7 +241,7 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
         let part = (*gb.pin).part;
         let part_ref = &*part.cast::<sift_pg_col::host::types::CSiftPart>();
         let gs = sift_r3_del_part_section(part.cast(), SEC_GRANULES);
-        let ncols = u32::from(part_ref.hdr.ncols);
+        let ncols = u32::from(part_ref.hdr().ncols);
         let nchunks = ncols + 1;
         let hdrlen = 16u32 + nchunks * (core::mem::size_of::<CChunkRef>() as u32);
         let gd = &raw const gb.gdesc;

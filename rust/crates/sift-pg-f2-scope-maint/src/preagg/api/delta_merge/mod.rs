@@ -489,7 +489,7 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                 let bpart = sift_part_open_desc(base_rel, &dp.desc, dp.part_id);
                 let bdir = sift_part_granule_dir(base_rel, bpart);
                 let bcols =
-                    if !bpart.is_null() { c_int::from((*bpart.cast::<super::abi::CPart>()).hdr.ncols) } else { 0 };
+                    if !bpart.is_null() { c_int::from((*bpart.cast::<super::abi::CPart>()).hdr().ncols) } else { 0 };
                 let want = host_alloc_bytes(bcols.max(1) as usize, true).cast::<bool>();
                 for k in 0..ncu {
                     sift_preagg_v2_subtract_cols(cd.add(k), reads.add(k), want);

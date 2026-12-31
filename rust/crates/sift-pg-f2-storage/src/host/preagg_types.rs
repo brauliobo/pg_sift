@@ -5,7 +5,7 @@ pub use sift_f2_preagg::host_abi_types::{
     SiftLookupDepsHdr, SiftLookupDepsSlot, SiftPlanBudget, SiftPreaggGranNulls, SiftPreaggSecHdr, SiftPreaggSketchRef,
     SiftVmClearRange,
 };
-pub use sift_pg_base::abi::shared_types::CPart;
+pub use sift_pg_col::host::types::CSiftPart as CPart;
 pub use sift_pg_col::host::types::SiftPreaggDecl;
 /// C-ABI mirror of `SiftColSchema` (`src/col/api/predicate.h`, 48 bytes).
 #[repr(C)]

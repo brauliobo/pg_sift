@@ -282,7 +282,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
                     );
                     ok = false;
                 } else {
-                    let part_ncols = (*part).hdr.ncols as usize;
+                    let part_ncols = (*part).hdr().ncols as usize;
                     let mut want = vec![false; part_ncols.max(1)];
                     super::ent_rt::sift_f2s_project_want(
                         p,

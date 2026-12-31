@@ -521,7 +521,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_check_part(
             t.mismatched += 1;
         }
         t.cubes += c_int::from((*pp).hdr.ncubes);
-        for g in 0..(*p).hdr.ngranules {
+        for g in 0..(*p).hdr().ngranules {
             let mut gd = CSiftGranuleDesc::default();
             let rec = sift_part_read_granule(rel, p, g, &mut gd);
             let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
@@ -591,7 +591,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
         let pp = sift_preagg_part_open(rel, p.cast());
         let reads = all_reads();
         if !pp.is_null() {
-            for g in 0..(*p).hdr.ngranules {
+            for g in 0..(*p).hdr().ngranules {
                 let mut gd = CSiftGranuleDesc::default();
                 let rec = sift_part_read_granule(rel, p, g, &mut gd);
                 let v = sift_granule_open_part(rel, p, rec, gd.data_len, &gd);
@@ -651,7 +651,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
         if pp.is_null() {
             return;
         }
-        for g in 0..(*p).hdr.ngranules {
+        for g in 0..(*p).hdr().ngranules {
             let cap = SIFT_PREAGG_SPARSE_PRED_MAX;
             let mut gd = CSiftGranuleDesc::default();
             let rec = sift_part_read_granule(rel, p, g, &mut gd);

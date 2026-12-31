@@ -154,15 +154,11 @@ impl<'a> PartView<'a> {
     pub unsafe fn from_ref(part: &'a CSiftPart) -> Self {
         Self {
             raw: part,
-            hdr: &part.hdr,
-            // SAFETY: caller guarantees `secdir` is valid for `hdr.nsec`.
-            secdir: unsafe { opt_slice(part.secdir, usize::from(part.hdr.nsec)) },
-            // SAFETY: caller guarantees `extents` is valid for `hdr.total_extents`.
-            extents: unsafe { opt_slice(part.extents, part.hdr.total_extents as usize) },
-            // SAFETY: caller guarantees `extlist_pages` is valid for `nextlist_pages`.
-            extlist_pages: unsafe { opt_slice(part.extlist_pages, part.nextlist_pages.max(0) as usize) },
-            // SAFETY: caller guarantees `inline_payload` is valid for `inline_len`.
-            inline_payload: unsafe { opt_slice(part.inline_payload.cast::<u8>(), part.inline_len as usize) },
+            hdr: part.hdr(),
+            secdir: part.secdir(),
+            extents: part.extents(),
+            extlist_pages: part.extlist_pages(),
+            inline_payload: part.inline_payload().unwrap_or(&[]),
         }
     }
 

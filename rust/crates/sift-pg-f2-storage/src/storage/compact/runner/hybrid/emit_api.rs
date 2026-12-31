@@ -427,7 +427,7 @@ unsafe fn emit_subpart(
             flags: pflags,
             nrows,
             ngranules: ng,
-            granule_rows: (*dom_part).hdr.granule_rows,
+            granule_rows: (*dom_part).hdr().granule_rows,
             min_xid: pmin_u,
             max_xid: pmax_u,
             sections: secs.as_ptr(),

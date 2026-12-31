@@ -236,7 +236,7 @@ pub(crate) unsafe fn merge_lookup_part_build_exec(
         pin.ncols = ncols as u16;
         pin.nrows = desc.nrows;
         pin.ngranules = ng;
-        pin.granule_rows = (*base_part).hdr.granule_rows;
+        pin.granule_rows = (*base_part).hdr().granule_rows;
         pin.sections = sec.as_ptr();
         pin.nsections = if !sec[1].data.is_null() || sec[1].fill.is_some() { 2 } else { 1 };
         pin.inline_extent_cap = -1;

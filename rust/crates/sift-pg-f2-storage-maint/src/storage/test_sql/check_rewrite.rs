@@ -109,7 +109,7 @@ fn rewrite_dicts_unsorted(rel: *mut HostRel, part: *const CSiftPart, sec: &mut V
 fn rewrite_part(rel: &RelGuard, mode: i32, col: i32) -> Result<String, SiftError> {
     unsafe {
         let (entry, fdesc, part) = first_part(rel)?;
-        let (hdr, secdir) = (part.hdr, part_sections_rs(part).to_vec());
+        let (hdr, secdir) = (*part.hdr(), part_sections_rs(part).to_vec());
         if part.is_packed {
             return Err(err_msg("the part is packed: give the table more rows"));
         }

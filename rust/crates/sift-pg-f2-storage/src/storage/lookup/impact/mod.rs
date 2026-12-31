@@ -618,7 +618,7 @@ pub unsafe fn sift_lookup_plan_part(
                 sift_host_lookup_corrupt(index, c"A lookup preaggregate part has no list header.".as_ptr());
             }
             if !found {
-                phys_ng = (*part).hdr.ngranules;
+                phys_ng = (*part).hdr().ngranules;
                 view_ok = sift_derived_list_matches_view(dlp, view);
                 let dh = &*hdr_of_part(dlp);
                 let (es_b, ls_b) = hdr_stamp_bytes(dh);

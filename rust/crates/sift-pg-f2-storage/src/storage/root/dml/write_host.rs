@@ -444,7 +444,7 @@ unsafe fn wr_offer_part_rs(
                 rel,
                 d.cast(),
                 dir,
-                (*part).hdr.ngranules,
+                (*part).hdr().ngranules,
                 &mut m_raw,
             )?;
             masks = m_raw.cast();
@@ -483,7 +483,7 @@ unsafe fn wr_offer_part_rs(
                 sift_r3_part_read_section(rel, part, SEC_TID_INDEX, output, &mut tix, eb)
             })?;
         }
-        let ng = (*part).hdr.ngranules as usize;
+        let ng = (*part).hdr().ngranules as usize;
         let mut skip = vec![false; ng.max(1)];
         let mut live = 0u64;
         let masks_p = masks.cast::<crate::f2::storage::l0::delvec::CDvMask>();

@@ -250,7 +250,7 @@ pub unsafe fn sift_r3_pin_tidx(
                     &mut sec,
                     eb.as_mut_ptr(),
                 );
-                let ng = (*pin.part.cast::<sift_pg_col::host::types::CSiftPart>()).hdr.ngranules as u64;
+                let ng = (*pin.part.cast::<sift_pg_col::host::types::CSiftPart>()).hdr().ngranules as u64;
                 (st, eb, sec, len, ng)
             };
             if st != SiftStatus::Ok {

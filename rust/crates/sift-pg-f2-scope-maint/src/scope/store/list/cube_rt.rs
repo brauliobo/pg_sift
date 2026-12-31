@@ -483,7 +483,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                 }
                 s.end = lim - s.base;
                 if mp >= 0 && tp >= 0 {
-                    let ncols = usize::from((*part_ptr).hdr.ncols);
+                    let ncols = usize::from((*part_ptr).hdr().ncols);
                     for gi in (g - s.base)..(lim - s.base) {
                         sift_pg_base::pg::error::check_interrupts()?;
                         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);

@@ -99,11 +99,11 @@ fn collect_chunk(
     ch: &mut Vec<CMove>,
 ) -> bool {
     let p = unsafe { &*p_ptr };
-    if p.is_packed || !p.remote.is_null() || (sg != 0 && p.hdr.part_gen >= sg) {
+    if p.is_packed || !p.remote.is_null() || (sg != 0 && p.hdr().part_gen >= sg) {
         return raise_cut(p_ptr, hw, cut);
     }
     if unsafe { sift_pg_derived_part_touches_tail(p_ptr, *cut, ptr::null_mut()) } {
-        ch.push(CMove { gen_id: p.hdr.part_gen, nh: p.header_blk, p: p_ptr, mv: CSiftPartMove::default() });
+        ch.push(CMove { gen_id: p.hdr().part_gen, nh: p.header_blk, p: p_ptr, mv: CSiftPartMove::default() });
     }
     true
 }
@@ -181,7 +181,7 @@ unsafe fn relocate_tail_in_cx(
             let rt_ptr = open_part_desc(ix, &raw const rec.part)?;
             let rt = &*rt_ptr;
             if sift_pg_part_section(rt_ptr, SEC_SCOPE_COW_DIR).is_null() {
-                if seen.insert(rt.hdr.part_gen) {
+                if seen.insert(rt.hdr().part_gen) {
                     ok_cut = collect_chunk(rt_ptr, sg, hw, &mut cut, &mut ch);
                 }
             } else if rt.is_packed || !rt.remote.is_null() {
@@ -262,7 +262,7 @@ unsafe fn relocate_tail_exec(
                         ch.swap(kept, i);
                     }
                     wd += pw;
-                    wm += 1 + ((*ch[kept].p).nextlist_pages as u32);
+                    wm += 1 + ((*ch[kept].p).nextlist_pages() as u32);
                     kept += 1;
                 }
             }
@@ -291,15 +291,15 @@ unsafe fn relocate_tail_exec(
                 let sgens: Vec<u64> = spans.iter().map(|s| s.part_gen).collect();
                 let cm = sift_rs_f2b_cow_dir_any_moved(&sgens, &mgens);
                 let rt = &*rt_ptr;
-                if !cm && !seen.contains(&rt.hdr.part_gen) && root_seen.insert(rt.hdr.part_gen) {
+                if !cm && !seen.contains(&rt.hdr().part_gen) && root_seen.insert(rt.hdr().part_gen) {
                     extra_roots.push(CMove {
-                        gen_id: rt.hdr.part_gen,
+                        gen_id: rt.hdr().part_gen,
                         nh: rt.header_blk,
                         p: rt_ptr,
                         mv: CSiftPartMove::default(),
                     });
                     wd += rpw;
-                    wm += 1 + (rt.nextlist_pages as u32);
+                    wm += 1 + (rt.nextlist_pages() as u32);
                 }
             }
             if !(any || !ch.is_empty() || !extra_roots.is_empty()) {
@@ -358,7 +358,7 @@ unsafe fn relocate_tail_exec(
         let mut mvb = Vec::with_capacity(ch.len());
         for c in ch.iter_mut() {
             let part = &*c.p;
-            let pw = sift_pg_tail_blocks_from(part.extents, part.hdr.total_extents, cut);
+            let pw = sift_pg_tail_blocks_from(part.extents_ptr(), part.hdr().total_extents, cut);
             let (pt, pn) = sift_pg_base::pg::pg_try_call(|| take_tail_room(&mut room, pw))?;
             sift_pg_part_move_tail_guarded(ix.cast(), c.p, cut, pt, pn, guard, &mut c.mv)?;
             c.nh = c.mv.header_blk;
@@ -425,7 +425,7 @@ unsafe fn relocate_tail_exec(
                 sift_pg_manifest_new_gen(ix.cast(), 1, &mut ng)?;
                 let rt = &*rt_ptr;
                 let rw = if sift_pg_derived_part_touches_tail(rt_ptr, cut, ptr::null_mut()) {
-                    let tb = sift_pg_tail_blocks_from(rt.extents, rt.hdr.total_extents, 0);
+                    let tb = sift_pg_tail_blocks_from(rt.extents_ptr(), rt.hdr().total_extents, 0);
                     tb.max((hl + enc_len).div_ceil(BLCKSZ as u64))
                 } else {
                     0
@@ -436,7 +436,7 @@ unsafe fn relocate_tail_exec(
                     secs: secs.as_ptr(),
                     ns: 2,
                     gen_id: ng,
-                    nr: rt.hdr.nrows as u32,
+                    nr: rt.hdr().nrows as u32,
                     nd: &mut ndesc,
                 };
                 sift_pg_tail_write_below_cut(ix.cast(), rw, cut, guard, rw_cb, (&raw mut w).cast())?;

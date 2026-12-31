@@ -239,7 +239,7 @@ impl<'a> PartViewRef<'a> {
 
     #[inline]
     pub const fn hdr(&self) -> &'a CPartHeaderData {
-        &self.raw.hdr
+        self.raw.hdr()
     }
 
     #[inline]
@@ -249,38 +249,37 @@ impl<'a> PartViewRef<'a> {
 
     #[inline]
     pub const fn nrows(&self) -> u64 {
-        self.raw.hdr.nrows
+        self.raw.hdr().nrows
     }
 
     #[inline]
     pub const fn ngranules(&self) -> u32 {
-        self.raw.hdr.ngranules
+        self.raw.hdr().ngranules
     }
 
     #[inline]
     pub const fn part_gen(&self) -> u64 {
-        self.raw.hdr.part_gen
+        self.raw.hdr().part_gen
     }
 
     #[inline]
     pub const fn part_id(&self) -> u32 {
-        self.raw.hdr.part_id
+        self.raw.hdr().part_id
     }
 
     #[inline]
     pub const fn level(&self) -> u16 {
-        self.raw.hdr.level
+        self.raw.hdr().level
     }
 
     #[inline]
     pub const fn ncols(&self) -> u16 {
-        self.raw.hdr.ncols
+        self.raw.hdr().ncols
     }
 
     #[inline]
     pub fn secdir(&self) -> &'a [CSecDirEntry] {
-        // SAFETY: `secdir` holds `hdr.nsec` entries when non-null.
-        unsafe { opt_slice(self.raw.secdir, usize::from(self.raw.hdr.nsec)) }
+        self.raw.secdir()
     }
 
     /// Binary-searches the sorted section directory by `tag`.
@@ -292,30 +291,22 @@ impl<'a> PartViewRef<'a> {
 
     #[inline]
     pub fn extents(&self) -> &'a [CExtent] {
-        // SAFETY: `extents` holds `hdr.total_extents` entries when non-null.
-        unsafe { opt_slice(self.raw.extents, self.raw.hdr.total_extents as usize) }
+        self.raw.extents()
     }
 
     #[inline]
     pub fn pagestart(&self) -> &'a [u64] {
-        // SAFETY: `pagestart` holds `hdr.total_extents` entries when non-null.
-        unsafe { opt_slice(self.raw.pagestart, self.raw.hdr.total_extents as usize) }
+        self.raw.pagestart()
     }
 
     #[inline]
     pub fn extlist_pages(&self) -> &'a [u32] {
-        let n = usize::try_from(self.raw.nextlist_pages).unwrap_or(0);
-        // SAFETY: `extlist_pages` holds `nextlist_pages` entries when non-null.
-        unsafe { opt_slice(self.raw.extlist_pages, n) }
+        self.raw.extlist_pages()
     }
 
     #[inline]
     pub fn inline_payload(&self) -> Option<&'a [u8]> {
-        if self.raw.inline_payload.is_null() {
-            return None;
-        }
-        // SAFETY: `inline_payload` points to `inline_len` bytes when non-null.
-        Some(unsafe { opt_slice(self.raw.inline_payload.cast::<u8>(), self.raw.inline_len as usize) })
+        self.raw.inline_payload()
     }
 
     #[inline]

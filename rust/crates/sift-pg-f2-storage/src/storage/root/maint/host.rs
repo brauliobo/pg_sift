@@ -241,7 +241,7 @@ pub(super) unsafe fn maint_leaves_part_stats_rs(
         }
         let cs = load_col_stats(rel, part)?;
         if let Some(cs) = cs {
-            let lim = usize::from((&*part).hdr.ncols);
+            let lim = usize::from((&*part).hdr().ncols);
             for (k, row) in lc.iter_mut().take(lim).enumerate() {
                 let st = crate::f2::storage::meta::stats::sift_col_stats_get(&cs, k as i32);
                 row.nconst += i64::from(st.chunks[0]);
@@ -267,7 +267,7 @@ pub(super) unsafe fn insp_gran_exact_rs(
     use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_chunk_cat_rs;
     unsafe {
         let mut cov = 0u64;
-        for g in 0..(*part).hdr.ngranules {
+        for g in 0..(*part).hdr().ngranules {
             sift_pg_base::pg::check_interrupts()?;
             let mut gd = CGranuleDesc::default();
             let mut v: CGranuleView = FromZeros::new_zeroed();

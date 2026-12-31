@@ -93,12 +93,16 @@ unsafe fn open_range(
         (*secdir).flags = SIFT_SEC_FLAG_INLINE;
         (*secdir).len = range.len;
         let part = host_alloc_array::<CSiftPart>(1, true);
-        (*part).hdr.ncols = ncols as u16;
-        (*part).hdr.ngranules = range.ngranules;
-        (*part).hdr.nsec = 1;
-        (*part).secdir = secdir;
-        (*part).inline_payload = data.cast_mut().cast::<c_char>();
-        (*part).inline_len = range.len as u32;
+        let mut parts: sift_pg_col::host::types::CSiftPartParts = sift_pg_base::zero::FromZeros::new_zeroed();
+        parts.hdr.ncols = ncols as u16;
+        parts.hdr.ngranules = range.ngranules;
+        parts.hdr.nsec = 1;
+        parts.secdir = secdir;
+        parts.inline_payload = data.cast_mut().cast::<c_char>();
+        parts.inline_len = range.len as u32;
+        if let Ok(p) = CSiftPart::from_parts(parts) {
+            *part = p;
+        }
         CPreaggMergePart::whole(index, sift_preagg_part_open(index, part), ptr::null())
     }
 }

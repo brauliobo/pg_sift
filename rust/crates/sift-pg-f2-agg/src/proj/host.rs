@@ -391,7 +391,7 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
             return ptr::null_mut();
         }
         let dir = gdr_ptr2.cast::<CGranuleDesc>();
-        let ngran = part.hdr.ngranules;
+        let ngran = part.hdr().ngranules;
         let grows = f2_palloc_in(ptr::null_mut(), ngran.max(1) as usize * 2, false, err).cast::<u16>();
         if crate::common::err_failed(err) {
             return ptr::null_mut();

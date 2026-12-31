@@ -99,7 +99,7 @@ pub unsafe fn sift_lookup_rdep_dirty_granules(
             Ok(counts) => counts,
             Err(damage) => sift_host_lookup_seg_corrupt(
                 p.source,
-                (*p.part).hdr.part_gen,
+                (*p.part).hdr().part_gen,
                 c"The lookup dependencies section is damaged: %s.".as_ptr(),
                 damage.0.as_ptr(),
             ),
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
         let msrc = &mut *msrc;
         if !msrc.rdep_dirty_ready {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(msrc.cx.cast());
-            let ng = (*(*src).part).hdr.ngranules;
+            let ng = (*(*src).part).hdr().ngranules;
             msrc.rdep_dirty_bm = eval_rdep_dirty_bm(src, cache, ng);
             drop(_mcxt);
             msrc.rdep_dirty_ready = true;
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_lookup_refs_current_rdep(
     require_same_route: bool,
 ) -> bool {
     unsafe {
-        let ng = (*(*src).part).hdr.ngranules;
+        let ng = (*(*src).part).hdr().ngranules;
         if u64::from(first_slot) + u64::from(nslots) > u64::from(ng) {
             return false;
         }
@@ -275,7 +275,7 @@ pub(crate) unsafe fn sift_derived_list_stale_slots(
         {
             return ptr::null_mut();
         }
-        let ng = (*(*src).part).hdr.ngranules;
+        let ng = (*(*src).part).hdr().ngranules;
         let stale = host_alloc_bytes((ng as usize) / 8 + 1, true);
         if sift_derived_list_stamps_current(verdict, src, (*view).snapshot) {
             return stale;

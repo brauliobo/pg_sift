@@ -11,6 +11,10 @@ use sift_abi::HostMemCtx;
 #[cfg(feature = "host-pg")]
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent as CExtent};
 #[cfg(feature = "host-pg")]
+use sift_host::SiftError;
+#[cfg(feature = "host-pg")]
+use sift_pg_base::guard::opt_slice;
+#[cfg(feature = "host-pg")]
 use sift_shred::dyn_jsonb::{DynStats, DynZone};
 
 #[cfg(feature = "host-pg")]
@@ -368,22 +372,53 @@ pub struct CSiftPartReadPage {
 #[cfg(feature = "host-pg")]
 const _: () = assert!(size_of::<CSiftPartReadPage>() == 8208);
 #[cfg(feature = "host-pg")]
-/// C-ABI mirror of `SiftPart` (`src/col/f2/meta.h`, 264 bytes).
-#[repr(C)]
+/// Raw C-ABI field values passed to [`CSiftPart::from_parts`].
 #[derive(Copy, Clone, Debug)]
-pub struct CSiftPart {
+pub struct CSiftPartParts {
     pub hdr: CPartHeaderData,
     pub pin: *mut CSiftF2PartPin,
     pub secdir: *mut CSecDirEntry,
     pub extents: *mut CExtent,
     pub pagestart: *mut u64,
     pub header_blk: u32,
-    pub _pad0: u32,
     pub extlist_pages: *mut u32,
     pub nextlist_pages: c_int,
-    pub _pad1: u32,
     pub inline_payload: *mut c_char,
     pub inline_len: u32,
+    pub is_packed: bool,
+    pub pack_slot: u8,
+    pub remote: *mut c_void,
+    pub wide: *mut c_void,
+    pub dicts: *mut c_void,
+    pub key_marks: *mut c_void,
+    pub key_marks_read: bool,
+    pub read_uncached: bool,
+    pub aux: *mut c_void,
+    pub read_page: *mut CSiftPartReadPage,
+    pub read_page_mask: u8,
+    pub decoded: *mut c_void,
+    pub zone_cache: *mut *mut c_void,
+    pub io_mode: c_int,
+}
+#[cfg(feature = "host-pg")]
+sift_pg_base::from_zeros!(CSiftPartParts);
+#[cfg(feature = "host-pg")]
+/// C-ABI mirror of `SiftPart` (`src/col/f2/meta.h`, 264 bytes).
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CSiftPart {
+    hdr: CPartHeaderData,
+    pub pin: *mut CSiftF2PartPin,
+    secdir: *mut CSecDirEntry,
+    extents: *mut CExtent,
+    pagestart: *mut u64,
+    pub header_blk: u32,
+    pub _pad0: u32,
+    extlist_pages: *mut u32,
+    nextlist_pages: c_int,
+    pub _pad1: u32,
+    inline_payload: *mut c_char,
+    inline_len: u32,
     pub is_packed: bool,
     pub pack_slot: u8,
     pub _pad2: u16,
@@ -405,6 +440,167 @@ pub struct CSiftPart {
 }
 #[cfg(feature = "host-pg")]
 sift_pg_base::from_zeros!(CSiftPart);
+#[cfg(feature = "host-pg")]
+impl CSiftPart {
+    /// Validates and constructs a [`CSiftPart`] from raw C-ABI fields.
+    ///
+    /// Refuses negative `nextlist_pages`, any non-zero count paired with a null or misaligned
+    /// array pointer (`secdir`, `extents`, `pagestart`, `extlist_pages`), or non-zero
+    /// `inline_len` paired with a null `inline_payload`.
+    ///
+    /// # Safety
+    /// Every non-null array pointer (`secdir`, `extents`, `pagestart`, `extlist_pages`,
+    /// `inline_payload`) must point to at least its corresponding header/field count of
+    /// initialized elements and stay valid for as long as this part or any copy of it is read.
+    #[inline]
+    pub unsafe fn from_parts(p: CSiftPartParts) -> Result<Self, SiftError> {
+        if p.nextlist_pages < 0 {
+            return Err(SiftError::invariant(format!("negative CSiftPart nextlist_pages {}", p.nextlist_pages)));
+        }
+        if p.nextlist_pages > 0 && (p.extlist_pages.is_null() || !p.extlist_pages.is_aligned()) {
+            return Err(SiftError::invariant(format!(
+                "invalid CSiftPart extlist_pages pointer for {} pages",
+                p.nextlist_pages
+            )));
+        }
+        if p.hdr.total_extents > 0 {
+            if p.extents.is_null() || !p.extents.is_aligned() {
+                return Err(SiftError::invariant(format!(
+                    "invalid CSiftPart extents pointer for {} extents",
+                    p.hdr.total_extents
+                )));
+            }
+            if !p.pagestart.is_null() && !p.pagestart.is_aligned() {
+                return Err(SiftError::invariant(format!(
+                    "misaligned CSiftPart pagestart pointer for {} extents",
+                    p.hdr.total_extents
+                )));
+            }
+        }
+        if p.hdr.nsec > 0 && (p.secdir.is_null() || !p.secdir.is_aligned()) {
+            return Err(SiftError::invariant(format!(
+                "invalid CSiftPart secdir pointer for {} sections",
+                p.hdr.nsec
+            )));
+        }
+        if p.inline_len > 0 && p.inline_payload.is_null() {
+            return Err(SiftError::invariant(format!(
+                "null CSiftPart inline_payload pointer for {} bytes",
+                p.inline_len
+            )));
+        }
+        Ok(Self {
+            hdr: p.hdr,
+            pin: p.pin,
+            secdir: p.secdir,
+            extents: p.extents,
+            pagestart: p.pagestart,
+            header_blk: p.header_blk,
+            _pad0: 0,
+            extlist_pages: p.extlist_pages,
+            nextlist_pages: p.nextlist_pages,
+            _pad1: 0,
+            inline_payload: p.inline_payload,
+            inline_len: p.inline_len,
+            is_packed: p.is_packed,
+            pack_slot: p.pack_slot,
+            _pad2: 0,
+            remote: p.remote,
+            wide: p.wide,
+            dicts: p.dicts,
+            key_marks: p.key_marks,
+            key_marks_read: p.key_marks_read,
+            read_uncached: p.read_uncached,
+            _pad3: [0; 6],
+            aux: p.aux,
+            read_page: p.read_page,
+            read_page_mask: p.read_page_mask,
+            _pad4: [0; 7],
+            decoded: p.decoded,
+            zone_cache: p.zone_cache,
+            io_mode: p.io_mode,
+            _pad5: 0,
+        })
+    }
+
+    #[inline]
+    pub const fn hdr(&self) -> &CPartHeaderData {
+        &self.hdr
+    }
+
+    #[inline]
+    fn slice_at<T>(&self, ptr: *const T, len: usize) -> &[T] {
+        // SAFETY: `from_parts` guarantees `ptr` is null or aligned and valid for `len` elements.
+        unsafe { opt_slice(ptr, len) }
+    }
+
+    #[inline]
+    pub fn secdir(&self) -> &[CSecDirEntry] {
+        self.slice_at(self.secdir, usize::from(self.hdr.nsec))
+    }
+
+    #[inline]
+    pub fn extents(&self) -> &[CExtent] {
+        self.slice_at(self.extents, self.hdr.total_extents as usize)
+    }
+
+    #[inline]
+    pub fn pagestart(&self) -> &[u64] {
+        self.slice_at(self.pagestart, self.hdr.total_extents as usize)
+    }
+
+    #[inline]
+    pub fn extlist_pages(&self) -> &[u32] {
+        let n = usize::try_from(self.nextlist_pages).unwrap_or(0);
+        self.slice_at(self.extlist_pages, n)
+    }
+
+    #[inline]
+    pub fn inline_payload(&self) -> Option<&[u8]> {
+        (!self.inline_payload.is_null()).then(|| self.slice_at(self.inline_payload.cast::<u8>(), self.inline_len as usize))
+    }
+
+    #[inline]
+    pub const fn secdir_ptr(&self) -> *mut CSecDirEntry {
+        self.secdir
+    }
+
+    #[inline]
+    pub const fn extents_ptr(&self) -> *mut CExtent {
+        self.extents
+    }
+
+    #[inline]
+    pub const fn extlist_pages_ptr(&self) -> *mut u32 {
+        self.extlist_pages
+    }
+
+    #[inline]
+    pub const fn nextlist_pages(&self) -> c_int {
+        self.nextlist_pages
+    }
+
+    #[inline]
+    pub const fn inline_payload_ptr(&self) -> *mut c_char {
+        self.inline_payload
+    }
+
+    #[inline]
+    pub const fn inline_len(&self) -> u32 {
+        self.inline_len
+    }
+}
+#[cfg(feature = "host-pg")]
+const _: () = {
+    use core::mem::{offset_of, size_of};
+    assert!(size_of::<CSiftPart>() == 264);
+    assert!(offset_of!(CSiftPart, extents) == 120);
+    assert!(offset_of!(CSiftPart, header_blk) == 136);
+    assert!(offset_of!(CSiftPart, extlist_pages) == 144);
+    assert!(offset_of!(CSiftPart, nextlist_pages) == 152);
+    assert!(offset_of!(CSiftPart, is_packed) == 172);
+    assert!(offset_of!(CSiftPart, remote) == 176);
+};
 
 #[cfg(feature = "host-pg")]
 pub type CLoadDictFn = Option<

@@ -195,12 +195,12 @@ unsafe fn fast_flip_inplace(
         if pt.is_packed
             || !pt.remote.is_null()
             || pt.header_blk == INVALID_BLOCK_NUMBER
-            || pt.hdr.nrows != u64::from(nkeys)
+            || pt.hdr().nrows != u64::from(nkeys)
             || sec.tag != SEC_SCOPE_HDR
         {
             return Ok(false);
         }
-        let inl = (pt.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0;
+        let inl = (pt.hdr().flags & SIFT_PART_FLAG_INLINE_STREAM) != 0;
         let mut hsp = 0u64;
         if !(sift_rs_f2b_fast_flip_inplace_check(
             &*(r as *const CScopeChunkReader),
@@ -208,8 +208,8 @@ unsafe fn fast_flip_inplace(
             sec.len,
             (sec.flags & SIFT_SEC_FLAG_INLINE) != 0,
             inl,
-            pt.hdr.total_extents,
-            pt.hdr.stream_bytes,
+            pt.hdr().total_extents,
+            pt.hdr().stream_bytes,
             nl,
             &mut hsp,
         )) {
@@ -228,7 +228,7 @@ unsafe fn fast_flip_inplace(
         #[cfg(feature = "testing")]
         {
             if (sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 && sec.len <= (64u64 << 20) {
-                sift_pg_fast_flip_verify_crc(rel, pt.header_blk, pt.hdr.part_gen, sec.len)?;
+                sift_pg_fast_flip_verify_crc(rel, pt.header_blk, pt.hdr().part_gen, sec.len)?;
             }
             super::prebuilt_lineage::sift_rs_f2b_fast_flip_note(0, 0);
         }
@@ -237,7 +237,7 @@ unsafe fn fast_flip_inplace(
             flags: SIFT_SCOPEREF_ACTIVE,
             pad: 0,
             header_blk: pt.header_blk,
-            meta_gen: pt.hdr.part_gen,
+            meta_gen: pt.hdr().part_gen,
         };
         Ok(true)
     }
@@ -289,12 +289,12 @@ unsafe fn fast_flip_write(
                 hraw.as_mut_ptr().cast(),
                 r.hdr.hot_hdr_raw_len,
             ) {
-                let pgen = (*r.part).hdr.part_gen;
+                let pgen = (*r.part).hdr().part_gen;
                 sift_pg_seg_corrupt(r.rel, pgen, c"Invalid compressed scope hot header.".as_ptr())?;
             }
         }
         if r.hdr.hot_hdr_crc != crc32c(&hraw) {
-            let pgen = (*r.part).hdr.part_gen;
+            let pgen = (*r.part).hdr().part_gen;
             sift_pg_seg_corrupt(r.rel, pgen, c"Scope hot header checksum mismatch.".as_ptr())?;
         }
         let mut hbuf = 0u64;

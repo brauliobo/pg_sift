@@ -189,7 +189,7 @@ pub(crate) unsafe fn sift_rs_xform_read_part_ev(
             return Ok(None);
         }
         let desc = &*part;
-        let (pgen, hblk) = (desc.hdr.part_gen, desc.header_blk);
+        let (pgen, hblk) = (desc.hdr().part_gen, desc.header_blk);
         let loc = rel_loc_key(rel);
         let (raw, len) = ev_cache_get_pg(loc, pgen, hblk)?;
         if !raw.is_null() {
@@ -255,7 +255,7 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
         }
         let (part_ng, part_nrows) = {
             *ok_out = false;
-            ((*part).hdr.ngranules, (*part).hdr.nrows)
+            ((*part).hdr().ngranules, (*part).hdr().nrows)
         };
         let (blob, blen) = read_sec_try(rel, part, SEC_COMPACT_LINEAGE)?;
         if !blob.is_null() {

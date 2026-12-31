@@ -184,9 +184,7 @@ const _: () = {
     assert!(size_of::<CScopeObjectOutput>() == 1480);
     assert!(offset_of!(CScopeObjectOutput, limit) == 1472);
     assert!(size_of::<CSiftPart>() == 264);
-    assert!(offset_of!(CSiftPart, extents) == 120);
     assert!(offset_of!(CSiftPart, header_blk) == 136);
-    assert!(offset_of!(CSiftPart, nextlist_pages) == 152);
     assert!(offset_of!(CSiftPart, is_packed) == 172);
     assert!(offset_of!(CSiftPart, remote) == 176);
     assert!(offset_of!(CSiftPart, read_uncached) == 209);

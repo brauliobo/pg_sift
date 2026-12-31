@@ -153,7 +153,7 @@ unsafe fn open_packed_source(
                 }
             }
         }
-        source.part_ngranules = (*part).hdr.ngranules;
+        source.part_ngranules = (*part).hdr().ngranules;
         source.batch_dv = ((*old).link.flags & SIFT_DERIVED_BATCH_DV) != 0;
         source.can_carry = source.batch_dv
             || sift_part_section(part.cast(), sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16).is_null();
@@ -163,8 +163,8 @@ unsafe fn open_packed_source(
                 index,
                 old,
                 part.cast(),
-                (*part).hdr.ngranules,
-                (*part).hdr.nrows,
+                (*part).hdr().ngranules,
+                (*part).hdr().nrows,
                 dir.add(base_g as usize),
             )
             .cast()

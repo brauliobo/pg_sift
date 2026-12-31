@@ -299,7 +299,7 @@ pub fn sql_f2_encs(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let mut nchunks = 0usize;
         for pd in &parts {
             let part = part_open_rs(rel.raw(), pd.header_blk, pd.part_gen, entry.part_id as u32)?;
-            let ng = (*part).hdr.ngranules;
+            let ng = (*part).hdr().ngranules;
             for g in 0..ng {
                 let (rec, _gd, v) = open_part_granule_rs(rel.raw(), part, g)?;
                 let crefs = granule_chunk_refs(&v, 64);
@@ -350,7 +350,7 @@ pub fn sql_f2_leaf_zones(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             let Some(zs) = part_section_rs(part, SEC_ZONES) else {
                 continue;
             };
-            let ng = (*part).hdr.ngranules;
+            let ng = (*part).hdr().ngranules;
             for g in 0..ng {
                 let mut zb = [0u8; size_of::<CZone>()];
                 let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
@@ -388,7 +388,7 @@ pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let mode = arg_i32(fcinfo, 6)?;
         let p = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
         let dir = part_granule_dir_rs(rel.raw(), p)?;
-        let ng = (*p).hdr.ngranules;
+        let ng = (*p).hdr().ngranules;
         let mut bad = 0u64;
         let mut rows = 0u64;
         let mut encs = String::new();

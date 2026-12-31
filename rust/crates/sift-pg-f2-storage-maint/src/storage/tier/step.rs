@@ -446,11 +446,11 @@ fn move_part(
         let mut pop = CTierPgOp { rel: s.rel, d, e, ..Default::default() };
         tier_op(17, &mut pop)?;
         let part = &*pop.p0.cast::<CSiftPart>();
-        if part.is_packed || (part.hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
+        if part.is_packed || (part.hdr().flags & SIFT_PART_FLAG_INLINE_STREAM) != 0 {
             return Ok(TierMove::Skipped);
         }
         if !sift_part_section(pop.p0.cast(), SEC_VARIANT_EXC).is_null() {
-            if part.hdr.version < SIFT_PARTHDR_VERSION_2_1 {
+            if part.hdr().version < SIFT_PARTHDR_VERSION_2_1 {
                 return Ok(TierMove::Skipped);
             }
             let mut ri = CTierPgOp { rel: s.rel, ..Default::default() };
@@ -464,9 +464,9 @@ fn move_part(
             }
         }
         let use_v2 = format_version() >= FMT_2_4;
-        let ilen = part.inline_len as usize;
+        let ilen = part.inline_len() as usize;
         let mut image = vec![0u8; ilen];
-        sift_pg_base::guard::copy_opt(part.inline_payload.cast::<u8>(), image.as_mut_ptr(), ilen);
+        sift_pg_base::guard::copy_opt(part.inline_payload_ptr().cast::<u8>(), image.as_mut_ptr(), ilen);
         if image.len() < size_of::<CPartHeaderData>() {
             return Err(SiftError::corrupt_data("part inline payload shorter than header"));
         }
@@ -482,7 +482,7 @@ fn move_part(
         h.extlist_blk = INVALID_BLOCK_NUMBER;
         h.fmt21_flags &= !SIFT_PART_F21_WIDE;
         image.as_mut_ptr().cast::<CPartHeaderData>().write_unaligned(h);
-        let sec_sl = crate::guard::opt_slice(part.secdir, usize::from(part.hdr.nsec));
+        let sec_sl = part.secdir();
         let specs: Vec<SecRangeSpec> =
             sec_sl.iter().map(|sc| SecRangeSpec { tag: sc.tag, flags: sc.flags, off: sc.off, len: sc.len }).collect();
         let ranges: Vec<RemoteRange> = build_object_ranges(&specs)
@@ -497,9 +497,9 @@ fn move_part(
             part_id: e.part_id as u32,
             _pad0: 0,
             image: image.as_ptr().cast(),
-            image_len: part.inline_len,
+            image_len: part.inline_len(),
             _pad1: 0,
-            stream_len: part.hdr.stream_bytes,
+            stream_len: part.hdr().stream_bytes,
             read_stream: cb_info.p0,
             arg: (&raw mut lp).cast(),
             ranges: ranges.as_ptr(),

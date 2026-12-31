@@ -295,7 +295,7 @@ unsafe extern "C" fn list_scan_part_cb(
                 sift_pg_slot_leaf_exact(&*p_ptr, s.cast(), vphys, &mut ve)?;
                 pv_exact = pe && ve;
             }
-            let part_ncols = ((*part).hdr.ncols) as usize;
+            let part_ncols = ((*part).hdr().ncols) as usize;
             let cand_bad_s = sift_pg_base::guard::opt_slice_mut(cand_bad, (ncands) as usize);
             let cand_leaves_s = sift_pg_base::guard::opt_slice(cand_leaves, (ncands) as usize);
             let cand_exact_s = sift_pg_base::guard::opt_slice_mut(cand_exact, (ncands) as usize);

@@ -333,7 +333,7 @@ pub(crate) unsafe fn sift_pg_granule_open_cols(
     nrows_out: *mut i32,
     v_buf: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    let ncols = unsafe { (*(part)).hdr.ncols } as usize;
+    let ncols = unsafe { (*(part)).hdr().ncols } as usize;
     let mut want = vec![false; ncols.max(1)];
     for j in 0..nleaves.max(0) as usize {
         let lf = unsafe { *leaves.add(j) } as usize;

@@ -85,7 +85,7 @@ pub(super) unsafe fn add_scopes(
                                 let lres = (|| -> Result<(), SiftError> {
                                     let ndir = rv.dir_hdr.ndir;
                                     let start_j = if resuming { (*t.resume).chunk.saturating_sub(1) } else { 0 };
-                                    let extra = 1 + u64::try_from(pr.nextlist_pages).unwrap_or(0);
+                                    let extra = 1 + u64::try_from(pr.nextlist_pages()).unwrap_or(0);
                                     for j in start_j..ndir {
                                         let at_limit = resuming && t.n == (*t.resume).limit;
                                         let de = *rv.dir.add(j as usize);
@@ -134,8 +134,7 @@ pub(super) unsafe fn add_scopes(
                         &mut chunks_ptr,
                         &mut count
                     ))?;
-                    let nexts = pr.hdr.total_extents as usize;
-                    for ex in opt_slice(pr.extents, nexts) {
+                    for ex in pr.extents() {
                         item.scope_root_blocks += u64::from(ex.nblocks);
                     }
                     let start_j = if resuming {
@@ -162,7 +161,7 @@ pub(super) unsafe fn add_scopes(
                         if !at_limit {
                             sift_pg_base::host_result!(sift_f2s3_tail_scope_extent_open_try(rel, ce, &mut chunk))?;
                         }
-                        let extra = item.scope_root_blocks + 1 + u64::try_from(pr.nextlist_pages).unwrap_or(0);
+                        let extra = item.scope_root_blocks + 1 + u64::try_from(pr.nextlist_pages()).unwrap_or(0);
                         if !admit_holder(t, chunk, extra) {
                             (*t.resume).scope = i as i32;
                             (*t.resume).chunk = j + 1;

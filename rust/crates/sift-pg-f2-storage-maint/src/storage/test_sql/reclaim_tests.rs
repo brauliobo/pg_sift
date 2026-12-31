@@ -179,7 +179,7 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let row = arg_i32(fcinfo, 5)? as u32;
         let part = part_open_desc_rs(&rel, &d, entry.part_id as u32)?;
         let rows = dir_rows_vec(rel.raw(), part)?;
-        let ng = (&*part).hdr.ngranules;
+        let ng = (&*part).hdr().ngranules;
         if d.dv_blk == INVALID_BLOCK_NUMBER || granule >= ng || row >= u32::from(rows[granule as usize]) {
             return Err(err_msg("a deletion vector and valid row ordinal are required"));
         }
@@ -286,7 +286,7 @@ pub fn sql_f2_pack_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     let (entry, parts) = find_parts_rs(rel.raw(), fcinfo, 1, 2)?;
     for pd in &parts {
         let p = part_open_desc_rs(&rel, pd, entry.part_id as u32)?;
-        let (is_packed, pack_slot, flags) = (p.is_packed, p.pack_slot, p.hdr.flags);
+        let (is_packed, pack_slot, flags) = (p.is_packed, p.pack_slot, p.hdr().flags);
         let v = [
             d_i64(pd.part_gen as i64),
             d_i64(i64::from(pd.header_blk)),

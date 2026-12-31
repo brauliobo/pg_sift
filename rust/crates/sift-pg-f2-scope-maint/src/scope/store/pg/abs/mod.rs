@@ -149,7 +149,7 @@ pub(crate) unsafe fn sift_pg_dv_read_for_part(
         }
         let mut dir = ptr::null();
         sift_pg_w5a_part_granule_dir(base.cast(), part, &mut dir)?;
-        let ng = ((*(part)).hdr.ngranules) as usize;
+        let ng = ((*(part)).hdr().ngranules) as usize;
         let mut grows = vec![0u16; ng.max(1)];
         for (g, slot) in grows.iter_mut().enumerate().take(ng) {
             *slot = (*dir.add(g)).nrows;

@@ -18,23 +18,23 @@ pub(crate) unsafe fn sift_host_derived_part_blocks(
 pub(crate) unsafe fn sift_host_derived_part_extents_cost(index: *mut sift_abi::HostRel, desc: &SiftPartDesc) -> u64 {
     unsafe {
         let p = &*(sift_part_open_desc(index, desc, sift_derived_part_id(index)).cast::<CPart>());
-        1 + (p.nextlist_pages as u64) + u64::from(p.hdr.total_extents)
+        1 + (p.nextlist_pages() as u64) + u64::from(p.hdr().total_extents)
     }
 }
 pub(crate) unsafe fn sift_host_derived_part_tail_info(part: *const CPart, out: &mut CPartTailInfo) {
     unsafe {
         let p = &*part;
-        let tail = CDerivedTailPart { stream: p.extents.cast(), nstream: p.hdr.total_extents, _pad: [0; 4] };
+        let tail = CDerivedTailPart { stream: p.extents_ptr().cast(), nstream: p.hdr().total_extents, _pad: [0; 4] };
         *out = CPartTailInfo {
-            part_gen: p.hdr.part_gen,
+            part_gen: p.hdr().part_gen,
             header_blk: p.header_blk,
-            total_extents: p.hdr.total_extents,
-            extents_off: p.hdr.extents_off,
-            inline_meta_len: p.hdr.inline_meta_len,
+            total_extents: p.hdr().total_extents,
+            extents_off: p.hdr().extents_off,
+            inline_meta_len: p.hdr().inline_meta_len,
             stream_hi: sift_tail_stream_hi(opt_slice(tail.stream, tail.nstream as usize)),
-            nextlist_pages: p.nextlist_pages,
-            extlist_pages: p.extlist_pages,
-            extents: p.extents.cast(),
+            nextlist_pages: p.nextlist_pages(),
+            extlist_pages: p.extlist_pages_ptr(),
+            extents: p.extents_ptr().cast(),
             is_packed: p.is_packed,
             is_remote: !p.remote.is_null(),
             _pad: [0; 6],
@@ -111,7 +111,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
         let moves_s = sift_pg_base::guard::opt_slice_mut(moves, np);
         for i in 0..np {
             let p = parts_s[i].cast::<CPart>();
-            let pwant = sift_tail_blocks_from(opt_slice((*p).extents.cast(), (*p).hdr.total_extents as usize), cut);
+            let pwant = sift_tail_blocks_from(opt_slice((*p).extents_ptr().cast(), (*p).hdr().total_extents as usize), cut);
             let (pto, pnto) = take_tail_room(&mut room, pwant);
             let mv: CPartMove =
                 pod_cast(crate::host::sift_part_move_tail_guarded(index, p.cast(), cut, pto.cast(), pnto, guard));
@@ -119,7 +119,7 @@ pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
             let next = &*next;
             for j in 0..(next.n as usize) {
                 let rec = &mut *next.records.add(j);
-                if rec.link.derived_gen == (*p).hdr.part_gen {
+                if rec.link.derived_gen == (*p).hdr().part_gen {
                     rec.part.header_blk = mv.header_blk;
                 }
             }
@@ -202,8 +202,8 @@ pub(crate) unsafe fn sift_host_derived_check_part_open(
 ) -> *mut sift_pg_col::host::types::CSiftPart {
     unsafe {
         let p = sift_part_open_desc(index, desc, sift_derived_part_id(index)).cast::<CPart>();
-        *ng_out = (*p).hdr.ngranules;
-        *nrows_out = (*p).hdr.nrows;
+        *ng_out = (*p).hdr().ngranules;
+        *nrows_out = (*p).hdr().nrows;
         *has_dv_out = !sift_part_section(p.cast(), sift_f2_wire::tags::SiftSectionTag::SecDelvec as u16).is_null();
         p.cast()
     }
@@ -354,7 +354,7 @@ pub(crate) unsafe fn sift_host_derived_check_open_base_dir(
 ) {
     unsafe {
         let bpart = sift_part_open_desc(base_rel, desc, part_id).cast::<CPart>();
-        *ng_out = (*bpart).hdr.ngranules;
+        *ng_out = (*bpart).hdr().ngranules;
         *dir_out = sift_part_granule_dir(base_rel, bpart.cast()).cast();
     }
 }
@@ -400,8 +400,8 @@ pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
         *local_out = local.cast();
         *has_pred_out = !sp.predicate.is_null();
         let bp = &*bp;
-        *bpart_ng_out = bp.hdr.ngranules;
-        *bpart_nrows_out = bp.hdr.nrows;
+        *bpart_ng_out = bp.hdr().ngranules;
+        *bpart_nrows_out = bp.hdr().nrows;
     }
 }
 pub(crate) unsafe fn sift_host_derived_dv_dicts_need_dpart(
@@ -440,8 +440,8 @@ pub(crate) unsafe fn sift_host_derived_dv_open_packed(
 ) -> *const c_void {
     unsafe {
         let dp = &*dpart.cast::<CPart>();
-        let ng = if use_dpart_hdr { dp.hdr.ngranules } else { bpart_ng };
-        let nr = if use_dpart_hdr { dp.hdr.nrows } else { bpart_nrows };
+        let ng = if use_dpart_hdr { dp.hdr().ngranules } else { bpart_ng };
+        let nr = if use_dpart_hdr { dp.hdr().nrows } else { bpart_nrows };
         (sift_preagg_packed_dv(index, r, dpart, ng, nr, dir.add(base_gran as usize))).cast()
     }
 }

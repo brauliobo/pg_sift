@@ -444,7 +444,7 @@ pub unsafe fn sift_compact_adopt_deletes(
                     let (ng, dir, nmarks, marks_ptr) = pg_try(move || {
                         let part = sift_part_open_desc(rel, outk, part_id as u32);
                         let dir = sift_part_granule_dir(rel, part);
-                        let ng = (*part).hdr.ngranules;
+                        let ng = (*part).hdr().ngranules;
                         let base = if (*outk).dv_blk != INVALID_BLOCK_NUMBER {
                             let grows_c = crate::f2::storage::abi::base::pg_alloc(
                                 ptr::null_mut(),

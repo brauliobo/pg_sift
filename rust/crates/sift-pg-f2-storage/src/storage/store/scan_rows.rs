@@ -474,7 +474,7 @@ pub(crate) fn part_order_granules(p: *mut CSiftStorePart) -> Result<(), SiftErro
                 (*p).pin,
                 o.bound_leaf,
                 pr.phys,
-                (*(*(*p).pin).part).hdr.ngranules,
+                (*(*(*p).pin).part).hdr().ngranules,
                 &*o.bound,
                 (*p).cx,
                 pr.spans.items,

@@ -77,7 +77,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorbed_verify_run(
             Phase::VerifyPartRows.visit();
             let mut dv_ptr = ptr::null_mut();
             sift_pg_dv_read_for_part(base, &descs[i], pids[i], part_ptr, &mut dv_ptr)?;
-            let ngran = (*part_ptr).hdr.ngranules;
+            let ngran = (*part_ptr).hdr().ngranules;
             for g in 0..ngran {
                 let (mut n, mut bad) = (0u32, 0u16);
                 let rows = sift_scope_absorbed_rows(&a, gens[i], g, &mut n);
@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_f2b_hook_absorb_deltas_run(
                     };
                     let mut part_ptr = ptr::null_mut();
                     sift_pg_over_slot_part(p, s_ptr, &mut part_ptr)?;
-                    let ng = (*part_ptr).hdr.ngranules;
+                    let ng = (*part_ptr).hdr().ngranules;
                     let deltas = settled_deltas(p.rel, entry, p.mr.version, s.part_gen, ng, horizon_u64)?;
                     if let Some(deltas) = deltas {
                         cnt = true;

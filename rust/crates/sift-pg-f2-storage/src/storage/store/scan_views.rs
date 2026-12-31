@@ -605,7 +605,7 @@ pub(crate) unsafe extern "C" fn store_deferred_leaf_zone(
             }
             let map = (*(*r.gb).pin).col_map.cast::<CSiftF2ColMap>();
             let phys = if !map.is_null() { sift_cmap_direct_col(map, leaf) } else { leaf };
-            if phys < 0 || (phys as u32) >= u32::from((*(*pin).part).hdr.ncols) {
+            if phys < 0 || (phys as u32) >= u32::from((*(*pin).part).hdr().ncols) {
                 return Ok(false);
             }
             let (exc_p, nexc_v) = pg_pin_exc(o.rel, pin)?;
@@ -681,7 +681,7 @@ fn build_phys_bitmap(p: *mut CSiftStorePart, logical_want: *const bool) -> Resul
     unsafe {
         let (s, map, pncols, pcx) = {
             let s = &*(*p).s;
-            (s, (*(*p).pin).col_map.cast::<CSiftF2ColMap>(), (*(*(*p).pin).part).hdr.ncols as usize, (*p).cx)
+            (s, (*(*p).pin).col_map.cast::<CSiftF2ColMap>(), (*(*(*p).pin).part).hdr().ncols as usize, (*p).cx)
         };
         let nc = (*s.store).ncols.max(0) as usize;
         let lw = crate::guard::opt_slice(logical_want, nc);
@@ -701,7 +701,7 @@ pub(crate) fn store_scan_init_phys(p: *mut CSiftStorePart) -> Result<(), SiftErr
         let (ppw, _) = build_phys_bitmap(p, s.pred_want)?;
         r.phys_want = pw.cast_const();
         r.phys_pred_want = ppw.cast_const();
-        r.all_phys_want = nwant == (*(*(*p).pin).part).hdr.ncols as usize;
+        r.all_phys_want = nwant == (*(*(*p).pin).part).hdr().ncols as usize;
         let ncols = (*s.store).ncols.max(0) as usize;
         r.has_out_only = (0..ncols).any(|l| *s.out_want.add(l) && !*s.pred_want.add(l));
         Ok(())

@@ -321,7 +321,7 @@ pub unsafe fn smp_sparse_part_try(
         }
         let tidx = tidx_raw.cast::<CSiftTidIndexEntry>();
         let pin = unsafe { &*pin_held.cast::<CSiftF2PartPin>() };
-        let ng = unsafe { (*pin.part).hdr.ngranules };
+        let ng = unsafe { (*pin.part).hdr().ngranules };
         let gdir = pin.gdir;
         let mut tids = Vec::new();
         for g in 0..ng {

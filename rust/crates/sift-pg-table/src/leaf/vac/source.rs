@@ -93,7 +93,7 @@ impl<'a> PinnedPart<'a> {
 
     pub fn granules(&self) -> u32 {
         // SAFETY: the pin keeps the header of the part.
-        unsafe { (*(*self.pin).part).hdr.ngranules }
+        unsafe { (*(*self.pin).part).hdr().ngranules }
     }
 
     pub fn granule(&self, at: u32) -> &CGranuleDesc {

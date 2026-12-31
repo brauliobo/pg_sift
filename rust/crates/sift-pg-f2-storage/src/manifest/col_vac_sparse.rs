@@ -61,7 +61,7 @@ unsafe fn vac_open_part_masks(
             })?
             .cast();
         }
-        let ng = (*(*part_p)).hdr.ngranules;
+        let ng = (*(*part_p)).hdr().ngranules;
         let mut masks = ptr::null_mut();
         sift_r3_dv_read_masks(rel, d.cast(), (*dir_p).cast(), ng, &mut masks)?;
         *masks_p = masks.cast();
@@ -95,7 +95,7 @@ unsafe fn sift_r3_vac_tid_hash_setup_try(
         let se = crate::f2::storage::part::base::read::sift_part_section(part, 0x0103);
         let p = &*part;
         (*out_se_off, *out_se_flags, *out_inline_payload) =
-            ((*se).off, u32::from((*se).flags), p.inline_payload.cast());
+            ((*se).off, u32::from((*se).flags), p.inline_payload_ptr().cast());
         crate::f2::storage::part::tid::sift_rs_tid_hash_read_header(rel, part, se, nrows, out_hdr.cast())
     }
 }
@@ -342,7 +342,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
                     SPARSE_REMAP_DV_READS.fetch_add(1, Ordering::Relaxed);
                     ng
                 } else {
-                    (**part_p).hdr.ngranules
+                    (**part_p).hdr().ngranules
                 };
                 if m.granule_id >= ngranules || m.row >= (*(*dir_p).add(m.granule_id as usize)).nrows {
                     return Err(corrupt_err("sift: a column delta names a row outside its part"));
@@ -394,7 +394,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
         let (mut se_off, mut se_flags, mut inline_payload) = (0u64, 0u32, ptr::null());
         let mut hdr = CSiftTidHashHdr { magic: 0, version: 0, flags: 0, log2_buckets: 0, nrows: 0 };
         sift_r3_vac_tid_hash_setup_try(rel, part, nrows, &mut se_off, &mut se_flags, &mut inline_payload, &mut hdr)?;
-        let ngranules = (*part).hdr.ngranules;
+        let ngranules = (*part).hdr().ngranules;
         let slot_bytes: u64 = if hdr.version == SIFT_TID_HASH_VER_V3 {
             size_of::<CSiftTidHashSlotV3>() as u64
         } else {

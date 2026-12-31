@@ -78,7 +78,7 @@ pub struct SiftIinSet {
 pub const SIFT_PARTENTRY_TAIL_BACKED: u32 = 0x100;
 
 #[cfg(feature = "host-pg")]
-pub use sift_pg_base::abi::shared_types::CPart;
+pub use sift_pg_col::host::types::CSiftPart as CPart;
 
 #[cfg(feature = "host-pg")]
 pub use sift_pg_col::host::types::SIFT_PREAGG_MAX_RLEAVES;

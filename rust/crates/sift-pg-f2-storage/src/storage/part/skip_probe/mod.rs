@@ -333,7 +333,7 @@ pub unsafe fn sift_rs_skip_open(
             hdr_sz,
             (&raw mut rr.h).cast()
         ))?;
-        let phdr = (&*part).hdr;
+        let phdr = (&*part).hdr();
         let ng = phdr.ngranules;
         let desc_sz = core::mem::size_of::<SkipColDesc>() as u64;
         let hdr_end = hdr_sz + u64::from(rr.h.nentries) * desc_sz;

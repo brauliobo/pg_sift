@@ -126,7 +126,7 @@ unsafe fn granule_ruled_out(
         let bridge_miss = sift_f2_scan_bridge_granule_miss(s, pp.cd_map, g, tix.cast());
         let router_miss = !bridge_miss
             && !info.router.is_null()
-            && !sift_scope_router_wants(info.router.cast(), (*part).hdr.part_gen, g);
+            && !sift_scope_router_wants(info.router.cast(), (*part).hdr().part_gen, g);
         if bridge_miss || router_miss {
             if router_miss {
                 sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ROUTER, 1);

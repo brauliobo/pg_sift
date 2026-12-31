@@ -98,11 +98,10 @@ pub(super) unsafe fn movable_part(t: &CTail, p: *const CSiftPart) -> CTailPart {
             return m;
         }
         if t.resume.is_null() {
-            m.stream = pr.extents.cast::<Extent>();
-            m.nstream = pr.hdr.total_extents as i32;
+            m.stream = pr.extents_ptr().cast::<Extent>();
+            m.nstream = pr.hdr().total_extents as i32;
         }
-        let np = usize::try_from(pr.nextlist_pages).unwrap_or(0);
-        let pages = opt_slice(pr.extlist_pages, np);
+        let pages = pr.extlist_pages();
         m.meta_hi = movable_part_meta_hi(t.slab_lo, t.high_water, pr.header_blk, pages);
         m
     }
@@ -113,7 +112,7 @@ pub(super) unsafe fn admit_holder(t: &mut CTail, part: *const CSiftPart, extra: 
             return true;
         }
         let r = &mut *t.resume;
-        let nextlist = if part.is_null() { 0u64 } else { u64::try_from((*part).nextlist_pages).unwrap_or(0) };
+        let nextlist = if part.is_null() { 0u64 } else { u64::try_from((*part).nextlist_pages()).unwrap_or(0) };
         let a = admit_holder_step(t.n, r.limit, r.blocks, nextlist, extra);
         if !a.admitted {
             r.incomplete = a.incomplete;
@@ -146,7 +145,7 @@ pub(super) unsafe fn part_open_try(
 }
 #[inline]
 pub(super) fn inline_extents_of(p: &CSiftPart) -> u32 {
-    let used = (p.hdr.extents_off as usize) + (p.hdr.inline_meta_len as usize);
+    let used = (p.hdr().extents_off as usize) + (p.hdr().inline_meta_len as usize);
     (SIFT_PAGE_PAYLOAD.saturating_sub(used) / size_of::<CExtent>()) as u32
 }
 unsafe fn add_part(

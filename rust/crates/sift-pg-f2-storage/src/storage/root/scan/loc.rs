@@ -335,7 +335,7 @@ pub(super) unsafe fn loc_point_rs(
                             loc_arg.parts.set(loc_arg.parts.get() + 1);
                             let pin_ptr = sift_f2s3_loc_pin_open_try(rel, store, d, (*entry).part_id as u32)?;
                             let pg = LocPinGuard(pin_ptr);
-                            let ng = (*(*pg.0).part).hdr.ngranules;
+                            let ng = (*(*pg.0).part).hdr().ngranules;
                             let mut hit = false;
                             if (*pg.0).tid_max >= tid && (*pg.0).tid_min <= tid {
                                 let visit_gran = |g: u32| -> Result<bool, sift_host::SiftError> {

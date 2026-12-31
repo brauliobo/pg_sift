@@ -450,7 +450,7 @@ pub unsafe fn cd_fo_place_leaf(
         let _pcx_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(pcx) };
         let pt = unsafe { sift_part_open(rel, d.header_blk, d.part_gen, pid as u32) }.cast::<crate::types::CSiftPart>();
         let dir = unsafe { sift_part_granule_dir(rel, pt) }.cast::<CGranuleDesc>();
-        let ngrans = unsafe { (*pt).hdr.ngranules };
+        let ngrans = unsafe { (*pt).hdr().ngranules };
         if !unsafe { sift_part_section(pt, SEC_TID_HASH) }.is_null() && nwant <= (ngrans as c_int * 4).max(16) {
             twice = unsafe { sift_col_delta_fold_place_hashed(rel, &*d, pt, dir, want, nwant, &mut pl) }?;
         } else {

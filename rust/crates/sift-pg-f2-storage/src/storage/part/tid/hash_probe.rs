@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
         let (mut d, denied) = (state.tdir.cast::<CTidDir>(), state.tdir_denied);
         if d.is_null() && make && !denied {
             let (part, gdir, uncached) = (state.part, state.gdir.cast_const(), state.uncached.get());
-            let ng = (&*part).hdr.ngranules;
+            let ng = (&*part).hdr().ngranules;
             let rows: u64 =
                 sift_pg_base::guard::opt_slice(gdir, ng as usize).iter().map(|gd| u64::from(gd.nrows)).sum();
             if u64::from(ng) <= GRANULE_MASK + 1 && !uncached && sift_f2d_cache_room(rows * 8) {

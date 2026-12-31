@@ -481,7 +481,7 @@ pub unsafe fn sift_merge_lookup_check_slot(p: *mut CMergeLookupPlan, r: *const S
                 p.sp = sift_part_open_desc(p.index, &r.part, SIFT_DERIVED_PART_ID);
                 p.dlp = sift_derived_list_open_plan(p.index, p.sp);
                 if !p.dlp.is_null() && !p.sp.is_null() {
-                    p.phys_ng = (*p.sp).hdr.ngranules;
+                    p.phys_ng = (*p.sp).hdr().ngranules;
                     let stamps = if prev.lookup_certified {
                         Some(&prev.certified_lookup)
                     } else if (r.link.flags & ((1u32 << 4) | (1u32 << 9))) != 0 {

@@ -122,7 +122,7 @@ unsafe fn share_directories(rel: *mut sift_abi::HostRel, sh: *mut CompactParShar
                 let mut cx_raw = ptr::null_mut();
                 let part = sift_compact_open_input(rel, d.cast(), part_id, &mut cx_raw).cast::<CSiftPart>();
                 let dir = sift_part_granule_dir(rel, part);
-                (dir, cx_raw, (*part).hdr.ngranules)
+                (dir, cx_raw, (*part).hdr().ngranules)
             })?;
             if count != ng {
                 pg_free(dir);

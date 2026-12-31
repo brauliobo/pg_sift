@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_r3_rs_scan_point(
             let pin_p = pin.cast::<CSiftF2PartPin>();
             let pin_r = &*pin_p;
             let (router, part) = (state.router, pin_r.part);
-            if !router.is_null() && sift_scope_router_sparse(router.cast(), pin_r.desc.part_gen, (&*part).hdr.ngranules)
+            if !router.is_null() && sift_scope_router_sparse(router.cast(), pin_r.desc.part_gen, (&*part).hdr().ngranules)
             {
                 return ptr::null_mut();
             }
@@ -558,7 +558,7 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                         let mut nexc = 0i32;
                         let exc =
                             if !err_failed(err) { sift_f2as_pg_pin_exc(rel, pin, &mut nexc, err) } else { ptr::null() };
-                        let ng = (&*(&*pin).part).hdr.ngranules;
+                        let ng = (&*(&*pin).part).hdr().ngranules;
                         let b_ref = &*wv.bound;
                         let mut good = !err_failed(err) && !zones.is_null() && ng > 0;
                         let mut best = if b_ref.desc { i64::MIN } else { i64::MAX };

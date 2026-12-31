@@ -167,7 +167,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_open_run(
         sift_pg_part_open(rel, ex.header_blk, ex.chunk_gen, 0, &mut p_ptr)?;
         let s = sift_pg_part_section(p_ptr, SEC_SCOPE_CHUNK);
         let p = &*p_ptr;
-        if s.is_null() || { (*s).len } != ex.len || p.hdr.total_extents != ex.extent_count {
+        if s.is_null() || { (*s).len } != ex.len || p.hdr().total_extents != ex.extent_count {
             return sift_pg_seg_corrupt(rel, ex.chunk_gen, c"Invalid scope chunk extent.".as_ptr());
         }
         *out = p_ptr;
@@ -183,7 +183,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_extent_read_run(
     unsafe {
         let r = &mut *r_ptr;
         let sl = ((off & !SIFT_SCOPE_EXTENT_BIT) >> 32) as u32;
-        let (lc, part_gen) = (off as u32, (*r.part).hdr.part_gen);
+        let (lc, part_gen) = (off as u32, (*r.part).hdr().part_gen);
         if sl >= r.nextents {
             return sift_pg_seg_corrupt(r.rel, part_gen, c"Scope extent read out of range.".as_ptr());
         }
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 }
                 let pt = &*pt_ptr;
                 let rb: u64 =
-                    (0..(pt.hdr.total_extents as usize)).map(|j| u64::from((*pt.extents.add(j)).nblocks)).sum();
+                    (0..(pt.hdr().total_extents as usize)).map(|j| u64::from((*pt.extents_ptr().add(j)).nblocks)).sum();
                 let ex = &mut *r.extents.add(sl as usize);
                 if ex.chunk_gen != gen_id || ex.header_blk != hdr || rb != rv {
                     break;
@@ -360,7 +360,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                 if status.is_err() {
                     break;
                 }
-                ex.extent_count = (*np_ptr).hdr.total_extents;
+                ex.extent_count = (*np_ptr).hdr().total_extents;
                 let mut hot = vec![0u8; r.hdr.hot_hdr_len as usize];
                 status = sift_f2b_hook_ctree_packed_read(
                     core::ptr::from_mut(r).cast(),
@@ -383,7 +383,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_move_chunk_run(
                     hdr: (&raw const r.hdr).cast(),
                     hot: hot.as_ptr(),
                     gen_id: new_gen,
-                    nr: pt.hdr.nrows as u32,
+                    nr: pt.hdr().nrows as u32,
                     upd: CSiftManifestScopeRef::default(),
                 };
                 status = sift_pg_tail_write_preferred(rel, rto, nrto, rhw_cb, (&raw mut w).cast());
@@ -488,7 +488,7 @@ pub(crate) unsafe fn sift_f2b_hook_cow_part_blocks_run(
                 return Err(e);
             }
         }
-        let part_gen = (*part_ptr).hdr.part_gen;
+        let part_gen = (*part_ptr).hdr().part_gen;
         let (mut drop_idx, mut ndrop) = (ptr::null_mut(), 0u32);
         if let Err(e) = sift_rs_f2b_cow_unretained_extents(
             opt_slice(ex, h.nextents as usize),

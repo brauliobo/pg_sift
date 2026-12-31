@@ -122,7 +122,7 @@ unsafe fn read_sec_raw(
             return Ok(());
         }
         if (sec.flags & SIFT_SEC_FLAG_INLINE) != 0 {
-            let payload = (&*part).inline_payload.cast::<u8>();
+            let payload = (&*part).inline_payload_ptr().cast::<u8>();
             sift_pg_base::guard::copy_opt(payload.add((sec.off + off) as usize), dst, len as usize);
             return Ok(());
         }

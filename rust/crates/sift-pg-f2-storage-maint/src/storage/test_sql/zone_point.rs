@@ -110,7 +110,7 @@ where
         let Some(zs) = part_section_rs(part, SEC_ZONES) else {
             return Ok(());
         };
-        let ng = part.hdr.ngranules;
+        let ng = part.hdr().ngranules;
         for g in 0..ng {
             let mut zbuf = [0u8; size_of::<CZone>()];
             let off = ((leaf as u64) * u64::from(ng) + u64::from(g)) * (size_of::<CZone>() as u64);
@@ -262,7 +262,7 @@ pub fn sql_tid_offsets(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         for_each_part_rs(rel.raw(), |e, pd| {
             let part = part_open_desc_rs(&rel, pd, e.part_id as u32)?;
             let part_ref = &*part;
-            let (ng, ncols) = (part_ref.hdr.ngranules, part_ref.hdr.ncols as usize);
+            let (ng, ncols) = (part_ref.hdr().ngranules, part_ref.hdr().ncols as usize);
             let Some(gs) = part_section_rs(part, SEC_GRANULES) else {
                 return Err(err_msg("missing SEC_GRANULES"));
             };

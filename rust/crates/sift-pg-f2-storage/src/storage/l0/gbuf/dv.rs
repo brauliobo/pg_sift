@@ -73,7 +73,7 @@ fn pin_load_dv(rel: *mut HostRel, pin: &CSiftF2PartPin, d: *const CPartDesc) -> 
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let (ng, gdir) =
-                ((*pin.part.cast::<sift_pg_col::host::types::CSiftPart>()).hdr.ngranules as usize, pin.gdir);
+                ((*pin.part.cast::<sift_pg_col::host::types::CSiftPart>()).hdr().ngranules as usize, pin.gdir);
             let res = (|| -> Result<*mut CDv, SiftError> {
                 let rows = scope_alloc(ng.max(1) * 2, false)?.cast::<u16>();
                 let gd_bytes = raw_slice(gdir.cast::<u8>(), ng * 64);

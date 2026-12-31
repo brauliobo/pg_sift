@@ -178,7 +178,7 @@ pub(crate) unsafe fn sift_f2s3_chk_part_aux_try(
     use crate::f2::storage::granule::part::read_exports;
     unsafe {
         let mut dir = ptr::null_mut();
-        if (*part).hdr.ngranules > 0 {
+        if (*part).hdr().ngranules > 0 {
             crate::guard::call_host(|eb| read_exports::sift_r3_part_granule_dir(rel, part, &mut dir, eb))?;
         }
         let mut dn = ptr::null_mut();
