@@ -1,9 +1,11 @@
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::bm25::SiftSegEntry;
 use crate::bm25::consts::{SIFT_SEG_DIRTY, SIFT_SEG_WBUF_OPEN, SIFT_SEG_WBUF_SEALED};
+use crate::c::sift_host_check_interrupts;
 use crate::col::pg_prim::sift_cpg_cstr_to_text;
 use crate::common::{cstr_ptr_datum, host_out};
 use crate::consts::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_KEYED, SIFT_SEG_TOMB};
+use crate::leaf::pg;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftLiveAuditC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, cseg_unit_impl};
@@ -25,6 +27,7 @@ use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::host_result;
 const SIFT_COL_FORMAT_M1: u8 = 52;
 fn cstr_datum(s: &str) -> Result<usize, SiftError> {
     host_out(0usize, |output, err| unsafe {
@@ -104,7 +107,6 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
     segs: &[SiftSegEntry],
 
     dry: bool,
-    gate_cb: unsafe fn(gate: c_int),
     rsi: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -112,14 +114,15 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
             if e.kind != SIFT_SEG_IMMUTABLE {
                 continue;
             }
-            gate_cb(15);
+            host_result!(sift_host_check_interrupts())?;
+            pg::run(|eb| pg::raw::repair_gate(15, eb))?;
             let seg = cseg_open_impl(index, e, mcxt)?;
             let mut a = SiftLiveAuditC::default();
             let r = if dry { sift_rs_cseg_live_audit(seg, &mut a) } else { sift_rs_cseg_live_repair(seg, &mut a) };
             let cl = cseg_close_impl(seg);
             r?;
             cl?;
-            gate_cb(16);
+            pg::run(|eb| pg::raw::repair_gate(16, eb))?;
             if a.pages_damaged == 0 && a.units_lost == 0 && a.ndead_header == a.cleared {
                 continue;
             }

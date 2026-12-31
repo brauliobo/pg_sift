@@ -12,9 +12,7 @@ use crate::maint::inspect_orch::{
     sift_rs_maint_leaves_scan, sift_rs_maint_repair_scan, sift_rs_maint_segments_sql, sift_rs_maint_stats_scan,
 };
 use crate::maint::merge::orch::{begin_colw_with_fill, sift_rs_maint_set_unordered};
-use crate::maint::ops::{
-    sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb, sift_cpg_mnt_repair_gate_cb,
-};
+use crate::maint::ops::{sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb};
 use crate::maint::{
     maint_after_build, maint_merge_workers, sift_rs_maint_overlay_rows, sift_rs_maint_reindex_wanted,
     sift_rs_maint_unit_floor_applies,
@@ -152,12 +150,11 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         mcxt,
                         opt_slice(dc.segments, dc.nsegs.max(0) as usize),
                         dry,
-                        sift_cpg_mnt_repair_gate_cb,
                         rsi.cast(),
                     )
                 })();
-                let _ = crate::maint::worker_dispatch::sql_repair_unlock(index);
-                res?;
+                let unlocked = crate::maint::worker_dispatch::sql_repair_unlock(index);
+                res.and(unlocked)?;
                 Ok(0)
             }
             4 => {

@@ -422,10 +422,6 @@ pub(crate) unsafe fn sift_cpg_mnt_pagg_rewrite_cb(
 ) -> SiftStatus {
     unsafe { crate::guard::run_ffi(eb, || sift_rs_col_pagg_rewrite(idx, in_segs, nin, rw)) }
 }
-pub(crate) unsafe fn sift_cpg_mnt_repair_gate_cb(g: c_int) {
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { pg::raw::repair_gate(i64::from(g), &mut eb).0 };
-}
 pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
     rec: *const u8,
     len: u32,

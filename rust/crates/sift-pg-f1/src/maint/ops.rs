@@ -20,7 +20,7 @@ static ADOPT_TRIED_INDEX: AtomicU32 = AtomicU32::new(0);
 static ADOPT_TRIED_VER: AtomicU64 = AtomicU64::new(0);
 pub(crate) use super::maintenance_hooks::{
     sift_cpg_mnt_dv_or_bits_cb, sift_cpg_mnt_dv_rows_cb, sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb,
-    sift_cpg_mnt_net_write_cb, sift_cpg_mnt_pagg_rewrite_cb, sift_cpg_mnt_repair_gate_cb, sift_cpg_mnt_seg_bound_cb,
+    sift_cpg_mnt_net_write_cb, sift_cpg_mnt_pagg_rewrite_cb, sift_cpg_mnt_seg_bound_cb,
 };
 fn dv_rekey_impl(
     index: *mut HostRel,
