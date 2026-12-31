@@ -423,12 +423,7 @@ pub fn compile_agg_native_impl(ap: &mut CAggPlan, agg_r: PgRef<'_, sys::Node>) -
             let coll_ok = if arg_ok && !string_agg {
                 let e0 = read::tle_expr(list_first(u_args.cast())?.cast::<c_void>()).cast::<c_void>();
                 let coll = expr_type_mod_coll(e0.cast())?.2;
-                invoke::bool_u32_u32_bool(
-                    sift_agg_col_order_ok as *mut sift_abi::PgNode,
-                    u64::from(g.arg.typid),
-                    u64::from(coll),
-                    u64::from(g.kind == SAGG_MIN || g.kind == SAGG_MAX),
-                )? != 0
+                pg_try_call(|| sift_agg_col_order_ok(g.arg.typid, coll, g.kind == SAGG_MIN || g.kind == SAGG_MAX))?
             } else {
                 true
             };

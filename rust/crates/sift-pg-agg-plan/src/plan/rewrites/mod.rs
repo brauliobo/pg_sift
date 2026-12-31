@@ -22,3 +22,8 @@ pub mod planner;
 pub mod union_collapse;
 #[cfg(feature = "host-pg")]
 pub mod union_emit;
+
+#[cfg(feature = "host-pg")]
+fn node_ptr<T>(v: Option<sift_pg_base::pg::borrow::PgRef<'_, T>>) -> *mut sift_abi::PgNode {
+    v.map_or(core::ptr::null_mut(), |v| v.as_ptr().cast())
+}

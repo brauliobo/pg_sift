@@ -348,7 +348,12 @@ pub fn emit_collapsed_body_impl(
         set::target_list(body, outputs.cast());
         set::has_sublinks(body, u64::from(has_sublinks));
         let from = if list_len(first_fl.cast()) == 1 {
-            let join = make_join_expr(body, 0, list_first(first_fl.cast())?.cast(), make_rtr(vals_rti)?)?;
+            let join = make_join_expr(
+                PgRef::from_raw(body.cast()),
+                0,
+                PgRef::from_raw((list_first(first_fl.cast())?).cast()),
+                make_rtr(vals_rti)?,
+            )?;
             set::join_quals(join, contains);
             list_make1(join)?
         } else {

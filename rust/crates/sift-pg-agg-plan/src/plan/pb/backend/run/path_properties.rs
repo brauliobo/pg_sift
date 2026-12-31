@@ -6,6 +6,7 @@ use crate::plan::pb::backend::run::*;
 use crate::plan::tail::plan::place_date_shift_keys;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_sys::pg::{get_am_name, pnstrdup};
 pub(crate) struct WhyRow {
@@ -365,7 +366,7 @@ pub fn rewrite_pass(pass: u64, query: *mut sift_abi::PgNode) -> Result<bool, Sif
         17 => u64::from(window_cut_impl(q)?),
         18 => u64::from(first_value_distinct_impl(q)?),
         19 => u64::from(sift_agg_key_push(q.cast())?),
-        20 => u64::from(crate::plan::rewrites::pk_strip::pk_strip_impl(q)?),
+        20 => u64::from(crate::plan::rewrites::pk_strip::pk_strip_impl(unsafe { PgRef::from_raw(q.cast()) })?),
         22 => crate::plan::host::invoke::bool_ptr(sift_agg_distinct_semi_scope as *mut sift_abi::PgNode, q)?,
         // SAFETY: `q` is null or a live `Query`.
         99 => u64::from(sift_cte_prune_materialized_outputs(unsafe { sift_pg_base::pg::borrow::PgRef::from_raw(q) })?),

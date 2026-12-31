@@ -58,7 +58,7 @@ fn rw_ext_dispatch(
                 let kids = expr_kids(a_p, true)?;
                 let mut nkids = Vec::with_capacity(kids.len());
                 for k in kids {
-                    nkids.push((collapse_offset_sums_impl(k)?) as usize as u64);
+                    nkids.push((collapse_offset_sums_impl(unsafe { PgRef::from_raw(k.cast()) })?) as usize as u64);
                 }
                 out[0] = expr_replace_kids(a_p, &nkids)?;
             }
@@ -301,12 +301,12 @@ fn has_offset_sum_cand(n_r: Option<PgRef<'_, sys::Node>>) -> Result<bool, SiftEr
     }
     Ok(false)
 }
-pub fn collapse_offset_sums_impl(expr: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    if !has_offset_sum_cand(unsafe { PgRef::from_raw(expr.cast()) })? {
-        return Ok(expr);
+pub fn collapse_offset_sums_impl(expr: Option<PgRef<'_, sys::Node>>) -> Result<*mut PgNode, SiftError> {
+    if !has_offset_sum_cand(expr)? {
+        return Ok(expr.map_or(ptr::null_mut(), |v| v.as_ptr().cast()));
     }
     let mut out = [0u64; 1];
-    run_rw(7, None, &[expr as usize as u64], &mut out)
+    run_rw(7, None, &[expr.map_or(0, |v| v.as_ptr() as usize as u64)], &mut out)
 }
 pub fn count_counts_rows_impl(root: Option<PgRef<'_, sys::Node>>, a: PgRef<'_, sys::Node>) -> Result<bool, SiftError> {
     let mut out = [0u64; 1];

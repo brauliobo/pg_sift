@@ -15,6 +15,7 @@ use crate::plan::tail::rows_out::placeholder_strip_strict;
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::pg_try_call;
 unsafe extern "C" {
     fn record_plan_function_dependency(root: *mut sift_abi::HostPlannerInfo, funcid: u32);
@@ -591,7 +592,7 @@ pub fn parallel_safe(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Re
     pg::parallel_safe(a0, a1)
 }
 pub fn collapse_offset_sums(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    crate::plan::rewrites::offset_sums::collapse_offset_sums_impl(a0)
+    crate::plan::rewrites::offset_sums::collapse_offset_sums_impl(unsafe { PgRef::from_raw(a0.cast()) })
 }
 pub fn aggresolver_elem_relid(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(a0, FD_SIFTAGGRESOLVER_ELEM_RELID))
