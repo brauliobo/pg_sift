@@ -233,12 +233,22 @@ impl SameKey {
     fn new(sort_operator: u32, collation: u32) -> Result<Self, SiftError> {
         // SAFETY: the calls take any operator, and fill the zeroed function data in the current memory.
         let equal = guard(|| unsafe {
-            let mut equal = core::mem::MaybeUninit::<FmgrInfo>::zeroed();
+            let mut equal = FmgrInfo {
+                fn_addr: None,
+                fn_oid: 0,
+                fn_nargs: 0,
+                fn_strict: false,
+                fn_retset: false,
+                fn_stats: 0,
+                fn_extra: ptr::null_mut(),
+                fn_mcxt: ptr::null_mut(),
+                fn_expr: ptr::null_mut(),
+            };
             pg::fmgr_info(
                 pg::get_opcode(pg::get_equality_op_for_ordering_op(sort_operator, ptr::null_mut())),
-                equal.as_mut_ptr(),
+                &mut equal,
             );
-            equal.assume_init()
+            equal
         })?;
         Ok(Self { equal, collation })
     }
