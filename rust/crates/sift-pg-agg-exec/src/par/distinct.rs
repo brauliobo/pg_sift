@@ -6,6 +6,7 @@ use crate::group::cmp::CSiftArena;
 use crate::par::derive::CSiftStrRef;
 use crate::par::distinct_p2::{CSiftDuPair, sift_dist_phase2};
 use crate::par::group::{CSiftRadixOut, SIFT_ARENA_ALIGN, SIFT_RADIX_PARTS, radix_fits, radix_part, radix_reserve};
+use crate::par::group_p2::alloc_per_worker;
 use crate::par::keytab::{
     CSiftKeyShape, CSiftKeyTab, CSiftTabKey, sift_key_hash, sift_keytab_init, sift_keytab_init_direct,
     sift_keytab_intern_hashed,
@@ -18,6 +19,7 @@ use core::ptr;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_abi::handles::SiftParDistinct;
 use sift_ht::hash::{du64_mix, du64_pair_hash};
+use sift_pg_base::per_worker::PerWorker;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::runtime::shm_par::{sift_err_fill, sift_radix_init, sift_radix_publish};
 pub const SIFT_PAR_DISTINCT_MM_MAX: usize = 4;
@@ -97,33 +99,34 @@ pub struct DistOut {
     pub _pad: u32,
     pub ent: [u64; 0],
 }
-/// Exact binary layout of `DistWorker` (`src/agg/par/distinct_int.h`, size 11776, align 64).
 #[repr(C, align(64))]
 #[derive(Debug)]
-pub struct DistWorker {
+pub struct DistScan {
     pub cache: *mut CSiftDistCache,
     pub keys: CSiftKeyTab,
     pub vals: CSiftKeyTab,
-    pub _pad0: [u8; 56],
     pub raw: CSiftRadixOut,
     pub agg: CSiftRadixOut,
+}
+#[repr(C, align(64))]
+#[derive(Debug)]
+pub struct DistResult {
     pub out: *mut DistOut,
     pub out_tail: *mut DistOut,
     pub cnt: u64,
 }
-/// Exact binary layout of `SiftParDistinct` (`src/agg/par/distinct_int.h`, size 80).
 #[repr(C)]
 #[derive(Debug)]
 pub struct CSiftParDistinct {
     pub sp: CSiftParDistinctSpec,
     pub hooks: CSiftParDistinctHooks,
     pub ar: *mut CSiftParArenas,
-    pub nw: c_int,
     pub grouped: bool,
     pub direct: bool,
     pub ks: CSiftKeyShape,
     pub vs: CSiftKeyShape,
-    pub w: *mut DistWorker,
+    pub scans: PerWorker<DistScan>,
+    pub results: PerWorker<DistResult>,
 }
 #[inline]
 pub const fn dist_pay_mm(d: &CSiftParDistinct, m: usize) -> usize {
@@ -232,27 +235,29 @@ pub unsafe extern "C" fn sift_par_distinct_create(
 ) -> *mut SiftParDistinct {
     unsafe {
         let ar = ar_raw.cast::<CSiftParArenas>();
-        let Some((d_ptr, w_ptr, nw, _)) = crate::par::group_p2::alloc_boot_state::<CSiftParDistinct, DistWorker>(
-            ar,
-            SIFT_ARENA_ALIGN,
-            err,
-            c"parallel distinct: no room for the state",
+        let nw = (*ar).n as usize;
+        let boot = &mut (*ar).w[CSiftParArenas::LEADER].state;
+        let d_ptr = boot.alloc(size_of::<CSiftParDistinct>(), SIFT_ARENA_ALIGN, true).cast::<CSiftParDistinct>();
+        let (false, Some(scans), Some(results)) = (
+            d_ptr.is_null(),
+            alloc_per_worker::<DistScan>(boot, nw, SIFT_ARENA_ALIGN),
+            alloc_per_worker::<DistResult>(boot, nw, SIFT_ARENA_ALIGN),
         ) else {
+            fail_mem(err, c"parallel distinct: no room for the state");
             return ptr::null_mut();
         };
         let d = &mut *d_ptr;
         d.sp = *spec;
         d.hooks = *hooks;
         d.ar = ar;
-        d.nw = nw as i32;
         d.grouped = d.sp.kw > 0 || d.sp.kstr;
         d.direct = d.sp.direct_n > 0;
         d.ks = CSiftKeyShape { kw: d.sp.kw, str_col: d.sp.kstr, npay: (dist_pay_last(d) + 1) as u8 };
         d.vs = CSiftKeyShape { kw: 0, str_col: true, npay: 0 };
-        d.w = w_ptr;
-        for t in 0..nw {
+        d.scans = scans;
+        d.results = results;
+        for (t, wt) in d.scans.all_mut().iter_mut().enumerate() {
             let state = &mut (*ar).w[t].state;
-            let wt = &mut *d.w.add(t);
             wt.cache = state.alloc(SIFT_DIST_CACHE_SLOTS * size_of::<CSiftDistCache>(), SIFT_ARENA_ALIGN, true).cast();
             if wt.cache.is_null() {
                 fail_mem(err, c"parallel distinct: an arena is too small for the tables");
@@ -306,7 +311,7 @@ fn row_key(
     }
 }
 #[inline]
-unsafe fn put_value(w: &mut DistWorker, route: u64, hash: u64, rec: *const u8, len: usize) -> bool {
+unsafe fn put_value(w: &mut DistScan, route: u64, hash: u64, rec: *const u8, len: usize) -> bool {
     unsafe {
         if dist_cache_seen(w.cache, hash, 0, rec, len) {
             return true;
@@ -321,7 +326,7 @@ unsafe fn put_value(w: &mut DistWorker, route: u64, hash: u64, rec: *const u8, l
 }
 unsafe fn rows_in(
     d: &CSiftParDistinct,
-    w: &mut DistWorker,
+    w: &mut DistScan,
     b: &CSiftParDistinctBatch,
     hs: &[u64],
     kids: *mut u32,
@@ -439,7 +444,7 @@ unsafe fn rows_in(
 }
 unsafe fn put_du_pair(
     d: &CSiftParDistinct,
-    w: &mut DistWorker,
+    w: &mut DistScan,
     hs: &[u64],
     i: usize,
     val: u64,
@@ -463,7 +468,7 @@ unsafe extern "C" fn distinct_phase1(
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
-        let d = &mut *vd.cast::<CSiftParDistinct>();
+        let d = &*vd.cast::<CSiftParDistinct>();
         *done = 0;
         let Some(fill) = d.hooks.fill else {
             return false;
@@ -483,7 +488,7 @@ unsafe extern "C" fn distinct_phase1(
         } else {
             ptr::null_mut()
         };
-        let wt = &mut *d.w.add(t as usize);
+        let wt = &mut *d.scans.own(t as usize);
         let need_raw = u64::from(b.n) * (rec_bytes(d) as u64);
         if !radix_fits(&wt.raw, need_raw) || (d.grouped && kids.is_null()) || (d.grouped && !d.direct && hs.is_null()) {
             return fail_mem(err, c"parallel distinct: the arena of a thread has no room for a batch");
@@ -503,11 +508,11 @@ unsafe extern "C" fn distinct_phase1(
 }
 unsafe extern "C" fn distinct_prepare(vd: *mut c_void, t: c_int, err: *mut CSiftErr) -> bool {
     unsafe {
-        let d = &mut *vd.cast::<CSiftParDistinct>();
+        let d = &*vd.cast::<CSiftParDistinct>();
         let ok = if !d.grouped || d.direct {
             true
         } else {
-            let w = &mut *d.w.add(t as usize);
+            let w = &mut *d.scans.own(t as usize);
             let words = 1 + dist_pay_last(d);
             let total = u64::from(w.keys.count) * (words as u64) * 8;
             if !radix_fits(&w.agg, total) {
@@ -542,7 +547,7 @@ unsafe extern "C" fn distinct_phase2(
     work: *mut CSiftArena,
     err: *mut CSiftErr,
 ) -> bool {
-    (unsafe { sift_dist_phase2(vd.cast(), t, part, work) })
+    (unsafe { sift_dist_phase2(&*vd.cast(), t, part, work) })
         || fail_mem(err, c"parallel distinct: the arena of a partition is full")
 }
 unsafe extern "C" fn distinct_overflow(vd: *mut c_void, left: *const c_void, nleft: u32) {

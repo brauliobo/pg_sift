@@ -20,6 +20,7 @@ mod host_table;
 pub mod kept;
 pub use host_table::host_unregistered;
 mod leaf_calls;
+pub mod per_worker;
 pub mod pg;
 pub mod read_page;
 pub mod string_info;

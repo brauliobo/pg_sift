@@ -1,7 +1,8 @@
-use crate::par::group::{CSiftParGroup, GroupWorker, SIFT_RADIX_PARTS, fail_mem};
+use crate::par::group::{CSiftParGroup, CSiftParGroupHooks, GroupFold, SIFT_RADIX_PARTS, fail_mem};
 use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, float_sum_nan_rule, pgk_put};
 use crate::par::tseries::CSiftErr;
 use core::cell::Cell;
+use core::ffi::c_int;
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::acc::Acc;
@@ -54,7 +55,7 @@ pub fn set_dict_batch_hint(hint: DictBatchHint) {
 pub fn take_dict_batch_hint() -> Option<DictBatchHint> {
     DICT_HINT.with(|c| c.replace(None))
 }
-fn promote_fexact(w: &mut GroupWorker, slot_idx: usize, slots: usize) -> bool {
+fn promote_fexact(w: &mut GroupFold, slot_idx: usize, slots: usize) -> bool {
     unsafe {
         if !w.dict.slots[slot_idx].fexact.is_null() {
             return true;
@@ -131,10 +132,9 @@ fn for_each_acc_row(acc: &DictAcc, mut f: impl FnMut(&CSiftParGroupRow) -> bool)
     }
 }
 #[inline]
-unsafe fn collect_matching_accs(g: &CSiftParGroup, u: &UniqueDict, accs: &mut [*const DictAcc; 256]) -> (usize, bool) {
-    let nw = g.nw as usize;
+fn collect_matching_accs(folds: &[GroupFold], u: &UniqueDict, accs: &mut [*const DictAcc; 256]) -> (usize, bool) {
     let (mut nact_w, mut any_exact) = (0usize, false);
-    for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, nw) } {
+    for wt in folds {
         for si in 0..usize::from(wt.dict.n_active) {
             let acc = &wt.dict.slots[si];
             if acc.active
@@ -156,7 +156,7 @@ unsafe fn collect_matching_accs(g: &CSiftParGroup, u: &UniqueDict, accs: &mut [*
 fn row_dict_idx(dh: &DictBatchHint, has_knull: bool, r: usize, dn: usize) -> usize {
     unsafe { if has_knull && *dh.key_isnull.add(r) != 0 { dn } else { ((*dh.dcode.add(r)) as usize).min(dn) } }
 }
-pub unsafe fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupWorker, err: *mut CSiftErr) -> bool {
+pub unsafe fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupFold, err: *mut CSiftErr) -> bool {
     let n_act = usize::from(w.dict.n_active);
     for si in 0..n_act {
         let acc = w.dict.slots[si];
@@ -174,9 +174,8 @@ pub unsafe fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupWorker, err
     w.radix = true;
     true
 }
-pub unsafe fn fold_dict_batch(g: &mut CSiftParGroup, t: usize, dh: &DictBatchHint, err: *mut CSiftErr) -> bool {
+pub unsafe fn fold_dict_batch(g: &CSiftParGroup, w: &mut GroupFold, dh: &DictBatchHint, err: *mut CSiftErr) -> bool {
     unsafe {
-        let w = &mut *g.w.add(t);
         let dn = dh.dict_n as usize;
         let slots = dn + 1;
         let mut found_slot: Option<usize> = None;
@@ -285,7 +284,7 @@ pub unsafe fn fold_dict_batch(g: &mut CSiftParGroup, t: usize, dh: &DictBatchHin
                             return false;
                         }
                         g.radix.store(true, Ordering::Relaxed);
-                        return spill_dict_batch_from(g, t, dh, start_r / 64, start_r, err);
+                        return spill_dict_batch_from(g, w, dh, start_r / 64, start_r, err);
                     }
                     let fexact_s = opt_slice_mut(w.dict.slots[si].fexact, slots);
                     for r in start_r..n_rows {
@@ -322,7 +321,7 @@ pub unsafe fn fold_dict_batch(g: &mut CSiftParGroup, t: usize, dh: &DictBatchHin
                                 return false;
                             }
                             g.radix.store(true, Ordering::Relaxed);
-                            return spill_dict_batch_from(g, t, dh, wi, r, err);
+                            return spill_dict_batch_from(g, w, dh, wi, r, err);
                         }
                     }
                     let src = Acc::of_f64_sum(v, 1);
@@ -340,19 +339,18 @@ pub unsafe fn fold_dict_batch(g: &mut CSiftParGroup, t: usize, dh: &DictBatchHin
         w.dict.mixed = true;
         w.radix = true;
         g.radix.store(true, Ordering::Relaxed);
-        spill_dict_batch_from(g, t, dh, 0, 0, err)
+        spill_dict_batch_from(g, w, dh, 0, 0, err)
     }
 }
 unsafe fn spill_dict_batch_from(
-    g: &mut CSiftParGroup,
-    t: usize,
+    g: &CSiftParGroup,
+    w: &mut GroupFold,
     dh: &DictBatchHint,
     start_wi: usize,
     start_r: usize,
     err: *mut CSiftErr,
 ) -> bool {
     unsafe {
-        let w = &mut *g.w.add(t);
         let dn = dh.dict_n as usize;
         let nw = (dh.n as usize).div_ceil(64);
         let active = crate::guard::opt_slice(dh.active, nw);
@@ -384,9 +382,10 @@ unsafe fn spill_dict_batch_from(
 }
 pub unsafe fn seal_dict_fast(g: &mut CSiftParGroup, err: *mut CSiftErr) -> Result<bool, ()> {
     unsafe {
-        let (nw, mut any_dict) = (g.nw as usize, false);
+        let folds = g.folds.all_mut();
+        let mut any_dict = false;
         let mut can_fast = g.sp.topk == 0;
-        for wt in sift_pg_base::guard::opt_slice(g.w, nw) {
+        for wt in &*folds {
             if wt.dict.mixed || wt.local.count > 0 {
                 can_fast = false;
             }
@@ -407,12 +406,9 @@ pub unsafe fn seal_dict_fast(g: &mut CSiftParGroup, err: *mut CSiftErr) -> Resul
             g.dict_fast.store(true, Ordering::Release);
             return Ok(true);
         }
-        for t in 0..nw {
-            let wt = &mut *g.w.add(t);
-            if wt.dict.n_active > 0 {
-                if !(spill_worker_dict(&g.sp, wt, err)) {
-                    return Err(());
-                }
+        for wt in folds {
+            if wt.dict.n_active > 0 && !spill_worker_dict(&g.sp, wt, err) {
+                return Err(());
             }
         }
         g.radix.store(true, Ordering::Relaxed);
@@ -426,10 +422,10 @@ struct UniqueDict {
     dict_bytes: *const u8,
     has_fsum: bool,
 }
-fn collect_unique_dicts(g: &CSiftParGroup) -> ([UniqueDict; 16], usize) {
+fn collect_unique_dicts(folds: &[GroupFold]) -> ([UniqueDict; 16], usize) {
     let mut out = [UniqueDict { dict_n: 0, dict_off: ptr::null(), dict_bytes: ptr::null(), has_fsum: false }; 16];
-    let (mut nu, nw) = (0usize, g.nw as usize);
-    for wt in unsafe { sift_pg_base::guard::opt_slice(g.w, nw) } {
+    let mut nu = 0usize;
+    for wt in folds {
         for si in 0..usize::from(wt.dict.n_active) {
             let acc = &wt.dict.slots[si];
             if !acc.active {
@@ -451,14 +447,14 @@ fn collect_unique_dicts(g: &CSiftParGroup) -> ([UniqueDict; 16], usize) {
     }
     (out, nu)
 }
-pub unsafe fn dict_fast_records(g: &CSiftParGroup) -> u64 {
+pub unsafe fn dict_fast_records(folds: &[GroupFold]) -> u64 {
     unsafe {
-        let (dicts, nu) = collect_unique_dicts(g);
+        let (dicts, nu) = collect_unique_dicts(folds);
         let mut total = 0u64;
         for u in &dicts[..nu] {
             let slots = u.dict_n as usize + 1;
             let mut accs: [*const DictAcc; 256] = [ptr::null(); 256];
-            let (nact_w, _) = collect_matching_accs(g, u, &mut accs);
+            let (nact_w, _) = collect_matching_accs(folds, u, &mut accs);
             for code in 0..slots {
                 let mut any = false;
                 for &ap in &accs[..nact_w] {
@@ -473,17 +469,17 @@ pub unsafe fn dict_fast_records(g: &CSiftParGroup) -> u64 {
         total
     }
 }
-pub unsafe fn finish_dict_fast(g: &CSiftParGroup) {
+pub unsafe fn finish_dict_fast(sp: &CSiftParGroupSpec, hooks: &CSiftParGroupHooks, folds: &[GroupFold]) {
     unsafe {
-        let Some(emit) = g.hooks.emit else {
+        let Some(emit) = hooks.emit else {
             return;
         };
-        let (dicts, nu) = collect_unique_dicts(g);
-        let nan = float_sum_nan_rule((g.sp.avg_sums & 1) != 0);
+        let (dicts, nu) = collect_unique_dicts(folds);
+        let nan = float_sum_nan_rule((sp.avg_sums & 1) != 0);
         let mut row: CSiftParGroupRow = FromZeros::new_zeroed();
         for u in &dicts[..nu] {
             let mut accs: [*const DictAcc; 256] = [ptr::null(); 256];
-            let (nact_w, any_exact) = collect_matching_accs(g, u, &mut accs);
+            let (nact_w, any_exact) = collect_matching_accs(folds, u, &mut accs);
             if nact_w == 0 {
                 continue;
             }
@@ -552,24 +548,23 @@ pub unsafe fn finish_dict_fast(g: &CSiftParGroup) {
                 if u.has_fsum {
                     row.sum[..4].copy_from_slice(&fsum.words());
                 }
-                emit(g.hooks.arg, 0, &row);
+                emit(hooks.arg, 0, &row);
             }
         }
     }
 }
-pub unsafe fn drain_worker_dict(g: &CSiftParGroup, t: usize) {
+pub unsafe fn drain_worker_dict(hooks: &CSiftParGroupHooks, wt: &GroupFold, t: c_int) {
     unsafe {
-        let Some(emit) = g.hooks.emit else {
+        let Some(emit) = hooks.emit else {
             return;
         };
-        let wt = &*g.w.add(t);
         for si in 0..usize::from(wt.dict.n_active) {
             let acc = &wt.dict.slots[si];
             if !acc.active {
                 continue;
             }
             for_each_acc_row(acc, |row| {
-                emit(g.hooks.arg, t as i32, row);
+                emit(hooks.arg, t, row);
                 true
             });
         }

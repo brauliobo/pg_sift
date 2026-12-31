@@ -8,14 +8,17 @@ use crate::host::sift_par_run;
 use crate::par::derive::CSiftStrRef;
 use crate::par::distinct::SIFT_ERR_WORK_MEM;
 use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_ERR_INVALID_PARAM};
+use crate::par::group_p2::{alloc_per_worker, merge_worker_topk};
 use crate::par::tseries::CSiftErr;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
+use core::sync::atomic::AtomicU64;
 use sift_abi::HostRel;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_abi::handles::SiftParArenas;
 use sift_host::SiftError;
+use sift_pg_base::per_worker::PerWorker;
 use sift_pg_core::sys::runtime::shm_par::{
     sift_bound_init, sift_bound_key_i64, sift_bound_load, sift_bound_raise, sift_err_fill, sift_par_topk_init,
     sift_par_topk_offer,
@@ -143,10 +146,9 @@ struct CSiftParRows {
     sp: CSiftParRowsSpec,
     hooks: CSiftParRowsHooks,
     ar: *mut CSiftParArenas,
-    nw: c_int,
-    bound: u64,
+    bound: AtomicU64,
     merge: CSiftArena,
-    tk: *mut CSiftParTopK,
+    tk: PerWorker<CSiftParTopK>,
 }
 #[inline]
 fn cmp_str_ref(a: &CSiftStrRef, b: &CSiftStrRef) -> i32 {
@@ -324,10 +326,10 @@ unsafe extern "C" fn rows_phase1(
 ) -> bool {
     sift_pg_base::ffi_catch_keep!(false, {
         unsafe {
-            let r = &mut *vr.cast::<CSiftParRows>();
+            let r = &*vr.cast::<CSiftParRows>();
 
             *done = 0;
-            let tk = &mut *r.tk.add(t as usize);
+            let tk = &mut *r.tk.own(t as usize);
             let mut b = CSiftParRowsBatch {
                 n: 0,
                 _pad: 0,
@@ -342,7 +344,7 @@ unsafe extern "C" fn rows_phase1(
             if !{ fill(r.hooks.arg, t, lo, hi, scratch, &mut b, err) } {
                 return false;
             }
-            let bound = sift_bound_load((&raw const r.bound).cast());
+            let bound = sift_bound_load(r.bound.as_ptr().cast());
             let nkeys = usize::from(r.sp.nkeys);
             for i in 0..(b.n as usize) {
                 if beaten(&r.sp, bound, &b, i) {
@@ -377,7 +379,7 @@ unsafe extern "C" fn rows_phase1(
                 let worst = &*tk.slot.cast::<RowEnt>();
                 let k0 = &*worst.keys.as_ptr();
                 if !k0.isnull {
-                    sift_bound_raise((&raw mut r.bound).cast(), sift_bound_key_i64(k0.v.word, r.sp.desc[0]));
+                    sift_bound_raise(r.bound.as_ptr().cast(), sift_bound_key_i64(k0.v.word, r.sp.desc[0]));
                 }
             }
             true
@@ -388,15 +390,16 @@ unsafe extern "C" fn rows_finish(vr: *mut c_void) {
     sift_pg_base::ffi_catch_keep!((), {
         unsafe {
             let r = &mut *vr.cast::<CSiftParRows>();
-            let Some((sorted, n)) = crate::par::group_p2::merge_worker_topk(r.nw, &mut r.merge, |t| r.tk.add(t)) else {
+            let heaps = r.tk.all_mut().iter_mut().map(ptr::from_mut);
+            let Some(sorted) = merge_worker_topk(&mut r.merge, heaps) else {
                 return;
             };
             let Some(emit) = r.hooks.emit else {
                 return;
             };
             let nkeys = usize::from(r.sp.nkeys);
-            for i in 0..(n as usize) {
-                let e = &*(*sorted.add(i)).cast::<RowEnt>();
+            for ent in sorted {
+                let e = &*ent.cast::<RowEnt>();
                 let mut row = CSiftParRowsRow {
                     tid: e.tid,
                     key: [0; SIFT_PAR_ROWS_MAX_KEYS],
@@ -436,7 +439,7 @@ pub static sift_par_rows_ops: CSiftParOps = CSiftParOps {
 pub unsafe fn sift_par_rows_excludes(r_raw: *const c_void, min: i64, max: i64, has_null: bool) -> bool {
     unsafe {
         let r = &*r_raw.cast::<CSiftParRows>();
-        let bound = sift_bound_load((&raw const r.bound).cast());
+        let bound = sift_bound_load(r.bound.as_ptr().cast());
         if r.sp.is_str[0] || bound == 0 || (has_null && r.sp.nulls_first[0]) {
             return false;
         }
@@ -465,36 +468,27 @@ pub unsafe extern "C" fn sift_par_rows_create(
         let ent_bytes = offset_of!(RowEnt, keys) + usize::from(sp.nkeys) * size_of::<RowKey>();
         let merge_bytes = 2 * nw * usize::from(sp.k) * size_of::<*const c_void>();
         let r_ptr = boot.alloc(size_of::<CSiftParRows>(), SIFT_ARENA_ALIGN, true).cast::<CSiftParRows>();
-        let tk_ptr = if !r_ptr.is_null() {
-            boot.alloc(size_of::<CSiftParTopK>() * nw, SIFT_ARENA_ALIGN, true).cast::<CSiftParTopK>()
-        } else {
-            ptr::null_mut()
-        };
-        let merge_ptr = if !tk_ptr.is_null() {
-            boot.alloc(merge_bytes, SIFT_ARENA_ALIGN, false).cast::<u8>()
-        } else {
-            ptr::null_mut()
-        };
-        if merge_ptr.is_null() {
+        let tk = alloc_per_worker::<CSiftParTopK>(boot, nw, SIFT_ARENA_ALIGN);
+        let merge_ptr = boot.alloc(merge_bytes, SIFT_ARENA_ALIGN, false).cast::<u8>();
+        let (false, false, Some(tk)) = (r_ptr.is_null(), merge_ptr.is_null(), tk) else {
             sift_err_fill(err.cast(), SIFT_ERR_WORK_MEM, 0, 0, c"parallel Top-N: no room for the state".as_ptr());
 
             return ptr::null_mut();
-        }
+        };
         let r = &mut *r_ptr;
         r.sp = *sp;
         r.hooks = *hooks;
         r.ar = ar;
-        r.nw = nw as i32;
-        r.tk = tk_ptr;
+        r.tk = tk;
         r.merge = CSiftArena { base: merge_ptr, cap: merge_bytes, used: 0, high_water: 0 };
 
-        sift_bound_init((&raw mut r.bound).cast(), 0);
+        sift_bound_init(r.bound.as_ptr().cast(), 0);
         let has_text = sp.is_str[..usize::from(sp.nkeys)].iter().any(|&b| b);
-        for t in 0..nw {
+        for (t, heap) in r.tk.all_mut().iter_mut().enumerate() {
             let work = &mut (*ar).w[t].work;
             let str_bytes = if has_text { (STR_BYTES_MAX * usize::from(sp.k)).min(work.cap / 2) } else { 0 };
             let ok = sift_par_topk_init(
-                tk_ptr.add(t).cast(),
+                ptr::from_mut(heap).cast(),
                 (work as *mut CSiftArena).cast(),
                 u32::from(sp.k),
                 ent_bytes,

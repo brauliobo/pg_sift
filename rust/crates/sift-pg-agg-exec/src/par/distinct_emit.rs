@@ -1,6 +1,6 @@
 use crate::par::derive::CSiftStrRef;
 use crate::par::distinct::{
-    CSiftParDistinct, CSiftParDistinctRow, DistWorker, EachRowFn, EachValueFn, SIFT_KEY_HEAD, SIFT_PAR_DISTINCT_MM_MAX,
+    CSiftParDistinct, CSiftParDistinctRow, DistScan, EachRowFn, EachValueFn, SIFT_KEY_HEAD, SIFT_PAR_DISTINCT_MM_MAX,
     dist_mm_offer, dist_pay_last, dist_pay_mm, keytab_at, keytab_key, keytab_pay, rec_bytes,
 };
 use crate::par::distinct_p2::CSiftDuPair;
@@ -59,15 +59,13 @@ pub unsafe extern "C" fn sift_par_distinct_each(
 ) {
     unsafe {
         let d = &*d_raw.cast::<CSiftParDistinct>();
+        let (scans, results) = (d.scans.sealed(), d.results.sealed());
         if !d.grouped {
             let mut row: CSiftParDistinctRow = FromZeros::new_zeroed();
             let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
-            for t in 0..(d.nw as usize) {
-                {
-                    let wt = &*d.w.add(t);
-                    row_add(d, &mut row, &mut mm, keytab_pay(&wt.keys, keytab_at(&wt.keys, 0)));
-                    row.distinct = row.distinct.wrapping_add(wt.cnt);
-                }
+            for (w, r) in scans.iter().zip(results) {
+                row_add(d, &mut row, &mut mm, keytab_pay(&w.keys, keytab_at(&w.keys, 0)));
+                row.distinct = row.distinct.wrapping_add(r.cnt);
             }
             row_emit(d, &mut row, &mm, fn_cb, arg);
             return;
@@ -77,11 +75,8 @@ pub unsafe extern "C" fn sift_par_distinct_each(
                 let mut row: CSiftParDistinctRow = FromZeros::new_zeroed();
                 row.key[0] = (d.sp.direct_lo as u64).wrapping_add(u64::from(id));
                 let mut mm = [0u64; 3 * SIFT_PAR_DISTINCT_MM_MAX];
-                for t in 0..(d.nw as usize) {
-                    {
-                        let wt = &*d.w.add(t);
-                        row_add(d, &mut row, &mut mm, keytab_pay(&wt.keys, keytab_at(&wt.keys, id)));
-                    }
+                for w in scans {
+                    row_add(d, &mut row, &mut mm, keytab_pay(&w.keys, keytab_at(&w.keys, id)));
                 }
                 if row.rows > 0 {
                     row_emit(d, &mut row, &mm, fn_cb, arg);
@@ -89,10 +84,9 @@ pub unsafe extern "C" fn sift_par_distinct_each(
             }
             return;
         }
-        for t in 0..(d.nw as usize) {
+        for (w, r) in scans.iter().zip(results) {
             {
-                let wt = &*d.w.add(t);
-                let (ew, mut o) = (wt.keys.ew as usize, wt.out);
+                let (ew, mut o) = (w.keys.ew as usize, r.out);
                 while !o.is_null() {
                     let (on, base) = ((*o).n as usize, (*o).ent.as_ptr());
                     for i in 0..on {
@@ -114,11 +108,11 @@ pub unsafe extern "C" fn sift_par_distinct_each(
 }
 struct DistInputCtx {
     d: *const CSiftParDistinct,
-    w: *const DistWorker,
+    w: *const DistScan,
     fn_val: EachValueFn,
     arg: *mut c_void,
 }
-fn input_key(d: &CSiftParDistinct, w: &DistWorker, id: u32, direct: &mut u64) -> CSiftTabKey {
+fn input_key(d: &CSiftParDistinct, w: &DistScan, id: u32, direct: &mut u64) -> CSiftTabKey {
     if d.direct {
         *direct = (d.sp.direct_lo as u64).wrapping_add(u64::from(id));
         CSiftTabKey { h: 0, w: ptr::from_ref(direct), p: ptr::null(), len: 0 }
@@ -156,7 +150,7 @@ pub unsafe fn sift_par_distinct_each_input(
 ) {
     unsafe {
         let d = &*d_raw;
-        for w in sift_pg_base::guard::opt_slice(d.w, d.nw.max(0) as usize) {
+        for w in d.scans.sealed() {
             let mut input = DistInputCtx { d, w, fn_val: val_cb, arg };
             for id in 0..w.keys.count {
                 let pay = keytab_pay(&w.keys, keytab_at(&w.keys, id));
