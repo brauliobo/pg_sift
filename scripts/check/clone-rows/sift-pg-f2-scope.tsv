@@ -1,6 +1,6 @@
+14	block	count_dim_distinct
 9	block	emit_map_each_group
 27	block	fold_cont_batch
-9	block	read_member_partial
 9	block	save_distinct
 1	const	BOUND_EMPTY
 1	const	BOUND_FALLBACK
@@ -38,7 +38,7 @@
 3	fn	get_valid_bit
 7	fn	hash_cell_key
 3	fn	index_store_pointer
-46	fn	list_cube_dim_run
+43	fn	list_cube_dim_run
 5	fn	list_first_int
 3	fn	new
 4	fn	new_probe

@@ -6,17 +6,15 @@
 11	block	get_packed
 10	block	parse_rows
 10	block	pend_push
-12	block	point_tids_impl
 14	block	read_one_chunk
 12	block	sift_cpagg_rollup_decode_need
 10	block	sift_live2_set_bounds
 8	block	sift_rs_b2_ext_cb
 10	block	sift_rs_col_gorder_strrank
 10	block	sift_rs_cseg_bulkdelete
-7	block	sift_rs_cseg_dict_count
-9	block	sift_rs_cseg_point_stream_open
 14	block	sift_rs_test_unit_cube_damage
-10	block	sift_rs_test_unit_run_damage
+9	block	sift_rs_test_unit_run_damage
+10	block	sift_rs_test_unit_set_damage
 14	block	slot_own_rs
 9	block	vals_put_inner
 1	const	ACCESS_SHARE_I
@@ -30,7 +28,6 @@
 1	const	GORD_SKIP_MIN
 1	const	HOST
 1	const	MERGE_GOAL_REWRITE
-1	const	MIRROR_HDR_SIZE
 1	const	MONEY_TYPE_OID
 1	const	PG_ROW_EXCLUSIVE_LOCK
 1	const	PROBE_IXSCAN_ROW
@@ -91,6 +88,7 @@
 4	fn	bit_is_set
 4	fn	bit_is_set
 3	fn	bit_test
+3	fn	bit_test
 4	fn	bitmap_test
 3	fn	bound_from_c
 3	fn	bound_to_c
@@ -103,7 +101,6 @@
 4	fn	check_prepared_seg_format
 8	fn	civil_month
 8	fn	col_hf_deleted_impl
-3	fn	col_is_str
 6	fn	colb_writer_begin
 4	fn	colp_gate_await
 4	fn	colp_gate_open
@@ -111,13 +108,14 @@
 2	fn	conn_rel_info
 2	fn	conn_slot_word_rs
 6	fn	contains_bytes
-8	fn	copy_slice_to_host_out
 4	fn	cpoint_pk_tid
 3	fn	crun_key
-9	fn	cseg_dict_impl
+5	fn	cseg_dict
+12	fn	cseg_dict_try
 22	fn	cseg_gorder_group_at_impl
 23	fn	cseg_gorder_head_impl
-11	fn	cseg_unit_fill_impl
+9	fn	cseg_point_stream_open_places_try
+8	fn	cseg_unit_impl
 3	fn	cstr_datum
 3	fn	cstr_datum
 3	fn	cstr_of
@@ -127,6 +125,7 @@
 20	fn	decode_chunk_i64_inner
 2	fn	def_arrlen_lane
 17	fn	default
+8	fn	dict_inplace
 3	fn	dir_ndocs
 2	fn	doc_type
 1	fn	drop
@@ -149,7 +148,7 @@
 3	fn	gscan_cursor_rs
 3	fn	hash_combine64
 7	fn	hash_u32
-7	fn	hear_find_and_plan
+5	fn	hear_find_and_plan
 6	fn	hyb_vtype
 8	fn	index_attno_in_impl
 2	fn	int_key_type
@@ -184,6 +183,7 @@
 7	fn	page_rec_analyze_tuple
 12	fn	peek_rollup
 14	fn	pend_find
+2	fn	point_keys
 9	fn	put_fill_srf_row
 7	fn	raise_damage_index
 7	fn	raise_ereport
@@ -201,8 +201,9 @@
 8	fn	repalloc
 9	fn	root_cap
 3	fn	row_hash
-9	fn	row_point_leaf
+8	fn	row_list_len
 3	fn	run_col_caps
+3	fn	run_head_count
 6	fn	rv_from_c
 3	fn	seg_is_keyed
 2	fn	seg_keyed
@@ -211,7 +212,6 @@
 3	fn	seg_keyed
 12	fn	seg_set_xstamp_entry
 2	fn	seg_unmap
-3	fn	seg_within
 3	fn	seg_xstamp_of
 6	fn	segment_groups
 2	fn	segs
@@ -251,6 +251,7 @@
 8	fn	sift_cpg_f1rd_unit_presence
 12	fn	sift_cpg_f1rd_unit_rollup
 5	fn	sift_cpg_un_cube_has_rollup
+3	fn	sift_cseg_unit_head_span
 10	fn	sift_cwbuf_append
 11	fn	sift_cwbuf_pend
 8	fn	sift_dir_corpus_stats
@@ -287,21 +288,11 @@
 38	fn	sift_rs_col_hist_subtract
 15	fn	sift_rs_col_maint_sql
 12	fn	sift_rs_col_read
-10	fn	sift_rs_colb_scope_rollup_bytes
-14	fn	sift_rs_cseg_cube
-15	fn	sift_rs_cseg_dict
-10	fn	sift_rs_cseg_dict_hashed
 8	fn	sift_rs_cseg_gorder
 17	fn	sift_rs_cseg_gorder_tids_group
 19	fn	sift_rs_cseg_gorder_tids_group_range
-6	fn	sift_rs_cseg_hll_bytes
-9	fn	sift_rs_cseg_hll_kinds
 7	fn	sift_rs_cseg_net_uncovered
 16	fn	sift_rs_cseg_open
-6	fn	sift_rs_cseg_run_bytes
-15	fn	sift_rs_cseg_super_cube
-15	fn	sift_rs_cseg_super_extra
-14	fn	sift_rs_cseg_super_rollups
 16	fn	sift_rs_cseg_unit
 16	fn	sift_rs_cseg_unit_view
 6	fn	sift_rs_dead_evict_all
@@ -349,7 +340,8 @@
 4	fn	status_put
 8	fn	store_free_profile_rs
 9	fn	stored_tag
-13	fn	super_has_rollup_impl
+2	fn	super_count
+2	fn	super_span
 3	fn	switch_mcxt
 5	fn	test_flag
 2	fn	text
@@ -400,8 +392,6 @@
 27	struct	F1TblRel
 6	struct	HearPlanC
 12	struct	KeystoreDropStats
-6	struct	MirrorHeaderC
-5	struct	MirrorRangeC
 5	struct	OwnedMergeMeas
 8	struct	PickSimResultC
 5	struct	SegmentPartRow
@@ -438,8 +428,6 @@
 6	struct	SiftIndexStatsC
 5	struct	SiftLanePageHeadC
 13	struct	SiftLeafClustC
-10	struct	SiftLiveAuditC
-5	struct	SiftLiveUnitC
 14	struct	SiftMsgRowC
 6	struct	SiftOrdPendC
 6	struct	SiftScopeMembersC
@@ -564,16 +552,9 @@
 1	text	The order of the dictionary of leaf % names code % of %.
 1	text	The point directory of leaf % does not list row % of unit %
 1	text	The point directory of leaf % has a list at word % of %.
-1	text	The point directory of leaf % has a list at word % of %.
-1	text	The point directory of leaf % has a list at word % of %.
-1	text	The point directory of leaf % has a list at word % that does
 1	text	The point directory of leaf % lists row % of %.
-1	text	The point directory of leaf % lists the address %, which is
 1	text	The scope option needs this format: build the index without
 1	text	The segment is not immutable.
-1	text	The small-set summary of leaf % in unit % is malformed.
-1	text	The small-set summary of leaf % in unit % is malformed.
-1	text	The small-set summary of leaf % in unit % is malformed.
 1	text	The stamps of the % connections and % scopes of the schema a
 1	text	The strings of the global order of leaf % have a malformed b
 1	text	The tombstone pages form a loop.

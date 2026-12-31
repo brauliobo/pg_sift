@@ -1,8 +1,6 @@
 10	block	sift_r3_opt_check_syntax_try
 1	const	COL_FORMAT2_MAJOR
 1	const	HOST
-1	const	LOCK_ACCESS_EXCLUSIVE
-1	const	LOCK_SHARE_UPDATE_EXCLUSIVE
 1	const	NOTES_MAX
 1	const	NOTICE_ELEVEL
 1	const	SIFT_CGORD_SUB
@@ -18,22 +16,22 @@
 1	const	SIFT_SCOPE_JOURNALS
 1	const	SIFT_STR_MEMO_MAX
 8	fn	add_int_hashed
-8	fn	alloc_in
 6	fn	begin_batch
 11	fn	blob_enc
 4	fn	btree_unique
+13	fn	capture_derived
 10	fn	check_dup_hop_err
 16	fn	check_same_type
+2	fn	col_mode
 4	fn	copy_why
 3	fn	default
-12	fn	default
 22	fn	default
-3	fn	entry_len
+2	fn	entry_word
+2	fn	fill_col_modes
 14	fn	from
 2	fn	hist_fences
 11	fn	journal_make_lock_check
-4	fn	leaf_overflow
-8	fn	list_set
+12	fn	next
 8	fn	notice_err
 6	fn	pairs_multiset_index
 5	fn	palloc_array
@@ -41,11 +39,9 @@
 3	fn	pg_hash_combine
 3	fn	pg_hash_combine64
 5	fn	push_unique
-11	fn	reserve_elems
 8	fn	scope_spec_count
 11	fn	scope_users_vec
-8	fn	shred_leaf_slot
-10	fn	shred_scalar_target
+6	fn	shred_scalar_target
 8	fn	sift_col_key_preds
 12	fn	sift_col_shred_create_for
 12	fn	sift_col_swap_origin_evidence
@@ -70,16 +66,17 @@
 12	fn	sift_part_read_vers
 4	fn	sift_r3_conn_major_of_try
 6	fn	sift_r3_rel_create_cache_memo_try
-8	fn	sift_r3_shred_call_pay_fn
 15	fn	sift_rs_col_hear_find
 16	fn	sift_rs_scope_changed
 2	fn	sift_rs_sj_groups_oldest
 8	fn	sift_scope_hop_journal
 8	fn	sift_scope_take
 8	fn	sift_scope_vouch
+3	fn	sift_shred_key
 7	fn	sift_srcfold_heap_quals
 11	fn	sift_srcfold_scankey_quals
 2	fn	step_err
+9	fn	to_cr3
 14	fn	width_of
 1	sql	CREATE INDEX CONCURRENTLY a new index like this one, then DR
 1	sql	Create or drop the scope indexes of its table instead.
@@ -117,6 +114,7 @@
 25	struct	CSiftGpuQueryFull
 5	struct	CSiftGpuZoneCmp
 14	struct	CSiftIxScan
+26	struct	CSiftPartParts
 5	struct	CSiftPartReadPage
 7	struct	CSiftPfPlan
 6	struct	CSiftShredCol
@@ -129,6 +127,7 @@
 9	struct	CSiftShredSpec
 11	struct	CSiftSwapOrigin
 15	struct	CSiftVec
+15	struct	CSiftVecParts
 13	struct	CSiftVkChunk
 6	struct	CSiftVkGranule
 6	struct	CStrMemo
@@ -141,6 +140,7 @@
 7	struct	CmOptionFields
 8	struct	CmTriggerInfo
 8	struct	KsRelation
+8	struct	NameChange
 7	struct	OwnedScopeRel
 7	struct	PairBtreeCand
 5	struct	SiftBoundC
@@ -157,7 +157,6 @@
 20	struct	SiftColInC
 8	struct	SiftColPredC
 20	struct	SiftColPruneC
-14	struct	SiftColSchema
 6	struct	SiftColSelC
 10	struct	SiftColValueC
 14	struct	SiftColVecC

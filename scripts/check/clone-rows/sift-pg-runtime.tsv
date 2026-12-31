@@ -64,9 +64,7 @@
 8	fn	reads_paid_oid
 9	fn	rescan_begin_scan
 7	fn	resource
-4	fn	run_want
 26	fn	scope_intersect
-6	fn	sel_andnot_into
 5	fn	sift_cat_delete
 5	fn	sift_cat_insert
 5	fn	sift_cat_update

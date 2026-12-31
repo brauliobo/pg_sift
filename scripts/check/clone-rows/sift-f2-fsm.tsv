@@ -10,13 +10,10 @@
 1	const	SIFT_FSM_WINDOW_CLASSES
 1	const	SIFT_TAIL_SHRINK_MIN_BLOCKS
 8	fn	encode_into
-5	fn	extend_high_water
 12	fn	from_u16
 2	fn	is_root_kept
 16	fn	load
 11	fn	open_fsm_writer
-10	fn	plan_sparse_repack_floor
-16	fn	pop_class
 6	fn	read
 3	fn	read_list_page
 4	fn	read_root
@@ -25,9 +22,6 @@
 3	fn	set_with_free
 3	fn	slab_at
 9	fn	slab_mark_free
-6	fn	take_meta_block_tx
-26	fn	trim_slab_suffixes
-4	fn	window_forget
 7	struct	EmptyDropMutation
 12	struct	FsmStats
 11	struct	QuarantinePeek
@@ -48,10 +42,7 @@
 1	text	Block % is outside its metadata slab.
 1	text	Free extents overlap at block %.
 1	text	Split the table, or partition it, so that each index is smal
-1	text	The allocator could not enqueue a free run after growing its
-1	text	The allocator could not take a metadata page after growing i
 1	text	The allocator counts free metadata blocks but no slab has on
-1	text	The allocator has no free extent of class %.
 1	text	The allocator root (block 1) is damaged.
 1	text	The allocator root (block 1) is damaged.
 1	text	The allocator root (block 1) is damaged.

@@ -101,6 +101,7 @@
 5	struct	KeyStats
 7	struct	LstHeaderC
 13	struct	LstLeafC
+5	struct	MirrorRange
 6	struct	SetsHeaderC
 12	struct	SiftAggGranCountsC
 5	struct	SiftCardMcvC

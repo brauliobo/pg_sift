@@ -43,7 +43,7 @@
 3	fn	request_tier
 2	fn	run_rel_subxact
 14	fn	sift_curl_multi_step
-12	fn	sift_rs_curl_multi_cancel
+10	fn	sift_rs_curl_multi_cancel
 14	fn	sift_tier_remote_open
 4	fn	single_dead_l0
 4	fn	slab_flush_at

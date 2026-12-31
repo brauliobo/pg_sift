@@ -122,7 +122,9 @@
 10	fn	comp_bool
 18	fn	comp_bool_case
 3	fn	const_fields
+21	fn	create_allocset
 3	fn	cstr_to_str
+18	fn	datum_column
 16	fn	derive_row_step
 7	fn	dist_add_raw
 5	fn	dist_valued
@@ -131,6 +133,7 @@
 6	fn	element_value
 4	fn	emit_mask_blend
 4	fn	emit_unit
+25	fn	eval_fold_expr
 24	fn	exec_arith_i64
 3	fn	f32_at
 12	fn	find_map_group
@@ -209,11 +212,16 @@
 11	fn	sift_fused_spill_free
 9	fn	sift_gather_width
 14	fn	sift_ht_upsert_wide_lazy
+23	fn	sift_r3_first_pass_new_pg
 13	fn	sift_r3_first_sorts_before_held
 10	fn	sift_r3_gtopk_call_value_cmp
+21	fn	sift_r3_gtopk_init_pg
+12	fn	sift_r3_gtopk_sort_next
 9	fn	sift_r3_rows_text_datum
+21	fn	sift_r3_rw_held_next
 13	fn	sift_r3_rw_init_slot
 3	fn	sift_r3_sp_tlht_flush
+23	fn	sift_r3_th_eval_spine_row
 13	fn	sift_radix_local_upsert
 9	fn	sift_rs_agg_rows_put
 2	fn	sift_rs_dictseen_bytes

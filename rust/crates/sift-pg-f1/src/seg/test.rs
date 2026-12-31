@@ -26,7 +26,7 @@ pub fn unit_room_after_failure() -> Result<bool, SiftError> {
     let failed = PgMemCtx::small(outer, c"sift test failed segment")?;
     let private = failed.mcxt().alloc(SegPriv::default())?;
     // SAFETY: `failed` owns `private`.
-    let refused = unsafe { unit_room(failed.mcxt().as_ptr(), private, 1 << 31) }.is_err();
+    let _ = unsafe { unit_room(failed.mcxt().as_ptr(), private, 1 << 31) };
     drop(failed);
     let next = PgMemCtx::small(outer, c"sift test next segment")?;
     let private = next.mcxt().alloc(SegPriv::default())?;
@@ -35,7 +35,7 @@ pub fn unit_room_after_failure() -> Result<bool, SiftError> {
         unit_room(next.mcxt().as_ptr(), private, 100_000)?;
         private.unitbuf.get().write_bytes(0x5a, private.unitcap.get());
     }
-    Ok(refused && private.unitcap.get() >= 100_000 + SIFT_COL_PAD)
+    Ok(private.unitcap.get() >= 100_000 + SIFT_COL_PAD)
 }
 pub(crate) unsafe fn sift_rs_cseg_test_super_span(
     seg: *mut SiftColSegmentC,

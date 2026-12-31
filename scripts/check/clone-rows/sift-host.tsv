@@ -218,15 +218,11 @@
 4	fn	list_items
 6	fn	list_pair
 6	fn	list_pair
-5	fn	log
 5	fn	prereq
-4	fn	read_page
-11	fn	release_uncommitted_leased
 7	fn	sort_unstable_by
 4	fn	touch
 7	fn	try_from_fn
 5	fn	unsupported
-4	fn	xlog_abort
 8	fn	xlog_finish
 3	fn	xlog_start
 15	struct	CAdaptOp
@@ -258,14 +254,9 @@
 1	text	MemHost xlog lock poisoned
 1	text	MemHost xlog lock poisoned
 1	text	Use CAbiHost for compression tests.
-1	text	Use CAbiHost for compression tests.
-1	text	Use CAbiHost for compression tests.
 1	text	Use CAbiHost for decompression tests.
-1	text	Use CAbiHost for decompression tests.
-1	text	Use CAbiHost for decompression tests.
-1	text	Use ShadowDisk, MemHost, or a WAL-capable Host implementatio
-1	text	Use ShadowDisk, MemHost, or a WAL-capable Host implementatio
+1	text	Use MemHost or a WAL-capable Host implementation.
+1	text	Use MemHost or a WAL-capable Host implementation.
 1	text	XlogSlot % is out of bounds for XlogGuard
 1	text	XlogSlot belongs to a different XlogGuard transaction
-1	text	injected read failure at block %
 1	text	scratch arena exhausted

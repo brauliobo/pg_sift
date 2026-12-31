@@ -1,5 +1,6 @@
 1	const	MIN_KEY_MAP
 1	const	TRIES
+2	fn	find
 5	fn	stats
 3	fn	take_matches
 11	struct	COptions

@@ -27,6 +27,7 @@
 3	fn	add_part
 2	fn	address
 3	fn	default
+3	fn	default
 2	fn	fmt
 7	fn	from_pg
 3	fn	meta_u64

@@ -592,7 +592,6 @@ typedef struct SiftColSegment
 #define sift_cseg_close ((void (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[15])		/* releases buffers only */
 #define sift_cseg_units_len ((uint64 (*)(const SiftColSegment *seg)) sift_vtbl_f1_host_pg[17])
 extern void sift_cseg_zone(SiftColSegment *seg, int col, uint32 u, SiftCZone *z);
-typedef struct SiftCSbSpan SiftCSbSpan;
 #define sift_cseg_verify_super ((void (*)(SiftColSegment *seg)) sift_vtbl_f1_host_pg[19])
 #ifdef SIFT_TESTING
 extern uint64 sift_test_seg_flip_at;
@@ -747,7 +746,6 @@ typedef struct DictLook
 	uint8		blkz[DICT_BLOCK_RAW_MAX + DICT_BLOCK_HEAD];
 	char		buf[SIFT_COL_DICT_MAX_ENTRY];	/* the string a bisection looks at */
 } DictLook;
-typedef struct PointLeaf PointLeaf;
 typedef struct GOrdLeaf GOrdLeaf;
 typedef struct SegPts SegPts;
 typedef struct SegGOrdHead SegGOrdHead;

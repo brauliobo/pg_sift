@@ -936,7 +936,6 @@
 1	text	An entry of the skipping indexes of the part has nonzero ini
 1	text	Block % has an invalid page layout.
 1	text	Block % is freed or taken as a metadata page and is in no me
-1	text	Block % is outside the metadata slabs.
 1	text	Block %: % (partition %).
 1	text	Block %: expected page type % of partition %, found type % o
 1	text	Block %: invalid key journal slot length.
