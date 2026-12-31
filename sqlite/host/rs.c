@@ -411,9 +411,8 @@ sift_host_register_simd_guc(int *var, int boot, void (*assign)(int, void *))
 /* Format 1 liveness host bridge (embedded host; calls Rust f1_live) */
 #include "f1_live_bridge.c"
 
-/* Portable page init, span bounds failure, and TIDBitmap filter builder */
+/* Portable page init and span bounds failure */
 extern void sift_rs_span_fail_msg(const char *what, size_t need, size_t have, char *out, size_t cap);
-extern void sift_rs_filter_add_tbm_page(SiftFilter *f, BlockNumber blockno, bool lossy, const OffsetNumber *offs, int n, uint64 maxbytes);
 
 void
 sift_page_init(Page page, SiftPageType type, uint64 gen)
@@ -430,19 +429,4 @@ sift_span_fail(const char *what, size_t need, size_t have)
 
 	sift_rs_span_fail_msg(what, need, have, msg, sizeof(msg));
 	SIFT_DAMAGE_DATA(NULL, errmsg("%s", msg));
-}
-
-SiftFilter *
-sift_filter_build(TIDBitmap *tbm, Size maxbytes, MemoryContext mcxt)
-{
-	SiftFilter *f = sift_filter_create(mcxt);
-	SiftTbmIter *it = sift_tbm_begin(tbm);
-	BlockNumber blockno;
-	bool		lossy;
-	int			n;
-	OffsetNumber offs[MaxHeapTuplesPerPage];
-	while (sift_tbm_next(it, &blockno, &lossy, offs, &n))
-		sift_rs_filter_add_tbm_page(f, blockno, lossy, offs, n, (uint64) maxbytes);
-	sift_tbm_end(it);
-	return f;
 }

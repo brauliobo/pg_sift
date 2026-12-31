@@ -241,26 +241,6 @@ MemoryContextDelete(MemoryContext cx)
 	free(cx);
 }
 
-/* cx and its tree move under new_parent, their memory counted there and no longer above the old parent */
-void
-MemoryContextSetParent(MemoryContext cx, MemoryContext new_parent)
-{
-	ssize_t		tree = (ssize_t) __atomic_load_n(&cx->tree_allocated, __ATOMIC_RELAXED);
-
-	if (cx->parent == new_parent)
-		return;
-	cx_account_above(cx, -tree);
-	cx_unlink(cx);
-	cx_link(cx, new_parent);
-	cx_account_above(cx, tree);
-}
-
-size_t
-MemoryContextMemAllocated(MemoryContext cx, bool recurse)
-{
-	return __atomic_load_n(recurse ? &cx->tree_allocated : &cx->self_allocated, __ATOMIC_RELAXED);
-}
-
 static void *
 cx_alloc_large(MemoryContext cx, Size size, Size align)
 {
@@ -359,12 +339,6 @@ palloc0(Size size)
 	return memset(palloc(size), 0, size);
 }
 
-void *
-palloc_extended(Size size, int flags)
-{
-	return (flags & MCXT_ALLOC_ZERO) ? palloc0(size) : palloc(size);
-}
-
 MemoryContext
 GetMemoryChunkContext(void *p)
 {
@@ -426,18 +400,6 @@ pstrdup(const char *s)
 }
 
 char *
-pnstrdup(const char *s, Size len)
-{
-	char	   *d;
-
-	len = strnlen(s, len);
-	d = palloc(len + 1);
-	memcpy(d, s, len);
-	d[len] = '\0';
-	return d;
-}
-
-char *
 psprintf(const char *fmt,...)
 {
 	va_list		ap;
@@ -479,12 +441,6 @@ errstart(int elevel, const char *domain)
 	err_code = ERRCODE_INTERNAL_ERROR;
 	err_msg[0] = err_detail[0] = '\0';
 	return elevel >= ERROR;
-}
-
-bool
-errstart_cold(int elevel, const char *domain)
-{
-	return errstart(elevel, domain);
 }
 
 int
@@ -606,86 +562,11 @@ sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 	return ((Size) 64 << 20) / ((Size) Max(nparticipants, 1) * (Size) Max(noperators, 1));
 }
 
-void
-sift_mem_init_sub(SiftMemTracker *t, const char *name, MemoryContext cx, bool owns_cx, Size slice_bytes)
-{
-	*t = (SiftMemTracker) {.name = name, .root_cx = cx, .budget = slice_bytes, .soft_limit = slice_bytes / 100 * SIFT_MEM_SOFT_PCT,
-						   .hard_limit = slice_bytes / 100 * SIFT_MEM_HARD_PCT, .owns_cx = owns_cx};
-}
-
-MemoryContext
-sift_mem_allocset_create(MemoryContext parent, const char *name)
-{
-	return AllocSetContextCreate(parent, name, ALLOCSET_DEFAULT_SIZES);
-}
-
-void
-sift_mem_rebase(SiftMemTracker *t)
-{
-	t->base = MemoryContextMemAllocated(t->root_cx, true);
-}
-
-Size
-sift_mem_used(SiftMemTracker *t)
-{
-	Size		held = MemoryContextMemAllocated(t->root_cx, true);
-
-	t->last_used = held > t->base ? held - t->base : 0;
-	return t->last_used;
-}
-
-SiftMemPressure
-sift_mem_pressure(SiftMemTracker *t, bool exact)
-{
-	Size		used = exact ? sift_mem_used(t) : t->last_used;
-
-	return used >= t->hard_limit ? SIFT_MEM_HARD : used >= t->soft_limit ? SIFT_MEM_SOFT : SIFT_MEM_OK;
-}
-
-/* the dictionaries of a 5.x shared value store (col/f1/seg/dict_ref.c) are read by the PostgreSQL host only: this host holds no 5.x index */
 #include "col/f1/portable.h"
 
-SiftCDict *
-seg_dict_ref_load(SiftColSegment *seg, int col, uint64 at, uint64 len, MemoryContext mcxt)
-{
-	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a 5.x shared column value store is read by the PostgreSQL host only")));
-}
-
-/* the cache budget (core/cachebudget.h): every cache is a child of one context, whose tree may hold sift_backend_cache_kb; the entry used the longest ago goes first */
+/* the cache budget (core/cachebudget.h): this host evicts nothing, each table bounds its own cache */
 
 int			sift_backend_cache_kb = 16 * 1024;
-
-static MemoryContext cache_root;
-static pthread_once_t cache_once = PTHREAD_ONCE_INIT;
-static const SiftCacheKind *cache_kinds[SIFT_CACHE_MAX_KINDS];
-static int	ncache_kinds;
-
-static void
-cache_root_create(void)
-{
-	sq_mem_init();
-	cache_root = AllocSetContextCreate(TopMemoryContext, "sift caches", 0, 0, 0);
-}
-
-MemoryContext
-sift_cache_create_context(const char *name)
-{
-	pthread_once(&cache_once, cache_root_create);
-	return AllocSetContextCreate(cache_root, name, ALLOCSET_DEFAULT_SIZES);
-}
-
-MemoryContext
-sift_cache_create_context_in(MemoryContext parent, const char *name)
-{
-	return AllocSetContextCreate(parent, name, ALLOCSET_DEFAULT_SIZES);
-}
-
-void
-sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
-{
-	pthread_once(&cache_once, cache_root_create);
-	MemoryContextSetParent(cx, parent != NULL ? parent : cache_root);
-}
 
 uint64
 sift_cache_tick(void)
@@ -698,14 +579,6 @@ sift_cache_tick(void)
 void
 sift_cache_register(const SiftCacheKind *kind)
 {
-	SIFT_INVARIANT(ncache_kinds < SIFT_CACHE_MAX_KINDS, "sift: more caches than the %d of core/cachebudget.h", SIFT_CACHE_MAX_KINDS);
-	cache_kinds[ncache_kinds++] = kind;
-}
-
-Size
-sift_cache_total_bytes(void)
-{
-	return cache_root ? MemoryContextMemAllocated(cache_root, true) : 0;
 }
 
 Size
@@ -714,44 +587,3 @@ sift_cache_limit_bytes(void)
 	return (Size) sift_backend_cache_kb * 1024;
 }
 
-Size
-sift_cache_scan_bytes(void)
-{
-	return Min(sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1), sift_cache_limit_bytes());
-}
-
-static bool
-evict_oldest(void)
-{
-	const SiftCacheKind *victim = NULL;
-	uint64		best = UINT64_MAX;
-
-	for (int i = 0; i < ncache_kinds; i++)
-	{
-		uint64		t = cache_kinds[i]->oldest(cache_kinds[i]->ctx);
-
-		if (t < best)
-		{
-			best = t;
-			victim = cache_kinds[i];
-		}
-	}
-	return victim != NULL && victim->evict_one(victim->ctx);
-}
-
-bool
-sift_cache_room(Size need)
-{
-	Size		limit = sift_cache_limit_bytes();
-	bool		fits = need <= limit;
-
-	while (fits && sift_cache_total_bytes() + need > limit)
-		fits = evict_oldest();
-	return fits;
-}
-
-bool
-sift_cache_commit(void)
-{
-	return sift_cache_room(0);
-}

@@ -334,25 +334,6 @@ sq_store_close_del_segs(SqStore *st)
 		MemoryContextReset(st->del_cx);
 }
 
-/* The segment of e, open for the deletes of a run: opened by the first, with the entry the directory has now */
-SiftSegment *
-sq_store_del_seg(SqStore *st, const SiftSegEntry *e)
-{
-	SiftSegment *seg;
-
-	for (int i = 0; i < st->ndel_segs; i++)
-		if (st->del_seg[i]->entry.gen == e->gen)
-		{
-			st->del_seg[i]->entry = *e;
-			return st->del_seg[i];
-		}
-	if (st->del_cx == NULL)
-		st->del_cx = AllocSetContextCreate(NULL, "sift deletes", ALLOCSET_DEFAULT_SIZES);
-	seg = sift_seg_open(sq_store_rel(st), e, st->del_cx);
-	st->del_seg[st->ndel_segs++] = seg;
-	return seg;
-}
-
 void
 sq_store_recover(SqStore *st)
 {

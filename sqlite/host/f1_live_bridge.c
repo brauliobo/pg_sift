@@ -64,12 +64,6 @@ sift_seg_read_header(Relation index, const SiftSegEntry *entry)
 	return sift_seg_read_header_used(index, entry, &used);
 }
 
-int
-sift_dir_clear_order(const SiftDirSnapshot *snap, int *order)
-{
-	return sift_rs_dir_clear_order(snap->segs, snap->nsegs, order);
-}
-
 static void
 live_set_dirty(SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra, void *arg)
 {
@@ -106,15 +100,6 @@ sift_live_write(SiftWriteTarget *wt, uint64 gen, uint32 nsb, uint64 nbits, Block
 	}
 }
 
-void
-sift_live_check(const SiftLive *l)
-{
-	SiftErrBuf	eb = {0};
-
-	if (sift_rs_live_check(l->npages, l->nsb, l->nbits, &eb) != SIFT_STATUS_OK)
-		corrupt(l, "%s", eb.msg);
-}
-
 uint8
 sift_live_byte(const SiftLive *l, uint64 b, Buffer *buf)
 {
@@ -135,31 +120,6 @@ sift_live_byte(const SiftLive *l, uint64 b, Buffer *buf)
 	if (SIFT_PAYLOAD_OFF(b) >= SiftPageGetUsed(page))
 		corrupt(l, "Liveness byte %llu lies past the written bytes of block %u.", (unsigned long long) b, blk);
 	return SiftPageGetData(page)[SIFT_PAYLOAD_OFF(b)];
-}
-
-uint8
-sift_live_byte_kept(const SiftLive *l, uint64 b, Buffer *pin)
-{
-	BlockNumber blk = l->first + SIFT_PAYLOAD_PAGE(b);
-	Page		page;
-	uint8		v;
-
-	if (SIFT_PAYLOAD_PAGE(b) >= l->npages)
-		corrupt(l, "Liveness byte %llu lies past %u LIVE pages.", (unsigned long long) b, l->npages);
-	if (!BufferIsValid(*pin) || BufferGetBlockNumber(*pin) != blk)
-	{
-		if (BufferIsValid(*pin))
-			ReleaseBuffer(*pin);
-		*pin = ReadBuffer(l->index, blk);
-	}
-	LockBuffer(*pin, BUFFER_LOCK_SHARE);
-	sift_store_check_page(l->index, *pin, SIFT_PT_LIVE, l->gen);
-	page = BufferGetPage(*pin);
-	if (SIFT_PAYLOAD_OFF(b) >= SiftPageGetUsed(page))
-		corrupt(l, "Liveness byte %llu lies past the written bytes of block %u.", (unsigned long long) b, blk);
-	v = SiftPageGetData(page)[SIFT_PAYLOAD_OFF(b)];
-	LockBuffer(*pin, BUFFER_LOCK_UNLOCK);
-	return v;
 }
 
 void
@@ -200,25 +160,6 @@ sift_live_ndead(const SiftLive *l)
 	if (lh.ndead > l->nbits)
 		corrupt(l, "Liveness header counts %u dead of %llu rows.", lh.ndead, (unsigned long long) l->nbits);
 	return lh.ndead;
-}
-
-void
-sift_live_bits(const SiftLive *l, uint64 rank, uint32 n, uint64 *out, uint32 nwords)
-{
-	uint32		sh = rank % 8,
-				nin = (sh + n + 7) / 8,
-				nw = (n + 63) / 64;
-	uint8	   *raw;
-
-	if (n == 0)
-	{
-		memset(out, 0, nwords * sizeof(uint64));
-		return;
-	}
-	raw = palloc0((Size) nw * 8 + 8);
-	sift_live_copy(l, SIFT_LIVE_START(l->nsb) + rank / 8, nin, raw);
-	sift_rs_live_bits_unpack(raw, sh, n, out, nwords);
-	pfree(raw);
 }
 
 typedef struct LiveEdit

@@ -52,23 +52,3 @@ sift_vis_filter_page(SiftVis *v, BlockNumber blk, uint64 *offmask)
 		n += pg_popcount64(offmask[i]);
 	return n;
 }
-
-/* ---------- TID bitmap filters (src/core/compat.h): only the PostgreSQL planner builds them ---------- */
-
-SiftTbmIter *
-sift_tbm_begin(TIDBitmap *tbm)
-{
-	elog(ERROR, "sift: no TID bitmap filter");
-	return NULL;
-}
-
-bool
-sift_tbm_next(SiftTbmIter *it, BlockNumber *blockno, bool *lossy, OffsetNumber *offs, int *n)
-{
-	return false;
-}
-
-void
-sift_tbm_end(SiftTbmIter *it)
-{
-}

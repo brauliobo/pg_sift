@@ -64,24 +64,6 @@ sift_sr_get(SiftStreamReader *sr, uint64 off, size_t len, void *scratch)
 	return scratch;
 }
 
-void
-sift_sr_prefetch(SiftStreamReader *sr, uint64 off, uint64 len)
-{
-}
-
-/* no shared buffers to read ahead into: the ranges are read when they are asked for */
-uint64
-sift_sr_read_ranges(const SiftStreamReader *sr, const SiftSrRange *r, int n)
-{
-	return 0;
-}
-
-/* no ring to read through */
-void
-sift_sr_set_strategy(SiftStreamReader *sr, struct BufferAccessStrategyData *bas)
-{
-}
-
 /* the pager and the page cache of SQLite bring the pages in */
 uint64
 sift_sr_prefetch_multi(const SiftMultiRange *ranges, int n)
@@ -94,12 +76,6 @@ void
 sift_sr_unlock(SiftStreamReader *sr)
 {
 	sift_sr_release(sr);
-}
-
-/* nothing is read ahead */
-void
-sift_sr_point(SiftStreamReader *sr)
-{
 }
 
 void
@@ -137,12 +113,6 @@ sift_wt_begin(Relation index, SiftWriteMode mode)
 	wt->cur = -1;
 	wt->buf = MemoryContextAllocAligned(CurrentMemoryContext, st->unit, 64, 0);
 	return wt;
-}
-
-Relation
-sift_wt_index(const SiftWriteTarget *wt)
-{
-	return wt->index;
 }
 
 static void

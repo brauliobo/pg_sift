@@ -37,22 +37,6 @@ pg_mblen(const char *s)
 }
 
 int
-pg_mblen_range(const char *s, const char *end)
-{
-	return Min(utf8_len((unsigned char) *s), (int) (end - s));
-}
-
-int
-pg_mbstrlen_with_len(const char *s, int len)
-{
-	int			n = 0;
-
-	for (int i = 0; i < len; i += pg_mblen(s + i))
-		n++;
-	return n;
-}
-
-int
 pg_mbcliplen(const char *s, int len, int limit)
 {
 	int			n = 0;
@@ -141,18 +125,6 @@ pg_verify_mbstr(int encoding, const char *s, int len, bool noError)
 }
 
 /* ---------- strings ---------- */
-
-int
-pg_strcasecmp(const char *s1, const char *s2)
-{
-	return strcasecmp(s1, s2);
-}
-
-int
-pg_strncasecmp(const char *s1, const char *s2, size_t n)
-{
-	return strncasecmp(s1, s2, n);
-}
 
 /* PostgreSQL prints the shortest digits that read back as the same float (Ryu), in %g like form with E exponents */
 int

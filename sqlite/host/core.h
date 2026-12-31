@@ -126,8 +126,6 @@ static inline int pg_cmp_u64(uint64 a, uint64 b) { return (a > b) - (a < b); }
 static inline int pg_cmp_u32(uint32 a, uint32 b) { return (a > b) - (a < b); }
 static inline unsigned char pg_ascii_tolower(unsigned char c) { return (c >= 'A' && c <= 'Z') ? c + 32 : c; }
 
-extern int pg_strcasecmp(const char *s1, const char *s2);
-extern int pg_strncasecmp(const char *s1, const char *s2, size_t n);
 extern uint32 hash_bytes(const unsigned char *k, int keylen);
 extern uint64 hash_bytes_extended(const unsigned char *k, int keylen, uint64 seed);
 extern uint64 hash_bytes_uint32_extended(uint32 k, uint64 seed);
@@ -162,10 +160,8 @@ extern void MemoryContextRegisterResetCallback(MemoryContext cx, MemoryContextCa
 
 extern MemoryContext AllocSetContextCreate(MemoryContext parent, const char *name, size_t min, size_t init, size_t max);
 extern void MemoryContextDelete(MemoryContext cx);
-extern void MemoryContextSetParent(MemoryContext cx, MemoryContext new_parent);
 extern void MemoryContextReset(MemoryContext cx);
 extern void MemoryContextResetChildren(MemoryContext cx);
-extern size_t MemoryContextMemAllocated(MemoryContext cx, bool recurse);
 extern void *MemoryContextAlloc(MemoryContext cx, Size size);
 extern void *MemoryContextAllocZero(MemoryContext cx, Size size);
 extern void *MemoryContextAllocHuge(MemoryContext cx, Size size);
@@ -173,14 +169,12 @@ extern void *MemoryContextAllocExtended(MemoryContext cx, Size size, int flags);
 extern void *MemoryContextAllocAligned(MemoryContext cx, Size size, Size alignto, int flags);
 extern void *palloc(Size size);
 extern void *palloc0(Size size);
-extern void *palloc_extended(Size size, int flags);
 extern void *repalloc(void *p, Size size);
 extern void *repalloc_huge(void *p, Size size);
 #define palloc_array(type, count) ((type *) palloc(mul_size(sizeof(type), (Size) (count))))
 #define repalloc_array(pointer, type, count) ((type *) repalloc((pointer), mul_size(sizeof(type), (Size) (count))))
 extern void pfree(void *p);
 extern char *pstrdup(const char *s);
-extern char *pnstrdup(const char *s, Size len);
 extern MemoryContext GetMemoryChunkContext(void *p);
 extern void sq_mem_init(void);
 
@@ -226,7 +220,6 @@ MemoryContextSwitchTo(MemoryContext cx)
 #define ERRCODE_QUERY_CANCELED				14
 
 extern bool errstart(int elevel, const char *domain);
-extern bool errstart_cold(int elevel, const char *domain);
 extern void errfinish(const char *filename, int lineno, const char *funcname);
 extern int errcode(int sqlerrcode);
 extern int errmsg(const char *fmt,...) pg_attribute_printf(1, 2);
@@ -305,10 +298,8 @@ typedef struct StringInfoData
 
 typedef StringInfoData *StringInfo;
 
-extern StringInfo makeStringInfo(void);
 extern void initStringInfo(StringInfo str);
 extern void resetStringInfo(StringInfo str);
-extern void appendStringInfo(StringInfo str, const char *fmt,...) pg_attribute_printf(2, 3);
 extern void appendStringInfoString(StringInfo str, const char *s);
 extern void appendStringInfoChar(StringInfo str, char c);
 extern void appendBinaryStringInfo(StringInfo str, const void *data, int datalen);
@@ -341,38 +332,11 @@ typedef struct List
 		for (type *var = (type *) (lst)->elements[var##__i].ptr_value, *var##__once = (type *) 1; var##__once; var##__once = NULL)
 
 extern List *lappend(List *list, void *datum);
-extern List *list_append_unique_ptr(List *list, void *datum);
-extern void *list_nth(const List *list, int n);
 
 /* ---------- hash tables (utils/hsearch.h): fixed-size keys, chained ---------- */
 
 typedef struct HTAB HTAB;
 
-typedef struct HASHCTL
-{
-	Size		keysize;
-	Size		entrysize;
-	MemoryContext hcxt;
-} HASHCTL;
-
-typedef enum { HASH_FIND, HASH_ENTER, HASH_REMOVE, HASH_ENTER_NULL } HASHACTION;
-#define HASH_ELEM		0x01
-#define HASH_BLOBS		0x02
-#define HASH_CONTEXT	0x04
-
-typedef struct HASH_SEQ_STATUS
-{
-	HTAB	   *tab;
-	uint32		bucket;
-	void	   *next;
-} HASH_SEQ_STATUS;
-
-extern HTAB *hash_create(const char *name, long nelem, const HASHCTL *info, int flags);
-extern void hash_destroy(HTAB *tab);
-extern void *hash_search(HTAB *tab, const void *key, HASHACTION action, bool *found);
-extern long hash_get_num_entries(HTAB *tab);
-extern void hash_seq_init(HASH_SEQ_STATUS *status, HTAB *tab);
-extern void *hash_seq_search(HASH_SEQ_STATUS *status);
 
 /* ---------- varlena / text: a plain int32 length (incl. header) then bytes ---------- */
 
@@ -421,8 +385,6 @@ extern int GetDatabaseEncoding(void);
 extern const char *GetDatabaseEncodingName(void);
 extern int pg_database_encoding_max_length(void);
 extern int pg_mblen(const char *s);
-extern int pg_mblen_range(const char *s, const char *end);
-extern int pg_mbstrlen_with_len(const char *s, int len);
 extern int pg_mbcliplen(const char *s, int len, int limit);
 extern int pg_mb2wchar_with_len(const char *from, pg_wchar *to, int len);
 extern int pg_wchar2mb_with_len(const pg_wchar *from, char *to, int len);
@@ -460,7 +422,6 @@ extern const char *sq_tmpdir;		/* where the spool files live; NULL: the C librar
 extern BufFile *BufFileCreateTemp(bool interXact);
 extern void BufFileWrite(BufFile *file, const void *ptr, size_t size);
 extern void BufFileReadExact(BufFile *file, void *ptr, size_t size);
-extern size_t BufFileRead(BufFile *file, void *ptr, size_t size);
 extern int BufFileSeek(BufFile *file, int fileno, long offset, int whence);
 extern void BufFileClose(BufFile *file);
 
@@ -472,7 +433,7 @@ extern BufFile *BufFileOpenFileSet(FileSet *fileset, const char *name, int mode,
 extern void BufFileExportFileSet(BufFile *file);
 extern void BufFileDeleteFileSet(FileSet *fileset, const char *name, bool missing_ok);
 
-/* the memory (kB) a rebuild of segments may use: the budget of the run merge (lib/binaryheap.h follows) */
+/* the memory (kB) a rebuild of segments may use: the budget of the run merge */
 extern int maintenance_work_mem;
 /* ... and a statement's search: the hits of a ranked search (a host has no plan that sorts instead, so it is generous) */
 extern int work_mem;
@@ -480,17 +441,6 @@ extern int work_mem;
 #define PointerGetDatum(X)		((Datum) (X))
 #define DatumGetPointer(X)		((void *) (X))
 
-typedef struct binaryheap binaryheap;
-typedef int (*binaryheap_comparator) (Datum a, Datum b, void *arg);
-extern binaryheap *binaryheap_allocate(int capacity, binaryheap_comparator compare, void *arg);
-extern void binaryheap_free(binaryheap *heap);
-extern void binaryheap_add_unordered(binaryheap *heap, Datum d);
-extern void binaryheap_build(binaryheap *heap);
-extern void binaryheap_add(binaryheap *heap, Datum d);
-extern Datum binaryheap_first(binaryheap *heap);
-extern Datum binaryheap_remove_first(binaryheap *heap);
-extern void binaryheap_replace_first(binaryheap *heap, Datum d);
-extern bool binaryheap_empty(binaryheap *heap);
 
 /* ---------- small odds and ends ---------- */
 

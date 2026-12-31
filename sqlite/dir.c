@@ -376,21 +376,6 @@ sift_dir_read_memo(Relation index)
 	return sift_dir_read(index);
 }
 
-SiftDirSnapshot *
-sift_dir_read_range(Relation index, const SiftKeyRange *keys)
-{
-	return sift_dir_read(index);
-}
-
-SiftDirSnapshot *
-sift_dir_read_segs(Relation index)
-{
-	SiftDirSnapshot *snap = sift_dir_read(index);
-
-	memset(&snap->meta, 0, sizeof(snap->meta));
-	return snap;
-}
-
 void
 sift_dir_update(Relation index, const SiftDirChange *chg)
 {

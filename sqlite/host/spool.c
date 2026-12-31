@@ -49,12 +49,6 @@ BufFileReadExact(BufFile *file, void *ptr, size_t size)
 		elog(ERROR, "could not read from a temporary file");
 }
 
-size_t
-BufFileRead(BufFile *file, void *ptr, size_t size)
-{
-	return fread(ptr, 1, size, file->f);
-}
-
 BufFile *
 BufFileCreateFileSet(FileSet *fileset, const char *name)
 {

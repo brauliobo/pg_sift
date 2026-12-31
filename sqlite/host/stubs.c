@@ -17,63 +17,12 @@ sift_host_pin_heap(void)
 {
 }
 
-MemoryContext
-sift_host_codec_context(void)
-{
-	return TopMemoryContext;
-}
-
-/* ---------- the sort of the hits of an unbounded ranked search (bm25/eval/int.h): the hosts have none, so such a search fails past its memory ---------- */
-
-SiftHitSpill *
-sift_hitspill_begin(MemoryContext mcxt, int work_mem_kb, bool ordered)
-{
-	return NULL;
-}
-
-void
-sift_hitspill_put(SiftHitSpill *s, SiftKey key, SiftKey root, float4 score)
-{
-}
-
-void
-sift_hitspill_finish(SiftHitSpill *s)
-{
-}
-
-bool
-sift_hitspill_next(SiftHitSpill *s, SiftKey *key, float4 *score)
-{
-	return false;
-}
-
-bool
-sift_hitspill_next_pair(SiftHitSpill *s, SiftKey *key, SiftKey *root, float4 *score)
-{
-	return false;
-}
-
-void
-sift_hitspill_end(SiftHitSpill *s)
-{
-}
-
 /* ---------- the name of an index in a hint (core/f1/store/store.h): a table of the host has no schema ---------- */
 
 const char *
 sift_index_ident(Relation index)
 {
 	return RelationGetRelationName(index);
-}
-
-/* ---------- text search configurations (bm25/analyze/ts.c): a PostgreSQL catalog object, so the hosts have none ---------- */
-
-SiftTsStem *
-sift_ts_open(const char *config, MemoryContext mcxt)
-{
-	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("unknown sift stemmer \"%s\"", config),
-					errhint("Valid stemmers are \"en\" and \"none\".")));
-	return NULL;
 }
 
 /* ---------- INCLUDE columns (bm25/attr.c): the hosts keep none ---------- */

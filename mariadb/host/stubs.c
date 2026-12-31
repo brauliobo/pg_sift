@@ -149,6 +149,31 @@ sift_tbm_end(SiftTbmIter *it)
 	pfree(it);
 }
 
+extern void sift_rs_filter_add_tbm_page(SiftFilter *f, BlockNumber blockno, bool lossy, const OffsetNumber *offs, int n, uint64 maxbytes);
+
+SiftFilter *
+sift_filter_build(TIDBitmap *tbm, Size maxbytes, MemoryContext mcxt)
+{
+	SiftFilter *f = sift_filter_create(mcxt);
+	SiftTbmIter *it = sift_tbm_begin(tbm);
+	BlockNumber blockno;
+	bool		lossy;
+	int			n;
+	OffsetNumber offs[MaxHeapTuplesPerPage];
+	while (sift_tbm_next(it, &blockno, &lossy, offs, &n))
+		sift_rs_filter_add_tbm_page(f, blockno, lossy, offs, n, (uint64) maxbytes);
+	sift_tbm_end(it);
+	return f;
+}
+
+SiftTsStem *
+sift_ts_open(const char *config, MemoryContext mcxt)
+{
+	ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("unknown sift stemmer \"%s\"", config),
+					errhint("Valid stemmers are \"en\" and \"none\".")));
+	return NULL;
+}
+
 SiftFilter *
 sift_filter_from_docids(const SiftRel *sr, const int64 *docids, size_t n, MemoryContext mcxt)
 {
