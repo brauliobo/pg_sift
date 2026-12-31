@@ -204,8 +204,7 @@ pub unsafe fn sift_agg_dim_path(
                 continue;
             }
             let arr_d = leaf::constant_value(arr_node)?;
-            let aw = native::array_raw(arr_d)?;
-            let keys = planner::live(crate::pg::node_ptr(aw[0]))?;
+            let keys = super::inset::array(arr_d)?;
             let count = planner::array_len(keys)?;
             let nd = planner::known_distinct_values(planner::live(root)?, planner::live(kk)?, true)?;
             if nd > 0.0 && f64::from(count) <= nd * 0.5 {

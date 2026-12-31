@@ -8,7 +8,7 @@ use crate::hooks::pg_fields;
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_CONST, TAG_PARAM, TAG_SCALAR_ARRAY_OP, TAG_VAR, expr_type, index_opt_keys, list_first, list_len, list_nth,
-    node_tag, nodes_equal, opexpr_binary, pg_free, u64_ptr,
+    node_tag, nodes_equal, opexpr_binary, u64_ptr,
 };
 use crate::ile_pg_entry;
 use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
@@ -459,13 +459,7 @@ pub unsafe fn sift_agg_rel_unique_in_bound(
         let c = list_nth(args.cast_const().cast(), 1);
         let n = if (pg_fields::const_info(c.cast()) >> 32) == 0 {
             let raw = leaf::constant_value(c)?;
-            let aw = native::array_raw(raw)?;
-            // SAFETY: the constant is an array.
-            let cnt = planner::array_len(unsafe { planner::live(crate::pg::node_ptr(aw[0]))? })? as u32;
-            if aw[1] != 0 {
-                pg_free(u64_ptr(aw[0]))?;
-            }
-            cnt
+            unsafe { super::inset::array_count(raw)? as u32 }
         } else {
             0
         };

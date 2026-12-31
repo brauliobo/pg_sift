@@ -13,7 +13,8 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::core_inset::CSiftAggInSet;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
 use sift_pg_base::host_result;
-use sift_pg_base::pg::borrow::PgListRef;
+use sift_pg_base::pg::borrow::{PgListRef, PgRef};
+use sift_pg_sys::pg as sys;
 use sift_pg_base::pg::planner;
 use sift_pg_bm25::planner_maintenance::plan::path::dict_cost;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -25,6 +26,34 @@ unsafe fn inset_index_impl(keep: *mut sift_abi::HostMemCtx, s: *mut CSiftAggInSe
 pub unsafe extern "C" fn sift_agg_inset_index(keep: *mut sift_abi::HostMemCtx, s: *mut CSiftAggInSet) {
     ile_pg_entry!((), { unsafe { inset_index_impl(keep, s) } })
 }
+pub(super) unsafe fn array<'p>(value: u64) -> Result<PgRef<'p, sys::ArrayType>, SiftError> {
+    let data = sift_pg_base::pg::guard(|| unsafe { sys::pg_detoast_datum(sys::DatumGetPointer(value as usize)) })?;
+    unsafe { planner::live(data) }
+}
+
+pub(super) unsafe fn array_count(value: u64) -> Result<i32, SiftError> {
+    let array = unsafe { array(value)? };
+    let count = planner::array_len(array)?;
+    if array.as_ptr() != sys::DatumGetPointer(value as usize) {
+        pg_free(array.as_ptr().cast())?;
+    }
+    Ok(count)
+}
+
+fn deconstruct(
+    array: PgRef<'_, sys::ArrayType>,
+    elems: &mut *mut usize,
+    nulls: &mut *mut bool,
+    n: &mut c_int,
+) -> Result<(), SiftError> {
+    let (mut len, mut by_val, mut align) = (0, false, 0);
+    Ok(sift_pg_base::pg::guard(|| unsafe {
+        let kind = (*array.as_ptr()).elemtype;
+        sys::get_typlenbyvalalign(kind, &mut len, &mut by_val, &mut align);
+        sys::deconstruct_array(array.as_ptr(), kind, len.into(), by_val, align, elems, nulls, n);
+    })?)
+}
+
 pub unsafe extern "C" fn sift_agg_array_elems(
     a: *mut c_void,
     elems: *mut *mut usize,
@@ -32,13 +61,7 @@ pub unsafe extern "C" fn sift_agg_array_elems(
     n: *mut c_int,
 ) {
     ile_pg_entry!((), {
-        let w = native::array_items_raw(a as *mut _)?;
-        unsafe {
-            *elems = u64_ptr(w[0]);
-            *nulls = u64_ptr(w[1]);
-            *n = w[2] as c_int;
-        }
-        Ok(())
+        unsafe { deconstruct(planner::live(a)?, &mut *elems, &mut *nulls, &mut *n) }
     })
 }
 fn array_datum_of(
@@ -79,27 +102,23 @@ unsafe fn array_ints_impl(
         if res != 3 {
             return Ok((res == 2 || (res == 1 && allow_unbound)).then_some((ptr::null(), 0)));
         }
-        let aw = native::array_raw(d)?;
-        let a_ptr = u64_ptr::<c_void>(aw[0]);
-        let detoasted_copy = aw[1] != 0;
-        let dw = native::array_items_raw(a_ptr as *mut _)?;
-        let el = u64_ptr::<u64>(dw[0]);
-        let nl = u64_ptr::<bool>(dw[1]);
-        let cnt = dw[2] as i32;
+        let array = array(d)?;
+        let (mut el, mut nl, mut cnt) = (ptr::null_mut(), ptr::null_mut(), 0);
+        deconstruct(array, &mut el, &mut nl, &mut cnt)?;
         let v = pg_alloc_in(keep, (cnt.max(1) as usize) * mem::size_of::<i64>(), false)?.cast::<i64>();
         let mut out = 0usize;
         let (el_s, nl_s) = (opt_slice(el, cnt.max(0) as usize), opt_slice(nl, cnt.max(0) as usize));
-        for i in 0..el_s.len() {
-            if !nl_s[i] {
-                let k = leaf::integer_key(t, el_s[i])? as i64;
+        for (&item, &is_null) in el_s.iter().zip(nl_s) {
+            if !is_null {
+                let k = leaf::integer_key(t, item as u64)? as i64;
                 *v.add(out) = k;
                 out += 1;
             }
         }
         pg_free(el.cast())?;
         pg_free(nl.cast())?;
-        if detoasted_copy {
-            pg_free(a_ptr.cast())?;
+        if array.as_ptr() != sys::DatumGetPointer(d as usize) {
+            pg_free(array.as_ptr().cast())?;
         }
         let n_out = sift_rs_agg_inset_sort_dedup(v, out as c_int);
         Ok(Some((v, n_out)))

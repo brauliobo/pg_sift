@@ -34,7 +34,6 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, CSiftAggXElem};
 use sift_pg_agg_exec::shared::fields;
 use sift_pg_base::pg::ast::{list_iter_oid, list_iter_ptr};
-use sift_pg_base::pg::planner;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const JSONB_EXACT_TAG_BOOLEANTEST: i32 = 8;
 const TAG_SET_COMBINE_STMT: i32 = 41;
@@ -523,12 +522,7 @@ impl JsonbExactHost for IleExactBridge {
                 FLOAT8OID => f64_val = f64::from_bits(leaf::constant_value(crate::pg::node_ptr(n))?),
                 TEXTARRAYOID => {
                     let raw = leaf::constant_value(crate::pg::node_ptr(n))?;
-                    let aw = native::array_raw(raw)?;
-                    is_empty_text_array =
-                        unsafe { planner::array_len(planner::live(crate::pg::node_ptr(aw[0]))?)? } == 0;
-                    if aw[1] != 0 {
-                        crate::ile::pg::pg_free(u64_ptr(aw[0]))?;
-                    }
+                    is_empty_text_array = unsafe { super::inset::array_count(raw)? } == 0;
                 }
                 _ => {}
             }

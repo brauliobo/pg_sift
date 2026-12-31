@@ -710,22 +710,6 @@ SiftStatus sift_ile_json_vars(Node *arg0, uint64 *out, SiftErrBuf *err) { SIFT_L
 				: p2(out, 0, 0));
 	); }
 
-SiftStatus sift_ile_array_items(ArrayType *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		ArrayType *a = arg0;
-		int16 len;
-		bool bv, *nl = NULL;
-		char al;
-		Datum *el = NULL;
-		int cnt = 0;
-		out[0] = (get_typlenbyvalalign(ARR_ELEMTYPE(a), &len, &bv, &al),
-				  deconstruct_array(a, ARR_ELEMTYPE(a), len, bv, al, &el, &nl, &cnt),
-				  p3(out, U(el), U(nl), (uint64)cnt));
-	); }
-
-SiftStatus sift_ile_array(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		ArrayType *a = DatumGetArrayTypeP((Datum)arg0);
-		out[0] = (p2(out, U(a), (Pointer)a != DatumGetPointer((Datum)arg0)));
-	); }
 SiftStatus sift_ile_param(const Param *arg0, void *arg1, void *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY( {
 			const Param *p = arg0;
 			Datum val = 0;

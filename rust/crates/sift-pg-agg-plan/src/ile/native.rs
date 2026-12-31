@@ -76,8 +76,6 @@ pub(crate) fn append_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
 pub(super) fn append_int_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> {
     unsafe { pg_try_call(|| server::lappend_int(arg0.cast(), arg1.word() as c_int).cast()) }
 }
-leaf!(sift_ile_array(arg0: u64), err; array_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_array_items(arg0: Ptr), err; array_items_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_attname(arg0: Ptr, arg1: u64); attname -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_attributes(arg0: Ptr, arg1: u64, arg2: Ptr), err; attributes_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_atttype(arg0: u64, arg1: u64), err; atttype_raw -> LeafOutput = |out| out);
