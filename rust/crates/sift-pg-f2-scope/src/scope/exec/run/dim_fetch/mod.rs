@@ -18,7 +18,7 @@ use crate::host::fmix64 as c_fmix64;
 use crate::scope::exec::run::core::{dim_sets_prepare, sort_dedup_key_idx};
 use crate::scope::exec::run::cube::OwnedCube;
 use crate::scope::exec::run::pg::{
-    child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, init_and_eval_expr, list_int_pair, list_len,
+    child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, list_int_pair, list_len,
     list_nth, list_str, pg_alloc, scope_dict_find, scope_dict_text, scube_distinct, scube_flatten_leaves, slot_col,
     type_ops,
 };
@@ -219,7 +219,7 @@ pub unsafe fn dim_prepare_common(
 ) -> Result<i32, SiftError> {
     let css_p = ptr::from_mut(css);
     unsafe {
-        let cm = css_meta(css);
+        let mut cm = css_meta(css);
         let layout = super::abi::scope_input_layout(sp, cm.nps, cm.nexprs);
         let ndj = sp.ndim_joins.max(0) as usize;
         let ndf = sp.ndim_filters.max(0) as usize;
@@ -234,10 +234,11 @@ pub unsafe fn dim_prepare_common(
             }
         }
         let dx_joins = opt_slice_mut(dx.joins, ndj);
-        for (k, dps) in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(cm.ps_list.cast())
-            .skip(layout.ps_dim_joins.0.max(0) as usize)
-            .take(ndj)
-            .enumerate()
+        for (k, dps) in
+            sift_pg_base::pg::ast::list_iter_ptr::<c_void>(cm.ps_list.map_or(ptr::null(), |list| list.as_ptr().cast()))
+                .skip(layout.ps_dim_joins.0.max(0) as usize)
+                .take(ndj)
+                .enumerate()
         {
             let rc = prepare_one_dim_join(
                 &mut *dps.cast::<sift_pg_sys::pg::PlanState>(),
@@ -277,7 +278,7 @@ pub unsafe fn dim_prepare_common(
                 fe.str_missing = code < 0;
             }
         }
-        dim_sets_prepare(css, sp, sc, dx)?;
+        dim_sets_prepare(&mut cm, sp, sc, dx)?;
         if let Some(ex) = ext.as_deref_mut() {
             let mut expr_at = layout.expr_dim_nulls.0;
             let ex_groups = opt_slice_mut(ex.groups, ngd);
@@ -286,13 +287,8 @@ pub unsafe fn dim_prepare_common(
                 if jk < 0 || !sp_dim_joins[jk as usize].left {
                     continue;
                 }
-                let ne = list_nth(cm.expr_list.cast(), expr_at);
+                let (val, isnull, _) = cm.eval(expr_at)?;
                 expr_at += 1;
-                let (val, isnull, _) = init_and_eval_expr(
-                    cm.ps.cast::<sift_pg_sys::pg::PlanState>().as_mut(),
-                    &*ne.cast(),
-                    cm.ec.cast::<sift_abi::PgExprContext>().as_mut(),
-                )?;
                 g.null_isnull = isnull;
                 g.null_val = if isnull { 0 } else { datum_copy(val, g.typbyval, g.typlen)?.0 };
             }
@@ -336,13 +332,8 @@ pub unsafe fn dim_prepare_common(
                     let (jk, sl) = list_int_pair(jfr, r);
                     let nulls = ex_joins[jk as usize].filter_nulls;
                     if !nulls.is_null() {
-                        let ne = list_nth(cm.expr_list.cast(), flt_at);
+                        let (fd, fn_null, _) = cm.eval(flt_at)?;
                         flt_at += 1;
-                        let (fd, fn_null, _) = init_and_eval_expr(
-                            cm.ps.cast::<sift_pg_sys::pg::PlanState>().as_mut(),
-                            &*ne.cast(),
-                            cm.ec.cast::<sift_abi::PgExprContext>().as_mut(),
-                        )?;
                         let sl_u = sl as usize;
                         opt_slice_mut(nulls, sl_u + 1)[sl_u] = !fn_null && fd != 0;
                     }

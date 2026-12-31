@@ -11,7 +11,7 @@ use crate::scope::store::structs::ScopeHandle;
 use crate::shared::{CScopeSpec, ExecCSiftAggSpec as CSiftAggSpec};
 use core::ffi::c_void;
 use core::mem::size_of;
-use sift_abi::{HostRel, PgExprContext, PgList};
+use sift_abi::HostRel;
 use sift_f2_agg::scope::merge_lookup::scope_col_decode;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
@@ -68,7 +68,7 @@ pub unsafe fn topk_run(
         let cm = css_meta(css);
         let (mut limit, mut offset) = (i64::from(sp.limit), i64::from(sp.offset));
         if let Some(le) = limit_expr {
-            let (d, isnull) = eval_expr(le, &mut *cm.ec.cast::<PgExprContext>())?;
+            let (d, isnull) = eval_expr(le, cm.context()?)?;
             limit = d as i64;
             if isnull || limit < 1 || limit > SCOPE_TOPK_MAX {
                 *fallback = Some(c"the LIMIT is NULL or out of the range a ring keeps");
@@ -76,7 +76,7 @@ pub unsafe fn topk_run(
             }
         }
         if let Some(oe) = offset_expr {
-            let (d, isnull) = eval_expr(oe, &mut *cm.ec.cast::<PgExprContext>())?;
+            let (d, isnull) = eval_expr(oe, cm.context()?)?;
             offset = if isnull { 0 } else { d as i64 };
         }
         if offset < 0 || limit < 1 || offset > SCOPE_TOPK_MAX - limit {
@@ -197,8 +197,7 @@ pub unsafe fn topk_run(
             }
             if start < n {
                 let key_at = nleaves - if sp.tie_col > 0 { 3 } else { 2 };
-                let Some(mut bctx) = BtreeCursor::open(sp.fetch_index, sp.is_table, cm.snap.as_ref(), Some(rel))?
-                else {
+                let Some(mut bctx) = BtreeCursor::open(sp.fetch_index, sp.is_table, cm.snap, Some(rel))? else {
                     *fallback = Some(c"a row of the ring is not the row its unique key fetches");
                     return Ok(None);
                 };
@@ -241,9 +240,10 @@ pub unsafe fn topk_run(
                         if k >= out_start {
                             let rv_s = opt_slice_mut(vals_s[k], nk);
                             let rn_s = opt_slice_mut(nulls_s[k], nk);
-                            let tlist = &*cm.tlist.cast::<PgList>();
                             for (j, kc) in scan_keys.iter().enumerate() {
                                 if kc.attno == SCOPE_COL_HEAP {
+                                    let tlist =
+                                        cm.tlist.ok_or_else(|| SiftError::invariant("missing heap target list"))?;
                                     let att = tlist_varattno(tlist, j as i32);
                                     let (copied, isnull) = copy_slot_col(slot, att)?;
                                     rn_s[j] = isnull;
@@ -271,7 +271,7 @@ pub unsafe fn topk_run(
             if td.pk_index == 0 || r0 >= n {
                 continue;
             }
-            let Some(mut bctx) = BtreeCursor::open(td.pk_index, false, cm.snap.as_ref(), None)? else {
+            let Some(mut bctx) = BtreeCursor::open(td.pk_index, false, cm.snap, None)? else {
                 *fallback = Some(c"the dimension unique key has no equality operator");
                 return Ok(None);
             };
@@ -320,7 +320,7 @@ pub unsafe fn topk_run(
                         if bctx.probe(kdat)?.is_some() {
                             let mut pass = true;
                             for &qs in &qstates {
-                                let (qd, qn) = bctx.eval(true, &mut *cm.ec.cast::<PgExprContext>(), &mut *qs)?;
+                                let (qd, qn) = bctx.eval(true, cm.context()?, &mut *qs)?;
                                 if qn || qd == 0 {
                                     pass = false;
                                     break;
@@ -340,7 +340,7 @@ pub unsafe fn topk_run(
                 let rv_s = opt_slice_mut(vals_s[r], nk);
                 let rn_s = opt_slice_mut(nulls_s[r], nk);
                 for &(j, es, len, byval) in &outs {
-                    let (od, on) = bctx.eval(matched, &mut *cm.ec.cast::<PgExprContext>(), &mut *es)?;
+                    let (od, on) = bctx.eval(matched, cm.context()?, &mut *es)?;
                     let copied = if on { 0 } else { datum_copy(od, byval, len)?.0 };
                     rn_s[j] = on;
                     rv_s[j] = copied;

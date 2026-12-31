@@ -7,11 +7,8 @@ use super::summary_read::ListScan;
 use super::summary_read::{LcEmitDims, build_lc_filters, lc_check_month_buckets, lc_emit_group};
 use crate::f2::scope::common::{Datum, check_interrupts_rs};
 use crate::scope::exec::run::core::{bucket_ok, int_key_of};
-use crate::scope::exec::run::pg::{
-    child_next, child_rescan, css_meta, datum_copy, list_nth, pg_mcxt_create, slot_col, type_ops,
-};
+use crate::scope::exec::run::pg::{child_next, child_rescan, css_meta, datum_copy, pg_mcxt_create, slot_col, type_ops};
 use crate::scope::store::structs::ScopeHandle;
-use core::ptr;
 use sift_f2_agg::scope::exec::ListCubeExecTable;
 use sift_f2_agg::scope::merge_lookup::{SCOPE_COL_LOOKUP, scope_col_decode};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
@@ -40,14 +37,9 @@ unsafe fn collect_member_groups(
     ndim_cols: usize,
 ) -> Result<Option<Vec<DimGroup>>, SiftError> {
     unsafe {
-        let cm = css_meta(st_ref);
+        let mut cm = css_meta(st_ref);
         let layout = crate::scope::exec::run::abi::scope_input_layout(sp, cm.nps, -1);
-        let ps = if layout.ps_member_rel >= 0 {
-            list_nth(cm.ps_list.cast(), layout.ps_member_rel).cast::<sift_pg_sys::pg::PlanState>()
-        } else {
-            ptr::null_mut()
-        };
-        let Some(ps) = ps.as_mut() else {
+        let Some(ps) = cm.child(layout.ps_member_rel) else {
             st.inexact = true;
             return Ok(None);
         };

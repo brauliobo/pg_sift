@@ -2,8 +2,7 @@ use crate::f2::scope::common::{Datum, Oid, SCOPE_LOOKUP_MAX_KEYS, ScopeAggAccC};
 use crate::scope::exec::run::abi::CSiftScopeDimExt;
 use crate::scope::exec::run::exec::{emit_lookup_bucket, emit_zero_row};
 use crate::scope::exec::run::pg::{
-    child_next, css_meta, cstring_to_text, datum_copy, init_and_eval_expr, list_nth, list_str, output_attrs,
-    scope_dict_text, slot_col, type_ops,
+    child_next, css_meta, cstring_to_text, datum_copy, list_str, output_attrs, scope_dict_text, slot_col, type_ops,
 };
 use crate::scope::exec::run::time_member::read_member;
 use crate::scope::exec::views::SpecView;
@@ -115,11 +114,13 @@ impl LookupHost {
         // SAFETY: the scope has a plan and a description for each of its lookup relations.
         unsafe {
             let lk = &SpecView::new(self.spec()).lookup_joins()[k];
-            let plan = list_nth(css_meta(&*self.css).ps_list.cast(), self.first_plan + k as i32)
-                .cast::<sift_pg_sys::pg::PlanState>();
+            let mut cm = css_meta(&*self.css);
+            let plan =
+                cm.child(self.first_plan + k as i32).ok_or_else(|| SiftError::invariant("missing lookup plan"))?;
             let nout = lk.nout.max(0) as usize;
-            let mut source = LookupSource { plan, out_len: vec![0; nout], out_byval: vec![false; nout] };
-            let natts = output_attrs(&mut *plan, lk.nkeys, &mut source.out_len, &mut source.out_byval)?;
+            let mut source =
+                LookupSource { plan: core::ptr::from_mut(plan), out_len: vec![0; nout], out_byval: vec![false; nout] };
+            let natts = output_attrs(plan, lk.nkeys, &mut source.out_len, &mut source.out_byval)?;
             let is_text = |kind| kind != SCOPE_LKEY_DIM_INT && kind != SCOPE_LKEY_MEMBER;
             let compares =
                 self.text.is_some() || !lk.keys[..lk.nkeys.max(0) as usize].iter().any(|key| is_text(key.kind));
@@ -215,14 +216,9 @@ impl LookupHost {
         self.next_expr += 1;
         // SAFETY: the plan has one expression for each group and call, in this order.
         unsafe {
-            let cm = css_meta(&*self.css);
+            let mut cm = css_meta(&*self.css);
             let _cx = PgMcxtGuard::switch(self.memory.mcxt().as_ptr());
-            let expr = list_nth(cm.expr_list.cast(), at);
-            let (value, isnull, _) = init_and_eval_expr(
-                cm.ps.cast::<sift_pg_sys::pg::PlanState>().as_mut(),
-                &*expr.cast(),
-                cm.ec.cast::<sift_abi::PgExprContext>().as_mut(),
-            )?;
+            let (value, isnull, _) = cm.eval(at)?;
             let g = &self.groups[s];
             Ok((if isnull { 0 } else { datum_copy(value, g.typbyval, g.typlen)?.0 }, isnull))
         }

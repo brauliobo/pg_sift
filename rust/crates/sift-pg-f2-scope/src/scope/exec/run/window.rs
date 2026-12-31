@@ -53,7 +53,7 @@ pub unsafe fn scope_key_list(
     array: bool,
     rel_ps: Option<&mut PlanState>,
     mut km: Option<&mut CSiftKeyMap>,
-    ec: Option<&mut PgExprContext>,
+    ec: Option<&PgExprContext>,
     n_group_cols: i32,
 ) -> Result<Option<ScopeKeyListOut>, SiftError> {
     unsafe {
@@ -240,7 +240,7 @@ fn finish_conv_bound(t: i64, ovf: i32, strat: i32, upper: bool, out: &mut i64, h
 }
 
 unsafe fn eval_bound(
-    ec: &mut PgExprContext,
+    ec: &PgExprContext,
     coltype: Oid,
     e: &mut ExprState,
     btype: Oid,
@@ -432,7 +432,7 @@ pub unsafe fn date_utc_bucket_safe(grain: u32, bucket: i32) -> Result<bool, Sift
 }
 
 pub unsafe fn month_window(
-    mut ec: Option<&mut PgExprContext>,
+    ec: Option<&PgExprContext>,
     spec: &CScopeSpec,
     st: &super::abi::CScopeStateTail,
     period: usize,
@@ -458,7 +458,7 @@ pub unsafe fn month_window(
             let mut v = 0i64;
             let at = period * lower.len() + i;
             let Some(expr) = (*st.lo.add(at)).cast::<ExprState>().as_mut() else { return Ok(false) };
-            let Some(cx) = ec.as_deref_mut() else { return Ok(false) };
+            let Some(cx) = ec else { return Ok(false) };
             let bv = eval_bound(cx, spec.time_type, expr, *st.lo_type.add(at), strat, false, &mut v, None)?;
             if bv == BOUND_FALLBACK {
                 return Ok(false);
@@ -473,7 +473,7 @@ pub unsafe fn month_window(
             let (mut v, mut hm) = (0i64, false);
             let at = period * upper.len() + i;
             let Some(expr) = (*st.hi.add(at)).cast::<ExprState>().as_mut() else { return Ok(false) };
-            let Some(cx) = ec.as_deref_mut() else { return Ok(false) };
+            let Some(cx) = ec else { return Ok(false) };
             let bv = eval_bound(cx, spec.time_type, expr, *st.hi_type.add(at), strat, true, &mut v, Some(&mut hm))?;
             if bv == BOUND_FALLBACK {
                 return Ok(false);

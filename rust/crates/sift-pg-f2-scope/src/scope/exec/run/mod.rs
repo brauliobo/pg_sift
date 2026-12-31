@@ -41,9 +41,7 @@ use ::core::mem::size_of;
 use ::core::ptr;
 use abi::SpecView;
 use dim_fetch::{collect_active_fks, dim_ext_needed, dim_prepare_common};
-use sift_abi::{
-    HostMemCtx, HostRel, PgCustomScanState, PgExecutorState, PgExprContext, PgList, SiftErrBuf, SiftStatus,
-};
+use sift_abi::{HostMemCtx, HostRel, PgCustomScanState, PgExecutorState, PgList, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::GRAIN_MONTH;
 use sift_f2_agg::scope::exec_ext::{ScopeSpanC, union_window_spans};
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
@@ -142,17 +140,17 @@ unsafe fn open_nth_source(
                 st.fallback = c"REPEATABLE READ after own DML".as_ptr();
                 return Ok(false);
             }
-            let cm = css_meta(st_ref);
+            let mut cm = css_meta(st_ref);
             let layout = abi::scope_input_layout(spec, cm.nps, -1);
-            let rel_ps =
-                if layout.ps_key_rel >= 0 { list_nth(cm.ps_list.cast(), layout.ps_key_rel) } else { ptr::null_mut() };
+            let ec = cm.ec;
+            let snap = cm.snap;
             let Some(kl) = scope_key_list(
                 st.key.cast::<ExprState>().as_mut(),
                 st.key_type,
                 spec.key_array,
-                rel_ps.cast::<sift_pg_sys::pg::PlanState>().as_mut(),
+                cm.child(layout.ps_key_rel),
                 st.km.cast::<CSiftKeyMap>().as_mut(),
-                cm.ec.cast::<PgExprContext>().as_mut(),
+                ec,
                 spec.nkey_rel_groups,
             )?
             else {
@@ -164,14 +162,14 @@ unsafe fn open_nth_source(
             os.kr_vals = kl.kr_vals;
             os.kr_nulls = kl.kr_nulls;
             let codes = KeyCodes::from_raw(st.km.cast());
-            let Some(sc) = scope_open_summary(&*st.rel, spec, codes, &*cm.snap, span, &os.keys)? else {
+            let Some(sc) = scope_open_summary(&*st.rel, spec, codes, snap.ok_or_else(|| SiftError::invariant("missing scope snapshot"))?, span, &os.keys)? else {
                 return Ok(false);
             };
             let covered = !(spec.has_member_cover || (spec.has_member_rel && !spec.list_cube) || spec.has_cover_probe)
                 || {
                     let mut fb = None;
                     let ok = verify_member_cover(
-                        st_ref,
+                        &mut cm,
                         spec,
                         &sc,
                         codes,
@@ -499,7 +497,7 @@ unsafe fn scope_run_impl(st_ref: &mut PgCustomScanState, estate: &mut PgExecutor
                 if !from_summary {
                     break;
                 }
-                if !month_window(cm.ec.cast::<PgExprContext>().as_mut(), spec, st, p, win)? {
+                if !month_window(cm.ec, spec, st, p, win)? {
                     fallback = Some(
                         c"the time window has a NULL or infinite bound, or spans more months than the cubes are worth",
                     );

@@ -279,9 +279,7 @@ pub(crate) fn resolve_dist_member_ids<'a>(
     if sp_ref.key_array {
         return unsafe { crate::f2::scope::exec::map_dim::resolve_array_dist_members(sc, sp_ref, arg, max_members) };
     }
-    let (kd, isnull) = unsafe {
-        eval_expr(&mut *st.key.cast::<sift_pg_sys::pg::ExprState>(), &mut *cm.ec.cast::<sift_abi::PgExprContext>())
-    }?;
+    let (kd, isnull) = unsafe { eval_expr(&mut *st.key.cast::<sift_pg_sys::pg::ExprState>(), cm.context()?) }?;
     if isnull {
         return Ok(None);
     }

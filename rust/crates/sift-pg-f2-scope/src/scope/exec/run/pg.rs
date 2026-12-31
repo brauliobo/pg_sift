@@ -131,30 +131,56 @@ pub unsafe fn tlist_varattno(tlist: &PgList, idx: i32) -> i32 {
 }
 
 #[derive(Debug)]
-pub struct CssMeta {
+pub struct CssMeta<'a> {
     pub nps: i32,
     pub nexprs: i32,
-    pub ps_list: *const c_void,
-    pub expr_list: *const c_void,
-    pub tlist: *const c_void,
-    pub ec: *mut c_void,
-    pub snap: *mut sift_abi::HostSnap,
-    pub ps: *mut c_void,
+    pub ps_list: Option<&'a PgList>,
+    pub expr_list: Option<&'a PgList>,
+    pub tlist: Option<&'a PgList>,
+    pub ec: Option<&'a PgExprContext>,
+    pub snap: Option<&'a sift_abi::HostSnap>,
+    ps: *mut PlanState,
+}
+
+impl CssMeta<'_> {
+    pub fn context(&self) -> Result<&PgExprContext, SiftError> {
+        self.ec.ok_or_else(|| SiftError::invariant("missing scope expression context"))
+    }
+
+    pub unsafe fn child(&mut self, idx: i32) -> Option<&mut PlanState> {
+        if !(0..self.nps).contains(&idx) {
+            return None;
+        }
+        let list = self.ps_list?;
+        let child = unsafe { list_nth(list.as_ptr().cast(), idx) };
+        unsafe { child.cast::<PlanState>().as_mut() }
+    }
+
+    pub unsafe fn eval(&mut self, idx: i32) -> Result<(Datum, bool, u32), SiftError> {
+        let list = self
+            .expr_list
+            .filter(|_| (0..self.nexprs).contains(&idx))
+            .ok_or_else(|| SiftError::invariant("missing scope expression"))?;
+        let node = unsafe { list_nth(list.as_ptr().cast(), idx) };
+        let expr = unsafe { node.cast::<sift_abi::PgNode>().as_ref() }
+            .ok_or_else(|| SiftError::invariant("missing scope expression node"))?;
+        unsafe { init_and_eval_expr(self.ps.as_mut(), expr, self.ec) }
+    }
 }
 
 #[inline]
-pub unsafe fn css_meta(css: &PgCustomScanState) -> CssMeta {
+pub unsafe fn css_meta(css: &PgCustomScanState) -> CssMeta<'_> {
     let meta = unsafe { leaf::custom_scan::Spec::new(ptr::from_ref(css).cast_mut().cast()).query() };
     let leaf::custom_scan::Spec { arg1: ps_list, arg2: expr_list, arg3: tlist, arg4: ec, arg5: snap, arg6: ps, .. } =
         meta;
     CssMeta {
         nps: meta.index0,
         nexprs: meta.index1,
-        ps_list: ps_list.cast(),
-        expr_list: expr_list.cast(),
-        tlist: tlist.cast(),
-        ec: ec.cast(),
-        snap: snap.cast(),
+        ps_list: unsafe { ps_list.cast::<PgList>().as_ref() },
+        expr_list: unsafe { expr_list.cast::<PgList>().as_ref() },
+        tlist: unsafe { tlist.cast::<PgList>().as_ref() },
+        ec: unsafe { ec.cast::<PgExprContext>().as_ref() },
+        snap: unsafe { snap.cast::<sift_abi::HostSnap>().as_ref() },
         ps: ps.cast(),
     }
 }
@@ -220,13 +246,13 @@ pub unsafe fn slot_col(slot: &mut HostSlot, attno: i32) -> Result<(Datum, bool, 
 
 unsafe fn eval_in_plan(
     es: &mut ExprState,
-    ec: Option<&mut PgExprContext>,
+    ec: Option<&PgExprContext>,
     ps: Option<&mut PlanState>,
 ) -> Result<(Datum, bool), SiftError> {
     let value = call_host_init(
         leaf::custom_scan::ExecEvalExprSwitchContext {
             arg0: ptr::from_mut(es).cast(),
-            arg1: ec.map_or(ptr::null_mut(), |e| ptr::from_mut(e).cast()),
+            arg1: ec.map_or(ptr::null_mut(), |e| e.as_ptr().cast()),
             arg2: ps.map_or(ptr::null_mut(), |p| ptr::from_mut(p).cast()),
             ..Default::default()
         },
@@ -235,7 +261,7 @@ unsafe fn eval_in_plan(
     Ok((value.value0 as Datum, value.flag0))
 }
 
-pub unsafe fn eval_expr(es: &mut ExprState, ec: &mut PgExprContext) -> Result<(Datum, bool), SiftError> {
+pub unsafe fn eval_expr(es: &mut ExprState, ec: &PgExprContext) -> Result<(Datum, bool), SiftError> {
     unsafe { eval_in_plan(es, Some(ec), None) }
 }
 
@@ -251,7 +277,7 @@ pub unsafe fn init_expr(ps: Option<&mut PlanState>, expr: &sift_abi::PgNode) -> 
 pub unsafe fn init_and_eval_expr(
     mut ps: Option<&mut PlanState>,
     expr: &sift_abi::PgNode,
-    ec: Option<&mut PgExprContext>,
+    ec: Option<&PgExprContext>,
 ) -> Result<(Datum, bool, u32), SiftError> {
     let (es, oid) = unsafe { init_expr(ps.as_deref_mut(), expr) }?;
     let state =

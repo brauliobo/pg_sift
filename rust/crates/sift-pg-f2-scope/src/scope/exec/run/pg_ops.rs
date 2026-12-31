@@ -117,10 +117,10 @@ impl BtreeCursor {
     pub unsafe fn eval(
         &mut self,
         use_slot: bool,
-        ec: &mut PgExprContext,
+        ec: &PgExprContext,
         es: &mut ExprState,
     ) -> Result<(Datum, bool), SiftError> {
-        unsafe { btree_cursor_eval(&mut self.raw, use_slot, ptr::from_mut(ec).cast(), ptr::from_mut(es).cast()) }
+        unsafe { btree_cursor_eval(&mut self.raw, use_slot, ec.as_ptr().cast(), ptr::from_mut(es).cast()) }
     }
 }
 
@@ -182,7 +182,7 @@ pub unsafe fn scope_open_summary<'a>(
             summary: None,
             summary_gen: sp.summary_gen,
             ord: sp.ord,
-            snap: snap_p,
+            snap,
             excl_col: sp.excl_col,
             keys,
             key_map,

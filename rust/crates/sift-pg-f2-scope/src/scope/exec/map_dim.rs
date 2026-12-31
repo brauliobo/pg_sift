@@ -103,7 +103,7 @@ pub(super) unsafe fn resolve_array_dist_members(
             true,
             None,
             st.km.cast::<CSiftKeyMap>().as_mut(),
-            cm.ec.cast::<sift_abi::PgExprContext>().as_mut(),
+            cm.ec,
             0,
         )
     })?

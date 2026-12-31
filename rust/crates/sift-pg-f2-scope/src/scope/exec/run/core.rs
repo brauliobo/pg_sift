@@ -5,8 +5,8 @@ use crate::f2::scope::common::{Datum, Oid, check_interrupts_rs};
 use crate::scope::exec::run::abi::{CSiftScopeDimExec, SDFLT_IN_SET, SIFT_L2_HAS_TOPK, SIFT_L2_TOPK_PARTIAL};
 pub(crate) use crate::scope::exec::run::pg::PfreeGuard;
 use crate::scope::exec::run::pg::{
-    child_next, css_meta, deconstruct_array_raw, eval_expr, init_and_eval_expr, list_nth, pg_alloc, scope_dict_count,
-    scope_dict_find, scope_dict_get_raw, scope_l2_find, scube_free, sift_f2e_pg_varlena_bytes, slot_col,
+    child_next, deconstruct_array_raw, eval_expr, pg_alloc, scope_dict_count, scope_dict_find, scope_dict_get_raw,
+    scope_l2_find, scube_free, sift_f2e_pg_varlena_bytes, slot_col,
 };
 pub use crate::scope::exec::run::window::*;
 use crate::scope::exec::views::SpecView;
@@ -19,7 +19,7 @@ use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
 use sift_abi::sorted::sort_dedup;
-use sift_abi::{HostRel, HostSnap, PgCustomScanState, PgExprContext, PgNode};
+use sift_abi::{HostRel, HostSnap};
 use sift_f2_agg::scope::exec::{subset_sorted_i64, topk_month_rows_above, topk_reach_max_req};
 use sift_f2_cube::shape::scope_month_of;
 use sift_host::SiftError;
@@ -29,7 +29,7 @@ use sift_pg_base::pg::exprs::in_parallel_mode;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{LockMode, OpenRel, RegisteredSnap, RelFields, guard};
 use sift_pg_f2_storage::storage::leaf::custom_scan::{agg_route_keys, scope_legs};
-use sift_pg_sys::pg::{ExprState, PlanState};
+use sift_pg_sys::pg::ExprState;
 
 struct UnionProbeGuard(CSiftScopeUnionProbe);
 impl Drop for UnionProbeGuard {
@@ -72,16 +72,14 @@ pub unsafe fn scope_key_datum(typid: Oid, km: Option<&mut CSiftKeyMap>, code: i6
 }
 
 unsafe fn prepare_set(
-    ps: Option<&mut PlanState>,
-    expr: &mut PgNode,
-    ec: &mut PgExprContext,
+    arr: Datum,
+    isnull: bool,
     sc: &ScopeHandle,
     funcid: Oid,
     collid: Oid,
     set: &mut SiftScopeDimSetC,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (arr, isnull, _) = init_and_eval_expr(ps, expr, Some(ec))?;
         set.has_null = isnull;
         if isnull {
             return Ok(());
@@ -171,29 +169,18 @@ unsafe fn prepare_set(
 }
 
 pub unsafe fn dim_sets_prepare(
-    css: &mut PgCustomScanState,
+    cm: &mut super::pg::CssMeta<'_>,
     sp: &CScopeSpec,
     sc: &ScopeHandle,
     dx: &mut CSiftScopeDimExec,
 ) -> Result<(), SiftError> {
-    let cm = unsafe { css_meta(css) };
     let layout = unsafe { crate::scope::exec::run::abi::scope_input_layout(sp, -1, cm.nexprs) };
     for (f, flt) in SpecView::new(sp).dim_filters().iter().enumerate() {
         if flt.op == SDFLT_IN_SET {
             let idx = flt.ival as i32;
-            let expr = unsafe { list_nth(cm.expr_list.cast(), layout.expr_dim_sets.0 + idx) };
+            let (arr, isnull, _) = unsafe { cm.eval(layout.expr_dim_sets.0 + idx) }?;
             let fe = unsafe { &mut *dx.filters.add(f) };
-            unsafe {
-                prepare_set(
-                    cm.ps.cast::<PlanState>().as_mut(),
-                    &mut *expr.cast::<PgNode>(),
-                    &mut *cm.ec.cast::<PgExprContext>(),
-                    sc,
-                    flt.funcid,
-                    flt.collid,
-                    &mut fe.set,
-                )?;
-            }
+            unsafe { prepare_set(arr, isnull, sc, flt.funcid, flt.collid, &mut fe.set)? };
         }
     }
     Ok(())
@@ -322,7 +309,7 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
 }
 
 pub unsafe fn verify_member_cover(
-    css: &mut PgCustomScanState,
+    cm: &mut super::pg::CssMeta<'_>,
     sp: &CScopeSpec,
     sc: &ScopeHandle,
     codes: Option<KeyCodes<'_>>,
@@ -340,7 +327,7 @@ pub unsafe fn verify_member_cover(
             return Ok(false);
         }
         let owner_ref: &HostRel = sc.summary().map_or(&*sc.rel(), |s| &*s.as_ptr());
-        let (cm, snap) = (css_meta(css), sc.snap());
+        let snap = sc.snap();
         let load_live = |fallback: &mut Option<&'static CStr>| -> Result<Option<Vec<i64>>, SiftError> {
             let live = sc.live_members(codes, keys[0])?;
             if live.is_none() {
@@ -375,7 +362,7 @@ pub unsafe fn verify_member_cover(
                 &mut pr.0,
                 live.as_ptr(),
                 live.len() as i32,
-                cm.ec.cast(),
+                cm.ec.map_or(ptr::null_mut(), |cx| cx.as_ptr().cast()),
                 snap,
             );
             if !ok {
@@ -393,7 +380,7 @@ pub unsafe fn verify_member_cover(
                 *fallback = Some(c"missing member filter expression");
                 return Ok(false);
             };
-            let (d, isnull) = eval_expr(cover_es, &mut *cm.ec.cast::<PgExprContext>())?;
+            let (d, isnull) = eval_expr(cover_es, cm.context()?)?;
             if isnull {
                 *fallback = Some(c"member filter is NULL");
             } else {
@@ -420,7 +407,7 @@ pub unsafe fn verify_member_cover(
                 ok = true;
             } else {
                 let layout = crate::scope::exec::run::abi::scope_input_layout(sp, cm.nps, -1);
-                let ps = &mut *list_nth(cm.ps_list.cast(), layout.ps_member_rel).cast::<PlanState>();
+                let ps = cm.child(layout.ps_member_rel).ok_or_else(|| SiftError::invariant("missing member plan"))?;
                 let mut seen = vec![0u8; live.len().div_ceil(8)];
                 let mut nseen = 0usize;
                 let mut bad = false;
@@ -484,13 +471,13 @@ unsafe fn fetch_live_key_members(
     base: &HostRel,
     owner: &HostRel,
     sp: &CScopeSpec,
-    snap: Option<&mut HostSnap>,
+    snap: Option<&HostSnap>,
     km: Option<&mut CSiftKeyMap>,
     key: i64,
 ) -> Result<Option<(PfreeGuard<i64>, i32)>, SiftError> {
     let base_p = ptr::from_ref(base).cast_mut().cast();
     let owner_p = ptr::from_ref(owner).cast_mut().cast();
-    let snap_p = snap.map_or(ptr::null_mut(), ptr::from_mut);
+    let snap_p = snap.map_or(ptr::null_mut(), HostSnap::as_ptr);
     let km_p = km.map_or(ptr::null_mut(), |k| ptr::from_mut(k).cast());
     unsafe {
         Ok(f2s_pg_live_key_members(base_p, owner_p, sp.is_table, sp.ord, snap_p, km_p, key)?
