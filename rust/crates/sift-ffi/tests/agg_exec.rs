@@ -2,6 +2,9 @@
 mod no_server;
 
 mod common;
+#[cfg(feature = "host-pg")]
+#[path = "common/no_files.rs"]
+mod no_files;
 
 use core::ffi::c_void;
 use core::ptr;
