@@ -1,3 +1,4 @@
+use crate::group::table_mem::{TableBuf, TableMem};
 use crate::par::group::{CSiftParGroup, CSiftParGroupHooks, GroupFold, fail_mem};
 use crate::par::group_key::{CSiftParGroupRow, CSiftParGroupSpec, CSiftStrRef, float_sum_nan_rule, pgk_put};
 use crate::par::radix_out::SIFT_RADIX_PARTS;
@@ -8,43 +9,178 @@ use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::acc::Acc;
 use sift_abi::agg::SIFT_STR_NULL;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 pub const DICT_FAST_MAX_N: u32 = 65_536;
 pub const DICT_SLOTS: usize = 4;
+/// Immutable reference to a partition dictionary that lives for the whole parallel run.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ParDictRef {
+    n: u32,
+    off: *const u32,
+    bytes: *const u8,
+}
+// SAFETY: zero is an empty dictionary reference, only read once an active slot holds a valid one.
+unsafe impl FromZeros for ParDictRef {}
+impl ParDictRef {
+    /// # Safety
+    /// `off` has `n + 1` offsets into `bytes`, and both remain valid and immutable for the parallel run.
+    pub(crate) const unsafe fn new(n: u32, off: *const u32, bytes: *const u8) -> Self {
+        Self { n, off, bytes }
+    }
+    #[inline]
+    const fn slots(self) -> usize {
+        self.n as usize + 1
+    }
+    #[inline]
+    fn str_ref(self, code: usize) -> CSiftStrRef {
+        if code >= self.n as usize {
+            CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL }
+        } else {
+            // SAFETY: `new` was promised `n + 1` valid offsets into `bytes`.
+            unsafe {
+                let offs = opt_slice(self.off, self.n as usize + 1);
+                let (s0, s1) = (offs[code], offs[code + 1]);
+                CSiftStrRef { p: self.bytes.add(s0 as usize), len: s1 - s0 }
+            }
+        }
+    }
+}
 #[derive(Copy, Clone, Debug)]
 pub struct DictBatchHint {
-    pub dict_n: u32,
-    pub dict_off: *const u32,
-    pub dict_bytes: *const u8,
-    pub n: u32,
-    pub active: *const u64,
-    pub dcode: *const u32,
-    pub key_isnull: *const u8,
-    pub fvals: *const f64,
-    pub f_isnull: *const u8,
-    pub has_fsum: bool,
+    dict: ParDictRef,
+    n: u32,
+    active: *const u64,
+    dcode: *const u32,
+    key_isnull: *const u8,
+    fvals: *const f64,
+    f_isnull: *const u8,
+    has_fsum: bool,
+}
+struct DictBatchSlices<'a> {
+    dn: usize,
+    active: &'a [u64],
+    dcode: &'a [u32],
+    key_isnull: Option<&'a [u8]>,
+    fvals: &'a [f64],
+    f_isnull: Option<&'a [u8]>,
+}
+impl DictBatchSlices<'_> {
+    #[inline]
+    fn row_dict_idx(&self, r: usize) -> usize {
+        if self.key_isnull.is_some_and(|kn| kn[r] != 0) { self.dn } else { (self.dcode[r] as usize).min(self.dn) }
+    }
+}
+impl DictBatchHint {
+    /// # Safety
+    /// `active` has `n.div_ceil(64)` words, `dcode` has `n` entries, and `key_isnull` is null or has `n` bytes;
+    /// all remain valid for the duration of the batch fold.
+    pub(crate) const unsafe fn new(
+        dict: ParDictRef,
+        n: u32,
+        active: *const u64,
+        dcode: *const u32,
+        key_isnull: *const u8,
+    ) -> Self {
+        Self { dict, n, active, dcode, key_isnull, fvals: ptr::null(), f_isnull: ptr::null(), has_fsum: false }
+    }
+    /// # Safety
+    /// `fvals` has `self.n` entries and `f_isnull` is null or has `self.n` bytes for the duration of the batch fold.
+    pub(crate) const unsafe fn with_fsum(mut self, fvals: *const f64, f_isnull: *const u8) -> Self {
+        self.fvals = fvals;
+        self.f_isnull = f_isnull;
+        self.has_fsum = true;
+        self
+    }
+    #[inline]
+    fn slices(&self) -> DictBatchSlices<'_> {
+        let n = self.n as usize;
+        // SAFETY: `new` and `with_fsum` were promised valid slices for the duration of the batch fold.
+        unsafe {
+            DictBatchSlices {
+                dn: self.dict.n as usize,
+                active: opt_slice(self.active, n.div_ceil(64)),
+                dcode: opt_slice(self.dcode, n),
+                key_isnull: (!self.key_isnull.is_null()).then(|| opt_slice(self.key_isnull, n)),
+                fvals: if self.has_fsum { opt_slice(self.fvals, n) } else { &[] },
+                f_isnull: (self.has_fsum && !self.f_isnull.is_null()).then(|| opt_slice(self.f_isnull, n)),
+            }
+        }
+    }
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct DictAcc {
-    pub dict_n: u32,
-    pub has_fsum: bool,
-    pub active: bool,
-    pub dict_off: *const u32,
-    pub dict_bytes: *const u8,
-    pub cnt: *mut u64,
-    pub fcnt: *mut u64,
-    pub fsum: *mut f64,
-    pub fexact: *mut Acc,
+#[derive(Debug)]
+struct DictAcc {
+    dict: ParDictRef,
+    has_fsum: bool,
+    active: bool,
+    cnt: TableBuf<u64>,
+    fcnt: TableBuf<u64>,
+    fsum: TableBuf<f64>,
+    fexact: TableBuf<Acc>,
+}
+// SAFETY: zero is an inactive slot with empty buffers.
+unsafe impl FromZeros for DictAcc {}
+impl DictAcc {
+    fn open(mem: TableMem, dict: ParDictRef, has_fsum: bool) -> Option<Self> {
+        let slots = dict.slots();
+        let cnt = TableBuf::zeroed(mem, slots)?;
+        let (fcnt, fsum) = if has_fsum {
+            (TableBuf::zeroed(mem, slots)?, TableBuf::zeroed(mem, slots)?)
+        } else {
+            (TableBuf::new(mem), TableBuf::new(mem))
+        };
+        Some(Self { dict, has_fsum, active: true, cnt, fcnt, fsum, fexact: TableBuf::new(mem) })
+    }
+    fn promote_fexact(&mut self, mem: TableMem) -> bool {
+        if !self.fexact.is_empty() {
+            return true;
+        }
+        let Some(mut fexact) = TableBuf::zeroed(mem, self.cnt.len()) else {
+            return false;
+        };
+        for ((&fc, &fs), dst) in self.fcnt.iter().zip(&*self.fsum).zip(&mut *fexact) {
+            if fc != 0 {
+                *dst = Acc::of_f64_sum(fs, fc as i64);
+            }
+        }
+        self.fexact = fexact;
+        true
+    }
+    #[inline]
+    fn fwords(&self, code: usize) -> Acc {
+        if !self.has_fsum {
+            Acc::default()
+        } else if !self.fexact.is_empty() {
+            self.fexact[code]
+        } else {
+            Acc::of_f64_sum(self.fsum[code], self.fcnt[code] as i64)
+        }
+    }
+    #[inline]
+    fn for_each_row(&self, mut f: impl FnMut(&CSiftParGroupRow) -> bool) -> bool {
+        for (code, &cnt) in self.cnt.iter().enumerate() {
+            if cnt == 0 {
+                continue;
+            }
+            let r = row_for_code(self.dict, code, cnt, self.has_fsum, self.fwords(code));
+            if !f(&r) {
+                return false;
+            }
+        }
+        true
+    }
 }
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Debug)]
 pub struct DictWorker {
-    pub n_active: u8,
-    pub mixed: bool,
-    pub slots: [DictAcc; DICT_SLOTS],
+    n_active: u8,
+    mixed: bool,
+    slots: [DictAcc; DICT_SLOTS],
 }
+// SAFETY: zero is a worker with no active slots.
+unsafe impl FromZeros for DictWorker {}
 thread_local! {
     static DICT_HINT: Cell<Option<DictBatchHint>> = const { Cell::new(None) };
 }
@@ -56,96 +192,27 @@ pub fn set_dict_batch_hint(hint: DictBatchHint) {
 pub fn take_dict_batch_hint() -> Option<DictBatchHint> {
     DICT_HINT.with(|c| c.replace(None))
 }
-fn promote_fexact(w: &mut GroupFold, slot_idx: usize, slots: usize) -> bool {
-    unsafe {
-        if !w.dict.slots[slot_idx].fexact.is_null() {
-            return true;
-        }
-        let a = &mut *w.state;
-        let ptr = a.alloc(slots * 32, 8, true).cast::<Acc>();
-        if ptr.is_null() {
-            return false;
-        }
-        let acc = &mut w.dict.slots[slot_idx];
-        let (fcnts, fsums, fexacts) =
-            (opt_slice(acc.fcnt, slots), opt_slice(acc.fsum, slots), opt_slice_mut(ptr, slots));
-        for i in 0..slots {
-            if fcnts[i] != 0 {
-                fexacts[i] = Acc::of_f64_sum(fsums[i], fcnts[i] as i64);
-            }
-        }
-        acc.fexact = ptr;
-        true
+fn row_for_code(dict: ParDictRef, code: usize, count: u64, has_fsum: bool, fsum: Acc) -> CSiftParGroupRow {
+    let mut r: CSiftParGroupRow = FromZeros::new_zeroed();
+    r.count = count;
+    r.str_vals[0] = dict.str_ref(code);
+    if has_fsum {
+        r.sum[..4].copy_from_slice(&fsum.words());
     }
-}
-unsafe fn row_for_code(
-    dict_n: usize,
-    dict_off: *const u32,
-    dict_bytes: *const u8,
-    code: usize,
-    count: u64,
-    has_fsum: bool,
-    fsum: Acc,
-) -> CSiftParGroupRow {
-    unsafe {
-        let mut r: CSiftParGroupRow = FromZeros::new_zeroed();
-        r.count = count;
-        if code == dict_n {
-            r.str_vals[0] = CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL };
-        } else {
-            let (s0, s1) = (*dict_off.add(code), *dict_off.add(code + 1));
-            r.str_vals[0] = CSiftStrRef { p: dict_bytes.add(s0 as usize), len: s1 - s0 };
-        }
-        if has_fsum {
-            r.sum[..4].copy_from_slice(&fsum.words());
-        }
-        r
-    }
+    r
 }
 #[inline]
-fn dict_acc_fwords(acc: &DictAcc, code: usize) -> Acc {
-    unsafe {
-        if !acc.has_fsum {
-            Acc::default()
-        } else if !acc.fexact.is_null() {
-            *acc.fexact.add(code)
-        } else {
-            Acc::of_f64_sum(*acc.fsum.add(code), *acc.fcnt.add(code) as i64)
-        }
-    }
-}
-#[inline]
-fn for_each_acc_row(acc: &DictAcc, mut f: impl FnMut(&CSiftParGroupRow) -> bool) -> bool {
-    unsafe {
-        let dn = acc.dict_n as usize;
-        let (slots, has_fsum) = (dn + 1, acc.has_fsum);
-        for (code, &cnt) in sift_pg_base::guard::opt_slice(acc.cnt, slots).iter().enumerate() {
-            if cnt == 0 {
-                continue;
-            }
-            let fsum = dict_acc_fwords(acc, code);
-            let r = row_for_code(dn, acc.dict_off, acc.dict_bytes, code, cnt, has_fsum, fsum);
-            if !f(&r) {
-                return false;
-            }
-        }
-        true
-    }
-}
-#[inline]
-fn collect_matching_accs(folds: &[GroupFold], u: &UniqueDict, accs: &mut [*const DictAcc; 256]) -> (usize, bool) {
+fn collect_matching_accs<'a>(
+    folds: &'a [GroupFold],
+    u: &UniqueDict,
+    accs: &mut [Option<&'a DictAcc>; 256],
+) -> (usize, bool) {
     let (mut nact_w, mut any_exact) = (0usize, false);
     for wt in folds {
-        for si in 0..usize::from(wt.dict.n_active) {
-            let acc = &wt.dict.slots[si];
-            if acc.active
-                && acc.dict_off == u.dict_off
-                && acc.dict_bytes == u.dict_bytes
-                && acc.dict_n == u.dict_n
-                && nact_w < accs.len()
-            {
-                accs[nact_w] = acc;
-                any_exact |= !acc.fexact.is_null();
+        for acc in &wt.dict.slots[..usize::from(wt.dict.n_active)] {
+            if acc.active && acc.dict == u.dict && nact_w < accs.len() {
+                accs[nact_w] = Some(acc);
+                any_exact |= !acc.fexact.is_empty();
                 nact_w += 1;
                 break;
             }
@@ -153,20 +220,16 @@ fn collect_matching_accs(folds: &[GroupFold], u: &UniqueDict, accs: &mut [*const
     }
     (nact_w, any_exact)
 }
-#[inline]
-fn row_dict_idx(dh: &DictBatchHint, has_knull: bool, r: usize, dn: usize) -> usize {
-    unsafe { if has_knull && *dh.key_isnull.add(r) != 0 { dn } else { ((*dh.dcode.add(r)) as usize).min(dn) } }
-}
 pub unsafe fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupFold, err: *mut CSiftErr) -> bool {
     let n_act = usize::from(w.dict.n_active);
     for si in 0..n_act {
-        let acc = w.dict.slots[si];
-        if !acc.active {
+        if !w.dict.slots[si].active {
             continue;
         }
-        let ok = unsafe { for_each_acc_row(&acc, |r| pgk_put(&w.local.layout, sp, &mut w.pa, true, r)) };
+        let (layout, pa) = (&w.local.layout, &mut w.pa);
+        let ok = w.dict.slots[si].for_each_row(|r| unsafe { pgk_put(layout, sp, pa, true, r) });
         if !ok {
-            return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
+            return unsafe { fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch") };
         }
         w.dict.slots[si].active = false;
     }
@@ -176,398 +239,323 @@ pub unsafe fn spill_worker_dict(sp: &CSiftParGroupSpec, w: &mut GroupFold, err: 
     true
 }
 pub unsafe fn fold_dict_batch(g: &CSiftParGroup, w: &mut GroupFold, dh: &DictBatchHint, err: *mut CSiftErr) -> bool {
-    unsafe {
-        let dn = dh.dict_n as usize;
-        let slots = dn + 1;
-        let mut found_slot: Option<usize> = None;
-        if !w.dict.mixed {
-            let n_act = usize::from(w.dict.n_active);
-            for si in 0..n_act {
-                let acc = &w.dict.slots[si];
-                if acc.active
-                    && acc.dict_off == dh.dict_off
-                    && acc.dict_bytes == dh.dict_bytes
-                    && acc.dict_n == dh.dict_n
-                {
-                    found_slot = Some(si);
-                    break;
-                }
-            }
-            if found_slot.is_none() && n_act < DICT_SLOTS {
-                let a = &mut *w.state;
-                let need = slots * (if dh.has_fsum { 24 } else { 8 });
-                let free = a.cap.saturating_sub(a.used);
-                if need <= free / 3 {
-                    let cnt = a.alloc(slots * 8, 8, true).cast::<u64>();
-                    let fcnt = if dh.has_fsum && !cnt.is_null() {
-                        a.alloc(slots * 8, 8, true).cast::<u64>()
-                    } else {
-                        ptr::null_mut()
-                    };
-                    let fsum = if dh.has_fsum && !fcnt.is_null() {
-                        a.alloc(slots * 8, 8, true).cast::<f64>()
-                    } else {
-                        ptr::null_mut()
-                    };
-                    if !cnt.is_null() && (!dh.has_fsum || (!fcnt.is_null() && !fsum.is_null())) {
-                        w.dict.slots[n_act] = DictAcc {
-                            dict_n: dh.dict_n,
-                            has_fsum: dh.has_fsum,
-                            active: true,
-                            dict_off: dh.dict_off,
-                            dict_bytes: dh.dict_bytes,
-                            cnt,
-                            fcnt,
-                            fsum,
-                            fexact: ptr::null_mut(),
-                        };
-                        w.dict.n_active = (n_act + 1) as u8;
-                        found_slot = Some(n_act);
-                    }
-                }
+    let dn = dh.dict.n as usize;
+    let slots = dh.dict.slots();
+    let mut found_slot: Option<usize> = None;
+    if !w.dict.mixed {
+        let n_act = usize::from(w.dict.n_active);
+        for (si, acc) in w.dict.slots[..n_act].iter().enumerate() {
+            if acc.active && acc.dict == dh.dict {
+                found_slot = Some(si);
+                break;
             }
         }
-        if let Some(si) = found_slot {
-            let nw = (dh.n as usize).div_ceil(64);
-            let n_rows = dh.n as usize;
-            let active = opt_slice(dh.active, nw);
-            let nan = float_sum_nan_rule((g.sp.avg_sums & 1) != 0);
-            let has_knull = !dh.key_isnull.is_null();
-            let has_fnull = !dh.f_isnull.is_null();
-            let cnt_p = w.dict.slots[si].cnt;
-            let fcnt_p = w.dict.slots[si].fcnt;
-            let fsum_p = w.dict.slots[si].fsum;
-            let cnt_s = opt_slice_mut(cnt_p, slots);
-            if !dh.has_fsum {
-                for (wi, &word) in active.iter().enumerate() {
-                    let (mut bits, base) = (word, wi * 64);
-                    while bits != 0 {
-                        let r = base + bits.trailing_zeros() as usize;
-                        bits &= bits - 1;
-                        cnt_s[row_dict_idx(dh, has_knull, r, dn)] += 1;
-                    }
-                }
-                return true;
+        if found_slot.is_none() && n_act < DICT_SLOTS {
+            let need = slots * (if dh.has_fsum { 24 } else { 8 });
+            if need <= w.state_free() / 3
+                && let Some(mem) = w.state_mem()
+                && let Some(acc) = DictAcc::open(mem, dh.dict, dh.has_fsum)
+            {
+                w.dict.slots[n_act] = acc;
+                w.dict.n_active = (n_act + 1) as u8;
+                found_slot = Some(n_act);
             }
-            let fcnt_s = opt_slice_mut(fcnt_p, slots);
-            let fsum_s = opt_slice_mut(fsum_p, slots);
-            let all_active = if n_rows == 0 {
-                false
-            } else {
-                let (full, rem) = (n_rows / 64, n_rows & 63);
-                let tail_ok = rem == 0 || active[full] == ((1u64 << rem) - 1);
-                tail_ok && active[..full].iter().all(|&w| w == u64::MAX)
-            };
-            if all_active && w.dict.slots[si].fexact.is_null() {
-                let no_knull = !has_knull || opt_slice(dh.key_isnull, n_rows).iter().all(|&b| b == 0);
-                let no_fnull = !has_fnull || opt_slice(dh.f_isnull, n_rows).iter().all(|&b| b == 0);
-                if no_knull && no_fnull {
-                    let (dcodes, fvals) = (opt_slice(dh.dcode, n_rows), opt_slice(dh.fvals, n_rows));
-                    let mut fallback_r: Option<usize> = None;
-                    for r in 0..n_rows {
-                        let idx = (dcodes[r] as usize).min(dn);
-                        let v = fvals[r];
-                        let next = fsum_s[idx] + v;
-                        if v.is_finite() && next.is_finite() {
-                            cnt_s[idx] += 1;
-                            fsum_s[idx] = next;
-                            fcnt_s[idx] += 1;
-                        } else {
-                            fallback_r = Some(r);
-                            break;
-                        }
-                    }
-                    let Some(start_r) = fallback_r else {
-                        return true;
-                    };
-                    if !promote_fexact(w, si, slots) {
-                        if !spill_worker_dict(&g.sp, w, err) {
-                            return false;
-                        }
-                        g.radix.store(true, Ordering::Relaxed);
-                        return spill_dict_batch_from(g, w, dh, start_r / 64, start_r, err);
-                    }
-                    let fexact_s = opt_slice_mut(w.dict.slots[si].fexact, slots);
-                    for r in start_r..n_rows {
-                        let idx = (dcodes[r] as usize).min(dn);
-                        cnt_s[idx] += 1;
-                        let src = Acc::of_f64_sum(fvals[r], 1);
-                        fexact_s[idx].fsum_merge(&src, nan);
-                    }
-                    return true;
-                }
-            }
-            let f_isnulls = opt_slice(dh.f_isnull, n_rows);
-            let fvals = opt_slice(dh.fvals, n_rows);
+        }
+    }
+    let batch = dh.slices();
+    if let Some(si) = found_slot {
+        let n_rows = dh.n as usize;
+        let active = batch.active;
+        let nan = float_sum_nan_rule((g.sp.avg_sums & 1) != 0);
+        if !dh.has_fsum {
+            let cnt_s = &mut *w.dict.slots[si].cnt;
             for (wi, &word) in active.iter().enumerate() {
                 let (mut bits, base) = (word, wi * 64);
                 while bits != 0 {
                     let r = base + bits.trailing_zeros() as usize;
                     bits &= bits - 1;
-                    let idx = row_dict_idx(dh, has_knull, r, dn);
-                    cnt_s[idx] += 1;
-                    if has_fnull && f_isnulls[r] != 0 {
-                        continue;
-                    }
-                    let v = fvals[r];
-                    if w.dict.slots[si].fexact.is_null() {
-                        let next = fsum_s[idx] + v;
-                        if v.is_finite() && next.is_finite() {
-                            fsum_s[idx] = next;
-                            fcnt_s[idx] += 1;
-                            continue;
-                        }
-                        if !promote_fexact(w, si, slots) {
-                            if !spill_worker_dict(&g.sp, w, err) {
-                                return false;
-                            }
-                            g.radix.store(true, Ordering::Relaxed);
-                            return spill_dict_batch_from(g, w, dh, wi, r, err);
-                        }
-                    }
-                    let src = Acc::of_f64_sum(v, 1);
-                    (*w.dict.slots[si].fexact.add(idx)).fsum_merge(&src, nan);
+                    cnt_s[batch.row_dict_idx(r)] += 1;
                 }
             }
             return true;
         }
-        if w.dict.n_active > 0 {
-            if !spill_worker_dict(&g.sp, w, err) {
-                return false;
+        let all_active = if n_rows == 0 {
+            false
+        } else {
+            let (full, rem) = (n_rows / 64, n_rows & 63);
+            let tail_ok = rem == 0 || active[full] == ((1u64 << rem) - 1);
+            tail_ok && active[..full].iter().all(|&word| word == u64::MAX)
+        };
+        if all_active && w.dict.slots[si].fexact.is_empty() {
+            let no_knull = batch.key_isnull.is_none_or(|s| s.iter().all(|&b| b == 0));
+            let no_fnull = batch.f_isnull.is_none_or(|s| s.iter().all(|&b| b == 0));
+            if no_knull && no_fnull {
+                let (dcodes, fvals) = (batch.dcode, batch.fvals);
+                let mut fallback_r: Option<usize> = None;
+                {
+                    let acc = &mut w.dict.slots[si];
+                    for r in 0..n_rows {
+                        let idx = (dcodes[r] as usize).min(dn);
+                        let v = fvals[r];
+                        let next = acc.fsum[idx] + v;
+                        if v.is_finite() && next.is_finite() {
+                            acc.cnt[idx] += 1;
+                            acc.fsum[idx] = next;
+                            acc.fcnt[idx] += 1;
+                        } else {
+                            fallback_r = Some(r);
+                            break;
+                        }
+                    }
+                }
+                let Some(start_r) = fallback_r else {
+                    return true;
+                };
+                let promoted = w.state_mem().is_some_and(|mem| w.dict.slots[si].promote_fexact(mem));
+                if !promoted {
+                    return unsafe { spill_and_fallback(g, w, dh, &batch, start_r / 64, start_r, err) };
+                }
+                let acc = &mut w.dict.slots[si];
+                for r in start_r..n_rows {
+                    let idx = (dcodes[r] as usize).min(dn);
+                    acc.cnt[idx] += 1;
+                    let src = Acc::of_f64_sum(fvals[r], 1);
+                    acc.fexact[idx].fsum_merge(&src, nan);
+                }
+                return true;
             }
-            g.radix.store(true, Ordering::Relaxed);
         }
-        w.dict.mixed = true;
-        w.radix = true;
-        g.radix.store(true, Ordering::Relaxed);
-        spill_dict_batch_from(g, w, dh, 0, 0, err)
+        let state_mem = w.state_mem();
+        for (wi, &word) in active.iter().enumerate() {
+            let (mut bits, base) = (word, wi * 64);
+            while bits != 0 {
+                let r = base + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                let idx = batch.row_dict_idx(r);
+                w.dict.slots[si].cnt[idx] += 1;
+                if batch.f_isnull.is_some_and(|s| s[r] != 0) {
+                    continue;
+                }
+                let v = batch.fvals[r];
+                if w.dict.slots[si].fexact.is_empty() {
+                    let acc = &mut w.dict.slots[si];
+                    let next = acc.fsum[idx] + v;
+                    if v.is_finite() && next.is_finite() {
+                        acc.fsum[idx] = next;
+                        acc.fcnt[idx] += 1;
+                        continue;
+                    }
+                    let promoted = state_mem.is_some_and(|mem| acc.promote_fexact(mem));
+                    if !promoted {
+                        return unsafe { spill_and_fallback(g, w, dh, &batch, wi, r, err) };
+                    }
+                }
+                let src = Acc::of_f64_sum(v, 1);
+                w.dict.slots[si].fexact[idx].fsum_merge(&src, nan);
+            }
+        }
+        return true;
     }
+    unsafe { spill_and_fallback(g, w, dh, &batch, 0, 0, err) }
+}
+unsafe fn spill_and_fallback(
+    g: &CSiftParGroup,
+    w: &mut GroupFold,
+    dh: &DictBatchHint,
+    batch: &DictBatchSlices<'_>,
+    start_wi: usize,
+    start_r: usize,
+    err: *mut CSiftErr,
+) -> bool {
+    if w.dict.n_active > 0 && !unsafe { spill_worker_dict(&g.sp, w, err) } {
+        return false;
+    }
+    w.dict.mixed = true;
+    w.radix = true;
+    g.radix.store(true, Ordering::Relaxed);
+    unsafe { spill_dict_batch_from(g, w, dh, batch, start_wi, start_r, err) }
 }
 unsafe fn spill_dict_batch_from(
     g: &CSiftParGroup,
     w: &mut GroupFold,
     dh: &DictBatchHint,
+    batch: &DictBatchSlices<'_>,
     start_wi: usize,
     start_r: usize,
     err: *mut CSiftErr,
 ) -> bool {
-    unsafe {
-        let dn = dh.dict_n as usize;
-        let nw = (dh.n as usize).div_ceil(64);
-        let active = crate::guard::opt_slice(dh.active, nw);
-        let has_knull = !dh.key_isnull.is_null();
-        let has_fnull = !dh.f_isnull.is_null();
-        for (wi, &word) in active.iter().enumerate().skip(start_wi) {
-            let (mut bits, base) = (word, wi * 64);
-            while bits != 0 {
-                let r = base + bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                if wi == start_wi && r < start_r {
-                    continue;
-                }
-                let code =
-                    if has_knull && *dh.key_isnull.add(r) != 0 { dn } else { ((*dh.dcode.add(r)) as usize).min(dn) };
-                let fsum = if !dh.has_fsum || (has_fnull && *dh.f_isnull.add(r) != 0) {
-                    Acc::default()
-                } else {
-                    Acc::of_f64_sum(*dh.fvals.add(r), 1)
+    for (wi, &word) in batch.active.iter().enumerate().skip(start_wi) {
+        let (mut bits, base) = (word, wi * 64);
+        while bits != 0 {
+            let r = base + bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            if wi == start_wi && r < start_r {
+                continue;
+            }
+            let code = batch.row_dict_idx(r);
+            let fsum = if !dh.has_fsum || batch.f_isnull.is_some_and(|s| s[r] != 0) {
+                Acc::default()
+            } else {
+                Acc::of_f64_sum(batch.fvals[r], 1)
+            };
+            let row = row_for_code(dh.dict, code, 1, dh.has_fsum, fsum);
+            if !unsafe { pgk_put(&w.local.layout, &g.sp, &mut w.raw, false, &row) } {
+                return unsafe {
+                    fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch")
                 };
-                let row = row_for_code(dn, dh.dict_off, dh.dict_bytes, code, 1, dh.has_fsum, fsum);
-                if !pgk_put(&w.local.layout, &g.sp, &mut w.raw, false, &row) {
-                    return fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch");
-                }
             }
         }
-        true
     }
+    true
 }
 pub unsafe fn seal_dict_fast(g: &mut CSiftParGroup, err: *mut CSiftErr) -> Result<bool, ()> {
-    unsafe {
-        let folds = g.folds.all_mut();
-        let mut any_dict = false;
-        let mut can_fast = g.sp.topk == 0;
-        for wt in &*folds {
-            if wt.dict.mixed || wt.local.len() > 0 {
+    let folds = g.folds.all_mut();
+    let mut any_dict = false;
+    let mut can_fast = g.sp.topk == 0;
+    for wt in &*folds {
+        if wt.dict.mixed || wt.local.len() > 0 {
+            can_fast = false;
+        }
+        for p in 0..SIFT_RADIX_PARTS {
+            if wt.raw.records(p) > 0 || wt.pa.records(p) > 0 {
                 can_fast = false;
-            }
-            for p in 0..SIFT_RADIX_PARTS {
-                if wt.raw.records(p) > 0 || wt.pa.records(p) > 0 {
-                    can_fast = false;
-                    break;
-                }
-            }
-            if wt.dict.n_active > 0 {
-                any_dict = true;
+                break;
             }
         }
-        if !any_dict {
-            return Ok(false);
+        if wt.dict.n_active > 0 {
+            any_dict = true;
         }
-        if can_fast {
-            g.dict_fast.store(true, Ordering::Release);
-            return Ok(true);
-        }
-        for wt in folds {
-            if wt.dict.n_active > 0 && !spill_worker_dict(&g.sp, wt, err) {
-                return Err(());
-            }
-        }
-        g.radix.store(true, Ordering::Relaxed);
-        Ok(false)
     }
+    if !any_dict {
+        return Ok(false);
+    }
+    if can_fast {
+        g.dict_fast.store(true, Ordering::Release);
+        return Ok(true);
+    }
+    for wt in folds {
+        if wt.dict.n_active > 0 && !unsafe { spill_worker_dict(&g.sp, wt, err) } {
+            return Err(());
+        }
+    }
+    g.radix.store(true, Ordering::Relaxed);
+    Ok(false)
 }
 #[derive(Copy, Clone)]
 struct UniqueDict {
-    dict_n: u32,
-    dict_off: *const u32,
-    dict_bytes: *const u8,
+    dict: ParDictRef,
     has_fsum: bool,
 }
 fn collect_unique_dicts(folds: &[GroupFold]) -> ([UniqueDict; 16], usize) {
-    let mut out = [UniqueDict { dict_n: 0, dict_off: ptr::null(), dict_bytes: ptr::null(), has_fsum: false }; 16];
+    let mut out = [UniqueDict { dict: FromZeros::new_zeroed(), has_fsum: false }; 16];
     let mut nu = 0usize;
     for wt in folds {
-        for si in 0..usize::from(wt.dict.n_active) {
-            let acc = &wt.dict.slots[si];
+        for acc in &wt.dict.slots[..usize::from(wt.dict.n_active)] {
             if !acc.active {
                 continue;
             }
-            let exists = out[..nu]
-                .iter()
-                .any(|u| u.dict_off == acc.dict_off && u.dict_bytes == acc.dict_bytes && u.dict_n == acc.dict_n);
+            let exists = out[..nu].iter().any(|u| u.dict == acc.dict);
             if !exists && nu < out.len() {
-                out[nu] = UniqueDict {
-                    dict_n: acc.dict_n,
-                    dict_off: acc.dict_off,
-                    dict_bytes: acc.dict_bytes,
-                    has_fsum: acc.has_fsum,
-                };
+                out[nu] = UniqueDict { dict: acc.dict, has_fsum: acc.has_fsum };
                 nu += 1;
             }
         }
     }
     (out, nu)
 }
-pub unsafe fn dict_fast_records(folds: &[GroupFold]) -> u64 {
-    unsafe {
-        let (dicts, nu) = collect_unique_dicts(folds);
-        let mut total = 0u64;
-        for u in &dicts[..nu] {
-            let slots = u.dict_n as usize + 1;
-            let mut accs: [*const DictAcc; 256] = [ptr::null(); 256];
-            let (nact_w, _) = collect_matching_accs(folds, u, &mut accs);
-            for code in 0..slots {
-                let mut any = false;
-                for &ap in &accs[..nact_w] {
-                    if *(*ap).cnt.add(code) != 0 {
-                        any = true;
-                        break;
-                    }
-                }
-                total += u64::from(any);
-            }
+pub fn dict_fast_records(folds: &[GroupFold]) -> u64 {
+    let (dicts, nu) = collect_unique_dicts(folds);
+    let mut total = 0u64;
+    for u in &dicts[..nu] {
+        let slots = u.dict.slots();
+        let mut accs = [None; 256];
+        let (nact_w, _) = collect_matching_accs(folds, u, &mut accs);
+        for code in 0..slots {
+            let any = accs[..nact_w].iter().flatten().any(|acc| acc.cnt[code] != 0);
+            total += u64::from(any);
         }
-        total
     }
+    total
 }
 pub unsafe fn finish_dict_fast(sp: &CSiftParGroupSpec, hooks: &CSiftParGroupHooks, folds: &[GroupFold]) {
-    unsafe {
-        let Some(emit) = hooks.emit else {
-            return;
-        };
-        let (dicts, nu) = collect_unique_dicts(folds);
-        let nan = float_sum_nan_rule((sp.avg_sums & 1) != 0);
-        let mut row: CSiftParGroupRow = FromZeros::new_zeroed();
-        for u in &dicts[..nu] {
-            let mut accs: [*const DictAcc; 256] = [ptr::null(); 256];
-            let (nact_w, any_exact) = collect_matching_accs(folds, u, &mut accs);
-            if nact_w == 0 {
+    let Some(emit) = hooks.emit else {
+        return;
+    };
+    let (dicts, nu) = collect_unique_dicts(folds);
+    let nan = float_sum_nan_rule((sp.avg_sums & 1) != 0);
+    let mut row: CSiftParGroupRow = FromZeros::new_zeroed();
+    for u in &dicts[..nu] {
+        let mut accs = [None; 256];
+        let (nact_w, any_exact) = collect_matching_accs(folds, u, &mut accs);
+        if nact_w == 0 {
+            continue;
+        }
+        let slots = u.dict.slots();
+        for code in 0..slots {
+            let count: u64 = accs[..nact_w].iter().flatten().map(|acc| acc.cnt[code]).sum();
+            if count == 0 {
                 continue;
             }
-            let dn = u.dict_n as usize;
-            let slots = dn + 1;
-            for code in 0..slots {
-                let mut count = 0u64;
-                for &ap in &accs[..nact_w] {
-                    count += *(*ap).cnt.add(code);
+            let fsum = if !u.has_fsum {
+                Acc::default()
+            } else if !any_exact {
+                let (mut fcnt, mut fsum, mut ok) = (0u64, 0.0f64, true);
+                for acc in accs[..nact_w].iter().flatten() {
+                    let wc = acc.fcnt[code];
+                    if wc != 0 {
+                        let ws = acc.fsum[code];
+                        let next = fsum + ws;
+                        if !next.is_finite() {
+                            ok = false;
+                            break;
+                        }
+                        fsum = next;
+                        fcnt += wc;
+                    }
                 }
-                if count == 0 {
-                    continue;
-                }
-                let fsum = if !u.has_fsum {
-                    Acc::default()
-                } else if !any_exact {
-                    let (mut fcnt, mut fsum, mut ok) = (0u64, 0.0f64, true);
-                    for &ap in &accs[..nact_w] {
-                        let wc = *(*ap).fcnt.add(code);
+                if ok {
+                    Acc::of_f64_sum(fsum, fcnt as i64)
+                } else {
+                    let mut merged = Acc::default();
+                    for acc in accs[..nact_w].iter().flatten() {
+                        let wc = acc.fcnt[code];
                         if wc != 0 {
-                            let ws = *(*ap).fsum.add(code);
-                            let next = fsum + ws;
-                            if !next.is_finite() {
-                                ok = false;
-                                break;
-                            }
-                            fsum = next;
-                            fcnt += wc;
+                            let wsrc = Acc::of_f64_sum(acc.fsum[code], wc as i64);
+                            merged.fsum_merge(&wsrc, nan);
                         }
                     }
-                    if ok {
-                        Acc::of_f64_sum(fsum, fcnt as i64)
-                    } else {
-                        let mut acc = Acc::default();
-                        for &ap in &accs[..nact_w] {
-                            let wc = *(*ap).fcnt.add(code);
-                            if wc != 0 {
-                                let wsrc = Acc::of_f64_sum(*(*ap).fsum.add(code), wc as i64);
-                                acc.fsum_merge(&wsrc, nan);
-                            }
-                        }
-                        acc
-                    }
-                } else {
-                    let mut acc = Acc::default();
-                    for &ap in &accs[..nact_w] {
-                        let da = &*ap;
-                        let wsrc = if !da.fexact.is_null() {
-                            *da.fexact.add(code)
-                        } else {
-                            Acc::of_f64_sum(*da.fsum.add(code), *da.fcnt.add(code) as i64)
-                        };
-                        if wsrc.n != 0 {
-                            acc.fsum_merge(&wsrc, nan);
-                        }
-                    }
-                    acc
-                };
-                row.count = count;
-                if code == dn {
-                    row.str_vals[0] = CSiftStrRef { p: ptr::null(), len: SIFT_STR_NULL };
-                } else {
-                    let (s0, s1) = (*u.dict_off.add(code), *u.dict_off.add(code + 1));
-                    row.str_vals[0] = CSiftStrRef { p: u.dict_bytes.add(s0 as usize), len: s1 - s0 };
+                    merged
                 }
-                if u.has_fsum {
-                    row.sum[..4].copy_from_slice(&fsum.words());
+            } else {
+                let mut merged = Acc::default();
+                for acc in accs[..nact_w].iter().flatten() {
+                    let wsrc = acc.fwords(code);
+                    if wsrc.n != 0 {
+                        merged.fsum_merge(&wsrc, nan);
+                    }
                 }
-                emit(hooks.arg, 0, &row);
+                merged
+            };
+            row.count = count;
+            row.str_vals[0] = u.dict.str_ref(code);
+            if u.has_fsum {
+                row.sum[..4].copy_from_slice(&fsum.words());
             }
+            unsafe { emit(hooks.arg, 0, &row) };
         }
     }
 }
 pub unsafe fn drain_worker_dict(hooks: &CSiftParGroupHooks, wt: &GroupFold, t: c_int) {
-    unsafe {
-        let Some(emit) = hooks.emit else {
-            return;
-        };
-        for si in 0..usize::from(wt.dict.n_active) {
-            let acc = &wt.dict.slots[si];
-            if !acc.active {
-                continue;
-            }
-            for_each_acc_row(acc, |row| {
-                emit(hooks.arg, t, row);
-                true
-            });
+    let Some(emit) = hooks.emit else {
+        return;
+    };
+    for acc in &wt.dict.slots[..usize::from(wt.dict.n_active)] {
+        if !acc.active {
+            continue;
         }
+        acc.for_each_row(|row| {
+            unsafe { emit(hooks.arg, t, row) };
+            true
+        });
     }
 }

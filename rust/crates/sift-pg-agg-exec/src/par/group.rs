@@ -54,13 +54,28 @@ pub struct CSiftParGroupHooks {
 pub struct GroupFold {
     pub local: CompactTable,
     /// The arena of the thread for all that lives as long as the run.
-    pub state: *mut CSiftArena,
+    state: *mut CSiftArena,
     pub radix: bool,
     pub raw: RadixOut,
     pub pa: RadixOut,
     pub dict: DictWorker,
 }
 sift_pg_base::from_zeros!(GroupFold);
+impl GroupFold {
+    /// # Safety
+    /// `state` is this worker's arena, lives for the run, and is not reset while used.
+    pub(crate) const unsafe fn set_state(&mut self, state: *mut CSiftArena) {
+        self.state = state;
+    }
+    pub(crate) fn state_mem(&self) -> Option<TableMem> {
+        // SAFETY: `set_state` installs a live worker arena for the run.
+        (!self.state.is_null()).then(|| unsafe { TableMem::arena(self.state) })
+    }
+    pub(crate) fn state_free(&self) -> usize {
+        // SAFETY: `set_state` installs a live worker arena for the run.
+        unsafe { self.state.as_ref().map_or(0, |a| a.cap.saturating_sub(a.used)) }
+    }
+}
 #[repr(C, align(64))]
 #[derive(Debug)]
 pub struct GroupResult {
@@ -111,7 +126,7 @@ pub fn words_hash(k: &[u64], nk: usize, cnt_hi: bool) -> u64 {
     h
 }
 #[inline]
-pub fn fail_mem(err: *mut CSiftErr, msg: &'static core::ffi::CStr) -> bool {
+pub unsafe fn fail_mem(err: *mut CSiftErr, msg: &'static core::ffi::CStr) -> bool {
     unsafe { sift_err_fill(err.cast(), SIFT_ERR_WORK_MEM, 0, 0, msg.as_ptr()) };
     false
 }
@@ -161,7 +176,7 @@ unsafe fn batch_room(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatc
             || fail_mem(err, c"parallel aggregation: the arena of a thread has no room for a batch")
     }
 }
-fn scatter_words(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> bool {
+unsafe fn scatter_words(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> bool {
     unsafe {
         let nk = g.sp.nk as usize;
         let nsum = g.sp.nsum as usize;
@@ -193,7 +208,7 @@ fn scatter_words(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -
         true
     }
 }
-fn fold_batch(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> bool {
+unsafe fn fold_batch(g: &CSiftParGroup, w: &mut GroupFold, b: &CSiftParGroupBatch) -> bool {
     unsafe {
         let sp = &g.sp;
         if w.radix && sp.strs == 0 {

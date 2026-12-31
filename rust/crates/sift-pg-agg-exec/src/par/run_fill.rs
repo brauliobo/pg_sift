@@ -4,7 +4,7 @@ use crate::group::cmp::CSiftArena;
 use crate::host::{par_rows_array, par_serial, sift_rs_par_affine_holds};
 use crate::par::derive::{CColView, CParLoad, CSiftStrRef, par_fill_int_src, par_fill_str_src, par_str_at};
 use crate::par::distinct::CSiftParDistinctBatch;
-use crate::par::group_dict::{DICT_FAST_MAX_N, DictBatchHint, set_dict_batch_hint};
+use crate::par::group_dict::{DICT_FAST_MAX_N, DictBatchHint, ParDictRef, set_dict_batch_hint};
 use crate::par::rows::{CSiftParRowsBatch, SIFT_PAR_ROWS_MAX_KEYS};
 use crate::par::run::{CParShape, par_fill_count_arg, par_fill_sum_pair, par_load};
 use crate::par::tseries::{CSiftErr, CSiftParGroupBatch};
@@ -126,18 +126,12 @@ pub unsafe fn sift_rs_par_grp_fill(
                     && !dict.off.is_null()
                     && !dict.bytes.is_null()
                 {
-                    set_dict_batch_hint(DictBatchHint {
-                        dict_n: dict.n,
-                        dict_off: dict.off,
-                        dict_bytes: dict.bytes.cast::<u8>(),
-                        n: ld.n,
-                        active: ld.active,
-                        dcode: cv_key.dcode,
-                        key_isnull: cv_key.isnull,
-                        fvals,
-                        f_isnull,
-                        has_fsum,
-                    });
+                    let dict_ref = ParDictRef::new(dict.n, dict.off, dict.bytes.cast::<u8>());
+                    let mut hint = DictBatchHint::new(dict_ref, ld.n, ld.active, cv_key.dcode, cv_key.isnull);
+                    if has_fsum {
+                        hint = hint.with_fsum(fvals, f_isnull);
+                    }
+                    set_dict_batch_hint(hint);
                     *rows_out += u64::from(nact);
                     o.n = nact;
                     return true;

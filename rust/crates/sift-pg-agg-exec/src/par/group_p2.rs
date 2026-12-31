@@ -310,7 +310,7 @@ pub unsafe extern "C" fn sift_par_group_create(
                 return ptr::null_mut();
             }
             wt.local.layout = layout;
-            wt.state = state;
+            wt.set_state(state);
             wt.radix = high_card;
             wt.raw.init(state);
             wt.pa.init(state);
