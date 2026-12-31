@@ -161,7 +161,7 @@ unsafe fn prepare_one_dim_join(
             let mask = (cap - 1) as u32;
             je.n_out = n_out as i32;
             je.pk_mask = mask;
-            je.pk_keys = pg_alloc(cap * size_of::<i64>(), false)?.cast();
+            je.pk_keys = pg_alloc(cap * size_of::<i64>(), true)?.cast();
             je.pk_used = pg_alloc(cap, true)?;
             je.pk_vals = pg_alloc(cap * n_out * size_of::<Datum>(), true)?.cast();
             je.pk_nulls = pg_alloc(cap * n_out * size_of::<bool>(), true)?.cast();

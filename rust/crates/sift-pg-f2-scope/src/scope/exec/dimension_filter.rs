@@ -15,15 +15,6 @@ use sift_f2_agg::scope::merge_lookup::{
 use sift_f2_agg::two_scope::{DimFilterMatch, DimSetSpec, dim_set_match};
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
 #[derive(Copy, Clone, Debug, Default)]
-pub struct PkTableView {
-    pub n_out: i32,
-    pub pk_mask: u32,
-    pub pk_used: *const u8,
-    pub pk_keys: *const i64,
-    pub pk_vals: *const Datum,
-    pub pk_nulls: *const bool,
-}
-#[derive(Copy, Clone, Debug, Default)]
 pub struct DimGroupMeta {
     pub dim: i32,
     pub join: i32,
@@ -33,8 +24,8 @@ pub struct DimGroupMeta {
     pub null_val: Datum,
     pub null_isnull: bool,
 }
-/// Borrowed safe view over a `PkTableView` open-addressed hash table.
-struct PkTableBorrowed<'a> {
+/// The occupied slots, keys and projected columns for one join.
+pub(crate) struct PkTableView<'a> {
     n_out: usize,
     pk_mask: u32,
     used: &'a [u8],
@@ -43,12 +34,10 @@ struct PkTableBorrowed<'a> {
     nulls: &'a [bool],
 }
 
-impl<'a> PkTableBorrowed<'a> {
-    /// Borrows slices from a raw `PkTableView` if all pointers and dimensions are valid.
-    ///
+impl<'a> PkTableView<'a> {
     /// # Safety
     /// Non-null pointers in `v` must be valid for `(pk_mask + 1)` (or `* n_out`) entries for `'a`.
-    unsafe fn from_raw(v: &'a PkTableView) -> Option<Self> {
+    pub(crate) unsafe fn from_join(v: &'a crate::scope::exec::run::abi::CSiftScopeJoinExt) -> Option<Self> {
         if v.pk_used.is_null() || v.pk_keys.is_null() || v.pk_vals.is_null() || v.pk_nulls.is_null() || v.n_out <= 0 {
             return None;
         }
@@ -110,14 +99,14 @@ struct PreparedDimEmit<'a> {
     filters: Vec<ScopeDimFilterDesc>,
     fclause_info: Vec<(i64, bool)>,
     gmetas: Vec<DimGroupMeta>,
-    pk_views: Vec<Option<PkTableView>>,
+    pk_views: Vec<Option<PkTableView<'a>>>,
 }
 impl<'a> PreparedDimEmit<'a> {
     fn new(
         sp: &CScopeSpec,
         sc: &ScopeHandle,
         dx_ref: Option<&CSiftScopeDimExec>,
-        ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
+        ext: Option<&'a crate::scope::exec::run::abi::CSiftScopeDimExt>,
         info: &'a ScopeSpecInfo,
         aggs_desc: &[ScopeAggDesc],
         dim_slot: [i32; SIFT_SCOPE_DIMS_CAP],
@@ -142,14 +131,7 @@ impl<'a> PreparedDimEmit<'a> {
         let mut pk_views = Vec::with_capacity(ngd);
         for s in 0..ngd {
             let gm = unsafe { pg_scope_dim_group_meta(sp, sc, ext, s as i32) };
-            let pkv = if gm.join >= 0 {
-                ext.and_then(|e| {
-                    let v = unsafe { pg_scope_pk_table_view(e, gm.join) };
-                    (!v.pk_used.is_null() && !v.pk_keys.is_null()).then_some(v)
-                })
-            } else {
-                None
-            };
+            let pkv = if gm.join >= 0 { ext.and_then(|e| unsafe { pg_scope_pk_table_view(e, gm.join) }) } else { None };
             gmetas.push(gm);
             pk_views.push(pkv);
         }
@@ -158,10 +140,6 @@ impl<'a> PreparedDimEmit<'a> {
 }
 pub(crate) use crate::f2::scope::exec::run::execution::*;
 use crate::host::fmix64 as c_sift_fmix64;
-unsafe fn pk_lookup_view(v: &PkTableView, pk: i64, attr_idx: i32) -> Option<(Datum, bool)> {
-    // SAFETY: Caller guarantees `v` pointers are valid for its declared capacity.
-    unsafe { PkTableBorrowed::from_raw(v) }.and_then(|tbl| tbl.lookup(pk, attr_idx))
-}
 pub unsafe fn sift_f2_scope_ext_pk_lookup(
     ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     join_idx: i32,
@@ -172,8 +150,7 @@ pub unsafe fn sift_f2_scope_ext_pk_lookup(
         let Some(ext) = ext else {
             return None;
         };
-        let v = pg_scope_pk_table_view(ext, join_idx);
-        pk_lookup_view(&v, pk, attr_idx)
+        pg_scope_pk_table_view(ext, join_idx)?.lookup(pk, attr_idx)
     }
 }
 fn eval_one_dim_filter(
@@ -306,7 +283,7 @@ fn resolve_one_dim_group(
     ext: Option<&crate::scope::exec::run::abi::CSiftScopeDimExt>,
     s: i32,
     gm: &DimGroupMeta,
-    pk_view: Option<&PkTableView>,
+    pk_view: Option<&PkTableView<'_>>,
     keys: &[i64],
     dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
     rvals: &mut [Datum],
@@ -346,7 +323,7 @@ fn resolve_one_dim_group(
         let attr_idx = gm.attr - 2;
         let hit = if dv != SIFT_SCOPE_DIM_NULL {
             match pk_view {
-                Some(v) => unsafe { pk_lookup_view(v, dv, attr_idx) },
+                Some(v) => v.lookup(dv, attr_idx),
                 None => unsafe { sift_f2_scope_ext_pk_lookup(ext, gm.join, dv, attr_idx) },
             }
         } else {

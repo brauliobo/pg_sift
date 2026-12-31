@@ -82,16 +82,12 @@ pub(crate) fn pg_scope_date_utc_safe(grain: u32, bucket: i32) -> bool {
     unsafe { date_utc_bucket_safe(grain, bucket) }.unwrap_or(false)
 }
 
-pub(crate) unsafe fn pg_scope_pk_table_view(ext_p: &CSiftScopeDimExt, j: i32) -> PkTableView {
-    let je = unsafe { &*(ext_p).joins.add(j as usize) };
-    PkTableView {
-        n_out: je.n_out,
-        pk_mask: je.pk_mask,
-        pk_used: je.pk_used,
-        pk_keys: je.pk_keys,
-        pk_vals: je.pk_vals,
-        pk_nulls: je.pk_nulls,
+pub(crate) unsafe fn pg_scope_pk_table_view(ext_p: &CSiftScopeDimExt, j: i32) -> Option<PkTableView<'_>> {
+    let index = usize::try_from(j).ok()?;
+    if ext_p.joins.is_null() {
+        return None;
     }
+    unsafe { PkTableView::from_join(&*ext_p.joins.add(index)) }
 }
 
 pub(crate) unsafe fn pg_scope_dim_group_meta(
