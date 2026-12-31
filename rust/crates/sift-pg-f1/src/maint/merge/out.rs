@@ -14,12 +14,11 @@ use crate::maint::merge::exec::{
     DIR_ENTRY_LIMIT, PG_ERROR, SIFT_COL_CUT_MAX, SIFT_SB_PAGES, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS, SIFT_SEG_SCOPE,
     SIFT_SLICE_SLACK_PCT, SIFT_WRITE_SHARED, seg_set_xstamp,
 };
-use crate::maint::merge::orch::{begin_colw_with_fill, sift_rs_maint_out_full};
+use crate::maint::merge::orch::{begin_colw_with_fill, maint_out_full};
 use crate::maint::orch::{
     sift_rs_mw_add, sift_rs_mw_discard, sift_rs_mw_peak, sift_rs_mw_rows, sift_rs_mw_take, sift_rs_mw_written,
 };
 use crate::pagg::types::SiftCPaggSpecC;
-use crate::pg::mcxt::host_mcxt_delete;
 use crate::seg::SiftColSegmentC;
 use crate::seg::maint::decode_unit;
 use crate::seg::segment::Segment;
@@ -31,7 +30,7 @@ use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_fill, sift_rs_colw_set
 use crate::table::col::api::SiftColSchema;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
+use core::ptr::{self, NonNull};
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
 use sift_abi::format::SIFT_BOUND_BYTES;
@@ -39,28 +38,35 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f1_col::merge_plan::TidInputs;
 use sift_host::SiftError;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::{PgMcxtGuard, PgMemCtx};
 use sift_pg_core::sys::root::range::{SiftBound, sift_bound_pack};
 pub(crate) struct TidInRs {
-    pub(crate) seg: *mut SiftColSegmentC,
-    pub(crate) win: *mut c_void,
-    pub(crate) buf: *mut SiftColBatchC,
+    pub(crate) seg: Option<NonNull<SiftColSegmentC>>,
+    pub(crate) win: Option<NonNull<c_void>>,
+    pub(crate) buf: Option<NonNull<SiftColBatchC>>,
     pub(crate) next: u32,
     pub(crate) pos: u32,
     pub(crate) last: u32,
 }
-pub(crate) struct MergeOutRs {
-    pub(crate) index: *mut HostRel,
-    pub(crate) schema: *const SiftColSchema,
+impl Default for TidInRs {
+    fn default() -> Self {
+        Self { seg: None, win: None, buf: None, next: 0, pos: 0, last: u32::MAX }
+    }
+}
+pub(crate) struct MergeOutRs<'a> {
+    pub(crate) index: &'a HostRel,
+    pub(crate) schema: &'a SiftColSchema,
     pub(crate) policy: *const c_void,
-    pub(crate) pagg: *const SiftCPaggSpecC,
+    pub(crate) pagg: Option<&'a SiftCPaggSpecC>,
     pub(crate) format: c_int,
     pub(crate) parts: c_int,
     pub(crate) scope: c_int,
     pub(crate) ncut: c_int,
     pub(crate) nconn: c_int,
     pub(crate) aim_rows: u32,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) pcx: *mut HostMemCtx,
+    pub(crate) cx: &'a HostMemCtx,
+    pub(crate) pcx: Option<PgMemCtx<'a>>,
+    pub(crate) pcx_raw: *mut HostMemCtx,
     pub(crate) index_rows: u64,
     pub(crate) expect: u64,
     pub(crate) units_left: u64,
@@ -74,9 +80,9 @@ pub(crate) struct MergeOutRs {
     pub(crate) roots: bool,
     pub(crate) budget: usize,
     pub(crate) held: usize,
-    pub(crate) fill: *mut c_void,
-    pub(crate) wt: *mut c_void,
-    pub(crate) w: *mut ColSegWriter,
+    pub(crate) fill: Option<NonNull<c_void>>,
+    pub(crate) wt: Option<NonNull<c_void>>,
+    pub(crate) w: Option<NonNull<ColSegWriter>>,
     pub(crate) neu: Vec<SiftSegEntry>,
     pub(crate) lo: Vec<[u8; SIFT_BOUND_BYTES]>,
     pub(crate) first_lo: SiftBoundC,
@@ -86,175 +92,219 @@ pub(crate) struct MergeOutRs {
 }
 unsafe fn out_first_cb(arg: *mut c_void, b: *const SiftColBatchC) {
     unsafe {
-        let o = &mut *arg.cast::<MergeOutRs>();
+        let o = &mut *arg.cast::<MergeOutRs<'_>>();
         let ctx = OrderCtxC { schema: o.schema, leaf: o.cut.as_ptr(), nleaf: o.ncut };
         o.first_ok = sift_colk_batch_bound(&ctx, b, false, &mut o.first_lo);
     }
 }
-pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_cpg_mcxt_create(o.cx, c"sift_col merge partition".as_ptr(), false, &mut o.pcx)) }?;
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(o.pcx) };
-    let br = unsafe { host_result!(sift_cpg_wt_begin(o.index, SIFT_WRITE_SHARED, &mut o.wt)) };
-    drop(_old_mcxt);
-    br?;
-    if !o.build {
-        unsafe { sift_cpg_wt_expect(o.wt, o.expect) };
+impl MergeOutRs<'_> {
+    pub(crate) fn writer_ptr(&self) -> *mut ColSegWriter {
+        self.w.map_or(ptr::null_mut(), NonNull::as_ptr)
     }
-    unsafe { crate::leaf::pg::run(|eb| crate::leaf::pg::raw::wt_pace_worker(o.wt.cast(), eb))? };
-    let w = begin_colw_with_fill(o.index, o.wt, o.schema, o.policy, o.format, o.pcx, o.budget, ptr::null_mut())?;
-    unsafe { sift_colw_set_index_rows(w, o.index_rows) };
-    let rem = o.live_rows.saturating_sub(o.rows_done) / ((o.parts - o.neu.len() as i32).max(1) as u64);
-    o.fill = unsafe {
-        crate::maint::merge::hooks::begin_connection(
-            o.index,
-            o.pcx,
-            o.carry.as_mut_ptr().cast(),
-            rem,
-            o.nconn,
-            (*o.schema).scoped,
-        )?
-    };
-    if !o.fill.is_null() {
-        unsafe { sift_rs_colw_set_fill(w, o.fill.cast()) }?;
-    }
-    if !o.pagg.is_null() {
-        unsafe { sift_rs_colw_set_preagg(w, o.pagg) }?;
-    }
-    if o.keyed {
-        unsafe { sift_rs_colw_set_keyed(w, o.aim_rows, o.cut.as_ptr(), o.ncut) }?;
-        o.first_ok = false;
-        unsafe { sift_colw_on_first_unit(w, Some(out_first_cb), core::ptr::from_mut(o).cast()) };
-    }
-    o.w = w;
-    Ok(())
-}
-pub(crate) fn out_finish(o: &mut MergeOutRs) -> Result<(), SiftError> {
-    if o.neu.len() >= DIR_ENTRY_LIMIT {
-        return unsafe {
-            host_result!(sift_cpg_ereport_msg(
-                PG_ERROR,
-                c"a merge of sift_col segments writes too many segments".as_ptr(),
-                ptr::null(),
-                c"Raise maintenance_work_mem: a segment is cut when its writer holds its share of the memory.".as_ptr()
-            ))
-        };
-    }
-    o.lo_known &= o.first_ok;
-    let mut lo_packed = [0u8; SIFT_BOUND_BYTES];
-    let sb_ptr = (&raw const o.first_lo).cast::<SiftBound>();
-    unsafe { sift_bound_pack(sb_ptr, lo_packed.as_mut_ptr()) };
-    let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(o.pcx) };
-    let mut e = SiftSegEntry::default();
-    let fr = (|| -> Result<(), SiftError> {
-        unsafe { sift_rs_colw_finish(o.w, &mut e) }?;
-        unsafe { crate::conn::pg::dispatch::sift_conn_fill_end(o.fill.cast()) };
-        if o.roots {
-            e.flags |= SIFT_SEG_ROOTS;
+    pub(crate) fn begin(&mut self) -> Result<(), SiftError> {
+        unsafe {
+            let mut pcx = ptr::null_mut();
+            host_result!(sift_cpg_mcxt_create(
+                self.cx.as_ptr(),
+                c"sift_col merge partition".as_ptr(),
+                false,
+                &mut pcx
+            ))?;
+            self.pcx = PgMemCtx::from_owned(pcx);
+            self.pcx_raw = pcx;
+            let mut wt = ptr::null_mut();
+            let br = {
+                let _old_mcxt = PgMcxtGuard::switch(pcx);
+                host_result!(sift_cpg_wt_begin(self.index.as_ptr(), SIFT_WRITE_SHARED, &mut wt))
+            };
+            br?;
+            self.wt = NonNull::new(wt);
+            if !self.build {
+                sift_cpg_wt_expect(wt, self.expect);
+            }
+            crate::leaf::pg::run(|eb| crate::leaf::pg::raw::wt_pace_worker(wt.cast(), eb))?;
+            let w = begin_colw_with_fill(
+                self.index.as_ptr(),
+                wt,
+                self.schema,
+                self.policy,
+                self.format,
+                pcx,
+                self.budget,
+                ptr::null_mut(),
+            )?;
+            sift_colw_set_index_rows(w, self.index_rows);
+            let rem =
+                self.live_rows.saturating_sub(self.rows_done) / ((self.parts - self.neu.len() as i32).max(1) as u64);
+            let fill = crate::maint::merge::hooks::begin_connection(
+                self.index.as_ptr(),
+                pcx,
+                self.carry.as_mut_ptr().cast(),
+                rem,
+                self.nconn,
+                self.schema.scoped,
+            )?;
+            self.fill = NonNull::new(fill);
+            if let Some(f) = self.fill {
+                sift_rs_colw_set_fill(w, f.as_ptr().cast())?;
+            }
+            if let Some(pagg) = self.pagg {
+                sift_rs_colw_set_preagg(w, pagg)?;
+            }
+            if self.keyed {
+                sift_rs_colw_set_keyed(w, self.aim_rows, self.cut.as_ptr(), self.ncut)?;
+                self.first_ok = false;
+                sift_colw_on_first_unit(w, Some(out_first_cb), ptr::from_mut(self).cast());
+            }
+            self.w = NonNull::new(w);
+            Ok(())
         }
-        if o.scope >= 0 {
-            e.flags |= SIFT_SEG_SCOPE;
-            e.pad = o.scope as u32;
+    }
+    pub(crate) fn finish(&mut self) -> Result<(), SiftError> {
+        unsafe {
+            if self.neu.len() >= DIR_ENTRY_LIMIT {
+                return host_result!(sift_cpg_ereport_msg(
+                    PG_ERROR,
+                    c"a merge of sift_col segments writes too many segments".as_ptr(),
+                    ptr::null(),
+                    c"Raise maintenance_work_mem: a segment is cut when its writer holds its share of the memory."
+                        .as_ptr()
+                ));
+            }
+            self.lo_known &= self.first_ok;
+            let mut lo_packed = [0u8; SIFT_BOUND_BYTES];
+            sift_bound_pack((&raw const self.first_lo).cast::<SiftBound>(), lo_packed.as_mut_ptr());
+            let mut e = SiftSegEntry::default();
+            let fr = {
+                let _old_mcxt = PgMcxtGuard::switch(self.pcx_raw);
+                (|| -> Result<(), SiftError> {
+                    sift_rs_colw_finish(self.writer_ptr(), &mut e)?;
+                    let fill_p = self.fill.map_or(ptr::null_mut(), NonNull::as_ptr);
+                    crate::conn::pg::dispatch::sift_conn_fill_end(fill_p.cast());
+                    if self.roots {
+                        e.flags |= SIFT_SEG_ROOTS;
+                    }
+                    if self.scope >= 0 {
+                        e.flags |= SIFT_SEG_SCOPE;
+                        e.pad = self.scope as u32;
+                    }
+                    seg_set_xstamp(&mut e, self.xstamp);
+                    host_result!(sift_cpg_wt_finish(self.wt.map_or(ptr::null_mut(), NonNull::as_ptr)))
+                })()
+            };
+            fr?;
+            self.neu.push(e);
+            self.lo.push(lo_packed);
+            self.w = None;
+            self.wt = None;
+            self.fill = None;
+            self.pcx_raw = ptr::null_mut();
+            self.pcx = None;
+            Ok(())
         }
-        seg_set_xstamp(&mut e, o.xstamp);
-        unsafe { host_result!(sift_cpg_wt_finish(o.wt)) }
-    })();
-    drop(_old_mcxt);
-    fr?;
-    o.neu.push(e);
-    o.lo.push(lo_packed);
-    o.w = ptr::null_mut();
-    unsafe { host_mcxt_delete(o.pcx) }
-}
-fn out_next(o: &mut MergeOutRs, w: *mut ColSegWriter, open: bool) -> Result<*mut ColSegWriter, SiftError> {
-    #[cfg(feature = "testing")]
-    unsafe {
-        crate::leaf::pg::run(|eb| crate::leaf::pg::raw::test_inval(o.index.cast(), eb))?;
     }
-    if w.is_null() {
-        out_begin(o)?;
-        return Ok(o.w);
-    }
-    let wb = unsafe { sift_colw_bytes(&*w) };
-    let nneu = o.neu.len() as i32;
-    let cut_by_parts = nneu + 1 < o.parts
-        && sift_colk_cut_near(wb, o.units_left / ((o.parts - nneu) as u64), SIFT_SLICE_SLACK_PCT, open);
-    let cut_by_bud =
-        o.by_budget && unsafe { sift_rs_maint_out_full(&mut *w, o.budget, o.held, o.rows_done, o.live_rows, open) };
-    if cut_by_parts || cut_by_bud {
-        o.units_left = o.units_left.saturating_sub(wb);
-        o.rows_done += unsafe { sift_colw_rows(&*w) };
-        out_finish(o)?;
+    fn next_writer(&mut self, w: Option<NonNull<ColSegWriter>>, open: bool) -> Result<*mut ColSegWriter, SiftError> {
         #[cfg(feature = "testing")]
-        if crate::maint::sift_test_col_merge_panic.load(Ordering::Relaxed) {
-            unsafe { crate::leaf::pg::run(|eb| crate::leaf::pg::raw::merge_panic(eb))? };
+        unsafe {
+            crate::leaf::pg::run(|eb| crate::leaf::pg::raw::test_inval(self.index.as_ptr().cast(), eb))?;
         }
+        let Some(mut wp) = w else {
+            self.begin()?;
+            return Ok(self.writer_ptr());
+        };
+        let wr = unsafe { wp.as_mut() };
+        let wb = unsafe { sift_colw_bytes(wr) };
+        let nneu = self.neu.len() as i32;
+        let cut_by_parts = nneu + 1 < self.parts
+            && sift_colk_cut_near(wb, self.units_left / ((self.parts - nneu) as u64), SIFT_SLICE_SLACK_PCT, open);
+        let cut_by_bud =
+            self.by_budget && maint_out_full(wr, self.budget, self.held, self.rows_done, self.live_rows, open);
+        if cut_by_parts || cut_by_bud {
+            self.units_left = self.units_left.saturating_sub(wb);
+            self.rows_done += sift_colw_rows(wr);
+            self.finish()?;
+            #[cfg(feature = "testing")]
+            if crate::maint::sift_test_col_merge_panic.load(Ordering::Relaxed) {
+                unsafe { crate::leaf::pg::run(|eb| crate::leaf::pg::raw::merge_panic(eb))? };
+            }
+        }
+        Ok(self.writer_ptr())
     }
-    Ok(o.w)
 }
 pub(crate) fn out_next_rs(arg: *mut c_void, w: *mut ColSegWriter, open: bool) -> Result<*mut ColSegWriter, SiftError> {
-    let o = unsafe { &mut *arg.cast::<MergeOutRs>() };
-    out_next(o, w, open)
+    let o = unsafe { &mut *arg.cast::<MergeOutRs<'_>>() };
+    o.next_writer(NonNull::new(w), open)
 }
-pub(crate) struct TidMergeRs<'a> {
+pub(crate) struct TidMergeRs<'a, 'b> {
     pub(crate) win: *mut c_void,
     pub(crate) tin: Vec<TidInRs>,
     pub(crate) seg: &'a [*mut SiftColSegmentC],
     pub(crate) cur: Vec<u32>,
-    pub(crate) o: &'a mut MergeOutRs,
+    pub(crate) o: &'a mut MergeOutRs<'b>,
     pub(crate) freeze: *const c_void,
     pub(crate) freeze_arg: *mut c_void,
     pub(crate) inputs_mt: *mut c_void,
     pub(crate) window_mt: *mut c_void,
 }
-impl<'a> TidMergeRs<'a> {
+impl TidMergeRs<'_, '_> {
     fn tid_peek(&mut self, i: usize) -> Result<u32, SiftError> {
         let t = &mut self.tin[i];
-        loop {
-            if !t.buf.is_null() && t.pos < unsafe { (*t.buf).nrows } {
-                let k = unsafe { *(*t.buf).keys.add(t.pos as usize) };
-                return Ok(((k >> 16) as u32) / SIFT_SB_PAGES);
-            }
-            if t.next >= unsafe { (*t.seg).nsb } {
-                if !t.buf.is_null() {
-                    unsafe { sift_rs_mw_discard(t.win, t.buf) };
-                    t.buf = ptr::null_mut();
+        let seg = t.seg.map_or(ptr::null_mut(), NonNull::as_ptr);
+        let win = t.win.map_or(ptr::null_mut(), NonNull::as_ptr);
+        unsafe {
+            loop {
+                if let Some(buf) = t.buf
+                    && t.pos < buf.as_ref().nrows
+                {
+                    let k = *buf.as_ref().keys.add(t.pos as usize);
+                    return Ok(((k >> 16) as u32) / SIFT_SB_PAGES);
                 }
-                return Ok(u32::MAX);
+                if t.next >= (*seg).nsb {
+                    if let Some(buf) = t.buf.take() {
+                        sift_rs_mw_discard(win, buf.as_ptr());
+                    }
+                    return Ok(u32::MAX);
+                }
+                let bp = match t.buf {
+                    Some(b) => b.as_ptr(),
+                    None => {
+                        let mut b = ptr::null_mut();
+                        sift_rs_mw_take(win.cast(), &mut b)?;
+                        t.buf = NonNull::new(b);
+                        b
+                    }
+                };
+                sift_cbatch_reset(bp, 0);
+                let nr = (*(*seg).sbdir.add(t.next as usize)).nrows;
+                sift_cbatch_reserve(bp, nr);
+                let u = t.next;
+                t.next += 1;
+                decode_unit(Segment::from_raw(seg), u, bp, None, (self.freeze, self.freeze_arg))?;
+                t.pos = 0;
             }
-            if t.buf.is_null() {
-                unsafe { sift_rs_mw_take(t.win.cast(), &mut t.buf) }?;
-            }
-            unsafe {
-                sift_cbatch_reset(t.buf, 0);
-                let nr = (*(*t.seg).sbdir.add(t.next as usize)).nrows;
-                sift_cbatch_reserve(t.buf, nr);
-            }
-            let u = t.next;
-            t.next += 1;
-            unsafe { decode_unit(Segment::from_raw(t.seg), u, t.buf, None, (self.freeze, self.freeze_arg)) }?;
-            t.pos = 0;
         }
     }
 }
-impl<'a> TidInputs for TidMergeRs<'a> {
+impl TidInputs for TidMergeRs<'_, '_> {
     fn head(&mut self, i: usize) -> Result<u32, SiftError> {
-        if !self.tin[i].seg.is_null() {
+        if self.tin[i].seg.is_some() {
             self.tid_peek(i)
-        } else if self.cur[i] < unsafe { (*self.seg[i]).nsb } {
-            Ok(unsafe { (*(*self.seg[i]).sbdir.add(self.cur[i] as usize)).id })
         } else {
-            Ok(u32::MAX)
+            unsafe {
+                let s = &*self.seg[i];
+                if self.cur[i] < s.nsb { Ok((*s.sbdir.add(self.cur[i] as usize)).id) } else { Ok(u32::MAX) }
+            }
         }
     }
     fn take(&mut self, i: usize, sb: u32) -> Result<(), SiftError> {
         unsafe {
             let mut b = ptr::null_mut();
             sift_rs_mw_take(self.win.cast(), &mut b)?;
-            if !self.tin[i].seg.is_null() {
+            if let Some(tseg) = self.tin[i].seg {
                 if self.tin[i].last != u32::MAX && sb <= self.tin[i].last {
                     return Err(SiftError::corrupt_index(format!(
                         "Segment {} is not in the order of the TIDs.",
-                        (*self.tin[i].seg).entry.seg_gen
+                        tseg.as_ref().entry.seg_gen
                     )));
                 }
                 self.tin[i].last = sb;
@@ -262,7 +312,8 @@ impl<'a> TidInputs for TidMergeRs<'a> {
                 while self.tid_peek(i)? == sb {
                     let row = self.tin[i].pos;
                     self.tin[i].pos += 1;
-                    let rref = SiftColRowRefC { b: self.tin[i].buf, row };
+                    let rref =
+                        SiftColRowRefC { b: self.tin[i].buf.map_or(ptr::null(), |p| p.as_ptr().cast_const()), row };
                     host_result!(sift_rs_cbatch_add_scoped_rows(
                         b,
                         &rref,
@@ -293,19 +344,21 @@ impl<'a> TidInputs for TidMergeRs<'a> {
         }
     }
     fn emit(&mut self, sb: u32) -> Result<(), SiftError> {
-        unsafe { crate::maint::merge::hooks::check_memory(self.inputs_mt, self.window_mt)? };
-        let mut rows = ptr::null_mut();
-        unsafe { sift_rs_mw_rows(self.win.cast(), sb, &mut rows) }?;
-        if !rows.is_null() {
-            self.o.held = unsafe { sift_rs_mw_peak(self.win) };
-            if self.o.w.is_null() {
-                out_begin(self.o)?;
+        unsafe {
+            crate::maint::merge::hooks::check_memory(self.inputs_mt, self.window_mt)?;
+            let mut rows = ptr::null_mut();
+            sift_rs_mw_rows(self.win.cast(), sb, &mut rows)?;
+            if !rows.is_null() {
+                self.o.held = sift_rs_mw_peak(self.win);
+                if self.o.w.is_none() {
+                    self.o.begin()?;
+                }
+                sift_rs_colw_add(self.o.writer_ptr(), rows)?;
+                sift_rs_mw_written(self.win);
+                let _ = self.o.next_writer(self.o.w, false)?;
+                host_result!(sift_cpg_check_interrupts())?;
             }
-            unsafe { sift_rs_colw_add(self.o.w, rows) }?;
-            unsafe { sift_rs_mw_written(self.win) };
-            let _ = out_next(self.o, self.o.w, false)?;
-            unsafe { host_result!(sift_cpg_check_interrupts()) }?;
+            Ok(())
         }
-        Ok(())
     }
 }
