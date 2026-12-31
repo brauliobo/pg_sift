@@ -20,6 +20,7 @@ if ! needs_postgresql; then
 fi
 base=$(scripts/ci/base.sh ci-fast.yml)
 left=$(mktemp) pushed=
+trap 'rm -f "$left"' EXIT
 ! git merge-base --is-ancestor "${BEFORE:-none}" HEAD 2>/dev/null || pushed=$BEFORE
 tests=$(PUSHED=$pushed REGRESS_LEFT=$left scripts/ci.sh affected --regress "$AFFECTED_SECONDS" "$base" | paste -sd' ' -)
 printf '%s\n' postgresql=true "tests=$tests" >>"$GITHUB_OUTPUT"
