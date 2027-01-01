@@ -112,15 +112,16 @@ fn sr_unpin(sr: &mut CStreamReader) {
     }
     sr.pin = [0; SIFT_SR_PINS];
 }
-/// Counts the blocks read since `before` as read ahead, for the tests.
-pub(crate) fn note_ahead(before: i64) {
-    #[cfg(feature = "testing")]
-    // SAFETY: the counters belong to this backend, which has one thread that reads.
+fn note_ahead(before: i64) -> u64 {
+    // SAFETY: the counters belong to this single-threaded backend.
     unsafe {
-        pg_syms::sift_test_sr_ahead += (pg_syms::pgBufferUsage.shared_blks_read - before) as u64;
+        let reads = pg_syms::pgBufferUsage.shared_blks_read.wrapping_sub(before) as u64;
+        #[cfg(feature = "testing")]
+        {
+            pg_syms::sift_test_sr_ahead += reads;
+        }
+        reads
     }
-    #[cfg(not(feature = "testing"))]
-    let _ = before;
 }
 fn sr_fetch(sr: &mut CStreamReader, lpage: u32, blk: u32) -> Result<i32, SiftError> {
     unsafe {
@@ -391,7 +392,7 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
     let (reads0, max_blks) = unsafe {
         let cap = crate::c::sift_host_limit_get(c"prefetch_blocks".as_ptr(), SIFT_PREFETCH_MAX_BLKS as i64)
             .clamp(1, SIFT_PREFETCH_MAX_BLKS as i64) as usize;
-        (pg_syms::pgBufferUsage.shared_blks_read as u64, prefetch_limit().clamp(1, cap))
+        (pg_syms::pgBufferUsage.shared_blks_read, prefetch_limit().clamp(1, cap))
     };
     let mut blks: Vec<u32> = Vec::with_capacity(max_blks);
     let count = n.max(0) as usize;
@@ -427,7 +428,6 @@ pub(crate) unsafe fn sift_rs_r3_sr_prefetch_multi(
             return st;
         }
     }
-    let reads1 = unsafe { pg_syms::pgBufferUsage.shared_blks_read as u64 };
-    unsafe { *out_reads = reads1.wrapping_sub(reads0) };
+    unsafe { *out_reads = note_ahead(reads0) };
     SiftStatus::Ok
 }
