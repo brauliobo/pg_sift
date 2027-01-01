@@ -35,19 +35,7 @@ pub unsafe fn sift_f2d_gran_part_buf_zero(b: *mut CPartBuf, n: u64, err: &mut Si
 pub unsafe fn sift_f2d_gran_part_buf_pad8(b: *mut CPartBuf, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe { granules::sift_cm_gran_part_buf_pad8(b.cast(), err) }
 }
-#[inline]
-pub unsafe fn sift_f2d_gran_cc_decode_strs_dict_try(
-    blob: *const u8,
-    len: u32,
-    cnt: c_int,
-    off: *mut *mut u32,
-    bytes: *mut *mut c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        granules::sift_cm_gran_cc_decode_strs_dict(blob, u64::from(len), i64::from(cnt), off, bytes, ptr::null(), err)
-    }
-}
+pub use sift_r3_cc_decode_strs_dict_try as sift_f2d_gran_cc_decode_strs_dict_try;
 #[inline]
 pub unsafe fn sift_f2d_gran_part_dict_load_fn() -> CLoadDictFn {
     unsafe {
@@ -118,15 +106,21 @@ pub unsafe fn sift_r3_alloc_aligned(bytes: usize, align: usize, err: &mut SiftEr
 }
 #[inline]
 pub unsafe fn sift_r3_cc_decode_strs_dict_try(
-    blob: *const u8,
-    len: usize,
-    n: u32,
-    ddict: *const sift_abi::handles::ZstdDDict,
-    off: *mut *mut u32,
-    bytes: *mut *mut c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { granules::sift_cm_gran_cc_decode_strs_dict(blob, len as u64, i64::from(n), off, bytes, ddict, err) }
+    blob: &[u8],
+    count: i64,
+    dict: Option<&sift_abi::handles::ZstdDDict>,
+) -> Result<(*mut u32, *mut c_char), sift_host::SiftError> {
+    crate::guard::host_out((ptr::null_mut(), ptr::null_mut()), |(off, bytes), err| unsafe {
+        granules::sift_cm_gran_cc_decode_strs_dict(
+            blob.as_ptr(),
+            blob.len() as u64,
+            count,
+            off,
+            bytes,
+            dict.map_or(ptr::null(), ptr::from_ref),
+            err,
+        )
+    })
 }
 #[inline]
 pub unsafe fn sift_r3_f2_icontains_utf8_try(

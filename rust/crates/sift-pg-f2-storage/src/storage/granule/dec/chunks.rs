@@ -442,10 +442,7 @@ pub(super) fn block_strs(
     ddict: Option<&sift_abi::handles::ZstdDDict>,
 ) -> Result<(*mut u32, *mut c_char, u32), SiftError> {
     let len = blob_len(raw, "a list of strings")?;
-    let ddict_ptr = ddict.map_or(ptr::null(), core::ptr::from_ref);
-    let (off, bytes) = sift_pg_base::guard::host_out((ptr::null_mut(), ptr::null_mut()), |(off, bytes), eb| unsafe {
-        sift_r3_cc_decode_strs_dict_try(raw[8..].as_ptr(), len as usize, n, ddict_ptr, off, bytes, eb)
-    })?;
+    let (off, bytes) = unsafe { sift_r3_cc_decode_strs_dict_try(&raw[8..8 + len as usize], i64::from(n), ddict) }?;
     Ok((off, bytes, 8 + maxalign(len as usize) as u32))
 }
 pub(crate) fn chunk_dict_impl(

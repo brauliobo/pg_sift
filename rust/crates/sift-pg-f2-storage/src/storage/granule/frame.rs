@@ -115,16 +115,7 @@ pub(crate) unsafe fn sift_rs_frames_put(
 }
 pub(crate) fn sift_rs_frame_strs(c: Frames<'_>, f: u32) -> Result<(*mut u32, *mut c_char, i32), SiftError> {
     let (blob, cnt) = c.strings(f)?;
-    let (mut off, mut bytes) = (ptr::null_mut(), ptr::null_mut());
-    unsafe {
-        host_result!(sift_f2d_gran_cc_decode_strs_dict_try(
-            blob.as_ptr(),
-            blob.len() as u32,
-            cnt,
-            &mut off,
-            &mut bytes
-        ))?;
-    }
+    let (off, bytes) = unsafe { sift_f2d_gran_cc_decode_strs_dict_try(blob, i64::from(cnt), None) }?;
     Ok((off, bytes, cnt))
 }
 pub(crate) unsafe fn sift_rs_frames_strs(
