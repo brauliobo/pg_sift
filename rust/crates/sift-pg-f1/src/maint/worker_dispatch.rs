@@ -143,7 +143,7 @@ impl InspectedIndex {
         };
         Ok(Self { index, repair: true })
     }
-    pub(super) fn directory(&self, col_dir: bool) -> Result<Directory, SiftError> {
+    pub(super) fn directory(&self, col_dir: bool) -> Result<WorkerDirectory, SiftError> {
         unsafe { read_directory(self.index, col_dir) }
     }
     /// Why the index needs a rewrite, none when it does not.
@@ -180,7 +180,7 @@ impl InspectedIndex {
             read
         }
     }
-    pub(super) fn size(&self, dir: &Directory) -> Result<IndexSize<'_>, SiftError> {
+    pub(super) fn size(&self, dir: &WorkerDirectory) -> Result<IndexSize<'_>, SiftError> {
         let (index, segments) = (self.index, dir.segments());
         unsafe {
             let plain = pg::run(|eb| pg::raw::dir_alloc(i64::from(dir.nsegs), eb))?;
@@ -230,7 +230,7 @@ impl InspectedIndex {
         };
         Ok((space, target.0, target.1))
     }
-    pub(super) fn repair(&self, dir: &Directory, dry: bool, rows: SqlRows) -> Result<(), SiftError> {
+    pub(super) fn repair(&self, dir: &WorkerDirectory, dry: bool, rows: SqlRows) -> Result<(), SiftError> {
         unsafe { sift_rs_maint_repair_scan(self.index, sift_cpg_mcxt_current(), dir.segments(), dry, rows.0) }
     }
     pub(super) fn list_extents(&self, rows: SqlRows) -> Result<(), SiftError> {
@@ -242,11 +242,11 @@ impl InspectedIndex {
             sift_rs_maint_extents_emit(rows.0, extents.row, extents.n)
         }
     }
-    pub(super) fn list_segments(&self, dir: &Directory, rows: SqlRows) -> Result<(), SiftError> {
+    pub(super) fn list_segments(&self, dir: &WorkerDirectory, rows: SqlRows) -> Result<(), SiftError> {
         let (segments, tombs) = (dir.segments(), dir.tomb_segment);
         unsafe { sift_rs_maint_segments_sql(rows.0, self.index, sift_cpg_mcxt_current(), segments, tombs) }
     }
-    pub(super) fn list_leaves(&self, dir: &Directory, rows: SqlRows) -> Result<(), SiftError> {
+    pub(super) fn list_leaves(&self, dir: &WorkerDirectory, rows: SqlRows) -> Result<(), SiftError> {
         let columns = dir.ncols.max(1);
         let (mut chunks, mut bytes) = (vec![0i64; columns * 5], vec![0i64; columns]);
         let (mut dicts, mut dict_bytes) = (vec![0i64; columns], vec![0i64; columns]);
@@ -589,7 +589,7 @@ pub(super) unsafe fn run_worker(main_arg: usize, kind: c_int) -> Result<(), Sift
     }
 }
 #[derive(Default)]
-pub(super) struct Directory {
+pub(super) struct WorkerDirectory {
     pub(super) snapshot: *mut sift_abi::handles::SiftDirSnapshot,
     segments: *mut SiftSegEntry,
     blocked_name: *mut core::ffi::c_char,
@@ -603,7 +603,7 @@ pub(super) struct Directory {
     pub(super) ncols: usize,
     pub(super) recovery: bool,
 }
-impl Directory {
+impl WorkerDirectory {
     /// The segments, which stay in the memory context of the read.
     pub(super) fn segments(&self) -> &[SiftSegEntry] {
         unsafe { opt_slice(self.segments, self.nsegs.max(0) as usize) }
@@ -625,7 +625,7 @@ pub(super) unsafe fn directory_segments(index: *mut HostRel, column: bool) -> Re
     }
     Ok(dir)
 }
-pub(super) unsafe fn read_directory(index: *mut HostRel, col_dir: bool) -> Result<Directory, SiftError> {
+pub(super) unsafe fn read_directory(index: *mut HostRel, col_dir: bool) -> Result<WorkerDirectory, SiftError> {
     unsafe {
         let CpgDirRead { snap, segs, nsegs, .. } = directory_segments(index, col_dir)?;
         let q = crate::leaf::helpers::maintenance_index_info(index);
@@ -642,7 +642,7 @@ pub(super) unsafe fn read_directory(index: *mut HostRel, col_dir: bool) -> Resul
         let mq = pg::maint_requested_at(snap.cast());
         let (hw, sb_blk, last_sh) = (mq.1 as u32, mq.2 as u32, mq.3);
         let sbc = pg::shrink_block_name(i64::from(sb_blk));
-        Ok(Directory {
+        Ok(WorkerDirectory {
             snapshot: snap.cast(),
             segments: segs,
             blocked_name: sbc.cast(),

@@ -4,7 +4,7 @@ use crate::leaf::segment_callbacks::{
     sift_r3_probe_check_heap, sift_r3_probe_close_rel, sift_r3_probe_open_rel, sift_r3_probe_read_key,
 };
 use crate::seg::core::{seg_is_keyed, unit_of_sb};
-use crate::seg::dead::{DeadRows, dead_fits};
+use crate::seg::dead::{SegmentDeadRows, dead_fits};
 use crate::seg::segment::Segment;
 use crate::seg::{GOrdLeafC, SIFT_SB_SHIFT, seg_corrupt};
 use crate::table::col::api::{SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4};
@@ -58,7 +58,7 @@ impl<'s> SegmentHeapProbe<'s> {
             return Ok(rows);
         }
         let end = if keyed { seg.nsb } else { u + 1 };
-        let mut dead = DeadRows::new(seg.memory());
+        let mut dead = SegmentDeadRows::new(seg.memory());
         for k in u..end {
             if !dead.add_unit(seg, k)? {
                 return Err(seg_corrupt(format!("The head of unit {k} cannot be read.")));

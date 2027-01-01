@@ -143,12 +143,12 @@ pub(super) fn dead_ordinals(live: &[u64], n: usize) -> impl Iterator<Item = u32>
         })
     })
 }
-pub(crate) struct DeadRows<'a> {
+pub(crate) struct SegmentDeadRows<'a> {
     memory: McxtRef<'a>,
     values: &'a mut [u64],
     len: usize,
 }
-impl<'a> DeadRows<'a> {
+impl<'a> SegmentDeadRows<'a> {
     pub(crate) fn new(memory: McxtRef<'a>) -> Self {
         Self { memory, values: &mut [], len: 0 }
     }
@@ -222,7 +222,7 @@ pub(crate) unsafe fn unit_dead(
     room: &mut u32,
 ) -> Result<bool, SiftError> {
     let values = unsafe { crate::guard::opt_slice_mut(*dead, *room as usize) };
-    let mut rows = DeadRows { memory, values, len: *ndead as usize };
+    let mut rows = SegmentDeadRows { memory, values, len: *ndead as usize };
     let result = rows.add_unit(seg, u);
     if rows.values.len() > *room as usize {
         *dead = rows.values.as_mut_ptr();

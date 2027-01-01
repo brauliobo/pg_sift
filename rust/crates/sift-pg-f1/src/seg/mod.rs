@@ -198,7 +198,7 @@ pub(crate) fn head_cached() -> bool {
         true
     }
 }
-fn segment_damage<const OPEN: bool>(seg: segment::Reader<'_, OPEN>, detail: String) -> SiftError {
+fn segment_damage<const OPEN: bool>(seg: segment::SegmentReader<'_, OPEN>, detail: String) -> SiftError {
     let name = crate::store::store::rel_name(unsafe { &*seg.index });
     crate::common::corrupt_index_err(
         format!("sift index \"{name}\" segment {} is corrupted", seg.entry.seg_gen),

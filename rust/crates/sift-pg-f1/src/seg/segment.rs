@@ -61,13 +61,13 @@ unsafe impl<T: Stored, const N: usize> Stored for [T; N] {}
 ///
 /// `'s` neither grows nor shrinks, so what a reader keeps in the state of the segment lives as long as the segment.
 #[derive(Copy, Clone, Debug)]
-pub(crate) struct Reader<'s, const OPEN: bool> {
+pub(crate) struct SegmentReader<'s, const OPEN: bool> {
     seg: &'s SiftColSegmentC,
     exact: PhantomData<Cell<&'s ()>>,
 }
-pub(super) type Stream<'s> = Reader<'s, false>;
-pub(crate) type Segment<'s> = Reader<'s, true>;
-impl<'s, const OPEN: bool> Reader<'s, OPEN> {
+pub(super) type Stream<'s> = SegmentReader<'s, false>;
+pub(crate) type Segment<'s> = SegmentReader<'s, true>;
+impl<'s, const OPEN: bool> SegmentReader<'s, OPEN> {
     /// # Safety
     /// The stream is initialized and OPEN requires a complete schema and directory.
     /// The segment and context stay alive without mutable borrows throughout 's.
@@ -145,7 +145,7 @@ impl<'s> Segment<'s> {
         self.units().last().map_or(0, |last| last.rank_base + u64::from(last.nrows))
     }
 }
-impl<const OPEN: bool> Deref for Reader<'_, OPEN> {
+impl<const OPEN: bool> Deref for SegmentReader<'_, OPEN> {
     type Target = SiftColSegmentC;
     #[inline]
     fn deref(&self) -> &SiftColSegmentC {

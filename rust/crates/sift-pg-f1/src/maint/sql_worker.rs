@@ -42,7 +42,7 @@ fn text(value: &[u8]) -> Result<usize, SiftError> {
 use super::worker_dispatch as worker;
 use crate::col::pg_prim::sift_cpg_dir_free;
 use worker::{IndexCall, InspectedIndex};
-fn dir_read(index: *mut HostRel, col_dir: bool) -> Result<worker::Directory, SiftError> {
+fn dir_read(index: *mut HostRel, col_dir: bool) -> Result<worker::WorkerDirectory, SiftError> {
     unsafe { worker::read_directory(index, col_dir) }
 }
 /// Why the server does not maintain an index now, as an array of texts.

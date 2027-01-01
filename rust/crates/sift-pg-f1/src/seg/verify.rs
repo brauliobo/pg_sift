@@ -7,7 +7,7 @@ use crate::seg::gorder::core::{gord_grp_read, gorder_head};
 use crate::seg::gorder::sub::{gord_dir_read, gord_dirent, gord_gat, gord_leaf, gord_perm, gord_strs, leaf_str};
 use crate::seg::points::{Addresses, read_codes, row_list_len};
 use crate::seg::points_read::point_leaves;
-use crate::seg::segment::{Reader, Segment, Stream};
+use crate::seg::segment::{Segment, SegmentReader, Stream};
 use crate::seg::{
     PointLeafC, SIFT_CGORD_CAP, SIFT_CGORD_DIRENT, SIFT_SB_SHIFT, cgord_anchor_bytes, cgord_anchors, payload_bytes,
     seg_corrupt, seg_hdrlen,
@@ -342,7 +342,7 @@ pub(crate) fn verify_points(handle: Segment<'_>) -> Result<Vec<u32>, SiftError> 
     }
     Ok(dense)
 }
-fn mirror_check_sum<const OPEN: bool>(seg: Reader<'_, OPEN>, mirror: Mirror<'_>) -> Result<(), SiftError> {
+fn mirror_check_sum<const OPEN: bool>(seg: SegmentReader<'_, OPEN>, mirror: Mirror<'_>) -> Result<(), SiftError> {
     if mirror.is_sound() {
         return Ok(());
     }
@@ -368,7 +368,7 @@ pub(super) fn mirror_attach<'s>(seg: Stream<'s>, page: &'s [u8]) -> Result<(), S
 }
 /// Copies `dst.len()` bytes from `off` of the stream when the mirror has them.
 pub(crate) fn mirror_copy<const OPEN: bool>(
-    seg: Reader<'_, OPEN>,
+    seg: SegmentReader<'_, OPEN>,
     off: u64,
     dst: &mut [MaybeUninit<u8>],
 ) -> Result<bool, SiftError> {

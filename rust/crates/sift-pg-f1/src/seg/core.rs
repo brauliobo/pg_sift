@@ -16,7 +16,7 @@ use crate::host::{sift_cseg_head_find, sift_cseg_head_keep};
 use crate::lane::live::CSiftLiveBridge;
 use crate::lane::live2::live_check;
 use crate::seg::dict::cseg_dict_release;
-use crate::seg::segment::{Reader, Segment, Stream, stored_bytes};
+use crate::seg::segment::{Segment, SegmentReader, Stream, stored_bytes};
 use crate::seg::unitbuf::unit_room;
 use crate::seg::verify::{mirror_attach, mirror_copy};
 use crate::seg::{
@@ -67,7 +67,7 @@ pub(crate) fn seg_is_scope(e: &SiftSegEntry) -> bool {
     (e.flags & SIFT_SEG_SCOPE) != 0
 }
 pub(crate) fn seg_read_stream<'a, const OPEN: bool>(
-    seg: Reader<'_, OPEN>,
+    seg: SegmentReader<'_, OPEN>,
     off: u64,
     dst: &'a mut [MaybeUninit<u8>],
 ) -> Result<&'a [u8], SiftError> {
@@ -86,7 +86,7 @@ pub(crate) fn seg_read_stream<'a, const OPEN: bool>(
     Ok(dst)
 }
 pub(crate) fn seg_read<const OPEN: bool>(
-    seg: Reader<'_, OPEN>,
+    seg: SegmentReader<'_, OPEN>,
     off: u64,
     dst: &mut [MaybeUninit<u8>],
 ) -> Result<(), SiftError> {
