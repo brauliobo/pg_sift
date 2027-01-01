@@ -1,7 +1,7 @@
 use super::ffi;
 use crate::am::relation_access::{
-    ACCESS_SHARE_LOCK, NO_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree, sift_cpg_rel_name,
-    sift_cpg_table_close, sift_cpg_table_open, sift_r3_lock_rel_name_try,
+    ACCESS_SHARE_LOCK, attribute_info, cm_rel_info, sift_cpg_get_attnum, sift_cpg_pfree, sift_cpg_rel_name,
+    sift_r3_lock_rel_name_try,
 };
 use crate::host::types::CPairBtreeCand;
 use crate::ks::ks_dep_scan;
@@ -162,44 +162,34 @@ pub(super) unsafe fn find_recorded_btree(
 pub(super) unsafe fn table_pairs_btree(
     arg_fact: &sift_abi::HostRel,
     arg_spec: &SiftScopeSpec,
-) -> Result<(*mut sift_abi::HostRel, i16, i16, u32), SiftError> {
+) -> Result<(Option<OpenRel>, i16, i16, u32), SiftError> {
     unsafe {
         let foid = arg_fact.oid();
         let sv = read_spec(arg_spec, 0);
         let roid = crate::common::resolve_scope_rel(foid, sv.schema, sv.name, ACCESS_SHARE_LOCK, true)?;
-        let (mut rel, mut a, mut b, mut bt) = (ptr::null_mut(), 0i16, 0i16, 0u32);
-        if roid != 0 && roid != foid {
-            rel = host_out(ptr::null_mut(), |out, eb| sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, out, eb))?;
-            a = sift_cpg_get_attnum(roid, sv.a);
-            b = sift_cpg_get_attnum(roid, sv.b);
-            let rinfo = cm_rel_info(rel);
-            if rinfo.plain_heap && a > 0 && b > 0 && a != b {
-                let qa = attribute_info(rinfo.desc, a);
-                let qb = attribute_info(rinfo.desc, b);
-                if qa.not_null && qb.not_null {
-                    let scan = (|| -> Result<(), SiftError> {
-                        let name = (!sv.index_name.is_null()).then(|| CStr::from_ptr(sv.index_name));
-                        for oid in index_oids(&*rel)? {
-                            let c = pair_candidate(oid, a, b, name)?;
-                            if c.ok && c.is_unique && !c.has_pred && (name.is_none() || c.named) {
-                                bt = oid;
-                                break;
-                            }
-                        }
-                        Ok(())
-                    })();
-                    if let Err(e) = scan {
-                        sift_cpg_table_close(rel, NO_LOCK);
-                        return Err(e);
-                    }
+        if roid == 0 || roid == foid {
+            return Ok((None, 0, 0, 0));
+        }
+        let rel = super::decl::open_scope_table(roid)?;
+        let a = sift_cpg_get_attnum(roid, sv.a);
+        let b = sift_cpg_get_attnum(roid, sv.b);
+        let info = cm_rel_info(rel.as_ptr());
+        if info.plain_heap
+            && a > 0
+            && b > 0
+            && a != b
+            && attribute_info(info.desc, a).not_null
+            && attribute_info(info.desc, b).not_null
+        {
+            let name = (!sv.index_name.is_null()).then(|| CStr::from_ptr(sv.index_name));
+            for oid in index_oids(&rel)? {
+                let c = pair_candidate(oid, a, b, name)?;
+                if c.ok && c.is_unique && !c.has_pred && (name.is_none() || c.named) {
+                    return Ok((Some(rel), a, b, oid));
                 }
             }
-            if bt == 0 {
-                sift_cpg_table_close(rel, NO_LOCK);
-                rel = ptr::null_mut();
-            }
         }
-        Ok((rel.cast(), a, b, bt))
+        Ok((None, a, b, 0))
     }
 }
 pub(super) unsafe fn no_recorded_err(

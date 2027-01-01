@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_scope_hop_index(
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(index, 0, |out| {
             let (r, ra, rb, bt) = sift_rs_scope_path_index(&*heap, &*index, &*s, hop)?;
-            *rel = r;
+            *rel = r.map_or(ptr::null_mut(), sift_pg_base::pg::OpenRel::into_raw);
             *a = ra;
             *b = rb;
             *out = bt;

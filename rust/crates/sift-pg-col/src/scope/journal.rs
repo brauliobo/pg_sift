@@ -130,13 +130,13 @@ impl ScopeJournals {
         }
         Ok(())
     }
-    fn add(&mut self, rel: *mut HostRel, joid: u32, lock: i64) -> Result<(), SiftError> {
+    fn add(&mut self, rel: sift_pg_base::pg::OpenRel, joid: u32, lock: i64) -> Result<(), SiftError> {
         journal_step()?;
         let c_index: *mut HostRel = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
             crate::pg_prim::sift_cpg_index_open(joid, lock as i32, output, eb)
         })?;
         self.jidx[self.n] = c_index.cast();
-        self.rel[self.n] = rel.cast();
+        self.rel[self.n] = rel.into_raw().cast();
         self.n += 1;
         Ok(())
     }
@@ -189,46 +189,29 @@ pub(super) fn journals_open(
         for j in 0..m.n {
             journal_step()?;
             j_out.skey[j] = m.skey[j];
-            let tc_relation: *mut HostRel = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                crate::pg_prim::sift_cpg_table_open(m.rel[j], ACCESS_SHARE_LOCK, output, eb)
-            })?;
-            j_out.add(tc_relation, m.jidx[j], lock)?;
+            j_out.add(super::decl::open_scope_table(m.rel[j])?, m.jidx[j], lock)?;
         }
         return Ok(true);
     }
-    let hc_relation: *mut HostRel = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        crate::pg_prim::sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, output, eb)
-    })?;
-    let heap = hc_relation;
+    let heap = super::decl::open_scope_table(fact_oid)?;
     let loop_res = (|| -> Result<bool, SiftError> {
         for j in 0..njournals {
             journal_step()?;
-            let rc = unsafe {
-                super::host_b2::resolve_hop(&*heap.cast::<sift_abi::HostRel>(), index, i64::from(scope), j as i64)
-            }?;
-            let rel = rc.relation;
-            let btree = rc.btree as u32;
-            let joid = rc.journal as u32;
-            let a = rc.member as i16;
-            let b = rc.key as i16;
-            if joid == 0 {
-                if !rel.is_null() {
-                    unsafe { crate::pg_prim::sift_cpg_table_close(rel.cast(), 0) };
-                }
+            let Some(hop) = super::host_b2::resolve_hop(&heap, index, scope, j as i32)? else {
                 j_out.close()?;
                 return Ok(false);
-            }
-            j_out.skey[j] = if j == 2 { a } else { b };
+            };
+            j_out.skey[j] = if j == 2 { hop.member } else { hop.key };
             if j == 2 {
-                j_out.via_btree = btree;
-                j_out.via = a;
-                j_out.member = b;
+                j_out.via_btree = hop.btree;
+                j_out.via = hop.member;
+                j_out.member = hop.key;
             }
-            j_out.add(rel.cast(), joid, lock)?;
+            j_out.add(hop.relation, hop.journal, lock)?;
         }
         Ok(true)
     })();
-    unsafe { crate::pg_prim::sift_cpg_table_close(heap, 0) };
+    drop(heap);
     let opened = loop_res?;
     if !opened {
         return Ok(false);

@@ -36,7 +36,7 @@ pub struct SiftScopeLegC {
     pub _pad1: u32,
     pub via_pred: *mut sift_abi::PgList,
 }
-use crate::am::relation_access::{ACCESS_SHARE_LOCK, NO_LOCK, sift_cpg_table_close, sift_cpg_table_open};
+use crate::am::relation_access::{ACCESS_SHARE_LOCK, sift_cpg_table_open};
 use sift_pg_core::abi::SiftColDef;
 fn leg_predicate(btree: u32) -> Result<*mut sift_abi::PgList, SiftError> {
     sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
@@ -93,6 +93,14 @@ fn pair_index(rel: &HostRel, spec: &SiftScopeSpec, path: c_int, member: i16, key
     unsafe { super::host_a2::pair_btree_err(spec, i64::from(path), i64::from(rc)) }?;
     Ok(0)
 }
+pub(super) fn open_scope_table(oid: u32) -> Result<OpenRel, SiftError> {
+    let rel = sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| unsafe {
+        sift_cpg_table_open(oid, ACCESS_SHARE_LOCK, out, eb)
+    })?;
+    // SAFETY: take over this open, keeping the lock until commit.
+    unsafe { OpenRel::from_open(rel) }.ok_or_else(|| SiftError::invariant("missing scope table"))
+}
+
 fn open_path(
     heap: &HostRel,
     index: &HostRel,
@@ -115,11 +123,11 @@ pub unsafe fn sift_rs_scope_path_index(
     index: &HostRel,
     spec: &SiftScopeSpec,
     path: c_int,
-) -> Result<(*mut HostRel, i16, i16, u32), SiftError> {
+) -> Result<(Option<OpenRel>, i16, i16, u32), SiftError> {
     unsafe {
         if crate::am::relation_access::cm_rel_info(index.as_ptr()).heap_oid == 0 {
             if path != 0 {
-                return Ok((ptr::null_mut(), 0, 0, 0));
+                return Ok((None, 0, 0, 0));
             }
             return super::host_a2::table_pairs_btree(heap, spec);
         }
@@ -128,7 +136,7 @@ pub unsafe fn sift_rs_scope_path_index(
         if bt == 0 {
             super::host_a2::no_recorded_err(index, spec, i64::from(path))?;
         }
-        Ok((rel.into_raw(), a, b, bt))
+        Ok((Some(rel), a, b, bt))
     }
 }
 struct JournalNeed {
@@ -406,18 +414,12 @@ pub(super) fn sift_rs_scope_pairs_multiset(index: &HostRel, spec: &SiftScopeSpec
         return Ok(false);
     }
     if !mc_has_heap {
-        let (tc_relation, _, _, tc_btree) = unsafe { super::host_a2::table_pairs_btree(index, spec) }?;
-        if !tc_relation.is_null() {
-            unsafe { sift_cpg_table_close(tc_relation.cast(), NO_LOCK) };
-        }
-        return Ok(tc_btree == 0);
+        let (_, _, _, bt) = unsafe { super::host_a2::table_pairs_btree(index, spec) }?;
+        return Ok(bt == 0);
     }
-    let (rel, pc_member, pc_key) = unsafe { super::host_a3::pairs_multiset_index(index, spec) }?;
-    let a = pc_member as i16;
-    let b = pc_key as i16;
-    let bt = recorded_btree(index.oid(), unsafe { &*rel.cast::<sift_abi::HostRel>() }, a, b);
-    unsafe { sift_cpg_table_close(rel.cast(), NO_LOCK) };
-    let bt = bt?;
+    let (rel, a, b) = unsafe { super::host_a3::pairs_multiset_index(index, spec) }?;
+    let bt = recorded_btree(index.oid(), &rel, a, b)?;
+    drop(rel);
     let uniq = if bt != 0 { super::host_a3::btree_unique(u64::from(bt))? } else { false };
     Ok(bt == 0 || !uniq)
 }
@@ -432,14 +434,12 @@ pub unsafe fn sift_rs_scope_legs_find(
         let joined = super::declaration::read_spec(spec, 0).has_joined;
         let is_idx = crate::am::relation_access::cm_rel_info(index.as_ptr()).heap_oid != 0;
         let fact_oid = super::tramps::sift_scope_fact_oid(index.as_ptr().cast());
-        let heap = sift_pg_base::guard::host_out(ptr::null_mut(), |output, err| {
-            sift_cpg_table_open(fact_oid, ACCESS_SHARE_LOCK, output, err)
-        })?;
+        let heap = open_scope_table(fact_oid)?;
         let work = (|| -> Result<c_int, SiftError> {
             if !is_idx && joined {
                 return Ok(0);
             }
-            let (rel, member, key, bt0) = sift_rs_scope_path_index(&*heap, index, spec, 0)?;
+            let (rel, member, key, bt0) = sift_rs_scope_path_index(&heap, index, spec, 0)?;
             let l0 = &mut *legs;
             l0.member = member;
             l0.key = key;
@@ -447,31 +447,32 @@ pub unsafe fn sift_rs_scope_legs_find(
             if bt0 == 0 {
                 return Ok(0);
             }
-            l0.rel = (*rel.cast::<sift_abi::HostRel>()).oid();
+            let rel = rel.ok_or_else(|| SiftError::invariant("missing direct scope table"))?;
+            l0.rel = rel.oid();
             l0.pred = leg_predicate(bt0)?;
             l0.via_rel = 0;
-            sift_cpg_table_close(rel.cast(), NO_LOCK);
+            drop(rel);
             if !joined {
                 return Ok(1);
             }
             let l1 = &mut *legs.add(1);
-            let (rel1, member, key, bt1) = sift_rs_scope_path_index(&*heap, index, spec, 1)?;
+            let (rel1, member, key, bt1) = sift_rs_scope_path_index(&heap, index, spec, 1)?;
             l1.member = member;
             l1.key = key;
             l1.btree = bt1;
-            l1.rel = (*rel1).oid();
+            l1.rel = rel1.as_ref().ok_or_else(|| SiftError::invariant("missing joined scope table"))?.oid();
             l1.pred = leg_predicate(bt1)?;
-            let (via, join, member, bt2) = sift_rs_scope_path_index(&*heap, index, spec, 2)?;
+            let (via, join, member, bt2) = sift_rs_scope_path_index(&heap, index, spec, 2)?;
             l1.via_join = join;
             l1.via_member = member;
             l1.via_btree = bt2;
-            l1.via_rel = (*via).oid();
+            l1.via_rel = via.as_ref().ok_or_else(|| SiftError::invariant("missing joined scope table"))?.oid();
             l1.via_pred = leg_predicate(bt2)?;
-            sift_cpg_table_close(rel1.cast(), NO_LOCK);
-            sift_cpg_table_close(via.cast(), NO_LOCK);
+            drop(rel1);
+            drop(via);
             Ok(2)
         })();
-        sift_cpg_table_close(heap, NO_LOCK);
+        drop(heap);
         let n = work?;
         *out_n = n;
         Ok(())

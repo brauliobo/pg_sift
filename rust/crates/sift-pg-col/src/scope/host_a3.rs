@@ -289,13 +289,13 @@ pub(super) unsafe fn scope_kept_data(
 pub(super) unsafe fn pairs_multiset_index(
     arg_index: &sift_abi::HostRel,
     arg_spec: &SiftScopeSpec,
-) -> Result<(*mut sift_abi::HostRel, i64, i64), SiftError> {
+) -> Result<(sift_pg_base::pg::OpenRel, i16, i16), SiftError> {
     unsafe {
         let sv = read_spec(arg_spec, 0);
         let hoid = cm_rel_info(arg_index.as_ptr()).heap_oid;
         let roid = crate::common::resolve_scope_rel(hoid, sv.schema, sv.name, ACCESS_SHARE_LOCK, false)?;
-        let rel = host_out(ptr::null_mut(), |o, eb| sift_cpg_table_open(roid, ACCESS_SHARE_LOCK, o, eb))?;
-        Ok((rel.cast(), sift_cpg_get_attnum(roid, sv.a) as i64, sift_cpg_get_attnum(roid, sv.b) as i64))
+        let rel = super::decl::open_scope_table(roid)?;
+        Ok((rel, sift_cpg_get_attnum(roid, sv.a), sift_cpg_get_attnum(roid, sv.b)))
     }
 }
 pub(super) unsafe fn check_dup_hop_err(arg_spec: &SiftScopeSpec, arg_hop: i64) -> Result<(), SiftError> {

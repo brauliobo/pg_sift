@@ -44,32 +44,24 @@ pub(super) unsafe fn specs_info(idx: &sift_abi::HostRel, sc_i: i64) -> Result<(i
         Ok((n, out_paths, out_joined, out_fact))
     }
 }
-#[derive(Copy, Clone, Debug, Default)]
 pub(super) struct ResolvedHop {
-    pub(super) relation: *mut c_void,
-    pub(super) btree: u64,
-    pub(super) journal: u64,
-    pub(super) member: i64,
-    pub(super) key: i64,
+    pub(super) relation: sift_pg_base::pg::OpenRel,
+    pub(super) btree: u32,
+    pub(super) journal: u32,
+    pub(super) member: i16,
+    pub(super) key: i16,
 }
-pub(super) unsafe fn resolve_hop(
+pub(super) fn resolve_hop(
     heap: &sift_abi::HostRel,
     idx: &sift_abi::HostRel,
-    arg_scope: i64,
-    arg_hop: i64,
-) -> Result<ResolvedHop, SiftError> {
+    scope: i32,
+    hop: i32,
+) -> Result<Option<ResolvedHop>, SiftError> {
     // SAFETY: path resolution uses this declaration before looking up any other scope.
-    let spec = unsafe { spec_at(idx, arg_scope as i32) }?;
-    let j = arg_hop as c_int;
-    // SAFETY: caller passes valid heap, index, and spec pointers.
-    let (rel, a, b, bt) = unsafe { sift_rs_scope_path_index(heap, idx, spec, j) }?;
-    let jrnl = if bt != 0 {
-        // SAFETY: `rel` is a valid opened relation.
-        unsafe { sift_rs_scope_hop_journal(&*rel, j, a, b, bt) }?
-    } else {
-        0u32
-    };
-    Ok(ResolvedHop { relation: rel.cast(), btree: bt as u64, journal: jrnl as u64, member: a as i64, key: b as i64 })
+    let (rel, member, key, btree) = unsafe { sift_rs_scope_path_index(heap, idx, spec_at(idx, scope)?, hop) }?;
+    let Some(relation) = rel.filter(|_| btree != 0) else { return Ok(None) };
+    let journal = unsafe { sift_rs_scope_hop_journal(&relation, hop, member, key, btree) }?;
+    Ok((journal != 0).then_some(ResolvedHop { relation, btree, journal, member, key }))
 }
 pub(super) unsafe fn conn_keys_free(arg_keys: *mut c_void) {
     unsafe { sift_conn_keys_free(arg_keys.cast()) };
