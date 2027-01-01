@@ -267,6 +267,9 @@ pub(crate) unsafe fn sift_rs_f2b_xs_explain(
         let delta_updates = xs.delta[4];
         let delta_peak = xs.delta[8];
         let delta_partitions = xs.delta[9];
+        if xs.slice_fallbacks > 0 || !is_text {
+            emit_u64(es.cast(), c"Month Slices Rebuilt From Rows", xs.slice_fallbacks)?;
+        }
         let delta_pages = xs.delta[10];
         if !details && is_text && delta_partitions == 0 {
             return Ok(());
