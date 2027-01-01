@@ -1,7 +1,4 @@
-use crate::col::names::{
-    sift_flip7_names_connect_text, sift_flip7_names_list_lookup_text, sift_flip7_names_pairs_text,
-    sift_flip7_names_renamed_options_walk, sift_flip7_names_scope_text, sift_flip7_quote_identifier,
-};
+use crate::col::names::{rewrite_option, sift_flip7_names_renamed_options_walk, sift_flip7_quote_identifier};
 use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_col_am::names_text::{NamesMode, find_option_ref, is_list_mode, rewrite_names};
@@ -12,11 +9,7 @@ fn pg_quote_ident(name: &[u8]) -> Vec<u8> {
         let mut nul = Vec::with_capacity(name.len() + 1);
         nul.extend_from_slice(name);
         nul.push(0);
-        let q_ptr = sift_flip7_quote_identifier(nul.as_ptr().cast());
-        if q_ptr.is_null() {
-            return name.to_vec();
-        }
-        CStr::from_ptr(q_ptr).to_bytes().to_vec()
+        sift_flip7_quote_identifier(CStr::from_bytes_until_nul(&nul).expect("terminated")).to_bytes().to_vec()
     }
 }
 pub unsafe fn sift_names_list_option(
@@ -65,10 +58,10 @@ pub unsafe fn sift_rs_names_rewrite_option_for_am(
             return ptr::null_mut();
         };
         match r.mode {
-            NamesMode::Connect => sift_flip7_names_connect_text(CStr::from_ptr(text), host, ch),
-            NamesMode::Scope => sift_flip7_names_scope_text(CStr::from_ptr(text), host, ch),
-            NamesMode::Pairs => sift_flip7_names_pairs_text(CStr::from_ptr(text), host, ch),
-            NamesMode::ListLookup => sift_flip7_names_list_lookup_text(CStr::from_ptr(text), host, ch),
+            NamesMode::Connect | NamesMode::Scope | NamesMode::Pairs | NamesMode::ListLookup => {
+                rewrite_option(r.mode, CStr::from_ptr(text), host, ch)
+                    .map_or(ptr::null_mut(), |s| host_strdup_bytes(ptr::null_mut(), s.as_bytes()))
+            }
             _ => {
                 if ch.kind == SiftNameKind::Column && host == ch.relid && !ch.from.is_null() && !ch.to.is_null() {
                     let (txt, f, t) = (

@@ -10,7 +10,6 @@ pub(crate) use sift_pg_f2_storage::storage::common::pg_rs_call;
 pub mod cachebudget;
 pub mod cachebudget_evict;
 pub mod cachebudget_ops;
-pub use sift_pg_core::sys::crt::col_names_orch;
 pub mod catalog_callbacks;
 pub mod dispatch;
 pub mod entry;

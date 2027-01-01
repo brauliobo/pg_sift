@@ -88,9 +88,7 @@ pub unsafe fn sift_rs_names_splice_expr(
             return ptr::null_mut();
         }
         let sql_bytes = CStr::from_ptr(sql).to_bytes();
-        let q_ptr = sift_flip7_quote_identifier(to);
-        let quoted_to =
-            if q_ptr.is_null() { sift_pg_base::cstr::cstr_bytes(to) } else { CStr::from_ptr(q_ptr).to_bytes() };
+        let quoted_to = sift_flip7_quote_identifier(CStr::from_ptr(to)).to_bytes();
         let mut sorted_locs: Vec<usize> = sift_pg_base::guard::opt_slice(locs, usize::try_from(nlocs).unwrap_or(0))
             .iter()
             .filter_map(|&v| usize::try_from(v).ok())

@@ -1,12 +1,13 @@
 use crate::am::relation_access::{
-    NO_LOCK, cm_rel_info, sift_cpg_arg_cstr, sift_cpg_mcxt_current, sift_cpg_rel_must_exist, sift_r3_proj_quote_ident,
+    NO_LOCK, cm_rel_info, sift_cpg_arg_cstr, sift_cpg_rel_must_exist, sift_r3_proj_quote_ident,
     sift_r3_proj_source_qualname, sift_r3_raise_err_try,
 };
 use crate::common::{cstr_lossy, raise_err_with_hint};
 use crate::host::f1::{sift_conn_parse, sift_conn_specs_free};
 use crate::host::f2_store::sift_rs_shred_spec_parse;
 use crate::host::sys::{
-    sift_names_list_option, sift_rs_names_is_following, sift_rs_names_rewrite_option_for_am, sift_rs_names_splice_expr,
+    sift_names_list_option, sift_rs_names_before_clear, sift_rs_names_is_following,
+    sift_rs_names_rewrite_option_for_am, sift_rs_names_set_following, sift_rs_names_splice_expr,
 };
 use crate::host::types::SiftNameChange;
 use crate::leaves::access;
@@ -20,91 +21,146 @@ use core::ptr;
 use sift_abi::handles::SiftColSample;
 use sift_abi::pg::JSONBOID;
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
-use sift_col_am::col_names_orch::{ScopeItem, ScopeRelRef};
+use sift_col_am::col_names_orch::{
+    ConnItem, ListLookupItem, NameChange, ScopeItem, ScopeRelRef, rewrite_connect, rewrite_list_lookup, rewrite_pairs,
+    rewrite_scope,
+};
+use sift_col_am::names_text::NamesMode;
 use sift_host::SiftError;
+use sift_pg_base::cstr::cstring_lossy;
+use sift_pg_base::guard::cstr_or_empty;
 use sift_pg_base::guard::{host_out, opt_slice};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::{CallArgs, LockMode, OpenRel, RelFields, TableRel};
-use sift_pg_core::sys::crt::col_names_orch::{
-    CConnItem, CListLookupItem, CNameChange, ScopeRewrite, SiftRsNamesRewriteConnectArgs,
-    SiftRsNamesRewriteListLookupArgs, sift_rs_names_rewrite_connect, sift_rs_names_rewrite_list_lookup,
-    sift_rs_names_rewrite_scope,
-};
 use sift_pg_core::sys::root::col::suggest::{sift_rs_suggest_docs, sift_rs_suggest_emit, sift_rs_suggest_new};
-pub unsafe fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char {
-    // SAFETY: caller guarantees `ident` is a valid C string.
-    unsafe { sift_r3_proj_quote_ident(core::ffi::CStr::from_ptr(ident)) }.unwrap_or(ident)
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+struct CListLookupItem {
+    list_path: *const c_char,
+    fk: *const c_char,
+    schema0: *const c_char,
+    rel0: *const c_char,
+    entity_pk: *const c_char,
+    entity_attr: *const c_char,
+    schema1: *const c_char,
+    rel1: *const c_char,
+    lk_attr: *const c_char,
+    key0: *const c_char,
+    key1: *const c_char,
+    raw0: *const c_char,
+    raw1: *const c_char,
+    out0: *const c_char,
+    out1: *const c_char,
+    where_sql: *const c_char,
+    bypass: *const c_char,
 }
 
-unsafe fn names_resolve_quiet(host: u32, schema: *const c_char, name: *const c_char) -> u32 {
-    // SAFETY: caller guarantees `schema` and `name` are null or valid C strings.
+pub unsafe fn sift_flip7_quote_identifier(ident: &CStr) -> &CStr {
+    // PostgreSQL returns the input or a copy in the current context.
+    unsafe { sift_r3_proj_quote_ident(ident).ok().filter(|p| !p.is_null()).map_or(ident, |p| CStr::from_ptr(p)) }
+}
+
+pub unsafe fn rewrite_option(mode: NamesMode, text: &CStr, host: u32, chg: &SiftNameChange) -> Option<String> {
+    // The DDL command owns the change strings throughout this rewrite.
     unsafe {
-        crate::common::resolve_scope_rel(
-            host,
-            (!schema.is_null()).then(|| core::ffi::CStr::from_ptr(schema)),
-            if name.is_null() { return 0 } else { CStr::from_ptr(name) },
-            NO_LOCK,
-            true,
-        )
-    }
-    .unwrap_or(0)
-}
+        let change = NameChange {
+            kind: chg.kind as i32,
+            relid: chg.relid,
+            from_schema: cstr_or_empty(chg.from_schema),
+            from: cstr_or_empty(chg.from),
+            to_schema: cstr_or_empty(chg.to_schema),
+            to: cstr_or_empty(chg.to),
+        };
+        let opt_str = |p: *const c_char| (!p.is_null()).then(|| cstr_or_empty(p).to_owned());
+        let mut resolve = |schema: Option<&str>, name: &str| {
+            let schema = schema.map(cstring_lossy);
+            crate::common::resolve_scope_rel(host, schema.as_deref(), &cstring_lossy(name), NO_LOCK, true).unwrap_or(0)
+        };
+        let mut quote =
+            |ident: &str| sift_flip7_quote_identifier(&cstring_lossy(ident)).to_str().unwrap_or("").to_owned();
+        let namespace = || {
+            host_out(ptr::null_mut(), |o, eb| access::sift_cm_names_namespace(u64::from(host), o, eb))
+                .map_or("", |p| cstr_or_empty(p.cast()))
+        };
+        match mode {
+            NamesMode::Connect => {
+                let all = sift_conn_parse(text.as_ptr(), &mut ptr::null());
+                let specs = all.as_ref()?;
+                let mut items: Vec<_> = specs.c[..specs.n as usize]
+                    .iter()
+                    .map(|&p| {
+                        let s = &*p;
+                        ConnItem {
+                            fk: cstr_or_empty(s.fk).to_owned(),
+                            parent_schema: opt_str(s.parent_schema),
+                            parent_table: cstr_or_empty(s.parent_table).to_owned(),
+                            parent_key: cstr_or_empty(s.parent_key).to_owned(),
+                        }
+                    })
+                    .collect();
+                let automatic = specs.automatic;
+                sift_conn_specs_free(all);
+                rewrite_connect(automatic, &mut items, host, namespace(), &change, &mut resolve, &mut quote)
+            }
+            NamesMode::Scope => {
+                let parsed = checked_scope(Some(text), &mut SiftErrBuf::default())?;
+                let mut items: Vec<_> = parsed.into_iter().map(scope_item).collect();
+                rewrite_scope(&mut items, host, namespace(), &change, &mut resolve, &mut quote)
+            }
+            NamesMode::Pairs => {
+                let wrapped = cstring_lossy(format!("_scope: member -> {}", text.to_string_lossy()));
+                let parsed = checked_scope(Some(&wrapped), &mut SiftErrBuf::default())?;
+                let [sv] = <[_; 1]>::try_from(parsed).ok()?;
+                let mut s = scope_item(sv);
+                rewrite_pairs(
+                    &mut s.rel,
+                    &mut s.joined,
+                    &mut s.via,
+                    host,
+                    namespace(),
+                    &change,
+                    &mut resolve,
+                    &mut quote,
+                )
+            }
+            NamesMode::ListLookup => {
+                let mut it = CListLookupItem::default();
+                host_result!(access::sift_cm_names_lookup_list(text.as_ptr().cast_mut().cast(), (&raw mut it).cast()))
+                    .ok()?;
+                let mut d = ListLookupItem {
+                    list_path: cstr_or_empty(it.list_path).to_owned(),
+                    fk: cstr_or_empty(it.fk).to_owned(),
+                    schema0: opt_str(it.schema0),
+                    rel0: cstr_or_empty(it.rel0).to_owned(),
+                    entity_pk: cstr_or_empty(it.entity_pk).to_owned(),
+                    entity_attr: cstr_or_empty(it.entity_attr).to_owned(),
+                    schema1: opt_str(it.schema1),
+                    rel1: cstr_or_empty(it.rel1).to_owned(),
+                    lk_attr: cstr_or_empty(it.lk_attr).to_owned(),
+                    key: [opt_str(it.key0), opt_str(it.key1)],
+                    raw: [opt_str(it.raw0), opt_str(it.raw1)],
+                    out: [opt_str(it.out0), opt_str(it.out1)],
+                    where_sql: opt_str(it.where_sql),
+                    bypass: opt_str(it.bypass),
+                };
 
-unsafe fn names_opt_quiet(
-    opt: *const c_char,
-    text: *const c_char,
-    from: *const c_char,
-    to: *const c_char,
-) -> *const c_char {
-    // SAFETY: caller guarantees all C strings are valid.
-    unsafe { sift_names_list_option(opt, text, from, to) }
-}
-
-unsafe fn names_expr_quiet(text: *const c_char, from: *const c_char, to: *const c_char) -> *const c_char {
-    // SAFETY: caller guarantees all C strings are valid.
-    unsafe { rewrite_expr_try(text, from, to) }.map_or(text, |p| p.cast_const())
-}
-
-fn host_ns_name(host: u32) -> *const c_char {
-    // SAFETY: `host` is a relation OID; `sift_cm_names_namespace` returns a C string in the current context.
-    host_out(ptr::null_mut(), |o, eb| unsafe { access::sift_cm_names_namespace(u64::from(host), o, eb) })
-        .map_or(c"".as_ptr(), |p| p.cast())
-}
-
-pub unsafe fn sift_flip7_names_connect_text(text: &CStr, host: u32, chg: &SiftNameChange) -> *mut c_char {
-    // SAFETY: the change strings remain live through the rewrite.
-    unsafe {
-        let mut err = ptr::null();
-        let all = sift_conn_parse(text.as_ptr(), &mut err);
-        if all.is_null() {
-            return ptr::null_mut();
+                let mut paths = |lp: &str, from: &str, to: &str| {
+                    opt_str(sift_names_list_option(
+                        c"paths".as_ptr(),
+                        cstring_lossy(lp).as_ptr(),
+                        cstring_lossy(from).as_ptr(),
+                        cstring_lossy(to).as_ptr(),
+                    ))
+                };
+                let mut expr = |w: &str, from: &str, to: &str| {
+                    rewrite_expr_try(&cstring_lossy(w), &cstring_lossy(from), &cstring_lossy(to))
+                        .map_or_else(|_| w.to_owned(), |p| cstr_or_empty(p).to_owned())
+                };
+                rewrite_list_lookup(&mut d, host, namespace(), &change, &mut resolve, &mut quote, &mut paths, &mut expr)
+            }
+            _ => None,
         }
-        let n = (*all).n as usize;
-        let mut items = Vec::with_capacity(n);
-        for i in 0..n {
-            let s = &*(*all).c[i];
-            items.push(CConnItem {
-                fk: s.fk,
-                parent_schema: s.parent_schema,
-                parent_table: s.parent_table,
-                parent_key: s.parent_key,
-            });
-        }
-        let now_schema = cstr_lossy(host_ns_name(host));
-        let c = &*ptr::from_ref(chg).cast::<CNameChange>();
-        let res = sift_rs_names_rewrite_connect(SiftRsNamesRewriteConnectArgs {
-            mcxt: sift_cpg_mcxt_current(),
-            automatic: (*all).automatic,
-            items: &items,
-            host,
-            now_schema: &now_schema,
-            c,
-            resolve_cb: names_resolve_quiet,
-            quote_cb: sift_flip7_quote_identifier,
-        });
-        sift_conn_specs_free(all);
-        res
     }
 }
 
@@ -124,70 +180,6 @@ fn scope_item(s: ScopeDecl) -> ScopeItem {
         via: s.via.map(rel),
         cols: s.cols,
         max_multiplicity: s.max_multiplicity.unwrap_or_default(),
-    }
-}
-
-pub unsafe fn sift_flip7_names_scope_text(text: &CStr, host: u32, chg: &SiftNameChange) -> *mut c_char {
-    // SAFETY: the change strings remain live through the rewrite.
-    unsafe {
-        let Some(parsed) = checked_scope(Some(text), &mut SiftErrBuf::default()) else { return ptr::null_mut() };
-        let mut items: Vec<_> = parsed.into_iter().map(scope_item).collect();
-        let now_schema = cstr_lossy(host_ns_name(host));
-        let c = &*ptr::from_ref(chg).cast::<CNameChange>();
-        sift_rs_names_rewrite_scope(
-            sift_cpg_mcxt_current(),
-            ScopeRewrite::Scope(&mut items),
-            host,
-            &now_schema,
-            c,
-            names_resolve_quiet,
-            sift_flip7_quote_identifier,
-        )
-    }
-}
-
-pub unsafe fn sift_flip7_names_pairs_text(text: &CStr, host: u32, chg: &SiftNameChange) -> *mut c_char {
-    // SAFETY: the change strings remain live through the rewrite.
-    unsafe {
-        let wrapped = sift_pg_base::cstr::cstring_lossy(format!("_scope: member -> {}", text.to_string_lossy()));
-        let Some(parsed) = checked_scope(Some(&wrapped), &mut SiftErrBuf::default()) else { return ptr::null_mut() };
-        let Ok([sv]) = <[_; 1]>::try_from(parsed) else { return ptr::null_mut() };
-        let now_schema = cstr_lossy(host_ns_name(host));
-        let c = &*ptr::from_ref(chg).cast::<CNameChange>();
-        sift_rs_names_rewrite_scope(
-            sift_cpg_mcxt_current(),
-            ScopeRewrite::Pairs(&mut scope_item(sv)),
-            host,
-            &now_schema,
-            c,
-            names_resolve_quiet,
-            sift_flip7_quote_identifier,
-        )
-    }
-}
-
-pub unsafe fn sift_flip7_names_list_lookup_text(text: &CStr, host: u32, chg: &SiftNameChange) -> *mut c_char {
-    // SAFETY: the change strings remain live through the rewrite.
-    unsafe {
-        let (mut it, mut eb) = (CListLookupItem::default(), SiftErrBuf::default());
-        if access::sift_cm_names_lookup_list(text.as_ptr().cast_mut().cast(), (&raw mut it).cast(), &mut eb)
-            != SiftStatus::Ok
-        {
-            return ptr::null_mut();
-        }
-        let now_schema = cstr_lossy(host_ns_name(host));
-        let c = &*ptr::from_ref(chg).cast::<CNameChange>();
-        sift_rs_names_rewrite_list_lookup(SiftRsNamesRewriteListLookupArgs {
-            mcxt: sift_cpg_mcxt_current(),
-            item: &it,
-            host,
-            now_schema: &now_schema,
-            c,
-            resolve_cb: names_resolve_quiet,
-            quote_cb: sift_flip7_quote_identifier,
-            opt_cb: names_opt_quiet,
-            expr_cb: names_expr_quiet,
-        })
     }
 }
 
@@ -232,22 +224,18 @@ pub unsafe fn sift_flip7_names_renamed_options_walk(index: &HostRel, chg: &SiftN
     }
 }
 
-pub unsafe fn rewrite_expr_try(
-    text: *const c_char,
-    from: *const c_char,
-    to: *const c_char,
-) -> Result<*mut c_char, SiftError> {
+unsafe fn rewrite_expr_try(text: &CStr, from: &CStr, to: &CStr) -> Result<*mut c_char, SiftError> {
     let (mut c_i0, mut c_p2, mut c_p3) = (0i64, ptr::null_mut(), ptr::null_mut());
     // SAFETY: caller guarantees `text`, `from`, and `to` are valid C strings.
     unsafe {
         host_result!(access::sift_cm_names_expression_refs(
-            from.cast_mut().cast(),
-            text.cast_mut().cast(),
+            from.as_ptr().cast_mut().cast(),
+            text.as_ptr().cast_mut().cast(),
             &mut c_p2,
             &mut c_p3,
             &mut c_i0,
         ))?;
-        Ok(sift_rs_names_splice_expr(c_p2.cast(), 7, c_p3.cast(), c_i0 as c_int, to))
+        Ok(sift_rs_names_splice_expr(c_p2.cast(), 7, c_p3.cast(), c_i0 as c_int, to.as_ptr()))
     }
 }
 
@@ -259,7 +247,7 @@ pub unsafe extern "C" fn sift_names_rewrite_expr(
     // SAFETY: C caller guarantees `text`, `from`, and `to` are valid C strings.
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            *out = rewrite_expr_try(text, from, to)?;
+            *out = rewrite_expr_try(CStr::from_ptr(text), CStr::from_ptr(from), CStr::from_ptr(to))?;
             Ok(())
         })
     }
@@ -352,7 +340,12 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                 if !info.event_trigger {
                     return raise_err_msg(7, "not fired by the event trigger manager");
                 }
-                host_result!(access::sift_cm_names_check_rename(info.statement, sift_rs_col_names_follow_ddl))
+                host_result!(access::sift_cm_names_check_rename(
+                    info.statement,
+                    (sift_rs_names_set_following as *mut u8).cast(),
+                    (sift_rs_col_names_follow_ddl as *mut u8).cast(),
+                    (sift_rs_names_before_clear as *mut u8).cast(),
+                ))
             }
             43 | 44 => {
                 if fcinfo.args().is_null(0) {
@@ -364,9 +357,9 @@ pub fn names_sql_dispatch(id: i32, fcinfo: &HostCallInfo, out: &mut usize, isnul
                 let (from, to) = (arg_cstr(1)?, arg_cstr(2)?);
                 if id == 43 {
                     *out = crate::pg_prim::text_datum_bytes(sift_pg_base::cstr::cstr_bytes(rewrite_expr_try(
-                        arg_cstr(0)?,
-                        from,
-                        to,
+                        CStr::from_ptr(arg_cstr(0)?),
+                        CStr::from_ptr(from),
+                        CStr::from_ptr(to),
                     )?))?;
                     return Ok(());
                 }
