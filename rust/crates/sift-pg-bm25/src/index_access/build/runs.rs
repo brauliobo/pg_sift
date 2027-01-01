@@ -53,7 +53,7 @@ pub(crate) fn compute_group_ends(runs: &[RunMetric], lim: RunLimits) -> Vec<usiz
 }
 pub(crate) fn build_scan_left(bs: &mut BuildCtx<'_>) -> usize {
     unsafe {
-        let inv_bytes = if bs.inv.is_null() { 0 } else { crate::inv_api::sift_inv_mem_bytes(&*bs.inv) };
+        let inv_bytes = bs.buffer().map_or(0, |driver| driver.allocated_bytes());
         bs.scan_bytes = bm25a_mcxt_mem_allocated(bs.cxt, true) + inv_bytes;
         bs.scan_budget.saturating_sub(bs.scan_bytes)
     }
@@ -68,17 +68,25 @@ fn next_seg_gen(bs: &mut BuildCtx<'_>) -> Result<u64, SiftError> {
     Ok(seg_gen)
 }
 impl BuildCtx<'_> {
+    fn buffer(&self) -> Option<&sift_bm25::inv_driver::InvDriver> {
+        // SAFETY: the build owns the driver until free_inv clears the handle.
+        unsafe { self.inv.as_ref().map(|inv| &(*inv.rs).0) }
+    }
+    fn buffer_mut(&mut self) -> &mut sift_bm25::inv_driver::InvDriver {
+        // SAFETY: only the scanning participant parks or resets its live driver.
+        unsafe { &mut (*(*self.inv).rs).0 }
+    }
     pub(crate) fn inv_empty(&self) -> bool {
-        self.inv.is_null() || unsafe { crate::inv_api::sift_inv_empty(self.inv) }
+        self.buffer().is_none_or(|driver| driver.ndocs == 0)
     }
     pub(crate) fn spill_space(&self) -> usize {
-        if self.inv.is_null() { 0 } else { unsafe { crate::inv_api::sift_inv_spill_space(&*self.inv) } }
+        self.buffer().map_or(0, |driver| driver.spill_space())
     }
-    fn park_inv(&self) -> Result<(), SiftError> {
-        crate::index_access::guarded_call(|| unsafe { crate::inv_api::sift_inv_park(self.inv) })
+    fn park_inv(&mut self) -> Result<(), SiftError> {
+        crate::index_access::guarded_call(|| self.buffer_mut().park())
     }
-    pub(crate) fn unpark_inv(&self) -> Result<(), SiftError> {
-        crate::index_access::guarded_call(|| unsafe { crate::inv_api::sift_inv_unpark(self.inv) })
+    pub(crate) fn unpark_inv(&mut self) -> Result<(), SiftError> {
+        crate::index_access::guarded_call(|| self.buffer_mut().reset())
     }
     pub(crate) fn free_inv(&mut self) -> Result<(), SiftError> {
         crate::index_access::guarded_call(|| unsafe { crate::inv_api::sift_inv_free(self.inv) })?;
@@ -234,7 +242,8 @@ impl BuildCtx<'_> {
         let spec = self.segment_spec(generation)?;
         let driver = unsafe { &mut (*(*self.inv).rs).0 };
         let report = |docs| self.write_progress(docs);
-        let work = crate::write::IndexWorkspace { budget: driver.budget, columns: None, progress: Some(&report) };
+        let work =
+            crate::write::IndexWorkspace { budget: driver.budget, arena: None, columns: None, progress: Some(&report) };
         let pages = crate::write::TargetPages::new(unsafe { &*self.wt });
         driver.write_to_segment(pages, spec, &work).map(|(entry, _)| entry.into())
     }
@@ -254,7 +263,10 @@ impl BuildCtx<'_> {
             let inputs = readers.iter_mut().map(|reader| reader.build_input()).collect::<Result<Vec<_>, _>>()?;
             spec.positions = positions;
             let report = |docs| self.write_progress(docs);
-            let work = crate::write::IndexWorkspace { budget, columns: None, progress: Some(&report) };
+            let arena = self
+                .shared
+                .and_then(|shared| shared.storage().arena.cast::<sift_abi::handles::SiftSpoolArena>().as_ref());
+            let work = crate::write::IndexWorkspace { budget, arena, columns: None, progress: Some(&report) };
             let pages = crate::write::TargetPages::new(&*self.wt);
             let (entry, _) = sift_bm25::write::write_sorted_runs(inputs, pages, spec, &work)?;
             crate::runs::entry::sift_runs_close(runs, count as i32)?;

@@ -176,7 +176,7 @@ void sift_pg_raise_status(SiftFfiFrame *frame, SiftStatus st, const SiftErrBuf *
 			pg_unreachable();
 		case SIFT_STATUS_ERR_LIMIT:
 			sqlstate = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
-			default_hint = "Raise work_mem or reduce request size.";
+			default_hint = detail ? NULL : "Raise work_mem or reduce request size.";
 			break;
 		case SIFT_STATUS_ERR_UNSUPPORTED:
 			sqlstate = ERRCODE_FEATURE_NOT_SUPPORTED;

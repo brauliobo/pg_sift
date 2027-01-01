@@ -17,6 +17,7 @@ pub(crate) use spill::SegmentSpill;
 /// The memory of a write, and the table that has the stored columns of its documents.
 pub(crate) struct IndexWorkspace<'t> {
     pub budget: usize,
+    pub arena: Option<&'t sift_abi::handles::SiftSpoolArena>,
     pub columns: Option<TableColumns<'t>>,
     pub progress: Option<&'t dyn Fn(u64) -> Result<(), SiftError>>,
 }
@@ -27,8 +28,8 @@ impl IndexWorkspace<'_> {
     }
 }
 
-impl Workspace for IndexWorkspace<'_> {
-    type Spool = SegmentSpill;
+impl<'t> Workspace for IndexWorkspace<'t> {
+    type Spool = SegmentSpill<'t>;
 
     fn budget(&self) -> usize {
         self.budget
@@ -38,8 +39,12 @@ impl Workspace for IndexWorkspace<'_> {
         crate::postw_api::grouped_min_df()
     }
 
-    fn spool(&self, memory: usize) -> Result<SegmentSpill, SiftError> {
-        Ok(SegmentSpill::new(memory))
+    fn dict_block_bytes(&self) -> u32 {
+        crate::dict_api::dict_block_bytes_limit()
+    }
+
+    fn spool(&self, memory: usize) -> Result<Self::Spool, SiftError> {
+        Ok(SegmentSpill::new(memory, self.arena))
     }
 
     fn check(&self) -> Result<(), SiftError> {

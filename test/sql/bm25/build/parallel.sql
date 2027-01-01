@@ -3,6 +3,23 @@
 -- cascade merge or in the segment writer) leaves no temporary file or shared fileset behind.
 -- sift.test_fail_merge cancels the nth merge of the participants sift.test_fail_who selects.
 SET client_min_messages = warning;
+SET maintenance_work_mem = '32MB';
+SET max_parallel_maintenance_workers = 2;
+CREATE TABLE unique_docs (body text) WITH (parallel_workers = 2);
+INSERT INTO unique_docs SELECT 'item token' || i FROM generate_series(1, 16000) i;
+SET sift.test_par_workers = 0;
+SET temp_file_limit = 0;
+CREATE UNIQUE INDEX unique_docs_idx ON unique_docs USING sift (body);
+SELECT current_setting('sift.test_par_workers')::int > 0 AS parallel_build;
+INSERT INTO unique_docs VALUES ('item token2');
+DROP INDEX unique_docs_idx;
+INSERT INTO unique_docs VALUES ('item token2');
+CREATE UNIQUE INDEX unique_docs_par ON unique_docs USING sift (body);
+SET max_parallel_maintenance_workers = 0;
+CREATE UNIQUE INDEX unique_docs_serial ON unique_docs USING sift (body);
+DROP TABLE unique_docs;
+RESET temp_file_limit;
+
 SET max_parallel_maintenance_workers = 0;
 SET maintenance_work_mem = '64MB';
 

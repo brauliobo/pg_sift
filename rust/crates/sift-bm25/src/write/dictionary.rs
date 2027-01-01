@@ -10,13 +10,13 @@ use crate::seg_abi_consts::{SIFT_SEGFMT_F21, SIFT_SEGFMT_PACKED, SIFT_SEGFMT_POS
 use crate::segment::header::SegmentHeader;
 use sift_abi::ffi::CSiftSectionRef;
 
-const DICT_BLOCK_MAX: u32 = u16::MAX as u32;
 const TREE_CHUNK: usize = 4096;
 
 /// The terms of a segment and where their postings are.
 #[derive(Debug)]
 pub(super) struct Dictionary<S> {
     state: DictWriterState,
+    block_bytes: u32,
     parts: Parts<S>,
 }
 
@@ -68,18 +68,19 @@ impl<S: Spool> Dictionary<S> {
         let large = format >= SIFT_SEGFMT_F21;
         let tree = if large { Some(Tree { builder: FstBuilder::new(), bytes: work.spool(memory / 8)? }) } else { None };
         Ok(Self {
+            block_bytes: work.dict_block_bytes(),
             state: DictWriterState::new(format >= SIFT_SEGFMT_PACKED, format >= SIFT_SEGFMT_POSBLK, large, start),
             parts: Parts { blocks: work.spool(memory / 4 * 3)?, index: work.spool(memory / 8)?, tree },
         })
     }
 
     pub(super) fn add(&mut self, term: &[u8], meta: &DecodedTermMeta, positions: &[u8]) -> Result<(), SiftError> {
-        self.state.add(&mut self.parts, term, meta, positions, largest_part(self.state.fmt64), DICT_BLOCK_MAX)
+        self.state.add(&mut self.parts, term, meta, positions, largest_part(self.state.fmt64), self.block_bytes)
     }
 
     /// Returns how many terms have postings outside the dictionary.
     pub(super) fn finish<B: ByteSink>(mut self, sink: &mut B, header: &mut SegmentHeader) -> Result<u32, SiftError> {
-        self.state.flush_block(&mut self.parts, DICT_BLOCK_MAX)?;
+        self.state.flush_block(&mut self.parts, self.block_bytes)?;
         header.nterms = self.state.nterms;
         header.dict = section(sink, &self.parts.blocks)?;
         header.dict_index = section(sink, &self.parts.index)?;

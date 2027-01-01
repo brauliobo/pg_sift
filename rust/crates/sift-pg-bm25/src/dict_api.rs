@@ -52,7 +52,7 @@ impl DictWriteHost for CSiftDictWriter {
 }
 
 #[inline]
-fn dict_block_bytes_limit() -> u32 {
+pub(crate) fn dict_block_bytes_limit() -> u32 {
     unsafe { sift_host_limit_get(c"dict_block_bytes".as_ptr(), SIFT_DICT_BLOCK_MAX_BYTES) as u32 }
 }
 unsafe fn alloc_dict_spool(pool: *mut c_void, arena: *mut c_void) -> Result<*mut c_void, SiftError> {

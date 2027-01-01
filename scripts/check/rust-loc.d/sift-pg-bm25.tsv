@@ -1,6 +1,8 @@
-58334
+58374
 +7	bug fix: the SQLite facets read their values through the dictionary scan again, the extension did not build
 +4	bug fix: check stack depth on nested query conversion
 +4	bug fix: check stack depth on nested query conversion
 +1	facets: the plan of a search keeps its own list of queries (use after free)
 +13	moved from C: the stored column of a facet search and the read order of a table
++38	bm25: use parallel build memory before spilling and enforce dictionary block limits
++2	bm25: use parallel build memory before spilling and enforce dictionary block limits

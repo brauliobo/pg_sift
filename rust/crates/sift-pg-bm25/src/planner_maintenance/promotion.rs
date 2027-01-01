@@ -50,7 +50,7 @@ struct GatheredDocs<'t> {
     fields: usize,
     spec: SegmentSpec,
     buffer: InvertedBuffer,
-    runs: Vec<Run<SegmentSpill>>,
+    runs: Vec<Run<SegmentSpill<'t>>>,
 }
 
 impl<'t> GatheredDocs<'t> {
@@ -65,7 +65,7 @@ impl<'t> GatheredDocs<'t> {
         let fields = unsafe { index_analyzer_config(index.as_ptr()) }?.nfields.max(0) as usize;
         // SAFETY: the index is open.
         let large = guard(|| unsafe { sift_store_meta_has_flag(index, SIFT_META_BM25_64BIT) })?;
-        let work = IndexWorkspace { budget, columns: TableColumns::open(index, cx)?, progress: None };
+        let work = IndexWorkspace { budget, arena: None, columns: TableColumns::open(index, cx)?, progress: None };
         let attributes = work.layout();
         let (format, stored) = segment_format(large, fields, attributes);
         let spec =

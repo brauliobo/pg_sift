@@ -157,18 +157,6 @@ pub(crate) unsafe fn sift_inv_attrs(b: *mut CSiftInvBuf, layout: u16) {
 }
 
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_park(b: *mut CSiftInvBuf) {
-    // SAFETY: `b` and `b.rs` are valid.
-    unsafe { (*(*b).rs).0.park() };
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_unpark(b: *mut CSiftInvBuf) {
-    // SAFETY: `b` and `b.rs` are valid.
-    unsafe { (*(*b).rs).0.reset() };
-}
-
-#[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_set_build_limit(b: *mut CSiftInvBuf, bytes: usize, fill: usize) {
     // SAFETY: `b` and `b.rs` are valid.
     unsafe { (*(*b).rs).0.set_build_limit(bytes, fill) };
@@ -198,17 +186,6 @@ pub(crate) unsafe fn sift_inv_after(b: *const CSiftInvBuf, tid: *const CItemPoin
     unsafe { sift_rs_ib_after(&*(&*b).rs, tid_to_key(tid)) }
 }
 
-pub unsafe fn sift_inv_empty(b: *const CSiftInvBuf) -> bool {
-    // SAFETY: `b` and `b.rs` are valid.
-    unsafe { sift_rs_ib_stat(&*(&*b).rs, 7) != 0 }
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_mem_bytes(b: &CSiftInvBuf) -> usize {
-    // SAFETY: `b.rs` is valid.
-    unsafe { sift_rs_ib_stat(&*b.rs, 8) }
-}
-
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_inv_write_fits(b: &CSiftInvBuf, available: usize) -> bool {
     // SAFETY: `b.rs` is valid.
@@ -218,12 +195,6 @@ pub(crate) unsafe fn sift_inv_write_fits(b: &CSiftInvBuf, available: usize) -> b
 #[cfg(feature = "host-pg")]
 pub(crate) fn sift_inv_build_space(fields: c_int, attrs: u16) -> usize {
     sift_bm25::inv_buf::build_space(fields, c_int::from(attrs & 0xff))
-}
-
-#[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_inv_spill_space(b: &CSiftInvBuf) -> usize {
-    // SAFETY: `b.rs` is valid.
-    unsafe { sift_rs_ib_stat(&*b.rs, 1) }
 }
 
 /// Tells if the buffer has room for a document.

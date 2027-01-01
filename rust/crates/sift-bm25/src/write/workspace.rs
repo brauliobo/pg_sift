@@ -15,6 +15,11 @@ pub trait Workspace {
         crate::posting::SIFT_GROUPED_MIN_DF as u32
     }
 
+    /// Maximum encoded bytes in one dictionary block.
+    fn dict_block_bytes(&self) -> u32 {
+        u16::MAX as u32
+    }
+
     /// Temporary bytes that stay in memory up to `memory`. They are read in any order.
     fn spool(&self, memory: usize) -> Result<Self::Spool, SiftError>;
 

@@ -405,6 +405,7 @@
 3	fn	scan_next_row
 9	fn	scan_quals
 12	fn	scan_store_quals
+4	fn	scope_month_reads
 12	fn	scope_pg_call
 11	fn	scope_probe_members
 4	fn	serialize_state
@@ -441,7 +442,6 @@
 7	fn	sift_agg_recfn_free
 2	fn	sift_agg_refuse_enter_level
 2	fn	sift_agg_refuse_leave_level
-9	fn	sift_agg_scope_partial_month_periods
 8	fn	sift_agg_source_over_quals
 4	fn	sift_agg_star_dim_try
 14	fn	sift_agg_star_elem_pushes
@@ -589,7 +589,7 @@
 5	struct	CSiftMatchKeys
 14	struct	CSiftPipeBatch
 18	struct	CSiftScopeInputLayout
-25	struct	CSiftScopeLayout
+26	struct	CSiftScopeLayout
 12	struct	CSiftScopeLeg
 21	struct	CSiftScopeUnionProbe
 10	struct	CSiftStarCursor
