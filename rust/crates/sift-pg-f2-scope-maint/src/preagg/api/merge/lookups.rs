@@ -21,6 +21,7 @@ use sift_abi::HostRel;
 use sift_f2_derived::lookup::{MergeSlotAction, decide_merge_slot_rdep};
 use sift_f2_preagg::merge_runs_exec::LookupState;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::mcxt::PgMemCtx;
 use sift_pg_base::pg::{McxtOps, guard};
 use sift_pg_f2_storage::storage::lookup::impact::sift_lookup_route_record_pruned;
@@ -66,7 +67,7 @@ impl<'a> LookupCheck<'a> {
     /// Returns `None` if the refresh sees no lookup tables.
     ///
     pub fn open(job: &PreaggMergeJob<'a>, view: Option<LookupView<'a>>) -> Result<Option<Self>, SiftError> {
-        let Some(view) = view.filter(|view| !view.snapshot().is_null()) else {
+        let Some(view) = view.filter(|view| view.snapshot().is_some()) else {
             return Ok(None);
         };
         let (index, spec, previous) = (job.cubes.index, job.cubes.spec, job.previous);
@@ -118,7 +119,7 @@ impl<'a> LookupCheck<'a> {
     /// # Safety
     /// Here and below: as for [`state`](Self::state), and a guard catches the errors that PostgreSQL raises.
     unsafe fn open_payload(&self, record: &SiftDerivedRecord) -> PayloadState {
-        let (index, spec, view) = (self.index.as_ptr(), ptr::from_ref(self.spec).cast(), self.view.as_ptr());
+        let (index, spec, view) = (self.index.as_ptr(), ptr::from_ref(self.spec).cast(), self.view.handle.as_ptr());
         let (previous, mut stamps_matched) = (self.previous, false);
         // SAFETY: the caller upholds the same contract, and the view outlives the check.
         unsafe {
@@ -128,7 +129,7 @@ impl<'a> LookupCheck<'a> {
                     &self.plan,
                     previous,
                     record,
-                    spec,
+                    sift_pg_base::pg::borrow::PgRef::from_raw(spec),
                     self.view,
                     &mut stamps_matched,
                 )
@@ -149,7 +150,7 @@ impl<'a> LookupCheck<'a> {
                 return PayloadState::Unusable;
             }
             let ngranules = (*part).hdr().ngranules;
-            if sift_derived_list_stamps_current(previous.verdict.cast(), list, self.view.snapshot()) {
+            if sift_derived_list_stamps_current(previous.verdict.cast(), list, self.view.snapshot().as_ptr()) {
                 return PayloadState::Current { ngranules, compared: false };
             }
             PayloadState::Open { list, ngranules, changed: None }
@@ -170,7 +171,7 @@ impl<'a> LookupCheck<'a> {
         let source = ptr::from_ref(&self.spec.lookup).cast();
         // SAFETY: the caller upholds the same contract. The list is open, and has the granule.
         unsafe {
-            let cache = sift_derived_list_view_cache(source, self.spec.plan.ncols, self.view.as_ptr());
+            let cache = sift_derived_list_view_cache(source, self.spec.plan.ncols, self.view.handle.as_ptr());
             if cache.is_null() {
                 return Ok(LookupState::Unusable);
             }

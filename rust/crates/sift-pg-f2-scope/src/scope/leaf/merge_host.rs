@@ -6,7 +6,6 @@ use crate::scope::leaf::call_host_init;
 use crate::shared::INT4_LESS_OP;
 use core::ffi::{CStr, c_void};
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::pg::{BYTEAOID, INT4OID};
 use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::C_COLLATION_OID;
@@ -172,10 +171,7 @@ impl MergeHost {
         let (sort, bytes) = (self.sort()?, 4 + payload.len());
         // SAFETY: the varlena is allocated with its header, and the slot has a column for each value.
         unsafe {
-            let varlena = call_host_init(ptr::null_mut(), |out: &mut *mut u8, err| {
-                *out = pg_mcxt_alloc(Some(self.memory.mcxt()), bytes, 0, false, Some(err)).cast();
-                if out.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok }
-            })?;
+            let varlena = pg_mcxt_alloc(Some(self.memory.mcxt()), bytes, 0, false)?.into_raw().cast::<u8>();
             varlena.cast::<u32>().write_unaligned((bytes as u32) << 2);
             sift_pg_base::guard::write_slice(varlena.add(4), payload);
             scan::ExecClearTuple::new(sort.put.cast()).query();

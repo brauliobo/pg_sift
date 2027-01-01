@@ -1,4 +1,6 @@
 use super::*;
+use crate::storage::granule::StringSlots;
+use crate::storage::granule::slots;
 use sift_host::SiftError;
 pub unsafe fn sift_rs_granule_strs_range(
     v: &CGranuleView,
@@ -18,7 +20,13 @@ pub unsafe fn sift_rs_granule_strs_range(
         let span = (k1 - k0).max(1) as usize;
         let mut p_arr: Vec<*const c_char> = vec![ptr::null(); span];
         let mut l_arr: Vec<u32> = vec![0u32; span];
-        let res = sift_f2d_gran_chunk_strs_try(cr, k0, k1, p_arr.as_mut_ptr(), l_arr.as_mut_ptr());
+        let res = sift_f2d_gran_chunk_strs_try(
+            cr,
+            k0,
+            k1,
+            StringSlots { pointers: slots(&mut p_arr), lengths: slots(&mut l_arr) },
+            None,
+        );
         if res.is_ok() {
             let mut k = 0usize;
             let dst_slice = &mut out[..(to - from).max(0) as usize];
@@ -125,7 +133,7 @@ pub unsafe fn sift_rs_granule_tags(
         tags.fill(0);
         if !cr.exc.is_null() {
             let nent = usize::from((&*cr.exc).n_entries);
-            let ents = sift_pg_base::guard::opt_slice(exc_entries(cr.exc), nent);
+            let ents = &exc_entries(&*cr.exc)[..nent];
             for e in ents {
                 tags[usize::from(e.row_idx)] = e.reserved;
             }
@@ -151,7 +159,7 @@ pub unsafe fn sift_rs_exc_reader_open(
         if er.chunk.exc.is_null() {
             return Ok(());
         }
-        er.entries = exc_entries(er.chunk.exc);
+        er.entries = exc_entries(&*er.chunk.exc).as_ptr();
         er.n_entries = u32::from((&*er.chunk.exc).n_entries);
         er.payloads = er.entries.add((er.n_entries as usize) + 1).cast::<c_char>();
         let m = exc_mask_of(&*er.chunk.exc, (*er.chunk.exc).flags);
@@ -159,10 +167,9 @@ pub unsafe fn sift_rs_exc_reader_open(
         Ok(())
     }
 }
-pub fn exc_payload_one(v: &CGranuleView, col: c_int, i: c_int) -> Result<(*const c_char, u32), SiftError> {
+pub fn exc_payload_one(v: &CGranuleView, col: c_int, i: c_int) -> Result<Option<&[u8]>, SiftError> {
     let mut er = CExcReader::default();
-    let found = unsafe { sift_rs_granule_exc_payload_in(v, col, i, &mut er) }
-        .map(|pay| pay.map_or((ptr::null(), 0), |pay| (pay.as_ptr().cast(), pay.len() as u32)));
+    let found = unsafe { sift_rs_granule_exc_payload_in(v, col, i, &mut er) };
     unsafe { sift_exc_reader_close(&mut er) };
     found
 }
@@ -171,7 +178,7 @@ pub unsafe fn sift_rs_granule_exc_payload_in<'a>(
     v: &'a CGranuleView,
     col: c_int,
     row: c_int,
-    er: &'a mut CExcReader,
+    er: &mut CExcReader,
 ) -> Result<Option<&'a [u8]>, sift_host::SiftError> {
     unsafe {
         let view = GranuleViewRef::from_ref(v);
@@ -185,8 +192,8 @@ pub unsafe fn sift_rs_granule_exc_payload_in<'a>(
             if u64::from(vlen) + 8 > u64::from(cref.len) {
                 return Err(corrupt_err("sift: the exceptions of a chunk do not fit it"));
             }
-            let chunk_base = crate::f2::storage::granule::dec::chunk_ptr_checked(v, col + 1)?;
-            let h = chunk_base.add(vlen as usize).cast::<CExcHeader>();
+            let chunk_base = crate::f2::storage::granule::dec::chunk_checked(v, col + 1)?;
+            let h = chunk_base.as_ptr().add(vlen as usize).cast::<CExcHeader>();
             let hr = *h;
             if usize::from(hr.n_entries) > SIFT_GRANULE_ROWS
                 || u64::from(vlen) + exc_block_len(hr) > u64::from(cref.len)
@@ -197,8 +204,7 @@ pub unsafe fn sift_rs_granule_exc_payload_in<'a>(
                 return Ok(None);
             }
             let nent = usize::from(hr.n_entries);
-            let ents_ptr = exc_entries(h);
-            let ents = opt_slice(ents_ptr, nent + 1);
+            let ents = exc_entries(&*h);
             let pos = ents[..nent].partition_point(|e| c_int::from(e.row_idx) < row);
             if pos >= nent || c_int::from(ents[pos].row_idx) != row {
                 return Ok(None);
@@ -210,7 +216,7 @@ pub unsafe fn sift_rs_granule_exc_payload_in<'a>(
                     hr.payload_bytes
                 )));
             }
-            (ents_ptr.add(nent + 1).cast::<u8>(), p0..p1, false)
+            (ents.as_ptr().add(nent + 1).cast::<u8>(), p0..p1, false)
         } else {
             if !er.open {
                 sift_rs_exc_reader_open(v, col, er)?;
@@ -229,7 +235,7 @@ pub unsafe fn sift_rs_granule_exc_payload_in<'a>(
         let plen = offsets.len();
         let mut pay = base.add(offsets.start as usize);
         if owned {
-            let copy = crate::f2::storage::common::scope_alloc(plen, false)?.cast::<u8>();
+            let copy = crate::f2::storage::common::scope_alloc(plen, false)?.leak().as_mut_ptr().cast::<u8>();
             sift_pg_base::guard::copy_opt(pay, copy, plen);
             pay = copy;
         }

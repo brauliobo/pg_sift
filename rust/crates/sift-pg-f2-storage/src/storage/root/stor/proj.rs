@@ -50,7 +50,7 @@ pub fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
     }
 }
 fn proj_stores_all_columns(index: &HostRel) -> bool {
-    let mut r = StorageMetadata::new(3, 0, index.as_ptr());
+    let mut r = StorageMetadata { kind: 3, mode: 0, relation: index.as_ptr().cast(), ..Default::default() };
     unsafe { r.inspect() };
     r.status != 0
 }
@@ -67,10 +67,10 @@ unsafe fn derived_proj_spec_inner(
         *spec = sift_pg_base::zero::FromZeros::new_zeroed();
         spec.nkeys = nkeys;
         spec.all_columns = proj_stores_all_columns(index);
-        let mut expr_r = ColumnProjection::new(6, 1, index.as_ptr());
+        let mut expr_r = ColumnProjection { kind: 6, mode: 1, relation: index.as_ptr().cast(), ..Default::default() };
         expr_r.project_result()?;
         let has_exprs = expr_r.result_code != 0;
-        let mut pred_r = ColumnProjection::new(6, 2, index.as_ptr());
+        let mut pred_r = ColumnProjection { kind: 6, mode: 2, relation: index.as_ptr().cast(), ..Default::default() };
         pred_r.project_result()?;
         let pred_ok = pred_r.result_code != 0;
         let max_order = limit_of(c"key_order_cols", SIFT_KEY_ORDER_MAX as i64);
@@ -131,7 +131,13 @@ unsafe fn derived_proj_spec_inner(
         if reason.is_none() && !base.required.is_null() {
             let mut bit: i32 = -1;
             loop {
-                let mut br = StorageMetadata { result_code: bit, ..StorageMetadata::new(5, 6, base.required) };
+                let mut br = StorageMetadata {
+                    result_code: bit,
+                    kind: 5,
+                    mode: 6,
+                    relation: base.required.cast(),
+                    ..Default::default()
+                };
                 br.inspect();
                 bit = br.mode;
                 if bit < 0 {
@@ -196,7 +202,9 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
     unsafe {
         let base = &*base_ptr;
         let cols = (crate::host::bindings().preagg.sift_proj_columns_of_store)(base.rel, base.store.cast());
-        let Ok(p_raw) = scope_alloc(size_of::<ProjBuildSpec>(), true) else {
+        let Ok(p_raw) = scope_alloc(size_of::<ProjBuildSpec>(), true)
+            .map(|buf| buf.leak().as_mut_ptr().cast::<core::ffi::c_void>())
+        else {
             return ptr::null_mut();
         };
         let p = p_raw.cast::<ProjBuildSpec>();
@@ -324,7 +332,10 @@ pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(
         let mut r = StorageAccess {
             result_code: 1,
             context: spec_si.cast(),
-            ..StorageAccess::new(8, s.len() as i32, s.as_ptr())
+            kind: 8,
+            mode: s.len() as i32,
+            relation: s.as_ptr().cast_mut().cast(),
+            ..Default::default()
         };
         let _ = r.open_result();
     }
@@ -356,13 +367,14 @@ pub unsafe fn sift_proj_host_fill_col(
             v.push(0);
             v
         };
-        let name_ptr = match scope_alloc(name_bytes.len(), false) {
-            Ok(p) => {
-                sift_pg_base::guard::write_slice(p.cast::<u8>(), name_bytes.as_ref());
-                p.cast::<c_char>()
-            }
-            Err(_) => ptr::null(),
-        };
+        let name_ptr =
+            match scope_alloc(name_bytes.len(), false).map(|buf| buf.leak().as_mut_ptr().cast::<core::ffi::c_void>()) {
+                Ok(p) => {
+                    sift_pg_base::guard::write_slice(p.cast::<u8>(), name_bytes.as_ref());
+                    p.cast::<c_char>()
+                }
+                Err(_) => ptr::null(),
+            };
         let numeric = plain && typid == NUMERICOID;
         SiftProjColumnC {
             name: name_ptr,
@@ -389,9 +401,12 @@ impl ProjectionSpool {
             return Ok(());
         }
         let mut r = PartitionTier {
-            partition: crate::host::input_ptr(data.as_ptr()),
+            partition: data.as_ptr().cast_mut().cast(),
             value: data.len() as u64,
-            ..PartitionTier::new(14, 1, self.file)
+            kind: 14,
+            mode: 1,
+            relation: self.file.cast(),
+            ..Default::default()
         };
         unsafe { r.read_result() }
     }
@@ -402,17 +417,20 @@ impl ProjectionSpool {
         let mut r = PartitionTier {
             partition: dst.as_mut_ptr().cast(),
             value: dst.len() as u64,
-            ..PartitionTier::new(14, 2, self.file)
+            kind: 14,
+            mode: 2,
+            relation: self.file.cast(),
+            ..Default::default()
         };
         unsafe { r.read_result() }
     }
     pub(crate) fn rewind(&mut self) -> Result<(), SiftError> {
-        unsafe { PartitionTier::new(14, 3, self.file).read_result() }
+        unsafe { PartitionTier { kind: 14, mode: 3, relation: self.file.cast(), ..Default::default() }.read_result() }
     }
 }
 impl Drop for ProjectionSpool {
     fn drop(&mut self) {
-        unsafe { StoreLayout::run_store(8, 7, self.file) };
+        unsafe { StoreLayout { kind: 8, mode: 7, store: self.file.cast(), ..Default::default() }.run_store() };
     }
 }
 
@@ -437,7 +455,7 @@ unsafe fn merge_projection(
         let part = sift_r3_part_open_desc(&*base.rel, &*(&raw const src.part).cast(), src.part_id)?.into_raw();
         if !sift_compact_lineage_read_for_ledger(
             &*base.rel,
-            crate::storage::part::base::api::open_part(part)?,
+            sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?,
             Some(prev),
             &mut lin,
         ) {

@@ -11,9 +11,9 @@ const CLNG_HDR_BYTES: usize = 56;
 const CLNG_SRC_BYTES: usize = 40;
 const CLNG_GRAN_BYTES: usize = 16;
 const CLNG_DICT_BYTES: usize = 16;
-use crate::f2::storage::abi::base::pg_alloc;
+
 use crate::f2::storage::abi::structs::{CSiftCompactLineageSrc, CSiftTransformEventView};
-use crate::f2::storage::common::oom_err;
+
 /// C-ABI mirror of `SiftCompactLineageView` (120 bytes).
 pub use crate::f2::storage::compact::lineage::CSiftCompactLineageView;
 use crate::f2::storage::compact::xform::root_cache::{
@@ -459,49 +459,40 @@ pub unsafe fn sift_rs_xform_to_scope_log(
         let ndir = built.events.len() as u32;
         use crate::storage::abi::plain::records;
         use sift_f2_compact::compact_xform_draft_abi_types::CSiftLineageGranMap;
-        let raw_ptr = pg_dup_slice(&built.raw)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
-        let raw = opt_slice(raw_ptr, built.raw.len());
-        let evs_ptr = if ndir > 0 {
-            let bytes = (ndir as usize) * core::mem::size_of::<CSiftLineageEvent<'_>>();
-            let p = pg_alloc(None, bytes, false).cast::<CSiftLineageEvent<'_>>();
-            if p.is_null() {
-                return Err(oom_err());
-            }
-            for (i, m) in built.events.iter().enumerate() {
-                let hdr = CSiftLineageEventHdr {
-                    seq: m.seq,
-                    base_manifest_version: m.base_manifest_version,
-                    part_id: m.part_id,
-                    flags: m.flags,
-                    nold: m.nold,
-                    nnew: m.nnew,
-                    nmap: m.nmap,
-                    nfolded_del: 0,
-                    nfolded_upd: 0,
-                    pad: 0,
-                };
-                let lists = LineageLists {
-                    old_parts: records(&raw[m.old_off..m.fold_off])?,
-                    old_fold: records(&raw[m.fold_off..m.new_off])?,
-                    new_parts: records(&raw[m.new_off..m.map_off])?,
-                    gran_map: records(
-                        &raw[m.map_off..m.map_off + usize::from(m.nmap) * size_of::<CSiftLineageGranMap>()],
-                    )?,
-                    folded: &[],
-                };
-                p.add(i).write(CSiftLineageEvent::new(hdr, lists, m.has_folded_bloom.then_some(m.folded_att_bloom)));
-            }
-            p
-        } else {
-            ptr::null_mut()
-        };
+        let data = pg_dup_slice(&built.raw)?;
+        let raw = data.as_ref().map_or(&[][..], |bytes| opt_slice(bytes.as_ptr(), bytes.len()));
+        let mut events =
+            sift_pg_base::pg::PgVec::with_capacity_in(&*sift_pg_base::pg::xact::current_context(), built.events.len())?;
+        for m in &built.events {
+            let hdr = CSiftLineageEventHdr {
+                seq: m.seq,
+                base_manifest_version: m.base_manifest_version,
+                part_id: m.part_id,
+                flags: m.flags,
+                nold: m.nold,
+                nnew: m.nnew,
+                nmap: m.nmap,
+                nfolded_del: 0,
+                nfolded_upd: 0,
+                pad: 0,
+            };
+            let lists = LineageLists {
+                old_parts: records(&raw[m.old_off..m.fold_off])?,
+                old_fold: records(&raw[m.fold_off..m.new_off])?,
+                new_parts: records(&raw[m.new_off..m.map_off])?,
+                gran_map: records(&raw[m.map_off..m.map_off + usize::from(m.nmap) * size_of::<CSiftLineageGranMap>()])?,
+                folded: &[],
+            };
+            events.push(CSiftLineageEvent::new(hdr, lists, m.has_folded_bloom.then_some(m.folded_att_bloom)))?;
+        }
+        let events = if events.is_empty() { None } else { Some(events.into_slice()?) };
         let hdr = CSiftLineageLogHdr {
             magic: SIFT_LINEAGE_MAGIC,
             version: SIFT_LINEAGE_VERSION,
             nevents: ndir.min(u32::from(u16::MAX)) as u16,
             next_seq: built.next_seq,
         };
-        *log_out = CSiftLineageLog::new(hdr, ndir, evs_ptr, raw_ptr);
+        *log_out = CSiftLineageLog::new(hdr, events, data);
         *ok_out = true;
         Ok(())
     }

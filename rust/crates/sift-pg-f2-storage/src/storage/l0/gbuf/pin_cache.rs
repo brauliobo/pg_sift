@@ -35,10 +35,6 @@ use crate::f2::storage::root::stor::{
     sift_r3_gb_single_row_init_try, sift_r3_gb_stats_pin, with_pin_cache,
 };
 #[inline]
-fn entry_from_slot(slot: usize) -> *mut c_void {
-    ((slot + 1) as *mut u8).cast()
-}
-#[inline]
 fn pin_key_of(rel: &HostRel, store: Option<&sift_pg_table::types::CSiftF2Store>, desc: &CPartDesc) -> PinCacheKey {
     let loc = rel.locator();
     PinCacheKey {
@@ -118,7 +114,7 @@ pub fn sift_f2_pin_mark_scan(pin: &CSiftF2PartPin) {
     if uncached {
         return;
     }
-    if let Some(id) = entry.addr().checked_sub(1) {
+    if let Some(id) = entry.checked_sub(1) {
         PIN_CACHE.with_data(|s| s.mark_scan(id));
     }
 }
@@ -139,7 +135,7 @@ pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut sift_abi::handles::Sift
         if uncached {
             return;
         }
-        let Some(id) = entry.addr().checked_sub(1) else {
+        let Some(id) = entry.checked_sub(1) else {
             return;
         };
         let removed = PIN_CACHE.with_data(|s| s.uncache_slot(id, is_idle));
@@ -149,7 +145,7 @@ pub unsafe extern "C" fn sift_f2_pin_uncache(pin_p: *mut sift_abi::handles::Sift
         if is_idle {
             sift_cache_delete_cx_raw(cx.cast::<sift_abi::HostMemCtx>().as_ref());
         } else {
-            pin.entry.set(ptr::null_mut());
+            pin.entry.set(0);
             pin.uncached.set(true);
             (crate::host::bindings().crt.sift_cache_retire_context)(cx.cast());
         }
@@ -163,7 +159,7 @@ pub fn sift_f2_gbuf_forget(rel: &HostRel) {
             .with_data(|c| c.forget_rel(relid, |pin_addr| (*(pin_addr as *const CSiftF2PartPin)).refcnt.get() == 0));
         for pin_addr in to_detach {
             let pin = &*(pin_addr as *mut CSiftF2PartPin);
-            pin.entry.set(ptr::null_mut());
+            pin.entry.set(0);
             pin.uncached.set(true);
         }
         for pin_addr in to_free {
@@ -189,7 +185,7 @@ pub unsafe extern "C" fn sift_f2_pin_release(pin_p: *mut sift_abi::handles::Sift
         }
         let (stale, entry, cx, heavy) =
             (pin.stale.get(), pin.entry.get(), pin.cx, !pin.rescan.is_null() || !pin.tdir.is_null());
-        let Some(id) = entry.addr().checked_sub(1) else {
+        let Some(id) = entry.checked_sub(1) else {
             return;
         };
         let limit = (crate::host::bindings().crt.sift_cache_limit_bytes)();
@@ -248,8 +244,8 @@ pub unsafe fn sift_r3_pin_open(
         let build_pin = || sift_r3_gb_pin_build_try(rel, store, d, part_id);
         if force_uncached || PIN_CACHE.with_data(|s| s.cache_off) || desc_is_slab(d) {
             let (pin, _, _) = build_pin()?;
-            make_pin_uncached(&*pin);
-            return Ok(NonNull::from(&*pin));
+            make_pin_uncached(pin);
+            return Ok(NonNull::from(pin));
         }
         with_pin_cache(|pins_cx| {
             let key = pin_key_of(rel, Some(store), d);
@@ -259,11 +255,10 @@ pub unsafe fn sift_r3_pin_open(
                 PIN_CACHE.with_data(|c| c.leave_idle(id));
                 (id, addr as *mut u8, false)
             } else {
-                let (pin_p, relid, relhash) = build_pin()?;
+                let (pin, relid, relhash) = build_pin()?;
+                let pin_p = ptr::from_ref(pin).cast_mut();
                 let id = PIN_CACHE.with_data(|c| c.insert(key, relid, relhash, pin_p as usize));
-                let pin = &*pin_p.cast::<CSiftF2PartPin>();
-
-                pin.entry.set(entry_from_slot(id));
+                pin.entry.set(id + 1);
                 sift_cache_adopt_in_raw(&*pin.cx.cast(), &*pins_cx.as_ptr());
 
                 (id, pin_p.cast(), true)
@@ -275,7 +270,7 @@ pub unsafe fn sift_r3_pin_open(
             sift_f2_pin_take_desc(pin, d);
             if built && !(crate::host::bindings().crt.sift_cache_commit)() {
                 let _ = PIN_CACHE.with_data(|c| c.remove_slot(slot_id));
-                pin.entry.set(ptr::null_mut());
+                pin.entry.set(0);
                 make_pin_uncached(pin);
             }
             Ok(NonNull::from(pin))
@@ -286,27 +281,26 @@ pub unsafe fn sift_r3_pin_open(
 ///
 /// # Safety
 /// `rel` must be open, and `part_id` the ID of the partition whose slab at `l0_head` holds the row.
-pub unsafe fn sift_r3_gbuf_single_row(
-    rel: &HostRel,
+pub unsafe fn sift_r3_gbuf_single_row<'a>(
+    rel: &'a HostRel,
     part_id: u32,
     l0_head: u32,
     rows: &Rows,
     row: usize,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<&'a mut CSiftF2GranuleBuf, SiftError> {
     unsafe {
         let layout = rows.layout();
         let ncols = layout.ncols();
         let (tid, xmin, cmin) = (rows.tids()[row], rows.xmins()[row], rows.cmins()[row]);
-        let (gb_p, _mcxt) = sift_r3_gb_single_row_init_try(rel, part_id, l0_head, tid, ncols as u16)?;
+        let (gb, _mcxt) = sift_r3_gb_single_row_init_try(rel, part_id, l0_head, tid, ncols as u16)?;
         let res: Result<(), SiftError> = (|| {
-            let gb = &mut *gb_p.cast::<CSiftF2GranuleBuf>();
-            let tids_p = scope_alloc(8, false)?.cast::<u64>();
-            let col_dec = scope_alloc(ncols.max(1), true)?.cast::<bool>();
-            let col_i = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut i64>();
-            let col_f = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut f64>();
-            let col_s = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut CStrCell>();
-            let col_tag = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut u8>();
-            let col_isnull = scope_alloc(ncols.max(1) * 8, true)?.cast::<*mut bool>();
+            let tids_p = scope_alloc(8, false)?.leak().as_mut_ptr().cast::<u64>();
+            let col_dec = scope_alloc(ncols.max(1), true)?.leak().as_mut_ptr().cast::<bool>();
+            let col_i = scope_alloc(ncols.max(1) * 8, true)?.leak().as_mut_ptr().cast::<*mut i64>();
+            let col_f = scope_alloc(ncols.max(1) * 8, true)?.leak().as_mut_ptr().cast::<*mut f64>();
+            let col_s = scope_alloc(ncols.max(1) * 8, true)?.leak().as_mut_ptr().cast::<*mut CStrCell>();
+            let col_tag = scope_alloc(ncols.max(1) * 8, true)?.leak().as_mut_ptr().cast::<*mut u8>();
+            let col_isnull = scope_alloc(ncols.max(1) * 8, true)?.leak().as_mut_ptr().cast::<*mut bool>();
             *tids_p = tid;
             gb.tids.set(tids_p);
             gb.tids_sorted.set(true);
@@ -327,30 +321,30 @@ pub unsafe fn sift_r3_gbuf_single_row(
             for &c in layout.top() {
                 let cell = rows.cell(c, row);
                 *col_dec.add(c) = true;
-                let isnull = scope_alloc(1, false)?.cast::<bool>();
+                let isnull = scope_alloc(1, false)?.leak().as_mut_ptr().cast::<bool>();
                 *isnull = cell.value.is_none();
                 *col_isnull.add(c) = isnull;
                 if cell.tag != 0 {
-                    let tag = scope_alloc(1, false)?.cast::<u8>();
+                    let tag = scope_alloc(1, false)?.leak().as_mut_ptr().cast::<u8>();
                     *tag = cell.tag;
                     *col_tag.add(c) = tag;
                 }
                 match layout.kinds()[c] {
                     Kind::Int => {
-                        let value = scope_alloc(8, false)?.cast::<i64>();
+                        let value = scope_alloc(8, false)?.leak().as_mut_ptr().cast::<i64>();
                         *value = cell.int().unwrap_or(0);
                         *col_i.add(c) = value;
                     }
                     Kind::Float => {
-                        let value = scope_alloc(8, false)?.cast::<f64>();
+                        let value = scope_alloc(8, false)?.leak().as_mut_ptr().cast::<f64>();
                         *value = if let Some(Value::Float(value)) = cell.value { value } else { 0.0 };
                         *col_f.add(c) = value;
                     }
                     Kind::Text => {
-                        let value = scope_alloc(size_of::<CStrCell>(), false)?.cast::<CStrCell>();
+                        let value = scope_alloc(size_of::<CStrCell>(), false)?.leak().as_mut_ptr().cast::<CStrCell>();
                         *value = CStrCell { p: c"".as_ptr(), len: 0, isnull: cell.value.is_none() };
                         if let Some(Value::Text(text)) = cell.value.filter(|text| text != &Value::Text(&[])) {
-                            let bytes = scope_alloc(text.len(), false)?.cast::<c_char>();
+                            let bytes = scope_alloc(text.len(), false)?.leak().as_mut_ptr().cast::<c_char>();
                             copy_opt(text.as_ptr().cast(), bytes, text.len());
                             (*value).p = bytes;
                             (*value).len = text.len() as u32;
@@ -363,7 +357,7 @@ pub unsafe fn sift_r3_gbuf_single_row(
                 }
             }
             let rec_bytes = encode_single_row_granule_rec(ncols, &exc_payloads);
-            let rec_ptr = scope_alloc(rec_bytes.len(), false)?.cast::<c_char>();
+            let rec_ptr = scope_alloc(rec_bytes.len(), false)?.leak().as_mut_ptr().cast::<c_char>();
             opt_slice_mut(rec_ptr.cast::<u8>(), rec_bytes.len()).copy_from_slice(&rec_bytes);
             gb.rec.set(rec_ptr);
             gb.view = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -371,11 +365,11 @@ pub unsafe fn sift_r3_gbuf_single_row(
             v.rec = rec_ptr;
             v.len = rec_bytes.len() as u32;
             v.hdr = rec_ptr.cast();
-            sift_f2_gbuf_track_xact(&*gb_p.cast());
+            sift_f2_gbuf_track_xact(&*ptr::from_mut(gb).cast());
             Ok(())
         })();
         drop(_mcxt);
         res?;
-        Ok(gb_p)
+        Ok(gb)
     }
 }

@@ -1,6 +1,5 @@
 use crate::c::CAbiHost;
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::{DerivedBranchEntry, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use crate::preagg::derived::epochs::sift_derived_epoch_digest;
 use crate::preagg::derived::pages::DirPages;
@@ -16,6 +15,8 @@ use sift_f2_derived::host_io::dir::{
 use sift_f2_derived::host_io::epochs::OldEpochTree;
 use sift_f2_derived::host_io::v4_write::{OldV4Dir, V4RootMeta, write_v4_dir_io, write_v4_dir_stream_io};
 use sift_host::SiftError;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 const _: () = assert!(size_of::<SiftDerivedRecord>() == 384);
 
 struct CRecStream(NonNull<SiftBlockSort>);
@@ -71,7 +72,7 @@ unsafe fn write_dir_out_result(
 }
 unsafe fn copy_blocks_out(blocks: &[u32], blocks_out: &mut *mut u32, nblocks_out: &mut c_int) {
     unsafe {
-        let ptr = host_alloc_bytes(blocks.len().max(1) * size_of::<u32>(), false).cast::<u32>();
+        let ptr = callback_result(alloc_typed::<u32>(blocks.len().max(1), false));
         if !blocks.is_empty() {
             opt_slice_mut(ptr, blocks.len()).copy_from_slice(blocks);
         }

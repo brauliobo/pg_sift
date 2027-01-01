@@ -13,9 +13,6 @@ use crate::zero::FromZeros;
 use super::error::err_from_buf;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 
-#[cfg(feature = "host-pg")]
-use super::gateway::repalloc_checked;
-
 /// A null allocation context selects the host's current context.
 #[inline]
 pub fn context_ptr(context: Option<&HostMemCtx>) -> *mut HostMemCtx {
@@ -131,15 +128,124 @@ pub fn alloc_slice_current<T: Copy>(values: &[T]) -> Result<*mut T, SiftError> {
     Ok(ptr)
 }
 
+/// Reallocates `ptr` to `new_bytes` (at least 1) inside `SIFT_HOST_TRY`, returning
+/// `Err(SiftError)` instead of `ereport(ERROR)` on failure.
+///
+/// If `ptr` is null, allocates a fresh chunk in `CurrentMemoryContext`.
+///
+/// # Safety
+/// When non-null, `ptr` must be a live PostgreSQL `palloc`-allocated pointer.
+#[inline]
+pub unsafe fn repalloc_checked(ptr: *mut u8, new_bytes: usize) -> Result<*mut u8, SiftError> {
+    if ptr.is_null() {
+        return alloc_typed(new_bytes, false);
+    }
+    let mut eb = SiftErrBuf::default();
+    let sz = new_bytes.max(1);
+    // SAFETY: `sift_host_realloc` wraps `repalloc` in `SIFT_HOST_TRY` and populates `eb` on error.
+    let out = unsafe { crate::c::sift_host_realloc(ptr, core::ptr::null_mut(), sz, &mut eb) };
+    if out.is_null() {
+        return Err(err_from_buf(SiftStatus::ErrOom, &eb));
+    }
+    Ok(out)
+}
+
 /// Reallocates `ptr` to hold `new_count` elements of `T`, or allocates in `CurrentMemoryContext`
 /// when `ptr` is null, checking `new_count * size_of::<T>()` for overflow.
 ///
 /// # Safety
 /// When non-null, `ptr` must be a live PostgreSQL `palloc`-allocated pointer.
-#[cfg(feature = "host-pg")]
 #[inline]
 pub unsafe fn grow_typed<T>(ptr: *mut T, new_count: usize) -> Result<*mut T, SiftError> {
     let bytes = checked_array_bytes::<T>(new_count)?;
     // SAFETY: the caller upholds the `repalloc_checked` pointer contract.
     unsafe { repalloc_checked(ptr.cast(), bytes) }.map(|out| out.cast())
+}
+
+use core::{
+    marker::PhantomData,
+    mem::ManuallyDrop,
+    ops::{Deref, DerefMut},
+    ptr::{self, NonNull},
+};
+/// Owner of one initialized palloc chunk that cannot outlive its context.
+///
+/// Drop runs the destructor of `T` and frees the chunk. When PostgreSQL jumps over the owner the
+/// chunk stays valid until its context is reset, so nothing dangles. For memory that should live as
+/// long as the context, use `McxtOps::alloc` and its slice forms. A borrow of the owner ends with
+/// the owner, not with the context:
+///
+/// ```compile_fail,E0515
+/// use sift_pg_base::pg::{McxtOps, McxtRef};
+/// fn keep<'cx>(cx: McxtRef<'cx>) -> &'cx mut [u32] {
+///     let mut owned = cx.copy_slice(&[1, 2]).unwrap();
+///     &mut *owned
+/// }
+/// ```
+///
+/// ```no_run
+/// use sift_pg_base::pg::{McxtOps, McxtRef};
+/// fn keep<'cx>(cx: McxtRef<'cx>) -> &'cx mut [u32] {
+///     cx.alloc_slice(&[1, 2]).unwrap()
+/// }
+/// ```
+#[derive(Debug)]
+pub struct PgBox<'a, T: ?Sized> {
+    pub(super) ptr: NonNull<T>,
+    pub(super) context: PhantomData<&'a HostMemCtx>,
+    pub(super) owned: PhantomData<T>,
+}
+
+pub type PgSlice<'a, T> = PgBox<'a, [T]>;
+
+impl<'a, T: ?Sized> PgBox<'a, T> {
+    /// Takes over a palloc chunk, or returns `None` when `ptr` is null.
+    ///
+    /// # Safety
+    /// A non-null `ptr` must be the start of a live palloc chunk that holds an initialized `T`, has
+    /// no other owner or live borrow, and belongs to a context that is not reset for `'a`.
+    #[inline]
+    pub unsafe fn from_raw(ptr: *mut T) -> Option<Self> {
+        NonNull::new(ptr).map(|ptr| Self { ptr, context: PhantomData, owned: PhantomData })
+    }
+
+    #[inline]
+    pub fn into_raw(self) -> *mut T {
+        ManuallyDrop::new(self).ptr.as_ptr()
+    }
+
+    /// Hands the chunk to its context, which frees it on reset without running a destructor.
+    #[inline]
+    pub fn leak(self) -> &'a mut T {
+        // SAFETY: ownership ends here, so this is the only reference for the context's lifetime.
+        unsafe { &mut *self.into_raw() }
+    }
+}
+
+impl<T: ?Sized> Deref for PgBox<'_, T> {
+    type Target = T;
+
+    #[inline]
+    fn deref(&self) -> &T {
+        // SAFETY: the initialized allocation lives until this owner drops.
+        unsafe { self.ptr.as_ref() }
+    }
+}
+
+impl<T: ?Sized> DerefMut for PgBox<'_, T> {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut T {
+        // SAFETY: this is the sole owner and is exclusively borrowed.
+        unsafe { self.ptr.as_mut() }
+    }
+}
+
+impl<T: ?Sized> Drop for PgBox<'_, T> {
+    fn drop(&mut self) {
+        // SAFETY: the context outlives this uniquely owned host allocation.
+        unsafe {
+            ptr::drop_in_place(self.ptr.as_ptr());
+            crate::c::sift_host_free(self.ptr.as_ptr().cast::<u8>());
+        }
+    }
 }

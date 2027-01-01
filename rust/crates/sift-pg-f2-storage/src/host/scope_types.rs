@@ -227,25 +227,31 @@ pub struct CSiftLineageLog<'a> {
     raw: *mut u8,
 }
 impl<'a> CSiftLineageLog<'a> {
-    /// # Safety
-    /// `events` is null or has `nevents` entries. They and `raw`, where their lists are, are memory of the host that
-    /// stays as it is until the log is freed.
-    pub const unsafe fn new(
+    pub fn new(
         hdr: CSiftLineageLogHdr,
-        nevents: u32,
-        events: *mut CSiftLineageEvent<'a>,
-        raw: *mut u8,
+        events: Option<sift_pg_base::pg::PgSlice<'a, CSiftLineageEvent<'a>>>,
+        raw: Option<sift_pg_base::pg::PgSlice<'a, u8>>,
     ) -> Self {
-        Self { hdr, nevents, pad: 0, events, raw }
+        let mut log = Self { hdr, ..Self::default() };
+        if let Some(events) = events {
+            log.nevents = events.len() as u32;
+            log.events = events.into_raw().cast();
+        }
+        if let Some(raw) = raw {
+            log.raw = raw.into_raw().cast();
+        }
+        log
     }
     pub fn events(&self) -> &[CSiftLineageEvent<'_>] {
         // SAFETY: `new` made this value, or it is all zeros.
         unsafe { opt_slice(self.events, self.nevents as usize) }
     }
-    /// The memory of the events and of their lists, which is no longer the log's.
-    pub fn take(&mut self) -> (*mut CSiftLineageEvent<'a>, *mut u8) {
+    pub fn clear(&mut self) {
         let log = core::mem::take(self);
-        (log.events, log.raw)
+        unsafe {
+            sift_pg_base::guard::free_opt(log.events);
+            sift_pg_base::guard::free_opt(log.raw);
+        }
     }
 }
 sift_pg_base::from_zeros!(CSiftLineageLog<'_>);

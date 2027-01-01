@@ -97,11 +97,11 @@ pub(super) unsafe fn del_bulk_locked<'a>(
                 sift_r3_del_part_tail_read_try(rel, &*(&raw const entry).cast::<CPartitionEntryBuf>(), &mut tv)?;
             }
         }
-        let rm_ptr = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, 0)?;
-        let rm_guard = RemapGuard(rm_ptr);
+        let rm_guard = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, 0)?;
+
         let mut updated = Vec::new();
         let mut release = pending_extents(&chain.pages[npin..], &pend_rb.settled_pages)?;
-        let remapped = build_remapped_set(rm_ptr.as_ref());
+        let remapped = build_remapped_set(rm_guard.as_deref());
         let budgeted = recs_in.is_empty() && (crate::host::bindings().maint.sift_maint_step_active)();
         let remaining = (0..comb.recs.len()).filter(|&i| !done[i]).count() as c_int;
         let (mut dv_gen_cur, mut gen_end) = (0u64, 0u64);
@@ -112,7 +112,7 @@ pub(super) unsafe fn del_bulk_locked<'a>(
             comb: &comb,
             done: &mut done,
             remapped: &remapped,
-            remap: rm_ptr.as_ref(),
+            remap: rm_guard.as_deref(),
             budgeted,
             remaining,
         };
@@ -120,8 +120,8 @@ pub(super) unsafe fn del_bulk_locked<'a>(
             let nm = hit.marks.len() as c_int;
             let mut push_ext = false;
             let app = try_prepare_dv_delta(d, &hit, sift_pg_base::pg::context(pcx.cx))?;
-            if !app.is_null() {
-                sift_rs_del_apply_dv_delta(rel, d, &*app, &mut updated)?;
+            if let Some(app) = app {
+                sift_rs_del_apply_dv_delta(rel, d, &app, &mut updated)?;
             } else if nm > 0 {
                 updated.push(write_merged_dv(
                     rel,

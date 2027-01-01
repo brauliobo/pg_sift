@@ -1,7 +1,7 @@
 pub mod eval;
 pub use self::eval::{sift_granule_filter_compressed_live_a, sift_r3_granule_filter_compressed_live};
 use super::*;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 pub(super) unsafe fn predicate_bytes(p: &CColPred, index: usize) -> &[u8] {
     let value = unsafe { &*p.vals.add(index) };
     let data = core::ptr::with_exposed_provenance::<u8>(value.v_bits as usize);
@@ -9,7 +9,7 @@ pub(super) unsafe fn predicate_bytes(p: &CColPred, index: usize) -> &[u8] {
 }
 fn fsst_needle_make(t: &crate::codec::SiftFsst, needle: &[u8], is_prefix: bool) -> Result<CFsstNeedle, SiftError> {
     let nlen = needle.len() as u32;
-    let enc = scope_alloc(2 * needle.len() + 2, false)?.cast::<u8>();
+    let enc = unsafe { scope_alloc(2 * needle.len() + 2, false)?.leak().as_mut_ptr() }.cast::<u8>();
     let mut raw = nlen;
     let elen = unsafe {
         let tptr = core::ptr::from_ref(t).cast();
@@ -30,34 +30,48 @@ fn fsst_hash(s: &[u8]) -> u32 {
     }
     h
 }
-pub unsafe fn fsst_pred_prepare_impl(
-    fsst: &crate::codec::SiftFsst,
-    p: &CColPred,
-) -> Result<*mut CFsstPredCache, SiftError> {
+#[derive(Debug)]
+pub struct FsstPredicate {
+    cache: CFsstPredCache,
+    needles: ScopeSlice<CFsstNeedle>,
+    table: Option<ScopeSlice<CFsstHashSlot>>,
+}
+
+impl Drop for FsstPredicate {
+    fn drop(&mut self) {
+        for needle in &self.needles[..self.cache.n as usize] {
+            unsafe { scope_free(needle.enc.cast()) };
+        }
+    }
+}
+
+impl FsstPredicate {
+    pub unsafe fn leak<'a>(self) -> Result<&'a mut CFsstPredCache, SiftError> {
+        let mut header = ScopeSlice::zeroed(1)?;
+        header[0] = self.cache;
+        core::mem::forget(self);
+        Ok(unsafe { &mut header.leak()[0] })
+    }
+}
+
+pub unsafe fn fsst_pred_prepare_impl(fsst: &crate::codec::SiftFsst, p: &CColPred) -> Result<FsstPredicate, SiftError> {
     unsafe {
         let set = p.op == (SIFT_COL_CMP_IN as i32) || p.op == (SIFT_COL_CMP_NOTIN as i32);
         let n = if set { p.nvals } else { 1 };
-        let (fc_ptr, needles) = super::scope_alloc_pair::<CFsstPredCache, CFsstNeedle>(n.max(1) as usize)?;
-        let fc = &mut *fc_ptr;
+        let mut prepared = FsstPredicate {
+            cache: CFsstPredCache::new_zeroed(),
+            needles: ScopeSlice::zeroed(n.max(1) as usize)?,
+            table: None,
+        };
+        let fc = &mut prepared.cache;
         fc.fsst = core::ptr::from_ref(fsst).cast();
-        fc.n = n;
-        fc.needles = needles;
+        fc.needles = prepared.needles.as_mut_ptr();
         fc.min_elen = u32::MAX;
-        let entries = opt_slice_mut(needles, n as usize);
         for j in 0..n as usize {
             let needle = predicate_bytes(p, j);
-            let nd = match fsst_needle_make(fsst, needle, p.op == (SIFT_COL_CMP_PREFIX as i32)) {
-                Ok(nd) => nd,
-                Err(e) => {
-                    for prev in &entries[..j] {
-                        scope_free(prev.enc);
-                    }
-                    scope_free(needles);
-                    scope_free(fc_ptr);
-                    return Err(e);
-                }
-            };
-            entries[j] = nd;
+            let nd = fsst_needle_make(fsst, needle, p.op == (SIFT_COL_CMP_PREFIX as i32))?;
+            prepared.needles[j] = nd;
+            fc.n += 1;
             if nd.elen < fc.min_elen {
                 fc.min_elen = nd.elen;
             }
@@ -72,17 +86,10 @@ pub unsafe fn fsst_pred_prepare_impl(
         }
         if set && n > FSST_SET_MIN {
             let cap = ((n as u32) * 2).max(16).next_power_of_two();
-            let ht = match scope_alloc_t::<CFsstHashSlot>(cap as usize, true) {
-                Ok(h) => h,
-                Err(e) => {
-                    fsst_pred_free(fc_ptr);
-                    return Err(e);
-                }
-            };
-            fc.ht = ht;
+            let table = prepared.table.insert(ScopeSlice::zeroed(cap as usize)?);
+            fc.ht = table.as_mut_ptr();
             fc.ht_mask = cap - 1;
-            let table = opt_slice_mut(ht, cap as usize);
-            for (j, &nd) in sift_pg_base::guard::opt_slice(needles, n.max(0) as usize).iter().enumerate() {
+            for (j, &nd) in prepared.needles[..n as usize].iter().enumerate() {
                 let slice = if nd.elen == 0 { &[] } else { sift_pg_base::guard::opt_slice(nd.enc, nd.elen as usize) };
                 let h = fsst_hash(slice);
                 let mut at = h & fc.ht_mask;
@@ -92,23 +99,7 @@ pub unsafe fn fsst_pred_prepare_impl(
                 table[at as usize] = CFsstHashSlot { hash: h, idx: (j as u32) + 1 };
             }
         }
-        Ok(fc_ptr)
-    }
-}
-unsafe fn fsst_pred_free(fc: *mut CFsstPredCache) {
-    if fc.is_null() {
-        return;
-    }
-    unsafe {
-        let cache = &*fc;
-        for needle in sift_pg_base::guard::opt_slice(cache.needles, cache.n as usize) {
-            scope_free(needle.enc);
-        }
-        scope_free(cache.needles);
-        if !cache.ht.is_null() {
-            scope_free(cache.ht);
-        }
-        scope_free(fc);
+        Ok(prepared)
     }
 }
 unsafe fn fsst_set_contains(fc: &CFsstPredCache, s: &[u8]) -> bool {
@@ -209,10 +200,10 @@ unsafe fn fsst_each_dense(
                 (fsst_needle_make(&*f.t.cast(), needle, p.op == (SIFT_COL_CMP_PREFIX as i32))?, true)
             };
             let hi = if p.op == (SIFT_COL_CMP_PREFIX as i32) { i64::MAX } else { nd.elen as i64 };
-            let st = sift_rs_cc_filter_live(lens_rs, nd.elen as i64, hi, ptr::null(), probe.as_mut_ptr());
+            let st = sift_rs_cc_filter_live(lens_rs, nd.elen as i64, hi, &mut probe[..lens_rs.filter_words()]);
             if let Err(error) = st {
                 if owned {
-                    scope_free(nd.enc);
+                    scope_free(nd.enc.cast());
                 }
                 return Err(error);
             }
@@ -221,7 +212,7 @@ unsafe fn fsst_each_dense(
                 let st2 = sift_rs_fsst_chunk_offsets_for(f, nn, Some(&probe));
                 if let Err(error) = st2 {
                     if owned {
-                        scope_free(nd.enc);
+                        scope_free(nd.enc.cast());
                     }
                     return Err(error);
                 }
@@ -230,7 +221,7 @@ unsafe fn fsst_each_dense(
                 any |= fsst_rows(f, enc_s, hi, &probe[..nw], &mut dense[..nw], tail_s);
             }
             if owned {
-                scope_free(nd.enc);
+                scope_free(nd.enc.cast());
             }
         }
     }
@@ -244,12 +235,12 @@ unsafe fn fsst_set_dense(
     dense: &mut [u64],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut own: *mut CFsstPredCache = ptr::null_mut();
+        let own;
         let fc: &CFsstPredCache = if !cp.fsst_part.is_null() && (&*cp.fsst_part).fsst == f.t {
             &*cp.fsst_part
         } else {
             own = fsst_pred_prepare_impl(&*f.t.cast(), &*cp.pred)?;
-            &*own
+            &own.cache
         };
         let mut probe = [0u64; SIFT_CFILT_DENSE_WORDS];
         let nw = (nn as usize).div_ceil(64);
@@ -257,7 +248,12 @@ unsafe fn fsst_set_dense(
             (crate::host::bindings().runtime.sift_cc_rs_handle)(f.lens.cast::<sift_abi::handles::SiftCc>().as_ref())
                 .ok_or_else(crate::storage::codec::core::RsCcHandle::missing)?;
         let res: Result<bool, SiftError> = (|| {
-            sift_rs_cc_filter_live(lens_rs, fc.min_elen as i64, fc.max_elen as i64, ptr::null(), probe.as_mut_ptr())?;
+            sift_rs_cc_filter_live(
+                lens_rs,
+                fc.min_elen as i64,
+                fc.max_elen as i64,
+                &mut probe[..lens_rs.filter_words()],
+            )?;
             dense_and(&mut probe[..nw], dense_live);
             let mut any = false;
             if dense_result_live(&mut probe, None, nn, nn) != SIFT_CFILT_ALL_FALSE {
@@ -286,9 +282,6 @@ unsafe fn fsst_set_dense(
             }
             Ok(any)
         })();
-        if !own.is_null() {
-            fsst_pred_free(own);
-        }
         res
     }
 }

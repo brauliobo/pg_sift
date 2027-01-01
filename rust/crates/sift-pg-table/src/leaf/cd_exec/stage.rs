@@ -467,7 +467,7 @@ pub unsafe fn cdi_stage_plan_try(
     cid: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let store = store_open_impl(rel)?;
+        let store = store_open_impl(rel)?.as_ptr();
         let ts = sift_r3_stage_get(rel, &(*store).spec)?.as_ptr();
         let env = cd_env_io()?;
         let xid = crate::leaf::lock_cur_xid()?;

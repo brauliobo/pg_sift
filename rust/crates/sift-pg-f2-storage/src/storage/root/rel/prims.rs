@@ -226,7 +226,7 @@ pub(super) unsafe fn rel_key_of(
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct IndexValues<'a> {
+pub(crate) struct IndexValues<'a> {
     pub values: &'a [MaybeUninit<u64>],
     pub isnull: &'a [bool],
 }
@@ -234,14 +234,14 @@ pub(super) enum BoundsSource<'a> {
     Index(IndexValues<'a>),
     Heap(&'a HostRel, &'a sift_pg_sys::pg::HeapTupleData),
 }
-pub(super) unsafe fn rel_make_row(
+pub(crate) unsafe fn rel_make_row(
     index: &HostRel,
     f: &CSiftF2Rel,
     rowcxt: Option<&sift_abi::HostMemCtx>,
     tid: &sift_abi::ffi::CItemPointerData,
     row: IndexValues<'_>,
     cells: &mut [CSiftCell],
-    elem: &mut [MaybeUninit<*mut CSiftCell>],
+    elem: &mut [MaybeUninit<Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftCell>>>],
     key: Option<&mut BoundBytes>,
     writing: bool,
 ) -> Result<(), SiftError> {
@@ -249,8 +249,8 @@ pub(super) unsafe fn rel_make_row(
         let c = host_out(leaf::RootMakeRow::default(), |out, err| {
             leaf::f2r_make_row(
                 index.as_ptr(),
-                crate::host::input_ptr(f),
-                rowcxt.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
+                core::ptr::from_ref(f).cast_mut().cast(),
+                sift_pg_base::pg::mem::context_ptr(rowcxt),
                 core::ptr::from_ref(tid).cast(),
                 row.values.as_ptr().cast(),
                 row.isnull.as_ptr(),
@@ -288,7 +288,7 @@ pub(super) unsafe fn rel_make_row(
                 }
                 let kc = host_out(leaf::RootJsonKey::default(), |out, err| {
                     leaf::f2r_root_key(
-                        rowcxt.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
+                        sift_pg_base::pg::mem::context_ptr(rowcxt),
                         c.detoasted.cast(),
                         a as i32,
                         docs[a],
@@ -318,21 +318,19 @@ pub(super) unsafe fn rel_make_row(
                 let gc = &cells[g as usize];
                 let n = if gc.isnull { 0i64 } else { gc.i };
                 if n > 0 {
-                    let p = crate::f2::manifest::common::try_alloc(
+                    let mut slots = crate::manifest::common::try_alloc::<CSiftCell>(
                         rowcxt.unwrap_or_else(|| &*sift_pg_base::pg::mcxt_current()),
-                        (n as usize) * core::mem::size_of::<CSiftCell>(),
+                        n as usize,
                         false,
-                        false,
-                    )?
-                    .cast::<CSiftCell>();
+                    )?;
                     let src = sift_pg_base::guard::opt_slice(row_elems, ncols)[k];
                     let kind = kinds[k];
                     for (j, value) in sift_pg_base::guard::opt_slice(src, n as usize).iter().enumerate() {
-                        p.add(j).write(rel_val_info(value, kind));
+                        slots[j].write(rel_val_info(value, kind));
                     }
-                    elem[k].write(p);
+                    elem[k].write(sift_pg_base::pg::borrow::PgRef::from_raw(slots.into_raw().cast()));
                 } else {
-                    elem[k].write(core::ptr::null_mut());
+                    elem[k].write(None);
                 }
             }
         }
@@ -431,7 +429,13 @@ pub(super) unsafe fn rel_stage_prep(
     tid_in: &sift_abi::ffi::CItemPointerData,
 ) -> Result<leaf::RootStageRow, SiftError> {
     host_out(leaf::RootStageRow::default(), |out, err| unsafe {
-        leaf::f2r_stage_row(index.as_ptr(), crate::host::input_ptr(f), core::ptr::from_ref(tid_in).cast(), out, err)
+        leaf::f2r_stage_row(
+            index.as_ptr(),
+            core::ptr::from_ref(f).cast_mut().cast(),
+            core::ptr::from_ref(tid_in).cast(),
+            out,
+            err,
+        )
     })
 }
 
@@ -440,7 +444,7 @@ pub(super) unsafe fn rel_stage_add(
     stage: &leaf::RootStageRow,
     key: &BoundBytes,
     by: sift_pg_table::types::CStageBy,
-    row: Option<(&[CSiftCell], &[*mut CSiftCell])>,
+    row: Option<(&[CSiftCell], &[Option<sift_pg_base::pg::borrow::PgRef<'_, CSiftCell>>])>,
 ) -> Result<(), SiftError> {
     let (cells, elems) = row.unwrap_or_default();
     unsafe {

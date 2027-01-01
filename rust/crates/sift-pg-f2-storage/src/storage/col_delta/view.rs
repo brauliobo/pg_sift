@@ -45,7 +45,7 @@ impl<'a> GranuleDeltas<'a> {
     pub fn id(self) -> u32 {
         self.0.granule_id
     }
-    pub fn as_ptr(self) -> *const CSiftColDeltaGranMap {
+    pub fn map(self) -> &'a CSiftColDeltaGranMap {
         self.0
     }
     pub fn moves_rows(self) -> bool {
@@ -55,7 +55,7 @@ impl<'a> GranuleDeltas<'a> {
         let mut it = CSiftColDeltaPatchIter::new_zeroed();
         // SAFETY: a granule of a finished map, and those under it, hold their patches as long as the map.
         unsafe { sift_col_delta_patches_all(&mut it, self.0) };
-        core::iter::from_fn(move || unsafe { patch_next(&mut it).as_ref() }.map(Patch))
+        core::iter::from_fn(move || unsafe { patch_next(&mut it) }.map(Patch))
     }
     pub fn cells(self) -> impl Iterator<Item = Patch<'a>> {
         self.patches().filter(|patch| patch.attnum() != CD_ATT_TID_REMAP)

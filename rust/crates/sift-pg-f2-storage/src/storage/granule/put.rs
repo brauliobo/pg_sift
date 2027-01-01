@@ -141,15 +141,6 @@ pub(crate) unsafe fn sift_rs_granule_chunk_put(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_granule_chunk_put_buf_raw(
-    body: *mut CPartBuf,
-    ref_: *mut CChunkRef,
-    in_: *const CGranuleIn,
-    c: c_int,
-    err: *mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    unsafe { sift_pg_base::guard::run_ffi(err, || sift_rs_granule_chunk_put_buf(&mut *body, &mut *ref_, &*in_, c)) }
-}
 pub unsafe fn sift_rs_granule_chunk_put_buf(
     body: &mut CPartBuf,
     ref_: &mut CChunkRef,
@@ -175,25 +166,6 @@ pub unsafe fn sift_rs_granule_chunk_put_buf(
         let res = sift_f2d_part_buf_append_try(body, tmp.data.cast::<u8>(), tmp.len as u64);
         sift_f2d_scope_free(tmp.data.cast());
         res
-    }
-}
-pub unsafe fn sift_rs_granule_assemble_buf_raw(
-    out: *mut CPartBuf,
-    in_: *const CGranuleIn,
-    bodies: *const CPartBuf,
-    refs: *const CChunkRef,
-    desc_out: *mut CGranuleDesc,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ir = &*in_;
-        let nc = (ir.ncols + 1).max(0) as usize;
-        *desc_out = sift_rs_granule_assemble_buf(
-            &mut *out,
-            ir,
-            sift_pg_base::guard::opt_slice(bodies, nc),
-            sift_pg_base::guard::opt_slice(refs, nc),
-        )?;
-        Ok(())
     }
 }
 pub unsafe fn sift_rs_granule_assemble_buf(

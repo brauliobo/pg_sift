@@ -5,7 +5,7 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::common::{corrupt_err, limit_err};
 #[cfg(feature = "testing")]
 use crate::f2::storage::part::agg_totals::f2d_phase_visit;
-use core::ffi::c_void;
+use crate::host::HostBytes;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_part::granule_state::{
@@ -15,7 +15,7 @@ use sift_f2_part::granule_state::{
 };
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, write_slice};
-use sift_pg_base::pg::mcxt::pg_alloc_cur;
+use sift_pg_base::pg::{PgSlice, borrow::PgRef};
 use sift_pg_col::host::types::CSiftPart;
 #[cfg(not(feature = "testing"))]
 #[inline]
@@ -75,11 +75,12 @@ pub struct GranuleStates<'a> {
 impl<'a> GranuleStates<'a> {
     /// # Safety
     /// `section` is null or a section that [`read_granule_states`] or [`write_granule_states`] made, and lives for `'a`.
-    pub unsafe fn from_section(section: *const c_void) -> Option<Self> {
+    pub unsafe fn from_section(section: Option<PgRef<'a, GranuleStateHeader>>) -> Option<Self> {
         // SAFETY: a section is a header with the counts of the entries and of the digests that follow it.
         unsafe {
-            let header = section.cast::<GranuleStateHeader>().as_ref()?;
-            let entries = section.byte_add(size_of::<GranuleStateHeader>()).cast::<GranuleState>();
+            let section = section?.as_ptr();
+            let header = &*section;
+            let entries = section.add(1).cast::<GranuleState>();
             let columns = entries.add(header.count as usize).cast();
             Some(Self {
                 entries: opt_slice(entries, header.count as usize),
@@ -116,7 +117,7 @@ pub fn write_granule_states(
     entries: &[GranuleState],
     columns: &[GranuleColDigest],
     flags: u16,
-) -> Result<(*mut c_void, u64), SiftError> {
+) -> Result<HostBytes, SiftError> {
     f2d_phase_visit(22);
     let room = PG_MAX_ALLOC_SIZE - size_of::<GranuleStateHeader>();
     if entries.len() > room / size_of::<GranuleState>() {
@@ -133,7 +134,8 @@ pub fn write_granule_states(
         col_count: columns.len() as u32,
     };
     let len = size_of_val(&header) + size_of_val(entries) + size_of_val(columns);
-    let section = pg_alloc_cur(len, false)?.cast::<GranuleStateHeader>();
+    let mut bytes = HostBytes::zeroed(len)?;
+    let section = bytes.as_mut_ptr().cast::<GranuleStateHeader>();
     // SAFETY: the allocation has room for the three, one after the other, and all their sizes are multiples of 8.
     unsafe {
         section.write(header);
@@ -141,25 +143,26 @@ pub fn write_granule_states(
         write_slice(to, entries);
         write_slice(to.add(entries.len()).cast(), columns);
     }
-    Ok((section.cast(), len as u64))
+    Ok(bytes)
 }
 
-/// Reads the states of the granules of a part into the current memory context, or returns null if it has none.
+/// Reads the states of the granules of a part into the current memory context, if present.
 ///
 /// # Safety
 /// The relation is open, and `part` is null or an open part of it.
-pub unsafe fn read_granule_states(rel: &HostRel, part: *const CSiftPart) -> Result<*mut c_void, SiftError> {
+pub unsafe fn read_granule_states<'a>(
+    rel: &'a HostRel,
+    part: Option<&'a CSiftPart>,
+) -> Result<Option<PgSlice<'a, u8>>, SiftError> {
     const GRANULE_STATE_HEADER: usize = size_of::<GranuleStateHeader>();
     let invalid = || corrupt_err("The granule state section is invalid.");
-    if part.is_null() {
-        return Ok(ptr::null_mut());
-    }
+    let Some(part) = part else { return Ok(None) };
     f2d_phase_visit(21);
     let Some(bytes) = (unsafe {
         let reader = sift_pg_col::host::types::PartReader::borrow(&*rel, part)?;
         sift_f2d_part_read_sec_try(reader, SEC_GRANULE_STATE)?
     }) else {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     };
     let header = GranuleStateHeader::decode(&bytes).map_err(|_| invalid())?;
     if header.magic != SIFT_GRANULE_STATE_MAGIC || header.flags & !SIFT_GSTATE_HDR_KNOWN != 0 {
@@ -172,18 +175,19 @@ pub unsafe fn read_granule_states(rel: &HostRel, part: *const CSiftPart) -> Resu
             return Err(invalid());
         }
         let states: Vec<_> = states.iter().map(decode_legacy_entry).collect();
-        let (section, _) = write_granule_states(&states, &[], header.flags)?;
-        section
+        unsafe { write_granule_states(&states, &[], header.flags)?.into_slice() }
     } else {
         let expected = count * size_of::<GranuleState>() + header.col_count as usize * size_of::<GranuleColDigest>();
         if header.version != SIFT_GRANULE_STATE_VERSION || stored != expected {
             return Err(invalid());
         }
-        bytes.into_raw().cast()
+        bytes
     };
     // SAFETY: the section has the length that its header says.
-    if !unsafe { GranuleStates::from_section(section) }.is_some_and(|s| valid_entries(s.entries, header.col_count)) {
+    if !unsafe { GranuleStates::from_section(PgRef::from_raw(section.as_ptr().cast())) }
+        .is_some_and(|s| valid_entries(s.entries, header.col_count))
+    {
         return Err(corrupt_err("The granule state section entries are invalid."));
     }
-    Ok(section)
+    Ok(Some(section))
 }

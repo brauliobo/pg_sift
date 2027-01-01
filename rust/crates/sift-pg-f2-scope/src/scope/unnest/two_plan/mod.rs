@@ -15,6 +15,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::exec::two_stream_date_bounds;
 use sift_f2_agg::unnest::stream::MAX_AGGS;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 const MONTH_BIN_FIRST_DAY: i64 = sift_pg_agg_plan::plan::abi::unnest::SIFT_DATEBIN_MONTH_DAY_MIN as i64;
 const MONTH_BIN_LAST_DAY: i64 = sift_pg_agg_plan::plan::abi::unnest::SIFT_DATEBIN_MONTH_DAY_MAX as i64;
@@ -242,11 +243,11 @@ pub(crate) unsafe fn two_stream_date_key(x: &CSiftAggExt, n: *const c_void, dims
     let mut shift: *const c_void = ptr::null();
     let mut base = n;
     if let Some(dargs) = unsafe { as_func_call(n, F_DATE_TIMESTAMP, 1) } {
-        let arg = unsafe { sift_r3_pg_list_nth(dargs.cast::<sift_abi::PgList>().as_ref(), 0) };
+        let arg = unsafe { sift_r3_pg_list_nth(dargs.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr() };
         let mut oi = CUNodeInfo::default();
         unsafe { u_pg_node_unpack(arg, false, &mut oi) };
         if oi.kind == UN_NODE_OPEXPR && oi.i1 == 2 && (oi.oid2 == F_DATE_PL_INTERVAL || oi.oid2 == F_INTERVAL_PL_DATE) {
-            let a0 = unsafe { sift_r3_pg_list_nth(oi.p1.cast::<sift_abi::PgList>().as_ref(), 0) };
+            let a0 = unsafe { sift_r3_pg_list_nth(oi.p1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr() };
             let a1 = oi.p2;
             if oi.oid2 == F_DATE_PL_INTERVAL {
                 base = a0;
@@ -279,7 +280,7 @@ pub(crate) unsafe fn two_stream_date_key(x: &CSiftAggExt, n: *const c_void, dims
         return false;
     };
     let pick = |tz_oid, plain_oid| if tz { tz_oid } else { plain_oid };
-    let a0 = unsafe { sift_r3_pg_list_nth(dargs.cast::<sift_abi::PgList>().as_ref(), 0) };
+    let a0 = unsafe { sift_r3_pg_list_nth(dargs.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr() };
     let Some(targs) =
         (unsafe { as_func_call(a0, pick(F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP), 2) })
     else {
@@ -287,14 +288,14 @@ pub(crate) unsafe fn two_stream_date_key(x: &CSiftAggExt, n: *const c_void, dims
     };
     let (u_node, ts_arg) = unsafe {
         (
-            sift_r3_pg_list_nth(targs.cast::<sift_abi::PgList>().as_ref(), 0),
-            sift_r3_pg_list_nth(targs.cast::<sift_abi::PgList>().as_ref(), 1),
+            sift_r3_pg_list_nth(targs.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr(),
+            sift_r3_pg_list_nth(targs.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr(),
         )
     };
     let Some(ts_args) = (unsafe { as_func_call(ts_arg, pick(F_TIMESTAMPTZ_DATE, F_TIMESTAMP_DATE), 1) }) else {
         return false;
     };
-    let v_node = unsafe { sift_r3_pg_list_nth(ts_args.cast::<sift_abi::PgList>().as_ref(), 0) };
+    let v_node = unsafe { sift_r3_pg_list_nth(ts_args.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr() };
     let mut ui = CUNodeInfo::default();
     let mut vi = CUNodeInfo::default();
     unsafe {
@@ -377,9 +378,9 @@ pub(crate) fn stream_spec_ok(spec: &CSiftAggSpec) -> bool {
         let t = &x.test[i];
         let (l0, l1, l2) = unsafe {
             (
-                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 0),
-                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 1),
-                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 2),
+                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr(),
+                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr(),
+                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 2).as_ptr(),
             )
         };
         if t.joined
@@ -469,14 +470,14 @@ pub(crate) fn same_spec_rows(p: &CSiftAggSpec, bp: &CSiftAggSpec) -> bool {
             let ta = &x.test[i];
             let tb = &y.test[i];
             let (l0, l1, l2) = (
-                sift_r3_pg_list_nth(l.cast::<sift_abi::PgList>().as_ref(), 0),
-                sift_r3_pg_list_nth(l.cast::<sift_abi::PgList>().as_ref(), 1),
-                sift_r3_pg_list_nth(l.cast::<sift_abi::PgList>().as_ref(), 2),
+                sift_r3_pg_list_nth(l.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr(),
+                sift_r3_pg_list_nth(l.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr(),
+                sift_r3_pg_list_nth(l.cast::<sift_abi::PgList>().as_ref(), 2).as_ptr(),
             );
             let (r0, r1, r2) = (
-                sift_r3_pg_list_nth(r.cast::<sift_abi::PgList>().as_ref(), 0),
-                sift_r3_pg_list_nth(r.cast::<sift_abi::PgList>().as_ref(), 1),
-                sift_r3_pg_list_nth(r.cast::<sift_abi::PgList>().as_ref(), 2),
+                sift_r3_pg_list_nth(r.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr(),
+                sift_r3_pg_list_nth(r.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr(),
+                sift_r3_pg_list_nth(r.cast::<sift_abi::PgList>().as_ref(), 2).as_ptr(),
             );
             if ta.need != tb.need
                 || ta.nullable != tb.nullable

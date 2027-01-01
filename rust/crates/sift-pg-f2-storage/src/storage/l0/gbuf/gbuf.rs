@@ -44,7 +44,7 @@ pub unsafe fn sift_r3_gbuf_tids(gb: &CSiftF2GranuleBuf) -> Result<&[u64], SiftEr
         if cur_tids.is_null() {
             let tids = {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gb.cx.cast());
-                let tids = scope_alloc(nrows.max(1) * 8, true)?.cast::<u64>();
+                let tids = scope_alloc(nrows.max(1) * 8, true)?.leak().as_mut_ptr().cast::<u64>();
                 sift_rs_granule_tids_head(&gb.view, raw_slice_mut(tids, nrows))?;
                 tids
             };
@@ -67,7 +67,7 @@ fn tid_table_build(gb: &CSiftF2GranuleBuf) -> Result<(), SiftError> {
         let mask = (cap - 1) as u32;
         let ht_ptr = {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gb.cx.cast());
-            scope_alloc(cap * 2, true)?.cast::<u16>()
+            scope_alloc(cap * 2, true)?.leak().as_mut_ptr().cast::<u16>()
         };
         let (tids, ht) = (raw_slice(gb.tids.get(), nrows), raw_slice_mut(ht_ptr, cap));
         tid_ht_build(tids, ht);
@@ -120,10 +120,10 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
         {
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gb.cx.cast());
             let p = phys as usize;
-            let isnull = scope_alloc(nrows.max(1), false)?.cast::<bool>();
+            let isnull = scope_alloc(nrows.max(1), false)?.leak().as_mut_ptr().cast::<bool>();
             *gb.col_isnull.add(p) = isnull;
             if kind == SIFT_CELL_INT as i32 {
-                let ci = scope_alloc(nrows.max(1) * 8, false)?.cast::<i64>();
+                let ci = scope_alloc(nrows.max(1) * 8, false)?.leak().as_mut_ptr().cast::<i64>();
                 *gb.col_i.add(p) = ci;
                 sift_rs_granule_ints(
                     &gb.view,
@@ -132,7 +132,7 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
                     sift_pg_base::guard::opt_slice_mut(isnull, usize::from((*(gb.view).hdr).nrows)),
                 )?;
             } else if kind == SIFT_CELL_F8 as i32 {
-                let cf = scope_alloc(nrows.max(1) * 8, false)?.cast::<f64>();
+                let cf = scope_alloc(nrows.max(1) * 8, false)?.leak().as_mut_ptr().cast::<f64>();
                 *gb.col_f.add(p) = cf;
                 sift_rs_granule_f8(
                     &gb.view,
@@ -141,7 +141,10 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
                     sift_pg_base::guard::opt_slice_mut(isnull, usize::from((*(gb.view).hdr).nrows)),
                 )?;
             } else {
-                let cs = scope_alloc(nrows.max(1) * core::mem::size_of::<CStrCell>(), false)?.cast::<CStrCell>();
+                let cs = scope_alloc(nrows.max(1) * core::mem::size_of::<CStrCell>(), false)?
+                    .leak()
+                    .as_mut_ptr()
+                    .cast::<CStrCell>();
                 sift_rs_granule_strs_range(
                     &gb.view,
                     phys,
@@ -159,7 +162,7 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
                 }
             }
             if tagged {
-                let ct = scope_alloc(nrows.max(1), false)?.cast::<u8>();
+                let ct = scope_alloc(nrows.max(1), false)?.leak().as_mut_ptr().cast::<u8>();
                 sift_rs_granule_tags(&gb.view, phys, sift_pg_base::guard::opt_slice_mut(ct, nrows))?;
                 *gb.col_tag.add(p) = ct;
             }
@@ -172,9 +175,7 @@ fn decode_column(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(),
 pub fn sift_r3_gbuf_decode(gb: &CSiftF2GranuleBuf, phys: c_int, kind: c_int) -> Result<(), SiftError> {
     unsafe {
         decode_column(gb, phys, kind)?;
-        if let Some(patch) = gb.patch {
-            sift_r3_gb_patch_try(patch, gb, phys)?;
-        }
+        sift_r3_gb_patch_try(gb, phys)?;
         Ok(())
     }
 }
@@ -275,14 +276,6 @@ pub unsafe fn sift_r3_pin_tidx(PinnedRead { rel, pin }: PinnedRead<'_>) -> Resul
             }
         }
         Ok(raw_slice(pin.tidx.get().cast(), pin.granules().len()))
-    }
-}
-pub unsafe fn sift_f2_gbuf_tids(gb: &CSiftF2GranuleBuf) -> *const u64 {
-    unsafe {
-        pg_global::result_out(core::ptr::null(), |out| {
-            *out = sift_r3_gbuf_tids(gb)?.as_ptr();
-            Ok(())
-        })
     }
 }
 pub unsafe fn sift_f2_gbuf_row_of(gb: &CSiftF2GranuleBuf, tid: u64) -> c_int {

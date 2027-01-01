@@ -2,9 +2,9 @@ pub use super::core::{
     SiftScopeListEnumC as CListEnum, SiftScopeListMeasureC as CListMeasure, SiftScopeListMeasuresC as CListMeasures,
     SiftScopeMapMeasureC as CMapMeasure, SiftScopeMapMeasuresC as CMapMeasures,
 };
-use crate::f2::storage::codec::core::export_vec_buf;
+
 use core::ffi::c_char;
-use core::ptr;
+
 use sift_f2_cube::map_meas::{
     SiftScopeBaseBins, SiftScopeMapMeasure, SiftScopeMapMeasures, base_bins_of, decode_base_bins, decode_map_meas,
     encode_base_bins, encode_map_meas,
@@ -61,21 +61,10 @@ fn maps_from_c(c: &CMapMeasures) -> SiftScopeMapMeasures {
     }
     out
 }
-pub(crate) unsafe fn sift_rs_scope_map_meas_write(
-    maps: *const CMapMeasures,
-    out_ptr: &mut *mut u8,
-    out_len: &mut usize,
-    out_cap: &mut usize,
-) {
-    unsafe {
-        if maps.is_null() {
-            export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
-            return;
-        }
-        let rust_maps = maps_from_c(&*maps);
-        let wire = encode_map_meas(&rust_maps).unwrap_or_default();
-        export_vec_buf(wire, out_ptr, out_len, out_cap);
-    }
+pub(crate) fn sift_rs_scope_map_meas_write(maps: Option<&CMapMeasures>) -> Vec<u8> {
+    let Some(maps) = maps else { return Vec::new() };
+    let rust_maps = maps_from_c(maps);
+    encode_map_meas(&rust_maps).unwrap_or_default()
 }
 pub fn scope_map_meas_read(dst: &mut CMapMeasures, bytes: &[u8]) -> bool {
     let Ok(decoded) = decode_map_meas(bytes) else {
@@ -101,39 +90,20 @@ pub fn scope_map_meas_read(dst: &mut CMapMeasures, bytes: &[u8]) -> bool {
     }
     true
 }
-pub unsafe fn sift_scope_base_bins_of(
+pub fn sift_scope_base_bins_of(
     bin_meas: CMeasMask,
-    bin_cut: *const [f64; 2],
-    maps: *const CMapMeasures,
-    out: *mut CBaseBins,
-) {
-    unsafe {
-        if out.is_null() {
-            return;
-        }
-        let rust_maps = if maps.is_null() { None } else { Some(maps_from_c(&*maps)) };
-        let cuts_opt: Option<&[[f64; 2]]> =
-            if bin_cut.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(bin_cut, MEAS_CAP)) };
-        let res = base_bins_of(SiftMeasMask::from(bin_meas), cuts_opt, rust_maps.as_ref());
-        ptr::write(out, CBaseBins { bin_meas: CMeasMask::from(res.bin_meas), bin_cut: res.bin_cut });
-    }
+    cuts: Option<&[[f64; 2]; MEAS_CAP]>,
+    maps: Option<&CMapMeasures>,
+) -> CBaseBins {
+    let maps = maps.map(maps_from_c);
+    let res = base_bins_of(SiftMeasMask::from(bin_meas), cuts.map(|c| c.as_slice()), maps.as_ref());
+    CBaseBins { bin_meas: CMeasMask::from(res.bin_meas), bin_cut: res.bin_cut }
 }
-pub(crate) unsafe fn sift_rs_scope_base_bins_write(
-    bins: *const CBaseBins,
-    out_ptr: &mut *mut u8,
-    out_len: &mut usize,
-    out_cap: &mut usize,
-) {
-    unsafe {
-        if bins.is_null() {
-            export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
-            return;
-        }
-        let b = &*bins;
-        let rust_bins = SiftScopeBaseBins { bin_meas: SiftMeasMask::from(b.bin_meas), bin_cut: b.bin_cut };
-        let wire = encode_base_bins(&rust_bins);
-        export_vec_buf(wire, out_ptr, out_len, out_cap);
-    }
+pub(crate) fn sift_rs_scope_base_bins_write(bins: Option<&CBaseBins>) -> Vec<u8> {
+    let Some(bins) = bins else { return Vec::new() };
+    let b = bins;
+    let rust_bins = SiftScopeBaseBins { bin_meas: SiftMeasMask::from(b.bin_meas), bin_cut: b.bin_cut };
+    encode_base_bins(&rust_bins)
 }
 pub fn scope_base_bins_read(bins: &mut CBaseBins, maps: &mut CMapMeasures, bytes: &[u8]) -> bool {
     let mut rust_maps = maps_from_c(maps);
@@ -146,50 +116,39 @@ pub fn scope_base_bins_read(bins: &mut CBaseBins, maps: &mut CMapMeasures, bytes
     maps.slot_cut = rust_maps.slot_cut;
     true
 }
-pub(crate) unsafe fn sift_rs_scope_list_meas_write(
-    lists: *const CListMeasures,
-    out_ptr: &mut *mut u8,
-    out_len: &mut usize,
-    out_cap: &mut usize,
-) {
-    unsafe {
-        if lists.is_null() {
-            export_vec_buf(Vec::new(), out_ptr, out_len, out_cap);
-            return;
-        }
-        let l = &*lists;
-        let n = usize::from(l.n).min(LIST_MAX);
-        let mut out = Vec::new();
-        out.extend_from_slice(&(n as u16).to_le_bytes());
+pub(crate) fn sift_rs_scope_list_meas_write(lists: &CListMeasures) -> Vec<u8> {
+    let l = lists;
+    let n = usize::from(l.n).min(LIST_MAX);
+    let mut out = Vec::new();
+    out.extend_from_slice(&(n as u16).to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    for m in &l.entry[..n] {
+        out.extend_from_slice(&m.parent_leaf.to_le_bytes());
+        out.extend_from_slice(&m.val_leaf.to_le_bytes());
+        out.extend_from_slice(&m.avg_slot.to_le_bytes());
+        out.extend_from_slice(&m.cnt_slot.to_le_bytes());
+        out.push(if m.has_bins != 0 { LIST_MEAS_BINS } else { 0 });
+        out.push(m.nenums);
         out.extend_from_slice(&0u16.to_le_bytes());
-        for m in &l.entry[..n] {
-            out.extend_from_slice(&m.parent_leaf.to_le_bytes());
-            out.extend_from_slice(&m.val_leaf.to_le_bytes());
-            out.extend_from_slice(&m.avg_slot.to_le_bytes());
-            out.extend_from_slice(&m.cnt_slot.to_le_bytes());
-            out.push(if m.has_bins != 0 { LIST_MEAS_BINS } else { 0 });
-            out.push(m.nenums);
+        out.extend_from_slice(&m.enum_complete_mask.to_le_bytes());
+        out.extend_from_slice(&m.bin_cut[0].to_le_bytes());
+        out.extend_from_slice(&m.bin_cut[1].to_le_bytes());
+        let ne = usize::from(m.nenums).min(LIST_ENUM_MAX);
+        for en in &m.enums[..ne] {
+            let vlen = c_str_bytes(&en.val).len() as u16;
+            out.extend_from_slice(&en.leaf.to_le_bytes());
+            out.extend_from_slice(&en.slot.to_le_bytes());
+            out.extend_from_slice(&vlen.to_le_bytes());
             out.extend_from_slice(&0u16.to_le_bytes());
-            out.extend_from_slice(&m.enum_complete_mask.to_le_bytes());
-            out.extend_from_slice(&m.bin_cut[0].to_le_bytes());
-            out.extend_from_slice(&m.bin_cut[1].to_le_bytes());
-            let ne = usize::from(m.nenums).min(LIST_ENUM_MAX);
-            for en in &m.enums[..ne] {
-                let vlen = c_str_bytes(&en.val).len() as u16;
-                out.extend_from_slice(&en.leaf.to_le_bytes());
-                out.extend_from_slice(&en.slot.to_le_bytes());
-                out.extend_from_slice(&vlen.to_le_bytes());
-                out.extend_from_slice(&0u16.to_le_bytes());
-            }
         }
-        for m in &l.entry[..n] {
-            let ne = usize::from(m.nenums).min(LIST_ENUM_MAX);
-            for en in &m.enums[..ne] {
-                out.extend_from_slice(c_str_bytes(&en.val));
-            }
-        }
-        export_vec_buf(out, out_ptr, out_len, out_cap);
     }
+    for m in &l.entry[..n] {
+        let ne = usize::from(m.nenums).min(LIST_ENUM_MAX);
+        for en in &m.enums[..ne] {
+            out.extend_from_slice(c_str_bytes(&en.val));
+        }
+    }
+    out
 }
 pub fn scope_list_meas_read(
     dst_lists: &mut CListMeasures,

@@ -5,7 +5,7 @@ pub mod stamp;
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::WALK_MAX;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
-use crate::f2::storage::common::{corrupt_err, invalid_err, scope_alloc, scope_free};
+use crate::f2::storage::common::{corrupt_err, invalid_err, scope_free};
 use crate::f2::storage::l0::del::{
     CPendDelPageData, INVALID_BLOCK_NUMBER, SIFT_PD_CHAIN_UNSETTLED, SIFT_PD_TID_MASK, SIFT_PD_TID_RUN,
     SIFT_PD_TID_SUCC, SIFT_PD_TID_UPDATED, SIFT_PEND_DEL_REV, SIFT_PEND_DEL_SETTLED, SIFT_PEND_DEL_WAIT_MASK,
@@ -16,7 +16,7 @@ pub use crate::storage::l0::del::pend::stamp::{
     pend_del_stamp_impl, sift_pdel_idx_free, sift_pdel_idx_release, sift_r3_pend_del_settleable,
     sift_r3_pend_del_tail_suffix,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::bytes::{u16_at, u32_at, u64_at};
@@ -117,7 +117,10 @@ pub fn pd_decode(page: &[u8], out: &mut [CPendDelRec]) -> Option<usize> {
     }
     Some(n)
 }
-pub(crate) fn alloc_huge(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
+pub(crate) fn alloc_huge(
+    bytes: usize,
+    zero: bool,
+) -> Result<sift_pg_base::pg::PgSlice<'static, core::mem::MaybeUninit<u8>>, SiftError> {
     unsafe {
         let cx = sift_r3_mcxt_current();
         sift_f2d_alloc_huge(cx.as_ref(), bytes.max(1), zero)
@@ -133,11 +136,25 @@ fn pair_kept(recs: &[CPendDelRec], i: usize) -> bool {
             && !sift_r3_pend_global_vis_removable_xid(r.xmax)
     }
 }
-pub fn sift_r3_pdel_idx_build(tids: &[u64]) -> Result<*mut CPendDelIndex, SiftError> {
+#[derive(Debug)]
+pub struct PendingIndex {
+    header: crate::storage::granule::ScopeSlice<CPendDelIndex>,
+    table: sift_pg_base::pg::PgSlice<'static, core::mem::MaybeUninit<u8>>,
+}
+impl PendingIndex {
+    pub fn index(&self) -> &CPendDelIndex {
+        &self.header[0]
+    }
+    pub unsafe fn leak<'a>(self) -> &'a mut CPendDelIndex {
+        let _ = self.table.into_raw();
+        unsafe { &mut self.header.leak()[0] }
+    }
+}
+pub fn sift_r3_pdel_idx_build(tids: &[u64]) -> Result<PendingIndex, SiftError> {
     unsafe {
-        let px = scope_alloc(core::mem::size_of::<CPendDelIndex>(), true)?.cast::<CPendDelIndex>();
         let slots = (tids.len() * 2).max(16).next_power_of_two();
-        let htab = alloc_huge(slots * 8, true)?.cast::<u64>();
+        let mut table = alloc_huge(slots * 8, true)?;
+        let htab = table.as_mut_ptr().cast::<u64>();
         let mask = (slots - 1) as u32;
         let mut tid_min = u64::MAX;
         let (mut tid_max, mut blk_bloom) = (0u64, 0u64);
@@ -151,13 +168,20 @@ pub fn sift_r3_pdel_idx_build(tids: &[u64]) -> Result<*mut CPendDelIndex, SiftEr
             }
             *htab.add(slot as usize) = tid;
         }
-        (*px).n = tids.len() as c_int;
-        (*px).mask = mask;
-        (*px).htab = htab;
-        (*px).tid_min = tid_min;
-        (*px).tid_max = tid_max;
-        (*px).blk_bloom = blk_bloom;
-        Ok(px)
+        let header = crate::storage::granule::ScopeSlice::filled(
+            1,
+            CPendDelIndex {
+                n: tids.len() as c_int,
+                mask,
+                htab,
+                tid_min,
+                tid_max,
+                blk_bloom,
+                _pad: [0; 2],
+                parent: ptr::null(),
+            },
+        )?;
+        Ok(PendingIndex { header, table })
     }
 }
 

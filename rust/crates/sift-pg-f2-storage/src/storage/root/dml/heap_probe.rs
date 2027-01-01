@@ -103,9 +103,6 @@ pub unsafe extern "C" fn sift_f2s3_hp_same_tid_end_rs(
     probe_same_tid_end(sl, st, lim) as i32
 }
 impl<'a> HeapVisibilityProbe<'a> {
-    pub(crate) fn vm_ptr_const(&self) -> *const c_void {
-        self.vm_ptr
-    }
     pub(super) unsafe fn new(heap: &'a HostRel, skip_visible: bool, apply: WrApplyCtx<'a>) -> Result<Self, SiftError> {
         let mut sift_table = false;
         let mut oldest = 0u32;
@@ -419,9 +416,9 @@ impl<'a> HeapVisibilityProbe<'a> {
 pub unsafe fn sift_heap_probe_ended(
     heap: &HostRel,
     tid: u64,
-    xmin: *mut u32,
-    cmin: *mut u32,
-    del: *mut PendDelRecC,
+    xmin: &mut u32,
+    cmin: &mut u32,
+    del: &mut PendDelRecC,
 ) -> bool {
     unsafe {
         pg_rs_call_out(heap.as_ptr(), false, |out, eb| {

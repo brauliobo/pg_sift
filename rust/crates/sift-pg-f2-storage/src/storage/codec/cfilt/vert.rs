@@ -1,6 +1,6 @@
 use crate::f2::storage::codec::cfilt::types::{
-    SiftCfBounds, SiftCfResult, SiftCfTest, bitmap_has, bounds_verdict, cfstat_add, finish_live, is_range,
-    prepare_out_and_live, set_bitmap, test_to_rust, words_of,
+    SiftCfBounds, SiftCfResult, SiftCfTest, bitmap_has, bounds_verdict, cfstat_add, finish_live, is_range, set_bitmap,
+    test_to_rust, words_of,
 };
 use sift_codec::kernels::{cc_words, pack_stride, unpack32_bytes_u32};
 use sift_granule::cfilt::{CfKind, CfTest};
@@ -49,7 +49,11 @@ pub unsafe extern "C" fn sift_cf_delta_vert(
         }
         let checks = crate::guard::opt_slice(dv.check, (dv.n.div_ceil(VBLOCK) as usize - 1) * 8);
         let words = crate::guard::opt_slice(dv.words, cc_words(dv.n, bits) * 4);
-        let (out, live) = prepare_out_and_live(out, dv.live, dv.n);
+        let nw = words_of(dv.n);
+        cfstat_add(0, 1);
+        let out = crate::guard::opt_slice_mut(out, nw);
+        out.fill(0);
+        let live = (!dv.live.is_null()).then(|| crate::guard::opt_slice(dv.live, nw));
         filter_delta(dv.first, dv.step, bits, dv.n, &dv.range, checks, words, test, live, out)
     }
 }

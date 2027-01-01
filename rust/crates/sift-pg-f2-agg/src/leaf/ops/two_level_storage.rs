@@ -4,6 +4,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, PgList};
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggCall, CSiftAggScanStats};
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::decl::SiftColDef;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedRecord;
@@ -60,12 +61,13 @@ pub(crate) unsafe fn sift_f2pg_two_list_free(list: *mut PgList) {
 }
 pub(crate) unsafe fn sift_f2pg_two_list_expr_type(list: *const sift_abi::PgList, idx: c_int) -> u32 {
     let a = unsafe {
-        leaf::primitives::ExprType::new(3, pg_list_nth(list.cast::<sift_abi::PgList>().as_ref(), idx).cast()).query()
+        leaf::primitives::ExprType::new(3, pg_list_nth(list.cast::<sift_abi::PgList>().as_ref(), idx).as_ptr().cast())
+            .query()
     };
     a.oid0
 }
 pub(crate) unsafe fn sift_f2pg_two_list_nth_ptr(list: *const PgList, idx: c_int) -> *mut c_void {
-    unsafe { pg_list_nth(list.as_ref(), idx) }
+    unsafe { pg_list_nth(list.as_ref(), idx).as_ptr() }
 }
 pub(crate) unsafe fn sift_f2pg_two_tupdesc_atttypid(desc: *mut sift_abi::PgTupleDesc, att: c_int) -> u32 {
     let a = unsafe { leaf::primitives::TupleDescAttr::new(9, att, desc.cast()).query() };
@@ -186,7 +188,7 @@ pub(crate) unsafe fn sift_f2pg_two_note_elem_hit(
     cube: c_int,
     stats: *mut CSiftAggScanStats,
 ) {
-    let o_m = o.as_ptr().cast_mut();
+    let o_m = core::ptr::from_ref(o.record()).cast_mut();
     let _a = unsafe { leaf::preaggregate::PreaggNoteElemHit::new(cube, st.cast(), o_m.cast(), stats.cast()).query() };
 }
 pub(crate) unsafe fn sift_f2pg_two_eev_cols(eev: *mut sift_abi::handles::SiftAggElemEval) -> u64 {
@@ -212,7 +214,7 @@ pub(crate) fn sift_f2pg_two_make_ecxt() -> Result<*mut c_void, SiftError> {
 }
 pub(crate) unsafe fn sift_f2pg_two_init_expr(l: *const PgList, idx: c_int) -> Result<*mut c_void, SiftError> {
     let mut a = leaf::custom_scan::ExecInitExpr {
-        arg0: unsafe { pg_list_nth(l.cast::<sift_abi::PgList>().as_ref(), idx).cast() },
+        arg0: unsafe { pg_list_nth(l.cast::<sift_abi::PgList>().as_ref(), idx).as_ptr().cast() },
         ..Default::default()
     };
     pg_try(|eb| unsafe { a.call(eb) })?;
@@ -274,7 +276,7 @@ pub(crate) unsafe fn sift_f2pg_two_stored_elem_record(
     s: *mut CSiftPreaggStored,
     o: &GranuleOffer<'_>,
 ) -> Result<*const SiftDerivedRecord, SiftError> {
-    let o_m = o.as_ptr().cast_mut();
+    let o_m = core::ptr::from_ref(o.record()).cast_mut();
     let mut a = leaf::preaggregate::PreaggStoredElemRecord::new(s.cast(), o_m.cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.arg0.cast())

@@ -270,7 +270,10 @@ pub unsafe fn pa_deferred_leaf_zone_impl(
         return Ok(None);
     }
     unsafe {
-        let Some(part) = PartViewRef::from_ptr(load.part.cast()) else { return Ok(None) };
+        let Some(part) = sift_pg_col::host::types::OpenPart::borrow(load.part.cast()).ok().map(PartViewRef::from)
+        else {
+            return Ok(None);
+        };
         if let Some(p) = load.pp.cast::<CPartPreds>().as_ref() {
             if (p.nexc > 0 && sift_f2_exc_has(p.exc, p.nexc, load.g, leaf))
                 || (p.npatch > 0 && sift_f2_exc_has(p.patch, p.npatch, load.g, leaf))

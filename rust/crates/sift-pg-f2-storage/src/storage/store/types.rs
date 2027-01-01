@@ -55,7 +55,6 @@ pub(crate) const SIFT_BIND_CF_STR: u32 = 4;
 pub(crate) const SIFT_BIND_UNDECIDED: u32 = 8;
 pub(crate) const SIFT_BIND_FSST_OP: u32 = 16;
 pub(crate) const SIFT_PRED_SET_BYTES: usize = 88;
-pub(crate) const SIFT_TID_INDEX_ENTRY_BYTES: usize = 24;
 pub(crate) const SIFT_ERRCTX_BYTES: usize = 200;
 pub(crate) const JOIN_INNER_EQUI: u8 = sift_pg_base::abi::consts::SAGG_J_INNER_EQUI as u8;
 pub const JOIN_SEMI_EQUI: u8 = sift_pg_base::abi::consts_shared::SAGG_J_SEMI_EQUI as u8;
@@ -287,10 +286,12 @@ sift_pg_base::pg_extern! {
     pub(crate) fn sift_store_numeric(value: i64, scale: c_int, size: *mut u64) -> *mut c_void;
     pub(crate) fn sift_store_numeric_exception(data: *const c_char, len: u64, cx: *mut sift_abi::HostMemCtx) -> *mut c_void;
 }
-pub(crate) unsafe fn sift_store_close_rel(rel: *mut HostRel, unlock: bool) {
+pub(crate) unsafe fn sift_store_close_rel(rel: &HostRel, unlock: bool) {
     use sift_pg_base::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
     // SAFETY: caller owns an open relation handle and chooses whether to release its lock.
-    unsafe { sift_pg_base::pg::externs::relation_close(rel, if unlock { ACCESS_SHARE_LOCK } else { NO_LOCK }) };
+    unsafe {
+        sift_pg_base::pg::externs::relation_close(rel.as_ptr(), if unlock { ACCESS_SHARE_LOCK } else { NO_LOCK })
+    };
 }
 #[inline]
 pub(crate) fn sift_store_natts(rel: &HostRel) -> c_int {
@@ -312,14 +313,9 @@ pub(crate) fn sift_store_local(rel: &HostRel) -> bool {
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_store_snapshot() -> *mut sift_abi::HostSnap {
-    // SAFETY: called on the backend thread; checks `ActiveSnapshotSet` first.
+pub(crate) unsafe fn sift_store_snapshot<'a>() -> Option<&'a sift_abi::HostSnap> {
     unsafe {
-        if sift_pg_sys::pg::ActiveSnapshotSet() {
-            sift_pg_base::pg::server::GetActiveSnapshot()
-        } else {
-            core::ptr::null_mut()
-        }
+        if sift_pg_sys::pg::ActiveSnapshotSet() { sift_pg_base::pg::server::GetActiveSnapshot().as_ref() } else { None }
     }
 }
 pub(crate) fn sift_store_attributes(rel: &HostRel, fields: &mut [CStoreAttField]) {
@@ -373,17 +369,13 @@ pub(crate) fn sift_store_snapshot_bounds() -> Option<(u64, u64, u64)> {
         ))
     }
 }
-pub(crate) unsafe fn sift_store_quals(
-    quals: *mut sift_abi::PgList,
-    dst: *mut sift_abi::handles::CQualInfo,
-    cap: c_int,
-    count: *mut c_int,
-) -> bool {
+pub(crate) unsafe fn sift_store_quals(quals: &sift_abi::PgList, out: &mut [CQualInfo]) -> (bool, c_int) {
     unsafe {
+        let quals = core::ptr::from_ref(quals).cast_mut();
         let layout = sift_pg_base::sys::pg_layout();
         let mut n = 0;
         let mut valid = true;
-        let out = dst.cast::<CQualInfo>();
+        let cap = out.len() as c_int;
         for clause in sift_pg_base::pg::list_iter::<sift_abi::PgNode>(quals) {
             let vars = sift_pg_base::pg::server::pull_var_clause(clause, 0);
             let mut attno = 0i16;
@@ -408,12 +400,11 @@ pub(crate) unsafe fn sift_store_quals(
                 sift_pg_base::pg::list_nth::<sift_pg_base::sys::Var>(vars, 0).unwrap_or(core::ptr::null_mut());
             let vartype = sift_pg_base::sys::pg_var_type(first_var);
             {
-                out.add(n as usize).write(CQualInfo { attno, is_nulltest, argisrow, vartype });
+                out[n as usize] = CQualInfo { attno, is_nulltest, argisrow, vartype };
             }
             n += 1;
         }
-        *count = n;
-        valid
+        (valid, n)
     }
 }
 pub(crate) fn sift_store_visible(rel: &HostRel) -> Result<f64, SiftError> {
@@ -465,29 +456,7 @@ impl Drop for StoreMcxtGuard {
         }
     }
 }
-use super::op_dispatch::context_or_current;
-use crate::f2::storage::compact::runner::pg_try::pg_try;
-pub(crate) fn pg_alloc0(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
-    crate::f2::storage::common::mcxt_alloc(context_or_current(cx), bytes.max(1), true)
-}
-pub fn pg_alloc(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*mut u8, SiftError> {
-    crate::f2::storage::common::mcxt_alloc(context_or_current(cx), bytes.max(1), false)
-}
-pub(crate) unsafe fn pg_alloc_huge(cx: *mut sift_abi::HostMemCtx, bytes: usize) -> Result<*mut c_void, SiftError> {
-    let cx = context_or_current(cx);
-    let sz = bytes.max(1);
-    unsafe {
-        pg_try(move || {
-            sift_pg_base::pg::externs::MemoryContextAllocExtended(cx, sz, sift_pg_base::abi::consts::MCXT_ALLOC_HUGE)
-                .cast()
-        })
-    }
-}
-pub unsafe fn pg_free(p: *mut c_void) {
-    if !p.is_null() {
-        unsafe { crate::c::sift_host_free(p) };
-    }
-}
+pub use sift_pg_base::guard::free_opt as pg_free;
 pub(crate) use sift_pg_base::pg::check_interrupts as pg_check_interrupts;
 #[inline]
 pub(crate) fn pin_gdir(pin: &CSiftF2PartPin, g: u32) -> &CGranuleDesc {

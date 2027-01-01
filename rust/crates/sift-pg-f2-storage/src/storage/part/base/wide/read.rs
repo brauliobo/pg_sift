@@ -37,15 +37,18 @@ pub fn sift_wide_disk_bytes(wp: Option<&CWidePart>) -> u64 {
 }
 /// Copies `len` records out of the front of `body`.
 fn take_records<T: Plain>(body: &mut &[u8], len: usize) -> Result<NonNull<T>, SiftError> {
-    let records = alloc_records::<T>(None, len)?;
+    let mut records = alloc_records::<T>(None, len)?;
     let (head, rest) = body.split_at(len * size_of::<T>());
     // SAFETY: the memory was just allocated and nothing else names it.
-    records_as_bytes_mut(unsafe { &mut *records }).copy_from_slice(head);
+    records_as_bytes_mut(&mut records).copy_from_slice(head);
     *body = rest;
-    Ok(NonNull::new(records.cast()).unwrap_or(NonNull::dangling()))
+    Ok(NonNull::from(records.leak()).cast())
 }
 /// Reads the index of a wide part into the current memory context, which is the one of the part.
-pub fn sift_r3_wide_open(rel: &HostRel, part: PartViewRef<'_>) -> Result<*mut CWidePart, SiftError> {
+pub fn sift_r3_wide_open<'a>(
+    rel: &HostRel,
+    part: PartViewRef<'a>,
+) -> Result<sift_pg_base::pg::PgBox<'a, CWidePart>, SiftError> {
     let sec = part.section(SEC_WIDE_STREAMS).filter(|s| s.entry().len == size_of::<CWideMeta>() as u64);
     let Some(stored) = sec.map(|s| s.inline_stored()).transpose()?.flatten() else {
         return Err(corrupt_err("Wide part is missing inline SEC_WIDE_STREAMS metadata.".to_string()));
@@ -110,15 +113,16 @@ pub fn sift_r3_wide_open(rel: &HostRel, part: PartViewRef<'_>) -> Result<*mut CW
         chunks: take_records(&mut body, ih.n_chunks as usize)?,
         n_chunks: ih.n_chunks,
     };
-    let out = alloc_bytes(None, size_of::<CWidePart>())?.cast::<CWidePart>();
+    let out = alloc_bytes(None, size_of::<CWidePart>())?.into_raw().cast::<CWidePart>();
     // SAFETY: the memory was just allocated for this value.
     unsafe { out.write(wide) };
-    Ok(out)
+    unsafe { sift_pg_base::pg::PgBox::from_raw(out) }.ok_or_else(crate::storage::common::oom_err)
 }
 const WIDE_MARK_SIZE: usize = 24;
 /// Empty stream directories in the current memory context.
 fn alloc_cells(len: usize) -> Result<NonNull<OnceCell<WideStreamDir>>, SiftError> {
-    let cells = alloc_bytes(None, len * size_of::<OnceCell<WideStreamDir>>())?.cast::<OnceCell<WideStreamDir>>();
+    let cells =
+        alloc_bytes(None, len * size_of::<OnceCell<WideStreamDir>>())?.into_raw().cast::<OnceCell<WideStreamDir>>();
     for at in 0..len {
         // SAFETY: the memory was just allocated for `len` cells.
         unsafe { cells.add(at).write(OnceCell::new()) };

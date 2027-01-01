@@ -1,10 +1,10 @@
 pub use crate::abi::consts::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, GENERIC_XLOG_FULL_IMAGE};
-use crate::guard::run_ffi;
+
 use core::ffi::c_void;
 use sift_f2_wire::page::SiftPageType;
 use sift_host::Host as _;
 use sift_host::SiftError;
-use sift_pg_base::pg::frame::pg_rs_call;
+
 pub const XLOG_PAGE_LIMIT: i32 = sift_f2_wire::page::MAX_GENERIC_XLOG_PAGES as i32;
 pub use crate::f2::manifest::common::SIFT_FSM_BLKNO;
 pub use sift_host::page_guard::SIFT_PT_FSM_META;
@@ -26,9 +26,9 @@ pub(crate) use crate::manifest::core_f2_wrap::{
     sift_f2_pg_struct_reuse_log, sift_f2_pg_top_fxid, sift_f2_pg_wal_conflict, sift_f2_pg_xid_unassignable,
 };
 pub use crate::manifest::core_f2_wrap::{
-    rel_nblocks, sift_f2_pg_blk_read_try, sift_f2_pg_buf_blkno, sift_f2_pg_buf_page, sift_f2_pg_buf_unlock_release,
-    sift_f2_pg_col_meta_lock_try, sift_f2_pg_col_meta_read_try, sift_f2_pg_page_expect_try, sift_f2_pg_rel_needs_wal,
-    sift_f2_pg_xlog_finish_try, sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try,
+    rel_nblocks, sift_f2_pg_buf_blkno, sift_f2_pg_buf_page, sift_f2_pg_buf_unlock_release,
+    sift_f2_pg_col_meta_read_try, sift_f2_pg_page_expect_try, sift_f2_pg_rel_needs_wal, sift_f2_pg_xlog_finish_try,
+    sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_start_try,
 };
 pub(crate) use crate::manifest::rt::io_meta::sift_f2_pg_newlog_write;
 #[inline]
@@ -62,18 +62,6 @@ pub fn wait_standby_tail_clear() -> Result<bool, SiftError> {
     Ok(false)
 }
 #[inline]
-pub fn pg_call_res<T: Default, F: FnOnce() -> Result<T, SiftError>>(rel: Option<&sift_abi::HostRel>, f: F) -> T {
-    let mut out = T::default();
-    let f_cell = core::cell::Cell::new(Some(f));
-    let out_ref = &mut out;
-    unsafe {
-        pg_rs_call(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), |eb| {
-            run_ffi(eb, || {
-                let func = f_cell.take().ok_or_else(|| SiftError::invariant("pg_call_res invoked more than once"))?;
-                *out_ref = func()?;
-                Ok(())
-            })
-        });
-    }
-    out
+pub fn pg_call_res<T, F: FnOnce() -> Result<T, SiftError>>(rel: Option<&sift_abi::HostRel>, f: F) -> T {
+    unsafe { sift_pg_base::pg::entry::run(rel.map_or(core::ptr::null_mut(), sift_abi::HostRel::as_ptr), || Ok(f()?)) }
 }

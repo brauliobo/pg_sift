@@ -12,7 +12,7 @@ use crate::f2::storage::compact::xform::ops::{
 };
 use crate::f2::storage::compact::xform::root_cache::CSiftTransformDirEntry;
 use crate::guard::opt_slice;
-use crate::host::HostBytes;
+
 use core::cell::RefCell;
 use core::ptr;
 use sift_abi::HostRel;
@@ -131,13 +131,13 @@ pub(crate) fn sift_rs_xform_read_event_full(
                 part.section(tag)
                     .ok_or_else(|| corrupt_err(format!("The transformation event part is missing {name}.")))?
                     .read(rel)
-                    .map(HostBytes::into_raw)
+                    .map(|b| unsafe { b.leak() })
             };
-            let bytes = unsafe { &mut *read(SEC_TRANSFORM_EVENT, "SEC_TRANSFORM_EVENT")? };
+            let bytes = read(SEC_TRANSFORM_EVENT, "SEC_TRANSFORM_EVENT")?;
             let mut view = parse_event(bytes)?;
             XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, de.event_gen, de.header_blk, bytes));
             if load_corrs && view.hdr.ncorrections > 0 {
-                let corrections = unsafe { &mut *read(SEC_TRANSFORM_CORRECTIONS, "SEC_TRANSFORM_CORRECTIONS")? };
+                let corrections = read(SEC_TRANSFORM_CORRECTIONS, "SEC_TRANSFORM_CORRECTIONS")?;
                 parse_corr_into_view(corrections, &mut view)?;
             }
             Ok(Some(view))
@@ -164,7 +164,7 @@ pub(crate) fn sift_rs_xform_read_part_ev(
     if let Some(view) = ev_cache_get_pg(loc, pgen, hblk)? {
         return Ok(Some(view));
     }
-    let bytes = unsafe { &mut *section.read(rel)?.into_raw() };
+    let bytes = unsafe { section.read(rel)?.leak() };
     let view = parse_event(bytes)?;
     XFORM_EV_CACHE.with(|c| c.borrow_mut().put(loc, pgen, hblk, bytes));
     Ok(Some(view))
@@ -217,7 +217,7 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
         *ok_out = false;
         let (part_ng, part_nrows) = (part.ngranules(), part.nrows());
         if let Some(section) = part.section(SEC_COMPACT_LINEAGE) {
-            let blob = section.read(rel)?.into_raw();
+            let blob = section.read(rel)?.leak();
             let bslice = &*blob;
             match validate_lineage_blob(bslice) {
                 LineageBlobCheck::Unrecognized => return Ok(()),
@@ -243,7 +243,7 @@ pub(crate) unsafe fn sift_rs_lineage_read_part_sections(
                             .map_or(ptr::null(), |b| ptr::from_ref(b).cast()),
                         gran_att_bloom: ptr::null(),
                         event_folded_gs: ptr::null_mut(),
-                        backing: blob.cast(),
+                        backing: blob.as_mut_ptr().cast(),
                         legacy_join: false,
                         _pad: [0; 7],
                     };

@@ -52,15 +52,14 @@ pub use sift_pg_table::types::{CSiftSourceCursor, CSiftSourcePage, CSiftWalk};
 pub type SiftMcPublishFn =
     unsafe extern "C" fn(ctx: *mut c_void, deltas: *const *const CSiftManifestEntryDelta, n: u32) -> u64;
 pub use crate::manifest::core_f2::sift_manifest_publish_unlock;
-pub use crate::manifest::core_f2_wrap_mf::{SiftMfPgPageExpectSnapTryArgs, sift_mf_pg_page_expect_snap_try};
+
 pub(crate) use crate::manifest::core_f2_wrap_mf::{
     sift_mf_pg_bump_appends, sift_mf_pg_bump_meta_locks, sift_mf_pg_cddir_load_try,
-    sift_mf_pg_col_meta_copy_inline_try, sift_mf_pg_col_meta_read_inline_try, sift_mf_pg_col_meta_recheck_ver_try,
-    sift_mf_pg_combine_available, sift_mf_pg_combine_submit_try, sift_mf_pg_dv_stream_len_try, sift_mf_pg_gate_try,
-    sift_mf_pg_get_top_xid_try, sift_mf_pg_holdoff, sift_mf_pg_lease_take_gen_try, sift_mf_pg_limit,
-    sift_mf_pg_log_scope_guarded, sift_mf_pg_max_standby_delay, sift_mf_pg_owner_spill_op_try, sift_mf_pg_part_appends,
-    sift_mf_pg_part_lock_held, sift_mf_pg_phase_visit, sift_mf_pg_publish_lock_try, sift_mf_pg_rel_unshared,
-    sift_mf_pg_spool_op_try, sift_mf_pg_standby_recycled, sift_mf_pg_standby_recycled_cd,
+    sift_mf_pg_col_meta_recheck_ver_try, sift_mf_pg_combine_available, sift_mf_pg_combine_submit_try,
+    sift_mf_pg_dv_stream_len_try, sift_mf_pg_gate_try, sift_mf_pg_get_top_xid_try, sift_mf_pg_holdoff,
+    sift_mf_pg_lease_take_gen_try, sift_mf_pg_limit, sift_mf_pg_log_scope_guarded, sift_mf_pg_max_standby_delay,
+    sift_mf_pg_part_appends, sift_mf_pg_part_lock_held, sift_mf_pg_phase_visit, sift_mf_pg_publish_lock_try,
+    sift_mf_pg_rel_unshared, sift_mf_pg_standby_recycled, sift_mf_pg_standby_recycled_cd,
     sift_mf_pg_store_open_meta_try, sift_mf_pg_struct_epoch_enter, sift_mf_pg_struct_epoch_leave,
     sift_mf_pg_take_preferred_page_try, sift_mf_pg_test_fault_try, sift_mf_pg_test_postwal_fault, sift_mf_pg_usage,
     sift_mf_pg_waits_own_xid, sift_mf_pg_write_part_tail_xlog_try, sift_mf_pg_xlog_catch_release_buf, split_lock,

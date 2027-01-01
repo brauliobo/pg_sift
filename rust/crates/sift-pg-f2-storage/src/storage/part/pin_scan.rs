@@ -1,8 +1,8 @@
 use crate::c::CAbiHost;
 use crate::f2::storage::abi::base::{
     CColDef, CColPred, CGranuleDesc, CPartDesc, CRangeZone, CVariantExcSummary, SEC_DYN_JSONB, SEC_TIME_DAYMASK,
-    SEC_VARIANT_EXC, SEC_ZONES, pg_alloc, pg_free, sift_f2d_cache_stats_zone, sift_f2d_col_def_store,
-    sift_f2d_col_def_type, sift_f2d_daymask_open_into, sift_f2d_part_classify_exc_try, sift_f2d_part_granule_dir_try,
+    SEC_VARIANT_EXC, SEC_ZONES, pg_free, sift_f2d_cache_stats_zone, sift_f2d_col_def_store, sift_f2d_col_def_type,
+    sift_f2d_daymask_open_into, sift_f2d_part_classify_exc_try, sift_f2d_part_granule_dir_try,
     sift_f2d_part_read_sec_try, sift_f2d_part_section, sift_f2d_pin_open_scan_try, sift_f2d_pin_sync_growth,
 };
 use crate::f2::storage::abi::granule::CZone;
@@ -18,6 +18,7 @@ use sift_abi::col::{
 };
 use sift_f2_wire::tags::SIFT_PARTHDR_VERSION_2_1;
 use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::mem::{alloc_typed_in, context_ptr};
 use sift_pg_base::pg::{McxtOps, McxtRef, PgOwned};
 use sift_shred::dyn_jsonb::DynPart;
 const EXC_CLS_LOADED: u8 = 1 << 0;
@@ -113,12 +114,16 @@ pub unsafe extern "C" fn sift_f2_exc_has(ex: *const CVariantExcSummary, nex: c_i
     let slice = unsafe { sift_pg_base::guard::opt_slice(ex, nex.max(0) as usize) };
     exc_find_idx(slice, g, col).is_some()
 }
-pub unsafe fn sift_rs_f2_scan_pin(
-    rel: &HostRel,
+pub unsafe fn sift_rs_f2_scan_pin<'a>(
+    rel: &'a HostRel,
     d: &CPartDesc,
     part_id: u32,
-) -> Result<*mut sift_abi::handles::SiftF2PartPin, sift_host::SiftError> {
-    unsafe { sift_f2d_pin_open_scan_try(rel, d, part_id).map(|pin| pin.cast()) }
+) -> Result<sift_pg_base::pg::borrow::PgRef<'a, CSiftF2PartPin>, sift_host::SiftError> {
+    unsafe {
+        let pin = sift_f2d_pin_open_scan_try(rel, d, part_id)?;
+        sift_pg_base::pg::borrow::PgRef::from_raw(pin.cast())
+            .ok_or_else(|| sift_host::SiftError::invariant("a part has no pin"))
+    }
 }
 #[derive(Debug)]
 pub struct SiftF2ExcBlocksPredArgs {
@@ -188,7 +193,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
                 let mut cache = pr.exc_class.cast::<ExcClassEntry>();
                 if cache.is_null() {
                     let bytes = pin_nexc * core::mem::size_of::<ExcClassEntry>();
-                    cache = pg_alloc(pr.cx.as_ref(), bytes, true).cast::<ExcClassEntry>();
+                    cache = alloc_typed_in::<u8>(context_ptr(pr.cx.as_ref()), bytes, true)?.cast::<ExcClassEntry>();
                     pr.exc_class = cache.cast();
                     sift_f2d_pin_sync_growth(ptr::from_mut(pr).cast());
                 }
@@ -226,9 +231,8 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
         if ex.is_empty() {
             return Ok(false);
         }
-        let mut gdir = ptr::null_mut();
+        let mut gdir = None;
         let mut blocked = false;
-        let mut res_err: Option<sift_host::SiftError> = None;
         for e in ex {
             if c_int::from(e.col) != col {
                 continue;
@@ -249,39 +253,30 @@ pub unsafe fn sift_rs_f2_exc_blocks_part_pred(
                 }
                 continue;
             }
-            let cls = match classify_exc_lazy(rel, part_ref, &mut gdir, e.granule, col) {
-                Ok(c) => c,
-                Err(err_val) => {
-                    res_err = Some(err_val);
-                    break;
-                }
-            };
+            let cls = classify_exc_lazy(rel, part_ref, &mut gdir, e.granule, col)?;
             if class_blocks_pred(&cls, def, pred) {
                 blocked = true;
                 break;
             }
         }
-        if !gdir.is_null() {
-            pg_free(gdir.cast::<u8>());
-        }
-        if let Some(e) = res_err {
-            return Err(e);
-        }
         Ok(blocked)
     }
 }
-unsafe fn classify_exc_lazy(
-    rel: &HostRel,
-    part: &sift_pg_col::host::types::CSiftPart,
-    gdir: &mut *mut CGranuleDesc,
+unsafe fn classify_exc_lazy<'a>(
+    rel: &'a HostRel,
+    part: &'a sift_pg_col::host::types::CSiftPart,
+    gdir: &mut Option<sift_pg_base::pg::PgSlice<'a, CGranuleDesc>>,
     granule: u32,
     col: c_int,
 ) -> Result<ExcClassEntry, sift_host::SiftError> {
-    let part = ptr::from_ref(part);
-    if gdir.is_null() {
-        *gdir = unsafe { sift_f2d_part_granule_dir_try(rel, part)? };
-    }
-    let (tm, fl) = unsafe { sift_f2d_part_classify_exc_try(rel, part, *gdir, granule, col)? };
+    let dir = match gdir {
+        Some(dir) => dir,
+        None => {
+            let reader = unsafe { sift_pg_col::host::types::PartReader::borrow(rel, part)? };
+            gdir.insert(crate::storage::granule::part::read_exports::sift_r3_part_granule_dir(reader)?)
+        }
+    };
+    let (tm, fl) = unsafe { sift_f2d_part_classify_exc_try(rel, part, dir.as_ptr(), granule, col)? };
     Ok(ExcClassEntry { tag_mask: tm, flags: fl, pad: 0 })
 }
 unsafe fn pin_read_optional_sec<'a>(
@@ -303,9 +298,8 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
         let Some(bytes) = sift_f2d_part_read_sec_try(reader, SEC_VARIANT_EXC)? else { return Ok(false) };
         let whole = bytes.len() / size_of::<CVariantExcSummary>() * size_of::<CVariantExcSummary>();
         let eslice = crate::storage::abi::plain::records::<CVariantExcSummary>(&bytes[..whole])?;
-        let mut gdir = ptr::null_mut();
+        let mut gdir = None;
         let mut found = false;
-        let mut res_err: Option<sift_host::SiftError> = None;
         for e in eslice {
             if (e.class_flags & SIFT_EXC_CLS_VALID) != 0 {
                 if (e.class_flags & SIFT_EXC_CLS_WIDE_BLOB) != 0 {
@@ -314,22 +308,11 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
                 }
                 continue;
             }
-            let cls = match classify_exc_lazy(rel, part, &mut gdir, e.granule, c_int::from(e.col)) {
-                Ok(c) => c,
-                Err(err_val) => {
-                    res_err = Some(err_val);
-                    break;
-                }
-            };
+            let cls = classify_exc_lazy(rel, part, &mut gdir, e.granule, c_int::from(e.col))?;
             if (cls.flags & EXC_CLS_WIDE_BLOB) != 0 {
                 found = true;
                 break;
             }
-        }
-        pg_free(gdir.cast::<u8>());
-
-        if let Some(e) = res_err {
-            return Err(e);
         }
         Ok(found)
     }
@@ -382,12 +365,15 @@ pub unsafe fn sift_rs_f2_pin_zones<'a>(
         sift_f2d_cache_stats_zone(false);
         let cx = state.cx;
         let size = u64::from(ng) * ZONE_SIZE;
-        let z = section_of(crate::storage::part::base::api::open_part(part)?, (*zs).tag)?
-            .read_kept(rel, leaf as u64 * size, size as usize, cx.as_ref())?
-            .cast::<CZone>();
+        let z = section_of(
+            sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?,
+            (*zs).tag,
+        )?
+        .read_kept(rel, leaf as u64 * size, size as usize, cx.as_ref())?
+        .into_raw()
+        .cast::<CZone>();
         if zones.is_null() {
-            zones =
-                pg_alloc(cx.as_ref(), usize::from(ncols) * core::mem::size_of::<usize>(), true).cast::<*mut CZone>();
+            zones = alloc_typed_in::<*mut CZone>(context_ptr(cx.as_ref()), usize::from(ncols), true)?;
             state.zones = zones.cast();
         }
         sift_pg_base::guard::opt_slice_mut(zones, ncols as usize)[leaf as usize] = z;

@@ -1,7 +1,7 @@
 use super::*;
 use crate::f2::storage::meta::adaptive::SiftAdaptiveFilter;
 use crate::f2::storage::meta::{
-    daymask::sift_daymask_concat, key_marks::sift_key_marks_concat, mstats_build::sift_mstats_merge,
+    daymask::sift_daymask_concat, key_marks::sift_key_marks_concat, mstats_build::merge_mstats,
     stats::sift_col_stats_merge_with_mstats,
 };
 use crate::storage::meta::stats::{
@@ -295,7 +295,14 @@ pub unsafe extern "C" fn sift_f2_col_stats_finish(
                 sift_col_stats_set_ndv_exact(b.cast::<SiftColStatsBuilder>().as_mut(), c as c_int, dr.n);
             }
         }
-        crate::f2::storage::meta::stats::sift_col_stats_finish(b.cast(), ng, len)
+        let bytes = sift_pg_base::pg::PgBox::from_raw(b.cast())
+            .and_then(|builder| crate::storage::meta::stats::sift_col_stats_finish(builder, ng));
+        let Some(bytes) = bytes else {
+            sift_pg_base::guard::write_opt(len, 0);
+            return ptr::null_mut();
+        };
+        sift_pg_base::guard::write_opt(len, bytes.len() as u64);
+        bytes.leak().as_mut_ptr().cast()
     }
 }
 pub unsafe fn sift_rs_part_col_stats(
@@ -308,18 +315,8 @@ pub unsafe fn sift_rs_part_col_stats(
         let reader = sift_pg_col::host::types::PartReader::borrow(rel, part_ptr)?;
         let Some(bytes) = sift_f2d_part_read_sec_try(reader, SEC_COL_STATS)? else { return Ok(false) };
         let hdr = part.hdr();
-        let emsg = crate::f2::storage::meta::stats::sift_col_stats_open(
-            bytes.as_ptr().cast(),
-            bytes.len() as u64,
-            hdr.ncols,
-            hdr.ngranules,
-            ptr::from_mut(cs).cast(),
-        );
-        if !emsg.is_null() {
-            let s = sift_pg_base::guard::cstr_or_empty(emsg);
-            let s = if s.is_empty() { "corrupt col stats" } else { s };
-            return Err(corrupt_err(format!("{s}.")));
-        }
+        *cs = crate::storage::meta::stats::sift_col_stats_open(&bytes, hdr.ncols, hdr.ngranules)
+            .map_err(|msg| corrupt_err(format!("{}.", msg.to_string_lossy())))?;
         let _ = bytes.into_raw();
         Ok(true)
     }
@@ -333,28 +330,22 @@ pub unsafe fn sift_rs_f2_marks_join(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nu = src.len();
-        let n = nu as c_int;
         let read_all_blobs = |tag: u16| -> Result<_, sift_host::SiftError> {
             let mut owners = Vec::with_capacity(nu);
-            let mut blobs = Vec::with_capacity(nu);
-            let mut lens = Vec::with_capacity(nu);
             for &p in src {
                 let reader = sift_pg_col::host::types::PartReader::borrow(rel, p)?;
                 if let Some(bytes) = sift_f2d_part_read_sec_try(reader, tag)? {
-                    blobs.push(bytes.as_ptr().cast::<c_void>());
-                    lens.push(bytes.len() as u64);
                     owners.push(bytes);
                 }
             }
-            Ok((owners, blobs, lens))
+            Ok(owners)
         };
-        let (_mergeable, mblobs, mlens) = read_all_blobs(SEC_MERGEABLE_STATS)?;
-        if mblobs.len() == nu && nu > 0 {
-            let mut mlen = 0u64;
-            let mjoined = sift_mstats_merge(mblobs.as_ptr(), mlens.as_ptr(), n, &mut mlen);
-            if !mjoined.is_null() {
-                sift_part_add_section(secs, nsec, CCrcSecInput::optional(SEC_MERGEABLE_STATS, mjoined.cast(), mlen));
-            }
+        let mergeable = read_all_blobs(SEC_MERGEABLE_STATS)?;
+        let mblobs: Vec<&[u8]> = mergeable.iter().map(|b| &**b).collect();
+        if mblobs.len() == nu
+            && let Some(bytes) = merge_mstats(&mblobs)
+        {
+            sift_part_add_section(secs, nsec, CCrcSecInput::optional(SEC_MERGEABLE_STATS, bytes.leak()));
         }
         let specs = [
             (SEC_KEY_MARKS, SIFT_PART_EXT_KEY_MARKS),
@@ -362,21 +353,17 @@ pub unsafe fn sift_rs_f2_marks_join(
             (SEC_TIME_DAYMASK, 0u8),
         ];
         for (tag, flag) in specs {
-            let (_sections, blobs, lens) = read_all_blobs(tag)?;
-            if blobs.len() == nu && nu > 0 {
-                let mut len = 0u64;
-                let (mbp, mlp) =
-                    if mblobs.len() == nu { (mblobs.as_ptr(), mlens.as_ptr()) } else { (ptr::null(), ptr::null()) };
+            let sections = read_all_blobs(tag)?;
+            if sections.len() == nu && nu > 0 {
+                let blobs: Vec<&[u8]> = sections.iter().map(|b| &**b).collect();
                 let joined = match tag {
-                    SEC_KEY_MARKS => sift_key_marks_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len),
-                    SEC_COL_STATS => {
-                        sift_col_stats_merge_with_mstats(blobs.as_ptr(), lens.as_ptr(), mbp, mlp, n, &mut len)
-                    }
-                    SEC_TIME_DAYMASK => sift_daymask_concat(blobs.as_ptr(), lens.as_ptr(), n, &mut len),
-                    _ => ptr::null_mut(),
+                    SEC_KEY_MARKS => sift_key_marks_concat(&blobs),
+                    SEC_COL_STATS => sift_col_stats_merge_with_mstats(&blobs, &mblobs),
+                    SEC_TIME_DAYMASK => sift_daymask_concat(&blobs),
+                    _ => None,
                 };
-                if !joined.is_null() {
-                    sift_part_add_section(secs, nsec, CCrcSecInput::optional(tag, joined.cast(), len));
+                if let Some(bytes) = joined {
+                    sift_part_add_section(secs, nsec, CCrcSecInput::optional(tag, bytes.leak()));
                     *ext_flags |= flag;
                 }
             }

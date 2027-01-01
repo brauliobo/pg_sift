@@ -56,7 +56,10 @@ unsafe fn emit_subpart(
         let nc = sp.ncols;
         let ng = grans.len() as u32;
         let (dir, tix, tid_end) = sift_pg_base::pg::entry::run(h.rel.as_ptr(), || {
-            let alloc = |stride| sift_f2d_alloc_huge(None, grans.len() * stride, false);
+            let alloc = |stride| {
+                sift_f2d_alloc_huge(None, grans.len() * stride, false)
+                    .map(|buf| buf.into_raw().cast::<core::ffi::c_void>())
+            };
             Ok((
                 alloc(size_of::<CGranuleDesc>())?.cast::<CGranuleDesc>(),
                 alloc(24)?,
@@ -95,22 +98,29 @@ unsafe fn emit_subpart(
         });
         let mut secs: [CCrcSecInput; 30] = FromZeros::new_zeroed();
         let mut nsec: c_int = 0;
-        let dom_part = h.in_parts[h.dp.dominant as usize].part.as_ptr().cast_mut().cast::<CSiftPart>();
+        let dom_part = h.in_parts[h.dp.dominant as usize].part.open().raw().as_ptr().cast::<CSiftPart>();
         let mut len = 0u64;
         let schema = sift_part_read_section(h.rel.as_ptr(), dom_part, SEC_SCHEMA, &mut len);
-        sift_part_add_section(&mut secs, &mut nsec, CCrcSecInput::from_bytes(SEC_SCHEMA, schema.cast(), len));
+        sift_part_add_section(
+            &mut secs,
+            &mut nsec,
+            CCrcSecInput::from_bytes(SEC_SCHEMA, crate::guard::opt_slice(schema.cast(), (len) as usize)),
+        );
         let defaults = sift_part_read_section(h.rel.as_ptr(), dom_part, SEC_SCHEMA_DEFAULTS, &mut len);
         if !defaults.is_null() {
             sift_part_add_section(
                 &mut secs,
                 &mut nsec,
-                CCrcSecInput::optional(SEC_SCHEMA_DEFAULTS, defaults.cast(), len),
+                CCrcSecInput::optional(SEC_SCHEMA_DEFAULTS, crate::guard::opt_slice(defaults.cast(), (len) as usize)),
             );
         }
         sift_part_add_section(
             &mut secs,
             &mut nsec,
-            CCrcSecInput::from_bytes(SEC_GRANULE_DIR, dir.cast(), u64::from(ng) * size_of::<CGranuleDesc>() as u64),
+            CCrcSecInput::from_bytes(
+                SEC_GRANULE_DIR,
+                crate::guard::opt_slice(dir.cast(), (u64::from(ng) * size_of::<CGranuleDesc>() as u64) as usize),
+            ),
         );
         let fill_index = nsec as usize;
         secs[nsec as usize] = CCrcSecInput {
@@ -129,30 +139,48 @@ unsafe fn emit_subpart(
             sift_part_add_section(
                 &mut secs,
                 &mut nsec,
-                CCrcSecInput::from_bytes(SEC_DICTS, dictsec.data.cast(), dictsec.len),
+                CCrcSecInput::from_bytes(
+                    SEC_DICTS,
+                    crate::guard::opt_slice(dictsec.data.cast(), (dictsec.len) as usize),
+                ),
             );
         }
         let mut fmt21_flags = 0u32;
         if vers.len > 0 {
             sift_vers_v2_maybe_compact(allow_compact, (&raw mut vers).cast(), &mut fmt21_flags);
-            sift_part_add_section(&mut secs, &mut nsec, CCrcSecInput::from_bytes(SEC_VERS, vers.data.cast(), vers.len));
+            sift_part_add_section(
+                &mut secs,
+                &mut nsec,
+                CCrcSecInput::from_bytes(SEC_VERS, crate::guard::opt_slice(vers.data.cast(), (vers.len) as usize)),
+            );
         }
         for (tag, ptr, bytes) in
             [(SEC_TID_INDEX, tix.cast(), u64::from(ng) * 24), (SEC_TID_OFFSETS, tid_end.cast(), u64::from(ng) * 4)]
         {
-            sift_part_add_section(&mut secs, &mut nsec, CCrcSecInput::optional(tag, ptr, bytes));
+            sift_part_add_section(
+                &mut secs,
+                &mut nsec,
+                CCrcSecInput::optional(tag, crate::guard::opt_slice(ptr, (bytes) as usize)),
+            );
         }
         sift_part_add_section(
             &mut secs,
             &mut nsec,
-            CCrcSecInput::optional(SEC_ZONES, zones.as_ptr().cast(), (nc as u64) * u64::from(ng) * 24),
+            CCrcSecInput::optional(
+                SEC_ZONES,
+                crate::guard::opt_slice(zones.as_ptr().cast(), ((nc as u64) * u64::from(ng) * 24) as usize),
+            ),
         );
         let mut ext_flags = 0u8;
         if h.has_preagg
             && let Some(pa) = sift_hybrid_splice_preagg(h, grans, opt_slice_mut(dir, grans.len()))
         {
             let len = pa.len() as u64;
-            sift_part_add_section(&mut secs, &mut nsec, CCrcSecInput::optional(SEC_PREAGG, pa.into_raw().cast(), len));
+            sift_part_add_section(
+                &mut secs,
+                &mut nsec,
+                CCrcSecInput::optional(SEC_PREAGG, crate::guard::opt_slice(pa.into_raw().cast(), (len) as usize)),
+            );
             ext_flags |= SIFT_PART_EXT_PREAGG;
         }
         if let Some(der) = sift_pg_base::pg::entry::run(h.rel.as_ptr(), || {
@@ -162,7 +190,10 @@ unsafe fn emit_subpart(
             sift_part_add_section(
                 &mut secs,
                 &mut nsec,
-                CCrcSecInput::optional(SEC_DERIVED_LIST, der.into_raw().cast(), len),
+                CCrcSecInput::optional(
+                    SEC_DERIVED_LIST,
+                    crate::guard::opt_slice(der.into_raw().cast(), (len) as usize),
+                ),
             );
         }
         if h.has_tstride {
@@ -183,14 +214,21 @@ unsafe fn emit_subpart(
                 sift_part_add_section(
                     &mut secs,
                     &mut nsec,
-                    CCrcSecInput::optional(SEC_TID_HASH, hash.into_raw().cast(), len),
+                    CCrcSecInput::optional(
+                        SEC_TID_HASH,
+                        crate::guard::opt_slice(hash.into_raw().cast(), (len) as usize),
+                    ),
                 );
                 ext_flags |= SIFT_PART_EXT_TID_HASH;
             }
         }
         for (tag, buf) in [(SEC_RANGE_ZONES, &rz), (SEC_VARIANT_EXC, &excs)] {
             if buf.len > 0 {
-                sift_part_add_section(&mut secs, &mut nsec, CCrcSecInput::optional(tag, buf.data.cast(), buf.len));
+                sift_part_add_section(
+                    &mut secs,
+                    &mut nsec,
+                    CCrcSecInput::optional(tag, crate::guard::opt_slice(buf.data.cast(), (buf.len) as usize)),
+                );
             }
         }
         let fixed_inline = part_inline_sec_bytes(&secs[..nsec as usize]);
@@ -212,7 +250,10 @@ unsafe fn emit_subpart(
             sift_part_add_section(
                 &mut secs,
                 &mut nsec,
-                CCrcSecInput::optional(SEC_POINT, pointsec.data.cast(), pointsec.len),
+                CCrcSecInput::optional(
+                    SEC_POINT,
+                    crate::guard::opt_slice(pointsec.data.cast(), (pointsec.len) as usize),
+                ),
             );
         }
         let gen_val = sift_manifest_new_gen(h.rel.as_ptr(), 1);
@@ -236,7 +277,10 @@ unsafe fn emit_subpart(
                 sift_part_add_section(
                     &mut secs,
                     &mut nsec,
-                    CCrcSecInput::optional(SEC_TRANSFORM_EVENT, ev.as_ptr(), ev.len() as u64),
+                    CCrcSecInput::optional(
+                        SEC_TRANSFORM_EVENT,
+                        crate::guard::opt_slice(ev.as_ptr(), (ev.len() as u64) as usize),
+                    ),
                 );
             }
         }
@@ -263,7 +307,10 @@ unsafe fn emit_subpart(
                         sift_part_add_section(
                             &mut secs,
                             &mut nsec,
-                            CCrcSecInput::optional(tag, bytes.as_ptr(), bytes.len() as u64),
+                            CCrcSecInput::optional(
+                                tag,
+                                crate::guard::opt_slice(bytes.as_ptr(), (bytes.len() as u64) as usize),
+                            ),
                         );
                     }
                 }

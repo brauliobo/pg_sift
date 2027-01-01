@@ -4,49 +4,45 @@ use super::super::col_delta_overlay::{
     CSiftColDeltaGranMap, CSiftColDeltaPartMap, CSiftColDeltaPatchIter, sift_col_delta_patches_all,
     sift_col_delta_patches_of,
 };
-use super::super::{corrupt_index_err, try_alloc};
+use super::super::corrupt_index_err;
 use super::*;
 use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaPatch, SIFT_CDCOL_GROUP_REPLACE, SIFT_CDCOL_HAS_TAG, SIFT_CDCOL_IS_NULL, SIFT_CDCOL_KEY_ABSENT,
     SIFT_CELL_F8, SIFT_CELL_INT, col_kind,
 };
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::ffi::c_int;
+use sift_pg_base::{
+    guard::{opt_slice, opt_slice_mut},
+    pg::McxtOps,
+    zero::FromZeros,
+};
+
 use core::ptr;
 use elements::{PatchedElements, SpanChange, splice, splice_view};
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 /* ---- view patching ---- */
-unsafe fn dict_code(d: &CSiftGranuleDict, s: *const u8, len: u32) -> u32 {
+unsafe fn dict_code(d: &CSiftGranuleDict, value: &[u8]) -> u32 {
     unsafe {
         if d.n == 0 {
             return 0;
         }
-        let offs = sift_pg_base::guard::opt_slice(d.off, (d.n as usize) + 1);
-        let lo = sift_host::sort::partition_point_usize(0, d.n as usize, |mid| {
-            let (o0, o1) = (offs[mid], offs[mid + 1]);
-            sift_f2_str_cmp(d.bytes.add(o0 as usize), o1 - o0, s.cast(), len) < 0
-        });
-        if lo < d.n as usize {
-            let (o0, o1) = (offs[lo], offs[lo + 1]);
-            if sift_f2_str_cmp(d.bytes.add(o0 as usize), o1 - o0, s.cast(), len) == 0 {
-                return lo as u32;
-            }
-        }
-        d.n
+        let offsets = opt_slice(d.off, d.n as usize + 1);
+        let bytes = opt_slice(d.bytes.cast::<u8>(), offsets[d.n as usize] as usize);
+        let word = |i: usize| &bytes[offsets[i] as usize..offsets[i + 1] as usize];
+        let pos = sift_host::sort::partition_point_usize(0, d.n as usize, |mid| word(mid) < value);
+        if pos < d.n as usize && word(pos) == value { pos as u32 } else { d.n }
     }
 }
 unsafe fn dict_to_strings(v: &mut CColView, n: usize, cx: &HostMemCtx) -> Result<(), SiftError> {
     unsafe {
-        let s: *mut *const u8 = try_alloc(cx, n.max(1) * size_of::<*const u8>(), true, false)?.cast();
-        let slen: *mut u32 = try_alloc(cx, n.max(1) * size_of::<u32>(), true, false)?.cast();
+        let dst_s = cx.alloc_zeroed_slice(n.max(1))?;
+        let dst_slen = cx.alloc_zeroed_slice(n.max(1))?;
         let dict = &*v.dict;
         let isnull = sift_pg_base::guard::opt_slice(v.isnull, n);
         let dcode = sift_pg_base::guard::opt_slice(v.dcode, n);
         let offs = sift_pg_base::guard::opt_slice(dict.off, (dict.n as usize) + 1);
-        let dst_s = sift_pg_base::guard::opt_slice_mut(s, n);
-        let dst_slen = sift_pg_base::guard::opt_slice_mut(slen, n);
         for r in 0..n {
             if !isnull[r] {
                 let code = dcode[r] as usize;
@@ -55,16 +51,12 @@ unsafe fn dict_to_strings(v: &mut CColView, n: usize, cx: &HostMemCtx) -> Result
                 dst_slen[r] = o1 - o0;
             }
         }
-        v.s = s.cast();
-        v.slen = slen;
+        v.s = dst_s.as_ptr();
+        v.slen = dst_slen.as_ptr();
         v.dcode = ptr::null();
         v.dict = ptr::null();
     }
     Ok(())
-}
-/// Sets value `at` of an array of `n` values.
-unsafe fn set<T>(array: *const T, n: usize, at: usize, value: T) {
-    unsafe { sift_pg_base::guard::opt_slice_mut(array.cast_mut(), n)[at] = value };
 }
 /// Puts a cell of kind `kind` in place of value `at` of a view of `n` values.
 unsafe fn put_cell(
@@ -85,24 +77,24 @@ unsafe fn put_cell(
                 v.kind
             )));
         }
-        set(v.isnull, n, at, cell.isnull);
-        set(v.tag, n, at, cell.tag);
+        opt_slice_mut(v.isnull.cast_mut(), n)[at] = cell.isnull;
+        opt_slice_mut(v.tag.cast_mut(), n)[at] = cell.tag;
         if kind == SIFT_CELL_INT {
-            set(v.i, n, at, if cell.isnull { 0 } else { cell.i });
+            opt_slice_mut(v.i.cast_mut(), n)[at] = if cell.isnull { 0 } else { cell.i };
         } else if kind == SIFT_CELL_F8 {
-            set(v.f, n, at, if cell.isnull { 0.0 } else { cell.f });
+            opt_slice_mut(v.f.cast_mut(), n)[at] = if cell.isnull { 0.0 } else { cell.f };
         } else {
             if !v.dcode.is_null() {
                 let dict = &*v.dict;
-                let code = if cell.isnull { 0 } else { dict_code(dict, cell.s.cast(), cell.slen) };
+                let code = if cell.isnull { 0 } else { dict_code(dict, opt_slice(cell.s.cast(), cell.slen as usize)) };
                 if code < dict.n {
-                    set(v.dcode, n, at, code);
+                    opt_slice_mut(v.dcode.cast_mut(), n)[at] = code;
                     return Ok(());
                 }
                 dict_to_strings(v, n, cx)?;
             }
-            set(v.s, n, at, if cell.isnull { ptr::null() } else { cell.s });
-            set(v.slen, n, at, if cell.isnull { 0 } else { cell.slen });
+            opt_slice_mut(v.s.cast_mut(), n)[at] = if cell.isnull { ptr::null() } else { cell.s };
+            opt_slice_mut(v.slen.cast_mut(), n)[at] = if cell.isnull { 0 } else { cell.slen };
         }
         Ok(())
     }
@@ -118,16 +110,16 @@ unsafe fn put_group_cell_of(
 ) -> Result<(), SiftError> {
     unsafe {
         if !v.keyp.is_null() {
-            set(v.keyp, n, at, true);
+            opt_slice_mut(v.keyp.cast_mut(), n)[at] = true;
         }
         put_cell(v, (leaf as i16 + 1, kind), cell, at, n, cx)?;
         if v.xpay.is_null() && !cell.xp.is_null() {
-            v.xpay = try_alloc(cx, n * size_of::<*const u8>(), true, false)?.cast();
-            v.xplen = try_alloc(cx, n * size_of::<u32>(), true, false)?.cast();
+            v.xpay = cx.alloc_zeroed_slice(n)?.as_ptr();
+            v.xplen = cx.alloc_zeroed_slice(n)?.as_ptr();
         }
         if !v.xpay.is_null() {
-            set(v.xpay, n, at, cell.xp);
-            set(v.xplen, n, at, cell.xplen);
+            opt_slice_mut(v.xpay.cast_mut(), n)[at] = cell.xp;
+            opt_slice_mut(v.xplen.cast_mut(), n)[at] = cell.xplen;
         }
         Ok(())
     }
@@ -148,40 +140,21 @@ fn patch_check(p: &CSiftColDeltaPatch, n: c_int) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub unsafe fn sift_rs_cdi_remap_tids(
-    gm: *const CSiftColDeltaGranMap,
-    tids: *mut u64,
-    n: c_int,
-) -> Result<(), SiftError> {
+pub unsafe fn sift_rs_cdi_remap_tids(gm: &CSiftColDeltaGranMap, tids: &mut [u64]) -> Result<(), SiftError> {
     unsafe {
-        if tids.is_null() {
-            return Ok(());
-        }
         let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
-        sift_col_delta_patches_of(&mut it, gm, SIFT_CD_ATT_TID_REMAP);
-        loop {
-            let p = patch_next(&mut it);
-            if p.is_null() {
-                break;
-            }
-            let pr = &*p;
-            patch_check(pr, n)?;
-            *tids.add(pr.row_ordinal as usize) = pr.val_bits;
+        sift_col_delta_patches_of(&mut it, Some(gm), SIFT_CD_ATT_TID_REMAP);
+        while let Some(pr) = patch_next(&mut it) {
+            patch_check(pr, tids.len() as i32)?;
+            tids[pr.row_ordinal as usize] = pr.val_bits;
         }
         Ok(())
     }
 }
-pub unsafe fn sift_rs_cdi_resize_elem_arr(
-    src: *const u8,
-    esz: usize,
-    off: u32,
-    old_cnt: u32,
-    new_cnt: u32,
-    total: u32,
-    cx: &HostMemCtx,
-    out: &mut *mut c_void,
-) -> Result<(), SiftError> {
-    let [off, old, new, total] = [off, old_cnt, new_cnt, total].map(|n| n as usize * esz);
-    *out = unsafe { splice(src, &[SpanChange::single(off, old, new)], total, 0, cx)? }.cast();
-    Ok(())
+pub fn sift_rs_cdi_resize_elem_arr<'a, T: Copy + FromZeros>(
+    src: Option<&[T]>,
+    (off, old, new, total): (u32, u32, u32, u32),
+    cx: &'a HostMemCtx,
+) -> Result<&'a mut [T], SiftError> {
+    splice(src, &[SpanChange::single(off as usize, old as usize, new as usize)], total as usize, T::new_zeroed(), cx)
 }

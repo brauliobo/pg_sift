@@ -589,7 +589,7 @@ pub unsafe extern "C" fn sift_f2_agg_index_open(
                     let _old_mcxt = PgMcxtGuard::switch(cx);
                     (&mut *c).staged_px =
                         sift_f2_staged_index(sift_pg_base::guard::opt_slice(par.staged_dead, par.nstaged as usize))
-                            .cast();
+                            .map_or(core::ptr::null_mut(), |px| px.as_ptr().cast());
                 }
                 let s = eval_new_impl(&*cx, &mut *c, &*in_p, quals.as_ref(), sorted)?;
                 s.par = in_r.par.cast();

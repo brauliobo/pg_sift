@@ -1,4 +1,5 @@
 use super::*;
+use crate::storage::granule::ScopeSlice;
 use sift_pg_base::colz;
 use sift_pg_base::zero::FromZeros;
 pub(super) fn build_str_codec(
@@ -21,8 +22,14 @@ pub(super) fn build_str_codec(
         let avg_len = m.total_str_bytes / m.non_null_count.max(1);
         let mut fsst_est = u64::MAX;
         if avg_len < 64 {
-            let t = scope_alloc(SIFT_FSST_SIZE, false)?;
-            sift_fsst_train(t.cast(), m.str_p.as_ptr(), m.str_len.as_ptr(), m.str_p.len() as i32, ptr::null_mut());
+            let t = scope_alloc(SIFT_FSST_SIZE, false)?.leak().as_mut_ptr().cast::<core::ffi::c_void>();
+            let samples: Vec<_> = m
+                .str_p
+                .iter()
+                .zip(&m.str_len)
+                .map(|(&p, &n)| sift_pg_base::guard::opt_slice(p.cast(), n as usize))
+                .collect();
+            train_fsst(&mut *t.cast(), &samples);
             let mut tmp = [0u8; 1024];
             let mut coded = 0u64;
             for (&sp, &sl) in m.str_p.iter().zip(m.str_len.iter()) {
@@ -33,7 +40,7 @@ pub(super) fn build_str_codec(
             let st = sift_pg_base::host_result!(sift_r3_fsst_put_table_try(&mut table, t.cast()));
             if let Err(error) = st {
                 sb_free(&mut table);
-                scope_free(t);
+                scope_free(t.cast());
                 return Err(error);
             }
             fsst_est = (table.len as u64) + m.total_str_bytes * coded / sample_bytes;
@@ -43,7 +50,7 @@ pub(super) fn build_str_codec(
                 *pc.rawlen.add(c) = table.len as u32;
             } else {
                 sb_free(&mut table);
-                scope_free(t);
+                scope_free(t.cast());
             }
         }
         if tier == SIFT_TIER_COLD_L2
@@ -55,7 +62,7 @@ pub(super) fn build_str_codec(
         {
             let zlim = limit_of(c"zstd_dict_bytes", 16_384) as u64;
             let dict_cap = zlim.min((SIFT_ZSTD_DICT_MIN_BYTES as u64).max(m.total_str_bytes / 16)) as usize;
-            let dict = scope_alloc(dict_cap.max(1), false)?.cast::<u8>();
+            let dict = scope_alloc(dict_cap.max(1), false)?.leak().as_mut_ptr().cast::<u8>();
             let mut sbuf = Vec::new();
             let mut sizes = Vec::with_capacity(m.str_p.len());
             for (&sp, &sl) in m.str_p.iter().zip(m.str_len.iter()) {
@@ -70,7 +77,7 @@ pub(super) fn build_str_codec(
                 let (cb, cdict) = match sift_r3_p1_cdict_in(&*sc.cx, dict.cast(), zlen) {
                     Ok(v) => v,
                     Err(e) => {
-                        scope_free(dict);
+                        scope_free(dict.cast());
                         return Err(e);
                     }
                 };
@@ -87,14 +94,7 @@ pub(super) fn build_str_codec(
                     let bcap = colz::bound(SIFT_CC_ALG_ZSTD, sample_bytes as usize);
                     let mut bout = vec![0u8; bcap.max(1)];
                     let with_d = sift_r3_p1_zstd_compress_zdict(dictionary, &raw, &mut bout[..bcap]);
-                    let plain = host_colz_compress(
-                        i32::from(SIFT_CC_ALG_ZSTD),
-                        SIFT_ZSTD_L2_LEVEL,
-                        raw.as_ptr().cast(),
-                        raw.len(),
-                        bout.as_mut_ptr().cast(),
-                        bcap,
-                    );
+                    let plain = host_colz_compress(i32::from(SIFT_CC_ALG_ZSTD), SIFT_ZSTD_L2_LEVEL, &raw, &mut bout);
                     let est_d = (zlen as u64) + m.total_str_bytes * (with_d as u64) / (raw.len().max(1) as u64);
                     if with_d > 0
                         && plain > 0
@@ -111,7 +111,7 @@ pub(super) fn build_str_codec(
                     sift_r3_p1_cdict_disown(cb, cdict);
                 }
             }
-            scope_free(dict);
+            scope_free(dict.cast());
         }
         if !(*pc.raw.add(c)).is_null() {
             pc.nentries += 1;
@@ -123,18 +123,15 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
     f: &CF2Rel,
     tier: c_int,
     workers: impl IntoIterator<Item = WorkerSummary<'a>>,
-) -> Result<*mut CBuildSharedCodecs, SiftError> {
+) -> Result<crate::storage::codec::p1::CodecOwner<CBuildSharedCodecs>, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
-        let (tmp, sc_cx) = crate::f2::storage::codec::p1::wire::rb_ctx_create_pair(
-            &*old,
-            c"sift f2 p1 merge",
-            c"sift f2 shared codecs",
-            false,
-            |cx| sift_r3_p1_mem_delete_release(cx.cast()),
-        )?;
+        use crate::storage::abi::base::sift_f2d_mcxt_create;
+        let tmp = sift_f2d_mcxt_create(Some(&*old), c"sift f2 p1 merge")?;
+        let sc_cx = sift_f2d_mcxt_create(Some(&*old), c"sift f2 shared codecs")?.into_raw();
+        let tmp = tmp.into_raw();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
-        let res: Result<*mut CBuildSharedCodecs, SiftError> = (|| {
+        let res: Result<crate::storage::codec::p1::CodecOwner<CBuildSharedCodecs>, SiftError> = (|| {
             let nc = (f.ncols as usize).max(1);
             let mut mc: Vec<MergeColState> = (0..nc)
                 .map(|c| {
@@ -186,11 +183,12 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
                 match worker {
                     WorkerSummary::Local(ls) => {
                         total_rows += ls.total_rows;
-                        merge_from_local(&mut mc, ls, SIFT_P1_STR_SAMPLES, SIFT_P1_F8_SAMPLES)?;
+                        merge_from_local(&*tmp.cast(), &mut mc, ls, SIFT_P1_STR_SAMPLES, SIFT_P1_F8_SAMPLES)?;
                         sample = sample.or_else(|| ls.preagg.as_ref().filter(|rows| !rows.is_empty()));
                     }
                     WorkerSummary::Serialized(blob) => {
                         merge_from_blob(
+                            &*tmp.cast(),
                             &mut mc,
                             f.ncols as usize,
                             blob,
@@ -202,24 +200,27 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
                 }
             }
             let _sc_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sc_cx.cast());
-            let sc_ptr = scope_alloc(core::mem::size_of::<CBuildSharedCodecs>(), true)?.cast::<CBuildSharedCodecs>();
+            let sc_ptr = scope_alloc(core::mem::size_of::<CBuildSharedCodecs>(), true)?
+                .leak()
+                .as_mut_ptr()
+                .cast::<CBuildSharedCodecs>();
             let sc = &mut *sc_ptr;
             sc.cx = sc_cx.cast();
             sc.ncols = f.ncols;
-            sc.dicts = scope_alloc(nc * core::mem::size_of::<*mut CR3DictEnc>(), true)?.cast();
-            sc.dict_hash = scope_alloc(nc * core::mem::size_of::<CDictLookup>(), true)?.cast();
-            sc.promos = scope_alloc(nc * core::mem::size_of::<CColPromo>(), true)?.cast();
-            sc.codecs = scope_alloc(core::mem::size_of::<CPartCodecs>(), true)?.cast();
+            sc.dicts = ScopeSlice::zeroed(nc)?.leak().as_mut_ptr();
+            sc.dict_hash = scope_alloc(nc * core::mem::size_of::<CDictLookup>(), true)?.leak().as_mut_ptr().cast();
+            sc.promos = scope_alloc(nc * core::mem::size_of::<CColPromo>(), true)?.leak().as_mut_ptr().cast();
+            sc.codecs = scope_alloc(core::mem::size_of::<CPartCodecs>(), true)?.leak().as_mut_ptr().cast();
             let codecs = &mut *sc.codecs;
             codecs.ncols = f.ncols;
-            codecs.fsst = scope_alloc(nc * core::mem::size_of::<usize>(), true)?.cast();
-            codecs.cdict = scope_alloc(nc * core::mem::size_of::<usize>(), true)?.cast();
-            codecs.raw = scope_alloc(nc * core::mem::size_of::<*mut u8>(), true)?.cast();
-            codecs.rawlen = scope_alloc(nc * 4, true)?.cast();
-            sc.int_card = scope_alloc(nc, true)?.cast();
+            codecs.fsst = ScopeSlice::zeroed(nc)?.leak().as_mut_ptr();
+            codecs.cdict = ScopeSlice::zeroed(nc)?.leak().as_mut_ptr();
+            codecs.raw = ScopeSlice::zeroed(nc)?.leak().as_mut_ptr();
+            codecs.rawlen = ScopeSlice::zeroed(nc)?.leak().as_mut_ptr();
+            sc.int_card = ScopeSlice::zeroed(nc)?.leak().as_mut_ptr();
             sc.total_rows = total_rows;
-            sc.non_null = scope_alloc(nc * 8, true)?.cast();
-            sc.scope_cols = scope_alloc(nc * core::mem::size_of::<CP1ScopeCol>(), true)?.cast();
+            sc.non_null = ScopeSlice::zeroed(nc)?.leak().as_mut_ptr();
+            sc.scope_cols = scope_alloc(nc * core::mem::size_of::<CP1ScopeCol>(), true)?.leak().as_mut_ptr().cast();
             let point_pct = limit_of(c"point_distinct_pct", 25) as u64;
             for (c, m) in mc.iter().enumerate().take(f.ncols as usize) {
                 let scol = &mut *sc.scope_cols.add(c);
@@ -246,7 +247,9 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
                     scol.int_seen[..m.int_ndist as usize].copy_from_slice(&m.int_seen[..m.int_ndist as usize]);
                 }
                 if m.kind == (SIFT_CELL_STR as u8) && m.hint == SIFT_CHINT_AUTO {
-                    *sc.dicts.add(c) = build_shared_dict(m, scol)?;
+                    if let Some(dict) = build_shared_dict(&*sc_cx, m, scol)? {
+                        *sc.dicts.add(c) = dict.into_raw();
+                    }
                 }
                 let dptr = *sc.dicts.add(c);
                 let skip_promo = !dptr.is_null() && {
@@ -284,9 +287,12 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
                         astext: true,
                         _tail: [0; 15],
                     };
-                    let mut ok = false;
-                    sift_r3_p1_promo_infer_try(&col_in, m.str_p.len() as i32, sc.promos.add(c), &mut ok)?;
-                    if ok {
+                    if crate::storage::granule::promo::sift_promo_infer(
+                        &col_in,
+                        m.str_p.len() as i32,
+                        ptr::null(),
+                        sc.promos.add(c).cast(),
+                    ) {
                         (*sc.promos.add(c)).col = c as u16;
                         *sc.dicts.add(c) = ptr::null_mut();
                         sc.npromo += 1;
@@ -338,27 +344,22 @@ pub(crate) unsafe fn sift_r3_p1_build_shared_codecs<'a>(
                         sdicts_owned[c] = Some((dc, rcodes));
                     }
                 }
-                let mut has_plan = false;
-                let st = sift_pg_base::host_result!(sift_r3_p1_preagg_v2_plan_try(
-                    &*srows,
-                    sdicts_ptrs.as_ptr(),
+                sc.has_preagg_plan = (crate::host::bindings().preagg.sift_preagg_v2_plan)(
+                    core::ptr::from_ref(&*srows).cast(),
+                    sdicts_ptrs.as_ptr().cast(),
                     gstart.as_ptr(),
                     1,
-                    sc.preagg_plan.as_mut_ptr().cast(),
-                    &mut has_plan
-                ));
-                drop(sdicts_owned);
-                st?;
-                sc.has_preagg_plan = has_plan;
+                    &mut sc.preagg_plan,
+                );
             }
             build_dictsec(sc, f, tier)?;
-            Ok(sc_ptr)
+            Ok(crate::storage::codec::p1::CodecOwner::new(sc, crate::storage::codec::p1::wire::release_shared))
         })();
         drop(_mcxt);
-        sift_r3_p1_mem_delete_release(tmp.cast());
+        sift_r3_p1_mem_delete_release(&*tmp);
         (crate::host::bindings().crt.sift_mem_trim_if_free)(1024 * 1024);
         if res.is_err() {
-            sift_r3_p1_mem_delete_release(sc_cx.cast());
+            sift_r3_p1_mem_delete_release(&*sc_cx);
         }
         res
     }

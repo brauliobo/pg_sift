@@ -204,7 +204,7 @@ unsafe fn probe_arms(
         let Some(desc) = o.desc() else {
             return Ok(());
         };
-        let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.rel());
+        let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.record().rel);
         let n_act = sh.active.len();
         for i in 0..n_act {
             if !sh.active[i] {
@@ -487,12 +487,14 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_two_level_multi(
                     return Ok(false);
                 }
                 let lead = run_at(sh.lead_idx)?;
-                let smap = call_eb(|eb| {
-                    sift_f2pg_two_mcxt_alloc(sh_cx.as_ref(), n * size_of::<CTwoSlabArmMap>(), 0, true, Some(eb))
-                })?
-                .cast::<CTwoSlabArmMap>();
-                let slab_shared =
-                    call_eb(|eb| sift_f2pg_two_mcxt_alloc(sh_cx.as_ref(), n, 0, true, Some(eb)))?.cast::<bool>();
+                let smap = sift_f2pg_two_mcxt_alloc(sh_cx.as_ref(), n * size_of::<CTwoSlabArmMap>(), 0, true)?
+                    .into_raw()
+                    .cast::<core::ffi::c_void>()
+                    .cast::<CTwoSlabArmMap>();
+                let slab_shared = sift_f2pg_two_mcxt_alloc(sh_cx.as_ref(), n, 0, true)?
+                    .into_raw()
+                    .cast::<core::ffi::c_void>()
+                    .cast::<bool>();
                 let mut active_stored: *mut sift_abi::PgList = ptr::null_mut();
                 for (&act, ci) in sh.active.iter().zip(opt_slice_mut(ctxs, n)) {
                     if act {

@@ -159,7 +159,7 @@ unsafe fn scan_pass<'a>(
                     &mut st.window_parts,
                     &mut st.window_batches,
                 );
-                pin_slot::sift_pin_win_end(window.cast());
+                pin_slot::sift_pin_win_end(&mut *window.cast());
             })?;
         }
         sr.flush_grans();

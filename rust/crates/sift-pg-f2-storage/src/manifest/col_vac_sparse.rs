@@ -1,5 +1,5 @@
 use super::col_delta_idx::CSiftCdRemapMap;
-use super::{INVALID_BLOCK_NUMBER, corrupt_err, sift_fmix64, sift_r3_pfree, tid_block_bit, try_alloc, try_realloc};
+use super::{INVALID_BLOCK_NUMBER, corrupt_err, sift_fmix64, tid_block_bit};
 use crate::c::sift_host_check_interrupts;
 use crate::f2::manifest::col_delta_idx::remap::{remaps_for, sift_cd_remap_granule_in_dirty, sift_cd_remap_supersedes};
 use crate::storage::abi::base::CPartDesc;
@@ -35,52 +35,30 @@ const _: () = assert!(size_of::<CSiftGranuleDesc>() == 64);
 fn sift_r3_vac_maint_budget(div: c_int) -> usize {
     (crate::host::bindings().crt.sift_mem_budget_bytes)(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), div, 1)
 }
-unsafe fn vac_open_part_masks(
-    rel: &HostRel,
-    e: &CSiftPartitionEntry,
-    desc: &CPartDesc,
-    part_p: &mut *mut CSiftPart,
-    dir_p: &mut *mut CSiftGranuleDesc,
-    masks_p: &mut *const CDvMask,
-) -> Result<u32, SiftError> {
-    use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
-    use crate::f2::storage::l0::delvec::sift_r3_dv_read_masks;
-    use crate::f2::storage::part::base::sift_r3_part_open_desc;
-    unsafe {
-        if (*part_p).is_null() {
-            let pid = e.part_id as u32;
-            *part_p = sift_r3_part_open_desc(rel, desc, pid)?.into_raw();
-            *dir_p = sift_r3_part_granule_dir(sift_pg_col::host::types::PartReader::borrow(rel, *part_p)?)?
-                .into_raw()
-                .cast();
+struct VacuumPart<'a> {
+    part: &'a CSiftPart,
+    dir: &'a [CSiftGranuleDesc],
+    masks: Option<&'a [CDvMask]>,
+}
+impl<'a> VacuumPart<'a> {
+    unsafe fn open(rel: &'a HostRel, e: &CSiftPartitionEntry, desc: &CPartDesc) -> Result<Self, SiftError> {
+        use crate::storage::granule::part::read_exports::sift_r3_part_granule_dir;
+        use crate::storage::part::base::sift_r3_part_open_desc;
+        unsafe {
+            let part = sift_r3_part_open_desc(rel, desc, e.part_id as u32)?;
+            let dir = sift_r3_part_granule_dir(sift_pg_col::host::types::PartReader::borrow(
+                rel,
+                core::ptr::from_ref(&*part),
+            )?)?;
+            let n = dir.len();
+            Ok(Self { part: part.leak(), dir: sift_pg_base::guard::opt_slice(dir.into_raw().cast(), n), masks: None })
         }
-        let ng = (*(*part_p)).hdr().ngranules;
-        let masks = sift_r3_dv_read_masks(rel, &*desc, sift_pg_base::guard::opt_slice((*dir_p).cast(), ng as usize))?;
-        *masks_p = masks;
-        Ok(ng)
     }
 }
 unsafe fn sift_r3_vac_dv_mask_has(m: Option<&CDvMask>, row: u16) -> bool {
     unsafe {
         let Some(m) = m else { return false };
         !m.bits.is_null() && (*m.bits.add((row >> 6) as usize) & (1u64 << (row & 63))) != 0
-    }
-}
-unsafe fn sift_r3_vac_tid_hash_setup_try(
-    rel: &HostRel,
-    part: &CSiftPart,
-    nrows: u64,
-    out_se_off: &mut u64,
-    out_se_flags: &mut u32,
-    out_inline_payload: &mut *const u8,
-) -> Result<CSiftTidHashHdr, sift_host::SiftError> {
-    unsafe {
-        let section =
-            crate::storage::part::base::api::section_of(crate::storage::part::base::api::open_part(part)?, 0x0103)?;
-        let se = section.entry();
-        (*out_se_off, *out_se_flags, *out_inline_payload) =
-            (se.off, u32::from(se.flags), (*part).inline_payload_ptr().cast());
-        crate::f2::storage::part::tid::sift_rs_tid_hash_read_header(rel, section, nrows)
     }
 }
 unsafe fn sift_r3_vac_part_read_ranges_try(
@@ -90,7 +68,7 @@ unsafe fn sift_r3_vac_part_read_ranges_try(
     dst: &mut [u8],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let part = crate::storage::part::base::api::open_part(part)?;
+        let part = sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?;
         part.read_ranges(rel, ranges, dst, 1)
     }
 }
@@ -141,30 +119,32 @@ pub unsafe extern "C" fn sift_vac_sparse_collect(
 ) -> bool {
     unsafe {
         pg_global::result_out(false, |ok| {
-            sift_rs_vac_sparse_collect(
-                &*vm.cast::<CVmDirtySet>(),
-                HostCallback::from_raw(callback, callback_state),
-                &mut *out_tids,
-                &mut *out_ntids,
-                &mut *ok,
-            )
+            *out_tids = ptr::null_mut();
+            *out_ntids = 0;
+            if let Some(tids) = sift_rs_vac_sparse_collect(
+                McxtRef::from_raw(xact::current_context()),
+                &*vm.cast(),
+                HostCallback { function: callback, argument: callback_state },
+            )? {
+                *ok = true;
+                *out_ntids = tids.len() as i32;
+                if !tids.is_empty() {
+                    *out_tids = tids.into_slice()?.into_raw().cast();
+                }
+            }
+            Ok(())
         })
     }
 }
-pub(crate) unsafe fn sift_rs_vac_sparse_collect(
+unsafe fn sift_rs_vac_sparse_collect<'a>(
+    cx: McxtRef<'a>,
     vm: &CVmDirtySet,
     callback: HostCallback,
-    out_tids: &mut *mut u64,
-    out_ntids: &mut c_int,
-    out_ok: &mut bool,
-) -> Result<(), SiftError> {
+) -> Result<Option<sift_pg_base::pg::PgVec<'a, u64>>, SiftError> {
     unsafe {
-        *out_tids = ptr::null_mut();
-        *out_ntids = 0;
-        *out_ok = false;
         let (all_dirty, nheap) = (vm.all_dirty, vm.nheap_blocks);
         if all_dirty || nheap == 0 {
-            return Ok(());
+            return Ok(None);
         }
         let dirty_budget = sift_r3_vac_maint_budget(8);
         let max_dirty = SIFT_SPARSE_VACUUM_BLOCKS
@@ -177,66 +157,34 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
             &mut dirty_blks[..max_dirty],
         );
         if ndirty_i < 0 {
-            return Ok(());
+            return Ok(None);
         }
         if ndirty_i == 0 {
-            *out_ok = true;
-            return Ok(());
+            return Ok(Some(sift_pg_base::pg::PgVec::new_in(cx)));
         }
         let ndirty = ndirty_i as usize;
         let dead_budget = sift_r3_vac_maint_budget(4);
         let max_dead = (dead_budget / size_of::<u64>()).min(MAX_ALLOC_SIZE / size_of::<u64>()).max(64);
-        let mut cap = (ndirty * 4).max(64).min(max_dead);
-        let cx = xact::current_context();
-        let mut dead_tids: *mut u64 = try_alloc(McxtRef::from_raw(cx), cap * size_of::<u64>(), false, false)?.cast();
-        let (mut ndead, mut ok) = (0usize, true);
+        let cap = (ndirty * 4).max(64).min(max_dead);
+        let mut dead = sift_pg_base::pg::PgVec::with_capacity_in(cx, cap)?;
         let mut blk_buf = [0u64; 512];
         for (b, &blk) in dirty_blks[..ndirty].iter().enumerate() {
-            if let Err(e) = sift_pg_base::guard::call_host(|eb| sift_host_check_interrupts(eb)) {
-                sift_r3_pfree(dead_tids);
-                return Err(e);
+            sift_pg_base::guard::call_host(|eb| sift_host_check_interrupts(eb))?;
+            if sparse_too_dense(dead.len(), b, ndirty, max_dead) {
+                return Ok(None);
             }
-            if sparse_too_dense(ndead, b, ndirty, max_dead) {
-                ok = false;
-                break;
+            let count = sift_r3_vac_scan_block_cb_try(callback, blk, &mut blk_buf)? as usize;
+            if dead.len() + count > max_dead {
+                return Ok(None);
             }
-            let nblk_dead = match sift_r3_vac_scan_block_cb_try(callback, blk, &mut blk_buf) {
-                Ok(n) => n,
-                Err(e) => {
-                    sift_r3_pfree(dead_tids);
-                    return Err(e);
-                }
-            };
-            for &tid in &blk_buf[..nblk_dead as usize] {
-                if ndead == cap {
-                    if cap >= max_dead {
-                        ok = false;
-                        break;
-                    }
-                    cap = (cap * 2).min(max_dead);
-                    dead_tids = match try_realloc(dead_tids.cast(), cap * size_of::<u64>(), false) {
-                        Ok(p) => p.cast(),
-                        Err(e) => {
-                            sift_r3_pfree(dead_tids);
-                            return Err(e);
-                        }
-                    };
-                }
-                *dead_tids.add(ndead) = tid;
-                ndead += 1;
+            if dead.len() + count > dead.capacity() && dead.capacity() * 2 > max_dead {
+                let mut last = sift_pg_base::pg::PgVec::with_capacity_in(cx, max_dead)?;
+                last.extend_from_slice(&dead)?;
+                dead = last;
             }
-            if !ok {
-                break;
-            }
+            dead.extend_from_slice(&blk_buf[..count])?;
         }
-        if !ok {
-            sift_r3_pfree(dead_tids);
-            return Ok(());
-        }
-        *out_tids = dead_tids;
-        *out_ntids = ndead as i32;
-        *out_ok = true;
-        Ok(())
+        Ok(Some(dead))
     }
 }
 pub unsafe extern "C" fn sift_vac_sparse_remaps(
@@ -257,30 +205,41 @@ pub unsafe extern "C" fn sift_vac_sparse_remaps(
             if rm.is_null() || sparse_ntids <= 0 {
                 return Ok(());
             }
-            sift_rs_vac_sparse_remaps(
+            let mut state = (*part_p).as_ref().map(|part| {
+                let ng = part.hdr().ngranules as usize;
+                VacuumPart {
+                    part,
+                    dir: sift_pg_base::guard::opt_slice(*dir_p, ng),
+                    masks: (!(*masks_p).is_null()).then(|| sift_pg_base::guard::opt_slice(*masks_p, ng)),
+                }
+            });
+            let result = sift_rs_vac_sparse_remaps(
                 &*rel,
                 &*e.cast(),
                 &*d.cast(),
                 &*rm,
                 sift_pg_base::guard::opt_slice(sparse_tids, sparse_ntids as usize),
-                &mut *part_p,
-                &mut *dir_p,
-                &mut *masks_p,
-                HostCallback::from_raw(record, arg),
-            )
+                &mut state,
+                HostCallback { function: record, argument: arg },
+            );
+            if let Some(v) = state {
+                *part_p = core::ptr::from_ref(v.part).cast_mut();
+                *dir_p = v.dir.as_ptr().cast_mut();
+                if let Some(masks) = v.masks {
+                    *masks_p = masks.as_ptr();
+                }
+            }
+            result
         });
     }
 }
-
-unsafe fn sift_rs_vac_sparse_remaps(
-    rel: &HostRel,
+unsafe fn sift_rs_vac_sparse_remaps<'a>(
+    rel: &'a HostRel,
     e: &CSiftPartitionEntry,
     desc: &CPartDesc,
     rm: &CSiftCdRemapMap,
     tids_slice: &[u64],
-    part_p: &mut *mut CSiftPart,
-    dir_p: &mut *mut CSiftGranuleDesc,
-    masks_p: &mut *const CDvMask,
+    state: &mut Option<VacuumPart<'a>>,
     record: HostCallback,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -291,20 +250,20 @@ unsafe fn sift_rs_vac_sparse_remaps(
                 continue;
             }
             if dv_blk != INVALID_BLOCK_NUMBER {
-                let ngranules = if (*masks_p).is_null() {
-                    let ng = vac_open_part_masks(rel, e, desc, part_p, dir_p, masks_p)?;
-                    SPARSE_REMAP_DV_READS.fetch_add(1, Ordering::Relaxed);
-                    ng
-                } else {
-                    (**part_p).hdr().ngranules
+                let v = match state {
+                    Some(v) => v,
+                    None => state.insert(VacuumPart::open(rel, e, desc)?),
                 };
-                if m.granule_id >= ngranules || m.row >= (*(*dir_p).add(m.granule_id as usize)).nrows {
+                if v.masks.is_none() {
+                    let dir = sift_pg_base::guard::opt_slice(v.dir.as_ptr().cast(), v.dir.len());
+                    v.masks = Some(crate::storage::l0::delvec::sift_r3_dv_read_masks(rel, desc, dir)?.leak());
+                    SPARSE_REMAP_DV_READS.fetch_add(1, Ordering::Relaxed);
+                }
+                let g = m.granule_id as usize;
+                if v.dir.get(g).is_none_or(|d| m.row >= d.nrows) {
                     return Err(corrupt_err("sift: a column delta names a row outside its part"));
                 }
-                if sift_r3_vac_dv_mask_has(
-                    sift_pg_base::guard::opt_slice(*masks_p, ngranules as usize).get(m.granule_id as usize),
-                    m.row,
-                ) {
+                if sift_r3_vac_dv_mask_has(v.masks.and_then(|m| m.get(g)), m.row) {
                     continue;
                 }
             }
@@ -337,7 +296,7 @@ pub unsafe extern "C" fn sift_vac_sparse_probe_hash(
                 sift_pg_base::guard::opt_slice(masks, ng),
                 rm.as_ref(),
                 sift_pg_base::guard::opt_slice(tids, ntids.max(0) as usize),
-                HostCallback::from_raw(record, arg),
+                HostCallback { function: record, argument: arg },
                 probes_done.as_mut(),
             )
         });
@@ -357,8 +316,14 @@ unsafe fn sift_rs_vac_sparse_probe_hash(
 ) -> Result<(), SiftError> {
     unsafe {
         let (part_gen, nrows) = (desc.part_gen, desc.nrows);
-        let (mut se_off, mut se_flags, mut inline_payload) = (0u64, 0u32, ptr::null());
-        let hdr = sift_r3_vac_tid_hash_setup_try(rel, part, nrows, &mut se_off, &mut se_flags, &mut inline_payload)?;
+        let section = crate::storage::part::base::api::section_of(
+            sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?,
+            0x0103,
+        )?;
+        let se_off = section.entry().off;
+        let se_flags = u32::from(section.entry().flags);
+        let inline_payload = part.inline_payload_ptr().cast::<u8>();
+        let hdr = crate::storage::part::tid::sift_rs_tid_hash_read_header(rel, section, nrows)?;
         let ngranules = (*part).hdr().ngranules;
         let slot_bytes: u64 = if hdr.version == SIFT_TID_HASH_VER_V3 {
             size_of::<CSiftTidHashSlotV3>() as u64

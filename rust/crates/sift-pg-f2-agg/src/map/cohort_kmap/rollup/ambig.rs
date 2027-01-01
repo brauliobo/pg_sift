@@ -31,7 +31,7 @@ use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
 use sift_pg_f2_storage::storage::granule::core::{
     sift_rs_granule_chunk_len, sift_rs_granule_f8, sift_rs_granule_ints, sift_rs_granule_tags,
 };
-use sift_pg_f2_storage::storage::granule::vec::layout::sift_r3_granule_array_layout_valid;
+use sift_pg_f2_storage::storage::granule::vec::layout::granule_array_layout_valid_impl;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 
@@ -68,8 +68,8 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
         let (Some(gd), Some(sch)) = (offer.gd(), offer.schema()) else {
             return Ok(false);
         };
-        if offer.rel().is_null()
-            || offer.part().is_null()
+        if offer.record().rel.is_null()
+            || offer.record().part.is_null()
             || (offer.vis() != SIFT_GVIS_SETTLED && offer.vis() != SIFT_GVIS_HEAP as u32)
             || offer.has_dead()
             || offer.pend_hit()
@@ -269,8 +269,8 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             let mut gv = [0u8; 64];
             crate::common::call_eb(|eb| {
                 sift_f2as_pg_lazy_gran_open(
-                    offer.rel(),
-                    offer.part(),
+                    offer.record().rel,
+                    offer.record().part,
                     offer.g(),
                     gd,
                     &mut lg,
@@ -305,7 +305,7 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             chunks.sort_unstable();
             chunks.dedup();
             crate::common::call_eb(|eb| {
-                sift_f2as_pg_lazy_gran_load(offer.rel(), &mut lg, chunks.as_ptr(), chunks.len() as c_int, eb)
+                sift_f2as_pg_lazy_gran_load(offer.record().rel, &mut lg, chunks.as_ptr(), chunks.len() as c_int, eb)
             })?;
             let nrows = usize::from(lg.gd.nrows);
             if nrows == 0 {
@@ -313,13 +313,11 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
             }
 
             let mut layout = CSiftArrayLayout::default();
-            let mut layout_ok = false;
-            sift_r3_granule_array_layout_valid(
-                gv.as_ptr().cast(),
+            let layout_ok = granule_array_layout_valid_impl(
+                &*gv.as_ptr().cast(),
                 group_leaf,
-                ptr::addr_of_mut!(layout).cast(),
-                ptr::null_mut(),
-                &mut layout_ok,
+                &mut *ptr::addr_of_mut!(layout).cast(),
+                None,
             )?;
             if !layout_ok {
                 return Ok(false);

@@ -1,6 +1,6 @@
 use crate::f2::consts::SIFT_GRANULE_STRIDES;
 use core::ffi::c_char;
-use core::ptr;
+
 #[cfg(feature = "host-pg")]
 use sift_f2_wire::tstride::encode_tstride_section;
 use sift_f2_wire::tstride::{TimeStride, build_tstrides, decode_tstride_section};
@@ -10,22 +10,21 @@ pub use crate::abi::sift_types::CTimeStride as SiftTimeStrideC;
 /// C-ABI mirror of `StringInfoData`.
 pub use crate::host::StringInfoDataC;
 
-pub unsafe fn sift_tstride_build(time: &[i64], time_null: *const u8, nrows: u32, out: *mut SiftTimeStrideC) -> u32 {
-    unsafe {
-        if nrows == 0 || out.is_null() {
-            return 0;
-        }
-        let nulls =
-            if time_null.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(time_null, nrows as usize)) };
-        let mut buf = [TimeStride::default(); SIFT_GRANULE_STRIDES];
-        let ns = build_tstrides(&time[..nrows as usize], nulls, &mut buf);
-        for (s, t) in buf.iter().enumerate().take(ns as usize) {
-            ptr::write(out.add(s), SiftTimeStrideC { time_min: t.time_min, time_max: t.time_max });
-        }
-        ns
+pub fn sift_tstride_build(
+    time: &[i64],
+    nulls: Option<&[u8]>,
+    out: &mut [core::mem::MaybeUninit<SiftTimeStrideC>],
+) -> u32 {
+    if time.is_empty() || out.is_empty() {
+        return 0;
     }
+    let mut buf = [TimeStride::default(); SIFT_GRANULE_STRIDES];
+    let ns = build_tstrides(time, nulls, &mut buf);
+    for (slot, t) in out[..ns as usize].iter_mut().zip(&buf) {
+        slot.write(SiftTimeStrideC { time_min: t.time_min, time_max: t.time_max });
+    }
+    ns
 }
-
 #[cfg(feature = "host-pg")]
 pub unsafe extern "C" fn sift_tstride_write(
     out: *mut StringInfoDataC,

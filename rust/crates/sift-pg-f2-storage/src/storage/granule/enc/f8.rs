@@ -37,9 +37,7 @@ fn f8_est_bss(vals: &[f64], alg: c_int) -> u64 {
     let mut zout = [0u8; SIFT_F8_BSS_SAMPLE * 8 + 256];
     let sn = sift_f2_wire::alprd_encode::f8_take_sample_slice(vals, &mut samp, SIFT_F8_BSS_WIN);
     sift_simd::codec::bss_encode_f8(&samp[..sn as usize], &mut bss[..sn as usize * 8]);
-    let zlen = unsafe {
-        host_colz_compress(alg, 0, bss.as_ptr().cast(), (sn as usize) * 8, zout.as_mut_ptr().cast(), zout.len())
-    };
+    let zlen = host_colz_compress(alg, 0, &bss[..sn as usize * 8], &mut zout);
     if zlen > 0 {
         ((zlen - zlen.min(SIFT_F8_BSS_FRAME)) as u64) * (vals.len() as u64) / (sn as u64) + SIFT_F8_BSS_FRAME as u64
     } else {
@@ -136,7 +134,7 @@ fn put_f8_pick(
             Ok(true)
         }
         F8Pick::Raw => {
-            sb_append_raw(s, vals.as_ptr().cast::<u8>(), vals.len() * 8)?;
+            sb_append_raw(s, &vals)?;
             rf.enc |= SIFT_CENC_FLOAT_RAW;
             Ok(true)
         }
@@ -178,31 +176,31 @@ pub(super) fn wrap_chunk(
         if cap == 0 || cap > MAX_ALLOC_SIZE {
             return Ok(());
         }
-        let buf = scope_alloc(cap, false)?.cast::<u8>();
+        let mut buf = vec![0; cap];
+        let bytes = crate::guard::opt_slice(body.data.cast(), body.len as usize);
         let r: Result<(), SiftError> = (|| {
             if probe {
-                let mut clen = host_colz_compress(alg, 0, body.data.cast(), 512, buf.cast(), cap);
+                let mut clen = host_colz_compress(alg, 0, &bytes[..512], &mut buf);
                 if clen == 0 || clen > 512 - 512 / 4 {
-                    clen =
-                        host_colz_compress(alg, 0, body.data.add(body.len as usize - 512).cast(), 512, buf.cast(), cap);
+                    clen = host_colz_compress(alg, 0, &bytes[bytes.len() - 512..], &mut buf);
                 }
                 if clen == 0 || clen > 512 - 512 / 4 {
                     return Ok(());
                 }
             }
-            let clen = host_colz_compress(alg, 0, body.data.cast(), body.len as usize, buf.cast(), cap);
+            let clen = host_colz_compress(alg, 0, bytes, &mut buf);
             let blen = body.len as usize;
             let thresh = blen - if deep { blen * 2 / 25 } else { blen / 8 };
             if clen != 0 && 8 + clen <= thresh {
                 let hdr: [u32; 2] = [alg as u32, blen as u32];
                 string_info::reset(core::ptr::from_mut(body).cast());
-                sb_append_raw(body, hdr.as_ptr().cast::<u8>(), 8)?;
-                sb_append_raw(body, buf, clen)?;
+                sb_append_raw(body, &hdr)?;
+                sb_append_raw(body, &buf[..clen])?;
                 rf.flags |= SIFT_CHUNK_COMPRESSED;
             }
             Ok(())
         })();
-        scope_free(buf);
+
         r
     }
 }
@@ -242,7 +240,7 @@ pub(super) fn put_key_present(
             } else {
                 CKeyPresentHdr { mode: SIFT_KP_BITMAP, count: n as u16, npresent: npresent as u32 }
             };
-            sb_append_raw(s, (&raw const h).cast::<u8>(), core::mem::size_of::<CKeyPresentHdr>())?;
+            sb_append_raw(s, core::slice::from_ref(&h))?;
             if h.mode == SIFT_KP_BITMAP {
                 put_flags_bitmap(s, &flags, false, false)?;
             } else {
@@ -305,7 +303,7 @@ pub(crate) unsafe fn chunk_put_unwrapped_impl(
         unsafe { chunk_put_inline_impl(out, sp, col, n, rf)? };
     } else {
         let mut promoted = false;
-        if !col_in_promo(col).is_null() {
+        if col_in_promo(col) {
             unsafe { sift_rs_chunk_put_promo(out, col, n, nn, rf, opt, &mut promoted) }?;
         }
         if !promoted {
@@ -328,7 +326,7 @@ pub fn chunk_put_impl(
         if wrappable(rf.enc) && !(col.hint == SIFT_CHINT_UUID && tier_is_cold(opt.tier)) {
             wrap_chunk(&mut out, wrap_alg(opt), rf, !tier_is_cold(opt.tier), opt.tier == SIFT_TIER_COLD_L2)?;
         }
-        sb_append_raw(body, out.data.cast::<u8>(), out.len as usize)
+        sb_append_raw(body, unsafe { sift_pg_base::guard::opt_slice(out.data, out.len as usize) })
     })();
     sb_free(&mut out);
     r

@@ -2,7 +2,7 @@ use super::distinct::{
     SIFT_PDIST_MULT_SAT, SiftDictEnc, SiftPreaggDistIter, SiftPreaggDistinct, SiftPreaggSetWriter, dist_grow,
     dist_mult_ptr, dist_probe, dist_slots_ptr, mult_add, sift_preagg_dist_iter_init, sift_preagg_dist_iter_next,
 };
-use crate::host::{host_alloc_bytes, host_free_ptr, part_buf_append};
+use crate::host::{host_free_ptr, part_buf_append};
 use crate::shared::{SiftPartBuf, SiftPreaggDistRef};
 use core::mem::size_of;
 use core::ptr;
@@ -11,6 +11,8 @@ use sift_f2_preagg::wire::{
     SIFT_PDIST_DICT_BM, SIFT_PDIST_EMPTY, SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_INLINE_I64,
     SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PDIST_U32_LIST, put_varint, varint_len, zigzag,
 };
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 pub unsafe extern "C" fn sift_preagg_distinct_add(
     a: *mut SiftPreaggDistinct,
     v: i64,
@@ -30,7 +32,7 @@ pub unsafe extern "C" fn sift_preagg_distinct_add(
             let byte_idx = (v as usize) >> 3;
             if byte_idx >= usize::from(acc.bm_bytes) {
                 let new_bytes = d.n.div_ceil(8) as u16;
-                let new_bm = host_alloc_bytes(usize::from(new_bytes), true);
+                let new_bm = callback_result(alloc_typed::<u8>(usize::from(new_bytes), true));
                 if !acc.bm.is_null() && acc.bm_bytes > 0 {
                     sift_pg_base::guard::copy_opt(acc.bm, new_bm, usize::from(acc.bm_bytes));
                     host_free_ptr(acc.bm);

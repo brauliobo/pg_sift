@@ -91,7 +91,7 @@ fn sink_leaves_patched(
             Some(snap),
         )?
     };
-    Ok(!map.is_null() && (unsafe { (*map).dirty_attnum_bloom } & want_bloom) != 0)
+    Ok(map.is_some_and(|m| m.dirty_attnum_bloom & want_bloom != 0))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -120,8 +120,11 @@ unsafe fn scan_pinned(
         let mut nspans = super::op_dispatch_ops::scan_granule_spans(rel, s, f, part, spans.raw_mut())?;
         let info = CScanPgInfo::load(s);
         if !info.router.is_null() {
-            nspans =
-                sift_scope_router_filter_spans(info.router.cast(), pin.desc.get().part_gen, spans.raw().items, nspans);
+            nspans = sift_scope_router_filter_spans(
+                info.router.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                pin.desc.get().part_gen,
+                sift_pg_base::view::counted_mut(spans.raw().items, nspans),
+            );
         }
         sift_scan_pg_stat(STAT_PARTS_READ, 1);
         let items = spans.items(nspans);
@@ -332,7 +335,11 @@ pub(crate) unsafe fn walk_units_impl(
         if want_px && info.flag(FLG_FRONTIER_READY) {
             return (crate::host::bindings().agg.sift_f2_walk_units_frontier)(rel, s, plan, snap, staged, &mut emit);
         }
-        let staged_px = if want_px { sift_f2_staged_index(staged) } else { ptr::null_mut() };
+        let staged_px = if want_px {
+            sift_f2_staged_index(staged).map_or(ptr::null_mut(), |px| px.as_ptr())
+        } else {
+            ptr::null_mut()
+        };
         let tails = if plan.has_tails() {
             plan.tails().as_ptr()
         } else {
@@ -513,7 +520,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(scan: *mut sift_abi::HostIndexScan
             let _mg = sift_pg_base::pg::PgMcxtGuard::switch(info.cx);
             if info.pinned_plan.is_null() && !meta.b0 {
                 if let Some(found) = super::op_dispatch_ops::scan_unique_lookup(s_ref, scan_ref)? {
-                    scan_pg_set(s_ref, 5, found.plan.as_ptr() as usize);
+                    scan_pg_set(s_ref, 5, core::ptr::from_ref(found.plan.snapshot()) as usize);
                     for hit in &found.hits {
                         scan_emit_impl(s_ref, schema_ref, item_ptr_to_u64(&hit.tid), V_MAYBE as i32, None, 0)?;
                     }

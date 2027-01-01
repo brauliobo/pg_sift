@@ -17,6 +17,7 @@ use sift_f2_agg::scan::source_merge::{compare_sort_keys, slice_bitmask_words};
 use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::mcxt::host_mcxt_reset;
 use sift_pg_base::pg::mem::{alloc_typed_in, palloc_aligned_in_checked};
 use sift_pg_f2_storage::manifest::core_ext_vis::{sift_rs_vis_f2_desc, sift_vis_f2_begin};
@@ -131,7 +132,12 @@ unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
         if s.next_part == cur_len {
             host_mcxt_reset(s.run_cx)?;
             s.run = sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_next_run(&mut *s.scan.cast(), s.sorted)
+                sift_pg_base::pg::borrow::PgRefOpt::as_ptr(
+                    sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_next_run(
+                        &mut *s.scan.cast(),
+                        s.sorted,
+                    ),
+                )
             })?
             .cast();
             s.next_part = 0;
@@ -145,7 +151,7 @@ unsafe fn run_refill(s: &mut JoinSrc) -> Result<bool, SiftError> {
         loop {
             let idx = s.next_part;
             s.next_part += 1;
-            let part = pg_list_nth(s.run.cast::<sift_abi::PgList>().as_ref(), idx);
+            let part = pg_list_nth(s.run.cast::<sift_abi::PgList>().as_ref(), idx).as_ptr();
             cursor_start(
                 s,
                 ptr::NonNull::new(part.cast()).ok_or_else(|| SiftError::invariant("missing part in scan run"))?,

@@ -4,7 +4,7 @@ pub(crate) fn sift_derived_kind(amoid: u32) -> u32 {
     unsafe { (sift_pg_f2_scope::preagg::pdl::derived_bind::sift_derived_kind(amoid)) as _ }
 }
 use super::abi::{CPgEnvState, CPgNodeView, CPgPlanRelInfo, CPgRelInfo, CSiftDerivedBase, CSiftPreaggPart};
-use crate::common::call_eb;
+
 pub(crate) use crate::leaf::ops::{
     GranuleHeader, copy_predicate, copy_relname, pp_agg_correction_view, pp_agg_key_bin, pp_agg_note_preagg_used,
     pp_agg_pgexpr_vars, pp_agg_qual_plan_optional, pp_agg_qual_scankeys, pp_delta_changes, pp_delta_close,
@@ -245,7 +245,7 @@ pub(crate) unsafe fn mcxt_create_exact_rs(
 }
 #[inline]
 pub(crate) unsafe fn alloc_aligned_rs(sz: usize, align: usize) -> Result<ptr::NonNull<c_void>, SiftError> {
-    let p = call_eb(|eb| unsafe { leaf::pg_mcxt_alloc(None, sz, align, false, Some(eb)) })?;
+    let p = unsafe { leaf::pg_mcxt_alloc(None, sz, align, false) }?.into_raw().cast::<core::ffi::c_void>();
     ptr::NonNull::new(p).ok_or_else(|| SiftError::invariant("missing aligned aggregate buffer"))
 }
 #[inline]

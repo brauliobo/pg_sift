@@ -9,39 +9,41 @@ use crate::f2::storage::part::point_dir::CPointDir;
 use crate::f2::storage::part::skip_probe::{CSkipQuery, CSkipReader};
 use crate::host::{sift_cfilt_compile, sift_granule_exc_payload, sift_granule_str_codes, sift_granule_tags};
 use crate::storage::store::types_scan::{CSiftGranuleDict, CSiftPartDict};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_part::prune::SiftVariantExcSummary;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_col::host::types::CGranuleView;
-pub(super) unsafe fn prepare_dict(pred: &CColPred, dict: &CSiftPartDict) -> Result<*mut c_void, SiftError> {
+pub(super) unsafe fn prepare_dict<'a>(
+    pred: &CColPred,
+    dict: &'a CSiftPartDict,
+) -> Result<&'a super::types::CSiftDictPredCache, SiftError> {
     let pred = ptr::from_ref(pred);
     // SAFETY: caller supplies a live predicate and `dict` with valid dictionary arrays.
-    unsafe { pg_try(move || sift_dict_pred_prepare(pred.cast(), dict.n, dict.off, dict.bytes).cast()) }
+    unsafe { pg_try(move || &*sift_dict_pred_prepare(pred.cast(), dict.n, dict.off, dict.bytes).cast()) }
 }
-pub(super) unsafe fn prepare_fsst(pred: &CColPred, dict: &CSiftPartDict) -> Result<*mut c_void, SiftError> {
-    let pred: *const u8 = ptr::from_ref(pred).cast();
-    // SAFETY: caller supplies a live predicate and `dict` with a valid FSST table.
+pub(super) unsafe fn prepare_fsst<'a>(
+    pred: &CColPred,
+    dict: &'a CSiftPartDict,
+) -> Result<PgRef<'a, sift_pg_col::host::types::CFsstPredCache>, SiftError> {
     unsafe {
-        pg_try(move || {
-            sift_pg_col::gran::tramps::gran_result_out(None, core::ptr::null_mut(), |out| {
-                *out =
-                    crate::storage::granule::filter::fsst::fsst_pred_prepare_impl(&*dict.fsst.cast(), &*pred.cast())?
-                        .cast();
-                Ok(())
-            })
-        })
+        let cache = crate::storage::granule::filter::fsst::fsst_pred_prepare_impl(
+            &*dict.fsst.cast(),
+            &*ptr::from_ref(pred).cast(),
+        )?;
+        Ok(PgRef::from_non_null(core::ptr::NonNull::from(cache.leak()?)))
     }
 }
-pub(super) unsafe fn skip_query(
-    skip: &mut CSkipReader,
+pub(super) unsafe fn skip_query<'a>(
+    skip: &'a mut CSkipReader,
     def: Option<&CColDef>,
     pred: &CColPred,
     cache: Option<&CDictPredCache>,
     set: &mut [u8],
-) -> Result<*mut CSkipQuery, SiftError> {
+) -> Result<Option<PgRef<'a, CSkipQuery>>, SiftError> {
     let (skip, def, pred, cache, set) = (
         ptr::from_mut(skip),
         def.map_or(ptr::null(), ptr::from_ref),
@@ -52,20 +54,25 @@ pub(super) unsafe fn skip_query(
     // SAFETY: caller supplies live skip reader, column definition, predicate, and predicate set.
     unsafe {
         pg_try(move || {
-            crate::f2::storage::root::trampolines::sift_skip_query(skip, def.cast(), pred, cache, set.cast())
+            PgRef::from_raw(crate::f2::storage::root::trampolines::sift_skip_query(
+                skip,
+                def.cast(),
+                pred,
+                cache,
+                set.cast(),
+            ))
         })
     }
 }
-pub(super) unsafe fn point_dir(rel: &HostRel, pin: &mut CSiftF2PartPin) -> Result<*mut CPointDir, SiftError> {
-    let pin = ptr::from_mut(pin).cast();
-    // SAFETY: `rel` is open and caller supplies a live `pin`.
+pub(super) unsafe fn point_dir<'a>(
+    rel: &HostRel,
+    pin: &'a mut CSiftF2PartPin,
+) -> Result<Option<&'a CPointDir>, SiftError> {
+    use sift_pg_base::pg::OnRelation;
     unsafe {
-        pg_try(move || {
-            crate::f2::storage::root::trampolines::sift_f2_pin_point(rel, &*pin)
-                .map_or(core::ptr::null(), core::ptr::from_ref)
-                .cast_mut()
-                .cast()
-        })
+        Ok(crate::storage::part::pin_scan::sift_rs_f2_pin_point(rel, pin)
+            .on_relation(rel)?
+            .map(|p| &*p.as_ptr().cast()))
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -225,18 +232,14 @@ pub(super) unsafe fn refuse_int(
         })
     }
 }
-pub(super) unsafe fn exc_payload(
-    view: &CGranuleView,
-    phys: c_int,
-    row: c_int,
-) -> Result<(*mut c_char, u64), SiftError> {
+pub(super) unsafe fn exc_payload(view: &CGranuleView, phys: c_int, row: c_int) -> Result<&[u8], SiftError> {
     let view = ptr::from_ref(view);
     // SAFETY: caller supplies a live granule `view`.
     unsafe {
         pg_try(move || {
             let mut len = 0u32;
             let payload = sift_granule_exc_payload(view.cast(), phys, row, &mut len).cast_mut();
-            (payload, u64::from(len))
+            crate::guard::opt_slice(payload.cast(), len as usize)
         })
     }
 }
@@ -340,13 +343,13 @@ pub(super) fn undecidable_qual() -> Result<(), SiftError> {
         Some("Run the statement with sift.enable_agg = off: the heap decides such a qual."),
     )
 }
-pub(super) unsafe fn wide(
+pub(super) unsafe fn wide<'a>(
     store: &CSiftF2Store,
     rel: &HostRel,
     reference: &[u8],
-    cx: McxtRef<'_>,
+    cx: McxtRef<'a>,
     attno: c_int,
-) -> Result<(*mut c_void, u64), SiftError> {
+) -> Result<&'a [u8], SiftError> {
     let (store, ref_ptr, ref_len, cx) =
         (ptr::from_ref(store).cast_mut(), reference.as_ptr().cast(), reference.len() as u64, cx.as_ptr());
     // SAFETY: `rel` is open and caller supplies live `store`, `reference` bytes, and memory context.
@@ -362,29 +365,30 @@ pub(super) unsafe fn wide(
                 ref_len,
                 &mut bytes,
             );
-            (data, bytes)
+            crate::guard::opt_slice(data.cast(), bytes as usize)
         })
     }
 }
-pub(super) fn numeric(value: i64, scale: c_int) -> Result<(*mut c_void, u64), SiftError> {
+pub(super) fn numeric<'a>(value: i64, scale: c_int, _cx: McxtRef<'a>) -> Result<&'a [u8], SiftError> {
     // SAFETY: scalar `value` and `scale` require no pointer preconditions.
     unsafe {
         pg_try(move || {
             let mut bytes = 0u64;
             let data = crate::storage::store::types::sift_store_numeric(value, scale, &mut bytes);
-            (data, bytes)
+            crate::guard::opt_slice(data.cast(), bytes as usize)
         })
     }
 }
-pub(super) fn numeric_exception(payload: &[u8], cx: sift_pg_base::pg::McxtRef<'_>) -> Result<*mut c_void, SiftError> {
+pub(super) fn numeric_exception<'a>(payload: &[u8], cx: McxtRef<'a>) -> Result<&'a [u8], SiftError> {
     // SAFETY: `payload` is readable for `payload.len()` bytes and caller supplies a live memory context.
     unsafe {
         pg_try(move || {
-            crate::storage::store::types::sift_store_numeric_exception(
+            let data = crate::storage::store::types::sift_store_numeric_exception(
                 payload.as_ptr().cast(),
                 payload.len() as u64,
                 cx.as_ptr(),
-            )
+            );
+            crate::guard::opt_slice(data.cast(), payload.len())
         })
     }
 }

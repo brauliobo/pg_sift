@@ -72,7 +72,8 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
     unsafe {
         let _mcxt = PgMcxtGuard::switch(w.cx.cast());
         w.nc = rows.ncols;
-        w.col_tmpl = scope_alloc((w.nc.max(1) as usize) * core::mem::size_of::<CColIn>(), true)?.cast();
+        w.col_tmpl =
+            scope_alloc((w.nc.max(1) as usize) * core::mem::size_of::<CColIn>(), true)?.leak().as_mut_ptr().cast();
         let cols = opt_slice(rows.cols, w.nc as usize);
         let template = sift_pg_base::guard::opt_slice_mut(w.col_tmpl, cols.len());
         for (s, d) in cols.iter().zip(template) {
@@ -156,21 +157,8 @@ fn stream_init(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
     }
 }
 pub(crate) struct PartRowsWriter<'a> {
-    pub(super) state: PgBox<'a, CPartRowsWriter>,
-    context: PgMemCtx<'a>,
-}
-
-impl<'a> PartRowsWriter<'a> {
-    pub(crate) fn into_raw(self) -> *mut CPartRowsWriter {
-        let _ = self.context.into_raw();
-        self.state.into_raw()
-    }
-
-    pub(crate) unsafe fn resume(state: PgBox<'a, CPartRowsWriter>) -> Result<Self, SiftError> {
-        let context =
-            unsafe { PgMemCtx::from_owned(state.cx) }.ok_or_else(|| SiftError::invariant("missing writer context"))?;
-        Ok(Self { state, context })
-    }
+    pub(crate) state: PgBox<'a, CPartRowsWriter>,
+    _context: PgMemCtx<'a>,
 }
 
 pub(crate) unsafe fn part_rows_writer_open_impl(
@@ -188,7 +176,9 @@ pub(crate) unsafe fn part_rows_writer_open_impl(
         let cx = create_ctx(crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current(), c"sift part stream write")?;
         let owner = PgMemCtx::from_owned(cx).ok_or_else(|| SiftError::invariant("missing writer context"))?;
         let granule_cx = create_ctx(cx, c"sift part stream granule encode")?;
-        let chunk = sift_f2d_alloc_huge(cx.as_ref(), size_of::<CPartRowsWriter>(), true)?;
+        let chunk = sift_f2d_alloc_huge(cx.as_ref(), size_of::<CPartRowsWriter>(), true)?
+            .into_raw()
+            .cast::<core::ffi::c_void>();
         let mut writer =
             PgBox::from_raw(chunk.cast::<CPartRowsWriter>()).ok_or_else(|| SiftError::invariant("missing writer"))?;
         writer.rel = rel.as_ptr();
@@ -198,7 +188,7 @@ pub(crate) unsafe fn part_rows_writer_open_impl(
         writer.tier = tier;
         writer.cx = cx;
         writer.granule_cx = granule_cx;
-        Ok(PartRowsWriter { state: writer, context: owner })
+        Ok(PartRowsWriter { state: writer, _context: owner })
     }
 }
 pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows: &CRows) -> Result<(), SiftError> {
@@ -211,7 +201,10 @@ pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows:
             stream_init(w, rows)?;
         }
         let _mcxt = PgMcxtGuard::switch(w.cx.cast());
-        let gcols = scope_alloc((w.nc.max(1) as usize) * core::mem::size_of::<CColIn>(), false)?.cast::<CColIn>();
+        let gcols = scope_alloc((w.nc.max(1) as usize) * core::mem::size_of::<CColIn>(), false)?
+            .leak()
+            .as_mut_ptr()
+            .cast::<CColIn>();
         let rcols = opt_slice(rows.cols, w.nc as usize);
         let ncol_ids = rows.ncol_ids;
         let cold = w.tier >= SIFT_TIER_WARM_L1;
@@ -311,21 +304,19 @@ pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows:
             granule_summarize_impl(
                 g as u32,
                 cnt,
-                w.nc,
                 &gi,
-                gcols,
-                rec.cast(),
-                w.dir.add(g as usize),
-                w.tix.add(g as usize),
-                w.tid_end.add(g as usize),
-                w.zones_rm.add((g as usize) * (w.nc as usize)),
-                1,
-                w.range_types,
+                sift_pg_base::guard::opt_slice(gcols, w.nc as usize),
+                sift_pg_base::guard::opt_slice(rec.cast(), gran_len as usize),
+                &mut *w.dir.add(g as usize),
+                &mut *w.tix.add(g as usize),
+                &mut *w.tid_end.add(g as usize),
+                sift_pg_base::guard::opt_slice_mut(w.zones_rm.add((g as usize) * (w.nc as usize)), w.nc as usize),
+                sift_pg_base::guard::opt_slice(w.range_types, w.nc as usize),
                 w.time_col,
-                w.tstride_off.add(g as usize),
-                rows.xmin.add(from as usize),
-                rows.cmin.add(from as usize),
-                w.dicts.cast(),
+                &mut *w.tstride_off.add(g as usize),
+                sift_pg_base::guard::opt_slice(rows.xmin.wrapping_add(from as usize), cnt as usize),
+                sift_pg_base::guard::opt_slice(rows.cmin.wrapping_add(from as usize), cnt as usize),
+                sift_pg_base::guard::opt_slice(w.dicts.cast(), w.nc as usize),
                 &mut w.sum,
             )?;
             w.ng += 1;
@@ -347,7 +338,7 @@ pub(crate) unsafe fn part_rows_writer_append_impl(w: &mut CPartRowsWriter, rows:
                 }
             }
         }
-        scope_free(gcols);
+        scope_free(gcols.cast());
         Ok(())
     }
 }

@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::{
-    CGranuleDesc, PG_MAX_ALLOC_SIZE, SEC_TID_HASH, SIFT_GRANULE_ROWS, pg_alloc, pg_free, sift_f2d_alloc_huge,
+    CGranuleDesc, PG_MAX_ALLOC_SIZE, SEC_TID_HASH, SIFT_GRANULE_ROWS, pg_free, sift_f2d_alloc_huge,
     sift_f2d_cache_adopt_and_commit, sift_f2d_cache_room, sift_f2d_mcxt_create, sift_f2d_mcxt_delete,
     sift_f2d_mcxt_reset, sift_f2d_part_read_tids_try,
 };
@@ -75,7 +75,10 @@ unsafe fn sift_tid_hash_alloc<'a>(
         if let Some(len) = len {
             *len = total;
         }
-        let hdr = sift_f2d_alloc_huge(None, total as usize, false).ok()?.cast::<TidHashHdr>();
+        let hdr = sift_f2d_alloc_huge(None, total as usize, false)
+            .map(|buf| buf.into_raw().cast::<core::ffi::c_void>())
+            .ok()?
+            .cast::<TidHashHdr>();
         let h = TidHashHdr {
             magic: SIFT_TID_HASH_MAGIC,
             version: if v3 { SIFT_TID_HASH_VER_V3 } else { SIFT_TID_HASH_VER_V2 },
@@ -171,9 +174,11 @@ pub unsafe extern "C" fn sift_tid_hash_build_begin(b: *mut CTidHashBuild, nrows:
         let hdr = sift_tid_hash_alloc(nrows, ng, false, len.as_mut()).map_or(ptr::null_mut(), PgBox::into_raw);
         let cap = (nrows.max(1)) as usize;
         let bkt = sift_f2d_alloc_huge(None, cap * core::mem::size_of::<u32>(), false)
+            .map(|buf| buf.into_raw().cast::<core::ffi::c_void>())
             .unwrap_or(ptr::null_mut())
             .cast::<u32>();
         let fp = sift_f2d_alloc_huge(None, cap * core::mem::size_of::<u16>(), false)
+            .map(|buf| buf.into_raw().cast::<core::ffi::c_void>())
             .unwrap_or(ptr::null_mut())
             .cast::<u16>();
         let builder = &mut *b;

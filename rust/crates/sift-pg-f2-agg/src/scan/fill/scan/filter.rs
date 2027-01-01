@@ -27,6 +27,7 @@ use sift_pg_agg_plan::plan::star::probe::sift_star_apply;
 use sift_pg_base::abi::consts::SIFT_CLAUSE_MAX_PREDS;
 use sift_pg_base::abi::{SAGG_J_INNER_EQUI, SAGG_SRC_ATTR};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
@@ -438,8 +439,8 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         let x = &*spec.ext;
         let p = &*pipe.cast::<CSiftAggPipe>();
         if x.series.lo > 0 {
-            let lo_e = pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), (x.series.lo - 1) as i32);
-            let hi_e = pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), (x.series.hi - 1) as i32);
+            let lo_e = pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), (x.series.lo - 1) as i32).as_ptr();
+            let hi_e = pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), (x.series.hi - 1) as i32).as_ptr();
             let k = conds_raising(
                 sr,
                 rr,
@@ -466,7 +467,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
                 k = if xdim_key_is_col(xd, j) {
                     slot_raising(sr, rr, p.fslot[d][j], i)
                 } else {
-                    let ke = pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), (xd.kx[j] - 1) as i32);
+                    let ke = pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), (xd.kx[j] - 1) as i32).as_ptr();
                     conds_raising(sr, rr, ke.cast::<sift_abi::PgNode>().as_ref(), None, i)?
                 };
             }

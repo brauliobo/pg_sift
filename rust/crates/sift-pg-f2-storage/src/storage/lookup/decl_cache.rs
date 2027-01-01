@@ -1,5 +1,5 @@
 use crate::guard::opt_slice;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_part::lookup::cache::{DirtyViewCache, EntitySetAssocCache, LookupCacheKey, LookupLruCache, StrPoolIndex};
@@ -88,61 +88,60 @@ pub struct LookupCacheHost {
     lookup: LookupLruCache,
     dirty: DirtyViewCache,
 }
-pub fn sift_rs_dirty_view_probe(
-    host: &mut LookupCacheHost,
+use crate::host::SiftLookupDirtyView;
+use crate::storage::abi::DerivedStrHdr;
+use sift_pg_base::pg::PgBox;
+use sift_pg_base::pg::borrow::PgRef;
+pub fn sift_rs_dirty_view_probe<'a>(
+    host: &'a mut LookupCacheHost,
     key: &[u8; 32],
     budget: usize,
-    entry_out: &mut *mut c_void,
-    reset_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> (Option<PgRef<'a, SiftLookupDirtyView>>, bool) {
     let found = host.dirty.find(key);
-    *reset_out = found == 0 && host.dirty.needs_reset(budget);
-    if *reset_out {
+    let reset = found == 0 && host.dirty.needs_reset(budget);
+    if reset {
         host.dirty.clear();
     }
-    *entry_out = found as *mut c_void;
-    Ok(())
+    (unsafe { PgRef::from_raw(found as *const SiftLookupDirtyView) }, reset)
 }
 pub fn sift_rs_dirty_view_insert(
     host: &mut LookupCacheHost,
-    key: &[u8; 32],
-    entry: *mut c_void,
-    entry_bytes: usize,
+    entry: &SiftLookupDirtyView,
+    bytes: usize,
 ) -> Result<(), sift_host::SiftError> {
-    host.dirty.insert(*key, entry as usize, entry_bytes);
+    host.dirty.insert(entry.key_raw, ptr::from_ref(entry) as usize, bytes);
     Ok(())
 }
-pub fn sift_rs_str_pool_find(
-    host: &LookupCacheHost,
-    bytes: &[u8],
-    atom_out: &mut *const c_void,
-) -> Result<(), sift_host::SiftError> {
-    *atom_out = host.str_pool.find(bytes) as *const c_void;
-    Ok(())
+pub fn sift_rs_str_pool_find<'a>(host: &'a LookupCacheHost, bytes: &[u8]) -> Option<PgRef<'a, DerivedStrHdr>> {
+    unsafe { PgRef::from_raw(host.str_pool.find(bytes) as *const DerivedStrHdr) }
 }
 pub fn sift_rs_str_pool_insert(
     host: &mut LookupCacheHost,
     bytes: &[u8],
-    atom: *const c_void,
+    atom: &DerivedStrHdr,
 ) -> Result<(), sift_host::SiftError> {
-    host.str_pool.insert(bytes, atom as usize);
+    host.str_pool.insert(bytes, ptr::from_ref(atom) as usize);
     Ok(())
 }
-pub fn sift_rs_entity_cache_find(
-    host: &LookupCacheHost,
-    key: i64,
-    attr_out: &mut *const c_void,
-) -> Result<(), sift_host::SiftError> {
-    *attr_out = host.entity.find(key) as *const c_void;
-    Ok(())
+#[derive(Debug)]
+pub enum EntityHit<'a> {
+    Null,
+    Value(PgRef<'a, DerivedStrHdr>),
+}
+pub fn sift_rs_entity_cache_find(host: &LookupCacheHost, key: i64) -> Option<EntityHit<'_>> {
+    match host.entity.find(key) {
+        0 => None,
+        1 => Some(EntityHit::Null),
+        p => unsafe { PgRef::from_raw(p as *const DerivedStrHdr) }.map(EntityHit::Value),
+    }
 }
 pub fn sift_rs_entity_cache_put(
     host: &mut LookupCacheHost,
     key: i64,
-    attr: *const c_void,
+    attr: Option<&DerivedStrHdr>,
     allow_grow: bool,
 ) -> Result<(), sift_host::SiftError> {
-    host.entity.put(key, attr as usize, |_| allow_grow);
+    host.entity.put(key, attr.map_or(1, |a| ptr::from_ref(a) as usize), |_| allow_grow);
     Ok(())
 }
 pub fn sift_rs_entity_cache_erase(host: &mut LookupCacheHost, key: i64) -> Result<(), sift_host::SiftError> {
@@ -168,30 +167,25 @@ impl CDerivedLookupKey {
         )
     }
 }
-pub unsafe fn sift_rs_lookup_lru_find(
-    host: &mut LookupCacheHost,
+pub unsafe fn sift_rs_lookup_lru_find<'a>(
+    host: &'a mut LookupCacheHost,
     key: &CDerivedLookupKey,
     touch_lru: bool,
-    entry_out: &mut *mut CDerivedLookupEntry,
-) -> Result<(), sift_host::SiftError> {
-    *entry_out = host.lookup.find(&unsafe { key.cache_key() }, touch_lru) as *mut CDerivedLookupEntry;
-    Ok(())
+) -> Option<PgRef<'a, CDerivedLookupEntry>> {
+    unsafe { PgRef::from_raw(host.lookup.find(&key.cache_key(), touch_lru) as *const CDerivedLookupEntry) }
 }
 pub unsafe fn sift_rs_lookup_lru_insert(
     host: &mut LookupCacheHost,
-    entry: *mut CDerivedLookupEntry,
+    e: &mut CDerivedLookupEntry,
     track_lru: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let e = unsafe { &*entry };
-    host.lookup.insert(unsafe { e.key.cache_key() }, entry as usize, e.charge, track_lru);
+    host.lookup.insert(unsafe { e.key.cache_key() }, ptr::from_mut(e) as usize, e.charge, track_lru);
     Ok(())
 }
-pub fn sift_rs_lookup_lru_evict(
-    host: &mut LookupCacheHost,
-    victim_out: &mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    *victim_out = host.lookup.evict_lru().map_or(ptr::null_mut(), |v| v as *mut c_void);
-    Ok(())
+pub fn sift_rs_lookup_lru_evict(host: &mut LookupCacheHost) -> bool {
+    let Some(victim) = host.lookup.evict_lru() else { return false };
+    drop(unsafe { PgBox::from_raw(victim as *mut CDerivedLookupEntry) });
+    true
 }
 pub fn sift_rs_lookup_lru_stats(
     host: &LookupCacheHost,

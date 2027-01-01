@@ -93,13 +93,13 @@ impl GranuleBuffer {
     pub(super) fn data(&self) -> &sift_pg_table::types::CSiftF2GranuleBuf {
         unsafe { self.0.cast().as_ref() }
     }
-    pub(super) fn as_ptr(&self) -> *mut c_void {
-        self.0.as_ptr()
+    pub(super) fn handle(&self) -> &sift_abi::handles::SiftF2GranuleBuf {
+        unsafe { self.0.cast().as_ref() }
     }
 }
 impl Drop for GranuleBuffer {
     fn drop(&mut self) {
-        unsafe { crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(&*self.as_ptr().cast()) };
+        unsafe { crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(self.data()) };
     }
 }
 pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
@@ -110,7 +110,7 @@ pub(super) unsafe fn sift_f2s3_loc_hash_find_try(
     unsafe {
         let hits = crate::f2::storage::part::tid::sift_rs_tid_hash_find(
             rel,
-            crate::storage::part::base::api::open_part(pin.part_ptr())?,
+            sift_pg_col::host::types::OpenPart::borrow(pin.part_ptr()).map(crate::storage::abi::PartViewRef::from)?,
             pin.desc.get().nrows,
             tid,
             Some(&mut *(&raw mut pin.tid_hash).cast()),
@@ -196,7 +196,7 @@ pub(super) unsafe fn sift_f2s3_loc_visit_gran_try(
                     .ok_or_else(|| crate::storage::common::corrupt_err("Granule loader returned no buffer."))?;
                 let tail =
                     tail.ok_or_else(|| crate::storage::common::corrupt_err("Missing partition tail during TID scan."))?;
-                visit(&*buffer.as_ptr().cast(), entry, tail.pd_head)?;
+                visit(buffer.handle(), entry, tail.pd_head)?;
             }
         }
         Ok(stop)
@@ -220,7 +220,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
         }
         let gb = crate::host::sift_rs_f2_gcache_get(rel, store, &*pin, granule)?.as_ptr().cast();
         loc.gb = gb;
-        if let Some(dg) = crate::storage::l0::gbuf::dv::pin_dv_granule(rel, &*pin, granule)? {
+        if let Some(dg) = crate::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel, &*pin, granule)? {
             if crate::storage::l0::delvec::dv_exports::sift_dv_row_deleted(dg, row, None) {
                 crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(&*gb.cast());
                 *loc = sift_pg_base::zero::FromZeros::new_zeroed();

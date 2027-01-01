@@ -132,7 +132,7 @@ pub(crate) unsafe fn sift_xform_pg_cache_register() {
             oldest: Some(rcache_oldest_cb),
             evict_one: Some(rcache_evict_one_cb),
             evict_all: None,
-            counts: crate::host::input_ptr(&raw const ROOT_CACHE_COUNTS),
+            counts: (&raw const ROOT_CACHE_COUNTS).cast_mut().cast(),
             bytes: Some(rcache_bytes_cb),
             ctx: ptr::null_mut(),
         })
@@ -222,7 +222,7 @@ pub unsafe fn sift_transform_preagg_caps(rel: &HostRel) -> PreaggCaps {
                     needs = true;
                 }
             }
-            crate::f2::storage::store::types::sift_store_close_rel(idx.cast(), true);
+            crate::f2::storage::store::types::sift_store_close_rel(&*idx.cast(), true);
         }
         if !oids_p.is_null() {
             crate::c::sift_host_free(oids_p);
@@ -288,8 +288,8 @@ pub unsafe fn sift_f2v_maint_read_claim(rel: &HostRel, claim: &CMaintClaim) -> C
         let found = crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(
             rel,
             claim.part_id,
-            claim.part_key.raw.as_ptr(),
-            entry.cast(),
+            Some(&claim.part_key.raw),
+            &mut *entry,
         );
         #[cfg(feature = "testing")]
         crate::storage::compact::runner::f2cv_op::CLAIM_ROUTE_VISITS.with(|c| {
@@ -349,12 +349,8 @@ pub unsafe fn sift_f2v_settle_log_after(
 ) {
     unsafe {
         let mut after: CSiftPartitionEntry = FromZeros::new_zeroed();
-        if crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(
-            rel,
-            (*e).part_id,
-            (*e).key_lo.as_ptr(),
-            (&raw mut after).cast(),
-        ) {
+        if crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(rel, (*e).part_id, Some(&(*e).key_lo), &mut after)
+        {
             let (mut bytes, mut images) = (0, 0);
             sift_f2v_wal_usage(&mut bytes, &mut images);
             let merged = l0_before.wrapping_sub(l0_bytes_rs(rel, &after));

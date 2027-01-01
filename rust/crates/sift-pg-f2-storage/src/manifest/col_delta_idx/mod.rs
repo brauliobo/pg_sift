@@ -11,11 +11,11 @@ use crate::f2::manifest::col_delta_types::{
 };
 pub(super) use crate::f2::manifest::common::SIFT_CD_ATT_TID_REMAP;
 use crate::f2::manifest::common::SIFT_CDENT_FLAG_TAG_BYTE;
-use crate::f2::storage::common::sift_f2_str_cmp;
+
 use crate::f2::storage::compact::vacuum_vm::{sift_vm_dirty_overlaps, sift_vm_dirty_overlaps_bloom};
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
-use core::ptr;
+use core::ffi::c_int;
+
 pub(super) use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 pub(super) const SIFT_CD_REMAP_HASH_MIN: c_int = 16;
 pub use crate::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
@@ -55,115 +55,92 @@ pub struct CSiftCdRemapMap {
     pub ngrans: c_int,
     pub grans: *mut CSiftCdSummary,
 }
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CSiftVariantExcSummary {
-    pub granule: u32,
-    pub col: u16,
-    pub class_flags: u16,
-    pub n_entries: u32,
-    pub pad2: u32,
-}
-pub(super) use crate::manifest::fm::{
-    sift_r3_cd_ops_visible_try, sift_r3_cdi_group_cb_try, sift_r3_cdi_load_leaves_try,
-};
+pub use sift_pg_table::types::CVariantExcSummary as CSiftVariantExcSummary;
+sift_pg_base::from_zeros!(CSiftCdSummary, CSiftCdRemapMap);
 pub use sift_pg_table::types::SiftCdGroupCellFn;
 #[inline]
 fn patch_cell_cmp(a: &CSiftColDeltaPatch, b: &CSiftColDeltaPatch) -> Ordering {
     a.attnum.cmp(&b.attnum).then_with(|| a.row_ordinal.cmp(&b.row_ordinal))
 }
-pub unsafe fn patch_next(it: &mut CSiftColDeltaPatchIter) -> *const CSiftColDeltaPatch {
+pub unsafe fn patch_next<'a>(it: &mut CSiftColDeltaPatchIter) -> Option<&'a CSiftColDeltaPatch> {
+    unsafe { next_run(it).first() }
+}
+pub(super) unsafe fn next_run<'a>(it: &mut CSiftColDeltaPatchIter) -> &'a [CSiftColDeltaPatch] {
     unsafe {
         if it.n == 1 {
-            if it.at[0] == it.end[0] {
-                return ptr::null();
+            let start = it.at[0];
+            if start == it.end[0] {
+                return &[];
             }
-            let p = it.at[0];
-            it.at[0] = p.add(1);
-            return p;
+            it.at[0] = start.add(1);
+            return sift_pg_base::guard::opt_slice(start, it.end[0].offset_from(start) as usize);
         }
-        let mut best: *const CSiftColDeltaPatch = ptr::null();
+        let Some(best) = (0..it.n as usize)
+            .filter(|&i| it.at[i] != it.end[i])
+            .map(|i| &*it.at[i])
+            .min_by(|a, b| patch_cell_cmp(a, b))
+        else {
+            return &[];
+        };
         for i in 0..it.n as usize {
-            if it.at[i] != it.end[i] && (best.is_null() || patch_cell_cmp(&*it.at[i], &*best) == Ordering::Less) {
-                best = it.at[i];
+            if it.at[i] != it.end[i] && patch_cell_cmp(&*it.at[i], best) == Ordering::Equal {
+                it.at[i] = it.at[i].add(1);
             }
         }
-        if !best.is_null() {
-            let best_ref = &*best;
-            for i in 0..it.n as usize {
-                if it.at[i] != it.end[i] && patch_cell_cmp(&*it.at[i], best_ref) == Ordering::Equal {
-                    it.at[i] = it.at[i].add(1);
-                }
-            }
-        }
-        best
+        core::slice::from_ref(best)
     }
 }
 /* ---- records ---- */
-pub(crate) unsafe fn sift_cdi_time_flags(time_cols: *const c_int, leaf: *const i16, nleaf: c_int) -> u8 {
-    unsafe {
-        let (t0, t1) = (*time_cols, *time_cols.add(1));
-        let mut flags = 0u8;
-        for i in 0..nleaf.max(0) as usize {
-            let lf = c_int::from(*leaf.add(i)) + 1;
-            if t0 == lf {
-                flags |= SIFT_CDENT_FLAG_HAS_TIME0;
-            }
-            if t1 == lf {
-                flags |= SIFT_CDENT_FLAG_HAS_TIME1;
-            }
-        }
-        flags
-    }
-}
-
-pub(crate) unsafe fn sift_cdi_prepare(
-    cols: *mut CSiftColDeltaCol,
+use super::col_delta_diff::{CSiftF2LeafDiff, ShredCells};
+pub(crate) fn sift_cdi_prepare(
+    cols: &mut [CSiftColDeltaCol; SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR],
     flags_out: &mut u8,
     subxid: bool,
-    time_flags: u8,
+    time_cols: &[c_int],
     new_tid: u64,
-    kinds: *const u32,
-    leaf: *const i16,
-    cell: *const CSiftCell,
-    key_absent: *const bool,
-    group_replace: *const bool,
-    nleaf: c_int,
+    kinds: &[i32],
+    leaves: &CSiftF2LeafDiff,
+    key_absent: &[bool],
 ) -> c_int {
-    unsafe {
-        if nleaf < 0 || (nleaf as usize) + 1 > SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR {
-            return 0;
+    let nleaf = leaves.nchanged;
+    if nleaf < 0 || (nleaf as usize) + 1 > SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR {
+        return 0;
+    }
+    let mut flags = SIFT_CDENT_FLAG_LEAF_ADDR | if subxid { SIFT_CDENT_FLAG_SUBXID } else { 0 };
+    let mut n = 0usize;
+    let tid_cell = CSiftCell { i: new_tid as i64, ..CSiftCell::default() };
+    cols[n] = CSiftColDeltaCol {
+        attnum: SIFT_CD_ATT_TID_REMAP,
+        kind: SIFT_CELL_INT,
+        cell: tid_cell,
+        key_absent: false,
+        group_replace: false,
+    };
+    n += 1;
+    for i in 0..nleaf as usize {
+        let gr = leaves.group_replace[i];
+        let (lf, c) = (leaves.leaf[i], leaves.cell[i]);
+        if time_cols[0] == i32::from(lf) + 1 {
+            flags |= SIFT_CDENT_FLAG_HAS_TIME0;
         }
-        let mut flags = SIFT_CDENT_FLAG_LEAF_ADDR | time_flags | if subxid { SIFT_CDENT_FLAG_SUBXID } else { 0 };
-        let mut n = 0usize;
-        let tid_cell = CSiftCell { i: new_tid as i64, ..CSiftCell::default() };
-        *cols.add(n) = CSiftColDeltaCol {
-            attnum: SIFT_CD_ATT_TID_REMAP,
-            kind: SIFT_CELL_INT,
-            cell: tid_cell,
-            key_absent: false,
-            group_replace: false,
+        if time_cols[1] == i32::from(lf) + 1 {
+            flags |= SIFT_CDENT_FLAG_HAS_TIME1;
+        }
+        let ka = !gr && key_absent[i];
+        cols[n] = CSiftColDeltaCol {
+            attnum: lf + 1,
+            kind: if gr { SIFT_CELL_STR } else { kinds[lf as usize] as u32 },
+            cell: c,
+            key_absent: ka,
+            group_replace: gr,
         };
         n += 1;
-        for i in 0..nleaf as usize {
-            let gr = !group_replace.is_null() && *group_replace.add(i);
-            let (lf, c) = (*leaf.add(i), *cell.add(i));
-            let ka = !gr && !key_absent.is_null() && *key_absent.add(i);
-            *cols.add(n) = CSiftColDeltaCol {
-                attnum: lf + 1,
-                kind: if gr { SIFT_CELL_STR } else { *kinds.add(lf as usize) },
-                cell: c,
-                key_absent: ka,
-                group_replace: gr,
-            };
-            n += 1;
-            if !gr && c.tag != 0 {
-                flags |= SIFT_CDENT_FLAG_TAG_BYTE;
-            }
+        if !gr && c.tag != 0 {
+            flags |= SIFT_CDENT_FLAG_TAG_BYTE;
         }
-        *flags_out = flags;
-        n as i32
     }
+    *flags_out = flags;
+    n as i32
 }
 fn put_bytes(dst: &mut &mut [u8], bytes: &[u8]) -> Option<()> {
     dst.split_off_mut(..bytes.len())?.copy_from_slice(bytes);
@@ -199,20 +176,21 @@ pub(crate) unsafe fn sift_cdi_encode_group(
     kinds: &[u32],
     parent: &[i16],
     attno: c_int,
-    newc: &[CSiftCell],
-    newe: &[*mut CSiftCell],
+    row: &ShredCells<'_>,
 ) -> Option<usize> {
     unsafe {
         let cap = dst.len();
         let (header, mut tail) = dst.split_first_chunk_mut::<2>()?;
         let mut nleaves = 0u16;
         let fields = cols.iter().zip(kinds).zip(parent);
-        for (c, (((col, &kind), &pcol), (cell, &elements))) in fields.zip(newc.iter().zip(newe)).enumerate() {
+        for (c, (((col, &kind), &pcol), (cell, &elements))) in
+            fields.zip(row.cells.iter().zip(row.elements)).enumerate()
+        {
             if c_int::from(col.attno) != attno {
                 continue;
             }
             let cells = if pcol >= 0 {
-                let pc = newc.get(pcol as usize)?;
+                let pc = row.cells.get(pcol as usize)?;
                 let count = if pc.isnull { 0 } else { pc.i as u32 };
                 sift_pg_base::guard::opt_slice(elements, count as usize)
             } else {
@@ -259,10 +237,11 @@ fn decode_group_cell(src: &mut &[u8], kind: u32) -> Option<CSiftCell> {
 fn group_payload(patch: &CSiftColDeltaPatch) -> &[u8] {
     unsafe { sift_pg_base::guard::opt_slice(patch.val_bits as usize as *const u8, patch.vlen as usize) }
 }
-fn walk_group(
-    mut src: &[u8],
+pub fn sift_rs_cdi_walk_group(
+    patch: &CSiftColDeltaPatch,
     mut visit: impl FnMut(u16, u32, bool, u32, u32, Option<&CSiftCell>) -> Result<(), sift_host::SiftError>,
 ) -> Result<(), sift_host::SiftError> {
+    let mut src = group_payload(patch);
     let Some(header) = take_group_bytes(&mut src) else {
         return Ok(());
     };
@@ -284,25 +263,4 @@ fn walk_group(
         }
     }
     Ok(())
-}
-pub unsafe fn sift_rs_cdi_walk_group(
-    p: &CSiftColDeltaPatch,
-    fn_ptr: SiftCdGroupCellFn,
-    ctx: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let payload = group_payload(p);
-        walk_group(payload, |leaf, kind, is_elem, j, count, cell| {
-            sift_r3_cdi_group_cb_try(
-                fn_ptr,
-                leaf,
-                kind,
-                is_elem,
-                j,
-                count,
-                cell.map_or(ptr::null(), ptr::from_ref),
-                ctx,
-            )
-        })
-    }
 }

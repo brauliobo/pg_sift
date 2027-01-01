@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::pg::mem::{alloc_typed_in, context_ptr};
 pub unsafe fn sift_rs_tid_hash_find<'a>(
     rel: &'a HostRel,
     part: PartViewRef<'_>,
@@ -127,15 +128,16 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
             let gnrows_all: Vec<u16> = gdir.iter().map(|gd| gd.nrows).collect();
             let rows: u64 = gnrows_all.iter().map(|&n| u64::from(n)).sum();
             if u64::from(ng) <= GRANULE_MASK + 1 && !uncached && sift_f2d_cache_room(rows * 8) {
-                let dcx = crate::f2::storage::part::sec_comp::create_mcxt(c"sift f2 tid directory")?;
-                let dir_ptr = pg_alloc(dcx.as_ref(), core::mem::size_of::<CTidDir>(), false).cast::<CTidDir>();
-                let entries = match sift_f2d_alloc_huge(dcx.as_ref(), (rows.max(1) as usize) * 8, false) {
-                    Ok(p) if !dir_ptr.is_null() => p.cast::<u64>(),
-                    _ => {
-                        sift_f2d_mcxt_delete(dcx);
-                        return Err(oom_err());
-                    }
-                };
+                let dcx = sift_f2d_mcxt_create(None, c"sift f2 tid directory")?.into_raw();
+                let dir_ptr = alloc_typed_in::<CTidDir>(context_ptr(dcx.as_ref()), 1, false);
+                let (dir_ptr, entries) =
+                    match (dir_ptr, sift_f2d_alloc_huge(dcx.as_ref(), (rows.max(1) as usize) * 8, false)) {
+                        (Ok(dir), Ok(p)) => (dir, p.into_raw().cast::<u64>()),
+                        _ => {
+                            sift_f2d_mcxt_delete(dcx);
+                            return Err(oom_err());
+                        }
+                    };
                 let scratch = match sift_f2d_mcxt_create(None, c"sift f2 tid directory scratch") {
                     Ok(cx) => cx.into_raw(),
                     Err(e) => {

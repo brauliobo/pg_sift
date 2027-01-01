@@ -316,8 +316,47 @@ mod scan_types;
 #[cfg(feature = "host-pg")]
 pub use scan_types::*;
 
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) fn input_ptr<T, U>(input: *const T) -> *mut U {
-    input.cast::<U>().cast_mut()
+use core::ops::{Deref, DerefMut};
+use sift_host::SiftError;
+/// An owned allocation of the memory context that was current when it was made.
+#[derive(Debug)]
+pub struct HostBytes(sift_pg_base::pg::PgSlice<'static, u8>);
+impl HostBytes {
+    #[cfg(feature = "host-pg")]
+    pub(crate) fn huge_zeroed(len: usize) -> Result<Self, SiftError> {
+        unsafe {
+            let cx = sift_pg_base::pg::mcxt_current();
+            let bytes = crate::storage::root::stor::hooks::sift_f2d_alloc_huge(cx.as_ref(), len, true)?;
+            let raw = core::ptr::slice_from_raw_parts_mut(bytes.into_raw().cast::<u8>(), len);
+            Ok(Self(sift_pg_base::pg::PgSlice::from_raw(raw).ok_or_else(crate::storage::common::oom_err)?))
+        }
+    }
+    pub fn zeroed(len: usize) -> Result<Self, SiftError> {
+        let ptr = sift_pg_base::pg::mem::alloc_typed::<u8>(len, true)?;
+        unsafe { sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(ptr, len)) }
+            .map(Self)
+            .ok_or_else(|| SiftError::invariant("null host allocation"))
+    }
+    pub fn copy(bytes: &[u8]) -> Result<Self, SiftError> {
+        let mut buf = Self::zeroed(bytes.len())?;
+        buf.copy_from_slice(bytes);
+        Ok(buf)
+    }
+    pub unsafe fn into_slice<'a>(self) -> sift_pg_base::pg::PgSlice<'a, u8> {
+        self.0
+    }
+    pub unsafe fn leak<'a>(self) -> &'a mut [u8] {
+        self.0.leak()
+    }
+}
+impl Deref for HostBytes {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+impl DerefMut for HostBytes {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        &mut self.0
+    }
 }

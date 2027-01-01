@@ -21,6 +21,7 @@ use sift_pg_agg_exec::f2_proj::{CSiftProjPred, CSiftProjSpec, sift_agg_proj_pick
 use sift_pg_agg_plan::plan::abi::unnest::{BOOLEAN_EQUAL_OPERATOR, PARAM_EXTERN};
 use sift_pg_agg_plan::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_f2_storage::storage::leaf;
 #[inline]
 pub(super) unsafe fn rel_descr(rel: &HostRel) -> Result<*const c_void, SiftError> {
@@ -78,8 +79,8 @@ unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const 
         let (opno, collid, l, r, fl, synth_bool) = if cv.kind == 5 && cv.typid == BOOLOID {
             (BOOLEAN_EQUAL_OPERATOR, 0u32, clause.cast_const(), ptr::null(), 0, true)
         } else if cv.kind == 1 && pg_list_len(cv.args.cast::<sift_abi::PgList>().as_ref()) == 2 {
-            let mut l0 = pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 0).cast_const();
-            let mut r0 = pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 1).cast_const();
+            let mut l0 = pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr().cast_const();
+            let mut r0 = pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr().cast_const();
             let mut op = cv.opno;
             let lv = ps_node(l0, false);
             let rv = ps_node(r0, false);
@@ -92,8 +93,8 @@ unsafe fn qual_key_of(ctx: &SortPlanCtx<'_>, ri: *mut c_void, att_first: *const 
             (
                 cv.opno,
                 cv.collid,
-                pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 0).cast_const(),
-                pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 1).cast_const(),
+                pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr().cast_const(),
+                pg_list_nth(cv.args.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr().cast_const(),
                 SK_SEARCHARRAY,
                 false,
             )

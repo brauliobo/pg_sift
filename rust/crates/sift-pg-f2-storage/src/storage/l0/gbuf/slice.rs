@@ -3,12 +3,11 @@ use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::common::{corrupt_err, maxalign_u64};
 use crate::f2::storage::granule::part::CLazyGranule;
 use crate::f2::storage::granule::part::read_exports::sift_r3_lazy_granule_load;
-use crate::f2::storage::l0::del::delete::sift_r3_del_part_section;
 use crate::f2::storage::l0::gbuf::{
     CByteRange, CSiftF2GranuleBuf, SEC_GRANULES, SIFT_GBUF_SLICE_BATCH_BYTES, SIFT_IOS_MAINT_SEQ, SIFT_IOS_SELECTIVE,
     SIFT_PAGE_PAYLOAD,
 };
-use crate::storage::part::base::api::open_part;
+use crate::storage::part::base::api::sift_part_section;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
@@ -32,9 +31,6 @@ fn slice_prefix_len(base: u64, hdrlen: u32, data_len: u32) -> u32 {
     let rem_page = (SIFT_PAGE_PAYLOAD as u64) - ((base + hdrlen as u64 - 1) % (SIFT_PAGE_PAYLOAD as u64)) - 1;
     hdrlen + ((data_len - hdrlen) as u64).min(rem_page) as u32
 }
-fn alloc_in(cx: &sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    Ok(unsafe { sift_f2d_alloc_huge(Some(cx), bytes.max(1), zero)? }.cast())
-}
 fn read_slice_batch(
     rel: &HostRel,
     part: &CSiftPart,
@@ -44,13 +40,13 @@ fn read_slice_batch(
     unsafe {
         let cx = &*gb.cx.cast::<sift_abi::HostMemCtx>();
         let copy = uncached(part);
-        let reader = open_part(&copy)?;
+        let reader = sift_pg_col::host::types::OpenPart::borrow(&copy).map(crate::storage::abi::PartViewRef::from)?;
         let (prefix_len, gran_base) = (gb.prefix_len.get(), gb.gran_base.get());
         let rec = gb.rec.get().cast::<u8>();
         let (slices, maint) = (gb.chunk_slices.get(), gb.maint_io.get());
         if reqs.len() == 1 {
             let r = reqs[0];
-            let buf = alloc_in(cx, r.len as usize, false)?;
+            let buf = sift_f2d_alloc_huge(Some(cx), (r.len as usize).max(1), false)?.into_raw().cast::<u8>();
             let have = if r.off < prefix_len { r.len.min(prefix_len - r.off) } else { 0 };
             if have > 0 {
                 sift_pg_base::guard::copy_opt(rec.add(r.off as usize), buf, have as usize);
@@ -93,7 +89,7 @@ fn read_slice_batch(
         let mut stage = ptr::null_mut();
         let mut total_read = 0u64;
         if !ranges.is_empty() {
-            stage = alloc_in(cx, stage_len as usize, false)?;
+            stage = sift_f2d_alloc_huge(Some(cx), (stage_len as usize).max(1), false)?.into_raw().cast::<u8>();
             let mode = if maint { SIFT_IOS_MAINT_SEQ } else { SIFT_IOS_SELECTIVE };
             reader.read_ranges(rel, &ranges, sift_pg_base::guard::opt_slice_mut(stage, stage_len as usize), mode)?;
             total_read = read_bytes;
@@ -102,7 +98,7 @@ fn read_slice_batch(
             if have[i] == 0 {
                 *slices.add(r.chunk) = stage.add(dst_off[i] as usize).cast::<c_char>();
             } else {
-                let buf = alloc_in(cx, r.len as usize, false)?;
+                let buf = sift_f2d_alloc_huge(Some(cx), (r.len as usize).max(1), false)?.into_raw().cast::<u8>();
                 sift_pg_base::guard::copy_opt(rec.add(r.off as usize), buf, have[i] as usize);
                 if have[i] < r.len {
                     sift_pg_base::guard::copy_opt(
@@ -212,19 +208,14 @@ pub(crate) unsafe fn sift_f2_gbuf_init_sliced(
     unsafe {
         let part = (*gb.pin).part_ptr();
         let part_ref = &*part.cast::<sift_pg_col::host::types::CSiftPart>();
-        let gs = sift_r3_del_part_section(part_ref, SEC_GRANULES);
+        let gs = sift_part_section(part_ref, SEC_GRANULES).as_ref();
         let ncols = u32::from(part_ref.hdr().ncols);
         let nchunks = ncols + 1;
         let hdrlen = 16u32 + nchunks * (core::mem::size_of::<CChunkRef>() as u32);
         let gd = &raw const gb.gdesc;
         let (data_off, data_len) = ((*gd).data_off, (*gd).data_len);
-        let (gs_off, gs_len) = if gs.is_null() {
-            (0, 0)
-        } else {
-            let s = &*gs.cast::<sift_pg_col::host::types::CSecDirEntry>();
-            (s.off, s.len)
-        };
-        if gs.is_null() || data_off + data_len as u64 > gs_len || hdrlen > data_len {
+        let (gs_off, gs_len) = gs.map_or((0, 0), |s| (s.off, s.len));
+        if gs.is_none() || data_off + data_len as u64 > gs_len || hdrlen > data_len {
             let gid = gb.granule_id;
             return Err(corrupt_err(format!("Granule {gid} of the part is outside its section.")));
         }
@@ -232,11 +223,16 @@ pub(crate) unsafe fn sift_f2_gbuf_init_sliced(
         let (remote, wide) = (part_ref.remote.cast_const(), part_ref.wide.cast_const());
         let prefix = if remote.is_null() && wide.is_null() { slice_prefix_len(base, hdrlen, data_len) } else { hdrlen };
         let cx = &*gb.cx.cast::<sift_abi::HostMemCtx>();
-        let hdr_buf = alloc_in(cx, prefix as usize, false)?;
+        let hdr_buf = sift_f2d_alloc_huge(Some(cx), (prefix as usize).max(1), false)?.into_raw().cast::<u8>();
         let header = sift_pg_base::guard::opt_slice_mut(hdr_buf, prefix as usize);
-        open_part(&uncached(part_ref))?.read_bytes(rel, base, header)?;
+        sift_pg_col::host::types::OpenPart::borrow(&uncached(part_ref))
+            .map(crate::storage::abi::PartViewRef::from)?
+            .read_bytes(rel, base, header)?;
         let chunk_slices =
-            alloc_in(cx, (nchunks as usize) * core::mem::size_of::<*mut c_char>(), true)?.cast::<*mut c_char>();
+            sift_f2d_alloc_huge(Some(cx), ((nchunks as usize) * core::mem::size_of::<*mut c_char>()).max(1), true)?
+                .into_raw()
+                .cast::<u8>()
+                .cast::<*mut c_char>();
         let mut view = crate::storage::granule::core::open_part_prefix(
             sift_pg_col::host::types::PartReader::borrow(rel, part.cast())?,
             header,

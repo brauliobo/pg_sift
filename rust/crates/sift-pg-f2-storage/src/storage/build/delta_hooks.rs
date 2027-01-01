@@ -228,8 +228,8 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
             &src,
             &sorted,
             freeze,
-            spec.preagg_decl,
-            kll.as_deref_mut().map_or(ptr::null_mut(), |b| ptr::from_mut(b).cast()),
+            spec.preagg_decl.cast::<sift_pg_col::host::types::SiftPreaggDecl>().as_ref(),
+            kll.as_deref_mut(),
             &mut ngranules,
             &mut writer_bytes,
             &mut *ptr::from_mut(out_desc).cast(),
@@ -253,7 +253,8 @@ pub unsafe fn sift_f2d_compact_join_scratch_try(
                     &*ptr::from_ref(at[i]).cast(),
                     &grows,
                     &mut 0,
-                )?;
+                )?
+                .into_raw();
             }
             dvin.push(CDvJoinIn { dv, ngranules: ng, _pad: 0 });
         }

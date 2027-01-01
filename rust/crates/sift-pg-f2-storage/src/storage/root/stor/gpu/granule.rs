@@ -32,7 +32,11 @@ pub unsafe fn sift_r3_gpu_load_granule_view(
         let mut lg = <CLazyGranule as sift_pg_base::zero::FromZeros>::new_zeroed();
         let mut gd = <crate::f2::storage::abi::base::CGranuleDesc as sift_pg_base::zero::FromZeros>::new_zeroed();
         let st = sift_pg_base::guard::run_ffi(err, || {
-            gd = part_read_gdesc(rel, crate::f2::storage::part::base::api::open_part(part)?, gl)?;
+            gd = part_read_gdesc(
+                rel,
+                sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?,
+                gl,
+            )?;
             Ok(())
         });
         if st != SiftStatus::Ok {

@@ -108,7 +108,8 @@ pub unsafe fn sift_r3_bs_manifest_commit_many_try(
     edits: *const CManifestEdit,
     nedits: c_int,
 ) -> Result<(), SiftError> {
-    commit_many_inner(index, edits.cast(), nedits).map(|_| ())
+    commit_many_inner(index, unsafe { sift_pg_base::guard::opt_slice(edits.cast(), nedits.max(0) as usize) })
+        .map(|_| ())
 }
 pub unsafe fn sift_r3_bs_shred_reset_keys_try(index: &HostRel) -> Result<(), SiftError> {
     Ok(guard(|| unsafe { sift_bl_shred_reset_keys(index.as_ptr()) })?)

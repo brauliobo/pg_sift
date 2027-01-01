@@ -4,7 +4,7 @@ use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::bytes::ByteReader;
-use sift_f2_preagg::compact::{rollup_elidable, unpack_cell};
+use sift_f2_preagg::compact::unpack_cell;
 use sift_f2_preagg::wire::{
     PreaggCubeDesc, PreaggMeasure, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT,
     SIFT_PCUBE_ROLLUP_ELIDED,
@@ -13,15 +13,8 @@ const WIRE_LEGACY_V2: u32 = 1;
 const WIRE_COMPACT: u32 = 3;
 const WIRE_SOA: u32 = 4;
 use core::cmp::Ordering;
+pub use sift_f2_preagg::compact::rollup_elidable as sift_preagg_rollup_elidable;
 use sift_f2_preagg::rollup_elide::{children_by_group, elide_rollup_cells, group_end, project_child, projected_cmp};
-pub unsafe fn sift_preagg_rollup_elidable(full: *const SiftPreaggCubeDesc, cd: *const SiftPreaggCubeDesc) -> bool {
-    unsafe {
-        let (Some(f), Some(c)) = (full.as_ref(), cd.as_ref()) else {
-            return false;
-        };
-        rollup_elidable(f, c)
-    }
-}
 fn part_buf_bytes(b: &SiftPartBuf) -> &[u8] {
     unsafe { crate::guard::opt_slice(b.data, b.len as usize) }
 }
@@ -92,59 +85,39 @@ pub unsafe fn sift_preagg_rollup_elide(
         true
     }
 }
-pub unsafe fn sift_preagg_rollup_fill(
-    cd: *const SiftPreaggCubeDesc,
-    full: *const u8,
-    nfull: u32,
-    stored: *const u8,
-    nstored: u32,
-    out: *mut u8,
-) -> u32 {
-    unsafe {
-        let Some(c) = cd.as_ref() else {
-            return u32::MAX;
+pub fn sift_preagg_rollup_fill(c: &SiftPreaggCubeDesc, full_s: &[u8], stored_s: &[u8], out_s: &mut [u8]) -> u32 {
+    let csize = c.cell_size();
+    let (ndims, nf, ns) = (usize::from(c.ndims), full_s.len() / csize, stored_s.len() / csize);
+    let idx = children_by_group(full_s, nf, csize, ndims);
+    let (mut n, mut at, mut j) = (0usize, 0usize, 0usize);
+    while at != nf || j != ns {
+        let end = if at < nf { group_end(full_s, csize, ndims, &idx, at) } else { at };
+        let child = (at < nf).then(|| &full_s[idx[at] * csize..(idx[at] + 1) * csize]);
+        let cmp = match child {
+            None => Ordering::Greater,
+            Some(ch) if j == ns => {
+                let _ = ch;
+                Ordering::Less
+            }
+            Some(ch) => projected_cmp(ch, &stored_s[j * csize..(j + 1) * csize], ndims),
         };
-        let csize = c.cell_size();
-        let (ndims, nf, ns) = (usize::from(c.ndims), nfull as usize, nstored as usize);
-        let full_s = if nf == 0 || full.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(full, nf * csize) };
-        let stored_s =
-            if ns == 0 || stored.is_null() { &[][..] } else { sift_pg_base::guard::opt_slice(stored, ns * csize) };
-        let out_cap = (nf + ns) * csize;
-        if out_cap > 0 && out.is_null() {
+        let dst = &mut out_s[n * csize..(n + 1) * csize];
+        if cmp != Ordering::Less {
+            dst.copy_from_slice(&stored_s[j * csize..(j + 1) * csize]);
+            j += 1;
+        } else if end - at == 1 {
+            if let Some(ch) = child {
+                project_child(ch, ndims, dst);
+            }
+        } else {
             return u32::MAX;
         }
-        let out_s = if out_cap == 0 { &mut [][..] } else { sift_pg_base::guard::opt_slice_mut(out, out_cap) };
-        let idx = children_by_group(full_s, nf, csize, ndims);
-        let (mut n, mut at, mut j) = (0usize, 0usize, 0usize);
-        while at != nf || j != ns {
-            let end = if at < nf { group_end(full_s, csize, ndims, &idx, at) } else { at };
-            let child = (at < nf).then(|| &full_s[idx[at] * csize..(idx[at] + 1) * csize]);
-            let cmp = match child {
-                None => Ordering::Greater,
-                Some(ch) if j == ns => {
-                    let _ = ch;
-                    Ordering::Less
-                }
-                Some(ch) => projected_cmp(ch, &stored_s[j * csize..(j + 1) * csize], ndims),
-            };
-            let dst = &mut out_s[n * csize..(n + 1) * csize];
-            if cmp != Ordering::Less {
-                dst.copy_from_slice(&stored_s[j * csize..(j + 1) * csize]);
-                j += 1;
-            } else if end - at == 1 {
-                if let Some(ch) = child {
-                    project_child(ch, ndims, dst);
-                }
-            } else {
-                return u32::MAX;
-            }
-            n += 1;
-            if cmp != Ordering::Greater {
-                at = end;
-            }
+        n += 1;
+        if cmp != Ordering::Greater {
+            at = end;
         }
-        n as u32
     }
+    n as u32
 }
 fn encode_measure_aos(m: &PreaggMeasure, out: &mut Vec<u8>) {
     out.extend_from_slice(&m.count_nonnull.to_le_bytes());
@@ -331,8 +304,8 @@ pub unsafe fn sift_preagg_sec_gran_cells(
         if nfull > 0 {
             let cap = ((nfull as usize) + (*ncells_ref as usize)) * csize;
             let mut filled = vec![0u8; cap];
-            let stored_ptr = cells_buf.data.add(base as usize);
-            let n = sift_preagg_rollup_fill(cd, full.data, nfull, stored_ptr, *ncells_ref, filled.as_mut_ptr());
+            let stored = &part_buf_bytes(cells_buf)[base as usize..];
+            let n = sift_preagg_rollup_fill(cd, part_buf_bytes(&full), stored, &mut filled);
             part_buf_free(&mut full);
             if n == u32::MAX {
                 return false;

@@ -103,7 +103,7 @@ unsafe fn qual_pred_safe(pb: &CPartBind, o: &GranuleOffer<'_>, qr: &CSiftPreaggQ
         if !qr.may_raise {
             return Ok(true);
         }
-        if o.gd().is_none() || o.part().is_null() {
+        if o.gd().is_none() || o.record().part.is_null() {
             return Ok(false);
         }
         let col = if qr.attno <= 0 { -1 } else { sift_agg_preagg_qual_col(pb, o, qr)? };
@@ -114,12 +114,16 @@ unsafe fn qual_pred_safe(pb: &CPartBind, o: &GranuleOffer<'_>, qr: &CSiftPreaggQ
         if phys < 0 || sift_f2_exc_has(pb.exc.cast(), pb.nexc, o.g(), phys) {
             return Ok(false);
         }
-        let Some(section) = sift_pg_f2_storage::storage::abi::PartViewRef::from_ptr(o.part())
+        let Some(section) = sift_pg_col::host::types::OpenPart::borrow(o.record().part)
+            .ok()
+            .map(sift_pg_f2_storage::storage::abi::PartViewRef::from)
             .and_then(crate::abi_readers::zone_section)
         else {
             return Ok(false);
         };
-        let Some(zv) = crate::abi_readers::read_zone_at(&*o.rel(), section, phys, o.g())? else { return Ok(false) };
+        let Some(zv) = crate::abi_readers::read_zone_at(&*o.record().rel, section, phys, o.g())? else {
+            return Ok(false);
+        };
         if (zv.flags & SIFT_ZONE_NONE) != 0 {
             return Ok(true);
         }

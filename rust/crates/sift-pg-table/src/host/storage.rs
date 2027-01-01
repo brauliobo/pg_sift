@@ -27,25 +27,21 @@ rs_unsafe fn sift_cdi_locate_published(
     tail: *mut CSiftPartTailView,
     range: *const c_void,
 ) -> bool;
-rs_unsafe fn sift_defaults_add(d: *mut CSchemaDefaults, v: *const CDefaultVal) -> c_int;
-rs_unsafe fn sift_defaults_add_dropped(d: *mut CSchemaDefaults, attnum: i16) -> c_int;
+rs_unsafe fn sift_defaults_add(d: &mut CSchemaDefaults, v: &CDefaultVal) -> c_int;
+rs_unsafe fn sift_defaults_add_dropped(d: &mut CSchemaDefaults, attnum: i16) -> c_int;
 rs_unsafe fn sift_defaults_check(
-    part: *const CSchemaDefaults,
-    catalog: *const CSchemaDefaults,
-    bad_attnum: *mut i16,
+    part: &CSchemaDefaults,
+    catalog: &CSchemaDefaults,
+    bad_attnum: &mut i16,
 ) -> c_int;
 c_unsafe fn sift_defaults_decode(
     buf: *const u8,
     len: u64,
     out: *mut *mut CSchemaDefaults,
 ) -> c_int;
-rs_unsafe fn sift_defaults_encode(
-    d: *mut CSchemaDefaults,
-    out: *mut *mut u8,
-    len: *mut u64,
-) -> c_int;
+rs_unsafe fn sift_defaults_encode(d: &mut CSchemaDefaults) -> Result<sift_pg_base::pg::PgSlice<'static,u8>, c_int>;
 c_unsafe fn sift_defaults_free(d: *mut CSchemaDefaults);
-rs_safe fn sift_defaults_new() -> *mut CSchemaDefaults;
+rs_safe fn sift_defaults_new() -> Option<sift_pg_base::pg::PgBox<'static, CSchemaDefaults>>;
 c_safe fn sift_defaults_status_text(st: c_int) -> *const c_char;
 rs_unsafe fn sift_f2_exc_blocks_pred(rel: &HostRel, pin: *mut sift_abi::handles::SiftF2PartPin, part: *const sift_pg_col::host::types::CSiftPart, def: *const CColDef, pred: *const CColPred, ex: *const CVariantExcSummary, nex: c_int, g: u32, col: c_int) -> bool;
 rs_unsafe fn sift_f2_forget_file(p_0: &HostRel);
@@ -63,7 +59,7 @@ c_unsafe fn sift_f2_key_set(p_0: *mut HostRel, p_1: *const sift_abi::handles::Si
 c_unsafe fn sift_f2_l0_bounds_wanted(tv: *const sift_abi::handles::SiftPartTailView, keys: *const CF2KeySet, win: *const CF2TimeWin, key_sig: u32) -> bool;
 c_unsafe fn sift_f2_part_overlaps(d: *const sift_pg_base::abi::CSiftPartDesc, ks: *const CF2KeySet) -> bool;
 c_unsafe fn sift_f2_rel_invalidate(relid: u32);
-rs_unsafe fn sift_f2_store_cached(relid: u32) -> *mut CSiftF2Store;
+rs_unsafe fn sift_f2_store_cached(relid: u32) -> Option<sift_pg_base::pg::borrow::PgRef<'static, CSiftF2Store>>;
 c_unsafe fn sift_f2_store_cut(s: *const SiftF2Store) -> CCompactCut;
 rs_unsafe fn sift_f2_store_morsel_stream(s: *mut SiftStoreScan, lookup: *mut c_void, arg: *mut c_void);
 rs_unsafe fn sift_f2_store_pack_row(
@@ -152,7 +148,7 @@ rs_safe fn exc_payload_one(
     v: &CGranuleView,
     col: c_int,
     row: c_int,
-) -> Result<(*const c_char, u32), sift_host::SiftError>;
+) -> Result<Option<&[u8]>, sift_host::SiftError>;
 rs_unsafe fn sift_rs_granule_frame_f8(v: &CGranuleView, col: c_int, frame: u32, out: &mut [f64]) -> Result<(), sift_host::SiftError>;
 rs_unsafe fn sift_rs_granule_frame_ref(v: &CGranuleView, col: c_int, row: u16) -> Result<Option<sift_pg_col::host::types::CFrameRef>, sift_host::SiftError>;
 rs_unsafe fn sift_rs_granule_frame_str(v: &CGranuleView, col: c_int, frame: u32) -> Result<(*mut u32, *mut c_char, c_int), sift_host::SiftError>;
@@ -168,10 +164,10 @@ rs_unsafe fn sift_tier_pf_table_step(
     wanted: Option<unsafe extern "C" fn(*mut c_void, u32) -> bool>,
     wanted_arg: *mut c_void,
 );
-rs_unsafe fn sift_ttl_policy_of(rel: &HostRel, out: *mut CSiftTtlPolicy) -> bool;
+rs_unsafe fn sift_ttl_policy_of(rel: &HostRel, out: &mut CSiftTtlPolicy) -> bool;
 rs_unsafe fn sift_ttl_rearm_rocompat(rel: &HostRel) -> bool;
 c_unsafe fn sift_vis_deleted(xmax: u32, cmax: u32, snap: *const HostSnap) -> bool;
 rs_safe fn sift_vis_part_inserts_settled(d: &CPartDesc, snap_xmin: u64) -> bool;
 c_unsafe fn sift_vis_snap_xmin(snap: *const HostSnap) -> u64;
-rs_safe fn store_open_impl(rel: &HostRel) -> Result<*mut CSiftF2Store, sift_host::SiftError>;
+rs_safe fn store_open_impl(rel: &HostRel) -> Result<sift_pg_base::pg::borrow::PgRef<'_, CSiftF2Store>, sift_host::SiftError>;
 }

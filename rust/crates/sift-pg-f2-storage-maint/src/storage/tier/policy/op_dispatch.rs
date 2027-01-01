@@ -6,8 +6,7 @@ use crate::f2::storage::abi::structs::CSiftCompactCut;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
-use crate::f2::storage::tier::obj::SiftTierObjC;
-use crate::f2::storage::tier::upload::CTierObj;
+
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -19,6 +18,11 @@ pub(crate) struct CTierSrc {
     pub len: u64,
     pub read: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void)>,
     pub arg: *mut c_void,
+}
+impl From<crate::storage::tier::obj::SiftTierSrcC> for CTierSrc {
+    fn from(src: crate::storage::tier::obj::SiftTierSrcC) -> Self {
+        Self { len: src.len, read: src.read, arg: src.arg }
+    }
 }
 impl CTierSrc {
     pub(crate) const EMPTY: Self = Self { len: 0, read: None, arg: ptr::null_mut() };
@@ -45,21 +49,6 @@ pub(crate) unsafe extern "C" fn pf_slot_cb_cleanup(arg: *mut c_void) {
 }
 unsafe extern "C" {
     fn pg_strong_random(buf: *mut u8, len: usize) -> bool;
-}
-pub(crate) unsafe fn sift_r3_tier_obj_digest_try(
-    obj: &mut CTierObj,
-    crc: &mut u32,
-    sha: &mut [u8; 32],
-) -> Result<(), SiftError> {
-    unsafe {
-        pg_try(move || {
-            crate::f2::storage::tier::obj::sift_tier_obj_digest(
-                ptr::from_mut(obj).cast::<SiftTierObjC>(),
-                crc,
-                sha.as_mut_ptr(),
-            );
-        })
-    }
 }
 pub(crate) fn dispatch_tier_op(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
     unsafe {

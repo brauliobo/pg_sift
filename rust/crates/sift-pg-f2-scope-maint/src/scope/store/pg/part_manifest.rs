@@ -77,8 +77,10 @@ pub(crate) unsafe fn sift_pg_part_read_sec_bytes(
 pub(crate) unsafe fn sift_pg_part_blocks(
     part: &sift_pg_col::host::types::CSiftPart,
 ) -> Result<Vec<CSiftExtent>, sift_host::SiftError> {
-    let view = unsafe { sift_pg_f2_storage::storage::abi::PartViewRef::from_ptr(part) }
-        .ok_or_else(|| sift_host::SiftError::invariant("The part is not open."))?;
+    let view = unsafe {
+        sift_pg_col::host::types::OpenPart::borrow(part).ok().map(sift_pg_f2_storage::storage::abi::PartViewRef::from)
+    }
+    .ok_or_else(|| sift_host::SiftError::invariant("The part is not open."))?;
     Ok(view.blocks())
 }
 pub(crate) unsafe fn sift_pg_col_meta_tail_apply(

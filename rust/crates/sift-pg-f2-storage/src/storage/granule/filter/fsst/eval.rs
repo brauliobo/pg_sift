@@ -78,11 +78,9 @@ pub(super) unsafe fn key_exists_rows(c: &CChunk, out_mask: &mut [u64]) -> c_int 
             }
             validity_words(c, out_mask);
         } else {
-            let kp_ptr = chunk_keyp(c);
-            if kp_ptr.is_null() {
+            let Some(kp) = chunk_keyp(c) else {
                 return SIFT_CFILT_UNSUPPORTED;
-            }
-            let kp = &*kp_ptr;
+            };
             if kp.npresent == 0 {
                 return SIFT_CFILT_ALL_FALSE;
             }
@@ -250,22 +248,12 @@ pub(crate) unsafe fn granule_filter_ex_impl(
     }
 }
 pub unsafe fn sift_r3_granule_filter_compressed_live(
-    v: *const CGranuleView,
-    cp: *const CCfiltPred,
-    live: *const u64,
-    out_mask: *mut u64,
-    res_out: *mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let m = sift_cfstr_memo_active();
-        crate::guard::run_ffi(err, || {
-            let live_s = (!live.is_null()).then(|| sift_pg_base::guard::opt_slice(live, SIFT_CFILT_WORDS));
-            let mask_s = sift_pg_base::guard::opt_slice_mut(out_mask, SIFT_CFILT_WORDS);
-            *res_out = granule_filter_ex_impl(m.as_mut(), &*v, &*cp, live_s, mask_s, None, None)?;
-            Ok(())
-        })
-    }
+    v: &CGranuleView,
+    cp: &CCfiltPred,
+    live: Option<&[u64]>,
+    out: &mut [u64],
+) -> Result<c_int, sift_host::SiftError> {
+    unsafe { granule_filter_ex_impl(sift_cfstr_memo_active(), v, cp, live, out, None, None) }
 }
 pub unsafe extern "C" fn sift_cf_cc_filter_a(
     a: *mut CArena,
@@ -277,15 +265,15 @@ pub unsafe extern "C" fn sift_cf_cc_filter_a(
 ) -> bool {
     unsafe {
         let mut tag = 0u8;
-        let ok = run_in_arena(a, err, false, || {
-            sift_rs_cf_cc_filter_live(
-                (crate::host::bindings().runtime.sift_cc_rs_handle)(cc.as_ref()),
-                t.cast(),
-                ptr::null(),
-                dense,
-                &mut tag,
-                handled,
-            )
+        let ok = run_in_arena(&mut *a, &mut *err, false, || {
+            let handle = (crate::host::bindings().runtime.sift_cc_rs_handle)(cc.as_ref())
+                .ok_or_else(|| crate::storage::common::corrupt_data("null cfilt chunk"))?;
+            (tag, *handled) = sift_rs_cf_cc_filter_live(
+                handle,
+                t.cast::<crate::storage::codec::cfilt::types::SiftCfTest>().as_ref(),
+                sift_pg_base::guard::opt_slice_mut(dense, handle.filter_words()),
+            )?;
+            Ok(())
         });
         if ok {
             crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, *handled);
@@ -305,10 +293,10 @@ pub unsafe extern "C" fn sift_cfstr_bits_live_a(
     handled: *mut bool,
 ) -> bool {
     unsafe {
-        run_in_arena(a, err, false, || {
+        run_in_arena(&mut *a, &mut *err, false, || {
             sift_pg_base::guard::call_host(|eb| {
                 sift_r3_cfstr_bits_live_in(SiftR3CfstrBitsLiveInArgs {
-                    m,
+                    m: m.as_mut(),
                     cp,
                     c,
                     dense_live,
@@ -332,7 +320,7 @@ pub unsafe extern "C" fn sift_granule_filter_compressed_live_a(
     res: *mut c_int,
 ) -> bool {
     unsafe {
-        run_in_arena(a, err, false, || {
+        run_in_arena(&mut *a, &mut *err, false, || {
             let live_s = (!live.is_null()).then(|| sift_pg_base::guard::opt_slice(live, SIFT_CFILT_WORDS));
             let mask_s = sift_pg_base::guard::opt_slice_mut(out_mask, SIFT_CFILT_WORDS);
             *res = granule_filter_ex_impl(memo.as_mut(), &*v, &*cp, live_s, mask_s, None, None)?;

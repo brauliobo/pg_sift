@@ -67,7 +67,7 @@ pub unsafe fn sift_r3_bld_read_ended_try(
     held_out: &mut bool,
 ) -> Result<(), SiftError> {
     *held_out = if guard(|| unsafe { sift_tbl_is_table(heap.as_ptr()) })? {
-        guard(|| unsafe { sift_heap_probe_ended(heap, at.to_u64(), xmin, cmin, ptr::from_mut(del).cast()) })?
+        guard(|| unsafe { sift_heap_probe_ended(heap, at.to_u64(), xmin, cmin, &mut *ptr::from_mut(del).cast()) })?
     } else {
         unsafe { read_ended_heap(heap, at, xmin, cmin, del) }?
     };

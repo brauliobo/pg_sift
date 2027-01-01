@@ -65,7 +65,9 @@ pub(crate) fn read_zone_at(
     }))
 }
 pub(crate) unsafe fn residual_has_zones_sec(or: &GranuleOffer<'_>) -> bool {
-    unsafe { PartViewRef::from_ptr(or.part()) }.and_then(zone_section).is_some()
+    unsafe { sift_pg_col::host::types::OpenPart::borrow(or.record().part).ok().map(PartViewRef::from) }
+        .and_then(zone_section)
+        .is_some()
 }
 #[inline]
 pub(crate) fn plain_aggregate(s: &CSiftAggSpec) -> bool {

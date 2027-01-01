@@ -76,8 +76,8 @@ impl RowFilter<'_> {
         deletes: Option<sift_pg_f2_storage::storage::abi::Deletes<'_>>,
     ) -> Result<bool, SiftError> {
         let (input, (wanted, columns), scratch) = (&self.input, self.columns, self.scratch.as_ptr());
-        let stored = stored.map_or(ptr::null(), |d| d.as_ptr()).cast();
-        let deletes = deletes.map_or(ptr::null(), |d| d.as_ptr()).cast();
+        let stored = stored.map_or(ptr::null(), |d| core::ptr::from_ref(d.as_raw())).cast();
+        let deletes = deletes.map_or(ptr::null(), |d| core::ptr::from_ref(d.as_raw())).cast();
         // SAFETY: the caller upholds the same contract, and the part is open.
         guard(|| unsafe {
             sift_preagg_dv_diff_excluded(

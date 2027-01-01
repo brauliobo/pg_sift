@@ -1,9 +1,10 @@
-use crate::f2::storage::common::{host_palloc, host_pfree};
 #[cfg(feature = "host-pg")]
 use crate::f2::storage::meta::mstats::{
     SiftMStatsC, SiftMStatsNdv, sift_mstats_col_ndv, sift_mstats_ndv_estimate, sift_mstats_ndv_merge, sift_mstats_open,
 };
-use core::ffi::{c_char, c_void};
+use crate::host::HostBytes;
+use crate::storage::common::host_pfree;
+use core::ffi::CStr;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN,
@@ -14,6 +15,7 @@ pub use sift_f2_part::meta_stats_abi_types::{
     PredicateShape, SIFT_COL_STATS_MAGIC, SIFT_COL_STATS_VERSION, SIFT_COLSTAT_ALL_NULL, SIFT_COLSTAT_NDV_EXACT,
     SIFT_COLSTATS_HAS_NULLS, SIFT_NDV_REGISTERS, SiftColStatsHdr, SiftNdvSketch, SiftPartColStat,
 };
+use sift_pg_base::pg::mem::alloc_typed;
 const ENC_TRACK: usize = 16;
 /// C-ABI mirror of `SiftColStats` in `src/col/f2/portable.h`.
 #[repr(C)]
@@ -79,44 +81,33 @@ pub extern "C" fn sift_col_stats_size(ncols: u16, with_nulls: bool) -> u64 {
         + nc * (core::mem::size_of::<SiftPartColStat>() as u64)
         + if with_nulls { nc * 8 } else { 0 }
 }
-pub unsafe fn sift_col_stats_open(
-    blob: *const c_void,
-    len: u64,
-    ncols: u16,
-    ngranules: u32,
-    cs: *mut SiftColStatsC,
-) -> *const c_char {
+pub fn sift_col_stats_open(bytes: &[u8], ncols: u16, ngranules: u32) -> Result<SiftColStatsC, &'static CStr> {
     unsafe {
-        if blob.is_null() || (len as usize) < core::mem::size_of::<SiftColStatsHdr>() {
-            return c"the column statistics are shorter than their header".as_ptr();
+        let blob = bytes.as_ptr();
+        if bytes.len() < core::mem::size_of::<SiftColStatsHdr>() {
+            return Err(c"the column statistics are shorter than their header");
         }
         let hdr = ptr::read_unaligned(blob.cast::<SiftColStatsHdr>());
         if hdr.magic != SIFT_COL_STATS_MAGIC || hdr.version != SIFT_COL_STATS_VERSION {
-            return c"the column statistics have another magic or version".as_ptr();
+            return Err(c"the column statistics have another magic or version");
         }
         if (hdr.flags & !SIFT_COLSTATS_HAS_NULLS) != 0 {
-            return c"the column statistics have flags this build does not know".as_ptr();
+            return Err(c"the column statistics have flags this build does not know");
         }
         if hdr.ncols != ncols || hdr.ngranules != ngranules {
-            return c"the column statistics are of another schema or part than the one read".as_ptr();
+            return Err(c"the column statistics are of another schema or part than the one read");
         }
         let has_nulls = (hdr.flags & SIFT_COLSTATS_HAS_NULLS) != 0;
-        if len != sift_col_stats_size(hdr.ncols, has_nulls) {
-            return c"the column statistics are not the size their header says".as_ptr();
+        if bytes.len() as u64 != sift_col_stats_size(hdr.ncols, has_nulls) {
+            return Err(c"the column statistics are not the size their header says");
         }
-        if !cs.is_null() {
-            let base = blob.cast::<u8>();
-            {
-                let recs = base.add(core::mem::size_of::<SiftColStatsHdr>());
-                let nulls = if has_nulls {
-                    recs.add(usize::from(ncols) * core::mem::size_of::<SiftPartColStat>())
-                } else {
-                    ptr::null()
-                };
-                ptr::write(cs, SiftColStatsC { hdr: blob.cast::<SiftColStatsHdr>(), recs, nulls });
-            }
-        }
-        ptr::null()
+        let recs = blob.add(core::mem::size_of::<SiftColStatsHdr>());
+        let nulls = if has_nulls {
+            recs.add(usize::from(ncols) * core::mem::size_of::<SiftPartColStat>())
+        } else {
+            ptr::null()
+        };
+        Ok(SiftColStatsC { hdr: blob.cast(), recs, nulls })
     }
 }
 pub unsafe fn sift_col_stats_get(cs: &SiftColStatsC, c: i32) -> SiftPartColStat {
@@ -154,16 +145,12 @@ pub(crate) fn sift_ndv_add_bytes(s: Option<&mut SiftNdvSketch>, bytes: &[u8]) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_stats_begin(ncols: u16) -> *mut SiftColStatsBuilder {
     unsafe {
-        let b = host_palloc(core::mem::size_of::<SiftColStatsBuilder>(), true).cast::<SiftColStatsBuilder>();
-        if b.is_null() {
-            return ptr::null_mut();
-        }
+        let Ok(b) = alloc_typed::<SiftColStatsBuilder>(1, true) else { return ptr::null_mut() };
         let count = usize::from(ncols).max(1);
-        let col = host_palloc(count * core::mem::size_of::<ColAcc>(), true).cast::<ColAcc>();
-        if col.is_null() {
+        let Ok(col) = alloc_typed::<ColAcc>(count, true) else {
             host_pfree(b);
             return ptr::null_mut();
-        }
+        };
         (*b).ncols = ncols;
         (*b).col = col;
         b
@@ -219,12 +206,11 @@ pub fn sift_col_stats_granule(
     }
     enc_add(a, enc, chunk_bytes);
 }
-pub unsafe fn sift_col_stats_finish(b: *mut SiftColStatsBuilder, ngranules: u32, len: *mut u64) -> *mut c_void {
+pub unsafe fn sift_col_stats_finish(
+    b: sift_pg_base::pg::PgBox<'_, SiftColStatsBuilder>,
+    ngranules: u32,
+) -> Option<HostBytes> {
     unsafe {
-        if b.is_null() {
-            sift_pg_base::guard::write_opt(len, 0);
-            return ptr::null_mut();
-        }
         let ncols = (*b).ncols;
         let cols = if ncols == 0 { &[][..] } else { sift_pg_base::guard::opt_slice((*b).col, usize::from(ncols)) };
         let has_nulls = cols.iter().any(|a| a.nulls > 0);
@@ -236,8 +222,9 @@ pub unsafe fn sift_col_stats_finish(b: *mut SiftColStatsBuilder, ngranules: u32,
             flags: if has_nulls { SIFT_COLSTATS_HAS_NULLS } else { 0 },
         };
         let size = sift_col_stats_size(ncols, has_nulls);
-        let out = host_palloc(size as usize, true);
-        if !out.is_null() {
+        let mut bytes = HostBytes::zeroed(size as usize).ok();
+        if let Some(buffer) = bytes.as_mut() {
+            let out = buffer.as_mut_ptr();
             ptr::write_unaligned(out.cast::<SiftColStatsHdr>(), hdr);
             let recs = out.add(core::mem::size_of::<SiftColStatsHdr>());
             let nulls = recs.add(usize::from(ncols) * core::mem::size_of::<SiftPartColStat>());
@@ -264,41 +251,25 @@ pub unsafe fn sift_col_stats_finish(b: *mut SiftColStatsBuilder, ngranules: u32,
                     ptr::write_unaligned(nulls.add(c * 8).cast::<u64>(), a.nulls);
                 }
             }
-            sift_pg_base::guard::write_opt(len, size);
         }
-        host_pfree((*b).col);
-        host_pfree(b);
-        out.cast()
+        host_pfree(b.col);
+        bytes
     }
 }
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
-    blobs: *const *const c_void,
-    lens: *const u64,
-    mblobs: *const *const c_void,
-    mlens: *const u64,
-    n: i32,
-    len: &mut u64,
-) -> *mut c_void {
+pub(crate) fn sift_col_stats_merge_with_mstats(blobs: &[&[u8]], mblobs: &[&[u8]]) -> Option<HostBytes> {
     unsafe {
-        if n <= 0 || blobs.is_null() || lens.is_null() {
-            return ptr::null_mut();
-        }
-        let count = n as usize;
-        let (b0, l0) = (*blobs, *lens);
-        if b0.is_null() || (l0 as usize) < core::mem::size_of::<SiftColStatsHdr>() {
-            return ptr::null_mut();
-        }
+        let count = blobs.len();
+        let b0 = blobs.first()?.get(..core::mem::size_of::<SiftColStatsHdr>())?.as_ptr();
         let first = ptr::read_unaligned(b0.cast::<SiftColStatsHdr>());
         let ncols = first.ncols;
         let nc = usize::from(ncols);
         let mut merged_ndv: Option<(Vec<SiftMStatsNdv>, Vec<bool>)> = None;
-        if !mblobs.is_null() && !mlens.is_null() {
+        if mblobs.len() == count {
             let mut ms = vec![SiftMStatsC::zero(); count];
             let mut all_ms = true;
-            for (i, slot) in ms.iter_mut().enumerate() {
-                let (mb, ml) = (*mblobs.add(i), *mlens.add(i));
-                if mb.is_null() || !sift_mstats_open(mb, ml, ncols, 0, slot).is_null() {
+            for (mb, slot) in mblobs.iter().zip(&mut ms) {
+                if !sift_mstats_open(mb.as_ptr().cast(), mb.len() as u64, ncols, 0, slot).is_null() {
                     all_ms = false;
                     break;
                 }
@@ -321,17 +292,10 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
         let mut acc_recs = vec![SiftPartColStat::default(); nc];
         let mut acc_nulls = vec![0u64; nc];
         let mut ng = 0u32;
-        for i in 0..count {
-            let (bi, li) = (*blobs.add(i), *lens.add(i));
-            if bi.is_null() || (li as usize) < core::mem::size_of::<SiftColStatsHdr>() {
-                return ptr::null_mut();
-            }
+        for (i, blob) in blobs.iter().enumerate() {
+            let bi = blob.get(..core::mem::size_of::<SiftColStatsHdr>())?.as_ptr();
             let hdr = ptr::read_unaligned(bi.cast::<SiftColStatsHdr>());
-            let mut cs = <SiftColStatsC as sift_pg_base::zero::FromZeros>::new_zeroed();
-            if !sift_col_stats_open(bi, li, ncols, hdr.ngranules, &raw mut cs).is_null() {
-                return ptr::null_mut();
-            }
-            let cs_ref = cs;
+            let cs_ref = sift_col_stats_open(blob, ncols, hdr.ngranules).ok()?;
             ng = ng.wrapping_add(hdr.ngranules);
             for c in 0..nc {
                 let st = sift_col_stats_get(&cs_ref, c as i32);
@@ -365,10 +329,8 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
             }
         }
         let size = sift_col_stats_size(ncols, true);
-        let out = host_palloc(size as usize, true);
-        if out.is_null() {
-            return ptr::null_mut();
-        }
+        let mut bytes = HostBytes::zeroed(size as usize).ok()?;
+        let out = bytes.as_mut_ptr();
         let out_hdr = SiftColStatsHdr {
             magic: SIFT_COL_STATS_MAGIC,
             version: SIFT_COL_STATS_VERSION,
@@ -386,8 +348,7 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
             );
             ptr::write_unaligned(nulls.add(c * 8).cast::<u64>(), acc_nulls[c]);
         }
-        *len = size;
-        out.cast()
+        Some(bytes)
     }
 }
 #[inline]

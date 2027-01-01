@@ -185,8 +185,7 @@ unsafe extern "C" fn unit_begin(scan: *mut SiftAggScan, view: *const u64, nview:
         pg_global::result(|| {
             let p = &mut *scan.cast::<UnnestParticipant>();
             if p.u.format1.is_null() {
-                return p
-                    .begin_pull(sift_f2_staged_index(sift_pg_base::guard::opt_slice(view, nview as usize)).as_ref());
+                return p.begin_pull(sift_f2_staged_index(sift_pg_base::guard::opt_slice(view, nview as usize)));
             }
             p.view = if nview > 0 { view.cast() } else { ptr::null() };
             Ok(())

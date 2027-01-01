@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{pg_alloc, sift_f2d_mcxt_reset};
+use crate::f2::storage::abi::base::sift_f2d_mcxt_reset;
 use crate::f2::storage::abi::consts::{SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
 use crate::f2::storage::abi::structs::{CSiftColIn, CSiftPartDesc, CSiftRows};
 use crate::f2::storage::compact::corr_row::{
@@ -32,6 +32,7 @@ use crate::guard::opt_slice_mut;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
+use sift_pg_base::pg::mem::alloc_typed;
 
 use sift_f2_compact::sink::{FlushAt, GranuleHost, OutStat, RowsStat, SinkHost};
 use sift_host::SiftError;
@@ -59,10 +60,10 @@ impl CompactJob<'_> {
             ptr::null_mut()
         };
         let ncols = self.spec.ncols.max(1) as usize;
-        let (kinds, rb) = (self.spec.kinds, rows.as_ptr());
+        let (kinds, rb) = (self.spec.kinds, ptr::from_mut(&mut **rows));
         // SAFETY: the rows were made for the spec, whose arrays have an entry for each column.
+        let cols = alloc_typed::<CSiftColIn>(ncols, false)?;
         let (cols, part_gen, moved, mut r) = pg_try(|| unsafe {
-            let cols = pg_alloc(None, ncols * size_of::<CSiftColIn>(), false).cast::<CSiftColIn>();
             let part_gen = sift_manifest_new_gen(rel.as_ptr(), 1);
             let mut moved = sift_rowbuf_sort(rb.cast(), ptr::from_ref(spec).cast());
             moved |= sift_rowbuf_cluster_compact(
@@ -84,7 +85,7 @@ impl CompactJob<'_> {
         // SAFETY: the columns were made for the rows, and the strings stay until the part is written.
         let _strings = unsafe { dicts.finish(rows, opt_slice_mut(cols, ncols), res) };
         r.part_flags = flags;
-        r.adopt_dicts = merging.adopted.dicts.map_or(ptr::null(), |d| d.as_ptr().cast());
+        r.adopt_dicts = merging.adopted.dicts.map_or(ptr::null(), |d| ptr::from_ref(d.as_raw()).cast());
         r.adopt_str_dicts = !at.single_out;
         r.preagg_share = preagg.cast();
         r.derived = derived;
@@ -345,11 +346,11 @@ impl GranuleHost for PgCompact<'_> {
     fn read_granule(&mut self, input: usize, g: u32) -> Result<i32, SiftError> {
         let (rel, inputs) = (self.job.rel, &self.job.inputs);
         let (input_part, dir) = (inputs.opened_part(input)?, inputs.dir(input));
-        let part = input_part.as_ptr().cast_mut();
+        let part = input_part.open().raw().as_ptr();
         let desc = &dir[g as usize];
-        let bytes = read_granule(rel, input_part, g, desc)?.into_raw().cast();
+        let bytes = read_granule(rel, input_part, g, desc)?.leak();
         let read = pg_try(|| unsafe {
-            let view = sift_granule_open_part(rel, part, bytes, desc.data_len, desc);
+            let view = sift_granule_open_part(rel, &*part, bytes, desc);
             let versions = sift_part_read_vers(rel.as_ptr(), part.cast(), dir.as_ptr().cast(), g);
             ReadGranule::new(view, sift_pg_base::guard::opt_slice(versions.cast(), desc.nrows as usize))
         })?;
@@ -382,12 +383,12 @@ impl GranuleHost for PgCompact<'_> {
         let dead = if asked.keep_dead { &[] } else { inputs.settled_rows(input, g, r1 as u16) };
 
         let row0 = r0 as u32;
-        let rows = {
+        let mut rows = {
             let _cx = merging.contexts.switch_to_all();
             // SAFETY: the spec has an entry for each column, and the context lives as long as the compaction.
             unsafe { RowBufGuard::new(spec, c"sift row buffer")? }
         };
-        let rb = rows.as_ptr();
+        let rb = ptr::from_mut(&mut *rows);
         // SAFETY: the granule is open and has the rows; the maps, columns and dead rows are those of its part.
         let mut before = None;
         pg_try_void(|| unsafe {
@@ -405,7 +406,7 @@ impl GranuleHost for PgCompact<'_> {
             // SAFETY: the rows were made for the spec, and the list is that of the compaction.
             unsafe { fold_rows(fold, (part_gen, g, row0), rows, spec, released)? }
         };
-        let rb = rows.as_ptr();
+        let rb = &*rows;
         // SAFETY: as above.
         unsafe { sift_corr_row_diff_after_fold(corr_buf, before.as_ref(), &*rb, part_gen, g, row0, dead) };
         let bytes = sift_compact_row_bytes_of(&rows);
@@ -421,7 +422,7 @@ impl GranuleHost for PgCompact<'_> {
     ) -> Result<(), SiftError> {
         let CompactJob { rel, asked, inputs, released, res, horizon, fold_buf, merging, .. } = &mut self.job;
 
-        let rb = rows.as_ptr();
+        let rb = ptr::from_mut(&mut **rows);
         // SAFETY: the bitmaps have a bit for each row of the granule, and the list is that of the compaction.
         let mut wide = pg_try(|| unsafe {
             let mut wide = SiftExtVec { ext: ptr::null_mut(), n: 0, cap: 0 };

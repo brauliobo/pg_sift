@@ -1,12 +1,16 @@
 use super::col_delta_idx::CSiftColSchema;
-use super::try_alloc;
+use sift_pg_base::pg::McxtOps;
+pub(crate) struct ShredCells<'a> {
+    pub cells: &'a [CSiftCell],
+    pub elements: &'a [*mut CSiftCell],
+}
 use crate::f2::manifest::col_delta_idx::sift_cdi_encode_group;
 use crate::f2::manifest::col_delta_types::{
     CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_COL_DELTA_MAX_PAYLOAD,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use sift_abi::HostMemCtx;
-use sift_pg_base::guard::{opt_slice, write_slice};
+use sift_pg_base::guard::opt_slice;
 const SIFT_F2_DIFF_MAX_LEAVES: usize = 9;
 use crate::f2::manifest::common::SIFT_COL_DELTA_MIN_LIVE_ATTRS;
 const SIFT_COL_DELTA_MAX_RATIO_NUM: c_int = 3;
@@ -40,7 +44,7 @@ pub struct CSiftF2DiffResult {
     pub leaves: CSiftF2LeafDiff,
 }
 sift_pg_base::from_zeros!(CSiftF2DiffResult);
-use crate::f2::storage::root::stor::{sift_r3_diff_update_try, sift_r3_diff_varlena_fast_equal};
+use crate::f2::storage::root::stor::sift_r3_diff_varlena_fast_equal;
 pub(crate) fn sift_f2_att_diff(
     atts: &[CSiftF2AttDesc],
     oldv: &[usize],
@@ -126,10 +130,8 @@ unsafe fn sift_f2_leaf_diff(
     kinds: &[u32],
     parent: &[i16],
     want: &[bool],
-    oldc: &[CSiftCell],
-    olde: &[*mut CSiftCell],
-    newc: &[CSiftCell],
-    newe: &[*mut CSiftCell],
+    old: &ShredCells<'_>,
+    new: &ShredCells<'_>,
 ) -> CSiftF2LeafDiff {
     unsafe {
         let mut res = CSiftF2LeafDiff::default();
@@ -140,8 +142,8 @@ unsafe fn sift_f2_leaf_diff(
             }
         }
         let columns = kinds.iter().zip(parent).zip(want).zip(&is_len);
-        let cells = oldc.iter().zip(newc);
-        let elements = olde.iter().zip(newe);
+        let cells = old.cells.iter().zip(new.cells);
+        let elements = old.elements.iter().zip(new.elements);
         for (c, (((((&kind, &p), &wanted), &is_len_c), (oc, nc_cell)), (&oe, &ne))) in
             columns.zip(cells).zip(elements).enumerate()
         {
@@ -153,7 +155,7 @@ unsafe fn sift_f2_leaf_diff(
             }
             if p >= 0 {
                 let g = p as usize;
-                let (Some(ng), Some(og), Some(&group_kind)) = (newc.get(g), oldc.get(g), kinds.get(g)) else {
+                let (Some(ng), Some(og), Some(&group_kind)) = (new.cells.get(g), old.cells.get(g), kinds.get(g)) else {
                     res.rejected = true;
                     continue;
                 };
@@ -213,25 +215,23 @@ pub(crate) fn sift_f2_col_delta_admit_index(
 }
 
 pub(crate) unsafe fn sift_rs_diff_finish_shred(
-    schema: *const CSiftColSchema,
+    schema: &CSiftColSchema,
     kinds: &[u32],
     parent: &[i16],
     att_is_jsonb: &[bool],
     key_cols: &[u16],
     changed: u64,
     want: &[bool],
-    oc: &[CSiftCell],
-    oe: &[*mut CSiftCell],
-    nc: &[CSiftCell],
-    ne: &[*mut CSiftCell],
+    old: &ShredCells<'_>,
+    new: &ShredCells<'_>,
     out_cx: &HostMemCtx,
     out: &mut CSiftF2DiffResult,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        out.leaves = sift_f2_leaf_diff(kinds, parent, want, oc, oe, nc, ne);
+        out.leaves = sift_f2_leaf_diff(kinds, parent, want, old, new);
         if out.leaves.rejected {
             let mut gr = CSiftF2LeafDiff::default();
-            let cols = opt_slice((*schema).cols_ptr(), kinds.len());
+            let cols = opt_slice(schema.cols_ptr(), kinds.len());
             for (a, &jsonb) in att_is_jsonb.iter().enumerate() {
                 if gr.rejected {
                     break;
@@ -244,10 +244,10 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                     jsonb && cols.iter().zip(parent).any(|(col, &p)| c_int::from(col.attno) == attno && p >= 0);
                 if has_group {
                     let mut tmp = vec![0u8; SIFT_COL_DELTA_MAX_PAYLOAD];
-                    let encode = |buf: &mut [u8], cells: &[CSiftCell], elems: &[*mut CSiftCell]| {
-                        sift_cdi_encode_group(buf, cols, kinds, parent, attno, cells, elems)
+                    let encode = |buf: &mut [u8], row: &ShredCells<'_>| {
+                        sift_cdi_encode_group(buf, cols, kinds, parent, attno, row)
                     };
-                    let Some(len) = encode(&mut tmp, nc, ne) else {
+                    let Some(len) = encode(&mut tmp, new) else {
                         gr.rejected = true;
                         break;
                     };
@@ -256,23 +256,23 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                         break;
                     };
                     let mut otmp = vec![0u8; SIFT_COL_DELTA_MAX_PAYLOAD];
-                    if encode(&mut otmp, oc, oe) == Some(len) && otmp[..len] == tmp[..len] {
+                    if encode(&mut otmp, old) == Some(len) && otmp[..len] == tmp[..len] {
                         continue;
                     }
                     if (gr.nchanged as usize) == SIFT_F2_DIFF_MAX_LEAVES {
                         gr.rejected = true;
                         break;
                     }
-                    let buf = try_alloc(out_cx, len, false, false)?;
-                    write_slice(buf, &tmp[..len]);
+                    let buf = out_cx.alloc_slice(&tmp[..len])?;
                     let idx = gr.nchanged as usize;
                     gr.leaf[idx] = first as i16;
-                    gr.cell[idx] = CSiftCell { s: buf.cast(), slen: len as u32, isnull: false, ..CSiftCell::default() };
+                    gr.cell[idx] =
+                        CSiftCell { s: buf.as_ptr().cast(), slen: len as u32, isnull: false, ..CSiftCell::default() };
                     gr.group_replace[idx] = true;
                     gr.nchanged += 1;
                 } else {
                     let want_att: Vec<_> = cols.iter().map(|col| c_int::from(col.attno) == attno).collect();
-                    let sub = sift_f2_leaf_diff(kinds, parent, &want_att, oc, oe, nc, ne);
+                    let sub = sift_f2_leaf_diff(kinds, parent, &want_att, old, new);
                     if sub.rejected || (gr.nchanged + sub.nchanged) as usize > SIFT_F2_DIFF_MAX_LEAVES {
                         gr.rejected = true;
                         break;
@@ -290,7 +290,11 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
         out.key_changed = key_cols.iter().any(|&key| {
             let c = usize::from(key);
             want.get(c).copied().unwrap_or(false)
-                && kinds.get(c).zip(oc.get(c)).zip(nc.get(c)).is_some_and(|((&kind, o), n)| !cell_same(kind, o, n))
+                && kinds
+                    .get(c)
+                    .zip(old.cells.get(c))
+                    .zip(new.cells.get(c))
+                    .is_some_and(|((&kind, o), n)| !cell_same(kind, o, n))
         });
         for i in 0..out.leaves.nchanged as usize {
             let lf = out.leaves.leaf[i] as usize;
@@ -299,25 +303,10 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
                 && kinds.get(lf).copied() == Some(SIFT_CELL_STR)
             {
                 let slen = out.leaves.cell[i].slen as usize;
-                let dst = try_alloc(out_cx, slen.max(1), false, false)?;
-                if slen > 0 {
-                    sift_pg_base::guard::copy_opt(out.leaves.cell[i].s.cast::<u8>(), dst, slen);
-                }
-                out.leaves.cell[i].s = dst.cast();
+                let value = opt_slice(out.leaves.cell[i].s, slen);
+                out.leaves.cell[i].s = out_cx.alloc_slice(value)?.as_ptr();
             }
         }
         Ok(())
     }
-}
-pub(crate) unsafe fn sift_f2_diff_update(
-    env: *const c_void,
-    oldt: *const sift_pg_sys::pg::HeapTupleData,
-    newt: *const sift_pg_sys::pg::HeapTupleData,
-    res: *mut CSiftF2DiffResult,
-) {
-    let index = unsafe { *env.cast::<*mut c_void>() };
-    super::pg_io::pg_call_res(unsafe { index.cast::<sift_abi::HostRel>().as_ref() }, || unsafe {
-        res.write(sift_r3_diff_update_try(&*env.cast(), &*oldt, &*newt)?);
-        Ok(())
-    });
 }

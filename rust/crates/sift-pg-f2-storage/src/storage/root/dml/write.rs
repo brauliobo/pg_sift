@@ -253,7 +253,7 @@ pub unsafe extern "C" fn sift_f2_ambulkdelete(
             *out = sift_f2s3_wr_ambulkdelete_try(
                 &mut *info,
                 stats.as_mut(),
-                crate::storage::root::HostCallback::from_raw(callback, callback_state),
+                crate::storage::root::HostCallback { function: callback, argument: callback_state },
             )?;
             Ok(())
         })

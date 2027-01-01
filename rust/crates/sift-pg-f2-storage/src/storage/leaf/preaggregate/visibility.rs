@@ -8,12 +8,13 @@ sift_pg_base::pg_status! {
     pub fn sift_pg_f2store_derived_meta_has_dir(p_1: *mut c_void, b_0: *mut bool);
 }
 leaf_try!(ColDeltaPatchesOf, |r| crate::manifest::col_delta_overlay::iter::sift_col_delta_patches_of(
-    r.arg0.cast(),
-    r.arg1.cast(),
+    &mut *r.arg0.cast(),
+    r.arg1.cast::<crate::manifest::col_delta_overlay::CSiftColDeltaGranMap>().as_ref(),
     r.index1 as i16
 ));
 leaf_try!(F2PinZones, |r| r.arg0 =
     crate::storage::root::trampolines::sift_f2_pin_zones(&*r.arg0, &*r.arg1.cast(), r.index0)
+        .map_or(core::ptr::null(), |zones| zones.as_ptr())
         .cast::<sift_abi::HostRel>()
         .cast_mut());
 leaf_try!(F2SlabView, |r| r.arg0 = crate::storage::root::scan::slab_view::sift_f2_slab_view(
@@ -30,7 +31,8 @@ leaf_try!(L0SlabRows, |r| r.value0 = crate::storage::l0::ops::slab::sift_l0_slab
     i64::from(r.index0) as u64,
     r.oid1
 ));
-leaf_try!(PartGranuleDir, |r| r.arg0 = crate::storage::abi::sift_part_granule_dir(&*r.arg0, r.arg1.cast()).cast());
+leaf_try!(PartGranuleDir, |r| r.arg0 =
+    crate::storage::abi::sift_part_granule_dir(&*r.arg0, &*r.arg1.cast()).as_ptr().cast_mut().cast());
 leaf_try!(PartReadSectionBytes, |r| crate::storage::part::base::api::sift_part_read_section_bytes(
     r.arg0,
     r.arg1.cast(),

@@ -368,7 +368,11 @@ pub unsafe extern "C" fn sift_f2_part_wanted(
         let info = CScanPgInfo::load(&*s);
         let (desc, has_cd) = (&*d, (*tv).has_col_delta);
         let skip_sl = crate::guard::opt_slice(info.skip_gens, info.nskip_gens.max(0) as usize);
-        (info.router.is_null() || sift_scope_router_wants_part(info.router.cast(), desc.part_gen))
+        (info.router.is_null()
+            || sift_scope_router_wants_part(
+                info.router.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                desc.part_gen,
+            ))
             && sift_f2_part_overlaps(d.cast(), info.keys_ptr.cast())
             && !part_skipped_bsearch(skip_sl, desc.part_gen)
             && !(crate::host::bindings().agg.sift_f2_scan_part_skip)(&*s, has_cd, desc)

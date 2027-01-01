@@ -3,10 +3,7 @@ use crate::consts::{SIFT_PDIM_DATE_YEAR, SIFT_PDIM_TS_DAY, SIFT_PMEAS_F8, SIFT_P
 use crate::preagg::elem_month::{
     CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS,
 };
-use crate::preagg::live::{
-    CLivePatch, append_patched_i64_dist, extend_key_dict, patch_kind, sift_col_delta_find_row,
-    sift_preagg_live_dim_transform,
-};
+use crate::preagg::live::{append_patched_i64_dist, extend_key_dict, patch_kind, sift_preagg_live_dim_transform};
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::sink::image::CSiftStrCell;
 use core::ffi::{c_char, c_int, c_void};
@@ -25,7 +22,7 @@ use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
 use sift_pg_f2_storage::storage::abi::granule::CGranuleView;
 use sift_pg_f2_storage::storage::granule::codes::sift_rs_granule_point_strs;
 use sift_pg_f2_storage::storage::granule::core::{sift_rs_granule_point_f8, sift_rs_granule_point_ints};
-use sift_pg_f2_storage::storage::granule::vec::layout::sift_r3_granule_array_layout_valid;
+use sift_pg_f2_storage::storage::granule::vec::layout::granule_array_layout_valid_impl;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
 use sift_pg_table::col::api::SiftColDef;
@@ -329,11 +326,9 @@ unsafe fn load_scalar_patch_leaf(offer: &GranuleOffer<'_>, leaf: usize, row: u16
         return;
     }
     unsafe {
-        let p = sift_col_delta_find_row(offer.patch_ptr(), (leaf + 1) as i16, row).cast::<CLivePatch>();
-        if p.is_null() {
+        let Some(pr) = crate::preagg::live::row_patch(offer.patch(), leaf as i32, row) else {
             return;
-        }
-        let pr = &*p;
+        };
         let isnull = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
         let kind = u32::from(patch_kind(pr.flags));
         lf.present = true;
@@ -368,13 +363,11 @@ unsafe fn load_base_elem_leaves(
             return Ok(false);
         }
         let mut layout = CSiftArrayLayout::default();
-        let mut layout_ok = false;
-        sift_r3_granule_array_layout_valid(
-            ptr::from_ref(v).cast(),
+        let layout_ok = granule_array_layout_valid_impl(
+            &*ptr::from_ref(v).cast(),
             target_parent,
-            ptr::addr_of_mut!(layout).cast(),
-            ptr::null_mut(),
-            &mut layout_ok,
+            &mut *ptr::addr_of_mut!(layout).cast(),
+            None,
         )?;
         if !layout_ok || layout.offsets.is_null() {
             return Ok(false);

@@ -36,6 +36,7 @@ use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::ast::bms_iter;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::externs::sift_format_write_ceiling;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::storage::abi::Deletes;
@@ -237,14 +238,14 @@ impl<'a> CubeBuilder<'a> {
         let deletes_slot = if prior.own_deletes { slot } else { granule };
         // SAFETY: the caller upholds the same contract, and the payload has the granule.
         unsafe {
-            let current = Deletes::from_ptr(input.dv);
+            let current = input.dv.as_ref().map(|dv| Deletes::from_ref(dv));
             Ok(cd_equal(stamp_at(prior.stamps, slot), digest)
                 && (Deletes::granules_equal(prior.deletes, deletes_slot, current, granule)
                     || sift_preagg_dv_diff_excluded(
                         input,
                         &self.source.granules[granule as usize],
                         granule,
-                        prior.deletes.map_or(ptr::null(), Deletes::as_ptr).cast(),
+                        prior.deletes.map_or(ptr::null(), |dv| core::ptr::from_ref(dv.as_raw())).cast(),
                         deletes_slot,
                         input.dv.cast(),
                         wanted,
@@ -362,10 +363,11 @@ impl<'a> CubeBuilder<'a> {
             let Some(cubes) = prior.cubes.as_ref() else {
                 return Ok(None);
             };
-            prior.stamps = GranuleStates::from_section(read_stamps(&*index, record, part)?);
-            let section =
-                sift_part_view_section(sift_pg_base::pg::held(index), part, sift_part_section(part, cubes.sec_tag));
-            prior.section = section.cast::<c_char>().add(cubes.sec_base as usize);
+            prior.stamps = GranuleStates::from_section(sift_pg_base::pg::borrow::PgRef::from_raw(
+                read_stamps(&*index, record, part)?.cast(),
+            ));
+            let section = sift_part_view_section(sift_pg_base::pg::held(index), &*part, cubes.sec_tag);
+            prior.section = section.as_ptr().cast::<c_char>().add(cubes.sec_base as usize);
             Ok(Some(prior))
         }
     }
@@ -383,10 +385,11 @@ impl<'a> CubeBuilder<'a> {
         // SAFETY: the caller upholds the same contract, and has the part open.
         unsafe {
             let (index, hdr) = (self.job.index.as_ptr(), (*part.cast::<CPart>()).hdr());
-            let raw = sift_preagg_packed_dv(index, record, part, hdr.ngranules, hdr.nrows, granules.as_ptr())
-                .cast_const()
-                .cast();
-            Deletes::from_ptr(raw)
+            let raw: *const sift_pg_f2_storage::storage::l0::delvec::CDv =
+                sift_preagg_packed_dv(index, record, part, hdr.ngranules, hdr.nrows, granules.as_ptr())
+                    .cast_const()
+                    .cast();
+            raw.as_ref().map(|dv| Deletes::from_ref(dv))
         }
     }
 
@@ -410,13 +413,13 @@ impl<'a> CubeBuilder<'a> {
             }
             certify_list_header(&mut (*list).hdr, Some(previous), record);
             prior.lookup = list;
-            prior.lookup_current = sift_derived_list_stamps_current(verdict.cast(), list, view.snapshot());
+            prior.lookup_current = sift_derived_list_stamps_current(verdict.cast(), list, view.snapshot().as_ptr());
             if !prior.lookup_current {
                 let source = ptr::from_ref(&spec.lookup).cast();
                 prior.lookup_stale = sift_derived_list_stale_slots(
                     source,
                     spec.plan.ncols,
-                    view.as_ptr().as_mut(),
+                    view.handle.as_ptr().as_mut(),
                     &*list,
                     verdict.cast(),
                 );

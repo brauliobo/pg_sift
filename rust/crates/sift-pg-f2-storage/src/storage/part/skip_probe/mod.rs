@@ -1,6 +1,6 @@
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{
-    CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_alloc, pg_free,
+    CColPred, CDictPredCache, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_SKIP_INDEX, pg_free,
     sift_f2d_col_def_is_net_or_usable, sift_f2d_col_def_store, sift_f2d_current_mcxt, sift_f2d_part_read_sec_bytes_try,
     sift_f2d_part_section, sift_f2d_pred_i64_set_try,
 };
@@ -20,6 +20,7 @@ use sift_granule::skip::{
     SKIP_VERSION, SkipColDesc, SkipIndexHeader, SkipKind, skip_hash_bytes, skip_hash_i64, skip_hash_trigram,
     skip_trigram,
 };
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_sketches::{SBBF_BLOCK_BYTES, SbbfView};
 const SKIP_SPAN_SLOTS: usize = 4;
 const SKIP_SPAN_BYTES: usize = 4 * 8192;
@@ -303,14 +304,11 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
         }
     }
 }
-pub(crate) unsafe fn open_skip_reader(
-    rel: &HostRel,
-    part: &sift_pg_col::host::types::CSiftPart,
-) -> Result<*mut CSkipReader, sift_host::SiftError> {
-    unsafe {
-        let reader = sift_pg_col::host::types::PartReader::borrow(rel, part)?;
-        Ok(sift_rs_skip_open(reader)?.map_or(ptr::null_mut(), |skip| skip.into_raw()))
-    }
+pub(crate) unsafe fn open_skip_reader<'a>(
+    rel: &'a HostRel,
+    part: &'a sift_pg_col::host::types::CSiftPart,
+) -> Result<Option<sift_pg_base::pg::PgBox<'a, CSkipReader>>, sift_host::SiftError> {
+    unsafe { sift_rs_skip_open(sift_pg_col::host::types::PartReader::borrow(rel, part)?) }
 }
 pub(crate) unsafe fn probe_kind(
     rel: &HostRel,
@@ -341,10 +339,7 @@ pub unsafe fn sift_rs_skip_open<'a>(
         if sr.len < hdr_sz {
             return Err(corrupt_err("The skipping indexes of the part are shorter than their header."));
         }
-        let r = pg_alloc(None, core::mem::size_of::<CSkipReader>(), true).cast::<CSkipReader>();
-        if r.is_null() {
-            return Err(oom_err());
-        }
+        let r = alloc_typed::<CSkipReader>(1, true)?;
         let rr = &mut *r;
         rr.cx = sift_f2d_current_mcxt();
         rr.sec = sr;
@@ -367,11 +362,8 @@ pub unsafe fn sift_rs_skip_open<'a>(
             return Ok(None);
         }
         let ne = rr.h.nentries as usize;
-        rr.desc = pg_alloc(None, ne * (desc_sz as usize), false).cast::<SkipColDesc>();
-        rr.meta = pg_alloc(None, ne * core::mem::size_of::<EntryMeta>(), true).cast::<EntryMeta>();
-        if rr.desc.is_null() || rr.meta.is_null() {
-            return Err(oom_err());
-        }
+        rr.desc = alloc_typed::<u8>(ne * (desc_sz as usize), false)?.cast::<SkipColDesc>();
+        rr.meta = alloc_typed::<EntryMeta>(ne, true)?;
         sift_f2d_part_read_sec_bytes_try(
             rel,
             reader.part,

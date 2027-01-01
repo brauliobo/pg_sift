@@ -1,5 +1,7 @@
 #![cfg(feature = "host-pg")]
 
+#[path = "common/frame.rs"]
+mod frame;
 #[path = "../../sift-pg-base/tests/common/no_server.rs"]
 mod no_server;
 
@@ -175,8 +177,7 @@ fn cfilt_for_rle_dict_bool_and_vert_parity() {
     // Bool filter
     let bbits = [0b1010_0101u8];
     let mut bout = [0u64; 1];
-    // SAFETY: valid bool inputs.
-    let bool_res = unsafe { sift_cf_bool(bbits.as_ptr(), 8, true, false, bout.as_mut_ptr()) };
+    let bool_res = sift_cf_bool(&bbits, 8, true, false, &mut bout);
     assert_eq!(bool_res, SiftCfResult::Bits);
     assert_eq!(bout[0], 0b0101_1010u64);
 

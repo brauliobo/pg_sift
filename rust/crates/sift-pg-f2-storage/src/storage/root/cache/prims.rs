@@ -3,7 +3,6 @@ use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
 use crate::f2::storage::abi::structs::CSiftManifestRead;
 use crate::f2::storage::root::cache::{CShmIndexMeta, CSiftPlanSnapshot, F2CacheEnv};
 use crate::f2::storage::root::leaf;
-use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -60,24 +59,12 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         leaf::f2r_read_leaf_dir();
-        let mut page = sift_f2_manifest::wire::SiftColMetaPageData::default();
-        let mut sc_ptr = ptr::null_mut();
-        let mut ns: c_int = 0;
-        let want_scopes = scopes.is_some();
-        let r = crate::f2::manifest::mf::rt_read::read_range_guarded(
-            rel,
-            ptr::null(),
-            ptr::null(),
-            false,
-            &mut page,
-            if want_scopes { &mut sc_ptr } else { ptr::null_mut() },
-            if want_scopes { &mut ns } else { ptr::null_mut() },
-        )?;
+        let (r, page, refs) =
+            crate::manifest::mf::rt_read::read_range_guarded(rel, None, None, false, scopes.is_some())?;
         *mr = r;
         *meta = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel.as_ptr(), &page);
         if let Some(scopes) = scopes {
-            scopes.extend_from_slice(sift_pg_base::guard::opt_slice(sc_ptr.cast(), ns as usize));
-            sift_pg_base::guard::free_opt(sc_ptr);
+            scopes.extend_from_slice(sift_pg_base::guard::opt_slice(refs.as_ptr().cast(), refs.len()));
         }
         Ok(())
     }
@@ -197,7 +184,7 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
         let old = sr.preagg.cast::<PlanPreaggHdr>();
         let nc = ncubes.clamp(0, SIFT_PREAGG_MAX_CUBES as c_int);
         let total = size_of::<PlanPreaggHdr>() + (nc as usize) * cube_sz;
-        let raw = sift_f2s3_tail_mcxt_alloc_in_try(sr.cx.cast::<sift_abi::HostMemCtx>().as_ref(), total, true)?;
+        let raw = sift_pg_base::pg::mcxt::pg_alloc_in(sr.cx.cast(), total, true)?.cast::<core::ffi::c_void>();
         let pa = &mut *raw.cast::<PlanPreaggHdr>();
         pa.part_gen = part_gen;
         pa.header_blk = header_blk;
@@ -214,12 +201,7 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
             pa.cov = *c;
         }
         if !phys.is_empty() {
-            let prow = sift_f2s3_tail_mcxt_alloc_in_try(
-                sr.cx.cast::<sift_abi::HostMemCtx>().as_ref(),
-                size_of_val(phys),
-                false,
-            )
-            .inspect_err(|_| pg_free(raw))?;
+            let prow = alloc_typed_in::<i16>(sr.cx.cast(), phys.len(), false).inspect_err(|_| pg_free(raw))?;
             sift_pg_base::guard::copy_opt(phys.as_ptr(), prow.cast::<i16>(), phys.len());
             pa.nphys = phys.len() as c_int;
             pa.phys = prow.cast();
@@ -260,3 +242,5 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_free(p: &mut PlanPreaggHdr) {
         pg_free(ptr::from_mut(p));
     }
 }
+
+use sift_pg_base::pg::mem::alloc_typed_in;

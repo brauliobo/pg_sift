@@ -1,7 +1,6 @@
 use crate::abi::consts::SIFT_BUDGET_MAINT_MEM;
 use crate::f2::consts::SIFT_PREAGG_GLOBAL;
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
-use crate::f2::preagg::api::engine_v2::sift_part_section_length;
 use crate::f2::preagg::common::SIFT_AM_PREAGG;
 use crate::f2::preagg::common::{pod_cast, sift_bsort_begin_raw, sift_part_open_desc};
 use crate::f2::preagg::part::{tail_blocks_from as sift_tail_blocks_from, tail_stream_hi as sift_tail_stream_hi};
@@ -13,8 +12,7 @@ use crate::f2::preagg::pdl::derived_run::{
 };
 use crate::host::sift_part_view_section;
 use crate::host::{
-    host_alloc_bytes, sift_colz_cctx_release, sift_mem_budget_bytes, sift_mem_trim_os, sift_part_section,
-    sift_worker_paced,
+    sift_colz_cctx_release, sift_mem_budget_bytes, sift_mem_trim_os, sift_part_section, sift_worker_paced,
 };
 use crate::host::{
     sift_f2_step_budget, sift_maint_page_write_cost, sift_maint_step_can_write_est, sift_maint_step_spent,
@@ -25,6 +23,8 @@ use crate::preagg::api::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open
 use crate::preagg::derived::abi::{
     SiftDerivedBuild, SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord, SiftDerivedSourcePart,
 };
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 
 use crate::preagg::derived_maint_api::tail::{CPartTailInfo, CTailCoarse};
 use crate::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_list_open};
@@ -181,7 +181,7 @@ pub(crate) unsafe fn sift_host_derived_ops_build_or_merge_one(
 }
 #[inline]
 pub(crate) fn sift_host_derived_alloc_build<'a>() -> *mut SiftDerivedBuild<'a> {
-    unsafe { host_alloc_bytes(size_of::<SiftDerivedBuild<'_>>(), true).cast() }
+    unsafe { callback_result(alloc_typed::<SiftDerivedBuild<'_>>(1, true)) }
 }
 /* ---- 2. Misc direct wrappers ---- */
 #[inline]

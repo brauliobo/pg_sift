@@ -66,11 +66,13 @@ impl CScopeSlot {
             }
             let part = self.open_part(p)?;
             let header = part.as_ref().hdr();
-            let view =
-                PartViewRef::from_ptr(part.as_ptr()).ok_or_else(|| SiftError::invariant("The part is not open."))?;
+            let view = sift_pg_col::host::types::OpenPart::borrow(part.as_ptr())
+                .ok()
+                .map(PartViewRef::from)
+                .ok_or_else(|| SiftError::invariant("The part is not open."))?;
             if let Some(section) = view.section(SEC_TID_INDEX) {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
-                let bytes = &*section.read(p.relation())?.into_raw();
+                let bytes = section.read(p.relation())?.leak();
                 // SAFETY: the parts context owns the bytes. Each entry contains three u64 fields.
                 let (prefix, entries, suffix) = bytes.align_to::<sift_abi::ffi::CSiftTidIndexEntry>();
                 if prefix.is_empty() && suffix.is_empty() && entries.len() == header.ngranules as usize {
@@ -165,7 +167,7 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
                             .ok_or_else(|| sift_host::SiftError::invariant("granule outside TID index"))?,
                     )?;
                 if hit {
-                    let gm = gm.map_or(ptr::null(), GranuleDeltas::as_ptr);
+                    let gm = gm.map_or(ptr::null(), |g| g.map());
                     sift_pg_w5a_cdi_read_tids(p.relation().as_ptr(), part, dir, g, gm, &mut tids)?;
                 }
             }

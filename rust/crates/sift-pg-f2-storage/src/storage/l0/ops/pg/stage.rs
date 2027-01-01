@@ -104,11 +104,11 @@ pub unsafe fn sift_r3_stg_host_holds_in(st: &CTxnStage, lo: u64, hi: u64) -> boo
     // SAFETY: as the caller promises, and the function takes what the table staged.
     unsafe { st.host_holds_in.is_none_or(|holds| holds(st.host_stage.cast(), lo, hi)) }
 }
-fn clone_opt_slice<T: Copy>(cx: McxtRef<'_>, values: &[T]) -> Result<*const T, SiftError> {
+fn clone_opt_slice<'a, T: Copy>(cx: McxtRef<'a>, values: &[T]) -> Result<Option<&'a [T]>, SiftError> {
     if values.is_empty() {
-        return Ok(ptr::null());
+        return Ok(None);
     }
-    Ok(cx.copy_slice(values)?.into_raw().cast())
+    Ok(Some(cx.alloc_slice(values)?))
 }
 /// An empty stage for a relation, in a context of its own that ends with the transaction.
 pub unsafe fn sift_r3_stg_alloc_new_try(
@@ -123,16 +123,22 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
         let (from, to) = (spec, &mut copy);
         let memory = McxtRef::from_raw(cx);
         let (ncols, nsort) = (from.ncols.max(0) as usize, from.nsort.max(0) as usize);
-        to.kinds = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.kinds, ncols))?;
+        to.kinds = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.kinds, ncols))?
+            .map_or(ptr::null(), <[_]>::as_ptr);
         to.sort_cols = if nsort > 0 {
             clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.sort_cols, nsort))?
+                .map_or(ptr::null(), <[_]>::as_ptr)
         } else {
-            scope_alloc(size_of::<u16>(), true)?.cast::<u16>()
+            scope_alloc(size_of::<u16>(), true)?.leak().as_mut_ptr().cast::<u16>()
         };
-        to.hints = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.hints, ncols))?;
-        to.scales = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.scales, ncols))?;
-        to.key_leaf = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.key_leaf, ncols))?;
-        to.parent = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.parent, ncols))?;
+        to.hints = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.hints, ncols))?
+            .map_or(ptr::null(), <[_]>::as_ptr);
+        to.scales = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.scales, ncols))?
+            .map_or(ptr::null(), <[_]>::as_ptr);
+        to.key_leaf = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.key_leaf, ncols))?
+            .map_or(ptr::null(), <[_]>::as_ptr);
+        to.parent = clone_opt_slice(memory, sift_pg_base::guard::opt_slice(from.parent, ncols))?
+            .map_or(ptr::null(), <[_]>::as_ptr);
         let budget = rows_budget()?;
         let mut owned = memory.own(CTxnStage {
             cx,

@@ -106,7 +106,13 @@ pub(crate) fn visit_tids(
         let mut buf = vec![0u8; total];
         // SAFETY: every range ends in `buf`.
         unsafe {
-            host_result!(sift_r3_gp_visit_read_ranges_try(rel, &*part.as_ptr().cast(), &ranges, &mut buf, mode,))
+            host_result!(sift_r3_gp_visit_read_ranges_try(
+                rel,
+                &*part.open().raw().as_ptr().cast(),
+                &ranges,
+                &mut buf,
+                mode,
+            ))
         }?;
         for (g, r) in (first..).zip(&ranges) {
             let gd = &dir[g as usize];

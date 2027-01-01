@@ -88,21 +88,17 @@ impl Versions {
 
 /// A slot that nobody else uses. Drop frees it.
 #[derive(Debug)]
-pub(super) struct ExecutorSlot(NonNull<TupleTableSlot>);
+pub(super) struct ExecutorSlot(pub(super) NonNull<TupleTableSlot>);
 
 impl ExecutorSlot {
     pub(super) fn new(slot: Option<NonNull<TupleTableSlot>>) -> Result<Self, SiftError> {
         slot.map_or_else(|| no("slot"), |slot| Ok(Self(slot)))
     }
-
-    pub(super) const fn as_ptr(&self) -> *mut TupleTableSlot {
-        self.0.as_ptr()
-    }
 }
 
 impl Drop for ExecutorSlot {
     fn drop(&mut self) {
-        let slot = self.as_ptr();
+        let slot = self.0.as_ptr();
         // SAFETY: this value owns the slot.
         keep(guard(|| unsafe { pg::ExecDropSingleTupleTableSlot(slot) }));
     }
@@ -166,7 +162,7 @@ impl<'a> TableFetch<'a> {
         if row.ended {
             return Ok(None);
         }
-        let (fetch, slot, snapshot) = (self.fetch.as_ptr(), self.slot.slot.as_ptr(), seen.snapshot());
+        let (fetch, slot, snapshot) = (self.fetch.as_ptr(), self.slot.slot.0.as_ptr(), seen.snapshot());
         let Versions { at, again, .. } = row;
         let mut dead = false;
         let all_dead = &raw mut dead;
@@ -330,15 +326,15 @@ impl<'a> UniqueKeyScan<'a> {
         // SAFETY: the relations are open, and the snapshot, the keys and the plan live as long as the scan.
         let scan = guard(|| unsafe {
             let scan = version::begin_index_scan(table, index, Seen::Dirty(dirty).snapshot(), count);
-            pg::index_rescan(scan, keys.as_ptr().cast_mut(), count, ptr::null_mut(), 0);
-            (crate::host::bindings().agg.sift_f2_scan_set_plan)(scan.cast(), plan.as_ptr());
+            pg::index_rescan(scan, keys.entries().as_ptr().cast_mut(), count, ptr::null_mut(), 0);
+            (crate::host::bindings().agg.sift_f2_scan_set_plan)(scan.cast(), ptr::from_ref(plan.snapshot()).cast());
             scan
         })?;
         NonNull::new(scan).map_or_else(|| no("index scan"), |scan| Ok(Self { scan, slot, borrow: PhantomData }))
     }
 
     pub(super) fn next(&mut self) -> Result<Option<IndexedRow<'_>>, SiftError> {
-        let (scan, slot) = (self.scan.as_ptr(), self.slot.slot.as_ptr());
+        let (scan, slot) = (self.scan.as_ptr(), self.slot.slot.0.as_ptr());
         // SAFETY: the scan is open, and the slot belongs to its table.
         let found = guard(|| unsafe { pg::index_getnext_slot(scan, ScanDirection::ForwardScanDirection, slot) })?;
         Ok(found.then(|| self.slot.row()))

@@ -7,6 +7,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 use sift_scope_plan::or_keys::{Arm, Disjunction, Restriction};
@@ -44,8 +45,8 @@ pub(super) unsafe fn where_key(
     let coll = if saop { qi.oid2 } else { qi.i2 as u32 };
     let (a0, a1) = unsafe {
         (
-            sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 0),
-            sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 1),
+            sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr(),
+            sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr(),
         )
     };
     let mut rhs = a1;

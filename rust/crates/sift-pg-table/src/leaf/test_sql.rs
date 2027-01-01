@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_rs_test_plan_table_run(
 ) -> SiftStatus {
     {
         let _f = || {
-            let store = store_open_impl(unsafe { sift_pg_base::pg::held(rel) })?;
+            let store = store_open_impl(unsafe { sift_pg_base::pg::held(rel) })?.as_ptr();
             let leaf: c_int = 0;
             let mut opts = crate::types::CSiftStoreScanOpts::default();
             opts.rel = rel;
@@ -329,7 +329,7 @@ pub unsafe extern "C" fn sift_rs_test_locate_ref(
         let f = || {
             let rel = test_open_rel(oid, LockMode::ACCESS_SHARE, true)?;
             let res = (|| -> Result<bool, sift_host::SiftError> {
-                let store = store_open_impl(&rel)?;
+                let store = store_open_impl(&rel)?.as_ptr();
                 let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
                 let f = sift_f2_locate_published_if(&*rel, &*store, tid, &mut loc);
                 if f {
@@ -354,7 +354,7 @@ pub unsafe extern "C" fn sift_rs_test_set_next_vblock(oid: u32, next_vb: u64, er
                 })?;
                 let loc = crate::leaf::file_locator(&rel);
                 unsafe { crate::host::sift_lease_vblock_forget(&*ptr::from_ref(&loc).cast()) }?;
-                let store = store_open_impl(&rel)?;
+                let store = store_open_impl(&rel)?.as_ptr();
                 unsafe { sift_tbl_f2_tid_reset(&*store) };
                 Ok(())
             })();

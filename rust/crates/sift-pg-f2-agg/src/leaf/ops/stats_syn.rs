@@ -150,7 +150,7 @@ pub(crate) unsafe fn sift_f2e_pg_card_shm_alloc_zones(
 ) -> Result<*const CSiftCardZone, SiftError> {
     unsafe {
         let bytes = (n_sample as usize) * size_of::<CSiftCardZone>();
-        let cz = crate::common::call_eb(|eb| pg_mcxt_alloc(card_cx.as_ref(), bytes, 0, false, Some(eb)))?;
+        let cz = pg_mcxt_alloc(card_cx.as_ref(), bytes, 0, false)?.into_raw().cast::<core::ffi::c_void>();
         if bytes > 0 {
             sift_pg_base::guard::copy_opt(src.cast::<u8>(), cz.cast::<u8>(), bytes);
         }

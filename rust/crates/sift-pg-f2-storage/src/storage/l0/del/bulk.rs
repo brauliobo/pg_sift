@@ -19,7 +19,7 @@ use sift_pg_base::abi::sift_types::CSiftPartDesc;
 
 pub(super) struct CombinedRecs<'a> {
     pub recs: &'a [CPendDelRec],
-    pub keep: &'a [CPendDelRec],
+    pub keep: sift_pg_base::pg::PgSlice<'static, CPendDelRec>,
     pub running: &'a [bool],
 }
 
@@ -38,16 +38,16 @@ pub(super) unsafe fn combine_recs<'a>(
         }
 
         let rec_bytes = total.max(1) * core::mem::size_of::<CPendDelRec>();
-        let recs_ptr = scope_alloc_huge(rec_bytes)?.cast::<CPendDelRec>();
+        let recs_ptr = scope_alloc_huge(rec_bytes)?.leak().as_mut_ptr().cast::<CPendDelRec>();
         sift_pg_base::guard::copy_opt(pend.as_ptr(), recs_ptr, npend);
         sift_pg_base::guard::copy_opt(recs_in.as_ptr(), recs_ptr.add(npend), n_in);
         let dst = raw_slice_mut(recs_ptr, total);
-        let (keep, nkeep, unp) = sift_r3_pend_del_unpair(dst)?;
+        let (keep, unp) = sift_r3_pend_del_unpair(dst)?;
 
-        let run_ptr = scope_alloc_huge(unp.max(1))?.cast::<bool>();
+        let run_ptr = scope_alloc_huge(unp.max(1))?.leak().as_mut_ptr().cast::<bool>();
         let running = raw_slice_mut(run_ptr.cast::<core::mem::MaybeUninit<bool>>(), unp);
         let out_cnt = sift_r3_del_drop_aborted(&mut dst[..unp], running)?;
-        Ok(CombinedRecs { recs: &dst[..out_cnt], keep: raw_slice(keep, nkeep), running: raw_slice(run_ptr, out_cnt) })
+        Ok(CombinedRecs { recs: &dst[..out_cnt], keep, running: raw_slice(run_ptr, out_cnt) })
     }
 }
 
@@ -65,7 +65,8 @@ pub(super) unsafe fn collect_unresolved_waiting<'a>(
             return Ok(&[]);
         }
         let keep_all = budget_spent || (wait & (SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB)) != 0;
-        let buf = scope_alloc_huge(nun * core::mem::size_of::<CPendDelRec>())?.cast::<CPendDelRec>();
+        let buf =
+            scope_alloc_huge(nun * core::mem::size_of::<CPendDelRec>())?.leak().as_mut_ptr().cast::<CPendDelRec>();
 
         let slots = raw_slice_mut(buf.cast::<core::mem::MaybeUninit<CPendDelRec>>(), nun);
         let mut cnt = 0;

@@ -8,7 +8,7 @@ use crate::manifest::core_f2::{
 };
 use crate::manifest::mf::io::{CSiftManifestEntryDelta, SIFT_MC_MAX_BATCH, SiftMcPublishFn};
 use crate::manifest::pg_io::pg_call_res;
-use core::cell::Cell;
+use core::cell::{Cell, UnsafeCell};
 use core::ffi::{CStr, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
@@ -18,12 +18,14 @@ use sift_f2_fsm::sweep::OrphanHints;
 use sift_host::SiftError;
 use sift_pg_base::backend_cell::PgBackendRaw;
 use sift_pg_base::pg::externs::{sift_pg_tranche_new, sift_pg_tranche_register};
+use sift_pg_base::pg::shmem::SiftDsmInitFn;
 use sift_pg_base::pg::{RelFields as _, guard};
 use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::GetCurrentTimestamp;
 #[cfg(feature = "testing")]
 use sift_pg_sys::pg::IsInParallelMode;
+use sift_pg_table::types::CDHashLocal;
 const PG_CACHE_LINE: usize = 128;
 const MC_NAME: &core::ffi::CStr = c"sift_shm_mc_2";
 const MC_TABLE_SIZE: usize = 1_126_784;
@@ -33,21 +35,9 @@ const MC_DYN_SLOTS_OFF: usize = 10_624;
 const MC_MC_OFF: usize = 534_912;
 const SIFT_MC_SLOT_SIZE: usize = 512;
 const SIFT_COMB_QUEUE_SIZE: usize = 128;
-#[inline]
-fn align_cl(p: *mut u8) -> *mut u8 {
-    let addr = p as usize;
-    let aligned = (addr + (PG_CACHE_LINE - 1)) & !(PG_CACHE_LINE - 1);
-    p.wrapping_add(aligned - addr)
-}
-#[inline]
-/// Attaches the named shared memory, or makes it with `init`. Null without room for it.
-fn dsm_try(
-    name: &CStr,
-    size: usize,
-    init: unsafe extern "C" fn(*mut c_void, *mut c_void),
-) -> Result<*mut c_void, SiftError> {
-    // SAFETY: the name outlives the call.
-    Ok(guard(|| unsafe { (crate::host::bindings().csys.sift_dsm_try_warm)(name.as_ptr(), size, init, false) })?)
+fn dsm_try(name: &CStr, size: usize, init: SiftDsmInitFn) -> Result<Option<&'static [UnsafeCell<u8>]>, SiftError> {
+    let raw = guard(|| unsafe { (crate::host::bindings().csys.sift_dsm_try_warm)(name.as_ptr(), size, init, false) })?;
+    Ok(unsafe { ptr::slice_from_raw_parts(raw.cast(), size).as_ref() })
 }
 /* ---- Commit Combiner DSM (`McTable`) ---- */
 static MC_TABLE: AtomicPtr<u8> = AtomicPtr::new(ptr::null_mut());
@@ -64,22 +54,18 @@ fn mc_rel_hash64(loc: &CRelFileLocator) -> u64 {
     x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
     x ^ (x >> 33)
 }
-static MC_QDIR_LOC: PgBackendRaw<[u64; 4]> = PgBackendRaw::new([0; 4]);
-unsafe fn mc_queue_init_cb(val: *mut c_void, arg: *mut c_void) {
-    unsafe {
-        let q = align_cl(val.cast::<u8>()).cast();
-        (crate::host::bindings().crt.sift_comb_queue_init)(q, *arg.cast::<core::ffi::c_int>());
-    }
-}
-/// # Safety
-/// `loc` points to a locator.
-unsafe fn locator_key<'a>(loc: *const CRelFileLocator) -> &'a [u8] {
-    // SAFETY: as the caller promises; the locator has no padding.
-    unsafe { sift_pg_base::guard::opt_slice(loc.cast(), size_of::<CRelFileLocator>()) }
+static MC_QDIR_LOC: PgBackendRaw<CDHashLocal> = PgBackendRaw::new(CDHashLocal {
+    ctrl: ptr::null_mut(),
+    area: ptr::null_mut(),
+    area_cx: ptr::null_mut(),
+    exit_registered: false,
+});
+fn locator_key(loc: &CRelFileLocator) -> &[u8] {
+    unsafe { sift_pg_base::guard::opt_slice(ptr::from_ref(loc).cast(), size_of::<CRelFileLocator>()) }
 }
 unsafe extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
     unsafe {
-        let base = align_cl(raw.cast::<u8>());
+        let base = raw.cast::<u8>().add(raw.cast::<u8>().align_offset(PG_CACHE_LINE));
         sift_pg_base::guard::opt_slice_mut(base, MC_TABLE_SIZE).fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let tranche = sift_pg_tranche_new(MC_NAME.as_ptr());
         *base.cast::<core::ffi::c_int>() = tranche;
@@ -93,57 +79,52 @@ unsafe extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
         (crate::host::bindings().crt.sift_mc_init)(base.add(MC_MC_OFF).cast(), tranche);
     }
 }
-/// Remembers the table that starts in the shared memory at `raw`.
-fn mc_open(raw: *mut c_void) -> *mut u8 {
-    if raw.is_null() {
-        return ptr::null_mut();
-    }
-    let base = align_cl(raw.cast::<u8>());
-    // SAFETY: `mc_init_cb` wrote the lock tranche at the start of the table.
+fn mc_open(raw: &'static [UnsafeCell<u8>]) -> &'static [UnsafeCell<u8>] {
+    let offset = raw.as_ptr().align_offset(PG_CACHE_LINE);
+    let table = &raw[offset..][..MC_TABLE_SIZE];
+    let base = table.as_ptr().cast_mut().cast::<u8>();
     unsafe { sift_pg_tranche_register(*base.cast::<core::ffi::c_int>(), MC_NAME.as_ptr()) };
     MC_TABLE.store(base, Ordering::Relaxed);
-    base
+    table
 }
-fn mc_find() -> *mut u8 {
-    let base = MC_TABLE.load(Ordering::Relaxed);
-    // SAFETY: the name is a constant, and the size is not asked for.
-    if base.is_null() {
-        mc_open(unsafe { (crate::host::bindings().csys.sift_dsm_find)(MC_NAME.as_ptr(), ptr::null_mut()) })
-    } else {
-        base
-    }
+fn mc_table() -> Option<&'static [UnsafeCell<u8>]> {
+    unsafe { ptr::slice_from_raw_parts(MC_TABLE.load(Ordering::Relaxed).cast(), MC_TABLE_SIZE).as_ref() }
 }
-fn mc_get() -> Result<*mut u8, SiftError> {
-    let base = MC_TABLE.load(Ordering::Relaxed);
-    if !base.is_null() || MC_TRIED.swap(true, Ordering::Relaxed) {
-        return Ok(base);
+fn mc_find() -> Option<&'static [UnsafeCell<u8>]> {
+    mc_table().or_else(|| unsafe {
+        let raw = (crate::host::bindings().csys.sift_dsm_find)(MC_NAME.as_ptr(), ptr::null_mut());
+        ptr::slice_from_raw_parts(raw.cast(), MC_TABLE_SIZE + PG_CACHE_LINE).as_ref().map(mc_open)
+    })
+}
+fn mc_get() -> Result<Option<&'static [UnsafeCell<u8>]>, SiftError> {
+    let table = mc_table();
+    if table.is_some() || MC_TRIED.swap(true, Ordering::Relaxed) {
+        return Ok(table);
     }
     /* MEM[MEM-SHM-11]: DSM manifest commit combiner sift_shm_mc_2 */
-    Ok(mc_open(dsm_try(MC_NAME, MC_TABLE_SIZE + PG_CACHE_LINE, mc_init_cb)?))
+    Ok(dsm_try(MC_NAME, MC_TABLE_SIZE + PG_CACHE_LINE, mc_init_cb)?.map(mc_open))
 }
-fn with_mc_queues(f: impl FnOnce(*mut c_void)) {
-    let base = mc_find();
-    if base.is_null() {
-        return;
-    }
-    let q = MC_QDIR_LOC.as_ptr().cast();
-    let name = c"sift cache mc queues".as_ptr();
-    // SAFETY: the handle starts as zeros and lives as long as the process.
-    if unsafe { (crate::host::bindings().crt.sift_shm_dhash_attach)(q, base.add(MC_QDIR_OFF).cast(), false, name) } {
-        f(q.cast());
+fn with_mc_queues(f: impl FnOnce(&CDHashLocal)) {
+    let Some(table) = mc_find() else { return };
+    unsafe {
+        let q = MC_QDIR_LOC.as_ptr();
+        let name = c"sift cache mc queues".as_ptr();
+        if (crate::host::bindings().crt.sift_shm_dhash_attach)(q.cast(), table[MC_QDIR_OFF].get().cast(), false, name) {
+            f(&*q);
+        }
     }
 }
 unsafe extern "C" fn mc_inval_rel(loc: *const sift_shm::RelFileLocator) {
     with_mc_queues(|q| unsafe {
-        let loc = loc.cast::<CRelFileLocator>();
-        let _ = (crate::host::bindings().shm.sift_shm_dhash_delete)(&*q.cast(), locator_key(loc), mc_rel_hash64(&*loc));
+        let loc = &*loc.cast::<CRelFileLocator>();
+        let _ = (crate::host::bindings().shm.sift_shm_dhash_delete)(q, locator_key(loc), mc_rel_hash64(loc));
     });
 }
 unsafe extern "C" fn mc_inval_db(db: u32) {
     with_mc_queues(|q| unsafe {
         // SAFETY: every key of this table is a locator.
         let of_db = &mut |key: &[u8]| key.as_ptr().cast::<CRelFileLocator>().read_unaligned().db_oid == db;
-        let _ = (crate::host::bindings().shm.sift_shm_dhash_delete_if)(&*q.cast(), of_db);
+        let _ = (crate::host::bindings().shm.sift_shm_dhash_delete_if)(q, of_db);
     });
 }
 pub fn sift_mf_combine_init() {
@@ -211,35 +192,43 @@ unsafe extern "C" fn mc_dyn_apply(arg: *mut c_void, batch: *const *mut c_void, n
     }
 }
 pub(crate) fn combine_available() -> Result<bool, SiftError> {
-    Ok(!mc_get()?.is_null())
+    Ok(mc_get()?.is_some())
 }
-pub(crate) unsafe fn combine_submit_try(
+pub(crate) unsafe fn combine_submit_try<T>(
     rel: &HostRel,
-    d: *const CSiftManifestEntryDelta,
+    d: &CSiftManifestEntryDelta,
     publish: SiftMcPublishFn,
-    ctx: *mut c_void,
+    ctx: &mut T,
     out_ver: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *out_ver = 0;
-        let base = match mc_get() {
-            Ok(base) => base,
+        let ctx = ptr::from_mut(ctx).cast::<c_void>();
+        let table = match mc_get() {
+            Ok(Some(table)) => table,
+            Ok(None) => {
+                return sift_pg_base::guard::write_error(
+                    err,
+                    &SiftError::invariant("manifest combiner is unavailable"),
+                );
+            }
             Err(e) => return sift_pg_base::guard::write_error(err, &e),
         };
         let loc = rel.locator();
         let mut qpin = None;
         {
             let q = MC_QDIR_LOC.as_ptr();
-            let mut tranche = *base.cast::<core::ffi::c_int>();
+            let tranche = *table.as_ptr().cast::<core::ffi::c_int>();
             if (crate::host::bindings().crt.sift_shm_dhash_attach)(
                 q.cast(),
-                base.add(MC_QDIR_OFF).cast(),
+                table[MC_QDIR_OFF].get().cast(),
                 true,
                 c"sift cache mc queues".as_ptr(),
             ) {
                 let init = &mut |value: &[core::cell::Cell<u8>]| {
-                    mc_queue_init_cb(value.as_ptr().cast_mut().cast(), (&raw mut tranche).cast())
+                    let offset = value.as_ptr().align_offset(PG_CACHE_LINE);
+                    (crate::host::bindings().crt.sift_comb_queue_init)(value[offset].as_ptr().cast(), tranche)
                 };
                 let (dir, hash) = (&*q.cast(), mc_rel_hash64(&loc));
                 qpin = (crate::host::bindings().shm.sift_shm_dhash_pin_or_insert)(dir, locator_key(&loc), hash, init);
@@ -247,8 +236,8 @@ pub(crate) unsafe fn combine_submit_try(
         }
         if let Some(pin) = qpin {
             let arena = CombArenaC {
-                pool: base.add(MC_DYN_POOL_OFF).cast(),
-                slots: base.add(MC_DYN_SLOTS_OFF),
+                pool: table[MC_DYN_POOL_OFF].get().cast(),
+                slots: table[MC_DYN_SLOTS_OFF].get(),
                 stride: SIFT_MC_SLOT_SIZE,
             };
             let ops = CombOpsC {
@@ -263,7 +252,7 @@ pub(crate) unsafe fn combine_submit_try(
             req.locator = loc;
             req.delta = *d;
             let q_val = pin.val.cast::<u8>();
-            let q_ptr = align_cl(q_val).cast();
+            let q_ptr = q_val.add(q_val.align_offset(PG_CACHE_LINE)).cast();
             let mut a = Cf2Combine {
                 b0: true,
                 p4: (&raw mut req).cast(),
@@ -280,7 +269,7 @@ pub(crate) unsafe fn combine_submit_try(
             }
             return st;
         }
-        let mut a = pg_leaf!(Cf2Combine; b0: false, p4: ctx, p3: (publish as usize) as *mut u8, p2: d.cast_mut(), p1: (&raw const loc).cast_mut(), p0: base.add(MC_MC_OFF));
+        let mut a = pg_leaf!(Cf2Combine; b0: false, p4: ctx, p3: (publish as usize) as *mut u8, p2: ptr::from_ref(d).cast_mut(), p1: (&raw const loc).cast_mut(), p0: table[MC_MC_OFF].get());
         let st = a.call(err);
         if st == SiftStatus::Ok {
             *out_ver = a.u0;
@@ -317,10 +306,11 @@ pub unsafe extern "C" fn sift_standby_recycled_attach() {
         return;
     }
     RECYCLED_TRIED.store(true, Ordering::Relaxed);
-    let p =
-        pg_call_res(None, || dsm_try(c"sift_standby_recycled", core::mem::size_of::<RecycledShm>(), recycled_init_cb))
-            .cast::<RecycledShm>();
-    RECYCLED_SHM.store(p, Ordering::Relaxed);
+    if let Some(region) =
+        pg_call_res(None, || dsm_try(c"sift_standby_recycled", size_of::<RecycledShm>(), recycled_init_cb))
+    {
+        RECYCLED_SHM.store(region.as_ptr().cast_mut().cast(), Ordering::Relaxed);
+    }
 }
 pub(crate) fn recycled_failed_before(rel: &HostRel, blk: u32, stamp: u64) -> bool {
     let r = RECYCLED_SHM.load(Ordering::Relaxed);
@@ -365,8 +355,10 @@ pub(crate) fn orphan_hints() -> Result<Option<&'static OrphanHints>, SiftError> 
     if hints.is_null() && !HINTS_TRIED.load(Ordering::Relaxed) && !(crate::host::bindings().crt.sift_shm_is_exiting)() {
         HINTS_TRIED.store(true, Ordering::Relaxed);
         /* MEM[MEM-SHM-19]: DSM orphan hints sift_orphan_hint_3 (1 kB fixed) */
-        hints = dsm_try(c"sift_orphan_hint_3", core::mem::size_of::<OrphanHints>(), orphan_hints_init_cb)?
-            .cast::<OrphanHints>();
+        let Some(region) = dsm_try(c"sift_orphan_hint_3", size_of::<OrphanHints>(), orphan_hints_init_cb)? else {
+            return Ok(None);
+        };
+        hints = region.as_ptr().cast_mut().cast();
         HINTS_PTR.store(hints, Ordering::Relaxed);
     }
     // SAFETY: the segment stays attached until the backend exits, and its changing fields are atomics.
@@ -380,7 +372,7 @@ pub extern "C" fn sift_rs_orphan_hints_failed() -> bool {
     HINTS_PTR.load(Ordering::Relaxed).is_null() && HINTS_TRIED.load(Ordering::Relaxed)
 }
 sift_pg_base::pg_backend_local! {
-    static SWEPT_CLEAN: Cell<(PgHash, *mut sift_abi::HostMemCtx)> =
+    static SWEPT_CLEAN: Cell<(PgHash<CRelFileLocator,SweptClean>, *mut sift_abi::HostMemCtx)> =
         const { Cell::new((PgHash::null(), core::ptr::null_mut())) };
     static SWEPT_TICK: Cell<u64> = const { Cell::new(0) };
 }
@@ -388,7 +380,7 @@ pub extern "C" fn sift_rs_swept_clean_oldest() -> u64 {
     if SWEPT_CLEAN.get().0.initialized() { SWEPT_TICK.get() } else { u64::MAX }
 }
 pub extern "C" fn sift_rs_swept_clean_evict() -> bool {
-    let (table, cx) = SWEPT_CLEAN.take();
+    let (table, cx) = SWEPT_CLEAN.replace((PgHash::null(), core::ptr::null_mut()));
     if !table.initialized() {
         return false;
     }
@@ -412,7 +404,7 @@ struct SweptClean {
 pub(crate) fn swept_clean_known(key: &CRelFileLocator, life: u32) -> bool {
     let table = SWEPT_CLEAN.get().0;
     // SAFETY: as in `swept_clean_forget`.
-    let swept = table.initialized().then(|| unsafe { table.find(key).cast::<SweptClean>().as_ref() }).flatten();
+    let swept = table.initialized().then(|| unsafe { table.find(key) }).flatten();
     let found = swept.is_some_and(|swept| swept.life == life);
     if found {
         SWEPT_TICK.set((crate::host::bindings().crt.sift_cache_tick)());
@@ -431,10 +423,10 @@ pub(crate) fn swept_clean_remember(key: &CRelFileLocator, life: u32) -> bool {
             sift_cf2_rt_swept_cache_register();
             let cx =
                 (crate::host::bindings().crt.sift_cache_create_context)(c"sift cache clean orphan sweeps".as_ptr());
-            table = PgHash::create::<CRelFileLocator, SweptClean>(&*cx, c"sift clean orphan sweeps");
+            table = PgHash::create(&*cx, c"sift clean orphan sweeps");
             SWEPT_CLEAN.set((table, cx));
         }
-        table.enter(key).cast::<SweptClean>().write(SweptClean { file: *key, life });
+        table.insert(key, SweptClean { file: *key, life });
         SWEPT_TICK.set((crate::host::bindings().crt.sift_cache_tick)());
         if !(crate::host::bindings().crt.sift_cache_commit)() {
             sift_rs_swept_clean_evict();
@@ -469,7 +461,7 @@ unsafe extern "C" fn wide_shm_init_cb(raw: *mut c_void, _area: *mut c_void) {
     })
 }
 #[cfg(feature = "testing")]
-pub(crate) fn wide_shm_slot() -> *const WideIoShmSlot {
+pub(crate) fn wide_shm_slot() -> Option<&'static WideIoShmSlot> {
     unsafe {
         let (mut max_slots, mut my_slot) = (0, 0);
         sift_cf2_rt_proc_info(&mut max_slots, &mut my_slot);
@@ -483,13 +475,13 @@ pub(crate) fn wide_shm_slot() -> *const WideIoShmSlot {
         } else if base.is_null() && !WIDE_SHM_TRIED.load(Ordering::Relaxed) {
             /* MEM[MEM-SHM-27]: DSM wide stream I/O test counters */
             let bytes = (max_slots.max(1) as usize) * core::mem::size_of::<WideIoShmSlot>();
-            base =
-                pg_call_res(None, || dsm_try(c"sift_wide_io_stats_2", bytes, wide_shm_init_cb)).cast::<WideIoShmSlot>();
+            let region = pg_call_res(None, || dsm_try(c"sift_wide_io_stats_2", bytes, wide_shm_init_cb));
             WIDE_SHM_TRIED.store(true, Ordering::Relaxed);
-            if !base.is_null() {
+            if let Some(region) = region {
+                base = region.as_ptr().cast_mut().cast();
                 WIDE_SHM.store(base, Ordering::Relaxed);
             }
         }
-        if base.is_null() || my_slot < 0 { ptr::null() } else { base.add(my_slot as usize) }
+        if base.is_null() || my_slot < 0 { None } else { Some(&*base.add(my_slot as usize)) }
     }
 }

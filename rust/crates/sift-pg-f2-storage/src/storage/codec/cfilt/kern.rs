@@ -1,7 +1,6 @@
 use crate::f2::storage::codec::cfilt::types::{
-    BLOCK, active_cf_simd, bitmap_has, bounds_verdict, collect_set_offsets, finish_live, invert_bits, is_range,
-    match_summary, offset_window, preflight_bits_n, prepare_out_and_live, set_bitmap, test_to_rust, width_mask,
-    words_of,
+    BLOCK, active_cf_simd, bitmap_has, bounds_verdict, cfstat_add, collect_set_offsets, finish_live, invert_bits,
+    is_range, match_summary, offset_window, preflight_bits_n, set_bitmap, test_to_rust, width_mask, words_of,
 };
 pub use crate::f2::storage::codec::cfilt::types::{
     SiftCfBounds, SiftCfDict, SiftCfFor, SiftCfKind, SiftCfResult, SiftCfSimdOps, SiftCfTest,
@@ -71,10 +70,9 @@ fn unpack_block(src: &[u8], bits: u32, cnt: u32, out: &mut [u64; BLOCK as usize]
         }
     }
 }
-unsafe fn offsets_in_range(packed: *const u8, bits: u32, n: u32, a: u64, span: u64, out: &mut [u64]) {
+fn offsets_in_range(bytes: &[u8], bits: u32, n: u32, a: u64, span: u64, out: &mut [u64]) {
     unsafe {
-        let total = ((n as usize) * (bits as usize)).div_ceil(8);
-        let bytes = if total == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(packed, total) };
+        let packed = bytes.as_ptr();
         match bits {
             8 => {
                 (active_cf_simd().range_w8)(packed, n, a as u8, span as u8, out.as_mut_ptr());
@@ -164,6 +162,14 @@ pub(super) fn preflight_cf_header<'a, T>(
     }
     Ok((cf, test, bits))
 }
+fn prepare_mask(out: &mut [u64]) -> Result<&mut [u64], SiftCfResult> {
+    if out.is_empty() {
+        return Err(SiftCfResult::Unsupported);
+    }
+    cfstat_add(0, 1);
+    out.fill(0);
+    Ok(out)
+}
 pub unsafe extern "C" fn sift_cf_for(c: *const SiftCfFor, t: *const SiftCfTest, out: *mut u64) -> SiftCfResult {
     unsafe {
         let (cf, test, bits) = match preflight_cf_header(c.as_ref(), t.as_ref(), 64, |v| (v.bits, v.n)) {
@@ -178,24 +184,24 @@ pub unsafe extern "C" fn sift_cf_for(c: *const SiftCfFor, t: *const SiftCfTest, 
         if bits == 0 {
             return if test.test_value(cf.base) { SiftCfResult::True } else { SiftCfResult::False };
         }
-        if out.is_null() {
-            return SiftCfResult::Unsupported;
-        }
         let nw = words_of(cf.n);
-        let (out_slice, live) = prepare_out_and_live(out, cf.live, cf.n);
+        let Ok(out_slice) = prepare_mask(sift_pg_base::guard::opt_slice_mut(out, nw)) else {
+            return SiftCfResult::Unsupported;
+        };
+        let live = sift_pg_base::guard::some_slice(cf.live, nw);
+        let bytes = sift_pg_base::guard::opt_slice(cf.packed, (cf.n as usize * bits as usize).div_ceil(8));
         if is_range(test) {
             let (a, span) = match offset_window(test, cf.base, width_mask(bits)) {
                 Ok(w) => w,
                 Err(res) => return res,
             };
-            offsets_in_range(cf.packed, bits, cf.n, a, span, out_slice);
+            offsets_in_range(bytes, bits, cf.n, a, span, out_slice);
             if test.kind == CfKind::NotRange {
                 invert_bits(out_slice, cf.n);
             }
             return finish_live(out_slice, live, cf.n);
         }
-        let total = ((cf.n as usize) * (bits as usize)).div_ceil(8);
-        let bytes = if total == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(cf.packed, total) };
+
         let bm = set_bitmap(test, cf.base, width_mask(bits), &cf.range);
         let done = if let Some((ref b, lim)) = bm {
             if (1..=32).contains(&bits) {
@@ -263,15 +269,17 @@ pub unsafe extern "C" fn sift_cf_dict(c: *const SiftCfDict, out: *mut u64) -> Si
         if k == d.dict_n && u64::from(d.dict_n) == (1u64 << bits) {
             return SiftCfResult::True;
         }
-        if out.is_null() {
+        let nw = words_of(d.n);
+        let Ok(out_slice) = prepare_mask(sift_pg_base::guard::opt_slice_mut(out, nw)) else {
             return SiftCfResult::Unsupported;
-        }
-        let (out_slice, live) = prepare_out_and_live(out, d.live, d.n);
+        };
+        let live = sift_pg_base::guard::some_slice(d.live, nw);
+        let bytes = sift_pg_base::guard::opt_slice(d.packed, (d.n as usize * bits as usize).div_ceil(8));
         if bits == 0 {
             return if (match_slice[0] & 1) != 0 { SiftCfResult::True } else { SiftCfResult::False };
         }
         if last - first + 1 == k {
-            offsets_in_range(d.packed, bits, d.n, u64::from(first), u64::from(last - first), out_slice);
+            offsets_in_range(bytes, bits, d.n, u64::from(first), u64::from(last - first), out_slice);
             return finish_live(out_slice, live, d.n);
         }
         let lim = u64::from(d.dict_n - 1);
@@ -280,24 +288,20 @@ pub unsafe extern "C" fn sift_cf_dict(c: *const SiftCfDict, out: *mut u64) -> Si
         } else {
             0
         };
-        let total = ((d.n as usize) * (bits as usize)).div_ceil(8);
-        let bytes = if total == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(d.packed, total) };
+
         hpack_tail_test(bytes, bits, d.n, done, live, Some((match_slice, lim)), None, 0, out_slice);
         finish_live(out_slice, live, d.n)
     }
 }
-pub unsafe fn sift_cf_bool(bits: *const u8, n: u32, pass0: bool, pass1: bool, out: *mut u64) -> SiftCfResult {
+pub fn sift_cf_bool(bits: &[u8], n: u32, pass0: bool, pass1: bool, out: &mut [u64]) -> SiftCfResult {
     if n == 0 || (!pass0 && !pass1) {
         return SiftCfResult::False;
     }
     if pass0 && pass1 {
         return SiftCfResult::True;
     }
-    if bits.is_null() || out.is_null() {
+    if bits.is_empty() || out.is_empty() {
         return SiftCfResult::Unsupported;
     }
-    let nbytes = (n as usize).div_ceil(8);
-    let nw = words_of(n);
-    let (b, o) = unsafe { (sift_pg_base::guard::opt_slice(bits, nbytes), sift_pg_base::guard::opt_slice_mut(out, nw)) };
-    SiftCfResult::from(cf_bool(b, n as usize, pass0, pass1, o))
+    SiftCfResult::from(cf_bool(bits, n as usize, pass0, pass1, &mut out[..words_of(n)]))
 }

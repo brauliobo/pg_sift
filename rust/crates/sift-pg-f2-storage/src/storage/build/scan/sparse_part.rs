@@ -24,7 +24,7 @@ use crate::f2::storage::col_delta::srv_scan::{
 };
 use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::cube::scope::sift_scope_router_part_granules;
-use crate::f2::storage::l0::delvec::CDvGran;
+
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use crate::f2::storage::l0::zone_verdict::{SiftZone, ZoneVerdict, sift_f2_zone_verdict};
 use crate::f2::storage::part::base::api::{
@@ -100,10 +100,9 @@ fn ensure_exc<'a>(
             sift_r3_part_read_section(sift_pg_col::host::types::PartReader::borrow(rel, part)?, SEC_VARIANT_EXC)?;
         let len = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
         let raw = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
-        let mut nexc = if raw.is_null() { 0 } else { (len as usize / size_of::<CVariantExcSummary>()) as i32 };
+        let nexc = if raw.is_null() { 0 } else { (len as usize / size_of::<CVariantExcSummary>()) as i32 };
         let entries = sift_pg_base::guard::opt_slice(raw.cast(), nexc as usize);
-        let ptr = sift_cdi_map_exceptions(s, cd_map, schema, entries, &mut nexc);
-        *exc = sift_pg_base::guard::opt_slice(ptr, nexc.max(0) as usize);
+        *exc = sift_cdi_map_exceptions(s, cd_map, schema, entries)?;
     }
     *exc_loaded = true;
     Ok(())
@@ -184,11 +183,10 @@ pub(crate) fn sparse_part_scan_impl(
         }
         let mut gids = [0u32; SPARSE_PART_MAX_GRANULES];
         let ng = sift_scope_router_part_granules(
-            info.router.cast(),
+            info.router.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
             d.part_gen,
             d.ngranules,
-            gids.as_mut_ptr(),
-            SPARSE_PART_MAX_GRANULES as u32,
+            &mut gids,
         );
         if ng as usize > SPARSE_PART_MAX_GRANULES {
             return Ok(false);
@@ -223,8 +221,8 @@ pub(crate) fn sparse_part_scan_impl(
         scan_pg_set(s, 1, 0);
         let snap_ptr = snap.map_or(ptr::null_mut(), HostSnap::as_ptr);
         let px_ptr = px.map_or(ptr::null_mut(), HostPendingIndex::as_ptr).cast_const();
-        pp.cd_map = sift_cdi_scan_begin_part(s, None, rel, schema, e, tv, ver, part, snap).cast();
-        let cd_map = pp.cd_map.cast::<CSiftColDeltaPartMap>().as_ref();
+        let cd_map = sift_cdi_scan_begin_part(s, None, rel, schema, e, tv, ver, part, snap);
+        pp.cd_map = cd_map.map_or(ptr::null(), |m| core::ptr::from_ref(m).cast());
         sift_scan_pg_stat(STAT_PARTS_READ, 1);
         for i in 0..ng as usize {
             gds[i] = super::op_dispatch_ops::scan_part_read_gdesc(rel, part, gids[i])?;
@@ -520,7 +518,7 @@ pub(crate) fn sparse_part_scan_impl(
                 dv = super::op_dispatch_ops::scan_read_part_dv(rel, part, d, e.part_id as u32)?.cast();
                 dv_loaded = true;
             }
-            let dg = if dv.is_null() { None } else { sift_dv_granule(&*dv.cast(), g).cast::<CDvGran>().as_ref() };
+            let dg = if dv.is_null() { None } else { sift_dv_granule(&*dv.cast(), g) };
             if mask.is_none() && info.flag(FLG_HAS_GRAN_SINK) && info.bridge.is_null() {
                 for k in 0..info.npreds.max(0) as usize {
                     if !has_pred_z[i * np + k] {

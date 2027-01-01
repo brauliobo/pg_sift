@@ -15,9 +15,7 @@ use crate::two::core::comp::two_preagg_lookup_rows;
 use crate::two::core::jexpr_memo::{
     PeriodRowCache, TwoJexprMemoGuard, lookup_init_mult_cached, lookup_next_cached, write_key_val,
 };
-use crate::two::core::pg::{
-    sift_f2pg_two_chunk_cx, sift_f2pg_two_exact_float, sift_f2pg_two_pfree, sift_preagg_dist_values,
-};
+use crate::two::core::pg::{sift_f2pg_two_chunk_cx, sift_f2pg_two_exact_float, sift_preagg_dist_values};
 use crate::two::core::spine::{
     two_preagg_probe_spine, two_preagg_probe_spine_cached, two_preagg_put_ext_keys, two_preagg_put_month_key,
 };
@@ -635,21 +633,18 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 }
                 set.count
             } else {
-                let mut read: *mut u8 = ptr::null_mut();
+                let read;
                 let bytes = if dref.len != 0 {
                     if !f.dist_bytes.is_null() {
                         f.dist_bytes.add((u64::from(dref.off) - f.dist_off) as usize)
                     } else {
                         read = distinct_values(&f.gran, dref)?;
-                        read as *const u8
+                        read.as_ptr()
                     }
                 } else {
                     ptr::null()
                 };
                 let cnt = sift_preagg_dist_values(ptr::from_ref(dref).cast(), bytes, self.ctx.dvals.0, cap);
-                if !read.is_null() {
-                    sift_f2pg_two_pfree(read);
-                }
                 self.cur_vals = self.ctx.dvals.0;
                 cnt
             };

@@ -94,7 +94,7 @@ fn run_conjunct(
     let answer = unsafe {
         pg_try_call(|| {
             granule_filter_ex_impl(
-                sift_cfstr_memo_active().as_mut(),
+                sift_cfstr_memo_active(),
                 view,
                 pred,
                 Some(active),

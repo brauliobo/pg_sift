@@ -59,7 +59,7 @@ c_unsafe fn sift_f2_pin_exc(
     pin: *mut SiftF2PartPin,
     nexc: *mut c_int,
 ) -> *const CVariantExcSummary;
-rs_unsafe fn sift_f2_pin_hold_ref(pin: &sift_abi::handles::SiftF2PartPin) -> *mut sift_abi::handles::SiftF2PartPin;
+rs_unsafe fn sift_f2_pin_hold_ref(pin: &sift_abi::handles::SiftF2PartPin) -> ();
 c_unsafe fn sift_f2_pin_unhold(pin: *mut SiftF2PartPin);
 rs_unsafe fn sift_f2_pin_zones(rel: &HostRel, pin: &SiftF2PartPin, leaf: c_int) -> *const SiftZone;
 rs_unsafe fn sift_f2_scan_morsel(scan: &sift_abi::HostIndexScan, r: *const SiftParPartRef, first: u32, n: u32);
@@ -131,7 +131,7 @@ rs_unsafe fn place_hashed_rows(
 ) -> Result<bool, sift_host::SiftError>;
 rs_unsafe fn tid_scan_open_res(
     context: crate::types::TidScanContext<'_>,
-) -> Result<*mut TidScan<'_>, sift_host::SiftError>;
+) -> Result<&TidScan<'_>, sift_host::SiftError>;
 rs_unsafe fn tid_scan_visit_res(
     sc: &TidScan<'_>,
     lo: u64,

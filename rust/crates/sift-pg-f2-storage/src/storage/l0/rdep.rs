@@ -1,8 +1,8 @@
 use crate::c::sift_host_free;
-use crate::f2::storage::common::{host_alloc_raw, host_grow_copy};
+use crate::storage::common::host_grow_copy;
 use core::cmp::Ordering;
 use core::ffi::c_char;
-use core::ptr;
+
 use sift_abi::HostMemCtx;
 use sift_f2_part::rdep::{
     RdepDirHdr, RdepEntry, SIFT_RDEP_ENC_BITMAP, SIFT_RDEP_ENC_DELTA, SIFT_RDEP_ENC_RUNS, SIFT_RDEP_ENC_SINGLETON,
@@ -55,7 +55,7 @@ pub(crate) fn cmp_rdep_tuple(a: (u8, u64, u64, u16, &[u8]), b: (u8, u64, u64, u1
         .then_with(|| if a.3 > 0 { a.4.cmp(b.4) } else { Ordering::Equal })
 }
 pub fn sift_rdep_builder_init(cx: Option<&HostMemCtx>, max_bytes: u64) -> SiftRdepBuilder {
-    SiftRdepBuilder { cx: cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr), max_bytes, ..Default::default() }
+    SiftRdepBuilder { cx: sift_pg_base::pg::mem::context_ptr(cx), max_bytes, ..Default::default() }
 }
 pub unsafe fn sift_rdep_builder_free(builder: &mut SiftRdepBuilder) {
     unsafe {
@@ -78,14 +78,15 @@ fn rdep_grow_recs(b: &mut SiftRdepBuilder) -> bool {
         b.overflow = true;
         return false;
     }
-    let old_bytes = (b.nrecs as usize) * core::mem::size_of::<SiftRdepRec>();
-    let new_bytes = (next as usize) * core::mem::size_of::<SiftRdepRec>();
-    let new_ptr = unsafe { host_grow_copy(b.cx.as_ref(), b.recs.cast(), old_bytes, new_bytes, 8) };
-    if new_ptr.is_null() {
-        b.overflow = true;
-        return false;
+    unsafe {
+        let old = crate::guard::opt_slice(b.recs, b.nrecs as usize);
+        let Ok(slots) = host_grow_copy(b.cx.as_ref(), old, next as usize) else {
+            b.overflow = true;
+            return false;
+        };
+        sift_pg_base::guard::free_opt(b.recs);
+        b.recs = slots.into_raw().cast();
     }
-    b.recs = new_ptr.cast::<SiftRdepRec>();
     b.rcap = next;
     true
 }
@@ -141,13 +142,13 @@ pub unsafe fn sift_rdep_add_composite(
         if builder.keys_len + need > builder.keys_cap {
             let next = if builder.keys_cap == 0 { 256u64 } else { builder.keys_cap * 2 };
             let next = (builder.keys_len + need).max(next).next_power_of_two();
-            let new_keys =
-                host_grow_copy(builder.cx.as_ref(), builder.keys.cast(), builder.keys_len as usize, next as usize, 8);
-            if new_keys.is_null() {
+            let old = crate::guard::opt_slice(builder.keys, builder.keys_len as usize);
+            let Ok(slots) = host_grow_copy(builder.cx.as_ref(), old, next as usize) else {
                 builder.overflow = true;
                 return;
-            }
-            builder.keys = new_keys.cast::<c_char>();
+            };
+            sift_pg_base::guard::free_opt(builder.keys);
+            builder.keys = slots.into_raw().cast();
             builder.keys_cap = next;
         }
         let off = builder.keys_len as u32;
@@ -237,11 +238,13 @@ fn encode_posting(slices: &[u32], entry: &mut RdepEntry, pbuf: &mut Vec<u8>) {
         entry.post_len = delta_sz as u32;
     }
 }
-pub unsafe fn sift_rdep_builder_finish(builder: &mut SiftRdepBuilder, max_slice: u32, len_out: &mut u64) -> *mut u8 {
+pub unsafe fn sift_rdep_builder_finish(
+    builder: &mut SiftRdepBuilder,
+    max_slice: u32,
+) -> Option<crate::host::HostBytes> {
     unsafe {
-        *len_out = 0;
         if builder.overflow || builder.nrecs == 0 || builder.recs.is_null() {
-            return ptr::null_mut();
+            return None;
         }
         let keys_slice: &[u8] = crate::guard::opt_slice(builder.keys.cast::<u8>(), builder.keys_len as usize);
         let recs = sift_pg_base::guard::opt_slice_mut(builder.recs, builder.nrecs as usize);
@@ -290,13 +293,13 @@ pub unsafe fn sift_rdep_builder_finish(builder: &mut SiftRdepBuilder, max_slice:
             };
             if first.key_len > 0 {
                 if (kbuf.len() as u64) + u64::from(first.key_len) > u64::from(u32::MAX) {
-                    return ptr::null_mut();
+                    return None;
                 }
                 e.key_off = kbuf.len() as u32;
                 kbuf.extend_from_slice(first_key);
             }
             if (pbuf.len() as u64) > u64::from(u32::MAX) - 64 {
-                return ptr::null_mut();
+                return None;
             }
             encode_posting(&slices, &mut e, &mut pbuf);
             entries.push(e);
@@ -306,13 +309,9 @@ pub unsafe fn sift_rdep_builder_finish(builder: &mut SiftRdepBuilder, max_slice:
         let post_data_off = rup8_u64(key_data_off + (kbuf.len() as u64));
         let total = rup8_u64(post_data_off + (pbuf.len() as u64));
         if total > u64::from(u32::MAX) {
-            return ptr::null_mut();
+            return None;
         }
-        let out_ptr = host_alloc_raw(None, total as usize, 8, true);
-        if out_ptr.is_null() {
-            return ptr::null_mut();
-        }
-        let out = sift_pg_base::guard::opt_slice_mut(out_ptr.cast::<u8>(), total as usize);
+        let mut out = crate::host::HostBytes::zeroed(total as usize).ok()?;
         let hdr = RdepDirHdr {
             magic: SIFT_RDEP_MAGIC,
             version: SIFT_RDEP_VERSION,
@@ -335,7 +334,6 @@ pub unsafe fn sift_rdep_builder_finish(builder: &mut SiftRdepBuilder, max_slice:
         if !pbuf.is_empty() {
             out[post_data_off as usize..post_data_off as usize + pbuf.len()].copy_from_slice(&pbuf);
         }
-        *len_out = total;
-        out_ptr
+        Some(out)
     }
 }

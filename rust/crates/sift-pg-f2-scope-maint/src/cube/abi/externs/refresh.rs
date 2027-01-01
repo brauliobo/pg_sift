@@ -196,11 +196,12 @@ pub unsafe fn sift_f2a_bld_base_bins_of(
     out: &mut SiftScopeBaseBinsC,
 ) {
     unsafe {
-        crate::host::sift_scope_base_bins_of(
-            crate::shared::CMeasMask { w: bin_meas.w },
-            spec.bin_cut_ptr,
-            spec.map_meas.cast(),
-            ptr::from_mut(out).cast(),
+        ptr::from_mut(out).cast::<sift_pg_f2_storage::storage::cube::meas::CBaseBins>().write(
+            crate::host::sift_scope_base_bins_of(
+                crate::shared::CMeasMask { w: bin_meas.w },
+                spec.bin_cut_ptr.cast::<[[f64; 2]; sift_f2_cube::SIFT_SCOPE_MEAS_CAP as usize]>().as_ref(),
+                spec.map_meas.cast::<sift_pg_f2_storage::storage::cube::meas::CMapMeasures>().as_ref(),
+            ),
         );
     }
 }

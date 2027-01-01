@@ -367,7 +367,10 @@ fn write_rows(
             let key = encode_row_key(k, tid);
             sift_r3_rowbuf_add(&mut rb, tid, xmin, 0, 0, Some(&key), &cells, &[])?;
         }
-        let _ = crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.as_ptr().cast(), (&raw const spec).cast());
+        let _ = crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(
+            core::ptr::from_mut(&mut *rb).cast(),
+            (&raw const spec).cast(),
+        );
         let mut cols: [CColIn; F2_NCOLS] = sift_pg_base::zero::FromZeros::new_zeroed();
         let rows = sift_rowbuf_rows(&*rb, &mut cols, &spec)?;
         let pgen = manifest_new_gen(rel, 1)?;

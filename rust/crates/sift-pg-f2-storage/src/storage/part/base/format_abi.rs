@@ -1,10 +1,7 @@
 use crate::f2::manifest::rt::io_meta::f2_pages;
 use crate::f2::storage::abi::base::CExtent;
-use crate::f2::storage::granule::part::write_abi::CSecInput;
-use crate::f2::storage::part::sec_comp::sift_rs_part_prepare_sections;
-use crate::guard::{opt_slice, opt_slice_mut};
 pub(crate) use crate::storage::root::stor::PartWriter;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use sift_abi::HostRel;
 pub use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_OBJECT, SIFT_COLTAG_WIDE_BLOB};
 pub use sift_abi::format::{
@@ -96,12 +93,11 @@ const _: () = assert!(core::mem::size_of::<CPartHeaderData>() == 104);
 const _: () = assert!(core::mem::size_of::<CPartMove>() == 40);
 const _: () = assert!(core::mem::size_of::<CPackedSlot>() == 16);
 #[inline]
-pub(crate) unsafe fn sift_r3_pf_page_data(page: *mut c_char) -> *mut c_char {
-    unsafe { page.add(SIFT_PAGE_DATA_OFFSET) }
+pub(crate) fn sift_r3_pf_page_data(page: &[u8; BLCKSZ]) -> &[u8] {
+    &page[SIFT_PAGE_DATA_OFFSET..]
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_pf_page_get_used(page: *const c_char) -> u32 {
-    let raw = unsafe { opt_slice(page.cast::<u8>(), BLCKSZ) };
+pub(crate) fn sift_r3_pf_page_get_used(raw: &[u8; BLCKSZ]) -> u32 {
     u16::from_le_bytes([raw[12], raw[13]]).saturating_sub(SIFT_PAGE_DATA_OFFSET as u16) as u32
 }
 #[inline]
@@ -120,26 +116,6 @@ pub(crate) unsafe fn sift_r3_pf_copy_stream_page_try(
             dst.copy_from_slice(&img);
             Ok(())
         })
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_pf_prepare_sections_try(
-    secs: *mut CSecInput,
-    nsec: c_int,
-    hdr_ver: u16,
-    fmt21_flags: &mut u32,
-    req_compat: &mut u64,
-    cx_out: &mut *mut sift_abi::HostMemCtx,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_rs_part_prepare_sections(
-            opt_slice_mut(secs.cast(), nsec.max(0) as usize),
-            nsec,
-            hdr_ver,
-            fmt21_flags,
-            req_compat,
-            cx_out,
-        )
     }
 }
 pub(crate) use crate::f2::manifest::core_ext_vis::sift_rs_extlist_write_guarded as sift_r3_pf_extlist_write_try;

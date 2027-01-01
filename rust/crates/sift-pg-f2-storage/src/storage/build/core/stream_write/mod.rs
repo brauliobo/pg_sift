@@ -7,9 +7,9 @@ use core::ffi::c_int;
 use core::ptr;
 pub(super) unsafe fn begin_preagg_with_plan(
     w: &mut StreamWriter<'_>,
-    plan: *const sift_pg_sys::pg::Plan,
+    plan: &crate::host::SiftPreaggPlan,
 ) -> Result<(), SiftError> {
-    unsafe { w.pa = sift_r3_bs_preagg_begin_try(&*w.rel, plan.cast(), w.pa_cap)? };
+    unsafe { w.pa = sift_r3_bs_preagg_begin_try(&*w.rel, ptr::from_ref(plan).cast(), w.pa_cap)? };
     Ok(())
 }
 use crate::f2::storage::abi::base::{CColIn, CPartBuf, CPendDelRec};
@@ -21,9 +21,9 @@ use crate::f2::storage::build::core::stream_finish::{ensure_gran_arrays_impl, st
 use crate::f2::storage::build::core::{
     GRANULE_FRAME_ROWS, INVALID_BLOCK_NUMBER, SIFT_AUX_KLL_FULL_ROWS, SIFT_AUX_KLL_MIN_ROWS, SIFT_AUX_KLL_SMALL_K,
     SIFT_AUX_SKIP_MIN_ROWS, SIFT_F2_FMT_2_4, SIFT_KLL_COLS_SIZE, SIFT_MAX_PART_LEVEL, SIFT_PARTHDR_VERSION_2_3,
-    SIFT_POINT_MIN_ROWS, SIFT_PREAGG_PLAN_SIZE, SIFT_SKIP_DECL_TRIGRAM, SIFT_SKIP_NKINDS, SIFT_TIER_COLD_L2,
-    SIFT_TRIGRAM_SATURATE, SKIP_TAB_N, STREAM_KEEP_BUF_BYTES, StreamWriter, bs_allocset_create,
-    sift_r3_bs_derived_add_try, sift_r3_bs_derived_begin_try, sift_r3_bs_granule_rows, sift_r3_bs_granule_xid_bounds,
+    SIFT_POINT_MIN_ROWS, SIFT_SKIP_DECL_TRIGRAM, SIFT_SKIP_NKINDS, SIFT_TIER_COLD_L2, SIFT_TRIGRAM_SATURATE,
+    SKIP_TAB_N, STREAM_KEEP_BUF_BYTES, StreamWriter, bs_allocset_create, sift_r3_bs_derived_add_try,
+    sift_r3_bs_derived_begin_try, sift_r3_bs_granule_rows, sift_r3_bs_granule_xid_bounds,
     sift_r3_bs_preagg_add_granule_try, sift_r3_bs_preagg_begin_try,
 };
 use crate::f2::storage::build::stream::{
@@ -31,7 +31,7 @@ use crate::f2::storage::build::stream::{
     sift_r3_stream_skip_add,
 };
 use crate::f2::storage::codec::p1::wire::shared_dict_code_impl;
-use crate::f2::storage::codec::p1::{CBuildSharedCodecs, sift_r3_p1_ctx_mem_allocated, sift_r3_p1_preagg_v2_plan_try};
+use crate::f2::storage::codec::p1::{CBuildSharedCodecs, sift_r3_p1_ctx_mem_allocated};
 use crate::f2::storage::common::{scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::{
     CGranuleSummaryState, SIFT_GDESC_HAS_PREAGG, SIFT_GDESC_PREAGG_SKIP, SIFT_PROMO_NONE,
@@ -44,7 +44,7 @@ use sift_pg_table::rows::new_rows;
 unsafe fn buf_recycle(b: *mut CPartBuf) -> Result<(), SiftError> {
     unsafe {
         if (*b).cap > STREAM_KEEP_BUF_BYTES {
-            scope_free((*b).data);
+            scope_free((*b).data.cast());
             *b = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
         }
         sift_f2d_gran_part_buf_reset(b.as_mut());
@@ -64,7 +64,7 @@ fn dict_codes(
             if col.group1 > 0 { *cols[col.group1 as usize - 1].eoff.add(cnt as usize) as usize } else { cnt as usize };
         if (*w.dict_seen.add(c)).is_null() {
             let nwords = ((**sh.dicts.add(c)).n as usize).div_ceil(64);
-            *w.dict_seen.add(c) = scope_alloc(nwords * 8, true)?.cast::<u64>();
+            *w.dict_seen.add(c) = scope_alloc(nwords * 8, true)?.leak().as_mut_ptr().cast::<u64>();
         }
         let seen = *w.dict_seen.add(c);
         let dcbuf = w.dcodes.add(c);
@@ -155,22 +155,17 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
                 comp_bytes: w.gdata_comp_bytes,
             };
             if w.want_preagg && w.pa.is_null() && g == 0 {
-                let mut plan_buf = vec![0u8; SIFT_PREAGG_PLAN_SIZE];
+                let mut plan = Box::new(<crate::host::SiftPreaggPlan as sift_pg_base::zero::FromZeros>::new_zeroed());
                 let gs0 = [0, cnt];
-                let dicts_ptr = sh.map_or(ptr::null(), |s| s.dicts.cast_const());
-                let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                    sift_r3_p1_preagg_v2_plan_try(
-                        &raw const *lent,
-                        dicts_ptr.cast(),
-                        gs0.as_ptr(),
-                        1,
-                        plan_buf.as_mut_ptr().cast(),
-                        output,
-                        eb,
-                    )
-                })?;
-                if ok {
-                    begin_preagg_with_plan(w, plan_buf.as_ptr().cast())?;
+                let dicts = sh.map_or(ptr::null(), |s| s.dicts.cast_const().cast());
+                if (crate::host::bindings().preagg.sift_preagg_v2_plan)(
+                    ptr::from_ref(&*lent).cast(),
+                    dicts,
+                    gs0.as_ptr(),
+                    1,
+                    &mut *plan,
+                ) {
+                    begin_preagg_with_plan(w, &plan)?;
                 }
             }
             let is_cold = w.tier >= crate::f2::storage::abi::granule_gp::SIFT_TIER_WARM_L1;
@@ -235,7 +230,7 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
                 if g >= w.pa_cap {
                     let old_cap = w.pa_cap;
                     let new_cap = if old_cap > u32::MAX / 2 { (g + 1).max(old_cap) } else { (old_cap * 2).max(g + 1) };
-                    crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_grow(w.pa.cast(), new_cap)?;
+                    crate::f2::storage::preagg::v2_add::sift_rs_preagg_v2_grow(&mut *w.pa.cast(), new_cap)?;
                     w.pa_cap = new_cap;
                 }
                 let added = sift_r3_bs_preagg_add_granule_try(w.pa.cast(), g, gcols, cnt, gi.dicts.cast(), enc.len)?;
@@ -247,21 +242,19 @@ pub(crate) fn stream_flush_granule_impl(w: &mut StreamWriter<'_>) -> Result<(), 
             crate::f2::storage::granule::part::write::sift_r3_granule_summarize(
                 g,
                 cnt,
-                nc,
                 &gi,
-                gcols,
-                enc.data.cast(),
-                gdesc,
-                w.tix.add(g as usize),
-                w.tid_end.add(g as usize),
-                w.zones.add((g as usize) * (nc as usize)),
-                1,
-                w.range_types,
+                sift_pg_base::guard::opt_slice(gcols, nc as usize),
+                sift_pg_base::guard::opt_slice(enc.data.cast(), enc.len as usize),
+                &mut *gdesc,
+                &mut *w.tix.add(g as usize),
+                &mut *w.tid_end.add(g as usize),
+                sift_pg_base::guard::opt_slice_mut(w.zones.add((g as usize) * (nc as usize)), nc as usize),
+                sift_pg_base::guard::opt_slice(w.range_types, nc as usize),
                 spec.time_col,
-                w.tstride_off.add(g as usize),
-                lent.xmin,
-                lent.cmin,
-                gi.dicts.cast(),
+                &mut *w.tstride_off.add(g as usize),
+                sift_pg_base::guard::opt_slice(lent.xmin, cnt as usize),
+                sift_pg_base::guard::opt_slice(lent.cmin, cnt as usize),
+                sift_pg_base::guard::opt_slice(gi.dicts.cast(), nc as usize),
                 &mut sum,
             )?;
             w.pmin = sum.pmin;

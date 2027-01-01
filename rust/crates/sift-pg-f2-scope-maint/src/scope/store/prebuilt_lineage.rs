@@ -169,7 +169,11 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
             if !input.is_empty() {
                 return Ok(());
             }
-            *log = CSiftLineageLog::new(hdr, 0, ptr::null_mut(), raw);
+            *log = CSiftLineageLog::new(
+                hdr,
+                None,
+                sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(raw, len)),
+            );
             *ok_out = true;
             return Ok(());
         }
@@ -240,17 +244,17 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_parse_bytes(
             host_pfree(events as *mut u8);
             return Ok(());
         }
-        *log = CSiftLineageLog::new(hdr, u32::from(hdr.nevents), events, raw);
+        *log = CSiftLineageLog::new(
+            hdr,
+            sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(events, nev)),
+            sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(raw, len)),
+        );
         *ok_out = true;
         Ok(())
     }
 }
 pub unsafe fn sift_f2s_lineage_free(log: &mut CSiftLineageLog<'_>) {
-    unsafe {
-        let (events, raw) = log.take();
-        host_pfree(events.cast::<u8>());
-        host_pfree(raw);
-    }
+    log.clear();
 }
 pub(crate) use crate::scope::store::lineage::rt::{
     sift_f2b_hook_lineage_attach_run as sift_rs_f2b_lineage_attach_run,

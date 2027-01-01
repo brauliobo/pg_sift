@@ -82,8 +82,8 @@ pub fn sift_r3_dv_fsm_alloc_stream<'a>(
 }
 pub unsafe fn sift_r3_dv_write_fn_try(write_fn: CDvWriteFn, rel: &HostRel, q: &[CDvQPage]) -> Result<(), SiftError> {
     let mut r = WriteDeletes {
-        snapshot: crate::host::input_ptr(write_fn as *const ()),
-        page: crate::host::input_ptr(q.as_ptr()),
+        snapshot: (write_fn as *const ()).cast_mut().cast(),
+        page: q.as_ptr().cast_mut().cast(),
         ..WriteDeletes::new(3, q.len() as c_int, rel.as_ptr())
     };
     unsafe { r.delete_result() }
@@ -99,8 +99,8 @@ pub unsafe fn sift_r3_dv_write_delta_try(
     append: &CDvAppend,
 ) -> Result<(), SiftError> {
     let mut r = WriteDeletes {
-        snapshot: crate::host::input_ptr(d),
-        page: crate::host::input_ptr(append),
+        snapshot: core::ptr::from_ref(d).cast_mut().cast(),
+        page: core::ptr::from_ref(append).cast_mut().cast(),
         ..WriteDeletes::new(9, 0, rel.as_ptr())
     };
     unsafe { r.delete_result() }
@@ -143,7 +143,7 @@ pub unsafe fn sift_r3_dv_write_streams_try(
     assert_eq!(streams.len(), descs.len());
     let mut r = WriteDeletes {
         oid: part_id,
-        snapshot: crate::host::input_ptr(streams.as_ptr()),
+        snapshot: streams.as_ptr().cast_mut().cast(),
         page: descs.as_mut_ptr().cast(),
         records: guard.map_or(ptr::null_mut(), |g| ptr::from_mut(g).cast()),
         ..WriteDeletes::new(4, streams.len() as c_int, rel.as_ptr())
@@ -253,10 +253,8 @@ unsafe fn dv_folds_flush(
             let Some(parts) = read_parts_vec(rel, &entry, None, None, None, None)? else {
                 return Ok(0);
             };
-            let mut r = WriteDeletes {
-                snapshot: crate::host::input_ptr(parts.as_ptr()),
-                ..WriteDeletes::op(10, parts.len() as i32)
-            };
+            let mut r =
+                WriteDeletes { snapshot: parts.as_ptr().cast_mut().cast(), ..WriteDeletes::op(10, parts.len() as i32) };
 
             r.delete_result()?;
             let gen_idx = GenIdxGuard(r.relation.cast());
@@ -333,7 +331,8 @@ unsafe fn dv_fold_prepare<'a>(
             let part = sift_r3_part_open_desc(rel, &*ptr::from_ref(d).cast(), part_id as u32)?.into_raw();
             let dir = { WriteDeletes::granule_directory(rel, part.cast()) }?;
             let ngranules = part_ngranules(&*part);
-            let grows = scope_alloc((ngranules.max(1) as usize) * size_of::<u16>(), false)?.cast::<u16>();
+            let grows =
+                scope_alloc((ngranules.max(1) as usize) * size_of::<u16>(), false)?.leak().as_mut_ptr().cast::<u16>();
             for i in 0..ngranules as usize {
                 *grows.add(i) = (*dir.add(i)).nrows;
             }
@@ -362,8 +361,8 @@ unsafe fn dv_fold_prepare<'a>(
             drop(w);
             walk_res?;
             let _held_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(held.as_ptr());
-            let (bytes, len) = dvb_finish_impl(&mut builder, &[])?;
-            Ok(DvFold { part: d, stream: CDvStream { bytes, len, _pad: 0, dv_gen }, stamp })
+            let stream = CDvStream::from_bytes(dv_gen, dvb_finish_impl(&mut builder, &[])?);
+            Ok(DvFold { part: d, stream, stamp })
         })();
 
         drop(_mcxt);

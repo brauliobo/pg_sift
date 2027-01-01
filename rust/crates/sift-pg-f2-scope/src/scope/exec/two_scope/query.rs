@@ -30,6 +30,7 @@ use sift_pg_agg_plan::plan::star::run::CSiftAggStarRun;
 use sift_pg_agg_plan::plan::star::run_exports::sift_agg_star_dim_try;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::ast::list_iter_ptr;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::{McxtOps, McxtRef, OpenRel};
 use sift_pg_base::sys::pg::PlanState;
 use sift_pg_base::zero::FromZeros;
@@ -154,7 +155,7 @@ impl<'p> Inner<'p> {
         }
         let conditions = unsafe { x.elem_where.cast::<PgList>().as_ref() };
         let condition = if unsafe { list_len(conditions) } == 1 {
-            unsafe { list_nth(conditions, 0).cast::<PgNode>().as_ref() }
+            unsafe { list_nth(conditions, 0).as_ptr().cast::<PgNode>().as_ref() }
         } else {
             None
         };
@@ -307,7 +308,7 @@ impl<'p> Query<'p> {
         let Some(hash) = hash else { return Ok(None) };
         let arm = self.arm.ok_or_else(|| SiftError::invariant("missing spine row descriptor"))?;
         let input = |(i, typid): &(i32, u32)| {
-            let expr = unsafe { list_nth(self.ext.outer_inputs.as_ref(), *i).cast::<PgNode>().as_ref() };
+            let expr = unsafe { list_nth(self.ext.outer_inputs.as_ref(), *i).as_ptr().cast::<PgNode>().as_ref() };
             (expr, *typid)
         };
         unsafe { Spine::new(hash, arm, keys.iter().map(input), cx) }.map(Some)
@@ -322,7 +323,7 @@ impl<'p> Query<'p> {
             let mut bound = vec![0u64; (filters.value0 as usize).div_ceil(size_of::<u64>())];
             let bound = bound.as_mut_ptr().cast::<c_void>();
             let clause = list_nth(filters.arg1.cast_const().as_ref(), i - 1);
-            let bind = leaf::preaggregate::AggClauseBind::new(clause.cast(), spec.cast(), bound.cast());
+            let bind = leaf::preaggregate::AggClauseBind::new(clause.as_ptr().cast(), spec.cast(), bound.cast());
             if !call_host_init(bind, |r, err| r.call(err))?.flag0 {
                 return Ok(None);
             }

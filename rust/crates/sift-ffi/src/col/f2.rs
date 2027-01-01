@@ -175,7 +175,7 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_r3_chunk_dict: crate::f2::storage::granule::dec::chunk_dict_impl,
     #[cfg(feature = "host-pg")]
-    sift_r3_chunk_exc_mask: crate::f2::storage::granule::dec::chunk_exc_mask_impl,
+    sift_r3_chunk_exc_mask: |c| crate::f2::storage::granule::dec::chunk_exc_mask_impl(c).map(<[u64]>::as_ptr),
     #[cfg(feature = "host-pg")]
     sift_r3_chunk_f8: crate::f2::storage::granule::dec::chunk_f8_impl,
     #[cfg(feature = "host-pg")]
@@ -185,7 +185,15 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_r3_chunk_open: crate::f2::storage::granule::dec::chunk_open_impl,
     #[cfg(feature = "host-pg")]
-    sift_r3_chunk_strs_own: crate::f2::storage::granule::dec::chunk_strs_own_impl,
+    sift_r3_chunk_strs_own: |c, k0, k1, pointers, lengths, own| {
+        crate::f2::storage::granule::dec::chunk_strs_own_impl(
+            c,
+            k0,
+            k1,
+            crate::f2::storage::granule::StringSlots { pointers, lengths },
+            own,
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_r3_chunk_validity_len: crate::f2::storage::granule::dec::chunk_validity_len_impl,
     #[cfg(feature = "host-pg")]
@@ -195,18 +203,43 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_r3_put_cc_ints: crate::f2::storage::granule::enc::put_cc_ints_impl,
     #[cfg(feature = "host-pg")]
-    sift_r3_dict_enc_build: crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_build,
+    sift_r3_dict_enc_build: |col, n| unsafe {
+        use sift_pg_base::pg::borrow::PgRefOpt;
+        Ok(crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_build(col, n)?.as_ptr())
+    },
     #[cfg(feature = "host-pg")]
     sift_r3_cfilt_compile: crate::f2::storage::granule::filter::cfilt_compile_impl,
     #[cfg(feature = "host-pg")]
-    sift_r3_dict_pred_prepare: crate::f2::storage::granule::filter::dict_pred_prepare_impl,
+    sift_r3_dict_pred_prepare: |pred, dict| unsafe {
+        Ok(core::ptr::from_mut(crate::f2::storage::granule::filter::dict_pred_prepare_impl(pred, dict)?.leak()?))
+    },
     #[cfg(feature = "host-pg")]
-    sift_r3_granule_filter_compressed_live:
-        crate::f2::storage::granule::filter::fsst::eval::sift_r3_granule_filter_compressed_live,
+    sift_r3_granule_filter_compressed_live: |v, cp, live, out, res, err| unsafe {
+        use crate::f2::storage::{
+            abi::granule_gp::SIFT_CFILT_WORDS, granule::filter::fsst::sift_r3_granule_filter_compressed_live,
+        };
+        sift_pg_base::guard::run_ffi(err, || {
+            *res = sift_r3_granule_filter_compressed_live(
+                &*v,
+                &*cp,
+                sift_pg_base::guard::some_slice(live, SIFT_CFILT_WORDS),
+                sift_pg_base::view::counted_mut(out, SIFT_CFILT_WORDS),
+            )?;
+            Ok(())
+        })
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_fsst_chunk_open: crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_open,
     #[cfg(feature = "host-pg")]
-    sift_rs_fsst_chunk_range: crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_range,
+    sift_rs_fsst_chunk_range: |c, k0, k1, pointers, lengths| unsafe {
+        crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_range(
+            c,
+            k0,
+            k1,
+            crate::f2::storage::granule::StringSlots { pointers, lengths },
+        )
+        .map(|b| b.map_or(core::ptr::null_mut(), <[u8]>::as_mut_ptr))
+    },
     #[cfg(feature = "host-pg")]
     sift_r3_lazy_granule_load: crate::f2::storage::granule::part::read_exports::sift_r3_lazy_granule_load,
     #[cfg(feature = "host-pg")]
@@ -233,7 +266,7 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_r3_part_dicts: |rel, part| {
         crate::f2::storage::granule::part::read::part_dicts(rel, part.into())
-            .map(|d| d.map_or(core::ptr::null(), |d| d.as_ptr()))
+            .map(|d| d.map_or(core::ptr::null(), |d| core::ptr::from_ref(d.as_raw())))
     },
     #[cfg(feature = "host-pg")]
     sift_r3_part_dicts_verify: |rel, part| {
@@ -271,7 +304,14 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_rs_promo_strs: crate::f2::storage::granule::promo::ext::decode_promoted_strings,
+    sift_rs_promo_strs: |c, k0, k1, pointers, lengths| unsafe {
+        crate::f2::storage::granule::promo::ext::decode_promoted_strings(
+            c,
+            k0,
+            k1,
+            crate::f2::storage::granule::StringSlots { pointers, lengths },
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_rs_promo_literal: crate::f2::storage::granule::promo::sift_rs_promo_literal,
 
@@ -282,12 +322,27 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_rs_range_zone_read: crate::f2::storage::granule::put::sift_rs_range_zone_read,
     #[cfg(feature = "host-pg")]
-    sift_r3_cfstr_bits_live: crate::f2::storage::granule::str_simd::sift_r3_cfstr_bits_live,
+    sift_r3_cfstr_bits_live: |cp, c, dense_live, live_nn, dense, handled_out, err| unsafe {
+        use crate::f2::storage::{
+            abi::granule_gp::sift_cfstr_memo_active,
+            granule::str_simd::{SiftR3CfstrBitsLiveInArgs, sift_r3_cfstr_bits_live_in},
+        };
+        sift_r3_cfstr_bits_live_in(SiftR3CfstrBitsLiveInArgs {
+            m: sift_cfstr_memo_active(),
+            cp,
+            c,
+            dense_live,
+            live_nn,
+            dense,
+            handled_out,
+            err,
+        })
+    },
     #[cfg(feature = "host-pg")]
     sift_r3_cfstr_bits_live_in: |m, cp, c, dense_live, live_nn, dense, handled_out, err| unsafe {
         crate::f2::storage::granule::str_simd::sift_r3_cfstr_bits_live_in(
             crate::f2::storage::granule::str_simd::SiftR3CfstrBitsLiveInArgs {
-                m,
+                m: m.as_mut(),
                 cp,
                 c,
                 dense_live,
@@ -316,9 +371,12 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_r3_array_layout_from_lengths: crate::f2::storage::granule::vec::layout::array_layout_from_lengths_impl,
     #[cfg(feature = "host-pg")]
-    sift_r3_granule_array_layout_valid: crate::f2::storage::granule::vec::layout::sift_r3_granule_array_layout_valid,
+    sift_r3_granule_array_layout_valid: crate::f2::storage::granule::vec::layout::granule_array_layout_valid_impl,
     #[cfg(feature = "host-pg")]
-    sift_r3_granule_decode_vec: crate::f2::storage::granule::vec::layout::sift_r3_granule_decode_vec,
+    sift_r3_granule_decode_vec: |v, col, off, n, dst, want| {
+        crate::f2::storage::granule::vec::granule_decode_vec_impl(v, col, off, n, dst, want)
+            .map(|e| e.map_or(core::ptr::null(), core::ptr::from_ref))
+    },
     #[cfg(feature = "host-pg")]
     sift_r3_vec_cursor_decode: |cur, off, n, dst, want| {
         crate::f2::storage::granule::vec::vec_cursor_decode_impl(cur, off, n, dst, want)
@@ -331,7 +389,10 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
     #[cfg(feature = "host-pg")]
     sift_r3_vec_cursor_open_key_present: crate::f2::storage::granule::vec::layout::vec_cursor_open_key_present_impl,
     #[cfg(feature = "host-pg")]
-    sift_r3_pin_dv_granule: crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule,
+    sift_r3_pin_dv_granule: |rel, pin, g| unsafe {
+        crate::f2::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(rel, pin, g)
+            .map(|gran| gran.map_or(core::ptr::null(), core::ptr::from_ref))
+    },
     #[cfg(feature = "host-pg")]
     sift_part_page_block: crate::f2::storage::part::base::api::sift_part_page_block,
     #[cfg(feature = "host-pg")]
@@ -381,9 +442,16 @@ pub(super) const F2_PART: sift_pg_col::host::f2_part::F2PartHost = sift_pg_col::
 pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_col::host::f2_store::F2StoreHost {
     #[cfg(feature = "host-pg")]
     sift_f2d_current_mcxt: crate::f2::storage::build::hooks_c::sift_f2d_current_mcxt,
-    sift_rs_cc_buf_free: crate::f2::storage::codec::core::sift_rs_cc_buf_free,
-    find_member: crate::f2::storage::codec::shred_spec::find_member,
-    sift_rs_shred_spec_parse: crate::f2::storage::codec::shred_spec::sift_rs_shred_spec_parse,
+    sift_rs_shred_spec_parse: |text, one_level, out, err| unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            if out.is_null() {
+                return Err(sift_host::SiftError::invalid("sift_shred_spec_parse: null output pointer"));
+            }
+            let arena = crate::f2::storage::codec::shred_spec::ShredArena::current();
+            *out = arena.parse(sift_pg_base::guard::opt_cstr_bytes(text), one_level)?;
+            Ok(())
+        })
+    },
     #[cfg(feature = "host-pg")]
     pg_mcxt_delete: crate::f2::storage::common::pg_mcxt_delete,
     #[cfg(feature = "host-pg")]
@@ -418,23 +486,25 @@ pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_co
     },
     #[cfg(feature = "host-pg")]
     sift_r3_gpu_key_prune_begin: |q, plan_cx, kp_out, possible, has_in_vals, nkey, err| unsafe {
-        crate::f2::storage::root::stor::gpu::sift_r3_gpu_key_prune_begin(
-            q,
-            plan_cx.as_ptr(),
-            kp_out,
-            possible,
-            has_in_vals,
-            nkey,
-            err,
-        )
+        sift_pg_base::guard::run_ffi(err, || {
+            let (kp, ok, has, n) = crate::f2::storage::root::stor::gpu::sift_r3_gpu_key_prune_begin(q, plan_cx)?;
+            *kp_out = core::ptr::from_mut(kp).cast();
+            *possible = ok;
+            *has_in_vals = has;
+            *nkey = n;
+            Ok(())
+        })
     },
     #[cfg(feature = "host-pg")]
-    sift_r3_gpu_needs_heap_vet: |q, vet_out, err| unsafe {
-        crate::f2::storage::root::stor::gpu::sift_r3_gpu_needs_heap_vet(q, vet_out, err)
-    },
+    sift_r3_gpu_needs_heap_vet: crate::f2::storage::root::stor::gpu::sift_r3_gpu_needs_heap_vet,
     #[cfg(feature = "host-pg")]
     sift_r3_gpu_part_spans: |q, p, k, c, s, n, e| unsafe {
-        crate::f2::storage::root::stor::gpu::sift_r3_gpu_part_spans(q, p, k, c.as_ptr(), s, n, e)
+        sift_pg_base::guard::run_ffi(e, || {
+            let spans = crate::f2::storage::root::stor::gpu::sift_r3_gpu_part_spans(q, &*p, &*k.cast(), c)?;
+            *n = spans.len() as i32;
+            *s = if spans.is_empty() { core::ptr::null_mut() } else { spans.as_mut_ptr() };
+            Ok(())
+        })
     },
     #[cfg(feature = "host-pg")]
     sift_r3_gpu_plan_begin_walk: |q, mcxt, plan_cx, vet, walk_out, view_out, manifest_out, parts, xmin_out, err| unsafe {
@@ -471,14 +541,22 @@ pub(super) const F2_STORE: sift_pg_col::host::f2_store::F2StoreHost = sift_pg_co
     },
     #[cfg(feature = "host-pg")]
     sift_r3_gpu_plan_part_begin: |w, i, n, l, c, e| unsafe {
-        crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_part_begin(w, i, n, l, c, e)
+        crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_part_begin(&mut *w.cast(), i, n, l, c, e)
     },
     #[cfg(feature = "host-pg")]
-    sift_r3_gpu_plan_part_end: |w| unsafe { crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_part_end(w) },
+    sift_r3_gpu_plan_part_end: |w| unsafe {
+        crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_part_end(&mut *w.cast())
+    },
     #[cfg(feature = "host-pg")]
-    sift_r3_gpu_plan_walk_end: |w| unsafe { crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_walk_end(w) },
+    sift_r3_gpu_plan_walk_end: |w| unsafe {
+        crate::f2::storage::root::stor::gpu::sift_r3_gpu_plan_walk_end(&mut *w.cast())
+    },
     #[cfg(feature = "host-pg")]
-    sift_r3_gpu_release_pin: crate::f2::storage::root::stor::gpu::sift_r3_gpu_release_pin,
+    sift_r3_gpu_release_pin: |p| unsafe {
+        crate::f2::storage::root::stor::gpu::sift_r3_gpu_release_pin(
+            p.cast::<crate::f2::storage::root::stor::gbuf::CGbufPinSlot>().as_mut(),
+        )
+    },
     #[cfg(feature = "host-pg")]
     sift_f2d_prefetch_blocks_try: crate::f2::storage::root::stor::hooks::sift_f2d_prefetch_blocks_try,
     #[cfg(feature = "host-pg")]

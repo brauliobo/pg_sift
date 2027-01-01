@@ -36,7 +36,7 @@ fn read_plan_list(
             })?;
             return Ok(flow);
         }
-        let buf = alloc_in(McxtRef::from_raw(snap.cx.cast()), bytes, false)?.cast::<CSiftPartDesc>();
+        let buf = alloc_typed_in::<CSiftPartDesc>(snap.cx.cast(), (entry.nparts as usize).max(1), false)?;
         let mut count = 0;
         if let Err(e) = visit_parts(rel, entry, &mut |d| {
             buf.add(count).write(*ptr::from_ref(d).cast::<CSiftPartDesc>());
@@ -92,9 +92,8 @@ unsafe fn load_snap(
             leaf::f2r_visit_admit_directory();
             let nper = vec![0u32; nn];
             let dir_bytes = sift_f2rs_admit_directory_bytes(
-                mr.n,
                 nscopes,
-                nper.as_ptr(),
+                &nper,
                 size_of::<CSiftPlanSnapshot>(),
                 size_of::<CSiftManifestScopeRef>(),
                 size_of::<CPlanPartList>(),
@@ -105,7 +104,7 @@ unsafe fn load_snap(
             let admitted = (dir_bytes as usize) <= (crate::host::bindings().crt.sift_cache_limit_bytes)() && room_ok;
             let scx = McxtRef::from_raw(sr.cx.cast());
             let _scx_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scx.as_ptr());
-            let lists = alloc_in(scx, nn.max(1) * size_of::<CPlanPartList>(), true)?.cast::<CPlanPartList>();
+            let lists = alloc_typed_in::<CPlanPartList>(scx.as_ptr(), nn.max(1), true)?;
             let mut reused = vec![false; sn.max(1)];
             if sn > 0 {
                 let src_ref = prev.as_deref().unwrap_or(sr);
@@ -156,7 +155,7 @@ unsafe fn load_snap(
                 ptr::null_mut()
             } else {
                 let elem_sz = f2r_scope_map_size();
-                let next = alloc_in(scx, ns * elem_sz, true)?;
+                let next = sift_pg_base::pg::mcxt::pg_alloc_in(scx.as_ptr(), ns * elem_sz, true)?.cast::<c_void>();
                 let nsm = usize::try_from(sr.nscope_maps).unwrap_or(0);
                 if nsm > 0 {
                     let mut old_loaded = vec![false; nsm];
@@ -192,8 +191,7 @@ unsafe fn load_snap(
                 next
             };
             let entries = scx.alloc_slice(mr_ents)?;
-            let kept =
-                alloc_in(scx, ns.max(1) * size_of::<CSiftManifestScopeRef>(), false)?.cast::<CSiftManifestScopeRef>();
+            let kept = alloc_typed_in::<CSiftManifestScopeRef>(scx.as_ptr(), ns.max(1), false)?;
             if ns > 0 {
                 sift_pg_base::guard::copy_opt(scopes.as_ptr(), kept, ns);
             }
@@ -201,7 +199,7 @@ unsafe fn load_snap(
             let mut part_id_mask = 0u32;
             if mr.n > PART_ID_HT_MIN_PARTITIONS {
                 let sz = sift_f2rs_part_id_table_len(mr.n);
-                part_id_ht = alloc_in(scx, (sz as usize) * size_of::<u32>(), true)?.cast();
+                part_id_ht = alloc_typed_in::<u32>(scx.as_ptr(), sz as usize, true)?;
                 part_id_mask = sz - 1;
                 let pids: Vec<u64> = mr_ents.iter().map(|e| e.part_id).collect();
                 sift_f2_agg::f2_root::cache_plan::build_part_id_table(
@@ -407,12 +405,11 @@ pub(super) unsafe fn build_snap<'a>(
             let cst = sift_f2s3_chk_mcxt_create_try(c"sift cache plan snapshot".as_ptr(), &mut cx, &mut eb);
             drop(_mcxt);
             sift_pg_base::pg::error::check_status(cst, &eb)?;
-            let ptr_s =
-                alloc_in(McxtRef::from_raw(cx), size_of::<CSiftPlanSnapshot>(), true)?.cast::<CSiftPlanSnapshot>();
+            let ptr_s = alloc_typed_in::<CSiftPlanSnapshot>(cx, 1, true)?;
             let sr = &mut *ptr_s;
             sr.locator = env.locator;
             sr.cx = cx.cast();
-            sr.lifecycle_id = sift_rs_plan_cache_register(cx);
+            sr.lifecycle_id = sift_rs_plan_cache_register(&*cx);
             sift_pg_base::host_result!(sift_host_mcxt_register_cb(cx, snap_card_release_cb, ptr::from_mut(sr).cast()))?;
             sr
         };
@@ -456,3 +453,5 @@ pub(super) unsafe fn build_snap<'a>(
     }
 }
 /* ---- Direct C-ABI entrypoints ---- */
+
+use sift_pg_base::pg::mem::alloc_typed_in;

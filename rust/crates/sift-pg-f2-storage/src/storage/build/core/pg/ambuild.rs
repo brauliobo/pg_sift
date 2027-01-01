@@ -166,9 +166,9 @@ unsafe fn resolve_options(
         }
         Ok(guard(|| {
             if sampled {
-                sift_col_sample_collect(heap, ptr::from_mut(plan).cast(), budget / 4);
+                sift_col_sample_collect(heap, &mut *ptr::from_mut(plan).cast(), budget / 4);
             }
-            let pending = sift_f2_resolve_auto(heap, index, ptr::from_ref(plan).cast());
+            let pending = sift_f2_resolve_auto(heap, index, &*ptr::from_ref(plan).cast());
             let lookup = (crate::host::bindings().scope.sift_list_lookup_source)(index.as_ptr());
             (crate::host::bindings().scope.sift_list_lookup_ddl)(&raw const lookup);
             pending

@@ -11,18 +11,20 @@ use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule::CGranulePartDict;
 use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
 use crate::f2::storage::abi::granule_gp::{CR3DictEnc, col_in_key_leaf, col_in_xplen};
-use crate::f2::storage::common::{invalid_err, limit_err, scope_alloc, scope_free};
+use crate::f2::storage::common::{invalid_err, limit_err};
 use crate::f2::storage::granule::part::write_abi::*;
 use crate::f2::storage::granule::part::write_stream::{
     part_rows_writer_append_impl, part_rows_writer_finish_impl, part_rows_writer_open_impl,
 };
 use crate::f2::storage::granule::part::{CDictsEntry, CPartDicts, CRowVer, CTStrideHeader, CTimeStride};
-use core::ffi::{c_char, c_int, c_void};
+use crate::storage::granule::ScopeSlice;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::xid::fxid_older;
 use sift_host::SiftError;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 fn zone_add_float(z: &mut CZone, v: f64) {
     if (z.flags & SIFT_ZONE_FLOAT) == 0 {
         z.flags |= SIFT_ZONE_FLOAT | SIFT_ZONE_ALL_INT_EXACT;
@@ -121,7 +123,7 @@ fn value_string_bytes(col: &CColIn, v: u32) -> u64 {
     unsafe {
         let n = v as usize + 1;
         let sl = opt_slice(col.slen, n).last().copied().unwrap_or_default() as u64;
-        let xl = opt_slice(col_in_xplen(col), n).last().copied().unwrap_or_default() as u64;
+        let xl = col_in_xplen(col, n).last().copied().unwrap_or_default() as u64;
         sl + xl
     }
 }
@@ -203,9 +205,9 @@ pub fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, SiftErr
             if !col.slen.is_null() {
                 flat_lens.push(opt_slice(col.slen, nrows));
             }
-            let xplen = col_in_xplen(col);
-            if !xplen.is_null() {
-                flat_lens.push(opt_slice(xplen, nrows));
+            let xplen = col_in_xplen(col, nrows);
+            if !xplen.is_empty() {
+                flat_lens.push(xplen);
             }
         }
         if !has_groups {
@@ -243,22 +245,20 @@ pub fn rows_granule_len_impl(rows: &CRows, from: c_int) -> Result<c_int, SiftErr
         Ok(to - from)
     }
 }
-fn adopted_str_dict(adopt: Option<&CPartDicts>, col: c_int) -> *const CGranulePartDict {
-    let Some(adopt) = adopt else {
-        return ptr::null();
-    };
+fn adopted_str_dict(adopt: Option<&CPartDicts>, col: c_int) -> Option<&CGranulePartDict> {
+    let adopt = adopt?;
     unsafe { opt_slice(adopt.d, adopt.n as usize) }
         .iter()
         .find(|pd| i32::from(pd.col) == col && u16::from(pd.kind) == SIFT_DICT_KIND_STR && pd.n > 0)
-        .map_or(ptr::null(), |pd| ptr::from_ref(pd).cast())
+        .map(|pd| unsafe { &*ptr::from_ref(pd).cast() })
 }
-fn part_dict_encs(rows: &CRows) -> Result<Option<crate::storage::granule::ScopeSlice<*mut CR3DictEnc>>, SiftError> {
+fn part_dict_encs(rows: &CRows) -> Result<Option<ScopeSlice<Option<PgRef<'_, CR3DictEnc>>>>, SiftError> {
     unsafe {
         let cols = opt_slice(rows.cols, rows.ncols as usize);
-        let mut slots = crate::storage::granule::ScopeSlice::zeroed(cols.len())?;
+        let mut slots = ScopeSlice::filled(cols.len(), None)?;
         for (c, col) in cols.iter().enumerate() {
-            let mut d = col.pdict.cast::<CR3DictEnc>().cast_mut();
-            if d.is_null() {
+            let mut d = PgRef::from_raw(col.pdict.cast::<CR3DictEnc>());
+            if d.is_none() {
                 let count = if col.group1 > 0 {
                     let offsets = opt_slice(cols[col.group1 as usize - 1].eoff, rows.nrows as usize + 1);
                     offsets[rows.nrows as usize] as i32
@@ -267,15 +267,15 @@ fn part_dict_encs(rows: &CRows) -> Result<Option<crate::storage::granule::ScopeS
                 };
                 if rows.adopt_str_dicts {
                     let adopted = adopted_str_dict(rows.adopt_dicts.cast::<CPartDicts>().as_ref(), c as i32);
-                    d = crate::f2::storage::granule::enc_str::dict::dict_enc_adopt_impl(col, count, adopted.as_ref())?;
+                    d = crate::f2::storage::granule::enc_str::dict::dict_enc_adopt_impl(col, count, adopted)?;
                 }
-                if d.is_null() {
+                if d.is_none() {
                     d = crate::f2::storage::granule::enc_str::dict::sift_r3_dict_enc_build(col, count)?;
                 }
             }
             slots[c] = d;
         }
-        if slots.iter().all(|d| d.is_null()) {
+        if slots.iter().all(Option::is_none) {
             return Ok(None);
         }
         Ok(Some(slots))
@@ -305,13 +305,13 @@ pub(crate) unsafe fn part_put_str_dict_impl(
 fn put_dicts(
     rows: &CRows,
     tier: c_int,
-    dicts: &[*mut CR3DictEnc],
+    dicts: &[Option<PgRef<'_, CR3DictEnc>>],
     pc: &CPartCodecs,
     sec: &mut CPartBuf,
 ) -> Result<(), SiftError> {
     unsafe {
         let nc = rows.ncols as usize;
-        let nd = pc.nentries as usize + dicts.iter().filter(|d| !d.is_null()).count();
+        let nd = pc.nentries as usize + dicts.iter().flatten().count();
         let mut pol = CCcPolicy::default();
         crate::f2::storage::granule::enc::cc_policy_tier_impl(&mut *(&raw mut pol).cast(), tier, rows.compress_alg);
         let mut entries = Vec::with_capacity(nd);
@@ -324,8 +324,8 @@ fn put_dicts(
         let lengths = opt_slice(pc.rawlen, nc);
         let fsst = opt_slice(pc.fsst, nc);
         for c in 0..nc {
-            if !dicts.is_empty() && !dicts[c].is_null() {
-                entries.push(part_put_str_dict_impl(sec, c as i32, &*dicts[c], &pol)?);
+            if let Some(dict) = dicts.get(c).copied().flatten() {
+                entries.push(part_put_str_dict_impl(sec, c as i32, &*dict.as_ptr(), &pol)?);
             } else if !raw[c].is_null() {
                 let is_zstd = !cdict[c].is_null();
                 let kind = if is_zstd { SIFT_DICT_KIND_ZSTD } else { SIFT_DICT_KIND_FSST };
@@ -355,43 +355,38 @@ fn single_xact(xmin: &[u32], cmin: &[u32]) -> bool {
 pub(crate) fn granule_summarize_impl(
     g: u32,
     cnt: c_int,
-    nc: c_int,
-    gi: *const CGranuleIn,
-    gcols: *const CColIn,
-    rec: *const c_char,
-    gd: *mut CGranuleDesc,
-    tix: *mut CTidIndexEntry,
-    tid_end: *mut u32,
-    zones_out: *mut CZone,
-    zone_stride: usize,
-    range_types: *const u32,
+    gi_ref: &CGranuleIn,
+    columns: &[CColIn],
+    rec: &[u8],
+    gd: &mut CGranuleDesc,
+    tix: &mut CTidIndexEntry,
+    tid_end: &mut u32,
+    zones: &mut [CZone],
+    range_types: &[u32],
     time_col: c_int,
-    tstride_off: *mut u32,
-    xmin: *const u32,
-    cmin: *const u32,
-    dicts: *const *const c_void,
-    st: *mut CGranuleSummaryState,
+    tstride_off: &mut u32,
+    xmin: &[u32],
+    cmin: &[u32],
+    dictionaries: &[Option<PgRef<'_, CR3DictEnc>>],
+    st_ref: &mut CGranuleSummaryState,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (gi_ref, st_ref) = (&*gi, &mut *st);
+        let nc = columns.len() as i32;
         st_ref.pmin = fxid_older(st_ref.pmin, gi_ref.min_xid);
         if st_ref.pmax == 0 || gi_ref.max_xid > st_ref.pmax {
             st_ref.pmax = gi_ref.max_xid;
         }
-        let (tix, gd) = (&mut *tix, &mut *gd);
-        let columns = opt_slice(gcols, nc as usize);
-        let dictionaries = opt_slice(dicts, nc as usize);
         tix.tid_min = gd.tid_min;
         tix.tid_max = gd.tid_max;
         tix.blk_bloom = 0;
-        *tid_end = sift_r3_gpw_granule_tid_end(rec);
+        *tid_end = sift_r3_gpw_granule_tid_end(rec.as_ptr().cast());
         for &tid in opt_slice(gi_ref.tid, cnt as usize) {
             tix.blk_bloom |= tid_block_bit(tid);
         }
         for (c, col) in columns.iter().enumerate() {
-            let z = &mut *zones_out.add(c * zone_stride);
+            let z = &mut zones[c];
             let nv = slice_len(columns, c, cnt);
-            let cref_ptr = rec.cast::<u8>().add(16 + (c + 1) * 16);
+            let cref_ptr = rec.as_ptr().add(16 + (c + 1) * 16);
             let (enc, cref_len) =
                 (cref_ptr.add(8).cast::<u16>().read_unaligned(), cref_ptr.add(4).cast::<u32>().read_unaligned());
             zone_of_values(z, col, nv);
@@ -414,7 +409,7 @@ pub(crate) fn granule_summarize_impl(
                 }
             }
             if !st_ref.col_stats.is_null() {
-                let d = if !dicts.is_null() { dictionaries[c] } else { ptr::null() };
+                let d = dictionaries.get(c).copied().flatten().as_ptr();
                 sift_pg_base::host_result!(sift_r3_gpw_col_stats_granule_try(
                     st_ref.col_stats.cast(),
                     c as i32,
@@ -430,18 +425,24 @@ pub(crate) fn granule_summarize_impl(
             }
         }
         if !st_ref.mstats.is_null() {
-            sift_pg_base::host_result!(sift_r3_gpw_mstats_granule_try(st_ref.mstats, gcols, nc, cnt))?;
+            sift_pg_base::host_result!(sift_r3_gpw_mstats_granule_try(st_ref.mstats, columns.as_ptr(), nc, cnt))?;
         }
         if !st_ref.agg_totals.is_null() {
-            sift_pg_base::host_result!(sift_r3_gpw_agg_totals_add_try(st_ref.agg_totals, g, cnt, nc, gcols))?;
+            sift_pg_base::host_result!(sift_r3_gpw_agg_totals_add_try(
+                st_ref.agg_totals,
+                g,
+                cnt,
+                nc,
+                columns.as_ptr()
+            ))?;
         }
-        if !range_types.is_null() {
+        if !range_types.is_empty() {
             crate::f2::storage::granule::put::sift_rs_range_zone_build(
                 &mut *st_ref.range_zones,
                 g,
                 cnt,
-                opt_slice(gcols, nc.max(0) as usize),
-                opt_slice(range_types, nc.max(0) as usize),
+                columns,
+                range_types,
             )?;
         }
         *tstride_off = ((&*st_ref.tstride).len / core::mem::size_of::<CTimeStride>() as u64) as u32;
@@ -461,8 +462,6 @@ pub(crate) fn granule_summarize_impl(
         }
         if !gi_ref.all_frozen {
             st_ref.unfrozen = true;
-            let xmin = opt_slice(xmin, cnt as usize);
-            let cmin = opt_slice(cmin, cnt as usize);
             if single_xact(xmin, cmin) {
                 gd.flags |= SIFT_GDESC_SINGLE_XACT;
                 gd.single_cmin = cmin[0];

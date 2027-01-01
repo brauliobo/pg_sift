@@ -23,6 +23,7 @@ use sift_f2_agg::preagg_pred::{
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::abi::star::CSiftStarDim;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -73,8 +74,8 @@ unsafe fn vq_arm_span(arm: &CSiftPreaggQual, attno: &mut c_int, vartype: &mut u3
 unsafe fn vq_find_leaf(o: &GranuleOffer<'_>, attno: c_int, col_out: Option<&mut c_int>) -> Result<c_int, SiftError> {
     unsafe {
         let (or, mut idx_att) = (o, attno);
-        if rel_info(or.rel().as_ref(), false)?.is_index {
-            let found = pp_rel_attno(or.rel(), attno)?;
+        if rel_info(or.rel(), false)?.is_index {
+            let found = pp_rel_attno(or.record().rel, attno)?;
             if found < 0 {
                 return Ok(-1);
             }
@@ -171,7 +172,7 @@ pub unsafe fn sift_agg_preagg_vqual_compile(
             return Ok(Some(ptr::NonNull::from(vq)));
         }
         let absent = if sr.calls.count() == 0 && vq_len == 1 {
-            pp_expr_vqual_absent_leaf(pg_list_nth(sr.vqual.cast::<sift_abi::PgList>().as_ref(), 0))?
+            pp_expr_vqual_absent_leaf(pg_list_nth(sr.vqual.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr())?
         } else {
             -1
         };

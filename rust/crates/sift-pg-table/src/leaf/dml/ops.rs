@@ -8,7 +8,7 @@ pub unsafe fn dml_insert_spec_try(
     cid: u32,
     tok: u32,
 ) -> Result<(), sift_host::SiftError> {
-    let s = store_open_impl(rel)?;
+    let s = store_open_impl(rel)?.as_ptr();
     let mut k = [0u8; SIFT_BOUND_BYTES];
     crate::leaf::ser_insert_check(rel)?;
     let (cur_x, _, _) = cur_xid_sub_trigs(None)?;
@@ -23,7 +23,7 @@ pub unsafe fn dml_complete_spec_try(
     sl: &sift_abi::HostSlot,
     ok: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let s = store_open_impl(rel)?;
+    let s = store_open_impl(rel)?.as_ptr();
     let t = sl.address().to_u64();
     let nf = sift_tbl_rowlock_spec_done(rel, t, ok)?;
     if !ok {
@@ -71,7 +71,7 @@ pub unsafe fn dml_tuple_delete_try(
     let (wait, mv) = flags;
     unsafe {
         let _sc = RowScopeGuard::enter(c"sift f2 delete row")?;
-        let s = store_open_impl(rel)?;
+        let s = store_open_impl(rel)?.as_ptr();
         let store_ref = sift_pg_base::pg::borrow::PgRef::from_raw(s)
             .ok_or_else(|| SiftError::invariant("missing locked row store"))?;
         let blk = tid.block();
@@ -146,7 +146,7 @@ pub unsafe fn dml_tuple_update_try(
     let (tf, lm_p, ui_p) = out;
     unsafe {
         let _sc = RowScopeGuard::enter(c"sift f2 update row")?;
-        let s = store_open_impl(rel)?;
+        let s = store_open_impl(rel)?.as_ptr();
         let store_ref = sift_pg_base::pg::borrow::PgRef::from_raw(s)
             .ok_or_else(|| SiftError::invariant("missing locked row store"))?;
         let blk = ot.block();
@@ -264,7 +264,7 @@ pub unsafe fn dml_tuple_update_try(
                         sift_tbl_f2_record_update(rel, op, np, cur_x, cid);
                         crate::leaf::dml::dml_publish_staged_try(rel, &*s, np, &by_0, 0)?;
                         let peek = sift_stage_peek(rel);
-                        let bulk_rows = if peek.is_null() { 0 } else { (*peek).bulk_rows };
+                        let bulk_rows = peek.map_or(0, |stage| stage.bulk_rows);
                         if sift_tbl_rowlock_is_escalated(rel) && bulk_rows == 0 {
                             bi_stage_bulk_try(rel, &*s)?;
                         }

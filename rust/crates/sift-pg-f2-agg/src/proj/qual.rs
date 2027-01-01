@@ -27,6 +27,7 @@ use sift_pg_agg_plan::plan::{
     cost::model::SiftCardStatsView, expr::lower::CSiftAggInput, qual::time_bounds::CSiftTimeBound,
 };
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::storage::abi::base::{CColDef, CColPred, CColValue};
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
@@ -108,8 +109,8 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 return Ok(false);
             }
             let mut opno = qr.identifier;
-            let mut arg = sift_r3_pg_list_nth(args.cast::<sift_abi::PgList>().as_ref(), 0);
-            let mut c = sift_r3_pg_list_nth(args.cast::<sift_abi::PgList>().as_ref(), 1);
+            let mut arg = sift_r3_pg_list_nth(args.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
+            let mut c = sift_r3_pg_list_nth(args.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
             let mut ar = crate::scan::zones_dyn::read_node(arg.cast::<sift_abi::PgNode>().as_ref())?;
             if ar.kind == 4 {
                 core::mem::swap(&mut arg, &mut c);
@@ -131,7 +132,7 @@ pub unsafe fn sift_r3_pg_agg_range_test(
                 {
                     return Ok(false);
                 }
-                let farg0 = sift_r3_pg_list_nth(ar.arguments.cast::<sift_abi::PgList>().as_ref(), 0);
+                let farg0 = sift_r3_pg_list_nth(ar.arguments.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
                 let Some(d) = f2as_range_col(agg_input, schema, first, farg0)?.as_ref() else {
                     return Ok(false);
                 };

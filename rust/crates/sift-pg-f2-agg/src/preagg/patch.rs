@@ -86,7 +86,7 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
         let mut rows = Vec::with_capacity(nrows);
         let mut values = Vec::with_capacity(nrows);
         let mut isnull = Vec::with_capacity(nrows);
-        let (ncols, _) = part_hdr_dims(&*o.part().cast());
+        let (ncols, _) = part_hdr_dims(&*o.record().part.cast());
         let mut want = vec![false; ncols as usize];
         let mut done = 0u32;
         for j in 0..(&*pa.spec).calls.len() {
@@ -107,9 +107,9 @@ pub(crate) unsafe fn sift_agg_preagg_repatch_cells(
             values.clear();
             isnull.clear();
             let mut it = CSiftColDeltaPatchIter::new_zeroed();
-            sift_col_delta_patches_of(&mut it, patch, attno);
+            sift_col_delta_patches_of(&mut it, Some(patch), attno);
             let mut d = 0;
-            while let Some(p) = patch_next(&mut it).as_ref() {
+            while let Some(p) = patch_next(&mut it) {
                 d += dead[d..].partition_point(|&row| row < p.row_ordinal);
                 if dead.get(d) == Some(&p.row_ordinal) {
                     continue;

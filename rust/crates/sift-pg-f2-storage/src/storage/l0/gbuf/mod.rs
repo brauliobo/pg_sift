@@ -5,11 +5,10 @@ pub mod gbuf;
 pub mod pin_cache;
 pub mod slice;
 
-use core::ffi::CStr;
 pub use dv::*;
 pub use gbuf::*;
 pub use pin_cache::*;
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 pub use slice::*;
 pub const SIFT_GBUF_SLICE_BATCH_BYTES: u64 = 4 << 20;
 pub use crate::f2::storage::abi::consts::{SIFT_IOS_MAINT_SEQ, SIFT_IOS_SELECTIVE};
@@ -30,16 +29,6 @@ pub unsafe fn sift_cache_delete_cx_raw(cx: Option<&sift_abi::HostMemCtx>) {
 #[inline]
 pub unsafe fn sift_cache_adopt_in_raw(cx: &sift_abi::HostMemCtx, parent: &sift_abi::HostMemCtx) {
     unsafe { (crate::host::bindings().crt.sift_cache_adopt_in)(cx.as_ptr(), parent.as_ptr()) };
-}
-#[inline]
-pub unsafe fn sift_r3_gb_cache_create_cx_in(
-    parent: &sift_abi::HostMemCtx,
-    name: &CStr,
-    err: &mut SiftErrBuf,
-) -> *mut sift_abi::HostMemCtx {
-    let mut out = core::ptr::null_mut();
-    let st = unsafe { sift_r3_host_cache_create_child(parent.as_ptr(), name.as_ptr(), &mut out, err) };
-    if st == SiftStatus::Ok { out } else { core::ptr::null_mut() }
 }
 pub use crate::f2::storage::granule::core::sift_rs_granule_open_part as sift_r3_gb_granule_open_part_try;
 pub use crate::f2::storage::root::stor::{

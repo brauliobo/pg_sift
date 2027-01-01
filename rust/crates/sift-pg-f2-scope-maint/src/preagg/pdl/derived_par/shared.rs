@@ -116,7 +116,7 @@ impl SharedBuild {
             (&raw mut (*head).config).write(config);
             (&raw mut (*head).progress).write(Progress::default());
             if let Some(view) = view.filter(|_| config.view_bytes > 0) {
-                pg_try_call(|| sift_derived_list_view_pack(&*view.as_ptr(), head.add(1).cast()))?;
+                pg_try_call(|| sift_derived_list_view_pack(&*view.handle.as_ptr(), head.add(1).cast()))?;
             }
             let build = Self::attach(head.cast(), leader.area());
             build.area.cast::<SiftDerivedSourcePart>().copy_from_nonoverlapping(parts.as_ptr(), parts.len());

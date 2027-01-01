@@ -6,9 +6,8 @@ pub mod index;
 #[cfg(feature = "host-pg")]
 pub mod misc;
 pub mod obj;
-pub mod obj_parse;
+pub use sift_f2_tier::obj as obj_parse;
 #[cfg(feature = "host-pg")]
-pub mod page;
 #[cfg(feature = "host-pg")]
 pub mod policy;
 #[cfg(feature = "host-pg")]

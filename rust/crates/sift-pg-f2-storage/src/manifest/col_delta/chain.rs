@@ -4,9 +4,9 @@ use crate::manifest::INVALID_BLOCK_NUMBER;
 use crate::manifest::col_delta::*;
 use crate::manifest::{
     SiftPageOpaque, err_from_buf, internal_err, page_init, page_kind, page_layout_ok, page_seal, page_set_used,
-    page_sum_ok, page_used, sift_r3_pfree, try_alloc, try_realloc,
+    page_sum_ok, page_used, sift_r3_pfree, try_alloc,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::xid::fxid_older;
@@ -27,11 +27,13 @@ pub unsafe fn sift_rs_col_delta_batch_add(
         let h = SiftColDeltaEntryHdr::decode(rec).map_err(|_| internal_err("a record is shorter than its header"))?;
         if batch.nbytes + u32::from(h.rec_bytes) > batch.cap {
             let cap = (batch.cap * 2).max(SIFT_COL_DELTA_MAX_REC_BYTES as u32);
-            batch.bytes = if batch.bytes.is_null() {
-                try_alloc(McxtRef::from_raw(xact::current_context()), cap as usize, false, false)?
-            } else {
-                try_realloc(batch.bytes.cast(), cap as usize, false)?
-            };
+            batch.bytes = crate::manifest::common::grow_array::<u8>(
+                McxtRef::from_raw(xact::current_context()),
+                sift_pg_base::guard::opt_slice_mut(batch.bytes.cast(), batch.cap as usize),
+                cap as usize,
+            )?
+            .into_raw()
+            .cast();
             batch.cap = cap;
         }
         sift_pg_base::guard::copy_opt(rec.as_ptr(), batch.bytes.add(batch.nbytes as usize), h.rec_bytes as usize);
@@ -51,9 +53,9 @@ pub unsafe fn sift_rs_col_delta_batch_split(
         if prefix.nbytes == 0 {
             return Ok(());
         }
-        let copy = try_alloc(McxtRef::from_raw(xact::current_context()), prefix.nbytes as usize, false, false)?;
-        sift_pg_base::guard::copy_opt(prefix.bytes, copy, prefix.nbytes as usize);
-        prefix.bytes = copy;
+        prefix.bytes = McxtRef::from_raw(xact::current_context())
+            .alloc_slice(sift_pg_base::guard::opt_slice(prefix.bytes, prefix.nbytes as usize))?
+            .as_mut_ptr();
         prefix.cap = prefix.nbytes;
         *head_ref = prefix;
         let mut rest = batch_slice(batch, head_ref.nbytes, batch.nbytes, next)?;
@@ -383,15 +385,13 @@ pub fn sift_col_delta_check_link(buf: &[u8; BLCKSZ], depth: c_int, prev: u32) ->
     }
     Ok(())
 }
-pub unsafe fn sift_rs_col_delta_chain_read_pruned(
-    anchor: *const SiftColDeltaAnchor,
-    reader: *const c_void,
-    prune: *const c_void,
-    out: *mut CSiftColDeltaChain,
-    out_why: &mut *const c_char,
-) -> Result<(), sift_host::SiftError> {
+pub unsafe fn sift_rs_col_delta_chain_read_pruned<'a>(
+    anc: &SiftColDeltaAnchor,
+    reader: &'a CSiftColDeltaPageReader,
+    prune: Option<&sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPrune>,
+    chain: &mut CSiftColDeltaChain,
+) -> Result<Option<&'a core::ffi::CStr>, sift_host::SiftError> {
     unsafe {
-        let (anc, chain) = (&*anchor, &mut *out);
         *chain = CSiftColDeltaChain {
             npages: 0,
             arena: ptr::null_mut(),
@@ -401,27 +401,24 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
             nchain: 0,
         };
         if !anchor_sane(anc) {
-            *out_why = c"the anchor of a chain is not one of this format".as_ptr();
-            return Ok(());
+            return Ok(Some(c"the anchor of a chain is not one of this format"));
         }
         if !anchor_has_chain(anc) {
-            *out_why = ptr::null();
-            return Ok(());
+            return Ok(None);
         }
         let mut eb = SiftErrBuf::default();
         let why: *const c_char = if (anc.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
             sift_pg_table::cd::maint::sift_rs_cddir_chain_read_full(
                 &*ptr::from_ref(anc).cast(),
-                &*reader.cast(),
-                prune.cast::<sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPrune>().as_ref(),
+                reader,
+                prune,
                 &mut *ptr::from_mut(chain).cast(),
             )?
         } else {
-            let reader = &*reader.cast::<CSiftColDeltaPageReader>();
             let n = usize::from(anc.npages);
             let cx = xact::current_context();
-            chain.arena = try_alloc(McxtRef::from_raw(cx), n * BLCKSZ, false, false)?;
-            chain.blks = try_alloc(McxtRef::from_raw(cx), n * size_of::<u32>(), false, false)?.cast();
+            chain.arena = try_alloc::<[u8; BLCKSZ]>(McxtRef::from_raw(cx), n, false)?.into_raw().cast();
+            chain.blks = try_alloc::<u32>(McxtRef::from_raw(cx), n, false)?.into_raw().cast();
             let mut blk = anc.delta_head_blkno;
             let mut w: *const c_char = ptr::null();
             let mut i = n;
@@ -444,8 +441,11 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
                 if w.is_null() {
                     w = sift_col_delta_page_check(dst);
                 }
+                if !w.is_null() {
+                    break;
+                }
                 let prev = decode_cd_page_hdr(&*dst.cast::<[u8; BLCKSZ]>()).prev_blk;
-                if w.is_null() {
+                {
                     let expect_prev = if i == 0 { INVALID_BLOCK_NUMBER } else { prev };
                     w = sift_col_delta_check_link(&*dst.cast(), (i + 1) as i32, expect_prev)
                         .err()
@@ -460,8 +460,7 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
         if !why.is_null() {
             sift_col_delta_chain_free(chain);
         }
-        *out_why = why;
-        Ok(())
+        Ok((!why.is_null()).then(|| core::ffi::CStr::from_ptr(why)))
     }
 }
 pub unsafe extern "C" fn sift_col_delta_chain_free(c: *mut CSiftColDeltaChain) {

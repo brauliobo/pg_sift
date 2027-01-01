@@ -13,7 +13,6 @@ use crate::preagg::elem_month::{SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS};
 use sift_pg_agg_plan::plan::scope::scan_weights::exact_float_guc;
 use sift_pg_base::pg::gateway::repalloc_checked;
 use sift_pg_base::pg::mem::palloc_aligned_in_checked;
-use sift_pg_f2_storage::storage::preagg::types::SiftPreaggDistRef;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::distinct_values_batch;
 
 use crate::preagg::scope::{CSiftKeyDict, sift_agg_preagg_scope_cell_mult};
@@ -504,20 +503,18 @@ pub(crate) unsafe fn sift_rs_map_fold_dist_cells(
                     }
                     batch_reset_impl(mr);
                     let mut n = 0u32;
-                    refs.resize(nc, ptr::null::<SiftPreaggDistRef>());
-                    bufs.resize(nc, ptr::null::<u8>());
+                    refs.clear();
+                    bufs.resize(nc, &[] as &[u8]);
                     let slot = d as usize * nb + b;
-                    for (ci, rslot) in refs.iter_mut().enumerate() {
-                        *rslot = cells.get(pl_cells[ci]).dist(slot);
-                    }
+                    refs.extend(pl_cells[..nc].iter().map(|&i| cells.get(i).dist(slot)));
                     distinct_values_batch(gr, &refs, &mut bufs)?;
                     for ci in 0..nc {
                         let cell = cells.get(pl_cells[ci]);
-                        if ((&*refs[ci]).mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY {
+                        if (refs[ci].mode & SIFT_PDIST_MODE_MASK) == SIFT_PDIST_EMPTY {
                             continue;
                         }
                         let cm = cell_rows(mr, pl, gr.ncells, ci);
-                        let nv = dist_values_buf_rs(refs[ci], bufs[ci], mr.dvals.0, cap)?;
+                        let nv = dist_values_buf_rs(refs[ci], bufs[ci].as_ptr(), mr.dvals.0, cap)?;
                         n = push_dist_bin(
                             mr,
                             cell,

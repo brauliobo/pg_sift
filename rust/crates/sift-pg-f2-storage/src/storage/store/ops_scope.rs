@@ -6,7 +6,6 @@ use super::types::{
 use crate::host::{SiftScopeMetaC, sift_keymap_same_kind, sift_scope_word_type};
 use crate::storage::store::pg::{
     pg_errctx_pop, pg_errctx_push, pg_fresh_snap, pg_scope_l2_find, pg_synopsis_find_key, pg_synopsis_may_have_key,
-    pg_unreg_snap,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -16,6 +15,7 @@ use sift_abi::handles::SiftScopeLayout;
 use sift_f2_part::store::ops::{ScopeMemoKey, ScopePlanMemo, merge_scope_time_windows, twohop_dirty_lookup_pages_cost};
 use sift_f2_wire::store_abi_types::ScopeKeyStats;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::{LockMode, OpenRel, xact};
 use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
@@ -26,12 +26,16 @@ unsafe fn scope_time_span(
     quals: &[sift_pg_sys::pg::ScanKeyData],
 ) -> Result<CSiftScopeSpan, SiftError> {
     unsafe {
-        let s = store_open_impl(rel)?;
+        let s = store_open_impl(rel)?.as_ptr();
         let leaf = c_int::from((*s).spec.time_cols[0]) - 1;
         if leaf < 0 {
             return Ok(CSiftScopeSpan { all: true, ..Default::default() });
         }
-        let Some(d) = crate::f2::storage::abi::ColSchemaRef::from_ptr((*s).schema).and_then(|sv| sv.col(leaf as usize))
+        let Some(d) = (*s)
+            .schema
+            .as_ref()
+            .map(crate::f2::storage::abi::ColSchemaRef::from_ref)
+            .and_then(|sv| sv.col(leaf as usize))
         else {
             return Ok(CSiftScopeSpan { all: true, ..Default::default() });
         };
@@ -99,14 +103,11 @@ fn load_fresh_scope_synopsis(
         if !rd_present || (syn.flags & SIFT_SSYN_HAS_SUMMARY) == 0 || syn.derived_state != SIFT_DERIVED_READY {
             return Ok(false);
         }
-        let snap = pg_fresh_snap()?;
-        if snap.is_null() {
-            return Ok(false);
-        }
+        let Some(snap) = pg_fresh_snap()? else { return Ok(false) };
         let r = unsafe {
-            super::op_dispatch_meta::stamps_unchanged(&summary, &*core::ptr::from_ref(syn).cast(), &*snap, ord)
+            super::op_dispatch_meta::stamps_unchanged(&summary, &*core::ptr::from_ref(syn).cast(), snap.get(), ord)
         };
-        unsafe { pg_unreg_snap(snap) };
+
         r
     })();
     summary.keep_lock();
@@ -116,10 +117,7 @@ fn scope_memo_stamp(nkeys: c_int) -> Result<Option<(u64, u64, u32)>, SiftError> 
     if nkeys < 0 {
         return Ok(None);
     }
-    let (mp_memo, mp_plan) = super::op_dispatch_meta::plan_memo()?;
-    if mp_memo.is_null() {
-        return Ok(None);
-    }
+    let Some(mp_plan) = super::op_dispatch_meta::plan_memo()? else { return Ok(None) };
     let (ri_generation, ri_command) = (xact::invalidation_count(), xact::current_command_id());
     Ok(Some((mp_plan, ri_generation, ri_command)))
 }
@@ -180,11 +178,9 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
             pg_errctx_push(&mut errctx, &*rel)?;
             let res = (|| -> Result<(), SiftError> {
                 let keys_s = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
-                let (kc_distinct, kc_map, kc_values) =
-                    super::op_dispatch_meta::scope_codes(&*rel, keys_s, ord, u64::from(key_type))?;
-                let (km, codes, n) =
-                    (kc_map.as_ref(), crate::guard::opt_slice(kc_values, kc_distinct as usize), kc_distinct as usize);
-                let count = if by_key { n } else { 1 };
+                let (km, codes) = super::op_dispatch_meta::scope_codes(&*rel, keys_s, ord, u64::from(key_type))?;
+                let codes = codes.as_slice();
+                let count = if by_key { codes.len() } else { 1 };
                 let out_s = crate::guard::opt_slice_mut(out, count);
                 super::op_dispatch_meta::key_members(
                     &*heap,
@@ -206,7 +202,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_members(
                         let code_slice = if by_key { &codes[i..i + 1] } else { codes };
                         let br_router =
                             super::op_dispatch_meta::build_router(&*rel, &*snap, code_slice, km, &span, ord, &*cx)?;
-                        router.add(i).write(br_router.cast_const().cast());
+                        router.add(i).write(br_router.as_ptr().cast_const().cast());
                     }
                 }
                 Ok(())
@@ -339,7 +335,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
             let ok = if load_fresh_scope_synopsis(summary_oid, ord, syn_ref)? {
                 for &k in ks {
                     let fk_p = pg_synopsis_find_key(syn_ref, k)?;
-                    if !fk_p.is_null() {
+                    if let Some(fk_p) = fk_p {
                         total.rows += (*fk_p).row_count;
                         total.members += u64::from((*fk_p).member_count);
                         total.granules += u64::from((*fk_p).granule_count);
@@ -356,12 +352,9 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
                 true
             } else {
                 with_scope_meta(base_oid, summary_oid, ord, |owner, meta| {
-                    let snap = pg_fresh_snap()?;
-                    if snap.is_null() {
-                        return Ok(false);
-                    }
+                    let Some(snap) = pg_fresh_snap()? else { return Ok(false) };
                     let res = (|| -> Result<bool, SiftError> {
-                        let unch_unchanged = super::op_dispatch_meta::pairs_unchanged(owner, meta, &*snap, ord)?;
+                        let unch_unchanged = super::op_dispatch_meta::pairs_unchanged(owner, meta, snap.get(), ord)?;
                         if !unch_unchanged {
                             return Ok(false);
                         }
@@ -374,7 +367,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_rows(
                         }
                         Ok(true)
                     })();
-                    pg_unreg_snap(snap);
+
                     res
                 })?
             };
@@ -456,9 +449,9 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
                                 break;
                             }
                         }
-                        if !snap.is_null() {
+                        if let Some(snap) = &snap {
                             let (ed_valid, ed_changed) =
-                                super::op_dispatch_meta::pair_edits(owner, meta, &*snap, ks, ord)?;
+                                super::op_dispatch_meta::pair_edits(owner, meta, snap.get(), ks, ord)?;
                             if !ed_valid {
                                 dm_v = -1;
                             } else {
@@ -481,9 +474,7 @@ pub unsafe extern "C" fn sift_rs_scope_key_summary_state(
                         }
                         Ok(true)
                     })();
-                    if !snap.is_null() {
-                        pg_unreg_snap(snap);
-                    }
+
                     res
                 })?
             };
@@ -526,7 +517,7 @@ pub unsafe extern "C" fn sift_rs_scope_route_share_est(
             let mut grans = 0u64;
             for &k in ks {
                 let fk_p = pg_synopsis_find_key(syn_ref, k)?;
-                if !fk_p.is_null() {
+                if let Some(fk_p) = fk_p {
                     grans += u64::from((*fk_p).granule_count);
                 } else {
                     if pg_synopsis_may_have_key(syn_ref, k)? {
@@ -541,20 +532,20 @@ pub unsafe extern "C" fn sift_rs_scope_route_share_est(
     }
 }
 
-unsafe fn build_router_common(
+unsafe fn build_router_common<'a>(
     index: &sift_abi::HostRel,
     summary: &sift_abi::HostRel,
     ord: c_int,
     snap: &sift_abi::HostSnap,
     keys: &[i64],
-    cx: sift_pg_base::pg::McxtRef<'_>,
+    cx: sift_pg_base::pg::McxtRef<'a>,
     member: bool,
-) -> Result<*const c_void, SiftError> {
+) -> Result<Option<PgRef<'a, crate::host::CScopeRouter>>, SiftError> {
     let mut errctx = [0u8; super::types::SIFT_ERRCTX_BYTES];
     pg_errctx_push(&mut errctx, index)?;
     let r = unsafe { super::op_dispatch_meta::build_storage_router(index, summary, snap, keys, ord, cx, member) };
     pg_errctx_pop(&mut errctx);
-    Ok(r?.cast_const())
+    r
 }
 pub unsafe extern "C" fn sift_rs_scope_build_router(
     index: *mut sift_abi::HostRel,
@@ -571,6 +562,7 @@ pub unsafe extern "C" fn sift_rs_scope_build_router(
         run_store(Some(open), ptr::null(), || {
             let ks = crate::guard::opt_slice(keys, nkeys.max(0) as usize);
             build_router_common(open, &*summary, ord, &*snap, ks, &*cx, false)
+                .map(|router| router.as_ptr().cast_const().cast())
         })
     }
 }
@@ -589,6 +581,7 @@ pub unsafe extern "C" fn sift_rs_scope_build_member_router(
         run_store(Some(open), ptr::null(), || {
             let ms = crate::guard::opt_slice(members, nmembers.max(0) as usize);
             build_router_common(open, &*summary, ord, &*snap, ms, &*cx, true)
+                .map(|router| router.as_ptr().cast_const().cast())
         })
     }
 }

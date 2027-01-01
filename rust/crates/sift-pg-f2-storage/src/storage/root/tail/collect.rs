@@ -19,7 +19,6 @@ use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::compact::runner::vac::maint_api::SIFT_MK_COMPACT_PART;
 use crate::f2::storage::compact::runner::vac::req_plan_api::maint_request;
 use crate::f2::storage::l0::delvec::sift_r3_dv_extents;
-use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::base::sift_r3_part_open;
 pub(super) use crate::f2::storage::root::maint::pack::sample_tail_peak as sample_tail;
 use crate::f2::storage::root::pg_prims::meta_manifest_version;
@@ -48,7 +47,6 @@ fn range_contains(ranges: &[(u32, u32)], blk: u32) -> bool {
     let i = ranges.partition_point(|&(_, end)| end <= blk);
     ranges.get(i).is_some_and(|&(start, _)| blk >= start)
 }
-use crate::f2::storage::root::rel::rel::alloc_in;
 pub(super) unsafe fn tail_add(
     t: &mut CTail,
     ranges: &[(u32, u32)],
@@ -63,9 +61,9 @@ pub(super) unsafe fn tail_add(
         if t.n == t.cap {
             let old_n = usize::try_from(t.n).unwrap_or(0);
             let cap = (old_n * 2).max(64);
-            let new_span = alloc_in(t.cx.as_ref(), cap * size_of::<Span>(), false)?.cast::<Span>();
-            let new_item = alloc_in(t.cx.as_ref(), cap * size_of::<CTailItem>(), false)?.cast::<CTailItem>();
-            let new_part = alloc_in(t.cx.as_ref(), cap * size_of::<CTailPart>(), false)?.cast::<CTailPart>();
+            let new_span = alloc_typed_in::<Span>(t.cx, cap, false)?;
+            let new_item = alloc_typed_in::<CTailItem>(t.cx, cap, false)?;
+            let new_part = alloc_typed_in::<CTailPart>(t.cx, cap, false)?;
             if old_n > 0 {
                 sift_pg_base::guard::copy_opt(t.span, new_span, old_n);
                 sift_pg_base::guard::copy_opt(t.item, new_item, old_n);
@@ -81,7 +79,7 @@ pub(super) unsafe fn tail_add(
         }
         if part.nstream > 0 {
             let ns = part.nstream as usize;
-            let dst = alloc_in(t.cx.as_ref(), ns * size_of::<Extent>(), false)?.cast::<Extent>();
+            let dst = alloc_typed_in::<Extent>(t.cx, ns, false)?;
             sift_pg_base::guard::copy_opt(part.stream, dst, ns);
             part.stream = dst;
         }
@@ -129,7 +127,10 @@ pub(super) fn part_open_try<'a>(
     part_gen: u64,
     part_id: u32,
 ) -> Result<PartViewRef<'a>, SiftError> {
-    unsafe { open_part(sift_r3_part_open(rel, header_blk, part_gen, part_id)?.into_raw()) }
+    unsafe {
+        sift_pg_col::host::types::OpenPart::borrow(sift_r3_part_open(rel, header_blk, part_gen, part_id)?.into_raw())
+            .map(crate::storage::abi::PartViewRef::from)
+    }
 }
 #[inline]
 pub(super) fn inline_extents_of(p: PartViewRef<'_>) -> u32 {
@@ -205,13 +206,14 @@ pub(super) unsafe fn tail_collect(
     nscopes: c_int,
     slab_lo: u32,
     key: &mut [u8; SIFT_BOUND_BYTES],
-    resume: *mut CTailResume,
+    resume: Option<&mut CTailResume>,
 ) -> Result<CTail, SiftError> {
     unsafe {
         sift_f2s3_tail_visit(2);
         let cx = sift_f2s3_tail_mcxt_current();
         let mut scan_cx = ptr::null_mut();
         sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift tail holder".as_ptr(), &mut scan_cx))?;
+        let resume = resume.map_or(ptr::null_mut(), ptr::from_mut);
         let mut t = CTail {
             resume,
             lists: ptr::null_mut(),
@@ -238,7 +240,7 @@ pub(super) unsafe fn tail_collect(
             } else {
                 SIFT_TAIL_MOVE_HOLDERS
             };
-            t.lists = alloc_in(cx.as_ref(), limit.max(1) * size_of::<CTailList>(), true)?.cast();
+            t.lists = alloc_typed_in::<CTailList>(cx, limit.max(1), true)?;
             if !resuming && slab_lo < high_water {
                 t.slab_pins = sift_rs_fsm_meta_short_below(rel, slab_lo, false)? > 0;
             }
@@ -455,3 +457,5 @@ pub(super) unsafe fn tail_rehome_manifest(rel: &HostRel, lo: u32, t: &CTail, key
         Ok(true)
     }
 }
+
+use sift_pg_base::pg::mem::alloc_typed_in;

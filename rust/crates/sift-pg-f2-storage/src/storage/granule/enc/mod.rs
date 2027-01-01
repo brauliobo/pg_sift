@@ -22,7 +22,7 @@ use crate::f2::storage::abi::granule_gp::{
     exc_block_len, exc_kind, host_colz_compress, sift_cc_policy_default, tier_is_cold,
 };
 use crate::f2::storage::codec::core::{CSiftCcInfo as CCcInfo, sift_rs_cc_encode};
-use crate::f2::storage::common::{MAX_ALLOC_SIZE, col_f8_key, invalid_err, limit_err, scope_alloc, scope_free};
+use crate::f2::storage::common::{MAX_ALLOC_SIZE, col_f8_key, invalid_err, limit_err, scope_free};
 use crate::f2::storage::granule::enc_str::{
     chunk_bytes_impl, chunk_pad8_impl, chunk_put_inline_impl, chunk_put_str_impl, chunk_str_wide_impl, xp_len,
 };
@@ -56,11 +56,11 @@ pub(crate) fn sb_append(s: &mut CStringInfoData, data: &[u8]) -> Result<(), Sift
     Ok(())
 }
 #[inline]
-pub(crate) fn sb_append_raw(s: &mut CStringInfoData, data: *const u8, len: usize) -> Result<(), SiftError> {
-    if len == 0 {
+pub(crate) fn sb_append_raw<T: Copy>(s: &mut CStringInfoData, data: &[T]) -> Result<(), SiftError> {
+    if data.is_empty() {
         return Ok(());
     }
-    unsafe { host_result!(sift_f2d_gran_sb_append(s, data, len)) }?;
+    unsafe { host_result!(sift_f2d_gran_sb_append(s, data.as_ptr().cast(), core::mem::size_of_val(data))) }?;
     Ok(())
 }
 #[inline]
@@ -71,7 +71,7 @@ pub(crate) fn sb_pad8(s: &mut CStringInfoData) -> Result<(), SiftError> {
 #[inline]
 pub(crate) fn sb_free(s: &mut CStringInfoData) {
     if !s.data.is_null() {
-        unsafe { scope_free(s.data) };
+        unsafe { scope_free(s.data.cast()) };
         s.data = ptr::null_mut();
     }
 }
@@ -95,9 +95,9 @@ pub(crate) fn cc_policy_tier_impl(pol: &mut SiftCcPolicy, tier: c_int, alg: c_in
 pub(crate) fn cc_blob_put_impl(s: &mut CStringInfoData, blob: &CStringInfoData) -> Result<u32, SiftError> {
     let start = s.len as u32;
     let hdr: [u32; 2] = [blob.len as u32, 0];
-    sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
+    sb_append_raw(s, &hdr)?;
     if blob.len > 0 {
-        sb_append_raw(s, blob.data.cast::<u8>(), blob.len as usize)?;
+        sb_append_raw(s, unsafe { sift_pg_base::guard::opt_slice(blob.data, blob.len as usize) })?;
     }
     sb_pad8(s)?;
     Ok(s.len as u32 - start)
@@ -248,8 +248,8 @@ unsafe fn put_exceptions(
                 h.flags = 2; // SIFT_EXC_KINDS_PACKED
                 h.payload_bytes = kinds.len as u32;
                 let r2 = (|| {
-                    sb_append_raw(s, (&raw const h).cast::<u8>(), core::mem::size_of::<CExcHeader>())?;
-                    sb_append_raw(s, kinds.data.cast::<u8>(), kinds.len as usize)?;
+                    sb_append_raw(s, core::slice::from_ref(&h))?;
+                    sb_append_raw(s, sift_pg_base::guard::opt_slice(kinds.data, kinds.len as usize))?;
                     sb_pad8(s)
                 })();
                 sb_free(&mut kinds);
@@ -257,7 +257,7 @@ unsafe fn put_exceptions(
             }
             sb_free(&mut kinds);
         }
-        sb_append_raw(s, (&raw const h).cast::<u8>(), core::mem::size_of::<CExcHeader>())?;
+        sb_append_raw(s, core::slice::from_ref(&h))?;
         if (h.flags & 1) != 0 {
             let mut mask = [0u64; SIFT_EXC_MASK_WORDS];
             for (i, &t) in tags.iter().enumerate() {
@@ -265,23 +265,23 @@ unsafe fn put_exceptions(
                     mask[i >> 6] |= 1u64 << (i & 63);
                 }
             }
-            sb_append_raw(s, mask.as_ptr().cast::<u8>(), SIFT_EXC_MASK_WORDS * 8)?;
+            sb_append_raw(s, &mask)?;
         }
         let mut off = 0u32;
         for (i, &t) in tags.iter().enumerate() {
             if t != 0 {
                 let e = CVariantExcEntry { row_idx: i as u16, kind: exc_kind(t), reserved: t, payload_off: off };
-                sb_append_raw(s, (&raw const e).cast::<u8>(), core::mem::size_of::<CVariantExcEntry>())?;
+                sb_append_raw(s, core::slice::from_ref(&e))?;
                 off += xp_len(col, i);
             }
         }
         let sentinel = CVariantExcEntry { row_idx: 0, kind: 0, reserved: 0, payload_off: pay as u32 };
-        sb_append_raw(s, (&raw const sentinel).cast::<u8>(), core::mem::size_of::<CVariantExcEntry>())?;
+        sb_append_raw(s, core::slice::from_ref(&sentinel))?;
         for (i, &t) in tags.iter().enumerate() {
             if t != 0 {
                 let xl = xp_len(col, i);
                 if xl > 0 {
-                    let value = opt_slice((*col_in_xpay(col).add(i)).cast(), xl as usize);
+                    let value = col_in_xpay(col, i, xl as usize);
                     chunk_bytes_impl(s, sp.as_deref_mut(), value)?;
                 }
             }
@@ -334,8 +334,8 @@ pub(crate) fn chunk_put_int_impl(
             }
             offsets[nb - 1] = total;
             let hdr: [u32; 2] = [n as u32, total];
-            sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
-            sb_append_raw(s, offsets.as_ptr().cast::<u8>(), nb * 4)?;
+            sb_append_raw(s, &hdr)?;
+            sb_append_raw(s, &offsets)?;
             sb_pad8(s)?;
             let _ = put_cc_ints_impl(s, &vals, opt)?;
             rf.enc |= SIFT_CENC_LIST_LEN;
@@ -362,16 +362,16 @@ pub(crate) fn chunk_put_int_impl(
                     Err(e)
                 } else if opt.framed || (framed.len as u64) * 100 <= (plain.len as u64) * 115 {
                     rf.enc |= SIFT_CENC_INT_FOR | SIFT_ENC_FRAMED;
-                    sb_append_raw(s, framed.data.cast::<u8>(), framed.len as usize)
+                    sb_append_raw(s, sift_pg_base::guard::opt_slice(framed.data, framed.len as usize))
                 } else {
                     rf.enc |= enc;
-                    sb_append_raw(s, plain.data.cast::<u8>(), plain.len as usize)
+                    sb_append_raw(s, sift_pg_base::guard::opt_slice(plain.data, plain.len as usize))
                 };
                 sb_free(&mut framed);
                 fr
             } else {
                 rf.enc |= enc;
-                sb_append_raw(s, plain.data.cast::<u8>(), plain.len as usize)
+                sb_append_raw(s, sift_pg_base::guard::opt_slice(plain.data, plain.len as usize))
             };
             sb_free(&mut plain);
             r2?;

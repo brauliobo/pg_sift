@@ -3,6 +3,7 @@ use crate::f2::storage::part::base::read::alloc_bytes;
 use sift_f2_part::sec_comp::SfbsBlockKey;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::mem::{alloc_typed_in, context_ptr};
 
 /// The first `N` stored bytes of the section, for the header named `kind_name`.
 fn read_hdr<const N: usize>(rel: &HostRel, sec: PartSection<'_>, kind_name: &str) -> Result<[u8; N], SiftError> {
@@ -19,21 +20,18 @@ fn read_blocked_hdr(rel: &HostRel, sec: PartSection<'_>) -> Result<SiftSecBlockH
     Ok(hdr)
 }
 /// Reads and checks the block directory of `sec` into one allocation in `cx`.
-pub(crate) fn blocked_dir_open(
+pub(crate) fn blocked_dir_open<'a>(
     rel: &HostRel,
     sec: PartSection<'_>,
-    cx: &HostMemCtx,
-) -> Result<*const CSecBlockDir, SiftError> {
+    cx: &'a HostMemCtx,
+) -> Result<sift_pg_base::pg::PgBox<'a, CSecBlockDir>, SiftError> {
     let sr = sec.entry();
     let hdr_sz = size_of::<SiftSecBlockHdr>();
     let hdr = read_blocked_hdr(rel, sec)?;
     let descs_bytes = (hdr.nblocks as usize) * size_of::<SiftSecBlockDesc>();
     // SAFETY: the allocation holds the directory and `nblocks` descriptors behind it, and nothing else names it yet.
     let (dir, descs) = unsafe {
-        let mem = pg_alloc(Some(cx), size_of::<CSecBlockDir>() + descs_bytes, true);
-        if mem.is_null() {
-            return Err(oom_err());
-        }
+        let mem = alloc_typed_in::<u8>(context_ptr(Some(cx)), size_of::<CSecBlockDir>() + descs_bytes, true)?;
         let dir = mem.cast::<CSecBlockDir>();
         (dir, sift_pg_base::guard::opt_slice_mut(dir.add(1).cast::<u8>(), descs_bytes))
     };
@@ -80,7 +78,7 @@ pub(crate) fn blocked_dir_open(
     STAT_DIR_OPENS.fetch_add(1, Ordering::Relaxed);
     // SAFETY: `dir` is the start of the allocation above.
     unsafe { dir.write(opened) };
-    Ok(dir)
+    unsafe { sift_pg_base::pg::PgBox::from_raw(dir) }.ok_or_else(oom_err)
 }
 fn block_key(rel: &HostRel, sec: PartSection<'_>, dir: &CSecBlockDir, budget: usize) -> Option<SfbsBlockKey> {
     if budget >= dir.hdr.block_size as usize { blk_cache::key_prefix(rel, sec) } else { None }
@@ -190,17 +188,17 @@ pub(crate) fn try_with_part_sec_slice<T>(
     sec.inline_stored()?.map(|raw| f(slice_of(sr.tag, raw, off, len)?)).transpose()
 }
 /// All bytes of a blocked section, decoded into `cx`.
-pub(crate) fn blocked_decompress_all(
+pub(crate) fn blocked_decompress_all<'a>(
     rel: &HostRel,
     sec: PartSection<'_>,
     dir: &CSecBlockDir,
-    cx: &HostMemCtx,
-) -> Result<*mut [u8], SiftError> {
-    let data = alloc_bytes(Some(cx), dir.hdr.raw_len as usize)?;
+    cx: &'a HostMemCtx,
+) -> Result<sift_pg_base::pg::PgSlice<'a, u8>, SiftError> {
+    let mut data = alloc_bytes(Some(cx), dir.hdr.raw_len as usize)?;
     let budget = blk_cache::current_budget();
     let mut cache_key = block_key(rel, sec, dir, budget);
     // SAFETY: the memory was just allocated and nothing else names it.
-    let blocks = unsafe { &mut *data }.chunks_mut(dir.hdr.block_size as usize);
+    let blocks = data.chunks_mut(dir.hdr.block_size as usize);
     for (blk, at) in (0..dir.hdr.nblocks).zip(blocks) {
         check_interrupts()?;
         if dir.with_cached(blk, |raw| at.copy_from_slice(raw)).is_some() {
@@ -233,17 +231,12 @@ pub(crate) fn check_blocked_section(rel: &HostRel, sec: PartSection<'_>) -> Resu
             return Err(corrupt_err(format!("Section 0x{:04x} of the part does not match its checksum.", sr.tag)));
         }
     }
-    let dir = blocked_dir_open(rel, sec, sec.part().context())?;
-    // SAFETY: the directory was just made for this check alone.
-    let opened = unsafe { &*dir };
+    let opened = blocked_dir_open(rel, sec, sec.part().context())?;
     let mut scratch = vec![0u8; opened.hdr.block_size as usize];
-    let checked = opened.descs().iter().enumerate().try_for_each(|(blk, bd)| {
+    opened.descs().iter().enumerate().try_for_each(|(blk, bd)| {
         check_interrupts()?;
-        decode_one_block(rel, sec, opened, blk as u32, &mut scratch[..bd.raw_len as usize])
-    });
-    // SAFETY: nothing uses the directory after the check.
-    unsafe { pg_free(dir.cast_mut()) };
-    checked
+        decode_one_block(rel, sec, &opened, blk as u32, &mut scratch[..bd.raw_len as usize])
+    })
 }
 /// The length of a section after decompression, read from its header alone.
 pub fn section_decoded_size(rel: &HostRel, sec: PartSection<'_>) -> Result<u64, SiftError> {
@@ -259,12 +252,16 @@ pub fn section_decoded_size(rel: &HostRel, sec: PartSection<'_>) -> Result<u64, 
     Ok(chdr.raw_len)
 }
 /// The decoded bytes of a compressed section, in `cx`.
-pub(crate) fn decompress_section(sr: &CSecDirEntry, stored: &[u8], cx: &HostMemCtx) -> Result<*mut [u8], SiftError> {
+pub(crate) fn decompress_section<'a>(
+    sr: &CSecDirEntry,
+    stored: &[u8],
+    cx: &'a HostMemCtx,
+) -> Result<sift_pg_base::pg::PgSlice<'a, u8>, SiftError> {
     let hdr = SiftSecCompression::decode(stored)?;
     check_comp_hdr(sr, &hdr)?;
-    let data = alloc_bytes(Some(cx), hdr.raw_len as usize)?;
+    let mut data = alloc_bytes(Some(cx), hdr.raw_len as usize)?;
     // SAFETY: the memory was just allocated and nothing else names it.
-    decompress(sr.tag, u16::from(hdr.alg), &stored[COMP_HDR_SIZE..], unsafe { &mut *data })?;
+    decompress(sr.tag, u16::from(hdr.alg), &stored[COMP_HDR_SIZE..], &mut data)?;
     Ok(data)
 }
 /// Decodes the first `dst.len()` bytes of a compressed section.
@@ -288,14 +285,12 @@ pub(crate) fn decompress_prefix(sr: &CSecDirEntry, stored: &[u8], dst: &mut [u8]
     }
     Ok(())
 }
-pub fn sift_rs_part_prepare_sections(
+pub fn sift_rs_part_prepare_sections<'a>(
     secs: &mut [CCrcSecInput],
-    _nsec: c_int,
     hdr_ver: u16,
     fmt21_flags: &mut u32,
     req_compat_out: &mut u64,
-    cx_out: &mut *mut HostMemCtx,
-) -> Result<(), SiftError> {
+) -> Result<Option<PgMemCtx<'a>>, SiftError> {
     let s = secs;
     for sec in s.iter_mut() {
         if hdr_ver < SIFT_PARTHDR_VERSION_2_1 && sec.tag == SEC_GRANULE_SOURCE_GENS {
@@ -327,7 +322,7 @@ pub fn sift_rs_part_prepare_sections(
             _ => {}
         }
     }
-    let mut compressed: *mut HostMemCtx = ptr::null_mut();
+    let mut compressed = None;
     if hdr_ver >= SIFT_PARTHDR_VERSION_2_1 {
         let allow_blocked = hdr_ver >= SIFT_PARTHDR_VERSION_2_3;
         let allow_f24 =
@@ -343,8 +338,7 @@ pub fn sift_rs_part_prepare_sections(
         }
     }
     *req_compat_out = req_compat;
-    *cx_out = compressed;
-    Ok(())
+    Ok(compressed)
 }
 pub unsafe fn sift_rs_part_publish_caps(
     rel: Option<&sift_abi::HostRel>,

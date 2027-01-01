@@ -11,14 +11,16 @@ pub(super) use crate::f2::preagg::part::part_buf_reserve as sift_part_buf_reserv
 pub(crate) use crate::f2::preagg::pdl::preagg::sift_host_preagg_set_cancel_pending;
 pub(crate) use crate::host::sift_part_section_length;
 use crate::host::{
-    SiftRsPreaggV2AddSelectedArgs, host_alloc_bytes, sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_finish_ng,
-    sift_rs_preagg_v2_grow, sift_rs_preagg_v2_join, sift_rs_preagg_v2_remap_images, sift_rs_preagg_v2_skip_granule,
+    SiftRsPreaggV2AddSelectedArgs, sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_finish_ng, sift_rs_preagg_v2_grow,
+    sift_rs_preagg_v2_join, sift_rs_preagg_v2_remap_images, sift_rs_preagg_v2_skip_granule,
 };
 use crate::shared::{CPreaggBudget, CPreaggBuild, CPreaggGran, CPreaggPart, SiftPartBuf, SiftPreaggCubeDesc};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::{self, PreaggSection};
 #[cfg(feature = "testing")]
 unsafe extern "C" {
@@ -79,7 +81,7 @@ pub unsafe extern "C" fn sift_preagg_part_open_embedded(
 ) -> *mut CPreaggPart {
     unsafe {
         crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
-            section::open_within(sift_pg_base::pg::held(rel), part, tag, off, len, nvirtual)
+            section::open_within(sift_pg_base::pg::held(rel), &*part, tag, off, len, nvirtual).map(ptr::from_mut)
         })
     }
 }
@@ -92,9 +94,10 @@ pub unsafe fn sift_preagg_part_open_section(
         crate::pg_result_val(rel, || {
             section::open_section(
                 rel.ok_or_else(|| sift_host::SiftError::invariant("missing preaggregate relation"))?,
-                part,
+                &*part,
                 tag,
             )
+            .map(|p| p.map_or(ptr::null_mut(), ptr::from_mut))
         })
     }
 }
@@ -104,7 +107,7 @@ pub unsafe extern "C" fn sift_preagg_part_open(
 ) -> *mut CPreaggPart {
     unsafe {
         crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
-            section::open_preagg(sift_pg_base::pg::held(rel), part)
+            section::open_preagg(sift_pg_base::pg::held(rel), &*part).map(|p| p.map_or(ptr::null_mut(), ptr::from_mut))
         })
     }
 }
@@ -145,7 +148,11 @@ pub unsafe extern "C" fn sift_preagg_dist_span_read(
     off: u64,
     len: u64,
 ) -> *mut u8 {
-    unsafe { read_preagg(rel.as_ref(), pp.as_ref(), |section| section.values(off, len)) }
+    unsafe {
+        read_preagg(rel.as_ref(), pp.as_ref(), |section| {
+            section.values(off, len).map(|data| data.map_or(ptr::null_mut(), |s| s.leak().as_mut_ptr()))
+        })
+    }
 }
 pub unsafe extern "C" fn sift_preagg_dist_read(
     rel: *mut sift_abi::HostRel,
@@ -160,7 +167,18 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_read(
     dref: *const crate::shared::SiftPreaggDistRef,
 ) -> *mut u8 {
     unsafe {
-        crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || section::distinct_values(&*gran, &*dref))
+        crate::pg_result_val(rel.cast::<sift_abi::HostRel>().as_ref(), || {
+            section::distinct_values(&*gran, &*dref).map(|values| match values {
+                section::DistinctValues::Patched(s) => {
+                    if s.is_empty() {
+                        ptr::null_mut()
+                    } else {
+                        s.as_ptr().cast_mut()
+                    }
+                }
+                section::DistinctValues::Stored(s) => s.leak().as_mut_ptr(),
+            })
+        })
     }
 }
 /// Makes the section of the first `ng` granules of a build. Returns `None` if it is too large.
@@ -168,15 +186,15 @@ pub unsafe extern "C" fn sift_preagg_gran_dist_read(
 /// # Safety
 /// The build is live, and the current context outlives `'a`.
 pub unsafe fn sift_preagg_v2_finish_ng<'a>(b: *mut CPreaggBuild, ng: u32) -> Option<&'a [u8]> {
-    let (mut section, mut len) = (ptr::null_mut(), 0);
-    // SAFETY: the caller upholds the same contract, and a section has its length.
     unsafe {
-        pg_global::result(|| sift_rs_preagg_v2_finish_ng(b, ng, &mut len, &mut section));
-        (!section.is_null()).then(|| opt_slice(section.cast::<u8>(), len as usize))
+        pg_global::result_out(None, |out| {
+            *out = sift_rs_preagg_v2_finish_ng(&mut *b, ng, &[])?.map(|s| &*s);
+            Ok(())
+        })
     }
 }
 pub unsafe fn sift_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) {
-    unsafe { pg_global::result(|| sift_rs_preagg_v2_grow(b, new_ng)) };
+    unsafe { pg_global::result(|| sift_rs_preagg_v2_grow(&mut *b, new_ng)) };
 }
 pub(crate) unsafe fn sift_preagg_v2_skip_granule(b: &mut CPreaggBuild, g: u32) {
     unsafe { pg_global::result(|| sift_rs_preagg_v2_skip_granule(&mut *b, g)) };
@@ -226,7 +244,9 @@ pub(crate) unsafe fn sift_preagg_v2_remap_images(
 ) -> bool {
     let mut fits = false;
     unsafe {
-        pg_global::result(|| sift_rs_preagg_v2_remap_images(&mut *b, ng, dicts, ndicts, &mut fits));
+        pg_global::result(|| {
+            sift_rs_preagg_v2_remap_images(&mut *b, ng, opt_slice(dicts.cast(), ndicts as usize), &mut fits)
+        });
     }
     fits
 }
@@ -250,7 +270,7 @@ pub unsafe extern "C" fn sift_preagg_v2_begin(
         b_ref.flags = compute_plan_flags(&*plan);
         let nc = ((*plan).ncubes.max(0) as usize).min(b_ref.first.len()).min(b_ref.cells.len());
         for (first_slot, cell_slot) in b_ref.first.iter_mut().zip(b_ref.cells.iter_mut()).take(nc) {
-            *first_slot = host_alloc_bytes(((ngranules as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
+            *first_slot = callback_result(alloc_typed::<u32>(ngranules as usize + 1, true));
             sift_part_buf_reserve(&mut *cell_slot, 1024);
         }
         b
@@ -306,11 +326,19 @@ pub unsafe extern "C" fn sift_preagg_v2_join(
     decl: *const SiftPreaggDecl,
     len: *mut u64,
 ) -> *mut c_void {
-    let mut sec = ptr::null_mut();
     unsafe {
-        sift_pg_base::pg::frame::pg_result(rel, || {
-            sift_rs_preagg_v2_join(&*rel, src.cast(), n, dir.cast(), decl.cast(), len, &mut sec)
-        });
+        crate::pg_result_val(rel.as_ref(), || {
+            let parts = opt_slice(src, n.max(0) as usize)
+                .iter()
+                .map(|&p| sift_pg_col::host::types::OpenPart::borrow(p.cast()))
+                .collect::<Result<Vec<_>, _>>()?;
+            let ng = parts.iter().map(|p| (*p.raw().as_ptr()).hdr().ngranules as usize).sum();
+            let dir = sift_pg_base::guard::opt_slice_mut(dir.cast(), ng);
+            let Some(section) = sift_rs_preagg_v2_join(&*rel, &parts, dir, decl.as_ref())? else {
+                return Ok(ptr::null_mut());
+            };
+            *len = section.len() as u64;
+            Ok(section.into_raw().cast())
+        })
     }
-    sec
 }

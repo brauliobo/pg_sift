@@ -55,7 +55,7 @@ fn create_cursor_impl(
         let (raw, slot) = sift_pg_base::pg::mcxt::pg_own_box(
             owned,
             ProjCursor {
-                read,
+                read: ptr::from_mut(read).cast(),
                 owned,
                 gcx,
                 io: ProjIo::new(),
@@ -101,7 +101,7 @@ fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
             )?;
             c.win_lo = hi;
             c.state.note_whole_loaded(c_int::from(lo), rb.n);
-            c.one = rb.into_raw().cast();
+            c.one = core::ptr::from_mut(rb.leak()).cast();
             return Ok(true);
         }
         if c.state.needs_new_granule() {
@@ -125,7 +125,7 @@ fn load_next_impl(c: &mut ProjCursor) -> Result<bool, SiftError> {
             c.state.note_whole_loaded(r0, rb.n);
             rb
         };
-        c.one = rb.into_raw().cast();
+        c.one = core::ptr::from_mut(rb.leak()).cast();
         Ok(true)
     }
 }

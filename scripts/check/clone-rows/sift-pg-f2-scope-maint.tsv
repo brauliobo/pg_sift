@@ -116,7 +116,7 @@
 10	fn	emit_key_bin
 5	fn	ensure
 3	fn	entries
-11	fn	exceptions
+12	fn	exceptions
 3	fn	ext_fields
 3	fn	ext_fields
 3	fn	ext_fields_mut
@@ -239,7 +239,7 @@
 9	fn	sift_preagg_gran_read_view
 2	fn	sift_preagg_plan_keeps_fact_lists
 11	fn	sift_preagg_same_cube
-12	fn	sift_preagg_v2_remap_images
+14	fn	sift_preagg_v2_remap_images
 16	fn	sift_rs_f2a_emit_stream_stitch_root
 14	fn	sift_rs_f2a_sbld_cut_excl_l1_meas
 16	fn	sift_rs_f2a_scope_excl_days_cubes_stored
@@ -251,8 +251,7 @@
 4	fn	sift_rs_f2b_lineage_eval_folded
 4	fn	sift_rs_f2b_mm_key_known
 22	fn	sift_rs_f2b_rowset_to_cache_entry
-27	fn	sift_rs_test_preagg_index_part
-16	fn	sift_scope_am_plan_impact
+24	fn	sift_rs_test_preagg_index_part
 32	fn	sift_scope_apply_repair
 14	fn	sift_scope_cube_live
 6	fn	sift_scope_day_end

@@ -282,7 +282,12 @@ pub unsafe fn sl_store_source_try(
         } else {
             ptr::null_mut()
         };
-        ss.pin = if !blk.is_null() { unsafe { sift_f2_pin_hold_ref(&*pin.cast()) }.cast() } else { ptr::null_mut() };
+        ss.pin = if !blk.is_null() {
+            unsafe { sift_f2_pin_hold_ref(&*pin.cast()) };
+            pin.cast()
+        } else {
+            ptr::null_mut()
+        };
         ss.granule_id = gid;
         ss.row = rw;
         ss.gm = gm;

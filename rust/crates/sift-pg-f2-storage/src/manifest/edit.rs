@@ -3,12 +3,11 @@
 use super::page::Page;
 use super::pg_io::{BUFFER_LOCK_EXCLUSIVE, BUFFER_LOCK_SHARE, CSiftXlog, GENERIC_XLOG_FULL_IMAGE, XLOG_PAGE_LIMIT};
 use crate::manifest::core_f2_wrap::{
-    sift_f2_pg_blk_new_try, sift_f2_pg_blk_read_try, sift_f2_pg_buf_blkno, sift_f2_pg_buf_page,
-    sift_f2_pg_buf_unlock_release, sift_f2_pg_col_meta_lock_try, sift_f2_pg_xlog_abort, sift_f2_pg_xlog_register_try,
-    sift_f2_pg_xlog_release_except, sift_f2_pg_xlog_start_try,
+    lock_meta, pinned_page, sift_f2_pg_buf_blkno, sift_f2_pg_buf_unlock_release, sift_f2_pg_xlog_abort,
+    sift_f2_pg_xlog_register_try, sift_f2_pg_xlog_release_except, sift_f2_pg_xlog_start_try,
 };
 use core::ffi::c_int;
-use core::{mem, ptr};
+use core::mem;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_f2_manifest::wire::SiftColMetaPageData;
@@ -31,36 +30,27 @@ pub struct PgBuf {
 
 impl PgBuf {
     pub fn read(rel: &HostRel, blk: u32, lock: Lock) -> Result<Self, SiftError> {
-        let mut buf = INVALID_BUFFER;
-        // SAFETY: `rel` is open, and both results are places of this function.
-        let page = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_f2_pg_blk_read_try(rel, blk, lock as c_int, &mut buf, output, eb)
-        })?;
-        Ok(Self { buf, page: page.cast(), lock })
+        let buf = super::rt::io_meta::blk_read_inner(rel, blk, lock as c_int)?;
+        Ok(Self { buf, page: unsafe { pinned_page(buf) }.p0.cast(), lock })
     }
 
     /// A new page, zeroed and locked exclusively.
     pub fn new_blk(rel: &HostRel, blk: u32) -> Result<Self, SiftError> {
-        // SAFETY: `rel` is open.
-        let (buf, page) = sift_f2_pg_blk_new_try(rel, blk)?;
-        Ok(Self { buf, page: page.cast(), lock: Lock::Exclusive })
+        let buf = super::rt::io_meta::blk_new_inner(rel, blk)?;
+        Ok(unsafe { Self::from_raw(buf) })
     }
 
     /// The metapage of the index.
     pub fn lock_meta(rel: &HostRel, lock: Lock) -> Result<Self, SiftError> {
-        let mut buf = INVALID_BUFFER;
-        // SAFETY: `rel` is open, and both results are places of this function.
-        let page = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-            sift_f2_pg_col_meta_lock_try(rel, lock as c_int, &mut buf, output, eb)
-        })?;
-        Ok(Self { buf, page: page.cast(), lock })
+        let meta = lock_meta(rel, lock as c_int)?;
+        Ok(Self { buf: meta.i1 as i32, page: meta.p1.cast(), lock })
     }
 
     /// # Safety
     /// This backend pinned and locked `buf` exclusively, and hands both over.
     pub unsafe fn from_raw(buf: i32) -> Self {
         // SAFETY: the caller holds the pin.
-        Self { buf, page: unsafe { sift_f2_pg_buf_page(buf) }.cast(), lock: Lock::Exclusive }
+        Self { buf, page: unsafe { pinned_page(buf) }.p0.cast(), lock: Lock::Exclusive }
     }
 
     /// The buffer number. The caller now has the lock and the pin.
@@ -135,7 +125,7 @@ impl<'b> PgXlog<'b> {
             return Err(SiftError::invariant(format!("A WAL record holds at most {XLOG_PAGE_LIMIT} pages.")));
         }
         // SAFETY: the record is open and the buffer is locked. A buffer that is already in it keeps its page.
-        unsafe { sift_f2_pg_xlog_register_try(&mut self.raw, buf, flags, ptr::null_mut()) }?;
+        unsafe { sift_f2_pg_xlog_register_try(&mut self.raw, buf, flags) }?;
         self.slot_of(buf).ok_or_else(|| SiftError::invariant("The WAL record lost a page."))
     }
 
@@ -203,18 +193,14 @@ impl<'b> PgXlog<'b> {
         self.raw.n == XLOG_PAGE_LIMIT
     }
 
-    fn image(&self, slot: PageSlot) -> *mut Page {
-        self.raw.page[..self.len()][slot.0].cast()
-    }
-
     pub fn page(&self, slot: PageSlot) -> &Page {
         // SAFETY: `slot` names a page of this change, whose image only the change reaches.
-        unsafe { &*self.image(slot) }
+        unsafe { &*self.raw.page[..self.len()][slot.0].cast::<Page>() }
     }
 
     pub fn page_mut(&mut self, slot: PageSlot) -> &mut Page {
         // SAFETY: as for `page`.
-        unsafe { &mut *self.image(slot) }
+        unsafe { &mut *self.raw.page[..self.len()][slot.0].cast::<Page>() }
     }
 
     /// Several pages of the change at once.
@@ -222,7 +208,7 @@ impl<'b> PgXlog<'b> {
         if (1..N).any(|at| slots[..at].contains(&slots[at])) {
             return Err(SiftError::invariant("A change takes one page twice."));
         }
-        let images = slots.map(|slot| self.image(slot));
+        let images = slots.map(|slot| self.raw.page[..self.len()][slot.0].cast::<Page>());
         // SAFETY: as for `page`; the images are apart, since the slots are and the record holds a buffer once.
         Ok(images.map(|image| unsafe { &mut *image }))
     }

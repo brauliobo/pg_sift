@@ -10,9 +10,9 @@ unsafe fn note_ended(w: &mut StreamWriter<'_>, ended: CPendDelRec) -> Result<(),
             let bytes = cap as usize * size_of::<CPendDelRec>();
             let _in = sift_pg_base::pg::PgMcxtGuard::switch(w.cx);
             w.ended = if w.ended.is_null() {
-                scope_alloc(bytes, false)?.cast()
+                scope_alloc(bytes, false)?.leak().as_mut_ptr().cast()
             } else {
-                crate::f2::storage::common::host_realloc(w.ended.cast(), bytes)?.cast()
+                sift_pg_base::pg::grow_typed(w.ended, cap as usize)?
             };
             w.ended_cap = cap;
         }
@@ -85,10 +85,12 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
         w.cx = cx;
         w.granule_cx = bs_allocset_create(cx, c"sift f2 stream granule".as_ptr())?;
         (w.gbuf, _) = pg_own_box(cx, new_rows(spec)?)?;
-        w.chunk_bodies = scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CPartBuf>(), true)?.cast();
-        w.chunk_refs = scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CChunkRef>(), true)?.cast();
-        w.dcodes = scope_alloc((nc as usize) * core::mem::size_of::<CPartBuf>(), true)?.cast();
-        w.dict_seen = scope_alloc((nc as usize) * 8, true)?.cast();
+        w.chunk_bodies =
+            scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CPartBuf>(), true)?.leak().as_mut_ptr().cast();
+        w.chunk_refs =
+            scope_alloc(((nc + 1) as usize) * core::mem::size_of::<CChunkRef>(), true)?.leak().as_mut_ptr().cast();
+        w.dcodes = scope_alloc((nc as usize) * core::mem::size_of::<CPartBuf>(), true)?.leak().as_mut_ptr().cast();
+        w.dict_seen = scope_alloc((nc as usize) * 8, true)?.leak().as_mut_ptr().cast();
         for c in 0..=(nc as usize) {
             buf_recycle(w.chunk_bodies.add(c))?;
         }
@@ -121,7 +123,8 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
         w.has_km_spec = has_km;
         if has_km {
             let km =
-                crate::f2::storage::meta::key_marks::sift_key_marks_begin(ptr::from_mut(&mut w.km_spec).cast(), true);
+                crate::f2::storage::meta::key_marks::sift_key_marks_begin(&*ptr::from_ref(&w.km_spec).cast(), true)
+                    .map_or(ptr::null_mut(), sift_pg_base::pg::PgBox::into_raw);
             w.km_builder = km;
             if !w.rel.is_null() {
                 let minor = sift_r3_saux_meta_minor(sift_pg_base::pg::held(w.rel))?;
@@ -149,11 +152,11 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
             let grows = w.granule_rows as u64;
             w.pa_cap = ((est_rows / (grows / 2).max(1)) + 64).max(64) as u32;
             if spec.preagg_decl.is_null() {
-                let mut plan = vec![0u8; SIFT_PREAGG_PLAN_SIZE];
-                (crate::host::bindings().preagg.sift_preagg_basic_plan)(nc, plan.as_mut_ptr().cast());
-                begin_preagg_with_plan(w, plan.as_ptr().cast())?;
+                let mut plan = Box::new(<crate::host::SiftPreaggPlan as sift_pg_base::zero::FromZeros>::new_zeroed());
+                (crate::host::bindings().preagg.sift_preagg_basic_plan)(nc, &mut *plan);
+                begin_preagg_with_plan(w, &plan)?;
             } else if let Some(shared) = shared.filter(|s| s.has_preagg_plan) {
-                begin_preagg_with_plan(w, shared.preagg_plan.as_ptr().cast())?;
+                begin_preagg_with_plan(w, &shared.preagg_plan)?;
             }
         }
         let mut exp_trigram = false;
@@ -166,15 +169,15 @@ pub(crate) unsafe fn sift_r3_part_stream_begin<'a>(
         }
         w.want_skip = w.has_explicit_skip || est_rows >= SIFT_AUX_SKIP_MIN_ROWS as u64;
         if w.want_skip {
-            w.skip_tab = scope_alloc(SKIP_TAB_N * 8, true)?.cast();
-            w.skip_tab_gen = scope_alloc(SKIP_TAB_N * 4, true)?.cast();
+            w.skip_tab = scope_alloc(SKIP_TAB_N * 8, true)?.leak().as_mut_ptr().cast();
+            w.skip_tab_gen = scope_alloc(SKIP_TAB_N * 4, true)?.leak().as_mut_ptr().cast();
             let sidx_bytes = (nc as usize) * (SIFT_SKIP_NKINDS + 1) * 4;
-            let sidx = scope_alloc(sidx_bytes, false)?.cast::<u8>();
+            let sidx = scope_alloc(sidx_bytes, false)?.leak().as_mut_ptr().cast::<u8>();
             sift_pg_base::guard::opt_slice_mut(sidx, sidx_bytes).fill(0xFF);
             w.skip_sidx = sidx.cast();
             if exp_trigram {
-                w.skip_tri_tab = scope_alloc(32768 * 4, true)?.cast();
-                w.skip_tris = scope_alloc((SIFT_TRIGRAM_SATURATE + 1) * 4, false)?.cast();
+                w.skip_tri_tab = scope_alloc(32768 * 4, true)?.leak().as_mut_ptr().cast();
+                w.skip_tris = scope_alloc((SIFT_TRIGRAM_SATURATE + 1) * 4, false)?.leak().as_mut_ptr().cast();
             }
         }
         w.want_point = spec.ncol_ids == 0 && est_rows >= SIFT_POINT_MIN_ROWS;

@@ -10,7 +10,7 @@ use crate::f2::storage::l0::delvec::{
     sift_r3_dvd_deserialize, xid_is_normal, xid_is_valid,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_int};
 use core::mem::size_of;
 use core::ptr::NonNull;
 use sift_abi::HostRel;
@@ -82,8 +82,8 @@ pub(super) fn xmax_bounds(g: &CDvGran, next: u64) -> (u64, u64) {
 pub(super) fn merge_rows(g: &mut CDvGran, base: Option<&CDvGran>, m: &[Tup]) -> Result<(), SiftError> {
     let bnd = base.map_or(0, |b| b.ndead.max(0) as usize);
     let cap = (bnd + m.len()).max(1);
-    g.rows = scope_alloc(cap * 2, false)?.cast();
-    g.xmax = scope_alloc(cap * core::mem::size_of::<CDvXmaxEntry>(), false)?.cast();
+    g.rows = unsafe { scope_alloc(cap * 2, false)?.leak().as_mut_ptr() }.cast();
+    g.xmax = unsafe { scope_alloc(cap * core::mem::size_of::<CDvXmaxEntry>(), false)?.leak().as_mut_ptr() }.cast();
     let (br, bx_raw, out_r, out_x_raw) = unsafe {
         let (br, bx) = match base {
             Some(b) => (raw_slice(b.rows, bnd), raw_slice(b.xmax, bnd)),
@@ -140,11 +140,7 @@ pub(super) fn dv_row_seen(g: &CDvGran, i: usize, snap: Option<&sift_abi::HostSna
     let x = unsafe { *g.xmax.add(i) };
     unsafe { crate::storage::part::vis::sift_vis_deleted_cached(core::ptr::from_mut(xc).cast(), x.xmax, x.cmax) }
 }
-pub(crate) fn read_stream_impl(
-    rel: &HostRel,
-    desc: &CSiftPartDesc,
-    len_out: &mut u32,
-) -> Result<*mut c_char, SiftError> {
+pub(crate) fn read_stream_impl(rel: &HostRel, desc: &CSiftPartDesc) -> Result<crate::host::HostBytes, SiftError> {
     let (dv_blk, dv_nblocks, dv_gen) = (desc.dv_blk, desc.dv_nblocks, desc.dv_gen);
     let (d_ngran, part_gen) = (desc.ngranules, desc.part_gen);
     let mut page0 = [0u8; SIFT_PAGE_PAYLOAD];
@@ -161,7 +157,7 @@ pub(crate) fn read_stream_impl(
             h.ngranules
         )));
     }
-    *len_out = h.stream_len;
+
     let slen = h.stream_len as u64;
     let nextents = h.nextents;
     let ngranules = h.ngranules;
@@ -176,7 +172,7 @@ pub(crate) fn read_stream_impl(
                 h.stream_len
             )));
         }
-        let bytes = alloc_huge(slen as usize, false)?.cast::<u8>();
+        let mut bytes = crate::host::HostBytes::huge_zeroed(slen as usize)?;
         let mut from = 0u64;
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
         for ext in exts {
@@ -188,25 +184,21 @@ pub(crate) fn read_stream_impl(
                     break;
                 }
                 let blk = (ext.start as u64 + p as u64) as u32;
-                if let Err(e) = read_dv_page(rel, blk, dv_gen, &mut page_buf) {
-                    unsafe { scope_free(bytes) };
-                    return Err(e);
-                }
+                read_dv_page(rel, blk, dv_gen, &mut page_buf)?;
                 let take = (slen - from).min(SIFT_PAGE_PAYLOAD as u64) as usize;
-                unsafe { sift_pg_base::guard::copy_opt(page_buf.as_ptr(), bytes.add(from as usize), take) };
+                bytes[from as usize..][..take].copy_from_slice(&page_buf[..take]);
                 from += SIFT_PAGE_PAYLOAD as u64;
             }
         }
         let mut sh = CDvHeaderData::default();
-        unsafe { sift_pg_base::guard::copy_opt(bytes, (&raw mut sh).cast(), hsz) };
+        unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), (&raw mut sh).cast(), hsz) };
         if sh.ngranules != ngranules {
-            unsafe { scope_free(bytes) };
             return Err(corrupt_err(format!(
                 "The deletion vector at block {dv_blk} covers {} granules in its stream, {ngranules} in its header.",
                 sh.ngranules
             )));
         }
-        return Ok(bytes.cast());
+        return Ok(bytes);
     }
     if (slen as usize) < hsz || slen > payload_bytes(dv_nblocks as u64) {
         return Err(corrupt_err(format!(
@@ -215,23 +207,20 @@ pub(crate) fn read_stream_impl(
         )));
     }
     let _ = part_gen;
-    let bytes = alloc_huge(slen as usize, false)?.cast::<u8>();
+    let mut bytes = crate::host::HostBytes::huge_zeroed(slen as usize)?;
     let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
     for (p, from) in (0..slen).step_by(SIFT_PAGE_PAYLOAD).enumerate() {
         let src = if p == 0 {
-            page0.as_ptr()
+            &page0
         } else {
             let blk = (dv_blk as u64 + p as u64) as u32;
-            if let Err(e) = read_dv_page(rel, blk, dv_gen, &mut page_buf) {
-                unsafe { scope_free(bytes) };
-                return Err(e);
-            }
-            page_buf.as_ptr()
+            read_dv_page(rel, blk, dv_gen, &mut page_buf)?;
+            &page_buf
         };
         let take = (slen - from).min(SIFT_PAGE_PAYLOAD as u64) as usize;
-        unsafe { sift_pg_base::guard::copy_opt(src, bytes.add(from as usize), take) };
+        bytes[from as usize..][..take].copy_from_slice(&src[..take]);
     }
-    Ok(bytes.cast())
+    Ok(bytes)
 }
 pub(super) fn gran_unabort(g: &mut CDvGran, hc: &mut CXidHorizonCacheBuf) -> Result<bool, SiftError> {
     unsafe {
@@ -259,7 +248,7 @@ pub(super) fn gran_unabort(g: &mut CDvGran, hc: &mut CXidHorizonCacheBuf) -> Res
 pub(crate) struct DvWalk<'r> {
     dv_gen: u64,
     granule_rows: &'r [u16],
-    stream: Option<NonNull<[u8]>>,
+    stream: crate::host::HostBytes,
     base_len: usize,
     tail: NonNull<CDv>,
     base_next: usize,
@@ -270,10 +259,8 @@ pub(crate) struct DvWalk<'r> {
 impl<'r> DvWalk<'r> {
     pub(crate) fn begin(rel: &HostRel, desc: &CSiftPartDesc, granule_rows: &'r [u16]) -> Result<Self, SiftError> {
         let (part_gen, dv_gen) = (desc.part_gen, desc.dv_gen);
-        let mut len = 0u32;
-        let bytes = read_stream_impl(rel, desc, &mut len)?;
-        let stream = NonNull::new(bytes.cast::<u8>()).map(|b| NonNull::slice_from_raw_parts(b, len as usize));
-        let tail = NonNull::new(scope_alloc(size_of::<CDv>(), true)?.cast::<CDv>());
+        let stream = read_stream_impl(rel, desc)?;
+        let tail = NonNull::new(unsafe { scope_alloc(size_of::<CDv>(), true)?.leak().as_mut_ptr() }.cast::<CDv>());
         let mut walk = Self {
             dv_gen,
             granule_rows,
@@ -287,17 +274,17 @@ impl<'r> DvWalk<'r> {
         };
         // SAFETY: the walk owns the tail, and the stream has the length that was read.
         unsafe {
-            walk.tail.as_mut().gran = scope_alloc(size_of::<CDvGran>(), true)?.cast();
+            walk.tail.as_mut().gran = scope_alloc(size_of::<CDvGran>(), true)?.leak().as_mut_ptr().cast();
             let (base_len, _) = sift_dvd_check_stream(walk.stream(), part_gen, dv_gen).map_err(|why| {
                 corrupt_err(format!("The deletion vector {dv_gen} is damaged: {}.", why.to_string_lossy()))
             })?;
             walk.base_len = base_len;
-            if base_len < len as usize {
+            if base_len < walk.stream.len() {
                 let hz = dv_horizon_open()?;
                 let rows = walk.rows_of(walk.header().ngranules)?;
-                let stream = walk.stream.map_or(&[][..], |s| s.as_ref());
+                let stream = &walk.stream;
                 let why = dvd_read_tail_impl(&mut *walk.tail.as_ptr(), &stream[base_len..], rows, &hz.ops)?;
-                walk.damage((!why.is_null()).then(|| CStr::from_ptr(why)))?;
+                walk.damage(why)?;
             }
         }
         Ok(walk)
@@ -314,8 +301,7 @@ impl<'r> DvWalk<'r> {
 
     /// The base and the tail appended after it.
     pub(crate) fn stream(&self) -> &[u8] {
-        // SAFETY: the walk owns the chunk until it is dropped.
-        self.stream.map_or(&[], |s| unsafe { s.as_ref() })
+        &self.stream
     }
 
     /// The directory entry of the granule of the last step, when the base has one.
@@ -390,16 +376,16 @@ impl<'r> DvWalk<'r> {
                 _pad0: 0,
                 ndead: 0,
                 _pad1: 0,
-                rows: scope_alloc(1, false)?.cast(),
-                xmax: scope_alloc(1, false)?.cast(),
+                rows: scope_alloc(1, false)?.leak().as_mut_ptr().cast(),
+                xmax: scope_alloc(1, false)?.leak().as_mut_ptr().cast(),
                 xid_max: 0,
             };
             if let Some(i) = entry {
-                scope_free(g.rows);
-                scope_free(g.xmax);
+                scope_free(g.rows.cast());
+                scope_free(g.xmax.cast());
                 let prev = i.checked_sub(1).map(|p| &ents[p]);
                 let why = dvd_read_granule_impl(g, &ents[i], prev, self.header(), self.base(), rows)?;
-                self.damage((!why.is_null()).then(|| CStr::from_ptr(why)))?;
+                self.damage(why)?;
             }
             if patched {
                 dvd_gran_union_impl(g, &self.tail_granules()[self.tail_next])?;
@@ -419,11 +405,8 @@ impl Drop for DvWalk<'_> {
             for i in 0..(*tail).ndirty.max(0) as usize {
                 sift_dv_gran_free(&mut *(*tail).gran.add(i));
             }
-            scope_free((*tail).gran);
-            scope_free(tail);
-            if let Some(stream) = self.stream {
-                scope_free(stream.as_ptr().cast::<u8>());
-            }
+            scope_free((*tail).gran.cast());
+            scope_free(tail.cast());
         }
     }
 }
@@ -464,23 +447,22 @@ pub(super) fn with_dv_extents<T>(
     }
     f(&[CExtent { start, nblocks }])
 }
-pub(crate) unsafe fn dv_read_stream_impl(
-    rel: &HostRel,
+pub(crate) unsafe fn dv_read_stream_impl<'a>(
+    rel: &'a HostRel,
     desc: &CSiftPartDesc,
     granule_rows: &[u16],
     stream_len: &mut u32,
-) -> Result<*mut CDv, SiftError> {
+) -> Result<sift_pg_base::pg::PgBox<'a, CDv>, SiftError> {
     unsafe {
-        let mut len = 0u32;
-        let bytes = read_stream_impl(rel, desc, &mut len)?;
-        *stream_len = len;
+        let bytes = read_stream_impl(rel, desc)?;
+        *stream_len = bytes.len() as u32;
         let (part_gen, dv_gen) = (desc.part_gen, desc.dv_gen);
-        let hz = dv_horizon_open().inspect_err(|_| scope_free(bytes))?;
-        let res =
-            sift_r3_dvd_deserialize(raw_slice(bytes.cast(), len as usize), part_gen, dv_gen, granule_rows, &hz.ops);
-        scope_free(bytes);
-        res?.map(NonNull::as_ptr)
-            .map_err(|why| corrupt_err(format!("The deletion vector {dv_gen} is damaged: {}.", why.to_string_lossy())))
+        let hz = dv_horizon_open()?;
+        let res = sift_r3_dvd_deserialize(&bytes, part_gen, dv_gen, granule_rows, &hz.ops);
+        let dv = res?.map_err(|why| {
+            corrupt_err(format!("The deletion vector {dv_gen} is damaged: {}.", why.to_string_lossy()))
+        })?;
+        sift_pg_base::pg::PgBox::from_raw(dv.as_ptr()).ok_or_else(crate::storage::common::oom_err)
     }
 }
 pub(super) fn raw_dead(e: &CDvGranuleEntry, bytes: &[u8], row: u16) -> bool {

@@ -11,7 +11,7 @@ pub unsafe fn sc_begin_try<'a>(
     fl: u32,
 ) -> Result<PgRef<'a, sift_abi::HostScan>, SiftError> {
     let by_ord = (fl & (SO_TYPE_SEQSCAN | SO_TYPE_TIDRANGESCAN | SO_TYPE_ANALYZE)) != 0;
-    let store = store_open_impl(rel)?;
+    let store = store_open_impl(rel)?.as_ptr();
     let cur = unsafe { crate::host::sift_r3_mcxt_current() };
     let cx = unsafe { alloc_exact_mcxt(&*cur, c"sift f2 scan") }?;
     let rowcx = crate::leaf::alloc_mcxt(cx, c"sift f2 scan row")?;

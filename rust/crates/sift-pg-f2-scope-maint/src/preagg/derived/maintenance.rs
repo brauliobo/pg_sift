@@ -29,9 +29,9 @@ use crate::f2::scope::store::ops_api::sift_f2s_absorbed_verify;
 use crate::f2::scope::store::storage_api::sift_f2s_snapshot;
 use crate::host::UncommittedGuard;
 use crate::host::{
-    SiftMaintHistoryNoteStepArgs, host_alloc_bytes, sift_fsm_meta_move_set, sift_horizon_read_unguard,
-    sift_horizon_vacuum_reading, sift_maint_history_note_step, sift_maint_rel_obs_note_run,
-    sift_maint_rel_obs_note_synced, sift_maint_rel_obs_synced_ver, sift_maint_standby_streams, sift_mem_used,
+    SiftMaintHistoryNoteStepArgs, sift_fsm_meta_move_set, sift_horizon_read_unguard, sift_horizon_vacuum_reading,
+    sift_maint_history_note_step, sift_maint_rel_obs_note_run, sift_maint_rel_obs_note_synced,
+    sift_maint_rel_obs_synced_ver, sift_maint_standby_streams, sift_mem_used,
 };
 use crate::host::{
     sift_fsm_meta_short_below, sift_fsm_meta_used_from, sift_fsm_reclaim_exclusive, sift_fsm_reclaim_maintenance,
@@ -50,6 +50,8 @@ use crate::preagg::derived_maint_api::tail::sift_rs_derived_move_tail_attempts;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 const HISTORY_HAS_BLOCKS: u32 = 2;
 const PROJ_SPEC_BYTES: usize = 268;
 const PROJ_PART_SPEC_BYTES: usize = 2536;
@@ -116,10 +118,10 @@ pub unsafe fn sift_host_derived_try_move_tail_loop(
                 );
             },
             |_| {
-                let _ = sift_fsm_meta_move_set(prev_meta.cast::<sift_abi::HostRel>().as_ref());
+                prev_meta.restore();
             },
         );
-        let _ = sift_fsm_meta_move_set(prev_meta.cast::<sift_abi::HostRel>().as_ref());
+        prev_meta.restore();
         state.0
     }
 }
@@ -188,10 +190,10 @@ pub unsafe fn sift_host_derived_rehome_meta_slabs_pg(
                 &mut moved,
                 |m| *m = sift_fsm_rehome_lists(&*index.as_ptr(), cut),
                 |_| {
-                    let _ = sift_fsm_meta_move_set(prev_meta.cast::<sift_abi::HostRel>().as_ref());
+                    prev_meta.restore();
                 },
             );
-            let _ = sift_fsm_meta_move_set(prev_meta.cast::<sift_abi::HostRel>().as_ref());
+            prev_meta.restore();
         }
         adopted || moved > 0
     }
@@ -211,7 +213,7 @@ pub unsafe fn sift_host_derived_check_proj_begin(
         }
         let cols = sift_proj_columns_of_store(base.rel, base.store.cast());
         let mut spec = [0u32; PROJ_SPEC_BYTES / 4];
-        let layout = host_alloc_bytes(PROJ_PART_SPEC_BYTES, true).cast::<u8>();
+        let layout = callback_result(alloc_typed::<u8>(PROJ_PART_SPEC_BYTES, true));
         if !sift_derived_proj_spec(
             index.as_ptr(),
             (&raw const base).cast(),
@@ -236,7 +238,7 @@ pub unsafe fn sift_host_derived_check_scope_part(
     part: &mut sift_pg_col::host::types::CSiftPart,
 ) {
     unsafe {
-        let scope = host_alloc_bytes(SCOPE_META_BYTES, true).cast::<u8>();
+        let scope = callback_result(alloc_typed::<u8>(SCOPE_META_BYTES, true));
         if !sift_f2_scope_open_part(index.as_ptr(), part, scope.cast(), OPEN_CHECK_EM) {
             sift_host_free(scope);
             sift_host_derived_corrupt(index.as_ptr(), c"The scope summary of the derived index is damaged.".as_ptr());
@@ -313,7 +315,7 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
 ) {
     unsafe {
         let mem = crate::preagg::common::host_alloc_array::<sift_pg_base::abi::engine::CMemTracker>(1, true);
-        build.mem = BuildMem::new(mem.cast());
+        build.mem = BuildMem::new(&mut *mem);
         crate::host::sift_mem_init(
             mem.cast(),
             c"scope_manifest".as_ptr(),

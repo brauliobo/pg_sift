@@ -3,21 +3,21 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::string_info;
 
 pub(crate) fn part_encode_schema_impl(
-    out: *mut CStringInfoData,
-    nc: c_int,
-    cols: *const CColIn,
-    kinds: *const c_int,
-    sort_cols: *const u16,
-    sort_flags: *const u8,
-    nsort: c_int,
-    promos: *const CColPromo,
+    out: &mut CStringInfoData,
+    kinds: impl ExactSizeIterator<Item = c_int>,
+    sort_cols: &[u16],
+    flags: &[u8],
+    promos: &[CColPromo],
     npromo: c_int,
-    col_ids: *const CPartColIdentity,
-    ncol_ids: c_int,
+    col_ids: &[CPartColIdentity],
     has_defaults: bool,
     defaults_stamp: u32,
 ) -> Result<(), SiftError> {
     unsafe {
+        let out = ptr::from_mut(out);
+        let nc = kinds.len();
+        let nsort = sort_cols.len();
+        let ncol_ids = col_ids.len();
         if ncol_ids != 0 && ncol_ids != nc {
             return Err(invalid_err(format!("sift: a part names {ncol_ids} column identities for {nc} columns")));
         }
@@ -40,10 +40,8 @@ pub(crate) fn part_encode_schema_impl(
             append(crate::f2::consts::ZEROS.as_ptr(), 8 - rem as i32)
         };
         append(hdr.as_ptr().cast(), 4)?;
-        let kinds = opt_slice(kinds, nc as usize);
-        let cols = if kinds.is_empty() { opt_slice(cols, nc as usize) } else { &[] };
-        for c in 0..nc as usize {
-            let k = if kinds.is_empty() { cols[c].kind as u8 } else { kinds[c] as u8 };
+        for kind in kinds {
+            let k = kind as u8;
             append(&k, 1)?;
         }
         if string_info::len(out.cast()) % 2 != 0 {
@@ -51,10 +49,9 @@ pub(crate) fn part_encode_schema_impl(
             append(&z, 1)?;
         }
         if nsort > 0 {
-            append(sort_cols.cast(), nsort * 2)?;
+            append(sort_cols.as_ptr().cast(), core::mem::size_of_val(sort_cols) as i32)?;
         }
-        let flags = opt_slice(sort_flags, nsort as usize);
-        for k in 0..nsort as usize {
+        for k in 0..nsort {
             let f = if flags.is_empty() { 0 } else { flags[k] };
             append(&f, 1)?;
         }
@@ -63,7 +60,7 @@ pub(crate) fn part_encode_schema_impl(
             pad8()?;
             append((&raw const cnt).cast(), 2)?;
             pad8()?;
-            for p in opt_slice(promos, nc.max(0) as usize) {
+            for p in promos {
                 if p.kind != SIFT_PROMO_NONE {
                     append((p as *const CColPromo).cast(), core::mem::size_of::<CColPromo>() as i32)?;
                 }
@@ -71,7 +68,7 @@ pub(crate) fn part_encode_schema_impl(
         }
         if ncol_ids > 0 {
             pad8()?;
-            append(col_ids.cast(), ncol_ids * core::mem::size_of::<CPartColIdentity>() as i32)?;
+            append(col_ids.as_ptr().cast(), core::mem::size_of_val(col_ids) as i32)?;
         }
         if has_defaults {
             let stamp = defaults_stamp as u64;
@@ -105,17 +102,19 @@ pub fn part_add_tstride_section_impl(
         Ok(())
     }
 }
-pub(super) fn part_promos(rows: &CRows, dicts: &mut [*mut CR3DictEnc]) -> Result<(*mut CColPromo, c_int), SiftError> {
+fn part_promos(
+    rows: &CRows,
+    dicts: &mut [Option<PgRef<'_, CR3DictEnc>>],
+) -> Result<(ScopeSlice<CColPromo>, c_int), SiftError> {
     unsafe {
         let nc = rows.ncols;
-        let pm = scope_alloc((nc.max(1) as usize) * core::mem::size_of::<CColPromo>(), true)?.cast::<CColPromo>();
         let cols = opt_slice(rows.cols, nc as usize);
-        let promos = opt_slice_mut(pm, nc as usize);
+        let mut promos = ScopeSlice::filled(cols.len(), CColPromo::default())?;
         let mut npromo = 0;
         let decl = rows.preagg_decl;
         let nrows = rows.nrows;
         for c in 0..nc as usize {
-            let dict = if !dicts.is_empty() { dicts[c] } else { ptr::null_mut() };
+            let dict = dicts.get(c).copied().flatten().as_ptr();
             if let Some(encoder) = dict.as_ref() {
                 let skip_dist = encoder.n <= SIFT_PAG_DIST_BM_BITS as u32
                     && (crate::host::bindings().preagg.sift_preagg_decl_distinct)(decl.cast(), c as i32);
@@ -139,16 +138,12 @@ pub(super) fn part_promos(rows: &CRows, dicts: &mut [*mut CR3DictEnc]) -> Result
             if matched {
                 promos[c].col = c as u16;
                 if !dicts.is_empty() {
-                    dicts[c] = ptr::null_mut();
+                    dicts[c] = None;
                 }
                 npromo += 1;
             }
         }
-        if npromo == 0 {
-            scope_free(pm);
-            return Ok((ptr::null_mut(), 0));
-        }
-        Ok((pm, npromo))
+        Ok((promos, npromo))
     }
 }
 pub unsafe fn sift_r3_part_write_rows(
@@ -158,7 +153,7 @@ pub unsafe fn sift_r3_part_write_rows(
     level: u16,
     tier: c_int,
     input: &CRows,
-    memory: Option<&mut *mut sift_pg_col::host::types::CSiftPart>,
+    memory: Option<&mut Option<PgRef<'_, sift_pg_col::host::types::CSiftPart>>>,
 ) -> Result<CPartDesc, SiftError> {
     unsafe {
         sift_r3_gpw_phase_visit(0);
@@ -192,23 +187,25 @@ pub unsafe fn sift_r3_part_write_rows(
             if tier >= SIFT_TIER_WARM_L1 {
                 let mut owned = part_dict_encs(input)?;
                 let dicts = owned.as_deref_mut().unwrap_or_default();
-                let count = input.ncols.max(0) as usize;
                 let (promos, npromo) = part_promos(input, dicts)?;
                 let codecs = crate::f2::storage::codec::p1::part_codecs::sift_r3_part_codecs_train(
+                    &*crate::storage::abi::granule_gp::sift_r3_mcxt_current(),
                     input,
                     tier,
-                    opt_slice(dicts.as_ptr().cast(), dicts.len()),
-                    opt_slice(promos, count),
+                    |c| dicts.get(c).is_some_and(Option::is_some),
+                    if npromo == 0 { &[] } else { &promos },
                     input.adopt_dicts.cast::<CPartDicts>().as_ref(),
                 )?;
 
-                writer.promos = promos;
+                if npromo != 0 {
+                    writer.promos = promos.leak().as_mut_ptr();
+                }
                 writer.npromo = npromo;
                 writer.codecs = codecs;
-                if !dicts.is_empty() || (&*codecs).nentries > 0 {
-                    put_dicts(input, tier, dicts, &*codecs, &mut writer.dictsec)?;
+                if !dicts.is_empty() || (*writer.codecs).nentries > 0 {
+                    put_dicts(input, tier, dicts, &*writer.codecs, &mut writer.dictsec)?;
                 }
-                writer.dicts = owned.map_or(ptr::null_mut(), |d| d.into_raw().cast());
+                writer.dicts = owned.map_or(ptr::null_mut(), |d| d.leak().as_mut_ptr().cast());
             }
             if summarize && writer.single_memory.is_null() {
                 let mut dl = ptr::null_mut();
@@ -275,9 +272,9 @@ pub unsafe fn sift_exc_classify_col(col: &CColIn, nv: c_int, n_entries: &mut u32
                 cf |= 1u16 << SIFT_COLTAG_UNKNOWN;
             } else if t <= SIFT_COLTAG_ROOTKEY {
                 cf |= 1u16 << t;
-                let xplen = col_in_xplen(col);
-                if t == SIFT_COLTAG_STRING && !xplen.is_null() {
-                    let xl = *xplen.add(r);
+                if t == SIFT_COLTAG_STRING
+                    && let Some(&xl) = col_in_xplen(col, nv as usize).get(r)
+                {
                     if xl > 0 && xl <= MAX_INDEX_TERM_BYTES {
                         cf |= SIFT_EXC_CLS_SHORT_STR;
                     }

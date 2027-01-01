@@ -10,7 +10,9 @@ pub(crate) use crate::host::sift_maint_page_write_cost;
 pub(crate) use crate::host::{sift_bsort_finish, sift_bsort_next_raw};
 use sift_pg_base::abi::counted::CountedArray;
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::alloc_typed;
 #[inline]
 pub(crate) unsafe fn sift_fsm_release(rel: *mut sift_abi::HostRel, ext: *const CSiftExtent, n: c_int, horizon: u64) {
     unsafe { crate::host::sift_fsm_release(&*rel, ext.cast(), n, horizon) }
@@ -26,7 +28,7 @@ pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_part_extents_cost,
 };
 pub(super) use crate::host::sift_bsort_end;
-use crate::host::{host_alloc_bytes, sift_fsm_release_part_quiet};
+use crate::host::sift_fsm_release_part_quiet;
 use crate::preagg::derived::abi::{
     DerivedBranchEntry, DirShape, GRANULE_DIR_LEVELS, SiftDerivedBuild, SiftDerivedLedger, SiftDerivedRecord,
 };
@@ -274,7 +276,7 @@ pub unsafe extern "C" fn sift_derived_cursor_open(
         let v4 = (mi.compat_flags & SIFT_F25_DERIVED_EPOCH_TREE) != 0;
         let leaf_cap = leaf_capacity(v4);
         let alloc_sz = size_of::<CSiftDerivedCursor>() + leaf_cap * size_of::<SiftDerivedRecord>();
-        let cursor = host_alloc_bytes(alloc_sz, true).cast::<CSiftDerivedCursor>();
+        let cursor = callback_result(alloc_typed::<u8>(alloc_sz, true)).cast::<CSiftDerivedCursor>();
         *ledger = sift_pg_base::zero::FromZeros::new_zeroed();
         let cursor_ref = &mut *cursor;
         cursor_ref.index = index;
@@ -455,7 +457,7 @@ pub(crate) unsafe fn sift_derived_output_end(build: &mut SiftDerivedBuild<'_>) {
                 pg_global::result(|| pending.rewind());
                 for _ in 0..pending.count() {
                     let part = crate::pg_result_val(None, || pending.read());
-                    sift_fsm_release_part_quiet(guard.relation().as_ref(), part.block, part.pgen, 1);
+                    sift_fsm_release_part_quiet(guard.relation(), part.block, part.pgen, 1);
                     MemoryContextReset(cleanup.cast());
                 }
                 drop(_mcxt);

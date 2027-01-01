@@ -120,7 +120,7 @@ pub unsafe fn sift_hybrid_lookup_open(h: &CSiftHybridCtx<'_>, inp: &mut HybridIn
     unsafe {
         let Some(view) = h.derived else { return };
         let part =
-            (crate::host::bindings().preagg.sift_derived_list_open)(h.rel.as_ptr(), inp.part.as_ptr().cast_mut());
+            (crate::host::bindings().preagg.sift_derived_list_open)(h.rel.as_ptr(), inp.part.open().raw().as_ptr());
         if part.is_null() {
             return;
         }
@@ -136,7 +136,7 @@ pub unsafe fn sift_hybrid_lookup_open(h: &CSiftHybridCtx<'_>, inp: &mut HybridIn
         (crate::host::bindings().preagg.sift_derived_list_unlock)(part);
         inp.derived = part.as_ref();
         let mut len = 0u64;
-        let raw = sift_part_read_section(h.rel.as_ptr(), inp.part.as_ptr().cast_mut(), SEC_DERIVED_LIST, &mut len)
+        let raw = sift_part_read_section(h.rel.as_ptr(), inp.part.open().raw().as_ptr(), SEC_DERIVED_LIST, &mut len)
             .cast::<c_char>();
         inp.derived_pa = &sift_pg_base::guard::opt_slice(raw.cast(), len as usize)[(*part).hdr.preagg_off as usize..]
             [..(*part).hdr.preagg_len as usize];

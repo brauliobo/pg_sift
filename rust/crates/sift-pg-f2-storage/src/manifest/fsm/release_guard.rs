@@ -29,11 +29,8 @@ pub(crate) fn release_guard(rel: &HostRel, root: &Page, extents: &[CSiftExtent])
     }
     check_unheld(rel, root, &ReleaseCheck::new(releasing)?)
 }
-/// # Safety
-/// `ext` points to `n` extents, or is null.
-pub unsafe fn sift_fsm_release_quiet(rel: Option<&HostRel>, ext: *const CSiftExtent, n: c_int, safexid: u64) {
-    // SAFETY: as the caller promises.
-    if let (Some(rel), extents @ [_, ..]) = (rel, unsafe { opt_slice(ext, n.max(0) as usize) }) {
+pub fn sift_fsm_release_quiet(rel: Option<&HostRel>, extents: &[CSiftExtent], safexid: u64) {
+    if let (Some(rel), [_, ..]) = (rel, extents) {
         release_quiet(rel, extents, safexid);
     }
 }
@@ -59,32 +56,34 @@ struct GuardEntries<T, const N: usize> {
     inline: [T; N],
 }
 impl<T: Copy, const N: usize> GuardEntries<T, N> {
-    fn as_mut_ptr(&mut self) -> *mut T {
-        if self.heap.is_null() { self.inline.as_mut_ptr() } else { self.heap }
-    }
     fn as_mut_slice(&mut self) -> &mut [T] {
         let len = self.len as usize;
-        // SAFETY: `extend` keeps `len` values at the start of the storage in use.
-        unsafe { sift_pg_base::guard::opt_slice_mut(self.as_mut_ptr(), len) }
+        if self.heap.is_null() {
+            &mut self.inline[..len]
+        } else {
+            unsafe { sift_pg_base::guard::opt_slice_mut(self.heap, len) }
+        }
     }
     /// # Safety
     /// `cx` lives until `clear`.
-    unsafe fn reserve(&mut self, cx: *mut HostMemCtx, more: usize) -> Result<(), SiftError> {
+    unsafe fn reserve(&mut self, cx: McxtRef<'_>, more: usize) -> Result<(), SiftError> {
         let used = self.len as usize;
         let cap = if self.heap.is_null() { N } else { self.cap as usize };
         if used + more <= cap {
             return Ok(());
         }
         let grown = (cap * 2).max(used + more);
-        let bytes = grown * size_of::<T>();
+
         // SAFETY: the storage in use holds `used` values, and the new one is larger.
         unsafe {
             self.heap = if self.heap.is_null() {
-                let heap = try_alloc(McxtRef::from_raw(cx), bytes, false, false)?.cast();
+                let heap = try_alloc::<T>(cx, grown, false)?.into_raw().cast();
                 copy_opt(self.inline.as_ptr(), heap, used);
                 heap
             } else {
-                try_realloc(self.heap.cast(), bytes, false)?.cast()
+                try_realloc::<T>(sift_pg_base::guard::opt_slice_mut(self.heap.cast(), cap), grown, false)?
+                    .into_raw()
+                    .cast()
             };
         }
         self.cap = grown as c_int;
@@ -92,11 +91,16 @@ impl<T: Copy, const N: usize> GuardEntries<T, N> {
     }
     /// # Safety
     /// As for `reserve`.
-    unsafe fn extend(&mut self, cx: *mut HostMemCtx, values: &[T]) -> Result<(), SiftError> {
+    unsafe fn extend(&mut self, cx: McxtRef<'_>, values: &[T]) -> Result<(), SiftError> {
         // SAFETY: `reserve` makes room for the values.
         unsafe {
             self.reserve(cx, values.len())?;
-            copy_opt(values.as_ptr(), self.as_mut_ptr().add(self.len as usize), values.len());
+            let start = self.len as usize;
+            if self.heap.is_null() {
+                self.inline[start..start + values.len()].copy_from_slice(values);
+            } else {
+                copy_opt(values.as_ptr(), self.heap.add(start), values.len());
+            }
         }
         self.len += values.len() as c_int;
         Ok(())
@@ -152,11 +156,11 @@ impl UncommittedGuard {
     pub const fn is_armed(&self) -> bool {
         self.armed
     }
-    pub const fn context(&self) -> *mut HostMemCtx {
-        self.cx
+    pub fn context(&self) -> McxtRef<'_> {
+        unsafe { McxtRef::from_raw(self.cx) }
     }
-    pub const fn relation(&self) -> *mut HostRel {
-        self.rel
+    pub fn relation(&self) -> Option<&HostRel> {
+        unsafe { self.rel.as_ref() }
     }
     pub const fn part_count(&self) -> c_int {
         self.parts.len
@@ -166,14 +170,14 @@ impl UncommittedGuard {
             return alloc_meta_page_top(rel);
         }
         // SAFETY: `new` requires a context that outlives the guard.
-        unsafe { self.ext.reserve(self.cx, 1) }?;
+        unsafe { self.ext.reserve(McxtRef::from_raw(self.cx), 1) }?;
         let start = alloc_meta_page_top(rel)?;
         self.keep_extents(&[CSiftExtent { start, nblocks: 1 }])?;
         Ok(start)
     }
     fn keep_extents(&mut self, extents: &[CSiftExtent]) -> Result<(), SiftError> {
         // SAFETY: as in `alloc_meta`.
-        unsafe { self.ext.extend(self.cx, extents) }
+        unsafe { self.ext.extend(McxtRef::from_raw(self.cx), extents) }
     }
     pub fn track_extents(&mut self, extents: &[CSiftExtent]) -> Result<(), SiftError> {
         if self.armed && !extents.is_empty() {
@@ -192,7 +196,7 @@ impl UncommittedGuard {
             self.may_orphan = true;
             let part = UncommittedPart { header_blk: part.header_blk, part_id, part_gen: part.part_gen };
             // SAFETY: as in `alloc_meta`.
-            unsafe { self.parts.extend(self.cx, &[part]) }?;
+            unsafe { self.parts.extend(McxtRef::from_raw(self.cx), &[part]) }?;
             self.may_orphan = false;
         }
         Ok(())
@@ -202,10 +206,10 @@ impl UncommittedGuard {
         if from.armed && self.armed {
             // SAFETY: as in `alloc_meta`. Both lists have room before one of them grows.
             unsafe {
-                self.ext.reserve(self.cx, from.ext.len as usize)?;
-                self.parts.reserve(self.cx, from.parts.len as usize)?;
-                self.ext.extend(self.cx, from.ext.as_mut_slice())?;
-                self.parts.extend(self.cx, from.parts.as_mut_slice())?;
+                self.ext.reserve(McxtRef::from_raw(self.cx), from.ext.len as usize)?;
+                self.parts.reserve(McxtRef::from_raw(self.cx), from.parts.len as usize)?;
+                self.ext.extend(McxtRef::from_raw(self.cx), from.ext.as_mut_slice())?;
+                self.parts.extend(McxtRef::from_raw(self.cx), from.parts.as_mut_slice())?;
             }
             self.may_orphan |= from.may_orphan;
         }

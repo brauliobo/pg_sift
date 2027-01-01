@@ -1,14 +1,12 @@
 use crate::f2::consts::SIFT_PREAGG_V2_MAX_DIST;
+use crate::f2::storage::abi::SIFT_DERIVED_LEAF_BASE;
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::abi::base::{SEC_PREAGG, SEC_PREAGG_ROLLUP, sift_f2d_part_section};
 pub use crate::f2::storage::abi::consts::SIFT_PAG_WIRE_SOA;
 use crate::f2::storage::abi::consts::{
     SIFT_KLL_K_MAX, SIFT_KLL_K_MIN, SIFT_PSK_HLL32, SIFT_PSK_KLL, SIFT_PSK_KLL_TIMESTAMP,
 };
-use crate::f2::storage::abi::{OFF_PART_HDR_NGRANULES, SIFT_DERIVED_LEAF_BASE};
-use crate::f2::storage::common::part_read_section_bytes as sift_part_read_section_bytes;
 use crate::f2::storage::common::part_section_length as sift_part_section_length;
-use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::host::{SiftPreaggGranNulls, SiftPreaggSecHdr, SiftPreaggSketchSpec};
 use core::ffi::{c_int, c_void};
@@ -17,10 +15,9 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32, SIFT_PDIM_INT64};
 pub use sift_f2_preagg::v2_wire_rules::{
-    CCubeDescV2, OFF_PART_HDR_NCOLS, SIFT_PAG_WIRE_COMPACT, SIFT_PAG_WIRE_INVALID, SIFT_PAG_WIRE_LEGACY_RC8,
-    SIFT_PAG_WIRE_LEGACY_V2, SIFT_PREAGG_V2_MAX_DIMS, SIFT_PREAGG_V2_MAX_MEAS, SIFT_PREAGG_V2_MAX_SKETCHES,
-    is_byte_dir, sec_within, version_has_sketches, version_is_legacy, version_is_soa, version_ok,
-    wire_layout_from_fields,
+    CCubeDescV2, SIFT_PAG_WIRE_COMPACT, SIFT_PAG_WIRE_INVALID, SIFT_PAG_WIRE_LEGACY_RC8, SIFT_PAG_WIRE_LEGACY_V2,
+    SIFT_PREAGG_V2_MAX_DIMS, SIFT_PREAGG_V2_MAX_MEAS, SIFT_PREAGG_V2_MAX_SKETCHES, is_byte_dir, sec_within,
+    version_has_sketches, version_is_legacy, version_is_soa, version_ok, wire_layout_from_fields,
 };
 use sift_f2_preagg::wire::{
     SIFT_PAG_HAS_DIM_NULLS, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAGIC,
@@ -86,24 +83,10 @@ pub struct CPreaggGran {
 }
 sift_pg_base::from_zeros!(CPreaggGran);
 const _: () = assert!(size_of::<CPreaggGran>() == 96);
-use crate::f2::storage::part::base::api::sift_part_section;
-use sift_pg_base::pg::pg_try_call;
-#[inline]
-pub(crate) unsafe fn sift_r3_part_read_sec_bytes_try(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-    off: u64,
-    len: u64,
-    out: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        pg_try_call(|| {
-            let sec = sift_part_section(part, tag);
-            sift_part_read_section_bytes(rel.as_ptr(), part, sec, off, len, out.cast());
-        })
-    }
-}
+use crate::storage::abi::plain::{Plain, records_as_bytes_mut};
+use sift_pg_base::pg::{McxtOps, pg_try_call};
+use sift_pg_col::host::types::{CSiftPart, OpenPart};
+sift_pg_base::from_zeros!(CPreaggRead, CPreaggPart);
 #[inline]
 pub(crate) fn corrupt(what: &str) -> SiftError {
     SiftError::corrupt_index(format!("The pre-aggregate section of a part is damaged: {what}."))
@@ -123,26 +106,9 @@ pub(crate) fn layout_wire_cell_size(cd: &SiftPreaggCubeDesc, layout: u32) -> u32
     let hdr = if layout == SIFT_PAG_WIRE_LEGACY_V2 { 48u32 } else { 144u32 };
     hdr + (cd.cell_size() as u32 - 144)
 }
-pub(crate) fn preagg_read_raw(
-    rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    sec_tag: u16,
-    sec_base: u64,
-    off: u64,
-    len: u64,
-    out: *mut u8,
-) -> Result<(), SiftError> {
-    unsafe { sift_r3_part_read_sec_bytes_try(rel, part, sec_tag, sec_base + off, len, out.cast()) }?;
-    Ok(())
-}
-pub(crate) fn preagg_read_bytes(
-    rel: &HostRel,
-    pp: &CPreaggPart,
-    off: u64,
-    len: u64,
-    out: *mut u8,
-) -> Result<(), SiftError> {
-    preagg_read_raw(rel, pp.part, pp.sec_tag, pp.sec_base, off, len, out)
+pub(crate) fn preagg_read_bytes(rel: &HostRel, pp: &CPreaggPart, off: u64, out: &mut [u8]) -> Result<(), SiftError> {
+    let part = unsafe { OpenPart::borrow(pp.part)? };
+    crate::storage::part::base::api::section_of(part.into(), pp.sec_tag)?.read_at(rel, pp.sec_base + off, out)
 }
 pub(crate) fn wire_layout_from_hdr(hdr: &SiftPreaggSecHdr, first_gran_dir_off: u32) -> u32 {
     wire_layout_from_fields(hdr.version, hdr.ncubes, hdr.cubes_off, first_gran_dir_off)
@@ -275,7 +241,7 @@ pub(crate) fn check_places_impl(hdr: &SiftPreaggSecHdr, layout: u32, len: u64) -
     Ok(())
 }
 pub(crate) fn check_cubes_impl(
-    part: *const sift_pg_col::host::types::CSiftPart,
+    part: &CSiftPart,
     tag: u16,
     hdr: &SiftPreaggSecHdr,
     layout: u32,
@@ -289,13 +255,7 @@ pub(crate) fn check_cubes_impl(
         let max_meas = if narrow { SIFT_PREAGG_V2_MAX_MEAS } else { SIFT_PREAGG_MAX_MEAS as u8 };
         let max_dist = if narrow { SIFT_PREAGG_V2_MAX_DIST as u8 } else { SIFT_PREAGG_MAX_DIST as u8 };
         let max_sketches = if narrow { SIFT_PREAGG_V2_MAX_SKETCHES } else { SIFT_PREAGG_MAX_SKETCHES as u8 };
-        let (part_ncols, part_ng) = {
-            let p = part.cast::<u8>();
-            (
-                p.add(OFF_PART_HDR_NCOLS).cast::<u16>().read_unaligned(),
-                p.add(OFF_PART_HDR_NGRANULES).cast::<u32>().read_unaligned(),
-            )
-        };
+        let (part_ncols, part_ng) = (part.hdr().ncols, part.hdr().ngranules);
         let has_rollup = tag == SEC_PREAGG && !sift_f2d_part_section(part, SEC_PREAGG_ROLLUP).is_null();
         let ng_ok = if tag == SEC_PREAGG_ROLLUP {
             hdr.ngranules >= 1 && (part_ng <= 1 || hdr.ngranules == part_ng)
@@ -372,11 +332,11 @@ fn sketch_spec_ok(spec: SiftPreaggSketchSpec, ncols: u16) -> bool {
     if spec.kind < SIFT_PSK_KLL { spec.k == 0 } else { spec.k >= SIFT_KLL_K_MIN && spec.k <= SIFT_KLL_K_MAX }
 }
 pub(crate) fn check_sketches_impl(
-    part: *const sift_pg_col::host::types::CSiftPart,
+    part: &CSiftPart,
     cd: &SiftPreaggCubeDesc,
     sketches: &[SiftPreaggSketchSpec],
 ) -> Result<(), SiftError> {
-    let part_ncols = unsafe { part.byte_add(OFF_PART_HDR_NCOLS).cast::<u16>().read_unaligned() };
+    let part_ncols = part.hdr().ncols;
     for &s in sketches.iter().take(usize::from(cd.nsketches)) {
         if !sketch_spec_ok(s, part_ncols) {
             return Err(corrupt("a sketch column of a cube"));
@@ -414,18 +374,20 @@ pub(crate) fn check_granule_dir_impl(
 ///
 /// # Safety
 /// `part` is an open part of the open relation `rel` and has the section. The result lives in the current memory context.
-pub unsafe fn open_embedded(
+pub unsafe fn open_embedded<'a>(
     rel: &HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
+    part: &CSiftPart,
     tag: u16,
     off: u64,
     len: u64,
     nvirtual: c_int,
-) -> Result<*mut CPreaggPart, SiftError> {
+) -> Result<&'a mut CPreaggPart, SiftError> {
     unsafe {
         let sec_total = pg_try_call(|| sift_part_section_length(rel, &*part, tag))?;
-        let raw_pp = pg_alloc_cur(size_of::<CPreaggPart>(), true)?.cast::<CPreaggPart>();
-        let pp = &mut *raw_pp;
+        let cx = &*sift_pg_base::pg::mcxt_current();
+        let pp = cx.zeroed::<CPreaggPart>()?.leak();
+        let section = crate::storage::part::base::api::section_of(OpenPart::borrow(part)?.into(), tag)?;
+        let read = |at: u64, out: &mut [u8]| section.read_at(rel, off + at, out);
         pp.part = part;
         pp.sec_tag = tag;
         pp.sec_base = off;
@@ -433,7 +395,7 @@ pub unsafe fn open_embedded(
         if len < size_of::<SiftPreaggSecHdr>() as u64 || !range_within(off, len, sec_total) {
             return Err(corrupt("its size"));
         }
-        preagg_read_raw(rel, part, tag, off, 0, size_of::<SiftPreaggSecHdr>() as u64, (&raw mut pp.hdr).cast::<u8>())?;
+        read(0, pp.hdr.as_bytes_mut())?;
         if pp.hdr.magic != SIFT_PREAGG_MAGIC
             || !version_ok(pp.hdr.version)
             || pp.hdr.ncubes < 1
@@ -448,7 +410,7 @@ pub unsafe fn open_embedded(
                 return Err(corrupt("its cubes"));
             }
             let mut fg = [0u8; 4];
-            preagg_read_raw(rel, part, tag, off, pp.hdr.cubes_off + 4, 4, fg.as_mut_ptr())?;
+            read(pp.hdr.cubes_off + 4, &mut fg)?;
             pp.wire_layout = wire_layout_from_hdr(&pp.hdr, u32::from_le_bytes(fg));
         } else {
             pp.wire_layout = if version_is_soa(pp.hdr.version) { SIFT_PAG_WIRE_SOA } else { SIFT_PAG_WIRE_COMPACT };
@@ -457,20 +419,12 @@ pub unsafe fn open_embedded(
         let nc = usize::from(pp.hdr.ncubes);
         if pp.wire_layout == SIFT_PAG_WIRE_LEGACY_V2 {
             let mut raw = vec![0u8; nc * size_of::<CCubeDescV2>()];
-            preagg_read_raw(rel, part, tag, off, pp.hdr.cubes_off, raw.len() as u64, raw.as_mut_ptr())?;
+            read(pp.hdr.cubes_off, &mut raw)?;
             for k in 0..nc {
                 pp.cube[k] = unpack_cube_desc(SIFT_PAG_WIRE_LEGACY_V2, &raw[k * 88..(k + 1) * 88]);
             }
         } else {
-            preagg_read_raw(
-                rel,
-                part,
-                tag,
-                off,
-                pp.hdr.cubes_off,
-                (nc * size_of::<SiftPreaggCubeDesc>()) as u64,
-                pp.cube.as_mut_ptr().cast::<u8>(),
-            )?;
+            read(pp.hdr.cubes_off, records_as_bytes_mut(&mut pp.cube[..nc]))?;
             if pp.wire_layout == SIFT_PAG_WIRE_COMPACT {
                 for k in 0..nc {
                     let cd = &pp.cube[k];
@@ -478,15 +432,7 @@ pub unsafe fn open_embedded(
                         break;
                     }
                     let mut ld = [0u8; 4];
-                    preagg_read_raw(
-                        rel,
-                        part,
-                        tag,
-                        off,
-                        u64::from(cd.gran_dir_off) + u64::from(pp.hdr.ngranules) * 4,
-                        4,
-                        ld.as_mut_ptr(),
-                    )?;
+                    read(u64::from(cd.gran_dir_off) + u64::from(pp.hdr.ngranules) * 4, &mut ld)?;
                     let last_dir = u32::from_le_bytes(ld);
                     if last_dir == 0 {
                         continue;
@@ -522,18 +468,10 @@ pub unsafe fn open_embedded(
             if bytes == 0 {
                 continue;
             }
-            preagg_read_raw(
-                rel,
-                part,
-                tag,
-                off,
-                cd.cells_off - (bytes as u64),
-                bytes as u64,
-                pp.sketches[k].as_mut_ptr().cast::<u8>(),
-            )?;
+            read(cd.cells_off - bytes as u64, records_as_bytes_mut(&mut pp.sketches[k][..cd.nsketches as usize]))?;
             check_sketches_impl(part, &cd, &pp.sketches[k])?;
         }
-        pp.read = pg_alloc_cur(nc * size_of::<CPreaggRead>(), true)?.cast::<CPreaggRead>();
-        Ok(raw_pp)
+        pp.read = cx.alloc_zeroed_slice::<CPreaggRead>(nc)?.as_mut_ptr();
+        Ok(pp)
     }
 }

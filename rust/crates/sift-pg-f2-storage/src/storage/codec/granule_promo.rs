@@ -1,9 +1,8 @@
 //! C-ABI FFI exports for `SIFT_PROMO_PREFIX_INT` prefix-integer text promotion
 use crate::c::CAbiHost;
 use crate::f2::storage::common::corrupt_data;
-use core::ffi::{c_char, c_int};
-use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use crate::storage::abi::{base::CDictEnc, structs::CSiftColIn};
+use core::ffi::c_int;
 use sift_codec::{CcAlg, CcKind, CcMode, CcPolicy, encode_chunk, encode_strs};
 const PREFIX_MAX: usize = 31;
 const PREFIX_DIGITS: usize = 18;
@@ -40,7 +39,7 @@ fn derive_prefix(s: &[u8]) -> Option<CSiftPromoPrefix> {
     prefix[..plen].copy_from_slice(&s[..plen]);
     Some(CSiftPromoPrefix { plen: plen as u8, min_digits, prefix })
 }
-fn format_prefix(cx: &CSiftPromoPrefix, mut v: i64, out: &mut [u8]) -> usize {
+pub(crate) fn sift_prefix_format(cx: &CSiftPromoPrefix, mut v: i64, out: &mut [u8]) -> usize {
     let plen = usize::from(cx.plen);
     out[..plen].copy_from_slice(&cx.prefix[..plen]);
     let mut tmp = [0u8; 24];
@@ -65,7 +64,7 @@ fn format_prefix(cx: &CSiftPromoPrefix, mut v: i64, out: &mut [u8]) -> usize {
     }
     n
 }
-fn typed_prefix(cx: &CSiftPromoPrefix, s: &[u8], tag: u8) -> Option<i64> {
+pub(crate) fn sift_prefix_typed(cx: &CSiftPromoPrefix, s: &[u8], tag: u8) -> Option<i64> {
     let plen = usize::from(cx.plen);
     if !text_tag(tag) || s.len() <= plen || s.len() - plen > PREFIX_DIGITS || s[..plen] != cx.prefix[..plen] {
         return None;
@@ -78,54 +77,35 @@ fn typed_prefix(cx: &CSiftPromoPrefix, s: &[u8], tag: u8) -> Option<i64> {
         x = x * 10 + i64::from(b - b'0');
     }
     let mut back = [0u8; PREFIX_MAX + PREFIX_DIGITS + 1];
-    let blen = format_prefix(cx, x, &mut back);
+    let blen = sift_prefix_format(cx, x, &mut back);
     (blen == s.len() && &back[..blen] == s).then_some(x)
 }
-pub(crate) unsafe fn sift_prefix_format(cx: *const CSiftPromoPrefix, v: i64, out: *mut c_char) -> u32 {
-    unsafe {
-        if cx.is_null() || out.is_null() {
-            return 0;
-        }
-        let pfx = &*cx;
-        let dst = sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), PREFIX_MAX + PREFIX_DIGITS + 1);
-        format_prefix(pfx, v, dst) as u32
-    }
+struct PromoRows<'a> {
+    col: &'a CSiftColIn,
+    nrows: usize,
+    nulls: Option<&'a [bool]>,
+    tags: Option<&'a [u8]>,
 }
-pub(crate) unsafe fn sift_prefix_typed(
-    cx: *const CSiftPromoPrefix,
-    s: *const c_char,
-    len: u32,
-    tag: u8,
-    v: *mut i64,
-) -> bool {
-    unsafe {
-        if cx.is_null() || v.is_null() || (len > 0 && s.is_null()) {
-            return false;
-        }
-        let pfx = &*cx;
-        let bytes = if len == 0 { &[][..] } else { sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize) };
-        if let Some(val) = typed_prefix(pfx, bytes, tag) {
-            *v = val;
-            true
-        } else {
-            false
-        }
-    }
-}
-pub(crate) unsafe fn sift_rs_prefix_derive(
-    s: *const *const c_char,
-    slen: *const u32,
-    isnull: *const bool,
-    tag: *const u8,
-    n: c_int,
-    cx: *mut CSiftPromoPrefix,
-) -> bool {
-    unsafe {
-        if n <= 0 || s.is_null() || slen.is_null() || cx.is_null() {
-            return false;
+impl<'a> PromoRows<'a> {
+    unsafe fn get(col: &'a CSiftColIn, n: c_int) -> Option<Self> {
+        if n <= 0 || col.s.is_null() || col.slen.is_null() {
+            return None;
         }
         let nrows = n as usize;
-        let (s_ptrs, s_lens, nulls, tags) = promo_row_slices(s, slen, isnull, tag, nrows);
+        unsafe {
+            Some(Self {
+                col,
+                nrows,
+                nulls: (!col.isnull.is_null()).then(|| crate::guard::opt_slice(col.isnull, nrows)),
+                tags: (!col.tag.is_null()).then(|| crate::guard::opt_slice(col.tag, nrows)),
+            })
+        }
+    }
+    fn bytes(&self, i: usize) -> &[u8] {
+        unsafe { crate::guard::opt_slice((*self.col.s.add(i)).cast(), *self.col.slen.add(i) as usize) }
+    }
+    fn derive(&self, cx: &mut CSiftPromoPrefix) -> bool {
+        let (nrows, nulls, tags) = (self.nrows, self.nulls, self.tags);
         let nn = match nulls {
             Some(ns) => ns.iter().filter(|&&b| !b).count(),
             None => nrows,
@@ -153,15 +133,15 @@ pub(crate) unsafe fn sift_rs_prefix_derive(
         let mut best = 0usize;
         let mut best_cx: Option<CSiftPromoPrefix> = None;
         for &pi in &pick[..ns.min(PREFIX_CANDIDATES)] {
-            let bytes = crate::guard::opt_slice(s_ptrs[pi].cast::<u8>(), s_lens[pi] as usize);
+            let bytes = self.bytes(pi);
             let Some(cand) = derive_prefix(bytes) else {
                 continue;
             };
             let mut hit = 0usize;
             for &pj in &pick[..ns] {
-                let b2 = crate::guard::opt_slice(s_ptrs[pj].cast::<u8>(), s_lens[pj] as usize);
+                let b2 = self.bytes(pj);
                 let t2 = tags.map_or(0, |tg| tg[pj]);
-                if typed_prefix(&cand, b2, t2).is_some() {
+                if sift_prefix_typed(&cand, b2, t2).is_some() {
                     hit += 1;
                 }
             }
@@ -174,46 +154,23 @@ pub(crate) unsafe fn sift_rs_prefix_derive(
             && best * 100 >= ns * PREFIX_CONFORM_PCT
             && let Some(found) = best_cx
         {
-            ptr::write(cx, found);
+            *cx = found;
             return true;
         }
         false
     }
 }
-unsafe fn promo_row_slices<'a>(
-    s: *const *const c_char,
-    slen: *const u32,
-    isnull: *const bool,
-    tag: *const u8,
-    nrows: usize,
-) -> (&'a [*const c_char], &'a [u32], Option<&'a [bool]>, Option<&'a [u8]>) {
-    unsafe {
-        (
-            sift_pg_base::guard::opt_slice(s, nrows),
-            sift_pg_base::guard::opt_slice(slen, nrows),
-            (!isnull.is_null()).then(|| sift_pg_base::guard::opt_slice(isnull, nrows)),
-            (!tag.is_null()).then(|| sift_pg_base::guard::opt_slice(tag, nrows)),
-        )
-    }
+pub(crate) unsafe fn sift_rs_prefix_derive(col: &CSiftColIn, n: c_int, cx: &mut CSiftPromoPrefix) -> bool {
+    unsafe { PromoRows::get(col, n) }.is_some_and(|rows| rows.derive(cx))
 }
-
-pub(crate) unsafe fn sift_rs_promo_prefix_infer(
-    s: *const *const c_char,
-    slen: *const u32,
-    isnull: *const bool,
-    tag: *const u8,
-    n: c_int,
-    dict_p: *const *const c_char,
-    dict_len: *const u32,
-    dict_n: u32,
-) -> bool {
+pub(crate) unsafe fn sift_rs_promo_prefix_infer(col: &CSiftColIn, n: c_int, dict: Option<&CDictEnc>) -> bool {
     unsafe {
+        let Some(rows) = PromoRows::get(col, n) else { return false };
         let mut cx = CSiftPromoPrefix { plen: 0, min_digits: 0, prefix: [0; PREFIX_MAX + 1] };
-        if !sift_rs_prefix_derive(s, slen, isnull, tag, n, &mut cx) {
+        if !rows.derive(&mut cx) {
             return false;
         }
-        let nrows = n as usize;
-        let (s_ptrs, s_lens, nulls, tags) = promo_row_slices(s, slen, isnull, tag, nrows);
+        let (nrows, nulls, tags) = (rows.nrows, rows.nulls, rows.tags);
         let mut vals: Vec<i64> = Vec::with_capacity(PREFIX_TRIAL_ROWS.min(nrows));
         let mut offs: Vec<u32> = Vec::with_capacity(PREFIX_TRIAL_ROWS.min(nrows) + 1);
         let mut bytes: Vec<u8> = Vec::new();
@@ -226,11 +183,11 @@ pub(crate) unsafe fn sift_rs_promo_prefix_infer(
             if nulls.is_some_and(|m| m[i]) {
                 continue;
             }
-            let full_len = s_lens[i] as usize;
-            let full = crate::guard::opt_slice(s_ptrs[i].cast::<u8>(), full_len);
+            let full = rows.bytes(i);
+            let full_len = full.len();
             let t_i = tags.map_or(0, |tg| tg[i]);
             let capped = full_len.min(PREFIX_TRIAL_BYTES);
-            if let Some(v) = typed_prefix(&cx, full, t_i) {
+            if let Some(v) = sift_prefix_typed(&cx, full, t_i) {
                 vals.push(v);
             } else {
                 xbytes += capped + 6;
@@ -264,9 +221,9 @@ pub(crate) unsafe fn sift_rs_promo_prefix_infer(
             Some(ns_arr) => ns_arr.iter().filter(|&&b| !b).count(),
             None => nrows,
         };
-        let alt = if dict_n > 0 && !dict_p.is_null() && !dict_len.is_null() {
-            let dn = dict_n as usize;
-            let (dp, dl) = (sift_pg_base::guard::opt_slice(dict_p, dn), sift_pg_base::guard::opt_slice(dict_len, dn));
+        let alt = if let Some(dict) = dict.filter(|d| d.n > 0 && !d.p.is_null() && !d.len.is_null()) {
+            let dn = dict.n as usize;
+            let (dp, dl) = (sift_pg_base::guard::opt_slice(dict.p, dn), sift_pg_base::guard::opt_slice(dict.len, dn));
             let mut codes: Vec<i64> = Vec::with_capacity(ns);
             for i in 0..nrows {
                 if codes.len() >= ns {
@@ -275,7 +232,7 @@ pub(crate) unsafe fn sift_rs_promo_prefix_infer(
                 if nulls.is_some_and(|m| m[i]) {
                     continue;
                 }
-                let key = crate::guard::opt_slice(s_ptrs[i].cast::<u8>(), s_lens[i] as usize);
+                let key = rows.bytes(i);
                 let lo = sift_host::sort::partition_point_usize(0, dn, |mid| {
                     crate::guard::opt_slice(dp[mid].cast::<u8>(), dl[mid] as usize) < key
                 });
@@ -292,30 +249,18 @@ pub(crate) unsafe fn sift_rs_promo_prefix_infer(
         typed * 100 <= alt * PREFIX_GAIN_PCT
     }
 }
-pub(crate) unsafe fn sift_rs_prefix_get_head(
-    b: *const u8,
-    avail: usize,
-    cx: *mut CSiftPromoPrefix,
-    consumed_out: &mut usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            if b.is_null() || cx.is_null() || avail < 8 {
-                return Err(corrupt_data("sift: a prefixed chunk is shorter than its prefix"));
-            }
-            let raw = sift_pg_base::guard::opt_slice(b, avail);
-            let plen = usize::from(raw[0]);
-            let min_digits = raw[1];
-            let need = 8 + ((plen + 7) & !7);
-            if plen > PREFIX_MAX || usize::from(min_digits) > PREFIX_DIGITS || avail < need {
-                return Err(corrupt_data("sift: the prefix of a chunk is out of range"));
-            }
-            let mut pfx = CSiftPromoPrefix { plen: plen as u8, min_digits, prefix: [0; PREFIX_MAX + 1] };
-            pfx.prefix[..plen].copy_from_slice(&raw[8..8 + plen]);
-            ptr::write(cx, pfx);
-            *consumed_out = need;
-            Ok(())
-        })
+pub(crate) fn sift_rs_prefix_get_head(raw: &[u8]) -> Result<(CSiftPromoPrefix, usize), sift_host::SiftError> {
+    let avail = raw.len();
+    if avail < 8 {
+        return Err(corrupt_data("sift: a prefixed chunk is shorter than its prefix"));
     }
+    let plen = usize::from(raw[0]);
+    let min_digits = raw[1];
+    let need = 8 + ((plen + 7) & !7);
+    if plen > PREFIX_MAX || usize::from(min_digits) > PREFIX_DIGITS || avail < need {
+        return Err(corrupt_data("sift: the prefix of a chunk is out of range"));
+    }
+    let mut pfx = CSiftPromoPrefix { plen: plen as u8, min_digits, prefix: [0; PREFIX_MAX + 1] };
+    pfx.prefix[..plen].copy_from_slice(&raw[8..8 + plen]);
+    Ok((pfx, need))
 }

@@ -11,7 +11,7 @@ use crate::f2::storage::col_delta::{
     sift_cd_pg_tmp_close, sift_cd_pg_tmp_open, sift_cd_pg_tmp_read, sift_cd_pg_tmp_write, sift_cd_pg_validate_consts,
     sift_cd_pg_vis_inserted, sift_cd_pg_walk_reverse_try, sift_cd_pg_xid_cache_init, sift_r3_host_alloc_exact_cx,
 };
-use crate::f2::storage::common::{pg_alloc_in, pg_mcxt_delete};
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::l0::ops::shard_dir::walk::SlabWalk;
 use crate::host::{PageVisit, ReverseVisitFn};
 use core::ffi::{c_char, c_int, c_void};
@@ -24,6 +24,7 @@ use sift_f2_l0::l0_wire::l0_slab_sum_ok;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
 use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
+use sift_pg_base::pg::{McxtOps, PgSlice};
 use std::ffi::CString;
 const LIVE_GENERATION: u64 = u64::MAX;
 const REMAP_RESIDENT_BYTES: usize = 2 * BLCKSZ;
@@ -32,7 +33,7 @@ use crate::f2::storage::abi::INVALID_BLOCK_NUMBER;
 const PAGE_HDR_SZ: usize = 24;
 const CD_PAGE_DATA_SZ: usize = 64;
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 struct MoveSlot {
     gen_id: u64,
     row: u64,
@@ -40,17 +41,22 @@ struct MoveSlot {
     seq: u64,
 }
 #[repr(C)]
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone, Debug, Default)]
 struct SlabHead {
     generation: u64,
     head: u32,
     _pad: u32,
 }
+crate::records! {
+    MoveSlot { gen_id,row,tid,seq }
+    SlabHead { generation,head,_pad }
+}
+sift_pg_base::from_zeros!(MoveSlot, SlabHead);
 #[derive(Debug)]
-struct RemapPages {
-    resident: *mut u8,
+struct RemapPages<T: crate::host::Record + sift_pg_base::zero::FromZeros = u8> {
+    resident: Option<PgSlice<'static, T>>,
     bytes: usize,
-    page: *mut u8,
+    page: Option<PgSlice<'static, T>>,
     offset: i64,
     file: c_int,
     dirty: bool,
@@ -58,96 +64,77 @@ struct RemapPages {
     writes: u64,
     accesses: u64,
 }
-impl RemapPages {
+impl<T: crate::host::Record + sift_pg_base::zero::FromZeros> RemapPages<T> {
     fn new(bytes: usize) -> Self {
-        Self {
-            resident: ptr::null_mut(),
-            bytes,
-            page: ptr::null_mut(),
-            offset: -1,
-            file: -1,
-            dirty: false,
-            reads: 0,
-            writes: 0,
-            accesses: 0,
-        }
+        Self { resident: None, bytes, page: None, offset: -1, file: -1, dirty: false, reads: 0, writes: 0, accesses: 0 }
     }
     fn close(&mut self) {
         if self.file >= 0 {
             let _ = unsafe { sift_pg_base::host_result!(sift_cd_pg_tmp_close(&mut self.file)) };
             self.file = -1;
         }
-        if !self.page.is_null() {
-            unsafe { crate::c::sift_host_free(self.page) };
-            self.page = ptr::null_mut();
-        }
-        if !self.resident.is_null() {
-            unsafe { crate::c::sift_host_free(self.resident) };
-            self.resident = ptr::null_mut();
-        }
+        self.page = None;
+        self.resident = None;
         self.offset = -1;
         self.dirty = false;
     }
-    fn flush(&mut self) -> Result<(), SiftError> {
-        if self.file < 0 {
-            unsafe { sift_pg_base::host_result!(sift_cd_pg_tmp_open(&mut self.file)) }?;
-        }
-        self.writes += 1;
-        unsafe { sift_pg_base::host_result!(sift_cd_pg_tmp_write(self.file, self.page.cast(), self.offset)) }?;
-        Ok(())
-    }
-    fn at(&mut self, mut pos: u64, write: bool) -> Result<*mut u8, SiftError> {
+    fn at(&mut self, mut pos: u64, write: bool) -> Result<&mut T, SiftError> {
         self.accesses += 1;
-        if (pos as usize) < self.bytes {
-            if self.resident.is_null() {
-                self.resident = pg_alloc_in(ptr::null_mut(), self.bytes, true)?;
-            }
-            return Ok(unsafe { self.resident.add(pos as usize) });
+        let cx = unsafe { &*sift_pg_base::pg::xact::current_context() };
+        if pos < self.bytes as u64 {
+            let resident = match &mut self.resident {
+                Some(data) => data,
+                slot @ None => slot.insert(cx.zeroed_slice(self.bytes / size_of::<T>())?),
+            };
+            return Ok(&mut resident[pos as usize / size_of::<T>()]);
         }
         pos -= self.bytes as u64;
         let offset = (pos - (pos % BLCKSZ as u64)) as i64;
+        let data = match &mut self.page {
+            Some(data) => data,
+            slot @ None => slot.insert(cx.zeroed_slice(BLCKSZ / size_of::<T>())?),
+        };
         if self.offset != offset {
-            if self.page.is_null() {
-                self.page = pg_alloc_in(ptr::null_mut(), BLCKSZ, false)?;
-            }
             if self.dirty {
-                self.flush()?;
+                if self.file < 0 {
+                    unsafe { sift_pg_base::host_result!(sift_cd_pg_tmp_open(&mut self.file)) }?;
+                }
+                self.writes += 1;
+                unsafe {
+                    sift_pg_base::host_result!(sift_cd_pg_tmp_write(self.file, data.as_mut_ptr().cast(), self.offset))
+                }?;
             }
+            let page = crate::host::record_bytes_mut(data);
             let mut nread = 0i64;
             if self.file >= 0 {
                 self.reads += 1;
                 unsafe {
-                    sift_pg_base::host_result!(sift_cd_pg_tmp_read(self.file, self.page.cast(), offset, &mut nread))
+                    sift_pg_base::host_result!(sift_cd_pg_tmp_read(self.file, page.as_mut_ptr(), offset, &mut nread))
                 }?;
             }
             let nr = nread.max(0) as usize;
-            if nr < BLCKSZ {
-                unsafe {
-                    sift_pg_base::guard::opt_slice_mut(self.page.add(nr), BLCKSZ - nr)
-                        .fill(sift_pg_base::zero::FromZeros::new_zeroed())
-                };
-            }
+            page[nr..].fill(0);
             self.offset = offset;
             self.dirty = false;
         }
         self.dirty |= write;
-        Ok(unsafe { self.page.add((pos as usize) % BLCKSZ) })
+        Ok(&mut data[(pos as usize % BLCKSZ) / size_of::<T>()])
     }
     fn resident_bytes(&self) -> usize {
-        [self.resident, self.page]
+        [self.resident.as_deref(), self.page.as_deref()]
             .into_iter()
-            .filter_map(ptr::NonNull::new)
-            .map(|p| unsafe { sift_pg_sys::pg::GetMemoryChunkSpace(p.as_ptr().cast()) })
+            .flatten()
+            .map(|p| unsafe { sift_pg_sys::pg::GetMemoryChunkSpace(p.as_ptr().cast_mut().cast()) })
             .sum()
     }
 }
-impl Drop for RemapPages {
+impl<T: crate::host::Record + sift_pg_base::zero::FromZeros> Drop for RemapPages<T> {
     fn drop(&mut self) {
         self.close();
     }
 }
 struct PartMoves<'a> {
-    pages: RemapPages,
+    pages: RemapPages<MoveSlot>,
     capacity: u64,
     xc: &'a mut CXidCache,
     parts: &'a [sift_pg_base::abi::sift_types::CSiftPartDesc],
@@ -160,7 +147,7 @@ impl PartMoves<'_> {
         let mut i = move_slot_hash(gen_id, row, mask);
         loop {
             let off = i * (size_of::<MoveSlot>() as u64);
-            let slot = unsafe { *self.pages.at(off, false)?.cast::<MoveSlot>() };
+            let slot = *self.pages.at(off, false)?;
             if slot.gen_id == 0 || (slot.gen_id == gen_id && slot.row == row) {
                 return Ok(off);
             }
@@ -169,11 +156,11 @@ impl PartMoves<'_> {
     }
     fn slot_find(&mut self, item: MoveSlot, insert: bool) -> Result<bool, SiftError> {
         let pos = self.slot_pos(item.gen_id, item.row)?;
-        let slot = unsafe { *self.pages.at(pos, false)?.cast::<MoveSlot>() };
+        let slot = *self.pages.at(pos, false)?;
         let found = slot.gen_id != 0;
         if insert && (!found || slot.seq < item.seq) {
-            let dst = self.pages.at(pos, true)?.cast::<MoveSlot>();
-            unsafe { *dst = item };
+            let dst = self.pages.at(pos, true)?;
+            *dst = item;
         }
         Ok(found)
     }
@@ -187,12 +174,10 @@ impl PartMoves<'_> {
 fn tid_bit(pages: &mut RemapPages, tid: u64, max_heap_tuples: u64, insert: bool) -> Result<bool, SiftError> {
     let (byte_off, mask) = tid_bit_pos(tid, max_heap_tuples);
     let b = pages.at(byte_off, insert)?;
-    unsafe {
-        if insert {
-            *b |= mask;
-        }
-        Ok((*b & mask) != 0)
+    if insert {
+        *b |= mask;
     }
+    Ok((*b & mask) != 0)
 }
 unsafe extern "C" fn count_part_moves_cb(arg: *mut c_void, page: *const c_char, _depth: c_int) {
     let nentries = unsafe { ptr::read_unaligned(page.byte_add(PAGE_HDR_SZ + 6).cast::<u16>()) };
@@ -259,7 +244,7 @@ pub struct SiftCdiValidation {
     xc: CXidCache,
     tids: RemapPages,
     slabs: RemapPages,
-    heads: RemapPages,
+    heads: RemapPages<SlabHead>,
     max_heap_tuples: u64,
     par_worker: c_int,
     version: u64,
@@ -297,7 +282,7 @@ unsafe fn collect_slab(
             return Ok(());
         }
         let off = part_id * (size_of::<SlabHead>() as u64);
-        let prior = *c.heads.at(off, false)?.cast::<SlabHead>();
+        let prior = *c.heads.at(off, false)?;
         if (prior.head == tv.l0_head && prior.generation == tv.tail_gen)
             || (prior.head == 0 && tv.l0_head == INVALID_BLOCK_NUMBER)
         {
@@ -308,7 +293,7 @@ unsafe fn collect_slab(
         } else {
             c.distinct += 1;
         }
-        let dst = c.heads.at(off, true)?.cast::<SlabHead>();
+        let dst = c.heads.at(off, true)?;
 
         *dst = SlabHead { generation: tv.tail_gen, head: tv.l0_head, _pad: 0 };
 
@@ -358,8 +343,8 @@ unsafe fn collect_part(
             anchor,
             PageVisit::new(count_part_moves_cb as ReverseVisitFn, &mut bound),
         )?;
-        if !why.is_null() {
-            return Err(cd_corrupt(index, core::ffi::CStr::from_ptr(why), entry.part_id, true));
+        if let Some(why) = why {
+            return Err(cd_corrupt(index, why, entry.part_id, true));
         }
         moves.capacity = (bound.saturating_mul(2)).max(1).next_power_of_two();
         let bytes = (moves.capacity as usize).saturating_mul(size_of::<MoveSlot>());
@@ -375,8 +360,8 @@ unsafe fn collect_part(
             return Err(e);
         }
         let why = res2?;
-        if !why.is_null() {
-            return Err(cd_corrupt(index, core::ffi::CStr::from_ptr(why), entry.part_id, true));
+        if let Some(why) = why {
+            return Err(cd_corrupt(index, why, entry.part_id, true));
         }
         let slots_per_blk = (BLCKSZ / size_of::<MoveSlot>()) as u64;
         if moves.records == 0 {
@@ -387,7 +372,7 @@ unsafe fn collect_part(
                 check_interrupts()?;
             }
             let off = i * (size_of::<MoveSlot>() as u64);
-            let slot = *moves.pages.at(off, false)?.cast::<MoveSlot>();
+            let slot = *moves.pages.at(off, false)?;
             if slot.gen_id == 0 || slot.row == LIVE_GENERATION {
                 continue;
             }
@@ -396,7 +381,7 @@ unsafe fn collect_part(
                 return Err(cd_corrupt(index, c"a column delta remaps a row to an invalid heap offset", 0, false));
             }
             let live_pos = moves.slot_pos(slot.gen_id, LIVE_GENERATION)?;
-            let p = { (*moves.pages.at(live_pos, false)?.cast::<MoveSlot>()).tid } as usize;
+            let p = { (*moves.pages.at(live_pos, false)?).tid } as usize;
             let deleted = sift_cd_pg_move_deleted_try(
                 index,
                 entry.part_id as u32,
@@ -421,7 +406,7 @@ unsafe fn build_membership(
         super::pg_op::cd_phase(94);
         let _g = sift_pg_base::pg::PgMcxtGuard::switch(c.cx);
         let spec = sift_cd_pg_store_spec_try(index)?;
-        let mut reader = SlabReader { index, spec: &*spec, image: [0u8; BLCKSZ] };
+        let mut reader = SlabReader { index, spec, image: [0u8; BLCKSZ] };
         c.tids.close();
         c.tids = RemapPages::new(0);
         let mut chains = 0i32;
@@ -495,7 +480,7 @@ impl SiftCdiValidation {
             let mut found = c.insertions > 0 && tid_bit(&mut c.slabs, tid, c.max_heap_tuples, false)?;
             if !found {
                 c.misses += 1;
-                if !c.tids.page.is_null() {
+                if c.tids.page.is_some() {
                     c.remaps += 1;
                     found = tid_bit(&mut c.tids, tid, c.max_heap_tuples, false)?;
                 }
@@ -581,7 +566,7 @@ pub unsafe extern "C" fn sift_cdi_validation_holds(index: *mut HostRel, c: *mut 
 
         run_pg_out(Some(open), false, || {
             let val = &mut *c;
-            let store = crate::storage::store::store_open_impl(open)?;
+            let store = crate::storage::store::store_open_impl(open)?.as_ptr();
             let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();
             let found = crate::storage::root::scan::locate_ops::locate_validation(
                 &*val.visit,

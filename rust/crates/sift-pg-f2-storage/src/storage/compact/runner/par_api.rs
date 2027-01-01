@@ -1,6 +1,4 @@
-use crate::f2::storage::abi::base::{
-    CExtent, CGranuleDesc, PG_MAX_ALLOC_SIZE, pg_alloc, pg_free, sift_f2d_current_mcxt,
-};
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, PG_MAX_ALLOC_SIZE, pg_free, sift_f2d_current_mcxt};
 use crate::f2::storage::abi::consts::{
     SIFT_COMPACT_PAR_DONE, SIFT_COMPACT_PAR_OFF, SIFT_COMPACT_PAR_UNSETTLED, SIFT_F2_HOST_INDEX,
 };
@@ -23,6 +21,8 @@ use sift_f2_compact::compact_exec::{group_par_join_buckets, plan_par_compaction}
 use sift_f2_compact::xform_wire::compact_par_share_slices;
 use sift_host::SiftError;
 use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 
 use sift_pg_core::sys::root::extent::SiftExtVec;
 const SIFT_L2_TARGET_PARTS: c_int = 2;
@@ -393,7 +393,7 @@ pub(crate) unsafe fn sift_compact_par_run(
                     sift_rs_par_res_add(res, &slot.res);
                     if stopped == 0 && (*slot).nwide > 0 {
                         let nw = (*slot).nwide;
-                        let buf = pg_alloc(None, (nw as usize) * size_of::<CExtent>(), false).cast::<CExtent>();
+                        let buf = callback_result(alloc_typed::<CExtent>(nw as usize, false));
                         let fs_ptr = (*sh).fileset.as_mut_ptr().cast::<u8>();
                         sift_pg_base::host_result!(sift_f2c_par_read_wide(fs_ptr.cast(), s, nw, buf))?;
                         released.release_list().append(opt_slice(buf, nw as usize))?;

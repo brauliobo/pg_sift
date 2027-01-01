@@ -15,7 +15,7 @@ pub(crate) unsafe fn sift_scpool_find_source(
         return None;
     }
     unsafe {
-        let p = &*s.reader::<SiftScopePoolC>()?;
+        let p = &*s.reader::<SiftScopePoolC>().map(core::cell::UnsafeCell::get)?;
         if p.borrow_source != source {
             return None;
         }
@@ -93,7 +93,7 @@ impl SectionRead for SiftScopePoolC {
 }
 pub(crate) unsafe fn sift_scpool_section<'a>(pr: &SiftScopePoolC) -> Section<'a> {
     if pr.spill.is_open() || pr.nrefs > 0 {
-        unsafe { Section::shared(ptr::from_ref(pr).cast_mut(), pr.len) }
+        unsafe { Section::shared_cell(&*ptr::from_ref(pr).cast::<core::cell::UnsafeCell<SiftScopePoolC>>(), pr.len) }
     } else {
         unsafe { opt_slice(pr.bytes.data.cast::<u8>(), pr.len as usize) }.into()
     }

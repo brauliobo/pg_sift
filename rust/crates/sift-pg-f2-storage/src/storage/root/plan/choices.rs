@@ -131,7 +131,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
                 let rsi = &mut *rsi;
-                let qname = crate::storage::root::required_cstr(qname)?;
+                let qname = crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(qname))?;
                 let (ncols, nblocks, state_flags, ntier, remote_only) = choices_rel_info(&*rel, is_index)?;
                 let mut t = Tally::default();
                 if is_index {
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             for (si, row) in SECTIONS.iter().enumerate() {
                                 let mut found = false;
                                 for &tag in row.tags {
-                                    let sec = sift_part_section(part.as_ptr(), tag);
+                                    let sec = sift_part_section(part.open().raw().as_ptr(), tag);
                                     if !sec.is_null() {
                                         found = true;
                                         t.sec_bytes[si] +=
@@ -313,7 +313,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             if i > 0 {
                                 etext.push_str(", ");
                             }
-                            let en = sift_pg_base::cstr::cstr_lossy(sift_f2rs_encoding_label(encs[i]));
+                            let en = sift_f2rs_encoding_label(encs[i]);
                             etext.push_str(&format!("{en} x{}", cnts[i]));
                         }
                         if etext.is_empty() {

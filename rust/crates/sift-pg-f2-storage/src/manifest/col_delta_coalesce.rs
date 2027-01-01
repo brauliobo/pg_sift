@@ -32,13 +32,13 @@ fn col_of_patch(p: &CSiftColDeltaPatch) -> CSiftColDeltaCol {
     }
 }
 unsafe fn decode_record_columns(
-    rec: *const u8,
+    rec: &[u8],
+    h: &SiftColDeltaEntryHdr,
     cols: &mut [CSiftColDeltaCol; SIFT_COL_DELTA_MAX_COLS_PER_REC],
 ) -> Option<usize> {
     unsafe {
-        let h = ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>());
-        let mut p = rec.add(size_of::<SiftColDeltaEntryHdr>());
-        let end = rec.add(usize::from(h.rec_bytes));
+        let mut p = rec.as_ptr().add(size_of::<SiftColDeltaEntryHdr>());
+        let end = rec.as_ptr_range().end;
         let mut n = 0usize;
         for _ in 0..usize::from(h.ncols) {
             let mut patch = CSiftColDeltaPatch::default();
@@ -68,7 +68,10 @@ pub unsafe extern "C" fn sift_col_delta_merge_records(
         );
         let mut x = [CSiftColDeltaCol::default(); SIFT_COL_DELTA_MAX_COLS_PER_REC];
         let mut y = [CSiftColDeltaCol::default(); SIFT_COL_DELTA_MAX_COLS_PER_REC];
-        let (Some(nx), Some(ny)) = (decode_record_columns(first, &mut x), decode_record_columns(second, &mut y)) else {
+        let (Some(nx), Some(ny)) = (
+            decode_record_columns(sift_pg_base::guard::opt_slice(first, a.rec_bytes as usize), &a, &mut x),
+            decode_record_columns(sift_pg_base::guard::opt_slice(second, b.rec_bytes as usize), &b, &mut y),
+        ) else {
             return 0;
         };
         let mut merged = [CSiftColDeltaCol::default(); SIFT_COL_DELTA_MAX_COLS_PER_REC];
@@ -112,9 +115,9 @@ struct StageOrder {
     xmin: u32,
     at: usize,
 }
-pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> Result<i32, sift_host::SiftError> {
+pub fn sift_col_delta_stage_coalesce(st: Option<&mut CSiftColDeltaStage>) -> Result<i32, sift_host::SiftError> {
     unsafe {
-        let Some(stage) = st.as_mut() else {
+        let Some(stage) = st else {
             return Ok(0);
         };
         if stage.n < 2 || stage.items.is_null() {

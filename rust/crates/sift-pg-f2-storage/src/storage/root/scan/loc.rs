@@ -145,7 +145,7 @@ pub(super) unsafe fn loc_cb_inner(
                 }
                 r = nxt;
                 let mut dead = false;
-                if let Some(dg) = crate::storage::l0::gbuf::dv::pin_dv_granule(a.rel, pin_p, gran_id)? {
+                if let Some(dg) = crate::storage::l0::gbuf::dv::sift_r3_pin_dv_granule(a.rel, pin_p, gran_id)? {
                     let mut validation = match &a.lookup {
                         super::PointLookup::Validation(state) => Some(state.borrow_mut()),
                         _ => None,
@@ -155,7 +155,7 @@ pub(super) unsafe fn loc_cb_inner(
                 }
                 if !dead {
                     let ok = match &a.lookup {
-                        super::PointLookup::Published(cur) => cur.accepts(&*gb.as_ptr().cast(), entry, r)?,
+                        super::PointLookup::Published(cur) => cur.accepts(&*gb.handle().as_ptr().cast(), entry, r)?,
                         _ => true,
                     };
                     if ok {
@@ -172,7 +172,7 @@ pub(super) unsafe fn loc_cb_inner(
         }
         (*a.loc).entry = *entry;
         crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_ref(gb.data());
-        (*a.loc).gb = gb.as_ptr();
+        (*a.loc).gb = gb.handle().as_ptr().cast();
         (*a.loc).row = row as u16;
         Ok(true)
     }
@@ -226,17 +226,14 @@ pub(super) unsafe fn loc_point_rs(
         let mut v: *const CSiftPlanSnapshot = plan_out.cast();
         let mut cv = (*v).manifest_version;
         let mut found = false;
-        let (index, _owned) = if range.is_none() || callbacks.packed.is_some() {
-            acquire_tid_index(rel, &*v, pins)?
-        } else {
-            (ptr::null_mut(), None)
-        };
+        let mut index =
+            if range.is_none() || callbacks.packed.is_some() { Some(acquire_tid_index(rel, &*v, pins)?) } else { None };
         if let Some(packed) = callbacks.packed {
             let taken = sift_f2s3_loc_indexed_probe_rs(
                 rel,
                 store,
                 &*v,
-                &mut *index,
+                index.as_mut().ok_or_else(|| sift_host::SiftError::invariant("missing tuple index"))?.index_mut(),
                 tid,
                 None,
                 &loc_arg,
@@ -365,7 +362,10 @@ pub(super) unsafe fn loc_point_rs(
                         rel,
                         store,
                         &*v,
-                        &mut *index,
+                        index
+                            .as_mut()
+                            .ok_or_else(|| sift_host::SiftError::invariant("missing tuple index"))?
+                            .index_mut(),
                         tid,
                         gcache_get_fn,
                         &loc_arg,
@@ -414,7 +414,7 @@ pub(super) unsafe fn loc_point_rs(
                         && now.manifest_gen == (*loc_ptr).entry.manifest_gen;
                 }
                 if !ok && published && !found {
-                    let m = mf_read_meta_inner(sr.as_ref(), None)?;
+                    let m = mf_read_meta_inner(sr.as_ref())?;
                     ok = m.manifest_version == cv;
                 }
                 if (att != 0 && (range.is_none() || !found)) || ok {

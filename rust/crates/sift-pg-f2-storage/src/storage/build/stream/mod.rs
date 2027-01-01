@@ -160,9 +160,20 @@ pub unsafe fn sift_r3_saux_part_buf_reserve(b: *mut CPartBuf, extra: u64) -> Res
             };
             let new_cap = grown.max(need);
             let p = if !buf.data.is_null() {
-                crate::f2::storage::abi::base::sift_f2d_repalloc_huge(buf.data.cast(), new_cap as usize)?
+                crate::f2::storage::abi::base::sift_f2d_repalloc_huge(
+                    sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(
+                        buf.data.cast(),
+                        buf.cap as usize,
+                    ))
+                    .ok_or_else(crate::storage::common::oom_err)?,
+                    new_cap as usize,
+                )?
+                .into_raw()
+                .cast::<core::ffi::c_void>()
             } else {
                 crate::f2::storage::abi::base::sift_f2d_alloc_huge(None, new_cap as usize, false)?
+                    .into_raw()
+                    .cast::<core::ffi::c_void>()
             };
             buf.data = p.cast();
             buf.cap = new_cap;

@@ -44,11 +44,11 @@ pub struct SiftDerivedListPart {
 }
 
 impl SiftDerivedListPart {
-    pub fn new(cx: *mut HostMemCtx, source: &HostRel, part: *const CSiftPart, hdr: SiftDerivedListHdr) -> Self {
+    pub fn new(cx: Option<&HostMemCtx>, source: &HostRel, part: Option<&CSiftPart>, hdr: SiftDerivedListHdr) -> Self {
         Self {
-            cx,
+            cx: sift_pg_base::pg::mem::context_ptr(cx),
             source: source.as_ptr(),
-            part,
+            part: part.map_or(ptr::null(), ptr::from_ref),
             hdr,
             dict: [SiftPartDictC::default(); 2],
             preagg: ptr::null_mut(),
@@ -70,12 +70,13 @@ impl SiftDerivedListPart {
     pub unsafe fn stamped(
         source: &HostRel,
         hdr: &SiftDerivedListHdr,
-        where_str: *mut c_char,
+        where_str: Option<&CStr>,
         stamps: Option<&[SiftConnStamp; 2]>,
     ) -> Self {
-        let mut list = Self { where_str, ..Self::new(ptr::null_mut(), source, ptr::null(), *hdr) };
-        if !where_str.is_null() {
-            list.hdr.where_str_len = unsafe { CStr::from_ptr(where_str) }.count_bytes() as u32;
+        let mut list = Self::new(None, source, None, *hdr);
+        if let Some(value) = where_str {
+            list.where_str = value.as_ptr().cast_mut();
+            list.hdr.where_str_len = value.count_bytes() as u32;
         }
         if let Some([entity, lookup]) = stamps {
             (list.hdr.entity_stamp, list.hdr.lookup_stamp) = (*entity, *lookup);

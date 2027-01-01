@@ -29,6 +29,7 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 pub(super) use sift_pg_base::abi::consts::SAGG_J_RANGE_SMALL;
 pub(super) use sift_pg_base::abi::{SAGG_J_INNER_EQUI, SAGG_SRC_ATTR};
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::derived::abi::SiftDerivedLinkHeader;
 use sift_pg_f2_scope::preagg::derived::demand::sift_derived_same_base;
@@ -161,7 +162,7 @@ unsafe fn plan_scan_quals(quals: Option<&sift_abi::PgList>) -> Result<Option<Sca
             if qv.kind != 1 && qv.kind != 2 {
                 return Ok(None);
             }
-            let rhs = pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), 1);
+            let rhs = pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
             if nv(rhs.cast::<sift_abi::PgNode>().as_ref(), false).kind == 6 {
                 continue;
             }
@@ -180,7 +181,10 @@ unsafe fn plan_scan_quals(quals: Option<&sift_abi::PgList>) -> Result<Option<Sca
             let qv = nv(q.cast::<sift_abi::PgNode>().as_ref(), false);
             if (qv.kind == 1 || qv.kind == 2)
                 && nv(
-                    pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), 1).cast::<sift_abi::PgNode>().as_ref(),
+                    pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), 1)
+                        .as_ptr()
+                        .cast::<sift_abi::PgNode>()
+                        .as_ref(),
                     false,
                 )
                 .kind
@@ -190,7 +194,10 @@ unsafe fn plan_scan_quals(quals: Option<&sift_abi::PgList>) -> Result<Option<Sca
                     return Ok(None);
                 };
                 let lhs = nv(
-                    pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), 0).cast::<sift_abi::PgNode>().as_ref(),
+                    pg_list_nth(qv.args.cast::<sift_abi::PgList>().as_ref(), 0)
+                        .as_ptr()
+                        .cast::<sift_abi::PgNode>()
+                        .as_ref(),
                     true,
                 );
                 if lhs.kind == 5 && lhs.subkind > 0 {

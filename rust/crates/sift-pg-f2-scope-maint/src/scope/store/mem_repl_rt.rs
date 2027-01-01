@@ -158,7 +158,7 @@ unsafe fn replace_rows_inner(
             super::slot_abi::sift_pg_w5a_part_read_vers(p.base_relation(), s.part.get(), gdir, g, &mut vers)?;
         }
         Phase::ReplaceRows.visit();
-        let rb = sift_pg_replace_patch_rb(p_ptr, s, changed.as_ptr(), want.as_ptr(), rows.as_ptr(), n, rec, &gd)?;
+        let rb = sift_pg_replace_patch_rb(p_ptr, s, changed.map(), want.as_ptr(), rows.as_ptr(), n, rec, &gd)?;
         if !crate::scope::store::over::delta_rt::sift_f2s_rows_exact(p_ptr, &*rb) {
             record_replace_fallback(c"delta_unsupported_patch", c"patched columns cannot be decoded exactly");
             return Ok(false);
@@ -247,6 +247,9 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
             };
             let tracker = &raw mut mt;
             let deltas = part_deltas(
+                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(
+                    sift_pg_base::pg::xact::current_context(),
+                ),
                 p.relation(),
                 &p.mr.entries()[k as usize],
                 p.tails.add(k as usize).as_ref(),
@@ -262,7 +265,7 @@ unsafe fn replacements_inner(p: &CScopeParts, cap: u64, eligible: u64) -> Result
             )?;
             if mt.peak_bytes > mt.budget || mt.admit_denied {
                 ok = false;
-            } else if let Some(deltas) = deltas.as_ref().map(|m| PartDeltas::new(m)) {
+            } else if let Some(deltas) = deltas.as_deref().map(|m| PartDeltas::new(m)) {
                 let _ = super::slot_meta_rt::sift_f2s_slot_phys(p, s, sc.member_leaf);
                 if s.map.get().is_some() {
                     record_replace_fallback(c"delta_schema_conversion", c"column delta requires schema conversion");

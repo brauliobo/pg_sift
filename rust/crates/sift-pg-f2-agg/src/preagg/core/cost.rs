@@ -30,6 +30,7 @@ use sift_f2_agg::preagg::cost_model::{
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_f2_scope::preagg::meta::{SiftPreaggCubeMeta, SiftPreaggRouteInput, sift_preagg_cube_route_cost};
 fn scale_cube_stats(
     facts: &PreaggCostMemo,
@@ -434,7 +435,7 @@ unsafe fn qual_node_constrains_leaf(q: Option<&sift_abi::PgNode>, first: &[c_int
         let qv = pg_node_view(Some(q), false);
         let args = qv.args.cast::<sift_abi::PgList>().as_ref();
         let n = pg_list_len(args);
-        let arg = |i| pg_list_nth(args, i).cast::<sift_abi::PgNode>().as_ref();
+        let arg = |i| pg_list_nth(args, i).as_ptr().cast::<sift_abi::PgNode>().as_ref();
         if qv.kind == 4 {
             let matches = |i| qual_node_constrains_leaf(arg(i), first, target_leaf);
             return match qv.subkind {

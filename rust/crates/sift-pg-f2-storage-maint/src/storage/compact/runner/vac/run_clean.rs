@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::{
-    pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_rel_nblocks,
+    pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_rel_nblocks,
 };
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftManifestRead, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::compact::vac_orch::CMaintCursor;
@@ -9,7 +9,9 @@ use crate::f2::storage::l0::delvec::api::sift_dv_consolidate;
 use crate::f2::storage::l0::ops::l0_api::sift_l0_slab_flush_at;
 use crate::f2::storage::part::prune::{sift_f2_hot_cut, sift_f2_rel_cut};
 use crate::f2::storage::root::pg_prims::{VacReadGuard, vac_delay_point};
-use crate::f2::storage::tier::vac::sift_rs_vac_fsm_reusable;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
+
 use crate::storage::compact::runner::pg_try::{part_pd_head, pg_try, pg_try_void, run_pg_call, run_pg_call_out};
 use crate::storage::compact::runner::vac::maint_api::sift_f2_fold_pages;
 use crate::storage::compact::runner::vac::run::{run_fold_high_cd_host, run_hand_off_host};
@@ -22,7 +24,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::vac::orch::{CleanStampCheck, clean_stamp_matches};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
-use sift_pg_base::pg::frame::global as pg_global;
+
 use sift_pg_base::pg::frame::pg_result_out;
 use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
@@ -58,7 +60,7 @@ pub(crate) unsafe fn delta_work_remains(rel: &HostRel, spec: &CSiftPartSpec, par
         let part_ref = partition;
         let spec_ref = spec;
         let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
-        if !sift_manifest_find_entry(rel, part_ref.part_id, part_ref.key_lo.as_ptr(), (&raw mut entry).cast()) {
+        if !sift_manifest_find_entry(rel, part_ref.part_id, Some(&part_ref.key_lo), &mut entry) {
             return false;
         }
         let (mut npages, mut flags, mut head) = (0u32, 0u16, 0u32);
@@ -144,7 +146,7 @@ pub(crate) unsafe extern "C" fn owed_tail(rel: *mut HostRel, _arg: *const c_void
     }
 }
 fn fsm_reusable_from_stats(fs: &CSiftFsmStats) -> u64 {
-    unsafe { pg_global::result_out(0u64, |reusable| sift_rs_vac_fsm_reusable(&fs.class_blocks, reusable)) }
+    sift_f2_compact::vacuum::vac_fsm_reusable_total(&fs.class_blocks)
 }
 pub(crate) unsafe fn clean_maint_fast_path(
     rel: &HostRel,
@@ -319,7 +321,7 @@ pub unsafe fn sift_f2_vac_fold_high_cd(
         let owned = sift_manifest_read_parts(rel, &*e);
         let parts = owned.as_deref().unwrap_or_default();
         let np = parts.len();
-        let gens = pg_alloc(None, (np.max(1) as usize) * size_of::<u64>(), false).cast::<u64>();
+        let gens = callback_result(alloc_typed::<u64>(np.max(1) as usize, false));
         let n = sift_col_delta_fold_gens(
             rel,
             &*e,
@@ -384,8 +386,12 @@ pub unsafe fn sift_compact_foreground(
                 let prog_p = &raw mut prog_out;
                 pg_try_void(move || {
                     let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
-                    if sift_manifest_find_entry(rel, part_id, key_lo, (&raw mut e).cast())
-                        && sift_f2_fold_pages(rel, &e) >= SIFT_COL_DELTA_FOLD_MAX_PAGES
+                    if sift_manifest_find_entry(
+                        rel,
+                        part_id,
+                        key_lo.cast::<sift_f2_manifest::bounds::BoundBytes>().as_ref(),
+                        &mut e,
+                    ) && sift_f2_fold_pages(rel, &e) >= SIFT_COL_DELTA_FOLD_MAX_PAGES
                     {
                         *step_p =
                             sift_f2_vac_fold_high_cd(rel, spec, &e, horizon, cut, cx, cd_written, false, &mut *prog_p);
@@ -402,7 +408,12 @@ pub unsafe fn sift_compact_foreground(
                 pg_try_void(move || {
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(plan_cx);
                     let mut e: CSiftPartitionEntry = FromZeros::new_zeroed();
-                    if sift_manifest_find_entry(rel, part_id, key_lo, (&raw mut e).cast()) {
+                    if sift_manifest_find_entry(
+                        rel,
+                        part_id,
+                        key_lo.cast::<sift_f2_manifest::bounds::BoundBytes>().as_ref(),
+                        &mut e,
+                    ) {
                         *ns_p = sift_f2_vac_compact_partition(
                             rel, spec, &e, horizon, cut, cx, budget, written, None, all, l0_only, false, 0, &mut *pr_p,
                         );

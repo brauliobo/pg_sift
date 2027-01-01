@@ -196,7 +196,13 @@ pub(crate) unsafe fn map_stored_plan_preds_ok_rs(
         let (npred, preds) = (mr.run.npred(), mr.run.preds().as_ptr());
         let mut implied: *mut sift_abi::PgBitmapset = ptr::null_mut();
         if npred > 0 && !or.rows_pass() && sift_pg_map_index_has_pred(stored.index) {
-            implied = sift_pg_map_stored_implied_preds(stored, or.rel(), or.schema_ptr(), preds.cast(), npred)?;
+            implied = sift_pg_map_stored_implied_preds(
+                stored,
+                or.record().rel,
+                or.record().schema.cast(),
+                preds.cast(),
+                npred,
+            )?;
         }
         let ok = map_plan_layout_preds_ok_rs(mr, or, &stored.plan_layout, implied, want_kind, false)?;
         if !implied.is_null() {
@@ -335,7 +341,7 @@ pub(crate) unsafe fn map_note_miss_rs(mr: &mut CMapPreagg<'_>, or: &GranuleOffer
             };
             Miss { slug, fixable: !patched }
         });
-        mr.misses.note(or.rel().cast::<HostRel>().as_ref(), miss);
+        mr.misses.note(or.rel(), miss);
         let has_stored = !no_stored || spec.derived_preagg != 0;
         if has_stored {
             mr.run.note_residual();

@@ -62,7 +62,7 @@ pub(crate) unsafe fn gran_set_contains(s: Option<&TwoGranSetBox>, o: &GranuleOff
         let Some(desc) = offer.desc() else {
             return false;
         };
-        let relid = sift_f2pg_two_rel_id(offer.rel());
+        let relid = sift_f2pg_two_rel_id(offer.record().rel);
         gs.inner.contains(relid, desc.part_gen, offer.gd().is_none(), offer.g())
     }
 }
@@ -74,7 +74,7 @@ pub(crate) unsafe fn two_preagg_gran_set_add(s: Option<&mut TwoGranSetBox>, o: &
         let Some(desc) = offer.desc() else {
             return;
         };
-        let relid = sift_f2pg_two_rel_id(offer.rel());
+        let relid = sift_f2pg_two_rel_id(offer.record().rel);
         let g = if offer.gd().is_none() { u32::MAX } else { offer.g() };
         gs.inner.add(relid, desc.part_gen, g);
     }
@@ -384,8 +384,12 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
             }
             let naggs = outer.calls.len();
             if has_enum && pb.comp_cube < 0 {
-                let pd =
-                    sift_f2pg_two_part_dict_load(offer.rel().cast(), offer.part().cast(), f_phys, TWO_DICT_KIND_STR)?;
+                let pd = sift_f2pg_two_part_dict_load(
+                    offer.record().rel.cast(),
+                    offer.record().part.cast(),
+                    f_phys,
+                    TWO_DICT_KIND_STR,
+                )?;
                 let Some(pdr) = pd.as_ref() else { return Ok(false) };
                 let offs = opt_slice(pdr.off, (pdr.n as usize) + 1);
                 let total = offs.last().copied().unwrap_or(0) as usize;
@@ -413,8 +417,12 @@ pub(crate) unsafe fn two_preagg_bind_ext_part(
                 return Ok(false);
             }
             let pd = if is_str {
-                let p =
-                    sift_f2pg_two_part_dict_load(offer.rel().cast(), offer.part().cast(), f_phys, TWO_DICT_KIND_STR)?;
+                let p = sift_f2pg_two_part_dict_load(
+                    offer.record().rel.cast(),
+                    offer.record().part.cast(),
+                    f_phys,
+                    TWO_DICT_KIND_STR,
+                )?;
                 let Some(dict) = p.as_ref() else { return Ok(false) };
                 Some(dict)
             } else {

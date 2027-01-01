@@ -251,8 +251,7 @@ pub(crate) unsafe fn sift_rs_granule_state_build_full<'a>(
             return Ok(&[]);
         }
         sift_f2d_ensure_gstate_compat_try(rel)?;
-        let (bytes, len) = write_granule_states(&entries, &cols_buf, SIFT_GSTATE_HDR_FOLDED)?;
-        Ok(opt_slice(bytes.cast(), len as usize))
+        Ok(write_granule_states(&entries, &cols_buf, SIFT_GSTATE_HDR_FOLDED)?.leak())
     }
 }
 
@@ -435,7 +434,7 @@ pub(crate) unsafe fn sift_rs_xform_collect_inline_inputs<'a>(
                     srcs: ev.srcs.cast_mut().cast(),
                     outs: ev.outs.cast_mut().cast(),
                     runs: ev.runs.cast_mut().cast(),
-                    states: crate::host::input_ptr(ev.states),
+                    states: ev.states.cast_mut().cast(),
                     dicts: ev.dicts.cast_mut().cast(),
                     codes: ev.codes.cast_mut(),
                     col_digests: ev.col_digests.cast_mut().cast(),

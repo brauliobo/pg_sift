@@ -18,6 +18,7 @@ use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_SKIP};
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::abi::scope::{SCOPE_GSET_BAND_ROLLUP, SCOPE_GSET_GRAND_TOTAL};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::executor::ScanNode;
 
 const SCOPE_COL_BIN_BAND: i32 = 6;
@@ -31,7 +32,7 @@ pub(crate) const fn mm_test(m: SiftMeasMaskC, slot: u32) -> bool {
 #[inline]
 unsafe fn nested_const(list: Option<&sift_abi::PgList>, row: i32, col: i32) -> (Datum, bool) {
     let Some(list) = list.filter(|_| row >= 0) else { return (0, true) };
-    let inner = unsafe { list_nth(Some(list), row) };
+    let inner = unsafe { list_nth(Some(list), row).as_ptr() };
     let Some(values) = (unsafe { inner.cast::<sift_abi::PgList>().as_ref() }) else { return (0, true) };
     unsafe { list_const(values, col) }
 }

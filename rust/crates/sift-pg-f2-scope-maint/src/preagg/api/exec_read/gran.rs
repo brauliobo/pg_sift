@@ -2,13 +2,15 @@ use super::*;
 use crate::f2::preagg::common::host_alloc_array;
 use sift_f2_preagg::spec_parse::mark_remaining_columns;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 unsafe fn apply_dv_selection(dg: Option<&CDvGran>, nrows: u16, mut selected: *mut bool) -> *mut bool {
     unsafe {
         if let Some(dg) = dg {
             let mut dead = [0u64; SIFT_DV_MASK_WORDS];
             if sift_dv_mask64(dg, ptr::null_mut(), dead.as_mut_ptr()) > 0 {
                 if selected.is_null() {
-                    selected = host_alloc_bytes(nrows.max(1) as usize, false).cast::<bool>();
+                    selected = callback_result(alloc_typed::<bool>(nrows.max(1) as usize, false));
                     sift_pg_base::guard::opt_slice_mut(selected, nrows as usize).fill(true);
                 }
                 for (r, keep) in opt_slice_mut(selected, nrows as usize).iter_mut().enumerate() {
@@ -170,7 +172,7 @@ pub(crate) unsafe fn read_granule_exec(
         let input_ref = &*input;
         let (base, part) = (&*input_ref.base, input_ref.part);
         let layout = &(*base.store).spec;
-        let dg = if !input_ref.dv.is_null() { sift_dv_granule(&*input_ref.dv, g) } else { ptr::null() };
+        let dg = input_ref.dv.as_ref().and_then(|dv| sift_dv_granule(dv, g));
         let gm = if !input_ref.cd_map.is_null() {
             sift_col_delta_gran_map(input_ref.cd_map.cast(), g).cast::<CColDeltaGranMap>()
         } else {
@@ -187,7 +189,7 @@ pub(crate) unsafe fn read_granule_exec(
         )
         .cast::<c_char>();
         let evaluate = |view: &CGranuleView, mask| {
-            eval_granule_selection(input_ref, base, view, gm.as_ref(), layout, mask, dg.as_ref(), gd_ref.nrows, cols)
+            eval_granule_selection(input_ref, base, view, gm.as_ref(), layout, mask, dg, gd_ref.nrows, cols)
         };
         let (selected, kept);
         let view: CGranuleView;
@@ -513,7 +515,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gran_cx.as_ptr());
             let rb = sift_rowbuf_new(layout);
             let gd = &opt_slice(dir, ng as usize)[g as usize];
-            let bytes = host_alloc_bytes(gd.data_len.max(1) as usize, false).cast::<c_char>();
+            let bytes = callback_result(alloc_typed::<c_char>(gd.data_len.max(1) as usize, false));
             sift_part_read_granule_into(base_ref.rel.as_ref(), bpart, g, phys_want, gd, bytes);
             #[cfg(feature = "testing")]
             {

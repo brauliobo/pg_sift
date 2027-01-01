@@ -368,7 +368,7 @@ impl ScopeOut for SiftScopePoolC {
         if s.memory().is_some() || len == 0 {
             return Ok(false);
         }
-        if let Some(from) = s.reader::<CSiftHandoffReader>() {
+        if let Some(from) = s.reader::<CSiftHandoffReader>().map(core::cell::UnsafeCell::get) {
             s.range(off, len)?;
             // SAFETY: nothing else uses the reader of a section while the section is read.
             return copy_blocks(self, unsafe { &mut (*from).lz4 }, s.reader_off() + off, len);
@@ -376,11 +376,14 @@ impl ScopeOut for SiftScopePoolC {
         if self.borrow_source.is_null() {
             return Ok(false);
         }
-        if s.reader::<CScopeChunkReader>().is_some_and(|r| ptr::eq(r.cast(), self.borrow_source)) {
+        if s.reader::<CScopeChunkReader>()
+            .map(core::cell::UnsafeCell::get)
+            .is_some_and(|r| ptr::eq(r.cast(), self.borrow_source))
+        {
             unsafe { append_ref(self, s.range(off, len)?) }?;
             return Ok(true);
         }
-        let Some(from) = s.reader::<SiftScopePoolC>() else {
+        let Some(from) = s.reader::<SiftScopePoolC>().map(core::cell::UnsafeCell::get) else {
             return Ok(false);
         };
         // SAFETY: nothing else uses the reader of a section while the section is read.

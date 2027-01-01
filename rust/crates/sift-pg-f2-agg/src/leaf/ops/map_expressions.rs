@@ -131,7 +131,7 @@ pub(crate) unsafe fn sift_pg_map_vqual_bind<E, S>(
     vqe: *mut sift_abi::PgList,
     bcx: *mut c_void,
 ) -> Result<bool, SiftError> {
-    let (spec_m, o_m, rdim_m) = (spec.cast_mut(), o.as_ptr().cast_mut(), rdim.cast_mut());
+    let (spec_m, o_m, rdim_m) = (spec.cast_mut(), core::ptr::from_ref(o.record()).cast_mut(), rdim.cast_mut());
     let mut a = leaf::preaggregate::AggPreaggMapVqualBind {
         index1: rl,
         index2: np,
@@ -189,7 +189,7 @@ pub(crate) unsafe fn sift_pg_map_derived_list_bind_part<O>(
     st: *mut CSiftPreaggStored,
     rec: *const SiftDerivedRecord,
 ) -> Result<*mut O, SiftError> {
-    let (o_m, part_m, rec_m) = (o.as_ptr().cast_mut(), part.cast_mut(), rec.cast_mut());
+    let (o_m, part_m, rec_m) = (core::ptr::from_ref(o.record()).cast_mut(), part.cast_mut(), rec.cast_mut());
     let mut a = leaf::preaggregate::DerivedListBindPart::new(
         lb,
         o_m.cast(),
@@ -208,7 +208,8 @@ pub(crate) unsafe fn sift_pg_map_record_open<O>(
     rec: *const SiftDerivedRecord,
     o: &GranuleOffer<'_>,
 ) -> Result<*const O, SiftError> {
-    let (st_m, part_m, rec_m, o_m) = (st.cast_mut(), part.cast_mut(), rec.cast_mut(), o.as_ptr().cast_mut());
+    let (st_m, part_m, rec_m, o_m) =
+        (st.cast_mut(), part.cast_mut(), rec.cast_mut(), core::ptr::from_ref(o.record()).cast_mut());
     let mut a =
         leaf::preaggregate::PreaggRecordOpen::new(st_m.cast(), rel.cast(), part_m.cast(), rec_m.cast(), o_m.cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
@@ -236,7 +237,7 @@ pub(crate) unsafe fn sift_pg_map_stored_elem_record(
     st: *mut CSiftPreaggStored,
     o: &GranuleOffer<'_>,
 ) -> Result<*const SiftDerivedRecord, SiftError> {
-    let o_m = o.as_ptr().cast_mut();
+    let o_m = core::ptr::from_ref(o.record()).cast_mut();
     let mut a = leaf::preaggregate::PreaggStoredElemRecord::new(st.cast(), o_m.cast());
     pg_try(|eb| unsafe { a.call(eb) })?;
     Ok(a.arg0.cast())

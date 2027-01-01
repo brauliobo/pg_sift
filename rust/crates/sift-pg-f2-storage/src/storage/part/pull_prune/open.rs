@@ -1,5 +1,6 @@
 use super::*;
 use crate::f2::storage::meta::key_marks::HeldKeyMarks;
+use sift_pg_base::pg::mem::alloc_typed;
 pub unsafe fn sift_rs_f2_pull_prune_open(
     prr: &mut CSiftF2PullPrune,
     index: &sift_abi::HostRel,
@@ -58,21 +59,11 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         } else {
             None
         };
-        let zones =
-            pg_alloc(None, (nleaf.max(1) as usize) * core::mem::size_of::<*mut CZone>(), true).cast::<*mut CZone>();
-        let zbl = if nzt > 0 {
-            pg_alloc(None, (part_ncols as usize) * core::mem::size_of::<*mut CZone>(), true).cast::<*mut CZone>()
-        } else {
-            ptr::null_mut()
-        };
+        let zones = alloc_typed::<*mut CZone>(nleaf.max(1) as usize, true)?;
+        let zbl = if nzt > 0 { alloc_typed::<*mut CZone>(part_ncols as usize, true)? } else { ptr::null_mut() };
         prr.zones = zones;
         prr.zone_by_leaf = zbl;
-        let (mut exc, mut nexc) = if nleaf + nzt > 0 {
-            let ex = sift_f2d_pin_exc_try(index, pin)?;
-            (if ex.is_empty() { ptr::null() } else { ex.as_ptr() }, ex.len() as c_int)
-        } else {
-            (ptr::null(), 0)
-        };
+        let entries = if nleaf + nzt > 0 { sift_f2d_pin_exc_try(index, pin)? } else { &[] };
         let sch = schema_of(index)?;
         let sc_ncols = sch.ncols_raw();
         let mut pruned_leaf = vec![false; sc_ncols.max(1) as usize];
@@ -109,22 +100,19 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 }
             }
         }
-        let mut npatch: c_int = 0;
-        let mut patch = ptr::null();
-        sift_rs_cdi_exceptions(cd.cast(), ptr::null(), 0, pruned_leaf.as_ptr(), sc_ncols, &mut npatch, &mut patch)?;
-        sift_rs_cdi_exceptions(
-            cd.cast(),
-            exc.cast(),
-            nexc,
-            pruned_leaf.as_ptr(),
-            sc_ncols,
-            &mut nexc,
-            (&raw mut exc).cast(),
-        )?;
+        let cx = <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(
+            sift_pg_base::pg::xact::current_context(),
+        );
+        let map = cd.cast::<crate::manifest::col_delta_overlay::CSiftColDeltaPartMap>().as_ref();
+        let pruned = &pruned_leaf[..sc_ncols as usize];
+        let patches = sift_rs_cdi_exceptions(map, &[], pruned, cx)?;
+        let merged = if entries.is_empty() { patches } else { sift_rs_cdi_exceptions(map, entries, pruned, cx)? };
+        let exc = if merged.is_empty() { ptr::null() } else { merged.as_ptr() };
+        let nexc = merged.len() as c_int;
         prr.exc = exc;
         prr.nexc = nexc;
-        prr.patch = patch.cast();
-        prr.npatch = npatch;
+        prr.patch = if patches.is_empty() { ptr::null() } else { patches.as_ptr() };
+        prr.npatch = patches.len() as c_int;
         let zone_slots = sift_pg_base::guard::opt_slice_mut(zones, nleaf as usize);
         let by_leaf = sift_pg_base::guard::opt_slice_mut(zbl, part_ncols as usize);
         for (slot, leaf) in zone_slots.iter_mut().zip(leaves) {
@@ -146,7 +134,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 }
             }
         }
-        let edn = pg_alloc(None, nelem.max(1) as usize, true).cast::<bool>();
+        let edn = alloc_typed::<bool>(nelem.max(1) as usize, true)?;
         prr.elem_dict_none = edn;
         for (element, slot) in elements.iter().zip(sift_pg_base::guard::opt_slice_mut(edn, elements.len())) {
             sift_f2d_elem_dict_none_try(index, part, element, slot)?;
@@ -184,8 +172,11 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
         stats.granules_key_skipped += i64::from(ng - kept);
         let router = prr.router;
         if !router.is_null() {
-            nspans =
-                crate::f2::storage::cube::scope::sift_scope_router_filter_spans(router.cast(), pgen, items, nspans);
+            nspans = crate::f2::storage::cube::scope::sift_scope_router_filter_spans(
+                router.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                pgen,
+                sift_pg_base::view::counted_mut(items, nspans),
+            );
             prr.nspans = nspans;
             let mut after = 0u32;
             for &sp in sift_pg_base::guard::opt_slice(items, nspans.max(0) as usize) {
@@ -198,7 +189,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
             let cf = prr.cf.cast_const();
             let cf_ok = prr.cf_ok.cast_const();
             let cf_bytes = (npred as usize) * core::mem::size_of::<CSiftCfiltPred>();
-            let pcf = pg_alloc(None, cf_bytes, false).cast::<CSiftCfiltPred>();
+            let pcf = alloc_typed::<u8>(cf_bytes, false)?.cast::<CSiftCfiltPred>();
             sift_pg_base::guard::copy_opt(cf, pcf, npred.max(0) as usize);
             prr.part_cf = pcf;
             let cfilt_ok = crate::storage::build::scan::part_cfilt_impl(
@@ -217,10 +208,10 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                 prr.nspans = 0;
                 return Ok(());
             }
-            let skip = crate::storage::part::skip_probe::open_skip_reader(index, &*part)?;
-            prr.skip = skip.cast();
-            if !skip.is_null() {
-                let sq = pg_alloc(None, (npred as usize) * core::mem::size_of::<usize>(), true).cast::<*mut c_void>();
+            if let Some(reader) = crate::storage::part::skip_probe::open_skip_reader(index, &*part)? {
+                let skip = reader.leak();
+                prr.skip = ptr::from_mut(skip).cast();
+                let sq = alloc_typed::<*mut c_void>(npred as usize, true)?;
                 prr.sq = sq;
                 let cols = sch.cols_ptr();
                 let psets = prr.psets.cast::<u8>();
@@ -230,7 +221,7 @@ pub unsafe fn sift_rs_f2_pull_prune_open(
                     let pdict = (*pcf.add(k)).part;
                     let pset = psets.add(k * SIFT_PRED_SET_SIZE);
                     let query = crate::f2::storage::part::skip_probe::sift_rs_skip_query(
-                        &*skip.cast(),
+                        skip,
                         &*cdef,
                         &*pk,
                         pdict.cast::<crate::storage::abi::base::CDictPredCache>().as_ref(),
@@ -296,7 +287,8 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
         let end = prr.end;
         let router = prr.router;
         let part = prr.part;
-        let pgen = crate::storage::part::base::api::open_part(part)?.part_gen();
+        let pgen =
+            sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?.part_gen();
         let dir = prr.dir;
         let npred = prr.npred;
         let pred = prr.pred;
@@ -328,7 +320,13 @@ pub unsafe fn sift_rs_f2_pull_prune_next(
             }
             let at = next;
             prr.next = at + 1;
-            if !router.is_null() && !crate::f2::storage::cube::scope::sift_scope_router_wants(router.cast(), pgen, at) {
+            if !router.is_null()
+                && !crate::f2::storage::cube::scope::sift_scope_router_wants(
+                    router.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                    pgen,
+                    at,
+                )
+            {
                 stats.granules_router_skipped += 1;
                 continue;
             }

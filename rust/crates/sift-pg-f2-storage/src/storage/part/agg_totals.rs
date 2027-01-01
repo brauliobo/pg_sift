@@ -190,7 +190,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
         let Ok(buf) = sift_f2d_alloc_huge(None, total_bytes as usize, false) else {
             return ptr::null_mut();
         };
-        let buf = buf.cast::<u8>();
+        let buf = buf.into_raw().cast::<u8>();
         let hdr = AggTotalsHdr {
             magic: SIFT_AGG_TOTALS_MAGIC,
             version: SIFT_AGG_TOTALS_VERSION,
@@ -348,7 +348,7 @@ pub unsafe fn sift_rs_part_agg_totals_join<'a>(
             + u64::from(ncols) * (core::mem::size_of::<AggTotalsCol>() as u64);
         let col_bytes = u64::from(total_ng) * (core::mem::size_of::<GranSum>() as u64);
         let total_bytes = hdr_bytes + u64::from(ncols) * col_bytes;
-        let out = sift_f2d_alloc_huge(None, total_bytes as usize, false)?.cast::<u8>();
+        let out = sift_f2d_alloc_huge(None, total_bytes as usize, false)?.into_raw().cast::<u8>();
         let ohdr = AggTotalsHdr {
             magic: SIFT_AGG_TOTALS_MAGIC,
             version: SIFT_AGG_TOTALS_VERSION,

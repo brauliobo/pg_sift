@@ -44,12 +44,15 @@ enum ValKind {
     Str,
 }
 #[inline]
+fn string_value(v: &SiftColValue) -> &[u8] {
+    unsafe { sift_pg_base::guard::opt_slice(v.v.s.cast(), v.len as usize) }
+}
 fn val_hash(v: &SiftColValue, kind: ValKind) -> u64 {
     unsafe {
         match kind {
             ValKind::I64 => fmix64(v.v.i as u64),
             ValKind::F8 => f8_hash(v.v.f),
-            ValKind::Str => str_hash(sift_pg_base::guard::opt_slice(v.v.s.cast::<u8>(), v.len as usize)),
+            ValKind::Str => str_hash(string_value(v)),
         }
     }
 }
@@ -59,7 +62,7 @@ fn pred_val_eq(a: &SiftColValue, b: &SiftColValue, kind: ValKind) -> bool {
         match kind {
             ValKind::I64 => a.v.i == b.v.i,
             ValKind::F8 => pg_f8_cmp(a.v.f, b.v.f) == 0,
-            ValKind::Str => sift_f2_str_cmp(a.v.s, a.len, b.v.s, b.len) == 0,
+            ValKind::Str => string_value(a) == string_value(b),
         }
     }
 }
@@ -298,17 +301,7 @@ pub(crate) unsafe fn pred_in_str_inner(
     p: &SiftColPred,
     bytes: &[u8],
 ) -> Result<bool, sift_host::SiftError> {
-    unsafe {
-        pred_set_contains(
-            ps,
-            p,
-            ValKind::Str,
-            false,
-            None,
-            || str_hash(bytes),
-            |vj| sift_f2_str_cmp(bytes.as_ptr().cast(), bytes.len() as u32, vj.v.s, vj.len) == 0,
-        )
-    }
+    unsafe { pred_set_contains(ps, p, ValKind::Str, false, None, || str_hash(bytes), |vj| bytes == string_value(vj)) }
 }
 unsafe fn pred_needle<'a>(
     ps: Option<&'a mut CSiftPredSet>,
@@ -375,56 +368,20 @@ pub unsafe fn str_pred_in_inner(
             return Ok(false);
         };
 
+        let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize);
         match pr.op {
-            SIFT_COL_CMP_PREFIX => {
-                let v = &*pr.vals;
-                if len < v.len {
-                    return Ok(false);
-                }
-                if v.len == 0 {
-                    return Ok(true);
-                }
-                let (sa, sb) = (
-                    sift_pg_base::guard::opt_slice(s.cast::<u8>(), v.len as usize),
-                    sift_pg_base::guard::opt_slice(v.v.s.cast::<u8>(), v.len as usize),
-                );
-                sa == sb
-            }
-            SIFT_COL_CMP_SUFFIX => {
-                let v = &*pr.vals;
-                if len < v.len {
-                    return Ok(false);
-                }
-                if v.len == 0 {
-                    return Ok(true);
-                }
-                let off = (len - v.len) as usize;
-                let (sa, sb) = (
-                    sift_pg_base::guard::opt_slice(s.cast::<u8>().add(off), v.len as usize),
-                    sift_pg_base::guard::opt_slice(v.v.s.cast::<u8>(), v.len as usize),
-                );
-                sa == sb
-            }
-            SIFT_COL_CMP_CONTAINS => {
-                str_contains(ps.as_deref_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))
-            }
-            SIFT_COL_CMP_ICONTAINS => {
-                str_icontains(ps.as_deref_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))
-            }
-            SIFT_COL_CMP_NOTCONTAINS => {
-                !str_contains(ps.as_deref_mut(), pr, sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize))
-            }
+            SIFT_COL_CMP_PREFIX => bytes.starts_with(string_value(&*pr.vals)),
+            SIFT_COL_CMP_SUFFIX => bytes.ends_with(string_value(&*pr.vals)),
+            SIFT_COL_CMP_CONTAINS => str_contains(ps.as_deref_mut(), pr, bytes),
+            SIFT_COL_CMP_ICONTAINS => str_icontains(ps.as_deref_mut(), pr, bytes),
+            SIFT_COL_CMP_NOTCONTAINS => !str_contains(ps.as_deref_mut(), pr, bytes),
             SIFT_COL_CMP_IN | SIFT_COL_CMP_NOTIN => {
-                let found = pred_in_str_inner(
-                    ps.as_deref_mut(),
-                    pr,
-                    sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize),
-                )?;
+                let found = pred_in_str_inner(ps.as_deref_mut(), pr, bytes)?;
                 found == (pr.op == SIFT_COL_CMP_IN)
             }
             _ => {
                 let v = &*pr.vals;
-                Compare::from_op(pr.op).is_some_and(|cmp| cmp.holds(sift_f2_str_cmp(s, len, v.v.s, v.len).cmp(&0)))
+                Compare::from_op(pr.op).is_some_and(|cmp| cmp.holds(sift_f2_str_cmp(bytes, string_value(v))))
             }
         }
     })

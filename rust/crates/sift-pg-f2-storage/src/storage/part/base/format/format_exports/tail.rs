@@ -71,12 +71,12 @@ pub unsafe fn sift_r3_part_open_desc<'a>(
     let pgen = desc.part_gen;
     if (desc.ext_flags & SIFT_PART_EXT_REMOTE) != 0 {
         unsafe {
-            let (img, len, remote, part_id) = sift_r3_pf_tier_host_open_try(rel, desc.part_gen)?;
-            let image = sift_pg_base::guard::opt_slice(img.cast::<u8>(), len as usize).to_vec();
+            let (img, remote, part_id) = sift_r3_pf_tier_host_open_try(rel, desc.part_gen)?;
+            let image = img.to_vec();
             let at = PartAt::new(INVALID_BLOCK_NUMBER, pgen, part_id);
             let header =
                 PartHeader::parse_remote(image, at).map_err(|found| name_index(rel, report_damage(rel, found)))?;
-            return keep_part(Some(rel), &header, PgRef::from_raw(remote.cast()));
+            return keep_part(Some(rel), &header, remote);
         }
     }
     let flags = u32::from(desc.flags);
@@ -94,7 +94,8 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
     let guard = guard.as_deref().map_or(ptr::null_mut(), sift_abi::HostBuildGuard::as_ptr);
     let nto = targets.len() as c_int;
     unsafe {
-        let part = api::open_part(ptr::from_ref(part))?;
+        let part = sift_pg_col::host::types::OpenPart::borrow(ptr::from_ref(part))
+            .map(crate::storage::abi::PartViewRef::from)?;
         let mut ext = Vec::with_capacity(part.extents().len() + targets.len());
         let mut freed = Vec::with_capacity(part.extents().len() + part.extlist_pages().len() + 1);
         PartWriter::write(rel, targets, false, false, c"sift-part-move-buffered", |writer| {
@@ -201,7 +202,7 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
         freed.extend(part.extlist_pages().iter().map(|&start| CExtent { start, nblocks: 1 }));
         let mut mv = CPartMove {
             header_blk: hdr_blk,
-            freed: save_extents(&freed)?,
+            freed: save_extents(&freed)?.leak().as_mut_ptr(),
             nfreed: freed.len() as i32,
             ..CPartMove::default()
         };
@@ -217,14 +218,14 @@ pub unsafe fn sift_r3_part_move_tail_guarded(
             made.push(CExtent { start: hdr_blk, nblocks: 1 });
             made.extend(list_pages.into_iter().map(|start| CExtent { start, nblocks: 1 }));
             made.extend_from_slice(targets);
-            mv.made = save_extents(&made)?;
+            mv.made = save_extents(&made)?.leak().as_mut_ptr();
             mv.nmade = made.len() as i32;
         }
         Ok(mv)
     }
 }
-fn save_extents(extents: &[CExtent]) -> Result<*mut CExtent, SiftError> {
-    let dst = scope_alloc(core::mem::size_of_val(extents), false)?.cast();
-    unsafe { sift_pg_base::guard::write_slice(dst, extents) };
+fn save_extents(extents: &[CExtent]) -> Result<crate::storage::granule::ScopeSlice<CExtent>, SiftError> {
+    let mut dst = crate::storage::granule::ScopeSlice::filled(extents.len(), CExtent::default())?;
+    dst.copy_from_slice(extents);
     Ok(dst)
 }

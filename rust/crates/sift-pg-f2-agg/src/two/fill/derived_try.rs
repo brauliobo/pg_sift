@@ -1,6 +1,6 @@
 use super::derived::*;
 use super::derived_bind::bind_cubes;
-use crate::common::call_eb;
+
 use crate::preagg::dist::{sift_agg_preagg_elem_cal_ok, sift_agg_preagg_pred_bind_alloc};
 use crate::preagg::elem::PredicatePass;
 use crate::preagg::elem::{
@@ -76,7 +76,7 @@ unsafe fn bind_payload(
         }
         detach_derived_cubes(ctx, false)?;
         host_mcxt_reset(ctx.payload_cx)?;
-        let rel = stored.as_ref().map_or(o.rel(), |s| s.index);
+        let rel = stored.as_ref().map_or(o.record().rel, |s| s.index);
         let (part, mut derived, mut pp) = {
             let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.payload_cx);
             if let Some(r) = rec_r {
@@ -109,11 +109,13 @@ unsafe fn bind_payload(
                     ptr::null_mut()
                 };
                 if let Some(p) = opened.as_mut() {
-                    let rp = call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, SIFT_PART_READ_PAGE_SZ, 0, true, Some(eb)))?;
+                    let rp = sift_f2pg_two_mcxt_alloc(None, SIFT_PART_READ_PAGE_SZ, 0, true)?
+                        .into_raw()
+                        .cast::<core::ffi::c_void>();
                     p.read_page = rp.cast();
                     p.read_page_mask = 0;
                 }
-                part = if !opened.is_null() { opened.cast::<c_void>() } else { o.part().cast() };
+                part = if !opened.is_null() { opened.cast::<c_void>() } else { o.record().part.cast() };
                 derived = derived_list_bind_part_rs(
                     &mut *ctx.list_bind,
                     o,
@@ -137,7 +139,7 @@ unsafe fn bind_payload(
         if dict_gen != 0
             && let Some(r) = record.as_ref()
         {
-            dict = dict.with_source(rel.as_ref(), part.cast(), &r.part);
+            dict = dict.with_source(rel.as_ref(), part.cast::<sift_pg_col::host::types::CSiftPart>().as_ref(), &r.part);
         }
         let layout_part = pp.cast::<crate::preagg::core::abi::CSiftPreaggPart>().as_ref();
         let same_layout = ctx.bound
@@ -186,7 +188,8 @@ unsafe fn bind_payload(
                 pg_try(|eb| derived_list_release((&raw mut derived).cast(), eb))?;
                 {
                     let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ctx.payload_cx);
-                    pp = open_preagg(sift_pg_base::pg::held(rel), part.cast())?;
+                    pp = open_preagg(sift_pg_base::pg::held(rel), &*part.cast())?
+                        .map_or(ptr::null(), |p| ptr::from_ref(p));
                 }
                 schema_ok = bind_cubes(ctx, o, &dict, pp.as_ref(), None, None, None)?;
             }
@@ -531,7 +534,7 @@ pub(crate) unsafe fn two_preagg_bind_or_try_granule(
             return Ok(false);
         };
         let whole_part = o.gd().is_none();
-        let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.rel());
+        let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.record().rel);
         ctx.gran_no_months = false;
         if !ctx.bound || ctx.part_gen != desc.part_gen {
             two_preagg_bind_part(ctx, o)?;

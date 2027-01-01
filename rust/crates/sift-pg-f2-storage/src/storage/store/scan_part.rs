@@ -7,8 +7,8 @@ use super::scan_rows::{granule_batch, part_order_granules};
 use super::scan_views::{store_part_dicts_answer, store_scan_init_phys};
 use super::types::{
     CRowVis, CSiftF2ColMap, CSiftPartRead, CSiftStorePart, CSiftStoreScan, SIFT_GDESC_ALL_FROZEN, SIFT_GVIS_PER_ROW,
-    SIFT_GVIS_SETTLED, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED, SIFT_TID_INDEX_ENTRY_BYTES,
-    cd_att_bit, pg_alloc, pg_alloc0, pg_check_interrupts, pin_gdir, run_store, scan_mask_empty,
+    SIFT_GVIS_SETTLED, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED, cd_att_bit, pg_check_interrupts,
+    pin_gdir, run_store, scan_mask_empty,
 };
 use crate::abi::consts::SIFT_CD_ATT_TID_REMAP;
 use crate::f2::storage::abi::structs::{CColView, CSiftF2PartPin, CSiftF2Store, CSiftPartDesc, CSiftPartitionEntry};
@@ -24,7 +24,7 @@ use crate::storage::store::pg::{
     pg_pin_open_and_attach, pg_pin_release, pg_pin_tidx, pg_pin_zones, pg_pin_zones_for_phys, sift_store_mvcc,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::{offset_of, size_of};
+use core::mem::offset_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::pg::borrow::PgRef;
@@ -93,8 +93,9 @@ unsafe fn index_granule_vis(p: &CSiftStorePart) {
             let dead = pg_pin_dv_granule(pv.sv.rel, &mut *gb.pin, gb.granule_id)?;
             {
                 let pr = p.read_mut();
-                pr.any_dead =
-                    !dead.is_null() && sift_dv_mask64(dead.cast(), pv.sv.snap.as_ptr(), pr.dead.as_mut_ptr()) > 0;
+                pr.any_dead = dead.is_some_and(|dv| {
+                    sift_dv_mask64(ptr::from_ref(dv).cast(), pv.sv.snap.as_ptr(), pr.dead.as_mut_ptr()) > 0
+                });
             }
             let pend_hit = if pv.px.is_none() {
                 false
@@ -102,7 +103,7 @@ unsafe fn index_granule_vis(p: &CSiftStorePart) {
                 true
             } else {
                 let tids = pg_pin_tidx(pv.sv.rel, &mut *gb.pin)?;
-                let entry = &*tids.add(gb.granule_id as usize * SIFT_TID_INDEX_ENTRY_BYTES).cast();
+                let entry = &tids[gb.granule_id as usize];
                 pv.px.is_some_and(|px| sift_pdel_idx_may_hit_granule(px, entry))
             };
             p.read_mut().pend_hit = pend_hit;
@@ -131,7 +132,7 @@ pub(crate) fn pending_index(
     s: &CSiftStoreScan,
     part_id: u64,
     pd_head: u32,
-) -> Result<*mut sift_abi::HostPendingIndex, SiftError> {
+) -> Result<Option<PgRef<'_, sift_abi::HostPendingIndex>>, SiftError> {
     let sv = unsafe { s.view() };
     unsafe {
         super::op_dispatch_scan::pending_index(
@@ -149,22 +150,23 @@ pub(crate) fn tid_excludes(s: &CSiftStoreScan, has_cd: bool, tid_min: u64, tid_m
     o.tid_range
         && (crate::host::bindings().agg.sift_f2_tid_range_excludes)(o.tid_lo, o.tid_hi, has_cd, tid_min, tid_max)
 }
-pub(crate) unsafe fn store_part_phys_impl(
+pub(crate) unsafe fn store_part_phys_impl<'a>(
     store: &CSiftF2Store,
     map: Option<&CSiftF2ColMap>,
-    cx: Option<McxtRef<'_>>,
-) -> Result<*const i16, SiftError> {
+    cx: Option<McxtRef<'a>>,
+) -> Result<Option<sift_pg_base::pg::PgSlice<'a, i16>>, SiftError> {
     unsafe {
         let Some(map) = map else {
-            return Ok(ptr::null());
+            return Ok(None);
         };
         let ncols = store.ncols.max(0) as usize;
-        let phys = pg_alloc(cx.map_or(ptr::null_mut(), |c| c.as_ptr()), size_of::<i16>() * ncols.max(1))?.cast::<i16>();
+        let phys =
+            sift_pg_base::pg::mem::alloc_typed_in::<i16>(sift_pg_base::pg::mem::context_ptr(cx), ncols.max(1), false)?;
         for leaf in 0..ncols {
             let c = sift_cmap_direct_col(Some(map), leaf as i32) as i16;
             phys.add(leaf).write(c);
         }
-        Ok(phys.cast_const())
+        Ok(sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(phys, ncols)))
     }
 }
 pub(crate) unsafe fn part_read_begin(p: &mut CSiftStorePart) -> Result<(), SiftError> {
@@ -173,10 +175,10 @@ pub(crate) unsafe fn part_read_begin(p: &mut CSiftStorePart) -> Result<(), SiftE
         let (scx, ncols, ncheck) = (s.cx, s.view().store.ncols.max(0) as usize, s.ncheck.max(1) as usize);
         let g = PgMemCtx::growing(McxtRef::from_raw(scx), c"sift f2 store scan part")?;
         let pcx = g.mcxt().as_ptr();
-        let r = pg_alloc0(pcx, size_of::<CSiftPartRead>())?.cast::<CSiftPartRead>();
+        let r = sift_pg_base::pg::mem::alloc_typed_in::<CSiftPartRead>(pcx, 1, true)?;
         let gg = PgMemCtx::growing(g.mcxt(), c"sift f2 store scan granule")?;
-        let views = pg_alloc0(pcx, size_of::<CColView>() * ncols.max(1))?.cast::<CColView>();
-        let active = pg_alloc(pcx, size_of::<c_int>() * ncheck)?.cast::<c_int>();
+        let views = sift_pg_base::pg::mem::alloc_typed_in::<CColView>(pcx, ncols.max(1), true)?;
+        let active = sift_pg_base::pg::mem::alloc_typed_in::<c_int>(pcx, ncheck, false)?;
         (*r).gcx = gg.into_raw();
         (*r).views = views;
         (*r).active = active;
@@ -202,7 +204,7 @@ pub(super) unsafe fn part_open_pin(p: &mut CSiftStorePart, replay: Option<Replay
                 &*p.cx,
             )
         };
-        let pin = pg_pin_open_and_attach(p, rel, store, d, part_id)?;
+        let pin = pg_pin_open_and_attach(p, rel, store, d, part_id)?.as_ptr();
         store_scan_init_phys(p)?;
         if table_mode
             && let Some(offer) = replay.and_then(|r| (*r.as_ptr()).offer)
@@ -252,19 +254,18 @@ pub(crate) unsafe fn store_granule_answered_impl(p: &CSiftStorePart, g: u32) -> 
                 return Ok(false);
             }
             let tidx_p = pg_pin_tidx(rel, p.pin_mut()?)?;
-            let te = &*tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES).cast();
+            let te = &tidx_p[g as usize];
             if sift_pdel_idx_may_hit_granule(staged, te) {
                 return Ok(false);
             }
         }
-        let (exc, nexc) = pg_pin_exc(rel, p.pin_mut()?)?;
-        let exc_slice = crate::guard::opt_slice(exc, nexc.max(0) as usize);
+        let exc_slice = pg_pin_exc(rel, p.pin_mut()?)?;
         let store = pv.sv.store;
         let phys_s = pv.read.view(0, store.ncols.max(0) as usize, 0).phys;
         for (k, pr) in pv.sv.preds.iter().enumerate() {
             let col = pr.col;
             let (leaf, zones) = pg_pin_zones_for_phys(rel, p.pin_mut()?, phys_s, col)?;
-            let zptr = if zones.is_null() { ptr::null() } else { zones.add(g as usize) };
+            let zptr = if zones.is_empty() { ptr::null() } else { zones.as_ptr().add(g as usize) };
             let exc_blk = if leaf < 0 {
                 true
             } else {
@@ -280,7 +281,7 @@ pub(crate) unsafe fn store_granule_answered_impl(p: &CSiftStorePart, g: u32) -> 
                 true
             } else {
                 let tidx_p = pg_pin_tidx(rel, p.pin_mut()?)?;
-                let te = &*tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES).cast();
+                let te = &tidx_p[g as usize];
                 sift_pdel_idx_may_hit_granule(px, te)
             }
         } else {
@@ -297,7 +298,7 @@ pub(crate) unsafe fn store_granule_answered_impl(p: &CSiftStorePart, g: u32) -> 
             schema: store.schema.cast(),
             g,
             gd,
-            dead: dv_p,
+            dead: dv_p.map_or(ptr::null(), |dv| ptr::from_ref(dv).cast()),
             snap: o.snap,
             preds: o.preds.cast(),
             psets: s.psets.cast(),
@@ -306,7 +307,7 @@ pub(crate) unsafe fn store_granule_answered_impl(p: &CSiftStorePart, g: u32) -> 
             zones: s.offer_zones.cast(),
             exceptions: s.offer_exceptions.cast_const(),
             pend_hit,
-            patch: patch_p.cast(),
+            patch: patch_p.map_or(ptr::null(), |p| ptr::from_ref(p).cast()),
             patch_attno: store.leaf_attno.cast_const(),
             px: p.px,
             vis: if settled { SIFT_GVIS_SETTLED } else { SIFT_GVIS_PER_ROW as u32 },
@@ -400,8 +401,8 @@ fn granule_wanted(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
         } else {
             let tidx_p = pg_pin_tidx(pv.sv.rel, p.pin_mut()?)?;
             let (tmin, tmax, bloom) = {
-                let te = tidx_p.cast::<u64>().add(g as usize * 3);
-                (*te, *te.add(1), *te.add(2))
+                let te = &tidx_p[g as usize];
+                (te.tid_min, te.tid_max, te.blk_bloom)
             };
             super::op_dispatch_scan::bridge_matches(&mut *o.bridge.cast_mut(), tmin, tmax, bloom)?
         };
@@ -435,7 +436,12 @@ impl CScanBatchView {
         unsafe { &*ptr::from_ref(self).cast() }
     }
 }
-unsafe extern "C" fn part_replay_cb(arg: *mut c_void, host: *const c_void, pin: *mut CSiftF2PartPin, g: u32) {
+pub(super) unsafe extern "C" fn part_replay_cb(
+    arg: *mut c_void,
+    host: *const c_void,
+    pin: *mut CSiftF2PartPin,
+    g: u32,
+) {
     unsafe {
         let replay = &mut *arg.cast::<Replay<'_>>();
         let scan = replay.scan;
@@ -479,11 +485,11 @@ unsafe fn part_handed_over(p: &CSiftStorePart, g: u32, replay: ReplayRef<'_>) ->
         }
         let mut eligible = o.bridge.is_null() && !pv.scan.tvis.serializable && sift_store_mvcc(&*pv.scan.tvis.snap);
         if eligible && p.has_col_delta {
-            eligible = pv.sv.delta.is_some() && pg_col_delta_granule(pv.sv.delta, pv.entry, p.pin_mut()?, g)?.is_null();
+            eligible = pv.sv.delta.is_some() && pg_col_delta_granule(pv.sv.delta, pv.entry, p.pin_mut()?, g)?.is_none();
         }
         if eligible && (pv.px.is_some() || pv.sv.staged_px.is_some()) {
             let tidx_p = pg_pin_tidx(pv.sv.rel, p.pin_mut()?)?;
-            let te = &*tidx_p.add(g as usize * SIFT_TID_INDEX_ENTRY_BYTES).cast();
+            let te = &tidx_p[g as usize];
             if pv.px.is_some_and(|px| sift_pdel_idx_may_hit_granule(px, te))
                 || pv.sv.staged_px.is_some_and(|px| sift_pdel_idx_may_hit_granule(px, te))
             {
@@ -502,7 +508,6 @@ unsafe fn part_handed_over(p: &CSiftStorePart, g: u32, replay: ReplayRef<'_>) ->
             &*pv.sv.store.schema,
             pv.entry,
             p.pin_mut()?,
-            part_replay_cb,
             u64::from(g),
             eligible,
             replay,
@@ -522,12 +527,12 @@ fn bound_excludes(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let zbase = pg_pin_zones(pv.sv.rel, p.pin_mut()?, leaf)?;
-        if zbase.is_null() {
+        if zbase.is_empty() {
             return Ok(false);
         }
-        let (exc_p, nexc_v) = pg_pin_exc(pv.sv.rel, p.pin_mut()?)?;
-        let has_exc = sift_f2_exc_has(exc_p.cast(), nexc_v, g, leaf);
-        let z = zbase.add(g as usize);
+        let exc_p = pg_pin_exc(pv.sv.rel, p.pin_mut()?)?;
+        let has_exc = sift_f2_exc_has(exc_p.as_ptr().cast(), exc_p.len() as c_int, g, leaf);
+        let z = zbase.as_ptr().add(g as usize);
         if !sift_f2_bound_excludes(o.bound.cast(), z, has_exc) {
             return Ok(false);
         }
@@ -538,9 +543,9 @@ fn bound_excludes(p: &CSiftStorePart, g: u32) -> Result<bool, SiftError> {
             return Ok(true);
         }
         let patch_p = pg_col_delta_granule(pv.sv.delta, pv.entry, p.pin_mut()?, g)?;
-        if patch_p.is_null() {
+        let Some(patch_p) = patch_p else {
             return Ok(true);
-        }
+        };
         let bloom = (*patch_p).attnum_bloom;
         let attno = pv.sv.leaf_attno[o.bound_leaf as usize];
         Ok((bloom & cd_att_bit(attno)) == 0)
@@ -558,7 +563,7 @@ pub(super) unsafe fn granule_load(
             ptr::null::<u64>()
         } else {
             let rm_rows = super::op_dispatch_scan::row_mask(&*o.row_mask.cast(), pv.desc.part_gen, u64::from(g))?;
-            rm_rows.cast()
+            sift_pg_base::pg::borrow::PgRefOpt::as_ptr(rm_rows).cast_const()
         };
         let (offered, answered) = super::op_dispatch_scan::prefetch_offered(p.read_mut(), g)?;
         if offered && answered {
@@ -596,6 +601,7 @@ pub(super) unsafe fn granule_load(
         }
         let gb =
             super::op_dispatch_scan::open_buffer(pv.sv.rel, pv.sv.store, p.pin_mut()?, &*(*p.r).gcx, u64::from(g))?;
+        let gb = gb.as_ptr();
         p.read_mut().gb = gb;
         (*gb).ext_holds += 1;
         if let Some(delta) = pv.sv.delta {
@@ -692,7 +698,7 @@ pub(crate) unsafe fn part_new<'a>(
     unsafe {
         let s = scan.as_ptr();
         let (scx, view, rel) = ((*s).cx, (*s).view, (*(*s).o).rel);
-        let owned = pg_alloc0(scx, size_of::<OwnedStorePart>())?.cast::<OwnedStorePart>();
+        let owned = sift_pg_base::pg::mem::alloc_typed_in::<OwnedStorePart>(scx, 1, true)?;
         (*owned).desc = *d;
         let p = &raw mut (*owned).part;
         let tail = view

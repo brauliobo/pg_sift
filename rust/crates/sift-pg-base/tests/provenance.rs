@@ -73,7 +73,7 @@ fn misaligned_views_and_outputs_leave_storage_untouched() {
         assert!(view::require_ref(bad, "word").is_err());
         assert!(view::require_mut(bad, "word").is_err());
         assert!(view::slice_i32(bad, 1).is_empty());
-        assert!(view::slice_i32_mut(bad, 1).is_empty());
+        assert!(view::counted_mut(bad, 1).is_empty());
         guard::write_opt(bad, 9);
         guard::copy_opt(&1, bad, 1);
         let mut slot = bad;

@@ -54,8 +54,8 @@ unsafe fn bind_cubes_rs(
         let implied = if !stored.is_null() {
             let imp = sift_pg_map_stored_implied_preds(
                 stored,
-                or.rel(),
-                or.schema_ptr(),
+                or.record().rel,
+                or.record().schema.cast(),
                 u.preds().as_ptr().cast(),
                 u.npred(),
             )?;
@@ -144,7 +144,7 @@ unsafe fn bind_cubes_rs(
             let uncov = if !stored.is_null() {
                 0.0
             } else {
-                let section = PreaggSection::new(sift_pg_base::pg::held(or.rel()), &*cubes.cast());
+                let section = PreaggSection::new(sift_pg_base::pg::held(or.record().rel), &*cubes.cast());
                 let sk = section.empty_granules(k as i32)?;
                 f64::from(sk) * gran_rows
             };
@@ -259,7 +259,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
         let dict_gen = rec_in.map_or(0, |r| if (r.link.flags & SIFT_DERIVED_BASE_DICT_REF) == 0 { dgen } else { 0 });
         let want_tag = sift_preagg_record_section(stored.as_ref(), rec_in, or);
         let mut dict = *or;
-        let rel = if !stored.is_null() { (*stored).index } else { or.rel() };
+        let rel = if !stored.is_null() { (*stored).index } else { or.record().rel };
         let ce = if !stored.is_null() && rec_in.is_some() && dgen != 0 {
             map_part_cache_at_rs(mr, stored, stored_idx)?
         } else {
@@ -323,7 +323,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
             part = if let Some(rec) = record {
                 sift_pg_map_part_open_desc(rel, ptr::addr_of!(rec.part).cast())?
             } else {
-                or.part().cast()
+                or.record().part.cast()
             };
         }
         let mut derived: *mut SiftDerivedListPart = ptr::null_mut();
@@ -344,7 +344,7 @@ pub(crate) unsafe fn map_bind_payload_rs(
         };
         let dict_part = record.filter(|_| dict_gen != 0).map(|r| r.part);
         if let Some(desc) = dict_part.as_ref() {
-            dict = dict.with_source(rel.as_ref(), part.cast(), desc);
+            dict = dict.with_source(rel.as_ref(), part.cast::<sift_pg_col::host::types::CSiftPart>().as_ref(), desc);
         }
         drop(_mcxt);
         let need_rebind = !ce.is_null()

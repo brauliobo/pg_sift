@@ -22,7 +22,7 @@ pub use crate::f2::storage::abi::consts::{SIFT_CHUNK_OWN_RAW, SIFT_CHUNK_WIDE_ST
 pub use crate::f2::storage::abi::consts::{SIFT_COL_TID_IDX, SIFT_GRANULE_MAGIC};
 /// C-ABI mirror of `SiftVariantExcEntry` (8 bytes).
 pub use crate::f2::storage::abi::granule_gp::CVariantExcEntry;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 pub use sift_abi::ffi::CStringInfoData;
 pub use sift_abi::format::{SIFT_ZONE_NONE, SIFT_ZONE_PROMO, SIFT_ZONE_PROMO_EXC};
 pub use sift_f2_part::promo_codec::{
@@ -80,79 +80,20 @@ pub(crate) const fn exc_block_len(h: CExcHeader) -> u64 {
 #[inline]
 /// # Safety
 /// The header is that of a complete exception block.
-pub unsafe fn exc_entries(h: *const CExcHeader) -> *const CVariantExcEntry {
-    unsafe {
-        let flags = (*h).flags;
-        let off = if (flags & SIFT_EXC_MASKED) != 0 { 8 + 1024 } else { 8 };
-        h.byte_add(off).cast::<CVariantExcEntry>()
-    }
+pub unsafe fn exc_entries(h: &CExcHeader) -> &[CVariantExcEntry] {
+    let off = if h.flags & SIFT_EXC_MASKED != 0 { 8 + 1024 } else { 8 };
+    unsafe { crate::guard::opt_slice(core::ptr::from_ref(h).byte_add(off).cast(), usize::from(h.n_entries) + 1) }
 }
 pub(crate) use crate::codec::sift_fsst_decode_strs;
 pub(crate) use crate::codec::sift_fsst_read_table;
 pub(crate) use crate::f2::storage::codec::granule_promo::sift_prefix_format;
 pub(crate) use crate::f2::storage::codec::granule_promo::sift_prefix_typed;
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_dict_try(
-    c: *const CChunk,
-    d: *mut CGranuleDict,
-    codes: *mut *const c_char,
-    codes_len: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let found = crate::f2::storage::granule::dec::chunk_dict_impl(&*c, &mut *d)?;
-        (*codes, *codes_len) = (found.as_ptr().cast(), found.len() as u32);
-        Ok(())
-    }
-}
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_f8_try(
-    c: *const CChunk,
-    k0: c_int,
-    k1: c_int,
-    out: *mut f64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::storage::granule::dec::chunk_f8_impl(
-            &*c,
-            k0,
-            k1,
-            sift_pg_base::guard::opt_slice_mut(out, (k1 - k0).max(0) as usize),
-        )
-    }
-}
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_f8_sel_try(
-    c: *const CChunk,
-    idx: *const u32,
-    m: c_int,
-    out: *mut f64,
-    err: *mut sift_abi::SiftErrBuf,
-) -> sift_abi::SiftStatus {
-    let n = m.max(0) as usize;
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            crate::f2::storage::granule::dec::chunk_f8_sel_impl(
-                &*c,
-                sift_pg_base::guard::opt_slice(idx, n),
-                sift_pg_base::guard::opt_slice_mut(out, n),
-            )
-        })
-    }
-}
-#[inline]
-pub fn sift_f2d_gran_chunk_ints_try(
-    c: &CChunk,
-    k0: c_int,
-    k1: c_int,
-    out: *mut i64,
-) -> Result<(), sift_host::SiftError> {
-    let dst = unsafe { sift_pg_base::guard::opt_slice_mut(out, (k1 - k0).max(0) as usize) };
-    crate::f2::storage::granule::dec::chunk_ints_impl(c, k0, k1, dst)
-}
 pub use crate::f2::storage::granule::dec::chunk_open_impl as sift_f2d_gran_chunk_open_try;
 pub use crate::f2::storage::granule::dec::exports::{
     sift_chunk_close, sift_chunk_rank, sift_chunk_rank_advance, sift_chunk_release_strs,
 };
+pub use crate::f2::storage::granule::enc::f8::chunk_put_impl as sift_f2d_gran_chunk_put_try;
+pub(crate) use crate::f2::storage::granule::enc::f8::sift_r3_chunk_put_int as sift_f2d_gran_chunk_put_int_try;
 pub use crate::f2::storage::granule::enc_str::dict::sift_chunk_payload;
 pub(crate) use crate::f2::storage::root::scope_api::sift_prefix_derive;
 pub(crate) use crate::f2::storage::root::scope_api::sift_promo_prefix_infer;
@@ -170,63 +111,13 @@ pub use crate::host::{
     sift_f2d_gran_sb_spaces, sift_f2d_gran_xid_to_fxid, sift_f2d_scope_alloc, sift_f2d_scope_alloc_huge,
     sift_f2d_scope_free,
 };
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_strs_try(
-    c: &CChunk,
-    k0: c_int,
-    k1: c_int,
-    p: *mut *const c_char,
-    len: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let n = (k1 - k0).max(0) as usize;
-        let (p, len) = (p.cast(), len.cast());
-        crate::f2::storage::granule::dec::chunk_strs_own_impl(
-            c,
-            k0,
-            k1,
-            sift_pg_base::guard::opt_slice_mut(p, n),
-            sift_pg_base::guard::opt_slice_mut(len, n),
-            None,
-        )
-    }
-}
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_str_one_try(
-    c: &CChunk,
-    k: c_int,
-    p: *mut *const c_char,
-    len: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        crate::f2::storage::granule::dec::chunk_str_one_impl(
-            c,
-            k,
-            &mut *p.cast::<core::mem::MaybeUninit<*const c_char>>(),
-            &mut *len.cast::<core::mem::MaybeUninit<u32>>(),
-        )
-    }
-}
-#[inline]
-pub unsafe fn sift_f2d_gran_chunk_fixed16_sel_try(
-    c: &CChunk,
-    idx: *const u32,
-    m: c_int,
-    p: *mut *const c_char,
-    len: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let cnt = m.max(0) as usize;
-    unsafe {
-        crate::f2::storage::granule::dec::chunk_fixed16_sel_impl(
-            c,
-            sift_pg_base::guard::opt_slice(idx, cnt),
-            sift_pg_base::guard::opt_slice_mut(p.cast::<core::mem::MaybeUninit<*const c_char>>(), cnt),
-            sift_pg_base::guard::opt_slice_mut(len.cast::<core::mem::MaybeUninit<u32>>(), cnt),
-        )
-    }
-}
-pub use crate::f2::storage::granule::enc::f8::chunk_put_impl as sift_f2d_gran_chunk_put_try;
-pub(crate) use crate::f2::storage::granule::enc::f8::sift_r3_chunk_put_int as sift_f2d_gran_chunk_put_int_try;
+pub(crate) use crate::storage::granule::dec::{
+    chunk_dict_impl as sift_f2d_gran_chunk_dict_try, chunk_f8_impl as sift_f2d_gran_chunk_f8_try,
+    chunk_ints_impl as sift_f2d_gran_chunk_ints_try,
+};
+pub(crate) use crate::storage::granule::dec::{
+    chunk_fixed16_sel_impl as sift_f2d_gran_chunk_fixed16_sel_try, chunk_strs_own_impl as sift_f2d_gran_chunk_strs_try,
+};
 #[inline]
 pub unsafe fn sift_f2d_gran_chunk_put_spliced_try(
     body: &mut CPartBuf,
@@ -236,21 +127,4 @@ pub unsafe fn sift_f2d_gran_chunk_put_spliced_try(
     opt: &CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
     crate::f2::storage::granule::enc_str::dict::sift_r3_chunk_put_spliced(body, col, n, ref_, opt)
-}
-#[inline]
-pub unsafe fn sift_f2d_gran_cc_blob_ints_try(
-    p: *const c_char,
-    avail: u32,
-    cnt: c_int,
-    lo: c_int,
-    hi: c_int,
-    out: *mut i64,
-) -> Result<(), sift_host::SiftError> {
-    let (raw, dst) = unsafe {
-        (
-            sift_pg_base::guard::opt_slice(p.cast::<u8>(), avail as usize),
-            sift_pg_base::guard::opt_slice_mut(out, (hi - lo).max(0) as usize),
-        )
-    };
-    crate::f2::storage::granule::dec::cc_blob_ints_impl(raw, cnt as u32, lo, hi, dst)
 }

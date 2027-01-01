@@ -72,7 +72,7 @@ impl<'a> PayloadSection<'a> {
         match self.bytes() {
             Some(bytes) => section_flags(bytes) & SIFT_LDEP_HDR_HAS_RDEP != 0,
             // SAFETY: `from_input` requires a live writer.
-            None => unsafe { sift_deps_writer_has_rdep(self.writer()) },
+            None => unsafe { sift_deps_writer_has_rdep(self.writer().as_ref()) },
         }
     }
 
@@ -82,7 +82,7 @@ impl<'a> PayloadSection<'a> {
             return Ok(());
         }
         // SAFETY: as above, and the section is gone afterwards.
-        Ok(guard(|| unsafe { sift_deps_writer_close(self.writer()) })?)
+        Ok(guard(|| unsafe { sift_deps_writer_close(self.writer().as_mut()) })?)
     }
 }
 
@@ -127,7 +127,7 @@ impl<'a> Payload<'a> {
         tag: SiftSectionTag,
     ) -> Result<(), SiftError> {
         // SAFETY: the caller upholds the same contract.
-        let bytes = unsafe { part_section(index, part, tag as u16) }?;
+        let bytes = unsafe { part_section(index, &*part, tag as u16) }?;
         if let Some(bytes) = bytes.filter(|bytes| !bytes.is_empty()) {
             self.push(PayloadSection::new(tag, bytes));
         }

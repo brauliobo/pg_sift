@@ -1,4 +1,5 @@
 use super::*;
+use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, context_ptr};
 pub unsafe fn sift_rs_skip_query<'a>(
     rr: &'a CSkipReader,
     def: &sift_pg_base::abi::sift_types::SiftColDef,
@@ -20,7 +21,7 @@ pub unsafe fn sift_rs_skip_query<'a>(
             return Ok(None);
         }
 
-        let q = pg_alloc(None, core::mem::size_of::<CSkipQuery>(), true).cast::<CSkipQuery>();
+        let q = alloc_typed::<CSkipQuery>(1, true)?;
 
         let mut query = sift_pg_base::pg::PgBox::from_raw(q).ok_or_else(oom_err)?;
         let qr = &mut *query;
@@ -54,10 +55,7 @@ pub unsafe fn sift_rs_skip_query<'a>(
                 qr.ent[SkipKind::BloomSb as usize] = find_entry(rr, pr.col, SkipKind::BloomSb);
                 if qr.ent[SkipKind::BloomSb as usize] >= 0 {
                     let nv = pr.nvals.max(0) as usize;
-                    let hashes = pg_alloc(None, nv.max(1) * 8, false).cast::<u64>();
-                    if hashes.is_null() {
-                        return Err(oom_err());
-                    }
+                    let hashes = alloc_typed::<u64>(nv.max(1), false)?;
                     let vals = sift_pg_base::guard::opt_slice(pr.vals, nv);
                     for (j, v) in vals.iter().enumerate() {
                         *hashes.add(j) = skip_hash_i64(v.v_bits as i64);
@@ -88,10 +86,7 @@ pub unsafe fn sift_rs_skip_query<'a>(
                     qr.ent[SkipKind::BloomSb as usize] = find_entry(rr, pr.col, SkipKind::BloomSb);
                 }
                 let nv = pr.nvals.max(0) as usize;
-                let hashes = pg_alloc(None, nv.max(1) * 8, false).cast::<u64>();
-                if hashes.is_null() {
-                    return Err(oom_err());
-                }
+                let hashes = alloc_typed::<u64>(nv.max(1), false)?;
                 let vals = sift_pg_base::guard::opt_slice(pr.vals, nv);
                 for (j, v) in vals.iter().enumerate() {
                     let sptr = core::ptr::with_exposed_provenance::<u8>(v.v_bits as usize);
@@ -162,10 +157,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
             let (d, m) = (*rr.desc.add(eu), &mut *rr.meta.add(eu));
             if m.off.is_null() {
                 let bytes = ((ng as usize) + 1) * 4 + (ng as usize);
-                let mem = pg_alloc(rr.cx.as_ref(), bytes, false);
-                if mem.is_null() {
-                    return Err(oom_err());
-                }
+                let mem = alloc_typed_in::<u8>(context_ptr(rr.cx.as_ref()), bytes, false)?;
                 crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes(
                     rel,
                     reader.part,
@@ -195,13 +187,10 @@ pub unsafe fn sift_rs_skip_probe_kind(
             let pay_ptr = if (len as usize) > SKIP_SPAN_BYTES {
                 if len > rr.buf_cap {
                     rr.buf = if rr.buf.is_null() {
-                        pg_alloc(rr.cx.as_ref(), len as usize, false)
+                        alloc_typed_in::<u8>(context_ptr(rr.cx.as_ref()), len as usize, false)?
                     } else {
                         sift_host_realloc(rr.buf.cast(), ptr::null_mut(), len as usize, ptr::null_mut()).cast::<u8>()
                     };
-                    if rr.buf.is_null() {
-                        return Err(oom_err());
-                    }
                     rr.buf_cap = len;
                 }
                 crate::f2::storage::part::base::api::sift_r3_part_read_section_bytes(
@@ -215,10 +204,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
             } else {
                 let sp = &mut rr.span[eu % SKIP_SPAN_SLOTS];
                 if sp.bytes.is_null() {
-                    sp.bytes = pg_alloc(rr.cx.as_ref(), SKIP_SPAN_BYTES, false);
-                    if sp.bytes.is_null() {
-                        return Err(oom_err());
-                    }
+                    sp.bytes = alloc_typed_in::<u8>(context_ptr(rr.cx.as_ref()), SKIP_SPAN_BYTES, false)?;
                 }
                 if from < sp.from || to > sp.to {
                     let mut end = to;

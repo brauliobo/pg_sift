@@ -441,7 +441,9 @@ pub(crate) unsafe fn stored_cd_inner<'a>(
             return Ok(None);
         }
         load_stored_cd(stored, rr)?;
-        Ok(sift_pg_f2_storage::storage::part::granule_state::GranuleStates::from_section(stored.cd))
+        Ok(sift_pg_f2_storage::storage::part::granule_state::GranuleStates::from_section(
+            sift_pg_base::pg::borrow::PgRef::from_raw(stored.cd.cast()),
+        ))
     }
 }
 pub(crate) unsafe fn load_stored_cd(stored: &mut CSiftPreaggStored, rr: &SiftDerivedRecord) -> Result<(), SiftError> {
@@ -469,7 +471,7 @@ unsafe fn stored_dv(
         if stored.dv_part_gen == rr.link.derived_gen {
             return Ok(NonNull::new(stored.dv.cast_mut().cast()));
         }
-        let reader = sift_pg_col::host::types::PartReader::borrow(&*o.rel(), o.part().cast())?;
+        let reader = sift_pg_col::host::types::PartReader::borrow(&*o.record().rel, o.record().part.cast())?;
         let dir = sift_r3_part_granule_dir(reader)?.into_raw().cast_const().cast::<c_void>();
         if stored.dv_cx.is_null() {
             stored.dv_cx =
@@ -485,7 +487,7 @@ unsafe fn stored_dv(
             let part = part.as_ptr();
             let batch_dv = (rr.link.flags & SIFT_DERIVED_BATCH_DV) != 0;
             let ph = &*part.cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>();
-            let oh = &*o.part().cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>();
+            let oh = &*o.record().part.cast::<sift_pg_f2_storage::storage::abi::base::CPartHeaderData>();
             let (ng, nrows) = if batch_dv { (ph.ngranules, ph.nrows) } else { (oh.ngranules, oh.nrows) };
             let dptr = if batch_dv {
                 dir.cast::<sift_abi::ffi::CSiftGranuleDesc>().add(derived_payload_base_granule(rr) as usize).cast()
@@ -585,6 +587,6 @@ pub(crate) unsafe fn gran_baseline_inner(
             (r.as_ref(), o.g())
         };
         let Some(dv) = stored_dv(stored, record, o)? else { return Ok(GranuleBaseline::Unavailable) };
-        Ok(GranuleBaseline::Available(NonNull::new(sift_dv_granule(dv.as_ref(), g).cast_mut())))
+        Ok(GranuleBaseline::Available(sift_dv_granule(dv.as_ref(), g).map(NonNull::from)))
     }
 }

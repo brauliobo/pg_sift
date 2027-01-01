@@ -5,8 +5,8 @@ use super::{
     f2c_phase_visit, format_24_ext_write_allowed,
 };
 use crate::host::{
-    SiftPreaggRollupElideArgs, host_alloc_bytes, host_free_ptr, part_buf_append, part_buf_free, read_u64_le,
-    sift_preagg_rollup_elidable, sift_preagg_rollup_elide,
+    SiftPreaggRollupElideArgs, host_free_ptr, part_buf_append, part_buf_free, read_u64_le, sift_preagg_rollup_elidable,
+    sift_preagg_rollup_elide,
 };
 use crate::shared::{SiftPartBuf, SiftPreaggCubeDesc};
 use core::ffi::{c_char, c_int, c_void};
@@ -20,6 +20,8 @@ use sift_f2_preagg::wire::{
     SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES, SIFT_PREAGG_PACKED_VERSION, SIFT_PREAGG_SEEK_VERSION,
     SIFT_PREAGG_SKETCH_VERSION, SIFT_PREAGG_SOA_VERSION, SIFT_PREAGG_VERSION, WireLayout,
 };
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 const F2C_PV_NULLS_ASSEMBLE: c_int = 50;
 const F2C_PV_NULLS_CUBE: c_int = 51;
 const F2C_PV_NULLS_ADD: c_int = 52;
@@ -416,8 +418,7 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
         };
         let ng_u = ng as usize;
         let use_soa = sift_preagg_soa_should_use(ncubes, ng, first);
-        let nulls_bytes = nc.saturating_mul(ng_u).saturating_mul(size_of::<SiftPreaggGranNulls>());
-        let nulls = host_alloc_bytes(nulls_bytes, true).cast::<SiftPreaggGranNulls>();
+        let nulls = callback_result(alloc_typed::<SiftPreaggGranNulls>(nc.saturating_mul(ng_u), true));
         let mut packed = [SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 }; SIFT_PREAGG_MAX_CUBES];
         let mut wdir: [*mut u32; SIFT_PREAGG_MAX_CUBES] = [ptr::null_mut(); SIFT_PREAGG_MAX_CUBES];
         let mut cd = [SiftPreaggCubeDesc::default(); SIFT_PREAGG_MAX_CUBES];
@@ -485,7 +486,7 @@ pub unsafe extern "C" fn sift_preagg_v2_assemble(
                 cube_nulls_into(&cube_s[k], ng_u, fk, cells_s[k].data, nk)
             }
             cd[k].flags = (cd[k].flags & !SIFT_PCUBE_ROLLUP_ELIDED) | if elided { SIFT_PCUBE_ROLLUP_ELIDED } else { 0 };
-            wdir[k] = (host_alloc_bytes((ng_u + 1) * size_of::<u32>(), false)).cast::<u32>();
+            wdir[k] = callback_result(alloc_typed::<u32>(ng_u + 1, false));
             let kcells_ptr = if elided { &elided_cells } else { &cells_s[k] };
             let kfirst_ptr = if elided { elided_first.as_ptr() } else { first_s[k].cast_const() };
             if use_soa {

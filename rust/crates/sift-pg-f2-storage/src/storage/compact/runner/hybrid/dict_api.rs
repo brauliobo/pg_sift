@@ -1,9 +1,7 @@
 use crate::f2::consts::SEC_DICTS;
 pub use crate::f2::consts::SIFT_DICT_KIND_STR;
 pub(crate) use crate::f2::consts::{SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_ZSTD};
-use crate::f2::storage::abi::base::{
-    CGranuleDesc, pg_alloc, sift_f2d_alloc_huge, sift_f2d_current_mcxt, sift_f2d_part_section,
-};
+use crate::f2::storage::abi::base::{CGranuleDesc, sift_f2d_alloc_huge, sift_f2d_current_mcxt, sift_f2d_part_section};
 use crate::f2::storage::abi::consts::SIFT_FSST_SIZE;
 use crate::f2::storage::abi::granule::CGranuleView;
 use crate::f2::storage::common::corrupt_err;
@@ -15,6 +13,7 @@ use crate::storage::abi::PartViewRef;
 pub use crate::storage::compact::hybrid::splice::sift_hybrid_encode_col_dcodes;
 use crate::storage::compact::runner::pg_try::pg_try;
 use core::ffi::c_int;
+use sift_pg_base::pg::mem::alloc_typed;
 
 use core::ptr;
 use sift_abi::HostRel;
@@ -32,7 +31,7 @@ pub(crate) fn read_granule<'a>(
     let reader = sift_pg_col::host::types::PartReader { rel, part: part.open() };
     let len = gd.data_len as usize;
     unsafe {
-        let data = sift_f2d_alloc_huge(None, len, false)?;
+        let data = sift_f2d_alloc_huge(None, len, false)?.into_raw().cast::<core::ffi::c_void>();
         let mut record = PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data.cast(), len))
             .ok_or_else(crate::storage::common::oom_err)?;
         crate::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
@@ -60,7 +59,7 @@ pub(crate) unsafe fn hyb_adopt_codecs(
     dicts: &mut HybridDicts,
 ) -> Result<(), SiftError> {
     unsafe {
-        let dom_part = part.as_ptr();
+        let dom_part = part.open().raw().as_ptr();
         let Some(ds) = crate::storage::granule::part::read_exports::part_codec_dicts(rel, part)? else {
             return Ok(());
         };
@@ -85,11 +84,11 @@ pub(crate) unsafe fn hyb_adopt_codecs(
             let dst = raw.as_mut_ptr();
             pg_try(move || sift_part_read_section_bytes(rel.as_ptr(), dom_part, sec, e.off, e.len, dst))?;
             if fsst && !di.fsst.is_null() {
-                dicts.fsst[c] = pg_try(move || {
-                    let copy = pg_alloc(None, SIFT_FSST_SIZE, false);
+                dicts.fsst[c] = {
+                    let copy = alloc_typed::<u8>(SIFT_FSST_SIZE, false)?;
                     sift_pg_base::guard::copy_opt(di.fsst.cast::<u8>(), copy, SIFT_FSST_SIZE);
                     ptr::NonNull::new(copy.cast())
-                })?;
+                };
             } else if zstd && !di.bytes.is_null() {
                 let cdict = sift_colz_zstd_create_cdict(di.bytes.cast(), e.len as usize);
                 if let Some(cdict) = ptr::NonNull::new(cdict) {

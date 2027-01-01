@@ -135,7 +135,9 @@ impl<'a> Inputs<'a> {
     }
 
     pub(crate) fn part(&self, i: usize) -> Option<crate::storage::abi::PartViewRef<'a>> {
-        unsafe { crate::storage::abi::PartViewRef::from_ptr(self.0[i].part) }
+        unsafe {
+            sift_pg_col::host::types::OpenPart::borrow(self.0[i].part).ok().map(crate::storage::abi::PartViewRef::from)
+        }
     }
 
     pub(crate) fn opened_part(&self, i: usize) -> Result<crate::storage::abi::PartViewRef<'a>, SiftError> {
@@ -394,7 +396,7 @@ impl<'a> CompactJob<'a> {
         let (rel, part_id, desc) = (self.rel, self.part_id as u32, self.inputs.desc(input));
         let (part, cx) = unsafe { sift_compact_open_input(rel, desc, part_id)? };
         let record = &mut self.inputs.0[input];
-        (record.part, record.cx) = (part.as_ptr().cast_mut(), cx.into_raw());
+        (record.part, record.cx) = (part.open().raw().as_ptr(), cx.into_raw());
         Ok(())
     }
 }

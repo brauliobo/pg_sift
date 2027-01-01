@@ -1,9 +1,10 @@
 use crate::c::CAbiHost;
 use crate::f2::manifest::edit::{Lock, PgBuf, edit_index_meta};
 use crate::f2::manifest::{sift_r3_mcxt_mem_allocated, try_alloc};
-use crate::f2::storage::tier::build_anchor::{sift_mf_anchor_evict, sift_mf_anchor_get, sift_mf_anchor_put};
+use crate::f2::storage::tier::build_anchor::sift_mf_anchor_evict;
 use crate::manifest::CSiftPartTailView;
-use crate::manifest::aux::host_alloc_copy;
+use crate::storage::root::stor::{sift_f2d_anchor_lru_get, sift_f2d_anchor_lru_put};
+
 use crate::manifest::core::sift_rs_manifest_check;
 #[cfg(feature = "testing")]
 use crate::manifest::mf::io::sift_test_manifest_partlist_reads;
@@ -31,7 +32,7 @@ use sift_f2_manifest::wire::{
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
+
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::xact;
 use sift_pg_base::pg::{McxtOps as _, McxtRef};
@@ -103,33 +104,10 @@ pub unsafe extern "C" fn sift_rs_manifest_read_parts_impl(
             let Some(parts) = read_parts_vec(&*rel, ent, None, None, None, None)? else {
                 return Ok(ptr::null_mut());
             };
-            let p = palloc_copy(&parts, true)?;
+            let p = palloc_copy(&*xact::current_context(), &parts, true)?.into_raw().cast();
             *nparts = parts.len() as i32;
             Ok(p)
         })
-    }
-}
-pub(crate) fn read_parts_bounded_inner(
-    rel: &sift_abi::HostRel,
-    entry: *const SiftPartitionEntry,
-    nparts: &mut c_int,
-    left: *mut c_int,
-    highest: *mut u32,
-) -> Result<*mut SiftPartDesc, SiftError> {
-    unsafe {
-        let (ent, mut blks) = (&*entry, Vec::new());
-        let left_opt = left.as_mut();
-        let blks_opt = if highest.is_null() { None } else { Some(&mut blks) };
-        let res = read_parts_vec(rel, ent, left_opt, blks_opt, None, None)?;
-        if !highest.is_null() {
-            *highest = blks.into_iter().max().unwrap_or(0);
-        }
-        let Some(parts) = res else {
-            return Ok(ptr::null_mut());
-        };
-        let p = palloc_copy(&parts, true)?;
-        *nparts = parts.len() as i32;
-        Ok(p)
     }
 }
 pub(crate) fn sift_manifest_anchor_forget() {
@@ -147,10 +125,8 @@ pub fn read_col_delta_inner(
     if (entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0 {
         return Ok(SiftColDeltaAnchor::none());
     }
-    let at = rel.locator();
-    let loc = &raw const at;
-    let mut a = SiftColDeltaAnchor::none();
-    if unsafe { sift_mf_anchor_get(loc, core::ptr::from_ref(entry).cast(), (&raw mut a).cast()) } {
+    let loc = rel.locator();
+    if let Some(a) = unsafe { sift_f2d_anchor_lru_get(&loc, entry.part_id, entry.manifest_gen, entry.manifest_blk) } {
         return Ok(a);
     }
     sift_mf_pg_phase_visit(2);
@@ -163,12 +139,10 @@ pub fn read_col_delta_inner(
         sift_owner_stats.descriptors += u64::from(nparts);
     }
     let a = decode_partlist_anchor_from_page(&img)?;
-    unsafe {
-        sift_mf_anchor_put(
-            loc,
-            core::ptr::from_ref(entry).cast(),
-            (&raw const a).cast::<crate::f2::storage::tier::build_anchor::CColDeltaAnchor>().read(),
-        )?;
+    if mgen != 0 {
+        unsafe {
+            sift_f2d_anchor_lru_put(&loc, entry.part_id, mgen, blk, &a)?;
+        }
     }
     Ok(a)
 }
@@ -205,19 +179,21 @@ pub unsafe extern "C" fn sift_manifest_read_scopes(
         pg_call_res(rel.as_ref(), || {
             let refs = read_scopes_inner(&*rel, &*meta)?;
             *nscopes = refs.len() as c_int;
-            host_alloc_copy(&refs)
+            if refs.is_empty() {
+                return Ok(ptr::null_mut());
+            }
+            Ok((&*xact::current_context()).alloc_slice(&refs)?.as_mut_ptr())
         })
     }
 }
-pub unsafe fn sift_manifest_read_tier(
+pub fn sift_manifest_read_tier<'a>(
     rel: &sift_abi::HostRel,
     meta: &SiftColMetaPageData,
-    ntier: &mut c_int,
-) -> *mut SiftTierPartRef {
+    cx: McxtRef<'a>,
+) -> Option<sift_pg_base::pg::PgSlice<'a, SiftTierPartRef>> {
     pg_call_res(Some(rel), || {
         let dir = read_tier_dir(&CAbiHost, rel_handle(rel), meta)?;
-        *ntier = dir.refs.len() as c_int;
-        host_alloc_copy(&dir.refs)
+        if dir.refs.is_empty() { Ok(None) } else { cx.copy_slice(&dir.refs).map(Some) }
     })
 }
 pub fn sift_manifest_find_tier(
@@ -345,7 +321,7 @@ pub(crate) fn source_next_inner(
         sift_mf_pg_phase_visit(18);
         let had_image = !c.image.is_null();
         if !had_image {
-            c.image = try_alloc(McxtRef::from_raw(xact::current_context()), BLCKSZ, false, false)?;
+            c.image = try_alloc::<u8>(McxtRef::from_raw(xact::current_context()), BLCKSZ, false)?.into_raw().cast();
         }
         let depth = c.depth.max(0) as usize;
         let mut cursor = SourceCursorState {
@@ -431,12 +407,11 @@ pub unsafe extern "C" fn sift_source_next(
 }
 pub(crate) unsafe fn part_tail_commit_heads_inner(
     rel: &sift_abi::HostRel,
-    entry: *const SiftPartitionEntry,
-    tv: *const CSiftPartTailView,
-    edit: &crate::manifest::mf::io::CSiftManifestEdit,
+    ent: &SiftPartitionEntry,
+    view: &CSiftPartTailView,
+    e: &crate::manifest::mf::io::CSiftManifestEdit,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (ent, view, e) = (&*entry, &*tv, edit);
         let other = e.ndrop != 0
             || e.nadd != 0
             || e.nupdate != 0
@@ -452,7 +427,7 @@ pub(crate) unsafe fn part_tail_commit_heads_inner(
         let cd = if e.set_col_delta { e.new_col_delta } else { view.col_delta };
         let mut meta = SiftColMetaPageData::default();
         if crate::manifest::mf::io::is_tail_backed(ent) && view.tail_blk != INVALID_BLOCK_NUMBER && !other {
-            { host_result!(crate::manifest::pg_io::sift_f2_pg_col_meta_read_try(rel, &mut meta)) }?;
+            meta = crate::manifest::pg_io::sift_f2_pg_col_meta_read_try(rel)?;
         }
         if sift_f2_manifest::tree_tail::can_commit_heads_in_place(
             crate::manifest::mf::io::is_tail_backed(ent),
@@ -494,12 +469,4 @@ pub(crate) unsafe fn part_tail_commit_heads_inner(
         let _ = crate::manifest::mf::rt_write::manifest_commit_inner(rel, e)?;
         Ok(())
     }
-}
-pub unsafe fn sift_part_tail_commit_heads(
-    rel: &sift_abi::HostRel,
-    entry: *const SiftPartitionEntry,
-    tv: *const CSiftPartTailView,
-    edit: *const crate::manifest::mf::io::CSiftManifestEdit,
-) {
-    pg_call_res(Some(rel), || unsafe { part_tail_commit_heads_inner(rel, entry, tv, &*edit) });
 }

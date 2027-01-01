@@ -26,14 +26,14 @@ pub unsafe fn sift_stage_host_dropped(st: &mut CTxnStage, bytes: u64) {
 pub unsafe fn sift_stage_set_bulk(st: &mut CTxnStage, flush_rows: u32, budget_bytes: u64) {
     (st.bulk_rows, st.bulk_budget) = (flush_rows, budget_bytes);
 }
-pub unsafe fn sift_stage_peek(rel: &HostRel) -> *const CTxnStage {
-    unsafe { stage_of(rel) }
+pub unsafe fn sift_stage_peek(rel: &HostRel) -> Option<&CTxnStage> {
+    unsafe { stage_of(rel).map(|st| &*st) }
 }
 pub unsafe extern "C" fn sift_stage_rows(rel: *mut HostRel) -> u64 {
-    unsafe { stage_of(&*rel).as_ref().map_or(0, |st| st.rows.len() as u64) }
+    unsafe { sift_stage_peek(&*rel).map_or(0, |st| st.rows.len() as u64) }
 }
 pub unsafe extern "C" fn sift_stage_has_pending(rel: *mut HostRel) -> bool {
-    unsafe { stage_of(&*rel).as_ref().is_some_and(|st| stage_holds(st)) }
+    unsafe { sift_stage_peek(&*rel).is_some_and(|st| stage_holds(st)) }
 }
 /// Writes what all stages hold back, before the transaction ends.
 unsafe fn write_all_at_end() -> Result<(), SiftError> {
@@ -132,14 +132,13 @@ pub unsafe fn sift_r3_stage_get(
     spec: &CSiftPartSpec,
 ) -> Result<core::ptr::NonNull<CTxnStage>, SiftError> {
     unsafe {
-        if let Some(mut stage) = core::ptr::NonNull::new(stage_of(rel)) {
-            let st = stage.as_mut();
+        if let Some(st) = stage_of(rel) {
             if (spec.r#gen != 0 && st.spec.r#gen == spec.r#gen) || same_part_spec(&st.spec, spec) {
                 st.spec.r#gen = spec.r#gen;
-                return Ok(stage);
+                return Ok(core::ptr::NonNull::from(st));
             }
             flush_rows_and_deletes_impl(rel, st, false, true)?;
-            drop_stage(stage)?;
+            drop_stage(core::ptr::NonNull::from(st))?;
         }
         STAGES_END.with(|known| call_at_end(known, Some(stages_at_xact), Some(stages_at_sub)))?;
         let stage = sift_r3_stg_alloc_new_try(rel, spec)?;

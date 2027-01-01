@@ -1,8 +1,7 @@
 use super::RowArray;
-use super::arrays::RowBufArrays;
+
 use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::f2::storage::abi::base::{sift_f2d_alloc_huge, sift_f2d_repalloc_huge};
-use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{invalid_err, limit_err};
 use crate::f2::storage::l0::rowbuf::{
     CRowBuf, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, SIFT_CELL_F8, SIFT_CELL_INT, sift_r3_rb_ctx_create_exact,
@@ -15,6 +14,7 @@ use core::ptr::{self, NonNull};
 use sift_f2_l0::rows::{Cell, RowHead};
 use sift_host::SiftError;
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::range::{
     SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64, sift_bound_push_key_null,
@@ -40,9 +40,18 @@ impl<T> RowArray<'_, T> {
         // SAFETY: the caller promises it.
         unsafe {
             *array = if array.is_null() {
-                sift_f2d_alloc_huge(cx, bytes, false)?
+                sift_f2d_alloc_huge(cx, bytes, false)?.into_raw().cast::<core::ffi::c_void>()
             } else {
-                sift_f2d_repalloc_huge((*array).cast(), bytes)?
+                sift_f2d_repalloc_huge(
+                    sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(
+                        (*array).cast(),
+                        kept * size_of::<T>(),
+                    ))
+                    .ok_or_else(crate::storage::common::oom_err)?,
+                    bytes,
+                )?
+                .into_raw()
+                .cast::<core::ffi::c_void>()
             }
             .cast();
             if (zero || kept == 0) && room > kept {
@@ -78,10 +87,13 @@ impl CRowBuf {
     pub(crate) unsafe fn create(spec: &CSiftPartSpec, name: &CStr) -> Result<NonNull<Self>, SiftError> {
         // SAFETY: the context is new, and the caller promises the rest.
         unsafe {
-            let cx = sift_r3_rb_ctx_create_exact(name)?;
+            let owner = sift_r3_rb_ctx_create_exact(name)?;
+            let context = owner.mcxt();
+            let cx = context.as_ptr();
             let made: Result<NonNull<Self>, SiftError> = (|| {
-                let mut made =
-                    NonNull::new_unchecked(sift_f2d_alloc_huge(cx.as_ref(), size_of::<Self>(), true)?.cast::<Self>());
+                let mut made = NonNull::new_unchecked(
+                    sift_f2d_alloc_huge(cx.as_ref(), size_of::<Self>(), true)?.into_raw().cast::<Self>(),
+                );
                 let rb = made.as_mut();
                 rb.0.cx = cx;
                 rb.0.strs.as_mut_ptr().cast::<CStrArena>().write(CStrArena::new(cx.as_ref()));
@@ -90,27 +102,26 @@ impl CRowBuf {
                 if nc == 0 {
                     return Ok(made);
                 }
-                rb.0.kinds = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<c_int>(), true)?.cast();
-                rb.0.i = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut i64>(), true)?.cast();
-                rb.0.f = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut f64>(), true)?.cast();
-                rb.0.s = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut *const c_char>(), true)?.cast();
-                rb.0.slen = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut u32>(), true)?.cast();
-                rb.0.isnull = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut bool>(), true)?.cast();
-                rb.0.tag = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut u8>(), true)?.cast();
-                rb.0.xpay = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut *const c_char>(), true)?.cast();
-                rb.0.xplen = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut u32>(), true)?.cast();
+                rb.0.kinds = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
+                rb.0.i = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
+                rb.0.f = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
+                rb.0.s = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
+                rb.0.slen = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
+                rb.0.isnull = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
+                rb.0.tag = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
+                rb.0.xpay = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
+                rb.0.xplen = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
                 copy_opt(spec.kinds, rb.0.kinds, nc);
                 rb.0.ncols = spec.ncols;
                 if !spec.parent.is_null() {
-                    rb.0.parent = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<i16>(), true)?.cast();
-                    rb.0.estart = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<*mut u32>(), true)?.cast();
-                    rb.0.nelem = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<u32>(), true)?.cast();
-                    rb.0.ecap = sift_f2d_alloc_huge(cx.as_ref(), nc * size_of::<u32>(), true)?.cast();
+                    rb.0.parent = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
+                    rb.0.estart = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
+                    rb.0.nelem = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
+                    rb.0.ecap = context.alloc_zeroed_slice(nc)?.as_mut_ptr();
                     copy_opt(spec.parent, rb.0.parent, nc);
                     for c in 0..nc {
                         if let Some(group) = rb.group_of(c).filter(|&group| !rb.is_group(group)) {
-                            opt_slice_mut(rb.0.estart, nc)[group] =
-                                sift_f2d_alloc_huge(cx.as_ref(), size_of::<u32>(), true)?.cast();
+                            opt_slice_mut(rb.0.estart, nc)[group] = context.alloc(0u32)?;
                         }
                     }
                     rb.list_groups()?;
@@ -122,7 +133,9 @@ impl CRowBuf {
                 }
                 Ok(made)
             })();
-            made.inspect_err(|_| pg_mcxt_delete(cx))
+            let made = made?;
+            let _ = owner.into_raw();
+            Ok(made)
         }
     }
 
@@ -137,7 +150,7 @@ impl CRowBuf {
         let list = |list: &[i16]| {
             // SAFETY: the memory is new and has room for the list.
             unsafe {
-                let to = sift_f2d_alloc_huge(self.0.cx.as_ref(), size_of_val(list), false)?.cast::<i16>();
+                let to = sift_f2d_alloc_huge(self.0.cx.as_ref(), size_of_val(list), false)?.into_raw().cast::<i16>();
                 copy_opt(list.as_ptr(), to, list.len());
                 Ok::<_, SiftError>(to)
             }
@@ -241,12 +254,13 @@ impl CRowBuf {
         let room = self.room_of(c);
         // SAFETY: the arrays of a column have room for as many values, and the caller promises the rest.
         unsafe {
-            put(NonNull::new(self.col_ptr(RowBufArrays::isnull, c)), room, at, cell.isnull)?;
-            put(NonNull::new(self.col_ptr(RowBufArrays::tag, c)), room, at, cell.tag)?;
+            let column = self.column(c);
+            put(NonNull::new(column.isnull.cast_mut()), room, at, cell.isnull)?;
+            put(NonNull::new(column.tag.cast_mut()), room, at, cell.tag)?;
             if self.is_int(c) {
-                put(NonNull::new(self.col_ptr(RowBufArrays::i, c)), room, at, if cell.isnull { 0 } else { cell.i })?;
+                put(NonNull::new(column.i.cast_mut()), room, at, if cell.isnull { 0 } else { cell.i })?;
             } else if self.is_float(c) {
-                put(NonNull::new(self.col_ptr(RowBufArrays::f, c)), room, at, if cell.isnull { 0.0 } else { cell.f })?;
+                put(NonNull::new(column.f.cast_mut()), room, at, if cell.isnull { 0.0 } else { cell.f })?;
             } else {
                 let (mut text, mut len) = (ptr::null(), 0);
                 if !cell.isnull {
@@ -259,16 +273,16 @@ impl CRowBuf {
                     len = cell.slen;
                     self.0.mem_bytes += u64::from(len) + 1;
                 }
-                put(NonNull::new(self.col_ptr(RowBufArrays::s, c)), room, at, text)?;
-                put(NonNull::new(self.col_ptr(RowBufArrays::slen, c)), room, at, len)?;
+                put(NonNull::new(column.s.cast_mut()), room, at, text)?;
+                put(NonNull::new(column.slen.cast_mut()), room, at, len)?;
             }
-            if cell.xplen > 0 || !self.col_ptr(RowBufArrays::xpay, c).is_null() {
+            if cell.xplen > 0 || !column._res0.is_null() {
                 let (cx, nc) = (self.0.cx, self.columns());
                 let payloads = &mut opt_slice_mut(self.0.xpay, nc)[c];
                 let lens = &mut opt_slice_mut(self.0.xplen, nc)[c];
                 let mut copy = ptr::null_mut::<u8>();
                 if cell.xplen > 0 {
-                    copy = sift_f2d_alloc_huge(cx.as_ref(), cell.xplen as usize, false)?.cast();
+                    copy = sift_f2d_alloc_huge(cx.as_ref(), cell.xplen as usize, false)?.into_raw().cast();
                     copy_opt(cell.xp.cast(), copy, cell.xplen as usize);
                     if payloads.is_null() {
                         RowArray { slot: lens, cx: cx.as_ref(), room }.grow(0, true)?;
@@ -335,7 +349,7 @@ impl CRowBuf {
         let (first, room) = (self.elems(g), self.0.max as usize + 1);
         // SAFETY: a group has a start more than there is room for rows, and a number of elements.
         unsafe {
-            let starts = self.col_ptr(RowBufArrays::estart, g);
+            let starts = self.column(g).eoff.cast_mut();
             put(NonNull::new(starts), room, row, first as u32)?;
             put(NonNull::new(starts), room, row + 1, (first + count) as u32)?;
             opt_slice_mut(self.0.nelem, self.columns())[g] = (first + count) as u32;

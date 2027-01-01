@@ -538,8 +538,8 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
             },
             |(publish, diff, guard, _)| {
                 sift_manifest_publish_unlock(*publish);
-                let _ = sift_f2_track_metadata(old_track.as_ref());
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(guard.context());
+                old_track.restore();
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(guard.context().as_ptr());
                 if !diff.is_null() {
                     sift_bsort_end((*diff).cast());
                     *diff = ptr::null_mut();
@@ -547,6 +547,6 @@ pub(super) unsafe fn sift_host_derived_ledger_write_below_pg(
                 guard.finish(false);
             },
         );
-        let _ = sift_f2_track_metadata(old_track.as_ref());
+        old_track.restore();
     }
 }

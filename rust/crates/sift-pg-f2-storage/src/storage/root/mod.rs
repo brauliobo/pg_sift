@@ -3,14 +3,8 @@ use core::ffi::c_void;
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HostCallback {
-    function: *const c_void,
-    argument: *mut c_void,
-}
-
-impl HostCallback {
-    pub unsafe fn from_raw(function: *const c_void, argument: *mut c_void) -> Self {
-        Self { function, argument }
-    }
+    pub function: *const c_void,
+    pub argument: *mut c_void,
 }
 
 pub mod api;
@@ -51,10 +45,8 @@ pub static sift_vtbl_f2_storage_storage_root: sift_pg_base::FnTable<14> = sift_p
 ]);
 
 pub(super) unsafe fn required_cstr<'a>(
-    value: *const core::ffi::c_char,
+    value: Option<sift_pg_base::pg::borrow::PgRef<'a, core::ffi::c_char>>,
 ) -> Result<&'a core::ffi::CStr, sift_host::SiftError> {
-    if value.is_null() {
-        return Err(sift_host::SiftError::invariant("missing storage text"));
-    }
-    Ok(unsafe { core::ffi::CStr::from_ptr(value) })
+    let value = value.ok_or_else(|| sift_host::SiftError::invariant("missing storage text"))?;
+    Ok(unsafe { core::ffi::CStr::from_ptr(value.as_ptr()) })
 }

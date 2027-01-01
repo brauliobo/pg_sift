@@ -1,11 +1,12 @@
 use crate::f2::storage::abi::base::{
-    CColIn, pg_alloc, pg_free, sift_f2d_alloc_huge, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
+    CColIn, pg_free, sift_f2d_alloc_huge, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset,
     sift_f2d_repalloc_huge,
 };
 use crate::f2::storage::abi::consts::{SIFT_KEY_BYTES_MAX, SIFT_TIER_COLD_L2};
 use crate::f2::storage::abi::structs::{
     CSiftCompactCut, CSiftHybridCtx, CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf, CSiftRows,
 };
+use sift_pg_base::pg::mem::alloc_typed;
 
 use crate::f2::storage::compact::corr_row::{CorrRows, capture_before_fold, sift_corr_row_diff_after_fold};
 use crate::f2::storage::compact::digest::{
@@ -81,11 +82,11 @@ unsafe fn decode_rewrites(
             }
             vac_delay_point()?;
             pace_pay()?;
-            let one = {
+            let mut one = {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                 RowBufGuard::new(h.spec, c"sift row buffer")?
             };
-            let rb = one.as_ptr();
+            let rb = ptr::from_mut(&mut *one);
             let inp = &h.in_parts[usize::from(it.part_idx)];
             let mut csnap = None;
             let dead = if inp.dead.settled.is_null() {
@@ -100,12 +101,12 @@ unsafe fn decode_rewrites(
                 let gd = &inp.dir[it.granule as usize];
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
                 let rec = sift_pg_base::pg::entry::run(h.rel.as_ptr(), || {
-                    Ok(read_granule(h.rel, inp.part, it.granule, gd)?.into_raw().cast())
+                    Ok(read_granule(h.rel, inp.part, it.granule, gd)?.leak())
                 });
-                let v = sift_granule_open_part(h.rel, inp.part.as_ptr().cast_mut(), rec, gd.data_len, gd);
+                let v = sift_granule_open_part(h.rel, inp.part.open().raw().as_ref(), rec, gd);
                 let vers = sift_part_read_vers(
                     h.rel.as_ptr(),
-                    inp.part.as_ptr().cast_mut().cast(),
+                    inp.part.open().raw().as_ptr().cast(),
                     inp.dir.as_ptr().cast(),
                     it.granule,
                 );
@@ -135,9 +136,9 @@ unsafe fn decode_rewrites(
             })?;
             let of_granule = (inp.d.part_gen, it.granule, 0);
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
-            let rows = fold_rows(h.fold, of_granule, one, h.spec, &mut h.fold_release)?;
+            let mut rows = fold_rows(h.fold, of_granule, one, h.spec, &mut h.fold_release)?;
             drop(_mcxt);
-            let one = rows.as_ptr();
+            let one = ptr::from_mut(&mut *rows);
             sift_corr_row_diff_after_fold(&mut h.corr_buf, csnap.as_ref(), &*one, inp.d.part_gen, it.granule, 0, dead);
             let ok_gran = pg_try(|| {
                 let mut rf = CompactRowFilter {
@@ -260,6 +261,8 @@ unsafe fn interleave_side<'a>(
         let kb = usize::from(hx.km.key_bytes);
         let mut cap = 64u32;
         let mut out = sift_f2d_alloc_huge(Some(cx), (cap as usize) * size_of::<CSiftHybridOutGran>(), false)?
+            .into_raw()
+            .cast::<core::ffi::c_void>()
             .cast::<CSiftHybridOutGran>();
         let ng = pg_try(|| {
             let mut ng = 0u32;
@@ -268,7 +271,16 @@ unsafe fn interleave_side<'a>(
                     out = sift_pg_base::pg::entry::run(hx.rel.as_ptr(), || {
                         cap = cap.checked_mul(2).ok_or_else(crate::f2::storage::common::oom_err)?;
                         let bytes = sift_pg_base::pg::checked_array_bytes::<CSiftHybridOutGran>(cap as usize)?;
-                        Ok(sift_f2d_repalloc_huge(out.cast(), bytes)?.cast())
+                        Ok(sift_f2d_repalloc_huge(
+                            sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(
+                                out.cast(),
+                                bytes / 2,
+                            ))
+                            .ok_or_else(crate::storage::common::oom_err)?,
+                            bytes,
+                        )?
+                        .into_raw()
+                        .cast())
                     });
                 }
                 out.add(ng as usize).write(gran);
@@ -277,7 +289,7 @@ unsafe fn interleave_side<'a>(
             let rn = rb.as_ref().map_or(0, |r| r.n);
             let mut rpos = 0;
             let cols = if rn > 0 {
-                pg_alloc(None, (hx.spec.ncols.max(1) as usize) * size_of::<CColIn>(), false).cast::<CColIn>()
+                sift_pg_base::pg::error::callback_result(alloc_typed::<CColIn>(hx.spec.ncols.max(1) as usize, false))
             } else {
                 ptr::null_mut()
             };

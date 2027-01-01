@@ -35,7 +35,7 @@ unsafe fn run_schedule(
         let mut leader = BuildLeader::new(index, (&raw mut (*s).leader.phase).cast());
         let run = dispatch(s, walk, base, info, plan, &mut leader);
         if let Err(error) = run {
-            let entered = sift_pg_base::pg::PgMcxtGuard::switch((*(*s).build).guard.context());
+            let entered = sift_pg_base::pg::PgMcxtGuard::switch((*(*s).build).guard.context().as_ptr());
             (*(*s).build).mem = BuildMem::default();
             drop(leader);
             if !(*s).leader.cx.is_null() {

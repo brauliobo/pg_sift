@@ -1,7 +1,7 @@
 use super::types::{
-    CPlanSnapshot, JPATH_CACHE_SLOTS, JPATH_MAX_LEAF, JpathKey, JpathShm, PG_INVALID_BLOCK, partentry_disk_tail_blk,
+    CPlanSnapshot, JPATH_CACHE_SLOTS, JPATH_MAX_LEAF, JpathKey, PG_INVALID_BLOCK, partentry_disk_tail_blk,
 };
-use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Store};
+use crate::f2::storage::abi::structs::CSiftF2Store;
 use crate::f2::storage::col_delta::cd_anchor_of;
 use core::ffi::c_int;
 use core::mem::size_of;
@@ -11,11 +11,7 @@ use sift_host::SiftError;
 pub(crate) fn jpath_key_bytes(key: &JpathKey) -> &[u8] {
     unsafe { sift_pg_base::guard::opt_slice(core::ptr::from_ref(key).cast::<u8>(), size_of::<JpathKey>()) }
 }
-fn jpath_shm(rel: &sift_abi::HostRel) -> Result<Option<&'static JpathShm>, SiftError> {
-    let shm = super::op_spec::jpath_shm(rel, size_of::<JpathShm>())?;
-    // SAFETY: the segment is null or holds a `JpathShm`, stays mapped until the backend ends, and all of it is atomics.
-    Ok(unsafe { shm.cast::<JpathShm>().as_ref() })
-}
+use super::op_spec::jpath_shm;
 pub(crate) fn jpath_shm_lookup(rel: &sift_abi::HostRel, key: &JpathKey) -> Result<Option<bool>, SiftError> {
     Ok(jpath_shm(rel)?.and_then(|shm| shm.slots.iter().find_map(|slot| slot.load(key))))
 }
@@ -121,7 +117,7 @@ pub(crate) unsafe fn jpath_make_key(
             (*st.schema).hash
         } else {
             let sc_schema = super::op_dispatch::schema(rel)?;
-            (*sc_schema.cast::<CSiftColSchema>()).hash
+            sc_schema.hash
         };
         out.locator = loc;
         out.manifest_version = plan.manifest_version;

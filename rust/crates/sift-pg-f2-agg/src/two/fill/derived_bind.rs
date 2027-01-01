@@ -1,5 +1,5 @@
 use super::derived::*;
-use crate::common::call_eb;
+
 use crate::map::dpred::sift_r3_pg_preagg_stored_implied_preds;
 use crate::preagg::dist::{
     bind_dist_source, sift_agg_preagg_elem_bind_cube, sift_agg_preagg_elem_bind_fdims, sift_agg_preagg_elem_bind_init,
@@ -36,7 +36,9 @@ use sift_pg_f2_storage::storage::preagg::v2_read::section::PreaggSection;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggPart;
 unsafe fn add_derived_cube(ctx: &mut CTwoPreaggCtx, cube: &CTwoPartBind) -> Result<(), SiftError> {
     unsafe {
-        let bind = call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, size_of::<CTwoPartBind>(), 0, false, Some(eb)))?
+        let bind = sift_f2pg_two_mcxt_alloc(None, size_of::<CTwoPartBind>(), 0, false)?
+            .into_raw()
+            .cast::<core::ffi::c_void>()
             .cast::<CTwoPartBind>();
         let Some(br) = bind.as_mut() else {
             return Ok(());
@@ -254,7 +256,7 @@ pub(super) unsafe fn bind_cubes(
         if let Some(stored) = stored {
             implied = sift_r3_pg_preagg_stored_implied_preds(
                 stored.as_ptr().cast(),
-                o.rel().cast(),
+                o.record().rel.cast(),
                 o.columns(),
                 sift_pg_base::guard::opt_slice(u.ps.pred, u.ps.npred.max(0) as usize),
             )?;
@@ -286,10 +288,10 @@ pub(super) unsafe fn bind_cubes(
             sift_agg_preagg_pred_bind_alloc(&mut cand.pbind, npred, false)?;
             cand.pbind.exc = ctx.pb.pbind.exc;
             cand.pbind.nexc = ctx.pb.pbind.nexc;
-            cand.eb.pred_dim = call_eb(|eb| {
-                sift_f2pg_two_mcxt_alloc(None, (npred.max(1) as usize) * size_of::<c_int>(), 0, false, Some(eb))
-            })?
-            .cast::<c_int>();
+            cand.eb.pred_dim = sift_f2pg_two_mcxt_alloc(None, (npred.max(1) as usize) * size_of::<c_int>(), 0, false)?
+                .into_raw()
+                .cast::<core::ffi::c_void>()
+                .cast::<c_int>();
             if cand.eb.pred_dim.is_null() {
                 return Ok(false);
             }
@@ -324,7 +326,7 @@ pub(super) unsafe fn bind_cubes(
             let uncov = if stored.is_some() || derived.is_some() {
                 0.0
             } else {
-                let sk = PreaggSection::new(sift_pg_base::pg::held(o.rel()), &*pp).empty_granules(k as i32)?;
+                let sk = PreaggSection::new(sift_pg_base::pg::held(o.record().rel), &*pp).empty_granules(k as i32)?;
                 (f64::from(sk) / ng) * gran_rows
             };
             let fbw = fallback_work(n_nf_preds - nf_covered, cand.elem_only, fb, gran_rows);

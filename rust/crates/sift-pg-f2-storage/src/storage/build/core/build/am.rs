@@ -41,10 +41,11 @@ impl Build<'_> {
             // SAFETY: the relation is open, the summary lives until the codecs are set, and the stage gets the codecs.
             unsafe {
                 sift_r3_bld_f2_progress_phase(SIFT_F2_PHASE_WRITE);
-                let worker = summary.as_ref().map(WorkerSummary::Local);
+                let worker = summary.map(WorkerSummary::Local);
                 let codecs = sift_r3_p1_build_shared_codecs(build.f(), SIFT_TIER_COLD_L2, worker)?;
+                let shared = core::ptr::from_ref(&*codecs).cast_mut();
                 stage.set_codecs(codecs);
-                Ok(codecs)
+                Ok(shared)
             }
         })?
         else {
@@ -140,7 +141,8 @@ pub unsafe fn sift_f2_ambuild<'a>(
     unsafe {
         sift_pg_base::pg::entry::run(heap.as_ptr(), || {
             let result = build_index(heap, index, info)?;
-            let out = scope_alloc(size_of::<CIndexBuildResult>(), false)?.cast::<CIndexBuildResult>();
+            let out =
+                scope_alloc(size_of::<CIndexBuildResult>(), false)?.leak().as_mut_ptr().cast::<CIndexBuildResult>();
             out.write(result);
             Ok(&mut *out)
         })

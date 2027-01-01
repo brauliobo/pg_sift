@@ -16,6 +16,7 @@ use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostSlot, PgCustomScanState, PgExprContext, PgList, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::executor::{Executor, ScanNode, Slot, SlotColumn};
 pub use sift_pg_base::pg::mcxt::{pg_alloc_cur as pg_alloc, pg_mcxt_reset};
 use sift_pg_base::pg::{McxtRef, PgMemCtx};
@@ -80,25 +81,25 @@ use crate::host::pg_list_nth_int;
 use leaf::primitives as primitive;
 
 pub unsafe fn list_const(l: &PgList, idx: i32) -> (Datum, bool) {
-    let node = unsafe { node_view(list_nth(Some(l), idx).cast::<sift_abi::PgNode>().as_ref(), false) };
+    let node = unsafe { node_view(list_nth(Some(l), idx).as_ptr().cast::<sift_abi::PgNode>().as_ref(), false) };
     (node.value as Datum, node.is_null)
 }
 
 pub unsafe fn list_str<'a>(l: &'a PgList, idx: i32) -> &'a [u8] {
-    let text = unsafe { primitive::StrVal::new(list_nth(Some(l), idx).cast()).query().arg0.cast::<c_char>() };
+    let text = unsafe { primitive::StrVal::new(list_nth(Some(l), idx).as_ptr().cast()).query().arg0.cast::<c_char>() };
     unsafe { sift_pg_base::cstr::cstr_bytes(text) }
 }
 
 pub unsafe fn list_int_pair(l: &PgList, idx: i32) -> (i32, i32) {
     unsafe {
-        let pair = list_nth(Some(l), idx);
+        let pair = list_nth(Some(l), idx).as_ptr();
         if node_view(pair.cast::<sift_abi::PgNode>().as_ref(), false).kind != 8 {
             return (
                 pg_list_nth_int(pair.cast::<PgList>().as_ref(), 0),
                 pg_list_nth_int(pair.cast::<PgList>().as_ref(), 1),
             );
         }
-        let integer = |i| primitive::IntVal::new(list_nth(pair.cast::<sift_abi::PgList>().as_ref(), i).cast());
+        let integer = |i| primitive::IntVal::new(list_nth(pair.cast::<sift_abi::PgList>().as_ref(), i).as_ptr().cast());
         let first = integer(0).query().index0;
         let mut second = integer(1);
         let status = second.invoke(None);
@@ -109,12 +110,12 @@ pub unsafe fn list_int_pair(l: &PgList, idx: i32) -> (i32, i32) {
 pub unsafe fn const_lists_equal(l: &PgList, i: i32, j: i32) -> Result<bool, SiftError> {
     use sift_pg_base::pg::{borrow::PgListRef, exprs};
     // SAFETY: the caller passes a list of lists of constants.
-    let values = |n| unsafe { PgListRef::<sift_pg_sys::pg::Node>::from_raw(list_nth(Some(l), n).cast()) };
+    let values = |n| unsafe { PgListRef::<sift_pg_sys::pg::Node>::from_raw(list_nth(Some(l), n).as_ptr().cast()) };
     exprs::same_values(values(i), values(j))
 }
 
 pub unsafe fn tlist_varattno(tlist: &PgList, idx: i32) -> i32 {
-    let expr = unsafe { *list_nth(Some(tlist), idx).cast::<*mut c_void>().add(1) };
+    let expr = unsafe { *list_nth(Some(tlist), idx).as_ptr().cast::<*mut c_void>().add(1) };
     unsafe { node_view(expr.cast::<sift_abi::PgNode>().as_ref(), false).attno }
 }
 
@@ -140,7 +141,7 @@ impl CssMeta<'_> {
             return None;
         }
         let list = self.ps_list?;
-        let child = unsafe { list_nth(Some(list), idx) };
+        let child = unsafe { list_nth(Some(list), idx).as_ptr() };
         unsafe { child.cast::<PlanState>().as_mut() }
     }
 
@@ -149,7 +150,7 @@ impl CssMeta<'_> {
             .expr_list
             .filter(|_| (0..self.nexprs).contains(&idx))
             .ok_or_else(|| SiftError::invariant("missing scope expression"))?;
-        let node = unsafe { list_nth(Some(list), idx) };
+        let node = unsafe { list_nth(Some(list), idx).as_ptr() };
         let expr = unsafe { node.cast::<sift_abi::PgNode>().as_ref() }
             .ok_or_else(|| SiftError::invariant("missing scope expression node"))?;
         unsafe { init_and_eval_expr(self.ps.as_mut(), expr, self.ec) }
@@ -358,10 +359,10 @@ pub unsafe fn tz_is_utc() -> bool {
 
 pub unsafe fn list_first_int(l: &PgList, idx: i32) -> i32 {
     unsafe {
-        let pair = list_nth(Some(l), idx);
+        let pair = list_nth(Some(l), idx).as_ptr();
         if node_view(pair.cast::<sift_abi::PgNode>().as_ref(), false).kind != 8 {
             return pg_list_nth_int(pair.cast::<PgList>().as_ref(), 0);
         }
-        primitive::IntVal::new(list_nth(pair.cast::<sift_abi::PgList>().as_ref(), 0).cast()).query().index0
+        primitive::IntVal::new(list_nth(pair.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr().cast()).query().index0
     }
 }

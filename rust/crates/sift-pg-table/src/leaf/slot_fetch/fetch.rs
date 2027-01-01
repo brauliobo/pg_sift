@@ -74,7 +74,7 @@ fn ft_new<'a>(
     held: bool,
 ) -> Result<PgRef<'a, F2FetchShell>, SiftError> {
     let (rel_p, par_p) = (rel.as_ptr(), ptr::from_ref(par).cast_mut());
-    let store = store_open_impl(rel)?;
+    let store = store_open_impl(rel)?.as_ptr();
     let natts = crate::leaf::aux::rel_natts(rel)?.max(1) as usize;
     let rowcx = crate::leaf::alloc_mcxt(par, c"sift f2 fetch row")?;
     let rs = Box::into_raw(Box::new(FetchStateRs {
@@ -387,7 +387,7 @@ unsafe extern "C" fn ft_tx_sub(ev: c_int, _m: u32, _p: u32, _a: *mut c_void) {
 pub unsafe fn ft_flush_host_pending_try(rel: &sift_abi::HostRel, any: &mut bool) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = sift_stage_peek(rel);
-        let hp = if s.is_null() { 0 } else { (*s).host_pending };
+        let hp = s.map_or(0, |stage| stage.host_pending);
         *any = hp > 0;
         sift_r3_stage_flush_host_pending(rel)
     }
@@ -484,14 +484,14 @@ pub(crate) unsafe fn ft_index_finish_try(
     Ok(())
 }
 pub(crate) unsafe fn ft_fetch_order_try(rel: &HostRel, tid: u64) -> Result<u64, SiftError> {
-    let store = store_open_impl(rel)?;
+    let store = store_open_impl(rel)?.as_ptr();
     Ok(unsafe { sift_f2_locate_order(rel, &*store, tid) })
 }
 pub(crate) unsafe fn with_tx_fetch<T>(
     rel: &sift_abi::HostRel,
     run: impl FnOnce(&mut FetchStateRs) -> Result<T, SiftError>,
 ) -> Result<T, SiftError> {
-    let store = store_open_impl(rel)?;
+    let store = store_open_impl(rel)?.as_ptr();
     let v = unsafe { sift_vis_f2_manifest_now(rel.as_ptr()) };
     let rid = crate::leaf::rel_id(rel);
     let kept = FT_TX.with(|cell| {

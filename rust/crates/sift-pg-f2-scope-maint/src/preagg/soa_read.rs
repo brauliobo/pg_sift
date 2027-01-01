@@ -7,6 +7,7 @@ use sift_f2_preagg::soa::pack::{SIFT_SOA_SLICE_BLOCKS, SIFT_SOA_SLICE_ROW, SIFT_
 use sift_f2_preagg::soa_read::{
     PreaggSoaGran, soa_gran_lead_keys, soa_gran_unpack_projected_into, soa_gran_unpack_projected_into_soa,
 };
+use sift_pg_base::pg::mem::alloc_typed;
 thread_local! {
     static SOA_SCRATCH: RefCell<PreaggSoaGran> = RefCell::new(PreaggSoaGran::default());
 }
@@ -14,7 +15,7 @@ thread_local! {
 use super::{F2C_PV_SOA_GET_MEAS_HEAD, F2C_PV_SOA_UNPACK_BINS, F2C_PV_SOA_UNPACK_FACT, f2c_phase_visit};
 #[cfg(feature = "testing")]
 use super::{sift_preagg_read_stats, sift_preagg_refresh_stats};
-use crate::host::{host_alloc_bytes, host_free_ptr, part_buf_reserve, read_spec_to_rust};
+use crate::host::{host_free_ptr, part_buf_reserve, read_spec_to_rust};
 use crate::shared::{SiftPartBuf, SiftPreaggCubeDesc, SiftPreaggMeasure, SiftPreaggReadSpec};
 pub use sift_pg_f2_storage::host::SiftPreaggSoaGran;
 const _: () = assert!(size_of::<SiftPreaggSoaGran>() == 432);
@@ -27,13 +28,11 @@ pub(crate) fn host_alloc_copy<T: Copy>(src: &[T]) -> *mut T {
         if src.is_empty() {
             return ptr::null_mut();
         }
-        let bytes = src.len().saturating_mul(size_of::<T>());
-        let dst = host_alloc_bytes(bytes, false);
-        if dst.is_null() {
+        let Ok(dst) = alloc_typed::<T>(src.len(), false) else {
             return ptr::null_mut();
-        }
-        sift_pg_base::guard::copy_opt(src.as_ptr().cast::<u8>(), dst, bytes);
-        dst.cast::<T>()
+        };
+        sift_pg_base::guard::copy_opt(src.as_ptr(), dst, src.len());
+        dst
     }
 }
 pub(crate) unsafe fn sift_preagg_soa_gran_inspect(
@@ -251,7 +250,7 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
         if !want_soa {
             let mut raw_ptr: *mut u8 = ptr::null_mut();
             let Ok(res) = soa_gran_unpack_projected_into(c_cd, bytes, r_spec.as_ref(), |total_bytes| {
-                let p = host_alloc_bytes(total_bytes, false);
+                let p = alloc_typed::<u8>(total_bytes, false).ok()?;
                 if p.is_null() {
                     return None;
                 }
@@ -336,15 +335,15 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
             for m in 0..usize::from(c_cd.nmeasures) {
                 if !soa.meas[m].is_empty() {
                     let n = soa.meas[m].len();
-                    let total = n.saturating_mul(size_of::<SiftPreaggMeasure>());
-                    let dst = host_alloc_bytes(total, false).cast::<SiftPreaggMeasure>();
-                    if !dst.is_null() {
+                    if let Ok(dst) = alloc_typed::<SiftPreaggMeasure>(n, false) {
                         let out_slice = sift_pg_base::guard::opt_slice_mut(dst, n);
                         for (slot, &pm) in out_slice.iter_mut().zip(&soa.meas[m]) {
                             *slot = SiftPreaggMeasure::from(pm);
                         }
+                        out_g.meas[m] = dst;
+                    } else {
+                        out_g.meas[m] = ptr::null_mut();
                     }
-                    out_g.meas[m] = dst;
                 }
             }
             sift_pg_base::guard::write_opt(cells_out, ptr::null_mut());

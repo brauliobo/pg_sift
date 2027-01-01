@@ -249,9 +249,10 @@ pub(crate) fn read_part_deletes<'a>(
     }
     let mut rows: Vec<u16> = granules.iter().map(|granule| granule.nrows).collect();
     let (list, len) = (list.as_ptr().cast(), list.len() as u64);
-    let raw = sift_pdl_pg_read_dv(list, rows.as_mut_ptr().cast(), len, src_gen, header.dv_gen)?.cast_const().cast();
+    let raw: *const sift_pg_f2_storage::storage::l0::delvec::CDv =
+        sift_pdl_pg_read_dv(list, rows.as_mut_ptr().cast(), len, src_gen, header.dv_gen)?.cast_const().cast();
     // SAFETY: `sift_pdl_pg_read_dv` allocates a valid `CDv` in the current memory context.
-    Ok(unsafe { sift_pg_f2_storage::storage::abi::Deletes::from_ptr(raw) })
+    Ok(unsafe { raw.as_ref().map(|dv| sift_pg_f2_storage::storage::abi::Deletes::from_ref(dv)) })
 }
 pub(crate) unsafe fn sift_host_preagg_synopsis_allowed(index: Option<&sift_abi::HostRel>) -> bool {
     pg_call_val(|| {

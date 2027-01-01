@@ -31,8 +31,8 @@ use crate::f2::preagg::pdl::preagg::{
     sift_host_preagg_synopsis_allowed,
 };
 use crate::host::{
-    host_alloc_bytes, sift_col_meta_tail_apply, sift_col_meta_tail_check_hdr, sift_horizon_read_unguard,
-    sift_part_read_section, sift_part_section, sift_stage_has_pending,
+    sift_col_meta_tail_apply, sift_col_meta_tail_check_hdr, sift_horizon_read_unguard, sift_part_read_section,
+    sift_part_section, sift_stage_has_pending,
 };
 use crate::host::{sift_plan_ensure_hydrated, sift_plan_has_l0};
 use crate::kll::sift_kll_merge_wire;
@@ -50,7 +50,9 @@ use sift_f2_derived::record::SIFT_DERIVED_GLOBAL_GEN;
 use sift_f2_preagg::corr_apply::synopsis_cube_wire_size;
 use sift_f2_preagg::spec_parse::{SynopsisMayCarryForwardArgs, synopsis_may_carry_forward};
 use sift_f2_preagg::wire::SIFT_PREAGG_MAX_CUBES;
+use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::guard;
+use sift_pg_base::pg::mem::alloc_typed;
 const SYNOPSIS_SAMPLE_PARTS: usize = 4;
 use crate::f2::consts::SIFT_PAG_WIRE_SOA;
 const SIFT_PREAGG_SYNOPSIS_MAGIC: u32 = 1_346_589_529;
@@ -149,7 +151,7 @@ pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
             if u64::from(cd.cells_off) + u64::from(span[1]) > pp.sec_len {
                 continue;
             }
-            let wire = host_alloc_bytes(wlen as usize, false);
+            let wire = callback_result(alloc_typed::<u8>(wlen as usize, false));
             sift_part_read_section_bytes(
                 index,
                 pp.part,
@@ -491,12 +493,10 @@ pub unsafe extern "C" fn sift_preagg_cost_synopsis_decode(
         let m = &*meta.cast::<super::abi::CColMetaPageData>();
         let mut hdr: SiftPreaggCostSynopsisHdrC = sift_pg_base::zero::FromZeros::new_zeroed();
         if !sift_col_meta_tail_check_hdr(
-            core::ptr::from_ref(m).cast(),
+            &*meta.cast(),
             SIFT_F24_PLANNER_COST_SYNOPSIS,
-            tail.cast(),
-            tail_len,
-            size_of::<SiftPreaggCostSynopsisHdrC>(),
-            (&raw mut hdr).cast(),
+            sift_pg_base::guard::opt_slice(tail.cast(), tail_len),
+            &mut hdr,
         ) || hdr.magic != SIFT_PREAGG_SYNOPSIS_MAGIC
             || usize::from(hdr.ncubes) > SIFT_PREAGG_MAX_CUBES
         {
@@ -642,7 +642,7 @@ unsafe fn fold_quantile(
             sift_plan_ensure_hydrated(base.rel, (&raw mut plan).cast(), cx);
             if sift_plan_has_l0(
                 &*base.rel,
-                (&raw mut plan).cast(),
+                &mut *(&raw mut plan).cast(),
                 <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx),
             ) {
                 break 'done;

@@ -196,8 +196,9 @@ impl WriteHost for PgCompact<'_> {
         let mut merged_spec = dicts.spec(spec);
         if (0..inputs.len()).any(|i| inputs.remap(i).is_some_and(|r| r.incomplete)) {
             // SAFETY: the relation is open.
-            merged_spec.col_ids =
-                pg_try(|| unsafe { sift_f2_unnamed_path_ids(sift_f2_store_open(rel.as_ptr())) })?.cast();
+            merged_spec.col_ids = unsafe {
+                sift_f2_unnamed_path_ids(&*crate::storage::store::store_open_impl(rel)?.as_ptr())?.into_raw().cast()
+            };
         }
         // SAFETY: the current context lives as long as the compaction, and the new one until `end_sink`.
         let contexts = unsafe {

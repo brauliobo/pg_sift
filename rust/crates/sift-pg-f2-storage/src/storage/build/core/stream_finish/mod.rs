@@ -15,8 +15,7 @@ use crate::f2::storage::build::core::{
 use crate::f2::storage::build::stream::{
     sift_r3_saux_meta_minor, sift_r3_stream_point_finish, sift_r3_stream_skip_finish,
 };
-use crate::f2::storage::common::pg_mcxt_delete;
-use crate::f2::storage::common::{host_realloc, maxalign_u64, scope_alloc, scope_alloc_huge, scope_free};
+use crate::f2::storage::common::{maxalign_u64, scope_alloc, scope_alloc_huge};
 use crate::f2::storage::granule::enc::sb_init;
 use crate::f2::storage::granule::part::write_abi::{
     CPartIn, CSecInput, CTidIndexEntry, CZone, SEC_AGG_TOTALS, SEC_COL_STATS, SEC_DERIVED_LIST, SEC_DICTS,
@@ -37,8 +36,11 @@ use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, page_set_used};
 use sift_host::SiftError;
 impl StreamWriter<'_> {
     unsafe fn end_run(&mut self) -> Result<(), SiftError> {
-        if let Some(run) = self.bulk_run {
-            unsafe { bulk::bulk_run_end_inner(run.as_ptr())? };
+        if let Some(mut run) = self.bulk_run {
+            unsafe {
+                bulk::bulk_run_end_inner(run.as_mut())?;
+                drop(sift_pg_base::pg::PgBox::from_raw(run.as_ptr()));
+            }
             self.bulk_run = None;
         }
         Ok(())
@@ -81,17 +83,25 @@ unsafe fn stream_emit_page_impl(
                 let new_cap = (w.ext_cap * 2).max(16);
                 let bytes = (new_cap as usize) * core::mem::size_of::<CExtent>();
                 let p = if !w.extents.is_null() {
-                    host_realloc(w.extents.cast(), bytes)?.cast::<CExtent>()
+                    sift_pg_base::pg::grow_typed(w.extents, new_cap as usize)?
                 } else {
-                    scope_alloc(bytes, false)?.cast::<CExtent>()
+                    scope_alloc(bytes, false)?.leak().as_mut_ptr().cast::<CExtent>()
                 };
                 w.extents = p;
                 w.ext_cap = new_cap;
             }
-            let mut run = ptr::null_mut();
+            let mut run = None;
             let rel = w.rel;
-            sift_pg_base::pg::guard(|| bulk::sift_fsm_alloc_bulk_extent(&*rel, want, &mut w.cur_ext, Some(&mut run)))?;
-            w.bulk_run = ptr::NonNull::new(run);
+            sift_pg_base::pg::guard(|| {
+                bulk::sift_fsm_alloc_bulk_extent(
+                    &*sift_pg_base::pg::mcxt_current(),
+                    &*rel,
+                    want,
+                    &mut w.cur_ext,
+                    Some(&mut run),
+                )
+            })?;
+            w.bulk_run = run.map(|run| ptr::NonNull::from(run.leak()));
             w.cur_ext_blk = 0;
             let idx = w.nextents as usize;
             *w.extents.add(idx) = w.cur_ext;
@@ -173,7 +183,17 @@ unsafe fn stream_pad8(w: &mut StreamWriter<'_>, finishing: bool, tail_pages: u64
 }
 unsafe fn grow_huge(p: *mut c_void, old: usize, new: usize) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let q = if !p.is_null() { sift_f2d_repalloc_huge(p, new)? } else { scope_alloc_huge(new)? };
+        let q = if !p.is_null() {
+            sift_f2d_repalloc_huge(
+                sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(p.cast(), old))
+                    .ok_or_else(crate::storage::common::oom_err)?,
+                new,
+            )?
+            .into_raw()
+            .cast::<core::ffi::c_void>()
+        } else {
+            scope_alloc_huge(new)?.leak().as_mut_ptr().cast::<core::ffi::c_void>()
+        };
         if new > old {
             sift_pg_base::guard::opt_slice_mut(q.cast::<u8>().add(old), new - old).fill(0);
         }
@@ -206,7 +226,7 @@ pub(crate) unsafe fn ensure_gran_arrays_impl(w: &mut StreamWriter<'_>, g: u32) -
 unsafe fn zones_by_column(w: &mut StreamWriter<'_>, nc: usize) -> Result<*mut CZone, SiftError> {
     unsafe {
         let ng = w.ngranules as usize;
-        let out = scope_alloc_huge(nc * ng * core::mem::size_of::<CZone>())?.cast::<CZone>();
+        let out = scope_alloc_huge(nc * ng * core::mem::size_of::<CZone>())?.leak().as_mut_ptr().cast::<CZone>();
         let src = w.zones;
         for g in 0..ng {
             for c in 0..nc {

@@ -141,9 +141,10 @@ pub(super) unsafe fn dist_read_one_rs(
     cap: u32,
 ) -> Result<u32, sift_host::SiftError> {
     unsafe {
+        let p;
         let bytes = if (*rref).len > 0 {
-            let p = distinct_values(gran, &*rref)?;
-            p.cast_const()
+            p = distinct_values(gran, &*rref)?;
+            p.as_ptr()
         } else {
             ptr::null()
         };

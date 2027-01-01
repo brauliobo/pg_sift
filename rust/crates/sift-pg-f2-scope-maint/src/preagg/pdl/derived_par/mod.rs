@@ -9,10 +9,11 @@ use crate::preagg::lookup::orch::sift_derived_list_view_end;
 use crate::preagg::lookup::rdep::sift_derived_list_view_pack_size;
 use crate::preagg::pdl::derived_am::{call_ops_prepare, derived_ops_rs};
 use crate::preagg::pdl::*;
-use crate::shared::{CPlanSnapshot, LookupView};
+use crate::shared::CPlanSnapshot;
 use core::mem::size_of;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_derived::parallel::{BuildSpec, SourceShape, build_bytes, build_shape, dirty_layout, dirty_record_cap};
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_f2_storage::storage::derived::split::DirtyRange;
 mod parallel;
@@ -64,7 +65,7 @@ unsafe fn build_as_worker(
     let config = shared.config();
     // SAFETY: as for `derived_build_worker`.
     unsafe {
-        let cx = (*build).guard.context();
+        let cx = (*build).guard.context().as_ptr();
         if config.view_bytes > 0 {
             (*build).lookup_view = Some(shared.open_view(&*worker.snapshot, sift_pg_base::pg::context(cx))?);
         }
@@ -89,7 +90,7 @@ unsafe fn build_as_worker(
             let participant = Participant::new(env, shared, true);
             participant.run().map(|()| participant)
         });
-        let view = LookupView::raw((*build).lookup_view.take());
+        let view = (*build).lookup_view.take().map(|v| v.handle).as_ptr();
         pg_try_call(|| sift_derived_list_view_end(view))?;
         built?.finish_worker()
     }
@@ -136,7 +137,7 @@ impl Run<'_> {
         unsafe {
             let view = (*env.build).lookup_view;
             let snapshot = match view {
-                Some(view) => view.snapshot(),
+                Some(view) => view.snapshot().as_ptr(),
                 None if self.refresh => sift_pdl_pg_active_snapshot_set()?.cast(),
                 None => ptr::null_mut(),
             };
@@ -145,7 +146,7 @@ impl Run<'_> {
             self.config = BuildConfig {
                 base: rel_oid((*env.base).rel),
                 refresh_heap: if self.refresh { heap } else { 0 },
-                view_bytes: sift_derived_list_view_pack_size(LookupView::raw(view).as_ref()),
+                view_bytes: sift_derived_list_view_pack_size(view.map(|v| v.handle).as_ptr().as_ref()),
                 budget: budget as u64,
                 nparts: self.parts.len() as u32,
                 ndirty: self.dirty.len() as u32,
@@ -216,7 +217,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
             sift_pdl_workers(info.map_or(::core::ptr::null(), |r| r.as_ptr().cast_const()))
         };
         let view = (*env.build).lookup_view;
-        if sift_pg_sys::pg::IsInParallelMode() || view.is_some_and(|view| view.snapshot().is_null()) {
+        if sift_pg_sys::pg::IsInParallelMode() || view.is_some_and(|view| view.snapshot().is_none()) {
             return Ok(false);
         }
         let preagg = derived_ops_rs(env.index.cast::<sift_abi::HostRel>().as_ref())?.kind == PDL_AM_PREAGG;

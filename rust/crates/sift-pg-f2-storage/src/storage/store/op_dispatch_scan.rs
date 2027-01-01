@@ -1,14 +1,11 @@
 use super::op_dispatch::{CSiftPendDelIndex, sift_f2st_phase_visit};
-use super::types::{
-    CSiftScopeRouter, PG_INVALID_BLOCK, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED, pg_alloc0,
-};
+use super::types::{CSiftScopeRouter, PG_INVALID_BLOCK, SIFT_PARTENTRY_HAS_COL_DELTA, SIFT_PARTENTRY_TAIL_BACKED};
 use super::types_scan::{
-    CSiftColDeltaGranMap, CSiftF2GranuleBuf, CSiftPartRead, CSiftStorePart, CSiftStoreScan, CSiftStoreScanOpts,
-    CSiftTblVis, CSiftTidBridge,
+    CSiftF2GranuleBuf, CSiftPartRead, CSiftStorePart, CSiftStoreScan, CSiftStoreScanOpts, CSiftTblVis, CSiftTidBridge,
 };
 use crate::f2::storage::abi::base::CColPred;
 use crate::f2::storage::abi::structs::{
-    CColView, CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPart, CSiftPartTailView,
+    CSiftColSchema, CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPart, CSiftPartTailView,
     CSiftPartitionEntry,
 };
 use crate::f2::storage::build::scan::types::CSiftF2Spans;
@@ -26,7 +23,7 @@ pub(crate) use sift_f2_wire::store_op_dispatch_scan_records::CParPartRefFull;
 use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::CSiftScanRowMask;
 use sift_pg_base::pg::McxtRef;
-use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 const _: () = assert!(size_of::<CParPartRefFull>() == 456);
 use crate::f2::storage::root::stor::gbuf::sift_f2_gbuf_open_sliced;
 pub use crate::pg::externs::list_free;
@@ -71,24 +68,24 @@ pub(super) unsafe fn visible_granule(
     let mask = dst.try_into().map_err(|_| SiftError::invariant("invalid granule mask length"))?;
     unsafe { crate::host::sift_tbl_f2_vis_granule(vis, buffer, None, mask).map(|_| ()) }
 }
-pub(super) unsafe fn pending_index(
-    rel: &HostRel,
+pub(super) unsafe fn pending_index<'a>(
+    rel: &'a HostRel,
     snapshot: &HostSnap,
     staged: Option<&CSiftPendDelIndex>,
     part_id: u64,
     head: u64,
     table: bool,
-) -> Result<*mut sift_abi::HostPendingIndex, SiftError> {
+) -> Result<Option<PgRef<'a, sift_abi::HostPendingIndex>>, SiftError> {
     let (rel, snapshot, staged) =
         (rel.as_ptr(), snapshot.as_ptr(), staged.map_or(ptr::null_mut(), |p| ptr::from_ref(p).cast_mut().cast()));
     unsafe {
         pg_try(move || {
-            if table {
+            PgRef::from_raw(if table {
                 crate::host::sift_tbl_f2_pending_index_head(rel, part_id, head as u32, snapshot).cast()
             } else {
                 crate::f2::storage::root::entry::sift_f2_pending_index_head(rel, part_id, head as u32, snapshot, staged)
                     .cast()
-            }
+            })
         })
     }
 }
@@ -105,8 +102,12 @@ pub(super) unsafe fn release_pending(
         })
     }
 }
-pub(super) unsafe fn staged_index(tids: &[u64]) -> Result<*mut sift_abi::HostPendingIndex, SiftError> {
-    unsafe { pg_try(move || crate::f2::storage::root::entry::sift_f2_staged_index(tids)) }
+pub(super) unsafe fn staged_index(tids: &[u64]) -> Result<Option<PgRef<'_, sift_abi::HostPendingIndex>>, SiftError> {
+    unsafe {
+        pg_try(move || {
+            crate::f2::storage::root::entry::sift_f2_staged_index(tids).and_then(|index| PgRef::from_raw(index))
+        })
+    }
 }
 pub(super) unsafe fn begin_visibility(rel: &HostRel, snap: &HostSnap, vis: &mut CSiftTblVis) -> Result<(), SiftError> {
     let (snap, vis) = (snap.as_ptr(), ptr::from_mut(vis));
@@ -146,9 +147,11 @@ pub(super) unsafe fn router_wants(
     generation: u64,
     granule: u64,
 ) -> Result<bool, SiftError> {
-    let router = ptr::from_mut(router).cast();
+    let router = ptr::from_mut(router).cast::<crate::storage::cube::scope::SiftScopeRouter>();
     unsafe {
-        pg_try(move || crate::f2::storage::cube::scope::sift_scope_router_wants(router, generation, granule as u32))
+        pg_try(move || {
+            crate::f2::storage::cube::scope::sift_scope_router_wants(router.as_ref(), generation, granule as u32)
+        })
     }
 }
 
@@ -159,7 +162,7 @@ pub(super) unsafe fn take_pin(
     schema: &CSiftColSchema,
     entry: &CSiftPartitionEntry,
     pin: &mut CSiftF2PartPin,
-    replay: unsafe extern "C" fn(*mut c_void, *const c_void, *mut CSiftF2PartPin, u32),
+
     granule: u64,
     eligible: bool,
     scan_arg: PgRef<'_, super::scan_part::Replay<'_>>,
@@ -176,7 +179,7 @@ pub(super) unsafe fn take_pin(
                 pin,
                 granule as u32,
                 eligible,
-                (replay as *const ()).cast(),
+                (super::scan_part::part_replay_cb as *const ()).cast(),
                 scan_arg.as_ptr().cast(),
             )
         })
@@ -199,15 +202,19 @@ pub(super) unsafe fn pin_predicates(
         })
     }
 }
-pub(super) unsafe fn open_buffer(
+pub(super) unsafe fn open_buffer<'a>(
     rel: &HostRel,
     store: &CSiftF2Store,
     pin: &mut CSiftF2PartPin,
-    cx: McxtRef<'_>,
+    cx: McxtRef<'a>,
     granule: u64,
-) -> Result<*mut CSiftF2GranuleBuf, SiftError> {
+) -> Result<PgRef<'a, CSiftF2GranuleBuf>, SiftError> {
     let (store, pin, cx) = (ptr::from_ref(store).cast_mut(), ptr::from_mut(pin).cast(), cx.as_ptr());
-    unsafe { pg_try(move || sift_f2_gbuf_open_sliced(rel, store, &*pin, granule as u32, cx)).map(|p| p.cast()) }
+    unsafe {
+        let p: *mut CSiftF2GranuleBuf =
+            pg_try(move || sift_f2_gbuf_open_sliced(rel, store, &*pin, granule as u32, cx))?.cast();
+        Ok(PgRef::from_raw(p).ok_or_else(|| sift_host::SiftError::invariant("missing store handle"))?)
+    }
 }
 pub(super) unsafe fn unref_buffer(buffer: PgRef<'_, CSiftF2GranuleBuf>) -> Result<(), SiftError> {
     unsafe {
@@ -223,11 +230,11 @@ pub(super) unsafe fn decode_buffer(buffer: &mut CSiftF2GranuleBuf, phys: c_int, 
         })
     }
 }
-pub(super) unsafe fn begin_delta(
+pub(super) unsafe fn begin_delta<'a>(
     rel: &HostRel,
     vis: &mut CSiftTblVis,
-    cx: McxtRef<'_>,
-) -> Result<*mut c_void, SiftError> {
+    cx: McxtRef<'a>,
+) -> Result<PgRef<'a, sift_abi::handles::SiftColDeltaScan>, SiftError> {
     let mut scan = core::ptr::null_mut();
     unsafe {
         crate::host::sift_rs_col_delta_scan_begin(
@@ -238,7 +245,7 @@ pub(super) unsafe fn begin_delta(
             &mut scan,
         )
     }?;
-    Ok(scan.cast())
+    Ok(unsafe { PgRef::from_raw(scan.cast()).ok_or_else(|| sift_host::SiftError::invariant("missing store handle"))? })
 }
 pub(super) unsafe fn attach_delta(
     delta: &sift_abi::handles::SiftColDeltaScan,
@@ -253,54 +260,20 @@ pub(super) unsafe fn attach_delta(
         )
     }
 }
-pub(super) unsafe fn patch_granule(
-    patch: &CSiftColDeltaGranMap,
-    parents: Option<&[i16]>,
-    attrs: Option<&[i16]>,
-    views: &mut [CColView],
-    cx: McxtRef<'_>,
-    load: Option<crate::manifest::fm_entry::LoadLeavesFn>,
-    nrows: c_int,
-    part: &CSiftStorePart,
-) -> Result<(), SiftError> {
-    let (patch, ncols, views, cx, callback_arg) = (
-        ptr::from_ref(patch),
-        views.len() as c_int,
-        views.as_mut_ptr(),
-        cx.as_ptr(),
-        ptr::from_ref(part).cast_mut().cast(),
-    );
-    unsafe {
-        pg_try(move || {
-            crate::f2::manifest::fm_entry::sift_cdi_patch_granule_att(
-                patch,
-                ncols,
-                parents,
-                attrs,
-                views,
-                ptr::null_mut(),
-                nrows,
-                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx),
-                load,
-                callback_arg,
-            );
-        })
-    }
-}
 pub(super) unsafe fn has_delta(rel: &HostRel, entry: &CSiftPartitionEntry) -> Result<bool, SiftError> {
     let entry = ptr::from_ref(entry).cast();
     unsafe { pg_try(move || part_has_col_delta(rel, &*entry)) }
 }
-pub(super) unsafe fn matching_view(
+pub(super) unsafe fn matching_view<'a>(
     rel: &HostRel,
     store: &CSiftF2Store,
-    ks: &[u8; size_of::<sift_pg_table::types::CF2KeySet>()],
-    cx: McxtRef<'_>,
-) -> Result<*mut c_void, SiftError> {
+    ks: &sift_pg_table::types::CF2KeySet,
+    cx: McxtRef<'a>,
+) -> Result<PgRef<'a, super::types::CPlanSnapshot>, SiftError> {
     const { assert!(core::mem::offset_of!(CSiftStoreScan, ks) % align_of::<sift_pg_table::types::CF2KeySet>() == 0) };
     unsafe {
-        crate::storage::root::scan::slab_view::view_matching_res(rel, store, Some(&*ks.as_ptr().cast()), cx)
-            .map(|view| view.cast_mut().cast())
+        crate::storage::root::scan::slab_view::view_matching_res(rel, store, Some(ks), cx)
+            .map(|view| PgRef::from_non_null(core::ptr::NonNull::from(view).cast()))
     }
 }
 pub(super) unsafe fn init_scan(scan: &mut CSiftStoreScan) -> Result<bool, SiftError> {
@@ -341,7 +314,7 @@ pub(super) unsafe fn init_scan(scan: &mut CSiftStoreScan) -> Result<bool, SiftEr
 pub(super) unsafe fn parallel_entry(
     reference: &CParPartRefFull,
     tail: &mut CSiftPartTailView,
-    delta: *mut c_void,
+    delta: Option<PgRef<'_, sift_table_f2::col_delta_abi::CSiftParCdViewHdr>>,
     entry: &mut CSiftPartitionEntry,
     offset: u64,
 ) -> Result<(), SiftError> {
@@ -358,8 +331,8 @@ pub(super) unsafe fn parallel_entry(
             (*tv).col_delta = ptr::read((&raw const r.col_delta).cast());
             (*tv).tail_backed = tail_backed;
             (*tv).has_col_delta = (r.entry_flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0;
-            if !delta.is_null() {
-                crate::host::sift_par_cdview_attach(delta.cast(), offset as u32, tv.cast());
+            if let Some(delta) = delta {
+                crate::host::sift_par_cdview_attach(delta.as_ptr().cast(), offset as u32, tv.cast());
             }
             let e = entry;
             *e = sift_pg_base::zero::FromZeros::new_zeroed();
@@ -394,39 +367,39 @@ pub(super) unsafe fn row_mask(
     mask: &CSiftScanRowMask,
     generation: u64,
     granule: u64,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<Option<PgRef<'_, u64>>, SiftError> {
     let mask = ptr::from_ref(mask);
     unsafe {
         pg_try(move || {
             let rm = &*mask;
-            (rm.rows)(rm.arg, generation, granule as u32).cast_mut().cast()
+            PgRef::from_raw((rm.rows)(rm.arg, generation, granule as u32).cast())
         })
     }
 }
 pub(super) unsafe fn lookup_index(
     lookup: super::types_scan::PendingLookup,
-) -> Result<*mut sift_abi::HostPendingIndex, SiftError> {
+) -> Result<Option<PgRef<'static, sift_abi::HostPendingIndex>>, SiftError> {
     unsafe {
         sift_f2st_phase_visit(1);
-        let Some(fn_ptr) = lookup.function else { return Ok(ptr::null_mut()) };
-        let px = pg_alloc0(ptr::null_mut(), size_of::<CSiftPendDelIndex>())?.cast::<CSiftPendDelIndex>();
+        let Some(fn_ptr) = lookup.function else { return Ok(None) };
+        let px = sift_pg_base::pg::mem::alloc_typed_in::<CSiftPendDelIndex>(ptr::null_mut(), 1, true)?;
 
         (*px).lookup = Some(fn_ptr);
         (*px).arg = lookup.argument;
         (*px).tid_max = u64::MAX;
         (*px).blk_bloom = u64::MAX;
-        Ok(px.cast())
+        Ok(PgRef::from_raw(px.cast()))
     }
 }
-pub(super) unsafe fn stage_dead(rel: &HostRel, snap: &HostSnap) -> Result<(*mut u64, c_int), SiftError> {
-    let snap = snap.as_ptr();
+pub(super) unsafe fn stage_dead<'a>(
+    rel: &HostRel,
+    snap: &HostSnap,
+    cx: McxtRef<'a>,
+) -> Result<sift_pg_base::pg::PgVec<'a, u64>, SiftError> {
+    use sift_pg_base::pg::OnRelation;
     unsafe {
-        pg_try(move || {
-            let mut count: c_int = 0;
-            super::types::sift_store_count_scan(rel.as_ptr());
-            let dead = crate::f2::storage::l0::ops::stage::api::sift_stage_dead(rel.as_ptr(), snap, &mut count);
-            (dead, count)
-        })
+        pg_try(move || super::types::sift_store_count_scan(rel.as_ptr()))?;
+        crate::storage::l0::ops::stage::sift_r3_stage_dead(rel, Some(snap), cx).on_relation(rel)
     }
 }
 pub(super) unsafe fn release_indexes(
@@ -434,7 +407,7 @@ pub(super) unsafe fn release_indexes(
     staged: Option<&CSiftPendDelIndex>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let items = super::pg::pg_list_ptrs::<c_void>(list)?;
+        let items = super::pg::pg_list_ptrs::<sift_abi::HostPendingIndex>(list);
         if items.is_empty() {
             return Ok(());
         }
@@ -444,7 +417,7 @@ pub(super) unsafe fn release_indexes(
         pg_try(move || {
             for i in 0..n {
                 crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_release(
-                    core::ptr::NonNull::new((*ptrs.add(i)).cast()),
+                    core::ptr::NonNull::new((*ptrs.add(i)).as_ptr().cast()),
                     core::ptr::NonNull::new(staged),
                 );
             }
@@ -481,7 +454,7 @@ pub(super) unsafe fn granule_spans(
     rel: &HostRel,
     part: &CSiftPart,
     format: &CSiftF2Rel,
-    keys: &[u8],
+    keys: &sift_pg_table::types::CF2KeySet,
     plan: &CSiftKeyPlan,
     spans: &mut CSiftF2Spans,
     context: McxtRef<'_>,
@@ -489,7 +462,7 @@ pub(super) unsafe fn granule_spans(
     let (part, format, keys, plan, spans, context) = (
         ptr::from_ref(part).cast_mut(),
         ptr::from_ref(format).cast_mut().cast(),
-        keys.as_ptr().cast_mut().cast(),
+        ptr::from_ref(keys).cast_mut().cast(),
         ptr::from_ref(plan).cast_mut().cast(),
         ptr::from_mut(spans).cast(),
         context.as_ptr(),
@@ -500,17 +473,13 @@ pub(super) unsafe fn granule_spans(
         })
     }
 }
-pub(super) unsafe fn append<T>(
-    list: Option<PgRef<'_, sift_abi::PgList>>,
-    item: Option<PgRef<'_, T>>,
-) -> Result<*mut sift_abi::PgList, SiftError> {
+pub(super) unsafe fn append<'a, T>(
+    list: Option<PgRef<'a, sift_abi::PgList>>,
+    item: Option<PgRef<'a, T>>,
+) -> Result<PgRef<'a, sift_abi::PgList>, SiftError> {
     unsafe {
-        pg_try(move || {
-            super::types::lappend(
-                list.map_or(ptr::null_mut(), PgRef::as_ptr),
-                item.map_or(ptr::null_mut(), PgRef::as_ptr).cast(),
-            )
-        })
+        pg_try(move || PgRef::from_raw(super::types::lappend(list.as_ptr(), item.as_ptr().cast())))?
+            .ok_or_else(|| SiftError::invariant("list append returned no list"))
     }
 }
 pub(super) unsafe fn sort(list: &mut sift_abi::PgList) -> Result<(), SiftError> {

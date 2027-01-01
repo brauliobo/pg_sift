@@ -1,7 +1,6 @@
 use crate::f2::preagg::pdl::preagg::{
     sift_f2c_limit_preagg_dims, sift_f2c_limit_preagg_meas, sift_f2c_limit_preagg_rleaves,
 };
-use crate::host::host_alloc_bytes;
 use crate::shared::SiftPreaggCubeDesc;
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
@@ -10,6 +9,7 @@ use sift_f2_preagg::decl::{DeclLimits, decl_disabled, is_cube_declared, parse_bu
 use sift_f2_preagg::path::{
     ColDef, ColKind, ColSchema, ColStore, ColType, PATH_FLAG_DERIVED, PATH_FLAG_LOSSY, PATH_FLAG_WIDE, bucket_check,
 };
+use sift_pg_base::pg::mem::alloc_typed;
 pub use sift_pg_col::host::types::{SIFT_PREAGG_MAX_RLEAVES, SiftPreaggDecl};
 const C_COLD_LOSSY: u16 = 0x0001;
 const C_COLD_DERIVED: u16 = 0x0020 | 0x0040;
@@ -33,10 +33,9 @@ pub use crate::shared::SiftColSchema;
 pub(crate) fn host_alloc_cstr(s: &str) -> *const c_char {
     let bytes = s.as_bytes();
     unsafe {
-        let dst = host_alloc_bytes(bytes.len() + 1, false);
-        if dst.is_null() {
+        let Ok(dst) = alloc_typed::<u8>(bytes.len() + 1, false) else {
             return ptr::null();
-        }
+        };
         sift_pg_base::guard::write_cstr(dst, bytes.as_ref());
         dst.cast::<c_char>()
     }

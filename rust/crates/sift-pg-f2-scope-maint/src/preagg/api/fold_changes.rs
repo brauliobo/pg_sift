@@ -71,7 +71,7 @@ impl GlobalDeletes {
     unsafe fn keep(build: &mut SiftDerivedBuild<'_>, base: *mut HostRel, part: &DeadPart) -> Result<(), SiftError> {
         // SAFETY: the context of a build lives as long as its state, which has its arrays for itself.
         unsafe {
-            let cx = McxtRef::from_raw(build.guard.context());
+            let cx = McxtRef::from_raw(build.guard.context().as_ptr());
             let mut granules = part.granules.to_vec();
             for dead in &mut granules {
                 dead.rows = CountedArray::copy_in(cx, &dead.rows)?;
@@ -160,7 +160,7 @@ impl<'a> ChangeFold<'a> {
                     granules.as_ptr(),
                     part,
                     changes,
-                    deletes.map_or(ptr::null(), Deletes::as_ptr),
+                    deletes.map_or(ptr::null(), |dv| core::ptr::from_ref(dv.as_raw())),
                     wanted.as_ptr(),
                     spec.att_bloom,
                     spec.input_leaves.as_ref(),
@@ -185,7 +185,7 @@ impl<'a> ChangeFold<'a> {
         let patch = |tag: SiftSectionTag, ngranules, by_granule| {
             // SAFETY: as above, and the corrections are those of the part.
             unsafe {
-                let section = part_section(index, old_part, tag as u16)?.filter(|section| !section.is_empty());
+                let section = part_section(index, &*old_part, tag as u16)?.filter(|section| !section.is_empty());
                 let patched = section.map(|section| {
                     guard(|| {
                         let source = part.part_gen;
@@ -288,10 +288,16 @@ impl<'a> ChangeFold<'a> {
         let (mut dead, mut read_rows) = (Vec::new(), 0);
         for granule in current.iter().map(|dead| dead.granule_id) {
             let desc = &granules[granule as usize];
-            let prior_ptr = prior.map_or(ptr::null(), Deletes::as_ptr).cast();
+            let prior_ptr = prior.map_or(ptr::null(), |dv| core::ptr::from_ref(dv.as_raw())).cast();
             // SAFETY: as above.
             let new = unsafe {
-                sift_preagg_dv_granule_newly_dead(prior_ptr, granule, deletes.as_ptr().cast(), granule, desc.nrows)
+                sift_preagg_dv_granule_newly_dead(
+                    prior_ptr,
+                    granule,
+                    core::ptr::from_ref(deletes.as_raw()).cast(),
+                    granule,
+                    desc.nrows,
+                )
             };
             let Some((mut rows, mut count)) = new else {
                 return Ok(None);

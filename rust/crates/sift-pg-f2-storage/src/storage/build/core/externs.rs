@@ -25,8 +25,11 @@ pub(crate) unsafe fn bs_allocset_create(
     name: *const c_char,
 ) -> Result<*mut HostMemCtx, SiftError> {
     unsafe {
-        crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent.as_ref(), crate::storage::root::required_cstr(name)?)
-            .map(sift_pg_base::pg::PgMemCtx::into_raw)
+        crate::f2::storage::abi::base::sift_f2d_mcxt_create(
+            parent.as_ref(),
+            crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(name))?,
+        )
+        .map(sift_pg_base::pg::PgMemCtx::into_raw)
     }
 }
 
@@ -73,7 +76,9 @@ pub unsafe fn sift_r3_bs_release_one_part_quiet(rel: &sift_abi::HostRel, part_id
         else {
             return;
         };
-        let Ok(open) = crate::f2::storage::part::base::api::open_part(ptr::from_mut(&mut *part)) else {
+        let Ok(open) = sift_pg_col::host::types::OpenPart::borrow(ptr::from_mut(&mut *part))
+            .map(crate::storage::abi::PartViewRef::from)
+        else {
             return;
         };
         let blocks = open.blocks();

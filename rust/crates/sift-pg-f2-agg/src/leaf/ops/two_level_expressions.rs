@@ -11,6 +11,7 @@ use sift_pg_agg_exec::compat::execution_kernels::group_abi::CSiftMemTracker;
 use sift_pg_agg_exec::shared::sys::crt_expr_eval::CSiftAggPgExpr;
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListPart;
 use sift_pg_f2_storage::host::GranuleOffer;
@@ -237,10 +238,10 @@ pub(crate) unsafe fn sift_f2pg_two_validation_open(
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx) };
     let mut dc = leaf::custom_scan::DerivedCacheOpen::new(
         index.cast(),
-        o.rel().cast(),
-        o.schema_ptr::<c_void>().cast_mut().cast(),
+        o.record().rel.cast(),
+        o.record().schema.cast::<c_void>().cast_mut().cast(),
         list_opt.cast(),
-        o.snap().cast(),
+        o.record().snap.cast(),
         cx.cast(),
         mem.cast(),
     );
@@ -314,7 +315,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_prep(
     let ps = two_exec_ps(ispec);
     if is_jx {
         let ext = unsafe { &*ispec.ext };
-        let expr = unsafe { pg_list_nth(ext.jexpr.cast::<sift_abi::PgList>().as_ref(), idx) };
+        let expr = unsafe { pg_list_nth(ext.jexpr.cast::<sift_abi::PgList>().as_ref(), idx).as_ptr() };
         let mut ex = leaf::custom_scan::AggPgexprExec::new(expr.cast());
         pg_try(|eb| unsafe { ex.call(eb) })?;
         *ne = ex.flag0;
@@ -374,7 +375,7 @@ pub(crate) unsafe fn sift_f2pg_two_jexpr_finish(
     let pin_m = pin.cast_mut();
     if is_jx {
         let ext = unsafe { &*ispec.ext };
-        let expr = unsafe { pg_list_nth(ext.jexpr.cast::<sift_abi::PgList>().as_ref(), idx) };
+        let expr = unsafe { pg_list_nth(ext.jexpr.cast::<sift_abi::PgList>().as_ref(), idx).as_ptr() };
         let two_ext = unsafe { &*cr.ext };
         let iu = idx as usize;
         let cached = if ne { unsafe { opt_slice(two_ext.jexpr_cache, iu + 1)[iu] } } else { ptr::null_mut() };

@@ -1,5 +1,8 @@
 use crate::f2::storage::abi::base::{CRelFileLocator, SIFT_PAGE_PAYLOAD};
-use crate::f2::storage::store::types::pg_alloc;
+use crate::storage::abi::structs::CSiftPartitionEntry;
+use core::mem::MaybeUninit;
+use sift_pg_base::pg::{McxtOps, McxtRef, PgSlice};
+
 use crate::manifest::page::Page;
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
@@ -60,20 +63,17 @@ impl MetaPlanSlot {
             }
         }
     }
-    unsafe fn copy_inline(&self, entries: *mut *mut c_void, n: *mut c_int) -> Result<(), sift_host::SiftError> {
-        unsafe {
-            if !entries.is_null() {
-                *entries = if self.inline_ents.is_empty() {
-                    ptr::null_mut()
-                } else {
-                    let buf = pg_alloc(ptr::null_mut(), self.inline_ents.len())?;
-                    sift_pg_base::guard::write_slice(buf, &self.inline_ents);
-                    buf.cast()
-                };
-            }
-            sift_pg_base::guard::write_opt(n, (self.inline_ents.len() / SIFT_PARTENTRY_SIZE) as c_int);
-            Ok(())
+    fn copy_inline<'a>(
+        &self,
+        cx: Option<McxtRef<'a>>,
+    ) -> Result<Option<PgSlice<'a, CSiftPartitionEntry>>, sift_host::SiftError> {
+        let Some(cx) = cx else { return Ok(None) };
+        if self.inline_ents.is_empty() {
+            return Ok(None);
         }
+        let mut entries = cx.zeroed_slice::<CSiftPartitionEntry>(self.inline_ents.len() / SIFT_PARTENTRY_SIZE)?;
+        unsafe { sift_pg_base::guard::write_slice(entries.as_mut_ptr().cast::<u8>(), &self.inline_ents) };
+        Ok(Some(entries))
     }
 }
 struct MetaPlanCache {
@@ -129,36 +129,35 @@ pub(crate) fn sift_col_meta_plan_put_page(loc: CRelFileLocator, page: &Page) {
     });
 }
 
-fn with_meta_plan_slot(loc: CRelFileLocator, skip_struct_read: bool, f: impl FnOnce(&MetaPlanSlot) -> bool) -> bool {
+fn with_meta_plan_slot<T>(
+    loc: CRelFileLocator,
+    skip_struct_read: bool,
+    f: impl FnOnce(&MetaPlanSlot) -> Option<T>,
+) -> Option<T> {
     if META_PLAN_DEPTH.with(Cell::get) <= 0 || (skip_struct_read && sift_struct_read_active()) {
-        return false;
+        return None;
     }
-    META_PLAN.with(|cell| cell.borrow().find(loc).is_some_and(f))
+    META_PLAN.with(|cell| cell.borrow().find(loc).and_then(f))
 }
 pub(crate) fn sift_col_meta_plan_get_meta(loc: CRelFileLocator, out: &mut SiftColMetaPageData) -> bool {
     with_meta_plan_slot(loc, true, |slot| {
-        let Some(meta) = &slot.meta else { return false };
-        out.clone_from(meta);
-        true
+        out.clone_from(slot.meta.as_ref()?);
+        Some(())
     })
+    .is_some()
 }
-pub(crate) unsafe fn sift_col_meta_plan_get_inline(
+pub(crate) fn sift_col_meta_plan_get_inline<'a>(
     loc: CRelFileLocator,
-    out: &mut SiftColMetaPageData,
-    inline_entries: *mut *mut c_void,
-    n: *mut c_int,
-) -> Result<bool, sift_host::SiftError> {
-    let mut copied = Ok(());
-    let hit = with_meta_plan_slot(loc, true, |slot| {
-        let Some(meta) = &slot.meta else { return false };
+    cx: McxtRef<'a>,
+) -> Result<Option<(SiftColMetaPageData, Option<PgSlice<'a, CSiftPartitionEntry>>)>, sift_host::SiftError> {
+    with_meta_plan_slot(loc, true, |slot| {
         if !slot.has_inline {
-            return false;
+            return None;
         }
-        copied = unsafe { slot.copy_inline(inline_entries, n) };
-        out.clone_from(meta);
-        true
-    });
-    copied.map(|()| hit)
+        let meta = slot.meta.as_ref()?;
+        Some(slot.copy_inline(Some(cx)).map(|entries| (meta.clone(), entries)))
+    })
+    .transpose()
 }
 pub(crate) fn sift_meta_plan_epoch() -> u64 {
     META_PLAN.with(|cell| cell.borrow().epoch)
@@ -213,22 +212,10 @@ pub unsafe extern "C" fn sift_col_meta_plan_cache_invalidate(locator: *const CRe
         crate::f2::storage::root::cache::invalidate_meta_memo(unsafe { *locator });
     }
 }
-pub unsafe fn sift_col_meta_plan_cache_peek(locator: *const CRelFileLocator, out: *mut CMetaPeek) -> bool {
-    let Some(&loc) = (unsafe { locator.as_ref() }) else { return false };
-    if out.is_null() {
-        return false;
-    }
-    with_meta_plan_slot(loc, false, |slot| {
-        let Some(peek) = slot.peek else { return false };
-        unsafe { out.write(peek) };
-        true
-    })
+pub fn sift_col_meta_plan_cache_peek(loc: CRelFileLocator) -> Option<CMetaPeek> {
+    with_meta_plan_slot(loc, false, |slot| slot.peek)
 }
-pub unsafe fn sift_col_meta_plan_cache_put_peek(locator: *const CRelFileLocator, peek: CMetaPeek) {
-    if locator.is_null() {
-        return;
-    }
-    let loc = unsafe { *locator };
+pub fn sift_col_meta_plan_cache_put_peek(loc: CRelFileLocator, peek: CMetaPeek) {
     META_PLAN.with(|cell| {
         let mut cache = cell.borrow_mut();
         if cache.depth <= 0 {
@@ -248,7 +235,13 @@ pub unsafe extern "C" fn sift_col_meta_read_tail_inline(
 ) -> SiftColMetaPageData {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, SiftColMetaPageData::default(), |out| {
-            sift_rs_col_meta_read_tail_inline(&*rel, inline_entries.cast(), n, tail_buf, tail_cap, tail_len_out, out)
+            let cx = (!inline_entries.is_null() && !n.is_null()).then(|| &*sift_pg_base::pg::mcxt_current());
+            let tail = sift_pg_base::guard::opt_slice_mut(tail_buf.cast(), tail_cap);
+            let (entries, copied) = sift_rs_col_meta_read_tail_inline(&*rel, cx, tail, out)?;
+            sift_pg_base::guard::write_opt(n, entries.as_ref().map_or(0, |e| e.len() as c_int));
+            sift_pg_base::guard::write_opt(inline_entries, entries.map_or(ptr::null_mut(), |e| e.into_raw().cast()));
+            sift_pg_base::guard::write_opt(tail_len_out, copied);
+            Ok(())
         })
     }
 }
@@ -260,50 +253,25 @@ pub unsafe extern "C" fn sift_col_meta_read_tail(
 ) -> SiftColMetaPageData {
     unsafe { sift_col_meta_read_tail_inline(rel, ptr::null_mut(), ptr::null_mut(), tail_buf, tail_cap, tail_len_out) }
 }
-pub unsafe fn sift_rs_col_meta_read_tail_inline(
+pub(crate) fn sift_rs_col_meta_read_tail_inline<'a>(
     rel: &HostRel,
-    inline_entries: *mut *mut c_void,
-    n: *mut c_int,
-    tail_buf: *mut u8,
-    tail_cap: usize,
-    tail_len_out: *mut usize,
+    cx: Option<McxtRef<'a>>,
+    tail: &mut [MaybeUninit<u8>],
     meta_out: &mut SiftColMetaPageData,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::write_opt(inline_entries, ptr::null_mut());
-        sift_pg_base::guard::write_opt(n, 0);
-        sift_pg_base::guard::write_opt(tail_len_out, 0);
-        let mut copied = Ok(());
-        let hit = with_meta_plan_slot(rel.locator(), true, |slot| {
-            let Some(meta) = &slot.meta else { return false };
-            if (!tail_buf.is_null() && slot.tail.len() > tail_cap) || (!inline_entries.is_null() && !slot.has_inline) {
-                return false;
-            }
-            if !tail_buf.is_null() {
-                sift_pg_base::guard::write_slice(tail_buf, &slot.tail);
-                sift_pg_base::guard::write_opt(tail_len_out, slot.tail.len());
-            }
-            copied = slot.copy_inline(inline_entries, n);
-            meta_out.clone_from(meta);
-            true
-        });
-        if hit {
-            return copied;
+) -> Result<(Option<PgSlice<'a, CSiftPartitionEntry>>, usize), sift_host::SiftError> {
+    if let Some(hit) = with_meta_plan_slot(rel.locator(), true, |slot| {
+        let meta = slot.meta.as_ref()?;
+        if (!tail.is_empty() && slot.tail.len() > tail.len()) || (cx.is_some() && !slot.has_inline) {
+            return None;
         }
-        let cx = (!inline_entries.is_null() && !n.is_null()).then(|| &*sift_pg_base::pg::mcxt_current());
-        let (entries, copied) = sift_f2d_meta_read_tail_inline_uncached_try(
-            rel,
-            cx,
-            sift_pg_base::guard::opt_slice_mut(tail_buf.cast(), tail_cap),
-            meta_out,
-        )?;
-        if let Some(entries) = entries {
-            *n = entries.len() as c_int;
-            *inline_entries = entries.into_raw().cast();
-        }
-        sift_pg_base::guard::write_opt(tail_len_out, copied);
-        Ok(())
+        let copied = if tail.is_empty() { 0 } else { slot.tail.len() };
+        tail[..copied].write_copy_of_slice(&slot.tail[..copied]);
+        meta_out.clone_from(meta);
+        Some(slot.copy_inline(cx).map(|entries| (entries, copied)))
+    }) {
+        return hit;
     }
+    sift_f2d_meta_read_tail_inline_uncached_try(rel, cx, tail, meta_out)
 }
 pub unsafe extern "C" fn sift_col_meta_tail_apply(
     page: *mut u8,
@@ -339,22 +307,10 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
     }
     sift_f2_manifest::meta::meta_seal_buf(page, len);
 }
-pub unsafe fn sift_col_meta_tail_check_hdr(
-    meta: *const u8,
-    flag: u64,
-    tail: *const u8,
-    tail_len: usize,
-    hdr_len: usize,
-    hdr_out: *mut u8,
-) -> bool {
-    unsafe {
-        if meta.is_null() || tail.is_null() || tail_len < hdr_len {
-            return false;
-        }
-        if (*meta.cast::<SiftColMetaPageData>()).common.compat_flags & flag == 0 {
-            return false;
-        }
-        sift_pg_base::guard::copy_opt(tail, hdr_out, hdr_len);
-        true
+pub unsafe fn sift_col_meta_tail_check_hdr<T>(meta: &SiftColMetaPageData, flag: u64, tail: &[u8], hdr: &mut T) -> bool {
+    if meta.common.compat_flags & flag == 0 || tail.len() < size_of::<T>() {
+        return false;
     }
+    unsafe { *hdr = ptr::read_unaligned(tail.as_ptr().cast::<T>()) };
+    true
 }

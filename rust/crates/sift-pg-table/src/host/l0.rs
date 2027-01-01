@@ -101,7 +101,7 @@ rs_unsafe fn sift_stage_find_delete(rel:&HostRel,tid:u64) -> Option<sift_f2_l0::
 c_unsafe fn sift_stage_has_pending(rel: *mut HostRel) -> bool;
 rs_unsafe fn sift_stage_host_dropped(st: &mut crate::types::CTxnStage, bytes: u64);
 rs_unsafe fn sift_stage_host_staged(st: &mut crate::types::CTxnStage, bytes: u64);
-rs_unsafe fn sift_stage_peek(rel: &HostRel) -> *const crate::types::CTxnStage;
+rs_unsafe fn sift_stage_peek(rel: &HostRel) -> Option<&crate::types::CTxnStage>;
 c_unsafe fn sift_stage_rows(rel: *mut HostRel) -> u64;
 rs_unsafe fn sift_stage_set_bulk(st: &mut crate::types::CTxnStage, flush_rows: u32, budget_bytes: u64);
 }

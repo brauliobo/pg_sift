@@ -437,16 +437,8 @@ impl<'a> StoreScan<'a> for CAggScan<'a> {
                 let dead = if staged.is_empty() { ptr::null() } else { staged.as_ptr() };
                 call_eb(|eb| begin_index_morsel(self, dead, n, ptr::null(), ptr::null_mut(), eb))
             } else {
-                let count = staged.first().ok_or_else(|| SiftError::invariant("missing staged row count"))?;
-                if *count >= staged.len() as u64 {
-                    return Err(SiftError::invariant("invalid staged row count"));
-                }
-                pg_try_call(|| {
-                    table::sift_f2_store_scan_morsel_begin(
-                        self.store_scan.map_or(core::ptr::null_mut(), |h| h.as_ptr()).cast(),
-                        staged.as_ptr(),
-                    )
-                })
+                let scan = self.store_scan.ok_or_else(|| SiftError::invariant("missing store scan"))?;
+                pg_try_call(|| table::sift_f2_store_scan_morsel_begin(&mut *scan.as_ptr().cast(), staged))
             }
         }
     }

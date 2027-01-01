@@ -6,9 +6,9 @@ use crate::f2::storage::l0::delvec::{
     SIFT_DVG_SINGLE_XMAX, SIFT_GRANULE_ROWS, SIFT_PAGE_PAYLOAD, dv_entries_off, dv_hdr_ver_ok, fxid_follows,
     fxid_is_valid, read_dv_page, sift_r3_dv_ops_fxid, xid_is_valid,
 };
-use core::ffi::{CStr, c_char};
+use core::ffi::CStr;
 use core::mem::offset_of;
-use core::ptr;
+
 use sift_abi::HostRel;
 use sift_abi::bytes::{u16_at, u32_at};
 use sift_f2_l0::delvec_algo::{
@@ -41,21 +41,21 @@ const ERR_TAIL_SETTLED: &CStr = c"a chunk of the delta tail lies outside the vec
 const ERR_TAIL_ROW: &CStr = c"a chunk of the delta tail lists a row out of order or out of range";
 pub(super) const ERR_PACKED_ROWS: &CStr = c"the packed deletion vector has invalid base granule row counts";
 #[inline]
-fn err_cstr(e: DvDecodeErr) -> *const c_char {
+fn err_cstr(e: DvDecodeErr) -> &'static CStr {
     match e {
-        DvDecodeErr::AllDeadCnt => ERR_ALL_DEAD_CNT.as_ptr(),
-        DvDecodeErr::BmExtra => ERR_BM_EXTRA.as_ptr(),
-        DvDecodeErr::BmCount => ERR_BM_COUNT.as_ptr(),
-        DvDecodeErr::BadKind => ERR_BAD_KIND.as_ptr(),
-        DvDecodeErr::BadRow => ERR_BAD_ROW.as_ptr(),
-        DvDecodeErr::PalOob => ERR_PAL_OOB.as_ptr(),
-        DvDecodeErr::PalSize => ERR_PAL_SIZE.as_ptr(),
-        DvDecodeErr::PalIdx => ERR_PAL_IDX.as_ptr(),
-        DvDecodeErr::XmaxOob => ERR_XMAX_OOB.as_ptr(),
-        DvDecodeErr::TailCut => ERR_TAIL_CUT.as_ptr(),
-        DvDecodeErr::TailPad => ERR_TAIL_PAD.as_ptr(),
-        DvDecodeErr::TailBad => ERR_TAIL_BAD.as_ptr(),
-        DvDecodeErr::TailRow => ERR_TAIL_ROW.as_ptr(),
+        DvDecodeErr::AllDeadCnt => ERR_ALL_DEAD_CNT,
+        DvDecodeErr::BmExtra => ERR_BM_EXTRA,
+        DvDecodeErr::BmCount => ERR_BM_COUNT,
+        DvDecodeErr::BadKind => ERR_BAD_KIND,
+        DvDecodeErr::BadRow => ERR_BAD_ROW,
+        DvDecodeErr::PalOob => ERR_PAL_OOB,
+        DvDecodeErr::PalSize => ERR_PAL_SIZE,
+        DvDecodeErr::PalIdx => ERR_PAL_IDX,
+        DvDecodeErr::XmaxOob => ERR_XMAX_OOB,
+        DvDecodeErr::TailCut => ERR_TAIL_CUT,
+        DvDecodeErr::TailPad => ERR_TAIL_PAD,
+        DvDecodeErr::TailBad => ERR_TAIL_BAD,
+        DvDecodeErr::TailRow => ERR_TAIL_ROW,
     }
 }
 #[derive(Copy, Clone)]
@@ -75,8 +75,9 @@ pub(crate) fn dvd_gran_union_impl(g: &mut CDvGran, t: &CDvGran) -> Result<(), Si
         let ga = g.ndead.max(0) as usize;
         let ta = t.ndead.max(0) as usize;
         let cap = (ga + ta).max(1);
-        let nr = scope_alloc(cap * 2, false)?.cast::<u16>();
-        let nx = scope_alloc(cap * core::mem::size_of::<CDvXmaxEntry>(), false)?.cast::<CDvXmaxEntry>();
+        let nr = scope_alloc(cap * 2, false)?.leak().as_mut_ptr().cast::<u16>();
+        let nx =
+            scope_alloc(cap * core::mem::size_of::<CDvXmaxEntry>(), false)?.leak().as_mut_ptr().cast::<CDvXmaxEntry>();
         let (gr, gx_raw, tr, tx_raw, out_r, out_x_raw) = (
             raw_slice(g.rows, ga),
             raw_slice(g.xmax, ga),
@@ -92,8 +93,8 @@ pub(crate) fn dvd_gran_union_impl(g: &mut CDvGran, t: &CDvGran) -> Result<(), Si
         for (dst, &(xmax, cmax)) in out_x_raw.iter_mut().take(k).zip(ox.iter()) {
             *dst = CDvXmaxEntry { xmax, cmax };
         }
-        scope_free(g.rows);
-        scope_free(g.xmax);
+        scope_free(g.rows.cast());
+        scope_free(g.xmax.cast());
         g.rows = nr;
         g.xmax = nx;
         g.ndead = k as i32;
@@ -105,8 +106,9 @@ pub(crate) fn dvd_gran_union_impl(g: &mut CDvGran, t: &CDvGran) -> Result<(), Si
 }
 fn gran_new(b: &DeltaBucket) -> Result<CDvGran, SiftError> {
     let n = b.rows.len();
-    let rows = scope_alloc(n.max(1) * 2, false)?.cast::<u16>();
-    let xmax = scope_alloc(n.max(1) * core::mem::size_of::<CDvXmaxEntry>(), false)?.cast::<CDvXmaxEntry>();
+    let rows = unsafe { scope_alloc(n.max(1) * 2, false)?.leak().as_mut_ptr() }.cast::<u16>();
+    let xmax = unsafe { scope_alloc(n.max(1) * core::mem::size_of::<CDvXmaxEntry>(), false)?.leak().as_mut_ptr() }
+        .cast::<CDvXmaxEntry>();
     let (r_s, x_s) = unsafe { (raw_slice_mut(rows, n), raw_slice_mut(xmax, n)) };
     for (i, dr) in b.rows.iter().enumerate() {
         r_s[i] = dr.row;
@@ -130,48 +132,48 @@ fn decode_granule(
     h: &CDvHeaderData,
     buf: &[u8],
     granule_rows: &[u16],
-) -> Result<*const c_char, SiftError> {
+) -> Result<Option<&'static CStr>, SiftError> {
     unsafe {
         let kind = e.kind & SIFT_DVG_KIND_MASK;
         let single = (e.kind & SIFT_DVG_SINGLE_XMAX) != 0;
         let rle = (e.kind & SIFT_DVG_RLE_XMAX) != 0;
         if (e.kind & !(SIFT_DVG_KIND_MASK | SIFT_DVG_SINGLE_XMAX | SIFT_DVG_RLE_XMAX)) != 0 || (single && rle) {
-            return Ok(ERR_BAD_FLAGS.as_ptr());
+            return Ok(Some(ERR_BAD_FLAGS));
         }
         if (single && ((h.flags & SIFT_DV_FLAG_SINGLE_XMAX) == 0 || e.xmax_off == 0))
             || (rle && ((h.flags & SIFT_DV_FLAG_RLE_XMAX) == 0 || e.xmax_off == 0))
         {
-            return Ok(ERR_BAD_FORM.as_ptr());
+            return Ok(Some(ERR_BAD_FORM));
         }
         if e.granule_id >= h.ngranules || prev.is_some_and(|p| e.granule_id <= p.granule_id) || e.ndead == 0 {
-            return Ok(ERR_BAD_ORDER.as_ptr());
+            return Ok(Some(ERR_BAD_ORDER));
         }
         g.granule_id = e.granule_id;
         let nr = granule_rows[e.granule_id as usize] as u32;
         if nr > (SIFT_GRANULE_ROWS as u32) || (e.ndead as u32) > nr {
-            return Ok(ERR_TOO_MANY.as_ptr());
+            return Ok(Some(ERR_TOO_MANY));
         }
         let nd = e.ndead as usize;
         g.granule_rows = nr as u16;
         g.ndead = i32::from(e.ndead);
         g.xid_max = e.xid_max;
-        g.rows = scope_alloc(nd * 2, false)?.cast();
-        g.xmax = scope_alloc(nd * core::mem::size_of::<CDvXmaxEntry>(), true)?.cast();
+        g.rows = scope_alloc(nd * 2, false)?.leak().as_mut_ptr().cast();
+        g.xmax = scope_alloc(nd * core::mem::size_of::<CDvXmaxEntry>(), true)?.leak().as_mut_ptr().cast();
         let (out_r, out_x_raw) = (raw_slice_mut(g.rows, nd), raw_slice_mut(g.xmax, nd));
         if let Err(err) = dv_decode_granule_rows(buf, kind as u8, e.payload_off, nd, nr, out_r) {
-            return Ok(err_cstr(err));
+            return Ok(Some(err_cstr(err)));
         }
         if e.xmax_off == 0 {
-            return Ok(ptr::null());
+            return Ok(None);
         }
         let mut ox = vec![(0u32, 0u32); nd];
         if let Err(err) = dv_decode_granule_xmax(buf, e.xmax_off, single, rle, nd, &mut ox) {
-            return Ok(err_cstr(err));
+            return Ok(Some(err_cstr(err)));
         }
         for (dst, &(xmax, cmax)) in out_x_raw.iter_mut().zip(ox.iter()) {
             *dst = CDvXmaxEntry { xmax, cmax };
         }
-        Ok(ptr::null())
+        Ok(None)
     }
 }
 pub(crate) fn dvd_read_granule_impl(
@@ -181,13 +183,13 @@ pub(crate) fn dvd_read_granule_impl(
     h: &CDvHeaderData,
     buf: &[u8],
     granule_rows: &[u16],
-) -> Result<*const c_char, SiftError> {
+) -> Result<Option<&'static CStr>, SiftError> {
     unsafe {
         *g = FromZeros::new_zeroed();
         let why = decode_granule(g, e, prev, h, buf, granule_rows)?;
-        if !why.is_null() && !g.rows.is_null() {
-            scope_free(g.rows);
-            scope_free(g.xmax);
+        if why.is_some() && !g.rows.is_null() {
+            scope_free(g.rows.cast());
+            scope_free(g.xmax.cast());
         }
         Ok(why)
     }
@@ -197,33 +199,33 @@ pub(super) unsafe fn dvd_read_tail_impl(
     mut tail: &[u8],
     granule_rows: &[u16],
     ops: &CDvOps,
-) -> Result<*const c_char, SiftError> {
+) -> Result<Option<&'static CStr>, SiftError> {
     unsafe {
         let mut buckets: HashMap<u32, DeltaBucket> = HashMap::new();
         let mut seq = 0u32;
         while !tail.is_empty() {
             let c = match dv_decode_delta_chunk_hdr(tail) {
                 Ok(c) => c,
-                Err(e) => return Ok(err_cstr(e)),
+                Err(e) => return Ok(Some(err_cstr(e))),
             };
             if c.nmarks == 0
                 || c.nmarks as usize > SIFT_DV_DELTA_MAX_MARKS
                 || c.granule_id as usize >= granule_rows.len()
                 || c.chunk_flags & !SIFT_DV_DELTA_SETTLED != 0
             {
-                return Ok(ERR_TAIL_BAD.as_ptr());
+                return Ok(Some(ERR_TAIL_BAD));
             }
             if c.total_bytes as usize > tail.len()
                 || (c.chunk_flags & SIFT_DV_DELTA_SETTLED != 0 && (c.xmax != 0 || c.cmax != 0))
             {
-                return Ok(ERR_TAIL_SETTLED.as_ptr());
+                return Ok(Some(ERR_TAIL_SETTLED));
             }
             let grows = granule_rows[c.granule_id as usize];
             let (chunk, rest) = tail.split_at(c.total_bytes as usize);
             tail = rest;
             let rows = match dv_decode_delta_chunk_rows(&chunk[c.hdr_bytes..], c.nmarks as usize, grows) {
                 Ok(r) => r,
-                Err(e) => return Ok(err_cstr(e)),
+                Err(e) => return Ok(Some(err_cstr(e))),
             };
             let x = CDvXmaxEntry { xmax: c.xmax, cmax: c.cmax };
             let fx = if xid_is_valid(x.xmax) { sift_r3_dv_ops_fxid(ops, x.xmax)? } else { 0 };
@@ -251,7 +253,8 @@ pub(super) unsafe fn dvd_read_tail_impl(
                 b.rows.dedup_by_key(|r| r.row);
             }
             let out_cap = (dv.ndirty as usize + blist.len()).max(1);
-            let out = scope_alloc(out_cap * core::mem::size_of::<CDvGran>(), false)?.cast::<CDvGran>();
+            let out =
+                scope_alloc(out_cap * core::mem::size_of::<CDvGran>(), false)?.leak().as_mut_ptr().cast::<CDvGran>();
             let (mut a, mut k) = (0usize, 0usize);
             let dnd = dv.ndirty as usize;
             for b in &blist {
@@ -266,8 +269,8 @@ pub(super) unsafe fn dvd_read_tail_impl(
                 if a < dnd && (*dv.gran.add(a)).granule_id == b.gid {
                     let t = gran_new(b)?;
                     dvd_gran_union_impl(&mut *dv.gran.add(a), &t)?;
-                    scope_free(t.rows);
-                    scope_free(t.xmax);
+                    scope_free(t.rows.cast());
+                    scope_free(t.xmax.cast());
                     *out.add(k) = *dv.gran.add(a);
                     a += 1;
                     k += 1;
@@ -280,11 +283,11 @@ pub(super) unsafe fn dvd_read_tail_impl(
                 *out.add(k) = *dv.gran.add(j);
                 k += 1;
             }
-            scope_free(dv.gran);
+            scope_free(dv.gran.cast());
             dv.gran = out;
             dv.ndirty = k as i32;
         }
-        Ok(ptr::null())
+        Ok(None)
     }
 }
 fn bare_span_rows(g: u32, grow: u32, nrows: u64) -> u16 {

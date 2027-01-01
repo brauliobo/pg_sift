@@ -1,4 +1,4 @@
-use crate::f2::storage::preagg::soa::{sift_preagg_cube_dims_subset, sift_preagg_cube_find_dim};
+use crate::f2::storage::preagg::soa::sift_preagg_cube_find_dim;
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use crate::f2::storage::preagg::v2_wire::CPreaggPart;
 use crate::host::SiftDerivedListPart;
@@ -12,6 +12,7 @@ use sift_f2_part::lookup::{
     build_raw_cube_dims,
 };
 use sift_f2_part::lookup::{raw_cube_same_payload, sort_preagg_group_cells, validate_derived_list_hdr};
+use sift_f2_preagg::spec::cube_dims_subset;
 use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
 const _: () = assert!(offset_of!(SiftPreaggGroupHdr, dim_null_mask) == SIFT_PGRP_MASK_OFF);
 const _: () = assert!(offset_of!(SiftPreaggGroupHdr, keys) == SIFT_PGRP_KEYS_OFF);
@@ -156,7 +157,7 @@ pub(crate) fn match_raw_cube(
         if out_cd.cell_size() != rcd.cell_size() {
             continue;
         }
-        let is_sub = unsafe { sift_preagg_cube_dims_subset(&expected, rcd) };
+        let is_sub = cube_dims_subset(&expected, rcd);
         if !same_payload_impl(&expected, rcd)
             || ((out_cd.flags & SIFT_PCUBE_PER_FACT) != 0 && rcd.ndims != expected.ndims)
             || !is_sub
@@ -170,21 +171,18 @@ pub(crate) fn match_raw_cube(
     let best_k = best?;
     let rcd = &rpa.cube[best_k];
     *m_out = CRawCubeMap { fk_dim: -1, raw_dim: [-1, -1], bypass_dim: -1, out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS] };
-    unsafe {
-        m_out.fk_dim = sift_preagg_cube_find_dim(rcd, hdr.fk_leaf as u16, SIFT_PDIM_INT64) as i8;
-        for i in 0..n_raw {
-            m_out.raw_dim[i] =
-                sift_preagg_cube_find_dim(rcd, SIFT_DERIVED_LEAF_BASE + (i as u16), SIFT_PDIM_DICT32) as i8;
-        }
-        if hdr.bypass_leaf >= 0 {
-            m_out.bypass_dim = sift_preagg_cube_find_dim(rcd, hdr.bypass_leaf as u16, SIFT_PDIM_NULLFLAG) as i8;
-        }
-        for d in 0..usize::from(out_cd.ndims) {
-            if em.out_to_raw[d] < 0 {
-                m_out.out_to_raw[d] = em.out_to_raw[d];
-            } else {
-                m_out.out_to_raw[d] = sift_preagg_cube_find_dim(rcd, out_cd.dim_leaf[d], out_cd.dim_kind[d]) as i8;
-            }
+    m_out.fk_dim = sift_preagg_cube_find_dim(rcd, hdr.fk_leaf as u16, SIFT_PDIM_INT64) as i8;
+    for i in 0..n_raw {
+        m_out.raw_dim[i] = sift_preagg_cube_find_dim(rcd, SIFT_DERIVED_LEAF_BASE + (i as u16), SIFT_PDIM_DICT32) as i8;
+    }
+    if hdr.bypass_leaf >= 0 {
+        m_out.bypass_dim = sift_preagg_cube_find_dim(rcd, hdr.bypass_leaf as u16, SIFT_PDIM_NULLFLAG) as i8;
+    }
+    for d in 0..usize::from(out_cd.ndims) {
+        if em.out_to_raw[d] < 0 {
+            m_out.out_to_raw[d] = em.out_to_raw[d];
+        } else {
+            m_out.out_to_raw[d] = sift_preagg_cube_find_dim(rcd, out_cd.dim_leaf[d], out_cd.dim_kind[d]) as i8;
         }
     }
     Some(best_k)
@@ -249,7 +247,7 @@ pub(crate) fn sift_raw_cube_source_view(
         let mut matched = None;
         for rk in 0..usize::from(st.hdr.ncubes) {
             let scd = &st.cube[rk];
-            let is_sub = unsafe { sift_preagg_cube_dims_subset(&want, scd) };
+            let is_sub = cube_dims_subset(&want, scd);
             if scd.ndims == want.ndims && same_payload_impl(&want, scd) && is_sub {
                 matched = Some(rk);
                 break;
@@ -262,7 +260,7 @@ pub(crate) fn sift_raw_cube_source_view(
         vw.sketches[k] = st.sketches[rk];
         let df = &mut dim_from[k];
         for (d, slot) in df.iter_mut().enumerate().take(usize::from(want.ndims)) {
-            *slot = unsafe { sift_preagg_cube_find_dim(&st.cube[rk], want.dim_leaf[d], want.dim_kind[d]) } as i8;
+            *slot = sift_preagg_cube_find_dim(&st.cube[rk], want.dim_leaf[d], want.dim_kind[d]) as i8;
         }
     }
     true
@@ -282,12 +280,7 @@ pub(crate) fn route_view_fields_of(hdr: &CDerivedListHdr) -> RouteViewFields {
         lk_key_attnum: hdr.lk_key_attnum,
     }
 }
-pub unsafe fn sift_rs_derived_list_validate_hdr(
-    hdr: &CDerivedListHdr,
-    len: u64,
-    ncols: c_int,
-    rc_out: *mut c_int,
-) -> Result<(), sift_host::SiftError> {
+pub fn validate_list_header(hdr: &CDerivedListHdr, len: u64, ncols: c_int) -> c_int {
     let check = DerivedListHdrCheck {
         magic: hdr.magic,
         version: hdr.version,
@@ -308,11 +301,9 @@ pub unsafe fn sift_rs_derived_list_validate_hdr(
         preagg_off: hdr.preagg_off,
         preagg_len: hdr.preagg_len,
     };
-    let rc = match validate_derived_list_hdr(&check, len, ncols) {
+    match validate_derived_list_hdr(&check, len, ncols) {
         Ok(()) => 0,
         Err(DerivedHdrErr::InvalidFields) => 1,
         Err(DerivedHdrErr::PreaggOutOfBounds) => 2,
-    };
-    unsafe { rc_out.write(rc) };
-    Ok(())
+    }
 }

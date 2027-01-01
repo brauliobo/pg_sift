@@ -12,6 +12,7 @@ use sift_abi::pg::BOOLOID;
 use sift_host::SiftError;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::mcxt::pg_mcxt_delete;
 use sift_pg_base::pg::pg_special_vars;
@@ -57,7 +58,7 @@ pub(crate) unsafe fn sift_pg_map_live_subtract<G>(
     let (st_m, rec_m, o_m, cd_m, dict_m, aggs_m, meas_m, in_m) = (
         st.cast_mut(),
         rec.cast_mut(),
-        o.as_ptr().cast_mut(),
+        core::ptr::from_ref(o.record()).cast_mut(),
         cd.cast_mut(),
         dict.cast_mut(),
         aggs.cast_mut(),
@@ -174,7 +175,10 @@ pub(crate) unsafe fn sift_pg_map_notnull_elem_var(quals: *const sift_abi::PgList
         return -1;
     }
     let a = unsafe {
-        node_view(pg_list_nth(quals.cast::<sift_abi::PgList>().as_ref(), 0).cast::<sift_abi::PgNode>().as_ref(), false)
+        node_view(
+            pg_list_nth(quals.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr().cast::<sift_abi::PgNode>().as_ref(),
+            false,
+        )
     };
     if a.kind != 5 || a.row_test || a.test_kind != 1 {
         return -1; // NullTest, !argisrow, IS_NOT_NULL (1)
@@ -390,7 +394,7 @@ pub(crate) unsafe fn sift_pg_map_filter_eq_str<'a>(
         return Ok(None);
     }
     let ext = unsafe { &*sp.ext };
-    let o_m = o.as_ptr().cast_mut();
+    let o_m = core::ptr::from_ref(o.record()).cast_mut();
     let mut ol = leaf::preaggregate::F2OfferLeaf::new(ext.elem.col_leaf[col.slot as usize], o_m.cast());
     pg_try(|eb| unsafe { ol.call(eb) })?;
     if ol.index1 != want_leaf {
@@ -417,7 +421,7 @@ pub(crate) unsafe fn sift_pg_map_bind_filter_clause<C>(
     let mut a9 = leaf::preaggregate::AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut(), spec_m.cast());
     pg_try(|eb| unsafe { a9.call(eb) })?;
     let mut ba = leaf::preaggregate::AggClauseBind::new(
-        unsafe { pg_list_nth(a9.arg1.cast::<sift_abi::PgList>().as_ref(), f).cast() },
+        unsafe { pg_list_nth(a9.arg1.cast::<sift_abi::PgList>().as_ref(), f).as_ptr().cast() },
         spec_m.cast(),
         cl_out.cast(),
     );
@@ -560,12 +564,12 @@ pub(crate) unsafe fn sift_pg_map_pull_only_granule<U>(
     o: &GranuleOffer<'_>,
     sub_preds: *const SiftColPred,
 ) -> Result<(), SiftError> {
-    let (o_m, sp_m) = (o.as_ptr().cast_mut(), sub_preds.cast_mut());
+    let (o_m, sp_m) = (core::ptr::from_ref(o.record()).cast_mut(), sub_preds.cast_mut());
     let mut a = leaf::preaggregate::F2PullBegin::new(u.cast(), o_m.cast(), sp_m.cast());
     pg_try(|eb| unsafe { a.call(eb) })
 }
 pub(crate) unsafe fn sift_pg_map_inline_ok(o: &GranuleOffer<'_>) -> bool {
-    let o_m = o.as_ptr().cast_mut();
+    let o_m = core::ptr::from_ref(o.record()).cast_mut();
     let a = unsafe { leaf::preaggregate::F2Rel::new(o_m.cast()).query() };
     a.flag0
 }

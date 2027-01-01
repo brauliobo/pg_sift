@@ -146,13 +146,13 @@ pub(super) unsafe fn cell_acc(
                     let sk_ref = gr.sketch(ai.idx as usize);
                     if sk_ref.len != 0 {
                         let blob = PreaggSection::new(sift_pg_base::pg::held(gran.rel), &*gran.pp)
-                            .values(u64::from(sk_ref.off), u64::from(sk_ref.len))?;
-                        if !sift_hll_check(blob, sk_ref.len) {
+                            .read_values(u64::from(sk_ref.off), u64::from(sk_ref.len))?;
+                        if !sift_hll_check(blob.as_ptr(), sk_ref.len) {
                             return Ok(false);
                         }
                         let hll = alloc_typed::<SiftHll>(1, false)?;
                         sift_hll_init(hll, sift_pg_f2_storage::storage::leaf::pg_mcxt_current());
-                        sift_hll_merge_blob(hll, blob);
+                        sift_hll_merge_blob(hll, blob.as_ptr());
                         dst.n = AGGGEN_INIT;
                         dst.v0 = hll as u64;
                     }
@@ -390,8 +390,8 @@ pub(super) unsafe fn read_dist(
             return Ok(Some(DistSetVec { vals }));
         }
         let by_dict = preagg_dict_dim(ai.dist_kind);
-        let mut refs: Vec<*const SiftPreaggDistRef> = Vec::with_capacity(nc.max(1));
-        let mut payloads: Vec<*const u8> = vec![ptr::null(); nc.max(1)];
+        let mut refs: Vec<&SiftPreaggDistRef> = Vec::with_capacity(nc.max(1));
+        let mut payloads: Vec<&[u8]> = vec![&[]; nc];
         for &cell in cells_sl {
             let r_ref = stored.get(cell as u32).dist(ai.idx as usize);
             let mode = r_ref.mode & SIFT_PDIST_MODE_MASK;
@@ -406,7 +406,12 @@ pub(super) unsafe fn read_dist(
             distinct_values_batch(stored.gran(), &refs, &mut payloads[..nc])?;
         }
         for i in 0..nc {
-            let n = sift_preagg_dist_values(refs[i].cast(), payloads[i], v.scratch, SIFT_PAG_DIST_BM_BITS as u32);
+            let n = sift_preagg_dist_values(
+                ptr::from_ref(refs[i]).cast(),
+                payloads[i].as_ptr(),
+                v.scratch,
+                SIFT_PAG_DIST_BM_BITS as u32,
+            );
             if n > SIFT_PAG_DIST_BM_BITS as u32 {
                 return Ok(None);
             }

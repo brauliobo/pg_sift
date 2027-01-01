@@ -45,6 +45,14 @@ macro_rules! plain {
     )* };
 }
 plain!(
+    sift_f2_part::prune::SiftVariantExcSummary: 16,
+    crate::storage::granule::part::CVersV2Hdr: 16,
+    crate::storage::build::stream::CPointHdr: 8,
+    crate::storage::l0::delvec::CDvHeaderData: 72,
+    crate::host::SiftPreaggSecHdr: 32,
+    crate::host::SiftPreaggGranNulls: 8,
+    crate::host::SiftPreaggSketchSpec: 8,
+    crate::storage::preagg::types::SiftPreaggCubeDesc: 152,
     sift_table_f2::row::pack::SiftRowPackHdr: 32,
     sift_table_f2::row::pack::SiftRowPackBlockEntryV2: 20,
     sift_f2_wire::tags::part_hdr::SiftSecBlockHdr: 32,

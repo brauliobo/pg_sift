@@ -7,8 +7,9 @@ use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::granule::ScopeSlice;
 use crate::f2::storage::granule::codes::sift_granule_part_dict;
 use crate::f2::storage::granule::dec::chunks::cc_blob_open_impl;
-use core::ffi::{c_char, c_int};
-use core::mem::MaybeUninit;
+use crate::storage::granule::StringSlots;
+use core::ffi::c_int;
+
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -50,7 +51,10 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
             }
             f.t = (&*pd).fsst;
         } else {
-            let own = crate::f2::storage::common::scope_alloc(SIFT_FSST_SIZE, false)?;
+            let own = crate::f2::storage::common::scope_alloc(SIFT_FSST_SIZE, false)?
+                .leak()
+                .as_mut_ptr()
+                .cast::<core::ffi::c_void>();
             f.own = own;
             f.t = own.cast_const();
             let consumed = sift_fsst_read_table(own.cast(), body, c.body_len);
@@ -78,11 +82,14 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
         {
             return Ok(false);
         }
-        f.lens = cc_blob_open_impl(
-            sift_pg_base::guard::opt_slice(body.add(at as usize), (avail - at) as usize),
-            c.nnonnull as u32,
-            None,
-        )?
+        f.lens = core::ptr::from_mut(
+            cc_blob_open_impl(
+                sift_pg_base::guard::opt_slice(body.add(at as usize), (avail - at) as usize),
+                c.nnonnull as u32,
+                None,
+            )?
+            .keep(),
+        )
         .cast();
         f.coded = body.add((at + whole) as usize);
         f.coded_bytes = coded_bytes;
@@ -164,10 +171,17 @@ pub unsafe fn sift_rs_fsst_chunk_offsets(fr: &mut CFsstChunk, nn: u32) -> Result
 }
 fn ensure_fsst_clen_off(fr: &mut CFsstChunk, n: usize) -> Result<(), sift_host::SiftError> {
     if fr.clen.is_null() {
-        fr.clen = crate::f2::storage::common::scope_alloc_t(n + COLUMN_PADDING_BYTES / 8, false)?;
+        fr.clen = unsafe {
+            crate::f2::storage::common::scope_alloc_t::<i64>(n + COLUMN_PADDING_BYTES / 8, false)?
+                .leak()
+                .as_mut_ptr()
+                .cast::<i64>()
+        };
     }
     if fr.off.is_null() {
-        fr.off = crate::f2::storage::common::scope_alloc_t(n + 1, false)?;
+        fr.off = unsafe {
+            crate::f2::storage::common::scope_alloc_t::<u32>(n + 1, false)?.leak().as_mut_ptr().cast::<u32>()
+        };
     }
     Ok(())
 }
@@ -309,15 +323,14 @@ fn selected_offsets(
 pub(crate) unsafe fn sift_rs_fsst_chunk_select(
     cr: &CChunk,
     idx_slice: &[u32],
-    out: &mut [*const c_char],
-    len_slice: &mut [u32],
+    mut out: StringSlots<'_>,
 ) -> Result<ScopeSlice<u8>, sift_host::SiftError> {
     unsafe {
         let cnt = idx_slice.len();
         let mut f = <CFsstChunk as FromZeros>::new_zeroed();
         let fr = open_fsst_chunk(cr, &mut f)?;
         let res = (|| -> Result<ScopeSlice<u8>, sift_host::SiftError> {
-            let len_slice = &mut len_slice[..cnt];
+            let len_slice = &mut vec![0u32; cnt];
             let mut start = vec![0u32; cnt];
             selected_offsets(fr, cr.nnonnull as u32, idx_slice, &mut start, len_slice)?;
             let mut cap = 0u64;
@@ -341,8 +354,7 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
                 ) {
                     return Err(corrupt_err("sift: a coded string does not decode"));
                 }
-                out[i] = bytes.as_ptr().add(at as usize).cast::<c_char>();
-                len_slice[i] = decoded[1];
+                out.put(i, &bytes[at as usize..][..decoded[1] as usize]);
                 at += u64::from(decoded[1]);
             }
             Ok(bytes)
@@ -352,17 +364,16 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
     }
 }
 /// The decoded bytes belong to the current context; null when the range is empty.
-pub unsafe fn sift_rs_fsst_chunk_range(
+pub unsafe fn sift_rs_fsst_chunk_range<'a>(
     cr: &CChunk,
     k0: c_int,
     k1: c_int,
-    out: &mut [MaybeUninit<*const c_char>],
-    len: &mut [MaybeUninit<u32>],
-) -> Result<*mut u8, sift_host::SiftError> {
+    mut out: StringSlots<'_>,
+) -> Result<Option<&'a mut [u8]>, sift_host::SiftError> {
     unsafe {
         let n = k1 - k0;
         if n <= 0 {
-            return Ok(core::ptr::null_mut());
+            return Ok(None);
         }
         if k0 < 0 || k1 > cr.nnonnull {
             return Err(corrupt_err(format!(
@@ -372,7 +383,7 @@ pub unsafe fn sift_rs_fsst_chunk_range(
         }
         let mut f = <CFsstChunk as FromZeros>::new_zeroed();
         let fr = open_fsst_chunk(cr, &mut f)?;
-        let res = (|| -> Result<*mut u8, sift_host::SiftError> {
+        let res = (|| -> Result<Option<&'a mut [u8]>, sift_host::SiftError> {
             let cnt = n as usize;
             let idx: Vec<u32> = ((k0 as u32)..(k1 as u32)).collect();
             let mut start = vec![0u32; cnt];
@@ -404,10 +415,9 @@ pub unsafe fn sift_rs_fsst_chunk_range(
                 return Err(corrupt_err("sift: a coded string does not decode"));
             }
             for k in 0..cnt {
-                out[k].write(bytes.as_ptr().add(outoff[k] as usize).cast::<c_char>());
-                len[k].write(outoff[k + 1] - outoff[k]);
+                out.put(k, &bytes[outoff[k] as usize..outoff[k + 1] as usize]);
             }
-            Ok(bytes.into_raw())
+            Ok(Some(bytes.leak()))
         })();
         sift_fsst_chunk_close(fr);
         res

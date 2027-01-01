@@ -50,7 +50,13 @@ impl<'a> FoldedDeltas<'a> {
         let known = lineage.event_folded_gs.cast_const();
         // SAFETY: the caller upholds the same contract.
         let states = unsafe {
-            GranuleStates::from_section(if known.is_null() { read_granule_states(&*base_rel, part)? } else { known })
+            let header = if known.is_null() {
+                read_granule_states(&*base_rel, part.as_ref())?
+                    .and_then(|data| sift_pg_base::pg::borrow::PgRef::from_raw(data.into_raw().cast()))
+            } else {
+                sift_pg_base::pg::borrow::PgRef::from_raw(known.cast())
+            };
+            GranuleStates::from_section(header)
         };
         Ok(states.map(|states| Self { index, att_bloom, states: Some(states) }))
     }
@@ -115,7 +121,7 @@ impl<'a> FoldedDeltas<'a> {
         // SAFETY: the caller upholds the same contract.
         let section = if stamped { unsafe { self.read_applied(record) }? } else { ptr::null_mut() };
         // SAFETY: the section was just read.
-        let applied = unsafe { GranuleStates::from_section(section) };
+        let applied = unsafe { GranuleStates::from_section(sift_pg_base::pg::borrow::PgRef::from_raw(section.cast())) };
         if stamped && applied.is_none() {
             return Ok(false);
         }
@@ -136,7 +142,8 @@ impl<'a> FoldedDeltas<'a> {
         // SAFETY: the caller has the index open.
         unsafe {
             let part = guard(|| sift_part_open_desc(self.index, &record.part, SIFT_DERIVED_PART_ID))?;
-            read_granule_states(sift_pg_base::pg::held(self.index), part)
+            Ok(read_granule_states(sift_pg_base::pg::held(self.index), part.as_ref())?
+                .map_or(ptr::null_mut(), |s| s.into_raw().cast()))
         }
     }
 

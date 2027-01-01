@@ -18,7 +18,7 @@ use crate::f2::storage::abi::base::CGranuleDesc;
 #[cfg(feature = "host-pg")]
 use crate::f2::storage::store::types_scan::CSiftGranuleView;
 #[cfg(feature = "host-pg")]
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 #[cfg(feature = "host-pg")]
 pub use sift_abi::format::SIFT_BOUND_BYTES;
 #[cfg(feature = "host-pg")]
@@ -56,32 +56,8 @@ pub struct SiftSpan {
 pub type SiftPartDesc = sift_f2_derived::PartDesc;
 #[cfg(feature = "host-pg")]
 const _: () = assert!(core::mem::size_of::<SiftPartDesc>() == 312);
-/// C-ABI mirror of `SiftPartitionEntry` in `src/core/f2/meta.h` (192 bytes).
 #[cfg(feature = "host-pg")]
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftPartitionEntry {
-    pub part_id: u64,
-    pub key_lo: [u8; SIFT_BOUND_BYTES],
-    pub key_hi: [u8; SIFT_BOUND_BYTES],
-    pub manifest_blk: u32,
-    pub nparts: u32,
-    pub manifest_gen: u64,
-    pub l0_slab_blk: u32,
-    pub pend_del_blk: u32,
-    pub flags: u32,
-    pub l1_count_low: u16,
-    pub l0_count: u16,
-    pub total_rows: u64,
-    pub total_dead: u64,
-    pub total_bytes: u64,
-    pub min_xid: u64,
-    pub max_xid: u64,
-    pub time_min: [i64; SIFT_MANIFEST_TIME_COLS],
-    pub time_max: [i64; SIFT_MANIFEST_TIME_COLS],
-}
-#[cfg(feature = "host-pg")]
-const _: () = assert!(core::mem::size_of::<SiftPartitionEntry>() == 192);
+pub use sift_pg_table::types::CSiftPartitionEntry as SiftPartitionEntry;
 /// C-ABI mirror of `SiftColDeltaAnchor` in `src/core/f2/meta.h` (32 bytes).
 #[cfg(feature = "host-pg")]
 #[repr(C)]
@@ -174,19 +150,11 @@ pub use crate::f2::consts::SIFT_TIER_FETCH_BATCH;
 #[cfg(feature = "host-pg")]
 pub const S3_PART_MIN: u64 = 16 << 20;
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn mcxt_reset_raw(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { crate::pg::externs::MemoryContextReset(cx) };
-}
+pub(crate) use crate::pg::externs::{MemoryContextDelete as mcxt_delete_raw, MemoryContextReset as mcxt_reset_raw};
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn mcxt_delete_raw(cx: *mut sift_abi::HostMemCtx) {
-    unsafe { crate::pg::externs::MemoryContextDelete(cx) };
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn mcxt_register_cb(cx: &sift_abi::HostMemCtx, cb: *mut PgMcxtCallback) {
-    unsafe { crate::pg::externs::MemoryContextRegisterResetCallback(cx.as_ptr(), cb.cast()) };
+pub(crate) unsafe fn mcxt_register_cb(cx: &sift_abi::HostMemCtx, cb: &mut PgMcxtCallback) {
+    unsafe { crate::pg::externs::MemoryContextRegisterResetCallback(cx.as_ptr(), core::ptr::from_mut(cb).cast()) };
 }
 #[cfg(feature = "host-pg")]
 unsafe extern "C" {
@@ -201,23 +169,28 @@ pub use crate::pg::externs::sift_pg_raise_status;
 #[inline]
 pub(crate) unsafe fn sift_granule_open_part(
     rel: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    rec: *const c_char,
-    len: u32,
-    desc: *const CGranuleDesc,
+    part: &sift_pg_col::host::types::CSiftPart,
+    rec: &[u8],
+    desc: &CGranuleDesc,
 ) -> CSiftGranuleView {
     unsafe {
-        {
-            let _r = crate::host::sift_granule_open_part(rel.as_ptr(), part.cast(), rec, len, desc.cast());
-            core::ptr::read((&raw const _r))
-        }
+        crate::host::sift_granule_open_part(
+            rel.as_ptr(),
+            core::ptr::from_ref(part).cast(),
+            rec.as_ptr().cast(),
+            rec.len() as u32,
+            core::ptr::from_ref(desc).cast(),
+        )
     }
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub unsafe fn sift_part_granule_dir(
+pub unsafe fn sift_part_granule_dir<'a>(
     rel: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-) -> *mut CGranuleDesc {
-    (unsafe { crate::host::sift_part_granule_dir(rel.as_ptr().cast(), part) }).cast()
+    part: &'a sift_pg_col::host::types::CSiftPart,
+) -> &'a [CGranuleDesc] {
+    unsafe {
+        let dir = crate::host::sift_part_granule_dir(rel.as_ptr(), part);
+        crate::guard::opt_slice(dir.cast(), part.hdr().ngranules as usize)
+    }
 }

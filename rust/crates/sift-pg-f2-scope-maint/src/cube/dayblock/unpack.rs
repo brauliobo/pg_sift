@@ -506,7 +506,12 @@ pub unsafe fn sift_rs_f2a_scube_merge_leaves(
             for m in 0..u32::from(src.shape.nmeas) {
                 wide[m as usize] = crate::cube::extrema::leaf_at(src, m);
             }
-            sift_sday_null_leaves(&shape, wide.as_mut_ptr(), u32::from(src.shape.nmeas), src.row_count);
+            sift_sday_null_leaves(
+                &shape,
+                sift_pg_base::view::counted_mut(wide.as_mut_ptr().cast(), wide.len()),
+                u32::from(src.shape.nmeas),
+                src.row_count,
+            );
             tmp = SiftScopeCubeAccC {
                 shape,
                 leaf: wide.as_mut_ptr(),

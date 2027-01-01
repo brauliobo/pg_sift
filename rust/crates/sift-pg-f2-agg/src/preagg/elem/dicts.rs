@@ -41,7 +41,7 @@ pub fn sift_agg_preagg_find_dist(cd: &CSiftPreaggCubeDesc, leaf: c_int) -> c_int
 fn make_key_dict(o: &GranuleOffer<'_>, pd: &CSiftPartDict) -> CSiftKeyDict {
     unsafe {
         let pgen = o.read_gen();
-        let gen_id = sift_agg_dict_gen(o.rel().cast::<sift_abi::HostRel>().as_ref(), pgen);
+        let gen_id = sift_agg_dict_gen(o.record().rel.cast::<sift_abi::HostRel>().as_ref(), pgen);
         CSiftKeyDict { d: CSiftGranuleDict { n: pd.n, off: pd.off, bytes: pd.bytes, part: true, gcx_gen: 0 }, gen_id }
     }
 }
@@ -83,8 +83,8 @@ pub unsafe fn sift_agg_preagg_dim_dicts(
                 continue;
             }
             let pd = sift_f2pg_two_part_dict_load(
-                or.rel().cast(),
-                or.part().cast(),
+                or.record().rel.cast(),
+                or.record().part.cast(),
                 c_int::from(leaf),
                 SIFT_DICT_KIND_STR as u8,
             )?;
@@ -104,7 +104,12 @@ pub(crate) unsafe fn sift_agg_preagg_dist_dict(
 ) -> Result<bool, SiftError> {
     unsafe {
         let kind = kind as u8;
-        let pd = sift_f2pg_two_part_dict_load(o.rel().cast(), o.part().cast(), leaf, SIFT_DICT_KIND_STR as u8)?;
+        let pd = sift_f2pg_two_part_dict_load(
+            o.record().rel.cast(),
+            o.record().part.cast(),
+            leaf,
+            SIFT_DICT_KIND_STR as u8,
+        )?;
         if kind != SIFT_PDIM_IMAGE32 && (kind == SIFT_PDIM_DICT32) != !pd.is_null() {
             return Ok(false);
         }

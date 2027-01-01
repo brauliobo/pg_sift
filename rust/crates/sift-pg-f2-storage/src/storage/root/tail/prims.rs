@@ -170,21 +170,6 @@ pub fn tail_blocks_from(ext: &[Extent], cut: u32) -> u64 {
     }
     blocks
 }
-pub unsafe fn sift_f2s3_tail_mcxt_alloc_in_try(
-    cx: Option<&sift_abi::HostMemCtx>,
-    bytes: usize,
-    zero: bool,
-) -> Result<*mut c_void, sift_host::SiftError> {
-    unsafe {
-        crate::f2::manifest::common::try_alloc(
-            cx.unwrap_or_else(|| &*sift_pg_base::pg::mcxt_current()),
-            bytes,
-            zero,
-            false,
-        )
-        .map(|p| p.cast())
-    }
-}
 pub use crate::f2::storage::build::metadata_hooks::sift_f2d_current_mcxt as sift_f2s3_tail_mcxt_current;
 pub use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated as sift_f2s3_tail_mcxt_bytes;
 pub unsafe fn sift_f2s3_tail_rel_snap_try(
@@ -242,14 +227,17 @@ pub fn sift_f2s3_tail_mf_parts_bounded_try(
     left: &mut c_int,
     list: &mut CTailList,
 ) -> Result<(), sift_host::SiftError> {
-    list.parts = crate::f2::manifest::mf::rt_parts::read_parts_bounded_inner(
-        rel,
-        core::ptr::from_ref(e).cast(),
-        &mut list.nparts,
-        left,
-        &mut list.highest,
-    )?
-    .cast();
+    let mut blocks = Vec::new();
+    let entry = unsafe { &*core::ptr::from_ref(e).cast() };
+    let parts = crate::manifest::mf::rt_parts::read_parts_vec(rel, entry, Some(left), Some(&mut blocks), None, None)?;
+    list.highest = blocks.into_iter().max().unwrap_or(0);
+    list.parts = if let Some(parts) = parts {
+        list.nparts = parts.len() as i32;
+        let cx = unsafe { &*sift_pg_base::pg::mcxt_current() };
+        crate::manifest::mf::state::palloc_copy(cx, &parts, true)?.into_raw().cast()
+    } else {
+        core::ptr::null_mut()
+    };
     Ok(())
 }
 pub fn sift_f2s3_tail_mf_scopes_try(rel: &HostRel) -> Result<Vec<SiftManifestScopeRef>, sift_host::SiftError> {
@@ -293,7 +281,7 @@ pub unsafe fn sift_f2s3_tail_part_move_try(
     unsafe {
         let mv = crate::f2::storage::part::base::format_exports::sift_r3_part_move_tail_guarded(
             rel,
-            &*part.as_ptr(),
+            &*part.open().raw().as_ptr(),
             cut,
             to,
             None,

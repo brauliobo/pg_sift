@@ -9,12 +9,10 @@ mod cells;
 mod gran;
 pub mod section;
 use crate::f2::storage::abi::SiftPartBuf;
-use crate::f2::storage::common::pg_alloc_in;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggRead, check_granule_dir_impl, preagg_read_bytes,
 };
-use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 const PREAGG_SPAN_BYTES: u64 = 2 * 8192;
@@ -32,19 +30,16 @@ pub(crate) fn granule_dir<'a>(
         if !r.dir.is_null() {
             return Ok(sift_pg_base::guard::opt_slice(r.dir, n));
         }
-        let bytes = n * size_of::<u32>();
-        let cx = pp.read_context();
-        let dir_ptr = pg_alloc_in(cx.as_ptr(), bytes, false)?.cast::<u32>();
-        preagg_read_bytes(rel, pp, u64::from(cd.gran_dir_off), bytes as u64, dir_ptr.cast())?;
-        let dir_s = sift_pg_base::guard::opt_slice(dir_ptr, n);
+        let dir_s = pp.read_context().alloc_zeroed_slice::<u32>(n)?;
+        preagg_read_bytes(rel, pp, u64::from(cd.gran_dir_off), crate::host::record_bytes_mut(dir_s))?;
         check_granule_dir_impl(cd, pp.wire_layout, dir_s, pp.hdr.ngranules, pp.sec_len)?;
-        r.dir = dir_ptr;
+        r.dir = dir_s.as_mut_ptr();
         Ok(dir_s)
     }
 }
 pub(crate) fn empty_preagg_gran(
-    rel: Option<&sift_abi::HostRel>,
-    pp: *const CPreaggPart,
+    rel: &sift_abi::HostRel,
+    pp: &CPreaggPart,
     cx: Option<McxtRef<'_>>,
     granule: u32,
 ) -> CPreaggGran {
@@ -52,9 +47,9 @@ pub(crate) fn empty_preagg_gran(
         ncells: 0,
         granule,
         cells: ptr::null_mut(),
-        rel: rel.map_or(ptr::null_mut(), sift_abi::HostRel::as_ptr),
+        rel: rel.as_ptr(),
         pp,
-        cx: cx.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
+        cx: sift_pg_base::pg::mem::context_ptr(cx),
         dist: SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 },
         span: ptr::null_mut(),
         borrowed: false,

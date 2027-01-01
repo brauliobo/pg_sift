@@ -22,7 +22,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
             if do_bloom {
                 let (keys_p, keys_n) =
                     unsafe { (*(dst.cast::<*const i64>()), core::ptr::read_unaligned(dst.add(24).cast::<u32>())) };
-                unsafe { crate::host::sift_rs_lookup_bloom_union(opt_slice(keys_p, keys_n as usize), bloom) }?;
+                *bloom = sift_f2_part::lookup::cache::lookup_bloom_union(unsafe { opt_slice(keys_p, keys_n as usize) });
             }
             Ok(())
         };

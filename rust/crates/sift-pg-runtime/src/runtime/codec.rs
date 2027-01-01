@@ -15,8 +15,8 @@ use sift_host::SiftError;
 use sift_pg_base::guard::ErrorText;
 use sift_pg_base::string_info;
 use sift_pg_f2_storage::storage::codec::blob::{
-    CSiftCcScan, SiftRsCcEncodeStrsArgs, sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into, sift_rs_cc_encode_bits,
-    sift_rs_cc_encode_strs, sift_rs_cc_strs_bytes,
+    CSiftCcScan, sift_rs_cc_decode_bits, sift_rs_cc_decode_strs_into, sift_rs_cc_encode_bits, sift_rs_cc_encode_strs,
+    sift_rs_cc_strs_bytes,
 };
 use sift_pg_f2_storage::storage::codec::core::{
     CSiftCcInfo, RsCcHandle, sift_rs_cc_decode, sift_rs_cc_decode_range, sift_rs_cc_decode_sel, sift_rs_cc_encode,
@@ -50,6 +50,11 @@ impl core::ops::Deref for OpenedChunk<'_> {
         }
     }
 }
+pub(crate) fn output<T: Copy + Default>(slots: &mut [core::mem::MaybeUninit<T>]) -> &mut [T] {
+    slots.fill(core::mem::MaybeUninit::new(T::default()));
+    // SAFETY: every slot has just been initialized.
+    unsafe { &mut *ptr::slice_from_raw_parts_mut(slots.as_mut_ptr().cast(), slots.len()) }
+}
 impl CSiftCc {
     fn opened(&self) -> Result<Option<OpenedChunk<'_>>, SiftError> {
         if let Some(handle) = &self.rs {
@@ -59,7 +64,13 @@ impl CSiftCc {
             return Ok(None);
         }
         // SAFETY: the blob of a lazy chunk stays readable as long as the chunk.
-        let handle = unsafe { RsCcHandle::open(self.lazy_blob, self.lazy_len, false, Some(self.lazy_nrows)) }?;
+        let handle = unsafe {
+            RsCcHandle::open(
+                sift_pg_base::guard::some_slice(self.lazy_blob, self.lazy_len).ok_or_else(RsCcHandle::missing)?,
+                false,
+                Some(self.lazy_nrows),
+            )
+        }?;
         Ok(Some(OpenedChunk::Fresh(handle)))
     }
 }
@@ -284,7 +295,9 @@ unsafe fn cc_open_common(
             }
             (&mut *c).registered = true;
         }
-        (&mut *c).rs = Some(or_raise(|| RsCcHandle::open(blob, len, verify, nrows)));
+        (&mut *c).rs = Some(or_raise(|| {
+            RsCcHandle::open(sift_pg_base::guard::some_slice(blob, len).ok_or_else(RsCcHandle::missing)?, verify, nrows)
+        }));
         c.cast()
     }
 }
@@ -366,38 +379,90 @@ pub unsafe extern "C" fn sift_cc_encode(
     };
 }
 pub unsafe extern "C" fn sift_cc_decode(c: *const SiftCc, dst: *mut i64) {
-    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode(h, dst)) }
+    unsafe {
+        on_chunk(c.cast::<CSiftCc>().as_ref(), |h| {
+            sift_rs_cc_decode(h, output(sift_pg_base::view::counted_mut(dst.cast(), h.rows())))
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cc_decode_head(c: *const SiftCc, w: u32, dst: *mut i64) {
-    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.decode_head(w, dst)) }
+    unsafe {
+        on_chunk(c.cast::<CSiftCc>().as_ref(), |h| {
+            h.decode_head(w, output(sift_pg_base::view::counted_mut(dst.cast(), h.rows().min(w as usize))))
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cc_decode_u32(c: *const SiftCc, dst: *mut u32) {
-    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.decode_u32(dst)) }
+    unsafe {
+        on_chunk(c.cast::<CSiftCc>().as_ref(), |h| {
+            h.decode_u32(output(sift_pg_base::view::counted_mut(dst.cast(), h.rows())))
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cc_decode_f8(c: *const SiftCc, dst: *mut f64) {
-    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.decode_f8(dst)) }
+    unsafe {
+        on_chunk(c.cast::<CSiftCc>().as_ref(), |h| {
+            h.decode_f8(output(sift_pg_base::view::counted_mut(dst.cast(), h.rows())))
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cc_decode_range(c: *const SiftCc, start: u32, n: u32, dst: *mut i64) {
-    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode_range(h, start, n, dst)) }
+    unsafe {
+        on_chunk(c.cast::<CSiftCc>().as_ref(), |h| {
+            sift_rs_cc_decode_range(h, start, output(sift_pg_base::view::counted_mut(dst.cast(), n as usize)))
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cc_decode_sel(c: *const SiftCc, idx: *const u32, m: u32, dst: *mut i64) {
-    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_decode_sel(h, idx, m, dst)) }
+    unsafe {
+        on_chunk(c.cast::<CSiftCc>().as_ref(), |h| {
+            sift_rs_cc_decode_sel(
+                h,
+                sift_pg_base::guard::some_slice(idx, m as usize).unwrap_or_default(),
+                output(sift_pg_base::view::counted_mut(dst.cast(), m as usize)),
+            )
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cc_get(c: *const SiftCc, row: u32) -> i64 {
     unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.chunk.get(row)) }
 }
 pub unsafe extern "C" fn sift_cc_decode_off32(c: *const SiftCc, dst: *mut u32) -> bool {
-    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.decode_off32(dst)) }
+    unsafe {
+        on_chunk(c.cast::<CSiftCc>().as_ref(), |h| {
+            h.decode_off32(output(sift_pg_base::view::counted_mut(dst.cast(), h.rows())))
+        })
+    }
 }
 pub unsafe extern "C" fn sift_cc_filter(c: *const SiftCc, lo: i64, hi: i64, bits: *mut u64) {
-    unsafe { on_chunk(c.cast::<CSiftCc>().as_ref(), |h| sift_rs_cc_filter_live(h, lo, hi, ptr::null(), bits)) };
+    unsafe {
+        on_chunk(c.cast::<CSiftCc>().as_ref(), |h| {
+            sift_rs_cc_filter_live(h, lo, hi, output(sift_pg_base::view::counted_mut(bits.cast(), h.filter_words())))
+        })
+    };
 }
 pub unsafe extern "C" fn sift_cc_sum(c: *const SiftCc, bits: *const u64, sum: *mut i64) -> u64 {
     unsafe {
-        let (count, total) = on_chunk(c.cast::<CSiftCc>().as_ref(), |h| h.sum(bits));
+        let (count, total) = on_chunk(c.cast::<CSiftCc>().as_ref(), |h| {
+            h.chunk.sum(sift_pg_base::guard::some_slice(bits, h.rows().div_ceil(64)).filter(|v| !v.is_empty()))
+        });
         sift_pg_base::guard::write_opt(sum, total);
         count
     }
+}
+fn encode_strings<'a>(
+    n: u32,
+    offsets: Option<&[u32]>,
+    data: impl FnOnce(usize) -> Option<&'a [u8]>,
+    pol: Option<&SiftCcPolicy>,
+    scan: Option<&mut CSiftCcScan>,
+    dict: Option<&ZstdCDict>,
+) -> Result<Vec<u8>, SiftError> {
+    let offsets =
+        if n == 0 { &[0u32][..] } else { offsets.ok_or_else(|| SiftError::invalid("missing string offsets"))? };
+    let len = *offsets.last().ok_or_else(|| SiftError::invalid("empty string offsets"))? as usize;
+    let data = if len == 0 { &[][..] } else { data(len).ok_or_else(|| SiftError::invalid("missing string data"))? };
+    sift_rs_cc_encode_strs(offsets, data, pol, scan, dict)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_cc_encode_strs(
@@ -408,8 +473,18 @@ pub unsafe extern "C" fn sift_cc_encode_strs(
     pol: *const SiftCcPolicy,
     scan: *mut CSiftCcScan,
 ) {
-    let args = SiftRsCcEncodeStrsArgs { off, bytes, n, pol, scan, cdict: ptr::null() };
-    unsafe { append_or_raise(out, || sift_rs_cc_encode_strs(args)) };
+    unsafe {
+        append_or_raise(out, || {
+            encode_strings(
+                n,
+                sift_pg_base::guard::some_slice(off, if n == 0 { 0 } else { n as usize + 1 }),
+                |len| sift_pg_base::guard::some_slice(bytes.cast(), len),
+                pol.as_ref(),
+                scan.as_mut(),
+                None,
+            )
+        })
+    };
 }
 pub unsafe extern "C" fn sift_cc_encode_strs_dict(
     out: *mut StringInfoData,
@@ -419,12 +494,28 @@ pub unsafe extern "C" fn sift_cc_encode_strs_dict(
     pol: *const SiftCcPolicy,
     cdict: *const ZstdCDict,
 ) -> bool {
-    let args = SiftRsCcEncodeStrsArgs { off, bytes, n, pol, scan: ptr::null_mut(), cdict };
-    !cdict.is_null() && unsafe { append_or_raise(out, || sift_rs_cc_encode_strs(args)) }
+    !cdict.is_null()
+        && unsafe {
+            append_or_raise(out, || {
+                encode_strings(
+                    n,
+                    sift_pg_base::guard::some_slice(off, if n == 0 { 0 } else { n as usize + 1 }),
+                    |len| sift_pg_base::guard::some_slice(bytes.cast(), len),
+                    pol.as_ref(),
+                    None,
+                    cdict.as_ref(),
+                )
+            })
+        }
 }
 pub unsafe extern "C" fn sift_cc_strs_bytes(blob: *const u8, len: usize, n: u32) -> u32 {
     let mut total = 0u32;
-    unsafe { or_raise(|| sift_rs_cc_strs_bytes(blob, len, n, &mut total)) };
+    unsafe {
+        or_raise(|| {
+            sift_rs_cc_strs_bytes(sift_pg_base::guard::some_slice(blob, len).ok_or_else(RsCcHandle::missing)?, n)
+                .map(|size| total = size)
+        })
+    };
     total
 }
 /// The bytes that the offsets and the text of `n` strings take.
@@ -447,7 +538,15 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict(
         let (obytes, bcap) = strs_room(total, n, min_n, min_bytes);
         let alloc = |bytes| if mcxt.is_null() { sift_alloc(bytes) } else { alloc_in_cx_or_raise(mcxt, bytes, false) };
         let (o, b) = (alloc(obytes).cast::<u32>(), alloc(bcap).cast::<c_char>());
-        or_raise(|| sift_rs_cc_decode_strs_into(blob, len, n, ddict, o, b, bcap));
+        or_raise(|| {
+            sift_rs_cc_decode_strs_into(
+                sift_pg_base::guard::some_slice(blob, len).ok_or_else(RsCcHandle::missing)?,
+                n,
+                ddict.as_ref(),
+                output(sift_pg_base::view::counted_mut(o.cast(), n as usize + 1)),
+                output(sift_pg_base::view::counted_mut(b.cast(), bcap)),
+            )
+        });
         *off = o;
         *bytes = b;
     }
@@ -472,7 +571,17 @@ pub unsafe extern "C" fn sift_cc_decode_strs_into(
     bytes: *mut c_char,
     capacity: usize,
 ) {
-    unsafe { or_raise(|| sift_rs_cc_decode_strs_into(blob, len, n, ptr::null(), off, bytes, capacity)) };
+    unsafe {
+        or_raise(|| {
+            sift_rs_cc_decode_strs_into(
+                sift_pg_base::guard::some_slice(blob, len).ok_or_else(RsCcHandle::missing)?,
+                n,
+                None,
+                output(sift_pg_base::view::counted_mut(off.cast(), n as usize + 1)),
+                output(sift_pg_base::view::counted_mut(bytes.cast(), capacity)),
+            )
+        })
+    };
 }
 pub unsafe extern "C" fn sift_cc_encode_bits(
     out: *mut StringInfoData,
@@ -480,8 +589,24 @@ pub unsafe extern "C" fn sift_cc_encode_bits(
     nbits: u32,
     pol: *const SiftCcPolicy,
 ) {
-    unsafe { append_or_raise(out, || sift_rs_cc_encode_bits(words, nbits, pol)) };
+    unsafe {
+        append_or_raise(out, || {
+            sift_rs_cc_encode_bits(
+                sift_pg_base::guard::some_slice(words, (nbits as usize).div_ceil(64)).unwrap_or_default(),
+                nbits,
+                pol.as_ref(),
+            )
+        })
+    };
 }
 pub unsafe extern "C" fn sift_cc_decode_bits(blob: *const u8, len: usize, nbits: u32, words: *mut u64) {
-    unsafe { or_raise(|| sift_rs_cc_decode_bits(blob, len, nbits, words)) };
+    unsafe {
+        or_raise(|| {
+            sift_rs_cc_decode_bits(
+                sift_pg_base::guard::some_slice(blob, len).ok_or_else(RsCcHandle::missing)?,
+                nbits,
+                output(sift_pg_base::view::counted_mut(words.cast(), (nbits as usize).div_ceil(64))),
+            )
+        })
+    };
 }

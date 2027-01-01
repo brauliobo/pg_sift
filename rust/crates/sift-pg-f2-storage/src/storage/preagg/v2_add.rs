@@ -15,22 +15,19 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
-use sift_f2_preagg::wire::{
-    SIFT_PCUBE_ELEMENTS, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW, SIFT_PREAGG_MAX_CUBES,
-};
+use sift_f2_preagg::wire::{SIFT_PCUBE_ELEMENTS, SIFT_PDIST_INLINE_U32, SIFT_PDIST_OVERFLOW, SIFT_PGRP_DIST_OVERFLOW};
 use sift_host::SiftError;
 use sift_pg_base::pg::pg_try_call;
 
 #[inline]
-pub(crate) fn sketch_ref_ptr(cd: &SiftPreaggCubeDesc, grp: *mut u8, j: usize) -> *mut SiftPreaggSketchRef {
-    let sk_off = cd.refs_offset();
-    unsafe { grp.add(sk_off).cast::<SiftPreaggSketchRef>().add(j) }
+fn sketch_ref<'a>(cd: &SiftPreaggCubeDesc, cell: &'a mut [u8], j: usize) -> &'a mut SiftPreaggSketchRef {
+    unsafe { &mut *cell.as_mut_ptr().add(cd.refs_offset()).cast::<SiftPreaggSketchRef>().add(j) }
 }
 #[inline]
-pub(crate) fn dist_ref_ptr(cd: &SiftPreaggCubeDesc, grp: *mut u8, slot: usize) -> *mut SiftPreaggDistRef {
-    unsafe { grp.add(cd.dist_offset(slot)).cast() }
+pub(crate) fn dist_ref<'a>(cd: &SiftPreaggCubeDesc, cell: &'a mut [u8], slot: usize) -> &'a mut SiftPreaggDistRef {
+    unsafe { &mut *cell.as_mut_ptr().add(cd.dist_offset(slot)).cast() }
 }
-fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
+pub fn sift_rs_preagg_v2_grow(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
     unsafe {
         if new_ng <= b.ng {
             return Ok(());
@@ -64,23 +61,12 @@ fn grow_impl(b: &mut CPreaggBuild, mut new_ng: u32) -> Result<(), SiftError> {
 fn sort_cells_by_key(cells: &mut [u8], n: usize, csize: usize) {
     crate::f2::storage::lookup::raw_map::sort_cells_vec(cells, n, csize);
 }
-/* ---- Direct Non-Throwing Exports ---- */
-pub unsafe fn sift_preagg_v2_cube_elems<'a>(b: *const CPreaggBuild) -> Option<&'a [u64; SIFT_PREAGG_MAX_CUBES]> {
-    unsafe { b.as_ref() }.map(|build| &build.cube_elems)
-}
-pub unsafe fn sift_preagg_v2_member_rows(b: *const CPreaggBuild) -> u64 {
-    unsafe { b.as_ref() }.map_or(0, |bld| bld.member_rows)
-}
 pub unsafe extern "C" fn sift_preagg_v2_finish(b: *mut CPreaggBuild, len: *mut u64) -> *mut c_void {
     unsafe { (crate::host::bindings().preagg.sift_preagg_v2_finish_ng)(b, (*b).ng, len) }
 }
-/* ---- SIFT_RS_CALL Entrypoints ---- */
-pub unsafe fn sift_rs_preagg_v2_grow(b: *mut CPreaggBuild, new_ng: u32) -> Result<(), sift_host::SiftError> {
-    grow_impl(unsafe { &mut *b }, new_ng)
-}
 pub unsafe fn sift_rs_preagg_v2_skip_granule(bld: &mut CPreaggBuild, g: u32) -> Result<(), SiftError> {
     unsafe {
-        grow_impl(bld, g + 1)?;
+        sift_rs_preagg_v2_grow(bld, g + 1)?;
         let nc = bld.plan.ncubes.max(0) as usize;
         for k in 0..nc {
             bld.first[k].add((g + 1) as usize).write(bld.ncells[k]);
@@ -230,7 +216,8 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                     let csize = cd.cell_size();
                     let nd = cd.cell_ndist();
                     for i in 0..(ncells as usize) {
-                        let grp_ptr = cells.data.add(i * csize);
+                        let cell = sift_pg_base::guard::opt_slice_mut(cells.data.add(i * csize), csize);
+                        let grp_ptr = cell.as_mut_ptr();
                         let grp = &*grp_ptr.cast::<SiftPreaggGroupHdr>();
                         let skip_elem = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0
                             && cd.ndims > 1
@@ -239,13 +226,13 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                             bld.cube_elems[k] += grp.row_count;
                         }
                         for j in 0..usize::from(cd.nsketches) {
-                            let r = &mut *sketch_ref_ptr(cd, grp_ptr, j);
+                            let r = sketch_ref(cd, cell, j);
                             if r.len != 0 {
                                 r.off += bld.dist.len as u32;
                             }
                         }
                         for slot in 0..nd {
-                            let r = &mut *dist_ref_ptr(cd, grp_ptr, slot);
+                            let r = dist_ref(cd, cell, slot);
                             if r.len != 0 {
                                 r.off += bld.dist.len as u32;
                             }
@@ -288,9 +275,8 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
 pub unsafe fn sift_rs_preagg_v2_remap_images(
     bld: &mut CPreaggBuild,
     ng: u32,
-    dicts: *const *const SiftDictEnc,
-    ndicts: c_int,
-    out_fits: *mut bool,
+    dicts: &[Option<&SiftDictEnc>],
+    out_fits: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let nc = bld.plan.ncubes.max(0) as usize;
@@ -301,7 +287,7 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
         }
         let dist_cap = SIFT_PAG_AGG_CAP.saturating_sub(cells_bytes);
         let mut fits = true;
-        let nd_u = ndicts.max(0) as usize;
+        let nd_u = dicts.len();
         for k in 0..nc {
             if !fits {
                 break;
@@ -319,16 +305,18 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
             for g in 0..ng {
                 let n = *bld.first[k].add((g + 1) as usize) - *bld.first[k].add(g as usize);
                 if n > 0 {
-                    let cells_ptr = build_granule_cells_impl(bld, k, g, &mut scratch)?;
+                    let (sealed, alg, dist_data) = (bld.sealed, bld.stage_alg, bld.dist.data);
+                    let cs = build_granule_cells_impl(bld, k, g, &mut scratch)?;
                     for i in 0..(n as usize) {
-                        let grp_ptr = cells_ptr.add(i * csize);
+                        let cell = &mut cs[i * csize..(i + 1) * csize];
+                        let grp_ptr = cell.as_mut_ptr();
                         let grp = &mut *grp_ptr.cast::<SiftPreaggGroupHdr>();
                         if grp.row_count != 0 {
                             for d in 0..usize::from(cd.ndims) {
                                 let leaf = usize::from(cd.dim_leaf[d]);
                                 let is_dict = cd.dim_kind[d] == SIFT_PDIM_DICT32 || cd.dim_kind[d] == SIFT_PDIM_IMAGE32;
                                 if is_dict && leaf < nd_u && (grp.dim_null_mask & (1u16 << d)) == 0 {
-                                    let dict_opt = (*dicts.add(leaf)).as_ref();
+                                    let dict_opt = dicts[leaf];
                                     if let Some(dict) = dict_opt
                                         && !dict.row_codes.is_null()
                                     {
@@ -338,10 +326,10 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
                             }
                         }
                         for s in 0..usize::from(cd.nsketches) {
-                            let r = &mut *sketch_ref_ptr(&cd, grp_ptr, s);
+                            let r = sketch_ref(&cd, cell, s);
                             if r.len > 0 {
                                 let slice_b =
-                                    sift_pg_base::guard::opt_slice(bld.dist.data.add(r.off as usize), r.len as usize);
+                                    sift_pg_base::guard::opt_slice(dist_data.add(r.off as usize), r.len as usize);
                                 let _ = part_buf_append(&mut dist, slice_b);
                                 r.off = (dist.len - u64::from(r.len)) as u32;
                             }
@@ -349,23 +337,22 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
                         for slot in 0..nd_slots {
                             let d_idx = if cd.bin_meas != 0 { slot / 6 } else { slot };
                             let leaf = usize::from(cd.dist_leaf[d_idx]);
-                            let dp = if leaf < nd_u { *dicts.add(leaf) } else { ptr::null() };
-                            let r = &mut *dist_ref_ptr(&cd, grp_ptr, slot);
-                            let bytes_ptr = if bld.dist.data.is_null() {
+                            let dict_opt = dicts.get(leaf).copied().flatten();
+                            let r = dist_ref(&cd, cell, slot);
+                            let bytes_ptr = if dist_data.is_null() {
                                 ptr::null()
                             } else {
-                                bld.dist.data.add(r.off as usize).cast_const()
+                                dist_data.add(r.off as usize).cast_const()
                             };
-                            let dict_opt = dp.as_ref();
                             if (r.mode == SIFT_PDIST_INLINE_U32 || r.len != 0)
                                 && let Some(dict) = dict_opt
                                 && !dict.row_codes.is_null()
                             {
                                 *r = (crate::host::bindings().preagg.sift_preagg_distinct_remap)(
-                                    &mut dist, r, bytes_ptr, dp,
+                                    &mut dist, r, bytes_ptr, dict,
                                 );
                                 if r.mode == SIFT_PDIST_OVERFLOW {
-                                    grp.flags |= SIFT_PGRP_DIST_OVERFLOW;
+                                    (*cell.as_mut_ptr().cast::<SiftPreaggGroupHdr>()).flags |= SIFT_PGRP_DIST_OVERFLOW;
                                 }
                             } else if r.len != 0 {
                                 r.off = dist.len as u32;
@@ -383,10 +370,9 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
                     if !fits {
                         break;
                     }
-                    let cs = sift_pg_base::guard::opt_slice_mut(cells_ptr, (n as usize) * csize);
                     sort_cells_by_key(cs, n as usize, csize);
-                    if g < bld.sealed {
-                        stage_run_impl(bld.stage_alg, &mut staged, cs)?;
+                    if g < sealed {
+                        stage_run_impl(alg, &mut staged, cs)?;
                     }
                 }
                 if g < bld.sealed && !at.is_null() {
@@ -407,7 +393,7 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
             && budget.fits(true, false, cells_bytes + dist.len);
         part_buf_free(&mut bld.dist);
         bld.dist = dist;
-        out_fits.write(fits);
+        *out_fits = fits;
         Ok(())
     }
 }

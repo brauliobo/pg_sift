@@ -8,6 +8,7 @@ use sift_f2_preagg::wire::{
     PreaggCubeDesc, PreaggGroupHdr, SIFT_PREAGG_MAGIC, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_SKETCHES, WireLayout,
     detect_wire_layout,
 };
+use sift_pg_base::pg::mem::alloc_typed;
 const SIFT_PAG_CELL_COUNTS_MAGIC: u32 = 0x4343_4150; // "PACC"
 const SIFT_PAG_CELL_COUNTS_VERSION: u16 = 1;
 use crate::f2::consts::SIFT_PAG_FAMILY_META_MAGIC; // "PAFM"
@@ -25,7 +26,6 @@ const SIFT_CFAM_CAL_TS_SRC: u16 = 1 << 8;
 use super::soa_pack::{SiftPreaggSecHdr, SiftPreaggSketchSpec};
 use super::soa_read::host_alloc_copy;
 use crate::f2::consts::{SIFT_CFAM_DICT_BASE_REF, SIFT_CFAM_DICT_IMAGE32, SIFT_CFAM_DICT_OWN};
-use crate::host::host_alloc_bytes;
 use crate::shared::SiftPreaggCubeDesc;
 const SIFT_PAG_CUBE_META_VER1_SIZE: usize = 56;
 use crate::f2::consts::{SIFT_PDIM_DATE_DAY, SIFT_PDIM_DATE_YEAR, SIFT_PDIM_TS_DAY};
@@ -310,10 +310,9 @@ pub(crate) unsafe fn sift_preagg_family_meta_serialize(
             r_cds.push(rcd);
         }
         let total_bytes = size_of::<SiftPreaggFamilyMetaHdr>() + nc * size_of::<SiftPreaggCubeMeta>();
-        let buf = host_alloc_bytes(total_bytes, true);
-        if buf.is_null() {
+        let Ok(buf) = alloc_typed::<u8>(total_bytes, true) else {
             return ptr::null_mut();
-        }
+        };
         let mhdr = SiftPreaggFamilyMetaHdr {
             magic: SIFT_PAG_FAMILY_META_MAGIC,
             version: SIFT_PAG_FAMILY_META_VERSION,

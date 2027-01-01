@@ -8,7 +8,6 @@ use crate::f2::preagg::lookup::read_api::{
 };
 use crate::f2::preagg::pdl::lookup::sift_host_lookup_seg_corrupt;
 use crate::f2::preagg::pdl::preagg::sift_derived_list_stamps_current;
-use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::SiftConnStamp;
 use crate::preagg::lookup::deps::{SiftDerivedListPart, SiftLookupDirtyView};
 #[cfg(feature = "testing")]
@@ -21,6 +20,8 @@ use sift_f2_part::rdep::{
     RdepDamage, RdepDir, SIFT_RDEP_DOMAIN_CANDIDATE_ONLY, SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut, write_slice};
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct ViewPackMeta {
@@ -186,7 +187,12 @@ pub unsafe extern "C" fn sift_lookup_granule_current_rdep(
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(list.cx.cast());
                 let ng = (*list.part).hdr().ngranules;
                 let bytes = ng.div_ceil(8) as usize;
-                find_changed(list, cache.as_ref(), ng, opt_slice_mut(host_alloc_bytes(bytes, true), bytes))
+                find_changed(
+                    list,
+                    cache.as_ref(),
+                    ng,
+                    opt_slice_mut(callback_result(alloc_typed::<u8>(bytes, true)), bytes),
+                )
             });
             is_unmarked(changed, g) || sift_derived_list_refs_match(list, g, cache, None)
         };
@@ -257,7 +263,7 @@ pub(crate) unsafe fn sift_derived_list_stale_slots(
             return ptr::null_mut();
         }
         let ng = (*list.part).hdr().ngranules;
-        let stale = host_alloc_bytes((ng as usize) / 8 + 1, true);
+        let stale = callback_result(alloc_typed::<u8>((ng as usize) / 8 + 1, true));
         if sift_derived_list_stamps_current(verdict.cast(), list, (*view).snapshot) {
             return stale;
         }
@@ -299,7 +305,7 @@ pub(crate) unsafe fn sift_derived_list_view_unpack(
         (*view).probe_bytes = meta.probe_bytes;
         if meta.where_bytes > 0 {
             let src_w = tail.add(meta.probe_bytes);
-            let wbuf = host_alloc_bytes(meta.where_bytes, false);
+            let wbuf = callback_result(alloc_typed::<u8>(meta.where_bytes, false));
             sift_pg_base::guard::copy_opt(src_w, wbuf, meta.where_bytes);
             (*view).where_str = wbuf.cast();
         }

@@ -103,8 +103,13 @@ pub unsafe fn sift_r3_val_fill_vm_window_try(
         let width = (nblocks as u64).saturating_sub(base).min(u64::from(VALIDATE_BLOCKS_PER_WORD)) as u32;
         let mut word: u64 = 0;
         for bit in 0..width {
-            let mut vr =
-                ColumnProjection { oid: (base + u64::from(bit)) as u32, ..ColumnProjection::new(2, vm, heap.as_ptr()) };
+            let mut vr = ColumnProjection {
+                oid: (base + u64::from(bit)) as u32,
+                kind: 2,
+                mode: vm,
+                relation: heap.as_ptr().cast(),
+                ..Default::default()
+            };
             unsafe { vr.buffer_result()? };
             vm = vr.mode;
             if (vr.block & sift_pg_sys::pg_layout().sift_validation_vm_flag) == 0 {

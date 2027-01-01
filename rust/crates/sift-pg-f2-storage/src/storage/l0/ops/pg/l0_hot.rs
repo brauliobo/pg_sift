@@ -31,7 +31,7 @@ use crate::f2::storage::store::store_open_impl;
 
 /// What the parts of the relation look like. The store that has it stays until the transaction ends.
 pub(crate) fn store_spec(rel: &HostRel) -> Result<&CSiftPartSpec, SiftError> {
-    let store = store_open_impl(rel)?;
+    let store = store_open_impl(rel)?.as_ptr();
     // SAFETY: the store is open, and stays so while the transaction has the relation open.
     Ok(unsafe { &(*store).spec })
 }

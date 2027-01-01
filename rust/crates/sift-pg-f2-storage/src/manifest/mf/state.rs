@@ -3,13 +3,12 @@ use crate::f2::manifest::fsm::rt_release::{
     alloc_meta_page_top, release_unpublished, release_unpublished_quiet, single_blocks,
 };
 use crate::f2::manifest::fsm::rt_struct::Retire;
-use crate::f2::manifest::{sift_r3_pfree, try_alloc};
 use crate::manifest::CSiftExtent;
 use crate::manifest::mf::io::*;
 use crate::manifest::pg_io::sift_f2_pg_page_expect_try;
+use crate::manifest::try_alloc;
 use core::cell::Cell;
-use core::mem::size_of;
-use core::ptr;
+
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::batch::ManifestBatchState;
@@ -22,18 +21,18 @@ use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::{BlockNo, SiftError};
 use sift_pg_base::pg::OnRelation as _;
 use sift_pg_base::pg::RelFields as _;
-use sift_pg_base::pg::xact;
-use sift_pg_base::pg::{McxtOps as _, McxtRef};
+
+use sift_pg_base::pg::{McxtRef, PgSlice};
 /* ---- Pure-Rust internal state replacing C `BlkVec`, `Tree`, `Change` ---- */
 #[derive(Default, Debug)]
 pub(crate) struct MfCreated {
     pub blks: Vec<u32>,
-    pub staged: *mut sift_abi::handles::SiftSpool,
+    staged: Option<sift_pg_core::sys::runtime::spool::RecordSpool<u32>>,
     pub pending: u32,
 }
 impl MfCreated {
     pub fn new() -> Self {
-        Self { blks: Vec::new(), staged: ptr::null_mut(), pending: 0 }
+        Self::default()
     }
     pub fn alloc_page(&mut self, rel: &HostRel) -> Result<u32, SiftError> {
         let blk = take_meta_page(rel)?;
@@ -43,45 +42,44 @@ impl MfCreated {
     pub fn stage_block(&mut self, rel: &HostRel, preferred: bool) -> Result<u32, SiftError> {
         unsafe {
             let (p0, w0) = sift_mf_pg_usage();
-            if self.staged.is_null() {
-                let _ = sift_mf_pg_spool_op_try(0, &mut self.staged, ptr::null_mut(), 0)?;
-            }
+            let spool = match self.staged {
+                Some(spool) => spool,
+                None => *self.staged.insert(sift_pg_core::sys::runtime::spool::RecordSpool::begin(256)?),
+            };
             let blk = if preferred { take_meta_page(rel)? } else { alloc_meta_page_top(rel)? };
             let (p1, w1) = sift_mf_pg_usage();
             sift_owner_stats.alloc_pages += p1.saturating_sub(p0);
             sift_owner_stats.alloc_wal += w1.saturating_sub(w0);
             self.pending = blk;
-            let _ = sift_mf_pg_spool_op_try(1, &mut self.staged, (&raw const blk).cast_mut().cast(), size_of::<u32>())?;
+            spool.push(&blk)?;
             self.pending = 0;
             Ok(blk)
         }
     }
     pub fn commit_staged(&mut self) {
-        if !self.staged.is_null() {
-            let mut sp = self.staged;
-            self.staged = ptr::null_mut();
-            unsafe {
-                let _ = sift_mf_pg_spool_op_try(4, &mut sp, ptr::null_mut(), 0);
-            }
+        if let Some(spool) = self.staged.take() {
+            unsafe { spool.close() }
         }
     }
     pub fn discard_staged(&mut self, rel: &HostRel) {
         sift_mf_pg_phase_visit(4);
-        if self.staged.is_null() || self.pending == INVALID_BLOCK_NUMBER {
+        let Some(spool) = self.staged else { return };
+        if self.pending == INVALID_BLOCK_NUMBER {
             return;
         }
         if self.pending != 0 {
             release_unpublished_quiet(rel, &mut single_blocks(&[self.pending]));
         }
-        if let Ok(mut left) = unsafe { sift_mf_pg_spool_op_try(2, &mut self.staged, ptr::null_mut(), 0) } {
+        if spool.rewind().is_ok() {
+            let mut left = spool.count();
             let mut blocks = [0u32; 64];
             while left > 0 {
-                let bytes = (left as usize).min(size_of_val(&blocks));
-                if unsafe { sift_mf_pg_spool_op_try(3, &mut self.staged, blocks.as_mut_ptr().cast(), bytes) }.is_err() {
+                let count = left.min(blocks.len());
+                if spool.read_into(&mut blocks[..count]).is_err() {
                     break;
                 }
-                release_unpublished_quiet(rel, &mut single_blocks(&blocks[..bytes / size_of::<u32>()]));
-                left -= bytes as u64;
+                release_unpublished_quiet(rel, &mut single_blocks(&blocks[..count]));
+                left -= count;
             }
         }
         self.commit_staged();
@@ -271,23 +269,21 @@ pub fn read_image_inner(
     part_id: u32,
     copy: &mut [u8; BLCKSZ],
 ) -> Result<(), SiftError> {
-    unsafe {
-        sift_mf_pg_phase_visit(1);
-        copy.copy_from_slice(&**PgBuf::read(rel, blk, Lock::Share)?.page());
-        sift_f2_pg_page_expect_try(rel, copy.as_ptr(), blk, ptype, generation, part_id)?;
-        let got_magic = u32::from_ne_bytes([
-            copy[SIFT_PAGE_DATA_OFFSET],
-            copy[SIFT_PAGE_DATA_OFFSET + 1],
-            copy[SIFT_PAGE_DATA_OFFSET + 2],
-            copy[SIFT_PAGE_DATA_OFFSET + 3],
-        ]);
-        if got_magic != magic || !page_sum_ok(&copy) {
-            return Err(SiftError::corrupt_index(format!(
-                "Block {blk}: the magic or the checksum of the manifest page is wrong."
-            )));
-        }
-        Ok(())
+    sift_mf_pg_phase_visit(1);
+    copy.copy_from_slice(&**PgBuf::read(rel, blk, Lock::Share)?.page());
+    sift_f2_pg_page_expect_try(rel, copy, blk, ptype, generation, part_id)?;
+    let got_magic = u32::from_ne_bytes([
+        copy[SIFT_PAGE_DATA_OFFSET],
+        copy[SIFT_PAGE_DATA_OFFSET + 1],
+        copy[SIFT_PAGE_DATA_OFFSET + 2],
+        copy[SIFT_PAGE_DATA_OFFSET + 3],
+    ]);
+    if got_magic != magic || !page_sum_ok(&copy) {
+        return Err(SiftError::corrupt_index(format!(
+            "Block {blk}: the magic or the checksum of the manifest page is wrong."
+        )));
     }
+    Ok(())
 }
 /// The pages of the part lists and of the part directory of an open relation.
 pub(crate) struct RelListPages<'r>(pub(crate) &'r HostRel);
@@ -323,12 +319,12 @@ pub fn write_pages_inner(rel: &HostRel, blks: &[u32], imgs: &[u8]) -> Result<(),
         _ => crate::manifest::rt::bulk::write_page_images(rel, blks, pages),
     }
 }
-pub unsafe fn palloc_copy<T: Copy>(items: &[T], huge: bool) -> Result<*mut T, SiftError> {
+pub(crate) fn palloc_copy<'a, T: Copy>(cx: McxtRef<'a>, items: &[T], huge: bool) -> Result<PgSlice<'a, T>, SiftError> {
     unsafe {
-        let bytes = items.len().max(1) * size_of::<T>();
-        let p: *mut T = try_alloc(McxtRef::from_raw(xact::current_context()), bytes, false, huge)?.cast();
-        sift_pg_base::guard::write_slice(p, items.as_ref());
-        Ok(p)
+        let p = try_alloc::<T>(cx, items.len(), huge)?.into_raw().cast::<T>();
+        sift_pg_base::guard::write_slice(p, items);
+        PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(p, items.len()))
+            .ok_or_else(|| SiftError::invariant("missing manifest allocation"))
     }
 }
 #[derive(Debug)]
@@ -383,8 +379,4 @@ impl ScratchMcxtGuard<'_> {
         unsafe { crate::manifest::core_f2::MemoryContextReset(self.cx.mcxt().as_ptr()) };
     }
 }
-pub unsafe fn free_opt<T>(p: *mut T) {
-    if !p.is_null() {
-        unsafe { sift_r3_pfree(p) };
-    }
-}
+pub(crate) use sift_pg_base::guard::free_opt;

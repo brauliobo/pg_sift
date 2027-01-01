@@ -1,13 +1,15 @@
 use crate::f2::storage::abi::base::{
-    CColPred, CPartHeaderData, CSecDirEntry, INVALID_BLOCK_NUMBER, SIFT_CHINT_NUM64, pg_alloc,
-    sift_f2d_part_read_sec_bytes_try, sift_f2d_part_section,
+    CColPred, CPartHeaderData, CSecDirEntry, INVALID_BLOCK_NUMBER, SIFT_CHINT_NUM64, sift_f2d_part_read_sec_bytes_try,
+    sift_f2d_part_section,
 };
 use crate::f2::storage::abi::consts::{SIFT_F2_MAX_RANGES, SIFT_KEY_BYTES_MAX, SIFT_MANIFEST_TIME_COLS};
 use crate::f2::storage::abi::granule::CZone;
 use crate::f2::storage::abi::structs::{
     CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartDesc, CSiftPartTailView, CSiftPartitionEntry,
 };
-use crate::f2::storage::common::oom_err;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, context_ptr};
+
 use crate::f2::storage::meta::key_plan_probe::sift_key_plan_overlaps;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use core::ffi::c_int;
@@ -195,10 +197,9 @@ fn key_ranges(fr: &CSiftF2Rel, preds: &[CColPred], ks: &mut CF2KeySet) -> bool {
             return false;
         }
         if (inp.nvals as usize) > SIFT_F2_MAX_RANGES {
-            let buf = pg_alloc(None, vals.len() * 8, false).cast::<i64>();
-            if buf.is_null() {
+            let Ok(buf) = alloc_typed::<i64>(vals.len(), false) else {
                 return false;
-            }
+            };
             sift_pg_base::guard::write_slice(buf, vals.as_ref());
             ks.extra.in_vals = buf;
             ks.n_in_vals = vals.len() as u32;
@@ -261,7 +262,7 @@ pub unsafe extern "C" fn sift_f2_key_set_union(
         let (rr, kr) = (&*ranges, &mut *keys);
         let n = rr.n.max(0) as usize;
         let encoded: *mut CF2KeyRange = if n > SIFT_F2_MAX_RANGES {
-            let p = pg_alloc(cx.as_ref(), n * core::mem::size_of::<CF2KeyRange>(), false).cast::<CF2KeyRange>();
+            let p = callback_result(alloc_typed_in::<CF2KeyRange>(context_ptr(cx.as_ref()), n, false));
             kr.extra.overflow = p;
             p
         } else {

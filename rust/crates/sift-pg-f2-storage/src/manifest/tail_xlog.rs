@@ -1,6 +1,5 @@
 use super::{INVALID_BLOCK_NUMBER, page_init, page_kind, page_layout_ok, page_seal, page_set_used};
 use core::mem::size_of;
-use core::ptr;
 use sift_f2_manifest::wire::SiftColDeltaAnchor;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::SiftError;
@@ -62,10 +61,9 @@ pub fn part_tail_apply(page: &mut [u8; BLCKSZ], r: &CSiftXlPartTailSet) {
 }
 /// The record in `data`; what an older one lacks is zero.
 fn tail_record(data: &[u8]) -> CSiftXlPartTailSet {
-    let mut bytes = [0u8; size_of::<CSiftXlPartTailSet>()];
-    bytes[..data.len()].copy_from_slice(data);
-    // SAFETY: the bytes have the size of the record, and integers take every byte pattern.
-    unsafe { ptr::read_unaligned(bytes.as_ptr().cast()) }
+    let mut record: CSiftXlPartTailSet = sift_pg_base::zero::FromZeros::new_zeroed();
+    unsafe { sift_pg_base::guard::copy_opt(data.as_ptr(), (&raw mut record).cast(), data.len()) };
+    record
 }
 pub(crate) fn part_tail_parse(data: &[u8]) -> Result<CSiftXlPartTailSet, SiftError> {
     let len = data.len();

@@ -1,7 +1,7 @@
 use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
 use crate::leaf::pg::{cd_patch_iter_empty, cd_patch_next, key_row_present};
 use crate::sink::pull::Pull;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::col::SIFT_COLTAG_UNSURE;
 use sift_f2_agg::scan::SIFT_COLTAG_JNULL;
@@ -34,37 +34,15 @@ unsafe fn walk_group_root_cells(
     patch: &CSiftColDeltaPatch,
     f: &mut dyn FnMut(u16, &CdCell) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    struct WalkCtx<'a> {
-        f: &'a mut dyn FnMut(u16, &CdCell) -> Result<(), SiftError>,
-        err: Option<SiftError>,
-    }
-    unsafe extern "C" fn tramp(
-        leaf_idx: u16,
-        _kind: u32,
-        is_elem: bool,
-        elem_idx: u32,
-        _elem_count: u32,
-        cell: *const CdCell,
-        arg: *mut c_void,
-    ) {
-        // SAFETY: `arg` points to `WalkCtx` on the caller's stack and `cell` is valid for the callback.
-        unsafe {
-            let ctx = &mut *arg.cast::<WalkCtx<'_>>();
-            if is_elem || elem_idx != 0 || ctx.err.is_some() {
-                return;
-            }
-            if let Err(e) = (ctx.f)(leaf_idx, &*cell) {
-                ctx.err = Some(e);
-            }
+    sift_rs_cdi_walk_group(patch, |leaf, _, is_elem, j, _, cell| {
+        if !is_elem
+            && j == 0
+            && let Some(cell) = cell
+        {
+            f(leaf, cell)?;
         }
-    }
-    let mut ctx = WalkCtx { f, err: None };
-    // SAFETY: `patch` is valid and `ctx` outlives the synchronous callback.
-    unsafe { sift_rs_cdi_walk_group(patch, tramp, ptr::from_mut(&mut ctx).cast()) }?;
-    if let Some(e) = ctx.err {
-        return Err(e);
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 unsafe fn for_each_cd_patch(
@@ -79,7 +57,7 @@ unsafe fn for_each_cd_patch(
     unsafe {
         let mut it = cd_patch_iter_empty();
         if let Some(a) = attno {
-            sift_col_delta_patches_of(&mut it, gm, a);
+            sift_col_delta_patches_of(&mut it, gm.as_ref(), a);
         } else {
             sift_col_delta_patches_all(&mut it, gm);
         }
@@ -170,7 +148,7 @@ impl Pull {
             let gm = self.granule.changes;
             if !gm.is_null() {
                 let mut it = cd_patch_iter_empty();
-                sift_col_delta_patches_of(&mut it, gm, (leaf + 1) as i16);
+                sift_col_delta_patches_of(&mut it, gm.as_ref(), (leaf + 1) as i16);
                 if !cd_patch_next(&mut it).is_null() {
                     return false;
                 }

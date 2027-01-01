@@ -17,6 +17,7 @@ use sift_abi::{PgNode, PgTupleDesc};
 use sift_f2_agg::scan::dyn_int_range;
 use sift_host::SiftError;
 use sift_pg_agg_plan::plan::consts::{F_JSONB_TYPEOF, SIFT_AGG_BQ_RELID};
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_table::types::CSiftDynPred;
 
@@ -73,8 +74,8 @@ unsafe fn number_guard(clause: Option<&PgNode>) -> Result<Option<(i16, &CStr)>, 
         {
             return Ok(None);
         }
-        let a0 = sift_r3_pg_list_nth(cr.arguments.cast::<sift_abi::PgList>().as_ref(), 0);
-        let a1 = sift_r3_pg_list_nth(cr.arguments.cast::<sift_abi::PgList>().as_ref(), 1);
+        let a0 = sift_r3_pg_list_nth(cr.arguments.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
+        let a1 = sift_r3_pg_list_nth(cr.arguments.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
         let mut fn_n = sift_f2_agg_strip_relabel_node(a0.cast()).cast::<u8>();
         let mut other = a1;
         let mut fr = read_node(fn_n.cast::<PgNode>().as_ref())?;
@@ -104,7 +105,7 @@ unsafe fn number_guard(clause: Option<&PgNode>) -> Result<Option<(i16, &CStr)>, 
             return Ok(None);
         }
         let Some(jr) = read_member(
-            sift_r3_pg_list_nth(fr.arguments.cast::<sift_abi::PgList>().as_ref(), 0).cast::<PgNode>().as_ref(),
+            sift_r3_pg_list_nth(fr.arguments.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr().cast::<PgNode>().as_ref(),
             false,
         )?
         else {
@@ -190,7 +191,7 @@ unsafe fn member_var<'a>(
             return Ok(None);
         }
         let mut sv = expr::F2AsStringValue {
-            node: (sift_r3_pg_list_nth(mr.path.cast::<sift_abi::PgList>().as_ref(), 0)).cast(),
+            node: (sift_r3_pg_list_nth(mr.path.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr()).cast(),
             ..Default::default()
         };
         pg_try(|eb| sift_f2as_string_value(&mut sv, eb))?;
@@ -255,7 +256,10 @@ unsafe fn extract_int<'a>(
                 return Ok(None);
             }
             let Some(jr) = read_member(
-                sift_r3_pg_list_nth(er.arguments.cast::<sift_abi::PgList>().as_ref(), 0).cast::<PgNode>().as_ref(),
+                sift_r3_pg_list_nth(er.arguments.cast::<sift_abi::PgList>().as_ref(), 0)
+                    .as_ptr()
+                    .cast::<PgNode>()
+                    .as_ref(),
                 false,
             )?
             else {

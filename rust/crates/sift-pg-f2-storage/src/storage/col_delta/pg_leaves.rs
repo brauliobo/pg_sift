@@ -11,7 +11,7 @@ use crate::host::{PageVisit, ReverseVisitFn};
 use crate::f2::storage::build::scan::types::CSiftLazyGranule;
 use crate::f2::storage::l0::rows::SlabGranules;
 use crate::host::CSiftColDeltaDiskReader;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::bytes::{u16_at, u32_at};
 use sift_abi::{HostRel, HostSnap, SIFT_RS_BLCKSZ};
@@ -170,7 +170,12 @@ pub(crate) unsafe fn sift_cd_pg_point_row_read_try(
                 (&raw mut lg).cast(),
             );
             crate::host::sift_lazy_granule_load(rel.as_ptr().cast(), (&raw mut lg).cast(), &chunk, 1);
-            let v = abi_granule_open_part(rel, pin.part_ptr(), lg.rec, lg.gd.data_len, (&raw const lg.gd).cast());
+            let v = abi_granule_open_part(
+                rel,
+                &*pin.part_ptr(),
+                crate::guard::opt_slice(lg.rec.cast(), lg.gd.data_len as usize),
+                &*ptr::from_ref(&lg.gd).cast(),
+            );
             crate::host::sift_granule_ints(&v, leaf, vals.as_mut_ptr(), nulls.as_mut_ptr());
         })
     }
@@ -202,9 +207,9 @@ pub(crate) unsafe fn sift_cd_pg_walk_reverse_try(
     rel: &HostRel,
     part_id: u32,
     ver: u64,
-    anchor: *const CCdAnchor,
+    anchor: &CCdAnchor,
     visit: PageVisit<'_, ReverseVisitFn>,
-) -> Result<*const c_char, sift_host::SiftError> {
+) -> Result<Option<&'static core::ffi::CStr>, sift_host::SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
             let mut disk = CSiftColDeltaDiskReader {
@@ -214,7 +219,8 @@ pub(crate) unsafe fn sift_cd_pg_walk_reverse_try(
                 head_mask: ptr::null_mut(),
             };
             let reader = crate::host::sift_col_delta_disk_reader(&mut disk);
-            crate::host::sift_col_delta_walk_reverse(anchor.cast(), &reader, visit)
+            let why = crate::host::sift_col_delta_walk_reverse(ptr::from_ref(anchor).cast(), &reader, visit);
+            (!why.is_null()).then(|| core::ffi::CStr::from_ptr(why))
         })
     }
 }
@@ -288,11 +294,11 @@ pub(crate) unsafe fn visit_slab_tids(
     }
     Ok(())
 }
-pub(crate) unsafe fn sift_cd_pg_store_spec_try(rel: &HostRel) -> Result<*const CSiftPartSpec, sift_host::SiftError> {
+pub(crate) unsafe fn sift_cd_pg_store_spec_try(rel: &HostRel) -> Result<&CSiftPartSpec, sift_host::SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
             let st = crate::f2::storage::store::sift_f2_store_open(rel.as_ptr());
-            &raw const (*st).spec
+            &(*st).spec
         })
     }
 }

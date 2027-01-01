@@ -87,18 +87,18 @@ pub(super) unsafe fn slab_visible_rows(
 ///
 /// # Safety
 /// `store` must be that of the open relation `rel`, and `rows` made for its spec and not empty.
-pub(super) unsafe fn slab_part(
+pub(super) unsafe fn slab_part<'a>(
     rel: &HostRel,
-    store: &CSiftF2Store,
+    store: &'a CSiftF2Store,
     part_id: u64,
     rows: &Rows,
-) -> Result<(*mut CSiftPart, CSiftPartDesc), SiftError> {
-    let mut part = ptr::null_mut();
+) -> Result<(sift_pg_base::pg::borrow::PgRef<'a, CSiftPart>, CSiftPartDesc), SiftError> {
+    let mut part = None;
     // SAFETY: the caller promises it, and the lent rows live until the part is made.
     unsafe {
         let lent = lend(rows, slab_reads(store)?.spec)?;
         let desc = sift_r3_part_write_rows(rel, part_id as u32, 0, 0, SIFT_TIER_HOT_L0, &lent, Some(&mut part))?;
-        Ok((part.cast(), *ptr::from_ref(&desc).cast()))
+        Ok((part.ok_or_else(|| SiftError::invariant("missing slab part"))?, *ptr::from_ref(&desc).cast()))
     }
 }
 
@@ -118,7 +118,7 @@ pub(super) unsafe fn slab_locate_rs(
         let row = rows.tids().iter().position(|&at| at == tid);
         if let Some(row) = row {
             let gb = sift_r3_gbuf_single_row(rel, e.part_id as u32, l0_head, &rows, row)?;
-            *loc_out = CSiftF2Loc { entry: *e, gb, ..CSiftF2Loc::new_zeroed() };
+            *loc_out = CSiftF2Loc { entry: *e, gb: ptr::from_mut(gb).cast(), ..CSiftF2Loc::new_zeroed() };
             return Ok(true);
         }
         Ok(false)

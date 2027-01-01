@@ -139,10 +139,10 @@ fn stage_find(loc: &CRelFileLocator) -> Option<NonNull<CTxnStage>> {
     STAGES.with_data(|s| s.iter().copied().find(|stage| unsafe { stage.as_ref().locator == *loc }))
 }
 
-unsafe fn stage_of(rel: &HostRel) -> *mut CTxnStage {
-    let Some(mut stage) = stage_find(&rel.locator()) else { return ptr::null_mut() };
-    unsafe { stage.as_mut().relid = rel.oid() };
-    stage.as_ptr()
+unsafe fn stage_of(rel: &HostRel) -> Option<&mut CTxnStage> {
+    let stage = unsafe { &mut *stage_find(&rel.locator())?.as_ptr() };
+    stage.relid = rel.oid();
+    Some(stage)
 }
 
 fn stages() -> Vec<NonNull<CTxnStage>> {

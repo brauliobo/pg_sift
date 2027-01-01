@@ -17,7 +17,7 @@ pub(super) fn skip_stream_ensure_gcap(s: &mut CSkipStreamCol, need: u32) -> Resu
             }
             p.cast()
         } else {
-            scope_alloc(new_c * 4, true)?.cast()
+            scope_alloc(new_c * 4, true)?.leak().as_mut_ptr().cast()
         };
         s.flags = if !s.flags.is_null() {
             let p = sift_host_realloc(s.flags.cast(), ptr::null_mut(), new_c, &mut eb);
@@ -26,7 +26,7 @@ pub(super) fn skip_stream_ensure_gcap(s: &mut CSkipStreamCol, need: u32) -> Resu
             }
             p.cast()
         } else {
-            scope_alloc(new_c, false)?.cast()
+            scope_alloc(new_c, false)?.leak().as_mut_ptr().cast()
         };
         if old_c > 0 {
             sift_pg_base::guard::opt_slice_mut(s.plen.add(old_c), new_c - old_c)
@@ -63,7 +63,7 @@ pub(super) fn skip_stream_of(
             }
             p.cast()
         } else {
-            scope_alloc(bytes, false)?.cast()
+            unsafe { scope_alloc(bytes, false)?.leak().as_mut_ptr() }.cast()
         };
         w.skip_streams = arr;
         w.skip_cap = ncap;

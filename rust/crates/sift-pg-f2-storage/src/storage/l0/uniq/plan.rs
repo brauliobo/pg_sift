@@ -4,7 +4,7 @@ use crate::f2::manifest::core_f2::PlanPartMatch;
 use crate::f2::manifest::mf::rt_tail::sift_plan_hydrated_get_matching;
 use crate::f2::storage::col_delta::CF2KeyRange;
 use crate::f2::storage::part::prune::{CF2KeySet, sift_f2_part_overlaps};
-use core::ffi::c_void;
+
 use core::marker::PhantomData;
 use core::ops::Range;
 use core::ptr;
@@ -87,8 +87,8 @@ impl<'a> UniquePlan<'a> {
         }
     }
 
-    pub(crate) const fn as_ptr(self) -> *const c_void {
-        ptr::from_ref(self.0).cast()
+    pub(crate) const fn snapshot(self) -> &'a CSiftPlanSnapshot {
+        self.0
     }
 
     pub(super) const fn version(self) -> (u64, u64) {

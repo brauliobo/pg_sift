@@ -31,7 +31,7 @@ use crate::f2::storage::codec::cfilt::cc::sift_rs_cf_cc_filter_live;
 use crate::f2::storage::codec::cfilt::kern::sift_cf_bool;
 use crate::f2::storage::codec::cfilt::types::SiftCfResult;
 use crate::f2::storage::codec::core::sift_rs_cc_filter_live;
-use crate::f2::storage::common::{col_f8_key, corrupt_err, raw_slice_mut, scope_alloc, scope_alloc_t, scope_free};
+use crate::f2::storage::common::{col_f8_key, corrupt_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::dec::{
     chunk_close_impl, chunk_dict_impl, chunk_f8_impl, chunk_framed, chunk_open_impl, run_in_arena,
 };
@@ -47,38 +47,52 @@ use core::ffi::c_int;
 use core::ptr;
 use eval::*;
 pub(crate) use fsst::*;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::cfilt::{CfKind, CfTest, set_i64_keys};
 use sift_granule::granule_algo::{dict_lower_bound, dict_set_code_range, dict_set_equal_codes, invert_bits};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
 const FSST_SET_MIN: c_int = 4;
-pub(crate) fn scope_alloc_pair<H, A>(a_len: usize) -> Result<(*mut H, *mut A), SiftError> {
-    let h = scope_alloc_t::<H>(1, true)?;
-    let a = match scope_alloc_t::<A>(a_len, true) {
-        Ok(p) => p,
-        Err(e) => {
-            unsafe { scope_free(h) };
-            return Err(e);
-        }
-    };
-    Ok((h, a))
+use super::ScopeSlice;
+use sift_pg_base::zero::FromZeros;
+
+#[derive(Debug)]
+pub struct DictPredicate {
+    cache: CR3DictPredCache,
+    bits: ScopeSlice<u64>,
+    maybe: Option<ScopeSlice<u64>>,
 }
+
+impl DictPredicate {
+    pub fn cache(&self) -> &CR3DictPredCache {
+        &self.cache
+    }
+    pub unsafe fn leak<'a>(self) -> Result<&'a mut CR3DictPredCache, SiftError> {
+        let mut header = ScopeSlice::zeroed(1)?;
+        header[0] = self.cache;
+        core::mem::forget(self);
+        Ok(unsafe { &mut header.leak()[0] })
+    }
+}
+
 pub unsafe fn dict_pred_prepare_impl(
     p: &CColPred,
     dict: sift_pg_col::host::types::part::StrDict<'_>,
-) -> Result<*mut CR3DictPredCache, SiftError> {
+) -> Result<DictPredicate, SiftError> {
     unsafe {
         let (offsets, data) = (dict.offsets, dict.bytes);
         let n = offsets.len().saturating_sub(1) as u32;
         let nwords64 = (n + 1).div_ceil(64);
-        let (r_ptr, bits) = scope_alloc_pair::<CR3DictPredCache, u64>(nwords64 as usize + 1)?;
-        let r = &mut *r_ptr;
+        let mut prepared = DictPredicate {
+            cache: CR3DictPredCache::new_zeroed(),
+            bits: ScopeSlice::zeroed(nwords64 as usize + 1)?,
+            maybe: None,
+        };
+        let r = &mut prepared.cache;
+        let bits = &mut prepared.bits[..];
         r.dict_n = n;
         r.nwords64 = nwords64;
-        r.bits = bits;
-        let bits = raw_slice_mut(bits, nwords64 as usize + 1);
+        r.bits = bits.as_mut_ptr();
         let entry = |i: u32| &data[offsets[i as usize] as usize..offsets[i as usize + 1] as usize];
         let v0 = if !p.vals.is_null() { Some(&*p.vals) } else { None };
         let res: Result<(), SiftError> = (|| {
@@ -129,20 +143,20 @@ pub unsafe fn dict_pred_prepare_impl(
                     } else {
                         false
                     };
-                    let maybe =
-                        if utf8_ic { scope_alloc_t::<u64>(nwords64 as usize + 1, true)? } else { ptr::null_mut() };
+                    let mut maybe = utf8_ic.then(|| ScopeSlice::<u64>::zeroed(nwords64 as usize + 1)).transpose()?;
                     let nd = SiftLikeNeedle::from_raw(
                         core::ptr::with_exposed_provenance(v.v_bits as usize),
                         v.len,
                         p.op == (SIFT_COL_CMP_ICONTAINS as i32),
                     );
-                    let mb = utf8_ic.then(|| raw_slice_mut(maybe, nwords64 as usize));
+                    let mb = maybe.as_mut().map(|words| &mut words[..nwords64 as usize]);
                     nd.dict(offsets, data, &mut bits[..nwords64 as usize], mb);
-                    if !maybe.is_null() {
-                        let words = sift_pg_base::guard::opt_slice(maybe, nwords64 as usize);
+                    if let Some(mut maybe) = maybe {
+                        let words = &maybe[..nwords64 as usize];
                         if worker {
                             r.n_maybe = words.iter().map(|w| w.count_ones()).sum();
-                            r.maybe_bits = maybe;
+                            r.maybe_bits = maybe.as_mut_ptr();
+                            prepared.maybe = Some(maybe);
                         } else {
                             for (w, &word) in words.iter().enumerate() {
                                 let mut mb = word;
@@ -155,17 +169,13 @@ pub unsafe fn dict_pred_prepare_impl(
                                         entry(c),
                                         &mut hit
                                     ));
-                                    if let Err(error) = st {
-                                        scope_free(maybe);
-                                        return Err(error);
-                                    }
+                                    st?;
                                     if hit {
                                         dict_set_code_range(bits, c, c + 1);
                                     }
                                     mb &= mb - 1;
                                 }
                             }
-                            scope_free(maybe);
                         }
                     }
                 }
@@ -174,7 +184,8 @@ pub unsafe fn dict_pred_prepare_impl(
                 | SIFT_COL_CMP_IIN
                 | SIFT_COL_CMP_ARR_OVERLAP
                 | SIFT_COL_CMP_ARR_CONTAINS => {
-                    r.maybe_bits = scope_alloc_t::<u64>(nwords64 as usize + 1, true)?;
+                    let maybe = prepared.maybe.insert(ScopeSlice::zeroed(nwords64 as usize + 1)?);
+                    r.maybe_bits = maybe.as_mut_ptr();
                     if p.op == (SIFT_COL_CMP_IIN as i32) {
                         host_result!(sift_r3_f2_iin_dict_try(
                             p,
@@ -185,7 +196,7 @@ pub unsafe fn dict_pred_prepare_impl(
                             r.maybe_bits
                         ))?;
                         for w in 0..nwords64 as usize {
-                            r.n_maybe += (*r.maybe_bits.add(w)).count_ones();
+                            r.n_maybe += maybe[w].count_ones();
                         }
                     } else {
                         for c in 0..n {
@@ -193,7 +204,7 @@ pub unsafe fn dict_pred_prepare_impl(
                             if lv == SIFT_LIKE_YES {
                                 dict_set_code_range(bits, c, c + 1);
                             } else if lv == SIFT_LIKE_MAYBE {
-                                *r.maybe_bits.add((c >> 6) as usize) |= 1u64 << (c & 63);
+                                maybe[(c >> 6) as usize] |= 1u64 << (c & 63);
                                 r.n_maybe += 1;
                             }
                         }
@@ -209,14 +220,7 @@ pub unsafe fn dict_pred_prepare_impl(
             }
             Ok(())
         })();
-        if let Err(e) = res {
-            if !r.maybe_bits.is_null() {
-                scope_free(r.maybe_bits);
-            }
-            scope_free(r.bits);
-            scope_free(r_ptr);
-            return Err(e);
-        }
+        res?;
         if matches!(p.op as u32, SIFT_COL_CMP_NE | SIFT_COL_CMP_NOTIN | SIFT_COL_CMP_NOTCONTAINS) {
             invert_bits(bits, n);
         }
@@ -237,7 +241,7 @@ pub unsafe fn dict_pred_prepare_impl(
         }
         r.is_contiguous = r.n_matches > 0 && r.n_matches == r.max_match - r.min_match + 1;
         r.is_all = r.n_matches == n;
-        Ok(r_ptr)
+        Ok(prepared)
     }
 }
 pub unsafe fn cfilt_compile_impl(cp: &mut CCfiltPred, def: &CR3ColDef, p: &CColPred) -> Result<bool, SiftError> {

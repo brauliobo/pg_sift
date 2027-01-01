@@ -22,7 +22,7 @@ unsafe extern "C" {
     fn sift_epq_init();
 }
 pub fn sift_rs_tbl_f2_options_unapplied(rel: &HostRel) -> Result<bool, sift_host::SiftError> {
-    let store = unsafe { &*crate::host::store_open_impl(rel)? };
+    let store = unsafe { &*crate::host::store_open_impl(rel)?.as_ptr() };
     Ok((store.nkey > 0 && ops_has_unkeyed_part(rel))
         || (!store.paths.is_null() && !unsafe { crate::leaf::aux::pth_ready_try(rel, store)? }))
 }

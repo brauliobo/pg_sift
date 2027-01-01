@@ -10,7 +10,7 @@ pub unsafe fn sift_r3_pg_live_elem_is_group_replace(p: *const CSiftColDeltaPatch
     (flags & 0x20) != 0 // SIFT_CDCOL_GROUP_REPLACE == (1 << 5)
 }
 pub unsafe fn sift_r3_pg_live_elem_part_ncols(o: &GranuleOffer<'_>) -> c_int {
-    let part = o.part();
+    let part = o.record().part;
     unsafe { (*part).hdr().ncols as c_int }
 }
 pub unsafe fn sift_r3_pg_live_elem_pag_cell_size(cd: *const CSiftPreaggCubeDesc) -> u32 {
@@ -41,7 +41,7 @@ pub unsafe fn sift_r3_pg_live_elem_walk_row_patches(
 ) {
     let _ = unsafe {
         scan::sift_pg_f2scan_col_delta_patches_all(
-            o.patch_ptr::<c_void>().cast_mut().cast(),
+            o.record().patch.cast::<c_void>().cast_mut().cast(),
             crate::common::host_arg(o),
             crate::common::host_arg(cd),
             crate::common::host_arg(cb as *const ()),

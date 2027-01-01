@@ -80,7 +80,7 @@ impl<'a> Probed<'a> {
         guard(|| unsafe {
             *to = (crate::host::bindings().agg.sift_f2_scan_lead_range)(
                 rows.index.as_ptr(),
-                keys.as_ptr().cast(),
+                keys.entries().as_ptr().cast(),
                 keys.len() as i32,
             );
         })?;

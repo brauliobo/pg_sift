@@ -449,17 +449,12 @@ pub unsafe fn sift_manifest_commit_directory(rel: &sift_abi::HostRel, ed: &mut C
         manifest_commit_inner(rel, ed)
     })
 }
-pub(crate) fn commit_many_inner(
-    rel: &sift_abi::HostRel,
-    edits: *const CSiftManifestEdit,
-    n: c_int,
-) -> Result<u64, SiftError> {
+pub(crate) fn commit_many_inner(rel: &sift_abi::HostRel, es: &[CSiftManifestEdit]) -> Result<u64, SiftError> {
     unsafe {
         sift_mf_pg_gate_try(0)?;
-        if n <= 0 {
+        if es.is_empty() {
             return Ok(0);
         }
-        let es = sift_pg_base::guard::opt_slice(edits, n.max(0) as usize);
         let mut all_rel = Vec::new();
         for e in es {
             if e.nrelease > 0 && !e.release.is_null() {

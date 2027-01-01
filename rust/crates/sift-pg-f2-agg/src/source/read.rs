@@ -29,36 +29,12 @@ use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::manifest::col_delta_idx::sift_rs_cdi_walk_group;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaGranMap, sift_col_delta_patches_all};
-use sift_pg_f2_storage::manifest::col_delta_types::CSiftCell;
+
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
 use sift_pg_f2_storage::storage::part::prune::{CF2TimeWin, sift_f2_entry_meets_time, sift_f2_part_meets_time};
 use sift_pg_f2_storage::storage::part::pull_prune::{sift_f2_time_window_clean_flags, sift_rs_f2_time_window_clean};
 use sift_pg_f2_storage::storage::root::view::{decode_column, sift_f2_decode_keyp, sift_f2_decode_payloads};
-struct GrpLeavesCtx<'a> {
-    parents: &'a [i16],
-    seen: &'a mut [bool],
-}
-unsafe extern "C" fn grp_leaves_cb(
-    leaf_idx: u16,
-    _kind: u32,
-    _is_elem: bool,
-    _elem_idx: u32,
-    _elem_count: u32,
-    _cell: *const CSiftCell,
-    arg: *mut c_void,
-) {
-    let ctx = unsafe { &mut *arg.cast::<GrpLeavesCtx<'_>>() };
-    let leaf = usize::from(leaf_idx);
-    if let Some(seen) = ctx.seen.get_mut(leaf) {
-        *seen = true;
-        if let Some(&parent) = ctx.parents.get(leaf)
-            && let Some(seen) = ctx.seen.get_mut(parent as usize)
-        {
-            *seen = true;
-        }
-    }
-}
 unsafe fn collect_gran_group_leaves(
     gm: &CSiftColDeltaGranMap,
     parents: &[i16],
@@ -78,8 +54,18 @@ unsafe fn collect_gran_group_leaves(
             if (ptr.flags & SIFT_CDCOL_GROUP_REPLACE) == 0 {
                 continue;
             }
-            let mut ctx = GrpLeavesCtx { parents, seen: &mut seen };
-            sift_rs_cdi_walk_group(ptr, grp_leaves_cb, ptr::from_mut(&mut ctx).cast())?;
+            sift_rs_cdi_walk_group(ptr, |leaf, _, _, _, _, _| {
+                let leaf = usize::from(leaf);
+                if let Some(slot) = seen.get_mut(leaf) {
+                    *slot = true;
+                    if let Some(&parent) = parents.get(leaf)
+                        && let Some(slot) = seen.get_mut(parent as usize)
+                    {
+                        *slot = true;
+                    }
+                }
+                Ok(())
+            })?;
         }
         for (lf, &s) in seen.iter().enumerate() {
             if s {
@@ -330,7 +316,7 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
                 continue;
             }
             if f.key_leaf().get(lfu).copied().unwrap_or(false) {
-                lv.keyp = sift_f2_decode_keyp(&*st.v.as_ptr().cast(), lf, st.gran.n);
+                lv.keyp = sift_f2_decode_keyp(&*st.v.as_ptr().cast(), lf, st.gran.n).as_mut_ptr();
             } else if rows.is_empty() {
                 *lv = read_view_of(&cols[lfu], st.v.as_ptr().cast(), lf)?;
             } else {
@@ -353,7 +339,6 @@ pub(crate) unsafe fn sift_r3_rs_f2agg_granule_views_rows(
                     st.gran.views,
                     st.gran.tid,
                     st.gran.n,
-                    ptr::null_mut(),
                     eb,
                 );
             })?;

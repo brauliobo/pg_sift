@@ -3,7 +3,7 @@ use crate::f2::consts::{
     SEC_COL_STATS, SEC_DICTS, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_SKIP_INDEX,
     SEC_TID_OFFSETS, SEC_VARIANT_EXC, SEC_ZONES, SIFT_KEY_BYTES_MAX,
 };
-use crate::f2::storage::abi::base::{pg_alloc, pg_free, sift_f2d_part_section};
+use crate::f2::storage::abi::base::{pg_free, sift_f2d_part_section};
 use crate::f2::storage::abi::consts::SIFT_KEY_COLS_MAX;
 use crate::f2::storage::abi::{PartViewRef, structs::CSiftHybridCtx};
 use crate::f2::storage::common::corrupt_err;
@@ -31,6 +31,8 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_UNKEYED};
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 
 use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_hyb_copy_preagg_plan;
 pub(crate) use crate::f2::storage::compact::runner::f2cv_op::sift_f2c_mem_cx_allocated;
@@ -55,8 +57,8 @@ unsafe fn part_codec_entry_matches(
     kind: u8,
 ) -> bool {
     unsafe {
-        let da = sift_part_dicts(rel, &*a.as_ptr());
-        let db = sift_part_dicts(rel, &*b.as_ptr());
+        let da = sift_part_dicts(rel, &*a.open().raw().as_ptr());
+        let db = sift_part_dicts(rel, &*b.open().raw().as_ptr());
         let Some((off_b, len_b)) = dict_range(db, col, kind) else {
             return true;
         };
@@ -67,20 +69,20 @@ unsafe fn part_codec_entry_matches(
             return false;
         }
         let len = len_a as usize;
-        let ba = pg_alloc(None, len.max(1), false);
-        let bb = pg_alloc(None, len.max(1), false);
+        let ba = callback_result(alloc_typed::<u8>(len.max(1), false));
+        let bb = callback_result(alloc_typed::<u8>(len.max(1), false));
         sift_part_read_section_bytes(
             rel.as_ptr(),
-            a.as_ptr(),
-            sift_f2d_part_section(a.as_ptr(), SEC_DICTS),
+            a.open().raw().as_ptr(),
+            sift_f2d_part_section(a.open().raw().as_ptr(), SEC_DICTS),
             off_a,
             len_a,
             ba.cast(),
         );
         sift_part_read_section_bytes(
             rel.as_ptr(),
-            b.as_ptr(),
-            sift_f2d_part_section(b.as_ptr(), SEC_DICTS),
+            b.open().raw().as_ptr(),
+            sift_f2d_part_section(b.open().raw().as_ptr(), SEC_DICTS),
             off_b,
             len_b,
             bb.cast(),
@@ -115,7 +117,7 @@ pub(crate) unsafe fn codec_differences(h: &CSiftHybridCtx<'_>, p: usize, c: c_in
             let (dom, part) = (h.in_parts[h.dp.dominant as usize].part, h.in_parts[p].part);
             let same = |kind| part_codec_entry_matches(h.rel, dom, part, c, kind);
             let has_strings = |part: PartViewRef<'_>| {
-                dict_range(sift_part_dicts(h.rel, &*part.as_ptr()), c, SIFT_DICT_KIND_STR as u8).is_some()
+                dict_range(sift_part_dicts(h.rel, &*part.open().raw().as_ptr()), c, SIFT_DICT_KIND_STR as u8).is_some()
             };
             let tables = u8::from(!same(SIFT_DICT_KIND_ZSTD as u8) || !same(SIFT_DICT_KIND_FSST as u8));
             tables
@@ -188,7 +190,7 @@ fn same_optional_section(rel: &HostRel, a: PartViewRef<'_>, b: PartViewRef<'_>, 
 unsafe fn input_section<'a>(rel: &HostRel, part: PartViewRef<'a>, tag: u16) -> Result<Option<&'a [u8]>, SiftError> {
     let Some(section) = part.section(tag) else { return Ok(None) };
     let bytes = section.read(rel)?;
-    Ok(Some(unsafe { &*bytes.into_raw() }))
+    Ok(Some(unsafe { bytes.leak() }))
 }
 
 pub(crate) unsafe fn init_inputs<'a>(
@@ -234,7 +236,7 @@ pub(crate) unsafe fn init_inputs<'a>(
                     part
                 }
             };
-            let part = view.as_ptr().cast_mut();
+            let part = view.open().raw().as_ptr();
             sift_f2c_hyb_set_io_seq(&mut *part);
             let ksig_ok = sift_rs_f2_part_key_sig(h.rel, view)? == spec_ksig;
             let hdr = view.hdr();
@@ -256,13 +258,13 @@ pub(crate) unsafe fn init_inputs<'a>(
             };
             let key = &*(&raw const h.km).cast();
             let marks = read(SEC_KEY_MARKS)?
-                .and_then(|b| HeldKeyMarks::open(b.as_ptr().cast(), b.len() as u64, key, ng).ok())
+                .and_then(|b| HeldKeyMarks::open(b, key, ng).ok())
                 .filter(|m| m.get().is_some_and(|m| m.has_hi()))
                 .unwrap_or_else(HeldKeyMarks::new_zeroed);
             let tix = indexed(SEC_TID_INDEX, ng as usize * 24)?;
             let zones = indexed(SEC_ZONES, nc as usize * ng as usize * 24)?;
             let ends = indexed(SEC_TID_OFFSETS, ng as usize * 4)?;
-            let pp = open_preagg(h.rel, part)?.as_ref();
+            let pp = open_preagg(h.rel, &*part)?.map(|p| &*p);
             let mut nrz = 0;
             let rz = pg_try(|| crate::host::sift_range_zone_read(rel, part.cast(), &mut nrz))?;
             let excs = read(SEC_VARIANT_EXC)?.unwrap_or_default();

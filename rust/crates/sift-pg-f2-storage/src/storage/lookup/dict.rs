@@ -1,6 +1,6 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use core::ffi::c_int;
-use sift_f2_part::lookup::dict::{btree_last_distinct_key, collect_granule_prefetch_fks, lookup_hdr_attrs_mask};
+use sift_f2_part::lookup::dict::{collect_granule_prefetch_fks, lookup_hdr_attrs_mask};
 #[derive(Debug)]
 pub struct SiftRsLookupCollectPrefetchFksArgs {
     pub fks: *const i64,
@@ -43,10 +43,7 @@ pub unsafe fn sift_rs_lookup_collect_prefetch_fks(
         Ok(())
     }
 }
-pub unsafe fn sift_rs_lookup_btree_last_key(keys: *const i8, n: c_int) -> c_int {
-    let len = usize::try_from(n).unwrap_or(0);
-    btree_last_distinct_key(unsafe { opt_slice(keys, len) })
-}
+pub use sift_f2_part::lookup::dict::btree_last_distinct_key as sift_rs_lookup_btree_last_key;
 pub fn sift_rs_lookup_hdr_attrs_mask(lk_attr: i16, key0: i16, key1: i16, n_out: u16, out0: i16, out1: i16) -> u64 {
     lookup_hdr_attrs_mask(lk_attr, key0, key1, n_out, out0, out1)
 }

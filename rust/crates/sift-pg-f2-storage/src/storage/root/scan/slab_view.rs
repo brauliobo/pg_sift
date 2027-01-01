@@ -4,12 +4,10 @@ use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::l0::ops::stage::flush_rows::ScratchTopCx;
 use crate::f2::storage::root::cache::{CPlanPartList, CSiftPlanSnapshot};
 use crate::f2::storage::root::scan::locate::CSiftF2Loc;
-use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
 use crate::guard::run_ffi;
 use core::cell::RefCell;
 use sift_pg_table::types::CF2KeySet;
 
-use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_EXT_SLAB;
@@ -102,7 +100,7 @@ pub unsafe extern "C" fn sift_f2_slab_part(
             if rows.is_empty() {
                 return Err(slab_error("is gone", part_id));
             }
-            *part = slab_part(rel_ref, store_ref, part_id, &rows)?.0;
+            *part = slab_part(rel_ref, store_ref, part_id, &rows)?.0.as_ptr();
             Ok(())
         })
     }
@@ -185,11 +183,10 @@ unsafe fn slab_view_impl<'a>(
                 continue;
             }
             if view.is_null() {
-                let vp = sift_f2s3_tail_mcxt_alloc_in_try(Some(mcxt), size_of::<CSiftPlanSnapshot>(), false)?;
+                let vp = alloc_typed_in::<CSiftPlanSnapshot>(mcxt.as_ptr(), 1, false)?;
                 view = vp.cast::<CSiftPlanSnapshot>();
                 *view = *sr;
-                let plp =
-                    sift_f2s3_tail_mcxt_alloc_in_try(Some(mcxt), npart.max(1) * size_of::<CPlanPartList>(), false)?;
+                let plp = alloc_typed_in::<CPlanPartList>(mcxt.as_ptr(), npart.max(1), false)?;
                 sift_pg_base::guard::copy_opt(sr.raw_partlists(), plp.cast::<CPlanPartList>(), npart);
                 (*view).fingerprinted = false;
                 (*view).set_raw_partlists(plp.cast());
@@ -197,7 +194,7 @@ unsafe fn slab_view_impl<'a>(
             }
             let list = &mut *(*view).raw_partlists().add(i);
             let old_n = usize::try_from(list.nparts).unwrap_or(0);
-            let pp = sift_f2s3_tail_mcxt_alloc_in_try(Some(mcxt), (old_n + 1) * size_of::<CSiftPartDesc>(), false)?;
+            let pp = alloc_typed_in::<CSiftPartDesc>(mcxt.as_ptr(), old_n + 1, false)?;
             let parts = pp.cast::<CSiftPartDesc>();
             let mut at = 0;
             let _ = sr.visit_parts(rel, i, |part| {
@@ -228,16 +225,16 @@ pub unsafe fn sift_f2_slab_view<'a>(
         .as_ref()
     }
 }
-pub unsafe fn view_matching_res(
+pub unsafe fn view_matching_res<'a>(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
     keys: Option<&CF2KeySet>,
-    mcxt: McxtRef<'_>,
-) -> Result<*const CSiftPlanSnapshot, SiftError> {
+    mcxt: McxtRef<'a>,
+) -> Result<&'a CSiftPlanSnapshot, SiftError> {
     unsafe {
         let snap = sift_f2s3_slab_hydrated_try(rel, mcxt, keys, true)?;
         let _mcxt_caller = sift_pg_base::pg::PgMcxtGuard::switch(mcxt.as_ptr());
-        let vres = slab_view_impl(rel, store, snap, mcxt).map(ptr::from_ref);
+        let vres = slab_view_impl(rel, store, snap, mcxt);
         drop(_mcxt_caller);
         vres
     }
@@ -248,23 +245,22 @@ pub unsafe fn sift_f2_view<'a>(
     mcxt: McxtRef<'a>,
 ) -> Option<&'a CSiftPlanSnapshot> {
     unsafe {
-        pg_result_out(rel.as_ptr(), ptr::null(), |out| {
-            *out = view_matching_res(rel, store, None, mcxt)?;
+        pg_result_out(rel.as_ptr(), None, |out| {
+            *out = Some(view_matching_res(rel, store, None, mcxt)?);
             Ok(())
         })
-        .as_ref()
     }
 }
-pub unsafe fn sift_f2_parallel_view(
+pub unsafe fn sift_f2_parallel_view<'a>(
     rel: &HostRel,
     store: &sift_pg_table::types::CSiftF2Store,
-    mcxt: McxtRef<'_>,
-) -> *const CSiftPlanSnapshot {
+    mcxt: McxtRef<'a>,
+) -> Option<&'a CSiftPlanSnapshot> {
     unsafe {
         if sift_r3_host_recovery_in_progress() {
-            return sift_f2_view(rel, store, mcxt).map_or(ptr::null(), ptr::from_ref);
+            return sift_f2_view(rel, store, mcxt);
         }
-        pg_rs_call_out(rel.as_ptr(), ptr::null(), |out, eb| {
+        pg_rs_call_out(rel.as_ptr(), None, |out, eb| {
             run_ffi(eb, || {
                 let snap = sift_f2s3_slab_hydrated_try(rel, mcxt, None, true)?;
                 let sr = snap;
@@ -281,12 +277,14 @@ pub unsafe fn sift_f2_parallel_view(
                 }
                 if unflushed || saw_slab {
                     let snap2 = sift_f2s3_slab_hydrated_try(rel, mcxt, None, false)?;
-                    *out = ptr::from_ref(if unflushed { slab_view_impl(rel, store, snap2, mcxt)? } else { snap2 });
+                    *out = Some(if unflushed { slab_view_impl(rel, store, snap2, mcxt)? } else { snap2 });
                 } else {
-                    *out = ptr::from_ref(snap);
+                    *out = Some(snap);
                 }
                 Ok(())
             })
         })
     }
 }
+
+use sift_pg_base::pg::mem::alloc_typed_in;

@@ -227,6 +227,7 @@ pub(crate) unsafe fn sift_f2b_hook_preserve_check(obj: Section<'_>, old: &CScope
         return false;
     }
     obj.reader::<SiftScopePoolC>()
+        .map(core::cell::UnsafeCell::get)
         .is_some_and(|pool| unsafe { (*pool).borrow_source } == core::ptr::from_ref(old).cast())
 }
 pub(crate) unsafe fn sift_f2b_hook_pck2_read_hdr(

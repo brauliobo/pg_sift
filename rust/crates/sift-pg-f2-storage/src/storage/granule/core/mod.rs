@@ -278,7 +278,7 @@ pub unsafe fn sift_rs_granule_ints(
             &*v,
             col,
             |n| (&mut out[..n], &mut isnull[..n]),
-            |c, values| sift_f2d_gran_chunk_ints_try(c, 0, c.nnonnull, values.as_mut_ptr()),
+            |c, values| sift_f2d_gran_chunk_ints_try(c, 0, c.nnonnull, values),
         )
     }
 }
@@ -293,7 +293,7 @@ pub unsafe fn sift_rs_granule_f8(
             &*v,
             col,
             |n| (&mut out[..n], &mut isnull[..n]),
-            |c, values| sift_f2d_gran_chunk_f8_try(c, 0, c.nnonnull, values.as_mut_ptr()),
+            |c, values| sift_f2d_gran_chunk_f8_try(c, 0, c.nnonnull, values),
         )
     }
 }

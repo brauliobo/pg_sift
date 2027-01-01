@@ -10,8 +10,8 @@ use crate::f2::storage::abi::base::{CColIn, CColPromo};
 use crate::f2::storage::abi::granule::{CStringInfoData, SIFT_FSST_SIZE, SIFT_PROMO_NONE};
 use crate::f2::storage::abi::granule_gp::{
     CR3DictEnc, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO,
-    SIFT_CHINT_UUID, SIFT_TIER_COLD_L2, host_colz_compress, sift_fsst_encode, sift_fsst_train,
-    sift_r3_fsst_put_table_try, sift_r3_mcxt_current, tier_is_cold,
+    SIFT_CHINT_UUID, SIFT_TIER_COLD_L2, host_colz_compress, sift_fsst_encode, sift_r3_fsst_put_table_try,
+    sift_r3_mcxt_current, tier_is_cold, train_fsst,
 };
 use crate::f2::storage::codec::p1::summary::{dict_set_insert_id, p1_dict_set_free_impl, rd_bytes, rd_u32, rd_u64};
 use crate::f2::storage::codec::p1::wire::{build_dictsec, shared_dict_code_impl};
@@ -19,8 +19,8 @@ use crate::f2::storage::codec::p1::{
     CBuildSharedCodecs, CDictLookup, CF2Rel, CP1ColSummary, CP1ScopeCol, CP1WorkerSummary, CPartCodecs, P1_HLL_REGS,
     P1_SUM_MAGIC, SIFT_P1_F8_SAMPLES, SIFT_P1_GLOBAL_BYTES_CAP, SIFT_P1_GLOBAL_DICT_CAP, SIFT_P1_INT_CARD_CAP,
     SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, SIFT_PAG_DIST_BM_BITS, SIFT_ZSTD_DICT_MIN_BYTES, SIFT_ZSTD_L2_LEVEL,
-    sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in, sift_r3_p1_mem_delete_release, sift_r3_p1_preagg_v2_plan_try,
-    sift_r3_p1_promo_infer_try, sift_r3_p1_zstd_compress_zdict, sift_r3_p1_zstd_train_dict,
+    sift_r3_p1_cdict_disown, sift_r3_p1_cdict_in, sift_r3_p1_mem_delete_release, sift_r3_p1_zstd_compress_zdict,
+    sift_r3_p1_zstd_train_dict,
 };
 use crate::f2::storage::common::{invalid_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_free, sb_init};
@@ -98,15 +98,15 @@ fn merge_hll(dst: &mut [u64; 64], src: &[u64; 64]) {
         }
     }
 }
-fn copy_sample_str(src: &[u8]) -> Result<*const c_char, SiftError> {
+use sift_pg_base::pg::{McxtOps, PgBox, context};
+fn copy_sample_str<'a>(cx: &'a sift_abi::HostMemCtx, src: &[u8]) -> Result<&'a [u8], SiftError> {
     if src.is_empty() {
-        return Ok(c"".as_ptr());
+        return Ok(c"".to_bytes_with_nul());
     }
-    let dst = scope_alloc(src.len(), false)?.cast::<u8>();
-    unsafe { sift_pg_base::guard::copy_opt(src.as_ptr(), dst, src.len()) };
-    Ok(dst.cast::<c_char>().cast_const())
+    Ok(unsafe { context(cx.as_ptr()) }.alloc_slice(src)?)
 }
 fn merge_from_local(
+    cx: &sift_abi::HostMemCtx,
     mc: &mut [MergeColState],
     sum: &CP1WorkerSummary,
     str_cap: usize,
@@ -145,7 +145,7 @@ fn merge_from_local(
                         break;
                     }
                     let word = opt_slice((*cs.str_samp.add(i)).cast::<u8>(), len as usize);
-                    let sp = copy_sample_str(word)?;
+                    let sp = copy_sample_str(cx, word)?.as_ptr().cast();
                     m.str_p.push(sp);
                     m.str_len.push(len);
                     m.str_tag.push(*cs.str_samp_tag.add(i));
@@ -164,6 +164,7 @@ fn merge_from_local(
     }
 }
 fn merge_from_blob(
+    cx: &sift_abi::HostMemCtx,
     mc: &mut [MergeColState],
     ncols: usize,
     blob: &[u8],
@@ -249,7 +250,7 @@ fn merge_from_blob(
                 let (word, rest) = cur.split_at(slen as usize);
                 cur = rest;
                 if m.str_p.len() < str_cap && m.str_bytes + (slen as u64) <= SIFT_P1_STR_SAMPLE_BYTES as u64 {
-                    let sp = copy_sample_str(word)?;
+                    let sp = copy_sample_str(cx, word)?.as_ptr().cast();
                     m.str_p.push(sp);
                     m.str_len.push(slen);
                     m.str_tag.push(stag[0]);
@@ -274,7 +275,7 @@ pub(crate) fn build_dict_lookup(d: &CR3DictEnc, lk: &mut CDictLookup) -> Result<
     unsafe {
         let cap = (d.n * 2).max(16).next_power_of_two();
         let mask = cap - 1;
-        let slots = scope_alloc((cap as usize) * 4, false)?.cast::<i32>();
+        let slots = scope_alloc((cap as usize) * 4, false)?.leak().as_mut_ptr().cast::<i32>();
         sift_pg_base::guard::opt_slice_mut(slots.cast::<u8>(), (cap as usize) * 4).fill(0xFF);
         for (i, &sp) in opt_slice(d.p, d.n as usize).iter().enumerate() {
             let sl = *d.len.add(i);
@@ -289,7 +290,11 @@ pub(crate) fn build_dict_lookup(d: &CR3DictEnc, lk: &mut CDictLookup) -> Result<
         Ok(())
     }
 }
-fn build_shared_dict(m: &MergeColState, scol: &mut CP1ScopeCol) -> Result<*mut CR3DictEnc, SiftError> {
+fn build_shared_dict<'a>(
+    cx: &'a sift_abi::HostMemCtx,
+    m: &MergeColState,
+    scol: &mut CP1ScopeCol,
+) -> Result<Option<PgBox<'a, CR3DictEnc>>, SiftError> {
     unsafe {
         let acc = &m.dict_acc;
         if m.dict_overflow
@@ -297,7 +302,7 @@ fn build_shared_dict(m: &MergeColState, scol: &mut CP1ScopeCol) -> Result<*mut C
             || (acc.dict_n as usize) > SIFT_P1_GLOBAL_DICT_CAP
             || (acc.dict_bytes.len as usize) > SIFT_P1_GLOBAL_BYTES_CAP
         {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let dn = acc.dict_n as usize;
         let mut order: Vec<usize> = (0..dn).collect();
@@ -312,27 +317,27 @@ fn build_shared_dict(m: &MergeColState, scol: &mut CP1ScopeCol) -> Result<*mut C
         sift_host::sort::sort_by(&mut order[..], &mut |&a, &b| entry_bytes(a).cmp(entry_bytes(b)));
         let maxnd = sift_part_dict_max(m.non_null_count);
         let use_part_dict = maxnd > 0 && acc.dict_n <= maxnd;
-        let d_ptr = scope_alloc(core::mem::size_of::<CR3DictEnc>(), true)?.cast::<CR3DictEnc>();
-        let d = &mut *d_ptr;
-        d.n = acc.dict_n;
-        d.p = scope_alloc(dn * core::mem::size_of::<*const c_char>(), false)?.cast();
-        d.len = scope_alloc(dn * 4, false)?.cast();
+        let d = context(cx.as_ptr()).boxed(CR3DictEnc {
+            n: acc.dict_n,
+            _pad0: 0,
+            p: scope_alloc(dn * core::mem::size_of::<*const c_char>(), false)?.leak().as_mut_ptr().cast(),
+            len: scope_alloc(dn * 4, false)?.leak().as_mut_ptr().cast(),
+            row_codes: core::ptr::null_mut(),
+            nrows: 0,
+            _pad1: 0,
+        })?;
         scol.dict_n = d.n;
         scol.dict_str = d.p;
         scol.dict_len = d.len;
-        scol.dict_freq = scope_alloc(dn * 8, false)?.cast();
+        scol.dict_freq = scope_alloc(dn * 8, false)?.leak().as_mut_ptr().cast();
         for (i, &id) in order.iter().enumerate() {
             let len = *acc.dict_len.add(id);
             let word = opt_slice(acc.dict_bytes.data.add(*acc.dict_off.add(id) as usize).cast(), len as usize);
-            let sp = copy_sample_str(word)?;
+            let sp = copy_sample_str(cx, word)?.as_ptr().cast();
             *d.len.add(i) = len;
             *d.p.add(i) = sp;
             *scol.dict_freq.add(i) = *acc.dict_freq.add(id);
         }
-        if !use_part_dict {
-            scope_free(d_ptr);
-            return Ok(ptr::null_mut());
-        }
-        Ok(d_ptr)
+        Ok(use_part_dict.then_some(d))
     }
 }

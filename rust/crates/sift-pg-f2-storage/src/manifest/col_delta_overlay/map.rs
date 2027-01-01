@@ -6,7 +6,7 @@ use crate::f2::manifest::col_delta_types::CSiftColDeltaPatch;
 use crate::manifest::col_delta::{CSiftColDeltaChain, cd_att_bit, sift_col_delta_chain_free};
 use core::cmp::Ordering;
 use core::ffi::CStr;
-use core::mem::{MaybeUninit, size_of};
+use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::BLCKSZ;
@@ -50,7 +50,7 @@ unsafe fn own_strings(m: &mut CSiftColDeltaPartMap) -> Result<(), SiftError> {
         if total == 0 {
             return Ok(());
         }
-        m.strpool = try_alloc(McxtRef::from_raw(xact::current_context()), total, false, true)?;
+        m.strpool = try_alloc::<u8>(McxtRef::from_raw(xact::current_context()), total, true)?.into_raw().cast();
         let dst_pool = sift_pg_base::guard::opt_slice_mut(m.strpool.cast::<MaybeUninit<u8>>(), total);
         let mut at = 0usize;
         for p in patches {
@@ -154,7 +154,7 @@ struct OldCells<'a> {
     nlayers: usize,
     g: u32,
     it: CSiftColDeltaPatchIter,
-    p: *const CSiftColDeltaPatch,
+    run: &'a [CSiftColDeltaPatch],
 }
 impl<'a> OldCells<'a> {
     unsafe fn begin(grans: &'a [CSiftColDeltaGranMap], nlayers: usize) -> Self {
@@ -168,7 +168,7 @@ impl<'a> OldCells<'a> {
                     at: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
                     end: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
                 },
-                p: ptr::null(),
+                run: &[],
             };
             if nlayers == 0 || grans.is_empty() {
                 return o;
@@ -183,8 +183,8 @@ impl<'a> OldCells<'a> {
     unsafe fn next(&mut self) {
         unsafe {
             loop {
-                self.p = patch_next(&mut self.it);
-                if !self.p.is_null() {
+                self.run = super::super::col_delta_idx::next_run(&mut self.it);
+                if !self.run.is_empty() {
                     return;
                 }
                 self.g += 1;
@@ -199,21 +199,19 @@ impl<'a> OldCells<'a> {
 unsafe fn put_old_before(m: &mut CSiftColDeltaPartMap, o: &mut OldCells<'_>, next: Option<&Collected>) {
     unsafe {
         let g = &o.grans[o.g as usize];
-        let mut end = o.p.add(1);
-        let mut bloom = cd_att_bit((*o.p).attnum);
-        if o.it.n == 1 {
-            end = o.it.end[0];
+        let mut run = o.run;
+        let bloom = if o.it.n == 1 {
             if let Some(nx) = next
                 && nx.granule == g.granule_id
             {
-                let patches = sift_pg_base::guard::opt_slice(o.p, end.offset_from(o.p) as usize);
-                end = o.p.add(first_not_before(patches, nx.p.attnum, nx.p.row_ordinal));
+                run = &run[..first_not_before(run, nx.p.attnum, nx.p.row_ordinal)];
             }
-            o.it.at[0] = end;
-            bloom = g.attnum_bloom;
-        }
-        let cnt = end.offset_from(o.p) as usize;
-        map_put(m, g.granule_id, sift_pg_base::guard::opt_slice(o.p, cnt), bloom, g.delta_cut);
+            o.it.at[0] = run.as_ptr_range().end;
+            g.attnum_bloom
+        } else {
+            cd_att_bit(run[0].attnum)
+        };
+        map_put(m, g.granule_id, run, bloom, g.delta_cut);
         o.next();
     }
 }
@@ -262,15 +260,13 @@ unsafe fn map_of<'a>(
                 ngran_max += old.map_or(0, |m| m.ndirty_granules);
             }
             let nwords = (ngranules as usize).div_ceil(64);
-            m.granule_dirty_bits = try_alloc(cx, nwords.max(1) * size_of::<u64>(), true, false)?.cast();
+            m.granule_dirty_bits = cx.alloc_zeroed_slice(nwords.max(1))?.as_mut_ptr();
             m.patch_pool = if let Some(cap) = merge_capacity {
-                let bytes = cap.max(1) * size_of::<CSiftColDeltaPatch>();
-                try_alloc(cx, bytes, false, true)?.cast()
+                try_alloc::<CSiftColDeltaPatch>(cx, cap.max(1), true)?.into_raw().cast()
             } else {
                 v.cast()
             };
-            m.grans =
-                try_alloc(cx, (ngran_max.max(1) as usize) * size_of::<CSiftColDeltaGranMap>(), false, false)?.cast();
+            m.grans = try_alloc::<CSiftColDeltaGranMap>(cx, ngran_max.max(1) as usize, false)?.into_raw().cast();
         }
         {
             let mut o = OldCells::begin(
@@ -278,8 +274,8 @@ unsafe fn map_of<'a>(
                 nlayers,
             );
             let mut incoming = (0..nv).map(|i| v.add(i).read()).peekable();
-            while !o.p.is_null() || incoming.peek().is_some() {
-                let cmp = match (o.p.as_ref(), incoming.peek()) {
+            while !o.run.is_empty() || incoming.peek().is_some() {
+                let cmp = match (o.run.first(), incoming.peek()) {
                     (Some(p), Some(vn)) => {
                         let old_g = o.grans[o.g as usize].granule_id;
                         cell_cmp(old_g, p, vn.granule, &vn.p)
@@ -300,8 +296,13 @@ unsafe fn map_of<'a>(
                 own_strings(m)?;
             }
             if merge_capacity.is_none() {
-                let bytes = (m.npatches as usize) * size_of::<CSiftColDeltaPatch>();
-                m.patch_pool = try_realloc(m.patch_pool.cast(), bytes, true)?.cast();
+                m.patch_pool = try_realloc::<CSiftColDeltaPatch>(
+                    sift_pg_base::guard::opt_slice_mut(m.patch_pool.cast(), m.npatches as usize),
+                    m.npatches as usize,
+                    true,
+                )?
+                .into_raw()
+                .cast();
                 retarget_granules(
                     sift_pg_base::guard::opt_slice_mut(m.grans, m.ndirty_granules as usize),
                     sift_pg_base::guard::opt_slice_mut(m.patch_pool, m.npatches as usize),
@@ -332,9 +333,11 @@ unsafe fn lay_over(m: &mut CSiftColDeltaPartMap, under: &mut CSiftColDeltaPartMa
     unsafe {
         let u_ref = &*under;
         let total_cap = (m.ndirty_granules + u_ref.ndirty_granules).max(1) as usize;
-        let cap_bytes = total_cap * size_of::<CSiftColDeltaGranMap>();
+
         let g: *mut CSiftColDeltaGranMap =
-            try_alloc(McxtRef::from_raw(xact::current_context()), cap_bytes, false, false)?.cast();
+            try_alloc::<CSiftColDeltaGranMap>(McxtRef::from_raw(xact::current_context()), total_cap, false)?
+                .into_raw()
+                .cast();
         let (m_grans, u_grans, out_grans) = (
             if m.ndirty_granules == 0 {
                 &[]

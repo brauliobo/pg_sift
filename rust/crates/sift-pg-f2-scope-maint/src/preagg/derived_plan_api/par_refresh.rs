@@ -85,7 +85,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             || n == 0
             || sift_pg_sys::pg::IsInParallelMode()
             || !parallel_resume_allowed(by_granule, dplan.cursor.granule)
-            || lookup.is_some_and(|view| view.snapshot().is_null())
+            || lookup.is_some_and(|view| view.snapshot().is_none())
         {
             return false;
         }

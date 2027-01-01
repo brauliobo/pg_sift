@@ -60,7 +60,8 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut sift_abi::Host
             let ps_vec: Vec<f64> = if scalar {
                 vec![fr.rows_estimate]
             } else {
-                let mut ar = StorageAccess { value: fr.value, ..StorageAccess::new(10, 1, fcinfo) };
+                let mut ar =
+                    StorageAccess { value: fr.value, kind: 10, mode: 1, relation: fcinfo.cast(), ..Default::default() };
                 ar.access_result()?;
                 if ar.result_code != 0 {
                     return Err(sql_err(
@@ -89,7 +90,7 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut sift_abi::Host
                 ps_datum,
             )? {
                 QuantileResult::Null => {
-                    let mut nr = StorageAccess::new(10, 3, fcinfo);
+                    let mut nr = StorageAccess { kind: 10, mode: 3, relation: fcinfo.cast(), ..Default::default() };
                     nr.access_result()?;
                     return Ok(0);
                 }
@@ -101,8 +102,11 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(fcinfo: *mut sift_abi::Host
             }
             let mut cr = StorageAccess {
                 result_code: out_vals.len() as i32,
-                context: crate::host::input_ptr(out_vals.as_ptr()),
-                ..StorageAccess::new(10, 2, fcinfo)
+                context: out_vals.as_ptr().cast_mut().cast(),
+                kind: 10,
+                mode: 2,
+                relation: fcinfo.cast(),
+                ..Default::default()
             };
             cr.access_result()?;
             Ok(cr.value as usize)
@@ -152,7 +156,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
             ));
         }
         if typid == NUMERICOID {
-            let mut nr = ColumnProjection::new(0, 0, ai.descriptor);
+            let mut nr = ColumnProjection { kind: 0, mode: 0, relation: ai.descriptor.cast(), ..Default::default() };
             nr.project_result()?;
             if nr.mode == 0 {
                 return Err(sql_err(
@@ -192,13 +196,19 @@ fn kll_index_column(idx: &HostRel, heap_att: i16) -> Result<c_int, SiftError> {
         let Some(column) = (0..).map_while(|i| idx.index_attno(i)).position(|attno| attno == heap_att) else {
             return Ok(-1);
         };
-        let mut lr = ColumnProjection { count: column as i32 + 1, ..ColumnProjection::new(5, 6, idx.as_ptr()) };
+        let mut lr = ColumnProjection {
+            count: column as i32 + 1,
+            kind: 5,
+            mode: 6,
+            relation: idx.as_ptr().cast(),
+            ..Default::default()
+        };
         lr.project_result()?;
         Ok(lr.result_code)
     }
 }
 fn kll_rel_close_op(rel: &HostRel, sub: i32) {
-    let mut cr = ColumnProjection::new(2, sub, rel.as_ptr());
+    let mut cr = ColumnProjection { kind: 2, mode: sub, relation: rel.as_ptr().cast(), ..Default::default() };
     let _ = unsafe { cr.project_result() };
 }
 fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<bool, SiftError> {
@@ -207,12 +217,12 @@ fn kll_f2_index_with_col(indexoid: u32, t: &mut CR3KllTarget) -> Result<bool, Si
         or.oid = indexoid;
         or.project_result()?;
         let idx = or.index;
-        let mut ci = StorageMetadata::new(5, 5, idx);
+        let mut ci = StorageMetadata { kind: 5, mode: 5, relation: idx.cast(), ..Default::default() };
         ci.inspect();
         let mut ok = false;
         let step = (|| -> Result<(), SiftError> {
             if ci.mode != 0 {
-                let mut wi = StorageMetadata::new(9, 0, idx);
+                let mut wi = StorageMetadata { kind: 9, mode: 0, relation: idx.cast(), ..Default::default() };
                 wi.inspect();
                 let leaf = kll_index_column(&*idx.cast::<sift_abi::HostRel>(), t.heap_att)?;
                 t.leaf = leaf;
@@ -247,7 +257,13 @@ pub unsafe fn sift_r3_kll_sql_type_mismatch(col: &CStr, err: &mut SiftErrBuf) ->
 }
 pub unsafe fn sift_r3_kll_sql_resolve_target(relid: u32, col: &CStr, t: &mut CR3KllTarget) -> Result<(), SiftError> {
     unsafe {
-        let mut r = ColumnProjection { oid: relid, ..ColumnProjection::new(1, 0, col.as_ptr()) };
+        let mut r = ColumnProjection {
+            oid: relid,
+            kind: 1,
+            mode: 0,
+            relation: col.as_ptr().cast_mut().cast(),
+            ..Default::default()
+        };
         r.project_result()?;
         t.heap = r.oid;
         t.typid = r.block;
@@ -259,7 +275,7 @@ pub unsafe fn sift_r3_kll_sql_resolve_target(relid: u32, col: &CStr, t: &mut CR3
             let rel = or.index;
             let inner = (|| -> Result<(), SiftError> {
                 if kind == RELKIND_INDEX {
-                    let mut wi = StorageMetadata::new(9, 0, rel);
+                    let mut wi = StorageMetadata { kind: 9, mode: 0, relation: rel.cast(), ..Default::default() };
                     wi.inspect();
                     if wi.count == SIFT_AM_PREAGG {
                         t.index = relid;
@@ -267,7 +283,7 @@ pub unsafe fn sift_r3_kll_sql_resolve_target(relid: u32, col: &CStr, t: &mut CR3
                         let _ = kll_f2_index_with_col(relid, t)?;
                     }
                 } else {
-                    let mut lr = ColumnProjection::new(2, 7, rel);
+                    let mut lr = ColumnProjection { kind: 2, mode: 7, relation: rel.cast(), ..Default::default() };
                     lr.project_result()?;
                     let oids = lr.index.cast::<u32>();
                     let n = lr.result_code as usize;
@@ -302,7 +318,10 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
     let mut hr = ColumnProjection {
         index: heap.as_ptr().cast(),
         predicate: snap.cast(),
-        ..ColumnProjection::new(5, 4, idx.as_ptr())
+        kind: 5,
+        mode: 4,
+        relation: idx.as_ptr().cast(),
+        ..Default::default()
     };
     unsafe { hr.project_result()? };
     let heard_xmin = if hr.result_code != 0 {
@@ -331,18 +350,24 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
     let run = (|| -> Result<bool, SiftError> {
         let partition_cx = unsafe { stor_mcxt_create(Some(read_cx.mcxt()), c"sift kll partition", 0)?.into_raw() };
         let part_cx = unsafe { stor_mcxt_create(Some(read_cx.mcxt()), c"sift kll part", 0)?.into_raw() };
-        let mut vis = [0u8; 152];
-        let mut vr =
-            ColumnProjection { index: read_cx.mcxt().as_ptr().cast(), ..ColumnProjection::new(5, 0, vis.as_mut_ptr()) };
+        use crate::storage::compact::vacuum_vm::AggVisState;
+        let mut vis: AggVisState = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut vr = ColumnProjection {
+            index: read_cx.mcxt().as_ptr().cast(),
+            kind: 5,
+            mode: 0,
+            relation: (&raw mut vis).cast(),
+            ..Default::default()
+        };
         unsafe { vr.project_result()? };
-        struct VisFree(*mut u8);
+        struct VisFree(*mut AggVisState);
         impl Drop for VisFree {
             fn drop(&mut self) {
                 let mut fr = StoreLayout { kind: 8, mode: 9, store: self.0.cast(), ..Default::default() };
                 unsafe { fr.inspect() };
             }
         }
-        let _vf = VisFree(vis.as_mut_ptr());
+        let _vf = VisFree(&raw mut vis);
         let mut xc = <CXidCache as sift_pg_base::zero::FromZeros>::new_zeroed();
         unsafe { (crate::host::bindings().crt.sift_xid_cache_init)(&mut xc, snap.cast()) };
         let read = StructReadGuard::begin(idx)?;
@@ -351,10 +376,13 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
         let mut gr = ColumnProjection { kind: 5, mode: 5, ..Default::default() };
         unsafe { gr.project_result()? };
         let mut fnr = ColumnProjection {
-            index: (vis.as_mut_ptr()).cast(),
+            index: (&raw mut vis).cast(),
             predicate: snap.cast(),
             value: ver,
-            ..ColumnProjection::new(5, 1, idx.as_ptr())
+            kind: 5,
+            mode: 1,
+            relation: idx.as_ptr().cast(),
+            ..Default::default()
         };
         unsafe { fnr.project_result()? };
         let mut rows_total = 0u64;
@@ -430,23 +458,26 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
                     kind: 5,
                     mode: 1,
                     relation: idx.as_ptr().cast(),
-                    index: (unsafe { vis.as_mut_ptr().add(48) }).cast(),
+                    index: (&raw mut vis.guard).cast(),
                     predicate: (e as *const _ as *mut u8).cast(),
                     context: (d as *const _ as *mut u8).cast(),
                     ..Default::default()
                 };
                 unsafe {
                     pr.buffer_result()?;
-                    *vis.as_mut_ptr().add(48 + 97) = u8::from(tv.has_col_delta)
+                    vis.guard.remapped = tv.has_col_delta
                 };
                 let mut seen = false;
                 if !tv.has_col_delta {
                     let mut vr2 = ColumnProjection {
-                        index: (vis.as_mut_ptr()).cast(),
+                        index: (&raw mut vis).cast(),
                         predicate: (d as *const _ as *mut u8).cast(),
                         value: d.tid_min,
                         size: d.tid_max,
-                        ..ColumnProjection::new(5, 2, heap.as_ptr())
+                        kind: 5,
+                        mode: 2,
+                        relation: heap.as_ptr().cast(),
+                        ..Default::default()
                     };
                     unsafe { vr2.project_result()? };
                     seen = vr2.result_code != 0;
@@ -457,7 +488,13 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
                     } else if d.min_xid == d.max_xid {
                         let xid = d.max_xid as u32;
                         if !xact::xid_is_current(xid) {
-                            let mut ir = ColumnProjection { oid: xid, ..ColumnProjection::new(5, 8, snap) };
+                            let mut ir = ColumnProjection {
+                                oid: xid,
+                                kind: 5,
+                                mode: 8,
+                                relation: snap.cast(),
+                                ..Default::default()
+                            };
                             unsafe { ir.project_result()? };
                             seen = ir.result_code != 0;
                         }
@@ -475,7 +512,10 @@ unsafe fn kll_parts_sketch(idx: &HostRel, heap: &HostRel, leaf: c_int, out: &mut
                         context: part_p.cast(),
                         values: (&raw mut xc).cast(),
                         value: ver,
-                        ..ColumnProjection::new(5, 3, idx.as_ptr())
+                        kind: 5,
+                        mode: 3,
+                        relation: idx.as_ptr().cast(),
+                        ..Default::default()
                     };
                     unsafe { mr.project_result()? };
                     let map = mr.columns.cast::<u8>();
@@ -534,10 +574,10 @@ pub unsafe fn sift_r3_kll_sql_index_sketch(t: &CR3KllTarget, sk: &mut SiftKll) -
             if !idx.is_null() {
                 let ours =
                     (*idx).index().is_some_and(|i| i.table == t.heap && i32::from((*idx).kind()) == RELKIND_INDEX);
-                let mut wi = StorageMetadata::new(9, 0, idx);
+                let mut wi = StorageMetadata { kind: 9, mode: 0, relation: idx.cast(), ..Default::default() };
                 wi.inspect();
                 if ours && wi.count == SIFT_AM_PREAGG {
-                    let mut cr = ColumnProjection::new(2, 2, idx);
+                    let mut cr = ColumnProjection { kind: 2, mode: 2, relation: idx.cast(), ..Default::default() };
                     cr.project_result()?;
                     let mut pr = ColumnProjection { kind: 4, ..Default::default() };
                     pr.result_code = i32::from(t.heap_att);
@@ -548,7 +588,7 @@ pub unsafe fn sift_r3_kll_sql_index_sketch(t: &CR3KllTarget, sk: &mut SiftKll) -
                     ok = pr.mode != 0;
                     return Ok(());
                 }
-                let mut ci = StorageMetadata::new(5, 5, idx);
+                let mut ci = StorageMetadata { kind: 5, mode: 5, relation: idx.cast(), ..Default::default() };
                 ci.inspect();
                 if ours && ci.mode != 0 && wi.result_code == SIFT_FORMAT2_MAJOR && wi.mode != 0 {
                     let leaf = kll_index_column(&*idx.cast::<sift_abi::HostRel>(), t.heap_att)?;
@@ -571,7 +611,7 @@ pub unsafe fn sift_r3_kll_sql_index_sketch(t: &CR3KllTarget, sk: &mut SiftKll) -
     }
 }
 pub unsafe fn sift_r3_kll_sql_quote_ident(ident: &CStr) -> Result<String, SiftError> {
-    let mut r = ColumnProjection::new(2, 9, ident.as_ptr());
+    let mut r = ColumnProjection { kind: 2, mode: 9, relation: ident.as_ptr().cast_mut().cast(), ..Default::default() };
     unsafe {
         r.project_result()?;
         Ok(sift_pg_base::cstr::cstr_lossy(r.index.cast()).into_owned())
@@ -591,8 +631,13 @@ pub unsafe fn sift_r3_kll_sql_exec_exact(
     scalar: bool,
     ps_datum: usize,
 ) -> Result<Option<usize>, SiftError> {
-    let mut r =
-        ColumnProjection { value: ps_datum as u64, ..ColumnProjection::new(3, i32::from(scalar), sql.as_ptr()) };
+    let mut r = ColumnProjection {
+        value: ps_datum as u64,
+        kind: 3,
+        mode: i32::from(scalar),
+        relation: sql.as_ptr().cast_mut().cast(),
+        ..Default::default()
+    };
     unsafe { r.project_result()? };
     Ok((r.result_code != 0).then_some(r.size as usize))
 }

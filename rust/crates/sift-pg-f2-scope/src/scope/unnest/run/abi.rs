@@ -526,25 +526,26 @@ pub unsafe fn pg_alloc_rs(
     align: usize,
     zero: bool,
 ) -> Result<*mut u8, sift_host::SiftError> {
-    crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
-        let p = unsafe {
-            if old.is_null() {
-                crate::host::pg_mcxt_alloc(cx.as_ref(), sz, align, zero, Some(err))
-            } else {
+    unsafe {
+        if old.is_null() {
+            return Ok(crate::host::pg_mcxt_alloc(cx.as_ref(), sz, align, zero)?.into_raw().cast());
+        }
+        crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
+            let p: *mut u8 = {
                 let resized = sift_pg_base::c::sift_host_realloc(old, core::ptr::null_mut(), sz, err);
                 if !resized.is_null() && sz > old_sz {
                     sift_pg_base::guard::opt_slice_mut(resized.add(old_sz), sz - old_sz).fill(0);
                 }
-                resized.cast()
+                resized
+            };
+            if p.is_null() {
+                status_from_err(err)
+            } else {
+                *out = p.cast();
+                SiftStatus::Ok
             }
-        };
-        if p.is_null() {
-            status_from_err(err)
-        } else {
-            *out = p.cast();
-            SiftStatus::Ok
-        }
-    })
+        })
+    }
 }
 #[inline]
 pub unsafe fn pg_alloc_slice<T>(

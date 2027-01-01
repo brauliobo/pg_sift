@@ -392,8 +392,8 @@ struct DistDirectCtx<'a, 'r> {
     g: *mut CSiftAggGroup,
     set0: *mut CAggSet,
     rc: &'a ResolvedCells,
-    refs: Vec<*const SiftPreaggDistRef>,
-    bufs: Vec<*const u8>,
+    refs: Vec<&'a SiftPreaggDistRef>,
+    bufs: Vec<&'a [u8]>,
     active_cis: Vec<usize>,
     pending: Vec<i64>,
     fused_buf: DirectFusedBuf,
@@ -434,7 +434,7 @@ impl<'a> DistDirectCtx<'a, '_> {
             if self.refs.is_empty() {
                 return Ok(());
             }
-            self.bufs.resize(self.refs.len(), ptr::null::<u8>());
+            self.bufs.resize(self.refs.len(), &[]);
             distinct_values_batch(self.cells.gran(), &self.refs, &mut self.bufs)?;
             let vtype = self.mr.dv.ty();
             let fast_fused = if (vtype == SVEC_I64 || vtype == SVEC_I32) && self.rc.nk > 0 {
@@ -447,7 +447,7 @@ impl<'a> DistDirectCtx<'a, '_> {
                 self.fused_buf.prep_arms(arms);
                 for ri in 0..self.active_cis.len() {
                     let ci = self.active_cis[ri];
-                    let nv = dist_values_buf_rs(self.refs[ri], self.bufs[ri], self.mr.dvals.0, cap)?;
+                    let nv = dist_values_buf_rs(self.refs[ri], self.bufs[ri].as_ptr(), self.mr.dvals.0, cap)?;
                     let s0 = self.rc.cell_off[ci] as usize;
                     let s1 = self.rc.cell_off[ci + 1] as usize;
                     let vals = opt_slice(self.mr.dvals.0, nv as usize);
@@ -484,7 +484,7 @@ impl<'a> DistDirectCtx<'a, '_> {
             }
             for ri in 0..self.active_cis.len() {
                 let ci = self.active_cis[ri];
-                let nv = dist_values_buf_rs(self.refs[ri], self.bufs[ri], self.mr.dvals.0, cap)?;
+                let nv = dist_values_buf_rs(self.refs[ri], self.bufs[ri].as_ptr(), self.mr.dvals.0, cap)?;
                 let vals = opt_slice(self.mr.dvals.0, nv as usize);
                 push_direct_vals(self, aggs, dict, vals, ci)?;
             }

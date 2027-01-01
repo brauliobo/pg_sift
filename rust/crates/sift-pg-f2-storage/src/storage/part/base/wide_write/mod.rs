@@ -21,7 +21,7 @@ use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::staging::{FilePos, StageFile};
-use crate::f2::storage::common::{MAX_ALLOC_SIZE, corrupt_err, limit_err, maxalign_u64, scope_alloc};
+use crate::f2::storage::common::{MAX_ALLOC_SIZE, corrupt_err, limit_err, maxalign_u64};
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput, SEC_GRANULE_DIR, SEC_GRANULES};
 use crate::f2::storage::part::base::format::part_admit_impl;
 use crate::f2::storage::part::base::format_abi::*;
@@ -110,49 +110,45 @@ impl WideStreamWriter {
         }
     }
     fn flush_block(&mut self, tmp: &mut WideSpool, comp_buf: &mut [u8]) -> Result<(), SiftError> {
-        unsafe {
-            if self.raw_buf.is_empty() {
-                return Ok(());
-            }
-            let raw_len = self.raw_buf.len() as u32;
-            let mut alg = SIFT_CC_ALG_NONE;
-            let mut comp_used: Option<usize> = None;
-            if self.compress_block && raw_len >= 128 && colz::available(SIFT_CC_ALG_LZ4) {
-                let clen = crate::f2::storage::abi::granule_gp::host_colz_compress(
-                    i32::from(SIFT_CC_ALG_LZ4),
-                    1,
-                    self.raw_buf.as_ptr().cast(),
-                    self.raw_buf.len(),
-                    comp_buf.as_mut_ptr().cast(),
-                    comp_buf.len(),
-                );
-                if clen > 0 && (clen + 16) < self.raw_buf.len() {
-                    comp_used = Some(clen);
-                    alg = SIFT_CC_ALG_LZ4;
-                }
-            }
-            let src: &[u8] = match comp_used {
-                Some(clen) => &comp_buf[..clen],
-                None => &self.raw_buf,
-            };
-            let at = tmp.write(src)?;
-            let crc = sift_simd::agg::crc32c(src);
-            self.blocks.push(WideTmpBlock {
-                at,
-                bd: CWideBlockDesc {
-                    file_off: self.payload_len,
-                    comp_len: src.len() as u32,
-                    raw_len,
-                    crc32c: crc,
-                    alg: u16::from(alg),
-                    flags: 0,
-                },
-            });
-            self.payload_len += src.len() as u64;
-            self.raw_buf.clear();
-            self.compress_block = false;
-            Ok(())
+        if self.raw_buf.is_empty() {
+            return Ok(());
         }
+        let raw_len = self.raw_buf.len() as u32;
+        let mut alg = SIFT_CC_ALG_NONE;
+        let mut comp_used: Option<usize> = None;
+        if self.compress_block && raw_len >= 128 && colz::available(SIFT_CC_ALG_LZ4) {
+            let clen = crate::f2::storage::abi::granule_gp::host_colz_compress(
+                i32::from(SIFT_CC_ALG_LZ4),
+                1,
+                &self.raw_buf,
+                comp_buf,
+            );
+            if clen > 0 && (clen + 16) < self.raw_buf.len() {
+                comp_used = Some(clen);
+                alg = SIFT_CC_ALG_LZ4;
+            }
+        }
+        let src: &[u8] = match comp_used {
+            Some(clen) => &comp_buf[..clen],
+            None => &self.raw_buf,
+        };
+        let at = tmp.write(src)?;
+        let crc = sift_simd::agg::crc32c(src);
+        self.blocks.push(WideTmpBlock {
+            at,
+            bd: CWideBlockDesc {
+                file_off: self.payload_len,
+                comp_len: src.len() as u32,
+                raw_len,
+                crc32c: crc,
+                alg: u16::from(alg),
+                flags: 0,
+            },
+        });
+        self.payload_len += src.len() as u64;
+        self.raw_buf.clear();
+        self.compress_block = false;
+        Ok(())
     }
     fn append(
         &mut self,

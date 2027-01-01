@@ -30,7 +30,7 @@ type ReleaseWideRef = unsafe extern "C" fn(*mut HostRel, *const c_char, u32, *mu
 /// # Safety
 /// `rel` is an open relation of this extension; its store stays open as long as it does.
 pub unsafe fn host_of(rel: &HostRel) -> Result<(&CSiftF2Store, &CSiftF2HostOps), SiftError> {
-    let store = unsafe { sift_pg_base::pg::held(store_open_impl(rel)?.cast::<CSiftF2Store>()) };
+    let store = unsafe { sift_pg_base::pg::held(store_open_impl(rel)?.as_ptr()) };
     // SAFETY: an open store has a table of functions, which is static.
     Ok((store, unsafe { &*store.host }))
 }

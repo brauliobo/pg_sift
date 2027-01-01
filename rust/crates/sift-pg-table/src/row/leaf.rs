@@ -209,7 +209,7 @@ fn locate_checked_rs(
     mut check: impl FnMut(&HostRel, u64, &CSiftF2Loc) -> Result<(), SiftError>,
 ) -> Result<Option<LocatedRow>, SiftError> {
     unsafe {
-        let store = store_open_impl(rel)?;
+        let store = store_open_impl(rel)?.as_ptr();
         let mut loc: CSiftF2Loc = FromZeros::new_zeroed();
         let ok =
             locate_checked_packed_res(rel, &*store, tid, Some(&mut |loc| check(rel, tid, loc)), None, &mut loc, None)?;

@@ -50,7 +50,7 @@ pub use sift_pg_f2_storage::storage::build::metadata_hooks::sift_f2d_col_def_is_
 pub use sift_pg_f2_storage::storage::codec::blob::pad8;
 pub use sift_pg_f2_storage::storage::col_delta::srv_scan::sift_cdi_read_tids;
 pub use sift_pg_f2_storage::storage::common::{
-    host_alloc_bytes, host_free_ptr, part_buf_append, part_buf_free, part_buf_reserve, read_u64_le,
+    host_free_ptr, part_buf_append, part_buf_free, part_buf_reserve, read_u64_le,
 };
 pub use sift_pg_f2_storage::storage::compact::corr_row::{
     sift_corr_row_diff_after_fold, sift_corr_row_snapshot_before_fold,
@@ -87,9 +87,7 @@ pub use sift_pg_f2_storage::storage::cube::meas::sift_scope_base_bins_of;
 pub use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
 pub use sift_pg_f2_storage::storage::granule::codes::sift_granule_part_dict;
 pub use sift_pg_f2_storage::storage::granule::part::read::{granule_head_ok, granule_section};
-pub use sift_pg_f2_storage::storage::granule::vec::layout::{
-    sift_granule_dict_materialize_range, sift_r3_granule_dict_views,
-};
+pub use sift_pg_f2_storage::storage::granule::vec::layout::{dict_views, sift_granule_dict_materialize_range};
 pub use sift_pg_f2_storage::storage::l0::del::pend::stamp::{sift_pdel_idx_build, sift_pdel_idx_chain};
 pub use sift_pg_f2_storage::storage::l0::del::sift_pend_del_stamp;
 pub use sift_pg_f2_storage::storage::l0::delvec::api::{
@@ -117,9 +115,8 @@ pub use sift_pg_f2_storage::storage::lookup::build_read::finish::{
 pub use sift_pg_f2_storage::storage::lookup::build_read::{
     sift_derived_list_begin_on_view, sift_derived_list_build_granule_current, sift_derived_list_copy_granule_remap,
     sift_derived_list_remap_granule, sift_derived_list_skip_granule, sift_derived_list_used,
-    sift_rs_lookup_bloom_union,
 };
-pub use sift_pg_f2_storage::storage::lookup::codecs::{sift_lookup_raw_open, sift_rs_lookup_raw_decode_api};
+pub use sift_pg_f2_storage::storage::lookup::codecs::{decode_raw_cube, sift_lookup_raw_open};
 pub use sift_pg_f2_storage::storage::lookup::decl_cache::{
     LookupCacheHost, LookupDeclErr, is_bypass_suffix, lookup_decl, lookup_stage_name, parse_lookup_decl,
     sift_rs_deps_base_zones_pruned, sift_rs_dirty_view_insert, sift_rs_dirty_view_probe, sift_rs_entity_cache_erase,
@@ -138,9 +135,7 @@ pub use sift_pg_f2_storage::storage::lookup::dict::{
 pub use sift_pg_f2_storage::storage::lookup::impact::{
     SiftLookupPlanCtxInitArgs, SiftLookupPlanPartArgs, sift_lookup_plan_ctx_init, sift_lookup_plan_part,
 };
-pub use sift_pg_f2_storage::storage::lookup::raw_map::{
-    sift_derived_list_matches_plan, sift_rs_derived_list_validate_hdr,
-};
+pub use sift_pg_f2_storage::storage::lookup::raw_map::{sift_derived_list_matches_plan, validate_list_header};
 pub use sift_pg_f2_storage::storage::lookup::route::lookup_route_finish;
 pub use sift_pg_f2_storage::storage::meta::plan::{
     sift_col_meta_read_tail, sift_col_meta_tail_apply, sift_col_meta_tail_check_hdr,
@@ -168,9 +163,8 @@ pub use sift_pg_f2_storage::storage::preagg::rollup::{
 };
 pub use sift_pg_f2_storage::storage::preagg::types::read_spec_to_rust;
 pub use sift_pg_f2_storage::storage::preagg::v2_add::{
-    SiftRsPreaggV2AddSelectedArgs, sift_preagg_v2_cube_elems, sift_preagg_v2_member_rows,
-    sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_grow, sift_rs_preagg_v2_remap_images,
-    sift_rs_preagg_v2_skip_granule,
+    SiftRsPreaggV2AddSelectedArgs, sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_grow,
+    sift_rs_preagg_v2_remap_images, sift_rs_preagg_v2_skip_granule,
 };
 pub use sift_pg_f2_storage::storage::preagg::v2_join::{sift_preagg_v2_copy_granule, sift_rs_preagg_v2_join};
 

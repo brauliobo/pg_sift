@@ -10,7 +10,7 @@ pub(crate) unsafe fn wide_write_impl(
     inline_bytes: &mut u32,
     stream_bytes: u64,
     chunk: u64,
-    ext_out: &mut *mut CExtent,
+    ext_out: &mut Vec<CExtent>,
     next_out: &mut c_int,
     taken_out: &mut c_int,
     extlist_out: &mut u32,
@@ -232,7 +232,7 @@ pub(crate) unsafe fn wide_write_impl(
             if !admitted {
                 return Ok(false);
             }
-            *ext_out = scope_alloc(((npages as usize) + 1) * core::mem::size_of::<CExtent>(), true)?.cast();
+            ext_out.resize(npages as usize + 1, CExtent::default());
             *next_out = 0;
             let mut pre_extended = false;
             sift_r3_pf_part_alloc_try(
@@ -240,7 +240,7 @@ pub(crate) unsafe fn wide_write_impl(
                 pin.bulk_tail,
                 npages,
                 chunk,
-                sift_pg_base::guard::opt_slice_mut(*ext_out, npages as usize + 1),
+                ext_out,
                 next_out,
                 taken_out,
                 &mut pre_extended,
@@ -252,15 +252,12 @@ pub(crate) unsafe fn wide_write_impl(
                     rel,
                     pin.part_gen,
                     pin.part_id,
-                    sift_pg_base::guard::opt_slice(
-                        (*ext_out).add(ninline as usize),
-                        (*next_out - ninline as i32) as usize,
-                    ),
+                    &ext_out[ninline as usize..*next_out as usize],
                     None,
                     extlist_out,
                 )?;
             }
-            let ext_slice = sift_pg_base::guard::opt_slice(*ext_out, (*next_out).max(0) as usize);
+            let ext_slice = &ext_out[..*next_out as usize];
             PartWriter::write(rel, ext_slice, pre_extended, pin.bulk_tail, c"sift-part-wide-buffered", |writer| {
                 let mut wpe = WidePageEmitter {
                     part_gen: pin.part_gen,

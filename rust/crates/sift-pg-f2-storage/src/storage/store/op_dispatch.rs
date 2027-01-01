@@ -21,6 +21,8 @@ use sift_f2_l0::rows::Rows;
 use sift_f2_l0::rows::batch::Pick;
 use sift_host::SiftError;
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::PgSlice;
+use sift_pg_base::pg::borrow::PgRef;
 pub(super) use sift_pg_base::pg::mcxt::{host_mcxt_delete as delete_context, host_mcxt_reset as reset_context};
 use sift_pg_sys::pg::GetCurrentSubTransactionId;
 use sift_pg_table::rows::new_rows;
@@ -208,7 +210,7 @@ pub(super) unsafe fn register_reset(cx: McxtRef<'_>, cb: &mut CMemCtxCallback) -
     let (cx, cb) = (cx.as_ptr(), ptr::from_mut(cb));
     unsafe {
         pg_try(move || {
-            crate::f2::storage::abi::mcxt_register_cb(&*cx, cb.cast());
+            crate::f2::storage::abi::mcxt_register_cb(&*cx, &mut *cb.cast());
         })
     }
 }
@@ -255,38 +257,38 @@ pub(super) fn flush_stage(rel: &sift_abi::HostRel) -> Result<(), SiftError> {
         })
     }
 }
-pub(super) fn cached_plan(rel: &sift_abi::HostRel, flushed: bool) -> Result<*mut c_void, SiftError> {
+pub(super) fn cached_plan(rel: &sift_abi::HostRel, flushed: bool) -> Result<&CPlanSnapshot, SiftError> {
     unsafe {
         pg_try(move || {
-            if flushed {
-                crate::f2::storage::root::cache::sift_plan_cache_get(
+            let plan = if flushed {
+                crate::storage::root::cache::sift_plan_cache_get(
                     rel.as_ptr(),
                     sift_pg_base::pg::externs::CurrentMemoryContext,
                 )
+                .as_ref()
             } else {
-                crate::f2::storage::root::cache::sift_plan_cache_get_plan(rel)
-                    .map_or(core::ptr::null(), core::ptr::from_ref)
-            }
-            .cast_mut()
-            .cast()
-        })
+                crate::storage::root::cache::sift_plan_cache_get_plan(rel)
+            };
+            plan.map(|plan| &*ptr::from_ref(plan).cast::<CPlanSnapshot>())
+        })?
+        .ok_or_else(|| SiftError::invariant("missing plan snapshot"))
     }
 }
-pub(super) unsafe fn hydrate_plan(
+pub(super) unsafe fn hydrate_plan<'a>(
     rel: &HostRel,
-    plan: &CPlanSnapshot,
+    plan: &'a CPlanSnapshot,
     cx: Option<McxtRef<'_>>,
-) -> Result<*mut c_void, SiftError> {
-    let (rel, plan, cx) = (rel.as_ptr(), ptr::from_ref(plan).cast_mut(), cx.map_or(ptr::null_mut(), |c| c.as_ptr()));
+) -> Result<&'a CPlanSnapshot, SiftError> {
+    let (rel, plan, cx) = (
+        rel.as_ptr(),
+        ptr::from_ref(plan).cast_mut(),
+        cx.map_or_else(sift_pg_base::pg::xact::current_context, |c| c.as_ptr()),
+    );
     unsafe {
         pg_try(move || {
             let mut view: *mut u8 = plan.cast();
-            crate::f2::manifest::mf::rt_tail::sift_plan_ensure_hydrated(
-                rel,
-                (&raw mut view).cast(),
-                context_or_current(cx),
-            );
-            view.cast()
+            crate::f2::manifest::mf::rt_tail::sift_plan_ensure_hydrated(rel, (&raw mut view).cast(), cx);
+            &*view.cast::<CPlanSnapshot>()
         })
     }
 }
@@ -304,25 +306,7 @@ pub(super) fn part_appends(rel: &sift_abi::HostRel, part_id: u64) -> Result<(u64
         })
     }
 }
-pub(super) fn context_or_current(cx: *mut sift_abi::HostMemCtx) -> *mut sift_abi::HostMemCtx {
-    if cx.is_null() { unsafe { sift_pg_base::pg::externs::CurrentMemoryContext } } else { cx }
-}
-pub(super) unsafe fn read_section(
-    rel: &HostRel,
-    part: &CSiftPart,
-    section: c_int,
-) -> Result<(*mut c_void, u64), SiftError> {
-    let (rel, part) = (rel.as_ptr(), ptr::from_ref(part).cast_mut());
-    unsafe {
-        pg_try(move || {
-            let mut len = 0u64;
-            let data = crate::f2::storage::part::base::api::sift_part_read_section(rel, part, section as u16, &mut len);
-            (data, len)
-        })
-    }
-}
-pub(super) unsafe fn granule_dir(rel: &HostRel, part: &CSiftPart) -> Result<*mut CGranuleDesc, SiftError> {
-    let part = ptr::from_ref(part).cast_mut();
+pub(super) unsafe fn granule_dir<'a>(rel: &HostRel, part: &'a CSiftPart) -> Result<&'a [CGranuleDesc], SiftError> {
     unsafe { pg_try(move || sift_part_granule_dir(rel, part)) }
 }
 
@@ -355,32 +339,32 @@ pub(super) unsafe fn open_reader(
                 desc_ptr.cast(),
                 rec_ptr.cast(),
             );
-            let v = sift_granule_open_part(rel, part, rec_ptr.cast(), data_len, desc_ptr);
+            let v = sift_granule_open_part(rel, &*part, &rec[..data_len as usize], desc);
             sift_pg_col::gran::tramps::gran_result(None, || {
                 crate::storage::granule::core::ext::sift_rs_exc_reader_open(&v, col as c_int, &mut *reader_ptr.cast())
             });
         })
     }
 }
-pub(super) unsafe fn build_map(
+pub(super) unsafe fn build_map<'a>(
     store: &CSiftF2Store,
     rel: &HostRel,
-    part: &CSiftPart,
+    part: &'a CSiftPart,
     cx: Option<McxtRef<'_>>,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<Option<&'a CSiftF2ColMap>, SiftError> {
     let (store_p, rel_p, part_p, cx_p) = (
         ptr::from_ref(store).cast_mut(),
         rel.as_ptr(),
         ptr::from_ref(part).cast_mut(),
-        cx.map_or(ptr::null_mut(), |c| c.as_ptr()),
+        cx.map_or_else(sift_pg_base::pg::xact::current_context, |c| c.as_ptr()),
     );
     unsafe {
         pg_try(move || {
             let st = &*store_p;
             let ops = &*st.host;
             match ops.build_col_map {
-                Some(f) => f(store_p.cast(), rel_p.cast(), part_p.cast(), context_or_current(cx_p).cast()).cast(),
-                None => ptr::null_mut(),
+                Some(f) => f(store_p.cast(), rel_p.cast(), part_p.cast(), cx_p.cast()).cast::<CSiftF2ColMap>().as_ref(),
+                None => None,
             }
         })
     }
@@ -400,15 +384,7 @@ pub(super) unsafe fn slab_rows_within_budget(
             let budget = (crate::host::bindings().crt.sift_mem_budget_bytes)(SIFT_BUDGET_WORK_MEM, 1, 1) as usize;
             (super::types::sift_store_snapshot(), budget)
         })?;
-        slab::read_slab(
-            rel,
-            part_id,
-            head,
-            spec,
-            snap.as_ref(),
-            &Pick { tid: None, cols: Some(want) },
-            Some(&mut rows),
-        )?;
+        slab::read_slab(rel, part_id, head, spec, snap, &Pick { tid: None, cols: Some(want) }, Some(&mut rows))?;
         Ok((rows.mem_bytes() <= budget).then_some(rows))
     }
 }
@@ -420,17 +396,21 @@ pub(super) unsafe fn close_reader(reader: &mut CExcReader) -> Result<(), SiftErr
         })
     }
 }
-pub(super) fn indexes(rel: &sift_abi::HostRel) -> Result<(*mut c_void, c_int), SiftError> {
+pub(super) fn indexes(rel: &HostRel) -> Result<Option<PgSlice<'_, u32>>, SiftError> {
     unsafe {
-        pg_try(move || {
-            let mut count: c_int = 0;
-            let oids: *mut c_void = super::types::sift_store_indexes(rel.as_ptr(), &mut count).cast();
+        let (oids, count) = pg_try(move || {
+            let mut count = 0;
+            let oids = super::types::sift_store_indexes(rel.as_ptr(), &mut count);
             (oids, count)
-        })
+        })?;
+        Ok(PgSlice::from_raw(ptr::slice_from_raw_parts_mut(oids, count as usize)))
     }
 }
-pub(super) fn build(rel: &sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
-    unsafe { pg_try(move || super::types::sift_store_build(rel.as_ptr()).cast()) }
+pub(super) fn build(rel: &HostRel) -> Result<PgRef<'_, CSiftF2Store>, SiftError> {
+    unsafe {
+        pg_try(move || PgRef::from_raw(super::types::sift_store_build(rel.as_ptr()).cast()))?
+            .ok_or_else(|| SiftError::invariant("missing store"))
+    }
 }
 pub(super) unsafe fn pack(
     cx: Option<McxtRef<'_>>,
@@ -441,7 +421,7 @@ pub(super) unsafe fn pack(
     value: u64,
     spill: bool,
 ) -> Result<(), SiftError> {
-    let (cx, cell) = (cx.map_or(ptr::null_mut(), |c| c.as_ptr()), ptr::from_mut(cell));
+    let (cx, cell) = (sift_pg_base::pg::mem::context_ptr(cx), ptr::from_mut(cell));
     unsafe { pg_try(move || super::types::sift_store_pack(kind, scale, len, value, cx, spill, cell.cast())) }
 }
 pub(super) unsafe fn pack_info(
@@ -463,11 +443,11 @@ pub(super) unsafe fn shred(
     values: &[u64],
     nulls: &[bool],
     cells: &mut [CSiftCell],
-    elem: Option<&mut [*mut CSiftCell]>,
+    elem: Option<&mut [Option<PgRef<'_, CSiftCell>>]>,
 ) -> Result<(), SiftError> {
     let (store, cx, values, nulls, cells, elem) = (
         ptr::from_ref(store).cast_mut(),
-        cx.map_or(ptr::null_mut(), |c| c.as_ptr()),
+        sift_pg_base::pg::mem::context_ptr(cx),
         values.as_ptr().cast_mut(),
         nulls.as_ptr().cast_mut(),
         cells.as_mut_ptr(),
@@ -475,8 +455,8 @@ pub(super) unsafe fn shred(
     );
     unsafe { pg_try(move || super::types::sift_store_shred(store.cast(), cx, values, nulls, cells.cast(), elem)) }
 }
-pub(super) fn schema(rel: &sift_abi::HostRel) -> Result<*mut c_void, SiftError> {
-    unsafe { pg_try(move || super::types::sift_store_schema(rel.as_ptr()).cast()) }
+pub(super) fn schema(rel: &HostRel) -> Result<&crate::storage::abi::structs::CSiftColSchema, SiftError> {
+    unsafe { pg_try(move || &*super::types::sift_store_schema(rel.as_ptr()).cast()) }
 }
 pub(super) unsafe fn att_bloom(
     rel: &HostRel,

@@ -8,11 +8,11 @@ pub static MANIFEST: ManifestHost = ManifestHost {
     find_key_ver_inner: super::mf::rt_read::find_key_ver_inner,
     new_gen_inner: super::mf::rt_parts::new_gen_inner,
     newlog_end_inner: super::rt::io_meta::newlog_end_inner,
-    newlog_page_inner: super::rt::io_meta::newlog_page_inner,
+    newlog_page_inner: |nl, blk| super::rt::io_meta::newlog_page_inner(nl, blk).map(|page| page.as_mut_ptr()),
     part_tail_read_captured_inner: super::mf::rt_tail::part_tail_read_captured_inner,
     part_tail_read_chain_inner: super::mf::rt_tail::part_tail_read_chain_inner,
     part_tail_read_inner: super::mf::rt_tail::part_tail_read_inner,
-    patch_next: super::col_delta_idx::patch_next,
+    patch_next: |it| unsafe { super::col_delta_idx::patch_next(it).map_or(core::ptr::null(), core::ptr::from_ref) },
     read_col_delta_inner: super::mf::rt_parts::read_col_delta_inner,
     read_dir_buf: |rel, blk, lvl| super::mf::rt_read::read_dir_buf(rel, blk, lvl),
     read_parts_vec: super::mf::rt_parts::read_parts_vec,
@@ -27,10 +27,19 @@ pub static MANIFEST: ManifestHost = ManifestHost {
     },
     sift_bulk_run_abort: |run| unsafe { super::rt::bulk::sift_bulk_run_abort(run.cast()) },
     sift_bulk_run_begin: |rel, ext, next| unsafe {
-        super::rt::bulk::bulk_run_begin_inner(&*rel, sift_pg_base::guard::opt_slice(ext, next.max(0) as usize))
-            .map(|p| p.cast())
+        let slice = sift_pg_base::guard::opt_slice(ext, next.max(0) as usize);
+        let run = super::rt::bulk::bulk_run_begin_inner(&*rel, slice, &*sift_pg_base::pg::mcxt_current())?;
+        Ok(match run {
+            Some(r) => r.into_raw().cast(),
+            None => core::ptr::null_mut(),
+        })
     },
-    sift_bulk_run_end: |run| unsafe { super::rt::bulk::bulk_run_end_inner(run.cast()) },
+    sift_bulk_run_end: |run| unsafe {
+        let run = run.cast::<super::rt::bulk::CSiftBulkRun>();
+        super::rt::bulk::bulk_run_end_inner(&mut *run)?;
+        drop(sift_pg_base::pg::PgBox::from_raw(run));
+        Ok(())
+    },
     sift_bulk_run_fresh: |run, blk| unsafe { super::rt::bulk::sift_bulk_run_fresh(run.cast(), blk) },
     sift_bulk_run_page: |run| {
         super::rt::bulk::bulk_run_page_inner(unsafe { &mut *run.cast() }).map(|page| page.as_mut_ptr())
@@ -53,7 +62,15 @@ pub static MANIFEST: ManifestHost = ManifestHost {
     },
     sift_col_delta_chain_append: super::fm_entry::sift_col_delta_chain_append,
     sift_col_delta_chain_free: super::col_delta::chain::sift_col_delta_chain_free,
-    sift_col_delta_chain_read_pruned: super::fm_entry::sift_col_delta_chain_read_pruned,
+    sift_col_delta_chain_read_pruned: |a, r, p, o| unsafe {
+        super::fm_entry::sift_col_delta_chain_read_pruned(
+            &*a,
+            &*r.cast(),
+            p.cast::<sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPrune>().as_ref(),
+            &mut *o,
+        )
+        .map_or(core::ptr::null(), core::ffi::CStr::as_ptr)
+    },
     sift_col_delta_check_link: |p, d, b| unsafe {
         super::col_delta::chain::sift_col_delta_check_link(&*p.cast(), d, b)
             .err()
@@ -85,7 +102,10 @@ pub static MANIFEST: ManifestHost = ManifestHost {
     sift_col_delta_decode_col: super::col_delta::sift_col_delta_decode_col,
     sift_col_delta_decode_move: super::col_delta_batch::sift_col_delta_decode_move,
     sift_col_delta_encode: super::col_delta::sift_col_delta_encode,
-    sift_col_delta_find_row: super::col_delta_overlay::iter::sift_col_delta_find_row,
+    sift_col_delta_find_row: |gm, a, r| unsafe {
+        super::col_delta_overlay::iter::sift_col_delta_find_row(gm.as_ref(), a, r)
+            .map_or(core::ptr::null(), core::ptr::from_ref)
+    },
     sift_col_delta_gran_map: super::col_delta_overlay::iter::sift_col_delta_gran_map,
     sift_col_delta_judge: |loc, t, c, last, ops| unsafe {
         super::fm_entry::sift_col_delta_judge(&*loc.cast(), t, c, &*last, &*ops.cast())
@@ -138,7 +158,9 @@ pub static MANIFEST: ManifestHost = ManifestHost {
         map
     },
     sift_col_delta_patches_all: super::col_delta_overlay::iter::sift_col_delta_patches_all,
-    sift_col_delta_patches_of: super::col_delta_overlay::iter::sift_col_delta_patches_of,
+    sift_col_delta_patches_of: |it, gm, a| unsafe {
+        super::col_delta_overlay::iter::sift_col_delta_patches_of(&mut *it, gm.as_ref(), a)
+    },
     sift_col_delta_payload_bytes: |p, n| unsafe {
         super::col_delta::sift_col_delta_payload_bytes(sift_pg_base::guard::opt_slice(p, n.max(0) as usize))
     },
@@ -151,11 +173,19 @@ pub static MANIFEST: ManifestHost = ManifestHost {
     sift_col_delta_run_init: super::col_delta_batch::sift_col_delta_run_init,
     sift_col_delta_stage_add: |s, id, key, x, rec| unsafe {
         sift_pg_base::pg::frame::global::result_out(core::ptr::null_mut(), |out| {
-            super::col_delta::stage::sift_rs_col_delta_stage_add(&mut *s, id, key, x, rec, out)
+            let len = rec.cast::<sift_f2_manifest::col_delta::SiftColDeltaEntryHdr>().read_unaligned().rec_bytes;
+            *out = super::col_delta::stage::sift_rs_col_delta_stage_add(
+                &mut *s,
+                id,
+                &*key.cast(),
+                x,
+                sift_pg_base::guard::opt_slice(rec, usize::from(len)),
+            )?;
+            Ok(())
         })
     },
     sift_col_delta_stage_book: |s, it, b, n| unsafe { super::fm_entry::sift_col_delta_stage_book(&mut *s, &*it, b, n) },
-    sift_col_delta_stage_coalesce: |s| unsafe { super::col_delta_coalesce::sift_col_delta_stage_coalesce(s) },
+    sift_col_delta_stage_coalesce: |s| unsafe { super::col_delta_coalesce::sift_col_delta_stage_coalesce(s.as_mut()) },
     sift_col_delta_stage_compact: |s| unsafe { super::fm_entry::sift_col_delta_stage_compact(&mut *s) },
     sift_col_delta_stage_drop_sub: |s, x| unsafe { super::fm_entry::sift_col_delta_stage_drop_sub(&mut *s, x) },
     sift_col_delta_stage_free: |s| unsafe { super::col_delta::stage::sift_col_delta_stage_free(&mut *s) },
@@ -169,19 +199,69 @@ pub static MANIFEST_IO: ManifestBHost = ManifestBHost {
     },
     sift_col_delta_stage_promote_sub: super::col_delta::stage::sift_col_delta_stage_promote_sub,
     sift_col_delta_stage_release: |s, i| unsafe { super::fm_entry::sift_col_delta_stage_release(&mut *s, i) },
-    sift_f2_cddir_handle_error: super::mf::rt_tail::sift_f2_cddir_handle_error,
-    sift_f2_inspect_partitions: super::rt::inspect::sift_f2_inspect_partitions,
-    sift_f2_pg_blk_read_try: super::core_f2_wrap::sift_f2_pg_blk_read_try,
+    sift_f2_cddir_handle_error: |rel, cd, part, ver, blocks, why| unsafe {
+        sift_pg_base::guard::free_opt(blocks);
+        if !why.is_null() {
+            super::pg_io::pg_call_res(Some(rel), || {
+                super::mf::rt_tail::cddir_handle_error_inner(rel, &*cd, part, ver, core::ffi::CStr::from_ptr(why))
+            });
+        }
+    },
+    sift_f2_inspect_partitions: |rel, read_lists, visit, arg| {
+        super::pg_io::pg_call_res(Some(rel), || {
+            super::rt::inspect::inspect_partitions_with(rel, read_lists, |e, tail, parts| {
+                let Some(cb) = visit else { return Ok(true) };
+                unsafe {
+                    sift_pg_base::pg::pg_try_call(|| {
+                        cb(
+                            rel.as_ptr(),
+                            core::ptr::from_ref(e).cast(),
+                            core::ptr::from_ref(tail).cast(),
+                            parts.as_ptr().cast(),
+                            parts.len() as i32,
+                            arg,
+                        )
+                    })
+                }
+            })
+        })
+    },
+    sift_f2_pg_blk_read_try: |rel, blk, mode, out, page, err| unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            *out = super::rt::io_meta::blk_read_inner(rel, blk, mode)?;
+            if let Some(page) = page.as_mut() {
+                *page = super::core_f2_wrap::pinned_page(*out).p0;
+            }
+            Ok(())
+        })
+    },
     sift_f2_pg_buf_blkno: super::core_f2_wrap::sift_f2_pg_buf_blkno,
-    sift_f2_pg_buf_page: super::core_f2_wrap::sift_f2_pg_buf_page,
+    sift_f2_pg_buf_page: |buf| unsafe { super::core_f2_wrap::pinned_page(buf).p0 },
     sift_f2_pg_buf_unlock_release: super::core_f2_wrap::sift_f2_pg_buf_unlock_release,
-    sift_f2_pg_col_meta_lock_try: super::core_f2_wrap::sift_f2_pg_col_meta_lock_try,
-    sift_f2_pg_col_meta_read_try: super::core_f2_wrap::sift_f2_pg_col_meta_read_try,
-    sift_f2_pg_page_expect_try: super::core_f2_wrap::sift_f2_pg_page_expect_try,
+    sift_f2_pg_col_meta_lock_try: |rel, mode, out, page, err| unsafe {
+        sift_pg_base::guard::run_ffi(err, || {
+            let meta = super::core_f2_wrap::lock_meta(rel, mode)?;
+            *out = meta.i1 as i32;
+            sift_pg_base::guard::write_opt(page, meta.p1.cast());
+            Ok(())
+        })
+    },
+    sift_f2_pg_col_meta_read_try: |rel, out, err| unsafe {
+        sift_pg_base::guard::status_out(super::core_f2_wrap::sift_f2_pg_col_meta_read_try(rel), out, err)
+    },
+    sift_f2_pg_page_expect_try: |rel, page, blk, ty, gen_id, part| unsafe {
+        super::core_f2_wrap::sift_f2_pg_page_expect_try(rel, &*page.cast(), blk, ty, gen_id, part)
+    },
     sift_f2_pg_rel_needs_wal: super::core_f2_wrap::sift_f2_pg_rel_needs_wal,
-    sift_f2_pg_xlog_finish_try: super::core_f2_wrap::sift_f2_pg_xlog_finish_try,
-    sift_f2_pg_xlog_register_try: super::core_f2_wrap::sift_f2_pg_xlog_register_try,
-    sift_f2_pg_xlog_start_try: super::core_f2_wrap::sift_f2_pg_xlog_start_try,
+    sift_f2_pg_xlog_finish_try: |x, err| unsafe {
+        sift_pg_base::guard::run_ffi(err, || super::core_f2_wrap::sift_f2_pg_xlog_finish_try(&mut *x))
+    },
+    sift_f2_pg_xlog_register_try: |x, buf, flags, page| unsafe {
+        let image = super::core_f2_wrap::sift_f2_pg_xlog_register_try(&mut *x, buf, flags)?;
+        sift_pg_base::guard::write_opt(page, image.as_mut_ptr());
+        Ok(())
+    },
+    sift_f2_pg_xlog_start_try: |rel, x| unsafe { super::core_f2_wrap::sift_f2_pg_xlog_start_try(rel, &mut *x) },
     sift_f2_say_table_vacuum: super::prog_vm_rt::sift_f2_say_table_vacuum,
     sift_f2_table_trace_begin: super::prog_vm_rt::sift_f2_table_trace_begin,
     sift_fsm_alloc: super::fsm::rt::sift_fsm_alloc,
@@ -192,7 +272,13 @@ pub static MANIFEST_IO: ManifestBHost = ManifestBHost {
     sift_fsm_note_orphans: super::fsm::rt_sweep::sift_fsm_note_orphans,
     sift_fsm_reclaim: super::fsm::rt_release::sift_fsm_reclaim,
     sift_fsm_reclaim_exclusive: super::fsm::rt_release::sift_fsm_reclaim_exclusive,
-    sift_fsm_release_quiet: super::fsm::release_guard::sift_fsm_release_quiet,
+    sift_fsm_release_quiet: |rel, ext, n, xid| unsafe {
+        super::fsm::release_guard::sift_fsm_release_quiet(
+            rel,
+            sift_pg_base::guard::opt_slice(ext, n.max(0) as usize),
+            xid,
+        )
+    },
     sift_fsm_stats_fast: super::fsm::entry::sift_fsm_stats_fast,
     sift_fsm_tail_shrink: super::fsm::entry::sift_fsm_tail_shrink,
     sift_manifest_batch_expect: |b, d, n| unsafe { super::batch::sift_manifest_batch_expect(&mut *b.cast(), &*d, n) },
@@ -206,20 +292,22 @@ pub static MANIFEST_IO: ManifestBHost = ManifestBHost {
     sift_manifest_walk_open: super::mf::rt_read::sift_manifest_walk_open,
     sift_manifest_walk_partitions: super::mf::rt_read::sift_manifest_walk_partitions,
     sift_mf_pg_page_expect_snap_try: |rel, page, blk, ptype, generation, part_id, snap_ver, err| unsafe {
-        super::core_f2_wrap_mf::sift_mf_pg_page_expect_snap_try(super::core_f2_wrap_mf::SiftMfPgPageExpectSnapTryArgs {
-            rel: rel.as_ptr(),
-            page,
-            blk,
-            ptype,
-            generation,
-            part_id,
-            snap_ver,
-            err,
+        sift_pg_base::guard::run_ffi(err, || {
+            super::rt::io_meta::page_expect_snap_inner(rel, &*page.cast(), blk, ptype, generation, part_id, snap_ver)
         })
     },
     sift_part_tail_apply: |page, rec| unsafe { super::tail_xlog::part_tail_apply(&mut *page.cast(), &*rec) },
-    sift_part_tail_commit_heads: super::mf::rt_parts::sift_part_tail_commit_heads,
-    sift_part_tail_page_check: super::mf::rt_tail::sift_part_tail_page_check,
+    sift_part_tail_commit_heads: |rel, entry, tv, edit| unsafe {
+        super::pg_io::pg_call_res(Some(rel), || {
+            super::mf::rt_parts::part_tail_commit_heads_inner(rel, &*entry, &*tv, &*edit)
+        })
+    },
+    sift_part_tail_page_check: |rel, page, blk, part, ver| unsafe {
+        super::pg_io::pg_call_res(Some(rel), || {
+            super::mf::rt_tail::part_tail_page_check_inner(rel, &*page.cast(), blk, part, ver)
+        })
+        .map_or(core::ptr::null(), core::ffi::CStr::as_ptr)
+    },
     sift_part_tail_read_chain: |rel, e, v, g, out| unsafe {
         super::mf::rt_tail::sift_part_tail_read_chain(rel, &*e, v, g, &mut *out)
     },
@@ -282,7 +370,7 @@ pub static MANIFEST_IO: ManifestBHost = ManifestBHost {
             .map(|map| *out = map.map_or(core::ptr::null_mut(), |m| m.into_raw()))
     },
     sift_rs_col_delta_stage_by_part: super::col_delta::stage::sift_rs_col_delta_stage_by_part,
-    sift_rs_col_delta_stage_release: super::col_delta::stage::sift_rs_col_delta_stage_release,
+    sift_rs_col_delta_stage_release: |s, i| unsafe { super::col_delta::stage::stage_release_inner(&mut *s, i) },
     sift_source_begin: |c, e| unsafe { super::mf::rt_parts::sift_source_begin(&mut *c, &*e) },
     sift_source_close: |c| unsafe {
         if let Some(c) = c.as_mut() {

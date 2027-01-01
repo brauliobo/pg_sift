@@ -49,7 +49,8 @@ pub(crate) fn dv_read_coverage_impl<T>(
         let mut used = read_dv_page(rel, dv_blk, dv_gen, &mut page_buf)?.0;
         let hsz = core::mem::size_of::<CDvHeaderData>();
         let csz = core::mem::size_of::<CDvCoverage>();
-        let hcopy = ptr::read_unaligned(page_buf.as_ptr().cast::<CDvHeaderData>());
+        let mut hcopy = CDvHeaderData::default();
+        crate::storage::abi::plain::Plain::as_bytes_mut(&mut hcopy).copy_from_slice(&page_buf[..hsz]);
         if hcopy.magic != SIFT_DV_MAGIC || !dv_hdr_ver_ok(&hcopy) {
             return Err(corrupt_err(format!("Block {dv_blk}: deletion vector has invalid magic or version.")));
         }
@@ -267,17 +268,17 @@ pub fn test_baseline_tail(base: &[u8]) -> Result<Vec<u8>, SiftError> {
     put(&mut bytes, core::mem::offset_of!(CDvHeaderData, pad), &h.pad.to_ne_bytes())?;
     Ok(bytes)
 }
-pub unsafe fn sift_r3_dv_prepare_delta(
+pub unsafe fn sift_r3_dv_prepare_delta<'a>(
     d: &CSiftPartDesc,
     img: &CDvImage<'_>,
     marks: &[CDvMark],
-    cx: &HostMemCtx,
-) -> Result<*mut CDvAppend, SiftError> {
+    cx: &'a HostMemCtx,
+) -> Result<Option<sift_pg_base::pg::PgBox<'a, CDvAppend>>, SiftError> {
     unsafe {
         sift_r3_dv_phase_visit(3);
         let (dv_blk, dv_nblocks) = (d.dv_blk, d.dv_nblocks);
         if dv_nblocks > SIFT_FSM_MAX_EXTENT as u32 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let base = img.bytes();
         let mut h = *img.header();
@@ -294,19 +295,19 @@ pub unsafe fn sift_r3_dv_prepare_delta(
             sift_pg_base::guard::copy_opt(base[hsz..hsz + csz].as_ptr(), (&raw mut cov).cast::<u8>(), csz);
             cov_bytes = (cov.nwords as usize) * 8;
             if (hsz + csz + cov_bytes) as u64 > (SIFT_PAGE_PAYLOAD as u64) {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
         }
         if (dv_blk as u64) + (dv_nblocks as u64) > INVALID_BLOCK_NUMBER as u64 {
             return Err(corrupt_err(format!("The deletion vector extent at block {dv_blk} is outside the relation.")));
         }
         if (oldlen as u64) + (pad as u64) + (marks.len() as u64) * 2 > limit {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let mut tail = vec![0u8; pad];
         let mut sorted = marks.to_vec();
         if !encode_chunks(&mut tail, &mut h, &mut sorted, (limit - oldlen as u64) as usize) {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let mut dirty_words = vec![0u64; cov_bytes.div_ceil(8)];
         let dirty_ptr = dirty_words.as_mut_ptr().cast::<u8>();
@@ -333,7 +334,8 @@ pub unsafe fn sift_r3_dv_prepare_delta(
             h.crc32c = sift_dvd_base_crc(bytes.as_ptr().cast::<c_char>(), h.pad);
         }
         let hdr_off = 100usize; // offsetof(SiftDvAppend, data) == 100
-        let app = sift_f2d_alloc_huge(Some(cx), hdr_off + cov_bytes + tail.len(), false)?.cast::<CDvAppend>();
+        let app =
+            sift_f2d_alloc_huge(Some(cx), hdr_off + cov_bytes + tail.len(), false)?.into_raw().cast::<CDvAppend>();
         let app_hdr = CDvAppend { header: h, cov, oldlen, has_cov: is_v2, _pad: [0; 3], cov_bytes: cov_bytes as u32 };
         {
             sift_pg_base::guard::copy_opt((&raw const app_hdr).cast::<u8>(), app.cast::<u8>(), hdr_off);
@@ -345,7 +347,7 @@ pub unsafe fn sift_r3_dv_prepare_delta(
                 sift_pg_base::guard::write_slice(data.add(cov_bytes), tail.as_ref());
             }
         }
-        Ok(app)
+        Ok(sift_pg_base::pg::PgBox::from_raw(app))
     }
 }
 pub use super::pg::sift_r3_dv_write_delta_try as sift_r3_dv_write_delta;

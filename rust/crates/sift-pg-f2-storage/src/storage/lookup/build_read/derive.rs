@@ -1,7 +1,6 @@
 use super::{
     CDerivedLookupEntry, CLookupCacheMeta, DerivedStrHdr, LookupRefs, SiftDerivedListBuild, sift_derived_cache_probe,
 };
-use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::l0::rdep::{sift_rdep_add_composite, sift_rdep_add_i64};
 use crate::f2::storage::lookup::codecs::sift_lookup_elem_str;
 use crate::f2::storage::lookup::deps_writer::{sift_deps_writer_max_bytes, sift_deps_writer_used_bytes};
@@ -9,7 +8,9 @@ use crate::f2::storage::lookup::raw_remap::CDerivedLookupKey;
 use crate::guard::opt_slice;
 use crate::host::{SiftColIn, SiftDictEnc};
 use core::ffi::{c_char, c_int};
-use core::mem::size_of;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
+
 use core::ptr;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_f2_derived::rdep::{SIFT_RDEP_DOMAIN_LOOKUP_ENTITY, SIFT_RDEP_DOMAIN_LOOKUP_MAP};
@@ -45,23 +46,22 @@ pub(in crate::storage::lookup) unsafe fn remember_ref(
     entry: Option<&CDerivedLookupEntry>,
 ) {
     unsafe {
-        let n_out = b.h.n_out;
-        let o0 = entry.filter(|_| n_out >= 1).map_or(ptr::null(), |e| e.out[0]);
-        let o1 = entry.filter(|_| n_out >= 2).map_or(ptr::null(), |e| e.out[1]);
         let used = sift_deps_writer_used_bytes(b.deps_writer.as_ref());
         let max_b = sift_deps_writer_max_bytes(b.deps_writer.as_ref());
         let opt_c =
             |p: *const c_char, l: u32| -> Option<&[u8]> { sift_pg_base::guard::some_slice(p.cast::<u8>(), l as usize) };
-        let opt_s = |s: *const DerivedStrHdr| -> Option<&[u8]> {
-            s.as_ref().map(|hdr| opt_slice(s.add(1).cast::<u8>(), hdr.len as usize))
+        let output = |i: usize| {
+            let e = entry.filter(|_| i < usize::from(b.h.n_out))?;
+            let hdr = e.out[i].as_ref()?;
+            Some(opt_slice(e.out[i].add(1).cast::<u8>(), hdr.len as usize))
         };
         let ded = &mut *refs.deduper;
         let added = ded.record(
             fk,
             opt_c(key.keys[0], key.lengths[0]),
             opt_c(key.keys[1], key.lengths[1]),
-            opt_s(o0),
-            opt_s(o1),
+            output(0),
+            output(1),
             used,
             max_b,
         );
@@ -87,11 +87,8 @@ pub(in crate::storage::lookup) unsafe fn remember_ref(
                 SIFT_RDEP_DOMAIN_LOOKUP_MAP,
                 b.spec64,
                 mh,
-                crate::storage::lookup::deps_writer::composite_parts([
-                    (key.attribute, key.attribute_len),
-                    (key.keys[0], key.lengths[0]),
-                    (key.keys[1], key.lengths[1]),
-                ]),
+                [(key.attribute, key.attribute_len), (key.keys[0], key.lengths[0]), (key.keys[1], key.lengths[1])]
+                    .map(|(p, n)| sift_pg_base::guard::some_slice(p.cast(), n as usize)),
                 g,
             );
         }
@@ -104,7 +101,7 @@ pub(super) unsafe fn derive_granule(
     meta: &CLookupCacheMeta,
     g: u32,
     cols: &[SiftColIn],
-    dicts: Option<&[*const SiftDictEnc]>,
+    dicts: &[Option<&SiftDictEnc>],
     nrows: c_int,
     selected: Option<&[bool]>,
     out: &mut [SiftColIn],
@@ -126,8 +123,8 @@ pub(super) unsafe fn derive_granule(
         let mut null_arr = [ptr::null_mut::<bool>(); 2];
         for i in 0..n_out {
             let alloc_n = (n as usize).max(1);
-            code_arr[i] = host_alloc_bytes(alloc_n * size_of::<u32>(), true).cast::<u32>();
-            null_arr[i] = host_alloc_bytes(alloc_n, false).cast::<bool>();
+            code_arr[i] = callback_result(alloc_typed::<u32>(alloc_n, true));
+            null_arr[i] = callback_result(alloc_typed::<bool>(alloc_n, false));
             let mut col = SiftColIn::default();
             col.kind = SIFT_CELL_STR;
             col.group1 = b.h.list_group1 as u16;
@@ -179,25 +176,28 @@ pub(super) unsafe fn derive_granule(
                         break;
                     }
                     let rl = meta.raw[i] as usize;
-                    let rdict = dicts.and_then(|ds| ds.get(rl).copied()).and_then(|p| p.as_ref());
-                    if let Some((kp, kl)) = sift_lookup_elem_str(&cols[rl], rdict, e) {
-                        key.keys[i] = kp;
-                        key.lengths[i] = kl;
+                    let rdict = dicts[rl];
+                    if let Some(bytes) = sift_lookup_elem_str(&cols[rl], rdict, e) {
+                        key.keys[i] = bytes.as_ptr().cast();
+                        key.lengths[i] = bytes.len() as u32;
                     }
                 }
                 let mut scratch = CDerivedLookupEntry::default();
-                let mut entry_ptr: *mut CDerivedLookupEntry = ptr::null_mut();
+                let scratch_ptr = ptr::from_mut(&mut scratch);
+                let mut entry = None;
                 if !key.attribute.is_null() && key.has_keys(meta.has_key1) {
-                    entry_ptr = sift_derived_cache_probe(c, &key, &mut scratch);
+                    entry = sift_derived_cache_probe(&*c, &key, &mut scratch);
                 }
-                if entry_ptr.as_ref().is_some_and(|ent| ent.invalid) {
+                if entry.as_deref().is_some_and(|ent| ent.invalid) {
                     return false;
                 }
                 if refs.complete && !bypass && !fk_null && key.has_keys(meta.has_key1) {
-                    remember_ref(b, g, refs, fk_i_s[row], &key, entry_ptr.as_ref());
+                    remember_ref(b, g, refs, fk_i_s[row], &key, entry.as_deref());
                 }
-                if !bypass && !entry_ptr.is_null() && entry_ptr != (&raw mut scratch) {
-                    let ent = &mut *entry_ptr;
+                if !bypass
+                    && let Some(ent) = entry.as_deref_mut()
+                    && !ptr::eq(ent, scratch_ptr)
+                {
                     if ent.dict_gen != b.part_id {
                         for i in 0..n_out {
                             let o = ent.out[i];
@@ -223,7 +223,7 @@ pub(super) unsafe fn derive_granule(
                 for i in 0..n_out {
                     let (p, len) = if bypass {
                         (key.keys[i], key.lengths[i])
-                    } else if let Some(o) = entry_ptr.as_ref().map(|ent| ent.out[i]).filter(|p| !p.is_null()) {
+                    } else if let Some(o) = entry.as_deref().map(|ent| ent.out[i]).filter(|p| !p.is_null()) {
                         (o.add(1).cast::<c_char>(), (*o).len)
                     } else {
                         (ptr::null(), 0)

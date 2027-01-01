@@ -329,7 +329,11 @@ pub unsafe fn scan_point(
         }
         let (router, part) = (state.router.get(), pin.as_ref().part_ptr());
         if !router.is_null()
-            && sift_scope_router_sparse(router.cast(), pin.as_ref().desc.get().part_gen, (&*part).hdr().ngranules)
+            && sift_scope_router_sparse(
+                router.cast::<sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                pin.as_ref().desc.get().part_gen,
+                (&*part).hdr().ngranules,
+            )
         {
             return Ok(false);
         }

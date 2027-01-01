@@ -1,7 +1,6 @@
-use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
-use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
+
 use crate::f2::storage::common::{limit_err, maxalign};
 use crate::f2::storage::l0::delvec::{
     CDv, CDvCoverage, CDvGran, CDvGranuleEntry, CDvHeaderData, CDvOps, CDvQPage, CDvStream, CDvWriteFn, CDvXmaxEntry,
@@ -254,7 +253,10 @@ pub(crate) fn dvb_raw_impl(b: &mut CDvBuilder<'_>, src: &CDvGranuleEntry, bytes:
     };
     note_deleters(b, idx, records.chunks_exact(size_of::<CDvXmaxEntry>()).map(|r| sift_abi::bytes::u32_at(r, 0)))
 }
-pub(crate) fn dvb_finish_impl(b: &mut CDvBuilder<'_>, dir: &[CGranuleDesc]) -> Result<(*mut c_char, u32), SiftError> {
+pub(crate) fn dvb_finish_impl(
+    b: &mut CDvBuilder<'_>,
+    dir: &[CGranuleDesc],
+) -> Result<crate::host::HostBytes, SiftError> {
     unsafe {
         let nwords = (b.ngranules as u64).div_ceil(64) as u32;
         let hdr_sz = core::mem::size_of::<CDvHeaderData>() as u64;
@@ -266,9 +268,8 @@ pub(crate) fn dvb_finish_impl(b: &mut CDvBuilder<'_>, dir: &[CGranuleDesc]) -> R
         let total = base + pay_body;
         let size = total + dir.len() as u64 * 2;
         check_stream_limit(size)?;
-        let cx = sift_r3_mcxt_current();
-        let buf = sift_f2d_alloc_huge(cx.as_ref(), size as usize, false)?.cast::<u8>();
-        sift_pg_base::guard::opt_slice_mut(buf, total as usize).fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        let mut data = crate::host::HostBytes::huge_zeroed(size as usize)?;
+        let buf = data.as_mut_ptr();
         let dirty = buf.add((hdr_sz + cov_sz) as usize).cast::<u64>();
         let adj = (base - PAY_LEAD as u64) as u32;
         for e in &mut b.ent {
@@ -320,14 +321,14 @@ pub(crate) fn dvb_finish_impl(b: &mut CDvBuilder<'_>, dir: &[CGranuleDesc]) -> R
         for (g, entry) in dir.iter().enumerate() {
             buf.add(total as usize + g * 2).cast::<u16>().write_unaligned(entry.nrows);
         }
-        Ok((buf.cast::<c_char>(), size as u32))
+        Ok(data)
     }
 }
 pub(super) unsafe fn serialize_dv(
     dv: &CDv,
     dir: &[CGranuleDesc],
     ops: &CDvOps,
-) -> Result<(*mut c_char, u32), SiftError> {
+) -> Result<crate::host::HostBytes, SiftError> {
     let mut b = CDvBuilder::new(ops, dv.ngranules, dv.part_gen, dv.dv_gen);
     for granule in unsafe { sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) } {
         unsafe { dvb_gran_impl(&mut b, granule)? };
@@ -476,7 +477,9 @@ pub unsafe extern "C" fn sift_dvb_finish(p_0: *mut CDvBuilder<'_>, p_1: *mut u32
             let Some(mut builder) = sift_pg_base::guard::take_raw_box(p_0) else {
                 return Err(SiftError::invalid("dvb_finish: null builder"));
             };
-            (*out, *p_1) = dvb_finish_impl(&mut builder, &[])?;
+            let bytes = dvb_finish_impl(&mut builder, &[])?;
+            *p_1 = bytes.len() as u32;
+            *out = bytes.leak().as_mut_ptr().cast();
             Ok(())
         })
     }
@@ -490,9 +493,9 @@ pub unsafe extern "C" fn sift_dvd_serialize_packed(
     unsafe {
         pg_global::result_out(core::ptr::null_mut(), |out| {
             let dir = sift_pg_base::guard::opt_slice(p_1, (*p_0).ngranules as usize);
-            let (bytes, len) = serialize_dv(&*p_0, dir, &*p_2)?;
-            *p_3 = u64::from(len);
-            *out = bytes;
+            let bytes = serialize_dv(&*p_0, dir, &*p_2)?;
+            *p_3 = bytes.len() as u64;
+            *out = bytes.leak().as_mut_ptr().cast();
             Ok(())
         })
     }

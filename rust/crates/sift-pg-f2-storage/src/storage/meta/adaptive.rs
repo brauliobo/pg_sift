@@ -49,8 +49,9 @@ struct Buffers<'a> {
 }
 
 impl SiftAdaptiveFilter {
-    /// Orders the predicates of `init` by their priors. The arrays live in `cx`, or in the current context when it is null.
-    pub fn new(cx: *mut HostMemCtx, init: &[SiftConjunctInit]) -> Result<Self, SiftError> {
+    /// Orders the predicates of `init` by their priors. The arrays live in `cx`, or in the current context when omitted.
+    pub fn new(cx: Option<&HostMemCtx>, init: &[SiftConjunctInit]) -> Result<Self, SiftError> {
+        let cx = sift_pg_base::pg::mem::context_ptr(cx);
         let n = init.len();
         let order = alloc_typed_in::<c_int>(cx, 4 * n.max(1), true)?;
         let mut filter = Self {

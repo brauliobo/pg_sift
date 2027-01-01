@@ -1,7 +1,8 @@
-use crate::f2::storage::abi::base::{CColPred, CPartDesc, CVariantExcSummary, pg_alloc, sift_f2d_part_section};
+use crate::f2::storage::abi::base::{CColPred, CPartDesc, CVariantExcSummary, sift_f2d_part_section};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView, CZone};
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPartTailView, CSiftPartitionEntry};
-use crate::f2::storage::common::oom_err;
+use sift_pg_base::pg::mem::alloc_typed;
+
 use crate::f2::storage::part::prune::{
     CF2TimeWin, SiftRsF2GranuleSpansArgs, sift_f2_entry_meets_time, sift_f2_entry_overlaps, sift_f2_l0_bounds_wanted,
     sift_f2_part_meets_time, sift_f2_part_overlaps, sift_f2_time_window, sift_f2_time_window_leaf,
@@ -101,12 +102,8 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
         if npred == 0 {
             return Ok(());
         }
-        let cf =
-            pg_alloc(None, (npred as usize) * core::mem::size_of::<CSiftCfiltPred>(), false).cast::<CSiftCfiltPred>();
-        let cf_ok = pg_alloc(None, npred as usize, false).cast::<bool>();
-        if cf.is_null() || cf_ok.is_null() {
-            return Err(oom_err());
-        }
+        let cf = alloc_typed::<CSiftCfiltPred>(npred as usize, false)?;
+        let cf_ok = alloc_typed::<bool>(npred as usize, false)?;
         prr.cf = cf;
         prr.cf_ok = cf_ok;
         let schema = schema_of(index)?;
@@ -200,10 +197,16 @@ pub unsafe fn sift_rs_f2_pull_prune_part(
         if let Some(router) = pv.router {
             let pgen = d.part_gen;
             let rptr = router.as_ptr();
-            if !crate::f2::storage::cube::scope::sift_scope_router_wants_part(rptr.cast(), pgen) {
+            if !crate::f2::storage::cube::scope::sift_scope_router_wants_part(
+                rptr.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                pgen,
+            ) {
                 if let Some(stats) = st {
                     stats.granules_router_skipped +=
-                        i64::from(crate::storage::cube::scope::sift_scope_router_part_ngranules(rptr.cast(), pgen));
+                        i64::from(crate::storage::cube::scope::sift_scope_router_part_ngranules(
+                            rptr.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                            pgen,
+                        ));
                 }
                 return Ok(true);
             }

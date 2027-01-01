@@ -1,7 +1,7 @@
 //! Adds records to a derived index that is being made, and keeps count of what that costs.
 use super::PendingPart;
 use super::{SiftDerivedBuild, SiftDerivedLedger, SiftDerivedOutput, SiftDerivedRecord, SiftDerivedSourcePart};
-use core::ptr::{self, NonNull};
+use core::ptr::NonNull;
 use sift_abi::handles::SiftBlockSort;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_f2_derived::dir_codec::is_budget_hit;
@@ -31,13 +31,15 @@ pub struct BuildMem(Option<NonNull<CMemTracker>>);
 
 impl BuildMem {
     /// # Safety
-    /// `tracker` is null, or it lives and is started for as long as a build has this value.
-    pub const unsafe fn new(tracker: *mut CMemTracker) -> Self {
-        Self(NonNull::new(tracker))
+    /// The tracker must stay live and active while the build uses it.
+    pub unsafe fn new(tracker: &mut CMemTracker) -> Self {
+        Self(Some(NonNull::from(tracker)))
     }
 
-    pub fn as_ptr(self) -> *mut CMemTracker {
-        self.0.map_or(ptr::null_mut(), NonNull::as_ptr)
+    pub unsafe fn finish(self) {
+        if let Some(tracker) = self.0 {
+            unsafe { (crate::host::bindings().crt.sift_mem_end)(tracker.as_ptr()) }
+        }
     }
 
     /// The bytes in use now. The tracker takes note of them.
@@ -127,7 +129,7 @@ impl SiftDerivedBuild<'_> {
     /// The context that the build and its arrays live in.
     fn context(&self) -> McxtRef<'static> {
         // SAFETY: the guard of a build knows the context that the build was made in.
-        unsafe { McxtRef::from_raw(self.guard.context()) }
+        unsafe { McxtRef::from_raw(self.guard.context().as_ptr()) }
     }
 
     /// Adds a record. The payload of a carried one was there before the refresh.

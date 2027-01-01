@@ -19,7 +19,7 @@ use sift_f2_l0::wire::SIFT_BOUND_COMPS;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartSpec;
 use sift_pg_base::c::CAbiHost;
-use sift_pg_base::guard::opt_slice;
+
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::check_interrupts;
 use sift_pg_table::rows::{layout_of, rows_budget};
@@ -31,10 +31,10 @@ use self::pool::{PoolShape, SlicePool, SliceSizes};
 use super::{CBuildRange, SIFT_STREAM_STAGE_BYTES};
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::codec::p1::{
-    CBuildSharedCodecs, CF2Rel, CP1WorkerSummary, sift_p1_summary_free, sift_r3_p1_summary_begin,
-    sift_r3_p1_summary_observe, sift_r3_p1_summary_serialize, sift_shared_codecs_free,
+    CBuildSharedCodecs, CF2Rel, CP1WorkerSummary, CodecOwner, sift_r3_p1_summary_begin, sift_r3_p1_summary_observe,
+    sift_r3_p1_summary_serialize,
 };
-use crate::f2::storage::common::scope_free;
+
 use crate::f2::storage::compact::epoch::EpochCut;
 use crate::f2::storage::l0::uniq::build::order_is_unique;
 use crate::f2::storage::part::base::format_abi::sift_r3_pf_temp_file_limit;
@@ -208,8 +208,8 @@ pub struct BuildStage<'r> {
     pool: SlicePool<'r>,
     reduced: [Option<Reduced>; 2],
     writer: Writer,
-    summary: *mut CP1WorkerSummary,
-    codecs: *mut CBuildSharedCodecs,
+    summary: Option<CodecOwner<CP1WorkerSummary>>,
+    codecs: Option<CodecOwner<CBuildSharedCodecs>>,
     scratch: Budget,
 }
 
@@ -246,8 +246,8 @@ impl<'r> BuildStage<'r> {
             pool,
             reduced: [None, None],
             writer: Writer::new(&scratch)?,
-            summary,
-            codecs: ptr::null_mut(),
+            summary: Some(summary),
+            codecs: None,
             scratch,
         })
     }
@@ -259,9 +259,8 @@ impl<'r> BuildStage<'r> {
 
     /// Stages `rows` as a run for each of the `ranges` they fall into; `ended` names those that are deleted.
     pub fn flush(&mut self, rows: &Rows, ended: &[CPendDelRec], ranges: &[CBuildRange]) -> Result<(), SiftError> {
-        if !self.summary.is_null() {
-            // SAFETY: the summary is live until `close`.
-            unsafe { sift_r3_p1_summary_observe(&mut *self.summary, rows)? };
+        if let Some(summary) = self.summary.as_deref_mut() {
+            sift_r3_p1_summary_observe(summary, rows)?;
         }
         let order = rows.sort_perm()?;
         let mut deletes = BudgetVec::new(&self.scratch)?;
@@ -317,40 +316,22 @@ impl<'r> BuildStage<'r> {
         self.writer = Writer::new(&self.scratch)?;
         if let Some(&SharedStage { area, slots, worker, .. }) = self.pool.shared()
             && worker != 0
-            && !self.summary.is_null()
+            && let Some(summary) = self.summary.take()
         {
-            // SAFETY: the summary is live, and its blob holds `len` bytes.
-            unsafe {
-                let (blob, len) = sift_r3_p1_summary_serialize(&*self.summary)?;
-                let kept = area.keep(opt_slice(blob, len))?;
-                scope_free(blob);
-                slots[worker].summary_bytes.store(len, Ordering::Relaxed);
-                slots[worker].summary.store(kept, Ordering::Release);
-            }
-            self.free_summary();
+            let blob = sift_r3_p1_summary_serialize(&summary);
+            let kept = area.keep(&blob)?;
+            slots[worker].summary_bytes.store(blob.len(), Ordering::Relaxed);
+            slots[worker].summary.store(kept, Ordering::Release);
         }
         self.pool.share()
     }
-
-    fn free_summary(&mut self) {
-        // SAFETY: the summary is live or null, and is not used again.
-        unsafe { sift_p1_summary_free(core::mem::replace(&mut self.summary, ptr::null_mut())) };
+    pub fn summary(&self) -> Option<&CP1WorkerSummary> {
+        self.summary.as_deref()
     }
-
-    /// What the rows of this worker look like, or null once the codecs are chosen.
-    pub const fn summary(&self) -> *const CP1WorkerSummary {
-        self.summary
+    pub(crate) fn set_codecs(&mut self, codecs: CodecOwner<CBuildSharedCodecs>) {
+        self.summary = None;
+        self.codecs = Some(codecs);
     }
-
-    /// Takes the codecs of all parts, which it frees when it is closed.
-    ///
-    /// # Safety
-    /// `codecs` must be null or live, and nobody else may free it.
-    pub unsafe fn set_codecs(&mut self, codecs: *mut CBuildSharedCodecs) {
-        self.free_summary();
-        self.codecs = codecs;
-    }
-
     /// Lets the workers take parts from `board`.
     pub fn plan_claims(&self, board: &ClaimBoard) -> Result<(), SiftError> {
         let Some(shared) = self.pool.shared() else {
@@ -368,10 +349,7 @@ impl<'r> BuildStage<'r> {
     }
 
     /// Frees what PostgreSQL would keep until the end of the statement.
-    pub fn close(mut self) {
-        self.free_summary();
-        // SAFETY: the codecs are live or null, and are not used again.
-        unsafe { sift_shared_codecs_free(self.codecs) };
+    pub fn close(self) {
         let held = self.plan.budget;
         drop(self);
         (crate::host::bindings().crt.sift_mem_release_os)(held);

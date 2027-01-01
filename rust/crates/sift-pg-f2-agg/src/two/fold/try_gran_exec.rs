@@ -112,14 +112,14 @@ unsafe fn two_preagg_try_cube(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, dry
             let um = &mut *ctx.u;
             (&raw mut um.vet_heap, &raw mut um.vis)
         };
-        if !sift_agg_preagg_rows_known(vet_p.cast(), vis_p.cast(), o.as_ptr()) {
+        if !sift_agg_preagg_rows_known(vet_p.cast(), vis_p.cast(), core::ptr::from_ref(o.record())) {
             return Ok(false);
         }
         let mut dead = [0u16; TWO_PREAGG_DEAD_MAX];
         if ctx.pb.stored.as_ref().is_none_or(|st| {
             !sift_f2_agg::preagg::is_per_granule(st.granularity, st.has_lookup)
                 && !dead_baked(ctx.pb.stored.as_ref(), ctx.pb.record.as_ref(), o)
-        }) && sift_preagg_dead_rows(o.as_ptr().cast(), &mut dead) != Some(0)
+        }) && sift_preagg_dead_rows(core::ptr::from_ref(o.record()).cast(), &mut dead) != Some(0)
         {
             return Ok(false);
         }
@@ -377,9 +377,9 @@ pub(crate) unsafe fn two_preagg_try_granule_rs(
         };
         if ctx.stored.is_null()
             && (desc.ext_flags & SIFT_PART_EXT_PREAGG) == 0
-            && sift_part_section(o.part(), TWO_SEC_DERIVED_LIST).is_null()
+            && sift_part_section(o.record().part, TWO_SEC_DERIVED_LIST).is_null()
         {
-            if desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.rel()) {
+            if desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.record().rel) {
                 ctx.permanent_no_cube = true;
             }
             return Ok(false);

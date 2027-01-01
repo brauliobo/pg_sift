@@ -23,14 +23,12 @@ struct JoinFill<'a> {
     dir: &'a [CGranuleDesc],
     at: usize,
     part_idx: usize,
-    rec: Option<*mut [u8]>,
+    rec: Option<sift_pg_base::pg::PgSlice<'a, u8>>,
     held_max: u64,
 }
 impl JoinFill<'_> {
     fn release(&mut self) {
-        if let Some(rec) = self.rec.take() {
-            unsafe { scope_free(rec.cast::<u8>()) };
-        }
+        self.rec = None;
     }
 }
 #[inline]
@@ -45,8 +43,7 @@ pub(crate) fn inline_sec_bytes(secs: &[CSecInput], nsec: usize) -> u64 {
 }
 fn read_sec<'a>(rel: &HostRel, p: PartViewRef<'_>, tag: u16) -> Result<Option<&'a [u8]>, SiftError> {
     let Some(sec) = p.section(tag) else { return Ok(None) };
-    let bytes = sec.read(rel)?.into_raw();
-    Ok(Some(unsafe { &*bytes }))
+    Ok(Some(unsafe { sec.read(rel)?.leak() }))
 }
 fn join_section<'a>(rel: &HostRel, p: PartViewRef<'_>, tag: u16, need: u64) -> Result<&'a [u8], SiftError> {
     let sec = read_sec(rel, p, tag)?;
@@ -100,17 +97,17 @@ fn joined_time_bounds(
     }
     flags
 }
-fn join_tid_hash(
-    rel: &HostRel,
+fn join_tid_hash<'a>(
+    rel: &'a HostRel,
     sources: &[PartViewRef<'_>],
     dir: &[CGranuleDesc],
     nrows: u64,
-    len: &mut u64,
-) -> Result<*mut c_char, SiftError> {
+) -> Result<sift_pg_base::pg::PgSlice<'a, u8>, SiftError> {
     unsafe {
+        let mut len = 0;
         let ng = dir.len() as u32;
         let mut b = <CTidHashBuild as FromZeros>::new_zeroed();
-        sift_pg_base::host_result!(sift_r3_gpw_tid_hash_begin_try(&mut b, nrows, ng, len))?;
+        sift_pg_base::host_result!(sift_r3_gpw_tid_hash_begin_try(&mut b, nrows, ng, &mut len))?;
         let mut tids = Vec::new();
         for &p in sources {
             let pdir = part_granule_dir(rel, p)?;
@@ -120,11 +117,11 @@ fn join_tid_hash(
                 read_tids(rel, p, entries, g as u32, &mut tids)?;
                 sift_pg_base::host_result!(sift_r3_gpw_tid_hash_add_try(&mut b, tids.as_ptr(), gd.nrows))?;
             }
-            scope_free(pdir.cast::<CGranuleDesc>());
         }
         let mut out = ptr::null_mut();
         sift_pg_base::host_result!(sift_r3_gpw_tid_hash_end_try(&mut b, dir.as_ptr(), ng, &mut out))?;
-        Ok(out)
+        sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(out.cast(), len as usize))
+            .ok_or_else(|| SiftError::invariant("missing TID hash"))
     }
 }
 pub(crate) fn sift_r3_parts_joinable(
@@ -174,13 +171,13 @@ pub(crate) fn sift_r3_parts_joinable(
                     let y = read_sec(rel, si, SHARED_SECTIONS[t])?;
                     ok = base[t] == y;
                     if let Some(y) = y {
-                        scope_free(y.as_ptr().cast_mut());
+                        scope_free(y.as_ptr().cast_mut().cast());
                     }
                 }
             }
         }
         for p in base.into_iter().flatten() {
-            scope_free(p.as_ptr().cast_mut());
+            scope_free(p.as_ptr().cast_mut().cast());
         }
         Ok(ok)
     }
@@ -217,7 +214,7 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                 if off < doff + dlen {
                     let in_rec = off - doff;
                     let real = take.min(dlen - in_rec);
-                    let rec = match f.rec {
+                    let rec = match &mut f.rec {
                         Some(rec) => rec,
                         None => {
                             while f.first[f.part_idx + 1] <= f.at as u32 {
@@ -226,11 +223,10 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                             let g = f.at as u32 - f.first[f.part_idx];
                             let (_, rec) = part_read_granule(f.rel, f.src[f.part_idx], g, None)?;
                             f.held_max = f.held_max.max(rec.len() as u64);
-                            f.rec = Some(rec);
-                            rec
+                            f.rec.insert(rec)
                         }
                     };
-                    let bytes = &(&*rec)[in_rec as usize..(in_rec + real) as usize];
+                    let bytes = &rec[in_rec as usize..(in_rec + real) as usize];
                     sift_pg_base::guard::write_slice(out.cast::<u8>(), bytes);
                     sift_pg_base::guard::opt_slice_mut(out.add(real as usize).cast::<u8>(), (take - real) as usize)
                         .fill(0);

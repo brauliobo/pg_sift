@@ -24,7 +24,7 @@ fn find_sec(secs: &[CSecInput], tag: u16) -> Option<CSecInput> {
     None
 }
 /// A part in the current memory context that has only the section of dictionaries `ds`, which it does not own.
-unsafe fn dicts_part(pin: &CPartIn, ds: &CSecInput) -> Result<*mut CSiftPart, SiftError> {
+unsafe fn dicts_part<'a>(pin: &CPartIn, ds: &CSecInput) -> Result<sift_pg_base::pg::PgBox<'a, CSiftPart>, SiftError> {
     let dir = CSecDirEntry { tag: SEC_DICTS, flags: SIFT_SEC_FLAG_INLINE, crc32c: 0, off: 0, len: ds.len };
     let fields = CSiftPartParts {
         hdr: CPartHeaderData { part_gen: pin.part_gen, ncols: pin.ncols, nsec: 1, ..CPartHeaderData::default() },
@@ -97,7 +97,7 @@ pub(crate) fn dyn_part_build_sec_impl(
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(scratch);
         let dicts = dicts_sec.filter(|ds| ds.len > 0);
         let tmp_part = match dicts.map(|ds| dicts_part(pin, &ds)).transpose() {
-            Ok(part) => part.unwrap_or(ptr::null_mut()),
+            Ok(part) => part,
             Err(e) => {
                 drop(_mcxt);
                 pg_mcxt_delete(scratch);
@@ -133,7 +133,11 @@ pub(crate) fn dyn_part_build_sec_impl(
                     dyn_add_granule(
                         rel,
                         &probe,
-                        crate::storage::abi::PartViewRef::from_ptr(tmp_part),
+                        tmp_part
+                            .as_deref()
+                            .map(|part| sift_pg_col::host::types::OpenPart::borrow(part))
+                            .transpose()?
+                            .map(crate::storage::abi::PartViewRef::from),
                         bytes,
                         desc,
                         cx,
@@ -154,6 +158,7 @@ pub(crate) fn dyn_part_build_sec_impl(
             };
             Ok(Some(old.alloc_slice(&wire)?))
         })();
+        drop(tmp_part);
         drop(_mcxt);
         pg_mcxt_delete(scratch);
         let Some(wire) = res? else { return Ok(false) };

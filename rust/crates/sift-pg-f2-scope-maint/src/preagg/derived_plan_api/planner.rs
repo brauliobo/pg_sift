@@ -414,7 +414,7 @@ impl<'a> Planner<'a> {
         };
         let args = SiftLookupPlanPartArgs {
             index,
-            base: ptr::from_ref(base).cast(),
+            base,
             spec: spec.map_or(ptr::null(), ptr::from_ref).cast(),
             source,
             ledger,

@@ -1,6 +1,6 @@
 use super::rowbuf::RowArray;
 use crate::c::sift_host_free;
-use crate::f2::storage::common::{host_alloc_raw, raw_slice, raw_slice_mut};
+use crate::f2::storage::common::{raw_slice, raw_slice_mut};
 use crate::f2::storage::l0::rowbuf::{CRowBuf, RowBufArrays};
 use crate::f2::storage::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT};
 use core::ffi::c_int;
@@ -8,10 +8,14 @@ use core::mem::MaybeUninit;
 use sift_f2_l0::rowbuf_algo::{apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart};
 impl<T: Copy> RowArray<'_, T> {
     unsafe fn reorder(self, n: usize, copy: impl FnOnce(&[T], &mut [T])) {
-        let bytes = self.room.max(1) * core::mem::size_of::<T>();
-        let align = core::mem::align_of::<T>().max(8);
         unsafe {
-            let dst = host_alloc_raw(self.cx, bytes, align, true).cast::<T>();
+            let dst = sift_pg_base::pg::entry::run(core::ptr::null_mut(), || {
+                Ok(sift_pg_base::pg::mem::alloc_typed_in::<T>(
+                    sift_pg_base::pg::mem::context_ptr(self.cx),
+                    self.room.max(1),
+                    true,
+                )?)
+            });
             let old = *self.slot;
             copy(raw_slice(old, n), raw_slice_mut(dst, n));
             if !old.is_null() {

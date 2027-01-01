@@ -1,6 +1,7 @@
 use super::*;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::mem::{alloc_typed_in, context_ptr};
 pub unsafe fn sift_point_dir_open<'a>(
     rel: &'a sift_abi::HostRel,
     part: &'a sift_pg_col::host::types::CSiftPart,
@@ -32,7 +33,8 @@ pub unsafe fn sift_rs_point_dir_open<'a>(
         let mut head = [0u8; HEAD_MAX];
         let to_read = ser.len.min(HEAD_MAX as u64);
         sift_f2d_part_read_sec_bytes_try(rel, reader.part, &*se, 0, &mut head[..to_read as usize])?;
-        let hdr = ptr::read_unaligned(head.as_ptr().cast::<CPointHdr>());
+        let mut hdr = CPointHdr::default();
+        crate::storage::abi::plain::Plain::as_bytes_mut(&mut hdr).copy_from_slice(&head[..size_of::<CPointHdr>()]);
         if hdr.magic != SIFT_POINT_MAGIC {
             return Err(corrupt_err("sift: a point directory has a header that is not one"));
         }
@@ -44,10 +46,7 @@ pub unsafe fn sift_rs_point_dir_open<'a>(
         {
             return Err(corrupt_err("sift: a point directory has a header that is not one"));
         }
-        let pd = pg_alloc(cx, core::mem::size_of::<CPointDir>(), true).cast::<CPointDir>();
-        if pd.is_null() {
-            return Err(oom_err());
-        }
+        let pd = alloc_typed_in::<CPointDir>(context_ptr(cx), 1, true)?;
         let pdr = &mut *pd;
         pdr.sec = ser;
         pdr.hdr = hdr;
@@ -131,15 +130,12 @@ fn key_preds<'a>(
 }
 fn cmp_col_val(a: &CColValue, b: &CColValue, is_str: bool) -> Ordering {
     if is_str {
-        let c = unsafe {
-            sift_f2d_str_cmp(
-                core::ptr::with_exposed_provenance::<c_char>(a.v_bits as usize),
-                a.len,
-                core::ptr::with_exposed_provenance::<c_char>(b.v_bits as usize),
-                b.len,
-            )
-        };
-        c.cmp(&0)
+        fn bytes(value: &CColValue) -> &[u8] {
+            unsafe {
+                crate::guard::opt_slice(core::ptr::with_exposed_provenance(value.v_bits as usize), value.len as usize)
+            }
+        }
+        sift_f2d_str_cmp(bytes(a), bytes(b))
     } else {
         a.i64_val().cmp(&b.i64_val())
     }
@@ -265,19 +261,12 @@ pub unsafe fn sift_point_dir_cands(
             }
             refs_vec.sort_unstable();
             refs_vec.dedup();
-            let vals_buf =
-                pg_alloc(cx, vals_vec.len().max(1) * core::mem::size_of::<CColValue>(), false).cast::<CColValue>();
-            if vals_buf.is_null() {
-                return Err(oom_err());
-            }
+            let vals_buf = alloc_typed_in::<CColValue>(context_ptr(cx), vals_vec.len().max(1), false)?;
             sift_pg_base::guard::write_slice(vals_buf, vals_vec.as_ref());
             let ref_buf = if refs_vec.is_empty() {
                 ptr::null_mut()
             } else {
-                let buf = pg_alloc(cx, refs_vec.len() * 4, false).cast::<u32>();
-                if buf.is_null() {
-                    return Err(oom_err());
-                }
+                let buf = alloc_typed_in::<u32>(context_ptr(cx), refs_vec.len(), false)?;
                 sift_pg_base::guard::write_slice(buf, refs_vec.as_ref());
                 buf
             };

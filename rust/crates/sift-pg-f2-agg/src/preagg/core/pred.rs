@@ -32,6 +32,7 @@ use sift_f2_agg::preagg_pred::{zone_all_float, zone_all_int};
 use sift_host::SiftError;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 pub(super) use sift_pg_base::abi::consts::{BTEQUAL_STRAT, COL_STRAT_NE};
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone};
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
@@ -100,8 +101,8 @@ unsafe fn compare_qual(op: &CPgNodeView, q: &mut CSiftPreaggQual) -> Result<bool
         if pg_list_len(op.args.cast::<sift_abi::PgList>().as_ref()) != 2 {
             return Ok(false);
         }
-        let a0 = pg_list_nth(op.args.cast::<sift_abi::PgList>().as_ref(), 0);
-        let a1 = pg_list_nth(op.args.cast::<sift_abi::PgList>().as_ref(), 1);
+        let a0 = pg_list_nth(op.args.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
+        let a1 = pg_list_nth(op.args.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
         let mut opno = op.opno;
         let (v, attno, is_jint, knode) = if let Some((v, a, j)) = qual_var(a0.cast::<sift_abi::PgNode>().as_ref()) {
             (v, a, j, a1)
@@ -144,13 +145,13 @@ pub(super) unsafe fn in_list_qual(sa: &CPgNodeView, q: &mut CSiftPreaggQual) -> 
         if pg_list_len(sa.args.cast::<sift_abi::PgList>().as_ref()) != 2 {
             return Ok(false);
         }
-        let Some((v, attno, is_jint)) =
-            qual_var(pg_list_nth(sa.args.cast::<sift_abi::PgList>().as_ref(), 0).cast::<sift_abi::PgNode>().as_ref())
-        else {
+        let Some((v, attno, is_jint)) = qual_var(
+            pg_list_nth(sa.args.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr().cast::<sift_abi::PgNode>().as_ref(),
+        ) else {
             return Ok(false);
         };
         let kv = node_view(
-            pg_list_nth(sa.args.cast::<sift_abi::PgList>().as_ref(), 1).cast::<sift_abi::PgNode>().as_ref(),
+            pg_list_nth(sa.args.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr().cast::<sift_abi::PgNode>().as_ref(),
             false,
         );
         if kv.kind != 6 || kv.flag {
@@ -308,7 +309,7 @@ pub(crate) unsafe fn sift_agg_preagg_qual_col(
             let col = qr.pred.col;
             return Ok(if col >= 0 && col < ncols { col } else { -1 });
         }
-        let attno = pp_rel_attno(or.rel(), qr.attno)?;
+        let attno = pp_rel_attno(or.record().rel, qr.attno)?;
         if attno < 0 {
             return Ok(-1);
         }
@@ -527,7 +528,7 @@ pub(crate) unsafe fn sift_agg_preagg_cell_passes(
             let dim = *pbr.pred_dim.add(k);
             if dim >= 0
                 && !or.is_decided(k)
-                && !sift_agg_preagg_dim_passes(cd, &pbr.dict, grp, dim, &or.preds()[k], or.pred_set(k).as_mut())?
+                && !sift_agg_preagg_dim_passes(cd, &pbr.dict, grp, dim, &or.preds()[k], or.pred_set(k))?
             {
                 return Ok(false);
             }

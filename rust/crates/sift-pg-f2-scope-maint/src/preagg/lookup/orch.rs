@@ -17,11 +17,11 @@ use crate::f2::preagg::pdl::lookup_ddl::{
     sift_list_lookup_option, sift_list_lookup_resolve, sift_list_lookup_resolved_close, sift_list_lookup_source,
 };
 use crate::f2::preagg::pdl::preagg::sift_preagg_verdict;
-use crate::host::{
-    host_alloc_bytes, sift_conn_has, sift_mem_budget_bytes, sift_part_section, sift_rs_deps_base_zones_pruned,
-    sift_rs_dirty_view_insert, sift_rs_dirty_view_probe,
-};
 use crate::host::{sift_col_meta_upgrade_minor, sift_part_read_section_bytes};
+use crate::host::{
+    sift_conn_has, sift_mem_budget_bytes, sift_part_section, sift_rs_deps_base_zones_pruned, sift_rs_dirty_view_insert,
+    sift_rs_dirty_view_probe,
+};
 use crate::preagg::api::abi::{CColSchema, CDerivedBase, CListLookupSource, CPart, CPreaggIndexSpec};
 use crate::preagg::derived::abi::SiftConnStamp;
 use crate::preagg::lookup::deps::{SiftDerivedListPart, SiftLookupDirtyView};
@@ -33,7 +33,9 @@ use core::ptr;
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::SiftPartDictC;
 use sift_pg_sys::pg::UnlockRelationOid;
@@ -194,7 +196,7 @@ pub(crate) unsafe fn sift_deps_base_part_pruned(
         if zs.is_null() || ng == 0 || (*zs).len != u64::from((*base_part).hdr().ncols) * u64::from(ng) * 24 {
             return false;
         }
-        let zones = host_alloc_bytes((ng as usize) * 24, false);
+        let zones = callback_result(alloc_typed::<u8>((ng as usize) * 24, false));
         sift_part_read_section_bytes(
             base_rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()),
             base_part.cast(),
@@ -314,18 +316,10 @@ pub unsafe fn sift_derived_list_dirty_view(
         ];
         let kind = if !c_ref.validation.is_null() { SIFT_BUDGET_WORK_MEM } else { SIFT_BUDGET_MAINT_MEM };
         let budget = (sift_mem_budget_bytes(kind, 1, 1) / 8).max(128 * 1024).min(8 * 1024 * 1024);
-        let (mut found_p, mut need_reset) = (ptr::null_mut(), false);
-        pg_global::result(|| {
-            sift_rs_dirty_view_probe(
-                &mut *c_ref.rs_cache.cast(),
-                &*ptr::from_ref(&dkey).cast(),
-                budget,
-                &mut found_p,
-                &mut need_reset,
-            )
-        });
-        if !found_p.is_null() {
-            return found_p.cast();
+        let (found, need_reset) =
+            sift_rs_dirty_view_probe(&mut *c_ref.rs_cache.cast(), &*ptr::from_ref(&dkey).cast(), budget);
+        if let Some(view) = found {
+            return view.as_ptr().cast();
         }
         if !sift_host_lookup_validation_room(c.cast(), SIFT_MEM_MAX_BLOCK as usize) {
             return ptr::null();
@@ -348,9 +342,7 @@ pub unsafe fn sift_derived_list_dirty_view(
         drop(_mcxt);
         let ebytes = size_of::<CLookupDirtyView>()
             + (((*entry).entity_ids.n + (*entry).map_hashes.n) as usize) * size_of::<i64>();
-        pg_global::result(|| {
-            sift_rs_dirty_view_insert(&mut *c_ref.rs_cache.cast(), &*ptr::from_ref(&dkey).cast(), entry.cast(), ebytes)
-        });
+        pg_global::result(|| sift_rs_dirty_view_insert(&mut *c_ref.rs_cache.cast(), &*entry.cast(), ebytes));
         entry.cast()
     }
 }

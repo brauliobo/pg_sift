@@ -1,5 +1,5 @@
 use crate::abi::consts::{SEC_TID_HASH, SEC_TID_INDEX};
-use crate::f2::manifest::mf::rt_parts::read_parts_bounded_inner;
+use crate::f2::manifest::mf::rt_parts::read_parts_vec;
 use crate::f2::manifest::mf::rt_read::read_range_guarded;
 use crate::f2::storage::abi::base::{CGranuleDesc, pg_free};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartitionEntry};
@@ -225,19 +225,11 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
         }
         // use_probe holds whenever there is no callback, so one of the two dirty sets exists.
         let dirty_vm =
-            if !cb.function.is_null() { vm_ptr } else { env.probe.as_ref().map_or(ptr::null(), |p| p.vm_ptr_const()) }
+            if !cb.function.is_null() { vm_ptr } else { env.probe.as_ref().map_or(ptr::null_mut(), |p| p.vm_ptr) }
                 .cast::<CVmDirtySet>()
                 .as_ref()
                 .ok_or_else(|| SiftError::invariant("missing vacuum dirty set"))?;
-        let mr = read_range_guarded(
-            rel,
-            ptr::null(),
-            ptr::null(),
-            false,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-        )?;
+        let mr = read_range_guarded(rel, None, None, false, false)?.0;
         let mut scanned = 0u64;
         let nents = mr.n.max(0) as usize;
         for i in 0..nents {
@@ -292,10 +284,10 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                 }
                 stats.add_live(n as f64);
             }
-            let mut np: c_int = 0;
-            let parts = read_parts_bounded_inner(rel, e.cast(), &mut np, ptr::null_mut(), ptr::null_mut())?;
-            for p_idx in 0..(np.max(0) as usize) {
-                let d = parts.add(p_idx).cast::<CSiftPartDesc>();
+            let parts = read_parts_vec(rel, &*e.cast(), None, None, None, None)?
+                .ok_or_else(|| sift_host::SiftError::invariant("incomplete unbounded part list"))?;
+            for part in &parts {
+                let d = ptr::from_ref(part).cast::<CSiftPartDesc>();
                 let _part_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(part_cx);
                 let live = wr_offer_part_rs(
                     rel,
@@ -390,8 +382,8 @@ unsafe fn wr_offer_part_rs(
                 let masks_out = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                     f2e_vac_sparse(
                         rel.as_ptr(),
-                        crate::host::input_ptr(e),
-                        crate::host::input_ptr(d),
+                        core::ptr::from_ref(e).cast_mut().cast(),
+                        core::ptr::from_ref(d).cast_mut().cast(),
                         rm,
                         sparse_tids,
                         sparse_ntids,
@@ -434,14 +426,14 @@ unsafe fn wr_offer_part_rs(
                 &*core::ptr::from_ref(d).cast(),
                 sift_pg_base::guard::opt_slice(dir, (*part).hdr().ngranules as usize),
             )?;
-            masks = m_raw.cast();
+            masks = m_raw.into_raw().cast();
         }
         let mut used_out = false;
         let probes = sift_pg_base::guard::host_out(0, |output, eb| {
             f2e_vac_hash(
                 rel.as_ptr(),
                 part,
-                crate::host::input_ptr(d),
+                core::ptr::from_ref(d).cast_mut().cast(),
                 dir.cast(),
                 masks,
                 rm,
@@ -514,7 +506,7 @@ unsafe fn wr_offer_part_rs(
             sift_f2s3_vac_stat_bump_rs(4, u64::from(run.count));
             let (gen_v, mut tids_kept) = ((*d).part_gen, Vec::new());
             let io_mode = if dead.use_probe { 0 } else { 2 }; // SIFT_IOS_FULL_SEQ : SIFT_IOS_MAINT_SEQ
-            let open = crate::f2::storage::part::base::api::open_part(part)?;
+            let open = sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?;
             let entries = sift_pg_base::guard::opt_slice(dir.cast_const().cast(), open.ngranules() as usize);
             let granules = run.g0..run.g0 + run.count;
             crate::f2::storage::granule::part::read_tids::visit_tids(

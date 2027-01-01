@@ -488,7 +488,7 @@ pub(crate) unsafe fn map_dim_init_rs(mr: &mut CMapPreagg<'_>) -> Result<bool, si
         } else if !u.host().is_null() {
             let mut first_dummy = ptr::null();
             let schema = sift_pg_map_host_schema(u.host().cast(), u.table(), false, &mut first_dummy)?;
-            if let Some(schema) = ColSchemaRef::from_ptr(schema)
+            if let Some(schema) = schema.as_ref().map(ColSchemaRef::from_ref)
                 && map_select_in_pred_rs(mr, schema.cols()) >= 0
             {
                 let p = &*u.preds().as_ptr().add(mr.dim_ctx.mem_in_pred as usize);

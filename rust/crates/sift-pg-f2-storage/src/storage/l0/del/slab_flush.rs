@@ -2,7 +2,7 @@ use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::{
     SIFT_DEL_SLAB_BUSY, SIFT_H_COMMITTED_OLD, SIFT_SLAB_ABSENT, SIFT_SLAB_DUE, SIFT_SLAB_WAITING,
 };
-use crate::f2::storage::l0::del::pend::{CPendDelIndex, sift_pdel_idx_free, sift_r3_pdel_idx_build};
+use crate::f2::storage::l0::del::pend::{PendingIndex, sift_r3_pdel_idx_build};
 use crate::f2::storage::l0::del::pg::{sift_r3_del_grace_visit, sift_r3_del_note_flushes_try};
 use crate::f2::storage::l0::del::route_slab::sift_l0_grace_due;
 use crate::f2::storage::l0::del::{
@@ -13,7 +13,7 @@ use crate::f2::storage::l0::ops::pg::href::href_rows;
 use crate::f2::storage::l0::ops::shard_dir::walk::{SlabKind, SlabPage, SlabRefs, slab_heads};
 use crate::f2::storage::l0::ops::slab::{slab_entry_tids, slab_publish};
 use core::ffi::c_int;
-use core::ptr;
+
 use sift_abi::HostRel;
 use sift_f2_l0::del_route::del_slab_hits;
 use sift_f2_l0::pend_del::{PendDelRec, SIFT_PD_TID_MASK};
@@ -21,19 +21,11 @@ use sift_f2_l0::wire::{INVALID_BLOCK_NO, INVALID_FULL_XID, xid_is_normal};
 use sift_host::SiftError;
 use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_table::rows::new_rows;
-struct PdelIdxGuard(*mut CPendDelIndex);
-impl Drop for PdelIdxGuard {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { sift_pdel_idx_free(core::ptr::NonNull::new(self.0)) };
-        }
-    }
-}
 fn build_settled_deletes(
     recs: &[CPendDelRec],
     hit: &[bool],
     settled: &mut [bool],
-) -> Result<(PdelIdxGuard, c_int), SiftError> {
+) -> Result<(Option<PendingIndex>, c_int), SiftError> {
     unsafe {
         let mut hc = CXidHorizonCacheBuf([0u8; 528]);
         sift_r3_dv_horizon_init_try(&mut hc, INVALID_FULL_XID)?;
@@ -49,8 +41,7 @@ fn build_settled_deletes(
             }
         }
         let nsettled = tids.len() as i32;
-        let px =
-            if nsettled > 0 { PdelIdxGuard(sift_r3_pdel_idx_build(&tids)?) } else { PdelIdxGuard(ptr::null_mut()) };
+        let px = (nsettled > 0).then(|| sift_r3_pdel_idx_build(&tids)).transpose()?;
         Ok((px, nsettled))
     }
 }
@@ -88,7 +79,15 @@ pub(crate) unsafe fn del_slab_flush_impl(
         let mut settled = vec![false; nu];
         let (px_guard, nsettled) = build_settled_deletes(recs, &hit, &mut settled)?;
         let mut rows = new_rows(spec)?;
-        let (gone, _) = href_rows(rel, spec, None, px_guard.0.as_ref(), &mut slab.refs, None, Some(&mut rows))?;
+        let (gone, _) = href_rows(
+            rel,
+            spec,
+            None,
+            px_guard.as_ref().map(PendingIndex::index),
+            &mut slab.refs,
+            None,
+            Some(&mut rows),
+        )?;
         slab_publish(rel, part_id, key_lo, spec, &mut rows, gone, &slab.pages, None)?;
         for i in 0..nu {
             done[i] |= settled[i];

@@ -81,9 +81,12 @@ fn stream_slot_of(stream_id: u32) -> usize {
     if stream_id == SIFT_WIDE_STREAM_HDR { 0 } else { stream_id as usize + 1 }
 }
 /// Memory for `len` records in `cx`, or in the current context.
-fn alloc_records<T: Plain>(cx: Option<&HostMemCtx>, len: usize) -> Result<*mut [T], SiftError> {
+fn alloc_records<T: Plain>(cx: Option<&HostMemCtx>, len: usize) -> Result<sift_pg_base::pg::PgSlice<'_, T>, SiftError> {
     let bytes = alloc_bytes(cx, len * size_of::<T>())?;
-    Ok(core::ptr::slice_from_raw_parts_mut(bytes.cast::<T>(), len))
+    unsafe {
+        sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(bytes.into_raw().cast::<T>(), len))
+    }
+    .ok_or_else(crate::storage::common::oom_err)
 }
 fn stream_dir<'a>(
     rel: &HostRel,
@@ -111,9 +114,9 @@ fn stream_dir<'a>(
     if hsz + dir_bytes > loc.phys_len || (hdr.nblocks as u64) * (wp.meta.block_size as u64) < hdr.raw_bytes {
         return Err(corrupt_err(format!("Wide stream {stream_id} block directory invalid.")));
     }
-    let blocks = alloc_records::<CWideBlockDesc>(Some(part.context()), hdr.nblocks as usize)?;
+    let mut blocks = alloc_records::<CWideBlockDesc>(Some(part.context()), hdr.nblocks as usize)?;
     // SAFETY: the memory was just allocated and nothing else names it.
-    let block_bytes = records_as_bytes_mut(unsafe { &mut *blocks });
+    let block_bytes = records_as_bytes_mut(&mut blocks);
     part.read_phys(rel, loc.phys_off + hsz, block_bytes)?;
     let checked = CWideStreamHdr { crc32c: 0, ..hdr };
     let mut crc = Crc32cHasher::new();
@@ -125,7 +128,7 @@ fn stream_dir<'a>(
         return Err(corrupt_err(format!("Wide stream {stream_id} header checksum mismatch.")));
     }
     sift_r3_wide_note_stream();
-    Ok(cell.get_or_init(|| WideStreamDir { hdr, blocks: NonNull::new(blocks.cast()).unwrap_or(NonNull::dangling()) }))
+    Ok(cell.get_or_init(|| WideStreamDir { hdr, blocks: NonNull::from(blocks.leak()).cast() }))
 }
 pub(crate) struct WideBlockLoadCtx<'a> {
     rel: &'a HostRel,

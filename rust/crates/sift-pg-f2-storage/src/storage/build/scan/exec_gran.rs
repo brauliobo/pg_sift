@@ -17,7 +17,7 @@ use crate::f2::storage::build::scan::types::{
 };
 use crate::f2::storage::build::scan::{cur_mcxt, scan_part_preds_impl, sift_f2_bound_excludes};
 use crate::f2::storage::col_delta::srv_scan::{
-    CSiftCdiMapSlot, sift_cdi_map_granule, sift_cdi_part_patches, sift_cdi_pin_exceptions,
+    CSiftCdiMapSlot, sift_cdi_map_exceptions, sift_cdi_map_granule, sift_cdi_pin_exceptions,
 };
 use crate::f2::storage::col_delta::{check_interrupts, run_pg, run_pg_out};
 use crate::f2::storage::cube::scope::sift_scope_router_wants;
@@ -187,7 +187,11 @@ unsafe fn granule_ruled_out(
             entry.is_some_and(|te| (crate::host::bindings().agg.sift_f2_scan_bridge_granule_miss)(s, remapped, te));
         let router_miss = !bridge_miss
             && !info.router.is_null()
-            && !sift_scope_router_wants(info.router.cast(), part.hdr().part_gen, g);
+            && !sift_scope_router_wants(
+                info.router.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                part.hdr().part_gen,
+                g,
+            );
         if bridge_miss || router_miss {
             if router_miss {
                 sift_scan_pg_gran_stat(s, GSTAT_PRUNED_ROUTER, 1);
@@ -619,11 +623,13 @@ pub(crate) unsafe fn part_open_slot_impl(
         let patched = tv.is_some_and(|t| t.has_col_delta);
         cx.pin = pin;
         {
-            let (exc, cd_map) =
-                sift_cdi_pin_exceptions(s, slot, rel, schema, e, tv, ver, pin, snap, only_g, &mut cx.pp.nexc);
-            cx.pp.exc = exc;
-            cx.pp.cd_map = cd_map.cast();
-            cx.pp.patch = sift_cdi_part_patches(s, cd_map.as_ref(), schema, &mut cx.pp.npatch);
+            let (exc, cd_map) = sift_cdi_pin_exceptions(s, slot, rel, schema, e, tv, ver, pin, snap, only_g)?;
+            let patch = sift_cdi_map_exceptions(s, cd_map, schema, &[])?;
+            cx.pp.exc = if exc.is_empty() { ptr::null() } else { exc.as_ptr() };
+            cx.pp.nexc = exc.len() as i32;
+            cx.pp.cd_map = cd_map.map_or(ptr::null(), |m| core::ptr::from_ref(m).cast());
+            cx.pp.patch = if patch.is_empty() { ptr::null() } else { patch.as_ptr() };
+            cx.pp.npatch = patch.len() as i32;
         }
         let exc_sl = sift_pg_base::guard::opt_slice(cx.pp.exc, cx.pp.nexc.max(0) as usize);
         let part_ref = &*pin.part_ptr();

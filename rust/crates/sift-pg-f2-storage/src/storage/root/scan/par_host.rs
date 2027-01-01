@@ -91,7 +91,7 @@ fn par_emit_rs(s: &mut CPlanStream, page: &CSiftParPlan) -> Result<(), SiftError
         let res = (|| {
             let alloc = sift_f2s3_tail_mcxt_bytes(s.cx, true);
             par_charge_rs(s, alloc)?;
-            host_result!(f2e_stream_emit(s.emit.cast_mut(), s.arg, crate::host::input_ptr(ptr::from_ref(page))))
+            host_result!(f2e_stream_emit(s.emit.cast_mut(), s.arg, ptr::from_ref(page).cast_mut().cast()))
         })();
         drop(_mcxt);
         res
@@ -210,14 +210,14 @@ where
             }
             let mut tv = CSiftPartTailView::none(false);
             part_tail_read_captured_inner(rel, e, ver, &mut tv)?;
-            f2e_stream_note(crate::host::input_ptr(&raw const tv), match_cb.is_some());
+            f2e_stream_note((&raw const tv).cast_mut().cast(), match_cb.is_some());
             stream.cd_view_off = 0;
             if tv.has_col_delta && (tv.col_delta.flags & SIFT_CDLA_INDEXED_DIR) != 0 {
                 let mut data_out = ptr::null_mut();
                 let mut clen = 0;
                 host_result!(f2e_stream_delta(
                     rel.as_ptr(),
-                    crate::host::input_ptr(&raw const tv),
+                    (&raw const tv).cast_mut().cast(),
                     e.part_id as u32,
                     ver,
                     &mut data_out,
@@ -293,10 +293,10 @@ pub(super) unsafe fn par_stream_parts_rs(
                     visit.function.cast_mut(),
                     visit.argument,
                     ptr::from_mut(stream).cast(),
-                    crate::host::input_ptr(ptr::from_ref(e)),
-                    crate::host::input_ptr(ptr::from_ref(tv)),
+                    ptr::from_ref(e).cast_mut().cast(),
+                    ptr::from_ref(tv).cast_mut().cast(),
                     ver,
-                    d.map_or(ptr::null_mut(), |x| crate::host::input_ptr(ptr::from_ref(x)))
+                    d.map_or(ptr::null_mut(), |x| ptr::from_ref(x).cast_mut().cast())
                 ))
             },
         )
@@ -367,7 +367,7 @@ impl ParPlanAcc {
     unsafe fn add(&mut self, r: &CSiftParPartRef) -> Result<(), SiftError> {
         if !self.stream.is_null() {
             let page = CSiftParPlan {
-                refs: crate::host::input_ptr(ptr::from_ref(r)),
+                refs: ptr::from_ref(r).cast_mut().cast(),
                 ref_bytes: size_of::<CSiftParPartRef>(),
                 nrefs: 1,
                 _pad0: 0,
@@ -385,7 +385,15 @@ impl ParPlanAcc {
     unsafe fn add_span(&mut self, r: &mut CSiftParPartRef, mut first: u32, end: u32) -> Result<(), SiftError> {
         unsafe {
             while end > first {
-                if !self.router.is_null() && !{ sift_scope_router_wants(self.router.cast(), r.desc.part_gen, first) } {
+                if !self.router.is_null()
+                    && !{
+                        sift_scope_router_wants(
+                            self.router.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                            r.desc.part_gen,
+                            first,
+                        )
+                    }
+                {
                     first += 1;
                     continue;
                 }
@@ -395,7 +403,13 @@ impl ParPlanAcc {
                     first
                         + 1
                         + ((first + 1)..end)
-                            .take_while(|&g| sift_scope_router_wants(self.router.cast(), r.desc.part_gen, g))
+                            .take_while(|&g| {
+                                sift_scope_router_wants(
+                                    self.router.cast::<crate::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                                    r.desc.part_gen,
+                                    g,
+                                )
+                            })
                             .count() as u32
                 };
                 r.g_base = first;
@@ -425,7 +439,7 @@ impl ParPlanAcc {
                     let mut offset_out = 0;
                     host_result!(f2e_parallel_append(
                         self.shared_si,
-                        crate::host::input_ptr(ptr::from_ref(tv)),
+                        ptr::from_ref(tv).cast_mut().cast(),
                         &mut offset_out
                     ))?;
                     self.last_cd_off = offset_out;
@@ -458,7 +472,7 @@ impl ParPlanAcc {
                 rel.as_ptr(),
                 self.scan_s.cast(),
                 self.f.cast_mut(),
-                crate::host::input_ptr(ptr::from_ref(desc)),
+                ptr::from_ref(desc).cast_mut().cast(),
                 e.part_id as u32,
                 &mut count_out,
                 &mut items_out
@@ -608,9 +622,9 @@ pub(super) unsafe fn par_plan_stream_rs(
                     f2e_parallel_wanted(
                         irel.cast(),
                         scan_s.cast(),
-                        crate::host::input_ptr(ptr::from_ref(e)),
-                        crate::host::input_ptr(ptr::from_ref(tv)),
-                        d.map_or(ptr::null_mut(), |desc| crate::host::input_ptr(ptr::from_ref(desc))),
+                        ptr::from_ref(e).cast_mut().cast(),
+                        ptr::from_ref(tv).cast_mut().cast(),
+                        d.map_or(ptr::null_mut(), |desc| ptr::from_ref(desc).cast_mut().cast()),
                         output,
                         eb,
                     )

@@ -213,7 +213,14 @@ pub(crate) unsafe fn map_ensure_part_exc(
         }
         let mut len = 0u64;
         let exc = crate::common::call_eb(|eb| {
-            sift_f2e_pg_read_sec_in_cx(o.rel(), o.part().cast(), SEC_VARIANT_EXC, mr.pcx.cast(), &mut len, eb)
+            sift_f2e_pg_read_sec_in_cx(
+                o.record().rel,
+                o.record().part.cast(),
+                SEC_VARIANT_EXC,
+                mr.pcx.cast(),
+                &mut len,
+                eb,
+            )
         })?;
         mr.part_preds.exc = exc;
         mr.part_preds.nexc =

@@ -362,7 +362,7 @@ fn soa_eval_chunk_mask(
             if d < 0 || dec {
                 continue;
             }
-            let psk = o.pred_set(k).as_mut();
+            let psk = o.pred_set(k);
             soa_eval_dim_pred(cd, &fv.dict, soa, base, chunk, d as usize, &o.preds()[k], psk, &mut pred_bits)?;
             let mut any = 0u64;
             for w in 0..nwords {

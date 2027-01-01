@@ -166,7 +166,7 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
     key_count_out: &mut u32,
 ) -> bool {
     unsafe {
-        let Some(pool) = obj.reader::<SiftScopePoolC>() else {
+        let Some(pool) = obj.reader::<SiftScopePoolC>().map(core::cell::UnsafeCell::get) else {
             return false;
         };
         let refs = sift_pg_base::guard::opt_slice((*pool).refs, (*pool).nrefs as usize);

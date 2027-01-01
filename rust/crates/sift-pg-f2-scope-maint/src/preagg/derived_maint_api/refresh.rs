@@ -10,6 +10,9 @@ pub(crate) use crate::host::{
     sift_fsm_reclaim_maintenance, sift_maint_step_active, sift_maint_step_cap_yield, sift_maint_step_lock_waiter,
 };
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRefOpt;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 #[inline]
 pub(crate) fn sift_maint_stage(phase: c_int, done: u64, total: u64) {
     crate::host::sift_maint_stage(phase as _, done, total)
@@ -44,13 +47,11 @@ pub(super) use crate::f2::preagg::derived_run::{
     sift_host_derived_vac_pace_pay,
 };
 pub(super) use crate::f2::preagg::lookup::orch::sift_derived_list_view_end;
-use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::{
     SiftDerivedBuild, SiftDerivedLedger, SiftDerivedResumeCursor, SiftDerivedSourcePart,
 };
 use crate::preagg::derived::epochs::SiftDerivedEpoch;
 use crate::preagg::derived::ledger::ledger_facts;
-use crate::shared::LookupView;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -243,8 +244,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
             let records = crate::pg_result_val(Some(index), || RecordSpool::begin((build_ref.budget / 8) as usize));
             build_ref.ledger.output = SiftDerivedOutput { records: Some(records), open: true, ..Default::default() };
             build_ref.checked_missing_prev = true;
-            build_ref.settled =
-                host_alloc_bytes((n.max(1) as usize) * size_of::<SiftDerivedEpoch>(), false).cast::<SiftDerivedEpoch>();
+            build_ref.settled = callback_result(alloc_typed::<SiftDerivedEpoch>(n.max(1) as usize, false));
             let part_cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), c"sift derived base part".as_ptr());
             let mut sources = SourceRefresh {
                 previous,
@@ -375,7 +375,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
         sift_pg_base::guard::free_opt(parts);
         let build_ref = &mut *build;
         if step.busy {
-            sift_derived_list_view_end(LookupView::raw(build_ref.lookup_view.take()));
+            sift_derived_list_view_end(build_ref.lookup_view.take().map(|v| v.handle).as_ptr());
             return SIFT_MSTEP_BUSY;
         }
         if info.is_null() {
@@ -409,7 +409,7 @@ pub(super) unsafe fn build_parts_cb<'a>(
             build_ref.ledger.certified_lookup = stamps;
             build_ref.ledger.lookup_certified = true;
         }
-        sift_derived_list_view_end(LookupView::raw(lookup));
+        sift_derived_list_view_end(lookup.map(|v| v.handle).as_ptr());
         #[cfg(feature = "testing")]
         if !info.is_null() {
             crate::host::sift_f2_build_set_derived_parts(n, (*build).guard.part_count());

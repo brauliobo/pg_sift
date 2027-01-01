@@ -236,7 +236,7 @@ pub unsafe fn pending_index_head_res<'a>(
     snap: &sift_abi::HostSnap,
 ) -> Result<Option<sift_pg_base::pg::borrow::PgRef<'a, CSiftPendDelIndex>>, SiftError> {
     unsafe {
-        let staged = sift_stage_peek(rel).as_ref().map_or(&[][..], |stage| &stage.dels[..]);
+        let staged = sift_stage_peek(rel).map_or(&[][..], |stage| &stage.dels[..]);
         let stype = snap_type_of(snap);
         if (head == INVALID_BLOCK_NUMBER && staged.is_empty()) || stype == SNAPSHOT_ANY {
             return Ok(None);

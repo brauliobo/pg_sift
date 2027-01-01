@@ -211,7 +211,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool
         if (sec_flags & SIFT_PART_DESC_AGG_TOTALS) == 0 {
             return Ok(false);
         }
-        let (part_ncols, ng) = crate::abi_readers::part_hdr_dims(&*or.part().cast());
+        let (part_ncols, ng) = crate::abi_readers::part_hdr_dims(&*or.record().part.cast());
         if ng == 0 {
             return Ok(false);
         }
@@ -219,8 +219,10 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool
         let cx = t.pcx;
         let read_section = |tag| {
             let mut len = 0u64;
-            crate::common::call_eb(|eb| sift_f2e_pg_read_sec_in_cx(or.rel(), or.part().cast(), tag, cx, &mut len, eb))
-                .map(|section| (section, len))
+            crate::common::call_eb(|eb| {
+                sift_f2e_pg_read_sec_in_cx(or.record().rel, or.record().part.cast(), tag, cx, &mut len, eb)
+            })
+            .map(|section| (section, len))
         };
         let (sec, sec_len_v) = read_section(SEC_AGG_TOTALS)?;
         let sec_bytes = sift_pg_base::guard::opt_slice(sec.cast::<u8>(), sec_len_v as usize);
@@ -232,7 +234,7 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool
         };
         let nl = t.nleaf.max(0) as usize;
         let zs = if nl > 0 {
-            sift_pg_f2_storage::storage::part::base::api::sift_part_section(or.part(), SEC_ZONES)
+            sift_pg_f2_storage::storage::part::base::api::sift_part_section(or.record().part, SEC_ZONES)
         } else {
             ptr::null()
         };
@@ -287,7 +289,15 @@ unsafe fn bind_part(t: &mut SiftAggTotals, or: &GranuleOffer<'_>) -> Result<bool
             })?
             .cast::<SiftZone>();
             if !crate::common::call_eb(|eb| {
-                sift_f2e_pg_part_read_sec(or.rel(), or.part().cast(), zs.cast(), zoff, zlen, zbuf.cast(), eb)
+                sift_f2e_pg_part_read_sec(
+                    or.record().rel,
+                    or.record().part.cast(),
+                    zs.cast(),
+                    zoff,
+                    zlen,
+                    zbuf.cast(),
+                    eb,
+                )
             })? {
                 return Ok(false);
             }
@@ -348,7 +358,7 @@ pub unsafe fn sift_agg_totals_try_granule(t: *mut SiftAggTotals, o: &GranuleOffe
         let visible = if or.vis() == SIFT_GVIS_HEAP as u32 {
             !tr.vet.is_null()
                 && !tr.vis.is_null()
-                && sift_agg_preagg_rows_known(tr.vet.cast(), tr.vis.cast(), o.as_ptr())
+                && sift_agg_preagg_rows_known(tr.vet.cast(), tr.vis.cast(), core::ptr::from_ref(o.record()))
         } else {
             or.vis() == SIFT_GVIS_SETTLED
         };

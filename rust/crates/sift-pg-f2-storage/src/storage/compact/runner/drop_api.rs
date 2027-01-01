@@ -215,12 +215,7 @@ pub unsafe fn sift_f2_drop_parts_before_rs(
                 } else {
                     let _change = PartLock::Change.of(&*rel, (*listed).part_id).hold(LockMode::EXCLUSIVE)?;
                     let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
-                    if sift_manifest_find_entry(
-                        rel,
-                        (*listed).part_id,
-                        (*listed).key_lo.as_ptr(),
-                        (&raw mut entry).cast(),
-                    ) {
+                    if sift_manifest_find_entry(rel, (*listed).part_id, Some(&(*listed).key_lo), &mut entry) {
                         commit_partition(rel, store, slot, cutoff, horizon, &mut res, &entry)?;
                     }
                 }

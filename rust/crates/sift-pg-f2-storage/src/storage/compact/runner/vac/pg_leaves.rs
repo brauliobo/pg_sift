@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
             let mut name_ptr = col;
             if name_ptr.is_null() {
                 let mut ttl = CSiftTtlPolicy::default();
-                let ttl_p = &raw mut ttl;
+                let ttl_p = &mut ttl;
                 let has_ttl = pg_try(move || crate::f2::storage::tier::policy::sift_ttl_policy_of(&*rel, ttl_p))?;
                 if has_ttl {
                     name_ptr = ttl.col;
@@ -155,7 +155,11 @@ pub unsafe extern "C" fn sift_rs_drop_parts_before(
             let mut clock: i64 = 0;
             let mut horizon: u64 = 0;
             let slot = pg_try(move || {
-                crate::f2::storage::tier::policy::sift_tier_time_slot(rel.as_ref(), store, resolved_name)
+                crate::f2::storage::tier::policy::sift_tier_time_slot(
+                    rel.as_ref(),
+                    store.as_ref(),
+                    sift_pg_base::guard::opt_cstr_bytes(resolved_name),
+                )
             })?;
             let cname =
                 if resolved_name.is_null() { "" } else { { CStr::from_ptr(resolved_name) }.to_str().unwrap_or("") };

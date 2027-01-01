@@ -85,12 +85,10 @@ pub fn sift_scope_plan_synopsis_decode(
         let mut hdr = SiftScopePlanSynopsisHdr::default();
         let tail_len = tail.len();
         let hdr_ok = crate::host::sift_col_meta_tail_check_hdr(
-            ptr::from_ref(meta).cast(),
+            meta,
             sift_f2_scope_store::store_syn_rt_records::SIFT_F25_SCOPE_SYNOPSIS,
-            tail.as_ptr().cast(),
-            tail_len,
-            size_of::<SiftScopePlanSynopsisHdr>(),
-            ptr::from_mut(&mut hdr).cast(),
+            tail,
+            &mut hdr,
         );
         if !hdr_ok
             || hdr.magic != SIFT_SCOPE_SYNOPSIS_MAGIC

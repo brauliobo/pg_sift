@@ -52,7 +52,7 @@ pub unsafe fn sift_part_try_seal(rel: &HostRel, part_id: u32, d: &mut CPartDesc,
 pub unsafe extern "C" fn sift_f2_scan_pin(rel: *mut HostRel, d: *const CPartDesc, part_id: u32) -> *mut SiftF2PartPin {
     unsafe {
         pg_result_out(rel, ptr::null_mut(), |out| {
-            *out = sift_rs_f2_scan_pin(&*rel, &*d, part_id)?;
+            *out = sift_rs_f2_scan_pin(&*rel, &*d, part_id)?.as_ptr().cast();
             Ok(())
         })
     }
@@ -94,11 +94,14 @@ pub unsafe extern "C" fn sift_f2_pin_exc(
         })
     }
 }
-pub unsafe fn sift_f2_pin_zones(rel: &HostRel, pin: &SiftF2PartPin, leaf: c_int) -> *const SiftZone {
+pub unsafe fn sift_f2_pin_zones<'a>(
+    rel: &HostRel,
+    pin: &'a SiftF2PartPin,
+    leaf: c_int,
+) -> Option<&'a [crate::storage::abi::granule::CZone]> {
     unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), ptr::null(), |out| {
-            *out =
-                sift_rs_f2_pin_zones(rel, &mut *pin.as_ptr().cast(), leaf)?.map_or(ptr::null(), |z| z.as_ptr().cast());
+        pg_result_out(rel.as_ptr(), None, |out| {
+            *out = sift_rs_f2_pin_zones(rel, &mut *pin.as_ptr().cast(), leaf)?;
             Ok(())
         })
     }
@@ -141,7 +144,11 @@ pub unsafe fn sift_part_decoded_size(rel: &HostRel, part: &SiftPart, sec: &CSecD
         pg_result_out(rel.as_ptr(), 0u64, |out| {
             *out = section_decoded_size(
                 rel,
-                section_of(crate::storage::part::base::api::open_part(part.as_ptr().cast())?, (*sec).tag)?,
+                section_of(
+                    sift_pg_col::host::types::OpenPart::borrow(part.as_ptr().cast())
+                        .map(crate::storage::abi::PartViewRef::from)?,
+                    (*sec).tag,
+                )?,
             )?;
             Ok(())
         })
@@ -157,7 +164,8 @@ pub unsafe fn sift_tid_hash_find(
     unsafe {
         let found = sift_rs_tid_hash_find(
             rel,
-            crate::storage::part::base::api::open_part(part.as_ptr().cast())?,
+            sift_pg_col::host::types::OpenPart::borrow(part.as_ptr().cast())
+                .map(crate::storage::abi::PartViewRef::from)?,
             nrows,
             tid,
             Some(cached),

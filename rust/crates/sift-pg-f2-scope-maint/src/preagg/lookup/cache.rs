@@ -1,4 +1,3 @@
-use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_MEM_INIT_BLOCK;
 use crate::f2::preagg::common::SIFT_MEM_MAX_BLOCK;
 use crate::f2::preagg::common::host_alloc_array;
@@ -14,11 +13,14 @@ use crate::host::{
     sift_rs_lookup_lru_insert, sift_rs_lookup_lru_stats, sift_rs_str_pool_find, sift_rs_str_pool_insert,
 };
 use crate::preagg::lookup::read_api::{CDerivedLookupEntry, CDerivedLookupKey};
+use crate::preagg::pdl::lookup::ENTITY_ATTR_NULL;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub use sift_pg_agg_abi::externs::index_endscan;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::host::{CDerivedListCache, SiftColIn};
+use sift_pg_f2_storage::storage::lookup::decl_cache::EntityHit;
 const CACHE_ALIGNMENT: usize = sift_pg_base::abi::consts_shared::MAXIMUM_ALIGNOF as usize;
 use crate::f2::preagg::common::{DERIVED_DICT_BYTES, STR_POOL_BYTES};
 use sift_f2_preagg::lookup_cache_records::{
@@ -94,10 +96,8 @@ pub unsafe fn sift_rs_lookup_str_intern(
     unsafe {
         let rs_cache = c.rs_cache;
         let bytes = sift_pg_base::guard::opt_slice(p.cast(), len as usize);
-        let mut existing = ptr::null();
-        pg_global::result(|| sift_rs_str_pool_find(&*rs_cache.cast(), bytes, &mut existing));
-        if !existing.is_null() {
-            return existing;
+        if let Some(existing) = sift_rs_str_pool_find(&*rs_cache.cast(), bytes) {
+            return existing.as_ptr().cast();
         }
         let need = str_size(len);
         let reserve = cache_charge(need);
@@ -105,7 +105,7 @@ pub unsafe fn sift_rs_lookup_str_intern(
         if MemoryContextMemAllocated(str_cx.cast(), true) + reserve <= STR_POOL_BYTES && validation_room(c, reserve) {
             let h = sift_derived_str_hash(p, len);
             let atom = str_make(str_cx.as_ref(), p, len, h);
-            pg_global::result(|| sift_rs_str_pool_insert(&mut *rs_cache.cast(), bytes, atom));
+            pg_global::result(|| sift_rs_str_pool_insert(&mut *rs_cache.cast(), bytes, &*atom.cast()));
             return atom;
         }
         if fallback_cx.is_none()
@@ -122,7 +122,14 @@ pub unsafe fn sift_rs_lookup_entity_cache_put(c: &CDerivedListCache, key: i64, a
     unsafe {
         let allow_grow = validation_room(c, cache_charge(4096));
         let rs_cache = c.rs_cache;
-        pg_global::result(|| sift_rs_entity_cache_put(&mut *rs_cache.cast(), key, attr, allow_grow));
+        pg_global::result(|| {
+            sift_rs_entity_cache_put(
+                &mut *rs_cache.cast(),
+                key,
+                (attr != ENTITY_ATTR_NULL).then(|| &*attr.cast()),
+                allow_grow,
+            )
+        });
     }
 }
 pub unsafe fn sift_rs_lookup_entity_cache_erase(c: &CDerivedListCache, key: i64) {
@@ -181,10 +188,11 @@ pub unsafe fn sift_derived_cache_entity(c: *mut sift_abi::HostLookupCache, fk: i
             let mut found = if !entity_full.is_null() {
                 sift_host_lookup_entity_full_find(entity_full, fk)
             } else {
-                let mut a = ptr::null();
-                let rs_cache = cache.rs_cache;
-                pg_global::result(|| sift_rs_entity_cache_find(&*rs_cache.cast(), fk, &mut a));
-                a
+                match sift_rs_entity_cache_find(&*cache.rs_cache.cast(), fk) {
+                    None => ptr::null(),
+                    Some(EntityHit::Null) => ENTITY_ATTR_NULL,
+                    Some(EntityHit::Value(atom)) => atom.as_ptr().cast(),
+                }
             };
             if found.is_null() {
                 found = sift_host_lookup_entity_probe_one(c.cast(), fk);
@@ -260,9 +268,7 @@ pub unsafe fn sift_rs_lookup_find_entry(c: &CDerivedListCache, k: &CDerivedLooku
     unsafe {
         let rs_cache = c.rs_cache;
         let has_btree = !read_ptr(ptr::from_ref(c).cast(), OFF_BTREE).is_null();
-        let mut entry = ptr::null_mut();
-        pg_global::result(|| sift_rs_lookup_lru_find(&mut *rs_cache.cast(), k, has_btree, &mut entry));
-        entry
+        sift_rs_lookup_lru_find(&mut *rs_cache.cast(), k, has_btree).as_ptr()
     }
 }
 pub unsafe fn sift_rs_lookup_cache_key_insert(
@@ -278,8 +284,8 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         let lookup_cx = c.lookup_cx;
         let rs_cache = c.rs_cache;
         let mut need = maxalign(core::mem::size_of::<CDerivedLookupEntry>());
-        for (_, len) in k.components() {
-            need += len as usize + 1;
+        for component in k.components() {
+            need += component.len() + 1;
         }
         let mut out_size = [0usize; 2];
         for i in 0..n_out.min(2) {
@@ -301,12 +307,9 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
                 || lbytes + charge > budget
                 || !cache_room(lookup_cx.as_ref(), need, budget)
             {
-                let mut victim = ptr::null_mut();
-                pg_global::result(|| sift_rs_lookup_lru_evict(&mut *rs_cache.cast(), &mut victim));
-                if victim.is_null() {
+                if !sift_rs_lookup_lru_evict(&mut *rs_cache.cast()) {
                     break;
                 }
-                sift_host_free(victim);
                 pg_global::result(|| sift_rs_lookup_lru_stats(&*rs_cache.cast(), &mut members, &mut lbytes));
             }
             if !cache_room(lookup_cx.as_ref(), need, budget) {
@@ -329,15 +332,15 @@ pub unsafe fn sift_rs_lookup_cache_key_insert(
         let target = &mut (*e).key;
         let slots = core::iter::once((&mut target.attribute, &mut target.attribute_len))
             .chain(target.keys.iter_mut().zip(&mut target.lengths));
-        for ((source, length), (dest, dest_len)) in k.components().zip(slots) {
-            let len = length as usize;
-            sift_pg_base::guard::copy_opt(source.cast::<u8>(), data, len);
+        for (source, (dest, dest_len)) in k.components().zip(slots) {
+            let len = source.len();
+            sift_pg_base::guard::write_slice(data, source);
             *data.add(len) = 0;
             *dest = data.cast();
-            *dest_len = length;
+            *dest_len = len as u32;
             data = data.add(len + 1);
         }
-        pg_global::result(|| sift_rs_lookup_lru_insert(&mut *rs_cache.cast(), e, has_btree));
+        pg_global::result(|| sift_rs_lookup_lru_insert(&mut *rs_cache.cast(), &mut *e, has_btree));
         e
     }
 }

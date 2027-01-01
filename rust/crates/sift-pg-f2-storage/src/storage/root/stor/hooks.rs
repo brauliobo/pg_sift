@@ -27,20 +27,24 @@ pub unsafe fn sift_f2d_alloc_huge(
     cx: Option<&sift_abi::HostMemCtx>,
     bytes: usize,
     zero: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<sift_pg_base::pg::PgSlice<'_, core::mem::MaybeUninit<u8>>, SiftError> {
     let mut r = StorageAccess {
         value: bytes as u64,
-        ..StorageAccess::new(0, i32::from(zero), cx.map_or(core::ptr::null(), core::ptr::from_ref))
+        kind: 0,
+        mode: i32::from(zero),
+        relation: sift_pg_base::pg::mem::context_ptr(cx).cast(),
+        ..Default::default()
     };
-    unsafe { r.access_ctx_ptr() }
+    unsafe { r.allocate() }
 }
-pub unsafe fn sift_f2d_repalloc_huge(p: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
-    let mut r = StorageAccess { value: bytes as u64, ..StorageAccess::new(1, 0, p) };
-    unsafe { r.access_ctx_ptr() }
+pub unsafe fn sift_f2d_repalloc_huge<'a>(
+    p: sift_pg_base::pg::PgSlice<'a, core::mem::MaybeUninit<u8>>,
+    bytes: usize,
+) -> Result<sift_pg_base::pg::PgSlice<'a, core::mem::MaybeUninit<u8>>, SiftError> {
+    let mut r = StorageAccess { value: bytes as u64, kind: 1, relation: p.into_raw().cast(), ..Default::default() };
+    unsafe { r.allocate() }
 }
-pub fn sift_f2d_top_xact_mcxt() -> *mut HostMemCtx {
-    xact::top_context().cast()
-}
+pub use sift_pg_base::pg::xact::top_context as sift_f2d_top_xact_mcxt;
 pub unsafe fn sift_f2d_mcxt_create<'a>(
     parent: Option<&'a HostMemCtx>,
     name: &core::ffi::CStr,
@@ -67,7 +71,7 @@ pub unsafe fn sift_f2d_rel_nblocks(rel: &HostRel) -> u32 {
     }
 }
 pub unsafe fn sift_f2d_snap_info(snap: &sift_abi::HostSnap, snap_type: &mut c_int, xmin: &mut u32) {
-    let mut r = StorageMetadata::new(4, 0, snap.as_ptr());
+    let mut r = StorageMetadata { kind: 4, mode: 0, relation: snap.as_ptr().cast(), ..Default::default() };
     unsafe { r.inspect() };
     *snap_type = r.mode;
     *xmin = r.oid;
@@ -77,13 +81,22 @@ pub unsafe fn sift_f2d_register_preferred_cbs(
     subxact_cb: extern "C" fn(),
 ) -> Result<(), SiftError> {
     let mut r = StorageAccess {
-        context: crate::host::input_ptr(subxact_cb as *const ()),
-        ..StorageAccess::new(5, 0, xact_cb as *const ())
+        context: (subxact_cb as *const ()).cast_mut().cast(),
+        kind: 5,
+        mode: 0,
+        relation: xact_cb as *mut _,
+        ..Default::default()
     };
     unsafe { r.access_result() }
 }
 pub fn write_packed_page(rel: &HostRel, page: &[u8; BLCKSZ]) -> Result<u32, SiftError> {
-    let mut r = StorageAccess { context: crate::host::input_ptr(page), ..StorageAccess::new(6, 0, rel.as_ptr()) };
+    let mut r = StorageAccess {
+        context: core::ptr::from_ref(page).cast_mut().cast(),
+        kind: 6,
+        mode: 0,
+        relation: rel.as_ptr().cast(),
+        ..Default::default()
+    };
     // SAFETY: the relation is open and the page is whole.
     unsafe { r.access_result() }?;
     Ok(r.oid)
@@ -102,8 +115,11 @@ pub unsafe fn sift_f2d_pred_i64_set_try<'a>(
     pred: &'a crate::storage::abi::base::CColPred,
 ) -> Result<Option<&'a [i64]>, SiftError> {
     let mut r = StorageAccess {
-        context: crate::host::input_ptr(pred),
-        ..StorageAccess::new(6, 0, ps.map_or(ptr::null(), ptr::from_ref))
+        context: core::ptr::from_ref(pred).cast_mut().cast(),
+        kind: 6,
+        mode: 0,
+        relation: ps.map_or(ptr::null(), ptr::from_ref).cast_mut().cast(),
+        ..Default::default()
     };
     unsafe {
         r.open_result()?;
@@ -124,8 +140,13 @@ pub unsafe fn sift_f2d_range_zone_read_try<'a>(
     rel: &HostRel,
     part: crate::storage::abi::PartViewRef<'a>,
 ) -> Result<Option<sift_pg_base::pg::PgSlice<'a, crate::storage::abi::base::CRangeZone>>, SiftError> {
-    let mut r =
-        StorageAccess { context: crate::host::input_ptr(part.as_ptr()), ..StorageAccess::new(7, 0, rel.as_ptr()) };
+    let mut r = StorageAccess {
+        context: part.open().raw().as_ptr().cast(),
+        kind: 7,
+        mode: 0,
+        relation: rel.as_ptr().cast(),
+        ..Default::default()
+    };
     unsafe {
         r.open_result()?;
         Ok(sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(r.result.cast(), r.mode.max(0) as usize)))
@@ -136,7 +157,10 @@ pub unsafe fn sift_f2d_xid_snapshot_sees(snap: &sift_abi::HostSnap, xid: u32, ci
         result_code: i32::from(is_ins),
         oid: xid,
         block: cid,
-        ..StorageMetadata::new(5, 2, snap.as_ptr())
+        kind: 5,
+        mode: 2,
+        relation: snap.as_ptr().cast(),
+        ..Default::default()
     };
     unsafe { r.inspect() };
     r.mode != 0
@@ -151,24 +175,33 @@ pub unsafe fn sift_f2d_xid_visible_cached(
         result_code: i32::from(is_ins),
         oid: xid,
         block: cid,
-        ..StorageMetadata::new(5, 3, ptr::from_mut(cache))
+        kind: 5,
+        mode: 3,
+        relation: ptr::from_mut(cache).cast(),
+        ..Default::default()
     };
     unsafe { r.inspect() };
     r.mode != 0
 }
 pub unsafe fn sift_f2d_prefetch_blocks_try(rel: &HostRel, blks: &[u32], err: &mut SiftErrBuf) -> SiftStatus {
     let mut r = StorageAccess {
-        context: crate::host::input_ptr(blks.as_ptr()),
+        context: blks.as_ptr().cast_mut().cast(),
         oid: blks.len() as u32,
-        ..StorageAccess::new(8, 0, rel)
+        kind: 8,
+        mode: 0,
+        relation: rel.as_ptr(),
+        ..Default::default()
     };
     unsafe { r.access(err) }
 }
 pub unsafe fn sift_f2d_mf_write_image_try(rel: &HostRel, blk: u32, image: &[u8; BLCKSZ]) -> Result<(), SiftError> {
     let mut r = StorageAccess {
-        context: crate::host::input_ptr(image.as_ptr()),
+        context: image.as_ptr().cast_mut().cast(),
         oid: blk,
-        ..StorageAccess::new(7, 0, rel.as_ptr())
+        kind: 7,
+        mode: 0,
+        relation: rel.as_ptr().cast(),
+        ..Default::default()
     };
     unsafe { r.access_result() }
 }
@@ -213,7 +246,10 @@ pub unsafe fn sift_r3_vac_scan_block_cb_try(
 ) -> Result<c_int, SiftError> {
     let mut r = StorageAccess {
         context: callback.argument.cast(),
-        ..StorageAccess::new(0, out_tids.len() as i32, callback.function)
+        kind: 0,
+        mode: out_tids.len() as i32,
+        relation: callback.function.cast_mut().cast(),
+        ..Default::default()
     };
     r.oid = blk;
     r.result = out_tids.as_mut_ptr().cast();
@@ -221,8 +257,14 @@ pub unsafe fn sift_r3_vac_scan_block_cb_try(
     Ok(r.result_code)
 }
 pub unsafe fn sift_r3_vac_record_tid_try(record: super::super::HostCallback, tid: u64) -> Result<(), SiftError> {
-    let mut r =
-        StorageAccess { context: record.argument.cast(), value: tid, ..StorageAccess::new(1, 0, record.function) };
+    let mut r = StorageAccess {
+        context: record.argument.cast(),
+        value: tid,
+        kind: 1,
+        mode: 0,
+        relation: record.function.cast_mut().cast(),
+        ..Default::default()
+    };
     unsafe { r.open_result() }
 }
 pub unsafe fn sift_r3_diff_varlena_fast_equal(a: usize, b: usize) -> bool {
@@ -244,10 +286,7 @@ pub(crate) struct CDiffEnv {
     cx: *mut sift_abi::HostMemCtx,
 }
 
-struct ShredCells<'a> {
-    cells: &'a mut [CSiftCell],
-    elements: &'a mut [*mut CSiftCell],
-}
+use crate::manifest::col_delta_diff::ShredCells;
 unsafe fn diff_shred<'a>(
     env: &CDiffEnv,
     rowcxt: &'a HostMemCtx,
@@ -292,7 +331,9 @@ unsafe fn diff_shred<'a>(
             };
             for cell in strings {
                 if !cell.s.is_null() && !cell.isnull && cell.xp.is_null() {
-                    let copy = stor_mcxt_alloc_zero(Some(rowcxt), (cell.slen as usize).max(1))?;
+                    let copy = stor_mcxt_alloc_zero(Some(rowcxt), (cell.slen as usize).max(1))?
+                        .into_raw()
+                        .cast::<core::ffi::c_void>();
                     sift_pg_base::guard::copy_opt(cell.s.cast::<u8>(), copy.cast::<u8>(), cell.slen as usize);
                     cell.s = copy.cast();
                 }
@@ -315,10 +356,13 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
         let extract =
             |tuple: &pg::HeapTupleData, values: &mut [usize; INDEX_MAX_KEYS], nulls: &mut [bool; INDEX_MAX_KEYS]| {
                 let mut req = StorageAccess {
-                    context: crate::host::input_ptr(tuple),
+                    context: core::ptr::from_ref(tuple).cast_mut().cast(),
                     result: (values.as_mut_ptr()).cast(),
                     source: (nulls.as_mut_ptr()).cast(),
-                    ..StorageAccess::new(2, 0, env)
+                    kind: 2,
+                    mode: 0,
+                    relation: ptr::from_ref(env).cast_mut().cast(),
+                    ..Default::default()
                 };
                 { req.open_result() }?;
                 Ok::<_, SiftError>(req.mode != 0)
@@ -339,7 +383,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
             let changed = sift_f2_att_diff(&atts[..natts], &ov, &on, &nv, &nn);
             res.nchanged_atts = changed.count_ones() as c_int;
             if changed != 0 {
-                let mut rcr = StorageAccess::new(11, 0, env.index);
+                let mut rcr = StorageAccess { kind: 11, mode: 0, relation: env.index.cast(), ..Default::default() };
                 rcr.open_result()?;
                 let rowcxt = &*rcr.result.cast::<HostMemCtx>();
                 let f = &*env.f;
@@ -362,10 +406,8 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                         f.key_cols(),
                         changed,
                         want,
-                        old.cells,
-                        old.elements,
-                        new.cells,
-                        new.elements,
+                        &old,
+                        &new,
                         <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(env.cx.cast()),
                         &mut res,
                     )
@@ -375,7 +417,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
             }
         }
         if !env.direct {
-            let mut rr = StorageAccess::new(3, 0, env.estate);
+            let mut rr = StorageAccess { kind: 3, mode: 0, relation: env.estate.cast(), ..Default::default() };
             rr.open_result()?;
         }
         Ok(res)

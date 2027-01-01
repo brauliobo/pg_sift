@@ -12,7 +12,7 @@ use super::pg::{
     two_slot_set_str, two_slot_store_virtual,
 };
 use super::spine::*;
-use crate::common::call_eb;
+
 use crate::preagg::dist::{
     sift_agg_preagg_find_dim_kind, sift_agg_preagg_read_zones, sift_agg_preagg_zone_const_part_ok,
 };
@@ -669,10 +669,10 @@ pub(crate) unsafe fn two_preagg_probe_spine_cached(
             if ((valid >> (s as u32)) & 1) != 0 && u32::from(ctx.sp.spine_key_type[s]) == TWO_SVEC_STRVIEW {
                 let bytes = vstr_bytes(&vals[s]);
                 if !bytes.is_empty() {
-                    let copy = call_eb(|eb| {
-                        sift_f2pg_two_mcxt_alloc(ctx.sp.probe_cache_cx.as_ref(), bytes.len(), 0, false, Some(eb))
-                    })?
-                    .cast::<u8>();
+                    let copy = sift_f2pg_two_mcxt_alloc(ctx.sp.probe_cache_cx.as_ref(), bytes.len(), 0, false)?
+                        .into_raw()
+                        .cast::<core::ffi::c_void>()
+                        .cast::<u8>();
                     if copy.is_null() {
                         return Ok(None);
                     }

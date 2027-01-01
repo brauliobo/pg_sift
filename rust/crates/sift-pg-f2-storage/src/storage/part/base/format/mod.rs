@@ -1,14 +1,13 @@
 use crate::f2::manifest::rt::io_meta::f2_pages;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
-use crate::f2::storage::common::{corrupt_err, invalid_err, limit_err, maxalign_u64, scope_alloc};
+use crate::f2::storage::common::{corrupt_err, invalid_err, limit_err, maxalign_u64};
 use crate::f2::storage::granule::part::write_abi::{
     CPartAdmission, CPartIn, CSecInput, CTidIndexEntry, SEC_AGG_TOTALS, SEC_COL_STATS, SEC_DERIVED_LIST, SEC_DICTS,
     SEC_GRANULE_DIR, SEC_GRANULE_TSTRIDE, SEC_KEY_MARKS, SEC_KLL, SEC_MERGEABLE_STATS, SEC_POINT, SEC_PREAGG,
     SEC_RANGE_ZONES, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS, SEC_SKIP_INDEX, SEC_TID_INDEX, SEC_TID_OFFSETS,
     SEC_UNIQUE_FILTER, SEC_VARIANT_EXC,
 };
-use crate::f2::storage::part::base::api;
 use crate::f2::storage::part::base::dyn_part::dyn_part_build_sec_impl;
 use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::wide::sift_r3_wide_open;
@@ -312,7 +311,7 @@ unsafe fn keep_part<'a>(
     let starts = header.extents.iter().scan(0, |next, run| Some(mem::replace(next, *next + u64::from(run.nblocks))));
     let payload = alloc_slice_current(&header.payload)?;
     // SAFETY: every duplicated array lives in the current memory context for the part's lifetime.
-    let part = super::store_part(unsafe {
+    let mut owned = super::store_part(unsafe {
         CSiftPart::from_parts(sift_pg_col::host::types::CSiftPartParts {
             hdr,
             secdir: payload.wrapping_add(hdr.secdir_off as usize).cast(),
@@ -333,11 +332,17 @@ unsafe fn keep_part<'a>(
             ..sift_pg_col::host::types::CSiftPartParts::new_zeroed()
         })
     }?)?;
-    let mut owned = unsafe { PgBox::from_raw(part) }.ok_or_else(|| SiftError::invariant("missing part allocation"))?;
     if remote.is_none() && hdr.fmt21_flags & SIFT_PART_F21_WIDE != 0 {
         // SAFETY: the part was filled above, and the caller keeps the relation open.
         let rel = rel.ok_or_else(|| SiftError::invariant("wide part requires a relation"))?;
-        owned.wide = unsafe { sift_r3_wide_open(rel, api::open_part(part)?)?.cast() };
+        owned.wide = unsafe {
+            sift_r3_wide_open(
+                rel,
+                sift_pg_col::host::types::OpenPart::borrow(&*owned).map(crate::storage::abi::PartViewRef::from)?,
+            )?
+            .into_raw()
+            .cast()
+        };
     }
     Ok(owned)
 }

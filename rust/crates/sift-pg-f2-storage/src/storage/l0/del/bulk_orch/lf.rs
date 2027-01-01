@@ -6,10 +6,13 @@ use crate::f2::storage::root::pg_prims::VacReadGuard;
 use crate::storage::l0::del::bulk_orch::api::*;
 use crate::storage::l0::del::bulk_orch::*;
 use sift_pg_base::pg::{LockMode, PartLock};
-struct LfWork {
+enum DeleteWrite<'a> {
+    Merge(CSiftPartDesc),
+    Append(sift_pg_base::pg::PgBox<'a, CDvAppend>),
+}
+struct LfWork<'a> {
     desc: CSiftPartDesc,
-    merged: Option<CSiftPartDesc>,
-    append: *mut CDvAppend,
+    write: DeleteWrite<'a>,
     orig_stream_len: u32,
     marks: c_int,
 }
@@ -56,9 +59,9 @@ pub(super) unsafe fn lf_attempt(
         }
         let snap = chain.snap;
         let comb = combine_recs(&chain.records, recs_in)?;
-        let rm_ptr = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, ver)?;
-        let rm_guard = RemapGuard(rm_ptr);
-        let remapped = build_remapped_set(rm_ptr.as_ref());
+        let rm_guard = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, ver)?;
+
+        let remapped = build_remapped_set(rm_guard.as_deref());
         let mut done = vec![false; comb.recs.len().max(1)];
         let mut work = Vec::new();
         let budgeted = recs_in.is_empty() && (crate::host::bindings().maint.sift_maint_step_active)();
@@ -70,7 +73,7 @@ pub(super) unsafe fn lf_attempt(
             comb: &comb,
             done: &mut done,
             remapped: &remapped,
-            remap: rm_ptr.as_ref(),
+            remap: rm_guard.as_deref(),
             budgeted,
             remaining: comb.recs.len() as c_int,
         };
@@ -78,12 +81,9 @@ pub(super) unsafe fn lf_attempt(
             let nm = hit.marks.len() as c_int;
             if nm > 0 {
                 let append = try_prepare_dv_delta(d, &hit, sift_pg_base::pg::context(pcx.old))?;
-                let mut w = LfWork { desc: *d, merged: None, append, orig_stream_len: 0, marks: nm };
-                if let Some(image) = hit.dead_rows {
-                    w.orig_stream_len = image.header().stream_len;
-                }
-                if w.append.is_null() {
-                    w.merged = Some(write_merged_dv(
+                let write = match append {
+                    Some(delta) => DeleteWrite::Append(delta),
+                    None => DeleteWrite::Merge(write_merged_dv(
                         rel,
                         part_id as u32,
                         d,
@@ -92,9 +92,10 @@ pub(super) unsafe fn lf_attempt(
                         &mut gen_end,
                         left,
                         &mut guard.state,
-                    )?);
-                }
-                work.push(w);
+                    )?),
+                };
+                let orig_stream_len = hit.dead_rows.map_or(0, |image| image.header().stream_len);
+                work.push(LfWork { desc: *d, write, orig_stream_len, marks: nm });
                 resolved += nm;
             }
             pcx.restore();
@@ -196,11 +197,12 @@ pub(super) unsafe fn lf_attempt(
         let mut release = pending_extents(&chain.pages[npin..], &pend_rb.settled_pages)?;
         for w in &work {
             sift_r3_del_derived_req_try(rel, w.desc.level > 0, w.marks)?;
-            if let Some(merged) = w.merged {
-                updated.push(merged);
-                sift_r3_dv_extents_push(rel, &w.desc, release.release_list())?;
-            } else {
-                sift_rs_del_apply_dv_delta(rel, &w.desc, &*w.append, &mut updated)?;
+            match &w.write {
+                DeleteWrite::Merge(merged) => {
+                    updated.push(*merged);
+                    sift_r3_dv_extents_push(rel, &w.desc, release.release_list())?;
+                }
+                DeleteWrite::Append(delta) => sift_rs_del_apply_dv_delta(rel, &w.desc, delta, &mut updated)?,
             }
         }
         build_stage_and_commit(
@@ -219,7 +221,7 @@ pub(super) unsafe fn lf_attempt(
             &mut pend_rb,
         )?;
         if !fold_pd {
-            append_pd_recs(rel, part_id, key_lo, comb.keep, 0)?;
+            append_pd_recs(rel, part_id, key_lo, &comb.keep, 0)?;
             append_pd_recs(rel, part_id, key_lo, waiting, wait)?;
         }
         mem.note_usage();

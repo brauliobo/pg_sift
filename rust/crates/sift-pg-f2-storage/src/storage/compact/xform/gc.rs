@@ -37,9 +37,9 @@ fn read_part_root_view_try(
     if rcache_lookup_part_try(rel, part.header_blk(), part.part_gen(), rv)? {
         return Ok(true);
     }
-    let raw = section.read(rel)?.into_raw();
+    let raw = section.read(rel)?;
     note_root_read();
-    let Some(view) = parse_root_bytes_try(unsafe { sift_pg_base::pg::PgSlice::from_raw(raw) })? else {
+    let Some(view) = parse_root_bytes_try(Some(unsafe { raw.into_slice() }))? else {
         return Ok(false);
     };
     *rv = view;
@@ -86,8 +86,8 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
         let Some(section) = root_part.section(SEC_TRANSFORM_EVENT) else {
             return Ok(());
         };
-        let raw = section.read(rel)?.into_raw();
-        let Some(mut rv) = parse_root_bytes_try(sift_pg_base::pg::PgSlice::from_raw(raw))? else { return Ok(()) };
+        let raw = section.read(rel)?;
+        let Some(mut rv) = parse_root_bytes_try(Some(raw.into_slice()))? else { return Ok(()) };
         let dir = opt_slice(rv.dir, rv.dir_hdr.ndir as usize);
         let res = (|| -> Result<(), SiftError> {
             for de in dir {
@@ -221,7 +221,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
                                 old_root_ext = rp.blocks();
                                 mv = crate::storage::part::base::sift_r3_part_move_tail_guarded(
                                     rel,
-                                    &*ep.as_ptr(),
+                                    &*ep.open().raw().as_ptr(),
                                     cut,
                                     to,
                                     None,

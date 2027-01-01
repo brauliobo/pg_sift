@@ -7,13 +7,6 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 host_group! { f2_store: F2StoreHost {
     #[cfg(feature = "host-pg")]
     raw sift_f2d_current_mcxt() -> *mut HostMemCtx;
-    raw sift_rs_cc_buf_free(ptr: *mut u8, len: usize, cap: usize);
-    raw find_member(
-        n: *const crate::host::types::CSiftShredNode,
-        key: *const c_char,
-        len: i32,
-        pos: *mut i32
-    ) -> *mut crate::host::types::CSiftShredMember;
     raw sift_rs_shred_spec_parse(
         text: *const c_char,
         one_level: bool,

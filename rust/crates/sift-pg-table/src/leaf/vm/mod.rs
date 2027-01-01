@@ -126,7 +126,7 @@ pub unsafe fn vml_store_clear_pool(store: &crate::types::CSiftF2Store) {
 }
 pub unsafe fn vml_reset_run(relid: u32, loc: &RelFileLocator) {
     unsafe {
-        let s = sift_f2_store_cached(relid);
+        let s = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(sift_f2_store_cached(relid));
         if !s.is_null() && rel_loc_eq((*s).locator, *loc) {
             sift_tbl_f2_tid_reset(&*s);
         }
@@ -134,7 +134,7 @@ pub unsafe fn vml_reset_run(relid: u32, loc: &RelFileLocator) {
 }
 pub unsafe fn vml_run_left(relid: u32, loc: &RelFileLocator) -> bool {
     unsafe {
-        let s = sift_f2_store_cached(relid);
+        let s = sift_pg_base::pg::borrow::PgRefOpt::as_ptr(sift_f2_store_cached(relid));
         if s.is_null() || !rel_loc_eq((*s).locator, *loc) {
             return false;
         }

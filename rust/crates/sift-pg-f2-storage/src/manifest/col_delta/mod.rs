@@ -76,6 +76,7 @@ pub struct CSiftCdPartBytes {
     pub bytes: u64,
     pub used: bool,
 }
+sift_pg_base::from_zeros!(CSiftCdPartBytes);
 const _: () = assert!(size_of::<CSiftCdPartBytes>() == 24);
 pub(super) use crate::manifest::fm::sift_r3_col_delta_enabled;
 pub use sift_f2_manifest::col_delta_helpers::cd_att_bit;

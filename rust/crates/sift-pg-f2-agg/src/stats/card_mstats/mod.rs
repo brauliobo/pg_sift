@@ -6,7 +6,7 @@ pub use card::*;
 pub use card_leaf::*;
 use core::ffi::c_int;
 use sift_pg_agg_plan::plan::cost::model::{sift_card_ndv, sift_card_ndv_multi};
-use sift_pg_base::guard::opt_slice;
+
 use sift_pg_f2_storage::storage::meta::mstats::{
     SIFT_MCOL_IS_HASH, SIFT_MCOL_NDV_EXACT, SIFT_MSTATS_HIST_BINS, SIFT_MSTATS_MCV_MAX, SiftMStatsC, SiftMStatsHistSrc,
     SiftMStatsMcv, SiftMStatsNdv, sift_mstats_col_get, sift_mstats_col_hist, sift_mstats_col_mcvs, sift_mstats_col_ndv,
@@ -128,18 +128,12 @@ fn fold_mstats_col(
         let (mut single_est_ndv, mut n_ms, mut rep_total) = (0u32, 0usize, 0.0f64);
         let mut mvs = [MvAcc::default(); CARD_MCV_CAPACITY * 4];
         let mut n_mv = 0usize;
-        let mut hs = [SiftMStatsHistSrc {
-            fences: core::ptr::null(),
-            nb: 0,
-            rest: false,
-            rows: 0.0,
-            weight: 0.0,
-            mcvs: core::ptr::null(),
-            n_mcv: 0,
-        }; 16];
+        let mut hs = [SiftMStatsHistSrc::default(); 16];
         let mut hf_buf = [[0i64; SIFT_MSTATS_HIST_BINS + 1]; 16];
         let mut pm_buf = [[SiftMStatsMcv::default(); SIFT_MSTATS_MCV_MAX]; 17];
         let mut nh = 0usize;
+        let mut fences = hf_buf.as_mut_slice();
+        let mut values = pm_buf.as_mut_slice();
         for s in srcs {
             let col = src_col(s, leaf);
             if !s.has_ms || col < 0 || col >= i32::from(s.ms.hdr.ncols) {
@@ -160,10 +154,10 @@ fn fold_mstats_col(
                 sift_mstats_ndv_merge(&mut merged_ndv, &ndv);
                 has_ndv = true;
             }
-            let pm_ptr = pm_buf[nh].as_mut_ptr();
+            let pm_ptr = values[0].as_mut_ptr();
             let nm = sift_mstats_col_mcvs(Some(&s.ms), col, pm_ptr, SIFT_MSTATS_MCV_MAX as c_int);
             let nm_usize = nm.clamp(0, SIFT_MSTATS_MCV_MAX as c_int) as usize;
-            for item in &pm_buf[nh][..nm_usize] {
+            for item in &values[0][..nm_usize] {
                 let (wcnt, mut found) = ((item.count as f64) * s.weight, false);
                 for acc in &mut mvs[..n_mv] {
                     if acc.val == item.val_or_hash {
@@ -178,9 +172,13 @@ fn fold_mstats_col(
                 }
             }
             if nh < hs.len() {
-                let nb = sift_mstats_col_hist(Some(&s.ms), col, hf_buf[nh].as_mut_ptr());
+                let nb = sift_mstats_col_hist(Some(&s.ms), col, fences[0].as_mut_ptr());
                 if nb > 0 && mc.nonnull_rows > 0 {
-                    hs[nh] = sift_mstats_hist_src(&mc, hf_buf[nh].as_ptr(), nb, pm_buf[nh].as_ptr(), nm, s.weight);
+                    let (hist, next) = fences.split_at_mut(1);
+                    fences = next;
+                    let (mcvs, next) = values.split_at_mut(1);
+                    values = next;
+                    hs[nh] = sift_mstats_hist_src(&mc, &hist[0][..=nb as usize], &mcvs[0][..nm_usize], s.weight);
                     nh += 1;
                 }
             }
@@ -229,14 +227,7 @@ fn fold_mstats_col(
         }
         let mut rest = false;
         if nh > 0 {
-            let ok = sift_mstats_merge_hists(
-                opt_slice(hs.as_ptr(), (nh as c_int) as usize),
-                nh as c_int,
-                kept.as_ptr(),
-                c_int::from(cs.n_mcv),
-                cs.hist_bounds.as_mut_ptr(),
-                &mut rest,
-            );
+            let ok = sift_mstats_merge_hists(&hs[..nh], &kept[..usize::from(cs.n_mcv)], &mut cs.hist_bounds, &mut rest);
             if ok {
                 cs.n_hist = CARD_HIST_BUCKETS as u8;
                 cs.flags |= SIFT_CSTAT_HAS_HIST | if rest { SIFT_CSTAT_HIST_REST } else { 0 };

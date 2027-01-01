@@ -1,6 +1,4 @@
-use crate::c::sift_host_free;
 use crate::f2::storage::abi::{DerivedStrHdr, SEC_LOOKUP_DEPS};
-use crate::f2::storage::common::{host_alloc_bytes, host_free_ptr};
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::l0::rdep::{
     SiftRdepBuilder, sift_rdep_add_composite, sift_rdep_add_hash, sift_rdep_add_i64, sift_rdep_builder_finish,
@@ -11,7 +9,9 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::sift_preagg_refresh_stats;
 use crate::host::{SiftDerivedGranDeps, SiftDerivedListPart, SiftGranDepsBuf, counted_refs, sift_format_version};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
+
 use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_abi::pg::{BLCKSZ, PG_MAX_ALLOC_SIZE};
@@ -35,29 +35,18 @@ pub struct SiftLookupDepsWriter {
 }
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::sys::runtime::spool::{
-    sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_rewind, sift_spool_seek,
-    sift_spool_write,
+    CSiftSpool, sift_spool_budget, sift_spool_close, sift_spool_len, sift_spool_read, sift_spool_rewind,
+    sift_spool_seek, sift_spool_write, spool_write_try,
 };
 fn visit_varint_puts(w: &mut DepsWriterEngine) {
     for _ in 0..w.take_varint_puts() {
         (crate::host::bindings().preagg.f2c_phase_visit)(VARINT_PUT_VISIT);
     }
 }
-unsafe fn spool_write_vec(spool: *mut c_void, bytes: Vec<u8>) {
-    unsafe {
-        if bytes.is_empty() {
-            return;
-        }
-        let len = bytes.len();
-        let tmp = host_alloc_bytes(len, false);
-        if tmp.is_null() {
-            return;
-        }
-        sift_pg_base::guard::copy_opt(bytes.as_ptr(), tmp, len);
-        drop(bytes);
-        sift_spool_write(spool.cast(), tmp.cast(), len);
-        host_free_ptr(tmp);
-    }
+fn spool_write_vec(spool: &mut CSiftSpool<'_>, bytes: Vec<u8>) {
+    let result = spool_write_try(spool, &bytes);
+    drop(bytes);
+    unsafe { pg_global::result(|| result) };
 }
 fn emit_slot_append(
     w: &mut SiftLookupDepsWriter,
@@ -77,7 +66,7 @@ fn emit_slot_append(
     }
     drop(rdep_fks);
     drop(rdep_maps);
-    unsafe { spool_write_vec(w.spool, spool_bytes) };
+    unsafe { spool_write_vec(&mut *w.spool.cast(), spool_bytes) };
 }
 
 /// Looks up the routes of a granule's lookup rows again. False when a row is damaged.
@@ -115,7 +104,8 @@ unsafe fn deps_replay_refs(
                 domain,
                 spec64,
                 mh,
-                composite_parts([(attr_data, attr_len), (k0, kl0), (k1, kl1)]),
+                [(attr_data, attr_len), (k0, kl0), (k1, kl1)]
+                    .map(|(p, n)| sift_pg_base::guard::some_slice(p.cast(), n as usize)),
                 dst_slot,
             );
         }
@@ -128,7 +118,7 @@ pub unsafe extern "C" fn sift_deps_writer_begin(
     mem_budget: u64,
 ) -> *mut SiftLookupDepsWriter {
     unsafe {
-        let w = host_alloc_bytes(size_of::<SiftLookupDepsWriter>(), true).cast::<SiftLookupDepsWriter>();
+        let w = callback_result(alloc_typed::<SiftLookupDepsWriter>(1, true));
         let mem_cap = (2u64 << 20).min((mem_budget / 4).max((BLCKSZ as u64) * 8));
         let hr = &*h;
         let spec = make_lookup_spec(hr.lk_attr_attnum, hr.lk_key_attnum[0], hr.lk_key_attnum[1]);
@@ -172,8 +162,8 @@ unsafe fn add_granule(
     writer: &mut SiftLookupDepsWriter,
     g: u32,
     gd: &SiftDerivedGranDeps,
-    fks: *const i64,
-    maps: *const i64,
+    fks: &[i64],
+    maps: &[i64],
     refs: DepRefs<'_>,
 ) {
     (crate::host::bindings().preagg.f2c_phase_visit)(crate::f2::consts::F2C_PV_DEPS_ENCODE_REFS);
@@ -187,10 +177,9 @@ unsafe fn add_granule(
             n_fks: gd.n_fks,
             n_maps: gd.n_maps,
         };
-        let (fks, maps) = (opt_slice(fks, gd.n_fks as usize), opt_slice(maps, gd.n_maps as usize));
         let bytes = eng.add_granule(g, sift_spool_len(spool.cast()), head, fks, maps, refs);
         visit_varint_puts(eng);
-        spool_write_vec(spool, bytes);
+        spool_write_vec(&mut *spool.cast(), bytes);
     }
 }
 /// `refs` is what `LookupRefs` collected of the granule, with the strings in place.
@@ -207,7 +196,14 @@ pub unsafe extern "C" fn sift_deps_writer_add(
         let refs = opt_slice(refs.cast::<u8>(), refs_len as usize);
         let Some(w) = w.as_mut() else { return };
         let n_out = w.n_out;
-        add_granule(w, g, gd, fks, maps, DepRefs::new(refs, None, n_out));
+        add_granule(
+            w,
+            g,
+            gd,
+            opt_slice(fks, gd.n_fks as usize),
+            opt_slice(maps, gd.n_maps as usize),
+            DepRefs::new(refs, None, n_out),
+        );
     }
 }
 #[derive(Debug)]
@@ -284,7 +280,14 @@ pub unsafe fn sift_deps_writer_copy_slot(
         let mut deps_hdr = SiftDerivedGranDeps::default();
         if deps_replay_refs(refs.clone(), spec64, cache, spec_sig, rdep, dst_g, &mut gbuf) {
             let _ = (crate::host::bindings().preagg.sift_gran_deps_finish)(&mut gbuf, &mut deps_hdr);
-            add_granule(w, dst_g, &deps_hdr, gbuf.fks, gbuf.maps, refs);
+            add_granule(
+                w,
+                dst_g,
+                &deps_hdr,
+                opt_slice(gbuf.fks, deps_hdr.n_fks as usize),
+                opt_slice(gbuf.maps, deps_hdr.n_maps as usize),
+                refs,
+            );
         } else {
             rs.mark_candidate(dst_g);
         }
@@ -345,40 +348,32 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
             }
         }
         drop(cands);
-        spool_write_vec(spool, pool_wire);
+        spool_write_vec(&mut *spool.cast(), pool_wire);
         {
             let data_bytes = sift_spool_len(spool.cast());
-            let mut rdep_len = 0u64;
-            let rdep_buf = if !rdep.is_null() {
-                let p = sift_rdep_builder_finish(&mut *rdep, ng, &mut rdep_len);
-                if !p.is_null() {
-                    #[cfg(feature = "testing")]
-                    {
-                        sift_preagg_refresh_stats.rdep_parts_written += 1;
-                    }
-                }
-                p
-            } else {
-                ptr::null_mut()
-            };
+            let rdep_buf = rdep.as_mut().and_then(|builder| sift_rdep_builder_finish(builder, ng));
+            let rdep_len = rdep_buf.as_ref().map_or(0, |data| data.len() as u64);
             let plan = pg_global::result_out(DepsFinishPlan::default(), |plan| {
                 *plan = (*rs).finalize(ng, data_bytes, rdep_len)?;
                 Ok(())
             });
-            if !rdep_buf.is_null() {
+            if let Some(data) = rdep_buf {
+                #[cfg(feature = "testing")]
+                {
+                    sift_preagg_refresh_stats.rdep_parts_written += 1;
+                }
                 use crate::f2::consts::ZEROS;
                 if plan.rdep_pad > 0 {
                     sift_spool_write(spool.cast(), ZEROS.as_ptr().cast(), plan.rdep_pad);
                 }
-                sift_spool_write(spool.cast(), rdep_buf.cast(), rdep_len as usize);
-                sift_host_free(rdep_buf);
+                sift_spool_write(spool.cast(), data.as_ptr().cast(), data.len());
             }
             sift_spool_rewind(spool.cast());
             (*w).spool_pos = 0;
             if plan.total_len <= (4u64 << 20) {
-                let buf = host_alloc_bytes(plan.total_len as usize, false);
+                let buf = callback_result(alloc_typed::<u8>(plan.total_len as usize, false));
                 deps_writer_fill(w.cast(), 0, plan.total_len, buf.cast());
-                sift_deps_writer_close(w);
+                sift_deps_writer_close(w.as_mut());
                 sec_out.write(CSecInput {
                     tag: SEC_LOOKUP_DEPS,
                     data: buf.cast(),
@@ -400,21 +395,12 @@ pub unsafe extern "C" fn sift_deps_writer_finish(
         }
     }
 }
-pub unsafe fn sift_deps_writer_has_rdep(w: *const SiftLookupDepsWriter) -> bool {
-    unsafe {
-        if w.is_null() {
-            return false;
-        }
-        let rs = (*w).rs;
-        if rs.is_null() { false } else { (*rs).has_rdep }
-    }
+pub unsafe fn sift_deps_writer_has_rdep(w: Option<&SiftLookupDepsWriter>) -> bool {
+    w.and_then(|w| unsafe { w.rs.as_ref() }).is_some_and(|rs| rs.has_rdep)
 }
-pub unsafe fn sift_deps_writer_close(w: *mut SiftLookupDepsWriter) {
+pub unsafe fn sift_deps_writer_close(w: Option<&mut SiftLookupDepsWriter>) {
     unsafe {
-        if w.is_null() {
-            return;
-        }
-        let wr = &mut *w;
+        let Some(wr) = w else { return };
         if !wr.own.is_null() {
             let own = wr.own;
             wr.own = ptr::null_mut();
@@ -427,8 +413,4 @@ pub unsafe fn sift_deps_writer_close(w: *mut SiftLookupDepsWriter) {
             sift_spool_close(sp.cast());
         }
     }
-}
-
-pub(super) unsafe fn composite_parts<'a>(parts: [(*const core::ffi::c_char, u32); 3]) -> [Option<&'a [u8]>; 3] {
-    parts.map(|(p, n)| unsafe { sift_pg_base::guard::some_slice(p.cast(), n as usize) })
 }

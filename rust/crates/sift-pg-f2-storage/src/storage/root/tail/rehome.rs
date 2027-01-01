@@ -104,9 +104,7 @@ impl Host for RehomeHost<'_> {
             self.resume.budget = budget;
             self.resume.limit = SIFT_TAIL_MOVE_HOLDERS.min(budget / (64 * 1024)) as i32;
             let mut eb = SiftErrBuf::default();
-            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(
-                self.pass.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr),
-            );
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_pg_base::pg::mem::context_ptr(self.pass));
             let st = sift_f2s3_chk_mcxt_create_try(c"sift tail rehome window".as_ptr(), &mut self.window, &mut eb);
             drop(_mcxt);
             sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -207,9 +205,7 @@ impl Host for RehomeHost<'_> {
     }
 
     fn meta_move(&mut self, on: bool) -> Result<(), SiftError> {
-        sift_fsm_meta_move_set(unsafe {
-            <*mut sift_abi::HostRel>::as_ref(if on { self.rel.as_ptr() } else { ptr::null_mut() })
-        });
+        sift_fsm_meta_move_set(on.then_some(self.rel));
         Ok(())
     }
 
@@ -230,9 +226,8 @@ impl Host for RehomeHost<'_> {
 
     fn collect(&mut self, cut: u32) -> Result<Collected, SiftError> {
         let mut key = self.resume.key;
-        let r_ptr = &raw mut self.resume;
-        // SAFETY: `self.rel` and `r_ptr` are valid.
-        self.tail = unsafe { tail_collect(self.rel, self.high_water, self.nscopes, cut, &mut key, r_ptr)? };
+        self.tail =
+            unsafe { tail_collect(self.rel, self.high_water, self.nscopes, cut, &mut key, Some(&mut self.resume))? };
         self.resume.key = key;
         Ok(Collected {
             holders: self.tail.n,

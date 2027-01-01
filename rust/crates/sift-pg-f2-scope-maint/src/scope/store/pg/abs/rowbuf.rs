@@ -65,7 +65,14 @@ pub(crate) unsafe fn sift_pg_replace_patch_rb(
             use sift_pg_base::pg::{McxtOps as _, McxtRef, xact};
             let cx = McxtRef::from_raw(xact::current_context());
             let parent = crate::host::sift_cdi_schema_parent(&*store.schema.cast(), cx);
-            crate::host::sift_cdi_patch_granule(gm, ncols, Some(parent), views, tid, rb_n, cx, None, ptr::null_mut());
+            crate::host::sift_cdi_patch_granule(
+                gm.as_ref(),
+                Some(parent),
+                sift_pg_base::guard::opt_slice_mut(views, ncols as usize),
+                (!tid.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(tid, rb_n as usize)),
+                rb_n,
+                cx,
+            );
         })?;
         let i_s = sift_pg_base::guard::opt_slice_mut(rb.i, rb_ncols as usize);
         let f_s = sift_pg_base::guard::opt_slice_mut(rb.f, rb_ncols as usize);

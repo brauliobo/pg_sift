@@ -7,12 +7,11 @@ use crate::f2::storage::root::cache::{CSiftPlanSnapshot, sift_f2_manifest_meta, 
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::f2::storage::root::tail::prims::{
     SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try,
-    sift_f2s3_tail_mcxt_alloc_in_try,
 };
 use crate::guard::{opt_slice, run_ffi};
 use crate::storage::root::scan::loc::GranuleVisitor;
 use core::ffi::c_int;
-use core::mem::size_of;
+
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_EXT_ROW_PACK;
@@ -31,29 +30,18 @@ unsafe fn gran_index<'a>(pin: &'a mut CSiftF2PartPin) -> Result<&'a CGranInterva
             return Ok(&*cur.cast());
         }
         let ng = pin.granules().len() as u32;
-        let cx = pin.cx.cast::<u8>();
+        let cx = pin.cx.cast();
         let leaves = ng.max(1).next_power_of_two();
-        let (mut ix_p, mut sl_p, mut mx_p) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-        for (dst, sz, zero) in [
-            (&mut ix_p, size_of::<CGranIntervalIdx>(), false),
-            (&mut sl_p, (ng.max(1) as usize) * size_of::<GranSlotC>(), false),
-            (&mut mx_p, (leaves as usize) * 2 * size_of::<u64>(), true),
-        ] {
-            *dst = sift_f2s3_tail_mcxt_alloc_in_try(cx.cast::<sift_abi::HostMemCtx>().as_ref(), sz, zero)?;
-        }
+        let ix = alloc_typed_in::<CGranIntervalIdx>(cx, 1, false)?;
+        let sl_p = alloc_typed_in::<GranSlotC>(cx, ng.max(1) as usize, true)?;
+        let mx_p = alloc_typed_in::<u64>(cx, leaves as usize * 2, true)?;
         let gd = pin.granules();
-        let slots = {
-            let ptr: *mut GranSlotC = sl_p.cast();
-            sift_pg_base::guard::opt_slice_mut(ptr, ng as usize)
-        };
-        let tree = {
-            let ptr: *mut u64 = mx_p.cast();
-            sift_pg_base::guard::opt_slice_mut(ptr, (leaves as usize) * 2)
-        };
+        let slots = sift_pg_base::guard::opt_slice_mut(sl_p, ng as usize);
+        let tree = sift_pg_base::guard::opt_slice_mut(mx_p, leaves as usize * 2);
         build_gran_interval_from_gdir(gd, slots, tree, leaves);
-        let ix = ix_p.cast::<CGranIntervalIdx>();
+
         {
-            *ix = CGranIntervalIdx { n: ng as c_int, slots: sl_p.cast(), leaves, max: mx_p.cast() };
+            *ix = CGranIntervalIdx { n: ng as c_int, slots: sl_p, leaves, max: mx_p };
             pin.gidx = ix.cast();
             sift_f2s3_loc_pin_uncache_if_over(ptr::from_mut(pin));
         }
@@ -212,19 +200,13 @@ unsafe fn visit_desc(
     }
 }
 /* ---- Direct C-ABI entrypoints ---- */
-pub unsafe fn tid_scan_open_res(
-    context: sift_pg_table::types::TidScanContext<'_>,
-) -> Result<*mut TidScan<'_>, SiftError> {
+pub unsafe fn tid_scan_open_res(context: sift_pg_table::types::TidScanContext<'_>) -> Result<&TidScan<'_>, SiftError> {
     let sift_pg_table::types::TidScanContext { rel, cx, store } = context;
     unsafe {
         let view = super::slab_view::view_matching_res(rel, store, None, cx)?;
-        let (index, owned_index) =
-            if (*view).slabs_in_memory { acquire_tid_index(rel, &*view, cx)? } else { (ptr::null_mut(), None) };
-        let (raw, _slot) = sift_pg_base::pg::mcxt::pg_own_box(
-            cx.as_ptr(),
-            TidScan { rel, store, view, index, _owned_index: owned_index },
-        )?;
-        Ok(raw)
+        let index = view.slabs_in_memory.then(|| build_tid_index(rel, view)).transpose()?;
+        let (raw, _slot) = sift_pg_base::pg::mcxt::pg_own_box(cx.as_ptr(), TidScan { rel, store, view, index })?;
+        Ok(&*raw)
     }
 }
 pub unsafe fn tid_scan_visit_res(
@@ -246,12 +228,15 @@ unsafe fn visit_scan(
         let mut pins = ptr::null_mut();
         sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins))?;
         let vres = (|| -> Result<(), SiftError> {
-            let (ix_ptr, _owned) = if !sc.index.is_null() {
-                (sc.index, None)
+            let visit;
+            let ix = if let Some(ix) = sc.index.as_deref() {
+                ix
             } else {
-                acquire_tid_index(sc.rel, &*sc.view, McxtRef::from_raw(pins))?
+                visit = acquire_tid_index(sc.rel, sc.view, McxtRef::from_raw(pins))?;
+                visit.index()
             };
-            let (ix, view, one_block) = (&*ix_ptr, &*sc.view, (lo >> 16) == (hi >> 16));
+            let view = sc.view;
+            let one_block = (lo >> 16) == (hi >> 16);
             let mut err_res = Ok(());
             let _ = ix.visit(lo, hi, |slot| {
                 let (pi, pj) = (slot.partition as usize, slot.part as usize);
@@ -304,7 +289,7 @@ pub unsafe fn visit_granules_res(
         let scan_res =
             tid_scan_open_res(sift_pg_table::types::TidScanContext { rel, store, cx: McxtRef::from_raw(cx) });
         let res = match scan_res {
-            Ok(scan) => visit_scan(&*scan, lo, hi, super::GranuleLoader::Uncached, visitor),
+            Ok(scan) => visit_scan(scan, lo, hi, super::GranuleLoader::Uncached, visitor),
             Err(e) => Err(e),
         };
         pg_mcxt_delete(cx);
@@ -335,8 +320,8 @@ pub unsafe fn sift_f2_locate_order(rel: &HostRel, store: &CSiftF2Store, tid: u64
                 sift_pg_base::host_result!(sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins))?;
                 let v = sift_plan_cache_get(rel.as_ptr(), pins);
                 let ores = (|| -> Result<u64, SiftError> {
-                    let (ix_ptr, _owned) = acquire_tid_index(rel, &*v, McxtRef::from_raw(pins))?;
-                    let (ix, view) = (&*ix_ptr, &*v);
+                    let visit = acquire_tid_index(rel, &*v, McxtRef::from_raw(pins))?;
+                    let (ix, view) = (visit.index(), &*v);
                     let mut key = u64::MAX;
                     let mut err_res = Ok(());
                     let _ = ix.visit(tid, tid, |slot| {
@@ -605,3 +590,5 @@ pub(crate) unsafe fn locate_validation(
     unsafe { super::loc::loc_point_rs(pins, rel, store, tid, true, false, None, callbacks, loc, None) }
 }
 pub use super::locate::locate_checked_packed_res;
+
+use sift_pg_base::pg::mem::alloc_typed_in;

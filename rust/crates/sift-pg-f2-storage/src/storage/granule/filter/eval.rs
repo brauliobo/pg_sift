@@ -96,7 +96,13 @@ pub(super) unsafe fn numeric_dense(
                 }
                 let p0 = (crate::host::bindings().f1.sift_ctest_key)(&cp.ct, 0);
                 let p1 = (crate::host::bindings().f1.sift_ctest_key)(&cp.ct, 1);
-                let r = sift_cf_bool(c.body.cast::<u8>(), nn, p0, p1, dense.as_mut_ptr());
+                let r = sift_cf_bool(
+                    sift_pg_base::guard::opt_slice(c.body.cast(), (nn as usize).div_ceil(8)),
+                    nn,
+                    p0,
+                    p1,
+                    dense,
+                );
                 return Ok(match r {
                     SiftCfResult::False => SIFT_CFILT_ALL_FALSE,
                     SiftCfResult::True => SIFT_CFILT_ALL_TRUE,
@@ -190,16 +196,16 @@ pub(super) unsafe fn dict_dense(
         let codes = chunk_dict_impl(c, &mut d)?;
         let is_part = (crate::storage::granule::dec::chunk_ref_enc(c) & SIFT_ENC_PART_DICT) != 0;
         let use_part = is_part && !cp.part.is_null() && (&*cp.part).dict_n == d.n;
-        let mut own: *mut CR3DictPredCache = ptr::null_mut();
         let res: Result<c_int, SiftError> = (|| {
-            let dc: &CR3DictPredCache = if use_part {
+            let own;
+            let dc = if use_part {
                 &*cp.part
             } else {
                 own = dict_pred_prepare_impl(
                     &*cp.pred,
                     sift_pg_col::host::types::part::StrDict::borrow(d.n, d.off, d.bytes),
                 )?;
-                &*own
+                own.cache()
             };
             let nn = c.nnonnull as u32;
             if dc.n_maybe == 0 && (dc.n_matches == 0 || dc.is_all) {
@@ -229,16 +235,9 @@ pub(super) unsafe fn dict_dense(
                 dict_eval_matches(handle, dc, live, nn, live_nn, dense)
             }
         })();
-        if let Some(cache) = own.as_ref() {
-            if !cache.maybe_bits.is_null() {
-                scope_free(cache.maybe_bits);
-            }
-            scope_free(cache.bits);
-            scope_free(own);
-        }
         if !d.part {
-            scope_free(d.off.cast_mut());
-            scope_free(d.bytes.cast_mut());
+            scope_free(d.off.cast_mut().cast());
+            scope_free(d.bytes.cast_mut().cast());
         }
         res
     }

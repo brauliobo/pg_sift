@@ -90,6 +90,7 @@ pub mod primitives;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, PgList, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 #[inline]
 pub unsafe fn pg_slot_getattr(slot: &sift_abi::HostSlot, att: i32, err: &mut SiftErrBuf) -> (SiftStatus, u64, bool) {
     let (status, result) = unsafe { custom_scan::SlotGetattr::new(att, slot.as_ptr().cast()).with_status(err) };
@@ -104,7 +105,7 @@ pub unsafe fn pg_bind_single_pred(
         use preaggregate::{AggClauseBind, AggSpecNvec, Kind};
         let (_, info) = AggSpecNvec::new(9, ptr::null_mut(), ptr::null_mut(), spec.as_ptr()).with_status(err);
         let mut clause = vec![0u8; info.value0 as usize];
-        let expr = pg_list_nth(info.arg1.cast::<sift_abi::PgList>().as_ref(), fidx);
+        let expr = pg_list_nth(info.arg1.cast::<sift_abi::PgList>().as_ref(), fidx).as_ptr();
         let (status, bound) =
             AggClauseBind::new(expr.cast(), spec.as_ptr(), clause.as_mut_ptr().cast()).with_status(err);
         if status != SiftStatus::Ok || !bound.flag0 {
@@ -134,10 +135,9 @@ pub unsafe fn pg_mcxt_alloc(
     size: usize,
     align: usize,
     zero: bool,
-    err: Option<&mut SiftErrBuf>,
-) -> *mut c_void {
+) -> Result<sift_pg_base::pg::PgSlice<'_, core::mem::MaybeUninit<u8>>, sift_host::SiftError> {
     const ALLOC_ZERO: i32 = 0x04;
-    match unsafe {
+    let p = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             let ctx = cx.map_or_else(|| sift_pg_base::pg::mcxt_current(), HostMemCtx::as_ptr);
             if align != 0 {
@@ -148,15 +148,9 @@ pub unsafe fn pg_mcxt_alloc(
                 sift_pg_base::pg::server::MemoryContextAlloc(ctx, size)
             }
         })
-    } {
-        Ok(p) => p.cast(),
-        Err(e) => {
-            if let Some(err) = err {
-                let _ = crate::guard::write_err_buf(err, &e);
-            }
-            ptr::null_mut()
-        }
-    }
+    }?;
+    unsafe { sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(p.cast(), size)) }
+        .ok_or_else(crate::storage::common::oom_err)
 }
 pub use sift_pg_base::c::sift_host_free as pg_pfree;
 pub use sift_pg_base::pg::externs::bms_free as pg_bms_free;
@@ -167,9 +161,9 @@ pub unsafe fn pg_list_len(list: Option<&PgList>) -> c_int {
     list.map_or(0, |list| unsafe { sift_pg_base::pg::list_len(list) as c_int })
 }
 #[inline]
-pub unsafe fn pg_list_nth(list: Option<&PgList>, index: c_int) -> *mut c_void {
-    list.and_then(|list| unsafe { sift_pg_base::pg::list_nth(list, usize::try_from(index).ok()?) })
-        .unwrap_or(ptr::null_mut())
+pub unsafe fn pg_list_nth(list: Option<&PgList>, index: c_int) -> Option<sift_pg_base::pg::borrow::PgRef<'_, c_void>> {
+    let list = unsafe { sift_pg_base::pg::borrow::PgListRef::from_raw(list?.as_ptr().cast()) };
+    list.get(usize::try_from(index).ok()?)
 }
 #[inline]
 pub unsafe fn pg_list_nth_int(list: Option<&PgList>, index: c_int) -> c_int {
@@ -206,9 +200,10 @@ pub unsafe fn pg_placeholder_datum(
             return (status, datum.value0);
         }
         if typid == 2950 {
-            let p = pg_mcxt_alloc(None, 16, 0, true, Some(err));
-            let st = if p.is_null() { SiftStatus::ErrOom } else { SiftStatus::Ok };
-            return (st, p as usize as u64);
+            return match pg_mcxt_alloc(None, 16, 0, true) {
+                Ok(p) => (SiftStatus::Ok, p.into_raw().cast::<u8>() as usize as u64),
+                Err(e) => (crate::guard::write_error(err, &e), 0),
+            };
         }
         if typid == 1700 && non_empty_text {
             let mut datum = 0u64;

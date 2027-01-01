@@ -176,7 +176,7 @@ pub(super) unsafe fn par_morsel_run_rs(
         if (r.hdr.flags & SIFT_PAR_PART_L0_SLAB) != 0 {
             return sift_pg_base::host_result!(f2e_morsel_slab(
                 scan.as_ptr(),
-                crate::host::input_ptr(&raw const e),
+                (&raw const e).cast_mut().cast(),
                 m.px,
                 r.l0_head
             ));
@@ -211,8 +211,8 @@ pub(super) unsafe fn par_morsel_run_rs(
                     (&raw mut m.desc).cast(),
                     m.pin_slot.as_mut_ptr().cast(),
                     m.part_cx,
-                    crate::host::input_ptr(&raw const e),
-                    crate::host::input_ptr(&raw const tv),
+                    (&raw const e).cast_mut().cast(),
+                    (&raw const tv).cast_mut().cast(),
                     m.cx_buf.cast(),
                     r.part_id as u32,
                     r.manifest_ver,

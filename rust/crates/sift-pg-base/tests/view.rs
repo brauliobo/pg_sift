@@ -1,5 +1,5 @@
 use sift_host::{SiftError, SiftErrorKind};
-use sift_pg_base::{BorrowedView, opt_mut, opt_ref, require_mut, require_ref, slice_i32, slice_i32_mut};
+use sift_pg_base::{BorrowedView, counted_mut, opt_mut, opt_ref, require_mut, require_ref, slice_i32};
 
 #[test]
 fn opt_ref_and_opt_mut_handle_null_and_non_null() {
@@ -38,15 +38,15 @@ fn slice_i32_clamps_non_positive_and_null() {
 }
 
 #[test]
-fn slice_i32_mut_clamps_non_positive_and_mutates_valid() {
+fn counted_mut_clamps_non_positive_and_mutates_valid() {
     let mut data = [1i32, 2, 3, 4];
     // SAFETY: non-positive lengths never dereference `p`; positive length matches `data`.
     unsafe {
-        assert_eq!(slice_i32_mut(data.as_mut_ptr(), -1), &mut []);
-        assert_eq!(slice_i32_mut(data.as_mut_ptr(), i32::MIN), &mut []);
-        assert_eq!(slice_i32_mut(data.as_mut_ptr(), 0), &mut []);
-        assert_eq!(slice_i32_mut::<i32>(core::ptr::null_mut(), 4), &mut []);
-        let s = slice_i32_mut(data.as_mut_ptr(), 3);
+        assert_eq!(counted_mut(data.as_mut_ptr(), -1), &mut []);
+        assert_eq!(counted_mut(data.as_mut_ptr(), i32::MIN), &mut []);
+        assert_eq!(counted_mut(data.as_mut_ptr(), 0), &mut []);
+        assert_eq!(counted_mut::<i32>(core::ptr::null_mut(), 4), &mut []);
+        let s = counted_mut(data.as_mut_ptr(), 3);
         for x in s.iter_mut() {
             *x *= 10;
         }

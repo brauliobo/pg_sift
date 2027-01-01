@@ -98,7 +98,7 @@ pub fn sql_part_dyn_inspect(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, S
         for_each_part_rs(rel.host(), |e, pd| {
             let raw_pin = sift_rs_f2_scan_pin(rel.host(), &*(&raw const *pd).cast::<CPartDesc>(), e.part_id as u32)?;
             let mut hc = requests::HoldPin::default();
-            hc.part = raw_pin.cast();
+            hc.part = raw_pin.as_ptr().cast();
             hc.call()?;
             let pin = hc.pin;
             let inner = (|| -> Result<(), SiftError> {
@@ -237,7 +237,8 @@ pub fn sql_part_corrupt(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
                     let Some(gsec) = p.section(SEC_GRANULES) else {
                         continue;
                     };
-                    let (rec, gd) = part_read_granule_rs(rel.host(), &*p.as_ptr(), pd.ngranules.saturating_sub(1))?;
+                    let (rec, gd) =
+                        part_read_granule_rs(rel.host(), &*p.open().raw().as_ptr(), pd.ngranules.saturating_sub(1))?;
                     let tid_chunk: CChunkRef =
                         ptr::read_unaligned(rec.as_ptr().add(size_of::<CGranuleHeader>()).cast());
                     let rel_off = gd.data_off + u64::from(tid_chunk.off);

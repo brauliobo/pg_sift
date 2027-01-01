@@ -15,8 +15,7 @@ use super::scan_views::{
 };
 use super::types::{
     CSiftColDeltaGranMap, CSiftDynPred, CSiftStorePart, SIFT_COL_CMP_IIN, SIFT_DV_MASK_WORDS, SIFT_GRANULE_ROWS,
-    SIFT_POINT_ROWS_MAX, SIFT_TID_INDEX_ENTRY_BYTES, SIFT_TIDPROBE_NO, pg_alloc, pg_alloc0, run_store, scan_mask_empty,
-    scan_mask_intersect,
+    SIFT_POINT_ROWS_MAX, SIFT_TIDPROBE_NO, run_store, scan_mask_empty, scan_mask_intersect,
 };
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 use crate::f2::storage::build::scan::types::CScanBatchView;
@@ -25,7 +24,7 @@ use crate::storage::store::pg::{
     pg_gbuf_ensure_chunks, pg_gbuf_tids, pg_pin_tidx, pg_pin_zones_for_phys, sift_store_mvcc,
 };
 use core::ffi::c_int;
-use core::mem::size_of;
+
 use core::ptr;
 use sift_f2_part::store::rows::{
     PendingDeletes, PointRows, RowAnswer, RowEval, RowPred, RowShape, all_rows, drop_pending_deletes, eval_undecided,
@@ -154,7 +153,7 @@ impl PendingDeletes for StoreRowHost<'_> {
             }
             let tidx_p = pg_pin_tidx(pv.sv.rel, self.p.pin_mut()?)?;
             let g = pv.read.buffer()?.granule_id as usize;
-            let te = &*tidx_p.add(g * SIFT_TID_INDEX_ENTRY_BYTES).cast();
+            let te = &tidx_p[g];
             Ok(pv.px.is_some_and(|p| sift_pdel_idx_may_hit_granule(p, te))
                 || pv.sv.staged_px.is_some_and(|p| sift_pdel_idx_may_hit_granule(p, te)))
         }
@@ -164,7 +163,7 @@ impl PendingDeletes for StoreRowHost<'_> {
             store_ensure_want_chunks(self.p, None, true)?;
             let gb =
                 self.p.read_mut().view_mut(0, 0).gb.ok_or_else(|| SiftError::invariant("missing granule buffer"))?;
-            let tids = pg_gbuf_tids(gb)?;
+            let tids = pg_gbuf_tids(gb)?.as_ptr();
             self.p.read_mut().tids = tids;
         }
         Ok(())
@@ -298,9 +297,20 @@ fn write_batch(
         batch_flags: 0,
         deferred: if deferred {
             crate::f2::storage::build::scan::types::DeferredLoadTail {
-                load_leaves: Some(store_deferred_load_leaves),
-                load_elems: Some(store_deferred_load_elems),
-                leaf_zone: Some(store_deferred_leaf_zone),
+                load_leaves: Some(|ctx, leaves, count, mask, rows| unsafe {
+                    let leaves = crate::guard::opt_slice(leaves, count.max(0) as usize);
+                    let mask = sift_pg_base::guard::some_slice(mask, (rows.max(0) as usize).div_ceil(64));
+                    store_deferred_load_leaves(&*ctx.cast(), leaves, mask, rows)
+                }),
+                load_elems: Some(|ctx, leaf, elems, count| unsafe {
+                    store_deferred_load_elems(&*ctx.cast(), leaf, crate::guard::opt_slice(elems, count.max(0) as usize))
+                }),
+                leaf_zone: Some(|ctx, leaf, zone, nrows| unsafe {
+                    let Some((value, n)) = store_deferred_leaf_zone(&*ctx.cast(), leaf) else { return false };
+                    zone.write(value);
+                    nrows.write(n);
+                    true
+                }),
                 load_ctx: ptr::from_ref(p).cast_mut().cast(),
             }
         } else {
@@ -346,10 +356,10 @@ pub(crate) unsafe fn granule_batch(p: &CSiftStorePart, b: &mut CScanBatchView) -
                 }
             } else {
                 store_ensure_want_chunks(p, None, true)?;
-                let tids_p = pg_gbuf_tids(&mut *r.gb)?;
+                let tids_p = pg_gbuf_tids(&mut *r.gb)?.as_ptr();
                 r.tids = tids_p;
                 if !o.bridge.is_null() && !(*o.bridge).scores.is_null() {
-                    bscores = pg_alloc0(r.gcx, SIFT_GRANULE_ROWS * size_of::<f32>())?.cast();
+                    bscores = sift_pg_base::pg::mem::alloc_typed_in::<f32>(r.gcx, SIFT_GRANULE_ROWS, true)?.cast();
                 }
                 let row_fn = (*s.vis).row;
                 for w in 0..nw {
@@ -418,7 +428,7 @@ pub(crate) unsafe fn granule_batch(p: &CSiftStorePart, b: &mut CScanBatchView) -
             if !o.tids_unneeded {
                 store_ensure_want_chunks(p, None, true)?;
             }
-            r.tids = if o.tids_unneeded { ptr::null() } else { pg_gbuf_tids(&mut *r.gb)? };
+            r.tids = if o.tids_unneeded { ptr::null() } else { pg_gbuf_tids(&mut *r.gb)?.as_ptr() };
             let scores_s = sift_pg_base::guard::some_slice(bscores, n);
             write_batch(b, p, r, scores_s, n, true);
             return Ok(true);
@@ -426,7 +436,7 @@ pub(crate) unsafe fn granule_batch(p: &CSiftStorePart, b: &mut CScanBatchView) -
         let s = &*(*p).s;
         let want = crate::guard::opt_slice(s.out_want, (*s.store).ncols.max(0) as usize);
         store_ensure_want_chunks(p, (!s.out_want.is_null()).then_some(want), !o.tids_unneeded)?;
-        r.tids = if o.tids_unneeded { ptr::null() } else { pg_gbuf_tids(&mut *r.gb)? };
+        r.tids = if o.tids_unneeded { ptr::null() } else { pg_gbuf_tids(&mut *r.gb)?.as_ptr() };
         store_scan_load_views(p, want, &keep, any)?;
         store_scan_refuse_unsure(p)?;
         let scores_s = sift_pg_base::guard::some_slice(bscores, n);
@@ -457,7 +467,7 @@ pub(crate) unsafe fn part_order_granules(p: &mut CSiftStorePart) -> Result<(), S
         let (_, zones) = pg_pin_zones_for_phys(&*rel, &mut *pin, phys_s, bleaf)?;
         let mut ranks = vec![i64::MIN; ng as usize];
         for g in 0..ng {
-            let z = if zones.is_null() { ptr::null() } else { zones.add(g as usize) };
+            let z = if zones.is_empty() { ptr::null() } else { zones.as_ptr().add(g as usize) };
             let (mut lo, mut hi) = (0i64, 0i64);
             let ordered = sift_f2_zone_ordered_range(z.as_ref(), &mut lo, &mut hi);
             let null_first = !z.is_null() && bound.nulls_first && (*z).nnull > 0;
@@ -472,7 +482,7 @@ pub(crate) unsafe fn part_order_granules(p: &mut CSiftStorePart) -> Result<(), S
         let sp = crate::guard::opt_slice(spans_ptr, nspans);
         let pairs: Vec<(u32, u32)> = sp.iter().map(|s| (s[0], s[1])).collect();
         let (order, best) = order_granules_by_bound(&pairs, |g| ranks.get(g as usize).copied().unwrap_or(i64::MIN));
-        let raw = pg_alloc(pcx, size_of::<u32>() * order.len().max(1))?.cast::<u32>();
+        let raw = sift_pg_base::pg::mem::alloc_typed_in::<u32>(pcx, order.len().max(1), false)?;
         sift_pg_base::guard::write_slice(raw, order.as_ref());
         (*p.r).order = raw;
         (*p.r).norder = order.len() as u32;

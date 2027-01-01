@@ -312,11 +312,19 @@ pub unsafe extern "C" fn sift_derived_list_decode(
 pub unsafe extern "C" fn sift_lookup_raw_decode(
     sec: *const c_void,
     len: u64,
-    ncols: c_int,
+    _ncols: c_int,
     h: *mut c_void,
     dict: *mut c_void,
 ) -> *const c_char {
-    unsafe { sift_rs_lookup_raw_decode_api(sec, len, ncols, h.cast(), dict.cast()) }
+    unsafe {
+        decode_raw_cube(
+            sift_pg_base::guard::opt_slice(sec.cast(), len as usize),
+            sift_pg_base::guard::opt_slice_mut(dict.cast(), 2),
+        )
+        .map(|header| core::ptr::write(h.cast(), header))
+        .err()
+        .map_or(core::ptr::null(), core::ffi::CStr::as_ptr)
+    }
 }
 pub(crate) fn sift_host_lookup_phase_visit(which: c_int) {
     f2c_phase_visit(if which == 0 { 157 } else { 158 });

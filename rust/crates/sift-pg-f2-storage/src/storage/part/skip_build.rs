@@ -385,7 +385,7 @@ pub unsafe extern "C" fn sift_skip_decl_take(pp: *mut *const c_char) -> u8 {
 pub unsafe fn sift_rs_skip_build(
     r: &CSiftRows,
     gs: &[c_int],
-    dicts: &[*const CDictEnc],
+    dicts: &[Option<&CDictEnc>],
     promos: &[CColPromo],
     aux: Option<&crate::f2::storage::meta::aux_budget::SiftAuxBudget>,
     out: &mut CPartBuf,
@@ -439,8 +439,7 @@ pub unsafe fn sift_rs_skip_build(
             if !col_eligible(col) || (budget == 0 && !exp_bloom && !exp_trigram) {
                 continue;
             }
-            let dict = dicts.get(c).copied().unwrap_or(core::ptr::null());
-            let dictionary = dict.as_ref();
+            let dictionary = dicts.get(c).copied().flatten();
             let small_dict = dictionary.is_some_and(|d| d.n as usize <= SKIP_DICT_MAX);
             let view = SkipColumn::from_col(col, nrows);
             let dcode_ptr = if !col.dcode.is_null() {

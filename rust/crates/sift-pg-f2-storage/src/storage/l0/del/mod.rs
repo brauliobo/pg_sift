@@ -92,10 +92,6 @@ impl CPartitionEntryBuf {
     pub fn part_id(&self) -> u64 {
         u64::from_ne_bytes(self.0[0..8].try_into().unwrap_or([0; 8]))
     }
-    #[inline]
-    pub fn key_lo(&self) -> *const u8 {
-        self.0.as_ptr().wrapping_add(8)
-    }
 }
 #[repr(C, align(8))]
 #[derive(Copy, Clone, Debug)]

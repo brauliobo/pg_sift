@@ -92,17 +92,17 @@ impl<'a> SplitSourcePart<'a> {
         Ok(cx.switch(|| {
             guard(|| unsafe {
                 let part = sift_part_open_desc(base.as_ptr(), (&raw const source.part).cast(), source.part_id);
-                PartViewRef::from_ptr(part).map(|part| Self {
-                    part,
-                    granules: opt_slice(sift_part_granule_dir(base, part.as_ptr()), part.ngranules() as usize),
-                })
+                sift_pg_col::host::types::OpenPart::borrow(part)
+                    .ok()
+                    .map(PartViewRef::from)
+                    .map(|part| Self { part, granules: sift_part_granule_dir(base, part.open().raw().as_ref()) })
             })
         })?)
     }
 
     fn deletes(
         &self,
-        base: &HostRel,
+        base: &'a HostRel,
         source: &SiftDerivedSourcePart,
         cx: McxtRef<'a>,
     ) -> Result<Option<&'a CDv>, SiftError> {
@@ -111,9 +111,11 @@ impl<'a> SplitSourcePart<'a> {
             *rows = granule.nrows;
         }
         // SAFETY: as in `open`; there is a count of rows for each granule of the part.
-        Ok(cx.switch(|| {
-            guard(|| unsafe { sift_dv_read(base, &*(&raw const source.part).cast(), source.part_id, rows).as_ref() })
-        })?)
+        Ok(Some(cx.switch(|| {
+            guard(|| unsafe {
+                sift_dv_read(base, &*(&raw const source.part).cast(), source.part_id, rows).leak() as &CDv
+            })
+        })?))
     }
 }
 
@@ -450,7 +452,7 @@ impl<'a> RangeSplit<'a> {
 
 fn has_dead_rows(deletes: &CDv, granule: u32) -> bool {
     // SAFETY: the deletes of a part are read as a whole.
-    unsafe { sift_dv_granule(deletes, granule).as_ref() }.is_some_and(|granule| granule.ndead > 0)
+    unsafe { sift_dv_granule(deletes, granule) }.is_some_and(|granule| granule.ndead > 0)
 }
 
 fn rows_of(granules: &[CGranuleDesc], first: u32, len: u32) -> u64 {

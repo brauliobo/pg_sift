@@ -352,7 +352,7 @@ pub unsafe fn dml_finish_bulk_try(rel: &HostRel) -> Result<(), sift_host::SiftEr
     unsafe {
         sift_r3_stage_flush_with_deletes(rel)?;
         sift_r3_stage_discard(rel)?;
-        let s = store_open_impl(rel)?;
+        let s = store_open_impl(rel)?.as_ptr();
         if (*tbl_extra(&*s).get()).has_unique {
             sift_tbl_rowlock_staged_written(rel.as_ptr());
         }
@@ -459,7 +459,7 @@ pub unsafe fn dml_tuple_insert_try(
     cid: u32,
     opts: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let s = store_open_impl(rel)?;
+    let s = store_open_impl(rel)?.as_ptr();
     let mut k = [0u8; SIFT_BOUND_BYTES];
     let fr = (opts & TABLE_INSERT_FROZEN) != 0;
     crate::leaf::ser_insert_check(rel)?;
@@ -480,7 +480,7 @@ pub unsafe fn dml_multi_insert_try(
     cid: u32,
     opts: c_int,
 ) -> Result<(), SiftError> {
-    let s = store_open_impl(rel)?;
+    let s = store_open_impl(rel)?.as_ptr();
     let n = slots.len() as c_int;
     let pub_on = unsafe { sift_tbl_check_publication(rel.as_ptr()) };
     let fr = (opts & TABLE_INSERT_FROZEN) != 0;

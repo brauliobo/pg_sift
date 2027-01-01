@@ -14,9 +14,7 @@ use crate::two::core::abi::{
     TWO_SVEC_STRVIEW, cell_day, is_any_month_dim, preagg_span_ref, resolve_key_kind,
 };
 use crate::two::core::comp::two_preagg_build_comp_index;
-use crate::two::core::pg::{
-    sift_f2pg_two_pfree, sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rel_id, sift_f2pg_two_rstat_inc,
-};
+use crate::two::core::pg::{sift_f2pg_two_rel_has_emb_preagg, sift_f2pg_two_rel_id, sift_f2pg_two_rstat_inc};
 use crate::two::fold::par::{TwoDistSet, TwoFoldGran, two_preagg_cal_key};
 use core::ffi::c_int;
 use core::ptr;
@@ -304,10 +302,10 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
         if (used == 0 && nvalues == 0) || nvalues.max(1) * 8 > TWO_PG_MAX_ALLOC {
             return Ok(None);
         }
-        let bytes: *mut u8 = if used > 0 {
+        let bytes = if used > 0 {
             PreaggSection::new(sift_pg_base::pg::held(gran.rel), &*gran.pp).values(lo, span)?
         } else {
-            ptr::null_mut()
+            None
         };
         let mut sets = vec![TwoDistSet::default(); gran.ncells as usize];
         let mut values = vec![0i64; nvalues.max(1) as usize];
@@ -318,7 +316,7 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
             let dref = stored.dist_for_dim(c_int::from(dim), c_int::from(bin));
             decode_dist_ref_set(
                 dref,
-                sift_pg_base::guard::opt_slice(bytes, span as usize),
+                bytes.as_deref().unwrap_or_default(),
                 lo,
                 cap,
                 sift_pg_base::guard::opt_slice_mut(values.as_mut_ptr().cast(), values.len()),
@@ -326,7 +324,6 @@ pub(crate) unsafe fn two_preagg_shared_dist_get(
                 &mut off,
             );
         }
-        sift_f2pg_two_pfree(bytes);
         let sd = Rc::new(TwoSharedDist { sets, values });
         sh.caches.dist_put(dk, &sd);
         Ok(Some(sd))

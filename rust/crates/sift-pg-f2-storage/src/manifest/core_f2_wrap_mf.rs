@@ -2,31 +2,23 @@
 use super::pg_io::CSiftXlog;
 use super::{CSiftPartTailView, core_f2_dsm_rt};
 use crate::f2::manifest::common::{SIFT_CDLA_INDEXED_DIR, SIFT_F2_SPLIT_LOCK_BLKNO};
-use crate::guard::write_err_buf;
+
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
     Cf2Gate, Cf2Lease, Cf2Publish, Cf2TailView, Cf2TestPoint, PeekLimit, PeekPhase, PeekPhaseLog, PeekRuntime,
 };
-use crate::manifest::core_f2_wrap::*;
+
 use crate::manifest::mf::io::CSiftManifestPublish;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, SIFT_RS_BLCKSZ, SiftErrBuf, SiftStatus};
-use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartitionEntry};
+use sift_abi::{HostMemCtx, HostRel, SIFT_RS_BLCKSZ};
+use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData};
 use sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET;
 use sift_host::SiftError;
 use sift_pg_base::pg::{HeavyLock, LockMode, PartLock, RelFields};
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::InterruptHoldoffCount;
 use sift_pg_sys::pg::{GetTopFullTransactionIdIfAny, IsInParallelMode};
-#[inline]
-pub(crate) fn res_to_status(res: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
-    match res {
-        Ok(()) => SiftStatus::Ok,
-        Err(e) => write_err_buf(err, &e),
-    }
-}
-/* ---- `mf_io` wrappers (`sift_mf_pg_*`) ---- */
 #[inline]
 pub(crate) fn sift_mf_pg_part_lock_held(rel: &HostRel, part_id: u64) -> bool {
     let lock = PartLock::Change.of(rel, part_id);
@@ -78,93 +70,6 @@ pub(crate) fn sift_mf_pg_take_preferred_page_try(rel: &HostRel) -> Result<Option
 pub(crate) fn sift_mf_pg_dv_stream_len_try(rel: &HostRel, blk: u32) -> Result<u32, SiftError> {
     unsafe { sift_pg_base::pg::pg_try_call(|| crate::f2::storage::l0::delvec::api::sift_dv_stream_len(rel, blk)) }
 }
-unsafe fn mf_stream_file_op<T>(
-    write: impl FnOnce(*mut c_void, *mut c_void, u64, u32) -> Result<(), SiftError>,
-    op: c_int,
-    handle: *mut *mut T,
-    buf: *mut u8,
-    len: usize,
-    close_fn: unsafe extern "C" fn(*mut T),
-) -> Result<(), SiftError> {
-    unsafe {
-        if op == 4 {
-            if !(*handle).is_null() {
-                close_fn(*handle);
-                *handle = ptr::null_mut();
-            }
-            return Ok(());
-        }
-        write(handle.cast(), buf.cast(), len as u64, op as u32)
-    }
-}
-pub(crate) unsafe fn sift_mf_pg_spool_op_try(
-    op: c_int,
-    sp: &mut *mut sift_abi::handles::SiftSpool,
-    buf: *mut u8,
-    len: usize,
-) -> Result<u64, SiftError> {
-    unsafe {
-        mf_stream_file_op(
-            |p0, p1, u0, n0| {
-                sift_pg_base::pg::pg_try_call(|| {
-                    let sp = p0.cast::<*mut sift_abi::handles::SiftSpool>();
-                    if n0 == 0 {
-                        *sp = sift_pg_core::sys::runtime::spool::sift_spool_budget(256);
-                    } else if n0 == 1 {
-                        sift_pg_core::sys::runtime::spool::sift_spool_write(*sp, p1.cast(), u0 as usize);
-                    } else if n0 == 2 {
-                        sift_pg_core::sys::runtime::spool::sift_spool_rewind(*sp);
-                    } else {
-                        sift_pg_core::sys::runtime::spool::sift_spool_read(*sp, p1.cast(), u0 as usize);
-                    }
-                })
-            },
-            op,
-            sp,
-            buf.cast(),
-            len,
-            sift_spool_close,
-        )?;
-        Ok(if op == 2 { sift_spool_len(*sp) } else { 0 })
-    }
-}
-pub(crate) unsafe fn sift_mf_pg_owner_spill_op_try(
-    op: c_int,
-    handle: *mut *mut c_void,
-    buf: *mut u8,
-    len: usize,
-) -> Result<(), SiftError> {
-    unsafe {
-        mf_stream_file_op(
-            |p0, p1, u0, n0| {
-                let h = p0.cast::<*mut sift_abi::HostBufFile>();
-                if n0 == 2 {
-                    let rc = sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::server::BufFileSeek(*h, 0, 0, 0))?;
-                    if rc == 0 {
-                        Ok(())
-                    } else {
-                        Err(SiftError::host_sqlstate(
-                            sift_col_am::am_orch::make_sqlstate(b'5', b'8', b'0', b'3', b'0') as u32,
-                            "could not rewind packed ownership run",
-                        ))
-                    }
-                } else {
-                    sift_pg_base::pg::pg_try_call(|| match n0 {
-                        0 => *h = sift_pg_base::pg::server::BufFileCreateTemp(false),
-                        1 => sift_pg_base::pg::server::BufFileWrite(*h, p1.cast(), u0 as usize),
-                        3 => sift_pg_base::pg::server::BufFileReadExact(*h, p1.cast(), u0 as usize),
-                        _ => {}
-                    })
-                }
-            },
-            op,
-            handle.cast(),
-            buf.cast(),
-            len,
-            BufFileClose,
-        )
-    }
-}
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_publish_lock_try(
     rel: &HostRel,
@@ -173,37 +78,6 @@ pub(crate) unsafe fn sift_mf_pg_publish_lock_try(
 ) -> Result<(), SiftError> {
     let mut a = Cf2Publish { p1: ptr::from_mut(out).cast(), p0: rel.as_ptr().cast(), b0: excl };
     unsafe { a.try_call() }
-}
-#[inline]
-pub(crate) unsafe fn sift_mf_pg_col_meta_read_inline_try(
-    rel: &HostRel,
-    out_meta: *mut SiftColMetaPageData,
-    out_inl: *mut *mut SiftPartitionEntry,
-    out_ninl: *mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        let m = sift_pg_base::pg::pg_try_call(|| {
-            crate::f2::storage::root::rel::meta_ops::sift_col_meta_read_inline(rel.as_ptr(), out_inl.cast(), out_ninl)
-        })?;
-        *out_meta = m;
-        Ok(())
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_mf_pg_col_meta_copy_inline_try(
-    buf: i32,
-    out_inl: *mut *mut SiftPartitionEntry,
-    out_ninl: *mut c_int,
-) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::f2::storage::root::rel::meta_api::sift_col_meta_copy_inline(
-                sift_f2_pg_buf_page(buf),
-                out_inl.cast(),
-                out_ninl,
-            );
-        })
-    }
 }
 #[inline]
 pub(crate) fn sift_mf_pg_col_meta_recheck_ver_try(rel: &HostRel, out_ver: &mut u64) -> Result<(), SiftError> {
@@ -301,43 +175,6 @@ pub(crate) fn sift_mf_pg_store_open_meta_try(rel: &HostRel, page: &[u8; SIFT_RS_
     )
     .map(|_| ())
 }
-#[derive(Debug)]
-pub struct SiftMfPgPageExpectSnapTryArgs {
-    pub rel: *mut HostRel,
-    pub page: *const u8,
-    pub blk: u32,
-    pub ptype: u16,
-    pub generation: u64,
-    pub part_id: u32,
-    pub snap_ver: u64,
-    pub err: *mut SiftErrBuf,
-}
-#[inline]
-pub unsafe fn sift_mf_pg_page_expect_snap_try(
-    SiftMfPgPageExpectSnapTryArgs {
-        rel,
-        page,
-        blk,
-        ptype,
-        generation,
-        part_id,
-        snap_ver,
-        err,
-    }: SiftMfPgPageExpectSnapTryArgs,
-) -> SiftStatus {
-    res_to_status(
-        crate::manifest::rt::io_meta::page_expect_snap_inner(
-            unsafe { &*rel },
-            unsafe { &*page.cast() },
-            blk,
-            ptype,
-            generation,
-            part_id,
-            snap_ver,
-        ),
-        err,
-    )
-}
 #[inline]
 pub(crate) fn sift_mf_pg_standby_recycled(rel: &HostRel, blk: u32, stamp: u64, snap_ver: u64) -> bool {
     crate::manifest::rt::io_meta::standby_recycled_inner(rel, blk, stamp, snap_ver).unwrap_or(false)
@@ -388,13 +225,13 @@ pub(crate) unsafe fn sift_mf_pg_cddir_load_try(
             let dir_blks = a.p3.cast::<u32>();
             let why = a.p4.cast::<c_char>();
             if !why.is_null() {
+                sift_pg_base::guard::free_opt(dir_blks);
                 return crate::manifest::mf::rt_tail::cddir_handle_error_inner(
                     rel,
                     &vr.col_delta,
                     part_id,
                     snap_ver,
-                    dir_blks,
-                    why,
+                    core::ffi::CStr::from_ptr(why),
                 );
             }
         }

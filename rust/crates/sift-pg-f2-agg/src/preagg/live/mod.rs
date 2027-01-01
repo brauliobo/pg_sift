@@ -233,8 +233,10 @@ unsafe fn patch_value(p: Option<&CLivePatch>) -> LivePatchVal<'_> {
         }
     }
 }
-unsafe fn row_patch(map: Option<&CLiveGranMap>, leaf: i32, row: u16) -> Option<&CLivePatch> {
-    unsafe { sift_col_delta_find_row(map?, (leaf + 1) as i16, row).cast::<CLivePatch>().as_ref() }
+pub(crate) unsafe fn row_patch(map: Option<&CLiveGranMap>, leaf: i32, row: u16) -> Option<&CLivePatch> {
+    unsafe {
+        sift_col_delta_find_row(map, (leaf + 1) as i16, row).map(|p| &*core::ptr::from_ref(p).cast::<CLivePatch>())
+    }
 }
 pub(crate) unsafe fn live_dv_masks(
     baseline: Option<&CDvGran>,
@@ -246,10 +248,10 @@ pub(crate) unsafe fn live_dv_masks(
         if let Some(baseline) = baseline {
             sift_r3_dv_mask64(baseline, None, prior);
         }
-        if o.has_dead() {
-            sift_r3_dv_mask64(&*o.dead(), o.snap().as_ref(), dead);
+        if let Some(dv) = o.dead() {
+            sift_r3_dv_mask64(dv, o.snap(), dead);
         }
-        Ok(sift_preagg_pending_mask(o.as_ptr().cast(), dead.as_mut_ptr()))
+        Ok(sift_preagg_pending_mask(core::ptr::from_ref(o.record()).cast(), dead.as_mut_ptr()))
     }
 }
 pub(crate) unsafe fn live_changed_rows(
@@ -264,7 +266,7 @@ pub(crate) unsafe fn live_changed_rows(
         let relevant = patch.attnum_bloom & stored.att_bloom != 0;
         let mut it = FromZeros::new_zeroed();
         sift_col_delta_patches_all(&mut it, patch);
-        while let Some(pr) = sift_col_delta_patch_next(&mut it).as_ref() {
+        while let Some(pr) = sift_col_delta_patch_next(&mut it) {
             let bit = 1u64 << (pr.row_ordinal & 63);
             let w = (pr.row_ordinal >> 6) as usize;
             if pr.attnum == SIFT_CD_ATT_TID_REMAP {
@@ -299,7 +301,7 @@ pub(crate) unsafe fn live_open_view(
     partial_inputs: Option<&sift_abi::PgBitmapset>,
 ) -> Result<CGranuleView, SiftError> {
     unsafe {
-        let (ncols, _) = part_hdr_dims(&*o.part().cast());
+        let (ncols, _) = part_hdr_dims(&*o.record().part.cast());
         let want = pg_alloc_cur(ncols as usize, true)?.cast::<bool>();
         mark_subtract_cols(cd, &reads.into(), opt_slice_mut(want, ncols as usize));
         if let Some(partial_inputs) = partial_inputs {

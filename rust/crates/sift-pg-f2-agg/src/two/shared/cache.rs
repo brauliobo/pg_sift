@@ -227,9 +227,9 @@ pub(crate) unsafe fn two_preagg_read_dist(
         if span == 0 {
             return Ok(0);
         }
-        let bytes = PreaggSection::new(sift_pg_base::pg::held(f.gran.rel), &*f.gran.pp).values(lo, span)?;
+        let bytes = PreaggSection::new(sift_pg_base::pg::held(f.gran.rel), &*f.gran.pp).read_values(lo, span)?;
         f.dist_off = lo;
-        f.dist_bytes = bytes;
+        f.dist_bytes = bytes.leak().as_mut_ptr();
         f.dist_len = span as usize;
         Ok(span)
     }
@@ -244,7 +244,14 @@ pub(crate) unsafe fn two_preagg_bind_part(ctx: &mut CTwoPreaggCtx, o: &GranuleOf
         host_mcxt_reset(ctx.part_cx)?;
         let (offer, mut len) = (o, 0u64);
         ctx.exceptions = call_eb(|eb| {
-            sift_f2e_pg_read_sec_in_cx(offer.rel(), offer.part().cast(), TWO_SEC_VARIANT_EXC, ctx.part_cx, &mut len, eb)
+            sift_f2e_pg_read_sec_in_cx(
+                offer.record().rel,
+                offer.record().part.cast(),
+                TWO_SEC_VARIANT_EXC,
+                ctx.part_cx,
+                &mut len,
+                eb,
+            )
         })?;
         ctx.nexceptions = if ctx.exceptions.is_null() { 0 } else { (len / 12) as c_int };
         ctx.part_gen = offer.read_gen();
@@ -276,20 +283,14 @@ pub(crate) unsafe fn two_preagg_shared_open_part(
                 .ok_or_else(|| SiftError::invariant("missing shared derived part"))?
                 .as_ptr()
                 .cast::<sift_pg_f2_storage::storage::abi::structs::CSiftPart>();
-            let rp = call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, SIFT_PART_READ_PAGE_SZ, 0, true, Some(eb)))?;
+            let rp =
+                sift_f2pg_two_mcxt_alloc(None, SIFT_PART_READ_PAGE_SZ, 0, true)?.into_raw().cast::<core::ffi::c_void>();
             let pr = &mut *part;
             pr.read_page = rp.cast();
             pr.read_page_mask = 0;
             let mut dlp = sift_f2pg_two_derived_open_query(rel.as_ptr().cast(), part.cast::<c_void>())?;
             if !dlp.is_null()
-                && !check_derived_mvcc(
-                    &mut sh.mvcc_cache,
-                    sh.part_cx.as_ref(),
-                    &mut *dlp,
-                    stored,
-                    Some(rec),
-                    o.snap().as_ref(),
-                )?
+                && !check_derived_mvcc(&mut sh.mvcc_cache, sh.part_cx.as_ref(), &mut *dlp, stored, Some(rec), o.snap())?
             {
                 sift_pg_base::pg::error::pg_try(|eb| {
                     sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_close(dlp.cast(), eb)

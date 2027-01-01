@@ -84,7 +84,10 @@ pub(super) unsafe fn router_of(
             }
             let _ = crate::pg_result_val(Some(rel), || {
                 plan_v.visit_parts(&*rel.as_ptr(), i, |pd| {
-                    if sift_scope_router_wants_part(r_ptr.cast(), pd.part_gen) {
+                    if sift_scope_router_wants_part(
+                        r_ptr.cast::<sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                        pd.part_gen,
+                    ) {
                         r.parts_touched += 1;
                     }
                     core::ops::ControlFlow::Continue::<()>(())

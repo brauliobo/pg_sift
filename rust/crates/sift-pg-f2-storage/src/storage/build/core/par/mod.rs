@@ -28,7 +28,7 @@ use super::{CBuildRange, CBuildRangeOut, SIFT_TIER_COLD_L2, sift_r3_bs_granule_r
 use crate::f2::consts::SIFT_F2_PHASE_WRITE;
 use crate::f2::storage::codec::p1::merge::WorkerSummary;
 use crate::f2::storage::codec::p1::{sift_r3_p1_build_shared_codecs, sift_r3_shared_codecs_serialize};
-use crate::f2::storage::common::{maxalign, scope_free};
+use crate::f2::storage::common::maxalign;
 use crate::f2::storage::l0::uniq::build::KeySort;
 use sift_pg_base::pg::lwlock::{LwLock, Tranche};
 
@@ -535,7 +535,7 @@ impl Leader {
             // SAFETY: the workers have left their summaries and wait for the leader, and the stage gets the codecs.
             let codecs = unsafe {
                 let slots = opt_slice(self.parts::<StageSlot>(), count);
-                let mut workers: Vec<_> = stage.summary().as_ref().map(WorkerSummary::Local).into_iter().collect();
+                let mut workers: Vec<_> = stage.summary().map(WorkerSummary::Local).into_iter().collect();
                 for slot in slots {
                     let (blob, len) =
                         (slot.summary.load(Ordering::Acquire), slot.summary_bytes.load(Ordering::Relaxed));
@@ -544,19 +544,20 @@ impl Leader {
                     }
                 }
                 let codecs = sift_r3_p1_build_shared_codecs(build.f(), SIFT_TIER_COLD_L2, workers)?;
-                stage.set_codecs(codecs);
+
                 for slot in slots {
                     let blob = slot.summary.swap(0, Ordering::Relaxed);
                     if blob != 0 {
                         area.free(blob)?;
                     }
                 }
-                let (blob, len) = sift_r3_shared_codecs_serialize(&*codecs)?;
-                let kept = area.keep(opt_slice(blob.cast_const(), len));
-                scope_free(blob);
-                shared.codecs_bytes.store(len, Ordering::Relaxed);
-                shared.codecs.store(kept?, Ordering::Release);
-                codecs
+                let blob = sift_r3_shared_codecs_serialize(&codecs);
+                let kept = area.keep(&blob)?;
+                shared.codecs_bytes.store(blob.len(), Ordering::Relaxed);
+                shared.codecs.store(kept, Ordering::Release);
+                let at = core::ptr::from_ref(&*codecs).cast_mut();
+                stage.set_codecs(codecs);
+                at
             };
             stage.plan_claims(&shared.board)?;
             Ok(codecs)

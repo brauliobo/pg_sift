@@ -65,16 +65,15 @@ pub unsafe fn slice_i32<'a, T>(p: *const T, n: i32) -> &'a [T] {
     unsafe { crate::guard::opt_slice(p, len) }
 }
 
-/// Converts a nullable `(p, n)` pair with signed `i32` length into a mutable
-/// slice, clamping any `n <= 0` to `&mut []` to prevent signed-to-unsigned wrap UB.
+/// Borrows a mutable buffer, treating negative and unrepresentable counts as empty.
 ///
 /// # Safety
-/// When `n > 0` and `p` is non-null and aligned, `p` must be exclusively accessible for `n as usize` initialized
-/// `T` elements for `'a`.
+/// For positive counts and a non-null aligned pointer, the elements must be
+/// initialized and exclusively accessible for `'a`. Use `MaybeUninit<T>` for output slots.
 #[inline]
 #[cfg_attr(feature = "testing", track_caller)]
-pub unsafe fn slice_i32_mut<'a, T>(p: *mut T, n: i32) -> &'a mut [T] {
-    let len = usize::try_from(n).unwrap_or(0);
+pub unsafe fn counted_mut<'a, T>(p: *mut T, n: impl TryInto<usize>) -> &'a mut [T] {
+    let len = n.try_into().unwrap_or(0);
     // SAFETY: `len` is 0 when `n <= 0`; otherwise caller guarantees `p` holds `len` writable `T`.
     unsafe { crate::guard::opt_slice_mut(p, len) }
 }

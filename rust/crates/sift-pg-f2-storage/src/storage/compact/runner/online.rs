@@ -259,7 +259,7 @@ impl OnlineHost for PgCompact<'_> {
             (crate::host::bindings().crt.sift_xid_horizon_init)(job.horizon, CFullTransactionId { value: horizon });
             sift_fsm_meta_pool_drain(rel);
             sift_col_meta_maybe_upgrade_24(Some(rel));
-            if !sift_manifest_find_entry(rel, part_id, key_lo.as_ptr(), (&raw mut run.entry).cast()) {
+            if !sift_manifest_find_entry(rel, part_id, Some(&key_lo), &mut run.entry) {
                 return None;
             }
             job.asked.bounds_hold = (run.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0
@@ -400,7 +400,12 @@ impl OnlineHost for PgCompact<'_> {
         let (rel, part_id, key_lo, entry) = (job.rel, job.part_id, run.target.key_lo.as_ptr(), &raw mut run.entry);
         // SAFETY: the parts live in the current context, which outlives the compaction.
         let parts = pg_try(|| unsafe {
-            if !sift_manifest_find_entry(rel, part_id, key_lo, entry.cast()) {
+            if !sift_manifest_find_entry(
+                rel,
+                part_id,
+                key_lo.cast::<sift_f2_manifest::bounds::BoundBytes>().as_ref(),
+                &mut *entry,
+            ) {
                 return None;
             }
             sift_manifest_read_parts(rel, &*entry).map(|parts| &*parts.leak())
@@ -432,10 +437,9 @@ impl OnlineHost for PgCompact<'_> {
                     sift_pg_base::pg::PgMemCtx::from_owned(scratch).ok_or_else(crate::storage::common::oom_err)?;
                 let vector = pg_try(|| {
                     let _cx = PgMcxtGuard::switch(scratch.mcxt().as_ptr());
-                    sift_dv_read(rel, &*ptr::from_ref(now).cast(), part_id, &grows)
+                    sift_dv_read(rel, &*ptr::from_ref(now).cast(), part_id, &grows).leak()
                 })?;
                 let committed = inputs.bitmaps(input, DeadRows::Committed);
-                let vector = vector.as_ref().ok_or_else(|| SiftError::invalid("missing deletion vector"))?;
                 sift_compact_collect_meanwhile(rel, part_id, was, &committed, vector, fold, deletes)?;
             }
         }

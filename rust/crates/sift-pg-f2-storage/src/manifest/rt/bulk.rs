@@ -25,7 +25,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::pg::xact;
-use sift_pg_base::pg::{McxtOps as _, McxtRef};
+use sift_pg_base::pg::{McxtOps as _, McxtRef, PgBox};
 use sift_pg_sys::pg::{ForkNumber, smgr_bulk_start_rel};
 sift_pg_base::pg_backend_local! {
     static BULK_BUILDING_RELID: Cell<u32> = const { Cell::new(0) };
@@ -196,24 +196,28 @@ fn takes_bulk_run(rel: &HostRel) -> bool {
 pub unsafe extern "C" fn sift_bulk_run_eligible(rel: *mut HostRel) -> bool {
     takes_bulk_run(unsafe { &*rel })
 }
-fn bulk_run_start_fresh_inner(rel: &HostRel, ext: &[CSiftExtent]) -> Result<*mut CSiftBulkRun, SiftError> {
+fn bulk_run_start_fresh_inner<'a>(
+    rel: &HostRel,
+    ext: &[CSiftExtent],
+    cx: McxtRef<'a>,
+) -> Result<Option<PgBox<'a, CSiftBulkRun>>, SiftError> {
     unsafe {
         if ext.is_empty() || !takes_bulk_run(rel) {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
-        let cx = McxtRef::from_raw(xact::current_context());
+
         let fresh = cx.copy_slice(ext)?;
-        let run = cx.boxed(CSiftBulkRun {
+        let mut run = cx.boxed(CSiftBulkRun {
             state: ptr::null_mut(),
             fresh: ptr::null_mut(),
             nfresh: ext.len() as c_int,
             written: false,
         })?;
         let state = pg_try_call(|| smgr_bulk_start_rel(rel.as_ptr().cast(), ForkNumber::MAIN_FORKNUM))?;
-        let run = run.leak();
+
         run.fresh = fresh.into_raw().cast();
         run.state = state;
-        Ok(run)
+        Ok(Some(run))
     }
 }
 pub unsafe extern "C" fn sift_bulk_run_start_fresh(
@@ -226,20 +230,24 @@ pub unsafe extern "C" fn sift_bulk_run_start_fresh(
     }
     pg_call_res(unsafe { rel.as_ref() }, || {
         let sl = unsafe { opt_slice(ext, next.max(0) as usize) };
-        bulk_run_start_fresh_inner(unsafe { &*rel }, sl)
+        bulk_run_start_fresh_inner(unsafe { &*rel }, sl, unsafe { &*xact::current_context() }).map(|run| match run {
+            Some(r) => r.into_raw(),
+            None => ptr::null_mut(),
+        })
     })
 }
-fn alloc_bulk_extent_inner(
+fn alloc_bulk_extent_inner<'a>(
+    cx: McxtRef<'a>,
     rel: &HostRel,
     want_blocks: u32,
     out: &mut CSiftExtent,
-    mut run_out: Option<&mut *mut CSiftBulkRun>,
+    mut run_out: Option<&mut Option<PgBox<'a, CSiftBulkRun>>>,
     empty_only: bool,
 ) -> Result<bool, SiftError> {
     if want_blocks == 0 || rel.is_temporary() {
         *out = if want_blocks > 0 { alloc(rel, want_blocks)? } else { CSiftExtent::default() };
         if let Some(slot) = run_out {
-            *slot = ptr::null_mut();
+            *slot = None;
         }
         return Ok(true);
     }
@@ -251,7 +259,7 @@ fn alloc_bulk_extent_inner(
     {
         drop(c);
         *out = reused;
-        *slot = ptr::null_mut();
+        *slot = None;
         return Ok(true);
     }
     if empty_only && sift_rs_fsm_reusable_blocks(rel)? != 0 {
@@ -279,33 +287,39 @@ fn alloc_bulk_extent_inner(
     }
     *out = CSiftExtent { start: eof, nblocks: want_blocks };
     if let Some(slot) = run_out {
-        *slot = if takes_bulk_run(rel) {
-            bulk_run_start_fresh_inner(rel, core::slice::from_ref(out))?
-        } else {
-            ptr::null_mut()
-        };
+        *slot = bulk_run_start_fresh_inner(rel, core::slice::from_ref(out), cx)?;
     }
     Ok(true)
 }
-pub fn sift_fsm_alloc_bulk_extent(
+pub fn sift_fsm_alloc_bulk_extent<'a>(
+    cx: McxtRef<'a>,
     rel: &HostRel,
     want_blocks: u32,
     out: &mut CSiftExtent,
-    run_out: Option<&mut *mut CSiftBulkRun>,
+    run_out: Option<&mut Option<PgBox<'a, CSiftBulkRun>>>,
 ) {
-    pg_call_res(Some(rel), || alloc_bulk_extent_inner(rel, want_blocks, out, run_out, false).map(|_| ()));
+    pg_call_res(Some(rel), || alloc_bulk_extent_inner(cx, rel, want_blocks, out, run_out, false).map(|_| ()));
 }
 pub unsafe extern "C" fn sift_fsm_try_bulk_extent(rel: *mut HostRel, want_blocks: u32, out: *mut CSiftExtent) -> bool {
     let (rel_ref, out_ref) = unsafe { (&*rel, &mut *out) };
-    pg_call_res(unsafe { rel.as_ref() }, || alloc_bulk_extent_inner(rel_ref, want_blocks, out_ref, None, true))
+    pg_call_res(unsafe { rel.as_ref() }, || {
+        alloc_bulk_extent_inner(unsafe { &*xact::current_context() }, rel_ref, want_blocks, out_ref, None, true)
+    })
 }
 pub unsafe extern "C" fn sift_bulk_run_begin(rel: &HostRel, ext: *const CSiftExtent, next: c_int) -> *mut CSiftBulkRun {
     let sl = unsafe { opt_slice(ext, next.max(0) as usize) };
-    pg_call_res(Some(rel), || bulk_run_begin_inner(rel, sl))
+    match pg_call_res(Some(rel), || bulk_run_begin_inner(rel, sl, unsafe { &*xact::current_context() })) {
+        Some(run) => run.into_raw(),
+        None => ptr::null_mut(),
+    }
 }
-pub fn bulk_run_begin_inner(rel: &HostRel, ext: &[CSiftExtent]) -> Result<*mut CSiftBulkRun, SiftError> {
+pub(crate) fn bulk_run_begin_inner<'a>(
+    rel: &HostRel,
+    ext: &[CSiftExtent],
+    cx: McxtRef<'a>,
+) -> Result<Option<PgBox<'a, CSiftBulkRun>>, SiftError> {
     if ext.is_empty() || !takes_bulk_run(rel) {
-        return Ok(ptr::null_mut());
+        return Ok(None);
     }
     let mut sorted = ext.to_vec();
     let max_end = sift_rs_bulk_run_sort_extents(&mut sorted, MAX_BLOCK_NUMBER)?;
@@ -324,10 +338,7 @@ pub fn bulk_run_begin_inner(rel: &HostRel, ext: &[CSiftExtent]) -> Result<*mut C
             fresh.push(CSiftExtent { start: fs, nblocks: fn_ });
         }
     }
-    if fresh.is_empty() {
-        return Ok(ptr::null_mut());
-    }
-    bulk_run_start_fresh_inner(rel, &fresh)
+    bulk_run_start_fresh_inner(rel, &fresh, cx)
 }
 pub unsafe extern "C" fn sift_bulk_run_fresh(run: *const CSiftBulkRun, blk: u32) -> bool {
     unsafe {
@@ -371,16 +382,18 @@ pub unsafe extern "C" fn sift_bulk_run_abort(run: *mut CSiftBulkRun) {
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bulk_run_end(run: *mut CSiftBulkRun) {
-    pg_call_res(None, || unsafe { bulk_run_end_inner(run) })
-}
-pub unsafe fn bulk_run_end_inner(run: *mut CSiftBulkRun) -> Result<(), SiftError> {
-    unsafe {
-        let r = &mut *run;
-        pg_try_call(|| smgr_bulk_finish(r.state))?;
-        sift_r3_pfree(r.fresh);
-        sift_r3_pfree(run);
+    pg_call_res(None, || unsafe {
+        bulk_run_end_inner(&mut *run)?;
+        drop(PgBox::from_raw(run));
         Ok(())
+    })
+}
+pub(crate) fn bulk_run_end_inner(run: &mut CSiftBulkRun) -> Result<(), SiftError> {
+    unsafe {
+        pg_try_call(|| smgr_bulk_finish(run.state))?;
+        sift_r3_pfree(run.fresh);
     }
+    Ok(())
 }
 /* ---- Chain page I/O (`chain_io.h`) ---- */
 pub(crate) fn pages_write_inner(
@@ -469,7 +482,7 @@ pub(crate) unsafe fn chain_read_inner(rel: &HostRel, head: u32, spec: &CSiftChai
                 }
             }
             img.copy_from_slice(&**PgBuf::read(rel, blk, Lock::Share)?.page());
-            sift_f2_pg_page_expect_try(rel, img.as_ptr(), blk, spec.ptype, spec.generation, spec.part_id)?;
+            sift_f2_pg_page_expect_try(rel, &img, blk, spec.ptype, spec.generation, spec.part_id)?;
             let got_magic = u32::from_ne_bytes([
                 img[SIFT_PAGE_DATA_OFFSET],
                 img[SIFT_PAGE_DATA_OFFSET + 1],

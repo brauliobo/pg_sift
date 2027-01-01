@@ -68,7 +68,7 @@ unsafe fn plan_validation(heap: &HostRel, spill: &mut c_int) -> Result<*mut CVal
         let nblocks = (*heap.as_ptr()).blocks()?;
         let nwords = (nblocks as u64).div_ceil(64) as u32;
         let capacity = limit_of(c"validation_words", 1024) as u32;
-        let plan_ptr = scope_alloc(plan_size(capacity), true)?.cast::<CValidationPlan>();
+        let plan_ptr = scope_alloc(plan_size(capacity), true)?.leak().as_mut_ptr().cast::<CValidationPlan>();
         let plan = &mut *plan_ptr;
         plan.nwords = nwords;
         plan.capacity = capacity;
@@ -405,7 +405,7 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
                 if spill >= 0 {
                     sift_r3_val_file_close(spill)?;
                 }
-                scope_free(plan_ptr);
+                scope_free(plan_ptr.cast());
                 sift_r3_val_ins_end(ins)?;
                 return Err(SiftError::limit(
                     "sift: concurrent validation snapshots exceed the maintenance budget".to_owned(),
@@ -463,7 +463,7 @@ pub unsafe fn sift_r3_f2_validate_concurrent(
             if spill >= 0 {
                 sift_r3_val_file_close(spill)?;
             }
-            scope_free(plan_ptr);
+            scope_free(plan_ptr.cast());
             sift_r3_val_ins_end(ins)?;
             *out_blocks = worker_blocks;
             Ok(())

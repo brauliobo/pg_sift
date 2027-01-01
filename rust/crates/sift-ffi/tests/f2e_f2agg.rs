@@ -87,11 +87,8 @@ fn store_prune_and_pred_ext_basics() {
 
 #[test]
 fn str_cmp_and_chunk_filter_masks() {
-    // SAFETY: valid byte slices.
-    unsafe {
-        assert_eq!(sift_f2_str_cmp(b"abc".as_ptr().cast(), 3, b"abd".as_ptr().cast(), 3), -1);
-        assert_eq!(sift_f2_str_cmp(b"abc".as_ptr().cast(), 3, b"abc".as_ptr().cast(), 3), 0);
-    }
+    assert_eq!(sift_f2_str_cmp(b"abc", b"abd"), core::cmp::Ordering::Less);
+    assert_eq!(sift_f2_str_cmp(b"abc", b"abc"), core::cmp::Ordering::Equal);
 
     let pass = [0b1101u64; 128];
     let mut active = [u64::MAX; 128];

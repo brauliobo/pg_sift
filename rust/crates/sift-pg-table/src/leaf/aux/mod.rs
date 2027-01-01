@@ -168,7 +168,7 @@ pub unsafe fn def_attach_scan_try(rel: &HostRel, store: &mut CSiftF2Store) -> Re
         let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(store.cx);
         let tmp = PgMemCtx::growing(cx, c"sift table defaults")?;
         let defaults =
-            Defaults(sift_defaults_new().as_mut().ok_or_else(|| SiftError::oom("cannot allocate table defaults", ""))?);
+            Defaults(sift_defaults_new().ok_or_else(|| SiftError::oom("cannot allocate table defaults", ""))?.leak());
         let d = &mut *defaults.0;
         for a in 1..=store.natts {
             let (f, _) = crate::leaf::def_att_info(rel, a)?;
@@ -226,9 +226,7 @@ pub unsafe fn def_attach_scan_try(rel: &HostRel, store: &mut CSiftF2Store) -> Re
         if d.n == 0 && d.ndropped == 0 {
             return Ok(());
         }
-        let mut bytes = ptr::null_mut();
-        let mut len = 0u64;
-        if sift_defaults_encode(d, &mut bytes, &mut len) != SIFT_DEFAULTS_OK {
+        let Ok(bytes) = sift_defaults_encode(d) else {
             let rname = rel.name();
             return Err(raise_pg_err(
                 TABLE_ERR_PROGRAM_LIMIT_EXCEEDED,
@@ -238,10 +236,10 @@ pub unsafe fn def_attach_scan_try(rel: &HostRel, store: &mut CSiftF2Store) -> Re
                     "Drop a column that has a large default, or rewrite the table with VACUUM FULL so that no part keeps the old ones.",
                 ),
             ));
-        }
+        };
 
-        store.spec.defaults = bytes.cast();
-        store.spec.defaults_len = len;
+        store.spec.defaults_len = bytes.len() as u64;
+        store.spec.defaults = bytes.into_raw().cast();
         store.spec.defaults_stamp = d.stamp;
         (*tbl_extra(store).get()).defaults = ptr::from_mut(d).cast();
         core::mem::forget(defaults);
@@ -326,7 +324,7 @@ pub unsafe fn def_build_col_remap_try<'a>(
             let none: CSiftSchemaDefaults = FromZeros::new_zeroed();
             let cat = (*tbl_extra(store).get()).defaults.cast::<CSiftSchemaDefaults>();
             let mut bad = 0i16;
-            let chk = sift_defaults_check(defaults.0, if cat.is_null() { &none } else { cat }, &mut bad);
+            let chk = sift_defaults_check(defaults.0, cat.as_ref().unwrap_or(&none), &mut bad);
             if chk != SIFT_DEFAULTS_OK {
                 let rname = cstr_str(sift_r3_host_rel_name(rel.as_ptr()));
                 let msg = CString::new(format!(

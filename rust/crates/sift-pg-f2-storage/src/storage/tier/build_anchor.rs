@@ -1,27 +1,20 @@
 use crate::f2::consts::{SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NOT_FOUND, SIFT_TIER_OK};
-use crate::f2::storage::abi::base::CRelFileLocator;
-use crate::f2::storage::abi::consts::SIFT_TIER_FETCH_BATCH;
-use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{corrupt_err, oom_err};
+use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::corrupt_err;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
-use sift_pg_base::pg::frame::{pg_result, pg_result_out};
-const TIER_REF_SIZE: usize = 96;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
+use sift_pg_base::pg::frame::pg_result;
+
 use crate::f2::storage::abi::consts::PART_ENTRY_SIZE;
-#[repr(C)]
-#[derive(Copy, Clone, Debug, Default)]
-pub struct CColDeltaAnchor {
-    pub raw: [u8; 32],
-}
-const _: () = assert!(core::mem::size_of::<CColDeltaAnchor>() == 32);
 use crate::f2::storage::build::hooks::sift_f2d_mf_read_parts_try;
 use crate::f2::storage::build::metadata_hooks::sift_f2d_mf_read_all_entries_try;
 use crate::f2::storage::root::stor::{
-    sift_f2d_anchor_lru_evict, sift_f2d_anchor_lru_get, sift_f2d_anchor_lru_put, sift_f2d_tier_check_one_try,
-    sift_f2d_tier_host_pf_open_try, sift_f2d_tier_host_prime_try, sift_f2d_tier_host_read_try, sift_f2d_tier_raise_try,
-    sift_f2d_tier_refs_try, sift_f2d_tier_release_one_try, sift_r3_pf_tier_host_open_try,
+    sift_f2d_anchor_lru_evict, sift_f2d_tier_check_one_try, sift_f2d_tier_host_pf_open_try,
+    sift_f2d_tier_host_prime_try, sift_f2d_tier_host_read_try, sift_f2d_tier_raise_try, sift_f2d_tier_release_one_try,
+    sift_r3_pf_tier_host_open_try,
 };
 /* ---- 3. tier/check.c + tier/host.c ---- */
 #[inline]
@@ -36,7 +29,7 @@ pub unsafe fn sift_rs_tier_check_remote(rel: &HostRel) -> Result<(), sift_host::
         let mut nents: c_int = 0;
         let mut ents = ptr::null_mut();
         sift_f2d_mf_read_all_entries_try(rel, &mut nents, &mut ents)?;
-        let refs = sift_f2d_tier_refs_try(rel)?;
+        let refs = super::policy::tier_refs_impl(rel)?;
         let mut msg: [c_char; 256] = [0; 256];
         for i in 0..(nents.max(0) as usize) {
             let entry = (ents.cast::<u8>().add(i * PART_ENTRY_SIZE)).cast();
@@ -68,7 +61,7 @@ pub unsafe fn sift_rs_tier_check_remote(rel: &HostRel) -> Result<(), sift_host::
                 }
             }
         }
-        let _ = (TIER_REF_SIZE, SIFT_TIER_FETCH_BATCH, oom_err);
+
         Ok(())
     }
 }
@@ -82,10 +75,10 @@ pub unsafe extern "C" fn sift_tier_host_open(
 ) {
     unsafe {
         pg_result(p_0, || {
-            let (image, len, remote, _) = sift_r3_pf_tier_host_open_try(&*p_0, (*p_1).part_gen)?;
-            *p_2 = image;
-            *p_3 = len;
-            *p_4 = remote.cast();
+            let (image, remote, _) = sift_r3_pf_tier_host_open_try(&*p_0, (*p_1).part_gen)?;
+            *p_2 = image.as_ptr().cast_mut().cast();
+            *p_3 = image.len() as u32;
+            *p_4 = remote.as_ptr();
             Ok(())
         })
     }
@@ -104,14 +97,12 @@ pub unsafe extern "C" fn sift_tier_host_prime(p_0: *mut HostRel, p_1: *const *co
         })
     }
 }
-pub unsafe fn sift_tier_host_pf_open(p_0: &HostRel, p_1: *mut sift_abi::handles::SiftTierRemote) -> *mut c_void {
-    unsafe {
-        let Some(remote) = p_1.as_ref() else { return ptr::null_mut() };
-        pg_result_out(p_0.as_ptr(), ptr::null_mut(), |out| {
-            *out = sift_f2d_tier_host_pf_open_try(p_0, remote)?;
-            Ok(())
-        })
-    }
+pub unsafe fn sift_tier_host_pf_open<'a>(
+    rel: &HostRel,
+    remote: Option<&'a sift_abi::handles::SiftTierRemote>,
+) -> Option<PgRef<'a, sift_abi::handles::SiftTierPrefetch>> {
+    let remote = remote?;
+    unsafe { sift_pg_base::pg::entry::run(rel.as_ptr(), || Ok(sift_f2d_tier_host_pf_open_try(rel, remote)?)) }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_tier_host_read(
@@ -155,31 +146,4 @@ pub unsafe fn sift_tier_release_extents(
 /* ---- 4. core/f2/manifest/anchor.c ---- */
 pub fn sift_mf_anchor_evict() -> bool {
     sift_f2d_anchor_lru_evict()
-}
-pub unsafe fn sift_mf_anchor_get(
-    loc: *const CRelFileLocator,
-    entry: *const CSiftPartitionEntry,
-    out: *mut CColDeltaAnchor,
-) -> bool {
-    unsafe {
-        let ent = &*entry.cast::<CSiftPartitionEntry>();
-        let Some(anchor) = sift_f2d_anchor_lru_get(&*loc, ent.part_id, ent.manifest_gen, ent.manifest_blk) else {
-            return false;
-        };
-        out.write(anchor);
-        true
-    }
-}
-pub unsafe fn sift_mf_anchor_put(
-    loc: *const CRelFileLocator,
-    entry: *const CSiftPartitionEntry,
-    a: CColDeltaAnchor,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let ent = &*entry.cast::<CSiftPartitionEntry>();
-        if ent.manifest_gen == 0 {
-            return Ok(());
-        }
-        sift_f2d_anchor_lru_put(&*loc, ent.part_id, ent.manifest_gen, ent.manifest_blk, &a)
-    }
 }

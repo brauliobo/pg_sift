@@ -6,15 +6,18 @@ use crate::f2::storage::l0::del::pend::CPendDelIndex;
 use crate::f2::storage::l0::ops::href_fetch::{SIFT_XSTAT_NOT_SEEN, blocks_of, sift_href_sort_dedup};
 use crate::f2::storage::l0::ops::pg::calls::{has_snapshot, needs_snapshot, pop_snapshot, push_transaction_snapshot};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
-use crate::f2::storage::root::rel::rel::{sift_f2_rel, sift_f2_row, sift_f2_write_row};
 use crate::f2::storage::root::stor::{StorageAccess, StorageMetadata};
 use crate::guard::call_host;
 use crate::host::{CXidCache, CXidHorizonCache};
+use crate::storage::root::rel::{
+    prims::{IndexValues, rel_make_row},
+    rel::sift_f2_rel,
+};
 use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_f2_l0::rows::{RowHead, RowKey, Rows};
 use sift_host::SiftError;
-use sift_pg_base::pg::{RelFields as _, check_interrupts, guard};
+use sift_pg_base::pg::{OnRelation, RelFields as _, check_interrupts};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
 use sift_pg_sys::pg;
@@ -119,17 +122,23 @@ impl HeapRowProjector<'_> {
             self.cells.fill(CSiftCell::default());
             self.elem.fill(ptr::null_mut());
             self.key = [0; size_of::<RowKey>()];
-            let (index, f, cx) = (self.index.as_ptr(), self.f.cast_mut(), self.rowcxt);
-            let (values, isnull, key) = (self.values.cast(), self.isnull, self.key.as_mut_ptr());
-            let (cells, elem) = (self.cells.as_mut_ptr(), self.elem.as_mut_ptr());
-            let tid = ptr::from_ref(tid).cast();
-            guard(|| {
-                if staged {
-                    sift_f2_write_row(self.index, f, cx, tid, values, isnull, cells, elem, ptr::null_mut());
-                } else {
-                    sift_f2_row(index, f, cx, tid, values, isnull, cells, elem, key);
-                }
-            })?;
+            let n = self.index.column_count();
+            let row = IndexValues {
+                values: crate::guard::opt_slice(self.values.cast(), n),
+                isnull: crate::guard::opt_slice(self.isnull, n),
+            };
+            rel_make_row(
+                self.index,
+                &*self.f,
+                self.rowcxt.as_ref(),
+                &*ptr::from_ref(tid).cast(),
+                row,
+                &mut self.cells,
+                crate::guard::opt_slice_mut(self.elem.as_mut_ptr().cast(), self.elem.len()),
+                (!staged).then_some(&mut self.key),
+                staged,
+            )
+            .on_relation(self.index)?;
             let taken = take(self);
             crate::f2::storage::build::du::reset_mcxt(self.rowcxt);
             call_host(|err| sift_href_reset(self.cur, err))?;
@@ -161,7 +170,7 @@ unsafe fn open_cursor<'a>(
 ) -> Result<HeapRowProjector<'a>, SiftError> {
     unsafe {
         let f = sift_f2_rel(index.as_ptr());
-        let mut rc = StorageAccess::new(11, 0, index.as_ptr());
+        let mut rc = StorageAccess { kind: 11, mode: 0, relation: index.as_ptr().cast(), ..Default::default() };
         rc.open_result()?;
         let rowcxt = rc.result;
         let ncols = (*f).ncols();
@@ -292,7 +301,7 @@ unsafe fn visible_refs<'a>(
     // SAFETY: the caller of `href_rows` promises live arguments, and each cache is set up before it is asked.
     unsafe {
         let mvcc = snap.filter(|snap| {
-            let mut kind = StorageMetadata::new(4, 0, snap.as_ptr());
+            let mut kind = StorageMetadata { kind: 4, mode: 0, relation: snap.as_ptr().cast(), ..Default::default() };
             kind.inspect();
             kind.mode == SNAPSHOT_MVCC
         });

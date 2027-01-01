@@ -89,7 +89,9 @@ unsafe fn record_stale(
         Some(scratch) => scratch.mcxt().switch(|| unsafe {
             let index = index.as_ptr();
             let part = guard(|| sift_part_open_desc(index, &record.part, SIFT_DERIVED_PART_ID))?;
-            Ok::<_, SiftError>(GranuleStates::from_section(read_stamps(sift_pg_base::pg::held(index), record, part)?))
+            Ok::<_, SiftError>(GranuleStates::from_section(sift_pg_base::pg::borrow::PgRef::from_raw(
+                read_stamps(sift_pg_base::pg::held(index), record, part)?.cast(),
+            )))
         })?,
         None => None,
     };
@@ -194,7 +196,7 @@ pub(crate) unsafe fn images_cover(
     f2c_phase_visit(F2C_PV_CD_IMAGE_DELETES);
     let stored = images.deletes.map_or(&[][..], Deletes::dirty_granules);
     // SAFETY: `input.base` and `input.dv` are valid for this call.
-    let (base, current) = unsafe { (&*input.base, Deletes::from_ptr(input.dv)) };
+    let (base, current) = unsafe { (&*input.base, input.dv.as_ref().map(|dv| Deletes::from_ref(dv))) };
     for dead in stored {
         let g = images.first + dead.granule_id;
         if !granules.contains(&g) {
@@ -221,7 +223,11 @@ pub(crate) unsafe fn images_cover(
         return Ok(true);
     }
     // SAFETY: as above.
-    let stamps = unsafe { GranuleStates::from_section(read_stamps(index, images.record, images.part)?) };
+    let stamps = unsafe {
+        GranuleStates::from_section(sift_pg_base::pg::borrow::PgRef::from_raw(
+            read_stamps(index, images.record, images.part)?.cast(),
+        ))
+    };
     let deltas = SourceDeltas { map: input.cd_map.cast_const(), spec, base };
     let first = images.record.granule - images.record.slice_offset();
     // SAFETY: as above.

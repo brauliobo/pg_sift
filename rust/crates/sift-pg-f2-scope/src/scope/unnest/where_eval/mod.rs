@@ -15,6 +15,7 @@ use sift_f2_agg::scope::merge_lookup::sorted_has_i64;
 use sift_host::SiftError;
 use sift_pg_agg_exec::vexpr::host::equal_by_bytes;
 use sift_pg_base::abi::consts_shared::SSC_STR;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 
@@ -115,7 +116,7 @@ pub(crate) unsafe fn parse_quals_ctx(
             let mut qi = CUNodeInfo::default();
             u_pg_node_unpack(q, false, &mut qi);
             if qi.kind == UN_NODE_OPEXPR && qi.i1 == 2 {
-                let a0 = sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 0);
+                let a0 = sift_r3_pg_list_nth(qi.p1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
                 let mut vi = CUNodeInfo::default();
                 u_pg_node_unpack(a0, false, &mut vi);
                 let lf = vi.i2 - UN_VATT_JTEXT;

@@ -142,7 +142,7 @@ pub struct FoldEnv {
     pub pre_entry: *mut CSiftPartitionEntry,
 }
 pub fn cd_fo_env_open(rel: &HostRel, parts: &[CSiftPartDesc], hz: CFullTransactionId) -> Result<FoldEnv, SiftError> {
-    let store = store_open_impl(rel)?;
+    let store = store_open_impl(rel)?.as_ptr();
     let cx = unsafe { sift_r3_mcxt_current() };
     let hz = cd_horizon(hz)?;
     let copy = pg_alloc_in(cx, size_of_val(parts).max(size_of::<CSiftPartDesc>()), false)?.cast();

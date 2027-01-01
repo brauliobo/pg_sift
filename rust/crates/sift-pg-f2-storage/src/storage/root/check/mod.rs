@@ -169,7 +169,7 @@ unsafe fn check_sketches(
     d: &CSiftPartDesc,
 ) -> Result<(), SiftError> {
     unsafe {
-        let Some(section) = crate::host::sift_rs_f2_kll_load(rel, &*part.as_ptr().cast())? else {
+        let Some(section) = crate::host::sift_rs_f2_kll_load(rel, &*part.open().raw().as_ptr().cast())? else {
             return Ok(());
         };
         let Some(kll) = spec.kll.cast::<crate::host::CSiftF2KllCols>().as_ref() else {
@@ -236,7 +236,7 @@ unsafe fn check_sections(
             ncols: part.hdr().ncols,
             dir: dir.as_ref().map_or(ptr::null(), |d| d.as_ptr().cast()),
             km_spec: if has_km { (&raw const km).cast() } else { ptr::null() },
-            dict_n,
+            dict_n: dict_n.as_deref().map_or(ptr::null(), <[u32]>::as_ptr),
             nderived: 0,
             derived_n: [0; 2],
             compact_vers: (part.hdr().fmt21_flags & SIFT_PART_F24_COMPACT_VERS) != 0,
@@ -264,7 +264,7 @@ unsafe fn check_sections(
             }
         }
         if has_sec(SEC_SKIP_INDEX) {
-            sift_rs_skip_check(sift_pg_col::host::types::PartReader::borrow(rel, part.as_ptr())?)?;
+            sift_rs_skip_check(sift_pg_col::host::types::PartReader::borrow(rel, part.open().raw().as_ptr())?)?;
         }
         if d.dv_blk != INVALID_BLOCK_NUMBER {
             sift_r3_dv_read_stream(rel, &*core::ptr::from_ref(d).cast(), &granule_rows, &mut 0)?;
@@ -273,7 +273,7 @@ unsafe fn check_sections(
             sift_rs_tid_hash_check(rel, part, part.hdr().nrows)?;
         }
         if has_sec(SEC_ROW_PACK) {
-            crate::host::row_pack_check_rs(rel, &*part.as_ptr().cast(), part.hdr().nrows)?;
+            crate::host::row_pack_check_rs(rel, &*part.open().raw().as_ptr().cast(), part.hdr().nrows)?;
         }
         if has_sec(SEC_DYN_JSONB) {
             check_dyn_jsonb(rel, part)?;
@@ -293,7 +293,7 @@ pub(crate) unsafe fn check_part_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let part = sift_f2s3_chk_part_open_try(rel, d, e.part_id as u32)?;
-        (*part.as_ptr().cast_mut()).read_uncached = true;
+        (*part.open().raw().as_ptr()).read_uncached = true;
         let mut sort_cols = [0u16; SIFT_KEY_ORDER_MAX];
         let spec = build_part_spec(rel, current, part, &mut sort_cols)?;
         let gran_cx = create_mcxt(c"sift f2 check granule")?;
@@ -315,7 +315,7 @@ pub(crate) unsafe fn check_part_impl(
             mark_bytes = read_section_try(rel, part, SEC_KEY_MARKS)?;
             if let Some(blob) = &mark_bytes {
                 let spec = &*(&raw const km_spec).cast();
-                marks = HeldKeyMarks::open(blob.as_ptr(), blob.len() as u64, spec, ng).unwrap_or(marks);
+                marks = HeldKeyMarks::open(&blob, spec, ng).unwrap_or(marks);
             }
         }
         let exc_bytes = part
@@ -341,7 +341,7 @@ pub(crate) unsafe fn check_part_impl(
             col_cx: col_cx.0.cast(),
         };
         let mut bucket = Vec::new();
-        let mut contents = ContentCheck::open(rel, &*part.as_ptr(), kinds)?;
+        let mut contents = ContentCheck::open(rel, &*part.open().raw().as_ptr(), kinds)?;
         let nint = sort_cols.iter().take_while(|&&col| kinds[col as usize] == SIFT_CELL_INT as i32).count();
         let mut checker = PartKeyChecker::new(d.key_lo, d.key_hi, e.key_lo, e.key_hi);
         let mut granule_rows = Vec::with_capacity(ng as usize);

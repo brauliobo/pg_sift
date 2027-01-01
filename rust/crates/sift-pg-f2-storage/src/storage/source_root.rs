@@ -1,8 +1,9 @@
 use core::cell::RefCell;
-use core::ffi::{CStr, c_char};
-use core::ptr;
+use core::ffi::CStr;
 #[cfg(feature = "testing")]
 use sift_f2_agg::f2_root::cache_plan::{build_part_id_table, match_reused_partlists};
+use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_table::types::CSiftPlanSnapshot;
 
 use sift_f2_agg::f2_root::cache_plan::{
     AdmitDirectoryBytesArgs, CardViewKeepMeta, PlanCycleMemo, PlanPartFpEntry, PlanPartStatInput,
@@ -15,10 +16,11 @@ use sift_f2_agg::f2_root::order_choices::{
 use sift_f2_agg::f2_root::par_pin_state::par_part_flags;
 use sift_f2_manifest::wire::SiftManifestScopeRef;
 
+#[cfg(feature = "testing")]
 use crate::guard::opt_slice;
 
 sift_pg_base::pg_backend_local! {
-    static PLAN_SNAP_MEMO: RefCell<PlanCycleMemo<usize>> = RefCell::new(PlanCycleMemo::new());
+    static PLAN_SNAP_MEMO: RefCell<PlanCycleMemo<Option<PgRef<'static,CSiftPlanSnapshot>>>> = RefCell::new(PlanCycleMemo::new());
 }
 
 pub fn sift_f2rs_plan_snap_memo_get(
@@ -28,15 +30,9 @@ pub fn sift_f2rs_plan_snap_memo_get(
     rel_number: u32,
     inval: u64,
     cid: u32,
-) -> *const core::ffi::c_void {
-    (PLAN_SNAP_MEMO.with(|m| {
-        m.borrow_mut()
-            .get(epoch, (spc_oid, db_oid, rel_number), inval, cid)
-            .map_or(ptr::null(), |addr| addr as *const u8)
-    }))
-    .cast()
+) -> Option<PgRef<'static, CSiftPlanSnapshot>> {
+    PLAN_SNAP_MEMO.with(|m| m.borrow_mut().get(epoch, (spc_oid, db_oid, rel_number), inval, cid)).flatten()
 }
-
 pub fn sift_f2rs_plan_snap_memo_put(
     epoch: u64,
     spc_oid: u32,
@@ -44,10 +40,10 @@ pub fn sift_f2rs_plan_snap_memo_put(
     rel_number: u32,
     inval: u64,
     cid: u32,
-    snap: *const sift_abi::HostSnap,
+    snap: Option<PgRef<'static, CSiftPlanSnapshot>>,
 ) {
     PLAN_SNAP_MEMO.with(|m| {
-        m.borrow_mut().put(epoch, (spc_oid, db_oid, rel_number), inval, cid, snap as usize);
+        m.borrow_mut().put(epoch, (spc_oid, db_oid, rel_number), inval, cid, snap);
     });
 }
 
@@ -136,23 +132,17 @@ pub fn sift_f2rs_fingerprint_plan_parts(
     (*parts_fp_out, *vis_fp_out, *visited_out) = fingerprint_plan_parts(part_ids, nparts_per, &entries);
 }
 
-/// # Safety
-/// `nparts_per` must cover `npartitions` entries when non-null.
-pub unsafe fn sift_f2rs_admit_directory_bytes(
-    npartitions: i32,
+pub fn sift_f2rs_admit_directory_bytes(
     nscopes: i32,
-    nparts_per: *const u32,
+    nper: &[u32],
     snap_sz: usize,
     scope_ref_sz: usize,
     part_list_sz: usize,
     part_entry_sz: usize,
     part_desc_sz: usize,
 ) -> u64 {
-    let np = npartitions.max(0) as usize;
-    // SAFETY: `nparts_per` covers `np` entries.
-    let nper = unsafe { opt_slice(nparts_per, np) };
     admit_directory_bytes(AdmitDirectoryBytesArgs {
-        npartitions: np,
+        npartitions: nper.len(),
         nscopes: nscopes.max(0) as usize,
         nparts_per_partition: nper,
         snap_sz,
@@ -163,16 +153,7 @@ pub unsafe fn sift_f2rs_admit_directory_bytes(
     })
 }
 
-/// # Safety
-/// `scopes` must cover `nscopes` entries ascending by `scope_ord`; `steps_out` may be null.
-pub unsafe fn sift_f2rs_scope_ord_position(
-    scopes: *const SiftManifestScopeRef,
-    nscopes: i32,
-    ord: i32,
-    steps_out: &mut u64,
-) -> i32 {
-    // SAFETY: `scopes` covers `nscopes` entries.
-    let scopes = unsafe { opt_slice(scopes, nscopes.max(0) as usize) };
+pub fn sift_f2rs_scope_ord_position(scopes: &[SiftManifestScopeRef], ord: i32, steps_out: &mut u64) -> i32 {
     let (p, steps) = scope_ord_position(scopes, ord, |s| s.scope_ord);
     *steps_out = steps;
 
@@ -192,12 +173,9 @@ pub fn sift_f2rs_aggregate_plan_part_stats(entries: &[F2RsPlanPartStatInC], out:
 
 // ---- order.c / choices.c ----
 
-/// # Safety
-/// `name` must be null or a valid NUL-terminated C string.
-pub unsafe fn sift_f2rs_ends_in_id(name: *const c_char) -> bool {
-    !name.is_null() && unsafe { CStr::from_ptr(name) }.to_str().is_ok_and(ends_in_id)
+pub fn sift_f2rs_ends_in_id(name: &CStr) -> bool {
+    name.to_str().is_ok_and(ends_in_id)
 }
-
 pub fn sift_f2rs_sample_range_blocks(
     i: u32,
     ranges: u32,
@@ -226,38 +204,38 @@ pub fn sift_f2rs_auto_order_pick(
     *time_out = best_t;
 }
 
-pub fn sift_f2rs_encoding_label(enc: u16) -> *const c_char {
-    const LABELS: [&CStr; 27] = [
-        c"unknown",
-        c"tid_delta",
-        c"frame_of_reference",
-        c"delta",
-        c"constant",
-        c"dictionary",
-        c"string_inline",
-        c"float_raw",
-        c"list_lengths",
-        c"all_null",
-        c"bool_bits",
-        c"numeric64",
-        c"numeric128",
-        c"uuid16",
-        c"interval16",
-        c"run_length",
-        c"alp",
-        c"scale",
-        c"string_view",
-        c"tid_block",
-        c"float_byte_split",
-        c"fsst",
-        c"string_block",
-        c"fixed16",
-        c"key_present",
-        c"alp_rd",
-        c"string_promoted",
+pub fn sift_f2rs_encoding_label(enc: u16) -> &'static str {
+    const LABELS: [&str; 27] = [
+        "unknown",
+        "tid_delta",
+        "frame_of_reference",
+        "delta",
+        "constant",
+        "dictionary",
+        "string_inline",
+        "float_raw",
+        "list_lengths",
+        "all_null",
+        "bool_bits",
+        "numeric64",
+        "numeric128",
+        "uuid16",
+        "interval16",
+        "run_length",
+        "alp",
+        "scale",
+        "string_view",
+        "tid_block",
+        "float_byte_split",
+        "fsst",
+        "string_block",
+        "fixed16",
+        "key_present",
+        "alp_rd",
+        "string_promoted",
     ];
     let idx = (enc & 0x00FF) as usize;
-    LABELS.get(idx).copied().unwrap_or(c"unknown").as_ptr()
+    LABELS.get(idx).copied().unwrap_or("unknown")
 }
 
 pub fn sift_f2rs_top_k_encodings(counts: &[u64], enc_out: &mut [u16], cnt_out: &mut [u64]) -> i32 {

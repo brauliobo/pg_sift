@@ -26,7 +26,7 @@ use crate::f2::scope::store::am_rt::sift_scope_am_release_superseded;
 use crate::host::{
     sift_f2_journal_flush, sift_f2_step_budget, sift_fsm_quarantine_backpressure_min, sift_horizon_read_unguard,
     sift_index_quarantined, sift_maint_step_can_write_est, sift_maint_step_watch_rel, sift_mem_budget_bytes,
-    sift_mem_end, sift_progress_begin, sift_progress_build_phase, sift_progress_end_more, sift_tbl_f2_vis_begin,
+    sift_progress_begin, sift_progress_build_phase, sift_progress_end_more, sift_tbl_f2_vis_begin,
     sift_vacuum_maint_snap,
 };
 use crate::preagg::derived::abi::{
@@ -277,7 +277,7 @@ pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
                             let dlp = SiftDerivedListPart::stamped(
                                 index,
                                 &lp.view.header,
-                                lp.view.where_str,
+                                (!lp.view.where_str.is_null()).then(|| core::ffi::CStr::from_ptr(lp.view.where_str)),
                                 Some(&ledger.certified_lookup),
                             );
                             if !sift_host_preagg_is_parallel_worker() {
@@ -307,7 +307,7 @@ unsafe fn add_base_parts_leaf(
     unsafe {
         crate::host::sift_plan_ensure_inputs(
             &*base.as_ptr(),
-            (&raw mut *plan).cast(),
+            &mut *(&raw mut *plan).cast(),
             <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(sift_f2c_current_mem_ctx().cast()),
             0,
         );

@@ -26,7 +26,6 @@ use crate::f2::storage::l0::ops::pg::calls::{next_fxid, test_rotation};
 use crate::f2::storage::l0::ops::pg::pages::SlabPages;
 use crate::f2::storage::l0::ops::{INVALID_BLOCK_NUMBER, SIFT_L0_GC_APPLIED, SIFT_L0_GC_NO_PAGES, SIFT_L0_GC_STALE};
 use crate::f2::storage::root::stor::StorageAccess;
-use crate::host::input_ptr;
 
 const BATCH_XMIN_OFF: usize = 8;
 const PAYLOAD_OFF: usize = 128;
@@ -152,7 +151,7 @@ impl ShardWriter<'_, '_> {
             let apply: unsafe extern "C" fn(*mut c_void, *const *mut c_void, u32) = apply_to_shard;
             let mut commit = StorageAccess {
                 context: at.cast(),
-                result: input_ptr(apply as *const c_void),
+                result: (apply as *const c_void).cast_mut().cast(),
                 source: ptr::from_mut(self).cast(),
                 oid: (crate::host::bindings().crt.sift_part_shard_stripe)(
                     &raw const locator,
@@ -160,7 +159,10 @@ impl ShardWriter<'_, '_> {
                     u32::from(shard_id & SHARD_MASK),
                 ),
                 value: bytes as u64,
-                ..StorageAccess::new(9, 0, table.group_commit().as_ptr())
+                kind: 9,
+                mode: 0,
+                relation: table.group_commit().as_ptr().cast(),
+                ..Default::default()
             };
             commit.open_result()?;
             Ok((*at.cast::<SlotHead>()).result.load(Ordering::Relaxed))

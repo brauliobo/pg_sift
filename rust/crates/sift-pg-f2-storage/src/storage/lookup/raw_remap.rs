@@ -33,10 +33,10 @@ pub struct CDerivedLookupKey {
     pub _pad: u32,
 }
 impl CDerivedLookupKey {
-    pub fn components(&self) -> impl Iterator<Item = (*const c_char, u32)> {
+    pub unsafe fn components(&self) -> impl Iterator<Item = &[u8]> {
         core::iter::once((self.attribute, self.attribute_len))
             .chain(self.keys.into_iter().zip(self.lengths))
-            .take_while(|(data, _)| !data.is_null())
+            .map_while(|(data, len)| unsafe { sift_pg_base::guard::some_slice(data.cast(), len as usize) })
     }
     pub fn has_keys(&self, second: bool) -> bool {
         !self.keys[0].is_null() && (!second || !self.keys[1].is_null())
@@ -105,7 +105,6 @@ unsafe fn lookup_raw_remap_inner(
         let lk_key1 = src.hdr.lk_key_attnum[1];
         let base_ncols = opa.plan.ncols - c_int::from(n_out);
         let mut out_cells: Vec<Vec<u8>> = vec![Vec::new(); ncubes];
-        let mut out_ncells: Vec<u32> = vec![0; ncubes];
         let mut out_flags: Vec<u8> = vec![0; ncubes];
         let mut cached_cells: Vec<Option<(Vec<u8>, u32)>> = vec![None; nrcubes];
         let mut any_dep = false;
@@ -158,7 +157,6 @@ unsafe fn lookup_raw_remap_inner(
                         sift_host_free(gran.cells)
                     };
                 }
-                out_ncells[k] = gran.ncells;
                 out_flags[k] = scd.flags & SIFT_PCUBE_NULL_GROUPS;
                 continue;
             }
@@ -300,7 +298,7 @@ unsafe fn lookup_raw_remap_inner(
                     }
                     let mut scratch = CDerivedLookupEntry::default();
                     let entry = if !lkey.attribute.is_null() && lkey.has_keys(lk_key1 != 0) {
-                        pg_try_call(|| sift_derived_cache_probe(cache, &lkey, &mut scratch))?.as_ref()
+                        pg_try_call(|| sift_derived_cache_probe(&*cache, &lkey, &mut scratch))?.map(|e| &*e)
                     } else {
                         None
                     };
@@ -378,28 +376,22 @@ unsafe fn lookup_raw_remap_inner(
             if ok {
                 sort_cells_vec(&mut cells, nc as usize, csize);
             }
+            cells.truncate(nc as usize * csize);
             out_cells[k] = cells;
-            out_ncells[k] = nc;
         }
         if ok {
             for k in 0..ncubes {
                 if !ok {
                     break;
                 }
-                let mut put_ok = false;
-                {
-                    crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_put_granule_cells(
-                        out_pa,
-                        k as c_int,
-                        slot,
-                        out_cells[k].as_ptr().cast(),
-                        out_ncells[k],
-                        out_flags[k],
-                        gd,
-                        &mut put_ok,
-                    )
-                }?;
-                ok &= put_ok;
+                ok = crate::f2::storage::preagg::v2_join::sift_rs_preagg_v2_put_granule_cells(
+                    opa,
+                    k as c_int,
+                    slot,
+                    &out_cells[k],
+                    out_flags[k],
+                    gd,
+                )?;
             }
         }
         if ok {

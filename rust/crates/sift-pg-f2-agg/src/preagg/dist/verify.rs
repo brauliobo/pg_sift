@@ -102,7 +102,7 @@ pub(crate) unsafe fn cell_mode(
                     eb.vq_zones = sift_agg_preagg_read_zones(or, vq.leaf)?.map_or(core::ptr::null(), <[_]>::as_ptr);
                     eb.vq_zones_done = true;
                 }
-                let zone = sift_pg_base::guard::some_slice(eb.vq_zones, (*or.part()).hdr().ngranules as usize)
+                let zone = sift_pg_base::guard::some_slice(eb.vq_zones, (*or.record().part).hdr().ngranules as usize)
                     .and_then(|zones| zones.get(or.g() as usize));
                 match sift_agg_preagg_vqual_zone(vq, zone, exc) {
                     ZoneVerdict::ZNone => return Ok(Some(CellMode { pruned: true, ..mode })),

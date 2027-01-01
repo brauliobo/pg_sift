@@ -1,8 +1,8 @@
 pub use crate::f2::consts::SIFT_TIER_OK;
 pub use crate::f2::consts::{SIFT_TIER_E_CORRUPT, SIFT_TIER_E_MISMATCH, SIFT_TIER_E_NOT_FOUND};
-use crate::f2::storage::common::host_palloc_slice;
+
 use core::ffi::c_char;
-use core::ptr;
+
 use sift_f2_tier::prefetch::{PrefetchPlan, RawRange};
 use sift_f2_tier::{TierError, TierStatus};
 pub use sift_f2_wire::tier_core_wire_types::{
@@ -56,19 +56,11 @@ pub fn write_tier_err(err: &mut SiftTierErrC, code: i32, msg: &str) -> i32 {
     }
     code
 }
-/* ---- Pure range coalescer (`sift_tier_plan_ranges`) ---- */
-pub fn sift_tier_plan_ranges(input: &[SiftTierRawRangeC], nin: i32, out: &mut *mut SiftTierPlanRangeC) -> i32 {
-    *out = ptr::null_mut();
-    if nin <= 0 || input.is_empty() {
-        return 0;
-    }
+pub fn sift_tier_plan_ranges(input: &[SiftTierRawRangeC]) -> Vec<SiftTierPlanRangeC> {
     let raw: Vec<_> = input.iter().map(|r| RawRange::new(r.off, r.len)).collect();
     let plan = PrefetchPlan::plan_default(&raw);
-    let ranges: Vec<_> = plan
-        .ranges
+    plan.ranges
         .into_iter()
         .map(|r| SiftTierPlanRangeC { off: r.off, len: r.len, useful_bytes: r.useful_bytes, gap_bytes: r.gap_bytes })
-        .collect();
-    *out = host_palloc_slice(&ranges);
-    if out.is_null() { 0 } else { ranges.len() as i32 }
+        .collect()
 }

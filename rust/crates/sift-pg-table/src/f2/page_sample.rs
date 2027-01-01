@@ -92,7 +92,7 @@ unsafe fn sample_init_rs(pg: &SiftTblF2PageRs, sm: &mut SiftTblF2SampleRs) -> Re
     unsafe {
         sm.blk = SAMPLE_INVALID_BLOCK;
         let rel = &*pg.rel;
-        let view: &crate::types::CSiftPlanSnapshot = &*(*pg.tid_scan.cast::<crate::types::TidScan<'_>>()).view.cast();
+        let view = (*pg.tid_scan.cast::<crate::types::TidScan<'_>>()).view;
         let mut col = SampleSpanCollector::with_capacity(view.total_nparts().max(1));
         let mut loose = false;
         'partitions: for i in 0..view.npartitions() {

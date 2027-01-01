@@ -96,7 +96,7 @@ pub(crate) unsafe fn open_sources(
             out.nsrc = (i + 1) as i32;
             let reader = &mut *reader;
             reader.open_finished(dl)?;
-            let sec = Section::shared(ptr::from_mut(reader), reader.raw_len());
+            let sec = Section::shared(reader, reader.raw_len());
             if !sift_rs_f2a_scope_meta_open_range(out.metas.add(i), sec, 0)? {
                 return sift_pg_invariant_fail(c"scope fused build: participant object does not open".as_ptr());
             }

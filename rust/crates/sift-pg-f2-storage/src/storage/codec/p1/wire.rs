@@ -2,22 +2,22 @@ use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::sift_f2d_mcxt_create;
 use crate::f2::storage::abi::base::{CColPromo, CPartBuf};
 use crate::f2::storage::abi::granule::{
-    CStringInfoData, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_FSST_SIZE,
-    sift_f2d_gran_part_buf_pad8, sift_f2d_gran_part_buf_zero, sift_fsst_read_table,
+    SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_FSST_SIZE, sift_f2d_gran_part_buf_pad8,
+    sift_f2d_gran_part_buf_zero, sift_fsst_read_table,
 };
 use crate::f2::storage::abi::granule_gp::{CR3DictEnc, sift_r3_mcxt_current, sift_r3_part_buf_append};
-use crate::f2::storage::codec::blob::{SiftRsCcEncodeStrsArgs, sift_rs_cc_encode_strs};
+use crate::f2::storage::codec::blob::sift_rs_cc_encode_strs;
 use crate::f2::storage::codec::p1::merge::build_dict_lookup;
 use crate::f2::storage::codec::p1::summary::{rd_bytes, rd_u32, rd_u64};
 use crate::f2::storage::codec::p1::{
     CBuildSharedCodecs, CDictLookup, CDictsEntry, CF2Rel, CPartCodecs, P1_SC_MAGIC, SIFT_DICTS_CHUNK,
     SIFT_PREAGG_PLAN_SIZE, dict_pack_nc, sift_r3_p1_cdict_in, sift_r3_p1_mem_delete_release,
 };
-use crate::f2::storage::common::{invalid_err, raw_slice, scope_alloc, scope_free};
-use crate::f2::storage::granule::enc::{cc_policy_tier_impl, sb_append, sb_append_raw, sb_init};
+use crate::f2::storage::common::{invalid_err, raw_slice, scope_alloc};
+use crate::f2::storage::granule::enc::cc_policy_tier_impl;
 use crate::f2::storage::granule::enc_str::dict_code_impl;
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
+use core::ffi::{c_char, c_int};
+
 use sift_abi::HostMemCtx;
 use sift_f2_l0::p1_observe::dict_hash_lookup;
 use sift_host::SiftError;
@@ -48,103 +48,78 @@ pub(crate) unsafe fn shared_dict_code_impl(
         dict_code_impl(d, target)
     }
 }
-pub(crate) unsafe fn sift_r3_shared_codecs_serialize(sc: &CBuildSharedCodecs) -> Result<(*mut u8, usize), SiftError> {
+pub(crate) unsafe fn sift_r3_shared_codecs_serialize(sc: &CBuildSharedCodecs) -> Vec<u8> {
+    let mut buf = Vec::new();
     unsafe {
-        let mut buf = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
-        sb_init(&mut buf)?;
-        let res: Result<(), SiftError> = (|| {
-            let pc = &*sc.codecs;
-            let nc = (sc.ncols as usize).max(1);
-            sb_append(&mut buf, &P1_SC_MAGIC.to_ne_bytes())?;
-            sb_append(&mut buf, &(sc.ncols as u32).to_ne_bytes())?;
-            sb_append(&mut buf, &(sc.npromo as u32).to_ne_bytes())?;
-            sb_append(&mut buf, &[u8::from(sc.has_preagg_plan), u8::from(sc.has_dictsec)])?;
-            sb_append(&mut buf, &sc.point_dir_colmask.to_ne_bytes())?;
-            sb_append(&mut buf, &sc.skip_colmask.to_ne_bytes())?;
-            sb_append_raw(&mut buf, sc.int_card, nc)?;
-            sb_append_raw(&mut buf, sc.promos.cast::<u8>(), nc * core::mem::size_of::<CColPromo>())?;
-            if sc.has_preagg_plan {
-                sb_append(&mut buf, &sc.preagg_plan)?;
-            }
-            let nc = sc.ncols as usize;
-            let fsst = opt_slice(pc.fsst, nc);
-            let cdict = opt_slice(pc.cdict, nc);
-            let lengths = opt_slice(pc.rawlen, nc);
-            let raw = opt_slice(pc.raw, nc);
-            for (c, &d) in opt_slice(sc.dicts, nc).iter().enumerate() {
-                let dict = d.as_ref();
-                let dn = dict.map_or(0, |d| d.n);
-                sb_append(&mut buf, &dn.to_ne_bytes())?;
-                if let Some(dict) = dict {
-                    let pointers = opt_slice(dict.p, dn as usize);
-                    let sizes = opt_slice(dict.len, dn as usize);
-                    for (&sp, &sl) in pointers.iter().zip(sizes) {
-                        sb_append(&mut buf, &sl.to_ne_bytes())?;
-                        if sl > 0 {
-                            sb_append_raw(&mut buf, sp.cast::<u8>(), sl as usize)?;
-                        }
+        let pc = &*sc.codecs;
+        let nc = (sc.ncols as usize).max(1);
+        buf.extend_from_slice(&P1_SC_MAGIC.to_ne_bytes());
+        buf.extend_from_slice(&(sc.ncols as u32).to_ne_bytes());
+        buf.extend_from_slice(&(sc.npromo as u32).to_ne_bytes());
+        buf.extend_from_slice(&[u8::from(sc.has_preagg_plan), u8::from(sc.has_dictsec)]);
+        buf.extend_from_slice(&sc.point_dir_colmask.to_ne_bytes());
+        buf.extend_from_slice(&sc.skip_colmask.to_ne_bytes());
+        buf.extend_from_slice({ opt_slice(sc.int_card, nc) });
+        buf.extend_from_slice({ opt_slice(sc.promos.cast::<u8>(), nc * core::mem::size_of::<CColPromo>()) });
+        if sc.has_preagg_plan {
+            buf.extend_from_slice(opt_slice(core::ptr::from_ref(&sc.preagg_plan).cast(), SIFT_PREAGG_PLAN_SIZE));
+        }
+        let nc = sc.ncols as usize;
+        let fsst = opt_slice(pc.fsst, nc);
+        let cdict = opt_slice(pc.cdict, nc);
+        let lengths = opt_slice(pc.rawlen, nc);
+        let raw = opt_slice(pc.raw, nc);
+        for (c, &d) in opt_slice(sc.dicts, nc).iter().enumerate() {
+            let dict = d.as_ref();
+            let dn = dict.map_or(0, |d| d.n);
+            buf.extend_from_slice(&dn.to_ne_bytes());
+            if let Some(dict) = dict {
+                let pointers = opt_slice(dict.p, dn as usize);
+                let sizes = opt_slice(dict.len, dn as usize);
+                for (&sp, &sl) in pointers.iter().zip(sizes) {
+                    buf.extend_from_slice(&sl.to_ne_bytes());
+                    if sl > 0 {
+                        buf.extend_from_slice({ opt_slice(sp.cast::<u8>(), sl as usize) });
                     }
                 }
-                let kind = if !fsst[c].is_null() {
-                    1
-                } else if !cdict[c].is_null() {
-                    2
-                } else {
-                    0
-                };
-                sb_append(&mut buf, &[kind])?;
-                if kind != 0 {
-                    sb_append(&mut buf, &lengths[c].to_ne_bytes())?;
-                    sb_append_raw(&mut buf, raw[c], lengths[c] as usize)?;
-                }
             }
-            let dsec_len = if sc.has_dictsec { sc.dictsec.len as u32 } else { 0 };
-            sb_append(&mut buf, &dsec_len.to_ne_bytes())?;
-            if sc.has_dictsec && sc.dictsec.len > 0 {
-                sb_append_raw(&mut buf, sc.dictsec.data, sc.dictsec.len as usize)?;
+            let kind = if !fsst[c].is_null() {
+                1
+            } else if !cdict[c].is_null() {
+                2
+            } else {
+                0
+            };
+            buf.extend_from_slice(&[kind]);
+            if kind != 0 {
+                buf.extend_from_slice(&lengths[c].to_ne_bytes());
+                buf.extend_from_slice({ opt_slice(raw[c], lengths[c] as usize) });
             }
-            Ok(())
-        })();
-        if let Err(e) = res {
-            scope_free(buf.data);
-            return Err(e);
         }
-        Ok((buf.data.cast(), buf.len as usize))
-    }
-}
-pub(crate) unsafe fn rb_ctx_create_named(
-    parent: &HostMemCtx,
-    name: &core::ffi::CStr,
-) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe { sift_f2d_mcxt_create(Some(parent), name).map(sift_pg_base::pg::PgMemCtx::into_raw) }
-}
-pub(crate) unsafe fn rb_ctx_create_pair(
-    parent: &HostMemCtx,
-    first_name: &core::ffi::CStr,
-    second_name: &core::ffi::CStr,
-    second_under_first: bool,
-    on_err_first: impl FnOnce(*mut c_void),
-) -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let first = unsafe { rb_ctx_create_named(parent, first_name)? };
-    let p2 = if second_under_first { unsafe { &*first } } else { parent };
-    match unsafe { rb_ctx_create_named(p2, second_name) } {
-        Ok(second) => Ok((first.cast(), second.cast())),
-        Err(e) => {
-            on_err_first(first.cast());
-            Err(e)
+        let dsec_len = if sc.has_dictsec { sc.dictsec.len as u32 } else { 0 };
+        buf.extend_from_slice(&dsec_len.to_ne_bytes());
+        if sc.has_dictsec && sc.dictsec.len > 0 {
+            buf.extend_from_slice({ opt_slice(sc.dictsec.data, sc.dictsec.len as usize) });
         }
     }
+    buf
+}
+pub(super) fn release_shared(sc: &CBuildSharedCodecs) {
+    unsafe { sift_r3_p1_mem_delete_release(&*sc.cx) }
 }
 pub(crate) unsafe fn sift_r3_shared_codecs_deserialize(
     f: &CF2Rel,
     blob: &[u8],
-) -> Result<*mut CBuildSharedCodecs, SiftError> {
+) -> Result<super::CodecOwner<CBuildSharedCodecs>, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
-        let cx = rb_ctx_create_named(&*old, c"sift f2 shared codecs")?;
+        let cx = sift_f2d_mcxt_create(Some(&*old), c"sift f2 shared codecs")?.into_raw();
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-        let res: Result<*mut CBuildSharedCodecs, SiftError> = (|| {
-            let sc_ptr = scope_alloc(core::mem::size_of::<CBuildSharedCodecs>(), true)?.cast::<CBuildSharedCodecs>();
+        let res: Result<super::CodecOwner<CBuildSharedCodecs>, SiftError> = (|| {
+            let sc_ptr = scope_alloc(core::mem::size_of::<CBuildSharedCodecs>(), true)?
+                .leak()
+                .as_mut_ptr()
+                .cast::<CBuildSharedCodecs>();
             let sc = &mut *sc_ptr;
             let mut cur = blob;
             let magic = rd_u32(&mut cur)?;
@@ -162,28 +137,35 @@ pub(crate) unsafe fn sift_r3_shared_codecs_deserialize(
             sc.has_dictsec = fl[1] != 0;
             sc.point_dir_colmask = rd_u64(&mut cur)?;
             sc.skip_colmask = rd_u64(&mut cur)?;
-            sc.int_card = read_alloc(&mut cur, nalloc)?;
-            sc.promos = read_alloc(&mut cur, nalloc * core::mem::size_of::<CColPromo>())?.cast();
+            sc.int_card = read_alloc(&*cx, &mut cur, nalloc)?.as_mut_ptr();
+            sc.promos = read_alloc(&*cx, &mut cur, nalloc * core::mem::size_of::<CColPromo>())?.as_mut_ptr().cast();
             if sc.has_preagg_plan {
-                rd_bytes(&mut cur, &mut sc.preagg_plan[..SIFT_PREAGG_PLAN_SIZE])?;
+                let bytes = cur
+                    .split_off(..SIFT_PREAGG_PLAN_SIZE)
+                    .ok_or_else(|| invalid_err("truncated pre-aggregation plan"))?;
+                sift_pg_base::guard::write_slice(core::ptr::from_mut(&mut sc.preagg_plan).cast(), bytes);
             }
-            sc.dicts = scope_alloc(nalloc * core::mem::size_of::<*mut CR3DictEnc>(), true)?.cast();
-            sc.dict_hash = scope_alloc(nalloc * core::mem::size_of::<CDictLookup>(), true)?.cast();
-            sc.codecs = scope_alloc(core::mem::size_of::<CPartCodecs>(), true)?.cast();
+            sc.dicts = scope_alloc(nalloc * core::mem::size_of::<*mut CR3DictEnc>(), true)?.leak().as_mut_ptr().cast();
+            sc.dict_hash = scope_alloc(nalloc * core::mem::size_of::<CDictLookup>(), true)?.leak().as_mut_ptr().cast();
+            sc.codecs = scope_alloc(core::mem::size_of::<CPartCodecs>(), true)?.leak().as_mut_ptr().cast();
             let pc = &mut *sc.codecs;
             pc.ncols = sc.ncols;
-            pc.fsst = scope_alloc(nalloc * core::mem::size_of::<usize>(), true)?.cast();
-            pc.cdict = scope_alloc(nalloc * core::mem::size_of::<usize>(), true)?.cast();
-            pc.raw = scope_alloc(nalloc * core::mem::size_of::<*mut u8>(), true)?.cast();
-            pc.rawlen = scope_alloc(nalloc * 4, true)?.cast();
+            pc.fsst = scope_alloc(nalloc * core::mem::size_of::<usize>(), true)?.leak().as_mut_ptr().cast();
+            pc.cdict = scope_alloc(nalloc * core::mem::size_of::<usize>(), true)?.leak().as_mut_ptr().cast();
+            pc.raw = scope_alloc(nalloc * core::mem::size_of::<*mut u8>(), true)?.leak().as_mut_ptr().cast();
+            pc.rawlen = scope_alloc(nalloc * 4, true)?.leak().as_mut_ptr().cast();
             for c in 0..sc.ncols as usize {
                 let dn = rd_u32(&mut cur)?;
                 if dn > 0 {
-                    let d_ptr = scope_alloc(core::mem::size_of::<CR3DictEnc>(), true)?.cast::<CR3DictEnc>();
+                    let d_ptr =
+                        scope_alloc(core::mem::size_of::<CR3DictEnc>(), true)?.leak().as_mut_ptr().cast::<CR3DictEnc>();
                     let d = &mut *d_ptr;
                     d.n = dn;
-                    d.p = scope_alloc((dn as usize) * core::mem::size_of::<*const c_char>(), false)?.cast();
-                    d.len = scope_alloc((dn as usize) * 4, false)?.cast();
+                    d.p = scope_alloc((dn as usize) * core::mem::size_of::<*const c_char>(), false)?
+                        .leak()
+                        .as_mut_ptr()
+                        .cast();
+                    d.len = scope_alloc((dn as usize) * 4, false)?.leak().as_mut_ptr().cast();
                     for i in 0..dn as usize {
                         let sl = rd_u32(&mut cur)?;
                         if cur.len() < sl as usize {
@@ -192,7 +174,7 @@ pub(crate) unsafe fn sift_r3_shared_codecs_deserialize(
                         let (word, rest) = cur.split_at(sl as usize);
                         cur = rest;
                         let sp = if sl > 0 {
-                            let dst = scope_alloc(sl as usize, false)?.cast::<u8>();
+                            let dst = scope_alloc(sl as usize, false)?.leak().as_mut_ptr().cast::<u8>();
                             sift_pg_base::guard::copy_opt(word.as_ptr(), dst, sl as usize);
                             dst.cast::<c_char>().cast_const()
                         } else {
@@ -208,8 +190,8 @@ pub(crate) unsafe fn sift_r3_shared_codecs_deserialize(
                 rd_bytes(&mut cur, &mut ck)?;
                 if ck[0] == 1 {
                     let rl = rd_u32(&mut cur)?;
-                    let raw = read_alloc(&mut cur, rl as usize)?;
-                    let t = scope_alloc(SIFT_FSST_SIZE, false)?;
+                    let raw = read_alloc(&*cx, &mut cur, rl as usize)?.as_mut_ptr();
+                    let t = scope_alloc(SIFT_FSST_SIZE, false)?.leak().as_mut_ptr().cast::<core::ffi::c_void>();
                     if sift_fsst_read_table(t.cast(), raw, rl) != rl {
                         return Err(invalid_err("sift: shared fsst table corrupt"));
                     }
@@ -219,7 +201,7 @@ pub(crate) unsafe fn sift_r3_shared_codecs_deserialize(
                     pc.nentries += 1;
                 } else if ck[0] == 2 {
                     let rl = rd_u32(&mut cur)?;
-                    let raw = read_alloc(&mut cur, rl as usize)?;
+                    let raw = read_alloc(&*cx, &mut cur, rl as usize)?.as_mut_ptr();
                     let (_cb, cdict) = sift_r3_p1_cdict_in(&*cx, raw.cast(), rl as usize)?;
                     if !cdict.is_null() {
                         *pc.cdict.add(c) = cdict;
@@ -237,25 +219,19 @@ pub(crate) unsafe fn sift_r3_shared_codecs_deserialize(
                 sift_pg_col::gran::host::part_buf_append(&mut sc.dictsec, &cur[..dsec_len])?;
                 sc.has_dictsec = true;
             }
-            Ok(sc_ptr)
+            Ok(super::CodecOwner::new(sc, release_shared))
         })();
         drop(_mcxt);
         if res.is_err() {
-            sift_r3_p1_mem_delete_release(cx);
+            sift_r3_p1_mem_delete_release(&*cx);
         }
         res
     }
 }
-pub unsafe fn sift_shared_codecs_free(sc: *mut CBuildSharedCodecs) {
-    if !sc.is_null() {
-        unsafe { sift_r3_p1_mem_delete_release((*sc).cx) };
-    }
-}
-fn read_alloc(cur: &mut &[u8], len: usize) -> Result<*mut u8, SiftError> {
+fn read_alloc<'a>(cx: &'a HostMemCtx, cur: &mut &[u8], len: usize) -> Result<&'a mut [u8], SiftError> {
     let bytes = cur.split_off(..len).ok_or_else(|| invalid_err("sift: p1 summary truncated"))?;
-    let dst = scope_alloc(len, false)?.cast::<u8>();
-    unsafe { sift_pg_base::guard::copy_opt(bytes.as_ptr(), dst, len) };
-    Ok(dst)
+    use sift_pg_base::pg::{McxtOps, context};
+    unsafe { context(cx.as_ptr()) }.alloc_slice(bytes)
 }
 fn encode_str_dict_sec(
     sec: &mut CPartBuf,
@@ -285,14 +261,7 @@ fn encode_str_dict_sec(
                 }
                 off[i + 1] = bytes.len() as u32;
             }
-            let blob = sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
-                off: off.as_ptr(),
-                bytes: bytes.as_ptr().cast::<c_char>(),
-                n: cnt,
-                pol,
-                scan: ptr::null_mut(),
-                cdict: ptr::null(),
-            })?;
+            let blob = sift_rs_cc_encode_strs(&off, &bytes, Some(pol), None, None)?;
             let ch: [u32; 2] = [blob.len() as u32, cnt];
             sift_pg_col::gran::host::part_buf_append(sec, &ch)?;
             sift_pg_base::host_result!(sift_r3_part_buf_append(sec, &blob))?;

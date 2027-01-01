@@ -12,9 +12,9 @@ use sift_pg_base::pg::{SqlCall, pg_entry};
 use sift_pg_base::zero::FromZeros;
 
 use super::{
-    CBuildSharedCodecs, CF2Rel, CP1WorkerSummary, sift_p1_summary_free, sift_r3_p1_build_shared_codecs,
-    sift_r3_p1_summary_begin, sift_r3_p1_summary_observe, sift_r3_p1_summary_serialize,
-    sift_r3_shared_codecs_deserialize, sift_r3_shared_codecs_serialize, sift_shared_codecs_free,
+    CBuildSharedCodecs, CF2Rel, CP1WorkerSummary, CodecOwner, sift_r3_p1_build_shared_codecs, sift_r3_p1_summary_begin,
+    sift_r3_p1_summary_observe, sift_r3_p1_summary_serialize, sift_r3_shared_codecs_deserialize,
+    sift_r3_shared_codecs_serialize,
 };
 use crate::f2::storage::abi::consts::SIFT_TIER_HOT_L0;
 use crate::f2::storage::codec::p1::merge::WorkerSummary;
@@ -67,7 +67,7 @@ fn summary(
     seed: u64,
     count: usize,
     row: fn(usize) -> SampleRow,
-) -> Result<*mut CP1WorkerSummary, SiftError> {
+) -> Result<CodecOwner<CP1WorkerSummary>, SiftError> {
     let kinds = vec![Kind::Int, Kind::Int, Kind::Text, Kind::Int, Kind::Text];
     let mut rows = Rows::new(Rc::new(Layout::new(kinds, vec![], vec![])), Limits::default(), Budget::new(1 << 24))?;
     for row in (0..count).map(row) {
@@ -83,7 +83,7 @@ fn summary(
     }
     // SAFETY: the relation outlives its summaries, and the summary is new.
     unsafe {
-        let summary = sift_r3_p1_summary_begin(rel, BUDGET, seed)?;
+        let mut summary = sift_r3_p1_summary_begin(rel, BUDGET, seed)?;
         sift_r3_p1_summary_observe(&mut *summary, &rows)?;
         Ok(summary)
     }
@@ -127,27 +127,18 @@ fn facts() -> Result<Vec<i64>, SiftError> {
     rel.spec.ncols = COLS as i32;
     let first = summary(&rel, 1, 40, row_of_first)?;
     let others = [summary(&rel, 2, 50, row_without_key)?, summary(&rel, 3, 200, row_with_own_name)?];
-    // SAFETY: the summaries are live.
-    let [second, third] = unsafe { others.map(|summary| sift_r3_p1_summary_serialize(&*summary)) };
-    let ((second, second_len), (third, third_len)) = (second?, third?);
+    let [second, third] = others.map(|summary| sift_r3_p1_summary_serialize(&summary));
     // SAFETY: each worker has a summary or a stored one, and all that is freed is live and not used again.
     unsafe {
-        let workers = [
-            WorkerSummary::Local(&*first),
-            WorkerSummary::Serialized(opt_slice(second.cast_const(), second_len)),
-            WorkerSummary::Serialized(opt_slice(third.cast_const(), third_len)),
-        ];
+        let workers =
+            [WorkerSummary::Local(&*first), WorkerSummary::Serialized(&second), WorkerSummary::Serialized(&third)];
         let codecs = sift_r3_p1_build_shared_codecs(&rel, SIFT_TIER_HOT_L0, workers)?;
         let mut facts = facts_of(&*codecs);
-        let (blob, len) = sift_r3_shared_codecs_serialize(&*codecs)?;
-        let copy = sift_r3_shared_codecs_deserialize(&rel, opt_slice(blob.cast_const(), len))?;
+        let blob = sift_r3_shared_codecs_serialize(&codecs);
+        let copy = sift_r3_shared_codecs_deserialize(&rel, &blob)?;
         let dicts = opt_slice((*copy).dicts, COLS);
         facts.extend([i64::from((*dicts[TEXT_COL]).n), i64::from(dicts[NAMED].is_null())]);
         facts.push(i64::from(shared_dict_code_impl(&*copy, TEXT_COL, b"gamma")?));
-        sift_shared_codecs_free(copy);
-        sift_shared_codecs_free(codecs);
-        sift_p1_summary_free(first);
-        others.into_iter().for_each(|summary| sift_p1_summary_free(summary));
         Ok(facts)
     }
 }

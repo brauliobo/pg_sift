@@ -1,6 +1,6 @@
 use crate::f2::consts::{SIFT_AUX_SKIP_MIN_ROWS, SIFT_MAX_PART_LEVEL};
 use crate::f2::storage::abi::base::{
-    CColIn, CPartBuf, CVariantExcSummary, SIFT_GDESC_SINGLE_XACT, pg_alloc, pg_free, sift_f2d_meta_read_f2,
+    CColIn, CPartBuf, CVariantExcSummary, SIFT_GDESC_SINGLE_XACT, pg_free, sift_f2d_meta_read_f2,
     sift_f2d_part_buf_append_try,
 };
 use crate::f2::storage::abi::consts::{
@@ -22,6 +22,8 @@ use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 
 pub(crate) use sift_abi::hash::tid_block_bit;
 use sift_pg_base::guard::opt_slice;
@@ -88,8 +90,8 @@ pub unsafe fn sift_hybrid_encode_slice(
         let nc = sp.ncols;
         let nc_u = nc.max(1) as usize;
         let cnt = to - from;
-        let cols = pg_alloc(None, nc_u * size_of::<CColIn>(), false).cast::<CColIn>();
-        let gcols = pg_alloc(None, nc_u * size_of::<CColIn>(), false).cast::<CColIn>();
+        let cols = callback_result(alloc_typed::<CColIn>(nc_u, false));
+        let gcols = callback_result(alloc_typed::<CColIn>(nc_u, false));
         let mut rows: CSiftRows = FromZeros::new_zeroed();
         let r_tmp =
             crate::f2::storage::l0::rowbuf::api::sift_rowbuf_rows(ptr::from_mut(rb), cols, core::ptr::from_ref(h.spec));
@@ -98,8 +100,8 @@ pub unsafe fn sift_hybrid_encode_slice(
             (&raw mut rows).cast::<u8>(),
             size_of::<CSiftRows>(),
         );
-        let dcodes = pg_alloc(None, nc_u * size_of::<*mut u32>(), true).cast::<*mut u32>();
-        let encs = pg_alloc(None, nc_u * size_of::<u16>(), true).cast::<u16>();
+        let dcodes = callback_result(alloc_typed::<*mut u32>(nc_u, true));
+        let encs = callback_result(alloc_typed::<u16>(nc_u, true));
         for c in 0..nc.max(0) as usize {
             let rc = &*rows.cols.add(c).cast::<CColIn>();
             let sl_from = if rc.group1 > 0 {
@@ -176,7 +178,7 @@ pub unsafe fn sift_hybrid_encode_slice(
             ogr.gd.single_cmin = xinfo.single_cmin;
         }
         ogr.rec = gbuf.data.cast();
-        let tids_p = pg_alloc(None, (cnt.max(1) as usize) * size_of::<u64>(), false).cast::<u64>();
+        let tids_p = callback_result(alloc_typed::<u64>(cnt.max(1) as usize, false));
         sift_pg_base::guard::copy_opt(rows.tid.add(from as usize), tids_p, cnt.max(0) as usize);
         ogr.tids = tids_p;
         ogr.tix[0] = ogr.gd.tid_min;

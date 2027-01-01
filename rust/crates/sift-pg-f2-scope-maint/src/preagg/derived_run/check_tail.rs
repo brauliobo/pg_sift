@@ -202,8 +202,9 @@ pub(crate) unsafe fn sift_host_derived_check_route_sec(
                 c"A lookup routing directory part has no routing section.".as_ptr(),
             );
         }
-        *data_out = sift_part_view_section(index, part, rsec);
-        *len_out = sift_part_section_length(index, &*part, (*rsec).tag);
+        let bytes = sift_part_view_section(index, part, (*rsec).tag);
+        *data_out = bytes.as_ptr().cast();
+        *len_out = bytes.len() as u64;
     }
 }
 pub(crate) unsafe fn sift_host_derived_check_preagg_part(

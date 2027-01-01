@@ -40,12 +40,6 @@ pub unsafe extern "C" fn sift_rs_cd_host_filter_vis(
 pub unsafe extern "C" fn sift_rs_cd_host_needs_vet(_store: *const CSiftF2Store, meta: *const CMetaCommon) -> bool {
     unsafe { ((*meta).compat_flags & CD_COMPAT_NATIVE_MVCC) == 0 }
 }
-fn copy_columns<T: Copy>(cx: McxtRef<'_>, values: &[T]) -> Result<*mut T, SiftError> {
-    match values {
-        [] => Ok(ptr::null_mut()),
-        _ => Ok(cx.alloc_slice(values)?.as_mut_ptr()),
-    }
-}
 unsafe fn host_load_options_impl(rel: &HostRel, st_ref: &mut CSiftF2Store, cx: McxtRef<'_>) -> Result<(), SiftError> {
     unsafe {
         let (r_raw, f_raw, skip_s, tslice_s, track) = pg_try_call(|| {
@@ -86,10 +80,10 @@ unsafe fn host_load_options_impl(rel: &HostRel, st_ref: &mut CSiftF2Store, cx: M
         st_ref.schema = schema.cast_mut();
         let nc = f.ncols();
         st_ref.ncols = nc as c_int;
-        st_ref.kinds = copy_columns(cx, f.kinds())?;
-        st_ref.hints = copy_columns(cx, f.hints())?;
-        st_ref.scales = copy_columns(cx, f.scales())?;
-        st_ref.parent = copy_columns(cx, f.parent())?;
+        st_ref.kinds = if f.kinds().is_empty() { ptr::null_mut() } else { cx.alloc_slice(f.kinds())?.as_mut_ptr() };
+        st_ref.hints = if f.hints().is_empty() { ptr::null_mut() } else { cx.alloc_slice(f.hints())?.as_mut_ptr() };
+        st_ref.scales = if f.scales().is_empty() { ptr::null_mut() } else { cx.alloc_slice(f.scales())?.as_mut_ptr() };
+        st_ref.parent = if f.parent().is_empty() { ptr::null_mut() } else { cx.alloc_slice(f.parent())?.as_mut_ptr() };
         st_ref.has_groups = f.has_groups;
         st_ref.time_unit = f.time_unit;
         st_ref.epoch_kind = f.epoch_kind;
@@ -118,9 +112,12 @@ unsafe fn host_load_options_impl(rel: &HostRel, st_ref: &mut CSiftF2Store, cx: M
         }
         st_ref.att_first = att_first.as_mut_ptr();
         st_ref.leaf_attno = leaf_attno.as_mut_ptr();
-        st_ref.key_leaf = copy_columns(cx, f.key_leaf())?;
-        st_ref.key_len = copy_columns(cx, f.key_len())?;
-        st_ref.key_attno = copy_columns(cx, f.key_attno())?;
+        st_ref.key_leaf =
+            if f.key_leaf().is_empty() { ptr::null_mut() } else { cx.alloc_slice(f.key_leaf())?.as_mut_ptr() };
+        st_ref.key_len =
+            if f.key_len().is_empty() { ptr::null_mut() } else { cx.alloc_slice(f.key_len())?.as_mut_ptr() };
+        st_ref.key_attno =
+            if f.key_attno().is_empty() { ptr::null_mut() } else { cx.alloc_slice(f.key_attno())?.as_mut_ptr() };
         let key_name = cx.alloc_zeroed_slice::<*const c_char>(nc.max(1))?;
         for (i, slot) in key_name.iter_mut().take(nc).enumerate() {
             if let Some((_, key)) = f.key_leaf_entry(i) {
@@ -238,10 +235,10 @@ impl RestoreGuard {
         }
     }
 }
-pub unsafe fn sift_cdi_restore_updates(index: &HostRel, st: *mut CTxnStage) {
+pub unsafe fn sift_cdi_restore_updates(index: &HostRel, st: &mut CTxnStage) {
     run_pg(Some(index), || unsafe {
         let restore = RestoreGuard::open(index)?;
-        let st = st.as_mut().ok_or_else(|| SiftError::invariant("missing stage for column delta restore"))?;
+
         loop {
             check_interrupts()?;
             let Some((tid, by)) = take_update(st, None)? else { return Ok(()) };

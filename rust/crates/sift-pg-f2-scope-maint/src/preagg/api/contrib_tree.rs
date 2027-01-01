@@ -257,7 +257,7 @@ impl TreeBuild<'_> {
         // SAFETY: the records are payloads of the index, and the caller keeps the current context.
         unsafe {
             let part = open_payload(self.index, &prior.part)?;
-            let section = part_section(self.index, part, SiftSectionTag::SecPreaggContrib as u16)?;
+            let section = part_section(self.index, &*part, SiftSectionTag::SecPreaggContrib as u16)?;
             let (known, nknown) = section.and_then(decode_contrib_children).unwrap_or_default();
             let known = &known[..nknown];
             let open = |at: usize| open_payload(self.index, &sources[at].record.part);

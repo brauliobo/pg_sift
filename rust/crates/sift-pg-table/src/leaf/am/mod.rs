@@ -118,7 +118,7 @@ pub unsafe fn am_truncate_try(rel: &HostRel) -> Result<(), sift_host::SiftError>
     sift_tbl_rowlock_forget_rel(&sloc)?;
     crate::f2::pg::truncate(rel.as_ptr())?;
     crate::f2::pg::init_table_meta(rel.as_ptr(), ptr::null(), 0, crate::leaf::dispatch::new_table_compat())?;
-    let store = store_open_impl(rel)?;
+    let store = store_open_impl(rel)?.as_ptr();
     unsafe {
         sift_tbl_f2_tid_reset(&*store);
         sift_tbl_vm_lease_release(rel);
@@ -228,8 +228,8 @@ pub(super) fn scan_next_slot(sc: &sift_abi::HostScan, sl: &sift_abi::HostSlot) -
 fn rw_run(ot: &HostRel, nt: &HostRel, ox: u32, v2: bool) -> Result<RewriteCounts, SiftError> {
     unsafe {
         let budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 4).min(MAX_ALLOC_SIZE);
-        let s_nt = store_open_impl(nt)?;
-        let s_ot = store_open_impl(ot)?;
+        let s_nt = store_open_impl(nt)?.as_ptr();
+        let s_ot = store_open_impl(ot)?.as_ptr();
         crate::leaf::ddl::ddl_adopt_layout_try(nt, &mut *s_nt, &*s_ot)?;
         let store = &*s_nt;
         crate::leaf::dml::bi_stage_bulk_try(nt, store)?;

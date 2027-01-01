@@ -12,6 +12,7 @@ use sift_f2_agg::unnest::two_stream_exec::build_rollup_dag;
 use sift_pg_agg_plan::plan::views::StarDimView;
 use sift_pg_base::abi::consts_shared::SSC_STR;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 struct SameColCtx<'a> {
     arm: &'a StreamArm,
@@ -36,8 +37,10 @@ fn same_col(arm: &StreamArm, base: &CSiftAggSpec, a: &CSiftAggCol, b: &CSiftAggC
         return if a.dim == UN_JOINED_DIM {
             b.dim == UN_JOINED_DIM
                 && unsafe {
-                    let jl = sift_r3_pg_list_nth((&*spec.ext).jexpr.cast::<sift_abi::PgList>().as_ref(), a.slot);
-                    let jr = sift_r3_pg_list_nth((&*base.ext).jexpr.cast::<sift_abi::PgList>().as_ref(), b.slot);
+                    let jl =
+                        sift_r3_pg_list_nth((&*spec.ext).jexpr.cast::<sift_abi::PgList>().as_ref(), a.slot).as_ptr();
+                    let jr =
+                        sift_r3_pg_list_nth((&*base.ext).jexpr.cast::<sift_abi::PgList>().as_ref(), b.slot).as_ptr();
                     same_resid(arm, base, jl.cast(), jr.cast())
                 }
         } else {
@@ -194,8 +197,8 @@ unsafe fn bind_dim(
                     return false;
                 }
             } else {
-                let kl = sift_r3_pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), xd.kx[k] - 1);
-                let kr = sift_r3_pg_list_nth(y.kexpr.cast::<sift_abi::PgList>().as_ref(), yd.kx[k] - 1);
+                let kl = sift_r3_pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), xd.kx[k] - 1).as_ptr();
+                let kr = sift_r3_pg_list_nth(y.kexpr.cast::<sift_abi::PgList>().as_ref(), yd.kx[k] - 1).as_ptr();
                 if !same_resid(arm, base_spec, kl.cast(), kr.cast()) {
                     return false;
                 }
@@ -418,7 +421,7 @@ unsafe fn bind_arm(plan: &mut StreamPlan, arm_idx: usize, ok_out: &mut bool) -> 
                 u_pg_node_unpack(ex, false, &mut exi);
                 for (kk, c) in bspec_keys.iter().enumerate() {
                     if c.src == UN_SRC_DIM && c.dim == UN_JOINED_DIM {
-                        let je = sift_r3_pg_list_nth(y.jexpr.cast::<sift_abi::PgList>().as_ref(), c.slot);
+                        let je = sift_r3_pg_list_nth(y.jexpr.cast::<sift_abi::PgList>().as_ref(), c.slot).as_ptr();
                         if same_resid(arm, bspec, ex.cast(), je.cast()) {
                             k = kk as i32;
                             break;
@@ -483,7 +486,7 @@ pub(crate) unsafe fn two_stream_bind_inner(
         for (a, ag) in base.calls.iter().enumerate() {
             let fc = ag.fclause;
             if fc > 0 {
-                let fl = sift_r3_pg_list_nth(base.filter.cast::<sift_abi::PgList>().as_ref(), fc - 1);
+                let fl = sift_r3_pg_list_nth(base.filter.cast::<sift_abi::PgList>().as_ref(), fc - 1).as_ptr();
                 let mut cb_ok = false;
                 u_pg_clause_bind(fl.cast(), base, &mut plan.filter[a], &mut cb_ok)?;
                 if !cb_ok {

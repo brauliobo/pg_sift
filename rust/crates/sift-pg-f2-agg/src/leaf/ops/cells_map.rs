@@ -90,8 +90,9 @@ pub(crate) unsafe fn sift_f2e_pg_cells_ensure_fold_bufs(
         if need > fold_cap {
             let owner = pg_chunk_cx(pa.cast());
             let ncap = need.max(fold_cap.saturating_mul(2));
-            let alloc =
-                |bytes: usize| crate::common::call_eb(|eb| pg_mcxt_alloc(owner.as_ref(), bytes, 0, false, Some(eb)));
+            let alloc = |bytes: usize| {
+                pg_mcxt_alloc(owner.as_ref(), bytes, 0, false).map(|data| data.into_raw().cast::<core::ffi::c_void>())
+            };
             let nc = alloc((ncap as usize) * size_of::<c_int>())?;
             let na = alloc((ncap as usize) * (naggs.max(1) as usize) * size_of::<Acc>())?;
             pg_pfree(fold_cells);

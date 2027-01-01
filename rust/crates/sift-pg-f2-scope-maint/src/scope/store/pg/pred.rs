@@ -425,7 +425,7 @@ impl OpenChunk {
         // SAFETY: the exceptions of an open chunk are complete.
         let entries = unsafe {
             let header = self.0.exc.as_ref()?;
-            opt_slice(exc_entries(header), usize::from(header.n_entries))
+            &exc_entries(header)[..usize::from(header.n_entries)]
         };
         let mut tags = vec![0; self.0.nrows.max(1) as usize];
         for entry in entries {

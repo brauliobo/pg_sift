@@ -239,7 +239,7 @@ unsafe fn stored_plan_preds_ok(par: &crate::views::ParView<'_>, offer: &GranuleO
         if rel_info(stored.index.as_ref(), false)?.has_pred {
             implied = sift_r3_pg_preagg_stored_implied_preds(
                 ptr::from_ref(stored).cast(),
-                offer.rel().cast(),
+                offer.record().rel.cast(),
                 offer.columns(),
                 offer.preds(),
             )?;
@@ -269,13 +269,13 @@ unsafe fn row_open_month_partner(
         }
         par.month_stored_tried = true;
         let am = pg_env().preagg_am;
-        if am == 0 || par.base.is_null() || par.stored.index.is_null() || o.rel().is_null() {
+        if am == 0 || par.base.is_null() || par.stored.index.is_null() || o.record().rel.is_null() {
             return Ok(false);
         }
         let day_oid = par.stored.index.as_ref().map_or(0, RelFields::oid);
-        let ri = rel_info(o.rel().as_ref(), false)?;
+        let ri = rel_info(o.rel(), false)?;
         let heap = if ri.relkind == RELKIND_RELATION as u8 {
-            o.rel()
+            o.record().rel
         } else if ri.relkind == RELKIND_INDEX as u8 && ri.is_index {
             pp_table_open(ri.indrelid, 0)?.cast()
         } else {
@@ -315,7 +315,7 @@ unsafe fn row_open_month_partner(
             pg_list_free(indexes.cast());
             search
         })();
-        if heap == o.rel() {
+        if heap == o.record().rel {
             return body;
         }
         closed(body, pp_table_close(heap, 0))
@@ -432,12 +432,12 @@ pub(crate) unsafe fn try_stored_inner(par: &mut CSiftAggPreagg, o: &GranuleOffer
         let dv_unsettled = !is_gran
             && desc.dv_blk != INVALID_BLOCK_NUMBER
             && ((u32::from(desc.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0
-                || o.snap().is_null()
-                || sift_vis_part_class(&*ptr::from_ref(desc).cast(), false, sift_vis_snap_xmin(o.snap()))
+                || o.record().snap.is_null()
+                || sift_vis_part_class(&*ptr::from_ref(desc).cast(), false, sift_vis_snap_xmin(o.record().snap))
                     > SIFT_VIS_PART_SETTLED_DV);
         let gran_vis = preagg_granule_visible_inner(par, o)?;
         let live_ins_vis = if !gran_vis && par_view.stored().live && par_view.has_heard_xmin() {
-            sift_rs_part_inserts_visible(&*o.rel(), &*o.part(), o.snap().as_ref())?
+            sift_rs_part_inserts_visible(&*o.record().rel, &*o.record().part, o.snap())?
         } else {
             false
         };
@@ -456,14 +456,14 @@ pub(crate) unsafe fn try_stored_inner(par: &mut CSiftAggPreagg, o: &GranuleOffer
             return Ok(true);
         }
         let (mut record, mut why) =
-            if par.stored.live && is_gran && !pg_env().serializable && pg_snapshot_is_mvcc(o.snap().as_ref()) {
+            if par.stored.live && is_gran && !pg_env().serializable && pg_snapshot_is_mvcc(o.snap()) {
                 (live_record_inner(&mut par.stored, desc, o.g(), &mut (*par.stats).coverage)?, SIFT_PREAGG_FB_NONE)
             } else {
                 stored_granule_why_inner(&mut par.stored, o)?
             };
         if let Some(rr) = record.map(|r| r.as_ref())
             && !is_gran
-            && (*o.part()).hdr().ngranules != 1
+            && (*o.record().part).hdr().ngranules != 1
             && preagg_record_unit(&par.stored, Some(rr), o.desc()) != SIFT_PREAGG_UNIT_PER_GRANULE
             && !preagg_offer_reads_partials(&par.stored, rr, &o)
         {
@@ -593,7 +593,12 @@ pub(crate) unsafe fn preagg_cover_inner(
                     continue;
                 };
                 let part_gen = udesc.part_gen;
-                if router.is_some_and(|r| !sift_scope_router_wants_part(ptr::from_ref(r).cast(), part_gen)) {
+                if router.is_some_and(|r| {
+                    !sift_scope_router_wants_part(
+                        ptr::from_ref(r).cast::<sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                        part_gen,
+                    )
+                }) {
                     continue;
                 }
                 if !par.stored.cursor.is_null() {

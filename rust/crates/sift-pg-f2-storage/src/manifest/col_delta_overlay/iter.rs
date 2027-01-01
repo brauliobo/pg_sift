@@ -1,4 +1,4 @@
-use super::super::{internal_err, sift_r3_mcxt_mem_allocated, sift_r3_mcxt_set_parent, sift_r3_pfree, try_alloc};
+use super::super::{internal_err, sift_r3_mcxt_mem_allocated, sift_r3_mcxt_set_parent, sift_r3_pfree};
 use super::map::{first_not_before, iter_init, part_map_ref, patch_next};
 use super::*;
 use crate::f2::manifest::col_delta_types::{
@@ -150,30 +150,31 @@ pub unsafe extern "C" fn sift_col_delta_gran_map(
 pub unsafe extern "C" fn sift_col_delta_patches_all(it: *mut CSiftColDeltaPatchIter, gm: *const CSiftColDeltaGranMap) {
     unsafe { iter_init(&mut *it, gm.as_ref(), SIFT_COL_DELTA_MAP_LAYERS, 0, true) };
 }
-pub unsafe fn sift_col_delta_patches_of(it: *mut CSiftColDeltaPatchIter, gm: *const CSiftColDeltaGranMap, attnum: i16) {
-    unsafe { iter_init(&mut *it, gm.as_ref(), SIFT_COL_DELTA_MAP_LAYERS, attnum, false) };
+pub unsafe fn sift_col_delta_patches_of(
+    it: &mut CSiftColDeltaPatchIter,
+    gm: Option<&CSiftColDeltaGranMap>,
+    attnum: i16,
+) {
+    unsafe { iter_init(it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false) };
 }
 pub unsafe fn sift_col_delta_find_row(
-    mut gm: *const CSiftColDeltaGranMap,
+    gm: Option<&CSiftColDeltaGranMap>,
     attnum: i16,
     row: u16,
-) -> *const CSiftColDeltaPatch {
+) -> Option<&CSiftColDeltaPatch> {
     unsafe {
-        if gm.is_null() || ((*gm).attnum_bloom & cd_att_bit(attnum)) == 0 {
-            return ptr::null();
-        }
-        while !gm.is_null() {
-            let g = &*gm;
+        let mut layer = gm.filter(|g| g.attnum_bloom & cd_att_bit(attnum) != 0);
+        while let Some(g) = layer {
             let patches = sift_pg_base::guard::opt_slice(g.patches, g.npatches as usize);
             if let Some(p) = patches.get(first_not_before(patches, attnum, row))
                 && p.attnum == attnum
                 && p.row_ordinal == row
             {
-                return p;
+                return Some(p);
             }
-            gm = g.under;
+            layer = g.under.as_ref();
         }
-        ptr::null()
+        None
     }
 }
 unsafe fn apply_cell(cells: &mut COverlayCells, p: &CSiftColDeltaPatch, attnum: i16) -> Result<(), SiftError> {
@@ -187,7 +188,7 @@ unsafe fn apply_cell(cells: &mut COverlayCells, p: &CSiftColDeltaPatch, attnum: 
         }
         *cells.isnull.add(r) = isnull;
         if p.tag != 0 && (*cells.tagp).is_null() {
-            let tags = try_alloc(McxtRef::from_raw(cells.cx), cells.nrows as usize, true, false)?;
+            let tags = McxtRef::from_raw(cells.cx).alloc_zeroed_slice(cells.nrows as usize)?.as_mut_ptr();
             *cells.tagp = tags;
         }
         let tag_arr = *cells.tagp;
@@ -203,12 +204,9 @@ unsafe fn apply_cell(cells: &mut COverlayCells, p: &CSiftColDeltaPatch, attnum: 
                 ptr::null()
             } else {
                 let len = p.vlen as usize;
-                let dst = try_alloc(McxtRef::from_raw(cells.cx), len + 1, false, false)?;
-                if len > 0 {
-                    sift_pg_base::guard::copy_opt(p.val_bits as usize as *const u8, dst, len);
-                }
-                *dst.add(len) = 0;
-                dst.cast_const()
+                let dst = McxtRef::from_raw(cells.cx).alloc_zeroed_slice(len + 1)?;
+                dst[..len].copy_from_slice(sift_pg_base::guard::opt_slice(p.val_bits as usize as *const u8, len));
+                dst.as_ptr()
             };
             *cells.s.add(r) = CSiftStrCell { p: copy.cast(), len: if isnull { 0 } else { u32::from(p.vlen) }, isnull };
         }
@@ -228,12 +226,8 @@ pub unsafe fn sift_rs_col_delta_apply_cells(
         };
         iter_init(&mut it, gm, SIFT_COL_DELTA_MAP_LAYERS, attnum, false);
         if c.kind == SIFT_CELL_STR {
-            loop {
-                let p = patch_next(&mut it);
-                if p.is_null() {
-                    break;
-                }
-                apply_cell(c, &*p, attnum)?;
+            while let Some(p) = patch_next(&mut it) {
+                apply_cell(c, p, attnum)?;
             }
             return Ok(());
         }

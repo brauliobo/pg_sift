@@ -30,7 +30,7 @@ use sift_f2_wire::tail_plan::{Pick, Span};
 use sift_host::SiftError;
 use sift_pg_base::pg::{LockMode, PartLock};
 use sift_pg_base::zero::FromZeros;
-struct MetaMoveGuard(*mut HostRel);
+struct MetaMoveGuard(crate::manifest::fsm::rehome_coalesce::MetadataMove);
 impl MetaMoveGuard {
     fn set(rel: &HostRel) -> Self {
         Self(sift_fsm_meta_move_set(Some(rel)))
@@ -38,7 +38,7 @@ impl MetaMoveGuard {
 }
 impl Drop for MetaMoveGuard {
     fn drop(&mut self) {
-        sift_fsm_meta_move_set(unsafe { self.0.as_ref() });
+        self.0.restore();
     }
 }
 struct TailDvMove {

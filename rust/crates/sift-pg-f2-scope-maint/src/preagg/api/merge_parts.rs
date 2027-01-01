@@ -13,7 +13,6 @@ use super::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
 use super::{CPreaggMergePart, CPreaggSectionOpener};
 use crate::c::sift_host_free;
 use crate::f2::preagg::common::host_alloc_array;
-use crate::host::host_alloc_bytes;
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord};
 use crate::shared::{CPreaggGran, CPreaggPart, SiftPartBuf, SiftPreaggCubeDesc};
 use core::ffi::{c_char, c_int, c_void};
@@ -29,6 +28,7 @@ use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::SiftPartDictC;
@@ -197,7 +197,7 @@ pub(crate) unsafe fn sift_preagg_merge_inputs<'a>(
                 }
                 let ku = k as usize;
                 let (mut gout, mut ngroups, mut covered) = (0u32, 0u32, true);
-                first[ku] = host_alloc_bytes(((ng as usize) + 1) * size_of::<u32>(), true).cast::<u32>();
+                first[ku] = alloc_typed::<u32>(ng as usize + 1, true).ok()?;
                 for p in 0..n {
                     let _input_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(input_cx.cast());
                     let inp = read(p as usize);

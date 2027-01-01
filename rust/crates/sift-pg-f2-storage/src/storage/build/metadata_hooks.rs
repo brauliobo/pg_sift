@@ -1,5 +1,5 @@
 use crate::f2::storage::abi::base::{
-    CColDef, CDvGran, CDvXmaxEntry, CGranuleDesc, CPartDesc, pg_alloc, sift_f2d_alloc_huge, sift_f2d_format_version,
+    CColDef, CDvGran, CDvXmaxEntry, CGranuleDesc, CPartDesc, sift_f2d_alloc_huge, sift_f2d_format_version,
     sift_f2d_meta_upgrade_minor_try, sift_f2d_snap_info,
 };
 use crate::f2::storage::abi::granule::CExcReader;
@@ -14,6 +14,7 @@ use sift_abi::ffi::CSiftTidIndexEntry;
 use sift_abi::format::SIFT_F2_FMT_2_3;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::SiftColDef;
+use sift_pg_base::pg::mem::{alloc_typed_in, context_ptr};
 const SIFT_F23_GRANULE_STATE: u64 = 1u64 << 31;
 use crate::abi::consts::SIFT_COL_SHAPE_INET;
 use crate::f2::storage::abi::consts::SIFT_SHRED_DEFAULT_TEXT;
@@ -117,7 +118,7 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
         let ncols = usize::from(p.hdr().ncols).max(1);
         let mut want = vec![false; ncols];
         want[col as usize] = true;
-        let rec = sift_f2d_alloc_huge(None, (*gd).data_len as usize, false)?;
+        let rec = sift_f2d_alloc_huge(None, (*gd).data_len as usize, false)?.into_raw().cast::<core::ffi::c_void>();
         let _rec_guard = crate::f2::storage::common::PgFreePtr(rec.cast());
         let mut er: CExcReader = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
@@ -211,13 +212,11 @@ pub unsafe fn sift_f2d_daymask_open_into(
 ) {
     unsafe {
         *out_ptr = ptr::null_mut();
-        let mut dm: crate::f2::storage::meta::daymask::SiftDaymaskC = sift_pg_base::zero::FromZeros::new_zeroed();
-        let err_msg = crate::f2::storage::meta::daymask::sift_daymask_open(kept.cast(), len, ngranules, &mut dm);
-        if err_msg.is_null() {
-            let copy =
-                pg_alloc(cx.as_ref(), core::mem::size_of::<crate::f2::storage::meta::daymask::SiftDaymaskC>(), false)
-                    .cast::<crate::f2::storage::meta::daymask::SiftDaymaskC>();
-            if !copy.is_null() {
+        let bytes = sift_pg_base::guard::opt_slice(kept.cast(), len as usize);
+        if let Ok(dm) = crate::storage::meta::daymask::sift_daymask_open(bytes, ngranules) {
+            if let Ok(copy) =
+                alloc_typed_in::<crate::f2::storage::meta::daymask::SiftDaymaskC>(context_ptr(cx.as_ref()), 1, false)
+            {
                 *copy = dm;
                 *out_ptr = copy.cast();
             }
@@ -483,10 +482,7 @@ pub unsafe fn sift_f2d_elem_dict_none_try(
             &*pred,
             sift_pg_col::host::types::part::StrDict::borrow(dr.n, dr.off, dr.bytes),
         )?;
-        if !dc.is_null() {
-            let dcr = &*dc;
-            *none_out = dcr.n_matches + dcr.n_maybe == 0;
-        }
+        *none_out = dc.cache().n_matches + dc.cache().n_maybe == 0;
         Ok(())
     }
 }

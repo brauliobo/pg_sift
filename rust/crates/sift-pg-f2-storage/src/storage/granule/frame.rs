@@ -4,15 +4,16 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::granule::{
     CChunk, CStringInfoData, GRANULE_FRAME_ROWS, SIFT_CFILT_ALL_TRUE, SIFT_CFILT_BITS, SIFT_CFILT_DENSE_WORDS,
-    SIFT_CFILT_UNSUPPORTED, SIFT_ENC_FRAMED, maxalign64, sift_f2d_gran_cc_decode_strs_dict_try,
-    sift_f2d_gran_cc_decode_strs_into_try, sift_f2d_gran_cc_strs_bytes_try, sift_f2d_gran_cfilt_blocks_skipped,
-    sift_f2d_gran_cfilt_framed_begin, sift_f2d_gran_cfilt_framed_end, sift_f2d_gran_sb_append, sift_f2d_gran_sb_init,
-    sift_f2d_gran_sb_pad8, sift_f2d_gran_sb_spaces, sift_f2d_scope_free,
+    SIFT_CFILT_UNSUPPORTED, SIFT_ENC_FRAMED, maxalign64, sift_f2d_gran_cc_decode_strs_into_try,
+    sift_f2d_gran_cc_strs_bytes_try, sift_f2d_gran_cfilt_blocks_skipped, sift_f2d_gran_cfilt_framed_begin,
+    sift_f2d_gran_cfilt_framed_end, sift_f2d_gran_sb_append, sift_f2d_gran_sb_init, sift_f2d_gran_sb_pad8,
+    sift_f2d_gran_sb_spaces, sift_f2d_scope_free,
 };
 use crate::f2::storage::common::{corrupt_err, unsupported_err};
 use crate::f2::storage::granule::ScopeSlice;
+use crate::storage::granule::StringSlots;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
+
 use core::ptr;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 use sift_host::SiftError;
@@ -115,10 +116,9 @@ pub(crate) unsafe fn sift_rs_frames_put(
         res
     }
 }
-pub(crate) fn sift_rs_frame_strs(c: Frames<'_>, f: u32) -> Result<(*mut u32, *mut c_char, i32), SiftError> {
+pub(crate) fn sift_rs_frame_strs(c: Frames<'_>, f: u32) -> Result<crate::storage::granule::DecodedStrings, SiftError> {
     let (blob, cnt) = c.strings(f)?;
-    let (off, bytes) = unsafe { sift_f2d_gran_cc_decode_strs_dict_try(blob, i64::from(cnt), None) }?;
-    Ok((off, bytes, cnt))
+    crate::storage::granule::DecodedStrings::decode(blob, cnt as u32, None)
 }
 /// Decodes the frames that hold the strings `[k0, k1)` into one buffer and reports where each string starts in it.
 fn decode_frames(
@@ -145,9 +145,9 @@ fn decode_frames(
                 f1 - f0 + 1
             )));
         }
-        let all = crate::f2::storage::common::scope_alloc_huge((total + 1) as usize)?.cast::<u8>();
+        let all = crate::f2::storage::common::scope_alloc_huge((total + 1) as usize)?.leak().as_mut_ptr().cast::<u8>();
         sift_pg_base::zero::zero_slice(all, (total + 1) as usize);
-        let mut all = ScopeSlice::adopt(all, (total + 1) as usize)?;
+        let mut all = ScopeSlice::adopt(core::ptr::slice_from_raw_parts_mut(all, (total + 1) as usize).as_mut())?;
         let mut at = 0u64;
         let mut off = [0u32; (GRANULE_FRAME_ROWS as usize) + 1];
         for f in f0..=f1 {
@@ -177,8 +177,7 @@ pub(crate) fn sift_rs_frames_strs(
     c: Frames<'_>,
     k0: c_int,
     k1: c_int,
-    p: &mut [MaybeUninit<*const c_char>],
-    len: &mut [MaybeUninit<u32>],
+    out: StringSlots<'_>,
 ) -> Result<Option<ScopeSlice<u8>>, sift_host::SiftError> {
     if k1 <= k0 {
         return Ok(None);
@@ -186,9 +185,9 @@ pub(crate) fn sift_rs_frames_strs(
     let mut starts = vec![0usize; (k1 - k0) as usize];
     let all = decode_frames(c, k0, k1, |i, start, size| {
         starts[i] = start;
-        len[i].write(size);
+        out.lengths[i].write(size);
     })?;
-    for (slot, &start) in p.iter_mut().zip(&starts) {
+    for (slot, &start) in out.pointers.iter_mut().zip(&starts) {
         slot.write(all[start..].as_ptr().cast());
     }
     Ok(Some(all))
@@ -196,32 +195,27 @@ pub(crate) fn sift_rs_frames_strs(
 pub(crate) fn sift_rs_frames_strs_sel(
     c: Frames<'_>,
     idx: &[u32],
-    p: &mut [*const c_char],
-    len: &mut [u32],
+    mut out: StringSlots<'_>,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut i = 0usize;
         for grp in idx.chunk_by(|a, b| a / GRANULE_FRAME_ROWS == b / GRANULE_FRAME_ROWS) {
             let frame = grp[0] / GRANULE_FRAME_ROWS;
             let base = frame * GRANULE_FRAME_ROWS;
-            let (off, bytes, fcnt) = sift_rs_frame_strs(c, frame)?;
-            let offsets = opt_slice(off, fcnt as usize + 1);
-            let res = (|| -> Result<(), sift_host::SiftError> {
-                for &idx_val in grp {
-                    let k = idx_val - base;
-                    if k >= fcnt as u32 {
-                        return Err(corrupt_err("sift: a string rank is past its frame"));
-                    }
-                    let o0 = offsets[k as usize];
-                    let o1 = offsets[k as usize + 1];
-                    p[i] = bytes.add(o0 as usize);
-                    len[i] = o1 - o0;
-                    i += 1;
+            let strings = sift_rs_frame_strs(c, frame)?;
+            let fcnt = strings.len();
+            let offsets = &strings.offsets;
+            let bytes = strings.bytes.leak();
+            for &idx_val in grp {
+                let k = idx_val - base;
+                if k >= fcnt as u32 {
+                    return Err(corrupt_err("sift: a string rank is past its frame"));
                 }
-                Ok(())
-            })();
-            sift_f2d_scope_free(off.cast());
-            res?;
+                let o0 = offsets[k as usize];
+                let o1 = offsets[k as usize + 1];
+                out.put(i, &bytes[o0 as usize..o1 as usize]);
+                i += 1;
+            }
         }
         Ok(())
     }

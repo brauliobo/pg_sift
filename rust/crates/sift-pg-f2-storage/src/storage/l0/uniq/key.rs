@@ -260,7 +260,7 @@ impl UniqueScanKeys<'_> {
         self.keys.len()
     }
 
-    pub(super) const fn as_ptr(&self) -> *const ScanKeyData {
-        self.keys.as_ptr().cast()
+    pub(super) fn entries(&self) -> &[ScanKeyData] {
+        unsafe { sift_pg_base::guard::opt_slice(self.keys.as_ptr().cast(), self.keys.len()) }
     }
 }

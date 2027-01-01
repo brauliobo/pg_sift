@@ -1,11 +1,10 @@
-use crate::f2::storage::abi::base::{CRelFileLocator, pg_alloc, pg_free, sift_f2d_mcxt_reset};
+use crate::f2::storage::abi::base::{CRelFileLocator, pg_free, sift_f2d_mcxt_reset};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::compact::core::{CompactGroupRef, sift_compact_l0_pressure};
 use crate::f2::storage::compact::vac_req_seal::{
     sift_rs_vac_drop_hopeless_light, sift_rs_vac_filter_settled_l0, sift_rs_vac_req_drain, sift_rs_vac_req_push,
 };
 use crate::f2::storage::l0::delvec::api::sift_dv_refresh_desc;
-use crate::f2::storage::tier::vac::sift_rs_vac_defer_l2_tiered;
 use crate::storage::build::compact_hooks::CompactRanges;
 use crate::storage::compact::plan::sift_rs_compact_plan_groups;
 use crate::storage::compact::runner::pg_try::{CSiftCompactChain, CSiftCompactGroup, pg_try_void, run_pg_call};
@@ -18,11 +17,14 @@ use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel};
+use sift_f2_compact::vacuum::vac_defer_l2_tiered;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PREPARE};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, context_ptr};
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{GetCurrentTimestamp, GetTopTransactionIdIfAny};
@@ -127,7 +129,7 @@ unsafe fn maint_request_opts(rel: &HostRel, req: CMaintReq) -> bool {
         }
         let inserted = sift_rs_vac_req_push(req);
         if inserted {
-            let dst = pg_alloc(cx.as_ref(), size_of::<CMaintReq>(), false);
+            let dst = callback_result(alloc_typed_in::<u8>(context_ptr(cx.as_ref()), size_of::<CMaintReq>(), false));
             sift_pg_base::guard::copy_opt((&raw const req).cast::<u8>(), dst, size_of::<CMaintReq>());
         }
         true
@@ -344,8 +346,8 @@ pub unsafe fn sift_f2_vac_plan_partition<'a>(
 ) -> &'a mut [CSiftCompactGroup] {
     unsafe {
         let np_u = parts.len().max(1);
-        let folds = pg_alloc(None, np_u * size_of::<u64>(), false).cast::<u64>();
-        let settled = pg_alloc(None, np_u, true).cast::<bool>();
+        let folds = callback_result(alloc_typed::<u64>(np_u, false));
+        let settled = callback_result(alloc_typed::<bool>(np_u, true));
         let fold = sift_f2v_index_delta_fold(mode);
         let mut chain: CSiftCompactChain = FromZeros::new_zeroed();
         chain.policy = sift_f2_compact_policy(rel.as_ptr());
@@ -362,10 +364,7 @@ pub unsafe fn sift_f2_vac_plan_partition<'a>(
         if (crate::host::bindings().crt.sift_worker_paced)() || sift_f2v_is_autovac() {
             let now = GetCurrentTimestamp();
             let built = (crate::host::bindings().maint.sift_maint_last_run)(rel.oid(), BUILD_REQUEST_KIND as u32);
-            let defer = pg_result_out(rel.as_ptr(), false, |d_out| {
-                sift_rs_vac_defer_l2_tiered(e.total_bytes, e.total_rows, e.total_dead, now, built, d_out)
-            });
-            chain.defer_l2_tiered = defer;
+            chain.defer_l2_tiered = vac_defer_l2_tiered(e.total_bytes, e.total_rows, e.total_dead, now, built);
         }
         if (e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 {
             let (mut npages, mut aflags, mut head) = (0u32, 0u16, 0u32);

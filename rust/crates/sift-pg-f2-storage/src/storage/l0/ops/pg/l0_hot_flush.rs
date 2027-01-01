@@ -34,7 +34,6 @@ use crate::f2::storage::l0::ops::shard_dir::{dir_create, dir_totals, write_dir};
 use crate::f2::storage::l0::ops::slab::{read_slab, slab_write_part};
 use crate::f2::storage::l0::ops::{CL0Totals, sift_f2_spec_key_sig};
 use crate::f2::storage::root::stor::PartitionTier;
-use crate::host::input_ptr;
 
 /// What a slab holds, to see later that nobody added to it.
 #[derive(Copy, Clone, Default, Debug, PartialEq, Eq)]
@@ -247,9 +246,12 @@ impl HotFlush<'_, '_> {
         let started = self.started.unwrap_or_default() as i64;
         let admission = CPartAdmission { started, before_write: None, arg: ptr::null_mut() };
         let mut ask = PartitionTier {
-            partition: input_ptr(&raw const admission),
+            partition: (&raw const admission).cast_mut().cast(),
             value: bytes,
-            ..PartitionTier::new(2, 0, self.pages.rel.as_ptr())
+            kind: 2,
+            mode: 0,
+            relation: self.pages.rel.as_ptr().cast(),
+            ..Default::default()
         };
         // SAFETY: the relation is open, and the admission lives until the answer.
         unsafe { ask.read_result() }?;

@@ -16,6 +16,21 @@ pub struct CVmDirtySet {
     pub _pad1: [u8; 7],
 }
 const _: () = assert!(size_of::<CVmDirtySet>() == 32);
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct AggVisState {
+    pub dirty: CVmDirtySet,
+    pub cx: *mut sift_abi::HostMemCtx,
+    pub vmbuf: c_int,
+    pub built: bool,
+    pub sparse: bool,
+    pub fenced: bool,
+    pub mvcc: bool,
+    pub guard: crate::manifest::core_ext_vis::CSiftVisF2Guard,
+}
+sift_pg_base::from_zeros!(AggVisState);
+const _: () = assert!(size_of::<AggVisState>() == 152);
+
 #[inline]
 const fn vm_words(n: u64) -> usize {
     (n.saturating_add(63) / 64) as usize

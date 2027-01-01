@@ -1,46 +1,36 @@
 use crate::f2::storage::abi::SiftPartDesc;
 use crate::f2::storage::abi::consts::{SEC_GRANULE_TSTRIDE, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_HAS_PREAGG};
 use crate::f2::storage::abi::sift_part_granule_dir;
-use crate::f2::storage::common::host_alloc_bytes;
+
 use crate::f2::storage::compact::runner::drop_api::sift_manifest_read_range;
 use crate::f2::storage::l0::delvec::api::sift_dv_read;
 use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule;
 use crate::f2::storage::part::base::api::{sift_part_open_desc, sift_part_section};
 use crate::storage::compact::runner::drop_api::sift_manifest_read_parts;
-use core::ffi::c_void;
-use core::mem::size_of;
+
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub(crate) unsafe fn sift_f2_granules_emit_part(
     rel: &sift_abi::HostRel,
     part_id: u64,
-    d: *const SiftPartDesc,
+    desc: &SiftPartDesc,
     fcinfo: &sift_abi::HostCallInfo,
 ) {
     unsafe {
-        let desc = &*d;
+        let d = ptr::from_ref(desc);
         let part = sift_part_open_desc(rel.as_ptr(), d.cast(), part_id as u32);
-        let dir = sift_part_granule_dir(rel, part);
+        let dir = sift_part_granule_dir(rel, &*part);
         let tstride = !sift_part_section(part, SEC_GRANULE_TSTRIDE).is_null();
         let ngranules = crate::f2::storage::granule::part::part_ngranules(&*part);
-        let mut dv: *mut c_void = ptr::null_mut();
-        if desc.dv_blk != INVALID_BLOCK_NUMBER {
-            let rows = host_alloc_bytes((ngranules.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
-            for g in 0..ngranules as usize {
-                *rows.add(g) = (*dir.add(g)).nrows;
-            }
-            dv =
-                sift_dv_read(rel, &*d.cast(), part_id as u32, sift_pg_base::guard::opt_slice(rows, ngranules as usize))
-                    .cast();
-        }
+        let dv = if desc.dv_blk != INVALID_BLOCK_NUMBER {
+            let rows: Vec<_> = dir.iter().map(|g| g.nrows).collect();
+            Some(sift_dv_read(rel, &*d.cast(), part_id as u32, &rows))
+        } else {
+            None
+        };
         for g in 0..ngranules {
-            let gd = &*dir.add(g as usize);
-            let dead = if dv.is_null() {
-                0
-            } else {
-                let dg = sift_dv_granule(&*dv.cast(), g);
-                dg.as_ref().map_or(0, |d| d.ndead)
-            };
+            let gd = &dir[g as usize];
+            let dead = dv.as_deref().and_then(|v| sift_dv_granule(v, g)).map_or(0, |d| d.ndead);
             use crate::f2::storage::root::maint::sql::{F2eField, emit_fields};
             let fs = [
                 F2eField::i64(part_id as i64),
@@ -66,7 +56,7 @@ pub(crate) unsafe fn sift_f2_granules_walk_manifest(rel: &sift_abi::HostRel, fci
             let entry = &*mr.entries.add(i);
             let parts = sift_manifest_read_parts(rel, entry);
             for part in parts.as_deref().unwrap_or_default() {
-                sift_f2_granules_emit_part(rel, entry.part_id, ptr::from_ref(part).cast(), fcinfo);
+                sift_f2_granules_emit_part(rel, entry.part_id, &*ptr::from_ref(part).cast(), fcinfo);
             }
         }
     }

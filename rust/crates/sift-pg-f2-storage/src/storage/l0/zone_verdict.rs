@@ -202,11 +202,8 @@ fn int_in_verdict(
     unsafe {
         if let Some(ps) = ps {
             let mut n = 0u32;
-            let ivals = (crate::host::bindings().agg.sift_f2_pred_i64_set)(
-                crate::host::input_ptr(ps.as_ptr()),
-                p as *const SiftColPred,
-                &mut n,
-            );
+            let ivals =
+                (crate::host::bindings().agg.sift_f2_pred_i64_set)(ps.as_ptr().cast(), p as *const SiftColPred, &mut n);
             if !ivals.is_null() {
                 let sorted = sift_pg_base::guard::opt_slice(ivals, n as usize);
                 let any = set_meets_i64(sorted, zmin, zmax);

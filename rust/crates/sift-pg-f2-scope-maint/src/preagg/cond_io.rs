@@ -9,7 +9,7 @@ use crate::f2::consts::{SIFT_PAG_COND_MAGIC, SIFT_PREAGG_COND_COUNT_STAR, SIFT_P
 use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::SIFT_PAG_COND_VERSION;
 use crate::f2::preagg::common::host_alloc_array;
-use crate::host::{host_alloc_bytes, host_free_ptr};
+use crate::host::host_free_ptr;
 use crate::shared::{SiftPreaggCubeDesc, SiftPreaggGroupHdr, SiftPreaggMeasure};
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
@@ -18,6 +18,7 @@ use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_f2_preagg::spec::{date_month, trunc_stride, trunc_value};
 use sift_f2_preagg::wire::{DimKind, PreaggMeasure, SIFT_PM_IS_NUM64, SIFT_PREAGG_MAX_DIMS};
+use sift_pg_base::pg::mem::alloc_typed;
 /// C-ABI mirror of `SiftPreaggCondStreamDesc` (344 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -363,10 +364,9 @@ pub(crate) unsafe fn sift_preagg_cond_build_finish(
         let sbytes = usize::from(b.nstreams) * size_of::<SiftPreaggCondStreamDesc>();
         let ebytes = (b.nentries as usize) * size_of::<SiftPreaggCondEntry>();
         let total = size_of::<SiftPreaggCondSecHdr>() + sbytes + ebytes;
-        let buf = host_alloc_bytes(total, false);
-        if buf.is_null() {
+        let Ok(buf) = alloc_typed::<u8>(total, false) else {
             return ptr::null_mut();
-        }
+        };
         sift_pg_base::guard::copy_opt((&raw const hdr).cast::<u8>(), buf, size_of::<SiftPreaggCondSecHdr>());
         let mut off = size_of::<SiftPreaggCondSecHdr>();
         sift_pg_base::guard::copy_opt(b.streams.as_ptr().cast::<u8>(), buf.add(off), sbytes);

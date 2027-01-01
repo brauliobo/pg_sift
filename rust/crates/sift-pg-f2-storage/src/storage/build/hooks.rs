@@ -64,10 +64,13 @@ pub unsafe fn sift_f2d_xid_horizon_status(hc: *mut c_void, xid: u32) -> c_int {
 #[inline]
 pub unsafe fn sift_f2d_pdel_idx_build(tids: *const u64, n: c_int) -> *mut c_void {
     unsafe {
-        crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(sift_pg_base::guard::opt_slice(
-            tids,
-            n.max(0) as usize,
-        ))
+        core::ptr::from_mut(
+            crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_build(sift_pg_base::guard::opt_slice(
+                tids,
+                n.max(0) as usize,
+            ))
+            .leak(),
+        )
         .cast()
     }
 }
@@ -75,13 +78,6 @@ pub use crate::f2::storage::l0::delvec::dv_exports::sift_dv_granule as sift_f2d_
 /* ---- xform / marks / l0 / root / point_dir / prune / build_tier_anchor direct-Rust hooks ---- */
 pub(crate) use crate::f2::storage::meta::key_enc::sift_key_tuple_cmp;
 pub(crate) use crate::pg::externs::sift_r3_host_now_us;
-#[inline]
-pub unsafe fn sift_f2d_key_marks_begin(
-    spec: *const crate::f2::storage::part::marks::CKeySpec,
-    exact: bool,
-) -> *mut SiftKeyMarksBuilder {
-    unsafe { crate::f2::storage::meta::key_marks::sift_key_marks_begin(spec.cast(), exact) }
-}
 #[inline]
 pub unsafe fn sift_f2d_key_marks_add(
     b: Option<&mut SiftKeyMarksBuilder>,
@@ -97,15 +93,6 @@ pub unsafe fn sift_f2d_key_marks_add(
     };
 }
 #[inline]
-pub unsafe fn sift_f2d_key_marks_sound(
-    blob: *mut u8,
-    len: u64,
-    spec: *const crate::f2::storage::part::marks::CKeySpec,
-    ng: c_int,
-) -> *mut c_void {
-    unsafe { crate::f2::storage::meta::key_marks::sift_key_marks_sound(blob.cast(), len, spec.cast(), ng as u32) }
-}
-#[inline]
 pub unsafe fn sift_f2d_key_plan_build(
     spec: *const crate::f2::storage::part::marks::CKeySpec,
     kp: *const c_void,
@@ -116,13 +103,11 @@ pub unsafe fn sift_f2d_key_plan_build(
 ) {
     unsafe {
         if n_in_vals > 0 {
-            crate::f2::storage::meta::key_plan::sift_key_plan_build_in(
-                spec.cast(),
-                kp.cast(),
-                nkp,
-                in_vals,
-                n_in_vals,
-                plan.cast(),
+            crate::storage::meta::key_plan::sift_key_plan_build_in(
+                &*spec.cast(),
+                sift_pg_base::guard::opt_slice(kp.cast(), nkp.max(0) as usize),
+                sift_pg_base::guard::opt_slice(in_vals, n_in_vals as usize),
+                &mut *plan.cast(),
             );
         } else {
             crate::f2::storage::meta::key_plan::sift_key_plan_build(spec.cast(), kp.cast(), nkp, plan.cast());
@@ -208,17 +193,13 @@ pub unsafe fn sift_f2d_pdel_idx_chain(
     unsafe {
         crate::f2::storage::l0::del::pend::stamp::sift_pdel_idx_chain(
             sift_pg_base::guard::opt_slice(tids, n.max(0) as usize),
-            core::ptr::NonNull::new(base.cast_mut().cast()),
+            base.cast::<crate::storage::l0::del::pend::CPendDelIndex>().as_ref(),
         )
-        .cast()
+        .map_or(core::ptr::null_mut(), |px| core::ptr::from_ref(px).cast_mut().cast())
     }
 }
 pub use crate::f2::storage::common::sift_f2_str_cmp as sift_f2d_str_cmp;
 pub use sift_pg_base::string_info::len as sift_f2d_strinfo_len;
-#[inline]
-pub unsafe fn sift_f2d_tier_refs_find(refs: *const u8, nrefs: c_int, part_gen: u64) -> *const u8 {
-    unsafe { crate::f2::storage::tier::page::sift_tier_refs_find(refs.cast(), nrefs, part_gen).cast() }
-}
 #[inline]
 pub unsafe fn sift_f2d_mf_read_parts_try(
     rel: &HostRel,

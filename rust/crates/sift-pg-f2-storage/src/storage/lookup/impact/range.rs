@@ -19,7 +19,7 @@ pub(super) unsafe fn plan_payload_range(
     list: &mut SiftDerivedListPart,
     range: &crate::host::DerivedPayloadRange,
     span: u32,
-    cache: *mut sift_abi::HostLookupCache,
+    cache: &sift_abi::HostLookupCache,
     budget: Option<&PlanBudget>,
     note_stats: bool,
     damage: &mut LookupDamage<'_>,
@@ -33,7 +33,10 @@ pub(super) unsafe fn plan_payload_range(
         }
         {
             let stamps = hdr_stamp_bytes(&list.hdr);
-            let dirty = (crate::host::bindings().preagg.sift_derived_list_dirty_view)(cache, &list.hdr);
+            let dirty = (crate::host::bindings().preagg.sift_derived_list_dirty_view)(
+                core::ptr::from_ref(cache).cast_mut(),
+                &list.hdr,
+            );
             let changes = entry.changes(stamps, || {
                 (crate::host::bindings().preagg.sift_derived_list_load_deps)(list);
                 charge_deps(budget, list);
@@ -80,13 +83,15 @@ pub(super) unsafe fn plan_payload_range(
                     || (crate::host::bindings().preagg.sift_derived_list_refs_match)(
                         list,
                         pslot,
-                        cache,
+                        core::ptr::from_ref(cache).cast_mut(),
                         Some(&mut route_changed),
                     );
                 if list.stores_refs() {
                     charge(budget, list.refs_len(pslot) as u64 + 64);
                 }
-                (crate::host::bindings().preagg.sift_host_lookup_cache_reset_scratch)(cache);
+                (crate::host::bindings().preagg.sift_host_lookup_cache_reset_scratch)(
+                    core::ptr::from_ref(cache).cast_mut(),
+                );
                 if unchanged && !route_changed {
                     #[cfg(feature = "testing")]
                     if note_stats {

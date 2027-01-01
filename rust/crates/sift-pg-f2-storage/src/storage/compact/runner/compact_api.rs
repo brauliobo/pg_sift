@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, pg_alloc, sift_f2d_current_mcxt};
+use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, sift_f2d_current_mcxt};
 use crate::f2::storage::abi::consts::{SIFT_COMPACT_JOIN_ONLY, SIFT_COMPACT_TRY_JOIN};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartDesc, CSiftPartSpec};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
@@ -26,6 +26,8 @@ use sift_f2_compact::write_outputs::{OnlinePlan, WriteMode, compact_online, writ
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, context_ptr};
 use sift_pg_base::pg::{LockMode, PartLock, PgMcxtGuard, RelFields as _, xact};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::common::CFullTransactionId;
@@ -107,9 +109,12 @@ pub(super) unsafe fn sift_compact_write_slice<'a>(
                 let cx = mem.root_cx;
                 *res = sift_pg_base::zero::FromZeros::new_zeroed();
                 (crate::host::bindings().crt.sift_xid_horizon_init)(hc_ptr, CFullTransactionId { value: horizon });
-                let re = pg_alloc(cx.as_ref(), size_of::<CExtent>(), false).cast::<CExtent>();
-                let ci = pg_alloc(cx.as_ref(), (nin.max(1) as usize) * size_of::<CSiftCompactIn>(), true)
-                    .cast::<CSiftCompactIn>();
+                let re = callback_result(alloc_typed_in::<CExtent>(context_ptr(cx.as_ref()), 1, false));
+                let ci = callback_result(alloc_typed_in::<CSiftCompactIn>(
+                    context_ptr(cx.as_ref()),
+                    nin.max(1) as usize,
+                    true,
+                ));
                 (mem, re, ci)
             })?;
             let mut _guard =
@@ -205,7 +210,7 @@ pub unsafe fn sift_compact_batch_write(
                 (records, nb, nx, iok, r_sum)
             })?;
             let mut released =
-                Released { ext: pg_alloc(None, size_of::<CExtent>(), false).cast(), ..Default::default() };
+                Released { ext: callback_result(alloc_typed::<CExtent>(1, false)), ..Default::default() };
             draft.inline_ok = inline_ok;
             let slack = if total > 0 { SIFT_PAG_BUDGET_SLACK * rows / total } else { SIFT_PAG_BUDGET_SLACK };
             let asked = Asked { action: SIFT_COMPACT_TRY_JOIN, bounds_hold: true, slack, ..Asked::default() };
@@ -294,7 +299,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                 sift_host_pin_heap();
                 let mem = compact_memory(old, 1);
                 *res = sift_pg_base::zero::FromZeros::new_zeroed();
-                let ext = pg_alloc(mem.root_cx.as_ref(), size_of::<CExtent>(), false).cast::<CExtent>();
+                let ext = callback_result(alloc_typed_in::<CExtent>(context_ptr(mem.root_cx.as_ref()), 1, false));
                 (mem, ext)
             })?;
             let root = mem.root_cx;

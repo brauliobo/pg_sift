@@ -13,6 +13,7 @@ use sift_abi::agg::SVEC_STRVIEW;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::dict_pair::{UDM_PAIR_HT_CAP, compute_dict_map_needs};
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) use slot::{dict_dim_1key, dict_dim_2key, dict_drv_active, dict_fill_slot_inner};
@@ -160,7 +161,7 @@ fn is_elem0_key(x: &CSiftAggExt, d: usize, k: usize) -> Option<(u32, *mut c_void
         if xd.kx[k] == 0 {
             return (xd.fsrc[k] == UN_SRC_ELEM && xd.fslot[k] == 0).then_some((0, ptr::null_mut()));
         }
-        let ke = sift_r3_pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), xd.kx[k] - 1);
+        let ke = sift_r3_pg_list_nth(x.kexpr.cast::<sift_abi::PgList>().as_ref(), xd.kx[k] - 1).as_ptr();
         let var_idx = u_pg_kexpr_var(ke);
         if var_idx < 0 || var_idx >= x.nrcol {
             return None;

@@ -262,9 +262,9 @@ fn write_new_pages_inner(
                 nb += 1;
             }
             let mut r = WriteDeletes {
-                snapshot: crate::host::input_ptr(meta.as_ptr()),
+                snapshot: meta.as_ptr().cast_mut().cast(),
                 page: batch.as_mut_ptr().cast(),
-                records: crate::host::input_ptr(enc_ptrs.as_ptr()),
+                records: enc_ptrs.as_ptr().cast_mut().cast(),
                 ..WriteDeletes::new(0, nb as i32, rel.as_ptr())
             };
             r.pending_result()?;
@@ -305,7 +305,7 @@ pub(super) fn write_chain_pages_inner(
                 committed: &mut committed,
                 ..CSiftManifestEdit::default()
             };
-            unsafe { part_tail_commit_heads_inner(rel, part.entry, part.tail, &edit)? };
+            unsafe { part_tail_commit_heads_inner(rel, &*part.entry, &*part.tail, &edit)? };
         }
         Ok(head)
     })();
@@ -336,8 +336,8 @@ fn extend_chain_inner(
         let (rec, take) = pd_build_new_rec(page, part_id, waiting, recs, &mut enc);
         let mut wr = WriteDeletes {
             oid: page.blk,
-            snapshot: crate::host::input_ptr(&raw const rec),
-            page: crate::host::input_ptr(enc.as_ptr()),
+            snapshot: (&raw const rec).cast_mut().cast(),
+            page: enc.as_ptr().cast_mut().cast(),
             ..WriteDeletes::new(5, 0, rel.as_ptr())
         };
         wr.pending_result()?;
@@ -386,8 +386,8 @@ pub fn sift_r3_del_pd_append_try(
                         opt_slice(enc.as_ptr().cast::<u8>(), usize::from(rec.held) * size_of::<CPendDelRec>());
                     pd_append(&rec, encoded).ready(buf.page_mut()?)?;
                     let mut ar = WriteDeletes {
-                        snapshot: crate::host::input_ptr(&raw const rec),
-                        page: crate::host::input_ptr(enc.as_ptr()),
+                        snapshot: (&raw const rec).cast_mut().cast(),
+                        page: enc.as_ptr().cast_mut().cast(),
                         ..WriteDeletes::new(4, buf.into_raw(), rel.as_ptr())
                     };
                     ar.pending_result()?;

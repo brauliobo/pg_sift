@@ -2,7 +2,7 @@ use crate::abi::consts::SIFT_KEY_BYTES_MAX;
 use crate::f2::consts::{SIFT_KEY_SUBGRAN_ROWS, SIFT_KEYCOL_DESC};
 use crate::f2::storage::abi::base::{
     CColDef, CColIn, CColPred, CCrcSecInput, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_NUM64,
-    SIFT_CHINT_UUID, pg_free, sift_f2d_part_read_sec_try,
+    SIFT_CHINT_UUID, sift_f2d_part_read_sec_try,
 };
 use crate::f2::storage::abi::consts::{SIFT_CHINT_ASTEXT, SIFT_KEY_COLS_MAX, SIFT_MSTATS_JOINT_MAX};
 use crate::f2::storage::abi::structs::{CSiftF2Rel, CSiftF2Store, CSiftKeyPlan};
@@ -82,8 +82,8 @@ use crate::f2::storage::build::granule_hooks::{
     sift_f2d_col_stats_granule, sift_f2d_part_key_marks_load_try, sift_f2d_seed_filter_apply_try,
 };
 use crate::f2::storage::build::hooks::{
-    sift_f2d_key_marks_add, sift_f2d_key_marks_begin, sift_f2d_key_marks_sound, sift_f2d_key_plan_build,
-    sift_f2d_ndv_add_bytes, sift_f2d_spec_int_keys, sift_key_tuple_cmp, sift_part_add_section,
+    sift_f2d_key_marks_add, sift_f2d_key_plan_build, sift_f2d_ndv_add_bytes, sift_f2d_spec_int_keys,
+    sift_key_tuple_cmp, sift_part_add_section,
 };
 #[inline]
 const fn key_kind(kind: i32, hint: u8) -> u8 {
@@ -255,7 +255,11 @@ pub unsafe extern "C" fn sift_f2_key_marks_begin(
         if !sift_f2_key_spec(&kinds[..lim], &hints[..lim], flags_sl, &mut spec) {
             return ptr::null_mut();
         }
-        let builder = sift_f2d_key_marks_begin(&spec, true);
+        let Some(builder) = crate::storage::meta::key_marks::sift_key_marks_begin(&*ptr::from_ref(&spec).cast(), true)
+        else {
+            return ptr::null_mut();
+        };
+        let builder = builder.into_raw();
         Box::into_raw(Box::new(F2KeyMarksStream {
             spec,
             sort_cols: sc,
@@ -414,15 +418,23 @@ pub unsafe extern "C" fn sift_f2_key_marks_finish(s: *mut F2KeyMarksStream, ng: 
         let Some(sb) = sift_pg_base::guard::take_raw_box(s) else {
             return ptr::null_mut();
         };
-        let blob = crate::f2::storage::meta::key_marks::sift_key_marks_finish(sb.builder, len);
-        if !sb.ok {
-            if !blob.is_null() {
-                pg_free(blob);
-            }
-            *len = 0;
+        *len = 0;
+        let Some(builder) = sift_pg_base::pg::PgBox::from_raw(sb.builder) else { return ptr::null_mut() };
+        let Some(blob) = crate::storage::meta::key_marks::sift_key_marks_finish(builder) else {
+            return ptr::null_mut();
+        };
+        if !sb.ok
+            || crate::storage::meta::key_marks::sift_key_marks_verify(
+                &blob,
+                &*ptr::from_ref(&sb.spec).cast(),
+                ng as u32,
+            )
+            .is_err()
+        {
             return ptr::null_mut();
         }
-        sift_f2d_key_marks_sound(blob.cast(), *len, &sb.spec, ng)
+        *len = blob.len() as u64;
+        blob.leak().as_mut_ptr().cast()
     }
 }
 pub unsafe fn sift_part_key_marks<'a>(

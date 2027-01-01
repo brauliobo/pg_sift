@@ -42,33 +42,39 @@ pub use crate::guard::err_from_buf;
 pub(crate) use crate::manifest::fm::{
     sift_r3_gen_mcxt_create_try, sift_r3_mcxt_mem_allocated, sift_r3_mcxt_set_parent, sift_r3_pfree,
 };
+use core::mem::MaybeUninit;
 pub(crate) use sift_f2_wire::page::{
     SiftPageOpaque, page_init, page_kind, page_layout_ok, page_seal, page_set_used, page_sum_ok, page_used,
 };
+use sift_pg_base::pg::PgSlice;
 pub use sift_pg_base::pg::server::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
-#[inline]
-pub(crate) unsafe fn try_alloc(cx: &HostMemCtx, bytes: usize, zero: bool, huge: bool) -> Result<*mut u8, SiftError> {
-    let flags = (if zero { 0x04 } else { 0 }) | (if huge { 0x01 } else { 0 });
-    let p = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            sift_pg_base::pg::externs::MemoryContextAllocExtended(cx.as_ptr(), bytes.max(1), flags)
-        })
-    }?;
-    if p.is_null() {
-        return Err(oom_err());
+
+pub(crate) fn try_alloc<T>(cx: &HostMemCtx, len: usize, huge: bool) -> Result<PgSlice<'_, MaybeUninit<T>>, SiftError> {
+    let bytes = len.checked_mul(size_of::<T>()).ok_or_else(oom_err)?;
+    unsafe {
+        let p = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::externs::MemoryContextAllocExtended(cx.as_ptr(), bytes.max(1), i32::from(huge))
+        })?;
+        PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(p.cast(), len)).ok_or_else(oom_err)
     }
-    Ok(p)
 }
-#[inline]
-pub(crate) unsafe fn try_realloc(ptr: *mut u8, bytes: usize, huge: bool) -> Result<*mut u8, SiftError> {
+pub(crate) unsafe fn grow_array<'a, T>(
+    cx: &'a HostMemCtx,
+    old: &'a mut [MaybeUninit<T>],
+    len: usize,
+) -> Result<PgSlice<'a, MaybeUninit<T>>, SiftError> {
+    if old.is_empty() { try_alloc(cx, len, false) } else { unsafe { try_realloc(old, len, false) } }
+}
+pub(crate) unsafe fn try_realloc<T>(
+    old: &mut [MaybeUninit<T>],
+    len: usize,
+    huge: bool,
+) -> Result<PgSlice<'_, MaybeUninit<T>>, SiftError> {
     use super::core_f2::Cf2Resize;
-    let mut a = sift_pg_base::pg_leaf!(Cf2Resize; p0: ptr, u0: bytes.max(1) as u64, b0: huge);
+    let bytes = len.checked_mul(size_of::<T>()).ok_or_else(oom_err)?;
+    let mut a = sift_pg_base::pg_leaf!(Cf2Resize; p0: old.as_mut_ptr().cast::<u8>(), u0: bytes.max(1) as u64, b0: huge);
     sift_pg_base::guard::call_host(|err| unsafe { a.call(err) })?;
-    let p = a.p1;
-    if p.is_null() {
-        return Err(oom_err());
-    }
-    Ok(p)
+    unsafe { PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(a.p1.cast(), len)) }.ok_or_else(oom_err)
 }
 pub use crate::abi::consts::{ACCESS_EXCLUSIVE_LOCK, EXCLUSIVE_LOCK, MAX_ALLOC_SIZE, SHARE_LOCK};
 pub use crate::abi::consts::{

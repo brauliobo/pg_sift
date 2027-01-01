@@ -26,8 +26,7 @@ use crate::f2::scope::unnest::run::rows::{
 use crate::f2::scope::unnest::stream::covered::leave_out_covered;
 use crate::host::sift_rs_map_preagg_cover as sift_rs_mc_cover;
 use crate::host::{
-    sift_agg_pipe_semi_reset, sift_granule_dict_materialize_range, sift_r3_granule_dict_views, sift_unnest_done,
-    sift_unnest_expand,
+    dict_views, sift_agg_pipe_semi_reset, sift_granule_dict_materialize_range, sift_unnest_done, sift_unnest_expand,
 };
 use crate::shared::CSiftAggBudget;
 use crate::shared::{CSiftAggSpec, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftUnnestIn, CSiftVec, CSiftVecParts};
@@ -155,8 +154,9 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
             u.mat_gen = es.gcx_gen;
         }
         let (su, cu) = (s as usize, c as usize);
+        let dict = &*v.dict_ptr().cast::<SiftGranuleDict>();
+        let dn = dict.n;
         if u.mat[su][cu].dict_sv.is_null() || u.mat[su][cu].out.is_null() {
-            let dn = (*v.dict_ptr().cast::<SiftGranuleDict>()).n;
             let need_sv = if u.mat[su][cu].dict_sv.is_null() {
                 u64::from(dn.max(1)) * (size_of::<crate::shared::CSiftStrView>() as u64)
             } else {
@@ -180,10 +180,7 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
             u.mat_reserved += need;
         }
         if u.mat[su][cu].dict_sv.is_null() {
-            u.mat[su][cu].dict_sv = crate::scope::leaf::call_host_init(ptr::null_mut(), |out, err| {
-                sift_r3_granule_dict_views(v.dict_ptr().cast(), u.mat_cx.cast(), out, err)
-            })?
-            .cast();
+            u.mat[su][cu].dict_sv = dict_views(dict, &*u.mat_cx.cast())?.as_mut_ptr().cast();
         }
         if u.mat[su][cu].out.is_null() {
             let sz = ((es.n_elems as usize) * size_of::<crate::shared::CSiftStrView>()).max(1) + UN_VEC_PAD;
@@ -199,12 +196,11 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
         let stats = &mut *u.stats;
         if !m.has_range || lo >= m.hi {
             stats.dict_mat_elems += u64::from(sift_granule_dict_materialize_range(
-                core::ptr::from_mut(v).cast(),
+                &mut *core::ptr::from_mut(v).cast(),
                 lo,
                 hi,
-                es.n_elems,
-                m.dict_sv.cast(),
-                m.out.cast(),
+                sift_pg_base::guard::some_slice(m.dict_sv.cast(), dn as usize).unwrap_or_default(),
+                sift_pg_base::view::counted_mut(m.out.cast(), es.n_elems),
             ));
             m.lo = lo;
             m.hi = hi;
@@ -223,12 +219,11 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
         let mut mat_span = |a: u32, b_end: u32| {
             let mut tmp = *v;
             stats.dict_mat_elems += u64::from(sift_granule_dict_materialize_range(
-                (&raw mut tmp).cast(),
+                &mut *(&raw mut tmp).cast(),
                 a,
                 b_end,
-                es.n_elems,
-                m.dict_sv.cast(),
-                m.out.cast(),
+                sift_pg_base::guard::some_slice(m.dict_sv.cast(), dn as usize).unwrap_or_default(),
+                sift_pg_base::view::counted_mut(m.out.cast(), es.n_elems),
             ));
         };
         if lo < m.lo {

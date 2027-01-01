@@ -38,7 +38,7 @@ pub(crate) unsafe fn sift_f2e_pg_fcols_alloc_init(
         let filter_list = a9.arg1;
         let nf = nfcols.max(1) as usize;
         let alloc = |bytes: usize, align: usize, zero: bool| {
-            crate::common::call_eb(|eb| pg_mcxt_alloc(None, bytes, align, zero, Some(eb)))
+            pg_mcxt_alloc(None, bytes, align, zero).map(|data| data.into_raw().cast::<core::ffi::c_void>())
         };
         let vec_p = alloc(nf * size_of::<CSiftVec>(), 0, true)?;
         let val_p = alloc(nf * SIFT_VEC_WORDS * size_of::<u64>(), 0, true)?;
@@ -117,7 +117,7 @@ pub(crate) unsafe fn sift_f2e_pg_residual_part_zone_check(
     nrows_out: &mut u32,
     bloom_out: &mut u64,
 ) -> Result<bool, SiftError> {
-    let o_m = o.as_ptr().cast_mut();
+    let o_m = core::ptr::from_ref(o.record()).cast_mut();
     let mut oa = leaf::preaggregate::Rel1064::new(4, o_m.cast());
     pg_try(|eb| unsafe { oa.call(eb) })?;
     *nrows_out = oa.oid1;
@@ -215,9 +215,12 @@ pub(crate) unsafe fn sift_f2e_pg_residual_sample_frac(
                     if part.is_null() {
                         return Ok(core::ops::ControlFlow::Continue(()));
                     }
-                    let Some(section) = unsafe { sift_pg_f2_storage::storage::abi::PartViewRef::from_ptr(part.cast()) }
-                        .and_then(crate::abi_readers::zone_section)
-                    else {
+                    let Some(section) = unsafe {
+                        sift_pg_col::host::types::OpenPart::borrow(part.cast())
+                            .ok()
+                            .map(sift_pg_f2_storage::storage::abi::PartViewRef::from)
+                    }
+                    .and_then(crate::abi_readers::zone_section) else {
                         return Ok(core::ops::ControlFlow::Continue(()));
                     };
                     let mut gd = leaf::preaggregate::PartGranuleDir::new(base.cast(), part.cast());

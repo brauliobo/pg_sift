@@ -10,9 +10,11 @@ use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 pub use sift_f2_preagg::maint_common_consts::*;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 #[inline]
 pub(crate) unsafe fn host_alloc_array<T>(n: usize, zeroed: bool) -> *mut T {
-    unsafe { sift_pg_f2_storage::storage::common::host_alloc_bytes(n.max(1) * size_of::<T>(), zeroed).cast::<T>() }
+    unsafe { callback_result(alloc_typed::<T>(n.max(1), zeroed)) }
 }
 #[inline]
 pub(crate) unsafe fn read_pod<T: Default>(src: *const u8) -> T {
@@ -134,7 +136,7 @@ pub(crate) unsafe fn part_deletes(
     }
     unsafe {
         let rows = crate::host::f2t_dir_rows(rel, part);
-        crate::host::sift_dv_read(rel, &*core::ptr::from_ref(desc).cast(), part_id, &rows)
+        crate::host::sift_dv_read(rel, &*core::ptr::from_ref(desc).cast(), part_id, &rows).into_raw()
     }
 }
 #[inline]

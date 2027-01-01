@@ -3,8 +3,6 @@
 
 use core::ffi::{c_char, c_void};
 #[cfg(feature = "host-pg")]
-use core::ptr;
-
 #[cfg(feature = "host-pg")]
 use sift_f2_cube::shape::{SIFT_SLA_BINS, SIFT_SLA_FLOAT};
 #[cfg(feature = "host-pg")]
@@ -343,20 +341,14 @@ pub unsafe fn sift_dset_filter_cube_row(
 
 /* ---- 2. dayblock_widen.c ---- */
 
-/// # Safety
-/// `s` must be valid; `leaf` must hold `s.nmeas` writable `SiftScopeLeafAggC` entries.
 #[cfg(feature = "host-pg")]
-pub unsafe fn sift_sday_null_leaves(sr: &SiftScopeShapeC, leaf: *mut SiftScopeLeafAggC, from: u32, rows: u64) {
-    if leaf.is_null() {
-        return;
-    }
-    for m in from..u32::from(sr.nmeas) {
-        // SAFETY: `leaf` holds `sr.nmeas` entries.
-        unsafe {
-            ptr::write(
-                leaf.add(m as usize),
-                SiftScopeLeafAggC { zflags: shape_leaf_flags(sr, m), nnull: rows, ..SiftScopeLeafAggC::default() },
-            );
-        }
+pub fn sift_sday_null_leaves(
+    sr: &SiftScopeShapeC,
+    leaves: &mut [core::mem::MaybeUninit<SiftScopeLeafAggC>],
+    from: u32,
+    rows: u64,
+) {
+    for (i, leaf) in leaves.iter_mut().enumerate().take(sr.nmeas as usize).skip(from as usize) {
+        leaf.write(SiftScopeLeafAggC { zflags: shape_leaf_flags(sr, i as u32), nnull: rows, ..Default::default() });
     }
 }

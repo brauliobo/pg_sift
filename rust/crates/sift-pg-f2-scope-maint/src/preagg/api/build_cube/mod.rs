@@ -32,10 +32,10 @@ use crate::host::{
     sift_derived_list_abort, sift_derived_list_begin_on_view, sift_derived_list_build_granule_current,
     sift_derived_list_copy_granule_remap, sift_derived_list_finish, sift_derived_list_remap_granule,
     sift_derived_list_set_deps_out, sift_derived_list_used, sift_maint_step_lock_waiter, sift_preagg_v2_copy_granule,
-    sift_preagg_v2_cube_elems, sift_preagg_v2_member_rows, sift_preagg_v2_stage_granules,
+    sift_preagg_v2_stage_granules,
 };
 use crate::preagg::derived::abi::{SiftDerivedBuild, SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
-use crate::shared::{CPreaggBudget, CPreaggBuild, CSecInput, LookupView, MapKey, SiftDerivedListBuild, SiftPartDesc};
+use crate::shared::{CPreaggBudget, CPreaggBuild, CSecInput, MapKey, SiftDerivedListBuild, SiftPartDesc};
 use core::cell::Cell;
 use core::ffi::c_int;
 use core::ops::Range;
@@ -144,10 +144,12 @@ impl<'a> CubeJob<'a> {
         let base = self.base.rel;
         // SAFETY: the caller upholds the same contract. `rows` has an entry for each granule.
         let raw = guard(|| unsafe {
-            crate::host::sift_dv_read(&*base, &*core::ptr::from_ref(self.part).cast(), self.part_id, &rows).cast_const()
+            crate::host::sift_dv_read(&*base, &*core::ptr::from_ref(self.part).cast(), self.part_id, &rows)
+                .into_raw()
+                .cast_const()
         })?;
         // SAFETY: `sift_dv_read` allocates in the current context.
-        Ok(unsafe { sift_pg_f2_storage::storage::abi::Deletes::from_ptr(raw) })
+        Ok(unsafe { raw.as_ref().map(|dv| sift_pg_f2_storage::storage::abi::Deletes::from_ref(dv)) })
     }
 }
 
@@ -240,7 +242,7 @@ unsafe fn open_input<'a>(
     };
     let predicate = ptr::from_mut(outer.alloc(predicate)?);
     let part = part.cast();
-    let dv = dv.map_or(ptr::null(), sift_pg_f2_storage::storage::abi::Deletes::as_ptr);
+    let dv = dv.map_or(ptr::null(), |dv| core::ptr::from_ref(dv.as_raw()));
     let input = CPreaggPartInput { base, part, remap, predicate, dv, cd_map, local_dicts: ptr::null_mut() };
     Ok((outer.alloc(input)?, granules))
 }
@@ -284,12 +286,12 @@ impl<'a> CubeBuilder<'a> {
             unsafe {
                 if by_granule {
                     let (stored, granules) = (open_payload(index, &record.part)?, granules.as_ptr());
-                    let raw = guard(|| {
+                    let raw: *const sift_pg_f2_storage::storage::l0::delvec::CDv = guard(|| {
                         sift_preagg_packed_dv(index.as_ptr(), &record, stored, hdr.ngranules, hdr.nrows, granules)
                     })?
                     .cast_const()
                     .cast();
-                    old_deletes = sift_pg_f2_storage::storage::abi::Deletes::from_ptr(raw);
+                    old_deletes = raw.as_ref().map(|dv| sift_pg_f2_storage::storage::abi::Deletes::from_ref(dv));
                 } else {
                     old_deletes = part_deletes(&*index.as_ptr(), &record, granules)?;
                     old = old.filter(|_| record.link.src_dv_gen == 0 || old_deletes.is_some());
@@ -445,13 +447,10 @@ impl<'a> CubeBuilder<'a> {
         // SAFETY: the caller upholds the same contract. The budget stays in place while the builders use it.
         unsafe {
             if layout.has_lookup {
-                let (source, view) = (ptr::from_ref(&spec.lookup).cast(), LookupView::raw(build.lookup_view));
+                let (source, view) = (&spec.lookup, build.lookup_view);
                 let by_granule = layout.by_granule || layout.partials;
                 batch.lookup =
                     sift_derived_list_begin_on_view(source, &spec.plan, count, view, by_granule, by_granule, cap);
-                if batch.lookup.is_null() {
-                    batch.next = self.job.end;
-                }
             } else if !layout.by_granule && !layout.partials {
                 let opener = batch.images.is_none().then_some(self.opener);
                 batch.stream = Some(CubeStream::begin(cx, &spec.plan, cap, opener)?);
@@ -459,7 +458,7 @@ impl<'a> CubeBuilder<'a> {
                 let room = if layout.batch { count.min(16) } else { count };
                 batch.cubes = sift_preagg_v2_begin(&spec.plan, room, cx.alloc(CPreaggBudget::capped(cap))?);
                 if layout.batch && !batch.cubes.is_null() {
-                    sift_preagg_v2_stage_granules(batch.cubes);
+                    sift_preagg_v2_stage_granules(&mut *batch.cubes);
                 }
             }
         }
@@ -564,13 +563,13 @@ impl<'a> CubeBuilder<'a> {
         unsafe {
             if !batch.lookup.is_null() {
                 return sift_derived_list_copy_granule_remap(
-                    batch.lookup,
-                    prior.lookup,
-                    prior.section,
+                    &mut *batch.lookup,
+                    &*prior.lookup,
+                    sift_pg_base::guard::opt_slice(prior.section.cast(), (*prior.cubes).sec_len as usize),
                     stored_slot,
                     slot,
-                    ptr::from_ref(desc).cast(),
-                    ptr::null(),
+                    &*ptr::from_ref(desc).cast(),
+                    |_, _| None,
                     !prior.lookup_current,
                 );
             }
@@ -589,7 +588,15 @@ impl<'a> CubeBuilder<'a> {
             let map_key = has_images.then_some(&mut remap as &mut MapKey<'_>);
             crate::pg_result_val(self.job.index.as_ptr().cast::<sift_abi::HostRel>().as_ref(), || {
                 let granule = &*ptr::from_ref(desc).cast();
-                sift_preagg_v2_copy_granule(cubes, &*prior.cubes, prior.section, stored_slot, slot, granule, map_key)
+                sift_preagg_v2_copy_granule(
+                    &mut *cubes,
+                    &*prior.cubes,
+                    sift_pg_base::guard::opt_slice(prior.section.cast(), (*prior.cubes).sec_len as usize),
+                    stored_slot,
+                    slot,
+                    granule,
+                    map_key,
+                )
             })
         }
     }
@@ -738,7 +745,7 @@ impl<'a> CubeBuilder<'a> {
             let (cube_elems, member_rows) = match &batch.stream {
                 Some(stream) => (Some(stream.cube_elems()), stream.member_rows()),
                 None if batch.cubes.is_null() => (None, rows),
-                None => (sift_preagg_v2_cube_elems(batch.cubes), sift_preagg_v2_member_rows(batch.cubes)),
+                None => (Some(&(*batch.cubes).cube_elems), (*batch.cubes).member_rows),
             };
             let digests = batch.digests.as_deref().map(|digests| &digests[..count as usize]);
             self.source.write(&CubeSections { digests, cube_elems, member_rows, ..*made }, record, count, rows, build)

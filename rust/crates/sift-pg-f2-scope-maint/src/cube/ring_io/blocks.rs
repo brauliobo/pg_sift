@@ -19,11 +19,11 @@ fn bad_fences() -> SiftError {
     crate::err_of(SiftStatus::ErrCorruptOtherData, "invalid scope ring block fences")
 }
 pub(crate) fn topk_blocks(sec: Section<'_>) -> Option<*mut TopKBlocks> {
-    sec.reader()
+    sec.reader().map(core::cell::UnsafeCell::get)
 }
 impl TopKBlocks {
     unsafe fn of<'s>(sec: Section<'_>) -> Option<&'s mut Self> {
-        sec.reader::<Self>().map(|blocks| unsafe { &mut *blocks })
+        sec.reader::<Self>().map(core::cell::UnsafeCell::get).map(|blocks| unsafe { &mut *blocks })
     }
     fn fences(&self) -> &[SiftScopeTopKBlock64C] {
         unsafe { sift_pg_base::guard::opt_slice(self.fences, self.count as usize + 1) }
@@ -36,7 +36,7 @@ impl TopKBlocks {
         self.fences()[self.count as usize].raw_off
     }
     unsafe fn publish(&mut self, m: &SiftScopeMetaC) {
-        unsafe { m.topk.set(Section::shared(ptr::from_mut(self), self.raw_len())) };
+        unsafe { m.topk.set(Section::shared(self, self.raw_len())) };
         m.topk_cx.set(self.cx);
         m.topk_stored.set(self.disk.len());
         m.topk_packed.set(false);
@@ -58,7 +58,11 @@ impl TopKBlocks {
                 return loaded;
             }
             if let Some(m) = self.meta.as_ref()
-                && m.topk.get().reader::<Self>().is_some_and(|blocks| ptr::eq(blocks, self))
+                && m.topk
+                    .get()
+                    .reader::<Self>()
+                    .map(core::cell::UnsafeCell::get)
+                    .is_some_and(|blocks| ptr::eq(blocks, self))
             {
                 self.publish(m);
             }
@@ -192,7 +196,7 @@ pub unsafe fn sift_rs_f2a_scope_topk_open_blocks(m: &SiftScopeMetaC, wide: bool)
             fences: ptr::null_mut(),
             cache: [TopKCache { block: 0, used: 0, raw: ptr::null_mut(), cap: 0 }; TOPK_CACHE_SLOTS],
         });
-        m.topk.set(Section::shared(blocks, stored));
+        m.topk.set(Section::shared(&mut *blocks, stored));
         m.topk_cx.set(ptr::null_mut());
         m.topk_stored.set(stored);
         if m.topk_packed.get() {

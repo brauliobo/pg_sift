@@ -84,7 +84,9 @@ pub(super) static TABLE: StorageHost = StorageHost {
         });
         rows
     },
-    sift_f2_store_scan_open: |o| unsafe { crate::f2::storage::store::scan::sift_f2_store_scan_open(&*o).cast() },
+    sift_f2_store_scan_open: |o| unsafe {
+        crate::f2::storage::store::scan::sift_f2_store_scan_open(&*o).as_ptr().cast()
+    },
     sift_f2_store_zones_exclude: crate::f2::storage::store::scan::sift_f2_store_zones_exclude,
     sift_f2_tier_maintain: crate::f2::storage::tier::step_run::sift_f2_tier_maintain,
     sift_f2_time_window: crate::f2::storage::part::prune::ext::sift_f2_time_window,
@@ -123,7 +125,11 @@ pub(super) static TABLE: StorageHost = StorageHost {
     exc_payload_one: crate::f2::storage::granule::core::exc_payload_one,
     sift_rs_granule_frame_f8: crate::f2::storage::granule::codes::sift_rs_granule_frame_f8,
     sift_rs_granule_frame_ref: crate::f2::storage::granule::codes::sift_rs_granule_frame_ref,
-    sift_rs_granule_frame_str: crate::f2::storage::granule::codes::sift_rs_granule_frame_str,
+    sift_rs_granule_frame_str: |v, col, frame| unsafe {
+        let strings = crate::f2::storage::granule::codes::sift_rs_granule_frame_str(v, col, frame)?;
+        let count = strings.len() as i32;
+        Ok((strings.offsets.leak().as_mut_ptr(), strings.bytes.leak().as_mut_ptr().cast(), count))
+    },
     sift_tier_pf_close: |pf| unsafe { crate::f2::storage::tier::prefetch::sift_tier_pf_close(pf.cast()) },
     sift_tier_pf_table_step: |rel, pin, g, owner_cx, pf_slot, next_g, cb_armed, wanted, wanted_arg| unsafe {
         let Some(pin) = pin.cast::<sift_pg_col::host::types::CSiftF2PartPin>().as_ref() else { return };

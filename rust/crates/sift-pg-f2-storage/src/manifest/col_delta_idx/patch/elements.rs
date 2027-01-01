@@ -1,5 +1,5 @@
 use super::*;
-use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::guard::opt_slice;
 /// The elements of a row that a patch replaces: `old` values at `at` become `new` values at `to`.
 #[derive(Clone, Copy)]
 pub(super) struct SpanChange {
@@ -75,20 +75,17 @@ impl PatchedElements {
         (&self.changes, self.starts.last().map_or(0, |&end| end as usize))
     }
 }
-/// A copy of the `n` values of `src`, with `gap` in place of the values that change.
-pub(super) unsafe fn splice<T: Copy>(
-    src: *const T,
+pub(super) fn splice<'a, T: Copy + FromZeros>(
+    src: Option<&[T]>,
     changes: &[SpanChange],
     n: usize,
     gap: T,
-    cx: &HostMemCtx,
-) -> Result<*mut T, SiftError> {
+    cx: &'a HostMemCtx,
+) -> Result<&'a mut [T], SiftError> {
     let new_n = changes.iter().fold(n, |total, c| total - c.old + c.new);
-    let (copy, mut from, mut to) = unsafe {
-        let copy: *mut T = try_alloc(cx, new_n.max(1) * size_of::<T>(), src.is_null(), false)?.cast();
-        (copy, opt_slice(src, n), opt_slice_mut(copy, new_n))
-    };
-    if !src.is_null() {
+    let copy = cx.alloc_zeroed_slice::<T>(new_n.max(1))?;
+    if let Some(mut from) = src {
+        let mut to = &mut copy[..new_n];
         let mut at = 0;
         for c in changes {
             let (kept, rest) = from.split_at(c.at - at);
@@ -100,7 +97,7 @@ pub(super) unsafe fn splice<T: Copy>(
         }
         to.copy_from_slice(from);
     }
-    Ok(copy)
+    Ok(&mut copy[..new_n])
 }
 /// Copies the arrays of a view of `n` values, with null values in place of those that change.
 pub(super) unsafe fn splice_view(
@@ -109,35 +106,37 @@ pub(super) unsafe fn splice_view(
     n: usize,
     cx: &HostMemCtx,
 ) -> Result<(), SiftError> {
-    unsafe fn field<T: Copy>(
-        slot: &mut *const T,
-        (changes, n, cx): (&[SpanChange], usize, &HostMemCtx),
-        gap: T,
-    ) -> Result<(), SiftError> {
-        if !slot.is_null() {
-            *slot = unsafe { splice(*slot, changes, n, gap, cx)? };
-        }
-        Ok(())
-    }
-    let how = (changes, n, cx);
     unsafe {
-        field(&mut v.keyp, how, false)?;
+        if !v.keyp.is_null() {
+            v.keyp = splice(Some(opt_slice(v.keyp, n)), changes, n, false, cx)?.as_ptr();
+        }
         if v.isnull.is_null() {
             return Ok(());
         }
-        field(&mut v.isnull, how, true)?;
-        v.tag = splice(v.tag, changes, n, 0, cx)?;
-        if v.kind == SIFT_CELL_INT {
-            field(&mut v.i, how, 0)?;
-        } else if v.kind == SIFT_CELL_F8 {
-            field(&mut v.f, how, 0.0)?;
-        } else if !v.dcode.is_null() {
-            field(&mut v.dcode, how, 0)?;
-        } else {
-            field(&mut v.s, how, ptr::null())?;
-            field(&mut v.slen, how, 0)?;
+        v.isnull = splice(Some(opt_slice(v.isnull, n)), changes, n, true, cx)?.as_ptr();
+        v.tag = splice((!v.tag.is_null()).then(|| opt_slice(v.tag, n)), changes, n, 0, cx)?.as_ptr();
+        if v.kind == SIFT_CELL_INT && !v.i.is_null() {
+            v.i = splice(Some(opt_slice(v.i, n)), changes, n, 0, cx)?.as_ptr();
         }
-        field(&mut v.xpay, how, ptr::null())?;
-        field(&mut v.xplen, how, 0)
+        if v.kind == SIFT_CELL_F8 && !v.f.is_null() {
+            v.f = splice(Some(opt_slice(v.f, n)), changes, n, 0.0, cx)?.as_ptr();
+        }
+        if v.kind != SIFT_CELL_INT && v.kind != SIFT_CELL_F8 && !v.dcode.is_null() {
+            v.dcode = splice(Some(opt_slice(v.dcode, n)), changes, n, 0, cx)?.as_ptr();
+        }
+        let strings = v.kind != SIFT_CELL_INT && v.kind != SIFT_CELL_F8 && v.dcode.is_null();
+        if strings && !v.s.is_null() {
+            v.s = splice(Some(opt_slice(v.s, n)), changes, n, ptr::null(), cx)?.as_ptr();
+        }
+        if strings && !v.slen.is_null() {
+            v.slen = splice(Some(opt_slice(v.slen, n)), changes, n, 0, cx)?.as_ptr();
+        }
+        if !v.xpay.is_null() {
+            v.xpay = splice(Some(opt_slice(v.xpay, n)), changes, n, ptr::null(), cx)?.as_ptr();
+        }
+        if !v.xplen.is_null() {
+            v.xplen = splice(Some(opt_slice(v.xplen, n)), changes, n, 0, cx)?.as_ptr();
+        }
+        Ok(())
     }
 }

@@ -24,17 +24,13 @@ impl SiftMStatsC {
         Self { base: ptr::null(), len: 0, hdr: SiftMStatsHdr::default(), cols: ptr::null(), joints: ptr::null() }
     }
 }
-/// C-ABI mirror of `SiftMStatsHistSrc` in `src/col/f2/portable.h`.
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct SiftMStatsHistSrc {
-    pub fences: *const i64,
-    pub nb: u8,
-    pub rest: bool,
-    pub rows: f64,
-    pub weight: f64,
-    pub mcvs: *const SiftMStatsMcv,
-    pub n_mcv: i32,
+#[derive(Clone, Copy, Default, Debug)]
+pub struct SiftMStatsHistSrc<'a> {
+    fences: &'a [i64],
+    rest: bool,
+    rows: f64,
+    weight: f64,
+    mcvs: &'a [SiftMStatsMcv],
 }
 #[inline]
 fn hist_below(f: &[i64], nb: usize, t: f64) -> f64 {
@@ -247,109 +243,86 @@ pub unsafe fn sift_mstats_joint_get(ms: &SiftMStatsC, j: i32) -> SiftMStatsJoint
 pub unsafe fn sift_mstats_joint_ndv(ms: &SiftMStatsC, j: i32, out: &mut SiftMStatsNdv) -> bool {
     unsafe { read_ndv(ms, sift_mstats_joint_get(ms, j).ndv_off, out) }
 }
-pub unsafe fn sift_mstats_hist_src(
+pub fn sift_mstats_hist_src<'a>(
     m: &SiftMStatsCol,
-    fences: *const i64,
-    nb: i32,
-    mcvs: *const SiftMStatsMcv,
-    n_mcv: i32,
+    fences: &'a [i64],
+    mcvs: &'a [SiftMStatsMcv],
     weight: f64,
-) -> SiftMStatsHistSrc {
-    let rest = (m.flags & SIFT_MCOL_HIST_REST) != 0;
+) -> SiftMStatsHistSrc<'a> {
+    let rest = m.flags & SIFT_MCOL_HIST_REST != 0;
     let mut rows = m.nonnull_rows as f64;
-    if rest && !mcvs.is_null() && n_mcv > 0 {
-        for i in 0..(n_mcv as usize) {
-            rows -= unsafe { (*mcvs.add(i)).count } as f64;
+    if rest {
+        for mcv in mcvs {
+            rows -= mcv.count as f64;
         }
     }
-    SiftMStatsHistSrc { fences, nb: nb as u8, rest, rows: rows.max(0.0), weight, mcvs, n_mcv }
+    SiftMStatsHistSrc { fences, rest, rows: rows.max(0.0), weight, mcvs }
 }
-fn hist_point(s: &SiftMStatsHistSrc, val_or_hash: u64, rest: bool, kept: &[u64]) -> bool {
+fn hist_point(s: &SiftMStatsHistSrc<'_>, val_or_hash: u64, rest: bool, kept: &[u64]) -> bool {
     s.rest && !(rest && kept.contains(&val_or_hash))
 }
-fn merged_rows_le(srcs: &[SiftMStatsHistSrc], rest: bool, kept: &[u64], x: i64) -> f64 {
-    unsafe {
-        let mut r = 0.0f64;
-        for s in srcs {
-            let nb = usize::from(s.nb);
-            let fences = sift_pg_base::guard::opt_slice(s.fences, nb + 1);
-            r += s.weight * s.rows * hist_range(fences, nb, i64::MIN, x);
-            if !s.mcvs.is_null() && s.n_mcv > 0 {
-                let mcvs = sift_pg_base::guard::opt_slice(s.mcvs, s.n_mcv.max(0) as usize);
-                for m in mcvs {
-                    if (m.val_or_hash as i64) <= x && hist_point(s, m.val_or_hash, rest, kept) {
-                        r += s.weight * (m.count as f64);
-                    }
-                }
+fn merged_rows_le(srcs: &[SiftMStatsHistSrc<'_>], rest: bool, kept: &[u64], x: i64) -> f64 {
+    let mut r = 0.0f64;
+    for s in srcs {
+        let fences = s.fences;
+        let nb = fences.len() - 1;
+        r += s.weight * s.rows * hist_range(fences, nb, i64::MIN, x);
+        for m in s.mcvs {
+            if (m.val_or_hash as i64) <= x && hist_point(s, m.val_or_hash, rest, kept) {
+                r += s.weight * (m.count as f64);
             }
         }
-        r
     }
+    r
 }
-pub unsafe fn sift_mstats_merge_hists(
-    src: &[SiftMStatsHistSrc],
-    n: i32,
-    kept: *const u64,
-    n_kept: i32,
-    out_fences: *mut i64,
+pub fn sift_mstats_merge_hists(
+    srcs: &[SiftMStatsHistSrc<'_>],
+    kept_slice: &[u64],
+    out: &mut [i64],
     rest: &mut bool,
 ) -> bool {
-    unsafe {
-        if out_fences.is_null() {
-            return false;
-        }
-        if n <= 0 || src.is_empty() {
-            *rest = false;
-            return false;
-        }
-        let srcs = src;
-        let kept_slice = if n_kept <= 0 || kept.is_null() {
-            &[][..]
-        } else {
-            sift_pg_base::guard::opt_slice(kept, n_kept.max(0) as usize)
-        };
-        let all_rest = srcs.iter().all(|s| s.rest);
-        *rest = all_rest;
-        let mut lo = i64::MAX;
-        let mut hi = i64::MIN;
-        let mut total = 0.0f64;
-        for s in srcs {
-            let nb = usize::from(s.nb);
-            let fences = sift_pg_base::guard::opt_slice(s.fences, nb + 1);
-            lo = lo.min(fences[0]);
-            hi = hi.max(fences[nb]);
-            total += s.weight * s.rows;
-            if !s.mcvs.is_null() && s.n_mcv > 0 {
-                let mcvs = sift_pg_base::guard::opt_slice(s.mcvs, s.n_mcv.max(0) as usize);
-                for m in mcvs {
-                    if hist_point(s, m.val_or_hash, all_rest, kept_slice) {
-                        let v = m.val_or_hash as i64;
-                        lo = lo.min(v);
-                        hi = hi.max(v);
-                        total += s.weight * (m.count as f64);
-                    }
-                }
-            }
-        }
-        if total <= 0.0 || lo > hi {
-            return false;
-        }
-        let out = sift_pg_base::guard::opt_slice_mut(out_fences, SIFT_MSTATS_HIST_BINS + 1);
-        out[0] = lo;
-        out[SIFT_MSTATS_HIST_BINS] = hi;
-        for b in 1..SIFT_MSTATS_HIST_BINS {
-            let target = total * (b as f64) / (SIFT_MSTATS_HIST_BINS as f64);
-            let (mut a, mut c) = (lo, hi);
-            while a != c {
-                let mid = a.wrapping_add(((c as u64).wrapping_sub(a as u64) / 2) as i64);
-                if merged_rows_le(srcs, all_rest, kept_slice, mid) < target {
-                    a = mid + 1;
-                } else {
-                    c = mid;
-                }
-            }
-            out[b] = out[b - 1].max(a);
-        }
-        true
+    if srcs.is_empty() {
+        *rest = false;
+        return false;
     }
+    let all_rest = srcs.iter().all(|s| s.rest);
+    *rest = all_rest;
+    let mut lo = i64::MAX;
+    let mut hi = i64::MIN;
+    let mut total = 0.0f64;
+    for s in srcs {
+        let fences = s.fences;
+        let nb = fences.len() - 1;
+        lo = lo.min(fences[0]);
+        hi = hi.max(fences[nb]);
+        total += s.weight * s.rows;
+        for m in s.mcvs {
+            if hist_point(s, m.val_or_hash, all_rest, kept_slice) {
+                let v = m.val_or_hash as i64;
+                lo = lo.min(v);
+                hi = hi.max(v);
+                total += s.weight * (m.count as f64);
+            }
+        }
+    }
+    if total <= 0.0 || lo > hi {
+        return false;
+    }
+
+    out[0] = lo;
+    out[SIFT_MSTATS_HIST_BINS] = hi;
+    for b in 1..SIFT_MSTATS_HIST_BINS {
+        let target = total * (b as f64) / (SIFT_MSTATS_HIST_BINS as f64);
+        let (mut a, mut c) = (lo, hi);
+        while a != c {
+            let mid = a.wrapping_add(((c as u64).wrapping_sub(a as u64) / 2) as i64);
+            if merged_rows_le(srcs, all_rest, kept_slice, mid) < target {
+                a = mid + 1;
+            } else {
+                c = mid;
+            }
+        }
+        out[b] = out[b - 1].max(a);
+    }
+    true
 }

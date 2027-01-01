@@ -1,5 +1,4 @@
 pub use crate::abi::consts::{SEC_GRANULES, SEC_TID_HASH, SEC_TID_INDEX};
-use crate::c::{sift_host_alloc, sift_host_free};
 pub use crate::f2::consts::{
     SEC_AGG_TOTALS, SEC_COMPACT_SOURCE_GENS, SEC_DERIVED_LIST, SEC_DYN_JSONB, SEC_GRANULE_SOURCE_GENS,
     SEC_GRANULE_STATE, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_PREAGG_CELL_COUNTS, SEC_PREAGG_ROLLUP,
@@ -11,8 +10,6 @@ pub use crate::f2::storage::abi::consts::{
     SIFT_CHINT_VIEW, SIFT_GDESC_ALL_FROZEN, SIFT_GDESC_SINGLE_XACT,
 };
 use core::ffi::c_void;
-use core::ptr;
-use sift_abi::HostMemCtx;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 pub use sift_abi::ffi::CRelFileLocator;
 /// C-ABI mirror of `SiftExtent` (8 bytes).
@@ -43,12 +40,18 @@ pub struct CCrcSecInput {
 }
 sift_pg_base::from_zeros!(CCrcSecInput);
 impl CCrcSecInput {
-    pub fn optional(tag: u16, data: *const u8, len: u64) -> Self {
-        Self { flags: 0, ..Self::from_bytes(tag, data, len) }
+    pub fn optional(tag: u16, data: &[u8]) -> Self {
+        Self { flags: 0, ..Self::from_bytes(tag, data) }
     }
 
-    pub(crate) fn from_bytes(tag: u16, data: *const u8, len: u64) -> Self {
-        Self { tag, flags: 1, data, len, ..<Self as sift_pg_base::zero::FromZeros>::new_zeroed() }
+    pub(crate) fn from_bytes(tag: u16, data: &[u8]) -> Self {
+        Self {
+            tag,
+            flags: 1,
+            data: data.as_ptr(),
+            len: data.len() as u64,
+            ..<Self as sift_pg_base::zero::FromZeros>::new_zeroed()
+        }
     }
 }
 /// C-ABI mirror of `SiftColDeltaPatch` (16 bytes).
@@ -88,26 +91,6 @@ const _: () = assert!(core::mem::size_of::<CRowVer>() == 8);
 const _: () = assert!(core::mem::size_of::<CDvGran>() == 40);
 const _: () = assert!(core::mem::size_of::<CDv>() == 48);
 const _: () = assert!(core::mem::size_of::<CDictPredCache>() == 48);
-#[inline]
-pub unsafe fn pg_alloc(cx: Option<&HostMemCtx>, bytes: usize, zero: bool) -> *mut u8 {
-    unsafe {
-        sift_host_alloc(
-            cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr),
-            ptr::null_mut(),
-            bytes.max(1),
-            8,
-            zero,
-            ptr::null_mut(),
-        )
-    }
-    .cast::<u8>()
-}
-#[inline]
-pub unsafe fn pg_free<T>(p: *mut T) {
-    if !p.is_null() {
-        unsafe { sift_host_free(p) };
-    }
-}
 pub use crate::f2::storage::build::hooks::{
     sift_colz_compress, sift_colz_decompress, sift_f2d_aux_skip_budget, sift_f2d_aux_skip_caps, sift_f2d_cache_room,
     sift_f2d_colz_available, sift_f2d_colz_bound, sift_f2d_dv_granule, sift_f2d_hash_bytes_ext,
@@ -129,11 +112,5 @@ pub use crate::f2::storage::root::stor::{
     sift_f2d_rel_nblocks, sift_f2d_repalloc_huge, sift_f2d_snap_info, sift_f2d_top_xact_mcxt,
     sift_f2d_xid_snapshot_sees, sift_f2d_xid_visible_cached,
 };
-#[inline]
-pub unsafe fn sift_f2d_mcxt_delete(cx: *mut HostMemCtx) {
-    unsafe { crate::f2::storage::common::pg_mcxt_delete(cx) };
-}
-#[inline]
-pub unsafe fn sift_f2d_mcxt_reset(cx: *mut HostMemCtx) {
-    unsafe { crate::f2::storage::common::pg_mcxt_reset(cx) };
-}
+pub use sift_pg_base::guard::free_opt as pg_free;
+pub use sift_pg_base::pg::mcxt::{pg_mcxt_delete as sift_f2d_mcxt_delete, pg_mcxt_reset as sift_f2d_mcxt_reset};

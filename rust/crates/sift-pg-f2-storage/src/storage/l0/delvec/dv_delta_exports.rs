@@ -6,7 +6,7 @@ use crate::f2::storage::common::{corrupt_err, raw_slice, scope_alloc, scope_free
 use crate::f2::storage::l0::delvec::dv::dv_read_stream_impl;
 use crate::f2::storage::l0::delvec::v2_append::dv_v2_dirty_granules_impl;
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
-use core::ffi::c_char;
+
 use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
@@ -24,20 +24,22 @@ pub unsafe fn sift_r3_dvd_deserialize(
             Ok(checked) => checked,
             Err(reason) => return Ok(Err(reason)),
         };
-        let mut error = ptr::null::<c_char>();
+        let mut error = None;
         let h = &*bytes.cast::<CDvHeaderData>();
         let (base, tail) = stream.split_at(base_len);
         let entries = raw_slice(bytes.add(entries_off).cast::<CDvGranuleEntry>(), h.ndirty_granules as usize);
         if granule_rows.len() < h.ngranules as usize {
             return Ok(Err(ERR_PACKED_ROWS));
         }
-        let dv = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
+        let dv = scope_alloc(core::mem::size_of::<CDv>(), true)?.leak().as_mut_ptr().cast::<CDv>();
         let gcap = h.ndirty_granules.max(1) as usize;
         let cx = sift_r3_mcxt_current();
-        let gran = match sift_f2d_alloc_huge(cx.as_ref(), gcap * core::mem::size_of::<CDvGran>(), true) {
+        let gran = match sift_f2d_alloc_huge(cx.as_ref(), gcap * core::mem::size_of::<CDvGran>(), true)
+            .map(|buf| buf.into_raw().cast::<core::ffi::c_void>())
+        {
             Ok(p) => p,
             Err(e) => {
-                scope_free(dv);
+                scope_free(dv.cast());
                 return Err(e);
             }
         };
@@ -48,28 +50,28 @@ pub unsafe fn sift_r3_dvd_deserialize(
         (*dv).stream_xid_max = h.xid_max;
         (*dv).gran = gran.cast();
         for (i, entry) in entries.iter().enumerate() {
-            if !error.is_null() {
+            if error.is_some() {
                 break;
             }
             let prev = entries[..i].last();
             let dst = &mut *(*dv).gran.add((*dv).ndirty as usize);
             error = dvd_read_granule_impl(dst, entry, prev, h, base, granule_rows)?;
-            if error.is_null() {
+            if error.is_none() {
                 (*dv).ndirty += 1;
             }
         }
-        if error.is_null() && !tail.is_empty() {
+        if error.is_none() && !tail.is_empty() {
             error = dvd_read_tail_impl(&mut *dv, tail, granule_rows, ops)?;
         }
-        if !error.is_null() {
+        if let Some(error) = error {
             for i in 0..(*dv).ndirty as usize {
                 let g = &*(*dv).gran.add(i);
-                scope_free(g.rows);
-                scope_free(g.xmax);
+                scope_free(g.rows.cast());
+                scope_free(g.xmax.cast());
             }
-            scope_free((*dv).gran);
-            scope_free(dv);
-            return Ok(Err(core::ffi::CStr::from_ptr(error)));
+            scope_free((*dv).gran.cast());
+            scope_free(dv.cast());
+            return Ok(Err(error));
         }
         Ok(Ok(core::ptr::NonNull::from(&mut *dv)))
     }
@@ -194,10 +196,7 @@ pub unsafe fn sift_r3_dv_dirty_granules(
             }
             let mut slen = 0u32;
             let dv = dv_read_stream_impl(rel, d, granule_rows, &mut slen)?;
-            if dv.is_null() {
-                *out = 0;
-                return Ok(());
-            }
+
             let nd = (*dv).ndirty;
             for i in 0..nd as usize {
                 let g = &mut *(*dv).gran.add(i);
@@ -206,11 +205,10 @@ pub unsafe fn sift_r3_dv_dirty_granules(
                 {
                     bits[(g.granule_id >> 6) as usize] |= 1u64 << (g.granule_id & 63);
                 }
-                scope_free(g.rows);
-                scope_free(g.xmax);
+                scope_free(g.rows.cast());
+                scope_free(g.xmax.cast());
             }
-            scope_free((*dv).gran);
-            scope_free(dv);
+            scope_free((*dv).gran.cast());
             *out = nd as u32;
             return Ok(());
         }

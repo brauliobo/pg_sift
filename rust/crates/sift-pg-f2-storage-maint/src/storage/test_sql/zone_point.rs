@@ -267,7 +267,7 @@ pub fn sql_tid_offsets(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             let Some(gs) = part.section(SEC_GRANULES) else {
                 return Err(err_msg("missing SEC_GRANULES"));
             };
-            let dir = part_granule_dir_rs(rel.host(), &*part.as_ptr())?;
+            let dir = part_granule_dir_rs(rel.host(), &*part.open().raw().as_ptr())?;
             let dir_s = &dir;
             let ends_s = part_tid_ends(rel.host(), part)?;
             let hdrlen = size_of::<CGranuleHeader>() + (ncols + 1) * size_of::<CChunkRef>();

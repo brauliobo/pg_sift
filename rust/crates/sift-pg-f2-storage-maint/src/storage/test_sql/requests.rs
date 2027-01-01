@@ -121,7 +121,7 @@ local_request!(EndBatch, batch: *mut u8 => |c| batch::sift_manifest_batch_end(c.
 local_request!(BeginRead, relation: *mut HostRel, reader: *mut u8, lock: bool => |c| {
     let p = sift_pg_base::pg::server::MemoryContextAllocZero(sift_pg_base::pg::mcxt_current(), core::mem::size_of::<mf::io::CSiftStructRead>());
     c.reader = p;
-    if c.lock { mf::rt_read::sift_struct_read_lock(&*c.relation, p.cast()); } else { mf::rt_read::sift_struct_read_begin(c.relation, p.cast()); }
+    if c.lock { mf::rt_read::sift_struct_read_lock(&*c.relation, &mut *p.cast()); } else { mf::rt_read::sift_struct_read_begin(c.relation, p.cast()); }
 });
 local_request!(EndRead, reader: *mut u8 => |c| mf::rt_read::sift_struct_read_end(c.reader.cast()));
 local_request!(RecheckVersion, reader: *mut u8, version: u64 => |c| c.version = mf::rt_read::sift_mf_recheck_version(&*c.reader.cast()));
@@ -142,7 +142,7 @@ local_request!(AllocateMeta, relation: *mut HostRel, block: u64 => |c| c.block =
 local_request!(Release, relation: *mut HostRel, extents: *mut u8, count: i64, xid: u64 => |c| fsm::rt_release::sift_fsm_release(&*c.relation, c.extents.cast(), c.count as i32, c.xid));
 local_request!(Reclaim, relation: *mut HostRel, count: u64 => |c| c.count = fsm::rt_release::sift_fsm_reclaim(&*c.relation));
 local_request!(Sweep, relation: *mut HostRel, count: u64 => |c| c.count = fsm::rt_sweep::sift_fsm_sweep_orphans(&*c.relation));
-local_request!(BulkExtent, relation: *mut HostRel, extent: *mut u8, blocks: u64 => |c| crate::f2::manifest::rt::bulk::sift_fsm_alloc_bulk_extent(&*c.relation, c.blocks as u32, &mut *c.extent.cast(), None));
+local_request!(BulkExtent, relation: *mut HostRel, extent: *mut u8, blocks: u64 => |c| crate::f2::manifest::rt::bulk::sift_fsm_alloc_bulk_extent(&*sift_pg_base::pg::mcxt_current(),&*c.relation, c.blocks as u32, &mut *c.extent.cast(), None));
 local_request!(DrainMeta, relation: *mut HostRel => |c| fsm::rt_release::sift_fsm_meta_pool_drain(&*c.relation));
 local_request!(ReadTail, relation: *mut HostRel, entry: *mut u8, view: *mut u8, version: u64, versioned: bool => |c| if c.versioned { mf::rt_tail::sift_part_tail_read_ver(&*c.relation,&*c.entry.cast(),c.version,&mut *c.view.cast()); } else { mf::rt_tail::sift_part_tail_read(c.relation, c.entry.cast(), c.view.cast()); });
 local_request!(AttachStandby => core_f2_dsm_rt::sift_standby_recycled_attach());
@@ -155,11 +155,11 @@ local_request!(TrySeal, relation: *mut HostRel, part: *mut u8, flags: u64, seale
     (crate::host::bindings().crt.sift_xid_horizon_init)(&mut hc, sift_pg_core::sys::common::CFullTransactionId { value: sift_pg_base::pg::externs::ReadNextFullTransactionId() });
     c.sealed = root::trampolines::sift_part_try_seal(&*c.relation, c.flags as u32, &mut *c.part.cast(), &mut *(&raw mut hc).cast());
 });
-local_request!(OpenPreagg, relation: *mut HostRel, part: *mut u8 => |c| { sift_pg_base::pg::frame::pg_result(c.relation, || sift_pg_f2_storage::storage::preagg::v2_read::section::open_preagg(sift_pg_base::pg::held(c.relation), c.part.cast()).map(drop)); });
+local_request!(OpenPreagg, relation: *mut HostRel, part: *mut u8 => |c| { sift_pg_base::pg::frame::pg_result(c.relation, || sift_pg_f2_storage::storage::preagg::v2_read::section::open_preagg(sift_pg_base::pg::held(c.relation), &*c.part.cast()).map(drop)); });
 request!(Visibility, sift_f2t_visibility, relation: *mut HostRel, guard: *mut u8, visibility: *mut u8, generation: u64, heap_pages_offset: u64);
 request!(Storage, sift_f2t_storage, relation: *mut HostRel, store: *mut u8, schema: *mut u8, first: *mut u8, leaves: *mut c_void, kind: i64);
 local_request!(PlanCache, relation: *mut HostRel, context: *mut HostMemCtx, plan: *mut u8 => |c| c.plan = root::cache::sift_plan_cache_get(c.relation, c.context) as *mut _);
-local_request!(HasLevelZero, relation: *mut HostRel, plan: *mut u8, context: *mut HostMemCtx, found: bool => |c| c.found = mf::rt_tail::sift_plan_has_l0(&*c.relation, (&raw mut c.plan).cast(), <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(c.context)));
+local_request!(HasLevelZero, relation: *mut HostRel, plan: *mut u8, context: *mut HostMemCtx, found: bool => |c| c.found = mf::rt_tail::sift_plan_has_l0(&*c.relation, &mut *(&raw mut c.plan).cast(), <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(c.context)));
 local_request!(EvictPlans => root::cache::sift_plan_cache_evict_all());
 request!(ScanPlan, sift_f2t_scan_plan, relation: *mut HostRel, plan: *mut u8);
 local_request!(CheckKeys, relation: *mut HostRel, result: *mut u8 => |c| c.result = root::check::heap::sift_f2_check_keys(c.relation).cast());
@@ -180,7 +180,7 @@ local_request!(WindowStats, window: *mut u8, stats: u64 => |c| {
     c.stats = u64::from(root::scan::pin_win::sift_pin_win_items(c.window.cast())) | (u64::from(root::scan::pin_win::sift_pin_win_refused(c.window.cast())) << 32);
 });
 request!(FeedWindow, sift_f2t_feed_window, window: *mut u8, arena: *mut u8, selection: *mut c_void, rows: u64, count: u64, found: bool);
-local_request!(EndWindow, window: *mut u8 => |c| root::scan::pin_slot::sift_pin_win_end(c.window.cast()));
+local_request!(EndWindow, window: *mut u8 => |c| root::scan::pin_slot::sift_pin_win_end(&mut *c.window.cast()));
 local_request!(CreateArena, context: *mut HostMemCtx, arena: *mut u8, bytes: u64 => |c| c.arena = sift_pg_core::sys::runtime::arena::sift_arena_create(c.context, c.bytes as usize).cast());
 local_request!(HoldPin, relation: *mut HostRel, store: *mut u8, part: *mut u8, pin: *mut u8, generation: u64 => |c| {
     let raw = if !c.store.is_null() { l0::gbuf::pin_cache::sift_f2_pin_open(c.relation, c.store.cast(), c.part.cast(), c.generation as u32).cast() } else { c.part.cast() };

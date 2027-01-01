@@ -51,11 +51,12 @@ use crate::preagg::derived::budget::sift_derived_step_cap;
 use crate::preagg::derived::demand::sift_derived_same_base;
 use crate::preagg::derived::ledger::{ledger_facts, publish_diff};
 use crate::scope::store::pg::probe::input_locks::InputLocks;
-use crate::shared::{LookupView, SiftPartDesc};
+use crate::shared::SiftPartDesc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_f2_derived::orchestrate::{effective_refresh_trigger, publish_needed, schedule_due};
+use sift_pg_base::pg::borrow::PgRefOpt;
 const SIFT_F21_LOOKUP_REFS: u64 = 4_194_304;
 use crate::f2::preagg::common::SIFT_F24_DERIVED_PAYLOAD_SLICES;
 const SIFT_F24_CONTRIB_TREE: u64 = 35_184_372_088_832;
@@ -428,7 +429,7 @@ unsafe fn refresh_try_body(c: &mut RefreshTryCtx<'_>) {
 unsafe fn refresh_try_catch(c: &mut RefreshTryCtx<'_>) {
     unsafe {
         let build = &mut *c.build;
-        sift_derived_list_view_end(LookupView::raw(build.lookup_view.take()));
+        sift_derived_list_view_end(build.lookup_view.take().map(|v| v.handle).as_ptr());
         sift_f2s_bridge_build_end(c.bridge_pin, false);
         sift_f2s_lineage_consumer_end(c.lineage_consumer);
         c.lineage_consumer = -1;

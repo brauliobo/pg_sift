@@ -11,21 +11,15 @@ use crate::f2::storage::common::{corrupt_err, scope_alloc, scope_free};
 use crate::f2::storage::l0::delvec::dv_delta::dvd_read_granule_impl;
 use crate::f2::storage::l0::delvec::write::{CDvBuilder, dvb_finish_impl, dvb_gran_impl, dvb_raw_impl, serialize_dv};
 use crate::storage::l0::delvec::dv::*;
-use core::ffi::{CStr, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostRel, HostSnap};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
 use sift_pg_base::pg::xact;
-pub unsafe fn sift_dv_granule(dv: &CDv, granule: u32) -> *const CDvGran {
-    unsafe {
-        let dv = &*dv;
-        let grans = sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize);
-        match grans.binary_search_by_key(&granule, |g| g.granule_id) {
-            Ok(idx) => dv.gran.add(idx),
-            Err(_) => ptr::null(),
-        }
-    }
+pub unsafe fn sift_dv_granule(dv: &CDv, granule: u32) -> Option<&CDvGran> {
+    let grans = unsafe { sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) };
+    grans.binary_search_by_key(&granule, |g| g.granule_id).ok().map(|i| &grans[i])
 }
 pub unsafe fn sift_dv_ndead(dv: &CDv) -> u64 {
     unsafe {
@@ -50,8 +44,8 @@ pub fn sift_dv_settle_due(d: &CPartDesc, horizon: u64) -> bool {
 pub unsafe fn sift_dv_gran_free(g: &mut CDvGran) {
     unsafe {
         let g = &*g;
-        scope_free(g.rows);
-        scope_free(g.xmax);
+        scope_free(g.rows.cast());
+        scope_free(g.xmax.cast());
     }
 }
 pub unsafe fn sift_dv_row_deleted(g: &CDvGran, row: u16, xc: Option<&mut CXidCacheBuf>) -> bool {
@@ -120,22 +114,32 @@ unsafe fn sift_r3_dv_conflict_out(g: &CDvGran, rel: &HostRel, snap: Option<&Host
         Ok(())
     }
 }
-pub unsafe fn sift_r3_dv_settle(dv: &CDv, horizon: u64, stripped: &mut u64) -> Result<*mut CDv, SiftError> {
+pub unsafe fn sift_r3_dv_settle<'a>(
+    dv: &'a CDv,
+    horizon: u64,
+    stripped: &mut u64,
+) -> Result<sift_pg_base::pg::PgBox<'a, CDv>, SiftError> {
     unsafe {
         let dv = &*dv;
-        let out = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
+        let out = scope_alloc(core::mem::size_of::<CDv>(), true)?.leak().as_mut_ptr().cast::<CDv>();
         let mut hc = CXidHorizonCacheBuf([0; 528]);
         sift_r3_dv_horizon_init_try(&mut hc, horizon)?;
         let mut strip = 0u64;
         *out = *dv;
         (*out).ndirty = 0;
-        (*out).gran = scope_alloc((dv.ndirty.max(1) as usize) * core::mem::size_of::<CDvGran>(), true)?.cast();
+        (*out).gran = scope_alloc((dv.ndirty.max(1) as usize) * core::mem::size_of::<CDvGran>(), true)?
+            .leak()
+            .as_mut_ptr()
+            .cast();
         for g in sift_pg_base::guard::opt_slice(dv.gran, dv.ndirty.max(0) as usize) {
             let o = &mut *(*out).gran.add((*out).ndirty as usize);
             *o = *g;
             o.ndead = 0;
-            o.rows = scope_alloc((g.ndead as usize) * 2, false)?.cast();
-            o.xmax = scope_alloc((g.ndead as usize) * core::mem::size_of::<CDvXmaxEntry>(), false)?.cast();
+            o.rows = scope_alloc((g.ndead as usize) * 2, false)?.leak().as_mut_ptr().cast();
+            o.xmax = scope_alloc((g.ndead as usize) * core::mem::size_of::<CDvXmaxEntry>(), false)?
+                .leak()
+                .as_mut_ptr()
+                .cast();
             for r in 0..g.ndead as usize {
                 let mut x = *g.xmax.add(r);
                 if xid_is_valid(x.xmax) && sift_r3_dv_horizon_older(&hc, x.xmax) {
@@ -161,7 +165,7 @@ pub unsafe fn sift_r3_dv_settle(dv: &CDv, horizon: u64, stripped: &mut u64) -> R
             }
         }
         *stripped = strip;
-        Ok(out)
+        Ok(sift_pg_base::pg::PgBox::from_raw(out).ok_or_else(crate::storage::common::oom_err)?)
     }
 }
 pub unsafe fn sift_r3_dv_write(
@@ -173,11 +177,12 @@ pub unsafe fn sift_r3_dv_write(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let hz = dv_horizon_open()?;
-        let (bytes, len32) = serialize_dv(&*dv, &[], &hz.ops)?;
-        let stream = CDvStream { bytes, len: len32, _pad: 0, dv_gen: { (*dv).dv_gen } };
+        let mut data = serialize_dv(&*dv, &[], &hz.ops)?;
+        let stream =
+            CDvStream { bytes: data.as_mut_ptr().cast(), len: data.len() as u32, _pad: 0, dv_gen: { (*dv).dv_gen } };
         let desc = &mut *ptr::from_mut(desc).cast::<sift_pg_base::abi::CSiftPartDesc>();
         let res = sift_r3_dv_write_streams_try(rel, part_id, &[stream], &mut [desc], None);
-        scope_free(bytes);
+
         res?;
 
         *out_ext = CExtent { start: desc.dv_blk, nblocks: desc.dv_nblocks };

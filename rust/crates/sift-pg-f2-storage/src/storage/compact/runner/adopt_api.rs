@@ -354,7 +354,12 @@ pub unsafe extern "C" fn sift_compact_test_delete_aborted(
 ) {
     unsafe {
         let mut e: crate::f2::storage::abi::structs::CSiftPartitionEntry = FromZeros::new_zeroed();
-        if !sift_manifest_find_entry(&*rel, part_id, key_lo, (&raw mut e).cast()) {
+        if !sift_manifest_find_entry(
+            &*rel,
+            part_id,
+            key_lo.cast::<sift_f2_manifest::bounds::BoundBytes>().as_ref(),
+            &mut e,
+        ) {
             run_pg_call(rel.as_ref(), || {
                 Err(SiftError::invalid(format!("sift test: partition {part_id} is not in the manifest")))
             });

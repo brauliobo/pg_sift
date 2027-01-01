@@ -540,7 +540,7 @@ fn spill_copy_budget(t: &mut TCheck) -> Result<(), sift_host::SiftError> {
         reader.lz4.seal()?;
         sift_scpool_init(&mut pool, sift_pg_base::pg::context(cx), 96 << 10)?;
         sift_scpool_attach_budget(&mut pool, &mut budget);
-        let section = Section::shared(&raw mut reader, bytes.len() as u64);
+        let section = Section::shared(&mut reader, bytes.len() as u64);
         t.chk(pool.borrow(section, 0, section.len())?, "copy handoff into pool");
         t.chk(pool.spill.block() == 32768, "inline growth reduces spill budget");
         t.chk(pool.spill.blocks() == 6, "six destination blocks");

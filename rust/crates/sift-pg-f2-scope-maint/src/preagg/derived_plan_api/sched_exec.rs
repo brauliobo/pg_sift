@@ -15,9 +15,9 @@ use crate::f2::preagg::pdl::derived_par::{
     sift_host_sched_phase_visit,
 };
 use crate::host::UncommittedGuard;
+use crate::host::sift_bsort_end;
 #[cfg(feature = "testing")]
 use crate::host::sift_f2_build_add_derived_temp;
-use crate::host::{host_alloc_bytes, sift_bsort_end};
 #[cfg(feature = "testing")]
 use crate::host::{sift_bsort_spilled, sift_bsort_spilled_bytes};
 use crate::host::{sift_mem_used, sift_progress_build_count, sift_progress_build_phase, sift_progress_build_rows};
@@ -31,7 +31,9 @@ use sift_f2_derived::schedule_exec::{
     ScheduleVisitAction, ScheduleVisitState, schedule_skip_level0, schedule_visit_part,
 };
 use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_f2_storage::host::SiftDerivedOutput;
 const CLAIM_CAP: usize = 16;
@@ -157,7 +159,7 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: &mut CParticipant) {
             let b = &raw mut storage;
             let build = &mut *b;
             build.budget = (*w).budget as u64;
-            build.mem = BuildMem::new((&raw mut p.mem).cast());
+            build.mem = BuildMem::new(&mut p.mem);
             build.no_yield = true;
             build.ledger.header.link_mode = (*w).link_mode;
             let records = sift_host_sched_claim_spool_create(p, i);
@@ -238,7 +240,7 @@ unsafe fn assign_claim(s: &mut CSchedule, src: &SiftDerivedSourcePart, owner: us
         if s.participants == 1 {
             let p = &mut s.leader;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
-            (*s.build).mem = BuildMem::new((&raw mut p.mem).cast());
+            (*s.build).mem = BuildMem::new(&mut p.mem);
             crate::pg_result(p.index, || {
                 let job = CubeJob::new(p.heap, &*p.index, &*p.base.cast(), &*p.spec.cast(), src);
                 index_source(&job, src.patched, &mut *s.build)
@@ -392,7 +394,7 @@ unsafe fn add_epoch(build: &mut SiftDerivedBuild<'_>, source: &SiftDerivedSource
     // SAFETY: the context of the guard outlives the build, and only the leader has its ledger.
     unsafe {
         pg_global::result(|| {
-            let cx = McxtRef::from_raw(build.guard.context());
+            let cx = McxtRef::from_raw(build.guard.context().as_ptr());
             derived_epoch_add(&mut build.ledger, cx, source.part_id, &source.part)
         });
     }
@@ -430,7 +432,7 @@ pub(crate) unsafe fn sift_rs_derived_sched_dispatch(s: *mut CSchedule, walk: &CM
             )
             .map(|sort| RecordSort::new(sort));
         } else {
-            let arena = host_alloc_bytes(sift_spool_arena_size(LEDGER_BYTES), false).cast();
+            let arena = callback_result(alloc_typed::<u8>(sift_spool_arena_size(LEDGER_BYTES), false)).cast();
             sift_spool_arena_init(arena, LEDGER_BYTES);
             ledger.output.records =
                 Some(RecordSpool::from_raw(sift_spool_shared(arena, ptr::null_mut(), ptr::null()).cast()));

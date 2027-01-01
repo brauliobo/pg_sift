@@ -41,7 +41,11 @@ impl PlanPredQuery<'_> {
             return false;
         };
         let excepted = o.exceptions().get(k).copied().unwrap_or(false);
-        let pset = if self.psets.is_null() { o.pred_set(k) } else { self.psets.wrapping_add(k) };
+        let pset = if self.psets.is_null() {
+            unsafe { o.pred_set(k) }.map_or(core::ptr::null_mut(), core::ptr::from_mut)
+        } else {
+            self.psets.wrapping_add(k)
+        };
         match zone {
             None => true,
             Some(None) => false,

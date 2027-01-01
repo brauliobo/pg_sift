@@ -211,7 +211,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                 if !have_prev {
                     note_root_read();
                     if let Some(section) = part.section(SEC_TRANSFORM_EVENT) {
-                        let raw = section.read(rel)?.into_raw();
+                        let raw = section.read(rel)?;
                         let res = rcache_install_try(
                             rel,
                             scope_dir_gen,
@@ -221,7 +221,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                             &extents,
                             Some(&mut prev),
                         );
-                        pg_free(raw.cast::<u8>());
+
                         have_prev = res?;
                     }
                 }

@@ -2,10 +2,7 @@ pub(crate) use crate::abi::consts::SIFT_COL_DELTA_MAX_COLS_PER_REC;
 pub use crate::f2::manifest::col_delta::{sift_col_delta_decode_col, sift_col_delta_encode};
 use core::mem::size_of;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
-use sift_f2_manifest::col_delta::{
-    SiftColDeltaEntryHdr, decode_varint_u32, decode_varint_u64, put_varint_u64, unzigzag_u64, varint_len_u64,
-    zigzag_i64,
-};
+use sift_f2_manifest::col_delta::{SiftColDeltaEntryHdr, put_varint_u64, unzigzag_u64, varint_len_u64, zigzag_i64};
 pub(crate) const SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR: usize = 13;
 pub(crate) const SIFT_COL_DELTA_MAX_PAYLOAD: usize = 3840;
 pub(crate) use crate::abi::consts::SIFT_COL_DELTA_MAX_REC_BYTES;
@@ -63,28 +60,6 @@ pub(crate) const fn varint_len(v: u64) -> u32 {
 #[inline]
 pub fn put_varint(v: u64, dst: &mut [u8], pos: &mut usize) {
     put_varint_u64(v, dst, pos);
-}
-#[inline]
-pub(crate) unsafe fn get_varint64_n(p: *const u8, end: *const u8) -> Option<(*const u8, u64)> {
-    unsafe {
-        if p >= end {
-            return None;
-        }
-        let slice = sift_pg_base::guard::opt_slice(p, end.offset_from(p).max(0) as usize);
-        let (n, val) = decode_varint_u64(slice)?;
-        Some((p.add(n), val))
-    }
-}
-#[inline]
-pub(crate) unsafe fn get_varint32_n(p: *const u8, end: *const u8) -> Option<(*const u8, u64)> {
-    unsafe {
-        if p >= end {
-            return None;
-        }
-        let slice = sift_pg_base::guard::opt_slice(p, end.offset_from(p).max(0) as usize);
-        let (n, val) = decode_varint_u32(slice)?;
-        Some((p.add(n), val))
-    }
 }
 pub use sift_abi::align::align8;
 #[inline]

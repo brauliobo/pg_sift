@@ -4,7 +4,7 @@ pub use crate::abi::consts::{SIFT_MSTEP_BUSY, SIFT_MSTEP_DONE};
 pub(crate) use crate::f2::consts::SIFT_PEND_DEL_FOLD_PAGES;
 pub use crate::f2::consts::SIFT_SCOPEREF_ACTIVE;
 use crate::f2::manifest::fsm_quarantine::shrink_block;
-use crate::guard::{opt_slice, opt_slice_mut};
+use crate::guard::opt_slice;
 use crate::manifest::CSiftPartTailView;
 use crate::manifest::fsm::check::{sift_rs_fsm_effective_high_water, stats_fast, tail_blocks_and_slab};
 use crate::manifest::mf::io::{ScratchMcxtGuard, free_opt};
@@ -123,7 +123,7 @@ pub(crate) use crate::manifest::core_f2_wrap_f2i::{
     sift_f2i_pg_part_dirty_remote_try, sift_f2i_pg_part_open_inspect_try, sift_f2i_pg_pend_del_pages_try,
     sift_f2i_pg_scope_inspect_try, sift_f2i_pg_shm_mf_invalidate, sift_f2i_pg_slab_rows_try,
 };
-pub use sift_pg_table::types::SiftF2PartitionFn;
+
 struct InspectHorizonGuard<'a> {
     rel: &'a sift_abi::HostRel,
     guarded: bool,
@@ -157,9 +157,7 @@ pub fn sift_f2_inspect_free(rel: &sift_abi::HostRel) -> CSiftF2Free {
     pg_call_res(Some(rel), || inspect_free_inner(rel))
 }
 pub(crate) fn col_meta_read(rel: &sift_abi::HostRel) -> Result<SiftColMetaPageData, SiftError> {
-    sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| unsafe {
-        sift_f2_pg_col_meta_read_try(rel, output, eb)
-    })
+    sift_f2_pg_col_meta_read_try(rel)
 }
 pub(crate) fn inspect_partitions_with<F>(
     rel: &sift_abi::HostRel,
@@ -208,32 +206,6 @@ where
         Ok(count)
     }
 }
-pub unsafe fn sift_f2_inspect_partitions(
-    rel: &sift_abi::HostRel,
-    read_lists: bool,
-    visit: Option<SiftF2PartitionFn>,
-    arg: *mut c_void,
-) -> CSiftF2Counts {
-    pg_call_res(Some(rel), || {
-        inspect_partitions_with(rel, read_lists, |e, tail, parts| {
-            let Some(cb) = visit else {
-                return Ok(true);
-            };
-            unsafe {
-                sift_pg_base::pg::pg_try_call(|| {
-                    cb(
-                        rel.as_ptr(),
-                        core::ptr::from_ref(e).cast(),
-                        core::ptr::from_ref(tail).cast(),
-                        parts.as_ptr().cast(),
-                        parts.len() as i32,
-                        arg,
-                    )
-                })
-            }
-        })
-    })
-}
 pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut sift_abi::HostRel) -> bool {
     pg_call_res(unsafe { rel.as_ref() }, || {
         let mut due = false;
@@ -248,32 +220,22 @@ pub unsafe extern "C" fn sift_f2_l0_backlog_due(rel: *mut sift_abi::HostRel) -> 
         Ok(due)
     })
 }
-pub unsafe fn sift_f2_quarantine_info(
-    index: &sift_abi::HostRel,
-    sqlerrcode: *mut c_int,
-    reason: *mut c_char,
-    reason_len: usize,
-) -> bool {
-    unsafe {
-        pg_call_res(Some(index), || {
-            let Some(m) = sift_f2i_pg_col_meta_read_now_try(index)? else {
-                return Ok(false);
-            };
-            let Some((code, msg)) = extract_quarantine_info(m.state_flags, m.maint_errcode, &m.maint_errmsg) else {
-                return Ok(false);
-            };
-            sift_pg_base::guard::write_opt(sqlerrcode, code);
-            if reason_len > 0 && !reason.is_null() {
-                let dst = opt_slice_mut(reason.cast::<u8>(), reason_len);
-                if !dst.is_empty() {
-                    let n = msg.len().min(dst.len() - 1);
-                    dst[..n].copy_from_slice(&msg[..n]);
-                    dst[n] = 0;
-                }
-            }
-            Ok(true)
-        })
-    }
+pub fn sift_f2_quarantine_info(index: &sift_abi::HostRel, sqlerrcode: Option<&mut c_int>, reason: &mut [u8]) -> bool {
+    pg_call_res(Some(index), || {
+        let Some(m) = sift_f2i_pg_col_meta_read_now_try(index)? else { return Ok(false) };
+        let Some((code, msg)) = extract_quarantine_info(m.state_flags, m.maint_errcode, &m.maint_errmsg) else {
+            return Ok(false);
+        };
+        if let Some(out) = sqlerrcode {
+            *out = code;
+        }
+        if !reason.is_empty() {
+            let n = msg.len().min(reason.len() - 1);
+            reason[..n].copy_from_slice(&msg[..n]);
+            reason[n] = 0;
+        }
+        Ok(true)
+    })
 }
 pub unsafe extern "C" fn sift_rs_f2_preagg_bytes(secs: *const CSecDirEntry, nsec: i32) -> u64 {
     let slice = unsafe { opt_slice(secs, nsec.max(0) as usize) };

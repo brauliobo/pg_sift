@@ -363,20 +363,9 @@ host_group! { f2_part: F2PartHost {
         out: &mut CArrayLayout
     ) -> Result<(), sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_granule_array_layout_valid(
-        v: *const crate::host::types::CGranuleView,
-        col: i32,
-        out: *mut crate::host::types::CArrayLayout,
-        doc_valid: *mut u64,
-        ok_out: *mut bool) -> Result<(), sift_host::SiftError>;
+    raw sift_r3_granule_array_layout_valid(v:&CGranuleView,col:i32,out:&mut CArrayLayout,doc_valid:Option<&mut [u64]>)->Result<bool,sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
-    raw sift_r3_granule_decode_vec(
-        v: *const crate::host::types::CGranuleView,
-        col: i32,
-        row_off: u16,
-        nrows: u16,
-        dst: *mut crate::host::types::CSiftVec,
-        exc_out: *mut *const crate::host::types::CVariantExcStream) -> Result<(), sift_host::SiftError>;
+    raw sift_r3_granule_decode_vec(v:&CGranuleView,col:i32,row_off:u16,nrows:u16,dst:&mut CSiftVec,want:bool)->Result<*const CVariantExcStream,sift_host::SiftError>;
     #[cfg(feature = "host-pg")]
     raw sift_r3_vec_cursor_decode(
         cur: &mut CGranVecCursor,
@@ -410,13 +399,10 @@ host_group! { f2_part: F2PartHost {
     #[cfg(feature = "host-pg")]
     raw_c sift_part_page_block(part: *const crate::host::types::CSiftPart, page: u64) -> u32;
     #[cfg(feature = "host-pg")]
-    raw sift_part_slice_ranges(
-        part: *const crate::host::types::CSiftPart,
-        sorted: *const sift_abi::ffi::CByteRange,
-        n: i32,
-        reqs: *mut crate::host::types::CBlockReq,
-        slices: *mut crate::host::types::CCopySlice
-    ) -> u32;
+    safe sift_part_slice_ranges(
+        part: OpenPart<'_>,
+        sorted: &[sift_abi::ffi::CByteRange]
+    ) -> (Vec<crate::host::types::CBlockReq>, Vec<crate::host::types::CCopySlice>);
     #[cfg(feature = "host-pg")]
     safe sift_r3_part_read_ranges(
         rel: &sift_abi::HostRel,

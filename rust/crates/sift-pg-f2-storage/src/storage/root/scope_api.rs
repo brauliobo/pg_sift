@@ -13,12 +13,10 @@ use crate::f2::storage::cube::meas::{
 };
 use crate::f2::storage::root::api::{CSiftChunkOpts, append_owned, check_granule_st, check_pg_st, f2e_append_chunk};
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_abi::col::SIFT_COLTAG_UNKNOWN;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::reclaim_vec;
 
 pub unsafe extern "C" fn sift_chunk_put_tids(
     s: *mut sift_pg_sys::pg::StringInfoData,
@@ -28,25 +26,20 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
     opt: *const CSiftChunkOpts,
 ) {
     unsafe {
-        let (mut ptr, mut len, mut cap) = (ptr::null_mut(), 0usize, 0usize);
+        let mut bytes = Vec::new();
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_chunk_put_tids(
+            bytes = sift_rs_chunk_put_tids(
                 opt_slice(tid, n.max(0) as usize),
-                n,
                 (*opt).tier,
                 (*opt).alg,
                 (*opt).framed,
                 (*opt).framed_large,
-                cref,
-                &mut ptr,
-                &mut len,
-                &mut cap,
-            )
+                cref.as_mut(),
+            )?;
+            Ok(())
         });
-        let bytes = reclaim_vec(ptr, len, cap);
         if st != SiftStatus::Ok {
-            drop(bytes);
             return check_granule_st(st, &eb);
         }
         append_owned(bytes, |data, err| f2e_append_chunk(s.cast(), data.as_ptr(), data.len(), false, err));
@@ -54,7 +47,22 @@ pub unsafe extern "C" fn sift_chunk_put_tids(
 }
 pub unsafe extern "C" fn sift_chunk_tids_head(c: *const CChunk, n: c_int, w: c_int, out: *mut u64) {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_rs_chunk_tids_head((*c).enc, (*c).body.cast(), (*c).body_len, n, w, out, &mut eb) };
+    let st = unsafe {
+        crate::guard::run_ffi(&mut eb, || {
+            if w <= 0 {
+                return Ok(());
+            }
+            if (*c).body.is_null() || out.is_null() {
+                return Err(crate::storage::common::corrupt_data("null _tid chunk body or output"));
+            }
+            sift_rs_chunk_tids_head(
+                (*c).enc,
+                opt_slice((*c).body.cast(), (*c).body_len as usize),
+                n,
+                sift_pg_base::guard::opt_slice_mut(out, w as usize),
+            )
+        })
+    };
     check_granule_st(st, &eb);
 }
 pub unsafe extern "C" fn sift_skip_join(
@@ -70,9 +78,9 @@ pub unsafe extern "C" fn sift_skip_join(
         }
         let count = n as usize;
         let mut eb = SiftErrBuf::default();
-        let (mut wrote, mut ptr, mut len, mut cap) = (false, ptr::null_mut(), 0usize, 0usize);
+        let mut bytes = Vec::new();
         let st = crate::guard::run_ffi(&mut eb, || {
-            let (mut secs, mut lens, mut ngs) = (vec![ptr::null::<u8>(); count], vec![0u64; count], vec![0u32; count]);
+            let mut parts = Vec::with_capacity(count);
             let mut ncols = 0u32;
             for i in 0..count {
                 let p = (*src.add(i)).cast::<crate::f2::storage::abi::structs::CSiftPart>();
@@ -80,31 +88,15 @@ pub unsafe extern "C" fn sift_skip_join(
                     sift_pg_col::host::types::PartReader::borrow(&*rel, p)?,
                     sift_f2_wire::tags::SiftSectionTag::SecSkipIndex as u16,
                 )?;
-                let slen = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
-                let sptr = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
-                secs[i] = sptr.cast();
-                lens[i] = slen;
-                ngs[i] = (*p).hdr().ngranules;
+                parts.push((section, (*p).hdr().ngranules));
                 ncols = ncols.max(u32::from((*p).hdr().ncols));
             }
             let (mut auto_cap, mut explicit_cap, mut off_max) = (0, 0, 0);
             f2e_skip_caps(aux.cast_mut(), &mut auto_cap, &mut explicit_cap, &mut off_max);
-            sift_pg_base::host_result!(sift_rs_skip_join(
-                secs.as_ptr(),
-                lens.as_ptr(),
-                ngs.as_ptr(),
-                n,
-                ncols,
-                auto_cap,
-                explicit_cap,
-                off_max,
-                &mut wrote,
-                &mut ptr,
-                &mut len,
-                &mut cap,
-            ))
+            bytes = sift_rs_skip_join(&parts, ncols, auto_cap, explicit_cap, off_max)?;
+            Ok(())
         });
-        let bytes = reclaim_vec(ptr, len, cap);
+        let wrote = !bytes.is_empty();
         if st == SiftStatus::Ok && wrote {
             append_owned(bytes, |data, err| f2e_append_part(out.cast(), data.as_ptr(), data.len(), err));
         } else {
@@ -118,40 +110,28 @@ pub unsafe extern "C" fn sift_scope_map_meas_write(
     out: *mut sift_pg_sys::pg::StringInfoData,
     maps: *const CMapMeasures,
 ) {
-    let mut ptr = ptr::null_mut();
-    let mut len = 0usize;
-    let mut cap = 0usize;
     unsafe {
-        sift_rs_scope_map_meas_write(maps, &mut ptr, &mut len, &mut cap);
-        append_owned(reclaim_vec(ptr, len, cap), |data, err| {
+        append_owned(sift_rs_scope_map_meas_write(maps.as_ref()), |data, err| {
             f2e_append_string(out.cast(), data.as_ptr(), data.len(), err)
         });
     }
 }
 pub unsafe extern "C" fn sift_scope_base_bins_write(out: *mut sift_pg_sys::pg::StringInfoData, bins: *const CBaseBins) {
-    let mut ptr = ptr::null_mut();
-    let mut len = 0usize;
-    let mut cap = 0usize;
     unsafe {
-        sift_rs_scope_base_bins_write(bins, &mut ptr, &mut len, &mut cap);
-        append_owned(reclaim_vec(ptr, len, cap), |data, err| {
+        append_owned(sift_rs_scope_base_bins_write(bins.as_ref()), |data, err| {
             f2e_append_string(out.cast(), data.as_ptr(), data.len(), err)
         });
     }
 }
 pub unsafe fn sift_scope_list_meas_write(out: &mut sift_pg_sys::pg::StringInfoData, lists: &CListMeasures) {
-    let mut ptr = ptr::null_mut();
-    let mut len = 0usize;
-    let mut cap = 0usize;
     unsafe {
-        sift_rs_scope_list_meas_write(lists, &mut ptr, &mut len, &mut cap);
-        append_owned(reclaim_vec(ptr, len, cap), |data, err| {
+        append_owned(sift_rs_scope_list_meas_write(lists), |data, err| {
             f2e_append_string(core::ptr::from_mut(out).cast(), data.as_ptr(), data.len(), err)
         });
     }
 }
 pub unsafe fn sift_prefix_derive(col: &CSiftColIn, n: c_int, cx: &mut CSiftPromoPrefix) -> bool {
-    unsafe { sift_rs_prefix_derive(col.s, col.slen, col.isnull, col.tag, n, cx) }
+    unsafe { sift_rs_prefix_derive(col, n, cx) }
 }
 pub unsafe extern "C" fn sift_promo_prefix_infer(
     col: *const CSiftColIn,
@@ -168,9 +148,7 @@ pub unsafe extern "C" fn sift_promo_prefix_infer(
         {
             return false;
         }
-        let (dp, dlen, dn) =
-            if dict.is_null() { (ptr::null(), ptr::null(), 0) } else { ((*dict).p, (*dict).len, (*dict).n) };
-        if !sift_rs_promo_prefix_infer((*col).s, (*col).slen, (*col).isnull, (*col).tag, n, dp, dlen, dn) {
+        if !sift_rs_promo_prefix_infer(&*col, n, dict.as_ref()) {
             return false;
         }
         *out =
@@ -197,7 +175,14 @@ pub unsafe extern "C" fn sift_prefix_get_head(
     let avail = if end >= b { (end as usize) - (b as usize) } else { 0 };
     let mut consumed = 0usize;
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_rs_prefix_get_head(b.cast(), avail, cx, &mut consumed, &mut eb) };
+    let st = unsafe {
+        crate::guard::run_ffi(&mut eb, || {
+            let (prefix, used) = sift_rs_prefix_get_head(opt_slice(b.cast(), avail))?;
+            cx.write(prefix);
+            consumed = used;
+            Ok(())
+        })
+    };
     check_granule_st(st, &eb);
     consumed
 }

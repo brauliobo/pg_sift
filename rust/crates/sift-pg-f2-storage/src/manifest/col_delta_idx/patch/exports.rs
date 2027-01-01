@@ -1,7 +1,7 @@
 use super::*;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::pg::xact;
-use sift_pg_base::pg::{McxtOps as _, McxtRef};
+
+use sift_pg_base::pg::McxtRef;
 pub(super) fn walk_group_collect_leaves(
     patch: &CSiftColDeltaPatch,
     parents: &[i16],
@@ -9,7 +9,6 @@ pub(super) fn walk_group_collect_leaves(
     out: &mut [c_int],
     n: &mut usize,
 ) -> Result<(), SiftError> {
-    let payload = group_payload(patch);
     let mut note = |index: usize| {
         if let Some(hit) = seen.get_mut(index)
             && !*hit
@@ -20,7 +19,7 @@ pub(super) fn walk_group_collect_leaves(
             *n += 1;
         }
     };
-    walk_group(payload, |leaf, _, is_elem, j, _, _| {
+    sift_rs_cdi_walk_group(patch, |leaf, _, is_elem, j, _, _| {
         if j == 0 {
             let index = usize::from(leaf);
             note(index);
@@ -35,29 +34,21 @@ pub(super) fn walk_group_collect_leaves(
     })
 }
 unsafe fn for_each_gran_patch(
-    gm: *const CSiftColDeltaGranMap,
+    gm: &CSiftColDeltaGranMap,
     mut f: impl FnMut(&CSiftColDeltaPatch) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut it = CSiftColDeltaPatchIter { n: 0, at: [ptr::null(); 4], end: [ptr::null(); 4] };
         sift_col_delta_patches_all(&mut it, gm);
-        loop {
-            let p = patch_next(&mut it);
-            if p.is_null() {
-                break;
-            }
-            f(&*p)?;
+        while let Some(p) = patch_next(&mut it) {
+            f(p)?;
         }
         Ok(())
     }
 }
-pub(crate) unsafe fn sift_cdi_gran_group_leaves(
-    gm: *const CSiftColDeltaGranMap,
-    parent: &[i16],
-    out: &mut [c_int],
-) -> c_int {
+pub(crate) unsafe fn sift_cdi_gran_group_leaves(gm: &CSiftColDeltaGranMap, parent: &[i16], out: &mut [c_int]) -> c_int {
     unsafe {
-        if gm.is_null() || parent.is_empty() || out.is_empty() {
+        if parent.is_empty() || out.is_empty() {
             return 0;
         }
         let mut seen: Vec<bool> = Vec::new();
@@ -74,6 +65,20 @@ pub(crate) unsafe fn sift_cdi_gran_group_leaves(
         n as i32
     }
 }
+pub(crate) unsafe fn load_group_leaves(
+    gm: &CSiftColDeltaGranMap,
+    parents: Option<&[i16]>,
+    load: impl FnOnce(&[i32]) -> Result<(), SiftError>,
+) -> Result<(), SiftError> {
+    if let Some(parents) = parents.filter(|p| p.iter().any(|&pc| pc >= 0)) {
+        let mut extra = vec![0; parents.len()];
+        let count = unsafe { sift_cdi_gran_group_leaves(gm, parents, &mut extra) };
+        if count > 0 {
+            load(&extra[..count as usize])?;
+        }
+    }
+    Ok(())
+}
 pub fn sift_rs_cdi_schema_parent<'a>(sc: &CSiftColSchema, cx: McxtRef<'a>) -> Result<&'a [i16], SiftError> {
     let cols = sc.cols();
     let parents = cx.alloc_zeroed_slice::<i16>(cols.len())?;
@@ -83,36 +88,24 @@ pub fn sift_rs_cdi_schema_parent<'a>(sc: &CSiftColSchema, cx: McxtRef<'a>) -> Re
     Ok(parents)
 }
 pub unsafe fn sift_rs_cdi_patch_granule_att(
-    gm: *const CSiftColDeltaGranMap,
-    ncols: c_int,
+    gm: &CSiftColDeltaGranMap,
     parent: Option<&[i16]>,
     leaf_attno: Option<&[i16]>,
-    views: *mut CColView,
-    tids: *mut u64,
+    views: &mut [CColView],
+    tids: Option<&mut [u64]>,
     n: c_int,
     cx: &HostMemCtx,
-    load_leaves: Option<crate::manifest::fm_entry::LoadLeavesFn>,
-    load_ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if gm.is_null() {
-            return Ok(());
-        }
-        let nc = ncols.max(0) as usize;
+        let nc = views.len();
         let grouped = parent.filter(|parents| parents.iter().any(|&pc| pc >= 0));
-        if let (Some(load_leaves), Some(parents)) = (load_leaves, grouped) {
-            let mut extra = vec![0i32; nc];
-            let nextra = sift_cdi_gran_group_leaves(gm, parents, &mut extra);
-            if nextra > 0 {
-                sift_r3_cdi_load_leaves_try(load_leaves, load_ctx, extra.as_ptr(), nextra)?;
-            }
+        if let Some(tids) = tids {
+            sift_rs_cdi_remap_tids(gm, &mut tids[..n as usize])?;
         }
-        sift_rs_cdi_remap_tids(gm, tids, n)?;
-        let bloom = (*gm).attnum_bloom;
+        let bloom = gm.attnum_bloom;
         if parent.is_some() && grouped.is_none() {
             let mut any_match = false;
-            for c in 0..nc {
-                let v = &*views.add(c);
+            for (c, v) in views.iter().enumerate() {
                 if v.isnull.is_null() && v.keyp.is_null() {
                     continue;
                 }
@@ -127,7 +120,7 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
             }
         }
         let mut copied = vec![false; nc];
-        let views = opt_slice_mut(views, nc);
+
         let parent = parent.unwrap_or_default();
         let rows = n as usize;
         let mut elements: Vec<Option<PatchedElements>> = Vec::new();
@@ -147,14 +140,14 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
                 let Some(v) = views.get_mut(leaf).filter(|v| is_loaded(v)) else { return Ok(()) };
                 own(v, leaf)?;
                 if !v.keyp.is_null() {
-                    set(v.keyp, rows, row, (pr.flags & SIFT_CDCOL_KEY_ABSENT) == 0);
+                    opt_slice_mut(v.keyp.cast_mut(), rows)[row] = (pr.flags & SIFT_CDCOL_KEY_ABSENT) == 0;
                 }
                 return put_cell(v, (pr.attnum, col_kind(pr.flags)), &patch_cell(pr), row, rows, cx);
             }
             if elements.is_empty() {
                 elements = PatchedElements::of_parents(views, parent, rows);
             }
-            walk_group(group_payload(pr), |leaf, kind, is_elem, j, count, cell| {
+            sift_rs_cdi_walk_group(pr, |leaf, kind, is_elem, j, count, cell| {
                 let li = usize::from(leaf);
                 let Some(v) = views.get_mut(li).filter(|v| j == 0 && is_loaded(v)) else { return Ok(()) };
                 if is_elem {
@@ -179,7 +172,7 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
                 return Ok(());
             }
             let mut place = None;
-            walk_group(group_payload(pr), |leaf, kind, is_elem, j, _, cell| {
+            sift_rs_cdi_walk_group(pr, |leaf, kind, is_elem, j, _, cell| {
                 let li = usize::from(leaf);
                 let Some(v) = views.get_mut(li).filter(|v| is_elem && is_loaded(v)) else { return Ok(()) };
                 if j == 0 {
@@ -243,7 +236,7 @@ pub(super) fn pruned_leaf_excs(gm: &CSiftColDeltaGranMap, pruned_leaf: &[bool], 
                 col: leaf as u16,
                 class_flags: SIFT_EXC_CLS_VALID | (1u16 << SIFT_COLTAG_UNKNOWN),
                 n_entries: 0,
-                pad2: 0,
+                _pad: 0,
             });
         }
     }
@@ -252,71 +245,41 @@ pub(super) fn pruned_leaf_excs(gm: &CSiftColDeltaGranMap, pruned_leaf: &[bool], 
 pub(super) fn exc_cmp(a: &CSiftVariantExcSummary, b: &CSiftVariantExcSummary) -> Ordering {
     a.granule.cmp(&b.granule).then_with(|| a.col.cmp(&b.col))
 }
-pub unsafe fn sift_rs_cdi_exceptions(
-    map: *const CSiftColDeltaPartMap,
-    exc: *const CSiftVariantExcSummary,
-    nexc: c_int,
-    pruned_leaf: *const bool,
-    ncols: c_int,
-    nout: *mut c_int,
-    out_ptr: *mut *const CSiftVariantExcSummary,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *nout = nexc;
-        if map.is_null() {
-            *out_ptr = exc;
-            return Ok(());
-        }
-        let m = &*map;
-        let nc = ncols.max(0) as usize;
-        let pruned = if nc == 0 { &[] } else { sift_pg_base::guard::opt_slice(pruned_leaf, nc) };
-        let mut cds = Vec::with_capacity(nc);
-        let mut extra = 0usize;
-        for gi in 0..m.ndirty_granules as usize {
-            pruned_leaf_excs(&*m.grans.add(gi), pruned, &mut cds);
-            extra += cds.len();
-        }
-        if extra == 0 {
-            *out_ptr = exc;
-            return Ok(());
-        }
-        let nexc_u = nexc.max(0) as usize;
-        let out: *mut CSiftVariantExcSummary = try_alloc(
-            McxtRef::from_raw(xact::current_context()),
-            (nexc_u + extra) * size_of::<CSiftVariantExcSummary>(),
-            false,
-            false,
-        )?
-        .cast();
-        let mut n = 0usize;
-        let mut rem = sift_pg_base::guard::opt_slice(exc, nexc_u);
-        for gi in 0..m.ndirty_granules as usize {
-            pruned_leaf_excs(&*m.grans.add(gi), pruned, &mut cds);
-            for cd in &cds {
-                while let Some((cur, tail)) = rem.split_first() {
-                    match exc_cmp(cur, cd) {
-                        Ordering::Less => {
-                            *out.add(n) = *cur;
-                            n += 1;
-                            rem = tail;
-                        }
-                        Ordering::Equal => {
-                            rem = tail;
-                            break;
-                        }
-                        Ordering::Greater => break,
+pub unsafe fn sift_rs_cdi_exceptions<'a>(
+    map: Option<&CSiftColDeltaPartMap>,
+    exc: &'a [CSiftVariantExcSummary],
+    pruned: &[bool],
+    cx: McxtRef<'a>,
+) -> Result<&'a [CSiftVariantExcSummary], SiftError> {
+    let Some(m) = map else { return Ok(exc) };
+    let grans = unsafe { opt_slice(m.grans, m.ndirty_granules as usize) };
+    let mut cds = Vec::with_capacity(pruned.len());
+    let mut rem = exc.iter().peekable();
+    let mut out = sift_pg_base::pg::PgVec::with_capacity_in(cx, 0)?;
+    for granule in grans {
+        pruned_leaf_excs(granule, pruned, &mut cds);
+        for cd in &cds {
+            while let Some(&cur) = rem.peek() {
+                match exc_cmp(cur, cd) {
+                    Ordering::Less => {
+                        out.push(*cur)?;
+                        rem.next();
                     }
+                    Ordering::Equal => {
+                        rem.next();
+                        break;
+                    }
+                    Ordering::Greater => break,
                 }
-                *out.add(n) = *cd;
-                n += 1;
             }
+            out.push(*cd)?;
         }
-        for cur in rem {
-            *out.add(n) = *cur;
-            n += 1;
-        }
-        *nout = n as i32;
-        *out_ptr = out;
-        Ok(())
     }
+    if out.is_empty() {
+        return Ok(exc);
+    }
+    for cur in rem {
+        out.push(*cur)?;
+    }
+    Ok(out.into_slice()?.leak())
 }

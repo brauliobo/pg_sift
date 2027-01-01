@@ -163,7 +163,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                         <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(d.gcx),
                     )?;
                     let mut extra = vec![0i32; nc_sch];
-                    let nextra = sift_cdi_gran_group_leaves(gm, parent, &mut extra);
+                    let nextra = sift_cdi_gran_group_leaves(&*gm, parent, &mut extra);
                     if nextra > 0 {
                         leaf_vec.extend_from_slice(&extra[..nextra as usize]);
                         full_decode = true;
@@ -249,36 +249,33 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
         });
     }
 }
-pub(crate) unsafe fn sift_rs_scan_group_load_leaves(ctx: *mut c_void, leaves: *const c_int, nleaves: c_int) {
+pub(crate) unsafe fn sift_rs_scan_group_load_leaves(
+    g: &F2GroupLoadCtx,
+    views_sl: &mut [CColView],
+    ls: &[i32],
+) -> Result<(), SiftError> {
     unsafe {
-        let g = &*ctx.cast::<F2GroupLoadCtx>();
-        run_pg(g.rel.as_ref(), || {
-            let (rel_ref, schema_ref, lg_ref, gv_ref) = (&*g.rel, &*g.schema, &mut *g.lg, &*g.v);
-            let nc = schema_ref.ncols_raw();
-            let views_sl = opt_slice_mut(g.views, nc.max(1) as usize);
-            let ls = opt_slice(leaves, nleaves.max(0) as usize);
-            let mut chunks = Vec::new();
-            for &leaf in ls {
-                if leaf >= 0
-                    && leaf < nc
-                    && views_sl[leaf as usize].isnull.is_null()
-                    && !(*lg_ref.loaded.add((leaf + 1) as usize))
-                {
-                    chunks.push(leaf + 1);
-                }
+        let (rel_ref, schema_ref, lg_ref, gv_ref) = (&*g.rel, &*g.schema, &mut *g.lg, &*g.v);
+        let nc = schema_ref.ncols_raw();
+        let mut chunks = Vec::new();
+        for &leaf in ls {
+            if leaf >= 0
+                && leaf < nc
+                && views_sl[leaf as usize].isnull.is_null()
+                && !(*lg_ref.loaded.add((leaf + 1) as usize))
+            {
+                chunks.push(leaf + 1);
             }
-            if !chunks.is_empty() {
-                super::op_dispatch_ops::scan_lazy_granule_load(rel_ref, lg_ref, &chunks)?;
+        }
+        if !chunks.is_empty() {
+            super::op_dispatch_ops::scan_lazy_granule_load(rel_ref, lg_ref, &chunks)?;
+        }
+        for &leaf in ls {
+            if leaf >= 0 && leaf < nc && views_sl[leaf as usize].isnull.is_null() {
+                super::op_dispatch_ops::scan_decode_view(schema_ref, gv_ref, views_sl, leaf, g.n, false, false, None)?;
             }
-            for &leaf in ls {
-                if leaf >= 0 && leaf < nc && views_sl[leaf as usize].isnull.is_null() {
-                    super::op_dispatch_ops::scan_decode_view(
-                        schema_ref, gv_ref, views_sl, leaf, g.n, false, false, None,
-                    )?;
-                }
-            }
-            Ok(())
-        });
+        }
+        Ok(())
     }
 }
 
@@ -328,13 +325,13 @@ pub(crate) unsafe fn load_decode_payload(
     if let Some(gm_ref) = gm {
         if defer {
             if payload_tids {
-                unsafe { sift_rs_cdi_remap_tids(from_ref(gm_ref).cast(), tids_out, n)? };
+                unsafe { sift_rs_cdi_remap_tids(gm_ref, opt_slice_mut(tids_out, n as usize))? };
             }
             hit = gran_remaps(Some(gm_ref)) && px.is_some();
         } else {
-            let mut gl = F2GroupLoadCtx { rel: rel.as_ptr(), schema, lg, v, views: views.as_mut_ptr(), n };
+            let gl = F2GroupLoadCtx { rel: rel.as_ptr(), schema, lg, v, n };
             let tids_opt = payload_tids.then(|| unsafe { opt_slice_mut(tids_out, n.max(1) as usize) });
-            super::op_dispatch_ops::scan_cdi_patch_granule(schema, gcx, gm_ref, views, tids_opt, n, Some(&mut gl))?;
+            super::op_dispatch_ops::scan_cdi_patch_granule(schema, gcx, gm_ref, views, tids_opt, n, &gl)?;
             hit = gran_remaps(Some(gm_ref)) && px.is_some();
         }
     }

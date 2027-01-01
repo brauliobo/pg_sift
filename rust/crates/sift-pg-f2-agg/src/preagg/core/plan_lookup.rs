@@ -25,6 +25,7 @@ pub(super) use sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeR
 pub use sift_pg_agg_plan::plan::pb::price_bytes::CSiftAggAggPrice;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_f2_scope::preagg::path::sift_preagg_find_group;
 use sift_pg_table::col::api::SiftColSchema;
 use sift_pg_table::col_am::rel::{am_leaf_plan, sift_rs_col_plan_cache_memo};
@@ -472,7 +473,10 @@ pub(super) unsafe fn lookup_dims_cover(
                         spec,
                         pc,
                         schema,
-                        pg_list_nth(x.jexpr.cast::<sift_abi::PgList>().as_ref(), k.slot).cast::<PgNode>().as_ref(),
+                        pg_list_nth(x.jexpr.cast::<sift_abi::PgList>().as_ref(), k.slot)
+                            .as_ptr()
+                            .cast::<PgNode>()
+                            .as_ref(),
                         cand_leaf_covered,
                         true,
                         true,

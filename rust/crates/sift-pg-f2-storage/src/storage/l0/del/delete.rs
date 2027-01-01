@@ -10,7 +10,7 @@ use crate::f2::storage::l0::delvec::{
     CDvImage, CDvMark, CXidHorizonCacheBuf, SIFT_H_ABORTED, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING,
     sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try, xid_is_normal,
 };
-use core::ffi::c_void;
+
 use sift_abi::HostRel;
 use sift_host::SiftError;
 pub const SIFT_TID_HASH_MAGIC: u32 = 0x4844_4954;
@@ -18,10 +18,6 @@ pub use crate::f2::storage::abi::consts::{SEC_TID_HASH, SEC_TID_INDEX};
 pub use crate::f2::storage::build::scan::sparse_part::CTidIndexEntry;
 pub use sift_f2_l0::l0_del_delete_wire_types::{CCdRemap, CTidHashHdr};
 const _: () = assert!(core::mem::size_of::<CTidIndexEntry>() == 24);
-#[inline]
-pub(crate) unsafe fn sift_r3_del_part_section(part: &sift_pg_col::host::types::CSiftPart, tag: u16) -> *const c_void {
-    unsafe { crate::f2::storage::part::base::api::sift_part_section(part, tag).cast() }
-}
 pub(crate) use crate::f2::storage::granule::part::read_tids::sift_r3_part_read_tids as sift_r3_del_part_read_tids_try;
 pub(crate) use crate::f2::storage::part::base::api::sift_r3_part_read_section as sift_r3_del_part_read_sec_try;
 struct DeletePart<'a> {

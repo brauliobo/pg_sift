@@ -7,7 +7,6 @@ use super::{
     mark_dependent, sift_derived_list_skip_granule,
 };
 use crate::c::sift_host_free;
-use crate::f2::storage::common::host_alloc_bytes;
 use crate::f2::storage::granule::part::write_abi::CSecInput;
 use crate::f2::storage::lookup::codecs::{
     finish_lookup_dicts, sift_lookup_raw_abort, sift_lookup_raw_add, sift_lookup_raw_finish, sift_lookup_raw_used,
@@ -23,7 +22,9 @@ use crate::f2::storage::preagg::v2_stage::{sift_preagg_v2_rank_leaves, sift_rs_p
 use crate::guard::opt_slice;
 use crate::host::{SiftColIn, SiftDictEnc, SiftPreaggPlan, SiftRows};
 use core::ffi::{CStr, c_int, c_void};
-use core::mem::size_of;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
+
 use core::ptr;
 use sift_f2_part::lookup::cache::assemble_derived_list_section;
 use sift_f2_part::lookup::dict::raw_cube_within_limit;
@@ -61,8 +62,8 @@ pub unsafe extern "C" fn sift_derived_list_add(
         let n_out = usize::from(b.h.n_out);
         let n = ncols + n_out;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(b.granule);
-        let all = host_alloc_bytes(n * size_of::<SiftColIn>(), true).cast::<SiftColIn>();
-        let adict = host_alloc_bytes(n * size_of::<*const SiftDictEnc>(), true).cast::<*const SiftDictEnc>();
+        let all = callback_result(alloc_typed::<SiftColIn>(n, true));
+        let adict = callback_result(alloc_typed::<*const SiftDictEnc>(n, true));
         sift_pg_base::guard::copy_opt(cols, all, ncols);
         if !dicts.is_null() {
             sift_pg_base::guard::copy_opt(dicts, adict, ncols);
@@ -72,10 +73,9 @@ pub unsafe extern "C" fn sift_derived_list_add(
             refs_init(&mut refs, sift_pg_base::pg::McxtRef::from_raw(b.granule));
         }
         let mut dependent = false;
-        let adict_sl = opt_slice(adict, n);
+        let adict_sl = opt_slice(adict.cast::<Option<&SiftDictEnc>>(), n);
         let out_sl = sift_pg_base::guard::opt_slice_mut(all.add(ncols), n_out);
-        let derived =
-            derive_granule(b, &meta, g, cols_sl, Some(adict_sl), nrows, sel_opt, out_sl, &mut dependent, &mut refs);
+        let derived = derive_granule(b, &meta, g, cols_sl, adict_sl, nrows, sel_opt, out_sl, &mut dependent, &mut refs);
         (crate::host::bindings().preagg.sift_host_lookup_cache_reset_scratch)(b.cache);
         if derived {
             commit_granule_refs(b, g, &mut refs, &mut dependent);
@@ -124,7 +124,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
             let gbytes = bytes.max(nelems * DERIVED_ELEMENT_BYTES);
             b.base_bytes += bytes;
             let pa = b.pa;
-            pg_global::result(|| sift_rs_preagg_v2_grow(pa, g + 1));
+            pg_global::result(|| sift_rs_preagg_v2_grow(&mut *pa, g + 1));
             pg_global::result(|| {
                 sift_rs_preagg_v2_add_selected(SiftRsPreaggV2AddSelectedArgs {
                     b: pa,
@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_derived_list_add(
             });
             if let Some(rc) = b.raw_cube.as_mut() {
                 if complete {
-                    let _ = sift_lookup_raw_add(Some(rc), g, cols_sl, Some(adict_sl), nrows, selected, gbytes);
+                    let _ = sift_lookup_raw_add(Some(rc), g, cols_sl, adict_sl, nrows, sel_opt, gbytes);
                     if sift_lookup_raw_used(Some(rc)) > b.raw_cap {
                         sift_lookup_raw_abort(Some(rc));
                     }
@@ -160,7 +160,7 @@ unsafe fn close_build(b: Option<&mut SiftDerivedListBuild>, lock: c_int) {
     let cx = b.cx;
     unsafe {
         if !b.deps_writer.is_null() {
-            sift_deps_writer_close(b.deps_writer);
+            sift_deps_writer_close(b.deps_writer.as_mut());
         }
         if b.owns_cache {
             (crate::host::bindings().preagg.sift_derived_cache_close)(b.cache, lock);
@@ -206,37 +206,34 @@ pub unsafe extern "C" fn sift_derived_list_finish(
         }
         let mut out_data: *mut u8 = ptr::null_mut();
         let mut out_len: u64 = 0;
+        let images = sift_pg_base::guard::some_slice(images.cast::<Option<&SiftDictEnc>>(), b.ncols as usize);
         let can_finish = if !b.skip && !b.pa.is_null() && ng > 0 {
-            if images.is_null() {
-                true
-            } else {
+            if let Some(images) = images {
                 let mut ok = false;
-                let pa = b.pa;
-                let ncols = b.ncols;
-                pg_global::result(|| sift_rs_preagg_v2_remap_images(&mut *pa, ng, images, ncols, &mut ok));
+                pg_global::result(|| sift_rs_preagg_v2_remap_images(&mut *b.pa, ng, images, &mut ok));
                 ok
+            } else {
+                true
             }
         } else {
             false
         };
         if can_finish {
             let n_out = usize::from(b.h.n_out);
-            let (dwire, dlen, mut rank, nrank) = finish_lookup_dicts(&b.dict, n_out);
-            sift_preagg_v2_rank_leaves(&mut *b.pa, b.ncols, n_out as i32, rank.as_mut_ptr(), nrank.as_ptr());
+            let dicts = finish_lookup_dicts(&*sift_pg_base::pg::mcxt_current(), b.dict.map(|p| p.as_ref()));
+            let (Some(ranks), Some(dicts_sl)) = (dicts.ranks.get(..n_out), dicts.wires.get(..n_out)) else {
+                crate::storage::common::raise_sift_err(sift_host::SiftError::invariant("invalid lookup output count"))
+            };
+            sift_preagg_v2_rank_leaves(&mut *b.pa, b.ncols, n_out as i32);
             #[cfg(feature = "testing")]
             if sift_test_lookup_reverse_dims && b.explicit_plan {
                 (crate::host::bindings().preagg.sift_test_lookup_reverse_cubes)(b.pa.cast(), ng);
             }
-            let mut pa_ptr = ptr::null_mut();
-            let mut pa_len: u64 = 0;
-            let pa = b.pa;
-            pg_global::result(|| sift_rs_preagg_v2_finish_ng(pa, ng, &mut pa_len, &mut pa_ptr));
-            for r in rank.iter().take(n_out) {
-                if !r.is_null() {
-                    sift_host_free(*r);
-                }
-            }
-            if !pa_ptr.is_null() {
+            let section = pg_global::result_out(None, |out| {
+                *out = sift_rs_preagg_v2_finish_ng(&mut *b.pa, ng, ranks)?;
+                Ok(())
+            });
+            if let Some(pa_sl) = section {
                 let emit_dep = !b.dependent.is_null() && b.ndependent > 0 && b.ndependent < ng;
                 if !deps_sec.is_null() && !b.deps_writer.is_null() {
                     sift_deps_writer_finish(b.deps_writer, ng, &raw mut b.rdep, deps_sec, deps_has_refs);
@@ -244,21 +241,15 @@ pub unsafe extern "C" fn sift_derived_list_finish(
                 }
                 if !raw_sec.is_null()
                     && let Some(rc) = b.raw_cube.as_ref()
+                    && let Some(data) = sift_lookup_raw_finish(rc, ng, images)
+                    && raw_cube_within_limit(data.len() as u64, pa_sl.len() as u64, b.base_bytes)
                 {
-                    let mut rlen = 0u64;
-                    let rdata = sift_lookup_raw_finish(Some(rc), ng, images, &mut rlen);
-                    if !rdata.is_null() {
-                        if !raw_cube_within_limit(rlen, pa_len, b.base_bytes) {
-                            sift_host_free(rdata);
-                        } else {
-                            raw_sec.write(CSecInput {
-                                tag: SEC_LOOKUP_RAW_CUBE,
-                                data: rdata.cast(),
-                                len: rlen,
-                                ..CSecInput::default()
-                            });
-                        }
-                    }
+                    raw_sec.write(CSecInput {
+                        tag: SEC_LOOKUP_RAW_CUBE,
+                        len: data.len() as u64,
+                        data: data.leak().as_ptr().cast(),
+                        ..CSecInput::default()
+                    });
                 }
                 let mut meta: CLookupCacheMeta = FromZeros::new_zeroed();
                 (crate::host::bindings().preagg.sift_host_lookup_cache_meta)(b.cache, &raw mut meta);
@@ -266,30 +257,17 @@ pub unsafe extern "C" fn sift_derived_list_finish(
                     let hb = &*(&raw const b.h).cast::<[u8; 168]>();
                     let ws =
                         if meta.where_str.is_null() { None } else { Some(CStr::from_ptr(meta.where_str).to_bytes()) };
-                    let d0 = opt_slice(
-                        dwire.first().copied().unwrap_or(ptr::null_mut()),
-                        dlen.first().copied().unwrap_or(0) as usize,
-                    );
-                    let d1 = opt_slice(
-                        dwire.get(1).copied().unwrap_or(ptr::null_mut()),
-                        dlen.get(1).copied().unwrap_or(0) as usize,
-                    );
-                    let dicts_sl: &[&[u8]] = if b.h.n_out >= 2 { &[d0, d1] } else { &[d0] };
                     let dep_sl = if emit_dep { Some(opt_slice(b.dependent, dep_bytes(ng) as usize)) } else { None };
-                    let pa_sl = opt_slice(pa_ptr.cast::<u8>(), pa_len as usize);
                     let sec = assemble_derived_list_section(hb, ws, dicts_sl, dep_sl, pa_sl);
-                    let p = host_alloc_bytes(sec.len(), false);
-                    if !sec.is_empty() && !p.is_null() {
-                        sift_pg_base::guard::write_slice(p, sec.as_ref());
-                    }
-                    (p, sec.len() as u64)
+                    let size = sec.len() as u64;
+                    let data = crate::host::HostBytes::copy(&sec);
+                    drop(sec);
+                    let p = callback_result(data.map(|bytes| bytes.leak().as_mut_ptr()));
+                    (p, size)
                 };
                 out_data = sec_p;
                 out_len = sec_l;
-                sift_host_free(pa_ptr);
-            }
-            for d in dwire {
-                sift_pg_base::guard::free_opt(d);
+                sift_host_free(pa_sl.as_mut_ptr());
             }
         }
         if !out_data.is_null() {

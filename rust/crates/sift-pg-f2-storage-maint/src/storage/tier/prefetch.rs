@@ -426,7 +426,11 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
         }
         if (*pf_slot).is_null() {
             *pf_slot = crate::f2::storage::compact::runner::pg_try::pg_try(move || {
-                super::build_anchor::sift_tier_host_pf_open(rel, remote.cast()).cast()
+                sift_pg_base::pg::borrow::PgRefOpt::as_ptr(super::build_anchor::sift_tier_host_pf_open(
+                    rel,
+                    remote.cast::<sift_abi::handles::SiftTierRemote>().as_ref(),
+                ))
+                .cast()
             })?;
         }
         let pf = *pf_slot;

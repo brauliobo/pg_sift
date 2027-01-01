@@ -29,7 +29,7 @@ use sift_f2_fsm::wire::{SIFT_FSM_POOL_SPAN, SiftFsmSlab};
 use sift_f2_l0::l0_wire::L0SlabPageHeader;
 use sift_f2_manifest::block_walk::{dedup_sorted_blocks, lost_pool_blocks, mark_pool_seen};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc, SiftPartitionEntry};
-use sift_f2_wire::page::{SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_OFFSET, SiftPageType};
+use sift_f2_wire::page::{SIFT_PAGE_SPECIAL_OFFSET, SiftPageType};
 use sift_host::SiftError;
 
 use sift_pg_base::pg::OnRelation;
@@ -358,7 +358,7 @@ fn walk_owners(run: &mut WalkRun<'_, '_>) -> Result<bool, SiftError> {
         let rel = run.w.rel();
         let guard = StructReadGuard::lock(rel)?;
         let page = sift_f2_pg_buf_page(guard.as_ref().meta);
-        run.w.meta = (*page.add(SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()).clone();
+        run.w.meta = page.index_meta().clone();
         walk_allocator(run.w)?;
         let tier = sift_f2_manifest::tierdir::read_tier_dir(
             &crate::c::CAbiHost,

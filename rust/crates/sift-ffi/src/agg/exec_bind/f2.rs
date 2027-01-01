@@ -20,7 +20,7 @@ pub const F2: F2Hooks = F2Hooks {
         )
     },
     #[cfg(feature = "host-pg")]
-    sift_pin_win_end: |a0| unsafe { crate::f2::storage::root::scan::pin_slot::sift_pin_win_end(a0.cast()) },
+    sift_pin_win_end: |a0| unsafe { crate::f2::storage::root::scan::pin_slot::sift_pin_win_end(&mut *a0.cast()) },
     #[cfg(feature = "host-pg")]
     sift_pin_win_replay: crate::f2::storage::root::scan::pin_slot::sift_pin_win_replay,
     #[cfg(feature = "host-pg")]

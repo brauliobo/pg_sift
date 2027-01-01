@@ -1,50 +1,16 @@
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
 use core::cell::RefCell;
-use core::ptr;
-use sift_f2_tier::refs_cache::TierRefsCache as PureTierRefsCache;
-struct TierRefsCache(PureTierRefsCache<SiftTierPartRefC>);
-impl TierRefsCache {
-    const fn new() -> Self {
-        Self(PureTierRefsCache::new())
-    }
-    fn find_match(&mut self, spc: u32, db: u32, rel: u32, dir_gen: u64, n: usize) -> Option<&[SiftTierPartRefC]> {
-        self.0.find_match(spc, db, rel, dir_gen, n)
-    }
-    fn store(
-        &mut self,
-        spc: u32,
-        db: u32,
-        rel: u32,
-        dir_gen: u64,
-        refs: Vec<SiftTierPartRefC>,
-    ) -> *const SiftTierPartRefC {
-        let sl = self.0.store(spc, db, rel, dir_gen, refs);
-        if sl.is_empty() { ptr::null() } else { sl.as_ptr() }
-    }
-    fn forget(&mut self, spc: u32, db: u32, rel: u32) {
-        self.0.forget(spc, db, rel);
-    }
-    fn clear(&mut self) {
-        self.0.clear();
-    }
-}
+use std::sync::Arc;
+type TierRefsCache = sift_f2_tier::refs_cache::TierRefsCache<SiftTierPartRefC>;
 sift_pg_base::pg_backend_local! {
     static TIER_REFS_CACHE: RefCell<TierRefsCache> = const { RefCell::new(TierRefsCache::new()) };
 }
-pub(crate) fn refs_cache_get(spc: u32, db: u32, rel: u32, dir_gen: u64, n: usize) -> *const SiftTierPartRefC {
-    TIER_REFS_CACHE
-        .with(|c| c.borrow_mut().find_match(spc, db, rel, dir_gen, n).map_or(ptr::null(), <[SiftTierPartRefC]>::as_ptr))
+pub(crate) fn refs_cache_get(spc: u32, db: u32, rel: u32, dir_gen: u64, n: usize) -> Option<Arc<[SiftTierPartRefC]>> {
+    TIER_REFS_CACHE.with(|c| c.borrow_mut().find_match(spc, db, rel, dir_gen, n))
 }
-pub(crate) fn refs_cache_put(
-    spc: u32,
-    db: u32,
-    rel: u32,
-    dir_gen: u64,
-    refs: &[SiftTierPartRefC],
-) -> *const SiftTierPartRefC {
-    TIER_REFS_CACHE.with(|c| c.borrow_mut().store(spc, db, rel, dir_gen, refs.to_vec()))
+pub(crate) fn refs_cache_put(spc: u32, db: u32, rel: u32, dir_gen: u64, refs: Arc<[SiftTierPartRefC]>) {
+    TIER_REFS_CACHE.with(|c| c.borrow_mut().store(spc, db, rel, dir_gen, refs))
 }
-
 pub(crate) fn refs_cache_find(
     spc: u32,
     db: u32,

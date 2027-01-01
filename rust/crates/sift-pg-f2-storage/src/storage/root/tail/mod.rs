@@ -24,7 +24,7 @@ use crate::f2::storage::compact::runner::f2cv_op::sift_f2v_keeps_dead;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use crate::f2::storage::root::pg_prims::{pace_pay, sift_f2_pg_horizon_vac_begin_try, vac_delay_point};
 use crate::guard::{opt_slice, run_ffi};
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
@@ -166,7 +166,7 @@ impl<'t> Host<'t> for RelocateHost<'_> {
             let s = self.snap()?;
             let slab_lo = slab_run_start(self.rel, s.high_water)?;
             let _pass_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(self.pass);
-            let t_res = tail_collect(self.rel, s.high_water, s.nscopes, slab_lo, key, ptr::null_mut());
+            let t_res = tail_collect(self.rel, s.high_water, s.nscopes, slab_lo, key, None);
             drop(_pass_mcxt);
             self.tail = t_res?;
             let n = usize::try_from(self.tail.n).unwrap_or(0);
@@ -292,7 +292,7 @@ pub unsafe fn sift_tail_write_below_cut<T>(
     want_blocks: u64,
     cut: u32,
     guard: Option<&sift_abi::HostBuildGuard>,
-    write_fn: unsafe extern "C" fn(*mut c_void),
+    write_fn: sift_pg_base::callback::HostCallback,
     arg: &mut T,
 ) -> bool {
     unsafe {
@@ -340,7 +340,7 @@ pub unsafe extern "C" fn sift_tail_collect(
                 sift_pg_base::guard::copy_opt(key, k.as_mut_ptr(), SIFT_BOUND_BYTES);
                 let hw = (*meta).high_water;
                 let snap = sift_f2s3_tail_rel_snap_try(&*rel, None, false)?;
-                let t = tail_collect(&*rel, hw, snap.nscopes, slab_lo, &mut k, resume)?;
+                let t = tail_collect(&*rel, hw, snap.nscopes, slab_lo, &mut k, resume.as_mut())?;
                 sift_pg_base::guard::copy_opt(k.as_ptr(), key, SIFT_BOUND_BYTES);
                 *out = t;
                 Ok(())

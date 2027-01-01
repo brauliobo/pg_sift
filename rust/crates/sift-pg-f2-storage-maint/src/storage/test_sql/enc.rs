@@ -14,7 +14,7 @@ use crate::f2::storage::granule::core::{
 };
 use crate::f2::storage::granule::dec::chunk_open_impl as sift_r3_chunk_open;
 use crate::f2::storage::granule::put::sift_rs_granule_encode;
-use crate::f2::storage::granule::vec::layout::{sift_r3_granule_array_layout_valid, sift_r3_granule_decode_vec};
+use crate::f2::storage::granule::vec::{granule_decode_vec_impl, layout::granule_array_layout_valid_impl};
 use crate::f2::storage::test_sql::common::{enc_label, lcg_rnd};
 use crate::f2::storage::test_sql::host::{F2T_FROZEN_XID, SqlRet, arg_bool, arg_i32, arg_string, err_param};
 use core::ffi::{c_char, c_int};
@@ -227,9 +227,7 @@ pub(super) fn decode_vec_slice(
     cnt: usize,
     dst: &mut CSiftVec,
 ) -> Result<bool, SiftError> {
-    let mut exc = ptr::null();
-    unsafe { sift_r3_granule_decode_vec(v, 0, from as u16, cnt as u16, dst, &mut exc) }?;
-    Ok(!exc.is_null())
+    Ok(granule_decode_vec_impl(v, 0, from as u16, cnt as u16, dst, true)?.is_some())
 }
 pub fn sql_f2_enc(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     unsafe {
@@ -433,8 +431,7 @@ pub fn sql_f2_enc(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> 
             }
         } else {
             let mut lay: CArrayLayout = FromZeros::new_zeroed();
-            let mut ok = false;
-            sift_r3_granule_array_layout_valid(&v, 0, &mut lay, ptr::null_mut(), &mut ok)?;
+            let ok = granule_array_layout_valid_impl(&v, 0, &mut lay, None)?;
             vec_ok = ok && lay.n_parents == nu as u32;
             let offsets = sift_pg_base::guard::opt_slice(lay.offsets, nu);
             let lengths = sift_pg_base::guard::opt_slice(lay.lengths, nu);

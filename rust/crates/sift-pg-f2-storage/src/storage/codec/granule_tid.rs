@@ -1,9 +1,9 @@
 use crate::c::CAbiHost;
 pub use crate::f2::storage::abi::CSiftChunkRef;
-use crate::f2::storage::codec::core::export_vec_buf;
+
 use crate::f2::storage::common::corrupt_data;
 use core::ffi::c_int;
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 use sift_codec::CcAlg;
 use sift_granule::tid::{decode_tids_head, encode_tids};
 use sift_granule::{ChunkOpts, ChunkRef, CompressTier};
@@ -17,67 +17,50 @@ fn tier_from_c(t: c_int) -> CompressTier {
     }
 }
 
-pub(crate) unsafe fn sift_rs_chunk_put_tids(
+pub(crate) fn sift_rs_chunk_put_tids(
     tid: &[u64],
-    _n: c_int,
+
     tier: c_int,
     alg: c_int,
     framed: bool,
     framed_large: bool,
-    cref: *mut CSiftChunkRef,
-    out_ptr: &mut *mut u8,
-    out_len: &mut usize,
-    out_cap: &mut usize,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let tids = tid;
-        let mut r = if cref.is_null() {
-            ChunkRef::default()
-        } else {
-            let c = *cref;
-            ChunkRef { off: c.off, len: c.len, enc: c.enc, flags: c.flags, nnonnull: c.nnonnull }
-        };
-        let opt = ChunkOpts {
-            tier: tier_from_c(tier),
-            alg: match alg {
-                1 => Some(CcAlg::Lz4),
-                2 => Some(CcAlg::Zstd),
-                _ => None,
-            },
-            framed,
-            framed_large,
-        };
-        let mut buf = Vec::new();
-        encode_tids(&mut buf, tids, &mut r, &opt, &CAbiHost)?;
-        if !cref.is_null() {
-            *cref = CSiftChunkRef { off: r.off, len: r.len, enc: r.enc, flags: r.flags, nnonnull: r.nnonnull };
-        }
-        export_vec_buf(buf, out_ptr, out_len, out_cap);
-        Ok(())
+    cref: Option<&mut CSiftChunkRef>,
+) -> Result<Vec<u8>, sift_host::SiftError> {
+    let mut r = cref.as_deref().map_or_else(ChunkRef::default, |c| ChunkRef {
+        off: c.off,
+        len: c.len,
+        enc: c.enc,
+        flags: c.flags,
+        nnonnull: c.nnonnull,
+    });
+    let opt = ChunkOpts {
+        tier: tier_from_c(tier),
+        alg: match alg {
+            1 => Some(CcAlg::Lz4),
+            2 => Some(CcAlg::Zstd),
+            _ => None,
+        },
+        framed,
+        framed_large,
+    };
+    let mut buf = Vec::new();
+    encode_tids(&mut buf, tid, &mut r, &opt, &CAbiHost)?;
+    if let Some(cref) = cref {
+        *cref = CSiftChunkRef { off: r.off, len: r.len, enc: r.enc, flags: r.flags, nnonnull: r.nnonnull };
     }
+    Ok(buf)
 }
-pub(crate) unsafe fn sift_rs_chunk_tids_head(
+pub(crate) fn sift_rs_chunk_tids_head(
     enc: u16,
-    body: *const u8,
-    body_len: u32,
+    body: &[u8],
     n: c_int,
-    w: c_int,
-    out: *mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            if w <= 0 {
-                return Ok(());
-            }
-            if body.is_null() || out.is_null() || n < 0 {
-                return Err(corrupt_data("null _tid chunk body or output"));
-            }
-            let (raw, dst) = (
-                sift_pg_base::guard::opt_slice(body, body_len as usize),
-                sift_pg_base::guard::opt_slice_mut(out, w.max(0) as usize),
-            );
-            decode_tids_head(enc, raw, n as usize, w as usize, dst, &CAbiHost)
-        })
+    dst: &mut [u64],
+) -> Result<(), sift_host::SiftError> {
+    if dst.is_empty() {
+        return Ok(());
     }
+    if n < 0 {
+        return Err(corrupt_data("negative _tid row count"));
+    }
+    decode_tids_head(enc, body, n as usize, dst.len(), dst, &CAbiHost)
 }

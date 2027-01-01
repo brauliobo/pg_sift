@@ -185,12 +185,12 @@ unsafe fn relocate_tail_in_cx(
             cut,
             hw,
             dm,
-            pm.cast(),
+            pm,
             &mut ch,
             &mut seen,
             moved_out,
         );
-        let _ = sift_fsm_meta_move_set_wrap(pm.cast::<sift_abi::HostRel>().as_ref());
+        pm.restore();
         res
     }
 }
@@ -206,7 +206,7 @@ unsafe fn relocate_tail_exec(
     mut cut: u32,
     hw: u32,
     dm: u32,
-    pm: *mut c_void,
+    pm: sift_pg_f2_storage::manifest::fsm::rehome_coalesce::MetadataMove,
     ch: &mut Vec<CMove>,
     seen: &mut HashSet<u64>,
     moved_out: &mut bool,
@@ -361,7 +361,7 @@ unsafe fn relocate_tail_exec(
                     ),
                 ];
                 nx.uncount_payload(r);
-                let _ = sift_fsm_meta_move_set_wrap(pm.cast::<sift_abi::HostRel>().as_ref());
+                pm.restore();
                 let mut ng = 0u64;
                 sift_pg_manifest_new_gen(ix.as_ptr().cast(), 1, &mut ng)?;
                 let rt = &*rt_ptr;

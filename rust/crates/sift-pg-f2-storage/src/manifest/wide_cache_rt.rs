@@ -59,9 +59,8 @@ fn wide_stat_add(idx: usize, delta: u64) {
     });
     #[cfg(feature = "testing")]
     {
-        let ws = super::core_f2_dsm_rt::wide_shm_slot();
-        if !ws.is_null() {
-            unsafe { (*ws).v[idx].fetch_add(delta, Ordering::Relaxed) };
+        if let Some(ws) = super::core_f2_dsm_rt::wide_shm_slot() {
+            ws.v[idx].fetch_add(delta, Ordering::Relaxed);
         }
     }
 }
@@ -73,34 +72,27 @@ pub extern "C" fn sift_ios_wide_note_stream() {
 pub extern "C" fn sift_ios_wide_note_disk(bytes: u64) {
     wide_stat_add(1, bytes);
 }
-unsafe fn load_slice(
+fn load_slice(
     key: &CSiftBlockCacheKey,
     slice_off: u32,
-    slice_len: u32,
-    dst: *mut u8,
-    raw: *mut u8,
-    loader: *const c_void,
-    loader_arg: *mut c_void,
+    dst: &mut [core::mem::MaybeUninit<u8>],
+    raw: &mut [core::mem::MaybeUninit<u8>],
+    load: impl FnOnce(&mut [core::mem::MaybeUninit<u8>]) -> Result<u32, SiftError>,
 ) -> Result<u32, SiftError> {
-    unsafe {
-        type BlockLoadFn = unsafe extern "C" fn(*mut c_void, *mut u8, u32) -> u32;
-        let got = {
-            let f: BlockLoadFn = *(&raw const loader).cast();
-            sift_pg_base::pg::pg_try_call(|| f(loader_arg, raw, SIFT_WIDE_BLOCK_SIZE as u32))?
-        };
-        wide_stat_add(5, 1);
-        if got == 0 {
-            return Ok(0);
-        }
-        if u64::from(slice_off) + u64::from(slice_len) > u64::from(got) {
-            return Err(SiftError::invariant(format!(
-                "sift: wide stream {} block {} returned {got} bytes, need [{slice_off}, +{slice_len})",
-                key.stream_id, key.block_idx
-            )));
-        }
-        sift_pg_base::guard::copy_opt(raw.add(slice_off as usize), dst, slice_len as usize);
-        Ok(got)
+    let slice_len = dst.len() as u32;
+    let got = load(raw)?;
+    wide_stat_add(5, 1);
+    if got == 0 {
+        return Ok(0);
     }
+    if u64::from(slice_off) + u64::from(slice_len) > u64::from(got) {
+        return Err(SiftError::invariant(format!(
+            "sift: wide stream {} block {} returned {got} bytes, need [{slice_off}, +{slice_len})",
+            key.stream_id, key.block_idx
+        )));
+    }
+    dst.copy_from_slice(&raw[slice_off as usize..][..dst.len()]);
+    Ok(got)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ios_wide_read_block(
@@ -151,7 +143,15 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
         let raw = sift_pg_base::pg::pg_try_call(|| {
             sift_pg_base::pg::externs::MemoryContextAllocExtended(alloc_cx, SIFT_WIDE_BLOCK_SIZE, 0)
         })?;
-        let load_res = load_slice(key, slice_off, slice_len, dst, raw, loader, loader_arg);
+        type BlockLoadFn = unsafe extern "C" fn(*mut c_void, *mut u8, u32) -> u32;
+        let f: BlockLoadFn = *(&raw const loader).cast();
+        let load_res = load_slice(
+            key,
+            slice_off,
+            sift_pg_base::guard::opt_slice_mut(dst.cast(), slice_len as usize),
+            sift_pg_base::guard::opt_slice_mut(raw.cast(), SIFT_WIDE_BLOCK_SIZE),
+            |buf| sift_pg_base::pg::pg_try_call(|| f(loader_arg, buf.as_mut_ptr().cast(), buf.len() as u32)),
+        );
         if try_cache {
             match load_res {
                 Ok(0) => {
@@ -182,18 +182,15 @@ pub unsafe extern "C" fn sift_ios_wide_read_block(
 pub fn sift_ios_wide_stats() -> CSiftWideIoStats {
     #[cfg(feature = "testing")]
     {
-        let ws = super::core_f2_dsm_rt::wide_shm_slot();
-        if !ws.is_null() {
+        if let Some(ws) = super::core_f2_dsm_rt::wide_shm_slot() {
             WIDE_IO_STATS.with(|c| {
                 let mut s = c.borrow_mut();
-                unsafe {
-                    s.blocks_read = (*ws).v[0].load(Ordering::Relaxed);
-                    s.disk_bytes_read = (*ws).v[1].load(Ordering::Relaxed);
-                    s.raw_bytes_served = (*ws).v[2].load(Ordering::Relaxed);
-                    s.streams_opened = (*ws).v[3].load(Ordering::Relaxed);
-                    s.cache_hits = (*ws).v[4].load(Ordering::Relaxed);
-                    s.cache_misses = (*ws).v[5].load(Ordering::Relaxed);
-                }
+                s.blocks_read = ws.v[0].load(Ordering::Relaxed);
+                s.disk_bytes_read = ws.v[1].load(Ordering::Relaxed);
+                s.raw_bytes_served = ws.v[2].load(Ordering::Relaxed);
+                s.streams_opened = ws.v[3].load(Ordering::Relaxed);
+                s.cache_hits = ws.v[4].load(Ordering::Relaxed);
+                s.cache_misses = ws.v[5].load(Ordering::Relaxed);
             });
         }
     }
@@ -203,10 +200,9 @@ pub fn sift_ios_wide_stats_reset() {
     WIDE_IO_STATS.with(|c| *c.borrow_mut() = CSiftWideIoStats::default());
     #[cfg(feature = "testing")]
     {
-        let ws = super::core_f2_dsm_rt::wide_shm_slot();
-        if !ws.is_null() {
+        if let Some(ws) = super::core_f2_dsm_rt::wide_shm_slot() {
             for j in 0..6 {
-                unsafe { (*ws).v[j].store(0, Ordering::Relaxed) };
+                ws.v[j].store(0, Ordering::Relaxed);
             }
         }
     }

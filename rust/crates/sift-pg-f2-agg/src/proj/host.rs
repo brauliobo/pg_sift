@@ -389,7 +389,7 @@ pub unsafe fn sift_r3_pg_host_dv_dead(
         if dead.is_empty() {
             return Ok(ptr::null_mut());
         }
-        Ok(sift_r3_pdel_idx_build(&dead)?.cast())
+        Ok(core::ptr::from_mut(sift_r3_pdel_idx_build(&dead)?.leak()).cast())
     }
 }
 #[repr(C)]

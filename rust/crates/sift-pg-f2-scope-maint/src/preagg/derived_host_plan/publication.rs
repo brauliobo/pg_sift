@@ -145,10 +145,7 @@ pub(crate) unsafe fn sift_host_derived_plan_hydrate(
 #[inline]
 pub(crate) unsafe fn sift_host_derived_scope_snapshot_end(build: &SiftDerivedBuild<'_>) {
     unsafe {
-        let m = build.mem.as_ptr();
-        if !m.is_null() {
-            sift_mem_end(m);
-        }
+        build.mem.finish();
     }
 }
 #[inline]

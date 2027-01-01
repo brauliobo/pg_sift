@@ -22,7 +22,7 @@ pub(super) fn reindex(dels: &mut StagedDeletes) -> Result<(), SiftError> {
 }
 
 pub unsafe fn sift_stage_find_delete(rel: &HostRel, tid: u64) -> Option<StagedDelete> {
-    unsafe { sift_stage_peek(rel).as_ref() }?.dels.find(tid).copied()
+    unsafe { sift_stage_peek(rel) }?.dels.find(tid).copied()
 }
 
 pub unsafe fn sift_r3_stage_del_stream(

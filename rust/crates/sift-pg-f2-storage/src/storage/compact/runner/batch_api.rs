@@ -1,6 +1,6 @@
 pub(crate) use crate::c::sift_host_pin_heap;
 use crate::f2::storage::abi::base::{
-    pg_alloc, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_repalloc_huge,
+    sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset, sift_f2d_repalloc_huge,
 };
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
@@ -37,6 +37,8 @@ use sift_abi::HostRel;
 use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_pg_base::abi::engine::CMemTracker;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::pg::{LockMode, PartLock, xact};
 #[inline]
 pub unsafe fn sift_derived_list_view_end(view: &mut crate::storage::lookup::route::CDerivedListBuildView) {
@@ -73,10 +75,13 @@ unsafe fn batch_push_xform(br: &mut CSiftCompactBatch, dr: CSiftTransformDraft) 
         if br.nxforms == br.xforms_cap {
             br.xforms_cap = (br.xforms_cap * 2).max(8);
             let bytes = (br.xforms_cap as usize) * size_of::<CSiftTransformDraft>();
-            br.xforms = if br.xforms.is_null() {
-                pg_alloc(None, bytes, true).cast()
-            } else {
-                sift_f2d_repalloc_huge(br.xforms.cast(), bytes).unwrap_or(ptr::null_mut()).cast()
+            br.xforms = match sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(
+                br.xforms.cast(),
+                br.nxforms as usize * size_of::<CSiftTransformDraft>(),
+            )) {
+                None => callback_result(alloc_typed::<u8>(bytes, true)).cast(),
+                Some(previous) => sift_f2d_repalloc_huge(previous, bytes)
+                    .map_or_else(|e| crate::storage::common::raise_sift_err(e), |buf| buf.into_raw().cast()),
             };
         }
         *br.xforms.add(br.nxforms as usize) = dr;

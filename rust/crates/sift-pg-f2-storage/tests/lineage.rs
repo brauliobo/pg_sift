@@ -20,8 +20,8 @@ fn lineage_borrows_fold_data_and_distinguishes_unknown_columns() {
 fn empty_lineage_has_no_allocations() {
     let mut log = CSiftLineageLog::default();
     assert!(log.events().is_empty());
-    let (events, raw) = log.take();
-    assert!(events.is_null() && raw.is_null());
+    log.clear();
+    assert!(log.events().is_empty());
 }
 
 #[test]
@@ -44,4 +44,9 @@ fn legacy_lists_consume_only_complete_aligned_records() {
     assert_eq!(lists.gran_map.len(), 1);
     assert_eq!(lists.folded.len(), 1);
     assert_eq!(bytes.len(), 8);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_free(_: *mut u8) {
+    std::process::abort();
 }

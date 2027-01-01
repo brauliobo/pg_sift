@@ -181,11 +181,13 @@ impl CScopeSlot {
                 return Ok(entries.as_ref());
             }
             let part = self.open_part(p)?;
-            let view =
-                PartViewRef::from_ptr(part.as_ptr()).ok_or_else(|| SiftError::invariant("The part is not open."))?;
+            let view = sift_pg_col::host::types::OpenPart::borrow(part.as_ptr())
+                .ok()
+                .map(PartViewRef::from)
+                .ok_or_else(|| SiftError::invariant("The part is not open."))?;
             let entries = if let Some(section) = view.section(SEC_VARIANT_EXC) {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(p.cx);
-                let bytes = &*section.read(p.relation())?.into_raw();
+                let bytes = section.read(p.relation())?.leak();
                 // SAFETY: the context owns the allocation and each field is an unsigned integer.
                 let (prefix, records, suffix) = bytes.align_to::<CVariantExcSummary>();
                 if !prefix.is_empty() || !suffix.is_empty() {
@@ -226,7 +228,7 @@ impl CScopeSlot {
 unsafe fn read_headers(p: &CScopeParts, s: &CScopeSlot, g: u32, hdrlen: u32) {
     unsafe {
         let dir = super::slot_meta_rt::granule_window(p, s, g);
-        let part = PartViewRef::from_ptr(s.part.get());
+        let part = sift_pg_col::host::types::OpenPart::borrow(s.part.get()).ok().map(PartViewRef::from);
         let gs = sift_pg_w5a_part_section(&*s.part.get(), SEC_GRANULES);
         let end = (s.first.get() + s.count.get()).min(s.phys_first + s.ng);
         let room = sift_pg_w5a_batch_room(p.batch_mem, SLOT_BATCH_MAX_BYTES);
@@ -293,7 +295,11 @@ pub(crate) unsafe fn sift_f2s_build_view(
         crate::pg_try_fn(p.relation().as_ptr(), || {
             let head = opt_slice(rec.cast::<u8>(), 8);
             let desc = &*(&raw const gd).cast();
-            if !PartViewRef::from_ptr(s.part.get()).is_some_and(|part| granule_head_ok(part, head, desc)) {
+            if !sift_pg_col::host::types::OpenPart::borrow(s.part.get())
+                .ok()
+                .map(PartViewRef::from)
+                .is_some_and(|part| granule_head_ok(part, head, desc))
+            {
                 return sift_pg_w5a_corrupt(
                     p.relation().as_ptr(),
                     c"Granule of the scope base does not start with its header.".as_ptr(),

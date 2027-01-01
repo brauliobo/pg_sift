@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{pg_alloc, pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete};
+use crate::f2::storage::abi::base::{pg_free, sift_f2d_current_mcxt, sift_f2d_mcxt_delete};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftPartitionEntry};
 use crate::f2::storage::compact::vac_orch::cur_from_c;
 use crate::f2::storage::part::prune::sift_f2_store_cut;
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn sift_f2_maint_step(rel: *mut HostRel, claim: *const CMa
                     sift_col_meta_note_ok(sift_pg_base::pg::held(rel), out.job_kind, start, is_flush);
                 }
             })?;
-            let _ = pg_alloc;
+
             let _ = sift_manifest_read_range;
             Ok(out.step)
         })

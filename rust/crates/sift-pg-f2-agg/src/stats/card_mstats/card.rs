@@ -294,8 +294,14 @@ pub(super) unsafe fn choose_parts(
                     };
                 let (len, blob) = read_section(p.part, SEC_COL_STATS)?;
                 let (mlen, mblob) = read_section(p.part, SEC_MERGEABLE_STATS)?;
-                p.has_cs = !blob.is_null()
-                    && sift_col_stats_open(blob, len, ncols as u16, p.ng, ptr::addr_of_mut!(p.cs)).is_null();
+                p.has_cs = if let Ok(cs) =
+                    sift_col_stats_open(sift_pg_base::guard::opt_slice(blob.cast(), len as usize), ncols as u16, p.ng)
+                {
+                    p.cs = cs;
+                    true
+                } else {
+                    false
+                };
                 p.has_ms = !mblob.is_null()
                     && sift_mstats_open(mblob, mlen, ncols as u16, p.ng, ptr::addr_of_mut!(p.ms)).is_null();
                 let (elen, exc) = read_section(p.part, SEC_VARIANT_EXC)?;

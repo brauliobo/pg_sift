@@ -10,13 +10,13 @@ use super::exec_read::read_granule_exec;
 use crate::f2::consts::{SIFT_PREAGG_DEAD_MAX, SIFT_PREAGG_DEAD_PCT};
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::common::{FIRST_LOW_INVALID_HEAP_ATTNUM, MemoryContextReset, bms_add_member, bms_is_member};
-use crate::host::{
-    host_alloc_bytes, sift_derived_list_add, sift_derived_list_skip_granule, sift_dv_granule, sift_f2_store_attr_leaves,
-};
+use crate::host::{sift_derived_list_add, sift_derived_list_skip_granule, sift_dv_granule, sift_f2_store_attr_leaves};
 use crate::shared::{CPreaggBuild, SiftDerivedListBuild};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
+
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_f2_preagg::delta_exec::{dv_granule_newly_dead, physical_columns};
@@ -50,7 +50,7 @@ pub(crate) unsafe fn sift_preagg_physical_columns(input: *const c_void, want: *c
         let part_ncols = if !inp.part.is_null() { c_int::from((*inp.part).hdr().ncols) } else { 0 };
         let remap = (!inp.remap.is_null() && !(*inp.remap).phys.is_null())
             .then(|| opt_slice((*inp.remap).phys, store_ncols.max(0) as usize));
-        let phys_want = host_alloc_bytes(part_ncols.max(1) as usize, true).cast::<bool>();
+        let phys_want = callback_result(alloc_typed::<bool>(part_ncols.max(1) as usize, true));
         let phys = opt_slice_mut(phys_want, part_ncols.max(0) as usize);
         for c in physical_columns(opt_slice(want, store_ncols.max(0) as usize), remap) {
             if let Some(slot) = phys.get_mut(c) {
@@ -113,7 +113,7 @@ pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
     nrows: u16,
 ) -> Option<([u16; SIFT_PREAGG_DEAD_MAX], usize)> {
     let dead_rows = |dv: *const c_void, slot: u32| unsafe {
-        let granule = if dv.is_null() { None } else { sift_dv_granule(&*dv.cast(), slot).as_ref() };
+        let granule = if dv.is_null() { None } else { sift_dv_granule(&*dv.cast(), slot) };
         granule.map_or(&[][..], |dg| opt_slice(dg.rows as *const u16, dg.ndead.max(0) as usize))
     };
     let (prior, cur) = (dead_rows(prior_dv, prior_slot), dead_rows(cur_dv, g));
@@ -189,7 +189,7 @@ pub(crate) unsafe fn sift_preagg_add_granule(
 ) -> Result<bool, SiftError> {
     unsafe {
         let store_ncols = (*(*input.base).store).spec.ncols;
-        let cols = host_alloc_bytes((store_ncols.max(1) as usize) * size_of::<SiftColIn>(), false).cast::<SiftColIn>();
+        let cols = alloc_typed::<SiftColIn>(store_ncols.max(1) as usize, false)?;
         let mut selected = ptr::null();
         let mut nrows = c_int::from(gd.nrows);
         let (pred_want, pred_stored) = columns.predicate.unwrap_or((ptr::null(), ptr::null()));

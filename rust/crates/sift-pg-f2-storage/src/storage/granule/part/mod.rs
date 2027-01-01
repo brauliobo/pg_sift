@@ -82,10 +82,6 @@ const _: () = assert!(core::mem::size_of::<CTimeStride>() == 16);
 const _: () = assert!(core::mem::size_of::<CChunkFrameHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CVersV2Hdr>() == 16);
 #[inline]
-pub fn part_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { &*p }.hdr().flags
-}
-#[inline]
 pub(crate) fn part_ncols(p: &sift_pg_col::host::types::CSiftPart) -> u16 {
     p.hdr().ncols
 }

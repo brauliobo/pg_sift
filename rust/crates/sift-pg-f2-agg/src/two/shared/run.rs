@@ -104,7 +104,7 @@ pub(super) unsafe fn probe_one(ctx: &mut CTwoPreaggCtx, o: &GranuleOffer<'_>, no
         };
         let res = if ctx.stored.is_null()
             && (desc.ext_flags & SIFT_PART_EXT_PREAGG) == 0
-            && sift_part_section(o.part(), TWO_SEC_DERIVED_LIST).is_null()
+            && sift_part_section(o.record().part, TWO_SEC_DERIVED_LIST).is_null()
         {
             if no_emb {
                 ctx.permanent_no_cube = true;
@@ -141,7 +141,7 @@ pub(super) unsafe fn two_preagg_pull(
             }
             probe_first_granule(&*vet_heap.cast(), &*host.cast(), snap, |o| {
                 let Some(desc) = o.desc() else { return Ok(()) };
-                probe_one(ctx, o, desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.rel()))
+                probe_one(ctx, o, desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg(o.record().rel))
             })?;
             if ctx.permanent_no_cube {
                 if ctx.gran_data_rejected {
@@ -306,20 +306,20 @@ pub(super) unsafe fn cov_add(
         if cov.nentries == cov.cap {
             let ncap = (cov.cap * 2).max(16);
             let bytes = (ncap as usize) * size_of::<CSiftTwoGranCov>();
-            cov.entries = call_eb(|eb| {
-                if !cov.entries.is_null() {
-                    sift_pg_f2_storage::storage::leaf::pg_repalloc(cov.entries.cast::<c_void>(), bytes, eb)
-                } else {
-                    sift_f2pg_two_mcxt_alloc(None, bytes, 0, false, Some(eb))
-                }
-            })?
+            cov.entries = if cov.entries.is_null() {
+                sift_f2pg_two_mcxt_alloc(None, bytes, 0, false)?.into_raw().cast()
+            } else {
+                call_eb(|eb| sift_pg_f2_storage::storage::leaf::pg_repalloc(cov.entries.cast::<c_void>(), bytes, eb))?
+            }
             .cast::<CSiftTwoGranCov>();
             cov.cap = ncap;
         }
         if cov.ht.is_null() || ((cov.nentries + 1) as u32) * 2 > cov.hmask + 1 {
             let hcap = cov_ht_next_cap(cov.nentries.max(0) as usize);
-            let ht =
-                call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, hcap * size_of::<u32>(), 0, true, Some(eb)))?.cast::<u32>();
+            let ht = sift_f2pg_two_mcxt_alloc(None, hcap * size_of::<u32>(), 0, true)?
+                .into_raw()
+                .cast::<core::ffi::c_void>()
+                .cast::<u32>();
             let ne = cov.nentries.max(0) as usize;
             let pairs: Vec<_> = opt_slice(cov.entries, ne).iter().map(|ent| (ent.part_gen, ent.granule)).collect();
             cov_rehash(&pairs, opt_slice_mut(ht, hcap));
@@ -348,10 +348,14 @@ pub(super) unsafe fn cov_add(
         {
             let nm = mpr.nmonths as usize;
             e.nmonths = nm as u32;
-            e.day_lo =
-                call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, nm * size_of::<i32>(), 0, false, Some(eb)))?.cast::<i32>();
-            e.day_hi =
-                call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, nm * size_of::<i32>(), 0, false, Some(eb)))?.cast::<i32>();
+            e.day_lo = sift_f2pg_two_mcxt_alloc(None, nm * size_of::<i32>(), 0, false)?
+                .into_raw()
+                .cast::<core::ffi::c_void>()
+                .cast::<i32>();
+            e.day_hi = sift_f2pg_two_mcxt_alloc(None, nm * size_of::<i32>(), 0, false)?
+                .into_raw()
+                .cast::<core::ffi::c_void>()
+                .cast::<i32>();
             months_to_day_bounds(opt_slice(mpr.months, nm), opt_slice_mut(e.day_lo, nm), opt_slice_mut(e.day_hi, nm));
             if cov.date_leaf < 0 {
                 cov.date_leaf = mpr.date_leaf;

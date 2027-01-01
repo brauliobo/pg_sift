@@ -3,8 +3,7 @@ use core::{
     cell::{Cell, RefCell, UnsafeCell},
     fmt,
     marker::PhantomData,
-    ops::{Deref, DerefMut},
-    ptr::{self, NonNull},
+    ops::Deref,
 };
 use sift_f2_cube::{list_cube::SlcRangeSource, section::outside};
 use sift_host::SiftError;
@@ -86,21 +85,16 @@ impl<T: SectionRead> SectionSource for RefCell<T> {
     }
 }
 
-/// A reader that its owner also uses through a pointer.
 #[repr(transparent)]
 struct SharedReader<T>(UnsafeCell<T>);
-
 impl<T: SectionRead + 'static> SectionSource for SharedReader<T> {
     fn read_at(&self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        // SAFETY: `Section::shared` got a pointer that nobody else uses during a read.
         unsafe { &mut *self.0.get() }.read_at(off, dst)
     }
-
     fn shared(&self) -> Option<&dyn Any> {
         Some(self)
     }
 }
-
 /// A byte range of a scope object, in memory or behind a host reader. C layout of `SiftScopeSection`.
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -149,14 +143,17 @@ impl<'a> Section<'a> {
     ///
     /// # Safety
     /// `reader` must stay valid during `'a`, and nothing else may use it during a read of the section.
-    pub unsafe fn shared<T: SectionRead + 'static>(reader: *mut T, len: u64) -> Self {
-        // SAFETY: `SharedReader` is transparent over `T`, and the caller keeps `reader` valid.
-        Self { len, source: Some(unsafe { &*reader.cast::<SharedReader<T>>() }), ..Self::EMPTY }
+    pub unsafe fn shared<T: SectionRead + 'static>(reader: &mut T, len: u64) -> Self {
+        unsafe { Self::shared_cell(&*core::ptr::from_mut(reader).cast::<UnsafeCell<T>>(), len) }
+    }
+
+    pub unsafe fn shared_cell<T: SectionRead + 'static>(reader: &'a UnsafeCell<T>, len: u64) -> Self {
+        Self { len, source: Some(unsafe { &*core::ptr::from_ref(reader).cast::<SharedReader<T>>() }), ..Self::EMPTY }
     }
 
     /// The reader given to `shared`, when it is a `T`.
-    pub fn reader<T: 'static>(&self) -> Option<*mut T> {
-        self.source?.shared()?.downcast_ref::<SharedReader<T>>().map(|shared| shared.0.get())
+    pub fn reader<T: 'static>(&self) -> Option<&'a UnsafeCell<T>> {
+        self.source?.shared()?.downcast_ref::<SharedReader<T>>().map(|shared| &shared.0)
     }
 
     fn source_addr(&self) -> usize {
@@ -309,12 +306,12 @@ pub enum SectionBytes<'a> {
     Copied(HostBytes, PhantomData<&'a [u8]>),
 }
 
-impl SectionBytes<'_> {
+impl<'a> SectionBytes<'a> {
     /// The address of the bytes. A copy stays in the memory context that was current when it was made.
-    pub fn into_raw(self) -> *const [u8] {
+    pub unsafe fn leak(self) -> &'a [u8] {
         match self {
             Self::Mapped(bytes) => bytes,
-            Self::Copied(copy, _) => copy.into_raw(),
+            Self::Copied(copy, _) => unsafe { copy.leak() },
         }
     }
 }
@@ -331,52 +328,7 @@ impl Deref for SectionBytes<'_> {
     }
 }
 
-/// An owned allocation of the memory context that was current when it was made.
-#[derive(Debug)]
-pub struct HostBytes {
-    ptr: NonNull<u8>,
-    len: usize,
-}
-
-impl HostBytes {
-    pub fn zeroed(len: usize) -> Result<Self, SiftError> {
-        let ptr = NonNull::new(sift_pg_base::pg::mcxt::pg_alloc_cur(len, true)?)
-            .ok_or_else(|| SiftError::invariant("null host allocation"))?;
-        Ok(Self { ptr, len })
-    }
-
-    /// Leaves the allocation to its memory context. An empty section still owns the one-byte `palloc`.
-    pub fn into_raw(self) -> *mut [u8] {
-        let this = core::mem::ManuallyDrop::new(self);
-        ptr::slice_from_raw_parts_mut(this.ptr.as_ptr(), this.len)
-    }
-}
-
-impl Deref for HostBytes {
-    type Target = [u8];
-
-    #[inline]
-    fn deref(&self) -> &[u8] {
-        // SAFETY: `zeroed` initialized `len` bytes that this owner keeps until it drops.
-        unsafe { sift_pg_base::guard::opt_slice(self.ptr.as_ptr(), self.len) }
-    }
-}
-
-impl DerefMut for HostBytes {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut [u8] {
-        // SAFETY: as in `deref`, and `self` is exclusive.
-        unsafe { sift_pg_base::guard::opt_slice_mut(self.ptr.as_ptr(), self.len) }
-    }
-}
-
-impl Drop for HostBytes {
-    fn drop(&mut self) {
-        // SAFETY: this is the only owner of the allocation.
-        unsafe { sift_pg_base::c::sift_host_free(self.ptr.as_ptr()) };
-    }
-}
-
+use super::HostBytes;
 /// A `SiftScopeSection` field of a C record. A lazy section replaces itself on its first read, so the field is a `Cell`.
 #[repr(transparent)]
 #[derive(Debug, Default)]

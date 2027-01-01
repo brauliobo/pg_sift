@@ -1,7 +1,8 @@
 use crate::f2::preagg::common::host_alloc_array;
 use crate::f2::preagg::pdl::lookup::{sift_derived_cache_prefetch_fks, sift_host_lookup_seg_corrupt};
 use crate::f2::preagg::pdl::preagg::sift_f2c_current_mem_ctx;
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::zero::FromZeros;
 #[inline]
 unsafe fn sift_derived_cache_probe(
@@ -25,9 +26,7 @@ use crate::f2::preagg::lookup::orch::{
 };
 use crate::guard::opt_slice;
 use crate::host::sift_mem_allocset_create;
-use crate::host::{
-    host_alloc_bytes, open_embedded, sift_lookup_raw_open, sift_part_section, sift_rs_derived_list_validate_hdr,
-};
+use crate::host::{open_embedded, sift_lookup_raw_open, sift_part_section, validate_list_header};
 use crate::host::{sift_part_read_section_bytes, sift_part_section_length, sift_part_view_section};
 use crate::shared::{
     CDerivedListBuildView, CDerivedListHdr, CLookupRawCubePart, CSecDirEntry, CSiftPart, copy_hdr_and_dicts,
@@ -128,7 +127,7 @@ unsafe fn new_list(
     unsafe {
         let cx = sift_mem_allocset_create(sift_f2c_current_mem_ctx(), cx_name.as_ptr());
         let mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.cast());
-        let mut list = SiftDerivedListPart::new(cx.cast(), rel, part, hdr);
+        let mut list = SiftDerivedListPart::new(cx.cast::<sift_abi::HostMemCtx>().as_ref(), rel, Some(part), hdr);
         list.has_raw_cube = !sift_part_section(part, SEC_LOOKUP_RAW_CUBE).is_null();
         let place = host_alloc_array::<SiftDerivedListPart>(1, false);
         place.write(list);
@@ -164,7 +163,13 @@ unsafe fn decode_prefix(
             }
         };
 
-        copy_hdr_and_dicts(section, h, &dicts, usize::from(n_out), |d| (d.n, d.off_pos, d.bytes_pos), dict);
+        h.cast::<CDerivedListHdr>().write(copy_hdr_and_dicts::<CDerivedListHdr, _>(
+            bytes,
+            &dicts,
+            usize::from(n_out),
+            |d| (d.n, d.off_pos, d.bytes_pos),
+            sift_pg_base::guard::opt_slice_mut(dict.cast(), usize::from(n_out)),
+        ));
 
         ptr::null()
     }
@@ -199,8 +204,7 @@ unsafe fn read_deps_section(list: &SiftDerivedListPart, check_all: bool) {
             list.set_section(None);
             return;
         }
-        let len = sift_part_section_length(&*list.source, &*list.part, (*sec).tag);
-        let bytes = opt_slice(sift_part_view_section(&*list.source, list.part, sec).cast::<u8>(), len as usize);
+        let bytes = sift_part_view_section(&*list.source, &*list.part, SEC_LOOKUP_DEPS);
         let open = if check_all { check_deps_section } else { open_deps_section };
         match open(bytes, (*list.part).hdr().ngranules, list.lookup_spec()) {
             Ok(section) => list.set_section(Some(section)),
@@ -221,7 +225,7 @@ unsafe fn derived_list_open_impl(
         }
         let (hdr, len) = read_dl_hdr_checked(rel, part, sec, false);
         let (dlp, old) = new_list(rel, part, hdr, c"sift derived list");
-        let data = host_alloc_bytes(hdr.preagg_off as usize, false);
+        let data = callback_result(alloc_typed::<u8>(hdr.preagg_off as usize, false));
         sift_pg_base::guard::copy_opt((&raw const hdr).cast::<u8>(), data, size_of::<CDerivedListHdr>());
         let rem = u64::from(hdr.preagg_off) - (size_of::<CDerivedListHdr>() as u64);
         sift_part_read_section_bytes(
@@ -252,7 +256,7 @@ unsafe fn derived_list_open_impl(
         let dh = &dlp_ref.hdr;
         if dh.where_str_len != 0 {
             let wlen = dh.where_str_len as usize;
-            let wbuf = host_alloc_bytes(wlen + 1, false);
+            let wbuf = callback_result(alloc_typed::<u8>(wlen + 1, false));
             sift_pg_base::guard::copy_opt(data.add(dh.where_str_off as usize), wbuf, wlen);
             wbuf.add(wlen).write(0);
             dlp_ref.where_str = wbuf.cast();
@@ -271,7 +275,7 @@ unsafe fn derived_list_open_impl(
         let pa_len = u64::from(dh.preagg_len);
         let n_out = c_int::from(dh.n_out);
         (*dlp).preagg = crate::pg_result_val(Some(rel), || {
-            open_embedded(&*rel.as_ptr(), part, SEC_DERIVED_LIST, pa_off, pa_len, n_out)
+            open_embedded(rel, &*part, SEC_DERIVED_LIST, pa_off, pa_len, n_out).map(ptr::from_mut)
         })
         .cast();
         drop(old);
@@ -299,9 +303,8 @@ pub unsafe fn sift_derived_list_open_plan(
             return ptr::null_mut();
         }
         let (hdr, len) = read_dl_hdr_checked(&*rel, &*part, sec, true);
-        let mut rc: c_int = 0;
         let ncols = i32::from(part_ref.hdr().ncols);
-        pg_global::result(|| sift_rs_derived_list_validate_hdr(&hdr, len, ncols, &mut rc));
+        let rc = validate_list_header(&hdr, len, ncols);
         if rc == 1 || rc == 2 {
             let msg = if rc == 1 {
                 c"the derived list header has invalid fields".as_ptr()
@@ -326,7 +329,7 @@ pub unsafe fn sift_derived_list_open_plan(
                 );
             }
             let wlen = hdr.where_str_len as usize;
-            let wbuf = host_alloc_bytes(wlen + 1, false);
+            let wbuf = callback_result(alloc_typed::<u8>(wlen + 1, false));
             sift_part_read_section_bytes(
                 rel,
                 part,
@@ -369,7 +372,7 @@ unsafe fn load_deps(list: &SiftDerivedListPart) {
             let Some(len) = end.checked_sub(start) else {
                 list_corrupt(list, c"The derived list has invalid granule dependencies.", None)
             };
-            let tail = host_alloc_bytes(len as usize, false);
+            let tail = callback_result(alloc_typed::<u8>(len as usize, false));
             if len != 0 {
                 let sec = sift_part_section(list.part, SEC_DERIVED_LIST);
                 sift_part_read_section_bytes(list.source, list.part, sec, start, len, tail.cast());
@@ -385,10 +388,10 @@ pub unsafe fn sift_derived_list_raw_cube(dlp: *const SiftDerivedListPart) -> *mu
         *list.raw_cube.get_or_init(|| {
             sift_lookup_raw_open(
                 &*list.source,
-                list.part,
+                &*list.part,
                 <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(list.cx.cast()),
             )
-            .cast()
+            .map_or(ptr::null_mut(), ptr::from_mut)
         })
     }
 }

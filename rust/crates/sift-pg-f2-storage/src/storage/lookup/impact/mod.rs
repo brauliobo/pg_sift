@@ -20,6 +20,7 @@ use sift_f2_derived::lookup::{SIFT_LOOKUP_IMPACT_FULL, SIFT_LOOKUP_IMPACT_UNUSED
 use sift_f2_derived::record::{SIFT_DERIVED_PART_ID, apply_conn_stamp_cert, is_synthetic_gen};
 use sift_f2_part::lookup::cache::{PlanPayloadCache, PlanPayloadEntry};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::{PgRef, PgRefOpt};
 use sift_pg_base::pg::frame::global as pg_global;
 
 /// C-ABI mirror of `SiftLookupPartImpact` (`src/col/f2/journal.h`, 20 bytes).
@@ -140,7 +141,7 @@ unsafe fn verify_first_payload_identity(
             let ok = if !dlp.is_null() {
                 let dh = &(*dlp).hdr;
                 let vh = view.header();
-                (crate::host::bindings().preagg.sift_derived_list_matches_view)(dlp, view.as_ptr())
+                (crate::host::bindings().preagg.sift_derived_list_matches_view)(dlp, view.handle.as_ptr())
                     && dh.entity_rel_loc == vh.entity_rel_loc
                     && dh.entity_jrnl_loc == vh.entity_jrnl_loc
                     && dh.lookup_rel_loc == vh.lookup_rel_loc
@@ -172,7 +173,7 @@ pub unsafe fn sift_lookup_plan_ctx_init(
     unsafe {
         *lctx = Default::default();
         lctx.budget = budget.map_or(ptr::null(), ptr::from_ref);
-        if view.snapshot().is_null() {
+        if view.snapshot().is_none() {
             return Ok(());
         }
         if !ledger.lookup_certified {
@@ -184,7 +185,7 @@ pub unsafe fn sift_lookup_plan_ctx_init(
             && (crate::host::bindings().preagg.sift_derived_list_stamps_current)(
                 verdict.cast(),
                 &synth,
-                view.snapshot(),
+                view.snapshot().as_ptr(),
             )
             && verify_first_payload_identity(index, ledger, view, budget)
         {
@@ -196,7 +197,7 @@ pub unsafe fn sift_lookup_plan_ctx_init(
             let mut fk: c_int = -1;
             let dirty_ptr = (crate::host::bindings().preagg.sift_host_lookup_spec_dirty_view)(
                 spec.cast(),
-                view.as_ptr(),
+                view.handle.as_ptr(),
                 &synth.hdr,
                 &mut fk,
                 cx.as_ptr(),
@@ -215,8 +216,8 @@ pub unsafe fn sift_lookup_plan_ctx_init(
 }
 
 unsafe fn base_part_pruned(
-    base: *const u8,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    base: &crate::host::CDerivedBase,
+    spec: Option<PgRef<'_, sift_abi::handles::SiftAggSpec>>,
     source: &SiftDerivedSourcePart,
     ledger: &SiftDerivedLedger,
     view: LookupView<'_>,
@@ -226,7 +227,7 @@ unsafe fn base_part_pruned(
 ) -> bool {
     *any_journal_moved = false;
     unsafe {
-        if base.is_null() || !ledger.lookup_certified || view.snapshot().is_null() || view.cache_failed() {
+        if !ledger.lookup_certified || view.snapshot().is_none() || view.cache_failed() {
             return false;
         }
         let pcx = (crate::host::bindings().crt.sift_mem_allocset_create)(
@@ -243,8 +244,8 @@ unsafe fn base_part_pruned(
             hdr.entity_stamp = ledger.certified_lookup[0];
             hdr.lookup_stamp = ledger.certified_lookup[1];
             (crate::host::bindings().preagg.sift_host_lookup_spec_dirty_view)(
-                spec.cast(),
-                view.as_ptr(),
+                spec.as_ptr(),
+                view.handle.as_ptr(),
                 &hdr,
                 &mut fk,
                 pcx.cast(),
@@ -259,7 +260,7 @@ unsafe fn base_part_pruned(
                 } else {
                     charge(budget, BLCKSZ as u64);
                     pruned = (crate::host::bindings().preagg.sift_host_lookup_base_part_pruned)(
-                        base.cast(),
+                        ptr::from_ref(base).cast(),
                         &source.part,
                         source.part_id,
                         fk,
@@ -287,9 +288,9 @@ unsafe fn route_range_pruned(
     ledger: &SiftDerivedLedger,
     rec: &SiftDerivedRecord,
     range: &DerivedPayloadRange,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: Option<PgRef<'_, sift_abi::handles::SiftAggSpec>>,
     view: LookupView<'_>,
-    verdict: *mut c_void,
+    verdict: Option<PgRef<'_, crate::host::SiftJournalVerdict>>,
     stamps_matched: &mut bool,
 ) -> bool {
     *stamps_matched = false;
@@ -301,19 +302,19 @@ unsafe fn route_range_pruned(
         }
         if (rec.link.flags & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_LOOKUP_STAMPS)) != 0 {
             let synth = view.stamped(index, &rec.lookup_stamp);
-            if !verdict.is_null()
+            if let Some(verdict) = verdict
                 && (crate::host::bindings().preagg.sift_derived_list_stamps_current)(
-                    verdict.cast(),
+                    verdict.as_ptr(),
                     &synth,
-                    view.snapshot(),
+                    view.snapshot().as_ptr(),
                 )
             {
                 *stamps_matched = true;
                 return true;
             }
             let dirty = (crate::host::bindings().preagg.sift_host_lookup_spec_dirty_view)(
-                spec.cast(),
-                view.as_ptr(),
+                spec.as_ptr(),
+                view.handle.as_ptr(),
                 &synth.hdr,
                 ptr::null_mut(),
                 (crate::host::bindings().preagg.sift_f2c_current_mem_ctx)(),
@@ -334,20 +335,30 @@ pub unsafe fn sift_lookup_route_record_pruned(
     lctx: &LookupPlan,
     ledger: &SiftDerivedLedger,
     rec: &SiftDerivedRecord,
-    spec: *const sift_abi::handles::SiftAggSpec,
+    spec: Option<PgRef<'_, sift_abi::handles::SiftAggSpec>>,
     view: LookupView<'_>,
     stamps_matched: &mut bool,
 ) -> bool {
     *stamps_matched = false;
     unsafe {
         let range = rec.payload_range();
-        route_range_pruned(index, lctx, ledger, rec, &range, spec, view, ledger.verdict, stamps_matched)
+        route_range_pruned(
+            index,
+            lctx,
+            ledger,
+            rec,
+            &range,
+            spec,
+            view,
+            PgRef::from_raw(ledger.verdict.cast()),
+            stamps_matched,
+        )
     }
 }
 #[derive(Debug)]
 pub struct SiftLookupPlanPartArgs<'a> {
     pub index: &'a sift_abi::HostRel,
-    pub base: *const u8,
+    pub base: &'a crate::host::CDerivedBase,
     pub spec: *const sift_abi::handles::SiftAggSpec,
     pub source: &'a SiftDerivedSourcePart,
     pub ledger: &'a SiftDerivedLedger,
@@ -367,6 +378,8 @@ pub unsafe fn sift_lookup_plan_part(
 ) -> Result<bool, SiftError> {
     (crate::host::bindings().preagg.f2c_phase_visit)(crate::f2::consts::F2C_PV_LOOKUP_PLAN_PART);
     unsafe {
+        let spec = PgRef::from_raw(spec);
+        let verdict = PgRef::from_raw(verdict.cast::<crate::host::SiftJournalVerdict>());
         let pgen = source.part.part_gen;
         let ng_total = source.part.ngranules.max(1);
         let cert_clean = lctx.cert_all_clean;
@@ -375,7 +388,7 @@ pub unsafe fn sift_lookup_plan_part(
         if let Some(damage) = &mut damage {
             *damage.impact = CLookupPartImpact { ngranules: ng_total, ..CLookupPartImpact::default() };
         }
-        if view.snapshot().is_null() {
+        if view.snapshot().is_none() {
             if let Some(damage) = &mut damage {
                 damage.mark(0..ng_total, SIFT_LOOKUP_IMPACT_FULL);
             }
@@ -492,7 +505,8 @@ pub unsafe fn sift_lookup_plan_part(
                 );
             };
             let entry = pc_ref.entry(range.payload_id).or_insert_with(|| {
-                let view_ok = (crate::host::bindings().preagg.sift_derived_list_matches_view)(list, view.as_ptr());
+                let view_ok =
+                    (crate::host::bindings().preagg.sift_derived_list_matches_view)(list, view.handle.as_ptr());
                 PlanPayloadEntry::new((*part).hdr().ngranules, view_ok, hdr_stamp_bytes(&list.hdr))
             });
             {
@@ -507,19 +521,20 @@ pub unsafe fn sift_lookup_plan_part(
             if !entry.view_ok {
                 all_stamps_current = false;
                 damage.mark(whole, SIFT_LOOKUP_IMPACT_FULL);
-            } else if verdict.is_null()
+            } else if verdict.is_none()
                 || !(crate::host::bindings().preagg.sift_derived_list_stamps_current)(
-                    verdict.cast(),
+                    verdict.as_ptr(),
                     list,
-                    view.snapshot(),
+                    view.snapshot().as_ptr(),
                 )
             {
-                let cache = (crate::host::bindings().preagg.sift_host_lookup_spec_cache)(spec.cast(), view.as_ptr());
+                let cache =
+                    (crate::host::bindings().preagg.sift_host_lookup_spec_cache)(spec.as_ptr(), view.handle.as_ptr());
                 all_stamps_current = false;
                 if cache.is_null() {
                     damage.mark(whole, SIFT_LOOKUP_IMPACT_FULL);
                 } else {
-                    plan_payload_range(entry, list, &range, span, cache, budget, note_stats, damage);
+                    plan_payload_range(entry, list, &range, span, &*cache, budget, note_stats, damage);
                 }
             }
             drop(_mcxt);

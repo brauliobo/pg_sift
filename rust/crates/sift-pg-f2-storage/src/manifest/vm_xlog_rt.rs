@@ -66,7 +66,6 @@ struct CSiftXlMfInit {
     pad: [u16; 3],
 }
 const _: () = assert!(size_of::<CSiftXlMfInit>() == 24);
-use crate::f2::manifest::core_f2_wrap::sift_f2_pg_buf_page as buf_page;
 fn page_is_new(page: &[u8; SIFT_RS_BLCKSZ]) -> bool {
     u16::at(page, 14) == 0
 }
@@ -76,12 +75,12 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
     rec: &CSiftXlPartTailSet,
 ) -> Result<(), SiftError> {
     unsafe {
-        let page = buf_page(buf);
+        let mut tail = ManuallyDrop::new(PgBuf::from_raw(buf));
         let loc = &(*rel).locator();
         let needs_wal = (*rel).needs_wal();
-        let pt_cd = page.add(SIFT_PAGE_DATA_OFFSET + 56);
+        let pt_cd = &tail.page()[SIFT_PAGE_DATA_OFFSET + 56..][..32];
         let rec_cd = (&raw const rec.col_delta).cast::<u8>();
-        let cd_ch = rec.is_new != 0 || opt_slice(pt_cd, 32) != opt_slice(rec_cd, 32);
+        let cd_ch = rec.is_new != 0 || pt_cd != opt_slice(rec_cd, 32);
         let appends = (crate::host::bindings().crt.sift_part_append_counter)(loc, rec.part_id).cast::<u64>();
         let cd_app = if cd_ch {
             (crate::host::bindings().crt.sift_part_cd_append_counter)(loc, rec.part_id).cast::<u64>()
@@ -90,13 +89,13 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
         };
         if needs_wal && !sift_vm_rmgr_active() {
             // SAFETY: the caller hands over the locked page, which is released below.
-            let mut tail = ManuallyDrop::new(PgBuf::from_raw(buf));
+
             let mut x = PgXlog::start_keeping(rel, &mut tail)?;
             let page = if rec.is_new != 0 { x.register_kept_new()? } else { x.register_kept()? };
             part_tail_apply(x.page_mut(page), rec);
             x.finish()?;
         } else {
-            part_tail_apply(&mut *page.cast(), rec);
+            part_tail_apply(tail.page_mut()?, rec);
             let flags = 2u32 | if rec.is_new != 0 { 1 } else { 0 };
             sift_cf2_rt_xlog_crit(
                 1,
@@ -122,7 +121,7 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
 pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, image: *const u8) {
     pg_call_res(unsafe { rel.as_ref() }, || unsafe {
         let buf = crate::manifest::rt::io_meta::blk_new_inner(&*rel, blk)?;
-        let page = buf_page(buf);
+        let mut pin = ManuallyDrop::new(PgBuf::from_raw(buf));
         let pd_lower = u16::from_ne_bytes(*image.add(12).cast::<[u8; 2]>()) as usize;
         let used = pd_lower.saturating_sub(SIFT_PAGE_DATA_OFFSET);
         if used > SIFT_PAGE_PAYLOAD {
@@ -131,7 +130,7 @@ pub unsafe extern "C" fn sift_mf_xlog_init_page(rel: *mut HostRel, blk: u32, ima
         }
         let mut rec = CSiftXlMfInit { opaque: [0; 16], used: used as u16, pad: [0; 3] };
         sift_pg_base::guard::copy_opt(image.add(SIFT_PAGE_SPECIAL_OFFSET), rec.opaque.as_mut_ptr(), 16);
-        sift_pg_base::guard::copy_opt(image, page, SIFT_RS_BLCKSZ);
+        sift_pg_base::guard::copy_opt(image, pin.page_mut()?.as_mut_ptr(), SIFT_RS_BLCKSZ);
         sift_cf2_rt_xlog_crit(
             1,
             rel,
@@ -162,8 +161,8 @@ pub unsafe extern "C" fn sift_vm_apply_set(
             return Err(SiftError::invariant("a page of the map has no more words than its changes name"));
         }
         lock_buffer(vmbuf, BUFFER_LOCK_EXCLUSIVE)?;
-        let page = buf_page(vmbuf);
-        let page = &mut *page.cast::<[u8; SIFT_RS_BLCKSZ]>();
+        let mut pin = ManuallyDrop::new(PgBuf::from_raw(vmbuf));
+        let page = pin.page_mut()?;
         let words = nwords.max(0) as usize;
         let (idx, bits, init) = vm_page_filter_set(page, opt_slice(word_idx, words), opt_slice(bit_or, words));
         let n = idx.len();
@@ -210,7 +209,8 @@ pub unsafe extern "C" fn sift_vm_apply_set(
 pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblock: u32) -> bool {
     pg_call_res(unsafe { rel.as_ref() }, || unsafe {
         lock_buffer(vmbuf, BUFFER_LOCK_EXCLUSIVE)?;
-        let page = &mut *buf_page(vmbuf).cast::<[u8; SIFT_RS_BLCKSZ]>();
+        let mut pin = ManuallyDrop::new(PgBuf::from_raw(vmbuf));
+        let page = pin.page_mut()?;
         let bits = if page_is_new(page) { 0 } else { vm_page_bits(page, vblock) };
         if bits != 0 {
             vm_page_clear_block(page, vblock, VISIBILITYMAP_VALID_BITS);
@@ -237,7 +237,8 @@ pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblo
 pub unsafe extern "C" fn sift_vm_apply_clear_words(rel: *mut HostRel, vmbuf: i32, words: *const u64) {
     pg_call_res(unsafe { rel.as_ref() }, || unsafe {
         lock_buffer(vmbuf, BUFFER_LOCK_EXCLUSIVE)?;
-        let page = &mut *buf_page(vmbuf).cast::<[u8; SIFT_RS_BLCKSZ]>();
+        let mut pin = ManuallyDrop::new(PgBuf::from_raw(vmbuf));
+        let page = pin.page_mut()?;
         if vm_page_clear_words(page, opt_slice(words, SIFT_VM_WORDS_PER_PAGE)) {
             sift_cf2_rt_xlog_crit(0, rel, vmbuf, ptr::null(), 0, ptr::null(), 0, SIFT_RMGR_ID, 0, 8);
         }
@@ -436,8 +437,8 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
                         1,
                         BUFFER_LOCK_SHARE,
                     )?;
-                    let page = buf_page(b);
-                    let swept_start = u32::from_ne_bytes(*page.add(SIFT_PAGE_DATA_OFFSET + 104).cast::<[u8; 4]>());
+                    let page = crate::f2::manifest::core_f2_wrap::sift_f2_pg_buf_page(b);
+                    let swept_start = u32::at(&**page, SIFT_PAGE_DATA_OFFSET + 104);
                     UnlockReleaseBuffer(b);
                     *out_val = if which == 3 {
                         i64::from(swept_start)

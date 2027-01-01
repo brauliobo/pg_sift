@@ -5,17 +5,16 @@ use crate::f2::storage::abi::granule_gp::{SIFT_CC_ALG_ZSTD, SIFT_CHUNK_ELEMS, SI
 use crate::f2::storage::abi::plain::Plain;
 use crate::f2::storage::abi::{PartSection, PartViewRef};
 use crate::f2::storage::codec::blob::{sift_rs_cc_decode_strs_into, sift_rs_cc_strs_bytes};
-use crate::f2::storage::common::{corrupt_err, maxalign_u64, scope_alloc, scope_free, unsupported_err};
+use crate::f2::storage::common::{corrupt_err, maxalign_u64, scope_alloc, unsupported_err};
 use crate::f2::storage::granule::part::{
     CDictsEntry, CLazyGranule, CPartDict, CPartDicts, MIN_ZSTD_DICTIONARY_BYTES, PartAux, SEC_DICTS, SEC_GRANULE_DIR,
     SEC_GRANULES, SEC_TID_OFFSETS, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_DICTS_CHUNK,
     SIFT_GRANULE_MAGIC, SIFT_GRANULE_ROWS, SIFT_IOS_SELECTIVE, SIFT_PAGE_PAYLOAD, SIFT_ZSTD_DICT_MAX_BYTES,
     sift_r3_gp_cache_stats_dict, sift_r3_gp_fsst_read_table, sift_r3_gp_phase_visit, sift_r3_gp_zstd_create_ddict_try,
 };
-use crate::f2::storage::l0::gbuf::{CByteRange, CSiftF2PartPin, sift_r3_gb_pin_uncache};
-use crate::f2::storage::part::base::api::open_part;
+use crate::f2::storage::l0::gbuf::{CByteRange, sift_r3_gb_pin_uncache};
 use crate::f2::storage::part::base::read::{alloc_bytes, keep_records};
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -43,25 +42,23 @@ pub struct Dicts<'a> {
     raw: &'a CPartDicts,
 }
 impl<'a> Dicts<'a> {
-    pub const fn as_ptr(&self) -> *const CPartDicts {
+    pub const fn as_raw(&self) -> &'a CPartDicts {
         self.raw
     }
     pub(crate) fn entries(&self) -> &'a [CDictsEntry] {
         // SAFETY: `part_dicts` made both arrays with `n` elements.
         unsafe { opt_slice(self.raw.dir, self.raw.n as usize) }
     }
-    fn slot(&self, i: usize) -> *mut CPartDict {
+    fn slot(&self, i: usize) -> &'a CPartDict {
         assert!(i < self.raw.n as usize);
-        // SAFETY: as in `entries`.
-        unsafe { self.raw.d.add(i) }
+        unsafe { &*self.raw.d.add(i) }
     }
     pub(crate) fn get(&self, i: usize) -> CPartDict {
-        // SAFETY: the slot was filled by `part_dicts`; no reference to it exists.
-        unsafe { self.slot(i).read() }
+        *self.slot(i)
     }
     fn set(&self, i: usize, dict: CPartDict) {
-        // SAFETY: as in `get`.
-        unsafe { self.slot(i).write(dict) };
+        assert!(i < self.raw.n as usize);
+        unsafe { self.raw.d.add(i).write(dict) };
     }
 }
 
@@ -91,9 +88,8 @@ fn str_chunks(
         }
         let mut blob = vec![0u8; (blen as usize).max(1)];
         sec.read_at(rel, e.off + pos, &mut blob[..blen as usize])?;
-        let mut len = 0u32;
-        // SAFETY: `blob` holds `blen` bytes.
-        unsafe { sift_rs_cc_strs_bytes(blob.as_ptr(), blen as usize, nstr, &mut len)? };
+        let blob = &blob[..blen as usize];
+        let len = sift_rs_cc_strs_bytes(blob, nstr)?;
         let len = len as usize;
         if len > capacity - used {
             return Err(corrupt_err("A dictionary of the part exceeds the maximum allocation size.".to_string()));
@@ -101,18 +97,7 @@ fn str_chunks(
         if let Some((offsets, bytes)) = &mut out {
             let offsets = &mut offsets[total as usize..=(total + nstr) as usize];
             let bytes = &mut bytes[used..=used + len];
-            // SAFETY: the decoder writes `nstr + 1` offsets and at most `len + 1` bytes.
-            unsafe {
-                sift_rs_cc_decode_strs_into(
-                    blob.as_ptr(),
-                    blen as usize,
-                    nstr,
-                    ptr::null(),
-                    offsets.as_mut_ptr(),
-                    bytes.as_mut_ptr().cast(),
-                    len + 1,
-                )?;
-            }
+            sift_rs_cc_decode_strs_into(blob, nstr, None, offsets, bytes)?;
             for offset in offsets {
                 *offset += used as u32;
             }
@@ -140,14 +125,14 @@ fn read_str_dict(
     let pin = sec.part().pin();
     // SAFETY: `pin` is null or the live pin of this part.
     unsafe {
-        if !pin.is_null()
-            && dst.as_ptr() == (*pin.cast::<CSiftF2PartPin>()).cx.cast()
+        if let Some(pin) = pin
+            && dst.as_ptr() == (*pin.as_ptr()).cx.cast()
             && !(crate::host::bindings().crt.sift_cache_room)(bytes)
         {
-            sift_r3_gb_pin_uncache(pin.cast());
+            sift_r3_gb_pin_uncache(pin.as_ptr().cast());
         }
     }
-    let buf = alloc_bytes(Some(dst), bytes)?;
+    let mut buf = alloc_bytes(Some(dst), bytes)?;
     // SAFETY: the memory was just allocated, aligned for `u32`, and nothing else names it.
     let (offsets, strings) = unsafe {
         let (offsets, strings) = (*buf).split_at_mut(noffsets * 4);
@@ -155,6 +140,7 @@ fn read_str_dict(
     };
     (d.off, d.bytes, d.n) = (offsets.as_mut_ptr(), strings.as_mut_ptr().cast(), e.n);
     str_chunks(rel, sec, e, Some((offsets, strings)), len)?;
+    buf.leak();
     Ok(())
 }
 fn read_fsst_dict(dst: &HostMemCtx, table: &[u8], d: &mut CPartDict) -> Result<(), SiftError> {
@@ -168,15 +154,12 @@ fn read_zstd_dict(dst: &HostMemCtx, dict: &[u8], e: &CDictsEntry, d: &mut CPartD
     if e.len != u64::from(e.n) || e.len < MIN_ZSTD_DICTIONARY_BYTES || e.len > SIFT_ZSTD_DICT_MAX_BYTES as u64 {
         return Err(corrupt_err(format!("The zstd dictionary of a column of the part has a length of {}.", e.len)));
     }
-    let kept = keep_bytes(dst, dict)?;
+    let mut kept = alloc_bytes(Some(dst), dict.len())?;
+    kept.copy_from_slice(dict);
     let mut ddict = ptr::null_mut();
     // SAFETY: `kept` holds `e.len` bytes that live as long as the dictionary; it is freed only when none was made.
     unsafe {
-        let made = host_result!(sift_r3_gp_zstd_create_ddict_try(dst.as_ptr(), kept, e.len, &mut ddict));
-        if made.is_err() || ddict.is_null() {
-            scope_free(kept);
-        }
-        made?;
+        host_result!(sift_r3_gp_zstd_create_ddict_try(dst.as_ptr(), kept.as_mut_ptr().cast(), e.len, &mut ddict))?;
         if ddict.is_null() {
             if colz::available(SIFT_CC_ALG_ZSTD) {
                 return Err(corrupt_err("The zstd dictionary of a column of the part does not load.".to_string()));
@@ -188,15 +171,9 @@ fn read_zstd_dict(dst: &HostMemCtx, dict: &[u8], e: &CDictsEntry, d: &mut CPartD
         }
     }
     d.zstd_ddict = ddict;
-    d.bytes = kept;
+    d.bytes = kept.into_raw().cast();
     d.n = e.n;
     Ok(())
-}
-fn keep_bytes(cx: &HostMemCtx, bytes: &[u8]) -> Result<*mut c_char, SiftError> {
-    let kept = alloc_bytes(Some(cx), bytes.len())?;
-    // SAFETY: the memory was just allocated and nothing else names it.
-    unsafe { &mut *kept }.copy_from_slice(bytes);
-    Ok(kept.cast())
 }
 /// Reads and decodes one dictionary into `cx`.
 pub(super) fn read_dict(
@@ -262,17 +239,17 @@ pub(crate) fn part_str_dict<'a>(
 ) -> Result<Option<StrDict<'a>>, SiftError> {
     let dict = part_dict_load(rel, part, col, SIFT_DICT_KIND_STR)?;
     // SAFETY: a loaded dictionary is null or was filled by `read_dict`, and stays in the memory of the open part.
-    Ok(unsafe { dict.as_ref().map(|d| StrDict::borrow(d.n, d.off, d.bytes)) })
+    Ok(unsafe { dict.map(|d| StrDict::borrow(d.n, d.off, d.bytes)) })
 }
 /// The dictionary of one column, decoded on the first use.
-pub(super) fn part_dict_load(
+pub(super) fn part_dict_load<'a>(
     rel: &HostRel,
-    part: PartViewRef<'_>,
+    part: PartViewRef<'a>,
     col: c_int,
     kind: u16,
-) -> Result<*const CPartDict, SiftError> {
+) -> Result<Option<&'a CPartDict>, SiftError> {
     let (Some(dicts), Some(sec)) = (part_dicts(rel, part)?, part.section(SEC_DICTS)) else {
-        return Ok(ptr::null());
+        return Ok(None);
     };
     for (i, e) in dicts.entries().iter().enumerate() {
         let d = dicts.get(i);
@@ -283,20 +260,22 @@ pub(super) fn part_dict_load(
         // SAFETY: the counter takes a flag.
         unsafe { sift_r3_gp_cache_stats_dict(held) };
         if held {
-            return Ok(dicts.slot(i));
+            return Ok(Some(dicts.slot(i)));
         }
         let cx = part.context();
         dicts.set(i, read_dict(rel, sec, cx, e, d)?);
         // SAFETY: the context and the pin are those of this open part.
         unsafe {
             (crate::host::bindings().crt.sift_cache_resync_context)(cx.as_ptr().cast());
-            if !(crate::host::bindings().crt.sift_cache_commit)() && !part.pin().is_null() {
-                sift_r3_gb_pin_uncache(part.pin().cast());
+            if !(crate::host::bindings().crt.sift_cache_commit)()
+                && let Some(pin) = part.pin()
+            {
+                sift_r3_gb_pin_uncache(pin.as_ptr().cast());
             }
         }
-        return Ok(dicts.slot(i));
+        return Ok(Some(dicts.slot(i)));
     }
-    Ok(ptr::null())
+    Ok(None)
 }
 #[inline]
 fn granule_prefix_len(base: u64, hdrlen: u32, len: u32) -> u32 {
@@ -338,12 +317,12 @@ pub(super) fn read_granule_ranges(
 }
 /// What the part keeps for its granules, made on the first use.
 pub(super) fn part_aux<'a>(part: PartViewRef<'a>) -> Result<&'a PartAux<'a>, SiftError> {
-    let slot = part.aux_slot();
+    let slot = unsafe { &raw mut (*part.open().raw().as_ptr()).aux };
     // SAFETY: the slot is null or holds what this function put there: a value in the context of the part whose
     // references all point into that context.
     unsafe {
         if (*slot).is_null() {
-            let aux = alloc_bytes(Some(part.context()), size_of::<PartAux<'a>>())?.cast::<PartAux<'a>>();
+            let aux = alloc_bytes(Some(part.context()), size_of::<PartAux<'a>>())?.into_raw().cast::<PartAux<'a>>();
             aux.write(PartAux::default());
             *slot = aux.cast();
         }
@@ -391,12 +370,12 @@ pub(super) fn lazy_granule_init(
         } else {
             granule_prefix_len(base, hdrlen, data_len)
         };
-        lg.part = part.as_ptr().cast();
+        lg.part = part.open().raw().as_ptr().cast();
         lg.gd = *gd;
         lg.base = base;
         lg.prefix_len = prefix_len;
         lg.nchunks = nchunks;
-        lg.loaded = scope_alloc(nchunks as usize, true)?.cast();
+        lg.loaded = unsafe { scope_alloc(nchunks as usize, true)?.leak().as_mut_ptr() }.cast();
         Ok(())
     }
 }
@@ -442,7 +421,12 @@ pub unsafe fn sift_r3_lazy_granule_load(
                 bytes += end - from as u64;
             }
         }
-        read_granule_ranges(rel, open_part(lg.part.cast())?, &mut ranges, lazy_rec(lg))?;
+        read_granule_ranges(
+            rel,
+            sift_pg_col::host::types::OpenPart::borrow(lg.part.cast()).map(crate::storage::abi::PartViewRef::from)?,
+            &mut ranges,
+            lazy_rec(lg),
+        )?;
         Ok(bytes)
     }
 }

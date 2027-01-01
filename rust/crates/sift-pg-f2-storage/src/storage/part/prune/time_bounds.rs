@@ -3,6 +3,7 @@ use crate::f2::storage::meta::key_marks::HeldKeyMarks;
 use crate::f2::storage::meta::key_plan_probe::{sift_key_marks_list_spans, sift_key_marks_spans};
 use crate::f2::storage::part::marks::sift_rs_part_key_marks;
 use sift_abi::handles::{SiftF2Rel, SiftF2Store, SiftPartitionEntry};
+use sift_pg_base::pg::mem::{alloc_typed_in, context_ptr};
 #[derive(Copy, Clone)]
 enum ZoneProbe {
     HoldsNulls,
@@ -126,11 +127,7 @@ pub unsafe fn sift_rs_f2_granule_spans(
                 max_spans.min(ksr.n.max(0) as u32)
             };
             let spans: *mut [u32; 2] = if in_key && (cap as usize) > SIFT_F2_MAX_RANGES {
-                let p = pg_alloc(cx.as_ref(), (cap as usize) * 8, false).cast::<[u32; 2]>();
-                if p.is_null() {
-                    return Err(oom_err());
-                }
-                p
+                alloc_typed_in::<[u32; 2]>(context_ptr(cx.as_ref()), cap as usize, false)?
             } else {
                 outr.local.as_mut_ptr()
             };

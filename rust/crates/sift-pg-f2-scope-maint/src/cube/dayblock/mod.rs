@@ -173,7 +173,7 @@ impl SiftScopeDayTableC {
                         from as usize,
                     );
                 }
-                sift_sday_null_leaves(&self.shape, leaf, from, entry.row_count);
+                sift_sday_null_leaves(&self.shape, opt_slice_mut(leaf.cast(), new_nmeas), from, entry.row_count);
             }
             pfree(self.meas);
         }

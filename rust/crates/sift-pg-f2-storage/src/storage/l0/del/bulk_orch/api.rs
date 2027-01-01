@@ -1,4 +1,3 @@
-use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::storage::abi::base::CExtent;
 use crate::f2::storage::abi::base::sift_f2d_mcxt_create;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -9,7 +8,7 @@ use crate::f2::storage::l0::del::pend::sift_r3_pend_release_until_quiet;
 use crate::f2::storage::l0::delvec::SIFT_PART_FLAG_DV_SETTLED;
 use crate::manifest::fsm::release_guard::UncommittedGuard;
 use core::ffi::{CStr, c_int};
-use core::ptr;
+
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::bounds::BoundBytes;
@@ -120,15 +119,6 @@ impl BulkDeleteGuard {
 impl Drop for BulkDeleteGuard {
     fn drop(&mut self) {
         self.state.finish(self.committed);
-    }
-}
-pub(super) struct RemapGuard(pub *mut CSiftCdRemapMap);
-impl Drop for RemapGuard {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { crate::manifest::col_delta_idx::remap::sift_cd_remap_free(self.0) };
-            self.0 = ptr::null_mut();
-        }
     }
 }
 pub(super) struct PendRollbackGuard<'a> {

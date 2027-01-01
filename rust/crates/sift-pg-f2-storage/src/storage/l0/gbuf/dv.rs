@@ -9,7 +9,7 @@ use crate::f2::storage::l0::delvec::{
 };
 use crate::f2::storage::l0::gbuf::{
     CSiftF2PartPin, sift_cache_adopt_in_raw, sift_cache_delete_cx_raw, sift_f2_pin_uncache,
-    sift_r3_gb_cache_create_cx_in, sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit,
+    sift_r3_gb_count_dv_full_load, sift_r3_gb_count_dv_v2_neg_hit, sift_r3_host_cache_create_child,
 };
 use core::ptr;
 use sift_abi::handles::SiftF2PartPin;
@@ -53,11 +53,13 @@ fn pin_load_dv(rel: &HostRel, pin: &CSiftF2PartPin, d: &CSiftPartDesc) -> Result
         let (mut cx, mut dv, mut len) = (ptr::null_mut(), ptr::null_mut(), 0u32);
         if snap.dv_blk != INVALID_BLOCK_NUMBER {
             let mut eb = SiftErrBuf::default();
-            cx = {
-                let cur_cx = sift_r3_mcxt_current();
-                sift_r3_gb_cache_create_cx_in(sift_pg_base::pg::context(cur_cx), c"sift cache f2 part pin dv", &mut eb)
-            };
-            if cx.is_null() {
+            let status = sift_r3_host_cache_create_child(
+                sift_r3_mcxt_current(),
+                c"sift cache f2 part pin dv".as_ptr(),
+                &mut cx,
+                &mut eb,
+            );
+            if status != SiftStatus::Ok || cx.is_null() {
                 return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
             }
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
@@ -66,7 +68,7 @@ fn pin_load_dv(rel: &HostRel, pin: &CSiftF2PartPin, d: &CSiftPartDesc) -> Result
             drop(_mcxt);
             match res {
                 Ok(p) => {
-                    dv = p;
+                    dv = p.into_raw();
                     sift_r3_gb_count_dv_full_load();
                     sift_cache_adopt_in_raw(&*cx, &*pin.cx.cast());
                 }
@@ -95,7 +97,7 @@ fn pin_load_dv(rel: &HostRel, pin: &CSiftF2PartPin, d: &CSiftPartDesc) -> Result
             )
         {
             if !pin.dv_cov_bits.get().is_null() {
-                scope_free(pin.dv_cov_bits.get());
+                scope_free(pin.dv_cov_bits.get().cast());
                 pin.dv_cov_bits.set(ptr::null_mut());
             }
             pin.dv_cov_valid.set(false);
@@ -103,7 +105,11 @@ fn pin_load_dv(rel: &HostRel, pin: &CSiftF2PartPin, d: &CSiftPartDesc) -> Result
         Ok(())
     }
 }
-fn pin_dv_ensure(rel: &HostRel, pin: &CSiftF2PartPin, cur_slen: Option<u32>) -> Result<*const CDv, SiftError> {
+fn pin_dv_ensure<'a>(
+    rel: &HostRel,
+    pin: &'a CSiftF2PartPin,
+    cur_slen: Option<u32>,
+) -> Result<Option<&'a CDv>, SiftError> {
     unsafe {
         let current = pin.desc.get();
         let (d, is_cur, p_gen, p_blk, p_len, d_snap) = {
@@ -130,7 +136,7 @@ fn pin_dv_ensure(rel: &HostRel, pin: &CSiftF2PartPin, cur_slen: Option<u32>) -> 
             }
             pin.dv_current.set(true);
         }
-        Ok(pin.dv.get())
+        Ok(pin.dv.get().as_ref())
     }
 }
 fn pin_dv_cov_clean(
@@ -219,7 +225,7 @@ fn pin_dv_cov_clean(
                 Ok((data, words.len() as u32, len))
             })?;
             if !pin.dv_cov_bits.get().is_null() {
-                scope_free(pin.dv_cov_bits.get());
+                scope_free(pin.dv_cov_bits.get().cast());
             }
             let (bits, nwords, len) = coverage.unwrap_or_default();
             pin.dv_cov_valid.set(coverage.is_some());
@@ -245,15 +251,15 @@ fn pin_dv_cov_clean(
         Ok(false)
     }
 }
-pub unsafe fn sift_f2_pin_dv(rel: &HostRel, pin: &CSiftF2PartPin) -> *const CDv {
+pub unsafe fn sift_f2_pin_dv<'a>(rel: &HostRel, pin: &'a CSiftF2PartPin) -> Option<&'a CDv> {
     unsafe {
-        pg_result_out(rel.as_ptr(), ptr::null(), |out| {
+        pg_result_out(rel.as_ptr(), None, |out| {
             *out = sift_r3_pin_dv(rel, pin)?;
             Ok(())
         })
     }
 }
-pub fn sift_r3_pin_dv(rel: &HostRel, pin: &CSiftF2PartPin) -> Result<*const CDv, SiftError> {
+pub fn sift_r3_pin_dv<'a>(rel: &HostRel, pin: &'a CSiftF2PartPin) -> Result<Option<&'a CDv>, SiftError> {
     pin_dv_ensure(rel, pin, None)
 }
 pub unsafe extern "C" fn sift_f2_pin_dv_granule(
@@ -263,15 +269,12 @@ pub unsafe extern "C" fn sift_f2_pin_dv_granule(
 ) -> *const CDvGran {
     unsafe {
         pg_result_out(p_0, ptr::null(), |out| {
-            *out = sift_r3_pin_dv_granule(&*p_0, &*p_1.cast(), p_2)?;
+            *out = sift_r3_pin_dv_granule(&*p_0, &*p_1.cast(), p_2)?.map_or(ptr::null(), ptr::from_ref);
             Ok(())
         })
     }
 }
-pub unsafe fn sift_r3_pin_dv_granule(rel: &HostRel, pin: &CSiftF2PartPin, g: u32) -> Result<*const CDvGran, SiftError> {
-    unsafe { Ok(pin_dv_granule(rel, pin, g)?.map_or(ptr::null(), ptr::from_ref)) }
-}
-pub(crate) unsafe fn pin_dv_granule<'a>(
+pub unsafe fn sift_r3_pin_dv_granule<'a>(
     rel: &HostRel,
     pin: &'a CSiftF2PartPin,
     g: u32,
@@ -291,6 +294,6 @@ pub(crate) unsafe fn pin_dv_granule<'a>(
             return Ok(None);
         }
         let dv = pin_dv_ensure(rel, pin, stream_len)?;
-        Ok(dv.as_ref().and_then(|v| sift_dv_granule(v, g).as_ref()))
+        Ok(dv.and_then(|v| sift_dv_granule(v, g)))
     }
 }

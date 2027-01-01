@@ -3,11 +3,11 @@ use crate::f2::manifest::common::CSiftExtent;
 use crate::f2::manifest::edit::{Lock, PgBuf};
 use crate::f2::manifest::mf::io::split_lock;
 use crate::f2::manifest::mf::io::{CSiftManifestEdit, sift_owner_stats};
-use crate::f2::manifest::mf::rt_parts::read_parts_bounded_inner;
+use crate::f2::manifest::mf::rt_parts::read_parts_vec;
 use crate::f2::manifest::mf::rt_read::find_key_ver_inner;
 use crate::f2::manifest::mf::rt_write::manifest_commit_many_inner;
 use crate::f2::storage::abi::PartViewRef;
-use crate::f2::storage::abi::base::pg_free;
+
 use crate::f2::storage::part::packed::{PackItem, pack_write};
 use crate::f2::storage::root::maint::inspect::sift_f2s3_insp_page_cat_rs;
 use crate::f2::storage::root::maint::pack::{PackCand, PackGroupC, match_pack_slots};
@@ -84,9 +84,9 @@ pub(super) unsafe fn pack_commit_batch_rs(
                 continue;
             }
             ents[g] = ent;
-            let mut np: c_int = 0;
-            let parts = read_parts_bounded_inner(rel, &ents[g], &mut np, ptr::null_mut(), ptr::null_mut())?;
-            let live = sift_pg_base::guard::opt_slice(parts, np.max(0) as usize);
+            let parts = read_parts_vec(rel, &ents[g], None, None, None, None)?
+                .ok_or_else(|| sift_host::SiftError::invariant("incomplete unbounded part list"))?;
+            let live = &parts;
             let mut matches = [sift_f2_agg::f2_root::pack_plan::PackSwapMatch::default(); SIFT_PACKED_MAX_SLOTS];
             let k = match_pack_slots(cands, &grp.slots[..grp.n as usize], live, &mut matches);
             let r0 = nrel;
@@ -100,9 +100,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
                     nrel += 1;
                 }
             }
-            if !parts.is_null() {
-                pg_free(parts);
-            }
+
             if k > 0 {
                 eds_meta.push((grp.part_id, g, nupd, k, r0, nrel - r0));
             }
@@ -145,7 +143,7 @@ pub(super) unsafe fn pack_commit_batch_rs(
                     ..CSiftManifestEdit::default()
                 });
             }
-            manifest_commit_many_inner(rel, eds.as_ptr(), eds.len() as i32)?;
+            manifest_commit_many_inner(rel, &eds)?;
             output.committed = true;
             host_result!(f2e_pack_publish(
                 rel.as_ptr(),
@@ -194,7 +192,11 @@ pub(super) unsafe fn load_col_stats(
     let mut cs =
         crate::f2::storage::meta::stats::SiftColStatsC { hdr: ptr::null(), recs: ptr::null(), nulls: ptr::null() };
     let has = unsafe {
-        crate::f2::storage::part::marks::column_stats::sift_rs_part_col_stats(rel, &*part.as_ptr().cast(), &mut cs)
+        crate::f2::storage::part::marks::column_stats::sift_rs_part_col_stats(
+            rel,
+            &*part.open().raw().as_ptr().cast(),
+            &mut cs,
+        )
     }?;
     Ok(has.then_some(cs))
 }

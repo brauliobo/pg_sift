@@ -226,7 +226,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
         let limit = pg_env().work_mem_bytes;
         let csize = cd.cell_size();
         let mut patch_bytes = 0usize;
-        let mut map = or.patch_ptr::<CLiveGranMap>();
+        let mut map = or.record().patch.cast::<CLiveGranMap>();
         while let Some(mr) = map.as_ref() {
             patch_bytes += size_of::<CLiveGranMap>() + (mr.npatches as usize) * size_of::<CLivePatch>();
             map = mr.under;
@@ -426,7 +426,7 @@ pub(super) unsafe fn live_filter_pred_dead(
         let mut pred = CSiftDerivedPredicate::default();
         pp_pred_ctx_begin(sr.heap, ri.indpred, &mut pred)?;
         let res = (|| -> Result<Option<u16>, SiftError> {
-            let (ncols, _) = part_hdr_dims(&*o.part().cast());
+            let (ncols, _) = part_hdr_dims(&*o.record().part.cast());
             let want = pg_alloc_cur(ncols as usize, true)?.cast::<bool>();
             let Some((mut atts, mut leaves, kinds)) = collect_pred_attrs(pred.attrs.as_ref(), base)
                 .filter(|(_, l, _)| l.iter().all(|&lf| (lf as u32) < ncols))

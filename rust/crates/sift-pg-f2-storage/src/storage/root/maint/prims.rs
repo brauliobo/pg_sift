@@ -1,6 +1,5 @@
 use crate::f2::storage::abi::PartViewRef;
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::packed::PackItem;
 use crate::f2::storage::root::maint::inspect::{CInspFastMeta, CInspRelInfo, CInspScopeLens};
 use core::ffi::c_int;
@@ -28,12 +27,12 @@ pub(super) unsafe fn maint_gran_meta(rel: &HostRel, part: PartViewRef<'_>) -> Re
     unsafe {
         let ng = part.hdr().ngranules;
         let gs = crate::f2::storage::part::base::api::sift_part_section(
-            part.as_ptr(),
+            part.open().raw().as_ptr(),
             sift_f2_wire::tags::SiftSectionTag::SecGranules as u16,
         );
         let gdir = if ng > 0 {
             crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir(
-                sift_pg_col::host::types::PartReader::borrow(rel, part.as_ptr())?,
+                sift_pg_col::host::types::PartReader::borrow(rel, part.open().raw().as_ptr())?,
             )?
             .to_vec()
         } else {
@@ -62,13 +61,13 @@ pub(super) fn with_check_index(
     indexoid: u32,
     check: impl FnOnce(&HostRel) -> Result<(), SiftError>,
 ) -> Result<(), SiftError> {
-    let mut errctx = [0u64; 64];
+    let mut errctx: sift_pg_base::abi::engine::CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
         let index = host_out(core::ptr::null_mut(), |index_out, err| {
-            f2e_diagnostic_open(core::ptr::null_mut(), indexoid, errctx.as_mut_ptr().cast(), index_out, &mut false, err)
+            f2e_diagnostic_open(core::ptr::null_mut(), indexoid, (&raw mut errctx).cast(), index_out, &mut false, err)
         })?;
         let result = check(&*index);
-        f2e_close(index, true, errctx.as_mut_ptr().cast());
+        f2e_close(index, true, (&raw mut errctx).cast());
         result
     }
 }
@@ -77,15 +76,7 @@ pub(super) use crate::storage::root::maint::host::maint_leaves_part_stats_rs as 
 pub(super) use crate::storage::root::maint::sql::maint_sql_dispatch_rs as sift_f2s3_maint_sql_dispatch_try;
 pub(super) use crate::storage::root::maint::sql::maint_verify_rs as sift_f2s3_maint_verify_try;
 pub(super) fn pack_read_packable(rel: &HostRel) -> Result<Vec<CSiftPartitionEntry>, SiftError> {
-    let mr = crate::f2::manifest::mf::rt_read::read_range_guarded(
-        rel,
-        core::ptr::null(),
-        core::ptr::null(),
-        true,
-        core::ptr::null_mut(),
-        core::ptr::null_mut(),
-        core::ptr::null_mut(),
-    )?;
+    let mr = crate::f2::manifest::mf::rt_read::read_range_guarded(rel, None, None, true, false)?.0;
     unsafe {
         let entries = sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize).to_vec();
         sift_host_free(mr.entries);
@@ -181,7 +172,7 @@ pub(super) fn insp_part_open<'a>(
 ) -> Result<PartViewRef<'a>, SiftError> {
     unsafe {
         let part = crate::f2::storage::part::base::format_exports::sift_r3_part_open(rel, header_blk, part_gen, 0)?;
-        open_part(part.into_raw())
+        sift_pg_col::host::types::OpenPart::borrow(part.into_raw()).map(crate::storage::abi::PartViewRef::from)
     }
 }
 pub(super) use crate::storage::root::maint::host::insp_gran_exact_rs as sift_f2s3_insp_gran_exact_try;
@@ -189,7 +180,7 @@ pub(super) unsafe fn insp_scope_lens(rel: &HostRel, part: PartViewRef<'_>) -> Re
     unsafe {
         let mut out: CInspScopeLens = FromZeros::new_zeroed();
         let opened = host_out(false, |output, eb| {
-            f2e_scope_lens(rel.as_ptr(), crate::host::input_ptr(part.as_ptr()), &mut out, output, eb)
+            f2e_scope_lens(rel.as_ptr(), part.open().raw().as_ptr().cast(), &mut out, output, eb)
         })?;
         if !opened {
             return Err(SiftError::corrupt_index("The scope summary is damaged.".to_owned()));

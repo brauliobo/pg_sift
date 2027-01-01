@@ -34,7 +34,7 @@ unsafe fn build_point_rew_dicts(
 ) -> Result<Vec<CPartDict>, SiftError> {
     unsafe {
         let dp = &h.dp;
-        let reader = PartReader::borrow(h.rel, h.in_parts[dp.dominant as usize].part.as_ptr())?;
+        let reader = PartReader::borrow(h.rel, h.in_parts[dp.dominant as usize].part.open().raw().as_ptr())?;
         let mut seen = vec![false; dp.ncols()];
         for col in &pd.cols[..usize::from(pd.hdr.ncols)] {
             for &leaf in &col.leaves[..usize::from(col.nleaves)] {
@@ -92,7 +92,8 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                     view.dicts = rew_dicts.map_or(ptr::null(), |d| ptr::from_ref(d).cast());
                     view
                 } else {
-                    let reader = PartReader::borrow(hx.rel, hx.in_parts[usize::from(og.src_part)].part.as_ptr())?;
+                    let reader =
+                        PartReader::borrow(hx.rel, hx.in_parts[usize::from(og.src_part)].part.open().raw().as_ptr())?;
                     let gd;
                     (gd, record) = sift_r3_part_read_granule_cols(reader, og.src_g, Some(want))?;
                     sift_rs_granule_open_part(reader, &record, Some(&gd))?
@@ -142,7 +143,7 @@ pub unsafe fn sift_hybrid_rebuild_point_dir(
     out: &mut CPartBuf,
 ) -> bool {
     unsafe {
-        let dom_part = h.in_parts[h.dp.dominant as usize].part.as_ptr().cast_mut();
+        let dom_part = h.in_parts[h.dp.dominant as usize].part.open().raw().as_ptr();
         let cur = sift_f2d_current_mcxt();
         let Some(pd) = sift_point_dir_open(h.rel, &*dom_part, cur.as_ref()) else { return false };
         let dcx = sift_mem_allocset_create(sift_pg_base::pg::context(cur), c"sift hybrid point dicts").as_ptr();

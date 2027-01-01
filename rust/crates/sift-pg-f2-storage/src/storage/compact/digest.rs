@@ -288,7 +288,8 @@ pub(crate) fn build_folded_states(
     if entries.is_empty() {
         return Ok(());
     }
-    (view.event_folded_gs, _) = write_granule_states(&entries, &cols_buf, SIFT_GSTATE_HDR_FOLDED)?;
+    view.event_folded_gs =
+        unsafe { write_granule_states(&entries, &cols_buf, SIFT_GSTATE_HDR_FOLDED)?.leak().as_mut_ptr().cast() };
     Ok(())
 }
 const _: () = assert!(size_of::<CSiftCompactLineageGran>() == size_of::<CompactLineageGran>());

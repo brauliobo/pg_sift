@@ -119,7 +119,7 @@ pub unsafe fn read_lineage(rel: &HostRel, log: &mut CSiftLineageLog<'_>) -> Resu
         let Some(section) = view.section(SEC_SCOPE_LINEAGE) else {
             return Ok(false);
         };
-        let raw = section.read(rel)?.into_raw();
+        let raw = section.read(rel)?.into_slice().into_raw();
         let mut parsed = false;
         sift_rs_f2b_lineage_parse_bytes(raw.cast(), raw.len() as u64, log, &mut parsed)?;
         if !parsed {

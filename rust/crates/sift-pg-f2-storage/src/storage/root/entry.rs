@@ -1,6 +1,6 @@
 use crate::abi::consts::SIFT_BATCH_DIRECT;
 use crate::f2::storage::abi::PartViewRef;
-use crate::f2::storage::abi::base::{CDv, CDvGran, INVALID_BLOCK_NUMBER, pg_alloc, sift_f2d_xid_cache_init};
+use crate::f2::storage::abi::base::{CDv, CDvGran, INVALID_BLOCK_NUMBER, sift_f2d_xid_cache_init};
 use crate::f2::storage::abi::structs::{CSiftPartDesc, CSiftPartitionEntry};
 use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::part::sec_comp::check_blocked_section;
@@ -13,7 +13,9 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_wire::page::Crc32cHasher;
 use sift_f2_wire::tags::{SIFT_SEC_FLAG_BLOCKED, SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC};
 use sift_host::SiftError;
+use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in, context_ptr};
 const SIFT_BATCH_STAGED_SMALL: c_int = 1;
 const SIFT_BATCH_STAGED_PUBLISHED: c_int = 2;
 const SIFT_BATCH_STAGED_TRIGGERS: c_int = 3;
@@ -73,11 +75,8 @@ pub(crate) unsafe fn sift_dv_concat_shifted<'a>(
         if ndirty == 0 {
             return None;
         }
-        let out = pg_alloc(None, core::mem::size_of::<CDv>(), true).cast::<CDv>();
-        let gran = pg_alloc(None, ndirty * core::mem::size_of::<CDvGran>(), false).cast::<CDvGran>();
-        if out.is_null() || gran.is_null() {
-            return None;
-        }
+        let out = alloc_typed::<CDv>(1, true).ok()?;
+        let gran = alloc_typed::<CDvGran>(ndirty, false).ok()?;
         let out_ref = &mut *out;
         out_ref.part_gen = out_gen;
         out_ref.dv_gen = out_dv_gen;
@@ -145,7 +144,7 @@ pub fn sift_batch_vblocks(nrows: u64, unit: u64) -> u64 {
 impl CStrArena {
     pub(crate) fn new(cx: Option<&HostMemCtx>) -> Self {
         Self {
-            cx: cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr),
+            cx: sift_pg_base::pg::mem::context_ptr(cx),
             chunks: ptr::null_mut(),
             at: ptr::null_mut(),
             left: 0,
@@ -156,7 +155,8 @@ impl CStrArena {
 }
 fn arena_chunk_alloc<'a>(a: &'a mut CStrArena, payload: usize) -> &'a mut [MaybeUninit<u8>] {
     unsafe {
-        let c = pg_alloc(a.cx.as_ref(), 8 + payload, false).cast::<*mut c_void>();
+        let c =
+            callback_result(alloc_typed_in::<u8>(context_ptr(a.cx.as_ref()), 8 + payload, false)).cast::<*mut c_void>();
         *c = a.chunks.cast();
         a.chunks = c;
         a.nchunks += 1;
@@ -283,8 +283,8 @@ unsafe fn collect_unsorted_pending_dead(
             pd_head,
             crate::storage::l0::del::SIFT_PD_CHAIN_UNSETTLED,
         )?;
-        let mut xc = [0u64; 67];
-        let xc_ptr = xc.as_mut_ptr().cast();
+        let mut xc: crate::host::CXidCache = sift_pg_base::zero::FromZeros::new_zeroed();
+        let xc_ptr = (&raw mut xc).cast();
         sift_f2d_xid_cache_init(xc_ptr, snap.map_or(ptr::null(), ptr::from_ref));
         let mut dead = Vec::with_capacity(chain.records.len());
         for r in chain.records {
@@ -336,11 +336,14 @@ pub fn staged_tids(words: &[u64]) -> Result<&[u64], SiftError> {
         _ => Ok(words),
     }
 }
-pub unsafe fn sift_f2_staged_index(words: &[u64]) -> *mut sift_abi::HostPendingIndex {
+pub unsafe fn sift_f2_staged_index(words: &[u64]) -> Option<&sift_abi::HostPendingIndex> {
     unsafe {
-        sift_pg_base::pg::frame::global::result_out(ptr::null_mut(), |out| {
+        sift_pg_base::pg::frame::global::result_out(None, |out| {
             let tids = staged_tids(words)?;
-            *out = sift_f2d_pdel_idx_chain(tids.as_ptr(), tids.len() as c_int, ptr::null());
+            if !tids.is_empty() {
+                let index = crate::storage::l0::del::pend::sift_r3_pdel_idx_build(tids)?;
+                *out = Some(&*ptr::from_mut(index.leak()).cast());
+            }
             Ok(())
         })
     }

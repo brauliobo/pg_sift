@@ -131,7 +131,10 @@ unsafe fn pre_checks_rs(
         };
         if check_dead {
             let mut dead = [0u16; SIFT_PREAGG_DEAD_MAX];
-            if sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_dead_rows(o.as_ptr().cast(), &mut dead) != Some(0)
+            if sift_pg_f2_scope::preagg::delta_rows_api::sift_preagg_dead_rows(
+                core::ptr::from_ref(o.record()).cast(),
+                &mut dead,
+            ) != Some(0)
             {
                 return Ok(5);
             }
@@ -201,7 +204,7 @@ unsafe fn read_gran_rs(
                 return Ok(1);
             }
             let pb = &mr.pb;
-            let rel = if !pb.stored.is_null() { (*pb.stored).index } else { o.rel() };
+            let rel = if !pb.stored.is_null() { (*pb.stored).index } else { o.record().rel };
             let section = PreaggSection::new(sift_pg_base::pg::held(rel), &*pb.pp.cast());
             *gran_out = section.granule(pb.cube, map_stored_slot(pb.record.as_ref(), o.g()), true, None)?;
         }

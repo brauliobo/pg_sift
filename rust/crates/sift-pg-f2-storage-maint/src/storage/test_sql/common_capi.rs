@@ -1,5 +1,4 @@
 use super::common::*;
-use crate::f2::storage::abi::base::pg_alloc;
 pub use crate::f2::storage::abi::consts::{F2_NCOLS, F2T_PART_COMPACT, F2T_SPLIT_LOCK_BLKNO};
 use crate::f2::storage::abi::structs::{CSiftPart, CSiftPartDesc, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
@@ -7,7 +6,9 @@ use crate::f2::storage::test_sql::host::{RelGuard, arg_array_copy, arg_raw, err_
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
+use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::alloc_typed;
 /* ---- C-ABI exports declared in src/col/f2/journal.h ---- */
 pub unsafe extern "C" fn f2t_spec(preagg: bool) -> CSiftPartSpec {
     make_test_spec(preagg)
@@ -61,7 +62,7 @@ pub unsafe extern "C" fn f2t_arg_gens(fcinfo: *mut sift_abi::HostCallInfo, argno
                     return Err(err_null("sift: generations array must not contain nulls"));
                 }
                 let n = vals.len();
-                let mem = pg_alloc(None, n.max(1) * core::mem::size_of::<u64>(), false).cast::<u64>();
+                let mem = callback_result(alloc_typed::<u64>(n.max(1), false));
                 if n > 0 {
                     sift_pg_base::guard::copy_opt(vals.as_ptr(), mem, n);
                 }
@@ -90,8 +91,7 @@ pub unsafe extern "C" fn f2t_find_parts(
                 if cnt == 0 {
                     *out = ptr::null_mut();
                 } else {
-                    let mem =
-                        pg_alloc(None, cnt * core::mem::size_of::<CSiftPartDesc>(), false).cast::<CSiftPartDesc>();
+                    let mem = callback_result(alloc_typed::<CSiftPartDesc>(cnt, false));
                     sift_pg_base::guard::copy_opt(parts.as_ptr(), mem, cnt);
                     *out = mem;
                 }

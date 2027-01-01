@@ -48,11 +48,11 @@ impl Drop for BulkDelGuard {
         }
     }
 }
-pub(super) unsafe fn wr_ambulkdelete_rs(
-    info: &mut sift_pg_sys::pg::IndexVacuumInfo,
-    stats_in: Option<&mut sift_pg_sys::pg::IndexBulkDeleteResult>,
+pub(super) unsafe fn wr_ambulkdelete_rs<'a>(
+    info: &'a mut sift_pg_sys::pg::IndexVacuumInfo,
+    stats_in: Option<&'a mut sift_pg_sys::pg::IndexBulkDeleteResult>,
     callback: crate::storage::root::HostCallback,
-) -> Result<*mut sift_pg_sys::pg::IndexBulkDeleteResult, sift_host::SiftError> {
+) -> Result<&'a mut sift_pg_sys::pg::IndexBulkDeleteResult, sift_host::SiftError> {
     unsafe {
         let mut irel = ptr::null_mut();
         let mut heaprel = ptr::null_mut();
@@ -199,7 +199,7 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
             report_progress,
             true
         ))?;
-        Ok(stats)
+        Ok(&mut *stats)
     }
 }
 sift_pg_base::pg_status! {

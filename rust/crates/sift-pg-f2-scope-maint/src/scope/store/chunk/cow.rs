@@ -141,7 +141,7 @@ pub(crate) unsafe fn open_directory<'a>(
             }
             bytes = unpacked;
         }
-        let dir = bytes.into_raw().cast::<CScopeCowDir>();
+        let dir = bytes.into_slice().into_raw().cast::<CScopeCowDir>();
         let spans = cow_spans(dir);
         let (mut end, mut nlocal) = (0u64, total_len);
         for (i, s) in spans.iter().enumerate() {

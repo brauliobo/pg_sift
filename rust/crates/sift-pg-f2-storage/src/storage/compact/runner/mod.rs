@@ -1,3 +1,4 @@
+use sift_pg_base::pg::mem::alloc_typed;
 pub mod adopt_api;
 pub mod batch_api;
 pub mod compact_api;
@@ -17,9 +18,9 @@ pub mod write;
 pub mod xform_lineage_api;
 pub mod xform_log_api;
 pub mod xform_rcache_api;
-use crate::f2::storage::abi::base::{INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED, pg_alloc};
+use crate::f2::storage::abi::base::{INVALID_BLOCK_NUMBER, SIFT_PART_FLAG_DV_SETTLED};
 use crate::f2::storage::abi::structs::{CSiftCompactIn, CSiftPartDesc, CSiftPartitionEntry};
-use crate::f2::storage::common::{invalid_err, oom_err};
+use crate::f2::storage::common::invalid_err;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
@@ -55,18 +56,12 @@ pub(crate) unsafe fn sift_compact_bits_of(
         let sealed = (flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0 && dv_max_xid < horizon;
         let ng = grows.len().max(1);
         let ptr_bytes = ng * core::mem::size_of::<*mut u64>();
-        let all = pg_alloc(None, ptr_bytes, true).cast::<*mut u64>();
-        if all.is_null() {
-            return Err(oom_err());
-        }
+        let all = alloc_typed::<u8>(ptr_bytes, true)?.cast::<*mut u64>();
         let (settled, committed) = if sealed {
             (all, all)
         } else {
-            let s = pg_alloc(None, ptr_bytes, true).cast::<*mut u64>();
-            let c = pg_alloc(None, ptr_bytes, true).cast::<*mut u64>();
-            if s.is_null() || c.is_null() {
-                return Err(oom_err());
-            }
+            let s = alloc_typed::<u8>(ptr_bytes, true)?.cast::<*mut u64>();
+            let c = alloc_typed::<u8>(ptr_bytes, true)?.cast::<*mut u64>();
             (s, c)
         };
         dead.all = all;
@@ -109,10 +104,7 @@ pub(crate) unsafe fn sift_compact_read_inputs<'a>(
         )));
     }
     unsafe {
-        let ins = pg_alloc(None, n * size_of::<CSiftCompactIn>(), true).cast::<CSiftCompactIn>();
-        if ins.is_null() {
-            return Err(oom_err());
-        }
+        let ins = alloc_typed::<CSiftCompactIn>(n, true)?;
         let inputs = sift_pg_base::guard::opt_slice_mut(ins, n);
         match source {
             InputSource::Manifest(parts, gens) => {

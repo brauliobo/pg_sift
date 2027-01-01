@@ -8,6 +8,7 @@ use leaf::custom_scan as scan;
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT, SVEC_DATUM};
 use sift_abi::{HostRel, SiftStatus};
 use sift_pg_agg_exec::shared::plan::node_exec::CSiftAggExec;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 pub(crate) unsafe fn u_pg_estate_open(u: *mut CUnRun, heap: *mut HostRel) -> Result<(), sift_host::SiftError> {
@@ -135,7 +136,7 @@ pub(crate) unsafe fn u_pg_kexpr_var(ke: *mut c_void) -> c_int {
             return -1;
         }
         let vu = node_view(
-            pg_list_nth(pv.arg1.cast::<sift_abi::PgList>().as_ref(), 0).cast::<sift_abi::PgNode>().as_ref(),
+            pg_list_nth(pv.arg1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr().cast::<sift_abi::PgNode>().as_ref(),
             false,
         );
         vu.attno - 1
@@ -304,6 +305,7 @@ pub(crate) unsafe fn u_pg_member_meta(
                         path.cast::<sift_abi::PgList>().as_ref(),
                         pg_list_len(path.cast::<sift_abi::PgList>().as_ref()) - 1,
                     )
+                    .as_ptr()
                     .cast(),
                 )
                 .query()

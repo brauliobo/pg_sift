@@ -3,8 +3,9 @@ use super::types::{CPlanSnapshot, CQualInfo, CScopeMemberArrays, CSiftScopePlanS
 use crate::f2::storage::abi::structs::{CSiftF2Store, CSiftPart};
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::host::{CScopePlanSynopsis, SiftScopeMetaC};
-use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::ffi::c_int;
+use sift_pg_base::pg::borrow::PgRef;
+
 use core::ptr;
 use sift_abi::handles::SiftScopeLayout;
 use sift_abi::{HostRel, HostSnap, PgList};
@@ -12,9 +13,14 @@ use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::pg::{McxtRef, RelFields as _};
 use sift_pg_sys::pg::ScanKeyData;
-pub(super) unsafe fn open_preagg(rel: &HostRel, part: &CSiftPart) -> Result<*mut c_void, SiftError> {
-    let part = ptr::from_ref(part).cast_mut();
-    unsafe { crate::f2::storage::preagg::v2_read::section::open_preagg(rel, part).map(<*mut _>::cast) }
+pub(super) unsafe fn open_preagg<'a>(
+    rel: &HostRel,
+    part: &'a CSiftPart,
+) -> Result<Option<&'a super::types::CSiftPreaggPart>, SiftError> {
+    unsafe {
+        Ok(crate::storage::preagg::v2_read::section::open_preagg(rel, part)?
+            .map(|p| &*ptr::from_mut(p).cast::<super::types::CSiftPreaggPart>()))
+    }
 }
 pub(super) unsafe fn read_preagg(
     rel: &HostRel,
@@ -103,43 +109,31 @@ pub(super) unsafe fn scope_layout(
         })
     }
 }
-pub(super) unsafe fn scope_codes(
-    base: &HostRel,
+pub(super) unsafe fn scope_codes<'a>(
+    base: &'a HostRel,
     input: &[u64],
     ordinal: c_int,
     key_type: u64,
-) -> Result<(u64, *mut CSiftKeyMap, *mut i64), SiftError> {
-    let n = input.len();
-    let codes = super::types::pg_alloc(ptr::null_mut(), n.max(1) * size_of::<i64>())?.cast::<i64>();
+) -> Result<(Option<&'a CSiftKeyMap>, Vec<i64>), SiftError> {
     let typid = key_type as u32;
-    let keys = input.as_ptr().cast::<usize>();
-    let base_p = base.as_ptr();
+    let mut codes = vec![0i64; input.len()];
     unsafe {
-        let km = pg_try(move || {
+        let km = pg_try(|| {
             let km = if crate::host::sift_keymap_type(typid) {
-                (crate::host::bindings().scope.sift_f2_scope_keymap)(base_p, ordinal)
+                (crate::host::bindings().scope.sift_f2_scope_keymap)(base.as_ptr(), ordinal)
             } else {
                 ptr::null_mut()
             };
-            for i in 0..n {
-                *codes.add(i) = (crate::host::bindings().agg.sift_scope_key_code)(typid, km, *keys.add(i));
+            for (key, code) in input.iter().zip(&mut codes) {
+                *code = (crate::host::bindings().agg.sift_scope_key_code)(typid, km, *key as usize);
             }
             km
         })?;
-        let sl = crate::guard::opt_slice_mut(codes, n);
-        sl.sort_unstable();
-        let mut m = 0usize;
-        for i in 0..sl.len() {
-            if m == 0 || sl[i] != sl[m - 1] {
-                sl[m] = sl[i];
-                m += 1;
-            }
-        }
-        Ok((m as u64, km, codes))
+        codes.sort_unstable();
+        codes.dedup();
+        Ok((km.as_ref(), codes))
     }
 }
-
-#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn key_members(
     heap: &HostRel,
     rel: &HostRel,
@@ -179,15 +173,15 @@ pub(super) unsafe fn key_members(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn build_router(
+pub(super) unsafe fn build_router<'a>(
     rel: &HostRel,
     snap: &HostSnap,
     codes: &[i64],
     map: Option<&CSiftKeyMap>,
     span: &CSiftScopeSpan,
     ord: c_int,
-    context: McxtRef<'_>,
-) -> Result<*mut c_void, SiftError> {
+    context: McxtRef<'a>,
+) -> Result<Option<PgRef<'a, crate::host::CScopeRouter>>, SiftError> {
     let (snap, codes_ptr, count, map, span, context) = (
         snap.as_ptr(),
         codes.as_ptr(),
@@ -208,8 +202,8 @@ pub(super) unsafe fn build_router(
                 span.cast(),
                 context,
             )
-            .cast()
         })
+        .map(|r| PgRef::from_raw(r))
     }
 }
 pub(super) unsafe fn open_scope(
@@ -286,12 +280,11 @@ pub(super) unsafe fn read_synopsis(
         })
     }
 }
-pub(super) fn plan_memo() -> Result<(*mut c_void, u64), SiftError> {
+pub(super) fn plan_memo() -> Result<Option<u64>, SiftError> {
     unsafe {
         pg_try(move || {
-            let mut plan: u64 = 0;
-            let memo: *mut c_void = super::op_dispatch::sift_col_plan_memo(&mut plan).cast();
-            (memo, plan)
+            let mut plan = 0;
+            (!super::op_dispatch::sift_col_plan_memo(&mut plan).is_null()).then_some(plan)
         })
     }
 }
@@ -342,15 +335,15 @@ pub(super) unsafe fn pair_edits(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn build_storage_router(
+pub(super) unsafe fn build_storage_router<'a>(
     index: &HostRel,
     summary: &HostRel,
     snap: &HostSnap,
     keys: &[i64],
     ord: c_int,
-    context: McxtRef<'_>,
+    context: McxtRef<'a>,
     member: bool,
-) -> Result<*mut c_void, SiftError> {
+) -> Result<Option<PgRef<'a, crate::host::CScopeRouter>>, SiftError> {
     let (snap, keys_ptr, count, context) = (snap.as_ptr(), keys.as_ptr(), keys.len() as u32, context.as_ptr());
     unsafe {
         pg_try(move || {
@@ -372,8 +365,8 @@ pub(super) unsafe fn build_storage_router(
                     context,
                 )
             }
-            .cast()
         })
+        .map(|r| PgRef::from_raw(r))
     }
 }
 
@@ -406,14 +399,7 @@ pub(super) unsafe fn probe_members(
     }
 }
 pub(super) unsafe fn quals(list: &PgList, dst: &mut [CQualInfo]) -> Result<(bool, c_int), SiftError> {
-    let (list, dst_ptr, cap) = (ptr::from_ref(list).cast_mut(), dst.as_mut_ptr(), dst.len() as c_int);
-    unsafe {
-        pg_try(move || {
-            let mut count: c_int = 0;
-            let valid: bool = super::types::sift_store_quals(list.cast(), dst_ptr.cast(), cap, &mut count);
-            (valid, count)
-        })
-    }
+    pg_try(move || unsafe { super::types::sift_store_quals(list, dst) })
 }
 pub(super) fn scoped(rel: &HostRel) -> Result<bool, SiftError> {
     unsafe { pg_try(move || super::types::sift_store_scoped(rel.as_ptr())) }

@@ -1,7 +1,5 @@
 use crate::f2::storage::abi::base::CColIn;
-use crate::f2::storage::abi::granule::{
-    CChunk, CChunkRef, CExcHeader, CFsstChunk, CGranuleDict, CGranulePartDict, CGranuleView,
-};
+use crate::f2::storage::abi::granule::{CChunk, CExcHeader, CFsstChunk, CGranuleDict, CGranulePartDict};
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::agg::SiftStrView;
 pub use sift_abi::agg::{
@@ -30,24 +28,15 @@ pub(crate) fn col_in_key_leaf(col: &CColIn) -> bool {
     col._pad1 != 0
 }
 #[inline]
-pub(crate) fn col_in_xpay(col: &CColIn) -> *const *const c_char {
-    col._res0.cast()
+pub(crate) fn col_in_xpay(col: &CColIn, row: usize, len: usize) -> &[u8] {
+    unsafe { crate::guard::opt_slice(*col._res0.cast::<*const u8>().add(row), len) }
 }
-#[inline]
-pub(crate) fn col_in_xplen(col: &CColIn) -> *const u32 {
-    col._res1.cast()
+pub(crate) fn col_in_xplen(col: &CColIn, n: usize) -> &[u32] {
+    unsafe { crate::guard::opt_slice(col._res1.cast(), n) }
 }
-#[inline]
-pub(crate) fn col_in_promo(col: &CColIn) -> *const c_void {
-    let mut raw = [0u8; 8];
-    raw.copy_from_slice(&col._tail[7..15]);
-    (usize::from_ne_bytes(raw) as *const u8).cast()
+pub(crate) fn col_in_promo(col: &CColIn) -> bool {
+    col._tail[7..15].iter().any(|&b| b != 0)
 }
-#[inline]
-pub(crate) fn view_hdr_chunks(v: &CGranuleView) -> *const CChunkRef {
-    unsafe { v.hdr.add(1).cast::<CChunkRef>() }
-}
-#[inline]
 pub(crate) fn chunk_zeroed() -> CChunk {
     FromZeros::new_zeroed()
 }
@@ -60,14 +49,6 @@ pub(crate) fn granule_dict_zeroed() -> CGranuleDict {
     FromZeros::new_zeroed()
 }
 #[inline]
-pub(crate) fn chunk_raw(c: &CChunk) -> *const c_char {
-    c._raw.cast_const().cast::<c_char>()
-}
-#[inline]
-pub(crate) fn chunk_set_raw(c: &mut CChunk, p: *const c_char) {
-    c._raw = p.cast_mut().cast();
-}
-#[inline]
 pub(crate) fn chunk_exc_len(c: &CChunk) -> u32 {
     (c._f48 as usize) as u32
 }
@@ -76,16 +57,11 @@ pub(crate) fn chunk_set_exc_len(c: &mut CChunk, len: u32) {
     c._f48 = ((len as usize) as *mut u8).cast();
 }
 #[inline]
-pub(crate) fn chunk_keyp(c: &CChunk) -> *const CKeyPresentHdr {
-    c._f56.cast_const().cast::<CKeyPresentHdr>()
+pub(crate) fn chunk_keyp(c: &CChunk) -> Option<&CKeyPresentHdr> {
+    unsafe { c._f56.cast::<CKeyPresentHdr>().as_ref() }
 }
-#[inline]
-pub(crate) fn chunk_set_keyp(c: &mut CChunk, p: *const CKeyPresentHdr) {
-    c._f56 = p.cast_mut().cast();
-}
-#[inline]
-pub(crate) fn part_dict_zstd(pd: &CGranulePartDict) -> *const sift_abi::handles::ZstdDDict {
-    pd._tail
+pub(crate) fn part_dict_zstd(pd: &CGranulePartDict) -> Option<&sift_abi::handles::ZstdDDict> {
+    unsafe { pd._tail.as_ref() }
 }
 pub use crate::abi::consts::{SIFT_CHINT_F4, SIFT_TIER_COLD_L2, SIFT_TIER_WARM_L1};
 pub use crate::abi::consts::{SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE};
@@ -203,80 +179,30 @@ unsafe extern "C" {
     fn sift_cfstr_memo_active_raw() -> *const c_void;
 }
 #[inline]
-pub unsafe fn sift_cfstr_memo_active() -> *mut CStrMemo {
-    unsafe { sift_cfstr_memo_active_raw().cast::<CStrMemo>().cast_mut() }
-}
-pub use crate::codec_policy::sift_cc_policy_default;
-pub use crate::host::sift_colz_decompress;
-#[inline]
-pub unsafe fn sift_fsst_train(
-    t: *mut crate::codec::SiftFsst,
-    p: *const *const c_char,
-    len: *const u32,
-    nn: c_int,
-    permille: *mut u32,
-) {
-    unsafe { crate::codec::sift_fsst_train(t, p, len, nn as u32, permille) }
+pub unsafe fn sift_cfstr_memo_active<'a>() -> Option<&'a mut CStrMemo> {
+    unsafe { sift_cfstr_memo_active_raw().cast::<CStrMemo>().cast_mut().as_mut() }
 }
 pub(crate) use crate::codec::sift_fsst_decode;
 pub(crate) use crate::codec::sift_fsst_encode;
 pub(crate) use crate::codec::sift_fsst_encode_safe_prefix;
+pub(crate) use crate::codec::train_fsst;
+pub use crate::codec_policy::sift_cc_policy_default;
+pub use crate::host::sift_colz_decompress;
 pub use crate::host::sift_cpg_mcxt_current as sift_r3_mcxt_current;
 pub use crate::host::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
-pub fn vstr_make(p: *const c_char, len: u32) -> SiftStrView {
-    unsafe {
-        let mut prefix = [0u8; 4];
-        let u = if len > 12 {
-            if !p.is_null() {
-                sift_pg_base::guard::copy_opt(p.cast::<u8>(), prefix.as_mut_ptr(), 4);
-            }
-            (p as usize) as u64
-        } else if len > 0 && !p.is_null() {
-            let mut inline_bytes = [0u8; 12];
-            let src = p.cast::<u8>();
-            let dst = inline_bytes.as_mut_ptr();
-            let n = len as usize;
-            if n >= 8 {
-                sift_pg_base::guard::copy_opt(src, dst, 8);
-                sift_pg_base::guard::copy_opt(src.add(n - 4), dst.add(n - 4), 4);
-            } else if n >= 4 {
-                sift_pg_base::guard::copy_opt(src, dst, 4);
-                sift_pg_base::guard::copy_opt(src.add(n - 4), dst.add(n - 4), 4);
-            } else if n >= 2 {
-                sift_pg_base::guard::copy_opt(src, dst, 2);
-                *dst.add(n - 1) = *src.add(n - 1);
-            } else {
-                *dst = *src;
-            }
-            prefix.copy_from_slice(&inline_bytes[0..4]);
-            u64::from_ne_bytes([
-                inline_bytes[4],
-                inline_bytes[5],
-                inline_bytes[6],
-                inline_bytes[7],
-                inline_bytes[8],
-                inline_bytes[9],
-                inline_bytes[10],
-                inline_bytes[11],
-            ])
-        } else {
-            0
-        };
-        SiftStrView { len, prefix, u }
-    }
+pub fn vstr_make(bytes: &[u8]) -> SiftStrView {
+    let mut prefix = [0; 4];
+    let mut tail = [0; 8];
+    let split = bytes.len().min(4);
+    prefix[..split].copy_from_slice(&bytes[..split]);
+    let u = if bytes.len() > 12 {
+        bytes.as_ptr() as u64
+    } else {
+        tail[..bytes.len() - split].copy_from_slice(&bytes[split..]);
+        u64::from_ne_bytes(tail)
+    };
+    SiftStrView { len: bytes.len() as u32, prefix, u }
 }
-#[inline]
-pub unsafe fn host_colz_compress(
-    alg: c_int,
-    level: c_int,
-    src: *const u8,
-    src_len: usize,
-    dst: *mut u8,
-    dst_cap: usize,
-) -> usize {
-    unsafe {
-        let (src, dst) =
-            (crate::guard::opt_slice(src.cast(), src_len), crate::guard::opt_slice_mut(dst.cast(), dst_cap));
-        colz::compress(alg as u8, level, src, dst).unwrap_or(0)
-    }
+pub fn host_colz_compress(alg: c_int, level: c_int, src: &[u8], dst: &mut [u8]) -> usize {
+    colz::compress(alg as u8, level, src, dst).unwrap_or(0)
 }

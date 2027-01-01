@@ -248,15 +248,13 @@ pub(crate) fn sift_r3_host_meta_peek_block0(rel: &HostRel) -> Result<CMetaPeek, 
     if !info.has_storage {
         return Ok(CMetaPeek { status: SIFT_FMT_EMPTY, ..Default::default() });
     }
-    // SAFETY: the locator is the one of the open relation, and the cache writes the record only on a hit.
-    unsafe {
-        if !mf_rt_read::sift_struct_read_active() {
-            let mut cached = CMetaPeek::default();
-            if plan::sift_col_meta_plan_cache_peek((&raw const info.loc).cast(), (&raw mut cached).cast()) {
-                return Ok(cached);
-            }
+
+    if !mf_rt_read::sift_struct_read_active() {
+        if let Some(cached) = plan::sift_col_meta_plan_cache_peek(info.loc) {
+            return Ok(cached);
         }
     }
+
     peek_meta_page(rel)
 }
 pub(crate) fn peek_meta_page(rel: &HostRel) -> Result<CMetaPeek, SiftError> {
@@ -274,9 +272,7 @@ pub(crate) fn peek_meta_page(rel: &HostRel) -> Result<CMetaPeek, SiftError> {
         if held == 0 {
             let info = sift_r3_host_meta_rel_info(rel);
             crate::crt::meta_peek::remember_version(info.oid, info.loc.rel_number, peek);
-            let loc = info.loc;
-            let cached: plan::CMetaPeek = ptr::read((&raw const peek).cast());
-            plan::sift_col_meta_plan_cache_put_peek((&raw const loc).cast(), cached);
+            plan::sift_col_meta_plan_cache_put_peek(info.loc, peek);
         }
         Ok(peek)
     }

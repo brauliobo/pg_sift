@@ -32,12 +32,12 @@ struct ShmState<T> {
     state: T,
 }
 
-fn segment<T>(raw: *mut c_void) -> *mut ShmState<T> {
-    raw.wrapping_byte_add(raw.align_offset(align_of::<ShmState<T>>())).cast()
+fn state_offset<T>(address: usize) -> usize {
+    address.wrapping_neg() & (align_of::<ShmState<T>>() - 1)
 }
 
 unsafe extern "C" fn init<T: SharedState>(raw: *mut c_void, _: *mut c_void) {
-    let new = segment::<T>(raw);
+    let new = raw.wrapping_byte_add(state_offset::<T>(raw.addr())).cast::<ShmState<T>>();
     // SAFETY: `attach` asked for a whole segment and the way to its first aligned byte, and only this backend knows the memory yet.
     let new = unsafe {
         new.cast::<u8>().write_bytes(0, core::mem::offset_of!(ShmState<T>, state) + T::segment().zeroed);
@@ -58,7 +58,7 @@ pub fn attach<T: SharedState>() -> Result<Option<&'static T>, SiftError> {
         return Ok(None);
     }
     // SAFETY: `init` has filled the segment, which stays mapped until the backend ends.
-    let found = unsafe { &*segment::<T>(raw) };
+    let found = unsafe { &*raw.wrapping_byte_add(state_offset::<T>(raw.addr())).cast::<ShmState<T>>() };
     found.tranche.get().register(T::segment().locks);
     Ok(Some(&found.state))
 }

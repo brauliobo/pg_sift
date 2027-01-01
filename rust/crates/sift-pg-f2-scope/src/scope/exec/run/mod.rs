@@ -45,6 +45,7 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::pg::RelFields;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::executor::Executor;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::ExprState;
@@ -114,7 +115,7 @@ unsafe fn open_nth_source<'a>(
 ) -> Result<bool, SiftError> {
     unsafe {
         let (st, mut cm) = pg::scan_parts(st_ref);
-        let spec_p = list_nth(st.scopes.cast::<sift_abi::PgList>().as_ref(), idx).cast::<CScopeSpec>();
+        let spec_p = list_nth(st.scopes.cast::<sift_abi::PgList>().as_ref(), idx).as_ptr().cast::<CScopeSpec>();
         let spec = &*spec_p;
         st.spec = spec_p;
         if idx > 0 {

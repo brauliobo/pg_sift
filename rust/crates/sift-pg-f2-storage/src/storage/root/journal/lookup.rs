@@ -9,7 +9,7 @@ use super::prims::{
     sift_f2s3_jrnl_rel_meta_try, sift_f2s3_jrnl_visit, sift_jrnl_memo_begin, sift_jrnl_memo_valid,
 };
 use super::{hold_edit_impl, journal_on_impl, unaffected_impl, walk_edits_rust};
-use crate::f2::storage::common::{copy_slice_to_pg, pg_rs_call, pg_rs_call_out};
+use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out};
 use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -372,8 +372,16 @@ pub unsafe fn sift_f2_journal_dirty(
                     sift_f2s3_jrnl_visit(23, 1);
                 }
                 let res = col.finish();
-                let kv = copy_slice_to_pg(&res.keys, false)?;
-                let mv = copy_slice_to_pg(&res.maps, false)?;
+                let kv = if res.keys.is_empty() {
+                    ptr::null_mut()
+                } else {
+                    sift_pg_base::pg::mem::alloc_slice_current(&res.keys)?
+                };
+                let mv = if res.maps.is_empty() {
+                    ptr::null_mut()
+                } else {
+                    sift_pg_base::pg::mem::alloc_slice_current(&res.maps)?
+                };
                 out.ok = true;
                 out.has_unkeyed_add = res.has_unkeyed_add;
                 out.map_exact = res.map_exact;

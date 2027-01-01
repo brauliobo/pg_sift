@@ -414,9 +414,8 @@ pub struct TidScanContext<'a> {
 pub struct TidScan<'a> {
     pub rel: &'a HostRel,
     pub store: &'a crate::types::CSiftF2Store,
-    pub view: *const crate::types::CSiftPlanSnapshot,
-    pub index: *mut crate::types::TidIndex,
-    pub _owned_index: Option<Box<crate::types::TidIndex>>,
+    pub view: &'a crate::types::CSiftPlanSnapshot,
+    pub index: Option<Box<crate::types::TidIndex>>,
 }
 
 pub type ScanVisitor<'a> =

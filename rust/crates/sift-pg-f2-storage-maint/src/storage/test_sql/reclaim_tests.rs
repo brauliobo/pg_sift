@@ -161,16 +161,16 @@ pub fn sql_f2_dv_append(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         let append = with_dv_image(rel.host(), &d, &rows, |image, unaborted| {
             let image = image.ok_or_else(|| err_msg("a deletion vector is required"))?;
             if unaborted {
-                return Ok(ptr::null_mut());
+                return Ok(None);
             }
             let mark = CDvMark { granule, row: row as u16, _pad: 0, xmax: 0, cmax: 0 };
             let cx = pg_xact_ctx(0)?.cur_cx;
             sift_r3_dv_prepare_delta(&d, image, &[mark], &*cx)
         })?;
-        if !append.is_null() {
-            sift_r3_dv_write_delta(rel.host(), &d, &*append)?;
+        if let Some(delta) = &append {
+            sift_r3_dv_write_delta(rel.host(), &d, delta)?;
         }
-        Ok(SqlRet::bool(!append.is_null()))
+        Ok(SqlRet::bool(append.is_some()))
     }
 }
 pub fn sql_f2_dv(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {

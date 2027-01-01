@@ -11,3 +11,4 @@ sift-pg-base	sift-pg-f1	blocks+2 functions+2 c_void+5 extern_c+1 raw_ptr+2
 sift-pg-col	sift-pg-f1	blocks+3
 sift-pg-base	sift-pg-agg-plan	blocks+6 functions+2 raw_ptr+1
 sift-ffi	sift-pg-agg-plan	blocks+4
+sift-ffi	sift-pg-f2-storage	blocks+8

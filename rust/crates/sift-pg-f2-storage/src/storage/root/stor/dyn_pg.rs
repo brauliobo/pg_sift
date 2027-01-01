@@ -40,9 +40,9 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
         let open = rel;
         let kind = i32::from(open.kind());
         let is_index = kind == RELKIND_INDEX;
-        let mut chk = StorageMetadata::new(9, 0, rel);
+        let mut chk = StorageMetadata { kind: 9, mode: 0, relation: rel.as_ptr(), ..Default::default() };
         chk.inspect();
-        let mut idx_chk = StorageMetadata::new(5, 5, rel);
+        let mut idx_chk = StorageMetadata { kind: 5, mode: 5, relation: rel.as_ptr(), ..Default::default() };
         idx_chk.inspect();
         if is_index {
             if idx_chk.mode == 0 {
@@ -51,7 +51,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
         } else if kind != RELKIND_RELATION || chk.detail == 0 {
             return Ok(());
         }
-        let store = store_open_impl(rel)?;
+        let store = store_open_impl(rel)?.as_ptr();
         if store.is_null() {
             return Ok(());
         }
@@ -211,7 +211,8 @@ fn parse_stored(bytes: &[u8]) -> Option<Stored<'_>> {
 ///
 /// # Safety
 /// `value` is a value in memory that lives for `'a`.
-unsafe fn varlena_bytes<'a>(value: *const u8) -> &'a [u8] {
+unsafe fn varlena_bytes<'a>(datum: sift_pg_base::pg::borrow::PgRef<'a, u8>) -> &'a [u8] {
+    let value = datum.as_ptr().cast::<u8>();
     unsafe {
         let size = match *value {
             1 => 1,
@@ -229,7 +230,12 @@ fn stored_json<'a>(cx: McxtRef<'a>, bytes: &'a [u8]) -> Result<Option<JsonbConta
         Some(Stored::Toasted(stored)) => {
             let copy = cx.alloc_slice(stored)?;
             let value = cx.switch(|| guard(|| unsafe { pg_detoast_datum_packed(copy.as_mut_ptr().cast()) }))?;
-            match parse_stored(unsafe { varlena_bytes(value.cast()) }) {
+            match parse_stored(unsafe {
+                varlena_bytes(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(value.cast())
+                        .ok_or_else(|| SiftError::invariant("missing detoasted value"))?,
+                )
+            }) {
                 Some(Stored::Plain(plain)) => plain,
                 _ => return Ok(None),
             }
@@ -425,14 +431,20 @@ unsafe fn wide_document<'a>(
 ) -> Result<&'a [u8], SiftError> {
     let mut request = PartitionTier {
         partition: probe.store.cast(),
-        data: crate::host::input_ptr(reference.as_ptr()),
+        data: reference.as_ptr().cast_mut().cast(),
         source: cx.as_ptr().cast(),
         oid: reference.len() as u32,
-        ..PartitionTier::new(4, 0, rel.as_ptr())
+        kind: 4,
+        mode: 0,
+        relation: rel.as_ptr().cast(),
+        ..Default::default()
     };
     unsafe {
         request.partition_result()?;
-        Ok(varlena_bytes(ptr::with_exposed_provenance(request.value as usize)))
+        Ok(varlena_bytes(
+            sift_pg_base::pg::borrow::PgRef::from_raw(ptr::with_exposed_provenance(request.value as usize))
+                .ok_or_else(|| SiftError::invariant("missing document"))?,
+        ))
     }
 }
 
@@ -497,7 +509,7 @@ pub unsafe fn dyn_add_granule(
     unsafe {
         if let Some(dicts) = dicts {
             columns.view = sift_rs_granule_open_part(
-                sift_pg_col::host::types::PartReader::borrow(rel, dicts.as_ptr())?,
+                sift_pg_col::host::types::PartReader::borrow(rel, dicts.open().raw().as_ptr())?,
                 record,
                 Some(desc),
             )?;

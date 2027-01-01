@@ -55,7 +55,10 @@ pub(super) fn scan_read_nonnull_rows(
     }
 }
 pub(super) fn scan_skip_open(rel: &HostRel, part: &CSiftPart) -> Result<*mut CSkipReader, SiftError> {
-    unsafe { crate::storage::part::skip_probe::open_skip_reader(rel, part) }
+    unsafe {
+        crate::storage::part::skip_probe::open_skip_reader(rel, part)
+            .map(|skip| skip.map_or(ptr::null_mut(), |reader| reader.into_raw()))
+    }
 }
 pub(super) fn scan_skip_query(
     s: &HostF2Scan,
@@ -70,7 +73,7 @@ pub(super) fn scan_skip_query(
     unsafe {
         pg_try(move || {
             let info = CScanPgInfo::load(s);
-            let col_def = ColSchemaRef::from_ref(schema).col_ptr(col as usize).unwrap_or(ptr::null());
+            let col_def = ColSchemaRef::from_ref(schema).col(col as usize).map_or(ptr::null(), ptr::from_ref);
             let pset = info.psets.byte_add(pred_idx * 88);
             trampolines::sift_skip_query(skip_ptr, col_def.cast(), from_ref(pred).cast(), dc_ptr, pset.cast())
         })
@@ -148,7 +151,13 @@ pub(super) fn scan_pin_zones(
     col: c_int,
 ) -> Result<*const SiftZone, SiftError> {
     let pin_ptr = from_mut(pin);
-    unsafe { pg_try(move || trampolines::sift_f2_pin_zones(rel, &*pin_ptr.cast(), col).cast()) }
+    unsafe {
+        pg_try(move || {
+            trampolines::sift_f2_pin_zones(rel, &*pin_ptr.cast(), col)
+                .map_or(core::ptr::null(), |zones| zones.as_ptr())
+                .cast()
+        })
+    }
 }
 pub(super) fn scan_pin_tidx(rel: &HostRel, pin: &mut CSiftF2PartPin) -> Result<*const CTidIndexEntry, SiftError> {
     let pin_ptr = from_mut(pin);
@@ -192,7 +201,7 @@ pub(super) fn scan_dyn_prune_granule(
         let info = CScanPgInfo::load(s);
         crate::f2::storage::store::scan_rows::sift_f2_dyn_prune_granule(
             rel,
-            crate::storage::abi::ColSchemaRef::from_ptr(schema),
+            Some(ColSchemaRef::from_ref(schema)),
             &mut *pin_ptr,
             sift_pg_base::guard::opt_slice(info.dyn_preds.cast(), info.ndyn_preds.max(0) as usize),
             g,
@@ -264,7 +273,8 @@ pub(super) fn scan_decode_view(
 ) -> Result<(), SiftError> {
     let vslot = from_mut(&mut views[leaf as usize]);
     let col_def = ColSchemaRef::from_ref(schema)
-        .col_ptr(leaf as usize)
+        .col(leaf as usize)
+        .map(ptr::from_ref)
         .ok_or_else(|| SiftError::invariant("missing scan column definition"))?;
     unsafe {
         pg_try(move || {
@@ -320,8 +330,9 @@ pub(super) unsafe fn scan_decode_views(
                 if !views[i].keyp.is_null() {
                     return Ok(());
                 }
-                views[i].keyp =
-                    sift_pg_base::pg::pg_try_call(|| crate::storage::root::view::sift_f2_decode_keyp(gv, leaf, n))?;
+                views[i].keyp = sift_pg_base::pg::pg_try_call(|| {
+                    crate::storage::root::view::sift_f2_decode_keyp(gv, leaf, n).as_mut_ptr()
+                })?;
                 n.max(0) as u64
             } else {
                 let load = views[i].isnull.is_null();
@@ -462,10 +473,13 @@ pub(super) fn scan_dict_pred_load(
                 count = u64::from(dcr.n_matches) + u64::from(dcr.n_maybe);
             } else if loaded {
                 cf.fsst_part = sift_pg_col::gran::tramps::gran_result_out(None, ptr::null_mut(), |out| {
-                    *out = crate::storage::granule::filter::fsst::fsst_pred_prepare_impl(
-                        &*(*dict).fsst.cast(),
-                        &*from_ref(pred).cast(),
-                    )?
+                    *out = core::ptr::from_mut(
+                        crate::storage::granule::filter::fsst::fsst_pred_prepare_impl(
+                            &*(*dict).fsst.cast(),
+                            &*from_ref(pred).cast(),
+                        )?
+                        .leak()?,
+                    )
                     .cast();
                     Ok(())
                 });
@@ -490,7 +504,7 @@ pub(super) fn scan_exc_blocks_pred(
     let (exc_ptr, nexc) = (slice_ptr(exc), exc.len() as c_int);
     unsafe {
         pg_try(move || {
-            let col_def = ColSchemaRef::from_ref(schema).col_ptr(col as usize).unwrap_or(ptr::null());
+            let col_def = ColSchemaRef::from_ref(schema).col(col as usize).map_or(ptr::null(), ptr::from_ref);
             if part_level {
                 trampolines::sift_f2_exc_blocks_part_pred(rel, part, col_def.as_ref(), pred, exc, col)
             } else {
@@ -635,9 +649,11 @@ pub(super) fn scan_hydrate_tails(
         pg_try(move || {
             crate::f2::manifest::mf::rt_tail::sift_plan_hydrate_tails(
                 rel,
-                plan_pp.cast(),
+                &mut *plan_pp.cast(),
                 <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(CScanPgInfo::load(s).cx),
             )
+            .into_raw()
+            .cast::<sift_pg_table::types::CSiftPartTailView>()
             .cast_const()
             .cast()
         })?

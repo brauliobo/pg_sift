@@ -6,7 +6,6 @@ use super::{
 use crate::f2::storage::abi::consts::SIFT_PREAGG_MAX_CUBES;
 use crate::f2::storage::common::pg_rs_call;
 use crate::f2::storage::root::leaf;
-use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
 use crate::f2::storage::source_root::sift_f2rs_scope_ord_position;
 use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
@@ -16,7 +15,8 @@ use sift_pg_base::pg::McxtRef;
 fn scope_position(s: &CSiftPlanSnapshot, ord: c_int) -> c_int {
     unsafe {
         let mut steps = 0u64;
-        let pos = sift_f2rs_scope_ord_position(s.scopes.cast(), s.nscopes, ord, &mut steps);
+        let pos =
+            sift_f2rs_scope_ord_position(sift_pg_base::view::slice_i32(s.scopes.cast(), s.nscopes), ord, &mut steps);
         leaf::f2r_count_scope_map_compare(steps);
         pos
     }
@@ -123,12 +123,8 @@ pub unsafe fn sift_plan_scope_map_put(
         if sr.scope_maps.is_null() {
             pg_rs_call(ptr::null_mut(), |eb| {
                 run_ffi(eb, || {
-                    let p = sift_f2s3_tail_mcxt_alloc_in_try(
-                        sr.cx.cast::<sift_abi::HostMemCtx>().as_ref(),
-                        (n as usize) * elem_sz,
-                        true,
-                    )?;
-                    sr.scope_maps = p;
+                    sr.scope_maps =
+                        sift_pg_base::pg::mcxt::pg_alloc_in(sr.cx.cast(), n as usize * elem_sz, true)?.cast();
                     sr.nscope_maps = n;
                     Ok(())
                 })

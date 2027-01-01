@@ -193,10 +193,10 @@ unsafe fn stream_bytes(rel: &HostRel, part: PartViewRef<'_>, c: &mut Census) -> 
                 let mut inline_chunks = 0u64;
                 if s.tag == SEC_SCOPE_ROOT {
                     let (mut exts, mut ne) = (ptr::null_mut(), 0u32);
-                    let sec_ptr = sift_part_section(part.as_ptr(), SEC_SCOPE_ROOT);
+                    let sec_ptr = sift_part_section(part.open().raw().as_ptr(), SEC_SCOPE_ROOT);
                     sift_pg_base::host_result!(sift_f2s3_tail_scope_root_read_try(
                         rel.as_ptr(),
-                        part.as_ptr(),
+                        part.open().raw().as_ptr(),
                         sec_ptr.cast(),
                         &mut exts,
                         &mut ne,

@@ -100,16 +100,7 @@ unsafe fn prune_rows_zone(
         for kid_preds in &compiled_kids {
             kmask[..nw].copy_from_slice(&rows[..nw]);
             for cp in kid_preds {
-                let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-                    sift_r3_granule_filter_compressed_live(
-                        ptr::from_ref(v).cast(),
-                        ptr::from_ref(cp).cast(),
-                        kmask.as_ptr(),
-                        tmp.as_mut_ptr(),
-                        output,
-                        eb,
-                    )
-                })?;
+                let res = sift_r3_granule_filter_compressed_live(v, cp, Some(&kmask), &mut tmp)?;
                 if res == SIFT_CFILT_ALL_FALSE {
                     kmask[..nw].fill(0);
                     break;
@@ -133,9 +124,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
     rows_s: &mut [u64],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let Some(gv) = crate::f2::storage::abi::GranuleViewRef::from_ptr(ptr::from_ref(v)) else {
-            return Ok(());
-        };
+        let gv = crate::f2::storage::abi::GranuleViewRef::from_ref(v);
         let nrows = u32::from(gv.nrows());
         let nw = (nrows as usize).div_ceil(64);
         if rows_s[..nw].iter().all(|&w| w == 0) {
@@ -181,16 +170,7 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             if !subgran::load_chunk_for_cfilt(&*index, lgr, ch, rows_s, nrows, chunk_refs)? {
                 continue;
             }
-            let res: c_int = sift_pg_base::guard::host_out(0, |output, eb| {
-                sift_r3_granule_filter_compressed_live(
-                    ptr::from_ref(v).cast(),
-                    ptr::from_ref(cp).cast(),
-                    rows_s.as_ptr(),
-                    mask.as_mut_ptr(),
-                    output,
-                    eb,
-                )
-            })?;
+            let res = sift_r3_granule_filter_compressed_live(v, cp, Some(&rows_s), &mut mask)?;
             if res == SIFT_CFILT_ALL_FALSE {
                 rows_s.fill(0);
                 alive = false;
@@ -265,9 +245,7 @@ pub unsafe fn sift_rs_f2_pull_prune_elems(
             return Ok(SIFT_F2_ELEMS_NONE_ZONE);
         }
         let pv = prr.view();
-        let Some(gv) = crate::f2::storage::abi::GranuleViewRef::from_ptr(ptr::from_ref(v)) else {
-            return Ok(SIFT_F2_ELEMS_MAYBE as i32);
-        };
+        let gv = crate::f2::storage::abi::GranuleViewRef::from_ref(v);
         for (el, &is_none) in pv.elems.iter().zip(pv.elem_dict_none.iter()) {
             let leaf = el.col;
             let Some(cref) = gv.chunk_ref((leaf + 1) as usize) else {

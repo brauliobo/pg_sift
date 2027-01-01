@@ -31,7 +31,7 @@ pub(crate) unsafe fn sift_f2e_pg_colstat_alloc_slots(
         return Ok((ptr::null_mut(), ptr::null_mut()));
     }
     let cx = c.arg0.cast::<HostMemCtx>();
-    let p = crate::common::call_eb(|eb| unsafe { pg_mcxt_alloc(cx.as_ref(), bytes, 32, true, Some(eb)) })?;
+    let p = unsafe { pg_mcxt_alloc(cx.as_ref(), bytes, 32, true) }?.into_raw().cast::<core::ffi::c_void>();
     if p.is_null() {
         return Ok((ptr::null_mut(), ptr::null_mut()));
     }

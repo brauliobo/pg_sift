@@ -3,17 +3,17 @@ use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::abi::base::{CColIn, CPartBuf};
 use crate::f2::storage::abi::granule::{
     CChunkOpts, CChunkRef, CGranulePartDict, CStringInfoData, GRANULE_FRAME_ROWS, SIFT_FSST_CHECKPOINT_MAGIC,
-    SIFT_FSST_CHECKPOINT_ROWS, SIFT_FSST_SIZE, sift_f2d_gran_part_buf_zero,
+    SIFT_FSST_CHECKPOINT_ROWS, sift_f2d_gran_part_buf_zero,
 };
 use crate::f2::storage::abi::granule_gp::{
     CChunkSplice, CChunkSplices, CR3DictEnc, SIFT_CELL_STR, SIFT_CENC_DICT_CODE, SIFT_CENC_FIXED16,
     SIFT_CENC_INTERVAL16, SIFT_CENC_NUM128, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, SIFT_CENC_STR_INLINE,
     SIFT_CENC_STR_VIEW, SIFT_CENC_UUID16, SIFT_CHINT_AUTO, SIFT_CHINT_INTERVAL, SIFT_CHINT_NUM128, SIFT_CHINT_UUID,
     SIFT_CHINT_VIEW, SIFT_CHUNK_WIDE_STR_MIN, SIFT_DICT_PART_MAX, SIFT_ENC_FRAMED, SIFT_ENC_PART_DICT,
-    SIFT_TIER_COLD_L2, col_in_xplen, sift_fsst_encode, sift_fsst_train, sift_r3_fsst_put_table_try, sift_r3_sb_char,
-    tier_is_cold,
+    SIFT_TIER_COLD_L2, col_in_xplen, sift_fsst_encode, sift_r3_fsst_put_table_try, sift_r3_sb_char, tier_is_cold,
+    train_fsst,
 };
-use crate::f2::storage::codec::blob::{SiftRsCcEncodeStrsArgs, sift_rs_cc_encode_strs};
+use crate::f2::storage::codec::blob::sift_rs_cc_encode_strs;
 use crate::f2::storage::common::{
     MAX_ALLOC_SIZE, invalid_err, limit_err, scope_alloc, scope_alloc_huge, scope_alloc_t, scope_free,
 };
@@ -41,12 +41,7 @@ const UUID_PROBE_ROWS: c_int = 64;
 const UUID_PREFIX_MAX: usize = 8;
 #[inline]
 pub(crate) fn xp_len(col: &CColIn, i: usize) -> u32 {
-    let xp = col_in_xplen(col);
-    if xp.is_null() { 0 } else { unsafe { *xp.add(i) } }
-}
-#[inline]
-unsafe fn slice_of<'a>(p: *const c_char, len: u32) -> &'a [u8] {
-    if len == 0 || p.is_null() { &[] } else { unsafe { opt_slice(p.cast::<u8>(), len as usize) } }
+    col_in_xplen(col, i + 1).last().copied().unwrap_or_default()
 }
 unsafe fn cc_encode_strs_to_sb(
     out: &mut CStringInfoData,
@@ -55,15 +50,7 @@ unsafe fn cc_encode_strs_to_sb(
     pol: &SiftCcPolicy,
     cdict: Option<&sift_abi::handles::ZstdCDict>,
 ) -> Result<bool, SiftError> {
-    let args = SiftRsCcEncodeStrsArgs {
-        off: off.as_ptr(),
-        bytes: bytes.as_ptr().cast(),
-        n: (off.len() - 1) as u32,
-        pol,
-        scan: ptr::null_mut(),
-        cdict: cdict.map_or(ptr::null(), ptr::from_ref),
-    };
-    let blob = unsafe { sift_rs_cc_encode_strs(args) }?;
+    let blob = sift_rs_cc_encode_strs(off, bytes, Some(pol), None, cdict)?;
     sb_append(out, &blob)?;
     Ok(cdict.is_some() && !blob.is_empty())
 }
@@ -83,7 +70,7 @@ impl<'a> Strings<'a> {
             if !self.col.isnull.is_null() && *self.col.isnull.add(i) {
                 return None;
             }
-            Some(slice_of(*self.col.s.add(i), *self.col.slen.add(i)))
+            Some(opt_slice((*self.col.s.add(i)).cast(), *self.col.slen.add(i) as usize))
         }
     }
     fn values(self) -> impl Iterator<Item = &'a [u8]> {
@@ -157,7 +144,7 @@ unsafe fn put_dict(
             let _ =
                 cc_encode_strs_to_sb(&mut blob, &off, opt_slice(bytes.data.cast(), bytes.len as usize), &pol, None)?;
             let hdr: [u32; 2] = [nd as u32, 0];
-            sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
+            sb_append_raw(s, &hdr)?;
             let _ = cc_blob_put_impl(s, &blob)?;
             for i in 0..nn as usize {
                 c[i] = rank[code[i] as usize] as i64;
@@ -232,9 +219,9 @@ unsafe fn put_block(
         }
         let alloc_sz = (total as usize).max(1);
         let bytes = if opt.framed && total >= MAX_ALLOC_SIZE as u64 {
-            scope_alloc_huge(alloc_sz)?.cast::<c_char>()
+            scope_alloc_huge(alloc_sz)?.leak().as_mut_ptr().cast::<c_char>()
         } else {
-            scope_alloc(alloc_sz, false)?.cast::<c_char>()
+            scope_alloc(alloc_sz, false)?.leak().as_mut_ptr().cast::<c_char>()
         };
         for (&start, value) in off.iter().zip(strings.values()) {
             sift_pg_base::guard::copy_opt(value.as_ptr(), bytes.cast::<u8>().add(start as usize), value.len());
@@ -278,7 +265,7 @@ unsafe fn put_block(
                         return Err(error);
                     }
                     if (framed.len as u64) * 100 <= ((blob.len as u64) + 8) * 115 {
-                        let ar = sb_append_raw(s, framed.data.cast::<u8>(), framed.len as usize);
+                        let ar = sb_append_raw(s, sift_pg_base::guard::opt_slice(framed.data, framed.len as usize));
                         sb_free(&mut framed);
                         ar?;
                         return Ok(SIFT_ENC_FRAMED);
@@ -291,7 +278,7 @@ unsafe fn put_block(
             sb_free(&mut blob);
             r2
         })();
-        scope_free(bytes);
+        scope_free(bytes.cast());
         res
     }
 }
@@ -303,7 +290,7 @@ fn put_fsst_payload(
     nn: c_int,
     opt: &CChunkOpts,
 ) -> Result<(), SiftError> {
-    sb_append_raw(s, hdr.as_ptr().cast::<u8>(), 8)?;
+    sb_append_raw(s, &hdr)?;
     let _ = put_cc_ints_impl(s, coded, opt)?;
     sb_append(s, enc)?;
     unsafe { host_result!(sift_r3_sb_char(s, 0)) }?;
@@ -329,45 +316,31 @@ unsafe fn put_fsst(
     opt: &CChunkOpts,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut p = vec![ptr::null::<c_char>(); nn as usize];
-        let mut len = vec![0u32; nn as usize];
-        let mut raw = 0u64;
-        for (k, value) in strings.values().enumerate() {
-            p[k] = value.as_ptr().cast();
-            len[k] = value.len() as u32;
-            raw += value.len() as u64;
-        }
+        let samples: Vec<_> = strings.values().collect();
+        let raw = samples.iter().map(|v| v.len() as u64).sum::<u64>();
         if raw < SIFT_FSST_MIN_BYTES || raw >= SIFT_FSST_AVG_MAX * (nn as u64) {
             return Ok(false);
         }
-        let t = scope_alloc(SIFT_FSST_SIZE, false)?;
-        let mut permille = 0u32;
-        sift_fsst_train(t.cast(), p.as_ptr(), len.as_ptr(), nn, &mut permille);
-        if permille > SIFT_FSST_MAX_PERMILLE {
-            scope_free(t);
+        let mut table = scope_alloc_t::<crate::codec::SiftFsst>(1, false)?;
+        let t = table[0].write(crate::codec::SiftFsst::default());
+        if train_fsst(t, &samples) > SIFT_FSST_MAX_PERMILLE {
             return Ok(false);
         }
-        let enc = match scope_alloc(2 * raw as usize + 1, false) {
-            Ok(e) => e.cast::<u8>(),
-            Err(e) => {
-                scope_free(t);
-                return Err(e);
-            }
-        };
-        let mut coded = vec![0i64; nn as usize];
+        let mut enc = scope_alloc(2 * raw as usize + 1, false)?;
+        let mut coded = Vec::with_capacity(samples.len());
         let mut total = 0u32;
-        for idx in 0..nn as usize {
-            let cl = sift_fsst_encode(t.cast(), p[idx], len[idx], enc.add(total as usize));
-            coded[idx] = cl as i64;
+        for sample in samples {
+            let cl = sift_fsst_encode(
+                t,
+                sample.as_ptr().cast(),
+                sample.len() as u32,
+                enc[total as usize..].as_mut_ptr().cast(),
+            );
+            coded.push(i64::from(cl));
             total += cl;
         }
-        let r = (|| {
-            host_result!(sift_r3_fsst_put_table_try(s, t.cast()))?;
-            put_fsst_payload(s, [raw as u32, total], &coded, opt_slice(enc, total as usize), nn, opt)
-        })();
-        scope_free(enc);
-        scope_free(t);
-        r?;
+        host_result!(sift_r3_fsst_put_table_try(s, ptr::from_ref(t).cast()))?;
+        put_fsst_payload(s, [raw as u32, total], &coded, opt_slice(enc.as_ptr().cast(), total as usize), nn, opt)?;
         Ok(true)
     }
 }
@@ -395,10 +368,10 @@ unsafe fn put_cold_strs(
             && unsafe { put_fsst(&mut fsst, strings, nn, opt)? }
             && fsst_beats_block(fsst.len as usize, block.len as usize, opt.tier, (mods & SIFT_ENC_FRAMED) != 0);
         if use_fsst {
-            sb_append_raw(s, fsst.data.cast::<u8>(), fsst.len as usize)?;
+            sb_append_raw(s, unsafe { sift_pg_base::guard::opt_slice(fsst.data, fsst.len as usize) })?;
             Ok(SIFT_CENC_STR_FSST)
         } else {
-            sb_append_raw(s, block.data.cast::<u8>(), block.len as usize)?;
+            sb_append_raw(s, unsafe { sift_pg_base::guard::opt_slice(block.data, block.len as usize) })?;
             Ok(SIFT_CENC_STR_BLOCK | mods)
         }
     })();
@@ -418,7 +391,7 @@ unsafe fn put_part_fsst(
             return Ok(false);
         }
         let mut coded = vec![0i64; nn as usize];
-        let enc = scope_alloc(2 * raw as usize + 1, false)?.cast::<u8>();
+        let enc = scope_alloc(2 * raw as usize + 1, false)?.leak().as_mut_ptr().cast::<u8>();
         let mut total = 0u32;
         for (k, value) in strings.values().enumerate() {
             let cl =
@@ -432,7 +405,7 @@ unsafe fn put_part_fsst(
         } else {
             Ok(())
         };
-        scope_free(enc);
+        scope_free(enc.cast());
         r?;
         Ok(pays)
     }
@@ -453,7 +426,7 @@ fn put_view(s: &mut CStringInfoData, strings: Strings<'_>, nn: c_int) -> Result<
             }
         }
         sb_append(s, &views)?;
-        sb_append_raw(s, heap.data.cast(), heap.len as usize)?;
+        sb_append_raw(s, unsafe { sift_pg_base::guard::opt_slice(heap.data, heap.len as usize) })?;
         sb_pad8(s)
     })();
     sb_free(&mut heap);

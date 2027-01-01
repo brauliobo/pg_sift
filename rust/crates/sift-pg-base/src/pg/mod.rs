@@ -177,6 +177,7 @@ pub use heavy_lock::{HeavyLock, HeldHeavyLock, PartLock};
 pub use list::{list_iter, list_len, list_nth, list_nth_int, list_nth_oid, list_oids};
 #[cfg(feature = "host-pg")]
 pub use mcxt::{McxtRef, PgMcxtGuard, PgMemCtx, context, mcxt_current, mcxt_switch};
+pub use mem::{PgBox, PgSlice};
 #[cfg(feature = "host-pg")]
 pub use mem::{alloc_typed, alloc_typed_in, grow_typed};
 pub use mem::{checked_array_bytes, checked_grow_cap, zero_grown_tail};
@@ -192,7 +193,7 @@ pub use rel_kind::{
 #[cfg(feature = "host-pg")]
 pub use scan::{IndexScan, NewKeys, StartedScan, TidBitmap};
 #[cfg(feature = "host-pg")]
-pub use scratch::{McxtOps, PgBox, PgSlice};
+pub use scratch::McxtOps;
 #[cfg(feature = "host-pg")]
 pub use sift_host::{HostReport, SqlState};
 pub use sift_pg_macros::pg_entry;

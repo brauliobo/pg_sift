@@ -21,6 +21,8 @@ use crate::f2::preagg::api::am::sift_f2c_current_mem_ctx;
 use crate::f2::preagg::common::host_alloc_array;
 use crate::host::sift_cdi_walk_group;
 use crate::host::{sift_dv_mask64, sift_rowbuf_new};
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::pnstrdup;
 
@@ -30,8 +32,8 @@ use crate::f2::preagg::common::{FIRST_LOW_INVALID_HEAP_ATTNUM, SIFT_F2_HOST_TABL
 use crate::f2::preagg::part::col_delta_patch_next as sift_col_delta_patch_next;
 use crate::host::sift_rowbuf_add_granule_cols;
 use crate::host::{
-    host_alloc_bytes, sift_col_delta_gran_map, sift_col_delta_patches_all, sift_col_delta_patches_of,
-    sift_corr_row_diff_after_fold, sift_corr_row_snapshot_before_fold, sift_dv_granule, sift_f2_store_attr_leaves,
+    sift_col_delta_gran_map, sift_col_delta_patches_all, sift_col_delta_patches_of, sift_corr_row_diff_after_fold,
+    sift_corr_row_snapshot_before_fold, sift_dv_granule, sift_f2_store_attr_leaves,
     sift_granule_state_digest_col_patch, sift_rowbuf_rows,
 };
 use crate::shared::{CColIn, CPreaggGran, SiftPartDesc};
@@ -256,18 +258,14 @@ unsafe fn rowbuf_elem_parent(rb: &CRowBuf, leaf_idx: u16) -> i16 {
     }
 }
 /// Moves column array `*slot` into a copy whose elements `off..off + old_cnt` of `total` become `new_cnt` long.
-unsafe fn resize_elem_slot<T>(rb: &CRowBuf, slot: *mut *mut T, (off, old_cnt, new_cnt, total): (u32, u32, u32, u32)) {
+unsafe fn resize_elem_slot<T: Copy + sift_pg_base::zero::FromZeros>(
+    rb: &CRowBuf,
+    slot: *mut *mut T,
+    span: (u32, u32, u32, u32),
+) {
     unsafe {
-        *slot = crate::host::sift_cdi_resize_elem_arr(
-            (*slot).cast(),
-            size_of::<T>(),
-            off,
-            old_cnt,
-            new_cnt,
-            total,
-            sift_pg_base::pg::context(rb.cx.cast()).as_ptr(),
-        )
-        .cast();
+        let src = (!(*slot).is_null()).then(|| sift_pg_base::guard::opt_slice(*slot, span.3 as usize));
+        *slot = crate::host::sift_cdi_resize_elem_arr(src, span, sift_pg_base::pg::context(rb.cx.cast())).as_mut_ptr();
     }
 }
 unsafe extern "C" fn rowbuf_group_cell_cb(
@@ -435,7 +433,11 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
                 continue;
             }
             let mut it = [0u8; 72];
-            sift_col_delta_patches_of(it.as_mut_ptr().cast(), gm.cast(), attnum);
+            sift_col_delta_patches_of(
+                &mut *it.as_mut_ptr().cast(),
+                gm.cast::<sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap>().as_ref(),
+                attnum,
+            );
             loop {
                 let Some(p) = sift_col_delta_patch_next(it.as_mut_ptr().cast()).as_ref() else {
                     break;
@@ -485,7 +487,7 @@ unsafe fn selected_rows(
             return ptr::null_mut();
         }
         let n = (&*rb).n;
-        let selected = host_alloc_bytes((n.max(1) as usize) * size_of::<bool>(), false).cast::<bool>();
+        let selected = callback_result(alloc_typed::<bool>(n.max(1) as usize, false));
         let rows = sift_pg_base::guard::opt_slice_mut(selected.cast::<MaybeUninit<bool>>(), n.max(0) as usize);
         for (r, dst) in rows.iter_mut().enumerate() {
             if *unknown {
@@ -562,7 +564,7 @@ unsafe fn try_passthrough_dcode(
         col.s = ptr::null();
         col.slen = ptr::null();
         if (cref.flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) != 0 {
-            let tags = host_alloc_bytes(cap, false);
+            let tags = callback_result(alloc_typed::<u8>(cap, false));
             let _ = sift_granule_tags(view, phys, tags);
             col.tag = tags;
         } else {

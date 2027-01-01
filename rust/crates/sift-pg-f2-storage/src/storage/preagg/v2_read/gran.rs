@@ -4,7 +4,6 @@ use crate::c::sift_host_free;
 use crate::f2::consts::{F2C_PV_FILL, F2C_PV_READ_FILLED};
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_SEC_FLAG_BLOCKED, sift_f2d_part_section};
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
-use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::sec_comp::try_with_part_sec_slice;
 use crate::f2::storage::preagg::rollup::sift_preagg_rollup_fill;
 use crate::f2::storage::preagg::types::{
@@ -242,14 +241,20 @@ unsafe fn read_planned_soa_blocks(
             compact[buf_off..buf_off + copy_len].copy_from_slice(&hdr_slice[r_start as usize..have_len as usize]);
             let rem = r_end - have_len;
             if rem > 0 {
-                preagg_read_bytes(unsafe { &*rel }, pp, from + have_len, rem, unsafe {
-                    compact.as_mut_ptr().add(buf_off + copy_len)
-                })?;
+                preagg_read_bytes(
+                    unsafe { &*rel },
+                    pp,
+                    from + have_len,
+                    &mut compact[buf_off + copy_len..buf_off + copy_len + rem as usize],
+                )?;
             }
         } else {
-            preagg_read_bytes(unsafe { &*rel }, pp, from + r_start, r_end - r_start, unsafe {
-                compact.as_mut_ptr().add(buf_off)
-            })?;
+            preagg_read_bytes(
+                unsafe { &*rel },
+                pp,
+                from + r_start,
+                &mut compact[buf_off..buf_off + (r_end - r_start) as usize],
+            )?;
         }
     }
     let ranges = &scratch.ranges;
@@ -270,7 +275,7 @@ pub(super) fn gran_read_stored(
     cube: c_int,
     g: u32,
     borrow: bool,
-    spec: *const SiftPreaggReadSpec,
+    spec: Option<&SiftPreaggReadSpec>,
     out: &mut CPreaggGran,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -284,7 +289,7 @@ pub(super) fn gran_read_stored(
             return Err(corrupt("a granule number"));
         }
         let cur_cx = &*(crate::host::bindings().preagg.sift_f2c_current_mem_ctx)();
-        *out = empty_preagg_gran(Some(rel), pp as *const _, Some(cur_cx), g);
+        *out = empty_preagg_gran(rel, pp, Some(cur_cx), g);
         let dir = granule_dir(rel, pp, cd, r)?;
         let (from, to) = gran_wire_range(cd, layout, dir, g);
         let wlen = to.saturating_sub(from);
@@ -305,29 +310,36 @@ pub(super) fn gran_read_stored(
             }
             return Ok(());
         }
-        let rspec = spec.cast::<SiftPreaggReadSpec>().as_ref();
+        let rspec = spec;
         if let Some(sw) = rspec.map(|s| s.slice_wlen).filter(|p| !p.is_null()) {
             sw.write(wlen);
         }
-        if try_with_part_sec_slice(rel, open_part(pp.part)?, pp.sec_tag, pp.sec_base + from, wlen, |raw_slice| {
-            if let Some(s) =
-                rspec.filter(|s| layout == SIFT_PAG_WIRE_SOA && (s.max_stored_work > 0.0 || s.bound_mask != 0))
-            {
-                let r_spec = read_spec_to_rust(s);
-                let plan =
-                    soa_plan_blocks(cd, raw_slice, wlen, &r_spec).map_err(|_| corrupt("the cells of a granule"))?;
-                if finish_plan_verdict(s, &plan, borrow, out) {
-                    return Ok(());
+        if try_with_part_sec_slice(
+            rel,
+            sift_pg_col::host::types::OpenPart::borrow(pp.part).map(crate::storage::abi::PartViewRef::from)?,
+            pp.sec_tag,
+            pp.sec_base + from,
+            wlen,
+            |raw_slice| {
+                if let Some(s) =
+                    rspec.filter(|s| layout == SIFT_PAG_WIRE_SOA && (s.max_stored_work > 0.0 || s.bound_mask != 0))
+                {
+                    let r_spec = read_spec_to_rust(s);
+                    let plan =
+                        soa_plan_blocks(cd, raw_slice, wlen, &r_spec).map_err(|_| corrupt("the cells of a granule"))?;
+                    if finish_plan_verdict(s, &plan, borrow, out) {
+                        return Ok(());
+                    }
+                    if !plan.kept_blocks.is_empty() {
+                        return unpack_planned_from_full_slice(pp, cd, r, raw_slice, &plan, &r_spec, s, borrow, out);
+                    }
                 }
-                if !plan.kept_blocks.is_empty() {
-                    return unpack_planned_from_full_slice(pp, cd, r, raw_slice, &plan, &r_spec, s, borrow, out);
+                if !unpack_cells_into(pp, cd, r, layout, byte_dir, borrow, raw_slice, mlen as usize, spec, out)? {
+                    return Err(corrupt("the cells of a granule"));
                 }
-            }
-            if !unpack_cells_into(pp, cd, r, layout, byte_dir, borrow, raw_slice, mlen as usize, spec, out)? {
-                return Err(corrupt("the cells of a granule"));
-            }
-            Ok(())
-        })?
+                Ok(())
+            },
+        )?
         .is_some()
         {
             return Ok(());
@@ -338,7 +350,7 @@ pub(super) fn gran_read_stored(
                 let mut scratch = GranScratchGuard::take();
                 let mut peek = [0u8; 2048];
                 let plen = (wlen as usize).min(peek.len());
-                preagg_read_bytes(rel, pp, from, plen as u64, peek.as_mut_ptr())?;
+                preagg_read_bytes(rel, pp, from, &mut peek[..plen])?;
                 let r_spec = read_spec_to_rust(s);
                 let mut plan =
                     soa_plan_blocks(cd, &peek[..plen], wlen, &r_spec).map_err(|_| corrupt("the cells of a granule"))?;
@@ -348,13 +360,7 @@ pub(super) fn gran_read_stored(
                     let dbuf = ensure_scratch_len(&mut scratch.0.dbuf, need);
                     dbuf[..plen].copy_from_slice(&peek[..plen]);
                     if need > plen {
-                        preagg_read_bytes(
-                            rel,
-                            pp,
-                            from + plen as u64,
-                            (need - plen) as u64,
-                            dbuf.as_mut_ptr().add(plen),
-                        )?;
+                        preagg_read_bytes(rel, pp, from + plen as u64, &mut dbuf[plen..need])?;
                     }
                     dbuf_len = need;
                     plan = soa_plan_blocks(cd, dbuf, wlen, &r_spec).map_err(|_| corrupt("the cells of a granule"))?;
@@ -408,7 +414,7 @@ pub(super) fn gran_read_stored(
         if wlen > PREAGG_SPAN_BYTES {
             let mut scratch = GranScratchGuard::take();
             let raw = ensure_scratch_len(&mut scratch.0.raw, wlen as usize);
-            preagg_read_bytes(rel, pp, from, wlen, raw.as_mut_ptr())?;
+            preagg_read_bytes(rel, pp, from, raw)?;
             if !unpack_cells_into(pp, cd, r, layout, byte_dir, borrow, raw, mlen as usize, spec, out)? {
                 return Err(corrupt("the cells of a granule"));
             }
@@ -427,7 +433,7 @@ pub(super) fn gran_read_stored(
             }
             let need_span = r.span.is_null() || (*r.span).refs > 1 || (*r.span).cap < PREAGG_SPAN_BYTES;
             if need_span {
-                span_unref(r.span);
+                span_unref(r.span.as_mut());
                 r.span = ptr::null_mut();
                 r.from = 0;
                 r.to = 0;
@@ -451,7 +457,7 @@ pub(super) fn gran_read_stored(
             r.from = 0;
             r.to = 0;
             let data_ptr = r.span.cast::<u8>().add(size_of::<CPreaggSpan>());
-            preagg_read_bytes(rel, pp, from, end - from, data_ptr)?;
+            preagg_read_bytes(rel, pp, from, sift_pg_base::guard::opt_slice_mut(data_ptr, (end - from) as usize))?;
             r.from = from;
             r.to = end;
         }
@@ -519,11 +525,12 @@ unsafe fn cell_matches_fill_spec(cd: &SiftPreaggCubeDesc, hdr: &SiftPreaggGroupH
 }
 unsafe fn filter_cells_in_place(
     cd: &SiftPreaggCubeDesc,
-    cells: *mut u8,
-    ncells: u32,
+    gran: &mut CPreaggGran,
     csize: usize,
     spec: &SiftPreaggReadSpec,
 ) -> u32 {
+    let ncells = gran.ncells;
+    let cells = gran.cells.cast::<u8>();
     if ncells == 0 || cells.is_null() || spec.bound_mask == 0 {
         return ncells;
     }
@@ -548,14 +555,14 @@ pub(super) fn gran_read_filled(
     cube: c_int,
     g: u32,
     borrow: bool,
-    spec: *const SiftPreaggReadSpec,
+    spec: Option<&SiftPreaggReadSpec>,
     out: &mut CPreaggGran,
 ) -> Result<(), SiftError> {
     unsafe {
         (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_READ_FILLED);
         let cd = &pp.cube[cube as usize];
         let csize = cd.cell_size();
-        let rspec = spec.cast::<SiftPreaggReadSpec>().as_ref();
+        let rspec = spec;
         let nd = usize::from(cd.ndims).min(SIFT_PREAGG_MAX_DIMS);
         let dim_limit_mask: u16 = if nd >= 16 { u16::MAX } else { (1u16 << nd) - 1 };
         let fill_bound_mask = rspec.map_or(0, |s| s.bound_mask & dim_limit_mask);
@@ -576,16 +583,15 @@ pub(super) fn gran_read_filled(
             budget_work: ptr::null_mut(),
             budget_all_blocks: ptr::null_mut(),
         });
-        let fill_spec_ptr = fill_spec.as_ref().map_or(ptr::null(), |s| s as *const SiftPreaggReadSpec);
 
         let mut stored = *out;
-        gran_read_stored(rel, pp, cube, g, false, fill_spec_ptr, &mut stored)?;
+        gran_read_stored(rel, pp, cube, g, false, fill_spec.as_ref(), &mut stored)?;
         *out = stored;
-        if fill_spec_ptr.is_null() && stored.ncells == 0 {
+        if fill_spec.is_none() && stored.ncells == 0 {
             return Ok(());
         }
         let mut full = *out;
-        gran_read_stored(rel, pp, 0, g, false, fill_spec_ptr, &mut full)?;
+        gran_read_stored(rel, pp, 0, g, false, fill_spec.as_ref(), &mut full)?;
         if let Some(sw) = rspec.map(|s| s.slice_wlen).filter(|p| !p.is_null()) {
             let (mut wl1, mut wl0) = (0u64, 0u64);
             if g < pp.hdr.ngranules {
@@ -602,8 +608,8 @@ pub(super) fn gran_read_filled(
         // boundaries. Filter both halves in-place against `fill_spec` so every
         // remaining multi-child group in `full` is guaranteed to exist in `stored`.
         if let Some(fs) = fill_spec.as_ref() {
-            stored.ncells = filter_cells_in_place(cd, stored.cells.cast(), stored.ncells, csize, fs);
-            full.ncells = filter_cells_in_place(cd, full.cells.cast(), full.ncells, csize, fs);
+            stored.ncells = filter_cells_in_place(cd, &mut stored, csize, fs);
+            full.ncells = filter_cells_in_place(cd, &mut full, csize, fs);
             out.ncells = stored.ncells;
         }
         if stored.ncells == 0 && full.ncells == 0 {
@@ -630,13 +636,17 @@ pub(super) fn gran_read_filled(
         let total_bytes = ((full.ncells + stored.ncells) as usize) * csize;
         let cells = if borrow {
             let (read_cx, rcube) = (pp.read_context(), &mut *pp.read.add(cube as usize));
-            borrow_cell_span(rcube, read_cx, total_bytes, &mut out.span)?
+            borrow_cell_span(rcube, read_cx, total_bytes, out)?
         } else {
-            pg_alloc_cur(total_bytes, false)?
+            crate::host::HostBytes::zeroed(total_bytes)?.leak()
         };
         (crate::host::bindings().preagg.f2c_phase_visit)(F2C_PV_FILL);
-        let merged =
-            sift_preagg_rollup_fill(cd, full.cells.cast(), full.ncells, stored.cells.cast(), stored.ncells, cells);
+        let merged = sift_preagg_rollup_fill(
+            cd,
+            sift_pg_base::guard::opt_slice(full.cells.cast(), full.ncells as usize * csize),
+            sift_pg_base::guard::opt_slice(stored.cells.cast(), stored.ncells as usize * csize),
+            cells,
+        );
         if !full.cells.is_null() {
             sift_host_free(full.cells);
         }
@@ -650,7 +660,7 @@ pub(super) fn gran_read_filled(
             return Err(corrupt("the cells of a granule of a rollup"));
         }
         out.ncells = merged;
-        out.cells = cells.cast();
+        out.cells = cells.as_mut_ptr().cast();
         out.borrowed = borrow;
         out.pruned_all = false;
         Ok(())

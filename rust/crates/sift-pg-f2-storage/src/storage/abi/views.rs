@@ -8,12 +8,12 @@ use crate::f2::manifest::col_delta::cd_att_bit;
 use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CColDef, CExtent, CPartHeaderData, CSecDirEntry};
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleHeader, CGranuleView, CPartDicts};
-use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftPart, CSiftPartDesc};
+use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftPartDesc};
 use crate::f2::storage::granule::part::{CDictsEntry, CPartDict};
 use crate::f2::storage::part::base::SecDecoded;
 use crate::f2::storage::part::base::read::{alloc_bytes, keep_records};
 use crate::f2::storage::part::base::wide::CWidePart;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::ptr::NonNull;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
@@ -28,16 +28,6 @@ pub struct ColSchemaRef<'a> {
 }
 
 impl<'a> ColSchemaRef<'a> {
-    /// Borrows `ptr` if non-null.
-    ///
-    /// # Safety
-    /// If non-null, `ptr` must point to a valid, initialized `CSiftColSchema`
-    /// whose backing arrays live for at least `'a`.
-    #[inline]
-    pub unsafe fn from_ptr(ptr: *const CSiftColSchema) -> Option<Self> {
-        unsafe { ptr.as_ref() }.map(Self::from_ref)
-    }
-
     #[inline]
     pub const fn from_ref(raw: &'a CSiftColSchema) -> Self {
         Self { raw }
@@ -76,11 +66,6 @@ impl<'a> ColSchemaRef<'a> {
     }
 
     #[inline]
-    pub fn col_ptr(&self, idx: usize) -> Option<*const CColDef> {
-        self.col(idx).map(|c| c as *const CColDef)
-    }
-
-    #[inline]
     pub fn child_off(&self) -> &'a [i16] {
         self.raw.child_off()
     }
@@ -104,16 +89,6 @@ pub struct GranuleViewRef<'a> {
 }
 
 impl<'a> GranuleViewRef<'a> {
-    /// Borrows `ptr` if non-null.
-    ///
-    /// # Safety
-    /// If non-null, `ptr` must point to a valid `CGranuleView` whose backing
-    /// header, record buffer, and chunk pointer array live for at least `'a`.
-    #[inline]
-    pub unsafe fn from_ptr(ptr: *const CGranuleView) -> Option<Self> {
-        unsafe { ptr.as_ref() }.map(Self::from_ref)
-    }
-
     #[inline]
     pub const fn from_ref(raw: &'a CGranuleView) -> Self {
         Self { raw, schema: None }
@@ -166,34 +141,15 @@ impl<'a> GranuleViewRef<'a> {
         self.chunk_refs().get(idx)
     }
 
-    /// Pre-materialized chunk payload pointers, if `raw.chunks` is populated.
-    #[inline]
-    pub fn chunk_ptrs(&self) -> &'a [*const c_char] {
-        let n = self.nchunks();
-        if n == 0 || self.raw.chunks.is_null() {
-            return &[];
-        }
-        // SAFETY: `raw.chunks` holds `nchunks` pointers when non-null.
-        unsafe { opt_slice(self.raw.chunks, n) }
-    }
-
-    /// Resolves the payload pointer for chunk `idx`, returning `None` if `idx`
-    /// is out of bounds or the chunk is not loaded in a lazy granule view.
-    #[inline]
-    pub fn chunk_ptr(&self, idx: usize) -> Option<*const c_char> {
+    pub fn chunk(&self, idx: usize) -> Option<&'a [u8]> {
         let rf = self.chunk_ref(idx)?;
-        if !self.raw.chunks.is_null() {
-            if rf.len == 0 {
-                return Some(self.raw.rec);
-            }
-            let p = *self.chunk_ptrs().get(idx)?;
-            return (!p.is_null()).then_some(p);
+        if self.raw.chunks.is_null() {
+            return self.rec().get(rf.off as usize..)?.get(..rf.len as usize);
         }
-        if self.raw.rec.is_null() || (rf.off as usize) > (self.raw.len as usize) {
-            return None;
+        if rf.len == 0 {
+            return Some(&[]);
         }
-        // SAFETY: `rf.off <= raw.len` within `raw.rec`.
-        Some(unsafe { self.raw.rec.add(rf.off as usize) })
+        unsafe { sift_pg_base::guard::some_slice((*self.raw.chunks.add(idx)).cast(), rf.len as usize) }
     }
 
     #[inline]
@@ -244,22 +200,6 @@ impl<'a> From<sift_pg_col::host::types::OpenPart<'a>> for PartViewRef<'a> {
 impl<'a> PartViewRef<'a> {
     pub fn open(self) -> sift_pg_col::host::types::OpenPart<'a> {
         self.open
-    }
-
-    /// Borrows `ptr` if non-null.
-    ///
-    /// # Safety
-    /// If non-null, `ptr` must point to a part that is open for `'a`, writable through this pointer: every array has the
-    /// length its header states, `extents` is an allocation even when it is empty, and `decoded`, `read_page` and `wide`
-    /// were set by the part reader. No `&mut` to the part exists while this view is used.
-    #[inline]
-    pub unsafe fn from_ptr(ptr: *const CSiftPart) -> Option<Self> {
-        unsafe { sift_pg_col::host::types::OpenPart::borrow(ptr) }.ok().map(Self::from)
-    }
-
-    #[inline]
-    pub const fn as_ptr(&self) -> *const CSiftPart {
-        self.open.raw().as_ptr()
     }
 
     #[inline]
@@ -367,9 +307,9 @@ impl<'a> PartViewRef<'a> {
     }
 
     #[inline]
-    pub(crate) const fn pin(&self) -> *mut c_void {
+    pub(crate) fn pin(&self) -> Option<sift_pg_base::pg::borrow::PgRef<'a, crate::storage::l0::gbuf::CSiftF2PartPin>> {
         // SAFETY: the part is open for `'a`.
-        unsafe { (*self.open.raw().as_ptr()).pin.cast() }
+        unsafe { sift_pg_base::pg::borrow::PgRef::from_raw((*self.open.raw().as_ptr()).pin.cast()) }
     }
 
     #[inline]
@@ -400,7 +340,10 @@ impl<'a> PartViewRef<'a> {
         }
         let bytes = usize::from(self.hdr().nsec).max(1) * size_of::<SecDecoded>();
         // SAFETY: the slots live in the context of the part; all-zero bytes are an empty slot.
-        unsafe { (*self.open.raw().as_ptr()).decoded = sift_f2d_alloc_huge(Some(self.context()), bytes, true)? };
+        unsafe {
+            (*self.open.raw().as_ptr()).decoded =
+                sift_f2d_alloc_huge(Some(self.context()), bytes, true)?.into_raw().cast::<core::ffi::c_void>()
+        };
         Ok(self.decoded().unwrap_or_default())
     }
 
@@ -418,22 +361,17 @@ impl<'a> PartViewRef<'a> {
             .map(|e| CPartDict { col: e.col, kind: (e.nchunks >> 12) as u8, ..CPartDict::new_zeroed() })
             .collect();
         let dir = keep_records(self.context(), entries)?.as_ptr().cast_mut();
-        let d = alloc_bytes(Some(self.context()), size_of_val(&dicts[..]))?.cast::<CPartDict>();
+        let d = alloc_bytes(Some(self.context()), size_of_val(&dicts[..]))?.into_raw().cast::<CPartDict>();
         // SAFETY: the memory was just allocated for these values and lives in the context of the part.
         unsafe {
             write_slice(d, &dicts);
-            let kept = sift_f2d_alloc_huge(Some(self.context()), size_of::<CPartDicts>(), false)?;
+            let kept = sift_f2d_alloc_huge(Some(self.context()), size_of::<CPartDicts>(), false)?
+                .into_raw()
+                .cast::<core::ffi::c_void>();
             kept.cast::<CPartDicts>().write(CPartDicts { n: entries.len() as c_int, _pad: 0, d, dir });
             (*self.open.raw().as_ptr()).dicts = kept;
             Ok(&*kept.cast())
         }
-    }
-
-    /// The slot for what the granule reader keeps.
-    #[inline]
-    pub(crate) fn aux_slot(&self) -> *mut *mut c_void {
-        // SAFETY: the part is open for `'a`.
-        unsafe { &raw mut (*self.open.raw().as_ptr()).aux }
     }
 
     /// The memory context that holds the arrays of the part.
@@ -482,15 +420,6 @@ pub struct PartDescRef<'a> {
 }
 
 impl<'a> PartDescRef<'a> {
-    /// Borrows `ptr` if non-null.
-    ///
-    /// # Safety
-    /// If non-null, `ptr` must point to a valid `CSiftPartDesc` for `'a`.
-    #[inline]
-    pub unsafe fn from_ptr(ptr: *const CSiftPartDesc) -> Option<Self> {
-        unsafe { ptr.as_ref() }.map(Self::from_ref)
-    }
-
     #[inline]
     pub const fn from_ref(raw: &'a CSiftPartDesc) -> Self {
         Self { raw }
@@ -544,23 +473,14 @@ pub struct Deletes<'a> {
 }
 
 impl<'a> Deletes<'a> {
-    /// Borrows `ptr` if non-null.
-    ///
     /// # Safety
-    /// If non-null, `ptr` must point to a valid `CDv` whose `gran` and per-granule `rows` live for `'a`.
-    #[inline]
-    pub unsafe fn from_ptr(ptr: *const crate::f2::storage::l0::delvec::CDv) -> Option<Self> {
-        unsafe { ptr.as_ref() }.map(|raw| Self { raw })
+    /// The granule and row arrays must remain readable for the lifetime of the view.
+    pub unsafe fn from_ref(raw: &'a crate::f2::storage::l0::delvec::CDv) -> Self {
+        Self { raw }
     }
-
     #[inline]
     pub const fn as_raw(self) -> &'a crate::f2::storage::l0::delvec::CDv {
         self.raw
-    }
-
-    #[inline]
-    pub const fn as_ptr(self) -> *const crate::f2::storage::l0::delvec::CDv {
-        core::ptr::from_ref(self.raw)
     }
 
     #[inline]

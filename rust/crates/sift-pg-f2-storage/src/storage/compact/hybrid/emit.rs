@@ -9,16 +9,16 @@ use crate::f2::storage::compact::xform::ops::pg_dup_slice;
 use crate::f2::storage::meta::aux_budget::{
     sift_aux_begin, sift_aux_charge, sift_aux_col_stats, sift_aux_marks, sift_aux_skip_budget,
 };
-use crate::f2::storage::meta::key_marks::{HeldKeyMarks, sift_key_marks_aux_bytes, sift_key_marks_sound};
+use crate::f2::storage::meta::key_marks::{HeldKeyMarks, sift_key_marks_aux_bytes, sift_key_marks_verify};
 use crate::f2::storage::meta::mstats::{
     SiftMStatsC, SiftMStatsNdv, sift_mstats_col_ndv, sift_mstats_ndv_estimate, sift_mstats_ndv_merge, sift_mstats_open,
 };
-use crate::f2::storage::meta::mstats_build::sift_mstats_merge;
-use crate::f2::storage::meta::stats::{SiftColStatsC, sift_col_stats_get, sift_col_stats_open};
+use crate::f2::storage::meta::mstats_build::merge_mstats;
+use crate::f2::storage::meta::stats::{sift_col_stats_get, sift_col_stats_open};
 use crate::guard::opt_slice;
 use crate::storage::common::corrupt_err;
 use crate::storage::granule::part::sift_part_add_section;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_compact::hybrid_codecs::{
@@ -135,7 +135,9 @@ pub(crate) unsafe fn sift_rs_hyb_emit_assemble_meta<'a>(
         append_buf(rz_buf, asm.rzs.as_ptr().cast(), asm.rzs.len() * 48)?;
         append_buf(tstrides_buf, asm.tstrides.as_ptr().cast(), asm.tstrides.len() * 16)?;
         append_buf(vers_buf, asm.vers.as_ptr().cast(), asm.vers.len() * 8)?;
-        let zones = crate::storage::abi::base::sift_f2d_alloc_huge(None, asm.zones.len().max(1) * 24, false)?;
+        let zones = crate::storage::abi::base::sift_f2d_alloc_huge(None, asm.zones.len().max(1) * 24, false)?
+            .into_raw()
+            .cast::<core::ffi::c_void>();
         sift_pg_base::guard::copy_opt(asm.zones.as_ptr(), zones.cast(), asm.zones.len());
         let off = sift_pg_base::pg::mem::alloc_slice_current(&asm.tstride_off)?;
         Ok((opt_slice(zones.cast(), asm.zones.len()), sift_pg_base::guard::opt_slice_mut(off, asm.tstride_off.len())))
@@ -283,18 +285,7 @@ unsafe fn splice_col_stats(
             if pass_g[p] == 0 || hin.cs_blob.is_empty() || hin.part.ngranules() == 0 {
                 continue;
             }
-            let mut cs = SiftColStatsC::default();
-            if !sift_col_stats_open(
-                hin.cs_blob.as_ptr().cast(),
-                hin.cs_blob.len() as u64,
-                ncols,
-                hin.part.ngranules(),
-                &mut cs,
-            )
-            .is_null()
-            {
-                continue;
-            }
+            let Ok(cs) = sift_col_stats_open(&hin.cs_blob, ncols, hin.part.ngranules()) else { continue };
             for c in 0..nc {
                 let st = sift_col_stats_get(&cs, c as i32);
                 let pstat = PassPartColStat {
@@ -357,39 +348,29 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
         let mut aux = sift_aux_begin(gtotal_plus_dict, gtotal_plus_dict, fixed_inline, nr32, ng, 2);
         let np = in_parts.len();
         let (cins, cgrs) = (in_parts, grans);
-        if let Some(wire) = splice_marks(nkey_cols, key_bytes, cins, cgrs) {
-            let marks_ptr = pg_dup_slice(&wire)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
-            let marks_len = wire.len() as u64;
-            let checked = sift_key_marks_sound(marks_ptr.cast(), marks_len, ptr::from_ref(&h.km).cast(), ng);
-            if !checked.is_null() {
-                let aux_b =
-                    sift_key_marks_aux_bytes(sift_pg_base::guard::opt_slice(checked.cast(), marks_len as usize));
-                if sift_aux_marks(&mut aux, aux_b) {
-                    push(CCrcSecInput::optional(SiftSectionTag::SecKeyMarks as u16, checked.cast(), marks_len));
-                    *ext_flags_inout |= 1 << 1;
-                }
-            }
+        if let Some(wire) = splice_marks(nkey_cols, key_bytes, cins, cgrs)
+            && sift_key_marks_verify(&wire, &*ptr::from_ref(&h.km).cast(), ng).is_ok()
+            && sift_aux_marks(&mut aux, sift_key_marks_aux_bytes(&wire))
+            && let Some(bytes) = pg_dup_slice(&wire)?
+        {
+            push(CCrcSecInput::optional(SiftSectionTag::SecKeyMarks as u16, bytes.leak()));
+            *ext_flags_inout |= 1 << 1;
         }
         let stats = splice_col_stats(cins, cgrs, ncols, dicts);
         let stats_len = stats.len() as u64;
         if sift_aux_col_stats(&mut aux, stats_len) {
             push(CCrcSecInput::optional(
                 SiftSectionTag::SecColStats as u16,
-                sift_pg_base::pg::mem::alloc_slice_current(&stats)?,
-                stats_len,
+                crate::guard::opt_slice(sift_pg_base::pg::mem::alloc_slice_current(&stats)?, (stats_len) as usize),
             ));
             *ext_flags_inout |= 1 << 2;
         }
         if np > 0 && cins.iter().all(|h| !h.ms_blob.is_empty()) {
-            let blobs: Vec<*const c_void> = cins.iter().map(|h| h.ms_blob.as_ptr().cast()).collect();
-            let lens: Vec<u64> = cins.iter().map(|h| h.ms_blob.len() as u64).collect();
-            let mut mlen = 0u64;
-            let merged = sift_mstats_merge(blobs.as_ptr(), lens.as_ptr(), np as i32, &mut mlen);
-            if !merged.is_null() && mlen >= 24 {
-                let b = merged.cast::<u8>();
-                sift_pg_base::guard::copy_opt(ng.to_le_bytes().as_ptr(), b.add(8), 4);
-                sift_pg_base::guard::copy_opt(nrows.to_le_bytes().as_ptr(), b.add(16), 8);
-                push(CCrcSecInput::optional(SiftSectionTag::SecMergeableStats as u16, merged.cast(), mlen));
+            let blobs: Vec<&[u8]> = cins.iter().map(|h| &*h.ms_blob).collect();
+            if let Some(mut merged) = merge_mstats(&blobs) {
+                merged[8..12].copy_from_slice(&ng.to_le_bytes());
+                merged[16..24].copy_from_slice(&nrows.to_le_bytes());
+                push(CCrcSecInput::optional(SiftSectionTag::SecMergeableStats as u16, merged.leak()));
             }
         }
         let sbudget = sift_aux_skip_budget(Some(&aux));
@@ -402,8 +383,7 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
             let _ = sift_aux_charge(Some(&mut aux), len);
             push(CCrcSecInput::optional(
                 SiftSectionTag::SecSkipIndex as u16,
-                sift_pg_base::pg::mem::alloc_slice_current(&wire)?,
-                len,
+                crate::guard::opt_slice(sift_pg_base::pg::mem::alloc_slice_current(&wire)?, (len) as usize),
             ));
         }
         if h.fold.is_none() && np > 0 {
@@ -412,7 +392,10 @@ pub(crate) unsafe fn sift_rs_hyb_emit_aux_secs(
                 let gens: Vec<u64> = cins.iter().map(|h| h.d.part_gen).collect();
                 let gptr = pg_dup_slice(&gens)?.map_or(core::ptr::null_mut(), |data| data.leak().as_mut_ptr());
                 let tag = if all_concat { SEC_GRANULE_SOURCE_GENS } else { SEC_COMPACT_SOURCE_GENS };
-                push(CCrcSecInput::optional(tag, gptr.cast(), (gens.len() * 8) as u64));
+                push(CCrcSecInput::optional(
+                    tag,
+                    crate::guard::opt_slice(gptr.cast(), ((gens.len() * 8) as u64) as usize),
+                ));
             }
         }
         Ok(())

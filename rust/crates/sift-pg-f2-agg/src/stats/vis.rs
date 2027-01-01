@@ -14,7 +14,7 @@ use sift_pg_f2_storage::consts::SIFT_SCOPE_READY;
 use sift_pg_f2_storage::manifest::core_ext_vis::{
     CSiftVisF2Guard, sift_rs_vis_f2_current, sift_rs_vis_f2_desc, sift_rs_vis_f2_manifest_now, sift_vis_f2_begin,
 };
-use sift_pg_f2_storage::storage::compact::vacuum_vm::{CVmDirtySet, sift_vm_dirty_free};
+use sift_pg_f2_storage::storage::compact::vacuum_vm::{AggVisState, CVmDirtySet, sift_vm_dirty_free};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::part::vis::{sift_vis_part_inserts_settled, sift_vis_snap_xmin};
 use sift_pg_f2_storage::storage::root::dml::track::track_readiness;
@@ -23,20 +23,10 @@ use sift_pg_sys::pg;
 /// The all-visible pages of a heap as one scan sees them (`AggVisMap` in C).
 ///
 /// A page is trusted for the rows of a part only while the part is current, which `guard` watches.
-#[repr(C)]
+#[repr(transparent)]
 #[derive(Copy, Clone, Debug)]
-pub struct VisMap {
-    dirty: CVmDirtySet,
-    cx: *mut HostMemCtx,
-    vmbuf: c_int,
-    built: bool,
-    sparse: bool,
-    fenced: bool,
-    mvcc: bool,
-    guard: CSiftVisF2Guard,
-}
+pub struct VisMap(AggVisState);
 sift_pg_base::from_zeros!(VisMap);
-const _: () = assert!(size_of::<VisMap>() == 152);
 
 impl VisMap {
     /// A map that trusts no page.
@@ -44,7 +34,7 @@ impl VisMap {
     /// # Safety
     /// `cx` lives as long as the map is in use.
     pub unsafe fn new(cx: Option<&HostMemCtx>) -> Self {
-        Self { cx: cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr), ..FromZeros::new_zeroed() }
+        Self(AggVisState { cx: cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr), ..FromZeros::new_zeroed() })
     }
 
     /// Trusts the pages for the parts that version `manifest_ver` of `index` has.
@@ -52,37 +42,37 @@ impl VisMap {
     /// # Safety
     /// `index` and `snap` are open as long as the map is in use.
     pub unsafe fn fence(&mut self, index: &HostRel, snap: Option<&HostSnap>, manifest_ver: u64) {
-        self.fenced = true;
-        self.mvcc = unsafe { pg_snapshot_is_mvcc(snap) };
-        unsafe { sift_vis_f2_begin(&mut self.guard, index.as_ptr(), manifest_ver) };
+        self.0.fenced = true;
+        self.0.mvcc = unsafe { pg_snapshot_is_mvcc(snap) };
+        unsafe { sift_vis_f2_begin(&mut self.0.guard, index.as_ptr(), manifest_ver) };
     }
 
     pub(crate) fn covers(&mut self, tid_max: u64) -> Result<bool, SiftError> {
-        Ok(!self.dirty.all_dirty
-            && ((tid_max >> 16) as u32) < self.dirty.nheap_blocks
-            && !self.guard.remapped
+        Ok(!self.0.dirty.all_dirty
+            && ((tid_max >> 16) as u32) < self.0.dirty.nheap_blocks
+            && !self.0.guard.remapped
             && self.trusted()?)
     }
     pub(crate) fn dirty_set(&self) -> CVmDirtySet {
-        self.dirty
+        self.0.dirty
     }
 
     /// Reads pages one by one when the scan reads few of them, not the whole map at once.
     pub fn set_sparse(&mut self, sparse: bool) {
-        self.sparse = sparse;
+        self.0.sparse = sparse;
     }
 
     /// Turns to the rows of `part`, or to rows of no part.
     pub fn turn_to(&mut self, part: Option<&CSiftPartDesc>) -> Result<(), SiftError> {
-        if !self.fenced || part.is_some_and(|part| part.part_gen == self.guard.part_gen) {
+        if !self.0.fenced || part.is_some_and(|part| part.part_gen == self.0.guard.part_gen) {
             return Ok(());
         }
-        unsafe { sift_rs_vis_f2_desc(&mut self.guard, part.map(|p| &*ptr::from_ref(p).cast())) }
+        unsafe { sift_rs_vis_f2_desc(&mut self.0.guard, part.map(|p| &*ptr::from_ref(p).cast())) }
     }
 
     /// Whether what the map said of the rows of the part still holds.
     pub fn trusted(&mut self) -> Result<bool, SiftError> {
-        Ok(self.fenced && self.mvcc && is_current(&mut self.guard)?)
+        Ok(self.0.fenced && self.0.mvcc && is_current(&mut self.0.guard)?)
     }
 
     /// Whether the snapshot sees every row of `part` from address `tid_min` to `tid_max`.
@@ -101,7 +91,7 @@ impl VisMap {
             return Ok(false);
         }
         let (lo, hi) = ((tid_min >> 16) as u32, (tid_max >> 16) as u32);
-        let clean = if self.sparse {
+        let clean = if self.0.sparse {
             hi - lo <= sparse_max && unsafe { self.pages_all_visible(heap, lo, hi)? }
         } else {
             let raw = heap.map_or(ptr::null_mut(), HostRel::as_ptr);
@@ -109,7 +99,7 @@ impl VisMap {
             pg_try(|eb| unsafe { map.call(eb) })?;
             map.flag0
         };
-        Ok(clean && !self.guard.remapped && self.trusted()?)
+        Ok(clean && !self.0.guard.remapped && self.trusted()?)
     }
 
     /// Whether the snapshot sees every row of `part`.
@@ -129,7 +119,7 @@ impl VisMap {
         };
         for from in (lo..=hi).step_by(0x1_0000) {
             let to = hi.min(from.saturating_add(0xFFFF));
-            let vmbuf = &mut self.vmbuf;
+            let vmbuf = &mut self.0.vmbuf;
             if !guard(|| (from..=to).all(|blk| unsafe { page_all_visible(heap, blk, vmbuf) }))? {
                 return Ok(false);
             }
@@ -140,12 +130,12 @@ impl VisMap {
 
     /// Gives back the pinned page and the copy of the map.
     pub fn close(&mut self) -> Result<(), SiftError> {
-        if self.vmbuf != 0 {
-            let vmbuf = core::mem::take(&mut self.vmbuf);
+        if self.0.vmbuf != 0 {
+            let vmbuf = core::mem::take(&mut self.0.vmbuf);
             guard(|| unsafe { pg::ReleaseBuffer(vmbuf) })?;
         }
-        if core::mem::take(&mut self.built) {
-            unsafe { sift_vm_dirty_free(&mut self.dirty) };
+        if core::mem::take(&mut self.0.built) {
+            unsafe { sift_vm_dirty_free(&mut self.0.dirty) };
         }
         Ok(())
     }

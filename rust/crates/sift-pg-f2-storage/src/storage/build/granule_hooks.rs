@@ -88,8 +88,12 @@ pub unsafe fn sift_f2d_part_key_marks_load_try<'p>(
             })?;
             let len = section.as_ref().map_or(0, |bytes| bytes.len() as u64);
             let blob = section.map_or(core::ptr::null_mut::<core::ffi::c_void>(), |bytes| bytes.into_raw().cast());
-            let marks = HeldKeyMarks::open(blob.cast(), len, &*ptr::from_ref(spec).cast(), part.hdr().ngranules)
-                .map_err(|error| SiftError::corrupt_index(format!("{}.", error.damage_text())))?;
+            let marks = HeldKeyMarks::open(
+                sift_pg_base::guard::opt_slice(blob.cast(), len as usize),
+                &*ptr::from_ref(spec).cast(),
+                part.hdr().ngranules,
+            )
+            .map_err(|error| SiftError::corrupt_index(format!("{}.", error.damage_text())))?;
             part.key_marks.set(ptr::from_mut(memory.alloc(marks)?).cast());
             part.key_marks_read.set(true);
         }

@@ -73,11 +73,8 @@ fn apply_state_op(
     *state_out = state.into();
     true
 }
-pub unsafe fn sift_rs_plan_cache_register(snap_cx: *mut sift_abi::HostMemCtx) -> u64 {
-    if snap_cx.is_null() {
-        return 0;
-    }
-    PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().register_snapshot(CtxId(snap_cx as usize)).0)
+pub fn sift_rs_plan_cache_register(snap_cx: &sift_abi::HostMemCtx) -> u64 {
+    PLAN_LIFECYCLE.with(|cell| cell.borrow_mut().register_snapshot(CtxId(snap_cx.as_ptr() as usize)).0)
 }
 pub(crate) fn sift_rs_plan_cache_pin(snap_id: u64, state_out: &mut CPlanViewState) -> bool {
     apply_state_op(state_out, |lc| lc.pin(SnapId(snap_id)))

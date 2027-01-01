@@ -85,10 +85,9 @@ impl CompactWalkHost for PgMaintHost<'_, '_> {
 
     fn find_fresh(&mut self, part_id: u64, key_lo: &[u8; 40]) -> Result<Option<VacPartInfo>, SiftError> {
         let rel = self.ctx.rel;
-        let key_ptr = key_lo.as_ptr();
         let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
         let fp = &raw mut fresh;
-        let found = unsafe { pg_try(move || sift_manifest_find_entry(rel, part_id, key_ptr, fp.cast()))? };
+        let found = unsafe { pg_try(move || sift_manifest_find_entry(rel, part_id, Some(key_lo), &mut *fp))? };
         if found {
             self.fresh_raw = fresh;
             Ok(Some(entry_to_info(&fresh)))
@@ -433,7 +432,7 @@ impl MaintStepHost for PgMaintHost<'_, '_> {
                 let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
                 sift_f2_vac_seal_parts(rel, horizon, Some(&raw));
                 let due = !backpressure
-                    && sift_manifest_find_entry(rel, raw.part_id, raw.key_lo.as_ptr(), (&raw mut fresh).cast())
+                    && sift_manifest_find_entry(rel, raw.part_id, Some(&raw.key_lo), &mut fresh)
                     && sift_compact_merge_due(rel, &fresh);
                 sift_f2s_bridge_prune(rel);
                 due

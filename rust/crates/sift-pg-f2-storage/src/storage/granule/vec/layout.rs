@@ -13,7 +13,6 @@ use sift_granule::granule_algo::{
 use super::*;
 use crate::c::CAbiHost;
 use crate::f2::storage::common::{maxalign, maxalign_u64, range_within, raw_slice, raw_slice_mut};
-use sift_abi::{SiftErrBuf, SiftStatus};
 
 const LAYOUT_SCRATCH_SHRINK_LEN: usize = 65_536;
 
@@ -85,7 +84,7 @@ pub fn array_layout_from_lengths_impl(len: &[i64], isnull: &[bool], out: &mut CA
     let len_cnt = nu.max(1);
     let off_cnt = nu + 1;
     let nblocks = nu.div_ceil(64) + 1;
-    let buf = scope_alloc_t::<u32>(len_cnt + off_cnt + nblocks, false)?;
+    let buf = unsafe { scope_alloc_t::<u32>(len_cnt + off_cnt + nblocks, false)?.leak().as_mut_ptr().cast::<u32>() };
     // SAFETY: `buf` holds `len_cnt + off_cnt + nblocks` `u32`s.
     let (offsets, blocks, res) = unsafe {
         let offsets = buf.add(len_cnt);
@@ -102,7 +101,7 @@ pub fn array_layout_from_lengths_impl(len: &[i64], isnull: &[bool], out: &mut CA
     let acc = match res {
         Ok(total) => total,
         Err((row, l, prev)) => {
-            unsafe { scope_free(buf) };
+            unsafe { scope_free(buf.cast()) };
             return Err(corrupt_err(format!("sift: array {row} of a granule has {l} elements after {prev}")));
         }
     };
@@ -116,7 +115,7 @@ pub fn array_layout_from_lengths_impl(len: &[i64], isnull: &[bool], out: &mut CA
     Ok(())
 }
 
-pub(super) fn granule_array_layout_valid_impl(
+pub fn granule_array_layout_valid_impl(
     v: &CGranuleView,
     col: c_int,
     out: &mut CArrayLayout,
@@ -146,7 +145,7 @@ pub(super) fn granule_array_layout_valid_impl(
                 )));
             }
             if c.enc == SIFT_CENC_ALL_NULL {
-                let zeros = scope_alloc_t::<u32>((nu + 1).max(nb), true)?;
+                let zeros = scope_alloc_t::<u32>((nu + 1).max(nb), true)?.leak().as_mut_ptr().cast::<u32>();
                 *out = CArrayLayout {
                     n_parents: n as u32,
                     n_elems: 0,
@@ -165,7 +164,7 @@ pub(super) fn granule_array_layout_valid_impl(
             let len_cnt = nu.max(1);
             let off_cnt = nu + 1;
             let total_u32 = len_cnt + off_cnt + nb;
-            let buf = scope_alloc_t::<u32>(total_u32, false)?;
+            let buf = scope_alloc_t::<u32>(total_u32, false)?.leak().as_mut_ptr().cast::<u32>();
             let lengths = buf;
             let offsets = buf.add(len_cnt);
             let blocks = offsets.add(off_cnt);
@@ -187,7 +186,7 @@ pub(super) fn granule_array_layout_valid_impl(
                 acc = match res {
                     Ok(total) => total,
                     Err((row, l, prev)) => {
-                        scope_free(buf);
+                        scope_free(buf.cast());
                         return Err(corrupt_err(format!(
                             "sift: array {row} of a granule has {l} elements after {prev}"
                         )));
@@ -203,7 +202,7 @@ pub(super) fn granule_array_layout_valid_impl(
                 sift_pg_base::guard::opt_slice(blocks.cast::<u8>(), nb * 4),
             );
             if stored_nelems != acc || stored_blocks != got_blocks {
-                scope_free(buf);
+                scope_free(buf.cast());
                 return Err(corrupt_err(format!(
                     "sift: the lengths of the arrays of column {col} sum to {acc} elements, their header says another layout"
                 )));
@@ -305,7 +304,7 @@ pub fn vec_cursor_key_present_impl(
         if (enc & SIFT_ENC_KEY_EQ_VALID) != 0 {
             validity_slice(c, i32::from(row_off), i32::from(nrows), out_mask);
         } else {
-            let kp = &*chunk_keyp(c);
+            let kp = chunk_keyp(c).ok_or_else(|| SiftError::corrupt_index("missing key presence header"))?;
             let payload = (kp as *const CKeyPresentHdr).add(1);
             if kp.mode == SIFT_KP_BITMAP {
                 bits_slice(
@@ -361,16 +360,15 @@ pub unsafe extern "C" fn sift_vec_cursor_close(cur: *mut CGranVecCursor) {
 /// # Safety
 /// `v`, `dict_sv`, `out` must be valid per the C-ABI contract.
 pub unsafe fn sift_granule_dict_materialize_range(
-    v: *mut CSiftVec,
+    vr: &mut CSiftVec,
     mut lo: u32,
     mut hi: u32,
-    n: u32,
-    dict_sv: *const SiftStrView,
-    out: *mut SiftStrView,
+    dict_sv: &[SiftStrView],
+    views: &mut [core::mem::MaybeUninit<SiftStrView>],
 ) -> u32 {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
-        let vr = &mut *v;
+        let n = views.len() as u32;
         if vr.vtype != (SVEC_DICT32 as i32) || vr.dict.is_null() {
             return 0;
         }
@@ -382,19 +380,19 @@ pub unsafe fn sift_granule_dict_materialize_range(
         }
         let codes = vr.data.cast::<u32>();
         let codes = opt_slice(codes, n as usize);
-        let views = opt_slice_mut(out, n as usize);
+
         let valid = if vr.all_valid { &[][..] } else { opt_slice(vr.valid, (n as usize).div_ceil(64)) };
         for e in lo..hi {
             let eu = e as usize;
             if valid.is_empty() || valid[eu >> 6] & (1 << (eu & 63)) != 0 {
                 let cd = codes[eu] as usize;
-                views[eu] = *dict_sv.add(cd);
+                views[eu].write(dict_sv[cd]);
             } else {
-                views[eu] = Default::default();
+                views[eu].write(Default::default());
             }
         }
         vr.vtype = SVEC_STRVIEW as i32;
-        vr.data = out.cast();
+        vr.data = views.as_mut_ptr().cast();
         vr.dict = ptr::null();
         hi - lo
     }
@@ -442,73 +440,18 @@ pub unsafe fn sift_array_layout_runs(
     nruns
 }
 
-/// # Safety
-/// `v`, `dst`, `exc_out` must be valid per the C-ABI contract.
-pub unsafe fn sift_r3_granule_decode_vec(
-    v: *const CGranuleView,
-    col: c_int,
-    row_off: u16,
-    nrows: u16,
-    dst: *mut CSiftVec,
-    exc_out: *mut *const CVariantExcStream,
-) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+pub fn dict_views<'a>(d: &CGranuleDict, cx: &'a sift_abi::HostMemCtx) -> Result<&'a mut [SiftStrView], SiftError> {
+    let bytes = d.n.max(1) as usize * size_of::<SiftStrView>() + SIFT_VEC_PAD;
     unsafe {
-        let exc = granule_decode_vec_impl(&*v, col, row_off, nrows, &mut *dst, !exc_out.is_null())?;
-        if let Some(slot) = exc_out.as_mut() {
-            *slot = exc.map_or(ptr::null(), ptr::from_ref);
-        }
-        Ok(())
-    }
-}
-
-/// # Safety
-/// `dict`, `cx`, `out`, `err` must be valid per the C-ABI contract.
-pub unsafe fn sift_r3_granule_dict_views(
-    dict: *const CGranuleDict,
-    cx: *mut sift_abi::HostMemCtx,
-    out: *mut *mut SiftStrView,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        sift_pg_base::guard::run_ffi(err, || {
-            let d = &*dict;
-            let bytes = (d.n.max(1) as usize) * 16 + SIFT_VEC_PAD;
-            let sv = crate::f2::storage::common::alloc_ptr(|eb| {
-                crate::c::sift_host_alloc(cx.cast(), ptr::null_mut(), bytes, SIFT_VEC_ALIGN, false, eb)
-            })?
+        let sv = sift_pg_base::pg::mem::palloc_aligned_in_checked(cx.as_ptr(), bytes, SIFT_VEC_ALIGN, false)?
             .cast::<SiftStrView>();
-            let offsets = opt_slice(d.off, d.n as usize + 1);
-            for (slot, pair) in opt_slice_mut(sv, d.n as usize).iter_mut().zip(offsets.windows(2)) {
-                *slot = vstr_make(d.bytes.add(pair[0] as usize), pair[1] - pair[0]);
-            }
-            *out = sv;
-            Ok(())
-        })
+        let offsets = opt_slice(d.off, d.n as usize + 1);
+        for (i, pair) in offsets.windows(2).enumerate() {
+            sv.add(i).write(vstr_make(opt_slice(d.bytes.add(pair[0] as usize).cast(), (pair[1] - pair[0]) as usize)));
+        }
+        Ok(opt_slice_mut(sv, d.n as usize))
     }
 }
-
-/// # Safety
-/// `v`, `out`, `doc_valid`, `ok_out` must be valid per the C-ABI contract.
-pub unsafe fn sift_r3_granule_array_layout_valid(
-    v: *const CGranuleView,
-    col: c_int,
-    out: *mut CArrayLayout,
-    doc_valid: *mut u64,
-    ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        let vr = &*v;
-        let nw = usize::from((*vr.hdr).nrows).div_ceil(64);
-        let dv = (!doc_valid.is_null()).then(|| raw_slice_mut(doc_valid, nw));
-        let ok = granule_array_layout_valid_impl(vr, col, &mut *out, dv)?;
-        *ok_out = ok;
-        Ok(())
-    }
-}
-
 #[cfg(feature = "testing")]
 pub fn sift_r3_granule_decode_key_present(
     v: &CGranuleView,

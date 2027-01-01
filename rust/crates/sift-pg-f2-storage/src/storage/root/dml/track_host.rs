@@ -105,7 +105,7 @@ unsafe fn setup_target(
     heap: &HostRel,
     t: &mut TrackTargetRs,
 ) -> Result<(), sift_host::SiftError> {
-    let cx = cx.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
+    let cx = sift_pg_base::pg::mem::context_ptr(cx);
     unsafe {
         let mut c = leaf::RootTrackTarget::default();
         {
@@ -183,16 +183,16 @@ unsafe fn stage_for_target(
     trigger: &leaf::RootTrigger,
     tid: &sift_abi::ffi::CItemPointerData,
 ) -> Result<(), sift_host::SiftError> {
-    let diff_cx = diff_cx.map_or(ptr::null_mut(), sift_abi::HostMemCtx::as_ptr);
+    let diff_cx = sift_pg_base::pg::mem::context_ptr(diff_cx);
     use crate::f2::storage::l0::ops::stage::updates::take_update;
     use crate::f2::storage::l0::ops::{CStageBy, sift_r3_stage_add, sift_r3_stage_delete};
-    let mut errctx = [0u64; 25];
+    let mut errctx: sift_pg_base::abi::engine::CErrCtx = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut oc = leaf::RootStageOpen::default();
     unsafe {
         crate::guard::call_host(|eb| {
             leaf::f2r_stage_open(
                 trigger.td.cast(),
-                errctx.as_mut_ptr().cast(),
+                (&raw mut errctx).cast(),
                 ptr::from_ref(tid).cast(),
                 t.index,
                 &mut oc,
@@ -215,7 +215,7 @@ unsafe fn stage_for_target(
             unsafe { leaf::f2r_stage_close(self.idx, self.errctx.cast()) };
         }
     }
-    let _cg = CloseGuard { idx: idx.cast(), errctx: errctx.as_mut_ptr().cast() };
+    let _cg = CloseGuard { idx: idx.cast(), errctx: (&raw mut errctx).cast() };
     let mut key = [0u8; sift_abi::format::SIFT_BOUND_BYTES];
     let (held, _) = unsafe { extract_leaf_call(t, trigger, tid, &*idx.cast(), &mut key, None, false)? };
     let mut staged = false;

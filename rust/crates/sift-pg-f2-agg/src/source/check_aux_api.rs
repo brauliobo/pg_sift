@@ -51,7 +51,7 @@ use sift_pg_f2_storage::storage::meta::defaults::{
 };
 use sift_pg_f2_storage::storage::meta::key_marks::sift_key_marks_verify;
 use sift_pg_f2_storage::storage::meta::mstats::{SiftMStatsC, sift_mstats_open};
-use sift_pg_f2_storage::storage::meta::stats::{SiftColStatsC, sift_col_stats_open};
+use sift_pg_f2_storage::storage::meta::stats::sift_col_stats_open;
 use sift_pg_f2_storage::storage::part::agg_totals::sift_agg_totals_check;
 use sift_pg_f2_storage::storage::preagg::types::SiftPreaggCubeDesc;
 const SIFT_PREAGG_V2_VERSION: u16 = 2;
@@ -337,12 +337,13 @@ pub unsafe extern "C" fn sift_aux_check(
                 if part.km_spec.is_null() {
                     return c"the part has key marks and its sort order has no key they can be of".as_ptr();
                 }
-                sift_key_marks_verify(sec, len, part.km_spec.cast(), part.ngranules)
+                sift_key_marks_verify(section, &*part.km_spec.cast(), part.ngranules)
+                    .err()
+                    .map_or(ptr::null(), CStr::as_ptr)
             }
-            SEC_TIME_DAYMASK => sift_daymask_verify(sec.cast(), len, part.ngranules),
+            SEC_TIME_DAYMASK => sift_daymask_verify(section, part.ngranules).err().map_or(ptr::null(), CStr::as_ptr),
             SEC_COL_STATS => {
-                let mut cs = SiftColStatsC::default();
-                sift_col_stats_open(sec, len, part.ncols, part.ngranules, &raw mut cs)
+                sift_col_stats_open(section, part.ncols, part.ngranules).err().map_or(ptr::null(), CStr::as_ptr)
             }
             SEC_MERGEABLE_STATS => {
                 let mut ms = SiftMStatsC::default();

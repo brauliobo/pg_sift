@@ -5,8 +5,8 @@ use crate::f2::storage::abi::granule::{
 use crate::f2::storage::abi::granule_gp::{
     CCfiltPred, CStrMemo, CStrMemoEnt, SIFT_CENC_STR_BLOCK, SIFT_CENC_STR_FSST, SIFT_CENC_STR_INLINE,
     SIFT_CENC_STR_VIEW, SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_NE, SIFT_COL_CMP_NOTCONTAINS,
-    SIFT_GRANULE_ROWS, SIFT_STR_MEMO_MAX, chunk_zeroed, fsst_chunk_zeroed, sift_cfstr_memo_active,
-    sift_r3_arena_scoped, sift_r3_f2_icontains_utf8_try, sift_r3_memo_owns,
+    SIFT_GRANULE_ROWS, SIFT_STR_MEMO_MAX, chunk_zeroed, fsst_chunk_zeroed, sift_r3_arena_scoped,
+    sift_r3_f2_icontains_utf8_try, sift_r3_memo_owns,
 };
 use crate::f2::storage::common::{MAX_ALLOC_SIZE, corrupt_err, raw_slice, raw_slice_mut};
 use crate::f2::storage::granule::ScopeSlice;
@@ -48,9 +48,9 @@ unsafe fn memo_keep(
                 rec,
                 col: c.idx - 1,
                 _pad0: 0,
-                offs: offs.into_raw(),
-                bytes: bytes.into_raw().cast(),
-                live: live.map_or(ptr::null(), |live| live.into_raw().cast_const()),
+                offs: offs.leak().as_mut_ptr(),
+                bytes: bytes.leak().as_mut_ptr().cast(),
+                live: live.map_or(ptr::null(), |live| live.leak().as_ptr()),
             };
             mr.n += 1;
         }
@@ -334,10 +334,14 @@ unsafe fn framed_live(o: &mut StrOp<'_>, frames: Frames<'_>, live: &[u64], dense
         for (frame, (input, output)) in live.chunks(FRAME_WORDS).zip(dense.chunks_mut(FRAME_WORDS)).enumerate() {
             output.fill(0);
             if input.iter().any(|&word| word != 0) {
-                let (offs, bytes, cnt) = sift_rs_frame_strs(frames, frame as u32)?;
-                let offs = ScopeSlice::adopt(offs, cnt as usize + 1)?;
-                let bytes = ScopeSlice::adopt(bytes.cast::<u8>(), offs[cnt as usize] as usize)?;
-                src_bits(o, &StrSrc::Offsets(&offs, &bytes), cnt as u32, Some(input), output)?;
+                let strings = sift_rs_frame_strs(frames, frame as u32)?;
+                src_bits(
+                    o,
+                    &StrSrc::Offsets(&strings.offsets, &strings.bytes),
+                    strings.len() as u32,
+                    Some(input),
+                    output,
+                )?;
             }
         }
         Ok(())
@@ -437,8 +441,8 @@ pub unsafe fn sift_r3_cfstr_memo_strs_in(
     }
 }
 #[derive(Debug)]
-pub struct SiftR3CfstrBitsLiveInArgs {
-    pub m: *mut CStrMemo,
+pub struct SiftR3CfstrBitsLiveInArgs<'a> {
+    pub m: Option<&'a mut CStrMemo>,
     pub cp: *const CCfiltPred,
     pub c: *const CChunk,
     pub dense_live: *const u64,
@@ -448,7 +452,7 @@ pub struct SiftR3CfstrBitsLiveInArgs {
     pub err: *mut SiftErrBuf,
 }
 pub unsafe fn sift_r3_cfstr_bits_live_in(
-    SiftR3CfstrBitsLiveInArgs { m, cp, c, dense_live, live_nn, dense, handled_out, err }: SiftR3CfstrBitsLiveInArgs,
+    SiftR3CfstrBitsLiveInArgs { m, cp, c, dense_live, live_nn, dense, handled_out, err }: SiftR3CfstrBitsLiveInArgs<'_>,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
@@ -456,23 +460,9 @@ pub unsafe fn sift_r3_cfstr_bits_live_in(
             let words = (cr.nnonnull as usize).div_ceil(64);
             let live_s = (!dense_live.is_null()).then(|| raw_slice(dense_live, words));
             raw_slice_mut(dense.cast::<MaybeUninit<u64>>(), words).fill(MaybeUninit::new(0));
-            let handled = cfstr_bits_live_in_impl(m.as_mut(), &*cp, cr, live_s, live_nn, raw_slice_mut(dense, words))?;
+            let handled = cfstr_bits_live_in_impl(m, &*cp, cr, live_s, live_nn, raw_slice_mut(dense, words))?;
             *handled_out = handled;
             Ok(())
         })
-    }
-}
-pub unsafe fn sift_r3_cfstr_bits_live(
-    cp: *const CCfiltPred,
-    c: *const CChunk,
-    dense_live: *const u64,
-    live_nn: u32,
-    dense: *mut u64,
-    handled_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let m = sift_cfstr_memo_active();
-        sift_r3_cfstr_bits_live_in(SiftR3CfstrBitsLiveInArgs { m, cp, c, dense_live, live_nn, dense, handled_out, err })
     }
 }

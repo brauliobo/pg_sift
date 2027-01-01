@@ -6,7 +6,7 @@ use crate::cube::abi::Section;
 use crate::cube::gran_source::GranuleMove;
 use crate::cube::out::OutRef;
 use crate::cube::views::PartMap;
-use crate::f2::cube::pfree;
+
 use crate::f2::cube::wire::WireCursor;
 use core::ffi::CStr;
 use core::ptr;
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_f2a_rjob_subbuild(
         if let Some(stats) = stats {
             (*ptr::from_mut(stats).cast::<super::SiftScopeBuildStatsBaseC>()).core[0] += job.sub_granules;
         }
-        *rebuilt_out = Section::shared(out, (*out).len);
+        *rebuilt_out = Section::shared(out, out.len);
         Ok(())
     }
 }
@@ -343,13 +343,7 @@ pub(crate) unsafe fn sift_f2a_mpost_build_rdep<'a>(
                 }
             }
         }
-        let mut len = 0;
-        let data = crate::host::sift_rdep_builder_finish(rb, wr.nparts, &mut len);
-        if len > u64::from(u32::MAX) {
-            pfree(data);
-            return Ok(None);
-        }
-        Ok(sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data, len as usize)))
+        Ok(crate::host::sift_rdep_builder_finish(rb, wr.nparts).map(|data| data.into_slice()))
     }
 }
 unsafe fn add_part_owned_at(

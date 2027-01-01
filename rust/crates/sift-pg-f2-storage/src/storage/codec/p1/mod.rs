@@ -6,17 +6,44 @@ pub mod selftest;
 pub mod summary;
 pub mod wire;
 use crate::abi::sift_types::CSiftPartSpec;
-use crate::f2::storage::abi::base::{CColIn, CColPromo, CPartBuf};
+use crate::f2::storage::abi::base::{CColPromo, CPartBuf};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::CR3DictEnc;
-use crate::f2::storage::l0::rowbuf::CRows;
-use core::ffi::{c_char, c_int, c_void};
+const _: () = assert!(size_of::<crate::host::SiftPreaggPlan>() == SIFT_PREAGG_PLAN_SIZE);
+use core::ffi::{c_char, c_int};
 pub(crate) use merge::*;
-pub use part_codecs::*;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+
+use sift_abi::HostMemCtx;
 use sift_f2_l0::rows::Rows;
 pub(crate) use summary::*;
-pub use wire::*;
+pub(crate) use wire::*;
+#[derive(Debug)]
+pub(crate) struct CodecOwner<T> {
+    value: core::ptr::NonNull<T>,
+    release: fn(&T),
+}
+impl<T> CodecOwner<T> {
+    unsafe fn new(value: &mut T, release: fn(&T)) -> Self {
+        Self { value: core::ptr::NonNull::from(value), release }
+    }
+}
+impl<T> core::ops::Deref for CodecOwner<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        unsafe { self.value.as_ref() }
+    }
+}
+impl<T> core::ops::DerefMut for CodecOwner<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        unsafe { self.value.as_mut() }
+    }
+}
+impl<T> Drop for CodecOwner<T> {
+    fn drop(&mut self) {
+        (self.release)(self)
+    }
+}
+
 pub const P1_SUM_MAGIC: u32 = 0x5031_5332;
 pub const P1_SC_MAGIC: u32 = 0x5343_3230;
 pub const P1_HLL_REGS: usize = 512;
@@ -154,7 +181,7 @@ pub struct CBuildSharedCodecs {
     pub int_card: *mut u8,
     pub has_preagg_plan: bool,
     pub _pad2: [u8; 7],
-    pub preagg_plan: [u8; SIFT_PREAGG_PLAN_SIZE],
+    pub preagg_plan: crate::host::SiftPreaggPlan,
     pub point_dir_colmask: u64,
     pub skip_colmask: u64,
     pub dictsec: CPartBuf,
@@ -220,39 +247,6 @@ pub(super) unsafe fn sift_r3_p1_zstd_compress_zdict(
 }
 pub use crate::f2::storage::leaf::pg_mcxt_mem_allocated as sift_r3_p1_ctx_mem_allocated;
 #[inline]
-pub unsafe fn sift_r3_p1_mem_delete_release(cx: *mut HostMemCtx) {
-    unsafe { (crate::host::bindings().crt.sift_mem_delete_release)(cx) };
-}
-#[inline]
-pub unsafe fn sift_r3_p1_promo_infer_try(
-    col: *const CColIn,
-    n: c_int,
-    out: *mut CColPromo,
-    ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        *ok_out = crate::f2::storage::granule::promo::sift_promo_infer(col, n, core::ptr::null(), out.cast());
-    }
-    Ok(())
-}
-#[inline]
-pub unsafe fn sift_r3_p1_preagg_v2_plan_try(
-    rows: *const CRows,
-    dicts: *const *const CR3DictEnc,
-    gstart: *const c_int,
-    ng: c_int,
-    plan_out: *mut c_void,
-    ok_out: &mut bool,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *ok_out = (crate::host::bindings().preagg.sift_preagg_v2_plan)(
-            rows.cast(),
-            dicts.cast(),
-            gstart,
-            ng,
-            plan_out.cast(),
-        );
-    }
-    SiftStatus::Ok
+pub unsafe fn sift_r3_p1_mem_delete_release(cx: &HostMemCtx) {
+    unsafe { (crate::host::bindings().crt.sift_mem_delete_release)(cx.as_ptr()) };
 }

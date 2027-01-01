@@ -124,7 +124,7 @@ impl<'a> KeySort<'a> {
         if self.key.values_are_free(nulls) {
             return Ok(());
         }
-        let (sort, row) = (self.sort.as_ptr(), self.row.as_ptr());
+        let (sort, row) = (self.sort.as_ptr(), self.row.0.as_ptr());
         // SAFETY: the slot has room for each key, and the sort copies the row.
         Ok(guard(|| unsafe {
             pg::ExecClearTuple(row);
@@ -145,7 +145,7 @@ impl<'a> KeySort<'a> {
     }
 
     fn next(&self, into: &ExecutorSlot) -> Result<Option<UniqueKeyValues<'_>>, SiftError> {
-        let (sort, slot) = (self.sort.as_ptr(), into.as_ptr());
+        let (sort, slot) = (self.sort.as_ptr(), into.0.as_ptr());
         // SAFETY: the slot has the columns of the sort. It keeps its copy of the row until it gets another one.
         unsafe {
             let found = guard(|| {

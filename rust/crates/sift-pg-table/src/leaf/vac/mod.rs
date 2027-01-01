@@ -44,7 +44,7 @@ pub struct VacuumTable<'a> {
 
 impl<'a> VacuumTable<'a> {
     pub fn open(rel: VacuumRel<'a>) -> Result<Self, PgError> {
-        let store = guard(|| store_open_impl(rel.handle()))??;
+        let store = guard(|| store_open_impl(rel.handle()))??.as_ptr();
         Ok(Self { rel, store })
     }
 

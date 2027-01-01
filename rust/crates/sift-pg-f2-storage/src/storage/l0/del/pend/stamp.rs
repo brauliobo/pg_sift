@@ -1,5 +1,4 @@
 use crate::storage::l0::del::pend::*;
-use sift_pg_base::pg::frame::global as pg_global;
 pub fn pend_del_stamp_impl(
     rel: &sift_abi::HostRel,
     part_id: u64,
@@ -28,8 +27,8 @@ use core::ptr::NonNull;
 pub unsafe fn sift_pdel_idx_free(px: Option<NonNull<CPendDelIndex>>) {
     if let Some(px) = px {
         unsafe {
-            scope_free(px.as_ref().htab);
-            scope_free(px.as_ptr());
+            scope_free(px.as_ref().htab.cast());
+            scope_free(px.as_ptr().cast());
         }
     }
 }
@@ -38,33 +37,27 @@ pub unsafe fn sift_pdel_idx_release(px: Option<NonNull<CPendDelIndex>>, parent: 
         unsafe { sift_pdel_idx_free(px) }
     }
 }
-pub unsafe fn sift_pdel_idx_build(tids: &[u64]) -> *mut CPendDelIndex {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = sift_r3_pdel_idx_build(tids)?;
-            Ok(())
-        })
-    }
+pub unsafe fn sift_pdel_idx_build(tids: &[u64]) -> PendingIndex {
+    crate::manifest::pg_io::pg_call_res(None, || sift_r3_pdel_idx_build(tids))
 }
-pub unsafe fn sift_pdel_idx_chain(disk: &[u64], parent: Option<NonNull<CPendDelIndex>>) -> *mut CPendDelIndex {
+pub unsafe fn sift_pdel_idx_chain<'a>(disk: &[u64], parent: Option<&'a CPendDelIndex>) -> Option<&'a CPendDelIndex> {
     if disk.is_empty() {
-        return parent.map_or(ptr::null_mut(), NonNull::as_ptr);
+        return parent;
     }
-    unsafe {
-        let px = sift_pdel_idx_build(disk);
-        if let Some(parent) = parent {
-            let p = parent.as_ref();
-            (*px).parent = parent.as_ptr();
-            (*px).tid_min = (*px).tid_min.min(p.tid_min);
-            (*px).tid_max = (*px).tid_max.max(p.tid_max);
-            (*px).blk_bloom |= p.blk_bloom;
-        }
-        px
+    let px = unsafe { sift_pdel_idx_build(disk).leak() };
+    if let Some(p) = parent {
+        px.parent = p;
+        px.tid_min = px.tid_min.min(p.tid_min);
+        px.tid_max = px.tid_max.max(p.tid_max);
+        px.blk_bloom |= p.blk_bloom;
     }
+    Some(px)
 }
-pub(crate) fn sift_r3_pend_del_unpair(recs: &mut [CPendDelRec]) -> Result<(*mut CPendDelRec, usize, usize), SiftError> {
+pub(crate) fn sift_r3_pend_del_unpair(
+    recs: &mut [CPendDelRec],
+) -> Result<(sift_pg_base::pg::PgSlice<'static, CPendDelRec>, usize), SiftError> {
     let pairs = (0..recs.len()).filter(|&i| recs[i].tid & SIFT_PD_TID_SUCC == 0 && pair_kept(recs, i)).count();
-    let keep = alloc_huge((pairs * 2).max(1) * size_of::<CPendDelRec>(), false)?.cast::<CPendDelRec>();
+    let keep = alloc_huge((pairs * 2).max(1) * size_of::<CPendDelRec>(), false)?.into_raw().cast::<CPendDelRec>();
     let slots =
         unsafe { sift_pg_base::guard::opt_slice_mut(keep.cast::<core::mem::MaybeUninit<CPendDelRec>>(), pairs * 2) };
     let (mut kept, mut out) = (0, 0);
@@ -81,7 +74,13 @@ pub(crate) fn sift_r3_pend_del_unpair(recs: &mut [CPendDelRec]) -> Result<(*mut 
         recs[out] = CPendDelRec { tid: r.tid & SIFT_PD_TID_MASK, ..r };
         out += 1;
     }
-    Ok((keep, kept, out))
+    Ok((
+        unsafe {
+            sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(keep, kept))
+                .ok_or_else(crate::storage::common::oom_err)?
+        },
+        out,
+    ))
 }
 pub fn sift_r3_pend_del_tail_suffix(
     rel: &HostRel,

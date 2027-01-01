@@ -63,12 +63,13 @@ pub unsafe fn sift_rs_two_preagg_alloc_key_vec(cr: &mut CTwoPreaggCtx, iu: usize
         sift_f2pg_two_type_info(typid, &mut base, &mut typlen, &mut typbyval)?;
         let vt = sift_agg_vec_type_of(base);
         let datum = vt == TWO_SVEC_DATUM;
-        let data = call_eb(|eb| {
-            sift_f2pg_two_mcxt_alloc(None, TWO_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false, Some(eb))
-        })?;
-        let valid =
-            call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, (TWO_VEC_WORDS + 1) * size_of::<u64>(), 0, true, Some(eb)))?
-                .cast::<u64>();
+        let data = sift_f2pg_two_mcxt_alloc(None, TWO_VEC_LEN * 16 + SIFT_VEC_PAD, SIFT_VEC_ALIGN, false)?
+            .into_raw()
+            .cast::<core::ffi::c_void>();
+        let valid = sift_f2pg_two_mcxt_alloc(None, (TWO_VEC_WORDS + 1) * size_of::<u64>(), 0, true)?
+            .into_raw()
+            .cast::<core::ffi::c_void>()
+            .cast::<u64>();
         cr.kv_buf[iu] = CSiftVec::from_parts(CSiftVecParts {
             data: data.cast(),
             valid,
@@ -496,9 +497,10 @@ pub unsafe fn sift_rs_two_preagg_spine_close(cr: &mut CTwoPreaggCtx) -> Result<(
 pub(super) unsafe fn alloc_probe_cache(
     cx: Option<&sift_abi::HostMemCtx>,
 ) -> Result<core::ptr::NonNull<CTwoSpineProbeEntry>, SiftError> {
-    call_eb(|eb| unsafe {
-        sift_f2pg_two_mcxt_alloc(cx, TWO_SPINE_CACHE_SLOTS * size_of::<CTwoSpineProbeEntry>(), 16, true, Some(eb))
-    })
-    .and_then(|p| core::ptr::NonNull::new(p.cast()).ok_or_else(|| SiftError::invariant("missing spine probe cache")))
+    unsafe { sift_f2pg_two_mcxt_alloc(cx, TWO_SPINE_CACHE_SLOTS * size_of::<CTwoSpineProbeEntry>(), 16, true) }
+        .map(|data| data.into_raw().cast::<core::ffi::c_void>())
+        .and_then(|p| {
+            core::ptr::NonNull::new(p.cast()).ok_or_else(|| SiftError::invariant("missing spine probe cache"))
+        })
 }
 pub(crate) use super::spine_emit::*;

@@ -97,9 +97,13 @@ unsafe fn collector_keep(c: &mut CSiftColDeltaCollector, patch: &mut CSiftColDel
     unsafe {
         if c.strs.is_null() || (*c.strs).left < len {
             let cap = COLLECT_STR_CHUNK.max(len);
-            let k: *mut StrChunk =
-                try_alloc(McxtRef::from_raw(xact::current_context()), size_of::<StrChunk>() + cap, false, false)?
-                    .cast();
+            let k: *mut StrChunk = try_alloc::<StrChunk>(
+                McxtRef::from_raw(xact::current_context()),
+                1 + cap.div_ceil(size_of::<StrChunk>()),
+                false,
+            )?
+            .into_raw()
+            .cast();
             *k = StrChunk { next: c.strs, left: cap, at: k.add(1).cast() };
             c.strs = k;
         }
@@ -125,11 +129,19 @@ unsafe fn collect_patch(
         }
         if c.n == c.cap {
             let cap = (c.cap * 2).max(64);
-            let bytes = (cap as usize) * size_of::<Collected>();
+
             c.v = if c.v.is_null() {
-                try_alloc(McxtRef::from_raw(xact::current_context()), bytes, false, true)?.cast()
+                try_alloc::<Collected>(McxtRef::from_raw(xact::current_context()), cap as usize, true)?
+                    .into_raw()
+                    .cast()
             } else {
-                try_realloc(c.v.cast(), bytes, true)?.cast()
+                try_realloc::<Collected>(
+                    sift_pg_base::guard::opt_slice_mut(c.v.cast(), c.cap as usize),
+                    cap as usize,
+                    true,
+                )?
+                .into_raw()
+                .cast()
             };
             c.cap = cap;
         }

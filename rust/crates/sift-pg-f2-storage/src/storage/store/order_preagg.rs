@@ -83,7 +83,7 @@ impl OrderedCubeMatch<'_> {
             if leaf < 0 {
                 return Ok(false);
             }
-            let Some(dref) = (unsafe { crate::f2::storage::abi::ColSchemaRef::from_ptr(st.schema) })
+            let Some(dref) = (unsafe { st.schema.as_ref().map(crate::f2::storage::abi::ColSchemaRef::from_ref) })
                 .and_then(|sv| sv.col(raw_leaf as usize))
             else {
                 return Ok(false);
@@ -425,8 +425,8 @@ impl PreaggPlan<'_> {
                     |cd| query.matches(cd, self.sp, self.elem_dims, self.fonly),
                     |i, cd| {
                         if header.is_none() {
-                            part = pg_part_open_desc(&*rel, &*d, part_id as u32)?;
-                            header = preagg_part_open(&*rel, part.as_ref())?.as_ref();
+                            part = pg_part_open_desc(&*rel, &*d, part_id as u32)?.as_ptr();
+                            header = super::op_dispatch_meta::open_preagg(&*rel, &*part)?;
                         }
                         let value = match header {
                             Some(pp) => cube_granule_coverage(&*rel, &*part, pp, cd)?,
@@ -442,15 +442,15 @@ impl PreaggPlan<'_> {
             if let Some(mut cached) = self.cached(d)? {
                 return measure(&mut cached, ptr::null_mut(), None, true);
             }
-            let part = pg_part_open_desc(&*rel, &*d, part_id as u32)?;
-            let header = preagg_part_open(&*rel, part.as_ref())?.as_ref();
-            let physical = if !part.is_null() && self.is_table {
-                let map = crate::storage::store::op_dispatch::build_map(st, &*rel, &*part, cx.as_ref())?;
-                let phys = store_part_phys_impl(st, map.cast::<super::types::CSiftF2ColMap>().as_ref(), cx.as_ref())?;
-                crate::guard::opt_slice(phys, st.ncols.max(0) as usize)
+            let part = pg_part_open_desc(&*rel, &*d, part_id as u32)?.as_ptr();
+            let header = super::op_dispatch_meta::open_preagg(&*rel, &*part)?;
+            let physical = if self.is_table {
+                let map = super::op_dispatch::build_map(st, &*rel, &*part, cx.as_ref())?;
+                store_part_phys_impl(st, map, cx.as_ref())?
             } else {
-                &[]
+                None
             };
+            let physical = physical.map_or(&[][..], |p| &*p.leak());
             let mut fresh = CachedPreagg {
                 cubes: header.map_or(&[], |p| &p.cube[..usize::from(p.ncubes)]),
                 physical,
@@ -464,16 +464,6 @@ impl PreaggPlan<'_> {
         }
     }
 }
-unsafe fn preagg_part_open(
-    rel: &sift_abi::HostRel,
-    part: Option<&CSiftPart>,
-) -> Result<*const CSiftPreaggPart, SiftError> {
-    let Some(part) = part else {
-        return Ok(ptr::null());
-    };
-    let po_preagg = unsafe { crate::storage::store::op_dispatch_meta::open_preagg(rel, part)? };
-    Ok(po_preagg.cast())
-}
 unsafe fn synopsis_has_preagg(rel: &sift_abi::HostRel, plan: Option<&CPlanSnapshot>) -> Result<bool, SiftError> {
     let (op_found, op_has_info) = unsafe { crate::storage::store::op_dispatch_meta::has_preagg(rel, plan)? };
     Ok(op_found || !op_has_info)
@@ -486,7 +476,7 @@ unsafe fn preagg_answered_impl(
 ) -> Result<f64, SiftError> {
     unsafe {
         let sp = &spec.info;
-        let st_ptr = store_from_oid_impl(relid)?;
+        let st_ptr = store_from_oid_impl(relid)?.as_ptr();
         let st = &*st_ptr;
         if !st.spec.preagg || sp.tid_range || sp.has_scope_weights || sp.rows || sp.lock_k > 0 || sp.affine {
             return Ok(0.0);
@@ -503,8 +493,7 @@ unsafe fn preagg_answered_impl(
             return Ok(0.0);
         }
         let po_plan = crate::storage::store::op_dispatch::cached_plan(&rel, false)?;
-        let plan = po_plan.cast::<CPlanSnapshot>();
-        let pl = &*plan;
+        let pl = po_plan;
         if pl.total_rows <= pl.total_dead || !synopsis_has_preagg(&rel, Some(pl))? {
             return Ok(0.0);
         }
@@ -530,7 +519,7 @@ unsafe fn preagg_answered_impl(
         }
         let query = PreaggQuery { total_rows: pl.total_rows, gran_rows, unnest: sp.has_ext, count_only };
         let mut coverage = PreaggPlan {
-            plan,
+            plan: pl,
             store: st,
             rel: rel.as_ptr(),
             cx: cx.mcxt().as_ptr(),
@@ -549,10 +538,13 @@ unsafe fn preagg_answered_impl(
 }
 pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> c_int {
     run_store(None, 0, || {
-        let st = store_from_oid_impl(relid)?;
+        let st = store_from_oid_impl(relid)?.as_ptr();
         unsafe {
             if (*st).nkey >= 1 {
-                Ok(crate::f2::storage::abi::ColSchemaRef::from_ptr((*st).schema)
+                Ok((*st)
+                    .schema
+                    .as_ref()
+                    .map(crate::f2::storage::abi::ColSchemaRef::from_ref)
                     .and_then(|sv| sv.col(usize::from((*st).key_cols[0])))
                     .map_or(0, |c| c_int::from(c.attno)))
             } else {
@@ -563,7 +555,7 @@ pub unsafe extern "C" fn sift_rs_order_lead_att(relid: u32, _is_table: bool) -> 
 }
 pub unsafe extern "C" fn sift_rs_preagg_keeps_cubes(relid: u32, _is_table: bool) -> bool {
     run_store(None, false, || {
-        let st = store_from_oid_impl(relid)?;
+        let st = store_from_oid_impl(relid)?.as_ptr();
         Ok(unsafe { (*st).spec.preagg })
     })
 }
@@ -574,13 +566,13 @@ pub unsafe extern "C" fn sift_rs_preagg_answered(
     quals: *mut sift_abi::PgList,
 ) -> f64 {
     run_store(None, 0.0, || unsafe {
-        preagg_answered_impl(relid, is_table, &PreaggSpec::from_raw(spec), quals.as_ref())
+        preagg_answered_impl(relid, is_table, &PreaggSpec::new(&*spec.cast()), quals.as_ref())
     })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_preagg_stored_share(spec: *const sift_abi::handles::SiftAggSpec) -> f64 {
     run_store(None, 0.0, || {
-        let spec = unsafe { PreaggSpec::from_raw(spec) };
+        let spec = unsafe { PreaggSpec::new(&*spec.cast()) };
         let sp = &spec.info;
         let scope_direct =
             sp.has_route && sp.route_has_keys && sp.route_summary_oid != 0 && !sp.has_ext && sp.summary_alone;
@@ -615,7 +607,7 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_read_cost(
         if !summary_oid_out.is_null() {
             unsafe { summary_oid_out.write(0) };
         }
-        let spec = unsafe { PreaggSpec::from_raw(spec) };
+        let spec = unsafe { PreaggSpec::new(&*spec.cast()) };
         let sp = &spec.info;
         let uses_scope = spec.uses_scope_summary()?;
         let summary_oid = if uses_scope {

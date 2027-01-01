@@ -91,7 +91,7 @@ impl<'a> VmHostCtx<'a> {
             let store = match self.store {
                 Some(store) => store,
                 None => {
-                    let store = PgRef::from_raw(store_open_impl(rel)?)
+                    let store = PgRef::from_raw(store_open_impl(rel)?.as_ptr())
                         .ok_or_else(|| SiftError::invariant("missing sweep store"))?;
                     self.store = Some(store);
                     store

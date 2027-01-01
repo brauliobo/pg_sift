@@ -72,17 +72,7 @@ pub(crate) unsafe fn read_col_meta_page_res(
     rel: &HostRel,
 ) -> Result<sift_f2_manifest::wire::SiftColMetaPageData, sift_host::SiftError> {
     let mut meta = sift_f2_manifest::wire::SiftColMetaPageData::default();
-    unsafe {
-        crate::f2::storage::meta::plan::sift_rs_col_meta_read_tail_inline(
-            rel,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            ptr::null_mut(),
-            &mut meta,
-        )?;
-    }
+    crate::storage::meta::plan::sift_rs_col_meta_read_tail_inline(rel, None, &mut [], &mut meta)?;
     Ok(meta)
 }
 pub unsafe fn sift_f2d_key_trusted_gen_read(
@@ -120,7 +110,7 @@ impl TempCxGuard {
         let cx = unsafe {
             crate::f2::storage::abi::base::sift_f2d_mcxt_create(
                 (if parent.is_null() { old } else { parent }).as_ref(),
-                crate::storage::root::required_cstr(name)?,
+                crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(name))?,
             )?
             .into_raw()
         };
@@ -191,7 +181,8 @@ pub unsafe fn sift_f2d_check_objects_try(rel: &HostRel) -> Result<(), sift_host:
                 crate::f2::storage::part::base::sift_r3_part_open(&*rel, r.header_blk, r.meta_gen, 0)?.into_raw();
             sift_pg_base::pg::error::check_interrupts()?;
             (*part).read_uncached = true;
-            let opened = crate::storage::part::base::api::open_part(part)?;
+            let opened =
+                sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?;
             crate::storage::root::entry::sift_rs_f2_check_section_sums(rel, opened)?;
             if r.flags & sift_f2_manifest::wire::SIFT_SCOPEREF_LINEAGE != 0 {
                 crate::storage::compact::xform::gc::sift_rs_xform_verify_full(rel, opened.into())?;

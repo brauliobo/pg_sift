@@ -61,8 +61,8 @@ pub unsafe extern "C" fn sift_granule_str_codes(
             *out = sift_rs_granule_str_codes_cap(
                 &*v,
                 c,
-                sift_pg_base::view::slice_i32_mut(co, n),
-                sift_pg_base::view::slice_i32_mut(nl, n),
+                sift_pg_base::view::counted_mut(co, n),
+                sift_pg_base::view::counted_mut(nl, n),
                 sift_pg_base::view::require_mut(d.cast(), "granule dictionary")?,
             )?;
             Ok(())
@@ -315,11 +315,11 @@ gran_tramps! {
 gran_tramps! {
     pub unsafe extern "C" fn sift_chunk_open(v: *const SiftGranuleView, idx: c_int, c: *mut SiftChunk) => result(None, { sift_r3_chunk_open(&*v.cast(), idx, &mut *c.cast()) });
     pub unsafe extern "C" fn sift_granule_point_strs(v: *const crate::host::types::CGranuleView, c: c_int, r: *const u16, nr: u16, o: *mut sift_pg_base::abi::CSiftStrCell) => result(None, { sift_rs_granule_point_strs(&*v, c, sift_pg_base::guard::opt_slice(r, usize::from(nr)), sift_pg_base::guard::opt_slice_mut(o.cast(), usize::from(nr))) });
-    pub unsafe extern "C" fn sift_granule_ints(v: *const crate::host::types::CGranuleView, c: c_int, o: *mut i64, nl: *mut bool) => result(None, { let mut n = 0; sift_rs_granule_chunk_len(&*v, c, &mut n)?; sift_rs_granule_ints(&*v, c, sift_pg_base::view::slice_i32_mut(o, n), sift_pg_base::view::slice_i32_mut(nl, n)) });
+    pub unsafe extern "C" fn sift_granule_ints(v: *const crate::host::types::CGranuleView, c: c_int, o: *mut i64, nl: *mut bool) => result(None, { let mut n = 0; sift_rs_granule_chunk_len(&*v, c, &mut n)?; sift_rs_granule_ints(&*v, c, sift_pg_base::view::counted_mut(o, n), sift_pg_base::view::counted_mut(nl, n)) });
     pub unsafe extern "C" fn sift_granule_point_ints(v: *const crate::host::types::CGranuleView, c: c_int, r: *const u16, nr: u16, o: *mut i64, nl: *mut bool) => result(None, { sift_rs_granule_point_ints(&*v, c, sift_pg_base::guard::opt_slice(r, usize::from(nr)), sift_pg_base::guard::opt_slice_mut(o, usize::from(nr)), sift_pg_base::guard::opt_slice_mut(nl, usize::from(nr))) });
     pub unsafe extern "C" fn sift_granule_point_f8(v: *const crate::host::types::CGranuleView, c: c_int, r: *const u16, nr: u16, o: *mut f64, nl: *mut bool) => result(None, { sift_rs_granule_point_f8(&*v, c, sift_pg_base::guard::opt_slice(r, usize::from(nr)), sift_pg_base::guard::opt_slice_mut(o, usize::from(nr)), sift_pg_base::guard::opt_slice_mut(nl, usize::from(nr))) });
-    pub unsafe extern "C" fn sift_granule_f8(v: *const crate::host::types::CGranuleView, c: c_int, o: *mut f64, nl: *mut bool) => result(None, { let mut n = 0; sift_rs_granule_chunk_len(&*v, c, &mut n)?; sift_rs_granule_f8(&*v, c, sift_pg_base::view::slice_i32_mut(o, n), sift_pg_base::view::slice_i32_mut(nl, n)) });
-    pub unsafe extern "C" fn sift_granule_strs(v: *const crate::host::types::CGranuleView, c: c_int, o: *mut sift_pg_base::abi::CSiftStrCell) => result(None, { let mut n = 0; sift_rs_granule_chunk_len(&*v, c, &mut n)?; sift_rs_granule_strs_range(&*v, c, 0, 0, true, sift_pg_base::view::slice_i32_mut(o.cast(), n)) });
+    pub unsafe extern "C" fn sift_granule_f8(v: *const crate::host::types::CGranuleView, c: c_int, o: *mut f64, nl: *mut bool) => result(None, { let mut n = 0; sift_rs_granule_chunk_len(&*v, c, &mut n)?; sift_rs_granule_f8(&*v, c, sift_pg_base::view::counted_mut(o, n), sift_pg_base::view::counted_mut(nl, n)) });
+    pub unsafe extern "C" fn sift_granule_strs(v: *const crate::host::types::CGranuleView, c: c_int, o: *mut sift_pg_base::abi::CSiftStrCell) => result(None, { let mut n = 0; sift_rs_granule_chunk_len(&*v, c, &mut n)?; sift_rs_granule_strs_range(&*v, c, 0, 0, true, sift_pg_base::view::counted_mut(o.cast(), n)) });
 }
 gran_tramps! {
     #[unsafe(no_mangle)] pub unsafe extern "C" fn sift_chunk_validity_len(r: &sift_pg_core::abi::SiftChunkRef, nr: c_int) -> u32 => result_out(None, 0, |go| { *go = sift_r3_chunk_validity_len(r, nr)?; Ok(()) });
@@ -331,7 +331,7 @@ let zones = sift_rs_range_zone_read(reader)?;
 if let Some(zones) = zones { *go = zones.into_raw().cast(); }
 Ok(()) });
     pub unsafe extern "C" fn sift_granule_chunk_len(v: *const crate::host::types::CGranuleView, c: c_int) -> c_int => result_out(None, 0, |go| sift_rs_granule_chunk_len(&*v, c, go));
-    pub unsafe extern "C" fn sift_granule_tags(v: *const crate::host::types::CGranuleView, c: c_int, t: *mut u8) -> c_int => result_out(None, 0, |go| { let mut n = 0; sift_rs_granule_chunk_len(&*v, c, &mut n)?; *go = sift_rs_granule_tags(&*v, c, sift_pg_base::view::slice_i32_mut(t, n))?; Ok(()) });
+    pub unsafe extern "C" fn sift_granule_tags(v: *const crate::host::types::CGranuleView, c: c_int, t: *mut u8) -> c_int => result_out(None, 0, |go| { let mut n = 0; sift_rs_granule_chunk_len(&*v, c, &mut n)?; *go = sift_rs_granule_tags(&*v, c, sift_pg_base::view::counted_mut(t, n))?; Ok(()) });
     pub unsafe extern "C" fn sift_vec_cursor_key_present(cur: *mut SiftGranVecCursor, ro: u16, nr: u16, om: *mut u64) -> c_int => result_out(None, 0, |go| { *go = sift_r3_vec_cursor_key_present(&mut *cur.cast(), ro, nr, sift_pg_base::guard::opt_slice_mut(om, sift_abi::agg::SIFT_VEC_WORDS))?; Ok(()) });
     pub unsafe extern "C" fn sift_granule_dict_code(v: i64, d: &sift_pg_core::abi::SiftGranuleDict) -> u32 => result_out(None, 0, |go| { *go = sift_rs_granule_dict_code(v, d)?; Ok(()) });
 }

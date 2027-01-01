@@ -266,7 +266,8 @@ pub fn part_open_view_rs<'r>(
 ) -> Result<PartViewRef<'r>, SiftError> {
     let part = part_open_desc_rs(rel, pd, part_id)?;
     // SAFETY: the part was just opened and only the view names it.
-    unsafe { PartViewRef::from_ptr(part) }.ok_or_else(|| SiftError::invariant("the part is not open"))
+    unsafe { sift_pg_col::host::types::OpenPart::borrow(part).ok().map(PartViewRef::from) }
+        .ok_or_else(|| SiftError::invariant("the part is not open"))
 }
 pub fn part_sections_rs(part: &CSiftPart) -> &[CSecDirEntry] {
     part.secdir()
@@ -348,9 +349,11 @@ pub fn part_write_rows_rs(
 }
 pub fn part_dicts_rs<'a>(rel: &'a HostRel, part: &'a CSiftPart) -> Result<Option<&'a CPartDicts>, SiftError> {
     let out = unsafe {
-        let p = crate::f2::storage::abi::PartViewRef::from_ptr(part)
+        let p = sift_pg_col::host::types::OpenPart::borrow(part)
+            .ok()
+            .map(crate::f2::storage::abi::PartViewRef::from)
             .ok_or_else(|| SiftError::corrupt_index("The part is not open."))?;
-        part_dicts(rel, p)?.map(|dicts| &*dicts.as_ptr())
+        part_dicts(rel, p)?.map(|dicts| dicts.as_raw())
     };
     Ok(out)
 }
@@ -525,12 +528,13 @@ pub fn dv_read_stream_rs<'r>(
     rows: &[u16],
 ) -> Result<&'r crate::f2::storage::l0::delvec::CDv, SiftError> {
     unsafe {
-        Ok(&*crate::storage::l0::delvec::dv_exports::sift_r3_dv_read_stream(
+        Ok(crate::storage::l0::delvec::dv_exports::sift_r3_dv_read_stream(
             rel,
             &*(&raw const *d).cast::<CPartDesc>(),
             rows,
             &mut 0,
-        )?)
+        )?
+        .leak())
     }
 }
 pub fn open_idx_share_nolock(fcinfo: &sift_abi::HostCallInfo) -> Result<RelGuard, SiftError> {

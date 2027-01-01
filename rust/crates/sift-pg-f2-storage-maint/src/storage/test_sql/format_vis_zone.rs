@@ -343,9 +343,9 @@ pub fn sql_f2_vis_count(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
                     let dir = part_granule_dir_rs(rel.host(), &part)?;
                     let dv = if d.dv_blk != INVALID_BLOCK_NUMBER {
                         let rows = dir_rows_vec(rel.host(), &part)?;
-                        sift_r3_dv_read_stream(rel.host(), &*(&raw const *d).cast::<CPartDesc>(), &rows, &mut 0)?
+                        Some(sift_r3_dv_read_stream(rel.host(), &*(&raw const *d).cast::<CPartDesc>(), &rows, &mut 0)?)
                     } else {
-                        ptr::null_mut()
+                        None
                     };
                     let tix = part_read_sec_rs(rel.host(), &part, SEC_TID_INDEX)?
                         .ok_or_else(|| err_msg("missing TID index"))?;
@@ -358,14 +358,14 @@ pub fn sql_f2_vis_count(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
                     for g in 0..ng {
                         let tids = part_read_tids_rs(rel.host(), &part, &dir, g)?;
                         let nrows = dir[g as usize].nrows;
-                        let dg = if !dv.is_null() && !stale { sift_dv_granule(&*dv, g) } else { ptr::null() };
+                        let dg = dv.as_deref().filter(|_| !stale).and_then(|dv| sift_dv_granule(dv, g));
                         let mut sel = [0u64; F2T_DV_MASK_WORDS];
                         for r in 0..nrows as usize {
                             sel[r >> 6] |= 1u64 << (r & 63);
                         }
-                        if !dg.is_null() {
+                        if let Some(dg) = dg {
                             let mut dead = [0u64; F2T_DV_MASK_WORDS];
-                            let nd = sift_r3_dv_mask64(&*dg, snap.as_ref(), &mut dead);
+                            let nd = sift_r3_dv_mask64(dg, snap.as_ref(), &mut dead);
                             if nd > 0 {
                                 for w in 0..F2T_DV_MASK_WORDS {
                                     sel[w] &= !dead[w];

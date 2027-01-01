@@ -13,6 +13,7 @@ use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::CSiftVec;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::f2::prefetch::sift_f2_prefetch_cols;
 use sift_pg_col::gran::chunk_api::{
@@ -304,13 +305,15 @@ pub unsafe fn sift_f2as_pg_pin_aux(
 ) -> *const c_void {
     unsafe {
         try_pg_or(err, ptr::null(), || match kind {
-            0 => sift_f2_pin_dv(&*rel, &*pin.cast()).cast(),
+            0 => sift_f2_pin_dv(&*rel, &*pin.cast()).map_or(core::ptr::null(), |dv| core::ptr::from_ref(dv).cast()),
             1 => sift_f2_pin_dv_granule(rel, pin.cast(), arg).cast(),
             2 => sift_f2_pin_tidx(rel, pin.cast()).cast(),
             4 => sift_f2_pin_daymask(&*rel, &*pin.cast()).map_or(core::ptr::null(), core::ptr::from_ref).cast(),
             5 => sift_f2_pin_point(&*rel, &*pin.cast()).map_or(core::ptr::null(), core::ptr::from_ref).cast(),
             6 => sift_f2_pin_exc(rel, pin.cast(), &mut 0).cast(),
-            _ => sift_f2_pin_zones(&*rel, &*pin.cast(), arg as c_int).cast(),
+            _ => sift_f2_pin_zones(&*rel, &*pin.cast(), arg as c_int)
+                .map_or(core::ptr::null(), |zones| zones.as_ptr())
+                .cast(),
         })
     }
 }
@@ -362,7 +365,13 @@ pub unsafe fn sift_f2as_pg_cdi_remap_tids(
     n: c_int,
     err: *mut SiftErrBuf,
 ) {
-    let _ = unsafe { try_pg_err(err, || sift_cdi_remap_tids(gm, tids, n)) };
+    let _ = unsafe {
+        try_pg_err(err, || {
+            if !tids.is_null() {
+                sift_cdi_remap_tids(gm.as_ref(), sift_pg_base::guard::opt_slice_mut(tids, n as usize))
+            }
+        })
+    };
 }
 pub unsafe fn sift_f2as_pg_cdi_patch_granule(
     gm: *const CSiftColDeltaGranMap,
@@ -371,21 +380,17 @@ pub unsafe fn sift_f2as_pg_cdi_patch_granule(
     views: *mut CColView,
     tid: *mut u64,
     n: c_int,
-    cx: *mut HostMemCtx,
     err: &mut SiftErrBuf,
 ) {
     let _ = unsafe {
         try_pg_err(err, || {
             sift_cdi_patch_granule(
-                gm,
-                ncols,
+                gm.as_ref(),
                 parent,
-                views.cast(),
-                tid,
+                sift_pg_base::guard::opt_slice_mut(views.cast(), ncols as usize),
+                (!tid.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(tid, n as usize)),
                 n,
-                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx),
-                None,
-                ptr::null_mut(),
+                &*sift_pg_base::pg::xact::current_context(),
             );
         })
     };
@@ -488,7 +493,7 @@ pub unsafe fn sift_f2as_pg_dv_mask64(
     unsafe { try_pg_or(err, 0, || c_int::from(sift_dv_mask64(dg.cast(), snap, dead.as_mut_ptr()))) }
 }
 pub unsafe fn sift_f2as_pg_dv_granule(dv: *const c_void, g: u32) -> *const c_void {
-    unsafe { sift_dv_granule(&*dv.cast(), g).cast() }
+    unsafe { sift_dv_granule(&*dv.cast(), g).map_or(core::ptr::null(), |dg| core::ptr::from_ref(dg).cast()) }
 }
 pub unsafe fn sift_f2as_pg_vec_cursor_open(
     gv: *const c_void,
@@ -694,7 +699,7 @@ pub(crate) fn sift_f2as_pg_par_ref_unpack(
     (entry, tail)
 }
 pub unsafe fn sift_f2as_pg_store_scan_open(o: *const CSiftStoreScanOpts, err: *mut SiftErrBuf) -> *mut c_void {
-    unsafe { try_pg_or(err, ptr::null_mut(), || sift_f2_store_scan_open(&*o.cast()).cast()) }
+    unsafe { try_pg_or(err, ptr::null_mut(), || sift_f2_store_scan_open(&*o.cast()).as_ptr().cast()) }
 }
 pub unsafe fn sift_f2as_pg_store_scan_close(sc: *mut c_void, err: *mut SiftErrBuf) {
     let _ = unsafe { scan::sift_pg_f2scan_f2_store_scan_close(sc.cast(), err) };
@@ -724,13 +729,15 @@ pub unsafe fn sift_f2as_pg_store_scan_next(
             let run = *run_io;
             let at = *at_io;
             if at < sift_r3_pg_list_len(run.as_ref()) {
-                *part_io = sift_r3_pg_list_nth(run.as_ref(), at);
+                *part_io = sift_r3_pg_list_nth(run.as_ref(), at).as_ptr();
                 *at_io = at + 1;
 
                 continue;
             }
             *part_io = ptr::null_mut();
-            let (st, nr_out) = try_pg_err(err, || sift_f2_store_scan_next_run(&mut *sc.cast(), false));
+            let (st, nr_out) = try_pg_err(err, || {
+                sift_pg_base::pg::borrow::PgRefOpt::as_ptr(sift_f2_store_scan_next_run(&mut *sc.cast(), false))
+            });
             let (SiftStatus::Ok, Some(nr_ptr1)) = (st, nr_out) else {
                 return false;
             };

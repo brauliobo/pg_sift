@@ -1,5 +1,5 @@
 pub(crate) use crate::f2::consts::SIFT_MK_SLAB_FLUSH;
-use crate::f2::storage::abi::base::{pg_alloc, sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset};
+use crate::f2::storage::abi::base::{sift_f2d_current_mcxt, sift_f2d_mcxt_delete, sift_f2d_mcxt_reset};
 pub(crate) use crate::f2::storage::abi::consts::{SIFT_COMPACT_FOREGROUND, SIFT_MK_COMPACT_L2};
 use crate::f2::storage::abi::structs::{CSiftCompactCut, CSiftManifestRead, CSiftPartSpec, CSiftPartitionEntry};
 use crate::f2::storage::compact::exec::CSiftCompactResult;
@@ -29,7 +29,9 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_compact::vac::orch::VacCompactPartCtx;
 use sift_pg_base::abi::engine::CErrCtx;
 use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::frame::pg_result_out;
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_sys::pg::GetCurrentTimestamp;
 use sift_pg_sys::pg::IndexVacuumInfo;
 pub(crate) const SIFT_COMPACT_AUTOVACUUM: c_int = 1;
@@ -405,7 +407,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             let meta_before = pg_try(move || sift_f2v_meta_read(&*rel))?;
             let capture_cutoff = stats.is_null();
             if stats.is_null() {
-                stats = pg_alloc(None, size_of::<IndexBulkDeleteResult>(), true).cast();
+                stats = callback_result(alloc_typed::<IndexBulkDeleteResult>(1, true));
             }
             let changed = (&*stats).tuples_removed > 0.0 || meta_before.failures_consec > 0;
             if info_ref.analyze_only {

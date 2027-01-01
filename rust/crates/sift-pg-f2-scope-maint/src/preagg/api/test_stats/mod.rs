@@ -16,7 +16,7 @@ use crate::f2::preagg::lookup::read_api::{sift_derived_list_close, sift_derived_
 use crate::f2::preagg::pdl::test_sql::{
     sift_host_rel_is_derived, sift_host_test_list_emit_cell, sift_host_test_list_emit_cube,
 };
-use crate::host::{host_alloc_bytes, sift_dv_granule, sift_horizon_read_unguard, sift_part_section};
+use crate::host::{sift_dv_granule, sift_horizon_read_unguard, sift_part_section};
 use crate::host::{sift_part_read_section, sift_part_read_section_bytes};
 use crate::preagg::derived::abi::SiftDerivedLedger;
 use crate::shared::{
@@ -31,6 +31,8 @@ use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PCUBE_ELEM_ENUM};
 use sift_f2_derived::record::{SIFT_DERIVED_CONTRIB_GEN_BASE, SIFT_DERIVED_GLOBAL_GEN};
 use sift_f2_preagg::wire::{PreaggCubeDesc, WireLayout, detect_wire_layout};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CPreaggBreakdownAgg {
@@ -379,11 +381,11 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
         let p = (crate::host::sift_part_open(rel.as_ptr(), d_ref.header_blk, d_ref.part_gen, part_id)).cast::<CPart>();
         let pp = sift_preagg_part_open(rel.as_ptr(), p.cast());
         let dv = part_deletes(rel, d_ref, part_id, &*p);
-        let dg = if !dv.is_null() { sift_dv_granule(&*dv, g) } else { ptr::null() };
+        let dg = dv.as_ref().and_then(|v| sift_dv_granule(v, g));
         let mut gd = CSiftGranuleDesc::default();
         let rec = crate::host::sift_part_read_granule(rel.as_ptr(), p.cast(), g, (&raw mut gd).cast());
         let v = sift_granule_open_part(Some(rel), p, rec, gd.data_len, &gd);
-        let (Some(pp), Some(dg)) = (pp.as_ref(), dg.as_ref()) else { return false };
+        let (Some(pp), Some(dg)) = (pp.as_ref(), dg) else { return false };
         let Some(k) = pp.cube[..usize::from(pp.hdr.ncubes)].iter().position(|cube| cube.ndims == 1) else {
             return false;
         };
@@ -400,7 +402,7 @@ pub unsafe fn sift_rs_test_f2_preagg_run(
             o.delta_ok = c_int::from((dg.ndead as u32) <= cap);
             return true;
         }
-        let dead = host_alloc_bytes(usize::from(gd.nrows).max(1), true).cast::<bool>();
+        let dead = callback_result(alloc_typed::<bool>(usize::from(gd.nrows).max(1), true));
         let rows_s = sift_pg_base::guard::opt_slice(dg.rows, dg.ndead as usize);
         for i in 0..(dg.ndead as usize) {
             *dead.add(usize::from(rows_s[i])) = true;
@@ -469,7 +471,7 @@ pub unsafe fn sift_rs_test_f2_part_digest_one(
         let mut dlen = 0u64;
         let dicts = sift_part_read_section(rel.as_ptr(), part.cast(), SEC_DICTS, &mut dlen);
         let mut cap: usize = (dlen as usize).max(4096);
-        let mut buf = host_alloc_bytes(cap, false);
+        let mut buf = callback_result(alloc_typed::<u8>(cap, false));
         let mut len = 0usize;
         if !dicts.is_null() && dlen > 0 {
             sift_pg_base::guard::copy_opt(dicts.cast::<u8>(), buf, dlen as usize);
@@ -482,7 +484,7 @@ pub unsafe fn sift_rs_test_f2_part_digest_one(
             let need = len + gd.data_len as usize;
             if need > cap {
                 cap = need.next_power_of_two().max(cap);
-                let nb = host_alloc_bytes(cap, false);
+                let nb = callback_result(alloc_typed::<u8>(cap, false));
                 if len > 0 {
                     sift_pg_base::guard::copy_opt(buf, nb, len);
                 }

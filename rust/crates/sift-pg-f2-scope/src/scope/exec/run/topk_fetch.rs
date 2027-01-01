@@ -16,6 +16,7 @@ use sift_f2_agg::two_scope::ScopeMonthWindowC;
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CSiftKeyMap;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_sys::pg::ExprState;
 
@@ -283,12 +284,12 @@ pub unsafe fn topk_run(
                     continue;
                 };
                 let exprs = topk_exprs.ok_or_else(|| SiftError::invariant("missing top-k expressions"))?;
-                let pair = list_nth(Some(exprs), eidx as i32);
+                let pair = list_nth(Some(exprs), eidx as i32).as_ptr();
                 let d_idx = list_first_int(exprs, eidx as i32);
                 if d_idx != d as i32 {
                     continue;
                 }
-                let expr = list_nth(pair.cast::<sift_abi::PgList>().as_ref(), 1);
+                let expr = list_nth(pair.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
                 let (es, _) = init_expr(None, &*expr.cast())?;
                 let (_, l, bv) = type_ops(kc.typid)?;
                 outs.push((j, es.cast::<ExprState>(), l, bv));

@@ -70,7 +70,7 @@ pub(super) fn eval_lookup_btree(
     for (i, slot) in keys.iter_mut().take(nprefix).enumerate() {
         *slot = lookup_btree_key(r, idx_ref, i)?;
     }
-    let last_key = unsafe { crate::host::sift_rs_lookup_btree_last_key(keys.as_ptr(), nprefix as c_int) };
+    let last_key = crate::host::sift_rs_lookup_btree_last_key(&keys[..nprefix as usize]);
     let partial = sift_pdl_has_predicate(idx.cast()) != 0;
     if last_key < 0 || (partial && r.qual.is_null()) {
         return Ok(false);

@@ -15,25 +15,19 @@ use sift_pg_base::pg::frame::{global as pg_global, pg_result, pg_result_out};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::CSiftPart;
 
-pub(crate) unsafe fn open_part<'a>(part: *const CSiftPart) -> Result<PartViewRef<'a>, SiftError> {
-    unsafe { PartViewRef::from_ptr(part) }.ok_or_else(|| corrupt_err("The part is not open."))
-}
 /// The section that `sec` names in the directory of `part`.
 pub(crate) fn section_of(part: PartViewRef<'_>, tag: u16) -> Result<PartSection<'_>, SiftError> {
     part.section(tag).ok_or_else(|| corrupt_err(format!("The part has no section 0x{tag:04x}.")))
 }
-/// The range of a buffer that `ranges` fill.
-pub(crate) unsafe fn ranges_dst<'a>(ranges: &[CByteRange], dst_base: *mut c_char) -> &'a mut [u8] {
-    let end = ranges.iter().map(|r| r.dst_off as usize + r.len as usize).max().unwrap_or(0);
-    unsafe { opt_slice_mut(dst_base.cast(), end) }
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_section(part: *const CSiftPart, tag: u16) -> *const CSecDirEntry {
-    let found = unsafe { PartViewRef::from_ptr(part) }.and_then(|p| p.section(tag));
+    let found = unsafe { sift_pg_col::host::types::OpenPart::borrow(part).ok().map(PartViewRef::from) }
+        .and_then(|p| p.section(tag));
     found.map_or(ptr::null(), |s| ptr::from_ref(s.entry()))
 }
 pub unsafe extern "C" fn sift_part_page_block(part: *const CSiftPart, page: u64) -> u32 {
-    unsafe { PartViewRef::from_ptr(part) }.map_or(0, |p| p.page_block(page))
+    unsafe { sift_pg_col::host::types::OpenPart::borrow(part).ok().map(PartViewRef::from) }
+        .map_or(0, |p| p.page_block(page))
 }
 pub unsafe extern "C" fn sift_part_read_bytes(
     rel: *mut HostRel,
@@ -42,7 +36,15 @@ pub unsafe extern "C" fn sift_part_read_bytes(
     len: u64,
     dst: *mut u8,
 ) {
-    unsafe { pg_result(rel, || open_part(part)?.read_bytes(&*rel, off, opt_slice_mut(dst, len as usize))) }
+    unsafe {
+        pg_result(rel, || {
+            sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?.read_bytes(
+                &*rel,
+                off,
+                opt_slice_mut(dst, len as usize),
+            )
+        })
+    }
 }
 pub unsafe extern "C" fn sift_part_read_ranges(
     rel: *mut HostRel,
@@ -54,13 +56,25 @@ pub unsafe extern "C" fn sift_part_read_ranges(
 ) {
     unsafe {
         let ranges = opt_slice(ranges, n.max(0) as usize);
-        pg_result(rel, || open_part(part)?.read_ranges(&*rel, ranges, ranges_dst(ranges, dst_base), mode));
+        let end = ranges.iter().map(|r| r.dst_off as usize + r.len as usize).max().unwrap_or(0);
+        pg_result(rel, || {
+            sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?.read_ranges(
+                &*rel,
+                ranges,
+                opt_slice_mut(dst_base.cast(), end),
+                mode,
+            )
+        });
     }
 }
 pub unsafe fn sift_part_section_length(rel: &HostRel, part: &CSiftPart, tag: u16) -> u64 {
     unsafe {
         pg_result_out(rel.as_ptr(), 0u64, |len| {
-            *len = section_of(open_part(part)?, tag)?.size(rel)?;
+            *len = section_of(
+                sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?,
+                tag,
+            )?
+            .size(rel)?;
             Ok(())
         })
     }
@@ -71,7 +85,7 @@ pub unsafe fn sift_r3_part_read_section(
 ) -> Result<Option<sift_pg_base::pg::PgSlice<'_, u8>>, SiftError> {
     let Some(sec) = PartViewRef::from(reader.part).section(tag) else { return Ok(None) };
     let bytes = sec.read(reader.rel)?;
-    Ok(unsafe { sift_pg_base::pg::PgBox::from_raw(bytes.into_raw()) })
+    Ok(Some(unsafe { bytes.into_slice() }))
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_part_read_section(
@@ -91,16 +105,27 @@ pub unsafe extern "C" fn sift_part_read_section(
         })
     }
 }
-pub unsafe fn sift_part_view_section(rel: &HostRel, part: *const CSiftPart, sec: *const CSecDirEntry) -> *const c_void {
+pub unsafe fn sift_part_view_section<'a>(rel: &HostRel, part: &'a CSiftPart, tag: u16) -> &'a [u8] {
     unsafe {
-        pg_result_out(rel.as_ptr(), ptr::null(), |p| {
-            *p = section_of(open_part(part)?, (*sec).tag)?.view(rel)?.cast();
-            Ok(())
+        sift_pg_base::pg::entry::run(rel.as_ptr(), || {
+            Ok(section_of(
+                sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?,
+                tag,
+            )?
+            .view(rel)?)
         })
     }
 }
 pub unsafe fn sift_part_read_section_prefix(rel: &HostRel, part: &CSiftPart, sec: &CSecDirEntry, dst: &mut [u8]) {
-    unsafe { pg_result(rel.as_ptr(), || section_of(open_part(part)?, sec.tag)?.read_prefix(rel, dst)) }
+    unsafe {
+        pg_result(rel.as_ptr(), || {
+            section_of(
+                sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?,
+                sec.tag,
+            )?
+            .read_prefix(rel, dst)
+        })
+    }
 }
 pub fn sift_r3_part_read_section_bytes(
     rel: &HostRel,
@@ -122,7 +147,11 @@ pub unsafe extern "C" fn sift_part_read_section_bytes(
 ) {
     unsafe {
         pg_result(rel, || {
-            section_of(open_part(part)?, (*sec).tag)?.read_at(&*rel, off, opt_slice_mut(dst, len as usize))
+            section_of(
+                sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?,
+                (*sec).tag,
+            )?
+            .read_at(&*rel, off, opt_slice_mut(dst, len as usize))
         })
     }
 }
@@ -130,7 +159,10 @@ pub unsafe extern "C" fn sift_part_blocks(part: *const CSiftPart, n: *mut c_int)
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
             let cx = &*sift_pg_base::pg::mcxt_current();
-            let blocks = sift_pg_base::pg::McxtOps::copy_slice(cx, &open_part(part)?.blocks())?;
+            let blocks = sift_pg_base::pg::McxtOps::copy_slice(
+                cx,
+                &sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)?.blocks(),
+            )?;
             *n = blocks.len() as c_int;
             *out = blocks.into_raw().cast();
             Ok(())
@@ -198,26 +230,17 @@ pub unsafe fn sift_part_move_tail(
     unsafe { sift_part_move_tail_guarded(rel, part, cut, to, None) }
 }
 
-pub unsafe fn sift_part_slice_ranges(
-    part: *const CSiftPart,
-    sorted: *const CByteRange,
-    n: c_int,
-    reqs: *mut super::CBlockReq,
-    slices: *mut super::CCopySlice,
-) -> u32 {
-    let Some(part) = (unsafe { PartViewRef::from_ptr(part) }) else { return 0 };
-    let (r, s) = part.slice_ranges(unsafe { opt_slice(sorted, n.max(0) as usize) });
-    unsafe {
-        sift_pg_base::guard::write_slice(reqs, &r);
-        sift_pg_base::guard::write_slice(slices, &s);
-    }
-    r.len() as u32
+pub fn sift_part_slice_ranges(
+    part: sift_pg_col::host::types::OpenPart<'_>,
+    sorted: &[CByteRange],
+) -> (Vec<super::CBlockReq>, Vec<super::CCopySlice>) {
+    PartViewRef::from(part).slice_ranges(sorted)
 }
 /// # Safety
 /// The caller keeps the open part and the allocation context of the copy alive for the returned borrow.
-pub unsafe fn part_section<'a>(rel: &HostRel, part: *const CSiftPart, tag: u16) -> Result<Option<&'a [u8]>, SiftError> {
-    unsafe { open_part(part)? }
+pub unsafe fn part_section<'a>(rel: &HostRel, part: &'a CSiftPart, tag: u16) -> Result<Option<&'a [u8]>, SiftError> {
+    unsafe { sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)? }
         .section(tag)
-        .map(|section| section.read(rel).map(|bytes| unsafe { &*bytes.into_raw() }))
+        .map(|section| section.read(rel).map(|bytes| unsafe { &*bytes.leak() }))
         .transpose()
 }

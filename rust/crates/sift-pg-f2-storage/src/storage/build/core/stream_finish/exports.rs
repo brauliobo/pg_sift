@@ -42,16 +42,12 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
         sb_init(&mut schema)?;
         crate::f2::storage::granule::part::write::sift_r3_part_encode_schema(
             &mut schema,
-            nc,
-            core::ptr::null(),
-            (*f).kinds,
-            spec.sort_cols,
-            spec.sort_flags.as_ptr(),
-            spec.nsort,
-            sh.map_or(ptr::null(), |s| s.promos.cast_const()),
+            opt_slice((*f).kinds, nc as usize).iter().copied(),
+            opt_slice(spec.sort_cols, spec.nsort as usize),
+            &spec.sort_flags[..spec.nsort as usize],
+            sh.map_or(&[][..], |s| opt_slice(s.promos, nc as usize)),
             npromo,
-            spec.col_ids.cast(),
-            spec.ncol_ids,
+            opt_slice(spec.col_ids.cast(), spec.ncol_ids as usize),
             spec.defaults_len > 0,
             spec.defaults_stamp,
         )?;
@@ -90,18 +86,13 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
         }
         append_section(&mut secs, &mut nsec, SEC_TID_INDEX, 0, w.tix.cast(), (ng as u64) * 24);
         append_section(&mut secs, &mut nsec, SEC_TID_OFFSETS, 0, w.tid_end.cast(), (ng as u64) * 4);
-        let mut pa_sec = ptr::null_mut();
-        if !w.pa.is_null() {
-            let mut pa_len = 0u64;
-            {
-                crate::f2::storage::preagg::v2_stage::sift_rs_preagg_v2_finish_ng(
-                    w.pa.cast(),
-                    ng,
-                    &mut pa_len,
-                    &mut pa_sec,
-                )
-            }?;
-            append_section(&mut secs, &mut nsec, SEC_PREAGG, 0, pa_sec.cast(), pa_len);
+        let pa_sec = if w.pa.is_null() {
+            None
+        } else {
+            crate::f2::storage::preagg::v2_stage::sift_rs_preagg_v2_finish_ng(&mut *w.pa.cast(), ng, &[])?
+        };
+        if let Some(section) = pa_sec.as_deref() {
+            append_section(&mut secs, &mut nsec, SEC_PREAGG, 0, section.as_ptr().cast(), section.len() as u64);
         }
         unsafe fn finish_optional_sec(
             slot: *mut *mut c_void,
@@ -184,39 +175,27 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
             ng,
             u32::from(w.level),
         );
-        let mut marks = ptr::null_mut();
-        let mut marks_len = 0u64;
-        if !w.km_builder.is_null() {
-            if !w.km_broken && ng >= 2 {
-                crate::f2::storage::meta::key_marks::sift_key_marks_cap_subgran(
-                    w.km_builder.as_mut(),
+        let km = core::mem::replace(&mut w.km_builder, ptr::null_mut());
+        let marks = sift_pg_base::pg::PgBox::from_raw(km)
+            .and_then(|mut builder| {
+                crate::storage::meta::key_marks::sift_key_marks_cap_subgran(
+                    Some(&mut builder),
                     w.gdata_comp_bytes / 10,
                 );
-                marks = crate::f2::storage::meta::key_marks::sift_key_marks_finish(w.km_builder, &mut marks_len);
-                marks = crate::f2::storage::meta::key_marks::sift_key_marks_sound(
-                    marks,
-                    marks_len,
-                    ptr::from_mut(&mut w.km_spec).cast(),
-                    ng,
-                );
-                if !marks.is_null()
-                    && !crate::f2::storage::meta::aux_budget::sift_aux_marks(
-                        &mut aux,
-                        sift_r3_bs_key_marks_aux_bytes(sift_pg_base::guard::opt_slice(
-                            marks.cast(),
-                            marks_len as usize,
-                        )),
+                crate::storage::meta::key_marks::sift_key_marks_finish(builder)
+            })
+            .filter(|bytes| {
+                !w.km_broken
+                    && ng >= 2
+                    && crate::storage::meta::key_marks::sift_key_marks_verify(
+                        bytes,
+                        &*ptr::from_ref(&w.km_spec).cast(),
+                        ng,
                     )
-                {
-                    scope_free(marks);
-                    marks = ptr::null_mut();
-                }
-            } else {
-                let tmp = crate::f2::storage::meta::key_marks::sift_key_marks_finish(w.km_builder, &mut marks_len);
-                scope_free(tmp);
-            }
-            w.km_builder = ptr::null_mut();
-        }
+                    .is_ok()
+                    && crate::storage::meta::aux_budget::sift_aux_marks(&mut aux, sift_r3_bs_key_marks_aux_bytes(bytes))
+            });
+        let has_marks = marks.is_some();
         if let Some(sh) = sh {
             for c in 0..nc as usize {
                 let seen = *w.dict_seen.add(c);
@@ -262,14 +241,18 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
                 nsec += 1;
             }
         }
-        if !marks.is_null() {
-            append_section(&mut secs, &mut nsec, SEC_KEY_MARKS, 0, marks.cast(), marks_len);
+        if let Some(bytes) = marks {
+            secs[nsec as usize] = CSecInput::from_bytes(SEC_KEY_MARKS, bytes.leak());
+            nsec += 1;
         }
-        crate::f2::storage::meta::daymask::sift_daymask_add_section(
-            ptr::from_mut(&mut w.daymask).cast(),
-            secs.as_mut_ptr().cast(),
-            &mut nsec,
-        );
+        let daymask = core::mem::replace(&mut w.daymask, ptr::null_mut());
+        if let Some(builder) = sift_pg_base::pg::PgBox::from_raw(daymask.cast())
+            && let Some(bytes) = crate::storage::meta::daymask::sift_daymask_finish(builder)
+        {
+            secs[nsec as usize] =
+                CSecInput::from_bytes(sift_f2_wire::tags::SiftSectionTag::SecTimeDaymask as u16, bytes.leak());
+            nsec += 1;
+        }
         if stats_in {
             append_section(&mut secs, &mut nsec, SEC_COL_STATS, 0, statsec.cast(), stats_len);
         }
@@ -285,7 +268,9 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
                 w.mstats = ptr::null_mut();
                 append_nonnull_sec(&mut secs, &mut nsec, SEC_MERGEABLE_STATS, msec.cast(), mlen);
             } else {
-                crate::f2::storage::meta::mstats_build::sift_mstats_free(w.mstats.cast());
+                sift_pg_base::guard::drop_raw_box(
+                    w.mstats.cast::<crate::storage::meta::mstats_build::SiftMStatsBuilder>(),
+                );
                 w.mstats = ptr::null_mut();
             }
         }
@@ -320,17 +305,12 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
             let fixed = SIFT_PART_HDR_SIZE as u32 + (nsec as u32) * (core::mem::size_of::<CSecDirEntry>() as u32);
             let mut pin = make_part_in(w, nc, part_flags, ng, secs.as_ptr(), nsec, fmt21_flags, 0, false);
             let mut req_compat = 0u64;
-            let mut compressed = ptr::null_mut();
-            {
-                crate::f2::storage::part::sec_comp::sift_rs_part_prepare_sections(
-                    sift_pg_base::guard::opt_slice_mut(secs.as_mut_ptr().cast(), nsec.max(0) as usize),
-                    nsec,
-                    hdr_ver,
-                    &mut pin.fmt21_flags,
-                    &mut req_compat,
-                    &mut compressed,
-                )
-            }?;
+            let _compressed = crate::storage::part::sec_comp::sift_rs_part_prepare_sections(
+                sift_pg_base::guard::opt_slice_mut(secs.as_mut_ptr().cast(), nsec as usize),
+                hdr_ver,
+                &mut pin.fmt21_flags,
+                &mut req_compat,
+            )?;
             crate::f2::storage::part::base::format_exports::sift_part_inline_sections(
                 &mut secs[..nsec.max(0) as usize],
                 u64::from(SIFT_INLINE_EXTENT_RESERVE),
@@ -405,9 +385,6 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
                 inline_bytes,
                 false,
             )?;
-            if !compressed.is_null() {
-                pg_mcxt_delete(compressed);
-            }
             crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps(
                 w.rel.as_ref(),
                 hdr_ver,
@@ -432,9 +409,9 @@ pub(crate) unsafe fn sift_r3_part_stream_finish<'a>(
             );
         }
         let d_bytes = (&raw mut d).cast::<u8>();
-        *d_bytes.add(9) = (if !marks.is_null() { SIFT_PART_EXT_KEY_MARKS } else { 0 })
+        *d_bytes.add(9) = (if has_marks { SIFT_PART_EXT_KEY_MARKS } else { 0 })
             | (if stats_in { SIFT_PART_EXT_COL_STATS } else { 0 })
-            | (if !pa_sec.is_null() { SIFT_PART_EXT_PREAGG } else { 0 });
+            | (if pa_sec.is_some() { SIFT_PART_EXT_PREAGG } else { 0 });
         sift_pg_base::guard::copy_opt(w.kmin.as_ptr(), d_bytes.add(80), SIFT_BOUND_BYTES);
         sift_pg_base::guard::copy_opt(w.kmax.as_ptr(), d_bytes.add(120), SIFT_BOUND_BYTES);
         sift_pg_base::guard::copy_opt(w.tmin.as_ptr().cast::<u8>(), d_bytes.add(160), 16);

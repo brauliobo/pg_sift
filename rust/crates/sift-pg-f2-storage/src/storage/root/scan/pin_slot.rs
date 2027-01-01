@@ -142,9 +142,9 @@ pub unsafe fn sift_pin_win_drain(wr: &PinWin<'_>, granules: &mut u64, parts: &mu
         *parts += nparts;
     }
 }
-pub unsafe fn sift_pin_win_end(w: *mut PinWin<'_>) {
+pub unsafe fn sift_pin_win_end(w: &mut PinWin<'_>) {
     unsafe {
-        let cx = (*w).cx;
+        let cx = w.cx;
         pg_mcxt_delete(cx);
     }
 }

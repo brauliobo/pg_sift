@@ -1,6 +1,8 @@
 use super::*;
 use crate::f2::consts::{SEC_DERIVED_LIST, SIFT_DERIVED_LEAF_BASE};
 use crate::f2::preagg::common::SIFT_PDIM_MONTH;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 pub unsafe fn sift_rs_test_derived_list_report_part(
     rel: &sift_abi::HostRel,
     part: *const CPart,
@@ -114,7 +116,7 @@ pub unsafe fn sift_rs_test_derived_list_report_cubes(
         let bytes = ((ng as usize) + 1) * size_of::<u32>();
         for k in 0..usize::from(pa.hdr.ncubes) {
             let cd = &pa.cube[k];
-            let dir = host_alloc_bytes(bytes, false).cast::<u32>();
+            let dir = callback_result(alloc_typed::<u8>(bytes, false)).cast::<u32>();
             sift_part_read_section_bytes(
                 rel.as_ptr(),
                 part.cast(),

@@ -11,12 +11,10 @@ pub(super) use crate::f2::storage::abi::structs::{CSiftColSchema, CSiftF2Rel, CS
 pub(super) use crate::f2::storage::compact::runner::pg_try::{part_l0_head, pg_try};
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::f2::storage::store::op_dispatch::{pdel_has, pred_nleaves};
-pub(super) use crate::f2::storage::store::types::{
-    CSiftGranuleView, pg_alloc0, pg_free, scan_mask_empty, scan_mask_intersect,
-};
+pub(super) use crate::f2::storage::store::types::{CSiftGranuleView, pg_free, scan_mask_empty, scan_mask_intersect};
 pub(super) use crate::f2::storage::store::types_scan::{CSiftDictPredCache, CSiftPartDict};
 use core::ffi::{c_int, c_void};
-use core::ptr::{self, from_mut, from_ref};
+use core::ptr::{self, from_ref};
 pub use sift_abi::ffi::CItemPointerData as CItemPointer;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{HostF2Scan, HostIndexScan, HostPendingIndex, HostRel};
@@ -236,8 +234,8 @@ impl ScopedSpans {
 }
 impl Drop for ScopedSpans {
     fn drop(&mut self) {
-        if self.0.items != crate::host::input_ptr(&raw const self.0.local) {
-            unsafe { pg_free(self.0.items.cast()) };
+        if self.0.items != (&raw const self.0.local).cast_mut().cast() {
+            unsafe { pg_free(self.0.items) };
         }
     }
 }
@@ -252,7 +250,7 @@ pub(super) fn scan_col_flags(schema: &CSiftColSchema, col: c_int, pred: Option<&
 }
 #[inline]
 pub(super) fn scan_init_read_page(part: &mut CSiftPart) {
-    if let Ok(rp) = pg_alloc0(ptr::null_mut(), size_of::<CSiftPartReadPage>()) {
+    if let Ok(rp) = sift_pg_base::pg::mem::alloc_typed_in::<CSiftPartReadPage>(ptr::null_mut(), 1, true) {
         part.read_page = rp.cast();
         part.read_page_mask = 0;
     }
@@ -310,14 +308,14 @@ pub(super) fn scan_read_l0_slab_page(
             0,
         )?;
         pg_try(move || {
-            let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(crate::host::input_ptr(pgp));
-            let sl = data.cast::<L0SlabPageHeader>();
+            let data = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_data(&*pgp.cast());
+            let sl = data.as_ptr().cast::<L0SlabPageHeader>();
             let bad = (*sl).magic != SIFT_L0_SLAB_MAGIC || !sift_f2_l0::l0_wire::l0_slab_sum_ok(&*pgp.cast(), false);
             if bad {
                 (true, (*sl).link_blk, 0, 0)
             } else {
-                let used = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_get_used(pgp.cast());
-                sift_pg_base::guard::copy_opt(data.cast::<u8>(), dst, used as usize);
+                let used = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_get_used(&*pgp.cast());
+                sift_pg_base::guard::copy_opt(data.as_ptr(), dst, used as usize);
                 (false, (*sl).link_blk, u64::from(used), c_int::from((*sl).nbatches))
             }
         })
@@ -338,7 +336,10 @@ pub(super) fn scan_prefetch_pages(rel: &HostRel, part: &CSiftPart, pages: &[u64]
     }
     let mut ios: crate::f2::manifest::rt::io_meta::CSiftExtentReadStream = sift_pg_base::zero::FromZeros::new_zeroed();
     let (pgen, pid) = unsafe {
-        crate::f2::storage::abi::PartViewRef::from_ptr(part).map_or((0, 0), |pv| (pv.part_gen(), pv.part_id()))
+        sift_pg_col::host::types::OpenPart::borrow(part)
+            .ok()
+            .map(crate::f2::storage::abi::PartViewRef::from)
+            .map_or((0, 0), |pv| (pv.part_gen(), pv.part_id()))
     };
     crate::f2::manifest::rt::io_meta::ios_begin_reqs(
         &mut ios,
@@ -449,7 +450,10 @@ pub(super) fn scan_read_part_dv(
     unsafe {
         pg_try(move || {
             let all_dir = crate::host::sift_part_granule_dir(rel.as_ptr().cast(), part).cast::<CGranuleDesc>();
-            let ng = crate::f2::storage::abi::PartViewRef::from_ptr(part).map_or(0, |pv| pv.ngranules() as usize);
+            let ng = sift_pg_col::host::types::OpenPart::borrow(part)
+                .ok()
+                .map(crate::f2::storage::abi::PartViewRef::from)
+                .map_or(0, |pv| pv.ngranules() as usize);
             let mut dv = ptr::null_mut();
             if let Ok(rows_p) = crate::f2::storage::common::pg_alloc_in(
                 sift_pg_base::pg::externs::CurrentMemoryContext,
@@ -465,7 +469,8 @@ pub(super) fn scan_read_part_dv(
                     &*from_ref(desc).cast(),
                     part_id,
                     sift_pg_base::guard::opt_slice(rp, ng),
-                );
+                )
+                .into_raw();
                 crate::c::sift_host_free(rp);
             }
             crate::c::sift_host_free(all_dir);
@@ -492,29 +497,15 @@ pub(super) fn scan_cdi_patch_granule(
     views: &mut [crate::f2::storage::abi::structs::CColView],
     tids: Option<&mut [u64]>,
     n: c_int,
-    gl: Option<&mut super::sparse_gran::F2GroupLoadCtx>,
+    gl: &super::sparse_gran::F2GroupLoadCtx,
 ) -> Result<(), SiftError> {
-    let cb: Option<crate::manifest::fm_entry::LoadLeavesFn> =
-        gl.is_some().then_some(super::sparse_run::sift_rs_scan_group_load_leaves);
-    let (gl_ptr, tids_ptr, views_ptr) = (
-        gl.map_or(ptr::null_mut(), |g| from_mut(g).cast()),
-        tids.map_or(ptr::null_mut(), <[u64]>::as_mut_ptr),
-        views.as_mut_ptr(),
-    );
+    use crate::manifest::col_delta_idx::patch::exports;
+    let parent = exports::sift_rs_cdi_schema_parent(schema, cx)?;
+    let views = &mut views[..schema.ncols()];
     unsafe {
-        pg_try(move || {
-            let parent = crate::f2::manifest::fm_entry::sift_cdi_schema_parent(schema, cx);
-            crate::f2::manifest::fm_entry::sift_cdi_patch_granule(
-                from_ref(gm).cast(),
-                schema.ncols_raw(),
-                Some(parent),
-                views_ptr.cast(),
-                tids_ptr,
-                n,
-                cx,
-                cb,
-                gl_ptr,
-            );
-        })
+        exports::load_group_leaves(gm, Some(parent), |ls| {
+            super::sparse_run::sift_rs_scan_group_load_leaves(gl, views, ls)
+        })?;
+        exports::sift_rs_cdi_patch_granule_att(gm, Some(parent), None, views, tids, n, cx)
     }
 }

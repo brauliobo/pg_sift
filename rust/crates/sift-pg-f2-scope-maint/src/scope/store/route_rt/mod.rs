@@ -236,7 +236,7 @@ pub(super) unsafe fn route_meta_acquire(
         }
         if ro_ok {
             let opened = unsafe {
-                let obj = Section::shared(handle.cast::<RouteReaderHandle>(), rawlen);
+                let obj = Section::shared(&mut *handle.cast::<RouteReaderHandle>(), rawlen);
                 sift_scope_meta_open_range(&mut meta, obj, SIFT_SMETA_OPEN_LAZY_TOPK)
             };
             if opened {

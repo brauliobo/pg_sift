@@ -18,7 +18,7 @@ leaf_try!(PlanCardPut, |r| crate::storage::root::cache::views::sift_plan_card_pu
 ));
 leaf_try!(PlanTailStats, |r| r.flag0 = crate::manifest::mf::rt_tail::sift_plan_tail_stats(
     &*r.arg0,
-    r.arg1.cast(),
+    &mut *r.arg1.cast(),
     <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(r.arg2)
 )
 .has_l0);

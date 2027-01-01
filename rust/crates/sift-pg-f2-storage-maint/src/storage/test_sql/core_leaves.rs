@@ -7,7 +7,7 @@ use crate::f2::storage::granule::core::{
     sift_exc_reader_close, sift_rs_granule_chunk_len, sift_rs_granule_exc_payload_in, sift_rs_granule_f8,
     sift_rs_granule_ints, sift_rs_granule_strs_range, sift_rs_granule_tags, sift_rs_granule_tids_head,
 };
-use crate::f2::storage::granule::vec::layout::sift_r3_granule_array_layout_valid;
+use crate::f2::storage::granule::vec::layout::granule_array_layout_valid_impl;
 use crate::f2::storage::l0::delvec::CDv;
 use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_granule, sift_r3_dv_mask64};
 use crate::f2::storage::root::pg_prims::mf_read_parts;
@@ -133,8 +133,8 @@ fn leaves_of_granule(
     let mut any_dv = false;
     if let Some(dv) = dv {
         let dg = unsafe { sift_dv_granule(dv, g) };
-        if !dg.is_null() {
-            let nd = unsafe { sift_r3_dv_mask64(&*dg, snap, &mut mask) };
+        if let Some(dg) = dg {
+            let nd = unsafe { sift_r3_dv_mask64(dg, snap, &mut mask) };
             any_dv = nd > 0;
         }
     }
@@ -315,10 +315,9 @@ pub fn sql_f2_array_layout(fcinfo: &sift_abi::HostCallInfo) -> Result<SqlRet, Si
                     if parents[c] >= 0 && (c == 0 || parents[c - 1] != parents[c]) {
                         let col = i32::from(parents[c]);
                         let mut lay: CArrayLayout = sift_pg_base::zero::FromZeros::new_zeroed();
-                        let mut ok = false;
+                        let ok = granule_array_layout_valid_impl(&v, col, &mut lay, None)?;
                         let mut clen: c_int = 0;
                         {
-                            sift_r3_granule_array_layout_valid(&v, col, &mut lay, ptr::null_mut(), &mut ok)?;
                             sift_rs_granule_chunk_len(&v, c as c_int, &mut clen)?;
                         }
                         let v_nrows = u32::from((*v.hdr).nrows);

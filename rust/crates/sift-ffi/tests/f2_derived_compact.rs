@@ -170,14 +170,11 @@ fn preagg_dims_soa_codec_float_and_rollup_ffi_roundtrip() {
     let mut sub = sup;
     sub.ndims = 1;
 
-    // SAFETY: valid descriptors.
-    unsafe {
-        assert_eq!(sift_preagg_cube_find_dim(&sup, 9, 2), 1);
-        assert_eq!(sift_preagg_cube_find_dim(&sup, 9, 1), -1);
-        assert!(sift_preagg_cube_dims_subset(&sub, &sup));
-        assert!(!sift_preagg_cube_dims_subset(&sup, &sub));
-        assert!(sift_preagg_rollup_elidable(&sup, &sub));
-    }
+    assert_eq!(sift_preagg_cube_find_dim(&sup, 9, 2), 1);
+    assert_eq!(sift_preagg_cube_find_dim(&sup, 9, 1), -1);
+    assert!(sift_preagg_cube_dims_subset(&sub, &sup));
+    assert!(!sift_preagg_cube_dims_subset(&sup, &sub));
+    assert!(sift_preagg_rollup_elidable(&sup, &sub));
 
     // SoA integer vector encode/decode + bitmap roundtrip
     let vals: Vec<u64> = (0..128u64).map(|i| 1000 + i * 3).collect();
@@ -208,9 +205,7 @@ fn preagg_dims_soa_codec_float_and_rollup_ffi_roundtrip() {
     full_cell[16..24].copy_from_slice(&11i64.to_le_bytes());
     full_cell[24..32].copy_from_slice(&22i64.to_le_bytes());
     let mut out_cells = vec![0u8; csize];
-    // SAFETY: valid cell buffers.
-    let filled =
-        unsafe { sift_preagg_rollup_fill(&sub, full_cell.as_ptr(), 1, ptr::null(), 0, out_cells.as_mut_ptr()) };
+    let filled = sift_preagg_rollup_fill(&sub, &full_cell, &[], &mut out_cells);
     assert_eq!(filled, 1);
     assert_eq!(i64::from_le_bytes(out_cells[16..24].try_into().unwrap()), 11);
     assert_eq!(i64::from_le_bytes(out_cells[24..32].try_into().unwrap()), 0);
@@ -293,13 +288,13 @@ fn scope_planes_and_router_ffi_roundtrip() {
     unsafe {
         assert!(sift_scope_router_equal(&ra, &ra));
         assert!(!sift_scope_router_equal(&ra, &rb));
-        assert!(sift_scope_router_wants(&ra, 7, 0));
-        assert!(!sift_scope_router_wants(&ra, 7, 1));
-        assert!(sift_scope_router_sparse(&ra, 7, 8));
+        assert!(sift_scope_router_wants(Some(&ra), 7, 0));
+        assert!(!sift_scope_router_wants(Some(&ra), 7, 1));
+        assert!(sift_scope_router_sparse(Some(&ra), 7, 8));
         let ri = sift_scope_router_intersect(&ra, &rb, ptr::null_mut());
         assert!(!ri.is_null());
         let mut grans = [0u32; 8];
-        let ng = sift_scope_router_part_granules(ri, 7, 8, grans.as_mut_ptr(), 8);
+        let ng = sift_scope_router_part_granules(ri.as_ref(), 7, 8, &mut grans);
         assert_eq!(ng, 3);
         assert_eq!(&grans[..3], &[0, 2, 7]);
         sift_host_free((*ri).mask.want.cast());

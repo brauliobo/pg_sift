@@ -8,7 +8,7 @@ use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
 use crate::host::SiftPreaggGranNulls;
 use crate::host::SiftPreaggPlan;
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD};
@@ -111,12 +111,8 @@ pub fn build_cube_bytes(b: &CPreaggBuild, k: usize) -> u64 {
     u64::from(b.ncells[k]) * b.plan.cube[k].cell_size() as u64
 }
 #[inline]
-fn tail_cells(b: &CPreaggBuild, k: usize, i: u32) -> *mut u8 {
-    unsafe {
-        let base_cell = *b.first[k].add(b.sealed as usize);
-        let off = u64::from(i - base_cell) * b.plan.cube[k].cell_size() as u64;
-        b.cells[k].data.add(off as usize)
-    }
+fn tail_cells(cells: &mut SiftPartBuf, off: usize, len: usize) -> &mut [u8] {
+    unsafe { sift_pg_base::guard::opt_slice_mut(cells.data.add(off), len) }
 }
 fn colz_compress_run(alg: c_int, src: &[u8]) -> Result<Vec<u8>, SiftError> {
     let level = i32::from(alg == c_int::from(SIFT_CC_ALG_ZSTD));
@@ -182,7 +178,8 @@ pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftE
                     let (f0, f1) = (*b.first[k].add(g as usize), *b.first[k].add((g + 1) as usize));
                     let bytes = u64::from(f1 - f0) * csize;
                     if bytes > 0 {
-                        let slice_b = sift_pg_base::guard::opt_slice(tail_cells(b, k, f0), bytes as usize);
+                        let off = u64::from(f0 - *b.first[k].add(b.sealed as usize)) * csize;
+                        let slice_b = tail_cells(&mut b.cells[k], off as usize, bytes as usize);
                         stage_run_impl(b.stage_alg, &mut b.staged[k], slice_b)?;
                     }
                     b.staged_at[k].add((g + 1) as usize).write(b.staged[k].len);
@@ -207,17 +204,18 @@ pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftE
         res
     }
 }
-pub(crate) fn build_granule_cells_impl(
-    b: &CPreaggBuild,
+pub(crate) fn build_granule_cells_impl<'a>(
+    b: &'a mut CPreaggBuild,
     k: usize,
     g: u32,
-    scratch: &mut SiftPartBuf,
-) -> Result<*mut u8, SiftError> {
+    scratch: &'a mut SiftPartBuf,
+) -> Result<&'a mut [u8], SiftError> {
     unsafe {
         let (f0, f1) = (*b.first[k].add(g as usize), *b.first[k].add((g + 1) as usize));
         let bytes = u64::from(f1 - f0) * b.plan.cube[k].cell_size() as u64;
         if g >= b.sealed {
-            return Ok(tail_cells(b, k, f0));
+            let off = (f0 - *b.first[k].add(b.sealed as usize)) as usize * b.plan.cube[k].cell_size();
+            return Ok(tail_cells(&mut b.cells[k], off, bytes as usize));
         }
         scratch.len = 0;
         part_buf_reserve_cur(scratch, bytes)?;
@@ -226,26 +224,25 @@ pub(crate) fn build_granule_cells_impl(
         let dst = sift_pg_base::guard::opt_slice_mut(scratch.data, bytes as usize);
         colz_decompress_into(b.stage_alg, comp, dst)?;
         scratch.len = bytes;
-        Ok(scratch.data)
+        Ok(dst)
     }
 }
 fn sort_aos_cells(cells: &mut [u8], n: usize, csize: usize) {
     crate::f2::storage::lookup::raw_map::sort_cells_vec(cells, n, csize);
 }
-fn rank_granule(b: &CPreaggBuild, k: usize, cells: &mut [u8], n: usize) {
+fn rank_granule(cd: &SiftPreaggCubeDesc, dims: &[i8], ranks: &[&[u32]], cells: &mut [u8], n: usize) {
     unsafe {
-        let cd = &b.plan.cube[k];
         let csize = cd.cell_size();
         for c in 0..n {
             let gh = &mut *cells.as_mut_ptr().add(c * csize).cast::<SiftPreaggGroupHdr>();
             for d in 0..usize::from(cd.ndims) {
-                let ri = b.rank_dim[k][d];
+                let ri = dims[d];
                 if ri < 0 || (gh.dim_null_mask & (1u16 << d)) != 0 {
                     continue;
                 }
                 let riu = ri as usize;
                 let code = gh.keys[d] as usize;
-                let mapped = *(*b.rank.add(riu)).add(code);
+                let mapped = ranks[riu][code];
                 gh.keys[d] = i64::from(mapped);
             }
         }
@@ -305,37 +302,20 @@ fn compact_gran_pack(
     Ok(())
 }
 /* ---- Direct & SIFT_RS_CALL Entrypoints ---- */
-pub unsafe fn sift_preagg_v2_stage_granules(b: *mut CPreaggBuild) {
-    unsafe {
-        (*b).stage_alg =
-            c_int::from(choose_stage_alg(colz::available(SIFT_CC_ALG_LZ4), colz::available(SIFT_CC_ALG_ZSTD)));
-    }
+pub fn sift_preagg_v2_stage_granules(b: &mut CPreaggBuild) {
+    b.stage_alg = c_int::from(choose_stage_alg(colz::available(SIFT_CC_ALG_LZ4), colz::available(SIFT_CC_ALG_ZSTD)));
 }
-pub(crate) unsafe fn sift_preagg_v2_rank_leaves(
-    bld: &mut CPreaggBuild,
-    base: c_int,
-    n: c_int,
-    rank: *const *mut u32,
-    nrank: *const u32,
-) {
-    unsafe {
-        bld.rank = rank;
-        bld.rank_base = base;
-        let nu = (n.max(0) as usize).min(2);
-        for i in 0..nu {
-            bld.rank_n[i] = *nrank.add(i);
-        }
-        let nc = bld.plan.ncubes.max(0) as usize;
-        for k in 0..nc {
-            let cd = &mut bld.plan.cube[k];
-            for d in 0..usize::from(cd.ndims) {
-                let idx = i32::from(cd.dim_leaf[d]) - base;
-                if idx >= 0 && idx < n {
-                    bld.rank_dim[k][d] = idx as i8;
-                    cd.dim_leaf[d] = SIFT_DERIVED_LEAF_BASE + (idx as u16);
-                } else {
-                    bld.rank_dim[k][d] = -1;
-                }
+pub(crate) fn sift_preagg_v2_rank_leaves(bld: &mut CPreaggBuild, base: c_int, n: c_int) {
+    let nc = bld.plan.ncubes.max(0) as usize;
+    for k in 0..nc {
+        let cd = &mut bld.plan.cube[k];
+        for d in 0..usize::from(cd.ndims) {
+            let idx = i32::from(cd.dim_leaf[d]) - base;
+            if idx >= 0 && idx < n {
+                bld.rank_dim[k][d] = idx as i8;
+                cd.dim_leaf[d] = SIFT_DERIVED_LEAF_BASE + (idx as u16);
+            } else {
+                bld.rank_dim[k][d] = -1;
             }
         }
     }
@@ -343,13 +323,13 @@ pub(crate) unsafe fn sift_preagg_v2_rank_leaves(
 pub unsafe fn sift_preagg_build_fits(
     b: &CPreaggBuild,
     ng: u32,
-    dist: *const SiftPartBuf,
+    dist: &SiftPartBuf,
     grown: c_int,
     extra: u64,
     ncells: u64,
 ) -> bool {
     unsafe {
-        let (bld, d) = (b, &*dist);
+        let (bld, d) = (b, dist);
         let nc = bld.plan.ncubes.max(0) as usize;
         let mut bytes = [0u64; SIFT_PREAGG_MAX_CUBES];
         for (k, slot) in bytes.iter_mut().enumerate().take(nc) {
@@ -365,15 +345,14 @@ pub unsafe fn sift_preagg_build_fits(
         )
     }
 }
-pub unsafe fn sift_rs_preagg_v2_finish_ng(
-    b: *mut CPreaggBuild,
+pub unsafe fn sift_rs_preagg_v2_finish_ng<'a>(
+    bld: &mut CPreaggBuild,
     ng: u32,
-    len_out: *mut u64,
-    out_sec: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+    ranks: &[&[u32]],
+) -> Result<Option<&'a mut [u8]>, SiftError> {
     unsafe {
-        (crate::host::bindings().preagg.sift_preagg_v2_grow)(b, ng);
-        let bld = &mut *b;
+        let mut len = 0;
+        (crate::host::bindings().preagg.sift_preagg_v2_grow)(bld, ng);
         let nc = bld.plan.ncubes.max(0) as usize;
         let mut cube = [bld.plan.cube[0]; SIFT_PREAGG_MAX_CUBES];
         cube[..nc].copy_from_slice(&bld.plan.cube[..nc]);
@@ -384,7 +363,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
         let rev = bld.reverse_dims;
         #[cfg(not(feature = "testing"))]
         let rev = false;
-        let sec = if bld.sealed == 0 && bld.rank.is_null() && !rev {
+        let sec = if bld.sealed == 0 && ranks.is_empty() && !rev {
             (crate::host::bindings().preagg.sift_preagg_v2_assemble)(
                 bld.plan.ncubes,
                 cube.as_ptr(),
@@ -394,7 +373,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                 bld.first.as_ptr(),
                 bld.cells.as_ptr(),
                 &bld.dist,
-                len_out,
+                &mut len,
             )
         } else {
             let mut packed = [SiftPartBuf { data: ptr::null_mut(), len: 0, cap: 0 }; SIFT_PREAGG_MAX_CUBES];
@@ -414,25 +393,29 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                 let wd = pg_alloc_cur(((ng as usize) + 1) * size_of::<u32>(), false)?.cast::<u32>();
                 wdir[k] = wd;
                 wd.write(0);
-                let csize = cube[k].cell_size();
                 for g in 0..ng {
                     let n = *bld.first[k].add((g + 1) as usize) - *bld.first[k].add(g as usize);
                     if n > 0 {
-                        let cells_ptr = build_granule_cells_impl(bld, k, g, &mut scratch)?;
-                        let cells_s = sift_pg_base::guard::opt_slice_mut(cells_ptr, (n as usize) * csize);
-                        if !bld.rank.is_null() {
-                            rank_granule(bld, k, cells_s, n as usize);
+                        let dims = bld.rank_dim[k];
+                        let cells_s = build_granule_cells_impl(bld, k, g, &mut scratch)?;
+                        if !ranks.is_empty() {
+                            rank_granule(&cube[k], &dims, ranks, cells_s, n as usize);
                         }
                         #[cfg(feature = "testing")]
                         if rev {
                             reverse_granule(&cube[k], cells_s, n as usize);
                         }
                         let gn_ptr = nulls.add(k * (ng as usize) + (g as usize));
-                        (crate::host::bindings().preagg.sift_preagg_cube_nulls)(&cube[k], cells_ptr.cast(), n, gn_ptr);
+                        (crate::host::bindings().preagg.sift_preagg_cube_nulls)(
+                            &cube[k],
+                            cells_s.as_ptr().cast(),
+                            n,
+                            gn_ptr,
+                        );
                         if use_soa {
                             (crate::host::bindings().preagg.sift_preagg_soa_gran_pack)(
                                 &cube[k],
-                                cells_ptr.cast(),
+                                cells_s.as_ptr().cast(),
                                 n,
                                 &mut packed[k],
                             );
@@ -462,7 +445,7 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                 packed.as_mut_ptr(),
                 nulls,
                 &bld.dist,
-                len_out,
+                &mut len,
             )
         };
         for k in 0..nc {
@@ -479,7 +462,6 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
         }
         (crate::host::bindings().preagg.sift_r3_memctx_delete)(bld.gcx);
         let _ = Ordering::Equal;
-        out_sec.write(sec);
-        Ok(())
+        Ok((!sec.is_null()).then(|| sift_pg_base::guard::opt_slice_mut(sec.cast(), len as usize)))
     }
 }

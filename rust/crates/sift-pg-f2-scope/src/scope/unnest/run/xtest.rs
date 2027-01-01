@@ -17,6 +17,7 @@ use sift_f2_agg::unnest::exec::active_elem_range;
 use sift_host::SiftError;
 use sift_pg_agg_exec::vexpr::host::equal_by_bytes;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::{F_INT2GT, F_INT4GT, F_INT8GT};
 unsafe fn unpack_elem_var_const(q: *const c_void) -> Option<(u32, CUNodeInfo, CUNodeInfo, CUNodeInfo, *const c_void)> {
@@ -26,7 +27,7 @@ unsafe fn unpack_elem_var_const(q: *const c_void) -> Option<(u32, CUNodeInfo, CU
         if ni.kind != UN_NODE_OPEXPR || ni.i1 != 2 {
             return None;
         }
-        let v_node = sift_r3_pg_list_nth(ni.p1.cast::<sift_abi::PgList>().as_ref(), 0);
+        let v_node = sift_r3_pg_list_nth(ni.p1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
         let (c_node, mut vi, mut ci) = (ni.p2, CUNodeInfo::default(), CUNodeInfo::default());
         u_pg_node_unpack(v_node, false, &mut vi);
         u_pg_node_unpack(c_node, false, &mut ci);
@@ -162,8 +163,8 @@ unsafe fn parse_conjunct(q: *const c_void, st: &CUnStream) -> Result<Option<Pars
         u_pg_node_unpack(q, false, &mut ni);
         if ni.kind == UN_NODE_BOOLEXPR && ni.i1 == UN_BOOL_OR && ni.i2 == 2 {
             let (a, b) = (
-                sift_r3_pg_list_nth(ni.p1.cast::<sift_abi::PgList>().as_ref(), 0),
-                sift_r3_pg_list_nth(ni.p1.cast::<sift_abi::PgList>().as_ref(), 1),
+                sift_r3_pg_list_nth(ni.p1.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr(),
+                sift_r3_pg_list_nth(ni.p1.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr(),
             );
             if let Some(mut cj) = parse_elem_cmp(a, st, false)? {
                 if cj.op == SCMP_NE as u32 {
@@ -200,8 +201,8 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) -> Result<(), SiftError> {
             .enumerate()
         {
             let (parts, ors) = (
-                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 0),
-                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 2),
+                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr(),
+                sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 2).as_ptr(),
             );
             let spec_xt = &x.test[k];
             let s_idx = spec_xt.stream as usize;

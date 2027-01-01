@@ -1,16 +1,15 @@
-use super::arrays::RowBufArrays;
 use super::buf::*;
 use super::*;
 use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{CGranuleView, CStrCell};
 use crate::f2::storage::abi::granule_gp::{SIFT_CHINT_AUTO, SIFT_CHINT_LIST, sift_r3_mcxt_current};
 use crate::f2::storage::abi::views::GranuleViewRef;
-use crate::f2::storage::codec::p1::wire::rb_ctx_create_pair;
 use crate::f2::storage::common::{invalid_err, pg_mcxt_delete};
 use crate::f2::storage::granule::core::{
     exc_payload_one, sift_rs_granule_chunk_len, sift_rs_granule_dict_codes, sift_rs_granule_f8, sift_rs_granule_ints,
     sift_rs_granule_strs_range, sift_rs_granule_tags, sift_rs_granule_tids_head,
 };
+use crate::storage::abi::base::sift_f2d_mcxt_create;
 use core::ffi::{CStr, c_int};
 use core::mem::MaybeUninit;
 use core::ops::{Deref, DerefMut, Range};
@@ -107,12 +106,17 @@ impl RowBufGranuleReader<'_> {
                 let mut ints = vec![0; room];
                 sift_rs_granule_ints(&*v, pc, &mut ints, &mut d.nulls)?;
                 for r in at.clone() {
-                    let (mut p, mut len) =
-                        if d.tags[r] != 0 { exc_payload_one(v, pc, r as c_int)? } else { (ptr::null(), 0) };
-                    if p.is_null() && !d.nulls[r] {
-                        (p, len) = sift_r3_rb_num64_datum_try(ints[r], scale)?;
-                    }
-                    d.texts.push(CStrCell { p, len, isnull: p.is_null() });
+                    let payload = if d.tags[r] != 0 { exc_payload_one(v, pc, r as c_int)? } else { None };
+                    d.texts.push(match payload {
+                        None if d.nulls[r] => no_text,
+                        other => {
+                            let bytes = match other {
+                                Some(bytes) => bytes,
+                                None => sift_r3_rb_num64_datum_try(ints[r], scale)?,
+                            };
+                            CStrCell { p: bytes.as_ptr().cast(), len: bytes.len() as u32, isnull: false }
+                        }
+                    });
                     d.tags[r] = 0;
                 }
             } else if rb.is_int(c) {
@@ -167,8 +171,10 @@ impl RowBufGranuleReader<'_> {
                 cell.i = d.ints.get(r).copied().unwrap_or(0);
                 cell.f = d.floats.get(r).copied().unwrap_or(0.0);
             }
-            if cell.tag != 0 {
-                (cell.xp, cell.xplen) = exc_payload_one(self.view.as_raw(), pc, r as c_int)?;
+            if cell.tag != 0
+                && let Some(pay) = exc_payload_one(self.view.as_raw(), pc, r as c_int)?
+            {
+                (cell.xp, cell.xplen) = (pay.as_ptr().cast(), pay.len() as u32);
             }
             // SAFETY: the text and the payload are in the context of the column or in the granule.
             unsafe { rb.set_host_cell(c, first + i, &cell)? };
@@ -263,7 +269,7 @@ impl CRowBuf {
         let elems = begin as usize..starts.map_or(0, |starts| starts[at.end]) as usize;
         // SAFETY: the starts of a group have room for each row and for the end.
         let to = unsafe {
-            let array = self.col_ptr(RowBufArrays::estart, g).wrapping_add(base);
+            let array = self.column(g).eoff.cast_mut().wrapping_add(base);
             opt_slice_mut(array.cast::<MaybeUninit<u32>>(), at.len() + 1)
         };
         for (i, to) in to.iter_mut().enumerate() {
@@ -318,29 +324,15 @@ pub fn sift_rowbuf_rows(rb: &CRowBuf, cols: &mut [CColIn], spec: &CSiftPartSpec)
             let key_leaf = !spec.key_leaf.is_null() && *spec.key_leaf.add(c);
             let scale = if !spec.scales.is_null() { *spec.scales.add(c) as i8 } else { 0 };
             let group1 = rb.group_of(c).map_or(0, |group| group as u16 + 1);
-            let eoff = rb.col_ptr(RowBufArrays::estart, c).cast_const();
             *col = CColIn {
                 kind: rb.kind(c),
-                _pad0: 0,
-                i: rb.col_ptr(RowBufArrays::i, c).cast_const(),
-                f: rb.col_ptr(RowBufArrays::f, c).cast_const(),
-                s: rb.col_ptr(RowBufArrays::s, c).cast_const(),
-                slen: rb.col_ptr(RowBufArrays::slen, c).cast_const(),
-                isnull: rb.col_ptr(RowBufArrays::isnull, c).cast_const(),
-                tag: rb.col_ptr(RowBufArrays::tag, c).cast_const(),
                 hint,
                 _pad1: u8::from(key_leaf),
                 scale,
                 _pad2: 0,
                 group1,
-                _pad3: 0,
-                eoff,
-                _res0: rb.col_ptr(RowBufArrays::xpay, c).cast(),
-                _res1: rb.col_ptr(RowBufArrays::xplen, c).cast(),
-                dcode: ptr::null(),
-                pdict: ptr::null(),
                 astext: !spec.hints.is_null() && (raw_h & SIFT_CHINT_ASTEXT) != 0,
-                _tail: [0; 15],
+                ..rb.column(c)
             };
         }
         let mut rows: CRows = FromZeros::new_zeroed();
@@ -387,12 +379,8 @@ impl RowBufGuard {
         // SAFETY: the caller promises it.
         unsafe { CRowBuf::create(spec, name).map(Self) }
     }
-    pub(crate) fn into_raw(self) -> *mut CRowBuf {
-        core::mem::ManuallyDrop::new(self).as_ptr()
-    }
-
-    pub const fn as_ptr(&self) -> *mut CRowBuf {
-        self.0.as_ptr()
+    pub(crate) unsafe fn leak<'a>(self) -> &'a mut CRowBuf {
+        unsafe { &mut *core::mem::ManuallyDrop::new(self).0.as_ptr() }
     }
 }
 impl Deref for RowBufGuard {
@@ -443,8 +431,9 @@ pub unsafe fn sift_r3_rowbuf_add_granule_ex(
         let columns = RowBufColumns::new(remap, want, rb.columns())?;
         let versions = (!vers.is_empty()).then(|| &vers[at.clone()]);
         let (names, parent) = ((c"sift granule rows", c"sift granule column"), sift_r3_mcxt_current());
-        let (rows_cx, column_cx) =
-            rb_ctx_create_pair(&*parent, names.0, names.1, true, |cx| pg_mcxt_delete(cx.cast()))?;
+        let rows_cx = sift_f2d_mcxt_create(Some(&*parent), names.0)?;
+        let column_cx = sift_f2d_mcxt_create(Some(&*rows_cx.mcxt().as_ptr()), names.1)?.into_raw();
+        let rows_cx = rows_cx.into_raw();
         let cx = PgMcxtGuard::switch(rows_cx.cast());
         let view = GranuleViewRef::from_ref(v);
         let from = RowBufGranuleReader { view, columns, code_maps, column_cx: column_cx.cast() };

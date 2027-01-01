@@ -64,14 +64,14 @@ pub unsafe fn dv_settle_part_impl(
     release: sift_pg_core::sys::root::extent::ReleaseExtents<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
-        let store = crate::storage::store::store_open_impl(rel)?;
+        let store = crate::storage::store::store_open_impl(rel)?.as_ptr();
         let pin = sift_r3_pin_open(rel, &*store, &*d, part_id, true)?;
         let _pin_guard = PinReleaseGuard(pin.as_ptr().cast());
         let caller = sift_r3_mcxt_current();
         let _scratch = ScratchCxGuard::enter(c"sift dv settle")?;
-        let dv = sift_r3_pin_dv(rel, pin.as_ref())?;
+        let dv = sift_r3_pin_dv(rel, pin.as_ref())?.ok_or_else(|| SiftError::invariant("missing deletion vector"))?;
         let mut stripped = 0;
-        let settled = sift_r3_dv_settle(&*dv, horizon, &mut stripped)?;
+        let mut settled = sift_r3_dv_settle(dv, horizon, &mut stripped)?;
         let caller_guard = sift_pg_base::pg::PgMcxtGuard::switch(caller);
         if stripped != 0 {
             dv_settle_aux(rel, 7, d.dv_blk, stripped)?;

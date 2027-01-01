@@ -12,6 +12,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::filter_eval::CSiftClause;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMcxtGuard};
 use sift_pg_f2_storage::storage::leaf;
@@ -224,7 +225,7 @@ pub(crate) unsafe fn sift_pg_mem_init_info(
     if !mr.length {
         let plen = unsafe { pg_list_len(path.cast::<sift_abi::PgList>().as_ref()) };
         let mut sv = leaf::primitives::StrVal::new(
-            unsafe { pg_list_nth(path.cast::<sift_abi::PgList>().as_ref(), plen - 1) }.cast(),
+            unsafe { pg_list_nth(path.cast::<sift_abi::PgList>().as_ref(), plen - 1).as_ptr() }.cast(),
         );
         pg_try(|eb| unsafe { sv.call(eb) })?;
         let name: *const c_char = sv.arg0.cast();
@@ -354,7 +355,7 @@ pub(crate) unsafe fn mem_jb_make_array_length_expr(
     plen: u32,
     cx: *mut HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
-    let cp = crate::common::call_eb(|eb| unsafe { pg_mcxt_alloc(cx.as_ref(), plen as usize, 0, false, Some(eb)) })?;
+    let cp = unsafe { pg_mcxt_alloc(cx.as_ref(), plen as usize, 0, false) }?.into_raw().cast::<core::ffi::c_void>();
     if cp.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -469,6 +470,7 @@ pub(crate) unsafe fn sflt_pull_var_attnos(
         *slot = unsafe {
             node_view(
                 pg_list_nth(vc.arg0.cast::<sift_abi::PgList>().as_ref(), i as c_int)
+                    .as_ptr()
                     .cast::<sift_abi::PgNode>()
                     .as_ref(),
                 false,

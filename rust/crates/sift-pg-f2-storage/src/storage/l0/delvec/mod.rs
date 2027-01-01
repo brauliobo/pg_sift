@@ -104,6 +104,12 @@ pub struct CDvStream {
     pub _pad: u32,
     pub dv_gen: u64,
 }
+impl CDvStream {
+    unsafe fn from_bytes(dv_gen: u64, data: crate::host::HostBytes) -> Self {
+        let len = data.len() as u32;
+        Self { dv_gen, bytes: unsafe { data.leak() }.as_mut_ptr().cast(), len, _pad: 0 }
+    }
+}
 /// C-ABI mirror of `SiftDvQPage` (40 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

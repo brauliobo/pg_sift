@@ -8,6 +8,7 @@ use sift_abi::agg::SAGG_COUNT_STAR;
 use sift_abi::format::SIFT_PCUBE_LIST;
 use sift_host::SiftError;
 use sift_pg_base::abi::agg_types::CSiftAggSpec;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_f2_storage::host::GranuleOffer;
 use sift_pg_f2_storage::storage::leaf::{self, pg_list_free, pg_list_len, pg_list_nth};
@@ -53,7 +54,7 @@ pub(crate) unsafe fn sift_agg_preagg_bind_map(
                 pg_list_free(path);
                 return Ok(false);
             }
-            let mut value = leaf::primitives::StrVal::new(pg_list_nth(path.as_ref(), n - 1).cast());
+            let mut value = leaf::primitives::StrVal::new(pg_list_nth(path.as_ref(), n - 1).as_ptr().cast());
             let result = pg_try(|eb| value.call(eb));
             pg_list_free(path);
             result?;

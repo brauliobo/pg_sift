@@ -1,9 +1,11 @@
 use super::*;
-use crate::f2::storage::common::{raw_slice, raw_slice_mut};
+use crate::f2::storage::common::raw_slice;
+use crate::storage::granule::ScopeSlice;
 use sift_granule::granule_algo::{
     assign_dict_row_codes, count_nonnull_under_limit, dict_lookup_exact, str_total_bytes,
 };
 use sift_pg_base::host_result;
+use sift_pg_base::pg::borrow::PgRef;
 fn str_total(col: &CColIn, n: c_int) -> u64 {
     if col.kind != SIFT_CELL_STR as i32 || col.slen.is_null() || n <= 0 {
         return 0;
@@ -57,34 +59,34 @@ pub(crate) unsafe fn chunk_pad8_impl(s: &mut CStringInfoData, sp: Option<&mut CC
     }
     Ok(())
 }
-pub(crate) unsafe fn dict_enc_adopt_impl(
-    col: &CColIn,
+pub(crate) unsafe fn dict_enc_adopt_impl<'a>(
+    col: &'a CColIn,
     n: c_int,
-    ad: Option<&CGranulePartDict>,
-) -> Result<*mut CR3DictEnc, SiftError> {
+    ad: Option<&'a CGranulePartDict>,
+) -> Result<Option<PgRef<'a, CR3DictEnc>>, SiftError> {
     unsafe {
         let Some(ad) = ad else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         };
         if col.kind != SIFT_CELL_STR as i32 || col.hint != SIFT_CHINT_AUTO || col.s.is_null() || ad.n == 0 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let nu = n.max(0) as usize;
-        let row_codes = scope_alloc_t::<u32>(nu.max(1), false)?;
+        let mut row_codes = ScopeSlice::zeroed(nu.max(1))?;
         let off_s = raw_slice(ad.off, ad.n as usize + 1);
         let ok_all = {
             let bytes_s = raw_slice(ad.bytes.cast::<u8>(), off_s[ad.n as usize] as usize);
             let s_arr = raw_slice(col.s, nu);
             let slen_arr = raw_slice(col.slen, nu);
             let nu_opt = if col.isnull.is_null() { None } else { Some(raw_slice(col.isnull, nu)) };
-            let rc_s = raw_slice_mut(row_codes, nu);
+            let rc_s = &mut row_codes[..nu];
             let mut all_ok = true;
             for i in 0..nu {
                 if nu_opt.is_some_and(|nv| nv[i]) {
                     rc_s[i] = 0;
                     continue;
                 }
-                let needle = slice_of(s_arr[i], slen_arr[i]);
+                let needle = opt_slice(s_arr[i].cast::<u8>(), slen_arr[i] as usize);
                 if let Some(code) = dict_lookup_exact(bytes_s, off_s, ad.n, needle) {
                     rc_s[i] = code;
                 } else {
@@ -95,42 +97,30 @@ pub(crate) unsafe fn dict_enc_adopt_impl(
             all_ok
         };
         if !ok_all {
-            scope_free(row_codes);
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
-        let d = scope_alloc_t::<CR3DictEnc>(1, true)?;
-        let dp = scope_alloc_t::<*const c_char>(ad.n as usize, false)?;
-        let dlen = scope_alloc_t::<u32>(ad.n as usize, false)?;
-        let pointers = raw_slice_mut(dp, ad.n as usize);
-        let lengths = raw_slice_mut(dlen, ad.n as usize);
-        for (j, pair) in off_s.windows(2).enumerate() {
-            pointers[j] = ad.bytes.add(pair[0] as usize);
-            lengths[j] = pair[1] - pair[0];
-        }
-        let dict = &mut *d;
-        dict.n = ad.n;
-        dict.p = dp;
-        dict.len = dlen;
-        dict.row_codes = row_codes;
-        dict.nrows = n;
-        Ok(d)
+        let bytes = raw_slice(ad.bytes.cast::<u8>(), off_s[ad.n as usize] as usize);
+        keep_encoder(off_s.windows(2).map(|pair| Some(&bytes[pair[0] as usize..pair[1] as usize])), row_codes, n)
     }
 }
-pub unsafe fn sift_r3_dict_enc_build(col: &CColIn, n: c_int) -> Result<*mut CR3DictEnc, SiftError> {
+pub unsafe fn sift_r3_dict_enc_build<'a>(
+    col: &'a CColIn,
+    n: c_int,
+) -> Result<Option<PgRef<'a, CR3DictEnc>>, SiftError> {
     unsafe {
         if col.kind != SIFT_CELL_STR as i32 || col.hint != SIFT_CHINT_AUTO {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let nu = n.max(0) as usize;
         let (slens, isnull_opt) =
             (raw_slice(col.slen, nu), if col.isnull.is_null() { None } else { Some(raw_slice(col.isnull, nu)) });
         let Some(nn_u) = count_nonnull_under_limit(slens, isnull_opt, SIFT_DICT_ENTRY_MAX) else {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         };
         let nn = nn_u as i32;
         let maxnd = sift_part_dict_max(nn as u64) as i32;
         if maxnd == 0 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let target = ((nn as u64).min(2 * SIFT_DICT_PART_MAX as u64) * 2) as usize;
         let cap = target.max(16).next_power_of_two();
@@ -141,32 +131,40 @@ pub unsafe fn sift_r3_dict_enc_build(col: &CColIn, n: c_int) -> Result<*mut CR3D
         let nd = strings.codes(&mut code, &mut first, &mut slot, maxnd);
         drop(slot);
         if nd <= 0 {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let ndu = nd as usize;
         let order = strings.order(&first[..ndu]);
-        let d = scope_alloc_t::<CR3DictEnc>(1, true)?;
-        let dp = scope_alloc_t::<*const c_char>(ndu, false)?;
-        let dlen = scope_alloc_t::<u32>(ndu, false)?;
-        let pointers = raw_slice_mut(dp, ndu);
-        let lengths = raw_slice_mut(dlen, ndu);
         let mut rank = vec![0u32; ndu];
         for (i, &ord) in order.iter().enumerate() {
-            let row = first[ord] as usize;
-            pointers[i] = *col.s.add(row);
-            lengths[i] = slens[row];
             rank[ord] = i as u32;
         }
-        let row_codes = scope_alloc_t::<u32>(nu.max(1), false)?;
-        let rc_s = raw_slice_mut(row_codes, nu);
+        let mut row_codes = ScopeSlice::zeroed(nu.max(1))?;
+        let rc_s = &mut row_codes[..nu];
         assign_dict_row_codes(isnull_opt, &code, &rank, rc_s);
-        let dict = &mut *d;
-        dict.n = nd as u32;
-        dict.p = dp;
-        dict.len = dlen;
-        dict.row_codes = row_codes;
-        dict.nrows = n;
-        Ok(d)
+        keep_encoder(order.iter().map(|&ord| strings.get(first[ord] as usize)), row_codes, n)
+    }
+}
+unsafe fn keep_encoder<'a>(
+    values: impl ExactSizeIterator<Item = Option<&'a [u8]>>,
+    codes: ScopeSlice<u32>,
+    nrows: i32,
+) -> Result<Option<PgRef<'a, CR3DictEnc>>, SiftError> {
+    let mut pointers = ScopeSlice::zeroed(values.len())?;
+    let mut lengths = ScopeSlice::zeroed(values.len())?;
+    for (i, bytes) in values.enumerate() {
+        let bytes = bytes.ok_or_else(|| SiftError::invariant("missing dictionary string"))?;
+        pointers[i] = bytes.as_ptr().cast();
+        lengths[i] = bytes.len() as u32;
+    }
+    let mut header = ScopeSlice::<CR3DictEnc>::zeroed(1)?;
+    unsafe {
+        header[0].n = lengths.len() as u32;
+        header[0].nrows = nrows;
+        header[0].p = pointers.leak().as_mut_ptr();
+        header[0].len = lengths.leak().as_mut_ptr();
+        header[0].row_codes = codes.leak().as_mut_ptr();
+        Ok(PgRef::from_raw(header.leak().as_mut_ptr()))
     }
 }
 fn chunk_put_spliced_impl(
@@ -250,7 +248,7 @@ pub(crate) fn sift_r3_chunk_put_spliced(
 unsafe fn dict_find_impl(d: &CR3DictEnc, needle: &[u8]) -> u32 {
     unsafe {
         sift_host::sort::binary_search_usize(0, d.n as usize, |mid| {
-            slice_of(*d.p.add(mid), *d.len.add(mid)).cmp(needle)
+            opt_slice((*d.p.add(mid)).cast::<u8>(), *d.len.add(mid) as usize).cmp(needle)
         })
         .map_or(u32::MAX, |mid| mid as u32)
     }
@@ -328,9 +326,9 @@ pub(crate) unsafe fn chunk_put_str_impl(
                         mods = put_block(&mut block_sb, strings, nn, opt)?;
                         block_wins = (block_sb.len as u64) * 100 < (dict_sb.len as u64) * 95;
                         if block_wins {
-                            sb_append_raw(s, block_sb.data.cast::<u8>(), block_sb.len as usize)
+                            sb_append_raw(s, sift_pg_base::guard::opt_slice(block_sb.data, block_sb.len as usize))
                         } else {
-                            sb_append_raw(s, dict_sb.data.cast::<u8>(), dict_sb.len as usize)
+                            sb_append_raw(s, sift_pg_base::guard::opt_slice(dict_sb.data, dict_sb.len as usize))
                         }
                     })();
                     sb_free(&mut dict_sb);
@@ -354,10 +352,10 @@ pub(crate) unsafe fn chunk_put_str_impl(
                     let mods = put_block(&mut block, strings, nn, opt)?;
                     if fsst_beats_block(part.len as usize, block.len as usize, opt.tier, (mods & SIFT_ENC_FRAMED) != 0)
                     {
-                        sb_append_raw(s, part.data.cast::<u8>(), part.len as usize)?;
+                        sb_append_raw(s, sift_pg_base::guard::opt_slice(part.data, part.len as usize))?;
                         rf.enc |= SIFT_CENC_STR_FSST | SIFT_ENC_PART_DICT;
                     } else {
-                        sb_append_raw(s, block.data.cast::<u8>(), block.len as usize)?;
+                        sb_append_raw(s, sift_pg_base::guard::opt_slice(block.data, block.len as usize))?;
                         rf.enc |= SIFT_CENC_STR_BLOCK | mods;
                     }
                     return Ok(true);

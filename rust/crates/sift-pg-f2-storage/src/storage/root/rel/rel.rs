@@ -4,11 +4,10 @@ pub use crate::f2::storage::abi::structs::CSiftF2Rel;
 use crate::f2::storage::abi::structs::CSiftPartSpec;
 use crate::f2::storage::common::{pg_mcxt_reset, pg_rs_call, pg_rs_call_out};
 use crate::f2::storage::root::pg_prims::mf_read_range;
-use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
 use crate::guard::{opt_slice, run_ffi};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::size_of;
+
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
@@ -117,13 +116,6 @@ pub unsafe extern "C" fn sift_f2_def_top_key(
 pub unsafe fn sift_f2_def_map_key(d: &sift_abi::ffi::CSiftColDef) -> bool {
     def_map_key_info(&unsafe { rel_def_info(d) })
 }
-pub(crate) unsafe fn alloc_in(
-    cx: Option<&sift_abi::HostMemCtx>,
-    bytes: usize,
-    zero: bool,
-) -> Result<*mut c_void, SiftError> {
-    unsafe { sift_f2s3_tail_mcxt_alloc_in_try(cx, bytes, zero) }
-}
 pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
     unsafe {
         pg_rs_call_out(index, ptr::null_mut(), |out, eb| {
@@ -133,9 +125,9 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                     *out = ctx.cached;
                     return Ok(());
                 }
-                let cx = ctx.indexcxt.as_ref();
+                let cx = ctx.indexcxt;
                 let n = usize::try_from(ctx.ncols).unwrap_or(0);
-                let f = alloc_in(cx, size_of::<CSiftF2Rel>(), true)?.cast::<CSiftF2Rel>();
+                let f = alloc_typed_in::<CSiftF2Rel>(cx, 1, true)?;
                 let fr = &mut *f;
                 use sift_pg_base::pg::{McxtOps, McxtRef};
                 let columns = CSiftF2Rel::allocate_columns(<McxtRef<'_> as McxtOps>::from_raw(ctx.indexcxt), n)?;
@@ -154,7 +146,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                     }
                     if def_map_key_info(d) {
                         if map_key.is_null() {
-                            map_key = alloc_in(cx, n.max(1), true)?.cast();
+                            map_key = alloc_typed_in::<bool>(cx, n.max(1), true)?;
                         }
                         *map_key.add(i) = true;
                     }
@@ -216,7 +208,7 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
                             .collect();
                         match parse_skip_decl(opt_str, &names, &elig) {
                             Ok(Some(v)) => {
-                                skip_decl = alloc_in(cx, v.len().max(1), true)?.cast();
+                                skip_decl = alloc_typed_in(cx, v.len().max(1), true)?;
                                 sift_pg_base::guard::write_slice(skip_decl, v.as_ref());
                             }
                             Ok(None) => {}
@@ -266,16 +258,6 @@ pub unsafe extern "C" fn sift_f2_rel(index: *mut HostRel) -> *mut CSiftF2Rel {
         })
     }
 }
-unsafe fn copy_opt(cx: Option<&sift_abi::HostMemCtx>, src: &[MaybeUninit<u8>]) -> Result<*mut c_void, SiftError> {
-    unsafe {
-        if src.is_empty() {
-            return Ok(ptr::null_mut());
-        }
-        let dst = alloc_in(cx, src.len(), false)?;
-        src.as_ptr().copy_to_nonoverlapping(dst.cast(), src.len());
-        Ok(dst)
-    }
-}
 pub unsafe extern "C" fn sift_part_spec_clone_options(
     src: *const CSiftPartSpec,
     cx: *mut sift_abi::HostMemCtx,
@@ -285,16 +267,23 @@ pub unsafe extern "C" fn sift_part_spec_clone_options(
             run_ffi(eb, || {
                 let s = &*src;
                 let sz = rel_spec_sizes();
-                let cx = cx.as_ref();
+                let copy = |src: &[MaybeUninit<u8>]| -> Result<_, SiftError> {
+                    if src.is_empty() {
+                        return Ok(ptr::null_mut::<c_void>());
+                    }
+                    let dst = alloc_typed_in(cx, src.len(), false)?;
+                    src.as_ptr().copy_to_nonoverlapping(dst, src.len());
+                    Ok(dst.cast())
+                };
                 let nc = usize::try_from(s.ncols).unwrap_or(0);
                 let nci = usize::try_from(s.ncol_ids).unwrap_or(0);
                 let mut spec = *s;
-                spec.preagg_decl = copy_opt(cx, opt_slice(s.preagg_decl.cast(), sz.preagg))?;
-                spec.map_key = copy_opt(cx, opt_slice(s.map_key.cast(), nc))?.cast();
-                spec.kll = copy_opt(cx, opt_slice(s.kll.cast(), sz.kll))?;
-                spec.skip_decl = copy_opt(cx, opt_slice(s.skip_decl.cast(), nc))?.cast();
-                spec.col_ids = copy_opt(cx, opt_slice(s.col_ids.cast(), nci * sz.identity))?;
-                spec.defaults = copy_opt(cx, opt_slice(s.defaults.cast(), s.defaults_len as usize))?;
+                spec.preagg_decl = copy(opt_slice(s.preagg_decl.cast(), sz.preagg))?;
+                spec.map_key = copy(opt_slice(s.map_key.cast(), nc))?.cast();
+                spec.kll = copy(opt_slice(s.kll.cast(), sz.kll))?;
+                spec.skip_decl = copy(opt_slice(s.skip_decl.cast(), nc))?.cast();
+                spec.col_ids = copy(opt_slice(s.col_ids.cast(), nci * sz.identity))?;
+                spec.defaults = copy(opt_slice(s.defaults.cast(), s.defaults_len as usize))?;
                 *out = spec;
                 Ok(())
             })
@@ -391,35 +380,6 @@ pub unsafe extern "C" fn sift_f2_overflow_large_groups(
         }
     }
 }
-macro_rules! row_entry {
-    ($index:ident, $f:ident, $rowcxt:ident, $tid:ident, $values:ident, $isnull:ident, $cells:ident, $elem:ident, $key:ident, $writing:literal) => {
-        unsafe {
-            pg_rs_call($index, |eb| {
-                run_ffi(eb, || {
-                    let nc = (*$f).ncols();
-                    let n = (*$index).column_count();
-                    let row = IndexValues { values: opt_slice($values.cast(), n), isnull: opt_slice($isnull, n) };
-                    for k in 0..nc {
-                        $cells.add(k).write(CSiftCell::default());
-                    }
-                    rel_make_row(
-                        &*$index,
-                        &*$f,
-                        $rowcxt.as_ref(),
-                        &*$tid,
-                        row,
-                        opt_slice_mut($cells, nc),
-                        opt_slice_mut($elem.cast(), nc),
-                        $key.cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>()
-                            .as_mut()
-                            .map(|dst| dst.write([0; SIFT_BOUND_BYTES])),
-                        $writing,
-                    )
-                })
-            });
-        }
-    };
-}
 pub unsafe extern "C" fn sift_f2_row(
     index: *mut HostRel,
     f: *mut CSiftF2Rel,
@@ -431,21 +391,31 @@ pub unsafe extern "C" fn sift_f2_row(
     elem: *mut *mut CSiftCell,
     key: *mut u8,
 ) {
-    row_entry!(index, f, rowcxt, tid, values, isnull, cells, elem, key, false);
-}
-pub unsafe fn sift_f2_write_row(
-    index: &HostRel,
-    f: *mut CSiftF2Rel,
-    rowcxt: *mut sift_abi::HostMemCtx,
-    tid: *const sift_abi::ffi::CItemPointerData,
-    values: *const u64,
-    isnull: *const bool,
-    cells: *mut CSiftCell,
-    elem: *mut *mut CSiftCell,
-    key: *mut u8,
-) {
-    let index = index.as_ptr();
-    row_entry!(index, f, rowcxt, tid, values, isnull, cells, elem, key, true);
+    unsafe {
+        pg_rs_call(index, |eb| {
+            run_ffi(eb, || {
+                let nc = (*f).ncols();
+                let n = (*index).column_count();
+                let row = IndexValues { values: opt_slice(values.cast(), n), isnull: opt_slice(isnull, n) };
+                for k in 0..nc {
+                    cells.add(k).write(CSiftCell::default());
+                }
+                rel_make_row(
+                    &*index,
+                    &*f,
+                    rowcxt.as_ref(),
+                    &*tid,
+                    row,
+                    opt_slice_mut(cells, nc),
+                    opt_slice_mut(elem.cast(), nc),
+                    key.cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>()
+                        .as_mut()
+                        .map(|dst| dst.write([0; SIFT_BOUND_BYTES])),
+                    false,
+                )
+            })
+        });
+    }
 }
 pub unsafe extern "C" fn sift_f2_href_row_bounds(
     index: *mut HostRel,
@@ -557,7 +527,9 @@ pub unsafe extern "C" fn sift_f2_stage_row(
                         Some(&mut key),
                         true,
                     )
-                    .and_then(|()| rel_stage_add(index, &sr, &key, by, Some((&cells[..nc], &elems[..nc]))));
+                    .and_then(|()| {
+                        rel_stage_add(index, &sr, &key, by, Some((&cells[..nc], opt_slice(elems.as_ptr().cast(), nc))))
+                    });
                     pg_mcxt_reset(sr.rowcxt);
                     res
                 })
@@ -589,3 +561,5 @@ pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut HostRel) -> bool {
         })
     }
 }
+
+use sift_pg_base::pg::mem::alloc_typed_in;

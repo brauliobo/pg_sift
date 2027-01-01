@@ -15,9 +15,8 @@ use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{corrupt_err, maxalign_u64, scope_alloc};
 use crate::f2::storage::granule::dec::{chunk_nonnull_rows_impl, chunk_validity_len_impl, granule_nonnull_rows_impl};
 use crate::f2::storage::l0::gbuf::CByteRange;
-use crate::f2::storage::part::base::api::open_part;
 use crate::f2::storage::part::base::read::{alloc_bytes, keep_records};
-use crate::host::HostBytes;
+
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::HostRel;
@@ -28,26 +27,21 @@ use sift_pg_base::zero::FromZeros;
 use sift_pg_col::host::types::PartReader;
 /// A copy of `records` for the caller, in the current memory context.
 fn scope_records<'a, T: Plain>(records: &[T]) -> Result<PgSlice<'a, T>, SiftError> {
-    let out = scope_alloc(size_of_val(records), false)?.cast::<T>();
+    let out = unsafe { scope_alloc(size_of_val(records), false)?.leak().as_mut_ptr() }.cast::<T>();
     // SAFETY: the memory was just allocated for these records and nothing else names it.
     unsafe {
         write_slice(out, records);
-        owned(ptr::slice_from_raw_parts_mut(out, records.len()))
+        PgBox::from_raw(ptr::slice_from_raw_parts_mut(out, records.len())).ok_or_else(crate::storage::common::oom_err)
     }
 }
-/// # Safety
-/// `items` is a palloc chunk of initialized elements that nothing else owns.
-unsafe fn owned<'a, T>(items: *mut [T]) -> Result<PgSlice<'a, T>, SiftError> {
-    unsafe { PgBox::from_raw(items) }.ok_or_else(|| SiftError::invariant("missing allocation"))
-}
 /// The number of strings in the dictionary of each column; null when the part has no dictionaries.
-pub fn part_dict_strings(rel: &HostRel, part: PartViewRef<'_>) -> Result<*mut u32, SiftError> {
-    let Some(dicts) = part_dicts(rel, part)? else { return Ok(ptr::null_mut()) };
+pub fn part_dict_strings(rel: &HostRel, part: PartViewRef<'_>) -> Result<Option<Vec<u32>>, SiftError> {
+    let Some(dicts) = part_dicts(rel, part)? else { return Ok(None) };
     let mut n = vec![0u32; usize::from(part.ncols()).max(1)];
     for e in dicts.entries().iter().filter(|e| e.nchunks >> 12 == SIFT_DICT_KIND_STR) {
         n[usize::from(e.col)] = e.n;
     }
-    Ok(scope_records(&n)?.into_raw().cast())
+    Ok(Some(n))
 }
 fn check_ascending(dict: StrDict<'_>, col: u16) -> Result<(), SiftError> {
     match dict.iter().zip(dict.iter().skip(1)).position(|(before, string)| before >= string) {
@@ -85,9 +79,7 @@ pub fn part_dicts_verify(rel: &HostRel, part: PartViewRef<'_>) -> Result<(), Sif
     Ok(())
 }
 pub fn sift_r3_part_dict_load(reader: PartReader<'_>, col: c_int, kind: u16) -> Result<Option<&CPartDict>, SiftError> {
-    let dict = part_dict_load(reader.rel, reader.part.into(), col, kind)?;
-    // SAFETY: a loaded dictionary lives as long as its open part.
-    Ok(unsafe { dict.as_ref() })
+    part_dict_load(reader.rel, reader.part.into(), col, kind)
 }
 /// The dictionaries of the part with every one decoded.
 pub fn part_codec_dicts<'a>(rel: &HostRel, part: PartViewRef<'a>) -> Result<Option<Dicts<'a>>, SiftError> {
@@ -98,15 +90,16 @@ pub fn part_codec_dicts<'a>(rel: &HostRel, part: PartViewRef<'a>) -> Result<Opti
     Ok(dicts)
 }
 /// The descriptors of all granules, in the current memory context.
-pub fn part_granule_dir(rel: &HostRel, part: PartViewRef<'_>) -> Result<*mut [CGranuleDesc], SiftError> {
+pub fn part_granule_dir<'a>(rel: &'a HostRel, part: PartViewRef<'_>) -> Result<PgSlice<'a, CGranuleDesc>, SiftError> {
     let ng = part.ngranules() as usize;
-    let dir = part.section(SEC_GRANULE_DIR).map(|sec| sec.read(rel).map(HostBytes::into_raw)).transpose()?;
+    let dir = part.section(SEC_GRANULE_DIR).map(|sec| sec.read(rel)).transpose()?;
     // SAFETY: the counter takes nothing.
     unsafe { sift_r3_gp_count_gdir_load() };
     match dir {
-        Some(dir) if dir.len() == ng * size_of::<CGranuleDesc>() => {
-            Ok(ptr::slice_from_raw_parts_mut(dir.cast::<CGranuleDesc>(), ng))
-        }
+        Some(dir) if dir.len() == ng * size_of::<CGranuleDesc>() => unsafe {
+            PgBox::from_raw(ptr::slice_from_raw_parts_mut(dir.into_slice().into_raw().cast::<CGranuleDesc>(), ng))
+                .ok_or_else(crate::storage::common::oom_err)
+        },
         _ => {
             let len = dir.map_or(0, |dir| dir.len());
             Err(corrupt_err(format!("The granule directory of the part holds {len} bytes for {ng} granules.")))
@@ -114,9 +107,7 @@ pub fn part_granule_dir(rel: &HostRel, part: PartViewRef<'_>) -> Result<*mut [CG
     }
 }
 pub fn sift_r3_part_granule_dir(reader: PartReader<'_>) -> Result<PgSlice<'_, CGranuleDesc>, SiftError> {
-    let dir = part_granule_dir(reader.rel, reader.part.into())?;
-    // SAFETY: the directory was just read into its own chunk.
-    unsafe { owned(dir) }
+    part_granule_dir(reader.rel, reader.part.into())
 }
 /// `rec` takes `d.data_len` bytes.
 pub fn sift_r3_part_read_granule_into(
@@ -129,19 +120,19 @@ pub fn sift_r3_part_read_granule_into(
     read_granule_into(reader.rel, reader.part.into(), g, want, d, rec)
 }
 /// Reads the granule `g` with its descriptor into the current memory context.
-pub fn part_read_granule(
-    rel: &HostRel,
+pub fn part_read_granule<'a>(
+    rel: &'a HostRel,
     part: PartViewRef<'_>,
     g: u32,
     want: Option<&[bool]>,
-) -> Result<(CGranuleDesc, *mut [u8]), SiftError> {
+) -> Result<(CGranuleDesc, PgSlice<'a, u8>), SiftError> {
     let d = part_read_gdesc(rel, part, g)?;
     if granule_section(part, &d).is_none() {
         return Err(corrupt_err(format!("Granule {g} of the part is outside its section.")));
     }
-    let rec = alloc_bytes(None, d.data_len as usize)?;
+    let mut rec = alloc_bytes(None, d.data_len as usize)?;
     // SAFETY: the memory was just allocated and nothing else names it.
-    read_granule_into(rel, part, g, want, &d, unsafe { &mut *rec })?;
+    read_granule_into(rel, part, g, want, &d, &mut rec)?;
     Ok((d, rec))
 }
 pub fn sift_r3_part_read_granule_cols<'a>(
@@ -149,9 +140,7 @@ pub fn sift_r3_part_read_granule_cols<'a>(
     g: u32,
     want: Option<&[bool]>,
 ) -> Result<(CGranuleDesc, PgSlice<'a, u8>), SiftError> {
-    let (d, rec) = part_read_granule(reader.rel, reader.part.into(), g, want)?;
-    // SAFETY: the record was just read into its own chunk.
-    Ok((d, unsafe { owned(rec) }?))
+    part_read_granule(reader.rel, reader.part.into(), g, want)
 }
 pub fn sift_r3_lazy_granule_open_desc(
     reader: PartReader<'_>,
@@ -161,7 +150,7 @@ pub fn sift_r3_lazy_granule_open_desc(
 ) -> Result<(), SiftError> {
     let part = PartViewRef::from(reader.part);
     lazy_granule_init(part, g, gd, lg)?;
-    lg.rec = alloc_bytes(None, lg.gd.data_len as usize)?.cast();
+    lg.rec = alloc_bytes(None, lg.gd.data_len as usize)?.into_raw().cast();
     // SAFETY: the record was just allocated for `lg`.
     let rec = unsafe { lazy_rec(lg) };
     part.read_bytes(reader.rel, lg.base, &mut rec[..lg.prefix_len as usize])?;
@@ -189,7 +178,7 @@ pub fn sift_r3_lazy_granule_open_batch(
             let first_sz = maxalign_u64(u64::from(batch[from].gd.data_len)) as usize;
             if first_sz > GRANULE_BATCH_BYTES {
                 let b = &mut batch[from];
-                b.rec = alloc_bytes(None, b.gd.data_len as usize)?.cast();
+                b.rec = alloc_bytes(None, b.gd.data_len as usize)?.into_raw().cast();
                 let r = CByteRange { off: b.base, len: b.prefix_len, dst_off: 0 };
                 let rec = lazy_rec(b);
                 part.read_ranges(rel, &[r], rec, SIFT_IOS_SELECTIVE)?;
@@ -210,7 +199,7 @@ pub fn sift_r3_lazy_granule_open_batch(
                     total += sz;
                     to = idx + 1;
                 }
-                let records = scope_alloc(total.max(1), false)?.cast::<c_char>();
+                let records = scope_alloc(total.max(1), false)?.leak().as_mut_ptr().cast::<c_char>();
                 part.read_ranges(rel, &prefixes, opt_slice_mut(records.cast(), total), SIFT_IOS_SELECTIVE)?;
                 for j in from..to {
                     let b = &mut batch[j];
@@ -282,7 +271,13 @@ pub unsafe fn sift_r3_lazy_granule_load_framed(
                         let tr =
                             CByteRange { off: lg.base + tfrom as u64, len: (r.off + table) - tfrom, dst_off: tfrom };
                         let mut one = vec![tr];
-                        read_granule_ranges(rel, open_part(lg.part.cast())?, &mut one, lazy_rec(lg))?;
+                        read_granule_ranges(
+                            rel,
+                            sift_pg_col::host::types::OpenPart::borrow(lg.part.cast())
+                                .map(crate::storage::abi::PartViewRef::from)?,
+                            &mut one,
+                            lazy_rec(lg),
+                        )?;
                         bytes += tr.len as u64;
                     }
                     let mut fhdr = CChunkFrameHdr::default();
@@ -341,7 +336,12 @@ pub unsafe fn sift_r3_lazy_granule_load_framed(
                 }
             }
         }
-        read_granule_ranges(rel, open_part(lg.part.cast())?, &mut ranges, lazy_rec(lg))?;
+        read_granule_ranges(
+            rel,
+            sift_pg_col::host::types::OpenPart::borrow(lg.part.cast()).map(crate::storage::abi::PartViewRef::from)?,
+            &mut ranges,
+            lazy_rec(lg),
+        )?;
         *out = bytes;
         Ok(())
     }

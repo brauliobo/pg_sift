@@ -44,8 +44,8 @@ pub unsafe extern "C" fn sift_scope_router_nparts(r: *const SiftScopeRouter) -> 
     unsafe { r.as_ref() }.map_or(0, |rr| rr.parts_touched)
 }
 
-pub(crate) unsafe fn sift_scope_router_part_ngranules(r: *const SiftScopeRouter, part_gen: u64) -> u32 {
-    let Some(rr) = (unsafe { r.as_ref() }) else {
+pub(crate) fn sift_scope_router_part_ngranules(r: Option<&SiftScopeRouter>, part_gen: u64) -> u32 {
+    let Some(rr) = r else {
         return 0;
     };
     router_part_ngranules(router_parts(rr), part_gen)
@@ -66,57 +66,39 @@ pub unsafe extern "C" fn sift_scope_router_equal(a: *const SiftScopeRouter, b: *
     }
 }
 
-pub unsafe fn sift_scope_router_wants_part(r: *const SiftScopeRouter, part_gen: u64) -> bool {
-    let Some(rr) = (unsafe { r.as_ref() }) else {
+pub fn sift_scope_router_wants_part(r: Option<&SiftScopeRouter>, part_gen: u64) -> bool {
+    let Some(rr) = r else {
         return true;
     };
     router_wants_part(router_parts(rr), part_gen)
 }
 
-pub unsafe fn sift_scope_router_wants(r: *const SiftScopeRouter, part_gen: u64, granule: u32) -> bool {
-    let Some(rr) = (unsafe { r.as_ref() }) else {
+pub fn sift_scope_router_wants(r: Option<&SiftScopeRouter>, part_gen: u64, granule: u32) -> bool {
+    let Some(rr) = r else {
         return true;
     };
     router_wants_granule(rr.mask.n, mask_words(&rr.mask), router_parts(rr), part_gen, granule)
 }
 
-pub(crate) unsafe fn sift_scope_router_filter_spans(
-    r: *const SiftScopeRouter,
+pub(crate) fn sift_scope_router_filter_spans(
+    r: Option<&SiftScopeRouter>,
     part_gen: u64,
-    spans: *mut [u32; 2],
-    nspans: c_int,
+    spans: &mut [[u32; 2]],
 ) -> c_int {
-    unsafe {
-        if nspans <= 0 || spans.is_null() {
-            return nspans.max(0);
-        }
-        let Some(rr) = r.as_ref() else {
-            return nspans;
-        };
-        let sp = sift_pg_base::guard::opt_slice_mut(spans, nspans.max(0) as usize);
-        router_filter_spans(rr.mask.n, mask_words(&rr.mask), router_parts(rr), part_gen, sp) as i32
-    }
+    let Some(rr) = r else { return spans.len() as c_int };
+    router_filter_spans(rr.mask.n, mask_words(&rr.mask), router_parts(rr), part_gen, spans) as c_int
 }
-
-pub unsafe fn sift_scope_router_part_granules(
-    r: *const SiftScopeRouter,
+pub fn sift_scope_router_part_granules(
+    r: Option<&SiftScopeRouter>,
     part_gen: u64,
     ngranules: u32,
-    out: *mut u32,
-    max: u32,
+    out: &mut [u32],
 ) -> u32 {
-    unsafe {
-        let Some(rr) = r.as_ref() else {
-            return u32::MAX;
-        };
-        let out_s =
-            if max == 0 || out.is_null() { &mut [][..] } else { sift_pg_base::guard::opt_slice_mut(out, max as usize) };
-        router_part_granules(mask_words(&rr.mask), router_parts(rr), part_gen, ngranules, out_s, max)
-    }
+    let Some(rr) = r else { return u32::MAX };
+    router_part_granules(mask_words(&rr.mask), router_parts(rr), part_gen, ngranules, out, out.len() as u32)
 }
-
-pub unsafe fn sift_scope_router_sparse(r: *const SiftScopeRouter, part_gen: u64, ngranules: u32) -> bool {
-    let Some(rr) = (unsafe { r.as_ref() }) else {
+pub fn sift_scope_router_sparse(r: Option<&SiftScopeRouter>, part_gen: u64, ngranules: u32) -> bool {
+    let Some(rr) = r else {
         return ngranules <= 8;
     };
     router_sparse(mask_words(&rr.mask), router_parts(rr), part_gen, ngranules)

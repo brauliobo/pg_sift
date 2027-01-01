@@ -1,7 +1,6 @@
 use crate::c::sift_host_free;
 pub use crate::f2::storage::abi::SiftPartBuf;
 pub use crate::f2::storage::abi::consts::SIFT_PART_F24_COMPACT_VERS;
-use crate::f2::storage::common::host_alloc_raw;
 use core::ffi::{c_char, c_void};
 use core::ptr;
 pub use sift_f2_l0::l0_vers_codec_wire_types::{
@@ -75,11 +74,7 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
         if total_len >= raw_len {
             return false;
         }
-        let raw_ptr = host_alloc_raw(None, total_len as usize, 8, true);
-        if raw_ptr.is_null() {
-            return false;
-        }
-        let buf = sift_pg_base::guard::opt_slice_mut(raw_ptr.cast::<u8>(), total_len as usize);
+        let Ok(mut buf) = crate::host::HostBytes::zeroed(total_len as usize) else { return false };
         let hdr = SiftVersV2Hdr {
             magic: SIFT_VERS_V2_MAGIC,
             version: SIFT_VERS_V2_VERSION,
@@ -117,7 +112,7 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
             }
             _ => {}
         }
-        *out_buf = raw_ptr.cast::<c_char>();
+        *out_buf = buf.leak().as_mut_ptr().cast::<c_char>();
         *out_len = total_len;
         true
     }

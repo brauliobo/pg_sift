@@ -18,7 +18,8 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(relid: u32, reset: boo
         );
         let mut ndir: i64 = -1;
         if relid != 0 {
-            let rel = crate::f2::storage::store::pg::pg_open_rel(relid)?;
+            let opened = sift_pg_base::pg::OpenRel::<HostRel>::open(relid, sift_pg_base::pg::LockMode::ACCESS_SHARE)?;
+            let rel = opened.as_ptr();
             let mut rv: crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView =
                 sift_pg_base::zero::FromZeros::new_zeroed();
             let rvp = &raw mut rv;
@@ -27,16 +28,10 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(relid: u32, reset: boo
                     crate::storage::compact::runner::xform_rcache_api::sift_transform_read_root(rel.cast(), rvp)
                 })
             };
-            let got = match ok {
-                Ok(v) => v,
-                Err(e) => {
-                    crate::f2::storage::store::pg::pg_close_rel(rel.cast(), true);
-                    return Err(e);
-                }
-            };
+            let got = ok?;
             ndir = if got { i64::from(rv.dir_hdr.ndir) } else { 0 };
             unsafe { crate::storage::compact::runner::xform_rcache_api::sift_transform_root_free(rvp) };
-            crate::f2::storage::store::pg::pg_close_rel(rel.cast(), true);
+            drop(opened);
             crate::storage::compact::runner::xform_rcache_api::sift_xform_test_stats_restore(r, h);
         }
         if reset {
@@ -162,7 +157,12 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
             let mut e: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
             let ep = &raw mut e;
             let found = pg_try(move || {
-                crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(&*rel, part_id, key_lo, ep.cast())
+                crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(
+                    &*rel,
+                    part_id,
+                    key_lo.cast::<sift_f2_manifest::bounds::BoundBytes>().as_ref(),
+                    &mut *ep,
+                )
             })?;
             if !found {
                 let mut ri = CTierPgOp { rel, ..Default::default() };

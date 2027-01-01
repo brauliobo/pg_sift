@@ -297,7 +297,13 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                 sift_r3_chunk_open(&v, 1, &mut ck)?;
                 let mut p = [core::mem::MaybeUninit::new(ptr::null::<c_char>()); 4];
                 let mut len = [core::mem::MaybeUninit::new(0u32); 4];
-                let res = chunk_strs_own_impl(&ck, 0, 2, &mut p[..2], &mut len[..2], None);
+                let res = chunk_strs_own_impl(
+                    &ck,
+                    0,
+                    2,
+                    crate::f2::storage::granule::StringSlots { pointers: &mut p[..2], lengths: &mut len[..2] },
+                    None,
+                );
                 sift_chunk_close(&mut ck);
                 res
             }

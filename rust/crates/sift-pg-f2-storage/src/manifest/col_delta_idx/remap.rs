@@ -1,18 +1,18 @@
-use super::super::{SIFT_FIB64, page_used, sift_fmix64, sift_r3_pfree, tid_block_bit, try_alloc};
+use super::super::{SIFT_FIB64, page_used, sift_fmix64, sift_r3_pfree, tid_block_bit};
 use super::*;
 use crate::f2::manifest::col_delta_types::{CSiftColDeltaMove, CSiftColDeltaRecs};
 use crate::manifest::col_delta::{CSiftColDeltaChain, CSiftColDeltaPageData};
 use crate::storage::compact::vacuum_vm::CVmDirtySet;
 use core::cmp::Ordering;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
-use sift_pg_base::pg::xact;
+use sift_pg_base::pg::PgBox;
 use sift_pg_base::pg::{McxtOps as _, McxtRef};
 /* ---- remap map ---- */
 #[inline]
@@ -51,13 +51,12 @@ fn summary_add(s: &mut CSiftCdSummary, r: &CSiftCdRemap, at: c_int) {
     s.blk_bloom |= tid_block_bit(r.new_tid);
     s.n += 1;
 }
-fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
+fn remap_index(cx: McxtRef<'_>, m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
     unsafe {
         let n = m.n as usize;
         let (slots, parts, grans) = {
-            let cx = xact::current_context();
-            m.parts = try_alloc(McxtRef::from_raw(cx), n * size_of::<CSiftCdSummary>(), false, false)?.cast();
-            m.grans = try_alloc(McxtRef::from_raw(cx), n * size_of::<CSiftCdSummary>(), false, false)?.cast();
+            m.parts = cx.alloc_zeroed_slice(n)?.as_mut_ptr();
+            m.grans = cx.alloc_zeroed_slice(n)?.as_mut_ptr();
             (opt_slice(m.slot, n), opt_slice_mut(m.parts, n), opt_slice_mut(m.grans, n))
         };
         for (i, r) in slots.iter().enumerate() {
@@ -81,9 +80,8 @@ fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
         let cap = (2 * (m.n as u32)).max(64).next_power_of_two();
         m.ht_mask = cap - 1;
         let (slot_ht, new_ht, by_new) = {
-            let cx = xact::current_context();
-            m.slot_ht = try_alloc(McxtRef::from_raw(cx), (cap as usize) * size_of::<u32>(), true, false)?.cast();
-            m.new_ht = try_alloc(McxtRef::from_raw(cx), (cap as usize) * size_of::<u32>(), true, false)?.cast();
+            m.slot_ht = cx.alloc_zeroed_slice(cap as usize)?.as_mut_ptr();
+            m.new_ht = cx.alloc_zeroed_slice(cap as usize)?.as_mut_ptr();
             (opt_slice_mut(m.slot_ht, cap as usize), opt_slice_mut(m.new_ht, cap as usize), opt_slice(m.by_new, n))
         };
         for (i, (sr, nr)) in slots.iter().zip(by_new).enumerate() {
@@ -101,84 +99,84 @@ fn remap_index(m: &mut CSiftCdRemapMap) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub unsafe fn sift_rs_cd_remap_build(
-    ch: &CSiftColDeltaChain,
-    ops: *const c_void,
-    out: &mut *mut CSiftCdRemapMap,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _f = || {
-            let mut v: Vec<CSiftCdRemap> = Vec::new();
-            let mut seq = 0u32;
-            let mut recs = Box::new(<CSiftColDeltaRecs as sift_pg_base::zero::FromZeros>::new_zeroed());
-            for i in 0..ch.npages as usize {
-                let page_ptr = ch.arena.add(i * BLCKSZ);
-                let buf = &*page_ptr.cast::<[u8; BLCKSZ]>();
-                let first = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>());
-                let end = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET + page_used(buf));
-                sift_col_delta_recs_init_hdrs(&mut *recs, first, end);
-                let recs_ref = &mut *recs;
-                let (mut rec, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
-                while sift_col_delta_recs_next(recs_ref, &mut rec, &mut h) {
-                    let mut mv = CSiftColDeltaMove::default();
-                    if sift_col_delta_decode_move(recs_ref, rec, &h, &mut mv) {
-                        if sift_r3_cd_ops_visible_try(&*ops.cast(), h.xmin, h.cid)? {
-                            v.push(CSiftCdRemap {
-                                part_gen: mv.part_gen,
-                                granule_id: mv.granule_id,
-                                row: mv.row_ordinal,
-                                new_tid: mv.new_tid,
-                                seq,
-                            });
-                        }
-                    }
-                    seq = seq.wrapping_add(1);
-                }
-            }
-            if v.is_empty() {
-                *out = ptr::null_mut();
-                return Ok(());
-            }
-            sift_host::sort::sort_unstable_by(&mut v[..], &mut |a, b| slot_cmp(a, b).then_with(|| a.seq.cmp(&b.seq)));
-            let cx = xact::current_context();
-            let map_ptr: *mut CSiftCdRemapMap =
-                try_alloc(McxtRef::from_raw(cx), size_of::<CSiftCdRemapMap>(), true, false)?.cast();
-            let map = &mut *map_ptr;
-            map.slot = try_alloc(McxtRef::from_raw(cx), v.len() * size_of::<CSiftCdRemap>(), false, false)?.cast();
-            let mut m = 0usize;
-            for i in 0..v.len() {
-                if i + 1 == v.len() || slot_cmp(&v[i], &v[i + 1]) != Ordering::Equal {
-                    *map.slot.add(m) = v[i];
-                    m += 1;
-                }
-            }
-            map.n = m as i32;
-            map.by_new = try_alloc(McxtRef::from_raw(cx), m * size_of::<CSiftCdRemap>(), false, false)?.cast();
-            sift_pg_base::guard::copy_opt(map.slot, map.by_new, m);
-            sift_host::sort::sort_unstable_by(opt_slice_mut(map.by_new, m), &mut |a, b| new_cmp(a, b));
-            remap_index(map)?;
-            *out = map_ptr;
-            Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+pub(crate) struct ColDeltaRemap<'a>(PgBox<'a, CSiftCdRemapMap>);
+impl core::ops::Deref for ColDeltaRemap<'_> {
+    type Target = CSiftCdRemapMap;
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
-pub(crate) unsafe fn sift_cd_remap_free(m: *mut CSiftCdRemapMap) {
+impl<'a> ColDeltaRemap<'a> {
+    pub(crate) fn leak(self) -> &'a mut CSiftCdRemapMap {
+        let owner = core::mem::ManuallyDrop::new(self);
+        unsafe { ptr::read(&owner.0) }.leak()
+    }
+}
+pub(crate) unsafe fn sift_rs_cd_remap_build<'a>(
+    cx: McxtRef<'a>,
+    ch: &CSiftColDeltaChain,
+    visible: impl FnMut(u32, u32) -> Result<bool, SiftError>,
+) -> Result<Option<ColDeltaRemap<'a>>, SiftError> {
+    let mut visible = visible;
     unsafe {
-        if m.is_null() {
-            return;
+        let mut v: Vec<CSiftCdRemap> = Vec::new();
+        let mut seq = 0u32;
+        let mut recs = Box::new(<CSiftColDeltaRecs as sift_pg_base::zero::FromZeros>::new_zeroed());
+        for i in 0..ch.npages as usize {
+            let page_ptr = ch.arena.add(i * BLCKSZ);
+            let buf = &*page_ptr.cast::<[u8; BLCKSZ]>();
+            let first = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET + size_of::<CSiftColDeltaPageData>());
+            let end = buf.as_ptr().add(SIFT_PAGE_DATA_OFFSET + page_used(buf));
+            sift_col_delta_recs_init_hdrs(&mut *recs, first, end);
+            let recs_ref = &mut *recs;
+            let (mut rec, mut h) = (ptr::null(), SiftColDeltaEntryHdr::default());
+            while sift_col_delta_recs_next(recs_ref, &mut rec, &mut h) {
+                let mut mv = CSiftColDeltaMove::default();
+                if sift_col_delta_decode_move(recs_ref, rec, &h, &mut mv) {
+                    if visible(h.xmin, h.cid)? {
+                        v.push(CSiftCdRemap {
+                            part_gen: mv.part_gen,
+                            granule_id: mv.granule_id,
+                            row: mv.row_ordinal,
+                            new_tid: mv.new_tid,
+                            seq,
+                        });
+                    }
+                }
+                seq = seq.wrapping_add(1);
+            }
         }
-        let map = &*m;
-        sift_r3_pfree(map.slot);
-        sift_r3_pfree(map.by_new);
-        sift_r3_pfree(map.parts);
-        sift_r3_pfree(map.grans);
-        if !map.slot_ht.is_null() {
-            sift_r3_pfree(map.slot_ht);
-            sift_r3_pfree(map.new_ht);
+        if v.is_empty() {
+            return Ok(None);
         }
-        sift_r3_pfree(m);
+        sift_host::sort::sort_unstable_by(&mut v[..], &mut |a, b| slot_cmp(a, b).then_with(|| a.seq.cmp(&b.seq)));
+
+        v.reverse();
+        v.dedup_by(|a, b| slot_cmp(a, b) == Ordering::Equal);
+        v.reverse();
+        let mut owner = ColDeltaRemap(cx.zeroed()?);
+        let map = &mut *owner.0;
+        map.n = v.len() as i32;
+        map.slot = cx.alloc_slice(&v)?.as_mut_ptr();
+        sift_host::sort::sort_unstable_by(&mut v, &mut |a, b| new_cmp(a, b));
+        map.by_new = cx.alloc_slice(&v)?.as_mut_ptr();
+        remap_index(cx, map)?;
+        Ok(Some(owner))
+    }
+}
+impl Drop for ColDeltaRemap<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            let map = &*self.0;
+            sift_r3_pfree(map.slot);
+            sift_r3_pfree(map.by_new);
+            sift_r3_pfree(map.parts);
+            sift_r3_pfree(map.grans);
+            if !map.slot_ht.is_null() {
+                sift_r3_pfree(map.slot_ht);
+                sift_r3_pfree(map.new_ht);
+            }
+        }
     }
 }
 pub(crate) unsafe fn sift_cd_remap_by_new(m: Option<&CSiftCdRemapMap>, tid: u64) -> Option<&CSiftCdRemap> {

@@ -64,6 +64,9 @@ unsafe extern "C" fn delta_open(r: *mut CSiftDeltaReader, baseline: *const c_voi
             use sift_pg_base::view::{require_mut, require_ref};
             let p = require_ref(part, "delta baseline")?;
             part_deltas(
+                <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(
+                    sift_pg_base::pg::xact::current_context(),
+                ),
                 require_ref(p.rel, "relation")?,
                 require_ref(p.entry, "entry")?,
                 p.tail.as_ref(),
@@ -72,6 +75,7 @@ unsafe extern "C" fn delta_open(r: *mut CSiftDeltaReader, baseline: *const c_voi
                 require_mut(p.xc.cast(), "delta context")?,
                 |_| Ok(()),
             )
+            .map(|map| map.map_or(ptr::null_mut(), |m| m.into_raw()))
         })
         .cast();
     }

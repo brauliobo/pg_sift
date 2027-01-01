@@ -4,12 +4,12 @@ use super::{CSiftExtent, core_f2_dsm_rt};
 use crate::f2::consts::SIFT_BULK_PAGES;
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2_wrap::*;
-use crate::manifest::rt::io_meta::CSiftIoBufMeta;
-use core::ffi::{c_int, c_void};
+
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{HostMemCtx, HostRel, SIFT_RS_BLCKSZ};
-use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftColMetaPageData, SiftPartDesc};
+use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc};
 use sift_pg_base::pg::{PgBox, PgSlice, RelFields as _};
 use sift_pg_base::pg_leaf;
 use sift_pg_sys::pg::{InterruptHoldoffCount, ReleaseBuffer, UnlockReleaseBuffer};
@@ -171,49 +171,6 @@ pub(crate) fn sift_f2r_pg_nbuffers() -> i32 {
     unsafe { NBuffers }
 }
 #[inline]
-pub(crate) unsafe fn sift_f2r_pg_ios_open_stream_try(
-    rel: &HostRel,
-    flag_kind: u8,
-    strat_kind: u8,
-    ios: *mut c_void,
-    out_bas: &mut *mut sift_pg_sys::pg::BufferAccessStrategyData,
-    out_stream: &mut *mut sift_abi::HostReadStream,
-) -> Result<(), sift_host::SiftError> {
-    let mut a =
-        pg_leaf!(Cf2StreamBegin; p1: ios, p0: rel.as_ptr(), n1: u32::from(strat_kind), n0: u32::from(flag_kind));
-    unsafe {
-        let status = a.try_call();
-        *out_bas = if status.is_ok() { a.p2.cast() } else { ptr::null_mut() };
-        *out_stream = if status.is_ok() { a.p3.cast() } else { ptr::null_mut() };
-        status
-    }
-}
-#[inline]
-pub(crate) unsafe fn sift_f2r_pg_ios_next_buf_try(
-    stream: *mut c_void,
-    rel: &HostRel,
-    bas: *mut c_void,
-    blk: u32,
-    out_buf: &mut i32,
-    out_meta: *mut CSiftIoBufMeta,
-) -> Result<(), sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2StreamNext; p3: out_meta, p2: bas, p1: rel.as_ptr(), p0: stream, n0: blk);
-    let st = unsafe { a.try_call() };
-    *out_buf = if st.is_ok() { a.i0 as i32 } else { INVALID_BUFFER };
-    st
-}
-#[inline]
-pub(crate) unsafe fn sift_f2r_pg_ios_close_stream(stream: *mut c_void, bas: *mut c_void) {
-    unsafe {
-        if !stream.is_null() {
-            read_stream_end(stream.cast());
-        }
-        if !bas.is_null() && bas != (crate::host::bindings().crt.sift_r3_host_maint_ring)() {
-            FreeAccessStrategy(bas.cast());
-        }
-    }
-}
-#[inline]
 pub(crate) fn sift_f2r_pg_ios_pace_and_progress(op: c_int, n: u32) {
     if op == 0 {
         (crate::host::bindings().crt.sift_progress_requests)(u64::from(n));
@@ -278,16 +235,14 @@ pub(crate) unsafe fn sift_f2r_pg_meta_version_now_try(
     unsafe {
         if held != INVALID_BUFFER {
             let pg = sift_f2_pg_buf_page(held);
-            return Ok(Some(
-                (*pg.add(sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()).manifest_version,
-            ));
+            return Ok(Some(pg.index_meta().manifest_version));
         }
         let mut a = Cf2StreamNext { p1: rel.as_ptr().cast(), n0: 0, ..Default::default() };
         a.try_call()?;
         let buf = a.i0 as i32;
         let ver = if sift_blk_share_now(buf) {
             let pg = sift_f2_pg_buf_page(buf);
-            let v = (*pg.add(sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET).cast::<SiftColMetaPageData>()).manifest_version;
+            let v = pg.index_meta().manifest_version;
             unlock_buffer(buf);
             Some(v)
         } else {

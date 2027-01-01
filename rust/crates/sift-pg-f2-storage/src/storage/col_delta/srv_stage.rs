@@ -4,7 +4,7 @@ use crate::f2::manifest::col_delta::sift_col_delta_encode;
 use crate::f2::manifest::col_delta::stage::sift_col_delta_stage_part_bytes;
 use crate::f2::manifest::col_delta_batch::sift_col_delta_decode_move;
 use crate::f2::manifest::col_delta_diff::{CSiftF2DiffResult, sift_f2_col_delta_admit_index};
-use crate::f2::manifest::col_delta_idx::{sift_cdi_prepare, sift_cdi_time_flags};
+use crate::f2::manifest::col_delta_idx::sift_cdi_prepare;
 use crate::f2::manifest::col_delta_types::{
     CSiftColDeltaCol, CSiftColDeltaMove, CSiftColDeltaStage, CSiftColDeltaTarget, SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR,
     SIFT_COL_DELTA_MAX_REC_BYTES,
@@ -301,19 +301,15 @@ unsafe fn stage_update_impl(st: &mut CTxnStage, update: RowUpdate<'_>) -> Result
         }
         let mut cols = [CSiftColDeltaCol::default(); SIFT_COL_DELTA_MAX_COLS_LEAF_ADDR];
         let mut flags = 0u8;
-        let tflags = sift_cdi_time_flags(f.spec.time_cols.as_ptr(), res.leaves.leaf.as_ptr(), res.leaves.nchanged);
         let ncols = sift_cdi_prepare(
-            cols.as_mut_ptr(),
+            &mut cols,
             &mut flags,
             is_sub,
-            tflags,
+            &f.spec.time_cols,
             new_tid,
-            f.kinds().as_ptr().cast(),
-            res.leaves.leaf.as_ptr(),
-            res.leaves.cell.as_ptr(),
-            absent.as_ptr(),
-            res.leaves.group_replace.as_ptr(),
-            res.leaves.nchanged,
+            f.kinds(),
+            &res.leaves,
+            &absent,
         );
         if ncols == 0 {
             return Ok(false);
@@ -444,15 +440,15 @@ pub unsafe extern "C" fn sift_cdi_stage_update(
                 &mut is_sub
             ))?;
             let mut diff: CSiftF2DiffResult = FromZeros::new_zeroed();
-            let store = pg_try_call(|| {
+            let store = pg_try_call(|| -> Result<_, sift_host::SiftError> {
                 let store = crate::storage::store::sift_f2_store_open(index.as_ptr());
                 if !queued && !crate::storage::l0::ops::stage::api::sift_stage_holds_row(index, new_tid) {
-                    return None;
+                    return Ok(None);
                 }
                 if index_unchanged && index.index().is_some_and(|shape| shape.keys == shape.columns) {
                     diff.pred = SIFT_PRED_BOTH;
                 } else {
-                    crate::manifest::col_delta_diff::sift_f2_diff_update(env.cast(), oldt, newt, &mut diff);
+                    diff = crate::storage::root::stor::sift_r3_diff_update_try(&*env.cast(), &*oldt, &*newt)?;
                 }
                 if diff.pred != SIFT_PRED_BOTH
                     || diff.key_changed
@@ -463,10 +459,10 @@ pub unsafe extern "C" fn sift_cdi_stage_update(
                         diff.leaves.nchanged,
                     )
                 {
-                    return None;
+                    return Ok(None);
                 }
-                Some(store)
-            })?;
+                Ok(Some(store))
+            })??;
             let Some(store) = store else { return Ok(false) };
             stage_update_impl(
                 &mut *st,

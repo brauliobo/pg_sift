@@ -41,7 +41,7 @@ pub(super) unsafe fn add_scopes(rel: &HostRel, t: &mut CTail, ranges: &[(u32, u3
             let open_res = (|| -> Result<(PartViewRef<'_>, Vec<Extent>, *const c_void), SiftError> {
                 let part = part_open_try(rel, sref.header_blk, sref.meta_gen, 0)?;
                 let ext = if resuming { Vec::new() } else { part.blocks() };
-                let root = sift_part_section(part.as_ptr(), SEC_SCOPE_ROOT);
+                let root = sift_part_section(part.open().raw().as_ptr(), SEC_SCOPE_ROOT);
                 Ok((part, ext, root.cast()))
             })();
             drop(_mcxt);
@@ -63,7 +63,7 @@ pub(super) unsafe fn add_scopes(rel: &HostRel, t: &mut CTail, ranges: &[(u32, u3
                 tail_add(t, ranges, TAIL_SCOPE, item, &ext, mv)?;
             }
             if (sref.flags & SIFT_SCOPEREF_LINEAGE) != 0 {
-                if !sift_part_section(part.as_ptr(), SEC_TRANSFORM_EVENT).is_null() {
+                if !sift_part_section(part.open().raw().as_ptr(), SEC_TRANSFORM_EVENT).is_null() {
                     let _mcxt2 = sift_pg_base::pg::PgMcxtGuard::switch(t.scan);
                     let mut paused = false;
                     let xres = (|| -> Result<(), SiftError> {
@@ -116,7 +116,7 @@ pub(super) unsafe fn add_scopes(rel: &HostRel, t: &mut CTail, ranges: &[(u32, u3
                 let (mut chunks_ptr, mut count) = (ptr::null_mut(), 0u32);
                 sift_pg_base::host_result!(sift_f2s3_tail_scope_root_read_try(
                     rel.as_ptr(),
-                    part.as_ptr(),
+                    part.open().raw().as_ptr(),
                     root.cast(),
                     &mut chunks_ptr,
                     &mut count
@@ -148,7 +148,7 @@ pub(super) unsafe fn add_scopes(rel: &HostRel, t: &mut CTail, ranges: &[(u32, u3
                     if !at_limit {
                         sift_pg_base::host_result!(sift_f2s3_tail_scope_extent_open_try(rel.as_ptr(), ce, &mut chunk))?;
                     }
-                    let chunk = PartViewRef::from_ptr(chunk);
+                    let chunk = sift_pg_col::host::types::OpenPart::borrow(chunk).ok().map(PartViewRef::from);
                     let extra = item.scope_root_blocks + 1 + u64::try_from(part.nextlist_pages()).unwrap_or(0);
                     if !admit_holder(t, chunk, extra) {
                         (*t.resume).scope = i as i32;

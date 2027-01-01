@@ -78,23 +78,23 @@ pub unsafe extern "C" fn sift_col_sample_visit(
         });
     }
 }
-pub unsafe fn sift_col_sample_collect(heap: &HostRel, sample: *mut CSiftColSample, budget: usize) {
+pub unsafe fn sift_col_sample_collect(heap: &HostRel, sample: &mut CSiftColSample, budget: usize) {
     unsafe {
         pg_rs_call(heap.as_ptr(), |eb| sift_f2s3_order_collect_try(heap.as_ptr(), sample, budget, eb));
     }
 }
-pub unsafe fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: *const CSiftColSample) -> u32 {
+pub unsafe fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: &CSiftColSample) -> u32 {
     unsafe {
         pg_rs_call_out(index.as_ptr(), 0u32, |out, eb| {
             run_ffi(eb, || {
-                let prelude = order_auto_prelude(heap, index, &*sample)?;
+                let prelude = order_auto_prelude(heap, index, sample)?;
                 let paths_pending = prelude.paths_pending;
                 let mut deferred = false;
                 if prelude.pending {
                     let mut cands = [CAutoCandInfo::default(); 32];
                     let nc = order_cands(heap, index, &mut cands)?;
                     let ncu = usize::try_from(nc).unwrap_or(0);
-                    let rows = u32::try_from((*sample).nrows).unwrap_or(0).min(F2_AUTO_SAMPLE);
+                    let rows = u32::try_from(sample.nrows).unwrap_or(0).min(F2_AUTO_SAMPLE);
                     let mut sum = Vec::with_capacity(ncu);
                     if ncu > 0 && rows > 0 {
                         let hatts: Vec<i16> = cands[..ncu].iter().map(|c| c.hatt).collect();
@@ -121,7 +121,7 @@ pub unsafe fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: *con
                                 }
                             }
                             let name_ptr = c.name.as_ptr().cast::<c_char>();
-                            let is_entity = c.is_fk || sift_f2rs_ends_in_id(name_ptr);
+                            let is_entity = c.is_fk || sift_f2rs_ends_in_id(CStr::from_ptr(name_ptr));
                             sum.push(F2RsAutoCandSummaryC {
                                 hatt: c.hatt,
                                 is_time: c.is_time,
@@ -135,7 +135,7 @@ pub unsafe fn sift_f2_resolve_auto(heap: &HostRel, index: &HostRel, sample: *con
                     } else {
                         for c in &cands[..ncu] {
                             let name_ptr = c.name.as_ptr().cast::<c_char>();
-                            let is_entity = c.is_fk || sift_f2rs_ends_in_id(name_ptr);
+                            let is_entity = c.is_fk || sift_f2rs_ends_in_id(CStr::from_ptr(name_ptr));
                             sum.push(F2RsAutoCandSummaryC {
                                 hatt: c.hatt,
                                 is_time: c.is_time,

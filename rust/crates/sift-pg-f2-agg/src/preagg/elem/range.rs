@@ -151,7 +151,8 @@ pub unsafe fn sift_agg_preagg_load_range_zone(
                 crate::preagg::dist::sift_agg_preagg_read_zones(o, phys)?.map_or(ptr::null(), <[_]>::as_ptr);
             pb.range_zones_done = true;
         }
-        let Some(zones) = sift_pg_base::guard::some_slice(pb.range_zones, (*o.part()).hdr().ngranules as usize) else {
+        let Some(zones) = sift_pg_base::guard::some_slice(pb.range_zones, (*o.record().part).hdr().ngranules as usize)
+        else {
             return Ok(None);
         };
         let has_exc = |g| sift_f2_exc_has(pb.exc.cast(), pb.nexc, g, phys);

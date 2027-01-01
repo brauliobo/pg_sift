@@ -4,7 +4,7 @@ use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::plain::{Plain, records_as_bytes_mut};
 use crate::f2::storage::abi::{PartSection, PartViewRef};
-use crate::f2::storage::common::{corrupt_err, scope_free};
+use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::part::base::wide::{wide_read_bytes, wide_read_ranges};
 use crate::f2::storage::part::base::{
@@ -24,22 +24,24 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_part::sec_comp::SIFT_SEC_DECOMP_MAX;
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, write_slice};
+use sift_pg_base::pg::PgSlice;
 
 const PAYLOAD: u64 = SIFT_PAGE_PAYLOAD as u64;
 
 /// Memory that PostgreSQL allocated in `cx`, or in the current context, for `len` bytes.
-pub(crate) fn alloc_bytes(cx: Option<&HostMemCtx>, len: usize) -> Result<*mut [u8], SiftError> {
+pub(crate) fn alloc_bytes(cx: Option<&HostMemCtx>, len: usize) -> Result<PgSlice<'_, u8>, SiftError> {
     // SAFETY: both contexts are live.
     let at = unsafe {
         let cx = cx.map_or_else(|| sift_r3_mcxt_current(), HostMemCtx::as_ptr);
-        sift_f2d_alloc_huge(cx.as_ref(), len.max(1), false)?
+        sift_f2d_alloc_huge(cx.as_ref(), len.max(1), true)?.into_raw().cast::<core::ffi::c_void>()
     };
-    Ok(ptr::slice_from_raw_parts_mut(at.cast(), len))
+    unsafe { PgSlice::from_raw(ptr::slice_from_raw_parts_mut(at.cast(), len)) }
+        .ok_or_else(crate::storage::common::oom_err)
 }
 
 /// A copy of `records` that lives in `cx`.
 pub(crate) fn keep_records<'a, T: Plain>(cx: &'a HostMemCtx, records: &[T]) -> Result<&'a [T], SiftError> {
-    let kept = alloc_bytes(Some(cx), size_of_val(records))?.cast::<T>();
+    let kept = alloc_bytes(Some(cx), size_of_val(records))?.into_raw().cast::<T>();
     // SAFETY: the context just gave this memory, aligned for every plain record, and keeps it for `'a`.
     unsafe {
         write_slice(kept, records);
@@ -249,7 +251,7 @@ impl<'a> PartSection<'a> {
     pub(crate) fn blocked_dir(&self, rel: &HostRel) -> Result<&'a CSecBlockDir, SiftError> {
         let slot = &self.part().decoded_or_alloc()?[self.at()];
         if slot.blk_dir.get().is_null() {
-            slot.blk_dir.set(sec_comp::blocked_dir_open(rel, *self, self.part().context())?);
+            slot.blk_dir.set(sec_comp::blocked_dir_open(rel, *self, self.part().context())?.into_raw());
         }
         // SAFETY: the directory lives in the context of the part and only its cells change.
         Ok(unsafe { &*slot.blk_dir.get() })
@@ -325,11 +327,11 @@ impl<'a> PartSection<'a> {
     }
 
     /// The whole section after decompression: in the part when it is compressed, else in the current memory context.
-    pub fn view(&self, rel: &HostRel) -> Result<*const [u8], SiftError> {
+    pub fn view(&self, rel: &HostRel) -> Result<&'a [u8], SiftError> {
         if self.has_flag(SIFT_SEC_FLAG_COMPRESSED | SIFT_SEC_FLAG_BLOCKED) {
             return Ok(self.decoded(rel)?);
         }
-        Ok(self.load_stored(rel)?.into_raw())
+        Ok(unsafe { self.load_stored(rel)?.leak() })
     }
 
     /// The whole section after decompression, in the current memory context.
@@ -344,20 +346,15 @@ impl<'a> PartSection<'a> {
     }
 
     /// The bytes `off..off + len` of the section after decompression, allocated in `cx`.
-    pub fn read_kept(
+    pub fn read_kept<'cx>(
         &self,
         rel: &HostRel,
         off: u64,
         len: usize,
-        cx: Option<&HostMemCtx>,
-    ) -> Result<*mut [u8], SiftError> {
-        let kept = alloc_bytes(cx, len)?;
-        // SAFETY: the memory was just allocated and nothing else names it; it is freed only when it is not returned.
-        let read = self.read_at(rel, off, unsafe { &mut *kept });
-        if let Err(e) = read {
-            unsafe { scope_free(kept.cast::<u8>()) };
-            return Err(e);
-        }
+        cx: Option<&'cx HostMemCtx>,
+    ) -> Result<PgSlice<'cx, u8>, SiftError> {
+        let mut kept = alloc_bytes(cx, len)?;
+        self.read_at(rel, off, &mut kept)?;
         Ok(kept)
     }
 }
@@ -371,8 +368,8 @@ impl SecDecoded {
 
     /// # Safety
     /// `data` is initialized memory of the part's context that nothing writes or frees while the part is open.
-    unsafe fn keep(&self, data: *mut [u8]) {
+    unsafe fn keep(&self, data: PgSlice<'_, u8>) {
         self.len.set(data.len());
-        self.data.set(data.cast());
+        self.data.set(data.into_raw().cast());
     }
 }

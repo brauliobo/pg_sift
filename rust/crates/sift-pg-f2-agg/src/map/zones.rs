@@ -32,7 +32,10 @@ impl ZoneCache {
             return Ok(None);
         }
         unsafe {
-            let Some(part) = PartViewRef::from_ptr(o.part()) else { return Ok(None) };
+            let Some(part) = sift_pg_col::host::types::OpenPart::borrow(o.record().part).ok().map(PartViewRef::from)
+            else {
+                return Ok(None);
+            };
             let ng = part.ngranules();
             if g >= ng {
                 return Ok(None);
@@ -44,7 +47,7 @@ impl ZoneCache {
                 return Ok(None);
             };
             if (section.entry().flags & SIFT_SEC_FLAG_INLINE) != 0 {
-                return Ok(read_zone_at(&*o.rel(), section, phys, g)?.filter(is_integer));
+                return Ok(read_zone_at(&*o.record().rel, section, phys, g)?.filter(is_integer));
             }
             if u64::from(ng) * size_of::<SiftZone>() as u64 > MAX_BYTES {
                 return Ok(None);
@@ -63,11 +66,11 @@ impl ZoneCache {
         Some(unsafe { *self.zones[i].add(g as usize) }).filter(is_integer)
     }
     pub(crate) unsafe fn granules_overlap(&mut self, o: &GranuleOffer<'_>, phys: c_int) -> Result<bool, SiftError> {
-        if o.part().is_null() {
+        if o.record().part.is_null() {
             return Ok(false);
         }
         unsafe {
-            let (_, ng) = crate::abi_readers::part_hdr_dims(&*o.part().cast());
+            let (_, ng) = crate::abi_readers::part_hdr_dims(&*o.record().part.cast());
             if ng < 2 {
                 return Ok(false);
             }

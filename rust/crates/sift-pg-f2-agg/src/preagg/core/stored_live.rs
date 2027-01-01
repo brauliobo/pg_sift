@@ -74,11 +74,7 @@ unsafe fn count_unrelated_patch_rows(patch: Option<&crate::preagg::live::CLiveGr
         let mut seen = [0u64; SIFT_DV_MASK_WORDS];
         let mut it = FromZeros::new_zeroed();
         sift_col_delta_patches_all(&mut it, patch);
-        loop {
-            let p = sift_col_delta_patch_next(&mut it);
-            let Some(pr) = p.as_ref() else {
-                break;
-            };
+        while let Some(pr) = sift_col_delta_patch_next(&mut it) {
             let r = pr.row_ordinal;
             seen[(r >> 6) as usize] |= 1u64 << (r & 63);
         }
@@ -147,8 +143,7 @@ unsafe fn check_applied_cd_diff(
 ) -> Result<(bool, bool), SiftError> {
     let cur = unsafe { cd_granule_digest(stored, o, None)? };
     let cd_matches = cd_equal(cur, applied);
-    let dv_diff =
-        o.pend_hit() || unsafe { !dv_gran_matches(baseline, o.dead::<CDvGran>().as_ref(), o.snap().as_ref())? };
+    let dv_diff = o.pend_hit() || unsafe { !dv_gran_matches(baseline, o.dead(), o.snap())? };
     Ok((cd_matches, dv_diff))
 }
 pub(crate) unsafe fn prior_cd_for_offer_stored(
@@ -163,11 +158,11 @@ pub(crate) unsafe fn prior_cd_for_offer_stored(
         let Some(desc) = o.desc() else {
             return Ok(None);
         };
-        if o.rel().is_null() || o.snap().is_null() {
+        if o.record().rel.is_null() || o.record().snap.is_null() {
             return Ok(None);
         }
         let plan_ptr: *const CSiftPlanSnapshot =
-            pp_plan_cache_get(o.rel().cast(), ptr::null_mut(), false, false)?.cast();
+            pp_plan_cache_get(o.record().rel.cast(), ptr::null_mut(), false, false)?.cast();
         let Some(plan) = crate::views::PlanView::from_optional(plan_ptr.as_ref()) else {
             return Ok(None);
         };
@@ -178,7 +173,7 @@ pub(crate) unsafe fn prior_cd_for_offer_stored(
             if !tail.has_col_delta {
                 continue;
             }
-            if let core::ops::ControlFlow::Break(ptr) = plan.try_visit_parts(&*o.rel(), k, |lp| {
+            if let core::ops::ControlFlow::Break(ptr) = plan.try_visit_parts(&*o.record().rel, k, |lp| {
                 if lp.part_gen == desc.part_gen {
                     let dg = [
                         applied.h0,
@@ -186,12 +181,12 @@ pub(crate) unsafe fn prior_cd_for_offer_stored(
                         applied.delta_cut,
                         plan.manifest_version(),
                         desc.part_gen,
-                        o.snap() as usize as u64,
+                        o.record().snap as usize as u64,
                         ptr::from_ref(part_e).cast::<c_void>() as usize as u64,
                     ];
                     let u1 = (u64::from(desc.ngranules) << 32) | u64::from(o.g());
                     let p = pp_preagg_cd_prior_granule(
-                        o.rel().cast(),
+                        o.record().rel.cast(),
                         ptr::from_ref(stored).cast(),
                         dg.as_ptr().cast(),
                         ptr::from_ref(tail).cast::<c_void>() as usize as u64,
@@ -262,7 +257,9 @@ unsafe fn adjust_part(
             }
             let cd_sec = if reason.is_none() && has_cd {
                 super::source_ledger::load_stored_cd(&mut par.stored, rec)?;
-                sift_pg_f2_storage::storage::part::granule_state::GranuleStates::from_section(par.stored.cd)
+                sift_pg_f2_storage::storage::part::granule_state::GranuleStates::from_section(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(par.stored.cd.cast()),
+                )
             } else {
                 None
             };
@@ -286,7 +283,7 @@ unsafe fn adjust_part(
                 record.pend_hit = pend_hit;
                 record.dead = dead.cast();
                 let o = GranuleOffer::new(record);
-                let baseline = if !prior.is_null() { sift_dv_granule(&*prior.cast(), g).as_ref() } else { None };
+                let baseline = if !prior.is_null() { sift_dv_granule(&*prior.cast(), g) } else { None };
                 let mut prior_cd: *mut c_void = ptr::null_mut();
                 let mut prior_gm = None;
                 let (mut has_applied, mut cd_matches, mut dv_diff) = (false, true, false);
@@ -302,12 +299,12 @@ unsafe fn adjust_part(
                                 applied.delta_cut,
                                 p.version,
                                 desc.part_gen,
-                                o.snap() as usize as u64,
+                                o.record().snap as usize as u64,
                                 p.entry as usize as u64,
                             ];
                             let u1 = (u64::from(desc.ngranules) << 32) | u64::from(g);
                             prior_cd = pp_preagg_cd_prior_granule(
-                                o.rel().cast(),
+                                o.record().rel.cast(),
                                 ptr::addr_of!(par.stored).cast(),
                                 dg.as_ptr().cast(),
                                 p.tail as usize as u64,
@@ -322,8 +319,7 @@ unsafe fn adjust_part(
                         }
                     }
                 }
-                let any_dead =
-                    o.dead::<CDvGran>().as_ref().is_some_and(|d| d.ndead > 0) || baseline.is_some() || o.pend_hit();
+                let any_dead = o.dead().is_some_and(|d| d.ndead > 0) || baseline.is_some() || o.pend_hit();
                 let ev_res = eval_granule_live_cov(
                     par,
                     &o,
@@ -413,7 +409,9 @@ pub(super) unsafe fn prepare_live(
                     && !pb.part.is_null()
                     && (*pb.part.cast::<base::CPartHeaderData>()).part_gen == rr.link.derived_gen
                 {
-                    sift_pg_f2_storage::storage::part::granule_state::GranuleStates::from_section(pb.cd)
+                    sift_pg_f2_storage::storage::part::granule_state::GranuleStates::from_section(
+                        sift_pg_base::pg::borrow::PgRef::from_raw(pb.cd.cast()),
+                    )
                 } else {
                     stored_cd_inner(&mut par.stored, rr)?
                 };
@@ -485,7 +483,7 @@ pub(super) unsafe fn fold_derived(
         } else if !bound.preds().is_empty() && rel_info(par.stored.index.as_ref(), false)?.has_pred {
             let implied = sift_r3_pg_preagg_stored_implied_preds(
                 ptr::addr_of!(par.stored).cast(),
-                bound.rel().cast(),
+                bound.record().rel.cast(),
                 bound.columns(),
                 bound.preds(),
             )?;

@@ -22,9 +22,10 @@ pub unsafe extern "C" fn sift_part_codecs_train(
             let rows = &*rows;
             let count = rows.ncols.max(0) as usize;
             *pc = sift_r3_part_codecs_train(
+                &*crate::storage::abi::granule_gp::sift_r3_mcxt_current(),
                 rows,
                 tier,
-                crate::guard::opt_slice(dicts, count),
+                |c| !dicts.is_null() && !(*dicts.add(c)).is_null(),
                 crate::guard::opt_slice(promos, count),
                 adopt.as_ref(),
             )?;

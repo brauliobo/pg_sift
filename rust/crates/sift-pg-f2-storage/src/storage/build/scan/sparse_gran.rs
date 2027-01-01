@@ -61,7 +61,6 @@ pub struct F2GroupLoadCtx {
     pub schema: *const CSiftColSchema,
     pub lg: *mut CSiftLazyGranule,
     pub v: *const CGranuleView,
-    pub views: *mut CColView,
     pub n: c_int,
 }
 #[inline]
@@ -275,8 +274,8 @@ pub(crate) unsafe fn scan_run_granule_impl(
         let rows_opt = (nrows > 0).then(|| &arows[..nrows as usize]);
         super::op_dispatch_ops::scan_decode_views(&info, schema, &v, Some(decided), n, rows_opt, views)?;
         if let Some(gm_ref) = gm {
-            let mut gl = F2GroupLoadCtx { rel: rel.as_ptr(), schema, lg, v: &v, views: views.as_mut_ptr(), n };
-            super::op_dispatch_ops::scan_cdi_patch_granule(schema, gcx, gm_ref, views, None, n, Some(&mut gl))?;
+            let gl = F2GroupLoadCtx { rel: rel.as_ptr(), schema, lg, v: &v, n };
+            super::op_dispatch_ops::scan_cdi_patch_granule(schema, gcx, gm_ref, views, None, n, &gl)?;
             pend_hit |= gran_remaps(Some(gm_ref)) && px.is_some();
         }
         let mut act_rows = [0u16; SIFT_GRANULE_ROWS];

@@ -93,7 +93,7 @@ pub(crate) unsafe fn sift_r3_pg_preagg_cover_parts(
         pg_try(|eb| scan::sift_pg_f2scan_plan_cache_get(base.as_ptr().cast(), cur_cx.cast(), &raw mut pgr_ptr3, eb))?;
         let mut plan = pgr_ptr3;
         let store = if heap.as_ptr() == base.as_ptr().cast() {
-            let opened = sift_pg_f2_storage::storage::store::store_open_impl(base)?;
+            let opened = sift_pg_f2_storage::storage::store::store_open_impl(base)?.as_ptr();
             let store = opened.as_ref().ok_or_else(|| SiftError::invariant("missing preaggregate table store"))?;
             let mut svr_ptr3 = core::ptr::null_mut();
             pg_try(|eb| {
@@ -151,7 +151,12 @@ pub(crate) unsafe fn sift_r3_pg_preagg_cover_parts(
             let mut nskip = 0;
             for (i, &desc) in clean_sl.iter().enumerate() {
                 let part_gen = (&*desc.cast::<CSiftPartDesc>()).part_gen;
-                if router.is_some_and(|r| !sift_scope_router_wants_part(ptr::from_ref(r).cast(), part_gen)) {
+                if router.is_some_and(|r| {
+                    !sift_scope_router_wants_part(
+                        ptr::from_ref(r).cast::<sift_pg_f2_storage::storage::cube::scope::SiftScopeRouter>().as_ref(),
+                        part_gen,
+                    )
+                }) {
                     continue;
                 }
                 let part_cd = bloom_sl.get(i).copied().unwrap_or(0);

@@ -1,7 +1,7 @@
 pub use super::dv_exports::{sift_dv_row_deleted, sift_dv_visible_rows};
 use crate::f2::storage::abi::base::{CGranuleDesc, CPartDesc};
 use crate::f2::storage::l0::delvec::dv_delta_exports::{
-    DecodedDv, sift_r3_dv_dirty_granules, sift_r3_dv_part_ndead, sift_r3_dv_refresh_desc, sift_r3_dv_stamp,
+    sift_r3_dv_dirty_granules, sift_r3_dv_part_ndead, sift_r3_dv_refresh_desc, sift_r3_dv_stamp,
     sift_r3_dvd_deserialize, sift_r3_dvd_deserialize_packed, stream_granules,
 };
 use crate::f2::storage::l0::delvec::dv_exports::{
@@ -16,13 +16,8 @@ use sift_pg_base::zero::FromZeros;
 pub unsafe extern "C" fn sift_dv_mask64(g: *const CDvGran, snap: *mut sift_abi::HostSnap, words128: *mut u64) -> u16 {
     unsafe { sift_r3_dv_mask64(&*g, snap.as_ref(), &mut *words128.cast()) }
 }
-pub unsafe fn sift_dv_settle(dv: &CDv, horizon: u64, stripped: &mut u64) -> *mut CDv {
-    unsafe {
-        pg_global::result_out(ptr::null_mut(), |out| {
-            *out = sift_r3_dv_settle(dv, horizon, stripped)?;
-            Ok(())
-        })
-    }
+pub unsafe fn sift_dv_settle<'a>(dv: &'a CDv, horizon: u64, stripped: &mut u64) -> sift_pg_base::pg::PgBox<'a, CDv> {
+    crate::manifest::pg_io::pg_call_res(None, || unsafe { sift_r3_dv_settle(dv, horizon, stripped) })
 }
 pub unsafe fn sift_dv_extents_push(
     rel: &sift_abi::HostRel,
@@ -42,28 +37,36 @@ pub unsafe fn sift_dv_settle_part(
         pg_result(rel.as_ptr(), || dv_settle_part_impl(rel, part_id, d, horizon, release.release_list()));
     }
 }
-pub unsafe fn sift_dv_read_stream(
-    rel: &sift_abi::HostRel,
+pub unsafe fn sift_dv_read_stream<'a>(
+    rel: &'a sift_abi::HostRel,
     desc: &CPartDesc,
     _part_id: u32,
     granule_rows: &[u16],
     stream_len: &mut u32,
-) -> *mut CDv {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), ptr::null_mut(), |dv| {
-            *dv = sift_r3_dv_read_stream(rel, desc, granule_rows, stream_len)?;
-            Ok(())
-        })
-    }
+) -> sift_pg_base::pg::PgBox<'a, CDv> {
+    crate::manifest::pg_io::pg_call_res(Some(rel), || unsafe {
+        sift_r3_dv_read_stream(rel, desc, granule_rows, stream_len)
+    })
 }
-pub unsafe fn sift_dv_read(rel: &sift_abi::HostRel, desc: &CPartDesc, part_id: u32, granule_rows: &[u16]) -> *mut CDv {
+pub unsafe fn sift_dv_read<'a>(
+    rel: &'a sift_abi::HostRel,
+    desc: &CPartDesc,
+    part_id: u32,
+    granule_rows: &[u16],
+) -> sift_pg_base::pg::PgBox<'a, CDv> {
     let mut len = 0u32;
     unsafe { sift_dv_read_stream(rel, desc, part_id, granule_rows, &mut len) }
 }
-fn unpack(result: DecodedDv) -> (*mut CDv, *const c_char) {
-    match result {
-        Ok(dv) => (dv.as_ptr(), ptr::null()),
-        Err(reason) => (ptr::null_mut(), reason.as_ptr()),
+fn decoded_dv(
+    decoded: super::dv_delta_exports::DecodedDv,
+    publish: impl FnOnce(&mut CDv),
+) -> Option<&'static core::ffi::CStr> {
+    match decoded {
+        Ok(mut value) => {
+            publish(unsafe { value.as_mut() });
+            None
+        }
+        Err(reason) => Some(reason),
     }
 }
 pub unsafe extern "C" fn sift_dvd_deserialize(
@@ -79,7 +82,8 @@ pub unsafe extern "C" fn sift_dvd_deserialize(
         pg_global::result_out(ptr::null_mut(), |dv| {
             let bytes = sift_pg_base::guard::opt_slice(bytes.cast(), len as usize);
             let rows = sift_pg_base::guard::opt_slice(granule_rows, stream_granules(bytes));
-            (*dv, *why) = unpack(sift_r3_dvd_deserialize(bytes, part_gen, dv_gen, rows, &*ops)?);
+            let result = sift_r3_dvd_deserialize(bytes, part_gen, dv_gen, rows, &*ops)?;
+            *why = decoded_dv(result, |value| *dv = value).map_or(ptr::null(), core::ffi::CStr::as_ptr);
             Ok(())
         })
     }
@@ -97,7 +101,8 @@ pub unsafe extern "C" fn sift_dvd_deserialize_packed(
         pg_global::result_out(ptr::null_mut(), |dv| {
             let bytes = sift_pg_base::guard::opt_slice(bytes.cast(), len as usize);
             let dir = sift_pg_base::guard::some_slice(dir, stream_granules(bytes));
-            (*dv, *why) = unpack(sift_r3_dvd_deserialize_packed(bytes, nrows, grow, dir, &*ops)?);
+            let result = sift_r3_dvd_deserialize_packed(bytes, nrows, grow, dir, &*ops)?;
+            *why = decoded_dv(result, |value| *dv = value).map_or(ptr::null(), core::ffi::CStr::as_ptr);
             Ok(())
         })
     }
@@ -145,7 +150,9 @@ pub unsafe fn sift_dv_consolidate(
 pub unsafe extern "C" fn sift_dvd_serialize(dv: *const CDv, ops: *const CDvOps, len: *mut u32) -> *mut c_char {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |out| {
-            (*out, *len) = super::write::serialize_dv(&*dv, &[], &*ops)?;
+            let bytes = super::write::serialize_dv(&*dv, &[], &*ops)?;
+            *len = bytes.len() as u32;
+            *out = bytes.leak().as_mut_ptr().cast();
             Ok(())
         })
     }

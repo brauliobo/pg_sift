@@ -4,7 +4,7 @@ use super::{
     SIFT_DERIVED_LEAF_BASE, SIFT_DV_MASK_WORDS, SIFT_PAG_NBINS, SIFT_PDIST_PATCHED, SIFT_PDIST_U32_LIST,
     SIFT_PM_IS_NUM64, SIFT_PMEAS_F4, SIFT_PMEAS_F8, SIFT_PMEAS_INT64, SIFT_PMEAS_NUM64, SIFT_PREAGG_DEAD_MAX,
     SiftPreaggReadsC, append_patched_i64_dist, extend_key_dict, live_dv_masks, live_filter_pred_dead, live_open_view,
-    live_row_changed, patch_kind, sift_col_delta_find_row, sift_col_delta_patch_next, sift_col_delta_patches_all,
+    live_row_changed, patch_kind, sift_col_delta_patch_next, sift_col_delta_patches_all,
 };
 use crate::common::closed;
 use crate::consts::SIFT_CDCOL_GROUP_REPLACE;
@@ -91,11 +91,7 @@ unsafe fn scan_elem_patches(
         let mut it = FromZeros::new_zeroed();
         let mut found = false;
         sift_col_delta_patches_all(&mut it, map);
-        loop {
-            let p = sift_col_delta_patch_next(&mut it);
-            let Some(pr) = p.as_ref() else {
-                break;
-            };
+        while let Some(pr) = sift_col_delta_patch_next(&mut it) {
             if pr.attnum == SIFT_CD_ATT_TID_REMAP {
                 continue;
             }
@@ -448,8 +444,8 @@ unsafe fn live_value_scalar<T: Copy>(
     extract: unsafe fn(&CLivePatch) -> T,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let p = sift_col_delta_find_row(o.patch_ptr(), (leaf + 1) as i16, row).cast::<CLivePatch>();
-        let Some(pr) = p.as_ref() else {
+        let p = crate::preagg::live::row_patch(o.patch(), leaf, row);
+        let Some(pr) = p else {
             read_point(v, leaf, &[row], core::slice::from_mut(val), core::slice::from_mut(is_null))?;
             return Ok(true);
         };
@@ -486,8 +482,8 @@ unsafe fn live_dict_code(
         if kd.d.off.is_null() || kd.d.bytes.is_null() {
             return Ok(false);
         }
-        let p = sift_col_delta_find_row(o.patch_ptr(), (leaf + 1) as i16, row).cast::<CLivePatch>();
-        let (bytes, len) = if let Some(pr) = p.as_ref() {
+        let p = crate::preagg::live::row_patch(o.patch(), leaf, row);
+        let (bytes, len) = if let Some(pr) = p {
             *is_null = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
             if *is_null {
                 return Ok(true);

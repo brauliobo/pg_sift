@@ -1,10 +1,10 @@
 pub use crate::gran::write_stream::*;
 use crate::host::types::CZone;
+use crate::host::types::OpenPart;
 use crate::host::types::{CSiftPart, part::SIFT_IOS_FULL_SEQ};
 use crate::leaves::granules;
 use crate::{host::f2_part::sift_part_slice_ranges, host::f2_part::sift_r3_part_read_ranges};
 use crate::{host::types::CAuxBudget, host::types::CCcPolicy, host::types::CColPromo};
-use crate::{host::types::CBlockReq, host::types::CCopySlice, host::types::OpenPart};
 use crate::{host::types::CColIn, host::types::CPartBuf};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -12,7 +12,6 @@ use sift_abi::ffi::CByteRange;
 use sift_abi::format::SIFT_PART_FLAG_INLINE_STREAM;
 use sift_abi::handles::{SiftColStatsBuilder, SiftDictEnc};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_host::SIFT_PAGE_PAYLOAD;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_core::codec::SiftFsst;
 use sift_pg_sys::pg::pfree;
@@ -65,6 +64,10 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
             return crate::guard::write_to(eb, &sift_host::SiftError::invariant("invalid granule range"));
         }
         let part = part.as_ptr();
+        let opened = match OpenPart::borrow(part.cast()) {
+            Ok(opened) => opened,
+            Err(error) => return crate::guard::write_to(eb, &error),
+        };
         let shape = &*part.cast::<CSiftPart>();
         let dst_base = dst.as_mut_ptr().cast::<c_char>();
         if mode != SIFT_IOS_FULL_SEQ
@@ -72,35 +75,22 @@ pub unsafe fn sift_r3_gp_visit_read_ranges_try(
             || !shape.remote.is_null()
             || n == 1
         {
-            return crate::guard::run_ffi(eb, || {
-                sift_r3_part_read_ranges(rel, OpenPart::borrow(part.cast())?, ranges, dst, mode)
-            });
+            return crate::guard::run_ffi(eb, || sift_r3_part_read_ranges(rel, opened, ranges, dst, mode));
         }
         let mut sorted = ranges.to_vec();
         sift_host::sort::sort_unstable_by_key(&mut sorted[..], |r| r.off);
-        let (page_pay, mut cap) = (SIFT_PAGE_PAYLOAD as u64, 0u64);
-        for r in &sorted {
-            if r.len > 0 {
-                cap = cap.saturating_add((r.off + (u64::from(r.len) - 1)) / page_pay - r.off / page_pay + 1);
-            }
-        }
-        if cap == 0 {
+        let (mut reqs, mut slices) = sift_part_slice_ranges(opened, &sorted);
+        if reqs.is_empty() {
             return SiftStatus::Ok;
         }
-        let cap_n = cap as usize;
-        let mut reqs = vec![CBlockReq::default(); cap_n];
-        let mut slices = vec![CCopySlice { dst_off: 0, page_off: 0, len: 0 }; cap_n];
-        let nreqs = sift_part_slice_ranges(part.cast(), sorted.as_ptr(), n, reqs.as_mut_ptr(), slices.as_mut_ptr());
-        if nreqs <= 1 {
-            return crate::guard::run_ffi(eb, || {
-                sift_r3_part_read_ranges(rel, OpenPart::borrow(part.cast())?, ranges, dst, mode)
-            });
+        if reqs.len() == 1 {
+            return crate::guard::run_ffi(eb, || sift_r3_part_read_ranges(rel, opened, ranges, dst, mode));
         }
         granules::sift_cm_gp_visit_read_ranges(
             rel.as_ptr().cast(),
             part.cast(),
             reqs.as_mut_ptr().cast(),
-            u64::from(nreqs),
+            reqs.len() as u64,
             slices.as_mut_ptr().cast(),
             dst_base.cast(),
             eb,

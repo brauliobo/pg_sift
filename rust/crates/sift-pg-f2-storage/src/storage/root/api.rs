@@ -50,14 +50,14 @@ pub unsafe extern "C" fn sift_cf_cc_filter(
         let mut handled = false;
         let mut eb = SiftErrBuf::default();
         let st = crate::guard::run_ffi(&mut eb, || {
-            sift_rs_cf_cc_filter_live(
-                (crate::host::bindings().runtime.sift_cc_rs_handle)(cc.as_ref()),
-                t,
-                ptr::null(),
-                dense,
-                &mut tag,
-                &mut handled,
-            )
+            let handle = (crate::host::bindings().runtime.sift_cc_rs_handle)(cc.as_ref())
+                .ok_or_else(|| crate::storage::common::corrupt_data("null cfilt chunk"))?;
+            (tag, handled) = sift_rs_cf_cc_filter_live(
+                handle,
+                t.as_ref(),
+                sift_pg_base::guard::opt_slice_mut(dense, handle.filter_words()),
+            )?;
+            Ok(())
         });
         if st != SiftStatus::Ok {
             f2e_granule_raise(st, &eb);

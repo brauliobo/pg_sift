@@ -1,4 +1,4 @@
-use crate::f2::storage::abi::base::{pg_alloc, pg_free, sift_f2d_mcxt_reset, sift_f2d_top_xact_mcxt};
+use crate::f2::storage::abi::base::{pg_free, sift_f2d_mcxt_reset, sift_f2d_top_xact_mcxt};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::exec::CSiftCompactResult;
 use crate::f2::storage::compact::runner::part_io::sift_compact_merge_neighbours;
@@ -26,6 +26,7 @@ use sift_f2_compact::vac::tail::{RelocInputs, VacTailHost};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::mem::{alloc_typed, alloc_typed_in};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_sys::pg::GetCurrentTimestamp;
 
@@ -118,7 +119,7 @@ impl VacCompactPartHost for PgVcpHost<'_, '_> {
             pg_try(move || {
                 let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
                 let er = &*e;
-                if !sift_manifest_find_entry(rel, er.part_id, er.key_lo.as_ptr(), (&raw mut fresh).cast()) {
+                if !sift_manifest_find_entry(rel, er.part_id, Some(&er.key_lo), &mut fresh) {
                     return (false, false);
                 }
                 if (progress || (compact != 0 && written > 0))
@@ -267,23 +268,16 @@ impl VacSweepHost for PgVacMainHost<'_, '_> {
     }
 
     fn owe_compactions(&mut self) -> Result<(), SiftError> {
-        let v: *mut RunHostCtx<'_> = self.0;
+        let vr = &*self.0;
+        let bytes = vr.mr.n.max(0) as usize * size_of::<CSiftPartitionEntry>();
+        let cx = sift_f2d_top_xact_mcxt();
+        let buf = alloc_typed_in::<u8>(cx, size_of::<OwedCompactHdr>() + bytes, false)?;
         unsafe {
+            (*buf.cast::<OwedCompactHdr>()).n = vr.mr.n;
+            sift_pg_base::guard::copy_opt(vr.mr.entries.cast::<u8>(), buf.add(size_of::<OwedCompactHdr>()), bytes);
+            let info = vr.info;
             pg_try_void(move || {
-                let vr = &*v;
-                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_f2d_top_xact_mcxt());
-                let sz = size_of::<OwedCompactHdr>() + (vr.mr.n.max(0) as usize) * size_of::<CSiftPartitionEntry>();
-                let buf = pg_alloc(None, sz, false);
-                (&mut *buf.cast::<OwedCompactHdr>()).n = vr.mr.n;
-                if vr.mr.n > 0 {
-                    sift_pg_base::guard::copy_opt(
-                        vr.mr.entries.cast::<u8>(),
-                        buf.byte_add(size_of::<OwedCompactHdr>()),
-                        (vr.mr.n.max(0) as usize) * size_of::<CSiftPartitionEntry>(),
-                    );
-                }
-                drop(_mcxt);
-                if !(crate::host::bindings().maint.sift_vacuum_owes)(vr.info, owed_lookup_compact, buf.cast()) {
+                if !(crate::host::bindings().maint.sift_vacuum_owes)(info, owed_lookup_compact, buf.cast()) {
                     pg_free(buf);
                 }
             })
@@ -318,18 +312,17 @@ impl VacSweepHost for PgVacMainHost<'_, '_> {
     }
 
     fn open_window(&mut self, first: usize, backpressure: bool) -> Result<(bool, usize), SiftError> {
-        let v: *mut RunHostCtx<'_> = self.0;
+        let vr = &mut *self.0;
         unsafe {
+            if vr.window.is_null() {
+                vr.window = alloc_typed::<CSiftMaintWindow>(1, true)?;
+                let w = &mut *vr.window;
+                w.horizon = vr.horizon;
+                w.cut = vr.cut;
+                w.backpressure = backpressure;
+                w.merge_all = vr.vmode == SIFT_F2_VACUUM_MERGE_ALL;
+            }
             pg_try(move || {
-                let vr = &mut *v;
-                if vr.window.is_null() {
-                    vr.window = pg_alloc(None, size_of::<CSiftMaintWindow>(), true).cast();
-                    let w = &mut *vr.window;
-                    w.horizon = vr.horizon;
-                    w.cut = vr.cut;
-                    w.backpressure = backpressure;
-                    w.merge_all = vr.vmode == SIFT_F2_VACUUM_MERGE_ALL;
-                }
                 let entries = mr_entries(&vr.mr);
                 let window = &mut *vr.window;
                 let ok = sift_maint_index_window(vr.rel, window, &entries[first..]);
@@ -727,7 +720,7 @@ pub(crate) unsafe fn run_fold_high_cd_host(
             pg_try(move || {
                 let er = &*e;
                 let mut fresh: CSiftPartitionEntry = FromZeros::new_zeroed();
-                sift_manifest_find_entry(rel, er.part_id, er.key_lo.as_ptr(), (&raw mut fresh).cast())
+                sift_manifest_find_entry(rel, er.part_id, Some(&er.key_lo), &mut fresh)
                     && sift_f2_vac_has_high_cd(rel, &fresh)
             })
         },

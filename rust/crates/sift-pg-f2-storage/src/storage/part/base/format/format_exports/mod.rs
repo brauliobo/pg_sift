@@ -5,7 +5,6 @@ pub use self::tail::{
     sift_part_open, sift_r3_part_in_memory, sift_r3_part_move_tail_guarded, sift_r3_part_open, sift_r3_part_open_desc,
 };
 use super::*;
-use crate::f2::storage::common::pg_mcxt_delete;
 use sift_pg_base::pg::frame::pg_result_out;
 pub fn sift_part_inline_sections(secs: &mut [CSecInput], extent_reserve_bytes: u64) {
     let mut room = (SIFT_PAGE_PAYLOAD as u64)
@@ -172,14 +171,11 @@ pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Re
             sift_r3_pf_preagg_cell_counts_try(hdr_ver, &mut secs, &mut nsec)?;
         }
         let mut req_compat = 0u64;
-        let mut compressed = ptr::null_mut();
-        sift_r3_pf_prepare_sections_try(
-            secs.as_mut_ptr(),
-            nsec,
+        let _compressed = crate::storage::part::sec_comp::sift_rs_part_prepare_sections(
+            sift_pg_base::guard::opt_slice_mut(secs.as_mut_ptr().cast(), nsec as usize),
             hdr_ver,
             &mut fmt21_flags,
             &mut req_compat,
-            &mut compressed,
         )?;
         let inline_stream = fits_header_page(&secs[..nsec as usize]);
         if !inline_stream {
@@ -203,9 +199,6 @@ pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Re
         let mut fixed = core::mem::size_of::<CPartHeaderData>() as u32
             + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
         if (fixed + inline_bytes) as u64 > (SIFT_PAGE_PAYLOAD as u64) {
-            if !compressed.is_null() {
-                pg_mcxt_delete(compressed);
-            }
             return Err(limit_err(
                 format!(
                     "sift: the inline sections and the section table of a part take {} bytes, a header page holds {}",
@@ -219,7 +212,7 @@ pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Re
         let mut npages = 0u64;
         let mut ninline = 0u32;
         let mut admitted = true;
-        let mut ext: *mut CExtent = ptr::null_mut();
+        let mut ext = Vec::new();
         let mut next: c_int = 0;
         let mut taken: c_int = 0;
         let mut pre_extended = false;
@@ -243,12 +236,9 @@ pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Re
             ninline = max_inl.min(if pin.inline_extent_cap >= 0 { pin.inline_extent_cap as u32 } else { u32::MAX });
             admitted = part_admit_impl(rel, &mut pin, npages, ninline)?;
             if !admitted {
-                if !compressed.is_null() {
-                    pg_mcxt_delete(compressed);
-                }
                 return Ok(CPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..FromZeros::new_zeroed() });
             }
-            ext = scope_alloc(((npages as usize) + 1) * core::mem::size_of::<CExtent>(), true)?.cast();
+            ext.resize(npages as usize + 1, CExtent::default());
         }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(ptr::null_mut());
         let write_res = (|| -> Result<(), SiftError> {
@@ -280,7 +270,7 @@ pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Re
                     pin.bulk_tail,
                     npages,
                     chunk,
-                    sift_pg_base::guard::opt_slice_mut(ext, npages as usize + 1),
+                    &mut ext,
                     &mut next,
                     &mut taken,
                     &mut pre_extended,
@@ -291,7 +281,7 @@ pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Re
                         rel,
                         pin.part_gen,
                         pin.part_id,
-                        sift_pg_base::guard::opt_slice(ext.add(ninline as usize), (next - ninline as i32) as usize),
+                        &ext[ninline as usize..next as usize],
                         None,
                         &mut extlist,
                     )?;
@@ -304,7 +294,7 @@ pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Re
                         &secs[..nsec as usize],
                         &mut dir[..nsec as usize],
                         stream_bytes,
-                        sift_pg_base::guard::opt_slice(ext, next as usize),
+                        &ext[..next as usize],
                         pre_extended,
                     )?;
                 }
@@ -320,7 +310,7 @@ pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Re
                     &secs[..nsec as usize],
                     &mut dir[..nsec as usize],
                     stream_bytes,
-                    sift_pg_base::guard::opt_slice(ext, ninline as usize),
+                    &ext[..ninline as usize],
                     next as u32,
                     extlist,
                     inline_bytes,
@@ -331,7 +321,7 @@ pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Re
         })();
         drop(_mcxt);
         if let Err(e) = write_res {
-            let written = sift_pg_base::guard::opt_slice(ext, next.max(0) as usize);
+            let written = &ext[..next as usize];
             sift_r3_pf_abandon_quiet(
                 rel,
                 pin.part_gen,
@@ -343,9 +333,6 @@ pub unsafe fn sift_r3_part_write(rel: &sift_abi::HostRel, input: &CPartIn) -> Re
                 taken > 0,
             );
             return Err(e);
-        }
-        if !compressed.is_null() {
-            pg_mcxt_delete(compressed);
         }
         if !admitted {
             return Ok(CPartDesc { header_blk: INVALID_BLOCK_NUMBER, ..FromZeros::new_zeroed() });

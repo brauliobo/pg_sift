@@ -35,13 +35,11 @@ pub fn sift_r3_part_read_nonnull_rows(
         return Ok(cap + 1);
     }
     if compressed {
-        let rec = alloc_bytes(None, gd.data_len as usize)?;
-        // SAFETY: the memory was just allocated and nothing else names it.
-        let bytes = unsafe { &mut *rec };
+        let mut bytes = alloc_bytes(None, gd.data_len as usize)?;
         bytes[..hdr.len()].copy_from_slice(&hdr);
         part.read_bytes(rel, base + u64::from(r.off), &mut bytes[r.off as usize..(r.off + r.len) as usize])?;
         let mut view = CGranuleView::new_zeroed();
-        (view.rec, view.len, view.hdr) = (rec.cast(), gd.data_len, rec.cast());
+        (view.rec, view.len, view.hdr) = (bytes.as_ptr().cast(), gd.data_len, bytes.as_ptr().cast());
         return granule_nonnull_rows_impl(&view, col, rows);
     }
     let mut bytes = vec![0u8; (vlen as usize).max(1)];
@@ -75,13 +73,13 @@ fn compact_vers<'a>(rel: &HostRel, sec: PartSection<'a>, total_rows: u64) -> Res
     if size < 16 {
         return Err(corrupt_err("The compact version section header is truncated.".to_string()));
     }
-    let mut stored = [0u8; 16];
-    sec.read_at(rel, 0, &mut stored)?;
+    let mut stored = CVersV2Hdr::default();
+    sec.read_at(rel, 0, crate::storage::abi::plain::Plain::as_bytes_mut(&mut stored))?;
     let mut h = CVersV2Hdr::default();
     // SAFETY: `stored` is a whole header and `h` takes one; the message is a constant string.
     unsafe {
         let wrong = crate::f2::storage::l0::vers_codec::sift_vers_v2_validate_hdr(
-            stored.as_ptr().cast(),
+            (&raw const stored).cast(),
             size,
             total_rows,
             (&raw mut h).cast(),

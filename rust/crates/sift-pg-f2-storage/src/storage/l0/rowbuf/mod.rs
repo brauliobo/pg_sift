@@ -15,9 +15,8 @@ pub use arrays::*;
 pub(crate) use buf::*;
 pub use buf_granule::*;
 pub use cluster_run::*;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 pub use sift_f2_l0::rows::ClusterGate;
-use sift_pg_base::guard::opt_slice;
 /// C-ABI mirror of `SiftGranuleKeyRange` (160 bytes).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -107,11 +106,13 @@ use crate::pg::externs::sift_r3_host_alloc_exact_cx;
 #[inline]
 pub unsafe fn sift_r3_rb_ctx_create_exact(
     name: &core::ffi::CStr,
-) -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
-    sift_pg_base::guard::host_out(core::ptr::null_mut(), |cx, err| unsafe {
+) -> Result<sift_pg_base::pg::PgMemCtx<'_>, sift_host::SiftError> {
+    let cx = sift_pg_base::guard::host_out(core::ptr::null_mut(), |cx, err| unsafe {
         let cur = crate::f2::storage::abi::base::sift_f2d_current_mcxt();
         sift_r3_host_alloc_exact_cx(cur, name.as_ptr(), cx, err)
-    })
+    })?;
+    unsafe { sift_pg_base::pg::PgMemCtx::from_owned(cx) }
+        .ok_or_else(|| sift_host::SiftError::invariant("missing row buffer context"))
 }
 #[inline]
 pub fn sift_r3_rb_row_cap() -> i64 {
@@ -126,7 +127,7 @@ pub fn sift_r3_rb_granule_rows() -> c_int {
     crate::c::limit_of(c"f2_granule_rows", 8192) as i32
 }
 #[inline]
-pub unsafe fn sift_r3_rb_num64_datum_try(v: i64, scale: u8) -> Result<(*const c_char, u32), sift_host::SiftError> {
+pub unsafe fn sift_r3_rb_num64_datum_try<'a>(v: i64, scale: u8) -> Result<&'a [u8], sift_host::SiftError> {
     unsafe {
         let d = (crate::host::bindings().agg.sift_r3_rs_num64_datum)(v, scale)?;
         let p = core::ptr::with_exposed_provenance::<u8>(d as usize);
@@ -139,7 +140,7 @@ pub unsafe fn sift_r3_rb_num64_datum_try(v: i64, scale: u8) -> Result<(*const c_
                 (hdr >> 2) & 0x3FFF_FFFF
             }
         };
-        Ok((p.cast(), len))
+        Ok(sift_pg_base::guard::opt_slice(p, len as usize))
     }
 }
 pub unsafe fn sift_r3_rb_chunk_put_tids_try(
@@ -149,28 +150,10 @@ pub unsafe fn sift_r3_rb_chunk_put_tids_try(
     o: &CChunkOpts,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        use crate::f2::storage::codec::core::sift_rs_cc_buf_free;
         use crate::f2::storage::codec::granule_tid::{CSiftChunkRef, sift_rs_chunk_put_tids};
-        let mut ptr = core::ptr::null_mut();
-        let mut len: usize = 0;
-        let mut cap: usize = 0;
         let mut cref = CSiftChunkRef::default();
-        sift_rs_chunk_put_tids(
-            tids,
-            tids.len() as i32,
-            o.tier,
-            o.alg,
-            o.framed,
-            o.framed_large,
-            &mut cref,
-            &mut ptr,
-            &mut len,
-            &mut cap,
-        )?;
+        let bytes = sift_rs_chunk_put_tids(tids, o.tier, o.alg, o.framed, o.framed_large, Some(&mut cref))?;
         *rf = CChunkRef { off: cref.off, len: cref.len, enc: cref.enc, flags: cref.flags, nnonnull: cref.nnonnull };
-        let res =
-            if len > 0 { string_info::append(core::ptr::from_mut(s).cast(), opt_slice(ptr, len)) } else { Ok(()) };
-        sift_rs_cc_buf_free(ptr, len, cap);
-        res
+        string_info::append(core::ptr::from_mut(s).cast(), &bytes)
     }
 }

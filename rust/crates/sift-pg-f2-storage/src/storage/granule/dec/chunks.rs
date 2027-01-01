@@ -5,13 +5,13 @@ use sift_pg_base::guard::opt_slice;
 pub(crate) fn chunk_close_impl(c: &mut CChunk) {
     unsafe {
         if (c.owned & SIFT_CHUNK_OWN_EXC) != 0 {
-            scope_free(c.exc.cast_mut());
+            scope_free(c.exc.cast_mut().cast());
         }
         if (c.owned & SIFT_CHUNK_OWN_VALID) != 0 {
-            scope_free(c.validity.cast_mut());
+            scope_free(c.validity.cast_mut().cast());
         }
         if (c.owned & SIFT_CHUNK_OWN_RAW) != 0 {
-            scope_free(chunk_raw(c).cast_mut());
+            scope_free(c._raw.cast::<u8>().cast());
         }
     }
     c.owned = 0;
@@ -163,7 +163,7 @@ pub(super) fn checked_non_elem_chunk_ref<'a>(
         if col < 0 || col + 1 >= i32::from(hdr.nchunks) {
             return Err(corrupt_err(oob_msg.to_owned()));
         }
-        let rf = &*view_hdr_chunks(v).add((col + 1) as usize);
+        let rf = &crate::storage::abi::GranuleViewRef::from_ref(v).chunk_refs()[(col + 1) as usize];
         if (rf.flags & SIFT_CHUNK_ELEMS) != 0 {
             return Err(corrupt_err(elem_msg.to_owned()));
         }
@@ -179,8 +179,7 @@ pub fn granule_nonnull_rows_impl(v: &CGranuleView, col: c_int, out: &mut [u16]) 
     )?;
     let hdr = unsafe { &*v.hdr };
     if (rf.flags & SIFT_CHUNK_COMPRESSED) == 0 {
-        let p = chunk_ptr_checked(v, col + 1)?;
-        let body = unsafe { opt_slice(p.cast::<u8>(), rf.len as usize) };
+        let body = chunk_checked(v, col + 1)?;
         return chunk_nonnull_rows_impl(rf, body, i32::from(hdr.nrows), out);
     }
     let mut c = chunk_zeroed();
@@ -196,19 +195,19 @@ pub fn granule_nonnull_rows_impl(v: &CGranuleView, col: c_int, out: &mut [u16]) 
     chunk_close_impl(&mut c);
     res
 }
-pub fn chunk_exc_mask_impl(c: &CChunk) -> Result<*const u64, SiftError> {
+pub fn chunk_exc_mask_impl(c: &CChunk) -> Result<&[u64], SiftError> {
     unsafe {
         let h = &*c.exc;
         if (h.flags & SIFT_EXC_MASKED) != 0 {
-            return Ok((h as *const CExcHeader).add(1).cast::<u64>());
+            return Ok(opt_slice(core::ptr::from_ref(h).add(1).cast(), SIFT_EXC_MASK_WORDS));
         }
-        let mask = scope_alloc_t::<u64>(SIFT_EXC_MASK_WORDS, true)?;
+        let mask = scope_alloc_t::<u64>(SIFT_EXC_MASK_WORDS, true)?.leak().as_mut_ptr().cast::<u64>();
         let entries = (h as *const CExcHeader).add(1).cast::<CVariantExcEntry>();
         for i in 0..h.n_entries as usize {
             let row = (*entries.add(i)).row_idx as usize;
             *mask.add(row >> 6) |= 1u64 << (row & 63);
         }
-        Ok(mask.cast_const())
+        Ok(sift_pg_base::guard::opt_slice(mask, SIFT_EXC_MASK_WORDS))
     }
 }
 pub(super) fn unsupported_enc(enc: u16) -> SiftError {
@@ -223,18 +222,37 @@ pub(super) fn values_hold(c: &CChunk, k0: i64, k1: i64) -> Result<c_int, SiftErr
     }
     Ok((k1 - k0) as i32)
 }
-pub(crate) fn cc_blob_open_impl(
-    raw: &[u8],
+pub(crate) struct ChunkDecoder<'a> {
+    handle: &'a mut sift_abi::handles::SiftCc,
+}
+impl Drop for ChunkDecoder<'_> {
+    fn drop(&mut self) {
+        unsafe { (crate::host::bindings().runtime.sift_cc_close)(self.handle) }
+    }
+}
+impl<'a> ChunkDecoder<'a> {
+    pub(crate) fn handle(&self) -> &sift_abi::handles::SiftCc {
+        self.handle
+    }
+    pub(crate) fn keep(self) -> &'a mut sift_abi::handles::SiftCc {
+        let mut held = core::mem::ManuallyDrop::new(self);
+        unsafe { &mut *core::ptr::from_mut(&mut *held.handle) }
+    }
+}
+pub(crate) fn cc_blob_open_impl<'a>(
+    raw: &'a [u8],
     nvals: u32,
     whole: Option<&mut u32>,
-) -> Result<*mut sift_abi::handles::SiftCc, SiftError> {
+) -> Result<ChunkDecoder<'a>, SiftError> {
     let len = blob_len(raw, "a codec blob")?;
     if let Some(w) = whole {
         *w = 8 + maxalign(len as usize) as u32;
     }
-    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+    let handle = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
         sift_r3_cc_open_rows_try(raw[8..].as_ptr(), len as usize, nvals, output, eb)
-    })
+    })?;
+    let handle = unsafe { handle.as_mut() }.ok_or_else(|| SiftError::invariant("missing column decoder"))?;
+    Ok(ChunkDecoder { handle })
 }
 pub(crate) fn cc_blob_open_stack(slice: &[u8], nvals: u32) -> Result<sift_codec::CcChunk<'_>, SiftError> {
     open_rows(slice, nvals, &crate::c::CAbiHost)
@@ -251,7 +269,7 @@ pub(super) fn fixed_lanes(body: &[u8], nvals: u32) -> Result<[sift_codec::CcChun
     let second = 8 + maxalign(blob_len(body, "a coded chunk")? as usize);
     Ok([cc_blob_open_stack(body, nvals)?, cc_blob_open_stack(&body[second..], nvals)?])
 }
-fn chunk_cc_open_stack<'a>(c: &'a CChunk) -> Result<Option<sift_codec::CcChunk<'a>>, SiftError> {
+fn chunk_encoded_body(c: &CChunk) -> Result<Option<&[u8]>, SiftError> {
     if chunk_framed(c) {
         return Ok(None);
     }
@@ -263,22 +281,13 @@ fn chunk_cc_open_stack<'a>(c: &'a CChunk) -> Result<Option<sift_codec::CcChunk<'
     };
     body_holds(c, skip as u64)?;
     let body = unsafe { opt_slice(c.body.cast(), c.body_len as usize) };
-    let cc = cc_blob_open_stack(&body[skip as usize..], c.nnonnull as u32)?;
-    Ok(Some(cc))
+    Ok(Some(&body[skip as usize..]))
 }
-pub(crate) fn chunk_cc_open_impl(c: &CChunk) -> Result<*mut sift_abi::handles::SiftCc, SiftError> {
-    if chunk_framed(c) {
-        return Ok(ptr::null_mut());
-    }
-    let skip: u32 = match c.enc {
-        SIFT_CENC_INT_FOR | SIFT_CENC_INT_DELTA | SIFT_CENC_RLE => 0,
-        SIFT_CENC_NUM64 => 8,
-        SIFT_CENC_LIST_LEN => 8 + maxalign((((c.nrows + 63) / 64 + 1) as usize) * 4) as u32,
-        _ => return Ok(ptr::null_mut()),
-    };
-    body_holds(c, skip as u64)?;
-    let raw = unsafe { opt_slice(c.body.cast::<u8>().add(skip as usize), (c.body_len - skip) as usize) };
-    cc_blob_open_impl(raw, c.nnonnull as u32, None)
+fn chunk_cc_open_stack(c: &CChunk) -> Result<Option<sift_codec::CcChunk<'_>>, SiftError> {
+    chunk_encoded_body(c)?.map(|raw| cc_blob_open_stack(raw, c.nnonnull as u32)).transpose()
+}
+pub(crate) fn chunk_cc_open_impl(c: &CChunk) -> Result<Option<ChunkDecoder<'_>>, SiftError> {
+    chunk_encoded_body(c)?.map(|raw| cc_blob_open_impl(raw, c.nnonnull as u32, None)).transpose()
 }
 pub fn chunk_ints_impl(c: &CChunk, k0: c_int, k1: c_int, out: &mut [i64]) -> Result<(), SiftError> {
     unsafe {
@@ -429,10 +438,10 @@ pub(super) fn block_strs(
     raw: &[u8],
     n: u32,
     ddict: Option<&sift_abi::handles::ZstdDDict>,
-) -> Result<(*mut u32, *mut c_char, u32), SiftError> {
+) -> Result<(crate::storage::granule::DecodedStrings, u32), SiftError> {
     let len = blob_len(raw, "a list of strings")?;
-    let (off, bytes) = unsafe { sift_r3_cc_decode_strs_dict_try(&raw[8..8 + len as usize], i64::from(n), ddict) }?;
-    Ok((off, bytes, 8 + maxalign(len as usize) as u32))
+    let strings = crate::storage::granule::DecodedStrings::decode(&raw[8..8 + len as usize], n, ddict)?;
+    Ok((strings, 8 + maxalign(len as usize) as u32))
 }
 /// Fills `d` with the dictionary of the chunk and returns the codes of its rows.
 pub fn chunk_dict_impl<'a>(c: &'a CChunk, d: &mut CGranuleDict) -> Result<&'a [u8], SiftError> {
@@ -450,8 +459,14 @@ pub fn chunk_dict_impl<'a>(c: &'a CChunk, d: &mut CGranuleDict) -> Result<&'a [u
         if nd > SIFT_DICT_GRANULE_MAX {
             return Err(corrupt_err(format!("sift: a dictionary of {nd} strings in a granule")));
         }
-        let (off, bytes, whole) = block_strs(&body[8..], nd, None)?;
-        *d = CGranuleDict { n: nd, off: off.cast_const(), bytes: bytes.cast_const(), part: false, gcx_gen: 0 };
+        let (strings, whole) = block_strs(&body[8..], nd, None)?;
+        *d = CGranuleDict {
+            n: nd,
+            off: strings.offsets.leak().as_ptr(),
+            bytes: strings.bytes.leak().as_ptr().cast(),
+            part: false,
+            gcx_gen: 0,
+        };
         Ok(&body[8 + whole as usize..])
     }
 }

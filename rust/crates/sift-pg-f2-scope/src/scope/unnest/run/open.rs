@@ -18,6 +18,7 @@ use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_F64, SVEC_I64};
 use sift_abi::{HostRel, SiftStatus};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 
@@ -119,7 +120,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 let names = if s == 0 {
                     x.elem_names.cast()
                 } else if !x.stream_names.is_null() {
-                    sift_r3_pg_list_nth(x.stream_names.cast::<sift_abi::PgList>().as_ref(), (s - 1) as c_int)
+                    sift_r3_pg_list_nth(x.stream_names.cast::<sift_abi::PgList>().as_ref(), (s - 1) as c_int).as_ptr()
                 } else {
                     ptr::null_mut()
                 };
@@ -161,12 +162,12 @@ pub(crate) unsafe fn unnest_open_run_inner(
             for s in 0..(u.nst as usize) {
                 let arr_expr = if s == 0 {
                     if !x.elem_array.is_null() {
-                        sift_r3_pg_list_nth(x.elem_array.cast::<sift_abi::PgList>().as_ref(), 0)
+                        sift_r3_pg_list_nth(x.elem_array.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr()
                     } else {
                         ptr::null_mut()
                     }
                 } else if !x.stream_arrays.is_null() {
-                    sift_r3_pg_list_nth(x.stream_arrays.cast::<sift_abi::PgList>().as_ref(), (s - 1) as c_int)
+                    sift_r3_pg_list_nth(x.stream_arrays.cast::<sift_abi::PgList>().as_ref(), (s - 1) as c_int).as_ptr()
                 } else {
                     ptr::null_mut()
                 };
@@ -227,9 +228,9 @@ pub(crate) unsafe fn unnest_open_run_inner(
                 for c in 0..(x.test[k].ncmps.max(0) as usize) {
                     u.outer_att[k * UN_XCMPS + c] = u_pg_heap_attno(u.host.cast(), u.table, x.test[k].cmp[c].outer);
                 }
-                let second = sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 1);
+                let second = sift_r3_pg_list_nth(tq.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
                 if !second.is_null() && sift_r3_pg_list_len(second.cast::<sift_abi::PgList>().as_ref()) > 0 {
-                    let expr = sift_r3_pg_list_nth(second.cast::<sift_abi::PgList>().as_ref(), 0);
+                    let expr = sift_r3_pg_list_nth(second.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
                     u_pg_prep_in_estate(
                         u.estate.cast(),
                         1,

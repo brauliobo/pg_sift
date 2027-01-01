@@ -56,7 +56,7 @@ pub(crate) unsafe fn cd_granule_digest(
     let (bloom, inputs) = selection.map_or((stored.att_bloom, stored.inputs), |(b, i)| (b, ptr::from_ref(i)));
     unsafe {
         sift_pg_base::pg::pg_try_call(|| {
-            sift_preagg_cd_granule_digest(o.patch_ptr(), bloom, inputs, stored.binding.store.cast())
+            sift_preagg_cd_granule_digest(o.record().patch.cast(), bloom, inputs, stored.binding.store.cast())
         })
     }
 }
@@ -136,8 +136,8 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
                         let _ = read_dv_mask64(bg.as_ref(), None, &mut prior)?;
                     }
                 }
-                if o.has_dead() {
-                    let _ = read_dv_mask64(&*o.dead(), o.snap().as_ref(), &mut dead)?;
+                if let Some(dv) = o.dead() {
+                    let _ = read_dv_mask64(dv, o.snap(), &mut dead)?;
                 }
                 return Ok(dead[..nwords] != prior[..nwords]);
             }
@@ -173,12 +173,12 @@ pub(crate) unsafe fn stored_granule_why_inner(
 ) -> Result<(Option<NonNull<SiftDerivedRecord>>, u32), SiftError> {
     unsafe {
         let mut mask = [0u64; SIFT_DV_MASK_WORDS];
-        let dead = if o.has_dead() { u32::from(read_dv_mask64(&*o.dead(), o.snap().as_ref(), &mut mask)?) } else { 0 };
-        if sift_preagg_has_pending_row(o.as_ptr().cast()) {
+        let dead = if let Some(dv) = o.dead() { u32::from(read_dv_mask64(dv, o.snap(), &mut mask)?) } else { 0 };
+        if sift_preagg_has_pending_row(core::ptr::from_ref(o.record()).cast()) {
             return Ok((None, SIFT_PREAGG_FB_PENDING_DELETE));
         }
         let patch_touches_stored = (o.patch_attnum_bloom() & stored.att_bloom) != 0;
-        if !o.px().is_null() && patch_touches_stored {
+        if !o.record().px.is_null() && patch_touches_stored {
             return Ok((None, SIFT_PREAGG_FB_COL_DELTA_PENDING_DELETE));
         }
         if !stored_ensure_ledger_inner(stored)? {
@@ -236,7 +236,8 @@ pub(crate) unsafe fn stored_granule_why_inner(
         }
         if dead != 0
             && (rr.link.src_dv_gen != desc.dv_gen
-                || sift_vis_part_class(&*o.desc_ptr(), false, sift_vis_snap_xmin(o.snap())) > SIFT_VIS_PART_SETTLED_DV)
+                || sift_vis_part_class(&*o.record().desc.cast(), false, sift_vis_snap_xmin(o.record().snap))
+                    > SIFT_VIS_PART_SETTLED_DV)
         {
             return Ok((None, SIFT_PREAGG_FB_DV_UNSETTLED));
         }
@@ -267,10 +268,10 @@ pub unsafe extern "C" fn sift_preagg_record_open(
         run_pg_res(ptr::null_mut(), || {
             Ok(open_section(
                 sift_pg_base::pg::held(rel),
-                part.cast(),
+                &*part.cast(),
                 sift_preagg_record_section(stored.as_ref(), record.as_ref(), o),
             )?
-            .cast())
+            .map_or(ptr::null_mut(), |p| ptr::from_mut(p).cast()))
         })
     }
 }
@@ -289,7 +290,7 @@ pub unsafe extern "C" fn sift_preagg_elem_granule(
                 live_enabled: sr.live
                     && elem_gran_live_ok(sr, &offer)
                     && !pg_env().serializable
-                    && pg_snapshot_is_mvcc(offer.snap().as_ref()),
+                    && pg_snapshot_is_mvcc(offer.snap()),
                 has_prior_cd: false,
                 cd_matches: false,
                 prior_cd_ready: false,
@@ -372,7 +373,7 @@ pub(crate) unsafe fn live_parts_inner(
         let host_s = super::abi::CSiftAggProjHost::for_base(
             (!is_table).then_some(heap),
             base,
-            snap.as_ref(),
+            snap,
             Some(store),
             stored.att_bloom,
             Some(filter),
@@ -397,7 +398,8 @@ pub(crate) unsafe fn live_parts_inner(
             // (base == heap, rd_index == NULL); only a sift_col index needs
             // delete-tracking readiness on its heap.
             let del_heard = vis == SPV_LIVE_DV
-                && (is_table || pp_f2_deletes_heard(base.as_ptr().cast(), heap.as_ptr().cast(), snap.cast())?);
+                && (is_table
+                    || pp_f2_deletes_heard(base.as_ptr().cast(), heap.as_ptr().cast(), filter.record().snap.cast())?);
             let meets_pend =
                 !stored.live && sift_proj_part_meets_pend(&*d.cast(), (!px.is_null()).then(|| &*px.cast()));
             let tail_ref = plan_view.tail(seg);

@@ -7,7 +7,6 @@ use crate::f2::storage::abi::granule::GRANULE_FRAME_ROWS;
 use crate::f2::storage::abi::granule_gp::{
     CCfiltPred, FILTER_NONE, FILTER_RANGE, SIFT_CENC_INT_CONST, SIFT_CENC_INT_DELTA, SIFT_CENC_INT_FOR,
     SIFT_CENC_NUM64, SIFT_CENC_RLE, SIFT_CFILT_BITS, SIFT_CFILT_UNSUPPORTED, SIFT_COLS_INT, chunk_zeroed,
-    view_hdr_chunks,
 };
 use crate::f2::storage::granule::dec::chunks::cc_blob_open_stack;
 use crate::f2::storage::granule::dec::{chunk_close_impl, chunk_framed, chunk_open_impl};
@@ -168,7 +167,9 @@ pub(super) unsafe fn subgran_prune_rows(
             return Ok(true);
         }
 
-        let part_gen = crate::storage::part::base::api::open_part(ptr::from_ref(part))?.part_gen();
+        let part_gen = sift_pg_col::host::types::OpenPart::borrow(ptr::from_ref(part))
+            .map(crate::storage::abi::PartViewRef::from)?
+            .part_gen();
         let mut use_key =
             !pv.preds.is_empty() && part_gen >= pr.keys.trusted_gen && pr.plan.state == SIFT_KEY_PLAN_RANGES;
         if use_key {
@@ -368,7 +369,7 @@ pub(super) unsafe fn eval_two_range_cfilt(
         if col < 0 || col + 1 >= i32::from(hdr.nchunks) {
             return Ok(None);
         }
-        let rf_flags = (*view_hdr_chunks(vr).add((col + 1) as usize)).flags;
+        let rf_flags = crate::storage::abi::GranuleViewRef::from_ref(vr).chunk_refs()[(col + 1) as usize].flags;
         if (rf_flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS | SIFT_CHUNK_ELEMS)) != 0 {
             return Ok(None);
         }

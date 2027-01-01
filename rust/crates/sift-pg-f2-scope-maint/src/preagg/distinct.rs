@@ -1,4 +1,4 @@
-use crate::host::{host_alloc_bytes, host_free_ptr};
+use crate::host::host_free_ptr;
 use crate::shared::{SiftPartBuf, SiftPreaggDistRef, SiftSpan};
 use core::mem::size_of;
 use core::ptr;
@@ -8,6 +8,8 @@ use sift_f2_preagg::wire::{
     SIFT_PDIST_I64_COUNTED, SIFT_PDIST_I64_DELTA, SIFT_PDIST_I64_DELTA_C, SIFT_PDIST_I64_FIXED, SIFT_PDIST_I64_LIST,
     SIFT_PDIST_INLINE_I64, SIFT_PDIST_INLINE_U32, SIFT_PDIST_MODE_MASK, SIFT_PDIST_U32_LIST, unzigzag,
 };
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
 pub const SIFT_PDIST_MULT_SAT: u32 = u32::MAX;
 pub use sift_pg_f2_storage::host::SiftDictEnc;
 const _: () = assert!(size_of::<SiftDictEnc>() == 40);
@@ -116,7 +118,7 @@ pub(crate) fn dist_grow(a: &mut SiftPreaggDistinct) {
         let cap: u16 = if a.cap == 0 { 4 } else { a.cap * 2 };
         let extra = if a.packed { 2 * size_of::<u16>() } else { 0 };
         let bytes = usize::from(cap) * (size_of::<i64>() + size_of::<u32>() + extra);
-        let vals = host_alloc_bytes(bytes, false).cast::<i64>();
+        let vals = callback_result(alloc_typed::<u8>(bytes, false)).cast::<i64>();
         if a.n > 0 && !a.vals.is_null() {
             let n = usize::from(a.n);
             sift_pg_base::guard::copy_opt(a.vals, vals, n);

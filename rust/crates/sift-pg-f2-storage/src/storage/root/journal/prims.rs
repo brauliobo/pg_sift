@@ -107,7 +107,7 @@ pub(super) fn lock_journal_page(index: &HostRel, blk: u32, lock: Lock) -> Result
     let buf = PgBuf::read(index, blk, lock)?;
     let page = buf.page();
     // SAFETY: the relation is open and the page locked.
-    unsafe { sift_f2_pg_page_expect_try(index, page.as_ptr(), blk, SiftPageType::KeyJrnl as u16, 1, 0) }?;
+    sift_f2_pg_page_expect_try(index, page, blk, SiftPageType::KeyJrnl as u16, 1, 0)?;
     let (pv, h) = (PageReader::open(page)?, page.journal());
     let ver = h.version & SIFT_KJ_VER_MASK;
     if h.magic != SIFT_KJ_MAGIC || (ver != SIFT_KJ_VERSION_LEGACY && ver != SIFT_KJ_VERSION_V2) || !pv.sum_ok() {

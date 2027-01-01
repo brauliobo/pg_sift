@@ -156,10 +156,10 @@ impl<'a> Compared<'a> {
             )?;
             let shares_dicts = bms_iter(spec.dict_leaves.cast()).any(|leaf| !bms_is_member(leaf, local));
             let deletes = if desc.dv_blk != INVALID_BLOCK_NUMBER && !diff.unsettled {
-                Deletes::from_ptr(
+                Some(Deletes::from_ref(
                     crate::host::sift_dv_read(&*base.rel, &*core::ptr::from_ref(desc).cast(), source.part_id, &rows)
-                        .cast_const(),
-                )
+                        .leak(),
+                ))
             } else {
                 None
             };
@@ -195,14 +195,14 @@ impl<'a> Compared<'a> {
         }
         let payload = self.payload(first)?.part;
         // SAFETY: as above, and both parts are open.
-        let raw = guard(|| unsafe {
+        let raw: *const sift_pg_f2_storage::storage::l0::delvec::CDv = guard(|| unsafe {
             let base = (*diff.part).hdr();
             sift_preagg_packed_dv(index, first, payload, base.ngranules, base.nrows, granules.as_ptr())
         })?
         .cast_const()
         .cast();
         // SAFETY: `sift_preagg_packed_dv` allocates in the current context, which outlives `'a`.
-        Ok(unsafe { Deletes::from_ptr(raw) })
+        Ok(unsafe { raw.as_ref().map(|dv| Deletes::from_ref(dv)) })
     }
 
     fn payload(&mut self, record: &SiftDerivedRecord) -> Result<&mut DeletePayload<'a>, SiftError> {
@@ -255,14 +255,14 @@ impl<'a> Compared<'a> {
             return Err(SiftError::invariant("a derived record is about granules that its source does not have"));
         };
         // SAFETY: the index and the payload are open.
-        let raw = guard(|| unsafe {
+        let raw: *const sift_pg_f2_storage::storage::l0::delvec::CDv = guard(|| unsafe {
             let part = (*payload.part).hdr();
             sift_preagg_packed_dv(index, record, payload.part, part.ngranules, part.nrows, granules.as_ptr())
         })?
         .cast_const()
         .cast();
         // SAFETY: `sift_preagg_packed_dv` allocates in the current context, which outlives `'a`.
-        let deletes = unsafe { Deletes::from_ptr(raw) };
+        let deletes = unsafe { raw.as_ref().map(|dv| Deletes::from_ref(dv)) };
         payload.deletes = Some(deletes);
         Ok(deletes)
     }

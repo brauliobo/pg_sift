@@ -120,8 +120,8 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
             return Ok(false);
         }
         let schema = crate::f2::storage::root::stor::compact_prune::schema_of(rel)?;
-        let pgc = stor_mcxt_alloc_zero(cx, size_of::<UniqFilterPgCtx>())?.cast::<UniqFilterPgCtx>();
-        let fm = stor_mcxt_alloc_zero(cx, (nkeys as usize) * 128)?;
+        let pgc = stor_mcxt_alloc_zero(cx, size_of::<UniqFilterPgCtx>())?.into_raw().cast::<UniqFilterPgCtx>();
+        let fm = stor_mcxt_alloc_zero(cx, (nkeys as usize) * 128)?.into_raw().cast::<core::ffi::c_void>();
         (*pgc).fmgr_buf = fm;
         *info = sift_pg_base::zero::FromZeros::new_zeroed();
         info.nkey_cols = nkeys;
@@ -147,8 +147,11 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
             let mut fr = ColumnProjection {
                 count: k as i32,
                 oid: typid,
-                index: cx.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr).cast(),
-                ..ColumnProjection::new(6, 6, fm)
+                index: sift_pg_base::pg::mem::context_ptr(cx).cast(),
+                kind: 6,
+                mode: 6,
+                relation: fm.cast(),
+                ..Default::default()
             };
             fr.project_result()?;
             if fr.result_code == 0 {
@@ -189,10 +192,13 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_hash_try(
             detail: k,
             oid: pgc.typid[idx],
             block: pgc.collation[idx],
-            index: crate::host::input_ptr(pgc.def[idx]),
-            predicate: crate::host::input_ptr(vals.as_ptr()),
-            context: scratch.map_or(core::ptr::null_mut(), sift_abi::HostMemCtx::as_ptr).cast(),
-            ..ColumnProjection::new(6, 7, pgc.fmgr_buf)
+            index: (pgc.def[idx]).cast_mut().cast(),
+            predicate: vals.as_ptr().cast_mut().cast(),
+            context: sift_pg_base::pg::mem::context_ptr(scratch).cast(),
+            kind: 6,
+            mode: 7,
+            relation: pgc.fmgr_buf.cast(),
+            ..Default::default()
         };
         r.project_result()?;
         Ok(r.value)

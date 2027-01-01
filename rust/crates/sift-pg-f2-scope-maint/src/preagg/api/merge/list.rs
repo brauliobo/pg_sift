@@ -12,8 +12,7 @@ use crate::f2::preagg::pdl::derived_run::sift_derived_predicate_begin;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 use crate::host::{
     sift_derived_list_abort, sift_derived_list_begin_on_view, sift_derived_list_copy_granule_remap,
-    sift_derived_list_finish, sift_derived_list_matches_plan, sift_derived_list_set_deps_out, sift_part_section,
-    sift_part_view_section,
+    sift_derived_list_finish, sift_derived_list_matches_plan, sift_derived_list_set_deps_out, sift_part_view_section,
 };
 use crate::preagg::api::abi::{CPreaggIndexSpec, CPreaggPartInput};
 use crate::preagg::api::build_read::{ReadColumns, sift_preagg_add_granule};
@@ -22,7 +21,7 @@ use crate::preagg::lookup::deps::SiftDerivedListPart;
 use crate::preagg::lookup::read_api::{sift_derived_list_matches_view, sift_derived_list_open};
 use crate::preagg::part::derived_list_link_flags;
 use crate::preagg::payload::{Payload, PayloadSection, open_payload};
-use crate::shared::{CPreaggPart, CSecInput, CSiftCompactLineageGran, LookupView, SiftDerivedListBuild};
+use crate::shared::{CPreaggPart, CSecInput, CSiftCompactLineageGran, SiftDerivedListBuild};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
@@ -30,6 +29,7 @@ use sift_f2_preagg::merge_runs_exec::LookupState;
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::mcxt::PgMemCtx;
 use sift_pg_base::pg::{McxtOps, McxtRef, guard};
 use sift_pg_col::host::types::CSiftPart;
@@ -159,7 +159,7 @@ impl<'j, 'a> ListMerge<'j, 'a> {
         // SAFETY: the record is one of the index, and the view is that of the refresh.
         let (part, list) = unsafe {
             let part = open_payload(index, &record.part)?;
-            let view = LookupView::raw(build.lookup_view);
+            let view = build.lookup_view.map(|v| v.handle).as_ptr();
             let list = guard(|| {
                 sift_derived_list_open(index.as_ptr(), part)
                     .as_ref()
@@ -244,12 +244,10 @@ impl<'j, 'a> ListMerge<'j, 'a> {
         unsafe {
             let sections = self.sections(cx)?;
             let list = guard(|| {
-                let (source, view) = (ptr::from_ref(&spec.lookup).cast(), LookupView::raw(build.lookup_view));
+                let (source, view) = (&spec.lookup, build.lookup_view);
                 sift_derived_list_begin_on_view(source, &spec.plan, ngranules, view, true, false, build.budget)
             })?;
-            if list.is_null() {
-                return Ok(None);
-            }
+            let list = ptr::from_mut(list);
             if !self.add_granules(cx, list, &inputs, sections, build)? {
                 guard(|| sift_derived_list_abort(list.as_mut()))?;
                 return Ok(None);
@@ -282,8 +280,9 @@ impl<'j, 'a> ListMerge<'j, 'a> {
             let (index, part) = (self.job.cubes.index.as_ptr(), stored.part);
             // SAFETY: the caller upholds the same contract.
             *section = guard(|| unsafe {
-                let entry = sift_part_section(part, SiftSectionTag::SecDerivedList as u16);
-                let list = sift_part_view_section(&*index, part, entry).cast::<c_char>();
+                let list = sift_part_view_section(&*index, &*part, SiftSectionTag::SecDerivedList as u16)
+                    .as_ptr()
+                    .cast::<c_char>();
                 list.add((*stored.cubes()).sec_base as usize)
             })?;
         }
@@ -311,9 +310,20 @@ impl<'j, 'a> ListMerge<'j, 'a> {
                 let added = match (place, &mut reader) {
                     (Some(place), _) => guard(|| {
                         let (stored, section) = (self.stored[place.stored].list, sections[place.stored]);
-                        let (maps, desc) = (inputs.maps_of(place.stored).as_ptr(), ptr::from_ref(desc).cast());
-                        let routes = place.recompute_routes;
-                        sift_derived_list_copy_granule_remap(list, stored, section, place.slot, g, desc, maps, routes)
+                        let maps = inputs.maps_of(place.stored);
+                        let code = |leaf: usize, key: usize| (!maps[leaf].is_null()).then(|| *maps[leaf].add(key));
+                        let len = (*self.stored[place.stored].cubes()).sec_len as usize;
+                        let bytes = sift_pg_base::guard::opt_slice(section.cast(), len);
+                        sift_derived_list_copy_granule_remap(
+                            &mut *list,
+                            stored,
+                            bytes,
+                            place.slot,
+                            g,
+                            &*ptr::from_ref(desc).cast(),
+                            code,
+                            place.recompute_routes,
+                        )
                     })?,
                     (None, Some(reader)) => reader.add(list, g, desc, inputs, build)?,
                     (None, None) => false,

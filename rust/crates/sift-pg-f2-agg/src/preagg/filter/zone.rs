@@ -182,7 +182,7 @@ pub(crate) unsafe fn sift_agg_preagg_residual_empty(
             return Ok(true);
         }
         let Some(f) = pa.fc.cast::<SiftPreaggFcols>().as_ref() else { return Ok(false) };
-        if o.part().is_null() || o.gd().is_none() || !crate::abi_readers::residual_has_zones_sec(o) {
+        if o.record().part.is_null() || o.gd().is_none() || !crate::abi_readers::residual_has_zones_sec(o) {
             return Ok(false);
         }
         while mask != 0 {

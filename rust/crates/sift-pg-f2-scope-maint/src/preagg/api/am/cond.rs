@@ -7,7 +7,9 @@ use core::ops::Range;
 use sift_abi::handles::SiftPart;
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
+use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::guard;
+use sift_pg_base::pg::mem::alloc_typed;
 pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
     spec: Option<&crate::preagg::api::abi::CPreaggIndexSpec>,
     input: *const c_void,
@@ -60,12 +62,12 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
             if by_granule { ng } else { 1 },
         );
         let ncols = cspec.plan.ncols;
-        let want = host_alloc_bytes(ncols.max(1) as usize, true).cast::<bool>();
+        let want = alloc_typed::<bool>(ncols.max(1) as usize, true)?;
         for lf in sift_pg_base::pg::ast::bms_iter(cspec.input_leaves.cast()) {
             *want.add(lf as usize) = true;
         }
         let phys_want = sift_preagg_physical_columns(input, want);
-        let cols = host_alloc_bytes((ncols.max(1) as usize) * size_of::<SiftColIn>(), true).cast::<SiftColIn>();
+        let cols = alloc_typed::<SiftColIn>(ncols.max(1) as usize, true)?;
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
         let gran_cx = sift_mem_allocset_create(outer.cast(), c"sift preagg cond build".as_ptr());
         for slot in 0..ng {
@@ -247,12 +249,12 @@ pub unsafe extern "C" fn sift_preagg_cond_open(
         cp_ref.hdr = hdr;
         let raw_u8 = raw.cast::<u8>();
         if hdr.nstreams > 0 {
-            let st = host_alloc_bytes(s_bytes, false).cast::<SiftPreaggCondStreamDesc>();
+            let st = callback_result(alloc_typed::<u8>(s_bytes, false)).cast::<SiftPreaggCondStreamDesc>();
             sift_pg_base::guard::copy_opt(raw_u8.add(size_of::<SiftPreaggCondSecHdr>()), st.cast(), s_bytes);
             cp_ref.streams = st;
         }
         if hdr.nentries > 0 {
-            let en = host_alloc_bytes(e_bytes, false).cast::<SiftPreaggCondEntry>();
+            let en = callback_result(alloc_typed::<u8>(e_bytes, false)).cast::<SiftPreaggCondEntry>();
             sift_pg_base::guard::copy_opt(raw_u8.add(size_of::<SiftPreaggCondSecHdr>() + s_bytes), en.cast(), e_bytes);
             cp_ref.entries = en;
         }

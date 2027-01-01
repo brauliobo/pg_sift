@@ -1,12 +1,14 @@
 use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
-use crate::f2::storage::common::{collect_c_blobs, host_palloc, host_palloc_copy, host_pfree, host_repalloc};
-use core::ffi::{c_char, c_void};
+use crate::host::HostBytes;
+use crate::storage::common::host_pfree;
+use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_f2_wire::daymask::{
     Daymask, DaymaskBuilder, SIFT_DAYMASK_FLAG_USEC, SiftDaymaskGran, SiftDaymaskHdr, concat_daymasks,
 };
-use sift_f2_wire::tags::SiftSectionTag;
-use sift_pg_base::guard::ErrorText;
+use sift_pg_base::pg::PgBox;
+use sift_pg_base::pg::mem::{alloc_typed, grow_typed};
+
 /// C-ABI mirror of `SiftDayColIn` in `src/col/granule/granule.h` (prefix fields
 /// needed for daymask extraction).
 #[repr(C)]
@@ -32,7 +34,7 @@ pub struct SiftDaymaskC {
     pub is_usec: bool,
 }
 sift_pg_base::from_zeros!(SiftDaymaskC);
-pub use sift_pg_col::host::types::{SiftDaymaskBuilder, SiftSecInputC};
+pub use sift_pg_col::host::types::SiftDaymaskBuilder;
 fn daymask_err_cstr(msg: &str) -> &'static core::ffi::CStr {
     match msg {
         "the time daymask section is shorter than its header" => c"the time daymask section is shorter than its header",
@@ -68,41 +70,18 @@ fn reserve_payload(b: &mut SiftDaymaskBuilder, extra: u64) -> bool {
     }
     let base = if b.pcap != 0 { b.pcap * 2 } else { 256 };
     let ncap = need.max(base).next_power_of_two().min(PG_MAX_ALLOC_SIZE as u64);
-    let next = unsafe {
-        if b.payload.is_null() {
-            host_palloc(ncap as usize, false)
-        } else {
-            host_repalloc(b.payload.cast(), ncap as usize)
-        }
-    };
-    if next.is_null() {
-        return false;
-    }
+    let Ok(next) = (unsafe { grow_typed(b.payload, ncap as usize) }) else { return false };
     b.payload = next;
     b.pcap = ncap;
     true
 }
 pub unsafe extern "C" fn sift_daymask_begin(col: u16, is_usec: bool) -> *mut SiftDaymaskBuilder {
-    let b = host_palloc(core::mem::size_of::<SiftDaymaskBuilder>(), true).cast::<SiftDaymaskBuilder>();
-    if b.is_null() {
-        return ptr::null_mut();
-    }
+    let Ok(b) = alloc_typed::<SiftDaymaskBuilder>(1, true) else { return ptr::null_mut() };
     unsafe {
         (*b).col = col;
         (*b).is_usec = is_usec;
     }
     b
-}
-pub(crate) unsafe fn sift_daymask_free(b: *mut SiftDaymaskBuilder) {
-    if b.is_null() {
-        return;
-    }
-    unsafe {
-        let br = &mut *b;
-        host_pfree(br.grans);
-        host_pfree(br.payload);
-        host_pfree(b);
-    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_daymask_add_granule(b: *mut SiftDaymaskBuilder, col: *const SiftDayColIn, nrows: i32) {
@@ -113,13 +92,7 @@ pub unsafe extern "C" fn sift_daymask_add_granule(b: *mut SiftDaymaskBuilder, co
         let br = &mut *b;
         if br.ng == br.gcap {
             let ncap = if br.gcap != 0 { br.gcap * 2 } else { 64 };
-            let bytes = (ncap as usize) * core::mem::size_of::<SiftDaymaskGran>();
-            let next =
-                (if br.grans.is_null() { host_palloc(bytes, false) } else { host_repalloc(br.grans.cast(), bytes) })
-                    .cast::<SiftDaymaskGran>();
-            if next.is_null() {
-                return;
-            }
+            let Ok(next) = grow_typed(br.grans, ncap as usize) else { return };
             br.grans = next;
             br.gcap = ncap;
         }
@@ -169,147 +142,48 @@ pub unsafe extern "C" fn sift_daymask_add_granule(b: *mut SiftDaymaskBuilder, co
         br.ng += 1;
     }
 }
-pub unsafe fn sift_daymask_finish(b: *mut SiftDaymaskBuilder, len: &mut u64) -> *mut c_void {
+pub unsafe fn sift_daymask_finish(b: PgBox<'_, SiftDaymaskBuilder>) -> Option<HostBytes> {
+    let hdr = SiftDaymaskHdr {
+        magic: sift_f2_wire::daymask::SIFT_DAYMASK_MAGIC,
+        version: sift_f2_wire::daymask::SIFT_DAYMASK_VERSION,
+        col: b.col,
+        ngranules: b.ng,
+        flags: if b.is_usec { SIFT_DAYMASK_FLAG_USEC } else { 0 },
+        payload_len: b.plen as u32,
+        pad: 0,
+    };
+    let end = SiftDaymaskHdr::WIRE_SIZE + b.ng as usize * SiftDaymaskGran::WIRE_SIZE;
+    let mut out = HostBytes::zeroed(end + b.plen as usize).ok();
     unsafe {
-        if b.is_null() {
-            *len = 0;
-            return ptr::null_mut();
+        if let Some(bytes) = out.as_mut() {
+            let _ = hdr.encode(&mut bytes[..SiftDaymaskHdr::WIRE_SIZE]);
+            bytes[SiftDaymaskHdr::WIRE_SIZE..end]
+                .copy_from_slice(sift_pg_base::guard::opt_slice(b.grans.cast(), end - SiftDaymaskHdr::WIRE_SIZE));
+            bytes[end..].copy_from_slice(sift_pg_base::guard::opt_slice(b.payload, b.plen as usize));
         }
-        let (hdr, gbytes, plen, grans_ptr, payload_ptr) = {
-            let br = &*b;
-            let gbytes = u64::from(br.ng) * (SiftDaymaskGran::WIRE_SIZE as u64);
-            let hdr = SiftDaymaskHdr {
-                magic: sift_f2_wire::daymask::SIFT_DAYMASK_MAGIC,
-                version: sift_f2_wire::daymask::SIFT_DAYMASK_VERSION,
-                col: br.col,
-                ngranules: br.ng,
-                flags: if br.is_usec { SIFT_DAYMASK_FLAG_USEC } else { 0 },
-                payload_len: br.plen as u32,
-                pad: 0,
-            };
-            (hdr, gbytes, br.plen, br.grans, br.payload)
-        };
-        let total = (SiftDaymaskHdr::WIRE_SIZE as u64) + gbytes + plen;
-        let out = host_palloc(total as usize, false);
-        if out.is_null() {
-            sift_daymask_free(b);
-            *len = 0;
-            return ptr::null_mut();
-        }
-        let mut hdr_bytes = [0u8; SiftDaymaskHdr::WIRE_SIZE];
-        let _ = hdr.encode(&mut hdr_bytes);
-        sift_pg_base::guard::copy_opt(hdr_bytes.as_ptr(), out, SiftDaymaskHdr::WIRE_SIZE);
-        if gbytes > 0 && !grans_ptr.is_null() {
-            sift_pg_base::guard::copy_opt(grans_ptr.cast::<u8>(), out.add(SiftDaymaskHdr::WIRE_SIZE), gbytes as usize);
-        }
-        if plen > 0 && !payload_ptr.is_null() {
-            sift_pg_base::guard::copy_opt(
-                payload_ptr,
-                out.add(SiftDaymaskHdr::WIRE_SIZE + gbytes as usize),
-                plen as usize,
-            );
-        }
-        *len = total;
-        sift_daymask_free(b);
-        out.cast()
+        host_pfree(b.grans);
+        host_pfree(b.payload);
     }
+    out
 }
-pub unsafe fn sift_daymask_add_section(bp: *mut *mut SiftDaymaskBuilder, secs: *mut SiftSecInputC, nsec: *mut i32) {
-    unsafe {
-        if bp.is_null() || secs.is_null() || nsec.is_null() {
-            return;
-        }
-        let b = *bp;
-        if b.is_null() {
-            return;
-        }
-        let mut dm_len = 0u64;
-        let dm_sec = {
-            *bp = ptr::null_mut();
-            sift_daymask_finish(b, &mut dm_len)
-        };
-        if !dm_sec.is_null() && dm_len > 0 {
-            let idx = *nsec;
-            *nsec = idx + 1;
-            ptr::write(
-                secs.add(idx as usize),
-                SiftSecInputC {
-                    tag: SiftSectionTag::SecTimeDaymask as u16,
-                    flags: 0,
-                    data: dm_sec.cast(),
-                    len: dm_len,
-                    inline_in_header: false,
-                    fill: None,
-                    fill_arg: ptr::null_mut(),
-                },
-            );
-        }
-    }
+pub fn sift_daymask_open(bytes: &[u8], ngranules: u32) -> Result<SiftDaymaskC, &'static CStr> {
+    let parsed = Daymask::open(bytes, ngranules).map_err(|e| daymask_err_cstr(&e.damage_text()))?;
+    let grans = &bytes[SiftDaymaskHdr::WIRE_SIZE..];
+    let payload = &grans[parsed.ngranules() as usize * SiftDaymaskGran::WIRE_SIZE..];
+    Ok(SiftDaymaskC {
+        grans: grans.as_ptr().cast(),
+        payload: payload.as_ptr(),
+        ngranules: parsed.ngranules(),
+        payload_len: payload.len() as u32,
+        col: parsed.col(),
+        is_usec: parsed.is_usec(),
+    })
 }
-pub unsafe fn sift_daymask_open(blob: *const u8, len: u64, ngranules: u32, dm: *mut SiftDaymaskC) -> *const c_char {
-    unsafe {
-        if blob.is_null() || (len as usize) < SiftDaymaskHdr::WIRE_SIZE {
-            return c"the time daymask section is shorter than its header".as_ptr();
-        }
-        let bytes = sift_pg_base::guard::opt_slice(blob.cast::<u8>(), len as usize);
-        match Daymask::open(bytes, ngranules) {
-            Ok(parsed) => {
-                let base = blob.cast::<u8>();
-                let gbytes = (parsed.ngranules() as usize) * SiftDaymaskGran::WIRE_SIZE;
-                if !dm.is_null() {
-                    ptr::write(
-                        dm,
-                        SiftDaymaskC {
-                            grans: base.add(SiftDaymaskHdr::WIRE_SIZE).cast::<SiftDaymaskGran>(),
-                            payload: base.add(SiftDaymaskHdr::WIRE_SIZE + gbytes),
-                            ngranules: parsed.ngranules(),
-                            payload_len: (bytes.len() - SiftDaymaskHdr::WIRE_SIZE - gbytes) as u32,
-                            col: parsed.col(),
-                            is_usec: parsed.is_usec(),
-                        },
-                    );
-                }
-                ptr::null()
-            }
-            Err(e) => {
-                let mut eb = sift_abi::SiftErrBuf::default();
-                e.write_text_to_buf(&mut eb);
-                daymask_err_cstr(eb.msg_str()).as_ptr()
-            }
-        }
-    }
+pub fn sift_daymask_verify(bytes: &[u8], ngranules: u32) -> Result<(), &'static CStr> {
+    Daymask::verify(bytes, ngranules).map(|_| ()).map_err(|e| daymask_err_cstr(&e.damage_text()))
 }
-pub unsafe fn sift_daymask_verify(blob: *const u8, len: u64, ngranules: u32) -> *const c_char {
-    if blob.is_null() || (len as usize) < SiftDaymaskHdr::WIRE_SIZE {
-        return c"the time daymask section is shorter than its header".as_ptr();
-    }
-    let bytes = unsafe { sift_pg_base::guard::opt_slice(blob.cast::<u8>(), len as usize) };
-    match Daymask::verify(bytes, ngranules) {
-        Ok(_) => ptr::null(),
-        Err(e) => {
-            let mut eb = sift_abi::SiftErrBuf::default();
-            e.write_text_to_buf(&mut eb);
-            daymask_err_cstr(eb.msg_str()).as_ptr()
-        }
-    }
-}
-pub unsafe fn sift_daymask_concat(blobs: *const *const c_void, lens: *const u64, n: i32, len: &mut u64) -> *mut c_void {
-    unsafe {
-        let Some(slices) = collect_c_blobs(blobs, lens, n, SiftDaymaskHdr::WIRE_SIZE) else {
-            return ptr::null_mut();
-        };
-        let Ok(out_vec) = concat_daymasks(&slices) else {
-            return ptr::null_mut();
-        };
-        let out = host_palloc_copy(&out_vec);
-        if out.is_null() {
-            return ptr::null_mut();
-        }
-
-        *len = out_vec.len() as u64;
-
-        out.cast()
-    }
+pub fn sift_daymask_concat(blobs: &[&[u8]]) -> Option<HostBytes> {
+    HostBytes::copy(&concat_daymasks(blobs).ok()?).ok()
 }
 pub unsafe fn sift_daymask_overlaps(dm: Option<&SiftDaymaskC>, g: u32, lo_val: i64, hi_val: i64) -> bool {
     unsafe {

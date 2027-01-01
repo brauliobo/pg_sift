@@ -11,26 +11,28 @@ use crate::f2::storage::granule::part::write_abi::{CPartAdmission, CSecInput};
 use crate::f2::storage::part::base::{CBlockReq, CCopySlice};
 use crate::f2::storage::part::preferred::{sift_part_preferred_of, sift_part_take_preferred};
 use crate::f2::storage::root::stor::{PartitionTier, StorageAccess, StoreLayout};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
+use sift_abi::handles::SiftTierRemote;
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_f2_part::read_extlist;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{RelFields as _, xact};
 /// The page `block` if the part still holds it from the last read.
 fn held_page<'p>(part: PartViewRef<'p>, block: u32) -> Option<&'p [u8; BLCKSZ]> {
     // SAFETY: the slot belongs to the part. The borrow ends before `hold_page` writes: both are private to this file
     // and every caller copies the bytes out first.
     let slot = unsafe { part.read_page_slot(block)?.as_ref() };
-    (ptr::eq(slot.part, part.as_ptr()) && slot.block == block).then_some(&slot.data)
+    (ptr::eq(slot.part, part.open().raw().as_ptr()) && slot.block == block).then_some(&slot.data)
 }
 fn hold_page(part: PartViewRef<'_>, block: u32, payload: &[u8; SIFT_PAGE_PAYLOAD]) {
     if let Some(mut slot) = part.read_page_slot(block) {
         // SAFETY: the slot belongs to the part and no borrow of it is alive.
         let slot = unsafe { slot.as_mut() };
-        slot.part = part.as_ptr();
+        slot.part = part.open().raw().as_ptr();
         slot.block = block;
         slot.data[..SIFT_PAGE_PAYLOAD].copy_from_slice(payload);
     }
@@ -51,7 +53,10 @@ fn with_page<T>(
         oid: block,
         block: part.part_id(),
         value: part.part_gen(),
-        ..PartitionTier::new(8, 0, rel.as_ptr())
+        kind: 8,
+        mode: 0,
+        relation: rel.as_ptr().cast(),
+        ..Default::default()
     };
     // SAFETY: the relation is open and the request writes one payload.
     unsafe { r.partition_result()? };
@@ -91,13 +96,16 @@ pub(crate) fn part_read_streamed(
             return part_read_page(rel, part, part.page_block(page), 0, dst);
         }
     }
-    let mut ios = [0u64; 64];
+    let mut ios: crate::manifest::rt::io_meta::CSiftExtentReadStream = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut begin = PartitionTier {
-        partition: crate::host::input_ptr(part.as_ptr()),
-        data: ios.as_mut_ptr().cast(),
+        partition: part.open().raw().as_ptr().cast(),
+        data: (&raw mut ios).cast(),
         value: page,
         size: page + (in_page + dst.len()).div_ceil(SIFT_PAGE_PAYLOAD) as u64,
-        ..PartitionTier::new(9, 0, rel.as_ptr())
+        kind: 9,
+        mode: 0,
+        relation: rel.as_ptr().cast(),
+        ..Default::default()
     };
     // SAFETY: the relation is open and `ios` holds the state of the stream until it ends below.
     unsafe { begin.partition_result()? };
@@ -105,7 +113,7 @@ pub(crate) fn part_read_streamed(
         let mut payload = [0u8; SIFT_PAGE_PAYLOAD];
         while !dst.is_empty() {
             let mut next = PartitionTier {
-                data: ios.as_mut_ptr().cast(),
+                data: (&raw mut ios).cast(),
                 source: payload.as_mut_ptr().cast(),
                 ..PartitionTier::op(9, 1)
             };
@@ -127,7 +135,7 @@ pub(crate) fn part_read_streamed(
         }
         Ok(())
     })();
-    let mut end = PartitionTier { data: ios.as_mut_ptr().cast(), ..PartitionTier::op(9, 2) };
+    let mut end = PartitionTier { data: (&raw mut ios).cast(), ..PartitionTier::op(9, 2) };
     // SAFETY: the stream was started. An error at its end does not replace the result of the read.
     let _ = unsafe { end.partition_result() };
     read
@@ -158,13 +166,16 @@ pub(crate) fn part_read_slices(
 ) -> Result<(), SiftError> {
     debug_assert!(slices.iter().all(|s| s.dst_off as usize + usize::from(s.len) <= dst.len()));
     let mut r = PartitionTier {
-        partition: crate::host::input_ptr(reqs.as_ptr()),
+        partition: reqs.as_ptr().cast_mut().cast(),
         oid: reqs.len() as u32,
         block: part.part_id(),
         value: part.part_gen(),
-        data: crate::host::input_ptr(slices.as_ptr()),
+        data: slices.as_ptr().cast_mut().cast(),
         source: dst.as_mut_ptr().cast(),
-        ..PartitionTier::new(10, mode, rel.as_ptr())
+        kind: 10,
+        mode: mode,
+        relation: rel.as_ptr().cast(),
+        ..Default::default()
     };
     // SAFETY: the relation is open; `slice_ranges` made the requests and checked every slice against `dst`.
     unsafe { r.partition_result() }
@@ -206,9 +217,12 @@ pub(crate) unsafe fn sift_r3_wide_read_block_try(
             length: dst.len() as u32,
             value: pgen,
             partition: dst.as_mut_ptr().cast(),
-            data: crate::host::input_ptr(crate::storage::part::base::wide::wide_block_loader_cb as *const ()),
+            data: (crate::storage::part::base::wide::wide_block_loader_cb as *const ()).cast_mut().cast(),
             source: ptr::from_mut(ctx).cast(),
-            ..PartitionTier::new(11, i32::from(cacheable), rel.as_ptr())
+            kind: 11,
+            mode: i32::from(cacheable),
+            relation: rel.as_ptr().cast(),
+            ..Default::default()
         };
         r.partition_result()
     }
@@ -224,9 +238,12 @@ pub fn sift_r3_retry_tries() -> c_int {
 pub unsafe fn sift_r3_pf_desc_set_exact_mask(d: &mut CPartDesc, exceptions: Option<&[u8]>, has_exc: bool) {
     let mut r = StoreLayout {
         result_code: i32::from(has_exc),
-        host: exceptions.map_or(ptr::null_mut(), |bytes| crate::host::input_ptr(bytes.as_ptr())),
+        host: exceptions.map_or(ptr::null_mut(), |bytes| bytes.as_ptr().cast_mut().cast()),
         value: exceptions.map_or(0, |bytes| bytes.len() as u64),
-        ..StoreLayout::new(8, 12, core::ptr::from_mut(d))
+        kind: 8,
+        mode: 12,
+        store: core::ptr::from_mut(d).cast(),
+        ..Default::default()
     };
     unsafe { r.inspect() };
 }
@@ -240,15 +257,21 @@ pub unsafe fn sift_r3_pf_call_fill_try(section: &CSecInput, off: u64, dst: &mut 
         data: dst.as_mut_ptr().cast(),
         value: off,
         size: dst.len() as u64,
-        ..PartitionTier::new(1, 0, fill as *const ())
+        kind: 1,
+        mode: 0,
+        relation: fill as *mut _,
+        ..Default::default()
     };
     unsafe { r.read_result() }
 }
 pub unsafe fn sift_r3_pf_write_hdr_xlog_try(rel: &HostRel, hdr_blk: u32, page: &[u8; BLCKSZ]) -> Result<(), SiftError> {
     let mut r = StorageAccess {
         oid: hdr_blk,
-        context: crate::host::input_ptr(page.as_ptr()),
-        ..StorageAccess::new(6, 1, rel.as_ptr())
+        context: page.as_ptr().cast_mut().cast(),
+        kind: 6,
+        mode: 1,
+        relation: rel.as_ptr().cast(),
+        ..Default::default()
     };
     unsafe { r.access_result() }
 }
@@ -269,9 +292,12 @@ pub unsafe fn sift_r3_pf_admission_accept_try(
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut r = PartitionTier {
-            partition: crate::host::input_ptr(adm),
+            partition: core::ptr::from_ref(adm).cast_mut().cast(),
             value: bytes,
-            ..PartitionTier::new(2, 0, rel.as_ptr())
+            kind: 2,
+            mode: 0,
+            relation: rel.as_ptr().cast(),
+            ..Default::default()
         };
         r.read_result()?;
         Ok(r.mode != 0)
@@ -305,7 +331,7 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
         }
         let mut elig = false;
         if remaining > 0 && next == 0 && bulk_tail {
-            let mut er = PartitionTier::new(4, 0, rel.as_ptr());
+            let mut er = PartitionTier { kind: 4, mode: 0, relation: rel.as_ptr().cast(), ..Default::default() };
             er.read_result()?;
             elig = er.mode != 0;
         }
@@ -342,7 +368,10 @@ pub unsafe fn sift_r3_pf_preagg_cell_counts_try(
     let mut r = PartitionTier {
         oid: u32::from(hdr_ver),
         partition: ptr::from_mut(nsec).cast(),
-        ..PartitionTier::new(3, 0, secs.as_mut_ptr())
+        kind: 3,
+        mode: 0,
+        relation: secs.as_mut_ptr().cast(),
+        ..Default::default()
     };
     unsafe { r.read_result() }
 }
@@ -372,8 +401,7 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
         let header = (hdr_blk != INVALID_BLOCK_NUMBER).then_some(hdr_blk);
         let single = pages.into_iter().chain(header).map(|start| CExtent { start, nblocks: 1 });
         let back: Vec<CExtent> = ext.iter().copied().chain(single).collect();
-        // SAFETY: the relation is open and the vector outlives the call.
-        unsafe { sift_fsm_release_quiet(Some(rel), back.as_ptr(), back.len() as c_int, 0) };
+        sift_fsm_release_quiet(Some(rel), &back, 0);
     }
     if note_orphans || !complete {
         sift_fsm_note_orphans(&rel.locator());
@@ -400,8 +428,11 @@ impl PartWriter {
         let mut open = PartitionTier {
             result_code: i32::from(pre_extended),
             count: i32::from(bulk_tail),
-            partition: crate::host::input_ptr(extents.as_ptr()),
-            ..PartitionTier::new(6, extents.len() as i32, rel.as_ptr())
+            partition: extents.as_ptr().cast_mut().cast(),
+            kind: 6,
+            mode: extents.len() as i32,
+            relation: rel.as_ptr().cast(),
+            ..Default::default()
         };
         unsafe {
             open.read_result()?;
@@ -410,12 +441,13 @@ impl PartWriter {
             let result = emit(&mut writer).and_then(|()| writer.finish(point));
             drop(restore);
             if result.is_err() {
-                let mut abort = StoreLayout { oid: holdoff, ..StoreLayout::new(8, 3, writer.buffered) };
+                let mut abort =
+                    StoreLayout { oid: holdoff, kind: 8, mode: 3, store: writer.buffered.cast(), ..Default::default() };
                 abort.inspect();
             }
             sift_host_free(writer.buffered);
             if result.is_err() && !writer.fresh.is_null() {
-                StoreLayout::run_store(8, 4, writer.fresh);
+                StoreLayout { kind: 8, mode: 4, store: writer.fresh.cast(), ..Default::default() }.run_store();
             }
             result
         }
@@ -426,15 +458,27 @@ impl PartWriter {
         block: u32,
         fill: impl FnOnce(&mut [u8; BLCKSZ]) -> Result<(), SiftError>,
     ) -> Result<(), SiftError> {
-        let mut page =
-            PartitionTier { oid: block, partition: self.fresh.cast(), ..PartitionTier::new(7, 0, self.buffered) };
+        let mut page = PartitionTier {
+            oid: block,
+            partition: self.fresh.cast(),
+            kind: 7,
+            mode: 0,
+            relation: self.buffered.cast(),
+            ..Default::default()
+        };
         unsafe {
             page.read_result()?;
             // Both writers return an exclusive, zeroed block until the next write.
             fill(&mut *page.data.cast())?;
             if page.mode != 0 {
-                let mut submit =
-                    PartitionTier { oid: block, partition: page.data.cast(), ..PartitionTier::new(8, 0, self.fresh) };
+                let mut submit = PartitionTier {
+                    oid: block,
+                    partition: page.data.cast(),
+                    kind: 8,
+                    mode: 0,
+                    relation: self.fresh.cast(),
+                    ..Default::default()
+                };
                 submit.read_result()?;
             }
             Ok(())
@@ -443,10 +487,19 @@ impl PartWriter {
 
     unsafe fn finish(&mut self, point: &CStr) -> Result<(), SiftError> {
         unsafe {
-            if StoreLayout::run_store(8, 5, self.buffered).value > 0 {
-                PartitionTier::new(0, 0, point.as_ptr()).read_result()?;
+            if (StoreLayout { kind: 8, mode: 5, store: self.buffered.cast(), ..Default::default() }).run_store().value
+                > 0
+            {
+                PartitionTier { kind: 0, mode: 0, relation: point.as_ptr().cast_mut().cast(), ..Default::default() }
+                    .read_result()?;
             }
-            let mut end = PartitionTier { partition: self.fresh.cast(), ..PartitionTier::new(9, 0, self.buffered) };
+            let mut end = PartitionTier {
+                partition: self.fresh.cast(),
+                kind: 9,
+                mode: 0,
+                relation: self.buffered.cast(),
+                ..Default::default()
+            };
             end.read_result()
         }
     }
@@ -460,8 +513,13 @@ pub unsafe fn sift_r3_pf_page_expect_try(
     part_gen: u64,
     part_id: u32,
 ) -> Result<(), SiftError> {
-    let mut r =
-        PartitionTier { partition: crate::host::input_ptr(page.as_ptr()), ..PartitionTier::new(10, 0, rel.as_ptr()) };
+    let mut r = PartitionTier {
+        partition: page.as_ptr().cast_mut().cast(),
+        kind: 10,
+        mode: 0,
+        relation: rel.as_ptr().cast(),
+        ..Default::default()
+    };
     r.oid = blk;
     r.block = u32::from(ptype);
     r.part_id = part_id;
@@ -471,11 +529,15 @@ pub unsafe fn sift_r3_pf_page_expect_try(
 pub unsafe fn sift_r3_pf_tier_host_open_try(
     rel: &HostRel,
     part_gen: u64,
-) -> Result<(*mut c_char, u32, *mut c_void, u32), SiftError> {
+) -> Result<(&[u8], Option<PgRef<'_, SiftTierRemote>>, u32), SiftError> {
     unsafe {
         let mut r = PartitionTier { kind: 3, relation: rel.as_ptr().cast(), value: part_gen, ..Default::default() };
         r.tier_result()?;
-        Ok((r.partition.cast(), r.oid, r.data.cast(), r.block))
+        Ok((
+            sift_pg_base::guard::opt_slice(r.partition.cast(), r.oid as usize),
+            PgRef::from_raw(r.data.cast()),
+            r.block,
+        ))
     }
 }
 pub unsafe fn sift_r3_pf_write_moved_hdr_page_try(
@@ -484,9 +546,12 @@ pub unsafe fn sift_r3_pf_write_moved_hdr_page_try(
     page: &[u8; BLCKSZ],
 ) -> Result<(), SiftError> {
     let mut r = StorageAccess {
-        context: crate::host::input_ptr(page.as_ptr()),
+        context: page.as_ptr().cast_mut().cast(),
         oid: blk,
-        ..StorageAccess::new(7, 1, rel.as_ptr())
+        kind: 7,
+        mode: 1,
+        relation: rel.as_ptr().cast(),
+        ..Default::default()
     };
     unsafe { r.access_result() }
 }

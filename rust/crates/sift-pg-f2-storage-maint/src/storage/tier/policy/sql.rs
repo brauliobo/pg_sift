@@ -21,7 +21,6 @@ use core::ptr;
 use sift_abi::ffi::CByteRange;
 use sift_f2_tier::cache::CacheStats;
 use sift_host::SiftError;
-use sift_pg_base::guard::opt_slice;
 use std::ffi::CString;
 const SIFT_RETENTION_ACL: u64 = 24;
 const POLICY_NO_LOCK: c_int = 0;
@@ -349,7 +348,10 @@ pub unsafe extern "C" fn sift_rs_tier_sql_set_ttl(
                 let mut aop = CTierPgOp { rel: rel.as_ptr(), s0: col, ..Default::default() };
                 tier_op(24, &mut aop)?;
                 let col_s = sift_pg_base::cstr::cstr_lossy(col);
-                if aop.n0 == 0 || { sift_tier_time_slot(Some(rel), store, col) } < 0 {
+                if aop.n0 == 0 || {
+                    sift_tier_time_slot(Some(rel), store.as_ref(), sift_pg_base::guard::opt_cstr_bytes(col))
+                } < 0
+                {
                     pg_ereport(
                         PG_ERROR,
                         POLICY_INVALID_PARAMETER,
@@ -423,7 +425,7 @@ pub unsafe extern "C" fn sift_rs_tier_sql_status(rsi: *mut sift_pg_sys::pg::Retu
             };
             let uri_s = unsafe { sift_pg_base::cstr::cstr_lossy(row.uri) };
             let sep = if uri_s.ends_with('/') { "" } else { "/" };
-            for r in refs {
+            for r in refs.iter() {
                 let mut key: [c_char; 160] = [0; 160];
                 unsafe { sift_tier_ref_key(key.as_mut_ptr(), key.len(), row.scope_id, r) };
                 let key_s = unsafe { CStr::from_ptr(key.as_ptr()) }.to_string_lossy();
@@ -455,16 +457,16 @@ pub unsafe extern "C" fn sift_rs_tier_test_evict_cache(relid: u32) -> i64 {
     unsafe {
         run_pg_out(None, 0, || {
             let g = open_test_target(relid)?;
-            let mut n = 0i32;
-            let refs_p = tier_refs_impl(&*g.rel, &mut n)?;
+            let refs = tier_refs_impl(&*g.rel)?;
+            let n = refs.len() as i32;
             if n <= 0 {
                 return Err(SiftError::invariant("sift: expected at least one remote part"));
             }
-            let refs = crate::guard::opt_slice(refs_p, n.max(0) as usize);
+
             let mut policy = CSiftTierPolicy::default();
             tier_policy_by_id_impl(refs[0].policy_id, &mut policy)?;
             let cache = &mut *sift_tier_cache(&policy);
-            for r in refs {
+            for r in refs.iter() {
                 cache.forget(r.object(), 0, r.byte_len);
             }
             Ok(i64::from(n))
@@ -475,12 +477,12 @@ pub unsafe extern "C" fn sift_rs_tier_test_batch(relid: u32, want_shared: bool) 
     unsafe {
         run_pg_out(None, 0, || {
             let g = open_test_target(relid)?;
-            let mut n = 0i32;
-            let refs_p = tier_refs_impl(&*g.rel, &mut n)?;
+            let refs = tier_refs_impl(&*g.rel)?;
+            let n = refs.len() as i32;
             if n != 1 {
                 return Err(SiftError::invariant("sift: expected one remote part"));
             }
-            let (r0, mut policy) = (&*refs_p, CSiftTierPolicy::default());
+            let (r0, mut policy) = (&refs[0], CSiftTierPolicy::default());
             tier_policy_by_id_impl(r0.policy_id, &mut policy)?;
             let via = CTierVia { be: sift_tier_backend(&policy), cache: sift_tier_cache(&policy) };
             let mut key: [c_char; 160] = [0; 160];
@@ -577,19 +579,11 @@ pub unsafe extern "C" fn sift_rs_tier_test_plan_ranges(offs: *const i64, lens: *
         let (os, ls) = unsafe { (crate::guard::opt_slice(offs, nu), crate::guard::opt_slice(lens, nu)) };
         let raw: Vec<SiftTierRawRangeC> =
             os.iter().zip(ls.iter()).map(|(&o, &l)| SiftTierRawRangeC { off: o as u64, len: l as u64 }).collect();
-        let mut plan = ptr::null_mut();
-        let nplan = unsafe { sift_tier_plan_ranges(opt_slice(raw.as_ptr(), n.max(0) as usize), n, &mut plan) };
-        let mut out = String::new();
-        for i in 0..nplan.max(0) as usize {
-            if i > 0 {
-                out.push(',');
-            }
-            let p = unsafe { &*plan.add(i) };
-            out.push_str(&format!("{}:{}:{}:{}", p.off, p.len, p.useful_bytes, p.gap_bytes));
-        }
-        if !plan.is_null() {
-            unsafe { crate::c::sift_host_free(plan) };
-        }
+        let out = sift_tier_plan_ranges(&raw)
+            .iter()
+            .map(|p| format!("{}:{}:{}:{}", p.off, p.len, p.useful_bytes, p.gap_bytes))
+            .collect::<Vec<_>>()
+            .join(",");
         let dst = pg_alloc_cur(out.len() + 1, true)?;
         unsafe { sift_pg_base::guard::write_slice(dst, out.as_ref()) };
         Ok(dst.cast())

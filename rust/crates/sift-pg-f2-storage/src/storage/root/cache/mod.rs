@@ -15,8 +15,8 @@ use crate::f2::storage::meta::plan_cache::{
 };
 use crate::f2::storage::root::leaf;
 use crate::f2::storage::root::tail::prims::{
-    SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try,
-    sift_f2s3_tail_mcxt_alloc_in_try, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
+    SIFT_PARTENTRY_TAIL_BACKED, partentry_disk_tail_blk, sift_f2s3_chk_mcxt_create_try, sift_f2s3_tail_mcxt_bytes,
+    sift_f2s3_tail_mcxt_current,
 };
 use crate::f2::storage::source_root::{
     F2RsCardKeepMetaC, F2RsPartFpEntryC, F2RsPartKeyC, F2RsPlanPartStatInC, F2RsPlanPartStatsOutC,
@@ -131,7 +131,7 @@ pub(crate) unsafe fn ensure_lifecycle(sr: &mut CSiftPlanSnapshot) -> u64 {
     unsafe {
         if sr.lifecycle_id == 0 {
             let cx = if !sr.cx.is_null() { sr.cx } else { ptr::from_mut(sr).cast() };
-            sr.lifecycle_id = sift_rs_plan_cache_register(cx.cast());
+            sr.lifecycle_id = sift_rs_plan_cache_register(&*cx.cast());
         }
         sr.lifecycle_id
     }
@@ -320,9 +320,6 @@ pub(crate) unsafe fn pin_snap<'a>(
         sift_pg_base::host_result!(sift_host_mcxt_register_cb(mcxt.as_ptr(), unpin_cb, s_ptr.cast()))?;
         Ok(&*s_ptr)
     }
-}
-pub(crate) unsafe fn alloc_in(cx: McxtRef<'_>, bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    unsafe { sift_f2s3_tail_mcxt_alloc_in_try(Some(cx), bytes, zero) }
 }
 use self::load::build_snap;
 pub unsafe fn sift_plan_card_replace(sr: &mut CSiftPlanSnapshot, card_cx: Option<McxtRef<'_>>) {
@@ -609,10 +606,11 @@ pub unsafe fn sift_plan_cache_get_plan<'a>(rel: &HostRel) -> Option<&'a CSiftPla
             env.locator.rel_number,
             env.inval,
             env.cid,
-        )
-        .cast::<CSiftPlanSnapshot>();
-        if !hit.is_null() && { !(*hit).retired } {
-            return hit.as_ref();
+        );
+        if let Some(hit) = hit
+            && !(*hit.as_ptr()).retired
+        {
+            return Some(&*hit.as_ptr());
         }
         let meta = sift_f2_manifest_meta_plan(rel);
         let snap = sift_plan_cache_get_meta(rel, &meta, McxtRef::from_raw(env.memo_cx));
@@ -623,7 +621,7 @@ pub unsafe fn sift_plan_cache_get_plan<'a>(rel: &HostRel) -> Option<&'a CSiftPla
             env.locator.rel_number,
             env.inval,
             env.cid,
-            snap.map_or(ptr::null(), ptr::from_ref).cast(),
+            snap.and_then(|s| sift_pg_base::pg::borrow::PgRef::from_raw(s)),
         );
         snap
     }

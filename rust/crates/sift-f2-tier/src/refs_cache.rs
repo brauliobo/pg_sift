@@ -1,5 +1,6 @@
 //! Pure-Rust 8-slot LRU cache for tier directory part-reference slices (`#![forbid(unsafe_code)]`).
 
+use std::sync::Arc;
 #[derive(Debug)]
 struct RefsCacheSlot<T> {
     spc_oid: u32,
@@ -7,7 +8,7 @@ struct RefsCacheSlot<T> {
     rel_number: u32,
     dir_gen: u64,
     used: u64,
-    refs: Vec<T>,
+    refs: Arc<[T]>,
 }
 
 #[derive(Debug)]
@@ -27,7 +28,7 @@ impl<T> TierRefsCache<T> {
         Self { slots: [None, None, None, None, None, None, None, None], clock: 0 }
     }
 
-    pub fn find_match(&mut self, spc: u32, db: u32, rel: u32, dir_gen: u64, n: usize) -> Option<&[T]> {
+    pub fn find_match(&mut self, spc: u32, db: u32, rel: u32, dir_gen: u64, n: usize) -> Option<Arc<[T]>> {
         for slot in self.slots.iter_mut().flatten() {
             if slot.spc_oid == spc
                 && slot.db_oid == db
@@ -37,13 +38,13 @@ impl<T> TierRefsCache<T> {
             {
                 self.clock = self.clock.wrapping_add(1);
                 slot.used = self.clock;
-                return Some(&slot.refs);
+                return Some(slot.refs.clone());
             }
         }
         None
     }
 
-    pub fn store(&mut self, spc: u32, db: u32, rel: u32, dir_gen: u64, refs: Vec<T>) -> &[T] {
+    pub fn store(&mut self, spc: u32, db: u32, rel: u32, dir_gen: u64, refs: Arc<[T]>) {
         let mut victim = 0usize;
         let mut oldest = u64::MAX;
         for (i, slot) in self.slots.iter().enumerate() {
@@ -69,10 +70,6 @@ impl<T> TierRefsCache<T> {
         self.clock = self.clock.wrapping_add(1);
         let used = self.clock;
         self.slots[victim] = Some(RefsCacheSlot { spc_oid: spc, db_oid: db, rel_number: rel, dir_gen, used, refs });
-        match self.slots[victim].as_ref() {
-            Some(s) => &s.refs,
-            None => &[],
-        }
     }
 
     pub fn forget(&mut self, spc: u32, db: u32, rel: u32) {

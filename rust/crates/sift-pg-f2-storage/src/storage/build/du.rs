@@ -37,7 +37,7 @@ impl DeleteMetadata {
         r
     }
     pub(crate) unsafe fn run<T>(op: u32, kind: i32, relation: *const T) -> Self {
-        let mut r = Self { kind, relation: crate::host::input_ptr(relation), ..Default::default() };
+        let mut r = Self { kind, relation: (relation).cast_mut().cast(), ..Default::default() };
         unsafe { r.inspect(op) };
         r
     }
@@ -84,7 +84,7 @@ impl WriteDeletes {
         Self { kind, mode, ..Default::default() }
     }
     pub(crate) fn new<T>(kind: i32, mode: i32, relation: *const T) -> Self {
-        Self { kind, mode, relation: crate::host::input_ptr(relation), ..Default::default() }
+        Self { kind, mode, relation: (relation).cast_mut().cast(), ..Default::default() }
     }
     pub(crate) unsafe fn granule_directory(
         rel: &HostRel,
@@ -159,7 +159,7 @@ pub(crate) unsafe fn alloc_small_cx(
     name: *const core::ffi::c_char,
 ) -> Result<*mut c_void, SiftError> {
     let mut r = WriteDeletes { kind: 13, relation: parent.cast(), ..Default::default() };
-    r.page = crate::host::input_ptr(name);
+    r.page = (name).cast_mut().cast();
     unsafe { r.delete_result()? };
     Ok(r.snapshot.cast())
 }

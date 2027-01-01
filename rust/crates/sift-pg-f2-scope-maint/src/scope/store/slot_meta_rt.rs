@@ -550,6 +550,9 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map<'a>(p: &CScopeParts, s: &CScopeSlot,
                     {
                         let part = slot_part_open(p, s);
                         *cd_p = part_deltas(
+                            <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(
+                                sift_pg_base::pg::xact::current_context(),
+                            ),
                             p.relation(),
                             &p.mr.entries()[k as usize],
                             p.tails.add(k as usize).as_ref(),
@@ -557,7 +560,8 @@ pub(crate) unsafe fn sift_f2s_slot_gran_map<'a>(p: &CScopeParts, s: &CScopeSlot,
                             &*part,
                             &mut *p.xc.as_ptr().cast(),
                             |_| Ok(()),
-                        )?;
+                        )?
+                        .map_or(core::ptr::null_mut(), |m| m.into_raw());
                     }
                     p.cd_slot.set(s);
                     Ok(())

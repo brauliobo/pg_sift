@@ -105,9 +105,8 @@ pub(super) unsafe fn read_stamps(
         return Ok(ptr::null_mut());
     }
     // SAFETY: the caller upholds the same contract.
-    let section = unsafe { read_granule_states(index, part) }?;
-    if !section.is_null() {
-        return Ok(section);
+    if let Some(section) = unsafe { read_granule_states(index, part.as_ref()) }? {
+        return Ok(section.into_raw().cast());
     }
     let mut len = 0;
     // SAFETY: as above.
@@ -124,7 +123,7 @@ pub(super) unsafe fn read_stamps(
         states
     };
     if let Some(states) = states {
-        return Ok(write_granule_states(&states, &[], SIFT_GSTATE_HDR_APPLIED)?.0);
+        return Ok(unsafe { write_granule_states(&states, &[], SIFT_GSTATE_HDR_APPLIED)?.leak().as_mut_ptr().cast() });
     }
     let detail = c"The pre-aggregate column delta stamp section is invalid.";
     // SAFETY: as above.
@@ -176,11 +175,11 @@ pub(super) unsafe fn stamp_section<'a>(
     if states.is_empty() {
         return Ok(None);
     }
-    let (data, len) = write_granule_states(&states, &[], SIFT_GSTATE_HDR_APPLIED)?;
+    let data = write_granule_states(&states, &[], SIFT_GSTATE_HDR_APPLIED)?;
     // SAFETY: as above.
     let bytes = unsafe {
         sift_f2d_ensure_gstate_compat_try(index)?;
-        opt_slice(data.cast::<u8>(), len as usize)
+        data.leak()
     };
     let changed = states.iter().any(|state| state.flags & SIFT_GSTATE_HAS_DELTA != 0);
     Ok(Some((PayloadSection::new(SiftSectionTag::SecGranuleState, bytes), changed)))

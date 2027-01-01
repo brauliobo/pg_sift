@@ -58,7 +58,7 @@ pub mod storage {
     #[cfg(feature = "testing")]
     pub mod test_sql;
     pub mod tier {
-        pub use sift_pg_f2_storage::storage::tier::{build_anchor, core, misc, obj, obj_parse, page, vac};
+        pub use sift_pg_f2_storage::storage::tier::{build_anchor, core, misc, obj, obj_parse, vac};
         pub mod cache;
         pub mod curl_cb;
         pub mod curl_policy;

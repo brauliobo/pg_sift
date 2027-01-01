@@ -2,9 +2,8 @@ use crate::f2::consts::SIFT_PREAGG_MAGIC;
 use crate::f2::storage::abi::base::{
     CBlockedSecStats, CCrcSecInput, CSecDirEntry, PG_MAX_ALLOC_SIZE, SEC_COMPACT_SOURCE_GENS, SEC_DERIVED_LIST,
     SEC_GRANULE_SOURCE_GENS, SEC_LOOKUP_DEPS, SEC_MERGEABLE_STATS, SEC_PREAGG, SEC_PREAGG_CELL_COUNTS,
-    SEC_PREAGG_ROLLUP, pg_alloc, pg_free, sift_colz_compress, sift_colz_decompress, sift_f2d_colz_available,
-    sift_f2d_colz_bound, sift_f2d_format_version, sift_f2d_mcxt_create, sift_f2d_meta_read_f2,
-    sift_f2d_meta_upgrade_minor_try,
+    SEC_PREAGG_ROLLUP, pg_free, sift_colz_compress, sift_colz_decompress, sift_f2d_colz_available, sift_f2d_colz_bound,
+    sift_f2d_format_version, sift_f2d_mcxt_create, sift_f2d_meta_read_f2, sift_f2d_meta_upgrade_minor_try,
 };
 use crate::f2::storage::abi::structs::{CSiftDerivedListHdr, CSiftPreaggSecHdr};
 use crate::f2::storage::abi::{PartSection, PartViewRef};
@@ -32,6 +31,7 @@ use sift_f2_wire::tags::{
     SIFT_SEC_FLAG_COMPRESSED, SIFT_SEC_FLAG_NO_CRC, SiftSecBlockDesc, SiftSecBlockHdr, section_allows_blocked,
     section_allows_compress, section_codec_valid, section_flags_allowed, section_known,
 };
+use sift_pg_base::pg::mem::{alloc_typed_in, context_ptr};
 const SIFT_PREAGG_VERSION: u16 = 5;
 const SIFT_PREAGG_SOA_VERSION: u16 = 8;
 const SIFT_PREAGG_SEEK_VERSION: u16 = 9;
@@ -149,8 +149,13 @@ fn validate_blocked_hdr(sec: &CSecDirEntry, hdr: &SiftSecBlockHdr) -> Result<(),
     }
     sift_f2_part::sec_comp::validate_blocked_hdr_fields(sec.tag, sec.len, hdr)
 }
-pub(crate) unsafe fn create_mcxt(name: &core::ffi::CStr) -> Result<*mut HostMemCtx, sift_host::SiftError> {
-    unsafe { sift_f2d_mcxt_create(None, name).map(sift_pg_base::pg::PgMemCtx::into_raw) }
+use sift_pg_base::pg::PgMemCtx;
+fn compression_context<'a>(cx: &'a mut Option<PgMemCtx<'_>>) -> Result<&'a HostMemCtx, sift_host::SiftError> {
+    let owner = match cx {
+        Some(owner) => owner,
+        None => cx.insert(unsafe { sift_f2d_mcxt_create(None, c"sift compressed sections")? }),
+    };
+    Ok(unsafe { &*owner.mcxt().as_ptr() })
 }
 crate::records! {
     SiftSecBlockHdr { magic, version, alg, block_size, nblocks, raw_len, dir_crc32c, reserved }
@@ -159,7 +164,7 @@ crate::records! {
 unsafe fn compress_section_blocked(
     sec: &mut CCrcSecInput,
     alg: c_int,
-    cxp: &mut *mut HostMemCtx,
+    cxp: &mut Option<PgMemCtx<'_>>,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let blk_sz = SIFT_SEC_BLOCK_SIZE;
@@ -171,13 +176,7 @@ unsafe fn compress_section_blocked(
         if !alloc_size_valid(max_out) || comp_bound == 0 {
             return Ok(false);
         }
-        if cxp.is_null() {
-            *cxp = create_mcxt(c"sift compressed sections")?;
-        }
-        let out = pg_alloc((*cxp).as_ref(), max_out as usize, false);
-        if out.is_null() {
-            return Err(oom_err());
-        }
+        let out = alloc_typed_in::<u8>(context_ptr(Some(compression_context(cxp)?)), max_out as usize, false)?;
         let descs = out.add(core::mem::size_of::<SiftSecBlockHdr>()).cast::<SiftSecBlockDesc>();
         let mut comp_buf = vec![0u8; comp_bound];
         let mut fill_buf = if sec.fill.is_some() { vec![0u8; blk_sz as usize] } else { Vec::new() };
@@ -230,18 +229,18 @@ unsafe fn compress_section_blocked(
         Ok(true)
     }
 }
-fn compress_sections_impl(
+fn compress_sections_impl<'a>(
     secs: &mut [CCrcSecInput],
     allow_blocked: bool,
     allow_f24_comp: bool,
-) -> Result<*mut HostMemCtx, sift_host::SiftError> {
+) -> Result<Option<PgMemCtx<'a>>, sift_host::SiftError> {
     unsafe {
         let alg =
             if sift_f2d_colz_available(c_int::from(SIFT_CC_ALG_ZSTD)) { SIFT_CC_ALG_ZSTD } else { SIFT_CC_ALG_LZ4 };
         if !sift_f2d_colz_available(c_int::from(alg)) {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
-        let mut cx = ptr::null_mut();
+        let mut cx = None;
         let comp_hdr_sz = core::mem::size_of::<SiftSecCompression>() as u64;
         for sec in secs.iter_mut() {
             if !section_allows_compress(sec.tag)
@@ -268,13 +267,11 @@ fn compress_sections_impl(
             if bound == 0 || !alloc_size_valid((bound as u64) + comp_hdr_sz) {
                 continue;
             }
-            if cx.is_null() {
-                cx = sift_f2d_mcxt_create(None, c"sift compressed sections")?.into_raw();
-            }
-            let data = pg_alloc(cx.as_ref(), bound + (comp_hdr_sz as usize), false);
-            if data.is_null() {
-                return Err(oom_err());
-            }
+            let data = alloc_typed_in::<u8>(
+                context_ptr(Some(compression_context(&mut cx)?)),
+                bound + (comp_hdr_sz as usize),
+                false,
+            )?;
             let clen = sift_colz_compress(
                 c_int::from(alg),
                 0,
@@ -362,8 +359,10 @@ fn with_decoded_block<T>(
         Some(d) => d,
         None => {
             // SAFETY: the context of the directory lives as long as the directory.
-            NonNull::new(unsafe { pg_alloc(dir.cx.as_ref(), dir.hdr.block_size as usize, false) })
-                .ok_or_else(oom_err)?
+            NonNull::new(unsafe {
+                alloc_typed_in::<u8>(context_ptr(dir.cx.as_ref()), dir.hdr.block_size as usize, false)?
+            })
+            .ok_or_else(oom_err)?
         }
     };
     slot.blk.set(u32::MAX);

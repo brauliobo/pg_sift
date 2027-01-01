@@ -556,10 +556,10 @@ fn a_merged_record_that_cannot_be_allocated_fails_the_coalesce() {
     }
 
     OUT_OF_MEMORY.set(true);
-    let failed = unsafe { sift_col_delta_stage_coalesce(&raw mut stage) };
+    let failed = sift_col_delta_stage_coalesce(Some(&mut stage));
     OUT_OF_MEMORY.set(false);
     assert!(failed.is_err());
     assert_eq!(stage.n, 2);
-    assert_eq!(unsafe { sift_col_delta_stage_coalesce(&raw mut stage) }.unwrap(), 1);
+    assert_eq!(sift_col_delta_stage_coalesce(Some(&mut stage)).unwrap(), 1);
     assert_eq!(stage.n, 1);
 }

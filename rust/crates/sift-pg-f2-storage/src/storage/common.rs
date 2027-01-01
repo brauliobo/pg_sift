@@ -1,52 +1,18 @@
-use crate::c::{sift_host_alloc, sift_host_free, sift_host_realloc};
 #[cfg(feature = "host-pg")]
 use crate::f2::storage::abi::SiftPartBuf;
 #[cfg(feature = "host-pg")]
 use core::cmp::Ordering;
+#[cfg(feature = "host-pg")]
 use core::ffi::c_void;
 #[cfg(feature = "host-pg")]
-use core::ffi::{c_char, c_int};
+use sift_pg_base::pg::mem::{alloc_typed_in, context_ptr};
+
+#[cfg(feature = "host-pg")]
 use core::ptr;
 #[cfg(feature = "host-pg")]
-#[cfg(feature = "host-pg")]
-use sift_abi::SiftStatus;
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-pub(crate) unsafe fn host_alloc_raw(cx: Option<&HostMemCtx>, bytes: usize, align: usize, zero: bool) -> *mut u8 {
-    let sz = bytes.max(1);
-    alloc_ptr(|eb| unsafe {
-        sift_host_alloc(cx.map_or(ptr::null_mut(), HostMemCtx::as_ptr), ptr::null_mut(), sz, align, zero, eb)
-    })
-    .unwrap_or(ptr::null_mut())
-}
-pub(crate) fn host_palloc(bytes: usize, zero: bool) -> *mut u8 {
-    unsafe { host_alloc_raw(None, bytes, 8, zero) }
-}
-#[cfg(feature = "host-pg")]
-pub unsafe fn host_alloc_bytes(bytes: usize, zero: bool) -> *mut u8 {
-    unsafe { host_alloc_raw(None, bytes, 0, zero) }
-}
-pub(crate) fn host_palloc_copy(src: &[u8]) -> *mut u8 {
-    unsafe {
-        let out = host_palloc(src.len(), false);
-        if out.is_null() {
-            return ptr::null_mut();
-        }
-        if !src.is_empty() {
-            sift_pg_base::guard::write_slice(out, src.as_ref());
-        }
-        out
-    }
-}
-pub(crate) unsafe fn host_repalloc(ptr_arg: *mut u8, new_bytes: usize) -> *mut u8 {
-    alloc_ptr(|eb| unsafe { sift_host_realloc(ptr_arg, ptr::null_mut(), new_bytes.max(1), eb) })
-        .unwrap_or(ptr::null_mut())
-}
-pub(crate) unsafe fn host_pfree<T>(ptr_arg: *mut T) {
-    if !ptr_arg.is_null() {
-        unsafe { sift_host_free(ptr_arg) };
-    }
-}
+pub(crate) use sift_pg_base::guard::free_opt as host_pfree;
 #[cfg(feature = "host-pg")]
 pub(crate) struct PgFreePtr(pub(crate) *mut c_void);
 #[cfg(feature = "host-pg")]
@@ -56,64 +22,20 @@ impl Drop for PgFreePtr {
     }
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub unsafe fn host_free_ptr<T>(ptr_arg: *mut T) {
-    unsafe { host_pfree(ptr_arg) };
-}
-pub(crate) fn host_palloc_slice<T: Copy>(items: &[T]) -> *mut T {
-    if items.is_empty() {
-        return ptr::null_mut();
-    }
-    let bytes = core::mem::size_of_val(items);
-    let out = host_palloc(bytes, false).cast::<T>();
-    if out.is_null() {
-        return ptr::null_mut();
-    }
-    unsafe { sift_pg_base::guard::write_slice(out, items.as_ref()) };
-    out
-}
+pub use sift_pg_base::guard::free_opt as host_free_ptr;
 #[cfg(feature = "host-pg")]
-pub(crate) unsafe fn host_grow_copy(
-    cx: Option<&HostMemCtx>,
-    old_ptr: *mut c_void,
-    old_len: usize,
-    new_len: usize,
-    align: usize,
-) -> *mut u8 {
+pub(crate) unsafe fn host_grow_copy<'a, T: Copy>(
+    cx: Option<&'a HostMemCtx>,
+    old: &[T],
+    count: usize,
+) -> Result<sift_pg_base::pg::PgSlice<'a, MaybeUninit<T>>, SiftError> {
+    let data = alloc_typed_in::<MaybeUninit<T>>(context_ptr(cx), count, false)?;
     unsafe {
-        let dst = host_alloc_raw(cx, new_len, align, false);
-        if dst.is_null() {
-            return ptr::null_mut();
-        }
-        if !old_ptr.is_null() && old_len > 0 {
-            let copy_len = old_len.min(new_len);
-            sift_pg_base::guard::copy_opt(old_ptr.cast::<u8>(), dst.cast::<u8>(), copy_len);
-            sift_host_free(old_ptr);
-        } else if !old_ptr.is_null() {
-            sift_host_free(old_ptr);
-        }
-        dst
+        let mut slots = sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(data, count))
+            .ok_or_else(crate::storage::common::oom_err)?;
+        slots[..old.len()].write_copy_of_slice(old);
+        Ok(slots)
     }
-}
-pub(crate) unsafe fn collect_c_blobs<'a>(
-    blobs: *const *const c_void,
-    lens: *const u64,
-    n: i32,
-    min_len: usize,
-) -> Option<Vec<&'a [u8]>> {
-    if n <= 0 || blobs.is_null() || lens.is_null() {
-        return None;
-    }
-    let count = n as usize;
-    let mut slices = Vec::with_capacity(count);
-    for i in 0..count {
-        let (p, l) = unsafe { (*blobs.add(i), *lens.add(i)) };
-        if p.is_null() || (l as usize) < min_len {
-            return None;
-        }
-        slices.push(unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), l as usize) });
-    }
-    Some(slices)
 }
 #[inline]
 pub(crate) fn corrupt_data(msg: impl Into<String>) -> SiftError {
@@ -135,10 +57,7 @@ pub unsafe fn part_buf_reserve(buf: &mut SiftPartBuf, extra: u64) -> bool {
     let Ok(new_cap_usize) = usize::try_from(new_cap) else {
         return false;
     };
-    let new_data = unsafe { host_alloc_bytes(new_cap_usize, false) };
-    if new_data.is_null() {
-        return false;
-    }
+    let Ok(new_data) = sift_pg_base::pg::mem::alloc_typed::<u8>(new_cap_usize, false) else { return false };
     if !buf.data.is_null() {
         if buf.len > 0 {
             unsafe { sift_pg_base::guard::copy_opt(buf.data, new_data, buf.len as usize) };
@@ -180,41 +99,18 @@ pub fn err_from_buf(st: SiftStatus, eb: &SiftErrBuf) -> SiftError {
     crate::guard::err_from_buf(st, eb)
 }
 #[cfg(feature = "host-pg")]
-pub(crate) fn copy_slice_to_pg<T: Copy>(src: &[T], alloc_min_one: bool) -> Result<*mut T, SiftError> {
-    if src.is_empty() && !alloc_min_one {
-        return Ok(ptr::null_mut());
-    }
-    let bytes = src.len().max(usize::from(alloc_min_one)) * core::mem::size_of::<T>();
-    let raw = pg_alloc_cur(bytes, false)?.cast::<T>();
-    unsafe { sift_pg_base::guard::write_slice(raw, src.as_ref()) };
-    Ok(raw)
-}
-#[cfg(feature = "host-pg")]
 pub(crate) use crate::guard::cstr_or_empty;
-#[cfg(feature = "host-pg")]
 #[cfg(feature = "host-pg")]
 pub use sift_pg_base::pg::check_interrupts;
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) unsafe fn part_open_desc<P>(
-    rel: &sift_abi::HostRel,
-    desc: *const crate::f2::storage::abi::SiftPartDesc,
+pub(crate) unsafe fn part_open_desc<'a>(
+    rel: &'a sift_abi::HostRel,
+    desc: &crate::f2::storage::abi::SiftPartDesc,
     part_id: u32,
-) -> *mut P {
-    unsafe { crate::f2::storage::part::base::api::sift_part_open_desc(rel.as_ptr(), desc.cast(), part_id).cast() }
+) -> &'a crate::host::CPart {
+    unsafe { &*crate::storage::part::base::api::sift_part_open_desc(rel.as_ptr(), ptr::from_ref(desc).cast(), part_id) }
 }
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn part_read_section<T>(
-    rel: &sift_abi::HostRel,
-    part: *const sift_pg_col::host::types::CSiftPart,
-    tag: u16,
-    len_out: *mut u64,
-) -> *mut T {
-    unsafe { crate::f2::storage::part::base::api::sift_part_read_section(rel.as_ptr(), part, tag, len_out).cast() }
-}
-#[cfg(feature = "host-pg")]
-pub(crate) use crate::f2::storage::part::base::api::sift_part_read_section_bytes as part_read_section_bytes;
 #[cfg(feature = "host-pg")]
 pub(crate) use crate::f2::storage::part::base::api::sift_part_section_length as part_section_length;
 #[cfg(feature = "host-pg")]
@@ -223,9 +119,9 @@ pub(crate) use crate::f2::storage::part::base::api::sift_part_view_section as pa
 #[inline]
 pub(crate) unsafe fn part_write(
     rel: &sift_abi::HostRel,
-    input: *const c_void,
+    input: &crate::storage::granule::part::write_abi::CPartIn,
 ) -> crate::f2::storage::abi::SiftPartDesc {
-    let d = unsafe { crate::f2::storage::part::base::api::sift_part_write(rel.as_ptr(), input.cast()) };
+    let d = unsafe { crate::f2::storage::part::base::api::sift_part_write(rel.as_ptr(), ptr::from_ref(input).cast()) };
     unsafe { ptr::read((&raw const d).cast()) }
 }
 #[cfg(feature = "host-pg")]
@@ -297,18 +193,26 @@ pub(crate) fn status_from_eb(eb: &SiftErrBuf, fallback: SiftStatus) -> SiftStatu
     if eb.status != 0 { SiftStatus::from_u32(eb.status) } else { fallback }
 }
 #[inline]
-pub(crate) fn alloc_ptr<T>(f: impl FnOnce(&mut SiftErrBuf) -> *mut T) -> Result<*mut T, SiftError> {
+#[cfg(feature = "host-pg")]
+fn allocate_scope<T>(len: usize, zero: bool, huge: bool) -> Result<ScopeSlice<MaybeUninit<T>>, SiftError> {
+    let bytes = sift_pg_base::pg::mem::checked_array_bytes::<T>(len)?.max(1);
     let mut out = ptr::null_mut();
     crate::guard::call_host(|eb| {
-        out = f(eb);
+        out = unsafe {
+            if huge {
+                crate::storage::abi::granule::sift_f2d_scope_alloc_huge(bytes, eb)
+            } else {
+                crate::storage::abi::granule::sift_f2d_scope_alloc(bytes, zero, eb)
+            }
+        };
         if out.is_null() {
-            let st = sift_abi::SiftStatus::from_u32(eb.status);
-            if st.is_ok() { sift_abi::SiftStatus::ErrOom } else { st }
+            let st = SiftStatus::from_u32(eb.status);
+            if st.is_ok() { SiftStatus::ErrOom } else { st }
         } else {
-            sift_abi::SiftStatus::Ok
+            SiftStatus::Ok
         }
     })?;
-    Ok(out)
+    unsafe { ScopeSlice::adopt(ptr::slice_from_raw_parts_mut(out.cast(), len).as_mut()) }
 }
 #[cfg(feature = "host-pg")]
 #[cold]
@@ -321,31 +225,20 @@ pub(crate) unsafe fn raise_sift_err(e: SiftError) -> ! {
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) fn scope_alloc(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
-    alloc_ptr(|eb| unsafe { crate::f2::storage::abi::granule::sift_f2d_scope_alloc(bytes.max(1), zero, eb) })
+pub(crate) fn scope_alloc(bytes: usize, zero: bool) -> Result<ScopeSlice<MaybeUninit<u8>>, SiftError> {
+    scope_alloc_t(bytes, zero)
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub fn mcxt_alloc(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    alloc_ptr(|eb| unsafe { crate::c::sift_host_alloc(cx, ptr::null_mut(), bytes, 0, zero, eb) })
+pub(crate) fn scope_alloc_huge(bytes: usize) -> Result<ScopeSlice<MaybeUninit<u8>>, SiftError> {
+    allocate_scope(bytes, false, true)
 }
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn host_realloc(ptr_arg: *mut u8, bytes: usize) -> Result<*mut u8, SiftError> {
-    alloc_ptr(|eb| unsafe { crate::c::sift_host_realloc(ptr_arg, ptr::null_mut(), bytes, eb) })
-}
+pub(crate) use crate::storage::abi::granule::sift_f2d_scope_free as scope_free;
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) fn scope_alloc_huge(bytes: usize) -> Result<*mut c_void, SiftError> {
-    alloc_ptr(|eb| unsafe { crate::f2::storage::abi::granule::sift_f2d_scope_alloc_huge(bytes.max(1), eb) })
-}
+use crate::storage::granule::ScopeSlice;
 #[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn scope_free<T>(ptr_arg: *mut T) {
-    if !ptr_arg.is_null() {
-        unsafe { crate::f2::storage::abi::granule::sift_f2d_scope_free(ptr_arg.cast()) };
-    }
-}
+use core::mem::MaybeUninit;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub(crate) fn col_f8_key(f: f64) -> i64 {
@@ -355,32 +248,17 @@ pub(crate) fn col_f8_key(f: f64) -> i64 {
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub(crate) fn scope_alloc_t<T>(len: usize, zero: bool) -> Result<*mut T, SiftError> {
-    let bytes = len
-        .checked_mul(core::mem::size_of::<T>())
-        .ok_or_else(|| limit_err("allocation size overflow", "Split the operation into smaller batches."))?;
-    scope_alloc(bytes, zero).map(|p| p.cast::<T>())
-}
-#[cfg(feature = "host-pg")]
-pub(crate) use sift_pg_base::guard::{opt_slice as raw_slice, opt_slice_mut as raw_slice_mut};
-#[cfg(feature = "host-pg")]
-#[inline]
-pub(crate) unsafe fn opt_raw_slice<'a, T>(ptr_arg: *const T, len: usize) -> Option<&'a [T]> {
-    if ptr_arg.is_null() { None } else { Some(unsafe { raw_slice(ptr_arg, len) }) }
+pub(crate) fn scope_alloc_t<T>(len: usize, zero: bool) -> Result<ScopeSlice<MaybeUninit<T>>, SiftError> {
+    allocate_scope(len, zero, false)
 }
 #[cfg(feature = "host-pg")]
 pub(crate) use sift_pg_base::guard::write_opt;
 #[cfg(feature = "host-pg")]
-pub unsafe fn sift_f2_str_cmp(a: *const c_char, alen: u32, b: *const c_char, blen: u32) -> c_int {
-    let sa = if alen == 0 { &[][..] } else { unsafe { sift_pg_base::guard::opt_slice(a.cast::<u8>(), alen as usize) } };
-    let sb = if blen == 0 { &[][..] } else { unsafe { sift_pg_base::guard::opt_slice(b.cast::<u8>(), blen as usize) } };
-    match sa.cmp(sb) {
-        Ordering::Less => -1,
-        Ordering::Equal => 0,
-        Ordering::Greater => 1,
-    }
+pub(crate) use sift_pg_base::guard::{opt_slice as raw_slice, opt_slice_mut as raw_slice_mut};
+#[cfg(feature = "host-pg")]
+pub fn sift_f2_str_cmp(a: &[u8], b: &[u8]) -> Ordering {
+    a.cmp(b)
 }
-
 #[cfg(feature = "host-pg")]
 pub(crate) struct ReleaseContext<'a>(pub(crate) Option<sift_pg_base::pg::PgMemCtx<'a>>);
 #[cfg(feature = "host-pg")]

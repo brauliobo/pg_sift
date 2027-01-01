@@ -5,7 +5,7 @@ use crate::scope::leaf::call_host_init;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, HostSlot, SiftStatus};
+use sift_abi::{HostRel, HostSlot};
 use sift_host::SiftError;
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_f2_storage::storage::leaf;
@@ -34,15 +34,7 @@ pub(crate) unsafe fn btree_cursor_open(
         let _cl = unsafe { leaf::primitives::IndexClose { arg0: uix.cast(), ..Default::default() }.query() };
         return Ok((None, eq.oid0));
     }
-    let m: *mut F2sBtreeCtx = call_host_init(ptr::null_mut(), |out, err| {
-        let p = unsafe { pg_mcxt_alloc(None, size_of::<F2sBtreeCtx>(), 0, true, Some(err)) };
-        if p.is_null() {
-            SiftStatus::ErrOom
-        } else {
-            *out = p.cast();
-            SiftStatus::Ok
-        }
-    })?;
+    let m: *mut F2sBtreeCtx = unsafe { pg_mcxt_alloc(None, size_of::<F2sBtreeCtx>(), 0, true)? }.into_raw().cast();
     let close_heap = !(!p0.is_null() && f0);
     let heap = if close_heap {
         let rm = unsafe {

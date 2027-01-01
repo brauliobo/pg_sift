@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_f2_par_plan_stream(
 ) -> usize {
     unsafe {
         pg_global::result_out(0usize, |out| {
-            *out = sift_f2s3_par_plan_stream_try(&*scan, bytes, HostCallback::from_raw(emit, arg))?;
+            *out = sift_f2s3_par_plan_stream_try(&*scan, bytes, HostCallback { function: emit, argument: arg })?;
             Ok(())
         })
     }

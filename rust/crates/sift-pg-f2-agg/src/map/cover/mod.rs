@@ -1,6 +1,7 @@
 use crate::leaf::ops::{sift_pg_map_inline_ok, sift_pg_map_rel_has_embedded_preagg};
 pub(crate) use crate::preagg::core::misses::Miss;
 use sift_abi::HostRel;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::host::GranuleOffer;
 pub(crate) mod combine;
@@ -296,6 +297,7 @@ unsafe fn bind_granule_rs(
                     && mr.pb.stored_idx < sift_pg_map_list_len(mr.stored.cast::<sift_abi::PgList>().as_ref())
                 {
                     (*sift_pg_map_list_nth(mr.stored.cast::<sift_abi::PgList>().as_ref(), mr.pb.stored_idx)
+                        .as_ptr()
                         .cast::<CSiftPreaggStored>())
                     .rejected
                 } else {
@@ -395,7 +397,8 @@ unsafe fn bind_granule_rs(
         }
         if !mr.emb_checked {
             let mut emb_incompat = false;
-            let no_emb = or.desc().is_some_and(|d| d.level > 0) || !sift_pg_map_rel_has_embedded_preagg(or.rel());
+            let no_emb =
+                or.desc().is_some_and(|d| d.level > 0) || !sift_pg_map_rel_has_embedded_preagg(or.record().rel);
             if map_bind_payload_rs(mr, or, ptr::null_mut(), -1, None, &mut emb_incompat)? {
                 return map_try_bound_rs(mr, or, ptr::null_mut(), miss);
             }
@@ -429,7 +432,7 @@ unsafe fn try_granule(mr: &mut CMapPreagg<'_>, o: &GranuleOffer<'_>) -> Result<b
         };
         let part_gen = desc.part_gen;
         if mr.permanent_no_cube || (mr.bound && mr.part_gen == part_gen && mr.part_no_cube && o.gd().is_some()) {
-            mr.misses.note(o.rel().cast::<HostRel>().as_ref(), Miss::fixable(SLUG_NO_MATCHING_CUBE));
+            mr.misses.note(o.rel(), Miss::fixable(SLUG_NO_MATCHING_CUBE));
             return Ok(false);
         }
         let has_lazy = sift_pg_base::pg::ast::list_iter_ptr::<CMapLazyStored>(mr.lazy_stored.cast()).any(|cand_ptr| {
@@ -448,7 +451,7 @@ unsafe fn try_granule(mr: &mut CMapPreagg<'_>, o: &GranuleOffer<'_>) -> Result<b
                 mr.run.note_reason(SLUG_COST_EXCEEDS);
             }
             let slug = if desc.level == 0 { SLUG_L0_PART } else { SLUG_NO_PREAGG };
-            mr.misses.note(o.rel().cast::<HostRel>().as_ref(), Miss::fixable(slug));
+            mr.misses.note(o.rel(), Miss::fixable(slug));
             return Ok(false);
         }
         let mut miss = None;

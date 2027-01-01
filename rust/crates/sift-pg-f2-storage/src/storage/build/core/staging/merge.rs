@@ -480,10 +480,12 @@ impl BuildStage<'_> {
         if !runs.is_empty() {
             let share = if self.epochs.is_some() { 4 } else { 1 };
             let estimate = Estimate { rows: (rows / share).max(1), bytes: (bytes / share).max(1) };
-            // SAFETY: the codecs live until the stage is closed.
-            let mut sink = unsafe { PartSink::new(build, part, self.codecs.as_ref(), estimate, self.epochs) };
+            let codecs = self.codecs.take();
+            let mut sink = PartSink::new(build, part, codecs.as_deref(), estimate, self.epochs);
             self.merge_runs(&runs, Reads::Rows, |row, epoch| sink.push(row, epoch))?;
             sink.finish()?;
+            drop(sink);
+            self.codecs = codecs;
             self.pool.counts().add(Count::MergedRows, rows);
         }
         drop(in_part);

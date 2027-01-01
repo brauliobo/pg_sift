@@ -58,11 +58,6 @@ impl<'a> GranuleOffer<'a> {
         &self.0
     }
 
-    #[inline]
-    pub const fn as_ptr(&self) -> *const CSiftF2GranOffer {
-        ptr::from_ref(&self.0)
-    }
-
     /// The offer for other filters: what the scan found out about its own ones does not apply to them.
     #[must_use]
     pub fn with_preds(mut self, preds: &'a [SiftColPred]) -> Self {
@@ -94,15 +89,12 @@ impl<'a> GranuleOffer<'a> {
 
     #[must_use]
     pub fn with_kept(mut self, kept: &'a mut KeptPreds<'a>) -> Self {
-        fn or_null<T>(values: &[T]) -> *const T {
-            if values.is_empty() { ptr::null() } else { values.as_ptr() }
-        }
         self.0.npreds = kept.preds.len() as c_int;
         self.0.preds = kept.preds.as_ptr();
         self.0.psets = if kept.psets.is_empty() { ptr::null_mut() } else { kept.psets.as_mut_ptr() };
-        self.0.decided = or_null(&kept.decided);
-        self.0.zones = or_null(&kept.zones).cast();
-        self.0.exceptions = or_null(&kept.exceptions);
+        self.0.decided = if kept.decided.is_empty() { ptr::null() } else { kept.decided.as_ptr().cast() };
+        self.0.zones = if kept.zones.is_empty() { ptr::null() } else { kept.zones.as_ptr().cast() };
+        self.0.exceptions = if kept.exceptions.is_empty() { ptr::null() } else { kept.exceptions.as_ptr().cast() };
         self
     }
 
@@ -173,41 +165,33 @@ impl<'a> GranuleOffer<'a> {
     /// # Safety
     /// `rel` and `part` must be null or valid for `'a`.
     #[must_use]
-    pub const unsafe fn with_source(
+    pub fn with_source(
         mut self,
-        rel: Option<&HostRel>,
-        part: *const CSiftPart,
+        rel: Option<&'a HostRel>,
+        part: Option<&'a CSiftPart>,
         desc: &'a SiftPartDesc,
     ) -> Self {
         self.0.rel = match rel {
             Some(r) => r.as_ptr(),
             None => ::core::ptr::null_mut(),
         };
-        self.0.part = part;
+        self.0.part = part.map_or(ptr::null(), ptr::from_ref);
         self.0.desc = ptr::from_ref(desc).cast();
         self
     }
 
-    #[inline]
-    pub const fn rel(&self) -> *mut HostRel {
-        self.0.rel
+    pub fn rel(&self) -> Option<&'a HostRel> {
+        unsafe { self.0.rel.as_ref() }
     }
-
-    #[inline]
-    pub const fn part(&self) -> *const CSiftPart {
-        self.0.part
+    pub fn part(&self) -> Option<&'a CSiftPart> {
+        unsafe { self.0.part.as_ref() }
     }
-
-    #[inline]
-    pub const fn snap(&self) -> *mut HostSnap {
-        self.0.snap
+    pub fn snap(&self) -> Option<&'a HostSnap> {
+        unsafe { self.0.snap.as_ref() }
     }
-
-    #[inline]
-    pub const fn px(&self) -> *const HostPendingIndex {
-        self.0.px
+    pub fn px(&self) -> Option<&'a HostPendingIndex> {
+        unsafe { self.0.px.as_ref() }
     }
-
     #[inline]
     pub fn desc(&self) -> Option<&'a SiftPartDesc> {
         self.view().desc
@@ -235,26 +219,9 @@ impl<'a> GranuleOffer<'a> {
         self.schema().map_or(&[], |s| s.cols())
     }
 
-    #[inline]
-    pub const fn schema_ptr<T>(&self) -> *const T {
-        self.0.schema.cast()
+    pub fn dead(&self) -> Option<&'a crate::storage::l0::delvec::CDvGran> {
+        unsafe { self.0.dead.cast::<crate::storage::l0::delvec::CDvGran>().as_ref() }
     }
-
-    #[inline]
-    pub const fn desc_ptr<T>(&self) -> *const T {
-        self.0.desc.cast()
-    }
-
-    #[inline]
-    pub const fn patch_ptr<T>(&self) -> *const T {
-        self.0.patch.cast()
-    }
-
-    #[inline]
-    pub const fn dead<T>(&self) -> *const T {
-        self.0.dead.cast()
-    }
-
     #[inline]
     pub const fn has_patch(&self) -> bool {
         !self.0.patch.is_null()
@@ -351,13 +318,8 @@ impl<'a> GranuleOffer<'a> {
         ((zone.flags & SIFT_ZONE_NONE) == 0 && !excepted).then_some(zone)
     }
 
-    /// The prepared set of filter `k`, or null.
-    #[inline]
-    pub fn pred_set(&self, k: usize) -> *mut CSiftPredSet {
-        if self.0.psets.is_null() || k >= self.npreds() {
-            return ptr::null_mut();
-        }
-        self.0.psets.wrapping_add(k)
+    pub unsafe fn pred_set(&self, k: usize) -> Option<&mut CSiftPredSet> {
+        unsafe { sift_pg_base::guard::opt_slice_mut(self.0.psets, self.npreds()).get_mut(k) }
     }
 
     /// Whether the part keeps its columns in an order of its own.

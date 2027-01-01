@@ -268,3 +268,5 @@ pub struct CStrMemoEnt {
     pub bytes: *const c_char,
     pub live: *const u64,
 }
+
+sift_pg_base::from_zeros!(CR3DictEnc, CR3DictPredCache, CFsstPredCache, CFsstNeedle, CFsstHashSlot);

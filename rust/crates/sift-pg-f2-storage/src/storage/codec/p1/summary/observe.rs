@@ -169,67 +169,61 @@ pub(crate) fn sift_r3_p1_summary_observe(sum: &mut CP1WorkerSummary, rows: &Rows
     }
 }
 /// The bytes of the summary for another worker, allocated in the current memory context.
-pub(crate) fn sift_r3_p1_summary_serialize(sum: &CP1WorkerSummary) -> Result<(*mut u8, usize), SiftError> {
-    let mut buf = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
-    sb_init(&mut buf)?;
-    let res: Result<(), SiftError> = (|| {
-        sb_append(&mut buf, &P1_SUM_MAGIC.to_ne_bytes())?;
-        sb_append(&mut buf, &(sum.ncols as u32).to_ne_bytes())?;
-        sb_append(&mut buf, &sum.total_rows.to_ne_bytes())?;
-        for cs in unsafe { opt_slice(sum.cols, sum.ncols.max(0) as usize) } {
-            let flags = [
-                cs.kind,
-                u8::from(cs.dict_overflow),
-                u8::from(cs.has_exc),
-                u8::from(cs.any_key_present),
-                u8::from(cs.any_key_absent),
-                u8::from(cs.has_int_range),
-                u8::from(cs.int_overflow),
-                if cs.int_overflow { 0 } else { cs.int_ndist },
-            ];
-            sb_append(&mut buf, &flags)?;
-            sb_append(&mut buf, &cs.int_min.to_ne_bytes())?;
-            sb_append(&mut buf, &cs.int_max.to_ne_bytes())?;
-            if !cs.int_overflow && cs.int_ndist > 0 {
-                sb_append_raw(&mut buf, cs.int_seen.as_ptr().cast::<u8>(), (cs.int_ndist as usize) * 8)?;
-            }
-            sb_append(&mut buf, &cs.non_null_count.to_ne_bytes())?;
-            sb_append(&mut buf, &cs.total_str_bytes.to_ne_bytes())?;
-            sb_append_raw(&mut buf, cs.distinct_est_hll.as_ptr().cast::<u8>(), 64 * 8)?;
-            let dn = if cs.dict_overflow { 0 } else { cs.dict_n };
-            let dbytes = if cs.dict_overflow { 0 } else { cs.dict_bytes.len as u32 };
-            sb_append(&mut buf, &dn.to_ne_bytes())?;
-            sb_append(&mut buf, &dbytes.to_ne_bytes())?;
-            if !cs.dict_overflow && cs.dict_n > 0 {
-                sb_append_raw(&mut buf, cs.dict_off.cast::<u8>(), (cs.dict_n as usize) * 4)?;
-                sb_append_raw(&mut buf, cs.dict_len.cast::<u8>(), (cs.dict_n as usize) * 4)?;
-                sb_append_raw(&mut buf, cs.dict_freq.cast::<u8>(), (cs.dict_n as usize) * 8)?;
-                if cs.dict_bytes.len > 0 {
-                    sb_append_raw(&mut buf, cs.dict_bytes.data.cast::<u8>(), cs.dict_bytes.len as usize)?;
-                }
-            }
-            sb_append(&mut buf, &cs.nsamples.to_ne_bytes())?;
-            if cs.kind == (SIFT_CELL_STR as u8) && cs.nsamples > 0 {
-                for (i, &sl) in unsafe { opt_slice(cs.str_samp_len, cs.nsamples as usize) }.iter().enumerate() {
-                    let tg = unsafe { *cs.str_samp_tag.add(i) };
-                    sb_append(&mut buf, &sl.to_ne_bytes())?;
-                    sb_append(&mut buf, &[tg])?;
-                    if sl > 0 {
-                        let sp = unsafe { *cs.str_samp.add(i) };
-                        sb_append_raw(&mut buf, sp.cast::<u8>(), sl as usize)?;
-                    }
-                }
-            } else if cs.kind == (SIFT_CELL_F8 as u8) && cs.nsamples > 0 {
-                sb_append_raw(&mut buf, cs.f8_samp.cast::<u8>(), (cs.nsamples as usize) * 8)?;
+pub(crate) fn sift_r3_p1_summary_serialize(sum: &CP1WorkerSummary) -> Vec<u8> {
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&P1_SUM_MAGIC.to_ne_bytes());
+    buf.extend_from_slice(&(sum.ncols as u32).to_ne_bytes());
+    buf.extend_from_slice(&sum.total_rows.to_ne_bytes());
+    for cs in unsafe { opt_slice(sum.cols, sum.ncols.max(0) as usize) } {
+        let flags = [
+            cs.kind,
+            u8::from(cs.dict_overflow),
+            u8::from(cs.has_exc),
+            u8::from(cs.any_key_present),
+            u8::from(cs.any_key_absent),
+            u8::from(cs.has_int_range),
+            u8::from(cs.int_overflow),
+            if cs.int_overflow { 0 } else { cs.int_ndist },
+        ];
+        buf.extend_from_slice(&flags);
+        buf.extend_from_slice(&cs.int_min.to_ne_bytes());
+        buf.extend_from_slice(&cs.int_max.to_ne_bytes());
+        if !cs.int_overflow && cs.int_ndist > 0 {
+            buf.extend_from_slice(unsafe { opt_slice(cs.int_seen.as_ptr().cast::<u8>(), (cs.int_ndist as usize) * 8) });
+        }
+        buf.extend_from_slice(&cs.non_null_count.to_ne_bytes());
+        buf.extend_from_slice(&cs.total_str_bytes.to_ne_bytes());
+        buf.extend_from_slice(unsafe { opt_slice(cs.distinct_est_hll.as_ptr().cast::<u8>(), 64 * 8) });
+        let dn = if cs.dict_overflow { 0 } else { cs.dict_n };
+        let dbytes = if cs.dict_overflow { 0 } else { cs.dict_bytes.len as u32 };
+        buf.extend_from_slice(&dn.to_ne_bytes());
+        buf.extend_from_slice(&dbytes.to_ne_bytes());
+        if !cs.dict_overflow && cs.dict_n > 0 {
+            buf.extend_from_slice(unsafe { opt_slice(cs.dict_off.cast::<u8>(), (cs.dict_n as usize) * 4) });
+            buf.extend_from_slice(unsafe { opt_slice(cs.dict_len.cast::<u8>(), (cs.dict_n as usize) * 4) });
+            buf.extend_from_slice(unsafe { opt_slice(cs.dict_freq.cast::<u8>(), (cs.dict_n as usize) * 8) });
+            if cs.dict_bytes.len > 0 {
+                buf.extend_from_slice(unsafe {
+                    opt_slice(cs.dict_bytes.data.cast::<u8>(), cs.dict_bytes.len as usize)
+                });
             }
         }
-        Ok(())
-    })();
-    if let Err(e) = res {
-        unsafe { scope_free(buf.data) };
-        return Err(e);
+        buf.extend_from_slice(&cs.nsamples.to_ne_bytes());
+        if cs.kind == (SIFT_CELL_STR as u8) && cs.nsamples > 0 {
+            for (i, &sl) in unsafe { opt_slice(cs.str_samp_len, cs.nsamples as usize) }.iter().enumerate() {
+                let tg = unsafe { *cs.str_samp_tag.add(i) };
+                buf.extend_from_slice(&sl.to_ne_bytes());
+                buf.extend_from_slice(&[tg]);
+                if sl > 0 {
+                    let sp = unsafe { *cs.str_samp.add(i) };
+                    buf.extend_from_slice(unsafe { opt_slice(sp.cast::<u8>(), sl as usize) });
+                }
+            }
+        } else if cs.kind == (SIFT_CELL_F8 as u8) && cs.nsamples > 0 {
+            buf.extend_from_slice(unsafe { opt_slice(cs.f8_samp.cast::<u8>(), (cs.nsamples as usize) * 8) });
+        }
     }
-    Ok((buf.data.cast(), buf.len as usize))
+    buf
 }
 pub(crate) fn rd_bytes(cur: &mut &[u8], dst: &mut [u8]) -> Result<(), SiftError> {
     if cur.len() < dst.len() {
@@ -250,16 +244,8 @@ pub(crate) fn rd_u64(cur: &mut &[u8]) -> Result<u64, SiftError> {
     rd_bytes(cur, &mut b)?;
     Ok(u64::from_ne_bytes(b))
 }
-/// Frees the summary, if there is one.
-///
-/// # Safety
-/// `sum` must be null or live, and not be used again.
-pub(crate) unsafe fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
+pub(super) fn release_summary(sum: &CP1WorkerSummary) {
     unsafe {
-        if sum.is_null() {
-            return;
-        }
-        let sum = &mut *sum;
         let held = sum.preagg.as_ref().map_or(0, Rows::mem_bytes);
         let freed = sift_r3_p1_ctx_mem_allocated(&*sum.cx) + held;
         pg_mcxt_delete(sum.cx);

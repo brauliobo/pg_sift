@@ -60,8 +60,8 @@ fn point_stream_free_col(used: &mut usize, pc: &mut CPointStreamCol) {
         return;
     }
     unsafe {
-        scope_free(pc.hashes);
-        scope_free(pc.refs);
+        scope_free(pc.hashes.cast());
+        scope_free(pc.refs.cast());
         *used -= (pc.cap as usize) * (8 + 4);
     }
     pc.hashes = ptr::null_mut();
@@ -91,12 +91,7 @@ fn point_stream_init(w: &mut StreamWriter<'_>, gcols: &[CColIn]) {
             {
                 continue;
             }
-            if col_in_key_leaf(col)
-                || col.group1 != 0
-                || !col.eoff.is_null()
-                || !col_in_promo(col).is_null()
-                || col.astext
-            {
+            if col_in_key_leaf(col) || col.group1 != 0 || !col.eoff.is_null() || col_in_promo(col) || col.astext {
                 continue;
             }
             if col.kind == SIFT_CELL_INT as i32 && col.hint != SIFT_CHINT_AUTO {
@@ -191,9 +186,18 @@ pub(crate) fn sift_r3_stream_point_add(
                         unsafe {
                             let bytes = nc * core::mem::size_of::<T>();
                             let p = if !slot.is_null() {
-                                sift_f2d_repalloc_huge((*slot).cast(), bytes)?
+                                sift_f2d_repalloc_huge(
+                                    sift_pg_base::pg::PgSlice::from_raw(core::ptr::slice_from_raw_parts_mut(
+                                        (*slot).cast(),
+                                        bytes / 2,
+                                    ))
+                                    .ok_or_else(crate::storage::common::oom_err)?,
+                                    bytes,
+                                )?
+                                .into_raw()
+                                .cast::<core::ffi::c_void>()
                             } else {
-                                sift_f2d_alloc_huge(cx.as_ref(), bytes, false)?
+                                sift_f2d_alloc_huge(cx.as_ref(), bytes, false)?.into_raw().cast::<core::ffi::c_void>()
                             };
                             *slot = p.cast();
                             Ok(())
@@ -257,7 +261,7 @@ pub(crate) fn sift_r3_stream_point_finish(
         let hdr = CPointHdr { magic: SIFT_POINT_MAGIC, version: SIFT_POINT_VERSION, ncols: nkeep as u16 };
         let hsz = core::mem::size_of::<CPointHdr>();
         let csz = core::mem::size_of::<CPointCol>();
-        sb_append_raw(out, (&raw const hdr).cast::<u8>(), hsz)?;
+        sb_append_raw(out, core::slice::from_ref(&hdr))?;
         host_result!(sift_f2d_gran_sb_spaces(out, (nkeep * csz) as i32))?;
         let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];
         for k in 0..nkeep {

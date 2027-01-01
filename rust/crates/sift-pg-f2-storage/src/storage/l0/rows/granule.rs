@@ -123,9 +123,8 @@ impl<'a> ColumnChunk<'a> {
         if tag == 0 {
             return Ok(Cell { value, tag, payload: &[] });
         }
-        let (at, len) = exc_payload_one(self.view, self.col, row as i32)?;
-        // SAFETY: as for the text.
-        Ok(Cell { value, tag, payload: unsafe { opt_slice(at.cast(), len as usize) } })
+        let payload = exc_payload_one(self.view, self.col, row as i32)?.unwrap_or_default();
+        Ok(Cell { value, tag, payload })
     }
 
     /// The places of the elements of the rows in `span`, when this column counts them.

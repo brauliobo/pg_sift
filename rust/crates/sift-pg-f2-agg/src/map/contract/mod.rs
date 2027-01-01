@@ -128,7 +128,7 @@ pub(crate) unsafe fn map_read_soa_gran_rs(
         let mut rspec: SiftPreaggReadSpec = FromZeros::new_zeroed();
         map_build_read_spec_rs(mr, or, cd, &mut rspec)?;
         let (pb, ce) = (&mr.pb, mr.cur_cache);
-        let rel = if !pb.stored.is_null() { (*pb.stored).index } else { or.rel() };
+        let rel = if !pb.stored.is_null() { (*pb.stored).index } else { or.record().rel };
         let slot = map_stored_slot(pb.record.as_ref(), or.g());
         let part_nbytes = pb.record.as_ref().map_or(0, |r| r.part.nbytes);
         let dir_rej = map_budget_dir_rejects_rs(ce, &*rel, pb.pp.cast(), pb.cube, slot, &rspec)?;
@@ -216,7 +216,7 @@ pub(crate) unsafe fn map_live_budget_rejects_rs(
         if rspec.max_stored_work <= 0.0 {
             return Ok(false);
         }
-        let rel = if !pb.stored.is_null() { (*pb.stored).index } else { or.rel() };
+        let rel = if !pb.stored.is_null() { (*pb.stored).index } else { or.record().rel };
         let slot = map_stored_slot(pb.record.as_ref(), or.g());
         let dir_rej = map_budget_dir_rejects_rs(mr.cur_cache, &*rel, pb.pp.cast(), pb.cube, slot, &rspec)?;
         if dir_rej {

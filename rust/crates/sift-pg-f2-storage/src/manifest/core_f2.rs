@@ -108,17 +108,12 @@ unsafe extern "C" {
 pub use crate::abi::externs::MemoryContextDelete;
 pub(crate) use crate::f2::storage::root::rel::meta_api::sift_col_meta_set_inline;
 pub use crate::pg::externs::{
-    BufFileClose, BufferGetBlockNumber, CurrentMemoryContext, MemoryContextMemAllocated, MemoryContextReset,
+    BufferGetBlockNumber, CurrentMemoryContext, MemoryContextMemAllocated, MemoryContextReset,
     ReadNextFullTransactionId, RecoveryInProgress, TopTransactionContext, UnlockPage, UnlockRelation, index_close,
     pfree, read_stream_end, relation_close, sift_cf2_rt_spin_acquire, sift_cf2_rt_spin_init, sift_cf2_rt_spin_release,
     sift_fsm_scanned_here, sift_rs_owned_drop, sift_xid_unassignable,
 };
 pub use crate::pg::pages::{lock_buffer, unlock_buffer};
-pub use sift_pg_core::sys::runtime::spool::sift_spool_len;
-#[inline]
-pub unsafe extern "C" fn sift_spool_close(s: *mut sift_abi::handles::SiftSpool) {
-    unsafe { sift_pg_core::sys::runtime::spool::sift_spool_close(s.cast()) }
-}
 #[inline]
 pub(crate) unsafe fn sift_xlog_abort(x: &mut CSiftXlog) {
     unsafe {

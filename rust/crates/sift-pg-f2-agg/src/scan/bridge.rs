@@ -125,7 +125,7 @@ pub unsafe fn sift_f2_scan_bridge_probe(
         sift_rs_granule_tids_head(&*v, sift_pg_base::guard::opt_slice_mut(tids, n as usize))?;
         let patches = sift_cdi_map_granule(cd_map.cast(), g);
         if !patches.is_null() {
-            sift_rs_cdi_remap_tids(patches, tids, n)?;
+            sift_rs_cdi_remap_tids(&*patches, sift_pg_base::guard::opt_slice_mut(tids, n as usize))?;
         }
         let any_dead = !dg.is_null() && read_dv_mask64(&*dg.cast(), snap.as_ref(), &mut *dead.cast())? > 0;
         sift_pg_base::guard::write_opt(any_dead_out, any_dead);

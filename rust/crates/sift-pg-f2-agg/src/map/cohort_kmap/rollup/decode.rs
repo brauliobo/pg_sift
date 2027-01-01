@@ -218,7 +218,7 @@ pub(super) unsafe fn get_or_open_lookup_cache(
         let oid = sift_f2pg_two_rel_id(src_rel.cast());
         for ep in sift_pg_base::pg::ast::list_iter_ptr::<CTwoLookupValidation>(lctx.validations.cast()) {
             let e = &*ep;
-            if e.index == oid && e.snapshot == offer.snap() {
+            if e.index == oid && e.snapshot == offer.record().snap {
                 return Ok(e.cache.cast());
             }
         }
@@ -230,7 +230,7 @@ pub(super) unsafe fn get_or_open_lookup_cache(
         let v = sift_pg_base::pg::mem::alloc_typed_in::<CTwoLookupValidation>(cx, 1, true)?;
         let vr = &mut *v;
         vr.index = oid;
-        vr.snapshot = offer.snap();
+        vr.snapshot = offer.record().snap;
         vr.cache = opened;
         lctx.validations = sift_f2pg_two_list_lappend(cx, lctx.validations, v.cast(), false)?;
         Ok(opened.cast())

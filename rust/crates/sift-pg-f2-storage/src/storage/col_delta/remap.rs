@@ -21,8 +21,8 @@ use sift_pg_base::pg::externs::sift_r3_host_mcxt_allocated;
 use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static CD_REMAP_CACHE: RefCell<CdRemapCache> = RefCell::new(CdRemapCache::new());
-    static CD_REMAPS_CX: Cell<usize> = const { Cell::new(0) };
-    static CD_REMAPS_INITED: Cell<bool> = const { Cell::new(false) };
+    static CD_REMAPS_CX: Cell<Option<&'static sift_abi::HostMemCtx>> = const { Cell::new(None) };
+
 }
 fn delete_cx(addr: usize) {
     if addr != 0 {
@@ -37,9 +37,8 @@ pub(crate) unsafe extern "C" fn committed_or_current_cb(_ctx: *mut c_void, xmin:
     }
     is_cur || did_commit
 }
-unsafe extern "C" fn committed_or_current_noted_cb(ctx: *mut c_void, xmin: u32, cid: u32) -> bool {
+unsafe fn committed_or_current_noted(w: &mut RemapWriters, xmin: u32, cid: u32) -> bool {
     unsafe {
-        let w = &mut *ctx.cast::<RemapWriters>();
         if w.last != 0 && w.last == xmin {
             return w.last_visible;
         }
@@ -82,14 +81,10 @@ pub(crate) unsafe extern "C" fn sift_rs_cd_remap_evict_one_cb(_ctx: *mut c_void)
 }
 pub(crate) unsafe extern "C" fn sift_rs_cd_remap_bytes_cb(_ctx: *mut c_void) -> usize {
     let cx = CD_REMAPS_CX.with(Cell::get);
-    if cx != 0 {
-        unsafe { (crate::host::bindings().crt.sift_cache_cx_bytes)(cx as *mut sift_abi::HostMemCtx) }
-    } else {
-        0
-    }
+    if let Some(cx) = cx { unsafe { (crate::host::bindings().crt.sift_cache_cx_bytes)(cx.as_ptr()) } } else { 0 }
 }
 pub(crate) unsafe extern "C" fn sift_rs_cd_remap_inval_cb(hashvalue: u32) {
-    if !CD_REMAPS_INITED.with(Cell::get) {
+    if CD_REMAPS_CX.with(Cell::get).is_none() {
         return;
     }
     let to_del =
@@ -103,7 +98,7 @@ pub(crate) fn sift_rs_cd_remap_sub_abort_cb() {
     remap_own_end(false);
 }
 pub(crate) fn remap_own_end(commit: bool) {
-    if !CD_REMAPS_INITED.with(Cell::get) {
+    if CD_REMAPS_CX.with(Cell::get).is_none() {
         return;
     }
     let to_del = CD_REMAP_CACHE.with(|c| c.borrow_mut().on_xact_end(commit));
@@ -111,14 +106,13 @@ pub(crate) fn remap_own_end(commit: bool) {
         delete_cx(addr);
     }
 }
-fn ensure_remap_inited() -> Result<(), SiftError> {
-    if CD_REMAPS_INITED.with(Cell::get) {
-        return Ok(());
+fn remap_context() -> Result<&'static sift_abi::HostMemCtx, SiftError> {
+    if let Some(cx) = CD_REMAPS_CX.with(Cell::get) {
+        return Ok(cx);
     }
     let cx = sift_cd_pg_remap_init_try()?;
-    CD_REMAPS_CX.with(|c| c.set(cx as usize));
-    CD_REMAPS_INITED.with(|c| c.set(true));
-    Ok(())
+    CD_REMAPS_CX.with(|c| c.set(Some(cx)));
+    Ok(cx)
 }
 #[derive(Default)]
 struct SlotHit {
@@ -131,7 +125,7 @@ struct SlotHit {
     tid_bloom: u64,
 }
 fn find_current(loc: &CRelFileLocator, entry: &CSiftPartitionEntry, cd_appends: u64) -> SlotHit {
-    if !CD_REMAPS_INITED.with(Cell::get) {
+    if CD_REMAPS_CX.with(Cell::get).is_none() {
         return SlotHit::default();
     }
     let key =
@@ -182,14 +176,13 @@ fn remap_store(
             delete_cx(cx as usize);
             return Ok(());
         }
-        ensure_remap_inited()?;
+        let parent = remap_context()?;
         if bytes > 0 && (bytes > limit / 4 || !(crate::host::bindings().crt.sift_cache_room)(bytes)) {
             delete_cx(cx as usize);
             return Ok(());
         }
         if !cx.is_null() {
-            let parent = CD_REMAPS_CX.with(Cell::get) as *mut u8;
-            (crate::host::bindings().crt.sift_cache_adopt_in)(cx, parent.cast());
+            (crate::host::bindings().crt.sift_cache_adopt_in)(cx, parent.as_ptr().cast());
         }
 
         let entry_val = CdRemapEntry {
@@ -261,7 +254,7 @@ unsafe fn indexed_point_lookup(
     tid: u64,
 ) -> Result<CSiftCdRemap, SiftError> {
     let mut target = CSiftColDeltaTarget { part_gen: 0, granule_id: 0, row_ordinal: 0, tid };
-    let ops = unsafe { CCdOps::visibility(None::<&mut ()>, committed_or_current_cb) };
+    let ops = unsafe { CCdOps::visibility(None) };
     point_lookup_raw(rel, entry.part_id, tv, ver, &mut target, &ops)?;
     if target.part_gen == 0 {
         return Ok(CSiftCdRemap::default());
@@ -317,11 +310,13 @@ unsafe fn cd_remap_build(
         };
         let map = {
             let _g = sift_pg_base::pg::PgMcxtGuard::switch(cx);
-            let ops = CCdOps::visibility(Some(writers), committed_or_current_noted_cb);
-            remap_load_ops_impl(rel, entry, Some(tv), ver, &ops)
+
+            remap_load_ops_impl(&*cx, rel, entry, Some(tv), ver, |xmin, cid| {
+                sift_pg_base::pg::pg_try_call(|| committed_or_current_noted(writers, xmin, cid))
+            })
         };
         let map = match map {
-            Ok(m) => m,
+            Ok(m) => m.map_or(ptr::null_mut(), |m| ptr::from_mut(m.leak())),
             Err(e) => {
                 delete_cx(cx as usize);
                 return Err(e);
@@ -379,7 +374,7 @@ pub(crate) unsafe fn remap_lookup_impl(
         }
         let anchor = cd_anchor_of(&tv);
         if (anchor.flags & CD_LA_INDEXED_DIR) != 0 {
-            if CD_REMAPS_INITED.with(Cell::get) {
+            if CD_REMAPS_CX.with(Cell::get).is_some() {
                 let key = CdRemapKey {
                     spc_oid: loc.spc_oid,
                     db_oid: loc.db_oid,
@@ -445,7 +440,7 @@ pub(crate) unsafe fn remap_is_current_impl(
         let anchor = cd_anchor_of(&tv);
         if (anchor.flags & CD_LA_INDEXED_DIR) != 0 {
             let mut target = CSiftColDeltaTarget { part_gen, granule_id, row_ordinal: row, tid: 0 };
-            let ops = CCdOps::visibility(None::<&mut ()>, committed_or_current_cb);
+            let ops = CCdOps::visibility(None);
             sift_cd_pg_col_delta_point_try(rel, e.part_id, &tv, 0, &mut target, &ops, None)?;
             let current = target.tid == 0 || target.tid == raw_tid;
             if let Some(tail_out) = tail_out.filter(|_| current) {

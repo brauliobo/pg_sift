@@ -276,17 +276,3 @@ pub(crate) fn preflight_bits_n(bits: u32, max_bits: u32, n: u32) -> Option<SiftC
         None
     }
 }
-pub(crate) unsafe fn prepare_out_and_live<'a>(
-    out: *mut u64,
-    live: *const u64,
-    n: u32,
-) -> (&'a mut [u64], Option<&'a [u64]>) {
-    unsafe {
-        cfstat_add(0, 1);
-        let nw = words_of(n);
-        out.write_bytes(0, nw);
-        let out_slice = sift_pg_base::guard::opt_slice_mut(out, nw);
-        let live_slice = if live.is_null() { None } else { Some(sift_pg_base::guard::opt_slice(live, nw)) };
-        (out_slice, live_slice)
-    }
-}

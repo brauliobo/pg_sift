@@ -35,7 +35,7 @@ pg_try_status_fns! {
     };
     pub(crate) sift_pg_f2scan_f2_rel(p_0: *mut sift_abi::HostRel, p_1: *mut *mut sift_abi::handles::SiftF2Rel) => *p_1 = sift_pg_f2_storage::storage::root::rel::rel::sift_f2_rel(p_0).cast();
     pub(crate) sift_pg_f2scan_f2_store_open(p_0: *mut sift_abi::HostRel, p_1: *mut *mut sift_abi::handles::SiftF2Store) => *p_1 = sift_pg_f2_storage::storage::store::sift_f2_store_open(p_0).cast();
-    pub(crate) sift_pg_f2scan_f2_store_from_oid(p_1: *mut *mut sift_abi::handles::SiftF2Store, u32_0: u32) => *p_1 = sift_pg_f2_storage::storage::store::sift_f2_store_from_oid(u32_0).cast();
+    pub(crate) sift_pg_f2scan_f2_store_from_oid(p_1: *mut *mut sift_abi::handles::SiftF2Store, u32_0: u32) => *p_1 = sift_pg_f2_storage::storage::store::sift_f2_store_from_oid(u32_0).as_ptr().cast();
     pub(crate) sift_pg_f2scan_col_plan_rel(p_0: *mut sift_abi::HostRel, p_1: *mut *mut sift_abi::handles::SiftColRel) => *p_1 = crate::common::host_arg(sift_pg_col::am::index_api::sift_col_plan_rel(p_0));
     pub(crate) sift_pg_f2scan_f2_store_rel(p_0: *mut sift_abi::handles::SiftF2Store, p_1: *mut sift_abi::handles::SiftF2Rel) => {
         let v = sift_pg_f2_storage::storage::part::marks::sift_f2_store_rel(p_0.cast());
@@ -45,7 +45,7 @@ pg_try_status_fns! {
     pub(crate) sift_pg_f2scan_tbl_f2_paths_ready(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftF2Store, b_0: *mut bool) => *b_0 = sift_pg_table::f2::api_ddl::sift_tbl_f2_paths_ready(&*p_0, &*p_1.cast());
     pub(crate) sift_pg_f2scan_stage_dead(p_0: *mut sift_abi::HostRel, p_1: *mut *mut u64, p_2: *mut sift_abi::HostSnap, i32_1: *mut i32) => *p_1 = sift_pg_f2_storage::storage::l0::ops::stage::api::sift_stage_dead(p_0, p_2, i32_1);
     pub(crate) sift_pg_f2scan_stage_has_pending(p_0: *mut sift_abi::HostRel, b_0: *mut bool) => *b_0 = sift_pg_f2_storage::storage::l0::ops::stage::stage_exports::sift_stage_has_pending(p_0);
-    pub(crate) sift_pg_f2scan_f2_staged_index(p_0: *mut u64, p_1: *mut *mut sift_abi::handles::SiftPendDelIndex, i32_1: i32) => *p_1 = sift_pg_f2_storage::storage::root::entry::sift_f2_staged_index(sift_pg_base::guard::opt_slice(p_0, i32_1.max(0) as usize)).cast();
+    pub(crate) sift_pg_f2scan_f2_staged_index(p_0: *mut u64, p_1: *mut *mut sift_abi::handles::SiftPendDelIndex, i32_1: i32) => *p_1 = sift_pg_f2_storage::storage::root::entry::sift_f2_staged_index(sift_pg_base::guard::opt_slice(p_0, i32_1.max(0) as usize)).map_or(core::ptr::null_mut(), |px| px.as_ptr().cast());
     pub(crate) sift_pg_f2scan_plan_cache_get(p_0: *mut sift_abi::HostRel, p_2: *mut c_void, p_3: *mut *mut sift_abi::handles::SiftPlanSnapshot) => {
         let cx = if p_2.is_null() { mcxt_current() } else { p_2.cast() };
         *p_3 = crate::common::host_arg(sift_pg_f2_storage::storage::root::cache::sift_plan_cache_get(p_0, cx));
@@ -57,11 +57,11 @@ pg_try_status_fns! {
     };
     pub(crate) sift_pg_f2scan_plan_hydrate_tails(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPlanSnapshot, p_2: *mut c_void, p_3: *mut *mut sift_abi::handles::SiftPartTailView) => {
         let cx = if p_2.is_null() { mcxt_current() } else { p_2.cast() };
-        *p_3 = sift_pg_f2_storage::manifest::mf::rt_tail::sift_plan_hydrate_tails(&*p_0, p_1.cast(), <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx)).cast();
+        *p_3 = sift_pg_f2_storage::manifest::mf::rt_tail::sift_plan_hydrate_tails(&*p_0, &mut *p_1.cast(), <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx)).into_raw().cast::<sift_pg_table::types::CSiftPartTailView>().cast();
     };
     pub(crate) sift_pg_f2scan_plan_tail_stats(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftPlanSnapshot, p_2: *mut c_void, f64_0: *mut f64) => {
         let cx = if p_2.is_null() { mcxt_current() } else { p_2.cast() };
-        *f64_0 = sift_pg_f2_storage::manifest::mf::rt_tail::sift_plan_tail_stats(&*p_0, p_1.cast(), <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx)).addr_frac;
+        *f64_0 = sift_pg_f2_storage::manifest::mf::rt_tail::sift_plan_tail_stats(&*p_0, &mut *p_1.cast(), <sift_pg_base::pg::McxtRef<'_> as sift_pg_base::pg::McxtOps>::from_raw(cx)).addr_frac;
     };
     pub(crate) sift_pg_f2scan_plan_cache_open_cached(p_0: *mut sift_abi::HostRel, b_0: *mut bool) => *b_0 = sift_pg_f2_storage::storage::root::cache::sift_plan_cache_open_cached(&*p_0);
     pub(crate) sift_pg_f2scan_f2_slab_view(p_0: *mut sift_abi::HostRel, p_1: *mut sift_abi::handles::SiftF2Store, p_2: *mut c_void, p_3: *mut *mut sift_abi::handles::SiftPlanSnapshot, p_4: *mut sift_abi::handles::SiftPlanSnapshot, b_0: bool) => {
@@ -69,7 +69,7 @@ pg_try_status_fns! {
         *p_3 = if b_0 {
             sift_pg_f2_storage::storage::root::scan::slab_view::sift_f2_slab_view(&*p_0, &*p_1.cast(), &*p_4.cast(), &*cx).map_or(core::ptr::null(), core::ptr::from_ref)
         } else {
-            sift_pg_f2_storage::storage::root::scan::slab_view::sift_f2_parallel_view(&*p_0, &*p_1.cast(), &*cx)
+            sift_pg_f2_storage::storage::root::scan::slab_view::sift_f2_parallel_view(&*p_0, &*p_1.cast(), &*cx).map_or(core::ptr::null(), core::ptr::from_ref)
         }.cast::<sift_abi::handles::SiftPlanSnapshot>().cast_mut();
     };
     pub(crate) sift_pg_f2scan_f2_manifest_meta(p_0: *mut sift_abi::HostRel, b_0: bool, u64_0: *mut u64) => {

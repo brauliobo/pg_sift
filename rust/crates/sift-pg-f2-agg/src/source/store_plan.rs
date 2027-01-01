@@ -13,6 +13,7 @@ use core::mem::{MaybeUninit, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::error::pg_try;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_col::host::types::StringInfoDataC;
@@ -497,8 +498,8 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
                 skr.sk_flags = SK_ISNULL | if nr.is_null { SK_SEARCHNULL } else { SK_SEARCHNOTNULL };
                 ptr::null_mut()
             } else {
-                let a0 = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 0);
-                let a1 = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 1);
+                let a0 = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
+                let a1 = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
                 let flags = if nr.kind == 8 { SK_SEARCHARRAY } else { 0 };
                 f2as_excl_key_of_op(&*store, nr.identifier, nr.metadata, flags, a0, a1, sk)?;
                 a1
@@ -529,9 +530,9 @@ pub unsafe fn sift_r3_pg_store_compile_quals(
             let q = &mut *out;
             (q.keys, q.nkeys, q.cx, q.nrt, q.rt) = (keys.cast(), nkeys, qcx.cast(), rt_indices.len() as c_int, rt_arr);
             for (i, &k) in rt_indices.iter().enumerate() {
-                let cl = sift_r3_pg_list_nth(quals.as_ref(), k);
+                let cl = sift_r3_pg_list_nth(quals.as_ref(), k).as_ptr();
                 let nr = crate::scan::zones_dyn::read_node(cl.cast::<sift_abi::PgNode>().as_ref())?;
-                let opnd = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 1);
+                let opnd = sift_r3_pg_list_nth(nr.arguments.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr();
                 let mut ir = expr::F2AsInitExpr { expression: opnd.cast(), ..Default::default() };
                 let mut tr = expr::F2AsTypeOid { kind: 1, node: opnd.cast(), ..Default::default() };
                 pg_try(|eb| sift_f2as_init_expr(&mut ir, eb))?;

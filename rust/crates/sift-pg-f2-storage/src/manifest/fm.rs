@@ -1,5 +1,5 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-use crate::f2::manifest::col_delta_types::CSiftCell;
+
 use crate::f2::manifest::common::ACCESS_EXCLUSIVE_LOCK;
 use crate::f2::manifest::core_f2::*;
 use crate::f2::manifest::core_f2_wrap_f2r::sift_f2r_pg_walk_open_part_try;
@@ -12,12 +12,10 @@ use crate::f2::manifest::mf::state::ScratchMcxtGuard;
 
 use crate::f2::manifest::{CSiftExtent, CSiftPartTailView};
 
-use crate::manifest::col_delta_idx::SiftCdGroupCellFn;
-
 use crate::manifest::core_ext_vis::{CSiftVisF2Guard, sift_rs_vis_f2_part};
 use crate::manifest::core_f2::{Cf2Gate, Cf2InvalidateBlocks, Cf2TryRelation, Cf2WaitTail, PeekPhase};
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -27,26 +25,24 @@ use sift_f2_manifest::wire::{SiftPartDesc, SiftPartitionEntry};
 use sift_pg_base::pg::xact::hold_interrupts;
 use sift_pg_base::pg_leaf;
 /* ---- Common MemoryContext PG hooks ---- */
+pub(crate) use sift_pg_base::guard::free_opt as sift_r3_pfree;
 #[inline]
-pub(crate) unsafe fn sift_r3_pfree<T>(ptr_val: *mut T) {
-    unsafe { pfree(ptr_val.cast()) };
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_gen_mcxt_create_try(
-    parent: &HostMemCtx,
-    name: *const c_char,
-) -> Result<*mut HostMemCtx, sift_host::SiftError> {
+pub(crate) unsafe fn sift_r3_gen_mcxt_create_try<'a>(
+    parent: &'a HostMemCtx,
+    name: &'static core::ffi::CStr,
+) -> Result<sift_pg_base::pg::PgMemCtx<'a>, sift_host::SiftError> {
     const GEN_BLOCK_BYTES: usize = 64 * 1024;
     unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+        let cx = sift_pg_base::pg::pg_try_call(|| {
             GenerationContextCreate(
                 parent.as_ptr(),
-                name,
+                name.as_ptr(),
                 crate::consts::SIFT_MEM_INIT_BLOCK,
                 GEN_BLOCK_BYTES,
                 GEN_BLOCK_BYTES,
             )
-        })
+        })?;
+        sift_pg_base::pg::PgMemCtx::from_owned(cx).ok_or_else(crate::manifest::common::oom_err)
     }
 }
 #[inline]
@@ -81,33 +77,6 @@ pub(crate) fn sift_r3_phase_visit_pm_ref() {
 }
 pub(crate) unsafe extern "C" fn pm_unref_cb(arg: *mut c_void) {
     unsafe { sift_pg_table::common::sift_col_delta_part_map_unref(arg.cast()) };
-}
-#[inline]
-pub(crate) unsafe fn sift_r3_cdi_load_leaves_try(
-    load_leaves: crate::manifest::fm_entry::LoadLeavesFn,
-    load_ctx: *mut c_void,
-    leaves: *const c_int,
-    nleaves: c_int,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::pg::pg_try_call(|| load_leaves(load_ctx, leaves, nleaves)) }
-}
-
-#[inline]
-pub(crate) unsafe fn sift_r3_cdi_group_cb_try(
-    fn_ptr: SiftCdGroupCellFn,
-    leaf_idx: u16,
-    kind: u32,
-    is_elem: bool,
-    elem_idx: u32,
-    elem_count: u32,
-    cell: *const CSiftCell,
-    ctx: *mut c_void,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            fn_ptr(leaf_idx, kind, is_elem, elem_idx, elem_count, cell, ctx);
-        })
-    }
 }
 /* ---- Extent & Vis PG hooks ---- */
 pub(crate) unsafe fn sift_r3_vis_f2_part_try(

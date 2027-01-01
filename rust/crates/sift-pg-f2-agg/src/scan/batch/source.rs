@@ -355,7 +355,7 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     s.masks[m] = CSiftVexprMaskIn { bits: s.out.mbits[m], valid: s.out.mvalid[m] };
                 }
                 s.scan = sift_pg_base::pg::pg_try_call(|| {
-                    sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_open(&s.opts)
+                    sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_open(&s.opts).as_ptr()
                 })?
                 .cast();
                 if !inp.par.is_null() {
@@ -364,8 +364,8 @@ pub unsafe extern "C" fn sift_f2_agg_source_open(
                     s.gran.cx = call_eb(|e| sift_f2agg_mcxt_create(cx, c"sift agg source par gran".as_ptr(), e))?;
                     sift_pg_base::pg::pg_try_call(|| {
                         sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_morsel_begin(
-                            s.scan.cast(),
-                            (*par).staged_dead,
+                            &mut *s.scan.cast(),
+                            sift_pg_base::guard::opt_slice((*par).staged_dead, (*par).nstaged as usize),
                         )
                     })?;
                 }
@@ -403,7 +403,7 @@ pub(crate) fn source_plan(
                 ..Default::default()
             };
             let scan = sift_pg_base::pg::pg_try_call(|| {
-                sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_open(&opts)
+                sift_pg_f2_storage::storage::store::scan::sift_f2_store_scan_open(&opts).as_ptr()
             })?;
             let r1 = sift_r3_pg_store_par_plan(&mut *scan.cast(), out.cast());
             let r2 = sift_pg_base::pg::error::pg_try(|e| leaf::preaggregate::f2_store_scan_close(scan.cast(), e));

@@ -1,4 +1,3 @@
-use crate::common::call_eb;
 use crate::preagg::live::sift_col_delta_patch_next;
 use crate::sink::cells::make_strview;
 use crate::sink::pull::{Pull, SinkCells};
@@ -10,7 +9,7 @@ use sift_host::SiftError;
 use sift_pg_agg_exec::{CSiftStrView, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_base::abi::SIFT_CDCOL_IS_NULL;
 use sift_pg_base::abi::consts::SIFT_ARR_TEXT;
-use sift_pg_base::abi::sift_types::CSiftColDeltaPatch;
+
 use sift_pg_base::guard::{copy_opt, opt_slice, opt_slice_mut};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaPatchIter, sift_col_delta_patches_of};
@@ -148,15 +147,15 @@ impl Pull {
                 return Ok(());
             }
             let mut patches: CSiftColDeltaPatchIter = FromZeros::new_zeroed();
-            sift_col_delta_patches_of(&mut patches, updates, (leaf + 1) as i16);
-            while let Some(patch) = sift_col_delta_patch_next(&mut patches).cast::<CSiftColDeltaPatch>().as_ref() {
+            sift_col_delta_patches_of(&mut patches, updates.as_ref(), (leaf + 1) as i16);
+            while let Some(patch) = sift_col_delta_patch_next(&mut patches) {
                 let (row, len) = (usize::from(patch.row_ordinal), usize::from(patch.vlen));
                 let isnull = patch.flags & SIFT_CDCOL_IS_NULL != 0;
                 tag[row] = if patch.flags & SIFT_CDCOL_HAS_TAG != 0 { patch.tag } else { 0 };
                 let copy = if isnull {
                     ptr::null_mut()
                 } else {
-                    call_eb(|eb| pg_mcxt_alloc(None, len.max(1), 0, false, Some(eb)))?.cast::<u8>()
+                    pg_mcxt_alloc(None, len.max(1), 0, false)?.into_raw().cast::<core::ffi::c_void>().cast::<u8>()
                 };
                 if !isnull && len > 0 {
                     copy_opt(ptr::with_exposed_provenance(patch.val_bits as usize), copy, len);

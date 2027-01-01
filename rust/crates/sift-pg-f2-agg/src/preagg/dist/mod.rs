@@ -1,4 +1,3 @@
-use crate::common::call_eb;
 use crate::consts::SEC_ZONES;
 pub(crate) use crate::leaf::ops::sift_f2e_pg_bms_is_member;
 use sift_f2_agg::bound_agg::{BoundAgg, DistSource};
@@ -198,7 +197,7 @@ pub unsafe fn sift_agg_preagg_zone_const_part_ok(
     phys_leaf: c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
-        if o.gd().is_none() || o.part().is_null() || !sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) {
+        if o.gd().is_none() || o.record().part.is_null() || !sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys_leaf) {
             return Ok(false);
         }
         let Some(zones) = sift_agg_preagg_read_zones(o, phys_leaf)? else { return Ok(false) };
@@ -239,7 +238,7 @@ pub unsafe fn sift_agg_preagg_read_zones<'a>(
     phys: c_int,
 ) -> Result<Option<&'a [SiftZone]>, SiftError> {
     unsafe {
-        let part = o.part();
+        let part = o.record().part;
         let _phase = leaf::primitives::LeafAPhaseVisit::new(68).query();
         let Some(section) = sift_part_section(part, SEC_ZONES).as_ref() else {
             return Ok(None);
@@ -255,15 +254,16 @@ pub unsafe fn sift_agg_preagg_read_zones<'a>(
         }
         let cx = pg_chunk_cx(ptr::from_mut(part_ref).cast()).as_ref();
         if part_ref.zone_cache.is_null() {
-            let slots = call_eb(|eb| pg_mcxt_alloc(cx, ncols * size_of::<*mut c_void>(), 0, true, Some(eb)))?;
+            let slots =
+                pg_mcxt_alloc(cx, ncols * size_of::<*mut c_void>(), 0, true)?.into_raw().cast::<core::ffi::c_void>();
             part_ref.zone_cache = slots.cast();
         }
         let slot = &mut *part_ref.zone_cache.add(column);
         if slot.is_null() {
-            let zones = call_eb(|eb| pg_mcxt_alloc(cx, bytes, 0, false, Some(eb)))?;
+            let zones = pg_mcxt_alloc(cx, bytes, 0, false)?.into_raw().cast::<core::ffi::c_void>();
             let from = (column * bytes) as u64;
             sift_r3_part_read_section_bytes(
-                &*o.rel(),
+                &*o.record().rel,
                 sift_pg_col::host::types::OpenPart::borrow(part)?,
                 &*section,
                 from,

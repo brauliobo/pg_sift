@@ -146,7 +146,11 @@ fn read_zone(src: &ZoneSrc<'_>, leaf: c_int, g: u32, out: &mut SiftZone) -> Resu
             *out = *zones.add(g as usize);
             return Ok(true);
         }
-        let Some(part) = src.part.and_then(|part| sift_pg_f2_storage::storage::abi::PartViewRef::from_ptr(part)) else {
+        let Some(part) = src.part.and_then(|part| {
+            sift_pg_col::host::types::OpenPart::borrow(part)
+                .ok()
+                .map(sift_pg_f2_storage::storage::abi::PartViewRef::from)
+        }) else {
             return Ok(false);
         };
         if leaf as u32 >= u32::from(part.ncols()) || g >= part.ngranules() {

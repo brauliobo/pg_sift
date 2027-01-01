@@ -4,9 +4,9 @@ use crate::shared::{CPreaggGran, SiftPartBuf, SiftPreaggDistRef};
 use core::ffi::c_int;
 use core::ptr;
 use sift_f2_preagg::merge_exec::MergeGroupsState;
-use sift_f2_preagg::wire::{PreaggDistRef, SIFT_DERIVED_LEAF_BASE, SIFT_PDIST_PATCHED};
+use sift_f2_preagg::wire::{PreaggDistRef, SIFT_DERIVED_LEAF_BASE};
 use sift_host::SiftError;
-use sift_pg_base::guard::{free_opt, opt_slice};
+use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::guard;
 use sift_pg_f2_storage::storage::preagg::v2_read::section::{PreaggSection, distinct_values};
 /// C-ABI mirror of `SiftPreaggMergeDicts` in `src/col/f2/preagg/ffi.h`.
@@ -63,19 +63,14 @@ impl SidecarReader {
     pub(crate) fn sketch(&self, off: u32, len: u32) -> Result<Vec<u8>, SiftError> {
         unsafe {
             let data = PreaggSection::new(&*self.rel, &*(*self.gran).pp).values(u64::from(off), u64::from(len))?;
-            let bytes = opt_slice(data, len as usize).to_vec();
-            free_opt(data);
-            Ok(bytes)
+            Ok(data.as_deref().unwrap_or_default().to_vec())
         }
     }
     pub(crate) fn distinct(&self, dref: PreaggDistRef) -> Result<Vec<u8>, SiftError> {
         let cref = SiftPreaggDistRef { off: dref.off, len: dref.len, mode: dref.mode, count: dref.count };
         unsafe {
             let data = distinct_values(&*self.gran, &cref)?;
-            let bytes = opt_slice(data, usize::from(dref.len)).to_vec();
-            if dref.mode & SIFT_PDIST_PATCHED == 0 {
-                free_opt(data);
-            }
+            let bytes = data.to_vec();
             Ok(bytes)
         }
     }

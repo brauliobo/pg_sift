@@ -21,33 +21,35 @@ pub fn sift_r3_dv_extents_push(
     with_dv_extents(rel, d, |exts| release.append(exts))
 }
 pub use crate::f2::storage::l0::delvec::consolidate::dv_settle_part_impl;
-pub unsafe fn sift_r3_dv_read_stream(
-    rel: &HostRel,
+pub unsafe fn sift_r3_dv_read_stream<'a>(
+    rel: &'a HostRel,
     desc: &CPartDesc,
     granule_rows: &[u16],
     stream_len: &mut u32,
-) -> Result<*mut CDv, SiftError> {
+) -> Result<sift_pg_base::pg::PgBox<'a, CDv>, SiftError> {
     unsafe { dv_read_stream_impl(rel, &*ptr::from_ref(desc).cast(), granule_rows, stream_len) }
 }
-pub unsafe fn sift_r3_dv_gran_bits(g: &CDvGran) -> Result<*mut u64, SiftError> {
+pub unsafe fn sift_r3_dv_gran_bits(g: &CDvGran) -> Result<crate::storage::granule::ScopeSlice<u64>, SiftError> {
     unsafe {
         let g = &*g;
         let words = (g.granule_rows as usize).div_ceil(64);
-        let bits = scope_alloc(words.max(1) * 8, true)?.cast::<u64>();
+        let mut bits = crate::storage::granule::ScopeSlice::<u64>::zeroed(words.max(1))?;
         for &r in opt_slice(g.rows, g.ndead.max(0) as usize) {
-            *bits.add((r >> 6) as usize) |= 1u64 << (r & 63);
+            bits[(r >> 6) as usize] |= 1u64 << (r & 63);
         }
         Ok(bits)
     }
 }
-pub unsafe fn sift_r3_dv_read_masks(
+sift_pg_base::from_zeros!(CDvMask);
+pub unsafe fn sift_r3_dv_read_masks<'a>(
     rel: &sift_abi::HostRel,
     desc: &CPartDesc,
-    dir: &[CGranuleDesc],
-) -> Result<*mut CDvMask, SiftError> {
+    dir: &'a [CGranuleDesc],
+) -> Result<sift_pg_base::pg::PgSlice<'a, CDvMask>, SiftError> {
     unsafe {
         let caller = sift_r3_mcxt_current();
-        let masks = scope_alloc(dir.len().max(1) * core::mem::size_of::<CDvMask>(), true)?.cast::<CDvMask>();
+        use sift_pg_base::pg::McxtOps as _;
+        let mut masks = (&*caller).zeroed_slice(dir.len())?;
         let _scratch = super::super::consolidate::ScratchCxGuard::enter(c"sift vacuum dv walk")?;
         let rows: Vec<_> = dir.iter().map(|gd| gd.nrows).collect();
         let mut hc = CXidHorizonCacheBuf([0; 528]);
@@ -59,7 +61,7 @@ pub unsafe fn sift_r3_dv_read_masks(
             if g.ndead > 0 {
                 let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller);
                 let bits = sift_r3_dv_gran_bits(&g)?;
-                *masks.add(g.granule_id as usize) = CDvMask { bits, ndead: g.ndead, _pad: 0 };
+                masks[g.granule_id as usize] = CDvMask { bits: bits.leak().as_mut_ptr(), ndead: g.ndead, _pad: 0 };
             }
             sift_dv_gran_free(&mut g);
         }
@@ -82,7 +84,7 @@ pub fn with_dv_image<T>(
         let mut hc = CXidHorizonCacheBuf([0; 528]);
         sift_r3_dv_horizon_init_try(&mut hc, 0)?;
         let cap = w.dirty_bound();
-        let buf = alloc_huge(cap * size_of::<ImageGran>(), false)?.cast::<ImageGran>();
+        let buf = alloc_huge(cap * size_of::<ImageGran>(), false)?.into_raw().cast::<ImageGran>();
         let slots = sift_pg_base::guard::opt_slice_mut(buf.cast::<core::mem::MaybeUninit<ImageGran>>(), cap);
         let mut count = 0;
         let mut unaborted = false;
@@ -141,8 +143,8 @@ pub(crate) fn merge_dv_image(
                 let bg = match s {
                     Some((ImageGran::Base(entry), im)) => {
                         let why = dvd_read_granule_impl(&mut base, entry, None, im.header(), im.bytes(), granule_rows)?;
-                        if !why.is_null() {
-                            let msg = CStr::from_ptr(why).to_string_lossy();
+                        if let Some(why) = why {
+                            let msg = why.to_string_lossy();
                             return Err(corrupt_err(format!(
                                 "the granule of a deletion vector read before does not read: {msg}"
                             )));
@@ -165,7 +167,6 @@ pub(crate) fn merge_dv_image(
                 }
             }
         }
-        let (bytes, len) = dvb_finish_impl(&mut b, &[])?;
-        Ok(CDvStream { dv_gen, bytes, len, _pad: 0 })
+        Ok(CDvStream::from_bytes(dv_gen, dvb_finish_impl(&mut b, &[])?))
     }
 }

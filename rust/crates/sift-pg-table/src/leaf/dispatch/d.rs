@@ -400,8 +400,7 @@ pub unsafe fn granule_exc_payload(
     col: i32,
     row: i32,
 ) -> Result<Option<&[u8]>, SiftError> {
-    let (pay, len) = exc_payload_one(&gb.view, col, row)?;
-    Ok((!pay.is_null()).then(|| unsafe { sift_pg_base::guard::opt_slice(pay.cast(), len as usize) }))
+    exc_payload_one(&gb.view, col, row)
 }
 pub fn numeric_exception(bytes: Option<&[u8]>, mcxt: McxtRef<'_>) -> Result<usize, SiftError> {
     let (pay, len) = bytes.map_or((ptr::null(), 0), |b| (b.as_ptr().cast(), b.len() as u32));

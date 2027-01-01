@@ -1,5 +1,5 @@
 use super::derived_keys::two_preagg_derived_keys_match;
-use crate::common::{call_eb, closed, finish_out};
+use crate::common::{closed, finish_out};
 pub(super) use crate::consts::SIFT_PART_READ_PAGE_SZ;
 use crate::guard::run_ffi;
 use crate::preagg::core::abi::CSiftPreaggCovReq;
@@ -43,7 +43,7 @@ pub(crate) unsafe fn two_preagg_read_rel<'a>(pb: &CTwoPartBind, o: &GranuleOffer
         } else if let Some(st) = pb.stored.as_ref() {
             &*st.index
         } else {
-            &*o.rel()
+            &*o.record().rel
         }
     }
 }
@@ -104,13 +104,14 @@ unsafe fn quals_match(
             raw_where,
             actual.map_or(ptr::null(), ptr::from_ref).cast_mut().cast(),
         )?;
-        let ent = call_eb(|eb| {
-            sift_f2pg_two_mcxt_alloc(lctx.cache_cx.as_ref(), size_of::<CTwoQualCacheEntry>(), 0, false, Some(eb))
-        })?
-        .cast::<CTwoQualCacheEntry>();
-        let wstr =
-            call_eb(|eb| sift_f2pg_two_mcxt_alloc(lctx.cache_cx.as_ref(), where_bytes.len() + 1, 0, false, Some(eb)))?
-                .cast::<u8>();
+        let ent = sift_f2pg_two_mcxt_alloc(lctx.cache_cx.as_ref(), size_of::<CTwoQualCacheEntry>(), 0, false)?
+            .into_raw()
+            .cast::<core::ffi::c_void>()
+            .cast::<CTwoQualCacheEntry>();
+        let wstr = sift_f2pg_two_mcxt_alloc(lctx.cache_cx.as_ref(), where_bytes.len() + 1, 0, false)?
+            .into_raw()
+            .cast::<core::ffi::c_void>()
+            .cast::<u8>();
         if ent.is_null() || wstr.is_null() {
             return Ok(false);
         }
@@ -169,14 +170,8 @@ pub(crate) unsafe fn derived_list_bind_part_rs(
             return Ok(None);
         }
         if mapped {
-            let mvcc_ok = check_derived_mvcc(
-                &mut lctx.mvcc_cache,
-                lctx.cache_cx.as_ref(),
-                &mut *dlp,
-                stored,
-                record,
-                o.snap().as_ref(),
-            )?;
+            let mvcc_ok =
+                check_derived_mvcc(&mut lctx.mvcc_cache, lctx.cache_cx.as_ref(), &mut *dlp, stored, record, o.snap())?;
             if !mvcc_ok {
                 sift_pg_base::pg::error::pg_try(|eb| {
                     sift_pg_f2_storage::storage::leaf::custom_scan::derived_list_close(dlp.cast(), eb)
@@ -291,9 +286,10 @@ pub(crate) unsafe fn open_stored(cr: &mut CTwoPreaggCtx) -> Result<(), SiftError
         };
         sift_f2pg_two_list_free(oids_list);
         for &oid in oids {
-            let stored =
-                call_eb(|eb| sift_f2pg_two_mcxt_alloc(None, size_of::<CSiftPreaggStored>(), 0, true, Some(eb)))?
-                    .cast::<CSiftPreaggStored>();
+            let stored = sift_f2pg_two_mcxt_alloc(None, size_of::<CSiftPreaggStored>(), 0, true)?
+                .into_raw()
+                .cast::<core::ffi::c_void>()
+                .cast::<CSiftPreaggStored>();
             if stored.is_null() {
                 return Ok(());
             }
@@ -469,7 +465,7 @@ pub(crate) unsafe fn derived_list_granule_current_rs(
         let mut found = false;
         for ep in sift_pg_base::pg::ast::list_iter_ptr::<CTwoLookupValidation>(lctx.validations.cast()) {
             let e = &*ep;
-            if e.index == oid && e.snapshot == o.snap() {
+            if e.index == oid && e.snapshot == o.record().snap {
                 cache = e.cache;
                 found = true;
                 break;
@@ -479,15 +475,15 @@ pub(crate) unsafe fn derived_list_granule_current_rs(
             let cx = (&*lctx.validation_mem).root_cx;
             let opened = sift_f2pg_two_validation_open(src_rel.cast(), o, cx, lctx.validation_mem)?;
             if !opened.is_null() {
-                let v = call_eb(|eb| {
-                    sift_f2pg_two_mcxt_alloc(cx.as_ref(), size_of::<CTwoLookupValidation>(), 0, true, Some(eb))
-                })?
-                .cast::<CTwoLookupValidation>();
+                let v = sift_f2pg_two_mcxt_alloc(cx.as_ref(), size_of::<CTwoLookupValidation>(), 0, true)?
+                    .into_raw()
+                    .cast::<core::ffi::c_void>()
+                    .cast::<CTwoLookupValidation>();
                 let Some(vr) = v.as_mut() else {
                     return Ok(false);
                 };
                 vr.index = oid;
-                vr.snapshot = o.snap();
+                vr.snapshot = o.record().snap;
                 vr.cache = opened;
                 lctx.validations = sift_f2pg_two_list_lappend(cx, lctx.validations, v.cast(), false)?;
                 cache = opened;

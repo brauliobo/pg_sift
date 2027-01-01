@@ -1,4 +1,4 @@
-use crate::f2::storage::common::{opt_raw_slice, raw_slice, raw_slice_mut};
+use crate::f2::storage::common::{raw_slice, raw_slice_mut};
 use core::ffi::c_int;
 use sift_f2_l0::proj_algo::{proj_leaves_unique, proj_mark_read_columns, proj_oid_fixed_orderable};
 /// C-ABI mirror of `SiftF2Bound` in `src/core/scan_types.h`.
@@ -23,7 +23,11 @@ pub(crate) unsafe fn sift_rs_proj_mark_read_columns(
 ) -> Result<(), sift_host::SiftError> {
     let (nl, nc) = (nlay.max(0) as usize, ncols.max(0) as usize);
     unsafe {
-        proj_mark_read_columns(raw_slice(lay_leaves, nl), opt_raw_slice(parent, nc), raw_slice_mut(want, nc));
+        proj_mark_read_columns(
+            raw_slice(lay_leaves, nl),
+            sift_pg_base::guard::some_slice(parent, nc),
+            raw_slice_mut(want, nc),
+        );
     }
     Ok(())
 }

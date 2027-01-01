@@ -180,7 +180,7 @@ pub unsafe fn filter_page_visit_try(
     let lo = u64::from(vb) << 16;
     unsafe { crate::leaf::ser_op(&*vr.rel, crate::leaf::Serializable::Page(&*vr.snap, lo)) }?;
     let rel = vr.rel;
-    let store = store_open_impl(unsafe { &*rel })?;
+    let store = store_open_impl(unsafe { &*rel })?.as_ptr();
     let mut f = PageFiltCtx { vb, want: offmask, seen: &mut visible, vis: vr, pdel, cx };
     unsafe {
         visit_granules_res(&*rel, &*store, lo, lo | 0xFFFF, &mut |gb, entry, pd_head| {
@@ -234,7 +234,7 @@ pub unsafe fn locate_visible_res<'r>(
                 return Ok(false);
             }
         }
-        let store = &*store_open_impl(rel)?;
+        let store = &*store_open_impl(rel)?.as_ptr();
         *store_slot = store;
         let mut found = locate_checked_packed_res(
             rel,
@@ -292,7 +292,7 @@ pub unsafe fn tuple_satisfies_try(
     slot: &sift_abi::HostSlot,
     snap: &sift_abi::HostSnap,
 ) -> Result<bool, sift_host::SiftError> {
-    let mut store = unsafe { &*store_open_impl(rel)? };
+    let mut store = unsafe { &*store_open_impl(rel)?.as_ptr() };
     let tid = sift_f2_pg_slot_tid(slot);
     let mut v: CSiftTblVis = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut loc: CSiftF2Loc = sift_pg_base::zero::FromZeros::new_zeroed();

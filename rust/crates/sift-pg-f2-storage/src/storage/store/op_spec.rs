@@ -1,10 +1,10 @@
+use super::types::JpathShm;
 use super::types::{CSpecColInfo, CSpecPreaggInfo, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS, SOURCE_ATTRIBUTE};
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use crate::host::{CSiftAggBin, CSiftAggCall, CSiftAggCol, CSiftAggExt, CSiftAggSpec};
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use core::sync::atomic::{AtomicUsize, Ordering};
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 #[repr(C)]
@@ -24,22 +24,22 @@ sift_pg_base::pg_backend_local! {
     static JPATH_SHM: Cell<usize> = const { Cell::new(0) };
     static JPATH_SHM_FAILED: Cell<bool> = const { Cell::new(false) };
 }
-static JPATH_SHM_SZ: AtomicUsize = AtomicUsize::new(0);
+
 unsafe extern "C" fn jpath_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
-    let sz = JPATH_SHM_SZ.load(Ordering::Relaxed);
+    let sz = size_of::<JpathShm>();
     if !ptr.is_null() && sz > 0 {
         unsafe { ptr.cast::<u8>().write_bytes(0, sz) };
     }
 }
-pub(super) fn jpath_shm(rel: &sift_abi::HostRel, sz: usize) -> Result<*mut c_void, SiftError> {
+pub(super) fn jpath_shm(rel: &sift_abi::HostRel) -> Result<Option<&'static JpathShm>, SiftError> {
+    let sz = size_of::<JpathShm>();
     unsafe {
         if super::types::sift_store_recovery() || super::types::sift_store_local(rel) {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let mut p = JPATH_SHM.with(Cell::get);
         let failed = JPATH_SHM_FAILED.with(Cell::get);
         if p == 0 && !failed {
-            JPATH_SHM_SZ.store(sz, Ordering::Relaxed);
             let mut fail_flag = false;
             let fp = &raw mut fail_flag;
             let attached = pg_try(move || {
@@ -57,7 +57,7 @@ pub(super) fn jpath_shm(rel: &sift_abi::HostRel, sz: usize) -> Result<*mut c_voi
             JPATH_SHM.with(|c| c.set(p));
             JPATH_SHM_FAILED.with(|c| c.set(fail_flag));
         }
-        Ok((p as *mut u8).cast())
+        Ok((p as *const JpathShm).as_ref())
     }
 }
 fn fill_spec_col(c: &CSiftAggCol, bin: Option<&CSiftAggBin>, kind: u8) -> CSpecColInfo {
@@ -81,9 +81,8 @@ pub(super) struct PreaggSpec<'a> {
     pub info: CSpecPreaggInfo,
 }
 impl<'a> PreaggSpec<'a> {
-    pub(super) unsafe fn from_raw(spec: *const sift_abi::handles::SiftAggSpec) -> Self {
+    pub(super) unsafe fn new(sp: &'a CSiftAggSpec) -> Self {
         unsafe {
-            let sp = &*spec.cast::<CSiftAggSpec>();
             let nk = sp.keys.len().min(SIFT_PREAGG_MAX_DIMS);
             let na = sp.calls.len().min(SIFT_PREAGG_MAX_MEAS);
             let info = spec_info(
@@ -218,14 +217,14 @@ impl PreaggSpec<'_> {
             if vqual.is_null() {
                 return Ok((ok, 0, 0));
             }
-            let quals = super::pg::pg_list_ptrs::<c_void>(vqual.cast::<sift_abi::PgList>().as_ref())?;
+            let quals = super::pg::pg_list_ptrs::<sift_abi::PgNode>(vqual.cast::<sift_abi::PgList>().as_ref());
             if quals.is_empty() {
                 return Ok((ok, 0, 0));
             }
             for qual in quals.as_slice() {
                 let mut q: crate::host::CSiftPreaggQual = FromZeros::new_zeroed();
                 if !(crate::host::bindings().agg.sift_agg_preagg_compile_qual)(
-                    (*qual).cast::<sift_abi::PgNode>().as_ref(),
+                    qual.map(|node| &*node.as_ptr()),
                     &mut q,
                     &mut 0,
                 )? {

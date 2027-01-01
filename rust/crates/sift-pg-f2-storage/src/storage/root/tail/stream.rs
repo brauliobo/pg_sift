@@ -154,14 +154,14 @@ pub unsafe fn tail_dv_copy_rs(
             let fe = from[idx];
             let nb = te.nblocks as usize;
             let mut blks = vec![0u32; nb];
-            let mut imgs = vec![0u8; nb * BLCKSZ];
+            let mut imgs = vec![[0u8; BLCKSZ]; nb];
             for j in 0..nb {
                 blks[j] = te.start + j as u32;
                 let sblk = fe.start + j as u32;
-                let image = &mut imgs[j * BLCKSZ..][..BLCKSZ];
+                let image = &mut imgs[j];
                 image.copy_from_slice(&**PgBuf::read(rel, sblk, Lock::Share)?.page());
                 let dst = image.as_mut_ptr();
-                sift_f2_pg_page_expect_try(rel, dst, sblk, SiftPageType::Delvec as u16, dv_gen, SIFT_PART_ID_ANY)?;
+                sift_f2_pg_page_expect_try(rel, image, sblk, SiftPageType::Delvec as u16, dv_gen, SIFT_PART_ID_ANY)?;
                 if idx == 0 && to.len() > 1 && j == 0 {
                     sift_pg_base::guard::copy_opt(
                         to[1..].as_ptr().cast::<u8>(),
@@ -170,7 +170,7 @@ pub unsafe fn tail_dv_copy_rs(
                     );
                 }
             }
-            sift_f2_pg_newlog_write(rel, &blks, &imgs)?;
+            sift_f2_pg_newlog_write(rel, &blks, imgs.as_flattened())?;
         }
         Ok(())
     }

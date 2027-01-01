@@ -173,11 +173,13 @@ pub(crate) unsafe fn preagg_patch_points(
         let rows_s = sift_pg_base::guard::opt_slice(rows, usize::from(n));
         let nulls_s = sift_pg_base::guard::opt_slice_mut(nulls, usize::from(n));
         for i in 0..usize::from(n) {
-            let p = sift_col_delta_find_row(gm.cast(), (leaf + 1) as i16, rows_s[i]);
-            if p.is_null() {
+            let Some(pr) = sift_col_delta_find_row(
+                gm.cast::<sift_pg_f2_storage::manifest::col_delta_overlay::CSiftColDeltaGranMap>().as_ref(),
+                (leaf + 1) as i16,
+                rows_s[i],
+            ) else {
                 continue;
-            }
-            let pr = &*p;
+            };
             let isnull = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
             if !isnull && col_kind(pr.flags) != u32::from(want) {
                 return false;
@@ -206,7 +208,7 @@ pub(crate) unsafe fn preagg_patch_points(
 }
 #[inline]
 pub(crate) unsafe fn col_delta_patch_next(it: *mut c_void) -> *const CColDeltaPatch {
-    unsafe { patch_next(&mut *it.cast()) }
+    unsafe { patch_next(&mut *it.cast()).map_or(core::ptr::null(), core::ptr::from_ref) }
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub(crate) unsafe fn excl_union_u16(

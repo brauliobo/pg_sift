@@ -1,7 +1,7 @@
 use crate::f2::consts::SIFT_IOS_MAINT_SEQ;
 use crate::f2::manifest::fsm::rt_sweep::sift_fsm_note_orphans;
 use crate::f2::storage::abi::base::{
-    pg_alloc, sift_f2d_fsm_release_try, sift_f2d_part_read_sec_try, sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status,
+    sift_f2d_fsm_release_try, sift_f2d_part_read_sec_try, sift_f2d_xid_fxid_at, sift_f2d_xid_horizon_status,
 };
 use crate::f2::storage::abi::consts::{SEC_KEY_MARKS, SIFT_H_ABORTED, SIFT_H_COMMITTED_NEW, SIFT_H_COMMITTED_OLD};
 use crate::f2::storage::build::metadata_hooks::sift_f2d_xid_horizon_next;
@@ -22,6 +22,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_wire::key_marks::reader::KeyMarks;
 use sift_pg_base::pg::PgMemCtx;
 use sift_pg_base::pg::RelFields as _;
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::zero::FromZeros;
 pub(crate) struct ScratchCx {
     _guard: Option<sift_pg_base::pg::PgMcxtGuard>,
@@ -33,7 +34,7 @@ impl ScratchCx {
             let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
             let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(
                 old.as_ref(),
-                crate::storage::root::required_cstr(name)?,
+                crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(name))?,
             )?
             .into_raw();
             let _guard = sift_pg_base::pg::PgMcxtGuard::switch(cx);
@@ -53,12 +54,9 @@ impl Drop for ScratchCx {
 unsafe fn w4b_without_row(mut bits: *mut u64, all: *const u64, rows: u16, row: u16) -> *mut u64 {
     unsafe {
         if bits as *const u64 == all {
-            let bytes = (usize::from(rows).div_ceil(64)) * 8;
-            let cp = pg_alloc(None, bytes, false).cast::<u64>();
-            if cp.is_null() {
-                return bits;
-            }
-            sift_pg_base::guard::copy_opt(all, cp, bytes / 8);
+            let words = usize::from(rows).div_ceil(64);
+            let Ok(cp) = alloc_typed::<u64>(words, false) else { return bits };
+            sift_pg_base::guard::copy_opt(all, cp, words);
             bits = cp;
         }
         *bits.add(usize::from(row >> 6)) &= !(1u64 << (row & 63));
@@ -88,7 +86,7 @@ pub unsafe fn sift_f2d_compact_dv_walk_bits_try(
             }
             let id = g.granule_id as usize;
             let _caller_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(caller_cx);
-            let all = sift_r3_dv_gran_bits(&g).inspect_err(|_| sift_dv_gran_free(&mut g))?;
+            let all = sift_r3_dv_gran_bits(&g).inspect_err(|_| sift_dv_gran_free(&mut g))?.leak().as_mut_ptr();
             *dr.all.add(id) = all;
             if !sealed {
                 let mut settled = all;
@@ -184,8 +182,11 @@ unsafe fn load_part_marks(r: &mut CompactRanges<'_>, idx: usize) -> Result<(), s
                     let ngranules = part.ngranules();
                     if !blob.is_null() {
                         let key = &*(&raw const r.keys).cast();
-                        if let Ok(marks) = HeldKeyMarks::open(blob.cast(), len, key, ngranules)
-                            && marks.get().is_some_and(|marks| marks.check().is_ok())
+                        if let Ok(marks) = HeldKeyMarks::open(
+                            sift_pg_base::guard::opt_slice(blob.cast(), len as usize),
+                            key,
+                            ngranules,
+                        ) && marks.get().is_some_and(|marks| marks.check().is_ok())
                         {
                             r.range[idx].marks = marks;
                         }
@@ -252,7 +253,7 @@ pub(crate) unsafe fn open_maint_part<'a>(
         let part =
             crate::f2::storage::part::base::sift_r3_part_open(&*rel, d.header_blk, d.part_gen, part_id)?.into_raw();
         (*part).io_mode = SIFT_IOS_MAINT_SEQ;
-        crate::storage::part::base::api::open_part(part)
+        sift_pg_col::host::types::OpenPart::borrow(part).map(crate::storage::abi::PartViewRef::from)
     }
 }
 pub(crate) unsafe fn sift_compact_open_input<'a>(

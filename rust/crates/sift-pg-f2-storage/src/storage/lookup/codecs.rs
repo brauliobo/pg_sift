@@ -4,12 +4,10 @@ use crate::f2::storage::abi::structs::CSiftPart;
 use crate::f2::storage::abi::{
     DERIVED_DICT_BYTES, SEC_LOOKUP_RAW_CUBE, SIFT_DICT_KIND_STR, mcxt_reset_raw as MemoryContextReset,
 };
-use crate::f2::storage::common::host_alloc_bytes;
-use crate::f2::storage::common::part_read_section;
 use crate::f2::storage::lookup::raw_map::{
     CDerivedListHdr, CRawCubeMap, sift_raw_cube_map_build, sift_raw_cube_source_view,
 };
-use crate::f2::storage::part::base::api::sift_part_section;
+use crate::f2::storage::part::base::api::part_section;
 use crate::f2::storage::preagg::types::SiftPreaggCubeDesc;
 use crate::f2::storage::preagg::v2_add::{
     SiftRsPreaggV2AddSelectedArgs, sift_rs_preagg_v2_add_selected, sift_rs_preagg_v2_grow,
@@ -25,7 +23,7 @@ use crate::guard::{opt_slice, opt_slice_mut};
 use crate::host::sift_preagg_refresh_stats;
 use crate::host::{SiftColIn, SiftPreaggPlan};
 use crate::host::{SiftDerivedListPart, SiftDictEnc, SiftPartDictC, sift_format_version};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_INT, SIFT_CELL_STR};
@@ -36,23 +34,24 @@ use sift_f2_part::lookup::dict::{LookupDictBuilder, extract_bypass_column};
 use sift_f2_part::lookup::raw_cube::{assemble_raw_cube_section, deduplicate_raw_cubes};
 use sift_f2_part::lookup::{RawCubeShape, SIFT_DERIVED_LEAF_BASE};
 use sift_f2_preagg::wire::{SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_CUBES, SIFT_PREAGG_MAX_DIMS};
+use sift_pg_base::pg::McxtOps;
 use sift_pg_base::pg::McxtRef;
+use sift_pg_base::pg::error::callback_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::pg::mem::alloc_typed;
 use sift_pg_base::zero::FromZeros;
 pub unsafe fn copy_hdr_and_dicts<H, T>(
-    sec: *const c_void,
-    h: *mut H,
+    bytes: &[u8],
     dicts: &[T],
     n: usize,
     extract: fn(&T) -> (u32, usize, usize),
-    out: *mut SiftPartDictC,
-) {
+    out: &mut [core::mem::MaybeUninit<SiftPartDictC>],
+) -> H {
     unsafe {
-        let base = sec.cast::<u8>();
-        sift_pg_base::guard::copy_opt(base, h.cast::<u8>(), size_of::<H>());
+        let base = bytes.as_ptr();
         for (i, d) in dicts.iter().enumerate().take(n) {
             let (dn, off_pos, bytes_pos) = extract(d);
-            out.add(i).write(SiftPartDictC {
+            out[i].write(SiftPartDictC {
                 col: SIFT_DERIVED_LEAF_BASE + (i as u16),
                 kind: SIFT_DICT_KIND_STR as u8,
                 _pad: 0,
@@ -63,42 +62,32 @@ pub unsafe fn copy_hdr_and_dicts<H, T>(
                 zstd_ddict: ptr::null_mut(),
             });
         }
+        base.cast::<H>().read_unaligned()
     }
 }
-pub(crate) unsafe fn lookup_dicts_used_bytes(dicts: &[*mut LookupDictBuilder; 2]) -> u64 {
-    let mut sum = 0u64;
-    for &p in dicts {
-        if !p.is_null() {
-            sum += unsafe { (*p).used_bytes() };
-        }
-    }
-    sum
+pub(crate) fn lookup_dicts_used_bytes(dicts: [Option<&LookupDictBuilder>; 2]) -> u64 {
+    dicts.into_iter().flatten().map(LookupDictBuilder::used_bytes).sum()
 }
-pub(crate) unsafe fn finish_lookup_dicts(
-    dicts: &[*mut LookupDictBuilder; 2],
-    n: usize,
-) -> ([*mut u8; 2], [u64; 2], [*mut u32; 2], [u32; 2]) {
+#[derive(Default)]
+pub(crate) struct LookupImages<'a> {
+    pub wires: [&'a [u8]; 2],
+    pub ranks: [&'a [u32]; 2],
+}
+pub(crate) unsafe fn finish_lookup_dicts<'a>(
+    cx: McxtRef<'a>,
+    dicts: [Option<&LookupDictBuilder>; 2],
+) -> LookupImages<'a> {
     unsafe {
-        let mut dwire = [ptr::null_mut::<u8>(); 2];
-        let mut dlen = [0u64; 2];
-        let mut rank = [ptr::null_mut::<u32>(); 2];
-        let mut nrank = [0u32; 2];
-        for i in 0..n {
-            let (wire, rvec) = (*dicts[i]).finish_wire();
-            let wp = host_alloc_bytes(wire.len(), false);
-            if !wire.is_empty() && !wp.is_null() {
-                sift_pg_base::guard::write_slice(wp, wire.as_ref());
+        pg_global::result_out(LookupImages::default(), |images| {
+            for (i, dict) in dicts.into_iter().enumerate() {
+                if let Some(dict) = dict {
+                    let (wire, rank) = dict.finish_wire();
+                    images.wires[i] = cx.alloc_slice(&wire)?;
+                    images.ranks[i] = cx.alloc_slice(&rank)?;
+                }
             }
-            dwire[i] = wp;
-            dlen[i] = wire.len() as u64;
-            let rp = host_alloc_bytes(rvec.len().max(1) * size_of::<u32>(), false).cast::<u32>();
-            if !rvec.is_empty() && !rp.is_null() {
-                sift_pg_base::guard::write_slice(rp, rvec.as_ref());
-            }
-            rank[i] = rp;
-            nrank[i] = rvec.len() as u32;
-        }
-        (dwire, dlen, rank, nrank)
+            Ok(())
+        })
     }
 }
 /// C-ABI mirror of `SiftLookupRawHdr` (`src/col/f2/journal.h`, 40 bytes).
@@ -119,7 +108,7 @@ pub struct CLookupRawHdr {
 const _: () = assert!(size_of::<CLookupRawHdr>() == 40);
 /// C-ABI mirror of `SiftLookupRawCubePart` (`src/col/f2/journal.h`, 144 bytes).
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct CLookupRawCubePart {
     pub hdr: CLookupRawHdr,
     pub dict: [SiftPartDictC; 2],
@@ -175,23 +164,23 @@ pub(crate) fn sift_lookup_raw_eligible(pr: &SiftPreaggPlan, hr: &CDerivedListHdr
     }
     true
 }
-pub(crate) unsafe fn sift_lookup_raw_begin(
-    cx: McxtRef<'_>,
+sift_pg_base::from_zeros!(SiftLookupRawCubeBuild);
+pub(crate) unsafe fn sift_lookup_raw_begin<'a>(
+    cx: McxtRef<'a>,
     opr: &SiftPreaggPlan,
     hr: &CDerivedListHdr,
     ng: u32,
     cap: u64,
     force_f24: bool,
-) -> *mut SiftLookupRawCubeBuild {
+) -> Option<&'a mut SiftLookupRawCubeBuild> {
     if !sift_lookup_raw_eligible(opr, hr, force_f24) {
-        return ptr::null_mut();
+        return None;
     }
     unsafe {
         let cx_ptr = cx.as_ptr();
         let n_raw = if hr.raw_key_leaf[1] >= 0 { 2 } else { 1 };
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx_ptr);
-        let rc_ptr = host_alloc_bytes(size_of::<SiftLookupRawCubeBuild>(), true).cast::<SiftLookupRawCubeBuild>();
-        let rc = &mut *rc_ptr;
+        let rc = sift_pg_base::pg::entry::run(ptr::null_mut(), || Ok(cx.zeroed::<SiftLookupRawCubeBuild>()?)).leak();
         rc.cx = cx_ptr;
         rc.gcx =
             (crate::host::bindings().crt.sift_mem_allocset_create)(cx_ptr, c"sift raw cube granule".as_ptr()).cast();
@@ -249,21 +238,21 @@ pub(crate) unsafe fn sift_lookup_raw_begin(
                 sift_pg_base::pg::mcxt::pg_own_box(cx_ptr, LookupDictBuilder::new(DERIVED_DICT_BYTES as u64))
             else {
                 drop(_mcxt);
-                return ptr::null_mut();
+                return None;
             };
             rc.dict[i] = d;
         }
         rc.budget = CPreaggBudget::capped(cap);
         rc.pa = (crate::host::bindings().preagg.sift_preagg_v2_begin)(&raw const rc.raw_plan, ng, &raw mut rc.budget);
         drop(_mcxt);
-        rc_ptr
+        Some(rc)
     }
 }
-pub(crate) unsafe fn sift_lookup_elem_str(
-    cr: &SiftColIn,
-    dict: Option<&SiftDictEnc>,
+pub(crate) unsafe fn sift_lookup_elem_str<'a>(
+    cr: &'a SiftColIn,
+    dict: Option<&'a SiftDictEnc>,
     e: u32,
-) -> Option<(*const c_char, u32)> {
+) -> Option<&'a [u8]> {
     unsafe {
         let idx = e as usize;
         if (!cr.isnull.is_null() && *cr.isnull.add(idx)) || (!cr.tag.is_null() && *cr.tag.add(idx) == SIFT_COLTAG_JNULL)
@@ -273,18 +262,18 @@ pub(crate) unsafe fn sift_lookup_elem_str(
         if !cr.dcode.is_null() {
             let code = *cr.dcode.add(idx) as usize;
             let dr = dict?;
-            return Some((*dr.p.add(code), *dr.len.add(code)));
+            return sift_pg_base::guard::some_slice((*dr.p.add(code)).cast(), *dr.len.add(code) as usize);
         }
-        Some((*cr.s.add(idx), *cr.slen.add(idx)))
+        sift_pg_base::guard::some_slice((*cr.s.add(idx)).cast(), *cr.slen.add(idx) as usize)
     }
 }
 pub(crate) unsafe fn sift_lookup_raw_add(
     rc: Option<&mut SiftLookupRawCubeBuild>,
     g: u32,
     cols_s: &[SiftColIn],
-    dicts: Option<&[*const SiftDictEnc]>,
+    dicts: &[Option<&SiftDictEnc>],
     nrows: c_int,
-    selected: *const bool,
+    selected: Option<&[bool]>,
     bytes: u64,
 ) -> bool {
     let Some(rc) = rc else {
@@ -304,28 +293,26 @@ pub(crate) unsafe fn sift_lookup_raw_add(
             .unwrap_or(&cols_s[(lg1 - 1) as usize]);
         let eoff = opt_slice(list.eoff, nrows.max(0) as usize + 1);
         let n = eoff[nrows as usize] - eoff[0];
-        let all = host_alloc_bytes(raw_ncols * size_of::<SiftColIn>(), true).cast::<SiftColIn>();
-        let adict = host_alloc_bytes(raw_ncols * size_of::<*const SiftDictEnc>(), true).cast::<*const SiftDictEnc>();
+        let all = callback_result(alloc_typed::<SiftColIn>(raw_ncols, true));
+        let adict = callback_result(alloc_typed::<*const SiftDictEnc>(raw_ncols, true));
         sift_pg_base::guard::copy_opt(cols_s.as_ptr(), all, base_ncols);
-        if let Some(ds) = dicts {
-            sift_pg_base::guard::copy_opt(ds.as_ptr(), adict, base_ncols.min(ds.len()));
-        }
+        sift_pg_base::guard::copy_opt(dicts.as_ptr().cast(), adict, base_ncols);
         let mut ok = true;
         for i in 0..(rc.n_raw as usize) {
             let rleaf = rc.h.raw_key_leaf[i] as usize;
             let alloc_n = (n as usize).max(1);
-            let code = host_alloc_bytes(alloc_n * size_of::<u32>(), true).cast::<u32>();
-            let null_arr = host_alloc_bytes(alloc_n, false).cast::<bool>();
-            let rdict = dicts.and_then(|ds| ds.get(rleaf).copied()).and_then(|p| p.as_ref());
+            let code = callback_result(alloc_typed::<u32>(alloc_n, true));
+            let null_arr = callback_result(alloc_typed::<bool>(alloc_n, false));
+            let rdict = dicts[rleaf];
             let code_s = opt_slice_mut(code, n as usize);
             let null_s = opt_slice_mut(null_arr, n as usize);
             for e in 0..n {
-                let Some((p, plen)) = sift_lookup_elem_str(&cols_s[rleaf], rdict, e) else {
+                let Some(bytes) = sift_lookup_elem_str(&cols_s[rleaf], rdict, e) else {
                     null_s[e as usize] = true;
                     continue;
                 };
                 null_s[e as usize] = false;
-                let Some(cval) = raw_dict_intern(rc, i, opt_slice(p.cast::<u8>(), plen as usize)) else {
+                let Some(cval) = raw_dict_intern(rc, i, bytes) else {
                     ok = false;
                     break;
                 };
@@ -345,8 +332,8 @@ pub(crate) unsafe fn sift_lookup_raw_add(
             let bl = rc.h.bypass_leaf as usize;
             let flag = &cols_s[bl];
             let nr = nrows.max(1) as usize;
-            let bnull = host_alloc_bytes(nr, false).cast::<bool>();
-            let bval = host_alloc_bytes(nr * size_of::<i64>(), true).cast::<i64>();
+            let bnull = callback_result(alloc_typed::<bool>(nr, false));
+            let bval = callback_result(alloc_typed::<i64>(nr, true));
             let isnull_opt = sift_pg_base::guard::some_slice(flag.isnull, nrows.max(0) as usize);
             let tags_opt = sift_pg_base::guard::some_slice(flag.tag, nrows.max(0) as usize);
             extract_bypass_column(
@@ -364,7 +351,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
         }
         if ok {
             let pa = rc.pa;
-            pg_global::result(|| sift_rs_preagg_v2_grow(pa, g + 1));
+            pg_global::result(|| sift_rs_preagg_v2_grow(&mut *pa, g + 1));
             let mut add_ok = false;
             pg_global::result(|| {
                 sift_rs_preagg_v2_add_selected(SiftRsPreaggV2AddSelectedArgs {
@@ -373,7 +360,7 @@ pub(crate) unsafe fn sift_lookup_raw_add(
                     cols: all,
                     nrows,
                     dicts: adict,
-                    selected,
+                    selected: selected.map_or(ptr::null(), <[bool]>::as_ptr),
                     granule_bytes: bytes,
                     out_all: &mut add_ok,
                 })
@@ -409,11 +396,11 @@ pub(crate) fn sift_lookup_raw_used(rc: Option<&SiftLookupRawCubeBuild>) -> u64 {
     if rc.skip {
         return 0;
     }
-    rc.budget.used_bytes() + unsafe { lookup_dicts_used_bytes(&rc.dict) }
+    rc.budget.used_bytes() + unsafe { lookup_dicts_used_bytes(rc.dict.map(|p| p.as_ref())) }
 }
 /// Maps a code of a stored cube of lookup rows to the dictionaries of the one that is built.
 unsafe fn map_raw_key(
-    build: *mut SiftLookupRawCubeBuild,
+    dicts: &mut [Option<&mut LookupDictBuilder>],
     source: &CLookupRawCubePart,
     leaf: c_int,
     key: i64,
@@ -425,13 +412,10 @@ unsafe fn map_raw_key(
     let dict = source.dict.get(slot as usize).filter(|dict| (key as u64) < u64::from(dict.n))?;
     // SAFETY: the caller has both cubes open, and the dictionary has the string of each of its codes.
     unsafe {
-        if slot >= (*build).n_raw {
-            return None;
-        }
+        let builder = dicts.get_mut(slot as usize)?.as_deref_mut()?;
         let off = *dict.off.add(key as usize);
         let len = *dict.off.add(key as usize + 1) - off;
-        raw_dict_intern(&mut *build, slot as usize, opt_slice(dict.bytes.add(off as usize).cast(), len as usize))
-            .map(i64::from)
+        builder.intern(opt_slice(dict.bytes.add(off as usize).cast(), len as usize)).map(i64::from)
     }
 }
 pub(crate) unsafe fn sift_lookup_raw_copy_granule(
@@ -439,7 +423,7 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
     src: &SiftDerivedListPart,
     g: u32,
     slot: u32,
-    gd: *const CGranuleDesc,
+    gd: &CGranuleDesc,
 ) -> bool {
     (crate::host::bindings().preagg.f2c_phase_visit)(crate::f2::consts::F2C_PV_RAW_COPY_GRANULE);
     let Some(rc) = rc else {
@@ -467,11 +451,19 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
             return false;
         }
         let pa_ptr = rc.pa;
-        let rc_ptr = core::ptr::from_mut(rc);
-        let cells = &*(&raw const rc.source_view);
+        let mut dicts = rc.dict.map(|p| p.as_mut());
+        let cells = &rc.source_view;
         let ok = pg_global::result_out(false, |complete| {
-            let mut map_key = |leaf, key| Ok(map_raw_key(rc_ptr, rcp, leaf, key));
-            *complete = sift_preagg_v2_copy_granule(pa_ptr, cells, rcp.pa_sec, g, slot, &*gd, Some(&mut map_key))?;
+            let mut map_key = |leaf, key| Ok(map_raw_key(&mut dicts, rcp, leaf, key));
+            *complete = sift_preagg_v2_copy_granule(
+                &mut *pa_ptr,
+                cells,
+                opt_slice(rcp.pa_sec.cast(), rcp.pa_len as usize),
+                g,
+                slot,
+                gd,
+                Some(&mut map_key),
+            )?;
             Ok(())
         });
         if !ok {
@@ -493,127 +485,86 @@ pub(crate) unsafe fn sift_lookup_raw_copy_granule(
     }
 }
 pub(crate) unsafe fn sift_lookup_raw_finish(
-    rc: Option<&SiftLookupRawCubeBuild>,
+    rc: &SiftLookupRawCubeBuild,
     ng: u32,
-    images: *const *const SiftDictEnc,
-    len_out: &mut u64,
-) -> *mut c_void {
-    *len_out = 0;
-    let Some(rc) = rc.filter(|_| ng > 0) else {
-        return ptr::null_mut();
-    };
+    images: Option<&[Option<&SiftDictEnc>]>,
+) -> Option<crate::host::HostBytes> {
+    if rc.skip || ng == 0 {
+        return None;
+    }
     unsafe {
-        if rc.skip || rc.pa.is_null() {
-            return ptr::null_mut();
-        }
-        let pa = rc.pa;
-        if !images.is_null() {
+        let pa = rc.pa.as_mut()?;
+        if let Some(images) = images {
             let mut remap_ok = false;
-            pg_global::result(|| sift_rs_preagg_v2_remap_images(&mut *pa, ng, images, rc.base_ncols, &mut remap_ok));
+            pg_global::result(|| sift_rs_preagg_v2_remap_images(pa, ng, images, &mut remap_ok));
             if !remap_ok {
-                return ptr::null_mut();
+                return None;
             }
         }
-        let (dwire, dlen, mut rank, nrank) = finish_lookup_dicts(&rc.dict, rc.n_raw as usize);
-        sift_preagg_v2_rank_leaves(&mut *pa, rc.base_ncols, rc.n_raw, rank.as_mut_ptr(), nrank.as_ptr());
-        let mut pa_ptr = ptr::null_mut();
-        let mut pa_len: u64 = 0;
-        pg_global::result(|| sift_rs_preagg_v2_finish_ng(pa, ng, &mut pa_len, &mut pa_ptr));
-        for r in rank {
-            sift_pg_base::guard::free_opt(r);
-        }
-        let mut sec_ptr: *mut u8 = ptr::null_mut();
-        if !pa_ptr.is_null() {
-            let (raw_sec, slen) = {
-                let d0 = opt_slice(dwire[0], dlen[0] as usize);
-                let d1 = opt_slice(dwire[1], dlen[1] as usize);
-                let pa_sl = opt_slice(pa_ptr.cast::<u8>(), pa_len as usize);
-                let wires: &[&[u8]] = if rc.n_raw >= 2 { &[d0, d1] } else { &[d0] };
-                let sec = assemble_raw_cube_section(ng, rc.raw_plan.ncubes as u16, wires, pa_sl);
-                let p = host_alloc_bytes(sec.len(), false);
-                if !sec.is_empty() && !p.is_null() {
-                    sift_pg_base::guard::write_slice(p, sec.as_ref());
-                }
-                (p, sec.len() as u64)
-            };
-            sec_ptr = raw_sec;
-            *len_out = slen;
-            sift_host_free(pa_ptr);
-        }
-        for d in dwire {
-            sift_pg_base::guard::free_opt(d);
-        }
-        sec_ptr.cast()
+        let n = rc.n_raw as usize;
+        let dicts = finish_lookup_dicts(&*sift_pg_base::pg::mcxt_current(), rc.dict.map(|p| p.as_ref()));
+        sift_preagg_v2_rank_leaves(pa, rc.base_ncols, rc.n_raw);
+        let section = pg_global::result_out(None, |out| {
+            *out = sift_rs_preagg_v2_finish_ng(pa, ng, &dicts.ranks[..n])?;
+            Ok(())
+        })?;
+        let raw = assemble_raw_cube_section(ng, rc.raw_plan.ncubes as u16, &dicts.wires[..n], section);
+        sift_host_free(section.as_mut_ptr());
+        let result = crate::host::HostBytes::copy(&raw);
+        drop(raw);
+        pg_global::result_out(None, |out| {
+            *out = Some(result?);
+            Ok(())
+        })
     }
 }
-pub unsafe fn sift_rs_lookup_raw_decode_api(
-    sec: *const c_void,
-    len: u64,
-    _ncols: c_int,
-    h: *mut CLookupRawHdr,
-    dict: *mut SiftPartDictC,
-) -> *const c_char {
-    let bytes = unsafe { opt_slice(sec.cast::<u8>(), len as usize) };
+pub unsafe fn decode_raw_cube(
+    bytes: &[u8],
+    dict: &mut [core::mem::MaybeUninit<SiftPartDictC>],
+) -> Result<CLookupRawHdr, &'static core::ffi::CStr> {
     let dec = match lookup_raw_decode_validate(bytes) {
         Ok(d) => d,
         Err(RawCubeDecodeErr::Truncated) => {
-            return c"the lookup raw cube header is truncated".as_ptr();
+            return Err(c"the lookup raw cube header is truncated");
         }
         Err(RawCubeDecodeErr::InvalidHeader) => {
-            return c"the lookup raw cube header has invalid fields".as_ptr();
+            return Err(c"the lookup raw cube header has invalid fields");
         }
         Err(RawCubeDecodeErr::PreaggOutOfBounds) => {
-            return c"the lookup raw cube embedded pre-aggregate lies outside the section".as_ptr();
+            return Err(c"the lookup raw cube embedded pre-aggregate lies outside the section");
         }
         Err(RawCubeDecodeErr::InvalidDict) => {
-            return c"a lookup raw cube dictionary is invalid".as_ptr();
+            return Err(c"a lookup raw cube dictionary is invalid");
         }
     };
     unsafe {
-        copy_hdr_and_dicts(sec, h, &dec.dicts, usize::from(dec.n_raw), |d| (d.n, d.off_pos, d.bytes_pos), dict);
+        Ok(copy_hdr_and_dicts(bytes, &dec.dicts, usize::from(dec.n_raw), |d| (d.n, d.off_pos, d.bytes_pos), dict))
     }
-    ptr::null()
 }
-pub unsafe fn sift_lookup_raw_open(
+pub unsafe fn sift_lookup_raw_open<'a>(
     rel: &sift_abi::HostRel,
-    part: *const CSiftPart,
-    cx: &sift_abi::HostMemCtx,
-) -> *mut CLookupRawCubePart {
+    part: &CSiftPart,
+    cx: McxtRef<'a>,
+) -> Option<&'a mut CLookupRawCubePart> {
     unsafe {
-        let sec = sift_part_section(part, SEC_LOOKUP_RAW_CUBE);
-        if sec.is_null() {
-            return ptr::null_mut();
-        }
-        #[cfg(feature = "testing")]
-        {
-            sift_preagg_refresh_stats.raw_cube_reads += 1;
-        }
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr());
-        let mut len: u64 = 0;
-        let data: *mut c_char = part_read_section(rel, part, SEC_LOOKUP_RAW_CUBE, &mut len);
-        let rcp_ptr = host_alloc_bytes(size_of::<CLookupRawCubePart>(), true).cast::<CLookupRawCubePart>();
-        let rcp = &mut *rcp_ptr;
-        let err = sift_rs_lookup_raw_decode_api(
-            data.cast(),
-            len,
-            i32::from((*part).hdr().ncols),
-            &raw mut rcp.hdr,
-            rcp.dict.as_mut_ptr(),
-        );
-        if !err.is_null() {
-            drop(_mcxt);
-            return ptr::null_mut();
-        }
-        let pa_off = u64::from(rcp.hdr.preagg_off);
-        let pa_len = u64::from(rcp.hdr.preagg_len);
-        let n_raw = c_int::from(rcp.hdr.n_raw);
-        sift_pg_base::pg::frame::pg_result(rel.as_ptr(), || {
-            rcp.preagg = open_embedded(rel, part, SEC_LOOKUP_RAW_CUBE, pa_off, pa_len, n_raw)?;
+        sift_pg_base::pg::frame::pg_result_out(rel.as_ptr(), None, |out| {
+            let Some(data) = part_section(rel, part, SEC_LOOKUP_RAW_CUBE)? else { return Ok(()) };
+            #[cfg(feature = "testing")]
+            {
+                sift_preagg_refresh_stats.raw_cube_reads += 1;
+            }
+            let mut rcp = CLookupRawCubePart::default();
+            let Ok(hdr) = decode_raw_cube(data, crate::storage::granule::slots(&mut rcp.dict)) else {
+                return Ok(());
+            };
+            rcp.hdr = hdr;
+            let pa_off = u64::from(rcp.hdr.preagg_off);
+            rcp.pa_len = u64::from(rcp.hdr.preagg_len);
+            rcp.preagg = open_embedded(rel, part, SEC_LOOKUP_RAW_CUBE, pa_off, rcp.pa_len, c_int::from(rcp.hdr.n_raw))?;
+            rcp.pa_sec = data.as_ptr().add(pa_off as usize).cast();
+            *out = Some(cx.alloc(rcp)?);
             Ok(())
-        });
-        rcp.pa_sec = data.add(rcp.hdr.preagg_off as usize);
-        rcp.pa_len = pa_len;
-        drop(_mcxt);
-        rcp_ptr
+        })
     }
 }

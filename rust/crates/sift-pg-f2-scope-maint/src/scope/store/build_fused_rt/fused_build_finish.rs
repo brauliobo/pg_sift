@@ -213,7 +213,8 @@ fn parts_covered_inner(fz: &mut CF2ScopeFuse, s: i32, p: &CScopeParts) -> Result
                 Spill::for_file(file, sift_pg_base::pg::context(sift_pg_base::pg::externs::CurrentMemoryContext));
             let mut m: SiftScopeMetaC = FromZeros::new_zeroed();
             reader.open_finished(disk_len)?;
-            let sec = Section::shared(&raw mut reader, reader.raw_len());
+            let len = reader.raw_len();
+            let sec = Section::shared(&mut reader, len);
             let mut meta_open = false;
             if !sift_rs_f2a_scope_meta_open_range(&mut m, sec, SIFT_SMETA_OPEN_LAZY_TOPK)? {
                 ok = false;

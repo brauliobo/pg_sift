@@ -12,7 +12,7 @@ use crate::storage::granule::filter::cfilt_compile_impl;
 use crate::storage::meta::adaptive::SiftAdaptiveFilter;
 use crate::storage::meta::lazy::{GranuleConjuncts, filter_granule};
 use crate::storage::meta::stats::{PredicateShape, predicate_prior};
-use crate::storage::store::types::pg_alloc0;
+
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostF2Scan, HostIndexScan, HostPendingIndex, HostRel, HostSnap, SiftErrBuf, SiftStatus};
@@ -73,12 +73,15 @@ pub(super) fn compile(s: &HostF2Scan, schema: &CSiftColSchema) -> Result<(), Sif
         let scan = CScanPgInfo::load(s);
         let _context = PgMcxtGuard::switch(scan.cx);
         let count = scan.npreds as usize;
-        let compiled = pg_alloc0(scan.cx, count * size_of::<CCfiltPred>())?.cast::<CCfiltPred>();
-        let valid = pg_alloc0(scan.cx, count)?.cast::<bool>();
+        let compiled = sift_pg_base::pg::mem::alloc_typed_in::<CCfiltPred>(scan.cx, count, true)?;
+        let valid = sift_pg_base::pg::mem::alloc_typed_in::<bool>(scan.cx, count, true)?;
         let mut init = Vec::with_capacity(count.max(1));
         let sv = crate::f2::storage::abi::ColSchemaRef::from_ref(schema);
         for (i, pred) in crate::guard::opt_slice(scan.preds, count).iter().enumerate() {
-            let def = &*sv.col_ptr(pred.col as usize).unwrap_or(ptr::null()).cast::<CR3ColDef>();
+            let def = &*ptr::from_ref(
+                sv.col(pred.col as usize).ok_or_else(|| sift_host::SiftError::invariant("missing predicate column"))?,
+            )
+            .cast::<CR3ColDef>();
             *valid.add(i) = cfilt_compile_impl(&mut *compiled.add(i), def, pred)?;
             let (shape, pass_prior) = predicate_prior(pred.op);
             let cpu_ns_row = match shape {
@@ -89,7 +92,7 @@ pub(super) fn compile(s: &HostF2Scan, schema: &CSiftColSchema) -> Result<(), Sif
             };
             init.push(SiftConjunctInit { col: pred.col, pass_prior, cpu_ns_row, barrier_group: 0, io_bytes_row: 0.0 });
         }
-        let order = SiftAdaptiveFilter::new(scan.cx, &init)?;
+        let order = SiftAdaptiveFilter::new(scan.cx.as_ref(), &init)?;
         call_host(|err| sift_scan_bind_filter(s.as_ptr(), compiled, valid, &order, err))
     }
 }

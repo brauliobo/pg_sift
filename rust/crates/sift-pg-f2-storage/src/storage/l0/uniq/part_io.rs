@@ -12,11 +12,12 @@ use crate::f2::storage::l0::uniq::{
 use crate::f2::storage::part::base::api::sift_r3_part_read_section;
 use crate::f2::storage::part::pin_scan::sift_rs_f2_scan_pin;
 use crate::f2::storage::root::stor::gbuf::{sift_f2_pin_hold, sift_f2_pin_unhold};
-use core::ptr::{self, NonNull};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 use sift_pg_base::kept;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps as _, McxtRef, PgMemCtx, PgSlice, PgVec, guard};
 use sift_pg_col::host::types::{CGranuleDesc, CSiftF2PartPin, CSiftPart};
 
@@ -34,7 +35,7 @@ pub(super) enum StoredFilter<'c> {
 /// A part that stays in the cache of parts until this is dropped.
 pub(super) struct PinnedKeyPart<'a> {
     index: &'a HostRel,
-    pin: NonNull<CSiftF2PartPin>,
+    pin: PgRef<'a, CSiftF2PartPin>,
 }
 
 impl<'a> PinnedKeyPart<'a> {
@@ -42,19 +43,18 @@ impl<'a> PinnedKeyPart<'a> {
         // SAFETY: the index is open and the part belongs to it.
         let pin = unsafe { sift_rs_f2_scan_pin(index, &*ptr::from_ref(part).cast(), part_id as u32)? };
         // SAFETY: the pin is live until it is given back, and this call makes this value one of its holders.
-        let pin = NonNull::new(pin.cast()).ok_or_else(|| SiftError::invariant("a part has no pin"))?;
-        guard(|| unsafe { sift_f2_pin_hold(pin.as_ref()) })?;
-        Ok(Self { index, pin: pin.cast() })
+        guard(|| unsafe { sift_f2_pin_hold(&*pin.as_ptr().cast()) })?;
+        Ok(Self { index, pin })
     }
 
-    const fn part(&self) -> *const CSiftPart {
+    fn part(&self) -> &CSiftPart {
         // SAFETY: the pin is held.
-        unsafe { self.pin.as_ref() }.part_ptr()
+        unsafe { &*(*self.pin.as_ptr()).part_ptr() }
     }
 
     fn granules(&self) -> &[CGranuleDesc] {
         // SAFETY: a pinned part has an entry for each granule.
-        unsafe { self.pin.as_ref().granules() }
+        unsafe { (*self.pin.as_ptr()).granules() }
     }
 
     /// The rows of a granule, in memory of the current context.

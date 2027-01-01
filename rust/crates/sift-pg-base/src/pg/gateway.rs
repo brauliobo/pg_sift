@@ -6,10 +6,9 @@
 
 use core::ffi::c_char;
 
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 
-use super::error::err_from_buf;
 use super::mcxt::{pg_alloc_cur, pg_alloc_in};
 
 /// Allocates `bytes` (at least 1) uninitialized bytes in `cx` (or
@@ -49,27 +48,7 @@ pub fn palloc_aligned_checked(bytes: usize, align: usize, zero: bool) -> Result<
     palloc_aligned_in_checked(core::ptr::null_mut(), bytes, align, zero)
 }
 
-/// Reallocates `ptr` to `new_bytes` (at least 1) inside `SIFT_HOST_TRY`, returning
-/// `Err(SiftError)` instead of `ereport(ERROR)` on failure.
-///
-/// If `ptr` is null, allocates a fresh chunk in `CurrentMemoryContext`.
-///
-/// # Safety
-/// When non-null, `ptr` must be a live PostgreSQL `palloc`-allocated pointer.
-#[inline]
-pub unsafe fn repalloc_checked(ptr: *mut u8, new_bytes: usize) -> Result<*mut u8, SiftError> {
-    if ptr.is_null() {
-        return palloc_checked(new_bytes);
-    }
-    let mut eb = SiftErrBuf::default();
-    let sz = new_bytes.max(1);
-    // SAFETY: `sift_host_realloc` wraps `repalloc` in `SIFT_HOST_TRY` and populates `eb` on error.
-    let out = unsafe { crate::c::sift_host_realloc(ptr, core::ptr::null_mut(), sz, &mut eb) };
-    if out.is_null() {
-        return Err(err_from_buf(SiftStatus::ErrOom, &eb));
-    }
-    Ok(out)
-}
+pub use super::mem::repalloc_checked;
 
 /// Duplicates `bytes` with a trailing NUL byte into `cx` (or `CurrentMemoryContext`
 /// when null) using `pg_alloc_in` — never triggers `ereport(ERROR)`.

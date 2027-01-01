@@ -460,7 +460,7 @@ pub unsafe extern "C" fn sift_spool_delete(
         }
     }
 }
-fn spool_write_try(sp: &mut CSiftSpool<'_>, src: &[u8]) -> Result<(), SiftError> {
+pub fn spool_write_try(sp: &mut CSiftSpool<'_>, src: &[u8]) -> Result<(), SiftError> {
     let len = src.len();
     if len == 0 {
         return Ok(());

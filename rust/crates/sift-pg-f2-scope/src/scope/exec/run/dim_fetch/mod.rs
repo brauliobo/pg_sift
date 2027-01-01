@@ -42,6 +42,7 @@ use sift_f2_cube::shape::{
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::borrow::PgRef;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::pg::executor::Slot;
 use sift_pg_base::pg::{McxtOps, McxtRef};
 use sift_pg_sys::Node;
@@ -352,7 +353,7 @@ pub unsafe fn dim_prepare_common(
                     let mut derived = vec![CSiftScopeDerivedDim::NONE; ngd.max(1)];
                     let mut ok = true;
                     for (dst, dg) in derived.iter_mut().zip(sp_dim_groups).filter(|(_, dg)| dg.join == -2) {
-                        let expr = PgRef::from_raw(list_nth(lists.dimensions, dg.attr).cast::<Node>());
+                        let expr = PgRef::from_raw(list_nth(lists.dimensions, dg.attr).as_ptr().cast::<Node>());
                         let made = match expr {
                             Some(expr) if dg.attr < nds => derived_dimension(&*css_p, expr)?,
                             _ => None,

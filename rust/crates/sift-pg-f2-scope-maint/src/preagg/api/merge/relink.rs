@@ -36,6 +36,7 @@ use sift_f2_preagg::merge_runs_exec::{
 };
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRefOpt;
 use sift_pg_base::pg::externs::sift_format_write_ceiling;
 use sift_pg_base::pg::mcxt::PgMemCtx;
 use sift_pg_base::pg::{McxtOps, McxtRef, guard};
@@ -513,7 +514,7 @@ impl<'a> Relink<'_, 'a> {
         // SAFETY: the caller upholds the same contract.
         unsafe {
             if recomputes {
-                let (source, view) = (ptr::from_ref(&spec.lookup).cast(), LookupView::raw(self.view));
+                let (source, view) = (ptr::from_ref(&spec.lookup).cast(), self.view.map(|v| v.handle).as_ptr());
                 cache = sift_derived_list_view_cache(source, spec.plan.ncols, view);
                 if cache.is_null() {
                     return Ok(None);

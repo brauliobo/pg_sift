@@ -8,7 +8,6 @@ use crate::host::{
     SiftConnStamp, SiftDerivedBuild, SiftDerivedLedger, SiftDerivedRecord, SiftLookupDirtyView, open_deps_section,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::marker::PhantomData;
 use core::mem::size_of;
 use core::ops::Range;
 use core::ptr::{self, NonNull};
@@ -25,6 +24,7 @@ use sift_f2_part::lookup::route_engine::{
     build_route_leaf_section_with_version, collect_unique_live_payloads, plan_route_finish, validate_route_leaf_header,
 };
 use sift_host::SiftError;
+use sift_pg_base::pg::borrow::PgRef;
 use sift_pg_base::pg::{McxtOps, McxtRef, PgMemCtx, guard};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -59,26 +59,19 @@ const _: () = assert!(size_of::<CDerivedListBuildView>() == 280);
 /// The view of its lookup tables that a refresh has open.
 #[repr(transparent)]
 #[derive(Copy, Clone, Debug)]
-pub struct LookupView<'a>(NonNull<CDerivedListBuildView>, PhantomData<&'a CDerivedListBuildView>);
+pub struct LookupView<'a> {
+    pub handle: PgRef<'a, CDerivedListBuildView>,
+}
 
-impl LookupView<'_> {
+impl<'a> LookupView<'a> {
     /// # Safety
     /// The view is open for `'a`, and it is reached only through copies of this value.
-    pub const unsafe fn new(view: NonNull<CDerivedListBuildView>) -> Self {
-        Self(view, PhantomData)
+    pub unsafe fn new(view: NonNull<CDerivedListBuildView>) -> Self {
+        Self { handle: unsafe { PgRef::from_non_null(view) } }
     }
 
-    pub const fn as_ptr(self) -> *mut CDerivedListBuildView {
-        self.0.as_ptr()
-    }
-
-    /// For calls that take null for a refresh without a view.
-    pub fn raw(view: Option<Self>) -> *mut CDerivedListBuildView {
-        view.map_or(ptr::null_mut(), Self::as_ptr)
-    }
-
-    const fn inner(&self) -> &CDerivedListBuildView {
-        unsafe { self.0.as_ref() }
+    fn inner(&self) -> &CDerivedListBuildView {
+        unsafe { &*self.handle.as_ptr() }
     }
 
     pub(super) fn stamped(
@@ -87,7 +80,14 @@ impl LookupView<'_> {
         stamps: &[SiftConnStamp; 2],
     ) -> crate::host::SiftDerivedListPart {
         let view = self.inner();
-        unsafe { crate::host::SiftDerivedListPart::stamped(index, &view.header, view.where_str, Some(stamps)) }
+        unsafe {
+            crate::host::SiftDerivedListPart::stamped(
+                index,
+                &view.header,
+                (!view.where_str.is_null()).then(|| core::ffi::CStr::from_ptr(view.where_str)),
+                Some(stamps),
+            )
+        }
     }
 
     pub(super) fn header(self) -> CDerivedListHdr {
@@ -99,13 +99,13 @@ impl LookupView<'_> {
     }
 
     /// The states of the two tables that the refresh sees.
-    pub const fn stamps(self) -> [SiftConnStamp; 2] {
+    pub fn stamps(self) -> [SiftConnStamp; 2] {
         self.inner().stamps.stamp
     }
 
     /// The snapshot of the two tables, or null if they cannot be read.
-    pub const fn snapshot(self) -> *mut sift_abi::HostSnap {
-        self.inner().snapshot
+    pub fn snapshot(self) -> Option<PgRef<'a, sift_abi::HostSnap>> {
+        unsafe { PgRef::from_raw(self.inner().snapshot) }
     }
 }
 use self::part_section_length as sift_part_section_length;
@@ -162,14 +162,15 @@ unsafe fn open_route_leaf(
             return None;
         }
         let len = sift_part_section_length(index, &*part, (*sec).tag);
-        let data = sift_part_view_section(index, part, sec);
-        let bytes = opt_slice(data.cast::<u8>(), len as usize);
+        let bytes = sift_part_view_section(index, &*part, SEC_LOOKUP_ROUTE);
         let is_v2 = bytes.len() >= 6 && u16::from_le_bytes([bytes[4], bytes[5]]) == SIFT_LOOKUP_ROUTE_VERSION_V2;
         if is_v2 {
             if validate_route_leaf_header(bytes).is_err() {
                 return None;
             }
-        } else if !(crate::host::bindings().preagg.sift_lookup_route_validate_header)(data, len).is_null() {
+        } else if !(crate::host::bindings().preagg.sift_lookup_route_validate_header)(bytes.as_ptr().cast(), len)
+            .is_null()
+        {
             return None;
         }
         RouteLeafData::from_section(bytes, id)
@@ -229,7 +230,7 @@ impl LookupRoutes {
 
 unsafe fn load_fresh_rdep<'a>(
     cx: McxtRef<'a>,
-    index: &sift_abi::HostRel,
+    index: &'a sift_abi::HostRel,
     part_desc: &SiftPartDesc,
     spec64: u64,
 ) -> Result<Option<Option<&'a [u8]>>, SiftError> {
@@ -239,10 +240,8 @@ unsafe fn load_fresh_rdep<'a>(
         if deps_sec.is_null() {
             return None;
         }
-        let dlen = sift_part_section_length(index, &*part, (*deps_sec).tag);
-        let ddata = sift_part_view_section(index, part, deps_sec);
+        let bytes = sift_part_view_section(index, &*part, SEC_LOOKUP_DEPS);
         let ng = (*part).hdr().ngranules;
-        let bytes = opt_slice(ddata.cast::<u8>(), dlen as usize);
         let section = open_deps_section(bytes, ng, spec64).ok()?;
         if section.is_bypass_only() { Some(None) } else { section.rdep().map(Some) }
     })?)
@@ -287,7 +286,7 @@ unsafe fn write_leaf(
         };
         let mut fresh = SiftDerivedRecord::default();
         fresh.link.derived_gen = generation;
-        fresh.part = part_write(index, ptr::from_ref(&input).cast());
+        fresh.part = part_write(index, &input);
         fresh
     })?;
     build.guard.track_part(&fresh.part, SIFT_DERIVED_PART_ID)?;
@@ -317,7 +316,7 @@ pub unsafe fn lookup_route_finish(
         }
         return Ok(());
     }
-    let Some(view) = build.lookup_view.filter(|view| !view.snapshot().is_null()) else { return Ok(()) };
+    let Some(view) = build.lookup_view.filter(|view| view.snapshot().is_some()) else { return Ok(()) };
     if current.len() as u64 > lookup_route_record_cap(build.budget) {
         return Ok(());
     }

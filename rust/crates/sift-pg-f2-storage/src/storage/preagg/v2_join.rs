@@ -1,23 +1,21 @@
 use crate::c::sift_host_free;
+use crate::f2::storage::abi::SIFT_DERIVED_LEAF_BASE;
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::abi::base::{CGranuleDesc, SEC_PREAGG};
 use crate::f2::storage::abi::consts::SIFT_GDESC_PREAGG_SKIP;
-use crate::f2::storage::abi::{OFF_PART_HDR_NGRANULES, SIFT_DERIVED_LEAF_BASE};
-use crate::f2::storage::common::part_read_section;
 use crate::f2::storage::common::pg_alloc_cur;
 use crate::f2::storage::common::{part_buf_append, part_buf_free};
 use crate::f2::storage::preagg::rollup::{SiftPreaggSecGranCellsArgs, sift_preagg_sec_gran_cells};
 use crate::f2::storage::preagg::types::{SiftPreaggCubeDesc, SiftPreaggGroupHdr};
-use crate::f2::storage::preagg::v2_add::dist_ref_ptr;
+use crate::f2::storage::preagg::v2_add::dist_ref;
 use crate::f2::storage::preagg::v2_stage::{CPreaggBudget, CPreaggBuild, build_seal_impl, sift_preagg_build_fits};
 use crate::f2::storage::preagg::v2_wire::{
     CPreaggPart, check_cubes_impl, check_granule_dir_impl, check_places_impl, check_sketches_impl, corrupt,
     layout_cube_desc_size, sec_within, unpack_cube_desc, wire_layout_buf,
 };
 use crate::host::{SiftPreaggSecHdr, SiftPreaggSketchSpec};
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ops::Range;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_PDIM_DICT32;
@@ -26,10 +24,10 @@ use sift_f2_preagg::wire::{
 };
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_col::host::types::{OpenPart, PartReader};
 /// Gives a key that is a code in a dictionary of the source its code in the copy, or `None` if it cannot have one.
 pub type MapKey<'a> = dyn FnMut(c_int, i64) -> Result<Option<i64>, SiftError> + 'a;
-use self::part_read_section as sift_part_read_section;
-use sift_pg_base::pg::pg_try_call;
+
 fn copy_cells_impl(
     sec: &[u8],
     layout: u32,
@@ -70,7 +68,7 @@ fn copy_cells_impl(
                 return Err(corrupt("a sketch of a preagg cell"));
             }
             for d in 0..nd {
-                let r = &mut *dist_ref_ptr(cd, grp_ptr, d);
+                let r = dist_ref(cd, sift_pg_base::guard::opt_slice_mut(grp_ptr, size), d);
                 if r.len == 0 {
                     continue;
                 }
@@ -91,9 +89,9 @@ fn copy_cells_impl(
 /// # Safety
 /// The build is live, and `section` is the one that `source` was opened from.
 pub unsafe fn sift_preagg_v2_copy_granule(
-    build: *mut CPreaggBuild,
+    bld: &mut CPreaggBuild,
     source: &CPreaggPart,
-    section: *const c_char,
+    section: &[u8],
     from: u32,
     to: u32,
     granule: &CGranuleDesc,
@@ -101,12 +99,10 @@ pub unsafe fn sift_preagg_v2_copy_granule(
 ) -> Result<bool, SiftError> {
     // SAFETY: the caller upholds the same contract. The directory of a build has an entry behind each of its granules.
     unsafe {
-        let bld = &mut *build;
         build_seal_impl(bld, to)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(bld.cx);
         (*bld.budget).add_granule(u64::from(granule.data_len), u32::from(granule.nrows), bld.plan.ncols);
         let cubes = &source.cube[..bld.plan.ncubes.max(0) as usize];
-        let section = sift_pg_base::guard::opt_slice(section.cast::<u8>(), source.sec_len as usize);
         let mut complete = true;
         for (k, cd) in cubes.iter().enumerate() {
             let (at, dat, csize) = (bld.cells[k].len, bld.dist.len, cd.cell_size() as u64);
@@ -119,7 +115,11 @@ pub unsafe fn sift_preagg_v2_copy_granule(
             let mut fits = sift_preagg_build_fits(&*bld, bld.ng, &bld.dist, k as i32, grown, ncells)
                 && (*bld.budget).fits(exempt, elements, bytes);
             if let Some(map_key) = map_key.as_deref_mut().filter(|_| fits) {
-                fits = map_keys(cd, bld.cells[k].data, at..bld.cells[k].len, map_key)?;
+                fits = map_keys(
+                    cd,
+                    sift_pg_base::guard::opt_slice_mut(bld.cells[k].data.add(at as usize), grown as usize),
+                    map_key,
+                )?;
             }
             if fits {
                 (*bld.budget).spend(exempt, elements, bytes);
@@ -137,16 +137,11 @@ pub unsafe fn sift_preagg_v2_copy_granule(
 }
 
 /// Maps the keys in a span of cells that are codes. Returns `false` if one cannot be.
-unsafe fn map_keys(
-    cd: &SiftPreaggCubeDesc,
-    cells: *mut u8,
-    span: Range<u64>,
-    map_key: &mut MapKey<'_>,
-) -> Result<bool, SiftError> {
+unsafe fn map_keys(cd: &SiftPreaggCubeDesc, cells: &mut [u8], map_key: &mut MapKey<'_>) -> Result<bool, SiftError> {
     let is_code = |d: usize| cd.dim_leaf[d] >= SIFT_DERIVED_LEAF_BASE || cd.dim_kind[d] == SIFT_PDIM_DICT32;
-    for at in span.step_by(cd.cell_size()) {
+    for cell in cells.chunks_exact_mut(cd.cell_size()) {
         // SAFETY: a whole cell is at each step of the span.
-        let group = unsafe { &mut *cells.add(at as usize).cast::<SiftPreaggGroupHdr>() };
+        let group = unsafe { &mut *cell.as_mut_ptr().cast::<SiftPreaggGroupHdr>() };
         for d in (0..usize::from(cd.ndims)).filter(|&d| is_code(d)) {
             if group.dim_null_mask & (1 << d) != 0 {
                 continue;
@@ -161,36 +156,30 @@ unsafe fn map_keys(
 }
 
 pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
-    b: *mut CPreaggBuild,
+    bld: &mut CPreaggBuild,
     cube: c_int,
     to: u32,
-    cells: *const c_void,
-    ncells: u32,
+    cells: &[u8],
     extra_flags: u8,
-    gd: *const CGranuleDesc,
-    out_fits: *mut bool,
-) -> Result<(), SiftError> {
+    gd: &CGranuleDesc,
+) -> Result<bool, SiftError> {
     unsafe {
-        let bld = &mut *b;
         let k = cube as usize;
         let cd = &bld.plan.cube[k];
         let csize = cd.cell_size() as u64;
-        let bytes = u64::from(ncells) * csize;
+        let bytes = cells.len() as u64;
+        let ncells = (bytes / csize) as u32;
         let elements = (cd.flags & SIFT_PCUBE_ELEMENTS) != 0;
         let exempt = ((bld.plan.exempt >> k) & 1) != 0;
         build_seal_impl(bld, to)?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(bld.cx);
         let at = bld.cells[k].len;
-        let gd_opt = gd.as_ref();
-        if cube == 0
-            && let Some(gdesc) = gd_opt
-        {
-            (*bld.budget).add_granule(u64::from(gdesc.data_len), u32::from(gdesc.nrows), bld.plan.ncols);
+        if cube == 0 {
+            (*bld.budget).add_granule(u64::from(gd.data_len), u32::from(gd.nrows), bld.plan.ncols);
         }
         bld.first[k].add(to as usize).write(bld.ncells[k]);
         if bytes > 0 {
-            let _ =
-                part_buf_append(&mut bld.cells[k], sift_pg_base::guard::opt_slice(cells.cast::<u8>(), bytes as usize));
+            let _ = part_buf_append(&mut bld.cells[k], cells);
         }
         let fits =
             sift_preagg_build_fits(bld, bld.ng, &bld.dist, cube, bytes, u64::from(bld.ncells[k]) + u64::from(ncells))
@@ -203,34 +192,21 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
             bld.cells[k].len = at;
         }
         bld.first[k].add((to + 1) as usize).write(bld.ncells[k]);
-        {
-            drop(_mcxt);
-            out_fits.write(fits);
-        }
-        Ok(())
+        Ok(fits)
     }
 }
-pub unsafe fn sift_rs_preagg_v2_join(
+pub unsafe fn sift_rs_preagg_v2_join<'a>(
     rel: &HostRel,
-    src: *const *mut sift_pg_col::host::types::CSiftPart,
-    n: c_int,
-    dir: *mut CGranuleDesc,
-    decl: *const c_void,
-    len_out: *mut u64,
-    out_sec: *mut *mut c_void,
-) -> Result<(), sift_host::SiftError> {
+    parts: &[OpenPart<'_>],
+    dir: &mut [CGranuleDesc],
+    decl: Option<&crate::host::SiftPreaggDecl>,
+) -> Result<Option<sift_pg_base::pg::PgSlice<'a, u8>>, SiftError> {
     unsafe {
-        out_sec.write(ptr::null_mut());
-        let nu = n.max(0) as usize;
-        if nu == 0 {
-            return Ok(());
+        if parts.is_empty() {
+            return Ok(None);
         }
-        let parts = sift_pg_base::guard::opt_slice(src, nu);
-        let mut ng = 0u32;
-        for &p in parts {
-            let png = p.byte_add(OFF_PART_HDR_NGRANULES).cast::<u32>().read_unaligned();
-            ng = ng.saturating_add(png);
-        }
+        let ng = dir.len() as u32;
+        let mut len = 0;
         let mut h0 = SiftPreaggSecHdr::default();
         let zero_cd: SiftPreaggCubeDesc = FromZeros::new_zeroed();
         let mut cube = [zero_cd; SIFT_PREAGG_MAX_CUBES];
@@ -242,17 +218,14 @@ pub unsafe fn sift_rs_preagg_v2_join(
         let mut budget = CPreaggBudget::capped(0);
         let mut out_ptr: *mut c_void = ptr::null_mut();
         let res: Result<(), SiftError> = (|| {
-            for (i, &p) in parts.iter().enumerate() {
-                let (sec_ptr, slen) = pg_try_call(|| {
-                    let mut len = 0;
-                    let data: *mut u8 = sift_part_read_section(rel, p, SEC_PREAGG, &mut len);
-                    (data, len)
-                })?;
-                if sec_ptr.is_null() || slen < size_of::<SiftPreaggSecHdr>() as u64 {
-                    sift_pg_base::guard::free_opt(sec_ptr);
-                    return Err(corrupt("its size"));
-                }
-                let sec_s = sift_pg_base::guard::opt_slice(sec_ptr, slen as usize);
+            for (i, &part) in parts.iter().enumerate() {
+                let p = part.raw().as_ptr();
+                let section =
+                    crate::storage::part::base::api::sift_r3_part_read_section(PartReader { rel, part }, SEC_PREAGG)?
+                        .filter(|sec| sec.len() >= size_of::<SiftPreaggSecHdr>())
+                        .ok_or_else(|| corrupt("its size"))?;
+                let sec_s = &*section;
+                let slen = sec_s.len() as u64;
                 let layout = wire_layout_buf(sec_s);
                 let hdr: SiftPreaggSecHdr = ptr::read_unaligned(sec_s.as_ptr().cast());
                 let step = (|| -> Result<bool, SiftError> {
@@ -264,7 +237,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
                         let coff = (hdr.cubes_off as usize) + k * cd_size;
                         *slot = unpack_cube_desc(layout, &sec_s[coff..(coff + cd_size)]);
                     }
-                    check_cubes_impl(p, SEC_PREAGG, &hdr, layout, &cd[..nc], slen, 0)?;
+                    check_cubes_impl(&*p, SEC_PREAGG, &hdr, layout, &cd[..nc], slen, 0)?;
                     if i == 0 {
                         h0 = hdr;
                         cube[..nc].copy_from_slice(&cd[..nc]);
@@ -290,7 +263,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
                         for (j, slot) in cur_sk.iter_mut().enumerate().take(sk_n) {
                             *slot = ptr::read_unaligned(sec_s.as_ptr().add(sk_off + j * 8).cast());
                         }
-                        check_sketches_impl(p, &cd[k], &cur_sk[..sk_n])?;
+                        check_sketches_impl(&*p, &cd[k], &cur_sk[..sk_n])?;
                         if i == 0 {
                             sketches[k][..sk_n].copy_from_slice(&cur_sk[..sk_n]);
                         }
@@ -303,7 +276,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
                         cube[k].flags |= cd[k].flags;
                     }
                     for g in 0..hdr.ngranules {
-                        let gd_ref = &mut *dir.add((goff + g) as usize);
+                        let gd_ref = &mut dir[(goff + g) as usize];
                         budget.data += u64::from(gd_ref.data_len);
                         for k in 0..usize::from(h0.ncubes) {
                             let gdo = cd[k].gran_dir_off as usize;
@@ -315,8 +288,10 @@ pub unsafe fn sift_rs_preagg_v2_join(
                                 )
                             };
                             let elements = (cd[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
-                            let exempt =
-                                (crate::host::bindings().preagg.sift_preagg_cube_declared)(decl.cast(), &cd[k]);
+                            let exempt = (crate::host::bindings().preagg.sift_preagg_cube_declared)(
+                                decl.map_or(ptr::null(), ptr::from_ref),
+                                &cd[k],
+                            );
                             let csize = cd[k].cell_size() as u64;
                             let at = cells[k].len;
                             let dat = dist.len;
@@ -353,7 +328,6 @@ pub unsafe fn sift_rs_preagg_v2_join(
                     goff += hdr.ngranules;
                     Ok(true)
                 })();
-                sift_host_free(sec_ptr);
                 if !step? {
                     return Ok(());
                 }
@@ -371,7 +345,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
                 first.as_ptr(),
                 cells.as_ptr(),
                 &dist,
-                len_out,
+                &mut len,
             );
             Ok(())
         })();
@@ -383,7 +357,6 @@ pub unsafe fn sift_rs_preagg_v2_join(
         }
         part_buf_free(&mut dist);
         res?;
-        out_sec.write(out_ptr);
-        Ok(())
+        Ok(sift_pg_base::pg::PgSlice::from_raw(ptr::slice_from_raw_parts_mut(out_ptr.cast(), len as usize)))
     }
 }

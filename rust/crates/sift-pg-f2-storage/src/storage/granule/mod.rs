@@ -14,25 +14,38 @@ pub mod str_simd;
 pub mod vec;
 
 /// An owned chunk of `scope_alloc`: in the arena of the scope, or in the current memory context.
-pub(crate) struct ScopeSlice<T> {
+#[derive(Debug)]
+pub struct ScopeSlice<T> {
     at: ::core::ptr::NonNull<T>,
     len: usize,
 }
 impl<T: sift_pg_base::zero::FromZeros> ScopeSlice<T> {
     pub(crate) fn zeroed(len: usize) -> Result<Self, sift_host::SiftError> {
-        let at = crate::f2::storage::common::scope_alloc_t::<T>(len, true)?;
-        // SAFETY: the chunk was just allocated, zeroed, for `len` values.
-        unsafe { Self::adopt(at, len) }
+        let data = crate::storage::common::scope_alloc_t::<T>(len, true)?;
+        let data = ::core::mem::ManuallyDrop::new(data);
+        Ok(Self { at: data.at.cast(), len })
     }
+}
+impl<T: Copy> ScopeSlice<T> {
+    pub(crate) fn filled(len: usize, value: T) -> Result<Self, sift_host::SiftError> {
+        let mut data = crate::storage::common::scope_alloc_t::<T>(len, false)?;
+        data.fill(::core::mem::MaybeUninit::new(value));
+        let data = ::core::mem::ManuallyDrop::new(data);
+        Ok(Self { at: data.at.cast(), len })
+    }
+}
+impl<T> ScopeSlice<T> {
     /// # Safety
     /// `at` is a chunk of `scope_alloc` that holds `len` initialized values and that nothing else owns.
-    pub(crate) unsafe fn adopt(at: *mut T, len: usize) -> Result<Self, sift_host::SiftError> {
-        let at = ::core::ptr::NonNull::new(at).ok_or_else(|| sift_host::SiftError::invariant("missing allocation"))?;
+    pub(crate) unsafe fn adopt(at: Option<&mut [T]>) -> Result<Self, sift_host::SiftError> {
+        let data = at.ok_or_else(|| sift_host::SiftError::invariant("missing allocation"))?;
+        let len = data.len();
+        let at = ::core::ptr::NonNull::from(data).cast();
         Ok(Self { at, len })
     }
-    /// Hands the chunk to its context.
-    pub(crate) fn into_raw(self) -> *mut T {
-        ::core::mem::ManuallyDrop::new(self).at.as_ptr()
+    pub unsafe fn leak<'a>(self) -> &'a mut [T] {
+        let data = ::core::mem::ManuallyDrop::new(self);
+        unsafe { &mut *::core::ptr::slice_from_raw_parts_mut(data.at.as_ptr(), data.len) }
     }
 }
 impl<T> ::core::ops::Deref for ScopeSlice<T> {
@@ -51,6 +64,49 @@ impl<T> ::core::ops::DerefMut for ScopeSlice<T> {
 impl<T> Drop for ScopeSlice<T> {
     fn drop(&mut self) {
         // SAFETY: nothing else holds the chunk.
-        unsafe { crate::f2::storage::common::scope_free(self.at.as_ptr()) }
+        unsafe { crate::f2::storage::common::scope_free(self.at.as_ptr().cast()) }
+    }
+}
+
+#[derive(Debug)]
+pub struct StringSlots<'a> {
+    pub pointers: &'a mut [::core::mem::MaybeUninit<*const ::core::ffi::c_char>],
+    pub lengths: &'a mut [::core::mem::MaybeUninit<u32>],
+}
+impl StringSlots<'_> {
+    fn put(&mut self, i: usize, bytes: &[u8]) {
+        self.pointers[i].write(bytes.as_ptr().cast());
+        self.lengths[i].write(bytes.len() as u32);
+    }
+}
+pub(crate) fn slots<T: Copy>(items: &mut [T]) -> &mut [::core::mem::MaybeUninit<T>] {
+    unsafe { &mut *(::core::ptr::from_mut(items) as *mut [::core::mem::MaybeUninit<T>]) }
+}
+
+#[derive(Debug)]
+pub struct DecodedStrings {
+    pub offsets: ScopeSlice<u32>,
+    pub bytes: ScopeSlice<u8>,
+}
+impl DecodedStrings {
+    pub fn len(&self) -> usize {
+        self.offsets.len() - 1
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    pub(crate) fn decode(
+        blob: &[u8],
+        count: u32,
+        dict: Option<&sift_abi::handles::ZstdDDict>,
+    ) -> Result<Self, sift_host::SiftError> {
+        unsafe {
+            let (off, bytes) =
+                crate::storage::abi::granule_gp::sift_r3_cc_decode_strs_dict_try(blob, i64::from(count), dict)?;
+            let offsets = ScopeSlice::adopt(::core::ptr::slice_from_raw_parts_mut(off, count as usize + 1).as_mut())?;
+            let len = offsets[count as usize] as usize;
+            let bytes = ScopeSlice::adopt(::core::ptr::slice_from_raw_parts_mut(bytes.cast(), len).as_mut())?;
+            Ok(Self { offsets, bytes })
+        }
     }
 }

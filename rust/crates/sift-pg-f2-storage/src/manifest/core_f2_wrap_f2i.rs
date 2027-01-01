@@ -174,7 +174,7 @@ unsafe fn part_dirty_granules_rs(
                 && let Some(part) = part
             {
                 let dir = pg_try_call(|| crate::storage::abi::sift_part_granule_dir(rel, part))?;
-                grows.extend(sift_pg_base::guard::opt_slice(dir, ng as usize).iter().map(|g| g.nrows));
+                grows.extend(dir.iter().map(|g| g.nrows));
             }
             let grows_ptr = if grows.is_empty() { ptr::null() } else { grows.as_ptr() };
             let bits_ptr = bits.as_mut_ptr();
@@ -226,7 +226,7 @@ pub(crate) unsafe fn sift_f2i_pg_part_open_inspect_try(
         let part = sift_pg_base::pg::pg_try_call(|| {
             crate::f2::storage::part::base::api::sift_part_open_desc(rel.as_ptr(), ptr::from_ref(d).cast(), part_id)
         })?;
-        let pv = crate::f2::storage::part::base::api::open_part(part.cast())?;
+        let pv = sift_pg_col::host::types::OpenPart::borrow(part.cast()).map(crate::storage::abi::PartViewRef::from)?;
         let dir = pv.secdir();
         let secs: &[CSecDirEntry] = sift_pg_base::guard::opt_slice(dir.as_ptr().cast(), dir.len());
         let stream_bytes = pv.hdr().stream_bytes;

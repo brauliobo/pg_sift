@@ -1,53 +1,6 @@
 pub use crate::f2::storage::abi::CTierReadReq;
-use core::ffi::{CStr, c_char, c_int};
-use sift_f2_compact::vacuum::{
-    VacCompactReqClass, vac_classify_compact_request, vac_defer_l2_tiered, vac_fsm_reusable_total, vac_index_fold_due,
-    vac_rewrite_output_budget,
-};
+use core::ffi::{CStr, c_char};
 use sift_f2_tier::policy::validate_tier_cache_dir;
-/* ---- Tier curl / cache shims ---- */
-/* ---- Vacuum plan / seal / run shims ---- */
-pub(crate) unsafe fn sift_rs_vac_defer_l2_tiered(
-    total_bytes: u64,
-    total_rows: u64,
-    total_dead: u64,
-    now_us: i64,
-    built_us: i64,
-    defer_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    let defer = vac_defer_l2_tiered(total_bytes, total_rows, total_dead, now_us, built_us);
-    unsafe { defer_out.write(defer) };
-    Ok(())
-}
-pub unsafe fn sift_rs_vac_rewrite_output_budget(
-    budget: u64,
-    spent: u64,
-    page_cost: u64,
-    out_bytes: *mut u64,
-) -> Result<(), sift_host::SiftError> {
-    unsafe { out_bytes.write(vac_rewrite_output_budget(budget, spent, page_cost)) };
-    Ok(())
-}
-pub unsafe fn sift_rs_vac_index_fold_due(
-    npages: u32,
-    anchor_flags: u16,
-    bytes: u64,
-    ceiling: u32,
-    min_pages: u32,
-    due_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        due_out.write(vac_index_fold_due(npages, anchor_flags, bytes, ceiling, min_pages));
-    }
-    Ok(())
-}
-pub unsafe fn sift_rs_vac_fsm_reusable(class_blocks: &[u64], total_out: *mut u64) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let s = class_blocks;
-        total_out.write(vac_fsm_reusable_total(s));
-        Ok(())
-    }
-}
 pub unsafe extern "C" fn sift_rs_tier_validate_cache_dir_raw(
     dir: *const c_char,
     data_dir: *const c_char,
@@ -65,39 +18,4 @@ pub unsafe extern "C" fn sift_rs_tier_validate_cache_dir_raw(
             Err(_) => c"sift.tier_cache_dir must be empty or an absolute path shorter than 400 bytes.".as_ptr(),
         }
     }
-}
-
-pub(crate) unsafe fn sift_rs_vac_classify_compact_req(
-    l0_count: u32,
-    l0_threshold: u32,
-    keep_dead: bool,
-    single_dead_l0: bool,
-    partition_dead_due: bool,
-    cdpages: u32,
-    cd_fold_max_pages: u32,
-    planned: bool,
-    class_out: *mut c_int,
-    urgency_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
-    let (cls, urg) = match vac_classify_compact_request(
-        l0_count,
-        l0_threshold,
-        keep_dead,
-        single_dead_l0,
-        partition_dead_due,
-        cdpages,
-        cd_fold_max_pages,
-        planned,
-    ) {
-        VacCompactReqClass::None => (0, 0),
-        VacCompactReqClass::L0UrgentP0 { urgency } => (1, urgency),
-        VacCompactReqClass::L0ThresholdP1 { urgency } => (2, urgency),
-        VacCompactReqClass::DeadOrCdP1 => (3, 0),
-        VacCompactReqClass::L2P2 => (4, 0),
-    };
-    unsafe {
-        class_out.write(cls);
-        urgency_out.write(urg);
-    }
-    Ok(())
 }

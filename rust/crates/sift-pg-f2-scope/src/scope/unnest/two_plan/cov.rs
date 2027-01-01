@@ -15,14 +15,15 @@ use core::ptr;
 use sift_abi::{HostMemCtx, PgExprContext, PgList};
 use sift_f2_agg::unnest::stream::{MAX_AGGS, MAX_KEYS};
 use sift_pg_base::guard::opt_slice;
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 unsafe fn spine_supported(dim: *mut c_void, nout: c_int, keys_out: &mut *mut c_void) -> bool {
     unsafe {
         let (keys, ops) = (
-            sift_r3_pg_list_nth(dim.cast::<sift_abi::PgList>().as_ref(), 1),
-            sift_r3_pg_list_nth(dim.cast::<sift_abi::PgList>().as_ref(), 3),
+            sift_r3_pg_list_nth(dim.cast::<sift_abi::PgList>().as_ref(), 1).as_ptr(),
+            sift_r3_pg_list_nth(dim.cast::<sift_abi::PgList>().as_ref(), 3).as_ptr(),
         );
         *keys_out = keys;
-        if !sift_r3_pg_list_nth(ops.cast::<sift_abi::PgList>().as_ref(), 3).is_null() {
+        if !sift_r3_pg_list_nth(ops.cast::<sift_abi::PgList>().as_ref(), 3).as_ptr().is_null() {
             return false;
         }
         for n in sift_pg_base::pg::ast::list_iter_ptr::<c_void>(keys.cast()) {
@@ -57,7 +58,7 @@ pub(crate) unsafe fn ts_can_add_inner(
         {
             return Ok(());
         }
-        let a0 = sift_r3_pg_list_nth(arms.as_ref(), 0);
+        let a0 = sift_r3_pg_list_nth(arms.as_ref(), 0).as_ptr();
         let natts = t_pg_node_natts(a0.cast(), ptr::null_mut());
         if natts > (MAX_KEYS + MAX_AGGS) as i32 || t_pg_node_natts(cand.cast(), ptr::null_mut()) != natts {
             return Ok(());
@@ -126,7 +127,7 @@ pub(crate) unsafe fn ts_cov_inner(
         if n < min_arms || n > 32 || sift_r3_pg_list_len(id_attnos.as_ref()) != n || exact_f {
             return Ok(());
         }
-        let a0 = sift_r3_pg_list_nth(arms.as_ref(), 0);
+        let a0 = sift_r3_pg_list_nth(arms.as_ref(), 0).as_ptr();
         let mut ad = ptr::null_mut();
         let natts = t_pg_node_natts(a0.cast(), &mut ad);
         let mut spine_keys = ptr::null_mut();

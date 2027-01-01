@@ -24,9 +24,15 @@ const SIFT_FSM_WINDOW_MAX_PAGES: usize = 8;
 /// The relation whose metadata pages move. It is only compared.
 static MOVING_META: AtomicPtr<HostRel> = AtomicPtr::new(ptr::null_mut());
 
-/// Says which relation moves its metadata pages, and returns the one before.
-pub fn sift_fsm_meta_move_set(rel: Option<&HostRel>) -> *mut HostRel {
-    MOVING_META.swap(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), Ordering::Relaxed)
+#[derive(Debug, Copy, Clone)]
+pub struct MetadataMove(*mut HostRel);
+impl MetadataMove {
+    pub fn restore(self) {
+        MOVING_META.store(self.0, Ordering::Relaxed)
+    }
+}
+pub fn sift_fsm_meta_move_set(rel: Option<&HostRel>) -> MetadataMove {
+    MetadataMove(MOVING_META.swap(rel.map_or(::core::ptr::null_mut(), |r| r.as_ptr()), Ordering::Relaxed))
 }
 
 pub(crate) fn meta_move_active(rel: &HostRel) -> bool {

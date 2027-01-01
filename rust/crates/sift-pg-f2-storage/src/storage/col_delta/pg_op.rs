@@ -64,7 +64,7 @@ unsafe extern "C" fn cd_subxact_cb_rs(event: c_int, _my_subid: u32, _parent_subi
         super::remap::sift_rs_cd_remap_sub_abort_cb();
     }
 }
-pub(crate) fn sift_cd_pg_remap_init_try() -> Result<*mut sift_abi::HostMemCtx, sift_host::SiftError> {
+pub(crate) fn sift_cd_pg_remap_init_try() -> Result<&'static sift_abi::HostMemCtx, sift_host::SiftError> {
     unsafe {
         sift_pg_base::pg::pg_try_call(move || {
             let cx =
@@ -73,7 +73,7 @@ pub(crate) fn sift_cd_pg_remap_init_try() -> Result<*mut sift_abi::HostMemCtx, s
             sift_f2_invalidator_register(super::remap::sift_rs_cd_remap_inval_cb);
             let _ = (crate::host::bindings().crt.sift_xact_callback)(Some(cd_xact_cb_rs), ptr::null_mut());
             (crate::host::bindings().crt.sift_subxact_callback)(Some(cd_subxact_cb_rs), ptr::null_mut());
-            cx
+            &*cx
         })
     }
 }

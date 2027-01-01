@@ -3,14 +3,14 @@ use crate::f2::manifest::core_ext_vis::sift_rs_extlist_write_guarded;
 use crate::f2::manifest::edit::{Lock, PgBuf};
 use crate::f2::manifest::fsm::rehome_coalesce::move_meta_below;
 use crate::f2::manifest::fsm::rt_sweep::note_orphans;
-use crate::f2::manifest::page::Page;
+
 use crate::manifest::CSiftExtent;
 use crate::manifest::fsm::release_guard::UncommittedGuard;
 use crate::manifest::mf::io::{
     CSiftManifestEntryDelta, CSiftManifestExtent, MfChange, MfCreated, MfTree, OWNER_LEAVES, OWNER_RUN,
     SIFT_COMPAT_PACK_OWNERS, SIFT_MC_MAX_RELEASE, SIFT_OWNER_HEIGHT, ZERO_BOUND, rel_name_str,
-    sift_mf_pg_combine_available, sift_mf_pg_combine_submit_try, sift_mf_pg_limit, sift_mf_pg_owner_spill_op_try,
-    sift_mf_pg_phase_visit, sift_mf_pg_usage, sift_owner_stats, write_image_inner,
+    sift_mf_pg_combine_available, sift_mf_pg_combine_submit_try, sift_mf_pg_limit, sift_mf_pg_phase_visit,
+    sift_mf_pg_usage, sift_owner_stats, write_image_inner,
 };
 use crate::manifest::mf::rt_parts::new_gen_inner;
 use crate::manifest::mf::rt_read::{StructReadGuard, read_tree_paths_inner};
@@ -31,7 +31,7 @@ use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_f2_manifest::edit::{apply_combined_entry_delta, combine_is_entry_only};
 use sift_f2_manifest::owners_ops::{OwnerRewriteHost, OwnerSpillHost, rewrite_owner_tree_spilled, walk_owner_tree_ops};
 use sift_f2_manifest::partdir::dedup_sorted_leaves;
-use sift_f2_manifest::wire::{SiftColMetaPageData, SiftPartitionEntry};
+use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_f2_part::read_extlist;
 use sift_f2_wire::page::{BLCKSZ, SiftPageType};
 use sift_host::Host as _;
@@ -101,47 +101,39 @@ impl OwnerRewriteHost for RsOwnerRewriteHost<'_, '_> {
         )
     }
 }
-struct RsOwnerSpill;
-impl OwnerSpillHost for RsOwnerSpill {
-    type Run = *mut c_void;
+struct RsOwnerSpill<'a>(sift_pg_base::pg::McxtRef<'a>);
+impl<'a> OwnerSpillHost for RsOwnerSpill<'a> {
+    type Run = sift_pg_base::pg::TempFile<'a>;
     fn create_run(&mut self) -> Result<Self::Run, SiftError> {
-        let mut run = ptr::null_mut();
-        unsafe { sift_mf_pg_owner_spill_op_try(0, &mut run, ptr::null_mut(), 0)? };
-        Ok(run)
+        Self::Run::create(self.0)
     }
     fn write_run(&mut self, run: &mut Self::Run, data: &[u8]) -> Result<(), SiftError> {
-        unsafe { sift_mf_pg_owner_spill_op_try(1, run, data.as_ptr().cast_mut(), data.len()) }
+        run.write(data)
     }
     fn rewind_run(&mut self, run: &mut Self::Run) -> Result<(), SiftError> {
-        unsafe { sift_mf_pg_owner_spill_op_try(2, run, ptr::null_mut(), 0) }
+        run.rewind()
     }
     fn read_run(&mut self, run: &mut Self::Run, dst: &mut [u8]) -> Result<(), SiftError> {
-        unsafe { sift_mf_pg_owner_spill_op_try(3, run, dst.as_mut_ptr(), dst.len()) }
+        run.read_exact(dst)
     }
-    fn close_run(&mut self, mut run: Self::Run) {
-        unsafe {
-            let _ = sift_mf_pg_owner_spill_op_try(4, &mut run, ptr::null_mut(), 0);
-        }
+    fn close_run(&mut self, run: Self::Run) {
+        drop(run)
     }
 }
 pub(crate) fn require_owners_inner(rel: &HostRel) -> Result<(), SiftError> {
-    unsafe {
-        let meta = sift_pg_base::guard::host_out(SiftColMetaPageData::default(), |output, eb| {
-            sift_f2_pg_col_meta_read_try(rel, output, eb)
-        })?;
-        if (meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) == 0 {
-            let is_idx = sift_f2_pg_rel_is_index(rel);
-            return Err(SiftError::unsupported(
-                format!("sift relation \"{}\" has no packed ownership directory", rel_name_str(rel)),
-                if is_idx {
-                    "Rebuild the index with REINDEX before replacing packed parts.".to_owned()
-                } else {
-                    "Rewrite the table with VACUUM FULL before replacing packed parts.".to_owned()
-                },
-            ));
-        }
-        Ok(())
+    let meta = sift_f2_pg_col_meta_read_try(rel)?;
+    if (meta.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) == 0 {
+        let is_idx = sift_f2_pg_rel_is_index(rel);
+        return Err(SiftError::unsupported(
+            format!("sift relation \"{}\" has no packed ownership directory", rel_name_str(rel)),
+            if is_idx {
+                "Rebuild the index with REINDEX before replacing packed parts.".to_owned()
+            } else {
+                "Rewrite the table with VACUUM FULL before replacing packed parts.".to_owned()
+            },
+        ));
     }
+    Ok(())
 }
 pub fn sift_manifest_require_owners(rel: &HostRel) {
     pg_call_res(Some(rel), || require_owners_inner(rel));
@@ -174,7 +166,7 @@ pub(crate) fn prepare_owners_inner(
         let mut edits = ch.owners.take().unwrap_or_default();
         let host =
             RsOwnerRewriteHost { rel, ch: core::cell::RefCell::new(ch), created: core::cell::RefCell::new(created) };
-        let mut spill = RsOwnerSpill;
+        let mut spill = RsOwnerSpill(sift_pg_base::pg::context(sift_pg_base::pg::mcxt_current()));
         let (new_root, st) = rewrite_owner_tree_spilled(&host, &mut spill, old_root, &mut edits, run_size)?;
         let ch = host.ch.into_inner();
         ch.owners = Some(edits);
@@ -210,7 +202,7 @@ fn walk_owners_root(
     sift_mf_pg_phase_visit(13);
     let mbuf = unsafe { crate::manifest::mf::rt_read::sift_struct_read_meta(rel.as_ptr()) };
     // SAFETY: the reader holds the pin and the lock of the metapage.
-    let page = unsafe { &*sift_f2_pg_buf_page(mbuf).cast::<Page>() };
+    let page = unsafe { sift_f2_pg_buf_page(mbuf) };
     let (m, oroot) = (page.index_meta(), *page.owner_root());
     if (m.common.compat_flags & SIFT_COMPAT_PACK_OWNERS) == 0 || oroot.blk == INVALID_BLOCK_NUMBER {
         return Ok((false, 0, 0));
@@ -441,7 +433,7 @@ pub(crate) fn commit_combined_inner(
             d.release_blk = rel_blk;
         }
         let mut cctx = CombineCtx { tries, rel, committed: ch.committed, caller_created: created, combined_committed };
-        (host_result!(sift_mf_pg_combine_submit_try(rel, &d, publish_batch_cb, (&raw mut cctx).cast(), version)))?;
+        (host_result!(sift_mf_pg_combine_submit_try(rel, &d, publish_batch_cb, &mut cctx, version)))?;
         *cctx.combined_committed = true;
         drop(guard);
         ch.note_committed();

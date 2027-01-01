@@ -11,7 +11,7 @@ use crate::f2::preagg::lookup::rdep::sift_derived_list_refs_current;
 use crate::f2::preagg::lookup::read_api::{
     sift_derived_list_load_deps, sift_derived_list_matches_view, sift_rs_derived_list_decode_api,
 };
-use crate::host::sift_rs_lookup_raw_decode_api;
+use crate::host::decode_raw_cube;
 use crate::preagg::pdl::lookup_ddl::{
     list_lookup_journal_rs, list_lookup_open_index_rs, list_lookup_option_ptr, list_lookup_parse_rs,
     list_lookup_predicate_rs, list_lookup_resolve_rs, list_lookup_resolved_close_rs, list_lookup_source_rs,
@@ -52,7 +52,7 @@ pub(super) use crate::f2::consts::SIFT_DERIVED_MAGIC;
 pub(super) use crate::f2::preagg::common::{DERIVED_LOOKUP_HEAP_PAGES, SIFT_MEM_MAX_BLOCK};
 pub(super) const SIFT_DERIVED_VERSION: u32 = 1;
 pub(super) use crate::f2::consts::SIFT_PAG_DERIVED_CARD;
-pub(super) const ENTITY_ATTR_NULL: *const c_void = (1usize as *const u8).cast();
+pub(crate) const ENTITY_ATTR_NULL: *const c_void = (1usize as *const u8).cast();
 #[inline]
 pub(super) fn journal_attr(att: i16) -> u64 {
     if att > 0 && att <= 64 { 1u64 << ((att - 1) as u32) } else { 0 }

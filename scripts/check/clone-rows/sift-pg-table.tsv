@@ -82,7 +82,6 @@
 10	fn	lock
 8	fn	new
 22	fn	next_patch_from_iter
-6	fn	open
 8	fn	orphan_attach
 2	fn	orphan_clear
 4	fn	part_change_held

@@ -2,11 +2,10 @@ use crate::f2::manifest::col_delta_types::{CSiftColDeltaStage, CSiftStageColDelt
 use crate::manifest::SIFT_FIB64;
 use crate::manifest::col_delta::*;
 use crate::manifest::{
-    internal_err, sift_r3_gen_mcxt_create_try, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_pfree, try_alloc,
-    try_realloc,
+    internal_err, sift_r3_gen_mcxt_create_try, sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_pfree,
 };
 use core::ffi::c_int;
-use core::mem::{offset_of, size_of};
+use core::mem::offset_of;
 use core::ptr;
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::col_delta::{SiftColDeltaEntryHdr, split_record};
@@ -30,29 +29,17 @@ fn part_slot_idx(tab: &[CSiftCdPartBytes], part_id: u64) -> usize {
         p = (p + 1) & (mask as usize);
     }
 }
-unsafe fn grow_open_hash_table<T: Copy>(
-    old_ptr: *mut T,
-    old_cap: u32,
-    new_cap: u32,
+fn grow_open_hash_table<'a, T: Copy + sift_pg_base::zero::FromZeros>(
+    cx: McxtRef<'a>,
+    old: &[T],
+    cap: u32,
     mut insert: impl FnMut(&mut [T], T),
-) -> Result<*mut T, SiftError> {
-    unsafe {
-        let p: *mut T = try_alloc(
-            McxtRef::from_raw(crate::manifest::core_f2::TopTransactionContext),
-            (new_cap as usize) * size_of::<T>(),
-            true,
-            false,
-        )?
-        .cast();
-        let dst = sift_pg_base::guard::opt_slice_mut(p, new_cap as usize);
-        if !old_ptr.is_null() {
-            for &entry in sift_pg_base::guard::opt_slice(old_ptr, old_cap as usize) {
-                insert(dst, entry);
-            }
-            sift_r3_pfree(old_ptr);
-        }
-        Ok(p)
+) -> Result<sift_pg_base::pg::PgSlice<'a, T>, SiftError> {
+    let mut dst = cx.zeroed_slice(cap as usize)?;
+    for &entry in old {
+        insert(&mut dst, entry);
     }
+    Ok(dst)
 }
 #[inline]
 fn stage_allocation(tag: &core::ffi::CStr) -> Result<(), SiftError> {
@@ -164,45 +151,59 @@ fn stage_reserve(st: &mut CSiftColDeltaStage) -> Result<(), SiftError> {
         if st.n == st.cap {
             stage_allocation(c"cd_stage_items")?;
             let cap = (st.cap * 2).max(16);
-            let bytes = (cap as usize) * size_of::<CSiftStageColDelta>();
-            st.items = if st.items.is_null() {
-                try_alloc(McxtRef::from_raw(crate::manifest::core_f2::TopTransactionContext), bytes, false, false)?
-                    .cast()
-            } else {
-                try_realloc(st.items.cast(), bytes, false)?.cast()
-            };
+            st.items = crate::manifest::common::grow_array::<CSiftStageColDelta>(
+                McxtRef::from_raw(crate::manifest::core_f2::TopTransactionContext),
+                sift_pg_base::guard::opt_slice_mut(st.items.cast(), st.cap as usize),
+                cap as usize,
+            )?
+            .into_raw()
+            .cast();
             st.cap = cap;
         }
         if (st.tids_n + 1) * 2 > st.tids_cap {
             stage_allocation(c"cd_stage_tids")?;
             let cap = (st.tids_cap * 2).max(64);
-            st.tids = grow_open_hash_table(st.tids, st.tids_cap, cap, |dst, v| {
-                if v != 0 {
-                    let slot = tid_slot_idx(dst, v - 1);
-                    dst[slot] = v;
-                }
-            })?;
+            let tab = grow_open_hash_table(
+                &*crate::manifest::core_f2::TopTransactionContext,
+                sift_pg_base::guard::opt_slice(st.tids, st.tids_cap as usize),
+                cap,
+                |dst, v| {
+                    if v != 0 {
+                        let slot = tid_slot_idx(dst, v - 1);
+                        dst[slot] = v;
+                    }
+                },
+            )?;
+            sift_r3_pfree(st.tids);
+            st.tids = tab.into_raw().cast();
             st.tids_cap = cap;
         }
         if (st.part_bytes_n + 1) * 2 > st.part_bytes_cap {
             stage_allocation(c"cd_stage_parts")?;
             let cap = (st.part_bytes_cap * 2).max(16);
             let old = st.part_bytes_tab.cast::<CSiftCdPartBytes>();
-            let tab = grow_open_hash_table(old, st.part_bytes_cap, cap, |dst, e| {
-                if e.used {
-                    let idx = part_slot_idx(dst, e.part_id);
-                    dst[idx] = e;
-                }
-            })?;
-            st.part_bytes_tab = tab.cast();
+            let tab = grow_open_hash_table(
+                &*crate::manifest::core_f2::TopTransactionContext,
+                sift_pg_base::guard::opt_slice(old, st.part_bytes_cap as usize),
+                cap,
+                |dst, e| {
+                    if e.used {
+                        let idx = part_slot_idx(dst, e.part_id);
+                        dst[idx] = e;
+                    }
+                },
+            )?;
+            sift_r3_pfree(old);
+            st.part_bytes_tab = tab.into_raw().cast();
             st.part_bytes_cap = cap;
         }
         if st.records.is_null() {
             stage_allocation(c"cd_stage_context")?;
             st.records = sift_r3_gen_mcxt_create_try(
                 McxtRef::from_raw(crate::manifest::core_f2::TopTransactionContext),
-                RECORDS_NAME.as_ptr(),
-            )?;
+                RECORDS_NAME,
+            )?
+            .into_raw();
         }
         Ok(())
     }
@@ -214,8 +215,7 @@ fn with_record(
     record: &[u8],
 ) -> Result<CSiftStageColDelta, SiftError> {
     unsafe {
-        let rec = try_alloc(McxtRef::from_raw(st.records), record.len(), false, false)?;
-        sift_pg_base::guard::copy_opt(record.as_ptr(), rec, record.len());
+        let rec = McxtRef::from_raw(st.records).alloc_slice(record)?.as_mut_ptr();
         Ok(CSiftStageColDelta { rec, ..it })
     }
 }
@@ -225,32 +225,26 @@ fn stage_index(st: &mut CSiftColDeltaStage, it: &CSiftStageColDelta) -> Result<(
     tids_put(st, hdr_tid(&h));
     stage_book_inner(st, it, i64::from(h.rec_bytes), 1)
 }
-pub unsafe fn sift_rs_col_delta_stage_add(
-    st: &mut CSiftColDeltaStage,
+pub fn sift_rs_col_delta_stage_add<'a>(
+    st: &'a mut CSiftColDeltaStage,
     part_id: u64,
-    key_lo: *const u8,
+    key_lo: &[u8; SIFT_BOUND_BYTES],
     subxid: u32,
-    rec: *const u8,
-    out_it: &mut *mut CSiftStageColDelta,
-) -> Result<(), SiftError> {
+    record: &[u8],
+) -> Result<&'a mut CSiftStageColDelta, SiftError> {
     stage_allocation(c"cd_stage_add")?;
     stage_reserve(st)?;
     unsafe {
-        let len = ptr::read_unaligned(rec.cast::<SiftColDeltaEntryHdr>()).rec_bytes;
-        let record = sift_pg_base::guard::opt_slice(rec, usize::from(len));
         let anchor_tid = hdr_tid(&header_of(record)?);
-        let mut key = [0; SIFT_BOUND_BYTES];
-        sift_pg_base::guard::copy_opt(key_lo, key.as_mut_ptr(), SIFT_BOUND_BYTES);
         let blank =
-            CSiftStageColDelta { part_id, manifest_gen: 0, anchor_tid, key_lo: key, subxid, rec: ptr::null_mut() };
+            CSiftStageColDelta { part_id, manifest_gen: 0, anchor_tid, key_lo: *key_lo, subxid, rec: ptr::null_mut() };
         stage_allocation(c"cd_stage_record")?;
         let it = with_record(st, blank, record)?;
         stage_index(st, &it)?;
         let at = st.items.add(st.n as usize);
         at.write(it);
         st.n += 1;
-        *out_it = at;
-        Ok(())
+        Ok(&mut *at)
     }
 }
 pub(crate) fn stage_release_inner(st: &mut CSiftColDeltaStage, i: c_int) -> Result<(), SiftError> {
@@ -260,9 +254,6 @@ pub(crate) fn stage_release_inner(st: &mut CSiftColDeltaStage, i: c_int) -> Resu
     unsafe { sift_r3_pfree(it.rec) };
     items_mut(st)[i as usize].rec = ptr::null_mut();
     Ok(())
-}
-pub unsafe fn sift_rs_col_delta_stage_release(st: *mut CSiftColDeltaStage, i: c_int) -> Result<(), SiftError> {
-    unsafe { stage_release_inner(&mut *st, i) }
 }
 pub fn sift_rs_col_delta_stage_drop_sub(stage: &mut CSiftColDeltaStage, sub: u32) -> Result<(), SiftError> {
     if stage.sub_items <= 0 {
@@ -387,8 +378,9 @@ pub unsafe fn sift_rs_col_delta_stage_compact(stage: &mut CSiftColDeltaStage) ->
         stage_allocation(c"cd_stage_context")?;
         let fresh = sift_r3_gen_mcxt_create_try(
             McxtRef::from_raw(crate::manifest::core_f2::TopTransactionContext),
-            RECORDS_NAME.as_ptr(),
-        )?;
+            RECORDS_NAME,
+        )?
+        .into_raw();
         let old = core::mem::replace(&mut stage.records, fresh);
         let moved = moved_items(stage).inspect_err(|_| {
             sift_r3_mcxt_delete(core::mem::replace(&mut stage.records, old));

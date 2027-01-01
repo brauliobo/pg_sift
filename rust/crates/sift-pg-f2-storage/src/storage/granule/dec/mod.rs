@@ -16,10 +16,9 @@ use crate::f2::storage::abi::granule_gp::{
     SIFT_CHUNK_RAW_MAX, SIFT_DICT_GRANULE_MAX, SIFT_ENC_FRAMED, SIFT_ENC_KEY_HAS_MASK, SIFT_ENC_MASK,
     SIFT_ENC_NONNULL_SPARSE, SIFT_ENC_NULL_SPARSE, SIFT_ENC_PART_DICT, SIFT_EXC_MASK_WORDS, SIFT_EXC_SPARSE_MAX,
     SIFT_GRANULE_ROWS, SIFT_KP_ARRAY16, SIFT_KP_BITMAP, SIFT_KP_NEG_ARRAY16, SIFT_SEL_SLACK, SIFT_VEC_LEN,
-    SIFT_VEC_WORDS, cc_cap32, chunk_exc_len, chunk_raw, chunk_set_exc_len, chunk_set_keyp, chunk_set_raw, chunk_zeroed,
-    exc_block_len, exc_kind, exc_mask_bytes, granule_dict_zeroed, part_dict_zstd, sift_colz_decompress,
-    sift_r3_arena_enter, sift_r3_arena_fill_err, sift_r3_arena_leave, sift_r3_cc_decode_strs_dict_try,
-    sift_r3_cc_open_rows_try, sift_r3_granule_part_dict_try, view_hdr_chunks,
+    SIFT_VEC_WORDS, cc_cap32, chunk_exc_len, chunk_set_exc_len, chunk_zeroed, exc_block_len, exc_kind, exc_mask_bytes,
+    granule_dict_zeroed, part_dict_zstd, sift_colz_decompress, sift_r3_arena_enter, sift_r3_arena_fill_err,
+    sift_r3_arena_leave, sift_r3_cc_open_rows_try, sift_r3_granule_part_dict_try,
 };
 use crate::f2::storage::common::{
     corrupt_err, invalid_err, maxalign, maxalign_u64, range_within, scope_alloc, scope_alloc_t, scope_free,
@@ -80,9 +79,9 @@ pub(crate) fn chunk_row_valid(c: &CChunk, row: usize) -> bool {
     }
 }
 #[inline]
-pub(super) fn chunk_ptr_checked(v: &CGranuleView, idx: c_int) -> Result<*const c_char, SiftError> {
+pub(super) fn chunk_checked(v: &CGranuleView, idx: c_int) -> Result<&[u8], SiftError> {
     crate::f2::storage::abi::GranuleViewRef::from_ref(v)
-        .chunk_ptr(idx as usize)
+        .chunk(idx as usize)
         .ok_or_else(|| invalid_err(format!("sift: chunk {idx} is not loaded in the granule view")))
 }
 #[inline]
@@ -223,7 +222,7 @@ pub fn decode_int_range(
         .ok_or_else(|| corrupt_err("invalid column chunk range"))?;
     if k0 == 0 && dst.len() == nvals as usize { chunk.decode(dst) } else { chunk.decode_range(k0 as u32, dst) }
 }
-fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, SiftError> {
+fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<&CExcHeader, SiftError> {
     unsafe {
         let cap = nrows as usize + COLUMN_PADDING_BYTES / 8 + 8;
         let mut tags = vec![0i64; cap];
@@ -248,7 +247,7 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
         let len = core::mem::size_of::<CExcHeader>()
             + if masked { SIFT_EXC_MASK_WORDS * 8 } else { 0 }
             + (n as usize + 1) * core::mem::size_of::<CVariantExcEntry>();
-        let h = scope_alloc(len, true)?.cast::<CExcHeader>();
+        let h = scope_alloc(len, true)?.leak().as_mut_ptr().cast::<CExcHeader>();
         let header = &mut *h;
         header.n_entries = n as u16;
         header.flags = if masked { SIFT_EXC_MASKED } else { 0 };
@@ -268,7 +267,7 @@ fn exc_unpack(stored: &CExcHeader, nrows: c_int) -> Result<*const CExcHeader, Si
                 }
             }
         }
-        Ok(h.cast_const())
+        Ok(header)
     }
 }
 fn exc_check(h: &CExcHeader, nrows: c_int) -> Result<(), SiftError> {
@@ -346,7 +345,7 @@ pub fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(
         return Err(corrupt_err(format!("sift: chunk {idx} is out of range")));
     };
     unsafe {
-        let mut p = chunk_ptr_checked(v, idx)?;
+        let mut p = chunk_checked(v, idx)?.as_ptr().cast::<c_char>();
         let mut len = rf.len;
         let nrows = if (rf.flags & SIFT_CHUNK_ELEMS) != 0 {
             group_total(v, i32::from(rf.flags >> SIFT_CHUNK_GROUP_SHIFT))?
@@ -378,8 +377,8 @@ pub fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(
                         "Install a pg_sift built with the library, or REINDEX with this version.",
                     ));
                 }
-                let raw = scope_alloc(raw_len as usize + 8, false)?.cast::<c_char>();
-                chunk_set_raw(c, raw);
+                let raw = scope_alloc(raw_len as usize + 8, false)?.leak().as_mut_ptr().cast::<c_char>();
+                c._raw = raw.cast();
                 c.owned |= SIFT_CHUNK_OWN_RAW;
                 let ok = sift_colz_decompress(
                     alg as i32,
@@ -394,13 +393,13 @@ pub fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(
                 p = raw.cast_const();
                 len = raw_len;
             }
-            chunk_set_raw(c, p);
+            c._raw = p.cast_mut().cast();
             let mut off: usize = 0;
             if (rf.flags & (SIFT_CHUNK_ALL_VALID | SIFT_CHUNK_ALL_NULL)) == 0 {
                 if (rf.enc & (SIFT_ENC_NULL_SPARSE | SIFT_ENC_NONNULL_SPARSE)) != 0 {
                     let nulls = (rf.enc & SIFT_ENC_NULL_SPARSE) != 0;
                     let bm_bytes = ((c.nrows + 7) / 8) as usize + 8;
-                    let bm = scope_alloc(bm_bytes, false)?.cast::<u8>();
+                    let bm = scope_alloc(bm_bytes, false)?.leak().as_mut_ptr().cast::<u8>();
                     c.validity = bm.cast_const();
                     c.owned |= SIFT_CHUNK_OWN_VALID;
                     if len < 2 {
@@ -486,7 +485,7 @@ pub fn chunk_open_impl(v: &CGranuleView, idx: c_int, c: &mut CChunk) -> Result<(
                     )));
                 }
                 key_present_check_impl(kh, c.nrows)?;
-                chunk_set_keyp(c, kh);
+                c._f56 = core::ptr::from_ref(kh).cast_mut().cast();
                 off += core::mem::size_of::<CKeyPresentHdr>() + bytes;
             }
             if off > len as usize {

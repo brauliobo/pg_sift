@@ -1,6 +1,5 @@
 use crate::c::sift_host_mem_budget_bytes;
 use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
-use crate::f2::storage::common::{host_palloc, host_repalloc};
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, c_val_to_wire};
 use core::cmp::Ordering;
 use core::mem::MaybeUninit;
@@ -9,6 +8,9 @@ use sift_f2_wire::key_marks::enc::{
     SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEY_VALUE_TAG, SIFT_KEYCOL_DESC, SiftKeyCol, SiftKeyKind, SiftKeySpec,
     SiftKeyVal as WireKeyVal, encode_key_val, key_val_cmp,
 };
+#[cfg(feature = "host-pg")]
+use sift_pg_base::pg::mem::alloc_typed;
+use sift_pg_base::pg::mem::grow_typed;
 pub const SIFT_KEY_PLAN_MAX_RANGES: usize = 16;
 pub use crate::f2::storage::abi::consts::{
     SIFT_KEY_PRED_EQ, SIFT_KEY_PRED_GE, SIFT_KEY_PRED_GT, SIFT_KEY_PRED_LE, SIFT_KEY_PRED_LT,
@@ -110,21 +112,9 @@ impl SiftKeyPlanC {
         let limit = if self.extra.is_null() { SIFT_KEY_PLAN_MAX_RANGES as i32 } else { self.cap };
         if self.n >= SIFT_KEY_PLAN_MAX_RANGES as i32 && self.n == limit {
             let new_cap = self.n * 2;
-            let bytes = (new_cap as usize) * core::mem::size_of::<SiftMarkRangeC>();
-            // SAFETY: `extra` is either null or previously allocated via `host_palloc`/`host_repalloc`.
-            let next = unsafe {
-                if self.extra.is_null() {
-                    let p = host_palloc(bytes, false).cast::<SiftMarkRangeC>();
-                    if !p.is_null() {
-                        sift_pg_base::guard::copy_opt(self.range.as_ptr(), p, SIFT_KEY_PLAN_MAX_RANGES);
-                    }
-                    p
-                } else {
-                    host_repalloc(self.extra.cast(), bytes).cast::<SiftMarkRangeC>()
-                }
-            };
-            if next.is_null() {
-                return;
+            let Ok(next) = (unsafe { grow_typed(self.extra, new_cap as usize) }) else { return };
+            if self.extra.is_null() {
+                unsafe { sift_pg_base::guard::copy_opt(self.range.as_ptr(), next, SIFT_KEY_PLAN_MAX_RANGES) };
             }
             self.extra = next;
             self.cap = new_cap;
@@ -535,29 +525,30 @@ unsafe fn build_ranges<'a>(
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn sift_key_plan_build_in(
-    spec: *const SiftKeySpec,
-    preds: *const SiftKeyPredC,
-    npreds: i32,
-    vals: *const i64,
-    nvals: u32,
-    plan: *mut SiftKeyPlanC,
+    sp: &SiftKeySpec,
+    preds: &[SiftKeyPredC],
+    vals: &[i64],
+    plan: &mut MaybeUninit<SiftKeyPlanC>,
 ) {
     unsafe {
-        if spec.is_null() || plan.is_null() {
-            return;
-        }
-        let sp = &*spec;
         let mut tail = *sp;
         let mut prefix = [0u8; SIFT_KEY_BYTES_MAX as usize];
         let lead_len = encode_key_val(&sp.cols[0], WireKeyVal::Int(0), &mut prefix[..usize::from(tail.key_bytes)])
             .map_or(0, |(n, _)| n);
         tail.key_bytes = tail.key_bytes.saturating_sub(lead_len as u8);
-        let preds = sift_pg_base::guard::opt_slice(preds, npreds.max(0) as usize);
-        let pl = build_ranges(&tail, preds, 1, &mut *plan.cast());
+
+        let pl = build_ranges(&tail, preds, 1, plan);
         if pl.state == SIFT_KEY_PLAN_RANGES {
-            let lp = host_palloc(core::mem::size_of::<SiftKeyLeadPlan>(), true).cast::<SiftKeyLeadPlan>();
-            if !lp.is_null() {
-                ptr::write(lp, SiftKeyLeadPlan { vals, nvals, col: sp.cols[0], row: SiftMarkRangeC::default() });
+            if let Ok(lp) = alloc_typed::<SiftKeyLeadPlan>(1, true) {
+                ptr::write(
+                    lp,
+                    SiftKeyLeadPlan {
+                        vals: vals.as_ptr(),
+                        nvals: vals.len() as u32,
+                        col: sp.cols[0],
+                        row: SiftMarkRangeC::default(),
+                    },
+                );
                 pl.lead = lp;
             }
         }

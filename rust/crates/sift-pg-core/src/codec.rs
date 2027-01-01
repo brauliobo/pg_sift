@@ -3,6 +3,11 @@ use sift_codec::fsst::{FSST_ESCAPE, FSST_MAX_SYMBOLS, FSST_SLACK, FSST_SYMBOL_BY
 pub use sift_codec::fsst_c_table::{
     SiftFsst, SiftFsstBucket, index_table, load_le_bytes, longest_code, set_symbol, write_rust_table_to_c,
 };
+pub fn train_fsst(t: &mut SiftFsst, strings: &[&[u8]]) -> u32 {
+    let (table, pm) = FsstTable::train(strings);
+    write_rust_table_to_c(&table, t);
+    pm
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_fsst_train(
     t: *mut SiftFsst,
@@ -27,8 +32,7 @@ pub unsafe extern "C" fn sift_fsst_train(
                 }
             }
         }
-        let (table, pm) = FsstTable::train(&strings);
-        write_rust_table_to_c(&table, &mut *t);
+        let pm = train_fsst(&mut *t, &strings);
         sift_pg_base::guard::write_opt(permille, pm);
     }
 }

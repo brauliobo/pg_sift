@@ -232,7 +232,7 @@ pub(crate) unsafe fn open_tree(
             return Ok(false);
         }
         let spans = opt_slice(r.em_spans, r.nem_spans as usize);
-        let obj = Section::shared(ptr::from_mut(r), r.rawlen);
+        let obj = Section::shared(r, r.rawlen);
         if sift_rs_f2a_scope_meta_open_range(m_ptr, obj, flags & !OPEN_CHECK_EM)? {
             let m = m_ptr;
             let sec = m.entity_month.get();

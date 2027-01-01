@@ -151,8 +151,8 @@ pub unsafe extern "C" fn sift_f2_rekey_layout(
                 let h = relops_rekey_hash(
                     &*schema.cast(),
                     attno,
-                    crate::storage::root::required_cstr(from)?,
-                    crate::storage::root::required_cstr(to)?,
+                    crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(from))?,
+                    crate::storage::root::required_cstr(sift_pg_base::pg::borrow::PgRef::from_raw(to))?,
                 )?;
                 if h.renamed != hash {
                     *out = false;

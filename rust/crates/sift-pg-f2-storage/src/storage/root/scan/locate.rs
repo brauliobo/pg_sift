@@ -188,7 +188,7 @@ pub unsafe fn f2_locate_invalidate_hits(hashvalue: u32) {
         unsafe { f2_locate_invalidate(rid) };
     }
 }
-unsafe fn build_tid_index(rel: &HostRel, v: &CSiftPlanSnapshot) -> Result<Box<TidIndex>, SiftError> {
+pub(super) unsafe fn build_tid_index(rel: &HostRel, v: &CSiftPlanSnapshot) -> Result<Box<TidIndex>, SiftError> {
     unsafe {
         sift_f2s3_loc_visit_build();
         let np = v.npartitions();
@@ -249,20 +249,36 @@ unsafe extern "C" fn tid_visit_done_cb(arg: *mut c_void) {
         ix.tick = (crate::host::bindings().crt.sift_cache_tick)();
     }
 }
-pub(super) unsafe fn acquire_tid_index(
+pub(super) enum TidVisit<'a> {
+    Cached(sift_pg_base::pg::borrow::PgRef<'a, TidIndex>),
+    Owned(Box<TidIndex>),
+}
+impl TidVisit<'_> {
+    pub(super) unsafe fn index(&self) -> &TidIndex {
+        match self {
+            Self::Cached(p) => unsafe { &*p.as_ptr() },
+            Self::Owned(ix) => ix,
+        }
+    }
+    pub(super) unsafe fn index_mut(&mut self) -> &mut TidIndex {
+        match self {
+            Self::Cached(p) => unsafe { &mut *p.as_ptr() },
+            Self::Owned(ix) => ix,
+        }
+    }
+}
+pub(super) unsafe fn acquire_tid_index<'a>(
     rel: &HostRel,
     v: &CSiftPlanSnapshot,
-    mcxt: McxtRef<'_>,
-) -> Result<(*mut TidIndex, Option<Box<TidIndex>>), SiftError> {
+    mcxt: McxtRef<'a>,
+) -> Result<TidVisit<'a>, SiftError> {
     unsafe {
         if TIDS.with_data(|s| !s.registered) {
             sift_f2s3_loc_register_cache();
             TIDS.with_data(|s| s.registered = true);
         }
         if v.slabs_in_memory || (crate::host::bindings().crt.sift_cache_limit_bytes)() == 0 {
-            let mut owned = build_tid_index(rel, v)?;
-            let ptr = &raw mut *owned;
-            return Ok((ptr, Some(owned)));
+            return build_tid_index(rel, v).map(TidVisit::Owned);
         }
         let key = LocateLocKey::of(v.locator);
         let existing = TIDS.with_data(|s| s.by_loc.get(&key).copied());
@@ -282,19 +298,19 @@ pub(super) unsafe fn acquire_tid_index(
                     ix.visits -= 1;
                     return Err(err_from_buf(st, &eb));
                 }
-                return Ok((p, None));
+                return Ok(TidVisit::Cached(
+                    sift_pg_base::pg::borrow::PgRef::from_raw(p)
+                        .ok_or_else(|| sift_host::SiftError::invariant("missing visit"))?,
+                ));
             }
             if ix.visits > 0 {
-                let mut owned = build_tid_index(rel, v)?;
-                let ptr = &raw mut *owned;
-                return Ok((ptr, Some(owned)));
+                return build_tid_index(rel, v).map(TidVisit::Owned);
             }
             evict_index(ix);
         }
         let mut built = build_tid_index(rel, v)?;
         if built.bytes > (crate::host::bindings().crt.sift_cache_limit_bytes)() {
-            let ptr = &raw mut *built;
-            return Ok((ptr, Some(built)));
+            return Ok(TidVisit::Owned(built));
         }
         let max_entries = { sift_f2s3_loc_tid_limit() }.max(1);
         while TIDS.with_data(|s| s.by_loc.len()) >= max_entries {
@@ -306,6 +322,7 @@ pub(super) unsafe fn acquire_tid_index(
         let cx = (crate::host::bindings().crt.sift_cache_create_context)(c"sift cache f2 tid index".as_ptr());
         let p = { stor_mcxt_alloc_zero(cx.as_ref(), size_of::<TidIndex>()) }
             .inspect_err(|_| (crate::host::bindings().crt.sift_cache_delete_context)(cx))?
+            .into_raw()
             .cast::<TidIndex>();
         p.write(*built);
         let ix = &*p;
@@ -320,7 +337,10 @@ pub(super) unsafe fn acquire_tid_index(
             return Err(err_from_buf(st, &eb));
         }
         let _ = TID_INDEX_MAX;
-        Ok((p, None))
+        Ok(TidVisit::Cached(
+            sift_pg_base::pg::borrow::PgRef::from_raw(p)
+                .ok_or_else(|| sift_host::SiftError::invariant("missing visit"))?,
+        ))
     }
 }
 pub use super::locate_ops::*;

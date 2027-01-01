@@ -7,6 +7,7 @@ use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::filter_eval::CSiftClause;
 use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::abi::consts::{SPO_IS_NULL, SPO_NOT_NULL};
+use sift_pg_base::pg::borrow::PgRefOpt as _;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::CSiftColSchema;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
@@ -32,7 +33,7 @@ pub(super) unsafe fn jmember_single_key(spec: &CSiftAggSpec, jmember: c_int) -> 
         }
         let plen = sift_pg_map_list_len(path.cast::<sift_abi::PgList>().as_ref());
         let out = if plen == 1 {
-            let elem = sift_pg_map_list_nth(path.cast::<sift_abi::PgList>().as_ref(), 0);
+            let elem = sift_pg_map_list_nth(path.cast::<sift_abi::PgList>().as_ref(), 0).as_ptr();
             let sv = sift_pg_f2_storage::storage::leaf::primitives::StrVal::new(elem.cast()).query();
             if sv.arg0.is_null() {
                 None

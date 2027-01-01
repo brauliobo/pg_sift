@@ -214,7 +214,7 @@ fn predicates_are_ordered_by_what_they_cost_and_drop() {
         SiftConjunctInit { col: 2, barrier_group: 0, pass_prior: 0.1, cpu_ns_row: 1.0, io_bytes_row: 4.0 },
         SiftConjunctInit { col: 3, barrier_group: 1, pass_prior: 0.05, cpu_ns_row: 0.5, io_bytes_row: 1.0 },
     ];
-    let mut order = SiftAdaptiveFilter::new(ptr::null_mut(), &init).unwrap();
+    let mut order = SiftAdaptiveFilter::new(None, &init).unwrap();
     assert!(order.samples_cpu());
     assert!(order.is_dense());
     // Slot 1 beats slot 0; slot 2 can raise and keeps its place.

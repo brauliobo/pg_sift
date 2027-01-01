@@ -250,7 +250,7 @@ pub unsafe fn sc_par_estimate_try(rel: &HostRel) -> Result<usize, SiftError> {
     let cx = unsafe { alloc_exact_mcxt(top, c"sift table parallel scan units") }?;
     let _old_mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(cx.as_ptr()) };
     let res = (|| -> Result<ParImage, SiftError> {
-        let store = store_open_impl(rel)?;
+        let store = store_open_impl(rel)?.as_ptr();
         let mut bytes = core::mem::offset_of!(crate::leaf::scan_prune::CSiftTblF2Parallel, frozen);
         let mut view = ptr::null();
         let fr = unsafe { crate::leaf::scan_prune::sp_freeze_required_try(rel, &*store) }?;
@@ -388,14 +388,14 @@ pub(crate) unsafe fn sc_page_try(
             let tid_scan =
                 crate::host::tid_scan_open_res(crate::types::TidScanContext { store: &*s.store, rel: &*s.rel, cx })?;
             let patch_cx = crate::leaf::alloc_mcxt(owner.mcxt(), c"sift f2 page patches")?.as_ptr();
-            sift_col_delta_scan_set_view(s.delta.cast(), (*tid_scan).view.cast());
+            sift_col_delta_scan_set_view(s.delta.cast(), core::ptr::from_ref(tid_scan.view).cast());
             crate::leaf::sift_f2_pg_gate(sift_table_f2::leaf_page_smp_records::SIFT_F2_GATE_BITMAP_VIEW)?;
             empty.insert(Box::new(SiftTblF2PageRs {
                 rows: sift_table_am::page_sample::PageRowBuffer::new(),
                 rel: s.rel,
                 store: s.store,
                 delta: s.delta,
-                tid_scan: tid_scan.cast(),
+                tid_scan: core::ptr::from_ref(tid_scan).cast_mut().cast(),
                 owner: owner.into_raw().cast(),
                 rowcx: s.rowcx,
                 patch_cx: patch_cx.cast(),

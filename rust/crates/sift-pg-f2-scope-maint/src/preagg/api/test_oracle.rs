@@ -15,14 +15,16 @@ use crate::f2::preagg::common::{
 };
 use crate::f2::preagg::part::excl_union_u16 as sift_excl_union_u16;
 use crate::f2::preagg::pdl::test_sql::{sift_host_test_nan_add, sift_pag_date_month_rs};
-use crate::host::{host_alloc_bytes, sift_dv_granule, sift_granule_part_dict};
+use crate::host::{sift_dv_granule, sift_granule_part_dict};
 use crate::preagg::api::am::sift_preagg_dist_values;
 use crate::shared::{
     CPreaggGran, CPreaggPart, SiftPartBuf, SiftPartDesc, SiftPreaggCubeDesc, SiftPreaggDistRef, SiftPreaggGroupHdr,
     SiftPreaggMeasure,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::size_of;
+use sift_pg_base::pg::error::callback_result;
+use sift_pg_base::pg::mem::alloc_typed;
+
 use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{
@@ -151,8 +153,8 @@ unsafe fn oracle_ints(
     unsafe {
         let n = sift_granule_chunk_len(v, leaf);
         let cn = nr.max(n).max(1) as usize;
-        *out = host_alloc_bytes(cn * size_of::<i64>(), true).cast();
-        *isnull = host_alloc_bytes(cn, true).cast();
+        *out = callback_result(alloc_typed::<i64>(cn, true));
+        *isnull = callback_result(alloc_typed::<u8>(cn, true)).cast();
         if !is_dict {
             sift_granule_ints(v, leaf, *out, *isnull);
         } else {
@@ -189,12 +191,12 @@ unsafe fn oracle_read(cd: &SiftPreaggCubeDesc, v: &CGranuleView, oc: &mut Oracle
         for m in 0..usize::from(cd.nmeasures) {
             let leaf = c_int::from(cd.meas_leaf[m]);
             let cn = nr.max(sift_granule_chunk_len(v, leaf)).max(1) as usize;
-            oc.mnull[m] = host_alloc_bytes(cn, true).cast();
+            oc.mnull[m] = callback_result(alloc_typed::<u8>(cn, true)).cast();
             if cd.meas_kind[m] >= SIFT_PMEAS_F4 {
-                oc.fval[m] = host_alloc_bytes(cn * size_of::<f64>(), true).cast();
+                oc.fval[m] = callback_result(alloc_typed::<f64>(cn, true));
                 sift_granule_f8(v, leaf, oc.fval[m], oc.mnull[m]);
             } else {
-                oc.ival[m] = host_alloc_bytes(cn * size_of::<i64>(), true).cast();
+                oc.ival[m] = callback_result(alloc_typed::<i64>(cn, true));
                 sift_granule_ints(v, leaf, oc.ival[m], oc.mnull[m]);
             }
         }
@@ -261,7 +263,7 @@ fn odist_add(g: &mut OGrp, d: usize, x: i64) {
             }
         }
         if nd == 0 {
-            g.dv[d] = host_alloc_bytes((SIFT_GRANULE_ROWS) * size_of::<i64>(), false).cast();
+            g.dv[d] = callback_result(alloc_typed::<i64>(SIFT_GRANULE_ROWS, false));
         }
         *g.dv[d].add(nd) = x;
         g.nd[d] += 1;
@@ -525,7 +527,7 @@ fn dim_cube(pp: Option<&CPreaggPart>, dim: c_int) -> c_int {
 fn dead_rows(dv: Option<&CDv>, g: u32) -> &[u16] {
     unsafe {
         let Some(dv) = dv else { return &[] };
-        let Some(gran) = sift_dv_granule(&*dv, g).as_ref() else {
+        let Some(gran) = sift_dv_granule(&*dv, g) else {
             return &[];
         };
         sift_pg_base::guard::opt_slice(gran.rows, gran.ndead.max(0) as usize)
@@ -579,7 +581,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_index_part(
                     continue;
                 }
                 t.corrected += 1;
-                let dead = host_alloc_bytes(usize::from(gd.nrows).max(1), true).cast::<bool>();
+                let dead = callback_result(alloc_typed::<bool>(usize::from(gd.nrows).max(1), true));
                 mark_dead(sift_pg_base::guard::opt_slice_mut(dead, usize::from(gd.nrows)), rows);
                 if sift_rs_test_preagg_cube_diff(&*rel, &*pp, k, &gran, &v, dead) > 0 {
                     t.mismatched += 1;
@@ -615,8 +617,8 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             let k = dim_cube(pp.as_ref(), a.dim);
             let nr = c_int::from(gd.nrows);
             let nd = rows.len() as i32;
-            let all = host_alloc_bytes((nr.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
-            let un = host_alloc_bytes(((nr + 1) as usize) * size_of::<u16>(), false).cast::<u16>();
+            let all = callback_result(alloc_typed::<u16>(nr.max(1) as usize, false));
+            let un = callback_result(alloc_typed::<u16>((nr + 1) as usize, false));
             let nall =
                 crate::host::sift_granule_nonnull_rows(core::ptr::from_ref(&v).cast(), a.nullcol, all, nr as u16);
             let nlim = crate::host::sift_part_read_nonnull_rows(
@@ -638,7 +640,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             t.with_excl += 1;
             t.dead += i64::from(nd);
             t.not_null += i64::from(nall);
-            let excluded = host_alloc_bytes(nr.max(1) as usize, true).cast::<bool>();
+            let excluded = callback_result(alloc_typed::<bool>(nr.max(1) as usize, true));
             let mask = sift_pg_base::guard::opt_slice_mut(excluded, nr.max(0) as usize);
             mark_dead(mask, rows);
             for &row in sift_pg_base::guard::opt_slice(all, usize::from(nall)) {
@@ -649,7 +651,7 @@ pub unsafe extern "C" fn sift_rs_test_preagg_excl_part(
             let mut gran = CPreaggGran::default();
             sift_preagg_gran_read(rel, pp, k, g, &mut gran);
             let csz = (*pp).cube[k as usize].cell_size();
-            let cells_copy = host_alloc_bytes((gran.ncells.max(1) as usize) * csz, false);
+            let cells_copy = callback_result(alloc_typed::<u8>((gran.ncells.max(1) as usize) * csz, false));
             if gran.ncells > 0 {
                 sift_pg_base::guard::copy_opt(gran.cells.cast::<u8>(), cells_copy, (gran.ncells as usize) * csz);
             }

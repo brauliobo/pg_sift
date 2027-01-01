@@ -300,13 +300,13 @@ pub(crate) unsafe fn pp_expr_array_values(
         let els_p: *const usize = da.arg0.cast();
         let els = opt_slice(els_p, n);
         let nls = opt_slice(da.arg1.cast::<bool>(), n);
-        let vs: *mut SiftColValue =
-            crate::common::call_eb(|eb| pg_mcxt_alloc(None, n.max(1) * size_of::<SiftColValue>(), 0, true, Some(eb)))
-                .inspect_err(|_| {
-                    pg_pfree(da.arg0);
-                    pg_pfree(da.arg1);
-                })?
-                .cast();
+        let vs: *mut SiftColValue = pg_mcxt_alloc(None, n.max(1) * size_of::<SiftColValue>(), 0, true)
+            .map(|data| data.into_raw().cast::<core::ffi::c_void>())
+            .inspect_err(|_| {
+                pg_pfree(da.arg0);
+                pg_pfree(da.arg1);
+            })?
+            .cast();
         if vs.is_null() {
             pg_pfree(da.arg0);
             pg_pfree(da.arg1);
@@ -321,7 +321,7 @@ pub(crate) unsafe fn pp_expr_array_values(
                     let vr = &mut vs_sl[nv];
                     *vr = sift_r3_pred_key_value_try(elem_type, -1, el)?;
                     if is_text && vr.len > 0 {
-                        let cp = crate::common::call_eb(|eb| pg_mcxt_alloc(None, vr.len as usize, 0, false, Some(eb)))?;
+                        let cp = pg_mcxt_alloc(None, vr.len as usize, 0, false)?.into_raw().cast::<core::ffi::c_void>();
                         if cp.is_null() {
                             return Ok(None);
                         }

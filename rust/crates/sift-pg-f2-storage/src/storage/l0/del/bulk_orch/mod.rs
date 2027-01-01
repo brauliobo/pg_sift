@@ -232,14 +232,14 @@ pub(super) struct PartScanArgs<'a> {
     pub budgeted: bool,
     pub remaining: c_int,
 }
-pub(super) unsafe fn try_prepare_dv_delta(
+pub(super) unsafe fn try_prepare_dv_delta<'a>(
     d: &CSiftPartDesc,
     hit: &PartLocateHit<'_>,
-    dst_cx: &sift_abi::HostMemCtx,
-) -> Result<*mut CDvAppend, SiftError> {
+    dst_cx: &'a sift_abi::HostMemCtx,
+) -> Result<Option<sift_pg_base::pg::PgBox<'a, CDvAppend>>, SiftError> {
     unsafe {
         if hit.marks.is_empty() || hit.unaborted || !dvd_part_takes(d) {
-            return Ok(ptr::null_mut());
+            return Ok(None);
         }
         let image = hit.dead_rows.ok_or_else(|| SiftError::invariant("deletion vector missing for delta"))?;
         sift_r3_dv_prepare_delta(d, image, &hit.marks, dst_cx)

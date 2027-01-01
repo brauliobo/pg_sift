@@ -205,7 +205,11 @@ unsafe fn sparse_codes(
     }
 }
 #[inline]
-unsafe fn sparse_scalar_view<T: Copy>(n: c_int, rows: &[u16], read: impl FnOnce(&mut [MaybeUninit<T>])) -> *const T {
+unsafe fn sparse_scalar_view<'a, T: Copy>(
+    n: c_int,
+    rows: &[u16],
+    read: impl FnOnce(&mut [MaybeUninit<T>]),
+) -> &'a mut [MaybeUninit<T>] {
     let nu = n.max(0) as usize;
     let nru = rows.len();
     let mut sv_stack = [MaybeUninit::<T>::uninit(); SIFT_VEC_LEN];
@@ -219,22 +223,22 @@ unsafe fn sparse_scalar_view<T: Copy>(n: c_int, rows: &[u16], read: impl FnOnce(
         opt_slice_mut(dst.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
         let values = opt_slice_mut(sv.cast::<MaybeUninit<T>>(), nru);
         read(values);
-        scatter(rows, values, opt_slice_mut(dst.cast(), nu));
-        dst.cast_const()
+        let output = opt_slice_mut(dst.cast(), nu);
+        scatter(rows, values, output);
+        output
     }
 }
 
 fn scatter_strings(
     rows: &[u16],
     cells: &[CStrCell],
-    strings: &mut [*const c_char],
-    lengths: &mut [u32],
+    strings: crate::storage::granule::StringSlots<'_>,
     nulls: &mut [MaybeUninit<bool>],
 ) {
     for ((&row, cell), null) in rows.iter().zip(cells).zip(nulls) {
         let r = usize::from(row);
-        strings[r] = cell.p;
-        lengths[r] = cell.len;
+        strings.pointers[r].write(cell.p);
+        strings.lengths[r].write(cell.len);
         null.write(cell.isnull);
     }
 }
@@ -262,13 +266,17 @@ unsafe fn sparse_view(
         let kind = cv.kind;
         let nulls = sn.as_mut_ptr().cast();
         if kind == SIFT_CELL_INT {
-            cv.i = sparse_scalar_view(n, rows, |values| {
+            cv.i = sparse_scalar_view::<i64>(n, rows, |values| {
                 sift_granule_point_ints(v, c, rows.as_ptr(), nru as u16, values.as_mut_ptr().cast(), nulls);
-            });
+            })
+            .as_ptr()
+            .cast();
         } else if kind == SIFT_CELL_F8 {
-            cv.f = sparse_scalar_view(n, rows, |values| {
+            cv.f = sparse_scalar_view::<f64>(n, rows, |values| {
                 sift_granule_point_f8(v, c, rows.as_ptr(), nru as u16, values.as_mut_ptr().cast(), nulls);
-            });
+            })
+            .as_ptr()
+            .cast();
         } else if !codes || !sparse_codes(v, c, n, rows, sn, cv) {
             #[cfg(feature = "testing")]
             note_str_view_alloc();
@@ -278,7 +286,15 @@ unsafe fn sparse_view(
             if !memo.is_some_and(|m| sift_cfstr_memo_strs_in(m, v, c, rows.as_ptr(), nru as u16, sv)) {
                 sift_granule_point_strs(v, c, rows.as_ptr(), nru as u16, sv.cast());
             }
-            scatter_strings(rows, opt_slice(sv, nru), opt_slice_mut(sp, nu), opt_slice_mut(sl, nu), sn);
+            scatter_strings(
+                rows,
+                opt_slice(sv, nru),
+                crate::storage::granule::StringSlots {
+                    pointers: opt_slice_mut(sp.cast(), nu),
+                    lengths: opt_slice_mut(sl.cast(), nu),
+                },
+                sn,
+            );
             cv.s = sp.cast_const();
             cv.slen = sl.cast_const();
         }
@@ -454,8 +470,10 @@ pub unsafe fn sift_f2_decode_elem_view(
             scatter_strings(
                 elems,
                 opt_slice(sv, neu),
-                opt_slice_mut(sp, nu),
-                opt_slice_mut(sl, nu),
+                crate::storage::granule::StringSlots {
+                    pointers: opt_slice_mut(sp.cast(), nu),
+                    lengths: opt_slice_mut(sl.cast(), nu),
+                },
                 opt_slice_mut(sn.cast::<MaybeUninit<bool>>(), neu),
             );
         }
@@ -533,16 +551,17 @@ pub unsafe extern "C" fn sift_f2_decode_view_a(
     };
     unsafe { sift_f2d_arena_try_call(a.cast(), err.cast(), decode_view_a_cb, (&raw mut args).cast()) }
 }
-pub unsafe fn sift_f2_decode_keyp(v: &CGranuleView, c: c_int, n: c_int) -> *mut bool {
+pub unsafe fn sift_f2_decode_keyp(v: &CGranuleView, c: c_int, n: c_int) -> &mut [bool] {
     unsafe {
-        let kp = sift_alloc0(n.max(0) as usize).cast::<bool>();
+        let len = n.max(0) as usize;
+        let kp = opt_slice_mut(sift_alloc0(len).cast::<bool>(), len);
         let mut cur: CGranVecCursor = FromZeros::new_zeroed();
         crate::host::sift_vec_cursor_open_key_present(ptr::from_ref(v).cast(), c, (&raw mut cur).cast());
         for off in (0..n).step_by(SIFT_VEC_LEN) {
             let mut mask = [0u64; SIFT_VEC_WORDS];
             let cnt = (SIFT_VEC_LEN as i32).min(n - off) as u16;
             let st = sift_vec_cursor_key_present((&raw mut cur).cast(), off as u16, cnt, mask.as_mut_ptr());
-            expand_keyp_mask(st, &mask, cnt as usize, opt_slice_mut(kp.add(off as usize), cnt as usize));
+            expand_keyp_mask(st, &mask, cnt as usize, &mut kp[off as usize..off as usize + cnt as usize]);
         }
         sift_vec_cursor_close(&mut cur);
         kp

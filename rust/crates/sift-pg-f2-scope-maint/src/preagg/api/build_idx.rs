@@ -90,7 +90,7 @@ impl CubeSource<'_> {
         // SAFETY: the caller upholds the same contract.
         unsafe {
             let granules = first..first + ngranules;
-            let deletes = sift_pg_f2_storage::storage::abi::Deletes::from_ptr(input.dv);
+            let deletes = input.dv.as_ref().map(|dv| sift_pg_f2_storage::storage::abi::Deletes::from_ref(dv));
             let stamps = stamp_section(self.index, made.digests, deletes, self.part, granules.clone())?;
             if let Some((stamps, has_changes)) = stamps {
                 payload.push(stamps);
