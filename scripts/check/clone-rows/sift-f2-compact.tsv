@@ -51,7 +51,7 @@
 1	const	XFORM_DIR_HDR_BYTES
 7	fn	civil_ym_from_days
 18	fn	compute_zone_int
-13	fn	epoch_of_part
+10	fn	from_code
 5	fn	l0_due
 13	fn	lookup_by_ref
 3	fn	raw_granule_id

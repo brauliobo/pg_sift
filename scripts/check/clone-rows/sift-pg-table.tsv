@@ -63,7 +63,6 @@
 3	fn	cleanup_on_error
 8	fn	coarse_modes
 8	fn	col_isnull_slice
-7	fn	col_str_of
 3	fn	cpoint_pos
 3	fn	crun_key
 2	fn	def_has_kinds
@@ -238,7 +237,6 @@
 6	struct	CSiftWalk
 8	struct	CSiftXlog
 9	struct	CStageBy
-25	struct	CTxnStage
 5	struct	CVmOrphanSeen
 8	struct	CXidCache
 5	struct	CXidHorizonCache

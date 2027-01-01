@@ -429,7 +429,6 @@
 13	fn	placeholder_values_impl
 17	fn	plain_agg_col
 17	fn	plain_scalar_oid
-2	fn	plain_var_impl
 12	fn	plan_fact_ok_rs
 11	fn	plan_read_column_rs
 6	fn	plan_spec_ext_fields
@@ -564,7 +563,6 @@
 16	fn	sift_rs_cte_test_unmapped
 15	fn	sift_rs_du64g_pairs_prepare
 3	fn	sift_rs_freg_count
-13	fn	sift_rs_group_update_set
 18	fn	sift_rs_lazy_shared_finish_row
 7	fn	sift_rs_par_win_elem_size
 3	fn	sift_rs_par_zone_bound_type

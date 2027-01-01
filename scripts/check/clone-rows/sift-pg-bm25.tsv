@@ -41,7 +41,6 @@
 12	fn	bm25a_unique_fetch_row_values_try
 7	fn	bm25a_unique_prober_open_try
 14	fn	c_info_to_meta
-7	fn	call_val
 4	fn	compare
 4	fn	compare_candidate
 8	fn	compile_one_regex

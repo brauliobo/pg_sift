@@ -61,7 +61,6 @@
 7	struct	SiftGranuleColDigest
 18	struct	SiftGranuleIn
 7	struct	SiftHugeBytes
-15	struct	SiftHybClassItem
 16	struct	SiftLiveCubeKey
 14	struct	SiftMaintReq
 10	struct	SiftManifestWalk
@@ -133,7 +132,6 @@
 1	text	Run VACUUM to reclaim dead documents, raise temp_file_limit
 1	text	Run sift.check on the primary in a read-write transaction to
 1	text	Skipped the TTL: no part is dropped for it.
-1	text	Use shorter or fewer key and value columns.
 1	text	a batch cannot exceed the pool
 1	text	sift index \"%\" merge exhausted: %/% segments irreducible u
 1	text	sift relation \"%\": % were not checked, as %

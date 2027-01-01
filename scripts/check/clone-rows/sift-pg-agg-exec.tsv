@@ -410,7 +410,6 @@
 5	struct	VkPhysicalDeviceVulkan12FeaturesRaw
 5	struct	VkSemaphoreCreateInfo
 11	struct	ZoneOff
-1	text	% needs % kB, more than one allocation holds (% kB)
 1	text	Group by or count a shorter value.
 1	text	Group by or count a shorter value.
 1	text	Rows Reread From Heap

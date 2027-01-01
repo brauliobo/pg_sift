@@ -183,7 +183,7 @@
 2	fn	lookup
 11	fn	lookup_dict_write_wire
 8	fn	lookup_state
-8	fn	point_hash_bytes
+6	fn	point_hash_bytes
 6	fn	probe
 7	fn	push_head
 9	fn	push_tail

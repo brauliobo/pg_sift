@@ -115,7 +115,7 @@
 7	fn	civil_from_days
 4	fn	clear_all
 6	fn	clip_span
-135	fn	coalesce_carried_runs
+133	fn	coalesce_carried_runs
 11	fn	col_ints
 12	fn	collect_base_part_cb
 2	fn	columns

@@ -57,6 +57,7 @@
 6	fn	sql_part_desc_flags
 7	fn	sql_part_versions
 11	fn	sql_plan_cache
+3	fn	time_dirty
 2	fn	track_seal_step
 5	struct	BufTierSrc
 24	struct	CCurlReq

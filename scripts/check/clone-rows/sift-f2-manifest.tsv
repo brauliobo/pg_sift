@@ -106,8 +106,6 @@
 1	text	REINDEX the index to rebuild it in Format 2.3.
 1	text	Route wide updates to L0 slabs.
 1	text	The chain of metadata slabs loops.
-1	text	The delta manifest of partition % drops unknown part %.
-1	text	The delta manifest of partition % updates unknown part %.
 1	text	The edit that drops the last part of a partition clears its
 1	text	The packed ownership root is invalid.
 1	text	The structural queue disagrees with the allocator root.
@@ -128,6 +126,5 @@
 1	text	legacy 224-byte part descriptors are retired
 1	text	legacy 224-byte part descriptors are retired
 1	text	missing packed ownership merge input run
-1	text	partition % has no part of generation %
 1	text	partition % would keep a column delta chain and have no part
 1	text	the column delta anchor of partition % is not valid

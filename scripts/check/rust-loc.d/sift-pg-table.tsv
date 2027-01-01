@@ -1,4 +1,4 @@
-62344
+62435
 +176	bug fix: VACUUM reads the oldest transaction id a table still needs, and sift.check reports one that was passed
 +3	bug fix: free the buffers of a scan that a damaged page stops
 +75	bug fix: VACUUM keeps a deleted row until no index has its entry
@@ -9,3 +9,4 @@
 +2	check: tell copies of a row from different rows at one address
 +20	table: maintenance: return cancel errors in fold and lock loops
 +9	moved from C: the stored column of a facet search and the read order of a table
++111	bug fix: load plan part lists within the backend cache budget
