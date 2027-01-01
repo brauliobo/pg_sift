@@ -54,8 +54,8 @@ sift-ht many_args 8
 sift-ht out_param 1
 sift-keystore out_param 1
 sift-maint out_param 1
-sift-mariadb extern_c 5
-sift-mariadb raw_ptr 24
+sift-mariadb extern_c 4
+sift-mariadb raw_ptr 20
 sift-pg-agg-abi many_args 7
 sift-pg-agg-abi out_param 3
 sift-pg-agg-abi raw_ptr 36
@@ -75,10 +75,10 @@ sift-pg-base extern_c 19
 sift-pg-base many_args 3
 sift-pg-base out_param 17
 sift-pg-base raw_ptr 562
-sift-pg-bm25 extern_c 347
+sift-pg-bm25 extern_c 327
 sift-pg-bm25 many_args 90
 sift-pg-bm25 out_param 254
-sift-pg-bm25 raw_ptr 1766
+sift-pg-bm25 raw_ptr 1757
 sift-pg-col extern_c 278
 sift-pg-col many_args 41
 sift-pg-col out_param 357
@@ -130,8 +130,8 @@ sift-simd many_args 4
 sift-simd out_param 37
 sift-simd raw_ptr 7
 sift-sketches out_param 5
-sift-sqlite extern_c 12
-sift-sqlite raw_ptr 19
+sift-sqlite extern_c 17
+sift-sqlite raw_ptr 7
 sift-table-am many_args 2
 sift-table-f2 many_args 6
 sift-table-f2 out_param 4
